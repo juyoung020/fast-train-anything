@@ -136,8 +136,10 @@ pub struct CpuReport {
     pub state_totals: BTreeMap<String, u64>,
     /// category totals over running samples
     pub category_totals: BTreeMap<String, u64>,
-    /// ticks where runnable target threads > cores
+    /// observations (Windows: scheduler snapshots, Linux: ticks) where runnable target threads > cores
     pub oversubscribed_ticks: u64,
+    /// number of run-queue observations behind `oversubscribed_ticks` / `mean_runnable`
+    pub runnable_observations: u64,
     pub max_runnable: u32,
     pub mean_runnable: f64,
     pub system_ready_mean: f64,
@@ -153,6 +155,8 @@ pub struct CpuReport {
     pub folded_wait: Vec<(String, u64)>,
     /// Top self (leaf) functions for running samples.
     pub hot_functions: Vec<(String, u64)>,
+    /// Innermost Python function of running samples ("where is Python time going").
+    pub hot_python_functions: Vec<(String, u64)>,
     pub notes: Vec<String>,
 }
 
@@ -183,12 +187,13 @@ impl CpuReport {
         let mut out = vec![];
         let total = self.samples.max(1) as f64;
         let wait = |r: &str| self.threads.iter().map(|t| *t.waiting.get(r).unwrap_or(&0)).sum::<u64>() as f64;
-        if self.ticks > 0 && self.oversubscribed_ticks as f64 / self.ticks as f64 > 0.05 {
+        let obs = self.runnable_observations.max(1) as f64;
+        if self.runnable_observations > 0 && self.oversubscribed_ticks as f64 / obs > 0.05 {
             out.push(model::Finding {
                 id: "cpu-oversubscription".into(),
-                severity: self.oversubscribed_ticks as f64 / self.ticks as f64,
+                severity: self.oversubscribed_ticks as f64 / obs,
                 where_: format!("pid {}", self.pid),
-                evidence: format!("runnable threads > {} cores in {}/{} ticks (max {}, mean {:.1})", self.cores, self.oversubscribed_ticks, self.ticks, self.max_runnable, self.mean_runnable),
+                evidence: format!("runnable threads > {} cores in {}/{} observations (max {}, mean {:.1})", self.cores, self.oversubscribed_ticks, self.runnable_observations, self.max_runnable, self.mean_runnable),
                 techniques: vec!["thread-oversubscription-guard".into(), "cgroup-aware-worker-count".into(), "thread-affinity-pinning".into()],
             });
         }
@@ -211,7 +216,7 @@ impl CpuReport {
         let run: u64 = self.category_totals.values().sum();
         let interp = *self.category_totals.get("interpreter").unwrap_or(&0) + *self.category_totals.get("python").unwrap_or(&0);
         if run > 0 && interp as f64 / run as f64 > 0.3 {
-            out.push(model::Finding { id: "python-overhead".into(), severity: interp as f64 / total, where_: self.hot_functions.first().map(|h| h.0.clone()).unwrap_or_default(), evidence: format!("{}/{} running samples inside the Python interpreter", interp, run), techniques: vec!["cuda-graph-capture".into(), "jit-whole-step".into(), "vmap-batching".into(), "torch-compile-fullgraph".into()] });
+            out.push(model::Finding { id: "python-overhead".into(), severity: interp as f64 / total, where_: self.hot_python_functions.first().or(self.hot_functions.first()).map(|h| h.0.clone()).unwrap_or_default(), evidence: format!("{}/{} running samples inside the Python interpreter", interp, run), techniques: vec!["cuda-graph-capture".into(), "jit-whole-step".into(), "vmap-batching".into(), "torch-compile-fullgraph".into()] });
         }
         if self.page_fault_rate_hz > 50_000.0 {
             out.push(model::Finding { id: "page-faults".into(), severity: 0.05, where_: format!("pid {}", self.pid), evidence: format!("{:.0} page faults/s", self.page_fault_rate_hz), techniques: vec!["pinned-host-staging".into(), "liveness-buffer-reuse".into(), "scratch-object-reuse".into()] });
@@ -227,8 +232,8 @@ pub(crate) fn should_stop(cfg: &Cfg) -> bool {
 fn top_wait_where(folded: &[(String, u64)], reason: &str) -> String {
     let tag = format!("[wait:{reason}]");
     folded.iter().filter(|(k, _)| k.starts_with(&tag)).max_by_key(|(_, v)| *v).map(|(k, _)| {
-        // keep the last 3 frames
-        let parts: Vec<&str> = k.split(';').collect();
+        // the 3 innermost frames that are not OS plumbing (ntdll/kernelbase/libc …)
+        let parts: Vec<&str> = k.split(';').skip(1).filter(|f| !classify::is_system_module(f.split('!').next().unwrap_or(""))).collect();
         parts[parts.len().saturating_sub(3)..].join(";")
     }).unwrap_or_default()
 }
@@ -323,6 +328,7 @@ pub fn aggregate(c: &mut Collected) {
     let mut folded_cpu: HashMap<String, u64> = HashMap::new();
     let mut folded_wait: HashMap<String, u64> = HashMap::new();
     let mut hot: HashMap<String, u64> = HashMap::new();
+    let mut hot_py: HashMap<String, u64> = HashMap::new();
     let mut threads: BTreeMap<u32, ThreadBreakdown> = BTreeMap::new();
     let r = &mut c.report;
     r.state_totals.clear();
@@ -347,6 +353,10 @@ pub fn aggregate(c: &mut Collected) {
                 if let Some(&leaf) = frames.first() {
                     *hot.entry(c.frames.label(leaf)).or_default() += 1;
                 }
+                if let Some(&p) = frames.iter().find(|&&id| c.frames.info(id).lang == model::Lang::Python) {
+                    let i = c.frames.info(p);
+                    *hot_py.entry(format!("{} ({}:{})", i.func, i.file.as_deref().unwrap_or("?"), i.line.unwrap_or(0))).or_default() += 1;
+                }
             }
             _ => {
                 let reason = WaitReason::from_u8(s.wait).as_str();
@@ -365,6 +375,9 @@ pub fn aggregate(c: &mut Collected) {
     let mut h = sort(hot);
     h.truncate(30);
     r.hot_functions = h;
+    let mut hp = sort(hot_py);
+    hp.truncate(30);
+    r.hot_python_functions = hp;
     r.threads = threads.into_values().collect();
     r.samples = c.ring.len() as u64;
     r.dropped = c.ring.dropped();

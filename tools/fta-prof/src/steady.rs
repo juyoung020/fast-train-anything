@@ -42,11 +42,22 @@ pub fn window_cv(steps_ns: &[u64], c: &SteadyCfg) -> Option<(f64, f64)> {
     Some((var.sqrt() / mean, mean))
 }
 
+/// Stop when (a) the last `window` steps have CV < `cv`, or (b) for jittery steps, at least
+/// 100 post-warm-up steps whose mean is known to ±2 % (95 % CI half-width).
 pub fn steady(steps_ns: &[u64], c: &SteadyCfg) -> Stop {
     match window_cv(steps_ns, c) {
-        Some((cv, mean)) if cv < c.cv => Stop::Steady { steps: steps_ns.len(), cv, mean_ns: mean },
-        _ => Stop::Continue,
+        Some((cv, mean)) if cv < c.cv => return Stop::Steady { steps: steps_ns.len(), cv, mean_ns: mean },
+        None => return Stop::Continue,
+        _ => {}
     }
+    let post = &steps_ns[c.warmup.min(steps_ns.len())..];
+    if post.len() >= 100 {
+        let n = post.len() as f64;
+        let mean = post.iter().map(|&x| x as f64).sum::<f64>() / n;
+        let sd = (post.iter().map(|&x| (x as f64 - mean).powi(2)).sum::<f64>() / (n - 1.0)).sqrt();
+        if mean > 0.0 && 1.96 * sd / n.sqrt() / mean < 0.02 { return Stop::Steady { steps: steps_ns.len(), cv: sd / mean, mean_ns: mean }; }
+    }
+    Stop::Continue
 }
 
 /// Wall-clock budget for the whole measurement (warm-up included).
@@ -115,10 +126,13 @@ mod tests {
         assert!(matches!(steady(&v, &c), Stop::Steady { steps: 25, .. }));
     }
     #[test]
-    fn noisy_steps_never_steady() {
+    fn noisy_steps_stop_only_when_mean_is_tight() {
         let c = SteadyCfg::default();
-        let v: Vec<u64> = (0..200).map(|i| if i % 2 == 0 { 10_000_000 } else { 13_000_000 }).collect();
+        // CV ~13 %: 20-step window never steady; mean CI ±2 % needs ~(1.96*0.13/0.02)^2 = 163 steps
+        let v: Vec<u64> = (0..120).map(|i| if i % 2 == 0 { 10_000_000 } else { 13_000_000 }).collect();
         assert_eq!(steady(&v, &c), Stop::Continue);
+        let v: Vec<u64> = (0..250).map(|i| if i % 2 == 0 { 10_000_000 } else { 13_000_000 }).collect();
+        assert!(matches!(steady(&v, &c), Stop::Steady { .. }));
     }
     #[test]
     fn live_steps_from_kernel_period() {

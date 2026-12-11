@@ -52,7 +52,7 @@ fn generate(root: &Path, cupti_inc: &Path, out: &Path) -> bool {
     match r {
         Ok(Ok(b)) => { b.write_to_file(out).is_ok() }
         Ok(Err(e)) => { println!("cargo:warning=cupti-sys: bindgen failed: {e}"); false }
-        Err(_) => { println!("cargo:warning=cupti-sys: bindgen panicked (libclang missing?)"); false }
+        Err(_) => { println!("cargo:warning=cupti-sys: libclang not available, skipping bindgen"); false }
     }
 }
 #[cfg(not(feature = "bindgen"))]

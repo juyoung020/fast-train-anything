@@ -4,6 +4,43 @@
 
 use crate::pe::{lookup_pdata, RuntimeFunction};
 use crate::pyframes::Mem;
+use std::collections::HashMap;
+
+/// UNWIND_INFO bytes per unwind-info RVA (header + codes + chained RUNTIME_FUNCTION), read once.
+pub type UiCache = HashMap<u32, Box<[u8]>>;
+
+/// Stack memory captured in one read while the thread is suspended; other reads fall back to `proc`.
+pub struct StackSnap<'a> {
+    pub lo: u64,
+    pub buf: &'a [u8],
+    pub proc: &'a dyn Mem,
+}
+impl Mem for StackSnap<'_> {
+    #[inline]
+    fn read(&self, addr: u64, out: &mut [u8]) -> bool {
+        if addr >= self.lo && addr + out.len() as u64 <= self.lo + self.buf.len() as u64 {
+            let o = (addr - self.lo) as usize;
+            out.copy_from_slice(&self.buf[o..o + out.len()]);
+            true
+        } else {
+            self.proc.read(addr, out)
+        }
+    }
+}
+
+fn unwind_info<'c>(proc: &dyn Mem, base: u64, rva: u32, cache: &'c mut UiCache) -> Option<&'c [u8]> {
+    if !cache.contains_key(&rva) {
+        let mut hdr = [0u8; 4];
+        if !proc.read(base + rva as u64, &mut hdr) { return None; }
+        let count = hdr[2] as usize;
+        let chained = (hdr[0] >> 3) & 4 != 0;
+        let len = 4 + count * 2 + if chained { (count & 1) * 2 + 12 } else { 0 };
+        let mut v = vec![0u8; len];
+        if !proc.read(base + rva as u64, &mut v) { return None; }
+        cache.insert(rva, v.into_boxed_slice());
+    }
+    cache.get(&rva).map(|b| &b[..])
+}
 
 pub const RSP: usize = 4;
 
@@ -15,7 +52,7 @@ pub struct Regs {
 
 /// Unwind one frame. `pdata` is the containing module's table, `base` its load address.
 /// Returns false when the walk must stop.
-pub fn step(mem: &dyn Mem, base: u64, pdata: &[RuntimeFunction], regs: &mut Regs) -> bool {
+pub fn step(mem: &dyn Mem, proc: &dyn Mem, base: u64, pdata: &[RuntimeFunction], ui_cache: &mut UiCache, regs: &mut Regs) -> bool {
     let rva = (regs.rip - base) as u32;
     let Some(mut rf) = lookup_pdata(pdata, rva) else {
         // leaf function without unwind data: return address at [rsp]
@@ -28,8 +65,9 @@ pub fn step(mem: &dyn Mem, base: u64, pdata: &[RuntimeFunction], regs: &mut Regs
     let mut chain_guard = 0;
     let mut ub = [0u8; 4 + 2 * 256 + 12];
     loop {
-        let ui = base + rf.unwind as u64;
-        if !mem.read(ui, &mut ub[..4]) { return false; }
+        let Some(cached) = unwind_info(proc, base, rf.unwind, ui_cache) else { return false };
+        let n = cached.len().min(ub.len());
+        ub[..n].copy_from_slice(&cached[..n]);
         let ver_flags = ub[0];
         let flags = ver_flags >> 3;
         let version = ver_flags & 7;
@@ -38,7 +76,7 @@ pub fn step(mem: &dyn Mem, base: u64, pdata: &[RuntimeFunction], regs: &mut Regs
         let frame_reg = (ub[3] & 15) as usize;
         let frame_off = (ub[3] >> 4) as u64;
         let codes_len = count * 2 + if flags & 4 != 0 { (count & 1) * 2 + 12 } else { 0 };
-        if codes_len > 0 && !mem.read(ui + 4, &mut ub[4..4 + codes_len]) { return false; }
+        if 4 + codes_len > n { return false; }
         let code = |i: usize| -> (u8, u8, u8) { let o = 4 + i * 2; (ub[o], ub[o + 1] & 15, ub[o + 1] >> 4) };
         let slot = |i: usize| -> u16 { let o = 4 + i * 2; u16::from_le_bytes([ub[o], ub[o + 1]]) };
         let in_prolog = prolog_off < prolog_size;

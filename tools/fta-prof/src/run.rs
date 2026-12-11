@@ -55,6 +55,7 @@ struct LiveGpu {
     tail: Option<fta_gpu_trace::format::Tail>,
     steps: LiveSteps,
     seen: usize,
+    open_markers: std::collections::HashMap<u64, (String, u64)>,
 }
 impl LiveGpu {
     fn poll(&mut self) {
@@ -64,7 +65,12 @@ impl LiveGpu {
         let d = &t.dec.out;
         for r in &d.recs[self.seen..] {
             if r.kind == fta_gpu_trace::format::kind::KERNEL { self.steps.push_kernel(d.str(r.name), r.start); }
-            else if r.kind == fta_gpu_trace::format::kind::MARKER && r.end > r.start { self.steps.push_nvtx(d.str(r.name), r.start, r.end); }
+            else if r.kind == fta_gpu_trace::format::kind::MARKER {
+                // NVTX start (sub & 2) and end (sub & 4) arrive as separate records keyed by marker id (x)
+                if r.end > r.start { self.steps.push_nvtx(d.str(r.name), r.start, r.end); }
+                else if r.sub & 2 != 0 { self.open_markers.insert(r.x, (d.str(r.name).to_string(), r.start)); }
+                else if r.sub & 4 != 0 { if let Some((n, s0)) = self.open_markers.remove(&r.x) { self.steps.push_nvtx(&n, s0, r.start); } }
+            }
         }
         self.seen = d.recs.len();
     }
@@ -141,7 +147,9 @@ fn merge_cpu(s: &mut Session, info: &mut RunInfo, r: Option<std::thread::Result<
 /// One measured execution of the target. `deep` = env for the metrics phase.
 fn one_pass(o: &Opts, budget_s: f64, extra_env: &[(String, String)], info: &mut RunInfo) -> Result<(Session, Stop, Option<i32>), String> {
     std::fs::create_dir_all(&o.out).map_err(|e| e.to_string())?;
-    let budget = Budget::new(budget_s);
+    // keep part of the budget for stop/flush, decode, analysis and writing the outputs
+    let reserve = (budget_s * 0.15).clamp(0.5, 8.0);
+    let budget = Budget::new((budget_s - reserve).max(budget_s * 0.5));
     let mut env: Vec<(String, String)> = extra_env.to_vec();
     let trace_file = o.out.join("gpu.fgt");
     let stop_file = o.out.join("gpu.ctl");
@@ -153,7 +161,7 @@ fn one_pass(o: &Opts, budget_s: f64, extra_env: &[(String, String)], info: &mut 
             Some(lib) => {
                 env.push(("CUDA_INJECTION64_PATH".into(), lib.display().to_string()));
                 env.extend(fta_gpu_trace_env(&trace_file, &stop_file));
-                live = Some(LiveGpu { path: trace_file.clone(), tail: None, steps: LiveSteps::default(), seen: 0 });
+                live = Some(LiveGpu { path: trace_file.clone(), tail: None, steps: LiveSteps::default(), seen: 0, open_markers: Default::default() });
             }
             None => info.notes.push("GPU trace injection library not found (build fta-gpu-trace); GPU timeline not collected".into()),
         }

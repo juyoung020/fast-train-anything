@@ -38,8 +38,10 @@ pub fn diff(a: &Bundle, b: &Bundle, limit: usize) -> Value {
     let sb = b.analysis.steps.count.max(1) as f64;
     let ma = a.analysis.steps.median_ns as f64 / 1e3;
     let mb = b.analysis.steps.median_ns as f64 / 1e3;
-    let fa: BTreeSet<(&str, &str)> = a.session.findings.iter().map(|f| (f.id.as_str(), f.where_.as_str())).collect();
-    let fb: BTreeSet<(&str, &str)> = b.session.findings.iter().map(|f| (f.id.as_str(), f.where_.as_str())).collect();
+    // findings compared by rule id (+ kernel name for per-kernel rules); `where` text of trace-wide rules contains counts
+    let key = |f: &Finding| -> (String, f64) { (if f.where_.starts_with("thread ") || f.where_.contains(" in ") || f.where_.contains(" gaps ") || f.where_.contains('%') || f.where_.contains("memcpys") { f.id.clone() } else { format!("{} @ {}", f.id, crate::output::clip(&f.where_, 80)) }, f.severity) };
+    let ma_f: BTreeMap<String, f64> = a.session.findings.iter().map(key).collect();
+    let mb_f: BTreeMap<String, f64> = b.session.findings.iter().map(key).collect();
     let kernels = rows(&ka, &kb, sa, sb);
     let ranges = rows(&ra, &rb, sa, sb);
     let speedup = if mb > 0.0 { ma / mb } else { 0.0 };
@@ -49,7 +51,8 @@ pub fn diff(a: &Bundle, b: &Bundle, limit: usize) -> Value {
         "gpu_busy_pct": {"a": 100.0 * a.analysis.gpu_busy_ns as f64 / a.analysis.steps.window_ns.max(1) as f64, "b": 100.0 * b.analysis.gpu_busy_ns as f64 / b.analysis.steps.window_ns.max(1) as f64},
         "kernels_total": kernels.len(), "kernels": kernels.into_iter().take(limit).collect::<Vec<_>>(),
         "ranges": ranges.into_iter().take(limit).collect::<Vec<_>>(),
-        "findings_fixed": fa.difference(&fb).map(|x| format!("{} @ {}", x.0, crate::output::clip(x.1, 80))).collect::<Vec<_>>(),
-        "findings_new": fb.difference(&fa).map(|x| format!("{} @ {}", x.0, crate::output::clip(x.1, 80))).collect::<Vec<_>>(),
+        "findings_fixed": ma_f.keys().filter(|k| !mb_f.contains_key(*k)).collect::<Vec<_>>(),
+        "findings_new": mb_f.keys().filter(|k| !ma_f.contains_key(*k)).collect::<Vec<_>>(),
+        "findings_severity": ma_f.iter().filter_map(|(k, sa)| mb_f.get(k).map(|sb| json!({"finding": k, "a": sa, "b": sb}))).collect::<Vec<_>>(),
     })
 }

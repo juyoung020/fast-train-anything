@@ -45,6 +45,9 @@ pub fn into_session(d: &Decoded, sink: &mut Session) {
     for r in recs {
         let thread_of = |c: u32| if c != 0 { corr_thread.get(&c).copied() } else { None };
         let ev = |k: GpuEventKind, thread: Option<u64>| GpuEvent { kind: k, start_ns: r.start, end_ns: r.end.max(r.start), stream: r.stream, ctx: r.ctx, corr_id: r.corr, thread };
+        // CUPTI reports start=0 for work whose timestamps were not captured (e.g. still in
+        // flight when tracing was switched off); such records carry no timing information.
+        if matches!(r.kind, kind::KERNEL | kind::MEMCPY | kind::MEMSET) && (r.start == 0 || r.end < r.start) { continue; }
         let e = match r.kind {
             kind::KERNEL => {
                 let name = demangled.entry(r.name).or_insert_with(|| demangle(d.str(r.name))).clone();
@@ -54,7 +57,7 @@ pub fn into_session(d: &Decoded, sink: &mut Session) {
             kind::MEMSET => ev(GpuEventKind::Memset { bytes: r.x }, thread_of(r.corr)),
             kind::SYNC => ev(GpuEventKind::Sync { kind: sync_kind(r.sub).into() }, thread_of(r.corr)),
             kind::RUNTIME | kind::DRIVER => ev(GpuEventKind::Api { name: d.str(r.name).to_string() }, Some(r.y)),
-            kind::OVERHEAD => { ov_ns += r.end.saturating_sub(r.start); ev(GpuEventKind::Overhead { kind: d.str(r.name).to_string() }, if r.y != 0 { Some(r.y) } else { None }) }
+            kind::OVERHEAD => { let n = d.str(r.name); if n.starts_with("cupti") || n.starts_with("activity_buffer") || n.starts_with("command_buffer") { ov_ns += r.end.saturating_sub(r.start); } ev(GpuEventKind::Overhead { kind: d.str(r.name).to_string() }, if r.y != 0 { Some(r.y) } else { None }) }
             kind::MARKER => {
                 if r.sub & 2 != 0 { open_markers.insert(r.x, r); continue; }
                 if r.sub & 4 != 0 {

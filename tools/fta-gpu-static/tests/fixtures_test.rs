@@ -82,7 +82,7 @@ fn host_exe_embedded() {
 #[test]
 fn cache_hit() {
     let dir = std::env::temp_dir().join(format!("fta-static-cache-test-{}", std::process::id()));
-    let o = Options { sass: false, use_cache: true, cache_dir: Some(dir.clone()), ptxas_log: None };
+    let o = Options { sass: false, use_cache: true, cache_dir: Some(dir.clone()), ptxas_log: None, ..Default::default() };
     let a = analyze_path(&fx("kernels.fatbin"), &o).unwrap();
     let t = std::time::Instant::now();
     let b = analyze_path(&fx("kernels.fatbin"), &o).unwrap();
@@ -94,7 +94,7 @@ fn cache_hit() {
 
 #[test]
 fn ptxas_log_overlay_and_collect() {
-    let o = Options { sass: false, use_cache: false, cache_dir: None, ptxas_log: Some(fx("ptxas_v.log")) };
+    let o = Options { sass: false, use_cache: false, cache_dir: None, ptxas_log: Some(fx("ptxas_v.log")), ..Default::default() };
     let mut s = fta_prof_model::Session::default();
     s.meta.sm = (12, 0);
     collect(&[fx("kernels.sm_120.cubin")], &o, &mut s).unwrap();

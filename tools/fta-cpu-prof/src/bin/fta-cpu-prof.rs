@@ -60,6 +60,8 @@ fn main() {
     println!("ctx switches {} ({:.0}/s), page faults {} ({:.0}/s)", rep.context_switches, rep.context_switch_rate_hz, rep.page_faults, rep.page_fault_rate_hz);
     println!("hot functions:");
     for (f, n) in rep.hot_functions.iter().take(8) { println!("  {n:6}  {f}"); }
+    if !rep.hot_python_functions.is_empty() { println!("hot python (innermost frame, with line):"); }
+    for (f, n) in rep.hot_python_functions.iter().take(5) { println!("  {n:6}  {f}"); }
     println!("threads:");
     for t in &rep.threads { println!("  tid {} {:12} samples {} run {} ready {} wait {:?} cat {:?} cs {}", t.tid, t.name, t.samples, t.running, t.ready, t.waiting, t.categories, t.context_switches); }
     println!("top wait stacks:");

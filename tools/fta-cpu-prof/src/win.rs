@@ -21,6 +21,8 @@ use crate::unwind::{self, Regs};
 use crate::{should_stop, Backend, Cfg, Collected, CpuReport, PmuCounters, PythonInfo, Target};
 use fta_prof_model as model;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::ffi::c_void;
 use std::time::{Duration, Instant};
 use windows_sys::Win32::System::Diagnostics::Debug::CONTEXT;
@@ -51,6 +53,9 @@ extern "system" {
     fn LocalFree(p: *mut c_void) -> *mut c_void;
     fn CreateWaitableTimerExW(attr: *const c_void, name: *const u16, flags: u32, access: u32) -> Handle;
     fn SetWaitableTimer(h: Handle, due: *const i64, period: i32, f: *const c_void, arg: *const c_void, resume: i32) -> i32;
+    fn SetThreadPriority(h: Handle, p: i32) -> i32;
+    fn GetCurrentThread() -> Handle;
+    fn QueryThreadCycleTime(h: Handle, cyc: *mut u64) -> i32;
     fn IsWow64Process(h: Handle, wow: *mut i32) -> i32;
 }
 #[link(name = "advapi32")]
@@ -66,6 +71,8 @@ const PROCESS_QUERY_INFORMATION: u32 = 0x0400;
 const PROCESS_VM_READ: u32 = 0x0010;
 const SYNCHRONIZE: u32 = 0x0010_0000;
 const THREAD_ACCESS: u32 = 0x0002 | 0x0008 | 0x0800; // SUSPEND_RESUME | GET_CONTEXT | QUERY_LIMITED_INFORMATION
+/// Max stack walks per tick: bounds sampler cost when hundreds of threads are busy.
+const WALK_BUDGET: usize = 24;
 const CONTEXT_CONTROL_INTEGER: u32 = 0x0010_0003;
 
 pub fn qpc_ns() -> u64 {
@@ -107,6 +114,7 @@ struct Module {
     path: String,
     is_interp: bool,
     pdata: Option<Vec<RuntimeFunction>>,
+    ui: unwind::UiCache,
     syms: Option<Vec<crate::pdb::FuncSym>>,
 }
 
@@ -130,7 +138,7 @@ impl Modules {
             let len = unsafe { K32GetModuleFileNameExW(h, m, name.as_mut_ptr(), name.len() as u32) } as usize;
             let path = String::from_utf16_lossy(&name[..len]);
             let short = path.rsplit('\\').next().unwrap_or(&path).to_string();
-            self.list.push(Module { base, end: base + mi.size as u64, is_interp: is_interpreter_module(&short), name: short, path, pdata: None, syms: None });
+            self.list.push(Module { base, end: base + mi.size as u64, is_interp: is_interpreter_module(&short), name: short, path, pdata: None, ui: HashMap::new(), syms: None });
         }
         self.list.sort_by_key(|m| m.base);
     }
@@ -144,7 +152,8 @@ impl Modules {
 
 struct Thr {
     h: Handle,
-    last_walk_cs: u32,
+    last_cyc: u64,
+    last_in_syscall: bool,
     first_cs: u32,
     last_cs: u32,
     has_stack: bool,
@@ -159,7 +168,7 @@ fn os_wait(kwait: u32) -> OsWait {
     match kwait {
         4 | 11 => OsWait::Sleep,             // DelayExecution / WrDelayExecution
         1 | 2 | 8 | 9 => OsWait::PageIn,     // FreePage / PageIn / WrFreePage / WrPageIn
-        5 | 12 => OsWait::Suspended,
+        5 | 12 => OsWait::Unknown,          // Suspended: almost always our own SuspendThread
         15 => OsWait::Queue,                 // WrQueue (thread-pool / IOCP idle)
         0 | 6 | 7 | 13 | 37 => OsWait::Object, // Executive / UserRequest / WrExecutive / WrUserRequest / WrAlertByThreadId
         _ => OsWait::Unknown,
@@ -200,12 +209,12 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
     mods.refresh(hproc);
     let mut threads: HashMap<u32, Thr> = HashMap::new();
     let mut thread_names: HashMap<u32, String> = HashMap::new();
-    let mut snap: Vec<u8> = vec![0u8; 8 << 20];
     let mut rows: Vec<Row> = Vec::with_capacity(1024);
     let mut native: Vec<u64> = Vec::with_capacity(cfg.max_frames);
     let mut native_interp: Vec<bool> = Vec::with_capacity(cfg.max_frames);
     let mut pyst: Vec<(u64, u32)> = Vec::with_capacity(cfg.max_frames);
     let mut ids: Vec<u32> = Vec::with_capacity(cfg.max_frames);
+    let mut stackbuf = vec![0u8; 64 * 1024];
     let mut py: Option<PyReader> = None;
     let mut pyinfo = PythonInfo { reason: "no CPython interpreter module seen".into(), ..Default::default() };
     let mut py_tried_at: Option<Instant> = None;
@@ -219,6 +228,8 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
     };
     rep.pmu = PmuCounters { available: false, reason: "Windows PMU counters need an elevated ETW kernel session with PMC sources; not collected by the user-mode backend".into(), ..Default::default() };
 
+    // the sampler must not be starved by an oversubscribed target (it sleeps most of each period)
+    unsafe { SetThreadPriority(GetCurrentThread(), 15) };
     let t_start = Instant::now();
     let t0_ns = qpc_ns();
     let mut first_pf: Option<u32> = None;
@@ -229,6 +240,17 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
     let mut next = qpc_ns();
     let mut tick: u64 = 0;
     let mut exited = false;
+    let mut seen_seq = 0u64;
+    let mut snaps = 0u64;
+    let snap_stop = Arc::new(AtomicBool::new(false));
+    let shared = Arc::new(Mutex::new(SnapShared::default()));
+    let snap_thread = {
+        let (sh, st) = (shared.clone(), snap_stop.clone());
+        let every = Duration::from_millis(50);
+        std::thread::Builder::new().name("fta-cpu-snapshot".into()).spawn(move || snapshot_loop(pid, sh, st, every)).map_err(|e| e.to_string())?
+    };
+    // wait for the first snapshot
+    while shared.lock().unwrap().seq == 0 && !snap_thread.is_finished() { std::thread::sleep(Duration::from_millis(1)); }
 
     while !exited {
         if should_stop(cfg) { break; }
@@ -251,47 +273,26 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
         }
         let tick_start = qpc_ns();
 
-        // ---- snapshot
-        let mut ret = 0u32;
-        loop {
-            let st = unsafe { NtQuerySystemInformation(5, snap.as_mut_ptr() as *mut c_void, snap.len() as u32, &mut ret) };
-            if st == 0xC0000004u32 as i32 { snap.resize((ret as usize).max(snap.len()) * 2, 0); continue; }
-            if st != 0 { return Err(format!("NtQuerySystemInformation: {st:#x}")); }
-            break;
-        }
-        rows.clear();
-        let mut sys_ready = 0u32;
-        let mut off = 0usize;
-        let mut found = false;
-        loop {
-            let p = &snap[off..];
-            let next_off = u32::from_le_bytes(p[0..4].try_into().unwrap()) as usize;
-            let nthreads = u32::from_le_bytes(p[4..8].try_into().unwrap()) as usize;
-            let ppid = u64::from_le_bytes(p[80..88].try_into().unwrap()) as u32;
-            for t in 0..nthreads {
-                let r = &p[256 + t * 80..256 + (t + 1) * 80];
-                let state = u32::from_le_bytes(r[68..72].try_into().unwrap());
-                if matches!(state, 1 | 3 | 7) { sys_ready += 1; }
-                if ppid == pid {
-                    rows.push(Row {
-                        tid: u64::from_le_bytes(r[48..56].try_into().unwrap()) as u32,
-                        cs: u32::from_le_bytes(r[64..68].try_into().unwrap()),
-                        state,
-                        wait: u32::from_le_bytes(r[72..76].try_into().unwrap()),
-                    });
-                }
+        // ---- latest scheduler snapshot (background thread, ~20 Hz: a full system snapshot is ms-scale)
+        {
+            let g = shared.lock().unwrap();
+            if let Some(e) = &g.err { return Err(e.clone()); }
+            if g.seq != seen_seq {
+                seen_seq = g.seq;
+                if !g.found { break; }
+                rows.clear();
+                rows.extend_from_slice(&g.rows);
+                if first_pf.is_none() { first_pf = Some(g.pf); }
+                last_pf = g.pf;
+                sys_ready_sum += g.sys_ready as u64;
+                snaps += 1;
+                // run-queue view of the scheduler itself: Running + Ready target threads
+                let rn = target_runnable(&rows);
+                if rn > cores { rep.oversubscribed_ticks += 1; }
+                rep.max_runnable = rep.max_runnable.max(rn);
+                runnable_sum += rn as u64;
             }
-            if ppid == pid {
-                found = true;
-                let pf = u32::from_le_bytes(p[128..132].try_into().unwrap());
-                if first_pf.is_none() { first_pf = Some(pf); }
-                last_pf = pf;
-            }
-            if next_off == 0 { break; }
-            off += next_off;
         }
-        if !found { break; }
-
         // ---- modules / python discovery
         let need_mods = mods.last_refresh.map(|t| t.elapsed() > Duration::from_millis(if py.is_none() { 100 } else { 1000 })).unwrap_or(true);
         if need_mods { mods.refresh(hproc); }
@@ -315,12 +316,15 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
             if tick % 50 == 0 || rows.iter().any(|row| !threads.contains_key(&row.tid)) { r.refresh_threads(&mem); }
         }
 
-        // ---- per thread
+        // ---- per thread: instantaneous state = (cycles consumed since last tick?) + (PC at a syscall?)
         let ts = qpc_ns();
         let mut runnable = 0u32;
-        for row in rows.iter().copied() {
-            let state = match row.state { 2 => ring::ST_RUNNING, 1 | 3 | 7 => ring::ST_READY, 4 | 0 => continue, _ => ring::ST_WAITING };
-            if state != ring::ST_WAITING { runnable += 1; }
+        let mut walks = 0usize;
+        let nrows = rows.len();
+        for k in 0..nrows {
+            // rotate the start so a capped walk budget is shared fairly between threads
+            let row = rows[(k + tick as usize) % nrows];
+            if matches!(row.state, 4 | 0) { continue; } // terminated / initialized
             let thr = threads.entry(row.tid).or_insert_with(|| {
                 let h = unsafe { OpenThread(THREAD_ACCESS, 0, row.tid) };
                 if !h.is_null() {
@@ -335,13 +339,28 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
                         }
                     }
                 }
-                Thr { h, last_walk_cs: u32::MAX, first_cs: row.cs, last_cs: row.cs, has_stack: false, frames: Vec::with_capacity(cfg.max_frames) }
+                Thr { h, last_cyc: 0, first_cs: row.cs, last_cs: row.cs, has_stack: false, last_in_syscall: false, frames: Vec::with_capacity(cfg.max_frames) }
             });
+            if thr.h.is_null() { continue; }
             thr.last_cs = row.cs;
-            let wait_hint = if state == ring::ST_WAITING { os_wait(row.wait).to_u8() } else { 0 };
-            let reuse = state == ring::ST_WAITING && thr.has_stack && thr.last_walk_cs == row.cs;
-            if !reuse && !thr.h.is_null() {
-                walk_thread(thr.h, &mem, &mut mods, &mut native, &mut native_interp, cfg.max_frames);
+            let mut cyc = 0u64;
+            unsafe { QueryThreadCycleTime(thr.h, &mut cyc) };
+            let ran = cyc != thr.last_cyc;
+            thr.last_cyc = cyc;
+            let snap_ready = matches!(row.state, 1 | 3 | 7);
+            let snap_hint = if row.state == 5 { os_wait(row.wait) } else { OsWait::Object };
+            let (state, hint);
+            if !ran && thr.has_stack {
+                // did not run since the last tick: same stack, still blocked (or queued)
+                if snap_ready && !thr.last_in_syscall { state = ring::ST_READY; hint = 0; } else { state = ring::ST_WAITING; hint = snap_hint.to_u8(); }
+            } else if (walks >= WALK_BUDGET || qpc_ns() - tick_start > 2 * period_ns) && thr.has_stack {
+                // over this tick's walk budget (many busy threads): keep the last stack, state from cycles/snapshot
+                if snap_ready { state = ring::ST_READY; hint = 0; } else if thr.last_in_syscall { state = ring::ST_WAITING; hint = snap_hint.to_u8(); } else { state = ring::ST_RUNNING; hint = 0; }
+            } else {
+                walks += 1;
+                let Some(in_sys) = walk_thread(thr.h, &mem, &mut mods, &mut stackbuf, &mut native, &mut native_interp, cfg.max_frames) else { continue };
+                thr.last_in_syscall = in_sys;
+                if in_sys { state = ring::ST_WAITING; hint = snap_hint.to_u8(); } else { state = ring::ST_RUNNING; hint = 0; }
                 if let Some(r) = py.as_mut() { r.stack(&mem, row.tid, &mut pyst); } else { pyst.clear(); }
                 // splice: native leaf frames up to the first interpreter frame, then Python frames
                 ids.clear();
@@ -361,18 +380,17 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
                 thr.frames.clear();
                 thr.frames.extend_from_slice(&ids);
                 thr.has_stack = true;
-                thr.last_walk_cs = row.cs;
             }
-            ring.push(ts, row.tid, state, wait_hint, &thr.frames);
+            if state != ring::ST_WAITING { runnable += 1; }
+            ring.push(ts, row.tid, state, hint, &thr.frames);
         }
-        if runnable > cores { rep.oversubscribed_ticks += 1; }
-        rep.max_runnable = rep.max_runnable.max(runnable);
-        runnable_sum += runnable as u64;
-        sys_ready_sum += sys_ready as u64;
+        let _ = runnable;
         tick += 1;
         sampler_ns += qpc_ns() - tick_start;
     }
 
+    snap_stop.store(true, Ordering::Relaxed);
+    let _ = snap_thread.join();
     let wall_ns = qpc_ns() - t0_ns;
     // resolve names now that the run is over (module list snapshot + PDBs on disk)
     mods.refresh(hproc);
@@ -388,8 +406,10 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
     rep.ticks = tick;
     rep.hz_achieved = tick as f64 / secs.max(1e-9);
     rep.sampler_ns_per_tick = sampler_ns as f64 / tick.max(1) as f64;
-    rep.mean_runnable = runnable_sum as f64 / tick.max(1) as f64;
-    rep.system_ready_mean = sys_ready_sum as f64 / tick.max(1) as f64;
+    rep.mean_runnable = runnable_sum as f64 / snaps.max(1) as f64;
+    rep.runnable_observations = snaps;
+    rep.notes.push(format!("runnable/oversubscription measured over {snaps} scheduler snapshots (~20 Hz); oversubscribed_ticks counts snapshots"));
+    rep.system_ready_mean = sys_ready_sum as f64 / snaps.max(1) as f64;
     rep.context_switch_rate_hz = rep.context_switches as f64 / secs.max(1e-9);
     rep.page_faults = last_pf.wrapping_sub(first_pf.unwrap_or(last_pf)) as u64;
     rep.page_fault_rate_hz = rep.page_faults as f64 / secs.max(1e-9);
@@ -403,16 +423,84 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
     Ok(Collected { ring, frames, thread_names, thread_cswitch, report: rep, t0_ns })
 }
 
+#[derive(Default)]
+struct SnapShared { rows: Vec<Row>, sys_ready: u32, pf: u32, found: bool, seq: u64, err: Option<String> }
+
+fn target_runnable(rows: &[Row]) -> u32 { rows.iter().filter(|r| matches!(r.state, 1 | 2 | 3 | 7)).count() as u32 }
+
+/// Background scheduler snapshots: thread states/wait reasons/context switches of the target,
+/// system-wide Ready count, process page faults. Buffers are swapped, not reallocated.
+fn snapshot_loop(pid: u32, shared: Arc<Mutex<SnapShared>>, stop: Arc<AtomicBool>, every: Duration) {
+    let mut snap: Vec<u8> = vec![0u8; 4 << 20];
+    let mut rows: Vec<Row> = Vec::with_capacity(1024);
+    unsafe { SetThreadPriority(GetCurrentThread(), 2) };
+    while !stop.load(Ordering::Relaxed) {
+        let t = Instant::now();
+        let mut ret = 0u32;
+        let st = loop {
+            let st = unsafe { NtQuerySystemInformation(5, snap.as_mut_ptr() as *mut c_void, snap.len() as u32, &mut ret) };
+            if st == 0xC0000004u32 as i32 { snap.resize((ret as usize).max(snap.len()) * 2, 0); continue; }
+            break st;
+        };
+        if st != 0 { shared.lock().unwrap().err = Some(format!("NtQuerySystemInformation: {st:#x}")); return; }
+        rows.clear();
+        let (mut sys_ready, mut pf, mut found) = (0u32, 0u32, false);
+        let mut off = 0usize;
+        loop {
+            let p = &snap[off..];
+            let next_off = u32::from_le_bytes(p[0..4].try_into().unwrap()) as usize;
+            let nthreads = u32::from_le_bytes(p[4..8].try_into().unwrap()) as usize;
+            let ppid = u64::from_le_bytes(p[80..88].try_into().unwrap()) as u32;
+            for t in 0..nthreads {
+                let r = &p[256 + t * 80..256 + (t + 1) * 80];
+                let state = u32::from_le_bytes(r[68..72].try_into().unwrap());
+                if matches!(state, 1 | 3 | 7) { sys_ready += 1; }
+                if ppid == pid {
+                    rows.push(Row {
+                        tid: u64::from_le_bytes(r[48..56].try_into().unwrap()) as u32,
+                        cs: u32::from_le_bytes(r[64..68].try_into().unwrap()),
+                        state,
+                        wait: u32::from_le_bytes(r[72..76].try_into().unwrap()),
+                    });
+                }
+            }
+            if ppid == pid { found = true; pf = u32::from_le_bytes(p[128..132].try_into().unwrap()); }
+            if next_off == 0 { break; }
+            off += next_off;
+        }
+        {
+            let mut g = shared.lock().unwrap();
+            std::mem::swap(&mut g.rows, &mut rows);
+            g.sys_ready = sys_ready;
+            g.pf = pf;
+            g.found = found;
+            g.seq += 1;
+        }
+        if !found { return; }
+        let el = t.elapsed();
+        if el < every { std::thread::sleep(every - el); }
+    }
+}
+
 /// Suspend → context → unwind → resume. Fills leaf-first addresses (return addresses − 1).
-fn walk_thread(h: Handle, mem: &ProcMem, mods: &mut Modules, out: &mut Vec<u64>, interp: &mut Vec<bool>, max: usize) {
+/// Returns whether the thread is parked at a `syscall` instruction (blocked in the kernel), or None.
+fn walk_thread(h: Handle, mem: &ProcMem, mods: &mut Modules, stack: &mut [u8], out: &mut Vec<u64>, interp: &mut Vec<bool>, max: usize) -> Option<bool> {
     out.clear();
     interp.clear();
+    let mut in_sys = false;
     unsafe {
-        if SuspendThread(h) == u32::MAX { return; }
+        if SuspendThread(h) == u32::MAX { return None; }
         let mut ctx: CONTEXT = std::mem::zeroed();
         ctx.ContextFlags = CONTEXT_CONTROL_INTEGER;
         if GetThreadContext(h, &mut ctx) != 0 {
+            // one read of the top of the stack while suspended; the unwinder reads from this copy
+            let mut got = stack.len();
+            while got >= 4096 && !mem.read(ctx.Rsp, &mut stack[..got]) { got /= 2; }
+            if got < 4096 { got = 0; }
+            let snap = unwind::StackSnap { lo: ctx.Rsp, buf: &stack[..got], proc: mem };
             let mut regs = Regs { rip: ctx.Rip, r: [ctx.Rax, ctx.Rcx, ctx.Rdx, ctx.Rbx, ctx.Rsp, ctx.Rbp, ctx.Rsi, ctx.Rdi, ctx.R8, ctx.R9, ctx.R10, ctx.R11, ctx.R12, ctx.R13, ctx.R14, ctx.R15] };
+            let mut b2 = [0u8; 2];
+            in_sys = mem.read(ctx.Rip - 2, &mut b2) && b2 == [0x0f, 0x05];
             let mut refreshed = false;
             while out.len() < max && regs.rip > 0x10000 {
                 let mi = match mods.find(regs.rip) {
@@ -431,12 +519,13 @@ fn walk_thread(h: Handle, mem: &ProcMem, mods: &mut Modules, out: &mut Vec<u64>,
                     m.pdata = Some(pe::read_pe(mem, m.base).map(|p| pe::read_pdata(mem, m.base, &p)).unwrap_or_default());
                 }
                 let sp = regs.r[unwind::RSP];
-                if !unwind::step(mem, m.base, m.pdata.as_ref().unwrap(), &mut regs) { break; }
+                if !unwind::step(&snap, mem, m.base, m.pdata.as_ref().unwrap(), &mut m.ui, &mut regs) { break; }
                 if regs.r[unwind::RSP] <= sp { break; }
             }
         }
         ResumeThread(h);
     }
+    Some(in_sys)
 }
 
 fn symbolize(live: &ProcMem, mods: &mut Modules, addr: u64) -> FrameInfo {

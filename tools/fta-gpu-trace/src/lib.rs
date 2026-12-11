@@ -40,6 +40,8 @@ pub struct Cfg {
     /// CUPTI periodic flush (ms); 0 = only when buffers fill.
     pub flush_ms: u32,
     pub buffer_bytes: usize,
+    /// Use hardware (HES) kernel timestamps when supported (Blackwell+).
+    pub hw_trace: bool,
     /// Idle gaps shorter than this are ignored in findings.
     pub min_gap_ns: u64,
 }
@@ -47,7 +49,7 @@ pub struct Cfg {
 impl Default for Cfg {
     fn default() -> Self {
         Cfg { trace_file: None, control_file: None, dormant: false, duration_s: None, kernels: true, memory: true, sync: true, runtime_api: true,
-            driver_api: false, nvtx: true, overhead: true, flush_ms: 500, buffer_bytes: 8 << 20, min_gap_ns: 10_000 }
+            driver_api: false, nvtx: true, overhead: true, flush_ms: 500, buffer_bytes: 8 << 20, hw_trace: true, min_gap_ns: 10_000 }
     }
 }
 
@@ -61,6 +63,13 @@ impl Cfg {
         c.dormant = v("FTA_TRACE_MODE").as_deref() == Some("dormant");
         c.duration_s = v("FTA_TRACE_SECONDS").and_then(|s| s.parse().ok());
         if let Some(s) = v("FTA_TRACE_DRIVER") { c.driver_api = s == "1"; }
+        if let Some(k) = v("FTA_TRACE_KINDS") {
+            // comma list of: kernel,memory,sync,runtime,driver,nvtx,overhead
+            let has = |x: &str| k.split(',').any(|y| y.trim() == x);
+            c.kernels = has("kernel"); c.memory = has("memory"); c.sync = has("sync"); c.runtime_api = has("runtime");
+            c.driver_api = has("driver"); c.nvtx = has("nvtx"); c.overhead = has("overhead");
+        }
+        if let Some(s) = v("FTA_TRACE_HW") { c.hw_trace = s != "0"; }
         if let Some(s) = v("FTA_TRACE_FLUSH_MS") { c.flush_ms = s.parse().unwrap_or(c.flush_ms); }
         if let Some(s) = v("FTA_TRACE_BUF_MB") { c.buffer_bytes = s.parse::<usize>().unwrap_or(8) << 20; }
         c
@@ -140,10 +149,14 @@ fn spawn_controller(cfg: Cfg) {
         let mut deadline = if e.active.load(std::sync::atomic::Ordering::Relaxed) { cfg.duration_s.map(|s| std::time::Instant::now() + std::time::Duration::from_secs_f64(s)) } else { None };
         // ignore any stale command present at startup
         if let Some(p) = &cfg.control_file { if let Ok(s) = std::fs::read_to_string(p) { if let Some((q, _)) = control::parse(&s) { last_seq = q; } } }
+        let period = std::time::Duration::from_millis(cfg.flush_ms.max(50) as u64);
+        let mut last_flush = std::time::Instant::now();
         loop {
             std::thread::sleep(std::time::Duration::from_millis(50));
             if let Some(d) = deadline { if std::time::Instant::now() >= d { e.disable(); deadline = None; } }
-            let Some(p) = &cfg.control_file else { if deadline.is_none() { return } else { continue } };
+            // streaming: push partially filled buffers out so the CLI can analyze while running
+            if cfg.flush_ms > 0 && e.active.load(std::sync::atomic::Ordering::Relaxed) && last_flush.elapsed() >= period { e.flush(true); last_flush = std::time::Instant::now(); }
+            let Some(p) = &cfg.control_file else { continue };
             let Ok(s) = std::fs::read_to_string(p) else { continue };
             let Some((seq, cmd)) = control::parse(&s) else { continue };
             if seq == last_seq { continue; }
@@ -158,7 +171,7 @@ fn spawn_controller(cfg: Cfg) {
 }
 
 extern "C" fn at_exit() {
-    if let Some(e) = engine::engine() { e.flush(true); }
+    if let Some(e) = engine::engine() { e.exit_flush(); }
 }
 extern "C" { fn atexit(cb: extern "C" fn()) -> std::os::raw::c_int; }
 

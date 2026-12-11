@@ -53,7 +53,7 @@ fn gpu_idle_with_host_cause() {
     for i in 0..10 {
         let t = i * MS;
         s.gpu.push(api("cudaStreamSynchronize", t + 380 * US, t + 410 * US));
-        for j in 0..5 { s.cpu.push(cpu(t + 500 * US + j * 100 * US, 1, CpuState::Running, vec![pyf("compute_reward", "env.py"), fr("python314.dll", "_PyEval_EvalFrameDefault", Lang::Native)])); }
+        for j in 0..5 { s.cpu.push(cpu(t + 500 * US + j * 100 * US, 1, CpuState::Running, vec![fr("python314.dll", "_PyEval_EvalFrameDefault", Lang::Native), pyf("compute_reward", "env.py")])); }
     }
     let f = get(&s, "gpu-idle");
     assert!((f.severity - 0.6).abs() < 0.01, "{}", f.severity);
@@ -187,13 +187,13 @@ fn lock_contention() {
 #[test]
 fn python_overhead() {
     assert!(has(&cpu_session(|i| cpu(i * MS, 1, CpuState::Running, vec![pyf("step", "train.py")])), "python-overhead"));
-    assert!(!has(&cpu_session(|i| cpu(i * MS, 1, CpuState::Running, vec![fr("cublas64_13.dll", "gemm", Lang::Native), pyf("step", "train.py")])), "python-overhead"));
+    assert!(!has(&cpu_session(|i| cpu(i * MS, 1, CpuState::Running, vec![pyf("step", "train.py"), fr("cublas64_13.dll", "gemm", Lang::Native)])), "python-overhead"));
 }
 
 #[test]
 fn data_loader_stall() {
     let s = cpu_session(|i| cpu(i * MS, 1, if i % 4 == 0 { CpuState::Waiting { reason: "queue".into() } } else { CpuState::Running },
-        if i % 4 == 0 { vec![fr("kernel32", "WaitForSingleObject", Lang::Native), pyf("get", "queue.py"), pyf("_next_data", "torch/utils/data/dataloader.py")] } else { vec![fr("app", "work", Lang::Native)] }));
+        if i % 4 == 0 { vec![pyf("_next_data", "torch/utils/data/dataloader.py"), pyf("get", "queue.py"), fr("kernel32", "WaitForSingleObject", Lang::Native)] } else { vec![fr("app", "work", Lang::Native)] }));
     assert!((get(&s, "data-loader-stall").severity - 0.25).abs() < 0.01);
     assert!(!has(&cpu_session(|i| cpu(i * MS, 1, CpuState::Waiting { reason: "sleep".into() }, vec![pyf("sleep", "train.py")])), "data-loader-stall"));
 }

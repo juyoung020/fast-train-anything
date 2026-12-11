@@ -273,7 +273,7 @@ impl Nvml {
         if call!(self.mem(d.0, &mut m)) == NVML_SUCCESS { s.mem_used_b = m.used; s.mem_total_b = m.total; }
         let mut p: c_int = 0;
         if call!(self.pstate(d.0, &mut p)) == NVML_SUCCESS { s.pstate = Some(p); }
-        s.fan_pct = self.u32q(self.f.fan, d);
+        // fan speed is ~170 us per query (vs ~0.1 us for others): only via `fan_pct()`
         if with_pcie {
             if call!(self.pcie(d.0, 0, &mut c)) == NVML_SUCCESS { s.pcie_tx_kbs = Some(c as u64); }
             if call!(self.pcie(d.0, 1, &mut c)) == NVML_SUCCESS { s.pcie_rx_kbs = Some(c as u64); }
@@ -324,6 +324,9 @@ impl Nvml {
         }
         out
     }
+
+    /// Fan speed %, slow (~170 us); kept out of the per-tick sample.
+    pub fn fan_pct(&self, d: Device) -> Option<u32> { self.u32q(self.f.fan, d) }
 
     pub fn process_name(&self, pid: u32) -> String {
         let mut buf = [0 as c_char; 1024];

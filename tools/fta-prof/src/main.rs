@@ -5,13 +5,14 @@ use std::path::{Path, PathBuf};
 const USAGE: &str = "fta-prof — CPU+GPU profiler
 usage:
   fta-prof [--json] run [--mode trace|deep] [--kernel <regex>] [--top-k 3] [--deep-budget 20] [--contract contract.yaml]
-                        [--out <dir>] [--budget 60] [--no-steady] [--hz 1000] [--no-gpu] -- <cmd...>
+                        [--out <dir>] [--budget 60] [--no-steady] [--hz 250] [--no-gpu] -- <cmd...>
   fta-prof [--json] launch [--out <dir>] -- <cmd...>        (start with dormant GPU trace; attach later)
   fta-prof [--json] attach --pid <pid> [--secs 10] [--out <dir>] [--contract c.yaml]
   fta-prof [--json] static <binary>
   fta-prof [--json] report <dir> [--contract c.yaml]
   fta-prof [--json] diff <dirA> <dirB> [--limit 20]
   fta-prof [--json] findings <dir> [--min-severity 0.05] [--id <rule>]
+  fta-prof [--json] whatif <dir> <kernel:<regex>:<scale> | remove:gpu-idle | remove:sync | remove:memcpy | finding:<id>>
   fta-prof mcp";
 
 struct Args { pos: Vec<String>, flags: Vec<(String, Option<String>)>, tail: Vec<String> }
@@ -82,7 +83,7 @@ fn real_main(a: &Args, js: bool) -> Result<(), String> {
                 budget_s: a.num("budget", 60.0)?,
                 steady: !a.has("no-steady"),
                 steady_cfg: SteadyCfg::default(),
-                cpu_hz: a.num("hz", 1000.0)? as u32,
+                cpu_hz: a.num("hz", 250.0)? as u32,
                 no_gpu: a.has("no-gpu"),
             };
             if !["trace", "deep"].contains(&o.mode.as_str()) { return Err(format!("--mode must be trace or deep, got {}", o.mode)); }
@@ -93,7 +94,7 @@ fn real_main(a: &Args, js: bool) -> Result<(), String> {
         "attach" => {
             let pid = a.get("pid").ok_or("--pid required")?.parse::<u32>().map_err(|e| e.to_string())?;
             let out = a.get("out").map(PathBuf::from).unwrap_or_else(run::default_out);
-            let b = run::attach(pid, a.num("secs", 10.0)?, &out, contract.as_deref(), a.num("hz", 1000.0)? as u32)?;
+            let b = run::attach(pid, a.num("secs", 10.0)?, &out, contract.as_deref(), a.num("hz", 250.0)? as u32)?;
             output::save(&out, &b)?;
             emit(js, &summary_out(&b, &out), || format!("{}\nwritten to {}", output::report_md(&b), out.display()));
         }
@@ -124,6 +125,13 @@ fn real_main(a: &Args, js: bool) -> Result<(), String> {
             let (da, db) = (a.pos.get(1).ok_or("diff <a> <b>")?, a.pos.get(2).ok_or("diff <a> <b>")?);
             let (ba, bb) = (bundle_from_dir(Path::new(da), None)?, bundle_from_dir(Path::new(db), None)?);
             let v = fta_prof::diff::diff(&ba, &bb, a.num("limit", 20.0)? as usize);
+            emit(js, &v, || serde_json::to_string_pretty(&v).unwrap());
+        }
+        "whatif" => {
+            let dir = PathBuf::from(a.pos.get(1).ok_or("whatif <dir> <scenario>")?);
+            let sc = a.pos.get(2).ok_or("whatif <dir> <scenario>")?;
+            let b = bundle_from_dir(&dir, contract.as_deref())?;
+            let v = fta_prof::whatif::whatif(&b, sc)?;
             emit(js, &v, || serde_json::to_string_pretty(&v).unwrap());
         }
         "findings" => {

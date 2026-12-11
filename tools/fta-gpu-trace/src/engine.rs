@@ -180,6 +180,8 @@ static ENGINE: OnceLock<Engine> = OnceLock::new();
 
 fn unix_ns() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0) }
 
+fn debug() -> bool { static D: OnceLock<bool> = OnceLock::new(); *D.get_or_init(|| std::env::var_os("FTA_TRACE_DEBUG").is_some()) }
+
 pub(crate) fn engine() -> Option<&'static Engine> { ENGINE.get() }
 
 pub(crate) fn kinds_for(cfg: &Cfg) -> Vec<CUpti_ActivityKind> {
@@ -223,6 +225,7 @@ unsafe extern "C" fn buf_completed(ctx: CUcontext, stream: u32, buffer: *mut u8,
         w.frame.clear();
         if !w.it.pending.is_empty() { format::frame(&mut w.frame, format::TAG_STR, &w.it.pending); w.it.pending.clear(); }
         if !w.recs.is_empty() { format::recs_frame(&mut w.frame, &w.recs); }
+        if debug() { eprintln!("fta-gpu-trace: buffer {} bytes, {} records", valid, w.recs.len()); }
         let cb = e.cb_ns.fetch_add(t.elapsed().as_nanos() as u64, Relaxed) + t.elapsed().as_nanos() as u64;
         let st = Stats { ts: e.cupti.timestamp(), callback_ns: cb, records: e.nrec.load(Relaxed), dropped: e.dropped.load(Relaxed), buffers: e.nbuf.load(Relaxed) };
         format::stats_frame(&mut w.frame, &st);
@@ -231,6 +234,12 @@ unsafe extern "C" fn buf_completed(ctx: CUcontext, stream: u32, buffer: *mut u8,
         out.flush(); // streaming: frame visible to a tailing reader immediately
     }
     if !buffer.is_null() { e.pool.lock().unwrap().push(buffer as usize); }
+}
+
+unsafe extern "C" fn resource_cb(_u: *mut std::os::raw::c_void, domain: CUpti_CallbackDomain, cbid: CUpti_CallbackId, _d: *const std::os::raw::c_void) {
+    if domain == CUPTI_CB_DOMAIN_RESOURCE && cbid == CUPTI_CBID_RESOURCE_CONTEXT_DESTROY_STARTING as u32 {
+        if let Some(e) = ENGINE.get() { e.flush(true); }
+    }
 }
 
 pub(crate) fn init(cfg: &Cfg, out: Out) -> Result<&'static Engine, String> {
@@ -249,6 +258,18 @@ pub(crate) fn init(cfg: &Cfg, out: Out) -> Result<&'static Engine, String> {
         let c = &e.cupti;
         c.check("cuptiActivityRegisterCallbacks", c.cuptiActivityRegisterCallbacks(Some(buf_requested), Some(buf_completed))).map_err(|e| e.to_string())?;
         c.cuptiSetThreadIdType(CUPTI_ACTIVITY_THREAD_ID_TYPE_SYSTEM);
+        // Hardware event-system (HES) kernel timestamps on Blackwell+: lower overhead and the
+        // same timing source Nsight Systems uses. Must precede context creation; ignored if unsupported.
+        if cfg.hw_trace {
+            let r = c.cuptiActivityEnableHWTrace(1);
+            if debug() { eprintln!("fta-gpu-trace: HW trace -> {}", c.error_string(r)); }
+        }
+        // Callback API: flush on context teardown (runs from cudart's exit handler, before DLL
+        // unload / loader lock, so CUPTI can still deliver buffers).
+        let mut sub: CUpti_SubscriberHandle = std::ptr::null_mut();
+        if c.cuptiSubscribe(&mut sub, Some(resource_cb), std::ptr::null_mut()) == CUPTI_SUCCESS {
+            c.cuptiEnableCallback(1, sub, CUPTI_CB_DOMAIN_RESOURCE, CUPTI_CBID_RESOURCE_CONTEXT_DESTROY_STARTING as u32);
+        }
         c.cuptiActivityEnable(CUPTI_ACTIVITY_KIND_DEVICE);
         c.cuptiActivityEnable(CUPTI_ACTIVITY_KIND_CONTEXT);
         if cfg.flush_ms > 0 { c.cuptiActivityFlushPeriod(cfg.flush_ms); }
@@ -282,6 +303,10 @@ impl Engine {
     pub fn flush(&self, forced: bool) {
         unsafe { self.cupti.cuptiActivityFlushAll(if forced { CUPTI_ACTIVITY_FLAG_FLUSH_FORCED as u32 } else { 0 }) };
         self.w.lock().unwrap().out.flush();
+    }
+    /// Process-exit path: never block (other threads may be gone, loader lock may be held).
+    pub(crate) fn exit_flush(&self) {
+        if let Ok(mut w) = self.w.try_lock() { w.out.flush(); }
     }
     pub(crate) fn take_mem(&self) -> Vec<u8> {
         let mut w = self.w.lock().unwrap();

@@ -1,7 +1,7 @@
 use fta_gpu_static::{analyze_path, ptxas, Options};
 use std::path::PathBuf;
 
-const USAGE: &str = "usage: fta-gpu-static <cubin|fatbin|exe|dll|so> [--json] [--no-sass] [--no-cache] [--ptxas-log FILE]\n       fta-gpu-static --ptxas FILE   (parse a ptxas -v log only)";
+const USAGE: &str = "usage: fta-gpu-static <cubin|fatbin|exe|dll|so> [--json] [--no-sass] [--no-cache] [--sass-all] [--sm 120] [--ptxas-log FILE]\n       fta-gpu-static --ptxas FILE   (parse a ptxas -v log only)";
 
 fn main() {
     let mut args = std::env::args().skip(1);
@@ -13,6 +13,8 @@ fn main() {
             "--json" => json = true,
             "--no-sass" => opt.sass = false,
             "--no-cache" => opt.use_cache = false,
+            "--sass-all" => opt.sass_all = true,
+            "--sm" => opt.target_sm = args.next().and_then(|v| v.parse().ok()),
             "--ptxas-log" => opt.ptxas_log = args.next().map(PathBuf::from),
             "--ptxas" => {
                 let f = args.next().unwrap_or_else(|| { eprintln!("{USAGE}"); std::process::exit(2) });

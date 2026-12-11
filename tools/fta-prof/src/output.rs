@@ -105,6 +105,7 @@ pub fn summary(b: &Bundle) -> Value {
     let extra = |gaps: usize| json!({
         "verdict": verdict(b),
         "measurement": {"mode": b.run.mode, "wall_s": b.run.wall_s, "budget_s": b.run.budget_s, "stop": b.run.stop, "overhead_pct": b.session.meta.overhead_pct, "collectors": b.run.collectors},
+        "breakdown_pct": a.breakdown,
         "steps": {"source": a.steps.source, "count": a.steps.count, "median_us": a.steps.median_ns as f64 / 1e3, "gpu_busy_pct": 100.0 * a.gpu_busy_ns as f64 / a.steps.window_ns.max(1) as f64},
         "idle_gaps": a.idle_gaps.iter().take(gaps).map(gap_json).collect::<Vec<_>>(),
     });
@@ -112,7 +113,17 @@ pub fn summary(b: &Bundle) -> Value {
         let e = extra(gaps);
         let used = serde_json::to_vec(&e).map(|v| v.len()).unwrap_or(0) + 64;
         if used >= SUMMARY_MAX { continue; }
-        let mut s = b.session.summary(SUMMARY_MAX - used);
+        // per-finding confidence / expected gain / action: ~90 B each beyond the model summary
+        let det_cost = b.analysis.details.len().min(20) * 300;
+        let mut s = b.session.summary(SUMMARY_MAX.saturating_sub(used + det_cost));
+        if let Some(fs) = s["findings"].as_array_mut() {
+            for (f, d) in fs.iter_mut().zip(&b.analysis.details) {
+                f["confidence"] = json!(d.confidence);
+                f["expected_gain_pct"] = json!((d.gain * 1000.0).round() / 10.0);
+                f["expected_speedup"] = json!(d.expected_speedup);
+                f["action"] = json!(clip(&d.action, 200));
+            }
+        }
         if let (Some(o), Some(x)) = (s.as_object_mut(), e.as_object()) {
             for (k, v) in x { o.insert(k.clone(), v.clone()); }
         }
@@ -132,12 +143,17 @@ pub fn report_md(b: &Bundle) -> String {
     o += &format!("- Collectors: {}\n", b.run.collectors.join(", "));
     for n in &b.run.notes { o += &format!("- note: {n}\n"); }
     o += &format!("- Steps: {} ({}), median {:.1} us, GPU busy {:.1}% of step time\n", a.steps.count, a.steps.source, a.steps.median_ns as f64 / 1e3, 100.0 * a.gpu_busy_ns as f64 / a.steps.window_ns.max(1) as f64);
-    o += &format!("- Verdict: **{}**\n\n## Findings (severity = fraction of step time)\n\n| # | id | severity | where | evidence | techniques |\n|---|---|---|---|---|---|\n", verdict(b));
+    let bd = &a.breakdown;
+    o += &format!("- Step breakdown: compute {:.1}%, copy (not overlapped) {:.1}%, copy overlapped {:.1}%, GPU idle {:.1}%, host sync {:.1}%\n", bd.compute_pct, bd.copy_only_pct, bd.copy_overlapped_pct, bd.gpu_idle_pct, bd.host_sync_pct);
+    o += &format!("- Verdict: **{}**\n\n## Findings (severity = fraction of step time)\n\n| # | id | severity | conf | est. gain | where | evidence | action | techniques |\n|---|---|---|---|---|---|---|---|---|\n", verdict(b));
     for (i, f) in s.findings.iter().enumerate() {
-        o += &format!("| {} | {} | {:.1}% | {} | {} | {} |\n", i + 1, f.id, f.severity * 100.0, clip(&f.where_, 100).replace('|', "\\|"), clip(&f.evidence, 300).replace('|', "\\|"), f.techniques.join(", "));
+        let d = a.details.get(i);
+        o += &format!("| {} | {} | {:.1}% | {} | {} | {} | {} | {} | {} |\n", i + 1, f.id, f.severity * 100.0, d.map(|d| format!("{:.2}", d.confidence)).unwrap_or_default(),
+            d.map(|d| format!("{:.1}% (x{:.2})", d.gain * 100.0, d.expected_speedup)).unwrap_or_default(),
+            clip(&f.where_, 100).replace('|', "\\|"), clip(&f.evidence, 300).replace('|', "\\|"), d.map(|d| d.action.as_str()).unwrap_or(""), f.techniques.join(", "));
     }
     if s.findings.is_empty() { o += "| - | none | | | | |\n"; }
-    o += "\n## Top kernels\n\n| kernel | calls | total us | avg us | SOL |\n|---|---|---|---|---|\n";
+    o += "\n(est. gain = upper bound of step time removed; check with `fta-prof whatif <dir> finding:<id>`)\n\n## Top kernels\n\n| kernel | calls | total us | avg us | SOL |\n|---|---|---|---|---|\n";
     let mut ks = if s.kernels.is_empty() { s.kernel_totals() } else { s.kernels.clone() };
     ks.sort_by(|x, y| y.total_ns.cmp(&x.total_ns));
     for k in ks.iter().take(15) {
@@ -145,8 +161,9 @@ pub fn report_md(b: &Bundle) -> String {
         o += &format!("| {} | {} | {:.1} | {:.2} | {} |\n", clip(&k.name, 80).replace('|', "\\|"), k.calls, k.total_ns as f64 / 1e3, k.total_ns as f64 / 1e3 / k.calls.max(1) as f64, sol);
     }
     o += "\n## GPU idle gaps — what the host was doing (CPU+GPU critical path)\n\n";
+    let origin = a.steps.ranges.first().map(|r| r.0).unwrap_or_else(|| s.t0());
     for g in a.idle_gaps.iter().take(10) {
-        o += &format!("- **{:.1} us** at +{:.1} us; previous API: {}; APIs during gap: {}\n", g.dur_ns as f64 / 1e3, g.start_ns.saturating_sub(s.t0()) as f64 / 1e3, g.prev_api.as_deref().unwrap_or("-"), if g.apis_in_gap.is_empty() { "-".into() } else { g.apis_in_gap.join(", ") });
+        o += &format!("- **{:.1} us** at +{:.1} us; previous API: {}; APIs during gap: {}\n", g.dur_ns as f64 / 1e3, g.start_ns.saturating_sub(origin) as f64 / 1e3, g.prev_api.as_deref().unwrap_or("-"), if g.apis_in_gap.is_empty() { "-".into() } else { g.apis_in_gap.join(", ") });
         for h in &g.host { o += &format!("  - thread {} {} `{}` ({} samples)\n", h.thread, h.state, h.top, h.samples); }
     }
     if a.idle_gaps.is_empty() { o += "(none)\n"; }

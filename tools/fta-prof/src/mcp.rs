@@ -27,6 +27,7 @@ pub const TOOLS: &[Tool] = &[
     Tool { name: "fta_prof_static", sub: &["static"], desc: "Static kernel analysis of a cubin/fatbin/exe/dll/so: registers, spills, shared/constant memory per kernel.", read_only: true, params: &[("binary", "string", "path", true, true)] },
     Tool { name: "fta_prof_report", sub: &["report"], desc: "Re-analyze a profile directory (optionally with a contract) and return its summary.", read_only: false, params: &[("dir", "string", "profile dir", true, true), ("contract", "string", "", false, false)] },
     Tool { name: "fta_prof_diff", sub: &["diff"], desc: "Compare two profile dirs: step time, per-kernel and per-NVTX-range time per step, findings fixed/new.", read_only: true, params: &[("a", "string", "baseline dir", true, true), ("b", "string", "candidate dir", true, true), ("limit", "integer", "rows (default 20)", false, false)] },
+    Tool { name: "fta_prof_whatif", sub: &["whatif"], desc: "Estimate the step time after a change by replaying the measured steps (<1 s): kernel:<regex>:<scale>, remove:gpu-idle, remove:sync, remove:memcpy, finding:<id>.", read_only: true, params: &[("dir", "string", "profile dir", true, true), ("scenario", "string", "e.g. kernel:gemm:0.5", true, true)] },
     Tool { name: "fta_prof_findings", sub: &["findings"], desc: "Findings of a profile dir filtered by minimum severity (0..1) and/or id.", read_only: true, params: &[("dir", "string", "profile dir", true, true), ("min_severity", "number", "", false, false), ("id", "string", "finding id", false, false)] },
 ];
 

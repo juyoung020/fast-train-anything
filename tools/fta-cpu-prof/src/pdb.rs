@@ -120,6 +120,7 @@ pub fn load_functions(data: &[u8], sections: &[u32]) -> Option<Vec<FuncSym>> {
 
 /// Rust legacy mangling `_ZN3foo3bar17h0123456789abcdefE` → `foo::bar`; others unchanged.
 pub fn demangle(s: &str) -> String {
+    if let Some(v0) = s.strip_prefix("_R") { return demangle_v0(v0).unwrap_or_else(|| s.to_string()); }
     let Some(rest) = s.strip_prefix("_ZN").or_else(|| s.strip_prefix("__ZN")) else { return s.to_string() };
     let b = rest.as_bytes();
     let mut i = 0;
@@ -136,6 +137,34 @@ pub fn demangle(s: &str) -> String {
     parts.join("::").replace("$LT$", "<").replace("$GT$", ">").replace("$u20$", " ").replace("..", "::")
 }
 
+/// Approximate Rust v0 demangling: keep the identifiers of the path (and generic args), drop
+/// crate disambiguators / back-references. `_RNvCs..._15fta_cpu_fixture16contended_worker` →
+/// `fta_cpu_fixture::contended_worker`.
+fn demangle_v0(s: &str) -> Option<String> {
+    let b = s.as_bytes();
+    let mut i = 0;
+    let mut out: Vec<&str> = vec![];
+    while i < b.len() {
+        let c = b[i];
+        if c.is_ascii_digit() {
+            let mut n = 0usize;
+            while i < b.len() && b[i].is_ascii_digit() { n = n * 10 + (b[i] - b'0') as usize; i += 1; }
+            if i < b.len() && b[i] == b'_' { i += 1; }
+            if i + n > b.len() { return None; }
+            out.push(&s[i..i + n]);
+            i += n;
+        } else if c == b's' || c == b'B' {
+            while i < b.len() && b[i] != b'_' { i += 1; }
+            i += 1;
+        } else if c == b'.' {
+            break; // ".llvm.123" suffix
+        } else {
+            i += 1;
+        }
+    }
+    if out.is_empty() { None } else { Some(out.join("::")) }
+}
+
 pub fn lookup(t: &[FuncSym], rva: u32) -> Option<&FuncSym> {
     let i = t.partition_point(|f| f.rva <= rva);
     if i == 0 { return None; }
@@ -149,5 +178,7 @@ mod tests {
     fn demangle_legacy() {
         assert_eq!(super::demangle("_ZN15fta_cpu_fixture13hot_busy_loop17h0123456789abcdefE"), "fta_cpu_fixture::hot_busy_loop");
         assert_eq!(super::demangle("RtlUserThreadStart"), "RtlUserThreadStart");
+        assert_eq!(super::demangle("_RNvCshfoBSmvhBYN_15fta_cpu_fixture16contended_worker"), "fta_cpu_fixture::contended_worker");
+        assert!(super::demangle("_RNvMNtNtNtNtCs6dJFaLZZr4u_3std3sys4sync5mutex5futexNtB2_5Mutex14lock_contended").ends_with("Mutex::lock_contended"));
     }
 }

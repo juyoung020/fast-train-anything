@@ -110,9 +110,13 @@ pub struct Options {
     pub use_cache: bool,
     pub cache_dir: Option<PathBuf>,
     pub ptxas_log: Option<PathBuf>,
+    /// disassemble every image (slow on big libraries); default: only the best arch
+    pub sass_all: bool,
+    /// device SM (e.g. 120) used to pick the image to disassemble (highest arch <= target)
+    pub target_sm: Option<u32>,
 }
 impl Default for Options {
-    fn default() -> Self { Options { sass: true, use_cache: true, cache_dir: None, ptxas_log: None } }
+    fn default() -> Self { Options { sass: true, use_cache: true, cache_dir: None, ptxas_log: None, sass_all: false, target_sm: None } }
 }
 
 // ---------------------------------------------------------------- tools
@@ -382,7 +386,7 @@ pub fn default_cache_dir() -> PathBuf {
 
 pub fn analyze_path(path: &Path, opt: &Options) -> Result<Report, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let hash = format!("{}-v{CACHE_VERSION}-{}", content_hash(&bytes), if opt.sass { "s" } else { "n" });
+    let hash = format!("{}-v{CACHE_VERSION}-{}", content_hash(&bytes), if !opt.sass { "n".to_string() } else if opt.sass_all { "sall".into() } else { format!("s{}", opt.target_sm.unwrap_or(0)) });
     let cache_file = opt.cache_dir.clone().unwrap_or_else(default_cache_dir).join(format!("{hash}.json"));
     let mut rep = if opt.use_cache {
         std::fs::read(&cache_file).ok().and_then(|b| serde_json::from_slice::<Report>(&b).ok())
@@ -418,9 +422,14 @@ fn analyze_bytes(bytes: &[u8], path: &Path, opt: &Options) -> Result<Report, Str
         }
     }
     // analyze images in parallel (nvdisasm is the slow part)
+    let archs: Vec<u32> = images.iter().map(|i| i.arch).collect();
+    let sass_arch = opt.target_sm
+        .and_then(|t| archs.iter().copied().filter(|&a| a <= t).max())
+        .or_else(|| archs.iter().copied().max());
     let results: Vec<Result<CubinReport, String>> = std::thread::scope(|s| {
         let hs: Vec<_> = images.iter().map(|img| s.spawn(move || {
-            analyze_cubin(&img.data, img.arch, opt.sass).map(|mut r| { r.origin = img.origin.clone(); r })
+            let want = opt.sass && (opt.sass_all || Some(img.arch) == sass_arch);
+            analyze_cubin(&img.data, img.arch, want).map(|mut r| { r.origin = img.origin.clone(); r })
         })).collect();
         hs.into_iter().map(|h| h.join().unwrap_or_else(|_| Err("panic".into()))).collect()
     });
@@ -453,6 +462,9 @@ fn analyze_bytes(bytes: &[u8], path: &Path, opt: &Options) -> Result<Report, Str
 /// names that contain the mangled identifier's base name) and emit findings.
 pub fn collect(paths: &[PathBuf], opt: &Options, sink: &mut Session) -> Result<(), String> {
     let sm = if sink.meta.sm.0 > 0 { Some(sink.meta.sm.0 * 10 + sink.meta.sm.1) } else { None };
+    let mut opt = opt.clone();
+    if opt.target_sm.is_none() { opt.target_sm = sm; }
+    let opt = &opt;
     for p in paths {
         let rep = analyze_path(p, opt)?;
         let ks = rep.kernels_for(sm);

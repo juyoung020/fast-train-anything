@@ -69,9 +69,33 @@ pub struct Steps {
     pub ranges: Vec<(u64, u64)>,
 }
 
+/// Step-time breakdown (fractions of step time, summed over all steps).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Breakdown {
+    pub compute_pct: f64,
+    pub copy_only_pct: f64,
+    pub copy_overlapped_pct: f64,
+    pub gpu_idle_pct: f64,
+    pub host_sync_pct: f64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Detail {
+    pub id: String,
+    /// 0..1: how sure the diagnosis is (counter/trace based > sampled > heuristic)
+    pub confidence: f64,
+    /// upper-bound fraction of step time removable by fixing it
+    pub gain: f64,
+    pub expected_speedup: f64,
+    pub action: String,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Analysis {
     pub steps: Steps,
+    pub breakdown: Breakdown,
+    /// per finding (same order as Session.findings after finalize): confidence, expected gain, action
+    pub details: Vec<Detail>,
     pub gpu_busy_ns: u64,
     pub idle_gaps: Vec<IdleGap>,
     pub findings: Vec<Finding>,
@@ -105,9 +129,9 @@ fn state_str(s: &CpuState) -> String {
     }
 }
 fn top_str(c: &CpuSample) -> String {
-    // stack[0] is the leaf (innermost) frame. Prefer the innermost Python frame for readability.
-    let leaf = c.stack.first();
-    let py = c.stack.iter().find(|f| f.lang == Lang::Python);
+    // model stack order is root .. leaf (fta-cpu-prof). Show the leaf plus the innermost Python frame.
+    let leaf = c.stack.last();
+    let py = c.stack.iter().rev().find(|f| f.lang == Lang::Python);
     match (leaf, py) {
         (Some(l), Some(p)) if l.lang != Lang::Python => format!("{}!{} <- {}", l.module, l.func, py_frame(p)),
         (Some(l), _) if l.lang == Lang::Python => py_frame(l),
@@ -237,6 +261,8 @@ pub struct Ctx<'a> {
     pub cpu_sorted: Vec<usize>,
     pub apis: Vec<(u64, u64, &'a str, Option<u64>)>,
     pub kernels: Vec<KernelStat>,
+    /// threads that run (>= 5% Running samples or any CUDA API call): idle pool threads are excluded from gap attribution
+    pub active: std::collections::HashSet<u64>,
 }
 
 impl<'a> Ctx<'a> {
@@ -259,7 +285,11 @@ impl<'a> Ctx<'a> {
             }
         }
         kernels.sort_by(|a, b| b.total_ns.cmp(&a.total_ns));
-        Ctx { s, cfg, steps, busy, cpu_sorted, apis, kernels }
+        let mut run: HashMap<u64, (usize, usize)> = HashMap::new();
+        for c in &s.cpu { let e = run.entry(c.thread).or_default(); e.1 += 1; if c.state == CpuState::Running { e.0 += 1; } }
+        let mut active: std::collections::HashSet<u64> = run.into_iter().filter(|(_, (r, n))| *r * 20 >= *n && *r > 0).map(|(t, _)| t).collect();
+        active.extend(apis.iter().filter_map(|a| a.3));
+        Ctx { s, cfg, steps, busy, cpu_sorted, apis, kernels, active }
     }
     fn w(&self) -> f64 { self.steps.window_ns as f64 }
     fn share(&self, k: &KernelStat) -> f64 { (k.total_ns as f64 / self.w()).min(1.0) }
@@ -267,11 +297,6 @@ impl<'a> Ctx<'a> {
         let lo = self.cpu_sorted.partition_point(|&i| self.s.cpu[i].ts_ns < a);
         let hi = self.cpu_sorted.partition_point(|&i| self.s.cpu[i].ts_ns < b);
         self.cpu_sorted[lo..hi].iter().map(|&i| &self.s.cpu[i])
-    }
-    fn main_thread(&self) -> Option<u64> {
-        let mut c: HashMap<u64, usize> = HashMap::new();
-        for x in &self.s.cpu { *c.entry(x.thread).or_default() += 1; }
-        c.into_iter().max_by_key(|(t, n)| (*n, std::cmp::Reverse(*t))).map(|(t, _)| t)
     }
 }
 
@@ -295,9 +320,9 @@ pub fn idle_gaps(cx: &Ctx) -> Vec<IdleGap> {
     gaps.sort_unstable_by_key(|g| std::cmp::Reverse(g.1 - g.0));
     gaps.into_par_iter().map(|(a, z)| {
         let mut host: BTreeMap<(u64, String, String), u64> = BTreeMap::new();
-        for c in cx.cpu_in(a, z) { *host.entry((c.thread, state_str(&c.state), top_str(c))).or_default() += 1; }
+        for c in cx.cpu_in(a, z).filter(|c| cx.active.contains(&c.thread)) { *host.entry((c.thread, state_str(&c.state), top_str(c))).or_default() += 1; }
         let mut host: Vec<HostActivity> = host.into_iter().map(|((thread, state, top), samples)| HostActivity { thread, state, top, samples }).collect();
-        host.sort_by_key(|h| std::cmp::Reverse(h.samples));
+        host.sort_by_key(|h| (h.state != "Running", std::cmp::Reverse(h.samples)));
         host.truncate(5);
         let i = cx.apis.partition_point(|x| x.0 < z);
         let mut ov: Vec<(u64, &str)> = cx.apis[..i].iter().rev().take(256).filter(|x| x.1 > a).map(|x| (z.min(x.1) - a.max(x.0), x.2)).collect();
@@ -481,7 +506,7 @@ fn r_throttle(cx: &Ctx, _: &[IdleGap]) -> Vec<Finding> {
     vec![finding("throttle", f * drop.max(0.05), format!("{:.0}% of device samples throttled", f * 100.0), format!("median SM clock {} MHz vs max {maxc:.0} MHz; reasons {reasons:?}", c[c.len() / 2]))]
 }
 
-fn cpu_frac(cx: &Ctx, thread: Option<u64>, pred: impl Fn(&CpuSample) -> bool) -> (f64, usize, BTreeMap<String, usize>) {
+fn frac_of(cx: &Ctx, thread: Option<u64>, pred: &dyn Fn(&CpuSample) -> bool) -> (f64, usize, BTreeMap<String, usize>) {
     let mut n = 0; let mut hit = 0; let mut tops: BTreeMap<String, usize> = BTreeMap::new();
     for c in &cx.s.cpu {
         if thread.is_some_and(|t| t != c.thread) { continue; }
@@ -490,6 +515,16 @@ fn cpu_frac(cx: &Ctx, thread: Option<u64>, pred: impl Fn(&CpuSample) -> bool) ->
     }
     (if n > 0 { hit as f64 / n as f64 } else { 0.0 }, hit, tops)
 }
+/// `thread = None`: whole process. `Some(_)`: evaluate every thread with >= 20 samples and
+/// return the worst one (severity = fraction of that thread's time).
+fn cpu_frac(cx: &Ctx, thread: Option<u64>, pred: impl Fn(&CpuSample) -> bool + Sync) -> (f64, usize, BTreeMap<String, usize>, u64) {
+    if thread.is_none() { let (f, n, t) = frac_of(cx, None, &pred); return (f, n, t, 0); }
+    let mut cnt: HashMap<u64, usize> = HashMap::new();
+    for c in &cx.s.cpu { *cnt.entry(c.thread).or_default() += 1; }
+    // only threads that actually run (parked pool / driver threads are not contention or stalls)
+    cnt.into_iter().filter(|x| x.1 >= 20 && cx.active.contains(&x.0)).map(|(t, _)| { let (f, n, tops) = frac_of(cx, Some(t), &pred); (f, n, tops, t) })
+        .max_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal).then(b.3.cmp(&a.3))).unwrap_or((0.0, 0, BTreeMap::new(), 0))
+}
 fn top_of(m: &BTreeMap<String, usize>) -> String {
     let mut v: Vec<_> = m.iter().collect();
     v.sort_by_key(|x| std::cmp::Reverse(*x.1));
@@ -497,30 +532,27 @@ fn top_of(m: &BTreeMap<String, usize>) -> String {
 }
 
 fn r_oversub(cx: &Ctx, _: &[IdleGap]) -> Vec<Finding> {
-    let (f, n, tops) = cpu_frac(cx, None, |c| c.state == CpuState::Ready);
+    let (f, n, tops, _) = cpu_frac(cx, None, |c| c.state == CpuState::Ready);
     if f < 0.1 { return vec![]; }
     let threads: std::collections::HashSet<u64> = cx.s.cpu.iter().map(|c| c.thread).collect();
     let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1);
     vec![finding("cpu-oversubscription", f, format!("{} threads sampled, {cores} cores", threads.len()), format!("{n} samples runnable-but-not-running ({:.0}%); {}", f * 100.0, top_of(&tops)))]
 }
 fn r_lock(cx: &Ctx, _: &[IdleGap]) -> Vec<Finding> {
-    let mt = cx.main_thread();
-    let (f, n, tops) = cpu_frac(cx, mt, |c| match &c.state {
-        CpuState::Waiting { reason } => lock_re().is_match(reason) || c.stack.iter().take(4).any(|fr| lock_re().is_match(&fr.func)),
+    let (f, n, tops, mt) = cpu_frac(cx, Some(0), |c| match &c.state {
+        CpuState::Waiting { reason } => lock_re().is_match(reason) || c.stack.iter().rev().take(4).any(|fr| lock_re().is_match(&fr.func)),
         _ => false,
     });
     if f < 0.05 { return vec![]; }
-    vec![finding("lock-contention", f, format!("thread {}", mt.unwrap_or(0)), format!("{n} samples waiting on a lock ({:.0}%): {}", f * 100.0, top_of(&tops)))]
+    vec![finding("lock-contention", f, format!("thread {mt}"), format!("{n} samples waiting on a lock ({:.0}%): {}", f * 100.0, top_of(&tops)))]
 }
 fn r_python(cx: &Ctx, _: &[IdleGap]) -> Vec<Finding> {
-    let mt = cx.main_thread();
-    let (f, n, tops) = cpu_frac(cx, mt, |c| c.state == CpuState::Running && c.stack.first().is_some_and(|l| l.lang == Lang::Python || pyinterp_re().is_match(&l.module) || pyinterp_re().is_match(&l.func)));
+    let (f, n, tops, mt) = cpu_frac(cx, Some(0), |c| c.state == CpuState::Running && c.stack.last().is_some_and(|l| l.lang == Lang::Python || pyinterp_re().is_match(&l.module) || pyinterp_re().is_match(&l.func)));
     if f < 0.2 { return vec![]; }
-    vec![finding("python-overhead", f, format!("thread {}", mt.unwrap_or(0)), format!("{n} samples ({:.0}%) executing in the Python interpreter: {}", f * 100.0, top_of(&tops)))]
+    vec![finding("python-overhead", f, format!("thread {mt}"), format!("{n} samples ({:.0}%) executing in the Python interpreter: {}", f * 100.0, top_of(&tops)))]
 }
 fn r_loader(cx: &Ctx, _: &[IdleGap]) -> Vec<Finding> {
-    let mt = cx.main_thread();
-    let (f, n, tops) = cpu_frac(cx, mt, |c| {
+    let (f, n, tops, mt) = cpu_frac(cx, Some(0), |c| {
         c.state != CpuState::Running
             && c.stack.iter().any(|fr| {
                 let file = fr.file.as_deref().unwrap_or("");
@@ -528,7 +560,7 @@ fn r_loader(cx: &Ctx, _: &[IdleGap]) -> Vec<Finding> {
             })
     });
     if f < 0.05 { return vec![]; }
-    vec![finding("data-loader-stall", f, format!("thread {}", mt.unwrap_or(0)), format!("{n} samples ({:.0}%) waiting for the next batch: {}", f * 100.0, top_of(&tops)))]
+    vec![finding("data-loader-stall", f, format!("thread {mt}"), format!("{n} samples ({:.0}%) waiting for the next batch: {}", f * 100.0, top_of(&tops)))]
 }
 
 pub const RULES: &[(&str, Rule)] = &[
@@ -546,5 +578,61 @@ pub fn analyze(s: &Session, cfg: &Cfg) -> Analysis {
     let busy = cx.busy.iter().map(|b| in_steps(&cx.steps, b.0, b.1)).sum();
     let mut g = gaps;
     g.truncate(50);
-    Analysis { steps: Steps { ranges: cx.steps.ranges.iter().take(1000).copied().collect(), ..cx.steps.clone() }, gpu_busy_ns: busy, idle_gaps: g, findings }
+    let breakdown = breakdown(&cx);
+    let n_cpu = s.cpu.len();
+    let details = findings.iter().map(|f| detail(f, n_cpu)).collect();
+    Analysis { steps: Steps { ranges: cx.steps.ranges.iter().take(1000).copied().collect(), ..cx.steps.clone() }, breakdown, details, gpu_busy_ns: busy, idle_gaps: g, findings }
+}
+
+fn union(mut v: Vec<(u64, u64)>) -> Vec<(u64, u64)> {
+    v.sort_unstable();
+    let mut out: Vec<(u64, u64)> = vec![];
+    for (a, b) in v { match out.last_mut() { Some(l) if a <= l.1 => l.1 = l.1.max(b), _ => out.push((a, b)) } }
+    out
+}
+fn len_in(cx: &Ctx, v: &[(u64, u64)]) -> u64 { v.iter().map(|x| in_steps(&cx.steps, x.0, x.1)).sum() }
+
+pub fn breakdown(cx: &Ctx) -> Breakdown {
+    let w = cx.w();
+    let k = union(cx.s.gpu.iter().filter(|e| matches!(e.kind, GpuEventKind::Kernel { .. })).map(|e| (e.start_ns, e.end_ns)).collect());
+    let c = union(cx.s.gpu.iter().filter(|e| matches!(e.kind, GpuEventKind::Memcpy { .. } | GpuEventKind::Memset { .. })).map(|e| (e.start_ns, e.end_ns)).collect());
+    let all = len_in(cx, &cx.busy);
+    let (kt, ct) = (len_in(cx, &k), len_in(cx, &c));
+    let sync = union(cx.s.gpu.iter().filter(|e| matches!(&e.kind, GpuEventKind::Sync { .. }) || matches!(&e.kind, GpuEventKind::Api { name } if is_sync_api(name))).map(|e| (e.start_ns, e.end_ns)).collect());
+    let pct = |x: u64| (1000.0 * x as f64 / w).round() / 10.0;
+    let overlap = (kt + ct).saturating_sub(all);
+    Breakdown { compute_pct: pct(kt), copy_only_pct: pct(ct - overlap.min(ct)), copy_overlapped_pct: pct(overlap), gpu_idle_pct: if cx.busy.is_empty() { 0.0 } else { pct((w as u64).saturating_sub(all)) }, host_sync_pct: pct(len_in(cx, &sync)) }
+}
+
+/// (recoverable fraction of the finding's severity, base confidence, action)
+pub fn rule_meta(id: &str) -> (f64, f64, &'static str) {
+    match id {
+        "gpu-idle" => (0.8, 0.9, "keep the GPU fed: remove the host work/sync shown in idle gaps from the step, capture the step in a CUDA Graph, overlap host work with GPU work"),
+        "host-sync-in-loop" => (1.0, 0.95, "remove per-step synchronizing calls (.item(), cudaMemcpy D2H, StreamSynchronize); keep metrics on device and read them every N steps"),
+        "small-kernel-launch-bound" => (0.7, 0.85, "fuse the tiny kernels or capture the step as a CUDA Graph to remove per-launch overhead"),
+        "memcpy-pageable" => (0.5, 0.95, "allocate host buffers pinned (cudaHostAlloc / pin_memory=True) and use async copies"),
+        "h2d-in-step" => (0.8, 0.9, "keep the data on the GPU (GPU-resident rollout/dataset) or prefetch it on a side stream with pinned buffers"),
+        "low-occupancy" => (0.3, 0.6, "raise occupancy: fewer registers/smem per block, larger grid, or a persistent occupancy-sized grid"),
+        "register-spill" => (0.2, 0.8, "reduce register pressure (launch bounds, smaller tiles, recompute) to remove local-memory spills"),
+        "bank-conflict" => (0.5, 0.85, "swizzle or pad the shared-memory layout"),
+        "uncoalesced" => (0.5, 0.85, "map consecutive threads to consecutive addresses (SoA layout) and use 128-bit vector loads"),
+        "dram-bound" => (0.3, 0.8, "move fewer bytes: fuse with neighbours, use smaller dtypes, keep data on chip"),
+        "compute-bound" => (0.3, 0.8, "use tensor cores / lower precision, better tiling"),
+        "latency-bound" => (0.4, 0.6, "expose more parallelism or ILP: bigger batches per launch, persistent kernels, fewer dependent loads"),
+        "tail-effect" => (0.8, 0.6, "pick a grid that fills whole waves (tile size / split-k / persistent grid)"),
+        "throttle" => (0.5, 0.7, "check power/thermal limits and cooling; the measured times are at reduced clocks"),
+        "cpu-oversubscription" => (0.5, 0.7, "use fewer threads/workers than cores and pin them (affinity/NUMA)"),
+        "lock-contention" => (0.7, 0.75, "shorten or remove the contended lock (GIL: move work to native code / processes)"),
+        "python-overhead" => (0.6, 0.75, "move the hot Python loop to compiled/vectorized code (torch.compile, native kernel, vectorized env)"),
+        "data-loader-stall" => (0.9, 0.75, "prefetch batches asynchronously or keep the dataset on the GPU"),
+        _ => (0.3, 0.5, "see evidence"),
+    }
+}
+
+pub fn detail(f: &Finding, cpu_samples: usize) -> Detail {
+    let (rec, mut conf, action) = rule_meta(&f.id);
+    let sampled = matches!(f.id.as_str(), "cpu-oversubscription" | "lock-contention" | "python-overhead" | "data-loader-stall");
+    if sampled && cpu_samples < 200 { conf *= 0.6; }
+    let gain = (f.severity * rec).clamp(0.0, 0.95);
+    Detail { id: f.id.clone(), confidence: (conf * 100.0).round() / 100.0, gain: (gain * 1e4).round() / 1e4, expected_speedup: ((1.0 / (1.0 - gain)) * 100.0).round() / 100.0, action: action.into() }
 }
