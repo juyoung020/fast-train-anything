@@ -4,7 +4,7 @@
 use crate::model::{Weights, EMBED};
 use fta_core::gemm::{Epilogue, GemmLt, GemmSpec, LtHandle, Ty};
 use fta_core::stream::{Ctx, Device, Stream};
-use fta_core::types::{sys, Dev};
+use fta_core::types::{bf16, sys, Dev};
 use std::collections::HashMap;
 use std::ffi::c_void;
 
@@ -93,8 +93,10 @@ impl GpuEncoder {
         let lt = LtHandle::new(&ctx).map_err(|e| e.0)?;
         let up = |v: &[u16]| -> Result<Buf, String> {
             let b = Buf::new(v.len() * 2)?;
-            let d: Dev<u16> = unsafe { Dev::from_raw(b.ptr, v.len()) };
-            ctx.upload(&s, d, v).map_err(|e| e.0)?;
+            let d: Dev<bf16> = unsafe { Dev::from_raw(b.ptr, v.len()) };
+            // bf16 is repr(transparent) over u16
+            let vb: &[bf16] = unsafe { std::slice::from_raw_parts(v.as_ptr() as *const bf16, v.len()) };
+            ctx.upload(&s, d, vb).map_err(|e| e.0)?;
             ctx.sync().map_err(|e| e.0)?;
             Ok(b)
         };
