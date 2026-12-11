@@ -1,4 +1,4 @@
-# card: obs (541 techniques)
+# card: obs (540 techniques)
 
 Review EVERY line. Apply all that fit; for skipped ones note why in the design contract.
 
@@ -392,10 +392,10 @@ Review EVERY line. Apply all that fit; for skipped ones note why in the design c
 - [ ] team-size-from-avg-work — 개체당 작업 크기가 다양할 때 평균 크기 기반 블록 크기, CPU 백엔드는 런타임 자동 (repos: 1, evidence: precice/precice)
 - [ ] warp-shuffle-register-lut — 작은 조회표(코드북·활성 근사)는 공유메모리 대신 워프 셔플로 읽어 뱅크 충돌·L1 경쟁을 없앤다 (repos: 1, evidence: bitsandbytes-foundation/bitsandbytes)
 
-## training-loop (21)
+## training-loop (20)
 
 - [ ] gpu-resident-rollout — GPU 시뮬과 정책을 같은 장치에 두고 행동·관측을 텐서로만 교환 (repos: 6, evidence: Denys88/rl_games)
-- [ ] ic-pool-masked-reset — 리셋 시 모델 재생성 대신 저장된 상태 복사 (repos: 5, evidence: gyuLee21/2026_AI_Pilot_Challenge-1st_Solution)
+- [ ] ic-pool-masked-reset — 리셋 시 모델 재생성 대신 저장된 상태 복사 (repos: 6, evidence: gyuLee21/2026_AI_Pilot_Challenge-1st_Solution)
 - [ ] multirate-subsampled-update — 물리보다 느린 센서·관측은 필요한 주기에만 계산(배치 환경에선 마스크 버전으로) (repos: 3, evidence: e271828e/Flight.jl)
 - [ ] cached-first-state-autoreset — 리셋이 비싼 환경은 자동 리셋을 env 밖으로 빼서 미리 생성한 초기 상태 풀에서 교체 (repos: 2, evidence: google/brax)
 - [ ] loss-spike-skip-update — 조건부 갱신을 장치 텐서 마스크로 — RL의 조기종료·클리핑 판정에도 같은 요령. (repos: 2, evidence: karpathy/llm.c)
@@ -411,7 +411,6 @@ Review EVERY line. Apply all that fit; for skipped ones note why in the design c
 - [ ] reset-from-buffer — 대리 모델 롤아웃을 실제로 방문한 상태에서 시작해 모델 외삽 구간을 피한다. (repos: 1, evidence: nzolman/sindy-rl)
 - [ ] retrospective-best-checkpoint — RL 은 성능이 진동하므로 최고 N 개 보관 후 결정론 맞대결로 사후 선택. (repos: 1, evidence: google-research/tuning_playbook)
 - [ ] skip-recompile-when-unchanged — 리셋 비용이 큰 환경은 구조가 그대로일 때 상태만 리셋하고 모델 재구성은 생략 (repos: 1, evidence: google-deepmind/dm_control)
-- [ ] snapshot-reset — 자동 리셋은 마스크 버퍼에 쓰고 고정 graph 를 재생, 리셋 env 수와 무관하게 같은 launch. (repos: 1, evidence: google-deepmind/mujoco_playground)
 - [ ] subepisode-reference-precompute — 목표 궤적·명령 신호를 리셋 때 배열로 미리 만들고 스텝에선 조회만 (repos: 1, evidence: upb-lea/gym-electric-motor)
 - [ ] vecnormalize-stats-persist — 정규화 통계를 모델과 함께 저장하지 않으면 재개·평가 결과가 달라진다. (repos: 1, evidence: DLR-RM/rl-baselines3-zoo)
 - [ ] vectorized-goal-reward-relabel — HER 에서 리플레이 배치 전체 목표를 바꿔 보상을 한 번에 재계산(시뮬 재실행 불필요) (repos: 1, evidence: Farama-Foundation/Gymnasium-Robotics)

@@ -1,4 +1,4 @@
-# card: runner (550 techniques)
+# card: runner (549 techniques)
 
 Review EVERY line. Apply all that fit; for skipped ones note why in the design contract.
 
@@ -146,10 +146,10 @@ Review EVERY line. Apply all that fit; for skipped ones note why in the design c
 - [ ] work-stealing-coprime-walk — 에피소드 길이가 제각각인 CPU 환경 롤아웃의 부하 불균형 해소 (repos: 1, evidence: microsoft/onnxruntime)
 - [ ] worker-pool-scatter — 오차추정·고충실 해 계산을 MPI/ipyparallel 풀로 나눈다. (repos: 1, evidence: pymor/pymor)
 
-## training-loop (52)
+## training-loop (51)
 
 - [ ] gpu-resident-rollout — GPU 시뮬과 정책을 같은 장치에 두고 행동·관측을 텐서로만 교환 (repos: 6, evidence: Denys88/rl_games)
-- [ ] ic-pool-masked-reset — 리셋 시 모델 재생성 대신 저장된 상태 복사 (repos: 5, evidence: gyuLee21/2026_AI_Pilot_Challenge-1st_Solution)
+- [ ] ic-pool-masked-reset — 리셋 시 모델 재생성 대신 저장된 상태 복사 (repos: 6, evidence: gyuLee21/2026_AI_Pilot_Challenge-1st_Solution)
 - [ ] multirate-subsampled-update — 물리보다 느린 센서·관측은 필요한 주기에만 계산(배치 환경에선 마스크 버전으로) (repos: 3, evidence: e271828e/Flight.jl)
 - [ ] residual-adaptive-resampling — 학습 초기조건·시나리오 풀을 손실(실패율) 큰 것은 유지하고 나머지는 새로 뽑는 커리큘럼에 그대로 (repos: 3, evidence: PINNeAPPle-Labs/PINNeAPPle)
 - [ ] actor-learner-device-split — CPU 시뮬 + 다중 GPU 면 GPU 하나는 추론 전용, 나머지는 학습 전용으로 파이프라인 (repos: 2, evidence: ref/google)
@@ -191,7 +191,6 @@ Review EVERY line. Apply all that fit; for skipped ones note why in the design c
 - [ ] skip-already-evaluated — 진화형 정책 탐색에서 생존한 부모를 재평가하지 않아 시뮬 호출을 아낀다(잡음 크면 재평가 정책 별도). (repos: 1, evidence: the-dual-space/pymoo)
 - [ ] skip-recompile-when-unchanged — 리셋 비용이 큰 환경은 구조가 그대로일 때 상태만 리셋하고 모델 재구성은 생략 (repos: 1, evidence: google-deepmind/dm_control)
 - [ ] skip-trivial-hooks — 플러그인·콜백 구조 환경에서 기본 no-op 콜백을 미리 걸러 스텝당 호출 수 감소 (repos: 1, evidence: google-deepmind/dm_control)
-- [ ] snapshot-reset — 자동 리셋은 마스크 버퍼에 쓰고 고정 graph 를 재생, 리셋 env 수와 무관하게 같은 launch. (repos: 1, evidence: google-deepmind/mujoco_playground)
 - [ ] steppable-clock-lockstep — RL 학습은 steppable 클록으로 결정적 lockstep, 데모만 실시간 (repos: 1, evidence: iamaisim/ProjectAirSim)
 - [ ] streaming-minibatch-rl-train — 롤아웃 길이 꼬리가 긴 LLM RL 에서 학습기가 노는 시간 제거. (repos: 1, evidence: thinking-machines-lab/tinker-cookbook)
 - [ ] subepisode-reference-precompute — 목표 궤적·명령 신호를 리셋 때 배열로 미리 만들고 스텝에선 조회만 (repos: 1, evidence: upb-lea/gym-electric-motor)

@@ -376,7 +376,7 @@
 - [`write-into-batch-slot`](../ontology/techniques/write-into-batch-slot.md) 워커가 최종 배치 배열의 자기 슬롯에 직접 기록(모으기 복사 없음) (1개)
 - [`zero-alloc-array-wrap`](../ontology/techniques/zero-alloc-array-wrap.md) 1차원 상태 벡터를 정적 크기 PtrArray 로 무할당 재해석 (1개)
 
-### 시뮬↔학습 연결 (GPU 상주, 관측·보상·리셋 융합, 벡터화 환경) (131개)
+### 시뮬↔학습 연결 (GPU 상주, 관측·보상·리셋 융합, 벡터화 환경) (130개)
 
 - [`jit-whole-step`](../ontology/techniques/jit-whole-step.md) 스텝 전체 jit (18개)
 - [`fixed-capacity-buffers`](../ontology/techniques/fixed-capacity-buffers.md) 환경별 에이전트 상태·unroll 을 학습자 쪽 고정 크기 Aggregator/UnrollStore 에 보관, 리셋은 인덱스 where (16개)
@@ -386,7 +386,7 @@
 - [`async-rollout-off-policy`](../ontology/techniques/async-rollout-off-policy.md) 생성 액터와 학습 액터를 Ray 큐로 분리하고 롤아웃 슬롯 토큰으로 최대 지연 제한 (6개)
 - [`gpu-resident-rollout`](../ontology/techniques/gpu-resident-rollout.md) 텐서 관측이면 numpy 변환 없이 ppo_device 로 바로, 행동도 텐서로 env 에 전달 (6개)
 - [`hoist-invariant-precompute`](../ontology/techniques/hoist-invariant-precompute.md) 탐색 변수와 무관한 중간량(성분별 차이)을 한 번만 계산해 재사용 (6개)
-- [`ic-pool-masked-reset`](../ontology/techniques/ic-pool-masked-reset.md) 초기조건 풀을 미리 만들어 두고 끝난 env 만 인덱스 gather 로 리셋 (5개)
+- [`ic-pool-masked-reset`](../ontology/techniques/ic-pool-masked-reset.md) 초기조건 풀을 미리 만들어 두고 끝난 env 만 인덱스 gather 로 리셋 (6개)
 - [`pinned-host-staging`](../ontology/techniques/pinned-host-staging.md) 체크포인트 가중치를 재사용 핀 메모리에 상주(제자리 unpin 지원) (5개)
 - [`zero-copy-framework-interop`](../ontology/techniques/zero-copy-framework-interop.md) 위임 실행 시 프레임워크 텐서 포인터를 백엔드 external 값으로 그대로 넘기고 형상만 재전파 (5개)
 - [`cpu-offload-optimizer`](../ontology/techniques/cpu-offload-optimizer.md) 옵티마이저 상태와 스텝을 CPU 로(기울기도 선택적으로) (4개)
@@ -492,7 +492,6 @@
 - [`skip-already-evaluated`](../ontology/techniques/skip-already-evaluated.md) 이미 평가된 개체는 다시 평가하지 않음 (1개)
 - [`skip-recompile-when-unchanged`](../ontology/techniques/skip-recompile-when-unchanged.md) 모델이 안 바뀌면 에피소드마다 MJCF 재컴파일을 건너뜀(recompile_mjcf_every_episode=False) (1개)
 - [`skip-trivial-hooks`](../ontology/techniques/skip-trivial-hooks.md) 엔티티 훅 중 본문이 비어 있는 함수(바이트코드 비교)는 등록에서 빼 호출 오버헤드 제거 (1개)
-- [`snapshot-reset`](../ontology/techniques/snapshot-reset.md) 부분 리셋을 고정 주소 bool 버퍼(torch↔warp 공유)에 마스크를 써넣고 캡처된 reset graph 재생 (1개)
 - [`sparse-teacher-logit-distillation`](../ontology/techniques/sparse-teacher-logit-distillation.md) 증류 시 토큰당 교사 로짓 256개만 교사 확률로 샘플 (1개)
 - [`staggered-episode-start`](../ontology/techniques/staggered-episode-start.md) 에피소드 시작 시각을 최대 256 스텝 엇갈려 리셋이 한꺼번에 몰리지 않게 (1개)
 - [`steppable-clock-lockstep`](../ontology/techniques/steppable-clock-lockstep.md) 실시간 클록과 외부 스텝 클록(ContinueForNBaseSteps·ContinueUntilSimTime)을 분리해 학습 측이 시간을 소유 (1개)
@@ -2316,7 +2315,7 @@
 
 GPU 가 노는 시간, 호스트가 붙잡는 시간, 쓸데없는 스레드·락을 없앤다.
 
-### 실행·동기화 (CUDA Graph, 런치 줄이기, 호스트 동기화 제거) (427개)
+### 실행·동기화 (CUDA Graph, 런치 줄이기, 호스트 동기화 제거) (426개)
 
 - [`cuda-graph-capture`](../ontology/techniques/cuda-graph-capture.md) 학습 스텝의 순전파+역전파만 CUDA 그래프로 캡처, 클리핑·optimizer.step 은 그래프 밖 (27개)
 - [`measure-warmup-batch-sync`](../ontology/techniques/measure-warmup-batch-sync.md) 컴파일 시간 따로 출력 후 block_until_ready 를 건 timeit.repeat 로 측정 (21개)
@@ -2340,6 +2339,7 @@ GPU 가 노는 시간, 호스트가 붙잡는 시간, 쓸데없는 스레드·�
 - [`async-rollout-off-policy`](../ontology/techniques/async-rollout-off-policy.md) 생성 액터와 학습 액터를 Ray 큐로 분리하고 롤아웃 슬롯 토큰으로 최대 지연 제한 (6개)
 - [`ddp-no-sync-grad-accumulation`](../ontology/techniques/ddp-no-sync-grad-accumulation.md) 기울기 누적 중간 스텝은 DDP no_sync 로 all-reduce 생략 (6개)
 - [`gpu-resident-rollout`](../ontology/techniques/gpu-resident-rollout.md) 텐서 관측이면 numpy 변환 없이 ppo_device 로 바로, 행동도 텐서로 env 에 전달 (6개)
+- [`ic-pool-masked-reset`](../ontology/techniques/ic-pool-masked-reset.md) 초기조건 풀을 미리 만들어 두고 끝난 env 만 인덱스 gather 로 리셋 (6개)
 - [`launch-coalescing`](../ontology/techniques/launch-coalescing.md) 탐욕 맵 융합(greedy_fuse)으로 이웃 맵·병렬 맵을 하나로 합쳐 중간 배열 왕복 제거 (6개)
 - [`newton-schulz-orthogonalized-update`](../ontology/techniques/newton-schulz-orthogonalized-update.md) 모멘텀 업데이트를 Newton-Schulz 5차 반복으로 직교화(bf16, SVD 없음) (6개)
 - [`prefill-decode-disaggregation`](../ontology/techniques/prefill-decode-disaggregation.md) 프리필과 디코드를 다른 인스턴스·다른 병렬도로 분리 (6개)
@@ -2347,7 +2347,6 @@ GPU 가 노는 시간, 호스트가 붙잡는 시간, 쓸데없는 스레드·�
 - [`split-kv-flash-decoding`](../ontology/techniques/split-kv-flash-decoding.md) 요청·블록 단위 타일 스케줄러로 SM 균형 + split-KV 후 combine (6개)
 - [`thread-oversubscription-guard`](../ontology/techniques/thread-oversubscription-guard.md) 일괄 풀이에서 외부 워커 수 × 내부 스레드 수를 8 이하로 제한. 작은 NLP 는 8 워커 × 1 스레드로 돌리고, 스레드 풀 대신 전용 스레드를 쓴다 (6개)
 - [`async-parallel-trial-workers`](../ontology/techniques/async-parallel-trial-workers.md) 다중 프로세스 생산자 워커가 공유 큐에서 인덱스를 가져가 실행(Manager Lock·Event) (5개)
-- [`ic-pool-masked-reset`](../ontology/techniques/ic-pool-masked-reset.md) 초기조건 풀을 미리 만들어 두고 끝난 env 만 인덱스 gather 로 리셋 (5개)
 - [`jit-kernel-compile-cache`](../ontology/techniques/jit-kernel-compile-cache.md) 프리미티브 캐시 — 생성된 프리미티브를 키(연산·형태·속성) 로 LRU 보관해 JIT 재생성 회피 (5개)
 - [`pinned-host-staging`](../ontology/techniques/pinned-host-staging.md) 체크포인트 가중치를 재사용 핀 메모리에 상주(제자리 unpin 지원) (5개)
 - [`warp-specialized-pingpong`](../ontology/techniques/warp-specialized-pingpong.md) 워프 특화 — TMA 생산자 워프그룹 + wgmma 소비자 워프그룹 2개, 핑퐁(서로 다른 타일, 에필로그와 MMA 겹침) (5개)
@@ -2698,7 +2697,6 @@ GPU 가 노는 시간, 호스트가 붙잡는 시간, 쓸데없는 스레드·�
 - [`size-adaptive-shift-strategy`](../ontology/techniques/size-adaptive-shift-strategy.md) 링 버퍼 이동을 프레임 크기로 분기 — 작으면 cat 2커널(지연 지배), 크면 슬롯별 복사(대역폭 지배) (1개)
 - [`slice-granularity-elastic-training`](../ontology/techniques/slice-granularity-elastic-training.md) 슬라이스 하나가 죽으면 잡 재시작 없이 남은 슬라이스로 계속(재구성 수십 초), 복구 중 약 97% 처리량 (1개)
 - [`small-message-bypass-path`](../ontology/techniques/small-message-bypass-path.md) 작은 메시지는 페이싱(타이밍 휠)·혼잡 제어 단계를 건너뛰고 캐시된 QP 로 바로 전송 (1개)
-- [`snapshot-reset`](../ontology/techniques/snapshot-reset.md) 부분 리셋을 고정 주소 bool 버퍼(torch↔warp 공유)에 마스크를 써넣고 캡처된 reset graph 재생 (1개)
 - [`snapshot-run-diff-merge`](../ontology/techniques/snapshot-run-diff-merge.md) 태스크 실행 시 대상 데이터를 memento 로 직렬화·태스크 복제 → QThreadPool 에서 사본 위 실행 → 초기/결과 memento diff 만 원본 모델에 적용(실행 중 모델 락 없음), 프로젝트당 실행 가드 (1개)
 - [`sorting-free-sampling`](../ontology/techniques/sorting-free-sampling.md) Top-K/Top-P 샘플링을 정렬 없이 — 균등 난수 역CDF 샘플 후 두 피벗 이분으로 거부·재시도(블록 스캔·리덕션) (1개)
 - [`spin-atomic-threadpool`](../ontology/techniques/spin-atomic-threadpool.md) 작업 배치마다 원자 부호 신호(signal ±1) 하나로 깨우고, 메인 스레드도 일하다가 PAUSE 스핀으로 완료 대기 — 뮤텍스·조건변수 없음 (1개)
@@ -3521,10 +3519,10 @@ GPU 가 노는 시간, 호스트가 붙잡는 시간, 쓸데없는 스레드·�
 - [`fixed-step-integration`](../ontology/techniques/fixed-step-integration.md) 할당 없는 RK4 + 슈퍼샘플링(내부 스텝) + 입력 1차 홀드 (7개)
 - [`objective-memo-cache`](../ontology/techniques/objective-memo-cache.md) 평가한 점을 해시 키 캐시로 재평가 방지 (7개)
 - [`hoist-invariant-precompute`](../ontology/techniques/hoist-invariant-precompute.md) 탐색 변수와 무관한 중간량(성분별 차이)을 한 번만 계산해 재사용 (6개)
+- [`ic-pool-masked-reset`](../ontology/techniques/ic-pool-masked-reset.md) 초기조건 풀을 미리 만들어 두고 끝난 env 만 인덱스 gather 로 리셋 (6개)
 - [`objective-based-convergence`](../ontology/techniques/objective-based-convergence.md) 힘 잔차·변위 증분·반복 상한 3중 수렴 판정 (6개)
 - [`shifted-warm-start-mpc`](../ontology/techniques/shifted-warm-start-mpc.md) 이전 해를 한 칸 밀어 다음 MPC 풀이 초기값으로 (6개)
 - [`async-parallel-trial-workers`](../ontology/techniques/async-parallel-trial-workers.md) 다중 프로세스 생산자 워커가 공유 큐에서 인덱스를 가져가 실행(Manager Lock·Event) (5개)
-- [`ic-pool-masked-reset`](../ontology/techniques/ic-pool-masked-reset.md) 초기조건 풀을 미리 만들어 두고 끝난 env 만 인덱스 gather 로 리셋 (5개)
 - [`persistent-disk-result-cache`](../ontology/techniques/persistent-disk-result-cache.md) 튜닝 결과(작업 해시→최선 스케줄 trace)를 JSON DB 에 쌓아 재컴파일 시 재사용 (5개)
 - [`failed-eval-penalty-value`](../ontology/techniques/failed-eval-penalty-value.md) 실패·비물리 결과는 목적값 0 으로 처리 (4개)
 - [`graph-coloring-partitions`](../ontology/techniques/graph-coloring-partitions.md) 제약 그래프 탐욕 색칠로 같은 색 제약을 락 없이 병렬 풀이(넘친 것은 직렬) (4개)

@@ -1,10 +1,10 @@
 # 초기조건 풀을 미리 만들어 두고 끝난 env 만 인덱스 gather 로 리셋 (`ic-pool-masked-reset`)
 
 - 분류: `training-loop`
-- 병목: `host-sync`, `python-overhead`, `wallclock-eval-cost`
-- 사용 저장소: 5개
+- 병목: `host-sync`, `launch-overhead`, `python-overhead`, `wallclock-eval-cost`
+- 사용 저장소: 6개
 
-다른 이름: done 인 환경만 인덱스로 부분 리셋 + 기준신호 재표본 / 도메인 랜덤화를 리셋 파이프라인에 넣어 jit, NEXT_STEP 자동 리셋 / 초기 ECM 복사본으로 리셋(ResetTo) / 초기 qpos/qvel 스냅샷 복원으로 리셋(재로딩 없음) / 초기조건 풀을 미리 만들어 두고 끝난 env 만 인덱스 gather 로 리셋
+다른 이름: done 인 환경만 인덱스로 부분 리셋 + 기준신호 재표본 / 도메인 랜덤화를 리셋 파이프라인에 넣어 jit, NEXT_STEP 자동 리셋 / 부분 리셋을 고정 주소 bool 버퍼(torch↔warp 공유)에 마스크를 써넣고 캡처된 reset graph 재생 / 초기 ECM 복사본으로 리셋(ResetTo) / 초기 qpos/qvel 스냅샷 복원으로 리셋(재로딩 없음) / 초기조건 풀을 미리 만들어 두고 끝난 env 만 인덱스 gather 로 리셋
 
 ## 사례
 
@@ -32,6 +32,19 @@ self._sample_reference_for_indices(idx)
 
 - 근거: [src/SimulationRunner.cc · entityCompMgr.ResetTo(this->initialEntityCompMgr)](https://github.com/gazebosim/gz-sim/blob/b24cfeade5084df4712d5e232678784c17a39706/src/SimulationRunner.cc)
 - 학습에 쓰는 법: 월드 재로딩 대신 초기 상태 스냅샷 복원
+
+### [google-deepmind/mujoco_playground](../../analyses/google-deepmind__mujoco_playground.md)
+
+- 근거: [third_party/reaf_sim/reaf/simulation/torch/_src/core/simulator.py · Simulator.reset](https://github.com/google-deepmind/mujoco_playground/blob/6f0fd184bcc6e14d2cc30cb14a64b3fb0a16c918/third_party/reaf_sim/reaf/simulation/torch/_src/core/simulator.py)
+- 학습에 쓰는 법: 자동 리셋은 마스크 버퍼에 쓰고 고정 graph 를 재생, 리셋 env 수와 무관하게 같은 launch.
+- 함정: 버퍼 주소가 바뀌면 graph 가 낡은 주소를 읽음 — data_ptr 단언으로 방지
+
+```
+if env_mask is None: self._reset_bool[:] = True
+else: self._reset_bool[:] = env_mask
+assert self._reset_bool.data_ptr() == self._reset_wp_array.ptr
+wp.capture_launch(self._graph_captures["reset_data"])
+```
 
 ### [gyuLee21/2026_AI_Pilot_Challenge-1st_Solution](../../analyses/gyuLee21__2026_AI_Pilot_Challenge-1st_Solution.md)
 

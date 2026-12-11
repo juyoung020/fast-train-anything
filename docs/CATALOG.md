@@ -539,7 +539,7 @@
 | 기법 | 이름 | 병목 | 저장소 |
 |---|---|---|---|
 | [`gpu-resident-rollout`](../ontology/techniques/gpu-resident-rollout.md) | 텐서 관측이면 numpy 변환 없이 ppo_device 로 바로, 행동도 텐서로 env 에 전달 | dataloader-stall, gpu-idle, host-sync, pcie-transfer, python-overhead | 6 |
-| [`ic-pool-masked-reset`](../ontology/techniques/ic-pool-masked-reset.md) | 초기조건 풀을 미리 만들어 두고 끝난 env 만 인덱스 gather 로 리셋 | host-sync, python-overhead, wallclock-eval-cost | 5 |
+| [`ic-pool-masked-reset`](../ontology/techniques/ic-pool-masked-reset.md) | 초기조건 풀을 미리 만들어 두고 끝난 env 만 인덱스 gather 로 리셋 | host-sync, launch-overhead, python-overhead, wallclock-eval-cost | 6 |
 | [`multirate-subsampled-update`](../ontology/techniques/multirate-subsampled-update.md) | 정수 배수 하위 샘플링으로 다중 주기 이산 갱신 | python-overhead, wallclock-eval-cost | 3 |
 | [`residual-adaptive-resampling`](../ontology/techniques/residual-adaptive-resampling.md) | 잔차 큰 점은 남기고 나머지는 새로 뽑는 R3 콜로케이션 재표본(개수 고정) | iteration-count, sample-efficiency | 3 |
 | [`actor-learner-device-split`](../ontology/techniques/actor-learner-device-split.md) | 장치를 액터용·학습자용으로 나누고 스레드로 동시 실행(Sebulba) — 수집과 업데이트를 겹쳐 GPU 유휴 제거 | gpu-idle, host-sync, pcie-transfer | 2 |
@@ -579,7 +579,6 @@
 | [`skip-already-evaluated`](../ontology/techniques/skip-already-evaluated.md) | 이미 평가된 개체는 다시 평가하지 않음 | wallclock-eval-cost | 1 |
 | [`skip-recompile-when-unchanged`](../ontology/techniques/skip-recompile-when-unchanged.md) | 모델이 안 바뀌면 에피소드마다 MJCF 재컴파일을 건너뜀(recompile_mjcf_every_episode=False) | wallclock-eval-cost | 1 |
 | [`skip-trivial-hooks`](../ontology/techniques/skip-trivial-hooks.md) | 엔티티 훅 중 본문이 비어 있는 함수(바이트코드 비교)는 등록에서 빼 호출 오버헤드 제거 | python-overhead | 1 |
-| [`snapshot-reset`](../ontology/techniques/snapshot-reset.md) | 부분 리셋을 고정 주소 bool 버퍼(torch↔warp 공유)에 마스크를 써넣고 캡처된 reset graph 재생 | host-sync, launch-overhead | 1 |
 | [`sparse-teacher-logit-distillation`](../ontology/techniques/sparse-teacher-logit-distillation.md) | 증류 시 토큰당 교사 로짓 256개만 교사 확률로 샘플 | communication, memory-capacity | 1 |
 | [`staggered-episode-start`](../ontology/techniques/staggered-episode-start.md) | 에피소드 시작 시각을 최대 256 스텝 엇갈려 리셋이 한꺼번에 몰리지 않게 | load-imbalance, sample-efficiency | 1 |
 | [`steppable-clock-lockstep`](../ontology/techniques/steppable-clock-lockstep.md) | 실시간 클록과 외부 스텝 클록(ContinueForNBaseSteps·ContinueUntilSimTime)을 분리해 학습 측이 시간을 소유 | host-sync, wallclock-eval-cost | 1 |

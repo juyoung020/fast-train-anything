@@ -5536,7 +5536,7 @@
         "mask-instead-of-branch",
         "substep-processor-pipeline",
         "cuda-graph-capture",
-        "snapshot-reset",
+        "ic-pool-masked-reset",
         "lazy-set-const-dirty-level",
         "privileged-clean-measurements",
         "tf32-cudnn-autotune",
@@ -20804,6 +20804,7 @@
     "ic-pool-masked-reset": {
       "bottlenecks": [
         "host-sync",
+        "launch-overhead",
         "python-overhead",
         "wallclock-eval-cost"
       ],
@@ -20813,6 +20814,7 @@
         "Farama-Foundation/Gymnasium-Robotics",
         "TensorAeroSpace/TensorAeroSpace",
         "gazebosim/gz-sim",
+        "google-deepmind/mujoco_playground",
         "gyuLee21/2026_AI_Pilot_Challenge-1st_Solution",
         "learnsyslab/crazyflow"
       ],
@@ -31093,18 +31095,6 @@
         "vllm-project/llm-compressor"
       ],
       "seed": true
-    },
-    "snapshot-reset": {
-      "bottlenecks": [
-        "host-sync",
-        "launch-overhead"
-      ],
-      "category": "training-loop",
-      "name": "부분 리셋을 고정 주소 bool 버퍼(torch↔warp 공유)에 마스크를 써넣고 캡처된 reset graph 재생",
-      "repos": [
-        "google-deepmind/mujoco_playground"
-      ],
-      "seed": false
     },
     "snapshot-run-diff-merge": {
       "bottlenecks": [

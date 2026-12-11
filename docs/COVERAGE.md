@@ -1,7 +1,7 @@
 # 커버리지
 
 - 저장소 기록: 609개
-- 기법: 1904개 (씨앗 목록 1904개)
+- 기법: 1903개 (씨앗 목록 1904개)
 - 속도 주장: 289개
 
 ## 관련도
@@ -76,4 +76,3 @@
 
 | id | 이름 | 분류 | 저장소 |
 |---|---|---|---|
-| `snapshot-reset` | 부분 리셋을 고정 주소 bool 버퍼(torch↔warp 공유)에 마스크를 써넣고 캡처된 reset graph 재생 | training-loop | google-deepmind/mujoco_playground |

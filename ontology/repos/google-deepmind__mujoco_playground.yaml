@@ -80,7 +80,7 @@ techniques:
     effect: null
     pitfalls: ["set_const 는 레벨별 별도 graph(_set_const_graph_captures)", "모델 필드를 TorchWrapper 밖에서 직접 바꾸면 추적·무효화 안 됨"]
     training_use: "물리 스텝·리셋·상수 재계산을 각각 graph 로 두고, 도메인 랜덤화로 모델을 바꾸면 graph 를 자동 무효화."
-  - id: snapshot-reset
+  - id: ic-pool-masked-reset
     new: false
     name: 부분 리셋을 고정 주소 bool 버퍼(torch↔warp 공유)에 마스크를 써넣고 캡처된 reset graph 재생
     category: training-loop

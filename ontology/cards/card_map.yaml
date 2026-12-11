@@ -4733,9 +4733,6 @@ smooth-surrogate-functions:
 smoothquant-outlier-migration:
   modules: [policy]
   reason_if_v2_or_none: ""
-snapshot-reset:
-  modules: [obs, algo, runner]
-  reason_if_v2_or_none: ""
 snapshot-run-diff-merge:
   modules: [runner]
   reason_if_v2_or_none: ""
