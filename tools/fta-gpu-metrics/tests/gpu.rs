@@ -60,8 +60,8 @@ fn probe_measures_peaks() {
 /// Compare 5 key metrics of the fixture kernel with `ncu --csv` within ±5 %. Both sides flush caches
 /// between replay passes and run at the GPU's own clocks (`--clock-control none`).
 /// The fixture copies 1 GiB so the part of the writes still dirty in L2 at range end (up to one L2) is a
-/// small share of DRAM write bytes; single runs still jitter (ncu's first run is often an outlier), so each
-/// side is the median of `RUNS` runs.
+/// small share of DRAM write bytes; single runs still jitter (ncu's first run is often an outlier), so the check uses
+/// the median of per-pair ours/ncu ratios over `RUNS` alternating runs.
 #[test]
 fn range_profiler_matches_ncu() {
     if !gpu() { eprintln!("FTA_GPU_TESTS!=1; skipping"); return; }
@@ -69,10 +69,13 @@ fn range_profiler_matches_ncu() {
         "gpu__time_duration.sum", "dram__bytes_op_read.sum", "dram__bytes_op_write.sum",
         "smsp__inst_executed.sum", "l1tex__t_sectors_pipe_lsu_mem_global_op_ld.sum",
     ];
-    const RUNS: usize = 5;
+    // Ours and ncu alternate so both see the same GPU state (clock / memory P-state, other GPU users on
+    // this machine): run-to-run kernel time was bimodal (2.83 vs 3.26 ms for the same launch). Each metric is
+    // judged on the median of the per-pair ratios.
+    const RUNS: usize = 7;
     let allowed = counters_allowed();
     let fx = fixture();
-    let mut ours_runs = Vec::new();
+    let (mut ours_runs, mut ncu_runs) = (Vec::new(), Vec::new());
     for _ in 0..RUNS {
         let ours = Command::new(&fx).arg("--self").arg(M.join(",")).output().unwrap();
         let ours_txt = out_text(&ours);
@@ -85,27 +88,22 @@ fn range_profiler_matches_ncu() {
         assert!(ours.status.success(), "{ours_txt}");
         assert_eq!(ours_txt.matches("range=").count(), 1, "expected exactly one profiled range:\n{ours_txt}");
         ours_runs.push(kv(&ours_txt));
-    }
-    let mut ncu_runs = Vec::new();
-    for _ in 0..RUNS {
-        let out = Command::new(ncu()).args(["--csv", "--cache-control", "all", "--clock-control", "none", "--metrics", &M.join(","), fx.to_str().unwrap()]).output().expect("ncu");
+        let out = Command::new(ncu()).args(["--csv", "--cache-control", "all", "--clock-control", "none", "--launch-skip", "10", "--launch-count", "1", "--metrics", &M.join(","), fx.to_str().unwrap()]).output().expect("ncu");
         let txt = out_text(&out);
         assert!(!denied(&txt), "ncu denied after the permission probe passed:\n{txt}");
         let rows = fta_gpu_metrics::ncu::parse(&txt);
         let (_, theirs) = rows.into_iter().find(|(k, _)| k.contains("fta_copy")).unwrap_or_else(|| panic!("fta_copy row in ncu output:\n{txt}"));
         ncu_runs.push(theirs);
     }
-    let median = |runs: &[BTreeMap<String, f64>], m: &str| -> (f64, Vec<f64>) {
-        let mut v: Vec<f64> = runs.iter().map(|r| *r.get(m).unwrap_or_else(|| panic!("missing {m}: {r:?}"))).collect();
-        v.sort_by(|a, b| a.partial_cmp(b).unwrap());
-        (v[v.len() / 2], v)
-    };
     let mut bad = Vec::new();
     for m in M {
-        let ((a, av), (b, bv)) = (median(&ours_runs, m), median(&ncu_runs, m));
-        assert!(a > 0.0 && b > 0.0, "{m}: ours={a} ncu={b} (zero means the counter was not collected)");
-        let rel = (a - b).abs() / b.abs();
-        eprintln!("{m:48} ours={a:>13.0} ncu={b:>13.0} diff={:>5.2}%  ours runs {av:?} ncu runs {bv:?}", rel * 100.0);
+        let get = |r: &BTreeMap<String, f64>| *r.get(m).unwrap_or_else(|| panic!("missing {m}: {r:?}"));
+        let pairs: Vec<(f64, f64)> = ours_runs.iter().zip(&ncu_runs).map(|(a, b)| (get(a), get(b))).collect();
+        assert!(pairs.iter().all(|&(a, b)| a > 0.0 && b > 0.0), "{m}: {pairs:?} (zero means the counter was not collected)");
+        let mut r: Vec<f64> = pairs.iter().map(|&(a, b)| a / b).collect();
+        r.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        let rel = (r[r.len() / 2] - 1.0).abs();
+        eprintln!("{m:48} median ours/ncu={:.4} diff={:>5.2}%  pairs {:?}", r[r.len() / 2], rel * 100.0, pairs.iter().map(|&(a, b)| format!("{a:.0}/{b:.0}")).collect::<Vec<_>>());
         if rel > 0.05 { bad.push(m); }
     }
     assert!(bad.is_empty(), "outside ±5 %: {bad:?}");

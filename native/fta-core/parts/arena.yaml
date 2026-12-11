@@ -1,0 +1,13 @@
+name: arena
+api: "Arena::{new,alloc,alloc_live,plan,freeze,get,census,check_redzones,snapshot,restore}"
+embeds:
+  - check-out-of-bound-debug
+  - graph-address-census
+  - grow-only-buffer-reuse
+  - offline-memory-plan
+  - persistent-transient-allocation
+  - preflight-memory-budget
+  - static-memory-arena-planning
+bench:
+  gpu: "RTX 5070 Ti sm_120, CUDA 13.4"
+  results: []

@@ -48,10 +48,14 @@ def bf16_round(a):
 ORDER = {"float64": 3, "float32": 2, "bf16": 1, "float16": 1}
 
 
-def target_for(dt, lowp):
+def target_for(dt, lowp, has_f64=False):
+    """auto: a function with f64 inputs (simulation) runs at f32 (its f32 inputs unchanged); a function with
+    only f32 inputs (networks) runs at bf16."""
     if dt not in ("float64", "float32", "float16"):
         return None
     if lowp == "auto":
+        if has_f64:
+            return "float32" if dt == "float64" else dt
         return {"float64": "float32", "float32": "bf16", "float16": "float16"}[dt]
     t = {"f32": "float32", "bf16": "bf16", "f16": "float16"}[lowp]
     return t if ORDER[t] < ORDER[dt] else dt
@@ -177,6 +181,11 @@ class Base:
                 outs.update(dict(R.flatten(str(i), v)))
         elif rv is not None:
             outs.update(dict(R.flatten("0", rv)))
+        for (an, kind, _), v in zip(info["template"], args):
+            if kind == "dict":
+                for m, x in R.flatten(an, v):
+                    if m in info["out_order"] and m not in outs:
+                        outs[m] = x
         for n in info["out_order"]:
             if n not in outs and n in leaves:
                 outs[n] = leaves[n]
@@ -189,15 +198,16 @@ def do_lowp(b, lowp):
     worst = {}
     skipped = {}
     for fname, info in b.calls["fns"].items():
-        levels = [target_for(dt, lowp) for dt, _ in info["in_spec"].values()]
+        has_f64 = any(dt == "float64" and sh != [] for dt, sh in info["in_spec"].values())
+        levels = [target_for(dt, lowp, has_f64) for dt, _ in info["in_spec"].values()]
         levels = [x for x in levels if x]
         if not levels:
             level = None
         else:
             level = min(levels, key=lambda x: ORDER[x])
 
-        def cast(n, a, info=info):
-            return to_lowp(a, target_for(a.dtype.name, lowp))
+        def cast(n, a, info=info, has_f64=has_f64):
+            return to_lowp(a, target_for(a.dtype.name, lowp, has_f64))
         for c in range(info["calls_recorded"]):
             try:
                 res = b.run_call(fname, c, cast)
@@ -213,19 +223,22 @@ def do_lowp(b, lowp):
                 hi = b.tensor(fname, "out", n, c)
                 if hi is not None and hi.dtype.kind == "f" and hi.size:
                     d = float(np.max(np.abs(v.astype(np.float64) - hi)) / max(float(np.max(np.abs(hi))), 1e-30))
-                    worst[f"{fname}/out/{n}"] = max(worst.get(f"{fname}/out/{n}", 0.0), d)
+                    worst.setdefault(f"{fname}/out/{n}", []).append(d)
     path = os.path.join(b.base, "truth_lowp", f"seed{b.seed}.safetensors")
     R.write_st(path, out, {"lowp": lowp, "seed": str(b.seed)})
     # fp32_ok: one f32 step of the f64 state stays within fp32 tolerance
-    f64_out = [k for k, info in b.calls["fns"].items() for n, (dt, _) in info["out_spec"].items() if dt == "float64"]
-    rel = max([v for k, v in worst.items() if k.split("/")[0] in f64_out] or [0.0])
-    fp32_ok = rel < 1e-3
+    # fp32_ok: one f32 step of every f64-producing function stays within 1e-4 of the tensor scale (p99 over calls;
+    # rare branch flips such as contact on/off are not a precision problem)
+    f64_out = {k for k, info in b.calls["fns"].items() for n, (dt, _) in info["out_spec"].items() if dt == "float64"}
+    p99 = {k: float(np.percentile(v, 99)) for k, v in worst.items()}
+    rel = max([v for k, v in p99.items() if k.split("/")[0] in f64_out] or [0.0])
+    fp32_ok = rel < 1e-4
     sp = os.path.join(b.base, "spec.yaml")
     if os.path.exists(sp):
         t = open(sp, encoding="utf-8").read()
         t = re.sub(r"(?m)^fp32_ok: .*$", f"fp32_ok: {'true' if fp32_ok else 'false'}", t, count=1)
         open(sp, "w", encoding="utf-8").write(t)
-    return {"file": path, "tensors": len(out), "max_rel": max(worst.values() or [0.0]), "fp32_ok": fp32_ok, "skipped": skipped}
+    return {"file": path, "tensors": len(out), "p99_rel": max(p99.values() or [0.0]), "f64_p99_rel": rel, "fp32_ok": fp32_ok, "skipped": skipped}
 
 
 # ------------------------------------------------------------------------------------------ (e) insensitive
@@ -277,43 +290,110 @@ def do_insensitive(b, per_fn=8, rel=1e-3):
 
 
 # ------------------------------------------------------------------------------------------ (f) L3 truth
+def load_spec(b):
+    try:
+        import yaml
+        return yaml.safe_load(open(os.path.join(b.base, "spec.yaml"), encoding="utf-8")) or {}
+    except Exception:  # noqa: BLE001
+        return {}
+
+
 def do_l3(b):
-    """Per-episode return and length from a recorded [T, n_env] reward/done pair (e.g. the GAE inputs),
-    accumulated over the recorded calls in order -> truth/l3.safetensors {ep_return, ep_len}; spec invariants."""
-    pick = None
-    for fname, info in b.calls["fns"].items():
-        ins = {n: sh for n, (dt, sh) in info["in_spec"].items()}
-        r = next((n for n in info["in_order"] if n.lower().startswith("rew") and len(ins[n]) == 2), None)
-        d = next((n for n in info["in_order"] if n.lower().startswith("done") and len(ins[n]) == 2), None)
-        if r and d and ins[r] == ins[d]:
-            pick = (fname, r, d, info["calls_recorded"])
+    """Per-episode return and length -> truth/l3.safetensors {ep_return, ep_len}; spec invariants.
+    Preferred source: per env step, a float [n_env] reward output of a simulation function (one that outputs
+    sim state, or is named *reward*) paired with the `done` input of the reset function; else a recorded
+    [T, n_env] reward/done pair (e.g. GAE inputs); else episode lengths only."""
+    spec = load_spec(b)
+    fns = b.calls["fns"]
+    pre = b.calls.get("pre", {})
+    n_env = (spec.get("problem_size") or {}).get("n_env")
+    sf = {f["name"]: f for f in spec.get("step_fns", [])}
+    env = [n for n, f in sf.items() if f.get("clock") == "env_step" and n in fns]
+
+    def lead(info, n):
+        sh = info["in_spec"].get(n, info["out_spec"].get(n, (None, [])))[1]
+        return sh[0] if len(sh) == 1 else None
+    done_src = None
+    for fn in env:
+        info = fns[fn]
+        for n in info["in_order"]:
+            if n.lower().startswith("done") and info["in_spec"][n][0] == "bool" and (n_env is None or lead(info, n) == n_env):
+                done_src = (fn, n)
+                break
+        if done_src:
             break
-    if pick is None:
-        raise RuntimeError("no [T, n_env] reward/done inputs recorded: L3 truth not derivable")
-    fname, r, d, n = pick
-    acc_r = acc_l = None
-    rets, lens = [], []
-    for c in range(n):
-        rw, dn = b.tensor(fname, "in", r, c), b.tensor(fname, "in", d, c)
-        if acc_r is None:
-            acc_r, acc_l = np.zeros(rw.shape[1]), np.zeros(rw.shape[1], np.int64)
-        for t in range(rw.shape[0]):
-            acc_r += rw[t]
+    rew_src = None
+    for fn in env:
+        outs = {o["name"]: o for o in sf[fn].get("outputs", [])}
+        sim = any(o.get("role") == "sim_state" for o in outs.values()) or "reward" in fn.lower()
+        if not sim:
+            continue
+        for n in fns[fn]["out_order"]:
+            dt, sh = fns[fn]["out_spec"][n]
+            if dt.startswith("float") and len(sh) == 1 and (n_env is None or sh[0] == n_env) and outs.get(n, {}).get("role") is None:
+                rew_src = (fn, n)
+                break
+        if rew_src:
+            break
+    rets, lens, source = [], [], None
+    if done_src and rew_src:
+        (dfn, dn), (rfn, rn) = done_src, rew_src
+        off = pre.get(dfn, 0) - pre.get(rfn, 0)
+        acc_r = acc_l = None
+        for c in range(fns[rfn]["calls_recorded"]):
+            if c + off >= fns[dfn]["calls_recorded"] or c + off < 0:
+                break
+            rw, dn_ = b.tensor(rfn, "out", rn, c), b.tensor(dfn, "in", dn, c + off)
+            if rw is None or dn_ is None:
+                break
+            if acc_r is None:
+                acc_r, acc_l = np.zeros(rw.shape[0]), np.zeros(rw.shape[0], np.int64)
+            acc_r += rw
             acc_l += 1
-            for e in np.flatnonzero(dn[t] > 0.5):
+            for e in np.flatnonzero(dn_):
                 rets.append(acc_r[e])
                 lens.append(acc_l[e])
                 acc_r[e], acc_l[e] = 0.0, 0
-    R.write_st(os.path.join(b.base, "truth", "l3.safetensors"),
-               {"ep_return": np.asarray(rets, np.float32), "ep_len": np.asarray(lens, np.float32)}, {"source": f"{fname}/in/{r},{d}"})
+        source = f"{rfn}/out/{rn} + {dfn}/in/{dn} (offset {off})"
+    if not rets:
+        for fname, info in fns.items():
+            ins = {n: sh for n, (dt, sh) in info["in_spec"].items()}
+            r = next((n for n in info["in_order"] if n.lower().startswith("rew") and len(ins[n]) == 2), None)
+            d = next((n for n in info["in_order"] if n.lower().startswith("done") and len(ins[n]) == 2), None)
+            if not (r and d and ins[r] == ins[d]):
+                continue
+            acc_r = acc_l = None
+            for c in range(info["calls_recorded"]):
+                rw, dn_ = b.tensor(fname, "in", r, c), b.tensor(fname, "in", d, c)
+                if acc_r is None:
+                    acc_r, acc_l = np.zeros(rw.shape[1]), np.zeros(rw.shape[1], np.int64)
+                for t in range(rw.shape[0]):
+                    acc_r += rw[t]
+                    acc_l += 1
+                    for e in np.flatnonzero(dn_[t] > 0.5):
+                        rets.append(acc_r[e])
+                        lens.append(acc_l[e])
+                        acc_r[e], acc_l[e] = 0.0, 0
+            source = f"{fname}/in/{r},{d}"
+            break
+    tensors = {}
+    inv = []
+    if rets:
+        tensors["ep_return"] = np.asarray(rets, np.float32)
+        inv.append("- {name: ep_return, kind: per_episode, text: 'sum of rewards per finished episode'}")
+    if lens:
+        tensors["ep_len"] = np.asarray(lens, np.float32)
+        inv.append("- {name: ep_len, kind: per_episode, text: 'env steps per finished episode'}")
+    if not tensors:
+        raise RuntimeError("no reward/done source and no finished episode recorded: L3 truth not derivable "
+                           "(record longer: tfa baseline --k <more steps>)")
+    R.write_st(os.path.join(b.base, "truth", "l3.safetensors"), tensors, {"source": source or ""})
     sp = os.path.join(b.base, "spec.yaml")
     if os.path.exists(sp):
         t = open(sp, encoding="utf-8").read()
-        inv = ("invariants:\n- {name: ep_return, kind: per_episode, text: 'sum of rewards per finished episode (from " + fname + ")'}\n"
-               "- {name: ep_len, kind: per_episode, text: 'env steps per finished episode'}")
-        t = re.sub(r"(?m)^invariants: \[\]$", inv, t, count=1)
+        t = re.sub(r"(?m)^invariants: \[\]$", "invariants:\n" + "\n".join(inv), t, count=1)
         open(sp, "w", encoding="utf-8").write(t)
-    return {"episodes": len(rets), "source": fname}
+    return {"episodes": len(lens), "source": source}
 
 
 # ------------------------------------------------------------------------------------------ subprocess runs
@@ -321,7 +401,8 @@ def rerun(b, extra, tag):
     tmp = os.path.join(b.base, ".replay", tag)
     os.makedirs(tmp, exist_ok=True)
     driver = b.done.get("driver")
-    cmd = [sys.executable, os.path.join(HERE, "tfa_record.py"), "--out", tmp, "--k", str(b.done["k"]), "--no-spec", "--stop-after-k"]
+    cmd = [sys.executable, os.path.join(HERE, "tfa_record.py"), "--out", tmp, "--k", str(b.done["k"]), "--stop-at-steps", str(b.done["k"]),
+           "--no-spec", "--stop-after-k"]
     if driver:
         cmd += ["--driver", driver]
     cmd += extra + ["--"] + list(b.calls["entry"])
@@ -357,45 +438,48 @@ def do_heldout(b, s):
 
 
 def do_horizon(b, ulp):
+    """Recorded draws injected, the primary driver's float state moved `ulp` ulp of f32 (the native precision) at its
+    first call. h = env-step calls after that point until an env-step output leaves
+    2*|lowp - hi| + 4 * eps_f32 * max|hi| (tensor scale, so near-zero elements do not count); integer and bool
+    outputs must match exactly. Calls made before training (initial reset) are not counted."""
     tmp = rerun(b, ["--inject-rng", b.rngfile, "--perturb-ulp", str(ulp),
                     "--truth-out", os.path.join(b.base, ".replay", "horizon", "truth.safetensors")], "horizon")
     got = R.StFile(os.path.join(tmp, "truth.safetensors"))
     lp = os.path.join(b.base, "truth_lowp", f"seed{b.seed}.safetensors")
     low = R.StFile(lp) if os.path.exists(lp) else None
-    clocks = {}
-    sp = os.path.join(b.base, "spec.yaml")
-    try:
-        import yaml
-        spec = yaml.safe_load(open(sp, encoding="utf-8"))
-        clocks = {f["name"]: f["clock"] for f in spec.get("step_fns", [])}
-    except Exception:  # noqa: BLE001
-        pass
+    spec = load_spec(b)
+    clocks = {f["name"]: f["clock"] for f in spec.get("step_fns", [])}
+    pre = b.calls.get("pre", {})
+    eps = float(np.finfo(np.float32).eps)
     per = {}
     for fname, info in b.calls["fns"].items():
+        if clocks.get(fname) != "env_step":
+            continue
+        c0 = pre.get(fname, 0)
         for n in info["out_order"]:
-            h = info["calls_recorded"]
-            for c in range(info["calls_recorded"]):
+            h = info["calls_recorded"] - c0
+            for c in range(c0, info["calls_recorded"]):
                 t = f"{fname}/out/{n}@{c}"
                 if t not in b.truth or t not in got:
-                    continue
+                    h = c - c0
+                    break
                 a, g = b.truth.get(t), got.get(t)
                 if a.shape != g.shape:
-                    h = c
-                    break
-                if a.dtype.kind == "f":
-                    tol = 4 * np.finfo(a.dtype).eps * np.maximum(1.0, np.abs(a))
+                    bad = True
+                elif a.dtype.kind == "f":
+                    tol = 4 * eps * float(np.max(np.abs(a))) if a.size else 0.0
                     if low is not None and t in low:
                         tol = tol + 2 * np.abs(low.get(t).astype(np.float64) - a)
-                    bad = np.any(np.abs(g.astype(np.float64) - a) > tol)
+                    bad = bool(np.any(np.abs(g.astype(np.float64) - a) > tol))
                 else:
                     bad = not np.array_equal(a, g)
                 if bad:
-                    h = c
+                    h = c - c0
                     break
-            per[f"{fname}/out/{n}"] = h
-    env = [v for k, v in per.items() if clocks.get(k.split("/")[0]) == "env_step"]
-    h = min(env or list(per.values()) or [0])
-    rep = {"seed": b.seed, "perturb_ulp": ulp, "h": h, "per_name": per}
+            per[f"{fname}/out/{n}"] = int(h)
+    h = min(per.values()) if per else 0
+    rep = {"seed": b.seed, "perturb_ulp": ulp, "perturb_dtype": "f32", "h": h, "unit": "env-step calls after the perturbation",
+           "per_name": per}
     with open(os.path.join(b.base, "horizon.json"), "w") as f:
         json.dump(rep, f, indent=1)
     return rep

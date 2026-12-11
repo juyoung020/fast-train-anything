@@ -71,19 +71,21 @@ fn fixed_work(locked: bool, threads: usize, units: u64) {
     println!("{:.6}", t.elapsed().as_secs_f64());
 }
 
-/// Allocates and frees 4 MiB buffers (above the heap's VirtualAlloc threshold); prints bytes.
+/// Allocates and frees 40 MiB buffers: above the Windows heap's VirtualAlloc threshold and above
+/// glibc's maximum dynamic mmap threshold (32 MiB), so each one is a fresh OS mapping; prints bytes.
 #[inline(never)]
 fn alloc_big_buffers(until: Instant) -> u64 {
     let mut total = 0u64;
     while Instant::now() < until {
-        let mut v: Vec<u8> = Vec::with_capacity(4 << 20);
-        unsafe { v.set_len(4 << 20) };
+        const N: usize = 40 << 20;
+        let mut v: Vec<u8> = Vec::with_capacity(N);
+        unsafe { v.set_len(N) };
         v[0] = 1;
-        v[(4 << 20) - 1] = 2;
+        v[N - 1] = 2;
         std::hint::black_box(&v);
-        total += 4 << 20;
+        total += N as u64;
         drop(v);
-        std::thread::sleep(Duration::from_micros(200));
+        std::thread::sleep(Duration::from_micros(500));
     }
     total
 }

@@ -1,0 +1,11 @@
+name: verify_harness
+api: "verify_harness::{run_verify,run_verify_dirs,VerifyHarness,parse_cases}"
+embeds:
+  - bitwise-deterministic-rl
+  - file-end-marker-sync
+  - held-out-replay-cases
+  - parallel-input-sets-bit-identical
+  - recorded-call-replay-parity
+bench:
+  gpu: "RTX 5070 Ti sm_120, CUDA 13.4"
+  results: []

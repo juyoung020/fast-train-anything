@@ -1,0 +1,10 @@
+name: smallmat
+api: "tile::smallmat::{solve,qrotate}; smallmat.cuh SVec/SMat/SQuat/schol_solve/slu_solve"
+embeds:
+  - block-size-specialized-kernels
+  - small-block-elementwise
+  - static-small-matrices
+  - symbolic-lu-inlined
+bench:
+  gpu: "RTX 5070 Ti sm_120, CUDA 13.4"
+  results: []

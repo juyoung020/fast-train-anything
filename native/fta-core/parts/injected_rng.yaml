@@ -1,0 +1,6 @@
+name: injected_rng
+api: "philox::{Rng::Injected, InjectedRng::fill}"
+embeds: []
+bench:
+  gpu: "RTX 5070 Ti sm_120, CUDA 13.4"
+  results: []

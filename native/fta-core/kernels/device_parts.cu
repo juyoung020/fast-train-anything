@@ -267,17 +267,17 @@ FTA_EXPORT void fta_philox_host(const uint32_t* ctr, const uint32_t* key, uint32
 // dst[0..n) = table[rec*n ..] with rec = min(*step_ptr + step_add, nrec-1): a recorded sequence
 // indexed by the device step counter, so the copy is a fixed graph node yet serves record k at
 // replay k.
-__global__ void k_copy_indexed(uint32_t* dst, const uint32_t* table, size_t nw, unsigned long long nrec, const unsigned long long* step_ptr, unsigned long long step_add) {
-    unsigned long long rec = (step_ptr ? *step_ptr : 0ull) + step_add;
+__global__ void k_copy_indexed(uint32_t* dst, const uint32_t* table, size_t nw, unsigned long long nrec, const unsigned long long* step_ptr, unsigned long long step_mul, unsigned long long step_add) {
+    unsigned long long rec = (step_ptr ? *step_ptr : 0ull) * step_mul + step_add;
     if (rec >= nrec) rec = nrec - 1;
     const uint32_t* src = table + rec * nw;
     for (size_t i = blockIdx.x * (size_t)blockDim.x + threadIdx.x; i < nw; i += (size_t)gridDim.x * blockDim.x) dst[i] = src[i];
 }
-FTA_EXPORT int fta_copy_indexed(void* dst, const void* table, size_t nbytes, unsigned long long nrec, const unsigned long long* step_ptr, unsigned long long step_add, void* st) {
+FTA_EXPORT int fta_copy_indexed(void* dst, const void* table, size_t nbytes, unsigned long long nrec, const unsigned long long* step_ptr, unsigned long long step_mul, unsigned long long step_add, void* st) {
     size_t nw = nbytes / 4;
     if (!nw || !nrec) return 0;
     int g = fta_cdiv(nw, 256); if (g > 2048) g = 2048;
-    k_copy_indexed<<<g, 256, 0, (cudaStream_t)st>>>((uint32_t*)dst, (const uint32_t*)table, nw, nrec, step_ptr, step_add);
+    k_copy_indexed<<<g, 256, 0, (cudaStream_t)st>>>((uint32_t*)dst, (const uint32_t*)table, nw, nrec, step_ptr, step_mul, step_add);
     FTA_LAUNCH_RETURN();
 }
 

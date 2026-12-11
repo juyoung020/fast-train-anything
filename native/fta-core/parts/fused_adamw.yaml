@@ -1,0 +1,14 @@
+name: fused_adamw
+api: "optim::{FusedAdamW,AdamHyper,to_bf16,adamw_cpu}"
+embeds:
+  - device-tensor-hyperparams
+  - flatten-params-single-vector
+  - fp32-master-weights
+  - fused-optimizer-kernel
+  - graph-capturable-optimizer
+  - multi-tensor-apply
+  - multi-tensor-fused-optimizer-step
+  - nonfinite-update-skip
+bench:
+  gpu: "RTX 5070 Ti sm_120, CUDA 13.4"
+  results: []

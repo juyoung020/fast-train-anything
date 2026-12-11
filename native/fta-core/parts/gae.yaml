@@ -1,0 +1,9 @@
+name: gae
+api: "loss::{gae,GaeIn,Autoreset,gae_cpu}"
+embeds:
+  - autoreset-mode-contract
+  - gae-thread-per-row-vector-io
+  - timeout-bootstrap
+bench:
+  gpu: "RTX 5070 Ti sm_120, CUDA 13.4"
+  results: []

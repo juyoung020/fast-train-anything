@@ -1,0 +1,13 @@
+name: gemm_lt
+api: "gemm::{LtHandle,GemmSpec,GemmLt::plan,GemmLt::run,gemm_cpu}"
+embeds:
+  - autotune-dispatch-cache-file
+  - bf16-matmul
+  - epilogue-fusion
+  - inplace-addmm-no-temp
+  - measured-plan-search
+  - wgrad-accumulate-into-main-grad
+  - low-precision-training
+bench:
+  gpu: "RTX 5070 Ti sm_120, CUDA 13.4"
+  results: []

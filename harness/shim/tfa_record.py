@@ -17,11 +17,15 @@ Replay modes (used by tfa_replay.py): --inject-rng FILE, --seed-override S, --pe
 Python >= 3.12 uses sys.monitoring (fast); older versions fall back to sys.setprofile.
 """
 import argparse
+import ast
+import inspect
+import textwrap
 import atexit
 import json
 import math
 import os
 import pickle
+import re
 import runpy
 import sys
 import time
@@ -393,30 +397,46 @@ class FnInfo:
 
 
 class Entry:
-    __slots__ = ("fn", "c", "rec", "arr", "inputs", "depth", "step")
+    __slots__ = ("fn", "c", "rec", "arr", "inputs", "depth", "step", "dicts")
 
     def __init__(self, fn, c, rec, arr, depth, step):
         self.fn, self.c, self.rec, self.arr, self.depth, self.step = fn, c, rec, arr, depth, step
         self.inputs = None
+        self.dicts = ()
 
 
 class Tracer:
+    """Call tracer. Drivers = the training-step functions: the shallowest user functions called repeatedly
+    that call other array functions (PPO: train_iteration; SAC: env_step and its sibling train_step).
+    The first one found is the primary driver (one fta-prof step per call). Step functions are the array
+    functions the drivers call directly. The recording window ends `k` primary steps after the last
+    primary step in which a function ran for the first time (e.g. SAC's updates after learning_starts),
+    so it always covers real learning steps; `max_steps` caps it."""
+
     def __init__(self):
         self.roots = []
         self.user_cache = {}
         self.fns = {}
         self.stack = []
-        self.driver = None
+        self.driver = None  # primary
+        self.drivers = []
         self.driver_name = None
+        self.driver_depth = None
+        self.driver_parent = None
         self.driver_done = 0
+        self.last_new = 0
+        self.expect = set()
         self.phase = "off"  # record | measure | off
         self.k = 64
+        self.max_steps = 100000
+        self.stop_at = None
         self.budget = 48 << 20
         self.spill = None
         self.steps_file = None
         self.on_k = None
         self.perturb_ulp = 0
         self.perturbed = False
+        self.pre = {}  # fn -> calls made before the primary driver's first call (init)
         self.tool = None
         self.root = os.getcwd()
 
@@ -444,6 +464,25 @@ class Tracer:
             f = self.fns[code] = FnInfo(code, self.root)
         return f
 
+    def set_primary(self, fi, c, depth, pname, frame=None):
+        self.driver = fi
+        self.driver_name = fi.name
+        self.drivers.append(fi)
+        self.driver_depth = depth
+        self.driver_parent = pname
+        self.pre = {f.name: f.calls - (1 if f is fi else 0) for f in self.fns.values()}
+        self.pre[fi.name] = 0
+        self.driver_done = 0
+        for _ in range(c):  # completed calls before it was recognised
+            self.driver_done += 1
+            self.step_line()
+        self.last_new = 0
+        cf = frame.f_back if frame is not None else None  # the Python caller (holds the training loop)
+        g = cf.f_globals if cf is not None else {}
+        user = {n for n in _loop_callees(cf.f_code if cf is not None else None, fi.code.co_name)
+                if getattr(g.get(n), "__code__", None) is not None and self.is_user(g[n].__code__)}
+        self.expect = user - {f.code.co_name for f in self.fns.values() if f.calls}
+
     # -- events
     def on_start(self, code, frame):
         fi = self.fn(code)
@@ -452,6 +491,10 @@ class Tracer:
         if self.phase != "record":
             self.stack.append(Entry(fi, c, False, False, 0, False))
             return
+        if c == 0:
+            self.last_new = self.driver_done
+            fi.first_step = self.driver_done
+            self.expect.discard(code.co_name)
         if fi.module is None:
             fi.module = frame.f_globals.get("__name__")
         nargs = code.co_argcount + code.co_kwonlyargcount + bool(code.co_flags & 0x04) + bool(code.co_flags & 0x08)
@@ -465,7 +508,7 @@ class Tracer:
                 sub = flatten(n, v)
             leaves += sub
             if c == 0 and any(storable(x) for _, x in sub):
-                fi.state_leaves = getattr(fi, "state_leaves", set()) | {m for m, _ in sub}
+                fi.state_leaves = getattr(fi, "state_leaves", set()) | {m for m, x in sub if storable(x) or is_scalar(x)}
         has_arr = any(storable(v) for _, v in leaves)
         fi.is_arr = fi.is_arr or has_arr
         parent = None
@@ -478,37 +521,34 @@ class Tracer:
         fi.parents[pname] = fi.parents.get(pname, 0) + 1
         if parent is not None and has_arr:
             parent.fn.has_children = True
-        if self.perturb_ulp and not self.perturbed and (self.driver_name == fi.name or (self.driver_name is None and depth == 1 and has_arr)):
-            # 1-ulp perturbation of the initial state (driver's array arguments), for the divergence horizon
-            for _, v in leaves:
-                if storable(v) and v.dtype.kind == "f" and v.flags.writeable:
-                    for _i in range(self.perturb_ulp):
-                        v[...] = np.nextafter(v, np.inf)
-            self.perturbed = True
         if self.driver is None and (self.driver_name == fi.name or (self.driver_name is None and c == 1 and fi.has_children
                                      and not any(e.arr and e.fn.calls == 1 for e in self.stack))):
-            self.driver = fi
-            self.driver_name = fi.name
-            self.driver_done = 0
-            for _ in range(c):  # completed calls before it was recognised
-                self.driver_done += 1
-                self.step_line()
-        step_anc = any(e.step for e in self.stack)
-        is_step = False
+            self.set_primary(fi, c, depth, pname, frame)
+        if self.perturb_ulp and not self.perturbed and fi is self.driver:
+            # perturb the initial state (driver's float arrays) by N ulp of the native precision (f32)
+            for _, v in leaves:
+                if storable(v) and v.dtype.kind == "f" and v.flags.writeable and v.size:
+                    for _i in range(self.perturb_ulp):
+                        v[...] = np.nextafter(v.astype(np.float32), np.float32(np.inf)).astype(v.dtype)
+            self.perturbed = True
+        is_driver = fi in self.drivers
         rec = False
-        if has_arr and fi is not self.driver:
+        is_step = False
+        if has_arr and not is_driver:
             if self.driver is None:
                 rec = depth <= 3
             else:
-                is_step = (parent is not None and parent.fn is self.driver) or (self.driver.name in fi.parents and not step_anc)
+                # children of any function on the driver level (a sibling may become a driver at its return)
+                is_step = parent is not None and parent.depth == self.driver_depth and not any(e.step for e in self.stack)
                 rec = is_step
-        elif fi is self.driver and c == 0:
+        elif is_driver and c == 0 or (self.driver is None and has_arr and c == 0):
             rec = True  # its arguments describe the persistent state
         if rec and fi.rec_stopped:
             rec = False
         e = Entry(fi, c, rec, has_arr, depth, is_step)
         if rec:
             e.inputs = []
+            e.dicts = []
             tmpl = []
             for n, v in args:
                 if n == "self" and hasattr(v, "__dict__") and not isinstance(v, type):
@@ -521,6 +561,7 @@ class Tracer:
                     tmpl.append((n, "rng", None))
                 elif isinstance(v, dict):
                     tmpl.append((n, "dict", None))
+                    e.dicts.append((n, v, {m: x for m, x in flatten(n, v)}))
                 elif storable(v) or is_scalar(v):
                     tmpl.append((n, "leaf", None))
                 else:
@@ -551,6 +592,19 @@ class Tracer:
                 fi.rec_stopped = True
         self.stack.append(e)
 
+    def _out(self, fi, c, n, v):
+        t = f"out/{n}"
+        if storable(v):
+            fi.bytes += self.spill.add(f"{fi.name}/{t}@{c}", v)
+            if n not in fi.out_spec:
+                fi.out_spec[n] = (v.dtype.name, list(v.shape))
+                fi.out_order.append(n)
+        elif is_scalar(v):
+            fi.scalars.setdefault(t, {})[c] = v.item() if isinstance(v, np.generic) else v
+            if n not in fi.out_spec:
+                fi.out_spec[n] = (scalar_dtype(v), [])
+                fi.out_order.append(n)
+
     def on_return(self, code, rv):
         while self.stack:
             e = self.stack.pop()
@@ -570,32 +624,35 @@ class Tracer:
                 outs += flatten("0", rv)
                 fi.ret_kind = fi.ret_kind or "single"
             for n, v in outs:
-                t = f"out/{n}"
-                if storable(v):
-                    fi.bytes += self.spill.add(f"{fi.name}/{t}@{e.c}", v)
-                    if n not in fi.out_spec:
-                        fi.out_spec[n] = (v.dtype.name, list(v.shape))
-                        fi.out_order.append(n)
-                elif is_scalar(v):
-                    fi.scalars.setdefault(t, {})[e.c] = v.item() if isinstance(v, np.generic) else v
-                    if n not in fi.out_spec:
-                        fi.out_spec[n] = (scalar_dtype(v), [])
-                        fi.out_order.append(n)
+                self._out(fi, e.c, n, v)
+            done = set()
             for n, obj, cp in e.inputs or []:
                 if cp is not None and (obj.shape != cp.shape or not np.array_equal(obj, cp, equal_nan=True)):
                     fi.inplace = True
-                    fi.bytes += self.spill.add(f"{fi.name}/out/{n}@{e.c}", obj)
-                    if n not in fi.out_spec:
-                        fi.out_spec[n] = (obj.dtype.name, list(obj.shape))
-                        fi.out_order.append(n)
-                elif getattr(fi, "inplace", False) and cp is None:
-                    pass
+                    self._out(fi, e.c, n, obj)
+                    done.add(n)
+            # state dicts updated by rebinding keys (st["q1"] = ...): the new leaves are outputs
+            for an, d, before in getattr(e, "dicts", ()):
+                for m, x in flatten(an, d):
+                    if m in done:
+                        continue
+                    old = before.get(m, None)
+                    if m not in before or (x is not old and not (is_scalar(x) and is_scalar(old) and x == old)):
+                        if storable(x) or is_scalar(x):
+                            self._out(fi, e.c, m, x)
             fi.rec.add(e.c)
+        if (self.driver is not None and fi not in self.drivers and e.depth == self.driver_depth and fi.has_children
+                and fi.parents.get(self.driver_parent) and self.phase == "record"):
+            self.drivers.append(fi)  # sibling training-step function (e.g. SAC train_step next to env_step)
         if fi is self.driver:
             self.driver_done += 1
             self.step_line()
-            if self.phase == "record" and self.driver_done >= self.k and self.on_k:
-                self.on_k()
+            if self.phase == "record" and self.on_k:
+                if self.stop_at is not None:
+                    if self.driver_done >= self.stop_at:
+                        self.on_k()
+                elif (self.driver_done - self.last_new >= self.k and not self.expect) or self.driver_done >= self.max_steps:
+                    self.on_k()
 
     def on_unwind(self, code):
         while self.stack:
@@ -689,7 +746,8 @@ def _picklable(v):
 
 
 # ------------------------------------------------------------------------------------------ spec
-ALIASES = {"n_env": ("n_env", "n_envs", "num_envs", "envs", "num_env"), "t_len": ("t_len", "num_steps", "n_steps", "rollout_len", "horizon"),
+ALIASES = {"batch_size": ("batch_size", "mb_size"), "buffer_size": ("buffer_size", "replay_size", "buffer"),
+           "n_env": ("n_env", "n_envs", "num_envs", "envs", "num_env"), "t_len": ("t_len", "num_steps", "n_steps", "rollout_len", "horizon"),
            "hidden": ("hidden", "hidden_size", "hidden_dim", "width"), "n_mb": ("n_mb", "minibatches", "num_minibatches", "n_minibatches"),
            "epochs": ("epochs", "update_epochs", "n_epochs", "ppo_epochs")}
 ALGO_KEYS = [("ppo", ("ppo", "clip_coef", "clip_range", "clip_param")), ("sac", ("sac", "alpha", "q1", "soft_q")),
@@ -722,21 +780,61 @@ def role_for(fn, n, dt, shape, io, ins):
     return None
 
 
-def state_role(n, dt):
-    l = n.lower()
-    if "state" in l:
-        return "sim_state"
-    if "param" in l or "weight" in l:
-        return "params"
-    if "adam" in l or "opt" in l or l in ("m", "v") or "moment" in l:
+def _loop_callees(code, driver):
+    """Names called inside the innermost loop of `code` (the driver's caller) that also calls `driver`:
+    functions the training loop will run (e.g. updates gated behind learning_starts), so the recording
+    window stays open until each has run once."""
+    if code is None:
+        return set()
+    try:
+        tree = ast.parse(textwrap.dedent(inspect.getsource(code)))
+    except (OSError, TypeError, SyntaxError):
+        return set()
+
+    def called(node):
+        out = set()
+        for n in ast.walk(node):
+            if isinstance(n, ast.Call):
+                f = n.func
+                out.add(f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else None)
+        out.discard(None)
+        return out
+    best = None
+    for n in ast.walk(tree):
+        if isinstance(n, (ast.For, ast.While, ast.AsyncFor)) and driver in called(n):
+            if best is None or (n.lineno >= best.lineno and n.end_lineno <= best.end_lineno):
+                best = n
+    return (called(best) - {driver}) if best is not None else set()
+
+
+def state_role(path, dt, shape, n_env):
+    """Role of one persistent tensor from its name path, dtype and shape (no project-specific names)."""
+    l = path.lower()
+    short = l.split(".")[-1]
+    is_f = dt.startswith("float")
+    if any(w in l.split(".")[:-1] or short.startswith(w) for w in ("buf", "buffer", "replay", "memory", "storage", "rb")) \
+            or (len(shape) >= 2 and isinstance(shape[0], int) and shape[0] >= 1000 and shape[0] != n_env):
+        return "replay"
+    if re.search(r"(^|_)(m|v|m1|m2|exp_avg|exp_avg_sq)$", short) or "adam" in short or "moment" in short or short in ("opt_step", "opt_state"):
         return "opt_state"
-    if "ret" in l or "stat" in l or "log" in l:
-        return "stat"
-    return "sim_state"
+    if not shape and not is_f:
+        if any(w in short for w in ("step", "pos", "size", "count", "iter", "global", "n_")):
+            return "counter"
+        return "sim_state"
+    if is_f and len(shape) == 1 and shape[0] >= 256 and shape[0] != n_env:
+        return "params"
+    if is_f and not shape and any(w in short for w in ("alpha", "temp", "beta", "log_")):
+        return "params"
+    if shape and shape[0] == n_env:
+        if re.search(r"(^|_)(ret|return|returns|len|length|stats?|score|rew|reward|rewards)(_|$)", short):
+            return "stat"
+        return "sim_state"
+    return "other"
 
 
 def build_spec(entry, k, seed, step_fns, hp, consts, cr):
     drv = TRACER.driver
+    drivers = TRACER.drivers or ([drv] if drv else [])
     hpar = {}
     for k_, v in hp.items():
         if v is None or isinstance(v, (list, dict, tuple)):
@@ -748,19 +846,20 @@ def build_spec(entry, k, seed, step_fns, hp, consts, cr):
             if not t.startswith("in/"):
                 continue
             vs = list(vals.values())
-            if vs and all(v == vs[0] for v in vs):
+            if vs and all(v == vs[0] for v in vs) and not t.startswith(tuple(f"in/{n}." for n in _state_args(fi))):
                 key = _canon(t[3:].split(".")[-1])
                 hpar.setdefault(key, vs[0])
-    # problem size
     ps = {c: int(hpar[c]) for c in ALIASES if isinstance(hpar.get(c), (int, np.integer)) and not isinstance(hpar.get(c), bool)}
-    # dim name candidates
+    n_env = ps.get("n_env")
+    # dim names: only shape-like names, unique values
     cand = {}
 
     def add(name, val, prio):
         if isinstance(val, (int, np.integer)) and not isinstance(val, bool) and val > 1:
             cand.setdefault(int(val), []).append((prio, name))
-    for n, v in ps.items():
-        add(n, v, 0)
+    for n in ("n_env", "t_len", "hidden", "batch_size", "buffer_size"):
+        if n in ps:
+            add(n, ps[n], 0)
     if "n_env" in ps and "t_len" in ps:
         add("batch", ps["n_env"] * ps["t_len"], 1)
         add("t_len+1", ps["t_len"] + 1, 2)
@@ -773,13 +872,10 @@ def build_spec(entry, k, seed, step_fns, hp, consts, cr):
                 nm = nm[: -len(suf)]
         add(nm, v, 3)
     for n, v in hpar.items():
-        if n not in ps:
+        if n not in ps and (n.startswith(("n_", "num_")) or n.endswith(("_dim", "_size")) or "hidden" in n):
             add(n, v, 4)
-    if drv is not None:
-        for n, (dt, sh) in drv.in_spec.items():
-            if len(sh) == 1 and "param" in n.lower():
-                add("n_params", sh[0], 1)
     used = {}
+    nparams = {}
 
     def dim(v):
         opts = cand.get(int(v), [])
@@ -798,31 +894,66 @@ def build_spec(entry, k, seed, step_fns, hp, consts, cr):
             d["role"] = role
         return d
 
-    sfs = []
-    max_per = max([fi.parents.get(drv.name, 0) for fi in step_fns] or [1]) if drv else 1
-    iters = max(TRACER.driver_done, 1)
-    env_fns = []
+    # per-call output roles first (sim functions identify the env driver)
+    roles = {fi.name: {n: role_for(fi.name, n, *fi.out_spec[n], "out", fi.in_spec) for n in fi.out_order} for fi in step_fns}
+    by_driver = {}
     for fi in step_fns:
-        per = fi.parents.get(drv.name, 0) / iters if drv else 1
-        clock = "iteration" if per <= 1.0 else ("env_step" if per >= 0.5 * max_per / iters else "minibatch")
-        if per == 0:
-            clock = "once"
-        ins = [tspec(n, *fi.in_spec[n], role_for(fi.name, n, *fi.in_spec[n], "in", fi.in_spec)) for n in fi.in_order if _keep_in(fi, n)]
-        outs = [tspec(n, *fi.out_spec[n], role_for(fi.name, n, *fi.out_spec[n], "out", fi.in_spec)) for n in fi.out_order]
-        sfs.append({"name": fi.name, "where": fi.where, "clock": clock, "calls": fi.calls, "calls_recorded": cr[fi.name],
-                    "inputs": ins, "outputs": outs})
-        if clock == "env_step":
-            first = next((fi.in_spec[n] for n in fi.in_order if len(fi.in_spec[n][1]) >= 1 and fi.in_spec[n][0] != "bool"), None)
-            env_fns.append((per, first[1][0] if first else 1))
-    env_per_step = int(min(env_fns)[0] * min(env_fns)[1]) if env_fns else 1
-    state = []
-    if drv is not None:
-        for n in drv.in_order:
-            if n not in getattr(drv, "state_leaves", ()):
+        d = next((x for x in drivers if x.name in fi.parents), drv)
+        by_driver.setdefault(d.name if d else "<root>", []).append(fi)
+    env_drivers = {dn for dn, fs in by_driver.items() if any(r in ("sim_state", "done") for f in fs for r in roles[f.name].values() if r)}
+    dcalls = {d.name: d for d in drivers}
+
+    def per_step(fi, dn):
+        d = dcalls.get(dn)
+        if d is None:
+            return 1.0
+        if d is drv:
+            steps = max(TRACER.driver_done - getattr(fi, "first_step", 0), 1)
+        else:
+            steps = max(d.calls - TRACER.pre.get(d.name, 0), 1)
+        return fi.parents.get(dn, 0) / steps
+    sfs = []
+    env_fns = []
+    for dn, fs in by_driver.items():
+        pers = {fi.name: per_step(fi, dn) for fi in fs}
+        # reference rate = per-step calls of the fns that advance the simulation (output sim_state/done);
+        # other fns are env-step only when they run at that same rate (minibatch loops can be close but differ)
+        envs = [pers[f.name] for f in fs if any(r in ("sim_state", "done") for r in roles[f.name].values() if r)]
+        mx = max(envs or pers.values() or [1.0])
+        for fi in fs:
+            per = pers[fi.name]
+            if dn not in env_drivers:
+                clock = "minibatch"
+            elif mx > 0 and per >= 0.95 * mx and abs(per / mx - round(per / mx)) <= 0.05:  # same rate, or k calls per env step
+                clock = "env_step"
+            elif per <= 1.0:
+                clock = "iteration"
+            else:
+                clock = "minibatch"
+            ins = [tspec(n, *fi.in_spec[n], role_for(fi.name, n, *fi.in_spec[n], "in", fi.in_spec)) for n in fi.in_order if _keep_in(fi, n)]
+            outs = [tspec(n, *fi.out_spec[n], roles[fi.name][n]) for n in fi.out_order]
+            sfs.append({"name": fi.name, "where": fi.where, "clock": clock, "calls": fi.calls, "calls_recorded": cr[fi.name],
+                        "calls_before_training": TRACER.pre.get(fi.name, 0), "inputs": ins, "outputs": outs})
+            if clock == "env_step" and dn == (drv.name if drv else None):
+                lead = next((fi.in_spec[n][1][0] for n in fi.in_order if len(fi.in_spec[n][1]) >= 1 and fi.in_spec[n][0] != "bool"
+                             and fi.in_spec[n][0].startswith("float") and "param" not in n), None)
+                env_fns.append((per, n_env or lead or 1))
+    if env_fns:
+        per, ne = min(env_fns)
+        env_per_step = int(max(round(per), 1) * ne)
+    else:
+        env_per_step = n_env or 1
+    state, seen = [], set()
+    for d in drivers:
+        for n in d.in_order:
+            if n not in getattr(d, "state_leaves", ()):
                 continue
-            dt, sh = drv.in_spec[n]
             short = n.split(".", 1)[1] if "." in n and not n.startswith("self.") else n
-            state.append(tspec(short, dt, sh, state_role(short, dt)))
+            if short in seen:
+                continue
+            seen.add(short)
+            dt, sh = d.in_spec[n]
+            state.append(tspec(short, dt, sh, state_role(short, dt, sh, n_env)))
     names = HUB.site_names()
     sites = []
     for key, s in HUB.sites.items():
@@ -838,11 +969,19 @@ def build_spec(entry, k, seed, step_fns, hp, consts, cr):
     words = " ".join([fi.name.lower() for fi in TRACER.fns.values()] + [str(x).lower() for x in hpar])
     algo = next((a for a, keys in ALGO_KEYS if any(w in words for w in keys)), "unknown")
     f64_state = any(s["dtype"] == "f64" for s in state)
-    spec = {"version": 1, "entry": entry, "algo_guess": algo, "fp32_ok": not f64_state, "k": int(k), "seeds": [int(seed)],
+    spec = {"version": 1, "entry": entry, "algo_guess": algo, "fp32_ok": not f64_state, "k": int(TRACER.driver_done), "seeds": [int(seed)],
             "step_unit": "iteration", "env_per_step": env_per_step, "dims": used, "problem_size": ps, "state": state,
             "rng_sites": sites, "step_fns": sfs, "hyperparameters": _plain(hpar), "network": None, "invariants": [],
-            "constants": _plain(consts), "driver": {"name": drv.name, "where": drv.where} if drv else None}
+            "constants": _plain(consts),
+            "drivers": [{"name": d.name, "where": d.where, "primary": d is drv} for d in drivers],
+            "recording": {"steps": int(TRACER.driver_done), "learning_window_from": int(TRACER.last_new), "k_after_last_new_function": int(k)}}
     return spec
+
+
+def _state_args(fi):
+    """dict arguments that carry arrays (state dicts): their scalars are state, not hyperparameters"""
+    dicts = {n for (n, kind, _) in (fi.template or []) if kind == "dict"}
+    return {d for d in dicts if any(m.startswith(d + ".") and sh for m, (dt, sh) in fi.in_spec.items())}
 
 
 def _keep_in(fi, n):
@@ -896,10 +1035,11 @@ class Recorder:
         self.entry = []
 
     def step_fns(self):
-        drv = TRACER.driver
-        fns = [fi for fi in TRACER.fns.values() if fi.is_arr and fi is not drv and fi.rec]
-        if drv is not None:
-            return [fi for fi in fns if drv.name in fi.parents]
+        drivers = TRACER.drivers
+        fns = [fi for fi in TRACER.fns.values() if fi.is_arr and fi not in drivers and fi.rec]
+        if drivers:
+            names = {d.name for d in drivers}
+            return [fi for fi in fns if names & set(fi.parents)]
         return [fi for fi in fns if "<root>" in fi.parents]
 
     def finalize(self):
@@ -961,21 +1101,22 @@ class Recorder:
                                "in_order": fi.in_order, "out_order": fi.out_order,
                                "in_spec": fi.in_spec, "out_spec": fi.out_spec}
             with open(os.path.join(os.path.dirname(truth), "calls.pkl"), "wb") as f:
-                pickle.dump({"entry": self.entry, "root": TRACER.root, "fns": tm}, f)
+                pickle.dump({"entry": self.entry, "root": TRACER.root, "fns": tm, "pre": TRACER.pre, "drivers": [d.name for d in TRACER.drivers]}, f)
             consts = {}
             for fi in TRACER.fns.values():
                 g = sys.modules.get(fi.module).__dict__ if fi.module in sys.modules else (self.main_globals or {}) if fi.module == "__main__" else {}
                 for n, v in g.items():
                     if n.isupper() and is_scalar(v):
                         consts[n] = v.item() if isinstance(v, np.generic) else v
-            spec = build_spec(self.entry, TRACER.driver_done, seed, sfs, self.hp, consts, cr)
+            spec = build_spec(self.entry, self.a.k, seed, sfs, self.hp, consts, cr)
             dump_yaml(spec, os.path.join(a.out, "spec.yaml"))
         sp.close()
         if a.done_file:
             os.makedirs(os.path.dirname(a.done_file) or ".", exist_ok=True)
             with open(a.done_file, "w") as f:
                 f.write(json.dumps({"k": TRACER.driver_done, "seed": seed, "step_fns": [fi.name for fi in sfs],
-                                    "driver": TRACER.driver.name if TRACER.driver else None, "t": time.time()}) + "\n")
+                                    "driver": TRACER.driver.name if TRACER.driver else None,
+                                    "drivers": [d.name for d in TRACER.drivers], "learning_window_from": TRACER.last_new, "t": time.time()}) + "\n")
         TRACER.to_measure()
         if a.stop_after_k:
             sys.stdout.flush()
@@ -1042,6 +1183,8 @@ def main(argv=None):
     ap.add_argument("--seed-override", type=int)
     ap.add_argument("--perturb-ulp", type=int, default=0)
     ap.add_argument("--stop-after-k", action="store_true")
+    ap.add_argument("--stop-at-steps", type=int, help="end the recording after exactly N primary steps (replays)")
+    ap.add_argument("--max-steps", type=int, default=100000, help="end the recording after N primary steps even if new functions keep appearing")
     a = ap.parse_args(argv[:i])
     entry = argv[i + 1:]
     if a.done_file is None and a.spec:
@@ -1063,6 +1206,8 @@ def main(argv=None):
     TRACER.root = script_dir
     TRACER.roots = sorted({os.path.abspath(script_dir).lower() + os.sep, os.path.abspath(os.getcwd()).lower() + os.sep})
     TRACER.k = a.k
+    TRACER.stop_at = a.stop_at_steps
+    TRACER.max_steps = a.max_steps
     TRACER.budget = int(a.max_mb_per_fn * (1 << 20))
     TRACER.driver_name = a.driver
     TRACER.perturb_ulp = a.perturb_ulp

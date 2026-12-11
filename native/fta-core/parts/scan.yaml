@@ -1,0 +1,9 @@
+name: scan
+api: "scan::{scan_discounted,pick_path,scan_discounted_cpu}"
+embeds:
+  - associative-scan-linear-recurrence
+  - chunk-carry-prefix
+  - chunkwise-parallel-recurrence
+bench:
+  gpu: "RTX 5070 Ti sm_120, CUDA 13.4"
+  results: []

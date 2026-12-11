@@ -124,7 +124,7 @@ impl Ctx {
         if self.is_cuda() {
             ck(unsafe { sys::fta_stream_create(&mut raw) }, "cudaStreamCreate")?;
         }
-        Ok(Stream { raw, cpu: self.is_cpu(), name: name.to_string() })
+        Ok(Stream { raw, cpu: self.is_cpu(), name: name.to_string(), borrowed: false })
     }
 
     /// Free and total device memory in bytes (CPU: 0, 0).
@@ -228,11 +228,20 @@ pub struct Stream {
     pub(crate) raw: *mut std::ffi::c_void,
     cpu: bool,
     pub name: String,
+    borrowed: bool,
 }
 unsafe impl Send for Stream {}
 unsafe impl Sync for Stream {}
 
 impl Stream {
+    /// Non-owning view of a stream handle (slot launch wrappers receive the raw `cudaStream_t`;
+    /// this lets them call fta-core parts on it). Never destroys the handle.
+    ///
+    /// # Safety
+    /// `raw` must be a live stream (or null = legacy default) for the view's lifetime.
+    pub unsafe fn borrow_raw(raw: *mut std::ffi::c_void) -> Stream {
+        Stream { raw, cpu: false, name: "borrowed".into(), borrowed: true }
+    }
     pub fn raw(&self) -> *mut std::ffi::c_void {
         self.raw
     }
@@ -286,7 +295,7 @@ impl Stream {
 impl Drop for Stream {
     fn drop(&mut self) {
         #[cfg(fta_cuda)]
-        if !self.raw.is_null() {
+        if !self.raw.is_null() && !self.borrowed {
             unsafe { sys::fta_stream_destroy(self.raw) };
         }
     }

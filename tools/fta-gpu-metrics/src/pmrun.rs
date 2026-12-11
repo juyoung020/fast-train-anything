@@ -6,7 +6,8 @@
 //! Env: `FTA_GPU_METRICS_PM_OUT` (result JSON, enables this mode), `FTA_GPU_METRICS_PM_S` (max seconds,
 //! default 30), `FTA_GPU_METRICS_PM_INTERVAL_US` (default 100), `FTA_GPU_METRICS_PM_SET` (comma list,
 //! default [`crate::sets::PM_DEFAULT`]). Rewrites [`PmOut`] every 250 ms while sampling and once more at the
-//! deadline / process exit.
+//! deadline, when `<out>.stop` appears (fta-prof, before stopping the target) or at process exit; `done`
+//! marks a clean Stop + Disable.
 
 use crate::ffi;
 use crate::pmsamp::{PmCfg, PmSampler};
@@ -28,6 +29,8 @@ pub struct PmOut {
     pub overflow: bool,
     pub interval_us: f64,
     pub error: Option<String>,
+    /// true once sampling was stopped and disabled by us (not cut off by process exit)
+    pub done: bool,
 }
 
 static STOP: AtomicBool = AtomicBool::new(false);
@@ -49,6 +52,8 @@ extern "C" { fn atexit(cb: extern "C" fn()) -> std::os::raw::c_int; }
 pub fn init_from_env() -> bool {
     let v = |k: &str| std::env::var(k).ok().filter(|s| !s.is_empty());
     let Some(out) = v("FTA_GPU_METRICS_PM_OUT").map(PathBuf::from) else { return false };
+    // fta-prof creates this file before it stops the target, so sampling is stopped and disabled cleanly
+    let stop_file = out.with_extension("stop");
     let secs = v("FTA_GPU_METRICS_PM_S").and_then(|s| s.parse::<f64>().ok()).unwrap_or(30.0).max(0.1);
     let interval_us = v("FTA_GPU_METRICS_PM_INTERVAL_US").and_then(|s| s.parse::<f64>().ok()).unwrap_or(100.0).max(1.0);
     let set: Vec<String> = v("FTA_GPU_METRICS_PM_SET").map(|s| s.split(',').map(|x| x.trim().to_string()).collect())
@@ -75,7 +80,7 @@ pub fn init_from_env() -> bool {
             Ok(pm) => {
                 // Windows ends this thread before DLL atexit handlers run, so keep the file current while sampling
                 let mut last = Instant::now();
-                while !STOP.load(Ordering::Relaxed) && Instant::now() < deadline {
+                while !STOP.load(Ordering::Relaxed) && Instant::now() < deadline && !stop_file.exists() {
                     std::thread::sleep(Duration::from_millis(20));
                     if last.elapsed() >= Duration::from_millis(250) {
                         let s = pm.snapshot();
@@ -85,7 +90,7 @@ pub fn init_from_env() -> bool {
                     }
                 }
                 match pm.stop() {
-                    Ok(s) => { o.start_ns = s.start_ns; o.end_ns = s.end_ns; o.values = s.values; o.overflow = s.overflow; }
+                    Ok(s) => { o.start_ns = s.start_ns; o.end_ns = s.end_ns; o.values = s.values; o.overflow = s.overflow; o.done = true; }
                     Err(e) => o.error = Some(e),
                 }
             }

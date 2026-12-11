@@ -1,0 +1,162 @@
+{
+  "breakdown_pct": {
+    "comm_exposed_pct": 0.0,
+    "comm_overlapped_pct": 0.0,
+    "comm_pct": 0.0,
+    "compute_pct": 0.0,
+    "copy_only_pct": 0.0,
+    "copy_overlapped_pct": 0.0,
+    "gpu_idle_pct": 0.0,
+    "host_sync_pct": 0.0
+  },
+  "change_points": [],
+  "clock": {
+    "cupti_minus_host_ns": null,
+    "gpu_offset_ns": null,
+    "gpu_pairs": 0,
+    "gpu_uncert_ns": null,
+    "tsc_mhz": 0.0,
+    "tsc_pairs": 0,
+    "tsc_resid_ns": 0.0
+  },
+  "cpu_samples": 47,
+  "critical_path": null,
+  "device_samples": 1,
+  "env_per_s": null,
+  "findings": [
+    {
+      "action": "vectorise or compile the hot Python function shown in `where`",
+      "confidence": 0.45,
+      "evidence": "6/6 running samples inside the Python interpreter",
+      "expected_gain_pct": 7.7,
+      "expected_speedup": 1.08,
+      "id": "python-overhead",
+      "severity": 0.1276595744680851,
+      "techniques": [
+        "torch-compile-fullgraph",
+        "jit-whole-step",
+        "compiled-hotspot-with-python-fallback",
+        "env-native-vectorization",
+        "cuda-graph-capture"
+      ],
+      "where": "<module> (C:\\Users\\Public\\Anaconda3\\Lib\\encodings\\cp949.py:7)"
+    }
+  ],
+  "findings_total": 1,
+  "gpu": {
+    "busy_pct": 0.0,
+    "busy_us": 0.0,
+    "by_kind": {},
+    "span_us": 0.0
+  },
+  "gpu_other_processes": [
+    {
+      "kind": "compute+graphics",
+      "name": "",
+      "pid": 2504,
+      "used_mem_mb": null
+    },
+    {
+      "kind": "compute+graphics",
+      "name": "ApplicationFrameHost.exe",
+      "pid": 10080,
+      "used_mem_mb": null
+    },
+    {
+      "kind": "compute+graphics",
+      "name": "SystemSettings.exe",
+      "pid": 10148,
+      "used_mem_mb": null
+    },
+    {
+      "kind": "compute+graphics",
+      "name": "explorer.exe",
+      "pid": 12788,
+      "used_mem_mb": null
+    },
+    {
+      "kind": "compute+graphics",
+      "name": "WindowsTerminal.exe",
+      "pid": 12956,
+      "used_mem_mb": null
+    },
+    {
+      "kind": "compute+graphics",
+      "name": "StartMenuExperienceHost.exe",
+      "pid": 13760,
+      "used_mem_mb": null
+    },
+    {
+      "kind": "compute+graphics",
+      "name": "ShellHost.exe",
+      "pid": 15020,
+      "used_mem_mb": null
+    },
+    {
+      "kind": "compute+graphics",
+      "name": "CrossDeviceResume.exe",
+      "pid": 15724,
+      "used_mem_mb": null
+    }
+  ],
+  "graphs": null,
+  "idle_gaps": [],
+  "kernels_total": 0,
+  "measurement": {
+    "budget_s": 60.0,
+    "collectors": [
+      "nvml",
+      "cpu (47 samples)"
+    ],
+    "confidence": "low",
+    "hold_s": 0.06,
+    "mode": "trace",
+    "overhead_pct": null,
+    "stop": "target exited",
+    "wall_s": 0.13
+  },
+  "memory": null,
+  "meta": {
+    "cmd": [
+      "python",
+      ".\\harness\\shim\\tfa_record.py",
+      "--out",
+      "evals/projects/contact2d_ppo\\.tfa/baseline",
+      "--k",
+      "64",
+      "--steps-file",
+      "evals/projects/contact2d_ppo\\.tfa/baseline\\steps.txt",
+      "--",
+      "python",
+      "train.py",
+      "--seed",
+      "0"
+    ],
+    "cuda": "13.3",
+    "driver": "610.88",
+    "gpu": "NVIDIA GeForce RTX 5070 Ti",
+    "overhead_pct": null,
+    "sm": [
+      12,
+      0
+    ],
+    "sm_count": 0
+  },
+  "ops": [],
+  "rank": null,
+  "regions": [],
+  "roofline": [],
+  "sol_table": [],
+  "steps": {
+    "count": 1,
+    "env_per_step": null,
+    "gpu_busy_pct": 0.0,
+    "measured": 1,
+    "median_us": 45943.0,
+    "per_s": 21.766,
+    "source": "whole-run"
+  },
+  "top_kernels": [],
+  "verdict": "minor",
+  "zones": []
+}

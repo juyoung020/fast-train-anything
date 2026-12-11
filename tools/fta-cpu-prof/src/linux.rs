@@ -15,7 +15,9 @@ use crate::classify::{is_interpreter_module, OsWait};
 use crate::pyframes::{Mem, PyReader};
 use crate::ring::{self, SampleRing};
 use crate::symbols::{FrameInfo, FrameTable};
-use crate::{should_stop, Backend, Cfg, Collected, CpuReport, PmuCounters, PythonInfo, Target};
+use crate::{should_stop, AllocInfo, Backend, Cfg, Collected, CpuReport, PmuCounters, PythonInfo, Target, WakerInfo};
+use crate::linux_sched::{Ev, Sched, TopDown};
+use std::collections::{BTreeMap, HashSet};
 use fta_prof_model as model;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -32,43 +34,43 @@ impl Mem for ProcMem {
 // ---------------- perf_event_open ----------------
 #[repr(C)]
 #[derive(Default)]
-struct PerfAttr {
-    type_: u32,
-    size: u32,
-    config: u64,
-    sample: u64,
-    sample_type: u64,
-    read_format: u64,
-    flags: u64,
-    wakeup: u32,
-    bp_type: u32,
-    config1: u64,
-    config2: u64,
-    branch_sample_type: u64,
-    sample_regs_user: u64,
-    sample_stack_user: u32,
-    clockid: i32,
-    sample_regs_intr: u64,
-    aux_watermark: u32,
-    sample_max_stack: u16,
-    reserved: u16,
+pub(crate) struct PerfAttr {
+    pub(crate) type_: u32,
+    pub(crate) size: u32,
+    pub(crate) config: u64,
+    pub(crate) sample: u64,
+    pub(crate) sample_type: u64,
+    pub(crate) read_format: u64,
+    pub(crate) flags: u64,
+    pub(crate) wakeup: u32,
+    pub(crate) bp_type: u32,
+    pub(crate) config1: u64,
+    pub(crate) config2: u64,
+    pub(crate) branch_sample_type: u64,
+    pub(crate) sample_regs_user: u64,
+    pub(crate) sample_stack_user: u32,
+    pub(crate) clockid: i32,
+    pub(crate) sample_regs_intr: u64,
+    pub(crate) aux_watermark: u32,
+    pub(crate) sample_max_stack: u16,
+    pub(crate) reserved: u16,
 }
-const F_DISABLED: u64 = 1 << 0;
-const F_INHERIT: u64 = 1 << 1;
-const F_EXCL_KERNEL: u64 = 1 << 5;
-const F_EXCL_HV: u64 = 1 << 6;
-const F_FREQ: u64 = 1 << 10;
-const F_EXCL_CALLCHAIN_KERNEL: u64 = 1 << 21;
-const F_USE_CLOCKID: u64 = 1 << 25;
-const SAMPLE_TID: u64 = 1 << 1;
-const SAMPLE_TIME: u64 = 1 << 2;
-const SAMPLE_CALLCHAIN: u64 = 1 << 5;
-const SAMPLE_REGS_USER: u64 = 1 << 12;
-const SAMPLE_STACK_USER: u64 = 1 << 13;
+pub(crate) const F_DISABLED: u64 = 1 << 0;
+pub(crate) const F_INHERIT: u64 = 1 << 1;
+pub(crate) const F_EXCL_KERNEL: u64 = 1 << 5;
+pub(crate) const F_EXCL_HV: u64 = 1 << 6;
+pub(crate) const F_FREQ: u64 = 1 << 10;
+pub(crate) const F_EXCL_CALLCHAIN_KERNEL: u64 = 1 << 21;
+pub(crate) const F_USE_CLOCKID: u64 = 1 << 25;
+pub(crate) const SAMPLE_TID: u64 = 1 << 1;
+pub(crate) const SAMPLE_TIME: u64 = 1 << 2;
+pub(crate) const SAMPLE_CALLCHAIN: u64 = 1 << 5;
+pub(crate) const SAMPLE_REGS_USER: u64 = 1 << 12;
+pub(crate) const SAMPLE_STACK_USER: u64 = 1 << 13;
 /// bytes of user stack copied per on-CPU sample (for frame-pointer-less code)
 const STACK_COPY: usize = 8192;
 
-fn perf_open(a: &PerfAttr, tid: i32) -> i32 {
+pub(crate) fn perf_open(a: &PerfAttr, tid: i32) -> i32 {
     unsafe { libc::syscall(libc::SYS_perf_event_open, a as *const PerfAttr, tid, -1i32, -1i32, 8u64 /* PERF_FLAG_FD_CLOEXEC */) as i32 }
 }
 
@@ -252,10 +254,13 @@ impl Modules {
     fn symbol_addr(&mut self, path: &str, name: &str) -> Option<u64> {
         let e = self.elf.entry(path.to_string()).or_insert_with(|| elf_load(path)).as_ref()?;
         let v = e.syms.iter().find(|s| s.2 == name)?.0;
-        let (po, pv, _) = *e.loads.iter().find(|(_, pv, fs)| v >= *pv && v < pv + fs)?;
-        let file_off = v - pv + po;
+        // load bias from any executable mapping of the file: its file offset lies in one PT_LOAD
+        // whose p_vaddr↔p_offset delta gives the bias (p_vaddr - p_offset differs between segments
+        // with -z separate-code / static binaries)
         let m = self.maps.iter().filter(|m| m.path == path).min_by_key(|m| m.start)?;
-        Some(m.start - m.off + file_off)
+        let (po, pv, _) = *e.loads.iter().find(|(po, _, fs)| m.off >= *po && m.off < po + fs.max(&1))?;
+        let bias = m.start.wrapping_sub(m.off - po + pv);
+        Some(bias.wrapping_add(v))
     }
 }
 
@@ -320,6 +325,16 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
     let mut sampler_ns = 0u64;
     let mut next = Instant::now();
     let mut last_maps = Instant::now() - Duration::from_secs(1);
+    // scheduler / allocation tracepoints (system-wide per CPU; root)
+    let mut sched = match Sched::open(cores as usize) { Ok(s) => Some(s), Err(e) => { rep.offcpu.reason = format!("sched tracepoints unavailable: {e}"); None } };
+    let mut topdown = match (cfg.pmu, crate::linux_sched::zen_width()) {
+        (true, Some((w, _))) => Some(TopDown::new(w)),
+        _ => None,
+    };
+    let mut tidset: HashSet<u32> = HashSet::new();
+    let mut alloc_done = 0usize;
+    let mut alloc_stacks: HashMap<Vec<u32>, u64> = HashMap::new();
+    let mut py_tids: HashSet<u32> = HashSet::new();
 
     loop {
         if should_stop(cfg) { break; }
@@ -349,7 +364,24 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
                 }
             }
         }
-        if let Some(r) = py.as_mut() { if tick % 50 == 0 || tids.iter().any(|t| !threads.contains_key(t)) { r.refresh_threads(&mem); } }
+        if let Some(r) = py.as_mut() {
+            if tick % 50 == 0 || tids.iter().any(|t| !threads.contains_key(t)) {
+                r.refresh_threads(&mem);
+                py_tids = r.thread_ids().into_iter().collect();
+            }
+        }
+        // GIL owner at this tick (one read)
+        let gil_now = py.as_ref().and_then(|r| r.gil_holder(&mem));
+        let gil_of = |tid: u32| -> u8 { match gil_now { Some(h) if py_tids.contains(&tid) => if h == tid { ring::GIL_HELD } else { ring::GIL_NOT_HELD }, _ => ring::GIL_UNKNOWN } };
+        tidset.extend(tids.iter().copied());
+        if let Some(sc) = sched.as_mut() {
+            sc.drain(pid, &|t| tidset.contains(&t), &mut |ips, stk| unwind_copy(&mem, &mods, ips, stk, &mut call_cache, cfg.max_frames));
+            for a in &sc.allocs[alloc_done..] {
+                build_stack(&mut frames, &mut mods, &mem, py.as_mut(), a.tid, &a.ips, &mut pyst, &mut ids, cfg.max_frames);
+                *alloc_stacks.entry(ids.clone()).or_default() += a.weight as u64;
+            }
+            alloc_done = sc.allocs.len();
+        }
 
         let mut runnable = 0u32;
         for &tid in tids.iter() {
@@ -359,6 +391,7 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
                 if cfg.pmu {
                     for (ty, c) in [(0u32, 0u64), (0, 1), (0, 3), (0, 5)] { pmu_fds.push(((c as u32), pmu_counter(tid as i32, ty, c))); }
                 }
+                if let Some(td) = topdown.as_mut() { td.add_thread(tid as i32); }
                 let name = std::fs::read_to_string(format!("/proc/{pid}/task/{tid}/comm")).unwrap_or_default().trim().to_string();
                 Thr { cpu_ring, last_sc: (i64::MIN, 0), cs: 0, blocked: Vec::with_capacity(cfg.max_frames), last_ran_tick: u64::MAX, name }
             });
@@ -380,6 +413,7 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
                     } else { ips };
                     build_stack(&mut frames, &mut mods, &mem, py.as_mut(), t, ips, &mut pyst, &mut ids, cfg.max_frames);
                     ring.push(time, t, ring::ST_RUNNING, 0, &ids);
+                    ring.annotate_last(gil_of(t), ring::NO_WAKER);
                 });
             }
             if ran { thr.last_ran_tick = tick; runnable += 1; }
@@ -392,6 +426,10 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
             let flt = fields.get(7).and_then(|s| s.parse::<u64>().ok()).unwrap_or(0) + fields.get(9).and_then(|s| s.parse::<u64>().ok()).unwrap_or(0);
             first_flt.entry(tid).or_insert(flt);
             last_flt.insert(tid, flt);
+            if tick % 64 == 3 {
+                // names set by the thread after we first saw it
+                if let Ok(n) = std::fs::read_to_string(format!("/proc/{pid}/task/{tid}/comm")) { let n = n.trim(); if !n.is_empty() { thr.name = n.to_string(); } }
+            }
             if tick % 64 == 0 {
                 if let Ok(s) = std::fs::read_to_string(format!("/proc/{pid}/task/{tid}/status")) {
                     thr.cs = s.lines().filter(|l| l.contains("ctxt_switches")).filter_map(|l| l.split_whitespace().nth(1)?.parse::<u64>().ok()).sum();
@@ -403,6 +441,7 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
                     runnable += 1;
                     if perf_ok == Some(true) {
                         ring.push(crate::now_ns(), tid, ring::ST_READY, 0, &thr.blocked);
+                        ring.annotate_last(gil_of(tid), ring::NO_WAKER);
                     } else {
                         ids.clear();
                         if let Some(r) = py.as_mut() { r.stack(&mem, tid, &mut pyst); push_py(&mut frames, r, &mem, &pyst, &mut ids); }
@@ -424,6 +463,7 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
                     thr.blocked.extend_from_slice(&ids);
                 }
                 ring.push(crate::now_ns(), tid, ring::ST_WAITING, wait_hint(st, nr).to_u8(), &thr.blocked);
+                ring.annotate_last(gil_of(tid), ring::NO_WAKER);
             }
         }
         if runnable > cores { rep.oversubscribed_ticks += 1; }
@@ -433,11 +473,110 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
         sampler_ns += ts_start.elapsed().as_nanos() as u64;
     }
     let wall_ns = crate::now_ns() - t0_ns;
+    let t_end_ns = t0_ns + wall_ns;
     mods.refresh(pid);
+    // ---- scheduler events: run-queue latency + wakers
+    let mut wakers: Vec<WakerInfo> = vec![];
+    if let Some(sc) = sched.as_mut() {
+        sc.drain(pid, &|t| tidset.contains(&t), &mut |ips, stk| unwind_copy(&mem, &mods, ips, stk, &mut call_cache, cfg.max_frames));
+        for a in &sc.allocs[alloc_done..] {
+            build_stack(&mut frames, &mut mods, &mem, None, a.tid, &a.ips, &mut pyst, &mut ids, cfg.max_frames);
+            *alloc_stacks.entry(ids.clone()).or_default() += a.weight as u64;
+        }
+        // per target thread, time-ordered
+        let mut per: HashMap<u32, Vec<Ev>> = HashMap::new();
+        for e in &sc.events {
+            match *e {
+                Ev::Switch(_, p, _, n) => {
+                    if tidset.contains(&p) { per.entry(p).or_default().push(*e); }
+                    if n != p && tidset.contains(&n) { per.entry(n).or_default().push(*e); }
+                }
+                Ev::Waking(_, w, ..) => per.entry(w).or_default().push(*e),
+            }
+        }
+        let ts_of = |e: &Ev| match *e { Ev::Switch(t, ..) | Ev::Waking(t, ..) => t };
+        let mut runq: Vec<u64> = vec![];
+        // wake-ups per thread for waker attribution: (ts, waker index)
+        let mut wake_at: HashMap<u32, Vec<(u64, u32)>> = HashMap::new();
+        let mut waker_ids: HashMap<(u32, u32, u32), u32> = HashMap::new();
+        for (tid, v) in per.iter_mut() {
+            v.sort_by_key(|e| ts_of(e));
+            let mut ready_at: Option<u64> = None;
+            for e in v.iter() {
+                match *e {
+                    Ev::Waking(ts, _, wp, wt, sid, irq) => {
+                        if ready_at.is_none() { ready_at = Some(ts); }
+                        let key = if irq { (0, 0, u32::MAX) } else { (wp, wt, sid) };
+                        let wi = *waker_ids.entry(key).or_insert_with(|| {
+                            let fr = if key.2 == u32::MAX { vec![] } else { sc.waker_stacks[key.2 as usize].iter().take(cfg.max_frames).map(|&a| frames.native_id_deferred(a)).collect() };
+                            wakers.push(WakerInfo { pid: key.0, tid: key.1, frames: fr });
+                            (wakers.len() - 1) as u32
+                        });
+                        wake_at.entry(*tid).or_default().push((ts, wi));
+                    }
+                    Ev::Switch(ts, p, st, n) => {
+                        if n == *tid {
+                            if let Some(a) = ready_at.take() { if ts >= t0_ns && ts <= t_end_ns { runq.push(ts - a); } }
+                        } else if p == *tid {
+                            // preempted (still runnable): waits in the run queue from now
+                            ready_at = if st == 0 { Some(ts) } else { None };
+                        }
+                    }
+                }
+            }
+        }
+        // the wake-up that ends a waiting sample is the first one after it
+        ring.for_each_mut(|s, _| {
+            if s.state != ring::ST_WAITING { return; }
+            if let Some(v) = wake_at.get(&s.tid) {
+                let i = v.partition_point(|x| x.0 <= s.ts_ns);
+                if let Some(&(_, wi)) = v.get(i) { s.waker = wi; }
+            }
+        });
+        rep.offcpu.available = true;
+        rep.offcpu.reason = format!("sched_switch + sched_waking tracepoints on {cores} CPUs (user callchain of the waking task; IRQ-context wake-ups = kernel); {} lost records", sc.lost);
+        let (nsw, nwk) = sc.events.iter().fold((0, 0), |a, e| match e { Ev::Switch(..) => (a.0 + 1, a.1), Ev::Waking(..) => (a.0, a.1 + 1) });
+        rep.notes.push(format!("sched: {nsw} switch + {nwk} waking events of target threads (of {:?} read), {} wakers, {} target threads seen", sc.seen, wakers.len(), tidset.len()));
+        if !runq.is_empty() {
+            runq.sort_unstable();
+            let n = runq.len();
+            let pct = |q: f64| runq[((n - 1) as f64 * q).round() as usize] as f64 / 1e3;
+            rep.offcpu.runq_events = n as u64;
+            rep.offcpu.runq_mean_us = runq.iter().sum::<u64>() as f64 / n as f64 / 1e3;
+            rep.offcpu.runq_p50_us = pct(0.5);
+            rep.offcpu.runq_p99_us = pct(0.99);
+            rep.offcpu.runq_max_us = runq[n - 1] as f64 / 1e3;
+            let mut h: BTreeMap<u64, u64> = BTreeMap::new();
+            for &v in &runq { *h.entry((v / 1000).max(1).next_power_of_two()).or_default() += 1; }
+            rep.offcpu.runq_latency_us = h.into_iter().collect();
+        }
+        rep.alloc = AllocInfo {
+            available: sc.alloc_supported(),
+            reason: if sc.alloc_supported() { format!("syscalls:sys_enter_mmap (MAP_ANONYMOUS) of the target sampled at exponential byte intervals, mean {} KiB; mmap reserves address space that is committed on first touch; brk growth and small malloc served from existing arenas are not seen", crate::linux_sched::ALLOC_MEAN_BYTES / 1024) } else { "syscalls:sys_enter_mmap tracepoint not available".into() },
+            mean_interval_bytes: crate::linux_sched::ALLOC_MEAN_BYTES,
+            events: sc.alloc_events,
+            bytes: sc.alloc_bytes,
+            sampled: sc.allocs.len() as u64,
+            folded: vec![],
+        };
+    } else {
+        rep.alloc.reason = "allocation sampling needs the sched/syscalls tracepoints (root)".into();
+    }
     frames.resolve_pending(|a| mods.symbolize(a));
+    if !alloc_stacks.is_empty() {
+        let mut v: Vec<(String, u64)> = alloc_stacks.iter().map(|(ids, w)| {
+            let k = if ids.is_empty() { "[unknown]".to_string() } else { ids.iter().rev().map(|&id| frames.label(id)).collect::<Vec<_>>().join(";") };
+            (k, w * crate::linux_sched::ALLOC_MEAN_BYTES)
+        }).collect();
+        v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+        rep.alloc.folded = v;
+    }
+    rep.gil.reason = if py.as_ref().map(|r| r.gil_supported()).unwrap_or(false) { "GIL lock word + last_holder read once per tick".into() } else { "no readable CPython GIL state (no Python, or unsupported build)".into() };
     // context switches from /proc status (voluntary + nonvoluntary), last value seen while alive
     for (tid, t) in &threads {
-        thread_names.insert(*tid, t.name.clone());
+        // names set after the thread was first seen count too
+        let now = std::fs::read_to_string(format!("/proc/{pid}/task/{tid}/comm")).map(|s| s.trim().to_string()).unwrap_or_default();
+        thread_names.insert(*tid, if now.is_empty() { t.name.clone() } else { now });
         thread_cswitch.insert(*tid, t.cs);
         rep.context_switches += t.cs;
     }
@@ -462,6 +601,19 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
     } else {
         pmu.reason = if cfg.pmu { format!("hardware perf counters unavailable (perf_event_paranoid={paranoid}, or VM/WSL without PMU passthrough)") } else { "disabled".into() };
     }
+    if let Some(td) = topdown.as_ref() {
+        match td.read() {
+            Some(c) => {
+                pmu.topdown = td.metrics(&c).into_iter().collect();
+                let (w, model) = crate::linux_sched::zen_width().unwrap_or((0, String::new()));
+                pmu.topdown_reason = format!("AMD pipeline utilization ({model}, {w} dispatch slots/cycle): raw PMCs {:?}, multiplex-scaled, user mode", crate::linux_sched::ZEN_TOPDOWN.iter().map(|x| x.0).collect::<Vec<_>>());
+            }
+            None => pmu.topdown_reason = "AMD top-down raw PMC events could not be opened".into(),
+        }
+    } else if pmu.topdown_reason.is_empty() {
+        pmu.topdown_reason = if cfg.pmu { "top-down implemented for AMD Zen 4/5 only (dispatch-slot events); this CPU is not one".into() } else { "disabled".into() };
+    }
+    crate::hw::fill_derived(&mut pmu, &[]);
     rep.pmu = pmu;
     rep.backend = Backend {
         name: if perf_ok == Some(true) { "linux-perf_event".into() } else { "linux-procfs".into() },
@@ -486,7 +638,19 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
         if should_stop(cfg) || cfg.duration.is_some() { let _ = ch.kill(); }
         let _ = ch.wait();
     }
-    Ok(Collected { ring, frames, thread_names, thread_cswitch, report: rep, t0_ns, wakers: vec![] })
+    drop(sched);
+    drop(topdown);
+    Ok(Collected { ring, frames, thread_names, thread_cswitch, report: rep, t0_ns, wakers })
+}
+
+/// Frame-pointer chain vs. call-site-validated scan of a copied user stack (same rule as on-CPU samples).
+fn unwind_copy(mem: &ProcMem, mods: &Modules, ips: &[u64], stk: &[u8], cache: &mut HashMap<u64, bool>, max: usize) -> Vec<u64> {
+    if stk.is_empty() { return ips.to_vec(); }
+    let mut scanned = Vec::with_capacity(64);
+    if let Some(&leaf) = ips.first() { scanned.push(leaf); }
+    scan_words(mem, mods, stk, &mut scanned, cache, max);
+    let fp_ok = ips.len() >= 3 && scanned.len() >= 2 && ips[1] == scanned[1];
+    if fp_ok || scanned.len() < 2 { ips.to_vec() } else { scanned }
 }
 
 /// Off-CPU native stack without ptrace: leaf `pc`, then every word on the stack (from `sp`, 16 KiB)

@@ -46,7 +46,7 @@ pub fn default_out() -> PathBuf {
 
 /// Locate the injection library next to the executable (or FTA_PROF_INJECTION).
 pub fn injection_lib() -> Option<PathBuf> {
-    if let Ok(p) = std::env::var("FTA_PROF_INJECTION") { return Some(PathBuf::from(p)); }
+    if let Ok(p) = std::env::var("FTA_PROF_INJECTION") { return Some(PathBuf::from(p)).filter(|p| p.exists()); }
     let exe = std::env::current_exe().ok()?;
     let dir = exe.parent()?;
     let names: &[&str] = if cfg!(windows) { &["fta_gpu_trace.dll"] } else { &["libfta_gpu_trace.so"] };
@@ -193,15 +193,20 @@ fn one_pass(o: &Opts, budget_s: f64, extra_env: &[(String, String)], info: &mut 
                 env.push(("CUDA_INJECTION64_PATH".into(), lib.display().to_string()));
                 env.extend(fta_gpu_trace_env(&trace_file, &stop_file));
                 // in-target PM sampling (device counter time series) chained behind the trace injection
-                if let Some(m) = metrics_injection_lib() {
+                let m = metrics_injection_lib();
+                if m.is_none() { info.notes.push(format!("pm sampling off: {METRICS_HOW}")); }
+                if let Some(m) = m {
                     let _ = std::fs::remove_file(&pm_file);
+                    let _ = std::fs::remove_file(pm_file.with_extension("stop"));
                     env.push(("FTA_CHAIN_INJECTION".into(), m.display().to_string()));
                     env.push(("FTA_GPU_METRICS_PM_OUT".into(), pm_file.display().to_string()));
-                    env.push(("FTA_GPU_METRICS_PM_S".into(), format!("{:.2}", hold_s + measure_s)));
+                    // stop + disable PM sampling well before we stop the target: a process killed mid-sampling leaves
+                    // the teardown to the driver
+                    env.push(("FTA_GPU_METRICS_PM_S".into(), format!("{:.2}", (hold_s + measure_s - 1.0).max(0.5))));
                 }
                 live = Some(LiveGpu { path: trace_file.clone(), tail: None, steps: LiveSteps::default(), seen: 0, open_markers: Default::default() });
             }
-            None => info.notes.push("GPU trace injection library not found (build fta-gpu-trace); GPU timeline not collected".into()),
+            None => info.notes.push("GPU trace injection library not built: run `cargo build --release -p fta-gpu-trace` (tools/) or set FTA_PROF_INJECTION; GPU timeline not collected".into()),
         }
     }
     let mut s = Session::default();
@@ -215,6 +220,7 @@ fn one_pass(o: &Opts, budget_s: f64, extra_env: &[(String, String)], info: &mut 
     let cpu = cpu_thread_stop(target_pid, o.cpu_hz, hold_s + measure_s, Some(stop_h.clone()));
     let stop = supervise(&mut child, measure_s, &mut live, o, info);
     stop_h.stop();
+    pm_stop(&pm_file, &mut child);
     let code = stop_child(&mut child, live.as_ref().map(|_| stop_file.as_path()), &trace_file, Duration::from_secs(3));
     merge_cpu(&mut s, info, cpu.join().ok().map(Ok));
     if let Some(n) = nv { let c = n.finish_into(&mut s); info.gpu_other_processes = crate::measure::other_gpu_processes(&c.processes, target_pid); }
@@ -293,6 +299,21 @@ pub fn settle(b: &mut Bundle, c: &SteadyCfg) {
     b.run.confidence = crate::measure::confidence(&b.run.stop, b.run.measured_steps, c.warmup + c.window, crate::measure::has_other_compute(&b.run.gpu_other_processes));
 }
 
+/// Ask the in-target PM sampler to stop and disable before the target is stopped (killing a process with
+/// PM sampling enabled leaves the teardown to the driver). Waits up to 1 s for `done`.
+fn pm_stop(pm_file: &Path, child: &mut Child) {
+    let stop = pm_file.with_extension("stop");
+    if std::fs::write(&stop, b"stop").is_err() { return; }
+    let t = Instant::now();
+    while t.elapsed() < Duration::from_secs(1) {
+        if let Ok(Some(_)) = child.try_wait() { break; }
+        let done = std::fs::read(pm_file).ok().and_then(|b| serde_json::from_slice::<fta_gpu_metrics::pmrun::PmOut>(&b).ok()).is_some_and(|p| p.done || p.error.is_some());
+        if done { break; }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let _ = std::fs::remove_file(&stop);
+}
+
 /// PM-sampling series written by the chained injection (`pm.json`, kept in the output dir): one collector
 /// line with sample count and max / mean of each metric, or a note on failure.
 fn pm_summary(pm_file: &Path, info: &mut RunInfo) {
@@ -326,9 +347,12 @@ fn attach_ceilings(s: &mut Session, info: &mut RunInfo, may_probe: bool) {
 /// `launch__*` statistics (waves, theoretical occupancy) are computed by the injection, not replayed.
 pub const DEEP_METRICS: &[&str] = fta_gpu_metrics::sets::DEEP;
 
+/// Error / note when the metrics injection (deep pass, PM sampling) is missing.
+pub const METRICS_HOW: &str = "metrics injection library not built: run `cargo build --release -p fta-gpu-metrics-inject` (tools/) or set FTA_PROF_METRICS_INJECTION";
+
 /// Locate the deep-mode injection library (`FTA_PROF_METRICS_INJECTION`, or next to this exe).
 pub fn metrics_injection_lib() -> Option<PathBuf> {
-    if let Ok(p) = std::env::var("FTA_PROF_METRICS_INJECTION") { return Some(PathBuf::from(p)); }
+    if let Ok(p) = std::env::var("FTA_PROF_METRICS_INJECTION") { return Some(PathBuf::from(p)).filter(|p| p.exists()); }
     let exe = std::env::current_exe().ok()?;
     let dir = exe.parent()?;
     let n = if cfg!(windows) { "fta_gpu_metrics_inject.dll" } else { "libfta_gpu_metrics_inject.so" };
@@ -409,7 +433,7 @@ pub struct DeepResult { pub out: fta_gpu_metrics::deep::DeepOut, pub passes: u32
 /// stop the target. Bounded by `secs` (the injection gets 85 % of it, the rest is start-up / teardown).
 pub fn deep_pass(o: &Opts, picks: &[String], secs: f64) -> Result<DeepResult, String> {
     let t = Instant::now();
-    let lib = metrics_injection_lib().ok_or("fta_gpu_metrics_inject library not found (cargo build -p fta-gpu-metrics-inject)")?;
+    let lib = metrics_injection_lib().ok_or(METRICS_HOW)?;
     let dir = std::path::absolute(o.out.join("deep")).map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let out = dir.join("metrics.json");

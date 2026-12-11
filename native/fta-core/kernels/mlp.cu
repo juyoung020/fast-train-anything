@@ -4,20 +4,26 @@ using namespace nvcuda;
 
 // C[BM x N] (fp32, smem, ldc) = A[BM x K] (bf16 smem row-major, lda) * W^T, W = [N][K] bf16 global.
 FTA_D void mma_rows_xwT(const __nv_bfloat16* A, int lda, const __nv_bfloat16* W, int K, int N, float* C, int ldc) {
+    // each warp owns one 16-column tile for all BM rows: the W fragment is loaded once and reused
+    // for every 16-row tile (register reuse), A comes from smem
+    constexpr int TM = FTA_MLP_BM / 16;
     int warp = threadIdx.x >> 5;
-    int tiles = (FTA_MLP_BM / 16) * (N / 16);
-    for (int t = warp; t < tiles; t += FTA_MLP_WARPS) {
-        int tm = t % (FTA_MLP_BM / 16), tn = t / (FTA_MLP_BM / 16);
-        wmma::fragment<wmma::accumulator, 16, 16, 16, float> acc;
-        wmma::fill_fragment(acc, 0.f);
+    for (int tn = warp; tn < N / 16; tn += FTA_MLP_WARPS) {
+        wmma::fragment<wmma::accumulator, 16, 16, 16, float> acc[TM];
+#pragma unroll
+        for (int m = 0; m < TM; ++m) wmma::fill_fragment(acc[m], 0.f);
         for (int k = 0; k < K; k += 16) {
-            wmma::fragment<wmma::matrix_a, 16, 16, 16, __nv_bfloat16, wmma::row_major> a;
             wmma::fragment<wmma::matrix_b, 16, 16, 16, __nv_bfloat16, wmma::col_major> b;
-            wmma::load_matrix_sync(a, A + tm * 16 * lda + k, lda);
             wmma::load_matrix_sync(b, W + (size_t)tn * 16 * K + k, K);
-            wmma::mma_sync(acc, a, b, acc);
+#pragma unroll
+            for (int m = 0; m < TM; ++m) {
+                wmma::fragment<wmma::matrix_a, 16, 16, 16, __nv_bfloat16, wmma::row_major> a;
+                wmma::load_matrix_sync(a, A + m * 16 * lda + k, lda);
+                wmma::mma_sync(acc[m], a, b, acc[m]);
+            }
         }
-        wmma::store_matrix_sync(C + tm * 16 * ldc + tn * 16, acc, ldc, wmma::mem_row_major);
+#pragma unroll
+        for (int m = 0; m < TM; ++m) wmma::store_matrix_sync(C + m * 16 * ldc + tn * 16, acc[m], ldc, wmma::mem_row_major);
     }
 }
 
@@ -122,19 +128,23 @@ __global__ void __launch_bounds__(FTA_MLP_WARPS * 32) k_mlp_bwd(FtaMlpDesc d, co
         __syncthreads();
         // dH [BM][K] = dZ (BM x N) . W_l (N x K)
         const __nv_bfloat16* W = wq + d.woff[l];
-        int tiles2 = (FTA_MLP_BM / 16) * (K / 16);
-        for (int t = warp; t < tiles2; t += FTA_MLP_WARPS) {
-            int tm = t % (FTA_MLP_BM / 16), tk = t / (FTA_MLP_BM / 16);
-            wmma::fragment<wmma::accumulator, 16, 16, 16, float> acc;
-            wmma::fill_fragment(acc, 0.f);
+        constexpr int TM = FTA_MLP_BM / 16;
+        for (int tk = warp; tk < K / 16; tk += FTA_MLP_WARPS) {
+            wmma::fragment<wmma::accumulator, 16, 16, 16, float> acc[TM];
+#pragma unroll
+            for (int m = 0; m < TM; ++m) wmma::fill_fragment(acc[m], 0.f);
             for (int n = 0; n < N; n += 16) {
-                wmma::fragment<wmma::matrix_a, 16, 16, 16, __nv_bfloat16, wmma::row_major> a;
                 wmma::fragment<wmma::matrix_b, 16, 16, 16, __nv_bfloat16, wmma::row_major> b;
-                wmma::load_matrix_sync(a, G + tm * 16 * ldh + n, ldh);
                 wmma::load_matrix_sync(b, W + (size_t)n * K + tk * 16, K);
-                wmma::mma_sync(acc, a, b, acc);
+#pragma unroll
+                for (int m = 0; m < TM; ++m) {
+                    wmma::fragment<wmma::matrix_a, 16, 16, 16, __nv_bfloat16, wmma::row_major> a;
+                    wmma::load_matrix_sync(a, G + m * 16 * ldh + n, ldh);
+                    wmma::mma_sync(acc[m], a, b, acc[m]);
+                }
             }
-            wmma::store_matrix_sync(Z + tm * 16 * ldz + tk * 16, acc, ldz, wmma::mem_row_major);
+#pragma unroll
+            for (int m = 0; m < TM; ++m) wmma::store_matrix_sync(Z + m * 16 * ldz + tk * 16, acc[m], ldz, wmma::mem_row_major);
         }
         __syncthreads();
         if (l == 0) {
@@ -164,12 +174,20 @@ __global__ void k_colsum(const float* ws, int nb, int len, float* grad) {
     grad[p] += s;
 }
 
+// opt in to the dynamic smem this shape needs (host-side attribute, capture-safe), once per size
+static void fta_mlp_smem_optin(int smem) {
+    static int done = 48 * 1024;
+    if (smem > done) {
+        cudaFuncSetAttribute(k_mlp_fwd, cudaFuncAttributeMaxDynamicSharedMemorySize, smem);
+        cudaFuncSetAttribute(k_mlp_bwd, cudaFuncAttributeMaxDynamicSharedMemorySize, smem);
+        done = smem;
+    }
+}
 FTA_EXPORT int fta_mlp_forward(const FtaMlpDesc* d, const void* wq, const float* p32, const float* x, int B, const float* nmean, const float* ninv,
                                float* out, int ld_out, void* save, void* st) {
     if (B <= 0) return 0;
     int smem = fta_mlp_smem_bytes(d->maxw);
-    static int set = 0;
-    if (!set) { cudaFuncSetAttribute(k_mlp_fwd, cudaFuncAttributeMaxDynamicSharedMemorySize, 160 * 1024); cudaFuncSetAttribute(k_mlp_bwd, cudaFuncAttributeMaxDynamicSharedMemorySize, 160 * 1024); set = 1; }
+    fta_mlp_smem_optin(smem);
     k_mlp_fwd<<<fta_cdiv(B, FTA_MLP_BM), FTA_MLP_WARPS * 32, smem, (cudaStream_t)st>>>(*d, (const __nv_bfloat16*)wq, p32, x, B, nmean, ninv, out, ld_out, (__nv_bfloat16*)save);
     FTA_LAUNCH_RETURN();
 }
@@ -177,8 +195,7 @@ FTA_EXPORT int fta_mlp_backward(const FtaMlpDesc* d, const void* wq, const void*
                                 float* dx, const float* ninv, void* st) {
     if (B <= 0) return 0;
     int smem = fta_mlp_smem_bytes(d->maxw);
-    static int set = 0;
-    if (!set) { cudaFuncSetAttribute(k_mlp_fwd, cudaFuncAttributeMaxDynamicSharedMemorySize, 160 * 1024); cudaFuncSetAttribute(k_mlp_bwd, cudaFuncAttributeMaxDynamicSharedMemorySize, 160 * 1024); set = 1; }
+    fta_mlp_smem_optin(smem);
     int nb = fta_cdiv(B, FTA_MLP_BM);
     cudaStream_t s = (cudaStream_t)st;
     k_mlp_bwd<<<nb, FTA_MLP_WARPS * 32, smem, s>>>(*d, (const __nv_bfloat16*)wq, (const __nv_bfloat16*)save, dout, ld_dout, B, ws, dx, ninv);

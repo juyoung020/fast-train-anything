@@ -85,6 +85,9 @@ struct Off {
     uni_state: u64,
     uni_length: u64,
     uni_ascii_size: u64,
+    /// 3.14+ free-threaded: `interned` is its own byte and the kind/compact/ascii bitfield is the
+    /// next 32-bit word (kind bits 0-2, compact 3, ascii 4) instead of bits 2-4/5/6
+    uni_state_split: bool,
     /// where `struct _gil_runtime_state` lives
     gil: Gil,
     gil_holder: u64,
@@ -146,7 +149,7 @@ impl PyReader {
         let names = layout(minor).ok_or_else(|| format!("CPython 3.{minor}: debug-offsets layout unknown"))?;
         let idx: HashMap<&str, usize> = names.iter().enumerate().map(|(i, n)| (*n, i)).collect();
         let g = |n: &str| u(idx[n]);
-        if g("free_threaded") != 0 { return Err("free-threaded CPython build not supported yet".into()); }
+        let free_threaded = g("free_threaded") != 0;
         let o = Off {
             chain: Chain::Direct,
             has_owner: true,
@@ -172,7 +175,9 @@ impl PyReader {
             uni_state: g("un.state"),
             uni_length: g("un.length"),
             uni_ascii_size: g("un.asciiobject_size"),
-            gil: if g("free_threaded") != 0 { Gil::Unknown } else { Gil::InterpRel },
+            uni_state_split: free_threaded && minor >= 14,
+            // free-threaded builds have no GIL to hold
+            gil: if free_threaded { Gil::Unknown } else { Gil::InterpRel },
             gil_holder: g("is.gil_holder"),
             gil_locked: g("is.gil_locked"),
         };
@@ -338,11 +343,14 @@ impl PyReader {
     }
 
     fn read_str(&self, mem: &dyn Mem, obj: u64) -> Option<String> {
-        let state = mem.u32(obj + self.o.uni_state)?;
         let len = mem.u64(obj + self.o.uni_length)?.min(4096) as usize;
-        let kind = (state >> 2) & 7;
-        let compact = state & (1 << 5) != 0;
-        let ascii = state & (1 << 6) != 0;
+        let (kind, compact, ascii) = if self.o.uni_state_split {
+            let st = mem.u32(obj + self.o.uni_state + 4)?;
+            (st & 7, st & (1 << 3) != 0, st & (1 << 4) != 0)
+        } else {
+            let st = mem.u32(obj + self.o.uni_state)?;
+            ((st >> 2) & 7, st & (1 << 5) != 0, st & (1 << 6) != 0)
+        };
         if !compact { return None; }
         let data = obj + self.o.uni_ascii_size + if ascii { 0 } else { self.o.uni_compact_extra };
         let width = if ascii { 1 } else { kind.max(1) as usize };
@@ -381,6 +389,7 @@ fn static_offsets(minor: u64) -> Option<Off> {
             has_owner: false,
             uni_compact_extra: 24,
             uni_ascii_size: 48,
+            uni_state_split: false,
             gil: Gil::Runtime(352),
             gil_holder: 8,
             gil_locked: 16,
@@ -404,6 +413,7 @@ fn static_offsets(minor: u64) -> Option<Off> {
             has_owner: true,
             uni_compact_extra: 24,
             uni_ascii_size: 48,
+            uni_state_split: false,
             rt_interp_head: 40,
             interp_threads_head: 16,
             ts_current_frame: 56, // cframe
@@ -427,6 +437,7 @@ fn static_offsets(minor: u64) -> Option<Off> {
             has_owner: true,
             uni_compact_extra: 16,
             uni_ascii_size: 40,
+            uni_state_split: false,
             rt_interp_head: 40,
             interp_threads_head: 72,
             ts_current_frame: 56, // cframe

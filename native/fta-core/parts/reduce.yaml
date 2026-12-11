@@ -1,0 +1,21 @@
+name: reduce
+api: "reduce::{reduce,reduce_rows,moments,workspace_len,reduce_cpu}"
+embeds:
+  - batch-invariant-kernels
+  - block-thread-split
+  - deterministic-ordered-merge
+  - deterministic-reduction
+  - materialize-then-reduce-over-atomics
+  - multi-accumulator-unroll
+  - pairwise-chunked-accumulation
+  - reduction-order-nondeterminism
+  - running-stats-delta-merge
+  - split-reduction-two-stage
+  - thread-count-invariant-parallelism
+  - thread-local-reduction
+  - warp-shuffle-reduce-then-atomic
+  - warp-shuffle-reduction
+  - atomic-order-nondeterminism-budget
+bench:
+  gpu: "RTX 5070 Ti sm_120, CUDA 13.4"
+  results: []

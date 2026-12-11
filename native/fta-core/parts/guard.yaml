@@ -1,0 +1,14 @@
+name: guard
+api: "guard::{step_scope,note,counters,step_counters,trapping}"
+embeds:
+  - async-dispatch-no-sync
+  - exact-count-budget-guard
+  - forbid-cuda-sync-guard
+  - no-host-sync
+  - allocation-count-diagnostics
+  - arena-allocator-no-malloc-hotpath
+  - gpu-residency-tracking
+  - sim-step-graph-review-checklist
+bench:
+  gpu: "RTX 5070 Ti sm_120, CUDA 13.4"
+  results: []

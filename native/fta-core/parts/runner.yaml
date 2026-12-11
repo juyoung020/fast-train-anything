@@ -1,0 +1,12 @@
+name: runner
+api: "runner::{Slots,Runner,Opts,main_with,step_advance,sentinel_image}"
+embeds:
+  - gpu-context-warmup
+  - jit-dummy-warmup
+  - measure-warmup-batch-sync
+  - no-silent-skip-bench
+  - parity-assert-before-bench
+  - precompile-workload
+bench:
+  gpu: "RTX 5070 Ti sm_120, CUDA 13.4"
+  results: []

@@ -20,11 +20,15 @@ pub struct Opts {
 }
 
 fn lib_path() -> Result<PathBuf, String> {
-    if let Ok(p) = std::env::var("FTA_SANITIZER_LIB") { return Ok(PathBuf::from(p)); }
+    const HOW: &str = "sanitizer library not built: run `cargo build --release -p fta-sanitizer` (tools/) or set FTA_SANITIZER_LIB";
+    if let Ok(p) = std::env::var("FTA_SANITIZER_LIB") {
+        let p = PathBuf::from(p);
+        return if p.exists() { Ok(p) } else { Err(format!("{HOW} ({} does not exist)", p.display())) };
+    }
     let name = if cfg!(windows) { "fta_sanitizer.dll" } else { "libfta_sanitizer.so" };
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     for d in exe.ancestors().skip(1).take(3) { let p = d.join(name); if p.exists() { return Ok(p); } }
-    Err(format!("{name} not found next to fta-prof; build it with `cargo build --release -p fta-sanitizer` or set FTA_SANITIZER_LIB"))
+    Err(format!("{HOW} ({name} not found next to fta-prof)"))
 }
 
 const KIND_HELP: &[(&str, &str, &str)] = &[

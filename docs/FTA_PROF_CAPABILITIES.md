@@ -34,16 +34,16 @@
 
 ## CPU
 - [~] CPU 스택 sampling (Linux) — perf_event ring buffer + 사후 DWARF unwind — <1% @ 99 Hz, <3% @ 999 Hz — 2~10 s → fta-cpu-prof `linux.rs`(다른 담당), 이 PC(Windows)에서는 확인 못 함.
-- [~] CPU 스택 sampling (Windows) — ETW 커널 세션, 대체 Suspend/GetThreadContext — <2% — 2~10 s → 두 경로 모두 있음. fta-prof e2e에서 샘플 수집 확인. fta-cpu-prof 자체 fixture 테스트 3개(샘플링 속도·lock·sleep)는 지금 실패 중(다른 담당 작업 중).
-- [~] Python frame 복원 — `_Py_DebugOffsets`/버전 표로 외부 읽기, CPython 3.12~3.15 및 free-threaded 빌드 포함(py-spy 0.4.4 기준) — 대상 ~0% — 측정과 동시 → 3.13/3.14만. 3.12·3.15·free-threaded 없음.
-- [~] native+Python 병합 스택 — 인터프리터 frame 위치에 삽입 — <2% — 측정과 동시 → Python frame이 스택에 들어가고 분석기·flamegraph가 사용. 삽입 위치 정확도는 검증 안 함.
-- [~] GIL 보유·대기 — GIL 상태 읽기 — ~0% — 측정과 동시 → 대기 사유 `gil` 분류만. GIL 보유 상태 읽기는 없음.
-- [~] off-CPU·대기 원인(깨운 스택 포함) — sched_switch/wakeup, ETW ReadyThread — <2% — 2~10 s → 대기 사유 분류 있음. 깨운 쪽 스택은 확인 안 함. flamegraph에 `[wait: 사유]` 프레임으로 표시.
-- [ ] run-queue 지연 — 스케줄 이벤트 히스토그램 — <1% — 2~10 s → runnable 초과 비율만 있고 지연 히스토그램은 없음.
-- [~] lock contention — futex/Wait 대기 + 깨운 스택 — <2% — 2~10 s → 대기 사유·스택 기반 규칙. 깨운 스택 없음.
-- [ ] CPU 메모리 할당 — 지수 간격 확률 sampling — <2% — 2~10 s
-- [~] CPU PMU counter·TMA L1~L2 — perf_event group + multiplex 보정 — <1% — 1~5 s → Linux IPC·캐시 미스 counter. TMA 없음.
-- [ ] Intel PT 짧은 창(선택) — 스냅샷 모드 — <10% (창 동안만) — 10~100 ms
+- [x] CPU 스택 sampling (Windows) — ETW 커널 세션, 대체 Suspend/GetThreadContext — <2% — 2~10 s → 관리자면 ETW, 아니면 사용자 모드 sampler로 자동 선택. fixture 테스트 16개가 관리자·일반 양쪽에서 모두 통과(무거운 테스트는 하나씩 돌게 함). 1 kHz, 11회 중앙값 기준 대상 쪽 비용: ETW는 busy1 +1.3 %, oversub +0.4 %, python −1.5 %(잡음 범위)이고 lock만 +4.3 %. 사용자 모드는 +3.6~11.8 %.
+- [~] Python frame 복원 — `_Py_DebugOffsets`/버전 표로 외부 읽기, CPython 3.12~3.15 및 free-threaded 빌드 포함(py-spy 0.4.4 기준) — 대상 ~0% — 측정과 동시 → Windows: 3.10·3.11·3.12는 버전별 표, 3.13+는 `_Py_DebugOffsets`. 3.10/3.11/3.12/3.14에서 확인. 3.13은 설치본이 없어 확인 못 함. free-threaded 빌드와 Linux 3.10~3.12는 지원 안 함.
+- [x] native+Python 병합 스택 — 인터프리터 frame 위치에 삽입 — <2% — 측정과 동시 → 첫 인터프리터 모듈 frame 자리에 Python frame을 끼워 넣는다. 3.10/3.11/3.12/3.14에서 두 backend 모두 `outer_step;hot_python_function` 순서와 줄 번호(py_hot.py:8)를 테스트로 확인.
+- [x] GIL 보유·대기 — GIL 상태 읽기 — ~0% — 측정과 동시 → tick마다 GIL `locked`와 `last_holder`를 읽는다. 보유율, 실행 중 보유, off-CPU에서 막힌 채 보유(`held_waiting`)를 스레드별로 낸다. finding `gil-held-while-blocked`. 3.10/3.11/3.12/3.14 × 두 backend에서 테스트 통과. 3.13은 설치본이 없어 확인 못 함. free-threaded 빌드는 지원 안 함.
+- [~] off-CPU·대기 원인(깨운 스택 포함) — sched_switch/wakeup, ETW ReadyThread — <2% — 2~10 s → Windows ETW에서 동작한다. 대기 구간을 끝낸 ReadyThread의 stack walk로 깨운 스레드를 찾는다. 다만 이 walk에는 커널 frame만 들어 있어서, 깨운 쪽의 사용자 스택은 깨우기 직전 2 주기 안의 실행 샘플로 근사한다. Sleep 대기는 타이머로 표시한다. Linux(sched_wakeup)와 사용자 모드 backend에서는 지원 안 함.
+- [~] run-queue 지연 — 스케줄 이벤트 히스토그램 — <1% — 2~10 s → ETW에서 ready(깨움 또는 선점)부터 다음 switch-in까지 정확히 잰다. log2 µs 히스토그램과 p50/p99/max를 낸다. oversub fixture에서 p50 26 µs, p99 92 ms. finding `run-queue-latency`. Linux에서는 지원 안 함.
+- [~] lock contention — futex/Wait 대기 + 깨운 스택 — <2% — 2~10 s → ETW에서 lock 대기 샘플마다 깨운 스레드와 스택(근사, 위 항목 참고)을 붙인다. fixture에서 lock waker 4,385개가 모두 상대 locker의 `contended_worker` 경로였고, finding evidence에 waiter <- waker 쌍이 들어간다. Linux에서는 지원 안 함.
+- [~] CPU 메모리 할당 — 지수 간격 확률 sampling — <2% — 2~10 s → ETW VirtualAlloc(MEM_COMMIT) 이벤트를 평균 256 KiB 지수 간격으로 sampling하고 스택(Python 포함)을 붙인다. fixture 추정 10.65 GB, 실제 10.82 GB(−1.5 %). page 단위라 기존 heap segment에서 나가는 작은 malloc은 보이지 않는다. Linux에서는 지원 안 함.
+- [~] CPU PMU counter·TMA L1~L2 — perf_event group + multiplex 보정 — <1% — 1~5 s → Windows ETW PMC로 cycles·instructions·branch miss를 읽고 IPC, cpi, branch-mpki를 계산한다. 이 AMD CPU에서 cache miss source는 항상 0이다. TMA는 Windows·Linux 모두 없다: slot 이벤트를 쓸 수 없어서 이유를 `topdown_reason`에 적는다. Linux counter는 이 PC에서 확인 못 함.
+- [ ] Intel PT 짧은 창(선택) — 스냅샷 모드 — <10% (창 동안만) — 10~100 ms → 구현 안 함. CPUID로 PT 지원 여부만 `pmu.intel_pt`에 기록한다. 이 PC는 AMD라 PT가 없다.
 
 ## 수집 인프라
 - [~] attach/detach — injection + cuptiFinalize, 외부 attach — 비측정 시 0 — attach <1 s → `launch`(주입 후 dormant)로 띄운 프로세스는 `attach`로 GPU trace 창을 켰다 끈다(GPU e2e 확인). 아무 프로세스에나 CPU+NVML attach. CUPTI를 나중에 붙이는 것과 cuptiFinalize detach는 없음.

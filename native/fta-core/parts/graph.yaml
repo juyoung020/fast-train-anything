@@ -1,0 +1,9 @@
+name: graph
+api: "Graph::{capture,launch,launch_checked}"
+embeds:
+  - cuda-graph-capture
+  - graph-address-census
+  - sim-step-graph-review-checklist
+bench:
+  gpu: "RTX 5070 Ti sm_120, CUDA 13.4"
+  results: []

@@ -1,0 +1,15 @@
+name: tile
+api: "tile::{copy,transpose,swz_offset,Policy}; tile.cuh tile_load/tile_store/blocked_to_striped"
+embeds:
+  - blocked-to-striped-exchange
+  - l1-no-allocate-streaming-load
+  - l2-evict-first-streaming-loads
+  - mask-only-boundary-tiles
+  - masked-tail-handling
+  - smem-row-padding
+  - smem-swizzle-bank-conflict
+  - streaming-no-allocate-access
+  - vectorized-128bit-loads
+bench:
+  gpu: "RTX 5070 Ti sm_120, CUDA 13.4"
+  results: []

@@ -75,17 +75,21 @@ pub enum DType {
     F16,
     I64,
     I32,
+    I16,
+    I8,
+    U64,
     U32,
+    U16,
     U8,
     Bool,
 }
 impl DType {
     pub fn size(self) -> usize {
         match self {
-            DType::F64 | DType::I64 => 8,
+            DType::F64 | DType::I64 | DType::U64 => 8,
             DType::F32 | DType::I32 | DType::U32 => 4,
-            DType::BF16 | DType::F16 => 2,
-            DType::U8 | DType::Bool => 1,
+            DType::BF16 | DType::F16 | DType::I16 | DType::U16 => 2,
+            DType::U8 | DType::I8 | DType::Bool => 1,
         }
     }
     /// safetensors dtype string
@@ -97,7 +101,11 @@ impl DType {
             DType::F16 => "F16",
             DType::I64 => "I64",
             DType::I32 => "I32",
+            DType::I16 => "I16",
+            DType::I8 => "I8",
+            DType::U64 => "U64",
             DType::U32 => "U32",
+            DType::U16 => "U16",
             DType::U8 => "U8",
             DType::Bool => "BOOL",
         }
@@ -110,7 +118,11 @@ impl DType {
             "F16" => DType::F16,
             "I64" => DType::I64,
             "I32" => DType::I32,
+            "I16" => DType::I16,
+            "I8" => DType::I8,
+            "U64" => DType::U64,
             "U32" => DType::U32,
+            "U16" => DType::U16,
             "U8" => DType::U8,
             "BOOL" => DType::Bool,
             _ => return None,

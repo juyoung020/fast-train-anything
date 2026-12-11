@@ -110,16 +110,18 @@ pub fn run(env: &Env, a: &BaselineArgs) -> Res<Outcome> {
     if entry.is_empty() {
         return Ok(Outcome::fail("empty --entry", "tfa baseline --entry \"python train.py ...\""));
     }
-    let out = env.path(&a.out);
+    // absolute: fta-prof and the shim run with the project as cwd
+    let out = std::path::absolute(env.path(&a.out)).map_err(|e| e.to_string())?;
+    let project = std::path::absolute(&env.project).map_err(|e| e.to_string())?;
     let truth = out.join("truth");
     std::fs::create_dir_all(&truth).map_err(|e| e.to_string())?;
     for stale in [truth.join("DONE"), out.join("steps.txt")] {
         let _ = std::fs::remove_file(stale);
     }
     let py = python(a.python.as_deref());
-    let shim = shim_dir(env);
+    let shim = std::path::absolute(shim_dir(env)).map_err(|e| e.to_string())?;
     let fp = match fta_prof_path(env, a.fta_prof.as_deref()) {
-        Ok(p) => p,
+        Ok(p) => std::path::absolute(&p).unwrap_or(p),
         Err(e) => return Ok(Outcome::fail(&e, "cargo build --release --manifest-path tools/Cargo.toml -p fta-prof, or pass --fta-prof")),
     };
     let steps = out.join("steps.txt");
@@ -133,7 +135,7 @@ pub fn run(env: &Env, a: &BaselineArgs) -> Res<Outcome> {
         c.args(["--env-per-step", &n.to_string()]);
     }
     c.arg("--").arg(&py).arg(shim.join("tfa_record.py")).arg("--out").arg(&out).args(["--k", &a.k.to_string(), "--steps-file"]).arg(&steps).arg("--");
-    c.args(&entry).current_dir(&env.project);
+    c.args(&entry).current_dir(&project);
     let reproduce = format!("tfa baseline --entry \"{}\"", a.entry);
     let o = c.output().map_err(|e| format!("{}: {e}", fp.display()))?;
     if !done.exists() {
@@ -146,7 +148,7 @@ pub fn run(env: &Env, a: &BaselineArgs) -> Res<Outcome> {
     let summary: J = std::fs::read_to_string(prof.join("summary.json")).ok().and_then(|t| serde_json::from_str(&t).ok())
         .or_else(|| String::from_utf8_lossy(&o.stdout).lines().rev().find_map(|l| serde_json::from_str(l).ok()))
         .unwrap_or(J::Null);
-    let rel = |p: &Path| p.strip_prefix(&env.project).unwrap_or(p).display().to_string().replace('\\', "/");
+    let rel = |p: &Path| p.strip_prefix(&project).unwrap_or(p).display().to_string().replace('\\', "/");
     let eps = a.env_per_step.unwrap_or(spec.env_per_step);
     let speed = speed_from(&summary, eps, &rel(&prof));
     save(&out.join("speed.json"), &speed)?;
@@ -154,7 +156,7 @@ pub fn run(env: &Env, a: &BaselineArgs) -> Res<Outcome> {
     let lowp = a.lowp.clone().unwrap_or_else(|| "auto".into());
     let r = Command::new(crate::util::resolve_prog(&py)).arg(shim.join("tfa_replay.py")).arg("--base").arg(&out)
         .args(["--check-rng", "--insensitive", "--lowp", &lowp, "--heldout-seeds", &a.heldout_seeds.to_string(), "--perturb-ulp", "1"])
-        .current_dir(&env.project).output().map_err(|e| format!("tfa_replay.py: {e}"))?;
+        .current_dir(&project).output().map_err(|e| format!("tfa_replay.py: {e}"))?;
     let rep: J = String::from_utf8_lossy(&r.stdout).lines().rev().find_map(|l| serde_json::from_str(l).ok()).unwrap_or(J::Null);
     // ---- completeness
     let seed = spec.seeds.first().copied().unwrap_or(0);

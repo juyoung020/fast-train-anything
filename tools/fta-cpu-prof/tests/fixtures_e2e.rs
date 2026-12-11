@@ -112,6 +112,8 @@ fn attach_with_budget_and_session_contract() {
 }
 
 fn python() -> Option<String> {
+    // explicit list first (Linux: the system python may be a version without frame support)
+    if let Some(p) = std::env::var("FTA_TEST_PYTHONS").ok().and_then(|s| s.split(';').next().map(String::from)).filter(|s| !s.is_empty()) { return Some(p); }
     for p in ["python", "python3"] {
         if std::process::Command::new(p).arg("-c").arg("import sys; assert sys.version_info >= (3, 8)").status().map(|s| s.success()).unwrap_or(false) { return Some(p.into()); }
     }
@@ -166,7 +168,12 @@ fn stop_handle_from_another_thread() {
 
 /// CPython interpreters on this machine, by minor version (3.10..=3.14), from the `py` launcher,
 /// uv's managed installs and `FTA_TEST_PYTHONS` (`;`-separated paths).
-fn pythons_by_minor() -> std::collections::BTreeMap<u32, String> {
+fn pythons_by_minor() -> std::collections::BTreeMap<u32, String> { pythons(true) }
+
+/// free-threaded (GIL disabled) interpreters, by minor
+fn pythons_free_threaded() -> std::collections::BTreeMap<u32, String> { pythons(false) }
+
+fn pythons(gil: bool) -> std::collections::BTreeMap<u32, String> {
     let mut cands: Vec<String> = std::env::var("FTA_TEST_PYTHONS").map(|s| s.split(';').map(String::from).collect()).unwrap_or_default();
     if let Ok(o) = std::process::Command::new("py").arg("-0p").output() {
         for l in String::from_utf8_lossy(&o.stdout).lines() {
@@ -175,7 +182,12 @@ fn pythons_by_minor() -> std::collections::BTreeMap<u32, String> {
     }
     if let Some(ad) = std::env::var_os("APPDATA") {
         if let Ok(rd) = std::fs::read_dir(std::path::Path::new(&ad).join("uv").join("python")) {
-            for e in rd.flatten() { cands.push(e.path().join("python.exe").to_string_lossy().into_owned()); }
+            for e in rd.flatten() {
+                cands.push(e.path().join("python.exe").to_string_lossy().into_owned());
+                if let Ok(fs) = std::fs::read_dir(e.path()) {
+                    for f in fs.flatten() { let n = f.file_name().to_string_lossy().into_owned(); if n.starts_with("python3") && n.ends_with("t.exe") { cands.push(f.path().to_string_lossy().into_owned()); } }
+                }
+            }
         }
     }
     let mut out = std::collections::BTreeMap::new();
@@ -184,7 +196,8 @@ fn pythons_by_minor() -> std::collections::BTreeMap<u32, String> {
         let Ok(o) = std::process::Command::new(&c).args(["-c", "import sys; print(sys.version_info[1], int(getattr(sys, '_is_gil_enabled', lambda: True)()))"]).output() else { continue };
         let s = String::from_utf8_lossy(&o.stdout);
         let mut it = s.split_whitespace();
-        let (Some(Ok(minor)), Some("1")) = (it.next().map(|m| m.parse::<u32>()), it.next()) else { continue };
+        let (Some(Ok(minor)), Some(g)) = (it.next().map(|m| m.parse::<u32>()), it.next()) else { continue };
+        if (g == "1") != gil { continue; }
         if (10..=14).contains(&minor) { out.entry(minor).or_insert(c); }
     }
     out
@@ -293,7 +306,6 @@ fn etw_python_frames() {
     }
 }
 
-#[cfg(windows)]
 fn gil_run(py: &str, block: bool, backend: fta_cpu_prof::BackendPref) -> CpuReport {
     let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/py_gil.py");
     let mut cmd = vec![py.to_string(), script.into(), "1.5".into()];
@@ -302,12 +314,10 @@ fn gil_run(py: &str, block: bool, backend: fta_cpu_prof::BackendPref) -> CpuRepo
     fta_cpu_prof::profile(&cfg).unwrap().0
 }
 
-#[cfg(windows)]
 fn share(r: &CpuReport, name: &str) -> f64 {
     r.gil.holder_share.iter().find(|(k, _)| k.contains(name)).map(|x| *x.1).unwrap_or(0.0)
 }
 
-#[cfg(windows)]
 fn check_gil(tag: &str, r: &CpuReport, nb: &CpuReport) -> Result<(), String> {
     eprintln!("{tag}: gil {:?}\n{tag} noblock: gil {:?}", r.gil, nb.gil);
     if !r.gil.available { return Err(format!("{tag}: GIL not read: {}", r.gil.reason)); }
@@ -387,4 +397,104 @@ fn etw_allocation_sampling() {
     assert!(in_fn as f64 > 0.9 * est as f64, "alloc_big_buffers {in_fn}/{est}");
     let err = (est as f64 - a.bytes as f64).abs() / a.bytes as f64;
     assert!(err < 0.1, "estimate {est} vs exact {} ({:.1}%)", a.bytes, err * 100.0);
+}
+
+#[test]
+fn python_frames_free_threaded() {
+    let _serial = serial();
+    let pys = pythons_free_threaded();
+    if pys.is_empty() { eprintln!("SKIP: no free-threaded CPython found"); return; }
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/py_hot.py");
+    for (minor, py) in &pys {
+        let cfg = Cfg { target: Target::Spawn(vec![py.clone(), script.into(), "1.5".into()]), ..Default::default() };
+        let (r, _) = fta_cpu_prof::profile(&cfg).unwrap();
+        let top = r.hot_python_functions.first().map(|h| h.0.clone()).unwrap_or_default();
+        let chain = r.folded_cpu.iter().any(|(k, _)| k.contains("py:outer_step (py_hot.py);py:hot_python_function (py_hot.py)"));
+        eprintln!("3.{minor}t: {:?} top {top:?} chain {chain} gil {:?}", r.python, r.gil.reason);
+        assert!(r.python.frames_recovered && top.starts_with("hot_python_function") && top.contains("py_hot.py:8") && chain, "3.{minor}t");
+        assert!(!r.gil.available, "free-threaded: no GIL");
+    }
+}
+
+// ---------------- Linux parity (needs root: tracepoints + raw PMCs) ----------------
+
+#[cfg(target_os = "linux")]
+fn root() -> bool { unsafe { libc_geteuid() == 0 } }
+#[cfg(target_os = "linux")]
+extern "C" { #[link_name = "geteuid"] fn libc_geteuid() -> u32; }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_wakers_and_run_queue_latency() {
+    let _serial = serial();
+    if !root() { eprintln!("SKIP: not root"); return; }
+    let r = run(&["lock", "1.5"]);
+    eprintln!("offcpu {} wakers {:#?}", r.offcpu.reason, &r.offcpu.wakers[..r.offcpu.wakers.len().min(5)]);
+    assert!(r.offcpu.available, "{}", r.offcpu.reason);
+    let lockw: Vec<_> = r.offcpu.wakers.iter().filter(|w| w.0.starts_with("[wait:lock]")).collect();
+    let all: u64 = lockw.iter().map(|w| w.1).sum();
+    let in_fixture: u64 = lockw.iter().filter(|w| w.0.split(" <- ").nth(1).unwrap_or("").contains("fta-cpu-fixture")).map(|w| w.1).sum();
+    assert!(all > 0 && in_fixture as f64 > 0.8 * all as f64, "lock wakers in fixture {in_fixture}/{all}");
+    let m = run(&["mixed", "1.5"]);
+    let sl: u64 = m.offcpu.wakers.iter().filter(|w| w.0.starts_with("[wait:sleep]") && w.0.contains("[kernel: timer")).map(|w| w.1).sum();
+    assert!(sl > 500, "sleeper woken by timer {sl}: {:?}", m.offcpu.wakers);
+    let o = run(&["oversub", "1.5"]);
+    let q = &o.offcpu;
+    eprintln!("runq events {} mean {:.0} p50 {:.0} p99 {:.0} max {:.0} hist {:?}", q.runq_events, q.runq_mean_us, q.runq_p50_us, q.runq_p99_us, q.runq_max_us, q.runq_latency_us);
+    assert!(q.runq_events > 1000);
+    assert_eq!(q.runq_latency_us.iter().map(|x| x.1).sum::<u64>(), q.runq_events);
+    assert!(q.runq_p99_us > 1000.0, "3x oversubscribed: p99 {}", q.runq_p99_us);
+    let b = run(&["busy", "1.5"]);
+    assert!(b.offcpu.runq_p50_us < o.offcpu.runq_p50_us, "busy p50 {} vs oversub {}", b.offcpu.runq_p50_us, o.offcpu.runq_p50_us);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_allocation_sampling() {
+    let _serial = serial();
+    if !root() { eprintln!("SKIP: not root"); return; }
+    let r = run(&["alloc", "1.5"]);
+    let a = &r.alloc;
+    let est: u64 = a.folded.iter().map(|x| x.1).sum();
+    eprintln!("alloc {} events {} bytes {} sampled {} est {} top {:?}", a.reason, a.events, a.bytes, a.sampled, est, a.folded.iter().take(3).map(|(k, v)| (k.rsplit(';').take(4).collect::<Vec<_>>(), *v)).collect::<Vec<_>>());
+    assert!(a.available && a.events > 100, "{a:?}");
+    let in_fn: u64 = a.folded.iter().filter(|x| x.0.contains("alloc_big_buffers")).map(|x| x.1).sum();
+    assert!(in_fn as f64 > 0.9 * est as f64, "alloc_big_buffers {in_fn}/{est}");
+    let err = (est as f64 - a.bytes as f64).abs() / a.bytes as f64;
+    assert!(err < 0.1, "estimate {est} vs exact {} ({:.1}%)", a.bytes, err * 100.0);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_topdown_zen() {
+    let _serial = serial();
+    if !root() { eprintln!("SKIP: not root"); return; }
+    let r = run(&["busy", "1.5"]);
+    eprintln!("pmu {:?}", r.pmu);
+    if r.pmu.topdown.is_empty() { assert!(!r.pmu.topdown_reason.is_empty()); eprintln!("SKIP: {}", r.pmu.topdown_reason); return; }
+    let g = |k: &str| r.pmu.topdown[k];
+    let l1 = g("l1.retiring") + g("l1.frontend_bound") + g("l1.backend_bound") + g("l1.bad_speculation") + g("l1.smt_contention");
+    assert!((0.85..=1.15).contains(&l1), "L1 sums to {l1}");
+    for k in ["frontend", "bad_speculation", "backend"] {
+        let l2: f64 = r.pmu.topdown.iter().filter(|(n, _)| n.starts_with(&format!("l2.{k}"))).map(|x| *x.1).sum();
+        let p = g(&format!("l1.{}", if k == "frontend" { "frontend_bound" } else if k == "backend" { "backend_bound" } else { "bad_speculation" }));
+        assert!((l2 - p).abs() < 1e-9, "{k}: L2 {l2} vs L1 {p}");
+    }
+    // retiring = retired ops / (width × cycles): at IPC ≈ 1.7 on an 8-wide core ≈ 0.2
+    let ipc = r.pmu.ipc.unwrap_or(0.0);
+    assert!(g("l1.retiring") > 0.5 * ipc / 8.0 && g("l1.retiring") < 2.0 * ipc / 6.0, "retiring {} vs ipc {ipc}", g("l1.retiring"));
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_gil_holder() {
+    let _serial = serial();
+    let pys: Vec<String> = std::env::var("FTA_TEST_PYTHONS").map(|s| s.split(';').map(String::from).collect()).unwrap_or_default();
+    if pys.is_empty() { eprintln!("SKIP: set FTA_TEST_PYTHONS"); return; }
+    let mut failed = vec![];
+    for py in &pys {
+        let (r, nb) = (gil_run(py, true, fta_cpu_prof::BackendPref::Auto), gil_run(py, false, fta_cpu_prof::BackendPref::Auto));
+        if let Err(e) = check_gil(py, &r, &nb) { failed.push(e); }
+    }
+    assert!(failed.is_empty(), "{failed:#?}");
 }

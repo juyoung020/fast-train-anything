@@ -8,7 +8,7 @@ use crate::types::*;
 #[cfg(fta_cuda)]
 extern "C" {
     fn fta_philox(out: *mut f32, n_env: i32, k: i32, seed: u64, site: u32, step_ptr: *const u64, step_add: u64, dist: i32, s: *mut std::ffi::c_void) -> i32;
-    fn fta_copy_indexed(dst: *mut std::ffi::c_void, table: *const std::ffi::c_void, nbytes: usize, nrec: u64, step_ptr: *const u64, step_add: u64, s: *mut std::ffi::c_void) -> i32;
+    fn fta_copy_indexed(dst: *mut std::ffi::c_void, table: *const std::ffi::c_void, nbytes: usize, nrec: u64, step_ptr: *const u64, step_mul: u64, step_add: u64, s: *mut std::ffi::c_void) -> i32;
 }
 
 const M0: u32 = 0xD2511F53;
@@ -108,12 +108,17 @@ pub fn philox_fill_cpu(out: &mut [f32], n_env: usize, k: usize, seed: u64, site:
 /// Copy record `min(step, nrec-1)` of a device table `[nrec][dst.len]` into `dst`, where step comes
 /// from the device counter (capturable; shared by injected RNG and module replay).
 pub fn copy_indexed<T: Pod>(ctx: &Ctx, s: &Stream, dst: Dev<T>, table: Dev<T>, nrec: usize, step: StepSrc) -> Res<()> {
+    copy_indexed_strided(ctx, s, dst, table, nrec, step, 1)
+}
+/// Like [`copy_indexed`] with record = step * `mul` + add (a kernel launched `mul` times per
+/// step, launch `add`, serves its own record each call).
+pub fn copy_indexed_strided<T: Pod>(ctx: &Ctx, s: &Stream, dst: Dev<T>, table: Dev<T>, nrec: usize, step: StepSrc, mul: u64) -> Res<()> {
     assert!(table.len >= nrec * dst.len && nrec > 0);
     assert_eq!(dst.bytes() % 4, 0, "copy_indexed: record size must be a multiple of 4 bytes");
     if ctx.is_cpu() {
         let st = match step {
             StepSrc::Host(v) => v,
-            StepSrc::Device(c, add) => (unsafe { c.host()[0].step }) + add,
+            StepSrc::Device(c, add) => (unsafe { c.host()[0].step }) * mul + add,
         } as usize;
         let r = st.min(nrec - 1);
         unsafe { dst.host_mut().copy_from_slice(&table.host()[r * dst.len..(r + 1) * dst.len]) };
@@ -126,7 +131,7 @@ pub fn copy_indexed<T: Pod>(ctx: &Ctx, s: &Stream, dst: Dev<T>, table: Dev<T>, n
             StepSrc::Host(v) => (std::ptr::null(), v),
             StepSrc::Device(c, add) => (c.ptr as *const u64, add),
         };
-        ck(unsafe { fta_copy_indexed(dst.raw(), table.raw(), dst.bytes(), nrec as u64, p, add, s.raw()) }, "copy_indexed")?;
+        ck(unsafe { fta_copy_indexed(dst.raw(), table.raw(), dst.bytes(), nrec as u64, p, mul, add, s.raw()) }, "copy_indexed")?;
     }
     let _ = s;
     Ok(())

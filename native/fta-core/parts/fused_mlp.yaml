@@ -1,0 +1,17 @@
+name: fused_mlp
+api: "mlp::FusedMlp::{new,forward,backward,pack,unpack,forward_cpu,backward_cpu}"
+embeds:
+  - batch-invariant-kernels
+  - bf16-autocast-inference
+  - bf16-autocast-no-scaler
+  - bf16-matmul
+  - derivative-check-utility
+  - fp32-grad-reduce
+  - fused-norm-and-activation
+  - same-autocast-rollout-update
+  - tensor-core-mma-fragments
+  - true-on-policy-bitwise-sampler
+  - k-split-intra-block-reduce
+bench:
+  gpu: "RTX 5070 Ti sm_120, CUDA 13.4"
+  results: []

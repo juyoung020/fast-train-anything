@@ -44,11 +44,11 @@ pub fn fill_derived(p: &mut crate::PmuCounters, events: &[String]) {
     }
     if let Some(ipc) = p.ipc { p.derived.insert("cpi".into(), if ipc > 0.0 { 1.0 / ipc } else { 0.0 }); }
     p.intel_pt = intel_pt_status();
-    if !p.topdown.is_empty() { return; }
+    if !p.topdown.is_empty() || !p.topdown_reason.is_empty() { return; }
     let has = |n: &str| events.iter().any(|e| e.eq_ignore_ascii_case(n));
     p.topdown_reason = if has("TopdownSlots") || has("slots") {
         "top-down slot events are offered but not collected on this path".into()
     } else {
-        format!("top-down (TMA) needs slot events (Intel `slots`/`topdown-*`, AMD Zen4 PMCx1A0-family); this CPU ({}) / OS path offers none: {:?}", cpu_vendor(), events)
+        format!("top-down (TMA) needs dispatch-slot events (Intel `slots`/`topdown-*`, AMD PMCx1A0 de_no_dispatch_per_slot + PMCx0AA/PMCx0C1); Windows ETW only programs the fixed profile-source list, which has none of them on this CPU ({}): {:?}. The Linux backend collects AMD Zen 4/5 top-down from raw PMCs", cpu_vendor(), events)
     };
 }

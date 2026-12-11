@@ -1,0 +1,8 @@
+name: replay
+api: "replay::{Replay::build,Replay::from_env_truth,apply_l1,put,get}"
+embeds:
+  - shadow-dual-run
+  - dual-backend-env-switch
+bench:
+  gpu: "RTX 5070 Ti sm_120, CUDA 13.4"
+  results: []

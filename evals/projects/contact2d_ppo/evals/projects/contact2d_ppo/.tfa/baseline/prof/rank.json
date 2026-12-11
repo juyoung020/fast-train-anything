@@ -1,0 +1,1 @@
+{"rank":0,"world_size":null,"host":"JUYOUNG","gpu":"NVIDIA GeForce RTX 5070 Ti","step_source":"whole-run","steps":[{"dur_ns":45943000,"comm_ns":0,"compute_ns":0}]}

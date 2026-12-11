@@ -1,0 +1,12 @@
+name: philox
+api: "philox::{philox_fill,philox4x32,site_id,copy_indexed,Rng}"
+embeds:
+  - counter-based-rng
+  - deterministic-per-particle-rng
+  - index-derived-seeding
+  - local-rng-streams
+  - seeded-bit-reproducible-stochastic
+  - stateless-philox-rng-recompute
+bench:
+  gpu: "RTX 5070 Ti sm_120, CUDA 13.4"
+  results: []

@@ -1,0 +1,6 @@
+name: smem_pages
+api: "(not built)"
+embeds: []
+bench:
+  gpu: "RTX 5070 Ti sm_120, CUDA 13.4"
+  results: []

@@ -1,0 +1,10 @@
+name: ppo_loss
+api: "loss::{ppo_loss,PpoCfg,PpoIn,ppo_loss_cpu}"
+embeds:
+  - grad-in-forward-inplace
+  - log-sum-exp-weights
+  - register-resident-row-softmax
+  - symmetric-ppo-clip
+bench:
+  gpu: "RTX 5070 Ti sm_120, CUDA 13.4"
+  results: []

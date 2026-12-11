@@ -1,0 +1,10 @@
+name: muon
+api: "optim::{Muon,MuonMat,MuonScale,MuonScratch,muon_cpu,ns}"
+embeds:
+  - decoupled-weight-decay-matrix-optimizer
+  - hybrid-optimizer-param-groups
+  - newton-schulz-orthogonalized-update
+  - update-rms-shape-scaling
+bench:
+  gpu: "RTX 5070 Ti sm_120, CUDA 13.4"
+  results: []

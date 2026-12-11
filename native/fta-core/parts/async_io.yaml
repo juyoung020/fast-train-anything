@@ -1,0 +1,20 @@
+name: async_io
+api: "io::{AsyncLog,AsyncCkpt,load_ckpt,st_read,st_write,write_atomic,Json,read_file,access_log}"
+embeds:
+  - async-checkpoint-writer
+  - async-metrics-bookkeeping
+  - binary-format-io
+  - block-idle-threads-on-queue
+  - bounded-queue-backpressure
+  - compute-io-overlap-async
+  - decimated-output-io
+  - lagged-metric-logging
+  - pin-memory-single-thread
+  - preallocated-batch-slots
+  - preallocated-decimated-logging
+  - step-checkpoint-restart
+  - throttled-host-logging
+  - single-writer-snapshot-threads
+bench:
+  gpu: "RTX 5070 Ti sm_120, CUDA 13.4"
+  results: []

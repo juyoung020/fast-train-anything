@@ -1,0 +1,10 @@
+name: compact
+api: "scan::compact::{compact,append,compact_cpu}; compact.cuh warp_append"
+embeds:
+  - active-list-compaction
+  - atomic-ring-slot-reservation
+  - count-scan-write-two-pass
+  - warp-coalesced-requests
+bench:
+  gpu: "RTX 5070 Ti sm_120, CUDA 13.4"
+  results: []

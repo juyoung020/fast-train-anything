@@ -46,6 +46,8 @@ pub mod win;
 pub mod etw;
 #[cfg(target_os = "linux")]
 pub mod linux;
+#[cfg(target_os = "linux")]
+pub mod linux_sched;
 
 pub use classify::{Category, WaitReason};
 
@@ -559,7 +561,8 @@ pub fn aggregate(c: &mut Collected) {
                 if s.waker != ring::NO_WAKER {
                     if let Some(w) = c.wakers.get(s.waker as usize) {
                         let waiter = top_frames(frames, &c.frames, 3);
-                        let wk = if w.pid != 0 && w.pid != r.pid { format!("[other process {}]", w.pid) } else if w.frames.is_empty() { if w.pid == 0 { "[kernel: timer/DPC/I-O completion]".into() } else { format!("[thread {} (no recent stack)]", w.tid) } } else { top_frames(&w.frames, &c.frames, 4) };
+                        // sleeps end on timer expiry; the ReadyThread then runs in a DPC on whatever thread was interrupted
+                        let wk = if reason == "sleep" { "[kernel: timer/DPC/I-O completion]".to_string() } else if w.pid != 0 && w.pid != r.pid { format!("[other process {}]", w.pid) } else if w.frames.is_empty() { if w.pid == 0 { "[kernel: timer/DPC/I-O completion]".into() } else { format!("[thread {} (no recent stack)]", w.tid) } } else { top_frames(&w.frames, &c.frames, 4) };
                         *wakers.entry(format!("[wait:{reason}];{waiter} <- {wk}")).or_default() += 1;
                     }
                 }

@@ -1,0 +1,8 @@
+name: stream
+api: "Ctx, Stream::{record,record_into,wait,borrow_raw}, Event, Pinned, nvtx_push/pop"
+embeds:
+  - event-fence-async-chaining
+  - side-streams
+bench:
+  gpu: "RTX 5070 Ti sm_120, CUDA 13.4"
+  results: []

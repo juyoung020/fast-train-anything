@@ -412,9 +412,16 @@ impl St {
     }
 
     /// Exit / context destroy / watchdog: finish whatever phase is running and write.
-    fn finalize(&mut self) {
-        if self.phase == Phase::Range { self.end_range_phase(); }
-        if self.phase == Phase::Sass { self.end_sass_phase(); }
+    /// `ctx_alive`: called from the context-destroy callback (CUPTI / CUDA still usable, so profiler sessions
+    /// and SASS patching are shut down properly). From atexit the context may already be gone: calling the
+    /// range profiler / SASS disable then is undefined, so only the result file is written.
+    fn finalize(&mut self, ctx_alive: bool) {
+        if ctx_alive {
+            if self.phase == Phase::Range { self.end_range_phase(); }
+            if self.phase == Phase::Sass { self.end_sass_phase(); }
+        } else if matches!(self.phase, Phase::Range | Phase::Sass) {
+            self.errors.push(format!("target exited in phase {:?}; profiler not torn down by us", self.phase));
+        }
         // PC sampling is owned by the timer thread; at exit / context teardown only report what it polled.
         let complete = self.phase != Phase::Pc;
         if !complete { self.errors.push("target exited during PC sampling; partial samples".into()); }
@@ -458,7 +465,7 @@ unsafe extern "C" fn callback(_u: *mut c_void, domain: u32, cbid: u32, cbdata: *
             if d.callbackSite == ffi::API_ENTER { st.on_enter(d.context, cbid, d); }
             else if PROFILING.with(|p| p.replace(false)) { st.deep.on_launch_exit(); }
         } else if domain == ffi::CB_DOMAIN_RESOURCE && cbid == ffi::CBID_RESOURCE_CONTEXT_DESTROY_STARTING {
-            st.finalize();
+            st.finalize(true);
         }
     }));
     if r.is_err() { eprintln!("fta-gpu-metrics: panic in callback"); }
@@ -498,7 +505,7 @@ extern "C" fn at_exit() {
     dlog!("atexit");
     if DONE.load(Ordering::Relaxed) { return; }
     let mut g = match ST.lock() { Ok(g) => g, Err(p) => p.into_inner() };
-    if let Some(st) = g.as_mut() { st.finalize(); }
+    if let Some(st) = g.as_mut() { st.finalize(false); }
 }
 extern "C" { fn atexit(cb: extern "C" fn()) -> std::os::raw::c_int; }
 
