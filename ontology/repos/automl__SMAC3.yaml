@@ -1,0 +1,146 @@
+repo: automl/SMAC3
+url: https://github.com/automl/SMAC3
+commit: 841488796a82944b7c753c62eec3dfb74f72585e
+analyzed: 2026-12-12
+domains: [black-box-optimization, surrogate-uq, math-optimization]
+relevance: core
+summary: 베이지안 최적화(RF/GP 대리모델)+경주(racing)·연속 반감(SH/Hyperband)으로 학습 설정 탐색의 학습 횟수·예산을 줄이는 HPO 도구. dask 비동기 병렬 평가 지원.
+speed_claims: []
+techniques:
+  - id: multi-fidelity-successive-halving
+    new: true
+    name: 연속 반감(SH)·Hyperband로 적은 예산에서 대부분 탈락
+    category: hyperparameter-optimization
+    bottlenecks: [wallclock-eval-cost, sample-efficiency]
+    evidence:
+      - path: smac/intensifier/successive_halving.py
+        symbol: SuccessiveHalving._compute_configs_and_budgets_for_stages
+      - path: smac/intensifier/hyperband.py
+        symbol: Hyperband
+    excerpt: |
+      max_iter = int(np.floor(np.log(max_budget / min_budget) / np.log(eta)))
+      n_initial_challengers = math.ceil((eta**max_iter) * (s_max + 1) / (max_iter + 1))
+      n_configs_ = np.floor(n_initial_challengers * np.power(eta, -np.linspace(0, max_iter, max_iter + 1)))
+      budgets = (max_budget * np.power(eta, -np.linspace(max_iter, 0, max_iter + 1))).tolist()
+    effect: null
+    pitfalls:
+      - "budget 는 에폭·스텝 수 등 사용자가 정의. 짧은 예산 순위가 긴 예산 순위와 상관이 낮으면(늦게 피는 설정) 좋은 설정을 일찍 버린다"
+      - "예산 사용 시 시드는 1개만 지원(ValueError)"
+      - "incumbent_selection 기본 highest_observed_budget — 낮은 예산 최고점을 정답으로 착각하지 않도록 선택"
+    training_use: RL/ML 하이퍼파라미터 탐색에서 budget=학습 스텝 수로 두고 eta=3 이면 매 단계 1/3만 다음 예산으로 올려 전체 학습량을 크게 줄인다.
+  - id: racing-intensification
+    new: true
+    name: 경주(racing) — 도전자를 N=1,2,4… 인스턴스/시드로 두 배씩 늘리며 incumbent와 비교
+    category: hyperparameter-optimization
+    bottlenecks: [wallclock-eval-cost, measurement-error]
+    evidence:
+      - path: smac/intensifier/intensifier.py
+        symbol: Intensifier.__iter__
+    excerpt: |
+      # Configs in the queue are evaluated on N=(N*2) instances if they might be better than the incumbents
+      self._queue.append((config, 1))
+    effect: null
+    pitfalls:
+      - "max_config_calls(기본 3) 가 incumbent 평가 상한 — 잡음 큰 RL 은 시드 수를 늘려야 잘못된 incumbent 를 피함"
+    training_use: 잡음 큰 RL 학습 결과를 비교할 때 나쁜 설정은 시드 1개에서 바로 버리고 유망한 설정만 시드를 두 배씩 늘려 확인한다.
+  - id: surrogate-retrain-amortization
+    new: true
+    name: 대리모델 재학습을 N개 제안마다 한 번
+    category: surrogate-optimization
+    bottlenecks: [algorithmic-complexity]
+    evidence:
+      - path: smac/main/config_selector.py
+        symbol: "ConfigSelector.__iter__ (retrain_after=8)"
+    excerpt: |
+      retrain = counter == self._retrain_after
+      if retrain:  # break -> 새 반복에서 대리모델 재학습
+    effect: null
+    pitfalls:
+      - "병렬 워커가 많으면 같은 모델로 제안이 몰려 다양성 감소 — 무작위 설정 교차 삽입으로 보완"
+    training_use: 평가가 싸서 대리모델 학습이 병목이 될 때 모델 재학습 주기를 늘려 제안 비용을 상환한다.
+  - id: interleaved-random-configs
+    new: true
+    name: 대리모델 제안 사이에 무작위 설정을 확률적으로 끼워 넣기
+    category: gradient-free
+    bottlenecks: [sample-efficiency]
+    evidence:
+      - path: smac/random_design/probability_design.py
+        symbol: ProbabilityRandomDesign
+      - path: smac/acquisition/maximizer/local_and_random_search.py
+        symbol: "LocalAndSortedRandomSearch (Random configurations are interleaved)"
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "대리모델 예측이 상수에 가까워지는 경우(정보 없는 모델)에 탐색이 멈추는 것을 막는 장치. 확률을 0 으로 두면 수렴 보장 잃음"
+    training_use: HPO 루프에서 일정 비율(예 20 %)은 무작위 설정으로 탐색해 대리모델 편향에 갇히지 않게 한다.
+  - id: vectorized-acquisition-local-search
+    new: true
+    name: 여러 국소 탐색의 이웃을 모아 획득함수를 한 번에 배치 평가
+    category: vectorization
+    bottlenecks: [python-overhead]
+    evidence:
+      - path: smac/acquisition/maximizer/local_search.py
+        symbol: "LocalSearch._search (vectorization_min_obtain=2, vectorization_max_obtain=64)"
+    excerpt: |
+      # Set up additional variables required to do vectorized local search
+      obtain_n = [self._vectorization_min_obtain] * num_candidates
+    effect: null
+    pitfalls:
+      - "한 번에 얻는 이웃 수는 2→64 로 적응. 너무 크면 개선 못 하는 이웃까지 평가"
+    training_use: 대리모델 위 획득함수 최대화는 후보를 배치로 묶어 모델 predict 호출 수를 줄인다(파이썬 오버헤드 감소).
+  - id: async-parallel-trial-workers
+    new: true
+    name: dask 워커에 시행을 비동기 제출, 첫 완료 시 다음 제안
+    category: cpu-parallel
+    bottlenecks: [wallclock-eval-cost, load-imbalance]
+    evidence:
+      - path: smac/runner/dask_runner.py
+        symbol: DaskParallelRunner.submit_trial
+    excerpt: |
+      wait(self._pending_trials, return_when="FIRST_COMPLETED")
+      trial = self._client.submit(self._single_worker.run_wrapper, trial_info=trial_info, **dask_data_to_scatter)
+    effect: null
+    pitfalls:
+      - "학습 데이터는 dask scatter 로 미리 뿌려야 매 시행 직렬화 비용이 없다"
+    training_use: GPU 마다 워커 1개를 두고 끝난 워커에 바로 새 설정을 넣어 길이가 다른 학습 시행의 대기 시간을 없앤다.
+  - id: parallel-tree-predict
+    new: true
+    name: 랜덤 포레스트 트리별 예측을 스레드 병렬(sharedmem)로
+    category: cpu-parallel
+    bottlenecks: [python-overhead]
+    evidence:
+      - path: smac/model/random_forest/random_forest.py
+        symbol: "all_trees_pred / predict_marginalized_over_instances_batch"
+    excerpt: |
+      n_jobs, _, _ = _partition_estimators(self.n_estimators, self.n_jobs)
+      Parallel(n_jobs=n_jobs, verbose=self.verbose, require="sharedmem")(...)
+    effect: null
+    pitfalls: []
+    training_use: 트리 앙상블 대리모델의 평균·분산(트리 간 분산)을 병렬로 구해 획득함수 평가를 빠르게 한다.
+  - id: log-scaled-cost-transform
+    new: true
+    name: 비용을 [0,1] 선형 스케일 후 로그 변환해 대리모델 학습
+    category: surrogate-optimization
+    bottlenecks: [ill-conditioning]
+    evidence:
+      - path: smac/runhistory/encoder/log_scaled_encoder.py
+        symbol: RunHistoryLogScaledEncoder.transform_response_values
+    excerpt: |
+      values = (values - min_y) / (self._max_y - min_y)
+      return np.log(values)
+    effect: null
+    pitfalls:
+      - "min_y 를 퍼센타일 차이만큼 낮추고 VERY_SMALL_NUMBER 를 빼서 log(0) 방지"
+    training_use: 손실·학습시간처럼 여러 자릿수에 걸친 목표는 로그 스케일로 바꿔 대리모델이 좋은 영역을 세밀하게 구분하게 한다.
+verification:
+  - kind: unit
+    path: tests/
+    desc: pytest CI(.github/workflows/pytest.yml), 각 intensifier·모델·획득함수 단위 테스트
+benchmark_method:
+  - "benchmark/src/benchmark.py: 여러 SMAC 버전을 빈 conda 환경에 pip 설치해 같은 과제(branin, SVM, MLP 등)에서 시행 수·벽시계 기준 궤적을 비교(benchmark/report/trajectory_*.png)"
+anti_patterns:
+  - desc: "v2.0 에서 pSMAC(공유 파일 병렬) 제거 — 워커 수 지정 시 dask 로 자동 병렬"
+    evidence: README.md
+notes:
+  - "기본 대리모델은 2.4.0부터 sklearn RandomForest(pyrfr C++ 는 old facade 로)"
+  - "BlackBoxFacade 는 GP(Matern+Hamming+White, normalize_y)·Sobol 초기설계, HPOFacade 는 RF+LogScaled 인코더"

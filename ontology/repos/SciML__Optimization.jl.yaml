@@ -1,0 +1,142 @@
+repo: SciML/Optimization.jl
+url: https://github.com/SciML/Optimization.jl
+commit: cd8bddaba55893b48c13eef799ff6ae89c23fc61
+analyzed: 2026-12-12
+domains: [math-optimization, black-box-optimization, ml-framework]
+relevance: core
+summary: Julia 통합 최적화 인터페이스. 수십 개 솔버(Optim, Ipopt, MadNLP, NLopt, CMA-ES, Optimisers 등)를 하나의 문제 정의로 묶고, AD 준비물 사전 계산·희소 AD 색칠·캐시 재사용(reinit!)·타입 소거·Reactant 컴파일로 반복 풀이 비용을 줄인다.
+speed_claims: []
+techniques:
+  - id: ad-preparation-reuse
+    new: true
+    name: AD 준비물(prepare_gradient/jacobian/hessian)을 한 번 만들어 모든 평가에 재사용
+    category: differentiation
+    bottlenecks: [python-overhead, algorithmic-complexity]
+    evidence:
+      - path: lib/OptimizationBase/src/OptimizationDIExt.jl
+        symbol: instantiate_function
+      - path: lib/OptimizationBase/src/OptimizationDISparseExt.jl
+        symbol: _instantiate_function
+    excerpt: |
+      prep_grad = prepare_gradient(f.f, adtype.dense_ad, x, Constant(p))
+      function grad(res, θ)
+          return gradient!(f.f, res, prep_grad, adtype.dense_ad, θ, Constant(p))
+      end
+    effect: null
+    pitfalls:
+      - "준비물은 입력 타입에 묶인다: _prep_valid(Tx0, θ)가 거짓이면(타입 바뀜) 준비 없는 느린 경로로 떨어진다"
+      - 사용자가 준 f.grad가 있으면 AD fg!를 따로 만들지 않는다(주석에 이유 명시)
+    training_use: 학습 루프에서 미분 함수의 테이프·작업 버퍼·색칠 결과를 루프 밖에서 한 번 준비하고 스텝마다 재사용.
+  - id: sparse-ad-coloring
+    new: true
+    name: 희소성 추적(SparseConnectivityTracer) + 그래프 색칠로 야코비안·헤시안을 적은 방향 미분 수로 계산
+    category: differentiation
+    bottlenecks: [algorithmic-complexity, memory-capacity]
+    evidence:
+      - path: lib/OptimizationBase/src/OptimizationDISparseExt.jl
+        symbol: generate_sparse_adtype
+    excerpt: |
+      using SparseConnectivityTracer: TracerSparsityDetector
+      using SparseMatrixColorings: GreedyColoringAlgorithm
+      # The sparse Jacobian prep (sparsity detection + coloring) is the expensive part of this
+      # function, so it is built once here and shared between cons_j! and the products
+    effect: null
+    pitfalls:
+      - 희소성 검출+색칠 자체가 비싸므로 한 번만 하고 cons_j/vjp/jvp가 공유
+      - Reactant 컴파일 경로와는 같이 못 쓴다(AutoSparse{AutoReactant} 거부)
+    training_use: 궤적 최적화·MPC처럼 제약 야코비안이 띠/블록 희소한 문제에서 열 수만큼이 아니라 색 수만큼만 미분을 돌린다.
+  - id: solver-cache-reinit
+    new: true
+    name: init으로 만든 솔버 캐시를 reinit!(u0, p, 경계)로 재사용해 반복 풀이·웜스타트
+    category: warm-start-continuation
+    bottlenecks: [python-overhead, iteration-count]
+    evidence:
+      - path: lib/OptimizationBase/src/cache.jl
+        symbol: OptimizationCache
+      - path: docs/src/tutorials/reusage_interface.md
+        symbol: reinit!
+    excerpt: |
+      cache = OptimizationBase.init(prob, Optim.BFGS())
+      sol = OptimizationBase.solve!(cache)
+      cache = OptimizationBase.reinit!(cache; p = [2.0, 50.0])
+      sol2 = OptimizationBase.solve!(cache)
+    effect: null
+    pitfalls: []
+    training_use: 파라미터 스윕·온라인 MPC에서 매번 문제·AD 준비를 새로 만들지 말고 캐시를 재초기화해 이전 해에서 시작.
+  - id: type-erasure-despecialize
+    new: true
+    name: 목적함수 타입을 Any 필드 뒤로 숨겨 솔버·AD 캐시 컴파일을 목적함수마다 다시 하지 않음
+    category: jit-compilation
+    bottlenecks: [recompilation]
+    evidence:
+      - path: lib/OptimizationBase/src/despecialize.jl
+        symbol: DespecializedFunction
+    excerpt: |
+      # the functions (and, for AutoDespecialize, p) are hidden behind a field of type Any
+      # so the AD preparations and solver caches have the same types for
+      # every objective, at the cost of one dynamic dispatch per call.
+    effect: null
+    pitfalls:
+      - 호출마다 동적 디스패치 1회 비용, 반환값이 eltype(x)가 아니면 오류(타입 단언으로 추론 유지)
+      - FunctionWrapper는 인자 변환으로 뷰·듀얼 타입 in-place 쓰기를 깨뜨려 쓰지 않는다
+    training_use: 보상·목적함수를 자주 바꿔 실험할 때 컴파일(재JIT) 시간이 실행 시간보다 크면 타입 소거로 컴파일을 1회로 고정.
+  - id: precompile-workload
+    new: true
+    name: PrecompileTools 작업 부하로 첫 호출 지연(TTFX) 감소
+    category: jit-compilation
+    bottlenecks: [recompilation, developer-time]
+    evidence:
+      - path: lib/OptimizationBase/src/precompilation.jl
+        symbol: "@compile_workload"
+    effect: null
+    pitfalls: []
+    training_use: JIT 언어 학습 코드에서 대표 작업을 패키지 사전 컴파일에 넣어 매 실행 시작 지연을 줄인다.
+  - id: compiled-objective-reactant
+    new: true
+    name: 목적함수·도함수를 Reactant(XLA)로 추적 컴파일하고 서명별 thunk 캐시
+    category: jit-compilation
+    bottlenecks: [python-overhead, launch-overhead, pcie-transfer]
+    evidence:
+      - path: lib/OptimizationReactant/src/OptimizationReactant.jl
+        symbol: CompiledCall
+    excerpt: |
+      thunk = get!(c.thunks, map(typeof, rargs)) do
+          return GPUArraysCore.allowscalar(() -> Reactant.compile(c.f, rargs))
+      end
+    effect: null
+    pitfalls:
+      - 호스트 Array를 넘기면 매 호출 호스트→장치 복사, u0/p를 미리 to_rarray로 장치에 둘 것
+      - 스칼라 파라미터를 상수로 굽지 않게 AbstractFloat 추적(track_numbers)
+      - 2차 도함수는 폭 1 forward-over-reverse HVP로 밀집 조립
+    training_use: jax.jit과 같은 원리로 손실+기울기를 한 프로그램으로 컴파일하고 데이터는 장치에 상주.
+  - id: adam-then-bfgs-polyalgorithm
+    new: true
+    name: 결정론적 손실이면 Adam으로 거칠게 → BFGS로 마무리하는 폴리알고리즘
+    category: algo-selection
+    bottlenecks: [iteration-count, ill-conditioning]
+    evidence:
+      - path: lib/OptimizationPolyalgorithms/src/OptimizationPolyalgorithms.jl
+        symbol: PolyOpt
+    excerpt: |
+      deterministic = first(loss(θ)) == first(loss(θ))
+      res1 = OptimizationBase.solve(prob, Optimisers.Adam(0.01), args...; maxiters = 300)
+      optprob2 = remake(prob, u0 = res1.u)
+      res1 = OptimizationBase.solve(optprob2, Optim.BFGS(initial_stepnorm = 0.01), ...)
+    effect: null
+    pitfalls:
+      - 손실을 두 번 평가해 같은지로 결정성 판정, 미니배치·확률적 손실이면 maxiters 필수
+    training_use: PINN·시스템 식별·신경 ODE 학습에서 Adam 300 스텝 후 BFGS로 전환해 마지막 수렴을 빠르게.
+verification:
+  - kind: unit
+    path: test/
+    desc: 솔버 서브패키지별 테스트 묶음(lib/*/test)
+  - kind: ci-perf-gate
+    path: .github/workflows/benchmark.yml
+    desc: PR마다 AirspeedVelocity.jl로 benchmark/benchmarks.jl을 base 대비 실행해 결과를 PR 요약에 게시(차단은 아님)
+benchmark_method:
+  - BenchmarkTools SUITE로 문제 구성 시간(construct)과 풀이(BFGS/LBFGS/NelderMead, 100차원 Rosenbrock BFGS)를 분리 측정
+anti_patterns:
+  - desc: 2차 미분이 필요한 솔버에 SecondOrder ADtype 없이 주면 자동 생성 조합이 비효율적일 수 있다고 경고
+    evidence: lib/OptimizationBase/src/cache.jl
+notes:
+  - 추정 아님: 수치 속도 주장은 저장소에 없음. 효과는 각 솔버·AD 백엔드에 의존.

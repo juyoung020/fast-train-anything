@@ -1,0 +1,91 @@
+repo: nasa/GlennOPT
+url: https://github.com/nasa/GlennOPT
+commit: 16acf43af875dac03cf64c2947d173e952546f39
+analyzed: 2026-12-12
+domains: [black-box-optimization, cfd, surrogate-uq]
+relevance: partial
+summary: CFD 같은 외부 시뮬레이션을 하위 프로세스로 돌리는 단일·다목적 진화 최적화(DE, NSGA-III, NSGA-III+신경망 대리모델). 실패 시뮬 처리·타임아웃·머신파일 코어 분배·재시작 파일이 핵심.
+speed_claims: []
+techniques:
+  - id: surrogate-inner-generations
+    new: true
+    name: 대리 신경망 위에서 여러 세대를 먼저 진화시킨 뒤 실제 평가는 한 번만(NSGA-III ML)
+    category: surrogate-optimization
+    bottlenecks: [wallclock-eval-cost, sample-efficiency]
+    evidence:
+      - path: glennopt/optimizers/nsga3_ml.py
+        symbol: NSGA3_ML.optimize_from_population
+      - path: glennopt/optimizers/nsga3_ml.py
+        symbol: NSGA3_ML.train
+    excerpt: |
+      train_loss, test_loss = self.train(copy.deepcopy(all_individuals), False)
+      for _ in range(self.ml_evals): # perform nsga evaluations on the ML Model
+          newIndividuals = self.__crossover_mutate__(individuals)
+          newIndividuals = evaluation_func(newIndividuals,self.model,...)
+          individuals,... = sort_and_select_population(newIndividuals,ref_points, self.pop_size)
+      self.evaluate_population(individuals,pop)
+      mse = compute_mse(individuals,newIndividuals)
+    effect: null
+    pitfalls:
+      - 세대마다 모델을 처음부터 다시 학습(retrain=False) — 데이터가 커질수록 학습 비용 증가
+      - 대리모델 예측과 실제 평가 사이 MSE를 history.csv에 기록해 대리모델 신뢰도를 감시
+    training_use: 비싼 시뮬 기반 HPO·설계 탐색에서 대리모델로 ml_evals 세대를 미리 돌리고 실제 평가는 세대당 1회만.
+  - id: failed-eval-penalty-value
+    new: true
+    name: 실패·발산한 시뮬은 목적값을 큰 값(value_if_failed)으로 두어 진화에서 자연 도태
+    category: gradient-free
+    bottlenecks: [correctness-risk, wallclock-eval-cost]
+    evidence:
+      - path: glennopt/base/individual.py
+        symbol: Individual.IsFailed
+      - path: README.md
+        symbol: Why this tool?
+    effect: null
+    pitfalls:
+      - 벌칙값이 너무 크면 정규화(대리모델 스케일러)가 망가질 수 있음(추정)
+    training_use: RL 하이퍼파라미터 탐색에서 발산·NaN 실행을 예외로 멈추지 말고 벌칙 점수로 기록해 탐색을 계속.
+  - id: subprocess-eval-pool-timeout
+    new: true
+    name: 평가를 독립 프로세스로 동시 N개 실행, 머신파일 코어 분배, 시간 초과 시 kill하고 폴더 보존
+    category: cpu-parallel
+    bottlenecks: [tail-latency, load-imbalance]
+    evidence:
+      - path: glennopt/base/optimizer.py
+        symbol: Optimizer.evaluate_population
+      - path: glennopt/helpers/parallel_settings.py
+        symbol: parallel_settings
+    excerpt: |
+      while (len(pid_list)==n_evalulations): # Pause any new executions once we reach maximum
+          if self.__check_process_running__(p):
+              time.sleep(0.1)
+              if (time.perf_counter() - start_time)/60 > self.parallel_settings.execution_timeout:
+                  os.kill(pid, signal.SIGTERM)
+    effect: null
+    pitfalls:
+      - "실행 중인 프로세스마다 sleep(0.1)을 호출해 폴링 지연이 동시 실행 수에 비례"
+      - "stdout=PIPE로 띄우고 실행 중에는 읽지 않아 출력이 많으면 파이프가 차서 멈출 위험(추정)"
+    training_use: 오래 걸리는 평가(시뮬·학습 실행)는 시간 상한으로 꼬리 지연을 자르고 실패로 기록.
+  - id: restart-from-population-folder
+    new: true
+    name: 평가마다 폴더·CSV 기록, 재시작 파일에서 최적 개체로 재개
+    category: data-pipeline
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: glennopt/base/optimizer.py
+        symbol: Optimizer.append_restart_file
+      - path: glennopt/base/optimizer.py
+        symbol: Optimizer.read_population
+    effect: null
+    pitfalls:
+      - 평가 파라미터 수를 바꾸면 재시작 파일 열 수가 안 맞아 예외
+    training_use: 장시간 탐색은 개체·세대 단위로 디스크 기록해 중단 후 그대로 재개.
+verification:
+  - kind: other
+    path: test/
+    desc: Rosenbrock·Himmelblau·Kursawe 등 해석 함수 예제와 노트북(자동 테스트 아님)
+benchmark_method: []
+anti_patterns:
+  - desc: 폴링 루프에서 프로세스별 sleep으로 대기 시간이 동시 실행 수에 비례
+    evidence: glennopt/base/optimizer.py
+notes:
+  - 속도 수치 주장 없음. DE·NSGA-III 연산 자체는 파이썬 리스트 기반이라 평가가 비싼 경우에만 적합.

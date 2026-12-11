@@ -1,0 +1,148 @@
+repo: openrocket/openrocket
+url: https://github.com/openrocket/openrocket
+commit: e91a3a29f004c9a56726038ccfac1aec56df2885
+analyzed: 2026-12-12
+domains: [rocketry, flight-dynamics, aerodynamics, math-optimization]
+relevance: partial
+summary: 모형 로켓 6자유도 궤적 시뮬(Java). RK4/RK6 고정 계수 + 다중 기준 적응 dt, 이벤트 큐 경계 맞춤, 몬테카를로 스레드 풀, 투기적 병렬 패턴 탐색 최적화기가 있다. GPU·배치는 없음.
+speed_claims: []
+techniques:
+  - id: multi-criteria-adaptive-dt
+    new: true
+    name: 물리 한계 여러 개의 최솟값으로 dt 고르기
+    category: convergence-control
+    bottlenecks: [iteration-count, numerical-drift]
+    evidence:
+      - path: core/src/main/java/info/openrocket/core/simulation/AbstractRKSimulationStepper.java
+        symbol: computeTimeStep
+    excerpt: |
+      dt[2] = maxAngleStep / store.lateralPitchRate;
+      dt[3] = Math.abs(MAX_ROLL_STEP_ANGLE / rollRate);
+      dt[4] = Math.abs(MAX_ROLL_RATE_CHANGE / rotAccel.getZ());
+      dt[7] = 1.5 * store.timeStep;   // 한 번에 1.5배 이상 키우지 않음
+      if (Math.abs(maxTimeStep - timeStep) < minTimeStep) timeStep = maxTimeStep;
+    effect: null
+    pitfalls:
+      - 오차 추정(임베디드 RK) 없이 물리량 휴리스틱으로만 dt를 고르므로 정확도 보장이 아님
+      - 개체마다 dt가 달라 GPU 배치로 옮기면 분기·꼬리 지연이 생김
+    training_use: CPU 단일 궤적 시뮬에서 한 스텝 각도 변화 상한 등 물리 상한을 dt로 바꾸면 고정 작은 dt보다 스텝 수가 준다. 배치 RL에서는 fixed-step-integration이 낫다.
+  - id: event-aligned-step-clamp
+    new: true
+    name: 다음 이벤트 시각에 스텝 끝을 맞추기
+    category: divergence
+    bottlenecks: [correctness-risk, iteration-count]
+    evidence:
+      - path: core/src/main/java/info/openrocket/core/simulation/BasicEventSimulationEngine.java
+        symbol: simulateLoop (maxStepTime = nextEvent.getTime() - t)
+      - path: core/src/main/java/info/openrocket/core/simulation/AbstractRKSimulationStepper.java
+        symbol: computeTimeStep (minTimeStep = timeStep/20 스냅)
+    effect: null
+    pitfalls:
+      - dt/20 보다 가까우면 이벤트 시각으로 스냅, 너무 작은 dt는 거꾸로 키워 이벤트를 살짝 지나칠 수 있음(코드 주석에 명시)
+    training_use: 단계 분리·낙하산 전개 같은 이산 사건이 있는 환경에서 이벤트 큐로 스텝 경계를 맞추면 근 찾기 반복 없이 사건 시각 오차를 줄인다.
+  - id: scratch-object-reuse
+    new: true
+    name: 핫루프 임시 객체 재사용(가변 좌표)
+    category: memory-layout
+    bottlenecks: [memory-bandwidth, python-overhead]
+    evidence:
+      - path: core/src/main/java/info/openrocket/core/simulation/AbstractRKSimulationStepper.java
+        symbol: mutableCoordA/mutableCoordB/mutableCoordC
+      - path: core/src/main/java/info/openrocket/core/simulation/RK6SimulationStepper.java
+        symbol: step (addScaled 체인 후 toImmutable)
+    effect: null
+    pitfalls:
+      - 여전히 단계마다 status.clone()과 toImmutable() 할당이 남아 있어 효과가 부분적
+    training_use: JVM·Python 시뮬에서 스텝 안 작은 벡터 할당을 미리 만든 가변 버퍼로 바꾸면 GC 압력이 준다(추정).
+  - id: modid-cache-invalidation
+    new: true
+    name: 수정 카운터로 캐시 무효화
+    category: memory-layout
+    bottlenecks: [algorithmic-complexity]
+    evidence:
+      - path: core/src/main/java/info/openrocket/core/aerodynamics/AbstractAerodynamicCalculator.java
+        symbol: checkCache / voidAerodynamicCache
+    effect: null
+    pitfalls: []
+    training_use: 형상 같은 느린 변화 입력에서 파생된 계수를 수정 ID가 바뀔 때만 다시 계산 — 에피소드마다 바뀌는 도메인 랜덤화 파라미터 캐시에 그대로 쓸 수 있다.
+  - id: table-interp-search
+    new: false
+    name: Mach×받음각 CSV 표 보간으로 항력·안정성 계산 대체
+    category: memory-layout
+    bottlenecks: [algorithmic-complexity]
+    evidence:
+      - path: core/src/main/java/info/openrocket/core/aerodynamics/LookupTableDragCalculator.java
+        symbol: calculateDrag (table.interpolate(mach, aoaDegrees, "cd"))
+      - path: core/src/main/java/info/openrocket/core/aerodynamics/LookupTableStabilityCalculator.java
+        symbol: LookupTableStabilityCalculator
+    effect: null
+    pitfalls:
+      - 축방향 변환 다항식(AXIAL_POLY1/2)은 static 블록에서 한 번만 계산 — 표만 바꿔선 그 근사가 안 바뀜
+    training_use: Barrowman 부품별 계산을 표 한 번 조회로 바꾸는 패턴 — GPU 환경에서도 같은 구조로 계수표를 상주시킨다.
+  - id: seeded-independent-run-pool
+    new: true
+    name: 시드 고정 독립 실행을 스레드 풀로
+    category: cpu-parallel
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: core/src/main/java/info/openrocket/core/simulation/montecarlo/MonteCarloSimulationRunner.java
+        symbol: simulateAll / runTrajectory / applySampledOptions
+    excerpt: |
+      completionService.submit(() -> runTrajectory(source, sample));
+      ...
+      Simulation simulation = source.duplicateForIndependentSimulation();
+      options.setRandomSeedFixed(true);
+      options.setRandomSeed(sample.getSimulationSeed());
+      results.set(result.sample().getRunNumber() - 1, result);  // 완료 순 수집, 실행 순 복원
+    effect: null
+    pitfalls:
+      - 확장 플러그인이 스레드 안전하지 않으면 isMonteCarloSafe 검사로 거부 — 공유 상태가 있으면 병렬이 결과를 바꾼다
+    training_use: 평가 롤아웃을 표본별 시드·독립 복제로 풀에 던지고 완료 순 수집 후 원래 순서로 되돌리면 병렬이어도 재현 가능.
+  - id: speculative-parallel-eval-cancel
+    new: true
+    name: 후보점 투기적 병렬 평가 + 불필요분 취소 + 값 캐시
+    category: gradient-free
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: core/src/main/java/info/openrocket/core/optimization/general/ParallelExecutorCache.java
+        symbol: compute / waitFor / abort
+      - path: core/src/main/java/info/openrocket/core/optimization/general/multidim/MultidirectionalSearchOptimizer.java
+        symbol: optimize
+    excerpt: |
+      functionExecutor.compute(reflection);
+      if (useCoordinateSearch) functionExecutor.compute(coordinateSearch);
+      if (useExpansion) functionExecutor.compute(expansion);
+      functionExecutor.waitFor(reflection);
+      if (accept(reflection, currentValue)) functionExecutor.abort(coordinateSearch);
+    effect: null
+    pitfalls:
+      - useExpansion·useCoordinateSearch 가 final false 라 실제로는 반사 단계만 병렬
+      - 취소된 점도 이미 끝났으면 캐시에 저장 — 버리지 않음
+    training_use: 비싼 시뮬 기반 하이퍼파라미터·설계 탐색에서 다음 단계 후보를 미리 병렬 평가하고 결정 후 나머지를 취소하면 벽시계가 준다.
+  - id: golden-section-1d
+    new: true
+    name: 1차원 황금분할 탐색
+    category: algo-selection
+    bottlenecks: [iteration-count]
+    evidence:
+      - path: core/src/main/java/info/openrocket/core/optimization/general/onedim/GoldenSectionSearchOptimizer.java
+        symbol: GoldenSectionSearchOptimizer
+    effect: null
+    pitfalls: []
+    training_use: 변수 하나짜리 설계·튜닝은 다차원 탐색 대신 황금분할로 평가 수를 줄인다.
+verification:
+  - kind: convergence-order
+    path: core/src/test/java/info/openrocket/core/simulation/RungeKuttaSimulationStepperTest.java
+    desc: 매끈한 문제에서 관측 수렴 차수가 최소 차수 이상인지, 등가속 문제는 해석해와, RK4·RK6이 1e-6 이내 같은 해인지 검사
+  - kind: unit
+    path: core/src/test/java/info/openrocket/core/simulation/montecarlo/MonteCarloSimulationRunnerTest.java
+    desc: 몬테카를로 실행기 결과·순서 테스트
+benchmark_method: []
+anti_patterns:
+  - desc: RK 단계마다 status.clone() 과 불변 좌표 생성 — 가변 버퍼를 도입했지만 객체 할당이 핫루프에 남음
+    evidence: core/src/main/java/info/openrocket/core/simulation/RK6SimulationStepper.java
+  - desc: RK 단계 회전을 쿼터니언 곱으로 k별 순차 합성 — 가중합이 아닌 근사라 고차 RK의 차수가 자세에선 보장 안 될 수 있음(추정)
+    evidence: core/src/main/java/info/openrocket/core/simulation/RK6SimulationStepper.java
+notes:
+  - 추정 - 핫루프 비용은 매 RK 단계 부품별 Barrowman 계산과 리스너 호출(firePre/Post*)이 지배.
+  - RK6 계수는 Mechee & Rajihy(2017) Table 2 를 코드 주석에 명시.

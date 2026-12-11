@@ -1,0 +1,197 @@
+repo: PyFR/PyFR
+url: https://github.com/PyFR/PyFR
+commit: 6c98fd739dbd1e275484343b9a81891952abaa96
+analyzed: 2026-12-12
+domains: [cfd, pde, gpu-programming, compiler-dsl]
+relevance: core
+summary: 고차 Flux Reconstruction 비정상 유동 솔버. Mako 템플릿 DSL 한 소스에서 CUDA·HIP·Metal·OpenCL·OpenMP 커널을 생성하고, 상수 연산자 행렬은 GiMMiK로 값 박은 matmul 후보를 실측 자동 튜닝, 스텝은 CUDA Graph로 재생한다.
+speed_claims: []
+techniques:
+  - id: template-dsl-backends
+    new: false
+    name: 템플릿 DSL 한 소스에서 백엔드별 커널 생성
+    category: codegen
+    bottlenecks: [developer-time, register-pressure]
+    evidence:
+      - path: pyfr/backends/cuda/generator.py
+        symbol: CUDAKernelGenerator
+      - path: pyfr/backends/base/generator/lanes.py
+        symbol: make_lanemodel
+    excerpt: |
+      class CUDAKernelGenerator(BaseGPUKernelGenerator):
+          block1d = (64, 1, 1)
+          block2d = (32, 8, 1)
+          _ptr_arg = '{c}{t}* __restrict__ {n}'
+    effect: null
+    pitfalls:
+      - 백엔드마다 SoA 폭·정렬(alignb=128, soasz=32)이 달라 저장 배치 가정을 커널 밖으로 새면 안 됨
+    training_use: 보상·관측·동역학을 한 DSL로 쓰고 CPU 검증판과 GPU 판을 같은 소스에서 뽑는다
+  - id: constant-matrix-autotune
+    new: false
+    name: 상수 연산자 행렬을 코드에 박은 matmul 후보 실측 자동 튜닝(피드백형)
+    category: codegen
+    bottlenecks: [memory-bandwidth, register-pressure]
+    evidence:
+      - path: pyfr/backends/cuda/gimmik.py
+        symbol: CUDAGiMMiKKernels._mul
+    excerpt: |
+      dt = self._benchmark(lambda stream: kern.exec_async(stream, params), nbench=self.nbench)
+      if best_kern is None or dt < ifac*best_kern[-1]:
+          best_kern = (kern, mm, meta, bufs, dt)
+      kdata = {'runtime': dt, 'registers': kern.nreg,
+               'local_mem': kern.local_mem, 'shared_mem': kern.shared_mem}
+    effect: null
+    pitfalls:
+      - "'const' 태그 없는 행렬은 NotSuitableError → cuBLASLt로 폴백"
+      - 튜닝 중 출력 버퍼는 save, 입력은 rand로 채워 결과를 오염시키지 않게 _bench_data로 감쌈
+      - 새 후보는 기존 최고보다 ifac배 이상 빨라야 교체(측정 잡음 방지)
+    training_use: 정책 MLP 첫 층·관측 정규화처럼 고정 행렬은 값 박은 커널 후보를 실측해 고른다
+  - id: autotune-runtime-feedback
+    new: true
+    name: 자동 튜닝 후보 생성기에 직전 후보의 실측 시간·레지스터·스필을 되먹임
+    category: codegen
+    bottlenecks: [register-pressure, low-occupancy]
+    evidence:
+      - path: pyfr/backends/cuda/gimmik.py
+        symbol: CUDAGiMMiKKernels._mul (kgen.send(kdata))
+    excerpt: |
+      src, meta = kgen.send(kdata)
+      ...
+      if kern.local_mem and not kern.shared_mem:
+          kern.set_shared_size(carveout=0)
+    effect: null
+    pitfalls:
+      - 후보 수 상한(gimmik-nkerns 기본 10)과 반복(gimmik-nbench 기본 5)으로 튜닝 시간 제한
+    training_use: 커널 자동 튜닝을 무작위 격자 대신 측정 결과를 받아 다음 후보를 고르는 생성기로 만든다
+  - id: nvrtc-runtime-cache
+    new: false
+    name: NVRTC 런타임 컴파일 + 드라이버 버전 포함 해시 디스크 캐시
+    category: codegen
+    bottlenecks: [recompilation]
+    evidence:
+      - path: pyfr/backends/cuda/compiler.py
+        symbol: CUDACompiler.build
+      - path: pyfr/cache.py
+        symbol: ObjectCache
+    excerpt: |
+      ckey = digest(self.version, name, src, flags)
+      code = self.cache.get_bytes(ckey)
+      if code is None:
+          code = self.nvrtc.compile(name, src, flags)
+          self.cache.set_with_bytes(ckey, code)
+    effect: null
+    pitfalls:
+      - 캐시 쓰기는 uuid 임시 파일 후 rename(원자적) — 다중 랭크 동시 쓰기 안전
+      - 캐시 128MB 초과 시 atime 오래된 순 삭제
+    training_use: 보상 식을 바꿀 때마다 재컴파일 비용을 캐시로 없애 학습 재시작을 빠르게
+  - id: cuda-graph-capture
+    new: false
+    name: 스텝 커널 묶음을 CUDA Graph로 녹화·재생, 바뀐 파라미터만 갱신
+    category: launch-sync
+    bottlenecks: [launch-overhead, python-overhead]
+    evidence:
+      - path: pyfr/backends/cuda/types.py
+        symbol: CUDAGraph.run
+    excerpt: |
+      for node, params in self.stale_kparams.items():
+          self.exc_graph.set_kernel_node_params(node, params)
+      self.exc_graph.launch(stream)
+    effect: null
+    pitfalls:
+      - dt 같은 스칼라 인자가 바뀌면 stale_kparams로 노드 파라미터만 교체(재녹화 X)
+      - MPI 요청은 그래프 안 이벤트 기록 노드로 의존성을 표현
+    training_use: 학습 스텝의 커널 수십 개를 한 번 녹화하고 dt·시드만 노드 파라미터로 바꿔 재생
+  - id: compensated-state-accumulation
+    new: true
+    name: 시간 적분 상태 갱신을 TwoSum 보상 합(하이·로 레지스터)으로
+    category: precision
+    bottlenecks: [numerical-drift]
+    evidence:
+      - path: pyfr/integrators/kernels/add_with_comp.mako
+        symbol: add_with_comp
+      - path: pyfr/backends/base/makoutil.py
+        symbol: compadd, twosum, fasttwosum
+      - path: pyfr/integrators/explicit/steppers.py
+        symbol: TVDRK3Stepper.step (comp_accum)
+    excerpt: |
+      def twosum(context, a, b, s, e):
+          return (f'{s} = {a} + {b};\n'
+                  f'{e} = ({a} - ({s} - ({s} - {a}))) + ({b} - ({s} - {a}));')
+      # 생성 코드는 '#pragma pyfr fp-precise' 블록으로 감싸 재결합 최적화 차단
+    effect: null
+    pitfalls:
+      - --fmad=true·fast-math가 TwoSum을 망가뜨리므로 fp-precise 영역 표시 필수
+      - 보상 항 레지스터만큼 메모리·대역폭 증가
+    training_use: FP32 GPU 시뮬에서 긴 에피소드 동안 위치·시간 누적 오차를 보상 합으로 줄여 FP64 없이 버틴다
+  - id: pi-step-controller-learned-dtmax
+    new: true
+    name: PI 오차 제어 + 거부 이력으로 안정 dt 상한을 학습(탐침·후퇴)
+    category: convergence-control
+    bottlenecks: [iteration-count, wallclock-eval-cost]
+    evidence:
+      - path: pyfr/integrators/explicit/controllers.py
+        symbol: ExplicitPIController.advance_to
+      - path: pyfr/integrators/controllers.py
+        symbol: _update_dtlim
+    excerpt: |
+      fac = err**-expa * self._errprev**expb
+      fac = min(maxf, max(minf, saff*fac))
+      ...
+      if accepted: self._nstable += 1; if self._nstable >= confirm: self._dtlim *= probe
+      else: self._dtlim = self._dtmax_backoff*dt
+    effect: null
+    pitfalls:
+      - 오차 추정 시 run_kernels(wait=True)와 MPI Allreduce로 호스트 동기화가 매 스텝 발생
+    training_use: 적응 스텝 시뮬에서 반복 거부를 줄이려 안정 한계를 온라인으로 추정한다
+  - id: locality-renumbering
+    new: true
+    name: 요소를 Morton 순서 등으로 재번호해 메모리 지역성 확보, 기존보다 margin 이상 좋을 때만 채택
+    category: memory-layout
+    bottlenecks: [uncoalesced-access, memory-bandwidth]
+    evidence:
+      - path: pyfr/partitioners/renumber.py
+        symbol: ElementRenumberer._morton_order
+    excerpt: |
+      def __init__(self, codec, grpsz=32, linesz=16, blksz=256, margin=0.05):
+          # Fraction by which a new ordering must beat the native ordering
+    effect: null
+    pitfalls: []
+    training_use: 여러 개체가 이웃을 참조하는 다중 에이전트·격자 시뮬은 공간 순서로 정렬해 coalescing을 높인다
+  - id: compile-time-dims
+    new: false
+    name: 차원·변수 수·정밀도를 템플릿 상수로 박아 완전 언롤
+    category: registers-occupancy
+    bottlenecks: [register-pressure]
+    evidence:
+      - path: pyfr/backends/base/makoutil.py
+        symbol: array, dot
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 관측 차원·에이전트 수를 상수로 넣어 루프를 풀고 레지스터에 상주
+  - id: polyfit-approx-function
+    new: true
+    name: 비싼 함수를 구간 다항식 근사로 코드 생성
+    category: precision
+    bottlenecks: [fp64-throughput]
+    evidence:
+      - path: pyfr/backends/base/makoutil.py
+        symbol: polyfit
+    excerpt: |
+      coeffs = np.polynomial.polynomial.polyfit(x, y, n)
+      pfexpr = f' + {var}*('.join(str(c) for c in coeffs) + ')'*n
+    effect: null
+    pitfalls:
+      - 구간 밖 입력에서 오차 폭증, 구간 보장 필요
+    training_use: 대기 밀도·추력 곡선 같은 1차원 함수를 Horner 다항식으로 박아 표 조회·초월함수 대체
+verification:
+  - kind: other
+    path: (별도 저장소 PyFR-Test-Cases)
+    desc: 저장소 안 테스트는 얇고 예제 케이스는 별도 저장소로 관리(seed 메모)
+benchmark_method:
+  - GiMMiK 후보 커널을 같은 크기 무작위 입력으로 nbench회 실행해 최소 시간 선택, 결과 버퍼는 저장 후 복원
+  - backend.annotate=true 시 NVTX 구간 표시로 Nsight 분석
+anti_patterns: []
+notes:
+  - "추정: 공개 성능 수치는 논문(Gordon Bell 후보 등)에 있고 저장소 안에는 없음"
+  - ftz=true, fmad=true가 기본 NVRTC 플래그 — 결과 비트 재현이 필요하면 cflags로 바꿔야 함

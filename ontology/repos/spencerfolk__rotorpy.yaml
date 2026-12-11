@@ -1,0 +1,144 @@
+repo: spencerfolk/rotorpy
+url: https://github.com/spencerfolk/rotorpy
+commit: 40b09697a6a1596d404a67f459941d46a39eedd3
+analyzed: 2026-12-12
+domains: [drone, rl-env, flight-dynamics, robotics]
+relevance: core
+summary: 공력 효과(유도 항력·플래핑·H-force)를 넣은 멀티로터 시뮬레이터. 순차판(scipy solve_ivp)과 PyTorch 배치판(BatchedMultirotor, torchdiffeq)이 같은 API로 공존하고, SB3 VecEnv 형태의 강화학습 환경을 제공한다.
+speed_claims:
+  - quote: "For simulations of >1000 drones, we have observed speedups of 25x purely on CPU compared to simulating all drones sequentially."
+    source: README.md
+    hardware: unknown (CPU)
+    precision: fp64
+    scale: ">1000 drones"
+    step_definition: "sim_dt=0.01 s 한 스텝 = 궤적 갱신 + SE3 제어 + odeint(dopri5) 적분 + IMU"
+    value: 25
+    unit: x (순차 대비 배수)
+    normalized: null
+    caveats:
+      - 절대 처리량(steps/s) 미공개, 상대 배수만
+      - 측정 스크립트 examples/benchmark_batched_simulation.py 는 모든 드론이 같은 궤적이라 동시에 끝남(주석이 실제 조건에선 더 나빠진다고 명시)
+techniques:
+  - id: vmap-batching
+    new: false
+    name: 개체 축 배치 텐서로 다수 드론 동시 적분
+    category: vectorization
+    bottlenecks: [python-overhead]
+    evidence:
+      - path: rotorpy/vehicles/multirotor.py
+        symbol: BatchedMultirotor._s_dot_fn
+      - path: rotorpy/vehicles/multirotor.py
+        symbol: BatchedMultirotorParams
+    excerpt: |
+      R = roma.unitquat_to_rotmat(state['q'][idxs]).double()
+      rotor_accel = (1 / self.params.tau_m[idxs]) * (cmd_rotor_speeds - rotor_speeds)
+      M_force = -torch.einsum('bijk, bik->bj', self.params.rotor_geometry_hat_maps[idxs], T + H)
+    effect: {claim: "CPU에서 >1000대일 때 순차 대비 25배", source: README.md, conditions: "모든 드론 같은 궤적, dopri5"}
+    pitfalls:
+      - vmap 이 아니라 손으로 배치 축을 단 별도 클래스라 순차판과 코드가 이중화됨(동치 테스트로 보완)
+      - 드론별 파라미터를 리스트 컴프리헨션으로 텐서화(초기화 비용, 일회성)
+    training_use: 학습 환경을 드론 1대 루프 대신 (N,·) 텐서 연산으로 구성해 VecEnv 전체를 한 번의 텐서 호출로 진행
+  - id: per-entity-early-exit
+    new: false
+    name: 끝난 드론은 인덱스 부분집합에서 빼고 남은 드론만 적분
+    category: divergence
+    bottlenecks: [tail-latency, algorithmic-complexity]
+    evidence:
+      - path: rotorpy/simulate.py
+        symbol: simulate_batch
+      - path: rotorpy/vehicles/multirotor.py
+        symbol: BatchedMultirotor.step
+    excerpt: |
+      running_idxs = np.nonzero(np.logical_not(done))[0]
+      state.append(vehicles.step(state[-1], control[-1], t_step, idxs=running_idxs.flatten()))
+    effect: null
+    pitfalls:
+      - np.nonzero + 팬시 인덱싱(gather/scatter)이 매 스텝 일어나 GPU에선 호스트 동기화 유발
+      - 끝난 드론 기록은 NaN 으로 채움
+    training_use: 비동기 종료 에피소드 묶음에서 죽은 개체 계산 제외(단, GPU 학습이면 마스크 방식이 더 나음)
+  - id: fixed-step-integration
+    new: false
+    name: 학습 환경은 고정 스텝 RK4, 데이터용은 적응형 dopri5
+    category: divergence
+    bottlenecks: [tail-latency, iteration-count]
+    evidence:
+      - path: rotorpy/learning/quadrotor_environments.py
+        symbol: QuadrotorEnv.__init__ (integrator="rk4")
+      - path: examples/benchmark_batched_simulation.py
+        symbol: main (# 'rk4' for fixed step size (faster))
+    excerpt: |
+      self.quadrotors = BatchedMultirotor(..., integrator="rk4")
+    effect: null
+    pitfalls:
+      - BatchedMultirotor 기본값은 dopri5(적응형) — 배치 전체가 가장 뻣뻣한 드론의 스텝 크기를 따라감(추정)
+    training_use: RL 환경에서는 적응형 적분기 대신 고정 dt RK4로 스텝 비용을 일정하게
+  - id: device-resident-static-geometry
+    new: true
+    name: 정적 장애물 기하를 한 번 텐서화해 장치에 상주, 매 스텝 충돌 검사를 장치에서
+    category: memory-layout
+    bottlenecks: [pcie-transfer, host-sync]
+    evidence:
+      - path: rotorpy/simulate.py
+        symbol: world_collision_tensors / simulate_batch
+    excerpt: |
+      # Precompute the collision geometry on the vehicle's device so the per-step
+      # check never round-trips the state to numpy.
+      collision_tensors = world_collision_tensors(world, initial_states['x'].device, initial_states['x'].dtype)
+    effect: null
+    pitfalls:
+      - 같은 루프의 done 판정은 여전히 numpy 로 내려와 동기화가 남음
+    training_use: 장애물·맵 같은 불변 데이터는 리셋/초기화 때 GPU 텐서로 만들어 두고 스텝 루프에선 읽기만
+  - id: reference-parity-test
+    new: false
+    name: 배치판과 순차판의 궤적·제어·다음 상태 원소별 대조
+    category: verification
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: tests/test_batched_sims.py
+        symbol: test_batched_operators
+    excerpt: |
+      assert np.all(np.abs(batch_next_state[key][j].cpu().numpy() - seq_next_state[key]) < 5e-2)
+    effect: null
+    pitfalls:
+      - 허용오차가 5e-2(로터 속도 1) 로 느슨함. 적분기 자체가 다름(solve_ivp RK45 대 torchdiffeq)
+    training_use: 배치/GPU 포팅 환경은 원본 단일 환경과 같은 입력에서 한 스텝 결과를 대조하는 테스트를 둔다
+  - id: process-pool-episode-parallel
+    new: true
+    name: 독립 시뮬레이션을 multiprocessing.Pool 로 코어마다 분산(+ torch 스레드 1개)
+    category: cpu-parallel
+    bottlenecks: [python-overhead]
+    evidence:
+      - path: examples/parallel_data_collection.py
+        symbol: generate_data
+      - path: examples/benchmark_batched_simulation.py
+        symbol: main (torch.set_num_threads(1))
+    excerpt: |
+      num_cores = min(multiprocessing.cpu_count(), 40)
+      pool = multiprocessing.Pool(num_cores)
+    effect: null
+    pitfalls:
+      - 주석 - 배치판에서 set_num_threads(1) 을 하면 5000대 이상 배치는 단일 프로세스에서 느려짐(멀티프로세싱과 병행할 때만 필요)
+    training_use: CPU 시뮬 기반 데이터 수집은 프로세스 단위 병렬 + 프로세스당 BLAS/torch 스레드 1개로 과다 구독 방지
+verification:
+  - kind: reference-parity
+    path: tests/test_batched_sims.py
+    desc: BatchedMinSnap/BatchedSE3Control/BatchedMultirotor 를 순차 클래스와 제어 추상화 7종에 대해 원소별 비교
+  - kind: unit
+    path: .github/workflows/testing_workflow.yml
+    desc: pytest CI
+benchmark_method:
+  - examples/benchmark_batched_simulation.py - 배치 크기 2~20000 스윕, total_frames(종료 스텝 합)/벽시계로 FPS, ru_maxrss 로 메모리, CPU와 GPU 각각
+anti_patterns:
+  - desc: 배치판 전체가 FP64(.double()) — 소비자 GPU에서 FP64 처리량 손해(추정), 상태·파라미터 모두 double 강제
+    evidence: rotorpy/vehicles/multirotor.py BatchedMultirotorParams, examples/benchmark_batched_simulation.py get_batch_initial_states
+  - desc: GPU 벤치마크에서 torch.cuda.synchronize 없이 time.time() 측정(단, 루프 내 numpy 변환이 사실상 동기화를 강제)
+    evidence: examples/benchmark_batched_simulation.py main
+  - desc: 매 스텝 numpy↔torch 왕복(행동 torch.from_numpy, done/종료 판정 numpy, 환경별 파이썬 for 루프로 info·reset_idx)
+    evidence: rotorpy/learning/quadrotor_environments.py QuadrotorEnv.step, rotorpy/simulate.py simulate_batch
+  - desc: IMU용 statedot 을 스텝 뒤에 다시 계산(동역학을 스텝당 한 번 더 평가)
+    evidence: rotorpy/simulate.py simulate_batch (vehicles.statedot 호출)
+  - desc: 순차판은 scipy solve_ivp(RK45 적응형) 를 드론 1대·1스텝마다 호출 — 파이썬 콜백 오버헤드 큼
+    evidence: rotorpy/vehicles/multirotor.py Multirotor.step
+notes:
+  - 추정 - 25배는 CPU 배치의 파이썬 오버헤드 상쇄 효과이며 GPU 이득은 FP64·호스트 동기화로 제한될 것
+  - 공력 모델은 상세하므로 정확도 기준(참조 구현)으로 쓰기 좋음

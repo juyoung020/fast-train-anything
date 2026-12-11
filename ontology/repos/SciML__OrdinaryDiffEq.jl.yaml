@@ -1,0 +1,128 @@
+repo: SciML/OrdinaryDiffEq.jl
+url: https://github.com/SciML/OrdinaryDiffEq.jl
+commit: fff26e8ae9f8e659f7bd40fe3898d585eac84afb
+analyzed: 2026-12-12
+domains: [ode-dae, sciml-pinn]
+relevance: core
+summary: Julia ODE/DAE 솔버 모음(수십 개 하위 패키지). 강성 자동 감지로 양해/음해 솔버를 전환하는 기본 알고리즘, Jacobian·W 행렬 재사용 휴리스틱, PI/PID 스텝 제어, SIMD로 RK 단계 두 개를 묶는 SIMDRK, PR마다 AirspeedVelocity 벤치를 돌린다.
+speed_claims: []
+techniques:
+  - id: auto-stiffness-switching
+    new: true
+    name: 고유값 추정으로 강성 감지해 양해↔음해 솔버 자동 전환(연속 횟수 히스테리시스)
+    category: algo-selection
+    bottlenecks: [iteration-count, algorithmic-complexity]
+    evidence:
+      - path: lib/OrdinaryDiffEqDefault/src/default_alg.jl
+        symbol: is_stiff, default_autoswitch, stiffchoice, nonstiffchoice
+    excerpt: |
+      stiffness = abs(eigen_est * dt / STABILITY_SIZES[nonstiffchoice(reltol)])
+      bool = !(stiffness <= os * tol)   # NaN이면 강성으로 간주
+      # stiffchoice: len>500 → KrylovFBDF, len>50 → FBDF, 작은 계·저허용오차 → Rodas5P, 그 외 Rosenbrock23
+    effect: null
+    pitfalls:
+      - 비매끄러운 RHS는 고유값 추정이 0/0 NaN — NaN-safe 비교로 강성 쪽으로 보냄
+      - 연속 판정 횟수로 전환해 진동(왕복 전환) 방지
+    training_use: 시뮬 상태가 접촉·고강성 구간에 들어갈 때만 음해 적분으로 바꿔 평균 스텝 비용을 낮춘다
+  - id: jacobian-reuse-heuristic
+    new: true
+    name: Jacobian·W 행렬 재계산을 γdt 변화율·수렴 실패·나이로만 결정
+    category: linear-algebra
+    bottlenecks: [algorithmic-complexity, wallclock-eval-cost]
+    evidence:
+      - path: lib/OrdinaryDiffEqDifferentiation/src/derivative_utils.jl
+        symbol: do_newJW, _rosenbrock_jac_reuse_decision_alg
+    excerpt: |
+      smallstepchange = abs(iγdt / W_iγdt - 1) <= get_new_W_γdt_cutoff(nlsolver)
+      jbad = nlsolver.status === TryAgain && smallstepchange
+      wbad = (!smallstepchange) || (isfs && errorfail) || nlsolver.status === Divergence
+      # Rosenbrock: |dtgamma/last_dtgamma - 1| > jac_reuse_gamma_tol(0.03) 또는 max_jac_age 초과 시 재계산
+    effect: null
+    pitfalls:
+      - 선형 계는 J 불변이라 W만 O(n²) 재이동, 비적응 모드는 매 스텝 재분해
+      - DAE는 dF/du, dF/d(du) 분리로 cj 바뀌어도 J 재계산 없이 W만
+    training_use: 음해 적분 시뮬에서 매 스텝 Jacobian 분해를 피하고 dt 변화가 클 때만 재분해
+  - id: pi-step-controller
+    new: true
+    name: PI/PID 스텝 크기 제어(직전 오차 기억, 차수로 지수 스케일)
+    category: convergence-control
+    bottlenecks: [iteration-count]
+    evidence:
+      - path: lib/OrdinaryDiffEqCore/src/integrators/controllers.jl
+        symbol: PIController, PIDController, stepsize_controller!
+    excerpt: null
+    effect: null
+    pitfalls:
+      - 솔버별 beta1/beta2 기본값이 다르므로(DEFAULTBETA1S) 솔버 교체 시 같이 바꿔야
+    training_use: 적응 적분 시뮬에서 거부 스텝을 줄여 롤아웃 꼬리 지연을 줄인다
+  - id: simd-stage-pairing
+    new: true
+    name: 서로 독립인 RK 단계 두 개를 SIMD 벡터 하나로 묶어 RHS 동시 평가
+    category: vectorization
+    bottlenecks: [algorithmic-complexity]
+    evidence:
+      - path: lib/OrdinaryDiffEqSIMDRK/src/perform_step.jl
+        symbol: perform_step!(MER5v2ConstantCache), (f::ODEFunction)(v::AbstractArray{<:AbstractSIMD})
+    excerpt: |
+      using VectorizationBase, SLEEFPirates
+      # c_$(x)_$(x+1) = Vec(c_$(x), c_$(x+1)); k_$(x)_$(x+1) = f(uprev + dt*(...), p, t + c*dt)
+    effect: null
+    pitfalls:
+      - RHS가 SIMD 원소형을 받도록 일반화돼야 함(타입 해적질로 ODEFunction 호출 확장)
+      - 단계 의존성이 쌍 단위로 독립인 전용 테이블(MER5v2·MER6v2·RK6v4)이 필요
+    training_use: 작은 상태 시뮬에서 RK 단계 병렬성을 SIMD 레인으로 써 개체당 지연을 줄인다
+  - id: fsal-reuse
+    new: true
+    name: FSAL(마지막 단계 f를 다음 스텝 첫 단계로 재사용)
+    category: algo-selection
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: lib/OrdinaryDiffEqSIMDRK/src/perform_step.jl
+        symbol: initialize! (fsalfirst, fsallast)
+    excerpt: |
+      integrator.fsalfirst = integrator.f(integrator.uprev, integrator.p, integrator.t) # Pre-start fsal
+    effect: null
+    pitfalls: []
+    training_use: Tsit5/DP5 류 적분기로 스텝당 RHS 호출 1회 절약
+  - id: fused-broadcast-muladd
+    new: true
+    name: "@muladd + @.. 융합 브로드캐스트로 단계 갱신 한 루프·FMA"
+    category: precision
+    bottlenecks: [memory-roundtrip]
+    evidence:
+      - path: lib/OrdinaryDiffEqTsit5/src/tsit_perform_step.jl
+        symbol: _ode_addsteps!
+    excerpt: |
+      @.. broadcast = false tmp = uprev + dt * (a41 * k1 + a42 * k2 + a43 * k3)
+    effect: null
+    pitfalls: []
+    training_use: 상태 갱신을 임시 배열 없이 한 루프로 융합
+  - id: ci-perf-gate
+    new: false
+    name: PR마다 AirspeedVelocity로 벤치 비교 요약
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: .github/workflows/benchmark.yml
+        symbol: AirspeedVelocity.jl action
+      - path: benchmark/benchmarks.jl
+        symbol: SUITE
+    excerpt: null
+    effect: null
+    pitfalls:
+      - ubuntu-latest 공용 러너라 잡음이 큼(고정 HW 아님)
+    training_use: 시뮬·학습 스텝 벤치 묶음을 PR마다 기준 커밋과 비교
+verification:
+  - kind: unit
+    path: lib/*/test
+    desc: 하위 패키지별 테스트, DiffEqDevTools로 수렴 차수 검사
+  - kind: convergence-order
+    path: lib/DiffEqDevTools/src/benchmark.jl
+    desc: 작업-정밀도(work-precision) 다이어그램 도구
+benchmark_method:
+  - BenchmarkTools SUITE(Lotka-Volterra·Pleiades 등 비강성/강성 문제) + PR별 AirspeedVelocity 비교(Julia 1·lts 매트릭스)
+anti_patterns:
+  - desc: 강성 판정이 NaN일 때 비교식이 false가 돼 양해 솔버에 갇히던 문제(주석으로 남은 수정)
+    evidence: lib/OrdinaryDiffEqDefault/src/default_alg.jl
+notes:
+  - 추정: 공식 속도 수치는 SciMLBenchmarks 별도 저장소에 있음

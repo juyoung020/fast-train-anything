@@ -1,0 +1,111 @@
+repo: jbussemaker/adsg-core
+url: https://github.com/jbussemaker/adsg-core
+commit: c8e01c2782c7f5cba8c622432f56c6019bab7474
+analyzed: 2026-12-12
+domains: [aircraft-design, math-optimization, black-box-optimization]
+relevance: partial
+summary: 계층적·혼합 이산 시스템 아키텍처 설계공간을 그래프(DSG)로 모델링하고 최적화 문제(설계벡터)로 인코딩하는 DLR 라이브러리. 인코더 자동 선택·numba·디스크 캐시로 인코딩 비용을 줄인다.
+speed_claims: []
+techniques:
+  - id: encoder-auto-selection-timeboxed
+    new: true
+    name: 후보 인코딩을 시간 상한 안에서 시험해 최적 인코더 자동 선택
+    category: algo-selection
+    bottlenecks: [algorithmic-complexity, wallclock-eval-cost]
+    evidence:
+      - path: adsg_core/optimization/assign_enc/selector.py
+        symbol: EncoderSelector._get_best_assignment_manager
+      - path: adsg_core/optimization/assign_enc/time_limiter.py
+        symbol: run_timeout
+    excerpt: |
+      encoding_timeout = .25  # sec
+      n_mat_max_eager = 1e3
+      assignment_manager = run_timeout(self.encoding_timeout, _instantiate_manager, encoder)
+      except (TimeoutError, MemoryError): continue
+      if imputation_ratio == 1. and distance_correlation >= .95: break
+    effect: null
+    pitfalls:
+      - "스레드에 PyThreadState_SetAsyncExc로 KeyboardInterrupt를 주입해 죽이는 방식이라 C 확장 안에서는 즉시 멈추지 않는다"
+      - gevent 몽키패치 환경과 비호환(코드가 명시적으로 RuntimeError)
+    training_use: 관측·행동 인코딩 후보(이산 행동 분해, 계층 행동)를 짧은 시간 상한 안에서 imputation 비율·정보 지수로 채점해 자동 선택하는 식으로 RL 설계 선택 비용을 줄인다.
+  - id: imputation-ratio-encoding-metric
+    new: true
+    name: 설계벡터 낭비율(imputation ratio)·거리 상관으로 인코딩 품질 채점
+    category: problem-structure
+    bottlenecks: [sample-efficiency, iteration-count]
+    evidence:
+      - path: adsg_core/optimization/assign_enc/selector.py
+        symbol: EncoderSelector._get_imp_ratio
+      - path: adsg_core/optimization/assign_enc/encoding.py
+        symbol: Encoder.with_early_detect_high_imp_ratio
+    effect: null
+    pitfalls:
+      - imputation 비율이 커지면 최적화기가 같은 아키텍처를 중복 평가해 평가 예산을 낭비한다(그래서 조기 감지 예외 DetectedHighImpRatio로 후보를 빨리 버림)
+    training_use: 계층/조건부 행동공간에서 무효 행동 비율(=imputation ratio)을 지표로 두고 낮은 인코딩을 골라 샘플 효율을 높인다.
+  - id: numba-jit-enumeration
+    new: true
+    name: 조합 열거·검증 루프를 numba njit(parallel)로 컴파일하고 사전 워밍업
+    category: jit-compilation
+    bottlenecks: [python-overhead, recompilation]
+    evidence:
+      - path: adsg_core/optimization/assign_enc/matrix.py
+        symbol: _branch_matrices
+      - path: adsg_core/optimization/assign_enc/selector.py
+        symbol: EncoderSelector.initialize_numba
+    excerpt: |
+      @numba.njit(parallel=True)
+      def _branch_matrices(i_src, current_matrix, ...):
+      def initialize_numba(self):
+          """Run a simple encoding problem so that numba functions are JIT compiled
+          and compilation time doesn't influence selection timeouts"""
+    effect: null
+    pitfalls:
+      - JIT 컴파일 시간이 시간 상한(0.25 s)을 잡아먹지 않게 작은 문제로 먼저 한 번 돌려 컴파일한다
+    training_use: 시간 상한으로 판정하는 자동 선택·벤치마크 앞에는 반드시 JIT 워밍업을 둔다.
+  - id: persistent-disk-result-cache
+    new: true
+    name: 입력 설정 해시 키로 비싼 중간 결과를 디스크(pickle)에 캐시, 버전 문자열로 무효화
+    category: data-pipeline
+    bottlenecks: [wallclock-eval-cost, developer-time]
+    evidence:
+      - path: adsg_core/optimization/assign_enc/matrix.py
+        symbol: MatrixGenSettings.get_cache_key
+      - path: adsg_core/optimization/assign_enc/cache.py
+        symbol: get_cache_path
+      - path: adsg_core/func_cache.py
+        symbol: cached_function
+    excerpt: |
+      cache_version = '2'  # Increment this if all existing caches should be invalidated
+      return hashlib.md5(cache_str.encode('utf-8')).hexdigest()
+    effect: null
+    pitfalls:
+      - "Python hash()는 세션마다 무작위라 pickle+md5로 세션 간 고정 키를 만든다(더 느려서 lru_cache를 위에 한 겹 더 씌움)"
+    training_use: 환경 전처리(테이블·인코딩·메시) 결과를 설정 해시로 디스크 캐시해 재시작마다 다시 만들지 않는다.
+  - id: fast-vs-complete-analyzer
+    new: true
+    name: 정확한 분석기와 빠른 근사 분석기 두 가지(크기에 따라 선택)
+    category: algo-selection
+    bottlenecks: [algorithmic-complexity]
+    evidence:
+      - path: adsg_core/optimization/hierarchy/fast.py
+        symbol: FastHierarchyAnalyzer
+      - path: adsg_core/optimization/hierarchy/complete.py
+        symbol: SelChoiceEncHierarchyAnalyzer
+    excerpt: |
+      Hierarchy analyzer that ignores most of the choice interactions and thereby
+      cannot provide some information, however should work quickly for any design space size.
+      # Cartesian product as upper bound
+    effect: null
+    pitfalls:
+      - 빠른 판은 조합 수를 데카르트 곱 상한으로만 주고 일부 정보를 못 준다
+    training_use: 환경 분석(유효 행동 수 계산 등)도 작은 문제는 정확판, 큰 문제는 상한 근사판으로 나눈다.
+verification:
+  - kind: unit
+    path: adsg_core/tests
+    desc: pytest 단위 테스트, GitHub Actions에서 ubuntu/windows × py3.10/3.12, 느린 테스트는 tests_slow.yml로 분리
+benchmark_method: []
+anti_patterns:
+  - desc: 시간 상한 기반 선택에서 JIT 컴파일 시간이 섞이면 결과가 첫 실행에 좌우됨(저장소는 initialize_numba로 회피)
+    evidence: adsg_core/optimization/assign_enc/selector.py
+notes:
+  - 학습 고속화와 직접 관련은 적고, 혼합 이산 설계공간 최적화(SBArchOpt와 연동)의 문제 인코딩 기법이 핵심.

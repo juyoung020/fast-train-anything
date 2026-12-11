@@ -1,0 +1,80 @@
+repo: sandialabs/sdynpy
+url: https://github.com/sandialabs/sdynpy
+commit: 6239a0a541380df4074d2b715bf8a33516d6e1ce
+analyzed: 2026-12-12
+domains: [fem-structures, system-identification, reduced-order-model]
+relevance: partial
+summary: 구조 동역학(모달 시험·FRF·유한요소 축소) 파이썬 라이브러리. 성능 기법은 모달 축소(Guyan·Craig-Bampton·모드 절단), 부분 고유해, 주파수 축 배치 einsum/solve 정도.
+speed_claims: []
+techniques:
+  - id: modal-substructure-reduction
+    new: true
+    name: Guyan·Craig-Bampton·모드 절단으로 자유도 축소
+    category: model-reduction
+    bottlenecks: [algorithmic-complexity, memory-capacity]
+    evidence:
+      - path: src/sdynpy/core/sdynpy_system.py
+        symbol: System.reduce_guyan
+      - path: src/sdynpy/core/sdynpy_system.py
+        symbol: System.reduce_craig_bampton
+    excerpt: |
+      T_guyan = np.concatenate((I_a, -np.linalg.solve(K_dd, K_da)), axis=0)
+      lam, Phi_ii = eigh(K_ii, M_ii, subset_by_index=[0, int(num_fixed_base_modes) - 1])
+    effect: null
+    pitfalls:
+      - "Guyan 은 정적 축소라 고주파 동특성 손실. Craig-Bampton 은 고정경계 모드 수가 정확도를 정함"
+    training_use: 유연체·구조 시뮬을 RL 환경에 넣을 때 경계 자유도+몇 개 내부 모드만 남긴 축소 모델로 스텝 비용을 줄인다.
+  - id: partial-eigensolve-subset
+    new: true
+    name: 필요한 모드만 부분 고유해(subset_by_index/value)
+    category: linear-algebra
+    bottlenecks: [algorithmic-complexity]
+    evidence:
+      - path: src/sdynpy/core/sdynpy_system.py
+        symbol: "System.eigensolution (eigh(..., subset_by_index, subset_by_value))"
+    excerpt: |
+      lam, phi = eigh(self.K, self.M, subset_by_index=num_modes, subset_by_value=maximum_frequency)
+    effect: null
+    pitfalls: []
+    training_use: 최대 주파수 이하 모드만 구해 모달 좌표 시뮬의 사전 계산을 줄인다.
+  - id: batched-frequency-linear-solve
+    new: true
+    name: 주파수 축 전체를 einsum 교차스펙트럼 + 배치 np.linalg.solve 한 번
+    category: vectorization
+    bottlenecks: [python-overhead]
+    evidence:
+      - path: src/sdynpy/signal_processing/sdynpy_frf.py
+        symbol: timedata2frf
+      - path: src/sdynpy/core/sdynpy_shape.py
+        symbol: "ShapeArray.compute_frf (einsum 'mo,mi,fm->oif')"
+    excerpt: |
+      Gxf = np.einsum('...iaf,...jaf->...fij', response_ffts, np.conj(reference_ffts))
+      Gff = np.einsum('...iaf,...jaf->...fij', reference_ffts, np.conj(reference_ffts))
+      H = np.moveaxis(np.linalg.solve(np.moveaxis(Gff, -2, -1), np.moveaxis(Gxf, -2, -1)), -2, -1)
+    effect: null
+    pitfalls:
+      - "주파수×채널 텐서가 커지면 메모리 급증"
+    training_use: 시스템 식별용 데이터 처리에서 주파수 루프 대신 배치 solve 로 파이썬 루프를 없앤다.
+  - id: linear-state-space-exact-sim
+    new: true
+    name: 선형 구조계를 상태공간으로 바꿔 lsim(이산 정확해)로 적분
+    category: algo-selection
+    bottlenecks: [iteration-count]
+    evidence:
+      - path: src/sdynpy/core/sdynpy_system.py
+        symbol: System.time_integrate
+    excerpt: |
+      A, B, C, D = self.to_state_space(responses, references, False, extra_outputs=extra_outputs)
+      times_out, time_response, x_out = lsim(StateSpace(A, B, C, D), forces.T, times, initial_state)
+    effect: null
+    pitfalls:
+      - "입력은 표본 사이 선형 보간으로 가정 — 과소표본이면 integration_oversample 보다 처음부터 오버샘플된 하중 권장(docstring)"
+    training_use: 선형(또는 선형화) 동역학은 상태천이행렬로 고정 dt 정확 적분해 ODE 적분기 반복을 없앤다.
+verification:
+  - kind: unit
+    path: tests/
+    desc: pytest 단위 테스트
+benchmark_method: []
+anti_patterns: []
+notes:
+  - "GPU·JIT·병렬 없음. 수치 고속화 재료로서 가치는 모델 축소 아이디어에 한정"

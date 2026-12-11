@@ -1,0 +1,102 @@
+repo: jjshoots/PyFlyt
+url: https://github.com/jjshoots/PyFlyt
+commit: 0b99e281aeb12a0ac070c1db89335f6ba06d65a6
+analyzed: 2026-12-12
+domains: [drone, rl-env, flight-dynamics]
+relevance: partial
+summary: PyBullet(CPU) 위에 쿼드로터·고정익·로켓 UAV와 Gymnasium/PettingZoo 환경을 얹은 RL용 시뮬레이터. 기체별 파이썬 루프 구조이며 핫 수식 일부만 numba njit, 다중 기체 교전 판정은 n×n 브로드캐스트로 계산한다.
+speed_claims: []
+techniques:
+  - id: multirate-integer-decimation
+    new: true
+    name: 물리 주기를 제어·카메라 주기의 정수배로 강제하고 나머지 스텝은 건너뜀
+    category: training-loop
+    bottlenecks: [python-overhead, wallclock-eval-cost]
+    evidence:
+      - path: PyFlyt/core/aviary.py
+        symbol: Aviary.reset (updates_per_step, all_ratios 검사)
+      - path: PyFlyt/core/drones/quadx.py
+        symbol: QuadX.update_control (physics_step % physics_control_ratio), update_last (physics_camera_ratio)
+    excerpt: |
+      all_control_hz = [int(1.0 / drone.control_period) for drone in self.drones]
+      self.updates_per_step = int(self.physics_hz / np.min(all_control_hz))
+      if physics_step % self.physics_control_ratio != 0:
+          return
+    effect: null
+    pitfalls:
+      - 비율이 정수가 아니면 assert/예외 — 설정 단계에서 막음
+      - 에이전트 한 스텝 = 가장 느린 제어기 한 주기
+    training_use: 정책 주기(예 30 Hz)와 물리 주기(240 Hz)를 정수 배로 묶어 env.step 한 번에 하위 물리 스텝을 몰아 돌리고 제어·렌더는 필요한 스텝에서만
+  - id: lazy-auxiliary-compute
+    new: false
+    name: 카메라 렌더·RTF 표시는 해당 주기·렌더 모드일 때만
+    category: kernel-structure
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: PyFlyt/core/drones/quadx.py
+        symbol: QuadX.update_last (use_camera and physics_step % physics_camera_ratio == 0)
+      - path: PyFlyt/core/aviary.py
+        symbol: Aviary.step (if self.render; "print RTF every 0.5 seconds, this actually adds considerable overhead")
+    excerpt: |
+      if self.use_camera and (physics_step % self.physics_camera_ratio == 0):
+    effect: null
+    pitfalls: []
+    training_use: 학습 중에는 렌더·디버그 출력 경로를 완전히 끄고, 관측에 필요한 센서만 그 주기로 계산
+  - id: numba-njit-hot-helpers
+    new: true
+    name: 작은 핫 수식(추력·토크, 회전행렬)만 numba njit 정적 함수로 분리
+    category: jit-compilation
+    bottlenecks: [python-overhead]
+    evidence:
+      - path: PyFlyt/core/utils/compile_helpers.py
+        symbol: jitter
+      - path: PyFlyt/core/abstractions/motors.py
+        symbol: Motors._jitted_compute_thrust_torque
+      - path: PyFlyt/pz_envs/fixedwing_envs/ma_fixedwing_base_env.py
+        symbol: MAFixedwingBaseEnv._jitted_compute_unit_rotation_forward
+    excerpt: |
+      def jitter(func, **kwargs):
+          return nb.njit(func, **kwargs)
+      @staticmethod
+      @jitter
+      def _jitted_compute_thrust_torque(rotation, throttle, max_rpm, ...):
+    effect: null
+    pitfalls:
+      - "[..., 0] 을 squeeze 대신 쓰는 등 numba 호환 문법 제약"
+      - 함수 바깥 루프(기체별 applyExternalForce 호출)는 여전히 파이썬이라 이득 제한(추정)
+    training_use: CPU 환경에서 순수 numpy 수식만 njit 으로 감싸 파이썬 오버헤드를 줄이는 최소 침습 방법
+  - id: pairwise-broadcast-interactions
+    new: true
+    name: 다중 에이전트 상호 판정(거리·각도·명중)을 [n,n] 브로드캐스트 한 번으로
+    category: vectorization
+    bottlenecks: [python-overhead, algorithmic-complexity]
+    evidence:
+      - path: PyFlyt/pz_envs/fixedwing_envs/ma_fixedwing_dogfight_env.py
+        symbol: MAFixedwingDogfightEnv._compute_combat_state
+    excerpt: |
+      separation = self.attitudes[None, :, -1, :] - self.attitudes[:, None, -1, :]
+      current_distances = np.linalg.norm(separation, axis=-1)
+      current_angles = np.arccos(np.sum(separation * forward_vecs[:, None, :], axis=-1) / current_distances)
+      current_hits = in_cone & in_range & chasing
+    effect: null
+    pitfalls:
+      - 대각선에 NaN(자기 자신과 거리 0) — 코드 주석이 하류 전파 경고
+    training_use: 공중전·군집 보상에서 에이전트 쌍 루프 대신 [n,n] 텐서로 조준 원뿔·사거리·추격 판정
+verification:
+  - kind: unit
+    path: tests/test_gym_envs.py
+    desc: 모든 Gymnasium 환경 생성·스텝 스모크 테스트(gymnasium env checker)
+  - kind: unit
+    path: tests/test_pz_envs.py
+    desc: PettingZoo 병렬 환경 API 테스트
+benchmark_method: []
+anti_patterns:
+  - desc: 240 Hz 물리 스텝마다 기체별 리스트 컴프리헨션 4번 + getContactPoints 결과를 파이썬 for 로 contact_array 에 기록
+    evidence: PyFlyt/core/aviary.py Aviary.step
+  - desc: 모터마다 applyExternalForce/applyExternalTorque 를 개별 호출(PyBullet API 왕복)
+    evidence: PyFlyt/core/abstractions/motors.py Motors.physics_update
+  - desc: 핫패스에 np.all 범위 assert 를 매 호출 실행
+    evidence: PyFlyt/core/abstractions/motors.py Motors.physics_update, lifting_surfaces.py LiftingSurfaces.physics_update
+notes:
+  - 처리량 수치 발표 없음. 추정 - 기체당 수천~수만 스텝/s 수준의 CPU 파이썬 루프 계열(gym-pybullet-drones 와 동류)
+  - physics_hz 기본 240 이며 바꾸면 PyBullet 물리 오류 경고

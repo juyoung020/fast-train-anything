@@ -1,0 +1,47 @@
+repo: nasa/Mirage.jl
+url: https://github.com/nasa/Mirage.jl
+commit: 0b812c44eb382e1d0659ccf133d08c7ce3637ae1
+analyzed: 2026-12-12
+domains: [visualization]
+relevance: none
+summary: Julia 용 OpenGL + Dear ImGui + GLFW 데스크톱 GUI 프레임워크(Canvas 식 2D/3D 그리기, Revise 실시간 수정). 시뮬 시각화용이며 학습 고속화와 무관.
+speed_claims: []
+techniques:
+  - id: recoverable-hot-reload-loop
+    new: true
+    name: 오류를 삼키고 프레임을 건너뛰는 실시간 수정 루프
+    category: training-loop
+    bottlenecks: [developer-time]
+    evidence:
+      - path: src/gui.jl
+        symbol: _invoke_frame!
+    excerpt: |
+      try
+          Base.invokelatest(frame!, app)
+      catch e
+          # 같은 오류는 한 번만 로그, 0.1 s 쉬고 다음 프레임
+          sleep(0.1)
+      end
+    effect: null
+    pitfalls:
+      - invokelatest 는 매 프레임 동적 디스패치 비용(추정, 작음)
+    training_use: 장시간 학습·시각화 루프에서 보상·관측 코드를 재시작 없이 고치는 핫 리로드 구조의 참고
+  - id: immediate-mesh-batching
+    new: true
+    name: 문자열 전체 글리프를 한 메시로 모아 1회 그리기
+    category: memory-layout
+    bottlenecks: [launch-overhead]
+    evidence:
+      - path: src/drawing.jl
+        symbol: get_immediate_mesh / update_mesh_vertices!
+    effect: null
+    pitfalls: []
+    training_use: 뷰어에서 개체 수천 개를 그릴 때 개체별 draw 대신 버퍼 하나로 모아 그리기
+verification:
+  - kind: unit
+    path: test/runtests.jl
+    desc: Julia 테스트 + CI
+benchmark_method: []
+anti_patterns: []
+notes:
+  - relevance none — GUI/렌더링 프레임워크. 핫 리로드 오류 복구 구조만 참고 가치

@@ -1,0 +1,3 @@
+harness/target/
+bench/
+work/evidence_cache.json

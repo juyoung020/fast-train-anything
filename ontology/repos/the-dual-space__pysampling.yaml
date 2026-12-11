@@ -1,0 +1,121 @@
+repo: the-dual-space/pysampling
+url: https://github.com/the-dual-space/pysampling
+commit: e509d965bc01fdca76443475c8c714e09ee55817
+analyzed: 2026-12-12
+domains: [surrogate-uq, black-box-optimization]
+relevance: partial
+summary: 실험계획(DoE)용 공간 채움 표본 생성기(Random, LHS-maximin, Halton, Sobol, Riesz 에너지)와 균일도 지표 모음, NumPy 순수 구현.
+speed_claims: []
+techniques:
+  - id: incremental-distance-update
+    new: true
+    name: 지역 탐색에서 바뀐 좌표만으로 거리 행렬 증분 갱신
+    category: problem-structure
+    bottlenecks: [algorithmic-complexity]
+    evidence:
+      - path: src/pysampling/algorithms/lhs.py
+        symbol: maximin_swap
+    excerpt: |
+      # Only coordinate j of a and b changes, so each squared distance
+      # updates from its cached value via that one coordinate (O(n)).
+      new_a = D2[a] + (vb - col) ** 2 - (va - col) ** 2
+      new_b = D2[b] + (va - col) ** 2 - (vb - col) ** 2
+      new_a[b] = new_b[a] = D2[a, b]  # the a-b distance is invariant
+    effect: {claim: "스왑 1회 O(n_points·n_dim) → O(n_points), 차원과 무관", source: src/pysampling/algorithms/lhs.py, conditions: "Morris-Mitchell 열 내 스왑"}
+    pitfalls: ["채택될 때만 캐시를 커밋해야 함(after<=before 일 때 D2 행·열 동시 갱신)"]
+    training_use: "보상·관측에 쌍거리(다중 에이전트 근접 등)가 있으면 움직인 개체의 행만 갱신하는 증분 방식으로 O(N²) 재계산을 피한다."
+  - id: fused-energy-gradient-single-pass
+    new: true
+    name: 제곱거리로 에너지와 기울기를 한 번에(sqrt 제거)
+    category: differentiation
+    bottlenecks: [algorithmic-complexity, memory-roundtrip]
+    evidence:
+      - path: src/pysampling/algorithms/riesz.py
+        symbol: riesz_energy_and_grad
+    excerpt: |
+      d2 = np.einsum("ijk,ijk->ij", diff, diff)  # (n, n) squared distances
+      np.fill_diagonal(d2, np.inf)
+      w = d2 ** (-s / 2.0 - 1.0)  # D2^(-s/2-1); diagonal -> 0
+      energy = 0.5 * np.sum(d2 ** (-s / 2.0))
+      grad = -s * np.einsum("ijk,ij->ik", diff, w)
+    effect: null
+    pitfalls: ["대각선을 inf 로 두면 음수 거듭제곱이 0 이 되어 자기쌍 마스크 분기가 없어짐 — 0 으로 두면 inf 폭발"]
+    training_use: "손으로 미분 가능한 목적은 목적값과 기울기를 공유 중간값(제곱거리)으로 한 번에 계산해 두 번 순회를 없앤다."
+  - id: prefix-scan-vectorization
+    new: true
+    name: 순차 재귀를 누적 XOR(scan) 한 번으로 벡터화
+    category: vectorization
+    bottlenecks: [python-overhead]
+    evidence:
+      - path: src/pysampling/algorithms/sobol.py
+        symbol: SobolSampling._sample
+    excerpt: |
+      # _X[i, j] = _X[i-1, j] ^ V[C[i-1]] is a cumulative XOR down the
+      # column ... XOR-accumulate the per-step generators in one vectorized pass
+      _X[1:, j] = np.bitwise_xor.accumulate(V[C[: n_sequence - 1]])
+    effect: null
+    pitfalls: ["highest_bit 는 여전히 파이썬 루프(점마다) — 남은 병목 추정"]
+    training_use: "결합법칙이 성립하는 순차 갱신(할인 누적 보상, GAE 의 일부)은 accumulate/associative_scan 으로 바꾼다."
+  - id: memoize-static-data-load
+    new: true
+    name: 정적 패키지 데이터 파싱을 메모이즈
+    category: data-pipeline
+    bottlenecks: [serialization]
+    evidence:
+      - path: src/pysampling/algorithms/sobol.py
+        symbol: parse_file
+    excerpt: |
+      @cache
+      def parse_file(path_to_file):
+          # The direction-number tables are static package data, so parsing the same
+          # file is memoized -- otherwise every SobolSampling() re-reads ~1000 rows.
+    effect: null
+    pitfalls: []
+    training_use: "환경 생성마다 읽는 공력표·지형·설정 파일은 프로세스당 한 번만 파싱해 캐시한다."
+  - id: objective-based-convergence
+    new: false
+    name: 정규화 기울기 Adam 은 목적값 정체(patience)로 종료
+    category: convergence-control
+    bottlenecks: [iteration-count]
+    evidence:
+      - path: src/pysampling/algorithms/riesz.py
+        symbol: RieszEnergySampling._sample
+    excerpt: |
+      # (Normalized gradients keep the step size ~constant, so a step-size
+      # threshold would never trigger -- track the objective instead.)
+      if energy < best_energy - 1e-12: best, best_energy, stalled = X.copy(), energy, 0
+      else: stalled += 1; if stalled >= self.patience: break
+    effect: null
+    pitfalls: ["정규화 기울기에서 스텝 크기 기준 종료는 영원히 안 걸림"]
+    training_use: "학습 조기종료도 정규화된 갱신량이 아닌 목적(검증 지표) 정체로 판정하고 최고 상태를 보관한다."
+  - id: space-filling-initial-design
+    new: true
+    name: 대리모델·탐색 초기점을 maximin LHS 로, 기존 점 회피 증분 설계
+    category: surrogate-optimization
+    bottlenecks: [sample-efficiency, wallclock-eval-cost]
+    evidence:
+      - path: src/pysampling/algorithms/lhs.py
+        symbol: LatinHypercubeSampling
+    excerpt: |
+      ``Xp`` is an optional ``(m, n_dim)`` array of existing points to keep the new
+      sample *away* from: under ``criterion="maxmin"`` the maximized minimum distance
+      spans both the new points and their distance to ``Xp``
+    effect: {claim: "랜덤보다, 대개 Sobol 보다 간격·불일치도 모두 우수(문서 주장)", source: src/pysampling/algorithms/lhs.py, conditions: "criterion=maxmin, n_iter=20"}
+    pitfalls: ["Riesz 는 최소거리는 최대지만 1차원 투영이 무너져 불일치도엔 나쁨(문서 명시)"]
+    training_use: "HPO·초기조건 풀(ic-pool) 구성에서 비싼 평가 전 초기 후보를 maximin LHS 로 뽑고, 추가분은 Xp 로 기존 점을 피한다."
+verification:
+  - kind: golden-trajectory
+    path: tests/test_golden.py
+    desc: "고정 random_state 에서 각 방법의 점 집합을 golden JSON 에 고정, 사람만 pyclawd golden update 로 갱신"
+  - kind: bit-determinism
+    path: tests/test_golden.py
+    desc: "riesz 는 플랫폼별 수치가 달라 golden 대신 같은 시드 두 번 실행 비트 동일만 검사"
+  - kind: reference-parity
+    path: tests/test_sobol.py
+    desc: "tests/resources/test_sobol_*.txt 참조 수열과 대조"
+benchmark_method: []
+anti_patterns:
+  - desc: "반복 최적화 결과를 golden 고정값으로 엄격 비교하면 numpy 빌드마다 깨짐 → 결정성·범위 검사로 대체"
+    evidence: tests/test_golden.py
+notes:
+  - "속도 수치 발표 없음. 학습 고속화엔 초기 설계·쌍거리 증분 갱신 요령으로 기여."
