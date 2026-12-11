@@ -1,0 +1,54 @@
+repo: onnx/models
+url: https://github.com/onnx/models
+commit: c5cae0f1942c8d7727372c7b1f6b485aa39e4421
+analyzed: 2026-12-12
+domains: [dataset, ml-framework, edge-deploy]
+relevance: none
+summary: ONNX 사전학습 모델 동물원(지원 종료, Hugging Face onnxmodelzoo 로 이전). 모델 파일·입출력 테스트 데이터·TurnkeyML 내보내기 통계·INT8 양자화 모델 모음이라 학습 고속화 코드는 없다.
+speed_claims: []
+techniques:
+  - id: reference-parity-test
+    new: false
+    name: 모델마다 test_data_set_* 입력/기대출력(.pb/.npz)으로 백엔드 대조
+    category: verification
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: README.md
+        symbol: "Usage - Test data starter code"
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 학습한 정책을 ONNX 등으로 내보낼 때 원본 프레임워크 출력과 고정 입력 세트로 대조해 내보내기 오류를 잡는다.
+  - id: bench-record-provenance
+    new: false
+    name: 내보내기마다 장비·패키지 버전·연산 개수를 turnkey_stats.yaml 로 기록
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: Computer_Vision/efficientnet_b0_Opset17_timm/turnkey_stats.yaml
+        symbol: "system_info / onnx_ops_counter / completed_build_stages"
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 정책 내보내기·추론 벤치 결과에 장비·버전·연산 구성을 함께 저장해 재현성을 확보한다.
+  - id: accuracy-driven-int8-quantization
+    new: true
+    name: 정확도 기준 자동 튜닝 INT8 양자화(Intel Neural Compressor, QDQ)
+    category: quantization
+    bottlenecks: [compute-bound, memory-bandwidth]
+    evidence:
+      - path: README.md
+        symbol: "Usage - Model quantization"
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "결과를 바꾸는 최적화라 정확도 하한으로 판정해야 함"
+    training_use: 제출·엣지 배포용 정책 추론을 INT8 로 줄일 때 정확도(승률) 하한을 두고 자동 탐색한다.
+verification:
+  - kind: reference-parity
+    path: README.md
+    desc: test_data_set 입력으로 기대 출력과 비교하는 예제 코드
+benchmark_method: []
+anti_patterns: []
+notes:
+  - "relevance none: 모델 저장소이며 학습·시뮬 코드가 없다. 2025-07-01 부터 LFS 다운로드 중단"

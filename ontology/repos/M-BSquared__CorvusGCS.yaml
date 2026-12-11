@@ -1,0 +1,45 @@
+repo: M-BSquared/CorvusGCS
+url: https://github.com/M-BSquared/CorvusGCS
+commit: cf47c0a9765796e4c0fe3f8f8395fed2eec50f08
+analyzed: 2026-12-12
+domains: [ground-station, drone, visualization]
+relevance: none
+summary: PX4/ArduPilot용 Rust 오프라인 지상국(지도, HUD, 보정, 파라미터, 비행 로그 리뷰). 학습·시뮬 계산 없음. 장시간 소크(soak) 메모리 상한 테스트와 "측정 먼저, 수치로 증명, 이득을 테스트로 고정" 성능 작업 규칙이 참고할 만하다.
+speed_claims: []
+techniques:
+  - id: soak-memory-cap-test
+    new: true
+    name: 장시간 소크 실행에서 10초마다 RSS·스레드·FD를 CSV 기록, 상한 초과 시 종료코드 2
+    category: measurement
+    bottlenecks: [memory-capacity]
+    evidence:
+      - path: src/tools/src/soak.rs
+        symbol: "corvus-build soak --minutes 15 --csv soak.csv --max-mb 1500"
+      - path: .opencode/agents/perf.md
+        symbol: "## The soak run"
+    effect: null
+    pitfalls:
+      - 개발 프로파일이 아니라 배포 빌드(--release)로 재야 한다(문서 명시)
+    training_use: 장시간 RL 학습·리플레이 버퍼의 메모리 누수를 짧은 소크 실행 + 상한 종료코드로 CI에서 잡는다
+  - id: pin-gain-with-test
+    new: true
+    name: 성능 개선은 전후 수치로 증명하고 고정 가능한 수치(상한·인코딩 횟수·캡)는 코드 옆 테스트로 박기
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: .opencode/agents/perf.md
+        symbol: "## How you work (Measure first / Prove it)"
+    effect: null
+    pitfalls: []
+    training_use: 핫루프 최적화(호출 횟수·할당 수·동기화 횟수)를 카운터 테스트로 고정해 회귀를 막는다
+verification:
+  - kind: unit
+    path: src/core/tests/ulog_cases.rs
+    desc: ULog·tlog 파서 사례 테스트
+benchmark_method:
+  - 소크 실행 CSV(메모리·스레드·FD 10초 간격), 50 Hz 텔레메트리 하 프레임 시간, 시동~첫 프레임 시간
+anti_patterns:
+  - desc: 개발(dev) 프로파일로 성능 측정
+    evidence: .opencode/agents/perf.md
+notes:
+  - 학습 고속화와 무관한 지상국 앱이라 none

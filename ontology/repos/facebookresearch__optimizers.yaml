@@ -1,0 +1,194 @@
+repo: facebookresearch/optimizers
+url: https://github.com/facebookresearch/optimizers
+commit: 2837ffc80e1b50f325821b53bd6d8ac8247dbae1
+analyzed: 2026-12-12
+domains: [dl-optimizer, distributed-training, linear-algebra-lib]
+relevance: core
+summary: Meta의 PyTorch Distributed Shampoo(AlgoPerf 외부 튜닝 부문 우승) — 블록 크로네커 전처리, 갱신 주기 상환, Adam/SGD 학습률 grafting, DDP ZeRO-1·FSDP·HSDP·FSDP2 분배기, 비용모델 기반 그리디 부하 분산, 고유분해 QR 웜스타트와 수렴 판정, 저정밀 통신까지 갖춘 실전 2차 옵티마이저.
+speed_claims:
+  - quote: "The \"Distributed Shampoo\" submission provides an impressive **28% faster model training** compared to the baseline"
+    source: distributed_shampoo/README.md
+    hardware: "AlgoPerf 기준 하드웨어(8xV100)"
+    precision: unknown
+    scale: "AlgoPerf 워크로드 전체(외부 튜닝 부문)"
+    step_definition: "목표 검증 지표 도달 시간"
+    value: 28
+    unit: "% faster"
+    normalized: null
+    caveats: ["추정: 하드웨어는 AlgoPerf v0.5 규정 기준이며 README에는 명시 없음"]
+techniques:
+  - id: amortized-preconditioner-refresh
+    new: true
+    name: 비싼 전처리(행렬 역근·고유분해)를 N 스텝마다만 갱신, 시작 전엔 grafting 방법으로
+    category: optimizer-design
+    bottlenecks: [compute-bound, algorithmic-complexity]
+    evidence:
+      - path: distributed_shampoo/distributed_shampoo.py
+        symbol: DistributedShampoo (precondition_frequency, start_preconditioning_step)
+      - path: distributed_shampoo/README.md
+        symbol: Step-by-Step Guide 2-3
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "README: 1부터 시작해 늘려라, 보통 수백~수천. start_preconditioning_step >= precondition_frequency (frequency=1 이면 -1)"
+      - "갱신 주기를 늘려도 매 스텝 전처리 '적용' 비용은 남는다 — 그게 병목이면 이득 체감"
+    training_use: 2차·행렬 옵티마이저를 쓸 때 전처리 계산을 forward/backward 비용 대비 비율로 상환.
+  - id: blocked-preconditioner-max-dim
+    new: true
+    name: 큰 파라미터를 max_preconditioner_dim 블록으로 쪼개고 작은 차원은 병합(merge_small_dims)
+    category: optimizer-design
+    bottlenecks: [algorithmic-complexity, memory-capacity, load-imbalance]
+    evidence:
+      - path: distributed_shampoo/utils/shampoo_utils.py
+        symbol: merge_small_dims
+      - path: distributed_shampoo/utils/shampoo_utils.py
+        symbol: multi_dim_split
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "README: 너무 작으면 커널 지연, 너무 크면 O(n³) 역근과 부하 불균형 — 1024~8192 권장, 2의 배수"
+      - "벡터는 dim 키우면 메모리 증가, 3차 이상 텐서는 감소"
+    training_use: 거대 층의 전처리를 고정 크기 블록으로 묶어 계산·메모리를 예측 가능하게.
+  - id: lpt-greedy-block-assignment
+    new: true
+    name: 블록을 비용 내림차순 정렬 후 힙으로 가장 덜 찬 랭크에 배정(LPT), 비용은 64B 정렬 메모리 또는 차원 다항식
+    category: multi-device
+    bottlenecks: [load-imbalance, straggler]
+    evidence:
+      - path: distributed_shampoo/utils/shampoo_utils.py
+        symbol: distribute_buffer_sizes
+      - path: distributed_shampoo/utils/load_balancing_utils.py
+        symbol: PolynomialComputationalCostModel
+    excerpt: |
+      for index, block_cost in sorted(enumerate(param_block_costs), key=itemgetter(1), reverse=True):
+          min_load, gi = heapq.heappop(allocated_load_sizes)
+          heapq.heappush(allocated_load_sizes, (min_load + block_cost, gi))
+          param_block_ranks[index] = gi
+    effect: null
+    pitfalls:
+      - "메모리 비용 기본, 계산 비용(차원별 polyval 합, 예 n³)은 선택 — 역근 시간이 지배적이면 계산 모델로"
+    training_use: 랭크마다 다른 크기 작업(전처리·직교화)을 나눌 때 가장 느린 랭크 시간을 최소화.
+  - id: learning-rate-grafting
+    new: true
+    name: 방향은 Shampoo, 크기(노름)는 Adam/SGD 업데이트에서 이식(grafting)
+    category: optimizer-design
+    bottlenecks: [developer-time, sample-efficiency]
+    evidence:
+      - path: distributed_shampoo/README.md
+        symbol: "Features: Learning rate grafting"
+      - path: distributed_shampoo/preconditioner/adagrad_preconditioner_list.py
+        symbol: AdagradPreconditionerList
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "2차 모멘트만 grafting, 1차 모멘트는 별도. 고유값 보정판(SOAP)은 보통 grafting 불필요"
+    training_use: 기존 Adam lr 스케줄을 그대로 쓰며 Shampoo 방향만 얻는다 — 하이퍼파라미터 재탐색 최소화.
+  - id: warm-started-eigenbasis-power-iteration
+    new: true
+    name: 이전 고유벡터로 QR 알고리즘 웜스타트, 비대각 노름 기준 이미 충분하면 건너뜀
+    category: linear-algebra
+    bottlenecks: [algorithmic-complexity]
+    evidence:
+      - path: distributed_shampoo/preconditioner/matrix_functions.py
+        symbol: matrix_eigendecomposition.qr_algorithm
+      - path: distributed_shampoo/preconditioner/matrix_functions.py
+        symbol: eigenvalues_estimate_criterion_below_or_equal_tolerance
+    excerpt: |
+      # ||B - diag(B)||_F <= tolerance * ||B||_F  (B = Qᵀ A Q)
+      off_diagonal_norm = torch.sqrt(norm**2 - diagonal_norm**2)
+      return bool(off_diagonal_norm <= tolerance * norm)
+    effect: null
+    pitfalls:
+      - "bool() 변환은 호스트 동기화 — 판정 빈도가 전처리 주기만큼만이라 허용"
+    training_use: 전처리 갱신 시 고유분해를 처음부터 하지 않고 거의 수렴한 기저는 그대로 쓴다.
+  - id: eigenvalue-shift-regularization
+    new: true
+    name: 랭크 결손 행렬은 최소 고유값만큼 이동 후 epsilon 더해 역근(큰 고유값에 epsilon 흡수 방지)
+    category: precision
+    bottlenecks: [ill-conditioning, numerical-drift]
+    evidence:
+      - path: distributed_shampoo/preconditioner/matrix_functions.py
+        symbol: matrix_inverse_root_from_eigendecomposition
+      - path: distributed_shampoo/preconditioner/matrix_functions.py
+        symbol: matrix_inverse_root_newton_schulz
+    excerpt: |
+      L = _matrix_perturbation(L, epsilon=-min(lambda_min, 0.0), is_eigenvalues=True)
+      L = _matrix_perturbation(L, epsilon=epsilon, is_eigenvalues=True)
+    effect: null
+    pitfalls:
+      - "Newton-Schulz 역근 경로는 랭크 결손을 못 다룸 — relative_epsilon·‖A‖_F 로 더 세게 정칙화, tf32 는 그 크기를 표현 못 함"
+      - "CUDA 11.6~12.1 eigh 저랭크 불안정 이슈(README)"
+    training_use: 2차 옵티마이저·공분산 역행렬의 NaN/Inf 방지.
+  - id: no-host-sync
+    new: false
+    name: epsilon 을 0-d 텐서로 받아 float() 동기화 회피
+    category: launch-sync
+    bottlenecks: [host-sync]
+    evidence:
+      - path: distributed_shampoo/preconditioner/matrix_functions.py
+        symbol: _matrix_perturbation
+    excerpt: |
+      if isinstance(epsilon, (int, float)) and epsilon == 0: return A
+      return A + epsilon * identity if isinstance(epsilon, Tensor) else A.add(identity, alpha=epsilon)
+    effect: null
+    pitfalls:
+      - "텐서 epsilon 을 0 과 비교만 해도 동기화 — 빠른 경로는 파이썬 리터럴 0 일 때만"
+    training_use: 옵티마이저 내부의 숨은 .item()/비교를 찾아 텐서 연산으로 바꾼다.
+  - id: low-precision-communication
+    new: true
+    name: 업데이트 all_gather 를 fp16 등 저정밀 dtype 으로(communication_dtype)
+    category: communication-overlap
+    bottlenecks: [communication, network-bandwidth]
+    evidence:
+      - path: distributed_shampoo/distributor/shampoo_ddp_distributor.py
+        symbol: DDPDistributor._construct_distributed_buffers
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "README: fp16 은 communicate_params=False(업데이트를 보냄)와 함께 — 파라미터 자체를 저정밀로 보내면 정밀도 손실 누적"
+    training_use: DP 업데이트 동기화 바이트를 절반으로.
+  - id: flat-comm-buffer-views
+    new: true
+    name: 랭크별 블록을 64B 정렬된 단일 평탄 버퍼의 view 로 잡아 all_gather_into_tensor 한 번
+    category: memory-layout
+    bottlenecks: [communication, launch-overhead]
+    evidence:
+      - path: distributed_shampoo/distributor/shampoo_ddp_distributor.py
+        symbol: DDPDistributor._split_local_dist_buffers
+      - path: distributed_shampoo/distributor/shampoo_ddp_distributor.py
+        symbol: DDPDistributor.update_params
+    excerpt: |
+      buffer.split(blocked_param.numel() * get_dtype_size(communication_dtype))[0]
+            .view(communication_dtype).view(blocked_param.shape)
+    effect: null
+    pitfalls:
+      - "@torch.compiler.disable 로 all_gather 를 컴파일에서 제외(PT2 functional collective 미지원)"
+    training_use: 텐서마다 집단통신을 부르지 않고 연속 버퍼 하나로 묶어 통신 launch 수를 줄인다.
+  - id: zero-redundancy-optimizer
+    new: false
+    name: DDP Shampoo ZeRO-1 — 전처리 상태·계산을 num_trainers_per_group 안에서 분산
+    category: parallelism-data
+    bottlenecks: [optimizer-state-memory, compute-bound]
+    evidence:
+      - path: distributed_shampoo/distributor/shampoo_ddp_distributor.py
+        symbol: DDPDistributor
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "num_trainers_per_group 은 품질 무관, 통신/계산 교환 — 8·16·32·64 탐색"
+    training_use: 옵티마이저 메모리를 그룹 크기로 나눈다.
+verification:
+  - kind: unit
+    path: distributed_shampoo/tests
+    desc: 분배기·행렬 함수·전처리 단위 테스트, GPU 테스트 워크플로 분리
+  - kind: other
+    path: .github/workflows/examples.yaml
+    desc: CIFAR-10 예제를 CI 에서 실행
+benchmark_method:
+  - "AlgoPerf 벤치마크(목표 지표 도달 시간)로 외부 검증"
+anti_patterns:
+  - desc: "CUDA 11.6~12.1 torch.linalg.eigh 저랭크 불안정 — 작은 start_preconditioning_step 에서 발현"
+    evidence: distributed_shampoo/README.md
+notes:
+  - "같은 저장소에 Muon(Spectral descent preconditioner list), GPA(일반화 primal averaging), Schedule-Free 반복 평균 지원"
+  - "factor_matrix_dtype=float64 로 일부 모델 정확도 확보(메모리 증가)"

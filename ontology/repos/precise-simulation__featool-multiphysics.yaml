@@ -1,0 +1,61 @@
+repo: precise-simulation/featool-multiphysics
+url: https://github.com/precise-simulation/featool-multiphysics
+commit: 1fca801ad3c54cf7e2c90b0bf3c2e21255e4bcef
+analyzed: 2026-12-12
+domains: [fem-structures, multiphysics, cfd]
+relevance: partial
+summary: MATLAB 기반 유한요소 다중물리 툴박스(GUI·격자·OpenFOAM/FEniCS/SU2 연동). 공개 저장소의 .m 파일은 도움말 머리말만 있고 본문은 없어(소스 비공개), 기법은 문서화된 옵션으로만 확인된다.
+speed_claims: []
+techniques:
+  - id: chunked-assembly
+    new: true
+    name: 메모리 상한을 두고 셀을 묶음 단위로 조립
+    category: memory-layout
+    bottlenecks: [memory-capacity, python-overhead]
+    evidence:
+      - path: core/assemblea.m
+        symbol: "n_cmax [50000] Max number of cells to assemble for at once (to limit memory consumption)"
+    effect: null
+    pitfalls:
+      - 구현 본문 비공개 — 헤더 문서로만 확인
+    training_use: 대량 개체 계산을 한 번에 다 벡터화하면 메모리가 터질 때 고정 크기 묶음으로 나눠 벡터화(배치 크기 상한)
+  - id: triplet-then-sparse
+    new: true
+    name: (행, 열, 값) 삼중항으로 조립 후 sparse 한 번
+    category: linear-algebra
+    bottlenecks: [python-overhead, memory-bandwidth]
+    evidence:
+      - path: core/assemblea.m
+        symbol: "A = sparse( vRowInds, vColInds, vAvals, n_rows, n_cols )"
+    effect: null
+    pitfalls: []
+    training_use: 희소 행렬은 원소별 삽입 대신 COO 배열을 모아 한 번에 변환
+  - id: picard-then-newton
+    new: true
+    name: Picard 몇 번 후 Newton 으로 전환 + 완화 계수 스케줄
+    category: warm-start-continuation
+    bottlenecks: [iteration-count, ill-conditioning]
+    evidence:
+      - path: solvestat.m
+        symbol: "nsolve <0 - |nsolve|-Picard steps before Newton; nlrlx 0.5*(1+(it>5))"
+    effect: null
+    pitfalls:
+      - Jacobian 기본값(jac=0)은 수치 미분 — 비쌈, 기호 Jacobian 구조체 제공 시 직접 조립
+    training_use: 내부 비선형 풀이(암시적 적분·접촉)에서 견고한 고정점 반복으로 수렴 영역에 들어간 뒤 Newton 으로 빠르게 수렴
+  - id: defect-and-change-tolerance
+    new: true
+    name: 잔차·해 변화 두 기준 동시 종료 판정
+    category: convergence-control
+    bottlenecks: [iteration-count]
+    evidence:
+      - path: solvestat.m
+        symbol: "toldef 1e-6, tolchg 1e-6, reldef, relchg"
+    effect: null
+    pitfalls: []
+    training_use: 반복 풀이 종료를 잔차와 갱신량 둘 다로 판정해 과반복·조기종료 방지
+verification: []
+benchmark_method: []
+anti_patterns: []
+notes:
+  - 저장소 .m 파일은 54줄 안팎 도움말만 있음(예 core/assemblea.m), 실제 구현·mex 는 배포본에만 있음
+  - 선형 풀이기 선택지 backslash, mumps(기본), gmres, bicgstab, amg (solvestat.m)

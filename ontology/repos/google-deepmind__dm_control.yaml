@@ -1,0 +1,106 @@
+repo: google-deepmind/dm_control
+url: https://github.com/google-deepmind/dm_control
+commit: 21a9dec6f27944d357ac10dd67188de049e6ac70
+analyzed: 2026-12-12
+domains: [rl-env, physics-engine, robotics]
+relevance: partial
+summary: MuJoCo 위 DeepMind 제어 스위트·Composer(엔티티 조립형 과제)·MJCF 파이썬 편집기·명명 인덱싱. CPU 단일 환경 구조이며, 파이썬 오버헤드를 줄이는 장치(하위 스텝을 C 호출 하나로, 빈 훅 생략, 재컴파일 생략, 관측 갱신 주기)가 들어 있다.
+speed_claims: []
+techniques:
+  - id: substeps-in-kernel
+    new: false
+    name: 제어 한 스텝의 물리 하위 스텝 n 회를 mj_step(model, data, nstep) 한 번의 C 호출로
+    category: kernel-structure
+    bottlenecks: [python-overhead]
+    evidence:
+      - path: dm_control/mujoco/engine.py
+        symbol: Physics.step / _step_with_up_to_date_position_velocity
+      - path: dm_control/rl/control.py
+        symbol: Environment.step (self._physics.step(self._n_sub_steps))
+    excerpt: |
+      mujoco.mj_step2(self.model.ptr, self.data.ptr)
+      if nstep > 1:
+          mujoco.mj_step(self.model.ptr, self.data.ptr, nstep-1)
+      mujoco.mj_step1(self.model.ptr, self.data.ptr)
+    effect: null
+    pitfalls:
+      - legacy_step=True 는 관측 동기화를 위해 mj_step1 을 추가 호출(Euler 가정, RK4 면 추가 mj_step1 필요 주석)
+      - Composer 는 하위 스텝마다 파이썬 훅(before_substep/after_substep)을 부르므로 이 이득이 사라짐
+    training_use: 하위 스텝 사이에 파이썬 개입이 없으면 C 루프에 nstep 을 넘겨 경계 횡단을 1회로
+  - id: skip-trivial-hooks
+    new: true
+    name: 엔티티 훅 중 본문이 비어 있는 함수(바이트코드 비교)는 등록에서 빼 호출 오버헤드 제거
+    category: training-loop
+    bottlenecks: [python-overhead]
+    evidence:
+      - path: dm_control/composer/environment.py
+        symbol: _callable_is_trivial / _EnvironmentHooks.refresh_entity_hooks
+    excerpt: |
+      def _callable_is_trivial(f):
+          return (f.__code__.co_code == _EMPTY_CODE or
+                  f.__code__.co_code == _EMPTY_WITH_DOCSTRING_CODE)
+      # Ignore any hook that is a no-op to avoid function call overhead.
+    effect: null
+    pitfalls:
+      - 파이썬 버전마다 빈 함수 바이트코드가 달라 비교 상수를 런타임에 만들어 둠
+    training_use: 플러그인·콜백 구조 환경에서 기본 no-op 콜백을 미리 걸러 스텝당 호출 수 감소
+  - id: skip-recompile-when-unchanged
+    new: true
+    name: 모델이 안 바뀌면 에피소드마다 MJCF 재컴파일을 건너뜀(recompile_mjcf_every_episode=False)
+    category: training-loop
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: dm_control/composer/environment.py
+        symbol: Environment.__init__ (recompile_mjcf_every_episode), _recompile_physics
+    excerpt: |
+      recompile_mjcf_every_episode: If True will recompile the mjcf model
+        between episodes. ... This allows a speedup if no changes are made to the model.
+    effect: null
+    pitfalls:
+      - 기본값 True — 모델 무작위화(형상 변화)가 있으면 False 로 하면 안 됨
+    training_use: 리셋 비용이 큰 환경은 구조가 그대로일 때 상태만 리셋하고 모델 재구성은 생략
+  - id: per-observable-update-interval
+    new: true
+    name: 관측별 update_interval·delay·buffer_size 로 하위 스텝 중 필요한 시점에만 관측 계산
+    category: training-loop
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: dm_control/composer/observation/updater.py
+        symbol: _EnabledObservable / Updater (update_schedule deque)
+      - path: dm_control/composer/environment.py
+        symbol: Environment.step (_observation_updater.update)
+    excerpt: |
+      DEFAULT_BUFFER_SIZE = 1
+      DEFAULT_UPDATE_INTERVAL = 1
+      DEFAULT_DELAY = 0
+    effect: null
+    pitfalls: []
+    training_use: 센서 지연·저주기 센서 모사와 동시에 불필요한 관측 계산 생략
+  - id: physics-divergence-guard
+    new: true
+    name: MuJoCo 경고(발산)를 예외로 바꾸고 리셋 실패 시 재시도
+    category: verification
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: dm_control/mujoco/engine.py
+        symbol: Physics.check_invalid_state / suppress_physics_errors
+      - path: dm_control/rl/control.py
+        symbol: PhysicsError
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 고속화(큰 dt·FP32) 후 발산을 조용히 넘기지 말고 예외·카운트로 노출
+verification:
+  - kind: golden-trajectory
+    path: dm_control/mujoco/testing/generate_frames.py
+    desc: 렌더 프레임 기준 이미지 생성·비교(image_utils)
+  - kind: unit
+    path: dm_control/suite/suite_test.py
+    desc: 모든 스위트 과제 스펙·스텝·결정성 테스트(같은 시드 같은 궤적)
+benchmark_method: []
+anti_patterns:
+  - desc: Composer 는 하위 스텝마다 파이썬 훅·관측 갱신을 실행 — 하위 스텝을 C 한 번으로 묶을 수 없음
+    evidence: dm_control/composer/environment.py Environment.step (for i in range(self._n_sub_steps) self._substep(action))
+notes:
+  - 속도 수치 발표 없음. 병렬화·GPU 경로 없음(그것은 MJX·mujoco_playground 몫)
+  - autowrap/ 는 MuJoCo C 헤더를 파싱해 ctypes 바인딩을 생성하던 코드 생성기(현재는 공식 mujoco 바인딩 사용)

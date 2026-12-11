@@ -1,0 +1,221 @@
+repo: huggingface/trl
+url: https://github.com/huggingface/trl
+commit: ac4d8de895a5435b3ca39c9a4850bf518d1d3eae
+analyzed: 2026-12-12
+domains: [llm-finetuning, rl-system, rl-algorithm]
+relevance: core
+summary: SFT·DPO·GRPO·RLOO·증류 트레이너 모음. BFD 패킹·패딩 없는 배치, 활성 오프로드·선택적 체크포인트, LM 헤드를 어휘 타일로 쪼갠 온라인 logsumexp 로그확률 커널, vLLM 생성(서버/코로케이트+슬립 모드)과 훈련-추론 불일치 중요도 보정, 다회 대화 롤아웃을 접두사 트라이로 접어 공유 토큰을 한 번만 순전파하는 비동기 GRPO 를 담고 있다.
+speed_claims: []
+techniques:
+  - id: bfd-sequence-packing
+    new: true
+    name: Best-Fit Decreasing 빈 패킹으로 여러 시퀀스를 한 행에(넘치면 분할)
+    category: data-pipeline
+    bottlenecks: [compute-bound, activation-memory]
+    evidence:
+      - path: docs/source/reducing_memory_usage.md
+        symbol: Packing (bfd, bfd_split, wrapped)
+      - path: trl/data_utils.py
+        symbol: pack_dataset
+    excerpt: null
+    effect: null
+    pitfalls:
+      - wrapped(이어붙이고 자르기)는 패딩 최소지만 예제 연속성이 끊겨 성능 저하(Qwen3-Coder-Next 보고서 인용)
+      - FlashAttention 계열(가변 길이 cu_seqlens)에서만 샘플 간 주의 누수 없음
+    training_use: 길이가 제각각인 시퀀스를 max_length 행에 꽉 채워 패딩 연산을 없앤다
+  - id: padding-free-varlen-batch
+    new: true
+    name: 배치를 하나의 평탄 시퀀스로 이어붙이고 cu_seqlens 로 경계 전달
+    category: scheduling-batching
+    bottlenecks: [compute-bound, activation-memory]
+    evidence:
+      - path: docs/source/reducing_memory_usage.md
+        symbol: Padding-free
+    excerpt: null
+    effect: null
+    pitfalls:
+      - DPO 리팩터 후 일시 비활성(경고 후 패딩으로 폴백)
+    training_use: 패킹과 달리 샘플을 자르지 않고 패딩만 제거
+  - id: activation-offload-saved-tensor-hooks
+    new: true
+    name: saved_tensors_hooks 로 활성을 CPU 로 내리고 별도 스트림으로 전송 겹치기
+    category: memory-saving
+    bottlenecks: [activation-memory, pcie-transfer]
+    evidence:
+      - path: docs/source/reducing_memory_usage.md
+        symbol: Activation offloading
+    excerpt: null
+    effect: null
+    pitfalls:
+      - 출력 텐서처럼 곧 다시 쓰는 텐서는 오프로드하지 않음(크기·문맥 기준 선별)
+    training_use: 긴 문맥에서 체크포인트로도 모자랄 때 활성 피크를 CPU RAM 으로 넘긴다
+  - id: selective-activation-checkpoint
+    new: true
+    name: 체크포인트 중 어텐션 출력만 저장하고 나머지 재계산
+    category: memory-saving
+    bottlenecks: [activation-memory, compute-bound]
+    evidence:
+      - path: docs/source/reducing_memory_usage.md
+        symbol: Selective activation checkpointing
+    excerpt: null
+    effect: null
+    pitfalls:
+      - 비재진입(non-reentrant) 체크포인트 강제
+    training_use: 긴 문맥에서 가장 비싼 어텐션 재계산만 피해 체크포인트 감속 대부분을 회수(층당 hidden 크기 텐서 1개 추가)
+  - id: pad-to-multiple-bound-shapes
+    new: true
+    name: 시퀀스 길이를 128 배수로 패딩해 커널·캐시 형상 수 제한
+    category: memory-layout
+    bottlenecks: [memory-capacity, recompilation]
+    evidence:
+      - path: docs/source/reducing_memory_usage.md
+        symbol: Padding sequences to a multiple / cuDNN attention on H100 and B200 GPUs
+    excerpt: null
+    effect: null
+    pitfalls:
+      - H100·B200 cuDNN SDPA 는 새 길이마다 호스트 메모리 수 MB 를 영구 보관(pytorch#202607) → 길이 종류를 묶어야 함
+    training_use: 가변 길이 입력에서 형상 폭발(컴파일·cuDNN 계획 캐시)을 막는다
+  - id: expandable-segments-allocator
+    new: true
+    name: PYTORCH_CUDA_ALLOC_CONF=expandable_segments 로 장기 학습 단편화 억제
+    category: memory-saving
+    bottlenecks: [memory-capacity]
+    evidence:
+      - path: docs/source/reducing_memory_usage.md
+        symbol: PyTorch caching allocator
+    excerpt: |
+      export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+    effect: null
+    pitfalls:
+      - vLLM 슬립 모드는 PYTORCH_CUDA_ALLOC_CONF 만 읽으므로 새 이름만 설정하면 안 됨
+    training_use: 생성·학습이 번갈아 도는 온라인 RL 에서 할당·예약 메모리 격차를 줄인다
+  - id: chunked-lm-head-logprob
+    new: true
+    name: 은닉→어휘 투영을 어휘 타일별로 하며 온라인 logsumexp 통계만 누적(전체 로짓 미생성)
+    category: kernel-fusion
+    bottlenecks: [activation-memory, memory-bandwidth]
+    evidence:
+      - path: trl/kernels/chunked_logprob.py
+        symbol: _forward_kernel
+      - path: trl/kernels/chunked_logprob.py
+        symbol: _addmm_fp32
+    excerpt: |
+      # One program per token: fold one vocabulary chunk of its logits into the running online-logsumexp statistics
+      new_m = tl.maximum(m, tl.max(z, axis=0))
+      rescale = tl.exp(m - new_m)
+      e = tl.where(mask, tl.exp(z - new_m), 0.0)
+      s = s * rescale + tl.sum(e, axis=0)
+    effect: null
+    pitfalls:
+      - 어휘 청크 곱을 bf16 으로 반올림한 뒤 합치면 엔트로피가 수십 스텝에 걸쳐 낮아지는 편향 → addmm out_dtype=float32
+      - 엔트로피·top1 등 부가 출력은 constexpr 플래그로 요청 시만 계산
+    training_use: GRPO 로그확률·엔트로피를 [토큰, 어휘] 로짓 없이 계산해 큰 어휘 모델의 피크 메모리를 줄인다
+  - id: selective-log-softmax-loop
+    new: true
+    name: log_softmax→gather 를 행 루프·logsumexp 로 바꿔 피크 메모리 축소
+    category: memory-saving
+    bottlenecks: [activation-memory]
+    evidence:
+      - path: trl/trainer/utils.py
+        symbol: selective_log_softmax
+    excerpt: |
+      selected_logits = torch.gather(logits, dim=-1, index=index)
+      # loop to reduce peak mem consumption
+      logsumexp_values = torch.stack([torch.logsumexp(lg, dim=-1) for lg in logits])
+      per_token_logps = selected_logits - logsumexp_values.unsqueeze(-1)
+    effect: null
+    pitfalls:
+      - bf16 에서 logsumexp 방식은 불안정 → 행별 log_softmax 로 폴백
+    training_use: 정책 로그확률 계산 시 [B,T,V] log_softmax 텐서를 통째로 만들지 않는다
+  - id: rollout-sleep-offload
+    new: true
+    name: 학습 단계 동안 생성 엔진(vLLM) 가중치·KV 캐시를 CPU 로 재우고 생성 직전 깨우기
+    category: memory-saving
+    bottlenecks: [memory-capacity, kv-cache-memory]
+    evidence:
+      - path: docs/source/reducing_memory_usage.md
+        symbol: vLLM sleep mode
+      - path: trl/trainer/grpo_trainer.py
+        symbol: enable_sleep_mode=args.vllm_enable_sleep_mode
+    excerpt: null
+    effect: null
+    pitfalls:
+      - 깨울 때 호스트-장치 전송 지연
+    training_use: 같은 GPU 에서 생성과 학습을 번갈아 할 때(코로케이트) 학습 메모리를 확보
+  - id: generation-reuse-steps-per-generation
+    new: true
+    name: 생성 배치를 steps_per_generation×num_iterations 번 재사용(생성 빈도 낮추기)
+    category: training-loop
+    bottlenecks: [wallclock-eval-cost, sample-efficiency]
+    evidence:
+      - path: trl/trainer/grpo_trainer.py
+        symbol: _prepare_inputs (generate_every, _buffered_inputs)
+    excerpt: |
+      generate_every = self.args.steps_per_generation * self.num_iterations
+      if self._step % generate_every == 0 or self._buffered_inputs is None:
+    effect: null
+    pitfalls:
+      - num_iterations>1 이면 오프폴리시가 되어 old_per_token_logps 와 클리핑이 필요
+    training_use: 비싼 롤아웃 한 번으로 여러 그래디언트 누적·여러 에폭을 돌려 생성 비용을 상각
+  - id: train-inference-mismatch-is-correction
+    new: true
+    name: 롤아웃 엔진과 학습 엔진의 로그확률 차이를 절단·마스크 중요도 비율로 보정(TIS/MIS)
+    category: training-loop
+    bottlenecks: [numerical-drift, correctness-risk]
+    evidence:
+      - path: trl/trainer/grpo_trainer.py
+        symbol: vllm_importance_sampling_mode (token_truncate, token_mask, sequence_truncate, sequence_mask)
+    excerpt: |
+      invalid_mis_mask = (raw_vllm_importance_sampling_ratio < min_val) | (raw_vllm_importance_sampling_ratio > max_val)
+      if self.vllm_importance_sampling_mode in ["sequence_truncate", "token_truncate"]:
+          vllm_importance_sampling_ratio = torch.clamp(raw_..., min=clip_min, max=clip_max)
+      elif self.vllm_importance_sampling_mode in ["sequence_mask", "token_mask"]:
+          vllm_importance_sampling_ratio = raw_....masked_fill(invalid_mis_mask, value=0.0)
+    effect: null
+    pitfalls:
+      - 빠른 추론 커널(다른 정밀도·배치 불변성 없음)을 쓰면 같은 가중치라도 로그확률이 달라 사실상 오프폴리시
+    training_use: 롤아웃을 빠른 엔진(양자화·다른 커널)으로 돌려도 편향을 억제한다
+  - id: prefix-trie-packing
+    new: true
+    name: 공통 접두사를 가진 롤아웃들을 트라이로 접어 공유 토큰은 한 번만 순전파(트리 어텐션)
+    category: scheduling-batching
+    bottlenecks: [compute-bound, activation-memory]
+    evidence:
+      - path: trl/trainer/async_grpo_trainer.py
+        symbol: TreeRow
+      - path: trl/trainer/async_grpo_trainer.py
+        symbol: tree_attention
+    excerpt: |
+      One DP rank's forward: its samples folded into a prefix trie, so a token shared by several samples is forwarded
+      once. ... the decoder's per-token work drops by the packing ratio (raw tokens ÷ unique tokens).
+      A node is keyed on its token *and* the next one, so samples share a token only when they also agree on what follows
+    effect: null
+    pitfalls:
+      - 노드 키를 (토큰, 다음 토큰)으로 해야 노드마다 다음 토큰 레이블이 하나 — 분기당 토큰 1개 추가 비용
+      - 토큰 예산은 원시가 아닌 고유 토큰 기준, 같은 group_id 는 같은 행으로 보냄
+    training_use: GRPO 그룹(같은 프롬프트 G개 응답)·다회 대화 롤아웃에서 프롬프트 순전파를 G배 줄인다
+  - id: async-rollout-off-policy
+    new: true
+    name: 롤아웃 생성을 별도 프로세스·큐로 학습과 동시에 돌리고 정책 버전을 기록
+    category: async-pipelining
+    bottlenecks: [straggler, tail-latency]
+    evidence:
+      - path: trl/trainer/async_grpo_trainer.py
+        symbol: RolloutGroup.model_version / _child_main(samples_queue)
+    excerpt: null
+    effect: null
+    pitfalls:
+      - 롤아웃이 몇 버전 뒤처질 수 있어 중요도 보정 필요
+    training_use: 긴 롤아웃 꼬리 때문에 GPU 가 노는 시간을 생성·학습 겹치기로 숨긴다
+verification:
+  - kind: unit
+    path: tests/
+    desc: 트레이너·커널별 단위 테스트(커널은 torch 참조 경로와 대조, Triton 없을 때 torch 로 같은 타일 연산)
+benchmark_method: []
+anti_patterns:
+  - desc: 어휘 청크 곱을 입력 dtype(bf16)으로 반올림 후 합산 — 스텝당 오차는 작아 보이나 엔트로피가 계속 낮아지는 편향
+    evidence: trl/kernels/chunked_logprob.py
+  - desc: 생성과 학습에 같은 GPU 를 vLLM 서버 모드로 나눠 쓰면 자원 충돌 — 서버 모드는 GPU 분리, 같은 GPU 면 colocate
+    evidence: docs/source/speeding_up_training.md
+notes:
+  - 체크포인트는 모든 트레이너에서 기본 켜짐

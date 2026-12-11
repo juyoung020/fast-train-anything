@@ -176,6 +176,36 @@ pub fn run(root: &Path) -> anyhow_lite::Result {
     }
     fs::write(ddir.join("BOTTLENECKS.md"), s)?;
 
+    // ---- pillars (시뮬 · 학습 · GPU · 전처리/후처리 · 바닥)
+    if let Ok(txt) = fs::read_to_string(root.join("ontology").join("PILLARS.yaml")) {
+        let p: Pillars = serde_yaml::from_str(&txt)?;
+        let mut s = String::from("# 큰 갈래별 기법\n\n`ontology/PILLARS.yaml` 기준으로 `tfa build`가 생성. 기법 하나가 여러 절에 나올 수 있다. 저장소 수가 많은 순.\n\n");
+        for pl in &p.pillars {
+            writeln!(s, "- [{}](#{})", pl.title, pl.id)?;
+        }
+        writeln!(s)?;
+        for pl in &p.pillars {
+            writeln!(s, "<a id=\"{}\"></a>\n## {}\n\n{}\n", pl.id, pl.title, pl.intro)?;
+            for sec in &pl.sections {
+                let mut list: Vec<&TechAgg> = aggs
+                    .values()
+                    .filter(|a| {
+                        sec.categories.contains(&a.category())
+                            || a.categories.keys().any(|c| sec.categories.contains(c))
+                            || a.bottlenecks.iter().any(|b| sec.bottlenecks.contains(b))
+                    })
+                    .collect();
+                list.sort_by(|x, y| y.repo_count().cmp(&x.repo_count()).then(x.id.cmp(&y.id)));
+                writeln!(s, "### {} ({}개)\n", sec.title, list.len())?;
+                for a in list {
+                    writeln!(s, "- [`{}`](../ontology/techniques/{}.md) {} ({}개)", a.id, a.id, cell(&a.name()), a.repo_count())?;
+                }
+                writeln!(s)?;
+            }
+        }
+        fs::write(ddir.join("PILLARS.md"), s)?;
+    }
+
     // ---- speed claims
     let mut s = String::from("# 속도 주장 모음\n\n저장소가 스스로 발표한 수치. 재현하지 않음.\n\n| 저장소 | 원문 | 장비 | 정밀도 | 규모 | 한 스텝 | 환산 | 주의 |\n|---|---|---|---|---|---|---|---|\n");
     for r in &recs {

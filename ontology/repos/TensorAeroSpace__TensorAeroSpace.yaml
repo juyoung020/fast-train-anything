@@ -1,0 +1,127 @@
+repo: TensorAeroSpace/TensorAeroSpace
+url: https://github.com/TensorAeroSpace/TensorAeroSpace
+commit: c4def9bda8035ec6996ed1a92bf63e14f0f4954e
+analyzed: 2026-12-12
+domains: [rl-env, rl-algorithm, flight-dynamics, gnc-autopilot]
+relevance: partial
+summary: F-16·B747·위성 등 항공우주 모델을 Gymnasium 환경으로 감싸고 PPO·SAC·적응 제어기를 붙인 PyTorch 프레임워크. 대부분 NumPy/SciPy 스칼라 루프지만 B747 선형 모델의 torch 배치 환경과 비동기 체크포인트 저장이 학습 고속화 재료.
+speed_claims: []
+techniques:
+  - id: torch-batched-linear-env
+    new: true
+    name: 이산화 선형 상태공간을 torch 배치 행렬곱으로 N 개 동시 스텝
+    category: env-vectorization
+    bottlenecks: [python-overhead, pcie-transfer]
+    evidence:
+      - path: tensoraerospace/envs/b747_vec_torch.py
+        symbol: ImprovedB747VecEnvTorch.step
+    excerpt: |
+      Ad, Bd, _, _, _ = cont2discrete((A, B, C, D), self.dt)
+      self.Ad = torch.as_tensor(Ad.astype(np.float32), device=self.device)
+      ...
+      x_next = x @ self.Ad.T + u_rad @ self.Bd.T  # (N, 4)
+    effect: null
+    pitfalls:
+      - "선형 모델에만 적용. 비선형 F-16 환경은 여전히 scipy RegularGridInterpolator 스칼라 호출"
+      - "관측을 [-1,1] 로 미리 정규화해 PPO 의 obs 정규화를 끌 수 있게 함(docstring)"
+    training_use: 선형화된 기체 모델은 cont2discrete 로 한 번 이산화 후 GPU 상주 배치 행렬곱으로 환경 스텝을 PPO 루프 안에 붙인다.
+  - id: ic-pool-masked-reset
+    new: false
+    name: done 인 환경만 인덱스로 부분 리셋 + 기준신호 재표본
+    category: training-loop
+    bottlenecks: [python-overhead]
+    evidence:
+      - path: tensoraerospace/envs/b747_vec_torch.py
+        symbol: ImprovedB747VecEnvTorch._reset_done
+    excerpt: |
+      idx = torch.where(done)[0]
+      if idx.numel() == 0:
+          return
+      self.state[idx] = self._x0
+      self._sample_reference_for_indices(idx)
+    effect: null
+    pitfalls:
+      - "torch.where(done) 와 numel() 검사, 신호 종류별 mask.sum().item() 은 호스트 동기화를 만든다(_sample_reference_for_indices)"
+    training_use: 자동 리셋 배치 환경에서 끝난 개체만 리셋하되, 완전 GPU 상주를 원하면 where 마스크 리셋으로 바꿔 동기화를 없앤다.
+  - id: async-checkpoint-writer
+    new: true
+    name: 최고 모델 체크포인트를 크기 1 큐 데몬 스레드로 비동기 저장
+    category: data-pipeline
+    bottlenecks: [serialization, host-sync]
+    evidence:
+      - path: tensoraerospace/agent/ppo/model.py
+        symbol: _AsyncBestCheckpointSaver
+      - path: tensoraerospace/agent/ppo/model.py
+        symbol: _atomic_torch_save
+    excerpt: |
+      self._q = queue.Queue(maxsize=1)
+      try:
+          self._q.put_nowait(job)
+      except queue.Full:
+          _ = self._q.get_nowait()   # 오래된 best 는 버림
+          self._q.put_nowait(job)
+    effect: null
+    pitfalls:
+      - "state_dict 를 CPU 로 떼어(_state_dict_cpu) 넘겨야 학습이 가중치를 덮어쓰는 경쟁이 없다"
+      - "tmp 파일에 쓰고 os.replace 로 원자적 교체"
+      - "best 는 단조라 대기 중인 이전 작업을 버려도 안전하다는 전제"
+    training_use: 평가마다 best 체크포인트를 쓰는 학습 루프에서 디스크 쓰기로 GPU 가 멈추지 않게 한다.
+  - id: codegen-from-model
+    new: false
+    name: Simulink 모델을 Embedded Coder 공유 라이브러리(DLL)로 생성해 파이썬에서 호출
+    category: codegen
+    bottlenecks: [python-overhead, developer-time]
+    evidence:
+      - path: tensoraerospace/aerospacemodel/simulinkModel/f16/f16_model_ert_shrlib_rtw/f16_model.c
+        symbol: f16_model_step
+      - path: tensoraerospace/aerospacemodel/utils/rtwtypes.py
+        symbol: rtwtypes
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "win64 DLL 이 저장소에 커밋되어 플랫폼 종속. 추정: ctypes 호출 경계가 스텝마다 있어 배치화 불가"
+    training_use: 기존 Simulink 기체 모델을 C 코드로 생성해 파이썬 환경의 스텝 함수로 재사용한다(재구현 비용 절감).
+  - id: table-interp-search
+    new: false
+    name: 공력 계수 테이블을 import 시 1회 로드해 보간기 객체로 고정
+    category: memory-layout
+    bottlenecks: [python-overhead]
+    evidence:
+      - path: tensoraerospace/aerospacemodel/f16/nonlinear/angular/aero.py
+        symbol: _interp_cx
+    excerpt: |
+      _cx = np.load(AERO_TABLE_DIR / "getcx.npz")
+      _interp_cx = RegularGridInterpolator(
+          (_cx_alpha1, _cx_beta1, _cx_fi1), _cx["Cx1"], method="cubic", bounds_error=False)
+    effect: null
+    pitfalls:
+      - "매 호출 np.array([[...]]) 생성 후 float 변환하는 스칼라 질의라 호출당 파이썬 오버헤드가 크다(_interp3)"
+      - "MATLAB csaps(평활 스플라인)와 달리 보간 스플라인이라 격자점에서 ~1e-4 차이, 궤적 비트 일치 안 됨(모듈 docstring)"
+    training_use: 테이블은 미리 로드하되 학습용 대량 스텝은 배치 질의 또는 GPU 테이블 보간으로 옮겨야 한다.
+  - id: fixed-step-integration
+    new: false
+    name: 입력 고정 RK4/Euler 고정 스텝 적분기
+    category: divergence
+    bottlenecks: [tail-latency]
+    evidence:
+      - path: tensoraerospace/aerospacemodel/b747/nonlinear/_integrators.py
+        symbol: rk4
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 환경 스텝 길이를 고정해 배치화·결정성을 확보한다.
+verification:
+  - kind: unit
+    path: tests/aerospacemodel/rtwtypes_test.py
+    desc: pytest 단위 시험, CI 품질 게이트(scripts/ci_quality_gate.py)가 flake8·ruff·mypy·bandit 경고 수 상한(.github/ci-baselines.json)을 강제
+  - kind: static-analysis
+    path: .github/ci-baselines.json
+    desc: 린트·보안 경고 총수 기준선 초과 시 실패
+benchmark_method: []
+anti_patterns:
+  - desc: 비선형 F-16 공력 계수를 스칼라마다 RegularGridInterpolator 로 질의(호출당 배열 생성)해 RL 대량 스텝에 느림
+    evidence: tensoraerospace/aerospacemodel/f16/nonlinear/angular/aero.py
+  - desc: 배치 환경 리셋 경로의 .item()/torch.where 호스트 동기화
+    evidence: tensoraerospace/envs/b747_vec_torch.py
+notes:
+  - 추정 - 배치 torch 환경은 선형 B747 하나뿐이고 나머지 환경은 단일 인스턴스 NumPy 라 처리량은 CPU 파이썬 루프에 묶인다

@@ -1,0 +1,81 @@
+repo: mathLab/EZyRB
+url: https://github.com/mathLab/EZyRB
+commit: ae5381300edf7ee85d88982d0ea8d8bb885f7d83
+analyzed: 2026-12-12
+domains: [reduced-order-model, surrogate-uq]
+relevance: core
+summary: 데이터 기반 비침투 축소모델(POD/AE 축소 + RBF·GPR·ANN·선형 보간) 라이브러리. 비싼 시뮬 스냅숏으로 파라미터→해 대리모델을 만들어 반복 평가를 대체.
+speed_claims: []
+techniques:
+  - id: pod-interpolation-rom
+    new: true
+    name: 스냅숏 POD + 계수 보간(RBF/GPR/ANN)으로 비침투 대리모델
+    category: model-reduction
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: ezyrb/reducedordermodel.py
+        symbol: "ReducedOrderModel.fit, predict"
+      - path: ezyrb/reduction/pod.py
+        symbol: POD
+    pitfalls:
+      - "파라미터 공간 밖 외삽은 보장 없음(test_error·kfold_cv_error 로 확인)"
+    training_use: 시뮬 기반 환경이 비싸면 대표 파라미터에서 스냅숏을 모아 POD+보간 대리 환경을 만들고 사전학습·HPO 에 쓴다.
+  - id: optimal-hard-threshold-rank
+    new: true
+    name: Gavish–Donoho 최적 하드 문턱·에너지 비율로 POD 랭크 자동 선택
+    category: convergence-control
+    bottlenecks: [algorithmic-complexity]
+    evidence:
+      - path: ezyrb/parallel/pod.py
+        symbol: POD._truncation
+    excerpt: |
+      def omega(x):
+          return 0.56 * x**3 - 0.95 * x**2 + 1.82 * x + 1.43
+      if self.rank == 0:
+          beta = np.divide(*sorted(X.shape))
+          tau = np.median(s) * omega(beta)
+          rank = np.sum(s > tau)
+    pitfalls: []
+    training_use: 관측·상태 압축 차원을 손으로 정하지 말고 특이값 분포에서 잡음 문턱으로 정한다.
+  - id: randomized-svd-subspace-iteration
+    new: true
+    name: Halko 무작위 SVD + 부분공간 반복 / 상관행렬(스냅숏 법) POD
+    category: linear-algebra
+    bottlenecks: [algorithmic-complexity, memory-capacity]
+    evidence:
+      - path: ezyrb/reduction/pod.py
+        symbol: "POD._rsvd, POD._corrm"
+    excerpt: |
+      Omega = np.random.rand(X.shape[1], omega_rank)
+      Y = np.dot(X, Omega); Q = np.linalg.qr(Y)[0]
+      for _ in range(self.subspace_iteration): ...
+      B = np.dot(Q.T.conj(), X)
+    pitfalls:
+      - "save_memory=True 상관행렬은 이중 파이썬 루프라 매우 느림 — 메모리와 시간 맞교환"
+    training_use: 스냅숏 수 ≪ 자유도면 상관행렬(n_snap×n_snap) 고유분해, 둘 다 크면 무작위 SVD.
+  - id: task-parallel-offline-stage
+    new: true
+    name: PyCOMPSs @task 로 축소·보간 오프라인 단계를 작업 병렬
+    category: cpu-parallel
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: ezyrb/parallel/pod.py
+        symbol: "@task(target_direction=INOUT) fit"
+      - path: ezyrb/parallel/reducedordermodel.py
+        symbol: compss_wait_on
+    pitfalls:
+      - "pycompss 없으면 task 데코레이터를 무동작으로 대체"
+    training_use: 대리모델 교차검증(k-fold)처럼 독립 작업이 많은 오프라인 단계를 클러스터 작업 그래프로 나눈다.
+verification:
+  - kind: unit
+    path: tests
+    desc: "추정: pytest 모음"
+  - kind: other
+    path: ezyrb/reducedordermodel.py
+    desc: "test_error(상대 L2), kfold_cv_error, loo_error 로 대리모델 정확도 측정"
+benchmark_method:
+  - "대리모델 정확도는 k-fold 교차검증 상대 오차로 판정"
+anti_patterns:
+  - desc: "save_memory 상관행렬 계산이 원소별 이중 파이썬 루프"
+    evidence: ezyrb/parallel/pod.py
+notes: []

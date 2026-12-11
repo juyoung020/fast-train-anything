@@ -1,0 +1,29 @@
+repo: morluto/rea
+url: https://github.com/morluto/rea
+commit: 6c8c76ac9b8afa1808a40ac66259c5397a029602
+analyzed: 2026-12-12
+domains: [reverse-engineering, agent-skills, dev-tooling]
+relevance: none
+summary: 코딩 에이전트용 리버스 엔지니어링 MCP 도구 모음(TypeScript; Hopper·Ghidra·IDA 등 엔진 연결, 네이티브·JS/Electron·.NET·웹 분석). 학습·시뮬 계산 없음. CI의 Turbo 작업 해시 기반 이식 빌드 캐시와 분석 시간 예산·타임아웃 검증 정도가 일반 기법.
+speed_claims: []
+techniques:
+  - id: content-hash-build-cache
+    new: true
+    name: Turbo 작업 해시(16자리 hex)별 빌드 산출물(.tar.zst+meta) 캐시를 CI에서 이식·복원
+    category: data-pipeline
+    bottlenecks: [wallclock-eval-cost, developer-time]
+    evidence:
+      - path: scripts/ci/portable-build-cache.mjs
+        symbol: readTasks / copyEntry
+    effect: null
+    pitfalls:
+      - 빌드 도중 캐시 축출로 적중 항목이 사라질 수 있어 ENOENT를 허용해야 한다(코드 주석)
+    training_use: 학습 전처리·커널 컴파일 산출물을 입력 해시 키로 CI·장비 간 이식해 재빌드를 피한다
+verification:
+  - kind: other
+    path: scripts/verify/budget-arithmetic-guard.mjs
+    desc: 분석 시간 예산 산술 검증 스크립트(검증 스크립트 다수가 scripts/verify, scripts/lib 에 있음)
+benchmark_method: []
+anti_patterns: []
+notes:
+  - 리버스 엔지니어링 도구라 학습 고속화와 무관(none). 대상 앱 기능 분석(예: 게임 속도 파라미터 찾기) 용도

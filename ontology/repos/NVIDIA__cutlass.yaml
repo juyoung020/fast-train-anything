@@ -1,0 +1,265 @@
+repo: NVIDIA/cutlass
+url: https://github.com/NVIDIA/cutlass
+commit: 4c307811cae344367ea98073ae871383bc20cc75
+analyzed: 2026-12-12
+domains: [gpu-kernels, linear-algebra-lib, gpu-programming, compiler-dsl]
+relevance: core
+summary: NVIDIA 의 GEMM·합성곱·어텐션 CUDA C++ 템플릿 라이브러리와 CuTe 레이아웃 대수, Python CuTe DSL. Hopper 워프 특화(TMA 생산자 + wgmma 소비자, 핑퐁·협력형), 지속 커널 타일 스케줄러(래스터 스위즐·Stream-K), 에필로그 융합(EVT), XOR 스위즐 공유메모리 레이아웃의 원본 구현.
+speed_claims:
+  - quote: "they exhibit nearly optimal utilization of peak theoretical throughput"
+    source: README.md
+    hardware: H100 / Blackwell SM100
+    precision: mixed
+    scale: "device-wide GEMM, 여러 데이터형"
+    step_definition: "GEMM 1회"
+    value: null
+    unit: "% of peak"
+    normalized: null
+    caveats: ["수치는 그림(media/images/*.svg, png)에만 있고 본문 수치 없음"]
+techniques:
+  - id: hierarchical-tiling-block-warp-thread
+    new: false
+    name: CTA→워프→MMA 명령 계층 타일 루프(메인루프 1회 = 1 stage)
+    category: cache-blocking
+    bottlenecks: [memory-bandwidth, tensor-core-underuse]
+    evidence:
+      - path: media/docs/cpp/efficient_gemm.md
+        symbol: Hierarchical Structure
+    excerpt: |
+      for cta_k ...            // "GEMM mainloop" - no unrolling, one iteration = one "stage"
+        for warp_n, warp_m ...
+          for warp_k ...       // fully unroll across CtaTileK
+            for mma_k, mma_n, mma_m: mma_instruction(d, a, b, c);
+    effect: null
+    pitfalls:
+      - 누산기가 스레드 레지스터의 절반 이상을 차지해 occupancy 가 낮다 → 지연은 소프트웨어 파이프라인으로 숨긴다(문서)
+    training_use: 학습 GEMM 을 직접 짜거나 튜닝할 때 CTA 타일·워프 타일·MMA 형상을 이 계층으로 설명하고 고른다
+  - id: warp-specialized-pingpong
+    new: true
+    name: 워프 특화 — TMA 생산자 워프그룹 + wgmma 소비자 워프그룹 2개, 핑퐁(서로 다른 타일, 에필로그와 MMA 겹침)
+    category: async-pipelining
+    bottlenecks: [tensor-core-underuse, latency-bound]
+    evidence:
+      - path: include/cutlass/gemm/kernel/sm90_gemm_tma_warpspecialized_pingpong.hpp
+        symbol: math_wg_order_barrier / WarpGroupRole
+      - path: media/docs/cpp/efficient_gemm.md
+        symbol: Warp-Specialized Persistent Ping-Pong kernel design
+    excerpt: |
+      // Order two Math WG's MMA one after the other, helps hide Epilogue
+      math_wg_order_barrier.wait();
+      collective_mainloop.mma(mainloop_pipeline, ..., accumulators, k_tile_count, ...);
+      math_wg_order_barrier.arrive();     // 다음 소비자 WG 의 MMA 시작 신호
+      collective_mainloop.mma_tail(...);
+      math_wg_order_barrier.wait();       // 에필로그도 순서대로 → 한쪽 에필로그 중 다른 쪽은 MMA
+    effect: null
+    pitfalls:
+      - 협력형(cooperative)은 두 소비자가 한 타일을 M 으로 반분 → 큰 타일·낮은 레지스터 압박, 핑퐁은 타일별 교대 → 에필로그 숨김. 문제 크기에 따라 선택
+      - TMA store 가 끝나기 전에 순서 배리어를 넘기면 다음 소비자가 smem 을 덮어씀(store_tail 대기 필요)
+    training_use: 큰 학습 GEMM(H100+) 은 핑퐁/협력형 커널을 프로파일러로 비교해 고르고, 커스텀 융합 커널도 로드 전담 워프 + 계산 워프 구조로 설계
+  - id: warpgroup-register-reallocation
+    new: true
+    name: setmaxnreg 로 생산자 워프 레지스터 반납(40/24)·소비자에 재할당(232/240)
+    category: registers-occupancy
+    bottlenecks: [register-pressure]
+    evidence:
+      - path: include/cutlass/gemm/kernel/sm90_gemm_tma_warpspecialized_pingpong.hpp
+        symbol: LoadRegisterRequirement / MmaRegisterRequirement
+    excerpt: |
+      static constexpr uint32_t LoadRegisterRequirement = !HeavyRegisterPressure ? 40 : 24;
+      static constexpr uint32_t MmaRegisterRequirement = !HeavyRegisterPressure ? 232 : 240;
+      if (Producer) cutlass::arch::warpgroup_reg_dealloc<LoadRegisterRequirement>();
+      else          cutlass::arch::warpgroup_reg_alloc<MmaRegisterRequirement>();
+    effect: null
+    pitfalls:
+      - 총합이 SM 레지스터 파일(64K)을 넘으면 실행 실패 — 워프그룹 수×128스레드×레지스터 합 계산 필요
+    training_use: 로드 전담 워프는 레지스터가 거의 필요 없으니 반납해 누산 워프의 타일을 키운다
+  - id: multistage-async-copy-pipeline
+    new: true
+    name: cp.async/TMA 다단(K_PIPE_MAX) 공유메모리 파이프라인과 mbarrier 기반 생산자-소비자 동기화
+    category: async-pipelining
+    bottlenecks: [memory-bandwidth, latency-bound]
+    evidence:
+      - path: examples/cute/tutorial/sgemm_sm80.cu
+        symbol: gemm_device (cp_async_fence / cp_async_wait<K_PIPE_MAX-2>)
+      - path: include/cutlass/gemm/collective/sm90_mma_tma_gmma_ss_warpspecialized.hpp
+        symbol: load / mma (producer_acquire, consumer_wait, consumer_release)
+      - path: media/docs/cpp/pipeline.md
+        symbol: Async Pipeline
+    excerpt: |
+      pipeline.producer_acquire(smem_pipe_write);
+      copy(tma_load_a.with(*tma_barrier, mcast_mask_a), tAgA(_,_,_,*k_tile_iter), tAsA(_,_,_,write_stage));
+      ...
+      pipeline.consumer_wait(smem_pipe_read, barrier_token);
+      warpgroup_arrive(); cute::gemm(tiled_mma, ...); warpgroup_commit_batch();
+      warpgroup_wait<K_PIPE_MMAS>();          // 진행 중 wgmma 1개 허용
+      pipeline.consumer_release(smem_pipe_release);
+    effect: null
+    pitfalls:
+      - sm80 은 stage 수가 많을수록 공유메모리 증가 → CTA 수 감소. 보통 3~5단
+      - wgmma 는 비동기라 warpgroup_wait 전에 smem 버퍼를 풀면 안 됨
+    training_use: GPU 시뮬·학습 커널에서 큰 입력 스트림은 다단 비동기 복사로 계산과 겹친다
+  - id: tma-multicast-cluster
+    new: true
+    name: TMA 기술자(descriptor) 프리페치와 클러스터 멀티캐스트 로드
+    category: async-pipelining
+    bottlenecks: [memory-bandwidth]
+    evidence:
+      - path: include/cutlass/gemm/collective/sm90_mma_tma_gmma_ss_warpspecialized.hpp
+        symbol: prefetch_tma_descriptor / mcast_mask_a
+      - path: examples/cute/tutorial/blackwell/03_mma_tma_multicast_sm100.cu
+        symbol: multicast 예제
+    excerpt: |
+      cute::prefetch_tma_descriptor(mainloop_params.tma_load_a.get_tma_descriptor());
+      copy(mainloop_params.tma_load_a.with(*tma_barrier, mcast_mask_a), ...);  // 클러스터 내 여러 CTA 에 한 번에
+    effect: null
+    pitfalls:
+      - 클러스터 크기가 크면 스케줄 유연성이 떨어지고 일부 SM 이 놀 수 있음
+    training_use: 같은 A 행 블록을 쓰는 이웃 CTA 들이 L2 왕복 없이 한 번의 로드를 공유
+  - id: smem-swizzle-bank-conflict
+    new: false
+    name: CuTe Swizzle<B,M,S> — 주소 비트 XOR 로 뱅크 충돌 없는 공유메모리 레이아웃
+    category: memory-layout
+    bottlenecks: [memory-bandwidth, instruction-throughput]
+    evidence:
+      - path: include/cute/swizzle.hpp
+        symbol: Swizzle::apply
+      - path: examples/cute/tutorial/sgemm_sm80.cu
+        symbol: swizzle_atom = composition(Swizzle<3,3,3>{}, ...)
+    excerpt: |
+      return offset ^ shiftr(offset & yyy_msk{}, msk_sft{});   // ZZZ ^= YYY
+    effect: null
+    pitfalls:
+      - TMA/wgmma 는 하드웨어 스위즐 모드(32/64/128B)와 smem 레이아웃이 일치해야 함
+    training_use: 공유메모리 2D 타일은 패딩 대신 XOR 스위즐로 용량 낭비 없이 충돌 제거
+  - id: tensor-core-mma-fragments
+    new: true
+    name: ldmatrix(LDSM) 로 공유메모리→레지스터 조각 적재 후 mma.sync(16x8x16)
+    category: tensor-cores
+    bottlenecks: [tensor-core-underuse, instruction-throughput]
+    evidence:
+      - path: examples/cute/tutorial/sgemm_sm80.cu
+        symbol: SM75_U32x4_LDSM_N / SM80_16x8x16_F16F16F16F16_TN
+    excerpt: |
+      TiledCopy copyA = make_tiled_copy(Copy_Atom<SM80_CP_ASYNC_CACHEALWAYS<uint128_t>, half_t>{}, ...);
+      TiledMMA mmaC = make_tiled_mma(SM80_16x8x16_F16F16F16F16_TN{}, ...);
+      Copy_Atom<SM75_U32x4_LDSM_N, half_t> s2r_atom_A;
+    effect: null
+    pitfalls:
+      - ldmatrix 의 스레드-원소 매핑과 mma 조각 레이아웃을 맞춰야 함(CuTe 가 자동 계산)
+    training_use: Ampere/Ada(RTX 30·40) 에선 wgmma 가 없으므로 cp.async + ldmatrix + mma.sync 가 텐서코어 최상 경로
+  - id: wgmma-async-warpgroup-mma
+    new: true
+    name: Hopper wgmma — 128스레드 워프그룹이 smem 기술자로 비동기 MMA, commit/wait 로 겹치기
+    category: tensor-cores
+    bottlenecks: [tensor-core-underuse, register-pressure]
+    evidence:
+      - path: include/cutlass/gemm/collective/sm90_mma_tma_gmma_ss_warpspecialized.hpp
+        symbol: mma (warpgroup_arrive / warpgroup_commit_batch / warpgroup_wait)
+      - path: examples/cute/tutorial/hopper/wgmma_tma_sm90.cu
+        symbol: wgmma 예제
+    excerpt: |
+      warpgroup_arrive();
+      cute::gemm(tiled_mma, tCrA(_,_,_,read_stage), tCrB(_,_,_,read_stage), accum);
+      warpgroup_commit_batch();
+      warpgroup_wait<K_PIPE_MMAS>();
+    effect: null
+    pitfalls:
+      - SS(둘 다 smem)/RS(A 레지스터) 변형 선택 — RS 는 A 변환(혼합 정밀) 시 유리
+    training_use: H100 학습 커널은 wgmma 를 써야 텐서코어 정격에 근접, mma.sync 는 절반 수준(추정:)
+  - id: persistent-tile-scheduler
+    new: true
+    name: SM 수만큼 지속 CTA 를 띄우고 타일 스케줄러가 출력 타일을 순회 배정(클러스터·래스터 스위즐)
+    category: kernel-structure
+    bottlenecks: [launch-overhead, load-imbalance, cache-miss]
+    evidence:
+      - path: include/cutlass/gemm/kernel/sm90_tile_scheduler.hpp
+        symbol: get_work_idx_m_and_n (log_swizzle_size, RasterOrder)
+      - path: include/cutlass/gemm/kernel/sm90_gemm_tma_warpspecialized_pingpong.hpp
+        symbol: scheduler.fetch_next_work
+    excerpt: |
+      offset = cluster_id & ((1 << log_swizzle_size) - 1);
+      extra = cluster_id >> log_swizzle_size;
+      divmod_cluster_blk_major(cluster_idx_minor_div_swizzle, cluster_idx_major, extra);
+      cluster_idx_minor = cluster_idx_minor_div_swizzle * (1 << log_swizzle_size) + offset;
+    effect: null
+    pitfalls:
+      - 지속 커널은 이전 타일의 에필로그와 다음 타일 로드를 겹칠 수 있지만, 타일 수가 SM 수의 배수가 아니면 마지막 웨이브 꼬리 발생 → Stream-K
+    training_use: 많은 작은 작업(배치 GEMM, 개체별 커널)을 SM 수 만큼의 상주 블록이 큐로 처리하게 해 launch·꼬리를 줄인다
+  - id: l2-tile-rasterization-swizzle
+    new: true
+    name: CTA 순서를 2D 묶음(스위즐)으로 래스터해 L2 재사용 증가
+    category: cache-blocking
+    bottlenecks: [cache-miss, memory-bandwidth]
+    evidence:
+      - path: include/cutlass/gemm/threadblock/threadblock_swizzle.h
+        symbol: GemmIdentityThreadblockSwizzle
+      - path: media/docs/cpp/efficient_gemm.md
+        symbol: Threadblock Rasterization
+    excerpt: null
+    effect: null
+    pitfalls:
+      - 스위즐 폭은 문제 형상에 따라 튜닝 대상(log_swizzle_size)
+    training_use: 대형 GEMM·어텐션에서 연속 실행되는 블록이 같은 입력 타일을 공유하도록 블록 번호→타일 매핑을 바꾼다
+  - id: split-k-stream-k
+    new: true
+    name: K 축 분할(split-K/sliced-K)과 Stream-K(타일 경계 무시하고 K 반복을 SM 에 균등 배분 후 fixup 리덕션)
+    category: kernel-structure
+    bottlenecks: [load-imbalance, low-occupancy, tail-latency]
+    evidence:
+      - path: include/cutlass/gemm/kernel/sm90_tile_scheduler_stream_k.hpp
+        symbol: PersistentTileSchedulerSm90StreamK (fixup, separate reduction)
+      - path: media/docs/cpp/efficient_gemm.md
+        symbol: Parallelized Reductions
+    excerpt: |
+      // Persistent Thread Block (TB) scheduler leveraging stream-K decomposition
+      // If [splits] > 1, stream-K decomposition logic is bypassed in favor of a split-K decomposition.
+      // Fixup is not needed for invalid or data-parallel tiles
+    effect: null
+    pitfalls:
+      - 부분합 작업공간(workspace) 메모리 필요, fixup 리덕션 순서가 비결정적일 수 있음
+    training_use: M·N 이 작고 K 가 큰 GEMM(작은 배치 정책 업데이트, 가중치 기울기) 에서 SM 을 채운다
+  - id: epilogue-fusion
+    new: true
+    name: 에필로그 융합 — 누산기 레지스터에서 바로 스케일·바이어스·활성화·보조 출력(EVT 비지터 트리)
+    category: kernel-fusion
+    bottlenecks: [memory-roundtrip, memory-bandwidth]
+    evidence:
+      - path: include/cutlass/epilogue/fusion/operations.hpp
+        symbol: LinCombPerRowBiasEltActAux
+      - path: include/cutlass/epilogue/fusion/sm90_callbacks_tma_warpspecialized.hpp
+        symbol: FusionCallbacks
+    excerpt: |
+      struct LinCombPerRowBiasEltAct ...      // D = act(alpha*acc + beta*C + bias)
+      struct LinCombPerRowBiasEltActAux ...   // + 활성화 전 값 보조 출력(역전파용)
+    effect: null
+    pitfalls:
+      - 에필로그는 smem 을 거쳐 coalesced 로 쓰므로 smem 예산을 메인루프와 나눠 씀
+    training_use: Linear+bias+GELU 같은 연쇄를 GEMM 하나로 끝내 활성화 왕복을 없앤다
+  - id: autotune-config-sweep
+    new: false
+    name: cutlass_profiler 로 커널 후보 전수 측정·검증
+    category: autotuning
+    bottlenecks: [developer-time]
+    evidence:
+      - path: media/docs/cpp/profiler.md
+        symbol: --warmup-iterations / --profiling-iterations / --verification-providers
+    excerpt: null
+    effect: null
+    pitfalls:
+      - 기본 warmup 10회, 검증 공급자(cuBLAS 등) 대조를 켜 둔 채 비교
+    training_use: 학습에 쓸 GEMM 형상(M,N,K)을 프로파일러로 돌려 최적 커널 구성을 고정
+verification:
+  - kind: reference-parity
+    path: tools/profiler
+    desc: cutlass_profiler 가 cuBLAS·참조 커널과 결과 대조(--verification-providers)
+  - kind: unit
+    path: test/unit/gemm/device
+    desc: 장치별 GEMM 단위 테스트(sm90 등) 다수
+benchmark_method:
+  - "cutlass_profiler: warmup 10회 기본, profiling-iterations/duration 지정, 검증 동시 수행"
+anti_patterns:
+  - desc: TMA store 완료 전에 다음 소비자에게 순서 배리어를 넘기면 smem 덮어쓰기
+    evidence: include/cutlass/gemm/kernel/sm90_gemm_tma_warpspecialized_pingpong.hpp (store_tail 주석)
+notes:
+  - CUTLASS 4 는 Python CuTe DSL 을 추가 — 컴파일 시간이 C++ 템플릿보다 크게 짧다고 README 가 주장(수치 없음)
+  - 모든 커널 진입 함수에 nv_mma_throughput pragma 적용(README)

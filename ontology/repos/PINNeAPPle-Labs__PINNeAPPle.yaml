@@ -1,0 +1,218 @@
+repo: PINNeAPPle-Labs/PINNeAPPle
+url: https://github.com/PINNeAPPle-Labs/PINNeAPPle
+commit: 78ab9dd54942c4f0fb6f090b25f0947aaf487681
+analyzed: 2026-12-12
+domains: [sciml-pinn, surrogate-uq, pde, ml-framework]
+relevance: core
+summary: 대형 PyTorch Physics AI 툴킷. PINN 학습기(손실 균형, RAR 적응 배치점, 인과 가중, 시간 진행, MultiAdam, 자가 스케일 준뉴턴, 다회 L-BFGS), C ABI 네이티브 스텐실 커널, 짝지은 교차 시간 측정 벤치마크를 담는다.
+speed_claims:
+  - quote: "heat_step_2d 129x129: C median 1.224 ms vs NumPy 56.257 ms, speedup (median of paired ratios) 15.7×"
+    source: benchmarks/_out/native_backend.md
+    hardware: Apple arm64 (macOS 26.5.2), Apple clang, cc -O3 -fno-fast-math
+    precision: fp64
+    scale: "129x129 격자, 50 스텝"
+    step_definition: 5점 스텐실 명시적 열전도 50 스텝 전체
+    value: 15.7
+    unit: x
+    normalized: null
+    caveats:
+      - "쌍별 비율 범위 1.4–99.3×로 매우 넓음(호스트 부하)"
+      - 비교 대상은 NumPy 벡터화 구현, 최적화된 C 라이브러리 아님
+  - quote: "jacobi_2d 513x513: C 404.707 ms vs NumPy 2242.726 ms, 5.6×"
+    source: benchmarks/_out/native_backend.md
+    hardware: Apple arm64
+    precision: fp64
+    scale: "513x513 격자, 200 스텝"
+    step_definition: Jacobi 200 반복
+    value: 5.6
+    unit: x
+    normalized: null
+    caveats:
+      - "범위 4.0–8.2×"
+  - quote: "burgers ssbroyden: loss 2.76e-06, seconds 543.1 vs bfgs loss 4.25e-05, seconds 22621.9"
+    source: benchmarks/_out/ssqn_paper_benchmarks.json
+    hardware: unknown (노트북 규모 예산이라고 명시)
+    precision: unknown
+    scale: "MLP 5081 파라미터, Adam 2000 후 QN 1000 반복"
+    step_definition: 준뉴턴 1000 반복 전체 벽시계
+    value: 543.1
+    unit: s
+    normalized: null
+    caveats:
+      - "rel_l2는 ssbroyden 0.300 vs Adam 0.277로 손실이 낮아져도 오차는 개선 안 됨"
+      - 논문 재현이 아니라 축소 예산(모듈 docstring 명시)
+techniques:
+  - id: self-scaled-quasi-newton
+    new: true
+    name: 자가 스케일 BFGS/Broyden(SSBFGS·SSBroyden) 밀집 역헤시안 + strong-Wolfe
+    category: gradient-based
+    bottlenecks: [ill-conditioning, iteration-count]
+    evidence:
+      - path: pinneapple_neural/trainer/self_scaled_qn.py
+        symbol: self_scaled_parameters
+      - path: pinneapple_neural/trainer/self_scaled_qn.py
+        symbol: SelfScaledQuasiNewton
+    excerpt: |
+      H_{k+1} = (1/tau) * (H - (H y)(H y)^T / (y.H y) + phi * v v^T) + s s^T / (y.s)
+      # s.H^{-1}s is never formed by inverting H: since s = -alpha H g, it equals -alpha s.g
+      if not (tau > 0 and math.isfinite(tau) and math.isfinite(phi)):
+          return 1.0, 1.0  # fall back to plain BFGS for this step
+    effect: {claim: "burgers 최종 손실 BFGS 4.25e-05 → SSBroyden 2.76e-06, 시간 22621.9 s → 543.1 s", source: benchmarks/_out/ssqn_paper_benchmarks.json, conditions: "5081 파라미터 MLP, 축소 예산"}
+    pitfalls:
+      - H가 n×n 밀집이라 수천 파라미터 소형망 전용(메모리 n^2)
+      - 손실 감소가 오차(rel_l2) 감소로 이어지지 않은 결과가 같은 파일에 있음
+    training_use: 소형 PINN·시스템 식별·정책 증류 마무리 단계에서 Adam 후 SSBroyden으로 손실을 몇 자릿수 더 낮춤.
+  - id: residual-adaptive-collocation
+    new: true
+    name: 잔차 제곱 비례 확률 + 균등 혼합으로 배치점 재표집(RAR)
+    category: training-loop
+    bottlenecks: [sample-efficiency, iteration-count]
+    evidence:
+      - path: pinneapple_neural/trainer/collocation.py
+        symbol: AdaptiveCollocationSampler._resample
+    excerpt: |
+      p_i = α · r_i² / Σ r_j²  +  (1-α) / N_pool
+      idx_res = np.random.choice(self._n_pool, size=n_res, replace=False, p=p)
+      remaining = np.setdiff1d(np.arange(self._n_pool), idx_res, assume_unique=True)
+    effect: {claim: "can halve the number of epochs needed to reach a target accuracy (문헌 인용)", source: pinneapple_neural/trainer/collocation.py, conditions: 날카로운 기울기 문제}
+    pitfalls:
+      - 균등 성분(1-α)이 없으면 한 점으로 붕괴
+      - 표집이 NumPy(호스트)에서 이뤄져 GPU 학습 시 잔차를 호스트로 복사(추정)
+    training_use: RL 초기조건·커리큘럼 풀에서 TD 오차/실패율 비례 + 균등 혼합 표집(우선순위 재표집과 같은 구조).
+  - id: relative-loss-balancing
+    new: true
+    name: 다항 손실 가중 자동화(ReLoBRaLo·SoftAdapt·LR annealing·증강 라그랑주·PCGrad)
+    category: training-loop
+    bottlenecks: [ill-conditioning, iteration-count]
+    evidence:
+      - path: pinneapple_neural/trainer/loss_balancer.py
+        symbol: ReLoBRaLo.step
+      - path: pinneapple_neural/trainer/multiadam.py
+        symbol: MultiAdam
+    excerpt: |
+      rho = l_cur / self._L0[name]
+      self._rho_ema[name] = self.alpha * self._rho_ema[name] + (1.0 - self.alpha) * rho
+      w = n * e / sum_exp   # temperature softmax over rho_ema
+    effect: null
+    pitfalls:
+      - "ReLoBRaLo는 갱신마다 손실별 .item() 호출 → GPU 동기화, update_every로 빈도 조절"
+      - PCGrad는 손실별 역전파가 필요해 비쌈(문서 명시)
+    training_use: RL의 정책·가치·엔트로피·보조 손실 가중을 추가 역전파 없이 상대 감소율로 자동 조정.
+  - id: causal-time-weighting
+    new: true
+    name: 앞선 시간 구간 누적 잔차로 뒷구간 가중 exp(-ε ΣL_j) (인과 학습)
+    category: training-loop
+    bottlenecks: [iteration-count, sample-efficiency]
+    evidence:
+      - path: pinneapple_neural/trainer/causal.py
+        symbol: CausalWeightScheduler
+    effect: null
+    pitfalls: []
+    training_use: 장기 지평 예측(월드모델·롤아웃 손실)에서 앞 시점을 먼저 맞추게 가중.
+  - id: time-window-marching
+    new: true
+    name: 시간 영역을 창으로 나눠 순차 학습, 앞 창 끝 예측을 다음 창 초기조건으로
+    category: warm-start-continuation
+    bottlenecks: [ill-conditioning, iteration-count]
+    evidence:
+      - path: pinneapple_neural/trainer/time_marching.py
+        symbol: TimeMarchingTrainer.march
+    effect: null
+    pitfalls:
+      - 창마다 새 네트워크(model_factory) → 창 경계 오차 누적
+    training_use: 긴 지평 문제를 짧은 창 커리큘럼으로 나눔.
+  - id: multi-round-lbfgs-resample
+    new: true
+    name: L-BFGS 예산을 여러 라운드로 쪼개 라운드마다 배치 재표집·이력 초기화
+    category: gradient-based
+    bottlenecks: [memory-capacity, iteration-count]
+    evidence:
+      - path: pinneapple_neural/trainer/lbfgs_finetune.py
+        symbol: multi_round_lbfgs
+    excerpt: |
+      a single 600-iteration/large-batch L-BFGS phase thrashed memory for days with zero
+      usable progress, traced to history_size=50's curvature-pair buffer never resetting
+    effect: null
+    pitfalls:
+      - 고정 배치 L-BFGS는 그 표본의 잡음에 과적합
+    training_use: 2차 마무리 단계는 라운드마다 새 배치로, 곡률 버퍼 메모리를 한 라운드분으로 제한.
+  - id: native-c-abi-kernels-numpy-reference
+    new: true
+    name: NumPy 구현을 정의로, C 커널을 가속기로 — 버전 붙은 C ABI·ctypes 로딩·컴파일러 없으면 참조로 후퇴
+    category: codegen
+    bottlenecks: [python-overhead]
+    evidence:
+      - path: pinneapple_core/native/csrc/kernels.c
+        symbol: jacobi_2d
+      - path: changelog.d/native-backends.added.md
+        symbol: pp_abi_version
+    excerpt: |
+      Build: cc -O3 -fPIC -shared -std=c11 -fno-fast-math
+      AbiVersionMismatch refuses a library built for another version
+      PINNEAPPLE_NATIVE=0 opts out ... a machine without one gets the NumPy reference with the reason
+    effect: {claim: "반복 커널에서 NumPy 대비 5.6–15.7× (중앙값)", source: benchmarks/_out/native_backend.md, conditions: "Apple arm64, 129/513 격자"}
+    pitfalls:
+      - -fno-fast-math로 참조와 기계 엡실론 수준 일치 유지(Laplacian은 비트 일치)
+      - 감쇠 Jacobi omega>1은 첫 실행에서 inf로 발산 → 범위를 계약에 넣음
+    training_use: 파이썬 환경 핫루프를 C ABI 커널로 옮기되 NumPy 판을 정답·대체 경로로 유지.
+  - id: interleaved-paired-timing
+    new: true
+    name: 두 구현을 번갈아 앞뒤로 붙여 재고, 쌍별 비율의 중앙값·범위로 보고
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: benchmarks/native_backend.py
+        symbol: _pairs
+    excerpt: |
+      Timing the two backends in separate blocks was the first version, and on a machine that is
+      also running other work it produced speedups that disagreed with themselves by a factor of four
+      Interleaving them pairs every C measurement with an adjacent NumPy one
+    effect: null
+    pitfalls:
+      - 대체 경로를 네이티브인 척 재지 않도록 컴파일러 없으면 참조 시간만 기록
+    training_use: 학습 속도 A/B를 공유 GPU/CPU에서 잴 때 블록 단위가 아니라 교차 쌍으로 재고 비율 중앙값 보고.
+  - id: amp-dtype-per-device
+    new: true
+    name: CUDA는 fp16+GradScaler, CPU는 bf16(스케일러 없음), MPS는 끔
+    category: precision
+    bottlenecks: [memory-bandwidth, correctness-risk]
+    evidence:
+      - path: pinneapple_neural/trainer/trainer.py
+        symbol: amp_settings
+    effect: null
+    pitfalls:
+      - MPS autocast는 연산자별 조용한 후퇴로 재현 불가 측정이 되어 제외
+    training_use: 장치별 혼합정밀 dtype을 한 곳에서 결정해 같은 설정이 모든 장치에서 돈다.
+  - id: result-changing-opt-gate
+    new: false
+    name: 결과 변경형 최적화는 정확도로 판정
+    category: measurement
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: benchmarks/_out/native_backend.md
+        symbol: max abs difference
+    effect: null
+    pitfalls: []
+    training_use: 속도 표에 두 구현의 최대 절대 차이 열을 함께 둬 틀린 빠른 결과가 승리로 보고되지 않게.
+verification:
+  - kind: reference-parity
+    path: benchmarks/native_backend.py
+    desc: C와 NumPy 결과 최대 절대 차이(0 ~ 4.4e-16), 제조해 대비 절단오차 pi^2 h^2/12 확인
+  - kind: mms
+    path: benchmarks/native_backend.py
+    desc: sin(pi x) sin(pi y) 제조해로 두 백엔드가 같은 절단오차에 도달하는지
+  - kind: unit
+    path: tests/
+    desc: 972개 테스트 파일
+benchmark_method:
+  - 쌍별 교차 시간 측정, 11쌍 중앙값과 최소·최대 비율, 기계·컴파일러·플래그를 보고서에 기록
+  - SSQN 벤치는 같은 모델·같은 예산에서 옵티마이저끼리 비교, 손실·rel_l2·초를 JSON에 저장
+anti_patterns:
+  - desc: 손실 값만 보고 옵티마이저 우열을 정하면 안 됨 — SSBroyden이 손실을 10배 이상 낮췄지만 rel_l2는 Adam보다 나쁨
+    evidence: benchmarks/_out/ssqn_paper_benchmarks.json
+  - desc: 두 구현을 블록 단위로 따로 재면 부하 간섭으로 속도비가 실행마다 4배까지 달라짐
+    evidence: benchmarks/native_backend.py
+  - desc: 고정 대배치 L-BFGS 600회 단일 단계가 곡률 버퍼 메모리로 며칠 스래싱
+    evidence: pinneapple_neural/trainer/lbfgs_finetune.py
+notes:
+  - 저장소가 매우 큼(lab/runs 결과 복사본 포함). 성능 관련 디렉터리(trainer, native, benchmarks)만 읽음.

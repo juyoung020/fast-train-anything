@@ -1,0 +1,196 @@
+repo: meco-group/campd
+url: https://github.com/meco-group/campd
+commit: ad0a3228791842e5d0dcb38d8fbfac78ff095e20
+analyzed: 2026-12-12
+domains: [robotics, trajectory-optimization, ml-framework]
+relevance: core
+summary: 장애물 문맥 조건부 확산모델로 로봇 궤적을 생성하는 프레임워크(arXiv 2510.14615). 학습 스텝(순전파+역전파)과 추론 시 전체 역확산 루프를 CUDA 그래프로 캡처하고, 고정 크기 정적 버퍼·문맥 객체 수 패딩·로그 주기 동기화·수동 GC·CFG 배치 두 배·해석적 첫 스텝으로 오버헤드를 줄인다.
+speed_claims: []
+techniques:
+  - id: cuda-graph-capture
+    new: false
+    name: 학습 스텝의 순전파+역전파만 CUDA 그래프로 캡처, 클리핑·optimizer.step 은 그래프 밖
+    category: launch-sync
+    bottlenecks: [launch-overhead, python-overhead]
+    evidence:
+      - path: src/campd/training/base.py
+        symbol: _TrainCUDAGraphManager._record_and_run
+      - path: src/campd/training/base.py
+        symbol: _TrainCUDAGraphManager._replay_and_step
+    excerpt: |
+      with torch.cuda.graph(self._graph, stream=self._graph_stream):
+          self.optimizer.zero_grad(set_to_none=True)
+          with torch.amp.autocast(...):
+              losses_g, _, info_g = self.objective.step(self.model, batch)
+              total_g = self._sum_losses(losses_g)
+          self.scaler.scale(total_g).backward()  # 또는 total_g.backward()
+      ...
+      self._graph.replay(); self._maybe_clip_grad(...); self.optimizer.step()
+    effect: null
+    pitfalls:
+      - "warmup_iters(기본 3) 동안은 사이드 스트림에서 즉시 실행으로 지연 초기화를 끝낸 뒤 캡처"
+      - "캡처 직전 워밍업 기울기를 지워 캡처·재생 스텝만 진짜 스텝이 되게 함"
+      - "TorchJD 다목적 집계, Accelerate/DDP 와 함께 못 씀. 배치 크기·지점 수·상태 차원이 고정이어야 함(마지막 불완전 배치는 건너뜀)"
+      - "optimizer param_group 에 capturable=True 를 강제"
+    training_use: 작은 정책·가치망 업데이트가 커널 런치에 묶일 때 fwd+bwd 만 그래프로 잡고 AMP 스케일러·클리핑·스텝은 밖에서 해 즉시 실행과 같은 결과를 유지한다.
+  - id: whole-sampling-loop-graph
+    new: true
+    name: 추론 시 모든 역확산 스텝(난수·문맥 임베딩 포함)을 그래프 하나로 캡처
+    category: launch-sync
+    bottlenecks: [launch-overhead, python-overhead]
+    evidence:
+      - path: src/campd/models/diffusion/model.py
+        symbol: "ContextTrajectoryDiffusionModel.sample (use_cuda_graph)"
+    excerpt: |
+      if self.graph is None:
+          for _ in range(5):                 # 워밍업
+              x, chain = _sample(self.context_buffer)
+          self.graph = torch.cuda.CUDAGraph()
+          with torch.cuda.graph(self.graph):
+              x, chain = _sample(self.context_buffer)
+              self.trajectory_buffer.copy_(x)
+      else:
+          self.graph.replay()
+    effect: null
+    pitfalls:
+      - "샘플링 설정(배치·스텝 수·return_chain)을 바꾸면 _reset_cuda_graph 로 다시 캡처해야 함"
+      - "결과는 정적 trajectory_buffer 로 나오므로 다음 replay 전에 복사해 둬야 함"
+    training_use: 확산·반복 정제형 정책(diffusion policy)이나 여러 스텝 롤아웃 추론을 롤아웃 루프에서 부를 때 전체 루프를 그래프 하나로 재생한다.
+  - id: fixed-capacity-buffers
+    new: false
+    name: 그래프용 정적 입력 버퍼 + 문맥 키별 최대 객체 수로 패딩
+    category: memory-layout
+    bottlenecks: [recompilation, launch-overhead]
+    evidence:
+      - path: src/campd/training/base.py
+        symbol: "CUDAGraphCfg.context_buffer_sizes / _TrainCUDAGraphManager._ensure_context_buffer"
+      - path: src/campd/training/base.py
+        symbol: _TrainCUDAGraphManager.copy_batch
+    excerpt: |
+      # Context buffer sizes: mapping from context key to max number of objects
+      # e.g. {"spheres": 10, "cuboids": 5}
+      self.traj_buffer.copy_(batch.trajectory, non_blocking=True)
+      self._graph_stream.wait_stream(torch.cuda.current_stream(self.device))
+    effect: null
+    pitfalls:
+      - "가변 개수 장애물을 최대치로 패딩해야 그래프 주소·모양이 고정된다"
+    training_use: 관측의 가변 길이 집합(적기 수, 장애물 수)을 최대 개수로 패딩한 정적 버퍼에 copy_ 해서 그래프 재생을 가능하게 한다.
+  - id: log-interval-host-sync
+    new: true
+    name: GPU 손실 읽기(.item 동기화)를 N 스텝마다만
+    category: launch-sync
+    bottlenecks: [host-sync]
+    evidence:
+      - path: src/campd/training/base.py
+        symbol: "CUDAGraphCfg.log_every_n_steps / _TrainCUDAGraphManager.read_losses"
+    excerpt: |
+      # How often to read losses from GPU (causes a CUDA sync).
+      # Lower values give more frequent logging but reduce throughput.
+      log_every_n_steps: int = 10
+    effect: null
+    pitfalls: []
+    training_use: PPO/지도학습 루프에서 손실 로그를 매 스텝 .item() 하지 말고 N 스텝마다 읽어 CPU-GPU 동기화를 줄인다.
+  - id: manual-gc-between-epochs
+    new: true
+    name: CUDA 그래프 학습 중 gc.disable, 에폭 사이에만 gc.collect
+    category: training-loop
+    bottlenecks: [tail-latency, python-overhead]
+    evidence:
+      - path: src/campd/training/base.py
+        symbol: "DiffusionTrainer.fit (use_manual_gc)"
+    excerpt: |
+      use_manual_gc = self.config.cuda_graph.enabled
+      if use_manual_gc:
+          gc.disable()
+      ...
+      # Run GC in the gap between epochs (no CUDA graph in flight)
+      if use_manual_gc:
+          gc.collect()
+    effect: null
+    pitfalls:
+      - "finally 에서 gc.enable 복구 필수"
+    training_use: 그래프 재생 루프에서 파이썬 GC 가 불규칙하게 끼어드는 꼬리 지연을 없애기 위해 이터 경계에서만 GC 를 돌린다.
+  - id: batched-cfg-doubling
+    new: true
+    name: 분류기 없는 안내(CFG)의 조건·무조건 두 번 평가를 배치 두 배 한 번으로
+    category: vectorization
+    bottlenecks: [launch-overhead]
+    evidence:
+      - path: src/campd/models/diffusion/model.py
+        symbol: ContextTrajectoryDiffusionModel.forward_with_cond_scale
+    excerpt: |
+      uncond_context = context.null()
+      context_total = context.concat_batch(uncond_context)
+      x_total = torch.cat((x, x), dim=0)
+      pred_total = self.network(x_total, time_total, context_total)
+    effect: null
+    pitfalls:
+      - "cond_scale==1 이면 무조건 경로를 아예 건너뜀"
+    training_use: 같은 망을 입력만 달리해 두 번 부르는 계산(가치 두 개, 자기·상대 관측)은 배치 축으로 붙여 한 번에 평가한다.
+  - id: hoist-invariant-precompute
+    new: true
+    name: 문맥 임베딩을 역확산 루프 밖에서 한 번만 계산
+    category: kernel-structure
+    bottlenecks: [algorithmic-complexity]
+    evidence:
+      - path: src/campd/models/diffusion/model.py
+        symbol: "sample._sample (embedded_context = self.context_network(context))"
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 롤아웃 중 바뀌지 않는 입력(맵, 장애물, 고정 상대 정보)의 인코딩은 스텝 루프 밖으로 빼 한 번만 계산한다.
+  - id: analytical-first-denoise-step
+    new: true
+    name: 가장 시끄러운 첫 스텝은 망 평가 없이 스케줄러 공식으로(eps≈x_T)
+    category: model-reduction
+    bottlenecks: [algorithmic-complexity]
+    evidence:
+      - path: src/campd/models/diffusion/model.py
+        symbol: ContextTrajectoryDiffusionModel._analytical_first_step
+    excerpt: |
+      At the first (noisiest) timestep, the noisy input is a good
+      approximation of epsilon, so we skip the network prediction and
+      directly compute x_{t-1} using the scheduler formula.
+    effect: null
+    pitfalls:
+      - "결과를 바꾸는 근사이므로 검증기(충돌·실현성) 성공률로 판정해야 함"
+    training_use: 반복 정제 추론에서 첫 반복처럼 망 출력이 사실상 정해진 단계는 해석식으로 대체해 망 평가 한 번을 줄인다.
+  - id: inference-step-count-reduction
+    new: true
+    name: 학습 100 스텝, 추론은 num_inference_steps/timesteps 로 줄이거나 다른 스케줄러(DPM-Solver 등)로 교체
+    category: model-reduction
+    bottlenecks: [algorithmic-complexity]
+    evidence:
+      - path: src/campd/models/diffusion/model.py
+        symbol: "SamplingCfg.num_inference_steps / timesteps / inference_scheduler_cls"
+      - path: examples/franka/configs/spheres/inference.yaml
+        symbol: sampling_cfg
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "예시 설정은 DDPMScheduler 그대로라 추론 스텝 절감은 사용자가 켜야 함"
+    training_use: 확산 정책을 RL 롤아웃 행동 생성에 쓸 때 추론 스텝을 줄인 스케줄러로 바꾸고 성공률로 판정한다.
+  - id: amp-gradscaler-optional
+    new: true
+    name: 선택적 AMP(autocast+GradScaler), 스케일러 상태로 클리핑 전 unscale
+    category: precision
+    bottlenecks: [memory-bandwidth]
+    evidence:
+      - path: src/campd/training/base.py
+        symbol: "TrainerCfg.use_amp / _maybe_clip_grad"
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "스케일된 기울기로 클리핑하면 안 되므로 unscale_ 먼저"
+    training_use: 큰 정책망 학습에서 AMP 를 켤 때 클리핑 전 unscale 순서를 지킨다.
+verification:
+  - kind: unit
+    path: tests/test_train.py
+    desc: 학습 루프·콜백·확산 모델·문맥 인코더 단위 테스트(pytest, CI test.yaml)
+  - kind: other
+    path: examples/franka/src/inference_validator.py
+    desc: 생성 궤적을 충돌·운동학 실현성으로 사후 검증
+benchmark_method: []
+anti_patterns: []
+notes:
+  - "README 는 'CUDA graphs' 를 지원 기능으로 내세우나 저장소에 측정 수치는 없다(논문 쪽에 있을 것으로 추정)"

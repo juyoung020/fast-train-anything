@@ -1,0 +1,17 @@
+NVIDIA/Megatron-LM
+deepspeedai/DeepSpeed
+pytorch/torchtitan
+NVIDIA-NeMo/Megatron-Bridge
+hpcaitech/ColossalAI
+AI-Hypercomputer/maxtext
+marin-community/levanter
+huggingface/nanotron
+huggingface/picotron
+karpathy/llm.c
+karpathy/nanoGPT
+KellerJordan/modded-nanogpt
+EleutherAI/gpt-neox
+deepseek-ai/DualPipe
+allenai/OLMo-core
+apple/axlearn
+volcengine/veScale

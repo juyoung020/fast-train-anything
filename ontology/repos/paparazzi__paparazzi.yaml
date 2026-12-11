@@ -1,0 +1,74 @@
+repo: paparazzi/paparazzi
+url: https://github.com/paparazzi/paparazzi
+commit: ce78ac50bb9aeddd46d1895672ca706d53cc5207
+analyzed: 2026-12-12
+domains: [gnc-autopilot, drone, ground-station, edge-deploy]
+relevance: partial
+summary: 무인기용 오픈 오토파일럿·지상국·NPS 시뮬(JSBSim/Gazebo/pybullet FDM) 통합 저장소. 학습 고속화 코드는 없지만 XML 기체 설정에서 C 상수 헤더 생성, 자세 표현 지연 변환(상태 비트), 고정소수점 BFP 수학, 웜스타트 가능한 능동집합 WLS 제어 할당이 참고할 만하다.
+speed_claims: []
+techniques:
+  - id: codegen-from-model
+    new: false
+    name: 기체 XML 설정을 OCaml 생성기로 C #define 헤더(분수 NUM/DEN 포함)로 변환
+    category: codegen
+    bottlenecks: [developer-time, algorithmic-complexity]
+    evidence:
+      - path: sw/tools/generators/gen_airframe.ml
+        symbol: define_integer / define_out
+      - path: sw/tools/generators/gen_modules.ml
+        symbol: 모듈 주기 호출 코드 생성
+    effect: null
+    pitfalls:
+      - 단위 변환 실패 시 생성기가 exit 1(빌드 시점 검증)
+    training_use: 환경 파라미터를 런타임 읽기 대신 생성 헤더의 컴파일 상수로 박아 상수 접기·분기 제거를 얻는다
+  - id: lazy-representation-cache
+    new: true
+    name: 여러 표현(쿼터니언·오일러·회전행렬, int/float)을 상태 비트로 관리해 요청 시에만 변환
+    category: memory-layout
+    bottlenecks: [algorithmic-complexity]
+    evidence:
+      - path: sw/airborne/math/pprz_orientation_conversion.h
+        symbol: OrientationReps.status / orientationSetQuat_i
+    excerpt: |
+      When a getter is used to get a certain representation, the status bit is checked to see if
+      the current value is already available in the desired orientation representation.
+      If the desired representation is not available, it will be calculated.
+      When a setter is used ... all status bits are cleared, and only the status bit for the set representation is set.
+    effect: null
+    pitfalls:
+      - GPU 일괄 처리에서는 개체마다 상태 비트가 달라 분기 발산을 만든다(추정)
+    training_use: CPU 환경에서 관측에 여러 자세 표현이 필요할 때 실제 요청된 것만 변환해 중복 삼각함수 계산을 줄인다
+  - id: fixed-point-bfp-math
+    new: true
+    name: 물리량별 소수 비트(FRAC) 정한 int32 고정소수점(BFP) 연산
+    category: precision
+    bottlenecks: [instruction-throughput]
+    evidence:
+      - path: sw/airborne/math/pprz_algebra_int.h
+        symbol: INT32_POS_FRAC / INT32_QUAT_FRAC / INT32_ANGLE_FRAC
+    effect: null
+    pitfalls:
+      - 물리량마다 범위·정밀도 설계가 필요하고 오버플로 위험
+    training_use: FPU 없는 MCU 배포용 정책·필터를 만들 때 학습 쪽 시뮬과 같은 고정소수점 경로로 검증해야 배포 격차가 없다
+  - id: solver-warm-start
+    new: true
+    name: 능동집합 WLS 제어 할당에 이전 해(u_guess)·작업집합(W_init) 웜스타트 + 반복 상한 imax
+    category: warm-start-continuation
+    bottlenecks: [iteration-count, tail-latency]
+    evidence:
+      - path: sw/airborne/math/wls/wls_alloc.c
+        symbol: wls_alloc(WLS_p, B, u_guess, W_init, imax)
+    excerpt: |
+      void wls_alloc(struct WLS_t* WLS_p, float **B, float *u_guess, float *W_init, int imax) {
+        if (!imax) imax = 100;
+        ...
+        while (iter++ < imax) {
+    effect: null
+    pitfalls:
+      - imax에 걸리면 최적이 아닌 해로 끝난다(실시간 보장과 맞바꿈)
+    training_use: 정책 출력 뒤 제어 할당 QP를 환경 안에 둘 때 이전 스텝 해·능동집합을 재사용하고 반복 상한으로 최악 시간을 묶는다
+verification: []
+benchmark_method: []
+anti_patterns: []
+notes:
+  - NPS 시뮬레이터(sw/simulator/nps)는 JSBSim/Gazebo/pybullet FDM을 감싸는 SITL 용이며 배치·고속화 구조는 아님

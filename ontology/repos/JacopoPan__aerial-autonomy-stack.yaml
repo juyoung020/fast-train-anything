@@ -1,0 +1,90 @@
+repo: JacopoPan/aerial-autonomy-stack
+url: https://github.com/JacopoPan/aerial-autonomy-stack
+commit: 94a3edd012328f9181da41c08d5c2a3c097ca7e7
+analyzed: 2026-12-12
+domains: [drone, rl-env, robotics, gnc-autopilot]
+relevance: partial
+summary: PX4/ArduPilot/Betaflight SITL+Gazebo+ROS2 도커 스택에 Gymnasium 환경(aas-gym)을 붙인 드론 군집 시뮬·배포 하네스. 실시간보다 빠른 락스텝(Gazebo 일시정지+multi_step), ZMQ IPC 브리지, 인스턴스별 서브넷으로 다중 병렬 시뮬.
+speed_claims: []
+techniques:
+  - id: paused-lockstep-multistep
+    new: true
+    name: 시뮬을 일시정지 상태로 두고 RL 스텝마다 WorldControl multi_step N 물리스텝 진행
+    category: training-loop
+    bottlenecks: [tail-latency, correctness-risk]
+    evidence:
+      - path: simulation/simulation_ws/src/zmq_bridge_cpp/src/zeromq_bridge.cpp
+        symbol: ZMQBridge::step_gazebo
+      - path: aas-gym/src/aas_gym/aas_env.py
+        symbol: "AASEnv.__init__ (START_AS_PAUSED, RTF=0.0)"
+    excerpt: |
+      gz::msgs::WorldControl req;
+      req.set_pause(true);
+      req.set_multi_step(static_cast<unsigned int>(step_size_));
+      ...
+      target_time = current_sim_time_ + (step_size_ * physics_dt_) - 0.0001;
+    effect: null
+    pitfalls:
+      - "Betaflight SITL 은 Gazebo 와 락스텝이 아니어서 지원 거부(aas_env.py ValueError)"
+      - "/clock 콜백+condition_variable 로 목표 시뮬시간 도달을 기다림 - 스텝 완료 판정을 시간으로"
+      - "RTF=0 이어도 simulation.yml 에서 15배로 상한(주석)"
+    training_use: 오토파일럿 SITL 이 낀 고충실 환경에서도 결정적 스텝 경계를 얻어 RL 의 행동-관측 정렬을 보장한다.
+  - id: zmq-ipc-req-rep-bridge
+    new: true
+    name: 컨테이너-파이썬 간 ZMQ REQ/REP 를 IPC 소켓으로, 지연 응답 상관 처리
+    category: data-pipeline
+    bottlenecks: [communication, serialization]
+    evidence:
+      - path: aas-gym/src/aas_gym/aas_env.py
+        symbol: AASEnv.reset
+    excerpt: |
+      self.socket.setsockopt(zmq.REQ_RELAXED, 1)
+      self.socket.setsockopt(zmq.REQ_CORRELATE, 1)
+      self.socket.connect(f"ipc://{ipc_file}")
+    effect: null
+    pitfalls:
+      - "타임아웃 3회 재시도, 리셋 때만 300초로 늘림"
+    training_use: 외부 시뮬레이터 프로세스와 스텝 동기 통신은 TCP 대신 IPC 소켓과 요청-응답 상관으로 오버헤드·유령 응답을 줄인다.
+  - id: multi-instance-isolated-sims
+    new: true
+    name: INSTANCE 번호로 도커 네트워크·서브넷·컨테이너 이름을 분리해 병렬 시뮬
+    category: cpu-parallel
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: aas-gym/src/aas_gym/aas_env.py
+        symbol: "SIM_SUBNET / SIM_CONT_NAME (INSTANCE)"
+      - path: start_here/gym_run.py
+        symbol: "vectorenv-speedup"
+    excerpt: |
+      self.SIM_SUBNET = f"{sim_parts[0]}.{int(sim_parts[1]) + self.INSTANCE}"
+      self.SIM_CONT_NAME = f"simulation-container-inst{self.INSTANCE}"
+    effect: null
+    pitfalls:
+      - "AsyncVectorEnv 를 위해 남은 컨테이너 강제 정리 필요(force_container_cleanup)"
+      - "리셋은 컨테이너 재시작 + 80초 비일시정지 실행 - 에피소드 리셋 비용이 매우 큼"
+    training_use: 무거운 SITL 환경은 인스턴스를 네트워크 격리해 AsyncVectorEnv 로 병렬화한다.
+  - id: speedup-benchmark-script
+    new: true
+    name: 시뮬시간/벽시계 배속·스텝시간·처리량을 반복 평균±표준편차로 출력
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: start_here/gym_run.py
+        symbol: "speedup / vectorenv-speedup"
+    excerpt: |
+      all_speedups = [TIME_TO_SIMULATE_SEC / t for t in run_times]
+      print(f"Avg Speedup:        {avg_speedup:.2f}x ± {std_speedup:.2f}x wall-clock")
+    effect: null
+    pitfalls: []
+    training_use: 환경 처리량을 배속·steps/s 두 단위로 반복 측정해 보고한다.
+verification:
+  - kind: other
+    path: .github/workflows/aas-amd64-build-and-test.yml
+    desc: 도커 이미지 빌드·테스트, aas-gym pip 설치 CI, clang-tidy
+benchmark_method:
+  - gym_run.py --mode speedup/vectorenv-speedup 로 250초 시뮬을 50Hz 로 반복 실행해 배속·처리량 평균±표준편차
+anti_patterns:
+  - desc: 에피소드 리셋마다 컨테이너 재시작과 80초 실시간 초기화 - RL 샘플 효율을 지배
+    evidence: aas-gym/src/aas_gym/aas_env.py
+notes:
+  - README 에 faster-than-real-time 이라고만 하고 구체 배속 수치는 없음

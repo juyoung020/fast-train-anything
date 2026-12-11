@@ -1,0 +1,41 @@
+repo: radarsimx/radarsimapp
+url: https://github.com/radarsimx/radarsimapp
+commit: 58b5cc357e8d0af581f96123752c86e0c2ad299f
+analyzed: 2026-12-12
+domains: [radar-sensing, visualization]
+relevance: none
+summary: 닫힌 바이너리 RadarSimLib(radarsimc)를 koffi FFI 로 감싼 Electron FMCW 레이더 시뮬 GUI. 핵심 광선추적은 저장소 밖.
+speed_claims: []
+techniques:
+  - id: offthread-native-call
+    new: true
+    name: 긴 네이티브 시뮬 호출을 libuv 작업 스레드로(이벤트 루프 비차단)
+    category: cpu-parallel
+    bottlenecks: [tail-latency]
+    evidence:
+      - path: bridge.ts
+        symbol: callAsync
+    excerpt: |
+      function callAsync<T>(fn: NativeFunction, ...args: unknown[]): Promise<T> {
+        fn.async(...args, (err, result) => ...)
+    pitfalls:
+      - "인자 버퍼는 콜백까지 건드리면 안 됨, 두 호출이 교차 실행될 수 있음(주석)"
+    training_use: 학습 UI·뷰어에서 시뮬 호출을 별도 스레드로 보내 대시보드가 멈추지 않게 한다.
+  - id: cooperative-time-slicing
+    new: true
+    name: 핫루프에서 10 ms 마다 이벤트 루프에 양보
+    category: cpu-parallel
+    bottlenecks: [tail-latency]
+    evidence:
+      - path: dsp.ts
+        symbol: makeYielder
+    pitfalls: []
+    training_use: 단일 스레드 런타임에서 긴 후처리(FFT 등)를 하며 응답성을 유지할 때.
+verification:
+  - kind: unit
+    path: test/unit/dsp.test.mts
+    desc: FFT·DSP 단위 테스트, bridge 통합 테스트
+benchmark_method: []
+anti_patterns: []
+notes:
+  - "학습·시뮬 고속화와 무관: 성능 핵심(광선추적·ray density)은 radarsimlib 바이너리 안에 있고 앱은 순수 JS 기수-2 FFT 만 가짐"

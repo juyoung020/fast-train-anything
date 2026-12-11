@@ -1,0 +1,169 @@
+repo: bitsandbytes-foundation/bitsandbytes
+url: https://github.com/bitsandbytes-foundation/bitsandbytes
+commit: 43bbf8bdef94f0120dba1a7180fd4baa9e077f04
+analyzed: 2026-12-12
+domains: [quantization, gpu-kernels, llm-finetuning, dl-optimizer]
+relevance: core
+summary: QLoRA 의 기반 라이브러리. NF4/FP4 4비트 가중치 블록 양자화(이중 양자화 포함), 8비트 블록별 옵티마이저 상태, 통합 메모리 기반 페이지드 옵티마이저, 4비트 역양자화를 공유메모리 타일 적재에 융합한 mma.sync GEMM 을 CUDA 로 제공한다.
+speed_claims: []
+techniques:
+  - id: nf4-blockwise-quant
+    new: true
+    name: 정규분포 분위수 4비트 코드북(NF4) 블록별 absmax 양자화
+    category: quantization
+    bottlenecks: [memory-capacity, memory-bandwidth]
+    evidence:
+      - path: csrc/kernels.cu
+        symbol: dQuantizeNF4
+      - path: csrc/kernels.cu
+        symbol: kQuantizeBlockwise
+    excerpt: |
+      if (x > 0.03979014977812767f)
+          if (x > 0.3893125355243683f)         // 1
+              if (x > 0.6427869200706482f)     // 11
+                  if (x > 0.8614784181118011f) // 111
+                      return 0b1111;
+      qvals[j] = dQuantizeNF4(((float)vals[2 * j]) * local_abs_max) << 4;
+      qvals[j] |= dQuantizeNF4(((float)vals[2 * j + 1]) * local_abs_max);
+    effect: null
+    pitfalls:
+      - 양자화는 16칸 탐색 대신 4단 비교 트리(분기 4번), 경계값은 테스트로 생성
+      - 바이트당 2값 패킹, 상위 니블이 낮은 K 인덱스
+    training_use: 얼린 기반 가중치를 4비트로 두고 LoRA 만 학습(QLoRA)해 7B~70B 를 단일 GPU 에 올린다
+  - id: double-quant-absmax
+    new: true
+    name: 블록 스케일(absmax)을 다시 8비트로 양자화(이중 양자화) + offset
+    category: quantization
+    bottlenecks: [memory-capacity]
+    evidence:
+      - path: csrc/gemm_4bit_sm80.cu
+        symbol: gemm_4bit_sm80_m16n8k16 (absmax_8bit, absmax_code, absmax_offset)
+    excerpt: |
+      // nested_idx_b was pre-fetched above; __ldg keeps the 1KB codebook in read-only L1.
+      scale_f = __ldg(&absmax_code[nested_idx_b]) * __ldg(&absmax[blk_idx >> 8]) + absmax_offset_f;
+    effect: null
+    pitfalls:
+      - 256 개 블록마다 상위 absmax 하나 — 인덱스는 blk_idx >> 8
+    training_use: "블록 64 기준 파라미터당 스케일 오버헤드를 0.5비트에서 약 0.127비트로 줄인다(추정: QLoRA 논문 수치)"
+  - id: blockwise-8bit-optimizer-state
+    new: true
+    name: Adam 1·2차 모멘트를 블록별 동적 분위수 8비트로 저장하고 커널 안에서 풀고 다시 양자화
+    category: memory-saving
+    bottlenecks: [optimizer-state-memory, memory-bandwidth]
+    evidence:
+      - path: csrc/kernels.cu
+        symbol: kOptimizerStatic8bit2StateBlockwise
+    excerpt: |
+      s2_vals[j] = smem_quantiles2[lane_id][c2s[j]] * absmax2[i / BLOCK_SIZE];
+      s2_vals[j] = (s2_vals[j] * beta2) + (((1.0f - beta2) * g_val * g_val));
+      s1_vals[j] = smem_quantiles1[lane_id][c1s[j]] * absmax1[i / BLOCK_SIZE];
+      new_local_abs_max1 = BlockReduce1(reduce1).Reduce(new_local_abs_max1, BNB_MAX_OP);
+    effect: null
+    pitfalls:
+      - NaN/Inf 기울기 원소는 상태를 0 으로(건너뜀)
+      - 블록 absmax 는 갱신 후 다시 축약해야 하므로 블록 단위 동기화 2회
+    training_use: 전체 파인튜닝·정책망 학습에서 옵티마이저 상태를 fp32 8바이트 → 2바이트/파라미터로 줄인다
+  - id: replicated-smem-table-bank-conflict
+    new: true
+    name: 공유메모리 조회표를 레인 수만큼 복제 + 257 폭 패딩으로 뱅크 충돌 회피
+    category: memory-layout
+    bottlenecks: [cache-miss, instruction-throughput]
+    evidence:
+      - path: csrc/kernels.cu
+        symbol: kOptimizerStatic8bit2StateBlockwise (smem_quantiles1[LANES][257])
+    excerpt: |
+      #define LANES 2
+      __shared__ float smem_quantiles1[LANES][257];
+      const int lane_id = threadIdx.x % LANES;
+      smem_quantiles1[j][threadIdx.x] = smem_quantiles1[0][threadIdx.x];
+    effect: null
+    pitfalls: []
+    training_use: 데이터 의존 조회표(코드북·보간표)를 워프가 동시에 읽을 때 복사본·홀수 폭으로 충돌을 줄인다
+  - id: paged-optimizer-unified-memory
+    new: true
+    name: 옵티마이저 상태를 cudaMallocManaged 통합 메모리에 두고 필요 시 prefetch
+    category: memory-saving
+    bottlenecks: [memory-capacity, pcie-transfer]
+    evidence:
+      - path: bitsandbytes/functional.py
+        symbol: get_paged
+      - path: bitsandbytes/functional.py
+        symbol: GlobalPageManager.prefetch_all
+    excerpt: |
+      managed_ptr = lib.cget_managed_ptr(ct.c_size_t(num_bytes))
+      out = torch.frombuffer(new_array, dtype=dtype, count=prod(shape)).view(shape)
+      out.is_paged = True
+      # assume the first added, will be the ones that are used first, so swap them in last
+      for t in self.paged_tensors[::-1]:
+          prefetch_tensor(t, to_cpu)
+    effect: null
+    pitfalls:
+      - 메모리 스파이크 때만 CPU 로 밀려나고 평소엔 GPU 에 있음 — 상시 부족하면 PCIe 왕복으로 매우 느려짐
+    training_use: 긴 시퀀스 배치에서 가끔 나는 OOM 스파이크를 옵티마이저 상태 축출로 흡수
+  - id: warp-shuffle-register-lut
+    new: true
+    name: 16칸 역양자화 표를 레인별 레지스터에 두고 __shfl_sync 로 조회
+    category: registers-occupancy
+    bottlenecks: [cache-miss, memory-bandwidth]
+    evidence:
+      - path: csrc/gemm_4bit_sm80.cu
+        symbol: gemm_4bit_sm80_m16n8k16 (dequant_byte)
+    excerpt: |
+      const float my_lut_f32 = (lane_id < 16) ? lut[lane_id] : 0.0f;
+      const float hi = __shfl_sync(0xffffffff, my_lut_f32, byte >> 4);
+      const float lo = __shfl_sync(0xffffffff, my_lut_f32, byte & 0x0f);
+      const auto dq = make_vec2<T>(hi * scale_f, lo * scale_f);
+    effect: null
+    pitfalls:
+      - 중심값×스케일을 fp32 로 곱한 뒤 한 번만 bf16 반올림(이중 반올림 방지)
+    training_use: 작은 조회표(코드북·활성 근사)는 공유메모리 대신 워프 셔플로 읽어 뱅크 충돌·L1 경쟁을 없앤다
+  - id: fused-dequant-mma-gemm
+    new: true
+    name: 4비트 가중치를 공유메모리 타일 적재 중에 역양자화, ldmatrix + mma.sync m16n8k16 이중 버퍼 GEMM
+    category: tensor-cores
+    bottlenecks: [memory-bandwidth, memory-roundtrip, tensor-core-underuse]
+    evidence:
+      - path: csrc/gemm_4bit_sm80.cu
+        symbol: gemm_4bit_sm80_m16n8k16
+      - path: csrc/gemm_4bit_sm80.cu
+        symbol: launch_tile
+    excerpt: |
+      // +8 padding: 16-byte row alignment, limits bank conflicts to 4-way for both
+      // K_CHUNK=64 (stride=72, gcd(36,32)=4) and K_CHUNK=128 (stride=136, gcd(68,32)=4).
+      "ldmatrix.sync.aligned.m8n8.x4.shared.b16 {%0,%1,%2,%3}, [%4];\n"
+      "ld.global.cs.v4.u32 {%0,%1,%2,%3},   [%16];\n"
+      for (int k_iter = 0; k_iter < k_iters; k_iter++) {
+          if (k_iter + 1 < k_iters) load_tile(k_iter + 1, next_buf);
+          compute(cur_buf);
+    effect: null
+    pitfalls:
+      - 가중치는 한 번만 읽으므로 ld.global.cs(스트리밍, 캐시 오염 방지)
+      - 타일 크기(MT 32/64/128)를 SM 수 대비 웨이브 수·HBM 여부·K/N 비로 고르는 휴리스틱을 A10·A100·RTX Pro 6000 에서 보정
+    training_use: 양자화 기반 순전파에서 bf16 가중치 전체를 메모리에 풀지 않고 타일 단위로만 풀어 대역폭을 1/4 로
+  - id: wave-quantization-tile-select
+    new: true
+    name: 블록 수가 SM 수의 1 웨이브 미만이면 타일을 줄여 점유 회복
+    category: autotuning
+    bottlenecks: [low-occupancy, tail-latency]
+    evidence:
+      - path: csrc/gemm_4bit_sm80.cu
+        symbol: launch_tile 휴리스틱
+    excerpt: |
+      // High-SM sm120 below 1 wave: MT=64 is severely under-subscribed.
+      // MT=32 doubles M-block count and recovers occupancy.
+      else if (high_sm_sm120 && blocks_64x64 < num_sms)
+          mt = 32;
+    effect: null
+    pitfalls:
+      - 저대역폭 sm86 의 tall-K 에서는 반대로 큰 타일(128x128)이 B 대역폭을 더 잘 상각
+    training_use: 작은 배치 GEMM(롤아웃 정책 추론)에서 타일 수가 SM 수보다 적으면 타일을 쪼갠다
+verification:
+  - kind: unit
+    path: tests/test_functional.py
+    desc: NF4 비교 트리 경계값을 test_normal_map_tree 로 생성·검증, 양자화·역양자화 왕복 오차 테스트
+benchmark_method: []
+anti_patterns:
+  - desc: 중심값을 먼저 bf16 으로 반올림한 뒤 스케일을 곱하면 이중 반올림 오차
+    evidence: csrc/gemm_4bit_sm80.cu
+notes:
+  - 백엔드가 CUDA·CPU·XPU·HPU·MPS·Triton 으로 나뉘며 Triton 판 4비트·8비트 옵티마이저 커널도 있음(bitsandbytes/backends/triton)

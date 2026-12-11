@@ -1,0 +1,99 @@
+repo: PKU-Alignment/safety-gymnasium
+url: https://github.com/PKU-Alignment/safety-gymnasium
+commit: ae966e511b9927f06b39c727ca5c650136a4e696
+analyzed: 2026-12-12
+domains: [rl-env, robotics, physics-engine]
+relevance: partial
+summary: 안전 강화학습(비용 신호 포함) 벤치마크. MuJoCo 기반 단일·다중 에이전트 내비게이션/속도 과제(CPU, gymnasium 벡터 환경)와 Isaac Gym 기반 GPU 텐서 과제(ShadowHand 등)를 함께 제공한다.
+speed_claims: []
+techniques:
+  - id: async-subprocess-vecenv-shared-memory
+    new: true
+    name: 하위 프로세스 벡터 환경, 관측은 공유 메모리에 직접 쓰고 파이프로는 스칼라(보상·비용·종료)만
+    category: env-vectorization
+    bottlenecks: [serialization, python-overhead]
+    evidence:
+      - path: safety_gymnasium/vector/async_vector_env.py
+        symbol: SafetyAsyncVectorEnv / _worker_shared_memory
+    excerpt: |
+      write_to_shared_memory(observation_space, index, observation, shared_memory)
+      pipe.send(((None, reward, cost, terminated, truncated, info), True))
+    effect: null
+    pitfalls:
+      - gymnasium AsyncVectorEnv 를 비용(cost) 반환용으로 복제·확장한 것 — 상위 버전 변경을 따라가야 함
+    training_use: CPU 물리 환경 다수를 프로세스 병렬로 돌릴 때 관측 배열을 피클하지 않고 공유 메모리로 전달
+  - id: fused-obs-reward-reset
+    new: false
+    name: Isaac Gym 과제는 보상·비용·리셋을 torch.jit.script 함수와 torch.where 로 전 환경 일괄 계산
+    category: training-loop
+    bottlenecks: [python-overhead, branch-divergence]
+    evidence:
+      - path: safety_gymnasium/tasks/safe_isaac_gym/envs/tasks/ShadowHandOver_Safe_joint.py
+        symbol: compute_hand_reward (@torch.jit.script) / compute_cost
+      - path: safety_gymnasium/tasks/safe_isaac_gym/utils/torch_jit_utils.py
+        symbol: compute_heading_and_up / compute_rot (@torch.jit.script)
+    excerpt: |
+      self.cost_buf = torch.where(actions[:, 4] < -0.5, torch.ones_like(self.cost_buf), self.cost_buf)
+      env_ids = self.reset_buf.nonzero(as_tuple=False).squeeze(-1)
+    effect: null
+    pitfalls:
+      - reset_buf.nonzero() 는 호스트 동기화(동적 크기)
+    training_use: 제약 RL 비용 신호도 보상과 같은 GPU 텐서 경로·마스크로 계산
+  - id: mask-instead-of-branch
+    new: false
+    name: 비용 판정을 분기 대신 torch.where 마스크로
+    category: divergence
+    bottlenecks: [branch-divergence]
+    evidence:
+      - path: safety_gymnasium/tasks/safe_isaac_gym/envs/tasks/ShadowHandOver_Safe_joint.py
+        symbol: compute_cost
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 배치 환경 조건부 신호는 where 로
+  - id: frameskip-substeps
+    new: true
+    name: 에이전트 한 스텝 = 물리 mj_step N 회 후 mj_forward 1회(센서용), N 은 이항분포 표본(기본 결정적 10)
+    category: training-loop
+    bottlenecks: [python-overhead, wallclock-eval-cost]
+    evidence:
+      - path: safety_gymnasium/bases/underlying.py
+        symbol: Underlying.simulation_forward / SimulationConf (frameskip_binom_n=10, frameskip_binom_p=1.0)
+    excerpt: |
+      for _ in range(self.random_generator.binomial(self.sim_conf.frameskip_binom_n, self.sim_conf.frameskip_binom_p)):
+          mujoco.mj_step(self.model, self.data)
+      mujoco.mj_forward(self.model, self.data)  # Needed to get sensor readings correct!
+    effect: null
+    pitfalls:
+      - p<1 이면 스텝 길이가 무작위(시간 무작위화) — 결정성 원하면 p=1
+      - 하위 스텝 루프가 파이썬 for(mocap.move 포함)
+    training_use: 정책 주기와 물리 주기를 분리하고 센서 갱신은 하위 스텝 끝에 한 번만
+  - id: pseudo-lidar-analytic
+    new: true
+    name: 레이캐스트 대신 물체 위치로 각도 빈에 '가까움' 값을 해석적으로 채우는 의사 라이다(기본), 자연 라이다(mj_ray)는 선택
+    category: model-reduction
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: safety_gymnasium/bases/base_task.py
+        symbol: BaseTask._obs_lidar_pseudo / _obs_lidar_natural
+    excerpt: |
+      z = complex(*self._ego_xy(pos))  # X, Y as real, imaginary components
+      dist = np.abs(z)
+      angle = np.angle(z) % (np.pi * 2)
+    effect: null
+    pitfalls:
+      - 가림(occlusion)·물체 크기 무시, 물체 수만큼 파이썬 루프
+    training_use: 관측용 센서를 정확한 레이캐스트 대신 기하 공식으로 근사해 스텝 비용을 줄임(고정 크기 관측)
+verification:
+  - kind: unit
+    path: tests
+    desc: 환경 생성·스텝·렌더 pytest(CI)
+benchmark_method: []
+anti_patterns:
+  - desc: 자연 라이다는 빈마다 mj_ray 를 파이썬 루프로 호출(빈 16개면 스텝당 16 회 C 호출 + numpy 할당)
+    evidence: safety_gymnasium/bases/base_task.py _obs_lidar_natural
+  - desc: Isaac 과제에서 reset_buf.nonzero() 로 리셋 인덱스를 뽑아 매 스텝 동기화
+    evidence: safety_gymnasium/tasks/safe_isaac_gym/envs/tasks/ShadowHandOver_Safe_joint.py
+notes:
+  - 속도 수치 발표 없음
+  - Isaac Gym 과제는 NVIDIA IsaacGymEnvs 의 VecTask 구조를 거의 그대로 가져옴(refresh_*_tensor 후 텐서 뷰 사용)

@@ -1,0 +1,253 @@
+repo: optiland/optiland
+url: https://github.com/optiland/optiland
+commit: 0143aa7a5bbf36581db7af23af17006c96a4e812
+analyzed: 2026-12-12
+domains: [other, visualization, gpu-programming]
+relevance: core
+summary: 광학 설계·최적화 라이브러리(NumPy/PyTorch 백엔드, 미분 가능 광선 추적). 범용 참조 코드 하나 + 영역 한정 고속 경로(비트 동일) 원칙을 문서로 규정하고, numba 컴파일 추적 계획(블록 256 광선, 두 커널, nogil 스레드), CUDA 호스트 값 일괄 복사, 평가 epoch 메모, Windows 할당기 회피 분할, A/B 교차 상대 성능 게이트를 갖춘다.
+speed_claims:
+  - quote: "A trace of one million rays is then about three times faster on Windows."
+    source: docs/developers_guide/performance_internals.rst
+    hardware: 64-bit Windows CPU (모델 미기재)
+    precision: fp64
+    scale: "1,000,000 rays, 65536 광선 단위 분할"
+    step_definition: "NumPy 범용 순차 추적(모든 면) 1회"
+    value: 3
+    unit: x (분할 전 대비)
+    normalized: null
+    caveats:
+      - Linux 에선 분할이 오히려 1.4~1.6배 느려 Windows 에서만 켬
+  - quote: "the kernel traced the Cooke triplet with one wavelength in 5 to 7 percent more time (30000 and 200000 rays), although it ran none of that code."
+    source: docs/developers_guide/performance_internals.rst
+    hardware: unknown
+    precision: fp64
+    scale: "30000, 200000 rays, Cooke triplet"
+    step_definition: "컴파일 추적 커널 1회"
+    value: 1.07
+    unit: x (안 쓰는 코드가 루프 안에 있을 때의 느려짐)
+    normalized: null
+    caveats:
+      - 기본 커널을 따로 둔 근거로 제시된 측정
+techniques:
+  - id: domain-gated-fast-path
+    new: true
+    name: 범용 참조 구현 하나 + 정확한 타입·dtype·크기 영역에서만 켜지는 고속 경로, 영역 밖이면 자동 폴백, 공개 API 불변
+    category: verification
+    bottlenecks: [correctness-risk, developer-time]
+    evidence:
+      - path: docs/developers_guide/performance_internals.rst
+        symbol: The equivalence rule / Overview 표
+      - path: optiland/surfaces/_trace_plan.py
+        symbol: trace_with_plan (영역 밖이면 False 반환)
+    excerpt: |
+      In a stated domain, a fast path gives results that are bit-identical to the
+      results of the generic code. Outside that domain, the generic code runs.
+      The type checks are exact (type(x) is T), because a subclass can add a step.
+    effect: null
+    pitfalls:
+      - 서브클래스가 단계를 바꿀 수 있어 isinstance 가 아니라 type(x) is T 로 검사
+      - 고속 경로마다 끄는 스위치(_ENABLED)와 확인용 spy 지점을 문서화
+    training_use: 환경 스텝의 CUDA/컴파일 경로는 지원 설정에서만 켜고 나머지는 원본 경로로 — 결과는 비트 대조로 보증
+  - id: bit-determinism-test
+    new: false
+    name: 같은 프로세스에서 고속 경로 켜고·끄고 두 번 계산해 dtype·shape·NaN 위치·바이트·NaN 부호비트까지 비교(assert_bits_equal)
+    category: verification
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: tests/utils.py
+        symbol: assert_bits_equal
+      - path: tests/test_trace_plan.py
+        symbol: 두 커널 비트 비교, 커널 선택 검사
+    excerpt: |
+      A result that is only close is not equal.
+      Do not change a test to accept a difference.
+    effect: null
+    pitfalls:
+      - 컴파일 코드는 NaN 부호비트가 달라질 수 있어 ignore_nan_sign=True 를 근거와 함께만 허용
+      - 덧셈·곱셈 비결합성 때문에 고속 경로도 범용 코드와 같은 연산 순서를 지켜야 함, x**2 는 배열이면 x*x 스칼라면 pow(스칼라 규칙)
+    training_use: 커널 최적화 회귀 테스트를 허용오차가 아닌 비트 동일로
+  - id: megakernel-whole-solve
+    new: false
+    name: 매 추적마다 살아있는 객체에서 정수(단계 종류)·실수(값) 계획 표를 만들고 numba 커널 하나가 모든 면을 통과
+    category: kernel-structure
+    bottlenecks: [python-overhead, memory-roundtrip]
+    evidence:
+      - path: optiland/surfaces/_trace_plan.py
+        symbol: trace_with_plan / 계획 빌더
+      - path: optiland/backend/numpy_backend/_trace_kernel.py
+        symbol: _trace_blocks / trace_plan / trace_basic_plan
+    excerpt: |
+      # two small tables with one row per surface, an integer table (the kind of
+      # each step) and a float table (the values of each step). No plan is kept between traces
+    effect: null
+    pitfalls:
+      - 첫 추적은 컴파일에 수 초 — numba 디스크 캐시로 이후 프로세스는 1초 미만
+      - 계획을 캐시하지 않아 객체 변경이 다음 추적에 바로 반영(빌드 비용은 작음)
+    training_use: 구성 요소 목록(면·장애물·센서)을 매 호출 작은 표로 직렬화해 단일 커널에 넘기는 '데이터 주도 메가커널'
+  - id: cache-resident-ray-blocks
+    new: true
+    name: 광선을 256개 블록으로 나눠 블록이 모든 면을 통과하는 동안 버퍼를 L1/L2 에 상주, 최종 전파도 16384 묶음 직후 수행
+    category: cache-blocking
+    bottlenecks: [memory-bandwidth, cache-miss]
+    evidence:
+      - path: optiland/backend/numpy_backend/_trace_kernel.py
+        symbol: _trace_blocks / _propagate_past_last_surface
+    excerpt: |
+      # For each block, each surface runs short loops over the rays of the block ...
+      # These loops vectorize, and the buffers of a block stay in the L1 or L2 cache
+    effect: null
+    pitfalls:
+      - _FINAL_PART 는 블록 크기의 배수여야 함
+    training_use: 개체 배치를 캐시 크기 블록으로 나눠 블록 단위로 스텝 전체(여러 단계)를 처리 — CPU 시뮬의 연산자별 전체 배열 왕복 제거
+  - id: compile-time-branching
+    new: false
+    name: 한 루프 중첩을 per_ray·newton 상수 플래그로 두 커널(기본/전체)로 컴파일 — 안 쓰는 코드도 루프에 있으면 5~7% 느려짐
+    category: divergence
+    bottlenecks: [instruction-throughput]
+    evidence:
+      - path: optiland/backend/numpy_backend/_trace_kernel.py
+        symbol: trace_basic_plan / trace_plan
+      - path: docs/developers_guide/performance_internals.rst
+        symbol: Two kernels
+    excerpt: |
+      Numba removes the branches that the constants do not take before it compiles a kernel,
+      so trace_basic_plan has no code for per-ray values and for the Newton-Raphson iteration.
+    effect: {claim: "기본 커널 분리 전 Cooke triplet 추적 5~7% 느림(실행 안 되는 코드 때문)", source: docs/developers_guide/performance_internals.rst, conditions: "30000/200000 광선, 단일 파장"}
+    pitfalls:
+      - 루프 중첩 변경이 LLVM 벡터화를 바꿀 수 있어 새 단계는 플래그 뒤나 별도 함수로, 성능 게이트로 확인
+    training_use: 드문 기능(고장·충돌·특수 모드)은 특수화 플래그로 기본 커널에서 코드 자체를 빼기
+  - id: nogil-dynamic-part-scheduling
+    new: true
+    name: nogil 컴파일 커널을 스레드 풀이 공유 카운터로 다음 조각을 가져가며 실행(스레드당 약 4 조각, 최소 8 블록), 결과 비트 동일
+    category: cpu-parallel
+    bottlenecks: [load-imbalance, straggler]
+    evidence:
+      - path: optiland/surfaces/_trace_plan.py
+        symbol: _run_kernel / _run_parts (_PARTS_PER_THREAD=4, _MIN_PART_BLOCKS=8, _MIN_THREADED_RAYS=8192)
+    excerpt: |
+      # the calling thread and the n - 1 threads of a private pool take the next part from a
+      # shared counter until no part is left, so a thread that the system slows down does not hold back the others.
+    effect: null
+    pitfalls:
+      - NumPy 연산은 GIL 을 잡고 시작하므로 흡수 강도 계산 단계는 최대 4 스레드로 제한
+      - 풀 스레드에는 호출 스레드의 context var(epoch 등)가 없음
+    training_use: CPU 다중 환경 스텝을 정적 분할 대신 작은 조각 + 동적 큐로 나눠 느린 코어 영향 감소
+  - id: batched-host-scalar-reads
+    new: true
+    name: CUDA 텐서의 bool()·isinf 검사값들을 추적 시작 시 한 번의 D2H 복사로 모아 두고 검사는 사본을 읽음
+    category: launch-sync
+    bottlenecks: [host-sync]
+    evidence:
+      - path: optiland/_host_values.py
+        symbol: host / absorbs / _copy
+      - path: optiland/surfaces/surface_group.py
+        symbol: _host_value_scope
+      - path: tests/test_host_values.py
+        symbol: test_a_cuda_trace_does_not_wait_in_the_batched_checks
+    excerpt: |
+      # On a CUDA device, each such check copies the value to the host, and the copy waits until
+      # the device has done all queued work. The scope copies the values of these checks to the host
+      # in one device-to-host copy, and the checks read the copies.
+    effect: null
+    pitfalls:
+      - 스코프 안에서 해당 텐서를 제자리 변경하면 사본이 낡음(금지 규칙)
+      - requires_grad 값은 호스트 읽기 없이 항상 적용 경로
+    training_use: GPU 학습 루프의 분기용 스칼라 읽기(.item, bool)를 스텝 시작 한 번으로 묶어 동기화 횟수를 1로
+  - id: invariant-hoist-epoch-memo
+    new: true
+    name: 고정된 광학 상태에만 의존하는 값(파장별 굴절률 등)을 평가 epoch 동안 메모, 상수 파장 배열은 한 원소만 평가 후 브로드캐스트
+    category: kernel-structure
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: optiland/_epoch.py
+        symbol: evaluation_epoch / current
+      - path: optiland/surfaces/surface_group.py
+        symbol: SurfaceGroup.trace (_MAX_RAYS_WITHOUT_EPOCH=128)
+    excerpt: |
+      # For a bundle of up to 128 rays, the regular material cache costs less than the bookkeeping of an epoch.
+    effect: null
+    pitfalls:
+      - 128 임계는 특정 게이트 시나리오 측정값 — 추적 코드가 바뀌면 다시 측정
+      - OPTILAND_EPOCH_CHECK=1 로 epoch 시작·끝 상태 비교 가드
+    training_use: 에피소드·업데이트 동안 불변인 파라미터 파생값(테이블, 질량행렬)을 epoch 단위로 캐시
+  - id: run-length-dedup-compute
+    new: true
+    name: 같은 필드점이 긴 연속 구간으로 반복되면 구간별로 한 번 계산 후 확장(4096 광선 이상, 평균 구간 64 이상)
+    category: problem-structure
+    bottlenecks: [algorithmic-complexity]
+    evidence:
+      - path: optiland/fields/field_types/_runs.py
+        symbol: FieldRuns.expand
+    excerpt: |
+      # The runs are found by the bits of the field coordinates, not by their values: -0.0 == 0.0,
+      # but the tangent of -0.0 is -0.0.
+    effect: null
+    pitfalls:
+      - Torch 경로는 사용 안 함(반복값을 통한 기울기 합산 순서가 달라짐)
+    training_use: 배치에 중복 입력(같은 목표·같은 초기조건)이 많으면 고유값만 계산 후 확장
+  - id: allocator-aware-chunking
+    new: true
+    name: 배열이 OS 할당 임계(Windows 약 1 MB VirtualAlloc)를 넘지 않게 65536 광선 단위로 분할 추적
+    category: cache-blocking
+    bottlenecks: [memory-bandwidth]
+    evidence:
+      - path: optiland/surfaces/_chunked_trace.py
+        symbol: trace_in_parts (_CHUNK_SIZE, _MIN_RAYS, _ENABLED)
+    excerpt: |
+      # Each new array of that size then pays a page fault for each page.
+    effect: {claim: "100만 광선 추적 약 3배(Windows)", source: docs/developers_guide/performance_internals.rst, conditions: "Linux 에선 1.4~1.6배 느려 비활성"}
+    pitfalls:
+      - 플랫폼마다 반대 효과 — 측정 후 플랫폼별로 켬
+      - 전체 광선에 걸친 결정(뉴턴 허용오차 바닥, 흡수 여부)은 조각마다 보고해 다르면 전체로 재추적
+    training_use: NumPy 기반 CPU 시뮬에서 거대 임시 배열 대신 할당기 임계 아래 조각으로 처리
+  - id: launch-coalescing
+    new: false
+    name: 같은 광학계·파장의 피연산자 광선을 하나의 슈퍼 번들로 묶어 trace 1회, 각 피연산자는 슬라이스만 읽음
+    category: divergence
+    bottlenecks: [launch-overhead, python-overhead]
+    evidence:
+      - path: optiland/optimization/batched_evaluator.py
+        symbol: BatchedRayEvaluator
+    excerpt: |
+      # group every operand that requires real rays with the same optic and wavelength into one
+      # super-bundle ... traced together in one optic.trace_generic call
+    effect: null
+    pitfalls: []
+    training_use: 보상 항목마다 따로 시뮬·레이캐스트하지 말고 한 번의 배치 호출 결과를 나눠 씀
+  - id: ab-interleaved-relative-gate
+    new: true
+    name: 기준선 저장 없이 두 git ref 를 같은 기계에서 교대 실행(새 인터프리터, 워밍업, gc.collect+gc.freeze, 최소값 통계), 비율+최소 차 두 조건과 재확인 실행, A/A 로 잡음 바닥 보정
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: benchmarks/perf_regression.py
+        symbol: 모듈 docstring (--fail-ratio, --min-delta, --confirm-repeats)
+    excerpt: |
+      # Each repeat runs each ref once, in a fresh interpreter. The order alternates between repeats
+      # The statistic is the minimum over all timed calls of all repeats.
+      # surfaces_trace_conic_oap gave ratios of 1.22 and 0.80 (same code, GitHub runners)
+    effect: null
+    pitfalls:
+      - 최소값은 일부 호출에서만 생기는 비용을 못 봄(문서 명시)
+      - 공유 CI 러너 잡음이 커서 작은 회귀는 통과할 수 있음 — 조용한 로컬에서도 측정
+      - 의존성이 바뀌는 PR 은 사과와 오렌지 비교
+    training_use: 학습 스텝 최적화 판정을 저장된 절대 기준선 대신 같은 기계 A/B 교차 측정 + A/A 잡음 보정으로
+verification:
+  - kind: bit-determinism
+    path: tests/utils.py
+    desc: assert_bits_equal - 고속 경로 켬/끔 결과 비트 비교(NaN 위치·부호 포함)
+  - kind: bit-determinism
+    path: tests/test_host_values.py
+    desc: GPU 없이 CPU 를 _DEVICE_TYPES 에 넣어 호스트 값 스코프 켬/끔 비트·기울기 비교
+  - kind: ci-perf-gate
+    path: benchmarks/perf_regression.py
+    desc: PR CI 에서 merge base 대비 상대 성능 게이트(무회귀 정책)
+benchmark_method:
+  - benchmarks/perf_regression.py - 두 ref 교대·새 인터프리터·워밍업 1회·gc.freeze·최소값·fail-ratio+min-delta(기본 40 ms 미만은 min-delta 가 지배)·느린 시나리오만 재확인(기본 10회)
+  - benchmarks/optimization, benchmarks/nonsequential - 시나리오 하네스
+anti_patterns:
+  - desc: 루프 중첩에 실행되지 않는 코드가 있어도 다른 기계어 때문에 5~7% 느려짐(측정으로 발견해 커널 분리)
+    evidence: docs/developers_guide/performance_internals.rst (Two kernels)
+notes:
+  - 문서가 각 고속 경로의 영역·끄는 법·확인 지점을 표로 관리 — 스킬의 '최적화 문서화' 형식으로 그대로 차용할 만함
+  - 스레드 수 한계값들은 12코어 CPU 에서 첫 버전 측정값

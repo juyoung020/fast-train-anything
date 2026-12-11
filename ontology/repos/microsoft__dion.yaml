@@ -1,0 +1,230 @@
+repo: microsoft/dion
+url: https://github.com/microsoft/dion
+commit: 7692479288f928a3d61d1cc58137b4dbe4f71000
+analyzed: 2026-12-12
+domains: [dl-optimizer, distributed-training, gpu-kernels, llm-training]
+relevance: core
+summary: Microsoft의 분산 직교화 옵티마이저 모음(Muon·NorMuon·Dion·Dion2·Dion3). FSDP2/DTensor 샤딩 행렬을 all-to-all 로 모아 메가배치 Newton-Schulz, 대칭 Gram 행렬 절반만 계산하는 Triton 커널, 저랭크/부분행렬 압축+오차 피드백, 옵티마이저 스텝 CUDA Graph 캡처까지 갖춘 실전 구현.
+speed_claims:
+  - quote: "At 3B parameters, `rank_fraction=0.25` (1/4 rank) achieves nearly equivalent performance as full-rank"
+    source: README.md
+    hardware: unknown
+    precision: unknown
+    scale: "3B 파라미터"
+    step_definition: "같은 학습량에서 손실 품질 비교"
+    value: 0.25
+    unit: "rank fraction"
+    normalized: null
+    caveats: ["속도 수치가 아니라 압축률 대비 품질 동등성 주장"]
+techniques:
+  - id: symmetric-gram-half-compute
+    new: true
+    name: X·Xᵀ 같은 대칭 결과는 대각선 한쪽 타일만 계산하고 전치해 거울 저장
+    category: tensor-cores
+    bottlenecks: [compute-bound]
+    evidence:
+      - path: dion/newton_schulz_triton.py
+        symbol: ns_line_1_kernel
+      - path: dion/newton_schulz_triton.py
+        symbol: ns_line_2_kernel
+    excerpt: |
+      skip_block_above_diag = (LOWER_UPPER != 0) and (m_idx + BLOCK_SIZE_M <= n_idx)
+      if skip_block_below_diag or skip_block_above_diag: return
+      for k in tl.range(0, tl.cdiv(K, BLOCK_SIZE_K)):
+          a = tl.load(a_ptrs, mask=...); at = tl.load(at_ptrs, mask=...)
+          accumulator = tl.dot(a, at, accumulator, input_precision=INPUT_PRECISION)
+      tl.store(c_ptrs, output, mask=c_mask)
+      tl.store(c_ptrs_t, output.T, mask=c_mask_t)   # 거울
+    effect: null
+    pitfalls:
+      - "Aᵀ 를 따로 만들지 않고 같은 포인터를 stride 바꿔(at_ptrs) 읽는다 — 전치 복사 없음"
+      - "배치 오프셋은 int64 로 곱해야 함(_batch_offset). int32 곱은 큰 배치에서 오버플로 — 테스트로 고정"
+      - "fp32 입력은 ieee, bf16 은 tf32 input_precision. ROCm 은 ieee 만"
+      - "처음 실행 시 autotune(BM 64/128 × BN 64/128/256 × BK 64/128 × stages/warps) 수 분 소요"
+    training_use: Newton-Schulz·Gram 행렬·공분산(XXᵀ) 계산 FLOP 을 약 절반으로. 옵티마이저 스텝이 병목인 큰 모델에서 효과.
+  - id: tile-swizzle-grouped-ordering
+    new: true
+    name: 프로그램 ID를 GROUP_SIZE_M 묶음으로 swizzle 해 L2 재사용
+    category: cache-blocking
+    bottlenecks: [cache-miss, memory-bandwidth]
+    evidence:
+      - path: dion/newton_schulz_triton.py
+        symbol: _pid_to_block
+    excerpt: |
+      pid_m, pid_n = tl.swizzle2d(pid_m, pid_n, num_pid_m, num_pid_n, GROUP_SIZE_M)
+    effect: null
+    pitfalls: []
+    training_use: Triton GEMM 계열 커널에서 같은 A 행 타일을 쓰는 블록들을 연달아 실행시켜 L2 적중률을 높인다.
+  - id: polar-express-per-iteration-coefficients
+    new: true
+    name: 반복마다 다른 최적 다항 계수(Polar Express)로 같은 반복 수에서 더 정확한 직교화
+    category: convergence-control
+    bottlenecks: [iteration-count]
+    evidence:
+      - path: dion/polar_express.py
+        symbol: polar_express
+      - path: dion/newton_schulz_triton.py
+        symbol: zeropower_via_newtonschulz5
+    excerpt: |
+      _POLAR_EXPRESS_COEFFS = [(8.1566, -22.4833, 15.8788), (4.0429, -2.8089, 0.5000), ...]
+      X = X / (X.norm(dim=(-2, -1), keepdim=True) * 1.02 + epsilon)
+      if is_tall:   A = X.mT @ X; B = b*A + c*(A@A); X = a*X + X @ B
+      else:         A = X @ X.mT; B = b*A + c*(A@A); X = a*X + B @ X
+    effect: null
+    pitfalls:
+      - "안전계수 1.02 가 계수에 녹아 있음 — 노름 정규화에도 같은 1.02 를 써야 함"
+      - "tall 은 전치 대신 Xᵀ X 로 오른쪽 곱 — 전치 복사 제거"
+    training_use: Muon 계열에서 NS 반복 수를 늘리지 않고 직교화 품질을 높이거나 같은 품질로 반복을 줄인다.
+  - id: gram-prescale-skip-iteration
+    new: true
+    name: Gram 행렬 행 노름(AOL)으로 사전 스케일하고 그 Gram 을 첫 반복에 재사용해 5회→4회
+    category: convergence-control
+    bottlenecks: [iteration-count, compute-bound]
+    evidence:
+      - path: dion/newton_schulz_triton.py
+        symbol: newton_schulz_triton_fast
+    excerpt: |
+      ns_line_1(X, out=A)
+      s = torch.rsqrt(torch.clamp_min(A.abs().sum(dim=-1), min=eps))
+      X = X * s.unsqueeze(-1)
+      A = A * s.unsqueeze(-1) * s.unsqueeze(-2)   # Gram 재계산 없이 재사용
+    effect: null
+    pitfalls:
+      - "계수는 유전 알고리즘으로 찾은 4단 다항(flash-newton-schulz) — 5단 계수와 섞으면 안 됨"
+    training_use: 직교화 GEMM 한 회차(약 20%) 절감.
+  - id: all-to-all-megabatch-unshard
+    new: true
+    name: 샤딩된 행렬 묶음을 all-to-all 한 번으로 '모으기+분배' 하고 랭크마다 다른 행렬 전체를 계산
+    category: communication-overlap
+    bottlenecks: [communication, compute-bound]
+    evidence:
+      - path: dion/megabatch_base.py
+        symbol: megabatch_orthogonalize_async
+    excerpt: |
+      input_chunks = list(torch.stack(U_work).unflatten(0, (world_size, per_rank)).unbind(0))
+      work = dist.all_to_all(output_chunks, input_chunks, group=pg, async_op=True)
+      yield; work.wait()
+      full_matrices = torch.cat(output_chunks, dim=comm_dim)
+      full_matrices = muon_update_newton_schulz(full_matrices, ...)
+      work = dist.all_to_all(recv_chunks, split_chunks, group=pg, async_op=True)
+    effect: null
+    pitfalls:
+      - "행렬 수를 world_size 배수로 0 패딩, 샤드 길이도 ceil(global/ws) 로 패딩해야 all_to_all 크기가 균일"
+      - "stack+unflatten 한 번으로 묶어 world_size 번 stack 하는 파이썬 오버헤드 제거"
+    training_use: FSDP 로 쪼갠 가중치에 행렬 전체 연산(직교화·Shampoo 전처리)을 할 때 all-gather 전체 복제 대신 all-to-all 로 통신량과 중복 계산을 줄인다.
+  - id: generator-async-comm-overlap
+    new: true
+    name: 파이썬 제너레이터 yield 를 통신 지점으로 써서 여러 배치의 계산·통신을 교차 실행
+    category: communication-overlap
+    bottlenecks: [communication, host-sync]
+    evidence:
+      - path: dion/opt_utils.py
+        symbol: AsyncRuntime
+      - path: dion/opt_utils.py
+        symbol: AsyncTask
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "max_concurrent_tasks 만큼 동시에 진행 — 너무 크면 버퍼 메모리 증가"
+    training_use: 옵티마이저 스텝 안에서 배치 i 의 all_to_all 대기 중 배치 i+1 의 Newton-Schulz 를 돌려 통신을 숨긴다.
+  - id: cuda-graph-capture
+    new: false
+    name: 옵티마이저 스텝 전체를 CUDA Graph 로 캡처(lr 은 장치 텐서로 살아 있게)
+    category: launch-sync
+    bottlenecks: [launch-overhead, python-overhead]
+    evidence:
+      - path: dion/cuda_graph.py
+        symbol: CudaGraphOptimizer
+    excerpt: |
+      graph = torch.cuda.CUDAGraph()
+      with torch.cuda.graph(graph, capture_error_mode=self.capture_error_mode):
+          self.inner.step()
+      graph.replay()   # 캡처 스텝도 실제 갱신되도록 즉시 1회 재생
+    effect: {claim: "샤딩 스텝의 호스트 디스패치(수십 ms, 수B 규모)를 그래프 1회 launch 로", source: dion/cuda_graph.py, conditions: "고정 형상, 호스트 동기화 없음"}
+    pitfalls:
+      - "lr 외 스칼라(weight_decay·beta 등)는 캡처 시 값이 박힘 — 스케줄 걸린 wd 는 텐서로 넘겨야(opt-in) 하며 안 하면 오류 없이 고정"
+      - "zero_grad(set_to_none=False) 필수 — .grad 버퍼 주소가 고정돼야 재생 가능"
+      - "warmup 중 grad 가 None 인 파라미터는 그래프에서 영구 제외 — 캡처 전 검사로 크게 실패시킴"
+      - "torch.compile 과 같이 쓰지 말 것(첫 스텝 수 분 컴파일), NCCL 을 잡은 그래프는 종료 전 release() 안 하면 destroy_process_group 이 멈춤"
+    training_use: 작은 행렬이 많은 모델의 옵티마이저 스텝 호스트 오버헤드를 제거. RL 의 작은 정책망 업데이트에도 같은 원리.
+  - id: device-tensor-hyperparams
+    new: true
+    name: lr·step 카운터를 장치 텐서로 두어 스케줄러가 제자리 갱신, 그래프 재생이 최신 값을 읽게
+    category: launch-sync
+    bottlenecks: [host-sync, recompilation]
+    evidence:
+      - path: dion/cuda_graph.py
+        symbol: CudaGraphOptimizer._sync_host_hyperparams
+      - path: dion/scalar_opts.py
+        symbol: adamw_update_foreach
+    excerpt: |
+      torch._foreach_add_(state_steps, 1)        # bias correction step 도 장치에서 증가
+      torch._fused_adamw_(X, ..., lr=lr_tensor, ...)  # tensor_lr overload
+    effect: null
+    pitfalls:
+      - "_fused_adamw_ 의 weight_decay 는 모든 overload 에서 float — 텐서 wd 는 별도 _foreach_mul_ 패스(반올림 1회 추가)"
+    training_use: lr 스케줄이 있는 학습 루프를 CUDA Graph·torch.compile 로 묶을 때 재컴파일·재캡처 없이 값만 바꾼다.
+  - id: multi-tensor-fused-optimizer-step
+    new: true
+    name: 스칼라 파라미터 업데이트를 multi-tensor-apply 융합 커널(_fused_adamw_) 하나로
+    category: kernel-fusion
+    bottlenecks: [launch-overhead, memory-roundtrip]
+    evidence:
+      - path: dion/scalar_opts.py
+        symbol: adamw_update_foreach
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "docstring: _foreach_* 6개 연쇄 대신 융합 커널 1개"
+    training_use: 수백 개 작은 텐서(바이어스·노름)를 한 launch 로 갱신.
+  - id: submatrix-selection-error-feedback
+    new: true
+    name: 노름 상위 α 비율 행만 골라 직교화·통신하고 나머지는 오차 피드백으로 누적(Dion2)
+    category: optimizer-design
+    bottlenecks: [communication, compute-bound]
+    evidence:
+      - path: dion/dion2.py
+        symbol: dion2_pre_orthogonalize
+      - path: dion/dion2.py
+        symbol: dion2_update_megabatch_async
+    excerpt: |
+      k = max(1, int(math.ceil(fraction * num_select)))
+      _, indices = torch.topk(slice_norms, k_topk, dim=-1, sorted=False)
+    effect: null
+    pitfalls:
+      - "선택 개수 k 는 고정, 인덱스·값만 바뀜 — 그래서 CUDA Graph 재생 가능"
+      - "ef_decay 는 선택된 행에만 적용"
+    training_use: 통신·직교화 비용을 fraction(기본 0.25) 비율로 줄인다. 큰 모델일수록 품질 손실이 작다(README).
+  - id: low-rank-compressed-dp-sync
+    new: true
+    name: 데이터 병렬 기울기 all-reduce 대신 저랭크 행렬만 동기화(PowerSGD 계열, 결과 동일)
+    category: communication-overlap
+    bottlenecks: [communication, network-bandwidth]
+    evidence:
+      - path: dion/dion.py
+        symbol: Dion
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "모멘텀이 랭크마다 달라짐(decoupled momentum) — 체크포인트 전 synchronize_for_checkpoint() 필수"
+      - "DDP 에선 항상 no_sync() 로 backward"
+    training_use: 노드 간 대역폭이 좁은 다중 노드 학습에서 DP 통신량을 rank_fraction 비율로 줄인다.
+verification:
+  - kind: reference-parity
+    path: tests/test_newton_shulz.py
+    desc: Triton NS 커널을 numpy float64 CPU 참조와 비교, bf16/f16 은 cuBLAS 이상 정확도, fp32 는 평균 5배 여유
+  - kind: bit-determinism
+    path: tests/test_cuda_graph.py
+    desc: eager 대 그래프 재생 비트 일치(상수 lr, CosineAnnealingLR 포함)
+  - kind: unit
+    path: tests/test_megabatch_empty_shard.py
+    desc: 빈 샤드·패딩 경로 등 분산 엣지 케이스
+benchmark_method:
+  - "benchmark/benchmark_newton_shultz.py — triton.testing 으로 시간 측정, FLOP=4m²n+2m³ 로 TFLOPS 환산, 크기 격자 스윕"
+anti_patterns:
+  - desc: "int32 배치 오프셋 곱 오버플로 버그 — 수정 후 _naive_offset_probe 로 재발 방지 테스트(부정 검증)"
+    evidence: tests/test_newton_shulz.py
+notes:
+  - "Nesterov 는 Muon 기본 False(실험상 더 좋음). lr 은 기본 sqrt(d_out/d_in) 보정, Moonshot 식 0.2·sqrt(max) 도 선택 가능"
+  - "임베딩·LM 헤드는 2D 지만 행 벡터 모음으로 취급해 AdamW/Lion — 헤드는 이름으로 직접 골라야 함"
+  - "혼합정밀: 모멘텀·Q 를 bf16 으로 저장해도 안정(예비 실험)"

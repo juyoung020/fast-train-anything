@@ -1,0 +1,267 @@
+repo: newton-physics/newton
+url: https://github.com/newton-physics/newton
+commit: 97fed3200ac90944a790de47b5daa90cb8c784bc
+analyzed: 2026-12-12
+domains: [physics-engine, gpu-simulation, robotics, rl-env]
+relevance: core
+summary: NVIDIA Warp 기반 GPU 물리엔진 우산 프로젝트(Linux Foundation). MuJoCo(MJWarp)·Featherstone·XPBD·VBD·MPM·Kamino·Steel 등 여러 솔버를 공통 Model/State 로 묶고, 성능 측정·최적화 방법론 문서(docs/guide/performance.rst)와 GPU ASV CI 를 갖춤.
+speed_claims: []
+techniques:
+  - id: cuda-graph-capture
+    new: false
+    name: 충돌·제어·지표 포함 프레임 전체 캡처, 캡처 전 할당과 eager warm-up 1프레임
+    category: launch-sync
+    bottlenecks: [launch-overhead, python-overhead]
+    evidence:
+      - path: docs/guide/performance.rst
+        symbol: "Reduce Python launch overhead / Capture a simulation frame"
+    excerpt: |
+      self.simulate()  # warm-up
+      with wp.ScopedCapture(device=model.device) as capture:
+          self.simulate()
+      self.graph = capture.graph
+    effect: null
+    pitfalls: ["warm-up 프레임이 시뮬을 진행시키므로 비교 시 감안하거나 초기 상태(솔버 이력 포함) 복원"]
+    training_use: "RL 프레임(물리 하위스텝+충돌+보상)을 graph 하나로 캡처해 런치당 수 µs 의 파이썬 비용을 제거."
+  - id: odd-substep-double-buffer-guard
+    new: true
+    name: 이중 버퍼 상태를 홀수 하위스텝으로 캡처하면 매 재생이 낡은 버퍼에서 시작 → 마지막에 assign 또는 짝수 강제
+    category: launch-sync
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: docs/guide/performance.rst
+        symbol: "Odd substep counts"
+    excerpt: |
+      if self.sim_substeps % 2 == 1 and i == self.sim_substeps - 1:
+          self.state_0.assign(self.state_1)
+      else:
+          self.state_0, self.state_1 = self.state_1, self.state_0
+    effect: null
+    pitfalls: ["오류 없이 그럴듯하게 돌지만 시뮬이 진행되지 않음", "CollisionSubstepScheduler 는 짝수 하위스텝을 요구해 회피"]
+    training_use: "graph 캡처한 RL 스텝에서 파이썬 참조 스왑은 녹화되지 않으므로 버퍼 교대 짝수성을 확인."
+  - id: graph-vs-eager-equivalence-test
+    new: true
+    name: 같은 시간 동안 eager 와 graph 재생을 돌리며 제어를 바꾸고 위치·속도·솔버 이력 대조
+    category: verification
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: docs/guide/performance.rst
+        symbol: "Graph capture limitations (testcode: substeps in (4, 5))"
+    excerpt: |
+      for substeps in (4, 5):
+          eager = Simulation(model, sim_substeps=substeps, use_graph=False)
+          captured = Simulation(model, sim_substeps=substeps)
+          np.testing.assert_allclose(eager.state_0.body_q.numpy(), captured.state_0.body_q.numpy(), atol=1e-5)
+    effect: null
+    pitfalls: ["캡처 실수는 거의 예외를 내지 않음 — 이 대조 없이는 못 잡음"]
+    training_use: "graph 캡처 학습 환경은 eager 판과 짝/홀 하위스텝으로 상태 대조 테스트를 둔다."
+  - id: conditional-graph-nodes
+    new: false
+    name: capture_if/capture_while 로 결과 기반 분기·반복(충돌 스케줄러 등)
+    category: launch-sync
+    bottlenecks: [host-sync]
+    evidence:
+      - path: docs/guide/performance.rst
+        symbol: "Graph capture limitations"
+    excerpt: |
+      To branch or loop on simulation results, use warp.capture_if or warp.capture_while.
+      ... Outside capture, these functions copy the condition to the host, which synchronizes the device.
+    effect: null
+    pitfalls: ["CUDA 12.4+", "캡처 밖에서 쓰면 호스트 동기화"]
+    training_use: "에피소드 종료·리셋 같은 조건 분기를 장치 조건 노드로."
+  - id: no-host-sync
+    new: false
+    name: 스텝 중 .numpy()/.item()/.cpu() 금지, 지표·최대 접촉 수는 장치에 누적 후 주기적으로 읽기, wp.to_torch 제로카피
+    category: launch-sync
+    bottlenecks: [host-sync, pcie-transfer]
+    evidence:
+      - path: docs/guide/performance.rst
+        symbol: "Keep per-step data on the device"
+    excerpt: |
+      Custom per-step logic, such as filtering contacts, computing rewards, or applying controls, runs best
+      as Warp kernels, or as PyTorch or JAX operations on zero-copy views from warp.to_torch or warp.to_jax
+    effect: null
+    pitfalls: ["viewer.log_contacts 는 호스트에서 접촉 수를 읽음 — 필요할 때만"]
+    training_use: "보상·관측을 제로카피 텐서 뷰에서 계산하고, 통계는 장치 누적 후 N 스텝마다 읽는다."
+  - id: graph-capture-device-state
+    new: true
+    name: 재생 간 바뀌는 값은 장치 메모리에(제어는 assign 으로 제자리 갱신, 카운터는 커널로 증가)
+    category: launch-sync
+    bottlenecks: [correctness-risk, recompilation]
+    evidence:
+      - path: docs/guide/performance.rst
+        symbol: "Graph capture limitations"
+    excerpt: |
+      - Update controls in place, for example with control.joint_target_q.assign(targets), rather than replacing the array.
+      - Put counters that advance each replay in device arrays and update them with a kernel.
+      - Recapture after changing a recorded value such as dt, a launch dimension, a buffer address
+    effect: null
+    pitfalls: ["솔버 step() 안의 파이썬 결정(예: update_mass_matrix_interval)은 캡처 시점 결정이 고정 재생됨"]
+    training_use: "정책 행동은 고정 주소 버퍼에 copy_ 로 넣고, 스텝 카운터·커리큘럼 값은 장치 텐서로 둔다."
+  - id: fixed-capacity-buffers
+    new: false
+    name: 접촉 버퍼를 대표 부하의 장치 측 최대값+여유로 크기 결정, verify_buffers 로 overflow 경고
+    category: memory-layout
+    bottlenecks: [memory-capacity, correctness-risk]
+    evidence:
+      - path: docs/guide/performance.rst
+        symbol: "Size contact and constraint buffers"
+    excerpt: |
+      Buffers that are too large waste memory and can also cost time, because some kernels, such as
+      deterministic contact sorting, work over the full capacity rather than only the active entries.
+    effect: null
+    pitfalls: ["일반 입자 soft contact 는 경고 없이 overflow — peak 를 직접 비교", "전 world 공유 용량과 world별 용량을 구분"]
+    training_use: "학습 시작 전 대표 장면에서 최대 접촉 수를 장치에서 재 버퍼 크기를 정하고 overflow 를 지표로 남긴다."
+  - id: result-changing-opt-gate
+    new: false
+    name: 최적화를 결과 보존형/결과 변경형으로 나누고 변경형은 정확도 지표·수렴 기준 run·물리 한계로 판정
+    category: measurement
+    bottlenecks: [correctness-risk, measurement-error]
+    evidence:
+      - path: docs/guide/performance.rst
+        symbol: "Choose an accuracy metric"
+    excerpt: |
+      Result-preserving: CUDA graph capture, removing host synchronizations, and disabling debug checks
+      Result-changing: fewer substeps or solver iterations, less frequent collision detection, and simpler geometry
+    effect: null
+    pitfalls: ["기준 run 은 하위스텝·반복을 지표가 수렴할 때까지 늘려 만듦"]
+    training_use: "하위스텝·반복 축소는 정책 성능/추적 오차로 검증한 뒤에만 채택."
+  - id: report-health-with-speed
+    new: false
+    name: 빨라진 run 은 NaN 없음·overflow 없음·정확도 허용오차를 먼저 확인
+    category: measurement
+    bottlenecks: [measurement-error, correctness-risk]
+    evidence:
+      - path: docs/guide/performance.rst
+        symbol: "Time the workload"
+    excerpt: |
+      A run that blows up or drops contacts can look faster because it is doing less work.
+    effect: null
+    pitfalls: []
+    training_use: "속도 보고에 발산·overflow 카운트를 함께 출력."
+  - id: measure-warmup-batch-sync
+    new: false
+    name: debug 끄기 → warm-up·graph 1회 재생 → sync → 배치 → sync, 내부 host 타이머 금지, startup/steady 분리
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: docs/guide/performance.rst
+        symbol: "Time the workload"
+    excerpt: |
+      Synchronize the device, start the timer, run a batch of frames, and
+      synchronize again before stopping the timer.
+    effect: null
+    pitfalls: ["예제의 --benchmark 는 매 프레임 동기화라 이 방식과 직접 비교 불가"]
+    training_use: "학습 SPS 측정도 같은 규칙으로."
+  - id: layered-profiling
+    new: false
+    name: 벽시계 → Nsight Systems(유휴·launch 간격) → Nsight Compute, graph 노드 추적은 별도 trace
+    category: diagnose
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: docs/guide/performance.rst
+        symbol: "Measure and profile / Profile the timeline"
+    excerpt: |
+      nsys profile -o h1 --trace=cuda,nvtx,osrt uv run -m newton.examples robot_h1 --viewer null --num-frames 300
+      To rank individual kernels inside a captured frame, collect a separate trace with --cuda-graph-trace=node.
+    effect: null
+    pitfalls: ["노드 단위 추적은 오버헤드를 더해 전체 프레임 시간과 섞지 말 것"]
+    training_use: "증상별 표(유휴 간격=런치 오버헤드, D2H 복사=호스트 동기, 충돌·솔버 지배=버퍼·작업량)로 원인 분류."
+  - id: world-count-saturation-sweep
+    new: true
+    name: world 수를 바꿔 처리량·지연·최대 메모리를 측정해 포화점 선택(측정마다 별도 프로세스)
+    category: measurement
+    bottlenecks: [low-occupancy, memory-capacity]
+    evidence:
+      - path: docs/guide/performance.rst
+        symbol: "Scale to multiple worlds"
+    excerpt: |
+      Until the GPU is saturated, extra worlds add little to the latency, so throughput rises almost
+      in step with the world count. ... wp.get_mempool_used_mem_high reports the peak. This peak is
+      process-global and cannot be reset between runs, so measure each world count in its own process.
+    effect: null
+    pitfalls: ["다중 GPU 분할 없음 — GPU 마다 별도 모델로 world 분배"]
+    training_use: "환경 수를 늘려가며 SPS 와 스텝 지연이 꺾이는 지점을 찾고, 그 이상은 PPO 배치만 키운다."
+  - id: replicate-before-expand
+    new: true
+    name: 한 world 를 만들고 메시 근사·SDF 를 먼저 한 뒤 replicate 로 복제(공유)
+    category: memory-layout
+    bottlenecks: [memory-capacity, developer-time]
+    evidence:
+      - path: docs/guide/performance.rst
+        symbol: "Scale to multiple worlds / Reduce startup time"
+    excerpt: |
+      build one world and copy it with ModelBuilder.replicate, approximating meshes and building any needed
+      SDFs before replication so the copies share the results.
+    effect: null
+    pitfalls: []
+    training_use: "배치 환경 생성 시 비싼 전처리는 템플릿 하나에만 하고 복제."
+  - id: kernel-cache-in-ci
+    new: true
+    name: WARP_CACHE_PATH 를 영속 저장소로, 그라디언트 불필요 커널은 enable_backward=False 로 컴파일 단축
+    category: jit-compilation
+    bottlenecks: [recompilation]
+    evidence:
+      - path: docs/guide/performance.rst
+        symbol: "Reduce startup time"
+    excerpt: |
+      consider pointing the cache at persistent storage, using the WARP_CACHE_PATH environment variable
+      ... set enable_backward=False per kernel or module. This shortens compilation but does not change step time
+    effect: null
+    pitfalls: ["전역 enable_backward 는 켜 둘 것(일부 기능이 순방향 중 기울기 필요)", "requires_grad=True 모델은 매 스텝 메모리·시간 증가"]
+    training_use: "클러스터 학습 작업마다 빈 커널 캐시로 시작하지 않도록 캐시 경로를 영속화."
+  - id: contact-reduction-binning
+    new: true
+    name: 메시 접촉을 법선 bin×공간 극단·bin별 최대 깊이·복셀별 최대 깊이 슬롯으로 대표 부분집합만 유지
+    category: memory-layout
+    bottlenecks: [memory-capacity, algorithmic-complexity]
+    evidence:
+      - path: newton/_src/geometry/contact_reduction.py
+        symbol: "MAX_CONTACTS_PER_PAIR / Contact Reduction Strategy"
+      - path: newton/_src/geometry/contact_reduction_global.py
+        symbol: GlobalContactReducer
+    excerpt: |
+      1. Spatial Extreme Slots (NUM_NORMAL_BINS x NUM_SPATIAL_DIRECTIONS) ... builds the convex hull / support polygon boundary
+      2. Per-Bin Max-Depth Slots ... deeply penetrating contacts from any normal direction are never dropped
+      3. Voxel-Based Depth Slots ... preventing sudden contact jumps
+      ... consumed via wp.static() in kernels, so there is zero runtime overhead
+    effect: null
+    pitfalls: ["기본 dodecahedron 설정만 CI 검증", "상수 변경은 프로세스 재시작 필요(커널 캐시)"]
+    training_use: "메시-메시 접촉이 많은 조작 환경에서 쌍당 접촉 수를 상한해 메모리·솔버 비용을 고정."
+  - id: ci-perf-gate
+    new: false
+    name: AWS GPU 러너에서 PR 마다 ASV 비교, 솔버 반복 평균·최대, p95 스텝 시간·CV%·실시간 배율 추적
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: .github/workflows/pr_target_aws_gpu_benchmarks.yml
+        symbol: "(ASV PR 비교)"
+      - path: asv/benchmarks/simulation/bench_mujoco.py
+        symbol: "track_solver_niter_mean / track_p95_step_ms / track_step_time_cv_pct / track_real_time_factor"
+    excerpt: |
+      def track_step_time_cv_pct(self, durations) -> float:
+          ...
+          return 100.0 * math.sqrt(variance) / mean
+    effect: null
+    pitfalls: ["실시간 벤치는 접촉 수가 0 < n <= naconmax 인지 확인 후 결과 채택"]
+    training_use: "속도 지표와 함께 솔버 반복 수(작업량)·꼬리 지연(p95)·변동계수를 회귀 추적."
+verification:
+  - kind: reference-parity
+    path: docs/guide/performance.rst
+    desc: "eager vs graph 재생 상태 대조(짝/홀 하위스텝) testcode"
+  - kind: ci-perf-gate
+    path: .github/workflows/pr_target_aws_gpu_benchmarks.yml
+    desc: "AWS GPU 러너 ASV PR 비교"
+benchmark_method:
+  - "warm-up → sync → 배치 → sync, startup/steady 분리, 반복 측정, 한 번에 설정 하나"
+  - "단위: world-frames/s, world-steps/s(하위스텝 비용), 실시간 배율(프레임 길이 다를 때)"
+  - "ASV: 모델·충돌·SDF 설정 비용, 예제 로드(컴파일) 시간, 시뮬 KPI, 단일 world 실시간 지표(mean/p95/CV/RTF)"
+anti_patterns:
+  - desc: "발산하거나 접촉을 버린 run 이 빨라 보임"
+    evidence: docs/guide/performance.rst
+  - desc: "홀수 하위스텝 이중 버퍼 캡처 → 오류 없이 시뮬 정지"
+    evidence: docs/guide/performance.rst
+  - desc: "예제 --benchmark 는 매 프레임 동기화라 처리량 비교 부적합"
+    evidence: docs/guide/performance.rst
+notes:
+  - "저장소 안에 공개 처리량 수치는 없음. rigid 속도는 MJWarp 와 같다고 봄(추정: SolverMuJoCo 가 MJWarp 래핑)."

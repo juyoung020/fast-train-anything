@@ -1,0 +1,39 @@
+repo: mathworks-robotics/mujoco-simulink-blockset
+url: https://github.com/mathworks-robotics/mujoco-simulink-blockset
+commit: 2a4c9a010c6ea6d2c195615989e39dd24461104f
+analyzed: 2026-12-12
+domains: [physics-engine, robotics]
+relevance: partial
+summary: MuJoCo를 Simulink S-function 블록으로 감싼 C++ 래퍼. 물리 스텝은 메인 스레드, GUI·오프스크린 RGB-D 카메라 렌더는 별도 스레드에서 돌리고 뮤텍스·이진 세마포어로 동기화한다.
+speed_claims: []
+techniques:
+  - id: render-thread-decoupling
+    new: true
+    name: 물리 스텝과 렌더(GUI·오프스크린 카메라)를 별도 스레드로 분리, 데이터 뮤텍스 + 이진 세마포어로 프레임 요청 동기화
+    category: async-pipelining
+    bottlenecks: [host-sync, tail-latency]
+    evidence:
+      - path: src/mj.hpp
+        symbol: MujocoModelInstance (dMutex, cameraSync, isCameraDataNew, shouldCameraRenderNow)
+      - path: src/semaphore.hpp
+        symbol: binarySemp
+      - path: src/mj.cpp
+        symbol: MujocoModelInstance::step, MujocoGUI::loopInThread
+    excerpt: |
+      dMutex.lock();
+      for (unsigned index = 0; index < u.size(); index++) d->ctrl[index] = u[index];
+      mj_step(m, d);
+      dMutex.unlock();
+    effect: null
+    pitfalls:
+      - 창 모드는 glfwSwapBuffers가 vsync로 막혀 렌더 주기 상한(주석에 명시)
+      - 렌더 스레드가 같은 mjData를 읽으므로 스텝 전체를 뮤텍스로 잠금 → 렌더가 길면 스텝 지연
+      - mjr_readPixels는 동기 GPU→CPU 복사(PBO 비동기 아님)
+    training_use: 시각 RL에서 물리와 렌더를 파이프라인으로 겹치되, mjData 스냅샷을 복사해 잠금 범위를 줄이는 쪽이 낫다(추정)
+verification: []
+benchmark_method: []
+anti_patterns:
+  - desc: getSensor가 센서 하나마다 뮤텍스 잠금 + std::vector push_back 할당
+    evidence: src/mj.cpp
+notes:
+  - 실시간 페이싱은 mj_sampletime.cpp에서 Simulink 샘플 시간으로 처리

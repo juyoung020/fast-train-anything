@@ -1,0 +1,74 @@
+repo: sandialabs/oso-airfoils
+url: https://github.com/sandialabs/oso-airfoils
+commit: e13e09db489caeaeabb33d84bd58042de5fea63f
+analyzed: 2026-12-12
+domains: [aerodynamics, aircraft-design, black-box-optimization]
+relevance: partial
+summary: 풍력 터빈 익형 설계 GA(NSGA-II, MPI) 스크립트와 결과 데이터(파일 3.7만 개). 평가기는 xfoil(고비용) 또는 신경망 대리모델 neuralfoil(저비용) 교체 가능.
+speed_claims:
+  - quote: "A personal laptop or computer running neuralfoil with N_k=8 and N_pop=200 will finish in roughly 24–48 hours and produce a reasonable result.  Using xfoil requires considerably more cores (128+) to run in a practical time."
+    source: runfiles/README.md
+    hardware: "개인 노트북(neuralfoil) / HPC 128+ 코어(xfoil)"
+    precision: unknown
+    scale: "N_k=8, N_pop=200"
+    step_definition: "GA 최적화 실행 전체"
+    value: null
+    unit: null
+    normalized: null
+    caveats: ["xfoil 판 시간 미기재, HPC 권장 코어 xfoil ~188 / neuralfoil ~96"]
+techniques:
+  - id: learned-surrogate-evaluator-swap
+    new: true
+    name: 고비용 해석기(xfoil)를 학습된 신경망 대리모델(neuralfoil)로 교체해 최적화 평가
+    category: model-reduction
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: runfiles/neuralfoil_wrapper_noprint.py
+        symbol: "run (import neuralfoil as nf)"
+      - path: runfiles/README.md
+        symbol: "run_nf_*.json vs run_*.json"
+    excerpt: null
+    effect: {claim: "neuralfoil 은 노트북에서 24–48 시간, xfoil 은 128+ 코어 필요", source: runfiles/README.md, conditions: "N_k=8, N_pop=200"}
+    pitfalls:
+      - "대리모델 최적해는 고충실도로 재검증 필요(추정)"
+    training_use: RL·설계 최적화에서 느린 시뮬을 학습된 대리모델로 바꿔 탐색하고, 최종 후보만 원 시뮬로 확인한다.
+  - id: mpi-round-robin-population-eval
+    new: true
+    name: 개체 i 를 rank = i % size 에 배정해 평가, gather/bcast 로 세대 동기화
+    category: cpu-parallel
+    bottlenecks: [wallclock-eval-cost, load-imbalance]
+    evidence:
+      - path: runfiles/ga_new_generation_mpi_nsga2_v2.py
+        symbol: newGeneration
+    excerpt: |
+      if i % size == rank: ...
+      result = comm.gather(result, root=0)
+      resultantPop = comm.bcast(resultantPop, root=0)
+    effect: null
+    pitfalls:
+      - "정적 라운드로빈 배정은 평가 시간이 들쭉날쭉(xfoil 수렴 실패 등)하면 가장 느린 rank 를 기다림"
+    training_use: 진화형 정책 탐색에서 개체 평가를 MPI rank 에 나눠 뿌린다(평가 시간 편차가 크면 동적 큐가 낫다).
+  - id: nsga2-dedup-front-cap
+    new: true
+    name: NSGA-II 에서 설계벡터 중복 제거 후 정렬 + 1전선 점유 상한(기본 0.5 N_pop)으로 다양성 붕괴 방지
+    category: multi-objective
+    bottlenecks: [sample-efficiency]
+    evidence:
+      - path: runfiles/ga_new_generation_mpi_nsga2_v2.py
+        symbol: "_dedup_by_design_vector, front1_cap_fraction"
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "중복 유전자가 1전선에 쌓이면 crowding 만으로 선택되는 퇴화 — 문서에 관찰된 붕괴 사례 기록"
+    training_use: 다목적 진화 탐색(보상 항 가중 등)에서 복제 개체를 제거하고 1전선 비율을 제한해 탐색 다양성을 유지한다.
+verification:
+  - kind: other
+    path: runfiles/mpi_wt_objective_test.py
+    desc: 목적함수 MPI 실행 시험 스크립트
+benchmark_method: []
+anti_patterns:
+  - desc: "같은 kulfan.py 가 폴더마다 복제(패키지화 안 함, README 가 의도라 명시) — 수정 누락 위험"
+    evidence: README.md
+  - desc: "원시 결과 3.6만 파일을 저장소에 커밋해 sparse checkout 필요"
+    evidence: README.md
+notes: []

@@ -1,0 +1,45 @@
+repo: llnl/hubcast
+url: https://github.com/llnl/hubcast
+commit: bbf25150f59f81b0941c77c30ce250027f20d96f
+analyzed: 2026-12-12
+domains: [dev-tooling]
+relevance: none
+summary: GitHub과 GitLab 사이 웹훅 이벤트를 받아 저장소 상태·CI 결과를 동기화하는 aiohttp 비동기 서비스. 학습 고속화와 무관.
+speed_claims: []
+techniques:
+  - id: async-retry-exponential-backoff
+    new: true
+    name: 재시도 가능한 오류만 지수 백오프로 재시도
+    category: data-pipeline
+    bottlenecks: [tail-latency]
+    evidence:
+      - path: src/hubcast/retry.py
+        symbol: retry_async
+      - path: src/hubcast/clients/utils.py
+        symbol: with_retries
+    excerpt: |
+      RETRYABLE_STATUSES = frozenset({429, 500, 502, 503, 504})
+      delay = 2**attempt
+    effect: null
+    pitfalls:
+      - "retry_if 로 재시도 대상을 좁히지 않으면 영구 오류도 재시도해 지연만 늘어난다."
+    training_use: "분산 학습·원격 평가 워커가 일시 오류(스토리지·HTTP 429)로 죽지 않게 감싸는 용도. 학습 속도 자체와는 무관."
+  - id: expiring-token-cache
+    new: true
+    name: 만료 시각 기반 토큰 캐시(필요 시간 여유 포함)
+    category: data-pipeline
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: src/hubcast/clients/utils.py
+        symbol: TokenCache.get
+    effect: null
+    pitfalls: []
+    training_use: "추정: 원격 실험 추적·스토리지 인증 토큰을 매 요청마다 재발급하지 않게 하는 정도의 부가 용도."
+verification:
+  - kind: unit
+    path: .github/workflows/unit-tests.yml
+    desc: pytest 단위 테스트 CI
+benchmark_method: []
+anti_patterns: []
+notes:
+  - "none 사유: 이벤트 중계 서비스. 수치·학습 코드 없음."

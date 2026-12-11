@@ -1,0 +1,17 @@
+repo: koaning/wigglystuff
+url: https://github.com/koaning/wigglystuff
+commit: e519fa2595fb4c0d593ceba4efb69af645612d89
+analyzed: 2026-12-12
+domains: [visualization, dev-tooling]
+relevance: none
+summary: marimo/Jupyter 용 anywidget 모음(슬라이더 행렬, 베지어 곡선, 산점도 그리기, 게임패드, three.js 점군 등). 노트북 상호작용 도구.
+speed_claims: []
+techniques: []
+verification:
+  - kind: unit
+    path: tests
+    desc: "추정: 파이썬 위젯 trait 테스트, marimo check 명령(.claude/commands/marimo-check.md)"
+benchmark_method: []
+anti_patterns: []
+notes:
+  - "학습·시뮬 고속화와 무관. three-widget 은 점 위치·색을 Float32BufferAttribute 로 한 번에 넘김(js/three-widget/widget.js applyBuffers) — 학습 뷰어에서 대량 점 표시 시 참고 정도"

@@ -1,0 +1,99 @@
+repo: jbussemaker/SBArchOpt
+url: https://github.com/jbussemaker/SBArchOpt
+commit: b78705044ad45653e5e77d2f0e1dda67581d6096
+analyzed: 2026-12-12
+domains: [black-box-optimization, surrogate-uq, aircraft-design, math-optimization]
+relevance: partial
+summary: DLR의 계층·혼합 이산 시스템 아키텍처 대리모델 최적화 툴박스(pymoo 기반). 숨은 제약(실패 평가) 예측, 계층 설계벡터 보정·대체(imputation), KPLS 차원 축소 크리깅, 앙상블 획득함수로 배치 제안, 중간 결과 저장·재시작.
+speed_claims: []
+techniques:
+  - id: hidden-constraint-pov
+    new: true
+    name: 실패 평가(숨은 제약)를 분류기로 예측해 유효 확률로 획득 제약
+    category: surrogate-optimization
+    bottlenecks: [wallclock-eval-cost, sample-efficiency]
+    evidence:
+      - path: sb_arch_opt/algo/arch_sbo/hc_strategy.py
+        symbol: PredictionHCStrategy / RandomForestClassifier / get_hc_strategy(kpls_n_dim=10, min_pov=.25)
+    excerpt: |
+      pov = self.predictor.evaluate_probability_of_validity(x)
+      pov = np.clip(pov, 0, 1)
+      return self.min_pov-pov            # 획득 문제의 부등식 제약
+      ...
+      return 1-((1-f_infill).T*pov).T     # 또는 목적을 PoV 로 가중
+    effect: null
+    pitfalls:
+      - 클래스가 하나뿐이면 분류기 학습 불가 — 코드가 별도 처리
+      - 대안 RejectionHCStrategy(실패점 버림)·GlobalWorstReplacement(최악값 대입)는 정보 손실/대리모델 왜곡
+    training_use: 발산·NaN으로 끝나는 학습 설정(HPO)을 분류기로 미리 걸러 GPU 시간을 아낀다.
+  - id: hierarchical-x-correction-imputation
+    new: true
+    name: 계층 설계벡터를 유효값으로 보정하고 비활성 변수 대체해 중복 평가 제거
+    category: problem-structure
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: sb_arch_opt/design_space.py
+        symbol: ArchDesignSpace.correct_x / impute_x / imputation_ratio
+      - path: sb_arch_opt/correction.py
+        symbol: EagerCorrectorBase / ClosestEagerCorrector
+    effect: null
+    pitfalls:
+      - eager 보정은 유효 설계벡터 전체 열거가 필요 — 조합 폭발 시 lazy 보정 사용
+    training_use: 조건부 하이퍼파라미터(예 옵티마이저=Adam 일 때만 beta)는 비활성 값을 고정 대체해 같은 설정을 두 번 돌리지 않는다.
+  - id: kpls-reduced-kriging
+    new: true
+    name: KPLS(부분최소제곱)로 크리깅 하이퍼파라미터 차원 축소
+    category: model-reduction
+    bottlenecks: [algorithmic-complexity]
+    evidence:
+      - path: sb_arch_opt/algo/arch_sbo/models.py
+        symbol: ModelFactory.get_kriging_model / get_md_kriging_model (kpls_n_comp, 차원 부족 시 비활성)
+    effect: null
+    pitfalls:
+      - KPLS 는 계층 정보를 지원하지 않아 ignore_hierarchy=True, 범주형은 CONT_RELAX 로 바뀜
+    training_use: 고차원 HPO 에서 GP 학습 시간(우도 최적화 차원)을 줄인다.
+  - id: ensemble-acq-pareto-batch
+    new: true
+    name: 여러 획득함수를 다목적으로 두고 파레토에서 배치 제안
+    category: multi-objective
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: sb_arch_opt/algo/arch_sbo/infill.py
+        symbol: get_default_infill (EnsembleInfill([EI, LCB, PoI]), n_parallel) / SurrogateInfill.select_infill_solutions
+    effect: null
+    pitfalls: []
+    training_use: 학습 실행 n 개를 동시에 돌릴 때 EI·LCB·PoI 파레토 해에서 n 개를 골라 탐색·활용을 섞는다.
+  - id: checkpoint-restart-optimizer
+    new: true
+    name: 매 배치 평가 결과 pickle 저장 → 이전 결과로 재시작
+    category: data-pipeline
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: sb_arch_opt/algo/pymoo_interface/storage_restart.py
+        symbol: ArchOptEvaluator(n_batch) / _store_intermediate / initialize_from_previous_results
+    effect: null
+    pitfalls:
+      - pickle 은 코드 버전이 바뀌면 깨질 수 있음
+    training_use: 긴 HPO 캠페인은 배치마다 누적 개체군을 저장해 중단 후 평가 낭비 없이 이어간다.
+  - id: extreme-barrier-failed
+    new: true
+    name: 실패 평가에 극단값 장벽 대입
+    category: convergence-control
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: sb_arch_opt/algo/pymoo_interface/storage_restart.py
+        symbol: ArchOptEvaluator._apply_extreme_barrier
+    effect: null
+    pitfalls: []
+    training_use: NaN 으로 끝난 학습 결과를 진화 알고리즘이 확실히 버리게 한다.
+verification:
+  - kind: unit
+    path: sb_arch_opt/tests
+    desc: 문제·설계공간·알고리즘 인터페이스 단위 테스트(tests 디렉터리)
+benchmark_method: []
+anti_patterns:
+  - desc: 숨은 제약을 단순 거부(RejectionHCStrategy)하면 실패 영역 정보가 사라져 같은 영역을 반복 제안할 수 있음 — 저장소가 예측 전략을 기본으로 둔 이유
+    evidence: sb_arch_opt/algo/arch_sbo/hc_strategy.py
+notes:
+  - 기본 숨은 제약 전략은 get_hc_strategy 에서 min_pov=0.25 인 예측형.
+  - 로켓·터보팬·GNC 아키텍처 예제 문제 포함(sb_arch_opt/problems).

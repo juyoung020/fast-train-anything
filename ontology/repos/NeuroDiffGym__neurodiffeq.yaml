@@ -1,0 +1,63 @@
+repo: NeuroDiffGym/neurodiffeq
+url: https://github.com/NeuroDiffGym/neurodiffeq
+commit: df47923878f39377bd45922a0654f79849488452
+analyzed: 2026-12-12
+domains: [sciml-pinn, ode-dae, pde]
+relevance: partial
+summary: PyTorch 신경망 미분방정식 풀이 라이브러리. 초기·경계조건을 출력 재매개화로 정확히 강제해 손실 항을 없애고, 잡음 섞인 격자·체비쇼프 표본 생성기, 큰 스텝 수치 적분기의 국소 오차를 신경망이 보정하는 hypersolver를 제공한다.
+speed_claims: []
+techniques:
+  - id: hard-constraint-reparam
+    new: true
+    name: 초기·경계조건을 출력 재매개화(u0 + (1-e^{-(t-t0)})·N)로 정확히 만족시켜 조건 손실 제거
+    category: problem-structure
+    bottlenecks: [sample-efficiency, ill-conditioning]
+    evidence:
+      - path: neurodiffeq/conditions.py
+        symbol: IVP.enforce, DirichletBVP.enforce, IBVP1D.enforce
+    excerpt: |
+      return u_0 + (1 - torch.exp(-t + self.t_0)) * output_tensor
+      return u_0 * (1 - t_tilde) + u_1 * t_tilde + (1 - torch.exp((1 - t_tilde) * t_tilde)) * output_tensor
+    effect: null
+    pitfalls:
+      - 복잡한 형상·불규칙 경계는 재매개화 설계가 어렵다(IrregularBoundaryCondition 별도)
+    training_use: 정책·가치 출력에 물리 제약(작동기 한계, 종단 조건)을 구조로 박아 벌점 항·튜닝을 없앤다
+  - id: jittered-collocation-sampling
+    new: true
+    name: 매 에폭 등간격·체비쇼프 점에 정규 잡음(기본 간격/4)을 더해 재표본
+    category: training-loop
+    bottlenecks: [sample-efficiency]
+    evidence:
+      - path: neurodiffeq/generators.py
+        symbol: Generator1D (equally-spaced-noisy, chebyshev2-noisy)
+    excerpt: |
+      self.noise_std = ((t_max - t_min) / size) / 4.0
+      self.getter = lambda: torch.normal(mean=self.examples, std=self.noise_std)
+    effect: null
+    pitfalls: []
+    training_use: 고정 격자 과적합 없이 표본 수를 작게 유지(초기조건 풀 지터링과 같음)
+  - id: hypersolver-residual-correction
+    new: true
+    name: 큰 스텝 수치 적분기의 국소 오차를 h^(p+1)로 정규화해 작은 신경망이 학습·보정(hypersolver)
+    category: model-reduction
+    bottlenecks: [wallclock-eval-cost, iteration-count]
+    evidence:
+      - path: neurodiffeq/hypersolver/hypersolver.py
+        symbol: Hypersolver.__init__, Hypersolver.fit
+    excerpt: |
+      R = us_no_head - us_no_tail - self.h * hstack(self.numerical_solver.step(self.func, split_columns(us_no_tail), self.ts[:-1], self.h))
+      self.residual = R / self.h ** (self.numerical_solver.order + 1)
+    effect: null
+    pitfalls:
+      - 학습한 스텝 크기 h·궤적 분포 밖에서는 보정 보장 없음
+      - DiscreteSolution1D 보간이 이중 파이썬 루프(평가 느림)
+    training_use: RL 시뮬을 큰 dt 저차 적분 + 학습된 보정으로 바꿔 스텝당 RHS 호출을 줄인다
+verification:
+  - kind: unit
+    path: tests
+    desc: pytest(추정)
+benchmark_method: []
+anti_patterns:
+  - desc: 해 보간을 점마다 구간 선형 탐색하는 이중 루프(searchsorted 미사용)
+    evidence: neurodiffeq/hypersolver/hypersolver.py
+notes: []

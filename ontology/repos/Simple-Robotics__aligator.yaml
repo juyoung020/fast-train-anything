@@ -1,0 +1,158 @@
+repo: Simple-Robotics/aligator
+url: https://github.com/Simple-Robotics/aligator
+commit: 124457545837ca2e7647a88e4e238bd7c11abc5f
+analyzed: 2026-12-12
+domains: [trajectory-optimization, optimal-control, mpc, robotics]
+relevance: core
+summary: 제약 궤적 최적화(ProxDDP 증강 라그랑지안 DDP, FDDP) C++ 라이브러리. 근위 Riccati 재귀, 시간축 병렬 condensing(OpenMP)+반복 정제, 아레나·no-malloc 메모리 규율, BCL 허용오차 스케줄로 실시간 MPC 속도를 낸다.
+speed_claims: []
+techniques:
+  - id: riccati-structure
+    new: false
+    name: 근위(proximal) Riccati 재귀로 LQ 부분문제 풀이
+    category: linear-algebra
+    bottlenecks: [algorithmic-complexity, ill-conditioning]
+    evidence:
+      - path: include/aligator/gar/proximal-riccati.hxx
+        symbol: ProximalRiccatiSolver::backward / forward
+      - path: include/aligator/gar/riccati-kernel.hxx
+        symbol: ProximalRiccatiKernel::backwardImpl
+    effect: null
+    pitfalls:
+      - 근위 항 mueq가 0에 가까우면 등식 제약 블록이 특이해진다
+    training_use: 모델 기반 RL·MPC 정책 개선 단계의 LQ 부분문제를 밀집 KKT 대신 시간 재귀로 풀어 지평선 N에 선형 비용으로 만든다
+  - id: time-parallel-condensing
+    new: false
+    name: 시간 구간별 병렬 condensing 후 블록 삼중대각 시스템 LDL
+    category: linear-algebra
+    bottlenecks: [algorithmic-complexity, load-imbalance]
+    evidence:
+      - path: include/aligator/gar/parallel-solver.hxx
+        symbol: ParallelRiccatiSolver::backward (get_work, symmetricBlockTridiagSolve)
+    excerpt: |
+      constexpr workrange_t get_work(uint horz, uint thread_id, uint num_threads) {
+        uint start = thread_id * (horz + 1) / num_threads; ... }
+      #pragma omp parallel num_threads(numThreads_)
+      { uint i = (uint)omp::get_thread_id(); ... Kernel::backwardImpl(stview, mueq, dtview); }
+      symmetricBlockTridiagSolve<ArMat>(sub, diag, super, kkt_sol_view, ldlt);
+    effect: null
+    pitfalls:
+      - rollout_type=LINEAR, linear_solver_choice=PARALLEL을 함께 켜야 한다
+      - 지평선이 짧으면 condensing 오버헤드 때문에 손해(seed 메모)
+      - OMP_PLACES로 P코어에만 고정 필요
+    training_use: 긴 지평선 MPC를 정책 교사·데이터 생성기로 쓸 때 시간축을 스레드로 쪼개 풀이 시간을 줄인다
+  - id: block-tridiag-iterative-refinement
+    new: true
+    name: condensed 블록 삼중대각 해에 잔차 기반 반복 정제
+    category: linear-algebra
+    bottlenecks: [numerical-drift, ill-conditioning]
+    evidence:
+      - path: include/aligator/gar/parallel-solver.hxx
+        symbol: "// iterative refinement (blockTridiagMatMul, blockTridiagRefinementStep)"
+    excerpt: |
+      for (uint i = 0; i < maxRefinementSteps; i++) {
+        blockTridiagMatMul<ArMat>(sub, diag, super, kkt_sol_view, err_rhs_view, -1.0);
+        condensedErr *= -1;
+        if (math::infty_norm(condensedErr) <= condensedThreshold) return true;
+        blockTridiagRefinementStep<ArMat>(upFacs, super, ldlt, err_rhs_view);
+        condensedKktSolution += condensedErr; }
+    effect: null
+    pitfalls:
+      - 분해 결과를 보존하려고 diagonal/subdiagonal을 swap하는 버퍼 관리가 필요
+    training_use: 병렬 분해로 생긴 수치 오차를 기존 분해 재사용 정제 몇 번으로 지워 정확도를 지킨다
+  - id: arena-allocator-no-malloc-hotpath
+    new: true
+    name: 다형 할당자 아레나(ArenaMatrix, mimalloc) + 핫패스 Eigen malloc 금지 매크로
+    category: memory-layout
+    bottlenecks: [memory-roundtrip, tail-latency]
+    evidence:
+      - path: include/aligator/core/arena-matrix.hpp
+        symbol: ArenaMatrix
+      - path: include/aligator/core/mimalloc-resource.hpp
+        symbol: mimalloc_resource
+      - path: include/aligator/math.hpp
+        symbol: ALIGATOR_NOMALLOC_SCOPED
+      - path: tests/nomalloc.cpp
+        symbol: TEST_CASE("scoped")
+    excerpt: |
+      bool ParallelRiccatiSolver<Scalar>::forward(...) const {
+        ALIGATOR_NOMALLOC_SCOPED;
+        ALIGATOR_TRACY_ZONE_SCOPED_N("parallel_forward");
+    effect: null
+    pitfalls:
+      - 디버그 빌드에서만 Eigen 할당 검사가 켜지는 매크로라 릴리스에선 보증이 없다(추정)
+    training_use: 학습 스텝 핫루프에 할당 금지 구역을 걸어 테스트에서 동적 할당을 잡아내면 꼬리 지연과 할당 비용을 없앨 수 있다
+  - id: bcl-tolerance-schedule
+    new: true
+    name: 증강 라그랑지안 외부 루프의 BCL식 허용오차·벌점 스케줄
+    category: convergence-control
+    bottlenecks: [iteration-count]
+    evidence:
+      - path: include/aligator/solvers/proxddp/solver-proxddp.hxx
+        symbol: SolverProxDDPTpl::run (updateTolsOnSuccess, updateTolsOnFailure, setAlmPenalty)
+    excerpt: |
+      if (results_.prim_infeas <= prim_tol_) { do { updateTolsOnSuccess(); }
+        while (workspace_.inner_criterion < inner_tol_); ... }
+      else { setAlmPenalty(mu_penal_ * bcl_params.mu_update_factor); updateTolsOnFailure();
+        if (math::scalar_close(mu_penal_, bcl_params.mu_lower_bound)) setAlmPenalty(mu_init_); }
+    effect: null
+    pitfalls:
+      - 벌점이 하한에 닿으면 초기값으로 리셋하는 분기 필요
+    training_use: 제약 정책 최적화(라그랑지안 RL)에서도 내부 문제를 처음엔 느슨하게, 실현가능성이 좋아질 때만 조여 총 반복을 줄인다
+  - id: nonmonotone-linesearch
+    new: true
+    name: 이동평균 기준 비단조 Armijo 선탐색 + 필터 선탐색
+    category: gradient-based
+    bottlenecks: [iteration-count]
+    evidence:
+      - path: include/aligator/core/linesearch-nonmonotone.hpp
+        symbol: NonmonotoneLinesearch
+      - path: include/aligator/core/filter.txx
+        symbol: FilterTpl::run
+    excerpt: |
+      mov_avg = avg_eta * avg_weight * mov_avg + phi0;
+      avg_weight = avg_eta * avg_weight + 1;  mov_avg /= avg_weight;
+      phia <= mov_avg + options_.armijo_c1 * a_opt * dphi0;
+    effect: null
+    pitfalls: []
+    training_use: 잡음 있는 목적에서 엄격한 단조 감소를 요구하지 않아 스텝이 덜 잘려 수렴이 빨라진다
+  - id: solver-warm-start
+    new: true
+    name: MPC 지평선 순환(rotate_vec_left, replaceStageCircular)으로 이전 해 재사용
+    category: warm-start-continuation
+    bottlenecks: [iteration-count]
+    evidence:
+      - path: include/aligator/utils/mpc-util.hpp
+        symbol: rotate_vec_left
+      - path: include/aligator/core/traj-opt-problem.hpp
+        symbol: replaceStageCircular
+    effect: null
+    pitfalls: []
+    training_use: 연속 제어 스텝마다 해를 한 칸 밀어 초기값으로 써 MPC 반복 수를 줄인다
+  - id: pin-threads-same-core-type
+    new: true
+    name: OMP_PLACES로 P코어에만 스레드 배치
+    category: measurement
+    bottlenecks: [measurement-error, load-imbalance]
+    evidence:
+      - path: doc/advanced-user-guide.md
+        symbol: "Using only performance cores (Intel performance hybrid architectures)"
+    effect: null
+    pitfalls:
+      - E코어에 스레드가 올라가면 병렬 구간이 가장 느린 스레드에 묶인다
+    training_use: CPU 병렬 학습·시뮬은 OMP_PLACES/affinity로 같은 성능 코어에 고정한다
+verification:
+  - kind: unit
+    path: tests/nomalloc.cpp
+    desc: no-malloc 매크로가 Eigen 할당 허용 상태를 올바르게 바꾸는지 검사
+  - kind: reference-parity
+    path: tests/gar/parallel.cpp
+    desc: 병렬 Riccati 해의 KKT 잔차 최대값을 EPS/TOL(1e-8 등) 이하로 검사, 참조 직렬 해와 대조
+benchmark_method:
+  - google benchmark, bench/gar-riccati.cpp 가 nx=36, nu=12 LQ 문제를 지평선 N=2^e로 바꿔 직렬/밀집/병렬(2,3,4,6 스레드), 할당자 유무(alloc 인자)로 비교
+  - 외부 저장소 aligator-bench 가 ALTRO·Ipopt 대비 비교
+anti_patterns:
+  - desc: 짧은 지평선에 병렬 condensing을 켜면 오버헤드로 더 느려짐
+    evidence: doc/advanced-user-guide.md
+notes:
+  - 저장소 자체 수치 속도 주장은 없음(그림과 외부 벤치 저장소만)

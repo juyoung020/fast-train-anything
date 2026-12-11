@@ -1,0 +1,76 @@
+repo: learnsyslab/gym-pybullet-drones
+url: https://github.com/learnsyslab/gym-pybullet-drones
+commit: ec356345fbd9fa43b5495b457dd0f5dd13bcdccb
+analyzed: 2026-12-12
+domains: [rl-env, drone]
+relevance: partial
+summary: PyBullet 기반 쿼드로터 단일·다중 에이전트 Gymnasium 환경(CPU). 지면효과·항력·다운워시 선택 물리, 비전 관측, SB3 학습 예제. 드론마다 파이썬 루프로 힘을 적용하는 구조라 처리량의 반면교사.
+speed_claims:
+  - quote: "240 Hz, 드론 1대, 비전 없음 15.5x"
+    source: "https://github.com/learnsyslab/gym-pybullet-drones/tree/paper (README, seed 메모 인용)"
+    hardware: "i7-1068NG7 CPU"
+    precision: fp64
+    scale: "드론 1대"
+    step_definition: "240 Hz PyBullet 1회"
+    value: 15.5
+    unit: x-realtime
+    normalized: {value: 3720, unit: "physics-steps/s", note: "15.5 x 240"}
+    caveats: ["paper 브랜치 수치, main 브랜치 README 에는 표 없음(seed 메모 근거)"]
+  - quote: "240 Hz, 80대 0.8x"
+    source: "https://github.com/learnsyslab/gym-pybullet-drones/tree/paper (README, seed 메모 인용)"
+    hardware: "i7-1068NG7 CPU"
+    precision: fp64
+    scale: "드론 80대"
+    step_definition: "240 Hz PyBullet 1회(80대)"
+    value: 0.8
+    unit: x-realtime
+    normalized: {value: 15360, unit: "drone-physics-steps/s", note: "0.8 x 240 x 80"}
+    caveats: ["paper 브랜치 수치"]
+techniques:
+  - id: substeps-in-kernel
+    new: false
+    name: 제어 주기당 PYB_STEPS_PER_CTRL 물리 스텝(파이썬 루프)
+    category: kernel-structure
+    bottlenecks: [python-overhead]
+    evidence:
+      - path: gym_pybullet_drones/envs/BaseAviary.py
+        symbol: BaseAviary.step
+    excerpt: |
+      for _ in range(self.PYB_STEPS_PER_CTRL):
+          for i in range (self.NUM_DRONES):
+              if self.PHYSICS == Physics.PYB:
+                  self._physics(clipped_action[i, :], i)
+          ...
+          if self.PHYSICS != Physics.DYN:
+              p.stepSimulation(physicsClientId=self.CLIENT)
+    effect: null
+    pitfalls:
+      - "PYB_FREQ 가 CTRL_FREQ 의 배수여야 함(생성자에서 검사)"
+      - "드론 수 x 하위스텝 x 물리 모드 분기가 전부 파이썬 - 드론 80대에서 실시간 미만"
+    training_use: 제어/물리 주기 분리 구조는 따르되, 개체 루프는 배치 연산 또는 GPU 커널로 바꿔야 한다.
+  - id: lazy-auxiliary-compute
+    new: false
+    name: 비전 캡처를 별도 주기(IMG_CAPTURE_FREQ)로만, 지면효과·항력·다운워시는 선택 모드
+    category: kernel-structure
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: gym_pybullet_drones/envs/BaseAviary.py
+        symbol: "BaseAviary.__init__ (VISION_ATTR, IMG_CAPTURE_FREQ) / Physics enum"
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "IMG_CAPTURE_FREQ 가 PYB_STEPS_PER_CTRL 배수가 아니면 오류"
+    training_use: 비싼 렌더링·부가 물리는 필요한 주기·모드에서만 켠다.
+verification:
+  - kind: unit
+    path: tests/test_examples.py
+    desc: 예제 실행·공간·리셋·비전 속성 pytest, CI 에서는 total_timesteps 를 1e2 로 줄여 학습 예제 스모크
+benchmark_method:
+  - "step 출력에 시뮬시간/벽시계 배속을 표시(BaseAviary.render: simulation time {:.1f}s@{:d}Hz ({:.2f}x))"
+anti_patterns:
+  - desc: 드론마다 파이썬에서 PyBullet applyExternalForce 를 반복 호출하는 구조 - 대수 증가에 선형 이상으로 느려짐
+    evidence: gym_pybullet_drones/envs/BaseAviary.py
+  - desc: 학습 예제가 n_envs=1 로 make_vec_env 사용 - 병렬 수집 미활용
+    evidence: gym_pybullet_drones/examples/learn.py
+notes:
+  - seed 메모(work/seed_repo_notes/learnsyslab__gym-pybullet-drones.md) 기반, main 브랜치 코드로 재확인

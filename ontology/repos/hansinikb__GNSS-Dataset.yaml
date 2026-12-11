@@ -1,0 +1,16 @@
+repo: hansinikb/GNSS-Dataset
+url: https://github.com/hansinikb/GNSS-Dataset
+commit: 8e8e4faf4e4df10e5e7f1c07a916c8112a498bca
+analyzed: 2026-12-12
+domains: [dataset, radar-sensing]
+relevance: none
+summary: 안드로이드 GNSS Logger 로그(원본·LocaEdit 스푸핑) CSV 데이터셋과 pandas 전처리 스크립트. 학습·시뮬 고속화와 무관.
+speed_claims: []
+techniques: []
+verification: []
+benchmark_method: []
+anti_patterns:
+  - desc: "Fix/Raw 로그 타임스탬프 정렬을 파이썬 while 루프 + df['col'][i] 체인 대입으로 행마다 처리(O(n) 인터프리터 루프, SettingWithCopy 경고를 warnings.filterwarnings('ignore')로 숨김). pandas.merge_asof 한 번이면 벡터화된다."
+    evidence: Basic_processing.py#generate_approx_labels
+notes:
+  - "none 사유: 성능·수치 기법 없음. 데이터 규모(Fix 13,828행, Raw 298,363행)는 README 값."

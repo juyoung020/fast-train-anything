@@ -1,0 +1,64 @@
+repo: DLR-RM/CAPOF
+url: https://github.com/DLR-RM/CAPOF
+commit: ed0df49f32c5d6494a8a5a886d652e7f86844be7
+analyzed: 2026-12-12
+domains: [robotics, surrogate-uq, black-box-optimization]
+relevance: partial
+summary: GP 기반 모방학습 정책 + 인식론적 불확실성 기울기(안정화 정책) + 목표 끌개를 상태 의존 MoE 로 섞는 로봇 조작 프레임워크. 하이퍼파라미터는 Optuna CMA-ES/skopt BO 로 탐색.
+speed_claims: []
+techniques:
+  - id: factor-apply-split
+    new: false
+    name: GP 커널 행렬 Cholesky 를 fit 때 1회, 질의마다 cho_solve 만
+    category: linear-algebra
+    bottlenecks: [algorithmic-complexity]
+    evidence:
+      - path: capof/gp_scikit.py
+        symbol: "GaussianProcessRegressorEpistemic.fit, epistemic_gradient"
+    excerpt: |
+      K = self.kernel_(self.X_train_)
+      K[np.diag_indices_from(K)] += self.epi_reg
+      self.K_ = cholesky(K, lower=GPR_CHOLESKY_LOWER, check_finite=False)
+      ...
+      beta = cho_solve((self.K_, GPR_CHOLESKY_LOWER), K_trans.T, check_finite=False)
+    pitfalls:
+      - "check_finite=False 로 검사 비용을 줄이지만 NaN 입력은 조용히 전파"
+    training_use: 제어 루프 안에서 매 스텝 GP 를 질의하는 정책은 분해를 학습 시 1회로 고정하고 적용만 반복한다.
+  - id: analytic-gradient-vectorized
+    new: true
+    name: 불확실성 기울기를 해석식 + einsum 으로 질의점 일괄 계산
+    category: vectorization
+    bottlenecks: [python-overhead]
+    evidence:
+      - path: capof/gp_scikit.py
+        symbol: epistemic_gradient
+    excerpt: |
+      weighted_diff = K_trans[:, :, None] * (X[:, None, :] - self.X_train_[None, :, :])
+      K_grad = -np.einsum("ij,njt->nit", np.diag(length_scale ** (-2)), weighted_diff.transpose(0, 2, 1))
+      epistemic_grad = -2 * K_grad @ beta
+    pitfalls:
+      - "RBF 커널만 구현"
+    training_use: 정책의 보조 항(불확실성 회피 등) 기울기는 자동미분 대신 해석식을 배치로 계산해 실시간 제어 주기를 맞춘다.
+  - id: warm-start-hpo-from-previous-trials
+    new: true
+    name: 이전 시도들을 CMA-ES 표본기에 넣어 HPO 재개(warm start)
+    category: hyperparameter-optimization
+    bottlenecks: [wallclock-eval-cost, sample-efficiency]
+    evidence:
+      - path: bbo/run_bbo.py
+        symbol: "_cmaes_optimize (CmaEsSampler(source_trials=prev_trials))"
+    pitfalls:
+      - "재개 전에 task·방법·경계 호환성 검사(validate_resume_compatibility)"
+      - "source_trials 는 Optuna 실험 기능"
+    training_use: 학습 기반 HPO 가 중단되면 이전 평가를 버리지 말고 표본기 초기화에 재사용한다.
+verification:
+  - kind: unit
+    path: tests/test_gp_scikit.py
+    desc: GP 불확실성·기울기 단위 테스트
+  - kind: other
+    path: examples/robomim/evaluate.sh
+    desc: 성공률 통계 일괄 평가
+benchmark_method: []
+anti_patterns: []
+notes:
+  - "속도 주장 없음. 학습 고속화보다 모방학습 정책 구조 연구"

@@ -1,0 +1,114 @@
+repo: Cornell-RelaxML/quip-sharp
+url: https://github.com/Cornell-RelaxML/quip-sharp
+commit: 1d8f873e9a2a8b86b12bb1064c312c5689b77d98
+analyzed: 2026-12-12
+domains: [quantization, llm-inference, gpu-kernels]
+relevance: core
+summary: 2~4비트 가중치 전용 PTQ 인 QuIP# 구현(ICML 2024). 무작위 부호 x 아다마르 변환(RHT)으로 가중치·Hessian 을 비일관(incoherent)하게 만든 뒤, E8 격자 기반 8차원 벡터 코드북(E8P, 2비트)을 BlockLDLQ(GPTQ 와 동등한 Hessian 오차 보정)로 할당하고, 양자화 중 남은 연속 파라미터를 미세조정. 추론은 코드북 256개 절댓값 항목 + 부호·패리티 비트를 레지스터에서 풀어 mma 로 곱하는 전용 GEMV 커널과 CUDA Graph 래퍼. README 상 개발 중단(후속 QTIP).
+speed_claims:
+  - quote: "QuIP# 2 Bit | 176 | 21.9"
+    source: README.md
+    hardware: RTX 6000 Ada
+    precision: mixed
+    scale: "Llama-2 7B / 70B 디코드"
+    step_definition: "토큰 생성 처리량(tok/s), FP16 7B 는 57.7 tok/s"
+    value: 176
+    unit: tok/s
+    normalized: null
+    caveats:
+      - "70B 는 21.9 tok/s, FP16 은 OOM, AQLM 2비트는 81.1(7B)·8.72(70B)"
+techniques:
+  - id: hadamard-rotation-incoherence
+    new: false
+    name: 무작위 부호 벡터 SU·SV x 아다마르로 W·H 를 양쪽에서 회전(RHT)해 비일관성 확보, 역변환은 추론 시 고속 아다마르
+    category: quantization
+    bottlenecks: [numerical-drift]
+    evidence:
+      - path: lib/algo/quip.py
+        symbol: incoherence_preprocess / RHT_W / RHT_H
+    excerpt: |
+      SU = (torch.randn(n, device=device).sign() + 1e-5).sign().to(dtype_)
+      Hr = RHT_H(Hr, SU)
+      Wr = RHT_W(Wr, SU, SV)
+      def RHT_W(W, SU, SV): return utils.matmul_hadUt(utils.matmul_hadUt(W.T * SV).T * SU)
+    effect: null
+    pitfalls:
+      - "회전 전에 diag(H)/diag(WᵀW) 의 4제곱근으로 W·H 를 대각 재스케일(rescale_WH)해 프록시 손실을 줄이는 선택지"
+      - "2의 거듭제곱이 아닌 차원은 kron(버터플라이) 모드 대안"
+    training_use: 저비트 정책 배포 전 비일관성 처리로 이상치 영향을 제거
+  - id: lattice-vector-codebook
+    new: true
+    name: E8 격자(+1/4 이동) 기반 8차원 벡터 코드북 — 절댓값 256개만 저장하고 부호 7비트·패리티는 비트 연산으로 복원(2^16 코드를 1KB 테이블로)
+    category: quantization
+    bottlenecks: [memory-bandwidth, cache-miss]
+    evidence:
+      - path: lib/codebook/latticee8_padded12.py
+        symbol: get_full_grid / E8P12_codebook
+      - path: quiptools/quiptools_e8p_gemv.cu
+        symbol: mask_lop3 / add_as_half2
+    excerpt: |
+      s = b; s = s ^ (s >> 4); s = s ^ (s >> 8); s = s ^ (s >> 16);   // 부호 패리티
+      uint32_t x = codebook_abs[(a >> 0) & 255];
+      x = x ^ ((s & 0x11111111) * 14);                                  // 부호 뒤집기
+      uint32_t w00 = add_as_half2(mask_lop3(x << 4, XMASK, WMASK), o);  // 니블 → half2
+    effect: {claim: "2비트 7B 디코드 176 tok/s (FP16 57.7)", source: README.md, conditions: "RTX 6000 Ada"}
+    pitfalls:
+      - "코드북 테이블은 L1/상수 캐시에 들어갈 만큼 작아야 함 — 큰 코드북(AQLM 2^16 항목)은 디코드가 느림"
+      - "Hessian 계산은 FP64 누적(README) — FP64 느린 GPU 에서는 오래 걸림"
+    training_use: 극저비트(2비트) 모델 압축에서 스칼라 양자화 대신 고차원 격자 벡터 양자화가 같은 비트에서 오차가 작다
+  - id: hessian-obs-error-compensation
+    new: false
+    name: BlockLDLQ — Hessian 의 블록 LDL 분해로 벡터 단위 양자화 오차를 남은 열에 보정(GPTQ 와 동등)
+    category: quantization
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: lib/algo/quip.py
+        symbol: incoherence_preprocess (Lhr) / low_rank_preprocess
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 벡터 양자화에서도 2차 오차 보정 틀은 같다
+  - id: post-quant-finetune-continuous-params
+    new: true
+    name: 양자화로 고정된 코드 외의 연속 파라미터(부호 벡터·스케일·정규화)를 층 단위 → 종단 순으로 미세조정해 층간 상호작용 보정
+    category: quantization
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: lib/algo/finetune.py
+        symbol: finetune
+      - path: quantize_llama/finetune_e2e_llama.py
+        symbol: main
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "--ft_epochs 0 으로 끄면 이전 QuIP# 결과 재현"
+    training_use: 저비트 정책은 이산 코드는 고정하고 소수 연속 파라미터만 증류 손실로 다시 맞춘다
+  - id: cuda-graph-capture
+    new: false
+    name: 디코드 순전파를 처음 호출 때 별도 스트림 워밍업 후 CUDA Graph 로 녹화, 이후 정적 입력 버퍼에 복사하고 재생
+    category: launch-sync
+    bottlenecks: [launch-overhead, python-overhead]
+    evidence:
+      - path: lib/utils/graph_wrapper.py
+        symbol: get_graph_wrapper
+    excerpt: |
+      s.wait_stream(torch.cuda.current_stream())
+      with torch.cuda.stream(s): super(GraphWrapper, self).forward(*self.static_args, **self.static_kwargs)
+      self.graph = torch.cuda.CUDAGraph()
+      with torch.cuda.graph(self.graph, stream=s): self.static_output = super(...).forward(...)
+    effect: null
+    pitfalls:
+      - "입력 모양이 바뀌면 그래프 재녹화 필요(정적 인자 가정)"
+    training_use: 작은 정책망의 롤아웃 추론처럼 커널이 많고 짧으면 클래스 래퍼 하나로 그래프 재생
+verification:
+  - kind: unit
+    path: quiptools/test_e8p.py
+    desc: E8P 커널 결과를 코드북 역양자화 후 torch matmul 과 대조
+benchmark_method:
+  - "eval/eval_speed.py: 디코드 tok/s 측정(README 표, RTX 6000 Ada)"
+  - "quiptools/benchmark_e8p.py: 커널 단독 측정"
+anti_patterns:
+  - desc: "저장소에 편집기 잔재(quiptools/.quiptools.cu.swp, model/#llama.py#)·빌드 산출물(egg-info)이 커밋돼 있음"
+    evidence: quiptools/.quiptools.cu.swp
+notes:
+  - "README: 개발 중단, 후속 QTIP(트렐리스 양자화) 권장"

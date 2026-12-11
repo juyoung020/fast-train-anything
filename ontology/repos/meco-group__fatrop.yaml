@@ -1,0 +1,139 @@
+repo: meco-group/fatrop
+url: https://github.com/meco-group/fatrop
+commit: cdc9ee048d08fb7a3a9eb993b0dad1e595df7373
+analyzed: 2026-12-12
+domains: [optimal-control, mpc, math-optimization, robotics]
+relevance: core
+summary: Ipopt식 내부점법을 최적제어(OCP) 구조에 특화한 C++ 솔버. 일반화 Riccati 재귀 + BLASFEO 소형 행렬 커널로 KKT 계를 풀고, 같은 IP 알고리즘을 dense NLP·블록 희소 그래프 NLP(AMD 소거 순서)에도 재사용한다.
+speed_claims: []
+techniques:
+  - id: riccati-structure
+    new: false
+    name: 일반화 Riccati 역방향 재귀로 OCP KKT 계 풀이(등식 제약은 단계별 LU 랭크 분해로 다음 단계에 전달)
+    category: linear-algebra
+    bottlenecks: [algorithmic-complexity]
+    evidence:
+      - path: src/ocp/aug_system_solver.cpp
+        symbol: AugSystemSolver<OcpType>::solve (SUBSDYN / TRANSFORM_AND_SUBSEQ / SCHUR 단계)
+    excerpt: |
+      gemm_nt(nu + nx + 1, nxp1, nxp1, 1.0, jacobian.BAbt[k], 0, 0, Ppt[k + 1], ...);
+      syrk_ln_mn(nu + nx + 1, nu + nx, nxp1, 1.0, AL[0], 0, 0, jacobian.BAbt[k], ...);
+      lu_fact_transposed(gamma_k, nu + nx + 1, nu, rank_k, Ggt_stripe[0], Pl[k], Pr[k], lu_fact_tol);
+      potrf_l_mn(nu - rank_k + nx + 1, nu - rank_k, RSQrq_hat_curr_p[0], 0, 0, Llt[k], 0, 0);
+    effect: null
+    pitfalls:
+      - 남은 등식 수가 nx 를 넘으면 NOFULL_RANK, Cholesky 피벗 검사 실패 시 INDEFINITE 반환(관성 보정 필요)
+      - 주석상 SYRK 일부 기능 미구현으로 불필요한 gecp 복사가 남아 있음
+    training_use: MPC 정책·전문가 시연 생성에서 지평선 길이 K 에 선형(O(K·n³))인 KKT 풀이 — 밀집 풀이 대비 큰 K 에서 결정적
+  - id: small-block-elementwise
+    new: false
+    name: BLASFEO panel-major 소형 행렬 커널(syrk_ln_mn, potrf_l_mn, trsm, gemm_nt) 직접 호출, 행렬 끝 행에 벡터를 붙여 연산 융합
+    category: linear-algebra
+    bottlenecks: [memory-bandwidth, launch-overhead]
+    evidence:
+      - path: include/fatrop/linear_algebra/blasfeo_wrapper.hpp
+        symbol: blasfeo 래퍼
+      - path: src/ocp/aug_system_solver.cpp
+        symbol: "RSQrqt / BAbt (행렬에 기울기 행 +1 을 붙인 nu+nx+1 차원)"
+    excerpt: |
+      // symmetric transformation, done a little different than in paper, in order to fuse LA operations
+      // AL[-1,:] <- AL[-1,:] + p_kp1^T
+    effect: null
+    pitfalls:
+      - BLASFEO panel-major 레이아웃은 호출마다 변환하면 이득이 사라짐(씨앗 메모)
+    training_use: 단계당 수~수십 차원의 작은 행렬 연산은 범용 BLAS 대신 소형 행렬 특화 커널 + 벡터를 행렬 마지막 행으로 융합
+  - id: approximate-minimum-degree-ordering
+    new: true
+    name: 블록 그래프에 블록 크기 가중 근사 최소 차수(AMD) 소거 순서, 몫 그래프로 fill 을 명시적으로 만들지 않음
+    category: linear-algebra
+    bottlenecks: [algorithmic-complexity, memory-capacity]
+    evidence:
+      - path: src/graph/elimination_order.cpp
+        symbol: 근사 최소 차수(Amestoy-Davis-Duff 1996)
+      - path: src/graph/symbolic_factorization.cpp
+        symbol: 기호 분해
+    excerpt: |
+      // Approximate minimum degree (Amestoy, Davis, Duff, SIAM J. Matrix Anal. Appl.
+      // 17(4), 1996) on the block graph, with every degree weighted by block size.
+      // The elimination graph is kept as a quotient graph ... so fill is never formed explicitly.
+    effect: null
+    pitfalls: []
+    training_use: SLAM·번들조정·다물체 계처럼 블록 희소 헤시안을 갖는 학습 내부 최적화에서 소거 순서를 먼저 정해 fill 최소화
+  - id: shifted-warm-start-mpc
+    new: true
+    name: MPC 다음 풀이를 이전 해를 한 단계 당겨 웜 스타트
+    category: warm-start-continuation
+    bottlenecks: [iteration-count]
+    evidence:
+      - path: examples/ocp/quadrotor_mpc_example.cpp
+        symbol: set_warm_xk / set_warm_uk / enable_warm_start
+    excerpt: |
+      ocp->set_warm_xk(k, xsol.data() + info.offsets_primal_x[k + 1]);
+      ocp->set_warm_xk(K - 1, xsol.data() + info.offsets_primal_x[K - 1]);
+      ocp->enable_warm_start(true);
+    effect: {claim: "with warm starting solves take a handful of iterations", source: examples/ocp/quadrotor_mpc_example.cpp, conditions: "쿼드로터 Lie 모델 MPC 예제 주석, 수치 없음"}
+    pitfalls:
+      - OCP 객체는 한 번 만들고 매 제어 스텝 재사용(재구성 비용 회피)
+    training_use: 롤아웃 중 매 스텝 최적화(MPC 교사, 안전 필터)는 이전 해를 시간 이동해 초기값으로
+  - id: model-codegen-compiled-solver
+    new: true
+    name: CasADi OCP 기술에서 C/C++ 를 생성·컴파일해 OcpAbstract 직접 구현 .so 로 로드
+    category: codegen
+    bottlenecks: [python-overhead]
+    evidence:
+      - path: fatropgen/fatropgen/ocp_codegen.py
+        symbol: ocp_codegen
+      - path: fatropgen/README.md
+        symbol: fatropgen
+    excerpt: |
+      # turns a CasADi-described OCP into a compiled Fatrop solver implementing
+      # fatrop::OcpAbstract directly (no Opti / nlpsol layer).
+    effect: null
+    pitfalls:
+      - 빌드 때 Fatrop+BLASFEO 링크, 런타임 dlopen — 배포 환경 경로 설정 필요
+    training_use: 기호 모델에서 함수·도함수 C 코드를 생성해 인터프리터 계층 없이 솔버 루프에 연결
+  - id: compile-time-branching
+    new: false
+    name: 문제 유형(OCP/dense/graph/resto)을 템플릿 인자로 IP 알고리즘을 정적 특수화
+    category: divergence
+    bottlenecks: [developer-time]
+    evidence:
+      - path: include/fatrop/ip_algorithm/ip_algorithm.hxx
+        symbol: IpAlgorithm<ProblemType>
+      - path: src/ocp/instantiate.cpp
+        symbol: 명시적 인스턴스화
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 하나의 알고리즘 코드를 문제 구조별 선형대수 백엔드로 정적 디스패치
+  - id: reference-parity-test
+    new: false
+    name: 같은 문제를 dense 경로와 OCP 구조 경로로 풀어 반복 순서 전체(mu, 원·쌍대 변수)를 비교
+    category: verification
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: unittest/dense/dense_vs_ocp_regression_test.cpp
+        symbol: TEST(DenseVsOcpRegression, IterationSequenceMatches)
+    excerpt: |
+      ASSERT_EQ(dense_nlp->log.size(), ocp_nlp->log.size())
+      EXPECT_NEAR(d.mu, o.mu, kTol) << "iter " << k << ": mu";
+    effect: null
+    pitfalls: []
+    training_use: 구조 특화 고속 풀이를 범용 밀집 풀이와 반복마다 대조해 회귀 방지
+verification:
+  - kind: reference-parity
+    path: unittest/dense/dense_vs_ocp_regression_test.cpp
+    desc: dense 대 OCP 구조 경로 반복 순서 일치
+  - kind: unit
+    path: unittest/ocp/aug_system_solver_test.cpp
+    desc: Riccati 증강계 풀이 단위 테스트(random_matrix.hpp 로 무작위 행렬)
+  - kind: unit
+    path: unittest/graph/elimination_order_test.cpp
+    desc: AMD 소거 순서 테스트
+benchmark_method:
+  - include/fatrop/common/timing.hpp Timer + ip_timings.hpp 로 단계별(함수 평가·선형계·라인서치) 시간 분리 출력
+anti_patterns: []
+notes:
+  - 속도 수치 발표 없음(README 는 "fast" 만)
+  - 씨앗 메모의 src/ocp/aug_system_solver.cpp 위치는 유지됨. 저장소가 dense/graph 인터페이스로 확장됨
+  - IpMonotoneMuUpdate - Ipopt 단조 장벽 갱신(barrier_tol_factor * mu 미만이면 mu 감소)

@@ -1,0 +1,17 @@
+repo: precise-simulation/cfdtool
+url: https://github.com/precise-simulation/cfdtool
+commit: 5f81497055f754958c1974e95330909fc8016e2b
+analyzed: 2026-12-12
+domains: [cfd, multiphysics]
+relevance: none
+summary: FEATool 기반 MATLAB CFD 툴박스(GUI, OpenFOAM/SU2 연동). 저장소에는 진입점 cfdtool.m 과 튜토리얼 .fes 스크립트만 있고 솔버 소스는 없음(상용 라이선스 활성화 필요).
+speed_claims: []
+techniques: []
+verification:
+  - kind: other
+    path: cfdtool.m
+    desc: "'cfdtool test' / 'testt' 로 내장 테스트 스위트 실행(소스 비공개)"
+benchmark_method: []
+anti_patterns: []
+notes:
+  - "읽을 수 있는 수치 코드가 없어 기법 추출 불가"

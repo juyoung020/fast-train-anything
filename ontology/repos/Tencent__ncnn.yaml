@@ -1,0 +1,151 @@
+repo: Tencent/ncnn
+url: https://github.com/Tencent/ncnn
+commit: e5cf8b5fc6eef88c1bd91959ca2d17f5fcc3bc8c
+analyzed: 2026-12-12
+domains: [edge-deploy, cpu-simd, gpu-kernels]
+relevance: core
+summary: 모바일 CPU(ARM NEON·asimdhp·i8mm)·Vulkan GPU 추론 프레임워크. 채널을 SIMD 폭으로 묶는 elempack 배치, 8x12 레지스터 블록 GEMM 마이크로커널, L2 크기로 정하는 타일, 채널 수로 고르는 Winograd F(2/4/6,3), 인오더 코어(A53/A55) 이중 발행 스케줄 문서가 핵심이다.
+speed_claims: []
+techniques:
+  - id: simd-element-packing
+    new: true
+    name: 채널 축을 SIMD 레지스터 폭(4/8)으로 묶는 elempack 저장 배치
+    category: memory-layout
+    bottlenecks: [uncoalesced-access, instruction-throughput]
+    evidence:
+      - path: docs/developer-guide/element-packing.md
+        symbol: packing style convention
+      - path: src/option.h
+        symbol: Option::use_packing_layout
+    excerpt: |
+      // w=2 h=3 c=4 elempack=1  ->  w=2 h=3 c=1 elempack=4
+      (0,6,12,18) (1,7,13,19)
+      (2,8,14,20) (3,9,15,21)
+      outw = (w + elempack - 1) / elempack;   // 나머지는 0 패딩
+    effect: null
+    pitfalls:
+      - 채널 수가 elempack 배수가 아니면 0 패딩 또는 pack1 경로로 떨어져 별도 커널(pack1to4, pack4to1)이 필요
+      - 레이어 사이 packing이 달라지면 convert_packing 복사가 생김 — 그래프 전체가 같은 pack을 쓰게 맞춘다
+    training_use: CPU 시뮬·정책 추론에서 개체/채널 축을 float32x4 단위로 묶어 한 레지스터 = 4개체로 처리
+  - id: register-blocked-microkernel
+    new: true
+    name: 누산기로 벡터 레지스터 파일을 거의 다 채우는 MRxNR 마이크로커널(외적형 lane FMA)
+    category: simd-intrinsics
+    bottlenecks: [register-pressure, instruction-throughput, memory-bandwidth]
+    evidence:
+      - path: src/layer/arm/gemm_arm.cpp
+        symbol: gemm_transB_packed_tile
+    excerpt: |
+      for (; jj + 11 < max_jj; jj += 12)      // 8(M) x 12(N) 블록, 누산기 24개 q레지스터
+        float32x4_t _pA0 = vld1q_f32(pA);  _pA1 = vld1q_f32(pA + 4);
+        float32x4_t _pB0 = vld1q_f32(pB); _pB1 = ...(pB + 4); _pB2 = ...(pB + 8);
+        _sum00 = vfmaq_laneq_f32(_sum00, _pA0, _pB0, 0);
+        _sum01 = vfmaq_laneq_f32(_sum01, _pA1, _pB0, 0);
+        ... (k 4회 손 언롤)
+    effect: null
+    pitfalls:
+      - aarch64 v레지스터 32개 중 누산 24 + A 2 + B 3 = 29 — 더 키우면 스필
+      - armv7(q레지스터 16개)은 같은 블록이 안 들어가 별도 작은 블록(#elif __ARM_NEON) 필요
+    training_use: 작은 MLP 정책 CPU 추론·배치 동역학 행렬곱을 BLAS 호출 대신 고정 블록 마이크로커널로
+  - id: cache-size-tile-selection
+    new: true
+    name: 실행 시 읽은 L2 캐시 크기로 GEMM 타일 M/N/K 결정, K는 균등 분할
+    category: cache-blocking
+    bottlenecks: [cache-miss, memory-bandwidth]
+    evidence:
+      - path: src/layer/arm/gemm_arm.cpp
+        symbol: get_optimal_tile_mnk
+    excerpt: |
+      const size_t l2_cache_size = get_cpu_level2_cache_size();
+      int tile_size = (int)sqrtf((float)l2_cache_size / 3 / sizeof(float));
+      TILE_M = std::max(8, tile_size / 8 * 8);
+      int nn_K = (K + TILE_K - 1) / TILE_K;
+      TILE_K = std::min(TILE_K, ((K + nn_K - 1) / nn_K + 7) / 8 * 8);
+    effect: null
+    pitfalls:
+      - big.LITTLE에서 코어별 L2가 달라 빅코어 수(get_physical_big_cpu_count)를 기준으로 삼음
+    training_use: CPU 쪽 배치 행렬 연산 타일을 하드코딩하지 말고 장비 캐시에서 계산
+  - id: offline-weight-repack
+    new: true
+    name: 가중치 재배치·Winograd 변환을 추론 전(create_pipeline) 한 번만
+    category: memory-layout
+    bottlenecks: [memory-bandwidth, latency-bound]
+    evidence:
+      - path: src/layer/arm/convolution_arm.cpp
+        symbol: Convolution_arm::create_pipeline
+    excerpt: |
+      if (opt.use_winograd63_convolution && (num_input <= 128 && num_output <= 128))
+          conv3x3s1_winograd63_transform_kernel(weight_data, weight_winograd63_data, num_input, num_output, opt);
+      ...
+      convolution_im2col_gemm_transform_kernel(weight_data, weight_sgemm_data, ...);
+    effect: null
+    pitfalls:
+      - 변환된 가중치는 메모리를 더 씀(Winograd 6x6 타일은 원본 3x3의 4배) — lightmode로 원본 해제
+    training_use: 추론 전용 정책 배포 시 가중치를 마이크로커널 순서로 미리 배치해 매 스텝 재배치 비용 제거
+  - id: winograd-tile-selection
+    new: true
+    name: 채널 수·옵션에 따라 Winograd F(2,3)/F(4,3)/F(6,3)·im2col-GEMM·직접 합성곱 선택
+    category: algo-selection
+    bottlenecks: [compute-bound, numerical-drift]
+    evidence:
+      - path: src/layer/arm/convolution_arm.cpp
+        symbol: Convolution_arm::forward (prefer_winograd23/43/63)
+    excerpt: |
+      bool prefer_winograd = (...) && (num_input >= 8 || num_output >= 8);
+      if (opt.use_winograd_convolution && prefer_winograd && kernel_w == 3 && ... stride_w == 1)
+      if ((opt.use_sgemm_convolution && prefer_sgemm) || (kernel_w == 1 && kernel_h == 1))
+    effect: null
+    pitfalls:
+      - 큰 타일(F(6,3))은 곱셈 수는 적지만 변환 상수가 커져 fp16·int8에서 오차가 커짐 — int8 판은 별도 파일
+      - 채널이 적으면 변환 비용이 이득보다 커서 직접 합성곱이 낫다(num_input>=8 조건)
+    training_use: 3x3 합성곱 관측 인코더(이미지 정책)에서 채널 수별로 알고리즘 분기를 두고 정확도 대조
+  - id: inorder-dual-issue-scheduling
+    new: true
+    name: 인오더 코어(Cortex-A53/A55)용 64비트 분할 로드·FMLA 교차 배치
+    category: simd-intrinsics
+    bottlenecks: [instruction-throughput, latency-bound]
+    evidence:
+      - path: docs/developer-guide/arm-a53-a55-dual-issue.md
+        symbol: A53 practical guide
+    excerpt: |
+      ldr     d0, [r0]        // v0 하위 64비트, 1 cycle
+      fmla
+      ldr     x23, [r0, #8]   // 상위 64비트를 정수 레지스터로, fmla와 이중 발행
+      fmla
+      add     r0, r0, #16     // 포인터 갱신도 이중 발행
+      fmla
+      ins     v0.d[1], x23    // 다음 로드와 이중 발행
+    effect: null
+    pitfalls:
+      - A53은 128비트 벡터 로드가 fmla와 이중 발행 불가(2 cycle 대기), fmla 4번째 사이클엔 로드 금지
+      - A55는 nop 요령이 불필요 — 코어마다 스케줄이 다름
+    training_use: 저가 보드(라즈베리파이 A53/A76 혼재)에서 손 어셈블리 커널을 쓸 때 코어별 스케줄 분리
+  - id: gpu-pipeline-binary-cache
+    new: true
+    name: Vulkan SPIR-V·드라이버 파이프라인 캐시를 파일로 저장해 콜드 스타트 제거(엄격한 무효화)
+    category: jit-compilation
+    bottlenecks: [recompilation, tail-latency]
+    evidence:
+      - path: docs/developer-guide/vulkan-pipeline-cache.md
+        symbol: PipelineCache
+    excerpt: |
+      persistent cache file
+        ncnn cache header
+        spir-v cache section
+        vulkan pipeline cache blob
+    effect: null
+    pitfalls:
+      - 셰이더·플랫폼·GPU·드라이버가 바뀌면 캐시를 엄격히 거부, 로드 실패는 캐시 미스로 처리
+    training_use: 셰이더/커널 런타임 컴파일 비용을 첫 에피소드 지연에서 빼기 위해 바이너리 캐시를 디스크에 둔다
+verification:
+  - kind: unit
+    path: tests/
+    desc: 레이어별 test_*.cpp가 naive 구현과 최적화 경로(pack·fp16·bf16·int8·vulkan) 출력을 허용오차로 대조
+benchmark_method:
+  - benchncnn 도구로 모델별 반복 추론 min/max/avg 시간 측정(스레드 수·powersave·GPU 선택 인자)
+anti_patterns:
+  - desc: 문서 how-to-write-a-neon-optimized-op-kernel.md 는 목차만 있고 본문이 비어 있음(작성 중단)
+    evidence: docs/developer-guide/how-to-write-a-neon-optimized-op-kernel.md
+notes:
+  - Option에 DAZ/FTZ(비정규수 0 처리) 스위치가 있음 — 비정규수 감속을 막는 CPU 요령
+  - lightmode는 소비가 끝난 중간 blob을 즉시 해제해 피크 메모리를 낮춘다

@@ -1,0 +1,80 @@
+repo: K-Dense-AI/scientific-agent-skills
+url: https://github.com/K-Dense-AI/scientific-agent-skills
+commit: 06ce43d059369d7e1d7c3dad9f9df57c120f9368
+analyzed: 2026-12-12
+domains: [agent-skills, gpu-programming]
+relevance: partial
+summary: 과학용 에이전트 스킬 177개 모음. 대부분 생물·화학 도메인이지만 optimize-for-gpu 스킬은 "계약·기준 측정 → 적합성 판단 → 가장 덜 침습적인 층 → GPU 상주 경로 → 의미 검증 → 동기화 벤치" 절차를 정리했고, 문서 속 코드 블록을 추출해 CPU 회귀 테스트한다.
+speed_claims: []
+techniques:
+  - id: smallest-layer-first-porting
+    new: true
+    name: GPU 이식은 가속 모드→네이티브 라이브러리→직접 커널 순으로 가장 덜 침습적인 층부터, GPU 네이티브 프레임워크 코드는 그 안에서 최적화
+    category: diagnose
+    bottlenecks: [developer-time, correctness-risk]
+    evidence:
+      - path: skills/optimize-for-gpu/SKILL.md
+        symbol: "Choose the Smallest Suitable Layer / 3. Try the least disruptive implementation"
+      - path: skills/optimize-for-gpu/references/decision_framework.md
+        symbol: (라이브러리별 판단)
+    excerpt: |
+      Do not move code out of PyTorch, JAX, TensorFlow, or another GPU-native framework merely to use
+      one of these libraries. First remove CPU round trips and use the framework's compiler, profiler,
+      mixed-precision, and batching facilities.
+    effect: null
+    pitfalls:
+      - 고정 행 수 임계값을 적합성 증거로 쓰지 말고 실제 모양·장비로 측정하라고 명시
+    training_use: 학습 파이프라인 가속은 프레임워크 내부 최적화(호스트 왕복 제거·컴파일·배치)부터, 커스텀 커널은 마지막
+  - id: measure-warmup-batch-sync
+    new: false
+    name: 비동기 GPU는 워밍업 후 CUDA 이벤트·cupyx benchmark로, 커널 시간과 전체 지연을 둘 다 보고
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: skills/optimize-for-gpu/SKILL.md
+        symbol: "6. Benchmark GPU code correctly"
+    excerpt: |
+      GPU work is asynchronous, so a CPU timer around an unsynchronized call measures enqueue time.
+      print(benchmark(gpu_function, (arg1, arg2), n_warmup=10, n_repeat=100))
+    effect: null
+    pitfalls:
+      - 메모리 풀이 잡은 메모리를 누수로 오인하지 말 것(nvidia-smi)
+    training_use: 학습 스텝 벤치는 워밍업·동기화·피크 메모리를 함께 기록
+  - id: matched-accuracy-benchmark
+    new: false
+    name: 근사 GPU 알고리즘은 recall@k 등 정확도를 함께 보고, 정확 CPU 알고리즘과 동등 비교 금지
+    category: measurement
+    bottlenecks: [measurement-error, correctness-risk]
+    evidence:
+      - path: skills/optimize-for-gpu/SKILL.md
+        symbol: "5. Validate semantics before speed"
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 근사 물리·저정밀 판의 속도는 정확도(궤적 오차·승률)와 같이 보고
+  - id: doc-snippet-regression-test
+    new: true
+    name: 문서(스킬 참고자료) 코드 블록을 AST로 추출해 CPU 가짜 객체로 회귀 테스트
+    category: verification
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: tests/optimize-for-gpu/test_documented_algorithms.py
+        symbol: documented_function
+    excerpt: |
+      for block in re.findall(r"```python\n(.*?)```", source, re.S):
+          tree = ast.parse(textwrap.dedent(block))
+    effect: null
+    pitfalls:
+      - CUDA 실행 자체는 검증하지 않음(주석 명시)
+    training_use: 스킬·문서 속 예제 코드가 썩지 않게 CI에서 실행
+verification:
+  - kind: unit
+    path: tests/optimize-for-gpu/test_documented_algorithms.py
+    desc: 문서 코드 블록 추출 후 CPU 참조 데이터·비동기 위험 대조
+benchmark_method:
+  - 대표 입력·허용오차를 계약으로 먼저 정하고 전체 경로(입력·전송·계산·출력) 기준선 측정, 장비·버전·dtype·모양·워밍업 정책 기록
+anti_patterns:
+  - desc: 동기화 없이 CPU 타이머로 GPU 호출을 재면 enqueue 시간만 잰다
+    evidence: skills/optimize-for-gpu/SKILL.md
+notes:
+  - 나머지 스킬(생물정보·화학 DB 등)은 학습 고속화와 무관

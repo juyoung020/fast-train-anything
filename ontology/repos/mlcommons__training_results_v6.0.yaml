@@ -1,0 +1,130 @@
+repo: mlcommons/training_results_v6.0
+url: https://github.com/mlcommons/training_results_v6.0
+commit: eabf23a07b2a0c60a289ff871dc3a46fff0d0421
+analyzed: 2026-12-12
+domains: [llm-training, llm-finetuning, distributed-training, quantization, profiling]
+relevance: core
+summary: MLPerf Training v6.0 제출물(2026-05). NVIDIA·AMD·CoreWeave·Azure 등 제출사의 실제 최적화 구현·설정·시스템 JSON·실행 로그. NVIDIA llama2-70B LoRA는 NVFP4로 학습하다 350 이터부터 FP8로 '치유', 전체 이터 CUDA Graph, 가짜 배치·lr 0 워밍업, TP 통신 겹침, NCCL 채널 고정을 쓴다.
+speed_claims:
+  - quote: "run_start time_ms 1778617795374 → run_stop time_ms 1778618128454, status success, samples_count 3072"
+    source: NVIDIA/results/theia_ngpu8_ngc26.04_nemo/llama2_70b_lora/result_0.txt
+    hardware: "8x NVIDIA GB300 (Theia, 2노드x4)"
+    precision: mixed
+    scale: "llama2-70B LoRA, GBS 8"
+    step_definition: 목표 eval loss 0.925 도달까지(run_start~run_stop)
+    value: 5.55
+    unit: minutes
+    normalized: null
+    caveats: [결과 파일 하나(result_0)에서 계산한 값, 공식 점수는 여러 실행에서 극단값 제외 평균, NVFP4+FP8 치유 설정 기준(추정- config_GB300_2x4x1xtp1pp1cp1_fp4.sh)]
+techniques:
+  - id: low-precision-then-heal
+    new: true
+    name: NVFP4로 대부분 학습하고 막판(HEALING_ITER) FP8/MXFP8로 바꿔 품질 회복
+    category: low-precision-training
+    bottlenecks: [compute-bound, tensor-core-underuse, numerical-drift]
+    evidence:
+      - path: NVIDIA/benchmarks/llama2_70b_lora/implementations/nemo/callback_nvfp4.py
+        symbol: NVFP4Callback._healing_setup
+      - path: NVIDIA/benchmarks/llama2_70b_lora/implementations/nemo/config_GB300_2x4x1xtp1pp1cp1_fp4.sh
+        symbol: HEALING_ITER=350, HEALING_PRECISION
+    excerpt: |
+      export MAX_STEPS=550
+      export HEALING_ITER=350
+      export FP4_RECIPE="nvfp4"
+      export NVTE_NVFP4_DISABLE_RHT=1
+      export NVTE_NVFP4_DISABLE_2D_QUANTIZATION=1
+      export HEALING_PRECISION="FP8_DS" # Options: FP8_DS, MXFP8
+    effect: null
+    pitfalls:
+      - 랜덤 하다마드 회전(RHT)·2D 양자화를 끈 설정 — 모델·단계마다 재확인 필요
+      - 사전 양자화 모델(PRE_QUANTIZED_MODEL)로 시작 비용 절감
+    training_use: 정책 학습 초중반은 저정밀로 빠르게, 수렴 구간만 높은 정밀도로 바꾸는 단계별 정밀도 스케줄
+  - id: synthetic-warmup-zero-lr
+    new: true
+    name: 측정 전 가짜 배치·lr 0·beta 1로 학습 스텝을 돌려 커널 선택·그래프 캡처·할당을 끝내고 상태 복원
+    category: launch-sync
+    bottlenecks: [recompilation, launch-overhead, measurement-error]
+    evidence:
+      - path: NVIDIA/benchmarks/llama2_70b_lora/implementations/nemo/callback_warmup.py
+        symbol: create_synthetic_batch, WarmupCallback.on_data_init_start
+    excerpt: |
+      group["betas"] = [1.0, 1.0]; group["bias_correction"] = False
+      group["lr"] = 0.0; group["weight_decay"] = 0.0
+      scheduler_state = context.scheduler.state_dict()
+      for step_idx in range(self.train_steps): train_module.train_step(...)
+      context.scheduler.load_state_dict(scheduler_state)   # 워밍업이 바꾼 상태 복원
+    effect: null
+    pitfalls:
+      - lr 0이어도 Adam 모멘트가 바뀌므로 beta=1, bias_correction 끔으로 상태를 보존
+      - 검증 경로도 따로 워밍업(WARMUP_VALIDATION_STEPS=5)
+    training_use: RL 학습 시작 전 가짜 롤아웃·업데이트로 torch.compile·CUDA Graph·cuBLAS 선택을 끝내고 옵티마이저·스케줄러를 원상복구
+  - id: cuda-graph-capture
+    new: false
+    name: 전체 이터레이션 CUDA Graph(FullCudaGraphWrapper)
+    category: launch-sync
+    bottlenecks: [launch-overhead, host-sync]
+    evidence:
+      - path: NVIDIA/benchmarks/llama2_70b_lora/implementations/nemo/callback_warmup.py
+        symbol: FullCudaGraphWrapper (MCORE_CUDA_GRAPH, cuda_graph_warmup_steps)
+    effect: null
+    pitfalls:
+      - CUDA_DEVICE_MAX_CONNECTIONS=1, TORCH_NCCL_AVOID_RECORD_STREAMS=1 같이 설정
+    training_use: 고정 형상 학습 스텝은 이터 전체를 그래프로
+  - id: tp-comm-gemm-overlap-config
+    new: true
+    name: 텐서 병렬 all-gather/reduce-scatter를 GEMM과 겹치고 NCCL 채널·CTA 수를 고정
+    category: communication-overlap
+    bottlenecks: [communication, network-bandwidth]
+    evidence:
+      - path: NVIDIA/benchmarks/llama2_70b_lora/implementations/nemo/config_common.sh
+        symbol: MC_TP_OVERLAP_AG, MC_TP_OVERLAP_RS, NCCL_MIN_CTAS
+      - path: NVIDIA/benchmarks/llama2_70b_lora/implementations/nemo/conf/tp_overlap/h100tp4mbs1.yaml
+        symbol: 층별 겹침 방식
+    excerpt: |
+      export NCCL_MIN_P2P_NCHANNELS=32; export NCCL_MIN_CTAS=32
+      export MC_TP_OVERLAP_AG=True; export MC_TP_OVERLAP_RS=True
+      export TORCH_NCCL_HIGH_PRIORITY=1; export NCCL_NVLS_ENABLE=1
+    effect: null
+    pitfalls:
+      - GPU·TP 크기별로 겹침 설정 파일이 따로 있음(h100tp2/tp4/tp8, b100)
+    training_use: 다중 GPU 학습에서 통신 채널 수·우선순위를 명시해 계산 SM과의 경쟁을 통제
+  - id: system-state-pinning-for-bench
+    new: true
+    name: 실행마다 페이지 캐시 비우기·GPU 클록 고정·토폴로지 기록 후 NEXP회 반복
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: NVIDIA/benchmarks/llama2_70b_lora/implementations/nemo/run.sub
+        symbol: DROPCACHE_CMD, nvidia-smi -lgc, boost-slider --vboost, NEXP loop
+    excerpt: |
+      : "${DROPCACHE_CMD:="sudo /sbin/sysctl vm.drop_caches=3"}"
+      srun ... nvidia-smi topo -m
+      srun --ntasks-per-node=1 bash -c "sudo nvidia-smi -lgc ${GPC_CLK}"
+      for _experiment_index in $(seq 1 "${NEXP}"); do
+    effect: null
+    pitfalls:
+      - 캐시를 안 비우면 두 번째 실행부터 데이터 로딩이 빨라져 비교가 왜곡
+    training_use: 학습 속도 A/B는 캐시·클록 상태를 같게 만들고 여러 번 반복
+  - id: bench-record-provenance
+    new: false
+    name: 시스템 JSON(가속기·인터커넥트·호스트 CPU·메모리)과 로그를 결과와 함께 제출
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: NVIDIA/systems/theia_ngpu8_ngc26.04_nemo.json
+        symbol: system_name, accelerator_interconnect
+    effect: null
+    pitfalls: []
+    training_use: 학습 속도 기록마다 하드웨어·드라이버·컨테이너 버전 JSON을 남긴다
+verification:
+  - kind: other
+    path: NVIDIA/results/
+    desc: mllog 실행 로그(result_0..9)와 scaling.json — 규칙 검사기(mlperf_logging)로 검증
+benchmark_method:
+  - 목표 품질까지 시간, 벤치마크별 정해진 횟수 실행 후 극단값 제외 평균(정책 저장소)
+anti_patterns:
+  - desc: 단일 실행 시간으로 점수 판단(시드·노이즈) — 제출은 10회 실행 로그를 모두 냄
+    evidence: NVIDIA/results/theia_ngpu512_ngc26.04_nemo/llama2_70b_lora/
+notes:
+  - "MODEL_TFLOP_PER_SAMPLE=2598 처럼 샘플당 연산량을 명시해 MFU 계산 근거로 씀(config_common.sh)"
+  - 다른 벤치(deepseekv3, gpt-oss, flux1) 구현도 같은 구조, 깊이 읽은 것은 llama2_70b_lora NVIDIA 구현

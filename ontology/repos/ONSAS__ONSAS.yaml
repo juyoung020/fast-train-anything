@@ -1,0 +1,109 @@
+repo: ONSAS/ONSAS
+url: https://github.com/ONSAS/ONSAS
+commit: 20ff7941dba283810d8b9dd035e18c07a2a81d23
+analyzed: 2026-12-12
+domains: [fem-structures, multiphysics]
+relevance: partial
+summary: GNU-Octave/MATLAB 비선형 구조해석 솔버(트러스·공회전 프레임·쉘·사면체, 뉴마크/HHT 동역학, 호장법, 공탄성 유체력). 요소 루프 COO 삼중항 사전할당 조립, 다중 우변 한 번 풀이, 호장 연속법, complex-step 접선이 볼거리.
+speed_claims: []
+techniques:
+  - id: triplet-then-sparse
+    new: true
+    name: 요소 루프에서 COO 삼중항 배열을 최대 크기로 사전할당 후 sparse() 한 번
+    category: linear-algebra
+    bottlenecks: [memory-roundtrip, algorithmic-complexity]
+    evidence:
+      - path: src/core/assembler.m
+        symbol: assembler
+    excerpt: |
+      indsIK = zeros(nElems * 24 * 24, 1);
+      ...
+      [JK, IK] = meshgrid(dofselemRed, dofselemRed);
+      indsIK(entriesSparseStorVecs) = IK(:);
+      valsK(entriesSparseStorVecs) = Ke(:);
+      ...
+      K = sparse(indsIK, indsJK, valsK, size(KS, 1), size(KS, 1)) + KS;
+    effect: null
+    pitfalls:
+      - "요소당 최대 24x24 로 잡아 메모리를 과할당, 끝에서 counterInds 까지 잘라 씀"
+      - "같은 삼중항 인덱스로 K·M·C 를 모두 조립해 인덱스 계산을 공유"
+      - "요소 루프 자체는 인터프리터 순차 루프(문자열 비교 분기 포함)라 큰 모델에서 병목"
+    training_use: 학습 루프 안에서 FEM 대리모델 데이터 생성 시 희소 조립을 삼중항 일괄 생성으로 하고, 패턴이 고정이면 값만 갱신하는 방식으로 더 줄인다.
+  - id: multi-rhs-single-factorization
+    new: true
+    name: 호장법의 두 우변을 한 번의 백슬래시로 같이 풀기
+    category: linear-algebra
+    bottlenecks: [algorithmic-complexity]
+    evidence:
+      - path: src/core/computeDeltaU.m
+        symbol: computeDeltaU
+    excerpt: |
+      aux = systemDeltauMatrix \ systemDeltauRHS;
+      deltauast = aux(:, 1);
+      deltaubar = aux(:, 2);
+    effect: null
+    pitfalls: []
+    training_use: 같은 접선행렬로 여러 우변(잔차·하중 방향·감도)을 풀 때 분해를 공유한다.
+  - id: arc-length-continuation
+    new: true
+    name: 원통형/지라섹 호장 연속법 + 판별식 음수 시 호장 반감
+    category: warm-start-continuation
+    bottlenecks: [iteration-count, correctness-risk]
+    evidence:
+      - path: src/core/computeDeltaU.m
+        symbol: computeDeltaU
+    excerpt: |
+      while discriminant_not_accepted && num_reductions < 10
+        disc = cb^2 - 4 * ca * cc;
+        if disc < 0
+          incremArcLen = incremArcLen * .5;
+    effect: null
+    pitfalls:
+      - "예측자 부호를 이전 수렴 증분과의 내적 또는 det(KT) 부호로 정해 경로 역행 방지"
+    training_use: 좌굴·스냅스루처럼 하중 제어가 실패하는 파라미터 스윕 데이터를 만들 때 이전 해를 초기값으로 경로를 따라간다.
+  - id: complex-step-derivative
+    new: true
+    name: complex-step 으로 구성 텐서(재료 접선) 계산
+    category: differentiation
+    bottlenecks: [developer-time, numerical-drift]
+    evidence:
+      - path: src/math/complexStepConsMat.m
+        symbol: complexStepConsMat
+    excerpt: |
+      compStep = 1e-10;
+      EgreenComp = Egreen + compStep * direction * j;
+      Scomp = feval(stressFun, consParams, EgreenComp, 0);
+      dsde = mat2voigt(imag(Scomp) / compStep, 1);
+    effect: null
+    pitfalls:
+      - "응력 함수가 복소 입력에 해석적이어야 함(abs·max 같은 비해석 함수 금지)"
+    training_use: 수식으로 미분하기 번거로운 물성 모델의 접선을 기계 정밀도로 얻어 뉴턴 수렴을 2차로 유지한다.
+  - id: objective-based-convergence
+    new: false
+    name: 힘 잔차·변위 증분·반복 상한 3중 수렴 판정
+    category: convergence-control
+    bottlenecks: [iteration-count]
+    evidence:
+      - path: src/core/convergenceTest.m
+        symbol: convergenceTest
+    excerpt: |
+      logicDispStop = (normadeltau < (normaUk * stopTolDeltau));
+      logicForcStop = (deltaErrLoad < ((normFext + (normFext < stopTolForces)) * stopTolForces)) * (deltaErrLoad > 0);
+    effect: null
+    pitfalls:
+      - "최대 반복 도달도 booleanConverged=1 로 진행(경고만) - 조용한 비수렴 위험"
+    training_use: 내부 뉴턴 루프 종료를 상대 힘·상대 변위로 판정하고 상한 도달은 별도로 집계한다.
+verification:
+  - kind: golden-trajectory
+    path: test/runTestProblemsMoxunitDisplacements.m
+    desc: 예제 문제들의 변위를 해석해·기준값과 비교(MOxUnit), Octave/MATLAB 양쪽 CI
+  - kind: unit
+    path: test/gaussIntegrationTest.m
+    desc: 가우스 적분점 정확도 시험
+benchmark_method: []
+anti_patterns:
+  - desc: 요소 루프 안 strcmp 문자열 분기와 구조체 필드 접근 - 인터프리터에서 요소당 고정비용이 큼
+    evidence: src/core/assembler.m
+  - desc: 최대 반복 도달을 수렴으로 처리
+    evidence: src/core/convergenceTest.m
+notes: []

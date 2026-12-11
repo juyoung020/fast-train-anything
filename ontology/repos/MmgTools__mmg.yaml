@@ -1,0 +1,86 @@
+repo: MmgTools/mmg
+url: https://github.com/MmgTools/mmg
+commit: 8ed2259164fa4c90be6301d247ecb1db7bd61228
+analyzed: 2026-12-12
+domains: [mesh]
+relevance: partial
+summary: 2D/표면/3D 사면체 등방·이방 재격자화 C 라이브러리(mmg2d·mmgs·mmg3d). 단위 상자 정규화, SCOTCH 재번호화로 캐시 지역성, 해시 인접 구성, 점 옥트리(PROctree)로 근접 탐색을 쓴다.
+speed_claims: []
+techniques:
+  - id: relative-coordinates
+    new: false
+    name: 격자를 단위 상자로 정규화 후 계산, 끝에 되돌림
+    category: precision
+    bottlenecks: [numerical-drift]
+    evidence:
+      - path: src/common/scalem.c
+        symbol: MMG5_boundingBox / MMG5_scale_meshAndSol
+      - path: src/mmg3d/libmmg3d.c
+        symbol: MMG5_unscaleMesh
+    excerpt: |
+      *dd = 1.0 / mesh->info.delta;
+      for (k=1; k<=mesh->np; k++) { ... ppt->c[i] = dd * (ppt->c[i] - mesh->info.min[i]); }
+    effect: null
+    pitfalls:
+      - 크기 지도(metric)·허용오차도 같은 배율로 바꿔야 함(scalem.c 가 함께 처리)
+    training_use: 상태·관측을 고정 상자로 정규화해 FP32 에서도 허용오차·비교 연산이 일관되게
+  - id: graph-renumbering-locality
+    new: true
+    name: SCOTCH k-분할로 정점 재번호화(캐시 지역성)
+    category: memory-layout
+    bottlenecks: [uncoalesced-access, memory-bandwidth]
+    evidence:
+      - path: src/common/librnbg.c
+        symbol: MMG5_kPartBoxCompute
+      - path: src/mmg3d/libmmg3d.c
+        symbol: "MMG5_scotchCall (적응 전·후 두 번)"
+    effect: null
+    pitfalls:
+      - USE_SCOTCH 빌드 옵션일 때만, 없으면 경고만(MMG5_warnScotch)
+    training_use: 그래프·격자·입자 데이터를 이웃끼리 가까운 인덱스로 재정렬해 gather 접근을 연속화
+  - id: edge-hash-adjacency
+    new: true
+    name: 정점 쌍 해시(KA·a+KB·b)로 인접 관계 O(N) 구성
+    category: algo-selection
+    bottlenecks: [algorithmic-complexity]
+    evidence:
+      - path: src/common/hash.c
+        symbol: MMG5_mmgHashTria
+    excerpt: |
+      key = (MMG5_KA*(int64_t)ia + MMG5_KB*(int64_t)ib) % hash->siz;
+    effect: null
+    pitfalls:
+      - 충돌 체인 공간이 모자라면 재할당(hash->max) — 초기 크기 추정 중요
+    training_use: 접촉쌍·이웃쌍 중복 제거에 정렬 대신 해시
+  - id: point-octree-neighbor-query
+    new: true
+    name: 점 옥트리로 삽입 후보 근접 거리 검사
+    category: algo-selection
+    bottlenecks: [algorithmic-complexity]
+    evidence:
+      - path: src/mmg3d/PRoctree_3d.c
+        symbol: MMG3D_PROctreein_iso / MMG3D_getListSquare / MMG3D_movePROctree
+    effect: null
+    pitfalls:
+      - 점 이동 시 트리 갱신 필요(MMG3D_movePROctree)
+    training_use: 개체 근접 질의(충돌·센서 범위)를 전수 O(N²) 대신 공간 트리로
+  - id: amdahl-split-timing
+    new: false
+    name: 단계별 chrono 타이머 출력
+    category: diagnose
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: src/mmg3d/libmmg3d.c
+        symbol: "chrono(ON,&(ctim[3])) ... PHASE 2 COMPLETED"
+    effect: null
+    pitfalls: []
+    training_use: 분석·적응·마무리 단계 시간을 따로 출력
+verification:
+  - kind: unit
+    path: cmake/testing
+    desc: CTest 기반 대량 회귀 테스트(입출력·API·병렬 비교 compare-para-tria.c), GitHub Actions main-job/long-tests/dbg
+benchmark_method: []
+anti_patterns: []
+notes:
+  - 속도 수치 발표 없음
+  - 3D 삽입은 기본 Delaunay(MMG5_mmg3d1_delone), 컴파일 옵션 MMG_PATTERN 이면 패턴 분할

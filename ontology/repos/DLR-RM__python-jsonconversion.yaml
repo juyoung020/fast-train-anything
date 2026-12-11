@@ -1,0 +1,17 @@
+repo: DLR-RM/python-jsonconversion
+url: https://github.com/DLR-RM/python-jsonconversion
+commit: 1172412db09bf5aad3ac29eabf3be5cd52c005a0
+analyzed: 2026-12-12
+domains: [dev-tooling]
+relevance: none
+summary: 임의 파이썬 객체(튜플·타입·numpy 배열·JSONObject 파생 클래스)를 JSON 문자열로 왕복 변환하는 작은 라이브러리. 허용 목록 기반 안전 디코딩.
+speed_claims: []
+techniques: []
+verification:
+  - kind: unit
+    path: test/test_builtins.py
+    desc: 내장 타입·ndarray·중첩 클래스 왕복 변환 pytest
+benchmark_method: []
+anti_patterns: []
+notes:
+  - "성능 기법 없음: 표준 json.JSONEncoder/JSONDecoder 상속, numpy 배열은 리스트로 직렬화(source/jsonconversion/encoder.py) — 큰 배열 체크포인트에는 부적합(추정: 텍스트 직렬화 비용)"

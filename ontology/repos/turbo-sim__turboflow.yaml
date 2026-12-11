@@ -1,0 +1,185 @@
+repo: turbo-sim/turboflow
+url: https://github.com/turbo-sim/turboflow
+commit: cd4b28be47ede0922389490ee755e9b26c9fb964
+analyzed: 2026-12-12
+domains: [propulsion-thermo, math-optimization, aircraft-design]
+relevance: partial
+summary: 축류 터빈 평균선 모델을 방정식 지향(동시 풀이)으로 세워 기울기 기반 근 찾기·최적화로 푸는 파이썬 패키지. 속도는 GPU가 아니라 반복 횟수 줄이기(초기값 재사용, 변수 정규화, 캐시, 다중 풀이기 재시도)에서 나온다.
+speed_claims: []
+techniques:
+  - id: equation-oriented-simultaneous-solve
+    new: true
+    name: 중첩 반복 대신 방정식 전체 동시 풀이
+    category: problem-structure
+    bottlenecks: [iteration-count, wallclock-eval-cost]
+    evidence:
+      - path: paper/paper.md
+        symbol: "sequential vs equation-oriented 비교 문단"
+      - path: turboflow/axial_turbine/performance_analysis.py
+        symbol: compute_single_operation_point
+      - path: turboflow/axial_turbine/choking_criterion.py
+        symbol: evaluate_choking
+    excerpt: |
+      # paper.md: sequential formulation ... multiple nested iterations ...
+      # unreliable convergence and prolonged execution times ...
+      # equation-oriented formulation solves a larger set of equations simultaneously
+    effect: null
+    pitfalls:
+      - 초기값이 나쁘면 큰 연립계가 통째로 실패하므로 초기값 전략(재사용·LHS)이 짝으로 필요
+      - 초크(choking) 조건도 잔차 방정식으로 넣어야 하며 모델마다 독립변수 집합이 달라짐
+    training_use: 시뮬 안의 내부 반복(평형·트림·초크)을 바깥 반복으로 감싸지 말고 잔차로 합쳐 한 번의 뉴턴 계열 풀이로 처리하면 스텝당 함수 평가 수가 준다
+  - id: nearest-solution-warm-start
+    new: true
+    name: 가장 가까운 이미 푼 운전점의 해를 초기값으로
+    category: warm-start-continuation
+    bottlenecks: [iteration-count]
+    evidence:
+      - path: turboflow/axial_turbine/performance_analysis.py
+        symbol: find_closest_operation_point
+      - path: turboflow/axial_turbine/performance_analysis.py
+        symbol: get_operation_point_distance
+    excerpt: |
+      if key == "alpha_in":
+          deviation = np.abs(value_1 - value_2) / 90
+      else:
+          max_val = max(abs(value_1), abs(value_2), delta)
+          deviation = abs(value_1 - value_2) / max_val
+      return np.linalg.norm(deviation_array)
+    effect: null
+    pitfalls:
+      - 거리 계산이 이전 모든 점을 선형 탐색(O(n^2) 누적) — 수천 점 맵이면 KD-tree가 필요(추정)
+      - 각도는 90도로 나누는 등 단위별 정규화가 하드코딩
+    training_use: 연속법처럼 설정 공간을 훑는 배치(트림 테이블, 커리큘럼 초기조건 풀)에서 최근접 해를 초기값으로 쓰면 뉴턴 반복이 크게 준다
+  - id: multi-solver-multi-guess-fallback
+    new: true
+    name: 초기값 여러 개 x 풀이기 여러 개 순차 재시도
+    category: convergence-control
+    bottlenecks: [iteration-count, correctness-risk]
+    evidence:
+      - path: turboflow/axial_turbine/performance_analysis.py
+        symbol: compute_single_operation_point
+    excerpt: |
+      solver_methods = [solver_options["method"]] + [method for method in SOLVER_MAP.keys() if method != solver_options["method"]]
+      for initial_guess in initial_guesses:
+          ...
+          for method in solver_methods:
+              solver = psv.NonlinearSystemSolver(problem, **solver_options, logger = logger)
+              ...
+              if solver.success:
+                  break
+    effect: null
+    pitfalls:
+      - 실패한 시도가 많으면 벽시계 시간이 크게 늘어남(실패 비용이 숨음)
+    training_use: 시뮬 초기화·트림이 가끔 실패할 때 hybr→lm 같은 대체 풀이기와 대체 초기값을 정해진 순서로 돌려 학습 루프가 멈추지 않게 한다
+  - id: lhs-initial-guess-screening
+    new: true
+    name: 라틴 하이퍼큐브 표본 중 잔차가 가장 작은 것을 초기값으로
+    category: warm-start-continuation
+    bottlenecks: [iteration-count, correctness-risk]
+    evidence:
+      - path: turboflow/axial_turbine/performance_analysis.py
+        symbol: get_initial_guess
+      - path: turboflow/axial_turbine/design_optimization.py
+        symbol: init_gradient_based
+    excerpt: |
+      heuristic_inputs = latin_hypercube_sampling(bounds, n_samples)
+      for heuristic_input in heuristic_inputs:
+          ...
+          residual = problem.residual(x0)
+          norm_residuals = np.append(norm_residuals, np.linalg.norm(residual))
+      heuristic_input = heuristic_inputs[np.nanargmin(norm_residuals)]
+    effect: null
+    pitfalls:
+      - 잔차 평가 한 번은 싸지만 표본 수만큼 물성(CoolProp) 호출이 늘어남
+      - 설계 최적화는 같은 LHS를 다중 시작점(multistart)으로 씀
+    training_use: 풀이기 실행 전 잔차 노름만 싸게 평가해 시작점을 고르는 2단계 전략. 시뮬 초기조건·파라미터 추정 시작점 고르기에 그대로 쓸 수 있다
+  - id: decision-variable-scaling
+    new: true
+    name: 기준값으로 미지수 정규화
+    category: problem-structure
+    bottlenecks: [ill-conditioning, iteration-count]
+    evidence:
+      - path: turboflow/axial_turbine/performance_analysis.py
+        symbol: scale_values
+    excerpt: |
+      v0 = np.sqrt(2 * (h0_in - h_isentropic))   # spouting velocity
+      scaled_variables[key] = val / v0 if to_normalized else val * v0
+      (val - s_min) / s_range
+    effect: null
+    pitfalls:
+      - 기준값이 경계조건마다 바뀌므로 운전점마다 다시 계산해야 함
+    training_use: 속도는 분출속도, 엔트로피는 범위로 나누듯 물리 기준값으로 상태·파라미터를 O(1)로 맞추면 유한차분 스텝과 뉴턴 수렴이 안정된다
+  - id: same-input-eval-cache
+    new: true
+    name: 같은 x면 목적·제약·기울기 재계산 생략
+    category: memory-layout
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: turboflow/pysolver_view/optimization.py
+        symbol: OptimizationSolver.fitness
+      - path: turboflow/pysolver_view/optimization.py
+        symbol: OptimizationSolver.gradient
+    excerpt: |
+      if np.array_equal(x, self.cache["x"]):
+          return self.cache["fitness"]
+      ...
+      if np.array_equal(x, self.cache["x_jac"]):
+          return self.cache["gradient"]
+    effect: null
+    pitfalls:
+      - 유한차분 중 호출(called_from_grad)은 캐시를 갱신하지 않게 분리해야 캐시가 깨지지 않음
+    training_use: scipy처럼 목적·제약·기울기를 따로 묻는 최적화기에 모델 한 번 평가 결과를 나눠 주면 평가 횟수가 1/3 수준으로 준다(추정)
+  - id: complex-step-derivative
+    new: true
+    name: 복소수 스텝 미분
+    category: differentiation
+    bottlenecks: [numerical-drift]
+    evidence:
+      - path: turboflow/pysolver_view/numerical_differentiation.py
+        symbol: complex_step_derivative
+    excerpt: |
+      abs_step = np.finfo(float).eps
+      x_step = x.astype(np.complex128)
+      x_step[i] += abs_step[i] * 1j
+      df[:, i] = np.imag(np.atleast_1d(function_handle(x_step))) / abs_step[i]
+    effect: null
+    pitfalls:
+      - 함수 안에 abs·비교·CoolProp 같은 실수 전용 호출이 있으면 쓸 수 없음
+      - 전진차분 기본 스텝 sqrt(eps), 중앙차분 eps^(1/3)로 구분해 둠
+    training_use: 자동미분이 없는 레거시 모델에서 절단오차 없는 기울기를 얻는 방법. 시스템 식별 기울기 검증용
+  - id: smooth-max-min-approximation
+    new: true
+    name: max/min을 매끄러운 근사로 바꿔 기울기 연속
+    category: gradient-based
+    bottlenecks: [iteration-count]
+    evidence:
+      - path: turboflow/math.py
+        symbol: smooth_maximum
+    excerpt: |
+      if method == "logsumexp": return _smooth_max_logsumexp(x, np.abs(alpha), axis=0)
+      elif method == "boltzmann": return _smooth_max_boltzmann(x, np.abs(alpha), axis=0)
+      elif method == "p-norm": return _smooth_max_pnorm(x, np.abs(alpha), axis=0)
+    effect: null
+    pitfalls:
+      - alpha가 작으면 원래 max와 값이 달라짐(정확도-매끄러움 절충)
+    training_use: 보상·제약·물리 모델의 max/min/clip을 미분 가능 시뮬이나 기울기 기반 최적화에 넣을 때 쓴다
+verification:
+  - kind: golden-trajectory
+    path: tests/test_performance_analysis.py
+    desc: OS별(linux/windows) 저장 회귀 데이터와 유효숫자 10자리(DIGIT_TOLERANCE=10)로 비교, generate_regression_data.py로 재생성
+  - kind: golden-trajectory
+    path: tests/test_design_optimization.py
+    desc: 설계 최적화 결과를 OS별 회귀 데이터와 비교
+benchmark_method:
+  - 풀이기마다 grad_count·func_count·func_count_total(유한차분 포함)·norm_residual을 수렴 이력으로 기록하고 time.perf_counter로 경과 시간을 잼 (pysolver_view/optimization.py)
+anti_patterns:
+  - desc: 회귀 기준 데이터를 OS별로 따로 둠 — 플랫폼 간 부동소수점 차이를 허용 오차 대신 데이터 복제로 흡수
+    evidence: tests/regression_data_linux, tests/regression_data_windows
+  - desc: 최근접 운전점 탐색이 전체 이력 선형 탐색
+    evidence: turboflow/axial_turbine/performance_analysis.py find_closest_operation_point
+  - desc: LHS 표본 평가 중 예외를 bare except로 삼켜 실패 원인을 숨김
+    evidence: turboflow/axial_turbine/performance_analysis.py get_initial_guess
+notes:
+  - 물성은 CoolProp AbstractState(HEOS 기본)를 직접 호출. 테이블 백엔드(BICUBIC/TTSE) 사용 흔적은 없음
+  - IPOPT(limited-memory 헤시안)·SNOPT은 pygmo 경유, scipy SLSQP 등도 지원 (optimization_wrappers.py)
+  - 추정: 학습 고속화와 직접 관련은 낮지만, 트림·평형 초기화와 파라미터 추정 루프의 반복 수 줄이기 패턴 모음으로 가치가 있음

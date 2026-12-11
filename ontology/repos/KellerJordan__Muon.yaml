@@ -1,0 +1,112 @@
+repo: KellerJordan/Muon
+url: https://github.com/KellerJordan/Muon
+commit: f98f1cacc0263b04290753e32be8d498c1efc806
+analyzed: 2026-12-12
+domains: [dl-optimizer, llm-training]
+relevance: core
+summary: 은닉층 2D 가중치의 모멘텀 업데이트를 Newton-Schulz 5차 반복(bf16)으로 직교화하는 옵티마이저 Muon의 기준 구현. 나머지(임베딩·헤드·스칼라)는 내부 AdamW, 분산판은 파라미터를 랭크별로 나눠 계산 후 all_gather.
+speed_claims:
+  - quote: "Lowered the record for training to 94% on CIFAR-10 from 3.3 A100-seconds to 2.6 A100-seconds"
+    source: README.md
+    hardware: A100
+    precision: mixed
+    scale: "CIFAR-10 94% 정확도까지"
+    step_definition: "목표 정확도 도달까지 벽시계 학습 시간"
+    value: 2.6
+    unit: A100-seconds
+    normalized: null
+    caveats: ["airbench 전체 레시피와 함께 측정된 값, 옵티마이저 단독 효과 아님"]
+  - quote: "Improved the training speed record for attaining GPT-2 (small) performance by a factor of 1.35x"
+    source: README.md
+    hardware: unknown
+    precision: bf16
+    scale: "124M GPT-2 small, modded-nanogpt 스피드런"
+    step_definition: "목표 검증 손실 도달 시간"
+    value: 1.35
+    unit: x
+    normalized: null
+    caveats: ["외부 트윗 링크 기반 주장"]
+techniques:
+  - id: newton-schulz-orthogonalized-update
+    new: true
+    name: 모멘텀 업데이트를 Newton-Schulz 5차 반복으로 직교화(bf16, SVD 없음)
+    category: optimizer-design
+    bottlenecks: [iteration-count, compute-bound]
+    evidence:
+      - path: muon.py
+        symbol: zeropower_via_newtonschulz5
+    excerpt: |
+      a, b, c = (3.4445, -4.7750,  2.0315)
+      X = G.bfloat16()
+      if G.size(-2) > G.size(-1): X = X.mT
+      X = X / (X.norm(dim=(-2, -1), keepdim=True) + 1e-7)
+      for _ in range(steps):
+          A = X @ X.mT
+          B = b * A + c * A @ A
+          X = a * X + B @ X
+    effect: {claim: "GPT-2 small 스피드런 1.35배, CIFAR-10 94% 3.3→2.6 A100초", source: README.md, conditions: "modded-nanogpt·airbench 레시피 안"}
+    pitfalls:
+      - "계수는 0 근처 기울기를 최대로 키워 반복 5회로 끝내도록 고른 것 — 특이값이 1로 수렴하지 않고 약 0.5~1.5 범위(US'V^T). 정확한 극분해가 필요한 용도엔 부적합"
+      - "넓은 쪽으로 전치해 X@X^T 를 작은 정사각으로 만든다(행>열이면 .mT). 전치를 빠뜨리면 matmul 비용이 커짐"
+      - "Frobenius 노름으로 나눠 스펙트럴 노름 ≤1 보장 — 이 정규화 없으면 bf16 반복이 발산"
+    training_use: 트랜스포머·CNN 은닉 가중치 업데이트에 적용해 같은 손실을 더 적은 스텝으로 도달. 행렬곱 3개×5회라 GEMM 비용만 추가되고 bf16 텐서코어로 돈다.
+  - id: hybrid-optimizer-param-groups
+    new: true
+    name: 파라미터 종류별 옵티마이저 분리(은닉 2D=Muon, 임베딩·헤드·게인·바이어스=AdamW)
+    category: optimizer-design
+    bottlenecks: [sample-efficiency]
+    evidence:
+      - path: muon.py
+        symbol: MuonWithAuxAdam
+    excerpt: |
+      adam_groups = [dict(params=head_params, lr=0.22), dict(params=embed_params, lr=0.6), dict(params=scalar_params, lr=0.04)]
+      muon_group = dict(params=hidden_matrix_params, lr=0.05, momentum=0.95, use_muon=True)
+    effect: null
+    pitfalls:
+      - "첫 conv 필터·임베딩·출력 헤드에 Muon을 쓰면 성능이 떨어진다고 명시 — 반드시 그룹 분리"
+      - "그룹 키를 assert 로 엄격 검사(lr·momentum·weight_decay·use_muon 외 키 금지)"
+    training_use: 옵티마이저 하나로 두 규칙을 돌려 step() 호출을 하나로 유지; 정책·가치망의 은닉층만 Muon, 입출력층은 Adam.
+  - id: round-robin-param-compute-allgather
+    new: true
+    name: 행렬 단위 업데이트 계산을 랭크별 라운드로빈 분담 후 all_gather
+    category: parallelism-data
+    bottlenecks: [compute-bound, communication]
+    evidence:
+      - path: muon.py
+        symbol: Muon.step
+    excerpt: |
+      params = sorted(params, key=lambda x: x.size(), reverse=True)
+      params_pad = params + [torch.empty_like(params[-1])] * (ws - len(params) % ws)
+      for base_i in range(len(params))[::ws]:
+          if base_i + rank < len(params): ... p.add_(update, alpha=-lr)
+          dist.all_gather(params_pad[base_i:base_i + ws], params_pad[base_i + rank])
+    effect: null
+    pitfalls:
+      - "크기순 정렬은 같은 라운드의 all_gather 텐서 크기를 맞추려는 것 — 정렬 없으면 부하 불균형·형상 불일치"
+      - "grad 가 None 이어도 zeros 로 채워 집단통신 순서를 맞춤(건너뛰면 교착)"
+      - "모든 랭크가 이미 같은 평균 기울기를 가진다고 가정(DDP all-reduce 이후)"
+    training_use: 직교화처럼 행렬 전체가 필요한 업데이트를 N GPU 가 1/N 씩 나눠 계산해 옵티마이저 시간을 줄인다.
+  - id: update-rms-shape-scaling
+    new: true
+    name: 업데이트 크기를 행렬 형상(fan_out/fan_in)으로 보정해 학습률을 폭에 무관하게
+    category: optimizer-design
+    bottlenecks: [developer-time]
+    evidence:
+      - path: muon.py
+        symbol: muon_update
+    excerpt: |
+      update = zeropower_via_newtonschulz5(update, steps=ns_steps)
+      update *= max(1, update.size(-2) / update.size(-1))**0.5
+    effect: null
+    pitfalls:
+      - "README: lr 은 '업데이트당 스펙트럴 노름 단위' — AdamW lr 과 숫자 스케일이 다르다(기본 0.02)"
+    training_use: 모델 폭을 키워도 lr 재튜닝을 줄이는 내장 muP식 보정.
+verification: []
+benchmark_method:
+  - "외부 스피드런(modded-nanogpt, cifar10-airbench) 기록 로그로 비교 — 목표 손실/정확도 도달 시간"
+anti_patterns:
+  - desc: "grad None 파라미터를 continue 로 건너뛰면 분산 all_gather 순서가 어긋나 교착 — 코드에 주석 처리된 continue 가 흔적"
+    evidence: muon.py
+notes:
+  - "nesterov 는 grad.lerp_(momentum, beta) 로 기울기 버퍼를 제자리 덮어씀 — 메모리 추가 없음"
+  - "conv 4D 필터는 view(len, -1) 로 2D 로 펴서 처리"

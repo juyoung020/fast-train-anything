@@ -1,0 +1,55 @@
+repo: brendangregg/FlameGraph
+url: https://github.com/brendangregg/FlameGraph
+commit: 41fee1f99f9276008b7cd112fca19dc3ea84ac32
+analyzed: 2026-12-12
+domains: [profiling, visualization, dev-tooling]
+relevance: partial
+summary: 샘플링 프로파일 스택을 "접힌 스택(folded)" 한 줄 형식으로 모아 SVG 플레임 그래프로 그리는 펄 스크립트 모음. perf·bpftrace·DTrace·VTune·Chrome tracing 등 20여 개 수집기 변환기와 전후 비교용 차분 플레임 그래프를 제공.
+speed_claims: []
+techniques:
+  - id: folded-stack-aggregation
+    new: true
+    name: 샘플 스택을 'a;b;c 횟수' 한 줄로 접어 도구 간 공통 형식으로 집계
+    category: diagnose
+    bottlenecks: [algorithmic-complexity, python-overhead]
+    evidence:
+      - path: stackcollapse-perf.pl
+        symbol: main loop (--inline, --kernel, --jit)
+      - path: flamegraph.pl
+        symbol: flow
+    excerpt: |
+      #  swapper;start_kernel;rest_init;cpu_idle;default_idle;native_safe_halt 1
+      --minwidth NUM   # omit smaller functions. In pixels or use "%"
+      --flamechart     # produce a flame chart (sort by time, do not merge stacks)
+    effect: null
+    pitfalls:
+      - 함수 이름을 알파벳순 정렬해 병합하므로 x축은 시간이 아님(시간순은 --flamechart)
+      - 프레임 포인터 없는 빌드는 스택이 끊겨 넓은 [unknown] 생김(--inline은 addr2line으로 인라인 복원)
+    training_use: "py-spy·perf로 학습 프로세스 스택을 접어 '파이썬 오버헤드·데이터로더·커널 런치' 비중을 폭으로 본다"
+  - id: differential-flamegraph
+    new: true
+    name: 전후 두 접힌 스택을 합쳐 증감을 색으로 보이는 차분 플레임 그래프(총 샘플 정규화)
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: difffolded.pl
+        symbol: normalize (-n)
+    excerpt: |
+      # USAGE: ./difffolded.pl [-hns] folded1 folded2 | ./flamegraph.pl > diff2.svg
+      # diff1.svg: widths show the before profile, colored by what WILL happen
+      # diff2.svg: widths show the after profile, colored by what DID happen
+    effect: null
+    pitfalls:
+      - 사라진 스택은 한쪽 폭 기준 그림에서 안 보이므로 양방향(--negate) 둘 다 그려야 함
+      - 샘플 수가 다르면 -n 정규화 필요
+    training_use: 최적화 전후 학습 스텝 프로파일 비교로 어떤 함수가 줄었는지/새로 생겼는지 확인
+verification:
+  - kind: golden-trajectory
+    path: test.sh
+    desc: test/ 의 perf 출력 샘플을 접어 기대 결과(test/results)와 비교
+benchmark_method: []
+anti_patterns:
+  - desc: 플레임 그래프 x축을 시간 흐름으로 읽음(실제는 정렬 병합)
+    evidence: flamegraph.pl
+notes:
+  - 마지막 푸시 2024-10, 형식 표준으로 여전히 널리 사용(speedscope·py-spy 등이 folded 형식 입출력)

@@ -1,0 +1,23 @@
+repo: dustbowlair424/NavCore-Pixhawk
+url: https://github.com/dustbowlair424/NavCore-Pixhawk
+commit: 556f78a40b978cddef4a430d856a2af4eb3fca75
+analyzed: 2026-12-12
+domains: [gnc-autopilot, drone]
+relevance: none
+summary: 라즈베리파이+Pixhawk GPS 없는 INS 항법(9상태 EKF, MAVLink) 파이썬 예제. 성능 기법 없음. README 가 tests/ 안 zip 바이너리 다운로드를 유도하는 의심스러운 저장소.
+speed_claims: []
+techniques: []
+verification:
+  - kind: unit
+    path: tests/test_ins.py
+    desc: EKF 단위 테스트
+benchmark_method:
+  - tests/benchmark_sitl.py — 모의 IMU 로 EKF 실행 시간 측정(time 모듈)
+anti_patterns:
+  - desc: 칼만 이득을 np.linalg.inv(S) 로 직접 역행렬, 공분산 갱신을 (I-KH)P 로 — Joseph 형식이 아니라 수치적 대칭·양정치 손실 위험
+    evidence: src/ekf_core.py update_baro / update_mag
+  - desc: 상태 야코비안 일부를 유한차분(eps)으로 계산
+    evidence: src/ekf_core.py _compute_F
+notes:
+  - README 의 다운로드 링크가 tests/Nav_Pixhawk_Core_1.2.zip(467KB) 를 가리킴 — 소스와 무관한 바이너리 배포 패턴이라 내려받지 않았고 악성 가능성 주의.
+  - relevance none 이유 - 학습·시뮬 가속과 무관한 소규모 EKF 예제.

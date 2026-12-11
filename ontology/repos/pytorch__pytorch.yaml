@@ -1,0 +1,294 @@
+repo: pytorch/pytorch
+url: https://github.com/pytorch/pytorch
+commit: b78a024aa67e23c629197d2981bc4aa0121da583
+analyzed: 2026-12-12
+domains: [ml-framework, ml-compiler, gpu-kernels, cpu-simd]
+relevance: core
+summary: PyTorch 본체 중 torch.compile 경로(Dynamo 바이트코드 캡처 → AOTAutograd → Inductor)를 읽었다. Inductor는 그래프를 루프 IR로 낮춘 뒤 절약 바이트 점수로 융합하고, Triton(GPU)·C++ 벡터화(CPU) 커널을 생성하며, 블록 크기·워프 수를 좌표 하강으로 자동 튜닝하고 CUDA Graph 트리로 실행 오버헤드를 지운다.
+speed_claims: []
+techniques:
+  - id: fusion-by-saved-bytes
+    new: true
+    name: 생산자-소비자·형제 노드 융합을 절약되는 메모리 접근 바이트 점수 순으로 탐욕 결합
+    category: kernel-fusion
+    bottlenecks: [memory-bandwidth, memory-roundtrip, launch-overhead]
+    evidence:
+      - path: torch/_inductor/scheduler.py
+        symbol: Scheduler.fuse_nodes_once / Scheduler.score_fusion_memory
+      - path: torch/_inductor/config.py
+        symbol: max_fusion_size / score_fusion_memory_threshold
+    excerpt: |
+      The first term in our fusion score that estimates number of saved
+      memory operations.
+      1. If nodes share exact memory deps (same buffer + same indexing), return
+         the sum of shared dep sizes (original behavior).
+      2. ... same-buffer reads with different indexing ...
+         High overlap (>50%) suggests good cache locality benefit from fusion
+    effect: null
+    pitfalls:
+      - max_fusion_size=64 노드 상한, 공유 데이터 점수가 score_fusion_memory_threshold(10) 미만이면 형제 융합을 막음 — 무조건 융합은 레지스터 압력·재계산을 늘린다
+      - fusion_prevent_too_many_reads_and_writes 로 융합 뒤 고유 입출력 버퍼 수가 임계를 넘으면 거부(커널 인자·레지스터 폭증 방지)
+    training_use: 보상·관측·정규화 같은 원소별 연산 사슬은 torch.compile 에 맡기면 한 커널로 묶여 HBM 왕복이 줄어든다. 직접 짤 때도 '공유 버퍼 바이트'로 융합 우선순위를 정한다
+  - id: benchmark-gated-fusion
+    new: true
+    name: 융합 후보를 실제로 컴파일·측정해 빨라질 때만 융합(템플릿 에필로그 포함)
+    category: autotuning
+    bottlenecks: [register-pressure, correctness-risk]
+    evidence:
+      - path: torch/_inductor/scheduler.py
+        symbol: Scheduler.speedup_by_fusion
+      - path: torch/_inductor/config.py
+        symbol: benchmark_fusion / benchmark_epilogue_fusion
+    excerpt: |
+      If config.benchmark_fusion is False, always return True.
+      Otherwise, return True if fusion can brings speedup.
+      # A reduction in a Triton template's epilogue is kept only when the
+      # epilogue benchmark shows it beats the template plus a separate
+      # reduction kernel.
+    effect: null
+    pitfalls:
+      - 기본 꺼짐(TORCHINDUCTOR_BENCHMARK_FUSION) — 컴파일 시간이 크게 는다
+      - 원자적 add 에필로그는 config.epilogue_fusion_with_atomic_add 없으면 융합 금지
+    training_use: 정적 모양 학습 루프는 한 번 컴파일 후 오래 쓰므로 max-autotune·benchmark_fusion 의 긴 컴파일을 감수할 가치가 있다
+  - id: epilogue-fusion
+    new: false
+    name: GEMM 템플릿 뒤 원소별 연산을 템플릿 store 단계에 붙여 생성
+    category: kernel-fusion
+    bottlenecks: [memory-roundtrip, memory-bandwidth]
+    evidence:
+      - path: torch/_inductor/kernel/templates/triton_mm.py.jinja
+        symbol: store_output
+      - path: torch/_inductor/config.py
+        symbol: epilogue_fusion
+    excerpt: |
+      # rematerialize rm and rn to save registers
+      rm = pid_m * BLOCK_M + tl.arange(0, BLOCK_M).to(INDEX_DTYPE)
+      rn = pid_n * BLOCK_N + tl.arange(0, BLOCK_N).to(INDEX_DTYPE)
+      mask = (idx_m < M) & (idx_n < N)
+      # inductor generates a suffix
+      {{store_output(("idx_m", "idx_n"), "acc", "mask", val_shape=("BLOCK_M", "BLOCK_N"))}}
+    effect: null
+    pitfalls:
+      - 에필로그 앞에서 인덱스(rm, rn)를 재계산해 누산기 루프 동안 레지스터를 비운다 — 에필로그가 길면 다시 스필 위험
+    training_use: 정책망 Linear+활성화+잔차를 한 GEMM 커널로 — max-autotune 모드에서 Triton 템플릿이 선택될 때 자동
+  - id: tile-swizzle-grouped-ordering
+    new: false
+    name: GEMM 프로그램 id를 GROUP_M 행 묶음 순서로 재배열해 L2 재사용 증가
+    category: cache-blocking
+    bottlenecks: [memory-bandwidth, cache-miss]
+    evidence:
+      - path: torch/_inductor/kernel/templates/triton_mm.py.jinja
+        symbol: re-order program ID for better L2 performance
+    excerpt: |
+      width = GROUP_M * grid_n
+      group_id = pid // width
+      group_size = min(grid_m - group_id * GROUP_M, GROUP_M)
+      pid_m = group_id * GROUP_M + (pid % group_size)
+      pid_n = (pid % width) // (group_size)
+    effect: null
+    pitfalls:
+      - tl.max_contiguous/tl.multiple_of 힌트는 스트라이드가 연속일 때만 붙임(틀리면 잘못된 벡터 로드)
+    training_use: 큰 배치 정책·가치망 GEMM을 직접 Triton으로 짤 때 기본으로 넣는다
+  - id: persistent-reduction
+    new: true
+    name: 짧은 축소는 한 블록이 축소 축 전체를 레지스터에 올려 루프 없이 한 번에(다중 변형 런타임 선택)
+    category: kernel-structure
+    bottlenecks: [memory-roundtrip, launch-overhead]
+    evidence:
+      - path: torch/_inductor/config.py
+        symbol: triton.persistent_reductions / triton.multi_kernel
+      - path: torch/_inductor/codegen/multi_kernel.py
+        symbol: MultiKernel.benchmark_sub_kernels
+    excerpt: |
+      # use alternate codegen for smaller reductions
+      persistent_reductions = (
+          os.environ.get("TORCHINDUCTOR_PERSISTENT_REDUCTIONS", "1") == "1")
+      # 1/True: enable, use tuning to pick between different subkernels
+      # 2: enable, force using persistent reduction (for debugging)
+    effect: null
+    pitfalls:
+      - 축소 길이가 크면 레지스터 스필 — multi_kernel 로 persistent/루프형 둘 다 만들어 실측 선택
+    training_use: LayerNorm·softmax·관측 정규화처럼 행 길이가 수백~수천인 축소는 행 하나를 한 블록 레지스터에 올린다
+  - id: split-reduction-two-stage
+    new: true
+    name: 출력이 적은 긴 축소를 두 단계(부분합 → 최종합)로 쪼개 SM을 채움
+    category: kernel-structure
+    bottlenecks: [low-occupancy, load-imbalance]
+    evidence:
+      - path: torch/_inductor/config.py
+        symbol: split_reductions / triton.cooperative_reductions / split_reductions_as_grid
+    excerpt: |
+      split_reductions = os.getenv("TORCHINDUCTOR_SPLIT_REDUCTIONS", "1") == "1"
+      # For small output size reductions uses cross thread-block synchronization to gain more parallelism
+      cooperative_reductions = (...)
+    effect: null
+    pitfalls:
+      - 축소 순서가 바뀌어 결과가 비트 단위로 달라진다(분산·기울기 노름 재현성)
+      - half/bf16 분산은 크기에 따라 two-step 과 Welford 를 나눠 씀(use_two_step_variance_threshold 32768) — 학습 기울기가 누산 순서에 민감
+    training_use: 전체 배치 손실 합·기울기 노름처럼 출력 1개 축소는 2단계 또는 협력 축소로
+  - id: coordinate-descent-autotune
+    new: true
+    name: 휴리스틱 최선 설정에서 출발해 블록 크기·워프·단계를 한 축씩 이웃값으로 바꿔 0.1% 이상 빨라질 때만 이동
+    category: autotuning
+    bottlenecks: [developer-time, low-occupancy]
+    evidence:
+      - path: torch/_inductor/runtime/coordinate_descent_tuner.py
+        symbol: CoordescTuner.get_neighbour_values / has_improvement
+      - path: torch/_inductor/runtime/triton_heuristics.py
+        symbol: CachingAutotuner.coordinate_descent_tuning
+    excerpt: |
+      def has_improvement(baseline, test):
+          threshold = 0.001  # 0.1%
+          factor = (1 - threshold) if baseline >= 0 else (1 + threshold)
+    effect: null
+    pitfalls:
+      - 지역 최적에 갇힘 — search_radius 로 넓힘
+      - 동률이 개선으로 계산되면 캐시된 설정 사이를 무한 순환(음수 baseline 처리 주석)
+    training_use: 직접 짠 커널 튜닝 시 전수 격자 대신 휴리스틱 시작점 + 좌표 하강으로 측정 횟수를 줄인다
+  - id: reduction-launch-heuristics
+    new: true
+    name: 축소 블록·워프 수를 크기 힌트에서 계산(스레드당 최소 8원소, r>8192면 최대 32워프)
+    category: registers-occupancy
+    bottlenecks: [low-occupancy, register-pressure]
+    evidence:
+      - path: torch/_inductor/runtime/triton_heuristics.py
+        symbol: triton_config_reduction / _num_warps
+    excerpt: |
+      if reduction_hint == ReductionHint.INNER:
+          # r is contiguous, ensure at least 8 elements per thread
+          num_warps = r // 128
+      else:
+          num_warps = total_numel() // 128
+      max_num_warps = 16 if r <= 8192 else 32
+    effect: null
+    pitfalls:
+      - register_intensive 커널은 워프 상한을 절반으로
+    training_use: 직접 짠 축소 커널의 시작 설정 공식으로 그대로 쓴다
+  - id: pad-strides-to-alignment
+    new: true
+    name: 텐서 스트라이드·matmul 차원을 128바이트·텐서코어 배수로 패딩
+    category: memory-layout
+    bottlenecks: [uncoalesced-access, tensor-core-underuse]
+    evidence:
+      - path: torch/_inductor/config.py
+        symbol: shape_padding / comprehensive_padding / padding_alignment_bytes
+    excerpt: |
+      # Pad input tensors of matmul/bmm/addmm to leverage Tensor Cores in NVIDIA GPUs
+      shape_padding = os.environ.get("TORCHINDUCTOR_SHAPE_PADDING", "1") == "1"
+      # CUDA max memory transaction size is 128 bytes for a warp.
+      padding_alignment_bytes = 128
+    effect: null
+    pitfalls:
+      - CPU 에서는 기본 꺼짐(disable_padding_cpu) — 캐시 용량만 낭비
+    training_use: 관측 차원·은닉 폭을 8/16/64 배수로 맞추면 패딩 복사 없이 텐서코어 경로를 탄다
+  - id: cuda-graph-capture
+    new: false
+    name: CUDA Graph 트리 — 그래프 여러 개가 메모리 풀 하나를 공유, 그래프 브레이크 사이에도 재생
+    category: launch-sync
+    bottlenecks: [launch-overhead, python-overhead]
+    evidence:
+      - path: torch/_inductor/cudagraph_trees.py
+        symbol: module docstring / CUDAGraphTreeManager
+    excerpt: |
+      we support efficient execution of both A, B and A, B', using only max(mem(A, B), mem(A, B')).
+      ... we track if any outputs of graph A are still live by the time graph B is run,
+      and make sure graph B doesn't clobber there memory when reusing the CUDA graphs pool.
+    effect: null
+    pitfalls:
+      - 재생 중엔 CPU 쪽 할당기 상태가 갱신되지 않음 — 새 그래프 녹화 전 풀 상태 체크포인트 복원 필요
+      - 그래프 출력 텐서를 다음 반복까지 붙잡으면 덮어쓰기 — clone 하거나 mark_step 필요
+    training_use: mode="reduce-overhead" 로 작은 정책망 추론·환경 스텝의 커널 발사 오버헤드를 지운다
+  - id: static-then-dynamic-recompile
+    new: true
+    name: 처음엔 모든 모양을 정적으로 컴파일, 가드 실패로 흔들린 차원만 동적으로 표시해 한 번 재컴파일
+    category: jit-compilation
+    bottlenecks: [recompilation]
+    evidence:
+      - path: torch/_dynamo/config.py
+        symbol: automatic_dynamic_shapes / assume_static_by_default / recompile_limit
+    excerpt: |
+      # With this flag enabled, we always compile a frame as fully static for the first time, and, if we fail
+      # any guards due to wobbles in shape, we recompile with *all* the wobbled shapes as being marked dynamic.
+      recompile_limit = 8
+      accumulated_recompile_limit = 256
+    effect: null
+    pitfalls:
+      - recompile_limit(8) 초과 시 조용히 eager 로 떨어짐 — fail_on_recompile_limit_hit 로 잡는다
+      - .item() 은 capture_scalar_outputs 없으면 그래프 브레이크
+    training_use: 마지막 미니배치 크기·가변 에피소드 길이는 처음부터 mark_dynamic 하거나 패딩해 재컴파일 폭주를 막는다
+  - id: comm-compute-reorder
+    new: true
+    name: 컴파일러 스케줄러가 집합통신을 앞당기고 wait 를 늦춰 독립 계산과 겹침(최대 메모리 증가 시 중단)
+    category: communication-overlap
+    bottlenecks: [communication, memory-capacity]
+    evidence:
+      - path: torch/_inductor/comms.py
+        symbol: reorder_compute_for_overlap / reorder_communication_preserving_peak_memory / sink_waits / raise_comms
+    excerpt: |
+      Step 1: Given that we've currently scheduled comm N, we now schedule all compute nodes
+          that are required for comm N + 1 but do not depend on comm N, to run at the same time with comm N.
+      ... Stops moving a particular op if it reaches a point that would have increased the peak memory footprint.
+    effect: null
+    pitfalls:
+      - 기본 꺼짐(reorder_for_compute_comm_overlap=False), 랭크마다 실행시간 추정이 다르면 순서가 달라져 교착 — align_runtime_estimations_across_all_distributed_ranks
+    training_use: FSDP/DDP 학습에서 all-gather·reduce-scatter 를 계산 뒤로 숨긴다
+  - id: liveness-buffer-reuse
+    new: true
+    name: 버퍼 생존 구간 분석으로 죽은 중간 버퍼를 같은 크기 새 버퍼에 재사용, 가능하면 제자리 연산
+    category: memory-saving
+    bottlenecks: [memory-capacity, memory-bandwidth]
+    evidence:
+      - path: torch/_inductor/codegen/memory_planning.py
+        symbol: LiveRange / MemoryPlanner
+      - path: torch/_inductor/config.py
+        symbol: allow_buffer_reuse / inplace_buffers / memory_planning
+    excerpt: |
+      class LiveRange:
+          A range where a given tensor is live.  Begin and end are both counters
+          representing points in the program of grouped memory operations.
+    effect: null
+    pitfalls:
+      - 전역 풀 계획(memory_planning)은 기본 꺼짐 — 동적 모양에서 크기 식이 복잡해짐
+    training_use: 롤아웃 버퍼·중간 활성값을 사전 계획된 풀에 두면 할당기 호출과 단편화가 사라진다
+  - id: register-blocked-microkernel
+    new: false
+    name: CPU GEMM 마이크로커널 — A 원소 브로드캐스트 × B 벡터, ROWS×COLS 벡터 누산기(AVX2/AVX512/AMX/VNNI 템플릿)
+    category: simd-intrinsics
+    bottlenecks: [compute-bound, cache-miss]
+    evidence:
+      - path: torch/_inductor/codegen/cpp_micro_gemm.py
+        symbol: CppMicroGemmFP32Vec / CppMicroGemmAMX / CppMicroGemmAVX512VNNI
+    excerpt: |
+      constexpr auto VLEN = Vectorized::size();
+      constexpr auto ROWS = BLOCK_M;
+      constexpr auto COLS = BLOCK_N / VLEN;
+      Vectorized va;
+      at::vec::VectorizedN<{{compute_t}}, COLS> vb;
+      at::vec::VectorizedN<{{compute_t}}, ROWS*COLS> vc;
+      _mm_prefetch(B + (k + {{block_k}}) * ldb + col * VLEN, _MM_HINT_T0);
+    effect: null
+    pitfalls:
+      - AVX2 레지스터 블록 후보 (4,24),(4,16),(8,8) — 16개 ymm 안에 누산기+B+A가 들어가야 함
+      - AMX는 N%block_n==0, K%2==0 강제(VNNI 패킹)
+    training_use: CPU 롤아웃 워커의 작은 MLP 추론을 max-autotune CPU 템플릿으로 컴파일하거나 같은 레지스터 블록 규칙으로 직접 작성
+verification:
+  - kind: unit
+    path: test/inductor/
+    desc: Inductor 생성 커널을 eager 결과와 대조하는 대규모 테스트 묶음
+  - kind: other
+    path: torch/_inductor/compiler_bisector.py
+    desc: 컴파일 결과가 틀릴 때 어떤 패스·융합이 원인인지 이분 탐색으로 찾는 도구
+  - kind: fuzzing
+    path: torch/_inductor/fuzzer.py
+    desc: Inductor 설정 조합을 퍼징해 오류 조합 탐색
+benchmark_method:
+  - 자동 튜닝은 캐시 키(소스 해시+크기 힌트)로 결과를 디스크·원격 캐시에 저장해 재측정 생략(lookup_autotune_config, remote_cache.py)
+  - 좌표 하강은 0.1% 이상 개선만 채택해 측정 잡음으로 흔들리지 않게 함
+anti_patterns:
+  - desc: 재컴파일 한도(recompile_limit=8) 초과 후 조용히 eager 로 떨어져 '컴파일했는데 느림' — 로그(TORCH_LOGS=recompiles)로 확인해야 함
+    evidence: torch/_dynamo/config.py
+  - desc: 동률을 개선으로 판정하면 자동 튜너가 설정 사이를 순환
+    evidence: torch/_inductor/runtime/coordinate_descent_tuner.py
+notes:
+  - 저장소 전체가 아니라 torch/_inductor·torch/_dynamo 핫패스만 읽었다
+  - 추정 - 학습 코드에선 mode="max-autotune" 이 GEMM 템플릿·에필로그 융합·CUDA Graph 를 함께 켜는 가장 짧은 경로

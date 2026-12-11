@@ -1,0 +1,88 @@
+repo: dynamicslab/pysindy
+url: https://github.com/dynamicslab/pysindy
+commit: c4421fcec275c8f4cc5c1e93bebb961b212067ae
+analyzed: 2026-12-12
+domains: [system-identification, symbolic-regression, sciml-pinn]
+relevance: partial
+summary: SINDy(희소 비선형 동역학 식별) 파이썬 구현. 순차 임계 최소제곱(STLSQ)·SR3·MIOSR·FROLS 등 희소 회귀, 약형식(weak) 적분으로 미분 잡음 회피, 앙상블/배깅, 열 정규화·비편향 재적합을 제공.
+speed_claims: []
+techniques:
+  - id: sequential-thresholded-least-squares
+    new: true
+    name: 릿지 회귀 → 작은 계수 0 → 남은 열만 재회귀, 지지집합이 안 바뀌면 종료
+    category: algo-selection
+    bottlenecks: [algorithmic-complexity, iteration-count]
+    evidence:
+      - path: pysindy/optimizers/stlsq.py
+        symbol: "STLSQ._regress / STLSQ._no_change"
+    excerpt: |
+      coef = ridge_regression(x, y, self.alpha, **kw)
+      ...
+      return all(bool(i) == bool(j) for i, j in zip(this_coef, last_coef))
+    effect: null
+    pitfalls:
+      - "LinAlgWarning 이 나면 alpha 를 2배씩 키우는 자동 정칙화(조용히 모델이 바뀜)"
+      - "임계값은 열 스케일에 민감 - normalize_columns 권장"
+    training_use: 학습 중 동역학 모델을 희소 기호식으로 식별하면 대리 환경 스텝이 몇 개 항 계산으로 끝난다.
+  - id: unbias-refit
+    new: true
+    name: 지지집합 확정 후 비정칙화 최소제곱으로 계수 편향 제거
+    category: convergence-control
+    bottlenecks: [numerical-drift]
+    evidence:
+      - path: pysindy/optimizers/base.py
+        symbol: BaseOptimizer._unbias
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 정칙화로 선택한 뒤 재적합해 예측 정확도를 회복한다(선택과 추정 분리).
+  - id: weak-form-integration-by-parts
+    new: true
+    name: 시험함수 적분+부분적분으로 미분을 시험함수에 옮겨 잡음 데이터 미분 회피
+    category: problem-structure
+    bottlenecks: [numerical-drift, sample-efficiency]
+    evidence:
+      - path: pysindy/_weak.py
+        symbol: "_derivative_weights / SemiTerm"
+    excerpt: |
+      Libraries are flattened via distributive property, then integrated by parts
+      to move derivatives onto test function.
+    effect: null
+    pitfalls:
+      - "부분영역(subdomain) 선택이 결과에 영향(_make_domains)"
+    training_use: 실측 잡음 궤적에서 동역학을 식별할 때 수치미분 대신 약형식 회귀로 강건하게 만든다.
+  - id: bagging-ensemble-sparse-regression
+    new: true
+    name: 데이터 배깅·라이브러리 앙상블로 희소 모델 강건화
+    category: verification
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: pysindy/optimizers/base.py
+        symbol: EnsembleOptimizer
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "앙상블 수만큼 회귀 비용 증가"
+    training_use: 식별된 항의 포함 확률로 불확실성을 보고 대리모델 신뢰도를 판단한다.
+  - id: miqp-warm-start
+    new: true
+    name: 혼합정수 최적 부분집합 선택(MIOSR)을 이전 계수로 웜스타트
+    category: warm-start-continuation
+    bottlenecks: [iteration-count]
+    evidence:
+      - path: pysindy/optimizers/miosr.py
+        symbol: "MIOSR._make_model(warm_start)"
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "gurobipy 상용 솔버 필요, 시간 제한으로 최적성 증명 중단 가능"
+    training_use: 희소도 k 를 바꿔 가며 반복 풀이 시 이전 해로 분기한정 탐색을 줄인다.
+verification:
+  - kind: unit
+    path: test
+    desc: pytest 로 알려진 ODE(로렌츠 등) 계수 복원 시험
+benchmark_method: []
+anti_patterns:
+  - desc: 수치 경고 발생 시 정칙화 alpha 를 암묵적으로 2배 증가
+    evidence: pysindy/optimizers/stlsq.py
+notes: []

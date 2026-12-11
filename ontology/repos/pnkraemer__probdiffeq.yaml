@@ -1,0 +1,131 @@
+repo: pnkraemer/probdiffeq
+url: https://github.com/pnkraemer/probdiffeq
+commit: 95113e29514a430c53dbb4c7dd66633b1fcaef66
+analyzed: 2026-12-12
+domains: [ode-dae, sciml-pinn, surrogate-uq]
+relevance: partial
+summary: JAX 기반 확률적(가우스 필터링·스무딩) ODE 솔버. 제곱근(QR) 공분산 연산, isotropic/blockdiag/matfree 상태공간 분해로 고차원 비용을 줄이고, while_loop 거절 루프 + scan 저장점 구조. 벤치마크는 work-precision 방식.
+speed_claims: []
+techniques:
+  - id: kronecker-ssm-factorisation
+    new: true
+    name: 상태공간 공분산을 isotropic(스칼라×공유 행렬)·blockdiag(차원별 블록 vmap)·matfree 로 분해
+    category: problem-structure
+    bottlenecks: [algorithmic-complexity, memory-capacity]
+    evidence:
+      - path: probdiffeq/_probdiffeq/ssm_impl_isotropic.py
+        symbol: IsotropicLatentCond
+      - path: probdiffeq/_probdiffeq/ssm_impl_blockdiag.py
+        symbol: BlockDiagLatentCond (func.vmap(revert_conditional))
+      - path: probdiffeq/_probdiffeq/ssm_impl_matfree.py
+        symbol: state_space_model_matfree
+    excerpt: |
+      revert_vmap = func.vmap(revert_conditional)
+      cholesky = func.vmap(cholesky_util.sum_of_sqrtm_factors)(R_stack)
+    effect: null
+    pitfalls:
+      - isotropic 은 모든 ODE 차원에 같은 사전분포 가정(TS0 등 일부 선형화와만 호환)
+    training_use: d 차원 상태의 (d·ν)² 공분산 대신 ν² 하나 또는 d 개의 ν² 블록만 다뤄 고차원 신경 ODE·필터의 비용을 O(d³) 에서 O(d) 수준으로
+  - id: square-root-qr-covariance
+    new: true
+    name: 공분산을 직접 더하지 않고 제곱근 인자 QR 로 합·조건부 역전(수치 안정)
+    category: precision
+    bottlenecks: [numerical-drift, ill-conditioning]
+    evidence:
+      - path: probdiffeq/util/cholesky_util.py
+        symbol: revert_conditional / sum_of_sqrtm_factors
+    excerpt: |
+      def revert_conditional(R_X_F, R_X, R_YX, *, solve_triu):
+          # (R_Y, (R_{X|Y}, G)) = Phi(R_X, R_XF, R_{Y|X})
+    effect: null
+    pitfalls:
+      - 모듈 내부는 오른쪽 제곱근(A=RᵀR), 나머지 패키지는 왼쪽(A=LLᵀ) — 혼용 주의(모듈 경고문)
+    training_use: 칼만 필터·불확실성 전파를 FP32 로 돌려야 할 때 공분산 대신 제곱근 인자를 전파해 양정치성 손실 방지
+  - id: adaptive-loop-scan-saveat
+    new: true
+    name: 저장점 축은 scan, 각 구간은 while_loop 거절 루프 + 보간으로 저장점에 정확히 맞춤
+    category: jit-compilation
+    bottlenecks: [python-overhead, recompilation]
+    evidence:
+      - path: probdiffeq/_ivpsolve/solvers_via_adaptive_steps.py
+        symbol: solve_adaptive_save_at (advance, cond_fun, body_fun, flow.scan)
+    excerpt: |
+      advanced = while_loop(cond_fun, body_fun, init)
+      (_solution, state), solution = flow.scan(advance, ..., xs)
+    effect: null
+    pitfalls:
+      - while_loop 를 인자로 받아 equinox while_loop(역방향 미분 가능판)로 교체 가능하게 함(examples/D0_equinox_while_loop.py)
+    training_use: 적응형 적분을 jit 안에 넣을 때 출력 격자는 고정 길이 scan 으로 두고 내부 스텝 수만 가변으로
+  - id: pi-stepsize-controller
+    new: true
+    name: 시간 클리핑 PI 스텝 크기 제어기(safety 0.95, factor 0.2~10, 지수 0.3/0.4)
+    category: convergence-control
+    bottlenecks: [iteration-count]
+    evidence:
+      - path: probdiffeq/_ivpsolve/controllers.py
+        symbol: ProportionalIntegral
+    excerpt: |
+      gain_integral = error_power**self.exponent_integral
+      gain_proportional = (error_power / error_norm_inv_prev) ** self.exponent_proportional
+    effect: null
+    pitfalls: []
+    training_use: 적응형 시뮬 사용 시 I 제어기보다 거절 횟수가 적은 PI 제어기 채택
+  - id: matched-accuracy-benchmark
+    new: false
+    name: work-precision 다이어그램(허용오차 스윕 → 실행시간 대 오차), 참조해는 SciPy LSODA
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: probdiffeq/util/benchmark_util.py
+        symbol: workprec / WorkPrec
+      - path: benchmarks/A4_work-precision-linear-high-dimensional.py
+        symbol: solver_scipy(method="LSODA") 참조, Diffrax Tsit5·SciPy RK45 비교
+    excerpt: |
+      precision = target_fun(arg)
+      precision = tree.tree_map(lambda x: x.block_until_ready(), precision)
+      work_first_run = np.asarray(timing.perf_counter() - t0)
+    effect: null
+    pitfalls: []
+    training_use: 시뮬 가속을 비교할 때 같은 정확도에서의 시간으로 비교
+  - id: measure-warmup-batch-sync
+    new: false
+    name: 첫 실행(컴파일 포함)과 반복 실행을 분리 기록, block_until_ready, 총 시간 상한
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: probdiffeq/util/benchmark_util.py
+        symbol: workprec (work_first_run, num_timing_calls, time_max_sec)
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: jit 기반 학습 스텝 측정 시 컴파일 시간 분리 + 비동기 디스패치 동기화
+  - id: report-health-with-speed
+    new: false
+    name: 벤치마크마다 결과 유한성 검사(jax_debug_nans 가 jit 반복 호출을 안 보므로 명시 검사)
+    category: measurement
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: probdiffeq/util/benchmark_util.py
+        symbol: assert_finite
+    excerpt: |
+      # This check is explicit because 'jax_debug_nans' does not
+      # inspect repeated calls of a jitted function.
+    effect: null
+    pitfalls: []
+    training_use: 빠른 설정이 NaN 을 내면 속도 기록을 무효화
+verification:
+  - kind: convergence-order
+    path: benchmarks/D0_convergence-rates-lotka-volterra.py
+    desc: 수렴 차수 측정
+  - kind: reference-parity
+    path: benchmarks/A0_work-precision-lotka-volterra.py
+    desc: SciPy/Diffrax 고정밀 참조해 대비 RMSE
+  - kind: unit
+    path: .github/workflows/ci.yaml
+    desc: pytest CI
+benchmark_method:
+  - util/benchmark_util.py workprec - 인자(허용오차) 목록마다 첫 실행·반복 실행 시간과 정밀도 기록, time_max_sec 초과 시 중단
+anti_patterns: []
+notes:
+  - 처리량 수치 발표 없음. 목적은 불확실성 정량화
+  - Taylor 계수 초기화(jet_expansion_algorithms.py)는 자동미분 기반 고차 초기화 — C0~C2 벤치마크로 비교

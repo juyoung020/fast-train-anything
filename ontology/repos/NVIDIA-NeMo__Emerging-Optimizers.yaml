@@ -1,0 +1,172 @@
+repo: NVIDIA-NeMo/Emerging-Optimizers
+url: https://github.com/NVIDIA-NeMo/Emerging-Optimizers
+commit: 4679f85cc89645dccaf207254df7200b24d2c342
+analyzed: 2026-12-12
+domains: [dl-optimizer, gpu-kernels, distributed-training, llm-training]
+relevance: core
+summary: NVIDIA NeMo의 차세대 옵티마이저 연구 라이브러리(Muon 변종·Shampoo·SOAP·PSGD·리만 옵티마이저). TMA 디스크립터+워프 특수화 Triton SYRK 커널, 계수 세트 레지스트리(quintic·Polar Express·CANS 등), 텐서 병렬 Newton-Schulz, SOAP 고유기저를 QR 거듭제곱 1회로 갱신, TF32 정밀도 함정 문서화. Megatron Core 에 통합됨.
+speed_claims: []
+techniques:
+  - id: symmetric-gram-half-compute
+    new: true
+    name: SYRK(A·Aᵀ) 커널 — 대각선 위 타일은 즉시 return, 아래 타일 결과를 전치해 위에도 저장
+    category: tensor-cores
+    bottlenecks: [compute-bound]
+    evidence:
+      - path: emerging_optimizers/triton_kernels/syrk.py
+        symbol: syrk_kernel_bf16
+    excerpt: |
+      IS_ABOVE_DIAG = pid_m * TILE_M + TILE_M <= pid_n * TILE_N
+      if IS_ABOVE_DIAG: return
+      for k in tl.range(num_tiles_k, warp_specialize=WARP_SPECIALIZE):
+          x = a_desc.load([offs_row, offs_k]); y = a_t_desc.load([offs_col, offs_k])
+          acc = tl.dot(x, y.T, acc=acc)
+      d_desc.store([offs_row, offs_col], d)
+      if not SKIP_UPPER_TRIANGLE: d_t_desc.store([offs_col, offs_row], d.T)
+    effect: null
+    pitfalls:
+      - "TMA 는 16바이트 정렬 필요 — 행·열이 8의 배수(bf16)가 아니면 SYRK 를 건너뛰고 일반 GEMM 으로(로그 [SYRK-SKIP])"
+      - "beta≠0 이면 C 도 대칭이어야 한다(가정)"
+      - "absl 테스트 모드에선 autotune 설정을 1개로 줄여 테스트 시간 단축"
+    training_use: Newton-Schulz·Shampoo 크로네커 인자(GGᵀ) 누적의 GEMM 절반 절약.
+  - id: tma-descriptor-warp-specialized-loop
+    new: true
+    name: Triton TensorDescriptor(TMA) 로드/스토어 + warp_specialize K 루프 + 설정 사전 가지치기
+    category: async-pipelining
+    bottlenecks: [memory-bandwidth, tensor-core-underuse]
+    evidence:
+      - path: emerging_optimizers/triton_kernels/syrk.py
+        symbol: matmul_tma_set_block_size_hook
+      - path: emerging_optimizers/triton_kernels/syrk.py
+        symbol: prune_invalid_configs
+    excerpt: |
+      for tm in (64, 128, 256) for tn in (64, 128, 256) for tk in (64, 128, 256)
+      for gm in (2, 4, 8) for nw in (4, 8) for ns in (2, 3, 4)
+      nargs["a_desc"].block_shape = [TILE_K, TILE_M] if TRANS else [TILE_M, TILE_K]
+    effect: null
+    pitfalls:
+      - "디스크립터 block_shape 는 autotune pre_hook 에서 타일 크기에 맞춰 설정해야 함"
+      - "tl.assume(pid_m >= 0) 같은 컴파일러 힌트로 인덱스 계산 단순화"
+    training_use: Hopper 이상에서 Triton 커널이 TMA 비동기 복사와 생산자/소비자 워프 분리를 쓰도록 해 메모리 대기를 숨긴다.
+  - id: polar-express-per-iteration-coefficients
+    new: true
+    name: Newton-Schulz 계수 세트 레지스트리(quintic, polar_express, cans, aol, deepseekv4)와 반복 모드(cycle·repeat_last)
+    category: convergence-control
+    bottlenecks: [iteration-count]
+    evidence:
+      - path: emerging_optimizers/orthogonalized_optimizers/muon_utils.py
+        symbol: get_coefficient_iterator
+      - path: emerging_optimizers/orthogonalized_optimizers/muon_utils.py
+        symbol: _COEFFICIENT_SETS
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "PolarExpress 의 1.01^차수 나눗셈을 계수에 이미 포함 — 다시 나누지 말 것"
+      - "cubic5 는 고정 5단 — steps 가 다르면 오류"
+    training_use: 직교화 품질/반복 수 균형을 계수 선택만으로 실험.
+  - id: tensor-parallel-newton-schulz
+    new: true
+    name: 텐서 병렬로 쪼갠 행렬의 직교화 — 분산 Frobenius 노름 all_reduce, duplicated/distributed 모드
+    category: parallelism-model
+    bottlenecks: [communication, compute-bound]
+    evidence:
+      - path: emerging_optimizers/orthogonalized_optimizers/muon_utils.py
+        symbol: newton_schulz_tp
+      - path: emerging_optimizers/orthogonalized_optimizers/muon_utils.py
+        symbol: distributed_normalize_p2
+    excerpt: |
+      x_sq = x.double() if normalize_in_double else x
+      x_sq_sum = (x_sq * x_sq).sum()
+      torch.distributed.all_reduce(x_sq_sum, op=ReduceOp.SUM, group=group)
+    effect: null
+    pitfalls:
+      - "distributed 모드는 작은 차원(직교화 차원)으로 샤딩돼야 함 — 긴 차원으로 쪼개면 계산 낭비"
+      - "작은 노름 입력은 fp32 제곱합이 언더플로 → normalize_in_double"
+    training_use: TP 로 쪼갠 QKV·MLP 가중치에 Muon 적용(Megatron Core 통합).
+  - id: matmul-precision-scoped
+    new: true
+    name: 연산별 fp32 matmul 정밀도 범위 지정 — 고유값 민감 연산은 highest, 누적은 high(TF32), NS 는 bf16
+    category: precision
+    bottlenecks: [numerical-drift, tensor-core-underuse]
+    evidence:
+      - path: emerging_optimizers/utils/eig.py
+        symbol: orthogonal_iteration
+      - path: emerging_optimizers/shampoo/soap_v3.py
+        symbol: step
+      - path: docs/primer/gradient_spike/tf32-eigval-precision-loss.md
+        symbol: "TF32 Q^T L Q precision loss"
+    excerpt: |
+      with utils.fp32_matmul_precision("highest"):
+          eigvals = conjugate(kronecker_factor, Q, diag=True)
+    effect: null
+    pitfalls:
+      - "7자릿수 동적 범위 스펙트럼에서 TF32 로 diag(QᵀLQ) 를 구하면 작은 고유값이 망가짐 — SOAP 기울기 스파이크 원인으로 문서화"
+      - "precision='medium' 이면 PyTorch 에 fp32 I/O·bf16 연산 커널이 없어 명시적으로 bf16 변환 후 되돌림"
+    training_use: 2차 옵티마이저·공분산 계산은 정밀도 민감 부분만 fp32 highest, 나머지는 텐서코어 정밀도로.
+  - id: warm-started-eigenbasis-power-iteration
+    new: true
+    name: 매 스텝 eigh 대신 이전 고유기저에서 거듭제곱 1회+QR 로 갱신(SOAP)
+    category: linear-algebra
+    bottlenecks: [algorithmic-complexity, compute-bound]
+    evidence:
+      - path: emerging_optimizers/utils/eig.py
+        symbol: orthogonal_iteration
+      - path: emerging_optimizers/shampoo/soap_v3.py
+        symbol: step
+    excerpt: |
+      for _ in range(power_iter_steps):
+          Q = kronecker_factor @ Q
+          Q = torch.linalg.qr(Q).Q
+      eigvals = conjugate(kronecker_factor, Q, diag=True)   # diag(QᵀAQ) 만 계산
+    effect: null
+    pitfalls:
+      - "첫 스텝만 eigh 로 시드(init_step), 이후 power_iter_steps=1"
+      - "conjugate(diag=True) 는 (QᵀA * Qᵀ).sum(-1) 로 전체 QᵀAQ 행렬곱 하나를 생략"
+    training_use: Shampoo/SOAP 전처리 비용을 O(n³) eigh 에서 matmul+QR 로 낮춰 매 스텝 갱신 가능하게.
+  - id: eigh-fp64-fallback
+    new: true
+    name: eigh 실패 시에만 fp64 로 재시도
+    category: precision
+    bottlenecks: [numerical-drift, fp64-throughput]
+    evidence:
+      - path: emerging_optimizers/utils/eig.py
+        symbol: eigh_with_fallback
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "bf16 학습 체크포인트 재개 시 fp32 옵티마이저 상태가 파라미터 dtype(bf16)으로 캐스팅되는 문제 — preserve_state_dtype_on_load (README)"
+    training_use: 평소엔 fp32 로 빠르게, 수치 실패 때만 비싼 fp64.
+  - id: round-robin-param-compute-allgather
+    new: true
+    name: 층 단위(layer-wise) 분산 옵티마이저 — 층을 DP 랭크에 나눠 전체 행렬로 업데이트 후 all_gatherv
+    category: parallelism-data
+    bottlenecks: [communication, optimizer-state-memory]
+    evidence:
+      - path: docs/primer/layerwise-distributed-optimizer.md
+        symbol: Layer-wise sharding
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "원소 단위 ZeRO 샤딩은 행렬 전체가 필요한 옵티마이저(Muon)와 맞지 않음 — 층 단위로 바꾸면 통신 크기가 가변(all_gatherv)"
+    training_use: Muon/Shampoo 를 ZeRO 와 함께 쓸 때 층 단위로 소유권을 나눈다.
+verification:
+  - kind: reference-parity
+    path: tests/soap_reference.py
+    desc: SOAP 참조 구현과 비교
+  - kind: convergence-order
+    path: tests/convergence/psgd_convergence_test.py
+    desc: PSGD·정규화 옵티마이저·MoE C4 수렴 테스트
+  - kind: unit
+    path: tests/test_triton_kernels.py
+    desc: SYRK Triton 커널 대 torch 결과
+  - kind: other
+    path: tests/ci/L0_Tests_GPU.sh
+    desc: L0(CPU/GPU)·L1 GPU 단계별 CI
+benchmark_method:
+  - "benchmarks/newton_schulz_benchmark.py·bench_batched_syrk.py·soap_benchmark.py — 커널·옵티마이저 시간"
+  - "benchmarks/newton_schulz_quality.py — 계수 세트별 직교화 품질"
+anti_patterns:
+  - desc: "TF32 기본 정밀도로 고유값 복원 시 큰 오차 → 기울기 스파이크(primer 문서로 재현)"
+    evidence: docs/primer/gradient_spike/tf32-eigval-precision-loss.md
+notes:
+  - "Megatron Core core_v0.18.0 의 emerging_optimizers.py·layer_wise_optimizer.py 로 통합"

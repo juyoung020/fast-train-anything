@@ -1,0 +1,200 @@
+repo: NVIDIA/Megatron-LM
+url: https://github.com/NVIDIA/Megatron-LM
+commit: 5dc6e1b14c65841679e3553ae4342781d56a219d
+analyzed: 2026-12-12
+domains: [llm-training, distributed-training, gpu-kernels]
+relevance: core
+summary: NVIDIA의 대규모 트랜스포머 학습 라이브러리(Megatron Core). 텐서·시퀀스·파이프라인(인터리브 1F1B)·전문가·문맥 병렬, 버킷 기울기 통신 겹침, 분산 옵티마이저(ZeRO-1식), wgrad를 main_grad에 직접 누적하는 GEMM, 파이프라인 출력 의사 해제, 어휘 병렬 CE, MoE all-to-all/DeepEP 디스패처를 제공.
+speed_claims:
+  - quote: "DeepSeek-V3 | DGX-GB300 | 256 | MXFP8 | 4,096 | 6,288 | 1,636"
+    source: README.md
+    hardware: DGX-GB300 x256
+    precision: mixed
+    scale: "DeepSeek-V3 671B, seq 4096"
+    step_definition: "학습 처리량(Tokens/s/GPU, Model TFLOPs/s/GPU)"
+    value: 1636
+    unit: model-TFLOPs/s/GPU
+    normalized: {value: 6288, unit: "tokens/s/GPU", note: "같은 행"}
+    caveats: ["MoE 벤치는 강제 균형 라우팅, 토큰 드롭 없음(README)", "26.08.01 NeMo 컨테이너 기준"]
+techniques:
+  - id: tensor-parallelism
+    new: true
+    name: Linear 가중치를 열/행으로 나눠(Column/RowParallelLinear) GPU 간 all-reduce 한 번으로 MLP·어텐션 블록 분할
+    category: parallelism-model
+    bottlenecks: [memory-capacity, communication]
+    evidence:
+      - path: megatron/core/tensor_parallel/layers.py
+        symbol: ColumnParallelLinear / RowParallelLinear
+    excerpt: null
+    effect: null
+    pitfalls: ["노드 내 NVLink 범위(보통 8) 안에서만 — 노드 간이면 통신이 지배."]
+    training_use: "단일 GPU에 안 들어가는 층 폭일 때. 작은 모델엔 데이터 병렬이 우선."
+  - id: sequence-parallelism
+    new: true
+    name: TP의 all-reduce를 reduce-scatter + all-gather로 쪼개 LayerNorm·dropout 구간 활성을 시퀀스 축으로 분할
+    category: parallelism-model
+    bottlenecks: [activation-memory]
+    evidence:
+      - path: megatron/core/tensor_parallel/layers.py
+        symbol: "LinearWithGradAccumulationAndAsyncCommunication (sequence_parallel), gather_from_sequence_parallel_region / reduce_scatter_to_sequence_parallel_region"
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: "TP를 이미 쓴다면 통신량 증가 없이 활성 메모리를 TP 배수로 줄인다."
+  - id: tp-comm-wgrad-overlap
+    new: true
+    name: 역전파에서 입력 all-gather/dgrad reduce-scatter를 async로 먼저 띄우고 그 사이 dgrad·wgrad GEMM 실행(CUDA_DEVICE_MAX_CONNECTIONS=1로 발행 순서 보장)
+    category: communication-overlap
+    bottlenecks: [communication]
+    evidence:
+      - path: megatron/core/tensor_parallel/layers.py
+        symbol: LinearWithGradAccumulationAndAsyncCommunication.backward
+    excerpt: |
+      handle = dist_all_gather_func(all_gather_buffer, input, group=tp_group, async_op=True)
+      # Here we rely on CUDA_DEVICE_MAX_CONNECTIONS=1 to ensure that the
+      # gather is scheduled before the input gradient computation
+      total_input = all_gather_buffer
+      grad_input = grad_output.matmul(weight)
+      if ctx.sequence_parallel and wgrad_compute: handle.wait()
+    effect: null
+    pitfalls: ["하드웨어 큐가 여러 개면 통신 커널이 GEMM 뒤로 밀려 겹침이 깨진다 — 환경변수 의존."]
+    training_use: "모델 병렬 역전파에서 통신을 의존성 없는 GEMM 앞에 발행."
+  - id: wgrad-accumulate-into-main-grad
+    new: true
+    name: 기울기 누적 융합 — wgrad GEMM이 FP32 main_grad 버퍼에 바로 누적(beta=1), 별도 grad 텐서·덧셈 커널 없음
+    category: kernel-fusion
+    bottlenecks: [memory-roundtrip, memory-capacity]
+    evidence:
+      - path: megatron/core/tensor_parallel/layers.py
+        symbol: "fused_weight_gradient_mlp_cuda.wgrad_gemm_accum_fp32 / wgrad_gemm_accum_fp16"
+    excerpt: |
+      if weight.main_grad.dtype == torch.float32:
+          fused_weight_gradient_mlp_cuda.wgrad_gemm_accum_fp32(total_input, grad_output, weight.main_grad)
+    effect: null
+    pitfalls: ["grad_added_to_main_grad 플래그로 autograd에 None 반환 — 프레임워크 기본 grad 경로와 섞이면 이중 누적."]
+    training_use: "마이크로배치 누적이 많은 학습에서 BF16 파라미터 + FP32 기울기 누적을 GEMM 에필로그로."
+  - id: bucketed-grad-reduce-overlap
+    new: true
+    name: 파라미터·기울기를 연속 버퍼로 두고 버킷 단위로 기울기가 준비되는 즉시 async reduce-scatter/all-reduce 발행(_coalescing_manager)
+    category: communication-overlap
+    bottlenecks: [communication, launch-overhead]
+    evidence:
+      - path: megatron/core/distributed/param_and_grad_buffer.py
+        symbol: "_ParamAndGradBucketGroup.start_grad_sync / finish_grad_sync / register_grad_ready"
+    excerpt: null
+    effect: null
+    pitfalls: ["첫 배치·기울기 누적 중엔 no-op 처리 필요(start_grad_sync 주석)."]
+    training_use: "데이터 병렬 역전파와 기울기 통신을 겹치는 표준 패턴. 버킷 크기가 지연·대역폭 균형점."
+  - id: nccl-aligned-bucket-padding
+    new: true
+    name: 파라미터 시작은 64원소 정렬, 버킷 끝은 lcm(DP, 128[, 2^16])로 패딩해 DP 균등 분할과 NCCL 대역폭 확보
+    category: memory-layout
+    bottlenecks: [communication, uncoalesced-access]
+    evidence:
+      - path: megatron/core/optimizer/param_layout.py
+        symbol: pad_param_start / bucket_end_divisor
+    excerpt: |
+      def bucket_end_divisor(data_parallel_world_size, pad_for_high_nccl_busbw):
+          if pad_for_high_nccl_busbw:
+              return math.lcm(data_parallel_world_size, 128, 2**16)
+          return math.lcm(data_parallel_world_size, 128)
+    effect: null
+    pitfalls: []
+    training_use: "직접 짠 통신 버퍼도 정렬·DP 배수 패딩부터."
+  - id: zero-redundancy-optimizer
+    new: true
+    name: 분산 옵티마이저 — 기울기 버퍼를 DP 랭크별 샤드로 reduce-scatter, FP32 마스터·Adam 상태는 샤드만, 갱신 후 파라미터 all-gather(다음 정방향과 겹침 가능)
+    category: parallelism-data
+    bottlenecks: [optimizer-state-memory, communication]
+    evidence:
+      - path: megatron/core/optimizer/distrib_optimizer.py
+        symbol: DistributedOptimizer
+      - path: megatron/core/distributed/param_and_grad_buffer.py
+        symbol: "start_param_sync (overlap_param_gather)"
+    excerpt: null
+    effect: null
+    pitfalls: ["체크포인트는 DP 크기가 바뀌어도 읽히도록 reshardable 형식 필요."]
+    training_use: "Adam 상태 메모리를 DP 수로 나눈다."
+  - id: interleaved-1f1b-pipeline
+    new: true
+    name: 파이프라인 1F1B(워밍업 PP-rank-1개 정방향 후 1정방향1역방향) + 가상 단계 인터리브로 버블 축소
+    category: parallelism-model
+    bottlenecks: [load-imbalance, memory-capacity]
+    evidence:
+      - path: megatron/core/pipeline_parallel/schedules.py
+        symbol: "get_pp_rank_microbatches / forward_backward_pipelining_with_interleaving"
+    excerpt: |
+      num_warmup_microbatches = (pipeline_parallel_size - pipeline_parallel_rank - 1) * 2
+      num_warmup_microbatches += (num_model_chunks - 1) * microbatch_group_size_per_vp_stage
+    effect: null
+    pitfalls: ["인터리브는 p2p 통신 횟수가 늘어난다 — overlap_p2p_comm 과 함께."]
+    training_use: "층이 많아 GPU에 나눠야 할 때. 마이크로배치 수 ≥ 단계 수여야 버블이 작다."
+  - id: pipeline-output-pseudo-free
+    new: true
+    name: 다음 단계로 보낸 출력 텐서의 .data를 1원소로 바꿔 메모리 해제하고, C++ autograd 엔진을 직접 호출해 shape 검사 우회
+    category: memory-saving
+    bottlenecks: [activation-memory]
+    evidence:
+      - path: megatron/core/pipeline_parallel/schedules.py
+        symbol: deallocate_output_tensor / custom_backward
+    excerpt: |
+      assert out._base is None, "counter-productive to free a view of another tensor."
+      out.data = torch.empty((1,), device=out.device, dtype=out.dtype)
+      ...
+      Variable._execution_engine.run_backward(tensors=(output,), grad_tensors=(grad_output,), ...)
+    effect: null
+    pitfalls: ["뷰 텐서는 해제 효과 없음(단언)."]
+    training_use: "grad_fn만 필요한 출력은 데이터를 버려 파이프라인 in-flight 활성 메모리 절감."
+  - id: vocab-parallel-cross-entropy
+    new: true
+    name: 어휘 차원을 TP 랭크로 나눈 로짓에서 최대·합·정답 로짓만 all-reduce해 전체 로짓 gather 없이 CE 계산
+    category: parallelism-model
+    bottlenecks: [communication, activation-memory]
+    evidence:
+      - path: megatron/core/ops/loss/cross_entropy.py
+        symbol: VocabParallelCrossEntropy (calculate_logits_max, exp_logits_inplace)
+    excerpt: |
+      target_mask = (target < vocab_start_index) | (target >= vocab_end_index)
+      masked_target = target.clone() - vocab_start_index
+      masked_target[target_mask] = 0
+    effect: null
+    pitfalls: []
+    training_use: "큰 출력층을 여러 GPU에 나눌 때 통신량을 행당 스칼라 몇 개로."
+  - id: expert-parallel-all-to-all
+    new: true
+    name: MoE 토큰을 전문가별로 permute 후 all-to-all(또는 DeepEP/HybridEP)로 디스패치·결합, 퓨즈드 permute와 공유 전문가 겹침
+    category: parallelism-model
+    bottlenecks: [communication, load-imbalance]
+    evidence:
+      - path: megatron/core/transformer/moe/token_dispatcher.py
+        symbol: MoEAlltoAllTokenDispatcher / MoEAllGatherTokenDispatcher (moe_permute_fusion, moe_shared_expert_overlap)
+    excerpt: null
+    effect: null
+    pitfalls: ["벤치 수치는 강제 균형 라우팅 기준 — 실제 불균형 라우팅은 더 느리다."]
+    training_use: "MoE 정책·모델 학습 시 전문가 축 병렬화."
+  - id: selective-activation-recompute
+    new: true
+    name: 어텐션 코어 등 메모리 크고 FLOP 적은 부분만 재계산(recompute-granularity selective), RNG 상태 추적기로 dropout 재현
+    category: memory-saving
+    bottlenecks: [activation-memory]
+    evidence:
+      - path: megatron/core/tensor_parallel/random.py
+        symbol: CudaRNGStatesTracker / CheckpointWithoutOutput
+    excerpt: null
+    effect: null
+    pitfalls: ["재계산 시 TP 랭크별 RNG 상태를 정확히 복원해야 dropout이 일치."]
+    training_use: "활성 메모리가 병목일 때 전체 재계산 대신 선택적 재계산부터."
+verification:
+  - kind: unit
+    path: tests/unit_tests/
+    desc: 병렬 레이어·스케줄·옵티마이저 단위 테스트
+  - kind: other
+    path: tests/functional_tests/
+    desc: 고정 설정 학습 손실 곡선 골든값 비교(functional tests)
+benchmark_method:
+  - "Megatron Bridge 성능 요약 문서에 컨테이너·병렬 설정·재현 레시피 링크와 함께 Tokens/s/GPU·Model TFLOPs/s/GPU 공개."
+anti_patterns:
+  - desc: "뷰 텐서를 의사 해제 — 메모리 해제 효과 없음(단언으로 차단)"
+    evidence: megatron/core/pipeline_parallel/schedules.py
+notes:
+  - "추정: 2026 버전은 GTP(generalized tensor parallelism), Megatron-FSDP, 레이어 샤드 Muon 등 신규 경로가 많아 코드가 크다 — 기본 경로만 읽음."

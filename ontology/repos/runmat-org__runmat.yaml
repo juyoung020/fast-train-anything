@@ -1,0 +1,83 @@
+repo: runmat-org/runmat
+url: https://github.com/runmat-org/runmat
+commit: 6bd84db710142e9ed7d4a486fd7635925bc5d67f
+analyzed: 2026-12-12
+domains: [compiler-dsl, gpu-programming, ml-compiler]
+relevance: partial
+summary: MATLAB 문법 런타임·컴파일러(Rust). 배열 연산 사슬을 WGSL(wgpu)·CUDA 커널로 융합하고, 보정된 비용 모델로 작은 작업은 CPU에 두는 자동 오프로드, GPU 상주 핸들 추적, 다언어 동일성 검사 벤치 하네스를 갖춘다.
+speed_claims: []
+techniques:
+  - id: elementwise-chain-fusion
+    new: true
+    name: 배열 연산 사슬을 하나의 GPU 셰이더(WGSL)로 융합, 리덕션·matmul 경계에서 끊기
+    category: kernel-fusion
+    bottlenecks: [memory-roundtrip, launch-overhead]
+    evidence:
+      - path: crates/runmat-accelerate/src/fusion.rs
+        symbol: active_fusion, FusionKind
+      - path: crates/runmat-accelerate/src/fusion/wgsl_source.rs
+        symbol: (WGSL 생성)
+      - path: crates/runmat-accelerate/src/fusion/matmul_boundary.rs
+        symbol: (matmul 경계)
+    excerpt: null
+    effect: null
+    pitfalls:
+      - 융합 허용(admission) 판정 비용 자체를 따로 관측해 커널 시간과 섞지 않음(admission.rs 주석)
+    training_use: 보상·관측 후처리의 원소별 연산 사슬을 한 커널로 묶어 중간 배열 왕복 제거
+  - id: calibrated-auto-offload
+    new: true
+    name: 원소당·FLOP당 CPU 비용 상수를 보정·디스크 저장하고 크기 임계로 CPU/GPU 자동 배치
+    category: scheduling-batching
+    bottlenecks: [launch-overhead, pcie-transfer]
+    evidence:
+      - path: crates/runmat-accelerate/src/native_auto.rs
+        symbol: ThresholdConfig, DEFAULT_CPU_ELEM_PER_ELEM, refresh_auto_offload_calibration
+    excerpt: |
+      const DEFAULT_CPU_ELEM_PER_ELEM: f64 = 1.0e-7;
+      const DEFAULT_CPU_REDUCTION_PER_ELEM: f64 = 1.2e-7;
+      const DEFAULT_CPU_MATMUL_PER_FLOP: f64 = 2.5e-11;
+      const SMALL_BATCH_DEFAULT_MIN_ELEMS: usize = 1_048_576;
+    effect: null
+    pitfalls:
+      - 보정 결과는 장치 식별·버전(CALIBRATION_VERSION)으로 무효화해야 함
+    training_use: 개체 수가 적을 때는 CPU, 많을 때 GPU로 시뮬 경로를 자동 선택(작은 배치 GPU 손해 방지)
+  - id: gpu-residency-tracking
+    new: true
+    name: GPU 텐서 핸들의 상주 여부를 추적해 불필요한 gather(장치→호스트 복사) 회피
+    category: memory-layout
+    bottlenecks: [pcie-transfer, host-sync]
+    evidence:
+      - path: crates/runmat-accelerate/src/fusion_residency.rs
+        symbol: mark, is_resident, clear_inputs
+    excerpt: null
+    effect: null
+    pitfalls:
+      - 전역 Mutex<HashSet> 잠금이 핫패스에 있음
+    training_use: 롤아웃 버퍼·관측이 GPU에 있는지 추적해 호스트 왕복을 명시적으로만 허용
+  - id: reference-parity-test
+    new: false
+    name: 다언어(Octave·NumPy·Torch·Julia) 동일 작업 벤치 + 정규식 지표로 결과 동일성 강제
+    category: verification
+    bottlenecks: [correctness-risk, measurement-error]
+    evidence:
+      - path: benchmarks/README.md
+        symbol: run_suite.py (parity checks)
+      - path: benchmarks/.harness/suite.json
+        symbol: (parity regex)
+    excerpt: null
+    effect: null
+    pitfalls:
+      - runmat 바이너리가 없으면 cargo run으로 폴백(컴파일 시간 섞일 위험, README 경고)
+    training_use: 시뮬 포팅판 벤치에 결과 동일성 검사를 같이 묶어 빠르지만 틀린 판을 배제
+verification:
+  - kind: reference-parity
+    path: benchmarks/.harness/run_suite.py
+    desc: 언어별 구현 결과를 정규식 지표로 대조, 실패는 suite_results.json에 요약
+  - kind: unit
+    path: crates/runmat-accelerate/src/fusion/tests
+    desc: 융합 의미론·소유권·출력 테스트
+benchmark_method:
+  - 케이스별 크기 스윕, 반복 측정(--iterations), 언어 간 벽시계 ms/실행, 장치 정보 stderr 기록
+anti_patterns: []
+notes:
+  - 저장소가 거대(경로 3.6만)해 accelerate·benchmarks만 읽음

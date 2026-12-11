@@ -1,0 +1,179 @@
+repo: leadsgroup/RCAIDE_LEADS
+url: https://github.com/leadsgroup/RCAIDE_LEADS
+commit: 5d80bd5006828c967cc8d3425e29a9b3a3385608
+analyzed: 2026-12-12
+domains: [aircraft-design, aerodynamics, trajectory-optimization, surrogate-uq, math-optimization]
+relevance: partial
+summary: SUAVE 계열 항공기 설계·해석·최적화 코드. 임무 구간을 체비쇼프 의사스펙트럼으로 이산화해 SLSQP/fsolve 로 한 번에 풀고, 비싼 VLM 공력은 받음각×마하 격자로 미리 계산한 선형 보간 대리모델로 바꾼다.
+speed_claims: []
+techniques:
+  - id: pseudospectral-mission-discretization
+    new: true
+    name: 체비쇼프 미분·적분 행렬로 구간 전체를 대수 방정식화
+    category: problem-structure
+    bottlenecks: [iteration-count, algorithmic-complexity]
+    evidence:
+      - path: RCAIDE/Library/Methods/Utilities/Chebyshev/chebyshev_data.py
+        symbol: chebyshev_data
+      - path: RCAIDE/Framework/Mission/Common/Numerics.py
+        symbol: Numerics.__defaults__
+    excerpt: |
+      x = 0.5*(1 - np.cos(np.pi*np.arange(0,N)/(N-1)))
+      ...
+      D = D - np.diag( np.sum( D.T, axis=0 ) );
+      if integration:
+          I = np.linalg.inv(D[1:,1:]);
+    effect: null
+    pitfalls:
+      - 기본 제어점 16개, 고정 차수 — 구간이 길거나 불연속이면 차수를 키워야 함
+    training_use: 궤적·임무 단위 기준해(시연 데이터, 보상 기준선)를 시간 적분 대신 행렬곱 D·f, I·f 로 한 번에 푸는 방식
+  - id: algo-selection-optimize-vs-rootfind
+    new: true
+    name: 정방계면 fsolve, 아니면 SLSQP 로 임무 풀이 선택
+    category: algo-selection
+    bottlenecks: [iteration-count]
+    evidence:
+      - path: RCAIDE/Library/Mission/Solver/converge.py
+        symbol: converge
+    excerpt: |
+      if segment.state.numerics.solver.type == "optimize":
+          outputs = scipy_setup.SciPy_Solve(problem, solver=..., sense_step=..., iter=..., tolerance=...)
+      elif segment.state.numerics.solver.type == "root_finder":
+          if number_of_unknowns != number_of_residuals: raise AttributeError(...)
+          unknowns,infodict,ier,error_message = scipy.optimize.fsolve(iterate_root_finder, ...)
+    effect: null
+    pitfalls:
+      - 기본값이 optimize(SLSQP)+energy 목적 — 정방계면 fsolve 가 더 쌀 수 있음(추정)
+      - 풀이 중 sys.stdout 을 devnull 로 바꿈 — 예외 시 복구 안 됨
+    training_use: 잔차=미지수 개수면 근 찾기, 여유 자유도가 있으면 목적 최소화로 나누어 문제 구조에 맞는 풀이기를 고른다
+  - id: decision-variable-scaling
+    new: true
+    name: 초기값 자릿수(10^ceil(log10|x0|))로 미지수 스케일
+    category: problem-structure
+    bottlenecks: [ill-conditioning]
+    evidence:
+      - path: RCAIDE/Library/Mission/Solver/converge.py
+        symbol: add_mission_variables
+    excerpt: |
+      factor = np.ceil(np.log10(abs(initial_values)))
+      factor[np.isinf(factor)] = 0
+      scale  = 10 ** (factor)
+    effect: null
+    pitfalls:
+      - 초기값이 0 이면 스케일 1, 부호·물리 의미 무시
+    training_use: 물리 기준값을 모를 때 쓰는 값싼 대체 정규화
+  - id: same-input-eval-cache
+    new: true
+    name: 입력이 같으면 Nexus 재평가 생략
+    category: memory-layout
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: RCAIDE/Framework/Optimization/Common/Nexus.py
+        symbol: Nexus.evaluate
+    excerpt: |
+      if np.all(self.optimization_problem.inputs==self.last_inputs) \
+         and self.last_fidelity == self.fidelity_level \
+         and self.force_evaluate == False:
+          pass
+      else:
+          self._really_evaluate()
+    effect: null
+    pitfalls:
+      - 매 평가마다 입력 표 전체를 deepcopy
+    training_use: 목적·부등식·등식 제약을 따로 묻는 최적화기에서 같은 설계점의 임무 해석을 한 번만 돌린다
+  - id: offline-grid-surrogate
+    new: true
+    name: 비싼 해석을 격자에서 미리 돌려 보간 대리모델로 대체
+    category: model-reduction
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: RCAIDE/Library/Methods/Aerodynamics/Vortex_Lattice_Method/train_VLM_surrogates.py
+        symbol: train_model
+      - path: RCAIDE/Library/Methods/Aerodynamics/Vortex_Lattice_Method/build_VLM_surrogates.py
+        symbol: build_surrogate
+      - path: RCAIDE/Library/Mission/Common/Pre_Process/aerodynamics.py
+        symbol: aerodynamics
+    excerpt: |
+      AoAs  = np.atleast_2d(np.tile(AoA,len_Mach).T.flatten()).T
+      Machs = np.atleast_2d(np.repeat(Mach,len_AoA)).T
+      ...
+      surrogates.Clift_alpha = RegularGridInterpolator((AoA_data, mach_data), training.Clift_alpha,
+                                   method='linear', bounds_error=False, fill_value=None)
+    effect: null
+    pitfalls:
+      - 격자가 받음각 7개 x 마하 11개로 성김, 아음속·초음속을 따로 학습하고 천음속은 따로 이어 붙임
+      - fill_value=None 이라 격자 밖은 선형 외삽
+      - 대리모델·와류 분포를 이전 구간 것과 공유해 구간마다 재학습하지 않음
+    training_use: 공력·추진 같은 비싼 하위 모델을 학습 전 한 번 격자로 표로 만들어 환경 스텝에서는 조회만 한다
+  - id: batched-sweep-single-call
+    new: true
+    name: 격자 전체 조건을 한 배열로 쌓아 해석 한 번에 평가
+    category: vectorization
+    bottlenecks: [python-overhead]
+    evidence:
+      - path: RCAIDE/Library/Methods/Aerodynamics/Vortex_Lattice_Method/train_VLM_surrogates.py
+        symbol: train_model
+      - path: RCAIDE/Library/Methods/Aerodynamics/Vortex_Lattice_Method/compute_wing_induced_velocity.py
+        symbol: compute_wing_induced_velocity
+    excerpt: |
+      conditions.freestream.mach_number    = Machs
+      conditions.aerodynamics.angles.alpha = np.ones_like(Machs)*AoAs
+      # induced velocity: U = np.zeros((n_mach, shape[1], shape[2]), dtype=np.float32)
+    effect: null
+    pitfalls:
+      - (n_mach, 패널, 패널) 3차원 배열이라 패널 수 제곱 x 조건 수 메모리
+    training_use: 파이썬 루프 대신 조건 축을 첫 차원으로 쌓아 NumPy 브로드캐스팅 한 번으로 표를 만든다
+  - id: fp32-default
+    new: false
+    name: VLM 패널 좌표·유도속도를 float32 로
+    category: precision
+    bottlenecks: [memory-capacity, memory-bandwidth]
+    evidence:
+      - path: RCAIDE/Library/Methods/Aerodynamics/Vortex_Lattice_Method/VLM.py
+        symbol: VLM (docstring)
+      - path: RCAIDE/Framework/Analyses/Aerodynamics/Vortex_Lattice_Method.py
+        symbol: settings.floating_point_precision
+    excerpt: |
+      # By default in Vortex_Lattice, VLM performs calculations based on panel coordinates with float32 precision.
+      # The user may also choose to use float16 or float64, but be warned that the latter can be memory intensive.
+      mach = np.array(mach,dtype=np.float32)
+    effect: null
+    pitfalls:
+      - float16 도 선택 가능하다고 적혀 있으나 정확도 검증 근거는 없음
+    training_use: 대형 영향계수 행렬은 FP32 로 메모리를 절반으로 줄이고 최종 계수만 검증 데이터와 대조
+  - id: offline-artifact-disk-cache
+    new: true
+    name: 대리모델 학습 데이터를 pickle 로 디스크 캐시
+    category: data-pipeline
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: RCAIDE/Framework/Analyses/Aerodynamics/Vortex_Lattice_Method.py
+        symbol: initialize
+    excerpt: |
+      with open(self.filename, 'rb') as file:
+          self.training = pickle.load(file)
+      print("\n Aerodynamic training data loaded. Delete the file and rerun to regenerate.")
+    effect: null
+    pitfalls:
+      - 파일 이름이 기체 tag 뿐이라 형상이 바뀌어도 낡은 캐시를 그대로 씀 — 내용 해시 키가 필요
+    training_use: 표·대리모델은 디스크에 캐시하되 입력(형상·격자·코드 버전) 해시를 키로 무효화
+verification:
+  - kind: golden-trajectory
+    path: VnV/test_automatic_regression.py
+    desc: VnV/Verification 하위 수십 개 스크립트를 순서대로 실행하며 저장 기준값과 비교(VLM, AVL, 이착륙 거리, 탑재량-항속 등)
+  - kind: reference-parity
+    path: VnV/Validation/aerodynamic_and_stability/test_CRM_aerodynamics.py
+    desc: CRM 공력·Navion 안정성·B787 탑재량-항속·터보팬을 실험/공개 데이터와 비교
+  - kind: other
+    path: .github/workflows/tutorial-regression.yml
+    desc: 튜토리얼 회귀 실행 CI
+benchmark_method: []
+anti_patterns:
+  - desc: 형상과 무관한 파일 이름으로 대리모델 학습 데이터를 캐시해 낡은 데이터 재사용 위험
+    evidence: RCAIDE/Framework/Analyses/Aerodynamics/Vortex_Lattice_Method.py initialize
+  - desc: 풀이 중 sys.stdout 을 바꿨다가 예외 시 복구하지 않음
+    evidence: RCAIDE/Library/Mission/Solver/converge.py converge
+notes:
+  - 최적화 패키지는 scipy, pyOpt, 자체 PSO(particle_swarm_optimization.py) 제공
+  - 이전 구간 끝 시간·상태를 다음 구간 initials 로 이어 받음(Library/Mission/Common/Initialize/time.py)
+  - 추정: RL 고속화보다는 비싼 공력 해석을 표로 바꾸는 오프라인 대리모델 패턴과 임무 수준 기준해 생성에 쓸모

@@ -1,0 +1,82 @@
+repo: NVIDIA/nccl-tests
+url: https://github.com/NVIDIA/nccl-tests
+commit: 826b3e67e00e479cba37196806a5e310bf1adb20
+analyzed: 2026-12-12
+domains: [distributed-training, profiling]
+relevance: core
+summary: NCCL 집합 통신 성능·정확성 시험 도구. 알고리즘 대역폭(algbw)을 집합 연산별 계수로 바꾼 버스 대역폭(busbw)으로 랭크 수와 무관하게 하드웨어 상한과 비교하고, warm-up·반복·집계(agg_iters)·CUDA Graph 재생·결과 검사를 옵션으로 둔다.
+speed_claims: []
+techniques:
+  - id: bus-bandwidth-metric
+    new: true
+    name: 집합 통신 시간을 연산별 계수 2(n-1)/n 등으로 보정한 버스 대역폭으로 보고해 하드웨어 상한과 직접 비교
+    category: measurement
+    bottlenecks: [communication, measurement-error]
+    evidence:
+      - path: doc/PERFORMANCE.md
+        symbol: Bus bandwidth
+      - path: src/all_reduce.cu
+        symbol: AllReduceGetBw
+    excerpt: |
+      double baseBw = (double)(count * typesize) / 1.0E9 / sec;
+      *algBw = baseBw;
+      double factor = ((double)(2*(nranks - 1)))/((double)nranks);
+      *busBw = baseBw * factor;
+    effect: null
+    pitfalls:
+      - reduce-scatter·all-gather 는 계수 (n-1)/n, broadcast·reduce 는 1, S 정의(총 배열 크기)가 연산마다 다름
+      - 작은 크기는 시간(지연), 큰 크기는 busbw 를 봐야 함 — 크기 구간을 섞어 평균 내면 안 됨
+    training_use: 학습 루프의 그래디언트 동기화 시간을 busbw 로 바꿔 PCIe/NVLink 상한 대비 몇 % 인지 본다
+  - id: measure-warmup-batch-sync
+    new: false
+    name: warm-up 반복 제외 후 iters x agg_iters 를 한 번에 재고 랭크 간 평균
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: src/common.cu
+        symbol: BenchTime (warmup_iters, iters, agg_iters)
+    excerpt: |
+      for (int iter = 0; iter < warmup_iters; iter++) ...
+      for (int iter = 0; iter < iters; iter++) {
+        if (agg_iters>1) NCCLCHECK(ncclGroupStart());
+        for (int aiter = 0; aiter < agg_iters; aiter++) startColl(...);
+        if (agg_iters>1) NCCLCHECK(ncclGroupEnd());
+      double deltaSec = tim.elapsed()/(iters*agg_iters);
+      TESTCHECK(Allreduce(args, &deltaSec, average));
+    effect: null
+    pitfalls:
+      - 기본 warmup_iters=1, iters=20 — 작은 메시지는 더 늘려야 잡음이 줄어듦
+    training_use: 통신 벤치는 warm-up 을 버리고 여러 번 묶어 잰 뒤 랭크 평균을 쓴다
+  - id: cuda-graph-capture
+    new: false
+    name: 집합 통신 반복을 CUDA Graph 로 녹화해 실행 오버헤드 없는 순수 통신 시간 측정
+    category: launch-sync
+    bottlenecks: [launch-overhead]
+    evidence:
+      - path: src/common.cu
+        symbol: cudaGraphLaunches (cudaGraphInstantiate / cudaGraphLaunch)
+    effect: null
+    pitfalls: []
+    training_use: 통신 커널도 그래프 캡처 가능함을 확인하고 학습 스텝 그래프에 넣는다
+  - id: group-aggregated-collectives
+    new: true
+    name: 여러 집합 통신을 ncclGroupStart/End 로 묶어 한 번에 실행(호출 오버헤드 상각)
+    category: launch-sync
+    bottlenecks: [launch-overhead, latency-bound]
+    evidence:
+      - path: src/common.cu
+        symbol: agg_iters 루프
+    effect: null
+    pitfalls: []
+    training_use: 작은 텐서 여러 개를 동기화할 때 그룹으로 묶어 커널 실행·동기화 횟수를 줄인다
+verification:
+  - kind: reference-parity
+    path: src/common.cu
+    desc: CheckData 가 기대값과 원소 단위로 비교해 wrongElts 를 세고 오류 수를 출력(datacheck 기본 1)
+benchmark_method:
+  - 메시지 크기를 -b/-e/-f 로 기하급수 스윕하며 크기별 time·algbw·busbw 를 출력
+  - blocking_coll 모드로 동기 실행과 비동기 실행 시간을 구분
+anti_patterns:
+  - desc: algbw 를 랭크 수가 다른 실험끼리 비교 — 랭크 수에 따라 이론 상한이 바뀜(busbw 로 비교해야 함)
+    evidence: doc/PERFORMANCE.md
+notes: []

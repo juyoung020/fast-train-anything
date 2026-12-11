@@ -1,0 +1,18 @@
+repo: pokrc/POKRION-Speed-Drone
+url: https://github.com/pokrc/POKRION-Speed-Drone
+commit: e121be3459e722221f9f70cbef8ed3fa469ea085
+analyzed: 2026-12-12
+domains: [drone, cad-geometry]
+relevance: none
+summary: 고속 마이크로 쿼드콥터 기체 참조 설계(3D 출력 부품·카본 프레임·CNC 모터 마운트·프롭 모델)와 Betaflight 설정, Blackbox 비행 시험 절차. 코드 없음.
+speed_claims: []
+techniques: []
+verification:
+  - kind: other
+    path: README.md
+    desc: 한 번에 한 파라미터 계열만 바꾸고 .bbl 로그와 diff all 을 보존하는 A/B 비행 시험 규칙(이슈 템플릿 flight-test-report.yml)
+benchmark_method:
+  - Blackbox 로그·모터 온도·전류·진동으로 비교하는 통제 A/B 비행 시험
+anti_patterns: []
+notes:
+  - "속도(km/h)는 기체 비행 속도이며 계산 속도와 무관. 학습 고속화와 무관해 none. 단일 변수 A/B·원시 로그 보존 규칙은 학습 실험 위생과 같은 원리"

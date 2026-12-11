@@ -1,0 +1,184 @@
+repo: unslothai/unsloth
+url: https://github.com/unslothai/unsloth
+commit: 33241dcae03a0f75b42e5e8887ac6fb4c4b57653
+analyzed: 2026-12-12
+domains: [llm-finetuning, gpu-kernels, quantization]
+relevance: core
+summary: 단일 GPU LLM 파인튜닝 가속 라이브러리. LoRA/QLoRA 순·역전파를 손으로 유도한 autograd.Function + Triton 커널(교차 엔트로피·RMSNorm·RoPE·SwiGLU·MoE grouped GEMM)로 바꾸고, NF4 역양자화 버퍼 재사용·장치별 실측 타일 설정·활성 체크포인트 CPU 오프로드로 메모리와 시간을 줄인다.
+speed_claims:
+  - quote: "Train LLMs, diffusion, decision, TTS, and embedding models 2× faster with 70% less VRAM with no accuracy loss"
+    source: README.md
+    hardware: unknown
+    precision: unknown
+    scale: unknown
+    step_definition: "HF+FA2 기준 파인튜닝 대비(블로그 기준)"
+    value: 2
+    unit: x
+    normalized: null
+    caveats: ["비교 기준·하드웨어가 README 에 명시돼 있지 않음", "노트북 표의 1.5x~2x 값은 모델별 마케팅 수치"]
+  - quote: "B200: 8192-wide chunks at 4 warps run 1.5-1.9x faster than one 65536-wide chunk at 32 warps"
+    source: unsloth/kernels/cross_entropy_loss.py
+    hardware: B200
+    precision: bf16
+    scale: "vocab 128256 / 151936 / 262144"
+    step_definition: "교차 엔트로피 forward 커널 1회"
+    value: 1.9
+    unit: x
+    normalized: null
+    caveats: ["코드 주석의 실측값, 상한 1.9x"]
+techniques:
+  - id: fused-lora-autograd
+    new: true
+    name: LoRA MLP/QKV 블록 순·역전파를 손으로 유도한 autograd.Function 하나로 융합
+    category: kernel-fusion
+    bottlenecks: [memory-roundtrip, activation-memory, python-overhead]
+    evidence:
+      - path: unsloth/kernels/fast_lora.py
+        symbol: LoRA_MLP
+      - path: unsloth/kernels/fast_lora.py
+        symbol: LoRA_QKV
+      - path: unsloth/kernels/utils.py
+        symbol: matmul_lora
+    excerpt: |
+      ### Down projection LoRA weights
+      dC/dAw =       h.T @ dY @ B.T
+      dC/dBw = A.T @ h.T @ dY
+      ### Gate projection LoRA weights
+      dC/dAg =       X.T @ (D @ W.T * df * g) @ B.T
+      dC/dBg = A.T @ X.T @ (D @ W.T * df * g)
+    effect: null
+    pitfalls:
+      - dropout·lora_bias·DoRA·DTensor·forward-mode AD 가 있으면 융합 경로를 끄고 기본 순서로 돌아감(_needs_peft_forward, lora_first 조건)
+      - gfx12 bf16 GEMM 은 내부 차원이 64 배수가 아니면 범위 밖 읽기(_tokens_addmm_ 꼬리 패딩)
+    training_use: 어댑터 학습에서 X@A 를 Q/K/V 가 공유(_shared_XA)하고 기울기를 addmm_ 로 제자리 누적해 중간 텐서를 만들지 않는다
+  - id: dequant-scratch-buffer-reuse
+    new: true
+    name: 4비트 가중치 역양자화를 장치별 전역 버퍼 하나에 덮어쓰기
+    category: memory-saving
+    bottlenecks: [memory-capacity, launch-overhead]
+    evidence:
+      - path: unsloth/kernels/utils.py
+        symbol: fast_dequantize (WEIGHT_BUFFERS)
+    excerpt: |
+      if WEIGHT_BUFFER is None or WEIGHT_BUFFER.dtype != dtype:
+          WEIGHT_BUFFERS[device_index] = WEIGHT_BUFFER = torch_empty(size, ...)
+      if size > WEIGHT_BUFFER.numel():
+          WEIGHT_BUFFER.resize_(size)
+      out = WEIGHT_BUFFER[:size].view(shape)
+    effect: null
+    pitfalls:
+      - 기본 스트림 전용, 다른 스트림·컴파일 중에는 전역 버퍼를 쓰면 경쟁 상태
+    training_use: QLoRA 에서 층마다 bf16 가중치 텐서를 새로 할당하지 않고 최대 크기 버퍼 하나를 재사용
+  - id: chunked-vocab-logsumexp
+    new: true
+    name: 큰 어휘 교차 엔트로피를 어휘 청크별 logsumexp 후 재축약
+    category: kernel-fusion
+    bottlenecks: [register-pressure, activation-memory, memory-bandwidth]
+    evidence:
+      - path: unsloth/kernels/cross_entropy_loss.py
+        symbol: _chunked_cross_entropy_forward
+      - path: unsloth/kernels/cross_entropy_loss.py
+        symbol: _cross_entropy_backward
+    excerpt: |
+      256K vocab divided in 4 chunks
+      |-65536-| |-65536-| |-65536-| |-65536-|
+      Notice we can do logsumexp for each chunk and then
+      logsumexp[chunk_sum(logsumexp)] == logsumexp
+      y = tl.where(col_offsets == label_idx, _expm1_neg(loss), y)
+    effect: {claim: "B200 에서 8192 청크·4 워프가 65536 청크·32 워프보다 1.5-1.9배", source: unsloth/kernels/cross_entropy_loss.py, conditions: "bf16, vocab 128K~262K"}
+    pitfalls:
+      - 레이블 값의 기울기 exp(x-lse)-1 은 확신 레이블에서 0으로 반올림 → expm1(-loss) 로 계산(Kahan 트릭)
+      - 레이블 범위 검사는 torch._assert_async 로 장치에서(호스트 동기화 없음)
+    training_use: 어휘 15만~26만 모델 SFT/GRPO 손실을 한 행당 한 프로그램 대신 (행, 청크) 2차원 격자로 띄운다
+  - id: per-arch-measured-tile-table
+    new: true
+    name: GPU 세대(compute capability)별 실측 블록 크기·워프 수 표
+    category: autotuning
+    bottlenecks: [register-pressure, low-occupancy, cache-miss]
+    evidence:
+      - path: unsloth/kernels/cross_entropy_loss.py
+        symbol: _CHUNKED_FORWARD_CONFIGS
+      - path: unsloth/kernels/cross_entropy_loss.py
+        symbol: _chunked_evict_at
+    excerpt: |
+      _CHUNKED_FORWARD_CONFIGS = {
+          (7, 5): (16384, 8, None),
+          (8, 0): (16384, 8, 163840),
+          (10, 0): (8192, 4, None),
+          (12, 0): (8192, 4, None),
+      }
+      # Read-once chunks: evict_first helps T4 / L4 / A100, hurts H100 and B200
+    effect: null
+    pitfalls:
+      - evict_first 캐시 힌트는 T4·A100 에 이득, H100·B200 에는 손해 — 세대마다 다시 재야 함
+    training_use: 런타임 autotune 대신 세대별 측정표를 lru_cache 로 고정해 첫 스텝 튜닝 지연과 비결정성을 없앤다
+  - id: save-rstd-recompute-norm
+    new: true
+    name: RMSNorm 은 행당 역표준편차 스칼라만 저장하고 역전파에서 정규화 값 재계산
+    category: memory-saving
+    bottlenecks: [activation-memory, memory-bandwidth]
+    evidence:
+      - path: unsloth/kernels/rms_layernorm.py
+        symbol: _rms_layernorm_forward
+      - path: unsloth/kernels/rms_layernorm.py
+        symbol: _rms_layernorm_backward (TRAIN_W 부분합)
+    excerpt: |
+      row_var = tl.sum(X_row * X_row, axis = 0) / n_cols
+      inv_var = tl.math.rsqrt(row_var + eps_f32)
+      tl.store(r, inv_var)
+      normed = X_row * inv_var
+    effect: null
+    pitfalls:
+      - dW 는 프로그램별 fp32 부분합을 써서 나중에 합침(원자 연산 경쟁 회피)
+    training_use: 정규화 층 활성 메모리를 hidden 배열 대신 행당 float 1개로 줄인다
+  - id: fused-moe-grouped-gemm-permute
+    new: true
+    name: MoE 전문가 루프를 grouped GEMM 한 커널로, 토큰 재배치를 프롤로그·에필로그에 융합
+    category: kernel-fusion
+    bottlenecks: [launch-overhead, memory-roundtrip, load-imbalance]
+    evidence:
+      - path: unsloth/kernels/moe/grouped_gemm/kernels/forward.py
+        symbol: _grouped_gemm_forward_kernel (PERMUTE_X, PERMUTE_Y, USE_TMA_LOAD_W)
+      - path: unsloth/kernels/moe/README.md
+        symbol: Optimizations
+    excerpt: |
+      PERMUTE_X: tl.constexpr = False,  # gather X rows by routing
+      PERMUTE_Y: tl.constexpr = False,  # scatter Y rows by routing
+      FUSE_MUL_POST: tl.constexpr = False,  # multiply topk weight after gemm
+      USE_TMA_LOAD_W: tl.constexpr = False,  # TMA load for W
+      w_desc = tl.make_tensor_descriptor(..., block_shape = [1, BLOCK_SIZE_N, BLOCK_SIZE_K])
+    effect: null
+    pitfalls:
+      - TMA 로드는 순열을 못 하므로 X 를 TMA 로 읽으면 PERMUTE_X 불가
+      - 순·역전파 grouped GEMM 6개마다 설정이 따로 필요해 autotune 권장
+    training_use: MoE 파인튜닝에서 전문가별 for 루프·gather/scatter 복사를 없앤다
+  - id: activation-checkpoint-cpu-offload
+    new: true
+    name: 그래디언트 체크포인트 경계 활성을 CPU 로 비동기 내리고 역전파 때 올리기
+    category: memory-saving
+    bottlenecks: [activation-memory, memory-capacity]
+    evidence:
+      - path: unsloth/models/_utils.py
+        symbol: Unsloth_Offloaded_Gradient_Checkpointer (unsloth_zoo.gradient_checkpointing 에서 import)
+    excerpt: null
+    effect: null
+    pitfalls:
+      - 실제 구현은 별도 저장소 unsloth_zoo 에 있음(이 저장소는 재수출만)
+    training_use: 긴 문맥 LoRA 에서 층 입력만 CPU 에 보관해 GPU 활성 메모리를 층 수와 무관하게 만든다
+verification:
+  - kind: unit
+    path: unsloth/kernels/moe/README.md
+    desc: grouped GEMM 순·역전파를 참조 구현(reference/moe_ops.py)과 대조하는 파라미터화 테스트, Qwen3 MoE 블록 끝단 테스트
+  - kind: bit-determinism
+    path: unsloth/kernels/rms_layernorm.py
+    desc: 여러 행 커널이 한 행 커널의 tl.sum 순서를 비트 단위로 재현하도록 WARPS 별 축약 순서를 맞춤(Bit-exact replay 주석)
+benchmark_method:
+  - MoE 는 benchmark/benchmark_fused_moe.py 로 HF Qwen3MoE 블록 대 융합판을 forward/backward 따로, --autotune 켜고 H100 에서 측정
+anti_patterns:
+  - desc: 한 행 전체(65536 폭)를 32 워프 프로그램 하나에 올리면 레지스터가 모자라 B200 에서 더 느려짐 — 작은 청크·적은 워프가 이김
+    evidence: unsloth/kernels/cross_entropy_loss.py
+  - desc: exp(x - logsumexp) - 1 을 그대로 쓰면 확신 레이블 기울기가 0 으로 사라짐
+    evidence: unsloth/kernels/cross_entropy_loss.py
+notes:
+  - 저장소가 Studio(로컬 UI)·추론까지 커져 tree 가 1.4만 파일, 학습 커널은 unsloth/kernels/ 에 집중
+  - "추정: 2배·70% 주장은 HF transformers+FA2 대비 QLoRA 단일 GPU 기준(블로그), 저장소 안에 재현 스크립트는 없음"

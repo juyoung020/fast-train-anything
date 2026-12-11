@@ -1,0 +1,165 @@
+repo: Denys88/rl_games
+url: https://github.com/Denys88/rl_games
+commit: 06188df27f4f292cff168f5d863a2f8283c95360
+analyzed: 2026-12-12
+domains: [rl-algorithm, rl-system]
+relevance: core
+summary: IsaacGym·IsaacLab·MJLab 등 GPU 시뮬레이터용 PPO/SAC 트레이너. 한 프로세스가 수천 env 를 텐서 그대로 받아 GPU 에서 롤아웃하고, Triton GAE 커널, torch.compile, 혼합 정밀도(롤아웃·업데이트 동일 autocast), 평탄 all_reduce/DDP 다중 GPU, 정규화 통계의 랭크 간 모멘트 병합을 제공한다.
+speed_claims:
+  - quote: "Added torch.compile support with configurable modes. Provides 10-40% performance improvement. Requires torch 2.2 or newer."
+    source: README.md
+    hardware: unknown
+    precision: unknown
+    scale: unknown
+    step_definition: "학습 처리량"
+    value: null
+    unit: "10-40%"
+    normalized: null
+    caveats: ["이후 버전에서 torch_compile 기본값은 off 로 바뀜(README 변경 기록)"]
+  - quote: "MicroDuck: 148 vs 120 final return over three seeds, and their final level reached in 3 minutes instead of 16."
+    source: README.md
+    hardware: unknown
+    precision: unknown
+    scale: "MJLab MicroDuck, 같은 장비·같은 예산"
+    step_definition: "벽시계 기준 rsl-rl 최종 수준 도달 시간"
+    value: 5.3
+    unit: x-wallclock-vs-rsl-rl
+    normalized: {value: 5.3, unit: "x", note: "16분/3분"}
+    caveats: ["알고리즘·하이퍼파라미터 차이 포함"]
+  - quote: "Added envpool support with a few atari examples. Works 3-4x time faster than ray."
+    source: README.md
+    hardware: unknown
+    precision: unknown
+    scale: "Atari"
+    step_definition: "env 처리량"
+    value: 3.5
+    unit: x-vs-ray
+    normalized: null
+    caveats: []
+techniques:
+  - id: triton-gae-kernel
+    new: true
+    name: (env, value) 쌍마다 Triton 프로그램 하나가 지평선을 커널 안에서 역방향 스캔
+    category: kernel-fusion
+    bottlenecks: [launch-overhead, python-overhead]
+    evidence:
+      - path: rl_games/triton_kernels/gae_kernel.py
+        symbol: _gae_kernel, _triton_gae (grid = (num_envs * value_size,))
+      - path: benchmarks/bench_triton_gae.py
+        symbol: 벤치
+    excerpt: |
+      for t_fwd in range(horizon):          # horizon: tl.constexpr
+          t = horizon - 1 - t_fwd
+          delta = reward_t + gamma * nextvalue * nextnonterminal - value_t
+          lastgaelam = delta + gamma * lam * nextnonterminal * lastgaelam
+          tl.store(advs_ptr + adv_offset, lastgaelam)
+    effect: null
+    pitfalls:
+      - horizon 이 constexpr 라 지평선 길이마다 재컴파일
+      - "추정: 프로그램당 스칼라 1개만 처리하므로 CTA 대부분 lane 이 놀아 env 수가 작으면 이득이 작다 — 블록당 여러 env 를 벡터로 처리하면 개선 여지"
+      - RLG_NO_TRITON=1 로 파이썬 루프 대체 경로 유지, tests/test_triton_gae.py 로 대조
+    training_use: GAE 의 시간당 커널 H 회 실행을 1회로 — GPU 시뮬 PPO 에서 업데이트 전 단계 지연 제거
+  - id: same-autocast-rollout-update
+    new: true
+    name: 롤아웃 추론과 업데이트에 같은 autocast 를 써 PPO 비율 잡음 방지, 기본은 TF32
+    category: low-precision-training
+    bottlenecks: [numerical-drift, correctness-risk]
+    evidence:
+      - path: rl_games/common/a2c_common.py
+        symbol: A2CBase.__init__ (amp_dtype = resolve_mixed_precision, 주석 "bf16 rounds the policy mean by up to 0.4 %")
+    excerpt: |
+      # bf16 rounds the policy mean by up to 0.4 %, which at small sigma is a
+      # KL of 0.01-0.03 per update at any learning rate and noise in the PPO
+      # ratio. fp16 rounds 8x finer. Rollouts use the same autocast as the
+      # update, so both see the same policy.
+    effect: null
+    pitfalls:
+      - bf16 은 작은 σ 연속 정책에서 업데이트당 KL 0.01-0.03 잡음 — 기본 off, fp16 이 8배 정밀
+    training_use: 혼합 정밀도 PPO 에서는 old logprob 를 계산한 정밀도와 새 logprob 정밀도를 반드시 맞춘다
+  - id: grad-scaler-skip-detect-no-sync
+    new: true
+    name: GradScaler 스케일 감소로 건너뛴 스텝 감지(첫 스텝 전 get_scale 은 동기화 없음)
+    category: low-precision-training
+    bottlenecks: [host-sync]
+    evidence:
+      - path: rl_games/common/a2c_common.py
+        symbol: "self.step_skipped = scale < self._last_scale"
+    excerpt: |
+      scale = self.scaler.get_scale()
+      self.step_skipped = scale < self._last_scale
+    effect: null
+    pitfalls:
+      - 건너뛴 스텝에서는 LR 스케줄러·KL 적응을 진행하지 않음
+    training_use: fp16 학습에서 inf 로 건너뛴 업데이트를 스케줄에 반영하지 않게
+  - id: flat-grad-single-allreduce
+    new: true
+    name: multi_gpu_grad_sync='flat_allreduce' 로 DDP 대신 평탄 기울기 all_reduce 선택
+    category: communication-overlap
+    bottlenecks: [communication]
+    evidence:
+      - path: rl_games/common/a2c_common.py
+        symbol: multi_gpu_grad_sync ('ddp' | 'flat_allreduce'), setup_multi_gpu
+    excerpt: |
+      self.multi_gpu_grad_sync = config.get('multi_gpu_grad_sync', 'ddp')
+    effect: null
+    pitfalls: []
+    training_use: 작은 정책망은 평탄 all_reduce 가 단순하고 빠를 수 있음
+  - id: running-stats-delta-merge
+    new: true
+    name: 관측 정규화 통계를 랭크 간 '지난 병합 이후 모멘트 델타' 만 all_reduce 로 합산(FP64 버퍼)
+    category: multi-device
+    bottlenecks: [numerical-drift, communication]
+    evidence:
+      - path: rl_games/common/a2c_common.py
+        symbol: merge_rank_stats, broadcast_rank_stats
+      - path: rl_games/algos_torch/running_mean_std.py
+        symbol: RunningMeanStd (float64 buffers)
+    excerpt: |
+      deltas = [c - p for c, p in zip(cur, prev)]
+      for t in deltas: all_reduce(t)
+      m.running_var.copy_((weighted_sq / n - m.running_mean ** 2).clamp_(min=1e-8))
+    effect: null
+    pitfalls:
+      - 전체 누계를 매번 합치면 공유 이력이 중복 가중되어 count 가 기하급수 증가 → 정규화가 얼어붙음(주석)
+      - (var+mean²)·count 복원은 상쇄 위험 — FP64 필요
+    training_use: 다중 GPU PPO 에서 정규화기를 동기화할 때 델타 병합을 쓴다
+  - id: gpu-resident-rollout
+    new: false
+    name: 텐서 관측이면 numpy 변환 없이 ppo_device 로 바로, 행동도 텐서로 env 에 전달
+    category: training-loop
+    bottlenecks: [pcie-transfer, host-sync]
+    evidence:
+      - path: rl_games/common/a2c_common.py
+        symbol: A2CBase.env_step / preprocess_actions (is_tensor_obses)
+    excerpt: |
+      if not self.is_tensor_obses:
+          actions = actions.cpu().numpy()
+    effect: null
+    pitfalls: []
+    training_use: GPU 시뮬과 정책을 같은 장치에 두고 행동·관측을 텐서로만 교환
+  - id: unit-norm-weight-projection
+    new: true
+    name: FlashSAC — 옵티마이저 스텝 뒤 선형층 행을 단위 노름으로, 정규화층 가중치를 √d 로 재투영
+    category: optimizer-design
+    bottlenecks: [sample-efficiency, numerical-drift]
+    evidence:
+      - path: rl_games/algos_torch/flash_sac_network.py
+        symbol: project_weights, _unit_rows_, _scale_to_sqrt_dim_
+    excerpt: |
+      def _unit_rows_(weight):
+          weight.copy_(F.normalize(weight, dim=-1, eps=_EPS))
+    effect: null
+    pitfalls: []
+    training_use: 큰 배치·높은 업데이트 비율 SAC 에서 가중치 노름 폭주를 막아 큰 학습률 사용
+verification:
+  - kind: reference-parity
+    path: tests/test_triton_gae.py
+    desc: Triton GAE 와 파이썬 루프 GAE 결과 대조
+benchmark_method:
+  - "benchmarks/bench_triton_gae.py 로 Triton vs PyTorch GAE 비교"
+  - "env(sim) 스텝 fps 를 정책 추론과 분리해 보고(README 변경 기록)"
+  - "참조 트레이너와 같은 장비·같은 예산에서 벽시계 대비 리턴 곡선 비교(MJLab)"
+anti_patterns:
+  - desc: torch.compile 을 기본 on 으로 했다가 off 로 되돌림 — 컴파일 비용·호환성 문제(README 1.6.5 기록)
+    evidence: README.md
+notes: []

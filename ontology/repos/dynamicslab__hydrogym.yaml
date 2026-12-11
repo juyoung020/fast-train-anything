@@ -1,0 +1,146 @@
+repo: dynamicslab/hydrogym
+url: https://github.com/dynamicslab/hydrogym
+commit: 11cf5773b7c39cdf866bc8caf385a0612337ec07
+analyzed: 2026-12-12
+domains: [rl-env, cfd]
+relevance: core
+summary: 유체 제어 RL 벤치(Firedrake FEM, MAIA LBM/FV, NEK5000/NekRS, JAX·JAX-Fluids). JAX 채널은 FFT+3중대각 직접 압력 풀이와 lax.scan 하위 스텝, NekRS는 MPMD로 시뮬 M개를 동시에 굴려 정책 하나에 공급한다.
+speed_claims:
+  - quote: "runs about 10 to 20 times faster than BiCGStab"
+    source: hydrogym/jax/solvers/channel_fd.py
+    hardware: unknown
+    precision: fp32
+    scale: "기본 72x72x72 채널"
+    step_definition: "압력 Poisson 풀이 1회 (direct vs BiCGStab)"
+    value: 10
+    unit: x-speedup
+    normalized: null
+    caveats: ["10~20배 범위의 하한 값만 기록", "BiCGStab은 fp32에서 불안정해 사실상 fp64 비교로 추정"]
+  - quote: "M simulations take about the wall time of one per action and give M times the transitions"
+    source: hydrogym/nekrs/multisim.py
+    hardware: unknown
+    precision: unknown
+    scale: "M개 인스턴스 x N 랭크"
+    step_definition: "액션 1회당 M개 시뮬 동시 진행"
+    value: null
+    unit: transitions/s
+    normalized: null
+    caveats: ["정성 주장, 수치 없음"]
+techniques:
+  - id: separable-fft-tridiagonal-poisson
+    new: true
+    name: 분리 가능한 Poisson 연산자를 수평 FFT + 수직 3중대각(Thomas, lax.scan)으로 직접 풀이
+    category: problem-structure
+    bottlenecks: [iteration-count, ill-conditioning]
+    evidence:
+      - path: hydrogym/jax/solvers/channel_fd.py
+        symbol: _DirectPoisson.solve, _DirectPoisson._tridiag
+    excerpt: |
+      rhat = jnp.fft.fft2(r, axes=(0, 1))
+      d = self.diag0[None, None, :] + self.lam[:, :, None]
+      sol = self._tridiag(d, rhat)
+      zero_mode = self.tz_inv @ rhat[0, 0, :].at[0].set(0.0)
+    effect: {claim: "BiCGStab 대비 약 10~20배", source: hydrogym/jax/solvers/channel_fd.py, conditions: "기본 fp32 direct vs BiCGStab"}
+    pitfalls:
+      - 특이 영모드(상수 null space)는 별도 처리(행 교체 역행렬 + pinned 값의 양립 조건)
+      - 반복 BiCGStab은 fp32에서 breakdown → 조합 자체를 거부
+    training_use: 주기 경계 격자 유체·열 시뮬은 반복 풀이 대신 FFT 직접 풀이로 고정 비용·fp32 안정 확보
+  - id: substeps-in-kernel
+    new: false
+    name: 액션 1회의 하위 시뮬 스텝을 lax.scan 안에
+    category: kernel-structure
+    bottlenecks: [launch-overhead, python-overhead]
+    evidence:
+      - path: hydrogym/jax/envs/channel_fd.py
+        symbol: "jax.lax.scan(body, st0, None, length=self.nsteps)"
+      - path: hydrogym/jax/solvers/channel_fd.py
+        symbol: ChannelFD.run
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 제어 주기 사이의 유체 스텝을 scan으로 묶어 jit 한 번에
+  - id: compile-time-constant-precompute
+    new: true
+    name: jax.ensure_compile_time_eval로 연산자 상수(고유값·역행렬)를 추적 밖에서 한 번만 계산
+    category: jit-compilation
+    bottlenecks: [recompilation, wallclock-eval-cost]
+    evidence:
+      - path: hydrogym/jax/solvers/channel_fd.py
+        symbol: ChannelFD._solve_direct
+    excerpt: |
+      if self._direct is None:
+          with jax.ensure_compile_time_eval():  # constants, never tracers
+              self._direct = _DirectPoisson(self)
+    effect: null
+    pitfalls:
+      - 첫 호출이 jit/grad 안이면 상수가 tracer로 새는 문제를 막기 위한 것
+    training_use: 관측 정규화 행렬·테이블 등 상수를 jit 안에서 처음 만들 때 tracer 누수 방지
+  - id: warm-start-iterative-solve
+    new: true
+    name: 반복 압력 풀이를 직전 해로 warm start, 허용오차·초기값엔 기울기 차단
+    category: warm-start-continuation
+    bottlenecks: [iteration-count]
+    evidence:
+      - path: hydrogym/jax/solvers/channel_fd.py
+        symbol: ChannelFD._solve_bicgstab
+    excerpt: |
+      atol = lax.stop_gradient(jnp.maximum(self.cfg.pressure_tol * jnp.linalg.norm(rhs.ravel()), _EPS_TINY))
+      p0 = lax.stop_gradient(p0)
+    effect: null
+    pitfalls:
+      - 우변 0이면 lineax BiCGStab이 0/0 NaN → where로 0 반환하는 래퍼
+    training_use: 스텝 간 연속인 내부 풀이(압력·접촉)를 직전 해로 시작해 반복 수 감소
+  - id: mpmd-multi-sim-vecenv
+    new: true
+    name: MPMD 동시 실행으로 외부 솔버 M개를 정책 하나에 연결(step_async/step_wait)
+    category: cpu-parallel
+    bottlenecks: [wallclock-eval-cost, sample-efficiency]
+    evidence:
+      - path: hydrogym/nekrs/multisim.py
+        symbol: make_envs, MultiSimVecEnv
+      - path: hydrogym/maia/mpmd_interface.py
+        symbol: (MPMD 인터페이스)
+    excerpt: |
+      mpirun -n 1 python train.py : -n N env NEKRS_MPMD_COLOR=1 nekrs-mpmd --setup case.par : ...
+    effect: null
+    pitfalls:
+      - 스냅샷 초기조건 라이브러리는 첫 시뮬만 만들고 나머지는 디스크에서 읽음
+      - 예외 시 모든 인스턴스에 TERMN을 보내야 MPI 교착이 안 남
+    training_use: 무거운 외부 시뮬 RL은 시뮬 여러 개를 비동기로 굴려 액션당 M배 전이 확보
+  - id: vmap-batching
+    new: false
+    name: Gymnax 래퍼에서 reset/step을 vmap
+    category: vectorization
+    bottlenecks: [python-overhead]
+    evidence:
+      - path: hydrogym/jax/env_core.py
+        symbol: "self.step = jax.vmap(self._env.step, in_axes=(0, 0, 0, None))"
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: JAX 유체 환경 다수를 한 배치로
+  - id: jit-whole-step
+    new: false
+    name: 래퍼 step/reset을 jax.jit(static_argnums=0)
+    category: jit-compilation
+    bottlenecks: [python-overhead]
+    evidence:
+      - path: hydrogym/jax/env_core.py
+        symbol: LogWrapper.step
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 환경 스텝 전체 jit
+verification:
+  - kind: reference-parity
+    path: hydrogym/jax/solvers/channel_fd.py
+    desc: 연산자가 DNSLab(Matlab) 희소 행렬을 반올림 오차까지 재현한다고 명시
+  - kind: other
+    path: .devcontainer/scripts/test_cpu_solvers.sh
+    desc: 컨테이너별 솔버 테스트 스크립트(CPU·GPU)
+benchmark_method: []
+anti_patterns:
+  - desc: fp32 + BiCGStab 조합이 breakdown·NaN으로 제어 유동 발산 → 조합 거부
+    evidence: hydrogym/jax/solvers/channel_fd.py
+notes:
+  - JAX 백엔드는 gym.make 밖에 둬서 jit/grad 추적 가능하게 설계

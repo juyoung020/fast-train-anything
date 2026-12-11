@@ -1,0 +1,130 @@
+repo: taichi-dev/taichi
+url: https://github.com/taichi-dev/taichi
+commit: ba0e81dce559fb63a5958bf82feb1d00c55c02fe
+analyzed: 2026-12-12
+domains: [compiler-dsl, gpu-simulation, gpu-programming, physics-engine]
+relevance: core
+summary: 파이썬 내장 DSL을 LLVM/SPIR-V로 컴파일하는 GPU·CPU 병렬 언어. 시뮬 코드의 전역 원자 연산을 스레드 로컬 누적·워프 셔플 리덕션·일반 load/store로 자동 강등하고, 블록 로컬 스크래치패드(BLS), 루프 불변 전역 로드 캐시, 희소 계층 자료구조(SNode)를 컴파일러가 처리한다. Genesis 의 커널 언어(quadrants)가 여기서 갈라짐.
+speed_claims: []
+techniques:
+  - id: thread-local-reduction
+    new: true
+    name: 오프로드 안의 전역 원자 리덕션(add/max/min)을 스레드 로컬 버퍼 누적 후 스레드당 원자 1번으로 자동 변환
+    category: kernel-structure
+    bottlenecks: [memory-bandwidth, instruction-throughput]
+    evidence:
+      - path: taichi/transforms/make_thread_local.cpp
+        symbol: find_global_reduction_destinations
+    excerpt: |
+      // Find the destinations of global atomic reductions that can be demoted into TLS buffer.
+      // 같은 주소에 다른 load/store/다른 종류 원자 연산이 있으면 제외
+    effect: null
+    pitfalls:
+      - 같은 목적지에 일반 load/store가 섞이면 적용 안 됨(maybe_same_address 보수적 분석)
+    training_use: 보상 합·통계 같은 전역 합산은 스레드 로컬 누적 → 워프 리덕션 → 원자 1번
+  - id: warp-shuffle-reduce-then-atomic
+    new: true
+    name: 워프가 꽉 찼으면 shfl_down 5단계 리덕션 후 레인 0만 원자 연산, 아니면 그냥 원자
+    category: kernel-structure
+    bottlenecks: [instruction-throughput, memory-bandwidth]
+    evidence:
+      - path: taichi/runtime/llvm/runtime_module/runtime.cpp
+        symbol: DEFINE_REDUCTION (reduce_add_f32)
+    excerpt: |
+      uint32_t mask = cuda_active_mask();
+      if (mask != 0xFFFFFFFF) { atomic_add(result, val); }
+      else { warp_result = warp_reduce_add(0xFFFFFFFF, val);   // offset 16,8,4,2,1
+             if ((thread_idx() & 31) == 0) atomic_add(result, warp_result); }
+    effect: null
+    pitfalls:
+      - 분기로 일부 레인만 활성이면 리덕션 생략(원자 32번) — 활성 마스크 검사가 정확성의 핵심
+    training_use: 같은 주소로 모이는 원자 연산을 워프당 1번으로 32배 줄임
+  - id: demote-loop-unique-atomics
+    new: true
+    name: 루프 인덱스로 유일하게 접근되는 주소의 원자 연산을 load-add-store로 강등
+    category: kernel-structure
+    bottlenecks: [instruction-throughput]
+    evidence:
+      - path: taichi/transforms/demote_atomics.cpp
+        symbol: DemoteAtomics
+    excerpt: |
+      // $d' = load $a ; $e' = add $d' $b ; store [$a <- $e']   <-- added by demote_atomic
+    effect: null
+    pitfalls:
+      - 유일성 분석이 틀리면 경합 버그 — 분석은 loop_unique 표시와 SNode 접근 플래그에 의존
+    training_use: 사용자가 습관적으로 쓴 atomic += 를 컴파일러가 안전할 때만 일반 연산으로
+  - id: shared-memory-stencil-cache
+    new: false
+    name: 블록 로컬 스토리지(BLS) — 구조 for 루프의 이웃 읽기를 블록 공유메모리 스크래치패드로 자동 전환
+    category: memory-layout
+    bottlenecks: [memory-bandwidth, memory-roundtrip]
+    evidence:
+      - path: taichi/transforms/make_block_local.cpp
+        symbol: make_block_local_offload
+    excerpt: null
+    effect: null
+    pitfalls:
+      - 쓰기 접근 BLS 미지원, 읽기와 누적 동시 미지원(TI_ASSERT)
+    training_use: 격자 기반 시뮬(MPM P2G/G2P, 스텐실)에서 ti.block_local 힌트로 공유메모리 캐시
+  - id: licm-global-loads
+    new: true
+    name: 루프 불변 전역 변수 로드를 루프 밖 지역 변수로 끌어올리고 끝에 한 번 저장
+    category: memory-layout
+    bottlenecks: [memory-roundtrip, memory-bandwidth]
+    evidence:
+      - path: taichi/transforms/cache_loop_invariant_global_vars.cpp
+        symbol: CacheLoopInvariantGlobalVars
+      - path: taichi/transforms/loop_invariant_code_motion.cpp
+        symbol: LoopInvariantCodeMotion
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 커널 안 내부 루프(하위 스텝·반복 솔버)에서 같은 전역 값을 반복해 읽지 않게
+  - id: sparse-hierarchical-snode
+    new: true
+    name: dense/bitmasked/pointer/dynamic 노드를 쌓은 계층 희소 자료구조와 활성 블록 목록 생성(listgen)
+    category: memory-layout
+    bottlenecks: [memory-capacity, algorithmic-complexity]
+    evidence:
+      - path: taichi/runtime/llvm/runtime_module/node_bitmasked.h
+        symbol: Bitmasked
+      - path: taichi/runtime/llvm/runtime_module/runtime.cpp
+        symbol: element_listgen_root
+    excerpt: null
+    effect: null
+    pitfalls:
+      - 희소 구조의 listgen 은 매 struct-for 마다 비용 — 활성 블록 수가 적을 때만 이득(추정)
+    training_use: 입자가 차지한 격자 칸만 메모리·계산 (MPM·유체)
+  - id: cpu-build-of-gpu-source
+    new: false
+    name: 같은 커널을 CPU(LLVM x64/arm64) 백엔드로 실행
+    category: verification
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: taichi/transforms/make_cpu_multithreaded_range_for.cpp
+        symbol: make_cpu_multithreaded_range_for
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: GPU 결과를 CPU 백엔드와 대조
+  - id: check-out-of-bound-debug
+    new: true
+    name: 디버그 모드에서 컴파일러가 모든 전역 인덱스에 범위 검사 삽입
+    category: verification
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: taichi/transforms/check_out_of_bound.cpp
+        symbol: CheckOutOfBound
+    excerpt: null
+    effect: null
+    pitfalls:
+      - 느려서 디버그 전용
+    training_use: GPU 커널의 조용한 범위 밖 쓰기를 개발 단계에서 잡음
+verification:
+  - kind: unit
+    path: tests/python
+    desc: 백엔드별(arch) 매개변수화 테스트
+benchmark_method: []
+anti_patterns: []
+notes:
+  - "추정: 개발 활동은 2024년 이후 크게 줄었고(마지막 푸시 2026-10), 활발한 포크는 Genesis 의 quadrants"

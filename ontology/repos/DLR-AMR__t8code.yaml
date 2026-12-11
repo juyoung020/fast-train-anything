@@ -1,0 +1,135 @@
+repo: DLR-AMR/t8code
+url: https://github.com/DLR-AMR/t8code
+commit: 4d2175a38868a7a75c6ec83460230e615d0ba47a
+analyzed: 2026-12-12
+domains: [mesh, cfd, hpc-scheduling]
+relevance: partial
+summary: 공간채움곡선(Morton/TM) 기반 트리 숲으로 혼합 요소 적응 격자(AMR)를 MPI 분산 관리하는 C/C++ 라이브러리. 정밀화·조대화·2:1 균형·가중 분할·고스트를 제공.
+speed_claims:
+  - quote: "scaling to at least one million MPI ranks and over 1 trillion mesh elements."
+    source: README.md
+    hardware: unknown
+    precision: unknown
+    scale: "1M MPI ranks, 1e12 elements"
+    step_definition: "격자 관리(정밀화·분할 등)의 확장성"
+    value: 1000000
+    unit: MPI ranks
+    normalized: null
+    caveats: [저장소 안에 해당 측정 스크립트·결과 수치는 없음, 논문 인용]
+  - quote: "This can speed up a simulation by orders of magnitude compared to a uniformly fine mesh."
+    source: README.md
+    hardware: unknown
+    precision: unknown
+    scale: unknown
+    step_definition: "균일 미세 격자 대비 시뮬 전체"
+    value: null
+    unit: null
+    normalized: null
+    caveats: [정성적 주장]
+techniques:
+  - id: adaptive-mesh-refinement
+    new: true
+    name: 필요한 곳만 정밀화하는 적응 격자
+    category: algo-selection
+    bottlenecks: [algorithmic-complexity, memory-capacity]
+    evidence:
+      - path: src/t8_forest/t8_forest_adapt.cxx
+        symbol: t8_forest_adapt / t8_forest_adapt_coarsen_recursive
+    effect: {claim: "균일 미세 격자 대비 수 자릿수 가속(정성)", source: README.md, conditions: "충격파·경계층 등 국소 현상"}
+    pitfalls:
+      - 2:1 균형(t8_forest_balance)과 재분할 비용이 매 적응마다 듦 — 적응 주기를 너무 짧게 잡으면 손해(추정)
+    training_use: 지형·장애물 거리장·유동 대리장 등 공간 필드를 학습 환경에 넣을 때 관심 영역만 세밀하게
+  - id: space-filling-curve-ordering
+    new: true
+    name: 공간채움곡선 선형 id 로 요소 정렬·저장·분할
+    category: memory-layout
+    bottlenecks: [communication, uncoalesced-access, load-imbalance]
+    evidence:
+      - path: src/t8_schemes/t8_standalone/t8_standalone_implementation.hxx
+        symbol: element_get_linear_id
+      - path: README.md
+        symbol: "Pluggable space-filling curves (SFCs)"
+    excerpt: |
+      while (ancestor.level != 0) {
+        const t8_child_id childid = element_get_child_id (&ancestor);
+        element_get_parent (&ancestor, &ancestor);
+        for (int ichild = 0; ichild < childid; ichild++) { ... parent_id += num_child_descendants; }
+        id += parent_id;
+      }
+    effect: null
+    pitfalls:
+      - SFC 를 교체 가능하게 만든 대가로 가상 디스패치·일반 구현은 비트 연산 전용 구현보다 느림(추정)
+    training_use: 대량 개체(입자·에이전트)를 Morton 순으로 정렬해 이웃 탐색·캐시 지역성·GPU 분할을 개선
+  - id: weighted-prefix-partition
+    new: true
+    name: 요소 가중치 누적합(Exscan)으로 균등 부하 분할
+    category: multi-device
+    bottlenecks: [load-imbalance]
+    evidence:
+      - path: src/t8_forest/t8_forest_partition.cxx
+        symbol: t8_forest_partition_compute_new_offset
+    excerpt: |
+      sc_MPI_Exscan (&local_partition_weight, &local_offset, 1, sc_MPI_DOUBLE, sc_MPI_SUM, comm);
+      ...
+      accumulated_weight += weight_fcn (forest_from, ltreeid, ielm);
+      while (accumulated_weight > forest_weight * iproc / mpisize) { ... }
+    effect: null
+    pitfalls:
+      - 빈 분할이 생길 수 있어 if 가 아닌 while 로 처리
+    training_use: 비용이 다른 환경(에피소드 길이·충돌 수)을 여러 GPU/프로세스에 나눌 때 비용 가중 누적합으로 경계 결정
+  - id: shared-memory-offset-array
+    new: true
+    name: 노드 내 공유메모리 오프셋 배열
+    category: multi-device
+    bottlenecks: [memory-capacity, communication]
+    evidence:
+      - path: src/t8_forest/t8_forest_partition.cxx
+        symbol: t8_forest_partition_create_offsets (t8_shmem_array_allgather)
+    effect: null
+    pitfalls: []
+    training_use: 같은 노드의 여러 학습 프로세스가 공통 표(분할표·리플레이 메타)를 복제 없이 공유
+  - id: compile-time-dims
+    new: false
+    name: 요소 종류를 템플릿 인자로(if constexpr)
+    category: registers-occupancy
+    bottlenecks: [branch-divergence]
+    evidence:
+      - path: src/t8_schemes/t8_standalone/t8_standalone_implementation.hxx
+        symbol: "template <t8_eclass TEclass> struct t8_standalone_scheme"
+    effect: null
+    pitfalls: []
+    training_use: 개체 종류별 분기를 템플릿 특수화로 없애 내부 루프를 상수화
+  - id: object-memory-pool
+    new: true
+    name: 고정 크기 요소 메모리 풀
+    category: memory-layout
+    bottlenecks: [memory-bandwidth]
+    evidence:
+      - path: src/t8_schemes/t8_standalone/t8_standalone_implementation.hxx
+        symbol: "sc_mempool_new (element_size)"
+    effect: null
+    pitfalls: []
+    training_use: 핫루프에서 개체 생성·삭제 시 malloc 대신 풀 재사용
+  - id: amdahl-split-timing
+    new: false
+    name: 단계별 내장 프로파일 타이머
+    category: diagnose
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: src/t8_forest/t8_forest_partition.cxx
+        symbol: "forest->profile->forest_offsets_runtime = -sc_MPI_Wtime ()"
+      - path: benchmarks/t8_time_fractal.cxx
+        symbol: "sc_stats_accumulate / sc_stats_compute"
+    effect: null
+    pitfalls: []
+    training_use: 적응·분할·고스트 단계별 시간을 따로 누적하고 rank 간 min/max/평균 통계로 출력
+verification:
+  - kind: unit
+    path: test/
+    desc: gtest 기반 테스트스위트 + codecov, 디버그 빌드에서 T8_ASSERT 로 SFC 순서·분할 경계 불변식 검사(t8_forest_partition_test_desc)
+benchmark_method:
+  - benchmarks/t8_time_*.cxx — 정밀화·조대화·분할을 runs 번 반복, sc_stats 로 MPI rank 간 통계 출력
+anti_patterns: []
+notes:
+  - GPU 해석기는 별도 저장소 t8gpu
+  - 학습 고속화엔 직접 쓰기보다 SFC 정렬·가중 분할 아이디어 차용이 현실적

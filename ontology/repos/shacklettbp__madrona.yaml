@@ -1,0 +1,173 @@
+repo: shacklettbp/madrona
+url: https://github.com/shacklettbp/madrona
+commit: 86457089d677d94e2826613c8ba62d180b50ab41
+analyzed: 2026-12-12
+domains: [gpu-simulation, rl-env, rl-system, gpu-kernels]
+relevance: core
+summary: 수천 개 환경을 GPU 한 장에서 돌리는 배치 시뮬레이션용 ECS 게임 엔진. 사용자 시스템 전체를 NVRTC로 하나의 지속형(persistent) 메가커널로 컴파일하고, 장치 쪽 태스크 그래프 스케줄러가 노드별 작업을 워프·블록에 나눠준다. 컴포넌트는 아키타입별 SoA 열로 저장한다.
+speed_claims: []
+techniques:
+  - id: persistent-megakernel-taskgraph
+    new: true
+    name: 지속형 메가커널 + 장치 태스크 그래프 스케줄러
+    category: kernel-structure
+    bottlenecks: [launch-overhead, host-sync, low-occupancy]
+    evidence:
+      - path: src/mw/device/megakernel_impl.inl
+        symbol: megakernelImpl
+      - path: src/mw/device/taskgraph.cpp
+        symbol: TaskGraph::getWork
+    excerpt: |
+      while (true) {
+        WorkerState s = taskgraph.getWork(&node_data,&func_id,&node_id,&off);
+        if (s == Exit) break;
+        if (s == Loop) { __nanosleep(0); continue; }
+        if (s == Run) dispatch(func_id, node_data, off);   // switch(func_id)
+        taskgraph.finishWork(lane_executed);
+      }
+    effect: null
+    pitfalls:
+      - 모든 시스템이 한 커널이라 가장 레지스터를 많이 쓰는 시스템이 전체 occupancy를 정함
+      - 노드 사이에는 전역 진행(cur_node_idx_) 대기가 있어 짧은 노드가 많으면 스핀(__nanosleep) 낭비
+    training_use: 환경 스텝의 수십 개 작은 단계를 커널 수십 번 대신 launch 1번으로, 노드 사이 의존은 장치 원자 카운터로
+  - id: warp-aggregated-work-claim
+    new: true
+    name: 워프 대표 1스레드가 atomic으로 작업 묶음을 받고 shfl로 나눔
+    category: kernel-structure
+    bottlenecks: [instruction-throughput, load-imbalance]
+    evidence:
+      - path: src/mw/device/taskgraph.cpp
+        symbol: TaskGraph::getWork
+    excerpt: |
+      if (lane_idx == 0)
+        base_offset = cur_node->curOffset.fetch_add_relaxed(32 / num_threads_per_invocation);
+      base_offset = __shfl_sync(mwGPU::allActive, base_offset, 0);
+      int32_t thread_offset = base_offset + lane_idx / num_threads_per_invocation;
+    effect: null
+    pitfalls:
+      - 호출당 스레드 수가 32보다 크면 블록 단위로 바꿔 __syncthreads 두 번이 필요
+    training_use: 동적 개수 작업(살아있는 에이전트, 접촉 쌍)을 원자 연산 32배 적게 분배
+  - id: regcap-from-target-occupancy
+    new: true
+    name: 목표 블록 수에서 레지스터 상한을 계산해 -maxrregcount와 __launch_bounds__에 박기
+    category: registers-occupancy
+    bottlenecks: [register-pressure, low-occupancy]
+    evidence:
+      - path: src/mw/cuda_exec.cpp
+        symbol: compileCode (max_registers = 65536 / numThreads / numBlocksPerSM)
+    excerpt: |
+      uint32_t max_registers = 65536 / cfg.numThreads / cfg.numBlocksPerSM;
+      max_registers -= max_registers % 8;            // 8 단위 할당
+      max_registers = max_registers > 255 ? 255 : max_registers;
+      postfix += "__launch_bounds__(" + numThreads + ", " + numBlocksPerSM + ")";
+    effect: null
+    pitfalls:
+      - 상한이 낮으면 로컬 메모리 스필이 생김 — 설정 여러 개를 미리 컴파일해 노드별로 고르게 함(MADRONA_MWGPU_EXEC_CONFIG_FILE)
+    training_use: 커널 하나가 occupancy 목표(예 256스레드×블록 k개/SM)를 지키도록 레지스터 예산을 공식으로 정함
+  - id: nvrtc-runtime-cache
+    new: false
+    name: 사용자 소스를 NVRTC로 런타임 컴파일, CUBIN을 파일 캐시
+    category: codegen
+    bottlenecks: [developer-time, recompilation]
+    evidence:
+      - path: src/mw/cuda_exec.cpp
+        symbol: loadCache (MADRONA_MWGPU_KERNEL_CACHE)
+    excerpt: null
+    effect: null
+    pitfalls:
+      - 캐시 키에 설정·소스 변경이 반영되지 않으면 오래된 CUBIN을 씀(사용자가 파일 삭제해야 함, 추정)
+    training_use: 실험마다 수십 초 걸리는 메가커널 JIT를 캐시로 건너뜀
+  - id: device-lto-link
+    new: true
+    name: -dlto + nvJitLink로 장치 코드 전체 링크 타임 최적화
+    category: jit-compilation
+    bottlenecks: [instruction-throughput, register-pressure]
+    evidence:
+      - path: src/mw/cuda_exec.cpp
+        symbol: compileCode (OptMode::LTO, NVJITLINK_INPUT_LTOIR)
+    excerpt: |
+      if (opt_mode == CompileConfig::OptMode::LTO) {
+        compile_flags.push_back("-dlto");
+        linker_flags.push_back("-lto");
+      }
+    effect: null
+    pitfalls:
+      - 링크 시간 증가, 디버그 모드에선 -G로만 최적화 끔
+    training_use: 여러 번역 단위에 나뉜 장치 함수가 메가커널 안에서 인라인되도록
+  - id: soa-layout
+    new: false
+    name: 아키타입별 테이블, 컴포넌트마다 열(column) 하나
+    category: memory-layout
+    bottlenecks: [uncoalesced-access, memory-bandwidth]
+    evidence:
+      - path: src/mw/device/state.cpp
+        symbol: StateManager::resizeArchetype
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 관측 텐서로 내보낼 열을 그대로 PyTorch 텐서로 노출(복사 없음)
+  - id: virtual-memory-reserve-grow
+    new: true
+    name: 큰 가상주소를 예약해 두고 필요한 만큼만 물리 메모리 매핑해 키우기
+    category: memory-layout
+    bottlenecks: [memory-capacity, memory-roundtrip]
+    evidence:
+      - path: src/mw/device/state.cpp
+        symbol: resizeArchetype (alloc->mapMemory(grow_base, ...))
+    excerpt: |
+      void *grow_base = (char *)column_base + cur_mapped_bytes;
+      alloc->mapMemory(grow_base, mapped_bytes_diff);
+    effect: null
+    pitfalls:
+      - 예약 상한(reservedRows)을 넘으면 assert — 상한 설계 필요
+    training_use: 개체 수가 변하는 환경에서 realloc+복사 없이 버퍼를 키움(포인터 안정)
+  - id: sort-by-world-for-locality
+    new: true
+    name: 메가커널 안에서 CUB 원스위프 기수 정렬로 행을 world id 순으로 재배치
+    category: memory-layout
+    bottlenecks: [cache-miss, uncoalesced-access]
+    evidence:
+      - path: src/mw/device/sort_archetype.cpp
+        symbol: BlockRadixRankMatchEarlyCountsCustom
+    excerpt: |
+      inline constexpr int RADIX_BITS = 8;   // 4패스로 32비트 키
+      // Copied and modified from AgentRadixSortOnesweep in CUB to support megakernel
+    effect: null
+    pitfalls:
+      - 정렬 자체 비용 — 생성·삭제가 많은 스텝 뒤에만
+    training_use: 같은 환경의 개체를 인접 행에 모아 world 단위 루프의 캐시 적중률 확보
+  - id: cuda-graph-capture
+    new: false
+    name: 메가커널 런치 묶음을 CUgraph로 만들어 스텝마다 재생
+    category: launch-sync
+    bottlenecks: [launch-overhead]
+    evidence:
+      - path: src/mw/cuda_exec.cpp
+        symbol: makeTaskGraphRunGraph (cuGraphAddKernelNode, cuGraphInstantiate)
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: Python에서 step() 한 번이 그래프 한 번 재생
+  - id: cpu-build-of-gpu-source
+    new: false
+    name: 같은 시뮬 코드를 CPU 백엔드(mw_cpu)로 실행
+    category: verification
+    bottlenecks: [correctness-risk, developer-time]
+    evidence:
+      - path: src/mw/cpu_exec.cpp
+        symbol: ThreadPoolExecutor
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: GPU 버그를 CPU 디버거·시각화로 재현
+verification:
+  - kind: other
+    path: src/mw/device/include/madrona/mw_gpu/tracing.hpp
+    desc: 장치 쪽 이벤트 트레이싱(blockStart/blockWait/nodeStart)으로 노드별 시간 기록(MADRONA_TRACING)
+benchmark_method:
+  - "README는 처리량 수치를 내지 않고 논문(SIGGRAPH 2023)과 프로젝트 페이지로 넘김"
+anti_patterns:
+  - desc: 메가커널 하나에 모든 시스템을 넣으면 가장 무거운 시스템이 레지스터 예산을 정해 나머지 occupancy를 깎음 — 그래서 설정별 메가커널 여러 개를 컴파일해 노드마다 선택
+    evidence: src/mw/cuda_exec.cpp
+notes:
+  - "추정: 마지막 푸시 2025-11, 연구용 코드라 API 변경 잦음(README 고지)"

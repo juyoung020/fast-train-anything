@@ -1,0 +1,168 @@
+repo: NVIDIA/nccl
+url: https://github.com/NVIDIA/nccl
+commit: 351f33fd087e0c4d0cfb99f1c61dc13da7996c28
+analyzed: 2026-12-12
+domains: [distributed-training, gpu-kernels, gpu-programming]
+relevance: core
+summary: NVIDIA 다중 GPU 집합 통신 라이브러리. 링·트리·NVLS 알고리즘 x Simple·LL·LL128 프로토콜 조합을 지연+바이트/대역폭 비용 모델로 메시지 크기마다 고르고, 커널 안에서 128비트 휘발성 적재·깃발 동봉 저장·슬라이스 파이프라인으로 복사·감산을 한 번에 한다.
+speed_claims: []
+techniques:
+  - id: flag-in-data-protocol
+    new: true
+    name: 데이터와 깃발을 같은 원자 저장 단위에 넣어 펜스 없이 수신 확인(LL·LL128)
+    category: launch-sync
+    bottlenecks: [latency-bound, host-sync]
+    evidence:
+      - path: src/device/prims_ll.h
+        symbol: Primitives<ProtoLL>::readLL / storeLL
+      - path: src/device/prims_ll128.h
+        symbol: Primitives<ProtoLL128>::recvReduceSendCopy
+    excerpt: |
+      asm volatile("ld.volatile.global.v4.u32 {%0,%1,%2,%3}, [%4];"
+                   : "=r"(data1), "=r"(flag1), "=r"(data2), "=r"(flag2) ...);
+      } while ((flag1 != flag) || (flag2 != flag));
+      // LL128: 워프 단위 128B 줄, 줄마다 8B 하나가 깃발
+      needReload |= flagThread && (vr[u + 1] != flag);
+      } while (__any_sync(WARP_MASK, needReload));
+    effect: null
+    pitfalls:
+      - LL은 16B 저장 중 8B만 데이터라 유효 대역폭 절반(ring.cc 에서 busBw*0.5 로 모델링), LL128 은 120/128 (0.92 계수)
+      - LL128 은 128B 저장이 원자적으로 보이는 하드웨어(NVLink 등)에서만 안전, 깃발 반복 순환 시 슬라이스 정리(cleanup) 필요
+    training_use: 작은 그래디언트·작은 RL 배치처럼 지연이 지배하는 통신은 깃발 동봉 프로토콜(LL)을 강제하거나 기본 선택을 믿는다
+  - id: alpha-beta-cost-model-select
+    new: true
+    name: 지연+바이트/대역폭 비용 표로 알고리즘·프로토콜·채널 수를 메시지마다 선택
+    category: algo-selection
+    bottlenecks: [communication, latency-bound, network-bandwidth]
+    evidence:
+      - path: src/tuning/ring.cc
+        symbol: generalBandwidths / generalLatencies 계산
+      - path: src/tuning/tuning.cc
+        symbol: 비용 표 조회
+      - path: docs/contrib/architecture/learning/en/math-and-performance.md
+        symbol: "estimated time = latency + bytes/effective bandwidth"
+    excerpt: |
+      float busBw = bw * comm->graphs[algo].nChannels;
+      if (proto == NCCL_PROTO_LL) busBw = std::min(llMaxBw, busBw * .5);
+      if (proto == NCCL_PROTO_LL128)
+        busBw = std::min(busBw * (0.92 /*120.0/128.0*/), nChannels * perChMaxRingLL128Bw);
+      generalBandwidths[c][algo][proto] = busBw * comm->nRanks / nSteps;
+      generalLatencies[c][algo][proto] += (nSteps - nInterSteps) * intraLat + nInterSteps * interLat;
+    effect: null
+    pitfalls:
+      - 사용자 문서는 NCCL_ALGO/PROTO/MIN_CTAS 강제는 한 벤치에서 좋아도 다른 곳에서 나빠질 수 있다고 경고
+    training_use: 자체 통신(헤일로·리플레이 동기화)도 크기별로 지연형/대역폭형 경로를 alpha+n/beta 로 골라 둔다
+  - id: ring-allreduce-bandwidth-optimal
+    new: true
+    name: 링 all-reduce(reduce-scatter + all-gather)로 랭크 수와 무관하게 2(n-1)/n 바이트만 전송
+    category: parallelism-data
+    bottlenecks: [communication, network-bandwidth]
+    evidence:
+      - path: src/device/general/all_reduce.cuh
+        symbol: ncclGenkRun_AllReduce_Ring_Flow
+      - path: src/tuning/ring.cc
+        symbol: nSteps = 2*(nRanks-1)
+    effect: null
+    pitfalls:
+      - 지연항이 랭크 수에 비례 → 노드가 많고 메시지가 작으면 트리(log2 노드) 가 이김
+    training_use: 데이터 병렬 그래디언트 동기화의 기본, 큰 버킷일수록 링이 대역폭 상한에 붙는다
+  - id: sliced-step-fifo-pipeline
+    new: true
+    name: 버퍼를 NCCL_STEPS 칸 FIFO 로 나누고 head/tail 크레딧으로 슬라이스 단위 파이프라인
+    category: communication-overlap
+    bottlenecks: [communication, memory-roundtrip]
+    evidence:
+      - path: src/device/prims_simple.h
+        symbol: Primitives<ProtoSimple<SlicePerChunk,StepPerSlice,Unroll>>::waitPeer / genericOp
+      - path: src/device/prims_ll128.h
+        symbol: waitSend / postSend (sendConnHeadCache)
+    excerpt: |
+      while (sendConnHeadCache + NCCL_STEPS < sendConnHead + 1) {
+        sendConnHeadCache = *sendConnHeadPtr;   // 원격 head 캐시해 폴링 횟수 줄임
+      ...
+      __threadfence_system();   // sm90+ 는 system 펜스 후 tail 공개
+      *sendConnTailPtr = sendConnTail += 1;
+    effect: null
+    pitfalls:
+      - 칸 수·버퍼 크기(NCCL_BUFFSIZE)는 고지연 망에서 키워야 대역폭이 나오지만 GPU 메모리를 먹음
+    training_use: 직접 짠 GPU 간 전송도 칸 나눈 링 버퍼 + 크레딧으로 송신·수신·감산을 겹친다
+  - id: vectorized-reduce-copy-unroll
+    new: true
+    name: 128비트 팩 단위 휘발성 적재 + 워프 "hunk" 언롤로 다중 소스 감산·다중 목적지 복사를 한 루프에
+    category: memory-layout
+    bottlenecks: [memory-bandwidth, instruction-throughput]
+    evidence:
+      - path: src/device/common_kernel.h
+        symbol: reduceCopyPacks
+      - path: src/device/op128.h
+        symbol: load128 / store128
+    excerpt: |
+      constexpr int BytePerHunk = Unroll * WARP_SIZE * BytePerPack;
+      for (int u = 0; u < Unroll; u++) {
+        acc[u] = ld_volatile_global<BytePerPack>(minSrcs[0]);
+        minSrcs[0] += WARP_SIZE * BytePerPack;
+      }
+      for (s = 1; s < MinSrcs; s++) ... acc[u] = applyReduce(redFn, acc[u], tmp[u]);
+    effect: null
+    pitfalls:
+      - 16B 정렬이 아니면 공유메모리로 한 번 거쳐(LL128 loadRegsBegin) 정렬해 적재
+      - MinSrcs/MaxSrcs 를 템플릿 상수로 둬 소스 수 분기를 컴파일 시 제거
+    training_use: 여러 버퍼를 더하는 커스텀 감산(앙상블 평균·멀티 GPU 리플레이 병합)은 16B 팩·워프 연속 언롤로 짠다
+  - id: deferred-register-shuffle
+    new: true
+    name: 의존 스톨 생기는 레지스터 재배치를 다른 메모리 요청 발행 뒤로 미뤄 지연 숨김
+    category: registers-occupancy
+    bottlenecks: [latency-bound, memory-roundtrip]
+    evidence:
+      - path: src/device/prims_ll128.h
+        symbol: loadRegsBegin / loadRegsFinish
+    excerpt: |
+      /* The point of splitting into two phases is to defer that shuffle,
+       * which incurs a dependency stall, until after other memops are launched */
+      // By deferring register shuffle here we've overlapped spinning on first
+      // peer's data with memory loads of src data.
+    effect: null
+    pitfalls: []
+    training_use: 커널에서 적재→재배치→계산 순서를 적재 발행을 먼저 몰아 두는 2단계로 쪼개 메모리 지연을 숨긴다
+  - id: topology-aware-channel-search
+    new: true
+    name: PCIe·NVLink·NIC 토폴로지 그래프를 탐색해 링·트리 경로와 채널 수를 정함
+    category: multi-device
+    bottlenecks: [communication, network-bandwidth]
+    evidence:
+      - path: src/graph/search.cc
+        symbol: 그래프 탐색
+      - path: src/graph/topo.cc
+        symbol: 토폴로지 구성
+      - path: docs/contrib/architecture/learning/en/topology-and-tuning.md
+        symbol: topology and tuning
+    effect: null
+    pitfalls:
+      - 문서는 nvidia-smi topo -m, nvbandwidth 로 하드웨어 대역폭을 먼저 확인하고 그다음 NCCL 설정을 보라고 함
+    training_use: 다중 GPU RL 학습 전 토폴로지 확인(nvidia-smi topo -m)으로 PCIe 만 있는 소비자 보드의 통신 상한을 먼저 계산한다
+  - id: nvls-multimem-reduce
+    new: true
+    name: NVSwitch 멀티캐스트 multimem.ld_reduce 로 스위치에서 감산(NVLS)
+    category: communication-overlap
+    bottlenecks: [communication, memory-bandwidth]
+    evidence:
+      - path: src/device/prims_simple.h
+        symbol: multimem.ld_reduce.acquire.sys.global
+      - path: src/device/common_kernel.h
+        symbol: applyLoadMultimem
+    effect: null
+    pitfalls:
+      - Hopper 이상 + NVSwitch 필요, 소비자 GPU 에서는 해당 없음
+    training_use: NVSwitch 서버에서는 감산을 스위치에 맡겨 SM 사용을 줄이고 계산과 겹친다
+verification:
+  - kind: unit
+    path: test
+    desc: 저장소 test 디렉터리 단위 시험, 성능·정확성 대조는 별도 저장소 nccl-tests 가 담당
+benchmark_method:
+  - 하드웨어 상한을 nvbandwidth·nvloom·ib_write_bw 로 먼저 재고 NCCL 결과(nccl-tests busbw)를 그 상한과 비교 (performance_and_tuning.rst)
+anti_patterns:
+  - desc: 한 벤치에서 좋았던 NCCL_ALGO/PROTO/CTAS 환경 변수를 운영에 고정 — 문서가 명시적으로 비권장
+    evidence: docs/userguide/source/troubleshooting/performance_and_tuning.rst
+notes:
+  - 비용 모델 상수는 플랫폼별 헤더(src/tuning/platforms/*.h)에 하드웨어 지연 표로 들어 있음
+  - 추정:소비자 GPU 1~2장 RL 에서는 NCCL 자체보다 통신 횟수 줄이기(버킷 합치기)가 더 큰 효과

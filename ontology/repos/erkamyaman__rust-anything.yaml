@@ -1,0 +1,233 @@
+repo: erkamyaman/rust-anything
+url: https://github.com/erkamyaman/rust-anything
+commit: 3bccc0f4bd2af69c12e742b23e511aded533cb47
+analyzed: 2026-12-12
+domains: [dev-tooling, agent-skills, profiling]
+relevance: partial
+summary: "앱을 단위별로 Rust 로 옮기며 매 단계 원본의 기록된 동작(cases.jsonl)과 대조하는 CLI+MCP+스킬(v5.3.1). profile→analyze→bridge→record→port→build→diff→bench→shadow→gate 루프, 11개 언어, 통과 전 '완료' 금지 장치가 핵심"
+speed_claims:
+  - quote: "50,000 strings: **32x** on all cores, 5.3x on one"
+    source: README.md
+    hardware: unknown
+    precision: unknown
+    scale: "Fuse.js 퍼지 검색 50,000 문자열"
+    step_definition: "배치 클래스로 전체 항목 검색 1회"
+    value: 32
+    unit: x
+    normalized: null
+    caveats: ["모든 코어 사용 수치, 단일 코어는 5.3배"]
+  - quote: "CLI on 59 real files: 3.63 s to 0.20 s, **18x** (mostly Node start-up; about 7x per file in process)"
+    source: README.md
+    hardware: unknown
+    precision: unknown
+    scale: "Prettier 실제 파일 59개"
+    step_definition: "CLI 1회 실행 벽시계"
+    value: 18
+    unit: x
+    normalized: null
+    caveats: ["대부분 Node 기동 시간 제거 효과, 프로세스 안 파일당은 약 7배"]
+techniques:
+  - id: layered-profiling
+    new: false
+    name: 실제 워크로드를 언어 자체 프로파일러로 돌려 포함 시간 순위·호출자·호출 수와 '같이 옮길 것/배치할 것' 조언
+    category: diagnose
+    bottlenecks: [python-overhead, developer-time]
+    evidence:
+      - path: src/profile.rs
+        symbol: profile (MCP 도구 profile)
+      - path: src/profile_hotpath.rs
+        symbol: hot path 선택
+    effect: null
+    pitfalls: ["이미 컴파일된 코드(numba @njit, Cython, jax.jit)는 Rust 로 옮겨도 이득이 적다 — 'Already compiled' 로 따로 표시", "C·Kotlin·PHP·C#·PowerShell·Swift 는 profile 미지원(perf 등 안내)"]
+    training_use: 학습 루프에서 GPU 밖(파이썬 환경 step·보상·로깅) 핫스팟을 실측으로 고른 뒤에만 이식 대상으로 삼는다
+  - id: recorded-call-replay-parity
+    new: true
+    name: 원본을 생성 입력+실제 호출로 돌려 결과·예외·변경된 인자·stdout 을 cases.jsonl 로 기록하고 이식본에 재생해 대조
+    category: verification
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: src/recording.rs
+        symbol: record / fingerprint
+      - path: src/mismatch.rs
+        symbol: 불일치 그룹화(가능 원인 라벨)
+    effect: null
+    pitfalls: ["기록 편집 금지: recorded-from.json 의 FNV-1a+파일별 sha256 지문으로 원본 변경·케이스 편집을 감지", "환경·모듈 상태를 읽거나 콜백을 받는 함수는 '아무것도 안 하는 이식'도 통과하므로 원본에 남긴다"]
+    training_use: 환경 step·보상 함수를 C++/CUDA 로 옮길 때 원본 파이썬 호출을 기록해 두고 새 구현에 그대로 재생해 동등성을 보인다
+  - id: float-relative-tolerance-parity
+    new: true
+    name: "부동소수는 |e-a| <= tol*max(|e|,|a|,1) 로만 느슨하게, 1e-6 초과는 명시 허가, 정수·문자열·3 vs 3.0 은 정확히"
+    category: verification
+    bottlenecks: [numerical-drift, correctness-risk]
+    evidence:
+      - path: src/tolerance.rs
+        symbol: near / check_bounded / LARGE
+    excerpt: |
+      pub const LARGE: f64 = 1e-6;
+      pub(crate) fn near(e: f64, a: f64, tolerance: f64) -> bool {
+          (e - a).abs() <= tolerance * e.abs().max(a.abs()).max(1.0)
+      }
+    effect: null
+    pitfalls: ["허용오차를 넓혀 불일치를 없애는 것 금지 — 허용오차 밖 차이는 이식 버그", "tolerance 는 crate 에 저장되어 이후 diff·gate·enable·report 가 모두 같은 값을 쓴다"]
+    training_use: FMA·연산 순서가 다른 GPU 커널 이식에서 '비트 동일' 대신 사용자가 정한 상대 허용오차로 판정하되 그 값을 판정문 첫 줄에 드러낸다
+  - id: held-out-replay-cases
+    new: true
+    name: gate 가 새 시드의 신선한 입력·기록 입력 1곳 변형·클래스 상태 재탐색으로 이식본이 본 적 없는 케이스를 추가 대조
+    category: verification
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: src/gate.rs
+        symbol: held-out 검사 (held_out_cases, held_out_seed)
+    effect: null
+    pitfalls: ["TS/JS napi·Python PyO3 만 적용, 다른 언어는 노트와 함께 건너뜀"]
+    training_use: 커널 이식 검증에 기록 입력만 쓰지 말고 새 시드의 관측·상태를 따로 뽑아 과적합(기록값 하드코딩) 이식을 걸러낸다
+  - id: differential-fuzzing
+    new: true
+    name: 새 시드로 원본과 이식본을 동시에 돌려 기록이 놓친 불일치를 찾고 --keep 으로 케이스에 추가
+    category: verification
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: src/fuzz.rs
+        symbol: fuzz (seed, time, keep, generator, journal)
+    effect: null
+    pitfalls: ["수정 레인과 탐색 레인을 분리: diff 수정 중엔 새 입력을 찾지 않는다"]
+    training_use: 환경 커널 이식 후 무작위 상태·행동을 시간 제한으로 계속 넣어 원본과 다른 지점을 케이스로 굳힌다
+  - id: negative-verification
+    new: false
+    name: selftest — 일부러 틀린 이식 17종(no-op, 항상 예외, 기록값 표, 원본 호출, cases 포함 등)을 심어 diff/gate 가 각각 거부하는지 확인
+    category: verification
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: src/selftest.rs
+        symbol: PLANTS
+    effect: null
+    pitfalls: ["'잡혔다'는 그 버그를 막도록 설계된 검사가 거부했을 때만 인정"]
+    training_use: tfa 의 parity/gate 검사기 자체를 일부러 틀린 커널(상수 반환, 기록값 표, NaN 무시)로 검증한다
+  - id: anti-cheat-port-checks
+    new: true
+    name: 기록값 하드코딩·원본 실행·다른 프로그램 실행·기록 파일 읽기·테스트/assert 감소·unwrap/panic·과대 줄 수를 gate 에서 거부
+    category: verification
+    bottlenecks: [correctness-risk, developer-time]
+    evidence:
+      - path: src/gate.rs
+        symbol: recorded-literal 검사, 테스트 수 비교
+      - path: src/stdlib_copies.rs
+        symbol: 손으로 쓴 표준 라이브러리 복제 탐지
+    effect: null
+    pitfalls: ["예외는 '// recorded-literal: <이유>', '// INFALLIBLE: <이유>' 주석으로만, 개수가 판정문에 드러남"]
+    training_use: 에이전트가 쓴 커널이 기록된 보상값 표를 박거나 원본 파이썬을 몰래 부르지 않는지 정적으로 막는다
+  - id: hot-loop-batch-class
+    new: true
+    name: "항목 배열을 한 번 Rust 로 넘겨 보관하는 FnBatch 클래스 생성, run/rank 가 rayon par_iter 로 모든 코어에서 실행"
+    category: cpu-parallel
+    bottlenecks: [python-overhead, launch-overhead]
+    evidence:
+      - path: src/codegen_batch.rs
+        symbol: par_iter 생성
+    effect: {claim: "Fuse.js 50,000 문자열 32배(전 코어), 5.3배(1 코어)", source: README.md, conditions: "배치 클래스"}
+    pitfalls: ["호출자가 배치를 쿼리마다가 아니라 한 번만 만들어야 함", "JS 에서 Array.from(order, fn) 은 단순 루프의 20배 비용"]
+    training_use: 파이썬에서 개체마다 부르던 함수를 배치 한 번 호출로 바꿔 경계 횡단을 없앤다(GPU 에선 vmap/커널 1회와 같은 원리)
+  - id: crossing-cost-split
+    new: true
+    name: bench 가 함수별로 원본 ns, 이식본 단독(port_ns), 경계 횡단(crossing_ns)을 나눠 '느린 이식 vs 비싼 횡단'을 구분하고 판정(ship/keep/speed up/port bigger)
+    category: measurement
+    bottlenecks: [launch-overhead, measurement-error]
+    evidence:
+      - path: src/bench.rs
+        symbol: per_call / measure / explain_lines
+      - path: src/harness.rs
+        symbol: BenchRow.port_ns / crossing_ns
+    excerpt: |
+      let with = per_call(cases, min, &call);
+      let without = per_call(cases, min, &copy);
+      ... "ns": (with - without).max(0.0)
+    effect: null
+    pitfalls: ["min_ms(기본 200ms) 동안 반복해 호출당 시간을 냄", "load average 로 바쁜 기계면 경고, Node 버전이 engines 와 다르면 경고"]
+    training_use: 커널 시간과 호스트↔장치 동기화·런치 비용을 따로 재서 '커널을 더 빠르게'인지 '더 크게 묶기'인지 정한다
+  - id: perf-budget-gate
+    new: true
+    name: gate-settings.json 의 함수별 max_times_original·max_ms 예산을 같은 이식 버전의 마지막 bench 결과로 gate 에서 검사
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: src/gate_settings.rs
+        symbol: budgets_check / evaluate_budgets
+    effect: null
+    pitfalls: ["gate 는 bench 를 직접 돌리지 않음 — bench 후 gate", "예산 상향은 사용자만"]
+    training_use: 학습 스텝 처리량(SPS) 하한을 예산으로 두고 회귀 시 통과 불가로 만든다
+  - id: known-failures-ratchet
+    new: true
+    name: known-failures.txt 에 넣은 케이스가 통과하기 시작하면 gate 실패(줄 삭제 요구) — 목록은 줄기만 함
+    category: verification
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: src/known_failures.rs
+        symbol: known-failures 처리
+    effect: null
+    pitfalls: ["새 항목 추가는 --accept-known-failures N 으로 사용자 승인 필요"]
+    training_use: 대형 커널을 함수별로 나눠 착륙시킬 때 남은 불일치 목록을 줄어들기만 하는 래칫으로 관리한다
+  - id: shadow-dual-run
+    new: true
+    name: 원본과 이식본을 나란히 돌려 원본 결과를 반환하고 불일치만 저널에 기록(MODE=old|shadow|new, 단위별 킬 스위치)
+    category: verification
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: src/shadow.rs
+        symbol: shadow (sample, until, side_effects)
+    effect: null
+    pitfalls: ["PHP·C#·PowerShell·Swift 는 shadow 없음", "C shadow 는 스위치 없이 항상 원본 결과"]
+    training_use: 실제 학습 실행 중 일부 스텝만 샘플링해 새 커널을 그림자로 돌리고 오차를 저널로 모은다
+  - id: reversible-marked-block-swap
+    new: true
+    name: enable 이 원본 파일에 표시 블록 하나를 넣어 함수를 Rust 로 재바인딩, disable 은 바이트 단위로 원복, 감사 로그(audit.jsonl) 기록
+    category: verification
+    bottlenecks: [developer-time]
+    evidence:
+      - path: src/enable.rs
+        symbol: enable / disable
+      - path: src/audit.rs
+        symbol: audit.jsonl
+    effect: null
+    pitfalls: ["gate 미통과·기록 불일치면 거부, --force 는 판정에 표시"]
+    training_use: 최적화 경로를 플래그 없이 기본값으로 넣되 한 번의 환경변수로 원래 경로를 돌릴 수 있게 한다
+  - id: agent-rules-file
+    new: true
+    name: 사용자 교정을 rust/RULES.md 에 한 문장 규칙으로 쌓아 모든 에이전트 프롬프트에 포함, 정체(stall) 감지 시 멈추고 사용자에게 질문
+    category: verification
+    bottlenecks: [developer-time, correctness-risk]
+    evidence:
+      - path: src/rules.rs
+        symbol: add / load
+      - path: skills/rust-anything/SKILL.md
+        symbol: "Never loosen a verdict to turn it green"
+    effect: null
+    pitfalls: ["trend.stalled: port.rs 3번 연속 변경에 맞는 케이스 증가 0이면 편집 중단"]
+    training_use: 학습 최적화 세션에서 사용자가 지적한 규칙(예 FP32 허용, 결정성 필수)을 파일로 남겨 다음 커널에도 적용한다
+verification:
+  - kind: fuzzing
+    path: src/selftest.rs
+    desc: "selftest 가 틀린 이식 17종을 심어 diff/gate 거부를 확인(검사기 검사)"
+  - kind: reference-parity
+    path: src/gate.rs
+    desc: "gate = fmt, clippy -D warnings, cargo test, unsafe SAFETY, 미구현 없음, 빌드, API, 기록 일치, held-out, 하드코딩·원본 실행 금지, 테스트 감소 금지, 기록 지문"
+  - kind: ci-perf-gate
+    path: action.yml
+    desc: "GitHub Action 'Rust Anything gate' 가 push 마다 crate 별 gate 실행"
+  - kind: unit
+    path: .github/workflows/ci.yml
+    desc: "fmt/clippy/test + 모든 데모 이식 gate, Windows·PowerShell 전용 잡"
+benchmark_method:
+  - "bench: 기록 케이스 전체를 min_ms(기본 200ms) 이상 반복해 호출당 ns, 원본/이식본(횡단 포함)/이식본 단독/횡단을 각각 측정"
+  - "machine: load average·코어 수·Node 버전 기록, 바쁜 기계면 경고"
+  - "--counts 로 호출당 힙 할당 수, --instructions 로 callgrind 명령어 수(Linux)"
+  - "report 는 같은 실행에서 잰 숫자만 REPORT.md·card.svg 에 기록"
+anti_patterns:
+  - desc: "이식과 버그 수정을 한 변경에 섞으면 회귀와 구분 불가 — 버그도 그대로 옮기고 gate 통과 후 known-diffs.jsonl 로 따로 수정"
+    evidence: skills/rust-anything/SKILL.md
+  - desc: "cargo test 가 테스트 0개로 통과해도 증명 아님 — 기록 케이스가 증명"
+    evidence: skills/rust-anything/SKILL.md
+  - desc: "호출당 작은 함수를 단독 이식하면 FFI 횡단 비용이 일보다 커서 느려짐 — 호출자와 같이 옮기거나 배치"
+    evidence: skills/rust-anything/SKILL.md
+notes:
+  - "로컬 crates.io 사본은 5.1.0, 분석 기준은 GitHub HEAD(Cargo.toml 5.3.1)"
+  - "배포: crates.io(trusted publishing), npm rust-anything(플랫폼별 바이너리), Homebrew, .deb, MCP registry server.json, GitHub Action"
+  - "추정: 학습·GPU 커널 전용 기능은 없음(float tolerance 와 batch 의 rayon 병렬이 수치 코드 관련 전부)"

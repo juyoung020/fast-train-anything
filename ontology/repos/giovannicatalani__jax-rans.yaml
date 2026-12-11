@@ -1,0 +1,217 @@
+repo: giovannicatalani/jax-rans
+url: https://github.com/giovannicatalani/jax-rans
+commit: f3e67e8042f6993f1f1fccf4c7dc5b788c7f97c9
+analyzed: 2026-12-12
+domains: [cfd, aerodynamics, pde, gpu-simulation]
+relevance: core
+summary: JAX 압축성 RANS(Euler·NS·Spalart-Allmaras) 구조 다중블록 솔버, GPU FP64. JVP 행렬 없는 Newton-Krylov, 순환 축소 라인 전처리, 슬랩 헤일로 다중 GPU, vmap 받음각 스윕, 힘 기준 수렴, 수렴해의 정확한 접선 민감도.
+speed_claims:
+  - quote: "ONERA M6 wing, SA RANS, M 0.84, 3.06 deg, Re 14.6 million (NASA TMR): 1.08 million cells, 57 minutes on one NVIDIA A100."
+    source: README.md
+    hardware: NVIDIA A100
+    precision: fp64
+    scale: "1.08M cells"
+    step_definition: "정상 RANS 수렴까지 전체 실행"
+    value: 57
+    unit: minutes
+    normalized: null
+    caveats: []
+  - quote: "on an A100 a Newton step takes 21.5 ms instead of 136 on RAE 2822, 127 instead of 186 on the ONERA M6 135k grid. Same solutions to round-off."
+    source: CHANGELOG.md
+    hardware: NVIDIA A100
+    precision: fp64
+    scale: "RAE 2822 2D, ONERA M6 135k cells"
+    step_definition: "암시적 Newton 스텝 1회"
+    value: 21.5
+    unit: ms/step
+    normalized: null
+    caveats:
+      - "Thomas 순차 스윕 → 순환 축소로 바꾼 전후 비교."
+  - quote: "RAE 2822 in 940 iterations instead of 6000 (57 s instead of 841 on an A100), with the same forces."
+    source: CHANGELOG.md
+    hardware: NVIDIA A100
+    precision: fp64
+    scale: "RAE 2822"
+    step_definition: "수렴까지 반복 수(힘 기준 판정 forces_tol 1e-4)"
+    value: 940
+    unit: iterations
+    normalized: null
+    caveats: []
+  - quote: "ONERA M6 1.08M: 1.8x faster on four V100s than on one, a quarter of the memory each"
+    source: CHANGELOG.md
+    hardware: 4x V100
+    precision: fp64
+    scale: "1.08M cells"
+    step_definition: "스텝 시간"
+    value: 1.8
+    unit: speedup
+    normalized: null
+    caveats:
+      - "CRM 3.6M cells(26 blocks) 2x A100 에서 2.2 s/step."
+techniques:
+  - id: matrix-free-newton-krylov
+    new: false
+    name: Newton 스텝마다 jax.linearize 한 번, 그 JVP를 Krylov 전체가 재사용
+    category: linear-algebra
+    bottlenecks: [memory-capacity, algorithmic-complexity]
+    evidence:
+      - path: src/jaxrans/solvers/implicit.py
+        symbol: "residual, jvp = jax.linearize(operator.residual, U); volume_over_dt[None] * dU + jvp(dU)"
+    effect: null
+    pitfalls:
+      - "jacobian_source 로 저차 근사 Jacobian 을 쓸 수 있으나 정확도·안정성 trade-off."
+    training_use: "미분 가능한 암시적 시뮬 스텝에서 Jacobian 조립 없이 linearize 1회 + JVP 반복."
+  - id: device-loop-krylov
+    new: true
+    name: 오른쪽 전처리 GMRES 의 Arnoldi 를 lax.fori_loop, 재시작을 lax.while_loop 로 — 호스트 왕복 없음
+    category: launch-sync
+    bottlenecks: [host-sync]
+    evidence:
+      - path: src/jaxrans/solvers/krylov.py
+        symbol: "gmres_right (lax.fori_loop(0, restart, arnoldi, ...), lax.while_loop(unconverged, ...))"
+    effect: null
+    pitfalls:
+      - "오른쪽 전처리라 실제 잔차 |b−Ax| 를 최소화(왼쪽 전처리의 전처리 잔차 착시 없음)."
+    training_use: "반복 솔버·롤아웃 수렴 루프를 장치 while_loop 로 jit 안에 넣어 반복마다 동기화 제거."
+  - id: parallel-cyclic-reduction
+    new: false
+    name: 라인 암시적 블록 3중대각 전처리를 Thomas 대신 순환 축소로
+    category: linear-algebra
+    bottlenecks: [algorithmic-complexity, low-occupancy]
+    evidence:
+      - path: src/jaxrans/core/linalg.py
+        symbol: factor_cyclic_reduction / solve_cyclic_reduction
+      - path: src/jaxrans/solvers/preconditioners.py
+        symbol: line_implicit_j
+    effect: {claim: "Newton 스텝 136 → 21.5 ms(RAE 2822), 186 → 127 ms(M6 135k)", source: CHANGELOG.md, conditions: "A100, 해는 반올림 수준 동일"}
+    pitfalls: []
+    training_use: "순차 재귀(3중대각·스캔)는 GPU에서 순환 축소/연관 스캔으로 병렬화."
+  - id: factor-apply-split
+    new: false
+    name: 전처리 분해는 Newton 스텝당 1회, 적용은 Krylov 반복마다
+    category: linear-algebra
+    bottlenecks: [algorithmic-complexity]
+    evidence:
+      - path: src/jaxrans/solvers/preconditioners.py
+        symbol: line_implicit_j / chain_solver
+    effect: null
+    pitfalls: []
+    training_use: "같은 연산자로 여러 번 푸는 경우 분해를 캐시."
+  - id: small-block-elementwise
+    new: false
+    name: 블록 크기 ≤8 이면 배치 GEMM 대신 브로드캐스트 원소곱+합(XLA 융합)
+    category: linear-algebra
+    bottlenecks: [launch-overhead, tensor-core-underuse]
+    evidence:
+      - path: src/jaxrans/core/linalg.py
+        symbol: "_matvec / _matmul (SMALL_BLOCK = 8)"
+    excerpt: |
+      if block.shape[-1] <= SMALL_BLOCK:
+          return jnp.sum(block * vector[..., None, :], axis=-1)
+    effect: null
+    pitfalls: []
+    training_use: "환경별 작은 행렬(4x4, 6x6) 연산은 batched matmul 대신 원소곱으로 써서 앞뒤 연산과 융합."
+  - id: halo-exchange-overlap
+    new: false
+    name: 첫 인덱스 슬랩 분할 + shard_map 안 lax.ppermute 로 2행 헤일로 교환
+    category: multi-device
+    bottlenecks: [memory-capacity, communication]
+    evidence:
+      - path: src/jaxrans/numerics/slabs.py
+        symbol: slab_stencil
+    effect: {claim: "M6 1.08M 4×V100 1.8배, 메모리 장당 1/4", source: CHANGELOG.md, conditions: "V100 32GB"}
+    pitfalls:
+      - "통신 숨기기 명시 구현은 확인 안 됨 — 나머지 스텝은 XLA 분할에 맡김(CHANGELOG)."
+    training_use: "단일 환경이 GPU 메모리를 넘으면 공간 슬랩 분할 + 헤일로."
+  - id: vmap-batching
+    new: false
+    name: 받음각 스윕을 vmap 슬롯 + NamedSharding, 앞 점 해로 웜스타트, 끝난 슬롯 빼며 재컴파일 1회
+    category: vectorization
+    bottlenecks: [low-occupancy, iteration-count]
+    evidence:
+      - path: src/jaxrans/sweep.py
+        symbol: sweep (warm_start)
+    effect: null
+    pitfalls:
+      - "끝난 슬롯도 계산 비용을 계속 먹음 → 배치를 줄이며 재컴파일(1회)."
+    training_use: "여러 조건의 시뮬을 한 실행 파일에 배치하고, 수렴한 개체는 배치에서 빼는 per-entity-early-exit 변형."
+  - id: objective-based-convergence
+    new: false
+    name: 잔차 대신 힘 계수 안정으로 수렴 판정(forces_tol 1e-4)
+    category: convergence-control
+    bottlenecks: [iteration-count]
+    evidence:
+      - path: src/jaxrans/core/config.py
+        symbol: "ConvergenceConfig.forces_tol (default 1.0e-4)"
+    effect: {claim: "RAE 2822 6000 → 940 반복, 841 s → 57 s, 힘 동일", source: CHANGELOG.md, conditions: "A100"}
+    pitfalls: []
+    training_use: "보상·평가에 쓰이는 출력량이 안정되면 내부 솔버 반복을 끊는다."
+  - id: tangent-sensitivity-defect-correction
+    new: true
+    name: 수렴해의 파라미터 미분을 접선 모드로 — 파라미터당 선형 풀이 1회, 솔버 자신의 Newton 선형화를 근사역으로 쓰는 결함 보정
+    category: differentiation
+    bottlenecks: [algorithmic-complexity, ill-conditioning]
+    evidence:
+      - path: src/jaxrans/solvers/sensitivity.py
+        symbol: tangent / defect_correction
+    excerpt: |
+      _, jacobian = jax.linearize(lambda u: residual(u, p), U)
+      rhs = jax.jvp(lambda q: residual(U, q), (p,), (dp,))[1]
+      dU, errors[name] = defect_correction(jacobian, -rhs, approximate_inverse, tol, maxiter)
+      columns[name] = jax.jvp(outputs, (U, p), (dU, dp))[1]
+    effect: null
+    pitfalls:
+      - "2차 정확 스킴의 정확 Jacobian 에서는 같은 라인 전처리 Krylov 가 정체한다 → 결함 보정 x←x+G(b−Ax) 로(모듈 docstring)."
+      - "파라미터 수가 많으면 접선 모드보다 adjoint 가 유리(추정)."
+    training_use: "수렴하는 내부 솔버(평형·정상상태)를 통과하는 기울기는 반복을 역전파하지 말고 암시적 함수 정리로 구한다."
+  - id: measure-warmup-batch-sync
+    new: false
+    name: 잔차·JVP·전처리 설정·적용·Newton 스텝을 각각 컴파일 후 block_until_ready 로 측정, ns/cell 출력
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: scripts/benchmark.py
+        symbol: benchmark (block_until_ready, --batches)
+    effect: null
+    pitfalls: []
+    training_use: "스텝 구성요소별로 컴파일 제외·동기화 포함 시간과 개체당 시간(ns/env)을 낸다."
+  - id: bench-record-provenance
+    new: false
+    name: --batches 정상상태 처리량 JSON 에 git 리비전·환경 기록
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: scripts/benchmark.py
+        symbol: "--batches JSON output"
+    effect: null
+    pitfalls: []
+    training_use: "벤치 결과 파일마다 커밋·장비 정보를 남겨 회귀 비교."
+  - id: validation-case-folder
+    new: false
+    name: validation/cases 마다 case.json·numerical.json·reference.json(출처·허용오차·격자 레벨), 솔버는 케이스를 모름
+    category: verification
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: validation/README.md
+        symbol: case folder layout
+    effect: null
+    pitfalls: []
+    training_use: "환경 검증 케이스를 데이터 폴더로 분리해 코드 변경 시 자동 재검증."
+verification:
+  - kind: golden-trajectory
+    path: validation/cases
+    desc: NACA0012·RAE2822·ONERA M6·30P30N 등 실험·참조 코드(CFL3D 등) 대비 CL/CD·표면 분포 비교, 허용오차는 reference.json
+  - kind: mms
+    path: tests
+    desc: "unit / verification(MMS) / validation 3단 테스트 (seed 메모)"
+  - kind: other
+    path: validation/check_sensitivity.py
+    desc: 접선 민감도 검증
+benchmark_method:
+  - "scripts/benchmark.py: 구성요소별 jit 컴파일 후 block_until_ready 로 ms 와 ns/cell, --batches 로 컴파일 제외 정상상태 처리량 JSON(git 리비전·환경)."
+anti_patterns:
+  - desc: "기본 잔차 기준 수렴 판정은 힘이 이미 안정된 뒤에도 수천 반복을 더 돈다(forces_tol 도입 전 6000 반복)."
+    evidence: CHANGELOG.md
+notes:
+  - "A100에서 FP64 사용(README 'double precision on GPUs')."
+  - "seed 메모의 '전처리 적용 9 ms → 0.5 ms' 수치는 현재 CHANGELOG 에서 찾지 못해 effect 에서 뺐다."

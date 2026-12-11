@@ -1,0 +1,124 @@
+repo: apple-aiml-research/ml-stable-diffusion
+url: https://github.com/apple-aiml-research/ml-stable-diffusion
+commit: ea2805dc1945be20561c77e5f6d1d9a5a637cda2
+analyzed: 2026-12-12
+domains: [edge-deploy, quantization]
+relevance: partial
+summary: Stable Diffusion을 Core ML로 변환해 iPhone·Mac ANE에서 돌리는 파이프라인. 쿼리 축을 512 단위로 쪼개는 SPLIT_EINSUM_V2 어텐션, 가중치 크기로 그래프를 반 나누는 청크, k-means 팔레트화(1/2/4/6/8비트)와 층별 PSNR 민감도로 비트를 정하는 Mixed-Bit Palettization이 핵심.
+speed_claims:
+  - quote: "iPhone 14 Pro Max | CPU_AND_NE | SPLIT_EINSUM_V2 | 7.9 | 2.69"
+    source: README.md
+    hardware: iPhone 14 Pro Max (iOS 17 beta)
+    precision: mixed
+    scale: stable-diffusion-2-1-base 512x512, 6비트 팔레트 가중치
+    step_definition: 디노이징 반복 1회
+    value: 2.69
+    unit: iter/s
+    normalized: null
+    caveats: ["iOS 17.0 공개 베타(2023-08) 측정", "종단 지연 7.9 s"]
+techniques:
+  - id: per-head-attention-chunking
+    new: true
+    name: 헤드별 + 쿼리 시퀀스 512 단위 청크 어텐션(SPLIT_EINSUM_V2), 짧으면 v1로 폴백
+    category: memory-saving
+    bottlenecks: [memory-capacity, cache-miss]
+    evidence:
+      - path: python_coreml_stable_diffusion/attention.py
+        symbol: split_einsum_v2
+    excerpt: |
+      CHUNK_SIZE = 512
+      num_chunks = query_seq_length // CHUNK_SIZE
+      if num_chunks == 0:
+          return split_einsum(q, k, v, mask, heads, dim_head)
+      mh_q_chunked = [[h_q[..., c*CHUNK_SIZE:(c+1)*CHUNK_SIZE] for c in range(num_chunks)]
+                      for h_q in mh_q]
+    effect: null
+    pitfalls:
+      - GPU에선 약간 느림(docstring "Marginally slower on GPU") — 장치별 어텐션 구현 선택 필요
+    training_use: 어텐션 중간 행렬(S x S)이 가속기 SRAM을 넘으면 쿼리 축 청크로 나눠 계산
+  - id: exp2-softmax-decomposition
+    new: true
+    name: softmax를 max 감산 → x/ln2 → exp2 → 합 역수 곱으로 분해(가속기 기본 연산에 맞춤)
+    category: precision
+    bottlenecks: [instruction-throughput, numerical-drift]
+    evidence:
+      - path: python_coreml_stable_diffusion/attention.py
+        symbol: softmax (SPLIT_SOFTMAX)
+    excerpt: |
+      max_x = x.max(dim=dim, keepdim=True).values
+      x -= max_x
+      scaled_x = x * (1 / math.log(2))
+      exp_act = torch.exp2(scaled_x)
+      exp_sum_inv = 1 / exp_act.sum(dim=dim, keepdims=True)
+      return exp_act * exp_sum_inv
+    effect: null
+    pitfalls:
+      - 기본값 SPLIT_SOFTMAX=False — 장치에서 이득을 확인한 뒤 켬
+    training_use: 커스텀 커널의 softmax는 exp2 + 역수 곱(나눗셈 대신)으로 쓰고 max 감산으로 FP16 오버플로 방지
+  - id: weight-palettization-lut
+    new: true
+    name: 가중치를 k-means 팔레트(LUT) + nbit 인덱스로 압축, 그룹별 팔레트 지원
+    category: quantization
+    bottlenecks: [memory-capacity, memory-bandwidth]
+    evidence:
+      - path: python_coreml_stable_diffusion/mixed_bit_compression_pre_analysis.py
+        symbol: fake_palettize
+    excerpt: |
+      lut, indices = _get_kmeans_lookup_table_and_weight(nbits, val)
+      module.weight.data = torch.from_numpy(lut[indices]).reshape(val.shape).to(dtype)
+      # out_ngroups > 1 이면 출력 채널 그룹마다 별도 LUT
+    effect:
+      claim: "압축 가중치는 메모리에서 더 빨리 읽혀 대역폭 병목 층의 지연을 줄인다(iOS 17 JIT 해제)"
+      source: README.md
+      conditions: ANE, iOS 17/macOS 14, 런타임 just-in-time 해제
+    pitfalls:
+      - 6비트 미만은 미세조정 또는 MBP 필요(README 권고 최소 6비트)
+    training_use: 배포 정책 가중치를 팔레트로 압축해 메모리 대역폭 병목 층을 빠르게
+  - id: sensitivity-mixed-bit-recipe
+    new: true
+    name: 층별 단독 압축 시 종단 PSNR을 측정해 임계값을 넘는 가장 낮은 비트를 고르는 혼합 비트 레시피
+    category: quantization
+    bottlenecks: [memory-capacity, correctness-risk]
+    evidence:
+      - path: python_coreml_stable_diffusion/mixed_bit_compression_pre_analysis.py
+        symbol: build_recipe / benchmark_signal_integrity / descending_psnr_order
+    excerpt: |
+      NBITS = [1, 2, 4, 6, 8]
+      for nbits in NBITS:
+          avg_psnr = sum(results[str(nbits)][key])/len(RANDOM_TEST_DATA)
+          if avg_psnr > psnr_threshold:
+              achieved_nbits = nbits
+              break
+    effect:
+      claim: "SDXL Unet 4.04비트 혼합 팔레트"
+      source: README.md
+      conditions: 공개 레시피 기준
+    pitfalls:
+      - 층 단독 영향 합이 누적 영향과 다를 수 있음 — 누적 곡선(cumulative)으로 재확인
+      - 같은 시드·프롬프트로 PSNR을 재야 비교 가능
+    training_use: 정책·가치망 양자화 비트를 층별 민감도(같은 입력에서 행동·가치 차이)로 자동 결정
+  - id: weight-size-bisect-chunking
+    new: true
+    name: 누적 가중치 크기로 그래프를 반 나눠 두 모델로 분할, 경계에 fp32 캐스트·출력 대조
+    category: memory-saving
+    bottlenecks: [memory-capacity]
+    evidence:
+      - path: python_coreml_stable_diffusion/chunk_mlprogram.py
+        symbol: _get_op_idx_split_location / _verify_output_correctness_of_chunks
+    excerpt: |
+      half_size = total_size_in_mb / 2
+      if (cumulative_size_in_mb > half_size and not op.op_type.startswith("const") ...
+    effect: null
+    pitfalls:
+      - 분할 후 두 청크를 이은 출력이 원 모델과 같은지 PSNR로 검사
+    training_use: 장치 메모리 한도를 넘는 모델은 가중치 크기 기준으로 나눠 순차 로드
+verification:
+  - kind: reference-parity
+    path: tests/test_stable_diffusion.py
+    desc: PyTorch 원본과 Core ML 변환 출력 PSNR 비교, 청크 분할도 원 모델 대비 검증
+benchmark_method:
+  - Diffusers 앱 benchmark 브랜치로 종단 지연·iter/s 측정, reduceMemory(JIT 로드·해제) 사용 여부 표시
+anti_patterns:
+  - desc: reduceMemory 옵션은 모델을 매번 로드·해제해 종단 지연이 최대 2초 늘어남
+    evidence: README.md
+notes: []

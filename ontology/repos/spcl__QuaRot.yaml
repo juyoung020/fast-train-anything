@@ -1,0 +1,94 @@
+repo: spcl/QuaRot
+url: https://github.com/spcl/QuaRot
+commit: 5008669b08c1f11f9b64d52d16fddd47ca754c5a
+analyzed: 2026-12-12
+domains: [quantization, llm-inference, gpu-kernels]
+relevance: core
+summary: 가중치·활성·KV 캐시를 모두 4비트로 하는 QuaRot 구현. 정규화층 스케일을 다음 Linear 에 접은 뒤 잔차 흐름에 무작위 아다마르(직교) 회전 Q 를 넣어 출력은 그대로 두고 이상치를 고르게 펴서(incoherence) 양자화가 쉬워지게 한다. 오프라인 회전은 가중치에 흡수, down_proj 입력·어텐션 쪽은 온라인 고속 아다마르 변환, 실제 W4A4 GEMM 은 CUTLASS int4 텐서코어, 4비트 페이지 KV 캐시는 flashinfer 기반 커널.
+speed_claims: []
+techniques:
+  - id: hadamard-rotation-incoherence
+    new: true
+    name: 직교(무작위 아다마르) 회전으로 은닉 상태의 이상치를 퍼뜨려 저비트 양자화 오차를 줄임 — 오프라인 회전은 가중치에 흡수, 일부는 온라인 FWHT
+    category: quantization
+    bottlenecks: [numerical-drift, compute-bound]
+    evidence:
+      - path: fake_quant/rotation_utils.py
+        symbol: rotate_attention_inputs / rotate_mlp_output / get_orthogonal_matrix
+      - path: quarot/nn/hadamard.py
+        symbol: OnlineHadamard
+    excerpt: |
+      W.weight.data = torch.matmul(W_, Q)          # 입력 쪽 Linear: W Q
+      W.weight.data = torch.matmul(Q.T, W_)        # 출력 쪽 Linear: Qᵀ W (잔차 흐름 회전)
+      x = quarot.functional.matmul_hadU_cuda(x, self.had_rem_dim, self.rem_dim)  # 온라인 아다마르
+    effect: null
+    pitfalls:
+      - "회전이 정규화와 교환되려면 RMSNorm 스케일을 먼저 Linear 에 접고(fuse_layer_norms) LayerNorm 은 평균을 Linear 로 구워야 함(bake_mean_into_linear)"
+      - "2의 거듭제곱이 아닌 차원은 아다마르 K(12·20·28 등) x 2^n 분해(get_hadK) 필요"
+      - "회전 가중치 계산은 float64 로 해서 누적 오차 방지"
+    training_use: FP8/INT4 로 정책망을 돌리거나 저정밀 학습에서 활성 이상치가 문제일 때, 출력 불변 직교 회전을 먼저 넣는다
+  - id: fold-norm-into-linear
+    new: true
+    name: 정규화층의 채널 스케일(·편향)을 바로 뒤 Linear 가중치에 접어 넣어 실행 연산 제거
+    category: kernel-fusion
+    bottlenecks: [memory-roundtrip, numerical-drift]
+    evidence:
+      - path: fake_quant/rotation_utils.py
+        symbol: fuse_ln_linear / fuse_layer_norms
+    excerpt: |
+      linear.weight.data = (W_ * layernorm.weight.double()).to(linear_dtype)
+      linear.bias.data = linear.bias.data.double() + torch.matmul(W_, layernorm.bias.double())
+    effect: null
+    pitfalls:
+      - "같은 정규화를 공유하는 q/k/v·gate/up 모두에 접어야 함"
+    training_use: 추론 전용 정책 그래프에서 정규화 스케일·관측 정규화 상수를 첫 Linear 에 접어 연산과 메모리 왕복을 줄인다
+  - id: w4a4-int4-tensorcore-gemm
+    new: true
+    name: 활성을 실행 중 토큰별 대칭 INT4 로 양자화·니블 패킹 후 CUTLASS int4b_t 텐서코어 GEMM(INT32 누적) + 행·열 스케일 역양자화
+    category: tensor-cores
+    bottlenecks: [compute-bound, memory-bandwidth]
+    evidence:
+      - path: quarot/kernels/gemm.cu
+        symbol: matmul_host
+      - path: quarot/kernels/quant.cu
+        symbol: sym_quantize_f16_i4_kernel / sym_dequantize_i32_f16_kernel
+      - path: quarot/nn/linear.py
+        symbol: Linear4bit.forward
+    excerpt: |
+      using Gemm = cutlass::gemm::device::Gemm<cutlass::int4b_t, RowMajor, cutlass::int4b_t, ColumnMajor,
+          int32_t, RowMajor, int32_t, cutlass::arch::OpClassTensorOp, cutlass::arch::Sm80>;
+      x = quarot.matmul(x, self.weight)
+      return quarot.sym_dequant(x, scales_x, self.weight_scales)
+    effect: null
+    pitfalls:
+      - "양자화·GEMM·역양자화가 별도 커널이라 작은 배치에선 발사·메모리 왕복이 이득을 갉아먹음(추정)"
+      - "INT4 텐서코어는 Hopper 에서 제거됨 — sm80/sm89 전용 경로"
+    training_use: Ampere/Ada 에서 큰 배치 추론(롤아웃 대량 평가)의 GEMM 을 4비트 정수 텐서코어로
+  - id: kv-cache-lowbit-quant
+    new: true
+    name: KV 캐시를 (아다마르 회전 후) 비대칭 INT4 로 양자화해 페이지 캐시에 저장, 디코드 커널 안에서 역양자화
+    category: kv-cache
+    bottlenecks: [kv-cache-memory, memory-bandwidth]
+    evidence:
+      - path: quarot/transformers/kv_cache.py
+        symbol: MultiLayerPagedKVCache4Bit / asym_quantize_and_pack_i4
+      - path: quarot/kernels/flashinfer.cu
+        symbol: batch_decode_i4
+    excerpt: |
+      head_dim if disable_quant else head_dim // 2,
+      dtype=torch.float16 if disable_quant else torch.uint8
+      q = matmul_had_cuda(q, dtype=self.hadamard_dtype)   # q 도 같은 회전으로 내적 불변
+    effect: null
+    pitfalls:
+      - "K 를 회전하면 q 에도 같은 회전을 적용해야 내적이 보존됨"
+    training_use: 긴 컨텍스트 정책(트랜스포머 정책)의 롤아웃 추론 메모리를 줄인다
+verification:
+  - kind: other
+    path: fake_quant/main.py
+    desc: "fake-quant 시뮬레이션으로 WikiText 혼잡도·제로샷 정확도 평가(README: LLaMa2-70B 혼잡도 손실 최대 0.29)"
+benchmark_method:
+  - "benchmarks/qlinear_benchmark.py: warmup 5회 후 torch.cuda.synchronize 로 감싼 perf_counter 측정, 반복 평균(ms)"
+anti_patterns: []
+notes:
+  - "flashinfer 커널 사본을 kernels/include/flashinfer 에 동봉(cp_async·permuted_smem·mma 헤더)"
+  - "GPTQ 와 함께 쓰는 경로(gptq_utils.py)로 회전 후 가중치 양자화 오차를 추가로 줄임"

@@ -1,0 +1,77 @@
+repo: mdolab/openconcept
+url: https://github.com/mdolab/openconcept
+commit: 6351bf43591c7e680418d349eafbaca747baaee1
+analyzed: 2026-12-12
+domains: [aircraft-design, math-optimization, propulsion-thermo]
+relevance: partial
+summary: 비전통 추진(전기·하이브리드·수소) 항공기 개념설계 MDAO 도구(OpenMDAO). 모든 컴포넌트에 해석적 편미분, 임무 전체 시점을 num_nodes 벡터로 동시 계산, 적분을 상수 희소 행렬로 표현해 Newton 풀이·기울기 최적화를 싸게 만든다.
+speed_claims:
+  - quote: "The reason for OpenConcept's efficiency is the analytic derivatives built into each analysis routine and component."
+    source: README.md
+    hardware: unknown
+    precision: fp64
+    scale: unknown
+    step_definition: unknown
+    value: null
+    unit: unknown
+    normalized: null
+    caveats: ["정성 주장, 수치 없음"]
+techniques:
+  - id: analytic-sparse-partials
+    new: true
+    name: 컴포넌트마다 해석적 편미분 + 희소 패턴(rows/cols) 선언
+    category: differentiation
+    bottlenecks: [algorithmic-complexity, wallclock-eval-cost]
+    evidence:
+      - path: openconcept/atmospherics/temperature_comp.py
+        symbol: compute_partials
+      - path: openconcept/utilities/math/integrals.py
+        symbol: multistep_integrator (partials=True)
+    excerpt: null
+    effect: null
+    pitfalls:
+      - 손 미분은 check_partials 같은 검사 없이 틀리기 쉬움
+    training_use: 미분 가능 시뮬 기반 정책 최적화에서 FD 대신 해석·희소 Jacobian으로 기울기 비용 절감
+  - id: time-vectorized-trajectory
+    new: true
+    name: 시간축 전 노드를 한 벡터로 동시 계산(시간 루프 대신 num_nodes 배열 + 적분 행렬)
+    category: vectorization
+    bottlenecks: [python-overhead, algorithmic-complexity]
+    evidence:
+      - path: openconcept/mission/phases.py
+        symbol: "Integrator(num_nodes=nn, method=\"simpson\")"
+      - path: openconcept/utilities/math/integrals.py
+        symbol: simpson_cache_matrix, bdf3_cache_matrix
+    excerpt: |
+      jacmat_data = np.tile(np.array([5, 8, -1, -1, 8, 5]) / 12, (n - 1) // 2)
+      ia = sp.linalg.inv(a)
+      c = ia.dot(b)   # 누적 적분 = 상수 희소 행렬 tri_mat @ dqdt
+    effect: null
+    pitfalls:
+      - 상태가 적분 결과에 의존하므로 전체를 Newton으로 동시에 풀어야 함(암묵 결합)
+      - Simpson은 노드 수 홀수 필요
+    training_use: 궤적 최적화·시스템 식별에서 시간 루프를 행렬곱 하나로 바꿔 배치·미분을 한 번에
+  - id: smooth-piecewise-blend
+    new: true
+    name: 구간식 모델(대기층) 경계를 3차 다항식으로 이어 매끄럽게, 마스크로 분기 제거
+    category: divergence
+    bottlenecks: [branch-divergence, ill-conditioning]
+    evidence:
+      - path: openconcept/atmospherics/atmospherics_data.py
+        symbol: get_mask_arrays, compute_pressures
+    excerpt: |
+      p_Pa += tropos_mask * (101325 * (1 - 0.0065 * h_m / 288.16) ** 5.2561)
+      p_Pa += strato_mask * (22632 * np.exp(-9.81 * (h_m - h_trans) / (288 * 216.65)))
+      p_Pa += smooth_mask * (a * h_m**3 + b * h_m**2 + c * h_m + d)
+    effect: null
+    pitfalls:
+      - 모든 분기를 다 계산하므로 연산량 증가(분기 없는 대신)
+    training_use: 표준대기·추력 곡선 같은 구간 모델을 미분 연속·분기 없이 GPU 커널에 넣는다
+verification:
+  - kind: unit
+    path: openconcept/**/tests
+    desc: 컴포넌트별 테스트(OpenMDAO check_partials 사용 추정)
+benchmark_method: []
+anti_patterns: []
+notes:
+  - "추정: 테스트는 assert_check_partials로 해석 미분을 FD와 대조"

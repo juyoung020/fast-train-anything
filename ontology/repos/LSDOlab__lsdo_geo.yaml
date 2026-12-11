@@ -1,0 +1,82 @@
+repo: LSDOlab/lsdo_geo
+url: https://github.com/LSDOlab/lsdo_geo
+commit: a52d21599ddf41c970a4df10caaa28ed4f27bd85
+analyzed: 2026-12-12
+domains: [cad-geometry, aircraft-design, math-optimization]
+relevance: partial
+summary: CSDL 기반 B-스플라인 형상 모델링·FFD·단면 매개화(MDO용). 형상 매개화 내부 최적화를 상수 KKT 사전 역행렬 1회 역대입 또는 1회 뉴턴으로 푸는 구조 활용이 핵심.
+speed_claims: []
+techniques:
+  - id: constant-kkt-prefactor
+    new: true
+    name: KKT 행렬이 설계변수와 무관하면 설정 시 한 번 역행렬, 이후 matvec 한 번으로 내부 문제 풀이(뉴턴 0회)
+    category: problem-structure
+    bottlenecks: [iteration-count, algorithmic-complexity]
+    evidence:
+      - path: lsdo_geo/core/parameterization/parameterization_solver.py
+        symbol: ParameterizationSolver.setup_constant_kkt
+      - path: lsdo_geo/core/parameterization/parameterization_solver.py
+        symbol: ParameterizationSolver.solve_constant_kkt
+    excerpt: |
+      When True, the KKT matrix is inverted/factored once at setup, and every evaluation is
+      performed via a single direct back-substitution step (csdl.matvec) with zero Newton iterations.
+      self.kkt_matrix_inverse = np.linalg.inv(kkt_matrix)   # 실패 시 np.linalg.pinv
+    effect: null
+    pitfalls:
+      - 명시적 역행렬(inv/pinv) 사용 — 크기·조건수가 크면 LU 분해 재사용보다 부정확·비쌈(추정)
+      - W와 A가 정말 상수인지 사용자가 보장해야 함(플래그)
+    training_use: 학습 루프 안 반복 선형/QP 풀이의 행렬이 고정이면 루프 밖에서 한 번 분해하고 스텝마다 역대입만.
+  - id: exact-hessian-injection-qp
+    new: true
+    name: 이차 목적·선형 제약이면 라그랑주 헤시안=2W를 직접 넣어 AD 스윕 없이 뉴턴 1회 수렴
+    category: problem-structure
+    bottlenecks: [iteration-count, algorithmic-complexity]
+    evidence:
+      - path: lsdo_geo/core/parameterization/parameterization_solver.py
+        symbol: ParameterizationSolver.__init__
+      - path: lsdo_geo/optimization/optimization.py
+        symbol: NewtonOptimizer
+    excerpt: |
+      the Lagrangian Hessian with respect to alpha_s is mathematically exact 2W (since constraint
+      curvature nabla^2 c is zero). Setting this to True injects the constant 2W matrix directly
+      into the KKT matrix, completely bypassing reverse-mode autodiff sweeps ... converges in 1 Newton iteration
+    effect: null
+    pitfalls: []
+    training_use: 내부 최적화(예 MPC QP)에서 알려진 2차 구조는 AD로 헤시안을 다시 구하지 말고 해석적으로 주입.
+  - id: chunked-broadcast-geometry-queries
+    new: true
+    name: 점×면 브로드캐스트 계산을 메모리 상한(약 5e5 원소) 크기 덩어리로 나눠 처리
+    category: memory-layout
+    bottlenecks: [memory-capacity, python-overhead]
+    evidence:
+      - path: lsdo_geo/core/geometry/signed_distance.py
+        symbol: compute_solid_angles_3d
+    excerpt: |
+      chunk_size = max(1, min(100, int(5e5 // max(len(faces), 1))))
+      for i in range(0, num_pts, chunk_size):
+          q_chunk = query_pts[i : i + chunk_size, None, :]  # (C, 1, 3)
+    effect: null
+    pitfalls:
+      - 공간 자료구조(BVH 등) 없이 O(점×면) 전수 계산
+    training_use: 대형 배치 브로드캐스트 연산은 중간 텐서 크기로 덩어리 크기를 정해 메모리 폭발 없이 벡터화 유지.
+  - id: smooth-penalty-mellowmax
+    new: true
+    name: 부등식 제약을 mellowmax로 매끄럽게 활성화하는 선형·이차 벌칙
+    category: gradient-based
+    bottlenecks: [ill-conditioning]
+    evidence:
+      - path: lsdo_geo/core/parameterization/parameterization_solver.py
+        symbol: ParameterizationSolver.add_inequality_constraint
+    effect: null
+    pitfalls:
+      - 활성화 계수가 크면 ReLU에 가까워져 뉴턴 수렴이 나빠짐(추정)
+    training_use: 학습 손실의 제약 벌칙을 ReLU 대신 매끄러운 근사로 넣어 2차 방법과 호환.
+verification:
+  - kind: unit
+    path: tests/
+    desc: 형상·FFD·매개화 솔버·부호 거리·이차 벌칙 등 pytest
+benchmark_method: []
+anti_patterns:
+  - desc: 상수 KKT를 np.linalg.inv로 명시 역행렬화(분해 재사용이 표준)
+    evidence: lsdo_geo/core/parameterization/parameterization_solver.py
+notes: []

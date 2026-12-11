@@ -1,0 +1,79 @@
+repo: PINA-org/PINA
+url: https://github.com/PINA-org/PINA
+commit: cd5143bcc93e36525a7393e7bc64daedcddf8787
+analyzed: 2026-12-12
+domains: [sciml-pinn, ml-framework, reduced-order-model]
+relevance: partial
+summary: PyTorch Lightning 기반 PINN·신경 연산자(FNO·DeepONet·GNO·POD) 프레임워크. 잔차 기반 적응 표본(R3), 손실 가중(NTK·자기적응·RBA), 검사 없는 fast_* 미분 연산자, 미니배치 없는 단일 배치 로더를 제공한다.
+speed_claims: []
+techniques:
+  - id: residual-adaptive-resampling
+    new: true
+    name: 잔차 큰 점은 남기고 나머지는 새로 뽑는 R3 콜로케이션 재표본(개수 고정)
+    category: training-loop
+    bottlenecks: [sample-efficiency]
+    evidence:
+      - path: pina/_src/callback/refinement/r3_refinement.py
+        symbol: R3Refinement.sample
+    excerpt: |
+      mask = (residuals >= residuals.mean()).flatten()
+      high_residual_pts = current_points[mask]
+      num_new_pts = max(num_old_points - len(high_residual_pts), 0)
+      samples = domain.sample(num_new_pts, "random").to(device)
+    effect: null
+    pitfalls:
+      - 점 개수를 초기 개체 수로 고정해 메모리·배치 모양 유지(재컴파일·재할당 방지)
+      - sample_every 에폭마다 잔차 전체 평가 비용
+    training_use: 학습 초기조건·시나리오 풀을 손실(실패율) 큰 것은 유지하고 나머지는 새로 뽑는 커리큘럼에 그대로
+  - id: gradient-norm-loss-balancing
+    new: true
+    name: 조건별 손실의 파라미터 기울기 노름 비율로 손실 가중을 지수 이동 평균 갱신(NTK식)
+    category: training-loop
+    bottlenecks: [sample-efficiency, ill-conditioning]
+    evidence:
+      - path: pina/_src/weighting/ntk_weighting.py
+        symbol: NeuralTangentKernelWeighting.update_weights
+    excerpt: |
+      grads = torch.autograd.grad(loss, params, retain_graph=True, allow_unused=True)
+      norms[condition] = torch.cat([g.flatten() for g in grads if g is not None]).norm()
+      w = alpha * last + (1 - alpha) * norms[condition] / sum(norms.values())
+    effect: null
+    pitfalls:
+      - 조건마다 역전파 1회 추가 → update_every_n_epochs로 빈도 제한
+    training_use: RL 보조 손실·다중 목적 손실의 스케일 불균형을 기울기 노름으로 자동 조정
+  - id: unchecked-fast-path-ops
+    new: true
+    name: 검사 있는 공개 API와 검사 없는 fast_* 핫패스 함수를 분리
+    category: training-loop
+    bottlenecks: [python-overhead]
+    evidence:
+      - path: pina/_src/core/operator.py
+        symbol: fast_grad, fast_div, fast_laplacian vs grad, div, laplacian
+    excerpt: |
+      Unlike ``grad``, this function performs no internal checks on input and
+      output tensors. ... It is designed to enhance computation speed.
+    effect: null
+    pitfalls:
+      - 벡터 출력은 성분마다 autograd.grad를 반복(create_graph=True) — 성분 수에 비례하는 역전파
+    training_use: 학습 루프 안 손실 계산은 검증 끝난 fast 경로만 호출
+  - id: full-batch-no-dataloader
+    new: true
+    name: 미니배치 없을 때 데이터 전체를 한 배치로 미리 만들어 매 에폭 재사용(분산 시 랭크별 분할)
+    category: data-pipeline
+    bottlenecks: [dataloader-stall, python-overhead]
+    evidence:
+      - path: pina/_src/data/single_batch_data_loader.py
+        symbol: _SingleBatchDataLoader
+    excerpt: null
+    effect: null
+    pitfalls:
+      - 데이터셋 크기가 프로세스 수보다 작으면 RuntimeError
+    training_use: 작은 데이터·콜로케이션 학습에서 DataLoader 오버헤드 제거
+verification:
+  - kind: unit
+    path: tests
+    desc: pytest 단위 테스트(추정)
+benchmark_method: []
+anti_patterns: []
+notes:
+  - 라플라시안은 std(헤시안 대각)와 divgrad 두 방식 선택 가능

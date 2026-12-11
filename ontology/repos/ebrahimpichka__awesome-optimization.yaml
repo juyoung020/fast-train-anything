@@ -1,0 +1,16 @@
+repo: ebrahimpichka/awesome-optimization
+url: https://github.com/ebrahimpichka/awesome-optimization
+commit: ebdfc4f782d11469feaae7b5b3192bd5da1028ae
+analyzed: 2026-12-12
+domains: [awesome-list, math-optimization]
+relevance: none
+summary: 수리 최적화 강의·책·솔버(Gurobi·HiGHS·SCIP·OR-Tools·OpEn 등)·벤치마크 링크 모음. 코드 없음.
+speed_claims: []
+techniques: []
+verification: []
+benchmark_method:
+  - "직접 측정 없음. 솔버 비교 기준으로 Hans Mittelmann 벤치마크(plato.asu.edu/bench.html)를 링크한다."
+anti_patterns: []
+notes:
+  - "none 사유: README 하나뿐인 링크 목록. 솔버 선택(algo-selection)의 출발점 정도로만 쓸모가 있다."
+  - "목록 안에서 이 배치와 겹치는 것: OpEn(alphaville/optimization-engine)."

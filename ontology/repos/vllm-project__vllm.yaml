@@ -1,0 +1,304 @@
+repo: vllm-project/vllm
+url: https://github.com/vllm-project/vllm
+commit: fde35c4632bbf8695f9cd8f784ad97155ff75bae
+analyzed: 2026-12-12
+domains: [llm-inference, gpu-kernels, quantization, distributed-training]
+relevance: core
+summary: 업계 표준 LLM 서빙 엔진. 블록 단위 KV 캐시(PagedAttention)와 블록 해시 접두사 캐시, 토큰 예산 기반 연속 배칭·청크 프리필, 배치 크기 버킷 CUDA Graph, Marlin int4 GEMM(LOP3 매직 역양자화·XOR 스위즐·cp.async 다단 파이프라인·stripe 분할), IPC 기반 커스텀 all-reduce 를 한 엔진에 묶었다.
+speed_claims: []
+techniques:
+  - id: paged-kv-cache
+    new: true
+    name: KV 캐시를 고정 크기 블록으로 쪼개고 블록 테이블로 간접 참조(PagedAttention)
+    category: kv-cache
+    bottlenecks: [kv-cache-memory, memory-capacity]
+    evidence:
+      - path: vllm/v1/core/block_pool.py
+        symbol: BlockPool
+      - path: vllm/v1/worker/gpu/block_table.py
+        symbol: BlockTable
+      - path: csrc/cache_kernels.cu
+        symbol: reshape_and_cache
+    excerpt: |
+      class BlockHashToBlockMap:
+          """Cache of blocks that are used for prefix caching, from block hash to
+          one or more cached blocks of the pool.
+    effect: null
+    pitfalls:
+      - 블록 크기를 키우면 내부 단편화가 늘고, 줄이면 블록 테이블 간접 참조와 커널 루프 오버헤드가 늘어난다
+      - 커널이 블록 테이블을 읽으므로 연속 메모리 가정 커널(일반 SDPA)을 그대로 쓸 수 없다
+    training_use: RL 롤아웃에서 LLM 정책으로 대량 샘플링할 때(GRPO 등) 시퀀스마다 최대 길이만큼 KV 를 잡지 말고 블록 풀에서 필요한 만큼만 받아 배치 크기를 키운다
+  - id: prefix-cache-block-hash
+    new: true
+    name: 블록 내용+부모 블록 해시 체인으로 접두사 KV 재사용, 참조 수 0 블록은 LRU 퇴출 후보
+    category: kv-cache
+    bottlenecks: [algorithmic-complexity, kv-cache-memory]
+    evidence:
+      - path: vllm/v1/core/kv_cache_utils.py
+        symbol: hash_block_tokens
+      - path: vllm/v1/core/block_pool.py
+        symbol: BlockPool._maybe_evict_cached_block
+    excerpt: |
+      def hash_block_tokens(hash_function, parent_block_hash, curr_block_token_ids, extra_keys=None):
+          if not parent_block_hash:
+              parent_block_hash = NONE_HASH
+    effect: null
+    pitfalls:
+      - xxhash 같은 비암호 해시를 쓰면 프로세스마다 NONE_HASH 시드가 무작위가 되어 인스턴스 간 공유가 깨진다(코드가 경고)
+      - 같은 내용 블록을 중복 제거하지 않는다(할당된 블록 id 가 바뀌지 않게 하려고)
+    training_use: 같은 프롬프트에서 여러 응답을 뽑는 GRPO·best-of-n 에서 프롬프트 KV 를 한 번만 계산한다
+  - id: continuous-batching
+    new: true
+    name: 반복(스텝) 단위 스케줄링 — 끝난 요청은 바로 빼고 새 요청을 다음 스텝에 끼움
+    category: scheduling-batching
+    bottlenecks: [low-occupancy, tail-latency]
+    evidence:
+      - path: vllm/v1/core/sched/scheduler.py
+        symbol: Scheduler.schedule
+    excerpt: |
+      # There's no "decoding phase" nor "prefill phase" in the scheduler.
+      # Each request just has the num_computed_tokens and
+      # num_tokens_with_spec. ...
+      # At each step, the scheduler tries to assign tokens to the requests
+      # so that each request's num_computed_tokens can catch up its
+      # num_tokens_with_spec.
+    effect: null
+    pitfalls:
+      - KV 블록이 모자라면 실행 중 요청을 선점(preempt)해야 하고, 선점된 요청의 진행 중 출력 처리가 복잡해진다
+    training_use: 길이가 제각각인 RL 롤아웃 생성에서 가장 긴 샘플을 기다리며 GPU 를 놀리지 않는다
+  - id: chunked-prefill-token-budget
+    new: true
+    name: 스텝마다 토큰 예산을 정하고 긴 프리필을 잘라 디코드와 한 배치에 섞음
+    category: scheduling-batching
+    bottlenecks: [tail-latency, load-imbalance]
+    evidence:
+      - path: vllm/v1/core/sched/scheduler.py
+        symbol: Scheduler.schedule (token_budget, long_prefill_token_threshold)
+    excerpt: |
+      token_budget = self.max_num_scheduled_tokens
+      ...
+      if 0 < long_prefill_token_threshold < num_new_tokens:
+          num_new_tokens = long_prefill_token_threshold
+    effect: null
+    pitfalls:
+      - 예산이 너무 작으면 프리필이 여러 스텝으로 쪼개져 첫 토큰 지연이 늘어난다
+    training_use: 긴 문맥 프롬프트가 들어와도 다른 샘플의 디코드가 멈추지 않게 스텝당 토큰 수를 고정한다
+  - id: padded-shape-bucket-cudagraph
+    new: true
+    name: 배치 크기를 미리 정한 버킷으로 패딩해 버킷별 CUDA Graph 재생(FULL/PIECEWISE)
+    category: launch-sync
+    bottlenecks: [launch-overhead, python-overhead]
+    evidence:
+      - path: vllm/compilation/cuda_graph.py
+        symbol: CUDAGraphWrapper.__call__
+      - path: vllm/compilation/piecewise_backend.py
+        symbol: PiecewiseBackend
+    excerpt: |
+      batch_descriptor = forward_context.batch_descriptor
+      if batch_descriptor not in self.concrete_cudagraph_entries:
+          self.concrete_cudagraph_entries[batch_descriptor] = CUDAGraphEntry(
+              batch_descriptor=batch_descriptor)
+    effect: null
+    pitfalls:
+      - 패딩 토큰 수를 CUDAGraphStat 로 따로 집계 — 버킷 간격이 넓으면 패딩 낭비가 커진다
+      - attention 처럼 형태가 자주 바뀌는 부분은 그래프에서 빼고(PIECEWISE) 나머지만 녹화
+    training_use: 디코드 스텝처럼 작은 커널이 수백 개인 루프는 배치 크기 버킷별 그래프로 런치 비용을 없앤다(RL 환경 스텝 루프에도 동일)
+  - id: lop3-magic-number-dequant
+    new: false
+    name: int4/int8 → fp16/bf16 변환을 LOP3·PRMT 와 지수 비트 매직 넘버로 몇 개 명령에
+    category: quantization
+    bottlenecks: [instruction-throughput, memory-bandwidth]
+    evidence:
+      - path: csrc/quantization/marlin/dequant.h
+        symbol: dequant<half2, kU4B8, false>
+    excerpt: |
+      const int LO = 0x000f000f; const int HI = 0x00f000f0;
+      const int EX = 0x64006400;
+      int lo = lop3<(0xf0 & 0xcc) | 0xaa>(q, LO, EX);
+      int hi = lop3<(0xf0 & 0xcc) | 0xaa>(q, HI, EX);
+      const int SUB = 0x64086408; const int MUL = 0x2c002c00; const int ADD = 0xd480d480;
+      frag_b[0] = __hsub2(lo, SUB);
+      frag_b[1] = __hfma2(hi, MUL, ADD);
+    effect: null
+    pitfalls:
+      - 대칭 영점(-8)을 SUB·ADD 상수에 접어 넣어야 추가 명령이 안 생긴다
+      - 가중치를 미리 인터리브 순서로 재배치(repack)해야 레지스터 하나에서 4개 값이 바로 나온다
+    training_use: 양자화 정책 추론(롤아웃)에서 역양자화가 메모리 대역폭을 갉아먹지 않게 정수→부동 변환을 비트 연산으로 한다
+  - id: offline-weight-repack
+    new: false
+    name: 가중치를 커널 fragment·텐서코어 레지스터 순서로 미리 재배치해 저장
+    category: memory-layout
+    bottlenecks: [uncoalesced-access, instruction-throughput]
+    evidence:
+      - path: csrc/quantization/marlin/gptq_marlin_repack.cu
+        symbol: gptq_marlin_repack
+      - path: csrc/quantization/marlin/awq_marlin_repack.cu
+        symbol: awq_marlin_repack
+    effect: null
+    pitfalls:
+      - 재배치 형식이 커널 타일 크기에 묶여서 타일을 바꾸면 체크포인트를 다시 변환해야 한다
+    training_use: 추론 전용 가중치는 로드 시 한 번 재배치해 매 스텝 셔플 비용을 없앤다
+  - id: smem-swizzle-bank-conflict
+    new: false
+    name: 공유메모리 인덱스를 행 번호 XOR 로 섞어 16B 블록 읽기·쓰기 모두 뱅크 충돌 0
+    category: memory-layout
+    bottlenecks: [memory-bandwidth, instruction-throughput]
+    evidence:
+      - path: csrc/quantization/marlin/marlin_template.h
+        symbol: Marlin (transform_a)
+    excerpt: |
+      auto transform_a = [&](int i) {
+        int row = i / a_gl_rd_delta_o;
+        return a_gl_rd_delta_o * row + (i % a_gl_rd_delta_o) ^ (row % 8);
+      };
+      // ... all shared memory accesses are static, we simply precompute
+      // both transformed reads and writes.
+    effect: null
+    pitfalls:
+      - 루프가 완전히 언롤되어야 변환된 주소를 레지스터 배열로 미리 계산할 수 있다
+    training_use: 직접 쓰는 GEMM·어텐션 커널에서 ldmatrix 로 읽을 공유메모리 타일은 XOR 스위즐로 배치한다
+  - id: multistage-async-copy-pipeline
+    new: false
+    name: cp.async 로 전역→공유 다단(stages) 파이프라인, 레지스터 이중 버퍼와 겹치기
+    category: async-pipelining
+    bottlenecks: [memory-bandwidth, latency-bound]
+    evidence:
+      - path: csrc/quantization/marlin/marlin_template.h
+        symbol: Marlin (wait_for_stage, fetch_to_shared, start_pipes)
+    excerpt: |
+      // We only have `stages - 2` active fetches since we are double buffering
+      cp_async_wait<stages - 2>();
+      __syncthreads();
+      ...
+      if (k == b_sh_wr_iters - 2) {
+        fetch_to_shared((pipe + stages - 1) % stages, pipe, slice_iters >= stages);
+        pipe++; wait_for_stage();
+      }
+      matmul(k, pipe - (k >= b_sh_wr_iters - 2 ? 1 : 0));
+    effect: null
+    pitfalls:
+      - 레지스터 이중 버퍼 때문에 동시에 날아가는 적재는 stages-2 개뿐
+      - 파이프라인 길이를 짝수로 맞춰 다음 반복이 인덱스 0에서 시작하게 해야 모든 공유메모리 주소가 정적이 된다
+    training_use: 메모리 바운드 커널은 다음 타일 적재를 현재 타일 계산 뒤에 숨긴다
+  - id: split-k-stream-k
+    new: false
+    name: 출력 열을 SM 수에 맞춰 stripe 로 나누고 k 축이 갈라진 곳만 전역 락으로 순차 축약(stream-K 류)
+    category: kernel-structure
+    bottlenecks: [load-imbalance, low-occupancy]
+    evidence:
+      - path: csrc/quantization/marlin/marlin_template.h
+        symbol: Marlin (barrier_acquire, global_reduce_fp32)
+    excerpt: |
+      // Each threadblock processes one "stripe" of the B matrix with (roughly) the
+      // same size, which might involve multiple column "slices" ...
+      //   0 1 3
+      //   0 2 3
+      //   1 2 4
+    effect: null
+    pitfalls:
+      - 블록 간 축약은 fence.acq_rel.gpu + 락 카운터로 순서를 보장해야 한다
+      - fp16 전역 축약은 정밀도 손실 — use_fp32_reduce 옵션 제공
+    training_use: 배치 1 디코드처럼 M 이 작고 N·K 가 큰 GEMM 은 타일 수가 SM 수보다 적어 k 분할로 SM 을 채운다
+  - id: custom-allreduce-p2p
+    new: true
+    name: NVLink P2P IPC 버퍼로 작은 메시지는 1단(one-shot), 큰 메시지는 2단(reduce-scatter+all-gather) all-reduce
+    category: multi-device
+    bottlenecks: [communication, launch-overhead]
+    evidence:
+      - path: csrc/custom_all_reduce.cuh
+        symbol: cross_device_reduce_1stage, cross_device_reduce_2stage, CustomAllreduce::allreduce
+    excerpt: |
+      if (world_size_ == 2) { KL(ngpus, cross_device_reduce_1stage); }
+      else if ((world_size_ <= 4 && bytes < 512 * 1024) ||
+               (world_size_ <= 8 && bytes < 256 * 1024)) { ...1stage }
+    effect: null
+    pitfalls:
+      - CUDA Graph 안에서는 피어 포인터를 캡처 시점에 모르므로 rank data 슬롯을 늘려 두고 캡처 뒤 IPC 핸들을 교환해 채운다
+      - 2단계에서 같은 tid 가 같은 원소를 모아야 장치 간 가시성이 보장된다
+    training_use: 텐서 병렬 추론·학습에서 수십~수백 KB 활성 all-reduce 는 NCCL 대신 P2P 단일 커널이 지연이 짧다
+  - id: fixed-order-reduction-determinism
+    new: true
+    name: 축약 순서를 모든 rank·배치에서 고정해 비트 동일 결과 보장
+    category: verification
+    bottlenecks: [correctness-risk, numerical-drift]
+    evidence:
+      - path: csrc/custom_all_reduce.cuh
+        symbol: cross_device_reduce_1stage
+      - path: benchmarks/benchmark_batch_invariance.py
+        symbol: main
+    excerpt: |
+      // note: we don't reorder the address so the accumulation order is the same
+      // for all ranks, ensuring bitwise identical results
+    effect: null
+    pitfalls:
+      - 순서 고정은 일부 성능을 포기한다(주소 회전으로 링크 부하 분산을 못 함)
+    training_use: RL 에서 추론 엔진 로그확률과 학습기 로그확률이 어긋나는 문제(off-policy 오차)를 줄이려면 배치 불변·결정적 커널을 쓴다
+  - id: speculative-rejection-sampling
+    new: true
+    name: 초안 토큰을 목표 모델 한 번으로 검증하고 확률비 u<p/q 로 수락, 거절 시 잔여 분포에서 재표본
+    category: speculative-decoding
+    bottlenecks: [latency-bound, memory-bandwidth]
+    evidence:
+      - path: vllm/v1/worker/gpu/spec_decode/rejection_sampler_utils.py
+        symbol: _rejection_kernel
+    excerpt: |
+      u = tl_rand32(step_seed, pos, includes_zero=False)
+      ...
+      accepted = u < rate
+      ...
+      accepted = target_argmax == draft_sampled
+    effect: null
+    pitfalls:
+      - 탐욕(greedy) 모드는 argmax 일치로, 표본 모드는 확률비로 판정해야 출력 분포가 목표 모델과 같다
+    training_use: 롤아웃 생성 지연이 학습 병목이면 작은 초안 모델로 여러 토큰을 미리 뽑고 정책으로 한 번에 검증한다(분포 보존)
+  - id: async-output-copy-stream
+    new: true
+    name: 출력 GPU→CPU 복사를 별도 스트림·고정 메모리 non_blocking 으로, 이벤트로 준비 확인
+    category: launch-sync
+    bottlenecks: [host-sync, pcie-transfer]
+    evidence:
+      - path: vllm/v1/worker/gpu/async_utils.py
+        symbol: AsyncOutput.__init__
+    excerpt: |
+      with stream(copy_stream, main_stream):
+          copy_stream.wait_stream(main_stream)
+          ... v.to("cpu", non_blocking=True)
+          self.copy_event.record(copy_stream)
+    effect: null
+    pitfalls:
+      - 주 스트림에서 계산된 값만 복사 스트림이 옮기도록 wait_stream 순서를 지켜야 한다
+    training_use: 스케줄러가 다음 스텝을 준비하는 동안 이전 스텝 결과 복사를 숨긴다(롤아웃 결과 회수도 같다)
+  - id: vectorized-128bit-loads
+    new: false
+    name: 정렬 안 맞는 앞부분만 스칼라로 처리하고 나머지는 128비트 벡터 적재
+    category: memory-layout
+    bottlenecks: [memory-bandwidth, instruction-throughput]
+    evidence:
+      - path: csrc/layernorm_kernels.cu
+        symbol: rms_norm_kernel (vectorize_read_with_alignment)
+      - path: csrc/cuda_vec_utils.cuh
+        symbol: vec_n_t
+    excerpt: |
+      vllm::vectorize_read_with_alignment<VEC_SIZE>(
+          input_row, hidden_size, threadIdx.x, blockDim.x, vec_op, scalar_op);
+      using BlockReduce = cub::BlockReduce<float, 1024>;
+      variance = BlockReduce(reduceStore).Reduce(variance, CubAddOp{}, blockDim.x);
+    effect: null
+    pitfalls:
+      - 누적은 fp32 로(입력이 bf16 이어도) — 아니면 분산 계산이 무너진다
+    training_use: 정규화·활성 같은 원소별 커널은 벡터 적재와 fp32 누적, CUB 블록 축약으로 쓴다
+verification:
+  - kind: unit
+    path: tests/v1/cudagraph/test_cudagraph_dispatch.py
+    desc: CUDA Graph 버킷 디스패치가 올바른 엔트리를 고르는지 단위 테스트
+  - kind: bit-determinism
+    path: benchmarks/benchmark_batch_invariance.py
+    desc: 배치 구성이 달라도 같은 요청 출력이 비트 동일한지 확인
+benchmark_method:
+  - benchmarks/benchmark_serving.py 로 요청률·동시성 고정 후 TTFT·TPOT·처리량 측정, benchmark_throughput.py 로 오프라인 처리량
+  - CUDAGraphLogging 이 버킷별 패딩 전후 토큰 수를 표로 남겨 패딩 낭비를 측정
+anti_patterns:
+  - desc: 버킷 간격이 넓은 CUDA Graph 캡처 크기는 패딩 토큰 낭비를 만든다(코드가 unpadded/padded 를 따로 집계하는 이유)
+    evidence: vllm/compilation/cuda_graph.py
+notes:
+  - 이 커밋의 vllm 은 v1 엔진만 있고 attention 커널은 대부분 FlashAttention·FlashInfer·자체 Triton 백엔드로 위임한다. 레지스터 수준 요령은 Marlin 과 all-reduce 에 집중되어 있다.

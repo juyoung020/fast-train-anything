@@ -1,0 +1,69 @@
+repo: NawfalMotii79/PLFM_RADAR
+url: https://github.com/NawfalMotii79/PLFM_RADAR
+commit: 58fb4d5d6c4247c0a41ebe2b40e347c798af519e
+analyzed: 2026-12-12
+domains: [radar-sensing]
+relevance: partial
+summary: 오픈소스 10.5 GHz PLFM 위상배열 레이더(AERIS-10) 하드웨어·펌웨어. 학습과 직접 관련은 없으나 FPGA 신호처리 체인의 비트 정확 파이썬 공동 시뮬레이션·형식 검증·고정소수점 FFT 설계가 검증 방법 참고가 된다.
+speed_claims: []
+techniques:
+  - id: bit-accurate-python-golden-model
+    new: true
+    name: RTL 고정소수점 연산을 파이썬 정수로 그대로 흉내 낸 비트 정확 참조 모델로 공동 시뮬레이션
+    category: verification
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: 9_Firmware/9_2_FPGA/tb/cosim/fpga_model.py
+        symbol: SignalChain
+      - path: 9_Firmware/9_2_FPGA/tb/cosim/compare.py
+        symbol: main
+    excerpt: |
+      Mirrors the RTL fixed-point arithmetic exactly:
+        NCO -> Mixer -> CIC -> FIR -> Matched Filter -> Range Decimation -> Doppler
+      All operations use Python integers to match Verilog's exact bit-level behavior.
+    effect: null
+    pitfalls:
+      - "NCO의 LFSR 위상 디더링·CDC 지연 때문에 DDC는 비트 일치가 아니라 상관·RMS 임계값 + 교차상관 자동 정렬로 비교"
+    training_use: GPU 포팅 커널의 정답 모델을 원본 연산 순서·정밀도 그대로 재현해 두고, 비결정 요소(난수·지연)는 통계 지표로 별도 비교.
+  - id: iterative-butterfly-twiddle-rom
+    new: true
+    name: 단일 나비 반복 FFT + 1/4파 트위들 ROM + 2의 거듭제곱 보폭을 시프트로
+    category: memory-layout
+    bottlenecks: [memory-capacity, instruction-throughput]
+    evidence:
+      - path: 9_Firmware/9_2_FPGA/fft_engine.v
+        symbol: fft_engine
+    excerpt: |
+      Iterative single-butterfly architecture with quarter-wave twiddle ROM.
+      Twiddle index computed via barrel shift (idx << (LOG2N-1-stage)) instead
+      of general multiply, since the stride is always a power of 2.
+    effect: null
+    pitfalls: []
+    training_use: 대칭성으로 테이블 크기를 1/4로 줄이고 2의 거듭제곱 인덱싱은 곱 대신 시프트 — GPU 테이블 보간·상수 메모리 절약에도 같은 원리.
+  - id: formal-verification-cdc
+    new: true
+    name: SymbiYosys 형식 검증으로 클록 도메인 교차·제어 FSM 속성 증명
+    category: verification
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: 9_Firmware/9_2_FPGA/formal/fv_cdc_handshake.sby
+        symbol: fv_cdc_handshake
+      - path: 9_Firmware/9_2_FPGA/formal/fv_doppler_processor.v
+        symbol: fv_doppler_processor
+    effect: null
+    pitfalls: []
+    training_use: 비동기 파이프라인(수집·학습 스레드 핸드셰이크) 같은 동시성 로직은 테스트보다 속성 검증이 효과적이라는 참고.
+verification:
+  - kind: reference-parity
+    path: 9_Firmware/9_2_FPGA/tb/cosim/compare.py
+    desc: RTL 시뮬 CSV vs 비트 정확 파이썬 모델(정합 필터·도플러는 compare_mf.py·compare_doppler.py), 골든 생성기 gen_*_golden.py
+  - kind: static-analysis
+    path: 9_Firmware/9_2_FPGA/formal
+    desc: SymbiYosys(.sby) 형식 검증
+  - kind: unit
+    path: 9_Firmware/9_1_Microcontroller/tests
+    desc: 마이크로컨트롤러 펌웨어 호스트 테스트(shims), cross_layer 계약 검사
+benchmark_method: []
+anti_patterns: []
+notes:
+  - 별 27,643개지만 대부분 하드웨어(회로도·안테나 openEMS 시뮬). 학습 고속화 기법은 없음, 검증 방법만 partial.

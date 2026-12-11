@@ -1,0 +1,182 @@
+repo: PufferAI/PufferLib
+url: https://github.com/PufferAI/PufferLib
+commit: 64e45702080a4fd60873ba0fbd0de6f08a16520b
+analyzed: 2026-12-12
+domains: [rl-system, rl-env, gpu-kernels, gpu-simulation]
+relevance: core
+summary: 5.0 브랜치는 파이썬을 걷어낸 C/CUDA 단일 소스 RL 트레이너(pufferl.cu·algo.cu). C 환경(ocean)은 OpenMP 스레드로, CUDA 환경은 장치 배치 커널로 돌고, 정책(minGRU)·샘플링·GAE·PPO 손실·Muon 옵티마이저가 전부 손으로 쓴 커널과 CUDA Graph 로 묶인다.
+speed_claims: []
+techniques:
+  - id: cuda-graph-capture
+    new: false
+    name: GPU 환경이면 정책 forward + env step 의 지평선 전체를 CUDA Graph 하나로 녹화·재생
+    category: launch-sync
+    bottlenecks: [launch-overhead, python-overhead]
+    evidence:
+      - path: src/pufferl.cu
+        symbol: rollout_start (gpu_rollout_graph[slot], cudaStreamBeginCapture ... for t<H)
+      - path: src/pufferl.cu
+        symbol: pufferl_forward (CPU 환경은 스텝 하나의 정책 forward 만 그래프)
+    excerpt: |
+      for (int t = 0; t < H; t++) {
+          pufferl_forward_step(p, 0, t, stream);
+          puf_step(p->vec->envs);
+      }
+      cudaStreamEndCapture(stream, &graph); cudaGraphInstantiate(&p->gpu_rollout_graph[slot], graph, 0);
+    effect: null
+    pitfalls:
+      - 첫 녹화 시간은 처리량 계산에서 제외(start_time += dt)
+      - 비동기 슬롯마다 포인터가 달라 그래프를 슬롯별로 따로 둠(train_cudagraph[2])
+    training_use: 정책과 GPU 시뮬이 모두 고정 형상이면 롤아웃 H 스텝 전체를 그래프 1회 실행으로 줄인다
+  - id: coop-lanes-obs-write
+    new: true
+    name: 시뮬은 lane 0 이 하고 관측 쓰기는 env 당 8 lane 이 나눠 coalesced 기록
+    category: memory-layout
+    bottlenecks: [uncoalesced-access, memory-bandwidth]
+    evidence:
+      - path: ocean/breakout/breakout.cu
+        symbol: gpu_breakout_step_kernel (BREAKOUT_THREADS_PER_ENV 8, __syncwarp)
+    excerpt: |
+      if (active && lane == 0) { ... gpu_breakout_step_frame(env, action, &reward, &terminal); }
+      // Reconv + visibility: other lanes must see lane-0's stores before reading state.
+      __syncwarp();
+      if (active) gpu_breakout_compute_observations_coop(&envs[idx], observations + idx*OBS_SIZE, lane, 8);
+    effect: null
+    pitfalls:
+      - __syncwarp 앞에서 early return 금지(부분 워프 교착) — active 플래그로 처리
+    training_use: thread-per-entity 시뮬에서 관측 벡터가 길면 쓰기 단계만 여러 lane 으로 펼쳐 메모리 트랜잭션을 합친다
+  - id: gae-thread-per-row-vector-io
+    new: true
+    name: GAE/V-trace 를 행(env)당 스레드 1개 역방향 루프로, 16바이트 벡터 로드·저장 + 언롤
+    category: kernel-structure
+    bottlenecks: [memory-bandwidth, launch-overhead]
+    evidence:
+      - path: src/algo.cu
+        symbol: puff_advantage, adv_ld/adv_st (ADV_VEC_WIDTH = 16/sizeof(precision_t))
+      - path: tests/bench_puff_advantage.cu
+        symbol: 벤치
+    excerpt: |
+      constexpr int ADV_VEC_WIDTH = 16 / (int)sizeof(precision_t);
+      uint4 u = *(const uint4*)p;  // bf16 8개를 한 번에
+      float delta = rho_t * (next_r + gamma * next_v * nnt - v[i]);
+      lastlam = delta + gamma * lambda * c_t * lastlam * nnt;
+    effect: null
+    pitfalls:
+      - horizon 이 ADV_VEC_WIDTH 의 배수여야 함
+    training_use: GAE 를 파이썬 루프·jax scan 대신 커널 1개로, 메모리는 행 주요(B,T) 배치로 둬 벡터 로드
+  - id: bf16-obs-storage
+    new: true
+    name: 관측을 bf16 으로 저장(상위 16비트 절단), AVX2 로 8개씩 변환
+    category: precision
+    bottlenecks: [memory-bandwidth, pcie-transfer]
+    evidence:
+      - path: src/pufferenv.h
+        symbol: f32_to_bf16, store_f32x8_as_bf16 (_mm256_srli_epi32 + _mm_packus_epi32)
+      - path: ocean/breakout/breakout.cu
+        symbol: "Obs is always bf16"
+    excerpt: |
+      __m256i vi = _mm256_srli_epi32(_mm256_castps_si256(v), 16);
+      _mm_storeu_si128((__m128i*)dst, _mm_packus_epi32(lo, hi));
+    effect: null
+    pitfalls:
+      - 반올림 없는 절단 — 정밀도 민감 관측(큰 절대좌표)은 정규화 후 저장
+    training_use: 롤아웃 버퍼·H2D 전송량을 절반으로; 학습 정밀도가 fp32 면 cast 커널로 확장
+  - id: pinned-host-staging
+    new: true
+    name: CPU 환경 관측·행동·보상 버퍼를 cudaHostAlloc 고정 메모리로 두고 비동기 복사
+    category: data-pipeline
+    bottlenecks: [pcie-transfer, host-sync]
+    evidence:
+      - path: src/pufferl.cu
+        symbol: cudaHostAlloc(&vec->observations, ..., cudaHostAllocPortable), cudaMemcpyAsync actions D2H
+    excerpt: |
+      cudaHostAlloc((void**)&vec->observations, obs_bytes, cudaHostAllocPortable);
+      cudaMemcpyAsync(&vec->actions[agent_start * NUM_ATNS], ..., cudaMemcpyDeviceToHost, stream);
+    effect: null
+    pitfalls: []
+    training_use: CPU 시뮬 → GPU 정책 경로에서 env 가 고정 메모리에 바로 쓰게 해 중간 복사·페이지 고정 비용 제거
+  - id: double-buffered-sampling
+    new: true
+    name: env 를 buffers 개 묶음으로 나눠 묶음별 pthread 가 정책 forward→D2H→OpenMP env step→H2D 를 번갈아 수행
+    category: async-pipelining
+    bottlenecks: [host-sync, tail-latency]
+    evidence:
+      - path: src/pufferl.cu
+        symbol: vec_thread_main, env_start (pthread_create per buffer), "#pragma omp parallel for schedule(static)"
+    excerpt: |
+      #pragma omp parallel for schedule(static) num_threads(vec->num_workers)
+      for (int i = env_start; i < env_start + env_count; i++) puf_step(&envs[i]);
+    effect: null
+    pitfalls:
+      - 구간별 cudaEvent·clock_gettime 로 model/copy/env 시간을 따로 누적
+    training_use: CPU 환경에서 GPU 추론 지연과 env 스텝을 겹친다
+  - id: side-streams
+    new: false
+    name: 역전파의 가중치 기울기(dW) GEMM 을 보조 스트림에 걸어 dX 계산과 겹침
+    category: launch-sync
+    bottlenecks: [low-occupancy]
+    evidence:
+      - path: src/algo.cu
+        symbol: puf_mm_tn_async_after, puf_dw_join
+    excerpt: |
+      cudaEventRecord(g_main_ready, main_stream);
+      cudaStreamWaitEvent(g_dw_stream, g_main_ready, 0);
+      puf_mm_tn(a, b, out, g_dw_stream);
+    effect: null
+    pitfalls:
+      - 층별 dW 버퍼가 겹치지 않아야 함, 옵티마이저 전에 join
+    training_use: 작은 MLP 학습에서 GPU 가 비는 시간을 dW/dX 병렬로 메운다
+  - id: deterministic-tree-reduce
+    new: true
+    name: atomicAdd 대신 공유메모리 블록 트리 축소 + 2단 reduce 로 비트 결정적 합
+    category: verification
+    bottlenecks: [numerical-drift, correctness-risk]
+    evidence:
+      - path: src/pufferl.cu
+        symbol: block_reduce_sum
+      - path: src/algo.cu
+        symbol: ppo_loss_compute -> ppo_loss_reduce<<<1, LOSS_N>>>
+    excerpt: |
+      for (int s = nthreads / 2; s > 0; s >>= 1) {
+          if (tid < s) smem[c * nthreads + tid] += smem[c * nthreads + tid + s];
+          __syncthreads();
+      }
+    effect: null
+    pitfalls: []
+    training_use: 손실·통계 축소를 결정적으로 만들어 실행 간 비트 비교·회귀 테스트 가능
+  - id: mingru-fused-scan
+    new: true
+    name: minGRU 게이트·하이웨이·리셋을 융합한 순방향/역방향 스캔 커널(타일 공유메모리 변형 포함)
+    category: kernel-fusion
+    bottlenecks: [launch-overhead, memory-roundtrip]
+    evidence:
+      - path: src/algo.cu
+        symbol: mingru_gate, mingru_scan_forward, mingru_scan_forward_row (MINGRU_TILE __shared__)
+    excerpt: |
+      float h_tilde = (hv >= 0.0f) ? hv + 0.5f : sigmoid(hv);
+      ht = lerp(ht, h_tilde, sigmoid(gv));
+      out[cur] = from_float(lerp(xv, ht, sigmoid(pv)));
+      ht = to_float(from_float(ht));   // 롤아웃 정밀도와 일치
+    effect: null
+    pitfalls:
+      - 학습 스캔이 롤아웃과 같은 저장 정밀도로 상태를 반올림해야 old logprob 과 일치
+    training_use: 순환 정책에서 LSTM 대신 게이트가 입력에만 의존하는 minGRU 를 써 스캔 1커널로 학습
+verification:
+  - kind: unit
+    path: tests/test_c_advantage.cu
+    desc: C/CUDA 어드밴티지 커널을 참조와 대조
+  - kind: reference-parity
+    path: tests/craftax_parity.py
+    desc: Craftax C/CUDA 포팅을 원본과 대조
+  - kind: other
+    path: tests/profile_kernels.cu
+    desc: 커널별 프로파일 하네스(bench_ppo_*.cu, bench_puff_advantage.cu)
+benchmark_method:
+  - "롤아웃 루프 안에 cudaEvent(MODEL_START/END, COPY_END, H2D)·clock_gettime 으로 model/copy/env 시간을 버퍼별 누적(PROF_MODEL/COPY/ENV)"
+  - "CUDA Graph 첫 녹화 시간은 SPS 계산 시작 시각에서 빼서 보정"
+anti_patterns:
+  - desc: 스타일 가이드가 방어 코드·추상화를 줄이고 할당을 init 에 몰아넣도록 요구 — 런타임 할당은 드물게
+    evidence: SKILL_ISSUES.md
+notes:
+  - "README 에는 수치 주장이 없고 문서는 puffer.ai 에 있다."
+  - "추정: 5.0 은 PyTorch 의존 없이 cuBLAS + 손 커널로 학습 전체를 돌리는 구조라 작은 모델에서 프레임워크 오버헤드가 거의 0."

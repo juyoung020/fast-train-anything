@@ -1,0 +1,30 @@
+repo: DLR-SC/VESA2
+url: https://github.com/DLR-SC/VESA2
+commit: 976d12f80317cf1ef68a32cbaa8d681f99ca5536
+analyzed: 2026-12-12
+domains: [visualization, dataset]
+relevance: none
+summary: 과학 저장소(Zenodo·PANGAEA·GBIF, OAI-PMH)에서 데이터셋 메타데이터를 수집해 ArangoDB 그래프로 저장하고 시각 검색을 제공하는 웹앱(TypeScript, Bun).
+speed_claims: []
+techniques:
+  - id: batched-paged-ingestion
+    new: true
+    name: 페이지 토큰 단위 배치 수집 + 배치 내 중복 제거 후 일괄 쓰기
+    category: data-pipeline
+    bottlenecks: [serialization]
+    evidence:
+      - path: BACKEND/src/ingestion/SyncOrchestrator.ts
+        symbol: "batchSize = 100, interBatchSleepMs = 1000, fetchPage"
+      - path: BACKEND/src/ingestion/services/GraphWriter.ts
+        symbol: writeBatch
+    pitfalls:
+      - "ArangoDB 는 한 저장 호출에 같은 키가 두 번이면 거부 → 배치 내 dedupe 필요(주석)"
+    training_use: 대량 로그·궤적을 DB 에 적재할 때 건별 쓰기 대신 배치 쓰기, 재개 가능한 페이지 토큰 사용.
+verification:
+  - kind: unit
+    path: BACKEND/src/__tests__/__ingestion__/syncOrchestrator.test.ts
+    desc: jest 단위 테스트 + bruno API 테스트
+benchmark_method: []
+anti_patterns: []
+notes:
+  - "학습·시뮬 고속화와 무관한 메타데이터 검색 앱"

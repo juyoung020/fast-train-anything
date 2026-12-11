@@ -1,0 +1,88 @@
+repo: NVIDIA/physicsnemo-cfd
+url: https://github.com/NVIDIA/physicsnemo-cfd
+commit: 06846c9fbc08b8e82551841897b5294f7e5ef82d
+analyzed: 2026-12-12
+domains: [cfd, sciml-pinn, surrogate-uq]
+relevance: partial
+summary: PhysicsNeMo 로 학습한 ML 대리모델(DoMINO 등)을 공학 CFD 에 쓰는 도구. ML 예측+포텐셜 유동을 k 기반 가중으로 섞어 OpenFOAM 초기값으로 쓰는 하이브리드 초기화, 분산 벤치·지표 캐시·bf16 추론이 기법. 솔버 자체 아님.
+speed_claims:
+  - quote: "The hybrid initialization significantly accelerates convergence compared to traditional methods"
+    source: workflows/hybrid_initialization_example/README.md
+    hardware: unknown
+    precision: unknown
+    scale: "외부 차량 공력 과도 해석(OpenFOAM)"
+    step_definition: "힘 계수 수렴까지 과도 CFD"
+    value: null
+    unit: null
+    normalized: null
+    caveats: ["수치 없이 force_plot_raw.png 그림만", "워크플로 전체 7시간 이상 소요(README)"]
+techniques:
+  - id: ml-warm-start-solver
+    new: true
+    name: ML 대리모델 예측을 포텐셜 유동과 섞어 고충실도 솔버 초기값으로(하이브리드 초기화)
+    category: warm-start-continuation
+    bottlenecks: [iteration-count]
+    evidence:
+      - path: physicsnemo/cfd/hybrid_initialization_tools/main.py
+        symbol: "create_hybrid_initialization, from_field_a_k"
+    excerpt: |
+      k_lower_threshold = 1.5 * k_freestream; k_upper_threshold = 3 * k_freestream
+      weight = np.sin(np.pi/2 * np.clip((field_a_k - k_lower)/(k_upper - k_lower), 0, 1))**2
+      # 결과 = a*weight + b*(1-weight)  (einsum 'i...,i->i...')
+    effect: {claim: "기존 초기화보다 수렴이 크게 빠름(그림)", source: workflows/hybrid_initialization_example/README.md, conditions: "DoMINO + Potential (k-based hybrid)"}
+    pitfalls:
+      - "후류(난류 운동에너지 큰 곳)만 ML, 나머지는 포텐셜 — 혼합 함수 선택이 결과를 좌우"
+    training_use: 학습된 근사 모델 출력을 반복 솔버(뉴턴·MPC·물리 투영)의 초기값으로 넣어 반복 수를 줄인다.
+  - id: bf16-autocast-inference
+    new: true
+    name: CUDA 에서만 bf16 autocast 추론, CPU 는 명시적 무효
+    category: low-precision-training
+    bottlenecks: [memory-bandwidth, compute-bound]
+    evidence:
+      - path: physicsnemo/cfd/evaluation/models/inference_autocast.py
+        symbol: cuda_bf16_autocast
+    excerpt: |
+      with torch.autocast(device_type=device_type, enabled=use_cuda, dtype=torch.bfloat16):
+          yield
+    effect: null
+    pitfalls:
+      - "device_type='cuda' 를 강제하지 않도록 CPU 경로를 분리"
+    training_use: 대리모델 추론(롤아웃 중 호출)을 bf16 autocast 로 감싸 GPU 처리량을 높인다.
+  - id: fingerprint-metrics-cache
+    new: true
+    name: 설정·경로를 정규화한 SHA-256 지문으로 벤치 지표 디스크 캐시·무효화
+    category: data-pipeline
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: physicsnemo/cfd/evaluation/benchmarks/metrics_cache.py
+        symbol: "metrics_cache_fingerprint, _canonical_fingerprint_path, _stable_json"
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "로컬 Hub 캐시 경로는 지문에서 비워 기계 간 캐시 키가 같게"
+    training_use: 평가 지표를 설정 지문으로 캐시해 같은 체크포인트 재평가를 건너뛴다.
+  - id: case-sharded-eval
+    new: true
+    name: 평가 케이스를 (rank, world_size) 로 나눠 실행 후 결과 dict 병합
+    category: parallelism-data
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: physicsnemo/cfd/evaluation/benchmarks/distributed_utils.py
+        symbol: "shard_tuple, merge_benchmark_result_shards"
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "미사용 UQ 지표 NaN 자리표시 유지(병합 시 키 불일치 방지)"
+    training_use: 여러 GPU 로 평가 데이터셋을 나눠 돌리고 지표만 합친다.
+verification:
+  - kind: reference-parity
+    path: physicsnemo/cfd/evaluation/metrics/builtin/
+    desc: "점별 L2·적분 힘·물리 잔차(physics.py)·UQ 지표로 대리모델을 CFD 정답과 대조"
+  - kind: unit
+    path: .github/workflows/ci-tests.yml
+    desc: CI 테스트
+benchmark_method:
+  - "physicsnemo/cfd/evaluation/benchmarks: 모델×데이터셋 벤치 엔진, hydra 설정, 보고서 플러그인"
+anti_patterns: []
+notes:
+  - "GPU 커널 최적화 원천으로서는 가치 낮음(씨앗 메모와 동일)"

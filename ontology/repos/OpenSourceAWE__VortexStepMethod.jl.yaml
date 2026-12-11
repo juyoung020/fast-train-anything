@@ -1,0 +1,134 @@
+repo: OpenSourceAWE/VortexStepMethod.jl
+url: https://github.com/OpenSourceAWE/VortexStepMethod.jl
+commit: 07c49672b5aac6a45081fd52daae239080a23df3
+analyzed: 2026-12-12
+domains: [aerodynamics, flight-dynamics, ode-dae]
+relevance: core
+summary: 연 날개(AWE)용 Vortex Step Method(Julia). 파이썬 원본 대비 70~90배 빠른 고정점/뉴턴 순환 풀이. 정적 크기 MVector 와 사전 할당 버퍼로 할당을 테스트(@benchmark allocs ≤ N)로 고정하고, 완화 고정점 실패 시 완화계수 절반 재시도, 뉴턴은 제자리 FD 야코비안+LAPACK getrf/getrs+백트래킹, ForwardDiff 이중수 그림자 객체로 선형화.
+speed_claims:
+  - quote: "# time Python: 32.0 ms  Ryzen 7950x / # time Julia:   0.45 ms Ryzen 7950x"
+    source: test/bench_solve.jl
+    hardware: AMD Ryzen 9 7950X
+    precision: fp64
+    scale: "직사각 날개 20 패널"
+    step_definition: "solve_base! 1회 (순환 분포 수렴까지)"
+    value: 0.45
+    unit: ms
+    normalized: {value: 71, unit: "x vs Python 원본", note: "32.0/0.45"}
+    caveats:
+      - 주석 기록값, 파이썬 쪽 측정 코드 없음
+  - quote: "# time Python: 32.0  ms Ryzen 7950x / # time Julia:   0.35 ms Ryzen 7950x"
+    source: examples/bench.jl
+    hardware: AMD Ryzen 9 7950X
+    precision: fp64
+    scale: "직사각 날개"
+    step_definition: "solve_base! 1회 (@time 단발)"
+    value: 0.35
+    unit: ms
+    normalized: null
+    caveats:
+      - "@time 단발 측정(워밍업 여부 불명)"
+techniques:
+  - id: allocation-budget-test
+    new: true
+    name: 핫 함수 할당 수 상한을 단위 테스트로 고정(@benchmark allocs ≤ N)
+    category: measurement
+    bottlenecks: [tail-latency, memory-bandwidth]
+    evidence:
+      - path: test/bench.jl
+        symbol: '"Function Allocation Tests" (gamma_loop! allocs ≤ 10, calculate_AIC_matrices! ≤ 30, solve_base! ≤ 55, solve! ≤ 110)'
+    excerpt: |
+      result = @benchmark gamma_loop!(...) samples=1 evals=1
+      @test result.allocs ≤ 10
+      result = @benchmark solve_base!($solver, $body_aero, nothing) samples=1 evals=1
+      @test result.allocs <= 55
+    effect: null
+    pitfalls:
+      - 할당 수만 보고 시간은 게이트하지 않음
+    training_use: 환경 step 의 할당 수를 CI 에서 상한으로 고정하면 GC 튐 회귀를 바로 잡는다(Python 이면 tracemalloc, JAX 면 재컴파일 수).
+  - id: static-size-preallocated-buffers
+    new: true
+    name: 패널 수를 타입 파라미터로 한 MVector + LazyBufferCache 사전 할당
+    category: memory-layout
+    bottlenecks: [memory-bandwidth, tail-latency]
+    evidence:
+      - path: src/solver.jl
+        symbol: Solver{P, U, T} (MVector{P,T} 버퍼, PreallocationTools.LazyBufferCache)
+    effect: null
+    pitfalls:
+      - 패널 수 P 가 바뀌면 새 타입 → 재컴파일
+    training_use: 고정 크기 상태는 컴파일 상수 크기 배열로, 이중수 등 다른 원소 타입용 버퍼는 지연 캐시로.
+  - id: relaxed-fixed-point-retry
+    new: true
+    name: 완화 고정점 반복(0.03) 미수렴 시 완화계수 절반으로 재시도
+    category: convergence-control
+    bottlenecks: [iteration-count, correctness-risk]
+    evidence:
+      - path: src/solver.jl
+        symbol: solve_base! (relaxation_factor/2 재시도), SolverSettings(max_iterations=1500, rtol=1e-5, relaxation_factor=0.03)
+    effect: null
+    pitfalls:
+      - 실패 시 반복 수가 최대 두 배
+    training_use: 환경 내부 비선형 풀이(트림·평형)가 가끔 발산하면 고정 횟수 안에서 보수적 재시도로 에피소드 중단을 줄인다.
+  - id: inplace-newton-fd-jacobian
+    new: true
+    name: 제자리 FD 야코비안 + LAPACK getrf!/getrs! + 백트래킹 뉴턴
+    category: gradient-based
+    bottlenecks: [iteration-count]
+    evidence:
+      - path: src/solver.jl
+        symbol: gamma_loop! (NONLIN 분기, relstep=sqrt(eps), step_fraction 7회 반감)
+    effect: null
+    pitfalls:
+      - 반복마다 n_panels 회 잔차 평가로 야코비안 — 패널이 많으면 비쌈
+      - NONLIN 은 ForwardDiff 미지원(에러)
+    training_use: 작은 비선형계(n≲100)는 할당 없는 뉴턴이 완화 고정점보다 반복이 훨씬 적다.
+  - id: elliptic-initial-guess
+    new: true
+    name: 타원 순환 분포로 초기값
+    category: warm-start-continuation
+    bottlenecks: [iteration-count]
+    evidence:
+      - path: src/solver.jl
+        symbol: calculate_circulation_distribution_elliptical_wing / type_initial_gamma_distribution == ELLIPTIC
+    effect: null
+    pitfalls: []
+    training_use: 직전 스텝 해가 없을 때 해석 근사로 시작, 있으면 gamma_distribution 인자로 직전 해 재사용.
+  - id: dual-shadow-linearize
+    new: true
+    name: ForwardDiff 이중수 원소 타입 그림자 객체를 캐시해 야코비안(선형화)
+    category: differentiation
+    bottlenecks: [developer-time]
+    evidence:
+      - path: src/solver.jl
+        symbol: linearize / make_dual_shadow (shadow_ref 캐시, DifferentiationInterface backend)
+    effect: null
+    pitfalls:
+      - 고정점 반복을 통째로 미분(펼침) — 암시적 미분이 아님
+    training_use: 제어 입력에 대한 공력 야코비안을 모델 기반 제어·시스템 식별에 제공.
+  - id: precompile-workload
+    new: true
+    name: PrecompileTools 작업부하로 첫 호출 컴파일 지연 줄이기
+    category: jit-compilation
+    bottlenecks: [recompilation]
+    evidence:
+      - path: src/precompile.jl
+        symbol: '@setup_workload / @compile_workload'
+    effect: null
+    pitfalls:
+      - 주석 - segfault 회피로 최소 작업만 사전 컴파일
+    training_use: Julia/JAX 환경은 대표 입력으로 미리 컴파일해 학습 시작 지연을 없앤다.
+verification:
+  - kind: ci-perf-gate
+    path: test/bench.jl
+    desc: 함수별 할당 수 상한 테스트(gamma_loop ≤10, solve_base! ≤55 등)
+  - kind: static-analysis
+    path: test/Aqua.jl
+    desc: Aqua 패키지 품질 검사
+benchmark_method:
+  - BenchmarkTools @benchmark 의 allocs 와 mean(times) 출력(test/bench_solve.jl)
+anti_patterns:
+  - desc: 파이썬 대비 속도는 주석에만 기록, 파이썬 측정 재현 코드 없음
+    evidence: test/bench_solve.jl
+notes:
+  - 같은 저장소에 NeuralFoil 가중치(npz)를 넣고 Julia 로 추론(src/airfoil_aero/neuralfoil.jl).

@@ -1,0 +1,143 @@
+repo: Vahe1994/AQLM
+url: https://github.com/Vahe1994/AQLM
+commit: e79a896ed6656fe4ed06193d42d004e7d0bbdbb2
+analyzed: 2026-12-12
+domains: [quantization, llm-inference, gpu-kernels]
+relevance: core
+summary: 가산 양자화(Additive Quantization, 가중치 8개 묶음 = 코드북 M개 항목의 합) 기반 극저비트(1~2비트) LLM 압축 AQLM 과 후속 PV-tuning(이산 코드 + 연속 파라미터 교대 미세조정). 추론 라이브러리는 코드북 모양별로 CUDA(1x16·2x8·Kx8)·Triton·Numba(CPU LUT) 커널을 자동 선택하고 배치 크기에 따라 matvec 직접 커널 또는 역양자화 후 matmul 로 전환한다.
+speed_claims:
+  - quote: "Inference with CUDA graphs (3x speedup)"
+    source: README.md
+    hardware: unknown
+    precision: fp16
+    scale: "notebooks/aqlm_cuda_graph.ipynb 예제"
+    step_definition: "토큰 생성, CUDA Graph 미사용 대비"
+    value: 3
+    unit: x
+    normalized: null
+    caveats:
+      - "노트북 예제 기준, 하드웨어 미기재"
+techniques:
+  - id: additive-codebook-quantization
+    new: true
+    name: 가중치 묶음(in_group 8)을 M개 코드북 항목의 합으로 표현하고 코드는 빔서치로(가중치 MSE 또는 XᵀX 가중 활성 MSE) 최적화
+    category: quantization
+    bottlenecks: [memory-capacity, memory-bandwidth]
+    evidence:
+      - path: src/aq.py
+        symbol: QuantizedWeight / init_aq_kmeans
+      - path: src/beam_search_xtx.py
+        symbol: beam_search_optimal_codes
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "1x16(코드북 65536항목)은 정확도가 좋지만 디코드 시 코드북이 캐시에 안 들어가 느림, 2x8 은 공유메모리에 올라가 빠름"
+    training_use: 극저비트 압축이 필요하면 스칼라 대신 다중 코드북 벡터 양자화 + 활성 가중 목적(XᵀX)으로 코드를 고른다
+  - id: smem-codebook-replication-bank-conflict
+    new: true
+    name: 작은 코드북(256x8)을 공유메모리에 레인별로 회전 배치해 8벌 복제 — 무작위 인덱스 조회의 뱅크 충돌 제거, 입력 타일은 +1 패딩
+    category: memory-layout
+    bottlenecks: [memory-bandwidth, instruction-throughput]
+    evidence:
+      - path: inference_lib/src/aqlm/inference_kernels/cuda_kernel.cu
+        symbol: Code2x8MatVec
+    excerpt: |
+      for (int i = threadIdx.x; i < 2 * 256; i += blockDim.x) {
+        int4 dec = codebook[i];
+        #pragma unroll
+        for (int j = 0; j < 8; j++)
+          sh_code[8 * i + (j + lane) % 8] = dec;
+      }
+      sh_b[9 * (i / 8) + i % 8] = B[b_gl_rd + i];   // 패딩으로 뱅크 충돌 회피
+    effect: null
+    pitfalls:
+      - "공유메모리 사용량이 코드북 크기 x 8 이 되어 큰 코드북엔 불가"
+    training_use: 데이터 의존 인덱스로 작은 테이블(보간표·코드북·이산 행동 임베딩)을 GPU 에서 조회할 때 복제·회전 배치로 충돌 제거
+  - id: cache-hint-loads
+    new: false
+    name: 무작위 코드북 조회는 ld.cg(L1 우회, L2 캐시)로 — 재사용 없는 스트리밍이 L1 을 오염시키지 않게(주석상 2배 이상)
+    category: memory-layout
+    bottlenecks: [cache-miss, memory-bandwidth]
+    evidence:
+      - path: inference_lib/src/aqlm/inference_kernels/cuda_kernel.cu
+        symbol: Code1x16MatVec
+    excerpt: |
+      // We bypass the L1 cache to avoid massive amounts of memory streaming that doesn't
+      // actually help us; this brings > 2x speedup.
+      "ld.cg.global.v4.u32 {%0, %1, %2, %3}, [%4];"
+    effect: {claim: "> 2x", source: inference_lib/src/aqlm/inference_kernels/cuda_kernel.cu, conditions: "Code1x16MatVec 주석, 하드웨어 미기재"}
+    pitfalls: []
+    training_use: 재사용 없는 큰 테이블 무작위 조회는 L1 을 우회해 캐시 오염을 막는다
+  - id: batch-size-kernel-switch
+    new: true
+    name: 배치가 작으면 압축 가중치에서 바로 matvec, 크면(학습·프리필) 한 번 역양자화 후 cuBLAS matmul 로 런타임 자동 전환
+    category: algo-selection
+    bottlenecks: [compute-bound, memory-bandwidth]
+    evidence:
+      - path: inference_lib/src/aqlm/inference_kernels/kernel_selector.py
+        symbol: get_forward_pass_kernel
+    excerpt: |
+      ) == (False, "cuda", 1, 65536, 1) and in_group_size in [8, 16]:
+          return torch.ops.aqlm.code1x16_matmat
+      ) == (True, "cuda", 1, 65536, 1) and in_group_size in [8, 16]:
+          return torch.ops.aqlm.code1x16_matmat_dequant
+    effect: null
+    pitfalls:
+      - "optimize_for_training 컨텍스트는 폐기, 런타임 자동 선택으로 바뀜"
+    training_use: 롤아웃(배치 작음)과 학습 업데이트(배치 큼)에서 같은 저비트 가중치를 다른 커널 경로로 쓴다
+  - id: lut-based-lowbit-gemv
+    new: true
+    name: 입력 묶음 x 모든 코드북 항목 내적을 먼저 표(LUT)로 계산하고 출력은 코드로 표를 찾아 더하기만(CPU)
+    category: simd-intrinsics
+    bottlenecks: [compute-bound, memory-bandwidth]
+    evidence:
+      - path: inference_lib/src/aqlm/inference_kernels/numba_kernel.py
+        symbol: numba_gemm_lut
+    excerpt: |
+      @numba.njit(parallel=True)
+      def numba_gemv_lut_(x, codebooks, codes_alt, scales):
+          lut = x.reshape(-1, in_group_size) @ codebooks.reshape(-1, in_group_size).T
+          for j in numba.prange(num_input_groups):
+              ... output_vec[i] += lut[j, c, codes_alt[j, i, c]]
+    effect: null
+    pitfalls:
+      - "코드북이 작을 때(2^8)만 표 계산 비용이 이득, 출력 차원이 클수록 유리"
+    training_use: CPU 롤아웃 워커에서 저비트 정책을 돌릴 때 곱셈을 표 조회 + 덧셈으로 바꾼다
+  - id: straight-through-pv-tuning
+    new: true
+    name: PV-tuning — 연속 파라미터(코드북·스케일)는 역전파, 이산 코드는 역양자화 가중치의 갱신 방향으로 빔서치 재할당(직선 통과 추정과 혼합 가능)
+    category: quantization
+    bottlenecks: [correctness-risk, sample-efficiency]
+    evidence:
+      - path: src/pv_optimizer.py
+        symbol: StraightThroughAdamW
+    excerpt: |
+      class ParameterRole(Enum):
+          QUANTIZED_PARAMETER = auto()
+          QUANTIZED_REPRESENTATION_PARAMETER = auto()  # codebooks or scales
+          NON_QUANTIZED_PARAMETER = auto()
+    effect: null
+    pitfalls:
+      - "delta_decay 1 은 직접 최적화, 0 은 표준 직선 통과(STE) — 중간값으로 혼합"
+    training_use: 이산 변수(양자화 코드·이산 구조)를 학습에 넣을 때 연속·이산을 교대로 최적화하는 틀
+  - id: cuda-graph-capture
+    new: false
+    name: AQLM 커널 호출 디코드를 CUDA Graph 로 녹화해 발사 비용 제거(README 3배)
+    category: launch-sync
+    bottlenecks: [launch-overhead, python-overhead]
+    evidence:
+      - path: notebooks/aqlm_cuda_graph.ipynb
+        symbol: notebook
+    excerpt: null
+    effect: {claim: "3x speedup", source: README.md, conditions: "노트북 예제"}
+    pitfalls: []
+    training_use: 커스텀 연산이 많은 작은 배치 추론은 그래프 재생이 커널 개선보다 클 수 있다
+verification:
+  - kind: other
+    path: main.py
+    desc: WikiText2·C4 혼잡도와 lm-eval 제로샷(lmeval.py)으로 비트별 정확도 평가
+benchmark_method:
+  - "benchmark/matmul_benchmark.py·matmul_benchmark_cpu.py: 커널 단독 matmul 시간, generate_benchmark.py 로 생성 속도"
+anti_patterns: []
+notes:
+  - "추론 라이브러리는 aqlm 이름으로 pip 배포, transformers·vLLM 통합"

@@ -1,0 +1,142 @@
+repo: peterdsharpe/NeuralFoil
+url: https://github.com/peterdsharpe/NeuralFoil
+commit: 987794104fd07fc279971451ce642e9b92b93b08
+analyzed: 2026-12-12
+domains: [aerodynamics, surrogate-uq, sciml-pinn, aircraft-design]
+relevance: core
+summary: XFoil 를 대체하는 순수 NumPy MLP 익형 공력 대리모델(PyTorch 학습 → npz 가중치 → NumPy 추론). 대칭(위아래 뒤집기) 입력을 같이 평가해 평균하는 물리 불변량 내장, 마할라노비스 거리로 분포 밖 신뢰도 출력, 크기 8종 모델로 정확도·속도 선택, 같은 정확도 기준 XFoil 대비 속도 비교.
+speed_claims:
+  - quote: "NeuralFoil is ~30x faster than XFoil for a single analysis, and ~1000x faster for multipoint analysis"
+    source: README.md
+    hardware: CPU (기종 미기재)
+    precision: fp64
+    scale: "단일 해석 / 다점 배치"
+    step_definition: "익형 1개 1개 받음각 공력 해석(CL, CD, CM, 천이점, 경계층)"
+    value: 30
+    unit: "x vs XFoil (같은 정확도)"
+    normalized: null
+    caveats:
+      - 같은 정확도에서 비교(XFoil 해상도 vs NF 모델 크기) — 논문 PDF 에 설정
+  - quote: "NF \"large\" ... 1.3 ms (1 run) ... 2.34 sec (100,000 runs); XFoil 73 ms ... 42 min"
+    source: README.md
+    hardware: CPU (기종 미기재)
+    precision: fp64
+    scale: "100,000 받음각 케이스 벡터화"
+    step_definition: "익형 해석 1케이스"
+    value: 42735
+    unit: cases/s
+    normalized: {value: 39.7, unit: "cases/s, XFoil(100000/2520s)", note: "large 모델 100000/2.34s 대 XFoil 100000/2520s, 약 1077배"}
+    caveats:
+      - XFoil 은 정확도 기준(MAE 0), NF large 는 CL MAE 0.016
+techniques:
+  - id: learned-surrogate-replacement
+    new: true
+    name: 반복 풀이(XFoil 점성-비점성 결합)를 작은 MLP 로 대체, 결과 보장·C∞ 연속
+    category: model-reduction
+    bottlenecks: [wallclock-eval-cost, iteration-count, tail-latency]
+    evidence:
+      - path: neuralfoil/main.py
+        symbol: get_aero_from_kulfan_parameters.net (w @ x + b, swish)
+      - path: README.md
+        symbol: Speed 표
+    excerpt: |
+      def net(x):
+          while len(layer_indices_to_iterate) != 0:
+              i = layer_indices_to_iterate.pop(0)
+              x = nn_params[f"net.{i}.weight"] @ x + np.reshape(nn_params[f"net.{i}.bias"], (-1, 1))
+              if len(layer_indices_to_iterate) != 0:
+                  x = np.swish(x)
+    effect:
+      claim: "같은 정확도에서 단일 ~30배, 배치 ~1000배"
+      source: README.md
+      conditions: CPU, XFoil 해상도와 NF 모델 크기를 함께 변화
+    pitfalls:
+      - 분포 밖 형상에서 오차 — analysis_confidence 로 감시
+      - 큰 모델일수록 출력 '흔들림'이 커져 기울기 최적화에 불리할 수 있음(README)
+    training_use: RL 환경의 비싼 공력·접촉 반복 풀이를 학습된 MLP 로 바꾸면 비수렴이 없고 배치 벡터화가 된다.
+  - id: symmetry-averaged-inference
+    new: true
+    name: 거울 대칭 입력을 함께 추론해 평균 — 불변량을 구조적으로 강제
+    category: model-reduction
+    bottlenecks: [correctness-risk, sample-efficiency]
+    evidence:
+      - path: neuralfoil/main.py
+        symbol: x_flipped / y_unflipped / y_fused = (y + y_unflipped) / 2
+    excerpt: |
+      x_flipped[:, :8] = x[:, 8:16] * -1   # 위아래 CST 교환·부호 반전
+      x_flipped[:, 18] = -1 * x[:, 18]     # sin(2a)
+      y_unflipped[:, 1] = y_flipped[:, 1] * -1  # CL
+      y_fused = (y + y_unflipped) / 2
+    effect: null
+    pitfalls:
+      - 추론 비용 2배
+    training_use: 대칭인 물리(좌우·상하 반전)를 쓰는 대리모델·정책은 반전 입력 결과를 평균해 대칭을 정확히 만족시킨다.
+  - id: ood-confidence-mahalanobis
+    new: true
+    name: 학습 입력분포 마할라노비스 거리로 신뢰도 출력 보정
+    category: verification
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: neuralfoil/main.py
+        symbol: _squared_mahalanobis_distance / y[:, 0] - mahalanobis 보정 → sigmoid (analysis_confidence)
+    effect: null
+    pitfalls: []
+    training_use: 학습된 대리 시뮬을 RL 에 쓸 때 분포 밖 상태를 신뢰도로 걸러 보상 해킹을 막는다(추정).
+  - id: model-size-ladder
+    new: true
+    name: 크기 8단계 모델로 정확도-속도 절충 선택
+    category: measurement
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: neuralfoil/main.py
+        symbol: model_size ("xxsmall" … "xxxlarge", nn-*.npz)
+      - path: benchmarking/speed_benchmark.py
+        symbol: model_size 루프, time_function(desired_runtime=1), n_runs=100000
+    effect: null
+    pitfalls: []
+    training_use: 학습 초기엔 작은 대리모델, 후반엔 큰 모델(다중 충실도 커리큘럼)로 바꿔 쓸 수 있다.
+  - id: matched-accuracy-benchmark
+    new: false
+    name: 같은 정확도에서 속도 비교(XFoil 해상도 vs NF 모델 크기)
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: studies/speed_vs_xfoil_at_constant_accuracy/plot.py
+        symbol: speed_vs_accuracy_tradeoff
+      - path: studies/speed_vs_xfoil_at_constant_accuracy/make_data_xfoil_varying_resolution.py
+        symbol: XFoil 해상도 스윕
+    effect: null
+    pitfalls:
+      - README 인용 - 정확도를 신경 안 쓰면 속도 향상은 거저 얻는다(거친 이산화)
+    training_use: 대리 시뮬 속도 주장은 반드시 같은 오차 수준에서 비교.
+  - id: numpy-inference-no-framework
+    new: true
+    name: 학습은 PyTorch, 추론은 npz 가중치 + 순수 NumPy(의존성 제거)
+    category: data-pipeline
+    bottlenecks: [developer-time, python-overhead]
+    evidence:
+      - path: training/convert_all_pth_files_to_npz.py
+        symbol: pth → npz 변환
+      - path: neuralfoil/main.py
+        symbol: np.load(nn_weights_dir / f"nn-{model_size}.npz")
+    effect: null
+    pitfalls: []
+    training_use: 학습된 대리모델을 CasADi·JAX·numpy 어디서나 쓰게 가중치만 배열로 내보낸다.
+verification:
+  - kind: golden-trajectory
+    path: tests/test_golden_values.py
+    desc: 고정 입력의 출력값 고정 비교
+  - kind: unit
+    path: tests/test_invariants.py
+    desc: 대칭 익형 0도 CL·CM 이 1e-14 이내 0, 거울 익형 CL·CM 부호 반전·천이점 교환 검사
+  - kind: unit
+    path: tests/test_robustness.py
+    desc: 극단 입력 견고성
+benchmark_method:
+  - benchmarking/speed_benchmark.py — 모델 크기별 100,000 케이스 벡터화 호출을 time_function(desired_runtime=1) 로 반복 측정
+  - studies/speed_vs_xfoil_at_constant_accuracy — XFoil 해상도·NF 크기를 함께 바꿔 같은 정확도 속도 비교
+anti_patterns:
+  - desc: 정확도를 고정하지 않은 속도 비교는 무의미하다는 점을 README 가 직접 경고(거친 이산화로 쉽게 빨라짐)
+    evidence: README.md Speed 절
+notes:
+  - 정규화 값은 README 표(large 2.34s/100k, XFoil 42min/100k)로 계산.

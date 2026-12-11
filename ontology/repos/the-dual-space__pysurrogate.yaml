@@ -1,0 +1,143 @@
+repo: the-dual-space/pysurrogate
+url: https://github.com/the-dual-space/pysurrogate
+commit: 1c8b257b2b01f0a9cd473aa3d649cbbf04b49784
+analyzed: 2026-12-12
+domains: [surrogate-uq, black-box-optimization]
+relevance: partial
+summary: Kriging/DACE 엔진과 RBF·SVR·숲 등 대리모델 모음을 같은 fit/predict 계약으로 묶고, 하이퍼파라미터(theta) 탐색을 일괄 Cholesky 로 벡터화한 파이썬 툴킷.
+speed_claims: []
+techniques:
+  - id: batched-hyperparameter-population-eval
+    new: true
+    name: 하이퍼파라미터 후보 J개를 쌓아 한 번의 일괄 Cholesky/GLS 로 평가
+    category: vectorization
+    bottlenecks: [python-overhead, wallclock-eval-cost]
+    evidence:
+      - path: src/pysurrogate/dace/fit.py
+        symbol: batch_obj_grad
+    excerpt: |
+      The batched, lock-step counterpart of a loop over ``fit``: it builds the stacked
+      ``(J, n, n)`` correlation tensor and runs one batched Cholesky / GLS solve, so J theta
+      candidates cost a single set of LAPACK calls instead of J Python-level fits.
+    effect: null
+    pitfalls: ["메모리 J·n² — 표본 수 n 이 크면 후보 수를 나눠야 함(추정)"]
+    training_use: "HPO·PBT 에서 작은 모델 후보 여러 개를 vmap/배치 텐서로 한꺼번에 평가해 파이썬 루프 비용을 없앤다."
+  - id: batch-with-per-slice-fallback
+    new: true
+    name: 일괄 연산 먼저, 실패하면 조각별로 재시도해 불가능 조각만 표시
+    category: divergence
+    bottlenecks: [correctness-risk, python-overhead]
+    evidence:
+      - path: src/pysurrogate/dace/fit.py
+        symbol: _cholesky_batch
+    excerpt: |
+      try:
+          return np.ones(R.shape[0], dtype=bool), np.linalg.cholesky(R)
+      except LinAlgError:
+          feasible = np.zeros(R.shape[0], dtype=bool)
+          for j in range(R.shape[0]): ...
+    effect: null
+    pitfalls: ["흔한 경우(모두 가능)는 빠르고, 실패 시만 느린 경로 — 실패가 잦으면 매번 이중 비용"]
+    training_use: "배치 환경 스텝에서 일부 개체가 발산해도 전체를 버리지 말고 마스크로 해당 개체만 리셋한다."
+  - id: infeasible-as-inf-objective
+    new: true
+    name: 불가능한 후보는 예외 대신 무한대 목적값으로 점수화
+    category: convergence-control
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: src/pysurrogate/dace/fit.py
+        symbol: DaceFitError
+    excerpt: |
+      Raised instead of a bare ``Exception`` so theta optimizers can ``except`` it and
+      treat the offending theta as an infinite objective -- rejecting the step instead
+      of letting the failure abort the whole search. An infeasible theta should *score
+      badly*, not crash.
+    effect: null
+    pitfalls: ["숨은 nugget 자동 증가(auto-repair)는 일부러 하지 않음 — 정칙화는 noise 로 명시"]
+    training_use: "HPO 에서 발산·NaN 학습 시도는 큰 손실로 기록해 탐색이 계속되게 한다."
+  - id: screen-then-polish-multistart
+    new: true
+    name: 넓게 표본→싼 목적값만으로 선별→상위 몇 개만 기울기 하강
+    category: gradient-based
+    bottlenecks: [wallclock-eval-cost, iteration-count]
+    evidence:
+      - path: src/pysurrogate/optimizer/restart.py
+        symbol: Restart._setup
+    excerpt: |
+      ``Restart(LBFGS(), Sampling(64, LHS()), screen=8)``
+      f = np.asarray(self.problem.screen(cand), float)
+      cand = cand[np.argsort(f)[: self.screen]]
+    effect: null
+    pitfalls: ["검증 기반 early stopping 은 하나의 단조 하강 궤적에서만 의미 — 다중 시작과 섞으면 patience 가 오작동(selection.py 주석)"]
+    training_use: "HPO 1단계는 짧은 학습(싼 평가)으로 많이 거르고 2단계에서 소수만 오래 학습한다."
+  - id: lazy-auxiliary-compute
+    new: false
+    name: 선별 단계에서는 기울기 계산 생략(with_grad=False)
+    category: kernel-structure
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: src/pysurrogate/dace/fit.py
+        symbol: "batch_obj_grad(with_grad)"
+    excerpt: |
+      with_grad: Whether to compute the theta-gradient. ``False`` skips the gradient
+          work entirely (the dominant cost: forming ``Rinv``, the per-theta kernel
+          derivatives, and the trace terms)
+    effect: null
+    pitfalls: []
+    training_use: "평가 전용 롤아웃에서는 autograd 그래프·기울기 계산을 끈다(no_grad)."
+  - id: hoist-invariant-precompute
+    new: true
+    name: 탐색 변수와 무관한 중간량(성분별 차이)을 한 번만 계산해 재사용
+    category: problem-structure
+    bottlenecks: [algorithmic-complexity, memory-roundtrip]
+    evidence:
+      - path: src/pysurrogate/dace/fit.py
+        symbol: "batch_obj_grad(D)"
+    excerpt: |
+      D: Optional precomputed componentwise differences ``(n*n, d)`` of ``X`` in the kernel
+          layout. The differences are theta-independent, so a theta search builds them once
+    effect: null
+    pitfalls: []
+    training_use: "에피소드 내내 바뀌지 않는 양(지형·기하·상수 행렬)은 리셋 때 한 번만 만들고 스텝에서 재사용한다."
+  - id: scaled-eps-jitter
+    new: true
+    name: (10+n)·eps 대각 지터를 항상 더해 Cholesky 안정화
+    category: precision
+    bottlenecks: [ill-conditioning, numerical-drift]
+    evidence:
+      - path: src/pysurrogate/dace/fit.py
+        symbol: fit
+    excerpt: |
+      base = (10 + n_sample) * _EPS
+      R = R0 + np.eye(n_sample) * (base + noise)
+    effect: null
+    pitfalls: ["rcond(G)<1e-15 이면 회귀 기저가 퇴화 — 따로 검사해 예외"]
+    training_use: "GP 기반 HPO/대리모델 구현 시 표본 수에 비례한 지터와 조건수 검사를 넣는다."
+  - id: local-rng-streams
+    new: true
+    name: 전역 RNG 대신 호출마다 지역 생성기
+    category: verification
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: src/pysurrogate/core/partitioning.py
+        symbol: Partitioning.do
+    excerpt: |
+      Using local generators (never the module globals) keeps partitioning from perturbing any other code's
+      RNG state and lets concurrent partitionings run without interfering.
+    effect: null
+    pitfalls: []
+    training_use: "병렬 환경·평가 워커마다 독립 시드 스트림을 두어 재현성과 간섭 제거."
+verification:
+  - kind: golden-trajectory
+    path: tests/core/fixtures/kernel_snapshots.npz
+    desc: "커널 행렬 스냅샷(tests/core/_gen_kernel_snapshots.py 로 생성)과 비교"
+  - kind: reference-parity
+    path: src/pysurrogate/dace/fit.py
+    desc: "batch_obj_grad 는 fit(...)['obj'] 와 조각별로 같아야 한다는 계약(문서화), 기울기는 해석적"
+benchmark_method:
+  - "selection/benchmark.py: 교차검증 폴드(DEFAULT_CV_FOLDS=5)로 모델 비교, 방향 인지 지표 레지스트리"
+anti_patterns:
+  - desc: "비양정치 행렬을 숨은 nugget 증가로 몰래 고치면 하이퍼파라미터 탐색이 왜곡됨 → 명시적 noise 와 예외로 대체"
+    evidence: src/pysurrogate/dace/fit.py
+notes:
+  - "속도 수치 발표 없음."

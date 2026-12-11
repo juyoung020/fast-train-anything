@@ -1,0 +1,99 @@
+repo: deepspeedai/DeepSpeed
+url: https://github.com/deepspeedai/DeepSpeed
+commit: 6f3c014ccf6c627cd5df7e959a13aeaccbc5e833
+analyzed: 2026-12-12
+domains: [llm-training, distributed-training, cpu-simd]
+relevance: core
+summary: ZeRO 1/2/3(옵티마이저 상태·기울기·파라미터 샤딩), CPU/NVMe 오프로드, AVX512/AVX2/NEON/SVE 매크로 CPU Adam, multi-tensor-apply 융합 옵티마이저, 실행 추적 기반 ZeRO-3 파라미터 프리페치, 파이프라인 엔진(DualPipeV 포함)을 제공하는 Microsoft 발 학습 시스템.
+speed_claims: []
+techniques:
+  - id: zero-redundancy-optimizer
+    new: true
+    name: ZeRO 1/2/3 — 옵티마이저 상태 → +기울기 → +파라미터를 DP 랭크별로 샤딩, 연속 기울기 버퍼·IPG 버킷 reduce
+    category: parallelism-data
+    bottlenecks: [optimizer-state-memory, memory-capacity, communication]
+    evidence:
+      - path: deepspeed/runtime/zero/stage_1_and_2.py
+        symbol: "DeepSpeedZeroOptimizer (contiguous_gradients, reduce_bucket_size=500000000, overlap_comm)"
+      - path: deepspeed/runtime/zero/stage3.py
+        symbol: DeepSpeedZeroOptimizer_Stage3
+    excerpt: null
+    effect: null
+    pitfalls: ["overlap_comm 기본 False — 켜야 역전파와 reduce가 겹친다.", "버킷 500M 원소 기본값은 메모리 여유 없으면 줄여야."]
+    training_use: "단일 노드 다중 GPU에서 큰 모델 Adam 메모리를 GPU 수로 나눔."
+  - id: trace-based-param-prefetch
+    new: true
+    name: ZeRO-3 첫 스텝에 서브모듈 실행 순서를 기록하고 이후 스텝은 그 추적으로 파라미터 all-gather를 미리(prefetch_bucket_sz) 발행, 재사용 거리 안이면 해제 보류
+    category: async-pipelining
+    bottlenecks: [communication, memory-capacity]
+    evidence:
+      - path: deepspeed/runtime/zero/partitioned_param_coordinator.py
+        symbol: "PartitionedParameterCoordinator (ZeRoTraceMode RECORD/COMPLETE/INVALID, max_reuse_distance_in_numel, max_available_parameters_in_numel)"
+    excerpt: |
+      # Record trace of the network during a single forward+backward ...
+      # Use recorded network trace to optimize current forward+backward ...
+      # Recorded trace does not match current forward+backward or forward pass.
+    effect: null
+    pitfalls: ["동적 제어 흐름으로 순서가 바뀌면 추적 무효화(INVALID) → 프리페치 없이 느려진다."]
+    training_use: "실행 순서가 고정된 학습 스텝은 첫 스텝 추적으로 통신을 미리 발행."
+  - id: simd-macro-portable-kernel
+    new: true
+    name: SIMD_LOAD/FMA/SQRT 매크로를 AVX512·AVX256·NEON별로 정의하고 span(1/4/8) 언롤 템플릿 + 꼬리는 좁은 span으로 내려가는 CPU 옵티마이저
+    category: simd-intrinsics
+    bottlenecks: [instruction-throughput, memory-bandwidth]
+    evidence:
+      - path: csrc/includes/simd.h
+        symbol: "SIMD_FMA / SIMD_WIDTH / ROUND_DOWN"
+      - path: csrc/includes/cpu_adam.h
+        symbol: "Adam_Optimizer::Step_AVX<span> / Step_SVE / Step_RVV"
+      - path: csrc/adam/cpu_adam_impl.cpp
+        symbol: Step_8 → Step_4 → Step_1
+    excerpt: |
+      new_rounded_size = ROUND_DOWN(_param_size, SIMD_WIDTH * span);
+      for (size_t t = 0; t < new_rounded_size; t += TILE) {
+      #pragma omp parallel for if (parallel)
+        for (size_t i = t; i < offset; i += SIMD_WIDTH * span) {
+          simd_load<span>(grad_4, grads + i);
+          simd_fma<span>(momentum_4, grad_4, betta1_minus1_4, momentum_4);
+          simd_sqrt<span>(grad_4, variance_4);
+    effect: null
+    pitfalls: ["TILE=128M 원소 타일로 OpenMP 병렬 구간을 나눈다.", "BF16 변환은 정수 시프트·반올림 바이어스(0x7fff+lsb)·NaN 마스크로 직접 구현."]
+    training_use: "옵티마이저를 CPU로 오프로드할 때 AVX512/NEON 융합 Adam이어야 GPU 계산과 시간이 맞는다."
+  - id: cpu-offload-optimizer
+    new: true
+    name: FP32 마스터·Adam 상태를 핀 CPU 메모리(또는 NVMe)에 두고 CPU Adam으로 갱신, BF16 사본만 GPU로 복사
+    category: memory-saving
+    bottlenecks: [optimizer-state-memory, memory-capacity, pcie-transfer]
+    evidence:
+      - path: deepspeed/runtime/zero/stage_1_and_2.py
+        symbol: "cpu_offload / cpu_offload_pin_memory"
+      - path: csrc/includes/cpu_adam.h
+        symbol: "set_params_copy (bf16 사본 동시 기록)"
+    excerpt: null
+    effect: null
+    pitfalls: ["PCIe 대역폭이 상한 — 배치·누적 스텝을 키워 갱신 빈도를 낮춰야 이득."]
+    training_use: "GPU 메모리 1장에 큰 모델을 학습해야 할 때 마지막 수단."
+  - id: multi-tensor-apply
+    new: true
+    name: 여러 텐서 주소·크기를 커널 인자 구조체에 담아(깊이별 최대 110/64/48/36/30개) 하나의 런치로 옵티마이저를 모든 텐서에 적용
+    category: launch-sync
+    bottlenecks: [launch-overhead]
+    evidence:
+      - path: csrc/adam/multi_tensor_apply.cuh
+        symbol: "TensorListMetadata / depth_to_max_tensors / multi_tensor_apply_kernel"
+    excerpt: |
+      constexpr int depth_to_max_tensors[5] = {110, 64, 48, 36, 30};
+      constexpr int depth_to_max_blocks[5] = {320, 320, 320, 320, 320};
+      ... unsigned char block_to_tensor[depth_to_max_blocks[n - 1]];
+    effect: null
+    pitfalls: ["커널 인자 4KB 한도 때문에 텐서 수가 깊이별로 제한 — 넘으면 여러 런치."]
+    training_use: "파라미터 텐서가 수백 개인 모델의 옵티마이저는 텐서별 커널 대신 multi-tensor 런치."
+verification:
+  - kind: unit
+    path: tests/unit/
+    desc: ZeRO 단계·오프로드·옵티마이저별 단위 테스트(분산 포함)
+benchmark_method: []
+anti_patterns: []
+notes:
+  - "deepspeed/runtime/pipe/dualpipev.py 에 DeepSeek DualPipeV 스케줄 구현 포함."
+  - "통신 세부(ZeRO++ 양자화 통신 등)는 area_08에서 다룸."

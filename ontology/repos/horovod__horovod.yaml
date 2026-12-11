@@ -1,0 +1,93 @@
+repo: horovod/horovod
+url: https://github.com/horovod/horovod
+commit: 369fe98d228e40c374e21a65fb2028e2a78bd0dc
+analyzed: 2026-12-12
+domains: [distributed-training, ml-framework]
+relevance: partial
+summary: TF·PyTorch·MXNet 데이터 병렬 학습 프레임워크(2026-09 보관 처리, 원리는 DDP 등에 계승). 백그라운드 스레드가 주기(cycle_time)마다 준비된 텐서를 협상하고, 같은 종류 텐서를 퓨전 임계값까지 합쳐 한 번에 all-reduce, 반복되는 협상은 비트벡터 응답 캐시로 생략, 퓨전 임계값·주기는 베이지안 최적화로 자동 튜닝한다.
+speed_claims: []
+techniques:
+  - id: gradient-bucket-fusion
+    new: true
+    name: 작은 그래디언트 텐서를 임계 바이트까지 퓨전 버퍼에 이어 붙여 집합 통신 한 번으로
+    category: communication-overlap
+    bottlenecks: [latency-bound, launch-overhead, communication]
+    evidence:
+      - path: horovod/common/controller.cc
+        symbol: Controller::FuseResponses
+      - path: horovod/common/fusion_buffer_manager.cc
+        symbol: FusionBufferManager
+    excerpt: |
+      if (response.response_type() == new_response.response_type() &&
+          response.devices() == new_response.devices() &&
+          response.tensor_type() == new_response.tensor_type() &&
+          tensor_size + new_tensor_size <= TensorFusionThresholdBytes() &&
+          response.prescale_factor() == new_response.prescale_factor() && ...) {
+        // These tensors will fuse together well.
+        tensor_size += new_tensor_size;
+    effect: null
+    pitfalls:
+      - 배치 D2D memcpy 를 쓰면 텐서마다 16B 패딩(BATCHED_D2D_PADDING) 정렬
+      - dtype·장치·스케일·감산 연산이 다르면 합칠 수 없음 — 혼합 정밀도 모델은 버킷이 쪼개짐
+    training_use: RL 정책·가치망의 작은 파라미터 그래디언트를 하나의 평탄 버퍼로 합쳐 all-reduce 한 번
+  - id: response-cache-bitvector
+    new: true
+    name: 매 스텝 반복되는 텐서 협상 결과를 캐시하고 랭크 간에는 캐시 비트만 비트 AND 로 합의
+    category: launch-sync
+    bottlenecks: [host-sync, latency-bound]
+    evidence:
+      - path: horovod/common/controller.cc
+        symbol: ComputeResponseList (CacheCoordinator, record_hit, CoordinateCacheAndState)
+      - path: horovod/common/response_cache.h
+        symbol: ResponseCache
+    excerpt: |
+      auto cache_ = response_cache_.cached(message);
+      if (cache_ == ResponseCache::CacheState::HIT) {
+        uint32_t cache_bit = response_cache_.peek_cache_bit(message);
+        cache_coordinator.record_hit(cache_bit);
+      ...
+      CoordinateCacheAndState(cache_coordinator);
+    effect: null
+    pitfalls:
+      - barrier 요청은 절대 캐시하지 않음, 정체(stall)된 캐시 텐서는 무효화
+    training_use: 매 스텝 같은 모양의 통신이면 메타데이터 협상을 한 번만 하고 이후 재사용(그래프 캡처와 같은 발상)
+  - id: bayesian-autotune-comm-params
+    new: true
+    name: 퓨전 임계값(0~64MB)·주기(1~100ms)를 처리량(바이트/초) 중앙값 점수로 베이지안 최적화
+    category: hyperparameter-optimization
+    bottlenecks: [communication, developer-time]
+    evidence:
+      - path: horovod/common/parameter_manager.cc
+        symbol: ParameterManager::Update / Tune
+      - path: horovod/common/optim/bayesian_optimization.cc
+        symbol: BayesianOptimization
+    excerpt: |
+      { BayesianVariable::fusion_buffer_threshold_mb, std::pair<double, double>(0, 64) },
+      { BayesianVariable::cycle_time_ms, std::pair<double, double>(1, 100) }
+      scores_[sample_] = total_bytes_ / duration;
+      std::sort(scores_, scores_ + SAMPLES);
+      double med_score = scores_[SAMPLES / 2];
+    effect: null
+    pitfalls:
+      - warm-up 표본은 버림(HOROVOD_AUTOTUNE_WARMUP_SAMPLES), 표본당 여러 스텝 평균 후 중앙값으로 잡음 억제
+    training_use: 버킷 크기 같은 통신 설정은 학습 초반 몇 스텝 처리량을 재서 자동으로 고른다
+  - id: hierarchical-allreduce
+    new: true
+    name: 노드 내 감산(NVLink/공유메모리) → 노드 간 all-reduce → 노드 내 브로드캐스트의 계층 all-reduce
+    category: multi-device
+    bottlenecks: [network-bandwidth, communication]
+    evidence:
+      - path: horovod/common/parameter_manager.cc
+        symbol: hierarchical_allreduce 튜닝 항목
+    effect: null
+    pitfalls: []
+    training_use: 노드 내 대역폭이 노드 간보다 훨씬 클 때 노드 간 전송 바이트를 줄인다
+verification:
+  - kind: unit
+    path: test
+    desc: 프레임워크별 단위·통합 시험
+benchmark_method:
+  - 자동 튜닝 로그 CSV(파라미터 조합, score=바이트/초)
+anti_patterns: []
+notes:
+  - 저장소 보관(archived) 상태 — 새 프로젝트에는 PyTorch DDP·FSDP 사용, 퓨전·캐시 원리 참고용으로만 포함

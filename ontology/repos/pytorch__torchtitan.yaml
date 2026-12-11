@@ -1,0 +1,164 @@
+repo: pytorch/torchtitan
+url: https://github.com/pytorch/torchtitan
+commit: e5d06e9546f3abb5ed807706765b902e0e568fd8
+analyzed: 2026-12-12
+domains: [llm-training, distributed-training]
+relevance: core
+summary: PyTorch 네이티브(FSDP2·DTensor·torch.compile·Float8·AsyncTP·CP·PP) 대규모 LLM 사전학습 레퍼런스. 기법별 TPS/메모리 증분을 표로 공개해 '무엇이 얼마나 빨라지는가'를 단계별로 보여 준다.
+speed_claims:
+  - quote: "FSDP + torch.compile + Float8 | 8,532 | 76.8"
+    source: docs/benchmarks/llama3_h100_202412_torchtitan.md
+    hardware: 8x H100 96GB (500W)
+    precision: mixed
+    scale: "Llama 3.1 8B, local bs 2, global bs 16, selective AC"
+    step_definition: "학습 tokens/s/GPU, 90번째 반복에서 읽음"
+    value: 8532
+    unit: tokens/s/GPU
+    normalized: null
+    caveats: ["FSDP 단독 5,762 → compile 6,667 → +Float8 8,532"]
+  - quote: "1D Llama 3.1 8B model training on 8 or 128 H100 GPUs without Float8 achieves 33% to 39% MFU"
+    source: docs/benchmarks/llama3_h100_202412_torchtitan.md
+    hardware: H100
+    precision: bf16
+    scale: "Llama 3.1 8B, 8 또는 128 GPU"
+    step_definition: "MFU"
+    value: 39
+    unit: "% MFU"
+    normalized: null
+    caveats: ["Float8 사용 시 MFU 정의가 모호하다며 보고 안 함"]
+  - quote: "float8 tensorwise | 809.8 | 942.4 | 1.16"
+    source: docs/benchmarks/asyncTP_llama3_h100_2025-06_torchtitan.md
+    hardware: H100
+    precision: mixed
+    scale: "Llama3 70B"
+    step_definition: "tokens/s, vanilla TP 대비 AsyncTP"
+    value: 1.16
+    unit: x speedup
+    normalized: null
+    caveats: []
+  - quote: "Interleaved 1F1B | 128 | 72.7"
+    source: docs/benchmarks/llama3_h100_202412_torchtitan.md
+    hardware: 512x H100
+    precision: mixed
+    scale: "Llama 3.1 405B, FSDP8 TP8 PP8"
+    step_definition: "tokens/s/GPU (1F1B는 100)"
+    value: 128
+    unit: tokens/s/GPU
+    normalized: null
+    caveats: []
+techniques:
+  - id: zero-redundancy-optimizer
+    new: true
+    name: FSDP2(fully_shard, DTensor 샤드) 블록 단위 래핑 + MixedPrecisionPolicy(param bf16, reduce fp32) + 마지막 층은 정방향 뒤 재샤딩 안 함
+    category: parallelism-data
+    bottlenecks: [memory-capacity, optimizer-state-memory, communication]
+    evidence:
+      - path: torchtitan/distributed/fsdp.py
+        symbol: "get_fsdp_reshard_after_forward_policy / fully_shard / MixedPrecisionPolicy"
+    excerpt: |
+      # As an optimization, do not reshard_after_forward the last layers
+      # by default since FSDP would prefetch them immediately.
+    effect: null
+    pitfalls: ["PP와 함께면 reshard_after_forward 정책이 달라진다(pp_enabled 인자)."]
+    training_use: "단일 노드 다중 GPU 학습의 기본값. 블록 단위 래핑으로 all-gather를 블록 계산과 겹침."
+  - id: torch-compile-fullgraph
+    new: true
+    name: 블록·함수 단위 torch.compile(전체 모델 대신 반복 블록) — 컴파일 시간 줄이고 같은 그래프 재사용
+    category: jit-compilation
+    bottlenecks: [python-overhead, launch-overhead, memory-roundtrip]
+    evidence:
+      - path: torchtitan/distributed/local_compile.py
+        symbol: Function-scoped torch.compile registration
+    excerpt: null
+    effect: {claim: "FSDP 5,762 → FSDP+compile 6,667 TPS/GPU, 메모리 82.4→77.0 GiB", source: docs/benchmarks/llama3_h100_202412_torchtitan.md, conditions: "Llama 3.1 8B, 8xH100"}
+    pitfalls: []
+    training_use: "같은 블록이 반복되는 모델은 블록 하나만 컴파일해 재사용."
+  - id: fp8-delayed-scaling
+    new: true
+    name: torchao Float8 Linear(tensorwise/rowwise 스케일) 로 nn.Linear GEMM을 FP8
+    category: low-precision-training
+    bottlenecks: [compute-bound]
+    evidence:
+      - path: docs/benchmarks/llama3_h100_202412_torchtitan.md
+        symbol: Table 1 (FSDP + torch.compile + Float8)
+    excerpt: null
+    effect: {claim: "6,667 → 8,532 TPS/GPU (+28%)", source: docs/benchmarks/llama3_h100_202412_torchtitan.md, conditions: "Llama 3.1 8B, 8xH100, compile 켬"}
+    pitfalls: ["rowwise는 정확도는 좋지만 AsyncTP와의 이득이 작다(1.04~1.06x)."]
+    training_use: "H100 이상에서 Linear가 지배하는 모델은 compile과 함께 FP8."
+  - id: async-tensor-parallel
+    new: true
+    name: AsyncTP — TP의 all-gather/reduce-scatter를 GEMM과 청크 단위로 분해해 대칭 메모리로 겹침(micro-pipelining)
+    category: communication-overlap
+    bottlenecks: [communication]
+    evidence:
+      - path: docs/benchmarks/asyncTP_llama3_h100_2025-06_torchtitan.md
+        symbol: Async TP speedup table
+    excerpt: null
+    effect: {claim: "bf16 1.09~1.10x, float8 tensorwise 1.10~1.16x", source: docs/benchmarks/asyncTP_llama3_h100_2025-06_torchtitan.md, conditions: "Llama3 H100"}
+    pitfalls: ["torch.compile 필수(패턴 매칭으로 융합)."]
+    training_use: "TP를 쓸 때 통신을 GEMM 안으로 숨기는 컴파일러 패스."
+  - id: interleaved-1f1b-pipeline
+    new: true
+    name: torch.distributed.pipelining 스케줄(1F1B, Interleaved 1F1B, ZeroBubble 등) 선택
+    category: parallelism-model
+    bottlenecks: [load-imbalance]
+    evidence:
+      - path: torchtitan/distributed/pipeline_parallel.py
+        symbol: pipeline schedule build
+    excerpt: null
+    effect: {claim: "405B 512GPU에서 1F1B 100 → Interleaved 1F1B 128 TPS/GPU, 메모리 82.5→72.7 GiB", source: docs/benchmarks/llama3_h100_202412_torchtitan.md, conditions: "FSDP8 TP8 PP8"}
+    pitfalls: []
+    training_use: "PP가 필요하면 인터리브부터."
+  - id: selective-activation-recompute
+    new: true
+    name: 블록별 remat 정책(저장 영역·재계산 영역·CPU 오프로드·양자화 저장)을 선언적으로 지정, 블록 FQN별 덮어쓰기
+    category: memory-saving
+    bottlenecks: [activation-memory]
+    evidence:
+      - path: torchtitan/distributed/activation_remat.py
+        symbol: "BlockRematOverride / block_policy (save_regions, recompute_regions, offload_regions, quantization)"
+    excerpt: null
+    effect: null
+    pitfalls: ["양자화 저장은 수치를 바꾼다(주석: Changes numerics)."]
+    training_use: "층마다 다른 재계산·오프로드 정책 — 앞쪽 블록만 오프로드 등."
+  - id: manual-gc-schedule
+    new: true
+    name: Python 자동 GC를 끄고(gc.disable) N스텝마다 모든 랭크가 같은 시점에 gc.collect(1), 영구 객체는 gc.freeze
+    category: training-loop
+    bottlenecks: [straggler, python-overhead]
+    evidence:
+      - path: torchtitan/tools/garbage_collector.py
+        symbol: GarbageCollector (gc_freq, collect, freeze)
+    excerpt: |
+      # used to avoid stragglers in garbage collection
+      gc.disable()
+      self.collect("Initial GC collection")
+    effect: null
+    pitfalls: []
+    training_use: "다중 GPU 동기 학습에서 랭크마다 다른 시점의 GC 정지가 전체를 늦추는 것을 막는다."
+  - id: context-parallelism
+    new: true
+    name: 시퀀스 축을 GPU에 나누고 링 어텐션식으로 KV를 교환하는 문맥 병렬(CP)
+    category: parallelism-model
+    bottlenecks: [activation-memory, memory-capacity]
+    evidence:
+      - path: torchtitan/distributed/context_parallel.py
+        symbol: context parallel setup
+    excerpt: null
+    effect: {claim: "CP 8로 seq 262,144까지(548 TPS/GPU, 84.5 GiB)", source: docs/benchmarks/llama3_h100_202412_torchtitan.md, conditions: "Llama 3.1 8B, 8xH100"}
+    pitfalls: ["시퀀스가 길수록 TPS/GPU 급감 — 긴 문맥 필요할 때만."]
+    training_use: "긴 시퀀스(긴 에피소드 트랜스포머 정책 등)에서 메모리 한계를 넘길 때."
+verification:
+  - kind: other
+    path: torchtitan/distributed/batch_invariant.py
+    desc: 배치 불변 모드(배치 구성과 무관하게 같은 수치) 지원
+  - kind: unit
+    path: tests/
+    desc: 단위·통합 테스트
+benchmark_method:
+  - "TPS/GPU는 10반복마다 기록하고 90번째 반복 값을 읽음, 메모리는 학습 내내 안정적이라 그대로 보고(docs/benchmarks)."
+  - "벤치 문서에 torch/torchao/torchtitan 커밋 해시 표 기록."
+anti_patterns:
+  - desc: "FP8 혼용 시 MFU 정의가 모호 — MFU 대신 TPS로 보고(문서 자체가 지적)"
+    evidence: docs/benchmarks/llama3_h100_202412_torchtitan.md
+notes: []

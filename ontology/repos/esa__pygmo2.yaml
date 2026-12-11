@@ -1,0 +1,80 @@
+repo: esa/pygmo2
+url: https://github.com/esa/pygmo2
+commit: dd86770687ced2f53278516909532ae5755bfec6
+analyzed: 2026-12-12
+domains: [black-box-optimization, math-optimization]
+relevance: partial
+summary: C++ pagmo2의 파이썬 바인딩. 비동기 일반화 섬 모델(섬마다 진화 + 이주)과 배치 적합도 평가기(bfe)로 전역·다목적 최적화를 다중 프로세스·클러스터에 펼친다.
+speed_claims: []
+techniques:
+  - id: island-model-parallel-evolution
+    new: true
+    name: 비동기 섬 모델 — 섬마다 독립 진화, 토폴로지 따라 이주(병렬성과 다양성을 동시에)
+    category: gradient-free
+    bottlenecks: [wallclock-eval-cost, load-imbalance]
+    evidence:
+      - path: pygmo/_py_islands.py
+        symbol: mp_island.run_evolve / ipyparallel_island
+      - path: pygmo/expose_topologies.cpp
+        symbol: topology bindings
+    effect: null
+    pitfalls:
+      - "use_pool=False 는 진화마다 새 프로세스를 spawn(느리지만 이주 연구에 필요할 때)."
+    training_use: "HPO·진화 전략·PBT 를 섬 단위로 병렬화하고 섬 사이 우수 개체(하이퍼파라미터·정책 가중치)를 주기적으로 이주."
+  - id: batch-fitness-evaluator
+    new: true
+    name: 알고리즘과 분리된 배치 적합도 평가기(bfe) — 결정벡터 묶음을 한 번에 프로세스 풀로
+    category: cpu-parallel
+    bottlenecks: [wallclock-eval-cost, python-overhead]
+    evidence:
+      - path: pygmo/_py_bfes.py
+        symbol: mp_bfe.__call__
+    excerpt: |
+      pprob = pickle.dumps(prob)          # 문제는 한 번만 직렬화
+      async_args = [(pprob, pickle.dumps(dv)) for dv in dvs]
+      ret = mp_bfe._pool.map_async(_mp_ipy_bfe_func, async_args, chunksize=self._chunksize)
+      fvs = np.array([pickle.loads(fv) for fv in ret.get()])
+    effect: null
+    pitfalls:
+      - "dv 하나당 작업 하나라 적합도가 싸면 pickle·IPC 가 지배 → chunksize 를 지정해야 한다."
+      - "문제 객체가 dv 마다 함께 전송된다(사전 직렬화 바이트지만 크기만큼 IPC)."
+    training_use: "CMA-ES 등 세대 단위 후보를 GPU 배치 평가기(벡터화 환경 롤아웃)로 넘기는 인터페이스 설계 참고 — 알고리즘은 bfe 만 바꾸면 병렬 방식이 바뀐다."
+  - id: spawn-only-process-pool
+    new: true
+    name: 플랫폼 무관하게 spawn 시작 방식 강제 + 풀 생성 중 SIGINT 무시 + 전역 공유 풀
+    category: cpu-parallel
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: pygmo/_mp_utils.py
+        symbol: _get_spawn_context / _make_pool / _temp_disable_sigint
+    effect: null
+    pitfalls:
+      - "CPython 구현상 풀 초기화·크기 변경·종료를 다른 스레드에서 못 한다(문서 경고)."
+      - "종료 전 shutdown_pool 명시 호출 권장."
+    training_use: "다중 프로세스 롤아웃 워커는 fork 의존(CUDA 컨텍스트 복제 문제)을 피하고, Ctrl+C 는 메인만 받게."
+  - id: thread-safety-level-declaration
+    new: true
+    name: 문제·알고리즘이 스레드 안전 수준을 선언, 파이썬 객체는 none → 스레드 섬 대신 프로세스 섬 자동 선택
+    category: cpu-parallel
+    bottlenecks: [python-overhead, correctness-risk]
+    evidence:
+      - path: pygmo/problem.cpp
+        symbol: "prob_inner<py::object>::get_thread_safety (returns thread_safety::none)"
+      - path: pygmo/island.cpp
+        symbol: gil_thread_ensurer
+    effect: null
+    pitfalls:
+      - "GIL 때문에 파이썬 적합도는 스레드 병렬 이득이 없다."
+    training_use: "환경·보상 함수가 순수 C++/GPU면 스레드, 파이썬이면 프로세스로 실행기를 자동 결정."
+verification:
+  - kind: unit
+    path: pygmo/test.py
+    desc: 알고리즘·bfe·섬·토폴로지·정책별 파이썬 테스트(_algorithm_test.py, _bfe_test.py 등)
+benchmark_method:
+  - "doc/tutorials/cec2006_gaco_benchmark.rst 등 표준 벤치 함수(CEC2006, ZDT)로 알고리즘 비교 튜토리얼."
+anti_patterns:
+  - desc: "싼 적합도에 chunksize 없이 mp_bfe 사용 — 결정벡터마다 pickle 왕복."
+    evidence: pygmo/_py_bfes.py#mp_bfe.__call__
+notes:
+  - "알고리즘 본체(CMA-ES, NSGA-II, SADE, PSO, IPOPT/NLopt 래퍼 등)는 C++ pagmo2 에 있고 이 저장소는 바인딩·파이썬 섬/bfe 만."
+  - "README 에 속도 수치 없음."

@@ -1,0 +1,114 @@
+repo: omlins/ParallelStencil.jl
+url: https://github.com/omlins/ParallelStencil.jl
+commit: d465585bf8ba687a5125447f28c50368a5627a2f
+analyzed: 2026-12-12
+domains: [pde, gpu-programming, compiler-dsl, gpu-kernels]
+relevance: core
+summary: 스텐실 계산용 Julia 매크로 DSL. @parallel 커널을 CUDA·AMDGPU·Metal·KernelAbstractions·Threads·Polyester 백엔드로 생성하고, memopt(루프 차원 + 공유메모리/레지스터 캐시), @hide_communication(경계 먼저·내부와 통신 겹치기), Enzyme GPU AD 래퍼를 제공. T_eff 지표의 원조.
+speed_claims:
+  - quote: "a 2-D shallow ice solver presented at JuliaCon 2020 achieved a nearly 20 times better performance than a corresponding GPU Array programming implementation; in absolute terms, it reached 70% of the theoretical upper performance bound of the used Nvidia P100 GPU, as defined by the effective throughput metric, T_eff"
+    source: docs/src/overview.md
+    hardware: NVIDIA P100
+    precision: unknown
+    scale: "2-D shallow ice solver"
+    step_definition: "반복 1회 유효 메모리 처리량 T_eff"
+    value: 20
+    unit: speedup
+    normalized: {value: 0.70, unit: "fraction of T_eff upper bound", note: "memcopy 상한 대비 70 %"}
+    caveats:
+      - "비교 대상은 CUDA.jl GPU Array(브로드캐스트) 구현."
+  - quote: "close to ideal weak scaling was demonstrated for a 3-D poro-hydro-mechanical real-world application on up to 1024 GPUs on the Piz Daint Supercomputer"
+    source: docs/src/overview.md
+    hardware: Piz Daint (P100) x1024
+    precision: unknown
+    scale: "3-D poro-hydro-mechanical, weak scaling"
+    step_definition: "약한 확장 병렬 효율"
+    value: 1024
+    unit: GPUs
+    normalized: null
+    caveats:
+      - "수치 효율 값은 그림(par_eff_c_julia2.png)에만 있음."
+techniques:
+  - id: template-dsl-backends
+    new: false
+    name: "@parallel / @parallel_indices 매크로가 백엔드별 커널과 launch 설정을 생성"
+    category: codegen
+    bottlenecks: [developer-time]
+    evidence:
+      - path: src/parallel.jl
+        symbol: "@parallel"
+      - path: src/init_parallel_stencil.jl
+        symbol: "@init_parallel_stencil(CUDA|AMDGPU|Metal|Threads, Float64, ndims)"
+    effect: null
+    pitfalls: []
+    training_use: "같은 환경 커널 소스로 GPU·CPU 빌드를 모두 만들어 CPU 빌드로 테스트(cpu-build-of-gpu-source 와 같은 효과)."
+  - id: shared-memory-stencil-cache
+    new: false
+    name: memopt — 한 차원(loopdim)을 스레드 내부 루프로 돌리며 읽기 전용 스텐실 입력을 공유메모리·레지스터에 순환 캐시
+    category: memory-layout
+    bottlenecks: [memory-bandwidth]
+    evidence:
+      - path: src/memopt.jl
+        symbol: "memopt (optvars, loopdim, loopsize, optranges, use_shmemhalos, MAX_AUTO_OPTVARS)"
+      - path: src/memopt.jl
+        symbol: "loop (loopoffset = (blockIdx().z-1)*loopsize)"
+    excerpt: |
+      if optvars == (Symbol(""),)
+          optvars = Tuple(A for A in keys(readonlyvars) if ...)
+          if length(optvars) > MAX_AUTO_OPTVARS
+              # 접근 횟수 많은 읽기 전용 배열부터 자동 선택
+    effect: null
+    pitfalls:
+      - "2-index 커널은 shared-memory 관련 키워드 미지원(오류)."
+      - "단일 점만 읽는 배열은 캐시 대상에서 자동 제외(remove_single_point_optvars)."
+    training_use: "격자 환경의 스텐실 갱신에서 z축 루프를 스레드 안에 두고 이웃 값을 레지스터에 굴려 전역 메모리 재읽기 제거."
+  - id: halo-exchange-overlap
+    new: false
+    name: "@hide_communication — 경계 폭 영역을 먼저 계산·통신, 내부 계산은 다른 스트림에서 동시에"
+    category: multi-device
+    bottlenecks: [communication]
+    evidence:
+      - path: src/ParallelKernel/hide_communication.jl
+        symbol: "@hide_communication boundary_width block / ranges_outer ranges_inner"
+    effect: {claim: "Piz Daint GPU 1024장까지 거의 이상적인 약한 확장", source: docs/src/overview.md, conditions: "3-D poro-hydro-mechanical"}
+    pitfalls:
+      - "블록 안에서 배열 브로드캐스트 문법을 쓰면 기본 스트림에서 실행되어 겹치기가 깨진다(문서)."
+      - "computation_calls>1 은 경계 계산이 내부 점에 의존하면 결과가 틀린다."
+    training_use: "다중 GPU 환경 분할에서 경계만 먼저 계산해 통신을 시작하고 내부 계산으로 지연을 숨긴다."
+  - id: effective-bandwidth-metric
+    new: false
+    name: T_eff = A_eff / t_it (A_eff = 2×갱신 필드 + 고정 필드, 재계산 가능한 필드는 제외) 를 memcopy 상한과 비교
+    category: diagnose
+    bottlenecks: [memory-bandwidth, measurement-error]
+    evidence:
+      - path: docs/src/miniapps.md
+        symbol: "Performance metric (T_eff)"
+    effect: null
+    pitfalls:
+      - "FLOP/s 는 대역폭 한계 코드에서 오해를 부른다."
+    training_use: "환경 스텝 커널의 '꼭 필요한 바이트/시간'을 memcopy 상한과 비교해 남은 여지를 판단."
+  - id: gpu-kernel-ad-enzyme
+    new: true
+    name: GPU 커널 자체를 Enzyme autodiff_deferred 로 역방향 미분(커널 단위 AD)
+    category: differentiation
+    bottlenecks: [developer-time, memory-capacity]
+    evidence:
+      - path: src/AD.jl
+        symbol: "autodiff_deferred! / autodiff_deferred_thunk!"
+    excerpt: |
+      @parallel configcall=f!(A, B, a) AD.autodiff_deferred!(Enzyme.Reverse, f!, Duplicated(A, Ā), DuplicatedNoNeed(B, B̄), a)
+    effect: null
+    pitfalls:
+      - "반환 활동(3번째 인자)을 명시하면 GPU 컴파일 오류 — 래퍼가 자동 삽입."
+    training_use: "미분 가능한 GPU 시뮬 커널의 역전파를 손 adjoint 대신 커널 단위 AD로 생성."
+verification:
+  - kind: unit
+    path: test
+    desc: 백엔드별(CUDA/AMDGPU/Metal/Threads/Polyester) 테스트, docs/src/testing.md
+benchmark_method:
+  - "T_eff = A_eff/t_it, A_eff 는 반복마다 반드시 읽고 써야 하는 바이트(재계산 가능한 중간 필드 제외), memcopy3D 예제의 처리량을 상한으로 (docs/src/miniapps.md)."
+anti_patterns:
+  - desc: "GPU Array 브로드캐스트로 스텐실을 쓰면 연산마다 커널·임시배열 — 커널 작성 대비 약 20배 느림(문서 비교)."
+    evidence: docs/src/overview.md
+notes:
+  - "분산 병렬화는 ImplicitGlobalGrid.jl 과 함께 사용."

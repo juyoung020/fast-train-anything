@@ -1,0 +1,43 @@
+repo: jbussemaker/GNC-SysML-v2-Demo
+url: https://github.com/jbussemaker/GNC-SysML-v2-Demo
+commit: c62af23ed2189337068b2210ba9a0bba9e2a58fb
+analyzed: 2026-12-12
+domains: [aircraft-design, math-optimization, black-box-optimization]
+relevance: partial
+summary: GNC(센서·컴퓨터·액추에이터 종류·개수·연결 선택) 2목적 시스템 아키텍처 최적화 문제를 SysML v2 + ADORE로 구현한 논문 부속 데모. NSGA-II(pop 50 × 20세대)로 질량·고장률 파레토 전선을 찾고 순수 파이썬 참조 구현(SBArchOpt)과 결과를 대조한다.
+speed_claims: []
+techniques:
+  - id: nsga2-pareto
+    new: true
+    name: 혼합 이산 아키텍처 설계공간을 NSGA-II로 2목적(질량·고장률) 파레토 탐색
+    category: multi-objective
+    bottlenecks: [wallclock-eval-cost, sample-efficiency]
+    evidence:
+      - path: reference_optimization.py
+        symbol: optimize_reference (get_nsga2(pop_size=50), termination n_gen=20)
+    effect: null
+    pitfalls:
+      - SysML 모델 평가(evaluator.py)는 모델 파일 로드·파싱이 매 평가 비용이라 평가 1회가 비싸다(추정)
+    training_use: 보상 가중치·하드웨어 구성처럼 이산 선택이 섞인 다목적 설계를 학습 전에 고를 때 NSGA-II로 파레토 후보를 만든다
+  - id: reference-parity-test
+    new: false
+    name: SysML v2 구현의 최적화 결과를 순수 파이썬 참조 구현(SBArchOpt GNC)과 대조
+    category: verification
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: reference_optimization.py
+        symbol: optimize_reference
+      - path: results/optimization_50_20/gnc_optimized.csv
+        symbol: 최적화 결과
+    effect: null
+    pitfalls: []
+    training_use: 모델링 도구로 다시 구현한 환경·평가기를 참조 구현과 같은 최적화 결과가 나오는지로 검증한다
+verification:
+  - kind: reference-parity
+    path: reference_optimization.py
+    desc: README "The optimization results are the same compared to the reference implementation in SBArchOpt"
+benchmark_method: []
+anti_patterns: []
+notes:
+  - 고장률 계산(evaluator.py _calc_failure_rate)은 부품 [정상, 고장] 조합의 재귀 분기 열거
+  - Syside Automator(상용) 필요

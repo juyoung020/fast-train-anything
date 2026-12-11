@@ -1,0 +1,16 @@
+gpu-mode/lectures
+gpu-mode/resource-stream
+jax-ml/scaling-book
+leimao/CUDA-GEMM-Optimization
+pranjalssh/fast.cu
+gau-nernst/learn-cuda
+salykova/matmul.c
+Bruce-Lee-LY/cuda_hgemm
+srush/GPU-Puzzles
+srush/Triton-Puzzles
+stanford-cs336/assignment2-systems
+NVIDIA/accelerated-computing-hub
+ARM-software/acle
+tspeterkim/flash-attention-minimal
+Maharshi-Pandya/cudacodes
+Infatoshi/cuda-course

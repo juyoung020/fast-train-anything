@@ -1,0 +1,33 @@
+repo: mattpocock/skills
+url: https://github.com/mattpocock/skills
+commit: 26fa27ad68141638ee4bc87a99b37dbca79a13da
+analyzed: 2026-12-12
+domains: [agent-skills]
+relevance: none
+summary: 코딩 에이전트용 엔지니어링 스킬 모음(진단·TDD·리뷰·스펙 등). 수치 코드는 없지만 진단 스킬의 '빠르고 결정적인 피드백 루프 먼저' 원칙이 스킬 설계 참고가 된다.
+speed_claims: []
+techniques:
+  - id: tight-feedback-loop-first
+    new: true
+    name: 고치기 전에 빠르고 결정적이며 실패를 잡을 수 있는 명령 하나부터 만들기
+    category: diagnose
+    bottlenecks: [developer-time, measurement-error]
+    evidence:
+      - path: skills/engineering/diagnosing-bugs/SKILL.md
+        symbol: "Phase 1: Build a feedback loop"
+    excerpt: |
+      Can I make it faster? (Cache setup, skip unrelated init, narrow the test scope.)
+      Can I make it more deterministic? (Pin time, seed RNG, isolate filesystem, freeze network.)
+      Perf branch. ... establish a baseline measurement ... then bisect. Measure first, fix second.
+    effect: null
+    pitfalls:
+      - "30초짜리 불안정한 루프는 없는 것과 비슷하다고 스킬 스스로 경고한다."
+    training_use: "학습 고속화 작업도 먼저 '몇 초 안에 끝나는 고정 시드 스텝 벤치 + 정답 대조' 명령을 만든 뒤 최적화하고, 성능 회귀는 기준 측정 후 이분 탐색(git bisect run)으로 찾는다."
+verification: []
+benchmark_method:
+  - "성능 회귀는 로그 대신 기준선 측정(타이밍 하네스·프로파일러)을 먼저 세운 뒤 bisect 한다 (diagnosing-bugs Perf branch)."
+anti_patterns:
+  - desc: 재현 루프 없이 코드를 읽으며 가설부터 세우기
+    evidence: skills/engineering/diagnosing-bugs/SKILL.md
+notes:
+  - "none 사유: 수치·학습 코드 없음. 스킬 구조(단계별 완료 조건 체크리스트)만 참고."

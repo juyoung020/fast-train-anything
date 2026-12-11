@@ -1,0 +1,44 @@
+repo: toeverything/AFFiNE
+url: https://github.com/toeverything/AFFiNE
+commit: 6de1c7336e00f563cd35607ba5f213035ed6bda2
+analyzed: 2026-12-12
+domains: [other]
+relevance: none
+summary: Notion/Miro 대안 지식베이스 앱(TypeScript + Rust 네이티브 모듈). 학습 고속화와 무관.
+speed_claims: []
+techniques:
+  - id: parity-assert-before-bench
+    new: true
+    name: 벤치마크 전에 새 구현과 참조 구현의 결과가 같은지 assert
+    category: measurement
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: packages/backend/native/benchmark/index.js
+        symbol: "assert.strictEqual(encoding_for_model('gpt-4o')...count(FIXTURE))"
+    excerpt: |
+      assert.strictEqual(
+        encoding_for_model('gpt-4o').encode_ordinary(FIXTURE).length,
+        fromModelName('gpt-4o').count(FIXTURE)
+      );
+      bench.add('tiktoken', ...).add('native', ...)
+    effect: null
+    pitfalls: []
+    training_use: "포팅한 보상·관측 커널을 벤치할 때 같은 입력에서 원본과 결과 일치를 먼저 assert 하고 나서 시간을 잰다."
+  - id: measure-warmup-batch-sync
+    new: false
+    name: tinybench warmup + 고정 반복
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: packages/backend/native/benchmark/index.js
+        symbol: "new Bench({ iterations: 100, warmup: true })"
+    effect: null
+    pitfalls: []
+    training_use: "JIT 언어 벤치는 워밍업을 반드시 뺀다."
+verification: []
+benchmark_method:
+  - "Rust 네이티브 토크나이저 vs tiktoken: 결과 동일성 assert 후 tinybench(100회, warmup)로 비교."
+  - "프론트 그래픽 연산은 Performance API mark/measure 로 계측(blocksuite/framework/std/src/gfx/perf.ts measureOperation)."
+anti_patterns: []
+notes:
+  - "none 사유: 문서·화이트보드 앱. 12,961 경로 중 성능 관련은 위 벤치 두 곳 정도만 확인."

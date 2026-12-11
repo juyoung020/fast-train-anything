@@ -1,0 +1,96 @@
+repo: nzolman/sindy-rl
+url: https://github.com/nzolman/sindy-rl
+commit: 4b06a25f4175eb33c90f8c90a6c87dd14b81d8b4
+analyzed: 2026-12-12
+domains: [rl-algorithm, system-identification, symbolic-regression, cfd]
+relevance: core
+summary: "SINDy-RL(Nature Comms 2025) 연구 코드. 희소 회귀(SINDy) 앙상블로 동역학·보상 대리모델을 맞추고 Dyna 방식으로 대리 환경에서 정책을 학습해 실제(유체 시뮬) 상호작용 수를 줄인다. ray RLlib 2.6.3 기반, PBT 포함."
+speed_claims: []
+techniques:
+  - id: dyna-sparse-surrogate-env
+    new: true
+    name: 실제 환경 데이터로 SINDy 동역학·보상 모델을 주기적으로 재적합하고 정책은 대리 환경에서 학습(Dyna)
+    category: model-reduction
+    bottlenecks: [sample-efficiency, wallclock-eval-cost]
+    evidence:
+      - path: sindy_rl/dyna.py
+        symbol: "DynaSINDy (collect_data, fit_dynamics, fit_rew, train_algo, update_surrogate)"
+      - path: sindy_rl/env.py
+        symbol: BaseSurrogateEnv
+      - path: sindy_rl/config_templates/dyna_cart.yml
+        symbol: "dyn_fit_freq: 10, n_models: 20, bagging: True, threshold: 7.0e-3"
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "대리 모델이 유한 시간에 발산 가능 — upper_bound 1e6 초과 시 ValueError, 앙상블 검증으로 안전 멤버만 사용"
+      - "연속 시간 모델의 영차 유지 적분은 빠르지만 정확도 낮고 발산 가능성 증가(docstring)"
+    training_use: 비싼 시뮬(CFD 등)에서 정책을 직접 학습하는 대신 희소 다항식 대리 동역학에서 대부분의 업데이트를 하고 실제 시뮬은 데이터 수집·검증에만 쓴다.
+  - id: bagged-ensemble-validation
+    new: true
+    name: 부트스트랩 SINDy 앙상블(20개) + 검증 데이터 MSE 로 발산 멤버 제외, 평균/중앙값/무작위 계수 선택
+    category: verification
+    bottlenecks: [correctness-risk, sample-efficiency]
+    evidence:
+      - path: sindy_rl/dynamics.py
+        symbol: "EnsembleSINDyDynamicsModel.validate_ensemble, set_median_coef_, set_rand_coef_"
+    excerpt: |
+      self.model.optimizer.coef_ = np.median(coef_list, axis=0)
+    effect: null
+    pitfalls: []
+    training_use: 학습된 대리 동역학을 롤아웃마다 무작위 앙상블 멤버로 바꿔 모델 오차 착취를 줄이고, 발산 멤버는 미리 걸러낸다.
+  - id: reset-from-buffer
+    new: true
+    name: 대리 환경 리셋 초기상태를 실제 데이터 버퍼에서 무작위 추출
+    category: training-loop
+    bottlenecks: [sample-efficiency]
+    evidence:
+      - path: sindy_rl/env.py
+        symbol: "BaseSurrogateEnv.reset (reset_from_buffer)"
+    excerpt: |
+      buffer_obs = np.concatenate(self.buffer_dict['x'])
+      buffer_idx = np.random.choice(len(buffer_obs))
+      self.obs = buffer_obs[buffer_idx]
+    effect: null
+    pitfalls:
+      - "버퍼 분포 밖 상태는 대리 모델이 신뢰 불가 — 데이터 분포 안에서 시작하게 하는 장치"
+    training_use: 대리 모델 롤아웃을 실제로 방문한 상태에서 시작해 모델 외삽 구간을 피한다.
+  - id: sparse-policy-distillation
+    new: true
+    name: 학습된 신경망 정책을 희소 다항식 정책으로 증류(해석 가능·저비용 추론)
+    category: model-reduction
+    bottlenecks: [compute-bound]
+    evidence:
+      - path: sindy_rl/sparse_policy/cart.py
+        symbol: 희소 정책 적합
+      - path: sindy_rl/policy.py
+        symbol: 정책 클래스
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 최종 정책을 몇 항짜리 다항식으로 줄여 임베디드 추론 비용을 낮춘다.
+  - id: population-based-training
+    new: true
+    name: ray tune PBT 로 Dyna 학습 하이퍼파라미터를 학습 중 탐색
+    category: hyperparameter-optimization
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: sindy_rl/pbt_dyna.py
+        symbol: PBT Dyna 실행
+      - path: sindy_rl/config_templates/dyna_swimmer_pbt.yml
+        symbol: PBT 설정
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "CPU 수보다 trial 이 많으면 직렬 실행(README)"
+    training_use: 여러 학습을 동시에 돌리며 성적 나쁜 trial 을 좋은 trial 의 가중치·설정 변형으로 교체한다.
+verification:
+  - kind: other
+    path: sindy_rl/scripts/plotting/
+    desc: "cart/cyl/swim 벤치 그림, 실험당 20 trial(README)"
+benchmark_method:
+  - "환경당 20 trial 로 실제 환경 상호작용 수 대비 리턴 곡선 비교(README, 논문)"
+anti_patterns:
+  - desc: "ray==2.6.3 에 고정, 이후 버전 미지원(README)"
+    evidence: README.md
+notes:
+  - "속도 수치(샘플 효율 배수)는 논문에만 있고 저장소엔 없음"

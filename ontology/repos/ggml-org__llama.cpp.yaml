@@ -1,0 +1,165 @@
+repo: ggml-org/llama.cpp
+url: https://github.com/ggml-org/llama.cpp
+commit: 2ce91a907516f72be176f3bd9eb39a578b033060
+analyzed: 2026-12-12
+domains: [llm-inference, quantization, gpu-kernels, cpu-simd, edge-deploy]
+relevance: core
+summary: ggml 위에 선 C/C++ LLM 추론 엔진. 블록 양자화 가중치(Q4_0~Q8_0, K-quant, IQ 계열)에 활성값을 즉석 q8_1 로 양자화해 정수 내적(dp4a·int8 mma·ARM vdotq/vmmlaq)으로 곱하고, 영점은 미리 계산한 블록 합으로 한 번에 보정한다. GPU 세대별 실측 타일 표·stream-k, 양자화 KV 용 flash-attention 벡터 커널, CPU 용 블록 인터리브 재배치, mmap 가중치, n-gram·초안 모델 투기 디코딩을 갖춘다.
+speed_claims: []
+techniques:
+  - id: activation-int8-dot
+    new: true
+    name: "활성값을 블록(32개)마다 즉석 int8 양자화(q8_1 = 스케일 d 와 d*합)한 뒤 양자화 가중치와 정수 내적(dp4a, int8 MMA, vdotq)"
+    category: quantization
+    bottlenecks: [memory-bandwidth, instruction-throughput]
+    evidence:
+      - path: ggml/src/ggml-cuda/quantize.cu
+        symbol: quantize_q8_1
+      - path: ggml/src/ggml-cuda/vecdotq.cuh
+        symbol: vec_dot_q4_0_q8_1_impl
+      - path: ggml/src/ggml-cpu/arch/arm/quants.c
+        symbol: ggml_vec_dot_q4_0_q8_0
+    excerpt: |
+      const int vi0 = (v[i] >> 0) & 0x0F0F0F0F;
+      const int vi1 = (v[i] >> 4) & 0x0F0F0F0F;
+      sumi = ggml_cuda_dp4a(vi0, u[2*i+0], sumi);
+      sumi = ggml_cuda_dp4a(vi1, u[2*i+1], sumi);
+      ...
+      // second part effectively subtracts 8 from each quant value
+      return d4 * (sumi * ds8f.x - (8*vdr/QI4_0) * ds8f.y);
+    effect: null
+    pitfalls:
+      - 활성 양자화 오차가 더해진다 — fp16 경로(cuBLAS)로 폴백할 조건을 둔다
+      - 니블 두 개를 0x0F0F0F0F 마스크로 꺼내면 int8 4개가 한 레지스터에 바로 들어가 dp4a 한 번에 곱해진다
+    training_use: 양자화 정책을 CPU·엣지에서 롤아웃할 때 역양자화 대신 활성까지 int8 로 바꿔 정수 내적으로 계산한다
+  - id: zero-point-folding-into-bias
+    new: false
+    name: 가중치 영점(-8)을 활성 블록 합(d*sum, q8_1 의 ds.y)과 한 번 곱해 보정
+    category: quantization
+    bottlenecks: [instruction-throughput]
+    evidence:
+      - path: ggml/src/ggml-cuda/quantize.cu
+        symbol: quantize_q8_1 (y[ib].ds = make_half2(d, d * sum))
+      - path: ggml/src/ggml-cuda/vecdotq.cuh
+        symbol: vec_dot_q4_0_q8_1_impl
+    excerpt: |
+      const int sum = warp_reduce_sum<QK8_1, true>((int) q);
+      y[ib].ds = make_half2(d, d * sum);
+    effect: null
+    pitfalls: []
+    training_use: 비대칭 양자화 GEMM 은 영점×활성합을 활성 양자화 때 같이 구해 내부 루프에서 영점 빼기를 없앤다
+  - id: per-arch-measured-tile-table
+    new: false
+    name: GPU 세대별(Ampere·Blackwell·RDNA·CDNA·Pascal) 양자화 형식×열 수 별 스레드·occupancy·타일·stream-k 설정 표
+    category: autotuning
+    bottlenecks: [low-occupancy, register-pressure]
+    evidence:
+      - path: ggml/src/ggml-cuda/mmq-config-ampere.cuh
+        symbol: CASE(GGML_TYPE_..., nthreads, occupancy, I, J, sram_layout, K_vram, stream_k, fallback)
+      - path: ggml/src/ggml-cuda/mmq.cuh
+        symbol: ggml_cuda_mmq_get_config
+    excerpt: |
+      CASE(GGML_TYPE_Q2_0, 256, 1, 128,  64, GGML_CUDA_MMQ_SRAM_LAYOUT_Q8_0, MMQ_ITER_K, true, false);
+    effect: null
+    pitfalls:
+      - 표 항목이 수백 개라 새 형식·새 GPU 마다 측정·추가가 필요
+    training_use: 커널 설정을 세대별 실측 표로 두고 런타임에 cc 로 고른다
+  - id: split-k-stream-k
+    new: false
+    name: MMQ stream-k 분해 + fixup 버퍼로 부분합 정리
+    category: kernel-structure
+    bottlenecks: [load-imbalance]
+    evidence:
+      - path: ggml/src/ggml-cuda/mmq.cuh
+        symbol: mul_mat_q_process_tile (fixup, tmp_fixup)
+    effect: null
+    pitfalls:
+      - gate/up 융합 경로는 K 를 나누지 않는다(static_assert)
+    training_use: 타일 수가 SM 수와 안 맞을 때 k 축 분할로 SM 을 채운다
+  - id: quantized-kv-flash-decode
+    new: true
+    name: 양자화(q4/q8/fp8) KV 캐시에 대해 Q 를 int8 로 양자화해 KQ 를 정수 내적, 온라인 softmax 를 레지스터에서
+    category: attention-kernels
+    bottlenecks: [kv-cache-memory, memory-bandwidth]
+    evidence:
+      - path: ggml/src/ggml-cuda/fattn-vec.cuh
+        symbol: flash_attn_ext_vec (Q_i32, Q_ds, KQ_max, KQ_sum)
+    excerpt: |
+      half2  Q_reg[ncols][(D/2)/nthreads_KQ];
+      int    Q_i32[ncols][...];
+      float2  Q_ds[ncols][...];
+      float KQ_max[ncols]; float KQ_sum[ncols];
+    effect: null
+    pitfalls:
+      - K 형식마다 스레드 수(nthreads_KQ)를 다르게 잡는다 — f16 은 128/cpy_nb, 양자화는 2~32
+    training_use: 긴 문맥 평가에서 KV 를 저비트로 저장하고 디코드 커널 안에서 역양자화 없이 정수 내적한다
+  - id: offline-weight-repack
+    new: false
+    name: CPU 용 블록 4~8개를 인터리브(block_q4_0x4/x8)로 재배치해 SIMD 레지스터 하나에 여러 행의 니블을 담음
+    category: memory-layout
+    bottlenecks: [instruction-throughput, cache-miss]
+    evidence:
+      - path: ggml/src/ggml-cpu/repack.cpp
+        symbol: make_block_q4_0x4
+    excerpt: |
+      // interleave 4 block_q4_0s in blocks of blck_size_interleave
+      // in the interleaved block_q4_0x4, place deltas for 4 block_q4_0 blocks
+      // first, then interleave quants from 4 block_q4_0s
+    effect: null
+    pitfalls: []
+    training_use: ARM 엣지 롤아웃에서 vmmlaq(2x8x2 int8 행렬곱)·vdotq 가 여러 행을 한 번에 먹도록 가중치를 로드 시 재배치
+  - id: mmap-weights-low-memory
+    new: false
+    name: GGUF 가중치를 mmap 으로 매핑해 로드 시간·복사 제거
+    category: data-pipeline
+    bottlenecks: [memory-capacity, serialization]
+    evidence:
+      - path: src/llama-mmap.cpp
+        symbol: llama_mmap
+    effect: null
+    pitfalls:
+      - 페이지 폴트가 첫 추론에 몰린다(mlock 선택)
+    training_use: 큰 체크포인트 평가를 여러 프로세스가 같은 페이지 캐시로 공유
+  - id: ngram-prompt-lookup-draft
+    new: true
+    name: 초안 모델 없이 지금까지의 문맥·캐시에서 n-gram 일치로 다음 토큰들을 추측(prompt lookup)
+    category: speculative-decoding
+    bottlenecks: [latency-bound, memory-bandwidth]
+    evidence:
+      - path: common/speculative.cpp
+        symbol: common_speculative_type_from_name_map (ngram-simple, ngram-map-k, ngram-cache)
+    excerpt: |
+      {"ngram-simple",   COMMON_SPECULATIVE_TYPE_NGRAM_SIMPLE},
+      {"ngram-map-k",    COMMON_SPECULATIVE_TYPE_NGRAM_MAP_K},
+      {"ngram-cache",    COMMON_SPECULATIVE_TYPE_NGRAM_CACHE}
+    effect: null
+    pitfalls:
+      - 반복이 적은 생성에서는 수락률이 낮아 검증 비용만 든다
+    training_use: 코드·수학 풀이처럼 입력을 되풀이하는 롤아웃은 추가 모델 없이 n-gram 추측으로 디코드 스텝을 줄인다
+  - id: speculative-rejection-sampling
+    new: false
+    name: 초안 샘플러를 목표 온도·시드로 맞춰 거절 표본(p 대 q 비교)
+    category: speculative-decoding
+    bottlenecks: [latency-bound]
+    evidence:
+      - path: common/speculative.cpp
+        symbol: draft sampler rebuild (sparams.seed, samplers)
+    excerpt: |
+      // Rebuild seq_id's draft sampler at the target's temperature: rejection weighs q against p, so
+      // both have to sample alike. Only temp and seed carry over; the draft keeps its own top_k.
+    effect: null
+    pitfalls:
+      - 초안·목표 어휘(vocab)·BOS/EOS 가 다르면 투기 디코딩을 끈다(경고)
+    training_use: 초안·목표 분포를 같은 온도로 맞춰야 수락 확률식이 맞다
+verification:
+  - kind: reference-parity
+    path: tests/test-backend-ops.cpp
+    desc: 백엔드(CUDA·Metal·Vulkan 등) 연산 결과를 CPU 참조와 대조
+  - kind: unit
+    path: tests/test-llama-mmap.cpp
+    desc: mmap 로더 테스트
+benchmark_method:
+  - llama-bench 로 pp(프롬프트 처리)·tg(토큰 생성) 토큰/초를 반복 측정(저장소 도구)
+anti_patterns: []
+notes:
+  - ggml 은 llama.cpp 안에 같이 들어 있다. 영역 08(CPU SIMD)에서 ggml-org/ggml 의 CPU 백엔드를 다루므로 여기서는 CUDA·양자화·투기 디코딩 위주로 읽었다.

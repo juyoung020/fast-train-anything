@@ -1,0 +1,14 @@
+repo: EnriquePH/EXPLOCAL
+url: https://github.com/EnriquePH/EXPLOCAL
+commit: 7e615b1c20f7b79aabd98e1eef57130ce99a10a4
+analyzed: 2026-12-12
+domains: [propulsion-thermo]
+relevance: none
+summary: 폭약 이론 특성(폭발열·가스량·온도 등) 계산 프로그램 보존판(Borland C++ 3.1/OWL, 1990년대 졸업 과제). 반복 평형 계산이 있으나 성능 기법은 없다.
+speed_claims: []
+techniques: []
+verification: []
+benchmark_method: []
+anti_patterns: []
+notes:
+  - 역사적 소스 보존 저장소(.EXE·.OBJ 포함). 평형 반복에 최대 반복 횟수 경고(AVI_MAXITE)만 있음 → relevance none

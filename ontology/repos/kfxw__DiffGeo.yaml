@@ -1,0 +1,63 @@
+repo: kfxw/DiffGeo
+url: https://github.com/kfxw/DiffGeo
+commit: 0da3def480a64ef67d1676fe04f19ab08f9b7153
+analyzed: 2026-12-12
+domains: [aircraft-design, aerodynamics, surrogate-uq, agent-skills]
+relevance: partial
+summary: 오토디코더 잠재공간 + 잠재 확산 모델로 UIUC 익형을 생성하는 PyTorch 패키지(AIAA J. 2026 논문 공개판). 면적·최대두께 목표는 샘플링 중 에너지 기울기 가이던스로 맞춘다. 에이전트 스킬 포함.
+speed_claims: []
+techniques:
+  - id: latent-space-generative-design
+    new: true
+    name: 형상을 저차원 잠재(오토디코더)로 압축한 뒤 그 공간에서 확산 샘플링 — 설계공간 탐색 비용 축소
+    category: model-reduction
+    bottlenecks: [wallclock-eval-cost, algorithmic-complexity]
+    evidence:
+      - path: src/diffgeo/train_autodecoder.py
+        symbol: train (recon + latent_l2 + smoothness)
+      - path: src/diffgeo/train_diffusion.py
+        symbol: "train loop (latent_tensor[choice])"
+    effect: null
+    pitfalls:
+      - "잠재 L2·형상 평활 정규화 없으면 잠재공간이 고르지 않아 확산 학습이 어렵다(손실에 두 항 포함)."
+    training_use: "설계 최적화·RL 의 행동공간(형상 파라미터)을 학습된 잠재공간으로 바꿔 차원과 비실현 형상을 줄인다."
+  - id: gradient-guided-sampling
+    new: true
+    name: 확산 역과정 매 스텝 x0 예측에 제약 에너지 기울기를 적용(분류기 없는 재학습 불필요 조건화)
+    category: gradient-based
+    bottlenecks: [sample-efficiency]
+    evidence:
+      - path: src/diffgeo/diffusion.py
+        symbol: sample_loop (guidance_fn, torch.autograd.grad)
+    excerpt: |
+      guided_x = x.detach().requires_grad_(True)
+      pred_x0 = model(guided_x, t)
+      energy = guidance_fn(pred_x0)
+      grad = torch.autograd.grad(energy.sum(), guided_x)[0]
+      x = (guided_x - guidance_scale * schedule.betas[step] * grad).detach()
+    effect: null
+    pitfalls:
+      - "가이던스 스텝마다 모델 순전파+역전파가 한 번 더 들어 샘플링 비용이 약 2배 이상(추정)."
+    training_use: "목표 조건별로 생성모델을 다시 학습하지 않고 샘플링 시 미분 가능한 제약 손실로 끌어당긴다."
+  - id: gpu-resident-rollout
+    new: false
+    name: 잠재 데이터셋 전체를 장치 텐서로 두고 torch.randint 인덱싱으로 배치(DataLoader 없음)
+    category: data-pipeline
+    bottlenecks: [dataloader-stall, python-overhead]
+    evidence:
+      - path: src/diffgeo/train_diffusion.py
+        symbol: "choice = torch.randint(..., device=device); batch = latent_tensor[choice]"
+    effect: null
+    pitfalls: []
+    training_use: "리플레이 버퍼·작은 데이터셋은 GPU에 통째로 올리고 장치 인덱싱으로 샘플링."
+verification:
+  - kind: unit
+    path: tests
+    desc: 데이터·확산·기하 지표·모델·좌표 변환 pytest
+benchmark_method: []
+anti_patterns:
+  - desc: "매 스텝 float(loss.detach().cpu()) 로 호스트 동기화(진행 표시용). 장치 누적 후 주기적으로 읽는 편이 낫다."
+    evidence: src/diffgeo/train_diffusion.py
+notes:
+  - "확산은 x0 예측 파라미터화(diffusion_x0_loss), 선형 β 1e-4~2e-2, 1000 스텝."
+  - "속도 수치 주장 없음. relevance partial: 형상 설계 대리모델·잠재 탐색 아이디어."

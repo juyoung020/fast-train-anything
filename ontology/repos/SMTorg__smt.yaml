@@ -1,0 +1,126 @@
+repo: SMTorg/smt
+url: https://github.com/SMTorg/smt
+commit: 2352b4b040a3e72bebd9dd0f10a518943e57b21c
+analyzed: 2026-12-12
+domains: [surrogate-uq, black-box-optimization, math-optimization]
+relevance: core
+summary: 대리모델 툴박스(크리깅·KPLS·희소 GP·다충실도 크리깅·RMTS·EGO). 고차원 크리깅을 PLS 투영으로 하이퍼파라미터 수를 줄이고, 촐레스키 기반 우도·다중 시작 최적화·numba/JAX 백엔드·입력 해시 캐시로 학습 비용을 줄인다.
+speed_claims: []
+techniques:
+  - id: pls-projected-kriging
+    new: true
+    name: KPLS — PLS 주성분 몇 개로 상관 길이 하이퍼파라미터 수를 d→n_comp 로 축소
+    category: model-reduction
+    bottlenecks: [iteration-count, algorithmic-complexity]
+    evidence:
+      - path: smt/surrogate_models/kpls.py
+        symbol: "KPLS (n_comp, eval_n_comp, Wold R 기준)"
+      - path: smt/surrogate_models/krg_based/distances.py
+        symbol: componentwise_distance_PLS
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "abs_exp/squar_exp/pow_exp 상관 함수에만 사용 가능(코드 주석)"
+      - "n_comp 자동 추정(eval_n_comp) 은 추가 비용"
+    training_use: 수십 차원 학습 설정·설계 변수 대리모델에서 우도 최적화 변수 수를 몇 개로 줄여 GP 학습을 빠르게 한다.
+  - id: cholesky-gls-likelihood
+    new: true
+    name: 상관행렬 촐레스키 한 번 + 삼각 풀이·경제형 QR 로 축약 우도 계산, 조건수 검사
+    category: problem-structure
+    bottlenecks: [algorithmic-complexity, ill-conditioning]
+    evidence:
+      - path: smt/surrogate_models/krg_based/likelihood_eval.py
+        symbol: LikelihoodEvaluator.evaluate
+    excerpt: |
+      C = linalg.cholesky(R, lower=True)
+      Ft = linalg.solve_triangular(C, m.F, lower=True)
+      Q, G = linalg.qr(Ft, mode="economic")
+      sv = linalg.svd(G, compute_uv=False); rcondG = sv[-1] / sv[0]
+    effect: null
+    pitfalls:
+      - "촐레스키 실패 시 nugget 을 키우라고 안내 — 중복·근접 표본이 원인"
+      - "R^-1 명시 역행렬(is_ri 경로)은 비용·안정성 손해"
+    training_use: GP 대리모델 학습 루프에서 역행렬 대신 촐레스키+삼각 풀이를 써서 O(n^3) 한 번에 안정적으로 우도를 낸다.
+  - id: multistart-lhs-hyperparam
+    new: true
+    name: 하이퍼파라미터 최적화를 LHS 다중 시작(n_start)·실패 시 최고 기록 복귀
+    category: warm-start-continuation
+    bottlenecks: [iteration-count]
+    evidence:
+      - path: smt/surrogate_models/krg_based/krg_based.py
+        symbol: "KrgBased._optimize_hyperparam (use_multistart, n_start)"
+      - path: smt/surrogate_models/krg_based/likelihood_eval.py
+        symbol: "_update_best_iteration (Cobyla failure recovery)"
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "TNC 는 노이즈 처리 미지원 → Cobyla 로 자동 전환"
+    training_use: 비볼록 우도의 국소해를 피하려 싼 다중 시작을 쓰고, 최적화가 실패해도 최고 기록을 유지한다.
+  - id: sparse-gp-inducing-points
+    new: true
+    name: 유도점(FITC/VFE) 희소 GP 로 O(n^3)→O(n m^2)
+    category: model-reduction
+    bottlenecks: [algorithmic-complexity, memory-capacity]
+    evidence:
+      - path: smt/surrogate_models/sgp.py
+        symbol: "SGP (inducing_method, n_inducing, FITC/VFE)"
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 수천 개 이상 롤아웃 표본으로 GP 대리모델을 만들 때 유도점 수 m 으로 비용을 제한한다.
+  - id: multi-fidelity-kriging
+    new: true
+    name: 저충실도 표본 다수 + 고충실도 소수로 자기회귀 다충실도 크리깅(MFK)
+    category: surrogate-optimization
+    bottlenecks: [wallclock-eval-cost, sample-efficiency]
+    evidence:
+      - path: smt/applications/mfk.py
+        symbol: MFK
+      - path: smt/applications/mfkpls.py
+        symbol: MFKPLS
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "충실도 간 상관이 낮으면 이득 없음"
+    training_use: 짧은 학습·거친 시뮬(저충실도) 결과를 많이, 긴 학습(고충실도)을 조금 섞어 대리모델을 만든다.
+  - id: optional-jit-backend
+    new: true
+    name: numpy/numba/JAX 백엔드 런타임 선택, numba njit(cache=True, parallel=True) 지연 컴파일, JAX 커널은 lru_cache
+    category: jit-compilation
+    bottlenecks: [python-overhead, recompilation]
+    evidence:
+      - path: smt/surrogate_models/rmts_backend.py
+        symbol: "_resolve_backend / _get_numba_kernels / _get_rmtb_dim_eval_jax"
+      - path: smt/surrogate_models/krg_based/krg_jax.py
+        symbol: "make_krg_jax_predictor (jax.grad/jacobian 용 예측기)"
+    excerpt: |
+      rmtb_kernel = njit(cache=True, parallel=True)(_rmtb_jac_numba_raw)
+      @lru_cache(maxsize=128)
+      def _get_rmtb_dim_eval_jax(order, ncp, deriv_order):
+    effect: null
+    pitfalls:
+      - "선택 의존성이 없으면 numpy 로 조용히 대체 — 속도 차이가 환경에 따라 다름"
+    training_use: 핫 함수를 선택적 JIT 백엔드로 두고 디스크 캐시(cache=True)로 재실행 컴파일 비용을 없앤다.
+  - id: input-hash-result-cache
+    new: true
+    name: 입력 dict 체크섬을 파일명으로 결과를 pickle 캐시
+    category: data-pipeline
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: smt/utils/caching.py
+        symbol: cached_operation
+    excerpt: |
+      checksum = _caching_checksum(inputs_dict)
+      filename = "%s/%s_%s.dat" % (data_dir, desc, checksum)
+    effect: null
+    pitfalls:
+      - "pickle 형식은 버전 간 호환 위험"
+    training_use: 같은 설정의 비싼 전처리·학습 결과를 입력 해시로 캐시해 재실행을 건너뛴다.
+verification:
+  - kind: unit
+    path: smt/surrogate_models/tests/
+    desc: "모델별 단위 테스트(test_rmts_backend.py 등 백엔드 일치 포함)"
+benchmark_method: []
+anti_patterns: []
+notes:
+  - "EGO(smt/applications/ego.py)·혼합 정수(mixed_integer.py)로 대리모델 기반 최적화 제공"

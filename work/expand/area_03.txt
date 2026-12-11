@@ -1,0 +1,17 @@
+unslothai/unsloth
+huggingface/peft
+bitsandbytes-foundation/bitsandbytes
+huggingface/trl
+meta-pytorch/torchtune
+axolotl-ai-cloud/axolotl
+hiyouga/LlamaFactory
+OpenRLHF/OpenRLHF
+verl-project/verl
+jiaweizzhao/GaLore
+modelscope/ms-swift
+huggingface/accelerate
+apple-aiml-research/ml-cross-entropy
+THUDM/slime
+areal-project/AReaL
+NVIDIA-NeMo/RL
+InternLM/xtuner

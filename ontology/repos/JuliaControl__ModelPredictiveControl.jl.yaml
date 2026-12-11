@@ -1,0 +1,144 @@
+repo: JuliaControl/ModelPredictiveControl.jl
+url: https://github.com/JuliaControl/ModelPredictiveControl.jl
+commit: 6542fb7638d9ff793c30af873b38ed64c6716592
+analyzed: 2026-12-12
+domains: [mpc, optimal-control, trajectory-optimization]
+relevance: core
+summary: Julia MPC·MHE 패키지(선형·비선형·DAE, JuMP+Ipopt/OSQP/DAQP). 시프트 웜스타트, 목적·제약 값/기울기 메모이제이션, 희소 AD(희소성 검출+색칠), DifferentiationInterface prepare 캐시, 할당 없는 RK4 슈퍼샘플링, PR 라벨 벤치마크 CI 가 핵심.
+speed_claims: []
+techniques:
+  - id: shifted-warm-start-mpc
+    new: true
+    name: 이전 해를 한 칸 밀어 다음 MPC 풀이 초기값으로
+    category: warm-start-continuation
+    bottlenecks: [iteration-count]
+    evidence:
+      - path: src/controller/transcription.jl
+        symbol: set_warmstart!
+    excerpt: |
+      Z̃s[1:(nΔU-nu)] .= @views mpc.Z̃[nu+1:nΔU]
+      Z̃s[(nΔU-nu+1):(nΔU)] .= 0
+      mpc.nϵ == 1 && (Z̃s[end] = mpc.Z̃[end])
+      JuMP.set_start_value.(Z̃var, Z̃s)
+    effect: null
+    pitfalls:
+      - "다중 슈팅·콜로케이션은 상태·대수변수·콜로케이션점 블록마다 따로 밀고 마지막 블록은 복제"
+      - "실패 시 reset_optimizer 로 웜스타트 해제(주석: set_start_value.(nothing) 은 버그성)"
+    training_use: RL 정책의 MPC 교사·안전 필터를 매 스텝 돌릴 때 시프트 웜스타트로 반복 수를 줄인다.
+  - id: objective-memo-cache
+    new: true
+    name: 결정변수가 바뀔 때만 목적·제약의 값+기울기(+헤시안)를 한 번에 계산
+    category: differentiation
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: src/controller/nonlinmpc.jl
+        symbol: "get_nonlinops (update_objective!, update_con!)"
+      - path: src/general.jl
+        symbol: isdifferent
+    excerpt: |
+      if isdifferent(Z̃_arg, Z̃_J) || mpc.force∇J[]
+          mpc.force∇J[] = false
+          Z̃_J .= Z̃_arg
+          J[], _ = value_and_gradient!(J!, ∇J, ∇J_prep, grad, Z̃_J, J_cache...)
+      end
+    effect: null
+    pitfalls:
+      - "isdifferent 는 !== 비교 - 같은 값이면 재계산 안 함. setmodel! 등 외부 변경 후 force 플래그로 강제 갱신"
+      - "JuMP 가 값과 기울기를 별 콜백으로 부르므로 이 메모가 없으면 예측 롤아웃이 2~3번 반복된다(추정)"
+    training_use: 롤아웃이 비싼 궤적 최적화에서 값·기울기·제약을 한 번의 롤아웃으로 함께 구한다.
+  - id: sparse-ad-coloring
+    new: true
+    name: 희소성 자동 검출 + 그리디 색칠 순방향 AD 로 야코비안/헤시안
+    category: differentiation
+    bottlenecks: [algorithmic-complexity]
+    evidence:
+      - path: src/controller/nonlinmpc.jl
+        symbol: DEFAULT_NONLINMPC_HESSIAN
+    excerpt: |
+      jacobian: AutoSparse (AutoForwardDiff, TracerSparsityDetector, GreedyColoringAlgorithm)
+    effect: null
+    pitfalls:
+      - "SingleShooting 은 밀집이라 기본 AutoForwardDiff, 다중 슈팅·콜로케이션에서 희소 백엔드가 이득"
+    training_use: 다중 슈팅 궤적 최적화의 블록 희소 야코비안을 색 수만큼의 JVP 로 구한다.
+  - id: ad-prepare-cache
+    new: true
+    name: DifferentiationInterface prepare_* 로 AD 준비물·작업 버퍼 1회 생성 후 재사용
+    category: memory-layout
+    bottlenecks: [memory-capacity, python-overhead]
+    evidence:
+      - path: src/controller/nonlinmpc.jl
+        symbol: "prepare_gradient / prepare_jacobian / Cache(...)"
+    excerpt: |
+      J_cache = (Cache(ΔŨ), Cache(x̂0end), Cache(Ue), Cache(Ŷe), ...)
+      ∇J_prep = prepare_gradient(J!, mpc.gradient, mpc.Z̃, J_cache...)
+    effect: null
+    pitfalls:
+      - "Cache 인자는 듀얼수 타입으로도 쓸 수 있게 DI 가 관리 - 직접 전역 버퍼를 쓰면 AD 타입 불일치"
+    training_use: 매 제어 주기 같은 크기 문제를 미분할 때 테이프·색칠·버퍼를 생성 시 한 번만 만든다.
+  - id: fixed-step-integration
+    new: false
+    name: 할당 없는 RK4 + 슈퍼샘플링(내부 스텝) + 입력 1차 홀드
+    category: divergence
+    bottlenecks: [memory-capacity, tail-latency]
+    evidence:
+      - path: src/model/solver.jl
+        symbol: "solver_f! (RungeKutta{4})"
+    excerpt: |
+      Ts_inner = Ts/supersample
+      isFOH_u = isdifferent(u, unext)
+      k1 = @views k̄[(1nx + 1):(2nx)]
+    effect: null
+    pitfalls:
+      - "f!·h! 가 할당하지 않아야 전체가 할당 0(docstring)"
+    training_use: 예측 모델 적분을 미리 잡은 k̄ 버퍼의 view 로 해 매 호출 할당을 없앤다.
+  - id: precompile-workload
+    new: true
+    name: PrecompileTools 작업부하로 첫 호출 지연 단축
+    category: jit-compilation
+    bottlenecks: [recompilation]
+    evidence:
+      - path: src/precompile.jl
+        symbol: "@compile_workload"
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: Julia 기반 학습 도구는 대표 호출을 사전 컴파일해 첫 스텝 JIT 대기를 없앤다.
+  - id: limit-solve-time
+    new: true
+    name: 솔버 최대 시간을 샘플 주기 Ts 로 제한
+    category: convergence-control
+    bottlenecks: [tail-latency]
+    evidence:
+      - path: src/general.jl
+        symbol: limit_solve_time
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "시간 초과 해는 준최적 - getinfo 로 상태 확인"
+    training_use: 실시간 루프(또는 학습 중 교사 MPC)에서 꼬리 지연을 주기 안으로 묶는다.
+  - id: ci-perf-gate
+    new: false
+    name: PR 에 benchmark 라벨이 붙으면 AirspeedVelocity 로 그룹별 벤치 비교
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: .github/workflows/benchmark.yml
+        symbol: "MilesCranmer/AirspeedVelocity.jl@action-v1"
+      - path: benchmark/benchmarks.jl
+        symbol: SUITE
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "ubuntu-latest 공용 러너라 잡음이 큼 - 회귀 차단이 아니라 PR 코멘트 비교"
+    training_use: 학습 코드 PR 마다 시뮬 스텝·추정기·제어기 그룹별 BenchmarkTools 결과를 기준 브랜치와 비교한다.
+verification:
+  - kind: unit
+    path: test/3_test_predictive_control.jl
+    desc: 선형/비선형 MPC·추정기 동작과 해 비교, Aqua 품질 검사(test/7_test_aqua.jl), doctest
+  - kind: ci-perf-gate
+    path: .github/workflows/benchmark.yml
+    desc: 라벨 PR 에서 SimModel·StateEstimator·PredictiveController 그룹 벤치 비교 코멘트
+benchmark_method:
+  - BenchmarkTools SUITE(CSTR·진자 모델)로 OSQP·DAQP·Ipopt·MadNLP·Uno 솔버별 moveinput! 등 측정, AirspeedVelocity 로 PR 대 main 비교
+anti_patterns: []
+notes: []

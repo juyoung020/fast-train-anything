@@ -1,0 +1,62 @@
+repo: shanselman/gputaskman
+url: https://github.com/shanselman/gputaskman
+commit: 3f76e8143639486f7d7e719cf102775b1ced11fb
+analyzed: 2026-12-12
+domains: [profiling, llm-inference, dev-tooling]
+relevance: partial
+summary: Windows·Linux·WSL GPU 작업 관리자(NVML·AMD SMI·DXGI·PDH·DRM). 프로세스별 VRAM, GPU 활동, LLM 프로세스의 가중치/KV 캐시/계산 버퍼 분해를 보여준다. 학습 중 GPU 메모리·공유 상태 진단 도구.
+speed_claims: []
+techniques:
+  - id: per-process-vram-attribution
+    new: true
+    name: 프로세스별 VRAM·GPU 활동 귀속(OS 카운터·NVML·DRM fd 스캔)
+    category: diagnose
+    bottlenecks: [memory-capacity, measurement-error]
+    evidence:
+      - path: src/gputaskman/collector.py
+        symbol: "Collector (drm scan_budget, NVML 장치 스윕)"
+      - path: src/gputaskman/nvml.py
+        symbol: "NvmlReader.sample"
+      - path: src/gputaskman/pdh.py
+        symbol: "Windows GPU 성능 카운터"
+    pitfalls:
+      - "NVML 로 설명 못하는 GPU 를 매번 스윕하면 장치당 약 60 ms(collector.py 주석) — 스캔 예산으로 제한"
+      - "llama-server 의 /slots 를 계속 폴링하면 유휴 언로드가 안 됨(#141 주석)"
+    training_use: GPU 를 여러 학습·추론 작업이 공유할 때 누가 VRAM 을 쥐고 있는지 프로세스 단위로 확인하고, 모니터링 자체 오버헤드를 예산으로 묶는다.
+  - id: kv-cache-memory-estimate
+    new: true
+    name: GGUF 헤더·명령줄로 가중치/KV(토큰당 바이트×컨텍스트)/계산 버퍼 추정
+    category: diagnose
+    bottlenecks: [kv-cache-memory, memory-capacity]
+    evidence:
+      - path: src/gputaskman/llm.py
+        symbol: "KV_TYPE_BYTES, kv_per_token, _LLAMA_BUF, _OLLAMA_BUF"
+    excerpt: |
+      elems = main.kv_bytes_per_token(1.0)  # K+V elements per token
+      v.kv_per_token = int(elems * (KV_TYPE_BYTES.get(ctk, 2) + KV_TYPE_BYTES.get(ctv, 2)) / 2)
+    pitfalls:
+      - "런타임 로그(buffer size)가 있으면 추정보다 그 값을 우선"
+    training_use: LLM 기반 정책·보상모델을 같은 GPU 에 올릴 때 KV 캐시 = 층·헤드·dtype·컨텍스트로 미리 계산해 배치·컨텍스트 상한을 정한다.
+  - id: record-replay-telemetry
+    new: true
+    name: 텔레메트리 기록·재생·비교(diff/compare/report)
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: src/gputaskman/record.py
+        symbol: record
+      - path: src/gputaskman/replay.py
+        symbol: replay
+      - path: src/gputaskman/compare.py
+        symbol: compare
+    pitfalls: []
+    training_use: 학습 실행의 GPU 사용 기록을 남겨 설정 변경 전후를 같은 지표로 비교한다.
+verification:
+  - kind: unit
+    path: tests
+    desc: "추정: pytest(파서·수집기)"
+benchmark_method: []
+anti_patterns:
+  - desc: "모든 장치·프로세스를 매 새로고침마다 전수 스캔하면 모니터가 부하가 됨 — scan_budget"
+    evidence: src/gputaskman/collector.py
+notes: []

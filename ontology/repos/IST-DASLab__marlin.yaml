@@ -1,0 +1,174 @@
+repo: IST-DASLab/marlin
+url: https://github.com/IST-DASLab/marlin
+commit: 1f25790bdd49fba53106164a24666dade68d7c90
+analyzed: 2026-12-12
+domains: [gpu-kernels, quantization, llm-inference]
+relevance: core
+summary: FP16 활성 x INT4 가중치 행렬곱 커널 하나(약 820줄 CUDA). 배치 16~32 토큰까지 4배에 가까운 속도를 내려고 L2·공유메모리·텐서코어·벡터 유닛을 동시에 채우는 요령(cp.async 4단 파이프라인, L2 evict_first 힌트, lop3 매직넘버 역양자화, 오프라인 가중치 재배열, XOR 스위즐, 줄무늬 분할 + L2 안 전역 축소)을 한 파일에 담았다. vLLM·GPTQModel 등의 Marlin 커널 원본.
+speed_claims:
+  - quote: "an extremely optimized FP16xINT4 matmul kernel aimed at LLM inference that can deliver close to ideal (4x) speedups up to batchsizes of 16-32 tokens"
+    source: README.md
+    hardware: NVIDIA A10 (README 그림 기준)
+    precision: fp16
+    scale: "batch 16~32, groupsize 128"
+    step_definition: "FP16 torch.matmul 대비 행렬곱 1회 시간비"
+    value: 3.87
+    unit: x
+    normalized: null
+    caveats:
+      - "그룹 스케일 저장 0.125비트 때문에 이론 상한이 4가 아닌 3.87배"
+      - "Ampere/Ada(sm80+)용, README에 Hopper 최적화 아님 명시"
+      - "수치는 그림(assets/peak.png)으로만 제시"
+techniques:
+  - id: lop3-magic-number-dequant
+    new: true
+    name: INT4→FP16 역양자화를 lop3 + 지수부 매직넘버(0x6400)로 레지스터 안에서
+    category: quantization
+    bottlenecks: [instruction-throughput, compute-bound]
+    evidence:
+      - path: marlin/marlin_cuda_kernel.cu
+        symbol: dequant
+      - path: marlin/marlin_cuda_kernel.cu
+        symbol: lop3
+    excerpt: |
+      const int LO = 0x000f000f; const int HI = 0x00f000f0; const int EX = 0x64006400;
+      int lo = lop3<(0xf0 & 0xcc) | 0xaa>(q, LO, EX);
+      int hi = lop3<(0xf0 & 0xcc) | 0xaa>(q, HI, EX);
+      // We want signed int4 outputs, hence we fuse the `-8` symmetric zero point directly into `SUB` and `ADD`.
+      const int SUB = 0x64086408; const int MUL = 0x2c002c00; const int ADD = 0xd480d480;
+      frag_b[0] = __hsub2(lo, SUB); frag_b[1] = __hfma2(hi, MUL, ADD);
+    effect: null
+    pitfalls:
+      - "컴파일러가 (a & b) | c 를 LOP3 하나로 못 묶는 경우가 있어 인라인 PTX로 강제"
+      - "대칭 영점(-8)을 SUB/ADD 상수에 접어 넣었으므로 비대칭 양자화엔 상수가 달라짐"
+    training_use: 저비트 가중치를 쓰는 롤아웃 정책 추론·QLoRA 순전파에서 역양자화 비용을 정수 변환 명령 없이 2~3개 명령으로 줄인다
+  - id: offline-weight-prepack-mma-layout
+    new: true
+    name: 양자화 가중치·스케일을 텐서코어 조각(fragment) 순서로 오프라인 재배열
+    category: memory-layout
+    bottlenecks: [uncoalesced-access, instruction-throughput]
+    evidence:
+      - path: marlin/__init__.py
+        symbol: _get_perms / Layer.pack
+    excerpt: |
+      w = w.reshape((self.k // tile, tile, self.n // tile, tile))
+      w = w.permute((0, 2, 1, 3))
+      res = res.reshape((-1, _perm.numel()))[:, _perm].reshape(res.shape)
+      interleave = np.array([0, 2, 4, 6, 1, 3, 5, 7])
+    effect: null
+    pitfalls:
+      - "in 128의 배수, out 256의 배수, groupsize -1 또는 128만 허용(Layer.__init__)"
+      - "형식이 커널 전용이라 다른 커널로 옮길 때 재패킹 필요"
+    training_use: 고정 가중치(배포 정책·고정 교사 모델)는 한 번 재배열해 두고 매 스텝 역양자화가 곧바로 mma 입력 레지스터가 되게 한다
+  - id: l2-evict-first-streaming-loads
+    new: true
+    name: 한 번만 읽는 가중치는 L2 evict_first 캐시 힌트로 읽어 재사용 데이터(활성·출력) 자리를 지킴
+    category: memory-layout
+    bottlenecks: [cache-miss, memory-bandwidth]
+    evidence:
+      - path: marlin/marlin_cuda_kernel.cu
+        symbol: cp_async4_stream
+    excerpt: |
+      "   createpolicy.fractional.L2::evict_first.b64 p, 1.0;"
+      "   cp.async.cg.shared.global.L2::cache_hint [%0], [%1], %2, p;\n"
+    effect: null
+    pitfalls:
+      - "sm80 이상 PTX 필요"
+    training_use: 큰 가중치 스트리밍 + 작은 활성 재사용 구조(배치 작은 추론·롤아웃)에서 L2를 활성용으로 남긴다
+  - id: multistage-async-copy-pipeline
+    new: false
+    name: cp.async 다단(4단) 전역→공유 파이프라인 + 공유→레지스터 이중 버퍼
+    category: async-pipelining
+    bottlenecks: [memory-bandwidth, latency-bound]
+    evidence:
+      - path: marlin/marlin_cuda_kernel.cu
+        symbol: Marlin (main loop, cp_async_wait<stages - 2>)
+    excerpt: |
+      const int STAGES = 4; // 4 pipeline stages fit into shared memory
+      for (int pipe = 0; pipe < stages;) {
+        fetch_to_registers(k + 1, pipe % stages);
+        fetch_to_shared((pipe + stages - 1) % stages, pipe, slice_iters >= stages);
+    effect: null
+    pitfalls:
+      - "두 파이프라인 길이를 짝수로 맞춰야 다음 반복이 항상 0번 단계에서 시작해 공유메모리 주소가 정적으로 풀림"
+    training_use: 직접 쓴 학습용 GEMM·융합 커널에서 전역 읽기를 계산과 겹치는 기본 틀
+  - id: smem-swizzle-bank-conflict
+    new: false
+    name: XOR 기반 공유메모리 주소 스위즐로 ldmatrix 읽기·쓰기 뱅크 충돌 제거, 변환 주소는 미리 계산
+    category: memory-layout
+    bottlenecks: [memory-bandwidth, instruction-throughput]
+    evidence:
+      - path: marlin/marlin_cuda_kernel.cu
+        symbol: transform_a
+    excerpt: |
+      auto transform_a = [&] (int i) {
+        int row = i / a_gl_rd_delta_o;
+        return a_gl_rd_delta_o * row + (i % a_gl_rd_delta_o) ^ row;
+      };
+      int a_sh_wr_trans[a_sh_wr_iters]; // 루프가 다 풀려 정적이므로 미리 계산
+    effect: null
+    pitfalls: []
+    training_use: 공유메모리에 타일을 올리는 모든 손 커널(어텐션·GEMM·스텐실)의 기본 요령
+  - id: split-k-stream-k
+    new: false
+    name: SM마다 비슷한 양의 타일 '줄무늬'를 주고 k 방향으로 열 조각을 넘나들게 해 SM 활용·전역 축소 최소화
+    category: kernel-structure
+    bottlenecks: [load-imbalance, low-occupancy]
+    evidence:
+      - path: marlin/marlin_cuda_kernel.cu
+        symbol: Marlin (init_slice, barrier_acquire/barrier_release)
+    excerpt: |
+      // Each threadblock processes one "stripe" of the B matrix with (roughly) the same size, which might involve multiple
+      // column "slices" ...   0 1 3 / 0 2 3 / 1 2 4
+      // we perform this reduction serially in L2 cache ... we write out results in FP16 (but still reduce with FP32 compute).
+    effect: null
+    pitfalls:
+      - "전역 축소는 lock 배열 + ld.global.acquire / red.relaxed 로 직렬화하므로 workspace 를 0으로 초기화해 넘겨야 함"
+      - "중간 합을 FP16으로 내려 쓰므로 k가 매우 큰 경우 정밀도 손실 가능(추정)"
+    training_use: 실제 모델의 작은·어정쩡한 행렬 크기에서 SM 수에 안 나눠떨어져 생기는 꼬리 손실을 없앤다
+  - id: k-split-intra-block-reduce
+    new: true
+    name: 출력 타일을 키우지 않고 워프 수를 늘리려 같은 출력 타일을 여러 워프가 k 방향으로 나눠 계산 후 공유메모리 로그 축소
+    category: registers-occupancy
+    bottlenecks: [low-occupancy, register-pressure]
+    evidence:
+      - path: marlin/marlin_cuda_kernel.cu
+        symbol: thread_block_reduce
+    excerpt: |
+      // Parallel logarithmic shared memory reduction. We make sure to avoid any unnecessary read or write iterations,
+      // e.g., for two warps we write only once by warp 1 and read only once by warp 0.
+      // 8 warps are a good choice since every SM has 4 schedulers ...
+    effect: null
+    pitfalls: []
+    training_use: 배치가 작아 m 방향 병렬성이 없을 때 k 방향 분할로 지연 숨기기용 워프를 확보한다
+  - id: compile-time-dims
+    new: false
+    name: 타일 크기·단계 수·그룹 크기를 템플릿 상수로 하고 쓸모 있는 조합만 인스턴스화
+    category: registers-occupancy
+    bottlenecks: [register-pressure, instruction-throughput]
+    evidence:
+      - path: marlin/marlin_cuda_kernel.cu
+        symbol: CALL_IF / marlin_cuda
+    excerpt: |
+      // For compilation speed, we only define the kernel configurations that have seemed useful
+      CALL_IF(1,  8,  8, -1)
+      CALL_IF(1, 16,  4, -1)
+      CALL_IF(4, 16,  4,  8)
+    effect: null
+    pitfalls:
+      - "#pragma unroll 로 Vec<T,n> 인덱스가 모두 컴파일 상수여야 레지스터에 남음(아니면 로컬 메모리로 스필)"
+    training_use: 커널 설정을 템플릿으로 고정하고 실제 쓰는 모양만 빌드해 컴파일 시간과 레지스터를 같이 잡는다
+verification:
+  - kind: reference-parity
+    path: test.py
+    desc: 무작위 INT4 양자화 가중치의 역양자화 참조(ref)와 FP16 matmul 결과를 여러 (m,n,k,thread_k,thread_n,groupsize) 조합으로 대조하는 unittest
+benchmark_method:
+  - "bench.py: warmup 후 반복 사이 동기화 없이 연속 발사(실제 추론처럼 발사 비용 숨김), 앞뒤로만 torch.cuda.synchronize"
+  - "측정 사이 time.sleep(1)로 GPU 열 스로틀 회피, README에선 기본 클럭 고정 상태의 지속 성능도 따로 측정"
+  - "TFLOP/s와 GB/s(가중치 4비트·스케일 포함 바이트 수)를 함께 보고"
+anti_patterns:
+  - desc: "기존 4비트 커널은 배치 1에선 3.87배에 가깝지만 배치가 늘면 급감, 클럭을 낮추면 상대 속도가 더 나빠짐 — 한 점(배치 1)만 재면 속는다"
+    evidence: README.md
+notes:
+  - "README: PTX를 NSight-Compute로 분석해, 덜 깔끔하지만 더 빠른 PTX로 컴파일되는 구성을 일부러 유지"
+  - "README: '거의 모든 오프셋이 정적이 되도록 루프를 설정·언롤'하여 런타임 인덱스 계산 최소화"

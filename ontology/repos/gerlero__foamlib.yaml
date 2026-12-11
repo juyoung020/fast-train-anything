@@ -1,0 +1,75 @@
+repo: gerlero/foamlib
+url: https://github.com/gerlero/foamlib
+commit: 7d082beaead1883a0be73e83a19f2b388add3d03
+analyzed: 2026-12-12
+domains: [cfd, dev-tooling]
+relevance: partial
+summary: OpenFOAM 케이스·파일을 파이썬에서 다루는 라이브러리. 정규식+NumPy 기반 고속 필드 파서(ASCII·이진), asyncio 로 CPU 수만큼 케이스 동시 실행, Slurm 제출. CFD 를 학습 루프·파라미터 스윕에 연결할 때 쓰는 도구.
+speed_claims:
+  - quote: "Loading a volVectorField with one million cells"
+    source: README.md (benchmark/benchmark.png)
+    hardware: unknown
+    precision: unknown
+    scale: "100만 셀 volVectorField"
+    step_definition: "필드 파일 1개 읽기(internal+boundary)"
+    value: null
+    unit: s
+    normalized: null
+    caveats: ["수치는 그림에만 있고 텍스트로 발표되지 않음", "fluidfoam·Ofpp·PyFoam·fluidsimfoam 과 ASCII/이진 비교(benchmark/benchmark.py)"]
+techniques:
+  - id: regex-validated-bulk-numeric-parse
+    new: true
+    name: 정규식으로 숫자 블록만 검증한 뒤 np.fromstring/np.frombuffer 로 일괄 변환
+    category: data-pipeline
+    bottlenecks: [python-overhead, serialization]
+    evidence:
+      - path: src/foamlib/_files/_parsing/_parser.py
+        symbol: "_POSSIBLE_FLOAT, np.fromstring(data, sep=' '), _parse_binary_numeric_list (np.frombuffer)"
+    excerpt: |
+      _POSSIBLE_FLOAT = re.compile(rb"[0-9.\-+einfatyEINFATY]++", re.ASCII)
+      ...
+      ret = np.fromstring(data, sep=" ", dtype=self._dtype)
+      ...
+      ret = np.frombuffer(contents, dtype=dtype, count=items, offset=pos).copy()
+    pitfalls:
+      - "이진 정수 폭(int32/int64)을 모르면 후보 dtype 을 차례로 시도"
+    training_use: CFD/시뮬 출력을 학습 데이터로 읽을 때 토큰 단위 파싱 대신 바이트 블록을 NumPy 로 한 번에 변환하고, 가능하면 이진 형식으로 저장한다.
+  - id: binary-format-io
+    new: true
+    name: 필드를 이진(tobytes)으로 쓰기, 압축 선택
+    category: data-pipeline
+    bottlenecks: [serialization]
+    evidence:
+      - path: src/foamlib/_files/_encoding.py
+        symbol: "format_ == 'binary' → value.tobytes()"
+    pitfalls: []
+    training_use: 대량 시뮬 스냅숏은 ASCII 대신 이진으로 저장해 읽기/쓰기 비용을 줄인다.
+  - id: cpu-budget-async-case-runner
+    new: true
+    name: asyncio Condition 으로 CPU 예산 안에서 케이스 동시 실행
+    category: scheduling-batching
+    bottlenecks: [load-imbalance, wallclock-eval-cost]
+    evidence:
+      - path: src/foamlib/_cases/async_.py
+        symbol: "AsyncFoamCase.max_cpus, _cpus_cond, _cpus, run_all"
+    pitfalls:
+      - "병렬 분해(decomposePar) 케이스는 여러 CPU 를 예약 — 예약 수가 max_cpus 를 넘지 않게 대기"
+    training_use: 시뮬 기반 HPO·설계 스윕에서 케이스마다 필요한 코어 수를 예약해 머신을 꽉 채우되 과다 구독을 막는다.
+  - id: slurm-async-submission
+    new: true
+    name: 같은 비동기 API 로 Slurm 클러스터 제출
+    category: scheduling-batching
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: src/foamlib/_cases/slurm.py
+        symbol: AsyncSlurmFoamCase
+    pitfalls: []
+    training_use: 로컬과 클러스터 실행을 같은 코드로 바꿔 스윕 규모를 키운다.
+verification:
+  - kind: unit
+    path: tests
+    desc: "추정: pytest(파서·케이스)"
+benchmark_method:
+  - "benchmark/benchmark.py: timeit.repeat 로 100만 셀 필드 읽기를 ASCII/이진·압축 유무별로 경쟁 패키지와 비교"
+anti_patterns: []
+notes: []

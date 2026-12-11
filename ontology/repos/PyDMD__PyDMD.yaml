@@ -1,0 +1,79 @@
+repo: PyDMD/PyDMD
+url: https://github.com/PyDMD/PyDMD
+commit: 024464ff667e4b0226f9ecbe933bc67f3fe21e81
+analyzed: 2026-12-12
+domains: [reduced-order-model, system-identification]
+relevance: partial
+summary: 동적 모드 분해(DMD) 변형 모음(표준·압축·무작위·HODMD·BOP-DMD·DMDc·HAVOK 등). 데이터에서 선형 동역학 대리모델을 빠르게 뽑는다.
+speed_claims: []
+techniques:
+  - id: optimal-hard-threshold-rank
+    new: true
+    name: SVHT(Gavish–Donoho)로 SVD 랭크 자동 결정
+    category: convergence-control
+    bottlenecks: [algorithmic-complexity]
+    evidence:
+      - path: pydmd/utils.py
+        symbol: "_svht, _compute_rank"
+    excerpt: |
+      omega = 0.56 * beta**3 - 0.95 * beta**2 + 1.82 * beta + 1.43
+      tau = np.median(sigma_svd) * omega
+    pitfalls: []
+    training_use: 궤적 데이터로 선형 모델(코프만/DMD)을 만들 때 랭크를 잡음 문턱으로 자동 선택.
+  - id: randomized-svd-subspace-iteration
+    new: true
+    name: 무작위 QB 분해(RQB) + 거듭제곱 반복 / 무작위 압축 DMD
+    category: linear-algebra
+    bottlenecks: [algorithmic-complexity, memory-capacity]
+    evidence:
+      - path: pydmd/utils.py
+        symbol: "compute_rqb(power_iters, oversampling)"
+      - path: pydmd/rdmd.py
+        symbol: RDMD
+      - path: pydmd/cdmd.py
+        symbol: "CDMD(compression_matrix='uniform'|'sparse'|'normal'|'sample')"
+    pitfalls:
+      - "압축 DMD 는 압축된 X 로 연산자를 만들고 모드는 압축 안 된 Y 로 복원(compute_operator(compressedX, compressedY, nonCompressedY))"
+    training_use: 고차원 상태(영상·유동장) 시계열은 무작위 압축 후 DMD 로 저차 동역학을 뽑아 모델 기반 RL 사전 모델로 쓴다.
+  - id: tlsq-denoising
+    new: true
+    name: 전체 최소제곱(TLSQ) 투영으로 잡음 편향 제거
+    category: problem-structure
+    bottlenecks: [numerical-drift]
+    evidence:
+      - path: pydmd/utils.py
+        symbol: compute_tlsq
+    pitfalls: []
+    training_use: 잡음 많은 센서 궤적으로 시스템 식별할 때 X·Y 를 공통 부분공간에 투영해 고유값 편향을 줄인다.
+  - id: bagging-warm-start-parallel
+    new: true
+    name: BOP-DMD 부트스트랩 시도를 초기 해로 warm start, Dask 로 병렬
+    category: warm-start-continuation
+    bottlenecks: [iteration-count, wallclock-eval-cost]
+    evidence:
+      - path: pydmd/bopdmd.py
+        symbol: "BOPDMDOperator.compute_operator (e_0 초기 optdmd 해, parallel_bagging, Dask Delayed)"
+      - path: pydmd/bopdmd.py
+        symbol: _variable_projection
+    pitfalls:
+      - "수렴 못한 시도는 remove_bad_bags 로 제외, 연속 실패 경고"
+      - "parallel_bagging=True 면 실패 시도 재시도 안 함"
+    training_use: 같은 문제의 여러 부트스트랩/시드 풀이는 먼저 전체 데이터 해를 구해 초기값으로 주고 독립 시도를 병렬화한다.
+  - id: variable-projection-lm
+    new: true
+    name: 변수 투영(VarPro) + Levenberg–Marquardt 로 지수 피팅
+    category: gradient-based
+    bottlenecks: [iteration-count, ill-conditioning]
+    evidence:
+      - path: pydmd/bopdmd.py
+        symbol: "_variable_projection (init_lambda, lamup, maxiter=30, tol=1e-6, eps_stall)"
+    pitfalls:
+      - "lambda 가 클수록 경사하강에 가까워짐. 정체(eps_stall) 감지로 조기 종료"
+    training_use: 선형 계수와 비선형 파라미터가 섞인 시스템 식별은 선형 부분을 닫힌 꼴로 제거하고 비선형 부분만 최적화한다.
+verification:
+  - kind: unit
+    path: tests
+    desc: "추정: pytest 로 변형별 재구성 오차 검사"
+benchmark_method: []
+anti_patterns: []
+notes: []

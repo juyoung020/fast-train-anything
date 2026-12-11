@@ -1,0 +1,81 @@
+repo: Farama-Foundation/Gymnasium
+url: https://github.com/Farama-Foundation/Gymnasium
+commit: 87e6a07ddda432501f58c50c830cd0c6bb68f19b
+analyzed: 2026-12-12
+domains: [rl-env]
+relevance: core
+summary: 단일 에이전트 RL 표준 API 와 참조 환경. Sync/AsyncVectorEnv(공유메모리 관측, 자동 리셋 모드 3종), 함수형 JAX 환경(vmap 벡터화), 배열 프레임워크 변환 래퍼를 제공. 학습 루프의 환경 인터페이스 사실상 표준.
+speed_claims: []
+techniques:
+  - id: async-subprocess-vecenv-shared-memory
+    new: true
+    name: AsyncVectorEnv - 워커가 관측을 공유메모리 버퍼에 직접 기록
+    category: env-vectorization
+    bottlenecks: [serialization, python-overhead]
+    evidence:
+      - path: gymnasium/vector/async_vector_env.py
+        symbol: AsyncVectorEnv.__init__
+      - path: gymnasium/vector/utils/shared_memory.py
+        symbol: "create_shared_memory / write_to_shared_memory"
+    excerpt: |
+      if self.shared_memory:
+          _obs_buffer = create_shared_memory(self.single_observation_space, n=self.num_envs, ctx=ctx)
+          self.observations = read_from_shared_memory(self.single_observation_space, _obs_buffer, n=self.num_envs)
+    effect: null
+    pitfalls:
+      - "copy=False 면 반환 관측이 다음 step 에서 덮어써짐"
+      - "커스텀 공간은 공유메모리 미지원 - shared_memory=False(느림)로 폴백"
+    training_use: CPU 환경 다중 프로세스에서 관측을 파이프 직렬화 대신 공유메모리로 받는다.
+  - id: autoreset-mode-contract
+    new: true
+    name: 자동 리셋 시점 계약(NEXT_STEP / SAME_STEP / DISABLED) 명시
+    category: training-loop
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: gymnasium/vector/vector_env.py
+        symbol: AutoresetMode
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "NEXT_STEP 기본: 종료 다음 step 호출이 리셋 스텝이라 그 전이를 버퍼에서 제외해야 함 - 학습 루프가 모드를 모르면 잘못된 전이 학습"
+    training_use: 벡터 환경과 학습 루프가 같은 자동 리셋 의미를 쓰도록 모드를 확인·고정한다(GAE 경계 오류 방지).
+  - id: vmap-batching
+    new: false
+    name: 함수형 환경(FuncEnv)의 transition·reward·observation 을 jax.vmap 으로 벡터화
+    category: vectorization
+    bottlenecks: [python-overhead]
+    evidence:
+      - path: gymnasium/envs/functional_jax_env.py
+        symbol: "FunctionalJaxVectorEnv.__init__ (self.func_env.transform(jax.vmap))"
+      - path: gymnasium/envs/phys2d/cartpole.py
+        symbol: CartPoleFunctional
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "스텝 자체는 파이썬에서 함수 호출 - 학습 루프 전체 jit 가 아니면 호스트 왕복 남음"
+    training_use: 순수 함수형 상태 전이로 쓰면 vmap·jit·scan 으로 롤아웃 전체를 컴파일할 수 있다.
+  - id: zero-copy-framework-interop
+    new: true
+    name: JAX↔Torch↔NumPy 배열 변환 래퍼(DLPack 경유)
+    category: data-pipeline
+    bottlenecks: [pcie-transfer, memory-roundtrip]
+    evidence:
+      - path: gymnasium/wrappers/vector/jax_to_torch.py
+        symbol: JaxToTorch
+      - path: gymnasium/wrappers/vector/array_conversion.py
+        symbol: ArrayConversion
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "추정: 장치가 다르면 복사 발생 - 같은 장치 유지 필요"
+    training_use: JAX 시뮬 + PyTorch 학습 조합에서 관측을 같은 GPU 에 둔 채 넘긴다.
+verification:
+  - kind: unit
+    path: tests
+    desc: 환경 검사기(env_checker)·벡터 환경·래퍼 pytest, 자동 리셋 모드별 동작 시험
+benchmark_method: []
+anti_patterns:
+  - desc: FunctionalJaxVectorEnv.step 이 jit 밖에서 jnp.any(prev_done) 로 분기하고 jnp.where 로 가변 길이 인덱스 생성 - 매 스텝 호스트 동기화, 리셋 개수마다 다른 형상
+    evidence: gymnasium/envs/functional_jax_env.py
+notes:
+  - 추정 - 위 반면교사는 initial 이 jit 된 경우 리셋 개수별 재컴파일도 유발할 수 있다. 완전 GPU 상주는 where 마스크 리셋이 맞다

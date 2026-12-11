@@ -1,0 +1,85 @@
+repo: pytorch/kineto
+url: https://github.com/pytorch/kineto
+commit: ae1f4eb2db483b0e31952566d6b834f339501dcf
+analyzed: 2026-12-12
+domains: [profiling, ml-framework, gpu-programming]
+relevance: core
+summary: PyTorch 프로파일러의 GPU 타임라인 수집 라이브러리(libkineto). CUPTI 활동 API에 4MB 비동기 버퍼를 주고 CPU 연산자와 GPU 커널을 correlation id로 이어 Chrome 트레이스로 낸다. 2026-09-24부터 개발 동결, PyTorch 본체로 이전 중(코드는 여전히 기준 구현).
+speed_claims: []
+techniques:
+  - id: async-activity-buffer-tracing
+    new: true
+    name: CUPTI 활동 레코드를 고정 크기 비동기 버퍼로 받아 계측 오버헤드 최소화
+    category: diagnose
+    bottlenecks: [measurement-error, host-sync]
+    evidence:
+      - path: libkineto/src/CuptiActivityApi.cpp
+        symbol: CuptiActivityApi::bufferRequested, bufferCompleted, kBufSize
+    excerpt: |
+      // 4MB: 작은 memcpy가 많은 망에서 버퍼를 계속 만들지 않게. CUPTI 권장 1~10MB
+      constexpr size_t kBufSize(4 * 1024 * 1024);
+      if (allocatedGpuTraceBuffers_.size() >= maxGpuBufferCount_) { ... terminating tracing }
+      CUPTI_CALL(cuptiActivityEnable(CUPTI_ACTIVITY_KIND_CONCURRENT_KERNEL));
+    effect: null
+    pitfalls:
+      - 최대 버퍼(기본 128MB)를 넘으면 수집을 멈춤 — 긴 창을 잡으면 뒤가 잘림
+      - CUPTI_ACTIVITY_KIND_KERNEL(비동시)은 커널을 직렬화해 타이밍을 바꾸므로 CONCURRENT_KERNEL을 씀
+      - bufferCompleted 콜백이 같은 뮤텍스를 잡으므로 flush 중에 락을 쥐면 교착
+    training_use: 자체 계측기를 만들 때도 이벤트를 링 버퍼에 쌓고 스텝 밖에서 비우는 구조로 관측 영향 최소화
+  - id: profiler-warmup-active-window
+    new: true
+    name: 워밍업 구간(시간·이터) 뒤 짧은 활성 창만 기록, 시작 이터 반올림으로 랭크 정렬
+    category: measurement
+    bottlenecks: [measurement-error, memory-capacity]
+    evidence:
+      - path: libkineto/src/Config.cpp
+        symbol: kDefaultActivitiesWarmupDurationSecs, kActivitiesWarmupIterationsKey, kProfileStartIterationRoundUpKey
+      - path: libkineto/src/GenericActivityProfiler.cpp
+        symbol: "profileWarmupDuration_ (insufficient time for warmup)"
+    excerpt: |
+      constexpr milliseconds kDefaultActivitiesProfileDurationMSecs(500);
+      constexpr int64_t kDefaultActivitiesMaxGpuBufferSize(128 * 1024 * 1024);
+      constexpr seconds kDefaultActivitiesWarmupDurationSecs(5);
+    effect: null
+    pitfalls:
+      - 워밍업 시간이 부족하면 추적을 아예 시작하지 않음(로그로만 알림)
+    training_use: 학습 첫 이터(컴파일·캐시 할당)를 빼고 정상 상태 몇 스텝만 기록, 다중 랭크는 같은 이터 경계에서 시작
+  - id: on-demand-trace-trigger
+    new: true
+    name: 실행 중 작업에 설정 파일·데몬으로 추적을 원격 촉발
+    category: diagnose
+    bottlenecks: [developer-time]
+    evidence:
+      - path: libkineto/src/Config.cpp
+        symbol: kDefaultOnDemandConfigUpdateIntervalSecs
+      - path: libkineto/src/ConfigLoader.cpp
+        symbol: ConfigLoader
+    effect: null
+    pitfalls:
+      - 기본 5초 주기 폴링이라 즉시 시작이 아님
+    training_use: 몇 시간 도는 RL 학습을 재시작하지 않고 문제가 보이는 시점에 트레이스만 잡는다
+  - id: cpu-gpu-correlation-linking
+    new: true
+    name: CPU 런치와 GPU 실행을 correlation id·외부 correlation으로 이어 연산자별 GPU 시간 귀속
+    category: diagnose
+    bottlenecks: [launch-overhead]
+    evidence:
+      - path: libkineto/src/GenericActivityProfiler.cpp
+        symbol: "clientActivityTraceMap_, streamSpanMap_, correlatedCudaActivities_"
+      - path: libkineto/src/CuptiActivityApi.cpp
+        symbol: pushCorrelationID (CUPTI_ACTIVITY_KIND_EXTERNAL_CORRELATION)
+    effect: null
+    pitfalls:
+      - GPU 이벤트 시각이 깨져 들어오는 경우가 있어 CPU 런치보다 이른 GPU 시작은 걸러냄
+      - 캡처 창 밖 이벤트(out_of_range)는 버림
+    training_use: "모듈 이름(record_function)으로 감싸면 '보상 계산이 GPU에서 몇 ms'를 바로 읽음"
+verification:
+  - kind: unit
+    path: libkineto/test/
+    desc: 설정 파서·활동 처리 단위 테스트(모의 CUPTI 레코드)
+benchmark_method: []
+anti_patterns:
+  - desc: 프로파일 창을 길게 잡아 128MB 버퍼 초과로 뒤가 조용히 잘림
+    evidence: libkineto/src/CuptiActivityApi.cpp
+notes:
+  - "저장소는 2026-09-24 동결, 이후 변경은 PyTorch 본체로(README)"

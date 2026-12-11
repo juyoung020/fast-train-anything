@@ -1,0 +1,91 @@
+repo: YudoTLE/openballistics
+url: https://github.com/YudoTLE/openballistics
+commit: c317f62a964316e65a9bb1302e6a823d564c3cd5
+analyzed: 2026-12-12
+domains: [flight-dynamics, ode-dae, gnc-autopilot, trajectory-optimization]
+relevance: partial
+summary: 헤더 전용 C++17 탄도(점질량·수정 점질량, STANAG 4355) 궤적·사격 해 계산기 + pybind11. Dormand–Prince RK45(FSAL·조밀 출력), 조밀 출력 위에서 Brent 최소화, 진공 해석해 초기값 + Levenberg–Marquardt 방향 풀이, 청크 지연 평가 삼선형 바람장, YAML 사양에서 API·바인딩 코드 생성.
+speed_claims: []
+techniques:
+  - id: embedded-rk-fsal-dense
+    new: true
+    name: Dormand–Prince 임베디드 오차 + FSAL + 조밀 출력
+    category: convergence-control
+    bottlenecks: [iteration-count, wallclock-eval-cost]
+    evidence:
+      - path: core/include/openballistics/integrators/rk45.hpp
+        symbol: rk45::do_step / next_dt / integrate_basic / integrate_dense
+    excerpt: |
+      if (err <= 1.0) { t += dt; std::swap(x, xnew); std::swap(k1, k7); k1_valid = true; }  // FSAL
+      dt = next_dt(dt, err, dtmax);   // clamp(0.9*err^-0.2, 0.1, 5.0)
+    effect: null
+    pitfalls:
+      - 개체별 dt 가변이라 GPU 배치에는 맞지 않음 — 단일 궤적·CPU 용
+    training_use: 사건 시각·최근접점을 찾을 때 고정 작은 dt 대신 임베디드 오차 제어 + 조밀 출력으로 우변 평가 수를 줄인다.
+  - id: dense-output-root-search
+    new: true
+    name: 재적분 없이 조밀 출력 보간 위에서 1차원 최소화(Brent)
+    category: algo-selection
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: core/include/openballistics/ballistics.hpp
+        symbol: optimize_time_of_flight_impl (integrate_dense 콜백 안 brent_find_minima(interpolate(z,t)))
+      - path: core/include/openballistics/math/minimizer.hpp
+        symbol: brent_find_minima
+    effect: null
+    pitfalls:
+      - 스텝 구간마다 미스 거리 증감으로 극소 구간을 고르므로 한 스텝 안 다중 극소는 놓칠 수 있음(추정)
+    training_use: 보상·종료 판정의 최근접 시각(CPA)을 스텝 경계가 아니라 스텝 내부 보간으로 정확히 구한다.
+  - id: analytic-initial-guess
+    new: true
+    name: 진공(무항력) 해석해로 초기값 → LM 소수 반복
+    category: warm-start-continuation
+    bottlenecks: [iteration-count]
+    evidence:
+      - path: core/include/openballistics/ballistics.hpp
+        symbol: optimize_launch_direction_impl (vacuum_displacement, Eigen::LevenbergMarquardt<NumericalDiff>)
+    excerpt: |
+      const vector3 vacuum_displacement = target - launch_position
+          - platform_velocity * time_of_flight
+          - 0.5 * environment.gravity(launch_position) * time_of_flight * time_of_flight;
+      const angles initial_guess = angles::from_direction(vacuum_displacement);
+      lm.setFactor(pi * 0.1); lm.setMaxfev(max_iterations);
+    effect: null
+    pitfalls:
+      - NumericalDiff(1e-7) 라 반복마다 궤적 적분 3회 이상(변수 2개 + 기준)
+    training_use: 사격·요격 해를 보상이나 전문가 정책에 쓸 때 해석 근사로 시작하면 반복이 크게 준다.
+  - id: lazy-chunked-field-cache
+    new: true
+    name: 3D 장을 청크 단위로 처음 조회될 때만 계산·캐시(비트셋)
+    category: memory-layout
+    bottlenecks: [wallclock-eval-cost, memory-capacity]
+    evidence:
+      - path: core/include/openballistics/interpolators/lazy_trilinear.hpp
+        symbol: lazy_trilinear<Value, ChunkBits=4>::evaluate / get_or_create_chunk (std::bitset evaluated)
+    effect: null
+    pitfalls:
+      - unordered_map 청크 조회·생성이 evaluate 안에 있어 const 메서드에서 mutable 상태 — 스레드 안전 아님(추정)
+    training_use: 비싼 바람장·지형 함수를 궤적이 지나는 곳만 격자화해 캐시하면 전역 테이블 사전계산 없이 보간 속도를 얻는다.
+  - id: codegen-from-model
+    new: false
+    name: YAML 사양(모델·적분기·발사체)에서 C++ API·파이썬 바인딩 생성
+    category: codegen
+    bottlenecks: [developer-time]
+    evidence:
+      - path: codegen/__main__.py
+        symbol: main
+      - path: codegen/specs/integrators/rk45.yml
+        symbol: rk45 사양
+    effect: null
+    pitfalls: []
+    training_use: 모델·적분기 조합이 많을 때 사양에서 템플릿 인스턴스와 바인딩을 생성해 손 코드 중복을 없앤다.
+verification:
+  - kind: other
+    path: .github/workflows/build.yml
+    desc: CI 빌드만 확인, 수치 테스트 디렉터리 없음
+benchmark_method: []
+anti_patterns:
+  - desc: '"high-performance" 를 내세우지만 벤치마크·테스트가 저장소에 없음'
+    evidence: README.md
+notes:
+  - Brent 최소화 구현은 Boost brent_find_minima 와 같은 구조(헤더 전용 재구현).

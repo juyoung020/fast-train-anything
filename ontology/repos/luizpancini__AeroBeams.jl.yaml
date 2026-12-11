@@ -1,0 +1,87 @@
+repo: luizpancini/AeroBeams.jl
+url: https://github.com/luizpancini/AeroBeams.jl
+commit: 285efa818b70a610ab5d2fcfbece14340ec4bb72
+analyzed: 2026-12-12
+domains: [fem-structures, aerodynamics, multiphysics, aircraft-design]
+relevance: partial
+summary: 기하 정확 보 이론 + 동적 실속 공력으로 공탄성 문제(정적·동적·트림·고유값)를 푸는 Julia 패키지. 희소 야코비안 패턴 사전 구성, 기호 분석 재사용 LU, 수렴률 기반 야코비안 갱신 생략(Newton chord), 하중 계수 연속법 + 실패 시 스텝 반감으로 비선형 풀이를 빠르게 한다.
+speed_claims: []
+techniques:
+  - id: sparsity-pattern-precompute
+    new: true
+    name: 요소 연결로 야코비안·관성 희소 패턴을 미리 만들어 재사용
+    category: sparsity
+    bottlenecks: [algorithmic-complexity, memory-capacity]
+    evidence:
+      - path: src/Problem.jl
+        symbol: initialize_jacobian_sparsity_pattern / initialize_inertia_sparsity_pattern
+    effect: null
+    pitfalls: []
+    training_use: 암시적 적분 스텝의 야코비안 구조가 고정이면 희소 패턴을 한 번 만들고 값만 채운다
+  - id: lu-symbolic-reuse
+    new: true
+    name: 희소 LU의 기호 분석을 재사용(lu! reuse_symbolic=true), 구조가 바뀌면 처음부터 재분해
+    category: linear-algebra
+    bottlenecks: [algorithmic-complexity]
+    evidence:
+      - path: src/SystemSolver.jl
+        symbol: factorize_jacobian!
+    excerpt: |
+      lu!(luCache, J; check=check, reuse_symbolic=true)
+      catch e
+          e isa ArgumentError || rethrow()
+          # Symbolic analysis failed (jacobian structure changed), recompute LU factorization from scratch
+          luCache = lu(J; check=check)
+    effect: null
+    pitfalls:
+      - 희소 구조가 바뀌면 ArgumentError → 전체 재분해로 대체해야 한다
+    training_use: 시뮬 스텝마다 같은 구조의 희소 시스템을 풀면 기호 분해(순서화)를 캐시해 수치 분해만 반복한다
+  - id: jacobian-update-skipping
+    new: true
+    name: 수렴률(이전/현재 잔차)이 임계 이상이면 구조·공력 야코비안 갱신을 따로 생략하는 Newton chord
+    category: convergence-control
+    bottlenecks: [wallclock-eval-cost, iteration-count]
+    evidence:
+      - path: src/SystemSolver.jl
+        symbol: "skipJacobianUpdate / skipAeroJacobianUpdate (minConvRateJacUpdate)"
+    excerpt: |
+      s.convRate = s.ϵ_abs_previous / s.ϵ_abs
+      if method == :NewtonChord && s.iter > 1
+          s.skipJacobianUpdate = s.convRate > minConvRateJacUpdate
+          s.skipAeroJacobianUpdate = s.convRate > minConvRateAeroJacUpdate
+    effect: null
+    pitfalls:
+      - 수렴이 느려지면 다시 갱신하도록 임계값(>1) 설계 필요
+    training_use: 스텝 안 뉴턴 풀이에서 비싼 야코비안(특히 공력 미분)을 수렴이 잘 될 때 재사용해 스텝 비용을 줄인다
+  - id: load-continuation-step-halving
+    new: true
+    name: 하중 계수 σ를 0→1로 올리는 연속법, 수렴 실패 시 스텝 반감·이전 상태 복원, 최소 스텝에서 정지
+    category: warm-start-continuation
+    bottlenecks: [iteration-count, correctness-risk]
+    evidence:
+      - path: src/SystemSolver.jl
+        symbol: "lss.σStep = clamp(lss.σStep/2, minLoadFacStep, ...)"
+    effect: null
+    pitfalls:
+      - 최소 스텝에 닿으면 "Load stepping algorithm stuck" 으로 중단
+    training_use: 강한 비선형 초기조건(큰 변형·트림)을 풀 때 이전 수렴해를 초기값으로 하중을 단계적으로 올린다
+  - id: partial-convergence-acceptance
+    new: true
+    name: 최대 반복에서 잔차 대부분이 공력 상태에 있으면 부분 수렴으로 인정하고 진행(선택)
+    category: convergence-control
+    bottlenecks: [tail-latency]
+    evidence:
+      - path: src/SystemSolver.jl
+        symbol: allowAdvanceThroughUnconvergedAeroStates (aeroResErrorRatio)
+    effect: null
+    pitfalls:
+      - 정확도를 희생하는 옵션이라 결과 검증 필요
+    training_use: 시뮬 스텝이 드물게 수렴 못 할 때 전체 실패 대신 오차가 덜 중요한 하위 상태만 남기고 진행해 꼬리 지연을 끊는다
+verification:
+  - kind: reference-parity
+    path: src/SystemSolver.jl
+    desc: checkJac 옵션으로 compare_jacobians — 해석 야코비안과 유한차분(FiniteDifferences) 대조
+benchmark_method: []
+anti_patterns: []
+notes:
+  - StaticArrays·@inbounds·@views가 Element.jl에 다수(146회) 사용

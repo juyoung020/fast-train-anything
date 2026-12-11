@@ -1,0 +1,73 @@
+repo: lucidrains/lion-pytorch
+url: https://github.com/lucidrains/lion-pytorch
+commit: e9fbcfa59d126097433838e255e1468b55567658
+analyzed: 2026-12-12
+domains: [dl-optimizer]
+relevance: core
+summary: Google Brain이 프로그램 탐색으로 찾은 Lion(부호 모멘텀) 옵티마이저의 PyTorch 판. 상태가 모멘텀 1개(Adam의 절반)이고, 한 번의 메모리 왕복으로 끝나는 Triton 융합 커널과 foreach 판, 기울기와 부호가 어긋난 성분을 줄이는 Cautious 변종을 제공.
+speed_claims: []
+techniques:
+  - id: sign-momentum-update
+    new: true
+    name: 업데이트를 부호(sign)로 — 모든 성분 같은 크기, 옵티마이저 상태는 모멘텀 1개
+    category: optimizer-design
+    bottlenecks: [optimizer-state-memory, memory-bandwidth]
+    evidence:
+      - path: lion_pytorch/foreach.py
+        symbol: Lion.step
+    excerpt: |
+      updates = [t.clone() for t in exp_avgs]
+      torch._foreach_lerp_(updates, grads, 1. - beta1)
+      torch._foreach_sign_(updates)
+      torch._foreach_add_(params, updates, alpha = -lr)
+      torch._foreach_lerp_(exp_avgs, grads, 1. - beta2)
+    effect: null
+    pitfalls:
+      - "README: lr 은 AdamW 의 3~10배 작게, decoupled wd 는 3~10배 크게(유효 감쇠 lr·λ 유지). 스케줄 시작·정점·끝 값을 같은 비율로 바꿔야 함"
+      - "README 경험담: 큰 배치(64 이상)에서만 추천, RL·특이 구조에서는 부정적 결과 보고"
+      - "불안정하면 β1=0.95, β2=0.98"
+    training_use: Adam 대비 옵티마이저 상태 메모리 절반·업데이트 대역폭 감소. 큰 배치 언어/비전 사전학습에서.
+  - id: single-pass-fused-optimizer-kernel
+    new: true
+    name: 파라미터·기울기·모멘텀을 한 번 읽고 한 번 쓰는 원소별 Triton 융합 업데이트
+    category: kernel-fusion
+    bottlenecks: [memory-bandwidth, launch-overhead]
+    evidence:
+      - path: lion_pytorch/triton.py
+        symbol: update_fn_kernel
+    excerpt: |
+      p = p * (1 - lr * wd)
+      diff = exp_avg - grad
+      update = diff * beta1 + grad
+      can_update = update != 0
+      update_sign = tl.where(update > 0, -lr, lr)
+      p = p + update_sign * can_update
+      exp_avg = diff * beta2 + grad
+    effect: null
+    pitfalls:
+      - "autotune 이 같은 커널을 여러 번 실행하므로 제자리 갱신 텐서는 restore_value=['p_ptr','exp_avg_ptr'] 로 복원해야 함 — 빠뜨리면 튜닝 중 파라미터가 여러 번 갱신됨"
+      - "diff=exp_avg−grad 를 공유해 lerp 두 번을 FMA 2개로(update=β1·diff+grad, exp_avg=β2·diff+grad)"
+      - "텐서마다 커널 1회 — 작은 텐서가 많으면 launch 오버헤드, 이 경우 foreach 판이 나을 수 있음"
+    training_use: 대역폭 한계인 원소별 옵티마이저는 읽기·쓰기 바이트 수가 곧 시간 — 연산을 한 커널로 묶어 HBM 왕복을 1회로.
+  - id: cautious-update-mask
+    new: true
+    name: 업데이트와 기울기 부호가 다른 성분은 축소(Cautious), weight decay 도 같은 부호일 때만
+    category: optimizer-design
+    bottlenecks: [sample-efficiency]
+    evidence:
+      - path: lion_pytorch/cautious_lion.py
+        symbol: CautiousLion.step
+    excerpt: |
+      align_mask = (update * grad) > 0
+      scale = torch.where(align_mask, torch.ones_like(grad), cautious_factor)
+      wd_mask = (update * p > 0).float() if cautious_wd else 1.
+    effect: null
+    pitfalls: []
+    training_use: 모멘텀이 현재 기울기와 반대로 미는 성분을 줄여 진동을 줄인다(어떤 모멘텀 옵티마이저에도 덧붙일 수 있음).
+verification: []
+benchmark_method: []
+anti_patterns:
+  - desc: "README 업데이트 기록 — lr 을 AdamW 와 같게 두면 훨씬 나쁨, 논문의 10배 축소 규칙은 최악 — 규칙만 믿지 말고 튜닝"
+    evidence: README.md
+notes:
+  - "원본은 google/automl lion 코드를 거의 그대로 옮김"

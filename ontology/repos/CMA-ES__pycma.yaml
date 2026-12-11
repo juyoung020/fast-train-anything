@@ -2,7 +2,7 @@ repo: CMA-ES/pycma
 url: https://github.com/CMA-ES/pycma
 commit: 55da5265bf4ebb381a686619aa2cc58d65f08c52
 analyzed: 2026-12-12
-domains: [black-box-optimization, math-optimization, hyperparameter-optimization]
+domains: [black-box-optimization, math-optimization]
 relevance: core
 summary: 순수 파이썬/NumPy CMA-ES 참조 구현. 지연 고유분해, 대각·저랭크 공분산, 재시작(IPOP/BIPOP), 대리모델(lq-CMA), 병렬 평가로 블랙박스 최적화를 빠르게 한다.
 speed_claims: []

@@ -1,0 +1,72 @@
+repo: SciML/FiniteVolumeMethod1D.jl
+url: https://github.com/SciML/FiniteVolumeMethod1D.jl
+commit: a6e46229a6f9263e4bb2fe26836c2d5106d45ec3
+analyzed: 2026-12-12
+domains: [pde, ode-dae]
+relevance: partial
+summary: 1D 반응-확산 방정식을 유한체적법으로 ODE 계로 바꿔 푸는 작은 Julia 패키지(3중대각 희소 패턴, PrecompileTools 워크로드).
+speed_claims: []
+techniques:
+  - id: sparsity-pattern-from-mesh
+    new: false
+    name: 3중대각 Jacobian 패턴을 nnz 개수로 사전 할당해 jac_prototype 으로
+    category: linear-algebra
+    bottlenecks: [algorithmic-complexity]
+    evidence:
+      - path: src/equations.jl
+        symbol: jacobian_sparsity
+      - path: src/solve.jl
+        symbol: SciMLBase.ODEProblem
+    excerpt: |
+      num_nnz = 3(length(pts) - 2) + 4 # 3 neighbours for each interior node, 2 from each boundary node
+      f = ODEFunction{true, S}(pde_odes!; jac_prototype = jac_prototype)
+    effect: null
+    pitfalls: []
+    training_use: "1D 사슬 구조(케이블·관로) 시뮬은 3중대각 패턴을 넘겨 암시적 솔버가 O(n) 풀이를 쓰게 한다."
+  - id: precompile-workload
+    new: true
+    name: PrecompileTools 로 대표 워크로드를 미리 컴파일해 첫 호출 지연(TTFX) 감소
+    category: jit-compilation
+    bottlenecks: [recompilation]
+    evidence:
+      - path: src/precompilation.jl
+        symbol: "@setup_workload / @compile_workload"
+    excerpt: |
+      @compile_workload begin
+          geom = FVMGeometry(mesh_points)
+          bc_dir = BoundaryConditions(lhs = lhs_dir, rhs = rhs_dir)
+          prob = FVMProblem(mesh_points, lhs_dir, rhs_dir; ...)
+    effect: null
+    pitfalls: ["사용자 클로저 타입은 매번 달라 해당 부분은 여전히 첫 호출에 컴파일"]
+    training_use: "JIT 언어(Julia·JAX)로 쓴 환경은 대표 입력으로 미리 컴파일/캐시해 학습 시작 지연을 줄인다."
+  - id: fixed-capacity-buffers
+    new: false
+    name: in-place 우변 pde_odes!(dudt,u,p,t) + @inbounds 내부 루프
+    category: memory-layout
+    bottlenecks: [memory-roundtrip]
+    evidence:
+      - path: src/equations.jl
+        symbol: pde_odes!
+    excerpt: |
+      @inbounds for i in (firstindex(dudt) + 1):(lastindex(dudt) - 1)
+          ...
+          dudt[i] = inv(Vᵢ) * (D̄ᵢᵢ₊₁ * ((u[i + 1] - u[i]) / hᵢ) - D̄ᵢ₋₁ᵢ * ((u[i] - u[i - 1]) / hᵢ₋₁)) + Rᵢ
+    effect: null
+    pitfalls: ["확산계수 D 를 노드마다 3번(이웃이 중복) 평가 — 면 기준 루프로 바꾸면 1/3(추정)"]
+    training_use: "스텝 함수는 출력 버퍼에 in-place 로 쓰고 경계 검사 제거."
+verification:
+  - kind: reference-parity
+    path: test/heat.jl
+    desc: "열방정식 등 해석해·기준 해와 비교(heat, porous_medium, robin_diffusion, fisher)"
+  - kind: other
+    path: test/qa/qa.jl
+    desc: "Aqua 품질 검사"
+benchmark_method:
+  - "benchmark/benchmarks.jl + AirspeedVelocity PR 워크플로"
+anti_patterns:
+  - desc: "면 플럭스 대신 노드 루프라 D(u,x,t,p) 를 노드당 3회 중복 평가(추정: 비싼 D 일 때 낭비)"
+    evidence: src/equations.jl
+  - desc: "update_rhs! 가 오른쪽 Dirichlet 값을 rhs(u[begin], t) 로 계산 — u[end] 여야 할 것으로 보임(추정: u 의존 Dirichlet 이면 버그)"
+    evidence: src/solve.jl
+notes:
+  - "속도 수치 발표 없음."

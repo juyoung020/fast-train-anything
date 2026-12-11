@@ -1,0 +1,152 @@
+repo: sail-sg/envpool
+url: https://github.com/sail-sg/envpool
+commit: 078521c4500ba85ea0c46e85e4e0eab6a803823e
+analyzed: 2026-12-12
+domains: [rl-env, rl-system, cpu-simd]
+relevance: core
+summary: C++ 스레드풀 기반 배치 환경 풀(Atari·MuJoCo·Procgen 등). 락프리 행동 큐와 사전 할당 상태 버퍼에 워커가 직접 써 넣고, 비동기 모드에서는 먼저 끝난 batch_size 개만 돌려준다. XLA 커스텀 콜로 jax.jit 루프 안에서도 호출된다.
+speed_claims:
+  - quote: "EnvPool achieves 1 Million frames per second with Atari and 3 Million frames per second with MuJoCo on 256 CPU cores, which is 14.9x / 19.6x of the `gym.vector_env` baseline"
+    source: README.md
+    hardware: DGX-A100 (256 CPU cores)
+    precision: unknown
+    scale: "Atari, numa+async"
+    step_definition: "Atari 프레임(frameskip 포함 raw frame)"
+    value: 1069922
+    unit: frames/s
+    normalized: null
+    caveats: ["README 표는 historical 벤치(ALE)", "에이전트 추론 없는 순수 환경 처리량"]
+  - quote: "On a typical PC setup with 12 CPU cores, EnvPool's throughput is 3.1x / 2.9x of `gym.vector_env`."
+    source: README.md
+    hardware: Laptop 12 cores
+    precision: unknown
+    scale: "Atari async 49,439 FPS"
+    step_definition: "Atari raw frame"
+    value: 3.1
+    unit: x-vs-gym-vector-env
+    normalized: null
+    caveats: []
+techniques:
+  - id: async-partial-batch-recv
+    new: true
+    name: num_envs 중 먼저 끝난 batch_size 개만 모아 반환(비동기 배치)
+    category: env-vectorization
+    bottlenecks: [straggler, tail-latency, load-imbalance]
+    evidence:
+      - path: envpool/core/async_envpool.h
+        symbol: AsyncEnvPool::Recv / is_sync_ (batch_ == num_envs_)
+      - path: envpool/core/state_buffer_queue.h
+        symbol: StateBufferQueue::Allocate (pos / batch_) % queue_size_
+    excerpt: |
+      is_sync_(batch_ == num_envs_ && ...)
+      std::size_t pos = alloc_count_.fetch_add(1);
+      std::size_t offset = (pos / batch_) % queue_size_;
+      return queue_[offset]->Allocate(num_players, order);
+    effect: {claim: "Atari 256코어 async 891,286 FPS vs sync 427,851 FPS", source: README.md, conditions: "DGX-A100 256 cores, historical ALE 벤치"}
+    pitfalls:
+      - 반환된 env_id 순서가 매번 달라 버퍼에 env_id 로 다시 정렬해야 함
+      - 에피소드 길이 차이가 큰 환경에서만 이득이 큼
+    training_use: num_envs=2×batch_size 로 두고 정책 추론 중에도 나머지 절반이 스텝하도록 겹쳐 CPU 환경 대기 시간을 숨긴다
+  - id: lockfree-action-state-queues
+    new: true
+    name: 원자 포인터 링 버퍼 + 경량 세마포어 행동 큐, 슬롯 원자 오프셋 상태 버퍼
+    category: cpu-parallel
+    bottlenecks: [host-sync, python-overhead]
+    evidence:
+      - path: envpool/core/action_buffer_queue.h
+        symbol: ActionBufferQueue::EnqueueBulk / Dequeue
+      - path: envpool/core/state_buffer.h
+        symbol: StateBuffer::Allocate (offsets_.fetch_add(num_players<<32|1))
+    excerpt: |
+      uint64_t pos = alloc_ptr_.fetch_add(action.size());
+      for (i...) queue_[(pos + i) % queue_size_] = action[i];
+      sem_.signal(action.size());
+      uint64_t increment = static_cast<uint64_t>(num_players) << 32 | 1;
+      uint64_t offsets = offsets_.fetch_add(increment);
+    effect: null
+    pitfalls:
+      - 큐 크기 num_envs*2 고정; 한 env 에 행동 두 번 넣으면 pending_ 검사로 막음
+      - 플레이어 오프셋과 공유 오프셋을 64비트 하나에 묶어 한 번의 fetch_add 로 갱신(상위 32비트=player)
+    training_use: 파이썬 GIL·프로세스 간 직렬화 없이 워커 스레드가 행동을 꺼내고 결과를 쓰도록 하는 CPU 환경 서버의 핵심 구조
+  - id: write-into-batch-slot
+    new: true
+    name: 워커가 최종 배치 배열의 자기 슬롯에 직접 기록(모으기 복사 없음)
+    category: memory-layout
+    bottlenecks: [memory-roundtrip, serialization]
+    evidence:
+      - path: envpool/core/state_buffer.h
+        symbol: StateBuffer::Allocate -> WritableSlice{arr, done_write}
+      - path: envpool/core/state_buffer_queue.h
+        symbol: StateBufferQueue::Wait (stock_buffer_ 스왑)
+    excerpt: |
+      state.emplace_back(a[shared_offset]);   // 배치 배열의 한 행을 뷰로
+      return WritableSlice{.arr = std::move(state), .done_write = [this]() { Done(); }};
+      std::swap(queue_[offset], newbuf);      // 완성 버퍼는 넘기고 새 버퍼로 교체
+    effect: null
+    pitfalls:
+      - 다음 배치용 버퍼를 백그라운드 스레드(processor_count/64 개)가 미리 만들어 둠 — 할당 지연을 핫패스에서 제거
+    training_use: 관측 배치를 numpy 로 넘길 때 env별 배열을 stack 하지 말고 처음부터 [B, ...] 버퍼의 행에 쓰게 한다
+  - id: thread-affinity-numa-pinning
+    new: true
+    name: 워커 스레드 코어 고정 + NUMA 노드별 프로세스 분할
+    category: cpu-parallel
+    bottlenecks: [cache-miss, memory-bandwidth]
+    evidence:
+      - path: envpool/core/async_envpool.h
+        symbol: AsyncEnvPool ctor (thread_affinity_offset, pthread_setaffinity_np)
+      - path: benchmark/numa_test.sh
+        symbol: numactl --cpunodebind=$i --membind=$i
+    excerpt: |
+      std::size_t cid = (thread_affinity_offset + tid) % processor_count;
+      CPU_SET(cid, &cpuset);
+      pthread_setaffinity_np(workers_[tid].native_handle(), sizeof(cpu_set_t), &cpuset);
+    effect: {claim: "256코어 Atari async 891,286 → numa+async 1,069,922 FPS", source: README.md, conditions: "DGX-A100"}
+    pitfalls:
+      - 리눅스 전용(#ifdef __linux__)
+    training_use: 다중 소켓 서버에서는 소켓마다 학습 프로세스·환경 풀을 하나씩 띄워 원격 메모리 접근을 없앤다
+  - id: xla-custom-call-env
+    new: true
+    name: 환경 send/recv 를 XLA 커스텀 콜로 등록해 jax.jit 루프 안에서 호출
+    category: jit-compilation
+    bottlenecks: [python-overhead, host-sync]
+    evidence:
+      - path: envpool/core/xla.h
+        symbol: XlaSend / XlaRecv, GpuBufferToArray (CopyDeviceToHostAsync)
+    excerpt: |
+      envpool::cuda_driver::Api().CopyDeviceToHostAsync(
+          ret.Data(), buffer, ret.size * ret.element_size, stream);
+    effect: null
+    pitfalls:
+      - 컨테이너 타입·동적 차원 스펙이 있으면 XLA 인터페이스 비활성(HasContainerType, HasDynamicDim)
+      - 환경 자체는 CPU 이므로 GPU 정책이면 매 스텝 D2H/H2D 복사는 남는다
+    training_use: CPU 시뮬레이터라도 jax.lax.fori_loop/scan 롤아웃 안에 넣어 파이썬 루프·디스패치 오버헤드를 제거
+  - id: auto-reset-in-worker
+    new: true
+    name: 종료된 환경은 다음 send 때 워커 안에서 자동 리셋
+    category: training-loop
+    bottlenecks: [python-overhead, host-sync]
+    evidence:
+      - path: envpool/core/async_envpool.h
+        symbol: worker loop (reset = action->force_reset || env->IsDone())
+    excerpt: |
+      bool reset = action->force_reset || env->IsDone();
+      env->EnvStep(state_buffer_queue_.get(), action->order, reset, action->force_reset);
+    effect: null
+    pitfalls:
+      - 리셋 스텝에서는 받은 행동이 버려지고 첫 관측이 반환됨(다음 스텝 자동 리셋 방식) — GAE 마스크를 이에 맞춰야 함
+    training_use: 학습 루프에서 done 처리용 파이썬 분기를 없애고 환경 계층에서 리셋을 끝낸다
+verification:
+  - kind: unit
+    path: envpool/core/state_buffer_queue_test.cc
+    desc: 상태 버퍼 큐·액션 큐·원형 버퍼의 다중 스레드 단위 테스트(googletest)
+  - kind: reference-parity
+    path: envpool/atari/atari_env_test.cc
+    desc: 환경별 C++ 구현을 원본(gym/dm_control) 결과와 대조하는 테스트들
+benchmark_method:
+  - "benchmark/test_envpool.py 로 num_envs·batch_size·num_threads·thread_affinity 를 바꿔 FPS 측정, gym.vector_env·subprocess·for-loop·Sample-Factory 와 같은 장비 비교"
+  - "NUMA 측정은 numactl 로 노드마다 독립 프로세스를 띄워 합산"
+anti_patterns:
+  - desc: 범용 ThreadPool(third_party)는 느려서 EnvPool 전용 워커 루프로 대체했다고 주석에 명시
+    evidence: envpool/core/async_envpool.h
+notes:
+  - "추정: 이득의 대부분은 프로세스 간 직렬화 제거와 straggler 숨기기(async)에서 나온다."

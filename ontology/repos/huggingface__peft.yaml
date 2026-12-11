@@ -1,0 +1,140 @@
+repo: huggingface/peft
+url: https://github.com/huggingface/peft
+commit: 4461435226634ddd12b788d5a28cad6cb0f9c412
+analyzed: 2026-12-12
+domains: [llm-finetuning, ml-framework]
+relevance: core
+summary: 파라미터 효율 파인튜닝(LoRA·DoRA·IA3·프롬프트 튜닝 등 50여 종) 표준 라이브러리. 기반 가중치는 얼리고 저랭크 어댑터만 학습해 기울기·옵티마이저 상태 메모리를 없애며, 양자화(bnb·GPTQ·AWQ·torchao) 기반층 위에 어댑터를 얹고 추론 때는 병합해 추가 비용을 0으로 만든다.
+speed_claims: []
+techniques:
+  - id: lora-low-rank-adapter
+    new: true
+    name: 기반 가중치를 얼리고 W + (alpha/r)·B·A 저랭크 어댑터만 학습
+    category: memory-saving
+    bottlenecks: [optimizer-state-memory, memory-capacity]
+    evidence:
+      - path: src/peft/tuners/lora/layer.py
+        symbol: Linear.forward
+      - path: src/peft/tuners/lora/layer.py
+        symbol: LoraLayer.update_layer
+    excerpt: |
+      scaling = self.scaling[active_adapter]
+      x = self._cast_input_dtype(x, lora_A.weight.dtype)
+      result = result + lora_B(lora_A(dropout(x))) * scaling
+    effect: null
+    pitfalls:
+      - B 를 0 으로 초기화하므로 학습 시작 시 출력은 기반 모델과 동일
+      - 어댑터는 기반보다 높은 정밀도(fp32)로 두는 것이 기본 — 입력을 어댑터 dtype 으로 캐스팅
+    training_use: 큰 정책·가치망 미세조정에서 학습 파라미터를 0.1~1% 로 줄여 Adam 상태·기울기 메모리를 없앤다
+  - id: rslora-rank-stable-scaling
+    new: true
+    name: 랭크 안정 스케일링 alpha/sqrt(r)
+    category: optimizer-design
+    bottlenecks: [sample-efficiency]
+    evidence:
+      - path: src/peft/tuners/lora/layer.py
+        symbol: LoraLayer.update_layer (use_rslora)
+    excerpt: |
+      if use_rslora:
+          self.scaling[adapter_name] = lora_alpha / math.sqrt(r)
+      else:
+          self.scaling[adapter_name] = lora_alpha / r
+    effect: null
+    pitfalls:
+      - alpha/r 는 랭크를 키우면 업데이트 크기가 줄어 학습률을 다시 맞춰야 함
+    training_use: 랭크를 바꿔 가며 실험할 때 학습률 재탐색을 줄인다
+  - id: dora-detached-norm-cache
+    new: true
+    name: DoRA 가중치 열 노름을 기울기 그래프에서 떼고 캐시
+    category: memory-saving
+    bottlenecks: [activation-memory, compute-bound]
+    evidence:
+      - path: src/peft/tuners/lora/dora.py
+        symbol: DoraLinearLayer.forward
+      - path: src/peft/tuners/lora/dora.py
+        symbol: cache_decorator
+    excerpt: |
+      weight_norm = weight_norm.detach()
+      mag_norm_scale = (magnitude / weight_norm).view(1, -1)
+      lora_result = lora_B(lora_A(x))
+      result_dora = (mag_norm_scale - 1) * base_result + mag_norm_scale * lora_result * scaling
+    effect: null
+    pitfalls:
+      - lora_B.weight @ lora_A.weight 는 FSDP 에서 오류 → 단위행렬을 모듈에 통과시켜 가중치 곱을 얻음
+      - base_result 를 재사용하려면 bias 를 빼고 다시 써야 함
+    training_use: 크기·방향 분해 어댑터에서 노름을 상수 취급해 역전파 비용과 메모리를 줄인다(DoRA 논문 4.3절)
+  - id: mixed-adapter-batch
+    new: true
+    name: 한 배치 안에서 샘플별로 다른 어댑터 적용(하위 배치 인덱싱)
+    category: scheduling-batching
+    bottlenecks: [launch-overhead, load-imbalance]
+    evidence:
+      - path: src/peft/tuners/lora/layer.py
+        symbol: LoraLayer._mixed_batch_forward
+    excerpt: |
+      result = self.base_layer(x, *args, **kwargs)
+      for i, active_adapter in enumerate(unique_adapters):
+          sub_batch = x[sub_batch_indices_list[i]].to(lora_A.weight.dtype)
+          lora_output = lora_B(lora_A(dropout(sub_batch))) * scaling
+          result[sub_batch_indices_list[i]] += lora_output.to(torch_result_dtype)
+    effect: null
+    pitfalls:
+      - 기반층은 전체 배치로 한 번, 어댑터는 고유 어댑터 수만큼 반복 — 어댑터 종류가 많으면 느림
+    training_use: 여러 정책(어댑터)을 하나의 기반 위에서 동시에 평가·롤아웃할 때 기반 연산을 공유한다
+  - id: merge-adapter-for-inference
+    new: true
+    name: 추론 전 어댑터를 기반 가중치에 병합해 추가 지연 0
+    category: memory-saving
+    bottlenecks: [latency-bound, launch-overhead]
+    evidence:
+      - path: src/peft/tuners/lora/layer.py
+        symbol: Linear.merge
+      - path: src/peft/tuners/lora/layer.py
+        symbol: Linear.get_delta_weight
+    excerpt: |
+      cast_to_fp32 = device.type == "cpu" and (dtype == torch.float16 or dtype == torch.bfloat16)
+      output_tensor = transpose(weight_B @ weight_A, self.fan_in_fan_out)
+      output_tensor.mul_(self.scaling[adapter])
+    effect: null
+    pitfalls:
+      - CPU 의 bf16/fp16 matmul 이 느려 병합 때만 fp32 로 올렸다 내림
+      - safe_merge=True 는 새 텐서에 병합 후 NaN 검사 — 느리지만 기반 가중치 보호
+      - 4비트 기반은 역양자화→병합→재양자화로 반올림 오차가 생김
+    training_use: 학습 끝난 정책을 배포·평가 롤아웃에 쓸 때 병합본으로 돌린다
+  - id: length-bucketed-batching
+    new: true
+    name: 배치의 몇 배 크기 버킷 안에서만 길이 정렬해 패딩 줄이기
+    category: data-pipeline
+    bottlenecks: [compute-bound, dataloader-stall]
+    evidence:
+      - path: method_comparison/MetaMathQA/README.md
+        symbol: Bucketing (BucketIterator)
+    excerpt: null
+    effect: {claim: "배치 4, 버킷 80 에서 학습 시간 25% 단축, 학습 손실은 약간만 낮아짐", source: method_comparison/MetaMathQA/README.md, conditions: "MetaMathQA, Llama-3.2-3B"}
+    pitfalls:
+      - 전체 정렬은 순서 편향(짧은 것부터 학습) → 버킷 내부만 정렬
+    training_use: 길이가 제각각인 에피소드·시퀀스를 배치할 때 패딩 낭비를 줄인다
+  - id: eval-generation-length-cap
+    new: true
+    name: 평가 생성 길이를 max_length·max_new_tokens 중 작은 값으로 제한
+    category: measurement
+    bottlenecks: [tail-latency, wallclock-eval-cost]
+    evidence:
+      - path: method_comparison/MetaMathQA/README.md
+        symbol: Runtime performance (get_generation_config)
+    excerpt: null
+    effect: {claim: "몇 개의 매우 긴 생성이 검증 시간을 3배 이상 늘림, 제한해도 정확도 손실 없음", source: method_comparison/MetaMathQA/README.md, conditions: MetaMathQA}
+    pitfalls: []
+    training_use: 평가 루프의 꼬리 지연(소수의 긴 생성)을 잘라 학습 반복 속도를 지킨다
+verification:
+  - kind: other
+    path: method_comparison/MetaMathQA/README.md
+    desc: 방법별 고정 시드·고정 설정으로 학습해 정확도·최대/평균/99분위 가속기 메모리·학습 시간을 버전 관리된 JSON 으로 남기는 비교 스위트
+benchmark_method:
+  - 메모리는 평균이 아닌 최대·99분위 예약 메모리로 비교(방법마다 스파이크 성향이 다름)
+  - 평가 배치는 학습 배치의 여러 배, 검증 세트 크기의 약수로 잡아 짜투리 배치 방지
+anti_patterns:
+  - desc: PEFT 는 파라미터 효율이지 활성 메모리 효율이 아님 — 긴 시퀀스에선 체크포인트·청크 손실이 따로 필요
+    evidence: docs/source/developer_guides/memory_efficient_training.md
+notes:
+  - 메모리 절감 가이드는 양자화·torch.compile·그래디언트 체크포인트·청크 NLL(TRL, 256 청크)·Liger 를 연결함

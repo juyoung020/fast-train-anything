@@ -1,0 +1,90 @@
+repo: microsoft/mscclpp
+url: https://github.com/microsoft/mscclpp
+commit: 800fd558a18ad3229493366be5edf5509806f098
+analyzed: 2026-12-12
+domains: [distributed-training, llm-inference, gpu-kernels]
+relevance: core
+summary: Microsoft 의 GPU 주도 통신 스택. 채널(MemoryChannel·PortChannel·SwitchChannel)을 장치 핸들로 커널에 넘겨 put/get/signal/flush/wait 을 한 스레드가 직접 호출하고, LL8/LL16 패킷(데이터+깃발)과 호출마다 증가하는 깃발 세대·이중 스크래치 버퍼로 작은 all-reduce 지연을 줄인다. 응용별 집합 통신 커널을 직접 짜서 계산과 융합하는 용도.
+speed_claims: []
+techniques:
+  - id: device-side-channel-primitives
+    new: true
+    name: 통신 연결을 장치 핸들로 커널에 넘겨 put/signal/wait 을 커널 안에서 호출(계산·통신 한 커널)
+    category: kernel-fusion
+    bottlenecks: [launch-overhead, host-sync, communication]
+    evidence:
+      - path: include/mscclpp/memory_channel_device.hpp
+        symbol: MemoryChannelDeviceHandle
+      - path: include/mscclpp/port_channel_device.hpp
+        symbol: PortChannelDeviceHandle::put / signal / wait
+      - path: README.md
+        symbol: On-GPU Communication Interfaces Channels
+    excerpt: |
+      __global__ void gpuKernel() {
+        // Only one thread is needed for this method.
+        channel.put(/*dstOffset=*/ 0, /*srcOffset=*/ 0, /*size=*/ 1024);
+      }
+      __device__ void barrier() { channel.signal(); channel.flush(); channel.wait(); }
+    effect: null
+    pitfalls:
+      - PortChannel 은 호스트 프록시(FIFO) 경유, MemoryChannel 은 NVLink/xGMI 직접 load/store — 경로별 지연이 다름
+    training_use: 다중 GPU 시뮬·학습에서 계산 커널 끝에 이웃 GPU 로 직접 put 해 커널 경계·호스트 동기화를 없앤다
+  - id: flag-in-data-protocol
+    new: false
+    name: LL16(8B 데이터+8B 깃발)·LL8(4B+4B) 패킷을 단일 벡터 저장으로
+    category: launch-sync
+    bottlenecks: [latency-bound]
+    evidence:
+      - path: include/mscclpp/packet_device.hpp
+        symbol: LL16Packet::write / readOnce, LL8Packet
+    excerpt: |
+      asm volatile("st.volatile.global.v4.u32 [%0], {%1,%2,%3,%4};" ::"l"(&raw_), "r"(val1), "r"(flag), "r"(val2), "r"(flag));
+      asm volatile("ld.volatile.global.v4.u32 {%0,%1,%2,%3}, [%4];" : "=r"(data.x), "=r"(flag1), "=r"(data.y), "=r"(flag2) ...);
+      return (flag1 != flag) || (flag2 != flag);
+    effect: null
+    pitfalls:
+      - 유효 대역폭 50% — 큰 메시지는 rsag(reduce-scatter+all-gather) 계열로 전환
+    training_use: 지연형 작은 동기화(보상 통계·정규화 평균 공유)에 깃발 패킷 사용
+  - id: epoch-flag-double-buffer
+    new: true
+    name: 호출마다 깃발 값을 1 씩 올리고(세대) 스크래치를 flag%N 으로 번갈아 써 버퍼 초기화·정리 단계 제거
+    category: launch-sync
+    bottlenecks: [launch-overhead, latency-bound]
+    evidence:
+      - path: src/ext/collectives/allreduce/allreduce_allpair_packet.cu
+        symbol: allreduceAllPairs
+    excerpt: |
+      uint32_t flag = ((uint32_t*)flags)[blockIdx.x];
+      size_t scratchBaseOffset = (flag % numScratchBuff) ? (scratchBufferSize / numScratchBuff) : 0;
+      memoryChannels[warpId].putPackets<LL8Packet>(scratchOffset, ..., flag);
+      uint32_t val = dstPkt[idx].read(flag, -1);
+      ((uint32_t*)flags)[blockIdx.x] = flag + 1;
+    effect: null
+    pitfalls:
+      - 깃발 상태가 장치 메모리에 있어야 CUDA Graph 재생에서도 세대가 이어짐
+    training_use: 반복 호출되는 GPU 간 교환 버퍼는 세대 번호를 데이터와 함께 써서 매 스텝 memset 을 없앤다
+  - id: algo-variant-per-size
+    new: true
+    name: 메시지 크기·토폴로지별로 all-pair 패킷 / NVLS / rsag 파이프라인 / zero-copy 변형 커널을 따로 둠
+    category: algo-selection
+    bottlenecks: [communication, latency-bound]
+    evidence:
+      - path: src/ext/collectives/allreduce/allreduce_allpair_packet.cu
+        symbol: AllreduceAllpairPacket
+      - path: src/ext/collectives/allreduce/allreduce_rsag_pipeline.cu
+        symbol: rsag pipeline
+      - path: src/ext/collectives/allreduce/allreduce_nvls_zero_copy.cu
+        symbol: nvls zero copy
+    effect: null
+    pitfalls: []
+    training_use: 작은 메시지는 all-pair 직접 쓰기(1 단계), 큰 메시지는 reduce-scatter+all-gather 파이프라인으로
+verification:
+  - kind: unit
+    path: python/mscclpp/language/tests/unit_tests
+    desc: 패킷 연산(put·reduce·unpack) 단위 시험, H100·MI300X CI 와 NCCL/RCCL 테스트 호환 파이프라인
+benchmark_method:
+  - nccl-tests 를 MSCCL++ 위에서 돌려 NCCL 과 all-reduce 처리량 비교(README 그림)
+anti_patterns: []
+notes:
+  - README 동기는 LLM 텐서 병렬 추론의 작은 all-reduce 지연(토큰 샘플링 단계)
+  - 수치 비교는 그림(png)으로만 있어 speed_claims 에 넣지 않음

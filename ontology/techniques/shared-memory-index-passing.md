@@ -1,0 +1,23 @@
+# 궤적 텐서를 공유 메모리에 미리 할당하고 프로세스 간에는 버퍼 인덱스(slice)만 전달 (`shared-memory-index-passing`)
+
+- 분류: `data-pipeline`
+- 병목: `memory-roundtrip`, `serialization`
+- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+
+## 사례
+
+### [alex-petrenko/sample-factory](../../analyses/alex-petrenko__sample-factory.md)
+
+- 근거: [sample_factory/algo/utils/shared_buffers.py · init_tensor (share_memory_), BufferMgr.__init__ (traj_buffer_queues.put(slice(...)))](https://github.com/alex-petrenko/sample-factory/blob/cb3e914ce1134e98195e1daa247100b14c19ac74/sample_factory/algo/utils/shared_buffers.py)
+- 학습에 쓰는 법: 다중 프로세스 수집에서 관측을 pickle 로 보내지 말고 공유 텐서 + 인덱스 큐로 바꾼다
+- 함정: 초기값을 MAGIC_FLOAT/MAGIC_INT 로 채워 초기화 안 된 데이터 사용을 눈에 띄게 함(디버깅 요령)
+- 함정: async 모드는 샘플용·학습용 두 벌(×2) 필요
+
+```
+t = t.to(device)
+# CUDA tensors are already shared by default
+if share and not t.is_cuda:
+    t.share_memory_()
+self.traj_buffer_queues[device].put(slice(i, i + self.sampling_trajectories_per_iteration))
+```
+

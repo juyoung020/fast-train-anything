@@ -1,0 +1,175 @@
+repo: Genesis-Embodied-AI/Genesis
+url: https://github.com/Genesis-Embodied-AI/Genesis
+commit: 3b9ed9e6de41490a876c88776989b355aa645c10
+analyzed: 2026-12-12
+domains: [gpu-simulation, physics-engine, robotics, rl-env]
+relevance: core
+summary: 강체(MuJoCo 호환)·MPM·SPH·FEM·PBD 솔버를 Taichi 계열 DSL(quadrants, qd)로 쓴 범용 로봇 시뮬레이터. 강체 제약 솔버는 레지스터 타일 Cholesky, 공유메모리 압축 하삼각 타일, 서브그룹 협력 커널, 컴파일 상수 설정(RigidConfig)으로 GPU 한 장에서 수천 env를 돌린다.
+speed_claims: []
+techniques:
+  - id: register-tiled-cholesky
+    new: true
+    name: 레인 16/32개 레지스터 타일로 블록 left-looking Cholesky, 공유메모리에 하삼각만 압축 저장
+    category: linear-algebra
+    bottlenecks: [latency-bound, memory-capacity, register-pressure]
+    evidence:
+      - path: genesis/engine/solvers/rigid/constraint/solver.py
+        symbol: cholesky_tile_size_for
+      - path: genesis/engine/solvers/rigid/constraint/solver.py
+        symbol: cholesky_packed_tile_shape
+      - path: genesis/engine/solvers/rigid/constraint/solver.py
+        symbol: func_island_factor_solve (blocked left-looking Cholesky in sh_L)
+    excerpt: |
+      return 16 if (n_dofs <= 16 or 32 < n_dofs <= 48) else 32   # 놀 레인 최소화
+      # 하삼각 블록만 위아래로 쌓고, 뱅크 충돌 피하려 열 1개 패딩
+      return int(n_blocks*(n_blocks+1)//2*n_rows), int(n_rows + 1)
+      L_kk.cholesky_(0.0); L_kk.solve_triangular_(L_ik)
+    effect: null
+    pitfalls:
+      - 마지막 크기 등급을 넘는 섬(island)은 전역 메모리 경로로 떨어짐 — 그 경로는 필요할 때만 컴파일
+      - pivot 이 EPS*max(H_ii,EPS) 아래면 부분 분해를 버리고 대각 이동을 키워 최대 12회 재시도(바닥값 대체 금지)
+    training_use: 관절 수십 개 로봇의 Newton 풀이에서 env당 한 워프가 질량·헤시안 분해를 공유메모리에서 끝냄
+  - id: smem-pad-bank-conflict
+    new: true
+    name: 공유메모리 2차원 타일에 열 1개 패딩해 뱅크 충돌 제거
+    category: memory-layout
+    bottlenecks: [memory-bandwidth, latency-bound]
+    evidence:
+      - path: genesis/engine/solvers/rigid/constraint/solver.py
+        symbol: cholesky_packed_tile_shape
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 열 방향 읽기가 있는 작은 행렬 타일은 (n, n+1) 로 잡는다
+  - id: lane-distributed-triangular-solve
+    new: true
+    name: 레인 tid가 tid+i*TILE 행을 레지스터에 들고, 행 j 소유 레인이 풀고 브로드캐스트하는 열 지향 전진·후진 대입
+    category: registers-occupancy
+    bottlenecks: [latency-bound, memory-roundtrip]
+    evidence:
+      - path: genesis/engine/solvers/rigid/constraint/solver.py
+        symbol: func_island_factor_solve (Column-oriented substitutions on registers)
+    excerpt: |
+      N_DOFS_PER_LANE = qd.static((max_dofs + TILE_DIM - 1) // TILE_DIM)
+      x = qd.Vector.zero(gs.qd_float, N_DOFS_PER_LANE)   # 레지스터 배열
+      x_j = su.qd_lane_vector_get(x, j_d_, TILE_DIM) / sh_L[r, c]
+      x[i] = x[i] - sh_L[r2, c2] * x_j
+    effect: null
+    pitfalls:
+      - 대입은 본질적으로 순차라 지연 위주 — 스텝당 브로드캐스트 1번 + 보유 행당 FMA 1번이 하한
+    training_use: 작은 삼각 풀이를 공유메모리 왕복 없이 워프 레지스터에서
+  - id: compile-time-branching
+    new: false
+    name: RigidConfig 필드를 qd.static으로 커널에 박아 마찰 종류·섬 구조·배치 여부 분기를 제거
+    category: divergence
+    bottlenecks: [branch-divergence, register-pressure]
+    evidence:
+      - path: genesis/engine/solvers/rigid/data.py
+        symbol: RigidConfig
+      - path: genesis/engine/solvers/rigid/constraint/solver.py
+        symbol: _func_add_contact_row (qd.static(rigid_config.enable_torsional_friction))
+    excerpt: |
+      if qd.static(rigid_config.is_single_island):
+          n_dofs = constraint_state.nt_H.shape[1]   # 컴파일러가 아는 상수 → 루프 횟수 고정
+    effect: null
+    pitfalls:
+      - 설정 조합마다 컴파일 → fastcache=True 디스크 캐시로 보완
+    training_use: 학습 동안 바뀌지 않는 장면 속성(섬 1개, 마찰 모델)을 상수로 넣어 루프·분기 제거
+  - id: soa-layout
+    new: false
+    name: 필드 마지막 축이 ENVS (env 축이 가장 빠르게 변함), 협력 커널용 배열만 env-first
+    category: memory-layout
+    bottlenecks: [uncoalesced-access]
+    evidence:
+      - path: genesis/engine/solvers/rigid/data.py
+        symbol: "jacobian: shape=(6, ENTITY_DOFS, ENVS)"
+      - path: genesis/engine/solvers/rigid/data.py
+        symbol: RigidConfig.enable_constraint_env_first
+    excerpt: null
+    effect: null
+    pitfalls:
+      - 스레드=env 커널과 블록=env 협력 커널은 서로 반대 레이아웃을 원함 — 라벨(COOPERATIVE)로 배열별 선택
+    training_use: 스레드 하나가 env 하나면 env 축을 가장 안쪽에, 블록 하나가 env 하나면 env 축을 바깥에
+  - id: shared-model-params-unbatched
+    new: true
+    name: env마다 같은 모델 상수(링크·DOF 정보)는 env 축 없이 한 벌만 저장, 도메인 랜덤화 때만 배치
+    category: memory-layout
+    bottlenecks: [memory-bandwidth, cache-miss]
+    evidence:
+      - path: genesis/engine/solvers/rigid/data.py
+        symbol: "dofs_info_envs=solver.n_envs_ if options.batch_dofs_info else ()"
+    excerpt: |
+      I_la = [i_la, i_b] if qd.static(rigid_config.batch_links_info) else i_la
+    effect: null
+    pitfalls: []
+    training_use: 랜덤화 안 하는 물리 파라미터는 모든 env가 같은 캐시 줄을 읽게
+  - id: tree-level-parallel-sweep
+    new: true
+    name: 운동학 트리를 레벨별로 훑어 env당 레인 8개가 한 레벨의 링크를 병렬 처리
+    category: kernel-structure
+    bottlenecks: [latency-bound, load-imbalance]
+    evidence:
+      - path: genesis/engine/solvers/rigid/data.py
+        symbol: "RigidConfig.level_sweep_n_lanes = 8"
+      - path: genesis/engine/solvers/rigid/rigid_solver.py
+        symbol: enable_level_sweep
+    excerpt: null
+    effect: null
+    pitfalls:
+      - 좁은 레벨은 레인이 놀고 넓은 레벨은 직렬화 — 블록당 4 env 로 절충(주석)
+    training_use: FK/역동역학의 부모→자식 순차 의존을 레벨 단위 병렬로
+  - id: per-entity-early-exit
+    new: false
+    name: 속도가 연속 10스텝 임계 이하인 링크는 hibernation(계산 생략)
+    category: divergence
+    bottlenecks: [algorithmic-complexity]
+    evidence:
+      - path: genesis/engine/solvers/rigid/rigid_solver.py
+        symbol: _use_hibernation
+    excerpt: null
+    effect: null
+    pitfalls:
+      - 미분 모드에선 꺼짐(반복 기록이 모든 링크를 요구)
+    training_use: 물체가 많이 쉬는 조작 장면에서 정지 물체 연산 생략
+  - id: measure-warmup-batch-sync
+    new: false
+    name: 1스텝+sync로 CUDA 초기화를 먼저 끝낸 뒤 20초 워밍업, 5초 기록, 앞뒤 sync
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: tests/benchmarks/test_rigid.py
+        symbol: run_benchmark
+    excerpt: |
+      step_fn(); qd.sync()      # 지연 모듈 로드·SASS JIT 를 워밍업 시간 밖으로
+      ... elif time_elapsed > meta.duration_warmup: qd.sync(); time_start = time.time()
+      runtime_fps = int(num_steps * max(n_envs, 1) / time_elapsed)
+    effect: {claim: "이 처리 전에는 g1_fall 에서 50% 넘는 가짜 runtime_fps 회귀가 간헐적으로 보였다", source: tests/benchmarks/test_rigid.py, conditions: "클러스터 벤치"}
+    pitfalls: []
+    training_use: 학습 처리량 측정 시 콜드스타트(첫 5초 느린 스텝)를 워밍업에 흡수
+  - id: commit-pinned-bench-options
+    new: true
+    name: 커밋 타임스탬프별로 옵션을 바꿔 과거 릴리스와 같은 장면을 재현하는 벤치
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: tests/benchmarks/test_rigid.py
+        symbol: get_file_morph_options
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 기본값이 바뀌어도 성능 추이 그래프가 같은 작업을 비교하도록
+verification:
+  - kind: ci-perf-gate
+    path: tests/benchmarks/test_rigid.py
+    desc: compile_time·runtime_fps·realtime_factor를 기록, wandb 표로 업로드(tests/upload_benchmarks_table_to_wandb.py)
+  - kind: reference-parity
+    path: genesis/engine/solvers/rigid/constraint/solver.py
+    desc: enable_mujoco_compatibility 모드로 MuJoCo 기준과 대조(주석에 기준 엔진과 다른 부분 FIXME로 명시)
+benchmark_method:
+  - "runtime_fps = 기록 구간 스텝 수 × n_envs / 시간, realtime_factor = fps × dt"
+  - "go2, anymal, g1_fall(2% env 매 스텝 리셋+접근자), double_smplx(318 DOF 자기충돌), shadow hand 큐브"
+anti_patterns:
+  - desc: 첫 커널 launch 의 CUDA 컨텍스트·SASS JIT 시간이 워밍업 예산을 먹어 기록 구간이 콜드스타트를 재던 문제
+    evidence: tests/benchmarks/test_rigid.py
+notes:
+  - "README에는 이제 처리량 수치가 없다(과거 '43만 배 실시간' 류 주장은 현재 README에서 확인 안 됨)"

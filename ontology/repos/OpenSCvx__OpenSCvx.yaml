@@ -1,0 +1,131 @@
+repo: OpenSCvx/OpenSCvx
+url: https://github.com/OpenSCvx/OpenSCvx
+commit: ea57f6f982c57c7576e7d9d1b820efdafc58d19d
+analyzed: 2026-12-12
+domains: [trajectory-optimization, optimal-control, drone, compiler-dsl]
+relevance: core
+summary: 연속 볼록화(SCvx/PTR) 궤적 최적화 라이브러리. 기호식 문제를 JAX로 낮춰 노드 축 vmap, 희소 야코비안(그래프 색칠), SCP 루프 전체 lax.while_loop, 구조 해시 키의 jax.export AOT 캐시를 제공한다.
+speed_claims: []
+techniques:
+  - id: vmap-batching
+    new: false
+    name: 결정 노드 축으로 동역학·야코비안 vmap, 문제 축으로 solve_jax vmap
+    category: vectorization
+    bottlenecks: [python-overhead]
+    evidence:
+      - path: openscvx/discretization/linearize_discretize.py
+        symbol: LinearizeDiscretize.get_solver
+      - path: docs/UnderTheHood/batching_jit_grad.md
+        symbol: jax.vmap(problem.solve_jax)
+    excerpt: |
+      A_fn = jax.jacfwd(dynamics.f, argnums=0)
+      f_vmapped = jax.vmap(dynamics.f, in_axes=(0, 0, 0, None))
+      A_vmapped = jax.vmap(A_fn, in_axes=(0, 0, 0, None))
+    effect: null
+    pitfalls: []
+    training_use: 궤적 최적화 기반 전문가 시연·초기조건 다수를 한 번의 batched 호출로 생성(모방학습 데이터, 커리큘럼)
+  - id: jit-whole-step
+    new: false
+    name: SCP 반복 전체를 lax.while_loop 안에 넣어 한 번 jit
+    category: jit-compilation
+    bottlenecks: [python-overhead, host-sync]
+    evidence:
+      - path: docs/UnderTheHood/batching_jit_grad.md
+        symbol: Problem.solve_jax
+      - path: openscvx/algorithms/scvx/penalized_trust_region.py
+        symbol: PenalizedTrustRegion.step / converged
+    excerpt: |
+      fast_solve = jax.jit(problem.solve_jax)
+    effect: null
+    pitfalls:
+      - while_loop 경로는 per-iteration 기록·실시간 출력·벽시계 time_limit 없음(solve() 와 분리)
+      - jax.grad 경로는 문서 스스로 best-effort, untested. while_loop 는 역방향 미분 불가(추정 - 고정 길이 scan 필요)
+    training_use: MPC 내부 루프·시나리오 스윕을 jit 1회 후 재사용
+  - id: aot-export-structural-hash-cache
+    new: true
+    name: 기호 AST 구조 해시를 키로 jax.export 직렬화 산출물을 디스크 캐시
+    category: jit-compilation
+    bottlenecks: [recompilation, developer-time]
+    evidence:
+      - path: openscvx/utils/caching.py
+        symbol: get_solver_cache_paths / get_solve_batched_cache_path / hash_value_into
+      - path: docs/UnderTheHood/batching_jit_grad.md
+        symbol: solve_batched (save_compiled=True)
+    excerpt: |
+      problem_hash = hash_symbolic_problem(symbolic_problem)
+      final_hasher.update(f"dt:{dt}".encode())
+      final_hasher.update(_hash_byof(byof))
+      dis_solver_file = solver_dir / f"compiled_discretization_solver_{final_hash}.jax"
+    effect: null
+    pitfalls:
+      - jax.export 에는 바깥 vmap 규칙이 없어 내보낸 산출물은 다시 vmap 불가 → 배치 축을 export 전에 라이브러리 안에서 적용(solve_batched)
+      - 사용자 함수(BYOF)는 바이트코드까지 해시에 넣어야 오래된 캐시를 잘못 읽지 않음
+    training_use: 프로세스마다 다시 내는 XLA 컴파일 비용을, 문제 구조 해시 키의 직렬화 캐시로 첫 실행 1회로 줄임(다중 워커 학습 시작 시간 단축)
+  - id: jacobian-graph-coloring
+    new: true
+    name: 알려진 희소 패턴에 열 그래프 색칠, 색 수만큼 JVP 로 희소 야코비안 복원
+    category: differentiation
+    bottlenecks: [algorithmic-complexity]
+    evidence:
+      - path: openscvx/discretization/sparse_utils/sparse_jacobian.py
+        symbol: color_columns / _build_coloring_data / make_sparse_jacobian_fns
+    excerpt: |
+      # Instead of computing all n_x (or n_u) columns via jax.jacfwd, we use column graph
+      # coloring to determine the minimum number of directional derivatives (JVPs) needed
+      col_order = np.argsort(-pattern.sum(axis=0))
+    effect: null
+    pitfalls:
+      - 탐욕(first-fit) 색칠이라 최소 색 수 보장 아님. 색칠은 정적(컴파일 전) 계산
+    training_use: 차원 큰 동역학의 야코비안(선형화 MPC, 미분 가능 시뮬)을 n 번 대신 색 수만큼의 JVP 로
+  - id: sparse-variational-ode-compaction
+    new: true
+    name: 상태천이행렬 Φ·B_d·C_d 의 구조적 비영 원소만 변분 방정식에 넣어 적분
+    category: problem-structure
+    bottlenecks: [algorithmic-complexity, memory-bandwidth]
+    evidence:
+      - path: openscvx/discretization/linearize_discretize_sparse.py
+        symbol: LinearizeDiscretizeSparse.get_solver
+      - path: openscvx/discretization/linearize_discretize.py
+        symbol: _dVdt / _calculate_discretization
+    excerpt: |
+      # reduces the ODE system dimension from n_x + n_x² + 2·n_x·n_u
+      # to n_x + nnz_Ad + nnz_Bd + nnz_Cd per segment.
+    effect: null
+    pitfalls:
+      - 패턴이 없거나 완전 밀집이면 밀집 경로로 대체
+    training_use: 다중 슈팅 선형화(구간별 A,B 이산화)에서 증강 ODE 차원을 nnz 로 줄여 적분 비용 감소
+  - id: acceptance-ratio-trust-region-autotune
+    new: true
+    name: 실제/예측 감소 비율 4구간으로 근접(trust-region) 가중치를 순수 함수로 자동 조정
+    category: convergence-control
+    bottlenecks: [iteration-count]
+    evidence:
+      - path: openscvx/algorithms/autotuner/adaptive_proximal_weight.py
+        symbol: AdaptiveProximalWeight
+      - path: openscvx/algorithms/autotuner/acceptance_ratio.py
+        symbol: AcceptanceRatioAutotuner
+      - path: openscvx/algorithms/scvx/penalized_trust_region.py
+        symbol: PenalizedTrustRegion (ep_tr=1e-4, ep_vc=1e-8)
+    excerpt: |
+      gamma_1=2.0, gamma_2=0.5, eta_0=1e-2, eta_1=1e-1, eta_2=0.8,
+      lam_prox_min=1e-3, lam_prox_max=1e4
+    effect: null
+    pitfalls:
+      - 가중치 갱신이 AlgorithmState pytree 위 순수 함수여야 while_loop 안에서 동작
+    training_use: 학습률·KL 신뢰영역 조정에도 같은 구조(실제/예측 개선 비율로 확대·축소, 상하한) 적용 가능
+verification:
+  - kind: golden-trajectory
+    path: tests/e2e/test_brachistochrone.py
+    desc: 해석해가 있는 brachistochrone 등 종단 간 풀이 결과 검사
+  - kind: reference-parity
+    path: tests/e2e/test_solve_batched_export_roundtrip.py
+    desc: solve_batched 를 export→역직렬화한 결과가 원래 경로와 같은지 왕복 검사
+benchmark_method: []
+anti_patterns:
+  - desc: qpax 백엔드는 매 호출 내부 원쌍대 상태를 새로 초기화(웜 스타트 없음) — 문서가 SCvx 성능 격차로 명시
+    evidence: openscvx/solvers/qpax_ptr_solver.py (모듈 docstring "No warm-start")
+  - desc: 그래프 색칠이 파이썬 set 이중 루프 O(n²·m) — 초기화 비용(일회성)
+    evidence: openscvx/discretization/sparse_utils/sparse_jacobian.py color_columns
+notes:
+  - 속도 수치 발표 없음
+  - ICORE 백엔드는 같은 단계별 원뿔 OCP 조립을 JAX/C/C++ 구현에 공급(네이티브는 initialize 때 빌드 캐시)

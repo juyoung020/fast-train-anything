@@ -1,0 +1,89 @@
+repo: SciML/DifferentialEquations.jl
+url: https://github.com/SciML/DifferentialEquations.jl
+commit: 315408726434ae798ed778f76f15b143adccbda5
+analyzed: 2026-12-12
+domains: [ode-dae, sciml-pinn]
+relevance: partial
+summary: SciML 미분방정식 솔버(OrdinaryDiffEq 등)를 재수출하는 얇은 메타패키지. 이 저장소 자체 코드는 재수출과 PrecompileTools 워크로드, 벤치 묶음뿐이고 실제 솔버는 하위 저장소에 있다.
+speed_claims:
+  - quote: "This reduces the dependencies and using time of the library by about half."
+    source: NEWS.md
+    hardware: unknown
+    precision: unknown
+    scale: "패키지 로드"
+    step_definition: "using DifferentialEquations 로드 시간"
+    value: 2
+    unit: x
+    normalized: null
+    caveats: ["v7.0 에서 모델링 라이브러리 재수출을 뺀 효과, 측정 조건 미기재"]
+techniques:
+  - id: precompile-workload
+    new: true
+    name: 비강성(Tsit5)·강성(Rodas5P, Robertson) 대표 풀이를 사전 컴파일
+    category: jit-compilation
+    bottlenecks: [recompilation]
+    evidence:
+      - path: src/DifferentialEquations.jl
+        symbol: "@setup_workload / @compile_workload"
+    excerpt: |
+      @compile_workload begin
+          solve(scalar_problem, Tsit5())
+          solve(stiff_problem, Rodas5P())
+      end
+    effect: null
+    pitfalls: ["사용자 우변 함수 타입마다 특수화는 여전히 첫 호출 때 발생"]
+    training_use: "Julia 기반 시뮬 환경은 대표 강성/비강성 풀이를 사전 컴파일해 학습 시작 지연을 줄인다."
+  - id: dependency-slimming-load-time
+    new: true
+    name: 재수출 의존성 정리로 로드 시간 절반
+    category: jit-compilation
+    bottlenecks: [developer-time, recompilation]
+    evidence:
+      - path: NEWS.md
+        symbol: "Breaking Changes in v7.0"
+    excerpt: null
+    effect: {claim: "의존성과 using 시간 약 절반", source: NEWS.md, conditions: "v7.0"}
+    pitfalls: ["사용자가 using ParameterizedFunctions 를 따로 해야 하는 호환성 파괴"]
+    training_use: "워커 프로세스를 많이 띄우는 학습 파이프라인에서는 import 비용이 곱해지므로 필요한 하위 패키지만 불러온다."
+  - id: problem-class-algorithm-dispatch
+    new: true
+    name: 기본 알고리즘 자동 선택(solve(prob) without alg) 과 강성 여부별 솔버
+    category: algo-selection
+    bottlenecks: [algorithmic-complexity, developer-time]
+    evidence:
+      - path: benchmark/benchmarks.jl
+        symbol: 'SUITE["ode"]["default_alg"]'
+    excerpt: |
+      SUITE["ode"]["tsit5"] = @benchmarkable solve($ode_prob, Tsit5())
+      SUITE["ode"]["default_alg"] = @benchmarkable solve($ode_prob)
+    effect: null
+    pitfalls: ["기본 선택기 오버헤드를 명시 알고리즘과 나란히 벤치해 비교"]
+    training_use: "적분기 선택을 문제 특성(강성)에 맞추고 자동 선택의 비용을 명시 선택과 함께 측정한다."
+  - id: ci-perf-gate
+    new: false
+    name: ODE·앙상블 종단 풀이 벤치 SUITE 를 PR 워크플로에서
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: benchmark/benchmarks.jl
+        symbol: SUITE
+      - path: .github/workflows/benchmark.yml
+        symbol: benchmark
+    excerpt: |
+      eprob = EnsembleProblem(ode_prob; prob_func)
+      SUITE["ensemble"]["serial_100"] = @benchmarkable solve($eprob, Tsit5(), EnsembleSerial(); trajectories = 100)
+    effect: null
+    pitfalls: []
+    training_use: "단일 궤적과 앙상블(배치) 경로를 따로 벤치해 배치 오버헤드를 분리한다."
+verification:
+  - kind: unit
+    path: test/core.jl
+    desc: "재수출된 솔버 기본 동작 확인"
+  - kind: other
+    path: .github/workflows/Downgrade.yml
+    desc: "의존성 하한 버전으로도 테스트(downgrade CI)"
+benchmark_method:
+  - "BenchmarkTools SUITE: Lotka-Volterra Tsit5/기본 알고리즘, Lorenz Vern7, EnsembleSerial 100 궤적"
+anti_patterns: []
+notes:
+  - "실제 고속화 기법(적분기, 희소 Jacobian 색칠, GPU 앙상블)은 OrdinaryDiffEq.jl·DiffEqGPU.jl·SciMLBenchmarks.jl 에 있음 — README 가 링크만 제공."

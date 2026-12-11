@@ -1,0 +1,69 @@
+repo: nasa/MXMCPy
+url: https://github.com/nasa/MXMCPy
+commit: 5b5d0d74106f8701d951d00aa64a8b06d0dc8666
+analyzed: 2026-12-12
+domains: [surrogate-uq]
+relevance: partial
+summary: 다충실도(multi-fidelity) 몬테카를로 추정기(MFMC·MLMC·ACV 계열)와 표본 배분 최적화. 싼 저충실도 모델로 비싼 고충실도 평균 추정의 분산을 같은 비용에서 줄인다.
+speed_claims: []
+techniques:
+  - id: multifidelity-sample-allocation
+    new: true
+    name: 모델 비용·상관으로 충실도별 표본 수를 최적 배분(MFMC 닫힌 꼴)
+    category: problem-structure
+    bottlenecks: [wallclock-eval-cost, sample-efficiency]
+    evidence:
+      - path: mxmc/optimizers/mfmc.py
+        symbol: "MFMC._calculate_sample_ratios, _model_indices_are_consistent"
+    excerpt: |
+      sample_ratios = np.sqrt(self._ordered_cost[0]
+                              * (self._ordered_agg_corr[1:-1] ** 2 - self._ordered_agg_corr[2:] ** 2)
+                              / (self._ordered_cost[1:] * (1 - self._ordered_agg_corr[1] ** 2)))
+    pitfalls:
+      - "상관 순서와 비용 비율 조건을 못 맞추면 InconsistentModelError — model_selection 으로 부분집합 탐색"
+      - "공분산은 파일럿 표본으로 추정해야 하며 그 비용도 예산"
+    training_use: 정책 평가·보상 기대값을 정밀 시뮬(비쌈)과 빠른 근사 시뮬(쌈)으로 함께 추정해 같은 예산에서 분산을 줄인다(제어 변량).
+  - id: autodiff-objective-gradient
+    new: true
+    name: 추정기 분산을 torch autograd 로 미분해 SLSQP 에 jac 제공
+    category: differentiation
+    bottlenecks: [iteration-count]
+    evidence:
+      - path: mxmc/optimizers/approximate_control_variates/acv_optimizer.py
+        symbol: "ACVOptimizer._compute_objective_function (variance.backward())"
+    pitfalls:
+      - "제약 위반 시 9e99·|r|^2 벌점으로 대체"
+    training_use: 작은 설계 최적화 문제도 목적함수를 autograd 텐서로 쓰면 유한차분 없이 정확한 기울기를 준다.
+  - id: two-stage-gradient-then-simplex
+    new: true
+    name: SLSQP(기울기) 후 그 해에서 Nelder-Mead(벌점) 다듬기
+    category: algo-selection
+    bottlenecks: [ill-conditioning, iteration-count]
+    evidence:
+      - path: mxmc/util/generic_numerical_optimization.py
+        symbol: perform_slsqp_then_nelder_mead
+    excerpt: |
+      slsqp_result = _slsqp(bounds, constraints, initial_guess, obj_func_and_grad)
+      if slsqp_constr_violated: nm_initial_guess = initial_guess
+      else: nm_initial_guess = slsqp_result.x
+      nm_x = perform_nelder_mead(bounds, constraints, nm_initial_guess, obj_func)
+    pitfalls: []
+    training_use: 기울기 방법이 제약 경계에서 흔들리면 그 해를 warm start 로 무기울기 단체법으로 마무리한다.
+  - id: model-subset-selection
+    new: true
+    name: 모델 부분집합 전수 탐색으로 최소 분산 조합 선택
+    category: algo-selection
+    bottlenecks: [sample-efficiency]
+    evidence:
+      - path: mxmc/optimizers/model_selection.py
+        symbol: "AutoModelSelection.optimize"
+    pitfalls:
+      - "모델 수가 늘면 조합 폭발"
+    training_use: 근사 시뮬이 여러 개면 어떤 조합이 실제로 분산을 줄이는지 비용 포함해 고른다.
+verification:
+  - kind: unit
+    path: tests/unit/test_optimizer_interface.py
+    desc: 최적화기 인터페이스·추정 분산 단위 테스트
+benchmark_method: []
+anti_patterns: []
+notes: []

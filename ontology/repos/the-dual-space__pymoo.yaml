@@ -1,0 +1,152 @@
+repo: the-dual-space/pymoo
+url: https://github.com/the-dual-space/pymoo
+commit: e0c04bd5ba420111d31662e624f2f43c53f10425
+analyzed: 2026-12-12
+domains: [math-optimization, black-box-optimization]
+relevance: partial
+summary: NSGA-II/III, MOEA/D, GA, DE, CMA-ES, PSO 등 진화형 단일·다목적 최적화 파이썬 라이브러리. 핫스팟(비지배 정렬·거리)은 Cython/C++ 구현과 순수 파이썬 대체를 함께 두고, 정렬·HV 는 moocore 네이티브로 위임.
+speed_claims: []
+techniques:
+  - id: compiled-hotspot-with-python-fallback
+    new: true
+    name: 핫 함수는 Cython(C++) 판과 순수 파이썬 판을 같은 이름표로 등록, 자동 선택
+    category: codegen
+    bottlenecks: [python-overhead]
+    evidence:
+      - path: pymoo/functions/__init__.py
+        symbol: "get_functions / FunctionLoader.load"
+      - path: pymoo/functions/compiled/non_dominated_sorting.pyx
+        symbol: c_fast_non_dominated_sort
+    excerpt: |
+      "fast_non_dominated_sort": {
+          "python": fast_non_dominated_sort,
+          "cython": "pymoo.functions.compiled.non_dominated_sorting",
+      },
+      if mode == "auto": mode = "cython" if self.is_compiled else "python"
+    effect: null
+    pitfalls: ["컴파일 판이 없으면 느린 파이썬으로 조용히 떨어짐 → 경고(warnings.warn)로 알리고 끌 수 있게"]
+    training_use: "학습 환경의 핫 함수(보상·충돌)를 네이티브 판과 참조 파이썬 판 둘 다 두고 같은 키로 선택, 참조 판으로 동치 검사."
+  - id: cython-unchecked-indexing
+    new: true
+    name: Cython 경계검사·음수인덱스·0나눗셈 검사 끄기 + C++ vector
+    category: codegen
+    bottlenecks: [python-overhead]
+    evidence:
+      - path: pymoo/functions/compiled/non_dominated_sorting.pyx
+        symbol: "파일 머리 지시자"
+    excerpt: |
+      # distutils: language = c++
+      # cython: language_level=2, boundscheck=False, wraparound=False, cdivision=True
+      from libcpp.vector cimport vector
+    effect: null
+    pitfalls: ["경계검사를 끄면 범위 밖 접근이 조용한 메모리 오류가 됨 — 파이썬 판과 대조 테스트 필요"]
+    training_use: "네이티브 확장으로 옮길 때 검사 끄기는 참조 구현 대조 테스트와 짝지어 쓴다."
+  - id: delegate-to-native-library
+    new: true
+    name: 비지배 정렬·하이퍼볼륨을 C 라이브러리(moocore)에 위임, 한도 밖만 자체 구현
+    category: algo-selection
+    bottlenecks: [algorithmic-complexity, python-overhead]
+    evidence:
+      - path: pymoo/util/nds/non_dominated_sorting.py
+        symbol: NonDominatedSorting.do
+      - path: pymoo/indicators/hv/__init__.py
+        symbol: "from moocore import hypervolume"
+    excerpt: |
+      # moocore's native functions support at most 255 objectives (the range of its
+      # C dimension type); beyond that pymoo falls back to its own implementation
+      elif self.dominator is None and F.shape[1] <= MOOCORE_MAX_OBJECTIVES:
+          ranks = pareto_rank(F_sort)
+    effect: null
+    pitfalls: ["사용자 정의 dominator 가 있으면 네이티브 경로를 못 씀"]
+    training_use: "다목적 HPO·리그 평가에서 파레토 순위·HV 는 검증된 네이티브 라이브러리를 쓰고 직접 짜지 않는다."
+  - id: biobjective-sorted-sweep
+    new: true
+    name: 2목적은 사전식 정렬 후 두 번째 목적 최소값 스윕으로 전선 배정
+    category: problem-structure
+    bottlenecks: [algorithmic-complexity]
+    evidence:
+      - path: pymoo/functions/standard/non_dominated_sorting.py
+        symbol: _fast_biobjective_nondominated_sort
+    excerpt: |
+      sorted_indices = np.lexsort((F[:, 1], F[:, 0]))
+      ...
+      if sorted_F[i, 1] >= min_second_obj:
+          is_dominated = True
+    effect: null
+    pitfalls: ["첫 목적 동률은 두 번째 목적 오름차순이어야 함(주석)", "추정: 문서는 O(N log N) 이라 하나 전선마다 전체를 다시 훑어 전선 수 K 에 대해 O(N·K)", "추정: 완전히 같은 점 둘은 >= 비교로 서로 다른 전선에 배정됨"]
+    training_use: "목적이 2개뿐이면 일반 O(MN²) 정렬 대신 정렬 기반 스윕을 쓴다."
+  - id: early-stop-partial-sort
+    new: true
+    name: 필요한 개수만큼 순위가 매겨지면 정렬 중단(n_stop_if_ranked, n_fronts)
+    category: divergence
+    bottlenecks: [algorithmic-complexity]
+    evidence:
+      - path: pymoo/util/nds/non_dominated_sorting.py
+        symbol: NonDominatedSorting.do
+    excerpt: |
+      if n_stop_if_ranked is not None and n_ranked >= n_stop_if_ranked:
+          break
+    effect: null
+    pitfalls: []
+    training_use: "생존 선택처럼 상위 k 개만 필요하면 전체 정렬 대신 부분 정렬로 멈춘다."
+  - id: skip-already-evaluated
+    new: true
+    name: 이미 평가된 개체는 다시 평가하지 않음
+    category: training-loop
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: pymoo/core/evaluator.py
+        symbol: Evaluator.eval
+    excerpt: |
+      if skip_already_evaluated:
+          I = [i for i, ind in enumerate(pop) if not all([e in ind.evaluated for e in evaluate_values_of])]
+    effect: null
+    pitfalls: ["잡음 있는 목적(RL 수익)에서는 재평가가 필요할 수 있음 — 끄는 옵션 존재"]
+    training_use: "진화형 정책 탐색에서 생존한 부모를 재평가하지 않아 시뮬 호출을 아낀다(잡음 크면 재평가 정책 별도)."
+  - id: vectorized-population-eval
+    new: true
+    name: 개체군 전체를 한 번에 평가(벡터화 Problem), 원소별은 starmap/joblib/GPU 러너로
+    category: vectorization
+    bottlenecks: [python-overhead, wallclock-eval-cost]
+    evidence:
+      - path: pymoo/core/problem.py
+        symbol: "Problem._evaluate_vectorized / _evaluate_elementwise / elementwise_runner"
+      - path: docs/source/parallelization/gpu.md
+        symbol: "GPU Acceleration"
+    excerpt: |
+      x = torch.from_numpy(x)
+      if torch.cuda.is_available(): x = x.cuda()
+      f = torch.sum(torch.pow(x, 2), dim=1)
+      out["F"] = f.detach().cpu().clone().numpy()
+    effect: null
+    pitfalls: ["JAX 는 float64 설정을 켜지 않으면 결과가 달라짐(gpu.md IMPORTANT)", "세대마다 CPU↔GPU 복사 — 평가가 가벼우면 PCIe 비용이 지배(추정)"]
+    training_use: "진화 전략으로 정책·하이퍼파라미터를 찾을 때 개체군 전체를 배치 환경 한 번의 롤아웃으로 평가한다."
+  - id: sliding-window-termination
+    new: true
+    name: x·f·제약위반 변화량을 기간(period) 동안 관찰하는 견고한 종료
+    category: convergence-control
+    bottlenecks: [iteration-count]
+    evidence:
+      - path: pymoo/termination/default.py
+        symbol: "DefaultSingleObjectiveTermination / DefaultMultiObjectiveTermination"
+    excerpt: |
+      x = RobustTermination(DesignSpaceTermination(xtol), period=period)
+      f = RobustTermination(SingleObjectiveSpaceTermination(ftol, only_feas=True), period=period)
+      return max(p)   # 여러 기준 중 가장 진행된 것
+    effect: null
+    pitfalls: []
+    training_use: "학습 조기종료도 한 번의 정체가 아니라 기간 창 동안의 변화량으로 판정한다."
+verification:
+  - kind: reference-parity
+    path: tests/benchmark/run_native_biobj.py
+    desc: "2목적 전용 정렬과 기본 정렬의 전선 집합이 같은지 확인하며 시간 비교"
+  - kind: unit
+    path: tests/misc/test_non_dominated_sorting.py
+    desc: "여러 정렬 구현 간 결과 일치"
+benchmark_method:
+  - "run_native_biobj.py: 크기별 무작위 F(seed 42), perf_counter 3회 평균, 정확성 플래그와 속도비를 함께 출력"
+anti_patterns:
+  - desc: "컴파일 모듈이 없을 때 stdout print 로 알리던 것을 필터 가능한 warnings 로 바꿈"
+    evidence: pymoo/functions/__init__.py
+notes:
+  - "속도 수치 발표 없음(벤치 스크립트만)."

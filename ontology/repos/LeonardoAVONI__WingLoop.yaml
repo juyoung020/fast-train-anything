@@ -1,0 +1,53 @@
+repo: LeonardoAVONI/WingLoop
+url: https://github.com/LeonardoAVONI/WingLoop
+commit: a518baff554958327f05a3b633f538789bea13fc
+analyzed: 2026-12-12
+domains: [flight-dynamics, gnc-autopilot, aircraft-design]
+relevance: partial
+summary: 유연 항공기 해석기 ASWING을 subprocess 표준입출력으로 몰아 Python·MATLAB·Simulink(FMU) 제어 법칙과 폐루프 시뮬하는 도구. 외부 프로그램 연동의 IPC 비용과 동기화 함정이 핵심.
+speed_claims: []
+techniques:
+  - id: chunked-cosim-steps
+    new: true
+    name: 외부 시뮬과의 왕복을 K 스텝 묶음으로 줄여 IPC 비용 분할 상환
+    category: training-loop
+    bottlenecks: [serialization, host-sync]
+    evidence:
+      - path: README.md
+        symbol: "either step by step or in chunks of K timesteps"
+      - path: WingLoop_Library/WingLoop.py
+        symbol: (시간 진행 루프)
+    excerpt: null
+    effect: null
+    pitfalls:
+      - K를 키우면 제어 주기가 길어져 제어 품질과 맞교환(액션 반복과 같음)
+    training_use: 외부 바이너리 시뮬 RL에서 action repeat·K스텝 묶음으로 프로세스 왕복 횟수를 줄인다
+  - id: file-end-marker-sync
+    new: true
+    name: 외부 프로그램이 쓴 파일을 크기 안정 + 끝 표식 둘 다로 완료 판정
+    category: verification
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: WingLoop_Library/Aswing_Director.py
+        symbol: send_writefile_command_and_receive, _ends_with
+    excerpt: |
+      # Under CPU load (parallel ASWING runs) a write can pause longer than the size-check interval,
+      # and the size test alone then returns a truncated file (seen 2026-11-01: spurious "not converged"
+      # steps and lost/duplicated samples after WingLoop's retry).
+    effect: null
+    pitfalls:
+      - 크기 안정만 보면 병렬 부하 때 잘린 파일을 읽어 표본 손실·중복
+    training_use: 외부 시뮬 병렬 수집 시 출력 완료를 명시 표식으로 확인해 조용한 데이터 오염 방지
+verification:
+  - kind: other
+    path: WingLoop_Library/Aswing_Director.py
+    desc: 파일 끝 표식 검사로 잘린 출력 검출
+benchmark_method: []
+anti_patterns:
+  - desc: 명령 응답을 고정 wait_time 동안 busy-wait로 큐를 폴링(응답이 빨라도 항상 timer만큼 대기)
+    evidence: WingLoop_Library/Aswing_Director.py
+  - desc: 파일 존재를 time.sleep(1e-8) 루프로 폴링(사실상 스핀)
+    evidence: WingLoop_Library/Aswing_Director.py
+  - desc: __pycache__·Simulink slprj 빌드 산출물(.so)을 저장소에 커밋
+    evidence: WingLoop_Library/slprj
+notes: []

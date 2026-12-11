@@ -1,0 +1,166 @@
+repo: NVIDIA/TensorRT-LLM
+url: https://github.com/NVIDIA/TensorRT-LLM
+commit: 3429d018f7e6bd4f2c0935984b2e85dc238a7133
+analyzed: 2026-12-12
+domains: [llm-inference, gpu-kernels, quantization, ml-compiler]
+relevance: core
+summary: NVIDIA 공식 LLM 추론 라이브러리. 디코드 전용 XQA 어텐션(GQA 헤드 묶음을 MMA M 축에, Hopper 는 TMA 로더 워프그룹+GMMA 워프그룹 전문화, 시퀀스 분할 멀티블록, PDL), Lamport 방식(-0.0 표식) 플래그 없는 all-reduce 와 RMSNorm·양자화 융합, 마지막 웨이브 낭비를 최소화하는 CUTLASS 설정 선택, in-flight 배칭 용량 스케줄러를 갖췄다.
+speed_claims: []
+techniques:
+  - id: gqa-head-packing-mma
+    new: true
+    name: 디코드 어텐션에서 K/V 헤드 하나를 공유하는 Q 헤드 묶음(GQA 그룹)을 MMA 의 M 축으로 쌓아 텐서코어 사용
+    category: attention-kernels
+    bottlenecks: [tensor-core-underuse, memory-bandwidth]
+    evidence:
+      - path: cpp/kernels/xqa/defines.h
+        symbol: HEAD_GRP_SIZE
+      - path: cpp/kernels/xqa/mha_sm90.cu
+        symbol: ctaNbQHeads, gemm0M
+    excerpt: |
+      // nbQHeads / nbKHeads for MQA/GQA
+      #define HEAD_GRP_SIZE 8
+      inline constexpr uint32_t ctaNbValidQHeads = headGrpSize * beamWidth;
+      inline constexpr uint32_t ctaNbQHeads = roundUp(ctaNbValidQHeads, swapAB ? 8U : 64U);
+      inline constexpr uint32_t gemm0M = (swapAB ? gemm0CtaTileNbTokens : ctaNbQHeads);
+    effect: null
+    pitfalls:
+      - 그룹이 작으면 M=64 로 반올림하면서 낭비 — 투기 디코딩처럼 Q 길이가 작고 고정이면 SWAP AB(토큰을 M 축으로)로 바꿈
+    training_use: 배치 1 디코드처럼 행렬-벡터가 되는 어텐션은 같은 K/V 를 쓰는 쿼리들(GQA 헤드, 빔, 초안 토큰)을 M 축에 모아 행렬-행렬로 만들고 KV 를 한 번만 읽는다
+  - id: split-kv-multiblock-decode
+    new: true
+    name: 긴 KV 를 여러 CTA 가 나눠 부분 softmax(max, sum)를 만들고 마지막에 병합(멀티블록·flash-decoding)
+    category: attention-kernels
+    bottlenecks: [low-occupancy, latency-bound]
+    evidence:
+      - path: cpp/kernels/xqa/mha_sm90.cu
+        symbol: kernel_mha (isMultiBlockMode, nbSubSeq)
+    excerpt: |
+      bool const isMultiBlockMode = (maxNbSubSeq > 1 && nbTilesInUse >= multiBlockMinNbTiles);
+      uint32_t const nbSubSeq = isMultiBlockMode ? mha::min(nbTilesInUse / multiBlockMinNbTilesPerCta, maxNbSubSeq) : 1;
+    effect: null
+    pitfalls:
+      - 짧은 시퀀스에서는 병합 비용이 이득보다 커서 최소 타일 수 문턱을 둔다(multiBlockMinNbTiles, 코드에 튜닝 필요 표시)
+    training_use: 배치가 작고 문맥이 긴 평가·롤아웃에서 SM 을 채우려면 시퀀스 축을 쪼갠다
+  - id: warp-specialized-producer-consumer
+    new: true
+    name: 워프그룹을 역할별로 나눔 — TMA 적재 워프 + QK GMMA·softmax 워프그룹 + PV GMMA 워프그룹
+    category: async-pipelining
+    bottlenecks: [latency-bound, tensor-core-underuse]
+    evidence:
+      - path: cpp/kernels/xqa/mha_sm90.cu
+        symbol: kernel_mha (warpIdx.z == 0 / 1 / 2)
+    excerpt: |
+      __launch_bounds__(128 * 3, headElems* ctaNbQHeads <= 128 * 16 ? 3 : 2)
+      auto const warpIdx = getWarpIdx(uint3{128, 1, 3});
+      if (warpIdx.z == 0) { ... gmma::mma_async_shmA ... }
+      else if (warpIdx.z == 1) { ... }
+      else { assert(warpIdx.z == 2); /* Q/K/V loader warps */ }
+    effect: null
+    pitfalls:
+      - 공유메모리 배리어(생산자-소비자)로 단계를 넘겨야 하며, 레지스터 예산을 역할별로 다르게 써야 occupancy 를 지킨다
+    training_use: sm90 이상에서 메모리 바운드 커널은 적재 전담 워프와 계산 워프를 분리해 TMA 대기와 계산을 겹친다
+  - id: programmatic-dependent-launch
+    new: true
+    name: PDL(griddepcontrol / cudaGridDependencySynchronize)로 앞 커널 꼬리와 다음 커널 프롤로그를 겹침
+    category: launch-sync
+    bottlenecks: [launch-overhead, latency-bound]
+    evidence:
+      - path: cpp/kernels/xqa/defines.h
+        symbol: "ENABLE_PDL (0 no PDL, 1 naive, 2 aggressive)"
+      - path: cpp/kernels/xqa/mha_sm90.cu
+        symbol: preExit, acqBulk
+      - path: cpp/tensorrt_llm/kernels/communicationKernels/allReduceFusionKernels.cu
+        symbol: allreduce_fusion_kernel_oneshot_lamport (cudaGridDependencySynchronize)
+    effect: null
+    pitfalls:
+      - 앞 커널 출력에 의존하는 읽기는 반드시 의존 동기화 뒤로 — 그 전에는 주소 계산·상수 적재만
+    training_use: 작은 커널이 줄지어 도는 디코드·환경 스텝에서 런치 사이 빈 시간을 줄인다(CUDA Graph 와 함께)
+  - id: lamport-flag-free-allreduce
+    new: true
+    name: 수신 버퍼를 -0.0 으로 채워 두고 값이 -0 이 아니게 될 때까지 데이터 자체를 폴링 — 별도 플래그·배리어 없는 one-shot all-reduce, 3중 버퍼 순환 청소
+    category: multi-device
+    bottlenecks: [communication, latency-bound]
+    evidence:
+      - path: cpp/tensorrt_llm/kernels/communicationKernels/allReduceFusionKernels.cu
+        symbol: LamportComm, allreduce_fusion_kernel_oneshot_lamport
+    excerpt: |
+      int data_offset = flag_value % 3;
+      int clear_offset = (flag_value + 2) % 3;
+      ...
+      float4 clear_vec = get_neg_zero();
+      ...
+      done &= !is_neg_zero(vals[r]);
+    effect: null
+    pitfalls:
+      - 실제 결과가 -0.0 이면 구분 불가 — 쓰는 쪽이 -0 을 +0 으로 바꿔 써야 한다(추정: 구현이 이를 처리)
+      - 버퍼 3개 순환 — 지금 쓰는 것, 남이 읽는 것, 청소할 것
+    training_use: 텐서 병렬 소형 all-reduce(토큰 수 적음)는 왕복 동기화 없이 한 번에 끝내 지연을 줄인다
+  - id: fused-allreduce-norm-quant
+    new: true
+    name: all-reduce + 잔차 더하기 + RMSNorm + FP8/FP4 양자화를 한 커널로
+    category: kernel-fusion
+    bottlenecks: [memory-roundtrip, launch-overhead]
+    evidence:
+      - path: cpp/tensorrt_llm/kernels/communicationKernels/allReduceFusionKernels.cu
+        symbol: HasRMSNorm<Pattern>, allreduce_fusion_kernel_twoshot_sync
+    effect: null
+    pitfalls:
+      - 토큰 수가 kOneShotMaxToken 이하면 one-shot, 넘으면 two-shot 으로 경로가 갈림
+    training_use: 텐서 병렬 학습·추론에서 통신 뒤 곧바로 오는 원소별 연산을 통신 커널 에필로그에 붙여 메모리 왕복을 없앤다
+  - id: wave-quantization-tile-select
+    new: false
+    name: GEMM 타일·split-k 후보를 (총 웨이브 수 - 소수 웨이브 수)로 점수 매겨 마지막 웨이브 유휴를 최소화
+    category: autotuning
+    bottlenecks: [load-imbalance, low-occupancy]
+    evidence:
+      - path: cpp/tensorrt_llm/kernels/cutlass_kernels/cutlass_heuristic.cpp
+        symbol: estimate_best_config_from_occupancies
+    excerpt: |
+      int const ctas_per_wave = occupancy * multi_processor_count;
+      int const ctas_for_problem = ctas_in_m_dim * ctas_in_n_dim * split_k_factor;
+      int const num_waves_total = (ctas_for_problem + ctas_per_wave - 1) / ctas_per_wave;
+      float const num_waves_fractional = ctas_for_problem / float(ctas_per_wave);
+      float const current_score = float(num_waves_total) - num_waves_fractional;
+    effect: null
+    pitfalls:
+      - 점수가 같으면 더 깊은 파이프라인·작은 split-k·작은 M 타일을 선호(동률 규칙)
+      - n >= SM수*256 이면 split-k 를 끈다
+    training_use: 직접 고른 GEMM 타일이 SM 수에 맞지 않아 마지막 웨이브가 비는지 이 식으로 먼저 계산한다
+  - id: kv-cache-16b-interleaved-layout
+    new: true
+    name: K 캐시를 [B,H,Dh/x,L,x](x=16바이트 원소 수)로 두어 스레드마다 16B 벡터 적재
+    category: memory-layout
+    bottlenecks: [uncoalesced-access, memory-bandwidth]
+    evidence:
+      - path: cpp/tensorrt_llm/kernels/decoderMaskedMultiheadAttention/mmha_notes.md
+        symbol: k_cache layout
+    excerpt: |
+      Layout: `[B, H, Dh/x, L, x]` where `x == QK_ELTS_IN_16B`, i.e., `x == 16` (FP8), `x == 8` (FP16), `x == 4` (FP32)
+    effect: null
+    pitfalls:
+      - THREADS_PER_KEY 를 256/THREADS_PER_BLOCK 로 정하는 단순 휴리스틱(문서가 인정)
+    training_use: 개체별 상태를 읽는 커널은 한 스레드가 16B 단위로 연속 읽게 축을 재배치한다
+  - id: continuous-batching
+    new: false
+    name: in-flight 배칭 — 용량 스케줄러(MaxUtilization / GuaranteedNoEvict / Static)
+    category: scheduling-batching
+    bottlenecks: [low-occupancy, kv-cache-memory]
+    evidence:
+      - path: cpp/tensorrt_llm/batch_manager/capacityScheduler.cpp
+        symbol: MaxUtilizationScheduler::operator(), StaticBatchScheduler
+    effect: null
+    pitfalls:
+      - MaxUtilization 은 KV 가 모자라면 마지막에 시작한 요청을 pause(선점)한다
+    training_use: 롤아웃 생성기에서 KV 여유를 보고 요청을 받는 정책을 고른다
+verification:
+  - kind: reference-parity
+    path: cpp/kernels/xqa/RefChecker.cuh
+    desc: XQA 커널 출력을 참조 구현과 대조하는 단위 테스트(gtest+Eigen)
+benchmark_method:
+  - XQA 단위 테스트에서 XQA_ZERO_FILL=1 로 입력 생성 시간을 빼고 성능 측정(README 가 측정에 영향 있다고 명시)
+anti_patterns:
+  - desc: 0 으로 채운 입력으로 성능을 재면 실제 데이터와 결과가 다를 수 있다(README 경고) — 전력·캐시 압축 효과
+    evidence: cpp/kernels/xqa/README.md
+notes:
+  - 추정: 0 채움 입력이 빠른 이유는 GPU 의 데이터 의존 전력·압축 때문일 수 있다.

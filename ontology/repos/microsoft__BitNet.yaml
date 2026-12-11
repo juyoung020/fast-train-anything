@@ -1,0 +1,164 @@
+repo: microsoft/BitNet
+url: https://github.com/microsoft/BitNet
+commit: 0b341e582afbf9e1011f24744b554c96a3477eb5
+analyzed: 2026-12-12
+domains: [quantization, llm-inference, cpu-simd, edge-deploy]
+relevance: core
+summary: 1.58비트(삼진 {-1,0,1}) LLM 공식 추론 프레임워크 bitnet.cpp(llama.cpp 기반). CPU 는 (1) I2_S — 가중치 2비트 패킹을 시프트·마스크로 풀어 INT8 활성과 AVX2 maddubs / NEON sdot 로 곱하는 W2A8 커널, (2) TL1/TL2 — 활성 묶음별 가능한 부분합 표(LUT)를 만들고 가중치 인덱스로 vqtbl/pshufb 조회하는 곱셈 없는 커널(모델 모양별 코드 생성). GPU 는 lop3 로 int2→int8 풀고 __dp4a. 블록 크기·병렬 방식은 재빌드 스윕으로 자동 튜닝.
+speed_claims:
+  - quote: "bitnet.cpp achieves speedups of 1.37x to 5.07x on ARM CPUs, with larger models experiencing greater performance gains."
+    source: README.md
+    hardware: ARM CPU
+    precision: int8
+    scale: "BitNet b1.58 모델 여러 크기"
+    step_definition: "llama.cpp 전정밀 대비 토큰 생성"
+    value: 5.07
+    unit: x
+    normalized: null
+    caveats:
+      - "x86 은 2.37~6.17배, 에너지 71.9~82.2% 절감(README)"
+  - quote: "parallel kernel implementations with configurable tiling and embedding quantization support, achieving 1.15x to 2.1x additional speedup over the original implementation."
+    source: README.md
+    hardware: unknown
+    precision: int8
+    scale: "BitNet-b1.58-2B-4T"
+    step_definition: "이전 bitnet.cpp 구현 대비"
+    value: 2.1
+    unit: x
+    normalized: null
+    caveats: []
+  - quote: "[2048, 2048] × [2048, 2048] | 173.175±0.214 | 103.112±0.552 | **93.276±0.612**"
+    source: src/README.md
+    hardware: AMD EPYC 7V13, 1 thread
+    precision: int8
+    scale: "2048x2048 x 2048x2048 I2_S GEMM"
+    step_definition: "커널 1회 ms (병렬 없음 / 가중치 병렬 / 활성 병렬)"
+    value: 93.276
+    unit: ms
+    normalized: null
+    caveats:
+      - "배치 1 GEMV 에선 가중치 병렬(0.058ms)이 활성 병렬(0.076)보다 빠름"
+techniques:
+  - id: ternary-2bit-int8-dot-simd
+    new: true
+    name: 삼진 가중치를 2비트 4개/바이트로 패킹 → 시프트·마스크(0x03)로 풀고 INT8 활성과 _mm256_maddubs_epi16(NEON vdotq_s32)로 곱해 INT16 누적 32회 후 madd 로 INT32 확장
+    category: simd-intrinsics
+    bottlenecks: [memory-bandwidth, instruction-throughput]
+    evidence:
+      - path: src/ggml-bitnet-mad.cpp
+        symbol: ggml_vec_dot_i2_i8_s (AVX2 / ARM_FEATURE_DOTPROD 경로)
+    excerpt: |
+      __m256i xq8_3 = _mm256_loadu_si256((const __m256i*)(px));
+      __m256i xq8_2 = _mm256_srli_epi16(xq8_3, 2);  ... xq8_0 = _mm256_srli_epi16(xq8_3, 6);
+      xq8_3 = _mm256_and_si256(xq8_3, mask);         // mask = 0x03
+      xq8_0 = _mm256_maddubs_epi16(xq8_0, yq8_0);    // u8(0..2) x s8 → s16 쌍합
+      accu32 = _mm256_add_epi16(accu32, _mm256_add_epi16(xq8_0, xq8_1));
+      accu = _mm256_add_epi32(_mm256_madd_epi16(accu32, one16), accu);   // 32회마다 INT32 로
+    effect: {claim: "x86 2.37~6.17배, ARM 1.37~5.07배", source: README.md, conditions: "전정밀 llama.cpp 대비"}
+    pitfalls:
+      - "가중치를 {0,1,2}(부호 없는)로 저장해 maddubs 의 u8 x s8 조건을 맞추고, 오프셋(-1)은 활성 합으로 따로 보정(추정)"
+      - "INT16 누적은 오버플로 한계 때문에 32 블록마다 INT32 로 넓혀야 함"
+      - "QK_I2_S 는 x86 128, ARM 64 로 블록 크기가 다름"
+    training_use: CPU 롤아웃 워커에서 저비트 정책의 GEMV 를 메모리 대역 4~8배 절감 + 정수 SIMD 로
+  - id: lut-based-lowbit-gemv
+    new: false
+    name: TL1/TL2 — 활성 2~3개 묶음의 가능한 모든 부분합을 INT8 표로 만들고(lut_ctor), 가중치 니블을 인덱스로 vqtbl1q_s8 / pshufb 조회해 곱셈 없이 누적
+    category: simd-intrinsics
+    bottlenecks: [compute-bound, instruction-throughput]
+    evidence:
+      - path: preset_kernels/bitnet_b1_58-3B/bitnet-lut-kernels-tl1.h
+        symbol: lut_ctor / tbl_impl_3200_8640
+    excerpt: |
+      uint8x16_t vec_a0_top = vshrq_n_u8(vec_a_0, 4);
+      uint8x16_t vec_a0_bot = vandq_u8(vec_a_0, vec_mask);
+      int8x16_t  vec_v_0_left_tmp0 = vqtbl1q_s8(vec_lut[8 * k + 0], vec_a0_top);
+      int8x16x2_t vec_v_left_0 = vzipq_s8(vec_v_0_left_tmp1, vec_v_0_left_tmp0);
+      vec_c[0] += vec_v_left_0.val[0];
+    effect: null
+    pitfalls:
+      - "표 값은 활성 per-tensor 스케일(127/max)로 INT8 양자화 — 표 자체가 근사"
+      - "모델 모양(M,K)마다 BM·BK 상수를 박은 커널을 코드 생성(utils/codegen_tl1.py)해야 함"
+    training_use: 극저비트 가중치 x 작은 활성 묶음 구조면 곱셈을 레지스터 표 조회(16바이트 vqtbl)로 대체
+  - id: codegen-from-model
+    new: false
+    name: 모델 행렬 모양별로 타일 상수(BM·BK)를 박은 LUT 커널 헤더와 설정 ini 를 생성
+    category: codegen
+    bottlenecks: [register-pressure, instruction-throughput]
+    evidence:
+      - path: utils/codegen_tl1.py
+        symbol: gen_tbl_impl
+      - path: preset_kernels/bitnet_b1_58-3B/kernel_config_tl1.ini
+        symbol: config
+    excerpt: |
+      #define BM3200_8640 160
+      #define BBK3200_8640 64
+      inline void tbl_impl_3200_8640(int32_t* c, int8_t* lut, uint8_t* a) {
+    effect: null
+    pitfalls: []
+    training_use: 고정 구조 정책망은 층 모양마다 상수 박은 커널을 생성
+  - id: lop3-magic-number-dequant
+    new: false
+    name: GPU 에서 int2 16개를 lop3(0x03030303 마스크)로 int8 로 풀고 __vsubss4 로 -2 영점, __dp4a 로 INT8 내적
+    category: quantization
+    bottlenecks: [instruction-throughput]
+    evidence:
+      - path: gpu/bitnet_kernels/bitnet_kernels.h
+        symbol: decode_i2s_to_i8s / ladder_int8xint2_kernel
+    excerpt: |
+      static constexpr uint immLut = (0xf0 & 0xcc) | 0xaa;
+      static constexpr uint BOTTOM_MASK = 0x03030303;
+      i8s[i] = __vsubss4(i8s[i], 0x02020202);
+      in_thread_C_local[0] = __dp4a(*(int *)&A_local[...], *(int *)&B_decode_local[...], in_thread_C_local[0]);
+    effect: null
+    pitfalls:
+      - "가중치를 {e0,e4,e8,e12,...} 순서로 미리 섞어(pack_weight.py) lop3 한 번에 4개씩 바이트 경계에 오게 함"
+      - "모양별 템플릿 인스턴스 하드코딩(bitlinear_int8xint2 의 if 사슬) — 새 모델은 추가 필요"
+    training_use: GPU 저비트 정책 추론에서 정수 경로(dp4a)만으로 GEMV
+  - id: weight-vs-activation-parallel-unpack
+    new: true
+    name: 2비트 가중치 풀기 비용을 여러 활성 행에 나눠 쓰는 '활성 병렬' vs 여러 가중치 행을 한 호출에 처리하는 '가중치 병렬'을 배치 크기로 선택
+    category: cache-blocking
+    bottlenecks: [instruction-throughput, cache-miss]
+    evidence:
+      - path: src/ggml-bitnet-mad.cpp
+        symbol: ACT_PARALLEL
+      - path: src/README.md
+        symbol: Weight & Activation Parallelism
+    excerpt: |
+      #define ROW_BLOCK_SIZE 4
+      #define COL_BLOCK_SIZE 128
+      #define PARALLEL_SIZE 4
+    effect: {claim: "2048³ GEMM 173.2ms → 93.3ms (활성 병렬)", source: src/README.md, conditions: "AMD EPYC 7V13 1스레드"}
+    pitfalls:
+      - "배치 1(GEMV)에서는 가중치 병렬이 더 빠름 — 기본값(활성 병렬)이 모든 경우 최선은 아님"
+    training_use: 풀기(디코드) 비용이 있는 압축 가중치는 배치 축으로 재사용해 상각
+  - id: autotune-config-sweep
+    new: false
+    name: 블록 크기·병렬 방식 조합마다 헤더를 생성하고 재빌드·실측(t/s)해 최적 설정 선택
+    category: autotuning
+    bottlenecks: [developer-time]
+    evidence:
+      - path: utils/tune_gemm_config.py
+        symbol: GemmTuner.test_configuration
+    excerpt: |
+      content += f"#define ROW_BLOCK_SIZE {row_block_size}\n"
+      content += f"#define COL_BLOCK_SIZE {col_block_size}\n"
+      content += f"#define PARALLEL_SIZE {parallel_size}\n"
+    effect: null
+    pitfalls:
+      - "원래 설정 백업·복원(backup_config/restore_config)을 해야 튜닝 실패 시 빌드가 깨지지 않음"
+    training_use: CPU 마다 캐시 크기가 달라 타일 상수를 실측 스윕으로 정한다
+verification:
+  - kind: other
+    path: utils/test_perplexity.py
+    desc: 변환 모델의 혼잡도로 무손실 여부 확인
+  - kind: unit
+    path: gpu/test.py
+    desc: GPU int8xint2 커널 결과를 참조 matmul 과 대조
+benchmark_method:
+  - "utils/e2e_benchmark.py: llama-bench 로 프롬프트·생성 tok/s, 스레드 수 지정"
+  - "src/README.md: 커널 단독 평균±표준편차(ms), 1스레드 고정"
+  - "utils/test_power.sh: 에너지 측정"
+anti_patterns: []
+notes:
+  - "삼진 가중치는 학습 시점부터 1.58비트로 학습한 모델(BitNet b1.58) 전제 — PTQ 아님"

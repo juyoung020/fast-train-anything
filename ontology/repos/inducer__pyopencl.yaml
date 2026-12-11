@@ -1,0 +1,96 @@
+repo: inducer/pyopencl
+url: https://github.com/inducer/pyopencl
+commit: 2a79474f598139298ddc29d08af71e86e8a62f34
+analyzed: 2026-12-12
+domains: [gpu-programming, compiler-dsl]
+relevance: partial
+summary: Python용 OpenCL 바인딩 + 템플릿 커널 생성(elementwise·reduction·scan·정렬). 소스·옵션·장치·포함 헤더 해시로 바이너리 캐시, 커널 인자 설정 코드를 생성·영속 캐시, 부동소수 방식 크기 빈 메모리 풀, 카운터 기반 Philox/Threefry 난수를 제공한다.
+speed_claims: []
+techniques:
+  - id: nvrtc-runtime-cache
+    new: false
+    name: 런타임 컴파일 바이너리를 (소스, 옵션, 장치, 포함 헤더 md5)로 디스크 캐시
+    category: codegen
+    bottlenecks: [recompilation]
+    evidence:
+      - path: pyopencl/cache.py
+        symbol: get_cache_key, get_dependencies, check_dependencies, _create_built_program_from_source_cached
+    excerpt: |
+      checksum = new_hash()
+      update_checksum(checksum, src)
+      update_checksum(checksum, options_bytes)
+      update_checksum(checksum, str(get_device_cache_id(device)))
+    effect: null
+    pitfalls:
+      - "#include 헤더가 바뀌면 캐시가 낡으므로 의존 파일 md5까지 검사(get_dependencies)"
+    training_use: 보상·동역학 커널을 런타임 생성할 때 헤더 의존까지 키에 넣어 낡은 바이너리 방지
+  - id: generated-arg-marshalling
+    new: true
+    name: 커널 인자 설정·enqueue 파이썬 코드를 시그니처별로 생성해 영속 캐시(인자당 해석 오버헤드 제거)
+    category: launch-sync
+    bottlenecks: [python-overhead, launch-overhead]
+    evidence:
+      - path: pyopencl/invoker.py
+        symbol: generate_enqueue_and_set_args, invoker_cache (WriteOncePersistentDict)
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 파이썬에서 작은 커널을 자주 부를 때 인자 마샬링을 특화 코드로 생성해 호출당 비용 감소
+  - id: binned-memory-pool
+    new: true
+    name: 크기를 지수+상위 비트(가수) 빈으로 나눠 해제 블록을 재사용하는 장치 메모리 풀
+    category: memory-layout
+    bottlenecks: [memory-capacity, host-sync]
+    evidence:
+      - path: src/mempool.hpp
+        symbol: memory_pool::bin_number, alloc_size
+      - path: pyopencl/tools.py
+        symbol: MemoryPool, ImmediateAllocator
+    excerpt: |
+      signed l = static_cast<signed>(bitlog2(size));
+      size_type shifted = signed_right_shift(size, l-signed(m_leading_bits_in_bin_id));
+      size_type chopped = shifted & mantissa_mask();
+      return (l << m_leading_bits_in_bin_id) | chopped;
+    effect: null
+    pitfalls:
+      - 빈 경계로 올림해 내부 단편화(최대 1/2^leading_bits)
+    training_use: 크기가 매번 바뀌는 임시 버퍼(가변 길이 에피소드)도 할당 API 호출 없이 재사용
+  - id: counter-based-rng
+    new: true
+    name: 카운터 기반 Philox/Threefry 난수(키+카운터, 상태 저장 없음)
+    category: training-loop
+    bottlenecks: [memory-bandwidth, correctness-risk]
+    evidence:
+      - path: pyopencl/clrandom.py
+        symbol: PhiloxGenerator, Random123GeneratorBase
+      - path: pyopencl/cl/pyopencl-random123/philox.cl
+        symbol: (Philox)
+    excerpt: null
+    effect: null
+    pitfalls:
+      - 카운터 관리(counter_max 넘김)를 호출자가 책임
+    training_use: 개체별 (시드, 스텝) 카운터로 난수를 만들어 RNG 상태 버퍼 없이 재현 가능한 병렬 리셋·잡음
+  - id: template-dsl-backends
+    new: false
+    name: 원소별·리덕션·스캔(세그먼트 포함) 커널을 Mako 템플릿으로 생성
+    category: codegen
+    bottlenecks: [developer-time]
+    evidence:
+      - path: pyopencl/elementwise.py
+        symbol: ElementwiseKernel
+      - path: pyopencl/scan.py
+        symbol: GenericScanKernel (is_segmented)
+      - path: pyopencl/reduction.py
+        symbol: ReductionKernel
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 리턴 누적·GAE 같은 역방향 세그먼트 스캔을 범용 스캔 생성기로
+verification:
+  - kind: unit
+    path: test
+    desc: pytest + CI(여러 OpenCL 구현, pocl 등)
+benchmark_method:
+  - pyopencl/characterize/performance.py 로 장치 지연·대역폭 특성 측정
+anti_patterns: []
+notes: []

@@ -1,0 +1,102 @@
+repo: upb-lea/gym-electric-motor
+url: https://github.com/upb-lea/gym-electric-motor
+commit: b474daf9cf1ef55e9161009cb06bb996072d0df0
+analyzed: 2026-12-12
+domains: [rl-env, ode-dae, other]
+relevance: partial
+summary: 전기 모터(DC·PMSM·유도·SynRM·SRM) 구동계(전원·컨버터·모터·부하)를 ODE로 묶은 Gymnasium 강화학습 환경. 모터 방정식을 상수 행렬×특징 벡터 곱으로 표현하고 해석적 야코비안을 강성 솔버에 공급하며, 기본은 하위 스텝 Euler. 단일 환경 numpy 구조.
+speed_claims: []
+techniques:
+  - id: linear-in-features-model-matrix
+    new: true
+    name: 모터 ODE 를 파라미터 변경 시 한 번 만든 상수 행렬과 특징 벡터(ω, i, u, ω·i)의 곱 하나로 평가
+    category: memory-layout
+    bottlenecks: [python-overhead]
+    evidence:
+      - path: src/gym_electric_motor/physical_systems/electric_motors/permanent_magnet_synchronous_motor.py
+        symbol: PermanentMagnetSynchronousMotor._update_model
+      - path: src/gym_electric_motor/physical_systems/electric_motors/synchronous_motor.py
+        symbol: SynchronousMotor.electrical_ode
+    excerpt: |
+      self._model_constants = np.array([
+        #  omega,  i_d,  i_q, u_d, u_q,  omega*i_d,  omega*i_q
+        [ 0, -mp['r_s'], 0, 1, 0, 0, mp['l_q'] * mp['p']], ...])
+      return np.matmul(self._model_constants, np.array([omega, state[I_SD], state[I_SQ], u_dq[0], u_dq[1], omega*state[I_SD], omega*state[I_SQ]]))
+    effect: null
+    pitfalls:
+      - 특징 벡터를 매 호출 np.array 로 새로 만듦(작은 할당)
+    training_use: 파라미터 무작위화가 있는 동역학을 상수 행렬로 미리 접어 두면 배치화(행렬 배치 곱)·GPU 포팅이 쉬워짐
+  - id: analytic-jacobian-for-stiff-solver
+    new: true
+    name: 모터·부하가 해석적 야코비안을 제공하면 자동으로 암시적(LSODA/Radau/BDF) 솔버에 전달
+    category: differentiation
+    bottlenecks: [iteration-count, ill-conditioning]
+    evidence:
+      - path: src/gym_electric_motor/physical_systems/physical_systems.py
+        symbol: SCMLSystem.__init__ (calc_jacobian, HAS_JACOBIAN)
+      - path: src/gym_electric_motor/physical_systems/solvers.py
+        symbol: ScipySolveIvpSolver.set_system_equation ("Only Radau BDF and LSODA support the jacobian")
+      - path: src/gym_electric_motor/physical_systems/electric_motors/permanent_magnet_synchronous_motor.py
+        symbol: electrical_jacobian
+    excerpt: |
+      if calc_jacobian is None:
+          calc_jacobian = self._electrical_motor.HAS_JACOBIAN and self._mechanical_load.HAS_JACOBIAN
+    effect: null
+    pitfalls: []
+    training_use: 강성(전기 시정수 ≪ 기계 시정수) 시스템에서 유한차분 야코비안 대신 해석식 제공
+  - id: fixed-step-integration
+    new: false
+    name: 기본 EulerSolver(nsteps 하위 스텝), nsteps==1 이면 루프 없는 전용 경로로 디스패치
+    category: divergence
+    bottlenecks: [python-overhead, tail-latency]
+    evidence:
+      - path: src/gym_electric_motor/physical_systems/solvers.py
+        symbol: EulerSolver.__init__ / _integrate_one_step ("For faster computation")
+    excerpt: |
+      self._integrate = self._integrate_one_step if nsteps == 1 else self._integrate_nsteps
+    effect: null
+    pitfalls:
+      - 스위칭 컨버터(finite)는 스위칭 시점마다 integrate 를 끊어 호출 — 스텝당 적분 횟수가 가변
+    training_use: 생성 시점에 경로를 함수 포인터로 고정해 스텝마다 분기 없이 호출
+  - id: preallocated-derivative-buffer
+    new: true
+    name: 미분 벡터 버퍼를 첫 호출에 만들고 이후 슬라이스에 제자리 기록
+    category: memory-layout
+    bottlenecks: [python-overhead]
+    evidence:
+      - path: src/gym_electric_motor/physical_systems/physical_systems.py
+        symbol: SCMLSystem._system_equation (_system_eq_placeholder)
+    excerpt: |
+      self._system_eq_placeholder[: self._load_deriv_size] = self._mechanical_load.mechanical_ode(...).ravel()
+      self._system_eq_placeholder[self._load_deriv_size :] = self._electrical_motor.electrical_ode(...).ravel()
+    effect: null
+    pitfalls:
+      - 같은 버퍼를 반환하므로 호출자가 보관하면 덮어써짐(scipy 는 즉시 복사)
+    training_use: RHS 함수가 매 호출 새 배열을 만들지 않게(파이썬·CPU 시뮬)
+  - id: subepisode-reference-precompute
+    new: true
+    name: 기준 신호를 하위 에피소드 길이만큼 한꺼번에 생성해 두고 스텝마다 인덱스로 읽음
+    category: training-loop
+    bottlenecks: [python-overhead]
+    evidence:
+      - path: src/gym_electric_motor/reference_generators/subepisoded_reference_generator.py
+        symbol: SubepisodedReferenceGenerator.get_reference_observation / _reset_reference
+    excerpt: |
+      if self._k >= self._current_episode_length:
+          self._current_episode_length = int(self._get_current_value(self._episode_len_range))
+          self._reset_reference()
+      self._reference_value = self._reference[self._k]
+    effect: null
+    pitfalls: []
+    training_use: 목표 궤적·명령 신호를 리셋 때 배열로 미리 만들고 스텝에선 조회만
+verification:
+  - kind: unit
+    path: tests
+    desc: 모듈별(모터·컨버터·솔버·기준 생성기) pytest, 테스트용 더미 모듈(testing_utils)
+benchmark_method: []
+anti_patterns:
+  - desc: 스위칭 시점마다 파이썬 리스트 컴프리헨션(u_in = [u*u_s ...])과 integrate 호출
+    evidence: src/gym_electric_motor/physical_systems/physical_systems.py SCMLSystem.simulate
+notes:
+  - 속도 수치 발표 없음. 벡터화·GPU 경로 없음
+  - 상태는 limits 로 나눠 정규화된 관측 반환(system_state / self._limits)

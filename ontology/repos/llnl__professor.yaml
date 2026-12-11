@@ -1,0 +1,175 @@
+repo: llnl/professor
+url: https://github.com/llnl/professor
+commit: 975725b04c3bfe1233cfe448ef41852bc36ec8d0
+analyzed: 2026-12-12
+domains: [surrogate-uq, distributed-training, visualization, hpc-scheduling]
+relevance: partial
+summary: 시뮬레이션 앙상블(파라미터→2D/3D 필드 이미지)에 PyTorch 대리모델을 MPI+DDP로 학습하고 Dash GUI로 실시간 탐색하는 LLNL 도구. 학습 루프에 실측 성능 노브가 다수 있다.
+speed_claims:
+  - quote: "CPX/NPS1 | 8 | 96 | 24.98 | 584 | +9.8%"
+    source: docs/mi355x_partition_modes.md
+    hardware: AMD Instinct MI355X (1 physical GPU, CPX/NPS1 = 8 partitions)
+    precision: fp32
+    scale: "analytical Fourier-modes 512x512, batch 96/partition"
+    step_definition: "prof-trainer 학습 처리량(이미지/s), MIOPEN_FIND_MODE=2 + PROF_DROP_LAST=1 + --compile"
+    value: 584
+    unit: images/s
+    normalized: null
+    caveats:
+      - "SPX(파티션 없음) 532 img/s 대비 +9.8 %. 단일 물리 GPU에서만 이득."
+  - quote: "SPX (whole GPUs) scales near-linearly: 3.86x at 4 GPUs and 7.17x at 8 GPUs."
+    source: docs/mi355x_partition_modes.md
+    hardware: AMD Instinct MI355X x8 (SPX/NPS1)
+    precision: fp32
+    scale: "512x512, DDP"
+    step_definition: "학습 처리량 img/s, 8 GPU 3797 img/s"
+    value: 3797
+    unit: images/s
+    normalized: null
+    caveats:
+      - "CPX 4 GPU(32 rank)는 1418 img/s로 SPX 2043 대비 -31 %, 8 GPU(64 rank)는 RCCL segfault."
+techniques:
+  - id: no-host-sync
+    new: false
+    name: 스텝마다 .item() 대신 GPU 누적 후 에폭당 1회 읽기
+    category: launch-sync
+    bottlenecks: [host-sync]
+    evidence:
+      - path: src/professor/mltrainer.py
+        symbol: main (train_loss_gpu, training_losses_gpu)
+    excerpt: |
+      # Training metrics are accumulated on-GPU during the epoch and
+      # copied to the host exactly once (after the step loop). This
+      # avoids a device->host sync on every step, which otherwise
+      # stalls the pipeline. Values are identical to the per-step sum.
+      train_loss_gpu += losses["l1-sum"]
+      ...
+      train_loss = train_loss_gpu.item()
+    effect: null
+    pitfalls:
+      - "linf 같은 최대값 지표는 torch.maximum 으로 장치에서 누적해야 한다."
+    training_use: "RL/지도 학습 로그 지표(손실·리턴)를 장치 텐서에 누적하고 로그 주기에만 한 번 읽는다."
+  - id: ddp-no-sync-grad-accumulation
+    new: true
+    name: 기울기 누적 중간 스텝은 DDP no_sync 로 all-reduce 생략
+    category: parallelism-data
+    bottlenecks: [communication]
+    evidence:
+      - path: src/professor/mltrainer.py
+        symbol: main (should_update_weights, model.no_sync)
+    excerpt: |
+      sync_context = contextlib.nullcontext()
+      if not should_update_weights:
+          sync_context = model.no_sync()
+      with sync_context:
+          ...
+          scaled_loss = loss / accumulation_group_size
+          scaled_loss.backward()
+    effect: null
+    pitfalls:
+      - "에폭 끝 자투리 그룹은 accumulation_group_size 로 나눠야 평균이 맞다(코드가 처리함)."
+    training_use: "큰 유효 배치를 여러 마이크로배치로 나눌 때 마지막 마이크로배치에서만 통신한다."
+  - id: zero-redundancy-optimizer
+    new: true
+    name: 옵티마이저 상태를 rank 간 분할(ZeroRedundancyOptimizer)
+    category: memory-saving
+    bottlenecks: [optimizer-state-memory]
+    evidence:
+      - path: src/professor/mltrainer.py
+        symbol: main (ZeroRedundancyOptimizer, PROF_PLAIN_ADAM)
+    effect: null
+    pitfalls:
+      - "복소수 파라미터는 별도 처리가 필요해 주석으로 미뤄 둠."
+    training_use: "Adam 상태 메모리를 GPU 수로 나눠 더 큰 모델·배치를 올린다."
+  - id: bf16-autocast-no-scaler
+    new: true
+    name: bf16 autocast (지수 범위가 FP32와 같아 grad scaler 불필요), fp16 거부
+    category: low-precision-training
+    bottlenecks: [memory-bandwidth, tensor-core-underuse]
+    evidence:
+      - path: src/professor/mltrainer.py
+        symbol: main (PROF_AMP, _amp_dtype)
+    excerpt: |
+      # bf16 only: fp16 would need a gradient scaler, bf16 has the exponent range of fp32
+      with torch.autocast("cuda", dtype=_amp_dtype, enabled=_amp_dtype is not None):
+    effect: null
+    pitfalls:
+      - "forward-mode AD(Sobolev 항)는 autocast 를 건너뛰므로 그 구간은 autocast(enabled=False)로 fp32 실행."
+    training_use: "정책·가치망 학습을 bf16 autocast 로, loss scaling 코드 없이."
+  - id: channels-last-cudnn-benchmark
+    new: true
+    name: channels_last 메모리 형식 + cudnn.benchmark (환경변수로 켜는 실험 토글)
+    category: memory-layout
+    bottlenecks: [memory-bandwidth]
+    evidence:
+      - path: src/professor/mltrainer.py
+        symbol: main (PROF_CHANNELS_LAST, PROF_CUDNN_BENCHMARK)
+    effect: null
+    pitfalls:
+      - "모델과 입력·타깃 모두 같은 memory_format 으로 바꿔야 변환 비용이 안 생긴다."
+    training_use: "CNN 관측 인코더 학습에 channels_last 와 cudnn 자동 탐색을 켠다."
+  - id: layered-profiling
+    new: false
+    name: torch.profiler + record_function 구간 표시
+    category: diagnose
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: src/professor/mltrainer.py
+        symbol: main (profile, record_function("optimizer_step"))
+    effect: null
+    pitfalls: []
+    training_use: "학습 스텝을 epoch_setup/optimizer_step/other_losses 로 나눠 어디가 느린지 본다."
+  - id: sobolev-jvp-loss
+    new: true
+    name: 출력 민감도(도함수) 데이터를 무작위 방향 JVP 로 맞추는 Sobolev 손실
+    category: differentiation
+    bottlenecks: [sample-efficiency]
+    evidence:
+      - path: src/professor/mltrainer.py
+        symbol: output_and_losses (forward_jacobian_vector_product, sobolev_loss)
+    excerpt: |
+      direction = torch.randn(data.shape[0], n_sensitivity_inputs, device=device) * direction_scale
+      tangent[:, :n_sensitivity_inputs, 0, 0] = direction
+      output, output_derivative = forward_jacobian_vector_product(model, data, tangent)
+    effect: null
+    pitfalls:
+      - "--compile 이나 dataset type 3 과는 함께 못 쓴다(ValueError)."
+    training_use: "시뮬레이터가 adjoint 민감도를 주면 대리모델 학습에 도함수 항을 더해 같은 샘플 수로 정확도를 올린다. 전체 Jacobian 대신 JVP 1회."
+  - id: gpu-partition-mode-sweep
+    new: true
+    name: GPU 파티션 모드(SPX/CPX, NPS)별 처리량 실측 후 단일/다중 GPU 다르게 선택
+    category: measurement
+    bottlenecks: [low-occupancy, communication]
+    evidence:
+      - path: docs/mi355x_partition_modes.md
+        symbol: "Single physical GPU: throughput by mode"
+    effect: {claim: "단일 GPU CPX/NPS1 +9.8 %, 4 GPU 에서는 -31 %", source: docs/mi355x_partition_modes.md, conditions: "MI355X, 512x512 fp32, compile"}
+    pitfalls:
+      - "작은 데이터셋에선 rank 당 스텝 수가 너무 적어 강한 확장 착시가 생긴다고 문서가 명시."
+    training_use: "작은 모델이 GPU 하나를 다 못 채우면 GPU 분할(MIG/CPX) 또는 GPU당 여러 프로세스로 채우고, 다중 GPU DDP에서는 통째로 쓴다."
+  - id: static-rank-partition
+    new: true
+    name: rank 별 균등 분할 인덱스(load_balance_inds)
+    category: cpu-parallel
+    bottlenecks: [load-imbalance]
+    evidence:
+      - path: src/professor/mpi.py
+        symbol: load_balance_inds
+    effect: null
+    pitfalls:
+      - "파이썬 for 루프로 n 번 돌며 라운드로빈 배정(n 큰 경우 느림, 추정: np.array_split 로 대체 가능)."
+    training_use: "시뮬 샘플을 MPI rank 에 고르게 나눠 데이터 생성·통계 계산."
+verification:
+  - kind: unit
+    path: tests/unit
+    desc: 설정·레이어·스케일링·LR 스케줄·Sobolev 손실 단위 테스트
+  - kind: other
+    path: tests/mltrainer-integration
+    desc: 재시작·LR 스케줄·Sobolev 포함 실제 학습 통합 테스트(작은 체크포인트 tests/assets/tiny-generator.pt)
+benchmark_method:
+  - "파티션 모드별로 각 파티션에 맞는 최대 배치를 쓰고 s/epoch 와 집계 img/s 를 비교, 다중 GPU는 같은 GPU 수 SPX 대비로 비교 (docs/mi355x_partition_modes.md)."
+anti_patterns:
+  - desc: "load_balance_inds 가 n 개 샘플마다 파이썬 루프로 rank 배정(사소하지만 벡터화 가능)."
+    evidence: src/professor/mpi.py#load_balance_inds
+notes:
+  - "실험 토글(PROF_AMP, PROF_CHANNELS_LAST, PROF_CUDNN_BENCHMARK, PROF_DROP_LAST, PROF_PLAIN_ADAM)은 전부 환경변수로 기본 꺼짐. 각 토글의 단독 효과 수치는 저장소에 없다."

@@ -1,0 +1,36 @@
+repo: Xarin94/Corv-GCS
+url: https://github.com/Xarin94/Corv-GCS
+commit: 4532a304e8480df1e09f2ce5622dcad52f285a61
+analyzed: 2026-12-12
+domains: [ground-station, visualization, drone]
+relevance: none
+summary: ArduPilot/INAV/Betaflight용 3D 지상국(Electron/JS에서 Qt·QRhi C++로 이식 중). 학습·시뮬 계산 없음. 데이터 단일 소유 스레드 + 불변 스냅샷 발행, GPU 자원 해제 콜백 LRU 캐시 정도가 일반 기법.
+speed_claims: []
+techniques:
+  - id: single-writer-snapshot-threads
+    new: true
+    name: 데이터마다 소유 스레드 1개, 다른 스레드는 불변 스냅샷만 읽고 명령은 큐로
+    category: cpu-parallel
+    bottlenecks: [host-sync]
+    evidence:
+      - path: docs/IMPLEMENTATION.md
+        symbol: "Lo stato si legge, non si interroga / I comandi vanno in coda"
+    effect: null
+    pitfalls: []
+    training_use: 비동기 수집(액터·러너·학습기)에서 공유 상태 잠금 대신 소유 스레드 + 스냅샷 발행으로 경합을 없앤다
+  - id: lru-cache-evict-callback
+    new: true
+    name: 용량 고정 LRU 캐시, 축출 시 콜백으로 GPU 자원 해제
+    category: memory-layout
+    bottlenecks: [memory-capacity]
+    evidence:
+      - path: libs/core/LruCache.h
+        symbol: LruCache (capacity 1500 위성 텍스처)
+    effect: null
+    pitfalls: []
+    training_use: 지형·텍스처·데이터셋 조각을 GPU에 올릴 때 용량 고정 캐시와 축출 콜백으로 VRAM 상한을 지킨다
+verification: []
+benchmark_method: []
+anti_patterns: []
+notes:
+  - 학습 고속화와 무관한 지상국 앱이라 none. 문서는 이탈리아어

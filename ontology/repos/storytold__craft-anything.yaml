@@ -1,0 +1,28 @@
+repo: storytold/craft-anything
+url: https://github.com/storytold/craft-anything
+commit: 58695f1c9a997a02d49876fd9d678fa9d565cd59
+analyzed: 2026-12-12
+domains: [reverse-engineering, agent-skills]
+relevance: none
+summary: 웹사이트·앱·게임을 검사 도구로 분석하고 코딩 에이전트가 클린룸 재구현한 뒤 원본과 비교해 다듬는 순수 Rust 앱. 수치·학습 코드 없음.
+speed_claims: []
+techniques:
+  - id: reference-parity-test
+    new: false
+    name: 재구현 결과를 원본과 비교해 불일치 목록으로 반복 개선(Study→Build→Check→Ready)
+    category: verification
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: README.md
+        symbol: "How it works (3. Check: compare the build with the original)"
+    effect: null
+    pitfalls: []
+    training_use: "추정: 시뮬레이터를 다른 언어·GPU로 포팅할 때 원본 대비 불일치 목록을 자동 생성해 에이전트 루프로 좁혀 가는 구조의 참고."
+verification:
+  - kind: unit
+    path: crates/engine/tests/project_incremental_refresh.rs
+    desc: 프로젝트 증분 갱신 테스트 등 crate 별 통합 테스트
+benchmark_method: []
+anti_patterns: []
+notes:
+  - "none 사유: 리버스 엔지니어링·재구현 에이전트 앱. 성능 최적화 코드는 확인되지 않음(1,501 경로 중 cache/bench 관련은 포맷 파서 테스트뿐)."

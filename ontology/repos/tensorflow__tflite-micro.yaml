@@ -1,0 +1,90 @@
+repo: tensorflow/tflite-micro
+url: https://github.com/tensorflow/tflite-micro
+commit: dfa2fe57c3cb6bb3460dac5e3d001176349ae8f1
+analyzed: 2026-12-12
+domains: [edge-deploy, quantization]
+relevance: partial
+summary: 마이크로컨트롤러용 TFLite 인터프리터. malloc 없이 하나의 tensor arena를 head(공유 활성)·temporary·tail(영구)로 나누고, head 는 크기 내림차순 greedy 간격 채우기 플래너 또는 오프라인 계획 오프셋으로 배치한다. 참조 커널은 일부러 단순하게 두고 하드웨어별 최적화 커널(CMSIS-NN 등)로 교체하는 구조.
+speed_claims: []
+techniques:
+  - id: static-memory-arena-planning
+    new: true
+    name: 버퍼 수명 구간 + 크기 내림차순 greedy first-fit 간격 배치로 arena 크기 최소화
+    category: memory-saving
+    bottlenecks: [memory-capacity]
+    evidence:
+      - path: tensorflow/lite/micro/memory_planner/greedy_memory_planner.cc
+        symbol: GreedyMemoryPlanner::CalculateOffsetsIfNeeded
+      - path: tensorflow/lite/micro/memory_planner/greedy_memory_planner.h
+        symbol: GreedyMemoryPlanner
+    excerpt: |
+      //  - The buffers are sorted in descending order of size.
+      //  - The largest buffer is placed at offset zero.
+      //  - The other buffers that need to be in memory at the same time are found.
+      //  - The first gap between simultaneously active buffers that the current
+      //    buffer fits into will be used.
+      //  - If no large-enough gap is found, place after the last simultaneously active buffer.
+    effect: null
+    pitfalls:
+      - 정렬이 naive라 버퍼 수백 개면 계획 시간이 길어짐(주석)
+      - 최적 배치는 NP-완전 — greedy는 근사
+    training_use: GPU 학습 스텝의 임시 버퍼 수명을 한 번 분석해 하나의 큰 버퍼 안 오프셋으로 고정, 매 스텝 할당 0
+  - id: offline-memory-plan
+    new: true
+    name: 호스트에서 계산한 텐서 오프셋을 모델 메타데이터·C 구조체로 넣어 런타임 플래너 제거
+    category: memory-saving
+    bottlenecks: [memory-capacity, developer-time]
+    evidence:
+      - path: docs/offline_memory_plan.md
+        symbol: NonPersistentMemoryPlannerShim
+      - path: docs/memory_management.md
+        symbol: Offline planned tensor allocations
+    excerpt: |
+      For each non-constant tensor ... a byte offset to the start of the head section
+      of the memory arena is given. -1 indicates that the tensor will be allocated at
+      runtime by the GreedyMemoryPlanner. The offline plan is permitted to overlap buffers
+    effect: null
+    pitfalls:
+      - 실험 기능 — 모델 그래프가 바뀌면 계획을 다시 만들어야 함
+    training_use: 고정 형상 롤아웃 버퍼 배치를 빌드 시 계산해 바이너리에 박는다
+  - id: arena-allocator-no-malloc-hotpath
+    new: true
+    name: 단일 arena를 head(비영구)·temporary(범위)·tail(영구) 세 구역으로 — 런타임 malloc 없음
+    category: memory-layout
+    bottlenecks: [memory-capacity, tail-latency]
+    evidence:
+      - path: docs/memory_management.md
+        symbol: Tensor Arena
+      - path: tensorflow/lite/micro/arena_allocator/single_arena_buffer_allocator.cc
+        symbol: SingleArenaBufferAllocator
+    excerpt: |
+      |  HEAD  |<--  TEMPORARY    -->|                    TAIL                       |
+      * Lowest Address                                               Highest Address *
+    effect: null
+    pitfalls:
+      - RecordingMicroAllocator로 구역별 실제 사용량을 기록해 arena 크기를 맞춰야 낭비가 없음
+    training_use: 학습 버퍼를 수명별 세 구역으로 나눠 단편화 없이 재사용
+  - id: opt-merge-requires-benchmark
+    new: true
+    name: 최적화 커널은 측정 가능한 벤치 개선을 문서로 보여야 병합, 참조 커널은 일부러 단순 유지
+    category: measurement
+    bottlenecks: [correctness-risk, developer-time]
+    evidence:
+      - path: docs/optimized_kernel_implementations.md
+        symbol: High-Level Steps / Why Not Optimize the Portable Reference Kernels
+    excerpt: |
+      Adding optimized code without any associated benchmarks will need very
+      strong justification and will most likely not be permitted.
+      the reference kernel implementations are not performant ... This is by design
+    effect: null
+    pitfalls: []
+    training_use: 학습 커널 최적화는 고정 벤치로 이득을 보인 것만 남기고 단순 참조판은 정답 기준으로 보존
+verification:
+  - kind: reference-parity
+    path: tensorflow/lite/micro/kernels/
+    desc: 최적화 커널(cmsis_nn, xtensa 등)이 같은 커널 테스트를 참조 커널과 공유
+benchmark_method:
+  - tensorflow/lite/micro/benchmarks 의 고정 모델 벤치로 최적화 효과 문서화
+anti_patterns: []
+notes:
+  - relevance partial — MCU 추론 런타임이지만 arena 계획·참조/최적화 분리 규칙은 학습 시스템에 그대로 적용 가능

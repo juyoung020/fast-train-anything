@@ -1,0 +1,14 @@
+repo: jyjblrd/single-propeller-drone
+url: https://github.com/jyjblrd/single-propeller-drone
+commit: efc9176bfc83777b870b967c1f62a686c099be2c
+analyzed: 2026-12-12
+domains: [drone, cad-geometry]
+relevance: none
+summary: 프로펠러 하나로 나는 핀 달린 저구동 드론의 CAD 파일(Fusion 360, STEP)과 시험대 영상. 펌웨어는 별도 포크(ArduPilot, moteus) 저장소이고 이 저장소엔 코드가 없다.
+speed_claims: []
+techniques: []
+verification: []
+benchmark_method: []
+anti_patterns: []
+notes:
+  - 코드 없는 CAD·미디어 저장소라 none

@@ -1,0 +1,17 @@
+repo: cognis-digital/awesome-drone-warfare-osint
+url: https://github.com/cognis-digital/awesome-drone-warfare-osint
+commit: fd6ad31cfd1f99993062b8dd37add1a350306537
+analyzed: 2026-12-12
+domains: [dataset, awesome-list, drone]
+relevance: none
+summary: 드론·미사일 플랫폼 부품 OSINT 데이터셋(CSV + JSON Schema)과 문서. 수치 계산·학습·시뮬 코드가 없다.
+speed_claims: []
+techniques: []
+verification:
+  - kind: static-analysis
+    path: scripts/validate.py
+    desc: CI(.github/workflows/validate-schema.yml)에서 data/*.csv 를 JSON Schema + Pandera로 검증, query.py --selftest 실행
+benchmark_method: []
+anti_patterns: []
+notes:
+  - 학습·시뮬 고속화와 무관한 데이터셋 저장소라 none. 데이터 스키마 검증 CI 정도만 참고 가능

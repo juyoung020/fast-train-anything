@@ -129,9 +129,18 @@ pub fn run(root: &Path, strict: bool, quiet: bool) -> Report {
     }
 
     // coverage against the target list
-    let list = root.join("work").join("all_repos.txt");
-    if let Ok(s) = fs::read_to_string(&list) {
-        let want: Vec<&str> = s.lines().map(str::trim).filter(|x| !x.is_empty()).collect();
+    let mut lists = vec![root.join("work").join("all_repos.txt")];
+    if let Ok(it) = fs::read_dir(root.join("work").join("expand")) {
+        let mut v: Vec<_> = it.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.extension().map_or(false, |x| x == "txt")).collect();
+        v.sort();
+        lists.extend(v);
+    }
+    let joined: String = lists.iter().filter_map(|p| fs::read_to_string(p).ok()).collect::<Vec<_>>().join("\n");
+    if !joined.is_empty() {
+        let s = joined;
+        let mut want: Vec<&str> = s.lines().map(str::trim).filter(|x| x.contains('/') && !x.starts_with('#')).collect();
+        want.sort();
+        want.dedup();
         let missing: Vec<&&str> = want.iter().filter(|w| !seen.contains(**w)).collect();
         println!(
             "coverage: {}/{} repos have records{}",

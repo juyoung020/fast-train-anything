@@ -1,0 +1,111 @@
+repo: meco-group/impact
+url: https://github.com/meco-group/impact
+commit: f658034303766f73b92fe3517a38b0f7e50bb945
+analyzed: 2026-12-12
+domains: [mpc, optimal-control, compiler-dsl]
+relevance: partial
+summary: NMPC 명세·시제품·배포 툴체인(파이썬, rockit/CasADi 기반). YAML 모델을 cse 로 정리하고, OCP 전체를 CasADi C 코드로 생성해 -O3(선택 -march=native) 공유 라이브러리·Simulink S-function·ROS 2 패키지로 내보내며, 생성 코드에 실행 시간 통계·QP 실패 조기 반환을 패치해 넣는다.
+speed_claims: []
+techniques:
+  - id: model-codegen-compiled-solver
+    new: true
+    name: OCP 전체(솔버 포함)를 CasADi CodeGenerator 로 C 생성 후 공유 라이브러리로 컴파일
+    category: codegen
+    bottlenecks: [python-overhead]
+    evidence:
+      - path: impact/mpc.py
+        symbol: MPC.export
+    excerpt: |
+      cg = CodeGenerator(name+"_codegen", options)
+      cg.add(ocpfun)
+      cg.generate(build_dir_abs+os.sep)
+      ...
+      if "cannot be code generated" in f.read() or "#error" in data:
+          use_codegen = False      # 직렬화된 .casadi 로 폴백
+    effect: null
+    pitfalls:
+      - "코드 생성이 안 되는 부품이 있으면 조용히 casadi 직렬화(.casadi)+런타임 로더로 폴백한다(use_codegen=None 일 때)"
+    training_use: MPC 교사·전문가 정책을 학습 파이프라인에 붙일 때 파이썬 CasADi 호출 대신 생성 C 라이브러리를 ctypes 로 불러 호출 오버헤드를 없앤다.
+  - id: build-mode-optimization-flags
+    new: true
+    name: 빌드 모드별 최적화 플래그(standard -O1, release -O3, release_native -O3 -march=native)
+    category: codegen
+    bottlenecks: [developer-time]
+    evidence:
+      - path: impact/mpc.py
+        symbol: "MPC.export(mode='standard')"
+    excerpt: |
+      if mode == 'standard':   optimization_compilation_flags = ['-O1']
+      elif mode == 'debug':    optimization_compilation_flags = ['-g']
+      elif mode == 'release':  optimization_compilation_flags = ['-O3']
+      elif mode == 'release_native': optimization_compilation_flags = ['-O3', '-march=native']
+    effect: null
+    pitfalls:
+      - "기본값이 -O1 이라 명시하지 않으면 최적화가 덜 된 상태로 배포된다"
+      - "-march=native 는 배포 대상 CPU 가 다르면 깨진다"
+    training_use: 생성 코드 기반 환경·제어기를 학습 서버에서 돌릴 땐 release_native 로, 제출·배포본은 release 로 나눠 빌드한다.
+  - id: common-subexpression-elimination-model
+    new: true
+    name: YAML 인라인 모델 식을 casadi.cse 로 공통 부분식 제거
+    category: codegen
+    bottlenecks: [algorithmic-complexity]
+    evidence:
+      - path: impact/mpc.py
+        symbol: "MPC.add_model (res = casadi.cse([model_res[k] for k in keys]))"
+    excerpt: |
+      keys = model_res.keys()
+      res = casadi.cse([model_res[k] for k in keys])
+    effect: null
+    pitfalls: []
+    training_use: 기호식으로 정의한 동역학·보상식을 생성 커널로 내리기 전에 출력 전체에 대해 CSE 를 한 번 걸어 중복 계산을 없앤다.
+  - id: hotstart-coldstart-freshstart-api
+    new: true
+    name: 생성 C API 에 hotstart/coldstart/freshstart 세 가지 초기화 경로
+    category: warm-start-continuation
+    bottlenecks: [iteration-count]
+    evidence:
+      - path: impact/mpc.py
+        symbol: "{prefix}hotstart / {prefix}coldstart / {prefix}freshstart (생성 C 템플릿)"
+    excerpt: |
+      void {prefix}hotstart({prefix}struct* m) {{
+        memcpy(m->x_initial_guess->data, m->x_opt->data, ...);
+        memcpy(m->u_initial_guess->data, m->u_opt->data, ...);
+        memcpy(m->hotstart_in, m->hotstart_out, ...);
+      }}
+    effect: null
+    pitfalls:
+      - "hotstart 는 이전 해를 시프트 없이 그대로 복사한다(시간 시프트 없음)"
+      - "export 에서 hotstart_symbol = lam_g 직후 MX(0,1) 로 덮어써 쌍대(라그랑주 승수) 웜스타트는 꺼져 있다"
+    training_use: 학습 루프에서 MPC 를 매 스텝 부를 때 hot(직전 해)/fresh(명목 궤적)/cold(쌍대 리셋)를 상황별로 고른다.
+  - id: inject-solver-runtime-stats
+    new: true
+    name: 생성 코드를 정규식으로 패치해 솔버 실행 시간·상태 통계 구조체와 QP 실패 조기 반환 삽입
+    category: diagnose
+    bottlenecks: [measurement-error, correctness-risk]
+    evidence:
+      - path: impact/mpc.py
+        symbol: MPC.patch_codegen
+    excerpt: |
+      if ("return 0;" in line ...) and fun_context=="solver":
+          s = "\tend_t = clock();\n"
+          s+= "\tCASADI_PREFIX(stats).runtime = (casadi_real)(end_t - start_t) / CLOCKS_PER_SEC;\n"
+      ...
+      if qp_error_on_fail: ... line = "if (flag) return -100;\n" + line
+    effect: null
+    pitfalls:
+      - "clock() 는 프로세스 CPU 시간이라 다중 스레드·대기 시간이 벽시계와 다르다"
+      - "생성 코드 문자열 패턴에 의존해 CasADi 버전이 바뀌면 깨질 수 있다(fmax 버그 우회 등 버전별 패치 포함)"
+    training_use: 생성 솔버를 블랙박스로 쓰지 말고 풀이 시간과 실패 코드를 함께 돌려받아 학습 데이터에서 실패 샘플을 걸러낸다.
+verification:
+  - kind: other
+    path: .gitlab-ci.yml
+    desc: GitLab CI 파이프라인(미러 원본)에서 예제 실행
+benchmark_method: []
+anti_patterns:
+  - desc: 쌍대 웜스타트 심볼을 바로 빈 행렬로 덮어써 hotstart 가 원시 변수만 옮긴다
+    evidence: impact/mpc.py
+  - desc: 기본 export 모드가 -O1
+    evidence: impact/mpc.py
+notes:
+  - "GitLab(kuleuven) 미러. 생성물은 C/Python/MATLAB/Simulink/ROS2 에서 실행 가능"
+  - "fatrop·ipopt 사용 여부를 생성 코드 문자열에서 찾아 링크 라이브러리를 자동 결정"

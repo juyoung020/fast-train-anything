@@ -1,0 +1,25 @@
+repo: TetherLRS/TetherLRS
+url: https://github.com/TetherLRS/TetherLRS
+commit: 329048bf2b9ab6716df661a1686e5668e90d39dc
+analyzed: 2026-12-12
+domains: [drone, edge-deploy, ground-station]
+relevance: none
+summary: ExpressLRS·mLRS 하드웨어용 장거리 텔레메트리 데이터 모뎀 펌웨어(mLRS 기반, LoRa/FLRC 주파수 도약, MAVLink 압축)와 설정 도구. 학습·시뮬 계산 없음.
+speed_claims: []
+techniques:
+  - id: freshest-state-first
+    new: true
+    name: 링크가 밀리면 상태 메시지는 최신 사본만 먼저 보내고 오래된 것은 버림(+mavlinkX 압축, RADIO_STATUS 흐름제어)
+    category: data-pipeline
+    bottlenecks: [network-bandwidth, tail-latency]
+    evidence:
+      - path: README.md
+        symbol: "optionally the freshest copy of state messages first when the link falls behind"
+    effect: null
+    pitfalls: []
+    training_use: 비동기 액터-학습기 사이 대역폭이 모자랄 때 가중치·상태는 최신 사본만 덮어쓰기 전송해 지연을 묶는다
+verification: []
+benchmark_method: []
+anti_patterns: []
+notes:
+  - 학습 고속화와 무관한 무선 링크 펌웨어라 none

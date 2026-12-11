@@ -1,0 +1,254 @@
+repo: radarsimx/radarsimpy
+url: https://github.com/radarsimx/radarsimpy
+commit: ed8310e6a2c0d6d77675cc278e8413c08448d807
+analyzed: 2026-12-12
+domains: [radar-sensing, gpu-simulation]
+relevance: core
+summary: 레이더 시뮬레이터(SBR 광선추적 메쉬·점표적·간섭·RCS·LiDAR)의 파이썬/Cython 래퍼. C++/CUDA 코어(radarsimcpp)는 비공개 서브모듈이지만, 혼합정밀 빌드 A/B·기준 baseband 대조·벤치 JSON 기록·CPU/GPU 단일 모듈 폴백 등 고속화 과정이 CHANGELOG 와 benchmarks/ 에 상세히 남아 있다.
+speed_claims:
+  - quote: "On an RTX 3050 the baseband step of a mesh simulation is about **4x** faster. Point-target and interference simulation is **1.1x-2.6x** faster on the GPU and **1.05x-4.4x** faster on the CPU"
+    source: CHANGELOG.md
+    hardware: RTX 3050
+    precision: mixed
+    scale: "benchmarks/precision_ab.py 장면"
+    step_definition: "mesh 시뮬의 baseband 단계(혼합정밀 vs 이전 FP64)"
+    value: 4
+    unit: x
+    normalized: null
+    caveats: ["결과 변화 -113 dBc(mesh), -145 dBc(점표적) 이하"]
+  - quote: "Substantially faster mesh (SBR) radar simulation, with baseband output unchanged. ... **GPU 1.1x-8.2x** (RTX 3050, CUDA 13.3) and **CPU 2.9x-6.3x** (16 logical cores), with `sim_radar(..., level=\"sample\")` dropping from 10.7 s to 1.7 s on the CPU path."
+    source: CHANGELOG.md
+    hardware: "RTX 3050 / Intel 16 logical cores"
+    precision: unknown
+    scale: "bench_sbr.py 스윕(density·level·tx·rx·model·pulses), ball_1m 20 m"
+    step_definition: "sim_radar 1회 벽시계"
+    value: 8.2
+    unit: x
+    normalized: null
+    caveats: ["benchmarks/baseline/*_baseline.json vs *_after.json 에서 재계산 시 GPU 1.05–7.73배, CPU 2.89–6.54배", "GPU 는 atomicAdd 순서로 ~1e-15 상대 차이"]
+  - quote: "It was 64.9 s on a scene a CPU-only build ran in 3.1 s; it is now 0.64 s."
+    source: CHANGELOG.md
+    hardware: unknown
+    precision: unknown
+    scale: unknown
+    step_definition: "GPU 빌드에서 device=cpu 로 sim_radar 1회"
+    value: 0.64
+    unit: s
+    normalized: null
+    caveats: ["원인은 GPU 빌드 호스트 코드에 OpenMP 가 빠져 단일 스레드였던 것"]
+  - quote: "2.69 s to 0.23 s on an RTX 3050, 2.16 s to 1.00 s on the host."
+    source: CHANGELOG.md
+    hardware: RTX 3050
+    precision: unknown
+    scale: "5x5 m 판, 77 GHz, density 1"
+    step_definition: "sim_rcs 1회"
+    value: 0.23
+    unit: s
+    normalized: null
+    caveats: ["타일당 광선 수 상한이 광선 크기를 무시해 4.97 GB 타일 요청 → PCIe 페이징이던 버그 수정"]
+  - quote: "It runs about 1.7x slower, so it is off by default"
+    source: CHANGELOG.md
+    hardware: unknown
+    precision: unknown
+    scale: unknown
+    step_definition: "RADARSIMX_DEVICE_PARITY=ON 빌드(GPU 결과를 CPU 와 비트 일치)"
+    value: 1.7
+    unit: x slower
+    normalized: null
+    caveats: []
+techniques:
+  - id: mixed-precision-refinement
+    new: false
+    name: 정밀도 필요한 양(거리·지연·위상차)만 FP64, 나머지 FP32
+    category: precision
+    bottlenecks: [fp64-throughput]
+    evidence:
+      - path: benchmarks/precision_ab.py
+        symbol: "모듈 docstring — 템플릿 타입 H(double)/L(float_t)"
+      - path: src/radarsimpy/includes/type_def.pxd
+        symbol: "ctypedef float float_t"
+      - path: CHANGELOG.md
+        symbol: "15.5.0 Changed — mixed-precision math"
+    excerpt: |
+      the precision-critical ones (absolute range, delay, gate and the waveform
+      phase difference) use ``H``, everything else ``L``.
+      - ``ctypedef float float_t``   -> mixed precision (the default build)
+      - ``ctypedef double float_t``  -> all-FP64, the reference
+    effect: {claim: "mesh baseband 약 4배, 점표적·간섭 GPU 1.1–2.6배 CPU 1.05–4.4배", source: CHANGELOG.md, conditions: "RTX 3050, 결과 차 -113 dBc 이하"}
+    pitfalls:
+      - "4 km 거리에서 샘플당 거리 증분(~5e-5 m)은 float ulp 보다 작음 — 절대 거리를 FP32 로 두면 깨짐(precision_ab.py 주석)"
+    training_use: 시뮬 상태에서 큰 절대량(위치·시간·위상 누적)만 FP64/상대좌표로, 나머지 FP32 — 소비자 GPU FP64 처리량 한계 회피
+  - id: single-source-dual-precision
+    new: false
+    name: typedef 하나로 전체 FP32/FP64 빌드 전환
+    category: precision
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: src/radarsimpy/includes/type_def.pxd
+        symbol: float_t
+      - path: CHANGELOG.md
+        symbol: "float_t in type_def.pxd now sets the precision of the whole package"
+    effect: null
+    pitfalls:
+      - double 빌드는 메쉬 기하 정밀도도 바뀌어 기준과 결과가 다름(CHANGELOG)
+    training_use: FP64 기준 빌드와 FP32 고속 빌드를 같은 소스에서 뽑아 정확도 A/B
+  - id: result-changing-opt-gate
+    new: false
+    name: 두 빌드 결과를 피크 대비 dBc 로 비교하는 정밀도 A/B
+    category: measurement
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: benchmarks/precision_ab.py
+        symbol: "capture / compare"
+    effect: null
+    pitfalls:
+      - "노트북 GPU 벽시계는 빌드 사이 수 % 흔들림 — 그보다 큰 차이만 의미(파일 주석)"
+    training_use: 정밀도를 낮추는 최적화는 같은 장면 결과를 저장해 피크 대비 오차로 판정
+  - id: reference-parity-test
+    new: false
+    name: 기준 baseband npz 저장 후 수치 변화량으로 검토
+    category: verification
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: benchmarks/capture_reference.py
+        symbol: "--out before.npz / --compare"
+      - path: benchmarks/baseline/cpu_reference.npz
+        symbol: cpu_reference.npz / cpu_reference_after.npz
+    effect: null
+    pitfalls:
+      - 의도적 결과 변경(버그 수정)은 실패 assert 더미 대신 변화량 표로 검토하도록 설계
+    training_use: 시뮬 수정 전후 고정 장면 출력 저장 → 어디가 얼마나 바뀌었는지 수치로 리뷰
+  - id: peak-relative-tolerance
+    new: true
+    name: 원소별 비교 대신 기대 신호 피크 대비 상대 오차 허용
+    category: verification
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: CHANGELOG.md
+        symbol: "Tests now allow an error relative to the peak of the expected signal (1e-6 ... 3e-5 for the mesh tests)"
+    effect: null
+    pitfalls: []
+    training_use: FP32 화·연산 순서 변경 후에도 깨지지 않는 회귀 테스트 허용오차 설계
+  - id: bench-record-provenance
+    new: false
+    name: 벤치 결과 JSON 에 git 리비전·CPU·스레드 수 기록, 두 기록 비교
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: benchmarks/bench_sbr.py
+        symbol: "--out baseline.json / --compare"
+      - path: benchmarks/baseline/gpu_after.json
+        symbol: "environment.radarsimpy_rev / radarsimcpp_rev"
+    effect: null
+    pitfalls:
+      - "OpenMP 런타임은 병렬 구역 사이 spin-wait 하므로 CPU 시간은 유효 작업이 아님 — 벽시계로 판단(bench_sbr.py docstring)"
+    training_use: 학습 처리량 측정도 커밋·장비·스레드 설정을 결과 JSON 에 함께 기록해 커밋 간 비교
+  - id: omp-scaling-sweep
+    new: true
+    name: OMP_NUM_THREADS 별 하위 프로세스로 실제 병렬 이득 분리
+    category: diagnose
+    bottlenecks: [measurement-error, load-imbalance]
+    evidence:
+      - path: benchmarks/bench_sbr.py
+        symbol: "--omp-scaling 1 2 4 16"
+    effect: null
+    pitfalls: []
+    training_use: CPU 환경 병렬의 실제 스케일링을 스레드 수 스윕으로 확인(spin 시간 착시 제거)
+  - id: dry-run-workload-dump
+    new: true
+    name: dry_run 으로 작업량(점유 셀·광선 수)만 덤프해 알고리즘 A/B
+    category: diagnose
+    bottlenecks: [developer-time]
+    evidence:
+      - path: benchmarks/occupancy_ab.py
+        symbol: "sim_radar(..., dry_run=True, log_path=...)"
+    effect: null
+    pitfalls:
+      - "B 안 수치를 믿기 전에 파이썬 재현 공식을 A 안 실제 총합과 먼저 대조(파일 docstring)"
+    training_use: C++ 수정 없이 작업량 카운트만으로 대안 알고리즘 비용을 사전 비교
+  - id: coarse-probe-then-dense
+    new: true
+    name: 거친 각도 격자 탐침 후 점유 셀만 조밀 광선
+    category: algo-selection
+    bottlenecks: [algorithmic-complexity]
+    evidence:
+      - path: benchmarks/occupancy_ab.py
+        symbol: "Method A (shipped) — AABB 를 margin = 0.5*tan(grid)*(range+radius) 만큼 키워 탐침"
+    effect: null
+    pitfalls:
+      - "탐침 사이로 표적이 빠지지 않게 객체 공간에서 먼저 팽창(A안), 격자 팽창(B안)은 놓친 표적을 못 찾음"
+    training_use: 센서·광선 시뮬에서 빈 공간에 광선 낭비 않도록 2단계(거친 점유→조밀) 샘플링
+  - id: memory-budgeted-tiling
+    new: true
+    name: 장치 메모리 예산에 맞춘 광선 타일 크기
+    category: memory-layout
+    bottlenecks: [memory-capacity, pcie-transfer]
+    evidence:
+      - path: CHANGELOG.md
+        symbol: "sim_rcs per-tile ray count capped by a constant that did not account for the size of a ray"
+    effect: {claim: "2.69 s → 0.23 s", source: CHANGELOG.md, conditions: "RTX 3050 4 GB, 5x5 m 판 77 GHz"}
+    pitfalls:
+      - 상한을 개수로만 정하면 4 GB 카드에서 4.97 GB 요청 → 실패 대신 PCIe 페이징으로 조용히 느려짐
+    training_use: 배치/환경 수를 바이트 예산(원소 크기 × 개수)으로 계산
+  - id: fixed-capacity-buffers
+    new: false
+    name: 산란점 LUT 용량 초과 시 오류(조용한 잘림 금지)
+    category: memory-layout
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: CHANGELOG.md
+        symbol: "[ERROR_PO_LUT_OVERFLOW]"
+    effect: null
+    pitfalls: []
+    training_use: 고정 용량 버퍼 overflow 를 결과 누락 대신 명시 오류로
+  - id: device-auto-fallback
+    new: true
+    name: CUDA 모듈 하나로 GPU 있으면 GPU, 없거나 구형이면 OpenMP CPU
+    category: multi-device
+    bottlenecks: [developer-time]
+    evidence:
+      - path: CHANGELOG.md
+        symbol: "15.6.0 — single CUDA-enabled module; gpu_available() 구형 아키텍처 False"
+      - path: tests/test_system_cpu_fallback.py
+        symbol: test_system_cpu_fallback
+    effect: {claim: "GPU 빌드의 CPU 경로 64.9 s → 0.64 s(OpenMP 추가)", source: CHANGELOG.md, conditions: "같은 장면, CPU 전용 빌드 3.1 s"}
+    pitfalls:
+      - "GPU 빌드 호스트 코드가 CUDA 호스트용 sin/cos 를 불러 CPU 경로가 느렸음(15.6.0 에서 1.2–1.4배 개선)"
+      - 정적 cudart 링크로 CUDA 툴킷 없는 기계에서도 import
+    training_use: 같은 환경 코드가 GPU/CPU 양쪽에서 돌게 하되 CPU 경로도 병렬·표준 수학 함수로
+  - id: atomic-order-nondeterminism-budget
+    new: true
+    name: GPU atomicAdd 순서 차이는 ~1e-15 로 허용, 비트 일치는 별도 빌드 옵션
+    category: verification
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: CHANGELOG.md
+        symbol: "RADARSIMX_DEVICE_PARITY build option"
+    effect: {claim: "비트 일치 빌드는 약 1.7배 느림", source: CHANGELOG.md, conditions: "기본 꺼짐"}
+    pitfalls: []
+    training_use: 결정성 검사용 느린 빌드 플래그와 빠른 기본 빌드를 분리
+verification:
+  - kind: reference-parity
+    path: benchmarks/capture_reference.py
+    desc: 고정 장면 baseband npz 저장·비교(benchmarks/baseline/*_reference*.npz)
+  - kind: unit
+    path: tests/
+    desc: pytest(피크 대비 상대오차 1e-6/3e-5) + C++ gtest, CPU 폴백 테스트
+  - kind: bit-determinism
+    path: CHANGELOG.md
+    desc: CPU 경로는 실행 간 비트 동일, GPU 는 DEVICE_PARITY 빌드로 CPU 와 비트 일치
+benchmark_method:
+  - "bench_sbr.py: 광선추적 비용 결정 인자 스윕, wall/cpu/threads_busy 를 repeat 회 측정해 JSON, --compare 로 속도표"
+  - "precision_ab.py: CUDA 컨텍스트 생성 비용을 워밍업으로 제외, 속도 장면은 --rounds 회 반복"
+anti_patterns:
+  - desc: GPU 빌드의 호스트(CPU) 경로에 OpenMP 누락 → CPU 전용 빌드 대비 20배 느림
+    evidence: CHANGELOG.md
+  - desc: 타일 상한을 광선 개수로만 잡아 장치 메모리 초과 → 조용한 PCIe 페이징
+    evidence: CHANGELOG.md
+  - desc: Morton 복셀 중심이 같은 삼각형을 장면에서 지워 버리던 버그(가속 구조가 정확도를 깸)
+    evidence: CHANGELOG.md
+  - desc: CPU 시간을 작업량으로 오해 — OpenMP spin-wait 가 누적됨
+    evidence: benchmarks/bench_sbr.py
+notes:
+  - C++/CUDA 코어 radarsimcpp 는 비공개 서브모듈이라 커널 소스는 확인 불가 — 기법은 CHANGELOG·벤치 스크립트 근거
+  - benchmarks/baseline/{gpu,cpu}_{baseline,after}.json 의 wall_s 비율 재계산 GPU 1.05–7.73배, CPU 2.89–6.54배

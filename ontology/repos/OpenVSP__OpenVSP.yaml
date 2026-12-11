@@ -1,0 +1,98 @@
+repo: OpenVSP/OpenVSP
+url: https://github.com/OpenVSP/OpenVSP
+commit: db456f703b28991c9fe269a393a297ef12c030aa
+analyzed: 2026-12-12
+domains: [aircraft-design, cad-geometry, aerodynamics, mesh]
+relevance: partial
+summary: 파라메트릭 항공기 형상 도구(C++). 성능 기법은 내장 VSPAERO(와류격자/패널) 솔버에 집중 — 격자 응집(agglomeration) 계층 다중극 근사 상호작용 목록, 행렬 없는 전처리 GMRES, OpenMP 동적 스케줄, adjoint 기울기(복소 단계 대조).
+speed_claims: []
+techniques:
+  - id: agglomerated-multipole-interaction
+    new: true
+    name: 격자 응집 계층을 내려가며 충분히 먼 루프는 거친 레벨 하나로 영향 계산(AGMP)
+    category: problem-structure
+    bottlenecks: [algorithmic-complexity]
+    evidence:
+      - path: src/vsp_aero/Solver/VSP_Solver.C
+        symbol: VSP_SOLVER::CreateSurfaceVorticesInteractionList
+      - path: src/vsp_aero/Solver/VSP_Agglom.C
+        symbol: VSP_AGGLOM
+    excerpt: |
+      Test = FarAway_ * ( Loop.Length() + Loop.CentroidOffSet() );
+      if ( Level == MGLevel_ || ( Test <= Distance && !inside_box(Loop.BoundBox(), xyz) ) ) {
+         // 이 레벨의 루프 변을 상호작용 목록에 추가
+      } else { // 너무 가까우면 더 고운 레벨의 자식 루프를 스택에 push
+    effect: null
+    pitfalls:
+      - "FarAway_=5 기본, 초음속(Mach>1)이면 4배·x 거리 스케일 — 원거리 기준이 정확도를 정함"
+      - "후류가 움직이면 목록 재생성 필요 → FreezeMultiPoleAtIteration 으로 일정 반복 후 고정"
+    training_use: N체·입자·와류 상호작용을 가진 시뮬은 계층 응집 목록으로 O(N^2) 를 O(N log N) 근처로 줄인다.
+  - id: interaction-list-freeze
+    new: true
+    name: 상호작용 목록을 매 반복 다시 만들지 않고 지정 반복 이후 고정
+    category: kernel-structure
+    bottlenecks: [algorithmic-complexity]
+    evidence:
+      - path: src/vsp_aero/Solver/VSP_Solver.C
+        symbol: "FreezeMultiPoleAtIteration_ (CurrentWakeIteration_ <= FreezeMultiPoleAtIteration_ 일 때만 CreateSurfaceVorticesInteractionList)"
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 이웃 목록·충돌 후보처럼 천천히 변하는 구조는 몇 스텝마다만 재구성한다.
+  - id: matrix-free-preconditioned-gmres
+    new: true
+    name: 영향행렬을 만들지 않고 상호작용 목록으로 곱 계산 + 블록(MATCON)/Jacobi 전처리 GMRES, 느슨한 잔차 감소(0.1)
+    category: linear-algebra
+    bottlenecks: [memory-capacity, iteration-count]
+    evidence:
+      - path: src/vsp_aero/Solver/VSP_Solver.C
+        symbol: "VSP_SOLVER::GMRES_Solver, DoForwardSolvePrecondition (JACOBI / MATCON)"
+      - path: src/vsp_aero/Solver/MatPrecon.C
+        symbol: MATPRECON
+    excerpt: |
+      ResRed = 0.1;   // 후류 반복마다 잔차 1자릿수만 감소
+      if ( GMRESTightConvergence_ ) ResRed = 0.001;
+      GMRES_Solver(NumEq+1, 3, 500, 1, Delta_, Residual_, ResMax, ResRed, ResFin, Iters);
+    effect: null
+    pitfalls:
+      - "바깥 비선형(후류) 반복이 있으면 안쪽 선형풀이는 1자릿수만 줄여도 충분 — 후류 반복 0 이면 tight 로"
+    training_use: 바깥 반복이 있는 풀이(암시적 적분·MPC)에서 안쪽 선형풀이를 느슨하게 끊어 전체 시간을 줄인다(inexact Newton 류).
+  - id: openmp-dynamic-schedule
+    new: true
+    name: 루프마다 상호작용 목록 길이가 달라 OpenMP schedule(dynamic) + 스레드별 임시 목록
+    category: cpu-parallel
+    bottlenecks: [load-imbalance]
+    evidence:
+      - path: src/vsp_aero/Solver/VSP_Solver.C
+        symbol: "#pragma omp parallel for ... schedule(dynamic); TempInteractionList_[cpu]"
+    excerpt: |
+      #pragma omp parallel for private(Level,Loop,U,V,W,j,VortexEdge,xyz,q) schedule(dynamic)
+    effect: null
+    pitfalls:
+      - "역방향(adjoint) 누적은 reduction(+:배열) 사용 — 배열 크기만큼 스레드별 사본 메모리"
+    training_use: 개체마다 작업량이 다른 CPU 병렬 루프는 dynamic 스케줄로 부하 불균형을 줄인다.
+  - id: adjoint-gradient
+    new: true
+    name: 이산 adjoint 로 형상·운용 변수 기울기, 복소 단계 결과와 대조
+    category: differentiation
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: src/vsp_aero/Solver/AdjointGradient.C
+        symbol: ADJOINT_GRADIENT
+      - path: src/vsp_aero/TestCases/Rotor/TestResults/compare.complex.gnuplot
+        symbol: "prop.gradient vs prop.complex.gradient"
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "adjoint GMRES 도 별도 수렴 계수(AdjointGMRESConvergenceFactor_)"
+    training_use: 설계 변수 많은 공력 최적화에서 변수 수와 무관한 비용으로 기울기를 얻는다.
+verification:
+  - kind: reference-parity
+    path: src/vsp_aero/TestCases/
+    desc: "TestCases/*/TestIt 스크립트, adjoint 기울기를 복소 단계 기울기와 비교(gnuplot)"
+benchmark_method: []
+anti_patterns:
+  - desc: "VSP_Solver.C 한 파일이 3.6만 줄 — 핫루프 수정·검토 어려움"
+    evidence: src/vsp_aero/Solver/VSP_Solver.C
+notes:
+  - "형상·GUI·CFD 메시 부분(geom_core, cfd_mesh)은 학습 고속화와 무관"

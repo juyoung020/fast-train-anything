@@ -1,0 +1,89 @@
+repo: OwenTWebb/slipstream
+url: https://github.com/OwenTWebb/slipstream
+commit: 11a127cfa138ca7a73b39753df79719809ca4c9b
+analyzed: 2026-12-12
+domains: [cfd, aerodynamics, dev-tooling]
+relevance: partial
+summary: STL을 넣으면 OpenFOAM(snappyHexMesh + simpleFoam/rhoSimpleFoam/rhoCentralFoam)으로 항력·양력을 내는 데스크톱 가상 풍동. 솔버 최적화가 아니라 운영 기법 — 항력계수 창 분산 기반 자동 정지, 비물리 속도 감시 조기 판정, 병렬 메싱, 격자 독립성 자동 스윕 — 으로 시간을 줄인다.
+speed_claims:
+  - quote: "Runs auto-stop when converged, saving 30–40% of solve time, and the mesh is built in parallel"
+    source: README.md
+    hardware: unknown (README는 실행마다 6코어 사용)
+    precision: fp64
+    scale: 단일 형상 RANS 케이스
+    step_definition: simpleFoam 정상 RANS 1회 풀이 전체
+    value: null
+    unit: null
+    normalized: null
+    caveats:
+      - 30–40%는 범위 주장이며 측정 조건·케이스 목록 없음
+techniques:
+  - id: objective-based-convergence
+    new: false
+    name: 후행 60회 창의 Cd 표준편차 < max(0.002, 0.005·|평균 Cd|) 이면 controlDict stopAt→writeNow로 정지
+    category: convergence-control
+    bottlenecks: [iteration-count, wallclock-eval-cost]
+    evidence:
+      - path: backend/app/runner.py
+        symbol: Runner._converged / _settled / _request_stop
+    excerpt: |
+      AUTOSTOP_WINDOW = 60; AUTOSTOP_ABS_TOL = 0.002; AUTOSTOP_REL_TOL = 0.005; AUTOSTOP_MIN_FRAC = 0.4
+      if it < cls.AUTOSTOP_MIN_FRAC * iterations or len(cd) < cls.AUTOSTOP_WINDOW: return False
+      return std < max(cls.AUTOSTOP_ABS_TOL, cls.AUTOSTOP_REL_TOL * mean)
+      new = re.sub(r"^(\s*stopAt\s+)\w+\s*;", r"\1writeNow;", text, count=1, flags=re.MULTILINE)
+    effect: {claim: "풀이 시간 30–40% 절감", source: README.md, conditions: "조건 미기재"}
+    pitfalls:
+      - 반복 예산의 40% 전에는 판정하지 않는다(초기 과도 구간 오판 방지)
+      - 잔차가 아니라 목적량(Cd)으로 판정해야 실제로 필요한 출력이 수렴한 시점에 멈춘다
+    training_use: 학습·평가 루프를 목적 지표(평가 수익·손실)의 후행 창 분산이 절대/상대 허용오차 아래로 떨어지면 끊는 자동 조기 종료로 쓴다
+  - id: physical-sanity-early-abort
+    new: true
+    name: 최대 속도가 자유류의 10배를 넘으면 비물리 해로 판정(시작 과도 구간 이후에만)
+    category: convergence-control
+    bottlenecks: [wallclock-eval-cost, correctness-risk]
+    evidence:
+      - path: backend/app/runner.py
+        symbol: Runner._speed_not_physical (MAX_SPEED_FACTOR = 10.0, MAX_SPEED_MIN_ITER = 100)
+    excerpt: |
+      start = max(cls.MAX_SPEED_MIN_ITER, cls.AUTOSTOP_MIN_FRAC * iterations)
+      return (umax is not None and it >= start and umax > cls.MAX_SPEED_FACTOR * u0)
+    effect: null
+    pitfalls:
+      - 잔차가 건강해 보여도 깨진 STL의 내부 공동 제트(자유류 900배 측정)가 힘 적분을 오염시킨다 — 잔차만 보면 놓침
+      - 프롭 디스크가 있으면 시작 과도가 길어(반복 ~80까지) 판정 시작 시점을 늦춰야 한다
+    training_use: 시뮬 롤아웃에서 물리 상한(속도·에너지) 위반을 감시해 발산 에피소드를 일찍 끊고 결과에 섞이지 않게 한다
+  - id: mesh-independence-sweep
+    new: true
+    name: coarse→medium→fine 자동 재실행, 인접 Cd 차이 2% 이내면 더 거친 격자를 신뢰
+    category: measurement
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: backend/app/mesh.py
+        symbol: next_step (DEFAULT_TOL_PCT = 2.0)
+    effect: null
+    pitfalls: []
+    training_use: 대리모델 학습 데이터 생성 시 해상도를 정확도 허용오차 기준으로 고르면 가장 싼 충분한 해상도에서 데이터를 만든다
+  - id: failed-run-artifact-cleanup
+    new: true
+    name: 실패한 실행의 큰 필드 파일은 지우고 로그·수렴 기록만 보존
+    category: data-pipeline
+    bottlenecks: [memory-capacity]
+    evidence:
+      - path: backend/app/runner.py
+        symbol: Runner._clean_if_failed
+    effect: null
+    pitfalls: []
+    training_use: 실패한 학습 실행의 체크포인트는 지우고 로그·곡선만 남겨 디스크를 지킨다
+verification:
+  - kind: unit
+    path: backend/tests/test_parallel_mesh.py
+    desc: 병렬 메싱 경로 테스트(그 외 test_mesh_sweep, test_compressible 등)
+  - kind: other
+    path: README.md
+    desc: 초음속 충격파 각이 이론 대비 3.5% 이내로 검증된다고 주장
+benchmark_method: []
+anti_patterns:
+  - desc: 잔차만으로 수렴 판정 — 깨진 표면의 공동 제트가 힘 적분을 오염시켜도 잔차는 건강해 보인다
+    evidence: backend/app/runner.py
+notes:
+  - 메싱은 mpirun -np n snappyHexMesh -parallel, decomposePar로 직렬과 같은 레이아웃 유지

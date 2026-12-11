@@ -1,0 +1,84 @@
+repo: tayalmanan28/MuJoCo-Tutorial
+url: https://github.com/tayalmanan28/MuJoCo-Tutorial
+commit: 7cb080d2e68194576275880c825a4cea79b426e7
+analyzed: 2026-12-12
+domains: [physics-engine, robotics, rl-env, education-reference]
+relevance: partial
+summary: MuJoCo 입문 튜토리얼(노트북 11개 + 예제 18개). MJX(JAX) jit·vmap·scan 배치 시뮬, 도메인 랜덤화, Gymnasium 연동, 성능 팁을 교육용으로 보여 준다.
+speed_claims: []
+techniques:
+  - id: jit-whole-step
+    new: false
+    name: mjx.step 을 jax.jit 으로
+    category: jit-compilation
+    bottlenecks: [python-overhead]
+    evidence:
+      - path: examples/mjx_parallel.py
+        symbol: "jit_step = jax.jit(mjx.step)"
+    effect: null
+    pitfalls:
+      - 첫 호출은 컴파일 — 노트북 07 은 첫 호출을 측정 밖으로 뺌
+    training_use: 물리 스텝 전체를 jit 으로 묶어 파이썬 디스패치 제거
+  - id: vmap-batching
+    new: false
+    name: 초기 상태 배치를 vmap 으로 만들고 스텝도 vmap
+    category: vectorization
+    bottlenecks: [python-overhead, low-occupancy]
+    evidence:
+      - path: examples/mjx_parallel.py
+        symbol: "jax.vmap(lambda vel: mjx_data.replace(qvel=vel))"
+      - path: tutorial/07_mjx.ipynb
+        symbol: "batched_step = jax.vmap(mjx.step, in_axes=(None, 0))"
+    effect: null
+    pitfalls:
+      - 노트북은 "Ideal batch size 1024–8192" 를 권장(근거 측정 없음)
+    training_use: 환경 수천 개를 모델 공유(in_axes=None) + 데이터 배치로 한 번에 스텝
+  - id: substeps-in-kernel
+    new: false
+    name: 여러 스텝을 lax.scan 안에
+    category: kernel-structure
+    bottlenecks: [launch-overhead, python-overhead]
+    evidence:
+      - path: examples/mjx_parallel.py
+        symbol: simulate_batch (jax.lax.scan(step_fn, data, None, length=n_steps))
+    effect: null
+    pitfalls:
+      - 노트북 07 의 처리량 측정은 파이썬 for 루프로 batched_step 을 반복(스캔 미사용) — 스캔판보다 느림(추정)
+    training_use: 롤아웃 n 스텝을 scan 으로 컴파일해 호스트 왕복 제거
+  - id: measure-warmup-batch-sync
+    new: false
+    name: 워밍업 후 block_until_ready 로 측정
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: tutorial/07_mjx.ipynb
+        symbol: "mjx_data.qpos.block_until_ready()  # wait for GPU"
+    effect: null
+    pitfalls: []
+    training_use: 비동기 JAX 실행 시간 측정 시 첫 컴파일 제외 + 끝에서 동기화
+  - id: decimated-rendering
+    new: true
+    name: 렌더링은 물리보다 낮은 주기로만
+    category: training-loop
+    bottlenecks: [pcie-transfer, wallclock-eval-cost]
+    evidence:
+      - path: tutorial/07_mjx.ipynb
+        symbol: "if i % 5 == 0: mjx.get_data_into(...)"
+      - path: tutorial/10_troubleshooting.ipynb
+        symbol: "Don't render every step — render at 30-60 fps only"
+    effect: null
+    pitfalls: []
+    training_use: 학습 중 시각화·GPU→CPU 전송은 N 스텝마다만
+verification:
+  - kind: other
+    path: scripts/test_examples.py
+    desc: 예제 스크립트가 오류 없이 도는지 실행 검사
+benchmark_method:
+  - "노트북 07: 총 스텝(batch×n_steps)/경과시간을 steps/sec 로, 노트북 10: 시뮬 시간/벽시계 = 실시간 배수"
+anti_patterns:
+  - desc: 도메인 랜덤화 예제가 에피소드마다 XML 에서 MjModel 을 새로 만들고 렌더러도 새로 생성 — 모델 필드만 바꾸면 됨
+    evidence: examples/domain_randomization.py
+  - desc: 배치 처리량 측정을 스텝마다 파이썬 루프로 호출(스캔 미사용)
+    evidence: tutorial/07_mjx.ipynb
+notes:
+  - 속도 수치는 노트북 실행 결과로만 출력되고 저장소에 고정 수치로 기록돼 있지 않음

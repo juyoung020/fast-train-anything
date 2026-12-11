@@ -1,0 +1,185 @@
+repo: apache/tvm
+url: https://github.com/apache/tvm
+commit: 77f5bb6f91353a417178941c3e2569cf8d26f722
+analyzed: 2026-12-12
+domains: [ml-compiler, gpu-kernels, compiler-dsl]
+relevance: core
+summary: 딥러닝 컴파일러. Relax(그래프 IR)에서 연산 융합·정적 메모리 계획·CUDA Graph 재작성을 하고, TensorIR 루프 스케줄을 dlight 규칙(튜닝 없는 기본값) 또는 MetaSchedule(다단 타일링 스케치 + 진화 탐색 + XGBoost 비용 모델 + 측정 DB)로 만든다.
+speed_claims: []
+techniques:
+  - id: multi-level-tiling-sketch
+    new: true
+    name: 공간축 S·축소축 R 을 "SSSRRSRS" 식 다단으로 쪼개 블록·vthread·스레드·레지스터에 대응, 지정 단계에 공유메모리 cache_read 를 넣어 협력 적재
+    category: cache-blocking
+    bottlenecks: [memory-bandwidth, cache-miss, register-pressure]
+    evidence:
+      - path: src/s_tir/meta_schedule/schedule_rule/multi_level_tiling.cc
+        symbol: MultiLevelTilingObj::AddReadReuse / AddWriteReuse / TileLoopNest
+    excerpt: |
+      // Do cache_read
+      SBlockRV cache_read_block = sch->CacheRead(block_rv, i, config.scope, {block_rv});
+      // Insert cache_read block to the proper place
+      sch->ComputeAt(cache_read_block, loop_rv, true);
+      sch->Fuse(ffi::Array<LoopRV>{tensor_loops.end() - tensor_ndim, tensor_loops.end()});
+      AnnotateCooperativeFetching(&sch, cache_read_block);
+    effect: null
+    pitfalls:
+      - max_innermost_factor 로 가장 안쪽 분할 크기를 제한(레지스터 폭증 방지), vector_load_lens 는 유효한 것만 남김
+    training_use: 직접 짠 GEMM/합성곱 커널의 루프 구조(블록→스레드→레지스터 타일, K 루프 안 공유메모리 적재) 설계 틀로 쓴다
+  - id: learned-cost-model-evolutionary-tuning
+    new: true
+    name: 스케줄 후보를 진화 탐색(돌연변이)으로 만들고 XGBoost 비용 모델로 순위를 매겨 상위+ε-탐욕 무작위만 실측, 측정값으로 모델 재학습
+    category: autotuning
+    bottlenecks: [wallclock-eval-cost, developer-time]
+    evidence:
+      - path: src/s_tir/meta_schedule/search_strategy/evolutionary_search.cc
+        symbol: EvolutionarySearch (population_size, genetic_num_iters, genetic_mutate_prob, eps_greedy, init_measured_ratio)
+      - path: python/tvm/s_tir/meta_schedule/cost_model/xgb_model.py
+        symbol: XGBModel (num_warmup_samples=100, average_peak_score)
+    excerpt: |
+      inline std::vector<Schedule> SampleInitPopulation(int num);
+      inline std::vector<Schedule> PickWithEpsGreedy(const std::vector<Schedule>& inits, ...
+      masses.push_back(1.0 - genetic_mutate_prob);
+    effect: null
+    pitfalls:
+      - 측정 샘플이 num_warmup_samples(100) 미만이면 모델 예측을 쓰지 않음 — 초반엔 사실상 무작위
+      - num_empty_iters_before_early_stop 으로 새 후보가 안 나오면 조기 종료
+    training_use: 측정 비용이 큰 커널·하이퍼파라미터 탐색에서 대리 모델로 후보를 걸러 실측 횟수를 줄이는 틀
+  - id: persistent-disk-result-cache
+    new: false
+    name: 튜닝 결과(작업 해시→최선 스케줄 trace)를 JSON DB 에 쌓아 재컴파일 시 재사용
+    category: data-pipeline
+    bottlenecks: [wallclock-eval-cost, recompilation]
+    evidence:
+      - path: src/s_tir/meta_schedule/database/json_database.cc
+        symbol: JSONDatabase
+      - path: src/s_tir/meta_schedule/database/ordered_union_database.cc
+        symbol: OrderedUnionDatabase
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 커널 튜닝 결과를 장비·모양 키로 저장해 학습 재시작 때 다시 튜닝하지 않는다
+  - id: smem-row-padding
+    new: true
+    name: 공유메모리 타일 행 끝에 벡터 길이만큼 패딩(storage_align factor=8, offset=vec_len)해 뱅크 충돌 회피
+    category: memory-layout
+    bottlenecks: [memory-bandwidth, uncoalesced-access]
+    evidence:
+      - path: python/tvm/s_tir/dlight/gpu/matmul.py
+        symbol: Matmul.apply._cooperative_fetch
+    excerpt: |
+      block = sch.cache_read(main_block, index, "shared")
+      sch.compute_at(block, ko, preserve_unit_loops=True)
+      ty, tx, _, vec = sch.split(sch.fuse(*loops),
+          factors=[config.block_size_y, config.block_size_x, None, vec_len])
+      sch.vectorize(vec)
+      if config.storage_align:
+          sch.storage_align(block, 0, axis=1, factor=8, offset=vec_len)
+    effect: null
+    pitfalls:
+      - 패딩만큼 공유메모리 소비 증가 — XOR 스위즐은 추가 메모리 없음
+    training_use: 직접 짠 커널에서 공유메모리 2D 타일을 열 방향으로 읽을 때 행 길이를 +벡터폭 패딩
+  - id: register-blocked-microkernel
+    new: false
+    name: GPU 스레드당 micro_size_x×micro_size_y 레지스터 타일(cache_write "local") + 안쪽 루프 벡터화·명시 언롤
+    category: registers-occupancy
+    bottlenecks: [memory-bandwidth, register-pressure]
+    evidence:
+      - path: python/tvm/s_tir/dlight/gpu/matmul.py
+        symbol: Matmul.Config / Matmul.apply
+    excerpt: |
+      by, vy, ty, yi = sch.split(y, [None, config.vthread_y, config.block_size_y, config.micro_size_y])
+      bx, vx, tx, xi = sch.split(x, [None, config.vthread_x, config.block_size_x, config.micro_size_x])
+      ko, ki = sch.split(k, factors=[None, config.micro_size_k])
+      sch.annotate(tx, ann_key="tirx.auto_unroll_max_step", ann_val=config.unroll)
+      l2g = sch.cache_write(main_block, 0, "local")
+    effect: null
+    pitfalls:
+      - pad_einsum 으로 M/N/K 를 커널 타일 배수로 패딩 — 경계 분기 제거 대신 계산 낭비
+    training_use: 텐서코어를 못 쓰는 fp32 소형 GEMM(정책망) 직접 작성 시 스레드당 4×4 레지스터 타일이 기본 출발점
+  - id: rule-based-schedule-fallback
+    new: true
+    name: 튜닝 없이 연산 유형(matmul·gemv·reduction·elementwise)별 손으로 고른 스케줄 규칙을 적용, 튜닝은 선택
+    category: codegen
+    bottlenecks: [wallclock-eval-cost, developer-time]
+    evidence:
+      - path: python/tvm/s_tir/dlight/gpu/gemv.py
+        symbol: GEMV.apply (LOAD_V_SHARED, LOAD_V_VEC=8, UNROLL=256, TS/TR=16/32)
+      - path: python/tvm/s_tir/dlight/gpu/matmul.py
+        symbol: Matmul.get_configs
+    excerpt: |
+      # rfactor: reduce to tx * vec_c
+      rf = sch.rfactor(tr_vec_c, 0)
+      # rfactor: reduce to tx
+      rf2 = sch.rfactor(tr, 0)
+      # When warp shuffle is not able, cross-thread allreduce
+    effect: null
+    pitfalls:
+      - 타깃별 설정(CUDA/Metal/ROCm)을 따로 둬야 함
+    training_use: 학습 중 자주 바뀌는 모양은 긴 자동 튜닝 대신 규칙형 기본 스케줄로 즉시 컴파일
+  - id: warp-shuffle-reduction
+    new: false
+    name: GEMV 축소를 rfactor 로 스레드별 부분합 → 워프 셔플(불가 시 공유메모리 allreduce)
+    category: kernel-structure
+    bottlenecks: [memory-bandwidth, low-occupancy]
+    evidence:
+      - path: python/tvm/s_tir/dlight/gpu/gemv.py
+        symbol: GEMV.apply
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 배치 1 추론(행렬-벡터)·가치 헤드 같은 축소는 스레드 부분합 + 워프 셔플
+  - id: multistage-async-copy-pipeline
+    new: false
+    name: 주석 붙은 루프를 생산자(적재)·소비자(계산) 단계로 나눈 소프트웨어 파이프라인으로 재작성(버퍼 다중 버전 floormod 인덱싱)
+    category: async-pipelining
+    bottlenecks: [memory-bandwidth, latency-bound]
+    evidence:
+      - path: src/s_tir/transform/inject_software_pipeline.cc
+        symbol: PipelineRewriter / PipelineBodyRewriter
+      - path: src/s_tir/meta_schedule/schedule_rule/multi_level_tiling.cc
+        symbol: MultiLevelTilingObj::AddAsyncPipeline
+    excerpt: |
+      * \brief Rewriter for the body of the software pipeline. This pass inserts `floormod` to indices
+      * of the remapped tensor to select the version corresponding to the pipeline stage.
+    effect: null
+    pitfalls:
+      - 비동기 복사를 지원하지 않는 아키텍처에선 stages 가 비어 생략
+    training_use: 직접 커널에서 K 루프 적재를 단계 수만큼 앞당기고 버퍼를 단계 수만큼 복제
+  - id: cuda-graph-capture
+    new: false
+    name: 상수 모양 내부 할당만 쓰고 제어 흐름 없는 정적 구간을 찾아 CUDA Graph 캡처 함수로 재작성
+    category: launch-sync
+    bottlenecks: [launch-overhead]
+    evidence:
+      - path: src/relax/transform/rewrite_cuda_graph.cc
+        symbol: CUDAGraphRewritePlanner
+    excerpt: |
+      * A region is a subgraph of the Relax function that are executed statically. A region is executed
+      * statically if 1) it only depends on the memory allocated internally in the Relax function with
+      * constant shapes, 2) it only contains kernel launches (there are no control flow).
+    effect: null
+    pitfalls: []
+    training_use: 정책 추론·환경 스텝에서 모양이 고정된 구간만 그래프로 캡처
+  - id: liveness-buffer-reuse
+    new: false
+    name: 그래프 수준 정적 메모리 계획 — 생존 구간이 겹치지 않는 텐서가 저장소를 공유
+    category: memory-saving
+    bottlenecks: [memory-capacity]
+    evidence:
+      - path: src/relax/transform/static_plan_block_memory.cc
+        symbol: StaticPlanBlockMemory
+    excerpt: null
+    effect: null
+    pitfalls:
+      - 동적 모양은 상한(upper bound) 주석이 있어야 정적 계획 가능
+    training_use: CUDA Graph 와 함께 쓰면 주소가 고정되어 재캡처가 필요 없다
+verification:
+  - kind: unit
+    path: tests/python/relax/test_transform_rewrite_cuda_graph.py
+    desc: 변환 전후 IR 비교 테스트
+benchmark_method:
+  - MetaSchedule 은 후보를 RPC 러너로 여러 번 실행해 평균 시간(_mean_cost)을 기록
+anti_patterns: []
+notes:
+  - 현재 트리는 s_tir(스케줄 가능한 TIR) 아래로 MetaSchedule·dlight 가 옮겨졌다

@@ -187,3 +187,28 @@ pub fn is_kebab(s: &str) -> bool {
         && !s.ends_with('-')
         && s.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
+
+#[derive(serde::Deserialize, Default)]
+pub struct Pillars {
+    #[serde(default)]
+    pub pillars: Vec<Pillar>,
+}
+
+#[derive(serde::Deserialize, Default)]
+pub struct Pillar {
+    pub id: String,
+    pub title: String,
+    #[serde(default)]
+    pub intro: String,
+    #[serde(default)]
+    pub sections: Vec<PillarSection>,
+}
+
+#[derive(serde::Deserialize, Default)]
+pub struct PillarSection {
+    pub title: String,
+    #[serde(default)]
+    pub categories: Vec<String>,
+    #[serde(default)]
+    pub bottlenecks: Vec<String>,
+}

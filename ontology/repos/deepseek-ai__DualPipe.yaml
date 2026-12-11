@@ -1,0 +1,55 @@
+repo: deepseek-ai/DualPipe
+url: https://github.com/deepseek-ai/DualPipe
+commit: 030ce4325f4ebeb437da4ebc6d00a70469dd58ae
+analyzed: 2026-12-12
+domains: [distributed-training, llm-training]
+relevance: core
+summary: DeepSeek-V3의 양방향 파이프라인 병렬 스케줄 DualPipe와 V자형 DualPipeV 참조 구현(약 400줄). 정방향·역방향 청크를 서로 겹치고 가중치 기울기(W)를 지연 실행하는 제로버블 기법으로 버블을 (PP/2-1)(F&B+B-3W)로 줄인다.
+speed_claims: []
+techniques:
+  - id: bidirectional-pipeline-overlap
+    new: true
+    name: 양 끝에서 마이크로배치를 흘려 보내 한 랭크가 정방향 청크와 역방향 청크를 동시에 실행(overlapped_forward_backward)해 계산·통신 겹침
+    category: parallelism-model
+    bottlenecks: [load-imbalance, communication]
+    evidence:
+      - path: dualpipe/dualpipev.py
+        symbol: "DualPipeV.step (Step 1~8), _forward_backward_compute_chunk"
+    excerpt: |
+      # Step 1: nF0
+      step_1 = (num_ranks - rank - 1) * 2
+      # Step 2: nF0F1
+      step_2 = rank + 1
+      # Step 3: nB1W1F1 (Use zero bubble)
+      # Step 4 (Main step): nF0B1F1B0
+      step_4 = num_chunks - num_ranks * 2 + rank + 1
+    effect: {claim: "버블 1F1B (PP-1)(F+B) → DualPipe (PP/2-1)(F&B+B-3W), 파라미터 2배, 활성 PP+1", source: README.md, conditions: "같은 PP 단계 수"}
+    pitfalls:
+      - "실제 겹침 이득은 모듈별 overlapped_forward_backward 를 직접 구현해야 생긴다(README 주의)."
+      - "DualPipe는 파라미터 2배 — DualPipeV는 장치 수를 PP/2로 줄여 해결."
+    training_use: "MoE처럼 all-to-all 통신이 큰 모델에서 한 청크의 통신을 다른 청크의 계산 뒤에 숨긴다."
+  - id: deferred-weight-grad
+    new: true
+    name: 역전파를 입력 기울기(B)와 가중치 기울기(W)로 나누고 W 계산을 큐에 넣어 버블 자리에서 실행(제로버블)
+    category: async-pipelining
+    bottlenecks: [load-imbalance]
+    evidence:
+      - path: dualpipe/utils.py
+        symbol: WeightGradStore (put / flush / pop)
+      - path: dualpipe/dualpipev.py
+        symbol: "_backward_compute_chunk(enable_zb), _weight_chunk"
+    excerpt: |
+      class WeightGradStore:
+          cache: List[Callable] = []
+          funcs_queue = queue.Queue()
+    effect: null
+    pitfalls: ["W 지연 동안 활성·입력이 살아 있어야 해 메모리 증가."]
+    training_use: "파이프라인·다단 모델에서 다음 단계가 기다리는 dgrad만 먼저 보내고 wgrad는 빈 시간에."
+verification:
+  - kind: reference-parity
+    path: examples/example_dualpipev.py
+    desc: 파이프라인 없이 계산한 손실·기울기와 DualPipeV 결과 비교 예제
+benchmark_method: []
+anti_patterns: []
+notes:
+  - "DeepSpeed(deepspeed/runtime/pipe/dualpipev.py)에도 이식되어 있다."

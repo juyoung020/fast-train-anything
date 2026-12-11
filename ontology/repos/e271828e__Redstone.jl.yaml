@@ -1,0 +1,244 @@
+repo: e271828e/Redstone.jl
+url: https://github.com/e271828e/Redstone.jl
+commit: 327a54d9d9a9b4efcf58b50bcd66619cdcab72ca
+analyzed: 2026-12-12
+domains: [ode-dae, gnc-autopilot, flight-dynamics, compiler-dsl]
+relevance: core
+summary: 연속·다중주기 이산·이벤트 하이브리드 시스템을 정적 컴파일된 청크 튜플 워크와 타입별 평탄 셀 저장소로 제로 할당 실행하는 Julia 시뮬레이션 프레임워크.
+speed_claims:
+  - quote: "100 loops, per step | 2300 µs | 1.6 µs | 1400"
+    source: design/reports/20261210_pathsim_comparison/report.md
+    hardware: Apple M4
+    precision: fp64
+    scale: "100 feedback loops (300 components), RK4, 1 ms"
+    step_definition: "RK4 1 스텝 (로그 비활성화, 100개 3컴포넌트 피드백 루프)"
+    value: 625000
+    unit: steps/s
+    normalized: {value: 625.0, unit: "sim-seconds/s", note: "1.6 us/step at dt=1ms (620x real-time 보고)"}
+    caveats:
+      - 로그 활성화 시 1.6 us에서 2.0 us로 증가
+      - 최초 빌드 컴파일 시간 1.2 s (재빌드 54 ms)
+  - quote: "1 loop, per step | 36 µs | 0.21 µs | 170"
+    source: design/reports/20261210_pathsim_comparison/report.md
+    hardware: Apple M4
+    precision: fp64
+    scale: "1 feedback loop (3 components), RK4, 1 ms"
+    step_definition: "RK4 1 스텝 (로그 비활성화)"
+    value: 4761905
+    unit: steps/s
+    normalized: null
+    caveats:
+      - 단일 루프 기준 1 kHz에서 컴파일 비용 회수까지 약 27초 시뮬레이션 시간 소요
+  - quote: "heat equation, n = 400, per step | 30 µs | 1.3 µs | 23"
+    source: design/reports/20261210_pathsim_comparison/report.md
+    hardware: Apple M4
+    precision: fp64
+    scale: "1 component, 400 states, RK4"
+    step_definition: "RK4 1 스텝"
+    value: 769231
+    unit: steps/s
+    normalized: null
+    caveats:
+      - 단일 배열 512 원소 초과 시 컴파일 시간이 급증해 n=2000은 미실행
+techniques:
+  - id: per-eltype-cell-store
+    new: true
+    name: 이종 신호 포트를 리프 원소 타입별 연속 배열(CellStore)로 평탄화하고 오프셋을 필드에 저장
+    category: memory-layout
+    bottlenecks: [memory-bandwidth, recompilation, python-overhead]
+    evidence:
+      - path: src/store.jl
+        symbol: StoreBundle
+      - path: src/store.jl
+        symbol: gather_cell
+      - path: src/store.jl
+        symbol: scatter_cell!
+    excerpt: |
+      struct CellAddr{P,K}
+          offsets::NTuple{K,Int}
+      end
+      struct CellStore{T}
+          buffer::Vector{T}
+      end
+    effect: null
+    pitfalls:
+      - 단일 배열 크기가 512 원소를 넘으면 리프 전개 코드 생성으로 컴파일 비용이 급증함
+    training_use: 이종 상태·관측 신호를 힙 박싱 없이 타입별 연속 버퍼로 묶고, 오프셋을 타입 파라미터가 아닌 필드에 두어 같은 타입의 여러 개체가 단일 컴파일 코드를 공유하게 한다.
+  - id: chunked-unrolled-tuple-walk
+    new: true
+    name: 스케줄 엔트리를 참조 보유 청크 튜플 + @noinline 장벽 + @generated 전개로 순회
+    category: jit-compilation
+    bottlenecks: [recompilation, launch-overhead, memory-bandwidth]
+    evidence:
+      - path: src/executor.jl
+        symbol: Chunk
+      - path: src/executor.jl
+        symbol: _walk
+      - path: src/store.jl
+        symbol: _unrolled
+    excerpt: |
+      mutable struct Chunk{E<:Tuple,S,X}
+          entries::E; store::S; xbuf::X; ẋbuf::X; cursor::ExecutionCursor
+      end
+      @noinline (chunk::Chunk)() = _walk(chunk.entries, chunk.store, chunk.xbuf, chunk.ẋbuf, chunk.cursor)
+      _unrolled(statement, n::Int) = Expr(:block, Expr(:meta, :inline), map(statement, 1:n)..., :nothing)
+    effect: {claim: "100개 피드백 루프(300 컴포넌트) 1.6 us/step, 0 바이트 할당, 120 청크에서도 추론 유지", source: design/reports/20261210_pathsim_comparison/report.md, conditions: "Apple M4, Julia 1.13.4, RK4"}
+    pitfalls:
+      - Base.tail 재귀는 32개 초과 튜플에서 추론이 깨져 매 호출 힙 할당을 유발하므로 @generated 일괄 전개가 필수
+      - Chunk를 불변 구조체로 두면 @noinline 호출마다 인라인 복사되므로 mutable struct로 포인터 1개만 전달해야 함
+    training_use: 다수 이종 모듈(센서·제어기·플랜트)을 연결한 시뮬레이터에서 동적 디스패치와 거대 단일 함수 컴파일 폭발을 동시에 피한다.
+  - id: two-arity-zoh-walk
+    new: true
+    name: 연속 내부 스테이지(0-인자)와 이산 경계(tick 인자)용 컴파일 워크를 이원화해 핫패스 분기 제거
+    category: divergence
+    bottlenecks: [branch-divergence, instruction-throughput]
+    evidence:
+      - path: src/executor.jl
+        symbol: Gated
+      - path: src/executor.jl
+        symbol: run_at!
+      - path: src/executor.jl
+        symbol: Establish
+    excerpt: |
+      @inline run_at!(entry, store, xbuf, ẋbuf, cursor, tick) = run_entry!(entry, store, xbuf, ẋbuf, cursor)
+      @inline function run_at!(entry::Gated, store, xbuf, ẋbuf, cursor, tick::Int)
+          (tick - entry.Φ) % entry.D == 0 && run_entry!(entry.entry, store, xbuf, ẋbuf, cursor)
+          nothing
+      end
+    effect: null
+    pitfalls:
+      - 초기화용 특수 경로에 센티널 정수를 넣으면 핫패스에 분기가 생기므로 별도 마커 타입(Establish)으로 디스패치를 분리해야 함
+    training_use: 다중주기 물리-제어 시뮬레이션에서 RK 내부 서브스텝이 저주파 이산 제어기 게이트 검사 자체를 건너뛰게 만든다.
+  - id: escape-analysis-noinline-barrier
+    new: true
+    name: 필드 저장 전용 소비자에 @noinline 입력 수집 장벽을 두어 컴파일러 탈출 분석 O(N^3) 폭발 차단
+    category: jit-compilation
+    bottlenecks: [recompilation, developer-time]
+    evidence:
+      - path: src/store.jl
+        symbol: gather_input_barrier
+      - path: src/executor.jl
+        symbol: make_bundle
+    excerpt: |
+      @noinline gather_input_barrier(addrs, store) = gather_input(addrs, store)
+    effect: {claim: "200-wide gather 컴파일 시간 40 s 폭발 회피, 런타임 비용 ~3 ns(0 할당)", source: src/store.jl, conditions: "Julia 1.13 escape analysis on field-store-only consumers"}
+    pitfalls:
+      - 인라인 해제로 약 3 ns 호출 비용이 생기므로 진짜 컴파일 폭발이 일어나는 스토어 갱신·핸들러 경로에만 선택 적용
+    training_use: JIT/컴파일러 기반 시뮬레이터에서 넓은 상태 구조체 생성 시 컴파일 시간이 비선형으로 튈 때 함수 경계로 분석 범위를 끊어낸다.
+  - id: enum-execution-cursor
+    new: true
+    name: 실행 커서 필드를 참조형 Symbol 대신 값형 Enum/Int로 두어 원자 저장 장벽을 없애고 LLVM 저장 병합 유도
+    category: memory-layout
+    bottlenecks: [instruction-throughput, latency-bound]
+    evidence:
+      - path: src/executor.jl
+        symbol: CursorFn
+      - path: src/executor.jl
+        symbol: ExecutionCursor
+      - path: src/executor.jl
+        symbol: _clear_dispatch!
+    excerpt: |
+      @enum CursorFn::Int FN_NONE FN_Y_STATE FN_Y_FEEDTHROUGH FN_X_DERIV FN_S_UPDATE FN_GUARD FN_HANDLER FN_X_PROJECTION
+      @inline function _clear_dispatch!(cursor::ExecutionCursor)
+          cursor.comp = 0; cursor.fn = FN_NONE; nothing
+      end
+    effect: null
+    pitfalls:
+      - Symbol 같은 GC 참조 필드는 ARM 등에서 ordered atomic store를 유발해 인접 저장 병합 및 불필요 저장 제거를 막음
+    training_use: 예외 프레임 없이 시뮬레이션 핫루프의 오류 위치 추적이나 디버깅 상태 기록이 필요할 때 GC 비참조 정수/열거형 워드만 덮어쓴다.
+  - id: compile-time-conformance-check
+    new: true
+    name: 포트·상태 스키마 및 타입 적합성 검사를 @generated 코드 생성 시점에 결정해 정상 경로 비용 0화
+    category: verification
+    bottlenecks: [correctness-risk, instruction-throughput]
+    evidence:
+      - path: src/store.jl
+        symbol: scatter_group!
+      - path: src/executor.jl
+        symbol: _store_successor!
+      - path: src/executor.jl
+        symbol: _merge_modes!
+    excerpt: |
+      @generated function scatter_group!(store, addrs::NamedTuple{Ns}, y::NamedTuple{Ys}, ::Type{T}, ...) where {Ns,Ys,T}
+          Set(Ys) == Set(Ns) || return :(throw(DiagnosticError(...)))
+          ...
+      end
+    effect: null
+    pitfalls:
+      - 타입이 불안정한 사용자 코드는 런타임 디스패치로 떨어져 검사가 매 호출 반복될 수 있음
+    training_use: 학습 환경의 상태·관측 스키마 계약을 런타임 분기 없이 컴파일 시점에 검증하고, 정상 경로에는 순수 메모리 저장 코드만 남긴다.
+  - id: precompile-workload-warmup
+    new: true
+    name: 대표 폐루프 시뮬레이션·트림·선형화 워크로드를 PrecompileTools로 패키지 이미지에 사전 컴파일
+    category: jit-compilation
+    bottlenecks: [recompilation, developer-time]
+    evidence:
+      - path: src/precompile.jl
+        symbol: workload
+      - path: src/precompile.jl
+        symbol: workload_loop
+    excerpt: |
+      @setup_workload begin
+          @compile_workload begin
+              workload()
+          end
+      end
+    effect: {claim: "신규 프로세스 첫 결과 시간 1.5 s", source: design/reports/20261210_pathsim_comparison/report.md, conditions: "Apple M4, Julia 1.13.4"}
+    pitfalls:
+      - 사용자 정의 컴포넌트 타입과 Dual 활성화 경로는 워크로드에 없으므로 첫 사용 시 여전히 컴파일 비용 발생
+    training_use: JIT 기반 시뮬레이터의 반복 실험·워커 기동 지연(TTFX)을 줄이기 위해 핵심 적분기·트림·선형화 경로를 패키지 빌드 시점에 캐싱한다.
+  - id: type-generic-ad-friendly-rhs
+    new: true
+    name: 적분기 스크래치와 모델 실행기를 스칼라 타입 T로 제네릭화해 ForwardDiff.Dual로 정확 야코비안·선형화 계산
+    category: differentiation
+    bottlenecks: [numerical-drift, wallclock-eval-cost]
+    evidence:
+      - path: src/stepper.jl
+        symbol: RK4Stepper
+      - path: src/linearize.jl
+        symbol: Taps
+    excerpt: |
+      struct RK4Stepper{T} <: AbstractStepper
+          x₀::Vector{T}; k₁::Vector{T}; k₂::Vector{T}; k₃::Vector{T}; k₄::Vector{T}
+      end
+    effect: {claim: "sin(50x)+x^3 기준 수치 야코비안 오차 4e-5 대비 정확 미분 오차 0", source: design/reports/20261210_pathsim_comparison/report.md, conditions: "Dual scratch half + frozen discrete cells"}
+    pitfalls:
+      - 셀 키 생성 시 모듈 컨텍스트 없는 완전 수식 타입 문자열을 써야 외부 태깅된 Dual 타입이 생성 함수에서 불일치하지 않음
+    training_use: 이산 상태를 동결한 채 연속 상태·입력만 Dual로 시딩해 트림, LQR 선형화, 미분 가능 제어 학습에 정확한 기울기를 공급한다.
+  - id: zero-alloc-regression-test
+    new: true
+    name: 핫루프 스텝·청크 워크·이벤트 워크의 힙 할당량 0 바이트를 테스트 스위트에서 직접 단언
+    category: verification
+    bottlenecks: [memory-bandwidth, correctness-risk]
+    evidence:
+      - path: test/test_executor.jl
+        symbol: test_executor
+    excerpt: |
+      @test allocated_bytes(_projects!, events, xbuf, cursor) == 0
+      @test allocated_bytes(_guards!, events, store, xbuf, cursor) == 0
+      @test allocated_bytes(_fire!, events, store, xbuf, cursor) == 0
+    effect: null
+    pitfalls:
+      - 워밍업 호출 없이 측정하면 컴파일 할당이 섞이므로 반드시 사전 호출 후 측정해야 함
+    training_use: 시뮬레이터 리팩터링 중 타입 불안정이나 숨은 박싱으로 롤아웃 속도가 떨어지는 회귀를 CI에서 즉시 차단한다.
+verification:
+  - kind: unit
+    path: test/test_executor.jl
+    desc: 40개 루프·120개 청크·이벤트 워크에서 0 바이트 할당 및 청크 포인터 참조 크기를 단언
+  - kind: bit-determinism
+    path: test/test_trace.jl
+    desc: 기록된 입력 트레이스로부터 비트 동일 재생 및 노이즈 포함 체크포인트 복원 검증
+  - kind: other
+    path: test/test_precompile.jl
+    desc: 신규 프로세스에서 사전 컴파일 워크로드의 잔여 컴파일 비용 상한을 검증
+benchmark_method:
+  - Apple M4 / Julia 1.13.4에서 1~100개 피드백 루프(RK4, 1 ms)와 10~400 상태 열방정식을 PathSim 0.33.0과 동일 오차(약 2e-12) 조건에서 스텝당 시간, 첫 결과 시간, 빌드 시간으로 분리 측정
+anti_patterns:
+  - desc: 단일 컴포넌트 배열 크기가 512 원소를 넘으면 리프 단위 컴파일 전개가 과도해져 컴파일 시간이 급증(n=2000 미실행)
+    evidence: design/reports/20261210_pathsim_comparison/report.md
+  - desc: 명시적 적분기(RK4, Heun, BS3)만 제공해 Robertson 같은 강성(stiff) 문제에서는 암시적 풀이기 대비 약 80배 느림(5.5 s vs 0.07 s)
+    evidence: design/reports/20261210_pathsim_comparison/report.md
+  - desc: 런타임 데이터 플레인 스냅샷 발행(publish!)마다 힙 할당이 발생해 실시간 데드라인에 GC 지터를 유발할 수 있음(오픈 이슈로 명시)
+    evidence: design/reports/20261210_pathsim_comparison/report.md
+notes:
+  - 대수 루프(algebraic loop)를 빌드 시점에 차단해 스텝당 계산량을 유계로 고정하고, 유리수 기반 인덱스 시계로 다중주기 부동소수 누적 오차를 없앤다.

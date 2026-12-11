@@ -1,0 +1,184 @@
+repo: samayala22/tinyvlm
+url: https://github.com/samayala22/tinyvlm
+commit: 6e731a0b8dc1620a0bd0f97d191a397a28b063fc
+analyzed: 2026-12-12
+domains: [aerodynamics, cfd, multiphysics, gpu-programming, cpu-simd]
+relevance: core
+summary: C++ 와류격자법(VLM·비정상 UVLM·조화균형 HBVLM) 공탄성 솔버. CPU 는 ISPC SIMD 커널 + Taskflow 작업 그래프, GPU 는 CUDA 템플릿 블록 영향행렬 커널(공유메모리 캐시, FP32) + cuSOLVER LU. 날개 대칭을 커널 안에서 처리하고, 주기 응답은 시간 전진 대신 조화균형으로 푼다.
+speed_claims:
+  - quote: "Kernel achieves 32% of theoretical peak performance with 3.32 IPC and 85% of compute throughput"
+    source: vlm/backends/cuda/include/vlm_backend_cuda_kernels.cuh
+    hardware: unknown
+    precision: fp32
+    scale: unknown
+    step_definition: "kernel_influence 영향행렬 조립 커널 1회 (프로파일러 지표)"
+    value: 32
+    unit: "% of theoretical peak"
+    normalized: null
+    caveats:
+      - 코드 주석의 프로파일 관측값, 측정 조건·GPU 미기재
+techniques:
+  - id: thread-per-entity
+    new: false
+    name: 스레드 1개 = (평가점 i, 영향 패널 j) 쌍, 2D 템플릿 블록
+    category: kernel-structure
+    bottlenecks: [low-occupancy]
+    evidence:
+      - path: vlm/backends/cuda/include/vlm_backend_cuda_kernels.cuh
+        symbol: kernel_influence<X,Y> (__launch_bounds__(X*Y*Z))
+    effect: null
+    pitfalls: []
+    training_use: N×M 상호작용(영향행렬·쌍 거리)은 2D 그리드로 펴고 블록 크기를 템플릿 상수로 박는다.
+  - id: compile-time-dims
+    new: false
+    name: 블록 크기 템플릿 인자 + __launch_bounds__
+    category: registers-occupancy
+    bottlenecks: [register-pressure]
+    evidence:
+      - path: vlm/backends/cuda/include/vlm_backend_cuda_kernels.cuh
+        symbol: template<i32 X, i32 Y, i32 Z> __launch_bounds__(X*Y*Z)
+    effect: null
+    pitfalls: []
+    training_use: 커널 블록 크기를 컴파일 상수로 두면 레지스터 할당을 컴파일러가 맞춘다.
+  - id: shared-memory-stencil-cache
+    new: false
+    name: 블록 행(threadIdx.y==0)이 평가점·법선을 공유메모리에 적재, 정점은 전역(L1) 유지
+    category: memory-layout
+    bottlenecks: [memory-bandwidth]
+    evidence:
+      - path: vlm/backends/cuda/include/vlm_backend_cuda_kernels.cuh
+        symbol: kernel_influence (sharedCollocX/Y/Z, sharedNormalX/Y/Z)
+    excerpt: |
+      if (threadIdx.y == 0) {
+          sharedCollocX[threadIdx.x] = collocs[0*collocs_ld + i]; ...
+      }
+      cg::this_thread_block().sync();
+      // Tried to put them in shared memory but got worse L1 hit rate.
+      const float3 vertex0{v[0*v_ld + v0], v[1*v_ld + v0], v[2*v_ld + v0]};
+    effect:
+      claim: "정점까지 공유메모리에 넣으면 L1 적중률이 나빠졌다(주석)"
+      source: vlm/backends/cuda/include/vlm_backend_cuda_kernels.cuh
+      conditions: 저자 프로파일, 수치 미기재
+    pitfalls:
+      - 모든 입력을 공유메모리에 넣는 것이 항상 이득은 아님 — 재사용 많은 쪽만
+      - "if (j >= n || i >= m) return 이 sync 보다 앞에 있어 경계 블록에서 일부 스레드가 sync 에 도달하지 않음(추정: 미정의 동작 위험)"
+    training_use: 쌍 상호작용 커널은 재사용 많은 축만 공유메모리에, 나머지는 L1 에 맡기고 프로파일로 판정.
+  - id: soa-layout
+    new: false
+    name: 좌표를 x/y/z 성분별 배열(ld 스트라이드)로
+    category: memory-layout
+    bottlenecks: [uncoalesced-access]
+    evidence:
+      - path: vlm/backends/cuda/include/vlm_backend_cuda_kernels.cuh
+        symbol: collocs[0*collocs_ld + i], normals[k*normals_ld + i]
+    effect: null
+    pitfalls: []
+    training_use: 개체 상태를 성분별 배열로 두어 연속 스레드가 연속 주소를 읽게.
+  - id: symmetry-in-kernel
+    new: true
+    name: 대칭 경계를 거울상 평가점으로 커널 안에서 처리(반쪽 격자만 저장)
+    category: problem-structure
+    bottlenecks: [algorithmic-complexity, memory-capacity]
+    evidence:
+      - path: vlm/backends/cuda/include/vlm_backend_cuda_kernels.cuh
+        symbol: kernel_symmetry
+      - path: vlm/backends/cpu/src/vlm_backend_cpu_kernels.ispc
+        symbol: kernel_symmetry
+    effect: null
+    pitfalls: []
+    training_use: 좌우 대칭 문제는 미지수를 절반으로 — 영향행렬·LU 비용이 1/4~1/8.
+  - id: ispc-simd-kernels
+    new: true
+    name: ISPC 로 CPU SIMD 커널 작성(uniform/varying 오버로드)
+    category: simd-intrinsics
+    bottlenecks: [instruction-throughput]
+    evidence:
+      - path: vlm/backends/cpu/src/vlm_backend_cpu_kernels.ispc
+        symbol: kernel_biosavart / kernel_influence (uniform·varying float<3> 오버로드)
+    effect: null
+    pitfalls:
+      - 분기(RCUT 컷오프)는 SIMD 레인에서 마스크로 처리 — 비용 거의 그대로
+    training_use: CPU 배치 환경 커널을 ISPC 로 쓰면 같은 소스로 SSE/AVX/AVX-512 SIMD 를 얻는다.
+  - id: task-graph-executor
+    new: true
+    name: Taskflow 작업 그래프(for_each_index·조건 노드)로 CPU 병렬·GPU 커널 순서화
+    category: cpu-parallel
+    bottlenecks: [load-imbalance, launch-overhead]
+    evidence:
+      - path: vlm/backends/cpu/src/vlm_backend_cpu.cpp
+        symbol: lhs_assemble (graph.for_each_index wing_pass/last_row/wake_pass, condition)
+      - path: vlm/backends/cuda/src/vlm_backend_cuda.cu
+        symbol: lhs_assemble (tf::Taskflow 로 kernel_influence 런치 순서 + 조건 루프)
+    effect: null
+    pitfalls:
+      - GPU 쪽은 Taskflow 가 호스트에서 커널을 순서대로 던지는 용도 — CUDA Graph 녹화 아님(추정)
+    training_use: 단계 간 의존이 있는 CPU 시뮬 스텝을 작업 그래프로 표현하면 스레드 풀이 의존 순서대로 병렬 실행.
+  - id: fp32-default
+    new: false
+    name: GPU 경로 FP32, 특이점 컷오프 상수 RCUT
+    category: precision
+    bottlenecks: [fp64-throughput]
+    evidence:
+      - path: vlm/backends/cuda/include/vlm_backend_cuda_kernels.cuh
+        symbol: RCUT/RCUT2 ("TODO verify that these thresholds are correct for single precision floats")
+    effect: null
+    pitfalls:
+      - FP32 에서 컷오프 임계값 검증이 TODO 로 남음
+    training_use: 소비자 GPU 에서 FP32 로 두되 특이점 컷오프·평활(Vatistas sigma) 상수를 정밀도에 맞게 검증.
+  - id: harmonic-balance-periodic
+    new: true
+    name: 주기 정상 응답을 시간 전진 대신 조화균형(푸리에 계수)으로 풀이
+    category: algo-selection
+    bottlenecks: [iteration-count]
+    evidence:
+      - path: lib/libhbvlm.cpp
+        symbol: build_scaled_fourier_series / HB 솔버 (uharmonics = 2*harmonics+1)
+      - path: scripts/harmonic_balance.py
+        symbol: harmonic_balance
+    effect: null
+    pitfalls:
+      - 과도 응답은 못 잡고, 고조파 수 부족 시 비선형 응답 왜곡
+    training_use: 주기 하중(플러터·로터) 정상 상태만 필요하면 긴 시간 적분 대신 고조파 몇 개의 연립 방정식으로.
+  - id: dense-lu-cusolver
+    new: true
+    name: 조밀 영향행렬 LU 를 cuSOLVER getrf/getrs 로(작업버퍼 1회 할당)
+    category: linear-algebra
+    bottlenecks: [algorithmic-complexity]
+    evidence:
+      - path: vlm/backends/cuda/src/vlm_backend_cuda_solvers.cu
+        symbol: CUDA_LU::init (getrf_bufferSize) / factorize / solve
+    effect: null
+    pitfalls:
+      - factorize·solve 마다 info 를 호스트로 복사 — 매 호출 장치 동기화
+      - cusolverDnSetStream(handle, 0) 기본 스트림 고정(주석 "mmmmh")
+    training_use: 작은~중간 조밀계는 작업 버퍼를 init 에서 한 번 잡고 반복 분해에 재사용.
+  - id: forward-mode-dual-ad
+    new: true
+    name: 헤더 전용 전진 모드 이중수 자동미분
+    category: differentiation
+    bottlenecks: [developer-time]
+    evidence:
+      - path: headeronly/tinyad.hpp
+        symbol: tinyad
+    effect: null
+    pitfalls: []
+    training_use: 입력 몇 개의 민감도(공탄성 연속법 야코비안)는 이중수로 유한차분 오차 없이.
+verification:
+  - kind: reference-parity
+    path: tests/vlm_elliptic_coeffs.cpp
+    desc: 타원익 해석해 CL·순환 분포와 상대오차 비교
+  - kind: reference-parity
+    path: tests/uvlm_theodorsen.cpp
+    desc: Theodorsen 비정상 해석해와 비교
+  - kind: unit
+    path: tests/ut_tensor.cpp
+    desc: 텐서·커널 단위 테스트
+benchmark_method:
+  - scripts/misc/plot_perf.py 로 성능 그래프(측정 원천은 저장소에 없음)
+anti_patterns:
+  - desc: LU factorize/solve 마다 info_d → info_h 복사로 매번 호스트 동기화
+    evidence: vlm/backends/cuda/src/vlm_backend_cuda_solvers.cu
+  - desc: 경계 체크 early return 이 블록 sync 보다 앞 — 경계 블록에서 sync 불일치 가능(추정)
+    evidence: vlm/backends/cuda/include/vlm_backend_cuda_kernels.cuh kernel_influence
+notes:
+  - 스트림을 만들어 두고도 커널은 기본 스트림(<<<grid, block>>>)으로 런치.

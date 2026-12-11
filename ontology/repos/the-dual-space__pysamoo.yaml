@@ -1,0 +1,158 @@
+repo: the-dual-space/pysamoo
+url: https://github.com/the-dual-space/pysamoo
+commit: d7c839bcb592371398cf72693d09e2584099dda7
+analyzed: 2026-12-12
+domains: [surrogate-uq, black-box-optimization, math-optimization]
+relevance: partial
+summary: pymoo 알고리즘을 Kriging/RBF 대리모델로 감싸 비싼 평가 횟수를 줄이는 대리모델 보조 최적화(PSAF, GPSAF, BO, TuRBO, ParEGO 등) 프레임워크와 비용 분석 문서.
+speed_claims:
+  - quote: "Turning it off is a ~6–7× speedup."
+    source: docs/PERFORMANCE.md
+    hardware: unknown
+    precision: fp64
+    scale: "BO, n_var=10, archive 22~32"
+    step_definition: "세대 1회(대리모델 적합+획득 최적화)"
+    value: 6.5
+    unit: x
+    normalized: null
+    caveats: ["model_selection=True 는 세대당 24 설정×5폴드+1 = 121회 Kriging 적합, ModelSelection.do 가 실행시간의 ~87%"]
+  - quote: "Kriging is far more accurate here, RBF is ~15× faster per run."
+    source: docs/BENCHMARKING.md
+    hardware: unknown
+    precision: fp64
+    scale: "ZDT1 n_var=10, 200 evals, 3 seeds"
+    step_definition: "GPSAF 한 run 전체(Kriging 30.3 s vs RBF 2.0 s)"
+    value: 15
+    unit: x
+    normalized: null
+    caveats: ["정확도 IGD 0.0378(Kriging) vs 0.282(RBF) vs 0.846(대리모델 없는 NSGA2)"]
+techniques:
+  - id: surrogate-assisted-infill
+    new: true
+    name: 진짜 평가 전에 대리모델 위에서 alpha 토너먼트·beta 세대 선행 탐색
+    category: surrogate-optimization
+    bottlenecks: [wallclock-eval-cost, sample-efficiency]
+    evidence:
+      - path: src/pysamoo/algorithms/gpsaf.py
+        symbol: "GPSAF._infill_alpha / _infill_beta"
+      - path: src/pysamoo/algorithms/psaf.py
+        symbol: PSAF._infill
+    excerpt: |
+      # do the alpha phase based on the tournament selection based on the surrogate prediction
+      influenced = self._infill_alpha(influenced, error=error)
+      # continue running the algorithm for more generations if beta is "enabled"
+      trace = self._infill_beta()
+    effect: {claim: "GPSAF(NSGA2) 약 6배, PSAF(GA) 약 4배 baseline 보다 수렴(5 시드)", source: tests/test_performance.py, conditions: "작은 예산, ZDT1/Ackley"}
+    pitfalls: ["대리모델 신뢰도(r2)가 낮으면 치환 확률을 rho_min 하한까지만 — PSAF 는 이 하한이 수렴의 핵심(psaf.py 주석)"]
+    training_use: "비싼 학습 실행(HPO 시도·시뮬 평가) 전에 대리모델로 후보를 걸러 실제 실행 수를 줄인다."
+  - id: surrogate-archive-cap-clustering
+    new: true
+    name: O(n³) 대리모델 적합을 막기 위해 아카이브를 LHS 중심 군집으로 n_max_doe 개만 사용
+    category: surrogate-optimization
+    bottlenecks: [algorithmic-complexity, wallclock-eval-cost]
+    evidence:
+      - path: src/pysamoo/algorithms/gpsaf.py
+        symbol: GPSAF._doe
+    excerpt: |
+      if len(doe) > n_max_doe:
+          center = LHS().do(self.problem, n_max_doe, random_state=self.random_state).get("X")
+          A = cdist(doe.get("X"), center).argmin(axis=1)
+          ... s = self.random_state.choice(c)
+          doe = Population.merge(doe, self.algorithm.pop)  # 현 개체군·최적해는 항상 포함
+    effect: {claim: "아카이브 2배 → 적합비용 ~8배(O(n³))를 상한으로 묶음", source: docs/PERFORMANCE.md, conditions: "Kriging"}
+    pitfalls: ["LHS 에 run 의 Generator 를 넘기지 않아 n_max_doe 초과 후에만 재현 불가였던 버그(주석)"]
+    training_use: "GP 기반 HPO 가 길어지면 관측 수를 군집 대표+현재 최선으로 상한을 둬 반복당 비용을 고정한다."
+  - id: amortize-model-selection
+    new: true
+    name: 모델 선택(교차검증 격자)은 끄거나 k 세대마다만
+    category: hyperparameter-optimization
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: docs/PERFORMANCE.md
+        symbol: "3. Deep dive: Bayesian Optimization"
+      - path: src/pysamoo/experimental/bo.py
+        symbol: _infill
+    excerpt: |
+      1. model_selection=False — ~6–7× faster per generation
+      3. Re-select only every k generations — refit the chosen config in between;
+         removes ~120 of the 121 fits on most generations.
+    effect: {claim: "세대당 2.57 s → 0.31 s (archive 22)", source: docs/PERFORMANCE.md, conditions: "BO n_var=10"}
+    pitfalls: ["ModelSelection.do 1회가 archive 30→170 에서 2.8 s → >115 s 로 초선형 증가"]
+    training_use: "학습 중 메타 결정(모델·설정 재선택)은 매 스텝이 아니라 주기적으로만 하고 사이엔 고정 설정 재적합."
+  - id: cheap-model-budget-matching
+    new: true
+    name: 예산에 맞춰 대리모델 종류 선택(작은 예산=RBF, 비싼 평가=Kriging)
+    category: algo-selection
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: docs/PERFORMANCE.md
+        symbol: "4. Speed-up levers"
+    excerpt: |
+      Rule of thumb: match the surrogate to the budget. Tiny budgets → RBF or a single Kriging
+      config.
+    effect: {claim: "RBF 가 Kriging 보다 약 6배(PERFORMANCE.md)~15배(BENCHMARKING.md) 빠름", source: docs/BENCHMARKING.md, conditions: "ZDT1 200 evals"}
+    pitfalls: ["정확도 손실(IGD 0.04→0.28)"]
+    training_use: "진짜 평가 1회 비용과 대리모델 적합 비용을 비교해 대리모델 복잡도를 고른다."
+  - id: amdahl-split-timing
+    new: false
+    name: 프로파일로 모델 선택이 87% 임을 찾고 단계별 비용 모델 문서화
+    category: diagnose
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: docs/PERFORMANCE.md
+        symbol: "1. Where the time goes"
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: "최적화 전에 적합/획득/평가 세 단계 비중을 재고 가장 큰 곳부터 줄인다."
+  - id: beat-baseline-perf-test
+    new: true
+    name: 성능 회귀 테스트 = 감싼 기준 알고리즘보다 큰 여유로 더 좋아야 통과
+    category: verification
+    bottlenecks: [correctness-risk, measurement-error]
+    evidence:
+      - path: tests/test_performance.py
+        symbol: "module docstring"
+    excerpt: |
+      * Assertions on a large-margin inequality (SAO score < half the baseline's). An inequality with
+        a wide margin is robust across platforms/BLAS, unlike a committed float value.
+      * Golden snapshots of the exact seed-1 scores for drift tracking (loose tolerance)
+    effect: null
+    pitfalls: ["slow 마크 — 편집마다 돌리는 게이트에서는 빼고 배포 전 전체 테스트에서만"]
+    training_use: "학습 고속화 변경은 '기준 대비 승률/점수가 큰 여유로 나음' 부등식으로 CI 에 고정, 정확한 수치는 느슨한 golden 으로 드리프트만 추적."
+  - id: matched-accuracy-benchmark
+    new: false
+    name: 시간과 품질(IGD·f_gap·hv_gap)을 같은 표에, 여러 시드 평균±표준편차
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: src/pysamoo/benchmark/core.py
+        symbol: "run_benchmark / summarize"
+      - path: docs/BENCHMARKING.md
+        symbol: "Recommended workflow"
+    excerpt: |
+      Baseline first ... Vary one thing at a time ... Use several seeds (n_seeds>=5) and compare
+      mean ± std ... Watch time/run alongside quality
+    effect: null
+    pitfalls: ["불가능·빈 run 은 inf 로 점수화하고 feasible_rate 로 표시"]
+    training_use: "학습 속도 개선은 같은 예산에서 품질 지표와 시간을 함께, 5 시드 이상으로 비교."
+verification:
+  - kind: golden-trajectory
+    path: tests/golden/test_golden.json
+    desc: "고정 시드 결과 스냅샷, 사람이 golden update 로 승인"
+  - kind: bit-determinism
+    path: tests/test_reproducibility.py
+    desc: "같은 시드 재현성 검사(아카이브 군집 RNG 버그 수정 근거)"
+  - kind: ci-perf-gate
+    path: tests/test_performance.py
+    desc: "대리모델 알고리즘 점수가 baseline 의 절반 미만이어야 통과(큰 여유 부등식)"
+benchmark_method:
+  - "Scenario(factory)·ProblemSpec(n_evals)·n_seeds 격자를 run_benchmark 로, 결과는 mean/std/best/time/feasible_rate 표"
+  - "데모 스크립트는 스크립트당 180 s 상한으로 돌려 예산 문제와 버그를 구분, 테스트는 알고리즘당 1 반복만"
+anti_patterns:
+  - desc: "pymoo==0.6.1.1 고정으로 numpy.math·cm.get_cmap 제거에 깨짐(의존성 드리프트)"
+    evidence: docs/PERFORMANCE.md
+  - desc: "아카이브 군집 LHS 에 시드 미전달 → n_max_doe 넘은 뒤에만 재현 불가"
+    evidence: src/pysamoo/algorithms/gpsaf.py
+notes:
+  - "학습 고속화와 관련: HPO·비싼 시뮬 평가를 줄이는 대리모델 보조 최적화의 비용 구조(O(n³) 적합, 모델 선택 곱셈 비용)가 실측으로 정리됨."

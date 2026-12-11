@@ -1,0 +1,81 @@
+repo: mdolab/dafoam
+url: https://github.com/mdolab/dafoam
+commit: 0f9cd395cf822b5b2f03de26f21fbb488d1aea18
+analyzed: 2026-12-12
+domains: [cfd, aerodynamics, math-optimization]
+relevance: core
+summary: OpenFOAM 기반 이산 수반(discrete adjoint) 다분야 설계 최적화. CoDiPack 역방향 AD 로 야코비안 없이(matrix-free) 수반 방정식을 풀어 설계 변수 수와 무관한 비용으로 기울기를 얻는다.
+speed_claims:
+  - quote: "It implements a Jacobian-free discrete adjoint approach with competitive speed, scalability, and accuracy."
+    source: README.md
+    hardware: unknown
+    precision: fp64
+    scale: unknown
+    step_definition: "수반 기울기 계산"
+    value: null
+    unit: other
+    normalized: null
+    caveats: ["정성 주장, 수치는 논문 참조"]
+techniques:
+  - id: jacobian-free-adjoint-vjp
+    new: true
+    name: 역방향 AD 테이프로 [dR/dW]^T·v 를 행렬 없이 계산(MatShell)
+    category: differentiation
+    bottlenecks: [memory-capacity, algorithmic-complexity]
+    evidence:
+      - path: src/adjoint/DASolver/DASolver.C
+        symbol: "initializedRdWTMatrixFree, dRdWTMatVecMultFunction"
+    excerpt: |
+      MatCreateShell(PETSC_COMM_WORLD, localSize, localSize, PETSC_DETERMINE, PETSC_DETERMINE, this, &dRdWTMF_);
+      MatShellSetOperation(dRdWTMF_, MATOP_MULT, (void (*)(void))dRdWTMatVecMultFunction);
+      // We use the reverse-mode AD to compute vecY in a matrix-free manner
+    pitfalls:
+      - "행렬-벡터 곱마다 테이프를 다시 초기화해야 함(globalADTape4dRdWTInitialized = 0)"
+    training_use: 미분 가능 PDE 환경에서 수반 선형계를 풀 때 야코비안 전치를 저장하지 말고 VJP 를 Krylov 연산자로 넘긴다.
+  - id: approximate-jacobian-preconditioner
+    new: true
+    name: 근사(저차) 야코비안 dRdWTPC 로 ASM+ILU(k) 전처리, GMRES
+    category: linear-algebra
+    bottlenecks: [iteration-count, ill-conditioning, memory-capacity]
+    evidence:
+      - path: src/adjoint/DALinearEqn/DALinearEqn.C
+        symbol: "createMLRKSP (gmresRestart, asmOverlap, pcFillLevel, jacMatReOrdering)"
+      - path: src/adjoint/DASolver/DASolver.C
+        symbol: "calcdRdWT(isPC=1)"
+    excerpt: |
+      pcFillLevel: how many leve fill-in to use for PC. This is a critical
+      parameters for convergence rate. Usually set it to 1. Setting it to a higher
+      number increase the convergence, however, the memory usage generally grows exponetially.
+    pitfalls:
+      - "fill level 2 초과는 메모리 지수 증가"
+      - "행렬 재정렬(nd, rcm)로 메모리 절감"
+    training_use: 정확한 연산자는 matrix-free 로, 전처리기는 싼 근사 행렬로 만들어 분리한다.
+  - id: jacobian-coloring
+    new: true
+    name: 거리-2 그래프 색칠로 희소 야코비안을 색 수만큼의 섭동으로 계산
+    category: problem-structure
+    bottlenecks: [algorithmic-complexity]
+    evidence:
+      - path: src/adjoint/DAColoring/DAColoring.C
+        symbol: parallelD2Coloring
+    pitfalls:
+      - "색이 10000 개를 넘으면 오류로 간주(코드 주석)"
+    training_use: 희소 야코비안이 필요한 시스템 식별·MPC 선형화는 색칠로 열 묶음을 한 번에 섭동/JVP 한다.
+  - id: discrete-adjoint-gradient
+    new: true
+    name: 설계 변수 수와 무관한 비용의 이산 수반 기울기
+    category: gradient-based
+    bottlenecks: [algorithmic-complexity, wallclock-eval-cost]
+    evidence:
+      - path: src/adjoint/DASolver/DASolver.C
+        symbol: "calcdRdWT, adjoint KSP solve"
+    pitfalls: []
+    training_use: 형상·제어 파라미터가 수천 개인 설계 최적화는 유한차분 대신 수반 1회로 전체 기울기를 얻어 SNOPT/IPOPT 류에 넘긴다.
+verification:
+  - kind: golden-trajectory
+    path: tests
+    desc: "reg_tests CI(README 배지): 참조 함수값·기울기 회귀 비교(추정)"
+benchmark_method: []
+anti_patterns: []
+notes:
+  - "CODI_ADR(역방향)/CODI_ADF(순방향) 빌드를 따로 만들어 같은 소스로 AD 모드 선택(DASolver.C #ifdef)"

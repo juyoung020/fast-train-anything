@@ -1,0 +1,139 @@
+repo: isaac-sim/IsaacLab
+url: https://github.com/isaac-sim/IsaacLab
+commit: fc1f5ea4b6066913c85529761e748186f255189b
+analyzed: 2026-12-12
+domains: [rl-env, rl-system, robotics, gpu-simulation]
+relevance: core
+summary: NVIDIA 의 GPU 병렬 로봇 학습 프레임워크. 물리 백엔드(PhysX·Newton MJWarp·Kamino)를 바꿔 끼우고, env 스텝은 decimation 하위 스텝 루프 + 텐서 단위 매니저(보상·관측·종료)로 구성된다. 동기화 지점(nonzero, mask 인덱싱)을 주석으로 명시하고 우회 훅을 제공하며, 백엔드·작업별 FPS 를 CSV 로 기록·공개한다.
+speed_claims:
+  - quote: "Isaac-Ant,runtime,,newton_mjwarp,none,4096,42,1000,843440.62"
+    source: docs/source/_static/benchmarks/environment-performance.csv
+    hardware: NVIDIA RTX PRO 6000 Blackwell Workstation Edition
+    precision: unknown
+    scale: "4096 envs, 1000 iterations"
+    step_definition: "env 스텝(정책 없음, runtime 워크로드) total_fps_mean"
+    value: 843440.62
+    unit: env-steps/s
+    normalized: null
+    caveats: ["std 245,552, peak 1,439,267 — 변동 큼"]
+  - quote: "Isaac-Ant,training,rsl_rl,newton_mjwarp,none,4096,42,50,548561.14"
+    source: docs/source/_static/benchmarks/environment-performance.csv
+    hardware: NVIDIA RTX PRO 6000 Blackwell Workstation Edition
+    precision: unknown
+    scale: "4096 envs, rsl_rl 학습"
+    step_definition: "학습 포함 env 스텝"
+    value: 548561.14
+    unit: env-steps/s
+    normalized: null
+    caveats: ["같은 작업 isaacsim_physx 학습 304,265, newton_kamino 111,770"]
+techniques:
+  - id: substeps-in-kernel
+    new: false
+    name: decimation 하위 스텝을 물리 백엔드가 한 번의 호출로 처리할 수 있으면 위임
+    category: kernel-structure
+    bottlenecks: [launch-overhead, python-overhead]
+    evidence:
+      - path: source/isaaclab/isaaclab/envs/direct_rl_env.py
+        symbol: DirectRLEnv.step (steps_per_call = decimation if _physics_handles_decimation)
+    excerpt: |
+      steps_per_call = self.cfg.decimation if self._physics_handles_decimation else 1
+      for _ in range(self.cfg.decimation // steps_per_call):
+          self._apply_action(); self.scene.write_data_to_sim(); self.sim.step(render=False)
+    effect: null
+    pitfalls:
+      - render_interval < decimation 이면 env 스텝당 렌더가 여러 번 — 경고 출력
+    training_use: 정책 주기와 물리 주기를 분리하고 하위 스텝 루프를 파이썬 밖(백엔드)으로
+  - id: no-host-sync
+    new: false
+    name: 리셋 마스크→인덱스의 nonzero 동기화를 명시하고 마스크 기반 리셋 훅(None 반환)으로 우회
+    category: launch-sync
+    bottlenecks: [host-sync]
+    evidence:
+      - path: source/isaaclab/isaaclab/envs/direct_rl_env.py
+        symbol: DirectRLEnv._reset_envs_from_buffer (docstring "CUDA environments synchronize while determining the dynamic output size of torch.Tensor.nonzero")
+    excerpt: |
+      reset_env_ids = self.reset_buf.nonzero(as_tuple=False).squeeze(-1).int()
+      # Tasks with backend-native mask reset support may override this hook and return None
+    effect: null
+    pitfalls:
+      - final_obs 캡처·RTX 리셋 재렌더가 켜져 있으면 인덱스가 필요해 우회 불가
+    training_use: 리셋을 마스크(where) 로 처리하면 매 스텝 GPU→CPU 동기화 1회를 없앤다
+  - id: mask-instead-of-branch
+    new: false
+    name: 히스토리 버퍼 첫 푸시 채움을 boolean 인덱싱 대신 torch.where(out=) 로 장치에서
+    category: divergence
+    bottlenecks: [host-sync]
+    evidence:
+      - path: source/isaaclab/isaaclab/utils/buffers/circular_buffer.py
+        symbol: CircularBuffer.append ("branchless backfill")
+    excerpt: |
+      # branchless backfill: boolean-mask indexing and an any() gate both synchronize
+      # the stream; torch.where(out=...) stays on-device
+      torch.where(mask, data.unsqueeze(0), self._buffer, out=self._buffer)
+    effect: null
+    pitfalls: []
+    training_use: 관측 히스토리·지연 버퍼에서 any()/불리언 인덱싱을 쓰지 않는다
+  - id: size-adaptive-shift-strategy
+    new: true
+    name: 링 버퍼 이동을 프레임 크기로 분기 — 작으면 cat 2커널(지연 지배), 크면 슬롯별 복사(대역폭 지배)
+    category: memory-layout
+    bottlenecks: [launch-overhead, memory-bandwidth]
+    evidence:
+      - path: source/isaaclab/isaaclab/utils/buffers/circular_buffer.py
+        symbol: CircularBuffer.append (_STAGED_SHIFT_MAX_FRAME_BYTES)
+    excerpt: |
+      if k > 2 and data.numel() * data.element_size() <= _STAGED_SHIFT_MAX_FRAME_BYTES:
+          # small frames are launch bound: stage the overlapping shift in two kernels regardless of K
+          self._buffer.copy_(torch.cat((self._buffer.narrow(k_pos, 1, k - 1), data.unsqueeze(k_pos)), dim=k_pos))
+      else:
+          # large frames are bandwidth bound: front-to-back slot copies move the least data
+    effect: null
+    pitfalls:
+      - 읽기 API 는 LIFO 이지만 내부 저장은 오래된 것이 index 0 — stacked 뷰가 무복사
+    training_use: 같은 연산도 크기에 따라 '실행 수 최소'와 '바이트 최소' 중 지배 병목에 맞춰 구현을 고른다
+  - id: preallocated-out-reductions
+    new: true
+    name: 보상 항을 사전 할당 [N, terms] 버퍼에 out= 로 쓰고 sum(out=)·add_(alpha=dt) 로 할당 없는 합산, 가중치 0 항은 건너뜀
+    category: memory-layout
+    bottlenecks: [launch-overhead, memory-capacity]
+    evidence:
+      - path: source/isaaclab/isaaclab/managers/reward_manager.py
+        symbol: RewardManager.compute
+    excerpt: |
+      if term_cfg.weight == 0.0: self._step_reward[:, term_idx] = 0.0; continue
+      torch.mul(value, term_cfg.weight, out=step_reward)
+      torch.sum(self._step_reward, dim=1, out=self._reward_buf).mul_(dt)
+      self._episode_sum_buf.add_(self._step_reward, alpha=dt)
+    effect: null
+    pitfalls:
+      - 항마다 작은 커널이 여럿 — 항이 많으면 융합(jit/compile)이 더 이득(추정)
+    training_use: 보상·관측 매니저가 매 스텝 새 텐서를 만들지 않게 out= 와 in-place 를 쓴다
+  - id: bench-record-provenance
+    new: false
+    name: 작업×백엔드×워크로드별 FPS·VRAM·GPU 사용률·드라이버·git 커밋을 CSV 로 기록
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: docs/source/_static/benchmarks/environment-performance.csv
+        symbol: 헤더 total_fps_mean,total_fps_std,total_fps_peak,vram_*,gpu_util_*,git_commit
+    excerpt: |
+      benchmark_date_utc,...,num_envs,seed,measured_iterations,total_fps_mean,total_fps_std,total_fps_peak,vram_mean_gb,...,nvidia_driver_version,git_commit
+    effect: null
+    pitfalls:
+      - runtime(정책 없음)과 training 을 분리해 보고 — 섞으면 비교 불가
+    training_use: 시뮬 처리량과 학습 처리량을 따로, 평균·표준편차·최대와 장비 정보를 함께 남긴다
+verification:
+  - kind: ci-perf-gate
+    path: docs/source/developer-tools/benchmarking/run_benchmarks.rst
+    desc: 벤치마크 스크립트·마이크로 벤치 문서와 develop/release 성능 CSV 분리 기록
+  - kind: unit
+    path: source/isaaclab/test/
+    desc: 매니저·버퍼 단위 테스트
+benchmark_method:
+  - "scripts/benchmarks/ 의 스크립트로 runtime(정책 없음)·training 워크로드를 같은 seed·num_envs 로 측정, 평균·표준편차·최대 FPS 와 VRAM·GPU 사용률 기록"
+anti_patterns:
+  - desc: render_interval 이 decimation 보다 작으면 스텝마다 렌더 반복 — 경고로 알림
+    evidence: source/isaaclab/isaaclab/envs/direct_rl_env.py
+notes:
+  - "TiledCamera 는 Camera 로 통합(벡터화 렌더 최적화를 같은 렌더러 인터페이스로) — 4.6.0 부터 폐기 별칭."
+  - "같은 작업(Isaac-Ant)에서 물리 백엔드만 바꿔 runtime FPS 가 111K~843K 로 7배 넘게 차이 — 백엔드 선택이 가장 큰 레버."

@@ -1,0 +1,220 @@
+repo: EL4CTEO/fast-anything
+url: https://github.com/EL4CTEO/fast-anything
+commit: 27cb75353acedd90265336cb78297d2052f60275
+analyzed: 2026-12-12
+domains: [dev-tooling, agent-skills, profiling, gpu-programming]
+relevance: partial
+summary: "앱 전체가 아니라 가장 뜨거운 순수 함수만 Rust 로 옮기는 CLI+MCP+Claude/Codex 플러그인(v1.8.2). scan→port→verify→enable→bench→check→report, 실제 호출 500개 기록·5번째마다 홀드아웃, A/A 대조 벤치, CUDA 호스트·Nsight 추적까지 15개 언어"
+speed_claims:
+  - quote: "Python fuzzy dedupe | 4.91s | **42ms, 116×**"
+    source: README.md
+    hardware: "i5-10500 (12 threads), Windows 11"
+    precision: unknown
+    scale: "examples/fuzzy-dedupe"
+    step_definition: "앱 1회 실행 벽시계"
+    value: 116
+    unit: x
+    normalized: null
+    caveats: ["생성 이식본은 멀티스레드라 스레드 수에 비례", "독립 재현(i7-11700 16 threads)은 5.23s→16ms 337×"]
+  - quote: "C mandelbrot | 431ms | **127ms, 3.4×**"
+    source: README.md
+    hardware: "GitHub Actions Linux runner"
+    precision: unknown
+    scale: "examples/mandelbrot-c"
+    step_definition: "앱 1회 실행 벽시계"
+    value: 3.4
+    unit: x
+    normalized: null
+    caveats: ["이미 컴파일된 언어라 이득 작음"]
+techniques:
+  - id: amdahl-split-timing
+    new: false
+    name: 자체 시간(+이식이 덮을 헬퍼)이 실행의 2% 미만이면 'time is in callees/I/O' 로 표시해 이식 후보에서 제외
+    category: diagnose
+    bottlenecks: [developer-time]
+    evidence:
+      - path: src/hotspot.rs
+        symbol: WORTH_IT / Hotspot::worth_it
+    excerpt: |
+      pub const WORTH_IT: f64 = 0.02;
+    effect: null
+    pitfalls: ["총 시간이 커도 DB·네트워크·라이브러리 대기는 이식으로 못 줄임", "--calibrate 로 프로파일러 오버헤드 측정"]
+    training_use: 학습 스텝 시간 중 자체 계산 비중이 작은 함수(데이터 대기·통신)는 커널화 대상에서 뺀다
+  - id: portability-blockers
+    new: true
+    name: 핫스팟마다 I/O·난수·전역 상태·엔트리 스크립트 소재 등 이식 차단 사유를 붙이고 헬퍼의 차단 사유를 호출자에 전파
+    category: diagnose
+    bottlenecks: [correctness-risk, developer-time]
+    evidence:
+      - path: src/hotspot.rs
+        symbol: blockers / pass_on_helper_blockers / covered_by
+    effect: null
+    pitfalls: ["lru_cache 같은 데코레이터로 감싼 함수는 차단(이식이 데코레이터를 대체하므로)"]
+    training_use: 환경 코드에서 난수·전역 상태 의존 함수를 먼저 분리해야 커널화가 가능함을 자동으로 알린다
+  - id: recorded-call-replay-parity
+    new: true
+    name: 실제 워크로드를 다시 돌려 핫 함수의 실제 호출을 최대 500개 기록, 원본이 답한 엣지 케이스(NaN, ±inf, -0.0, 빈 값, 비ASCII, 축소 입력) 추가 후 release 빌드에 재생
+    category: verification
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: src/python/runner.py
+        symbol: edges / derive_edges / same
+      - path: src/pipeline.rs
+        symbol: verify
+    effect: null
+    pitfalls: ["기록에 실제 인자·반환값이 들어가므로 민감 데이터면 합성 워크로드로", "자기참조 값·고립 서로게이트는 그 호출만 기록에서 제외"]
+    training_use: 실제 학습 실행 중 환경 step 호출을 샘플링해 두고 새 커널 검증 입력으로 쓴다
+  - id: held-out-replay-cases
+    new: true
+    name: 기록 호출의 5번째마다(k%5==4) 에이전트에게 숨기고 verify 때만 재생, 실패 시 값은 '(held out) f(…)' 로 가림
+    category: verification
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: src/backend.rs
+        symbol: held / redact_held_out
+    excerpt: |
+      /// Every 5th recorded call is held out.
+      fn held(k: usize) -> bool {
+          k % 5 == 4
+      }
+    effect: null
+    pitfalls: ["기록 5개 미만이면 홀드아웃 0 — 경고 출력(no_holdout_warning)"]
+    training_use: 에이전트가 커널을 기록값에 맞춰 특수 처리하지 못하도록 검증 입력 일부를 보여주지 않는다
+  - id: peak-relative-tolerance
+    new: true
+    name: "float 은 rel 1e-9, 절대 허용은 같은 리스트·배열 최대 크기 기준(1e-9*scale), -0.0≠0.0·3≠3.0·NaN 위치 일치·dtype/shape 일치"
+    category: verification
+    bottlenecks: [numerical-drift, correctness-risk]
+    evidence:
+      - path: src/python/runner.py
+        symbol: same / largest / same_floats
+    effect: null
+    pitfalls: ["2차원 배열은 배열 전체 하나의 scale 이라 중첩 리스트보다 느슨함(코드 주석)", "허용오차는 고정 1e-9, 사용자 설정 불가"]
+    training_use: 관측 벡터처럼 크기가 섞인 배열은 배열 최대값 대비 오차로 비교해 0 근처 원소의 상대오차 폭주를 피한다
+  - id: interleaved-ab-measurement
+    new: true
+    name: 라운드마다 원본·원본(A/A 대조)·Rust 3면을 왼쪽 회전 순서로 실행, A/A 변화의 사분위 범위를 노이즈 밴드로 삼아 Rust 변화 사분위가 밴드 밖일 때만 faster/slower
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: src/bench.rs
+        symbol: order / verdict / Spread::band / quartiles
+    excerpt: |
+      fn verdict(aa: &Spread, change: &Spread) -> Verdict {
+          let band = aa.band();
+          if change.q3 < -band { Verdict::Faster }
+          else if change.q1 > band { Verdict::Slower }
+          else { Verdict::Noise }
+      }
+    effect: null
+    pitfalls: ["기본 5라운드 = 원본 11회·Rust 6회(사이드별 워밍업 1)", "벽시계로 판정, CPU 시간(자식 프로세스 합, Windows Job Object)은 코어 비용 참고용", "원본 출력이 실행마다 다르면 inconclusive"]
+    training_use: 학습 처리량 비교 때 같은 설정을 두 번 돌려 노이즈 밴드를 먼저 재고 그 밖일 때만 개선으로 인정한다
+  - id: ci-perf-gate
+    new: false
+    name: check — 활성 이식본을 재빌드·재생 후 앱 벤치, 원본 변경·재생 실패·출력 불일치·A/A 밴드와 --max-slowdown 둘 다 넘는 회귀면 실패(재생 실패 이식은 자동 비활성)
+    category: measurement
+    bottlenecks: [measurement-error, correctness-risk]
+    evidence:
+      - path: src/check.rs
+        symbol: performance / evaluate
+    effect: null
+    pitfalls: ["노이즈 안이거나 출력이 가변이면 inconclusive 로 성공 종료", "--runs 최소 3"]
+    training_use: CI 에서 최적화된 학습 스텝이 정확도·처리량 둘 다 유지되는지 매 커밋 확인한다
+  - id: per-call-speed-enable-guard
+    new: true
+    name: verify 가 호출당 시간을 재고 Rust 가 느리면 enable 거부(--force 만 우회)
+    category: measurement
+    bottlenecks: [launch-overhead]
+    evidence:
+      - path: src/pipeline.rs
+        symbol: "slower per call in Rust"
+    effect: null
+    pitfalls: ["가장 바깥 루프를 옮겨 경계를 한 번만 건너게 하는 것이 기본 전략"]
+    training_use: 커널 이식이 런치·동기화 비용 때문에 오히려 느려지면 켜지지 않게 한다
+  - id: source-fingerprint-staleness
+    new: true
+    name: 기록 시점 원본 소스 해시(sha256)를 state.json 에 두고 바뀌면 stale 경고·enable/check 실패
+    category: verification
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: src/state.rs
+        symbol: Ctx::stale
+      - path: src/sha256.rs
+        symbol: sha256
+    effect: null
+    pitfalls: []
+    training_use: 원본 환경 코드가 바뀌면 이전 기록·커널 검증을 무효로 표시한다
+  - id: reversible-marked-block-swap
+    new: true
+    name: 원본 모듈 끝에 표시 블록을 덧붙여 함수를 교체, disable 은 바이트 단위 원복(BOM 보존), FAST_ANYTHING_DISABLE=1 로 1회 원본 실행
+    category: verification
+    bottlenecks: [developer-time]
+    evidence:
+      - path: src/python.rs
+        symbol: enable / shim
+    effect: null
+    pitfalls: ["원본 함수를 직접 고치지 말 것"]
+    training_use: 최적화 경로를 원본 코드 수정 없이 넣고 환경변수 하나로 끈다
+  - id: cuda-device-rust-nvptx-link
+    new: true
+    name: "실험적 cuda-device: no_std Rust 장치 함수를 rustc --target=nvptx64-nvidia-cuda 로 PTX→ptxas cubin, nvcc 커널 래퍼와 --device-link 로 cubin 생성(런치 파라미터는 앱이 유지)"
+    category: codegen
+    bottlenecks: [developer-time]
+    evidence:
+      - path: src/cuda.rs
+        symbol: build_device
+      - path: examples/cuda-host/device.rs
+        symbol: rust_scale_cell
+    effect: null
+    pitfalls: ["자동 이식·기록 재생 대상이 아님 — 장치 코드는 명시적으로 손으로", "CUDA 앱은 호스트 함수만 자동 이식"]
+    training_use: 커널 일부를 Rust 로 쓰고 기존 CUDA 런치 구조에 링크하는 경로(참고용)
+  - id: layered-profiling
+    new: false
+    name: cuda-trace — nvcc 로 scan 한 앱을 nsys profile --trace=cuda,nvtx 로 돌려 커널·복사·CUDA API 활동을 원본/현재 각각 캡처
+    category: diagnose
+    bottlenecks: [host-sync, pcie-transfer]
+    evidence:
+      - path: src/cuda.rs
+        symbol: capture
+    effect: null
+    pitfalls: ["보고서만 저장, 자동 분석·비교는 없음"]
+    training_use: 학습 루프의 GPU 커널·memcpy·동기화 타임라인을 최적화 전후로 남긴다
+  - id: bench-record-provenance
+    new: false
+    name: bench 결과에 CPU 모델·스레드 수·OS 를 남기고 report(markdown+SVG 카드)는 저장된 bench 로만, 안드로이드 장치 증거는 별도 절
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: src/bench.rs
+        symbol: Scope::here / cpu_model
+      - path: src/report.rs
+        symbol: report
+    effect: null
+    pitfalls: ["ART 시간과 호스트 시간은 비교하지 않음"]
+    training_use: 학습 속도 보고에 장비 정보를 항상 붙인다
+verification:
+  - kind: reference-parity
+    path: src/pipeline.rs
+    desc: "verify = release 빌드 + 기록·엣지·축소·홀드아웃 호출 전부 재생, 전부 일치 전엔 enable 불가"
+  - kind: ci-perf-gate
+    path: src/check.rs
+    desc: "check --runs N --max-slowdown P 로 CI 판정(pass/regression/output_mismatch/inconclusive)"
+  - kind: unit
+    path: .github/workflows/ci.yml
+    desc: "fmt/clippy/test, npm 래퍼 테스트, 언어별 end-to-end(참조 이식본으로 에이전트 대신)"
+  - kind: static-analysis
+    path: .github/workflows/release.yml
+    desc: "verify-tag: 태그가 Cargo.toml·플러그인 매니페스트 2개·npm 패키지·CHANGELOG '## 버전' 과 일치해야 배포"
+benchmark_method:
+  - "bench: 라운드마다 원본·원본(대조)·Rust 를 회전 순서로, 사이드별 워밍업 1회, 벽시계 중앙값·사분위, 쌍대 % 변화"
+  - "A/A 변화의 사분위 범위 = 노이즈 밴드, Rust 변화 사분위가 밴드 밖일 때만 판정"
+  - "출력 비교: 원본 두 번의 출력이 다르면 OUTPUT_VARIES 로 inconclusive"
+anti_patterns:
+  - desc: "테스트 스위트를 프로파일 워크로드로 쓰기 — 대표 워크로드여야 함"
+    evidence: skills/fast-anything/SKILL.md
+  - desc: "기록(recordings.jsonl) 편집으로 verify 통과시키기 금지"
+    evidence: skills/fast-anything/SKILL.md
+notes:
+  - "로컬 마켓플레이스 사본은 53161c9(11-30), 설치 플러그인 캐시는 0.9.2 — 분석 기준은 GitHub HEAD 1.8.2"
+  - "MCP 도구에 check 는 없음(CLI 전용), fast_cuda_device·fast_cuda_trace 는 있음"
+  - "배포: npm @el4cteo/fast-anything(optionalDependencies 플랫폼 바이너리), crates.io, Claude·Codex 마켓플레이스"

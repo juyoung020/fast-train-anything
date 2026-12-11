@@ -1,0 +1,140 @@
+repo: bayesian-optimization/BayesianOptimization
+url: https://github.com/bayesian-optimization/BayesianOptimization
+commit: ec451235ec4c4c8782d7d10a83a59311c1937aa9
+analyzed: 2026-12-12
+domains: [black-box-optimization, surrogate-uq, math-optimization]
+relevance: partial
+summary: sklearn GP(Matern 2.5) 기반 베이지안 최적화. 획득함수 최적화는 1만 무작위점 → 상위 시드 L-BFGS-B(혼합 정수는 DE 후 연속 변수 다듬기), 비동기 병렬은 Constant Liar, 탐색 영역 축소(SDR), GP-Hedge 포트폴리오. 비싼 학습 실행의 HPO 재료.
+speed_claims: []
+techniques:
+  - id: multistart-acq-optimization
+    new: true
+    name: 무작위 대량 표본 → 상위 시드에서 L-BFGS-B 다중 시작
+    category: gradient-based
+    bottlenecks: [iteration-count, algorithmic-complexity]
+    evidence:
+      - path: bayes_opt/acquisition.py
+        symbol: AcquisitionFunction._acq_min / _random_sample_minimize / _smart_minimize
+    excerpt: |
+      x_tries = space.random_sample(n_random)      # 기본 10_000, 벡터화 평가 한 번
+      ys = acq(x_tries)
+      idxs = np.argsort(ys)[:n_x_seeds]            # 기본 n_smart=10
+      for x_try in x_seeds:
+          res = minimize(acq, x_try, bounds=continuous_bounds, method="L-BFGS-B")
+    effect: null
+    pitfalls:
+      - L-BFGS-B 가 수치 미분을 써서 차원 d 마다 GP 예측 d+1 회 — 고차원에서 비싸짐(추정)
+    training_use: HPO 획득함수(싸지만 다봉)는 벡터화 무작위 스캔으로 좋은 시작점을 고르고 국소 최적화로 다듬는다.
+  - id: mixed-integer-de-then-polish
+    new: true
+    name: 혼합 정수 공간은 시드 넣은 차분진화 후 연속 변수만 국소 다듬기
+    category: algo-selection
+    bottlenecks: [iteration-count]
+    evidence:
+      - path: bayes_opt/acquisition.py
+        symbol: _smart_minimize (DifferentialEvolutionSolver, polish=False, init=xinit, continuous_acq)
+    effect: null
+    pitfalls:
+      - 초기 개체군 15×차원, 그중 앞부분을 무작위 스캔 상위점으로 교체
+    training_use: 배치 크기·층 수(정수)와 학습률(연속)이 섞인 HPO 에서 이산은 진화로, 연속은 기울기로 나눈다.
+  - id: discrete-kernel-transform
+    new: true
+    name: 정수·범주 변수를 커널 안에서 반올림·원핫 변환
+    category: problem-structure
+    bottlenecks: [sample-efficiency]
+    evidence:
+      - path: bayes_opt/parameter.py
+        symbol: IntParameter.kernel_transform (np.round), CategoricalParameter
+      - path: bayes_opt/bayesian_optimization.py
+        symbol: wrap_kernel(Matern(nu=2.5), transform=self._space.kernel_transform)
+    effect: null
+    pitfalls: []
+    training_use: 정수 하이퍼파라미터를 연속으로 두되 GP 가 계단 함수로 보게 해 중복 제안을 줄인다.
+  - id: constant-liar-batch
+    new: true
+    name: Constant Liar 로 비동기 병렬 제안
+    category: gradient-free
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: bayes_opt/acquisition.py
+        symbol: ConstantLiar.suggest / _remove_expired_dummies
+      - path: examples/async_optimization.py
+        symbol: BayesianOptimizationHandler (tornado 서버 + 작업자 스레드)
+    excerpt: |
+      dummy_target = target_space.target.max()     # strategy min/mean/max/float
+      for dummy in self.dummies:
+          dummy_target_space.register(dummy, dummy_target)
+      self._fit_gp(gp=gp, target_space=dummy_target_space)
+    effect: null
+    pitfalls:
+      - 평가 끝난 가짜점은 np.isclose(rtol, atol) 로 실제 점과 맞춰 제거 — 작업자가 제안값을 반올림하면 남아 버림
+    training_use: GPU 여러 장에서 학습 실행을 동시에 돌릴 때 진행 중 점에 가짜 목표값을 넣어 같은 점이 또 제안되지 않게 한다.
+  - id: sequential-domain-reduction
+    new: true
+    name: 진동·이동 감지로 탐색 범위 순차 축소(SDR)
+    category: convergence-control
+    bottlenecks: [iteration-count]
+    evidence:
+      - path: bayes_opt/domain_reduction.py
+        symbol: SequentialDomainReductionTransformer (gamma_osc=0.7, gamma_pan=1.0, eta=0.9, minimum_window)
+    excerpt: |
+      self.gamma = 0.5 * (self.gamma_pan * (1.0 + self.c_hat) + self.gamma_osc * (1.0 - self.c_hat))
+      self.contraction_rate = self.eta + np.abs(self.current_d) * (self.gamma - self.eta)
+      self.r = self.contraction_rate * self.r
+    effect: null
+    pitfalls:
+      - 너무 빨리 줄이면 전역 최적을 잘라냄 — minimum_window 로 하한
+    training_use: 시뮬 기반 튜닝 후반에 최적점 주변으로 범위를 좁혀 남은 예산을 집중.
+  - id: gp-hedge-portfolio
+    new: true
+    name: 여러 획득함수를 softmax 이득으로 고르는 포트폴리오
+    category: algo-selection
+    bottlenecks: [sample-efficiency]
+    evidence:
+      - path: bayes_opt/acquisition.py
+        symbol: GPHedge._sample_idx_from_softmax_gains / _update_gains
+    effect: null
+    pitfalls: []
+    training_use: UCB/EI/PI 중 무엇이 맞는지 모를 때 문제별로 자동 선택.
+  - id: exploration-decay-schedule
+    new: true
+    name: UCB kappa·EI xi 탐색 계수 감쇠
+    category: convergence-control
+    bottlenecks: [sample-efficiency]
+    evidence:
+      - path: bayes_opt/acquisition.py
+        symbol: UpperConfidenceBound(kappa=2.576, exploration_decay, exploration_decay_delay)
+    effect: null
+    pitfalls: []
+    training_use: 초반 탐색, 후반 활용으로 HPO 예산 배분.
+  - id: objective-memo-cache
+    new: true
+    name: 평가한 점을 해시 키 캐시로 재평가 방지
+    category: memory-layout
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: bayes_opt/target_space.py
+        symbol: _hashable / TargetSpace.probe (x in self → self._cache)
+    effect: null
+    pitfalls:
+      - 부동소수 튜플 키라 미세하게 다른 점은 다른 키 — 중복 등록은 기본 예외
+    training_use: 비싼 학습 실행 결과를 설정 해시로 저장해 같은 설정 재실행을 막는다.
+verification:
+  - kind: unit
+    path: tests/test_acquisition.py
+    desc: 획득함수·Constant Liar·GPHedge 단위 테스트
+  - kind: unit
+    path: tests/test_seq_domain_red.py
+    desc: 영역 축소 경계·최소창 테스트
+  - kind: other
+    path: tests/test_notebooks_run.py
+    desc: 예제 노트북 실행 테스트
+benchmark_method: []
+anti_patterns:
+  - desc: register 때마다 np.concatenate 로 배열 전체 복사 — 점 n 개면 O(n²) 복사
+    evidence: bayes_opt/target_space.py TargetSpace.register
+  - desc: 매 제안마다 GP 를 처음부터 다시 맞추고 n_restarts_optimizer=5 — 관측 수가 늘면 O(n³)×6 비용, 대규모 HPO 엔 부적합
+    evidence: bayes_opt/bayesian_optimization.py (GaussianProcessRegressor 설정), bayes_opt/acquisition.py _fit_gp
+notes:
+  - GP 설정은 Matern(nu=2.5), alpha=1e-6, normalize_y=True, n_restarts_optimizer=5.
+  - 추정 - 학습 HPO 에 쓸 때 병렬은 Constant Liar 로, 정수 파라미터는 IntParameter 로 두는 것이 이 라이브러리에서 고를 수 있는 최선.

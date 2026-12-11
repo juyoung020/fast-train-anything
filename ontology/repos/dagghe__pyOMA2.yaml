@@ -1,0 +1,52 @@
+repo: dagghe/pyOMA2
+url: https://github.com/dagghe/pyOMA2
+commit: 8aad6c402dd2220daaff5d498498a2f5beded314
+analyzed: 2026-12-12
+domains: [system-identification, fem-structures]
+relevance: partial
+summary: 운용 모달 해석(FDD·SSI·pLSCF) 파이썬 모듈. 핵심 수치 기법은 SSI에서 QR 한 번으로 모든 모델 차수의 시스템 행렬을 얻는 것(SSI_fast)과 R 인자만 쓰는 데이터 기반 Hankel 압축.
+speed_claims: []
+techniques:
+  - id: nested-order-qr-reuse
+    new: true
+    name: 관측행렬을 QR 한 번 분해, 모든 차수 n 은 R[:n,:n] 앞블록으로 풀기
+    category: linear-algebra
+    bottlenecks: [algorithmic-complexity]
+    evidence:
+      - path: src/pyoma2/functions/ssi.py
+        symbol: SSI_fast
+      - path: src/pyoma2/functions/ssi.py
+        symbol: "SSI (비교 대상: 차수마다 pinv)"
+    excerpt: |
+      Q, R = np.linalg.qr(Oup)
+      S = np.dot(Q.T, Odw)
+      for n in trange(0, ordmax + 1, step):
+          A.append(np.dot(np.linalg.inv(R[:n, :n]), S[:n, :n]))
+    effect: null
+    pitfalls:
+      - "R[:n,:n] 은 상삼각이라 inv 대신 solve_triangular 를 쓰면 더 싸고 안정적(추정)"
+    training_use: 모델 차수·은닉 크기를 훑는 시스템 식별(대리 동역학 학습 전처리)에서 분해를 한 번만 하고 앞블록을 재사용해 차수 스윕 비용을 O(n^3) 한 번으로 만든다.
+  - id: r-only-qr-compression
+    new: true
+    name: 긴 데이터 Hankel 을 R 인자만 계산(mode="r")해 압축
+    category: linear-algebra
+    bottlenecks: [memory-capacity, algorithmic-complexity]
+    evidence:
+      - path: src/pyoma2/functions/ssi.py
+        symbol: "build_hank (method 'dat': np.linalg.qr(Ys.T, mode='r'))"
+    excerpt: |
+      R21 = np.linalg.qr(Ys.T, mode="r").T
+    effect: null
+    pitfalls:
+      - "블록당 데이터 수가 부족하면 ValueError — nb·br 줄이기"
+    training_use: 긴 궤적 데이터로 선형 모델을 맞출 때 Q 를 만들지 않고 R 만 남겨 메모리를 데이터 길이와 무관하게 만든다.
+verification:
+  - kind: unit
+    path: tests/
+    desc: pytest(헤드리스 임포트·mode_data 포함)
+benchmark_method: []
+anti_patterns:
+  - desc: "기본 SSI 는 차수마다 pinv 를 다시 계산(문서가 SSI_fast 사용 권장)"
+    evidence: src/pyoma2/functions/ssi.py
+notes:
+  - "GPU·JIT 없음, tqdm 로 진행 표시"

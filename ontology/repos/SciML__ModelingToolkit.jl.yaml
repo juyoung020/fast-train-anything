@@ -1,0 +1,155 @@
+repo: SciML/ModelingToolkit.jl
+url: https://github.com/SciML/ModelingToolkit.jl
+commit: a874c9604e6d7a5feb800c4f8a262ea8686bcff3
+analyzed: 2026-12-12
+domains: [ode-dae, compiler-dsl, sciml-pinn, math-optimization]
+relevance: core
+summary: 줄리아 비인과(acausal) 모델링 + 심볼릭 컴파일러. 구조 변환(Pantelides 지표 축소·tearing·별칭 제거·SCC 분해)으로 방정식 수를 줄이고, 해석적 희소 야코비안·SemilinearODE 분할 등 빠른 수치 함수를 코드 생성한다.
+speed_claims: []
+techniques:
+  - id: structural-tearing-alias-elimination
+    new: true
+    name: 구조 변환(별칭 제거·tearing·지표 축소)으로 미지수 수를 줄인 뒤 코드 생성
+    category: problem-structure
+    bottlenecks: [algorithmic-complexity, iteration-count]
+    evidence:
+      - path: src/structural_transformation/symbolics_tearing.jl
+        symbol: LinearBlockTearing
+      - path: src/systems/alias_elimination.jl
+        symbol: alias_elimination
+      - path: src/structural_transformation/pantelides.jl
+        symbol: pantelides!
+    excerpt: |
+      # every strongly connected component with more than `max_linear_scc_tearing`
+      # equations, all of which are linear ... is left untorn. Tearing such a block
+      # ... conditioning degrades exponentially with the block size
+    effect: null
+    pitfalls:
+      - "큰 선형 SCC 를 tearing 하면 재귀식의 조건수가 블록 크기에 지수적으로 나빠진다 → LinearBlockTearing 이 큰 선형 블록은 풀지 않고 그대로 비선형 풀이기에 넘긴다"
+    training_use: 물리 시뮬을 학습 환경으로 쓸 때 DAE 를 그대로 적분하지 말고 구조 변환으로 상태 수를 줄인 ODE 를 만든 뒤 그 RHS 를 코드 생성해 스텝 비용을 낮춘다.
+  - id: scc-block-nonlinear-solve
+    new: true
+    name: 비선형계를 강연결성분(SCC) 블록으로 쪼개 순차 풀이
+    category: problem-structure
+    bottlenecks: [algorithmic-complexity, ill-conditioning]
+    evidence:
+      - path: src/problems/sccnonlinearproblem.jl
+        symbol: "CacheWriter / subset_system"
+    excerpt: |
+      # Subset a system to have only the given unknowns `vscc` and equations `escc`.
+      # available_vars: variables precomputed ... useful for SCC decomposition.
+    effect: null
+    pitfalls:
+      - "앞 블록 해를 뒤 블록이 쓰므로 캐시 버퍼(p.caches)에 복사하는 코드가 추가로 생성된다 — 블록이 아주 작으면 오버헤드가 이득을 넘을 수 있음(추정)"
+    training_use: 초기화·트림(trim)·정상상태 풀이를 매 에피소드 리셋마다 할 때 큰 뉴턴 한 번 대신 작은 블록 여러 개로 풀어 리셋 비용을 줄인다.
+  - id: symbolic-sparse-jacobian-codegen
+    new: true
+    name: 심볼릭 해석 야코비안 + 희소 패턴을 코드로 생성(tearing 그래프에서 패턴 직접)
+    category: codegen
+    bottlenecks: [algorithmic-complexity, wallclock-eval-cost]
+    evidence:
+      - path: src/systems/codegen.jl
+        symbol: MTKBase.torn_system_jacobian_sparsity
+      - path: lib/ModelingToolkitBase/src/systems/codegen.jl
+        symbol: "jacobian_sparsity / generate_jacobian (W_sparsity, jac_prototype.nzval)"
+      - path: docs/src/examples/sparse_jacobians.md
+        symbol: "ODEProblem(sys, ...; jac = true, sparse = true)"
+    excerpt: |
+      for ieq in 1:neqs
+          for ivar in 𝑠neighbors(graph, ieq)
+              nivar = get(var2idx, ivar, 0)
+              nivar == 0 && continue
+              push!(I, ieq); push!(J, nivar)
+      return sparse(I, J, true, neqs, neqs)
+    effect: null
+    pitfalls:
+      - "tearing 뒤 additional_passes 로 식이 바뀌면 그래프와 식 수가 어긋나므로 패턴 계산을 포기하고 Symbolics.jacobian_sparsity 로 되돌아간다(neqs 검사)"
+      - "iip 야코비안은 jac_prototype.nzval 에 직접 쓴다 — 패턴이 W_sparsity 와 같아야 함"
+    training_use: 강성(stiff) 동역학을 암시적 적분하는 시뮬에서 유한차분 야코비안 대신 생성된 희소 해석 야코비안을 넘겨 뉴턴 반복 비용을 줄인다.
+  - id: semilinear-split-codegen
+    new: true
+    name: RHS 를 선형 A·x + 2차 xᵀBx + 나머지 C 로 분해해 IMEX/분할 적분기에 넘김
+    category: problem-structure
+    bottlenecks: [algorithmic-complexity]
+    evidence:
+      - path: src/systems/codegen.jl
+        symbol: calculate_semiquadratic_form
+      - path: src/problems/semilinearodeproblem.jl
+        symbol: SemilinearODEProblem
+    excerpt: |
+      # row_i(A) x + x^T B_i x + C_i
+      A, B, x2, C = semiquadratic_form(rhss, dvs)
+    effect: null
+    pitfalls:
+      - "A·B 를 상수 행렬 파라미터로 넣고 DiffCache 를 추가 파라미터로 둔다 — AD 와 함께 쓰려면 PreallocationTools 캐시 필요"
+    training_use: 선형 강성 부분만 암시적으로, 비선형 부분은 명시적으로 푸는 분할 적분으로 큰 dt 를 쓰게 해 시뮬 스텝 수를 줄인다.
+  - id: precompile-workload
+    new: true
+    name: PrecompileTools 작업부하 + eval_expression 으로 생성 함수까지 사전 컴파일
+    category: jit-compilation
+    bottlenecks: [recompilation, developer-time]
+    evidence:
+      - path: src/precompile.jl
+        symbol: "@compile_workload"
+      - path: docs/src/basics/Precompilation.md
+        symbol: "eval_expression = true, eval_module = @__MODULE__"
+    excerpt: |
+      prob = ODEProblem(mtkcompile(sys), [x => 30.0], (0, 100), [],
+          eval_expression = true, eval_module = @__MODULE__)
+    effect: null
+    pitfalls:
+      - "기본값은 RuntimeGeneratedFunctions 로 world-age 문제를 피하지만 패키지 이미지에 캐시되지 않는다. 사전 컴파일하려면 eval_expression=true 로 모듈에 eval 해야 함"
+    training_use: 학습 스크립트 시작마다 수십 초 걸리는 첫 호출 컴파일(TTFX)을 패키지 사전 컴파일로 옮겨 실험 반복 주기를 줄인다.
+  - id: typed-parameter-buffers
+    new: true
+    name: 파라미터를 타입별 버퍼(tunable·constant·discrete·caches)로 나눠 저장
+    category: memory-layout
+    bottlenecks: [python-overhead, memory-roundtrip]
+    evidence:
+      - path: lib/ModelingToolkitBase/src/systems/index_cache.jl
+        symbol: "IndexCache / BufferTemplate / ParameterIndex"
+      - path: lib/ModelingToolkitBase/src/systems/parameter_buffer.jl
+        symbol: MTKParameters
+    excerpt: |
+      struct BufferTemplate
+          type::TypeT
+          length::Int
+      end
+    effect: null
+    pitfalls:
+      - "AD·최적화는 tunable 부분만 평탄 벡터로 다룬다(SciMLStructures 포션). 비수치 파라미터가 섞이면 별도 Nonnumeric 버퍼"
+    training_use: 시스템 식별·파라미터 최적화에서 미분할 파라미터만 연속 벡터로 두어 기울기 계산과 remake 비용을 줄인다.
+  - id: ci-perf-gate
+    new: false
+    name: PR 마다 base/head 두 커밋 벤치마크 비교 댓글
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: .github/workflows/benchmark.yml
+        symbol: "Benchmark this PR (BASE_SHA/HEAD_SHA checkout)"
+      - path: benchmark/benchmarks.jl
+        symbol: "SUITE[mtkcompile / ODEProblem / init / sparse_analytical_jacobian]"
+    excerpt: |
+      SUITE["mtkcompile"] = @benchmarkable mtkcompile($model)
+      sparse_analytical_jacobian["f_iip"] = @benchmarkable $(prob.f.jac.f_iip)($out, ...)
+    effect: null
+    pitfalls:
+      - "첫 호출(mtkcompile(model), init(prob))을 벤치 전에 한 번 실행해 컴파일 시간을 빼고 잰다"
+    training_use: 시뮬·학습 코드의 모델 빌드 시간과 RHS/야코비안 호출 시간을 따로 벤치 스위트로 만들어 PR 회귀를 잡는다.
+verification:
+  - kind: unit
+    path: test/scc_nonlinear_problem.jl
+    desc: SCC 분해 풀이 결과를 일반 NonlinearProblem 과 비교하는 회귀 테스트(scc_*_regression.jl 여러 개)
+  - kind: unit
+    path: test/structural_transformation/tearing.jl
+    desc: tearing 결과 구조 검사
+  - kind: ci-perf-gate
+    path: .github/workflows/benchmark.yml
+    desc: PR base/head 벤치마크 비교(julia 1 / lts 두 버전)
+benchmark_method:
+  - BenchmarkTools @benchmarkable, 측정 전 첫 호출로 컴파일 제외, 구조 컴파일·문제 생성·init·야코비안 호출을 별도 항목으로 측정
+anti_patterns:
+  - desc: 함수 안에서 eval 한 함수를 바로 호출하면 world-age 오류 — RGF 또는 모듈 eval 로 우회해야 함
+    evidence: docs/src/basics/Precompilation.md
+notes:
+  - "README 의 '자동 병렬화'는 docs/src/examples/tearing_parallelism.md 에서 tearing 으로 드러난 독립성을 이용한다는 설명이며 수치 주장은 없음"

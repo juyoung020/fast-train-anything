@@ -1,0 +1,256 @@
+repo: juyoung020/jsbsim-f16-cuda
+url: https://github.com/juyoung020/jsbsim-f16-cuda
+commit: 1462017f6a5c724f9780c5d65b0c9552538ef426
+analyzed: 2026-12-12
+domains: [flight-dynamics, gpu-simulation, gpu-programming, rl-env]
+relevance: core
+summary: JSBSim 1.3.0 F-16(FLCS·공력표·F100 엔진·연료)을 손으로 쓴 CUDA 커널 하나로 옮긴 배치 시뮬. 기체 1대=스레드 1개, 상태 레지스터 상주 하위 스텝 루프, SoA+__restrict__, 모델 데이터에서 소스 생성→NVRTC→디스크 캐시. RTX 5070 Ti 에서 2.95 G aircraft-frames/s, JSBSim 과 프레임 단위 대조.
+speed_claims:
+  - quote: "2.95 billion aircraft-frames/s on one GPU"
+    source: README.md
+    hardware: RTX 5070 Ti (16 GB), Ryzen 9 9950X
+    precision: fp32
+    scale: "262,144 aircraft"
+    step_definition: "비행기 1대의 1/120 s 물리 프레임 1개 (호출당 6 프레임, 물리만)"
+    value: 2950000000
+    unit: aircraft-frames/s
+    normalized: {value: 24600000, unit: "aircraft-sim-seconds/s", note: "2.95G/120"}
+    caveats:
+      - "물리만 측정. 재트림(10 s 비행마다)은 시간에서 제외"
+      - "JSBSim 은 fp64, 커널은 fp32"
+      - "v0.2.1(관성계 속도 적분) 기준, 수정 전 3.09 G"
+  - quote: "the kernel is 1,240× JSBSim running on all 32 hardware threads of this CPU"
+    source: docs/benchmarks.md
+    hardware: RTX 5070 Ti vs Ryzen 9 9950X 32 threads
+    precision: fp32
+    scale: "262,144 aircraft"
+    step_definition: "1/120 s 프레임"
+    value: 1240
+    unit: x
+    normalized: null
+    caveats: ["JSBSim 32 프로세스 2.38 M frames/s 대비"]
+  - quote: "kernel / graph 87× – 227×"
+    source: docs/benchmarks.md
+    hardware: RTX 5070 Ti
+    precision: fp32
+    scale: "1,024 – 262,144 aircraft"
+    step_definition: "같은 수식의 torch 연산 + CUDA graph 대비 융합 커널"
+    value: 227
+    unit: x
+    normalized: null
+    caveats: ["16,384기에서 227×, 262,144기에서 87×"]
+  - quote: "525,692 env-steps/s ... 125×"
+    source: docs/benchmarks.md
+    hardware: RTX 5070 Ti, Ryzen 9 9950X
+    precision: fp32
+    scale: "65,472 envs, minibatch 65,536"
+    step_definition: "2기 에피소드 결정 스텝 1개(2기 × 6 프레임), 롤아웃+업데이트 end-to-end"
+    value: 525692
+    unit: env-steps/s
+    normalized: null
+    caveats: ["SB3 SubprocVecEnv 28 프로세스 ≈4,200 대비. 이득 대부분은 물리 속도가 아니라 GPU 상주 대량 병렬·큰 미니배치에서 옴", "torch 백엔드(+CUDA graph) 시절 측정"]
+techniques:
+  - id: thread-per-entity
+    new: false
+    name: 기체 1대 = 스레드 1개
+    category: kernel-structure
+    bottlenecks: [launch-overhead, memory-roundtrip]
+    evidence:
+      - path: jsbsim_f16_cuda/fused_core.py
+        symbol: stick_step
+    excerpt: |
+      extern "C" __global__ void __launch_bounds__(128)
+      stick_step(int N, int n_sub, CORE_ARGS, ...)
+      {
+          int i = blockIdx.x * blockDim.x + threadIdx.x;
+          if (i >= N) return;
+          Core c; core_load(c, P, i, N);
+    effect: null
+    pitfalls: []
+    training_use: 독립 개체가 수만 개인 RL 시뮬은 개체당 스레드 하나로 전 프레임 계산을 한 커널에 넣는다.
+  - id: substeps-in-kernel
+    new: false
+    name: 상태를 레지스터에 올린 채 커널 안에서 n_sub 프레임 반복, 끝에 한 번 쓰기
+    category: kernel-structure
+    bottlenecks: [memory-roundtrip, launch-overhead]
+    evidence:
+      - path: jsbsim_f16_cuda/fused_core.py
+        symbol: "stick_step (#pragma unroll 1 / for k < n_sub / core_store)"
+    excerpt: |
+      #pragma unroll 1
+      for (int k = 0; k < n_sub; ++k) {
+          Pre s; core_pre(c, s, E);
+          core_post(c, s, E, h0, h1, h2, h3, snap, dbg ? ... : 0);
+      }
+      core_store(c, P, i, N);
+    effect: {claim: "torch+CUDA graph 대비 87–227배", source: docs/benchmarks.md, conditions: "RTX 5070 Ti, fp32, 1,024–262,144기"}
+    pitfalls:
+      - "CUDA graph 는 런치만 없애고 중간값 전역메모리 왕복은 못 없앤다 — 단일 융합 커널에는 graph 효과 거의 없음"
+    training_use: 제어 주기 1회에 물리 여러 프레임이면 하위 스텝을 커널 안 루프로 돌려 상태 왕복을 없앤다.
+  - id: soa-layout
+    new: false
+    name: 상태 필드별 배열 + __restrict__
+    category: memory-layout
+    bottlenecks: [uncoalesced-access, memory-bandwidth]
+    evidence:
+      - path: jsbsim_f16_cuda/fused_core.py
+        symbol: CORE_ARGS
+    excerpt: |
+      REAL* __restrict__ pos, REAL* __restrict__ uvw, REAL* __restrict__ quat,
+      REAL* __restrict__ pqr, unsigned char* __restrict__ fresh, ...
+    effect: null
+    pitfalls: []
+    training_use: 배치 시뮬 상태를 필드별 텐서로 두고 커널이 같은 텐서를 제자리에서 읽고 써 reset·관측 코드가 그대로 동작하게 한다.
+  - id: codegen-from-model
+    new: false
+    name: torch 모듈의 계수표·상수를 읽어 CUDA 소스를 생성(숫자를 두 곳에 두지 않음), dtype 별 정확한 리터럴
+    category: codegen
+    bottlenecks: [correctness-risk, developer-time]
+    evidence:
+      - path: jsbsim_f16_cuda/fused_core.py
+        symbol: "lit / arr / _aero_code / core_source"
+    excerpt: |
+      def lit(x: float, dbl: bool) -> str:
+          """float32 면 float32 로 반올림한 값을 9 자리로 (문자열 -> float 가 같은 값),
+          float64 면 repr."""
+    effect: null
+    pitfalls:
+      - "float32 상수는 float32 로 반올림한 값을 9자리로 써야 torch 의 상수 하향 변환과 같아진다"
+    training_use: 참조 구현(파이썬)의 테이블·상수를 단일 원천으로 두고 커널 소스를 생성해 포팅 오류와 이중 관리를 없앤다.
+  - id: single-source-dual-precision
+    new: false
+    name: REAL=float/double 매크로로 같은 소스를 두 정밀도로 컴파일
+    category: precision
+    bottlenecks: [fp64-throughput, correctness-risk]
+    evidence:
+      - path: jsbsim_f16_cuda/fused_core.py
+        symbol: "dict(REAL=\"float\", SQRT=\"sqrtf\", ...) / dict(REAL=\"double\", SQRT=\"sqrt\", ...)"
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 학습은 fp32 커널, 검증은 같은 소스의 fp64 커널로 참조와 1e-13 까지 대조한다.
+  - id: nvrtc-runtime-cache
+    new: false
+    name: torch 동봉 NVRTC 로 CUBIN 컴파일 + (소스·옵션·CUDA 버전·SM) SHA1 키 디스크 캐시, 원자적 rename
+    category: codegen
+    bottlenecks: [developer-time, recompilation]
+    evidence:
+      - path: jsbsim_f16_cuda/nvrtc.py
+        symbol: load
+    excerpt: |
+      key = hashlib.sha1("\0".join([src, name, *opts, str(torch.version.cuda),
+                                    f"{props.major}{props.minor}"]).encode()).hexdigest()[:20]
+      tmp = f"{path}.{os.getpid()}.tmp"
+      ...
+      os.replace(tmp, path)
+    effect: null
+    pitfalls:
+      - "커널 인자에 float 를 두지 말 것(파이썬 실수는 C double 로 전달)"
+      - "torch._compile_kernel 은 CUDA_HOME include 를 강제로 찾아 툴킷 없으면 실패 → 직접 ctypes 호출"
+    training_use: CUDA 툴킷·MSVC 없는 학습 PC 에서도 커널을 런타임 컴파일하고, 여러 프로세스가 동시에 캐시를 써도 깨지지 않게 임시파일+rename 을 쓴다.
+  - id: fma-control
+    new: false
+    name: --fmad=false 로 곱·합 따로 반올림(참조 torch 와 근접)
+    category: precision
+    bottlenecks: [numerical-drift, correctness-risk]
+    evidence:
+      - path: jsbsim_f16_cuda/fused_core.py
+        symbol: NVRTC_OPTS
+    excerpt: |
+      NVRTC_OPTS = ["-std=c++17", "--fmad=false"]
+    effect: {claim: "커널과 torch 상태 차이 상대 5.3e-14", source: docs/benchmarks.md, conditions: "float64"}
+    pitfalls:
+      - "FMA 를 끄면 약간 느려질 수 있다(추정). 학습 빌드에서 켜도 되는지는 별도 판정"
+    training_use: 검증 빌드는 FMA 를 꺼 참조와 비트 근접하게 맞추고, 포화 분기처럼 반올림 민감한 경로의 불일치를 없앤다.
+  - id: table-interp-search
+    new: false
+    name: searchsorted 식 bracket + 같은 축 계수끼리 인덱스 공유
+    category: memory-layout
+    bottlenecks: [algorithmic-complexity, branch-divergence]
+    evidence:
+      - path: jsbsim_f16_cuda/fused_core.py
+        symbol: "bracket / lerp_t / interp2 / _aero_code (a1i, a2r)"
+    excerpt: |
+      code.append(f"    int a1i{i}; REAL a1t{i}; bracket(A1BP{i}, {n}, X_{var}, a1i{i}, a1t{i});\n")
+    effect: null
+    pitfalls: []
+    training_use: 공력·엔진 표처럼 같은 축을 공유하는 계수가 많으면 축 인덱스를 한 번만 찾고 모든 표에서 재사용한다.
+  - id: amdahl-split-timing
+    new: false
+    name: 물리 비용과 나머지를 분리해 end-to-end 상한을 Amdahl 식으로 계산
+    category: diagnose
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: docs/benchmarks.md
+        symbol: "Simulator vs. end-to-end training"
+    excerpt: |
+      speedup = (T_sim_old + T_rest) / (T_sim_new + T_rest)
+    effect: {claim: "물리 18 % → 커널화로 이터 19.0 s → 15.6 s(1/(1−0.18)≈1.22 와 일치), 커널 후 물리 비중 약 0.2 %", source: docs/benchmarks.md, conditions: "PPO 1024×2, 65,500 env, 96 결정 스텝×6 프레임"}
+    pitfalls:
+      - "시뮬이 수만 배 빨라져도 학습 전체는 시뮬이 차지하던 비중만큼만 빨라진다 — 병목은 학습 쪽으로 이동"
+    training_use: 시뮬 최적화에 들어가기 전 이터당 시뮬 비중 p 를 재 1/(1−p) 상한을 먼저 계산한다.
+  - id: measure-warmup-batch-sync
+    new: false
+    name: 워밍업 후 ≥3 s, synchronize 경계, 재트림 시간 제외, 두 번 중 좋은 값
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: examples/bench.py
+        symbol: rate
+      - path: docs/benchmarks.md
+        symbol: Conditions
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "CPU JSBSim 다중 프로세스는 barrier 로 동시에 시작해야 공정"
+    training_use: 시뮬 처리량은 고정 단위(aircraft-frames/s)·워밍업 제외·동기화 경계로 재고, 리셋 같은 비정상 작업은 별도로 뺀다.
+  - id: reference-parity-test
+    new: false
+    name: JSBSim 상태(AB 적분 이력·FLCS 지연 버퍼·탱크 포함)를 통째 복사 후 1 프레임씩 모든 중간량 대조
+    category: verification
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: jsbsim_f16_cuda/fdm_verify.py
+        symbol: fdm_verify
+      - path: docs/verification.md
+        symbol: "2. Method"
+    excerpt: null
+    effect: {claim: "조종면 오차 0, 커널 열이 torch 열과 표시 자릿수까지 일치", source: docs/verification.md, conditions: "13 입력 × 4 비행조건, float64"}
+    pitfalls:
+      - "궤적 오차는 충실도 검사가 아니다: 버그 수정으로 1프레임 오차가 300–2,000배 줄어도 60 s 궤적 오차는 20 %만 줄었다"
+      - "힘과 상태의 행 정렬을 한 칸 틀리면 정확한 FCS 가 1e-3 틀린 것처럼 보인다"
+    training_use: 시뮬 포팅은 궤적이 아니라 참조 상태를 복사한 뒤 한 스텝 중간량 대조로 검증한다.
+  - id: negative-verification
+    new: false
+    name: --negative 로 실제 버그 수정 하나를 되돌려 검증기가 잡는지 확인
+    category: verification
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: jsbsim_f16_cuda/fdm_verify.py
+        symbol: "--negative"
+    excerpt: null
+    effect: {claim: "수직 원심 항(0.2 % g) 제거 시 ẇ 가 임계의 100배 오차로 실패", source: docs/verification.md, conditions: "torch·커널 모두"}
+    pitfalls: []
+    training_use: 대조 검증기를 만들면 알려진 버그를 되살려 검출되는지 먼저 확인한다.
+verification:
+  - kind: reference-parity
+    path: jsbsim_f16_cuda/fdm_verify.py
+    desc: JSBSim 1.3.0 상태 통째 복사 후 1 프레임 대조, 52 조합 최대 오차표
+  - kind: reference-parity
+    path: jsbsim_f16_cuda/f16_check.py
+    desc: "f16_check fused: 512기 무작위 스틱, 1–6 프레임/호출, 커널 대 torch 상대 오차"
+  - kind: other
+    path: jsbsim_f16_cuda/fdm_verify.py
+    desc: --negative 음성 대조
+benchmark_method:
+  - "단위 aircraft-frames/s 고정, 워밍업 후 ≥3 s, GPU 는 두 번 중 좋은 값(차이 <3 %), 재트림 제외"
+  - "JSBSim 은 프로세스당 FGFDMExec 하나, barrier 로 동시 시작, run() 만 / I/O 포함 두 가지"
+  - "end-to-end 효과는 Amdahl 식으로 따로 계산"
+anti_patterns:
+  - desc: 시뮬만 빠르게 하고 학습 전체 속도 향상을 기대 — 물리 비중 18 %면 상한 1.22배
+    evidence: docs/benchmarks.md
+  - desc: 궤적 누적 오차로 충실도 판정
+    evidence: docs/verification.md
+notes:
+  - "공개판엔 레지스터 상한 스윕, 관측·보상·리셋 융합 커널, 둥근 지구, CI 가 없다(씨앗 메모)"
+  - "torch CPU 백엔드는 16 스레드에서도 0.86 M 로 JSBSim 32 프로세스(2.38 M)보다 느림 — CPU 만 있으면 JSBSim 다중 프로세스가 낫다"

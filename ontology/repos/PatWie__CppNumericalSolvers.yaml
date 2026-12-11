@@ -1,0 +1,203 @@
+repo: PatWie/CppNumericalSolvers
+url: https://github.com/PatWie/CppNumericalSolvers
+commit: a675d14e43492a409bdd4df9621915f86afcbccd
+analyzed: 2026-12-12
+domains: [math-optimization]
+relevance: partial
+summary: Eigen 기반 헤더 전용 C++17 최적화 라이브러리(GD, CG, BFGS, L-BFGS, L-BFGS-B, Newton, 신뢰영역, Nelder-Mead, 증강 라그랑지안). CRTP·표현식 템플릿과 L-BFGS 세부 수치 개선이 핵심.
+speed_claims:
+  - quote: "CppNumericalSolvers has the highest reliability (95% converged), the most first-place wins (230 / 376, 2× the next library), and the lowest mean nfev of any solver tested."
+    source: README.md
+    hardware: unknown
+    precision: fp64
+    scale: "376 문제 벤치(Nocedal Fortran L-BFGS, libLBFGS, LBFGSpp, LBFGS-Lite 비교)"
+    step_definition: "문제별 수렴 여부·함수 평가 횟수(nfev)"
+    value: 230
+    unit: "1위 문제 수 / 376"
+    normalized: null
+    caveats: ["벤치 결과는 별도 저장소 CppNumericalSolversBenchmark(이 저장소엔 없음)"]
+techniques:
+  - id: relative-curvature-guard
+    new: true
+    name: L-BFGS 쌍 채택을 s·y > eps·|s|·|y| 상대 기준으로(절대·과격한 cautious 기준 폐기)
+    category: gradient-based
+    bottlenecks: [iteration-count, numerical-drift]
+    evidence:
+      - path: include/cppoptlib/solver/lbfgs.h
+        symbol: "Lbfgs::OptimizationStep (Curvature Condition Check)"
+    excerpt: |
+      // accept the pair iff `s^T y > eps_machine * ||s|| * ||y||`. ...
+      // The earlier cautious update `s^T y > ||s||^2 * ||g|| * 1e-6` was too aggressive on badly-scaled
+      // problems with large `||g||` (e.g. MGH 10 Meyer rejected 76% of
+      // otherwise-valid pairs, crippling the history buffer).
+    effect: {claim: "MGH 10 Meyer 에서 유효 쌍 76% 거부 문제 해소", source: include/cppoptlib/solver/lbfgs.h, conditions: "주석"}
+    pitfalls: ["절대 기준 |s^T y|<eps 는 수렴 근처 작은 스케일에서 유효 쌍을 조용히 버림"]
+    training_use: "L-BFGS 로 정책·시스템식별 파라미터를 맞출 때 곡률 검사는 스케일 불변 상대 기준으로."
+  - id: cache-rho-at-insertion
+    new: true
+    name: rho=1/s·y 를 쌍 삽입 시 한 번 계산해 순환 버퍼에 저장
+    category: memory-layout
+    bottlenecks: [algorithmic-complexity]
+    evidence:
+      - path: include/cppoptlib/solver/lbfgs.h
+        symbol: "rho_memory_ / two-loop recursion"
+    excerpt: |
+      // `rho = 1 / s^T y` was computed once at pair insertion ... The
+      // previous per-iteration recomputation ... cost two extra dot products per pair per iteration.
+    effect: null
+    pitfalls: []
+    training_use: "반복마다 다시 계산하는 불변량은 생성 시점에 저장한다."
+  - id: fixed-capacity-buffers
+    new: false
+    name: 스크래치 벡터·히스토리 행렬을 생성자에서 한 번 할당
+    category: memory-layout
+    bottlenecks: [memory-roundtrip]
+    evidence:
+      - path: include/cppoptlib/solver/lbfgs.h
+        symbol: "x_diff_memory_ / grad_diff_memory_ / scratch buffers"
+    excerpt: |
+      // Scratch buffers used every outer iteration.  Pre-sizing them
+      // once here avoids a malloc/free pair per OptimizationStep call.
+      // ... at small problem sizes (2-50 D) those per-iteration allocations accounted for ~10
+      // percent of total run time on the trigonometric-10D benchmark.
+    effect: {claim: "작은 문제(2~50차원)에서 반복당 할당이 전체의 ~10%", source: include/cppoptlib/solver/lbfgs.h, conditions: "trigonometric-10D"}
+    pitfalls: []
+    training_use: "작은 상태의 핫루프에서는 동적 할당 제거가 눈에 띄는 비율(10%)을 차지한다."
+  - id: lazy-auxiliary-compute
+    new: false
+    name: 전처리 대각 벡터를 2차 분기 안에서만 할당(1차 경로는 비용 0)
+    category: kernel-structure
+    bottlenecks: [memory-roundtrip]
+    evidence:
+      - path: include/cppoptlib/solver/lbfgs.h
+        symbol: "preconditioner_diagonal (if constexpr)"
+    excerpt: |
+      // For first-order problems ... allocating
+      // a fresh dynamic-sized vector every outer iteration costs ~5 percent
+      // of total run time at small problem sizes.  We hoist the allocation
+      // into the second-order branch
+    effect: {claim: "작은 문제에서 ~5% 절약", source: include/cppoptlib/solver/lbfgs.h, conditions: "1차 문제"}
+    pitfalls: []
+    training_use: "옵션 기능의 버퍼는 그 기능이 켜졌을 때만 만든다."
+  - id: reuse-linesearch-evaluation
+    new: true
+    name: 라인서치 마지막 평가의 (값, 기울기)를 다음 반복 상태로 그대로 사용
+    category: training-loop
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: include/cppoptlib/solver/lbfgs.h
+        symbol: "linesearch Search (State-returning overload)"
+    excerpt: |
+      // `next` whose `(value, gradient)` are
+      // captured from the line search's last internal evaluation.  No
+      // redundant evaluations in either direction.
+    effect: null
+    pitfalls: []
+    training_use: "목적 평가가 비싸면(시뮬 롤아웃) 이미 계산된 값·기울기를 상태에 캐시해 재평가를 없앤다."
+  - id: preconditioned-two-loop-center
+    new: true
+    name: Hessian 대각 전처리는 two-loop 의 중심(H0)에만 적용, 없으면 gamma 스케일
+    category: gradient-based
+    bottlenecks: [ill-conditioning, iteration-count]
+    evidence:
+      - path: include/cppoptlib/solver/lbfgs.h
+        symbol: "Preconditioner for the two-loop recursion"
+    excerpt: |
+      // Crucially, do NOT precondition the starting vector of the recursion:
+      // the stored `(s_k, y_k)` pairs live in the unpreconditioned space
+      // ... the usual Cholesky-style scalar `scaling_factor_` is used as `H_0` instead.
+    effect: null
+    pitfalls: ["시작 벡터까지 전처리하면 저장된 s,y 와 공간이 섞여 재귀가 망가짐"]
+    training_use: "준뉴턴 업데이트에 대각 스케일을 쓸 때 초기 근사에만 넣는다."
+  - id: first-step-normalization
+    new: true
+    name: 곡률 정보 없는 첫 스텝은 1/|d|, 이후는 alpha=1 로 시작
+    category: warm-start-continuation
+    bottlenecks: [iteration-count, wallclock-eval-cost]
+    evidence:
+      - path: include/cppoptlib/solver/lbfgs.h
+        symbol: "Initial line-search step"
+    excerpt: |
+      // raw gradient direction has unknown scale so normalize the first trial
+      // step as `1 / ||d||`.  Once we have at least one correction pair ... `alpha_init = 1`
+    effect: null
+    pitfalls: []
+    training_use: "스케일 모르는 첫 스텝은 정규화, 이후는 모델이 준 스케일을 믿어 평가 1회로 수락."
+  - id: nonfinite-guard-early-return
+    new: true
+    name: NaN/Inf 에 도달하면 마지막 유한 상태 반환해 무한 반복 방지
+    category: convergence-control
+    bottlenecks: [iteration-count, correctness-risk]
+    evidence:
+      - path: include/cppoptlib/solver/lbfgs.h
+        symbol: "non-finite objective guard"
+    excerpt: |
+      // Return the last finite state so the outer stopping criterion fires on the
+      // zero x-delta and the caller gets a usable result rather than
+      // grinding through thousands of NaN iterations.
+    effect: null
+    pitfalls: []
+    training_use: "학습·최적화 루프에 NaN 감지 시 마지막 정상 체크포인트로 돌아가는 가드를 둔다."
+  - id: objective-based-convergence
+    new: false
+    name: 기울기 노름 + 최근 past 반복 상대 정체(plateau) 이중 종료, 보수 프리셋 별도
+    category: convergence-control
+    bottlenecks: [iteration-count]
+    evidence:
+      - path: include/cppoptlib/solver/progress.h
+        symbol: "DefaultStoppingSolverProgress / ConservativeStoppingSolverProgress"
+      - path: README.md
+        symbol: "Stopping criteria"
+    excerpt: |
+      Gradient norm. |g|_inf < 1e-5 * max(1, |x|_inf)
+      Plateau. The objective has moved by less than 1e-6 (relative to max(1, |f|)) over the last 3 iterations.
+    effect: {claim: "보수 프리셋은 잘 풀리는 문제에서 평가 수 몇 배", source: README.md, conditions: "past=5, delta=1e-10"}
+    pitfalls: ["평탄 구간이 있는 문제에서 기본 plateau 기준이 중간 평지를 최소로 착각"]
+    training_use: "조기종료 기준을 기본/보수 프리셋으로 두고 평탄 구간 있는 문제는 보수형."
+  - id: compile-time-dims
+    new: false
+    name: CRTP + 컴파일 시점 차원·미분 차수 템플릿 인자, if constexpr 로 분기 제거
+    category: registers-occupancy
+    bottlenecks: [branch-divergence, memory-roundtrip]
+    evidence:
+      - path: include/cppoptlib/function_base.h
+        symbol: FunctionCRTP
+      - path: include/cppoptlib/function_expressions.h
+        symbol: FunctionExpr
+    excerpt: |
+      class My3D : public cppoptlib::function::FunctionCRTP<
+          My3D, double, cppoptlib::function::DifferentiabilityMode::Second, 3> { ... };
+    effect: null
+    pitfalls: []
+    training_use: "작은 고정 크기 문제는 차원을 컴파일 상수로 줘 Eigen 고정 크기 행렬(스택·언롤)을 쓰게 한다."
+  - id: derivative-check-utility
+    new: true
+    name: 사용자 기울기·Hessian 을 유한차분과 대조하는 유틸
+    category: verification
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: include/cppoptlib/utils/derivatives.h
+        symbol: "IsGradientCorrect / IsHessianCorrect"
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: "손으로 쓴 해석적 기울기(보상·동역학 미분)는 개발 중 유한차분 대조를 자동화."
+verification:
+  - kind: unit
+    path: src/test/verify.cc
+    desc: "솔버별 표준 테스트 함수 수렴 검사, hager_zhang/cstep/trust_region/augmented_lagrangian 테스트"
+  - kind: unit
+    path: src/test/float_scalar_test.cc
+    desc: "float 스칼라로도 동작 확인"
+  - kind: other
+    path: .github/workflows/eigen5.yml
+    desc: "Eigen 3.4~5.x 호환 CI"
+benchmark_method:
+  - "외부 저장소 CppNumericalSolversBenchmark: 376 문제, 수렴률·nfev·반복별 수렴 궤적·성능 프로파일"
+anti_patterns:
+  - desc: "cautious update s^T y > |s|²|g|·1e-6 가 큰 |g| 문제에서 유효 쌍 76% 거부(이전 구현)"
+    evidence: include/cppoptlib/solver/lbfgs.h
+  - desc: "반복마다 |s^T y|<eps 절대 검사로 rho 재계산 — 작은 스케일에서 쌍을 조용히 버리고 내적 2회 낭비(이전 구현)"
+    evidence: include/cppoptlib/solver/lbfgs.h
+notes:
+  - "주석에 남은 '이전 구현 대비' 수치(10%, 5%, 76%)가 작은 차원 최적화에서 할당·수치 기준이 얼마나 중요한지 보여 줌."

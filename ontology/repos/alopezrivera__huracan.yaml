@@ -1,0 +1,19 @@
+repo: alopezrivera/huracan
+url: https://github.com/alopezrivera/huracan
+commit: eed2a8b6bd17b0325bad65ef3e89907d989ae172
+analyzed: 2026-12-12
+domains: [propulsion-thermo, education-reference]
+relevance: none
+summary: 0차원 객체지향 공기흡입 엔진(터보젯·터보팬·터보프롭) 사이클 해석 교육용 패키지. 닫힌 꼴 등엔트로피 관계를 스트림 순서대로 한 번 적용할 뿐 성능 최적화 기법은 없다.
+speed_claims: []
+techniques: []
+verification:
+  - kind: reference-parity
+    path: tests/verification/turbojet/test_turbojet.py
+    desc: 구성품별 전온도·전압력을 교과서식 검증값과 비교, 오차 0.1% 이내(tests/utils.verify)
+benchmark_method: []
+anti_patterns: []
+notes:
+  - 각 구성품은 압력비/온도비 닫힌 꼴(huracan/thermo/processes.py compression 등)이라 반복 풀이가 없고, 시스템은 stream_id 순서로 한 번 실행(engine.py system.run)
+  - cp·k 는 온도의 람다 함수로 주입(시험은 600 K 기준 계단 함수)
+  - 학습·시뮬 고속화와 무관해 none. 추정: 엔진 추력 근사가 필요한 비행 환경의 값싼 추진 모델로는 쓸 수 있음
