@@ -1,27 +1,33 @@
-# tfa workflow and files
+# tfa workflow and files — native rebuild
+
+The skill redesigns the training run from scratch as a native program (see SKILL.md principles). Commands in flow order:
 
 | step | CLI | MCP |
 |---|---|---|
 | check tools | `tfa doctor` | tfa_doctor |
-| profile | `tfa profile -- python train.py` | tfa_profile |
-| plan | `tfa plan [--bottleneck b]` | tfa_plan |
-| technique | `tfa explain <id>` / `tfa query --bottleneck b` | tfa_explain / tfa_query |
-| unit | `tfa init <u> ...` | tfa_init |
-| record | `tfa record <u>` | tfa_record |
-| compare | `tfa diff <u>` | tfa_diff |
-| done? | `tfa gate <u>` | tfa_gate |
-| speed | `tfa bench --unit <u>` / `tfa compare a.json b.json` | tfa_bench / tfa_compare |
-| swap in | `tfa enable <u>` / `tfa disable <u>` | tfa_enable / tfa_disable |
-| live check | `TFA_MODE=shadow` run, then `tfa shadow <u>` | tfa_shadow |
-| fuzz | `tfa fuzz <u> --seed 3 --keep` | tfa_fuzz |
-| CI | `tfa check` (GitHub Action `action.yml`) | tfa_check |
-| report | `tfa report` | tfa_report |
-| state | `tfa status`, `tfa map --check`, `tfa log` | tfa_status, tfa_map, tfa_log |
+| start measurement (once) | `tfa baseline --entry "<cmd>"` (runs `fta-prof` once around the reference) | tfa_baseline |
+| hardware bound | `tfa sol` | tfa_sol |
+| techniques | `tfa plan`, `tfa explain <id>`, `tfa card <module>` | tfa_plan, tfa_explain |
+| contract | `tfa contract check native/contract.yaml` | tfa_contract_check |
+| generate | `tfa native new`, `tfa facts`, `tfa card init <module>` | tfa_native_new, tfa_facts, tfa_card_init |
+| module done? | `tfa card check <module>`, `tfa native lint` | tfa_card_check, tfa_native_lint |
+| end measurement (once) | `fta-prof run --contract native/contract.yaml --mode deep --top-k 3 -- native/run --fta-final` | fta-prof mcp |
+| gate | `tfa verify --layers L1,L2,L3` | tfa_verify |
+| scope audit | `tfa card audit` | tfa_card_audit |
+| repair | `tfa bisect --run native/run --flags all` | tfa_bisect |
+| L4 | `tfa train-eq --background` | tfa_train_eq |
+| report | `tfa report --native` | tfa_report |
+| whole flow | `tfa go --flow native --project <dir>` | — |
 
-## JSONL protocol
-The original and candidate commands read one JSON input per stdin line and print one JSON output per line.
-Tensors: `{"$tensor": {"dtype": "f32", "shape": [n], "b64": "..."}}`; special floats `{"$float": "nan"}`; exceptions `{"$error": "ValueError", "message": "..."}`.
-The Python shim (`.tfa/units/<u>/tfa_shim.py serve mod:fn`) does this for any Python function taking numpy/torch/plain values.
+## Measurement (fta-prof, start and end)
+Budget 60 s per run; stops early at steady state (5 warm-up steps, 20-step window, CV ≤ 2 %); deep counters only for the 3 longest kernels at the end (20 s). If steady state is not reached the run is reported with `confidence: low`, not repeated. Compare runs with `fta-prof diff <start> <end>`.
 
-## Files (`.tfa/units/<u>/`)
-`unit.json` (config, tolerance, bench, budget, enable), `inputs.jsonl` (real sampled inputs), `cases.jsonl` (visible), `heldout/cases.jsonl` (hidden — do not read), `fingerprint.json`, `known-failures.txt` / `known-diffs.jsonl` (ratchets, user decisions), `trend.jsonl`, `last_diff.json`, `gate.json`, `bench.json`, `enable.json`, `shadow.jsonl`, `TASK.md`. Project level: `.tfa/RULES.md`, `.tfa/audit.jsonl`, `.tfa/MAP.md`, `.tfa/REPORT.md`, `.tfa/results/` (MCP pages).
+## Files
+- Reference project: untouched.
+- `.tfa/baseline/`: `prof/` (fta-prof session, summary), `spec.yaml`, `truth/` (+ `horizon.json`), `rng/`, `speed.json`. `.tfa/sol.json`.
+- `native/`: `contract.yaml`, `facts.json`, `fta-core/` (vendored base parts), one crate per module (`sim obs policy algo runner datapath verify`), `run`, `cards/<module>.record.yaml`.
+- `.tfa/final/prof/`, `.tfa/verify.json`, `.tfa/audit.json`, `.tfa/train_eq.json`, `.tfa/REPORT.md`.
+- Native binary contract: `--fta-final`, `--fta-verify`, `FTA_TRUTH_DIR`, `FTA_RNG_DIR`, `FTA_OFF=<flag>[,…]`, `verify_out/*.safetensors`, NVTX range `fta_step`.
+
+## Single-function equivalence tools
+`tfa init / record / diff / gate / bench / enable / shadow` check one function against recorded calls using the JSONL protocol (`{"$tensor": {...}}`, `{"$float": "nan"}`, `{"$error": ...}`) and the Python shim (`tfa_shim.py serve mod:fn`). Files live in `.tfa/units/<u>/` (`cases.jsonl`, `heldout/` — do not read, `gate.json`, `bench.json`).

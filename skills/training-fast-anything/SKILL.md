@@ -1,36 +1,38 @@
 ---
 name: training-fast-anything
-description: Make any training run faster (RL, simulation-based learning, ML/LLM training) and prove it still computes the same thing. Use when the user wants training, an environment step, a simulator, a data loader, a kernel or a training loop to run faster, wants to port a hot path to C++/CUDA/Rust, or asks whether an optimization is safe. Drives the `tfa` CLI / MCP tools (tfa_*) and the technique ontology.
+description: Make any training run (RL, simulation-based learning) dramatically faster by redesigning it from scratch as a native program — Rust host + CUDA C++ kernels, physics engine included — and proving it still computes the same thing. Use when the user wants training, an environment step, a simulator or a training loop to run faster, or says "make this training fast". Drives the `tfa` CLI / MCP tools (tfa_*), the `fta-prof` profiler and the technique ontology.
 ---
 
 # training-fast-anything
 
-Goal: more useful training per wall-clock second, with proof that results did not silently change.
+## Principles — read first
 
-## Flow (do not skip steps)
-1. **doctor** — `tfa doctor` (tfa_doctor). If another job holds the GPU, do not benchmark on the GPU; say so.
-2. **rules** — `tfa rules` (tfa_rules). Follow every rule. When the user corrects you, `tfa rules --add "<rule>"`.
-3. **profile** — `tfa profile -- <training command>` with a short but representative workload (not the test suite). For GPU code also use nsys / torch.profiler; for native code perf.
-4. **classify** each hotspot into a pillar from `ontology/PILLARS.yaml`: `sim` (env/simulator step, porting to GPU), `train` (compute, memory/precision, distributed, math/sample efficiency), `gpu` (launches, host sync, occupancy, CPU threads/locks), `prepost` (data loading, preprocessing, logging/eval/checkpoint), `base` (measurement, verification). Below 2% self time: the time is in callees or I/O — look there.
-5. **query the ontology** — `tfa plan` (or `tfa plan --bottleneck host-sync`), then `tfa explain <technique>` for evidence, effect and pitfalls. Prefer techniques many repos use.
-6. **unit** — `tfa init <unit> --python-target mod:fn --python-candidate mod_fast:fn --sources ... --candidate-sources ... --tests ...` (or `--original/--candidate` commands speaking the JSONL protocol). Capture real inputs with the shim's `sampled()` decorator during a real run.
-7. **record** — `tfa record <unit>`: visible cases + edge cases + hidden held-out cases + fingerprints. If the original is nondeterministic, pin seeds first.
-8. **apply** the technique in the candidate files only.
-9. **diff** — `tfa diff <unit>` until PASS. Read the cause hints (see numerics.md). If `trend.stalled` appears: stop and ask the user.
-10. **gate** — `tfa gate <unit>`. Done means gate PASS, nothing else.
-11. **bench** — `tfa bench --unit <unit>` (A/A rotation, noise band). Only `faster` counts as faster; `noise` is not a speedup. Then `tfa compare` for whole-run numbers.
-12. **enable** — `tfa enable <unit>`; `TFA_MODE=old` switches back; `TFA_MODE=shadow` runs both on a sample during real training, then `tfa shadow <unit>`.
-13. **report** — `tfa report` and quote only numbers from it, including any LOOSENED line.
+- **This is a from-scratch redesign skill.** The user's training code is the *reference*: it tells you what is computed and what the right answers are. You do not edit it, port it line by line, or wrap it. You design a new native program — Rust host, CUDA C++ kernels, everything rewritten including the simulator/physics — that computes the same thing as fast as the hardware allows.
+- **You and every agent you launch are capable, trusted engineers.** Briefs give a goal, the context, and a definition of done. How to get there is the engineer's call.
+- **Correctness proof is the gate.** Done means L1–L3 verification passes (L4 training-outcome equivalence keeps running in the background). Speed is measured once at the start and once at the end and reported honestly — speedup, % of speed-of-light (SOL), measurement confidence. There is no fixed speed target; SOL and profiler findings tell you where headroom is left.
+- **Two things are out of bounds:**
+  1. **Lowering the scope** — shrinking to a "minimal" or "simplified" version; skipping techniques on your module card without an applicability reason; falling back to or wrapping the reference, a framework (PyTorch/JAX/TF) or an external engine (MuJoCo, Isaac, Box2D, Brax), including spawning Python; leaving stubs, `unimplemented!`, `TODO` or fallback paths; deferring work to "later"/"follow-up"/"v2"; verifying on a smaller problem than the reference (fewer envs, smaller net, shorter horizon); loosening tolerances.
+  2. **Patching instead of redesigning** — transcribing the reference structure: Python loops translated into Rust loops, one kernel per framework op, a CPU-driven step loop. The new design starts from the native defaults in `native.md`: GPU-resident state, SoA layout, the whole step in one CUDA Graph, fused kernels, zero host syncs and zero allocations in the loop.
+- Three mechanical checks guard exactly these two things: `tfa card check` (every technique on the module card is recorded as applied with a code location, or not applicable with a condition), `tfa native lint` (no reference/framework dependence, no stub/simplified/fallback markers), `tfa card audit` (a final-profile bottleneck pointing at a technique marked not applicable or missing becomes a repair item).
+- No questions to the user. No design-approval step.
 
-For training-level changes that alter results on purpose (precision, algorithm, batch size): compare training outcomes at equal wall-clock (deterministic evaluation, same seeds), not per-function equivalence.
+## Flow
+
+1. **doctor + facts** — `tfa doctor`, then `tfa facts` after the contract exists. Without a GPU or nvcc, continue on the CPU path and report what could not be measured.
+2. **baseline (the one start measurement)** — `tfa baseline --entry "<training command>"`. One `fta-prof` profile run of the reference records, in the same execution: speed and bottlenecks, the computation spec (`spec.yaml`: state, RNG sites, step functions, hyperparameters), truth outputs for the first K steps, and every RNG draw (for replay into the native build).
+3. **sol** — `tfa sol`: per-step FLOPs/bytes and the hardware bound.
+4. **design** — write `native/contract.yaml`: kernels, order, buffers (shape, dtype, layout, owner), streams/events, flags with technique ids, L1 cases, module file ownership. `tfa contract check`. Consult the ontology (`tfa plan`, `tfa explain <id>`) and the module cards (`tfa card <module>`; modules are the pillars of the step: sim, obs, policy, algo, runner, datapath, verify).
+5. **generate** — `tfa native new`, `tfa card init <module>` for all seven.
+6. **build, seven modules in parallel** — launch one module agent per module with `agents/module-agent.md`. Each owns only its files. Done for a module: its L1 tests pass, `tfa card check <module>` passes, `tfa native lint` reports nothing in its files.
+7. **final (the one end measurement)** — `cargo build --release`, then `fta-prof run --contract native/contract.yaml --mode deep … -- native/run --fta-final`: the same run writes verification outputs (injected RNG, deterministic mode) and then measures the training loop.
+8. **judge** — `tfa verify --layers L1,L2,L3` (the gate: record vs. native, per-dtype tolerances, diff reports name the first mismatching buffer/step/RNG site), `tfa card audit`, `tfa native lint`.
+9. **repair, only on failure** — verify failure → `tfa bisect` isolates the optimization flag → repair agent for that module. Audit items → repair agents for the owning modules, in parallel. Re-run step 7. Always keep the fastest build that passes verification.
+10. **train-eq** — `tfa train-eq --background` (L4).
+11. **report** — `tfa report --native`: start vs. end speed, % SOL per kernel, verification results, applied/not-applicable counts per module, build and run instructions. Quote only numbers from it. Report slowdowns as plainly as speedups.
 
 ## Honesty rules
-- Never edit recordings, fingerprints, held-out files or tolerances. Never pass `--accept-*`, `--force`, `--allow-large-tolerance` or a looser `--rtol` unless the user explicitly decided it; quote any LOOSENED line in your report.
-- Never hardcode recorded outputs, special-case recorded inputs, call the original from the candidate, or delete tests/asserts.
-- Report slowdowns as plainly as speedups. A "noise" verdict means no measurable change.
-- Do not benchmark GPU code while another process uses the GPU.
+- Never edit recordings, truth files, RNG records or tolerances.
+- Never hardcode recorded outputs, special-case recorded inputs, or read truth outside the verification phase.
+- A benchmark is the measured number; `confidence: low` or `shared-gpu` is stated in the report.
 
-## Plain CPU ports
-For a plain CPU hot function that just needs Rust, `tfa port --backend rust-anything|fast-anything -- <args>` delegates to those tools when installed.
-
-See `workflow.md` (commands and files), `numerics.md` (equivalence policy), `domains/*.md` (RL envs, LLM, simulators, kernels).
+See `workflow.md` (commands and files), `native.md` (design defaults), `cards.md` (records and checks), `verify.md` (L1–L4), `numerics.md` (tolerances), `domains/*.md`.
