@@ -37,7 +37,7 @@
 | 카드 배치 (`ontology/cards/placement/`) | 7개 모듈 카드의 기법 4,050건마다 들어갈 자리를 정함: 부품 안, 골격 생성기, 칸 메뉴, 수리 메뉴, 측정·검증 도구, LLM용(v2), 해당 없음(이유 기재) | 완료. `tfa card coverage --placement` 로 빠짐·충돌 0 확인 |
 | 하네스 (`tfa`) | 기록(`baseline`), 하한 계산(`sol`), 계약서 검사, 골격 생성(`native new`), 적대적 검증(`verify`), 이분 탐색(`bisect`), 학습 동등성(`train-eq`), 수리 감사, 린트, 훅, 보고 | 명령별 테스트 통과. 기록기를 PPO 밖(SAC 등)으로 넓히는 중 |
 | 네이티브 기반 부품 (`native/fta-core`) | 아레나, 스트림, CUDA Graph, 타일·리덕션·스캔, 난수, 융합 MLP, 융합 AdamW/Muon, PPO 손실, GAE, 작은 행렬, 압축 등과 러너 템플릿(그래프 하나로 스텝 실행, 검증 하니스, replay) | 완료. GPU 테스트 36개 통과. 생성된 골격에 연결됨 |
-| 온톨로지 검색 (`tfa onto search`) | 에이전트가 부르는 검색 도구. 기법 id 정확 조회 → BM25 + EmbeddingGemma 2 벡터 하이브리드(RRF 병합). 근거를 통째로 주지 않고 짧은 조각 + 출처만 돌려줌. 모델은 로컬 GPU에서 직접 짠 Rust/CUDA로 실행 | 만드는 중 |
+| 온톨로지 검색 (`tfa onto search`) | 에이전트가 부르는 검색 도구. 기법 id·경로 정확 조회 → EmbeddingGemma 2 벡터 검색. BM25·하이브리드(RRF)는 라벨 질의로 재 보니 벡터 단독보다 못해 뺌. 모델·색인이 없으면 정확 조회 결과만 + `tfa onto index` 안내. 근거를 통째로 주지 않고 짧은 조각 + 출처만 돌려줌. 모델은 로컬 GPU에서 직접 짠 Rust/CUDA로 실행 | 만드는 중 |
 | 스킬 (`skills/training-fast-anything/`) | 44줄 지도 + 완료 정의 + 역할별 브리프(계획·작업·판정·수리) | 완료. 실제 에이전트로 시험 전 |
 | 평가 세트 (`evals/projects/`) | 카트폴 PPO, 2D 접촉 PPO, 진자 SAC | 완료 |
 | 측정 도구 `fta-prof` | 모든 CPU·GPU 병목을 몇 초 안에 측정하는 통합 도구 | 50개 기능 대부분 완료. CPU Linux·Top-down 등 마무리 중 |
@@ -75,7 +75,7 @@
 - 에이전트는 유능하고 믿을 만한 동료로 대합니다. 브리프에는 목표·맥락·완료 정의만 주고, 막는 것은 범위 낮추기와 기존 코드 고치기 습관 두 가지뿐입니다.
 
 ## 온톨로지를 에이전트에게 주는 방식
-RAG(정해진 파이프라인이 한 번 검색해 붙여 주는 방식)만 쓰지도, 에이전트가 grep 으로만 찾게 하지도 않습니다. 큰 회사들의 구조(Azure 에이전트 검색, Glean, Anthropic 맥락 검색, Cursor)처럼 **에이전트가 하이브리드 검색을 도구로 부르는** 구조입니다(근거: `docs/research/agentic-plus-vector-retrieval.md`).
+RAG(정해진 파이프라인이 한 번 검색해 붙여 주는 방식)만 쓰지도, 에이전트가 grep 으로만 찾게 하지도 않습니다. 큰 회사들의 구조(Azure 에이전트 검색, Glean, Anthropic 맥락 검색, Cursor)처럼 **에이전트가 검색을 도구로 부르는** 구조입니다(근거: `docs/research/agentic-plus-vector-retrieval.md`). 검색은 정확 조회 → 벡터(EmbeddingGemma 2) 순서이고, 문헌이 권하는 BM25 + 벡터 하이브리드는 우리 라벨 질의(`evals/onto_search`)로 재 보니 벡터 단독보다 낮아 BM25·하이브리드를 뺐습니다.
 1. 기법 대부분은 부품·골격·칸 메뉴에 미리 들어가 있어 검색할 필요가 없습니다.
 2. 남는 질문은 에이전트가 판단해 도구를 부릅니다. id 를 알면 정확 조회, 모르면 `tfa onto search`.
 3. 검색 결과는 짧은 조각과 출처뿐이고, 부족하면 에이전트가 근거를 더 열거나 질의를 바꿔 다시 찾습니다.
