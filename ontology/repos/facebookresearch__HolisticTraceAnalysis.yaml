@@ -11,7 +11,7 @@ techniques:
     new: true
     name: GPU 유휴 시간을 호스트 대기·커널 간 지연·기타로 분류
     category: diagnose
-    bottlenecks: [launch-overhead, host-sync, python-overhead]
+    bottlenecks: [gpu-idle, launch-overhead, host-sync, python-overhead]
     evidence:
       - path: hta/analyzers/breakdown_analysis.py
         symbol: BreakdownAnalysis._analyze_idle_time_for_stream

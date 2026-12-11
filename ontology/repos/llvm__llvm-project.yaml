@@ -1,0 +1,106 @@
+repo: llvm/llvm-project
+url: https://github.com/llvm/llvm-project
+commit: 8368520b5b593d7da8c08a5d73d66d7e53c3c576
+analyzed: 2026-12-12
+domains: [ml-compiler, compiler-dsl, gpu-kernels]
+relevance: partial
+summary: LLVM·MLIR 단일 저장소. ML 컴파일러(IREE·Triton·torch-mlir·XLA 일부)가 공유하는 MLIR 변환 중 GPU 커널 품질에 직결되는 것만 읽었다 — 공유메모리 XOR 스위즐, scf 루프 소프트웨어 파이프라이닝, cp.async 그룹 생성, 공유메모리 승격, vector.contract 의 외적형 FMA 하강.
+speed_claims: []
+techniques:
+  - id: xor-swizzle-smem
+    new: false
+    name: 공유메모리 인덱스 하위 비트를 행 인덱스 비트로 XOR(128B 라인·128bit 벡터 기준)해 뱅크 충돌 제거, 행이 128B 보다 짧으면 N행마다 바꿈
+    category: memory-layout
+    bottlenecks: [memory-bandwidth]
+    evidence:
+      - path: mlir/lib/Dialect/NVGPU/Transforms/OptimizeSharedMemory.cpp
+        symbol: permuteVectorOffset
+    excerpt: |
+      constexpr int64_t kSharedMemoryLineSizeBytes = 128;
+      constexpr int64_t kDefaultVectorSizeBits = 128;
+      /// `result = xor(floordiv(srcIdxVal,permuteEveryN),
+      ///               floordiv(tgtIdxVal,vectorSize))) + tgtIdxVal % vectorSize`
+      const int64_t permuteEveryN = std::max<int64_t>(1, kSharedMemoryLineSizeBytes /
+          ((memrefTy.getDimSize(tgtDim) * memrefTy.getElementTypeBitWidth()) / 8));
+      Value permutedVectorIdx = arith::XOrIOp::create(b, loc, indices[tgtDim], srcBits);
+    effect: null
+    pitfalls:
+      - 같은 공유메모리 버퍼의 모든 읽기·쓰기 인덱스를 함께 변환해야 함(getShmReadAndWriteOps) — 하나라도 빠지면 틀린 값
+      - 열 크기가 2의 거듭제곱이 아니면 적용 불가
+    training_use: 직접 짠 CUDA/Triton 커널의 2D 공유메모리 타일에 패딩 없이 충돌을 없애는 공식으로 그대로 쓴다
+  - id: modulo-scheduled-loop-pipelining
+    new: true
+    name: 루프 본문 연산에 단계(stage) 번호를 매겨 프롤로그·정상상태·에필로그로 재작성하는 범용 소프트웨어 파이프라이닝(scf.for)
+    category: async-pipelining
+    bottlenecks: [latency-bound, memory-bandwidth]
+    evidence:
+      - path: mlir/lib/Dialect/SCF/Transforms/LoopPipelining.cpp
+        symbol: LoopPipelinerInternal (verifySchedule, emitPrologue, createKernel, emitEpilogue)
+    excerpt: |
+      /// Compute unrolled cycles of each op (consumer) and verify that each op is
+      /// scheduled after its operands (producers) while adjusting for the distance
+      /// between producer and consumer.
+    effect: null
+    pitfalls:
+      - 스케줄(어떤 연산이 몇 단계)은 호출자가 줘야 함 — Triton·IREE 는 적재를 앞 단계, MMA 를 뒤 단계로
+      - 반복 수가 단계 수보다 적으면 에필로그 술어 처리 필요
+    training_use: 루프 기반 시뮬 커널에서 다음 스텝 데이터 적재를 현재 계산과 겹치도록 단계 배정
+  - id: multistage-async-copy-pipeline
+    new: false
+    name: 연속·정렬된 전역→공유 vector 전송을 nvgpu.device_async_copy(cp.async) 그룹으로 바꿔 비동기화(마스크 있는 0채움 처리)
+    category: async-pipelining
+    bottlenecks: [memory-bandwidth, register-pressure]
+    evidence:
+      - path: mlir/lib/Dialect/NVGPU/Transforms/CreateAsyncGroups.cpp
+        symbol: createAsyncGroups
+    excerpt: |
+      /// Return "true" if the given vector transfer op is contiguous and suitable
+      /// for replacement with an async copy.
+      /// ... A vector.mask with a passthru is not
+      /// supported, since the async copy zero-fills the elements that it does not read.
+    effect: null
+    pitfalls:
+      - 비연속·마스크된 쓰기는 변환 불가 — 레지스터 경유 복사로 남음
+    training_use: cp.async 는 레지스터를 거치지 않아 적재 중 레지스터 압력이 줄고 계산과 겹친다
+  - id: smem-promotion-subview
+    new: true
+    name: 타일링된 linalg 연산의 피연산자 부분 뷰를 빠른 메모리(공유메모리) 버퍼로 승격하고 복사 삽입
+    category: cache-blocking
+    bottlenecks: [memory-bandwidth, cache-miss]
+    evidence:
+      - path: mlir/lib/Dialect/Linalg/Transforms/Promotion.cpp
+        symbol: promoteSubViews / defaultAllocBufferCallBack
+    excerpt: |
+      /// Default allocation callback function. This allocates a promoted buffer when
+      /// no call back to do so is provided. The default is to allocate a
+      /// memref<..xi8> and return a view to get a memref type of shape
+      /// boundingSubViewSize.
+    effect: null
+    pitfalls:
+      - 동적 크기는 경계 상자(bounding) 크기로 할당 — 공유메모리 초과 위험
+    training_use: 타일 재사용이 있는 연산(GEMM·스텐실)은 타일을 공유메모리로 올려 반복 읽기를 그곳에서
+  - id: register-blocked-microkernel
+    new: false
+    name: vector.contract 를 K 방향으로 펼친 외적(outerproduct) 연쇄 → 벡터 FMA 로 하강(레지스터 누산 행렬)
+    category: simd-intrinsics
+    bottlenecks: [compute-bound, register-pressure]
+    evidence:
+      - path: mlir/lib/Dialect/Vector/Transforms/LowerVectorContract.cpp
+        symbol: ContractionOpToOuterProductOpLowering / UnrolledOuterProductGenerator
+    excerpt: |
+      ///    %c0 = vector.outerproduct %atRow0, %bRow0, %c
+      ///    ...
+      ///    %cK = vector.outerproduct %atRowK, %bRowK, %cK-1
+      Value fma = vector::FMAOp::create(rewriter, loc, x, y, acc);
+    effect: null
+    pitfalls:
+      - 하강 전략(OuterProduct/Dot/Matmul intrinsic)을 타깃에 맞게 골라야 함 — 잘못 고르면 셔플·추출이 폭증
+    training_use: CPU SIMD 마이크로커널의 표준 형태(A 열 × B 행 외적 누산)로 직접 intrinsics 작성 시 기준
+verification:
+  - kind: unit
+    path: mlir/test/Dialect/NVGPU/
+    desc: lit + FileCheck 로 변환 전후 IR 비교
+benchmark_method: []
+anti_patterns: []
+notes:
+  - 거대 저장소라 MLIR NVGPU·SCF·Linalg·Vector 변환 5개 파일만 읽었다(LLVM 백엔드 자동 벡터화기는 읽지 않음)

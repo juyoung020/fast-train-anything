@@ -1,0 +1,63 @@
+repo: OpenMDAO/OpenMDAO
+url: https://github.com/OpenMDAO/OpenMDAO
+commit: 3cd7292f29081a26a671665c567658deaf98a5ed
+analyzed: 2026-12-12
+domains: [math-optimization, aircraft-design, multiphysics]
+relevance: partial
+summary: NASA 다분야 설계 최적화(MDO) 프레임워크. 컴포넌트 그래프에서 해석적 편미분 + 통합 미분 방정식으로 총미분, 희소성 자동 탐지·그래프 색칠(양방향 포함), 관련성(relevance) 기반 불필요 계산 생략, JAX 컴포넌트 자동 jit·정적 속성 추출.
+speed_claims: []
+techniques:
+  - id: jacobian-coloring
+    new: true
+    name: 무작위 섭동 Jacobian 여러 장으로 희소성 자동 탐지 → 순방향·역방향·양방향(MNCO) 색칠, 개선 5 % 미만이면 색칠 끔
+    category: differentiation
+    bottlenecks: [algorithmic-complexity, wallclock-eval-cost]
+    evidence:
+      - path: openmdao/utils/coloring.py
+        symbol: "_DEF_COMP_SPARSITY_ARGS (num_full_jacs 3, tol 1e-25, perturb_size 1e-9, min_improve_pct 5)"
+      - path: openmdao/utils/coloring.py
+        symbol: "ColoringMeta._pct_improvement_good; bidirectional coloring (Minimum Nonzero Count Order)"
+    excerpt: |
+      'num_full_jacs': 3,      # number of full jacobians to generate before computing sparsity
+      'perturb_size': 1e-9,    # size of input/output perturbation during generation of sparsity
+      'min_improve_pct': 5.,   # don't use coloring unless at least 5% decrease in number of solves
+    effect: null
+    pitfalls:
+      - "희소성은 무작위 점 3개에서 추정한 것이라 우연한 0 을 구조적 0 으로 오인할 수 있다 — tol 스윕(orders) 옵션으로 완화."
+      - "이득이 작으면 색칠 오버헤드만 남으므로 최소 개선율 게이트를 둔다."
+    training_use: "환경·대리모델 Jacobian(시스템 식별, 미분 가능 시뮬)의 희소성을 자동 탐지해 순방향/역방향 패스 수를 색 수로 줄인다."
+  - id: relevance-pruning
+    new: true
+    name: 현재 미분 시드(설계변수→응답)와 무관한 시스템·변수를 그래프 도달성으로 판정해 선형 풀이에서 생략, 결과 캐시
+    category: differentiation
+    bottlenecks: [wallclock-eval-cost, algorithmic-complexity]
+    evidence:
+      - path: openmdao/utils/relevance.py
+        symbol: "get_relevance (relevance_cache key=(id(model), wrt, of)), Relevance.active / set_seeds"
+    effect: null
+    pitfalls:
+      - "OPENMDAO_NO_RELEVANCE 환경변수로 끌 수 있음(디버깅용)."
+    training_use: "다중 손실·다중 출력 모델에서 특정 출력의 기울기에 기여하지 않는 하위 계산을 그래프 분석으로 건너뛴다."
+  - id: static-args-recompile-guard
+    new: false
+    name: JAX 컴포넌트의 compute 소스를 분석해 self 정적 속성을 자동 추출, jit 정적 인자로 넘겨 재추적 제어
+    category: jit-compilation
+    bottlenecks: [recompilation, python-overhead]
+    evidence:
+      - path: openmdao/utils/jax_utils.py
+        symbol: "get_self_static_attrs / _get_self_statics_func / _static_ops = {'reshape'}"
+      - path: openmdao/components/jax_explicit_comp.py
+        symbol: JaxExplicitComponent
+    effect: null
+    pitfalls:
+      - "정적 속성이 바뀌면 재컴파일 — 정적 속성 튜플이 jit 캐시 키."
+      - "reshape 같은 연산은 정적 인자가 필요해 np 로 남겨야 한다(jnp 변환 제외)."
+    training_use: "환경 클래스 설정값을 자동으로 static 으로 분리해 jit 재컴파일 원인을 줄이는 패턴."
+verification:
+  - kind: unit
+    path: openmdao
+    desc: check_partials / check_totals 로 해석 편미분을 FD·복소수 스텝과 대조하는 대규모 테스트
+benchmark_method: []
+anti_patterns: []
+notes:
+  - "속도 수치 주장 없음. 1,424 경로 중 coloring.py(3,804줄)·relevance.py·jax_utils.py·total_jac.py 를 읽음."

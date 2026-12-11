@@ -67,7 +67,7 @@ techniques:
     new: true
     name: 비동기 디스패치로 파이썬 오버헤드 숨기기, 측정은 block_until_ready
     category: launch-sync
-    bottlenecks: [python-overhead, host-sync, measurement-error]
+    bottlenecks: [python-overhead, host-sync, measurement-error, gpu-idle]
     evidence:
       - path: docs/async_dispatch.rst
         symbol: "jax.Array future, block_until_ready"

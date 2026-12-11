@@ -1,0 +1,133 @@
+repo: OpenRLHF/OpenRLHF
+url: https://github.com/OpenRLHF/OpenRLHF
+commit: 83b31eca3a5cf17afb46263cb33d518f519cffb9
+analyzed: 2026-12-12
+domains: [rl-system, llm-finetuning, distributed-training]
+relevance: core
+summary: Ray + vLLM + DeepSpeed ZeRO-3 기반 RLHF/에이전트 RL 프레임워크. 학습과 생성을 같은 GPU 에 두는 하이브리드 엔진(DeepSpeed 상태·vLLM 슬립 교대), 롤아웃 큐·슬롯 토큰으로 지연을 묶은 비동기 파이프라인, 생성 중 일시정지→가중치 갱신→재개하는 부분 롤아웃, 링 어텐션 시퀀스 병렬을 제공한다.
+speed_claims:
+  - quote: "RLHF training spends 80% of the time on sample generation."
+    source: README.md
+    hardware: unknown
+    precision: unknown
+    scale: unknown
+    step_definition: "RLHF 1 반복 중 생성 단계 시간 비율"
+    value: 80
+    unit: "% of time"
+    normalized: null
+    caveats: ["측정 조건 미명시"]
+techniques:
+  - id: colocated-hybrid-engine-offload
+    new: true
+    name: 학습 엔진과 생성 엔진을 같은 GPU 에 두고 단계마다 한쪽 상태를 CPU 로 내려 교대
+    category: gpu-residency
+    bottlenecks: [memory-capacity, gpu-idle]
+    evidence:
+      - path: openrlhf/trainer/ray/ppo_actor.py
+        symbol: PolicyModelActor.offload_states / reload_states
+      - path: README.md
+        symbol: "--train.colocate_all --vllm.enable_sleep --ds.enable_sleep"
+    excerpt: |
+      # initial offload
+      if strategy.args.ds.enable_sleep:
+          offload_deepspeed_states(self.actor.model)
+      def reload_states(self):
+          reload_deepspeed_states(self.actor.model)
+    effect: null
+    pitfalls:
+      - 교대마다 torch.cuda.empty_cache 와 장벽이 필요 — 작은 모델에선 오프로드 왕복이 이득을 먹음
+    training_use: GPU 를 학습용·생성용으로 나누면 한쪽이 노는 시간이 생기므로 같은 GPU 에서 번갈아 쓴다
+  - id: async-rollout-off-policy
+    new: false
+    name: 생성 액터와 학습 액터를 Ray 큐로 분리하고 롤아웃 슬롯 토큰으로 최대 지연 제한
+    category: async-pipelining
+    bottlenecks: [gpu-idle, straggler]
+    evidence:
+      - path: openrlhf/trainer/ppo_trainer_async.py
+        symbol: GenerateSamplesActor.fit / TrainingActor.fit (rollout_slots, async_queue_size)
+    excerpt: |
+      global_step = self.rollout_slots.get(block=True)
+      ...
+      # Nothing enqueued => trainer will never "consume" this slot,
+      # so we must return the token here (prevents token leak / deadlock).
+      self.rollout_slots.put(global_step, block=True)
+    effect: null
+    pitfalls:
+      - 필터링으로 샘플이 0 개면 슬롯 토큰을 돌려줘야 교착 없음
+      - async_queue_size 가 정책 지연(오프폴리시 정도)의 상한
+    training_use: 생성과 학습을 동시에 돌려 생성 80% 구간 동안 학습 GPU 가 놀지 않게 한다
+  - id: generation-weight-sync-lock
+    new: true
+    name: 생성과 가중치 브로드캐스트가 같은 엔진에서 겹치지 않도록 비동기 뮤텍스
+    category: thread-sync-reduction
+    bottlenecks: [correctness-risk, lock-contention]
+    evidence:
+      - path: openrlhf/trainer/ppo_trainer_async.py
+        symbol: VLLMLock
+    excerpt: |
+      Ensures generation and weight broadcast do not overlap on the same vLLM engines,
+      so every sample in a batch is generated with consistent weights.
+      if not self._partial_rollout:
+          ray.get(self.vllm_lock.acquire.remote())
+    effect: null
+    pitfalls:
+      - 락은 배치 단위 하나만 — 부분 롤아웃 모드에선 락을 쓰지 않음
+    training_use: 배치 내 정책 일관성을 지키는 최소 동기화 지점만 둔다
+  - id: partial-rollout-pause-resume
+    new: true
+    name: 진행 중 생성을 KV 유지한 채 일시정지하고 가중치 갱신 후 재개(부분 롤아웃)
+    category: async-pipelining
+    bottlenecks: [tail-latency, gpu-idle, straggler]
+    evidence:
+      - path: openrlhf/trainer/ray/vllm_engine.py
+        symbol: pause_generation / resume_generation
+    excerpt: |
+      async def pause_generation(self):
+          await self.llm.pause_generation(mode="keep")
+      async def resume_generation(self):
+          await self.llm.resume_generation()
+    effect: null
+    pitfalls:
+      - 한 응답 안에 여러 정책 버전 토큰이 섞임 → 중요도 보정 필요
+    training_use: 아주 긴 응답(꼬리)을 기다리느라 가중치 갱신이 막히지 않게 한다
+  - id: prefix-cache-reset-on-weight-sync
+    new: true
+    name: 가중치 동기화 때 생성 엔진 접두사 캐시를 비우고 전송과 겹쳐 대기
+    category: kv-cache
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: openrlhf/trainer/ray/ppo_actor.py
+        symbol: broadcast_to_vllm
+    excerpt: |
+      for engine in self.vllm_engines:
+          cache_reset_refs.append(engine.reset_prefix_cache.remote())
+      torch.cuda.empty_cache()
+      self._weight_transfer.send_weights()
+      if cache_reset_refs:
+          ray.get(cache_reset_refs)
+    effect: null
+    pitfalls:
+      - 비우지 않으면 이전 정책 KV 로 생성 → 조용한 오프폴리시
+    training_use: 접두사 캐시로 GRPO 그룹 프롬프트를 재사용하면서도 정책 갱신 정합성 유지
+  - id: ring-attention-sequence-parallel
+    new: true
+    name: HF flash attention 을 링 어텐션으로 교체해 긴 시퀀스를 GPU 들에 나눠 처리
+    category: parallelism-model
+    bottlenecks: [activation-memory, memory-capacity]
+    evidence:
+      - path: openrlhf/models/ring_attn_utils.py
+        symbol: substitute_hf_flash_attn
+    excerpt: |
+      hf_flash_attn._flash_attention_forward = hf_adapter.create_ring_flash_attention_forward(group, heads_k_stride)[-1]
+      ALL_ATTENTION_FUNCTIONS["flash_attention_2"] = hf_adapter.flash_attention_forward
+    effect: null
+    pitfalls:
+      - ring_flash_attn 버전과 transformers 버전 시그니처 불일치를 패치로 메움
+    training_use: 긴 추론 응답 RL 에서 한 시퀀스 활성 메모리를 링 그룹 크기로 나눈다
+verification: []
+benchmark_method: []
+anti_patterns:
+  - desc: 동기식 RLHF 에서 생성(80%) 동안 학습 GPU 대기 — 비동기나 코로케이트로 숨겨야 함
+    evidence: README.md
+notes:
+  - DAPO 동적 필터링, REINFORCE++ 등 알고리즘 측면은 범위 밖으로 요약만

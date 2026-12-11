@@ -1,0 +1,110 @@
+repo: mlfoundations/open_lm
+url: https://github.com/mlfoundations/open_lm
+commit: 9bb92ef1689333534b7057942a20d18a46d1fa52
+analyzed: 2026-12-12
+domains: [llm-training, data-loading, dl-optimizer]
+relevance: partial
+summary: 연구용 최소 LM 학습 저장소(DCLM 등에 사용). Ray 로 미리 토큰화·셔플한 webdataset 샤드와 manifest 비복원 샘플링, FSDP(혼합정밀·하이브리드·backward prefetch·limit_all_gathers), z-loss, 학습 중 poly/EMA 가중치 평균 등 학습 레시피 요소가 모여 있다. 옵티마이저 자체 혁신은 없다.
+speed_claims: []
+techniques:
+  - id: offline-pretokenize-shuffle-shards
+    new: true
+    name: 토큰화·셔플·고정 길이 패킹을 학습 전에 Ray 로 끝내 tar 샤드로 저장, 학습 루프는 읽기만
+    category: preprocessing-reduction
+    bottlenecks: [preprocessing-cost, dataloader-stall, gpu-idle]
+    evidence:
+      - path: open_lm/datapreprocess/ray/tokenize_shuffle.py
+        symbol: BufferedShardWriter
+      - path: open_lm/utils/make_wds_manifest.py
+        symbol: main
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "샤드별 시퀀스 수를 manifest.jsonl 로 기록해 두면 학습 중 데이터셋 크기 계산을 위해 tar 를 훑지 않아도 됨"
+      - "버퍼가 buffer_size(1024) 차야 flush — 전역 셔플 품질은 Ray random_shuffle 과 버퍼 크기에 의존"
+    training_use: 텍스트·궤적 데이터를 학습할 때 토큰화·패킹을 GPU 학습 프로세스 밖에서 한 번만 해 데이터로더가 GPU 를 굶기지 않게.
+  - id: manifest-sampling-without-replacement
+    new: true
+    name: manifest 기반으로 샤드를 비복원 샘플링해 체크포인트 단위로 정확한 토큰 수 진행
+    category: data-pipeline
+    bottlenecks: [dataloader-stall, correctness-risk]
+    evidence:
+      - path: open_lm/data.py
+        symbol: get_wds_dataset
+      - path: README.md
+        symbol: Dataset manifest
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 재개 시 같은 데이터를 다시 보지 않도록 샤드 소비를 결정적으로 관리.
+  - id: z-loss-logit-regularization
+    new: true
+    name: logsumexp² 항(z-loss, 1e-4)으로 출력 로짓 크기 억제
+    category: low-precision-training
+    bottlenecks: [numerical-drift]
+    evidence:
+      - path: open_lm/losses.py
+        symbol: CrossEntropyLossWithZLoss.forward
+    excerpt: |
+      return super().forward(input, target) + self.eps * torch.square(torch.logsumexp(input, dim=-1)).mean()
+    effect: null
+    pitfalls: []
+    training_use: bf16 학습에서 소프트맥스 로짓 폭주·손실 스파이크를 줄여 높은 lr 을 허용.
+  - id: online-weight-averaging
+    new: true
+    name: 학습 중 poly(1/t 계열)·EMA 가중치 평균을 별도 state_dict 로 유지
+    category: optimizer-design
+    bottlenecks: [wallclock-eval-cost, sample-efficiency]
+    evidence:
+      - path: open_lm/utils/averaging_utils.py
+        symbol: Averager.update
+    excerpt: |
+      # poly: av.add_(model_sd[k] - av, alpha=(eta + 1) / (eta + t))
+      av_sd[av_sd_k].mul_(self.gamma).add_(model_sd[k], alpha=1 - self.gamma)
+    effect: null
+    pitfalls:
+      - "평균 모델 메모리 추가(파라미터 1벌씩)"
+    training_use: lr 감쇠 없이도 평균 가중치로 좋은 체크포인트를 얻는다 — Schedule-Free 의 외부 평균판.
+  - id: ddp-no-sync-grad-accumulation
+    new: false
+    name: 기울기 누적 중 마지막 마이크로배치 외엔 FSDP no_sync
+    category: communication-overlap
+    bottlenecks: [communication]
+    evidence:
+      - path: open_lm/train.py
+        symbol: train_one_epoch
+    excerpt: |
+      if isinstance(model, FSDP) and ii != args.accum_freq - 1:
+          maybe_no_sync = model.no_sync
+    effect: null
+    pitfalls:
+      - "FSDP no_sync 는 샤딩되지 않은 기울기를 보관해 메모리가 늘어남"
+    training_use: 누적 단계마다 reduce-scatter 하지 않는다.
+  - id: fsdp-prefetch-limit-allgathers
+    new: true
+    name: FSDP backward_prefetch=BACKWARD_PRE + limit_all_gathers + bf16 MixedPrecision + HYBRID_SHARD
+    category: communication-overlap
+    bottlenecks: [communication, memory-capacity]
+    evidence:
+      - path: open_lm/main.py
+        symbol: main
+    excerpt: |
+      if args.fsdp_backward_prefetch: fsdp_kwargs["backward_prefetch"] = BackwardPrefetch.BACKWARD_PRE
+      model = FSDP(model, auto_wrap_policy=transformer_auto_wrapper_policy, mixed_precision=mp_policy,
+                   limit_all_gathers=args.fsdp_limit_all_gathers, **fsdp_kwargs)
+    effect: null
+    pitfalls:
+      - "모든 워커에서 같은 시드로 초기화해야 reset_parameters 결과가 같다(코드 주석)"
+      - "meta 장치 생성(experimental_meta_device)으로 큰 모델 초기화 메모리 회피"
+    training_use: 다음 층 all-gather 를 역전파 계산과 겹치되, 동시 all-gather 수를 제한해 메모리 폭주 방지.
+verification:
+  - kind: unit
+    path: tests
+    desc: 데이터 로딩·학습 단계 테스트
+benchmark_method:
+  - "train.py 가 data_time·forward·backward·batch_time 을 따로 AverageMeter 로 기록 — 데이터 대기와 계산 분리"
+anti_patterns:
+  - desc: "마스터 랭크가 매 스텝 global_loss_tensor.item() 으로 손실을 미터에 넣음 — 로깅 주기와 무관한 매 스텝 호스트 동기화(GPU 큐 비움). time.time() 기반 forward/backward 시간도 동기화 없이 재면 비동기 실행 때문에 부정확"
+    evidence: open_lm/train.py
+notes:
+  - "추정: 매 스텝 .item() 은 대형 모델에선 무시 가능하나 작은 모델·빠른 스텝에선 GPU 유휴를 만든다"

@@ -1,0 +1,103 @@
+repo: idaholab/raven
+url: https://github.com/idaholab/raven
+commit: 804e722fac09b51c475a70884aad38560f40675f
+analyzed: 2026-12-12
+domains: [surrogate-uq, black-box-optimization, hpc-scheduling, reduced-order-model]
+relevance: partial
+summary: INL 의 불확실성 정량화·최적화 프레임워크. 외부 코드(시뮬)를 블랙박스로 돌리는 JobHandler(스레드/Ray/Dask), SPSA·유한차분 경사 하강, 적응형 스텝, 베이지안 최적화, 적응형 샘플러와 ROM 을 갖춘다. 눈여겨볼 점은 바쁜 대기 폴링 락 경합을 작업별 Event 로 없앤 수정과 차원 무관 1회 섭동 SPSA.
+speed_claims: []
+techniques:
+  - id: per-job-event-instead-of-polling
+    new: true
+    name: N 개 대기 스레드가 큐 락을 잡고 완료 여부를 폴링하던 것을 작업별 threading.Event.wait() 로 바꿔 락 획득 자체를 없앰
+    category: thread-sync-reduction
+    bottlenecks: [lock-contention, thread-oversubscription]
+    evidence:
+      - path: ravenframework/JobHandler.py
+        symbol: JobHandler.__jobEvents
+    excerpt: |
+      #   each call isThisJobFinished() in a busy-wait loop.  Every call
+      #   acquires __queueLock, and when N is large (e.g. 100) the resulting
+      #   lock contention can starve the single polling thread in startLoop(),
+      #   preventing it from running cleanJobQueue().  Jobs then never
+      #   transition from __running to __finished, causing a permanent hang.
+      #   Each job gets a threading.Event created in reAddJob().  Waiting
+      #   threads call event.wait() instead of polling isThisJobFinished(),
+    effect: {claim: "N≈100 스레드에서 영구 정지(hang) 제거", source: ravenframework/JobHandler.py, conditions: "EnsembleModel parallelStrategy 2"}
+    pitfalls:
+      - "Event 는 pickle 불가 — __getstate__ 에서 제외"
+      - "getFinished·terminateAll 에서 Event 정리 필요"
+    training_use: 평가 워커 수십 개가 공유 큐 락을 폴링하면 스케줄러 스레드가 굶는다 — 완료 신호를 Event/condition 으로 바꿔 대기 경로의 락을 없앤다.
+  - id: bounded-pending-queue
+    new: true
+    name: maxQueueSize 로 대기 큐를 제한하되 batchSize 보다 약간 많이 쌓아 워커가 굶지 않게
+    category: scheduling-batching
+    bottlenecks: [load-imbalance, memory-capacity]
+    evidence:
+      - path: ravenframework/JobHandler.py
+        symbol: JobHandler.maxQueueSize
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 비동기 평가 큐는 상한을 두되 워커 수보다 조금 크게 잡아 유휴를 막는다.
+  - id: spsa-single-perturbation-gradient
+    new: true
+    name: 차원과 무관하게 초구 위 무작위 방향 1개로 경사를 추정(평가 2회)
+    category: gradient-free
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: ravenframework/Optimizers/gradients/SPSA.py
+        symbol: SPSA.chooseEvaluationPoints
+    excerpt: |
+      perturb = np.atleast_1d(randomUtils.randPointsOnHypersphere(self.N))
+    effect: null
+    pitfalls: ["잡음이 크므로 적응형 스텝·지속성 수렴 판정과 함께 써야 함"]
+    training_use: 평가가 비싼 고차원 하이퍼파라미터·보상 계수 튜닝에서 유한차분(2N 회) 대신 2 회 평가로 방향을 얻는다.
+  - id: gradient-history-step-adapt
+    new: true
+    name: 연속 경사 방향이 같으면 스텝 ×1.25, 뒤집히면 ÷1.15
+    category: convergence-control
+    bottlenecks: [iteration-count]
+    evidence:
+      - path: ravenframework/Optimizers/stepManipulators/GradientHistory.py
+        symbol: GradientHistory._growth / _shrink
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 잡음 섞인 경사 최적화의 학습률을 방향 일관성으로 자동 조절.
+  - id: layered-termination-criteria
+    new: true
+    name: 경사·목적·스텝 크기 수렴 + persistence(연속 충족 횟수) + 같은 점에 겹친 궤적 종료
+    category: convergence-control
+    bottlenecks: [iteration-count, wallclock-eval-cost]
+    evidence:
+      - path: ravenframework/Optimizers/GradientDescent.py
+        symbol: GradientDescent._requiredPersistence / _terminateFollowers
+    excerpt: null
+    effect: null
+    pitfalls: ["persistence 없이 한 번 충족으로 끝내면 잡음 때문에 거짓 수렴"]
+    training_use: 여러 시작점 병렬 탐색에서 다른 궤적을 따라가는 중복 궤적을 끊어 평가를 아낀다.
+  - id: optional-ray-remote-decorator
+    new: true
+    name: ray 가 있으면 remote 함수로, 없으면 직접 호출로 떨어지는 병렬화 데코레이터
+    category: cpu-parallel
+    bottlenecks: [developer-time]
+    evidence:
+      - path: ravenframework/Decorators/Parallelization.py
+        symbol: Parallel.__call__
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 같은 평가 함수를 로컬 디버그와 클러스터 분산에서 코드 변경 없이 쓴다.
+verification:
+  - kind: other
+    path: rook/Tester.py
+    desc: 골드 출력과 CSV(OrderedCSVDiffer)·XML(XMLDiff) 비교 회귀 테스트
+benchmark_method: []
+anti_patterns:
+  - desc: "베이지안 최적화가 배치 크기를 1 로 강제(병렬 EI 미구현 FIXME) — 병렬 자원 유휴"
+    evidence: ravenframework/Optimizers/BayesianOptimizer.py
+  - desc: "(수정 전) 대기 스레드 바쁜 폴링이 큐 락을 잡아 폴링 스레드를 굶겨 영구 정지"
+    evidence: ravenframework/JobHandler.py
+notes:
+  - "적응형 샘플러(AdaptiveSparseGrid, AdaptiveSobol, LimitSurfaceSearch)와 ROM(GaussPolynomialRom, HDMR, ARMA) 은 시뮬 호출 수 줄이기 재료"

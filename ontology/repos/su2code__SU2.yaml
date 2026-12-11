@@ -1,0 +1,202 @@
+repo: su2code/SU2
+url: https://github.com/su2code/SU2
+commit: 2360b8c70b3f22f1a9180f700acd1a9f03e7ecbf
+analyzed: 2026-12-12
+domains: [cfd, multiphysics, pde, gpu-kernels, linear-algebra-lib]
+relevance: core
+summary: 다물리 CFD·설계 최적화 C++ 스위트(이산 adjoint, CoDiPack AD). MPI+OpenMP 하이브리드에서 간선 색칠(실패 시 reducer 전략)로 원자연산·락 없이 플럭스 누적, 휴대형 SIMD 타입, 혼합 정밀도 선형 풀이, Krylov 부분공간 재활용(FGCRODR), 그리고 블록 희소 행렬 GPU 커널(행 배치 SpMV, 색칠 ILU 스윕, 레벨 스케줄 삼각풀이, int8 양자화 SpMV, CUDA Graph 갱신)을 갖춘다.
+speed_claims: []
+techniques:
+  - id: coloring-race-free-scatter
+    new: true
+    name: 간선을 그룹 단위로 색칠해 같은 색 안에서는 원자연산 없이 스레드 병렬 누적, 색칠 효율이 낮으면 간선 루프+점 루프 reducer 전략으로 전환
+    category: thread-sync-reduction
+    bottlenecks: [lock-contention, load-imbalance]
+    evidence:
+      - path: Common/include/toolboxes/graph_toolbox.hpp
+        symbol: colorSparsePattern (groupSize, balanceColors, MaxColors=255, MaxMB=128)
+      - path: SU2_CFD/include/solvers/CFVMFlowSolverBase.inl
+        symbol: HybridParallelInitialization (ReducerStrategy = parallelEff < COLORING_EFF_THRESH)
+      - path: SU2_CFD/include/solvers/CFVMFlowSolverBase.inl
+        symbol: SumEdgeFluxes
+    excerpt: |
+      /*--- Get the edge coloring. If the expected parallel efficiency becomes too low setup the
+       *    reducer strategy. Where one loop is performed over edges followed by a point loop to
+       *    sum the fluxes for each cell and set the diagonal of the system matrix. ---*/
+      ReducerStrategy = parallelEff < COLORING_EFF_THRESH;
+      if (ReducerStrategy && (coloring.getOuterSize() > 1)) geometry.SetNaturalEdgeColoring();
+    effect: null
+    pitfalls:
+      - 색 균형(balanceColors)은 지역성을 나쁘게 해 기본값 false
+      - 이산 adjoint에서는 reducer가 비싸 색칠을 선호하고 그룹 크기를 줄여 효율을 확보(GetEdgeColoringRelaxDiscAdj)
+      - reducer 쓸 때는 색 루프 오버헤드를 없애려 자연 색칠(색 1개)로 강제
+    training_use: 입자·접촉·메시 기반 환경에서 공유 노드로 흩뿌리는(scatter) 누적을 atomic/락 대신 색칠 병렬 또는 간선 저장 후 점 단위 합산으로 바꿔 경합을 없앤다
+  - id: atomic-compare-minmax
+    new: true
+    name: 최솟값·최댓값 리덕션은 omp atomic compare(지원 시), 아니면 critical로 대체
+    category: thread-sync-reduction
+    bottlenecks: [lock-contention]
+    evidence:
+      - path: Common/include/parallelization/omp_structure.hpp
+        symbol: atomicMax / atomicMin / atomicAdd
+    excerpt: |
+      template <class T, su2enable_if<std::is_arithmetic<T>::value> = 0>
+      inline void atomicMax(const T& local, T& shared) {
+      #pragma omp atomic compare
+        shared = shared < local ? local : shared; }
+    effect: null
+    pitfalls:
+      - nvcc 호스트 패스가 atomic compare 절을 떨어뜨려 CUDA 컴파일 단위에서는 critical 폴백
+      - AD 타입(비산술형)은 critical로만 가능
+    training_use: 스레드별 국소값을 계산한 뒤 공유 변수 갱신은 한 번만 atomic compare로 하면 critical 구간 경합이 준다
+  - id: chunked-static-schedule
+    new: true
+    name: 작업량·스레드 수·최대 청크로 static 청크 크기를 계산, 병렬 복사·설정은 청크 2048 static
+    category: cpu-parallel
+    bottlenecks: [load-imbalance, thread-oversubscription]
+    evidence:
+      - path: Common/include/parallelization/omp_structure.hpp
+        symbol: computeStaticChunkSize / parallelCopy / parallelSet
+    effect: null
+    pitfalls: []
+    training_use: CPU 벡터 환경 루프에서 청크를 스레드당 균등하게 맞추면 스케줄 오버헤드와 꼬리 불균형이 준다
+  - id: portable-simd-array
+    new: true
+    name: 정렬된 고정 길이 Array<Scalar,N> 표현식 템플릿으로 컴파일러 자동 벡터화, 역방향 AD에선 길이 1
+    category: simd-intrinsics
+    bottlenecks: [instruction-throughput]
+    evidence:
+      - path: Common/include/parallelization/vectorization.hpp
+        symbol: Array / preferredLen
+    excerpt: |
+      #ifdef CODI_REVERSE_TYPE
+        /*--- Use a SIMD size of 1 for reverse AD, larger sizes increase
+         * the pre-accumulation time with no performance benefit. ---*/
+        return 1;
+      #else
+        return PREFERRED_SIZE / sizeof(passivedouble);
+    effect: null
+    pitfalls:
+      - 역방향 AD에서 SIMD 폭을 키우면 사전 누적(pre-accumulation) 시간이 늘어 이득 없음
+    training_use: CPU 환경 스텝을 여러 개체 묶음 SIMD 타입으로 쓰면 같은 코드로 스칼라·벡터 빌드를 오갈 수 있다
+  - id: mixed-precision-refinement
+    new: false
+    name: 선형 시스템 행렬·전처리를 su2mixedfloat(float)로, 외부 해는 double로(USE_MIXED_PRECISION)
+    category: precision
+    bottlenecks: [memory-bandwidth, fp64-throughput]
+    evidence:
+      - path: Common/include/code_config.hpp
+        symbol: "using su2mixedfloat = float (USE_MIXED_PRECISION)"
+      - path: Common/include/linear_algebra/CSysSolve.hpp
+        symbol: LinSysSol_tmp.PassiveCopy
+    effect: null
+    pitfalls:
+      - AD 빌드에서는 완전 단정밀도 금지(USE_SINGLE_PRECISION 해제)
+    training_use: 암시적 스텝의 선형 풀이는 행렬을 FP32로 두고 비선형 잔차는 FP64로 계산해 대역폭을 반으로 줄인다
+  - id: krylov-subspace-recycling
+    new: true
+    name: FGCRODR로 재시작 사이 조화 Ritz 벡터 부분공간을 재활용(deflation)
+    category: warm-start-continuation
+    bottlenecks: [iteration-count]
+    evidence:
+      - path: Common/src/linear_algebra/CSysSolve.cpp
+        symbol: FGCRODR_LinSolverImpl (GetLinear_Solver_Restart_Deflation)
+    effect: null
+    pitfalls:
+      - FGMRES와 V·Z 작업공간을 공유하므로 FGMRES 호출 시 deflation을 리셋해야 한다(코드 주석)
+      - 부분공간 크기 > 200이면 오류
+    training_use: 연속 스텝·뉴턴 반복에서 비슷한 선형계를 반복해 풀면 이전 풀이의 부분공간을 재사용해 반복 수를 줄인다
+  - id: batched-rows-per-block-spmv
+    new: true
+    name: 작은 블록(nVar 4~6) 희소 행렬 GPU 커널에서 블록당 여러 행을 묶어(~128 스레드) 워프 빈칸·낮은 점유율 제거
+    category: registers-occupancy
+    bottlenecks: [low-occupancy, uncoalesced-access]
+    evidence:
+      - path: Common/src/linear_algebra/CSysMatrixGPU.cu
+        symbol: BlockLDU_SpMV_kernel / ApplyJacobiPreconditionerKernel
+    excerpt: |
+      nVar is typically ~4-6, so one-row-per-block leaves most of a warp's lanes permanently idle
+      and caps occupancy at a few resident (mostly-empty) warps per SM, well before DRAM bandwidth is the limit.
+      constexpr unsigned long targetThreadsPerBlock = 128;
+      const auto rowsPerBlock = std::max<unsigned long>(1, targetThreadsPerBlock / nVar);
+    effect: null
+    pitfalls:
+      - 스레드→(행, 변수) 매핑이 nVar 간격이라 완전 stride-1은 아님(부분 coalescing) — 공유메모리 없이 얻는 절충
+    training_use: 개체당 상태가 작은 GPU 환경 커널은 개체 하나당 블록이 아니라 블록 하나에 여러 개체를 채워 점유율을 올린다
+  - id: colored-iterative-ilu-level-trsv
+    new: true
+    name: ILU 분해는 의존 그래프 색칠 + 여러 번 스윕(반복 수렴), 삼각 풀이는 레벨 스케줄(1회 정확)로 GPU 병렬화
+    category: linear-algebra
+    bottlenecks: [algorithmic-complexity, launch-overhead]
+    evidence:
+      - path: Common/src/linear_algebra/CSysMatrixGPU.cu
+        symbol: IluFactorColorKernel / IluForwardKernel / IluBackwardKernel
+    excerpt: |
+      colors are true independent sets of the ILU dependency graph ..., so a color's rows can be
+      processed with zero races in one kernel launch, but ... several sweeps are needed to converge.
+      The triangular solves are scheduled by level instead ... one pass over the levels, in order, is exact.
+    effect: null
+    pitfalls:
+      - 색칠 스윕은 근사라 스윕 수(ilu_gpu_sweeps)를 정해야 정확한 고정점에 수렴
+    training_use: 순차 의존이 있는 GPU 계산(가우스-자이델, 접촉 반복)을 색칠 독립집합 스윕으로 바꾸면 launch 수가 레벨 수보다 훨씬 적어진다
+  - id: cuda-graph-capture
+    new: false
+    name: 고정된 커널 시퀀스(ILU 스윕×색)를 스트림 캡처, 재호출 시 cudaGraphExecUpdate로 인자만 갱신
+    category: launch-sync
+    bottlenecks: [launch-overhead]
+    evidence:
+      - path: Common/src/linear_algebra/CSysMatrixGPU.cu
+        symbol: InstantiateOrUpdateGraph / cudaStreamBeginCapture(aux_stream)
+    excerpt: |
+      cudaGraphInstantiate ... allocates and builds the executable graph, at a cost that grows with the node count
+      ..., so doing it on every call would cost more than simply launching the kernels ...
+      cudaGraphExecUpdate keeps the executable graph and only rewrites the kernel arguments that changed
+      if (cudaGraphExecUpdate(exec, graph, &info) == cudaSuccess) return;
+    effect: null
+    pitfalls:
+      - 매 호출 재인스턴스화는 그냥 launch보다 비싸다 — 토폴로지가 같으면 Update만
+    training_use: 버퍼 포인터가 바뀌는 학습 스텝도 그래프를 버리지 말고 cudaGraphExecUpdate로 인자만 갈아 끼운다
+  - id: int8-block-quantized-spmv
+    new: true
+    name: 블록 행렬 행마다 스케일(uint8)+int8 값으로 양자화해 SpMV 대역폭 절감, CPU와 같은 인코딩 함수 공유
+    category: quantization
+    bottlenecks: [memory-bandwidth]
+    evidence:
+      - path: Common/src/linear_algebra/CSysMatrixGPU.cu
+        symbol: QuantizeDiagonalBlocksKernel / QuantizedBlockLDU_SpMV_kernel (EncodeQuantRow)
+    excerpt: |
+      partial += static_cast<int8_t>(packed) * xk[jVar];
+      partial += static_cast<int8_t>(packed >> 8) * xk[jVar + 1];
+    effect: null
+    pitfalls:
+      - 양자화 행렬은 전처리·근사 연산자 용도(정확도 손실) — 추정
+    training_use: 근사로 충분한 전처리기·대리 연산자는 int8+행 스케일로 저장해 메모리 대역폭 병목을 줄인다
+  - id: gpu-capability-type-gate
+    new: true
+    name: 활성 AD 타입은 GPU 커널에 못 가게 컴파일 타입 특성으로 막고(su2_gpu_capable_v) 호스트 경로 유지
+    category: gpu-residency
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: Common/include/code_config.hpp
+        symbol: SU2_ENABLE_CUDA_KERNELS (HAVE_CUDA && !CODI_FORWARD_TYPE)
+    effect: null
+    pitfalls: []
+    training_use: 같은 소스에서 미분/비미분 빌드를 낼 때 GPU 커널 진입 가능 타입을 컴파일 시점에 제한한다
+verification:
+  - kind: golden-trajectory
+    path: TestCases/TestCase.py
+    desc: 케이스별 마지막 반복 잔차·계수 test_vals를 허용오차 tol(아키텍처별 aarch64 값 별도)로 비교, serial/parallel/hybrid/AD 회귀 스크립트
+  - kind: mms
+    path: Common/include/toolboxes/MMS/CVerificationSolution.hpp
+    desc: 제조해(MMS) 해석해로 이산화 오차 검증(TGV, Ringleb, 비점성 와류 등)
+  - kind: other
+    path: TestCases/vandv.py
+    desc: 검증·확인(V&V) 케이스 실행
+benchmark_method:
+  - Tracy 존(SU2_ZONE_SCOPED) 계측, GPU 함수는 존이 커널 시간을 재도록 cudaStreamSynchronize 호출
+anti_patterns:
+  - desc: 프로파일 존이 커널 시간을 재게 하려고 GPU 함수마다 cudaStreamSynchronize를 넣으면 호스트-장치 겹침이 사라진다(계측과 운영 경로를 분리해야 함, 추정)
+    evidence: Common/src/linear_algebra/CSysMatrixGPU.cu
+notes:
+  - 저장소에 공개 속도 수치는 없음
+  - OpenMP 프라그마를 SU2_OMP 매크로로 감싸 끄기·OpDiLib(AD용 OpenMP) 치환 가능

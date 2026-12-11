@@ -1,0 +1,54 @@
+repo: bold-lab-ai/JaxMARL
+url: https://github.com/bold-lab-ai/JaxMARL
+commit: 3f4f3d3fc5de08cf179b6dae7db68d40abe85b5f
+analyzed: 2026-12-12
+domains: [rl-env, rl-algorithm, gpu-simulation]
+relevance: partial
+summary: 다중 에이전트 RL 환경(MPE·SMAX·Overcooked·Hanabi·MABrax 등)과 IPPO/MAPPO/QMIX 기준선을 JAX 로 구현(구 FLAIROx/JaxMARL). MPE 물리는 에이전트·개체 축 이중 vmap 으로 n×n 충돌력을 계산하고 select 로 마스크, 적분은 개체 vmap 으로 한다.
+speed_claims: []
+techniques:
+  - id: pairwise-vmap-masked-forces
+    new: true
+    name: 개체 쌍 n×n 충돌력을 이중 vmap 으로 계산하고 idx_b<=idx_a·비충돌 쌍은 select 로 0
+    category: contact-collision
+    bottlenecks: [branch-divergence, algorithmic-complexity]
+    evidence:
+      - path: jaxmarl/environments/mpe/simple.py
+        symbol: SimpleMPE._apply_environment_force (__env_force_outer/__env_force_inner), _get_collision_force
+    excerpt: |
+      skip = idx_b <= idx_a
+      collision_force = self._get_collision_force(idx_a, idx_b, state)
+      xx = jax.lax.select(skip, l_a, collision_force)
+      penetration = jnp.logaddexp(0, -(dist - dist_min) / k) * k   # 부드러운 침투
+    effect: null
+    pitfalls:
+      - 대칭 쌍의 절반을 계산 후 버림 — n 이 크면 상삼각 인덱스 목록으로 계산량 절반(추정)
+      - select 는 양쪽을 모두 계산하므로 dist=0(같은 개체) 에서 0 나눗셈 NaN 이 생기면 기울기가 오염될 수 있음
+    training_use: 개체 수가 작은(수십) 다중 에이전트 환경은 O(n²) 전쌍 vmap + 마스크가 가장 단순하고 빠른 GPU 구현
+  - id: fixed-step-integration
+    new: false
+    name: 감쇠·질량·최대속도 클램프를 포함한 고정 dt 반암시 오일러 적분을 개체 vmap 으로
+    category: integrator-solver
+    bottlenecks: [branch-divergence]
+    evidence:
+      - path: jaxmarl/environments/mpe/simple.py
+        symbol: SimpleMPE._integrate_state
+    excerpt: |
+      p_pos += p_vel * self.dt
+      p_vel = p_vel * (1 - self.damping)
+      p_vel += (p_force / mass) * self.dt * moveable
+      p_vel = jax.lax.select((speed > max_speed) & (max_speed >= 0), over_max, p_vel)
+    effect: null
+    pitfalls:
+      - over_max 계산이 speed=0 에서 0/0 — 선택되지 않아도 계산됨
+    training_use: 간단한 질점 물리는 고정 dt + select 클램프로 모든 env 가 같은 명령 흐름
+verification:
+  - kind: unit
+    path: tests/
+    desc: 원본 MPE(PettingZoo) 와 전이 대조 테스트 포함
+benchmark_method: []
+anti_patterns:
+  - desc: 코드 주석에 'get collision forces ... BUG' 표기가 남아 있음 — 원본과 차이 가능성
+    evidence: jaxmarl/environments/mpe/simple.py
+notes:
+  - "README 표에는 처리량 수치가 없고 논문(JaxMARL)에 속도 비교가 있음."

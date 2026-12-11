@@ -1,0 +1,101 @@
+repo: nasa/progpy
+url: https://github.com/nasa/progpy
+commit: 69d625fff76f554f83b43f4f3cc55d6b59eb0f0f
+analyzed: 2026-12-12
+domains: [battery, surrogate-uq, system-identification, ode-dae]
+relevance: partial
+summary: NASA 예지(잔여수명) 파이썬 프레임워크. 물리 모델(배터리·펌프 등)을 이벤트 임계까지 시뮬하고 칼만·입자 필터 상태추정, 몬테카를로·무향 변환 예측, DMD·LSTM·PCE 데이터 대리모델 제공.
+speed_claims: []
+techniques:
+  - id: lazy-postprocessing-results
+    new: true
+    name: 출력·이벤트 상태를 시뮬 중 계산하지 않고 상태만 저장, 접근할 때 계산·캐시(LazySimResult)
+    category: postprocessing-reduction
+    bottlenecks: [postprocessing-cost, python-overhead]
+    evidence:
+      - path: src/progpy/sim_result.py
+        symbol: "LazySimResult (fcn: x -> z, is_cached, clear)"
+      - path: src/progpy/predictors/monte_carlo.py
+        symbol: "outputs = LazySimResult(fcn=self.model.output, _copy=False)"
+    excerpt: |
+      inputs = SimResult(_copy=False)
+      states = SimResult(_copy=False)
+      outputs = LazySimResult(fcn=self.model.output, _copy=False)
+      event_states = LazySimResult(fcn=es_eqn, _copy=False)
+    effect: null
+    pitfalls:
+      - "나중에 접근 시 계산되므로 상태가 바뀌면 clear 로 캐시를 지워야 한다."
+    training_use: "롤아웃 중 로그·지표용 관측 변환은 버퍼에 원시 상태만 쌓고 로그 시점에 계산(또는 아예 계산 안 함)."
+  - id: save-frequency-decimation
+    new: true
+    name: 저장 주기(save_freq)·저장 시점(save_pts)만 기록, 적분 dt 와 분리
+    category: postprocessing-reduction
+    bottlenecks: [postprocessing-cost, memory-capacity]
+    evidence:
+      - path: src/progpy/prognostics_model.py
+        symbol: "simulate_to_threshold (next_save, save_pts, save_pt_index)"
+    effect: null
+    pitfalls:
+      - "save_pt 과 save_freq 가 겹칠 때 이중 저장 방지 처리(코드 주석)."
+    training_use: "궤적 기록은 시뮬 dt 가 아닌 학습에 필요한 주기로만 — 메모리·직렬화 비용 감소."
+  - id: no-copy-result-containers
+    new: true
+    name: 결과 컨테이너에 _copy=False 로 복사 없이 extend
+    category: memory-layout
+    bottlenecks: [memory-roundtrip]
+    evidence:
+      - path: src/progpy/predictors/monte_carlo.py
+        symbol: "outputs.extend(z, _copy=False)"
+    effect: null
+    pitfalls: []
+    training_use: "롤아웃 버퍼 누적 시 방어적 복사 제거."
+  - id: dict-api-over-array
+    new: true
+    name: dict 처럼 키로 접근하지만 numpy 배열이 원본인 상태 컨테이너 — 잡음·갱신은 .matrix 로 벡터 연산
+    category: memory-layout
+    bottlenecks: [python-overhead]
+    evidence:
+      - path: src/progpy/utils/containers.py
+        symbol: DictLikeMatrixWrapper
+      - path: src/progpy/prognostics_model.py
+        symbol: "apply_process_noise (x.matrix += dt * np.random.normal(...))"
+    effect: null
+    pitfalls:
+      - "모델 next_state 가 dict 를 반환하면 매 스텝 래핑 비용 — 코드가 첫 호출로 검사해 감싸는 함수를 만든다."
+    training_use: "가독성용 이름 접근과 배치 연산용 배열을 같은 메모리로."
+  - id: vmap-batching
+    new: false
+    name: is_vectorized 모델은 여러 샘플을 열로 묶어 한 번에 next_state
+    category: vectorization
+    bottlenecks: [python-overhead]
+    evidence:
+      - path: src/progpy/prognostics_model.py
+        symbol: "is_vectorized"
+      - path: src/progpy/predictors/monte_carlo.py
+        symbol: "# Non-vectorized prediction (샘플마다 while 루프)"
+    effect: null
+    pitfalls:
+      - "MonteCarlo 예측기 기본 경로는 샘플별 파이썬 루프(비벡터화) — 대량 샘플에서 병목(추정)."
+    training_use: "MC 롤아웃은 샘플 축 벡터화 모델로."
+  - id: dmd-linear-surrogate
+    new: true
+    name: 시뮬 데이터에서 DMD 행렬(x' ≈ A[x;u]) 을 의사역행렬로 적합해 선형 대리모델로 대체
+    category: model-reduction
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: src/progpy/data_models/dmd.py
+        symbol: "from_data (dmd_matrix = np.dot(xprime_mat, np.linalg.pinv(x_mat))), from_model"
+    effect: null
+    pitfalls:
+      - "비선형 이벤트 근처에서 정확도 저하 가능(추정)."
+    training_use: "비싼 물리 모델을 선형 대리모델로 바꿔 대량 MC·RL 롤아웃."
+verification:
+  - kind: unit
+    path: tests
+    desc: 모델·예측기·상태추정기·데이터 모델 단위 테스트(저장소 tests/)
+benchmark_method: []
+anti_patterns:
+  - desc: "몬테카를로 예측의 기본 경로가 샘플마다 파이썬 while 루프와 deepcopy(params)."
+    evidence: src/progpy/predictors/monte_carlo.py
+notes:
+  - "속도 수치 주장 없음."

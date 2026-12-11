@@ -1,0 +1,82 @@
+repo: flight-test-engineering/PSim-RCAM
+url: https://github.com/flight-test-engineering/PSim-RCAM
+commit: 4df5641a8ec659a9546147a421f1d549d87cae07
+analyzed: 2026-12-12
+domains: [flight-dynamics, ode-dae]
+relevance: partial
+summary: GARTEUR RCAM 비선형 6DOF 항공기 비행동역학을 Python·Numba jitclass·멀티프로세스 엔진 덱·스레드 I/O로 400 Hz 실시간 구동하는 시뮬레이터.
+speed_claims: []
+techniques:
+  - id: numba-jitclass-scalar-unpack
+    new: true
+    name: Numba @jitclass 상태·파라미터 구조체와 스칼라 공력 미계수 전개 및 역관성 텐서 사전 계산
+    category: memory-layout
+    bottlenecks: [python-overhead, memory-bandwidth]
+    evidence:
+      - path: psim/physics.py
+        symbol: FDMState
+      - path: psim/config.py
+        symbol: spec
+    excerpt: |
+      @jitclass(state_spec)
+      class FDMState:
+          ...
+      # Rate & Control Derivatives (Matrix/Array would be cleaner, but scalars are faster)
+      ('INERTIA_TENSOR_b', float64[:,::1]),
+      ('INV_INERTIA_TENSOR_b', float64[:,::1]),
+    effect: null
+    pitfalls:
+      - numba.experimental.jitclass는 실험적 API이며 SciPy integrate.ode 콜백에 직접 넘길 수 없어 Python 래퍼가 끼면 이득이 반감됨
+    training_use: Python 기반 동역학 커널에서 딕셔너리·소형 행렬 조회 대신 정적 타입 필드와 역관성 행렬 사전 계산으로 스텝당 인터프리터 비용을 줄인다.
+  - id: jit-dummy-warmup
+    new: true
+    name: 실시간 루프 진입 전 더미 입력으로 모든 Numba JIT 함수를 사전 컴파일(warm-up)
+    category: jit-compilation
+    bottlenecks: [recompilation, tail-latency]
+    evidence:
+      - path: main.py
+        symbol: compile_numba_functions
+    excerpt: |
+      def compile_numba_functions(acp:jitclass)->None:
+          dummy_state = physics.FDMState()
+          _ = physics.RCAM_model(dummy_state, acp)
+    effect: null
+    pitfalls:
+      - 더미 입력의 dtype·차원(예: int vs float)이 실제 루프와 다르면 본 루프에서 재컴파일이 발생함
+    training_use: JIT 컴파일러 기반 시뮬레이터의 벤치마크·실시간 제어·초기 롤아웃 전에 실제와 동일한 타입으로 한 번 호출해 컴파일 스파이크를 분리한다.
+  - id: async-multirate-worker-queue
+    new: true
+    name: 무거운 저주파 서브모델(엔진 덱 10 Hz)과 I/O(시각화 60 Hz·디스크 로깅)를 별도 프로세스·스레드와 maxsize=1 최신값 큐로 비동기 분리
+    category: cpu-parallel
+    bottlenecks: [tail-latency, serialization, python-overhead]
+    evidence:
+      - path: psim/propulsion.py
+        symbol: engine_worker
+      - path: main.py
+        symbol: __main__
+      - path: psim/helpers.py
+        symbol: disk_logging_worker
+    excerpt: |
+      jobs_queue = mp.Queue(maxsize=1)
+      results_queue = mp.Queue(maxsize=1)
+      if not results_queue.empty():
+          results_queue.get_nowait()
+      results_queue.put(results)
+    effect: null
+    pitfalls:
+      - 비동기 최신값 큐는 실행 타이밍에 따라 지연 스텝 수가 달라져 결정론적 재현이 깨짐(학습/검증 시에는 동기식·결정론 경로 필요)
+      - mp.Queue는 피클링 비용이 들고 Windows spawn 방식에서는 전역 초기화가 워커마다 중복 실행됨
+    training_use: 시뮬레이션 로깅·체크포인트·시각화 같은 비결정 부가 I/O를 백그라운드 워커로 빼내어 물리·학습 핫루프의 꼬리 지연을 없앤다.
+verification: []
+benchmark_method: []
+anti_patterns:
+  - desc: Numba로 컴파일한 RCAM_model을 SciPy integrate.ode(dopri5)에 넘기기 위해 Python 래퍼(RCAM_model_wrapper)로 감싸 매 RK 스테이지마다 Python↔C 경계 비용이 발생함(적분기 자체를 Numba 루프 안에 넣어야 완전 제거됨)
+    evidence: psim/physics.py
+  - desc: 엔진 덱 3중 선형 보간이 매 호출 pandas DataFrame.query()를 4회 실행하고 비정렬 리스트 선형 스캔 + np.where를 반복해 10 Hz 별도 프로세스로 격리해야 할 정도로 느려짐(정렬된 3D NumPy 격자 + 이분 탐색이면 마이크로초 수준으로 단축 가능, 추정)
+    evidence: psim/propulsion.py
+  - desc: array_interp가 @jit(nopython=True) 내부에서 매 호출 np.copy(data_array)로 전체 테이블을 불필요하게 복사함
+    evidence: psim/physics.py
+  - desc: control_norm에 Numba를 켜면 기체가 불안정해진다는 주석과 함께 원인 규명 없이 JIT을 주석 처리함
+    evidence: psim/physics.py
+notes:
+  - README에 목표 루프 주파수 400 Hz(엔진 덱 10 Hz, FlightGear UDP 60 Hz)가 기술되어 있으나 실측 처리량 수치가 없어 speed_claims는 비워둠.

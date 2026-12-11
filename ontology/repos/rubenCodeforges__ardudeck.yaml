@@ -1,0 +1,35 @@
+repo: rubenCodeforges/ardudeck
+url: https://github.com/rubenCodeforges/ardudeck
+commit: f3f5f2d8f06dacfc1fdd9b1228f70408eaf0c3a5
+analyzed: 2026-12-12
+domains: [ground-station, drone]
+relevance: none
+summary: ArduPilot·PX4·Betaflight·iNav 통합 Electron 지상국(TypeScript). 미션 계획·PID 튜닝·OSD 시뮬·SITL 연동. 학습·시뮬 고속화와 무관하나 비행 로그 파싱을 워커 스레드+열(typed array) 전송으로 처리.
+speed_claims: []
+techniques:
+  - id: worker-columnar-transfer
+    new: true
+    name: 로그 파싱을 워커 스레드로, 결과를 필드별 Float64Array 열로 만들어 transfer(무복사) 반환
+    category: postprocessing-reduction
+    bottlenecks: [postprocessing-cost, serialization]
+    evidence:
+      - path: apps/desktop/src/main/log-worker.ts
+        symbol: "toColumns / parentPort.postMessage(..., transfer)"
+    excerpt: |
+      const timeUs = new Float64Array(count);
+      ...
+      transfer.push(cols.timeUs.buffer as ArrayBuffer);
+      for (const col of Object.values(cols.num)) transfer.push(col.buffer as ArrayBuffer);
+      parentPort!.postMessage({ type: 'complete', log: serialized, healthResults, summary }, transfer);
+    effect: null
+    pitfalls:
+      - "transfer 후 워커 쪽 버퍼는 사용 불가(소유권 이동)"
+    training_use: 학습 로그·궤적 후처리를 별도 워커에서 열 배열로 만들어 무복사로 넘기면 메인 루프가 막히지 않는다.
+verification:
+  - kind: unit
+    path: apps/desktop/src/main/mavlink-tee.test.ts
+    desc: 텔레메트리 라우팅·프로토콜 단위 시험, SITL 빌드 워크플로
+benchmark_method: []
+anti_patterns: []
+notes:
+  - 지상국 UI 앱이라 relevance none

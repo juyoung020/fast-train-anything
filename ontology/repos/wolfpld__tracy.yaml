@@ -32,8 +32,8 @@ techniques:
   - id: per-thread-lockfree-event-queue
     new: true
     name: 계측 이벤트를 스레드별 토큰의 무잠금 큐 슬롯에 직접 쓰고 tail만 release로 갱신
-    category: diagnose
-    bottlenecks: [measurement-error, host-sync]
+    category: thread-sync-reduction
+    bottlenecks: [lock-contention, measurement-error, host-sync]
     evidence:
       - path: public/client/TracyProfiler.hpp
         symbol: TracyLfqPrepare, TracyLfqCommit
@@ -56,8 +56,8 @@ techniques:
   - id: background-lz4-stream-compression
     new: true
     name: 수집 스레드가 고정 프레임 단위로 LZ4 스트림 압축해 전송(호출 스레드와 분리)
-    category: data-pipeline
-    bottlenecks: [network-bandwidth, serialization]
+    category: postprocessing-reduction
+    bottlenecks: [postprocessing-cost, network-bandwidth, serialization]
     evidence:
       - path: public/client/TracyProfiler.cpp
         symbol: Profiler::CommitData (LZ4_compress_fast_continue, TargetFrameSize)

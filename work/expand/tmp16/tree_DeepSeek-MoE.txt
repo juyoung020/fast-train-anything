@@ -1,0 +1,15 @@
+733666	DeepSeekMoE.pdf
+1065	LICENSE-CODE
+13760	LICENSE-MODEL
+12267	README.md
+531	finetune/configs/ds_config_zero2_no_offload.json
+1348	finetune/configs/ds_config_zero3.json
+13274	finetune/finetune.py
+6179	images/badge.svg
+129645	images/evaluation_deepseekmoe16b_base_1.jpg
+124817	images/evaluation_deepseekmoe16b_base_2.jpg
+45641	images/evaluation_deepseekmoe16b_base_openllm.jpg
+135701	images/evaluation_deepseekmoe16b_chat.jpg
+10656	images/logo.svg
+524598	images/qr.jpeg
+116	requirements.txt

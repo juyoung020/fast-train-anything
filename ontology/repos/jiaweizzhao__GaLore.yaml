@@ -1,0 +1,64 @@
+repo: jiaweizzhao/GaLore
+url: https://github.com/jiaweizzhao/GaLore
+commit: 2cc66f88cce189e505affbb91042a8e77f5bf4e9
+analyzed: 2026-12-12
+domains: [llm-training, llm-finetuning, dl-optimizer]
+relevance: partial
+summary: GaLore 논문 참조 구현. 기울기를 주기적으로 SVD 한 저랭크 부분공간에 투영해 옵티마이저 상태를 그 공간에서만 유지(전체 파라미터 학습이지만 메모리는 LoRA 수준)하고, 층별 갱신 훅으로 기울기 버퍼도 없앤다. 2024-10 이후 갱신 없음.
+speed_claims:
+  - quote: "To train a 7B model with a single GPU such as NVIDIA RTX 4090, all you need to do is to specify --optimizer=galore_adamw8bit_per_layer"
+    source: README.md
+    hardware: RTX 4090 24GB
+    precision: bf16
+    scale: "LLaMA 7B, batch 16 (활성 체크포인트)"
+    step_definition: "사전학습 1 스텝"
+    value: 24
+    unit: GB
+    normalized: null
+    caveats: ["메모리 적합성 주장이며 속도 수치 아님"]
+techniques:
+  - id: gradient-lowrank-projection
+    new: true
+    name: 기울기를 SVD 상위 r 특이벡터로 투영해 옵티마이저 상태를 저랭크 공간에서 유지, update_proj_gap 마다 부분공간 갱신
+    category: optimizer-design
+    bottlenecks: [optimizer-state-memory, memory-capacity]
+    evidence:
+      - path: galore_torch/galore_projector.py
+        symbol: GaLoreProjector.project / project_back / get_orthogonal_matrix
+      - path: galore_torch/adamw.py
+        symbol: AdamW.step
+    excerpt: |
+      if self.ortho_matrix is None or iter % self.update_proj_gap == 0:
+          self.ortho_matrix = self.get_orthogonal_matrix(full_rank_grad, self.rank, type='right')
+      low_rank_grad = torch.matmul(full_rank_grad, self.ortho_matrix.t())
+      ...
+      U, s, Vh = torch.linalg.svd(matrix, full_matrices = False)
+      B = Vh[:rank, :]
+    effect: null
+    pitfalls:
+      - 더 작은 쪽 차원으로 투영(행≥열이면 오른쪽) — 상태 크기 min(m,n)×r
+      - SVD 는 fp32 로 올려 계산 후 원래 dtype 으로 — 큰 층에선 갱신 주기마다 비쌈(기본 200 스텝)
+      - 부분공간이 바뀌면 이전 모멘트가 새 좌표와 어긋남(구현은 그대로 유지)
+    training_use: 전체 파라미터 학습이 필요하지만 Adam 상태 메모리가 부족할 때 쓴다
+  - id: optimizer-step-in-backward
+    new: false
+    name: register_post_accumulate_grad_hook 으로 층별 즉시 갱신(기울기 버퍼 제거)
+    category: memory-saving
+    bottlenecks: [memory-capacity]
+    evidence:
+      - path: README.md
+        symbol: Save weight gradient memory using per-layer weight updates
+    excerpt: |
+      def optimizer_hook(p):
+          optimizer_dict[p].step()
+          optimizer_dict[p].zero_grad()
+      p.register_post_accumulate_grad_hook(optimizer_hook)
+    effect: null
+    pitfalls:
+      - 그래디언트 누적·전역 기울기 클리핑과 양립 어려움
+    training_use: 단일 GPU 사전학습에서 기울기 전체를 동시에 들고 있지 않는다
+verification: []
+benchmark_method: []
+anti_patterns: []
+notes:
+  - 저장소는 2024-10 이후 방치 상태지만 기법 자체가 고유해 포함(transformers·LLaMA-Factory 등에 통합됨)

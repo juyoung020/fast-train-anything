@@ -1,0 +1,137 @@
+repo: deepseek-ai/FlashMLA
+url: https://github.com/deepseek-ai/FlashMLA
+commit: 98cea9223f942d0dac14e19a7151da860207d169
+analyzed: 2026-12-12
+domains: [gpu-kernels, llm-inference]
+relevance: partial
+summary: DeepSeek 의 MLA(다중 헤드 잠재 어텐션) 디코딩·프리필 커널(현재 Blackwell·Ascend 전용, 토큰 단위 희소, FP8/FP4 KV). 딥다이브 문서가 루프라인 판정→'시소' 스케줄(출력 행렬을 두 워프그룹이 반씩 들고 번갈아 갱신)→세밀 TMA-GEMM 파이프라인·캐시 힌트·PDL 을 설명. 작은 연산(norm·RoPE·FP8 캐스트) 을 어텐션에 융합한 커널 포함.
+speed_claims:
+  - quote: "reaching up to 660 TFlops"
+    source: docs/20250422-new-kernel-deep-dive.md
+    hardware: H800 SXM5
+    precision: bf16
+    scale: "MLA 디코딩, h_q=128 계산형 설정"
+    step_definition: "MLA 디코딩 커널 1회"
+    value: 660
+    unit: TFLOP/s
+    normalized: {value: 0.80, unit: "텐서코어 사용률(스로틀 정격 865 TFLOPs 대비)", note: "문서: up to 80% Tensor Core utilization"}
+    caveats: ["Hopper 지원은 2026.09.30 릴리스에서 제거됨(이전 커밋)"]
+  - quote: "On B200 with CUDA 13.3, it achieves up to 1460 TFlops during prefill and 950 TFlops during decoding."
+    source: README.md
+    hardware: B200
+    precision: mixed
+    scale: "fused norm-RoPE-attn-RoPE-cast 희소 커널"
+    step_definition: "커널 1회"
+    value: 1460
+    unit: TFLOP/s
+    normalized: null
+    caveats: ["프리필 기준, 디코딩 950"]
+techniques:
+  - id: roofline-analysis
+    new: false
+    name: FLOP/바이트 비를 GPU 비(스로틀 클럭 반영)와 비교해 계산형/메모리형 판정 후 설계 방향 결정
+    category: diagnose
+    bottlenecks: [compute-bound, memory-bandwidth]
+    evidence:
+      - path: docs/20250422-new-kernel-deep-dive.md
+        symbol: A Theoretical Analysis of the MLA Algorithm
+    excerpt: |
+      practical peak FLOPs drops to ~865 TFlops (throttling ~1600 MHz)
+      when h_q*s_q >= 1/2 * 865/3.35 = 128, the kernel is compute-bound
+    effect: null
+    pitfalls:
+      - 공칭 정격 대신 실제 스로틀 클럭 기준 정격을 써야 판정이 맞음
+    training_use: 학습 커널 최적화 전 산술 강도를 계산해 텐서코어 겹치기(계산형)와 메모리 줄이기(메모리형) 중 무엇을 할지 정한다
+  - id: seesaw-split-output-schedule
+    new: true
+    name: 출력 행렬이 한 워프그룹 레지스터에 안 들어가면 좌우로 나눠 두 워프그룹이 KV 블록 2개를 교차 갱신(시소 스케줄)
+    category: async-pipelining
+    bottlenecks: [register-pressure, tensor-core-underuse]
+    evidence:
+      - path: docs/20250422-new-kernel-deep-dive.md
+        symbol: High-Level Design of the New Kernel (seesaw scheduling)
+    excerpt: |
+      5. [0] o_L <- o_L*scale_0 + p_0 V_0L
+      8. [1] o_R <- o_R*(scale_0*scale_1) + p_1 V_1R
+      9. [0] p_0 <- p_0*scale_1
+      10.[1] o_R <- o_R + p_0 V_0R
+      11.[0] o_L <- o_L*scale_1 + p_1 V_1L     # 온라인 softmax 와 수학적으로 동치
+    effect: {claim: "580 → 660 TFlops (5~15% 개선, 계산형)", source: README.md, conditions: "H800 SXM5"}
+    pitfalls:
+      - 메모리형 설정에선 이전 핑퐁 버퍼판보다 약 2% 느림(문서)
+    training_use: 누산기가 너무 커 핑퐁(두 출력)을 못 쓸 때 출력 하나를 워프그룹끼리 나누고 스케일 보정 순서를 맞춰 CUDA 코어·텐서코어를 겹친다
+  - id: fine-grained-tma-gemm-pipelining
+    new: true
+    name: 큰 K 블록(64x576)을 TMA 9개(64x64)로 쪼개 각 조각 도착 즉시 GEMM 시작
+    category: async-pipelining
+    bottlenecks: [latency-bound, gpu-idle]
+    evidence:
+      - path: docs/20250422-new-kernel-deep-dive.md
+        symbol: Fine-grained TMA copy - GEMM pipelining
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 큰 타일 로드 하나를 기다리지 말고 조각 단위 배리어로 첫 GEMM 을 일찍 시작해 GPU 유휴 감소
+  - id: tma-cache-hint-evict-first
+    new: true
+    name: 한 번만 읽는 스트림(KV)은 TMA EVICT_FIRST 캐시 힌트로 L2 오염 방지
+    category: memory-layout
+    bottlenecks: [cache-miss]
+    evidence:
+      - path: docs/20250422-new-kernel-deep-dive.md
+        symbol: Cache hints (CacheHintSm90::EVICT_FIRST)
+    excerpt: null
+    effect: null
+    pitfalls:
+      - 효과는 실험으로 확인(문서), 재사용되는 데이터엔 쓰면 안 됨
+    training_use: 재사용 없는 대용량 스트림(리플레이 버퍼 순회)은 evict-first 로 재사용 데이터의 L2 자리를 지킨다
+  - id: programmatic-dependent-launch
+    new: true
+    name: PDL 로 앞 커널(split-KV) 꼬리와 뒤 커널(combine) 시작을 겹침
+    category: launch-sync
+    bottlenecks: [launch-overhead, gpu-idle, tail-latency]
+    evidence:
+      - path: docs/20250422-new-kernel-deep-dive.md
+        symbol: Programmatic Dependent Launch
+    excerpt: null
+    effect: null
+    pitfalls:
+      - 뒤 커널은 griddepcontrol.wait 전에 앞 커널 결과를 읽으면 안 됨
+    training_use: 연속된 작은 커널(스텝 → 보상 → 리셋)의 launch 공백을 PDL 로 메운다
+  - id: split-kv-flash-decoding
+    new: false
+    name: 요청·블록 단위 타일 스케줄러로 SM 균형 + split-KV 후 combine
+    category: attention-kernels
+    bottlenecks: [load-imbalance, low-occupancy]
+    evidence:
+      - path: docs/20250422-new-kernel-deep-dive.md
+        symbol: Tile Scheduler
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 길이가 다른 요청 배치에서 SM 별 작업량 균형
+  - id: fuse-small-pre-post-ops
+    new: true
+    name: Q-norm·Q-RoPE·어텐션·O-RoPE(켤레)·FP8 캐스트를 한 커널로 융합해 작은 전·후처리 커널 제거
+    category: postprocessing-reduction
+    bottlenecks: [launch-overhead, memory-roundtrip, postprocessing-cost, preprocessing-cost]
+    evidence:
+      - path: csrc/api/fused_norm_rope_attn_rope_cast_fwd.cpp
+        symbol: fused-norm-rope-attn-rope-cast
+      - path: README.md
+        symbol: Test & benchmark the fused norm RoPE attn RoPE cast kernel
+    excerpt: null
+    effect: {claim: "작은 연산을 많이 융합해도 TFlops 가 같거나 약간 높음, B200 프리필 1460 TFlops", source: README.md, conditions: "B200, CUDA 13.3"}
+    pitfalls:
+      - 융합 커널은 유연성이 떨어짐(README 의 at the cost 문구)
+    training_use: 주 연산 앞뒤의 정규화·위치 인코딩·형변환을 주 커널 프롤로그/에필로그로 흡수
+verification:
+  - kind: reference-parity
+    path: tests/test-sparse-decode.py
+    desc: 참조 구현과 비교 + TFlops 측정 테스트 스크립트
+benchmark_method:
+  - "tests/test-*.py 가 정확도 확인 후 TFlops·대역폭 출력"
+anti_patterns: []
+notes:
+  - 현재 HEAD 는 Hopper 코드를 제거해 시소 스케줄 소스는 이전 커밋에 있음 — 이 기록의 근거는 딥다이브 문서
+  - "CUDA 13.2+ 의 cvt.rn.bf16x2 네이티브 변환 사용, 13.1 에선 FP32 경유로 느림(README)"

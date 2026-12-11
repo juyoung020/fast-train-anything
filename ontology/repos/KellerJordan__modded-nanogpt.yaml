@@ -124,7 +124,7 @@ techniques:
     new: false
     name: 학습 스텝 정방향·역방향·옵티마이저·FP8 가중치 갱신을 shape 키별 CUDA Graph로 캡처·재생
     category: launch-sync
-    bottlenecks: [launch-overhead, python-overhead, host-sync]
+    bottlenecks: [launch-overhead, python-overhead, host-sync, gpu-idle]
     evidence:
       - path: track_1_short/perf/cuda_graphs/step_graphs.py
         symbol: StepGraphs
@@ -154,7 +154,7 @@ techniques:
     new: true
     name: 페이지 고정 호스트 슬롯 16개 링 + 슬롯별 이벤트로 배치 H2D를 진짜 비동기 DMA로
     category: data-pipeline
-    bottlenecks: [pcie-transfer, host-sync, dataloader-stall]
+    bottlenecks: [pcie-transfer, host-sync, dataloader-stall, gpu-idle]
     evidence:
       - path: track_1_short/perf/pinned_batches.py
         symbol: PinnedSlot / PINNED_BATCH_SLOTS

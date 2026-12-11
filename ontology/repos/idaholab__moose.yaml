@@ -1,0 +1,83 @@
+repo: idaholab/moose
+url: https://github.com/idaholab/moose
+commit: ba2b5172d838898da94151003df28554b1280467
+analyzed: 2026-12-12
+domains: [multiphysics, fem-structures, pde, surrogate-uq]
+relevance: partial
+summary: INL 의 대형 다중물리 FEM 프레임워크. 최근 Kokkos GPU 백엔드(호스트 쪽 타입 소거 + 장치 쪽 정적 호출, 1차원 스레드 인덱스 평탄화, atomic_add 잔차 누적), MultiApp 고정점 반복 가속(Secant·Steffensen), 실시간 PerfGraph 계측, libtorch 연동, stochastic_tools 의 능동학습 GP·POD 축소 기저를 갖춘다.
+speed_claims: []
+techniques:
+  - id: host-type-erasure-device-static-dispatch
+    new: true
+    name: 디스패처 기반 클래스는 호스트 가상 함수로 타입 소거하고, 장치 커널 안에서는 구체 타입으로 정적 호출해 GPU 가상 호출 제거
+    category: kernel-structure
+    bottlenecks: [branch-divergence, instruction-throughput]
+    evidence:
+      - path: framework/include/kokkos/base/KokkosDispatcher.h
+        symbol: DispatcherBase
+    excerpt: |
+      * Base class for Kokkos functor dispatcher.
+      * Used for type erasure so that the base class of functors can hold the dispatcher without knowing
+    effect: null
+    pitfalls: ["추정: 새 객체 타입마다 템플릿 인스턴스가 늘어 컴파일 시간 증가"]
+    training_use: 여러 종류의 보상·관측 모듈을 GPU 에서 돌릴 때 장치 가상 함수 대신 호스트에서 타입을 골라 정적 커널로 발사한다.
+  - id: flattened-multidim-thread-index
+    new: true
+    name: 1차원 스레드 id 를 차원별 stride 로 나눠 다차원 인덱스로 복원(요소×qp×성분 등)
+    category: kernel-structure
+    bottlenecks: [low-occupancy]
+    evidence:
+      - path: framework/include/kokkos/base/KokkosThread.h
+        symbol: Thread
+    excerpt: |
+      return (tid / _strides[dim]) % _dims[dim];
+    effect: null
+    pitfalls: []
+    training_use: env×에이전트×센서 같은 다중 축 작업을 한 번의 평탄 발사로 채워 GPU 점유율을 높인다.
+  - id: atomic-scatter-residual-assembly
+    new: true
+    name: 요소별 국소 잔차·야코비안을 전역 벡터·행렬에 Kokkos::atomic_add 로 누적
+    category: thread-sync-reduction
+    bottlenecks: [memory-bandwidth]
+    evidence:
+      - path: framework/include/kokkos/base/KokkosResidualObject.h
+        symbol: "::Kokkos::atomic_add"
+    excerpt: null
+    effect: null
+    pitfalls: ["같은 dof 에 몰리면 원자 연산 경합 — 그래프 색칠 대신 원자 연산을 택한 단순형"]
+    training_use: 그리드·접촉 누적 같은 scatter 를 처음 포팅할 때의 기본형, 경합이 크면 색칠·축소로 교체.
+  - id: secant-steffensen-fixed-point-acceleration
+    new: true
+    name: MultiApp 피카르 고정점 반복을 이전 두 반복값으로 Secant/Steffensen 가속 후 이완
+    category: convergence-control
+    bottlenecks: [iteration-count]
+    evidence:
+      - path: framework/src/executioners/SecantSolve.C
+        symbol: SecantSolve
+      - path: framework/src/executioners/SteffensenSolve.C
+        symbol: SteffensenSolve
+    excerpt: null
+    effect: null
+    pitfalls: ["Steffensen 은 짝수·홀수 반복을 번갈아 써야 함 — 반복 수 의미가 바뀜"]
+    training_use: 결합된 두 시뮬(예 공력-구조) 사이 고정점 반복 수를 줄인다. anderson-acceleration 의 가벼운 대안.
+  - id: live-scoped-perf-graph
+    new: true
+    name: 범위 타이머 그래프 + 오래 걸리는 구간(5 s 넘음)을 실행 중 바로 출력
+    category: measurement
+    bottlenecks: [developer-time]
+    evidence:
+      - path: framework/src/utils/PerfGraph.C
+        symbol: PerfGraph::PerfGraph (_live_print_time_limit)
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 긴 학습·시뮬 단계별 시간을 계층으로 모으고, 멈춘 듯한 구간을 실행 중에 알린다.
+verification:
+  - kind: other
+    path: python/TestHarness
+    desc: 입력 파일마다 골드 exodiff·csvdiff 비교 회귀 테스트
+benchmark_method: []
+anti_patterns: []
+notes:
+  - "stochastic_tools: ActiveLearningGaussianProcess, BiFidelityActiveLearningGPDecision, PODReducedBasisTrainer, PolynomialChaos — 비싼 시뮬 호출을 줄이는 대리모델 재료"
+  - "LibtorchNeuralNetControl·TorchScriptMaterial 로 학습 모델을 시뮬 안에 넣음"

@@ -77,8 +77,8 @@ techniques:
   - id: versioned-table-cache
     new: true
     name: 생성한 표를 msgpack+zlib로 디스크 캐시, 해상도 바뀌면 자동 재생성
-    category: data-pipeline
-    bottlenecks: [wallclock-eval-cost]
+    category: preprocessing-reduction
+    bottlenecks: [wallclock-eval-cost, preprocessing-cost]
     evidence:
       - path: Web/coolprop/Tabular.rst
         symbol: "HOME/.CoolProp/Tables, single_phase_logph.bin.z"

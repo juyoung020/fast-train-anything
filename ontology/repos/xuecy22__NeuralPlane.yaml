@@ -1,0 +1,88 @@
+repo: xuecy22/NeuralPlane
+url: https://github.com/xuecy22/NeuralPlane
+commit: 29e67605c5338d5170a3a927c47d18c125a02590
+analyzed: 2026-12-12
+domains: [flight-dynamics, rl-env, gpu-simulation]
+relevance: core
+summary: NeurIPS 2024 고정익 RL 플랫폼. NASA hifi F-16 공력 테이블을 작은 ReLU MLP 로 근사하고 PyTorch 텐서로 수많은 기체를 GPU 에서 동시 적분한다(eager, fp32). 측정 방법에 함정이 있다.
+speed_claims:
+  - quote: "achieving a single-step simulation time of just 0.2 seconds at a parallel scale of $10^6$ aircraft"
+    source: README.md
+    hardware: null
+    precision: fp32
+    scale: "10^6 기체"
+    step_definition: "env.step 1회(dt 0.02 s, 50 Hz)"
+    value: 5000000
+    unit: aircraft-steps/s
+    normalized: {value: 100000, unit: "aircraft-sim-seconds/s", note: "5e6 스텝/s × 0.02 s"}
+    caveats:
+      - "README 에 장비 미기재"
+      - "measure_env.py 가 cuda.synchronize 없이 time.time() 으로 측정"
+      - "비교 대상 JSBSim 루프에 매 스텝 print 포함"
+techniques:
+  - id: learned-table-surrogate-mlp
+    new: true
+    name: 공력 계수 룩업 테이블(약 44개)을 작은 ReLU MLP 로 근사해 배치 GEMM 으로 평가
+    category: model-reduction
+    bottlenecks: [uncoalesced-access, branch-divergence]
+    evidence:
+      - path: envs/models/F16/hifi_F16_AeroData.py
+        symbol: "MLP / hifi_F16 (Cx.pth, Cz.pth, Cm.pth ...)"
+    excerpt: |
+      for hidden in hidden_list:
+          layers.append(nn.Linear(lastv, hidden))
+          layers.append(nn.ReLU())
+    effect: null
+    pitfalls:
+      - "검증은 테이블 대비 R² 만(test_model.py) — 궤적 수준 대조 없음"
+      - "표 범위 밖 외삽 동작이 원 테이블과 다름(추정)"
+    training_use: 다차원 테이블 보간(분기·불규칙 메모리 접근)을 GPU 친화적 MLP 로 바꿀 수 있으나, 궤적 대조 검증을 반드시 함께.
+  - id: vmap-batching
+    new: false
+    name: 기체 축을 텐서 배치 차원으로 두고 PyTorch 연산으로 일괄 적분
+    category: vectorization
+    bottlenecks: [python-overhead]
+    evidence:
+      - path: envs/models/F16_model.py
+        symbol: F16Model.update
+      - path: envs/models/F16/F16_dynamics.py
+        symbol: "F16Dynamics.forward / nlplant"
+    excerpt: |
+      self.s = odeint(self.dynamics, torch.hstack((self.s, self.u)),
+                      torch.tensor([0., self.dt], device=self.device),
+                      method=self.solver)[1, :, :self.num_states]
+    effect: null
+    pitfalls:
+      - "eager 실행이라 연산마다 커널 런치 — 커널 융합·CUDA graph 없음"
+    training_use: 첫 단계 GPU 병렬화의 기본형(텐서 배치). 다음 단계는 jit/메가커널.
+  - id: first-order-actuator-filter
+    new: true
+    name: 액추에이터를 0.9·이전 + 0.1·명령 1차 필터로 단순화
+    category: model-reduction
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: envs/models/F16_model.py
+        symbol: F16Model.update
+    excerpt: |
+      T = 0.9 * self.u[:, 0].reshape(-1, 1) + 0.1 * action[:, 0].reshape(-1, 1) * 0.225 * 76300 / 0.3048
+    effect: null
+    pitfalls:
+      - "필터 계수가 dt 와 무관하게 고정 — dt 를 바꾸면 시정수가 바뀜"
+    training_use: 학습 환경에서 엔진·서보 동역학을 1차 지연으로 단순화할 때는 계수를 dt 의 함수로 둘 것.
+verification:
+  - kind: other
+    path: envs/models/F16/model/test_model.py
+    desc: MLP 출력과 MATLAB 테이블 값의 R² 비교만
+benchmark_method:
+  - "envs/measure_env.py: n=10^0..10^6 기체에 대해 500 스텝 time.time() 측정, JSBSim 은 n×500 순차"
+anti_patterns:
+  - desc: cuda.synchronize 없이 time.time() 으로 GPU 시간을 잼 — 비동기 실행으로 과소 측정 가능
+    evidence: envs/measure_env.py
+  - desc: 비교 대상 JSBSim 루프에 매 스텝 print — 기준선이 불리
+    evidence: envs/measure_env.py
+  - desc: 매 스텝 torch.tensor([0., dt], device=...) 생성(호스트→장치 복사, gpu-residency 위반)과 hstack 4회 연쇄
+    evidence: envs/models/F16_model.py
+  - desc: odeint_adjoint 를 롤아웃(기울기 불필요)에 사용 — 순방향만 필요하면 odeint 로 충분(추정)
+    evidence: envs/models/F16_model.py
+notes:
+  - "엔진은 추력 명령 1차 필터, FCS 없음, 지수 대기 근사, 평면 지구, 오일러각, dt 0.02 s(seed 메모)"

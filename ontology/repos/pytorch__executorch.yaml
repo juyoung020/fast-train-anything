@@ -1,0 +1,106 @@
+repo: pytorch/executorch
+url: https://github.com/pytorch/executorch
+commit: 5c1e0df609ffae5c6373f5fbbebb28de1ddb6efd
+analyzed: 2026-12-12
+domains: [edge-deploy, ml-compiler, llm-inference]
+relevance: core
+summary: PyTorch 모델을 torch.export → EXIR → .pte 로 내려 모바일·MCU·NPU에서 돌리는 런타임. 내보내기 시 텐서 수명 기반 greedy 메모리 계획(가장 가까운 크기 공유 객체), 지원 부분그래프를 XNNPACK·CoreML·QNN 등으로 넘기는 파티셔너, malloc·스레드·예외 없는 이식형 C++ 규칙, 모델이 쓰는 연산만 링크하는 선택 빌드가 핵심.
+speed_claims: []
+techniques:
+  - id: static-memory-arena-planning
+    new: true
+    name: 내보내기 시 텐서 수명 구간으로 공유 객체 배정(가장 가까운 크기) 후 오프셋 확정
+    category: memory-saving
+    bottlenecks: [memory-capacity]
+    evidence:
+      - path: exir/memory_planning.py
+        symbol: greedy / pick_shared_obj
+    excerpt: |
+      for sobj in shared_objects:
+          if spec.lifetime[0] > sobj.last_used_index:        # 수명이 겹치지 않으면 재사용 후보
+              if picked is None or _size_abs_dif(sobj, spec) < _size_abs_dif(picked, spec):
+                  picked = sobj
+                  sobj.last_used_index = spec.lifetime[1]
+                  sobj.size = max(sobj.size, spec.allocated_memory)
+    effect: null
+    pitfalls:
+      - 선형 탐색(TODO 주석) — 텐서 수천 개면 계획 시간 증가
+      - mem_id 로 메모리 영역(SRAM/DRAM 등)을 나눠 계획 가능
+    training_use: 고정 형상 학습 스텝을 export 해 모든 중간 버퍼 오프셋을 컴파일 시 결정
+  - id: backend-partition-delegation
+    new: true
+    name: 연산자 지원 검사(dtype·제약)로 부분그래프를 가속기 백엔드에 위임, 나머지는 이식형 커널
+    category: algo-selection
+    bottlenecks: [developer-time, compute-bound]
+    evidence:
+      - path: backends/xnnpack/partition/xnnpack_partitioner.py
+        symbol: XnnpackOperatorSupport.is_node_supported
+    excerpt: |
+      def is_node_supported(self, submodules, node: torch.fx.Node) -> bool:
+          ... check_common_constraints(node) / _constraint(target) 별 함수(mean_dim, maxpool2d_with_indices, quant_per_channel_default ...)
+    effect: null
+    pitfalls:
+      - 부분그래프 경계마다 백엔드 전환 비용 — 작은 조각이 많으면 오히려 느림
+    training_use: 정책 그래프 중 가속기 지원 연산만 묶어 넘기고 경계 수를 세서 분할 품질 확인
+  - id: zero-copy-framework-interop
+    new: true
+    name: 위임 실행 시 프레임워크 텐서 포인터를 백엔드 external 값으로 그대로 넘기고 형상만 재전파
+    category: memory-layout
+    bottlenecks: [memory-roundtrip, preprocessing-cost]
+    evidence:
+      - path: backends/xnnpack/runtime/XNNExecutor.cpp
+        symbol: XNNExecutor::prepare_args
+    excerpt: |
+      externals_[i].data = tensor->mutable_data_ptr<float>();
+      status = xnn_reshape_external_value(runtime_.get(), ext_id, num_dims, dims);
+      ...
+      status = xnn_reshape_runtime(runtime_.get());   // 형상 전파 + 메모리 계획 갱신
+    effect: null
+    pitfalls:
+      - 매 호출 reshape_runtime — 형상이 고정이면 생략 가능한 비용(추정)
+    training_use: 시뮬 버퍼를 추론 백엔드에 복사 없이 포인터로 넘긴다
+  - id: arena-allocator-no-malloc-hotpath
+    new: true
+    name: 런타임 코드에서 malloc·new·스레드·예외·stdlib 컨테이너 금지, 플랫폼 추상층(PAL)으로 주입
+    category: memory-layout
+    bottlenecks: [tail-latency, memory-capacity]
+    evidence:
+      - path: docs/source/portable-cpp-programming.md
+        symbol: Portable C++ Programming
+    excerpt: |
+      the code may not use:
+      - malloc(), free()
+      - new, delete
+      - Most stdlibc++ types; especially container types that manage their own memory
+    effect: null
+    pitfalls: []
+    training_use: 학습 핫루프 C++ 코드에서 할당·예외를 금지해 스텝 지연 꼬리를 없앤다
+  - id: selective-op-build
+    new: true
+    name: 모델에서 뽑은 연산자 목록으로 필요한 커널만 등록·링크(바이너리 축소)
+    category: codegen
+    bottlenecks: [memory-capacity, developer-time]
+    evidence:
+      - path: docs/source/kernel-library-selective-build.md
+        symbol: High Level Architecture
+    excerpt: |
+      1. For each of the models we plan to run, we extract op info from it ...
+      2. An op info aggregator will collect these model op info and merge them
+      3. A kernel resolver ... makes a decision on which kernels to be registered
+    effect:
+      claim: "코어 라이브러리 약 50kB(연산자·위임 없이)"
+      source: docs/source/kernel-library-selective-build.md
+      conditions: 커널 라이브러리 미포함
+    pitfalls: []
+    training_use: 배포 정책 바이너리는 실제 쓰는 연산 커널만 링크
+verification:
+  - kind: unit
+    path: kernels/test/
+    desc: 이식형·최적화 커널이 같은 연산자 테스트(op_*_test.cpp)를 공유, 백엔드는 원 PyTorch 출력과 대조
+benchmark_method:
+  - extension/llm 의 llama 러너는 prefill/decode 토큰 속도를 따로 보고(문서 기준)
+anti_patterns:
+  - desc: pick_shared_obj 가 선형 탐색(TODO)
+    evidence: exir/memory_planning.py
+notes:
+  - 메모리 계획은 Verifier 클래스로 수명 겹침이 있는 텐서가 같은 영역을 쓰지 않는지 검사한다(exir/memory_planning.py::Verifier)

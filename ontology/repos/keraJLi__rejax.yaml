@@ -1,0 +1,74 @@
+repo: keraJLi/rejax
+url: https://github.com/keraJLi/rejax
+commit: d7510951b7a89ca8463cb2a6d18e21750ec454ff
+analyzed: 2026-12-12
+domains: [rl-algorithm, rl-system]
+relevance: core
+summary: PPO·SAC·DQN·TD3·PQN·IQN 을 순수 JAX 로 구현해 학습 함수 전체를 jit/vmap 할 수 있게 한 라이브러리. 하이퍼파라미터를 pytree 리프(pytree_node=True)로 두어 vmap 가능하게 하고, 형상을 바꾸는 값만 정적 필드로 분리한다. 리플레이 버퍼도 고정 크기 JAX 링 버퍼.
+speed_claims:
+  - quote: "Benchmark on an A100 80G and a Intel Xeon 4215R CPU. Note that the hyperparameters were set to the default values of cleanRL, including buffer sizes."
+    source: README.md
+    hardware: A100 80G
+    precision: unknown
+    scale: "Hopper(brax)·Breakout(MinAtar), seed vmap"
+    step_definition: "cleanRL 대비 학습 벽시계"
+    value: null
+    unit: "speedup 그림(img/speedup_*.png)"
+    normalized: null
+    caveats: ["수치는 그림에만 있음", "버퍼를 줄이면 캐시 효율로 추가 가속 가능하다고 명시"]
+techniques:
+  - id: vmap-over-seeds-hparams
+    new: true
+    name: 학습률·γ 등을 pytree_node=True 필드로 두고 seed×하이퍼파라미터 이중 vmap
+    category: hyperparameter-optimization
+    bottlenecks: [gpu-idle, wallclock-eval-cost, recompilation]
+    evidence:
+      - path: src/rejax/algos/algorithm.py
+        symbol: Algorithm (learning_rate struct.field(pytree_node=True), total_timesteps pytree_node=False)
+      - path: examples/evo_hyperopt.py
+        symbol: "@partial(jax.vmap, in_axes=(0, None)) @partial(jax.vmap, in_axes=(None, 0))"
+    excerpt: |
+      eval_freq: int = struct.field(pytree_node=False, default=4_096)
+      learning_rate: chex.Scalar = struct.field(pytree_node=True, default=0.0003)
+      gamma: chex.Scalar = struct.field(pytree_node=True, default=0.99)
+    effect: null
+    pitfalls:
+      - 형상·루프 길이를 정하는 값(total_timesteps, 버퍼 크기)은 정적이어야 하며 바꾸면 재컴파일
+    training_use: 진화·랜덤 탐색 HPO 의 개체군 전체를 한 번의 jit 호출로 학습
+  - id: jax-ring-replay-buffer
+    new: true
+    name: 고정 크기 pytree 링 버퍼(.at[idx % size].set) + 장치 내 균등 샘플링
+    category: memory-layout
+    bottlenecks: [host-sync, memory-capacity]
+    evidence:
+      - path: src/rejax/buffers.py
+        symbol: CircularBuffer.append / extend, ReplayBuffer.sample
+    excerpt: |
+      idx = idx % self.size
+      data = jax.tree.map(lambda arr, b: arr.at[idx].set(b), self.data, batch)
+      next_index = (self.index + batch_size) % self.size
+    effect: null
+    pitfalls:
+      - 버퍼 크기가 크면 vmap 개체 수만큼 메모리 배 — README 가 버퍼 축소를 권장
+    training_use: off-policy 알고리즘도 리플레이까지 jit 안에 넣어 호스트 왕복 제거
+  - id: jit-whole-step
+    new: false
+    name: 평가 주기(eval_freq)마다 eval_callback 을 부르는 학습 전체를 scan 으로
+    category: jit-compilation
+    bottlenecks: [python-overhead]
+    evidence:
+      - path: src/rejax/algos/algorithm.py
+        symbol: Algorithm.train (eval_freq, eval_callback)
+    excerpt: |
+      eval_callback: Callable = struct.field(pytree_node=False)
+    effect: null
+    pitfalls: []
+    training_use: 평가도 jit 안 콜백으로 — 학습/평가 사이 호스트 전환 제거
+verification:
+  - kind: unit
+    path: tests/test_buffers.py
+    desc: 버퍼·호환 래퍼(brax·craftax·gymnasium) 단위 테스트
+benchmark_method:
+  - "benchmark/cleanRL/ 에 같은 설정의 cleanRL 스크립트를 두고 A100 에서 학습 시간 비교"
+anti_patterns: []
+notes: []

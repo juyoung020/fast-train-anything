@@ -1,0 +1,107 @@
+repo: allenai/OLMo-core
+url: https://github.com/allenai/OLMo-core
+commit: 2510b6347c09f4ee93790427deb6aeadf22566c8
+analyzed: 2026-12-12
+domains: [llm-training, distributed-training, data-loading]
+relevance: core
+summary: AI2의 OLMo 2/3 학습 라이브러리. 학습 처리량보다 '학습 외 비용' 제거가 돋보인다 — 지표를 N스텝 모아 별도 CPU(gloo) 프로세스 그룹·스레드풀에서 비동기 reduce, 체크포인트 비동기 저장, 동기화 없는 스텝 건너뛰기 옵티마이저, 수동 GC, numpy 사전 토큰 데이터.
+speed_claims: []
+techniques:
+  - id: async-metrics-bookkeeping
+    new: true
+    name: 지표를 GPU 텐서로 쌓아 두고 metrics_collect_interval(기본 5)마다 한꺼번에 CPU로 옮겨 별도 CPU 프로세스 그룹 + 스레드풀에서 비동기 all-reduce·로깅
+    category: postprocessing-reduction
+    bottlenecks: [host-sync, postprocessing-cost, gpu-idle]
+    evidence:
+      - path: src/olmo_core/train/trainer.py
+        symbol: "Trainer.metrics_collect_interval / async_bookkeeping / _bookkeeping_pg / _single_thread_pool / run_bookkeeping_op"
+    excerpt: |
+      metrics_collect_interval: int = 5
+      # Increasing this can improve throughput since logging metrics always requires a host-device sync.
+      ...
+      log.info("Creating new process group for async bookkeeping")
+    effect: null
+    pitfalls: ["CPU 지원 백엔드(gloo) 필요 — 없으면 동기 경로.", "bookkeeping_soft_timeout(30 s)으로 느린 작업 경고."]
+    training_use: "RL·학습 루프의 매 스텝 .item() 로깅을 없애고 N스텝 묶음 비동기 처리로 GPU 유휴 제거."
+  - id: async-checkpoint-save
+    new: true
+    name: 체크포인트를 별도 프로세스 그룹으로 비동기 저장(Future), 다음 저장 전에만 이전 Future 대기
+    category: postprocessing-reduction
+    bottlenecks: [postprocessing-cost, serialization, gpu-idle]
+    evidence:
+      - path: src/olmo_core/train/callbacks/checkpointer.py
+        symbol: "CheckpointerCallback (save_async, _await_last_checkpoint, dist.new_group)"
+      - path: src/olmo_core/distributed/checkpoint/__init__.py
+        symbol: async_save_state_dict
+    excerpt: |
+      if save_async:
+          path, self._future = self.trainer.save_checkpoint_async(ephemeral=ephemeral)
+      ...
+      self.checkpointer.process_group = dist.new_group(timeout=timedelta(minutes=30))
+    effect: null
+    pitfalls: ["저장 중 메모리 사본이 필요 — 메모리 여유 확인.", "마지막 체크포인트는 save_async=False로 동기 저장."]
+    training_use: "긴 학습의 저장 정지를 학습과 겹친다."
+  - id: loss-spike-skip-update
+    new: true
+    name: 최근 128스텝 손실·기울기 노름 평균+6σ 초과 시 step_factor=0 텐서를 곱해 호스트 동기 없이 갱신 생략
+    category: thread-sync-reduction
+    bottlenecks: [numerical-drift, host-sync]
+    evidence:
+      - path: src/olmo_core/optim/skip_step_optimizer.py
+        symbol: "SkipStepOptimizer.get_step_factor (rolling_interval_length=128, sigma_factor=6)"
+    excerpt: |
+      loss_std, loss_mean = torch.std_mean(torch.stack(self._losses[:-1]))
+      step_factor = torch.logical_and(
+          (self.latest_loss - loss_mean) <= self.sigma_factor * loss_std,
+          (self.latest_grad_norm - grad_norm_mean) <= self.sigma_factor * grad_norm_std,)
+    effect: null
+    pitfalls: ["if 분기 대신 곱셈 마스크로 써야 동기가 생기지 않는다(docstring tip)."]
+    training_use: "조건부 갱신을 장치 텐서 마스크로 — RL의 조기종료·클리핑 판정에도 같은 요령."
+  - id: manual-gc-schedule
+    new: true
+    name: GarbageCollector 콜백 — 자동 GC 끄고 정해진 스텝에 수집
+    category: thread-sync-reduction
+    bottlenecks: [straggler, python-overhead]
+    evidence:
+      - path: src/olmo_core/train/callbacks/garbage_collector.py
+        symbol: GarbageCollectorCallback
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: "다중 랭크 GC 정지 낙오자 제거."
+  - id: pretokenized-memmap-dataset
+    new: true
+    name: 사전 토큰화 numpy 파일 + 문서 연결·청크·패킹 인스턴스 소스를 조합하는 데이터 파이프라인
+    category: preprocessing-reduction
+    bottlenecks: [preprocessing-cost, dataloader-stall]
+    evidence:
+      - path: src/olmo_core/data/numpy_dataset.py
+        symbol: NumpyDatasetBase
+      - path: src/olmo_core/data/composable/packing_instance_source.py
+        symbol: packing instance source
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: "토큰화·패킹을 학습 전 단계로."
+  - id: topology-aware-rank-order
+    new: true
+    name: GCP 클러스터에서 물리 토폴로지(같은 블록·랙) 순서로 랭크 재배치해 이웃 랭크 통신을 가깝게
+    category: multi-device
+    bottlenecks: [network-bandwidth, communication]
+    evidence:
+      - path: src/olmo_core/launch/reorder_ranks_in_gcp.py
+        symbol: main
+    excerpt: null
+    effect: null
+    pitfalls: ["클라우드 메타데이터 서버 의존."]
+    training_use: "다중 노드 링·파이프라인 통신에서 랭크 순서=물리 거리."
+verification:
+  - kind: unit
+    path: src/test/
+    desc: 단위 테스트(분산 포함)
+benchmark_method:
+  - "SpeedMonitorCallback으로 TPS·MFU 기록, GPUMemoryMonitor로 메모리 기록."
+anti_patterns:
+  - desc: "매 스텝 지표 로깅 — 호스트-장치 동기로 처리량 저하(문서가 직접 지적)"
+    evidence: src/olmo_core/train/trainer.py
+notes: []

@@ -20,8 +20,8 @@ techniques:
   - id: regex-validated-bulk-numeric-parse
     new: true
     name: 정규식으로 숫자 블록만 검증한 뒤 np.fromstring/np.frombuffer 로 일괄 변환
-    category: data-pipeline
-    bottlenecks: [python-overhead, serialization]
+    category: preprocessing-reduction
+    bottlenecks: [python-overhead, serialization, preprocessing-cost]
     evidence:
       - path: src/foamlib/_files/_parsing/_parser.py
         symbol: "_POSSIBLE_FLOAT, np.fromstring(data, sep=' '), _parse_binary_numeric_list (np.frombuffer)"

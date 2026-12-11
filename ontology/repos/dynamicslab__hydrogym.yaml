@@ -93,7 +93,7 @@ techniques:
   - id: mpmd-multi-sim-vecenv
     new: true
     name: MPMD 동시 실행으로 외부 솔버 M개를 정책 하나에 연결(step_async/step_wait)
-    category: cpu-parallel
+    category: env-vectorization
     bottlenecks: [wallclock-eval-cost, sample-efficiency]
     evidence:
       - path: hydrogym/nekrs/multisim.py

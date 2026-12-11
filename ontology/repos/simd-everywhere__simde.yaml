@@ -1,0 +1,55 @@
+repo: simd-everywhere/simde
+url: https://github.com/simd-everywhere/simde
+commit: 761ea13f05fb401b0ebb2c5a216b56e12de2cac1
+analyzed: 2026-12-12
+domains: [cpu-simd]
+relevance: partial
+summary: SSE/AVX/NEON 등 인트린식을 다른 ISA(또는 스칼라) 에서 그대로 쓰게 하는 헤더 전용 이식 계층. 함수마다 '네이티브 → 대상 ISA 동등 명령 → GCC 벡터 확장 → OpenMP SIMD 힌트 스칼라 루프' 순으로 구현을 고른다. x86 전용 SIMD 코드를 Arm(애플·그래비톤) 에 옮길 때 첫 단계로 쓰인다.
+speed_claims: []
+techniques:
+  - id: portable-simd-wrapper
+    new: true
+    name: 인트린식 단위 에뮬레이션 — simde_mm_add_ps 가 x86 이면 _mm_add_ps, Arm 이면 vaddq_f32, WASM/AltiVec/LSX 동등 명령, 그 외는 벡터 확장 또는 SIMDE_VECTORIZE 스칼라 루프
+    category: simd-intrinsics
+    bottlenecks: [developer-time]
+    evidence:
+      - path: simde/x86/sse.h
+        symbol: simde_mm_add_ps
+    excerpt: |
+      #if defined(SIMDE_X86_SSE_NATIVE)
+        return _mm_add_ps(a, b);
+      #else ...
+        #if defined(SIMDE_ARM_NEON_A32V7_NATIVE)
+          r_.neon_f32 = vaddq_f32(a_.neon_f32, b_.neon_f32);
+        #elif defined(SIMDE_VECTOR_SUBSCRIPT_OPS)
+          r_.f32 = a_.f32 + b_.f32;
+        #else
+          SIMDE_VECTORIZE for (...) r_.f32[i] = a_.f32[i] + b_.f32[i];
+    effect: null
+    pitfalls:
+      - 1:1 대응이 없는 명령(_mm_movemask_epi8, 셔플 등) 은 Arm 에서 여러 명령으로 풀려 느림 — README 도 핫스팟은 점진적으로 네이티브 인트린식으로 옮기라고 권함
+      - SIMDE_ENABLE_NATIVE_ALIASES 로 _mm_* 이름을 그대로 쓰면 네이티브 헤더와 함께 include 시 충돌
+      - 폴백 루프는 -O2 이상 + 자동 벡터화가 켜져야 빠름(README)
+    training_use: x86 전용 SIMD 로 짜인 전처리·시뮬 코드를 Arm 학습 노드로 옮길 때 먼저 그대로 빌드하고, 프로파일 상위 함수만 NEON 네이티브로 교체
+  - id: isa-feature-tiered-kernels
+    new: true
+    name: 컴파일 시 매크로(SIMDE_*_NATIVE) 로 가능한 가장 빠른 구현을 선택(런타임 디스패치 아님)
+    category: simd-intrinsics
+    bottlenecks: [instruction-throughput]
+    evidence:
+      - path: simde/simde-features.h
+        symbol: SIMDE_X86_SSE_NATIVE / SIMDE_ARM_NEON_A32V7_NATIVE
+    excerpt: null
+    effect: null
+    pitfalls: [실행 장비 기능이 아니라 컴파일 플래그 기준 — -march 를 낮게 잡으면 폴백 경로로 빌드됨]
+    training_use: 대상 장비 -march 를 명시해 빌드
+verification:
+  - kind: reference-parity
+    path: test/x86/sse.c
+    desc: 네이티브 결과에서 뽑은 테스트 벡터로 에뮬레이션 결과를 대조(README 의 'compare against native' 방식)
+benchmark_method: []
+anti_patterns:
+  - desc: 에뮬레이션 계층을 그대로 두고 성능 목표 달성으로 간주 — 1:1 대응 없는 명령은 다중 명령으로 풀림
+    evidence: README.md
+notes:
+  - "성능 기법보다 이식 도구 — relevance partial"

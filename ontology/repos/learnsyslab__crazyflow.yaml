@@ -1,0 +1,184 @@
+repo: learnsyslab/crazyflow
+url: https://github.com/learnsyslab/crazyflow
+commit: e9d5f32243830e0c4d779fca11ee0e3051765486
+analyzed: 2026-12-12
+domains: [drone, rl-env, gpu-simulation, flight-dynamics]
+relevance: core
+summary: JAX 쿼드로터 시뮬(n_worlds×n_drones 이중 배치, 미분 가능). 스텝 전체 jit + 하위 스텝 lax.scan, 설정 분기를 trace 시점 파이프라인 스냅샷으로 제거, 마스크 리셋·마스크 제어 주기, MJX 충돌은 필요할 때만 동기화, 월드 축 NamedSharding, 비행 로그로 식별한 동역학 4종. RTX 4090 에서 914M steps/s 발표.
+speed_claims:
+  - quote: "up to 914 M steps/s on an RTX 4090 (first-principles dynamics, 262 K worlds)"
+    source: README.md
+    hardware: NVIDIA RTX 4090
+    precision: fp32
+    scale: "262,144 worlds × 1 drone"
+    step_definition: "500 Hz 물리 1회(Euler) + 자세 제어기 + 로터 1차 동역학"
+    value: 914000000
+    unit: steps/s
+    normalized: {value: 1828000, unit: "drone-sim-seconds/s", note: "914M/500 Hz"}
+    caveats:
+      - 매 반복 block_until_ready 로 측정 — 디스패치 지연 포함
+      - 64 worlds 에서는 GPU 1.2M < CPU 3.3M (README 표)
+      - README 표 CPU 는 Ryzen 9 7950X, 표의 월드 수(64, 1024, …)가 benchmark 스크립트 기본 스윕과 다를 수 있음(시드 노트)
+  - quote: "| 262 144 | 12.6 M | 914 M |"
+    source: README.md
+    hardware: AMD Ryzen 9 7950X (CPU 열)
+    precision: fp32
+    scale: "262,144 worlds"
+    step_definition: "위와 같음"
+    value: 12600000
+    unit: steps/s
+    normalized: null
+    caveats:
+      - CPU 는 65,536 worlds 의 15.6M 이 최고, 그 이상에서 하락
+techniques:
+  - id: jit-whole-step
+    new: false
+    name: 스텝 전체 jit
+    category: jit-compilation
+    bottlenecks: [python-overhead, launch-overhead]
+    evidence:
+      - path: crazyflow/sim/sim.py
+        symbol: Sim.build_step_fn (jax.jit, static_argnames="n_steps")
+    effect: null
+    pitfalls:
+      - n_steps 가 static 이라 값이 바뀌면 재컴파일
+    training_use: env.step 전체를 하나의 XLA 프로그램으로.
+  - id: substeps-in-kernel
+    new: false
+    name: 하위 스텝을 lax.scan 으로(unroll 조절)
+    category: kernel-structure
+    bottlenecks: [launch-overhead, memory-roundtrip]
+    evidence:
+      - path: crazyflow/sim/sim.py
+        symbol: build_step_fn (jax.lax.scan(single_step, data, length=n_steps, unroll=1))
+    excerpt: |
+      pipeline = tuple(self.step_pipeline.values())
+      def single_step(data, _):
+          for fn in pipeline:
+              data = fn(data)
+          return data, None
+      @partial(jax.jit, static_argnames="n_steps")
+      def step(data, n_steps=1):
+          data, _ = jax.lax.scan(single_step, data, length=n_steps, unroll=1)
+    effect: null
+    pitfalls:
+      - 주석 - unroll 을 키우면 XLA 융합 자유도↑ 대신 컴파일 시간↑
+    training_use: 제어 주기 1회에 물리 여러 스텝을 scan 안에서 돌려 호스트 왕복 제거.
+  - id: compile-time-branching
+    new: false
+    name: 제어 모드·적분기 선택을 파이프라인 함수 튜플 스냅샷으로 trace 시점 고정
+    category: divergence
+    bottlenecks: [branch-divergence, recompilation]
+    evidence:
+      - path: crazyflow/sim/sim.py
+        symbol: build_step_fn (pipeline 스냅샷 주석) / step_pipeline (append_fn)
+      - path: crazyflow/sim/pipeline.py
+        symbol: append_fn
+    effect: null
+    pitfalls:
+      - 설정이 바뀌면 파이프라인 재구성 필요(docstring)
+    training_use: 환경 설정 분기는 파이썬에서 함수 목록으로 조립해 커널 안에 분기를 남기지 않는다.
+  - id: mask-instead-of-branch
+    new: false
+    name: 마스크 리셋(jnp.where) + 제어 주기를 스텝 카운터 마스크로
+    category: divergence
+    bottlenecks: [branch-divergence, host-sync]
+    evidence:
+      - path: crazyflow/utils.py
+        symbol: pytree_replace / broadcast_mask
+      - path: crazyflow/sim/functional.py
+        symbol: controllable (steps, freq)
+    effect: null
+    pitfalls: []
+    training_use: 에피소드 종료 월드만 where 로 교체하고, 저주파 제어는 스텝 카운터 마스크로 같은 jit 안에서.
+  - id: ic-pool-masked-reset
+    new: false
+    name: 도메인 랜덤화를 리셋 파이프라인에 넣어 jit, NEXT_STEP 자동 리셋
+    category: training-loop
+    bottlenecks: [host-sync, python-overhead]
+    evidence:
+      - path: crazyflow/envs/drone_env.py
+        symbol: DroneEnv (append_fn(reset_pipeline, reset_randomization), _marked_for_reset, AutoresetMode.NEXT_STEP)
+    effect: null
+    pitfalls: []
+    training_use: 리셋·랜덤화를 장치 위 jit 함수로 묶어 벡터 env 리셋 때 호스트 개입을 없앤다.
+  - id: lazy-auxiliary-compute
+    new: false
+    name: MJX 충돌·렌더 동기화는 필요한 메서드에서만(requires_mujoco_sync)
+    category: kernel-structure
+    bottlenecks: [memory-roundtrip, wallclock-eval-cost]
+    evidence:
+      - path: crazyflow/sim/sim.py
+        symbol: requires_mujoco_sync (mjx_synced 플래그)
+    effect: null
+    pitfalls:
+      - MJX 충돌은 감지 전용, 동역학에 반영 안 됨(시드 노트)
+    training_use: 비싼 부가 상태(충돌·렌더)는 더티 플래그로 필요 시에만 계산.
+  - id: world-axis-sharding
+    new: false
+    name: 월드 축 NamedSharding, 모델 파라미터는 복제
+    category: multi-device
+    bottlenecks: [memory-capacity]
+    evidence:
+      - path: crazyflow/sim/sharding.py
+        symbol: world_mesh / placement (PartitionSpec(WORLD_AXIS) vs PartitionSpec())
+    effect: null
+    pitfalls: []
+    training_use: 독립 월드는 통신 없이 장치에 나눈다.
+  - id: fp32-default
+    new: false
+    name: 기본 float32, freq > 10000 이면 x64 요구
+    category: precision
+    bottlenecks: [fp64-throughput, numerical-drift]
+    evidence:
+      - path: crazyflow/sim/sim.py
+        symbol: Sim.__init__ (freq > 10_000 and not jax_enable_x64)
+    effect: null
+    pitfalls: []
+    training_use: 정밀도 정책을 dt 에 연결해 명시적으로 검사.
+  - id: measure-warmup-batch-sync
+    new: false
+    name: 워밍업 후 측정, 반복마다 block_until_ready, 최대/최소 10배 넘으면 JIT 경고
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: benchmark/main.py
+        symbol: analyze_timings / profile_step
+    excerpt: |
+      if tmax / tmin > 10:
+          print("Warning: Fn time varies by more than 10x. Is JIT compiling during the benchmark?")
+      fps = n_frames / total_time
+    effect: null
+    pitfalls:
+      - 반복마다 동기화하므로 비동기 디스패치 이득은 측정에서 빠짐
+    training_use: 벤치에서 컴파일 혼입을 시간 분산으로 자동 감지.
+  - id: system-id-from-flight-logs
+    new: true
+    name: 비행 로그 최소제곱으로 단순화 동역학 계수 식별
+    category: model-reduction
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: crazyflow/dynamics/utils/identification.py
+        symbol: identification
+      - path: tests/integration/dynamics/test_identification_pipeline.py
+        symbol: test_identification_pipeline
+    effect: null
+    pitfalls: []
+    training_use: 1차 원리 대신 실측으로 맞춘 저차 동역학을 쓰면 스텝이 싸지고 sim-to-real 간격도 준다.
+verification:
+  - kind: fuzzing
+    path: tests/fuzzing/test_mellinger.py
+    desc: hypothesis 로 JAX Mellinger 제어기를 실제 펌웨어 바인딩(cffirmware)과 대조
+  - kind: unit
+    path: tests/unit
+    desc: 기울기·동역학 단위 테스트
+  - kind: unit
+    path: tests/integration/dynamics/test_identification_pipeline.py
+    desc: 식별 파이프라인 통합 테스트
+benchmark_method:
+  - benchmark/main.py profile_step — 워밍업 컴파일 후 n_steps 반복, 반복마다 block_until_ready, fps = n_steps·n_worlds/총시간, 실시간 배수 함께 출력
+anti_patterns:
+  - desc: 반복마다 block_until_ready — 실제 학습 루프의 비동기 디스패치와 다른 조건에서 측정
+    evidence: benchmark/main.py
+notes:
+  - 시드 노트(work/seed_repo_notes/learnsyslab__crazyflow.md)를 현재 커밋 코드로 재확인.

@@ -1,0 +1,136 @@
+repo: uxlfoundation/oneDNN
+url: https://github.com/uxlfoundation/oneDNN
+commit: 524046ff905374b6403985c0b0d868b08f07587d
+analyzed: 2026-12-12
+domains: [ml-framework, cpu-simd, linear-algebra-lib]
+relevance: core
+summary: 인텔 주도 딥러닝 기본 연산 라이브러리(PyTorch·TensorFlow·OpenVINO·ONNX Runtime CPU 백엔드). x64 커널을 Xbyak 으로 실행 시 기계어 생성(JIT)하며, 핵심은 batch-reduce GEMM(BRGeMM) 커널 — 누산기를 레지스터 파일 끝부터 배정하고 AMX 타일·VNNI·bf16 dot 명령을 쓰며 바이어스·활성화·스케일을 저장 직전 융합(post-ops). 생성 비용은 LRU 프리미티브 캐시로 상각.
+speed_claims: []
+techniques:
+  - id: runtime-jit-asm-kernel
+    new: true
+    name: Xbyak 기반 jit_generator 로 모양·데이터형·ISA·post-op 조합마다 전용 기계어를 실행 시 생성(BRGeMM 커널 등)
+    category: codegen
+    bottlenecks: [instruction-throughput, register-pressure]
+    evidence:
+      - path: src/cpu/x64/jit_generator.hpp
+        symbol: jit_generator
+      - path: src/cpu/x64/brgemm/jit_brgemm_kernel.cpp
+        symbol: jit_brgemm_kernel_t
+    excerpt: null
+    effect: null
+    pitfalls: [생성 비용이 커서 캐시 없이 매 호출 생성하면 손해 → 프리미티브 캐시]
+    training_use: 형태가 고정된 학습 루프에서는 첫 스텝에 생성된 커널을 계속 재사용
+  - id: register-blocked-microkernel
+    new: true
+    name: "BRGeMM 누산기 배정 — accm(ld_block, bd, ld) = 최대 유효 레지스터 - 1 - (bd*ld_block + ld), 브로드캐스트·로드 레지스터는 그 아래, 남은 수로 bd_block×ld_block2 결정"
+    category: registers-occupancy
+    bottlenecks: [register-pressure]
+    evidence:
+      - path: src/cpu/x64/brgemm/jit_brgemm_kernel.cpp
+        symbol: "accm / bcst / load / max_effective_vregs"
+    excerpt: |
+      Vmm accm(int ld_block, int bd, int ld) const noexcept {
+          return Vmm(max_effective_vregs - 1 - (bd * ld_block + ld));
+      }
+      int idx = max_effective_vregs - 1 - (brg.ld_block2 * brg.bd_block) - bd;  // bcst
+    effect: null
+    pitfalls:
+      - post-op·f4 압축 해제 등이 레지스터를 빼앗으면(used_vregs) 누산기 타일이 줄어듦
+      - "ldb 로 인덱싱하면 ld_block2 ≥ 6 에서 zmm31 을 넘는 버그를 주석에 기록"
+    training_use: 레지스터 예산표(누산 + 브로드캐스트 + 로드 + post-op 임시) 를 먼저 계산하고 타일을 정함
+  - id: batch-reduce-gemm
+    new: true
+    name: "BRGeMM — 주소 배열로 주어진 여러 작은 A_i·B_i 곱을 한 커널 안에서 같은 C 누산기에 합산(C += Σ A_i B_i), 합성곱·RNN·어텐션을 이 하나로 표현"
+    category: kernel-structure
+    bottlenecks: [memory-roundtrip, launch-overhead]
+    evidence:
+      - path: doc/ukernel_api/operations/brgemm.md
+        symbol: Batch-Reduce General Matrix Multiplication
+      - path: src/cpu/x64/brgemm/brgemm.cpp
+        symbol: brgemm_kernel_execute
+    excerpt: |
+      The batch-reduce General Matrix Multiplication ukernel (BRGeMM) is an operation
+      that computes a small matrix multiplication batch and accumulates their results
+    effect: null
+    pitfalls: []
+    training_use: 그래디언트 누적·합성곱처럼 '여러 곱의 합' 은 중간 C 를 메모리에 쓰지 않고 레지스터에서 합산
+  - id: epilogue-fusion
+    new: true
+    name: post-ops 속성으로 eltwise·sum·binary·스케일을 누산기 저장 직전에 적용(store_accumulators_apply_post_ops)
+    category: kernel-fusion
+    bottlenecks: [memory-bandwidth, memory-roundtrip]
+    evidence:
+      - path: doc/functional_api/programming_model/attributes_post_ops.md
+        symbol: post-ops
+      - path: src/cpu/x64/brgemm/jit_brgemm_kernel.cpp
+        symbol: store_accumulators_apply_post_ops
+    excerpt: |
+      The operation fusion typically reduces the memory bandwidth pressure hence leading to higher performance.
+    effect: null
+    pitfalls: [지원 안 되는 조합은 융합 없이(또는 참조 구현으로) 실행 — 문서가 '느리면 융합 의미 없음' 경고]
+    training_use: CPU 추론 정책의 Linear+bias+ReLU 를 한 커널로
+  - id: matrix-extension-outer-product
+    new: true
+    name: AMX 타일(tileloadd/tdpbf16ps) 과 AVX-512 VNNI/bf16(vdpbf16ps) 경로를 같은 BRGeMM 생성기에서 선택
+    category: tensor-cores
+    bottlenecks: [compute-bound, tensor-core-underuse]
+    evidence:
+      - path: src/cpu/x64/brgemm/jit_brgemm_kernel.cpp
+        symbol: "maybe_tileloadd_nt / vdpbf16ps"
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 사파이어래피즈 이상에서 bf16 CPU 학습·추론
+  - id: simd-element-packing
+    new: true
+    name: 블록 메모리 형식 nChw16c(AVX-512)·nChw8c(AVX2) — 채널을 벡터 폭으로 묶어 연속 배치
+    category: memory-layout
+    bottlenecks: [uncoalesced-access, cache-miss]
+    evidence:
+      - path: doc/common_concepts/understanding_memory_formats.md
+        symbol: Blocked Layout
+    excerpt: |
+      In order to achieve better vectorization and cache reuse oneDNN
+      introduces blocked layout that splits one or several dimensions into the blocks
+    effect: null
+    pitfalls: [프레임워크 텐서(nchw) 와 오갈 때 reorder 비용 — 연속된 연산 사이에서는 블록 형식 유지]
+    training_use: CPU 합성곱 관측 인코더는 블록 형식을 유지하고 경계에서만 reorder
+  - id: jit-kernel-compile-cache
+    new: true
+    name: 프리미티브 캐시 — 생성된 프리미티브를 키(연산·형태·속성) 로 LRU 보관해 JIT 재생성 회피
+    category: jit-compilation
+    bottlenecks: [recompilation]
+    evidence:
+      - path: src/common/primitive_cache.cpp
+        symbol: primitive cache
+      - path: doc/functional_api/caching/primitive_cache.md
+        symbol: 문서
+    excerpt: |
+      To mitigate primitive creation overhead, oneDNN provides the primitive cache
+      which automatically caches created primitives to avoid repeating JIT compilation
+    effect: null
+    pitfalls: [형태가 매번 바뀌면 캐시 용량 초과로 계속 축출 — 형태 버킷팅 필요]
+    training_use: 가변 배치는 몇 가지 크기로 버킷팅해 캐시 적중 유지
+  - id: software-prefetch-distance
+    new: true
+    name: brgattr.hint_prefetchw 로 출력 C/D 에 prefetchw(쓰기 의도) 삽입
+    category: memory-layout
+    bottlenecks: [cache-miss]
+    evidence:
+      - path: src/cpu/x64/brgemm/jit_brgemm_kernel.cpp
+        symbol: "prefetchw(ptr[reg_aux_C]) / brgemm_prfw_loop_store"
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 출력 저장 전 소유권 획득을 미리 해 RFO 지연 숨김
+verification:
+  - kind: reference-parity
+    path: tests/benchdnn
+    desc: benchdnn 이 모든 프리미티브를 참조 구현과 대조(정확도 모드) 하고 성능 모드로 측정
+benchmark_method:
+  - "doc/performance/benchdnn.md: --mode=P 성능 측정, ONEDNN_VERBOSE 로 선택된 구현·시간 출력"
+  - "doc/performance/inspecting_jit.md: 생성된 JIT 코드를 덤프해 디스어셈블"
+anti_patterns: []
+notes:
+  - "ONEDNN_MAX_CPU_ISA(dispatcher_control.md) 로 ISA 를 낮춰 경로별 비교 가능"

@@ -97,7 +97,7 @@ techniques:
     new: true
     name: 스레드마다 Model/Data 사본을 둔 풀 + OpenMP static 배치 분배
     category: cpu-parallel
-    bottlenecks: [load-imbalance]
+    bottlenecks: [load-imbalance, lock-contention]
     evidence:
       - path: include/pinocchio/src/algorithm/parallel/aba.hxx
         symbol: abaInParallel

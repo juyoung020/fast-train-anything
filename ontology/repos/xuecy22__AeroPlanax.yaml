@@ -1,0 +1,96 @@
+repo: xuecy22/AeroPlanax
+url: https://github.com/xuecy22/AeroPlanax
+commit: 40fe2dd8768a133e5adec9648f91b79617950970
+analyzed: 2026-12-12
+domains: [rl-env, flight-dynamics, gpu-simulation, rl-algorithm]
+relevance: core
+summary: JAX 고정익(hifi F-16 표 보간)·미사일 다중 에이전트 RL 환경 + PureJaxRL 식 MAPPO. env.step 을 vmap(기체)+lax.scan(하위 스텝)으로, 학습 전체(롤아웃·GAE·업데이트)를 jax.jit(make_train) 하나로 GPU 에 상주시키고 로그는 io_callback 으로 내보낸다. 정답 대조가 없어 lef 증분 계수 인자 순서 버그가 남아 있다.
+speed_claims: []
+techniques:
+  - id: vmap-batching
+    new: false
+    name: 기체·미사일 단위 vmap, 환경 단위 vmap
+    category: vectorization
+    bottlenecks: [python-overhead]
+    evidence:
+      - path: envs/aeroplanax.py
+        symbol: step_sim_fn (jax.vmap(fighterplane.update, in_axes=(0,0,None)), jax.vmap(missile.update))
+      - path: train_heading.py
+        symbol: _env_step (jax.vmap(env.step))
+    effect: null
+    pitfalls: []
+    training_use: 에이전트 축과 환경 축 이중 vmap 으로 다중 에이전트 배치.
+  - id: substeps-in-kernel
+    new: false
+    name: agent_interaction_steps 만큼 하위 물리 스텝을 lax.scan 으로
+    category: kernel-structure
+    bottlenecks: [launch-overhead]
+    evidence:
+      - path: envs/aeroplanax.py
+        symbol: jax.lax.scan(step_sim_fn, init=state, length=self.agent_interaction_steps)
+    effect: null
+    pitfalls: []
+    training_use: 정책 주기와 물리 주기를 분리해 한 jit 안에서.
+  - id: gpu-resident-rollout
+    new: false
+    name: 롤아웃·GAE·PPO 업데이트 전체를 jax.jit(make_train) 하나로
+    category: gpu-residency
+    bottlenecks: [host-sync, gpu-idle, pcie-transfer]
+    evidence:
+      - path: train_heading.py
+        symbol: make_train / train_jit = jax.jit(make_train(config)) / jax.lax.scan(_env_step)
+    effect: null
+    pitfalls:
+      - 학습 전체가 한 번의 jit — 컴파일 시간이 길고 중간 체크포인트는 끝에서만 저장
+    training_use: 환경과 학습을 같은 XLA 프로그램으로 묶어 GPU 가 호스트를 기다리는 구간을 없앤다.
+  - id: async-log-callback
+    new: true
+    name: jit 안 학습 지표를 io_callback 으로 호스트 텐서보드에 기록
+    category: postprocessing-reduction
+    bottlenecks: [host-sync, postprocessing-cost]
+    evidence:
+      - path: train_heading.py
+        symbol: callback(metric) / jax.experimental.io_callback(callback, None, metric)
+    excerpt: |
+      def callback(metric):
+          for k, v in metric["loss"].items():
+              writer.add_scalar('loss/{}'.format(k), v, env_steps)
+      jax.experimental.io_callback(callback, None, metric)
+    effect: null
+    pitfalls:
+      - io_callback 은 순서 보장형이라 장치가 호스트 콜백 완료를 기다릴 수 있음 — 무거운 로깅은 GPU 유휴를 만든다(추정)
+      - 콜백 안에서 boolean 마스크 평균을 넘파이로 계산(호스트 비용)
+    training_use: 지표는 업데이트당 한 번 작은 배열만 내보내고, 집계는 장치에서 끝낸 뒤 넘긴다.
+  - id: table-interp-search
+    new: false
+    name: hifi F-16 계수표 삼선형·이선형 보간(searchsorted)
+    category: memory-layout
+    bottlenecks: [algorithmic-complexity]
+    evidence:
+      - path: envs/core/simulators/fighterplane/aero_data.py
+        symbol: trilinear_interp / bilinear_interp / linear_interp (jnp.searchsorted)
+    effect: null
+    pitfalls:
+      - 표마다 searchsorted 를 반복 — 같은 축(alpha, beta) 인덱스를 공유하지 않음
+    training_use: 계수표 보간은 축 인덱스를 한 번 구해 여러 표에 재사용하면 더 싸다.
+  - id: fp32-default
+    new: false
+    name: JAX 기본 float32
+    category: precision
+    bottlenecks: [fp64-throughput]
+    evidence:
+      - path: envs/core/simulators/fighterplane/dynamics.py
+        symbol: update
+    effect: null
+    pitfalls: []
+    training_use: 소비자 GPU 기본 정밀도.
+verification: []
+benchmark_method: []
+anti_patterns:
+  - desc: lef 증분 계수에서 _Cx 등 (DH, beta, alpha) 표를 (alpha, beta, 0) 순서로 호출 — 정답 대조 테스트가 없어 남은 물리 버그
+    evidence: envs/core/simulators/fighterplane/dynamics.py (delta_Cx_lef = _Cx_lef((alpha, beta)) - _Cx((alpha, beta, 0)))
+  - desc: 같은 F-16 모델 소스가 dynamics/F16_jax 와 envs/core/simulators 에 중복 — 한쪽만 고쳐질 위험
+    evidence: dynamics/F16_jax/hifi_F16_AeroData.py, envs/core/simulators/fighterplane/aero_data.py
+notes:
+  - README 에 속도 수치 없음(시드 노트) — 정규화 불가.
+  - 시드 노트의 lef 버그를 현재 커밋에서 재확인함.

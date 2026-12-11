@@ -115,7 +115,7 @@ techniques:
     bottlenecks: [memory-capacity, serialization]
     evidence:
       - path: src/llama-mmap.cpp
-        symbol: llama_mmap
+        symbol: llama_mmap::impl
     effect: null
     pitfalls:
       - 페이지 폴트가 첫 추론에 몰린다(mlock 선택)

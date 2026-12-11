@@ -44,8 +44,8 @@ techniques:
   - id: gpu-residency-tracking
     new: true
     name: GPU 텐서 핸들의 상주 여부를 추적해 불필요한 gather(장치→호스트 복사) 회피
-    category: memory-layout
-    bottlenecks: [pcie-transfer, host-sync]
+    category: gpu-residency
+    bottlenecks: [pcie-transfer, host-sync, gpu-idle]
     evidence:
       - path: crates/runmat-accelerate/src/fusion_residency.rs
         symbol: mark, is_resident, clear_inputs

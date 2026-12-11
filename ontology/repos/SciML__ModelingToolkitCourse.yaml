@@ -1,0 +1,56 @@
+repo: SciML/ModelingToolkitCourse
+url: https://github.com/SciML/ModelingToolkitCourse
+commit: caf41b7ca6ed2c5a3ee2c97be511d690709adc9e
+analyzed: 2026-12-12
+domains: [ode-dae, education-reference, compiler-dsl]
+relevance: partial
+summary: ModelingToolkit 강의 자료(비인과 모델링, 강성 ODE·DAE 수치해법, 지표 축소, tearing, 디지털 트윈). 코드 기법보다 "적분기 선택과 스텝 크기·차수 균형" 같은 수학적 원리 설명이 중심.
+speed_claims: []
+techniques:
+  - id: order-vs-stepsize-tradeoff
+    new: true
+    name: 작업량=f 평가 수로 보고, 허용오차에서 h 를 최대로 하는 차수 선택(실무 3~9차)
+    category: algo-selection
+    bottlenecks: [iteration-count, wallclock-eval-cost]
+    evidence:
+      - path: docs/src/lectures/lecture3.md
+        symbol: "The Fundamental Tension in ODE Solvers / Optimal Order"
+    excerpt: |
+      the purpose of a good ODE solver is to choose an h as large as possible in order to
+      achieve a given error tolerance ... In practice, this has empirically been found to be
+      between 3-9
+    effect: null
+    pitfalls:
+      - "야코비안 고유값이 크면(강성) 안정성 때문에 h 가 묶여 저차가 유리"
+    training_use: 시뮬 적분기를 고를 때 스텝당 비용이 아니라 목표 오차 달성에 필요한 f 평가 수로 비교한다.
+  - id: inplace-rhs-remake
+    new: true
+    name: 제자리(in-place) f(du,u,p) 형식 + remake 로 문제 재생성 시 할당 최소화
+    category: memory-layout
+    bottlenecks: [memory-capacity, python-overhead]
+    evidence:
+      - path: docs/src/lectures/lecture1.md
+        symbol: "in-place form / remake"
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 에피소드마다 문제를 새로 만들지 말고 초기값·파라미터만 바꿔 재사용.
+  - id: compliance-regularization
+    new: true
+    name: 강체 구속(질량 없는 막대)을 강성 있는 컴플라이언스로 바꿔 DAE 특이성 회피
+    category: problem-structure
+    bottlenecks: [ill-conditioning, correctness-risk]
+    evidence:
+      - path: docs/src/lectures/lecture6.md
+        symbol: stiffness_pendulum
+    excerpt: |
+      λ ~ k*(L - L_0) # string stiffness
+    effect: null
+    pitfalls:
+      - "강성 k 가 크면 강성 ODE 가 되어 암시적 적분기 필요"
+    training_use: 구속이 있는 로봇·비행체 모델이 풀리지 않을 때 물리적으로 타당한 유연성을 넣어 잘 정의된 ODE 로 만든다.
+verification: []
+benchmark_method: []
+anti_patterns: []
+notes:
+  - "lecture2: 완전 압축성을 넣으면 함수 평가·야코비안·풀이·스텝이 모두 늘어난다는 비교(수치는 강의 실행 결과에만)"

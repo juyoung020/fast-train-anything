@@ -1,0 +1,48 @@
+repo: instadeepai/jumanji
+url: https://github.com/instadeepai/jumanji
+commit: be60de60db789cb708224523ced5271294584a6a
+analyzed: 2026-12-12
+domains: [rl-env, gpu-simulation]
+relevance: partial
+summary: 조합 최적화·라우팅·퍼즐 등 22 개 JAX 환경 모음. 고정 크기 상태 배열과 행동 마스크(visited_mask 반전)로 가변 길이 문제를 정적 형상으로 표현하고, VmapWrapper(AutoResetWrapper) 조합으로 배치 자동 리셋을 제공한다. 처리량 수치는 저장소에 없다.
+speed_claims: []
+techniques:
+  - id: static-shape-action-mask
+    new: true
+    name: 가변 길이 조합 문제를 최대 크기 고정 배열 + 불리언 행동 마스크로 표현(.at[].set 갱신)
+    category: divergence
+    bottlenecks: [recompilation, branch-divergence]
+    evidence:
+      - path: jumanji/environments/routing/tsp/env.py
+        symbol: TSP._update_state (visited_mask.at[action].set(True)), observe (action_mask=~state.visited_mask)
+    excerpt: |
+      visited_mask=state.visited_mask.at[action].set(True),
+      trajectory=state.trajectory.at[state.num_visited].set(action),
+      action_mask=~state.visited_mask,
+    effect: null
+    pitfalls: []
+    training_use: 개체·후보 수가 변하는 환경은 최대 크기 버퍼 + 유효 마스크로 정적 형상을 유지해 jit 재컴파일과 분기를 없앤다
+  - id: mask-instead-of-branch
+    new: false
+    name: AutoResetWrapper 의 lax.cond 를 VmapWrapper 로 감싸면 배치 select 로 변환(양쪽 다 계산)
+    category: divergence
+    bottlenecks: [branch-divergence]
+    evidence:
+      - path: jumanji/wrappers.py
+        symbol: AutoResetWrapper.step (jax.lax.cond(timestep.last(), self._auto_reset, ...)), VmapWrapper
+    excerpt: |
+      state, timestep = jax.lax.cond(timestep.last(), self._auto_reset,
+          lambda s, t: (s, self._maybe_add_obs_to_extras(t)), state, timestep)
+    effect: null
+    pitfalls:
+      - vmap 아래 cond 는 select 가 되어 리셋 경로가 매 스텝 전 env 에 대해 실행됨(JAX 의미론) — 리셋이 비싸면 비용
+      - 종료 관측은 extras["next_obs"] 에 저장(truncation 부트스트랩용)
+    training_use: 래퍼 순서를 Vmap(AutoReset(env)) 로 두고 리셋 비용을 측정해 두 경로 계산이 감당 가능한지 확인
+verification:
+  - kind: unit
+    path: jumanji/environments/
+    desc: 환경별 *_test.py (스텝·리셋·명세 검사, jit 가능 여부)
+benchmark_method: []
+anti_patterns: []
+notes:
+  - "relevance partial: 환경 모음 자체이며 고속화 기법은 JAX 정적 형상 관례 수준."

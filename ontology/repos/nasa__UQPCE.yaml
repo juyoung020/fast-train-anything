@@ -1,0 +1,67 @@
+repo: nasa/UQPCE
+url: https://github.com/nasa/UQPCE
+commit: 33b6435578e7f2fc4e2cc49c186ccf19a3a9616d
+analyzed: 2026-12-12
+domains: [surrogate-uq, aircraft-design, math-optimization]
+relevance: partial
+summary: 비침투 다항식 혼돈 전개(PCE) 대리모델로 불확실성(평균·분산·Sobol·CVaR)을 추정하는 NASA 연구 코드. OpenMDAO 컴포넌트로 감싸 최적화 루프 안에서 UQ 통계를 미분 가능하게 쓰며, 계수가 응답에 선형이라 야코비안을 셋업 때 상수로 선언한다.
+speed_claims: []
+techniques:
+  - id: polynomial-chaos-surrogate
+    new: true
+    name: 고비용 해석 대신 PCE 대리모델 - 샘플 응답에 직교 다항식 기저를 최소제곱으로 맞춰 평균(0차 계수)·분산·Sobol 지수를 계수에서 바로 계산
+    category: model-reduction
+    bottlenecks: [wallclock-eval-cost, sample-efficiency]
+    evidence:
+      - path: uqpce/pce/_helpers.py
+        symbol: solve_coeffs / calc_sobols
+      - path: uqpce/mdao/coeffcomp.py
+        symbol: CoefficientsComp.compute (mean = matrix_coeffs[0])
+    excerpt: |
+      basis_transform = np.dot(var_basis_T, var_basis)
+      matrix_coeffs = solve(basis_transform, np.dot(var_basis_T, responses))
+    effect: null
+    pitfalls:
+      - 정규방정식(XᵀX) 풀이는 조건수를 제곱 — 코드가 조건수 20 초과 시 경고만 냄
+    training_use: 도메인 무작위화 파라미터에 대한 성능 통계를 몬테카를로 대신 소수 샘플 + PCE 로 추정(정책 강건성 평가 비용 절감)
+  - id: constant-linear-jacobian-declare
+    new: true
+    name: 출력이 입력에 선형인 컴포넌트는 야코비안 (XᵀX)⁻¹Xᵀ 를 setup 때 상수 val 로 한 번 선언, compute_partials 생략
+    category: differentiation
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: uqpce/mdao/coeffcomp.py
+        symbol: CoefficientsComp.setup (declare_partials val=...)
+    excerpt: |
+      self.declare_partials(of='matrix_coeffs', wrt='responses',
+          val=np.dot(np.linalg.inv(self._basis_transform), self._var_basis_T))
+    effect: null
+    pitfalls:
+      - 명시적 inv 사용(수치적으로는 분해 재사용이 안전)
+    training_use: 선형 후처리(정규화·평균·통계)의 미분은 상수로 미리 계산해 매 반복 재계산 제거
+  - id: stepwise-term-selection
+    new: true
+    name: 단계적 회귀·후진 제거(alpha_out 0.15)·최적 부분집합으로 PCE 항 수를 줄여 과적합·샘플 수 감소
+    category: model-reduction
+    bottlenecks: [sample-efficiency]
+    evidence:
+      - path: uqpce/pce/stats/model.py
+        symbol: stepwise_regression / backward_elimination / best_subset
+    excerpt: null
+    effect: null
+    pitfalls:
+      - 매 후보마다 solve_coeffs 재호출(정규방정식 반복)
+    training_use: 대리모델 특징·기저 선택을 통계 검정으로 줄여 필요한 시뮬 샘플 수를 낮춤
+verification:
+  - kind: unit
+    path: uqpce/pce/tests
+    desc: PCE 통계·변수 분포 단위 테스트, examples/GMM/sample_verify.py 표본 검증
+benchmark_method: []
+anti_patterns:
+  - desc: evaluate_points 가 샘플마다 파이썬 루프로 lambdify 함수 호출, 크기 판정을 위해 첫 샘플을 3번 평가
+    evidence: uqpce/pce/_helpers.py evaluate_points
+  - desc: 정규방정식 + 명시적 역행렬로 계수·야코비안 계산(QR/lstsq 대비 조건수 제곱)
+    evidence: uqpce/pce/_helpers.py solve_coeffs, uqpce/mdao/coeffcomp.py
+notes:
+  - mpi4py 가 있으면 rank·size 를 잡아 관리자/작업자 구분(is_manager) — 분산 사용 범위는 파일별
+  - 속도 수치 발표 없음

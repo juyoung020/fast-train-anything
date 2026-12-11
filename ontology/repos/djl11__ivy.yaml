@@ -1,0 +1,73 @@
+repo: djl11/ivy
+url: https://github.com/djl11/ivy
+commit: 82b4d67c8d8af9af7ace1d7a02bac9770b50628e
+analyzed: 2026-12-12
+domains: [ml-framework, ml-compiler]
+relevance: partial
+summary: ML 코드를 프레임워크 간(torch↔tf↔jax) 변환하는 Ivy. 그래프 트레이서가 함수 호출을 몽키패치로 기록해 래퍼·미사용 연산을 제거한 DAG 와 소스를 생성하고, 데이터 포맷 전치를 줄이는 AST 최적화가 있다.
+speed_claims:
+  - quote: "Original: ~0.57ms ... Compiled: ~0.22ms"
+    source: ivy/tracer/README.md
+    hardware: null
+    precision: unknown
+    scale: "작은 예제 함수 1회 호출"
+    step_definition: "함수 1회 호출 time.time() 차"
+    value: 0.22
+    unit: ms
+    normalized: null
+    caveats:
+      - "워밍업 없이 time.time() 1회 측정"
+  - quote: "print(f\"Original: {time.time() - start:.4f}s\")  # ~0.4957s ... # ~0.0006s"
+    source: ivy/tracer/README.md
+    hardware: null
+    precision: unknown
+    scale: "sum/prod/sin/cos/tan/round 예제, 입력 원소 1개"
+    step_definition: "원 함수 첫 호출 vs 트레이스된 함수 호출"
+    value: 0.0006
+    unit: s
+    normalized: null
+    caveats:
+      - "원 함수 쪽은 첫 호출(백엔드 초기화 포함 추정)이라 비교가 불공정"
+techniques:
+  - id: trace-prune-wrapper-ops
+    new: true
+    name: 함수 호출을 기록해 출력에서 역추적, 래퍼·미사용 연산을 뺀 DAG 로 재실행
+    category: jit-compilation
+    bottlenecks: [python-overhead]
+    evidence:
+      - path: ivy/tracer/wrapping.py
+        symbol: _wrap_function_for_op_logging
+      - path: ivy/tracer/graph.py
+        symbol: Graph.connect
+      - path: ivy/tracer/source_gen.py
+        symbol: module
+    excerpt: |
+      torch.nn.functional.linear = _wrap_function_for_op_logging(torch.nn.functional.linear, graph)
+    effect: null
+    pitfalls:
+      - "파이썬 제어 흐름·동적 형상을 완전히 잡지 못함(README Cons)"
+      - "id(메모리 주소)로 입출력 연결 — 텐서 재사용·인플레이스에 취약(추정)"
+    training_use: 다층 래퍼(추상화 레이어)가 있는 환경·정책 코드를 한 번 트레이스해 원시 연산만 남긴 함수로 바꿔 파이썬 오버헤드를 없앤다.
+  - id: transpose-hoisting-data-format
+    new: true
+    name: 연속 conv 블록 앞뒤에만 NCHW↔NHWC 전치를 두는 AST 최적화
+    category: memory-layout
+    bottlenecks: [memory-roundtrip]
+    evidence:
+      - path: ivy/tracer/graph_optimizer.py
+        symbol: "DataFormatCheck / DataFormatApply"
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "활성화 목록이 relu·sigmoid 로 하드코딩"
+    training_use: 프레임워크 간 이식된 CNN 정책에서 층마다 생기는 전치를 블록 경계로 몰아 메모리 왕복을 줄인다.
+verification:
+  - kind: reference-parity
+    path: ivy_tests/test_ivy
+    desc: 백엔드별 함수 결과를 서로 대조하는 대규모 테스트
+benchmark_method: []
+anti_patterns:
+  - desc: README 성능 비교가 워밍업 없는 time.time() 단발 측정이고 원 함수만 첫 호출 비용을 포함
+    evidence: ivy/tracer/README.md
+notes:
+  - "저장소는 djl11 개인 포크 경로지만 원 ivy-llc 와 동일 구조"

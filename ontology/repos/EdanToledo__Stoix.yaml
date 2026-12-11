@@ -1,0 +1,93 @@
+repo: EdanToledo/Stoix
+url: https://github.com/EdanToledo/Stoix
+commit: 8fff19c94a478c1e1ff75fbf10396d488aa25d70
+analyzed: 2026-12-12
+domains: [rl-algorithm, rl-system]
+relevance: core
+summary: DeepMind Podracer 의 두 구조를 구현한 JAX RL 모음. Anakin(환경까지 JAX, 학습 전체 pmap+scan)과 Sebulba(CPU 환경 + 장치 분리 — 액터 스레드가 액터 GPU 에서 추론·CPU env 스텝, 궤적을 학습 장치로 device_put_sharded 해 크기 1 큐로 넘기고 학습자 스레드가 pmap 업데이트)를 제공한다.
+speed_claims: []
+techniques:
+  - id: actor-learner-device-split
+    new: true
+    name: 장치를 액터용·학습자용으로 나누고 스레드로 동시 실행(Sebulba) — 수집과 업데이트를 겹쳐 GPU 유휴 제거
+    category: async-pipelining
+    bottlenecks: [gpu-idle, host-sync]
+    evidence:
+      - path: stoix/systems/ppo/sebulba/ff_ppo.py
+        symbol: get_actor_thread / get_learner_thread (threading.Thread), config.arch.actor.device_ids, learner_devices
+      - path: stoix/utils/sebulba_utils.py
+        symbol: OnPolicyPipeline, ParameterServer
+    excerpt: |
+      sharded_traj_storage = PPOTransition(*[jax.device_put_sharded(x, devices=learner_devices)
+                                             for x in partitioned_traj_storage])
+      success = rollout_pipeline.send_rollout(thread_lifetime.id, payload)
+    effect: null
+    pitfalls:
+      - 액터마다 정책 버전이 학습자보다 1 늦음(policy lag) — on-policy 라도 버전 기록
+    training_use: CPU 시뮬 + 다중 GPU 면 GPU 하나는 추론 전용, 나머지는 학습 전용으로 파이프라인
+  - id: bounded-queue-backpressure
+    new: true
+    name: 액터별 maxsize=1 큐(궤적·파라미터)로 생산자-소비자 동기화를 최소화하고 지연 상한 고정
+    category: thread-sync-reduction
+    bottlenecks: [lock-contention, memory-capacity, sample-efficiency]
+    evidence:
+      - path: stoix/utils/sebulba_utils.py
+        symbol: OnPolicyPipeline.__init__ (queue.Queue(maxsize=queue_maxsize)), ParameterServer._create_param_queues
+    excerpt: |
+      for _ in range(total_num_actors):
+          self.rollout_queues.append(queue.Queue(maxsize=queue_maxsize))
+    effect: null
+    pitfalls:
+      - 액터마다 별도 큐라 하나의 공유 큐 락 경합이 없음; 큐 크기 1 이 정책 지연을 1 로 제한
+    training_use: 비동기 수집에서 큐를 깊게 두지 말고 크기 1~2 로 두어 오래된 데이터·메모리 폭주 방지
+  - id: shard-to-learner-in-actor
+    new: true
+    name: 액터 스레드가 궤적을 학습 장치 수로 split 해 device_put_sharded 까지 끝낸 뒤 넘김(학습자 전처리 0)
+    category: preprocessing-reduction
+    bottlenecks: [preprocessing-cost, pcie-transfer, gpu-idle]
+    evidence:
+      - path: stoix/systems/ppo/sebulba/ff_ppo.py
+        symbol: prepare_data (jnp.split(jnp.stack(xs), len(learner_devices), axis=1))
+    excerpt: |
+      split_data = jax.tree.map(lambda *xs: jnp.split(jnp.stack(xs), len(learner_devices), axis=1), *storage)
+    effect: null
+    pitfalls: []
+    training_use: 학습 장치로의 전송·배치 구성을 수집 스레드가 미리 해 학습 GPU 가 데이터 대기로 놀지 않게
+  - id: layered-profiling
+    new: false
+    name: 액터 루프 구간별 타이머(inference, device_to_host, env_step, storage, prepare_data, queue_put)
+    category: diagnose
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: stoix/systems/ppo/sebulba/ff_ppo.py
+        symbol: timer.time("inference_time") 등
+    excerpt: |
+      with timer.time("device_to_host_time"):
+          cpu_action = np.asarray(a_tm1)
+      with timer.time("env_step_time"):
+          timestep = envs.step(cpu_action)
+    effect: null
+    pitfalls:
+      - np.asarray 가 비동기 추론 완료를 기다리므로 inference_time 이 아니라 device_to_host_time 에 추론 시간이 잡힐 수 있음(추정)
+    training_use: 비동기 파이프라인에서는 어느 단계가 병목인지 구간 타이머로 먼저 확인
+  - id: jit-whole-step
+    new: false
+    name: Anakin — 환경이 JAX 면 롤아웃·업데이트 전체를 pmap+scan
+    category: jit-compilation
+    bottlenecks: [python-overhead, host-sync]
+    evidence:
+      - path: stoix/configs/arch/anakin.yaml
+        symbol: anakin 아키텍처 설정
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 환경을 JAX 로 옮길 수 있으면 Sebulba 대신 Anakin
+verification:
+  - kind: unit
+    path: tests/
+    desc: 시스템별 짧은 학습 실행 테스트
+benchmark_method:
+  - "타이머 지표(단계별 시간)를 로거로 함께 출력"
+anti_patterns: []
+notes:
+  - "Podracer(Hessel et al. 2021) 의 Anakin/Sebulba 구조를 공개 코드로 볼 수 있는 대표 저장소."

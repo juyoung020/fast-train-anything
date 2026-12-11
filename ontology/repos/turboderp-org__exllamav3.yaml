@@ -1,0 +1,94 @@
+repo: turboderp-org/exllamav3
+url: https://github.com/turboderp-org/exllamav3
+commit: 896a4f1213ce48138cc5837a6417d41cf5d4bf33
+analyzed: 2026-12-12
+domains: [llm-inference, quantization, gpu-kernels]
+relevance: core
+summary: 소비자 GPU 용 추론 라이브러리(exllamav2 후속). QTIP 기반 EXL3 트렐리스 양자화를 표(LUT) 없이 곱셈·LOP3·dp4a 3명령으로 코드북 값을 계산해 역양자화하고, 워프 안 아다마르 회전 KV 캐시 양자화, softmax 를 만들지 않는 Gumbel-max 융합 샘플링, 바뀐 포인터만 패치하는 CUDA Graph 재생을 쓴다.
+speed_claims: []
+techniques:
+  - id: computed-codebook-decode
+    new: true
+    name: 트렐리스 양자화 코드북 값을 메모리 표 대신 정수 곱셈 해시 + LOP3(fp16 비트 패턴) 또는 dp4a 바이트합으로 3명령 안에 계산
+    category: quantization
+    bottlenecks: [memory-bandwidth, instruction-throughput, cache-miss]
+    evidence:
+      - path: exllamav3/exllamav3_ext/quant/codebook.cuh
+        symbol: decode_3inst, decode_mul1_product_2, EXL3_CB_LOP3
+    excerpt: |
+      // Turns a 16-bit codebook index product into fp16 bit patterns: (x & 0x8fff8fff) ^ 0x3b603b60
+      #define EXL3_CB_LOP3(x) asm ("lop3.b32 %0, %0, 0x8fff8fff, 0x3b603b60, 0x6a;" : "+r"(x))
+      x *= 0x83DCD12Du;
+      uint32_t sum = __dp4a(x, 0x01010101u, acc);   // acc = 0x6400 -> 1024.0
+      return __hfma(h.as_half, k_inv_h, k_bias_h);
+    effect: null
+    pitfalls:
+      - 컴파일러·세대에 따라 최적 명령이 뒤집힌다 — sm_86 에서 강제 MAD 가 예전엔 빨랐지만 CUDA 13.2 에선 일반 곱셈이 약 4% 빠르다는 주석(훅으로 남겨 둠)
+      - vabsdiff4 는 Blackwell 에서 에뮬레이션이라 dp4a 로 바꿈(비트 동일 확인)
+    training_use: 표 조회가 많은 커널(코드북·보간 표)은 표를 공식으로 바꿀 수 있는지 본다 — 메모리 대신 ALU 를 쓴다
+  - id: kv-cache-lowbit-quant
+    new: false
+    name: KV 를 32개 그룹마다 아다마르 회전(H4 레지스터 안 + H8 워프 셔플) 후 2~8비트 양자화, 비트 평면으로 패킹
+    category: kv-cache
+    bottlenecks: [kv-cache-memory, memory-bandwidth]
+    evidence:
+      - path: exllamav3/exllamav3_ext/cache/q_cache_kernels.cuh
+        symbol: had_4_inreg, had_8_subgroup
+    excerpt: |
+      had_4_inreg(v0, v1, v2, v3);
+      had_8_subgroup(v0, v1, v2, v3, lane);
+      constexpr float r32 = 0.17677669529663688110f;  // 1/sqrt(32)
+    effect: null
+    pitfalls:
+      - 중점 격자((2q+1)/2^bits - 1)가 반올림 격자보다 MSE 약 5% 낮다는 주석
+      - 5비트처럼 2의 거듭제곱이 아닌 폭은 4비트+1비트 평면으로 나눠 워드 경계를 넘지 않게
+    training_use: 긴 롤아웃의 KV·리플레이 상태 저장은 회전 후 저비트로 — 회전은 레지스터·셔플만으로
+  - id: gumbel-max-fused-sampling
+    new: true
+    name: temperature·min-P·범주 표본을 softmax 없이 로짓 한 번 훑기로 — argmax(l/T + Gumbel), min-P 는 l >= max + ln(min_p)
+    category: postprocessing-reduction
+    bottlenecks: [postprocessing-cost, memory-roundtrip, launch-overhead]
+    evidence:
+      - path: exllamav3/exllamav3_ext/generator/sampling_fused.cu
+        symbol: fused sampling kernels (mode 0..3)
+      - path: exllamav3/exllamav3_ext/generator/gumbel.cu
+        symbol: gumbel_noise_kernel_f16
+    excerpt: |
+      //   p_i >= min_p * p_max                    <=>  l_i >= M + ln(min_p),  M = max(l)
+      //   softmax(l)^(1/T) renormalized           <=>  softmax(l / T)
+      //   categorical sample from softmax(l / T)  ==   argmax(l_i / T + g_i), g_i ~ Gumbel(0, 1)
+    effect: null
+    pitfalls:
+      - 동점은 가장 낮은 인덱스를 고르게 해야 블록 분할과 무관하게 같은 토큰(결정성)
+      - 노이즈를 (시드, 인덱스) Philox 로 만들면 융합판과 비융합 참조가 같은 토큰을 고른다
+    training_use: RL 롤아웃의 행동 샘플링(이산 행동·토큰)을 softmax·정렬 없이 Gumbel-max 한 커널로 끝내 후처리를 줄인다
+  - id: cuda-graph-node-param-patch
+    new: true
+    name: 녹화한 그래프의 커널 노드 인자 중 바뀐 포인터만 비교해 노드 파라미터를 갱신하고 재생(재캡처 없음)
+    category: launch-sync
+    bottlenecks: [launch-overhead, recompilation, python-overhead]
+    evidence:
+      - path: exllamav3/exllamav3_ext/graph.cu
+        symbol: Graph::record_param, Graph::launch
+    excerpt: |
+      void* p_old_value = kernel_params[param_offset];
+      if (memcmp(p_old_value, &new_value, param_size)) {
+          memcpy(p_old_value, &new_value, param_size);
+          node_needs_update[node_idx] = true;
+      }
+    effect: null
+    pitfalls:
+      - ROCm 은 그래프 재생 이득이 잡음 수준이고 인스턴스마다 2 MB 인자 풀이 갱신마다 커져서 기본 끔(주석)
+      - 캡처 전에 cuBLAS 핸들을 만들어 두어야 함 — 스레드 로컬 캡처 중 할당 금지
+    training_use: 버퍼 주소만 바뀌는 스텝 루프(이중 버퍼 등)는 그래프를 다시 녹화하지 말고 노드 인자만 패치
+verification:
+  - kind: reference-parity
+    path: exllamav3/exllamav3_ext/generator/sampling_fused.cu
+    desc: 융합 샘플러가 같은 rand_u32 에서 비융합 참조와 같은 토큰을 고르도록 노이즈 스트림을 맞춤(주석 명시)
+benchmark_method:
+  - README 의 bpw 대비 KL 발산·VRAM 그래프(doc/*.png)로 양자화 품질·메모리 비교
+anti_patterns:
+  - desc: 예전 컴파일러용 인라인 asm 우회(강제 MAD)가 새 nvcc 에서는 오히려 느려짐 — asm 최적화는 컴파일러 버전마다 다시 측정
+    evidence: exllamav3/exllamav3_ext/quant/codebook.cuh
+notes:
+  - exllamav2 는 2026-03 이후 갱신이 없어 후속작 exllamav3 로 대체해 분석했다.

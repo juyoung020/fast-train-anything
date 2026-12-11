@@ -50,8 +50,8 @@ techniques:
   - id: values-only-fixed-pattern-assembly
     new: true
     name: 희소 패턴은 메쉬당 1회, 뉴턴 반복마다 값만 쓰는 무원자 조립
-    category: memory-layout
-    bottlenecks: [algorithmic-complexity, memory-roundtrip, correctness-risk]
+    category: thread-sync-reduction
+    bottlenecks: [algorithmic-complexity, memory-roundtrip, correctness-risk, lock-contention]
     evidence:
       - path: src/warp_wrapper/core/fast_assembly.py
         symbol: "TangentPattern.from_mesh_cache, _gather_lists, _tangent_kernels"

@@ -1,0 +1,94 @@
+repo: nasa/fmdtools
+url: https://github.com/nasa/fmdtools
+commit: ffe664030e724d3cf5f7da6effb9c3659e2a9b49
+analyzed: 2026-12-12
+domains: [surrogate-uq, other]
+relevance: partial
+summary: NASA 시스템 회복력(고장 모델) 시뮬레이션 파이썬 라이브러리. 고장·파라미터 표본 시나리오 수백~수천 개를 이산 시간으로 돌려 결과·이력을 분석한다. 속도 관점 핵심은 공칭 실행 1회 후 고장 주입 시각마다 모델을 복사해 거기서부터만 고장 시나리오를 돌리는 단계형(staged) 실행, multiprocessing Pool.imap 시나리오 병렬, track 옵션으로 이력 기록 축소다.
+speed_claims: []
+techniques:
+  - id: nominal-snapshot-fork
+    new: true
+    name: 단계형 실행 - 공칭 시나리오를 한 번 돌리며 고장 주입 시각(ctimes)마다 모델 사본을 저장하고, 각 고장 시나리오는 t=0 이 아니라 해당 시각 사본에서 시작
+    category: warm-start-continuation
+    bottlenecks: [wallclock-eval-cost, algorithmic-complexity]
+    evidence:
+      - path: src/fmdtools/sim/propagate.py
+        symbol: MultiEventSimulation.run_nom (ctimes = samp.get_times()) / MultiEventSimulation.gen_inputs (self.mdls[scen.time].copy())
+      - path: src/fmdtools/sim/propagate.py
+        symbol: Simulation (SimEvent(copy=True))
+    excerpt: |
+      if with_copy:
+          kwar['ctimes'] = self.samp.get_times()
+      ...
+      return [({**sim_kwar, 'scen': scen, 'mdl': self.mdls[scen.time].copy()},
+               call_kwar) for scen in scenlist]
+    effect: null
+    pitfalls:
+      - 사본 저장 시각 수 x 모델 크기만큼 메모리 사용 (check_mdl_memory 로 사전 점검)
+      - 무작위 상태(Rand)가 있는 모델은 사본 시점 상태가 공칭과 같아야 의미가 같음(추정)
+      - 풀 사용 시 사본을 피클로 작업자에 보내므로 직렬화 비용 발생(copy=not bool(self.pool))
+    training_use: RL 환경에서 공통 접두 구간(예 - 이륙·초기 기동)을 한 번 돌리고 그 시점 상태를 스냅샷해 여러 분기 에피소드를 거기서 시작 — 같은 접두 반복 시뮬 제거
+  - id: process-pool-episode-parallel
+    new: true
+    name: 시나리오 목록을 multiprocessing Pool.imap 으로 작업자에 분배, 공칭 실행은 pool.apply 로, 끝나면 풀 자동 종료
+    category: cpu-parallel
+    bottlenecks: [wallclock-eval-cost, python-overhead]
+    evidence:
+      - path: src/fmdtools/sim/propagate.py
+        symbol: MultiSimulation.pool_runner (self.pool.imap(exec_sim, inputs)) / close_pool
+    excerpt: |
+      def pool_runner(self, inputs):
+          return self.pool.imap(exec_sim, inputs)
+    effect: null
+    pitfalls:
+      - 시나리오마다 모델·nomhist 를 피클로 보냄(직렬화 비용, 큰 이력일수록 커짐)
+      - auto_close_pool 기본 True - 풀 재사용하려면 꺼야 함
+    training_use: 독립 평가 에피소드 묶음을 프로세스 풀로 분배(GIL 회피), 결과 순서는 imap 으로 유지
+  - id: output-variable-subset
+    new: true
+    name: track 옵션('all'/'default'/'none'/필드 튜플)으로 이력에 기록할 상태만 선택해 이력 배열 크기 축소
+    category: postprocessing-reduction
+    bottlenecks: [memory-capacity, postprocessing-cost]
+    evidence:
+      - path: src/fmdtools/analyze/history.py
+        symbol: History.init_att (get_sub_include(att, track)) / init_dicthist
+      - path: src/fmdtools/define/container/base.py
+        symbol: BaseContainer.get_track / default_track
+    excerpt: |
+      sub_track = get_sub_include(att, track)
+      if sub_track:
+          self[att] = init_dicthist(val, timerange, sub_track)
+    effect: null
+    pitfalls:
+      - 기록 안 한 변수는 이후 분석·분류에 쓸 수 없음
+    training_use: 롤아웃 기록은 학습·지표에 쓰는 필드만 사전 할당해 저장(전체 상태 로그 금지)
+  - id: memory-budget-preflight
+    new: true
+    name: 실행 전 (이력 또는 모델 바이트 크기 x 시나리오 수)를 max_mem 과 비교해 초과 시 바로 예외 - track 축소나 풀 밖 실행을 안내
+    category: diagnose
+    bottlenecks: [memory-capacity]
+    evidence:
+      - path: src/fmdtools/sim/propagate.py
+        symbol: MultiSimulation.check_hist_memory / check_mdl_memory
+    excerpt: |
+      tot_mem = int(mem_total) * int(nscens)
+      if tot_mem > self.max_mem:
+          raise Exception("Mdlhist has size: " ...
+    effect: null
+    pitfalls:
+      - get_memory 추정치 기반이라 파이썬 객체 오버헤드는 과소추정 가능(추정)
+    training_use: 대량 병렬 롤아웃·리플레이 버퍼 할당 전 총 바이트를 계산해 OOM 전에 실패시키기
+verification:
+  - kind: unit
+    path: src/fmdtools/sim/propagate.py
+    desc: MultiEventSimulation 독테스트에서 staged=False 결과가 staged 결과와 같아야 함을 확인("This should also be the result when not running using staged options")
+  - kind: unit
+    path: examples/multirotor_drone/test_multirotor.py
+    desc: 예제 모델별 pytest
+benchmark_method: []
+anti_patterns:
+  - desc: 풀 사용 시 시나리오마다 모델 사본과 공칭 이력 전체를 피클로 보냄 - 이력이 크면 직렬화가 병목이 될 수 있음(추정)
+    evidence: src/fmdtools/sim/propagate.py MultiEventSimulation.gen_inputs (call_kwar nomhist)
+notes:
+  - 속도 수치 발표 없음. 모델 스텝은 순수 파이썬 객체 메서드 호출(벡터화 없음)

@@ -1,0 +1,84 @@
+repo: huggingface/picotron
+url: https://github.com/huggingface/picotron
+commit: 59714b1bf25541dbeb6f5a721ed15f6d0768e786
+analyzed: 2026-12-12
+domains: [distributed-training, llm-training, education-reference]
+relevance: partial
+summary: 4D 병렬(DP·TP·PP·CP)을 파일 하나당 300줄 이하로 구현한 교육용 학습기. 버킷 DP 기울기 훅, 링 어텐션 LSE 병합, AFAB/1F1B 파이프라인, MFU 공식을 가장 읽기 쉬운 형태로 보여 준다.
+speed_claims:
+  - quote: "We observed 38% MFU on a LLaMA-2-7B model using 64 H100 GPUs and nearly 50% MFU on the SmolLM-1.7B model with 8 H100 GPUs."
+    source: README.md
+    hardware: 64x H100 / 8x H100
+    precision: bf16
+    scale: "LLaMA-2-7B / SmolLM-1.7B"
+    step_definition: "MFU (utils.get_mfu, 6N + 12·L·H·S FLOPs/토큰, 989.5 TFLOPS 기준)"
+    value: 38
+    unit: "% MFU"
+    normalized: null
+    caveats: ["README: Performance is not the best", "벤치 상세 미공개"]
+techniques:
+  - id: bucketed-grad-reduce-overlap
+    new: true
+    name: AccumulateGrad 노드에 훅을 걸어 25MB 버킷이 다 차면 async all-reduce, 역전파 끝 콜백에서 wait; 누적 중엔 no_sync
+    category: communication-overlap
+    bottlenecks: [communication]
+    evidence:
+      - path: picotron/data_parallel/data_parallel.py
+        symbol: "DataParallelBucket (bucket_cap_mb=25, grad_acc_fn.register_hook, require_backward_grad_sync)"
+      - path: picotron/data_parallel/bucket.py
+        symbol: BucketManager
+    excerpt: |
+      grad_acc_fn = param_tmp.grad_fn.next_functions[0][0]
+      grad_acc_fn.register_hook(self._make_param_hook(param, self.bucket_manager))
+    effect: null
+    pitfalls: ["기울기 누적 스텝에선 require_backward_grad_sync=False 로 통신 생략해야 한다."]
+    training_use: "DDP를 직접 짤 때 최소 구현 참조."
+  - id: ring-attention-lse-merge
+    new: true
+    name: CP 링 어텐션 — K/V 블록을 이웃과 send_recv 하며 블록별 (out, lse)를 log-sum-exp 식으로 병합
+    category: attention-kernels
+    bottlenecks: [activation-memory, communication]
+    evidence:
+      - path: picotron/context_parallel/context_parallel.py
+        symbol: ring_attention / update_out_and_lse
+    excerpt: |
+      # new_lse = lse + torch.log(1 + torch.exp(block_lse - lse))
+      # out = torch.exp(lse - new_lse) * out + torch.exp(block_lse - new_lse) * block_out
+    effect: null
+    pitfalls: ["다음 블록 send_recv를 현재 블록 계산 전에 띄워야 통신이 숨는다."]
+    training_use: "긴 시퀀스를 GPU 여러 장에 나눌 때 softmax를 블록 단위로 정확히 합치는 공식."
+  - id: interleaved-1f1b-pipeline
+    new: true
+    name: AFAB(전부 정방향 후 전부 역방향)와 1F1B(워밍업 min(PP-rank-1, 누적수)) 두 스케줄
+    category: parallelism-model
+    bottlenecks: [load-imbalance, activation-memory]
+    evidence:
+      - path: picotron/pipeline_parallel/pipeline_parallel.py
+        symbol: train_step_pipeline_afab / train_step_pipeline_1f1b
+    excerpt: null
+    effect: null
+    pitfalls: ["AFAB는 활성이 마이크로배치 수만큼 쌓인다."]
+    training_use: "파이프라인 스케줄 비교 학습용."
+  - id: mfu-accounting
+    new: true
+    name: "MFU = tokens/s × (6N + 12·L·H·S) / 이론 FLOPS"
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: picotron/utils.py
+        symbol: get_mfu
+    excerpt: |
+      flops_per_token = 6 * num_params + 12 * num_layers * hidden_dim * seq_len
+      mfu = tokens_per_second * flops_per_token / theoretical_flops * 100
+    effect: null
+    pitfalls: ["이론 FLOPS가 989.5T(H100 dense BF16) 하드코딩."]
+    training_use: "트랜스포머 학습 속도 보고의 표준 공식(어텐션 항 포함)."
+verification:
+  - kind: unit
+    path: tests/test_tensor_parallel.py
+    desc: TP 레이어 출력·기울기를 단일 GPU 결과와 비교
+benchmark_method:
+  - "extract_metrics.py 로 로그에서 tokens/s·MFU 추출."
+anti_patterns: []
+notes:
+  - "마지막 커밋 2025-08 — 교육용이라 유지. 실전 성능은 nanotron/torchtitan 참조."

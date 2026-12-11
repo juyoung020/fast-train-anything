@@ -1,0 +1,32 @@
+repo: simmeon/aircraft-stability
+url: https://github.com/simmeon/aircraft-stability
+commit: fcf1f56e2f4c9ed4c52811748483b2e15c51d6e1
+analyzed: 2026-12-12
+domains: [flight-dynamics, visualization, education-reference]
+relevance: none
+summary: 안정 미계수 슬라이더로 종방향 선형 상태공간(세스나 182)의 극점·시간응답을 브라우저에서 보여 주는 교육용 웹 도구(mathjs, 오일러 적분).
+speed_claims: []
+techniques:
+  - id: fixed-timestep-accumulator
+    new: true
+    name: 렌더 프레임과 분리된 고정 dt 누적기 루프
+    category: divergence
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: main.js
+        symbol: mainLoop
+    excerpt: |
+      while (accumulatedTime >= dt) {
+        x = SOLVER.eulerStep(x, de, A, B, dt);
+        accumulatedTime -= dt;
+      }
+      requestAnimationFrame(mainLoop);
+    effect: null
+    pitfalls:
+      - "오일러 적분(dt=0.004)이라 감쇠 낮은 모드에서 수치 감쇠/발산 오차"
+    training_use: 시각화·실시간 뷰어에서 물리 스텝을 프레임률과 분리해 결정적으로 유지한다.
+verification: []
+benchmark_method: []
+anti_patterns: []
+notes:
+  - 학습·시뮬 고속화와 무관한 교육용 시각화라 relevance none

@@ -1,0 +1,79 @@
+repo: pathsim/pathsim
+url: https://github.com/pathsim/pathsim
+commit: 5a76293c7ab3fac14528721a823ecdfb659b6177
+analyzed: 2026-12-12
+domains: [ode-dae, multiphysics]
+relevance: partial
+summary: 파이썬 블록선도 동적 시스템 시뮬레이터. 블록 그래프를 DAG 레벨과 대수 루프로 분리해 루프 닫는 연결에만 Anderson 가속 고정점 반복을 넣고, 적응 ESDIRK/RK·GEAR 솔버, 이벤트, 체크포인트를 제공.
+speed_claims: []
+techniques:
+  - id: dag-level-scheduling
+    new: true
+    name: 블록 그래프를 비순환 레벨(깊이)과 대수 루프로 분해해 한 번의 순서 평가
+    category: integrator-solver
+    bottlenecks: [iteration-count, algorithmic-complexity]
+    evidence:
+      - path: src/pathsim/utils/graph.py
+        symbol: "Graph._assemble / Graph.depth"
+    excerpt: |
+      Analyzes the graph structure to separate acyclic (DAG) and cyclic (loop)
+      components. Computes depths for all blocks and organizes them into levels
+    effect: null
+    pitfalls:
+      - "루프가 없으면 고정점 반복 없이 레벨 순서 1회 평가로 끝남 - 루프 유무가 비용을 좌우"
+    training_use: 모듈형 시뮬(센서→제어→플랜트)의 평가 순서를 미리 위상정렬해 매 스텝 반복 수렴을 없앤다.
+  - id: anderson-acceleration
+    new: true
+    name: 대수 루프 닫는 연결(ConnectionBooster)에만 Anderson 가속 고정점 반복
+    category: convergence-control
+    bottlenecks: [iteration-count]
+    evidence:
+      - path: src/pathsim/optim/booster.py
+        symbol: ConnectionBooster
+      - path: src/pathsim/optim/anderson.py
+        symbol: Anderson.step
+    excerpt: |
+      self.accelerator = Anderson(tolerance_abs=tolerance_fpi, tolerance_rel=tolerance_fpi_rel)
+      ...
+      C, *_ = np.linalg.lstsq(dR.T, _res, rcond=None)
+    effect: null
+    pitfalls:
+      - "히스토리 m 도달 시 restart 옵션, 특이 시 _singular_step 처리"
+      - "NewtonAnderson 변형으로 야코비안 정보 결합 가능"
+    training_use: 암시적 적분·대수 루프·내부 고정점 반복(예 트림)에 Anderson 가속을 붙여 반복 수를 줄인다.
+  - id: adaptive-esdirk-error-control
+    new: true
+    name: 내장 오차추정 ESDIRK/RK(DP54·BS32·ESDIRK43 등) 적응 스텝 + 거부 시 되돌리기
+    category: integrator-solver
+    bottlenecks: [iteration-count, numerical-drift]
+    evidence:
+      - path: src/pathsim/solvers/_rungekutta.py
+        symbol: ExplicitRungeKutta
+      - path: src/pathsim/solvers/esdirk43.py
+        symbol: ESDIRK43
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "적응 스텝은 배치·GPU 병렬과 상충(개체마다 dt 다름) - 학습 환경엔 고정 스텝이 보통 유리"
+    training_use: 강성 서브시스템이 있는 오프라인 데이터 생성은 ESDIRK 적응 스텝으로, 학습 루프 환경은 고정 스텝으로 나눠 쓴다.
+  - id: step-checkpoint-restart
+    new: true
+    name: 시뮬 상태(블록·이벤트)를 JSON+npz 체크포인트로 저장·복원
+    category: data-pipeline
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: src/pathsim/simulation.py
+        symbol: "Simulation.save_checkpoint / load_checkpoint"
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "외부 이벤트는 타입+삽입 순서로 키를 매김 - 순서가 바뀌면 복원 불일치"
+    training_use: 긴 워밍업 이후 상태를 저장해 에피소드 리셋 때 재시뮬 없이 복원한다.
+verification:
+  - kind: convergence-order
+    path: tests
+    desc: 솔버 차수·이벤트·블록 단위 pytest(추정 - 트리 기준)
+benchmark_method: []
+anti_patterns: []
+notes:
+  - 순수 파이썬 블록 단위 객체 호출이라 처리량은 낮다(추정)

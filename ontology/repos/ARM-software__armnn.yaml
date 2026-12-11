@@ -1,0 +1,73 @@
+repo: ARM-software/armnn
+url: https://github.com/ARM-software/armnn
+commit: 7f59c936bb01b092b08837897e93149eeb7c75bf
+analyzed: 2026-12-12
+domains: [edge-deploy, ml-compiler]
+relevance: partial
+summary: Arm Cortex-A CPU·Mali GPU용 추론 엔진(Compute Library 백엔드 사용, TFLite 위임). 그래프 최적화로 서로 역인 permute 제거·permute를 위로 이동·BN을 conv에 접기, 입력 메모리 출처(Malloc·DmaBuf)가 백엔드 import 플래그와 맞으면 복사 워크로드 없이 import하는 구조가 핵심.
+speed_claims: []
+techniques:
+  - id: layout-transpose-elimination
+    new: true
+    name: 서로 역인 permute/transpose 쌍 우회 제거, permute를 원소별 층 입력 쪽으로 이동해 상쇄 기회 확대
+    category: memory-layout
+    bottlenecks: [memory-roundtrip, memory-bandwidth]
+    evidence:
+      - path: src/armnn/optimizations/OptimizeInversePermutes.hpp
+        symbol: OptimizeInversePermutesImpl::Run
+      - path: src/armnn/optimizations/MovePermuteUp.hpp
+        symbol: MovePermuteUpImpl
+    excerpt: |
+      if (child->IsInverse(*PolymorphicDowncast<PermuteType*>(&base)))
+      {
+          // Bypass both layers. Child will be removed as it's left unconnected.
+          child->GetOutputSlot().MoveAllConnections(*base.GetInputSlot(0).GetConnectedOutputSlot());
+      }
+    effect: null
+    pitfalls:
+      - 이동 가능한 층 종류(원소별 등)만 permute를 위로 올릴 수 있음
+    training_use: NCHW/NHWC 변환이 섞인 관측 전처리·정책 그래프에서 역전치 쌍을 찾아 제거
+  - id: fold-affine-into-weights
+    new: true
+    name: BatchNorm을 conv/depthwise 가중치·바이어스에 접기
+    category: kernel-fusion
+    bottlenecks: [memory-roundtrip]
+    evidence:
+      - path: src/armnn/optimizations/FuseBatchNorm.hpp
+        symbol: FuseBatchNorm::Run
+    excerpt: |
+      T mult = gammaVector[cOut] / static_cast<T>(sqrtf(varianceVector[cOut] + epsilon));
+      fusedWeightsVector[weightsIdx] = mult * weightsVector[weightsIdx];
+      //  fusedBias = (gamma * (bias - mean)) / (variance - epsilon) + beta;
+    effect: null
+    pitfalls:
+      - 주석의 식(std - epsilon)은 코드(sqrt(var+eps))와 다름 — 주석을 믿지 말 것
+    training_use: 배포 전 정규화층을 앞 층 가중치에 접는다
+  - id: input-memory-import-zero-copy
+    new: true
+    name: 입력 메모리 출처가 백엔드 import 플래그와 맞으면 Map 후 Import, 아니면만 복사 워크로드 생성
+    category: gpu-residency
+    bottlenecks: [memory-roundtrip, preprocessing-cost]
+    evidence:
+      - path: src/armnn/LoadedNetwork.cpp
+        symbol: LoadedNetwork::EnqueueInput
+    excerpt: |
+      if (CheckFlag(importFlags, m_NetworkProperties.m_InputSource)) {
+          needMemCopy = false;
+          void* mem = tensorHandle->Map(false);
+          if (outputTensorHandle->Import(mem, m_NetworkProperties.m_InputSource)) {
+              tensorHandle->Unmap();
+              return; // No need for a workload since the import has been done.
+    effect: null
+    pitfalls:
+      - import 실패 시 예외 — 정렬 요구를 만족하는 버퍼를 사용자가 준비해야 함
+    training_use: 카메라·시뮬 입력을 DmaBuf 등으로 받아 GPU 백엔드에 복사 없이 넘긴다
+verification:
+  - kind: unit
+    path: src/armnn/test/
+    desc: 최적화 패스별 그래프 테스트(OptimizerTests 등)와 백엔드 엔드투엔드 결과 비교
+benchmark_method: []
+anti_patterns:
+  - desc: FuseBatchNorm 주석 수식이 실제 코드와 다름
+    evidence: src/armnn/optimizations/FuseBatchNorm.hpp
+notes: []

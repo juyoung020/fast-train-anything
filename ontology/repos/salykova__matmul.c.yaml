@@ -1,0 +1,102 @@
+repo: salykova/matmul.c
+url: https://github.com/salykova/matmul.c
+commit: bde9cb75edb1f74d9ee297abfeae605c0b9416fa
+analyzed: 2026-12-12
+domains: [cpu-simd, linear-algebra-lib, education-reference]
+relevance: core
+summary: 'x86 AVX2/FMA 단정도 GEMM을 C(어셈블리 없음)로 BLIS 구조 그대로 구현한 튜토리얼 코드. MC/NC/KC 캐시 블록, A·B 패널 패킹(0 패딩), 16x6 레지스터 마이크로커널(누산기 12개 ymm), 마스크 적재·저장 꼬리 처리, OpenMP 병렬. Ryzen 9700X·Core Ultra 265에서 OpenBLAS·MKL 수준을 주장.'
+speed_claims: []
+techniques:
+  - id: register-blocked-microkernel
+    new: true
+    name: 16x6 FMA 마이크로커널 — A 2벡터 적재 x B 6스칼라 브로드캐스트 = 누산기 ymm 12개 레지스터 상주
+    category: simd-intrinsics
+    bottlenecks: [instruction-throughput, register-pressure, memory-bandwidth]
+    evidence:
+      - path: src/kernel.c
+        symbol: fma_loop_00..05 / kernel_16x6_load_accum
+    excerpt: |
+      *a0_packFloat8 = _mm256_loadu_ps(blockA_packed);
+      *a1_packFloat8 = _mm256_loadu_ps(blockA_packed + 8);
+      *b_packFloat8 = _mm256_broadcast_ss(blockB_packed);
+      *C_accum_00 = _mm256_fmadd_ps(*a0_packFloat8, *b_packFloat8, *C_accum_00);
+      *C_accum_01 = _mm256_fmadd_ps(*a1_packFloat8, *b_packFloat8, *C_accum_01);
+      blockA_packed += 16; blockB_packed += 6;
+    effect: null
+    pitfalls:
+      - "ymm 16개 중 누산 12 + A 2 + B 1 = 15 — 한 개 더 쓰면 스필"
+      - "누산기 12개 = 독립 FMA 사슬 12개 → FMA 지연(4)x처리량(2/사이클)=8 이상이라 파이프 포화(추정: Agner Fog 표 기준)"
+      - "-mno-avx512f로 빌드(튜토리얼) — AVX-512면 커널 모양 다시 설계"
+    training_use: CPU에서 도는 작은 정책망·시뮬 선형대수의 핫 GEMM을 레지스터 상주 외적으로
+  - id: blis-panel-packing
+    new: true
+    name: A·B 블록을 마이크로커널 순서대로 연속 메모리에 다시 담고 꼬리는 0으로 패딩
+    category: cache-blocking
+    bottlenecks: [cache-miss, memory-bandwidth]
+    evidence:
+      - path: src/matmul.c
+        symbol: pack_panelA / pack_blockA / pack_panelB / pack_blockB
+    excerpt: |
+      for (int p = 0; p < kc; p++) {
+          for (int i = 0; i < mr; i++) *blockA_packed++ = A[p * M + i];
+          for (int i = mr; i < 16; i++) *blockA_packed++ = 0;
+      }
+    effect: null
+    pitfalls: ["정적 배열 blockA_packed[MC*KC]가 64B 정렬 — 스레드 안전하지 않음(전역)", "패킹 자체도 OpenMP 병렬"]
+    training_use: 반복 사용되는 가중치는 한 번만 패킹해 두고(오프라인 재배치) 매 스텝 재사용
+  - id: cache-size-tile-selection
+    new: true
+    name: MC·NC·KC를 L1/L2/L3 용량과 스레드 수에 맞춰 정하기(BLIS 5중 루프)
+    category: cache-blocking
+    bottlenecks: [cache-miss]
+    evidence:
+      - path: src/matmul.c
+        symbol: "#define MC (16 * (40 / NTHREADS) * NTHREADS) / NC / KC 500"
+    excerpt: |
+      #define MC (16 * (40 / NTHREADS) * NTHREADS)
+      #define NC (6 * (800 / NTHREADS) * NTHREADS)
+      #define KC 500
+    effect: null
+    pitfalls: ["README: 타일·스레드 전략은 9700X·Ultra 265 전용 — 다른 CPU는 재튜닝, 서버 다코어는 중첩 병렬 권장"]
+    training_use: CPU 시뮬의 행렬 연산 블록 크기를 캐시 계층에서 역산
+  - id: simd-masked-tail
+    new: true
+    name: 꼬리(mr<16)를 정렬된 마스크 표에서 잘라 maskload/maskstore로 — 스칼라 꼬리 루프 제거
+    category: simd-intrinsics
+    bottlenecks: [branch-divergence, instruction-throughput]
+    evidence:
+      - path: src/kernel.c
+        symbol: build_masks / maskload_accum_00
+    excerpt: |
+      static int8_t mask[32] __attribute__((aligned(64))) = {-1,...,-1, 0,...,0};
+      *packed_mask_0 = _mm256_cvtepi8_epi32(_mm_loadu_si64(&mask[16 - mr]));
+      *C_accum_00 = _mm256_maskload_ps(C, packed_mask_0);
+    effect: null
+    pitfalls: []
+    training_use: 개체 수가 벡터 폭 배수가 아닐 때 마지막 묶음을 마스크로 처리
+  - id: omp-schedule-hybrid-cores
+    new: true
+    name: P/E 혼합 코어는 OMP_SCHEDULE=dynamic, 동종 코어(AMD)는 static/auto
+    category: cpu-parallel
+    bottlenecks: [load-imbalance, thread-oversubscription]
+    evidence:
+      - path: README.md
+        symbol: "OMP_SCHEDULE ... For Intel Core processors with P and E cores, use OMP_SCHEDULE=dynamic"
+      - path: src/matmul.c
+        symbol: PRAGMA_OMP_PARALLEL_FOR
+    excerpt: null
+    effect: null
+    pitfalls: ["스레드 수는 물리 코어 수(SMT면 스레드 수) — 과다하면 패킹 버퍼 경쟁"]
+    training_use: CPU 벡터 환경 워커를 하이브리드 CPU에서 돌릴 때 동적 분배·스레드 수 고정
+verification:
+  - kind: reference-parity
+    path: test.c
+    desc: matmul_naive(OpenMP 3중 루프) 결과와 비교, scripts/test.sh
+benchmark_method:
+  - scripts/benchmark.sh NTHREADS OMP_SCHEDULE로 크기 스윕, OpenBLAS/MKL 결과 파일과 그래프 비교(assets/*_perf)
+anti_patterns:
+  - desc: 패킹 버퍼를 전역 정적 배열로 둠 — 동시에 두 matmul을 부르면 깨짐
+    evidence: src/matmul.c (static float blockA_packed)
+notes:
+  - 튜토리얼 https://salykova.github.io/matmul-cpu
+  - Agner Fog 매뉴얼(analyses/ref__agner-fog.md)의 명령 지연·처리량 표가 마이크로커널 크기 결정 근거

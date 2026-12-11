@@ -117,8 +117,8 @@ techniques:
   - id: eval-generation-length-cap
     new: true
     name: 평가 생성 길이를 max_length·max_new_tokens 중 작은 값으로 제한
-    category: measurement
-    bottlenecks: [tail-latency, wallclock-eval-cost]
+    category: postprocessing-reduction
+    bottlenecks: [tail-latency, wallclock-eval-cost, postprocessing-cost]
     evidence:
       - path: method_comparison/MetaMathQA/README.md
         symbol: Runtime performance (get_generation_config)

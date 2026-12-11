@@ -1,0 +1,16 @@
+meta-pytorch/torchft
+facebookresearch/xformers
+facebookresearch/lingua
+pytorch/ao
+meta-pytorch/torchtune
+NVIDIA-NeMo/RL
+NVIDIA/cudnn-frontend
+NVIDIA/apex
+microsoft/Tutel
+openai/tiktoken
+apple/axlearn
+mosaicml/composer
+mosaicml/streaming
+databricks/megablocks
+thinking-machines-lab/batch_invariant_ops
+thinking-machines-lab/tinker-cookbook

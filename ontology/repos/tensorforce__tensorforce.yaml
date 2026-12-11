@@ -1,0 +1,92 @@
+repo: tensorforce/tensorforce
+url: https://github.com/tensorforce/tensorforce
+commit: b05defa283d8054d3165740c74c6604aa38c81d4
+analyzed: 2026-12-12
+domains: [rl-algorithm, ml-framework]
+relevance: partial
+summary: TensorFlow 2 기반 응용 RL 라이브러리(별 3.3k, 유지보수 종료). RL 로직 전체를 고정 input_signature tf.function 그래프로, 병렬 환경은 multiprocessing/socket 원격 + 에이전트 호출 배치(batch_agent_calls)·비동기(비차단) 수집.
+speed_claims: []
+techniques:
+  - id: static-args-recompile-guard
+    new: false
+    name: 모든 API 함수를 명시 input_signature + autograph=False tf.function 으로 감싸 재추적 방지
+    category: jit-compilation
+    bottlenecks: [recompilation, python-overhead]
+    evidence:
+      - path: tensorforce/core/module.py
+        symbol: "tf_function (function_graphs[str(graph_params)] = tf.function(..., input_signature=..., autograph=False))"
+      - path: tensorforce/core/models/model.py
+        symbol: "@tf_function(num_args=...) act/observe/independent_act"
+    excerpt: |
+      function_graphs[str(graph_params)] = tf.function(
+          input_signature=input_signature.to_list(to_dict=dict_interface),
+          autograph=False)
+    effect: null
+    pitfalls:
+      - "그래프 파라미터 조합마다 그래프를 사전에 따로 캐시(str 키)"
+    training_use: act/update 를 고정 시그니처 그래프로 컴파일해 배치 크기·형상 변화로 인한 재추적을 막는다.
+  - id: batched-agent-calls
+    new: true
+    name: 병렬 환경 관측을 모아 에이전트 act/observe 를 한 번에 호출(타임스텝 동기)
+    category: env-vectorization
+    bottlenecks: [python-overhead, launch-overhead]
+    evidence:
+      - path: tensorforce/execution/runner.py
+        symbol: "Runner.run(batch_agent_calls, sync_timesteps), handle_observe_joint, handle_act_joint"
+    excerpt: |
+      self.batch_agent_calls = batch_agent_calls or (self.num_vectorized is not None)
+      self.sync_timesteps = sync_timesteps or self.batch_agent_calls
+    effect: null
+    pitfalls:
+      - "배치 호출은 타임스텝 동기를 강제 — 가장 느린 환경을 기다림"
+    training_use: N 개 환경의 정책 추론을 배치 한 번으로 묶어 GPU 호출 수를 1/N 로 줄인다.
+  - id: async-nonblocking-env-polling
+    new: true
+    name: 원격 환경을 비차단으로 폴링해 준비된 환경만 처리, 모두 미준비면 짧게 sleep
+    category: async-pipelining
+    bottlenecks: [straggler, load-imbalance]
+    evidence:
+      - path: tensorforce/execution/runner.py
+        symbol: "receive_execute() 가 None 이면 continue; no_environment_ready 시 time.sleep(num_sleep_secs=0.001)"
+    excerpt: |
+      observation = self.environments[n].receive_execute()
+      if observation is None:
+          self.terminals[n] = self.prev_terminals[n]
+          continue
+    effect: null
+    pitfalls:
+      - "sleep 폴링은 지연 1 ms 단위 — 매우 빠른 환경에서는 오버헤드"
+    training_use: 스텝 시간이 다른 원격 시뮬(CFD 등)에서 느린 환경을 기다리지 않고 준비된 것부터 진행한다.
+  - id: env-native-vectorization
+    new: true
+    name: 환경이 is_vectorizable 이면 원격 프로세스 대신 한 객체에서 num_parallel 배치 reset/step
+    category: env-vectorization
+    bottlenecks: [python-overhead, communication]
+    evidence:
+      - path: tensorforce/execution/runner.py
+        symbol: "environment.is_vectorizable(), reset(num_parallel=self.num_vectorized)"
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 환경이 배치를 지원하면 프로세스 간 통신 없이 한 객체로 여러 인스턴스를 스텝한다.
+  - id: gpu-resident-rollout
+    new: false
+    name: 리플레이·큐 메모리와 샘플링을 TF 변수·연산으로 그래프 안에 둠
+    category: training-loop
+    bottlenecks: [host-sync, pcie-transfer]
+    evidence:
+      - path: tensorforce/core/memories/replay.py
+        symbol: "Replay.retrieve_timesteps (tf.random.uniform 인덱스)"
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 리플레이 버퍼 샘플링을 장치 그래프 안에서 해 호스트 왕복을 없앤다.
+verification:
+  - kind: unit
+    path: tensorforce/tests/
+    desc: 단위 테스트
+benchmark_method: []
+anti_patterns:
+  - desc: "유지보수 종료(README) — TF 버전 호환 문제"
+    evidence: README.md
+notes: []

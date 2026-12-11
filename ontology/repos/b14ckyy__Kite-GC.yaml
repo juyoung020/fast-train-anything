@@ -1,0 +1,44 @@
+repo: b14ckyy/Kite-GC
+url: https://github.com/b14ckyy/Kite-GC
+commit: 142fe50cf0ecef338daa438e64b49e487161ee80
+analyzed: 2026-12-12
+domains: [ground-station]
+relevance: none
+summary: INAV·ArduPilot·PX4 용 크로스플랫폼 지상관제(Tauri + Rust 백엔드 + Svelte). 비행 로그(Blackbox·Dataflash·ULog·tlog) 디코딩과 SQLite 저장. 학습 고속화와 무관하나 로그 데이터 처리 기법 2개가 있다.
+speed_claims: []
+techniques:
+  - id: lowrate-index-hires-cache
+    new: true
+    name: 10 Hz 트랙을 기본 타임라인으로 저장하고 전체 해상도는 필요할 때 비행별 일회용 캐시 DB 로 재파싱
+    category: data-pipeline
+    bottlenecks: [memory-capacity, serialization]
+    evidence:
+      - path: src-tauri/src/flightlog/hires.rs
+        symbol: "cache_path_for / HiresParseOutcome"
+    excerpt: |
+      //! a flight's archived log re-parsed at FULL rate into a disposable per-flight SQLite file
+      //! under <db_dir>/hires-cache/. The 10 Hz track stays the replay timeline
+    effect: null
+    pitfalls: []
+    training_use: 대량 롤아웃·텔레메트리 로그를 저해상도 색인으로 늘 보관하고, 전체 해상도는 요청 때 원본에서 재생성하는 2단 저장.
+  - id: sqlite-wal-incremental-vacuum
+    new: true
+    name: SQLite WAL + synchronous NORMAL + 작은 청크 incremental_vacuum 백그라운드 회수
+    category: data-pipeline
+    bottlenecks: [serialization, tail-latency]
+    evidence:
+      - path: src-tauri/src/flightlog/db.rs
+        symbol: "PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; incremental_vacuum(N)"
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "청크를 작게 해 쓰기 잠금을 짧게(SSD 수십 ms) 유지"
+    training_use: 실험 결과·평가 기록을 SQLite 로 쌓을 때 WAL 로 읽기/쓰기 동시성 확보.
+verification:
+  - kind: reference-parity
+    path: src-tauri/src/flightlog/inav/compare_test.rs
+    desc: INAV 블랙박스 디코더를 기준 출력과 비교
+benchmark_method: []
+anti_patterns: []
+notes:
+  - "지상관제 GUI 로 학습·시뮬 성능과 관련 없음(relevance none)"

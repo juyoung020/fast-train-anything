@@ -1,0 +1,116 @@
+repo: google/benchmark
+url: https://github.com/google/benchmark
+commit: 7440d55e581abea0a69bc29967df8b0dd9a66b97
+analyzed: 2026-12-12
+domains: [profiling, dev-tooling, cpu-simd]
+relevance: core
+summary: Google의 C++ 마이크로벤치 라이브러리. 최소 시간(min_time)에 맞춰 반복 수를 1.4배 여유로 예측·확대하고, 인라인 asm 장벽(DoNotOptimize/ClobberMemory)으로 죽은 코드 제거를 막으며, 반복 실행 통계·복잡도(BigO) 최소제곱 맞춤·perf_event 하드웨어 카운터 그룹·CPU 주파수 스케일링/ASLR 경고를 제공한다.
+speed_claims: []
+techniques:
+  - id: optimization-barrier-asm
+    new: true
+    name: 빈 인라인 asm에 값을 입력/입출력 피연산자로 걸어 컴파일러의 결과 제거·상수 전파를 막음
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: include/benchmark/utils.h
+        symbol: DoNotOptimize, ClobberMemory
+    excerpt: |
+      inline BENCHMARK_ALWAYS_INLINE void DoNotOptimize(Tp& value) {
+      #if defined(__clang__)
+        asm volatile("" : "+r,m"(value) : : "memory");
+      #else
+        asm volatile("" : "+m,r"(value) : : "memory");
+      #endif }
+    effect: null
+    pitfalls:
+      - "\"memory\" 클로버는 모든 메모리를 다시 읽게 해 측정 대상 자체를 느리게 할 수 있음"
+      - const 참조판은 폐기 예정(값을 레지스터에 고정 못 함)
+      - 생성 어셈블리가 의도대로인지 FileCheck 기반 어셈블리 테스트로 검증(docs/AssemblyTests.md)
+    training_use: SIMD 보상·관측 함수 벤치에서 결과를 버리면 통째로 사라지므로 반드시 장벽을 건다
+  - id: adaptive-iteration-count
+    new: true
+    name: 직전 실행 시간으로 min_time×1.4를 채울 반복 수를 예측, 짧으면 10배씩 키움
+    category: measurement
+    bottlenecks: [measurement-error, wallclock-eval-cost]
+    evidence:
+      - path: src/benchmark_runner.cc
+        symbol: BenchmarkRunner::PredictNumItersNeeded, ShouldReportIterationResults
+    excerpt: |
+      double multiplier = GetMinTimeToApply() * 1.4 / std::max(i.seconds, 1e-9);
+      const bool is_significant = (i.seconds / GetMinTimeToApply()) > 0.1;
+      multiplier = is_significant ? multiplier : 10.0;
+      ... i.seconds >= GetMinTimeToApply() || (real_time_used >= 5 * GetMinTimeToApply())
+    effect: null
+    pitfalls:
+      - 워밍업 단계는 min_warmup_time으로 별도 적용 후 반복 수 다시 예측
+      - 반복 상한 1e12
+    training_use: 학습 스텝·커널 벤치도 고정 횟수 대신 목표 시간까지 반복 수를 자동 결정
+  - id: complexity-fit-bigo
+    new: true
+    name: 여러 입력 크기 결과를 O(1)/O(N)/O(NlogN)/O(N^2)/O(N^3)에 최소제곱 맞춤하고 RMS 보고
+    category: diagnose
+    bottlenecks: [algorithmic-complexity]
+    evidence:
+      - path: src/complexity.cc
+        symbol: MinimalLeastSq, FittingCurve
+    effect: null
+    pitfalls:
+      - 캐시 계층 경계(L1→L2→DRAM)에서 기울기가 바뀌어 단일 BigO 맞춤이 어긋남
+    training_use: 개체 수·지평선 길이에 따라 환경 스텝 시간이 몇 차로 늘어나는지 확인(N^2 충돌 검사 등 발견)
+  - id: perf-event-counter-groups
+    new: true
+    name: perf_event_open 카운터를 PMU·CPU별 그룹 리더로 묶어 한 번에 읽고 반복 수로 정규화
+    category: diagnose
+    bottlenecks: [cache-miss, instruction-throughput]
+    evidence:
+      - path: src/perf_counters.cc
+        symbol: PerfCounters::Create (groups)
+      - path: docs/perf_counters.md
+        symbol: --benchmark_perf_counters
+    effect: null
+    pitfalls:
+      - 그룹이 하드웨어 카운터 수를 넘으면 새 그룹 리더 생성(다중화 오차)
+    training_use: 마이크로벤치에 CYCLES·INSTRUCTIONS·캐시 미스를 붙여 IPC로 병목 종류 판정
+  - id: noise-source-warnings
+    new: true
+    name: CPU 주파수 거버너·ASLR·SMT 상태를 검사해 잡음 경고, ASLR 끄고 재실행 보조
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: src/sysinfo.cc
+        symbol: CpuScaling (scaling_governor)
+      - path: docs/reducing_variance.md
+        symbol: MaybeReenterWithoutASLR
+    excerpt: |
+      StrCat("/sys/devices/system/cpu/cpu", cpu, "/cpufreq/scaling_governor");
+      sudo cpupower frequency-set --governor performance
+    effect: null
+    pitfalls:
+      - 터보·SMT 형제 스레드가 같은 코어를 쓰면 결과가 흔들림(문서)
+    training_use: CPU 환경 시뮬 벤치 전 performance 거버너·코어 고정, 결과 JSON에 상태 기록
+  - id: repetition-aggregate-stats
+    new: true
+    name: 반복 실행(repetitions)의 평균·중앙값·표준편차·변동계수를 집계하고 집계값만 보고 옵션
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: src/statistics.cc
+        symbol: StatisticsMean, StatisticsMedian, StatisticsStdDev, StatisticsCV
+    effect: null
+    pitfalls: []
+    training_use: 학습 처리량 비교는 중앙값과 CV를 같이 보고, CV가 크면 결론 보류
+verification:
+  - kind: static-analysis
+    path: test/
+    desc: FileCheck로 DoNotOptimize·KeepRunning이 만든 어셈블리 검사(AssemblyTests)
+  - kind: unit
+    path: test/
+    desc: gtest 단위 테스트
+benchmark_method:
+  - min_time 기반 자동 반복, repetitions 집계, compare.py(tools/)로 두 결과의 U 검정 비교
+anti_patterns:
+  - desc: 결과를 쓰지 않는 벤치(컴파일러가 루프 전체 제거)
+    evidence: include/benchmark/utils.h
+notes:
+  - tools/compare.py가 Mann-Whitney U 검정으로 두 실행 차이의 유의성을 판정(추정 - 경로만 확인하지 않음)

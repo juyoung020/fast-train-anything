@@ -165,6 +165,22 @@ techniques:
     pitfalls:
       - 실제 구현은 별도 저장소 unsloth_zoo 에 있음(이 저장소는 재수출만)
     training_use: 긴 문맥 LoRA 에서 층 입력만 CPU 에 보관해 GPU 활성 메모리를 층 수와 무관하게 만든다
+  - id: no-host-sync
+    new: false
+    name: 레이블 범위 검사를 torch._assert_async 장치 단언으로(호스트 동기화 없음)
+    category: thread-sync-reduction
+    bottlenecks: [host-sync, gpu-idle]
+    evidence:
+      - path: unsloth/kernels/cross_entropy_loss.py
+        symbol: _check_ce_labels
+    excerpt: |
+      bad = (labels != -100) & ((labels < 0) | (labels >= vocab_size))
+      ok = torch.logical_not(bad.any())
+      torch._assert_async(ok, "Unsloth: cross entropy label out of bounds ...")
+    effect: null
+    pitfalls:
+      - UNSLOTH_CE_CHECK_LABELS=0 으로 끌 수 있음
+    training_use: 손실 입력 검증을 .item() 없이 GPU 에서 해 스텝 파이프라인을 끊지 않는다
 verification:
   - kind: unit
     path: unsloth/kernels/moe/README.md

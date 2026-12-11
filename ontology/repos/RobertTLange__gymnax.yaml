@@ -1,0 +1,84 @@
+repo: RobertTLange/gymnax
+url: https://github.com/RobertTLange/gymnax
+commit: 031fcdc2d4eec0601318973014e7660b3ad739de
+analyzed: 2026-12-12
+domains: [rl-env, gpu-simulation]
+relevance: core
+summary: 고전 제어·MinAtar·bsuite 를 순수 JAX 함수형 환경으로 재구현. step 안에서 리셋 상태를 항상 계산해 lax.select 로 고르는 분기 없는 자동 리셋, env 파라미터를 인자로 받아 vmap 으로 seed·파라미터 축 동시 배치, lax.scan 롤아웃을 제공한다.
+speed_claims:
+  - quote: "CartPole-v1 ... 0.05 (Secs/1M steps, A100, 2k envs)"
+    source: README.md
+    hardware: NVIDIA A100
+    precision: unknown
+    scale: "2000 env workers, random policy, jit episode rollouts"
+    step_definition: "1M 스텝 전이에 걸린 초"
+    value: 0.05
+    unit: s/1M-steps
+    normalized: {value: 20000000, unit: "steps/s", note: "1e6/0.05"}
+    caveats: ["무작위 정책, 정책망 추론 없음"]
+  - quote: "Breakout-MinAtar ... 0.19 (Secs/1M steps, A100, 2k envs)"
+    source: README.md
+    hardware: NVIDIA A100
+    precision: unknown
+    scale: "2000 envs"
+    step_definition: "1M 스텝 전이에 걸린 초"
+    value: 0.19
+    unit: s/1M-steps
+    normalized: {value: 5260000, unit: "steps/s", note: "1e6/0.19"}
+    caveats: []
+techniques:
+  - id: mask-instead-of-branch
+    new: false
+    name: step 마다 reset_env 를 함께 계산하고 done 으로 lax.select — 분기 없는 자동 리셋
+    category: divergence
+    bottlenecks: [branch-divergence, host-sync]
+    evidence:
+      - path: gymnax/environments/environment.py
+        symbol: Environment.step (obs_re, state_re = self.reset_env; jax.lax.select(done, x, y))
+    excerpt: |
+      obs_re, state_re = self.reset_env(key_reset, params)
+      state = jax.tree.map(lambda x, y: jax.lax.select(done, x, y), state_re, state_st)
+      info = {**info, "final_observation": obs_st}
+    effect: null
+    pitfalls:
+      - 리셋이 비싼 환경이면 매 스텝 리셋 계산이 낭비 — brax 식 첫 상태 캐시나 리셋 빈도 조절 고려
+      - 부트스트랩에는 info["final_observation"] 을 써야 함
+    training_use: vmap 된 env 에서 done 분기를 없애 모든 env 가 같은 명령 흐름으로 진행
+  - id: vmap-domain-randomization
+    new: true
+    name: env 파라미터를 상태와 분리된 인자로 받아 seed 축·파라미터 축 vmap(메타 RL·랜덤화)
+    category: env-vectorization
+    bottlenecks: [python-overhead]
+    evidence:
+      - path: README.md
+        symbol: "jax.vmap(env.step, in_axes=(None, 0, 0, 0))"
+      - path: gymnax/environments/environment.py
+        symbol: Environment.step(key, state, action, params)
+    excerpt: |
+      step_params = jax.vmap(env.step, in_axes=(None, 0, 0, 0))
+    effect: null
+    pitfalls: []
+    training_use: 물리 상수를 params pytree 로 만들어 env 축과 함께 배치
+  - id: jit-whole-step
+    new: false
+    name: 정책 포함 에피소드 롤아웃을 lax.scan 으로, 다시 MC 반복·개체군 축 vmap
+    category: jit-compilation
+    bottlenecks: [python-overhead, launch-overhead]
+    evidence:
+      - path: gymnax/experimental/rollout.py
+        symbol: RolloutWrapper.single_rollout (lax.scan), batch_rollout, population_rollout (vmap)
+    excerpt: |
+      pop_rollout = jax.vmap(self.batch_rollout, in_axes=(None, 0))
+      batch_rollout = jax.vmap(self.single_rollout, in_axes=(0, None))
+    effect: null
+    pitfalls: []
+    training_use: ES·진화 전략 적합도 평가를 개체군×반복×스텝 한 번의 jit 호출로
+verification:
+  - kind: reference-parity
+    path: tests/
+    desc: 원본 gym·MinAtar 구현과 전이 대조 테스트(minatar helpers 포함)
+benchmark_method:
+  - "무작위 정책, 2000 env, jit 에피소드 롤아웃으로 1M 스텝 소요 초를 A100 에서 측정"
+anti_patterns: []
+notes:
+  - "Gymnax 1.0 에서 step 반환이 (obs, state, reward, terminated, truncated, info) 로 바뀜."

@@ -55,7 +55,7 @@ techniques:
     new: true
     name: 로더 풀이 빠진 블록을 읽는 동안 상주분 계산, 배치당 한 번만 읽기
     category: async-pipelining
-    bottlenecks: [pcie-transfer, dataloader-stall]
+    bottlenecks: [pcie-transfer, dataloader-stall, gpu-idle]
     evidence:
       - path: README.md
         symbol: "Never wait for the disk twice (pread 1회, loader pool, router-lookahead)"

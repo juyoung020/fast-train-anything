@@ -62,14 +62,14 @@ techniques:
     effect: null
     pitfalls: []
     training_use: "시뮬·궤적의 해상도를 전역으로 올리지 말고 오차 큰 구간만 세분(적응 해상도)."
-  - id: warm-start-continuation
-    new: false
+  - id: coarse-to-fine-warm-start
+    new: true
     name: 격자 세분 반복마다 이전 해를 새 격자로 보간해 초기값(재풀이)
     category: warm-start-continuation
     bottlenecks: [iteration-count]
     evidence:
       - path: dymos/grid_refinement/refinement.py
-        symbol: grid refinement loop
+        symbol: "prev_soln → phs.load_case(prev_soln) (Interpolate the previous solution onto the new grid)"
     effect: null
     pitfalls: []
     training_use: "거친 해상도 해를 세밀한 해상도의 초기값으로 쓰는 다단계 연속법."

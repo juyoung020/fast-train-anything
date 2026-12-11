@@ -1,0 +1,112 @@
+repo: mlc-ai/mlc-llm
+url: https://github.com/mlc-ai/mlc-llm
+commit: ca6274826acda36fc87c9f40218a8819318ff6bb
+analyzed: 2026-12-12
+domains: [llm-inference, ml-compiler, edge-deploy, quantization]
+relevance: core
+summary: TVM(Relax/TIR) 컴파일러로 LLM 을 CUDA·Metal·Vulkan·WebGPU·모바일용 바이너리로 만드는 범용 배포 엔진. 그래프 단계 융합(역양자화+matmul+원소별, add+RMSNorm) → TIR 하강 → dlight 기본 스케줄 → 작은 배치 GEMV 특수화 → 정적 메모리 계획·CUDA Graph 재작성까지 한 파이프라인이며, 서빙 엔진은 문법 기반 jump-forward 디코딩·EAGLE 투기 디코딩을 지원한다.
+speed_claims: []
+techniques:
+  - id: dequant-matmul-fusion
+    new: true
+    name: 역양자화를 별도 커널로 풀지 않고 matmul(과 뒤따르는 원소별 연산)의 입력 적재 단계에 융합하는 컴파일러 패스
+    category: kernel-fusion
+    bottlenecks: [memory-roundtrip, memory-bandwidth]
+    evidence:
+      - path: python/mlc_llm/compiler_pass/fuse_dequantize_matmul_ewise.py
+        symbol: FuseDequantizeMatmulEwise
+      - path: python/mlc_llm/compiler_pass/pipeline.py
+        symbol: FuseFTDequantizeEpilogue, FuseDequantizeTranspose, FuseDequantizeTake
+    excerpt: |
+      """A compiler pass that fuses dequantize + matmul + elementwise."""
+    effect: null
+    pitfalls:
+      - 임베딩 take·transpose 처럼 matmul 이 아닌 소비자도 따로 패스가 필요(FuseDequantizeTake/Transpose)
+    training_use: 양자화 정책 추론에서 fp16 가중치를 전역 메모리에 다시 쓰지 않게 역양자화를 GEMM 적재에 붙인다
+  - id: shape-range-kernel-dispatch
+    new: true
+    name: 대칭 변수(배치) 범위별로 다른 스케줄(배치 2·4 GEMV, 그 이상 Matmul)을 생성해 커널 안 스레드 불변 If 로 분기
+    category: codegen
+    bottlenecks: [tensor-core-underuse, low-occupancy]
+    evidence:
+      - path: python/mlc_llm/compiler_pass/low_batch_specialization.py
+        symbol: LowBatchGemvSpecialize
+    excerpt: |
+      low_batch_range = [2, 8]
+      buckets = [2, 4]
+      ...
+      body = tvm_tirx.ir.If(
+          tirx.op.gpu_thread_invariant(sym_var <= range_limit),
+          low_batch_funcs[i].body, ...
+    effect: null
+    pitfalls:
+      - 분기 조건은 스레드 불변이어야 워프 분기가 없다(gpu_thread_invariant)
+      - 대칭 변수가 정확히 하나일 때만 적용
+    training_use: 배치 크기가 1~8 로 작은 평가·디코드와 큰 학습 배치를 한 커널 소스에서 서로 다른 스케줄로 처리
+  - id: offline-memory-plan
+    new: false
+    name: 컴파일 시 정적 블록 메모리 계획(StaticPlanBlockMemory)·전역 버퍼 할당 끌어올리기·마지막 사용 후 해제
+    category: memory-layout
+    bottlenecks: [memory-capacity, launch-overhead]
+    evidence:
+      - path: python/mlc_llm/compiler_pass/pipeline.py
+        symbol: StaticPlanBlockMemory, LiftTIRGlobalBufferAlloc, KillAfterLastUse
+      - path: python/mlc_llm/compiler_pass/estimate_memory_usage.py
+        symbol: AttachMetadataWithMemoryUsage
+    effect: null
+    pitfalls:
+      - 동적 형태는 상한(심볼 범위)을 알아야 정적 계획 가능
+    training_use: 스텝 루프의 중간 버퍼를 컴파일 시 계획해 매 스텝 할당을 없애고 CUDA Graph 녹화가 가능하게 한다
+  - id: padded-shape-bucket-cudagraph
+    new: false
+    name: RewriteCUDAGraph 로 정적 부분을 그래프로 묶고 심볼릭 캡처 힌트로 형태별 그래프
+    category: launch-sync
+    bottlenecks: [launch-overhead]
+    evidence:
+      - path: python/mlc_llm/compiler_pass/pipeline.py
+        symbol: RewriteCUDAGraph, AttachCUDAGraphSymbolicCaptureHints, AttachCUDAGraphAllocInitFunc
+    effect: null
+    pitfalls: []
+    training_use: 컴파일러가 그래프 가능 구간을 자동으로 찾아 묶는다
+  - id: chunked-vocab-logsumexp
+    new: false
+    name: 큰 어휘 softmax 를 청크별 (sum, max) 후 재축약하는 2단 softmax_with_temperature
+    category: postprocessing-reduction
+    bottlenecks: [postprocessing-cost, low-occupancy]
+    evidence:
+      - path: python/mlc_llm/compiler_pass/attach_softmax_with_temperature.py
+        symbol: AttachSoftmaxWithTemperature, _get_lse_and_softmax_func
+    excerpt: |
+      """Rewrites one-shot softmax into two-stage softmax."""
+    effect: null
+    pitfalls: []
+    training_use: 배치가 작고 어휘가 큰 샘플링 softmax 는 어휘 축을 쪼개 여러 블록이 나눠 계산
+  - id: jump-forward-decoding
+    new: true
+    name: 문법 상태가 다음 문자열을 유일하게 정하면 모델 디코드 없이 바로 붙이고, 경계 토큰은 재토큰화로 롤백
+    category: speculative-decoding
+    bottlenecks: [latency-bound, postprocessing-cost]
+    evidence:
+      - path: cpp/serve/engine_actions/batch_jumpforward.cc
+        symbol: BatchJumpForwardActionObj (FindJumpForwardString, RetokenizeWithNewString)
+    excerpt: |
+      auto jump_forward_str = mstate->grammar_matcher->FindJumpForwardString();
+      ...
+      RetokenizeWithNewString(mstate, jump_forward_str, MAX_ROLLBACK_TOKENS_);
+      // Commit new tokens (kv cache is handled in the next decode)
+    effect: null
+    pitfalls:
+      - 다른 토큰의 접두사인 마지막 토큰은 다음 디코드에서 롤백되며 분포를 흐리므로 빼고 붙인다(주석)
+      - logprob 를 요청하면 적용 안 함
+    training_use: JSON·함수 호출 형식 행동을 내는 에이전트 RL 롤아웃에서 형식이 강제하는 토큰을 모델 호출 없이 채운다
+verification:
+  - kind: unit
+    path: tests/python/compiler_pass/test_fuse_ft_dequantize_matmul_epilogue.py
+    desc: 역양자화 에필로그 융합 패스 전후 IR 비교
+  - kind: unit
+    path: tests/python/compiler_pass/test_softmax_with_temperature.py
+    desc: 2단 softmax 결과 검증
+benchmark_method: []
+anti_patterns: []
+notes:
+  - 기본 스케줄(dlight)은 손튜닝 커널보다 느릴 수 있어 cuBLAS·Triton·FlashInfer 디스패치 패스(BLASDispatch, DispatchTritonKernel)를 둔다.

@@ -1,0 +1,96 @@
+repo: nasa/puma
+url: https://github.com/nasa/puma
+commit: 396ce1ad58db8dce65f693d42c576c43450fa7a0
+analyzed: 2026-12-12
+domains: [pde, fem-structures, cfd]
+relevance: partial
+summary: NASA 의 다공성 재료 미세구조 분석 도구(C++ 코어 + pumapy). 복셀 영상에서 유효 열전도도 등을 유한체적으로 푼다. C++ 는 OpenMP 행렬 없는 A·x 와 BiCGSTAB, 파이썬은 Cython 조립(COO→CSR)과 메모리 절약용 행렬 없는 LinearOperator+Jacobi 전처리, 물리 기반 초기 추정을 쓴다.
+speed_claims: []
+techniques:
+  - id: matrix-free-operator-reused-scratch
+    new: true
+    name: 희소행렬 대신 Cython matvec 을 LinearOperator 로 감싸 메모리 절약, 면 스크래치는 재사용하되 출력은 매번 새로 할당
+    category: memory-layout
+    bottlenecks: [memory-capacity, memory-bandwidth]
+    evidence:
+      - path: python/pumapy/physics_models/finite_volume/isotropic_conductivity.py
+        symbol: IsotropicConductivity.setup_cond_matrices
+    excerpt: |
+      hy, hz = np.empty(self.len_x), np.empty(self.len_xy)  # face scratch, reused by every product
+      # a fresh output per product: bicgstab still reads an iteration's first product after the second
+      def matvec(x):
+          y = np.empty(n)
+          matvec_cy(np.ascontiguousarray(x, dtype=float).ravel(), y, cond, fixed, hy, hz, side_bc, plates)
+          return y
+    effect: null
+    pitfalls: ["출력 버퍼까지 재사용하면 BiCGSTAB 가 이전 곱을 다시 읽어 결과가 틀림"]
+    training_use: 큰 격자 선형계(압력·확산)는 행렬을 만들지 말고 stencil matvec 으로 풀되, 반복법이 이전 곱 결과를 보관하는지 확인하고 버퍼 재사용 범위를 정한다.
+  - id: openmp-matrix-free-stencil
+    new: true
+    name: C++ 유한체적 A·x(내부+경계 잔차)를 #pragma omp parallel for 로 행렬 없이 계산
+    category: cpu-parallel
+    bottlenecks: [memory-capacity]
+    evidence:
+      - path: cpp/src/utilities/solvers/fv_diffusion/fv_AMatrix.cpp
+        symbol: FV_AMatrix::A_times_X
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: CPU 격자 시뮬의 기본 병렬 구조.
+  - id: jacobi-preconditioner
+    new: true
+    name: 대각 역수(0 은 1 로) Jacobi 전처리 — 조립 경로는 diags, 행렬 없는 경로는 원소곱
+    category: linear-algebra
+    bottlenecks: [iteration-count, ill-conditioning]
+    evidence:
+      - path: python/pumapy/physics_models/finite_volume/isotropic_conductivity.py
+        symbol: IsotropicConductivity.assemble_Amatrix
+    excerpt: null
+    effect: null
+    pitfalls: ["전도도 0 셀 대각 0 → 1 로 바꿔 나눗셈 방지"]
+    training_use: 계수 대비가 큰 확산 문제의 가장 싼 전처리.
+  - id: physics-informed-initial-guess
+    new: true
+    name: 반복 해법 초기값을 하중 방향 선형 온도 분포 i/(len_x-1) 로(주기 섭동 문제는 0)
+    category: warm-start-continuation
+    bottlenecks: [iteration-count]
+    evidence:
+      - path: python/pumapy/physics_models/finite_volume/isotropic_conductivity.py
+        symbol: IsotropicConductivity.initialize
+    excerpt: |
+      self.initial_guess[i, :, :] = i / (self.len_x - 1.)
+    effect: null
+    pitfalls: []
+    training_use: 반복 풀이는 경계조건을 만족하는 해석적 근사에서 시작해 반복 수를 줄인다.
+  - id: harmonic-mean-nan-guard
+    new: true
+    name: 이웃 둘 다 k=0 일 때 조화평균 0/0 NaN 을 조립 직후 nan_to_num 으로 0 처리
+    category: verification
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: python/pumapy/physics_models/finite_volume/isotropic_conductivity.py
+        symbol: IsotropicConductivity.assemble_Amatrix (np.nan_to_num)
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 계수 평균에서 0/0 이 생기는 시뮬 조립은 NaN 가드를 한 곳에 둔다.
+  - id: throttled-solver-callback-strict-fail
+    new: true
+    name: 반복 콜백은 반복 수만 세고 표시는 제한, 끝나면 비유한·미수렴·breakdown 을 예외로 올림
+    category: postprocessing-reduction
+    bottlenecks: [postprocessing-cost, correctness-risk]
+    evidence:
+      - path: python/pumapy/physics_models/utils/linear_solvers.py
+        symbol: PropertySolver.solve / SolverDisplay
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 내부 루프 로그는 세기만 하고 출력은 드물게, 실패는 조용히 넘기지 말고 예외로.
+verification:
+  - kind: unit
+    path: python/test
+    desc: pumapy 단위 테스트(해석해 비교)
+benchmark_method: []
+anti_patterns: []
+notes:
+  - "C++ BiCGSTAB 는 NaN/Inf·breakdown·최대 반복 경고만 출력하고 계속 — 파이썬 쪽은 예외로 바꿈"

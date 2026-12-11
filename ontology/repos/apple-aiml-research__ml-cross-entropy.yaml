@@ -1,0 +1,101 @@
+repo: apple-aiml-research/ml-cross-entropy
+url: https://github.com/apple-aiml-research/ml-cross-entropy
+commit: 3de376c106a1916bc5e1b619f9c77c87a461ee1c
+analyzed: 2026-12-12
+domains: [llm-training, llm-finetuning, gpu-kernels]
+relevance: core
+summary: Cut Cross-Entropy(CCE, Apple) 공식 구현. 정답 토큰 로짓만 인덱스 내적으로 구하고 logsumexp 는 은닉×분류기 matmul 을 SRAM 타일에서 즉석 축약해 로짓 행렬을 전역 메모리에 만들지 않으며, 역전파는 softmax 희소성(수치 정밀도 이하 블록 건너뛰기)·평균 로짓 기준 어휘 재정렬·잠금 기반 누적·선택적 Kahan 합으로 속도와 정밀도를 맞춘다.
+speed_claims:
+  - quote: "CCE reduces the memory footprint of the loss computation from 24 GB to 1 MB, and the total training-time memory consumption of the classifier head from 28 GB to 1 GB."
+    source: README.md
+    hardware: unknown
+    precision: bf16
+    scale: "Gemma 2 (2B)"
+    step_definition: "손실 계산(분류기 헤드) 메모리"
+    value: 24000
+    unit: "x memory reduction (24GB→1MB)"
+    normalized: null
+    caveats: ["메모리 수치, 속도는 '학습 속도 손해 없음' 주장"]
+techniques:
+  - id: fused-linear-cross-entropy
+    new: false
+    name: 정답 로짓은 인덱스 내적, logsumexp 는 matmul 타일 안에서 즉석 축약(로짓 미생성)
+    category: kernel-fusion
+    bottlenecks: [activation-memory, memory-bandwidth]
+    evidence:
+      - path: cut_cross_entropy/cce_lse_forward.py
+        symbol: _cce_lse_forward_kernel
+      - path: cut_cross_entropy/indexed_dot.py
+        symbol: indexed_neg_dot_forward_kernel
+    excerpt: null
+    effect: {claim: "Gemma 2 2B 손실 메모리 24GB → 1MB, 분류기 헤드 학습 메모리 28GB → 1GB", source: README.md, conditions: "논문 설정"}
+    pitfalls:
+      - "|V| >> D 일 때만 메모리 절감과 속도 이득이 함께 옴"
+    training_use: 어휘 큰 모델에서 손실 단계 메모리를 없애 배치·시퀀스를 키운다
+  - id: softmax-sparsity-grad-filter
+    new: true
+    name: 역전파에서 softmax 기울기 블록 전체가 filter_eps 미만이면 그 블록 matmul 을 건너뛰기
+    category: sparsity
+    bottlenecks: [compute-bound, tensor-core-underuse]
+    evidence:
+      - path: cut_cross_entropy/cce_backward.py
+        symbol: _block_is_filtered / _cce_backward_kernel
+    excerpt: |
+      d_accum = tl.exp(accum - lse[:, None])
+      d_accum += tl.where(is_target, -1.0, 0.0)
+      if (FILTER_E_GRAD and COMPUTE_DE) and (FILTER_C_GRAD and COMPUTE_DC):
+          if _block_is_filtered(tl.abs(d_accum), filter_eps):
+              return
+    effect: null
+    pitfalls:
+      - 사전학습엔 분류기 기울기 필터를 끈 cce_kahan_full_c 권장(느리지만 정확)
+      - 정확성 확인용으로 필터 없는 cce_exact 를 기준점으로 둠
+    training_use: 대부분 확률이 0 에 가까운 큰 어휘 softmax 기울기에서 쓸모없는 블록 연산을 생략
+  - id: vocab-reorder-by-avg-logit
+    new: true
+    name: 평균 로짓으로 어휘를 정렬해 무시 가능 원소를 같은 블록에 모아 블록 건너뛰기 비율 상승
+    category: sparsity
+    bottlenecks: [compute-bound]
+    evidence:
+      - path: cut_cross_entropy/cce.py
+        symbol: sort_logit_avg / LinearCrossEntropyFunction.backward
+    excerpt: |
+      def sort_logit_avg(logit_avg: torch.Tensor) -> torch.Tensor:
+          return torch.argsort(logit_avg).to(torch.int32)
+      if logit_avg is not None:
+          vocab_ordering = sort_logit_avg(logit_avg)
+    effect: null
+    pitfalls: []
+    training_use: 블록 희소성 기반 건너뛰기는 데이터 재배치로 블록을 균일하게 만들 때 효과가 커진다
+  - id: spinlock-blocked-accumulate
+    new: true
+    name: 여러 프로그램이 같은 기울기 행에 더할 때 D 구간별 스핀락(n_locks)으로 직렬화, 선택적 Kahan 합
+    category: thread-sync-reduction
+    bottlenecks: [lock-contention, numerical-drift]
+    evidence:
+      - path: cut_cross_entropy/cce_backward.py
+        symbol: _mm_backward (lock_offset, tl_lock_add / tl_lock_kahan_sum)
+      - path: cut_cross_entropy/tl_utils.py
+        symbol: tl_lock_add
+    excerpt: |
+      lock_offset = d // tl.cdiv(D, BLOCK_D * n_locks)
+      while tl.atomic_cas(lock_ptr, 0, 1) == 1:
+          pass
+      cur_v = tl.load(ptrs, mask=mask, other=0.0, eviction_policy="evict_last")
+      tl.store(ptrs, v + cur_v, mask=mask, eviction_policy="evict_last")
+      tl.atomic_xchg(lock_ptr, 0)
+    effect: null
+    pitfalls:
+      - 락을 D 구간별로 여러 개 두어 경쟁을 나눔 — 하나만 두면 직렬화
+      - bf16 누적은 긴 시퀀스에서 정밀도 손실 → Kahan(보상 합) 또는 fp32 임시 버퍼
+    training_use: 원소별 atomic_add 대신 블록 단위 락+일반 load/store 로 bf16 누적과 보상 합을 가능하게 한다
+verification:
+  - kind: reference-parity
+    path: tests/test_cce_loss_backward.py
+    desc: 순·역전파를 torch 참조와 대조, lse·indexed_dot·z-loss·vocab parallel·FSDP2 별 테스트
+benchmark_method:
+  - benchmark/ 에서 방법(cce, torch_compile, cce_kahan 등)별 메모리·시간 측정
+anti_patterns:
+  - desc: torch.compile 구현은 가장 빠를 수 있지만 메모리를 가장 많이 씀 — 참조·Triton 없는 환경용
+    evidence: README.md
+notes: []

@@ -124,8 +124,8 @@ techniques:
   - id: manual-gc-schedule
     new: true
     name: Python 자동 GC를 끄고(gc.disable) N스텝마다 모든 랭크가 같은 시점에 gc.collect(1), 영구 객체는 gc.freeze
-    category: training-loop
-    bottlenecks: [straggler, python-overhead]
+    category: thread-sync-reduction
+    bottlenecks: [straggler, python-overhead, gpu-idle]
     evidence:
       - path: torchtitan/tools/garbage_collector.py
         symbol: GarbageCollector (gc_freq, collect, freeze)

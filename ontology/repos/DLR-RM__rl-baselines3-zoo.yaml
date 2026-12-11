@@ -1,0 +1,130 @@
+repo: DLR-RM/rl-baselines3-zoo
+url: https://github.com/DLR-RM/rl-baselines3-zoo
+commit: d802099afb5ad62f75a0336e922416316162c07c
+analyzed: 2026-12-12
+domains: [rl-algorithm, rl-system]
+relevance: core
+summary: Stable-Baselines3 학습 프레임워크. 튜닝된 하이퍼파라미터 YAML, Optuna HPO(TPE·가지치기·병렬 워커·저널 저장소), 벡터 환경 선택, 수집/학습 병렬 콜백, 대규모 벤치 로그를 제공한다.
+speed_claims: []
+techniques:
+  - id: optuna-pruned-hpo
+    new: true
+    name: Optuna TPE(multivariate) + Median/SuccessiveHalving 가지치기, 학습 중 주기 평가로 나쁜 시도 조기 중단
+    category: hyperparameter-optimization
+    bottlenecks: [wallclock-eval-cost, sample-efficiency]
+    evidence:
+      - path: rl_zoo3/exp_manager.py
+        symbol: "_create_sampler / _create_pruner / objective"
+      - path: rl_zoo3/callbacks.py
+        symbol: TrialEvalCallback
+    excerpt: |
+      sampler = TPESampler(n_startup_trials=self.n_startup_trials, seed=self.seed, multivariate=True)
+      pruner = SuccessiveHalvingPruner(min_resource=1, reduction_factor=4, min_early_stopping_rate=0)
+      pruner = MedianPruner(n_startup_trials=self.n_startup_trials, n_warmup_steps=self.n_evaluations // 3)
+      ...
+      self.trial.report(self.last_mean_reward, self.eval_idx)
+      if self.trial.should_prune(): ...
+    effect: null
+    pitfalls:
+      - "Median 가지치기는 n_evaluations 의 1/3 까지는 끔(n_warmup_steps) — 초반이 느린 설정이 잘리는 것 방지"
+      - "보고 값이 최근 평균 보상(최고값 아님, 코드 주석에 고민 흔적)"
+    training_use: RL 하이퍼파라미터 탐색에서 학습 곡선 중간 평가로 하위 시도를 끊어 같은 예산에 더 많은 설정을 본다.
+  - id: log-reparam-search-space
+    new: true
+    name: γ·GAE λ 는 1-γ 를 로그 균등으로, n_steps·batch_size 는 2의 거듭제곱 지수로 탐색
+    category: hyperparameter-optimization
+    bottlenecks: [sample-efficiency]
+    evidence:
+      - path: rl_zoo3/hyperparams_opt.py
+        symbol: "sample_ppo_params / convert_onpolicy_params"
+    excerpt: |
+      one_minus_gamma = trial.suggest_float("one_minus_gamma", 0.0001, 0.03, log=True)
+      n_steps_pow = trial.suggest_int("n_steps_pow", 5, 12)
+      hyperparams["gamma"] = 1 - sampled_params["one_minus_gamma"]
+    effect: null
+    pitfalls: []
+    training_use: 1 근처에서 민감한 할인율·λ 는 1-x 로그 척도로, 배치 크기는 지수로 탐색해 TPE 효율을 높인다.
+  - id: async-parallel-trial-workers
+    new: true
+    name: n_jobs 병렬 시도 + JournalFileBackend 저장소로 여러 프로세스가 한 스터디 공유, max_total_trials 상한
+    category: cpu-parallel
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: rl_zoo3/exp_manager.py
+        symbol: "optuna.storages.JournalStorage(JournalFileBackend) / study.optimize(n_jobs=...) / max_total_trials"
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "워커 여러 개면 (max_total_trials + 워커 수)까지 시도가 될 수 있다는 주석"
+    training_use: 여러 터미널·노드에서 같은 저널 파일로 HPO 를 분산 실행(DB 서버 불필요).
+  - id: vecenv-choice-dummy-default
+    new: true
+    name: SubprocVecEnv 는 대부분 이득 없고 메모리만 먹는다며 DummyVecEnv 기본, 선택 가능
+    category: env-vectorization
+    bottlenecks: [memory-capacity, communication]
+    evidence:
+      - path: rl_zoo3/exp_manager.py
+        symbol: "create_envs (make_vec_env vec_env_cls)"
+    excerpt: |
+      # On most env, SubprocVecEnv does not help and is quite memory hungry,
+      # therefore, we use DummyVecEnv by default
+    effect: null
+    pitfalls:
+      - "환경 스텝이 무거운(물리·렌더) 경우만 Subproc 이 이득 — 측정 후 선택"
+    training_use: 가벼운 환경은 단일 프로세스 벡터화(IPC 비용 없음), 무거운 환경만 프로세스 병렬.
+  - id: parallel-collect-train-threads
+    new: true
+    name: 오프폴리시(SAC/TQC)에서 경험 수집과 기울기 갱신을 두 스레드로 동시 진행
+    category: async-pipelining
+    bottlenecks: [wallclock-eval-cost, gpu-idle]
+    evidence:
+      - path: rl_zoo3/callbacks.py
+        symbol: ParallelTrainCallback
+    excerpt: |
+      def train(self) -> None:
+          self._model_ready = False
+          self.process = Thread(target=self._train_thread, daemon=True)
+          self.process.start()
+    effect: null
+    pitfalls:
+      - "모델 사본을 파일 저장/로드로 만들고 train/save 를 몽키패치 — 정책이 몇 롤아웃 늦음(오프폴리시라 허용)"
+      - "sleep_time 으로 수집 fps 를 제한해 학습과 비율 조절"
+    training_use: 실로봇·느린 시뮬 오프폴리시 학습에서 수집과 갱신을 겹쳐 벽시계 시간을 줄인다.
+  - id: torch-num-threads-control
+    new: true
+    name: --num-threads 로 PyTorch CPU 스레드 수 지정
+    category: thread-sync-reduction
+    bottlenecks: [thread-oversubscription, load-imbalance]
+    evidence:
+      - path: rl_zoo3/train.py
+        symbol: "th.set_num_threads(args.num_threads)"
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "여러 실험을 동시에 돌릴 때 기본 스레드 수로 두면 코어 과다 구독"
+    training_use: 작은 MLP 정책을 CPU 로 여러 개 병렬 학습할 때 프로세스당 스레드를 1~2 로 제한.
+  - id: vecnormalize-stats-persist
+    new: true
+    name: VecNormalize 관측·보상 정규화 통계를 저장·재로드(평가·재개 일관성)
+    category: training-loop
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: rl_zoo3/exp_manager.py
+        symbol: "_maybe_normalize / SaveVecNormalizeCallback"
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "평가 환경에서는 통계 갱신을 꺼야 함"
+    training_use: 정규화 통계를 모델과 함께 저장하지 않으면 재개·평가 결과가 달라진다.
+verification:
+  - kind: other
+    path: logs/benchmark/benchmark.md
+    desc: 알고리즘×환경 다수의 학습 곡선 monitor.csv 와 점수표
+  - kind: unit
+    path: tests
+    desc: 학습·HPO·enjoy 스모크 테스트
+benchmark_method:
+  - "rl_zoo3/benchmark.py 로 저장된 에이전트를 결정론 평가해 benchmark.md 표 생성"
+anti_patterns: []
+notes:
+  - "HPO 시도마다 model.env.close(), eval_env.close() 후 del — 프로세스 내 반복 시도의 자원 누수 방지"

@@ -1,0 +1,94 @@
+repo: google-ai-edge/LiteRT
+url: https://github.com/google-ai-edge/LiteRT
+commit: 58a20964d84436e3c7ead6a76e9434f6aee44c45
+analyzed: 2026-12-12
+domains: [edge-deploy, llm-inference]
+relevance: core
+summary: TFLite 후속 온디바이스 런타임. CompiledModel API가 가속기(CPU XNNPACK·GPU ML Drift·NPU 디스패치)를 자동 선택하고, 백엔드가 요구하는 버퍼 조건(크기·정렬·종류)을 만족하는 사용자 버퍼는 복사 없이 등록, 출력 버퍼에 동기화 이벤트(fence)를 붙여 CPU 대기 없이 다음 단계로 넘기는 비동기 실행이 핵심.
+speed_claims: []
+techniques:
+  - id: buffer-requirements-zero-copy
+    new: true
+    name: 백엔드 버퍼 요구조건(크기·정렬·버퍼 종류)을 질의해 맞는 사용자 버퍼는 직접 등록, 안 맞으면만 CPU 복사
+    category: gpu-residency
+    bottlenecks: [memory-roundtrip, pcie-transfer, preprocessing-cost]
+    evidence:
+      - path: litert/runtime/compiled_model.cc
+        symbol: can_register_with_backend / RegisterTensorBuffer
+      - path: litert/cc/litert_compiled_model.h
+        symbol: GetInputBufferRequirements / CreateInputBuffers
+    excerpt: |
+      if (reqs->BufferSize() > 0 && buffer->buffer_size() < reqs->BufferSize()) return false;
+      if (reinterpret_cast<uintptr_t>(host_mem_addr) % reqs->Alignment() != 0) return false;
+      ...
+      buffer_context_->RegisterTensorBuffer(tensor, std::move(duplicated_buffer));
+      tensor->allocation_type = kTfLiteNonCpu;   // TFLite가 따로 할당하지 않게
+      tensor->data.data = nullptr;
+    effect: null
+    pitfalls:
+      - 정렬이 안 맞거나 작으면 조용히 CPU 경로(복사)로 떨어짐 — CreateInputBuffers로 백엔드가 원하는 버퍼를 받아 쓰는 게 안전
+    training_use: 카메라·시뮬 출력 버퍼를 추론 백엔드 요구 형식(AHWB·GL·OpenCL·Metal 버퍼)으로 처음부터 할당해 전처리 복사 제거
+  - id: event-fence-async-chaining
+    new: true
+    name: 출력 버퍼에 동기화 이벤트를 붙여 반환 — 호스트 대기 없이 다음 GPU/NPU 단계가 이벤트를 기다림
+    category: async-pipelining
+    bottlenecks: [host-sync, gpu-idle]
+    evidence:
+      - path: litert/runtime/compiled_model.cc
+        symbol: LiteRtCompiledModelT::Run (async / HasEvent / Wait)
+      - path: litert/cc/litert_event.h
+        symbol: Event
+    excerpt: |
+      if (async) {
+        async = false;
+        for (auto& tb : output_buffers) async |= tb->HasEvent();
+      } else {
+        for (auto& tb : output_buffers)
+          if (tb->HasEvent()) event->Wait(/*timeout_in_ms=*/-1);
+      }
+    effect: null
+    pitfalls:
+      - 동기 모드에선 이벤트를 무한 대기 — 파이프라인 단계마다 async를 켜야 이득
+    training_use: 전처리(GPU) → 정책 추론 → 후처리를 이벤트로 이어 CPU 동기화 없이 연속 실행
+  - id: backend-partition-delegation
+    new: true
+    name: 하드웨어 가속기 집합(CPU/GPU/NPU)만 지정하면 런타임이 위임·디스패치 자동 선택
+    category: algo-selection
+    bottlenecks: [developer-time]
+    evidence:
+      - path: litert/runtime/compiled_model.cc
+        symbol: LiteRtCompiledModelT::InitializeModel
+      - path: litert/runtime/dispatch/dispatch_delegate.cc
+        symbol: dispatch delegate
+    excerpt: |
+      if (hw_accelerators & (kLiteRtHwAcceleratorNpu | kLiteRtHwAcceleratorGpu)) {
+        litert::internal::KeepModelBufferReadOnlyUntilWritten(...);
+    effect: null
+    pitfalls: []
+    training_use: 배포 정책은 가속기 집합만 지정하고 실패 시 CPU 폴백을 런타임에 맡긴다
+  - id: readonly-model-view-for-offload
+    new: true
+    name: GPU/NPU로 가중치를 옮기는 모델은 모델 파일 뷰를 읽기 전용으로 두어 copy-on-write 커밋 메모리 낭비 방지
+    category: memory-saving
+    bottlenecks: [memory-capacity]
+    evidence:
+      - path: litert/runtime/compiled_model.cc
+        symbol: LiteRtCompiledModelT::InitializeModel
+    excerpt: |
+      // Windows charges a copy-on-write view of the model file in full; ... A model for NPU or GPU
+      // has its view made read-only: their weights are copied out (to the NPU or the GPU)
+    effect: null
+    pitfalls:
+      - CPU 전용 모델은 읽기 전용 전환 비용 때문에 COW 유지
+    training_use: 가속기로 옮긴 가중치의 호스트 사본은 읽기 전용 mmap으로 두어 메모리 커밋을 줄인다
+verification:
+  - kind: unit
+    path: litert/runtime/
+    desc: compiled_model_test 등 *_test.cc 가 CPU/GPU/디스패치 경로 결과를 대조(mock_async_dispatch 로 비동기 경로 시험)
+benchmark_method:
+  - Perfetto 추적 이벤트(LITERT_PERFETTO_TRACE_EVENT)와 프로파일러 "Buffer sync" 구간을 따로 기록
+anti_patterns:
+  - desc: 등록 로직 리팩터 TODO — 정렬 불일치 시 CPU 경로로 조용히 빠짐
+    evidence: litert/runtime/compiled_model.cc
+notes:
+  - 버퍼 종류만 30가지 가까이(AHWB, DmaBuf, FastRpc, GL, OpenCL fp16/packed, WebGPU, Metal) — 장치 간 무복사가 설계 중심

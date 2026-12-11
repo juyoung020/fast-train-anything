@@ -1,0 +1,24 @@
+repo: PteroLabsAI/PteroSim-UAV-Simulator
+url: https://github.com/PteroLabsAI/PteroSim-UAV-Simulator
+commit: f5189dbd2d16208d120fd484be866fd0ca9ea383
+analyzed: 2026-12-12
+domains: [flight-dynamics, drone]
+relevance: none
+summary: 바이너리만 배포하는 독점 UAV 시뮬레이터. 6자유도 비행역학과 'up to 10x real-time'을 주장하고, 기체는 JSBSim XML 로 정의하며 gRPC API 를 낸다.
+speed_claims:
+  - quote: "6-DOF flight dynamics, up to 10x real-time"
+    source: README.md
+    hardware: null
+    precision: unknown
+    scale: "기체 1대 (추정)"
+    step_definition: "실시간 대비 시뮬 시간 배율"
+    value: 10
+    unit: x-realtime
+    normalized: null
+    caveats: ["바이너리만 있어 검증 불가"]
+techniques: []
+verification: []
+benchmark_method: []
+anti_patterns: []
+notes:
+  - "none 이유: 소스가 없어 기법 근거(경로+심볼)를 만들 수 없음 — 'up to 10x real-time' 주장만 README 에 있음"

@@ -1,0 +1,142 @@
+repo: HazyResearch/ThunderKittens
+url: https://github.com/HazyResearch/ThunderKittens
+commit: 67845f5fa48d05343dbbc1ba1403f11061f08d2d
+analyzed: 2026-12-12
+domains: [gpu-kernels, compiler-dsl, education-reference]
+relevance: core
+summary: 스탠퍼드 Hazy Research 의 CUDA 내장 타일 프리미티브 DSL. 레지스터 타일(rt)·공유 타일(st, 자동 스위즐)·TMA·wgmma/tcgen05·세마포어를 작은 API 로 감싸 FA3 급 어텐션·GEMM 을 짧게 쓴다. H100/B200 GEMM 을 9단계로 쌓는 교육용 커널과 단계별 TFLOPs 수치 포함.
+speed_claims:
+  - quote: "Level 09 (1285 TFLOPs): Use 2-CTA cluster and warpgroup-level parallelism"
+    source: kernels/gemm/educational_b200/README.md
+    hardware: B200
+    precision: bf16
+    scale: "M=N=K=4096"
+    step_definition: "GEMM 1회"
+    value: 1285
+    unit: TFLOP/s
+    normalized: null
+    caveats: ["교육용 단계, 완성 커널(bf16_b200)은 1540 TFLOPs"]
+  - quote: "Level 07 (731 TFLOPs): Use pipelined warp specialization (TMA loader + MMA issuer)"
+    source: kernels/gemm/educational_b200/README.md
+    hardware: B200
+    precision: bf16
+    scale: "M=N=K=4096"
+    step_definition: "GEMM 1회"
+    value: 731
+    unit: TFLOP/s
+    normalized: null
+    caveats: ["Level 06(293) → 07(731): 워프 특화 파이프라인만으로 2.5배"]
+techniques:
+  - id: warp-specialized-pingpong
+    new: false
+    name: 생산자 워프그룹(TMA 로더) 1 + 소비자 워프그룹 3, 세마포어(mbarrier) 링으로 K/V 다단 버퍼
+    category: async-pipelining
+    bottlenecks: [tensor-core-underuse, gpu-idle]
+    evidence:
+      - path: kernels/attention/mha_h100/mha_h100.cu
+        symbol: attend_ker (CONSUMER_WARPGROUPS=3, k_smem_arrived, compute_done)
+      - path: kernels/gemm/educational_b200/README.md
+        symbol: Level 07
+    excerpt: |
+      warp::tma::load_async(k_smem[(kv_idx+1)%K::stages], g.k, kv_tile_idx, k_smem_arrived[(kv_idx+1)%K::stages]);
+      wait(compute_done[(kv_idx)%K::stages], (kv_idx/K::stages)%2);     // 생산자: 소비 완료 대기
+      ...
+      wait(k_smem_arrived[(kv_idx)%K::stages], (kv_idx/K::stages)%2);   // 소비자: 도착 대기
+      warpgroup::mm_ABt(att_block, q_smem[warpgroupid], k_smem[(kv_idx)%K::stages]);
+      if(warpgroup::laneid() == 0) arrive(compute_done[(kv_idx)%K::stages], 1);
+    effect: {claim: "B200 GEMM 293 → 731 TFLOPs", source: kernels/gemm/educational_b200/README.md, conditions: "4096^3 BF16, Level 06→07"}
+    pitfalls:
+      - 위상 비트((idx/stages)%2)를 틀리면 교착 또는 경쟁
+    training_use: 학습용 커스텀 커널을 로더 워프 + 계산 워프 + 세마포어 링으로 구조화
+  - id: warpgroup-register-reallocation
+    new: false
+    name: 생산자 decrease_registers<32>, 소비자 increase_registers<160>
+    category: registers-occupancy
+    bottlenecks: [register-pressure]
+    evidence:
+      - path: kernels/attention/mha_h100/mha_h100.cu
+        symbol: warpgroup::decrease_registers<32> / increase_registers<160>
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 로더 워프 레지스터를 반납해 계산 워프 타일을 키운다
+  - id: smem-swizzle-bank-conflict
+    new: false
+    name: 공유 타일 st 가 열 바이트 크기에 맞춰 32/64/128B 스위즐 자동 선택
+    category: memory-layout
+    bottlenecks: [memory-bandwidth]
+    evidence:
+      - path: include/types/shared/st.cuh
+        symbol: st::swizzle_bytes
+    excerpt: |
+      static_assert(_swizzle_bytes == 0 || _swizzle_bytes == 32 || _swizzle_bytes == 64 || _swizzle_bytes == 128);
+    effect: null
+    pitfalls:
+      - 타일 행·열이 기본 타일 크기의 배수여야 함(static_assert)
+    training_use: 사용자가 스위즐을 신경 쓰지 않게 타입에 박는 설계
+  - id: online-softmax-flash-tiling
+    new: false
+    name: 타일 연산(row_max·sub_row·exp2·mul_row·div_row)으로 쓴 FA3 급 어텐션, log2e*스케일 상수 접기
+    category: attention-kernels
+    bottlenecks: [memory-bandwidth, activation-memory]
+    evidence:
+      - path: kernels/attention/mha_h100/mha_h100.cu
+        symbol: attend_ker 소비자 루프
+    excerpt: |
+      warp::row_max(max_vec, att_block, max_vec);
+      warp::mul(att_block, att_block, 1.44269504089f*0.125f);   // log2(e) * 1/sqrt(64)
+      warp::sub_row(att_block, att_block, max_vec_scaled);
+      warp::exp2(att_block, att_block);
+      warp::mul_row(o_reg, o_reg, max_vec_last_scaled);
+      warpgroup::mma_AB(o_reg, att_block_mma, v_smem[...]);
+    effect: null
+    pitfalls: []
+    training_use: 타일 단위 프리미티브로 커스텀 어텐션 변형을 빠르게 작성
+  - id: tensor-core-mma-fragments
+    new: false
+    name: WMMA → WGMMA → tcgen05 단계별 텐서코어 도입 효과(교육 커널)
+    category: tensor-cores
+    bottlenecks: [tensor-core-underuse]
+    evidence:
+      - path: kernels/gemm/educational_b200/README.md
+        symbol: Level 04~06
+    excerpt: null
+    effect: {claim: "CUDA 코어 11 → WMMA 26 → TMA+WMMA 55 → tcgen05+TMA 293 TFLOPs", source: kernels/gemm/educational_b200/README.md, conditions: "B200 4096^3"}
+    pitfalls:
+      - BF16 단순 루프는 CUDA 코어에서 FP32 변환이 끼어 FP32 루프보다 느림(Level 01 vs 02 주석)
+    training_use: 텐서코어 세대에 맞는 MMA 명령을 쓰는 것이 단일 최대 이득
+  - id: epilogue-pipelining
+    new: true
+    name: 에필로그(TMEM→레지스터→smem→TMA store)를 다음 타일 메인루프와 파이프라인
+    category: async-pipelining
+    bottlenecks: [gpu-idle, tensor-core-underuse]
+    evidence:
+      - path: kernels/gemm/educational_b200/level_08.cu
+        symbol: Level 08 epilogue pipelining
+    excerpt: null
+    effect: {claim: "731 → 1050 TFLOPs", source: kernels/gemm/educational_b200/README.md, conditions: "B200 4096^3, Level 07→08"}
+    pitfalls: []
+    training_use: 결과 쓰기(후처리)를 다음 작업 계산 뒤로 숨겨 텐서코어 유휴 제거
+  - id: tma-multicast-cluster
+    new: false
+    name: 2-CTA 클러스터(cta_group::2) MMA 와 워프그룹 병렬
+    category: async-pipelining
+    bottlenecks: [memory-bandwidth]
+    evidence:
+      - path: kernels/gemm/educational_b200/level_09.cu
+        symbol: Level 09
+    excerpt: null
+    effect: {claim: "1050 → 1285 TFLOPs", source: kernels/gemm/educational_b200/README.md, conditions: "B200 4096^3"}
+    pitfalls: []
+    training_use: Blackwell 에서 두 SM 이 한 MMA 를 나눠 입력 로드 절반
+verification:
+  - kind: reference-parity
+    path: kernels/gemm/educational_h100/launch.cu
+    desc: 호스트 참조 GEMM 과 비교하는 런처, 커널 폴더마다 테스트·벤치 동봉
+benchmark_method:
+  - "커널 폴더별 Makefile 의 run 타깃이 TFLOPs 출력, cuBLAS/cuBLASLt 기준선 커널(kernels/gemm/baselines) 동봉"
+anti_patterns:
+  - desc: CUDA 코어에서 BF16 직접 연산은 FP32 변환 비용 때문에 FP32 보다 느림
+    evidence: kernels/gemm/educational_b200/README.md (Level 01/02)
+notes:
+  - 2.0 부터 Python 패키지 지원 중단, 커널별 개별 컴파일. Ampere 는 추가 지원 안 함

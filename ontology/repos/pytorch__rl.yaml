@@ -27,7 +27,7 @@ techniques:
     new: true
     name: 환경 워커가 독립 진행하고 추론 서버가 준비된 요청을 min/max/timeout 으로 배치
     category: async-pipelining
-    bottlenecks: [straggler, load-imbalance, low-occupancy]
+    bottlenecks: [straggler, load-imbalance, gpu-idle]
     evidence:
       - path: torchrl/collectors/_async_batched.py
         symbol: AsyncBatchedCollector
@@ -77,8 +77,8 @@ techniques:
   - id: conv1d-discounted-return
     new: true
     name: GAE/TD(λ) 를 궤적 분할·패딩 후 (γλ)^k 필터 conv1d 한 번으로 벡터화
-    category: vectorization
-    bottlenecks: [python-overhead, memory-capacity]
+    category: postprocessing-reduction
+    bottlenecks: [postprocessing-cost, python-overhead, memory-capacity]
     evidence:
       - path: torchrl/objectives/value/functional.py
         symbol: _fast_vec_gae

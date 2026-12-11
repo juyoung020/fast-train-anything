@@ -237,7 +237,7 @@ techniques:
     new: true
     name: 초안 토큰을 목표 모델 한 번으로 검증하고 확률비 u<p/q 로 수락, 거절 시 잔여 분포에서 재표본
     category: speculative-decoding
-    bottlenecks: [latency-bound, memory-bandwidth]
+    bottlenecks: [latency-bound, memory-bandwidth, postprocessing-cost]
     evidence:
       - path: vllm/v1/worker/gpu/spec_decode/rejection_sampler_utils.py
         symbol: _rejection_kernel
@@ -255,7 +255,7 @@ techniques:
     new: true
     name: 출력 GPU→CPU 복사를 별도 스트림·고정 메모리 non_blocking 으로, 이벤트로 준비 확인
     category: launch-sync
-    bottlenecks: [host-sync, pcie-transfer]
+    bottlenecks: [host-sync, pcie-transfer, gpu-idle, postprocessing-cost]
     evidence:
       - path: vllm/v1/worker/gpu/async_utils.py
         symbol: AsyncOutput.__init__

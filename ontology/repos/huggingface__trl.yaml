@@ -146,7 +146,7 @@ techniques:
     new: true
     name: 생성 배치를 steps_per_generation×num_iterations 번 재사용(생성 빈도 낮추기)
     category: training-loop
-    bottlenecks: [wallclock-eval-cost, sample-efficiency]
+    bottlenecks: [wallclock-eval-cost, sample-efficiency, gpu-idle]
     evidence:
       - path: trl/trainer/grpo_trainer.py
         symbol: _prepare_inputs (generate_every, _buffered_inputs)
@@ -198,7 +198,7 @@ techniques:
     new: true
     name: 롤아웃 생성을 별도 프로세스·큐로 학습과 동시에 돌리고 정책 버전을 기록
     category: async-pipelining
-    bottlenecks: [straggler, tail-latency]
+    bottlenecks: [straggler, tail-latency, gpu-idle]
     evidence:
       - path: trl/trainer/async_grpo_trainer.py
         symbol: RolloutGroup.model_version / _child_main(samples_queue)

@@ -1,0 +1,14 @@
+repo: cfsengineering/GMSH-Airfoil-2D
+url: https://github.com/cfsengineering/GMSH-Airfoil-2D
+commit: 64589b5267efdffc6e617deb9b5c9072301fc832
+analyzed: 2026-12-12
+domains: [mesh, aerodynamics]
+relevance: none
+summary: Gmsh 로 2D 익형 격자(경계층·구조 격자, su2 출력)를 만드는 CLI 와 pytest CI.
+speed_claims: []
+techniques: []
+verification: []
+benchmark_method: []
+anti_patterns: []
+notes:
+  - "none 이유: 격자 생성 도구로 시뮬·학습 고속화 기법이 없음"

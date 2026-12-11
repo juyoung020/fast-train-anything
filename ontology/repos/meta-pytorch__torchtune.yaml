@@ -1,0 +1,105 @@
+repo: meta-pytorch/torchtune
+url: https://github.com/meta-pytorch/torchtune
+commit: adf8db3311f433ad0cf1cd4cf2792e9aa284ea52
+analyzed: 2026-12-12
+domains: [llm-finetuning, ml-framework]
+relevance: core
+summary: PyTorch 공식 후학습 레시피 라이브러리(2025년 개발 종료). 별도 스트림·고정 메모리로 전송을 겹치는 활성 오프로드, 출력 투영을 청크 안에서 하는 교차 엔트로피, 층 단위 torch.compile, 역전파에 옵티마이저 스텝 융합, CPU 오프로드·저정밀 옵티마이저 선택 가이드를 깔끔하게 구현·정리했다.
+speed_claims: []
+techniques:
+  - id: activation-offload-saved-tensor-hooks
+    new: false
+    name: 활성 오프로드 — 통신 전용 스트림 + 고정 메모리 + 최근 N 개 GPU 보관(stash)
+    category: memory-saving
+    bottlenecks: [activation-memory, pcie-transfer, gpu-idle]
+    evidence:
+      - path: torchtune/training/_activation_offloading.py
+        symbol: OffloadActivations
+    excerpt: |
+      self.s1 = torch.Stream()  # comms stream
+      # Sync in, offload, and add an event to sync back later
+      self.s1.wait_stream(self.s0)
+      cpu_tensor.copy_(activation, non_blocking=True)
+      event = self.s1.record_event()
+      self.fwd_stash[tensor_id] = (activation, event)
+    effect: null
+    pitfalls:
+      - min_offload_size(기본 1024 바이트) 미만 텐서는 오프로드 안 함
+      - max_fwd_stash_size(기본 5)를 키우면 겹침이 좋아지나 메모리 증가
+      - 역전파에서 뷰가 살아 있으면 record_stream 으로 해제를 미뤄야 함(Track views 노트)
+      - 고정 메모리 사용 전 가상 메모리 충분한지 검사
+    training_use: 체크포인트와 함께 써서 긴 문맥에서도 큰 마이크로배치를 유지하면서 전송은 계산 뒤로 숨긴다
+  - id: chunked-output-projection-ce
+    new: true
+    name: 출력 투영(LM 헤드)을 청크 안에서 수행하며 청크별 교차 엔트로피 합산, CE 함수만 컴파일
+    category: memory-saving
+    bottlenecks: [activation-memory]
+    evidence:
+      - path: torchtune/modules/loss/cross_entropy_loss.py
+        symbol: LinearCrossEntropyLoss.compute_cross_entropy / apply_compile_strategy
+    excerpt: |
+      def apply_compile_strategy(self, *args, **kwargs):
+          """Applies compile only to the compute_cross_entropy function.
+          If compiling CE + chunking operation together, memory requirement is higher."""
+      logits = self.linear_projection(hidden_chunk)  # [num_valid, vocab_size]
+    effect: null
+    pitfalls:
+      - 청크 분할까지 컴파일하면 메모리가 오히려 늘어남
+      - 마스킹+텐서 병렬 동시 사용 시 컴파일 생략
+    training_use: 전체 [B,T,V] 로짓 대신 청크(기본 8)만 살아 있게 해 손실 피크를 줄인다
+  - id: per-layer-compile
+    new: true
+    name: 모델 전체 대신 트랜스포머 층마다 torch.compile(동일 층 재사용으로 컴파일 시간 단축)
+    category: jit-compilation
+    bottlenecks: [recompilation, developer-time]
+    evidence:
+      - path: torchtune/training/_compile.py
+        symbol: compile_model
+    excerpt: |
+      Utility to compile a transformer model inplace. On PyTorch nightlies we use per-layer compile
+      to reduce compile times. Otherwise we compile the full model, which takes longer.
+      m.compile(backend=backend)
+    effect: null
+    pitfalls:
+      - 첫 스텝이 느림(로그로 경고)
+    training_use: 같은 블록이 반복되는 정책망·월드모델은 블록 단위로 컴파일해 시작 지연을 줄인다
+  - id: optimizer-step-in-backward
+    new: true
+    name: 파라미터별 기울기가 나오자마자 옵티마이저 스텝을 걸고 기울기 버퍼 해제
+    category: memory-saving
+    bottlenecks: [memory-capacity, optimizer-state-memory]
+    evidence:
+      - path: docs/source/tutorials/memory_optimizations.rst
+        symbol: Fusing Optimizer Step into Backward Pass (OptimizerInBackward)
+    excerpt: null
+    effect: null
+    pitfalls:
+      - 그래디언트 누적과 함께 쓸 수 없음(gradient_accumulation_steps=1)
+      - LoRA 처럼 학습 파라미터가 적으면 효과 미미
+    training_use: 전체 파인튜닝에서 모든 기울기를 동시에 들고 있는 피크를 없앤다
+  - id: cpu-offload-optimizer-step
+    new: true
+    name: 옵티마이저 상태와 스텝을 CPU 로(기울기도 선택적으로)
+    category: memory-saving
+    bottlenecks: [optimizer-state-memory, pcie-transfer]
+    evidence:
+      - path: docs/source/tutorials/memory_optimizations.rst
+        symbol: Offloading Optimizer/Gradient states to CPU (torchao CPUOffloadOptimizer)
+    excerpt: null
+    effect: null
+    pitfalls:
+      - CPU 옵티마이저 스텝이 병목 → 전체 bf16, 큰 배치·누적으로 스텝당 GPU 작업을 늘려 상각
+      - 페이지드 8비트는 메모리 절감이 크고 torchao AdamW8bit 는 속도가 빠름(문서 비교)
+    training_use: 단일 GPU 전체 파인튜닝에서 옵티마이저 상태를 RAM 으로 넘긴다
+verification:
+  - kind: unit
+    path: tests/
+    desc: 레시피·모듈 단위 테스트(오프로드·손실·LoRA 등)
+benchmark_method: []
+anti_patterns:
+  - desc: 청크 분할과 CE 를 함께 컴파일하면 메모리 요구가 더 커짐
+    evidence: torchtune/modules/loss/cross_entropy_loss.py
+  - desc: QLoRA 는 LoRA 보다 느림 — 메모리가 충분하면 쓸 이유 없음
+    evidence: docs/source/tutorials/memory_optimizations.rst
+notes:
+  - README 첫 줄에 개발 종료(2025) 공지. 기법 참고용으로는 문서·구현이 깔끔해 유지

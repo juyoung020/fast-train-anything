@@ -11,7 +11,7 @@ techniques:
     new: true
     name: 물리 스텝과 렌더(GUI·오프스크린 카메라)를 별도 스레드로 분리, 데이터 뮤텍스 + 이진 세마포어로 프레임 요청 동기화
     category: async-pipelining
-    bottlenecks: [host-sync, tail-latency]
+    bottlenecks: [host-sync, tail-latency, lock-contention]
     evidence:
       - path: src/mj.hpp
         symbol: MujocoModelInstance (dMutex, cameraSync, isCameraDataNew, shouldCameraRenderNow)

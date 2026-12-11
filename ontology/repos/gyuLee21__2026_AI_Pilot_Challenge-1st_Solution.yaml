@@ -213,4 +213,27 @@ techniques:
           self._profile_index -= 1
     effect: null
     pitfalls: ["올림·내림 문턱을 비대칭(100 %·45 %)으로 두어 진동 방지"]
-    training_use: 고정 
+    training_use: 고정 제어 주기(예 16.67 ms) 안에 넣어야 하는 온라인 계획·탐색은 측정 시간으로 샘플 수를 자동 조절한다.
+verification:
+  - kind: golden-trajectory
+    path: cuda_fdm/tests/regression_test.py
+    desc: JSBSim 원본과 6 s 기동 0.036 ft, GPU 대 호스트 C 0 ft
+  - kind: reference-parity
+    path: cuda_fdm/tests/obs_reward_val.py
+    desc: 융합 관측·보상 커널을 CPU 구현과 1e-13 대조
+  - kind: unit
+    path: cuda_fdm/tests/val_aero.py
+    desc: 공력·FCS·가속도·유한성(val_fcs, val_accel, finite_checks) 검사
+benchmark_method:
+  - "profile_kernel.py 로 점유율·레지스터 측정, profile_regcap.py 로 상한별 처리량"
+  - "262,144 env 고정 스텝 수 처리량(벤치 루프에 states.copy_ 포함)"
+anti_patterns:
+  - desc: "FdmState 808 B AoS — 비병합 메모리 접근을 그대로 둠"
+    evidence: cuda_fdm/gen/fdm.cuh
+  - desc: "벤치 루프 안 states.copy_ 가 측정에 섞임"
+    evidence: cuda_fdm/tests/profile_regcap.py
+  - desc: "IC 풀 첫 리셋의 nonzero().tolist() 호스트 동기화"
+    evidence: cuda_fdm/rl_env.py
+notes:
+  - "PPO: 4096 env, rollout 64, 4 epoch, 8 분할, lr 3e-4, gamma 0.997, PFSP 리그(게이트된 EMA-softmax)"
+  - "FP32 는 7.3× 빠르지만 절대 ECI 좌표 표류로 채택 안 함 — relative-coordinates 로 풀 수 있는 문제(추정:)"

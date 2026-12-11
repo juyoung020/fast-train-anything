@@ -1,0 +1,115 @@
+repo: karpathy/nanoGPT
+url: https://github.com/karpathy/nanoGPT
+commit: 3adf61e154c3fe3fca428ad6bc3818b27a3b8291
+analyzed: 2026-12-12
+domains: [llm-training, education-reference]
+relevance: core
+summary: 300줄 학습 루프(train.py)로 GPT-2를 학습하는 최소 레퍼런스. 단일 GPU 학습 고속화의 기본기(torch.compile, bf16 autocast, TF32, SDPA 플래시 어텐션, fused AdamW, memmap+핀메모리 비동기 배치 프리페치, DDP 누적 중 동기 생략, set_to_none, MFU)가 한 파일에 다 있다.
+speed_claims:
+  - quote: "cutting down iteration time from ~250ms / iter to 135ms / iter"
+    source: README.md
+    hardware: unknown
+    precision: bf16
+    scale: "GPT-2 124M"
+    step_definition: "학습 1 반복"
+    value: 135
+    unit: ms/iter
+    normalized: null
+    caveats: ["torch.compile 한 줄 효과, 2022-12 nightly 기준"]
+techniques:
+  - id: torch-compile-fullgraph
+    new: true
+    name: torch.compile(model) 한 줄
+    category: jit-compilation
+    bottlenecks: [python-overhead, memory-roundtrip]
+    evidence:
+      - path: train.py
+        symbol: "compile = True / torch.compile(model)"
+    excerpt: null
+    effect: {claim: "~250 → 135 ms/iter", source: README.md, conditions: "GPT-2 124M, PyTorch 2.0 nightly"}
+    pitfalls: ["CPU 실행 시 --compile=False 권장(README)."]
+    training_use: "모든 PyTorch 학습의 첫 단계."
+  - id: bf16-autocast-no-scaler
+    new: true
+    name: bf16 지원 GPU면 autocast(bf16) — GradScaler 불필요, fp16일 때만 GradScaler. TF32 matmul/cudnn 허용
+    category: low-precision-training
+    bottlenecks: [compute-bound, tensor-core-underuse]
+    evidence:
+      - path: train.py
+        symbol: "dtype / ctx = torch.amp.autocast / allow_tf32 / GradScaler(enabled=(dtype == 'float16'))"
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: "기본 정밀도 설정."
+  - id: async-prefetch-overlap
+    new: true
+    name: memmap에서 배치를 뽑아 pin_memory().to(non_blocking=True), GPU가 정방향을 도는 동안 다음 배치를 즉시 가져옴
+    category: data-pipeline
+    bottlenecks: [dataloader-stall, pcie-transfer, gpu-idle]
+    evidence:
+      - path: train.py
+        symbol: get_batch / "immediately async prefetch next batch while model is doing the forward pass"
+    excerpt: |
+      # pin arrays x,y, which allows us to move them to GPU asynchronously (non_blocking=True)
+      x, y = x.pin_memory().to(device, non_blocking=True), y.pin_memory().to(device, non_blocking=True)
+      ...
+      X, Y = get_batch('train')   # inside micro-step loop, after forward launch
+    effect: null
+    pitfalls: ["memmap을 배치마다 다시 만든다(메모리 누수 회피, 주석)."]
+    training_use: "DataLoader 워커 없이도 사전 토큰화 + memmap 랜덤 슬라이스 + 비동기 H2D로 GPU 유휴 제거."
+  - id: pretokenized-memmap-dataset
+    new: true
+    name: prepare.py가 GPT-2 BPE로 train.bin/val.bin(uint16)을 미리 만들고 학습은 랜덤 오프셋 슬라이스만
+    category: preprocessing-reduction
+    bottlenecks: [preprocessing-cost]
+    evidence:
+      - path: data/openwebtext/prepare.py
+        symbol: prepare
+      - path: train.py
+        symbol: get_batch (np.memmap uint16)
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: "토큰화를 학습 시간 밖으로."
+  - id: ddp-no-sync-grad-accumulation
+    new: true
+    name: 기울기 누적 중 마지막 마이크로스텝만 require_backward_grad_sync=True
+    category: communication-overlap
+    bottlenecks: [communication]
+    evidence:
+      - path: train.py
+        symbol: "model.require_backward_grad_sync = (micro_step == gradient_accumulation_steps - 1)"
+    excerpt: null
+    effect: null
+    pitfalls: ["공식 방법은 no_sync() 컨텍스트 — 직접 플래그 설정은 내부 속성 의존(주석)."]
+    training_use: "누적 스텝 수만큼 all-reduce 횟수 절감."
+  - id: fused-optimizer-kernel
+    new: true
+    name: torch.optim.AdamW(fused=True) — 파라미터 전체를 하나의 융합 커널로 갱신
+    category: kernel-fusion
+    bottlenecks: [launch-overhead]
+    evidence:
+      - path: model.py
+        symbol: configure_optimizers (use_fused)
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: "파라미터 텐서가 많은 모델에서 옵티마이저 런치 수 절감."
+  - id: mfu-accounting
+    new: true
+    name: estimate_mfu — PaLM 식 6N + 12LHQT FLOPs/토큰, A100 bf16 312 TFLOPS 대비
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: model.py
+        symbol: estimate_mfu
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: "로그에 MFU를 같이."
+verification: []
+benchmark_method:
+  - "로그 간격마다 반복 시간(ms)과 MFU 출력, 처음 몇 반복은 MFU 평균에서 제외."
+anti_patterns: []
+notes:
+  - "flash 어텐션은 F.scaled_dot_product_attention(is_causal=True) 사용, 미지원 시 수동 마스크 경로."

@@ -1,0 +1,88 @@
+repo: nasa/condor
+url: https://github.com/nasa/condor
+commit: 272b8d5c86e49f8fa5682433fca2d3ea6a3b3808
+analyzed: 2026-12-12
+domains: [math-optimization, ode-dae, trajectory-optimization, compiler-dsl]
+relevance: partial
+summary: NASA Ames 의 수학 모델링 프레임워크. 수식처럼 쓴 모델을 CasADi 심볼로 만들어 nlpsol/rootfinder 에 넘기고, 반복 풀이 웜스타트·이벤트 있는 ODE 의 스위핑 기울기법(adjoint)을 제공한다.
+speed_claims: []
+techniques:
+  - id: solver-warm-start
+    new: true
+    name: 이전 호출의 해를 다음 nlpsol/rootfinder 초기값으로(변수별 on/off)
+    category: warm-start-continuation
+    bottlenecks: [iteration-count]
+    evidence:
+      - path: src/condor/solvers/casadi_warmstart_wrapper.py
+        symbol: CasadiWarmstartWrapperBase.update_guess
+    excerpt: |
+      def update_guess(self, run_p):
+          x0 = self.init_var(run_p)
+          if self.any_warm_start and self.last_x is not None:
+              for idx, warm_start in enumerate(self.warm_start):
+                  if warm_start:
+                      x0[idx] = self.last_x[idx]
+          return x0
+    effect: null
+    pitfalls:
+      - "변수별 플래그라 일부 변수만 웜스타트 가능. 파라미터가 크게 바뀌면 이전 해가 오히려 나쁜 초기값"
+    training_use: 바깥 최적화(설계·정책)가 안쪽 풀이(트림·평형)를 반복 호출할 때 이전 해를 초기값으로 넣어 안쪽 반복 수를 줄인다.
+  - id: implicit-function-sensitivity
+    new: true
+    name: 안쪽 풀이를 미분 가능한 연산자(Callback)로 감싸 해 위치에서 야코비안·헤시안 제공
+    category: differentiation
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: src/condor/solvers/casadi_warmstart_wrapper.py
+        symbol: "construct_jacobian_and_callback / eval_jacobian / eval_hessian"
+    excerpt: |
+      def eval_jacobian(self, run_p):
+          if np.all(self.last_p == run_p):
+              jac_x, jac_p = self.placeholder_jacobian(self.last_x, run_p, [])
+    effect: null
+    pitfalls:
+      - "last_p 와 같을 때만 저장된 해를 쓰고, 다르면 추정 초기값에서 야코비안을 계산 — 해가 아닌 점의 민감도일 수 있음(코드 주석: 'try to update guess?')"
+    training_use: 중첩 최적화에서 안쪽 해를 다시 풀지 않고 마지막 해에서 민감도를 계산해 바깥 기울기 비용을 줄인다.
+  - id: event-root-spline-localization
+    new: true
+    name: 이벤트 함수 영점을 최근 스텝 점들로 만든 스플라인 위에서 brentq 로 찾음
+    category: divergence
+    bottlenecks: [wallclock-eval-cost, correctness-risk]
+    evidence:
+      - path: src/condor/solvers/sweeping_gradient_method.py
+        symbol: SolverSciPyBase.find_root
+    excerpt: |
+      k = min(num_points_since_last_event - 1, 3)
+      g_spl = make_interp_spline(spline_ts[time_sort], spline_gs[time_sort], k=k)
+      x_spl = make_interp_spline(spline_ts[time_sort], spline_xs[time_sort], k=k)
+      set_t = self.rootfinder(find_function, ...)
+    effect: null
+    pitfalls:
+      - "이벤트 직후 점이 적으면 스플라인 차수를 낮춤(k<=3). 동시 이벤트는 separate_events 로 따로 저장"
+    training_use: 충돌·접지 같은 이벤트가 있는 시뮬에서 적분기를 되돌리지 않고 보간 위에서 이벤트 시각을 찾아 비용을 줄인다.
+  - id: sweeping-gradient-adjoint
+    new: true
+    name: 이벤트 있는 ODE 의 스위핑 기울기법(역방향 adjoint 를 순방향 해 보간으로)
+    category: differentiation
+    bottlenecks: [memory-capacity, wallclock-eval-cost]
+    evidence:
+      - path: src/condor/solvers/sweeping_gradient_method.py
+        symbol: "ResultInterpolant / AdjointResult"
+      - path: src/condor/implementations/sgm_trajectory.py
+        symbol: sgm_trajectory
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "순방향 해를 구간별 스플라인으로 보관해 역방향 적분 때 평가 — 보간 오차가 기울기 오차로"
+    training_use: 궤적 최적화·미분 가능 시뮬에서 이벤트(단계 전환)가 있어도 adjoint 기울기를 얻는 방법.
+verification:
+  - kind: unit
+    path: tests/test_trajectory_analysis.py
+    desc: 궤적·이벤트·adjoint 결과 테스트
+  - kind: unit
+    path: tests/test_optimization.py
+    desc: 최적화 래퍼 테스트
+benchmark_method: []
+anti_patterns: []
+notes:
+  - "CVODE(scikits.odes) 가 있으면 SolverCVODE, 없으면 scipy ode(dopri5/dop853) 사용"

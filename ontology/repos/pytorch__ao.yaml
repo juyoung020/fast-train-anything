@@ -1,0 +1,202 @@
+repo: pytorch/ao
+url: https://github.com/pytorch/ao
+commit: 1557759094a9967f491a1e9df9fe8d31dfe30b94
+analyzed: 2026-12-12
+domains: [quantization, llm-training, llm-inference, dl-optimizer, gpu-kernels]
+relevance: core
+summary: PyTorch 공식 양자화·저정밀 학습 라이브러리 torchao. 텐서 서브클래스로 모델 수정 없이 FP8 학습(텐서별·행별 동적 스케일, FSDP2 FP8 all-gather), MXFP8/NVFP4, INT4/INT8 추론, QAT(가짜 양자화), 저비트 옵티마이저(8비트·4비트·FP8 Adam 상태, BF16 확률적 반올림), CPU 오프로드 옵티마이저, 2:4 희소 FP8 GEMM(CUTLASS), MoE 그룹 GEMM 용 jagged 스케일 Triton 커널을 제공. torch.compile 과 결합이 전제.
+speed_claims:
+  - quote: "Pre-train Llama-3.1-70B **1.5x faster** with float8 training"
+    source: README.md
+    hardware: H100 (블로그 링크 기준)
+    precision: mixed
+    scale: "Llama-3.1-70B 사전학습"
+    step_definition: "BF16 학습 대비 처리량"
+    value: 1.5
+    unit: x
+    normalized: null
+    caveats: []
+  - quote: "Quantize Llama-3-8B to int4 for **1.89x faster** inference with **58% less memory**"
+    source: README.md
+    hardware: unknown
+    precision: mixed
+    scale: "Llama-3-8B"
+    step_definition: "BF16 대비 추론"
+    value: 1.89
+    unit: x
+    normalized: null
+    caveats: []
+  - quote: "Semi-structured 2:4 sparsity [achieved 1.1x inference speedup and 1.3x training speedup]"
+    source: README.md
+    hardware: unknown
+    precision: unknown
+    scale: "SAM·ViT"
+    step_definition: "밀집 대비"
+    value: 1.3
+    unit: x
+    normalized: null
+    caveats:
+      - "학습 1.3배는 ViT, 추론 1.1배는 SAM"
+  - quote: "ao                     | 1.52s/it      | 5.24 GB"
+    source: torchao/optim/README.md
+    hardware: RTX 4070 Ti SUPER 16GB, Ryzen 5600
+    precision: bf16
+    scale: "ViT giant 1.1B, 배치 32, 활성 체크포인팅"
+    step_definition: "학습 스텝 1회(Adam CPU 오프로드)"
+    value: 1.52
+    unit: s/step
+    normalized: null
+    caveats:
+      - "오프로드 없음 1.27s/9.82GB, DeepSpeed ZeRO-Offload(미튜닝) 3.13s/6.85GB"
+techniques:
+  - id: fp8-dynamic-scaling-granularity
+    new: true
+    name: FP8 학습 동적 스케일 입도 레시피 — 텐서별(cuBLAS), 행별(CUTLASS rowwise), 행별 + 가중치 기울기만 고정밀(ROWWISE_WITH_GW_HP)
+    category: low-precision-training
+    bottlenecks: [numerical-drift, tensor-core-underuse]
+    evidence:
+      - path: torchao/float8/config.py
+        symbol: Float8LinearRecipeName / Float8LinearConfig
+    excerpt: |
+      TENSORWISE = "tensorwise"   # dynamic per-tensor scaling with the cuBLAS tensorwise kernel
+      ROWWISE = "rowwise"         # dynamic rowwise scaling with the CUTLASS rowwise kernel
+      #   output_hp = input_fp8_rowwise_dim0 @ weight_t_rowwise_dim1
+      #   grad_input_hp = grad_output_fp8_rowwise_dim0 @ weight_fp8_tensorwise
+      ROWWISE_WITH_GW_HP = "rowwise_with_gw_hp"
+    effect: {claim: "행별 FP8 학습 1.34~1.43배(2k H100)", source: README.md, conditions: "블로그 링크 수치"}
+    pitfalls:
+      - "round_scales_to_power_of_2 옵션: 스케일을 2의 거듭제곱으로 내려 곱셈 반올림 오차 제거"
+      - "pad_inner_dim: FP8 GEMM 정렬(16 배수)을 위해 내부 차원 패딩"
+    training_use: 정확도 문제가 생기면 텐서별 → 행별 → 가중치 기울기 고정밀 순으로 입도를 올린다
+  - id: fp8-fsdp-allgather-precomputed-scale
+    new: true
+    name: FSDP2 에서 가중치를 FP8 로 캐스팅한 뒤 all-gather(통신량 절반), 모든 가중치 amax 는 _foreach_norm(inf)+stack 으로 all-reduce 1회에 미리 계산
+    category: multi-device
+    bottlenecks: [communication, network-bandwidth, launch-overhead]
+    evidence:
+      - path: torchao/float8/fsdp_utils.py
+        symbol: precompute_float8_dynamic_scale_for_fsdp / WeightWithDynamicFloat8CastTensor.fsdp_pre_all_gather
+    excerpt: |
+      # inf-norm is equivalent to max(abs(w))
+      max_weights = torch._foreach_norm(weights, ord=math.inf)  # Partial
+      amax_tensor = torch.stack(max_weights)  # Partial
+      # clamp is dispatched through DTensor; it will issue a single all-reduce
+      amax_tensor = torch.clamp(amax_tensor, EPS)  # Replicate
+      amax_tensor = amax_tensor.to(torch.float64)   # compile/eager 수치 일치용
+    effect: null
+    pitfalls:
+      - "텐서별 스케일만 지원(행별은 all-gather 불가)"
+      - "1/x 를 float64 로 올려야 torch.compile 과 eager 수치가 같음"
+    training_use: 데이터 병렬 학습에서 가중치 통신을 저정밀로, 층별 amax 계산은 foreach 로 묶어 동기화 1회
+  - id: quantized-optimizer-state
+    new: true
+    name: Adam 1·2차 모멘트를 블록별 스케일 + 동적 코드표(qmap) 8비트/4비트 또는 FP8 로 저장, 갱신은 FP32 로 풀어 lerp 후 재양자화하는 단일 파라미터 함수를 torch.compile(fullgraph)
+    category: memory-saving
+    bottlenecks: [optimizer-state-memory, memory-bandwidth]
+    evidence:
+      - path: torchao/optim/subclass_8bit.py
+        symbol: OptimState8bit
+      - path: torchao/optim/adam.py
+        symbol: single_param_adam
+    excerpt: |
+      torch.compile(single_param_adam, fullgraph=True, dynamic=False)(...)
+      exp_avg_f32 = exp_avg.float().lerp(grad_f32, 1 - beta1)
+      exp_avg_sq_f32 = exp_avg_sq.float().lerp(grad_f32.square(), 1 - beta2)
+    effect: {claim: "ViT-H 피크 메모리 12.23GB → 8.33GB(8비트) / 7.72GB(4비트), 처리량 유사", source: torchao/optim/README.md, conditions: "4070Ti SUPER, BF16 AMP, 배치 8"}
+    pitfalls:
+      - "4비트는 논문의 2차 모멘트 rank-1 정규화를 구현 안 함"
+      - "FP8 옵티마이저는 CC 8.9 이상"
+      - "파라미터마다 따로 compile 된 함수를 호출 — 융합된 foreach 커널보다 발사가 많을 수 있음(추정)"
+    training_use: 큰 정책·가치망 학습에서 옵티마이저 상태 메모리를 2~4배 줄여 배치·모델을 키운다
+  - id: bf16-stochastic-rounding-update
+    new: true
+    name: FP32 로 계산한 갱신 결과를 BF16 가중치에 쓸 때 하위 16비트를 균등 난수와 비교해 확률적 반올림(FP32 마스터 가중치 생략)
+    category: low-precision-training
+    bottlenecks: [numerical-drift, memory-capacity]
+    evidence:
+      - path: torchao/optim/quant_utils.py
+        symbol: _fp32_to_bf16_sr
+    excerpt: |
+      # For stochastic rounding, we round away from zero with the probability of
+      # [a15, ..., a0] / 2^16, where the bit pattern [a15, ..., a0] is interpreted as uint16
+      rand_16bit = torch.randint(0, 1 << 16, x_f32.shape, device=x_f32.device, dtype=torch.int32)
+    effect: null
+    pitfalls:
+      - "uint16 연산이 없어 int32 로 계산"
+    training_use: 순수 BF16 학습에서 작은 갱신이 사라지지 않게 해 FP32 마스터 사본 메모리를 없앤다
+  - id: cpu-offload-optimizer-async
+    new: true
+    name: 역전파 hook 에서 파라미터별 기울기를 측면 스트림으로 핀 메모리에 non_blocking D2H 복사 + 이벤트 기록, step 은 준비된 순서대로 CPU 에서 갱신 후 H2D
+    category: async-pipelining
+    bottlenecks: [optimizer-state-memory, gpu-idle, pcie-transfer]
+    evidence:
+      - path: torchao/optim/cpu_offload.py
+        symbol: CPUOffloadOptimizer
+    excerpt: |
+      self.stream.wait_stream(getattr(torch, self.device).current_stream())
+      p_host.grad.copy_(p_device.grad, non_blocking=True)
+      self.queue[p_device] = self.stream.record_event()
+      p_host = torch.empty_like(p_device, device="cpu", pin_memory=True)
+    effect: {claim: "ViT giant 1.1B 메모리 9.82GB → 5.24GB, 스텝 1.27s → 1.52s (DeepSpeed ZeRO-Offload 3.13s)", source: torchao/optim/README.md, conditions: "4070Ti SUPER 16GB"}
+    pitfalls:
+      - "CPU RAM 은 모델 2배 + 옵티마이저 상태만큼 더 필요"
+      - "같은 파라미터의 기울기가 두 번 오면 큐 끝으로 다시 넣어 순서 유지"
+    training_use: 소비자 GPU(16GB)에서 큰 모델 학습 시, 역전파와 D2H 복사를 겹쳐 GPU 유휴 없이 옵티마이저를 CPU 로
+  - id: quantization-aware-training-fake-quant
+    new: true
+    name: QAT — 학습 중 가중치(그룹별)·활성(토큰별)을 가짜 양자화(양자화→역양자화)하고 기울기는 직선 통과로 흘려 배포 시 정수 모델과 수치 일치
+    category: quantization
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: torchao/quantization/qat/utils.py
+        symbol: _fake_quantize_per_channel_group / _fake_quantize_per_token
+      - path: torchao/quantization/qat/fake_quantizer.py
+        symbol: FakeQuantizer
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "학습 때 가짜 양자화 설정(그룹 크기·대칭 여부)이 배포 커널과 정확히 같아야 함"
+    training_use: 저비트로 배포할 정책은 마지막 학습 구간에 QAT 를 켜 PTQ 정확도 손실을 학습으로 흡수
+  - id: semi-structured-2-4-sparsity
+    new: false
+    name: 2:4 희소 FP8 GEMM(CUTLASS sm9x) + 희소 압축 변환 커널, 행별 스케일 결합
+    category: sparsity
+    bottlenecks: [compute-bound]
+    evidence:
+      - path: torchao/csrc/cuda/rowwise_scaled_linear_sparse_cutlass/rowwise_scaled_linear_sparse_cutlass.cuh
+        symbol: rowwise_scaled_linear_sparse_kernel_cutlass_sm9x
+      - path: torchao/csrc/cuda/to_sparse_semi_structured_cutlass_sm9x/to_sparse_semi_structured_cutlass_sm9x.cuh
+        symbol: to_sparse_semi_structured_cutlass_sm9x
+    excerpt: null
+    effect: {claim: "추론 1.1배(SAM), 학습 1.3배(ViT)", source: README.md, conditions: "블로그 링크"}
+    pitfalls: []
+    training_use: 2:4 희소는 학습 중에도 순전파 GEMM 가속에 쓸 수 있다(ViT 1.3배)
+  - id: jagged-group-scale-kernel
+    new: true
+    name: MoE 그룹 GEMM 용 — 오프셋으로 나뉜 가변 길이 그룹마다 행별 FP8 스케일을 (행 블록 x 그룹) 2D 그리드 Triton 커널 하나로, 블록·워프는 autotune
+    category: kernel-fusion
+    bottlenecks: [launch-overhead, load-imbalance, preprocessing-cost]
+    evidence:
+      - path: torchao/prototype/moe_training/kernels/jagged_float8_scales.py
+        symbol: _triton_fp8_per_group_rowwise_scales_kernel
+    excerpt: |
+      @triton.autotune(configs=kernel_configs_2D, key=["M", "N_GROUPS"])
+      # parallelize across rows and groups (offsets)
+      grid = lambda meta: (triton.cdiv(m, meta["BLOCK_SIZE"]), offsets.numel())
+    effect: {claim: "MXFP8 MoE 층 Llama4 Scout ~1.45배, DeepSeekV3 ~1.25배", source: README.md, conditions: "MoE 학습 프로토타입 전체 기준"}
+    pitfalls:
+      - "register_fake 로 가짜 구현을 등록해야 torch.compile 추적 가능"
+    training_use: 개체·그룹마다 길이가 다른 배치(가변 에피소드·MoE)의 통계를 그룹별 커널 반복 없이 한 번에
+verification:
+  - kind: unit
+    path: test/float8
+    desc: FP8 선형층·FSDP all-gather·스케일 계산을 BF16 참조와 대조(SQNR 기준)
+benchmark_method:
+  - "benchmarks/float8/float8_roofline.py: GEMM·캐스트 바이트·FLOP 루프라인 모델로 이론 상한과 실측 비교"
+  - "benchmarks/benchmark_low_bit_adam.py: 고정 시드·1에폭 미세조정으로 메모리·처리량·정확도 동시 보고"
+  - "benchmarks/float8/training/parse_torchtitan_logs.py: torchtitan 학습 로그에서 tps 파싱"
+anti_patterns:
+  - desc: "lpmm 4비트 옵티마이저의 비컴파일 경로(*)는 처리량이 26.7 imgs/s 로 절반 — 같은 알고리즘이라도 커널 융합 여부가 속도를 가른다"
+    evidence: torchao/optim/README.md
+notes:
+  - "README: 2024 년부터 transformers·diffusers·torchtitan 에 통합, 저정밀 커널은 점차 하위 라이브러리로 위임하는 방향 언급"

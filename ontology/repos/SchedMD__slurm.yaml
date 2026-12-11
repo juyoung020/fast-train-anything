@@ -42,8 +42,8 @@ techniques:
   - id: periodic-lock-yield
     new: true
     name: 긴 탐색 중 2 s 마다 전역 락을 내려 RPC 처리
-    category: cpu-parallel
-    bottlenecks: [tail-latency]
+    category: thread-sync-reduction
+    bottlenecks: [tail-latency, lock-contention]
     evidence:
       - path: src/plugins/sched/backfill/backfill.c
         symbol: "_yield_locks, YIELD_INTERVAL 2000000, YIELD_SLEEP 500000"

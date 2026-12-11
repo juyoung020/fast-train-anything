@@ -10,7 +10,7 @@ techniques:
   - id: auto-stiffness-switching
     new: true
     name: 고유값 추정으로 강성 감지해 양해↔음해 솔버 자동 전환(연속 횟수 히스테리시스)
-    category: algo-selection
+    category: integrator-solver
     bottlenecks: [iteration-count, algorithmic-complexity]
     evidence:
       - path: lib/OrdinaryDiffEqDefault/src/default_alg.jl

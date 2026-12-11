@@ -1,0 +1,74 @@
+repo: EleutherAI/gpt-neox
+url: https://github.com/EleutherAI/gpt-neox
+commit: 4b7d32bb7f6b96ce3ff6014b83a174a4448043d4
+analyzed: 2026-12-12
+domains: [llm-training, distributed-training, gpu-kernels, data-loading]
+relevance: core
+summary: Megatron+DeepSpeed 기반 EleutherAI 학습기(Pythia·GPT-NeoX-20B). 행 길이를 템플릿 상수로 박아 행 전체를 워프 레지스터에 올리는 융합 scale+causal mask+softmax 커널, C++ 샘플 인덱스 생성, mmap 인덱스 데이터셋을 보여 준다.
+speed_claims: []
+techniques:
+  - id: register-resident-row-softmax
+    new: true
+    name: log2(행 길이)를 템플릿 인자로 받아 WARP_ITERATIONS·WARP_BATCH·벡터 폭을 컴파일 상수로 정하고 행 전체를 워프의 레지스터 배열에 올려 scale·마스크·max·sum·정규화를 한 번 읽기로
+    category: registers-occupancy
+    bottlenecks: [memory-roundtrip, memory-bandwidth]
+    evidence:
+      - path: megatron/fused_kernels/scaled_upper_triang_masked_softmax.h
+        symbol: "scaled_upper_triang_masked_softmax_warp_forward<input_t, output_t, acc_t, log2_elements>"
+    excerpt: |
+      constexpr int next_power_of_two = 1 << log2_elements;
+      constexpr int WARP_ITERATIONS = next_power_of_two / WARP_SIZE;
+      constexpr int WARP_BATCH = (next_power_of_two <= 128) ? 2 : 1;
+      constexpr int ELEMENTS_PER_LDG_STG = (WARP_ITERATIONS < 4) ? 1 : 4;
+      acc_t elements[WARP_BATCH][WARP_ITERATIONS];   // whole row in registers
+      copy_vector<input_t, ELEMENTS_PER_LDG_STG>(temp_data, src + ...);
+    effect: null
+    pitfalls:
+      - "행 길이 상한(2048 등)마다 커널 인스턴스를 만든다 — 길면 레지스터 스필."
+      - "짧은 행은 워프 하나가 2행(WARP_BATCH=2) 처리해 유휴 레인 줄임."
+      - "causal 마스크 밖 원소는 로드하지 않고 -inf로 채움(local_seq 경계)."
+    training_use: "행 길이가 작고 고정된 축소(행동 logit softmax, 소형 어텐션)는 행을 레지스터에 올리는 워프-당-행 커널로."
+  - id: compiled-index-builder
+    new: true
+    name: 문서→샘플 인덱스(build_sample_idx)와 데이터셋 혼합 인덱스를 pybind C++로 생성, 결과를 .npy로 캐시
+    category: preprocessing-reduction
+    bottlenecks: [preprocessing-cost, python-overhead]
+    evidence:
+      - path: megatron/data/helpers.cpp
+        symbol: build_sample_idx_int32 / build_blending_indices
+    excerpt: null
+    effect: null
+    pitfalls: ["첫 실행 시 컴파일 필요(compile_helper)."]
+    training_use: "수십억 토큰 인덱스 생성처럼 큰 파이썬 루프는 C++ 확장 + 디스크 캐시로."
+  - id: pretokenized-memmap-dataset
+    new: true
+    name: MMapIndexedDataset — .bin 토큰 + .idx 오프셋을 np.memmap, 시작 시 파일을 한 번 훑어 페이지 캐시 예열(_warmup_mmap_file, skip_warmup 옵션)
+    category: preprocessing-reduction
+    bottlenecks: [dataloader-stall, preprocessing-cost]
+    evidence:
+      - path: megatron/data/indexed_dataset.py
+        symbol: MMapIndexedDataset / _warmup_mmap_file
+    excerpt: null
+    effect: null
+    pitfalls: ["예열은 큰 데이터에서 시작 시간을 늘린다 — skip_warmup."]
+    training_use: "학습 중 디스크 첫 접근 지연을 시작 전에 처리."
+  - id: zero-redundancy-optimizer
+    new: true
+    name: DeepSpeed ZeRO 통합 + Megatron TP/PP 3D 병렬
+    category: parallelism-data
+    bottlenecks: [optimizer-state-memory]
+    evidence:
+      - path: configs/
+        symbol: zero_optimization 설정
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: "설정 파일로 병렬 조합 선택."
+verification:
+  - kind: unit
+    path: tests/
+    desc: 모델·커널 단위 테스트
+benchmark_method: []
+anti_patterns: []
+notes:
+  - "추정: 융합 softmax 커널은 원조 Megatron-LM에서 온 코드(같은 구조)."

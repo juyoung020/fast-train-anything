@@ -48,7 +48,7 @@ techniques:
     new: true
     name: GPU 가 배치 N 을 도는 동안 CPU 가 배치 N+1 을 스케줄, 다음 입력 토큰은 GPU 버퍼(FutureMap)에서 직접 가져옴
     category: async-pipelining
-    bottlenecks: [host-sync, python-overhead]
+    bottlenecks: [host-sync, python-overhead, gpu-idle]
     evidence:
       - path: python/sglang/srt/managers/scheduler.py
         symbol: Scheduler.event_loop_overlap, Scheduler.init_overlap

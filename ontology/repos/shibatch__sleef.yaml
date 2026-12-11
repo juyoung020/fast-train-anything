@@ -1,0 +1,85 @@
+repo: shibatch/sleef
+url: https://github.com/shibatch/sleef
+commit: 7623d6cfa2712462880fa63a4d0f0b5f775d1a83
+analyzed: 2026-12-12
+domains: [cpu-simd, linear-algebra-lib]
+relevance: core
+summary: 벡터화 libm(SIMD 초월함수) + DFT 라이브러리(PyTorch CPU 벡터 수학이 사용). 한 소스(sleefsimdsp.c/sleefsimddp.c) 를 헬퍼 매크로 계층으로 AVX2·AVX-512·AdvSIMD·SVE 판으로 생성하고, 함수마다 1.0 ULP·3.5 ULP·fast 판을 두며 디스패처가 실행 시 ISA 를 고른다.
+speed_claims: []
+techniques:
+  - id: ulp-accuracy-tiers
+    new: true
+    name: 같은 함수를 xsinf_u1(1.0 ULP, double-float 연산) / xsinf(3.5 ULP) / xfastsinf_u3500 로 나눠 정확도-속도 선택을 호출자에게
+    category: precision
+    bottlenecks: [instruction-throughput, numerical-drift]
+    evidence:
+      - path: src/libm/sleefsimdsp.c
+        symbol: "xsinf / xsinf_u1 / xfastsinf_u3500"
+    excerpt: |
+      EXPORT CONST vfloat xsinf(vfloat d) {           // 3.5 ULP
+      EXPORT CONST vfloat xsinf_u1(vfloat d) {        // 1.0 ULP, dfmul_vf2_* (double-float)
+      EXPORT CONST vfloat xfastsinf_u3500(vfloat d) { // 3500 ULP
+    effect: null
+    pitfalls:
+      - u1 판은 float 두 개(df) 로 오차를 들고 다녀 연산량이 수 배
+      - fast 판은 범위 밖이면 xsinf 로 다시 계산(vsel) — 입력 범위를 알면 진짜 빠름
+    training_use: 신경망 활성화·관측 특징은 3.5 ULP 판, 보상·물리 적분처럼 누적되는 값만 1 ULP 판
+  - id: uniform-fastpath-vector-check
+    new: true
+    name: 범위 축소를 Cody-Waite 3항으로 먼저 하고, 벡터 전체가 작은 범위인지 vtestallones 로 한 번 검사해 큰 인자 경로(Payne-Hanek rempif) 는 드물 때만 실행
+    category: divergence
+    bottlenecks: [branch-divergence, instruction-throughput]
+    evidence:
+      - path: src/libm/sleefsimdsp.c
+        symbol: "xsinf (vtestallones_i_vo32 / rempif)"
+    excerpt: |
+      d = vmla_vf_vf_vf_vf(u, vcast_vf_f(-PI_A2f), d);
+      d = vmla_vf_vf_vf_vf(u, vcast_vf_f(-PI_B2f), d);
+      d = vmla_vf_vf_vf_vf(u, vcast_vf_f(-PI_C2f), d);
+      vopmask g = vlt_vo_vf_vf(vabs_vf_vf(r), vcast_vf_f(TRIGRANGEMAX2f));
+      if (!LIKELY(vtestallones_i_vo32(g))) { ... rempif(r) ... }
+    effect: null
+    pitfalls: [한 레인이라도 큰 값이면 벡터 전체가 느린 경로 비용을 냄(마스크로 합침)]
+    training_use: 정상 입력이 대부분인 함수(각도 정규화 등) 는 '모든 레인 정상' 검사 1회로 분기 비용을 레인 수만큼 나눔
+  - id: vector-math-library
+    new: true
+    name: 다항 근사(FMA Horner) + 비트 조작 지수 재구성으로 sin/exp/log 를 벡터 폭 그대로 계산
+    category: simd-intrinsics
+    bottlenecks: [instruction-throughput]
+    evidence:
+      - path: src/libm/sleefsimdsp.c
+        symbol: "xsinf 다항식 (2.6083e-06, -1.981e-04, 8.333e-03, -0.16667)"
+    excerpt: |
+      u = vcast_vf_f(2.6083159809786593541503e-06f);
+      u = vmla_vf_vf_vf_vf(u, s, vcast_vf_f(-0.0001981069071916863322258f));
+      u = vmla_vf_vf_vf_vf(u, s, vcast_vf_f(0.00833307858556509017944336f));
+      u = vmla_vf_vf_vf_vf(u, s, vcast_vf_f(-0.166666597127914428710938f));
+    effect: null
+    pitfalls: []
+    training_use: CPU 시뮬의 삼각·지수 함수를 스칼라 libm 대신 SLEEF 벡터판으로
+  - id: isa-feature-tiered-kernels
+    new: true
+    name: mkrename/mkdisp 로 ISA 별 심볼(_ZGV… 벡터 ABI 이름) 과 디스패처를 생성, 첫 호출 때 CPUID 로 함수 포인터 고정
+    category: simd-intrinsics
+    bottlenecks: [instruction-throughput]
+    evidence:
+      - path: src/libm/mkdisp.c
+        symbol: 디스패처 생성기
+      - path: src/libm/dispavx.c.org
+        symbol: AVX 디스패치 템플릿
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 컴파일러 자동 벡터화(OpenMP declare simd) 가 SLEEF 벡터 ABI 이름을 직접 호출하게 할 수 있음
+verification:
+  - kind: reference-parity
+    path: src/libm-tester
+    desc: 다중 정밀도(TLFloat) 기준값과 ULP 오차 비교 테스터
+  - kind: reference-parity
+    path: src/dft-tester/fftwtest1d.c
+    desc: DFT 결과를 FFTW 와 대조
+benchmark_method:
+  - "src/dft-tester/measuredft.c: DFT 측정 도구"
+anti_patterns: []
+notes:
+  - "README: SSE2 는 실험적, RISC-V 는 미유지 — 주력은 AVX2·AVX-512·AdvSIMD"

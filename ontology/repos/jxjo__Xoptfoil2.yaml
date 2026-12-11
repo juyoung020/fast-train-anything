@@ -28,7 +28,7 @@ techniques:
   - id: cheap-feasibility-precheck
     new: true
     name: 비싼 해석 전에 기하 제약 검사로 무효 설계 배제, 속도 줄여 재시도
-    category: divergence
+    category: preprocessing-reduction
     bottlenecks: [wallclock-eval-cost]
     evidence:
       - path: src/fortran/particle_swarm.f90

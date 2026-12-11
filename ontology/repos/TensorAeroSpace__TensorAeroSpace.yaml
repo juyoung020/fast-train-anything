@@ -46,8 +46,8 @@ techniques:
   - id: async-checkpoint-writer
     new: true
     name: 최고 모델 체크포인트를 크기 1 큐 데몬 스레드로 비동기 저장
-    category: data-pipeline
-    bottlenecks: [serialization, host-sync]
+    category: postprocessing-reduction
+    bottlenecks: [postprocessing-cost, serialization, gpu-idle]
     evidence:
       - path: tensoraerospace/agent/ppo/model.py
         symbol: _AsyncBestCheckpointSaver

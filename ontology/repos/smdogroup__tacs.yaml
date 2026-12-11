@@ -29,8 +29,8 @@ techniques:
   - id: dynamic-work-queue-threads
     new: true
     name: 뮤텍스 보호 카운터로 요소를 하나씩 꺼내는 동적 스레드 스케줄링, 요소 버퍼는 스레드별 사전 할당
-    category: cpu-parallel
-    bottlenecks: [load-imbalance]
+    category: thread-sync-reduction
+    bottlenecks: [load-imbalance, lock-contention]
     evidence:
       - path: src/TACSAssembler_thread.cpp
         symbol: TACSAssembler::schedPthreadJob, assembleRes_thread

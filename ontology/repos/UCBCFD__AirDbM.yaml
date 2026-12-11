@@ -1,0 +1,151 @@
+repo: UCBCFD/AirDbM
+url: https://github.com/UCBCFD/AirDbM
+commit: 8679960a76afed84999812170e445069f3a2b09f
+analyzed: 2026-12-12
+domains: [aircraft-design, aerodynamics, black-box-optimization]
+relevance: partial
+summary: Design-by-Morphing(DbM) 익형 최적화 논문 코드. UIUC 1,600개 중 12개 기준 익형의 가중합으로 형상을 만들고(파이썬), XFOIL 받음각 스캔으로 CL/CD 최대·실속 여유를 구해 MATLAB ga/gamultiobj 를 parpool 128 워커로 돌린다.
+speed_claims:
+  - quote: "halving the number of design variables"
+    source: README.md
+    hardware: null
+    precision: unknown
+    scale: "설계변수 25 → 12"
+    step_definition: null
+    value: null
+    unit: null
+    normalized: null
+    caveats: ["속도 수치 아님 — 변수 수를 줄여 최적화 수렴(하이퍼볼륨)이 좋아졌다는 논문 주장, 저장소엔 벽시계 측정 없음"]
+techniques:
+  - id: compact-basis-design-space
+    new: true
+    name: 전방 탐색으로 고른 소수 기준형상 가중합으로 설계공간 차원 축소
+    category: problem-structure
+    bottlenecks: [iteration-count, sample-efficiency]
+    evidence:
+      - path: pyRunDbM/main.py
+        symbol: dbm_baseline_names_python (12개 기준 익형) / create_morphed_airfoil
+      - path: AirOptimizer.m
+        symbol: "nvars = 12"
+    excerpt: |
+      morphed_airfoil_obj = create_morphed_airfoil(weights, python_baselines, correct_geometry=True)
+    effect: "README 기준 UIUC 99% 이상을 MAE < 0.005 로 재구성하면서 변수 25→12"
+    pitfalls:
+      - 기준형상 선택(전방 탐색) 코드는 이 저장소에 없음 — 결과 이름 목록만 하드코딩
+    training_use: 정책·형상 파라미터를 대표 기저 몇 개의 가중치로 줄여 탐색 차원·샘플 수를 줄임
+  - id: parallel-population-evaluation
+    new: true
+    name: ga/gamultiobj UseParallel + parpool(128) 로 개체 병렬 평가
+    category: cpu-parallel
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: AirOptimizer.m
+        symbol: "parpool(n_processors,'IdleTimeout', Inf) / optimoptions(... 'UseParallel',true)"
+    effect: null
+    pitfalls:
+      - "PopulationSize 128·376 과 워커 128 — 376 은 128 의 배수가 아니라 세대마다 마지막 묶음에 놀음 워커 생김(추정: 3묶음 중 마지막 120개)"
+    training_use: 블랙박스 적합도 평가를 프로세스 풀로 동시에
+  - id: one-blas-thread-per-worker
+    new: true
+    name: 병렬 워커마다 계산 스레드 1개로 고정해 과다 구독 방지
+    category: thread-sync-reduction
+    bottlenecks: [thread-oversubscription]
+    evidence:
+      - path: AirOptimizer.m
+        symbol: "maxNumCompThreads(1)"
+    excerpt: |
+      n_processors=128;
+      maxNumCompThreads(1);
+    effect: null
+    pitfalls:
+      - 클라이언트 세션에서만 호출 — 풀 워커 쪽 설정은 MATLAB 기본(워커는 기본 단일 스레드) 에 의존
+    training_use: 환경 프로세스 N개 × 내부 BLAS/OMP 스레드 M개로 코어를 초과하지 않게 워커당 스레드 1로 고정
+  - id: multi-instance-isolated-sims
+    new: true
+    name: 평가마다 UUID 임시 디렉터리에 XFOIL 작업 폴더 복사 후 실행·삭제
+    category: cpu-parallel
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: airfoil_wrapper.m
+        symbol: "copyfile(airfoil_source_dir, i_string) / rmdir(i_string,'s')"
+    effect: null
+    pitfalls:
+      - 평가마다 디렉터리 통째 복사(xfoil 실행파일 포함)와 삭제 — 파일 I/O 오버헤드
+    training_use: 파일 기반 외부 솔버를 병렬로 돌릴 때 작업 디렉터리 충돌 방지
+  - id: coarse-probe-then-dense
+    new: true
+    name: 받음각 1° 거친 스캔 후 최대점 주변만 0.25° 세밀 스캔
+    category: algo-selection
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: airfoilEval/xfoil_scan.m
+        symbol: "alpha_step_coarse = 1 / alpha_step_fine = 0.25 / alpha_count_fine_CLD = 4"
+    excerpt: |
+      [CLD,CL,alpha_list,~] = xfoil_loop(alpha_start,alpha_end,alpha_step_coarse,miss_threshold,foilname);
+      [CLD_max_coarse,index_CLD_max_coarse] = max(CLD);
+    effect: null
+    pitfalls:
+      - 거친 최대와 세밀 최대 차이가 15 넘거나 2° 넘게 이동하면 실패 처리(error_flag) — 다봉 곡선에서 놓칠 수 있음
+    training_use: 비싼 스윕은 거친 격자로 위치를 찾고 관심 구간만 촘촘히
+  - id: resolution-escalation-retry
+    new: true
+    name: 솔버 수렴 실패 시 패널 수를 100→150→200 으로 올려 재시도
+    category: convergence-control
+    bottlenecks: [correctness-risk, wallclock-eval-cost]
+    evidence:
+      - path: airfoilEval/airfoil_func_calls.m
+        symbol: "panel_default = 100 / panel_step = 50 / while ((error_flag < 0) && (panel_level < 3) ...)"
+    effect: null
+    pitfalls:
+      - 루프 조건이 error_flag < 0 인데 성공(0)이면 panel_level 만 올라 3 도달 시 error_flag 77 로 덮일 수 있는 구조(추정: 성공해도 세 번 다 돌고 실패 처리될 위험 — 코드 그대로 읽은 해석)
+    training_use: 기본은 싼 해상도로, 실패한 샘플만 해상도를 올려 재평가
+  - id: failed-eval-penalty-value
+    new: true
+    name: 실패·비물리 결과는 목적값 0 으로 처리
+    category: convergence-control
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: airfoil_wrapper.m
+        symbol: "if CLD_max_val > 300 || CLD_max_val < 0 ... error_flag = 55"
+    effect: null
+    pitfalls:
+      - 실패와 진짜 나쁜 설계가 같은 값 — 원인은 err.flg 파일에만 남음
+    training_use: 시뮬 발산 샘플을 상수 벌점으로 막아 최적화가 멈추지 않게
+  - id: persistent-disk-result-cache
+    new: true
+    name: 1,600개 익형 보간 결과를 pickle 로 캐시
+    category: preprocessing-reduction
+    bottlenecks: [preprocessing-cost]
+    evidence:
+      - path: pyRunDbM/airfoil_io.py
+        symbol: "load_airfoil_database_from_files (pickle_file_path = airfoil_pydb.pkl)"
+    effect: null
+    pitfalls:
+      - 평가마다 새 파이썬 프로세스가 1,600개 DB 전체를 읽고 12개만 골라 씀 — 캐시가 있어도 매번 로드
+    training_use: 데이터 전처리 결과를 디스크 캐시로 두되, 상주 프로세스에서 한 번만 읽어야 효과가 큼
+  - id: step-checkpoint-restart
+    new: true
+    name: 세대 결과를 .mat 로 저장하고 다음 실행 때 마지막 개체군으로 이어 시작
+    category: training-loop
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: AirOptimizer.m
+        symbol: "MO=load('GAOutput_MO.mat'); gen_intial=unique(MO.population,'rows')"
+      - path: gaoutfun.m
+        symbol: "writematrix(state.Population, ... 'CurrentPopulation_%04d')"
+    effect: null
+    pitfalls:
+      - MaxTime 172000 초(약 48시간) 상한 — 잡 제한 시간에 맞춰 끊고 재시작하는 운용(추정)
+    training_use: 긴 탐색을 세대 단위로 저장해 잡 제한 시간 넘어 이어가기
+verification:
+  - kind: other
+    path: airfoilDB/AirDbM_Reconstruct.txt
+    desc: 테스트 없음. 결과 GAOutput_MO.mat 과 UIUC 재구성 MAE 표만 제공
+benchmark_method: []
+anti_patterns:
+  - desc: "평가 1회마다 디렉터리 복사 + 파이썬 프로세스 생성 + DB 전체 로드 + XFOIL 파일 입출력 — 전·후처리가 해석 못지않게 무거운 구조(추정)"
+    evidence: airfoil_wrapper.m
+  - desc: xfoil_alpha 가 aseq 실행마다 rm·system 셸 호출을 여러 번 — 프로세스 생성 비용 누적
+    evidence: airfoilEval/xfoil_alpha.m
+notes:
+  - 메인 브랜치 이름은 2026_jcde. 별도 저장소 AirDbM-API(네이티브 파이썬판)는 분석 범위 밖.

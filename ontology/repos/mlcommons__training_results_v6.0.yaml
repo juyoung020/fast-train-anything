@@ -43,7 +43,7 @@ techniques:
     new: true
     name: 측정 전 가짜 배치·lr 0·beta 1로 학습 스텝을 돌려 커널 선택·그래프 캡처·할당을 끝내고 상태 복원
     category: launch-sync
-    bottlenecks: [recompilation, launch-overhead, measurement-error]
+    bottlenecks: [gpu-idle, recompilation, launch-overhead, measurement-error]
     evidence:
       - path: NVIDIA/benchmarks/llama2_70b_lora/implementations/nemo/callback_warmup.py
         symbol: create_synthetic_batch, WarmupCallback.on_data_init_start

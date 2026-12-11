@@ -1,0 +1,79 @@
+repo: MichaelTMatthews/Craftax
+url: https://github.com/MichaelTMatthews/Craftax
+commit: d8499d3da008f21c8b67404aae72551c9b1d636a
+analyzed: 2026-12-12
+domains: [rl-env, gpu-simulation]
+relevance: partial
+summary: Crafter/NetHack 풍 오픈엔디드 RL 환경을 순수 JAX 로 구현(gymnax 인터페이스). 관측 렌더링을 패딩 + dynamic_slice 창 자르기 + one_hot, 픽셀은 블록 종류별 lax.scan 마스크 합성으로 만들어 분기·gather 없이 처리한다. 형상 결정 값은 StaticEnvParams, 나머지는 EnvParams 로 분리하고 자동 리셋 유무 두 변형을 제공한다.
+speed_claims: []
+techniques:
+  - id: pad-dynamic-slice-view
+    new: true
+    name: 지도 테두리를 최대 시야만큼 패딩해 경계 분기 없이 dynamic_slice 로 고정 크기 시야 추출
+    category: divergence
+    bottlenecks: [branch-divergence, recompilation]
+    evidence:
+      - path: craftax/craftax/renderer.py
+        symbol: render_craftax_symbolic (jnp.pad(..., MAX_OBS_DIM + 2), jax.lax.dynamic_slice(padded_grid, tl_corner, OBS_DIM))
+    excerpt: |
+      padded_grid = jnp.pad(map, (MAX_OBS_DIM + 2, MAX_OBS_DIM + 2), constant_values=BlockType.OUT_OF_BOUNDS.value)
+      tl_corner = state.player_position - obs_dim_array // 2 + MAX_OBS_DIM + 2
+      map_view = jax.lax.dynamic_slice(padded_grid, tl_corner, OBS_DIM)
+    effect: null
+    pitfalls:
+      - "추정: 매 스텝 전체 지도를 pad 하므로 지도가 크면 메모리 트래픽이 큼 — 패딩된 지도를 상태로 들고 다니면 줄일 수 있음"
+    training_use: 격자 환경 관측은 경계 검사 대신 패딩 + 동적 슬라이스로 정적 형상·무분기
+  - id: scan-over-classes-mask-composite
+    new: true
+    name: 픽셀 렌더를 블록 종류마다 (index == k) 마스크 × 텍스처를 lax.scan 으로 누적 합성
+    category: preprocessing-reduction
+    bottlenecks: [branch-divergence, preprocessing-cost]
+    evidence:
+      - path: craftax/craftax/renderer.py
+        symbol: render_craftax_pixels (_add_block_type_to_pixels, jax.lax.scan(..., jnp.arange(len(BlockType))))
+    excerpt: |
+      def _add_block_type_to_pixels(pixels, block_index):
+          return (pixels + textures["full_map_block_textures"][block_index] * (map_pixels_indexes == block_index), None)
+      map_pixels, _ = jax.lax.scan(_add_block_type_to_pixels, map_pixels, jnp.arange(len(BlockType)))
+    effect: null
+    pitfalls:
+      - 연산량이 클래스 수에 비례 — gather(take) 한 번이 더 빠를 수 있음(추정). 학습엔 심볼릭 관측이 훨씬 싸다
+    training_use: 픽셀 관측이 필요하면 장치 안에서 렌더해 CPU 전처리·전송 제거, 가능하면 심볼릭 관측 사용
+  - id: static-args-recompile-guard
+    new: false
+    name: 형상을 정하는 값은 StaticEnvParams(정적), 수치 값은 EnvParams(추적) 로 분리
+    category: jit-compilation
+    bottlenecks: [recompilation]
+    evidence:
+      - path: craftax/craftax/envs/craftax_symbolic_env.py
+        symbol: default_static_params / default_params, craftax_step(rng, state, action, params, self.static_env_params)
+    excerpt: |
+      state, reward = craftax_step(rng, state, action, params, self.static_env_params)
+    effect: null
+    pitfalls:
+      - README - 첫 렌더 컴파일 약 30초, 첫 행동 약 20초
+    training_use: 지도 크기·개체 상한은 정적, 보상 계수 등은 추적 인자로 두어 vmap·재컴파일 회피
+  - id: cached-first-state-autoreset
+    new: true
+    name: 자동 리셋 없는 변형(NoAutoReset)을 따로 제공해 트레이너가 리셋 풀·배치 리셋 전략을 선택
+    category: training-loop
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: craftax/craftax/envs/craftax_symbolic_env.py
+        symbol: CraftaxSymbolicEnvNoAutoReset (name "Craftax-Symbolic-NoAutoReset-v1"), reset_env (generate_world)
+    excerpt: |
+      state = generate_world(_rng, params, self.static_env_params)
+    effect: null
+    pitfalls:
+      - world_gen 이 무거워 매 스텝 select 자동 리셋(gymnax 방식)이면 전 env 가 매 스텝 월드 생성 비용을 냄(추정)
+    training_use: 리셋이 비싼 환경은 자동 리셋을 env 밖으로 빼서 미리 생성한 초기 상태 풀에서 교체
+verification:
+  - kind: other
+    path: README.md
+    desc: Craftax_Baselines 저장소에서 PPO 등 기준 학습 결과 제공
+benchmark_method: []
+anti_patterns:
+  - desc: 컴파일 시간이 길다(첫 렌더 30초, 첫 행동 20초) — 짧은 실험에서는 컴파일이 지배
+    evidence: README.md
+notes:
+  - "PufferLib 5.0 은 Craftax 를 C/CUDA 로 포팅해 원본과 대조한다(tests/craftax_parity.py)."

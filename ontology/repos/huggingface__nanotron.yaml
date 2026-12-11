@@ -1,0 +1,85 @@
+repo: huggingface/nanotron
+url: https://github.com/huggingface/nanotron
+commit: a1d47c7ef0f2442a25871e9d5aa4105313d1c37a
+analyzed: 2026-12-12
+domains: [llm-training, distributed-training, data-loading]
+relevance: core
+summary: Hugging Face의 3D 병렬(DP·TP·PP) + ZeRO-1 사전학습 라이브러리(SmolLM 학습에 사용). all-gather와 자기 샤드 matmul을 겹치는 TP 선형층, FP32 기울기 누적 단일 연속 버퍼, 사전 토큰화 memmap 데이터셋(Nanoset)과 캐시된 혼합 인덱스로 전처리를 학습 밖으로 뺀다.
+speed_claims: []
+techniques:
+  - id: tp-comm-wgrad-overlap
+    new: true
+    name: TP column_linear 정방향에서 all-gather를 async로 띄우고 그동안 이미 가진 자기 샤드 입력×자기 가중치 부분을 먼저 matmul
+    category: communication-overlap
+    bottlenecks: [communication, gpu-idle]
+    evidence:
+      - path: src/nanotron/parallel/tensor_parallel/functional.py
+        symbol: "_ColumnLinearAsyncCommunication.forward (same_device_shard)"
+    excerpt: |
+      handle = dist.all_gather_into_tensor(gathered_tensor, tensor, group=group, async_op=True)
+      # Compute a shard of column_linear in the same time of AllGather
+      # We could compute the matmul of current holding shard and the current rank's weight
+    effect: null
+    pitfalls: ["역방향도 all-gather/reduce-scatter 핸들 2개를 wgrad 계산 뒤에 wait 하도록 순서를 짜야 한다."]
+    training_use: "통신을 기다리는 동안 이미 도착한 데이터로 할 수 있는 계산을 먼저(GPU 유휴 제거)."
+  - id: fp32-master-weights
+    new: true
+    name: FP32GradientAccumulator — FP32 가중치 사본과 FP32 기울기를 하나의 큰 평탄 버퍼 view로 두고, 누적 스텝엔 reduce 없이 FP32로 더함
+    category: low-precision-training
+    bottlenecks: [numerical-drift, communication]
+    evidence:
+      - path: src/nanotron/optim/gradient_accumulator.py
+        symbol: "FP32GradientAccumulator (build_grad_buffers, _contiguous_fp32_grad_buffer, big_flat_buffer)"
+    excerpt: null
+    effect: null
+    pitfalls: ["FP32 사본을 생성자에서 만들므로 파라미터 로드 후 생성해야 한다(주석)."]
+    training_use: "BF16 모델 + 긴 기울기 누적에서 정밀도 손실 없이, 통신은 마지막 누적에만."
+  - id: zero-redundancy-optimizer
+    new: true
+    name: ZeRO-1 — 옵티마이저 상태를 DP 랭크로 샤드(optim/zero.py)
+    category: parallelism-data
+    bottlenecks: [optimizer-state-memory]
+    evidence:
+      - path: src/nanotron/optim/zero.py
+        symbol: ZeroDistributedOptimizer
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: "Adam 메모리 절약."
+  - id: pretokenized-memmap-dataset
+    new: true
+    name: 토큰화를 학습 전에 끝내 uint16/32 토큰 파일로 저장하고 memmap으로 seq+1 토큰을 순차 읽기, 데이터셋 혼합 인덱스는 시드·가중치 키로 캐시
+    category: preprocessing-reduction
+    bottlenecks: [preprocessing-cost, dataloader-stall]
+    evidence:
+      - path: src/nanotron/data/nanoset.py
+        symbol: "Nanoset.__getitem__ / build_nanoset_index (cached_data)"
+      - path: src/nanotron/data/tokenized_bytes.py
+        symbol: DatatroveFolderDataset 사용
+    excerpt: |
+      dataset = self.dataset_index[idx]
+      sample_idx = self.dataset_sample_index[idx]
+      actual_sample = sample_idx % self.dataset_lengths[dataset]
+      return self.datatrove_datasets[dataset][actual_sample]
+    effect: null
+    pitfalls: ["인덱스 캐시 키에 폴더·가중치·시드가 다 들어가야 잘못된 캐시 재사용을 피한다."]
+    training_use: "학습 루프 안 토큰화·디코딩을 없애고 바이트 슬라이스만 남긴다 — 데이터로더 워커 수도 줄어든다."
+  - id: interleaved-1f1b-pipeline
+    new: true
+    name: PipelineEngine의 AllForwardAllBackward / OneForwardOneBackward 엔진, TensorPointer로 다른 랭크 텐서 표시
+    category: parallelism-model
+    bottlenecks: [load-imbalance]
+    evidence:
+      - path: src/nanotron/parallel/pipeline_parallel/engine.py
+        symbol: OneForwardOneBackwardPipelineEngine
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: "파이프라인 필요 시."
+verification:
+  - kind: unit
+    path: tests/
+    desc: TP·PP·ZeRO 단위 테스트(분산)
+benchmark_method: []
+anti_patterns: []
+notes: []

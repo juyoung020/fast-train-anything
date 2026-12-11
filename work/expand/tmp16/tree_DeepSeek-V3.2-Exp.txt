@@ -1,0 +1,11 @@
+526189	DeepSeek_V3_2.pdf
+1065	LICENSE
+6899	README.md
+102206	cost.jpg
+548	inference/README.md
+605	inference/config_671B_v3.2.json
+3947	inference/convert.py
+7792	inference/generate.py
+9957	inference/kernel.py
+38639	inference/model.py
+70	inference/requirements.txt

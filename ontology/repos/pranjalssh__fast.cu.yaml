@@ -111,7 +111,7 @@ techniques:
     new: true
     name: 그리드=SM 수 지속 커널 + 호스트가 미리 만든 SM별 타일 순서 표
     category: scheduling-batching
-    bottlenecks: [launch-overhead, tail-latency, load-imbalance]
+    bottlenecks: [launch-overhead, tail-latency, load-imbalance, gpu-idle]
     evidence:
       - path: h100/matmul/matmul_12.cuh
         symbol: Schedule<2,...>::next / runKernel12 (kernel<<<NUM_SM,...>>>)
@@ -139,7 +139,7 @@ techniques:
     new: true
     name: 누산기를 stmatrix로 패딩된 공유메모리에 쓰고 TMA 대량 저장
     category: memory-layout
-    bottlenecks: [uncoalesced-access, memory-bandwidth]
+    bottlenecks: [uncoalesced-access, memory-bandwidth, host-sync]
     evidence:
       - path: h100/matmul/matmul_12.cuh
         symbol: "stmatrix.sync.aligned.m8n8.x4.trans / store_async"
@@ -153,8 +153,8 @@ techniques:
   - id: warp-shuffle-reduction
     new: true
     name: 워프 셔플(__shfl_down_sync) 축약 + 128비트 벡터 적재로 HBM 대역폭 한계까지
-    category: kernel-structure
-    bottlenecks: [memory-bandwidth, memory-roundtrip]
+    category: thread-sync-reduction
+    bottlenecks: [memory-bandwidth, memory-roundtrip, host-sync]
     evidence:
       - path: h100/sum.cu
         symbol: warpReduce2 / sumKernel2

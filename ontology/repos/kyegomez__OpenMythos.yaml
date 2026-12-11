@@ -1,0 +1,112 @@
+repo: kyegomez/OpenMythos
+url: https://github.com/kyegomez/OpenMythos
+commit: 155430a88d2a98322fc4c79b2a067792c3c9579a
+analyzed: 2026-12-12
+domains: [llm-training, ml-framework]
+relevance: partial
+summary: 추측 기반 "재귀 깊이 트랜스포머"(Prelude→반복 블록→Coda) PyTorch 구현. MLA/GQA 주의, 공유+라우팅 MoE, ACT 조기 정지, FSDP+bf16 사전학습 스크립트가 있으나 MoE 디스패치 등 핫루프는 순진하게 구현돼 반면교사 가치가 크다.
+speed_claims: []
+techniques:
+  - id: act-halting-early-exit
+    new: true
+    name: ACT 누적 정지확률로 위치별 반복 중단, 전부 멈추면 루프 탈출
+    category: divergence
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: open_mythos/main.py
+        symbol: "ACTHalting / recurrent loop (halted, cumulative_p, still_running)"
+    excerpt: |
+      still_running = ~halted
+      # Gate by still_running so halted positions contribute exactly once
+      if halted.all() and kv_cache is None:
+          break
+    effect: null
+    pitfalls:
+      - "halted.all() 은 GPU→CPU 동기화를 매 반복 유발"
+      - "멈춘 위치도 텐서 연산은 계속 수행(마스크만) — 실제 연산 절약은 전부 멈췄을 때만"
+    training_use: 반복 풀이·적응 계산량 모델에서 개체별 마스크로 기여를 끊고, 전체 탈출 검사는 N 반복마다로 줄여 동기화 비용을 낮춘다.
+  - id: aux-loss-free-moe-balance
+    new: true
+    name: 라우터 편향은 선택에만, 게이트 가중은 무편향 softmax(DeepSeek-V3 식)
+    category: sparsity
+    bottlenecks: [load-imbalance]
+    evidence:
+      - path: open_mythos/main.py
+        symbol: MoEFFN.forward
+    excerpt: |
+      scores = F.softmax(logits, dim=-1)
+      _, topk_idx = (logits + self.router_bias).topk(self.topk, dim=-1)
+      topk_scores = scores.gather(-1, topk_idx)
+    effect: null
+    pitfalls: []
+    training_use: 전문가 부하 균형을 보조 손실 없이 맞춰 기울기 오염 없이 전문가 활용률을 높인다.
+  - id: sequence-packing-fixed-shape
+    new: true
+    name: 문서를 이어 붙여 고정 길이 청크로 잘라 매 스텝 같은 형상(패딩 마스크 불필요)
+    category: preprocessing-reduction
+    bottlenecks: [recompilation, dataloader-stall, preprocessing-cost]
+    evidence:
+      - path: training/3b_fine_web_edu.py
+        symbol: "dataset __iter__ (rolling buffer)"
+    excerpt: |
+      Documents are concatenated into a rolling buffer and sliced into fixed-length chunks ...
+      This keeps every step at the same shape, which under FSDP avoids recompute from
+      variable-length inputs and removes the need for a pad-aware attention mask.
+    effect: null
+    pitfalls: []
+    training_use: 가변 길이 에피소드·시퀀스를 고정 길이 청크로 묶어 형상 고정(재컴파일·패딩 낭비 제거).
+  - id: bf16-autocast-no-scaler
+    new: true
+    name: bf16 가능하면 bf16, 아니면 fp16 으로 FSDP MixedPrecision
+    category: low-precision-training
+    bottlenecks: [memory-bandwidth, tensor-core-underuse]
+    evidence:
+      - path: training/3b_fine_web_edu.py
+        symbol: "amp_dtype = torch.bfloat16 if bf16_ok else torch.float16; MixedPrecision"
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 대형 정책·월드모델 학습에서 bf16 혼합정밀로 메모리·대역폭을 절반으로.
+  - id: atomic-checkpoint-write
+    new: true
+    name: 체크포인트를 임시 파일에 쓰고 os.replace 로 교체, 최근 N 개만 유지
+    category: postprocessing-reduction
+    bottlenecks: [correctness-risk, postprocessing-cost]
+    evidence:
+      - path: training/3b_fine_web_edu.py
+        symbol: save_checkpoint
+    excerpt: |
+      tmp_path = final_path + ".tmp"
+      ...
+      os.replace(tmp_path, final_path)
+    effect: null
+    pitfalls: []
+    training_use: 긴 학습이 저장 중 죽어도 직전 체크포인트가 깨지지 않게.
+  - id: measure-warmup-batch-sync
+    new: false
+    name: 워밍업 후 여러 번 재고 중앙값, cuda.synchronize 포함
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: tests/bench_vs_transformer.py
+        symbol: time_fn
+    excerpt: |
+      def time_fn(fn, device, warmup: int = 2, trials: int = 5) -> float:
+          """Returns median wall-clock seconds over `trials` after `warmup` runs."""
+    effect: null
+    pitfalls:
+      - "실제 호출은 warmup=1, trials=3 으로 적음"
+    training_use: GPU 학습 스텝 측정 기본형.
+verification:
+  - kind: unit
+    path: tests/test_main.py
+    desc: 형상·순전파 단위 테스트
+benchmark_method:
+  - "tests/bench_vs_transformer.py: warmup 후 median, CUDA 면 synchronize"
+anti_patterns:
+  - desc: (thread-sync-reduction 반례) MoE 디스패치가 top-k × 전문가 수 이중 파이썬 루프 + 전문가마다 mask.any()(호스트 동기화) + 불리언 인덱싱 — 정렬/그룹 GEMM 디스패치 대비 매우 느림
+    evidence: open_mythos/main.py
+  - desc: KV 캐시를 매 토큰 torch.cat 으로 늘림 — O(T^2) 복사, 사전 할당 링버퍼가 정석
+    evidence: open_mythos/main.py
+notes:
+  - "실제 Claude 와 무관한 추측 재구성이라고 README 가 명시. 성능 수치 없음"

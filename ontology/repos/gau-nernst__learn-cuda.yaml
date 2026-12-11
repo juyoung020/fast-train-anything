@@ -1,0 +1,172 @@
+repo: gau-nernst/learn-cuda
+url: https://github.com/gau-nernst/learn-cuda
+commit: afcb20b1bd89065c31a1575c276aba686fc4dfce
+analyzed: 2026-12-12
+domains: [gpu-kernels, gpu-programming, education-reference, llm-inference]
+relevance: core
+summary: 'gau-nernst 블로그 짝 코드. 축약·softmax·SM80/SM100(tcgen05)/SM120 matmul·flash attention·GEMV·LLM 디코드 메가커널을 단계별로 재고 %SOL(이론 최대 대비)로 보고. 단계마다 "무엇을 바꿨더니 몇 % 올랐다"가 표로 있어 레지스터·smem 수준 요령의 효과를 직접 비교할 수 있다.'
+speed_claims:
+  - quote: "v7c (`.L1::no_allocate` epilogue)    | 1326.11"
+    source: 02_matmul_sm100/README.md
+    hardware: B200 (Modal)
+    precision: bf16
+    scale: "M=N=K=4096"
+    step_definition: "GEMM 1회"
+    value: 1326.11
+    unit: TFLOPS
+    normalized: {value: 0.976, unit: "cuBLAS 대비 비율", note: "cuBLAS 1358.69"}
+    caveats: ["Modal 실행마다 변동 큼(README)"]
+  - quote: "v6 (TMA 3-stage)      |         2.7064 |   203.13 |   96.96"
+    source: 07_attention/README.md
+    hardware: RTX 5090 @ 400W
+    precision: bf16
+    scale: "bs=4, heads=8, Lq=4096, Lkv=8192"
+    step_definition: "어텐션 순전파 1회"
+    value: 203.13
+    unit: TFLOPS
+    normalized: {value: 0.9696, unit: "%SOL/100", note: "이론 209.5 TFLOPS"}
+    caveats: ["600W에서는 이론값 초과(104.71%) — 전력 한도에 따라 SOL 기준이 달라짐"]
+  - quote: "Ours                     | 838 tok/s  | 807 tok/s"
+    source: 12_megakernel/README.md
+    hardware: RTX 5090
+    precision: bf16
+    scale: "Qwen3-0.6B, 배치 1 디코드"
+    step_definition: "토큰 1개 생성"
+    value: 838
+    unit: tokens/s
+    normalized: null
+    caveats: ["저자: chat.py 측정은 엄밀하지 않음", "vLLM 0.19 616 tok/s"]
+techniques:
+  - id: smem-swizzle-bank-conflict
+    new: true
+    name: 행 번호 하위 3비트로 16B 열 인덱스 XOR(swizzle_better) — 패딩보다 빠름
+    category: memory-layout
+    bottlenecks: [instruction-throughput, latency-bound]
+    evidence:
+      - path: 02_matmul_sm80/common.h
+        symbol: swizzle_better
+      - path: 02_matmul_sm80/README.md
+        symbol: "v3 (pad shared memory) / v4 (swizzle shared memory)"
+    excerpt: |
+      template <int STRIDE> uint32_t swizzle_better(uint32_t row, uint32_t col) {
+        if constexpr (STRIDE >= 128)
+          col ^= (row % 8) / std::max(128 / STRIDE, 1);
+        return row * STRIDE + col * 16;
+      }
+    effect: {claim: "A100 패딩 53.46% → 스위즐 61.20% SOL, 5090 76.60% → 84.69%", source: 02_matmul_sm80/README.md, conditions: "BF16 4096^3"}
+    pitfalls: ["스위즐 주소를 루프 밖에서 미리 계산(v5·v6) — 주소 계산 자체가 병목이 되기도", "v5는 A100에서 회귀(51.42%) — GPU마다 재측정"]
+    training_use: ldmatrix로 읽는 모든 smem 타일(정책 가중치, 관측 배치)에 적용
+  - id: multistage-async-copy-pipeline
+    new: true
+    name: cp.async 2~4단 / TMA 3단 파이프라인
+    category: async-pipelining
+    bottlenecks: [latency-bound, gpu-idle]
+    evidence:
+      - path: 02_matmul_sm80/matmul_v6.cu
+        symbol: "load_AB (stage_id = k_iter % NUM_STAGES)"
+      - path: 07_attention/README.md
+        symbol: "v4 (cp.async 4-stage) / v6 (TMA 3-stage)"
+    excerpt: null
+    effect: {claim: "어텐션 v1 68.2% → v3(2단) 90.6% → v6(TMA 3단) 96.96% SOL", source: 07_attention/README.md, conditions: "RTX 5090 400W"}
+    pitfalls: ["4단이 3단보다 느린 경우도(5090 600W v4 vs v5) — 단 수는 실측으로"]
+    training_use: 어텐션·GEMM 기반 정책망에서 HBM 적재를 계산 뒤로 숨긴다
+  - id: tensor-core-mma-fragments
+    new: true
+    name: ldmatrix.x4(8x8 b16 타일 4개) → mma.m16n8k16, cvta로 32비트 smem 주소
+    category: tensor-cores
+    bottlenecks: [tensor-core-underuse]
+    evidence:
+      - path: 02_matmul_sm80/README.md
+        symbol: "Lessons learned: ldmatrix / mma / cvta"
+    excerpt: null
+    effect: null
+    pitfalls: ["PTX는 smem 주소를 32비트로 기대 — generic 포인터를 cvta로 변환", "일반 행 배치에서 ldmatrix는 뱅크 충돌"]
+    training_use: Ampere 이상에서 직접 텐서코어 커널 작성의 최소 단위
+  - id: warp-specialized-producer-consumer
+    new: true
+    name: tcgen05 Blackwell matmul — 파이프라이닝 → 워프 특화 → 2-SM MMA → 지속 커널 단계별
+    category: async-pipelining
+    bottlenecks: [tensor-core-underuse, gpu-idle]
+    evidence:
+      - path: 02_matmul_sm100/README.md
+        symbol: "v3 pipelining 914 / v4 warp specialization 1053 / v5 2-SM MMA 1169 / v6 persistent 1273"
+      - path: 02_matmul_sm100/matmul_v4.cu
+        symbol: 워프 특화 커널
+    excerpt: null
+    effect: {claim: "v2b 721 → v7c 1326 TFLOPS", source: 02_matmul_sm100/README.md, conditions: "B200 BF16 4096^3"}
+    pitfalls: ["TMA 16B 스위즐 → 128B 스위즐만으로 255 → 699 TFLOPS(v1→v2) — 스위즐 폭이 가장 큰 단일 요인", "mbarrier/tmem 오류는 런타임 오류 대신 launch failure로 나타남"]
+    training_use: Blackwell에서 학습 GEMM을 직접 짤 때 단계별로 무엇이 몇 % 주는지의 지도
+  - id: persistent-tile-scheduler
+    new: true
+    name: SM 수(148) 대신 128블록 정적 지속 스케줄
+    category: scheduling-batching
+    bottlenecks: [tail-latency, gpu-idle]
+    evidence:
+      - path: 02_matmul_sm100/README.md
+        symbol: "v7a (small details - 148 blocks) / v7b (128 blocks)"
+    excerpt: null
+    effect: {claim: "1293 → 1316 TFLOPS", source: 02_matmul_sm100/README.md, conditions: "B200 4096^3, 8192에서는 역전(1283 → 1239)"}
+    pitfalls: ["타일 수가 블록 수로 나눠떨어지게(wave quantization) 크기별로 다름"]
+    training_use: 고정 크기 학습 GEMM에서는 블록 수를 타일 수의 약수로 맞춘다
+  - id: l1-no-allocate-epilogue
+    new: true
+    name: 에필로그 출력 저장에 .L1::no_allocate 캐시 힌트(재사용 없는 쓰기로 L1 오염 방지)
+    category: memory-layout
+    bottlenecks: [cache-miss]
+    evidence:
+      - path: 02_matmul_sm100/README.md
+        symbol: "v7c (`.L1::no_allocate` epilogue)"
+    excerpt: null
+    effect: {claim: "1316 → 1326 TFLOPS", source: 02_matmul_sm100/README.md, conditions: "B200 4096^3"}
+    pitfalls: []
+    training_use: 한 번 쓰고 안 읽는 출력(로그 확률, 롤아웃 버퍼 쓰기)에 스트리밍 캐시 힌트
+  - id: thread-coarsening
+    new: true
+    name: 스레드 하나가 여러 원소를 먼저 누적한 뒤 트리 축약(스레드 거칠게 하기)
+    category: kernel-structure
+    bottlenecks: [instruction-throughput, thread-oversubscription]
+    evidence:
+      - path: 03_sum/README.md
+        symbol: "v3 (thread coarsening)"
+    excerpt: null
+    effect: {claim: "26.05 → 15.36 us (PyTorch 대비 64% → 106%)", source: 03_sum/README.md, conditions: "4070Ti SUPER, M=64 N=32000"}
+    pitfalls: ["이후 워프 셔플·cooperative groups·벡터 적재는 1~2%만 추가"]
+    training_use: 보상·이점 정규화 축약에서 블록 수를 줄이고 스레드당 일을 늘림
+  - id: split-reduction-two-stage
+    new: true
+    name: 작은 배치(행 1개)·긴 축(128256 어휘)은 한 행을 여러 블록으로 쪼개 축약(split-N)
+    category: kernel-structure
+    bottlenecks: [low-occupancy]
+    evidence:
+      - path: 04_softmax/README.md
+        symbol: "Naive softmax (split) M=1 N=128256"
+    excerpt: null
+    effect: {claim: "PyTorch 31.74 us → 11.26 us (2.8배)", source: 04_softmax/README.md, conditions: "M=1, N=128256"}
+    pitfalls: ["M=8192에서는 split이 2배 느림 — 행 수가 SM을 채우면 쪼개지 말 것", "온라인 softmax + split은 느린 atomicCAS 필요", "max 초기값은 -INFINITY 대신 -FLT_MAX(NaN 방지)", "FP32 atomic max는 부호 처리한 int atomicMax로"]
+    training_use: 배치 1 추론·큰 행동 공간 softmax에서 행 하나를 여러 SM에 나눈다
+  - id: persistent-megakernel-taskgraph
+    new: true
+    name: LLM 디코드 층 전체(RMSNorm·w13·w2·어텐션)를 하나의 메가커널/융합 GEMV로
+    category: kernel-structure
+    bottlenecks: [launch-overhead, memory-bandwidth, gpu-idle]
+    evidence:
+      - path: 12_megakernel/README.md
+        symbol: "End2end decode benchmark / MLP Benchmark"
+      - path: 12_megakernel/mlp_gemv_cuda_v1.cu
+        symbol: 융합 GEMV
+    excerpt: null
+    effect: {claim: "M=1 MLP: eager 22.26us → CUDA GEMV 15.40us(5090), H200 62.61 → 11.65us", source: 12_megakernel/README.md, conditions: "N=3072, K=1024"}
+    pitfalls: ["M=256처럼 계산이 커지면 융합 이득이 사라지거나 역전(5090 Triton fused 48.61us > eager 47.35us)"]
+    training_use: 배치 작은 RL 정책 추론(행동 선택)을 층별 커널 대신 하나로 묶어 발사·HBM 왕복 제거
+verification:
+  - kind: reference-parity
+    path: 02_matmul_sm80/main.py
+    desc: PyTorch 결과와 대조 후 벤치(파이썬 구동)
+benchmark_method:
+  - 이론 최대(TFLOPS·GB/s) 대비 %SOL로 보고, 전력 한도(400W/600W)·드라이버·CUDA 버전 명시, cuBLAS·Inductor Triton 기준 병기
+  - "ncu --set full --import-source on, -lineinfo 컴파일; compute-sanitizer로 잘못된 메모리 접근 확인"
+anti_patterns:
+  - desc: 같은 최적화 단계 순서가 새 드라이버/CUDA에서 재현되지 않아 표를 새로 작성(어텐션 v4→v5) — 최적화 효과는 환경 버전과 함께 기록
+    evidence: 07_attention/README.md (Update 2026/10/03)
+notes:
+  - 블로그 https://gau-nernst.github.io/tcgen05 (Blackwell)

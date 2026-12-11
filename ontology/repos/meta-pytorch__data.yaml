@@ -1,0 +1,94 @@
+repo: meta-pytorch/data
+url: https://github.com/meta-pytorch/data
+commit: a0266d0646083cad2a2e7ed101f3a0ec4d4c53a9
+analyzed: 2026-12-12
+domains: [data-loading]
+relevance: partial
+summary: torchdata 의 nodes API(DataLoader 대체용 조합형 반복자 그래프). ParallelMapper 가 스레드·프로세스를 선택(자유 스레드 파이썬 대비)하고 BoundedSemaphore 로 동시 작업 수(기본 2x워커)를 제한, in_order=False 로 순서 대기를 없애며, pin-memory 스레드는 torch 스레드를 1 로 묶고, 노드마다 상태 스냅샷으로 중간 재개를 지원한다.
+speed_claims: []
+techniques:
+  - id: thread-or-process-mapper
+    new: true
+    name: 변환 함수 병렬을 thread/process 중 선택 — GIL 을 푸는 연산(디코딩·torch)·자유 스레드 파이썬이면 스레드로 직렬화 비용 제거
+    category: thread-sync-reduction
+    bottlenecks: [serialization, python-overhead, preprocessing-cost]
+    evidence:
+      - path: torchdata/nodes/map.py
+        symbol: "_ParallelMapperIter (method Literal thread/process)"
+    excerpt: |
+      self._in_q = queue.Queue() if method == "thread" else mp_context.Queue()
+      self._max_tasks = 2 * self.num_workers if max_concurrent is None else max_concurrent
+      self._sem = threading.BoundedSemaphore(value=self._max_tasks)
+    effect: null
+    pitfalls:
+      - 순수 파이썬 연산은 GIL 때문에 스레드로 빨라지지 않음(프로세스 선택)
+    training_use: 관측 디코딩·증강이 numpy/torch 처럼 GIL 을 푸는 연산이면 프로세스 대신 스레드 워커로 pickle 비용 제거
+  - id: bounded-inflight-semaphore
+    new: true
+    name: 진행 중 작업 수를 세마포어로 상한(기본 2x워커) — 메모리 폭주와 큐 대기 방지
+    category: thread-sync-reduction
+    bottlenecks: [memory-capacity, thread-oversubscription]
+    evidence:
+      - path: torchdata/nodes/map.py
+        symbol: BoundedSemaphore(_max_tasks)
+      - path: torchdata/nodes/pin_memory.py
+        symbol: _pin_memory_loop(semaphore)
+    effect: null
+    pitfalls: []
+    training_use: 비동기 env 스텝·데이터 작업 발행 수를 상한으로 묶어 메모리와 지연을 안정시킨다
+  - id: unordered-output-option
+    new: true
+    name: in_order=False 면 먼저 끝난 결과를 바로 내보내 느린 표본(꼬리)이 뒤 표본을 막지 않게, True 면 정렬 스레드가 사전 버퍼로 순서 복원
+    category: scheduling-batching
+    bottlenecks: [tail-latency, straggler]
+    evidence:
+      - path: torchdata/nodes/map.py
+        symbol: _sort_worker
+    excerpt: |
+      if idx == cur_idx:
+          out_q.put((item, cur_idx), block=False); cur_idx += 1
+      else:
+          buffer[idx] = item
+      while cur_idx in buffer:
+          out_q.put((buffer.pop(cur_idx), cur_idx), block=False); cur_idx += 1
+    effect: null
+    pitfalls:
+      - 순서 무관 모드는 재현성이 깨짐(재개 시 정확히 같은 순서 아님)
+    training_use: 비동기 액터에서 먼저 끝난 env 결과부터 처리(꼬리 지연 제거)
+  - id: pin-memory-single-thread
+    new: true
+    name: pin-memory 복사 스레드는 torch.set_num_threads(1) 로 묶어 CPU 코어를 독점하지 않게
+    category: thread-sync-reduction
+    bottlenecks: [thread-oversubscription, pcie-transfer]
+    evidence:
+      - path: torchdata/nodes/pin_memory.py
+        symbol: _pin_memory_loop
+    excerpt: |
+      # This setting is thread local, and prevents the copy in pin_memory from
+      # consuming all CPU cores.
+      torch.set_num_threads(1)
+    effect: null
+    pitfalls: []
+    training_use: 핀 메모리 스테이징 스레드 하나 + non_blocking H2D, 보조 스레드의 intra-op 스레드 수는 1
+  - id: checkpointable-loader-state
+    new: true
+    name: 반복자 노드마다 상태 스냅샷(단조 인덱스 버전)을 저장해 데이터 로더를 중간부터 재개
+    category: data-pipeline
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: torchdata/nodes/snapshot_store.py
+        symbol: snapshot_store
+      - path: torchdata/nodes/pin_memory.py
+        symbol: snapshot_frequency / MonotonicIndex
+    effect: null
+    pitfalls:
+      - 스냅샷 빈도(snapshot_frequency)가 높으면 비용, 낮으면 재개 시 재처리 표본 증가
+    training_use: 긴 학습 중단·재개 시 데이터 위치까지 복원
+verification:
+  - kind: unit
+    path: test/nodes
+    desc: 노드별 단위 시험(추정)
+benchmark_method: []
+anti_patterns: []
+notes:
+  - 예전 datapipes 는 폐기, nodes 가 현재 방향

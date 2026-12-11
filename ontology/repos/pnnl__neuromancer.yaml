@@ -1,0 +1,79 @@
+repo: pnnl/neuromancer
+url: https://github.com/pnnl/neuromancer
+commit: 3f71d76088711e181624d01d3063af38c5565260
+analyzed: 2026-12-12
+domains: [sciml-pinn, mpc, system-identification, math-optimization]
+relevance: core
+summary: PyTorch 기반 학습형 최적화(파라메트릭 제약 최적화)·미분가능 예측제어(DPC)·신경 ODE 시스템 식별 프레임워크. 제약을 벌점/장벽 손실로 바꿔 정책을 오프라인 학습하고, 롤아웃 버퍼를 리스트 append+최종 stack 으로 O(T) 화했다.
+speed_claims: []
+techniques:
+  - id: list-append-then-stack-rollout
+    new: true
+    name: 롤아웃 출력 누적을 텐서 cat(O(T^2) 복사) 대신 스텝별 리스트 append 후 마지막에 stack 한 번
+    category: memory-layout
+    bottlenecks: [memory-roundtrip, algorithmic-complexity]
+    evidence:
+      - path: src/neuromancer/system.py
+        symbol: RolloutBuffers
+    excerpt: |
+      appending to a list is O(1), while concatenating onto a 3-d tensor reallocates and copies
+      every step accumulated so far. `collapse` stacks the buffers back into 3-d tensors once,
+      at the end.
+      ...
+      stacked = {k: torch.stack(self.steps[k], dim=1) for k in self.written}
+    effect: null
+    pitfalls:
+      - "인덱스 오프셋으로 기존 cat 방식과 읽기 의미를 정확히 맞춤(origin, offsets)"
+      - "구버전 System.cat 메서드가 남아 있음"
+    training_use: 미분 가능한 롤아웃(BPTT·DPC)에서 시간축 누적을 리스트+stack 으로 바꿔 지평선 길이에 대한 2차 복사를 없앤다.
+  - id: differentiable-predictive-control
+    new: true
+    name: 제약 MPC 를 정책망 + 미분가능 모델 롤아웃 + 벌점 손실로 오프라인 학습(DPC)
+    category: model-reduction
+    bottlenecks: [wallclock-eval-cost, tail-latency]
+    evidence:
+      - path: src/neuromancer/system.py
+        symbol: System.forward
+      - path: src/neuromancer/loss.py
+        symbol: PenaltyLoss
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "제약은 벌점이라 하드 보장 없음 - 투영(GradientProjection) 또는 안전 필터 병행"
+    training_use: 온라인 MPC 풀이를 학습된 정책 한 번 추론으로 대체해 실시간·대량 롤아웃 비용을 줄인다.
+  - id: adaptive-penalty-update
+    new: true
+    name: 벌점·로그/역 장벽(relaxed barrier) 손실로 제약을 미분 가능한 항으로
+    category: gradient-based
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: src/neuromancer/loss.py
+        symbol: "PenaltyLoss / BarrierLoss"
+    excerpt: |
+      self.barriers = {'log10': lambda value: -torch.log10(-value), ...}
+    effect: null
+    pitfalls:
+      - "장벽은 실행 불가 영역에서 정의되지 않음 - upper_bound·shift 로 완화"
+    training_use: 학습형 최적화·안전 RL 에서 제약 위반을 손실로 넣는다.
+  - id: gradient-projection-correction
+    new: true
+    name: 추론 후 제약 위반 에너지의 기울기로 몇 스텝 투영 보정
+    category: convergence-control
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: src/neuromancer/modules/solvers.py
+        symbol: GradientProjection
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "num_steps·step_size 고정 - 수렴 보장 없음"
+    training_use: 정책 출력의 제약 위반을 저비용 몇 스텝 보정으로 줄인다(후처리 안전 필터).
+verification:
+  - kind: unit
+    path: tests
+    desc: 모듈·시스템 롤아웃 pytest(RolloutBuffers 는 기존 cat 의미와 동등하도록 설계 - docstring)
+benchmark_method: []
+anti_patterns:
+  - desc: 이전 System 롤아웃이 매 스텝 torch.cat 으로 3차원 텐서를 재할당(O(T^2)) - RolloutBuffers 로 교체됨
+    evidence: src/neuromancer/system.py
+notes: []

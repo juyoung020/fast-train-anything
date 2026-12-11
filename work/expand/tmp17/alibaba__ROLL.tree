@@ -1,0 +1,1094 @@
+353 .gitattributes
+12365 .github/workflows/ci-npu-test.yml
+1621 .github/workflows/daily-stats.yml
+1082 .github/workflows/deploy.yml
+3319 .gitignore
+137 .gitmodules
+832 .pre-commit-config.yaml
+6358 CLAUDE.md
+11357 LICENSE
+111 MANIFEST.in
+295 Makefile
+24384 README.md
+1413730 assets/Alibaba_Roll_TecReport.pdf
+12492928 assets/ROLL 高效且用户友好的大模型RL训练框架.pdf
+158537 assets/ROLL_map.jpg
+4116696 assets/ROLL_map_high.png
+11420 assets/future_lab.png
+103217 assets/roll.jpeg
+10863 assets/roll_wechat.png
+11358080 data/code_KodCode_data.jsonl
+25044344 data/comparison_gpt4_data_zh.json
+405793 data/deepeyes_mini_10.parquet
+462 data/dmd_wan2_1_cicd_prompts.txt
+88 data/example_video_dataset/metadata.csv
+1709758 data/example_video_dataset/video1.mp4
+19395979 data/general_CrossThink-QA_deal.jsonl
+43934914 data/general_ifeval_train_deal.jsonl
+132 data/geneval/test.jsonl
+133 data/geneval/train.jsonl
+133 data/geo3k/test.parquet
+133 data/geo3k/train.parquet
+352761 data/gpqa_diamond_boxed.jsonl
+1863340 data/llm_judge_Multi-subject-RLVR_deal_new.jsonl
+458478 data/math_benchmarks.jsonl
+628793 data/math_benchmarks_0710.jsonl
+4005582 data/math_deepmath_deal.jsonl
+131 data/ocr/test.json
+132 data/ocr/train.json
+82473 data/swe_bench_verified_example.jsonl
+6267 docker/Dockerfile.A2
+6268 docker/Dockerfile.A3
+6448 docker/Dockerfile.A5
+1693 docker/Dockerfile.torch2100
+554 docker/Dockerfile.torch2100.vllm.AMD
+3816 docker/Dockerfile.torch2100.vllm.ppu
+1922 docker/Dockerfile.torch2110
+1246 docker/Dockerfile.torch280
+1222 docker/Dockerfile.torch291
+643 docker/constraints_ppu.txt
+899 docker/create_container.sh
+251 docs_roll/.gitignore
+89 docs_roll/babel.config.js
+6966 docs_roll/docs/Development/Architecture/AgenticPipeline.md
+14847 docs_roll/docs/Development/Architecture/RLVRPipeline.md
+15542 docs_roll/docs/Development/Developer Guide/custom_loss_func.md
+12704 docs_roll/docs/Development/Developer Guide/customer_env.md
+27600 docs_roll/docs/Development/Developer Guide/distributed_application_development.md
+10365 docs_roll/docs/Development/Developer Guide/llm_as_judge_optimization.md
+14557 docs_roll/docs/Development/Developer Guide/prompt_intro.md
+8996 docs_roll/docs/Development/Developer Guide/rollout_mock_usage.md
+5116 docs_roll/docs/Development/Developer Guide/support_new_models.md
+3565 docs_roll/docs/Getting Started/Debugging Guide/debug_guide.md
+4321 docs_roll/docs/Getting Started/FAQ/qa_issues.md
+937 docs_roll/docs/Getting Started/Installation/image_address.md
+1664 docs_roll/docs/Getting Started/Installation/installation.md
+1974 docs_roll/docs/Getting Started/Quick Start/aliyun_serverless_devpod_quick_start.md
+5129 docs_roll/docs/Getting Started/Quick Start/multi_nodes_quick_start.md
+4970 docs_roll/docs/Getting Started/Quick Start/rock_agent_native.md
+4041 docs_roll/docs/Getting Started/Quick Start/single_node_quick_start.md
+7741 docs_roll/docs/Overview.mdx
+5570 docs_roll/docs/User Guides/Advanced Features/async_parallel_rollout.md
+6650 docs_roll/docs/User Guides/Advanced Features/async_training.md
+4586 docs_roll/docs/User Guides/Advanced Features/checkpoint_and_resume.md
+8181 docs_roll/docs/User Guides/Advanced Features/dynamic_batching.md
+1441 docs_roll/docs/User Guides/Advanced Features/megatron_convert_2_hf.md
+11659 docs_roll/docs/User Guides/Advanced Features/mtp_training.md
+7026 docs_roll/docs/User Guides/Advanced Features/offload_reload_control.md
+4907 docs_roll/docs/User Guides/Advanced Features/opentelemetry_tracing.md
+6845 docs_roll/docs/User Guides/Advanced Features/remote_batch_transfer.md
+17333 docs_roll/docs/User Guides/Advanced Features/rollout_filtering.md
+14593 docs_roll/docs/User Guides/Advanced Features/router_replay.md
+15036 docs_roll/docs/User Guides/Advanced Features/sequence_packing.md
+11459 docs_roll/docs/User Guides/Agentic/Tool_Use.md
+28468 docs_roll/docs/User Guides/Agentic/agent_runner.md
+4523 docs_roll/docs/User Guides/Agentic/agentic_GiGPO.md
+3872 docs_roll/docs/User Guides/Agentic/agentic_StarPO.md
+11189 docs_roll/docs/User Guides/Agentic/agentic_engineer_practice.md
+3695 docs_roll/docs/User Guides/Algorithms/GRPO.md
+4682 docs_roll/docs/User Guides/Algorithms/GSPO.md
+4477 docs_roll/docs/User Guides/Algorithms/LitePPO.md
+5609 docs_roll/docs/User Guides/Algorithms/PPO.md
+3525 docs_roll/docs/User Guides/Algorithms/RAFT_Plus_Plus.md
+3274 docs_roll/docs/User Guides/Algorithms/Reinforce_Plus_Plus.md
+4532 docs_roll/docs/User Guides/Algorithms/TOPR.md
+9303 docs_roll/docs/User Guides/Configuration/config_guide.md
+10397 docs_roll/docs/User Guides/Configuration/config_system.md
+4728 docs_roll/docs/User Guides/Configuration/device_mapping.md
+4669 docs_roll/docs/User Guides/Configuration/fp8_rollout.md
+9032 docs_roll/docs/User Guides/Configuration/fsdp2.md
+5208 docs_roll/docs/User Guides/Configuration/lora.md
+5442 docs_roll/docs/User Guides/Configuration/megatron.md
+8427 docs_roll/docs/User Guides/Configuration/offpolicy_setting.md
+3671 docs_roll/docs/User Guides/Configuration/sglang.md
+8624 docs_roll/docs/User Guides/Configuration/vllm.md
+8550 docs_roll/docs/User Guides/Hardware Support/ascend_docker_usage.md
+13838 docs_roll/docs/User Guides/Hardware Support/ascend_npu_env_config.md
+27165 docs_roll/docs/User Guides/Hardware Support/ascend_npu_examples.md
+11431 docs_roll/docs/User Guides/Hardware Support/ascend_npu_faq.md
+26130 docs_roll/docs/User Guides/Hardware Support/ascend_npu_rlvr.md
+12156 docs_roll/docs/User Guides/Hardware Support/ascend_usage.md
+12914 docs_roll/docs/User Guides/Pipeline/agent_pipeline_start.md
+11600 docs_roll/docs/User Guides/Pipeline/agentic_pipeline_start.md
+9596 docs_roll/docs/User Guides/Pipeline/distill_pipeline_start.md
+8232 docs_roll/docs/User Guides/Pipeline/dpo_pipeline_start.md
+37132 docs_roll/docs/User Guides/Pipeline/on_policy_distill_pipeline_start.md
+16781 docs_roll/docs/User Guides/Pipeline/rlvr_pipeline_start.md
+9407 docs_roll/docs/User Guides/Pipeline/sft_pipeline_start.md
+15421 docs_roll/docs/User Guides/Pipeline/vl_rlvr_pipeline_start.md
+13017 docs_roll/docs/User Guides/Tracker & Metrics/trackers_and_metrics.md
+5059 docs_roll/docusaurus.config.js
+21783 docs_roll/i18n/en/code.json
+318 docs_roll/i18n/en/docusaurus-plugin-content-blog/options.json
+1651 docs_roll/i18n/en/docusaurus-plugin-content-docs/current.json
+1491 docs_roll/i18n/en/docusaurus-theme-classic/footer.json
+780 docs_roll/i18n/en/docusaurus-theme-classic/navbar.json
+21295 docs_roll/i18n/zh-Hans/code.json
+318 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-blog/options.json
+3066 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current.json
+6157 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/Development/Architecture/AgenticPipeline.md
+12510 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/Development/Architecture/RLVRPipeline.md
+14842 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/Development/Developer Guide/custom_loss_func_cn.md
+6850 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/Development/Developer Guide/custom_reward.md
+12270 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/Development/Developer Guide/customer_env.md
+29722 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/Development/Developer Guide/distributed_application_development.md
+9330 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/Development/Developer Guide/llm_as_judge_optimization.md
+13308 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/Development/Developer Guide/prompt_intro.md
+8167 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/Development/Developer Guide/rollout_mock_usage.md
+4698 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/Development/Developer Guide/support_new_models.md
+3211 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/Getting Started/Debugging Guide/debug_guide.md
+4069 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/Getting Started/FAQ/qa_issues.md
+684 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/Getting Started/Installation/image_address.md
+759 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/Getting Started/Installation/installation.md
+1785 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/Getting Started/Quick Start/aliyun_serverless_devpod_quick_start.md
+4612 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/Getting Started/Quick Start/multi_nodes_quick_start.md
+4720 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/Getting Started/Quick Start/rock_agent_native.md
+3665 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/Getting Started/Quick Start/single_node_quick_start.md
+7921 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/Overview.mdx
+29951 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/ROLL_map.html
+4612 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Advanced Features/async_parallel_rollout.md
+5623 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Advanced Features/async_training.md
+3953 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Advanced Features/checkpoint_and_resume.md
+7526 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Advanced Features/dynamic_batching.md
+1371 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Advanced Features/megatron_convert_2_hf.md
+10294 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Advanced Features/mtp_training.md
+6521 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Advanced Features/offload_reload_control.md
+4482 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Advanced Features/opentelemetry_tracing.md
+6378 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Advanced Features/remote_batch_transfer.md
+15635 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Advanced Features/rollout_filtering.md
+13619 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Advanced Features/router_replay.md
+13886 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Advanced Features/sequence_packing.md
+11155 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Agentic/Tool_Use.md
+25647 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Agentic/agent_runner.md
+3952 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Agentic/agentic_GiGPO.md
+3437 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Agentic/agentic_StarPO.md
+10261 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Agentic/agentic_engineer_practice.md
+10375 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Agentic/prefix_aggregation.md
+3308 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Algorithms/GRPO.md
+4097 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Algorithms/GSPO.md
+4015 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Algorithms/LitePPO.md
+8392 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Algorithms/PPO.md
+3208 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Algorithms/RAFT_Plus_Plus.md
+2953 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Algorithms/Reinforce_Plus_Plus.md
+3833 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Algorithms/TOPR.md
+33 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Algorithms/rl_options.md
+20149 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Configuration/config_guide.md
+8975 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Configuration/config_system.md
+4164 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Configuration/device_mapping.md
+4279 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Configuration/fp8_rollout.md
+8625 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Configuration/fsdp2.md
+4593 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Configuration/lora.md
+4761 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Configuration/megatron.md
+4504 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Configuration/offpolicy_setting.md
+3110 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Configuration/sglang.md
+8008 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Configuration/vllm.md
+8322 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Hardware Support/ascend_docker_usage.md
+12547 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Hardware Support/ascend_npu_env_config.md
+26471 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Hardware Support/ascend_npu_examples.md
+10518 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Hardware Support/ascend_npu_faq.md
+25391 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Hardware Support/ascend_npu_rlvr.md
+10992 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Hardware Support/ascend_usage.md
+9909 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Pipeline/agentic_pipeline_start.md
+8400 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Pipeline/distill_pipeline_start.md
+7312 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Pipeline/dpo_pipeline_start.md
+35180 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Pipeline/on_policy_distill_pipeline_start.md
+14786 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Pipeline/rlvr_pipeline_start.md
+8635 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Pipeline/sft_pipeline_start.md
+14190 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Pipeline/vl_rlvr_pipeline_start.md
+11192 docs_roll/i18n/zh-Hans/docusaurus-plugin-content-docs/current/User Guides/Tracker & Metrics/trackers_and_metrics.md
+1533 docs_roll/i18n/zh-Hans/docusaurus-theme-classic/footer.json
+780 docs_roll/i18n/zh-Hans/docusaurus-theme-classic/navbar.json
+1566 docs_roll/package.json
+2967 docs_roll/scripts/update-stats.js
+3529 docs_roll/sidebars.js
+990 docs_roll/src/components/AIChat/index.js
+1028 docs_roll/src/components/ChatFloatButton/index.js
+639 docs_roll/src/components/ChatFloatButton/styles.module.css
+1160 docs_roll/src/components/DocsFolderLink/index.js
+4233 docs_roll/src/components/Echarts/index.js
+16424 docs_roll/src/components/HomeContent/index.js
+5331 docs_roll/src/components/HomeContent/styles.module.css
+1853 docs_roll/src/components/HomepageFeatures/index.js
+138 docs_roll/src/components/HomepageFeatures/styles.module.css
+4097 docs_roll/src/components/StatChart/index.js
+266 docs_roll/src/components/Statistic/index.js
+389 docs_roll/src/components/Statistic/styles.module.css
+1241 docs_roll/src/components/Statistics/index.js
+2088 docs_roll/src/css/custom.css
+13850 docs_roll/src/pages/careers/index.js
+5102 docs_roll/src/pages/careers/index.module.css
+1806 docs_roll/src/pages/index.js
+569 docs_roll/src/pages/index.module.css
+118 docs_roll/src/pages/markdown-page.md
+1086 docs_roll/src/pages/stats/index.js
+246 docs_roll/src/theme/Layout/index.js
+5085 docs_roll/src/theme/Navbar/index.js
+1541 docs_roll/src/theme/Navbar/styles.module.css
+392 docs_roll/src/theme/NotFound/Content/index.js
+381 docs_roll/src/theme/NotFound/index.js
+0 docs_roll/static/.nojekyll
+1938911 docs_roll/static/img/AgenticPipeline.jpg
+298316 docs_roll/static/img/all.jpg
+655204 docs_roll/static/img/choose.png
+4456 docs_roll/static/img/deepwiki.svg
+1214421 docs_roll/static/img/develop.png
+136853 docs_roll/static/img/home_main.png
+20802 docs_roll/static/img/icon1.svg
+30649 docs_roll/static/img/icon2.svg
+30506 docs_roll/static/img/icon3.svg
+11006 docs_roll/static/img/icon4.svg
+213527 docs_roll/static/img/log_pipeline_complete.png
+1470399 docs_roll/static/img/log_pipeline_in_training.png
+1095483 docs_roll/static/img/log_pipeline_start.png
+177847 docs_roll/static/img/log_ray_multi_nodes.png
+258617 docs_roll/static/img/logo.png
+6438 docs_roll/static/img/logo.svg
+639638 docs_roll/static/img/math_python_tool.png
+1034112 docs_roll/static/img/pioneer.png
+723294 docs_roll/static/img/qa_search.png
+1028491 docs_roll/static/img/researcher.png
+103217 docs_roll/static/img/roll.jpeg
+493192 docs_roll/static/img/roll_config_diagram.png
+2211791 docs_roll/static/img/tensorboard.png
+19626 docs_roll/static/img/tensorboard_start.png
+6478 examples/agentic_deepeyes/deepeyes.yaml
+158 examples/agentic_deepeyes/run_agentic_pipeline.sh
+130 examples/agentic_demo/README.md
+6035 examples/agentic_demo/agent_rollout_rock_swe.yaml
+3779 examples/agentic_demo/agent_val_frozen_lake_multi_nodes_demo.yaml
+3770 examples/agentic_demo/agent_val_frozen_lake_single_node_demo.yaml
+7767 examples/agentic_demo/agent_val_rock_swe.yaml
+7147 examples/agentic_demo/agent_val_rock_swe_qwen35_2b.yaml
+4653 examples/agentic_demo/agent_val_sokoban_sandbox.yaml
+3525 examples/agentic_demo/atropos_gsm8k_grpo_qwen25_0.5b.yaml
+5167 examples/agentic_demo/openreward_endless_terminals_reinforce_qwen35_2b.yaml
+257 examples/agentic_demo/run_agentic_pipeline_frozen_lake_multi_nodes_demo.sh
+257 examples/agentic_demo/run_agentic_pipeline_frozen_lake_single_node_demo.sh
+199 examples/agentic_demo/run_agentic_pipeline_rock_swe.sh
+207 examples/agentic_demo/run_agentic_pipeline_rock_swe_qwen35_2b.sh
+206 examples/agentic_demo/run_agentic_pipeline_sokoban_sandbox_multi_nodes.sh
+530 examples/agentic_demo/run_agentic_pipeline_sokoban_sandbox_single_node.sh
+211 examples/agentic_demo/run_agentic_rollout_pipeline_rock_swe.sh
+367 examples/agentic_demo/run_atropos_gsm8k.sh
+764 examples/agentic_demo/run_openreward_endless_terminals.sh
+6452 examples/agentic_rock/rock_agent_runner_30a3.yaml
+5085 examples/agentic_rock/rock_agent_runner_4b.yaml
+165 examples/agentic_rock/run_agentic_pipeline.sh
+3634 examples/ascend_examples/qwen3_30b_rlvr_fsdp2.yaml
+3707 examples/ascend_examples/qwen3_8b_rlvr_fsdp2.yaml
+160 examples/ascend_examples/run_dpo_pipeline.sh
+232 examples/ascend_examples/run_rlvr_pipeline.sh
+5309 examples/cicd_pipelines/agentic_qwen2.5_0.5B_frozen_lake_partial_rollout.yaml
+5444 examples/cicd_pipelines/diff_nft_qwen_image.yaml
+3718 examples/cicd_pipelines/dmd_wan2_1.yaml
+4310 examples/cicd_pipelines/flow_grpo_qwen_image.yaml
+5092 examples/cicd_pipelines/mopd_qwen3_8B_megatron_vllm.yaml
+1670 examples/cicd_pipelines/start_cicd_pipeline_amd.sh
+0 examples/config/envs.yaml
+4648 examples/config/step_envs.yaml
+4275 examples/config/traj_envs.yaml
+1237 examples/config/traj_envs_gem_code.yaml
+3813 examples/config/traj_envs_gem_games.yaml
+4719 examples/config/traj_envs_gem_math.yaml
+3989 examples/config/traj_envs_gem_qa.yaml
+1278 examples/config/traj_envs_gem_rg.yaml
+4059 examples/config/vl_traj_envs.yaml
+2150 examples/distill/off_policy/llm/distill_megatron.yaml
+159 examples/distill/off_policy/llm/run_distill_pipeline.sh
+1893 examples/distill/off_policy/vlm/distill_vl_fsdp2.yaml
+1940 examples/distill/off_policy/vlm/distill_vl_megatron.yaml
+165 examples/distill/off_policy/vlm/run_distill_vl_pipeline.sh
+4836 examples/distill/on_policy/llm/multi_teacher_onpolicy_distill_config.yaml
+3613 examples/distill/on_policy/llm/onpolicy_distill_config.yaml
+4316 examples/distill/on_policy/llm/opsd_distill_config.yaml
+4266 examples/distill/on_policy/llm/opsd_distill_lora_config.yaml
+367 examples/distill/on_policy/llm/run_onpolicy_distill_pipeline.sh
+5236 examples/distill/on_policy/vlm/multi_teacher_opd_config.yaml
+185 examples/distill/on_policy/vlm/run_opd_vlm.sh
+6031 examples/docs_examples/example_grpo.yaml
+6055 examples/docs_examples/example_gspo.yaml
+4490 examples/docs_examples/example_ppo.yaml
+6457 examples/docs_examples/example_raft_pp.yaml
+6463 examples/docs_examples/example_reinforce_pp.yaml
+6196 examples/docs_examples/example_topr.yaml
+6154 examples/docs_examples/example_total_rl_options.yaml
+2004 examples/dpo_examples/qwen2.5-3B_dpo_megatron.yaml
+2559 examples/dpo_examples/qwen3-30BA3B-dpo_megatron_80GB.yaml
+169 examples/dpo_examples/run_dpo_pipeline.sh
+5418 examples/geo3k_multi_turn/geo3k_multi_turn.yaml
+158 examples/geo3k_multi_turn/run_geo3k_multi_turn.sh
+5049 examples/kimi26/rlvr_megatron_l20c.yaml
+5046 examples/kimi26/rlvr_megatron_rollout_l20c.yaml
+4587 examples/qwen-image-diffusion/diff_nft_fsdp2_80GB.yaml
+4006 examples/qwen-image-diffusion/flow_grpo_fsdp2_80GB.yaml
+3966 examples/qwen-image-diffusion/flow_grpo_fsdp2_80GB_2nodes.yaml
+4051 examples/qwen-image-diffusion/flow_grpo_geneval_fsdp2_80GB.yaml
+2344 examples/qwen-image-diffusion/qwen_image_rollout.yaml
+264 examples/qwen-image-diffusion/run_diff_nft_pipeline.sh
+265 examples/qwen-image-diffusion/run_flow_grpo_pipeline.sh
+327 examples/qwen-image-diffusion/run_qwen_image_rollout_pipeline.sh
+4799 examples/qwen2.5-0.5B-agentic/agent_val_frozen_lake-pg_var.yaml
+5119 examples/qwen2.5-0.5B-agentic/agent_val_frozen_lake-pg_var_is_correct.yaml
+4740 examples/qwen2.5-0.5B-agentic/agent_val_frozen_lake.yaml
+4604 examples/qwen2.5-0.5B-agentic/agent_val_frozen_lake_amd.yaml
+4045 examples/qwen2.5-0.5B-agentic/agent_val_frozen_lake_async.yaml
+4051 examples/qwen2.5-0.5B-agentic/agent_val_frozen_lake_async_amd.yaml
+4168 examples/qwen2.5-0.5B-agentic/agent_val_frozen_lake_gigpo.yaml
+1978 examples/qwen2.5-0.5B-agentic/agentic_rollout_sokoban.yaml
+3114 examples/qwen2.5-0.5B-agentic/agentic_sokoban_rollout_mock_dump.yaml
+4060 examples/qwen2.5-0.5B-agentic/agentic_val_sokoban.yaml
+4172 examples/qwen2.5-0.5B-agentic/agentic_val_sokoban_agent_runner.yaml
+4436 examples/qwen2.5-0.5B-agentic/agentic_val_sokoban_dynamic_batching.yaml
+4195 examples/qwen2.5-0.5B-agentic/agentic_val_sokoban_gigpo.yaml
+4188 examples/qwen2.5-0.5B-agentic/agentic_val_sokoban_lora.yaml
+4285 examples/qwen2.5-0.5B-agentic/agentic_val_sokoban_native.yaml
+4981 examples/qwen2.5-0.5B-agentic/agentic_val_sokoban_ppo.yaml
+5008 examples/qwen2.5-0.5B-agentic/agentic_val_sokoban_ppo_as1.yaml
+4637 examples/qwen2.5-0.5B-agentic/agentic_val_sokoban_sandbox.yaml
+5317 examples/qwen2.5-0.5B-agentic/agentic_val_sokoban_sao.yaml
+5343 examples/qwen2.5-0.5B-agentic/agentic_val_sokoban_sao_as1.yaml
+0 examples/qwen2.5-0.5B-agentic/agentic_val_webshop.yaml
+165 examples/qwen2.5-0.5B-agentic/run_agentic_pipeline_frozen_lake.sh
+163 examples/qwen2.5-0.5B-agentic/run_agentic_pipeline_sokoban.sh
+175 examples/qwen2.5-0.5B-agentic/run_agentic_rollout_sokoban.sh
+3814 examples/qwen2.5-7B-agentic_megatron/agentic_val_webshop.yaml
+3469 examples/qwen2.5-7B-agentic_megatron/agentic_val_webshop_amd.yaml
+3963 examples/qwen2.5-7B-agentic_megatron/agentic_val_webshop_gigpo.yaml
+441 examples/qwen2.5-7B-agentic_megatron/run_agentic_pipeline_webshop.sh
+6381 examples/qwen2.5-7B-rlvr-offpolicy/rlvr_config.yaml
+151 examples/qwen2.5-7B-rlvr-offpolicy/run_rlvr_pipeline.sh
+6097 examples/qwen2.5-7B-rlvr_megatron/rlvr_config.yaml
+6141 examples/qwen2.5-7B-rlvr_megatron/rlvr_config_8gpus.yaml
+4413 examples/qwen2.5-7B-rlvr_megatron/rlvr_config_8gpus_llm_as_judge.yaml
+4621 examples/qwen2.5-7B-rlvr_megatron/rlvr_config_8gpus_llm_as_judge_server.yaml
+6035 examples/qwen2.5-7B-rlvr_megatron/rlvr_config_amd.yaml
+3357 examples/qwen2.5-7B-rlvr_megatron/rlvr_config_amd_async.yaml
+3302 examples/qwen2.5-7B-rlvr_megatron/rlvr_config_async.yaml
+6358 examples/qwen2.5-7B-rlvr_megatron/rlvr_config_dynamic_batching.yaml
+6323 examples/qwen2.5-7B-rlvr_megatron/rlvr_config_lora.yaml
+6625 examples/qwen2.5-7B-rlvr_megatron/rlvr_config_sequence_packing.yaml
+5953 examples/qwen2.5-7B-rlvr_megatron/rlvr_fsdp2_sp2.yaml
+6359 examples/qwen2.5-7B-rlvr_megatron/rlvr_lora_fsdp2.yaml
+6062 examples/qwen2.5-7B-rlvr_megatron/rlvr_qwen2.5_7B_seperate.yaml
+3453 examples/qwen2.5-7B-rlvr_megatron/rlvr_rollout_mock_dump.yaml
+151 examples/qwen2.5-7B-rlvr_megatron/run_rlvr_pipeline.sh
+165 examples/qwen2.5-7B-rlvr_megatron/run_rlvr_rollout_pipeline.sh
+149 examples/qwen2.5-7B-sft_megatron/run_sft_pipeline.sh
+1507 examples/qwen2.5-7B-sft_megatron/sft_config.yaml
+4117 examples/qwen2.5-vl-3B-agentic/agentic_val_sokoban.yaml
+163 examples/qwen2.5-vl-3B-agentic/run_agentic_pipeline_sokoban.sh
+4325 examples/qwen2.5-vl-7B-rlvr/rlvr_async.yaml
+4268 examples/qwen2.5-vl-7B-rlvr/rlvr_megatron.yaml
+156 examples/qwen2.5-vl-7B-rlvr/run_rlvr_pipeline.sh
+3995 examples/qwen2_5-vl-3B-rlvr_fsdp2/rlvr_fsdp2_offload.yaml
+151 examples/qwen2_5-vl-3B-rlvr_fsdp2/run_rlvr_pipeline.sh
+6665 examples/qwen3-235BA22B-rlvr_megatron/rlvr_config.yaml
+5754 examples/qwen3-235BA22B-rlvr_megatron/rlvr_config_140GB.yaml
+6694 examples/qwen3-235BA22B-rlvr_megatron/rlvr_config_amd.yaml
+157 examples/qwen3-235BA22B-rlvr_megatron/run_rlvr_pipeline.sh
+4460 examples/qwen3-30BA3B-agentic_fsdp2/agentic_val_sokoban_30a3.yaml
+4007 examples/qwen3-30BA3B-rlvr_fsdp2/rlvr_config.yaml
+4153 examples/qwen3-30BA3B-rlvr_fsdp2/rlvr_config_ep.yaml
+6635 examples/qwen3-30BA3B-rlvr_megatron/rlvr_config.yaml
+6779 examples/qwen3-30BA3B-rlvr_megatron/rlvr_config_amd.yaml
+6369 examples/qwen3-30BA3B-rlvr_megatron/rlvr_config_amd_seperate.yaml
+6684 examples/qwen3-30BA3B-rlvr_megatron/rlvr_config_lora.yaml
+5428 examples/qwen3-30BA3B-rlvr_megatron/rlvr_config_ppu_sglang.yaml
+6181 examples/qwen3-30BA3B-rlvr_megatron/rlvr_config_sglang.yaml
+151 examples/qwen3-30BA3B-rlvr_megatron/run_rlvr_pipeline.sh
+1475 examples/qwen3-30BA3B-sft_fsdp2/sft_config.yaml
+1548 examples/qwen3-30BA3B-sft_fsdp2/sft_config_ep.yaml
+1823 examples/qwen3-30BA3B-sft_fsdp2/sft_config_megatron.yaml
+4680 examples/qwen3-8B-gsm8k-math-rlvr_megatron/rlvr_config.yaml
+150 examples/qwen3-8B-gsm8k-math-rlvr_megatron/run_rlvr_pipeline.sh
+5840 examples/qwen3-8B-rlvr_fsdp2/rlvr_config.yaml
+5750 examples/qwen3-8B-rlvr_fsdp2/rlvr_config_wo_cpuoffload.yaml
+151 examples/qwen3-8B-rlvr_fsdp2/run_rlvr_pipeline.sh
+5674 examples/qwen3-8B-rlvr_megatron/rlvr_config.yaml
+151 examples/qwen3-8B-rlvr_megatron/run_rlvr_pipeline.sh
+4365 examples/qwen3-next-80BA3B-rlvr_megatron/rlvr_config.yaml
+4365 examples/qwen3-next-80BA3B-rlvr_megatron/rlvr_config_amd.yaml
+151 examples/qwen3-next-80BA3B-rlvr_megatron/run_rlvr_pipeline.sh
+4686 examples/qwen3-omni/audio_test_80G.yaml
+4567 examples/qwen3-omni/rlvr_megatron.yaml
+156 examples/qwen3-omni/run_rlvr_pipeline.sh
+4609 examples/qwen3-vl-30BA3B-rlvr_megatron/rlvr_megatron_80GB.yaml
+4504 examples/qwen3-vl-30BA3B-rlvr_megatron/rlvr_megatron_80GB_sglang.yaml
+4460 examples/qwen3-vl-30BA3B-rlvr_megatron/rlvr_megatron_ppu.yaml
+336 examples/qwen3-vl-30BA3B-rlvr_megatron/run_rlvr_pipeline.sh
+4519 examples/qwen3-vl-30BA3B-video-rlvr/video_r1.yaml
+4384 examples/qwen3-vl-30BA3B-video-rlvr/video_r1_sglang.yaml
+4352 examples/qwen3-vl-32B-rlvr_megatron/rlvr_megatron_80GB.yaml
+161 examples/qwen3-vl-32B-rlvr_megatron/run_rlvr_pipeline.sh
+4299 examples/qwen3-vl-4B-rlvr_megatron/rlvr_megatron_80G.yaml
+335 examples/qwen3-vl-4B-rlvr_megatron/run_rlvr_pipeline.sh
+5142 examples/qwen3-vl-8B-geo3k-rlvr_megatron/rlvr_megatron_80G.yaml
+159 examples/qwen3-vl-8B-geo3k-rlvr_megatron/run_rlvr_pipeline.sh
+5592 examples/qwen3.5-122A10-rlvr_megatron/rlvr_megatron_80GB.yaml
+4299 examples/qwen3.5-27B-rlvr_megatron/rlvr_megatron_80GB.yaml
+160 examples/qwen3.5-27B-rlvr_megatron/run_rlvr_pipeline.sh
+6224 examples/qwen3.5-35BA3-rlvr_megatron/geo3k_32gpu_80GB.yaml
+4563 examples/qwen3.5-35BA3-rlvr_megatron/rlvr_megatron_80GB.yaml
+5409 examples/qwen3.5-35BA3-rlvr_megatron/rlvr_megatron_ppu.yaml
+165 examples/qwen3.5-35BA3-rlvr_megatron/run_rlvr_pipeline.sh
+1608 examples/qwen3.5-35BA3-sft_fsdp2/sft_config.yaml
+1696 examples/qwen3.5-35BA3-sft_fsdp2/sft_config_ep.yaml
+5968 examples/qwen3.5-397A17-rlvr_megatron/rlvr_megatron_80GB.yaml
+4402 examples/qwen3_agentic_gem/gem_game_guess_the_number.yaml
+3818 examples/qwen3_agentic_gem/gem_math_dapo.yaml
+3883 examples/qwen3_agentic_gem/gem_math_dapo_python_code.yaml
+3706 examples/qwen3_agentic_gem/gem_math_hotpotqa.yaml
+3763 examples/qwen3_agentic_gem/gem_math_hotpotqa_search.yaml
+4191 examples/qwen3_agentic_gem/gem_rg_letter_counting.yaml
+167 examples/qwen3_agentic_gem/run_agentic_pipeline_gem.sh
+3446 examples/qwen3_agentic_gem/start_retrieval_server.sh
+1262 examples/start_agentic_pipeline.py
+1059 examples/start_agentic_rollout_pipeline.py
+1085 examples/start_diffusion_pipeline.py
+966 examples/start_diffusion_rollout_pipeline.py
+1050 examples/start_distill_pipeline.py
+1060 examples/start_distill_vl_pipeline.py
+1264 examples/start_dmd_pipeline.py
+1084 examples/start_dpo_pipeline.py
+1286 examples/start_ode_distillation_pipeline.py
+2839 examples/start_onpolicy_distill_pipeline.py
+1113 examples/start_rlvr_pipeline.py
+1145 examples/start_rlvr_rollout_pipeline.py
+977 examples/start_rlvr_vl_pipeline.py
+1069 examples/start_rlvr_vl_rollout_pipeline.py
+1114 examples/start_sft_pipeline.py
+4343 examples/video-rlvr/video_r1.yaml
+3292 examples/wan2_1-1.3B_dmd/dmd_config.yaml
+713 examples/wan2_1-1.3B_dmd/dmd_gan_config.yaml
+3690 examples/wan2_1-1.3B_dmd/dmd_self_forcing_config.yaml
+171 examples/wan2_1-1.3B_dmd/run_dmd_pipeline.sh
+2589 examples/wan2_1-1.3B_ode_distillation/ode_distillation_config.yaml
+216 examples/wan2_1-1.3B_ode_distillation/run_ode_distillation_pipeline.sh
+710 mcore_adapter/Makefile
+1097 mcore_adapter/README.md
+700 mcore_adapter/examples/README.md
+663 mcore_adapter/examples/config/ds_zero2.json
+788 mcore_adapter/examples/config/ds_zero3.json
+948 mcore_adapter/examples/config/ds_zero3_cpuoffload.json
+14909 mcore_adapter/examples/data/dataset_info.json
+853310 mcore_adapter/examples/data/dpo_zh_demo.json
+20305 mcore_adapter/examples/data/identity.json
+3226 mcore_adapter/examples/data/mllm_demo.json
+12324 mcore_adapter/examples/data/mllm_demo_data/1.jpg
+481185 mcore_adapter/examples/data/mllm_demo_data/1.mp4
+385746 mcore_adapter/examples/data/mllm_demo_data/2.avi
+22681 mcore_adapter/examples/data/mllm_demo_data/2.jpg
+16105 mcore_adapter/examples/data/mllm_demo_data/3.jpg
+270849 mcore_adapter/examples/data/mllm_demo_data/3.mp4
+1573 mcore_adapter/examples/train/run_dpo_train.sh
+1625 mcore_adapter/examples/train/run_qwen_vl_sft.sh
+1554 mcore_adapter/examples/train/run_sft_train.sh
+13386 mcore_adapter/examples/train/run_train.py
+864 mcore_adapter/pyproject.toml
+153 mcore_adapter/requirements.txt
+260 mcore_adapter/src/mcore_adapter/__init__.py
+1067 mcore_adapter/src/mcore_adapter/adapters/__init__.py
+23846 mcore_adapter/src/mcore_adapter/adapters/lora_layer.py
+1886 mcore_adapter/src/mcore_adapter/adapters/utils.py
+11681 mcore_adapter/src/mcore_adapter/checkpointing.py
+284 mcore_adapter/src/mcore_adapter/constants.py
+3034 mcore_adapter/src/mcore_adapter/initialize.py
+515 mcore_adapter/src/mcore_adapter/models/__init__.py
+183 mcore_adapter/src/mcore_adapter/models/auto/__init__.py
+2222 mcore_adapter/src/mcore_adapter/models/auto/config_auto.py
+2240 mcore_adapter/src/mcore_adapter/models/auto/modeling_auto.py
+0 mcore_adapter/src/mcore_adapter/models/converter/__init__.py
+15876 mcore_adapter/src/mcore_adapter/models/converter/convert_utils.py
+41020 mcore_adapter/src/mcore_adapter/models/converter/dist_converter.py
+25238 mcore_adapter/src/mcore_adapter/models/converter/model_converter.py
+35395 mcore_adapter/src/mcore_adapter/models/converter/post_converter.py
+27038 mcore_adapter/src/mcore_adapter/models/converter/template.py
+14909 mcore_adapter/src/mcore_adapter/models/deepseek_v3/__init__.py
+239 mcore_adapter/src/mcore_adapter/models/deepseek_v3/modeling_deepseek_v3.py
+11768 mcore_adapter/src/mcore_adapter/models/glm4_moe/__init__.py
+7958 mcore_adapter/src/mcore_adapter/models/kimi_k25/__init__.py
+1429 mcore_adapter/src/mcore_adapter/models/kimi_k25/config_kimi_k25.py
+13914 mcore_adapter/src/mcore_adapter/models/kimi_k25/modeling_kimi_k25.py
+2628 mcore_adapter/src/mcore_adapter/models/llama/__init__.py
+505 mcore_adapter/src/mcore_adapter/models/llama/configuration_llama.py
+222 mcore_adapter/src/mcore_adapter/models/llama/modeling_llama.py
+2651 mcore_adapter/src/mcore_adapter/models/mistral/__init__.py
+3412 mcore_adapter/src/mcore_adapter/models/mixtral/__init__.py
+18888 mcore_adapter/src/mcore_adapter/models/model_config.py
+24308 mcore_adapter/src/mcore_adapter/models/model_factory.py
+8116 mcore_adapter/src/mcore_adapter/models/model_utils.py
+2770 mcore_adapter/src/mcore_adapter/models/qwen2/__init__.py
+3346 mcore_adapter/src/mcore_adapter/models/qwen2_5_vl/__init__.py
+1702 mcore_adapter/src/mcore_adapter/models/qwen2_5_vl/config_qwen2_5_vl.py
+19462 mcore_adapter/src/mcore_adapter/models/qwen2_5_vl/modeling_qwen2_5_vl.py
+3830 mcore_adapter/src/mcore_adapter/models/qwen2_moe/__init__.py
+3331 mcore_adapter/src/mcore_adapter/models/qwen2_vl/__init__.py
+1616 mcore_adapter/src/mcore_adapter/models/qwen2_vl/config_qwen2_vl.py
+18511 mcore_adapter/src/mcore_adapter/models/qwen2_vl/modeling_qwen2_vl.py
+3363 mcore_adapter/src/mcore_adapter/models/qwen3/__init__.py
+14249 mcore_adapter/src/mcore_adapter/models/qwen3_5/__init__.py
+2164 mcore_adapter/src/mcore_adapter/models/qwen3_5/config_qwen3_5.py
+14255 mcore_adapter/src/mcore_adapter/models/qwen3_5/modeling_qwen3_5.py
+10131 mcore_adapter/src/mcore_adapter/models/qwen3_5_moe/__init__.py
+3735 mcore_adapter/src/mcore_adapter/models/qwen3_moe/__init__.py
+9847 mcore_adapter/src/mcore_adapter/models/qwen3_next/__init__.py
+664 mcore_adapter/src/mcore_adapter/models/qwen3_next/config_qwen3_next.py
+1088 mcore_adapter/src/mcore_adapter/models/qwen3_next/modeling_qwen3_next.py
+6712 mcore_adapter/src/mcore_adapter/models/qwen3_omni/__init__.py
+2573 mcore_adapter/src/mcore_adapter/models/qwen3_omni/config_qwen3_omni.py
+13110 mcore_adapter/src/mcore_adapter/models/qwen3_omni/modeling_qwen3_omni.py
+3710 mcore_adapter/src/mcore_adapter/models/qwen3_vl/__init__.py
+1744 mcore_adapter/src/mcore_adapter/models/qwen3_vl/config_qwen3_vl.py
+21423 mcore_adapter/src/mcore_adapter/models/qwen3_vl/modeling_qwen3_vl.py
+13533 mcore_adapter/src/mcore_adapter/models/qwen3_vl/rope_utils.py
+16006 mcore_adapter/src/mcore_adapter/models/qwen3_vl/transformer_block.py
+7811 mcore_adapter/src/mcore_adapter/models/qwen3_vl_moe/__init__.py
+3137 mcore_adapter/src/mcore_adapter/models/seed_oss/__init__.py
+23246 mcore_adapter/src/mcore_adapter/models/sequence_packing_mixin.py
+5381 mcore_adapter/src/mcore_adapter/models/value_head.py
+349 mcore_adapter/src/mcore_adapter/parallel_functions/__init__.py
+1734 mcore_adapter/src/mcore_adapter/parallel_functions/context_parallel.py
+4707 mcore_adapter/src/mcore_adapter/parallel_functions/encoder_sequence_parallel.py
+24788 mcore_adapter/src/mcore_adapter/parallel_functions/fused_cross_entropy.py
+26313 mcore_adapter/src/mcore_adapter/parallel_functions/fused_logprobs.py
+10000 mcore_adapter/src/mcore_adapter/parallel_functions/vocab_parallel.py
+11098 mcore_adapter/src/mcore_adapter/patcher.py
+1644 mcore_adapter/src/mcore_adapter/platforms/__init__.py
+1621 mcore_adapter/src/mcore_adapter/platforms/cpu.py
+2526 mcore_adapter/src/mcore_adapter/platforms/cuda.py
+2839 mcore_adapter/src/mcore_adapter/platforms/npu.py
+6402 mcore_adapter/src/mcore_adapter/platforms/platform.py
+3824 mcore_adapter/src/mcore_adapter/platforms/rocm.py
+2861 mcore_adapter/src/mcore_adapter/platforms/unknown.py
+215 mcore_adapter/src/mcore_adapter/trainer/__init__.py
+864 mcore_adapter/src/mcore_adapter/trainer/dpo_config.py
+12662 mcore_adapter/src/mcore_adapter/trainer/dpo_trainer.py
+4098 mcore_adapter/src/mcore_adapter/trainer/reward_trainer.py
+55506 mcore_adapter/src/mcore_adapter/trainer/trainer.py
+7114 mcore_adapter/src/mcore_adapter/trainer/utils.py
+21057 mcore_adapter/src/mcore_adapter/training_args.py
+3478 mcore_adapter/src/mcore_adapter/utils.py
+2521 mcore_adapter/tools/convert.py
+359 pyproject.toml
+786 requirements_common.txt
+589 requirements_diffusion.txt
+548 requirements_em_local_debug.txt
+552 requirements_omni.txt
+250 requirements_torch2100_vllm.txt
+351 requirements_torch2100_vllm_ppu.txt
+216 requirements_torch280_sglang.txt
+226 requirements_torch280_vllm.txt
+3576 requirements_torch_2100_vllm_amd.txt
+125 requirements_vision.txt
+453 roll/__init__.py
+170 roll/configs/__init__.py
+52401 roll/configs/base_config.py
+5058 roll/configs/data_args.py
+4288 roll/configs/generating_args.py
+6328 roll/configs/model_args.py
+3893 roll/configs/training_args.py
+19226 roll/configs/worker_config.py
+0 roll/datasets/__init__.py
+4064 roll/datasets/chat_template.py
+44308 roll/datasets/collator.py
+6754 roll/datasets/dataset.py
+3133 roll/datasets/global_dataset.py
+1250 roll/datasets/loader.py
+3796 roll/datasets/sampler.py
+18226 roll/datasets/vlm_dataset_utils.py
+0 roll/distributed/__init__.py
+0 roll/distributed/executor/__init__.py
+12655 roll/distributed/executor/cluster.py
+1854 roll/distributed/executor/model_update_group.py
+9948 roll/distributed/executor/worker.py
+61 roll/distributed/scheduler/__init__.py
+13088 roll/distributed/scheduler/decorator.py
+4250 roll/distributed/scheduler/driver_utils.py
+52017 roll/distributed/scheduler/generate_scheduler.py
+4370 roll/distributed/scheduler/initialize.py
+9569 roll/distributed/scheduler/log_monitor.py
+53245 roll/distributed/scheduler/protocol.py
+33599 roll/distributed/scheduler/remote_protocol.py
+7077 roll/distributed/scheduler/resource_manager.py
+3447 roll/distributed/scheduler/reward_scheduler.py
+6758 roll/distributed/scheduler/rollout_mock_mixin.py
+33130 roll/distributed/scheduler/rollout_scheduler.py
+57167 roll/distributed/scheduler/router.py
+757 roll/distributed/scheduler/storage.py
+8032 roll/distributed/scheduler/transfer_backend.py
+16903 roll/distributed/scheduler/user_defined_rollout_loop.py
+0 roll/distributed/store/__init__.py
+8373 roll/distributed/store/base.py
+1507 roll/distributed/store/factory.py
+3078 roll/distributed/store/host_mem_pool.py
+0 roll/distributed/store/local/__init__.py
+2780 roll/distributed/store/local/backend.py
+6256 roll/distributed/store/local/backend_with_dedup.py
+0 roll/distributed/strategy/__init__.py
+2783 roll/distributed/strategy/factory.py
+30147 roll/distributed/strategy/fsdp2_diffusion_strategy.py
+95233 roll/distributed/strategy/fsdp2_strategy.py
+8967 roll/distributed/strategy/hf_strategy.py
+95700 roll/distributed/strategy/megatron_strategy.py
+4027 roll/distributed/strategy/mock_strategy.py
+27874 roll/distributed/strategy/sglang_strategy.py
+20195 roll/distributed/strategy/strategy.py
+31477 roll/distributed/strategy/veomni_strategy.py
+21582 roll/distributed/strategy/vllm_omni_strategy.py
+32516 roll/distributed/strategy/vllm_strategy.py
+1757 roll/distributed/strategy/vllm_topology.py
+0 roll/models/__init__.py
+1660 roll/models/func_providers.py
+43098 roll/models/model_providers.py
+4943 roll/models/trl_patches.py
+0 roll/pipeline/__init__.py
+0 roll/pipeline/agentic/__init__.py
+123 roll/pipeline/agentic/agent_runner/__init__.py
+4356 roll/pipeline/agentic/agent_runner/base.py
+8100 roll/pipeline/agentic/agent_runner/gem_runner.py
+311 roll/pipeline/agentic/agent_runner/rock/__init__.py
+13362 roll/pipeline/agentic/agent_runner/rock/pull_runner.py
+3601 roll/pipeline/agentic/agent_runner/rock/push_runner.py
+18988 roll/pipeline/agentic/agent_runner/rock/rock_agent_runner.py
+211 roll/pipeline/agentic/agent_runner/rock/sandbox_tool_runner.py
+31100 roll/pipeline/agentic/agentic_actor_pg_worker.py
+8077 roll/pipeline/agentic/agentic_actor_worker.py
+21313 roll/pipeline/agentic/agentic_config.py
+61914 roll/pipeline/agentic/agentic_pipeline.py
+6818 roll/pipeline/agentic/agentic_rollout_pipeline.py
+2106 roll/pipeline/agentic/env/__init__.py
+95 roll/pipeline/agentic/env/atropos/__init__.py
+7225 roll/pipeline/agentic/env/atropos/atropos_env.py
+6978 roll/pipeline/agentic/env/atropos/executor.py
+2891 roll/pipeline/agentic/env/atropos/manager.py
+3842 roll/pipeline/agentic/env/atropos/verify_atropos.py
+46 roll/pipeline/agentic/env/cli_env/__init__.py
+12721 roll/pipeline/agentic/env/cli_env/env.py
+6794 roll/pipeline/agentic/env/cli_env/simple_task_checker.py
+2983 roll/pipeline/agentic/env/cli_env/test_cli.py
+2929 roll/pipeline/agentic/env/cli_env/test_no_iflow.py
+3453 roll/pipeline/agentic/env/cli_env/utils.py
+5886 roll/pipeline/agentic/env/cli_env/xrl_wrapper.py
+119 roll/pipeline/agentic/env/deepeyes/__init__.py
+16963 roll/pipeline/agentic/env/deepeyes/env.py
+19985 roll/pipeline/agentic/env/deepeyes/utils.py
+1059 roll/pipeline/agentic/env/frozen_lake/__init__.py
+8022 roll/pipeline/agentic/env/frozen_lake/env.py
+1695 roll/pipeline/agentic/env/frozen_lake/utils.py
+0 roll/pipeline/agentic/env/gem/__init__.py
+2097 roll/pipeline/agentic/env/gem/code_env.py
+3784 roll/pipeline/agentic/env/gem/math_env.py
+2652 roll/pipeline/agentic/env/gem/qa_env.py
+50 roll/pipeline/agentic/env/geo3k/__init__.py
+14524 roll/pipeline/agentic/env/geo3k/env.py
+14439 roll/pipeline/agentic/env/geo3k/math_utils.py
+120 roll/pipeline/agentic/env/mcp/__init__.py
+3633 roll/pipeline/agentic/env/mcp/mcp_client.py
+13299 roll/pipeline/agentic/env/mcp/sokoban_mcp_env.py
+71 roll/pipeline/agentic/env/openreward/__init__.py
+16168 roll/pipeline/agentic/env/openreward/openreward_env.py
+4593 roll/pipeline/agentic/env/openreward/tool_utils.py
+1603 roll/pipeline/agentic/env/parse_action_utils.py
+0 roll/pipeline/agentic/env/rock/__init__.py
+5276 roll/pipeline/agentic/env/rock/agent_manager.py
+1091 roll/pipeline/agentic/env/rock/harbor_service_config.yaml
+76850 roll/pipeline/agentic/env/rock/sanbox_manager.py
+14737 roll/pipeline/agentic/env/rock/sandbox_manager_v2.py
+83 roll/pipeline/agentic/env/sandbox/__init__.py
+25486 roll/pipeline/agentic/env/sandbox/rock_tb_native_env.py
+14236 roll/pipeline/agentic/env/sandbox/sokoban_sandbox_env.py
+117 roll/pipeline/agentic/env/sokoban/__init__.py
+7776 roll/pipeline/agentic/env/sokoban/env.py
+9863 roll/pipeline/agentic/env/sokoban/native_env.py
+18397 roll/pipeline/agentic/env/sokoban/tool_call_env.py
+19931 roll/pipeline/agentic/env/sokoban/utils.py
+0 roll/pipeline/agentic/env/webshop/__init__.py
+7634 roll/pipeline/agentic/env/webshop/env.py
+0 roll/pipeline/agentic/env_manager/__init__.py
+26489 roll/pipeline/agentic/env_manager/agent_native_env_manager.py
+1874 roll/pipeline/agentic/env_manager/base_env_manager.py
+18700 roll/pipeline/agentic/env_manager/message_tracker.py
+25643 roll/pipeline/agentic/env_manager/proxy_env_manager.py
+2631 roll/pipeline/agentic/env_manager/step_concat_env_manager.py
+8380 roll/pipeline/agentic/env_manager/step_env_manager.py
+0 roll/pipeline/agentic/env_manager/tir_env_manager.py
+15611 roll/pipeline/agentic/env_manager/token_mask_utils.py
+20050 roll/pipeline/agentic/env_manager/traj_env_manager.py
+13058 roll/pipeline/agentic/env_manager/traj_env_manager_geo3k.py
+26302 roll/pipeline/agentic/env_manager/vl_traj_env_manager.py
+8520 roll/pipeline/agentic/environment_worker.py
+1003 roll/pipeline/agentic/llm_proxy/__init__.py
+2043 roll/pipeline/agentic/llm_proxy/base_llm_proxy.py
+8354 roll/pipeline/agentic/llm_proxy/openai_proxy.py
+2824 roll/pipeline/agentic/llm_proxy/policy_proxy.py
+5882 roll/pipeline/agentic/llm_proxy/proxy_utils.py
+740 roll/pipeline/agentic/llm_proxy/random_proxy.py
+9405 roll/pipeline/agentic/proxy/proxy_server.py
+331 roll/pipeline/agentic/proxy/router/__init__.py
+45106 roll/pipeline/agentic/proxy/router/alb_proxy_router.py
+3565 roll/pipeline/agentic/proxy/router/base.py
+4522 roll/pipeline/agentic/proxy/router/cleanup_alb_resources_batch.py
+16114 roll/pipeline/agentic/proxy/router/ingress_proxy_router.py
+353 roll/pipeline/agentic/tools/__init__.py
+7733 roll/pipeline/agentic/tools/action_parser.py
+17876 roll/pipeline/agentic/tools/mcp_tool.py
+4046 roll/pipeline/agentic/tools/python_code_tool.py
+1878 roll/pipeline/agentic/tools/registration.py
+2087 roll/pipeline/agentic/tools/tool_env_wrapper.py
+24669 roll/pipeline/agentic/utils.py
+12286 roll/pipeline/base_pipeline.py
+36786 roll/pipeline/base_worker.py
+58 roll/pipeline/diffusion/__init__.py
+625 roll/pipeline/diffusion/actor_diffusion_worker.py
+6186 roll/pipeline/diffusion/actor_grpo_worker.py
+18034 roll/pipeline/diffusion/actor_nft_worker.py
+13262 roll/pipeline/diffusion/diffusion_config.py
+21239 roll/pipeline/diffusion/diffusion_pipeline.py
+14698 roll/pipeline/diffusion/diffusion_rollout_pipeline.py
+72 roll/pipeline/diffusion/dmd/__init__.py
+21133 roll/pipeline/diffusion/dmd/dmd_algorithm.py
+12110 roll/pipeline/diffusion/dmd/dmd_config.py
+34182 roll/pipeline/diffusion/dmd/dmd_pipeline.py
+70267 roll/pipeline/diffusion/dmd/dmd_worker.py
+633 roll/pipeline/diffusion/models/__init__.py
+7898 roll/pipeline/diffusion/models/base.py
+572 roll/pipeline/diffusion/models/qwen_image/__init__.py
+27336 roll/pipeline/diffusion/models/qwen_image/qwen_image_adapter.py
+3983 roll/pipeline/diffusion/models/qwen_image/qwen_image_transformer.py
+19092 roll/pipeline/diffusion/models/qwen_image/vllm_omni_qwen_image_adapter.py
+1174 roll/pipeline/diffusion/models/registry.py
+10219 roll/pipeline/diffusion/models/scheduling_flow_match_sde_discrete.py
+151 roll/pipeline/diffusion/models/wan/__init__.py
+8660 roll/pipeline/diffusion/models/wan/wan_adapter.py
+33568 roll/pipeline/diffusion/models/wan/wan_self_forcing.py
+63 roll/pipeline/diffusion/ode_distillation/__init__.py
+3613 roll/pipeline/diffusion/ode_distillation/ode_distillation_config.py
+20200 roll/pipeline/diffusion/ode_distillation/ode_distillation_pipeline.py
+27773 roll/pipeline/diffusion/ode_distillation/ode_distillation_worker.py
+219 roll/pipeline/diffusion/rewards/__init__.py
+13244 roll/pipeline/diffusion/rewards/dump_mixin.py
+6069 roll/pipeline/diffusion/rewards/geneval_reward_worker.py
+15952 roll/pipeline/diffusion/rewards/geneval_scorer.py
+3192 roll/pipeline/diffusion/rewards/image_reward_worker.py
+641 roll/pipeline/diffusion/rewards/object_names.txt
+7476 roll/pipeline/diffusion/rewards/qwen_vl_judge_reward_worker.py
+7542 roll/pipeline/diffusion/rollout_loop.py
+9940 roll/pipeline/diffusion/schema.py
+9626 roll/pipeline/diffusion/tensor_transfer.py
+17342 roll/pipeline/diffusion/utils.py
+0 roll/pipeline/distill/__init__.py
+4401 roll/pipeline/distill/distill_config.py
+15563 roll/pipeline/distill/distill_pipeline.py
+14045 roll/pipeline/distill/distill_vlm_pipeline.py
+28289 roll/pipeline/distill/distill_worker.py
+21962 roll/pipeline/distill/logits_transfer_group.py
+5512 roll/pipeline/distill/various_divergence.py
+0 roll/pipeline/dpo/__init__.py
+6449 roll/pipeline/dpo/actor_worker.py
+3447 roll/pipeline/dpo/dpo_config.py
+14805 roll/pipeline/dpo/dpo_pipeline.py
+0 roll/pipeline/rlvr/__init__.py
+29138 roll/pipeline/rlvr/actor_pg_worker.py
+11726 roll/pipeline/rlvr/actor_worker.py
+799 roll/pipeline/rlvr/rewards/__init__.py
+35244 roll/pipeline/rlvr/rewards/code_sandbox_reward_worker.py
+9887 roll/pipeline/rlvr/rewards/crossthinkqa_rule_reward_worker.py
+73985 roll/pipeline/rlvr/rewards/detection_reward_worker.py
+6700 roll/pipeline/rlvr/rewards/general_val_rule_reward_worker.py
+4456 roll/pipeline/rlvr/rewards/geo3k_reward_worker.py
+7948 roll/pipeline/rlvr/rewards/gsm8k_math_reward_worker.py
+25930 roll/pipeline/rlvr/rewards/ifeval_rule_reward_worker.py
+11476 roll/pipeline/rlvr/rewards/llm_judge_reward_worker.py
+14208 roll/pipeline/rlvr/rewards/math_rule_reward_worker.py
+5862 roll/pipeline/rlvr/rewards/multiple_choice_boxed_rule_reward_worker.py
+21049 roll/pipeline/rlvr/rewards/remote_reward_system_worker.py
+7421 roll/pipeline/rlvr/rewards/video_r1_reward_worker.py
+12372 roll/pipeline/rlvr/rlvr_config.py
+53013 roll/pipeline/rlvr/rlvr_pipeline.py
+7807 roll/pipeline/rlvr/rlvr_rollout_pipeline.py
+43118 roll/pipeline/rlvr/rlvr_vlm_pipeline.py
+22316 roll/pipeline/rlvr/rlvr_vlm_rollout_pipeline.py
+8401 roll/pipeline/rlvr/utils.py
+1886 roll/pipeline/sft/sft_config.py
+11998 roll/pipeline/sft/sft_pipeline.py
+3222 roll/pipeline/sft/sft_worker.py
+2359 roll/platforms/__init__.py
+1783 roll/platforms/cpu.py
+3002 roll/platforms/cuda.py
+4099 roll/platforms/npu.py
+7524 roll/platforms/platform.py
+4265 roll/platforms/rocm.py
+3087 roll/platforms/unknown.py
+0 roll/third_party/__init__.py
+0 roll/third_party/fsdp2/__init__.py
+5796 roll/third_party/fsdp2/checkpoint.py
+21714 roll/third_party/fsdp2/model_update.py
+3898 roll/third_party/fsdp2/qwen3_moe_patch.py
+8823 roll/third_party/fsdp2/tiled_mlp.py
+0 roll/third_party/megatron/__init__.py
+6140 roll/third_party/megatron/compile_warmup.py
+36600 roll/third_party/megatron/fused_entropy.py
+22927 roll/third_party/megatron/model_update.py
+12355 roll/third_party/megatron/mtp_patcher.py
+35772 roll/third_party/megatron/offload_states_patch.py
+5937 roll/third_party/megatron/optimizer.py
+19739 roll/third_party/megatron/router_replay_utils.py
+5353 roll/third_party/megatron/tensor_parallel.py
+8116 roll/third_party/megatron/util.py
+525 roll/third_party/sglang/__init__.py
+13210 roll/third_party/sglang/fp8.py
+21 roll/third_party/sglang/v0410post2_patch/__init__.py
+1510 roll/third_party/sglang/v0410post2_patch/engine.py
+21 roll/third_party/sglang/v052_patch/__init__.py
+2669 roll/third_party/sglang/v052_patch/engine.py
+21 roll/third_party/sglang/v054_patch/__init__.py
+3017 roll/third_party/sglang/v054_patch/engine.py
+9779 roll/third_party/vllm/__init__.py
+1342 roll/third_party/vllm/async_llm.py
+1307 roll/third_party/vllm/async_llm_engine.py
+13045 roll/third_party/vllm/fp8.py
+12635 roll/third_party/vllm/gdn_patcher.py
+6147 roll/third_party/vllm/patch_transformers.py
+4030 roll/third_party/vllm/sp_moe_patcher.py
+0 roll/third_party/vllm/vllm_0_11_0/__init__.py
+11964 roll/third_party/vllm/vllm_0_11_0/ray_distributed_executor.py
+0 roll/third_party/vllm/vllm_0_11_0/v1/__init__.py
+471 roll/third_party/vllm/vllm_0_11_0/v1/ray_distributed_executor.py
+0 roll/third_party/vllm/vllm_0_12_0/__init__.py
+999 roll/third_party/vllm/vllm_0_17_0/__init__.py
+5435 roll/third_party/vllm/vllm_utils.py
+10103 roll/third_party/vllm/worker.py
+5402 roll/third_party/vllm_omni/__init__.py
+16816 roll/third_party/vllm_omni/async_omni.py
+4669 roll/third_party/vllm_omni/readme.md
+25649 roll/third_party/vllm_omni/worker.py
+0 roll/utils/__init__.py
+1475 roll/utils/asyncio_decorator.py
+5320 roll/utils/checkpoint_manager.py
+0 roll/utils/collective/__init__.py
+3809 roll/utils/collective/collective.py
+2746 roll/utils/collective/pg_utils.py
+3170 roll/utils/config_utils.py
+1090 roll/utils/constants.py
+13086 roll/utils/context_managers.py
+279 roll/utils/context_parallel/__init__.py
+6867 roll/utils/context_parallel/all_to_all.py
+3377 roll/utils/context_parallel/autograd_gather.py
+1894 roll/utils/context_parallel/globals.py
+16802 roll/utils/context_parallel/hf_flash_attention_patch.py
+1928 roll/utils/context_parallel/monkey_patch.py
+5443 roll/utils/context_parallel/rmpad_ulysses.py
+13685 roll/utils/context_parallel/ulysses_attention.py
+6361 roll/utils/context_parallel/vlm_cp_patch.py
+1300 roll/utils/cuda_ipc_utils.py
+10845 roll/utils/dynamic_batching.py
+4733 roll/utils/env_action_limiter.py
+2319 roll/utils/fp8.py
+27597 roll/utils/fsdp_utils.py
+95175 roll/utils/functionals.py
+8742 roll/utils/hash_utils.py
+955 roll/utils/import_utils.py
+1105 roll/utils/kl_controller.py
+0 roll/utils/local_code/__init__.py
+10776 roll/utils/local_code/evaluator.py
+6246 roll/utils/local_code/execute_utils.py
+1079 roll/utils/local_code/extract_utils.py
+1616 roll/utils/local_code/pass_k_utils.py
+26190 roll/utils/local_code/testing_util.py
+3563 roll/utils/logging.py
+0 roll/utils/metrics/__init__.py
+21051 roll/utils/metrics/metrics_manager.py
+11625 roll/utils/nccl_suspend.py
+293 roll/utils/network_utils.py
+3319 roll/utils/numa.py
+5049 roll/utils/offload_states.py
+7239 roll/utils/otel_receiver.py
+519 roll/utils/packages.py
+3273 roll/utils/prompt.py
+21814 roll/utils/qwen_vl_utils.py
+366 roll/utils/random_utils.py
+236 roll/utils/ray_utils.py
+12426 roll/utils/send_recv_utils.py
+15838 roll/utils/sequence_packing.py
+3099 roll/utils/str_utils.py
+11143 roll/utils/taskgroups.py
+10956 roll/utils/telemetry.py
+8923 roll/utils/tracking.py
+11575 roll/utils/train_infer_corrections.py
+1663 roll/utils/upload_utils.py
+2768 roll/utils/worker_state.py
+1874 scripts/install_docker_nvidia_container_toolkit.sh
+545 scripts/kill_gpu.sh
+265 setup.py
+0 tests/__init__.py
+0 tests/agentic/__init__.py
+0 tests/agentic/env/__init__.py
+708 tests/agentic/env/test_frozen_lake.py
+4178 tests/agentic/env/test_mcp_client.py
+7138 tests/agentic/env/test_sokoban_mcp.py
+3150 tests/agentic/env/test_sokoban_sandbox.py
+0 tests/agentic/env_manager/__init__.py
+543 tests/agentic/env_manager/config_load_utils.py
+1775 tests/agentic/env_manager/step_env_manager_debug.yaml
+7161 tests/agentic/env_manager/test_traj_env_manager.py
+8809 tests/agentic/env_manager/test_traj_env_manager_debug.py
+8997 tests/agentic/env_manager/traj_env_manager_debug.yaml
+2053 tests/agentic/env_manager/vl_traj_env_manager_debug.yaml
+5364 tests/agentic/rollout/test_rollout_scheduler.py
+6489 tests/agentic/test_segment_masked_mean.py
+17388 tests/agentic/tools/test_mcp_tools.py
+4113 tests/conftest.py
+0 tests/datasets/__init__.py
+2091 tests/datasets/global_dataset_test.py
+3422 tests/datasets/test_collator.py
+3508 tests/datasets/test_sampler.py
+909 tests/diffusion/flow_grpo/run_compute_ocr_score_demo.py
+2164 tests/diffusion/flow_grpo/test_flowgrpo_advantage_parity.py
+13779 tests/diffusion/flow_grpo/test_flowgrpo_train_pipeline.py
+16382 tests/diffusion/flow_grpo/test_lora_sleep_wake.py
+7915 tests/diffusion/flow_grpo/test_qwen_image_rollout_only_pipeline.py
+12914 tests/diffusion/flow_grpo/test_qwen_vl_judge_reward_unit.py
+19027 tests/diffusion/flow_grpo/test_vllm_omni.py
+15356 tests/diffusion/flow_grpo/test_vllm_omni_async_smoke.py
+43396 tests/diffusion/flow_grpo/test_vllm_omni_scheduler_e2e.py
+6872 tests/diffusion/test_diffusion_pipeline_refactor.py
+11436 tests/diffusion/test_reward_dump_mixin.py
+0 tests/distributed/__init__.py
+0 tests/distributed/executor/__init__.py
+2132 tests/distributed/executor/test_async_cluster.py
+3183 tests/distributed/executor/test_cluster.py
+795 tests/distributed/executor/test_ray_debugger.py
+2535 tests/distributed/executor/test_ray_thread_actor_cuda_mem_leak.py
+0 tests/distributed/scheduler/__init__.py
+120 tests/distributed/scheduler/start_ray_cluster.py
+2959 tests/distributed/scheduler/test_decorator.py
+20389 tests/distributed/scheduler/test_generate_scheduler.py
+1264 tests/distributed/scheduler/test_initialize.py
+2834 tests/distributed/scheduler/test_multi_modal_data_opt_level_0.py
+8216 tests/distributed/scheduler/test_protocol.py
+6357 tests/distributed/scheduler/test_protocol_padding.py
+2750 tests/distributed/scheduler/test_resource_manager.py
+10514 tests/distributed/scheduler/test_rollout_scheduler.py
+0 tests/distributed/store/__init__.py
+7756 tests/distributed/store/test_local_backend_dtensor.py
+0 tests/distributed/strategy/__init__.py
+1189 tests/distributed/strategy/checkpoint/fsdp_config.yaml
+1248 tests/distributed/strategy/checkpoint/fsdp_lora_config.yaml
+1289 tests/distributed/strategy/checkpoint/megatron_config.yaml
+11210 tests/distributed/strategy/checkpoint/test_fsdp2_critic_value_head_ckpt.py
+1993 tests/distributed/strategy/checkpoint/test_fsdp_strategy.py
+1755 tests/distributed/strategy/checkpoint/test_megatron_stategy_ckpt.py
+5640 tests/distributed/strategy/context_parallel/test_fsdp2_cp_grad_equivalence.py
+6156 tests/distributed/strategy/context_parallel/test_fsdp2_cp_qwen3_hf_equivalence.py
+22158 tests/distributed/strategy/context_parallel/test_fsdp2_cp_qwen3_hf_rmpad_equivalence.py
+3628 tests/distributed/strategy/context_parallel/test_fsdp2_cp_ulysses_equivalence.py
+19052 tests/distributed/strategy/context_parallel/test_fsdp2_cp_vlm_rmpad_equivalence.py
+0 tests/distributed/strategy/generate/__init__.py
+1384 tests/distributed/strategy/generate/generate_baseline_config.yaml
+10763 tests/distributed/strategy/generate/generate_pipeline.py
+1024 tests/distributed/strategy/generate/hf_generate_baseline.py
+1455 tests/distributed/strategy/generate/sglang_generate_baseline.py
+1744 tests/distributed/strategy/generate/sglang_generate_compare.py
+3794 tests/distributed/strategy/generate/vllm_generate_baseline.py
+1468 tests/distributed/strategy/generate/vllm_generate_compare.py
+873 tests/distributed/strategy/grad_norm/run_fsdp2_distributed_test.sh
+8609 tests/distributed/strategy/grad_norm/test_fsdp2_grad_norm.py
+10422 tests/distributed/strategy/grad_norm/test_grad_accumulation_scaling.py
+7956 tests/distributed/strategy/grad_norm/test_grad_norm_unit.py
+0 tests/distributed/strategy/log_probs/__init__.py
+26133 tests/distributed/strategy/log_probs/analyze_layer_divergence.py
+32037 tests/distributed/strategy/log_probs/apply_model_patch.py
+6541 tests/distributed/strategy/log_probs/layer_states_capture.py
+710 tests/distributed/strategy/log_probs/log_probs_config.yaml
+2534 tests/distributed/strategy/log_probs/log_probs_fsdp_config.yaml
+2542 tests/distributed/strategy/log_probs/log_probs_fsdp_cp_config.yaml
+2569 tests/distributed/strategy/log_probs/log_probs_fsdp_cp_rmpad_config.yaml
+2645 tests/distributed/strategy/log_probs/log_probs_fsdp_lora_config.yaml
+2659 tests/distributed/strategy/log_probs/log_probs_fsdp_vlm_cp2_config.yaml
+1238 tests/distributed/strategy/log_probs/log_probs_megatron_config.yaml
+3226 tests/distributed/strategy/log_probs/log_probs_megatron_remove_padding_config.yaml
+16628 tests/distributed/strategy/log_probs/test_fsdp_log_probs.py
+11487 tests/distributed/strategy/log_probs/test_fsdp_vlm_layer_states.py
+8350 tests/distributed/strategy/log_probs/test_fsdp_vlm_log_probs.py
+12338 tests/distributed/strategy/log_probs/test_fsdp_vlm_log_probs_perf.py
+4428 tests/distributed/strategy/log_probs/test_hf_strategy.py
+6528 tests/distributed/strategy/log_probs/test_megatron_remove_padding.py
+6451 tests/distributed/strategy/log_probs/test_megatron_strategy.py
+577 tests/distributed/strategy/make_baseline_config.py
+0 tests/distributed/strategy/model_update/__init__.py
+1469 tests/distributed/strategy/model_update/model_update_baseline_config.yaml
+3092 tests/distributed/strategy/model_update/model_update_debug.py
+1398 tests/distributed/strategy/model_update/model_update_fsdp.yaml
+3124 tests/distributed/strategy/model_update/model_update_multi_group_debug.py
+4173 tests/distributed/strategy/model_update/model_update_pipeline.py
+5172 tests/distributed/strategy/model_update/model_update_pipeline_multi_group.py
+19811 tests/distributed/strategy/standalone/fsdp2_standalone_strategy.py
+3951 tests/distributed/strategy/standalone/run_fsdp2_standalone.py
+35244 tests/distributed/strategy/test_fsdp_strategy_collection.py
+0 tests/distributed/strategy/test_offload_onload_perf.py
+9833 tests/distributed/strategy/test_veomni_strategy.py
+14669 tests/distributed/strategy/test_vllm_strategy_beam_search.py
+3672 tests/distributed/strategy/test_vllm_topology.py
+2195 tests/math/test_math_dataset.py
+0 tests/models/__init__.py
+0 tests/models/cuda_mem/__init__.py
+1452 tests/models/cuda_mem/test_large_gemm.py
+5289 tests/models/cuda_mem/test_mca_model_forward.py
+1099 tests/models/cuda_mem/test_model_forward.py
+1372 tests/models/cuda_mem/test_ray_model_forward.py
+512 tests/models/cuda_mem/utils.py
+2050 tests/models/load_utils.py
+4539 tests/models/test_hf_multi_gpus.py
+2705 tests/models/test_hf_num_logits_to_keep.py
+2333 tests/models/test_load_generate.py
+2265 tests/models/test_reward_model.py
+3011 tests/pipeline/Distill/test_distill_on_prompt.py
+0 tests/pipeline/__init__.py
+5348 tests/pipeline/agentic_pipeline_config.yaml
+4822 tests/pipeline/rlvr_megatron_config.yaml
+2273 tests/pipeline/test_agentic_pipeline.py
+22629 tests/pipeline/test_dmd_pipeline.py
+3989 tests/pipeline/test_gsm8k_math_reward_worker.py
+30798 tests/pipeline/test_ode_distillation.py
+1452 tests/pipeline/test_rlvr_pipeline.py
+9 tests/pytest.ini
+3980 tests/test_ref_worker_type_consistency.py
+0 tests/third_party/__init__.py
+0 tests/third_party/deepspeed/__init__.py
+20130 tests/third_party/deepspeed/common.py
+11338 tests/third_party/deepspeed/simple_model.py
+25073 tests/third_party/deepspeed/test_offload_states.py
+0 tests/third_party/megatron/__init__.py
+40595 tests/third_party/megatron/test_offload_states.py
+457 tests/third_party/sglang/conftest.py
+6064 tests/third_party/sglang/test_abort.py
+9310 tests/third_party/sglang/test_abort_grpc.py
+8325 tests/third_party/sglang/test_abort_http.py
+2187 tests/third_party/sglang/test_fp8.py
+2581 tests/third_party/sglang/test_npu_import.py
+0 tests/third_party/vllm/__init__.py
+534 tests/third_party/vllm/conftest.py
+6058 tests/third_party/vllm/test_abort.py
+3174 tests/third_party/vllm/test_add_requests.py
+3312 tests/third_party/vllm/test_collective_rpc.py
+3969 tests/third_party/vllm/test_fp8.py
+5721 tests/third_party/vllm/test_fp8_perf.py
+5127 tests/third_party/vllm/test_model_update.py
+6866 tests/third_party/vllm/test_npu_import.py
+2753 tests/third_party/vllm/test_sleep_level.py
+6482 tests/third_party/vllm/test_vllm_local.py
+2945 tests/third_party/vllm/test_vllm_local_actor.py
+2826 tests/third_party/vllm/test_vllm_local_async.py
+2652 tests/third_party/vllm/test_vllm_mem_oom.py
+3546 tests/third_party/vllm/utils.py
+5611 tests/third_party/vllm/vllm_generate_test.py
+0 tests/utils/__init__.py
+701 tests/utils/test_action_parser.py
+18069 tests/utils/test_chunked_logprobs_entropy.py
+1629 tests/utils/test_compute_advantage.py
+1769 tests/utils/test_cp_rmpad_ulysses_utils.py
+2790 tests/utils/test_dynamic_batching.py
+2249 tests/utils/test_functionals.py
+10915 tests/utils/test_nccl_suspend.py
+8504 tests/utils/test_sequence_packing.py
+3796 tests/utils/test_taskgroups.py

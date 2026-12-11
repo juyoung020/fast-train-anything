@@ -1,0 +1,78 @@
+repo: mosaicml/streaming
+url: https://github.com/mosaicml/streaming
+commit: 1381ca1213fc95b6573efb44e5ec9f85c765ce1c
+analyzed: 2026-12-12
+domains: [data-loading, distributed-training]
+relevance: partial
+summary: 클라우드 저장소에서 샤드를 내려받으며 학습하는 StreamingDataset(MDS 형식). 표본 순서를 "정준 노드 수" 기준으로 결정론적으로 만들어 노드 수가 바뀌어도 같은 전역 순서와 중간 재개(sample_in_epoch)를 보장하고, 샤드 블록 단위 셔플(py1e/py1br/py1s)로 다운로드 균형과 캐시 상한을 맞추며, 같은 노드 랭크들은 공유 메모리로 상태·캐시를 나눠 쓴다.
+speed_claims: []
+techniques:
+  - id: elastic-deterministic-shuffle
+    new: true
+    name: 정준 노드(canonical nodes) 기준 결정론적 전역 순서 — 실제 노드·GPU 수가 바뀌어도 같은 표본 순서·재개
+    category: data-pipeline
+    bottlenecks: [correctness-risk, dataloader-stall]
+    evidence:
+      - path: streaming/base/shuffle/py1e.py
+        symbol: get_shuffle_py1e
+      - path: streaming/base/partition/orig.py
+        symbol: get_partitions_orig
+    excerpt: |
+      run_rng = np.random.default_rng(seed)          # 실행 전체 고정 샤드 순서
+      run_rng.shuffle(spans)
+      spans, super_spans = divide_spans(spans, num_samples, num_canonical_nodes)
+      epoch_rng = np.random.default_rng(seed + epoch)  # 에폭마다 노드 안 순서만 바뀜
+    effect: null
+    pitfalls:
+      - 정준 노드 수와 물리 노드 수는 한쪽이 다른 쪽으로 나누어떨어져야 함
+      - 정준 노드 수를 예상 물리 노드보다 크게 잡으라는 문서 권고(노드 경계 넘는 샤드 감소)
+    training_use: 선점형(스팟) GPU 에서 중단·재개해도 같은 데이터 순서를 이어 가 학습 곡선 재현성 유지
+  - id: block-shuffle-cache-limit
+    new: true
+    name: 샤드 표본을 block_size 범위 안에서만 흩뜨리는 블록 셔플로 동시에 필요한 샤드 수(캐시 하한)를 제한
+    category: data-pipeline
+    bottlenecks: [memory-capacity, network-bandwidth, dataloader-stall]
+    evidence:
+      - path: streaming/base/shuffle/py1e.py
+        symbol: block_size (1 << 18) 가우스 이동
+      - path: streaming/base/dataset.py
+        symbol: cache_limit 검사(최대 샤드의 4배 이상)
+    effect: null
+    pitfalls:
+      - cache_limit 이 최대 샤드 크기의 4배 미만이면 ValueError — 낮으면 다운로드·삭제 반복(thrashing)
+    training_use: 디스크가 작은 노드에서 큰 데이터셋을 쓸 때 셔플 범위로 캐시 크기를 조절한다
+  - id: async-prefetch-overlap
+    new: false
+    name: 워커마다 predownload(기본 8 x 배치) 표본만큼 샤드를 미리 내려받는 다운로드 스레드
+    category: async-pipelining
+    bottlenecks: [dataloader-stall, network-bandwidth]
+    evidence:
+      - path: streaming/base/dataset.py
+        symbol: predownload / ThreadPoolExecutor
+    effect: null
+    pitfalls:
+      - predownload < batch_size 면 경고
+    training_use: 원격 데이터 학습에서 다운로드를 스텝과 겹친다
+  - id: shm-cross-rank-state
+    new: true
+    name: 같은 노드 랭크·워커들이 공유 메모리 배열·스칼라·장벽으로 에폭·샤드 상태와 로컬 캐시를 공유(중복 다운로드 제거)
+    category: thread-sync-reduction
+    bottlenecks: [network-bandwidth, lock-contention]
+    evidence:
+      - path: streaming/base/shared/memory.py
+        symbol: SharedMemory
+      - path: streaming/base/dataset.py
+        symbol: SharedArray / SharedBarrier / SharedScalar (_next_epoch, cache filelock)
+    effect: null
+    pitfalls:
+      - 다운로드·삭제는 파일 락으로 보호 — 락 구간을 짧게 유지해야 함
+    training_use: 한 노드 여러 GPU 프로세스가 같은 데이터를 쓰면 공유 메모리 캐시 하나로 다운로드·디코딩을 한 번만
+verification:
+  - kind: unit
+    path: tests
+    desc: 셔플·분할 알고리즘 단위 시험(추정)
+benchmark_method: []
+anti_patterns:
+  - desc: cache_limit 을 최대 샤드 4배 미만으로 — 다운로드/삭제 반복
+    evidence: streaming/base/dataset.py
+notes: []

@@ -1,0 +1,125 @@
+repo: google-deepmind/mujoco
+url: https://github.com/google-deepmind/mujoco
+commit: c06da65a374a8cc6b849f06b3fca685d23d50ee2
+analyzed: 2026-12-12
+domains: [physics-engine, robotics, gpu-simulation, cpu-simd]
+relevance: core
+summary: 범용 접촉 물리엔진 MuJoCo(CPU, float64)와 JAX 포트 MJX. CPU 엔진은 락 없는 스핀·원자 신호 스레드풀(캐시 줄 정렬 작업 슬롯 + 링 스틸링)로 섬 단위 병렬을 돌리고, MJX 는 바디를 관절 유형·트리 순서로 묶어 그룹별 vmap 하고 충돌을 (geom 유형 쌍) 함수별로 묶어 고정 개수 접촉을 낸다.
+speed_claims:
+  - quote: "The values for a single humanoid (leftmost datapoints) for the four timed architectures are **650K**, **1.8M**, **950K** and **2.7M** steps per second, respectively."
+    source: doc/mjx.rst
+    hardware: A100
+    precision: fp32
+    scale: "batch 8192"
+    step_definition: "humanoid 1개 물리 스텝"
+    value: 950000
+    unit: steps/s
+    normalized: null
+    caveats:
+      - 세 번째 값(950K)이 A100 MJX-JAX
+      - 단일 장면은 MJX 가 CPU MuJoCo 보다 10배 느림(문서 명시)
+  - quote: "The values for a single humanoid (leftmost datapoints) for the four timed architectures are **650K**, **1.8M**, **950K** and **2.7M** steps per second, respectively."
+    source: doc/mjx.rst
+    hardware: AMD Threadripper 3995WX 64코어
+    precision: fp64
+    scale: "스레드 2×코어"
+    step_definition: "humanoid 1개 물리 스텝"
+    value: 1800000
+    unit: steps/s
+    normalized: null
+    caveats:
+      - 두 번째 값(1.8M)이 3995WX CPU
+techniques:
+  - id: spin-atomic-threadpool
+    new: true
+    name: 작업 배치마다 원자 부호 신호(signal ±1) 하나로 깨우고, 메인 스레드도 일하다가 PAUSE 스핀으로 완료 대기 — 뮤텍스·조건변수 없음
+    category: thread-sync-reduction
+    bottlenecks: [lock-contention, host-sync, tail-latency]
+    evidence:
+      - path: src/engine/engine_thread.cc
+        symbol: ThreadPoolContext::Dispatch
+      - path: src/engine/engine_thread.cc
+        symbol: ThreadPoolContext::Worker
+    excerpt: |
+      signal_.store(-signal_.load(relaxed), release); signal_.notify_all();
+      RunTasks(0);                                  // 메인 스레드도 작업
+      while (ndone_.load(acquire) < nthread) CpuPause();   // _mm_pause / yield
+      // worker: signal_.wait(status, acquire); RunTasks(id); ndone_.fetch_add(1, release);
+    effect: null
+    pitfalls:
+      - 스핀 대기는 코어를 점유 — 스레드 수 > 물리 코어면 역효과(PAUSE 로 하이퍼스레드 양보)
+      - 예전 user_threadpool.cc 는 mutex+condition_variable 큐 방식(사용자용), 엔진 내부는 이 방식
+    training_use: 스텝마다 짧은 병렬 구간이 반복되는 CPU 시뮬에서 깨우기·대기 비용을 μs 아래로
+  - id: cacheline-aligned-work-slots
+    new: true
+    name: 작업을 워커별 연속 구간으로 나누고(L2 친화), 슬롯을 64바이트 정렬해 거짓 공유 제거, 끝나면 링 순서로 남의 구간 훔치기
+    category: cpu-parallel
+    bottlenecks: [cache-miss, load-imbalance, lock-contention]
+    evidence:
+      - path: src/engine/engine_thread.cc
+        symbol: WorkerSlot / RunTasks
+    excerpt: |
+      struct alignas(64) WorkerSlot { std::atomic<int> cursor{0}; std::atomic<int> end{0}; };
+      static_assert(sizeof(WorkerSlot) == 64, "WorkerSlot must be one cache line");
+      WorkerSlot& slot = slots_[(threadId + d) % nworker];
+      int taskId = slot.cursor.fetch_add(1, std::memory_order_relaxed);
+    effect: null
+    pitfalls:
+      - ndone_·signal_ 도 각각 alignas(64) — 빠뜨리면 카운터끼리 거짓 공유
+    training_use: CPU 벡터 환경 워커 풀을 락 없는 구간 분배 + 스틸링으로
+  - id: group-by-type-vmap
+    new: true
+    name: 바디·액추에이터를 (관절 유형, 트리 레벨) 키로 묶어 그룹마다 vmap — 순차 트리 순회를 균질 배치로
+    category: vectorization
+    bottlenecks: [branch-divergence, python-overhead]
+    evidence:
+      - path: mjx/mujoco/mjx/_src/scan.py
+        symbol: flat
+      - path: mjx/mujoco/mjx/_src/scan.py
+        symbol: body_tree
+    excerpt: |
+      key = key_fn(typ_ids); key_typ_ids.setdefault(key, {})...
+      for _, typ_ids in sorted(key_typ_ids.items()):
+          y = _nvmap(f, *[_take(arg, typ_ids[typ]) ...])
+    effect: null
+    pitfalls:
+      - 그룹 수만큼 연산이 커지고 XLA 그래프가 커짐(컴파일 시간)
+    training_use: 이질적 개체(관절 종류·형상 종류)는 종류별로 묶어 분기 없는 배치 연산
+  - id: collision-function-grouping
+    new: true
+    name: geom 쌍을 (유형1, 유형2, 메시 크기 등) 키로 묶어 충돌 함수별로 vmap, 함수별 접촉 수 상한(max_contact_points·max_geom_pairs)
+    category: contact-collision
+    bottlenecks: [branch-divergence, recompilation, memory-capacity]
+    evidence:
+      - path: mjx/mujoco/mjx/_src/collision_driver.py
+        symbol: _geom_groups
+      - path: mjx/mujoco/mjx/_src/collision_driver.py
+        symbol: make_condim
+    excerpt: null
+    effect: null
+    pitfalls:
+      - 상한을 넘는 쌍·접촉은 잘림, 큰 메시 SAT 은 느림(볼록 메시 약 32점 이하 권장, 씨앗 메모)
+    training_use: 충돌 쌍 종류가 섞인 장면에서 분기 없이 종류별 배치, 상한으로 정적 shape
+  - id: per-island-parallel-solve
+    new: true
+    name: 접촉으로 연결된 섬(island)을 찾아 섬별로 제약 풀이를 스레드풀에 분배
+    category: problem-structure
+    bottlenecks: [algorithmic-complexity, load-imbalance]
+    evidence:
+      - path: src/engine/engine_island.c
+        symbol: mj_island (mj_dsuMerge 유니온-파인드, mj_floodFill)
+    excerpt: null
+    effect: null
+    pitfalls:
+      - 큰 섬 하나가 있으면 병렬 이득 없음
+    training_use: 독립 물체 그룹을 따로 풀어 행렬 크기·반복을 줄이고 병렬화
+verification:
+  - kind: reference-parity
+    path: mjx/mujoco/mjx/_src/forward_test.py
+    desc: MJX 결과를 CPU MuJoCo(mj_step) 와 필드별 대조
+benchmark_method:
+  - "testspeed 도구로 CPU 처리량, MJX 는 배치 크기별(doc/mjx.rst)"
+anti_patterns:
+  - desc: 접촉 많은 장면에서 XLA(정적 shape·분기 없음)가 손 커널보다 느려 MJX-Warp 로 이동 중
+    evidence: mjx/mujoco/mjx/warp
+notes: []

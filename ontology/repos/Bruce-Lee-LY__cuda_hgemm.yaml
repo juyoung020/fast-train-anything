@@ -1,0 +1,126 @@
+repo: Bruce-Lee-LY/cuda_hgemm
+url: https://github.com/Bruce-Lee-LY/cuda_hgemm
+commit: 0d26c2e4415ab0d0af5a6bfae301275c608d46b4
+analyzed: 2026-12-12
+domains: [gpu-kernels, gpu-programming]
+relevance: core
+summary: 'Ampere 텐서코어 HGEMM을 WMMA API와 mma.sync PTX 두 갈래로 단계별 구현(naive→base→padding/permuted→async→pg2s→ps2r→stage2/3/4). 256x128 블록, 64x64 워프 타일, cp.async.cg 16B, 순열(XOR) smem 배치, ldmatrix x4, 레지스터 이중 버퍼, 3단 파이프라인, 블록 지그재그(swizzle) 그리드, 워프 안 지그재그 mma 순서.'
+speed_claims:
+  - quote: "the current performance between 256 to 16384 dimensions is not less than 95% of the performance of cublas"
+    source: README.md
+    hardware: RTX 3090 / A100 / RTX A6000
+    precision: fp16
+    scale: "M=N=K 256~16384"
+    step_definition: "HGEMM 1회"
+    value: 0.95
+    unit: "cuBLAS 대비 비율(하한)"
+    normalized: null
+    caveats: ["FP16 누산(mma ...f16.f16.f16.f16) — fp32 누산 cuBLAS와 정밀도 조건 다름"]
+techniques:
+  - id: multistage-async-copy-pipeline
+    new: true
+    name: cp.async.cg 16B 전역→smem 비동기 복사 + K_STAGE(2~4)단 링 + commit/wait_group
+    category: async-pipelining
+    bottlenecks: [latency-bound, memory-bandwidth]
+    evidence:
+      - path: src/mma/mma_async_stage3.cu
+        symbol: mmaAsyncStage3Kernel (K_STAGE 3, CP_ASYNC_CG, CP_ASYNC_WAIT_GROUP)
+      - path: src/common/ptx.h
+        symbol: CP_ASYNC_CG
+    excerpt: |
+      #define CP_ASYNC_CG(dst, src, Bytes) \
+          asm volatile("cp.async.cg.shared.global.L2::128B [%0], [%1], %2;\n" ::"r"(dst), "l"(src), "n"(Bytes))
+      ...
+      CP_ASYNC_COMMIT_GROUP();
+      smem_store_idx = (smem_store_idx + 1) % K_STAGE;
+    effect: null
+    pitfalls: [".cg는 L1 우회(스트리밍), .ca는 L1 캐시 — 재사용 없는 GEMM 타일은 .cg", "L2::128B 프리페치 힌트는 CUDA 11.4+ 매크로 분기"]
+    training_use: 큰 배치 정책 GEMM·관측 인코더에서 다음 K 타일 적재를 계산과 겹친다
+  - id: smem-swizzle-bank-conflict
+    new: true
+    name: smem 행마다 16B 청크 위치를 순열(XOR식)로 바꿔 ldmatrix 뱅크 충돌 제거(WMMA는 패딩)
+    category: memory-layout
+    bottlenecks: [instruction-throughput, latency-bound]
+    evidence:
+      - path: src/mma/mma_async_stage3.cu
+        symbol: "A_smem_lane_addr (CHUNK_COPY_LINE_LANES, SMEM_BANK_ROWS 순열)"
+      - path: src/wmma/wmma_padding.cu
+        symbol: padding 변형
+    excerpt: |
+      uint32_t A_smem_lane_addr = __cvta_generic_to_shared(&smem[A_smem_idx][0]) +
+          ((lane_id % CHUNK_COPY_LINE_LANES +
+            (A_smem_idx % (CHUNK_COPY_LINE_LANES * SMEM_BANK_ROWS)) / SMEM_BANK_ROWS) %
+           CHUNK_COPY_LINE_LANES) * THREAD_COPY_BYTES;
+    effect: null
+    pitfalls: ["패딩은 smem 낭비·정렬 깨짐, 순열은 smem 그대로 — mma PTX 쪽은 순열 채택", "적재(cp.async)와 읽기(ldmatrix)가 같은 순열식을 써야 함"]
+    training_use: smem에 올린 상태·가중치 타일을 워프가 열 방향으로 읽을 때 뱅크 충돌 없는 배치
+  - id: tensor-core-mma-fragments
+    new: true
+    name: ldmatrix.x4로 smem→레지스터 fragment, mma.sync.m16n8k16 직접 발행
+    category: tensor-cores
+    bottlenecks: [tensor-core-underuse, instruction-throughput]
+    evidence:
+      - path: src/common/ptx.h
+        symbol: LDMATRIX_X4 / HMMA16816
+    excerpt: |
+      asm volatile("ldmatrix.sync.aligned.x4.m8n8.shared.b16 {%0, %1, %2, %3}, [%4];\n" ...);
+      asm volatile("mma.sync.aligned.m16n8k16.row.col.f16.f16.f16.f16 {%0, %1}, {%2, %3, %4, %5}, {%6, %7}, {%8, %9};\n" ...);
+    effect: null
+    pitfalls: ["f16 누산은 큰 K에서 정밀도 손실 — 학습에는 f32 누산(.f32.f16.f16.f32) 사용"]
+    training_use: WMMA보다 fragment 배치를 직접 통제해 레지스터 재사용·이중 버퍼를 가능하게
+  - id: register-double-buffer-ps2r
+    new: true
+    name: smem→레지스터 적재도 2단(RA/RB[reg_load_idx]) 이중 버퍼로 mma와 겹치기
+    category: async-pipelining
+    bottlenecks: [latency-bound, register-pressure]
+    evidence:
+      - path: src/mma/mma_async_pg2s_ps2r.cu
+        symbol: ps2r 변형
+      - path: src/mma/mma_async_stage3.cu
+        symbol: "RA[reg_load_idx][i] / RB[reg_load_idx][j_s]"
+    excerpt: null
+    effect: null
+    pitfalls: ["레지스터 2배 — 워프 타일 64x64 기준 누산기 RC[4][8][2]와 합쳐 상한 확인"]
+    training_use: 커널 안 내부 k 루프에서 다음 fragment 적재를 현재 mma와 겹침
+  - id: serpentine-mma-order
+    new: true
+    name: 워프 안 mma 타일 순회를 행마다 좌우 지그재그로(레지스터 B fragment 재사용)
+    category: registers-occupancy
+    bottlenecks: [register-pressure, instruction-throughput]
+    evidence:
+      - path: src/mma/mma_async_stage3.cu
+        symbol: "j_s = (i % 2) ? (WARP_ROW_TILES - j - 1) : j"
+    excerpt: |
+      for (size_t j = 0; j < WARP_ROW_TILES; ++j) {
+          size_t j_s = (i % 2) ? (WARP_ROW_TILES - j - 1) : j;
+          HMMA16816(RC[i][j_s][0], RC[i][j_s][1], RA[..][i][0], ..., RB[..][j_s][0], RB[..][j_s][1], ...);
+      }
+    effect: null
+    pitfalls: ["효과 수치 미발표 — 추정: 행 경계에서 같은 B fragment를 연달아 써 레지스터 뱅크·재적재를 줄임"]
+    training_use: 레지스터 타일 외적 루프 순서를 지그재그로 바꾸는 무비용 요령
+  - id: l2-tile-rasterization-swizzle
+    new: true
+    name: 그리드 z축으로 열 띠를 나누고 짝수/홀수 띠 행 방향을 뒤집는 블록 스위즐(L2 적중)
+    category: cache-blocking
+    bottlenecks: [cache-miss]
+    evidence:
+      - path: src/mma/mma_async_stage3.cu
+        symbol: "block_tile_i = (blockIdx.z % 2) ? ((gridDim.y - blockIdx.y - 1) * ...) ; dim3 grid(BLOCK_STRIDE, ...)"
+    excerpt: |
+      const size_t block_tile_i =
+          (blockIdx.z % 2) ? ((gridDim.y - blockIdx.y - 1) * BLOCK_COL_TILES) : (blockIdx.y * BLOCK_COL_TILES);
+      dim3 grid(BLOCK_STRIDE, div_ceil(M, BLOCK_ROWS), div_ceil(N, BLOCK_COLS * BLOCK_STRIDE));
+    effect: null
+    pitfalls: ["BLOCK_STRIDE=16 고정 — GPU·크기별 튜닝 필요"]
+    training_use: 큰 GEMM 블록 발사 순서를 띠 단위로 묶어 동시 실행 블록이 같은 A행을 공유
+verification:
+  - kind: reference-parity
+    path: src/common/tester.h
+    desc: cuBLAS tensor op 결과(cublas_tensor_op.cu)와 비교하는 테스터
+benchmark_method:
+  - cuda_timer.h(cudaEvent)로 반복 측정, tools/performance로 크기별 처리량 그래프
+anti_patterns:
+  - desc: FP16 누산 결과를 fp32 누산 cuBLAS와 "95% 이상"으로 비교 — 정밀도 조건이 다른 비교
+    evidence: src/common/ptx.h (HMMA16816 f16 누산)
+notes:
+  - "README 최적화 목록: Tiling 256x128/64x64, Coalescing, Data Reuse, Async Copy, Bank Conflict(padding/permuted), L2 swizzle, Register Reuse(Right Left Right Left), Pg2s, Ps2r, Stage"

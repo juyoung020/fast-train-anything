@@ -1,0 +1,93 @@
+repo: SafeAILab/EAGLE
+url: https://github.com/SafeAILab/EAGLE
+commit: cb7e0841fe0c206c6ed74a197ad5e2a1f13f5a2b
+analyzed: 2026-12-12
+domains: [llm-inference, llm-finetuning]
+relevance: core
+summary: EAGLE-1/2/3 투기 디코딩 참조 구현. 목표 모델의 상위 은닉 특징(EAGLE-3 은 저·중·고층 특징 융합)을 입력으로 받는 1층짜리 초안 헤드가 토큰 트리를 만들고, EAGLE-2 는 초안 신뢰도(누적 로그확률)로 트리를 동적으로 넓혀 상위 total_tokens 개만 남긴 뒤 트리 어텐션 마스크로 목표 모델이 한 번에 검증한다. 분포 무손실.
+speed_claims:
+  - quote: "EAGLE-3 is: 5.6 faster than vanilla decoding (13B)."
+    source: README.md
+    hardware: unknown
+    precision: fp16
+    scale: "Vicuna 13B"
+    step_definition: "생성 토큰/초 대비 일반 자기회귀 디코딩"
+    value: 5.6
+    unit: x
+    normalized: null
+    caveats: ["README 이미지 기준, 하드웨어는 EAGLE-1 수치에 대해 2x RTX 3090 으로 명시"]
+  - quote: "3x faster than vanilla decoding (13B)."
+    source: README.md
+    hardware: 2x RTX 3090
+    precision: fp16
+    scale: "Vicuna 13B"
+    step_definition: "EAGLE-1 대 일반 디코딩"
+    value: 3
+    unit: x
+    normalized: null
+    caveats: []
+techniques:
+  - id: feature-level-draft-head
+    new: true
+    name: 초안 모델을 따로 두지 않고 목표 모델 은닉 특징(+직전 토큰 임베딩)에서 다음 특징을 외삽하는 1층 헤드로 초안 생성, lm_head·임베딩은 목표 모델 것 공유
+    category: speculative-decoding
+    bottlenecks: [latency-bound, memory-bandwidth]
+    evidence:
+      - path: eagle/model/cnets.py
+        symbol: Model.forward, Model.topK_genrate
+    effect:
+      claim: "EAGLE-1 13B 일반 디코딩 대비 3배, Medusa 대비 1.6배"
+      source: README.md
+      conditions: "2x RTX 3090, fp16, Vicuna 13B"
+    pitfalls:
+      - 초안 어휘를 줄이면(draft_vocab_size) d2t 매핑으로 목표 어휘 id 로 되돌려야 한다
+    training_use: 롤아웃 생성 지연이 큰 RL 에서 정책의 은닉 특징으로 학습한 가벼운 헤드를 초안으로 쓴다(정책 업데이트 때 헤드도 갱신 필요)
+  - id: dynamic-draft-tree
+    new: true
+    name: 깊이마다 누적 로그확률 상위 top_k 가지만 확장하고, 마지막에 전체 후보 중 상위 total_tokens 개만 남겨 트리 어텐션 마스크로 한 번에 검증
+    category: speculative-decoding
+    bottlenecks: [latency-bound, compute-bound]
+    evidence:
+      - path: eagle/model/cnets.py
+        symbol: Model.topK_genrate
+      - path: eagle/model/utils.py
+        symbol: tree_decoding, evaluate_posterior
+    excerpt: |
+      cu_scores = topk_p + scores[:, None]
+      topk_cs = torch.topk(cu_scores.view(-1), top_k, dim=-1)
+      ...
+      tree_mask = torch.cat((tree_mask[:, :, out_ids], self.tree_mask_init), dim=3)
+      ...
+      top_scores = torch.topk(scores_list, total_tokens, dim=-1)
+    effect:
+      claim: "EAGLE-2 일반 디코딩 대비 4배, EAGLE-1 대비 1.4배"
+      source: README.md
+      conditions: "Vicuna 13B"
+    pitfalls:
+      - 수락 길이는 cumprod(posterior_mask) 합의 최대 — 가장 긴 수락 경로 하나만 채택
+      - total_tokens(기본 63)·depth(5)·top_k(8)가 GPU 여유 계산량과 맞아야 한다(배치가 크면 이득 감소)
+    training_use: 검증 한 번에 여러 후보 경로를 넣어 수락 길이 기대값을 키운다 — 큰 배치 학습형 롤아웃에서는 효과가 줄어드는지 측정
+  - id: fixed-capacity-buffers
+    new: false
+    name: KV 캐시를 최대 길이로 미리 할당하고 길이 텐서로 관리, 수락된 토큰 KV 만 copy_ 로 앞당김
+    category: memory-layout
+    bottlenecks: [memory-roundtrip, launch-overhead]
+    evidence:
+      - path: eagle/model/kv_cache.py
+        symbol: KVCache.cat, initialize_past_key_values
+    excerpt: |
+      dst.copy_(tgt, non_blocking=True)
+    effect: null
+    pitfalls: []
+    training_use: 동적 cat 대신 사전 할당 + 제자리 복사
+verification:
+  - kind: other
+    path: eagle/evaluation/speed.py
+    desc: 기준 디코딩과 EAGLE 디코딩의 토큰/초 비를 계산(같은 질문 집합 MT-bench 류)
+benchmark_method:
+  - gen_baseline_answer_* 와 gen_ea_answer_* 로 같은 질문에 대해 생성, speed.py 로 토큰 수/시간 비율 계산
+anti_patterns:
+  - desc: 트리 마스크를 mask_index.tolist() 후 파이썬 루프로 CPU 에서 만든다 — 매 스텝 호스트 동기화와 파이썬 후처리(참조 구현의 한계, vLLM·SGLang 은 GPU 커널로 대체)
+    evidence: eagle/model/cnets.py
+notes:
+  - 추정: 참조 구현은 배치 1 기준이라 서빙 엔진(vLLM·SGLang·TensorRT-LLM)에 통합된 구현을 실제로 쓴다.
