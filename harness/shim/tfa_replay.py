@@ -276,6 +276,46 @@ def do_insensitive(b, per_fn=8, rel=1e-3):
     return {"insensitive_calls": len(cases), "fns": sorted(insens)}
 
 
+# ------------------------------------------------------------------------------------------ (f) L3 truth
+def do_l3(b):
+    """Per-episode return and length from a recorded [T, n_env] reward/done pair (e.g. the GAE inputs),
+    accumulated over the recorded calls in order -> truth/l3.safetensors {ep_return, ep_len}; spec invariants."""
+    pick = None
+    for fname, info in b.calls["fns"].items():
+        ins = {n: sh for n, (dt, sh) in info["in_spec"].items()}
+        r = next((n for n in info["in_order"] if n.lower().startswith("rew") and len(ins[n]) == 2), None)
+        d = next((n for n in info["in_order"] if n.lower().startswith("done") and len(ins[n]) == 2), None)
+        if r and d and ins[r] == ins[d]:
+            pick = (fname, r, d, info["calls_recorded"])
+            break
+    if pick is None:
+        raise RuntimeError("no [T, n_env] reward/done inputs recorded: L3 truth not derivable")
+    fname, r, d, n = pick
+    acc_r = acc_l = None
+    rets, lens = [], []
+    for c in range(n):
+        rw, dn = b.tensor(fname, "in", r, c), b.tensor(fname, "in", d, c)
+        if acc_r is None:
+            acc_r, acc_l = np.zeros(rw.shape[1]), np.zeros(rw.shape[1], np.int64)
+        for t in range(rw.shape[0]):
+            acc_r += rw[t]
+            acc_l += 1
+            for e in np.flatnonzero(dn[t] > 0.5):
+                rets.append(acc_r[e])
+                lens.append(acc_l[e])
+                acc_r[e], acc_l[e] = 0.0, 0
+    R.write_st(os.path.join(b.base, "truth", "l3.safetensors"),
+               {"ep_return": np.asarray(rets, np.float32), "ep_len": np.asarray(lens, np.float32)}, {"source": f"{fname}/in/{r},{d}"})
+    sp = os.path.join(b.base, "spec.yaml")
+    if os.path.exists(sp):
+        t = open(sp, encoding="utf-8").read()
+        inv = ("invariants:\n- {name: ep_return, kind: per_episode, text: 'sum of rewards per finished episode (from " + fname + ")'}\n"
+               "- {name: ep_len, kind: per_episode, text: 'env steps per finished episode'}")
+        t = re.sub(r"(?m)^invariants: \[\]$", inv, t, count=1)
+        open(sp, "w", encoding="utf-8").write(t)
+    return {"episodes": len(rets), "source": fname}
+
+
 # ------------------------------------------------------------------------------------------ subprocess runs
 def rerun(b, extra, tag):
     tmp = os.path.join(b.base, ".replay", tag)
@@ -388,6 +428,8 @@ def main(argv=None):
             errors[name] = f"{type(e).__name__}: {e}"
     if a.lowp:
         step("lowp", lambda: do_lowp(b, a.lowp))
+    if a.lowp or a.all:
+        step("l3", lambda: do_l3(b))
     if a.insensitive:
         step("insensitive", lambda: do_insensitive(b))
     if a.check_rng:

@@ -60,6 +60,37 @@ const OFF: u8 = 0;
 const ON: u8 = 1;
 const UNINIT: u8 = 2;
 static STATE: AtomicU8 = AtomicU8::new(UNINIT);
+/// Coarse clock mode (`FTA_ZONE_CLOCK=coarse`): a ticker thread publishes the TSC every
+/// ~`FTA_ZONE_TICK_NS` (default 1000) and zones read that shared word instead of executing
+/// `rdtsc` (microcoded, ~6.7 ns on Zen 5). Cheaper per zone, at tick resolution and one busy core.
+static COARSE: AtomicU8 = AtomicU8::new(0);
+#[repr(align(128))]
+struct Tick(AtomicU64);
+static TICK: Tick = Tick(AtomicU64::new(0));
+
+#[inline(always)]
+fn now() -> u64 { if COARSE.load(Relaxed) != 0 { TICK.0.load(Relaxed) } else { clock::rdtsc() } }
+
+/// Switch to the coarse clock (spawns the ticker once). Returns the tick period in TSC ticks.
+pub fn use_coarse_clock(tick_ns: u64) -> u64 {
+    static STARTED: OnceLock<u64> = OnceLock::new();
+    let period = *STARTED.get_or_init(|| {
+        let hz = TscCal::quick(2.0).tsc_hz();
+        let period = ((tick_ns as f64) * hz / 1e9).max(1.0) as u64;
+        TICK.0.store(clock::rdtsc(), Relaxed);
+        let _ = std::thread::Builder::new().name("fta-zone-tick".into()).spawn(move || loop {
+            let t = clock::rdtsc();
+            TICK.0.store(t, Relaxed);
+            while clock::rdtsc().wrapping_sub(t) < period { std::hint::spin_loop(); }
+            if STATE.load(Relaxed) == OFF && COARSE.load(Relaxed) == 0 { return; }
+        });
+        period
+    });
+    COARSE.store(1, Relaxed);
+    period
+}
+/// Back to exact per-event `rdtsc`.
+pub fn use_exact_clock() { COARSE.store(0, Relaxed); }
 static RINGS: Mutex<Vec<&'static Ring>> = Mutex::new(Vec::new());
 static COLLECTOR: OnceLock<Collector> = OnceLock::new();
 
@@ -117,12 +148,12 @@ fn push(a: u64, b: u64) {
 /// Begin a zone at a static location.
 #[inline(always)]
 pub fn zone_begin(loc: &'static Loc) {
-    if enabled() { push(clock::rdtsc(), loc as *const Loc as u64); }
+    if enabled() { push(now(), loc as *const Loc as u64); }
 }
 /// End the innermost open zone of this thread.
 #[inline(always)]
 pub fn zone_end() {
-    if enabled() { push(clock::rdtsc() | END, 0); }
+    if enabled() { push(now() | END, 0); }
 }
 
 /// RAII guard returned by [`zone!`](crate::zone).
@@ -162,6 +193,9 @@ pub fn start(path: &Path) -> std::io::Result<()> {
     let max_mb: u64 = std::env::var("FTA_ZONE_MAX_MB").ok().and_then(|s| s.parse().ok()).unwrap_or(512);
     let c = Collector { out: Mutex::new(Out { w, written: hdr.len() as u64, seen: HashSet::new(), last_dropped: HashMap::new(), overflow: HashMap::new(), cal, last_pair: std::time::Instant::now(), frame: Vec::with_capacity(1 << 20) }), max_bytes: max_mb << 20 };
     if COLLECTOR.set(c).is_err() { STATE.store(ON, Release); return Ok(()); }
+    if std::env::var("FTA_ZONE_CLOCK").as_deref() == Ok("coarse") {
+        use_coarse_clock(std::env::var("FTA_ZONE_TICK_NS").ok().and_then(|s| s.parse().ok()).unwrap_or(1000));
+    }
     STATE.store(ON, Release);
     std::thread::Builder::new().name("fta-zone-collector".into()).spawn(|| loop {
         std::thread::sleep(std::time::Duration::from_millis(5));
@@ -368,7 +402,7 @@ mod tests {
         flush();
         // cost 2: incremental cost around ~100 ns of real work (rate below the drain capacity)
         let n = 1_000_000u64;
-        let work = |x: u64| { let mut v = x; for _ in 0..60 { v = v.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407); } v };
+        let work = |x: u64| { let mut v = x; for _ in 0..60 { v = std::hint::black_box(v.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)); } v };
         let mut s = 0u64;
         let mut best = f64::MAX;
         for _ in 0..3 {
@@ -383,6 +417,18 @@ mod tests {
         }
         std::hint::black_box(s);
         eprintln!("zone cost: tight loop {tight:.2} ns/zone (begin+end), incremental {best:.2} ns/zone");
+        flush();
+        // coarse clock: shared ticker word instead of rdtsc
+        let period = use_coarse_clock(1000);
+        let t = std::time::Instant::now();
+        for _ in 0..n_tight { let _z = crate::zone!("empty-coarse"); }
+        let tight_c = t.elapsed().as_nanos() as f64 / n_tight as f64;
+        flush();
+        let long = { let _z = crate::zone!("coarse-20us"); let t = std::time::Instant::now(); while t.elapsed().as_micros() < 20 {} };
+        let _ = long;
+        use_exact_clock();
+        std::hint::black_box(s);
+        eprintln!("coarse clock ({period} ticks/update): tight loop {tight_c:.2} ns/zone");
         flush();
         stop();
         let z = read(&path).unwrap();
@@ -401,10 +447,17 @@ mod tests {
         eprintln!("recorded {} zones (empty {tight_n}, work {work_n}), dropped {} events, calibration {} pairs resid {:.0} ns", zs.len(), z.dropped, z.cal.len(), cal.resid_ns);
         assert_eq!(tight_n, n_tight);
         assert!(work_n * 2 + z.dropped + 64 >= 3 * 2 * n, "every zone recorded or counted as dropped");
-        // Target is < 10 ns/zone; on Zen 5 one rdtsc alone costs 6.7 ns (two per zone), so the
-        // measured floor here is ~13 ns. Bound at the measured level to catch regressions.
+        // Target: < 10 ns/zone. Exact mode reads rdtsc twice per zone; on Zen 5 one rdtsc costs
+        // 6.7 ns, so exact zones cannot reach 10 ns here (measured 13-18 ns back to back, bounded
+        // to catch regressions). The coarse clock meets the target at ~1 us resolution.
         assert!(tight < 30.0, "tight-loop zone cost {tight:.2} ns");
+        // (the incremental cost next to real work is mostly hidden by out-of-order execution;
+        // the back-to-back tight loop is the honest per-zone cost)
         assert!(best < 16.0, "incremental zone cost {best:.2} ns");
+        assert!(tight_c < 10.0, "coarse-clock zone cost {tight_c:.2} ns (target < 10 ns)");
+        let c20 = zs.iter().find(|x| x.name == "coarse-20us").unwrap();
+        let d = (c20.end_ns - c20.start_ns) as f64;
+        assert!((18_000.0..23_000.0).contains(&d), "coarse 20 us zone measured {d} ns");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

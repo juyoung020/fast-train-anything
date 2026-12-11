@@ -236,6 +236,7 @@ impl Modules {
         let (path, file_off) = (m.path.clone(), a - m.start + m.off);
         let short = path.rsplit('/').next().unwrap_or(&path).to_string();
         let e = self.elf.entry(path.clone()).or_insert_with(|| elf_load(&path));
+        let vaddr = e.as_ref().and_then(|e| e.loads.iter().find(|(po, _, fs)| file_off >= *po && file_off < po + fs).map(|(po, pv, _)| file_off - po + pv));
         let func = e.as_ref().and_then(|e| {
             let (po, pv, _) = e.loads.iter().find(|(po, _, fs)| file_off >= *po && file_off < po + fs)?;
             let v = file_off - po + pv;
@@ -245,7 +246,7 @@ impl Modules {
             if s.1 == 0 || v < s.0 + s.1 { Some(s.2.clone()) } else { None }
         }).unwrap_or_else(|| format!("+{file_off:#x}"));
         let lang = if func.contains("::") { model::Lang::Rust } else { model::Lang::Native };
-        FrameInfo::new(short, func, None, None, lang)
+        FrameInfo::new(short, func, None, None, lang).with_image(path, vaddr.unwrap_or(file_off))
     }
     /// Runtime address of an ELF symbol in a mapped module.
     fn symbol_addr(&mut self, path: &str, name: &str) -> Option<u64> {

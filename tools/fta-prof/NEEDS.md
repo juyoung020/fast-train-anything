@@ -22,3 +22,6 @@ fta-prof integrates the collectors as follows (see `src/run.rs`). Items below ar
 
 ## deep mode (run.rs owner)
 - The hierarchical roofline (`src/roofline.rs`) reads per-level bytes and FLOP counts when present: `roofline::ROOFLINE_METRICS` (`dram__bytes.sum`, `lts__t_bytes.sum`, `l1tex__t_bytes.sum`, `smsp__sass_thread_inst_executed_op_{ffma,fadd,fmul}_pred_on.sum`). Adding them to the deep metric set turns contract-only roofline points into measured L1/L2/DRAM points. Values are read as per-launch.
+
+## fta-cpu-prof (symbolization)
+- fta-prof now has `symbolize.rs` (ELF64 + DWARF `.debug_line`, PDB C13 line tables, disk cache, batch by sorted address). It reuses `fta_cpu_prof::pe` / `pdb::load_functions` for names. The Linux sampler's private ELF reader (`linux.rs`) and the Windows sampler could call it to get file:line for native frames; that needs the sampler to keep (module path, RVA) per frame.

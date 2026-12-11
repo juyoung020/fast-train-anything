@@ -217,7 +217,7 @@ impl<T: Pod> Dev<T> {
     ///
     /// # Safety
     /// Only valid in CPU mode; caller must avoid aliasing mutable views.
-    pub unsafe fn host(&self) -> &[T] {
+    pub unsafe fn host<'a>(self) -> &'a [T] {
         if self.len == 0 {
             return &[];
         }
@@ -226,7 +226,7 @@ impl<T: Pod> Dev<T> {
     /// # Safety
     /// See [`Dev::host`].
     #[allow(clippy::mut_from_ref)]
-    pub unsafe fn host_mut(&self) -> &mut [T] {
+    pub unsafe fn host_mut<'a>(self) -> &'a mut [T] {
         if self.len == 0 {
             return &mut [];
         }

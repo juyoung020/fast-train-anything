@@ -36,7 +36,7 @@ pub struct Tables {
 }
 
 const NO_SEC: u32 = u32::MAX;
-const CACHE_VER: u32 = 1;
+const CACHE_VER: u32 = 2;
 
 impl Tables {
     pub fn load(path: &Path) -> Result<Tables, String> {
@@ -316,7 +316,7 @@ fn parse_debug_line(d: &[u8], line_str: &[u8], strs: &[u8], rel: Option<&HashMap
             let full = if n.starts_with('/') || n.contains(":\\") || n.contains(":/") { n.clone() } else {
                 match dirs.get(*di as usize).filter(|d| !d.is_empty()) { Some(d) => format!("{}{}{}", d.trim_end_matches(['/', '\\']), if d.contains('\\') { "\\" } else { "/" }, n), None => n.clone() }
             };
-            t.files.push(full);
+            t.files.push(full.replace("\\\\", "\\"));
         }
         // state machine
         let mut r = Rd::new(&d[..unit_end], prog);

@@ -269,6 +269,7 @@ struct State {
     stats: Stats,
     errors: Vec<String>,
     t0: Instant,
+    unreported: bool,
 }
 unsafe impl Send for State {}
 
@@ -409,6 +410,7 @@ impl State {
             return;
         }
         *n += 1;
+        self.unreported = true;
         self.stats.checked += 1;
         *self.stats.by_kernel.entry(name.clone()).or_default() += 1;
         if !self.funcs.contains_key(&(d.function as usize)) {
@@ -475,14 +477,17 @@ impl State {
     }
 
     /// Report JSON (rewritten at every synchronization and at exit).
-    fn write_report(&mut self) {
+    fn write_report(&mut self) { self.write_report_ex(true) }
+    /// `device`: false at process exit, when the CUDA driver may already be torn down (host-mapped records only).
+    fn write_report_ex(&mut self, device: bool) {
+        self.unreported = false;
         let mut errs: Vec<Value> = vec![];
         let (mut total, mut dropped) = (0u64, 0u64);
         let mut used_modules: BTreeMap<usize, ()> = BTreeMap::new();
         let ctxs: Vec<(usize, u64, u64, *mut DevErr)> = self.ctxs.iter().map(|(k, c)| (*k, c.err_count, c.seen, c.errs_host)).collect();
         for (_ctx, err_count, seen_p, errs_host) in ctxs {
             let mut cnt = [0u32; 2];
-            let alive = unsafe { (self.api.d2h)(cnt.as_mut_ptr() as P, err_count as P, 8, std::ptr::null_mut()) } == 0;
+            let alive = device && unsafe { (self.api.d2h)(cnt.as_mut_ptr() as P, err_count as P, 8, std::ptr::null_mut()) } == 0;
             let mut seen = vec![Seen::default(); SEEN as usize];
             let have_seen = alive && unsafe { (self.api.d2h)(seen.as_mut_ptr() as P, seen_p as P, seen.len() * std::mem::size_of::<Seen>(), std::ptr::null_mut()) } == 0;
             let hits: HashMap<u32, u32> = if have_seen { seen.iter().filter(|s| s.key != 0).map(|s| (s.idx, s.count)).collect() } else { HashMap::new() };
@@ -612,7 +617,9 @@ unsafe extern "system" fn callback(_ud: P, domain: u32, cbid: u32, data: *const 
     }
 }
 
-extern "C" fn at_exit() { if let Some(mut s) = st() { s.write_report(); } }
+// At exit the runtime may already have released the host-mapped error buffer: only touch it when a checked
+// launch happened after the last report (no synchronization since), which the report would otherwise miss.
+extern "C" fn at_exit() { if let Some(mut s) = st() { if s.unreported { s.write_report_ex(false); } } }
 extern "C" { fn atexit(cb: extern "C" fn()) -> c_int; }
 
 fn init() -> Result<(), String> {
@@ -634,7 +641,7 @@ fn init() -> Result<(), String> {
     let s = State {
         api, cfg, sub, patch_image: None, ctxs: HashMap::new(), allocs: BTreeMap::new(), alloc_ver: 0, retired: vec![],
         modules: HashMap::new(), module_count: 0, funcs: HashMap::new(), launches: HashMap::new(), launch_seq: 0,
-        first_check: None, budget_hit: false, stats: Stats::default(), errors: vec![], t0: Instant::now(),
+        first_check: None, budget_hit: false, stats: Stats::default(), errors: vec![], t0: Instant::now(), unreported: false,
     };
     let _ = s.sub;
     STATE.set(Mutex::new(s)).map_err(|_| "initialized twice".to_string())?;

@@ -138,6 +138,8 @@ pub fn verdict(b: &Bundle) -> &'static str {
 /// Agent-facing summary, guaranteed <= 8 KB.
 pub fn summary(b: &Bundle) -> Value {
     let a = &b.analysis;
+    let c = &b.session.clock;
+    let clock = json!({"cupti_minus_host_ns": c.cupti_minus_host_ns, "gpu_offset_ns": c.gpu_offset_ns, "gpu_uncert_ns": c.gpu_uncert_ns, "gpu_pairs": c.gpu_pairs, "tsc_mhz": c.tsc_hz / 1e6, "tsc_resid_ns": c.tsc_resid_ns, "tsc_pairs": c.tsc_pairs});
     let extra = |gaps: usize| json!({
         "verdict": verdict(b),
         "measurement": {"mode": b.run.mode, "wall_s": b.run.wall_s, "budget_s": b.run.budget_s, "stop": b.run.stop, "confidence": b.run.confidence, "hold_s": b.run.hold_s, "overhead_pct": b.session.meta.overhead_pct, "collectors": b.run.collectors},
@@ -152,6 +154,7 @@ pub fn summary(b: &Bundle) -> Value {
             "top": c.top.iter().take(gaps + 1).map(|p| json!({"kind": p.kind, "name": clip(&p.name, 80), "us_per_step": p.us_per_step, "pct": p.pct})).collect::<Vec<_>>()})),
         "graphs": a.graphs, "memory": a.memory.as_ref().map(|m| json!({"allocs": m.allocs, "frees": m.frees, "failed": m.failed, "peak_live_bytes": m.peak_live_bytes, "snapshots": m.snapshots.iter().take(3).collect::<Vec<_>>()})),
         "change_points": a.steps.change_points.iter().take(8).collect::<Vec<_>>(), "rank": b.session.meta.rank,
+        "clock": clock,
         "ops": a.ops.iter().take(gaps + 1).map(|o| json!({"name": clip(&o.name, 60), "calls": o.calls, "gpu_us": o.gpu_us, "host_us": o.host_us, "top_kernel": clip(&o.top_kernel, 60), "shapes": clip(&o.shapes, 80), "at": clip(&o.at, 80)})).collect::<Vec<_>>(),
         "regions": a.regions.iter().take(gaps + 1).map(|r| json!({"kernel": clip(&r.kernel, 50), "region": r.region, "mean_us": r.mean_us, "pct_of_kernel": r.pct_of_kernel, "inside_kernel_pct": r.inside_kernel_pct})).collect::<Vec<_>>(),
         "zones": a.zones.iter().take(gaps + 1).map(|z| json!({"name": clip(&z.name, 60), "calls": z.calls, "total_us": z.total_us, "self_us": z.self_us})).collect::<Vec<_>>(),

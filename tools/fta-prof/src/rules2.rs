@@ -189,12 +189,24 @@ pub fn region_table(s: &Session) -> Vec<RegionRow> {
     let mut ks: Vec<(u64, u64, &str)> = s.gpu.iter().filter_map(|e| match &e.kind { GpuEventKind::Kernel { name, .. } => Some((e.start_ns, e.end_ns, name.as_str())), _ => None }).collect();
     ks.sort_unstable();
     let slack = s.clock.gpu_uncert_ns.unwrap_or(0.0) as u64 + 1_000;
-    let mut by: BTreeMap<(String, String), Vec<(&RegionEvent, bool, u64)>> = BTreeMap::new();
-    for r in &s.regions {
+    // Kernels can run concurrently, so a record may lie inside several. A region belongs to one
+    // kernel: the kernel name that contains the most of the region's records wins.
+    let containing = |r: &RegionEvent| -> Vec<(&str, u64)> {
         let i = ks.partition_point(|k| k.0 <= r.start_ns + slack);
-        let hit = ks[..i].iter().rev().take(64).find(|k| r.start_ns + slack >= k.0 && r.end_ns <= k.1 + slack);
-        let (name, inside, kd) = match hit { Some(k) => (k.2.to_string(), true, k.1 - k.0), None => ("?".into(), false, 0) };
-        by.entry((name, r.region.clone())).or_default().push((r, inside, kd));
+        ks[..i].iter().rev().take(256).filter(|k| r.start_ns + slack >= k.0 && r.end_ns <= k.1 + slack).map(|k| (k.2, k.1 - k.0)).collect()
+    };
+    let mut hits: BTreeMap<&str, Vec<(&RegionEvent, Vec<(&str, u64)>)>> = BTreeMap::new();
+    for r in &s.regions { hits.entry(r.region.as_str()).or_default().push((r, containing(r))); }
+    let mut by: BTreeMap<(String, String), Vec<(&RegionEvent, bool, u64)>> = BTreeMap::new();
+    for (region, v) in hits {
+        let mut votes: HashMap<&str, usize> = HashMap::new();
+        for (_, c) in &v { let mut seen: Vec<&str> = c.iter().map(|x| x.0).collect(); seen.sort_unstable(); seen.dedup(); for n in seen { *votes.entry(n).or_default() += 1; } }
+        let owner = votes.into_iter().max_by_key(|(n, c)| (*c, std::cmp::Reverse(*n))).map(|x| x.0);
+        for (r, c) in v {
+            let m = owner.and_then(|o| c.iter().find(|x| x.0 == o));
+            let (name, inside, kd) = match m { Some(k) => (k.0.to_string(), true, k.1), None => (owner.unwrap_or("?").to_string(), false, 0) };
+            by.entry((name, region.to_string())).or_default().push((r, inside, kd));
+        }
     }
     by.into_iter().map(|((kernel, region), v)| {
         let mut d: Vec<u64> = v.iter().map(|x| x.0.end_ns.saturating_sub(x.0.start_ns)).collect();

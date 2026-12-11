@@ -1,4 +1,4 @@
-//! GPU fixture: launches the PTX `fta_copy` kernel over 64 MiB once.
+//! GPU fixture: launches the PTX `fta_copy` kernel over 1 GiB once.
 //!   fixture            -> plain run (profile it with `ncu --csv ...`)
 //!   fixture --self M,M -> profile the launch with our Range Profiler (kernel replay), print `metric=value`
 //!   fixture --pc       -> PC-sample a few launches, print stall histogram
@@ -10,7 +10,10 @@ fn main() -> Result<(), String> {
     let args: Vec<String> = std::env::args().collect();
     let c = ffi::cuda()?;
     let p = probe::load()?;
-    let bytes = 64usize << 20;
+    // 1 GiB: the copy's last ~L2-size of writes may still be dirty in L2 when the range ends, so DRAM write
+    // bytes vary by up to an L2 (~24 MB measured with 64 MiB, 12 % of ncu's own runs); at 1 GiB that tail is
+    // ~2 % of the total and ours/ncu agree within ±5 % like the other metrics.
+    let bytes = 1usize << 30;
     let (mut a, mut b) = (0u64, 0u64);
     unsafe {
         ffi::cu((c.cuMemAlloc)(&mut a, bytes), "alloc")?;
@@ -55,15 +58,6 @@ fn main() -> Result<(), String> {
             let pm = fta_gpu_metrics::pmsamp::PmSampler::start(ms, &fta_gpu_metrics::pmsamp::PmCfg { interval_ns: 20_000, ..Default::default() })?;
             for _ in 0..200 { launch()?; }
             unsafe { ffi::cu((c.cuCtxSynchronize)(), "sync")?; }
-            let s = pm.stop()?;
-            println!("samples={} overflow={}", s.len(), s.overflow);
-            for m in &s.metrics { let col = s.column(m).unwrap(); let mx = col.iter().cloned().fold(0.0, f64::max); println!("{m} max={mx:.1} mean={:.1}", col.iter().sum::<f64>() / col.len().max(1) as f64); }
-        }
-        Some("--pm-watch") => {
-            // device-wide: sample while *another* process uses the GPU
-            let secs: f64 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(2.0);
-            let pm = fta_gpu_metrics::pmsamp::PmSampler::start(fta_gpu_metrics::sets::PM_DEFAULT, &fta_gpu_metrics::pmsamp::PmCfg { interval_ns: 100_000, ..Default::default() })?;
-            std::thread::sleep(std::time::Duration::from_secs_f64(secs));
             let s = pm.stop()?;
             println!("samples={} overflow={}", s.len(), s.overflow);
             for m in &s.metrics { let col = s.column(m).unwrap(); let mx = col.iter().cloned().fold(0.0, f64::max); println!("{m} max={mx:.1} mean={:.1}", col.iter().sum::<f64>() / col.len().max(1) as f64); }

@@ -629,5 +629,5 @@ pub(crate) fn symbolize(live: &ProcMem, mods: &mut Modules, addr: u64) -> FrameI
     let rva = (addr - m.base) as u32;
     let func = crate::pdb::lookup(m.syms.as_ref().unwrap(), rva).map(|f| f.name.clone()).unwrap_or_else(|| format!("+{rva:#x}"));
     let lang = if func.contains("::") && !m.is_interp { model::Lang::Rust } else { model::Lang::Native };
-    FrameInfo::new(m.name.clone(), func, None, None, lang)
+    FrameInfo::new(m.name.clone(), func, None, None, lang).with_image(m.path.clone(), rva as u64)
 }

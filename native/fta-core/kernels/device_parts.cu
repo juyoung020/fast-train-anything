@@ -280,3 +280,131 @@ FTA_EXPORT int fta_copy_indexed(void* dst, const void* table, size_t nbytes, uns
     k_copy_indexed<<<g, 256, 0, (cudaStream_t)st>>>((uint32_t*)dst, (const uint32_t*)table, nw, nrec, step_ptr, step_add);
     FTA_LAUNCH_RETURN();
 }
+
+// ---------------- compact ----------------
+#include "compact.cuh"
+#include "smallmat.cuh"
+#define FTA_CMP_BLOCK 256
+#define FTA_CMP_ITEMS 8
+#define FTA_CMP_CHUNK (FTA_CMP_BLOCK * FTA_CMP_ITEMS)
+// pass 1: per-block count of nonzero flags
+__global__ void __launch_bounds__(FTA_CMP_BLOCK) k_cmp_count(const uint8_t* flags, size_t n, unsigned int* bcount) {
+    __shared__ unsigned int sm[FTA_CMP_BLOCK / 32];
+    size_t base = (size_t)blockIdx.x * FTA_CMP_CHUNK + threadIdx.x * FTA_CMP_ITEMS;
+    unsigned int c = 0;
+#pragma unroll
+    for (int k = 0; k < FTA_CMP_ITEMS; ++k) c += (base + k < n) && flags[base + k];
+#pragma unroll
+    for (int o = 16; o; o >>= 1) c += __shfl_xor_sync(0xffffffffu, c, o);
+    if ((threadIdx.x & 31) == 0) sm[threadIdx.x >> 5] = c;
+    __syncthreads();
+    if (threadIdx.x == 0) {
+        unsigned int t = 0;
+        for (int w = 0; w < FTA_CMP_BLOCK / 32; ++w) t += sm[w];
+        bcount[blockIdx.x] = t;
+    }
+}
+// pass 2: exclusive scan of block counts (one block, sequential chunks of 256 with warp scans)
+__global__ void k_cmp_scan(unsigned int* bcount, int g, unsigned int* total) {
+    __shared__ unsigned int wsum[8];
+    unsigned int carry = 0;
+    for (int base = 0; base < g; base += 256) {
+        int i = base + threadIdx.x;
+        unsigned int v = i < g ? bcount[i] : 0, x = v;
+        int lane = threadIdx.x & 31, w = threadIdx.x >> 5;
+#pragma unroll
+        for (int o = 1; o < 32; o <<= 1) { unsigned int y = __shfl_up_sync(0xffffffffu, x, o); if (lane >= o) x += y; }
+        if (lane == 31) wsum[w] = x;
+        __syncthreads();
+        unsigned int pre = 0;
+        for (int k = 0; k < w; ++k) pre += wsum[k];
+        unsigned int tot = 0;
+        for (int k = 0; k < 8; ++k) tot += wsum[k];
+        if (i < g) bcount[i] = carry + pre + x - v;
+        carry += tot;
+        __syncthreads();
+    }
+    if (threadIdx.x == 0) *total = carry;
+}
+// pass 3: write indices in stable order
+__global__ void __launch_bounds__(FTA_CMP_BLOCK) k_cmp_write(const uint8_t* flags, size_t n, const unsigned int* boff, unsigned int* out) {
+    __shared__ unsigned int sm[FTA_CMP_BLOCK / 32];
+    size_t base = (size_t)blockIdx.x * FTA_CMP_CHUNK + threadIdx.x * FTA_CMP_ITEMS;
+    unsigned int c = 0;
+#pragma unroll
+    for (int k = 0; k < FTA_CMP_ITEMS; ++k) c += (base + k < n) && flags[base + k];
+    int lane = threadIdx.x & 31, w = threadIdx.x >> 5;
+    unsigned int x = c;
+#pragma unroll
+    for (int o = 1; o < 32; o <<= 1) { unsigned int y = __shfl_up_sync(0xffffffffu, x, o); if (lane >= o) x += y; }
+    if (lane == 31) sm[w] = x;
+    __syncthreads();
+    unsigned int pre = boff[blockIdx.x];
+    for (int k = 0; k < w; ++k) pre += sm[k];
+    unsigned int pos = pre + x - c;
+#pragma unroll
+    for (int k = 0; k < FTA_CMP_ITEMS; ++k)
+        if ((base + k < n) && flags[base + k]) out[pos++] = (unsigned int)(base + k);
+}
+FTA_EXPORT int fta_compact(const uint8_t* flags, size_t n, unsigned int* out_idx, unsigned int* count, unsigned int* ws, void* st) {
+    cudaStream_t s = (cudaStream_t)st;
+    int g = fta_cdiv(n ? n : 1, FTA_CMP_CHUNK);
+    k_cmp_count<<<g, FTA_CMP_BLOCK, 0, s>>>(flags, n, ws);
+    k_cmp_scan<<<1, 256, 0, s>>>(ws, g, count);
+    k_cmp_write<<<g, FTA_CMP_BLOCK, 0, s>>>(flags, n, ws, out_idx);
+    FTA_LAUNCH_RETURN();
+}
+__global__ void k_append(const uint8_t* flags, size_t n, unsigned int* out, unsigned int* count, unsigned int cap) {
+    for (size_t b = blockIdx.x * (size_t)blockDim.x; b < n; b += (size_t)gridDim.x * blockDim.x) {
+        size_t i = b + threadIdx.x;
+        bool p = i < n && flags[i];
+        warp_append<unsigned int>(p, (unsigned int)i, out, count, cap);
+    }
+}
+FTA_EXPORT int fta_append(const uint8_t* flags, size_t n, unsigned int* out, unsigned int* count, unsigned int cap, void* st) {
+    cudaStream_t s = (cudaStream_t)st;
+    cudaMemsetAsync(count, 0, 4, s);
+    int g = fta_cdiv(n ? n : 1, 256); if (g > 4096) g = 4096;
+    k_append<<<g, 256, 0, s>>>(flags, n, out, count, cap);
+    FTA_LAUNCH_RETURN();
+}
+
+// ---------------- smallmat batched selftest / sim helper ----------------
+// x[b] = A[b]^{-1} rhs[b] for N=6 systems, one thread per system (method 0 = Cholesky, 1 = LU).
+template <int N>
+__global__ void k_small_solve(const float* A, const float* rhs, float* x, int batch, int method) {
+    int b = blockIdx.x * blockDim.x + threadIdx.x;
+    if (b >= batch) return;
+    SMat<float, N, N> M;
+    SVec<float, N> r;
+#pragma unroll
+    for (int i = 0; i < N; ++i) {
+        r[i] = rhs[(size_t)b * N + i];
+#pragma unroll
+        for (int j = 0; j < N; ++j) M[i][j] = A[(size_t)b * N * N + i * N + j];
+    }
+    SVec<float, N> y = method == 0 ? schol_solve(M, r) : slu_solve(M, r);
+#pragma unroll
+    for (int i = 0; i < N; ++i) x[(size_t)b * N + i] = y[i];
+}
+FTA_EXPORT int fta_small_solve(int n, const float* A, const float* rhs, float* x, int batch, int method, void* st) {
+    cudaStream_t s = (cudaStream_t)st;
+    int g = fta_cdiv(batch, 128);
+    switch (n) {
+        case 3: k_small_solve<3><<<g, 128, 0, s>>>(A, rhs, x, batch, method); break;
+        case 6: k_small_solve<6><<<g, 128, 0, s>>>(A, rhs, x, batch, method); break;
+        default: return (int)cudaErrorInvalidValue;
+    }
+    FTA_LAUNCH_RETURN();
+}
+__global__ void k_qrotate(const float* q, const float* v, float* out, int n) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    SQuat<float> qq = qnormalize(SQuat<float>{q[4 * i], q[4 * i + 1], q[4 * i + 2], q[4 * i + 3]});
+    SVec<float, 3> r = qrotate(qq, SVec<float, 3>{{v[3 * i], v[3 * i + 1], v[3 * i + 2]}});
+    out[3 * i] = r[0]; out[3 * i + 1] = r[1]; out[3 * i + 2] = r[2];
+}
+FTA_EXPORT int fta_qrotate(const float* q, const float* v, float* out, int n, void* st) {
+    k_qrotate<<<fta_cdiv(n, 128), 128, 0, (cudaStream_t)st>>>(q, v, out, n);
+    FTA_LAUNCH_RETURN();
+}

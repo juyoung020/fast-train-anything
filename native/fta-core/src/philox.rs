@@ -64,7 +64,7 @@ pub fn philox_fill(ctx: &Ctx, s: &Stream, out: Dev<f32>, n_env: usize, k: usize,
     if ctx.is_cpu() {
         let st = match step {
             StepSrc::Host(v) => v,
-            StepSrc::Device(c, add) => unsafe { c.host()[0].step } + add,
+            StepSrc::Device(c, add) => (unsafe { c.host()[0].step }) + add,
         };
         philox_fill_cpu(unsafe { out.host_mut() }, n_env, k, seed, site, st, dist);
         return Ok(());
@@ -113,7 +113,7 @@ pub fn copy_indexed<T: Pod>(ctx: &Ctx, s: &Stream, dst: Dev<T>, table: Dev<T>, n
     if ctx.is_cpu() {
         let st = match step {
             StepSrc::Host(v) => v,
-            StepSrc::Device(c, add) => unsafe { c.host()[0].step } + add,
+            StepSrc::Device(c, add) => (unsafe { c.host()[0].step }) + add,
         } as usize;
         let r = st.min(nrec - 1);
         unsafe { dst.host_mut().copy_from_slice(&table.host()[r * dst.len..(r + 1) * dst.len]) };

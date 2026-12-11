@@ -59,9 +59,9 @@ fn probe_measures_peaks() {
 
 /// Compare 5 key metrics of the fixture kernel with `ncu --csv` within ±5 %. Both sides flush caches
 /// between replay passes and run at the GPU's own clocks (`--clock-control none`).
-/// Single runs are noisy on both sides (ncu itself gave 155.5/146.0/145.5 us and 50.3/44.2/44.1 MB of
-/// DRAM writes for three identical runs: the copy's last writes may or may not leave L2 before the
-/// range ends), so each side is the median of `RUNS` runs.
+/// The fixture copies 1 GiB so the part of the writes still dirty in L2 at range end (up to one L2) is a
+/// small share of DRAM write bytes; single runs still jitter (ncu's first run is often an outlier), so each
+/// side is the median of `RUNS` runs.
 #[test]
 fn range_profiler_matches_ncu() {
     if !gpu() { eprintln!("FTA_GPU_TESTS!=1; skipping"); return; }

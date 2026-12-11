@@ -75,6 +75,8 @@ pub fn run(o: &Opts) -> Result<Value, String> {
     c.args(&o.cmd[1..]).env("CUDA_INJECTION64_PATH", &lib).env("FTA_SAN_TOOL", &o.tool).env("FTA_SAN_OUT", &rep_path)
         .env("FTA_SAN_MAX_LAUNCHES", o.max_launches.to_string()).env("FTA_SAN_BUDGET_S", o.budget_s.to_string());
     if let Some(k) = &o.kernel { c.env("FTA_SAN_KERNEL", k); }
+    let log = std::fs::File::create(o.out.join("target.log")).map_err(|e| e.to_string())?;
+    c.stdout(log.try_clone().map_err(|e| e.to_string())?).stderr(log);
     let t = Instant::now();
     let mut child = c.spawn().map_err(|e| format!("{}: {e}", o.cmd[0]))?;
     let mut timed_out = false;

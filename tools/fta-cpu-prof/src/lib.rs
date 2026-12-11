@@ -202,6 +202,13 @@ pub struct AllocInfo {
     pub folded: Vec<(String, u64)>,
 }
 
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct NativeFrameRef {
+    pub label: String,
+    pub module_path: String,
+    pub rva: u64,
+}
+
 /// Who readied a waiting thread (ETW ReadyThread stack).
 #[derive(Debug, Clone, Default)]
 pub struct WakerInfo {
@@ -256,6 +263,9 @@ pub struct CpuReport {
     pub offcpu: OffCpuInfo,
     pub alloc: AllocInfo,
     /// Folded stacks (flame graph format: "a;b;c count"), running+ready samples only.
+    /// every native frame seen: label (as in the folded stacks) → image path + RVA (PE) or
+    /// link-time vaddr (ELF), for offline file:line symbolization (fta-prof `symbolize.rs`)
+    pub native_frames: Vec<NativeFrameRef>,
     pub folded_cpu: Vec<(String, u64)>,
     /// Folded stacks of waiting samples, root prefixed with "[wait:<reason>]".
     pub folded_wait: Vec<(String, u64)>,
@@ -549,7 +559,7 @@ pub fn aggregate(c: &mut Collected) {
                 if s.waker != ring::NO_WAKER {
                     if let Some(w) = c.wakers.get(s.waker as usize) {
                         let waiter = top_frames(frames, &c.frames, 3);
-                        let wk = if w.pid != 0 && w.pid != r.pid { format!("[other process {}]", w.pid) } else if w.frames.is_empty() { "[kernel: timer/DPC/I-O completion]".into() } else { top_frames(&w.frames, &c.frames, 4) };
+                        let wk = if w.pid != 0 && w.pid != r.pid { format!("[other process {}]", w.pid) } else if w.frames.is_empty() { if w.pid == 0 { "[kernel: timer/DPC/I-O completion]".into() } else { format!("[thread {} (no recent stack)]", w.tid) } } else { top_frames(&w.frames, &c.frames, 4) };
                         *wakers.entry(format!("[wait:{reason}];{waiter} <- {wk}")).or_default() += 1;
                     }
                 }
@@ -577,6 +587,10 @@ pub fn aggregate(c: &mut Collected) {
         r.gil.holder_share = threads.values().filter(|t| t.gil_held > 0).map(|t| (if t.name.is_empty() { format!("tid {}", t.tid) } else { format!("{} ({})", t.name, t.tid) }, t.gil_held as f64 / gil_obs_t.get(&(t.tid as u32)).copied().unwrap_or(1).max(1) as f64)).collect();
     }
     if !wakers.is_empty() { r.offcpu.wakers = sort(wakers); r.offcpu.wakers.truncate(50); }
+    r.native_frames = (0..c.frames.len() as u32).filter_map(|id| {
+        let i = c.frames.info(id);
+        Some(NativeFrameRef { label: c.frames.label(id), module_path: i.module_path.clone()?, rva: i.rva? })
+    }).collect();
     r.threads = threads.into_values().collect();
     r.samples = c.ring.len() as u64;
     r.dropped = c.ring.dropped();

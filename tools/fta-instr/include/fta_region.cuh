@@ -40,21 +40,25 @@ static __device__ unsigned int fta_region_cap_d;
 static __device__ unsigned int fta_region_idx_d;
 static __device__ unsigned int fta_region_mask_d;
 
-__device__ __forceinline__ unsigned long long fta_gt() { unsigned long long t; asm volatile("mov.u64 %0, %%globaltimer;" : "=l"(t)); return t; }
+__device__ __forceinline__ unsigned long long fta_gt() { unsigned long long t; asm volatile("mov.u64 %0, %%globaltimer;" : "=l"(t) :: "memory"); return t; }
+// timer read that cannot be scheduled before `dep` is computed (end of a register-only region)
+__device__ __forceinline__ unsigned long long fta_gt_after(float dep) { unsigned long long t; asm volatile("{ .reg .f32 d; mov.f32 d, %1; mov.u64 %0, %%globaltimer; }" : "=l"(t) : "f"(dep) : "memory"); return t; }
 __device__ __forceinline__ unsigned int fta_smid() { unsigned int r; asm volatile("mov.u32 %0, %%smid;" : "=r"(r)); return r; }
 
-__device__ __forceinline__ void fta_region_record(unsigned int id, unsigned long long t0) {
+__device__ __forceinline__ void fta_region_record_t(unsigned int id, unsigned long long t0, unsigned long long t1) {
     if (threadIdx.x | threadIdx.y | threadIdx.z) return;
     unsigned int b = blockIdx.x + gridDim.x * (blockIdx.y + gridDim.y * blockIdx.z);
     if (b & fta_region_mask_d) return;
-    unsigned long long t1 = fta_gt();
     unsigned int i = atomicAdd(&fta_region_idx_d, 1u);
     if (i >= fta_region_cap_d) return;
     fta_region_rec r; r.t0 = t0; r.t1 = t1; r.region = id; r.block = b; r.smid = fta_smid(); r.warp = 0;
     fta_region_buf_d[i] = r;
 }
+__device__ __forceinline__ void fta_region_record(unsigned int id, unsigned long long t0) { fta_region_record_t(id, t0, fta_gt()); }
 #define FTA_REGION_BEGIN(var) unsigned long long var##_fta_t0 = fta_gt()
 #define FTA_REGION_END(var, id) fta_region_record((id), var##_fta_t0)
+// End a region whose work is register-only: `value` (float) is its result, so the end time is read after it is computed.
+#define FTA_REGION_END_AFTER(var, id, value) fta_region_record_t((id), var##_fta_t0, fta_gt_after(value))
 
 __global__ void fta_region_cal_kernel(volatile unsigned int* flag, volatile unsigned long long* out, int n) {
     for (int i = 0; i < n; i++) {

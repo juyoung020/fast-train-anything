@@ -31,6 +31,8 @@ fn busy_loop_hot_function() {
     let total: u64 = r.folded_cpu.iter().map(|x| x.1).sum();
     let in_hot: u64 = r.folded_cpu.iter().filter(|(k, _)| k.contains("hot_busy_loop")).map(|x| x.1).sum();
     assert!(in_hot as f64 > 0.8 * total as f64, "hot_busy_loop in {in_hot}/{total} cpu samples");
+    let nf = r.native_frames.iter().find(|f| f.label.contains("hot_busy_loop")).expect("native frame ref for hot_busy_loop");
+    assert!(nf.module_path.ends_with(if cfg!(windows) { "fta-cpu-fixture.exe" } else { "fta-cpu-fixture" }) && nf.rva > 0, "{nf:?}");
     assert!(*r.category_totals.get("native").unwrap_or(&0) > 0);
 }
 
@@ -348,7 +350,7 @@ fn etw_wakers_and_run_queue_latency() {
     let lockw: Vec<_> = r.offcpu.wakers.iter().filter(|w| w.0.starts_with("[wait:lock]")).collect();
     assert!(!lockw.is_empty(), "no lock waker");
     // the lock is released by another locker thread: its stack is in the fixture
-    let in_fixture: u64 = lockw.iter().filter(|w| w.0.split(" <- ").nth(1).unwrap_or("").contains("fta-cpu-fixture!")).map(|w| w.1).sum();
+    let in_fixture: u64 = lockw.iter().filter(|w| w.0.split(" <- ").nth(1).unwrap_or("").contains("fta-cpu-fixture")).map(|w| w.1).sum();
     let all: u64 = lockw.iter().map(|w| w.1).sum();
     assert!(in_fixture as f64 > 0.8 * all as f64, "lock wakers in fixture {in_fixture}/{all}");
     let f = r.findings();

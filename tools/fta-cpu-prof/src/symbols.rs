@@ -13,6 +13,10 @@ pub struct FrameInfo {
     pub line: Option<u32>,
     pub lang: model::Lang,
     pub cat: Category,
+    /// native frames: image on disk and the address relative to it (PE: RVA; ELF: link-time
+    /// virtual address) — input for offline file:line symbolization (fta-prof `symbolize.rs`)
+    pub module_path: Option<String>,
+    pub rva: Option<u64>,
     label: String,
 }
 
@@ -26,8 +30,9 @@ impl FrameInfo {
             }
             _ => format!("{module}!{func}"),
         };
-        FrameInfo { module, func, file, line, lang, cat, label }
+        FrameInfo { module, func, file, line, lang, cat, module_path: None, rva: None, label }
     }
+    pub fn with_image(mut self, path: String, rva: u64) -> Self { self.module_path = Some(path); self.rva = Some(rva); self }
 }
 
 #[derive(Default)]

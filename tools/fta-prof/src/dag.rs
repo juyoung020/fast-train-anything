@@ -400,6 +400,29 @@ mod tests {
         let sp = d.span(&c);
         assert!(sp > 7_900_000.0 && sp < 8_100_000.0, "{sp}");
     }
+    /// Inconsistent timestamps (kernels that "start" before their launch call, overlapping syncs) make the
+    /// dependency graph cyclic; the scheduler then releases nodes early and later decrements their in-degree
+    /// again. That used to underflow (`dag.rs:267`, debug builds panicked on real CUPTI traces).
+    #[test]
+    fn cyclic_timestamps_do_not_underflow() {
+        let mut s = Session::default();
+        let mut steps = vec![];
+        for i in 0..5u64 {
+            let t = i * 1_000_000;
+            let c = (i * 10) as u32 + 1;
+            s.gpu.push(api("cudaLaunchKernel", t + 50_000, t + 60_000, c));
+            s.gpu.push(k("early", t + 10_000, t + 400_000, c)); // starts before its launch
+            s.gpu.push(api("cudaDeviceSynchronize", t, t + 900_000, c + 1)); // wraps the launch
+            s.gpu.push(api("cudaLaunchKernel", t + 300_000, t + 310_000, c + 2));
+            s.gpu.push(k("late", t + 200_000, t + 950_000, c + 2));
+            steps.push((t, t + 1_000_000));
+        }
+        let d = Dag::build(&s, &steps).unwrap();
+        for c in [Change::default(), Change { no_sync: true, ..Default::default() }, Change { cpu_scale: Some(0.5), ..Default::default() }] {
+            assert!(d.span(&c).is_finite());
+        }
+        let _ = d.critical_path(&s, 5);
+    }
     #[test]
     fn critical_path_attribution() {
         let (s, steps) = session();

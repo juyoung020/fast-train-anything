@@ -489,7 +489,10 @@ class Tracer:
                                      and not any(e.arr and e.fn.calls == 1 for e in self.stack))):
             self.driver = fi
             self.driver_name = fi.name
-            self.driver_done = c  # completed calls before it was recognised
+            self.driver_done = 0
+            for _ in range(c):  # completed calls before it was recognised
+                self.driver_done += 1
+                self.step_line()
         step_anc = any(e.step for e in self.stack)
         is_step = False
         rec = False

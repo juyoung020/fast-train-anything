@@ -1,4 +1,3 @@
-    crate::instr::merge(&mut s, &zone_file, &region_file, info);
 //! `run` / `attach`: spawn (or attach to) the target, run collectors, stop at steady state or budget.
 //!
 //! Collectors:
@@ -179,12 +178,27 @@ fn one_pass(o: &Opts, budget_s: f64, extra_env: &[(String, String)], info: &mut 
     let stop_file = o.out.join("gpu.ctl");
     let _ = std::fs::remove_file(&trace_file);
     let _ = std::fs::remove_file(&stop_file);
+    // in-process instrumentation outputs (fta-instr zones, fta_region.cuh kernel regions)
+    let out_abs = std::path::absolute(&o.out).unwrap_or(o.out.clone());
+    let (zone_file, region_file) = (out_abs.join("zones.fzn"), out_abs.join("regions.frg"));
+    let _ = std::fs::remove_file(&zone_file);
+    let _ = std::fs::remove_file(&region_file);
+    env.push(("FTA_ZONE_OUT".into(), zone_file.display().to_string()));
+    env.push(("FTA_REGION_OUT".into(), region_file.display().to_string()));
     let mut live = None;
+    let pm_file = out_abs.join("pm.json");
     if !o.no_gpu {
         match injection_lib() {
             Some(lib) => {
                 env.push(("CUDA_INJECTION64_PATH".into(), lib.display().to_string()));
                 env.extend(fta_gpu_trace_env(&trace_file, &stop_file));
+                // in-target PM sampling (device counter time series) chained behind the trace injection
+                if let Some(m) = metrics_injection_lib() {
+                    let _ = std::fs::remove_file(&pm_file);
+                    env.push(("FTA_CHAIN_INJECTION".into(), m.display().to_string()));
+                    env.push(("FTA_GPU_METRICS_PM_OUT".into(), pm_file.display().to_string()));
+                    env.push(("FTA_GPU_METRICS_PM_S".into(), format!("{:.2}", hold_s + measure_s)));
+                }
                 live = Some(LiveGpu { path: trace_file.clone(), tail: None, steps: LiveSteps::default(), seen: 0, open_markers: Default::default() });
             }
             None => info.notes.push("GPU trace injection library not found (build fta-gpu-trace); GPU timeline not collected".into()),
@@ -193,6 +207,7 @@ fn one_pass(o: &Opts, budget_s: f64, extra_env: &[(String, String)], info: &mut 
     let mut s = Session::default();
     s.meta.cmd = o.cmd.clone();
     s.meta.host = std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_default();
+    (s.meta.rank, s.meta.world_size) = crate::instr::rank_from_env();
     let nv = if o.no_gpu { None } else { nvml_start(info) };
     let mut child = spawn(&o.cmd, &env, &o.out.join("target.log"))?;
     let target_pid = child.id();
@@ -212,6 +227,8 @@ fn one_pass(o: &Opts, budget_s: f64, extra_env: &[(String, String)], info: &mut 
             Err(e) => info.notes.push(format!("gpu trace decode: {e}")),
         }
     }
+    crate::instr::merge(&mut s, &zone_file, &region_file, info);
+    pm_summary(&pm_file, info);
     Ok((s, stop, code))
 }
 
@@ -256,14 +273,6 @@ pub fn run(o: &Opts) -> Result<Bundle, String> {
         }
     }
     let may_probe = !o.no_gpu && o.budget_s + info.hold_s - t0.elapsed().as_secs_f64() > 4.0;
-    // in-process instrumentation outputs (fta-instr zones, fta_region.cuh kernel regions)
-    let out_abs = std::path::absolute(&o.out).unwrap_or(o.out.clone());
-    let (zone_file, region_file) = (out_abs.join("zones.fzn"), out_abs.join("regions.frg"));
-    let _ = std::fs::remove_file(&zone_file);
-    let _ = std::fs::remove_file(&region_file);
-    env.push(("FTA_ZONE_OUT".into(), zone_file.display().to_string()));
-    env.push(("FTA_REGION_OUT".into(), region_file.display().to_string()));
-    (s.meta.rank, s.meta.world_size) = crate::instr::rank_from_env();
     attach_ceilings(&mut s, &mut info, may_probe);
     info.wall_s = (t0.elapsed().as_secs_f64() * 100.0).round() / 100.0;
     info.env_per_step = o.env_per_step;
@@ -282,6 +291,20 @@ pub fn settle(b: &mut Bundle, c: &SteadyCfg) {
     }
     b.run.steps_per_s = (b.run.steps_per_s * 1000.0).round() / 1000.0;
     b.run.confidence = crate::measure::confidence(&b.run.stop, b.run.measured_steps, c.warmup + c.window, crate::measure::has_other_compute(&b.run.gpu_other_processes));
+}
+
+/// PM-sampling series written by the chained injection (`pm.json`, kept in the output dir): one collector
+/// line with sample count and max / mean of each metric, or a note on failure.
+fn pm_summary(pm_file: &Path, info: &mut RunInfo) {
+    let Ok(b) = std::fs::read(pm_file) else { return };
+    let Ok(p) = serde_json::from_slice::<fta_gpu_metrics::pmrun::PmOut>(&b) else { return };
+    if let Some(e) = &p.error { info.notes.push(format!("pm sampling: {e}")); return; }
+    let short = |m: &str| m.split('.').next().unwrap_or(m).trim_start_matches("smsp__").trim_start_matches("gr__").to_string();
+    let stats: Vec<String> = p.metrics.iter().zip(&p.values).filter(|(m, _)| m.contains("pct")).map(|(m, v)| {
+        let mx = v.iter().cloned().fold(0.0, f64::max);
+        format!("{} max {mx:.0}% mean {:.0}%", short(m), v.iter().sum::<f64>() / v.len().max(1) as f64)
+    }).collect();
+    info.collectors.push(format!("pm-sampling ({} samples @ {:.0} us{}; {})", p.start_ns.len(), p.interval_us, if p.overflow { ", overflow" } else { "" }, stats.join(", ")));
 }
 
 /// Roofline ceilings for this GPU: cached measurement, or (when `may_probe` and the budget

@@ -14,12 +14,12 @@ mod ffi {
     }
 }
 
+#[cfg(fta_cuda)]
 pub fn err_str(e: i32) -> String {
-    #[cfg(fta_cuda)]
-    unsafe {
-        return std::ffi::CStr::from_ptr(ffi::cudaGetErrorString(e)).to_string_lossy().into_owned();
-    }
-    #[allow(unreachable_code)]
+    unsafe { std::ffi::CStr::from_ptr(ffi::cudaGetErrorString(e)).to_string_lossy().into_owned() }
+}
+#[cfg(not(fta_cuda))]
+pub fn err_str(e: i32) -> String {
     format!("cuda error {e}")
 }
 

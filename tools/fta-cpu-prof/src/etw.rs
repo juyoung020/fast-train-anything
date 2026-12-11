@@ -898,7 +898,7 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
         }
         notes.push(format!("debug profile sources: {:?}", profile_sources()));
         let rd: Vec<&Tr> = c.trans.iter().filter(|t| t.kind == TR_READIED).collect();
-        notes.push(format!("debug readied {}: with waker pid {}, same pid {}, with stack {}, sample {:?}", rd.len(), rd.iter().filter(|t| t.wk_pid != 0).count(), rd.iter().filter(|t| t.wk_pid == pid).count(), rd.iter().filter(|t| t.stack != NO_STACK).count(), rd.iter().take(5).map(|t| (t.wk_pid, t.wk_tid, t.stack, t.stack != NO_STACK && !c.stacks[t.stack as usize].is_empty())).collect::<Vec<_>>()));
+        notes.push(format!("debug readied {}: with waker pid {}, same pid {}, with stack {}, sample {:?}", rd.len(), rd.iter().filter(|t| t.wk_pid != 0).count(), rd.iter().filter(|t| t.wk_pid == pid).count(), rd.iter().filter(|t| t.stack != NO_STACK && !c.stacks[t.stack as usize].is_empty()).count(), rd.iter().filter(|t| t.wk_pid == pid).take(5).map(|t| (t.wk_pid, t.wk_tid, t.stack, t.stack != NO_STACK && !c.stacks[t.stack as usize].is_empty())).collect::<Vec<_>>()));
     }
     // a spawned target was created suspended: its first state comes from its first transition
     let init_state: HashMap<u32, (u32, u32)> = initial.iter().map(|r| (r.tid, if spawned { (2, 0) } else { (r.state, r.wait) })).collect();
@@ -916,6 +916,17 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
     let mut wakers: Vec<WakerInfo> = vec![];
     let mut waker_ids: HashMap<(u32, u32, u32), u32> = HashMap::new();
     let mut waker_sids: Vec<u32> = vec![];
+    // ReadyThread stack walks carry only kernel frames (readying happens under the dispatcher
+    // lock), so the waker's user stack is its latest running-sample stack before the wake,
+    // at most two sampling periods old
+    let mut run_stacks: HashMap<u32, Vec<(u64, u32)>> = HashMap::new();
+    for sm in &c.samples { if sm.stack != NO_STACK && !c.stacks[sm.stack as usize].is_empty() { run_stacks.entry(sm.tid).or_default().push((sm.ts, sm.stack)); } }
+    let raw_period = freq / hz as u64;
+    let waker_stack = |wtid: u32, ts: u64| -> u32 {
+        let Some(v) = run_stacks.get(&wtid) else { return NO_STACK };
+        let i = v.partition_point(|x| x.0 <= ts);
+        match i.checked_sub(1).and_then(|j| v.get(j)) { Some(&(t, sid)) if ts - t <= 2 * raw_period => sid, _ => NO_STACK }
+    };
     let mut runq_ns: Vec<u64> = vec![];
     for tid in tids_all {
         let trs = by_tid.remove(&tid).unwrap_or_default();
@@ -950,7 +961,7 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
                         Some(n) if state == ring::ST_WAITING && n.kind == TR_READIED => {
                             // timed waits (Sleep / WrDelayExecution) are readied by the timer DPC
                             let timer = matches!(wait, 4 | 11);
-                            let key = if timer { (0, 0, NO_STACK) } else { (n.wk_pid, n.wk_tid, if n.wk_pid == pid { n.stack } else { NO_STACK }) };
+                            let key = if timer { (0, 0, NO_STACK) } else { (n.wk_pid, n.wk_tid, if n.wk_pid == pid { waker_stack(n.wk_tid, n.ts) } else { NO_STACK }) };
                             *waker_ids.entry(key).or_insert_with(|| {
                                 wakers.push(WakerInfo { pid: key.0, tid: key.1, frames: vec![] });
                                 waker_sids.push(key.2);
@@ -1042,7 +1053,7 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
     }
     // off-CPU: run-queue latency + wakers
     rep.offcpu.available = true;
-    rep.offcpu.reason = "ETW CSwitch + ReadyThread with the readying thread's stack walk; run-queue latency = ready (woken or preempted) → next switch-in".into();
+    rep.offcpu.reason = "ETW CSwitch + ReadyThread; the readying thread is named by the ReadyThread stack walk (kernel frames only), its user stack is its latest running sample at most 2 sampling periods before the wake; run-queue latency = ready (woken or preempted) → next switch-in".into();
     if !runq_ns.is_empty() {
         runq_ns.sort_unstable();
         let n = runq_ns.len();

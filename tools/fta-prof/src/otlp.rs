@@ -106,8 +106,9 @@ pub struct Encoded { pub bytes: Vec<u8>, pub cpu_samples: usize, pub gpu_samples
 
 pub fn encode(b: &Bundle, wall_end_unix_ns: u64) -> Encoded {
     let s = &b.session;
-    let t0 = s.t0();
-    let tend = s.gpu.iter().map(|e| e.end_ns).chain(s.cpu.iter().map(|c| c.ts_ns)).chain(s.device.iter().map(|d| d.ts_ns)).max().unwrap_or(t0).max(t0);
+    // span of the exported events only (device counters may be on another clock)
+    let t0 = s.gpu.iter().filter(|e| e.kind.is_device_work()).map(|e| e.start_ns).chain(s.cpu.iter().map(|c| c.ts_ns)).min().unwrap_or(0);
+    let tend = s.gpu.iter().filter(|e| e.kind.is_device_work()).map(|e| e.end_ns).chain(s.cpu.iter().map(|c| c.ts_ns)).max().unwrap_or(t0).max(t0);
     let unix0 = wall_end_unix_ns.saturating_sub(tend - t0);
     let to_unix = |ns: u64| unix0 + ns.saturating_sub(t0);
     let mut d = Dict::new();
@@ -258,5 +259,24 @@ pub(crate) mod tests {
         let t_first = u64::from_le_bytes(ts[..8].try_into().unwrap());
         let start = u64::from_le_bytes(fields(cpu).iter().find(|x| x.0 == 3).unwrap().2.clone().try_into().unwrap());
         assert_eq!(t_first - start, 0); // first sample is the profile start (t0)
+    }
+
+    #[test]
+    fn post_to_otlp_http_endpoint() {
+        use std::io::{Read, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = l.local_addr().unwrap().port();
+        let h = std::thread::spawn(move || {
+            let (mut c, _) = l.accept().unwrap();
+            let mut buf = vec![0u8; 65536]; let mut got = vec![];
+            loop { let n = c.read(&mut buf).unwrap(); got.extend_from_slice(&buf[..n]); let t = String::from_utf8_lossy(&got).to_string();
+                if let Some(i) = t.find("\r\n\r\n") { let len: usize = t.lines().find_map(|l| l.strip_prefix("Content-Length: ")).unwrap().trim().parse().unwrap(); if got.len() >= i + 4 + len { break; } } }
+            c.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n").unwrap();
+            String::from_utf8_lossy(&got).to_string()
+        });
+        let r = post(&format!("http://127.0.0.1:{port}/v1development/profiles"), b"\x0a\x00").unwrap();
+        let req = h.join().unwrap();
+        assert!(r.contains("200"));
+        assert!(req.starts_with("POST /v1development/profiles HTTP/1.1") && req.contains("Content-Type: application/x-protobuf"));
     }
 }

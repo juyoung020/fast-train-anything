@@ -2,3 +2,10 @@ harness/target/
 bench/
 work/evidence_cache.json
 tools/target/
+
+native/target/
+harness/target/
+evals/projects/*/.tfa/
+**/target/
+__pycache__/
+*.pyc

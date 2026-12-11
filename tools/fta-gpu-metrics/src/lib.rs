@@ -16,6 +16,7 @@
 //! CUPTI is loaded at runtime (see [`ffi`]); nothing here links CUDA at build time.
 
 pub mod deep;
+pub mod pmrun;
 pub mod ffi;
 pub mod host;
 pub mod ncu;

@@ -76,8 +76,7 @@ def test_truth_done_before_measure_steps(base):
     assert os.path.exists(os.path.join(out, "truth", "DONE"))
     lines = open(os.path.join(out, "steps.txt")).read().split("\n")
     tags = [l.split()[1] for l in lines if l.strip()]
-    assert tags == ["record"] * (K - 1) + ["measure"] * (8 - K + 1) or tags == ["record"] * K + ["measure"] * (8 - K), tags
-    assert tags.index("measure") >= K - 1 and "record" not in tags[tags.index("measure"):]
+    assert tags == ["record"] * K + ["measure"] * (8 - K), tags
 
 
 def test_replay_with_recorded_rng_is_identical(base):
@@ -118,3 +117,10 @@ def test_insensitive_case_flagged(base):
     assert "terminal" in rep["insensitive"], rep["by_fn"]  # bool outputs do not move under small input noise
     assert "physics_step" not in rep["insensitive"] and "mlp_forward_train" not in rep["insensitive"]
     assert all("@" in c for c in rep["cases"])
+
+
+def test_l3_truth_from_episodes(base):
+    l3 = R.StFile(os.path.join(base[0], "truth", "l3.safetensors"))
+    r, n = l3.get("ep_return"), l3.get("ep_len")
+    assert r.size > 0 and np.array_equal(r, n)  # CartPole: return = length
+    assert {i["name"] for i in spec(base[0])["invariants"]} == {"ep_return", "ep_len"}

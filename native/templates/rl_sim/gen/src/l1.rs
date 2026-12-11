@@ -223,7 +223,7 @@ fn perturb(d: DType, b: &[u8]) -> Vec<u8> {
         // integers (actions, counters): flip to a different valid-looking value
         DType::I32 => {
             let x = i32::from_le_bytes(b.try_into().unwrap());
-            (if x == 0 { 1 } else { 0 }).to_le_bytes().to_vec()
+            (if x == 0 { 1i32 } else { 0 }).to_le_bytes().to_vec()
         }
         DType::I64 => {
             let x = i64::from_le_bytes(b.try_into().unwrap());
@@ -282,7 +282,8 @@ pub fn run_case(manifest_dir: &str, module: &str, slot_file: &str, case: &str, l
         if let Some(e) = env {
             line += &format!("  env={e}");
         }
-        line += &format!("  first_bad={:?}  err={:.1e} (limit {:.1e})  bad={}/{}", coords(&shp, first), worst.1, worst.2, bad.len(), exp.len());
+        let err = if o.bits_sentinel[worst.0] || worst.1.is_nan() { format!("value={}", if o.bits_sentinel[worst.0] { "sentinel".to_string() } else { format!("{}", o.vals[worst.0]) }) } else { format!("err={:.1e}", worst.1) };
+        line += &format!("  first_bad={:?}  {err} (limit {:.1e})  bad={}/{}", coords(&shp, first), worst.2, bad.len(), exp.len());
         let hint = if bad.iter().all(|&i| o.bits_sentinel[i]) {
             "sentinel left -> output never written".to_string()
         } else if bad.iter().any(|&i| o.bits_sentinel[i]) {

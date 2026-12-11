@@ -53,3 +53,59 @@ pub fn scan_discounted_cpu(x: &[f32], a: &[f32], init: Option<&[f32]>, y: &mut [
         }
     }
 }
+
+/// compact part (vocab `compact`; nested here because `lib.rs` is frozen): stream compaction of a
+/// flag array into the list of set indices. [`compact::compact`] is deterministic (count -> scan ->
+/// write, stable order, bit-identical to [`compact::compact_cpu`]); [`compact::append`] is the
+/// warp-aggregated atomic append (one atomic per warp; order not deterministic). Device helper
+/// `warp_append` in `kernels/compact.cuh` for use inside slot kernels.
+pub mod compact {
+    use crate::stream::{Ctx, Stream};
+    use crate::types::*;
+    pub const CHUNK: usize = 2048;
+    #[cfg(fta_cuda)]
+    extern "C" {
+        fn fta_compact(flags: *const u8, n: usize, out: *mut u32, count: *mut u32, ws: *mut u32, s: *mut std::ffi::c_void) -> i32;
+        fn fta_append(flags: *const u8, n: usize, out: *mut u32, count: *mut u32, cap: u32, s: *mut std::ffi::c_void) -> i32;
+    }
+    pub fn workspace_len(n: usize) -> usize {
+        n.div_ceil(CHUNK).max(1)
+    }
+    /// `out[..count] = indices i with flags[i] != 0`, ascending.
+    pub fn compact(ctx: &Ctx, s: &Stream, flags: Dev<u8>, out: Dev<u32>, count: Dev<u32>, ws: Dev<u32>) -> Res<()> {
+        assert!(out.len >= flags.len && ws.len >= workspace_len(flags.len));
+        if ctx.is_cpu() {
+            let v = compact_cpu(unsafe { flags.host() });
+            unsafe {
+                out.host_mut()[..v.len()].copy_from_slice(&v);
+                count.host_mut()[0] = v.len() as u32;
+            }
+            return Ok(());
+        }
+        crate::guard::note(crate::guard::Kind::Launch);
+        #[cfg(fta_cuda)]
+        ck(unsafe { fta_compact(flags.ptr as *const u8, flags.len, out.ptr as *mut u32, count.ptr as *mut u32, ws.ptr as *mut u32, s.raw()) }, "compact")?;
+        let _ = s;
+        Ok(())
+    }
+    /// Unordered append of set indices, at most `out.len`; `count` gets the number of set flags
+    /// (may exceed capacity: overflow is visible to the caller).
+    pub fn append(ctx: &Ctx, s: &Stream, flags: Dev<u8>, out: Dev<u32>, count: Dev<u32>) -> Res<()> {
+        if ctx.is_cpu() {
+            let v = compact_cpu(unsafe { flags.host() });
+            let o = unsafe { out.host_mut() };
+            let k = v.len().min(o.len());
+            o[..k].copy_from_slice(&v[..k]);
+            unsafe { count.host_mut()[0] = v.len() as u32 };
+            return Ok(());
+        }
+        crate::guard::note(crate::guard::Kind::Launch);
+        #[cfg(fta_cuda)]
+        ck(unsafe { fta_append(flags.ptr as *const u8, flags.len, out.ptr as *mut u32, count.ptr as *mut u32, out.len as u32, s.raw()) }, "append")?;
+        let _ = s;
+        Ok(())
+    }
+    pub fn compact_cpu(flags: &[u8]) -> Vec<u32> {
+        flags.iter().enumerate().filter(|(_, &f)| f != 0).map(|(i, _)| i as u32).collect()
+    }
+}

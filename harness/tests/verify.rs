@@ -173,6 +173,8 @@ enum Mode {
     RowTable,
     /// env e's output depends on the mean over envs (cross-batch leakage)
     Leak,
+    /// leakage that cancels on the visible inputs: out[e] += 1e-3·(Σx − Σx_visible)
+    LeakHidden,
     /// env 5 is wrong
     EnvBug,
     /// writes the state input back unchanged (in-place kernel skipped)
@@ -237,6 +239,11 @@ fn fake_native(pr: &Proj, mode: Mode) {
                     Mode::Leak => {
                         let m: f64 = x.iter().sum::<f64>() / x.len() as f64;
                         f32impl(&x).iter().map(|v| v + 0.05 * m).collect()
+                    }
+                    Mode::LeakHidden => {
+                        let s0: f64 = vis[if k == "observe" { "observe/in/state@0" } else { "physics_step/in/state@0" }].to_f64().iter().sum();
+                        let d = x.iter().sum::<f64>() - s0;
+                        f32impl(&x).iter().map(|v| v + 1e-3 * d).collect()
                     }
                     Mode::EnvBug => {
                         let mut o = f32impl(&x);
@@ -394,10 +401,12 @@ fn batch_independence_hint() {
     // the leak (0.05 * mean) changes every env's value; the swap variant pins it down
     let all: String = serde_json::to_string(&rep.layers["L1"].details).unwrap();
     assert!(all.contains("not independent") || hint(&rep).contains("not independent") || hint(&rep).contains("wrong values"), "{text}");
-    // a leak small enough to pass the visible case is still caught by the swap variant
-    let pr = project("leak_small", true);
-    let (rep, text) = cycle(&pr, &args("L1"), Mode::Leak);
+    // a leak invisible on the visible inputs is caught by the env-swap variant, with its own hint
+    let pr = project("leak_hidden", true);
+    let (rep, text) = cycle(&pr, &args("L1"), Mode::LeakHidden);
     assert_eq!(rep.verdict, "fail", "{text}");
+    assert!(hint(&rep).contains("not independent (cross-batch leakage"), "{text}");
+    assert!(rep.first_mismatch.unwrap().case.contains("~env"), "{text}");
 }
 
 #[test]

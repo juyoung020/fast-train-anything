@@ -6,7 +6,7 @@ use crate::ffi::{self, ccall, Cupti};
 use crate::host::{Host, ProfilerKind};
 use std::ffi::{c_char, CString};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -51,7 +51,7 @@ struct Inner {
     counter_data: Vec<u8>,
     /// CUPTI keeps pointing at the config image after SetConfig; it must outlive sampling.
     _config: Vec<u8>,
-    series: PmSeries,
+    series: Arc<Mutex<PmSeries>>,
     buf: Vec<f64>,
 }
 unsafe impl Send for Inner {}
@@ -70,7 +70,9 @@ impl Inner {
         d.pCounterDataImage = self.counter_data.as_mut_ptr();
         d.counterDataImageSize = self.counter_data.len();
         ccall!(self.c, cuptiPmSamplingDecodeData, &mut d).map_err(|e| e.to_string())?;
-        self.series.overflow |= d.overflow != 0;
+        let series_arc = self.series.clone();
+        let mut series = series_arc.lock().unwrap_or_else(|p| p.into_inner());
+        series.overflow |= d.overflow != 0;
         let mut info = ffi::PM_GetCounterDataInfo_Params::new();
         info.pCounterDataImage = self.counter_data.as_ptr();
         info.counterDataImageSize = self.counter_data.len();
@@ -83,16 +85,19 @@ impl Inner {
             si.sampleIndex = s;
             ccall!(self.c, cuptiPmSamplingCounterDataGetSampleInfo, &mut si).map_err(|e| e.to_string())?;
             self.host.evaluate(&self.counter_data, s, &self.metric_ptrs, &mut self.buf).map_err(|e| e.to_string())?;
-            self.series.start_ns.push(si.startTimestamp);
-            self.series.end_ns.push(si.endTimestamp);
-            for (col, v) in self.series.values.iter_mut().zip(&self.buf) { col.push(*v); }
+            // the first sample after start can carry an uninitialised start timestamp (seen: 2.1e18 > end)
+            if si.startTimestamp > si.endTimestamp { continue; }
+            series.start_ns.push(si.startTimestamp);
+            series.end_ns.push(si.endTimestamp);
+            for (col, v) in series.values.iter_mut().zip(&self.buf) { col.push(*v); }
         }
+        drop(series);
         if info.numCompletedSamples > 0 { self.reset()?; }
         Ok(())
     }
 }
 
-pub struct PmSampler { inner: Option<Inner>, stop: Arc<AtomicBool>, thread: Option<JoinHandle<(Inner, Option<String>)>> }
+pub struct PmSampler { inner: Option<Inner>, stop: Arc<AtomicBool>, thread: Option<JoinHandle<(Inner, Option<String>)>>, series: Arc<Mutex<PmSeries>> }
 
 impl PmSampler {
     /// Enable + configure + start sampling on `cfg.device_index`. A CUDA context must exist on the device.
@@ -135,9 +140,10 @@ impl PmSampler {
         sz.maxSamples = cfg.max_samples;
         ccall!(c, cuptiPmSamplingGetCounterDataSize, &mut sz).map_err(|e| e.to_string())?;
         let n = metrics.len();
+        let series = Arc::new(Mutex::new(PmSeries { metrics: metrics.iter().map(|s| s.to_string()).collect(), values: vec![Vec::new(); n], ..Default::default() }));
         let mut inner = Inner {
             c, obj, host, metric_ptrs: ptrs, _metrics: cm, counter_data: vec![0u8; sz.counterDataSize], _config: config,
-            series: PmSeries { metrics: metrics.iter().map(|s| s.to_string()).collect(), values: vec![Vec::new(); n], ..Default::default() },
+            series: series.clone(),
             buf: vec![0.0; n],
         };
         inner.reset()?;
@@ -156,8 +162,11 @@ impl PmSampler {
             }
             (inner, err)
         }).map_err(|e| e.to_string())?;
-        Ok(PmSampler { inner: None, stop, thread: Some(thread) })
+        Ok(PmSampler { inner: None, stop, thread: Some(thread), series })
     }
+
+    /// Samples decoded so far (the decode thread appends every `decode_period`).
+    pub fn snapshot(&self) -> PmSeries { self.series.lock().unwrap_or_else(|p| p.into_inner()).clone() }
 
     /// Stop, drain, disable; returns the series.
     pub fn stop(mut self) -> Result<PmSeries, String> {
@@ -174,6 +183,7 @@ impl PmSampler {
         if let Some(e) = err { return Err(e); }
         r?;
         self.inner = None;
-        Ok(std::mem::take(&mut inner.series))
+        let s = std::mem::take(&mut *inner.series.lock().unwrap_or_else(|p| p.into_inner()));
+        Ok(s)
     }
 }

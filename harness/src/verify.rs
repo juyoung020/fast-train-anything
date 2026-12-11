@@ -735,10 +735,10 @@ fn compare_buf(key: &str, out: Option<&T>, hi: &T, lo: &Lo, dtype: DType, skip_e
         let w = hi.get(i);
         if let (Some(inp), true) = (input, all_same_as_input) {
             let x = inp.get(i);
-            if !(x == g || (x.is_nan() && g.is_nan())) {
+            if !((x as f32) == (g as f32) || (x.is_nan() && g.is_nan())) {
                 all_same_as_input = false;
             }
-            if !(x == w || (x.is_nan() && w.is_nan())) {
+            if !((x as f32) == (w as f32) || (x.is_nan() && w.is_nan())) {
                 any_diff_truth_input = true;
             }
         }
@@ -983,8 +983,18 @@ fn compare_l2(cx: &mut Ctx, p: &Planned, out_dir: &Path, horizon: u64) -> CaseRe
         let c = call_of(tn);
         if c < horizon {
             exact_n += 1;
-            let lo = cx.tensor(&lo_p, tn).map(Lo::Elem).unwrap_or(Lo::None);
-            let b = compare_buf(tn, got, &hi, &lo, hi.dtype, None, None, None, None);
+            let vis_lo = cx.lo_path(cx.visible_seed);
+            let vis_hi = cx.hi_path(cx.visible_seed, false);
+            let lo = match cx.tensor(&lo_p, tn) {
+                Some(l) if l.numel() == hi.numel() => Lo::Elem(l),
+                _ => match (cx.tensor(&vis_lo, tn), cx.tensor(&vis_hi, tn)) {
+                    (Some(l), Some(h)) if l.numel() == h.numel() => Lo::MaxAbs((0..l.numel()).map(|i| (l.get(i) - h.get(i)).abs()).filter(|x| x.is_finite()).fold(0.0, f64::max)),
+                    _ => Lo::None,
+                },
+            };
+            // precision of the comparison = what the native computes in (its output dtype)
+            let dt = got.map(|g| g.dtype).filter(|d| d.is_float()).unwrap_or(hi.dtype);
+            let b = compare_buf(tn, got, &hi, &lo, dt, None, None, None, None);
             if !b.ok && m.is_none() {
                 let hint = if b.missing {
                     "step output missing -> the binary did not record this step".into()
@@ -1303,7 +1313,16 @@ pub fn verify(env: &Env, a: &VerifyArgs, may_write_status: bool) -> Res<RunResul
     let pass = setup_fail.is_none() && !results.is_empty() && results.iter().all(|r| r.pass);
     let rng_site = first.as_ref().filter(|m| m.hint.contains("injects RNG")).and_then(|m| cx.contract.l1_cases.iter().find(|c| m.case.starts_with(&c.name)).and_then(|c| c.rng_calls.keys().next().cloned()));
     let rep = VerifyReport { verdict: if pass { "pass" } else { "fail" }.into(), layers, first_mismatch: first.clone(), rng_site, flags_off: flags_off.clone(), replay: replay.clone() };
-    rt::save(&env.path(&a.out), &rep)?;
+    // JSON has no NaN/inf: saved mismatch numbers are clamped (the FAIL line keeps the real values)
+    let mut saved = rep.clone();
+    if let Some(m) = saved.first_mismatch.as_mut() {
+        let fin = |x: f64| if x.is_nan() { f64::MAX } else { x.clamp(f64::MIN, f64::MAX) };
+        m.got = fin(m.got);
+        m.want = fin(m.want);
+        m.err = fin(m.err);
+        m.limit = fin(m.limit);
+    }
+    rt::save(&env.path(&a.out), &saved)?;
 
     let mut note = String::new();
     let wrote = may_write_status && flags_off.is_empty() && replay.is_empty() && (setup_fail.is_none() || authoritative);

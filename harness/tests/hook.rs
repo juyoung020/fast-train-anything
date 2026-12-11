@@ -65,8 +65,10 @@ fn planner_not_blocked_reading_reference() {
     assert!(pre_tool_use(&call(&p, "Read", json!({"file_path": f})), "planner", Some(&r)).is_none());
     assert!(pre_tool_use(&call(&p, "Bash", json!({"command": format!("cat {f}")})), "planner", Some(&r)).is_none());
     assert!(pre_tool_use(&call(&p, "Edit", json!({"file_path": "native/contract.yaml"})), "planner", Some(&r)).is_none());
-    // outside a project nothing is checked
-    let outside = r.clone();
+    // outside a project nothing is checked. A directory that does not exist under the filesystem root
+    // has no `.tfa` ancestor (temp dirs may: other tests leave `%TEMP%/.tfa` behind).
+    let outside = PathBuf::from(format!("/tfa-hook-no-project-{}/x", std::process::id()));
+    assert!(tfa::hook::project_of(&outside).is_none());
     assert!(pre_tool_use(&call(&outside, "Edit", json!({"file_path": "native/status.json"})), "worker", Some(&r)).is_none());
 }
 

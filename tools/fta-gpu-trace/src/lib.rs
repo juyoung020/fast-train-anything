@@ -190,5 +190,42 @@ pub extern "C" fn InitializeInjection() -> std::os::raw::c_int {
     if !cfg.dormant { if let Err(x) = e.enable() { eprintln!("fta-gpu-trace: {x}"); } }
     unsafe { atexit(at_exit) };
     spawn_controller(cfg);
+    chain_injection();
     1
+}
+
+/// `FTA_CHAIN_INJECTION=<lib>`: load a second CUDA injection library and call its `InitializeInjection`
+/// (CUDA_INJECTION64_PATH holds one library). fta-prof uses it for in-target PM sampling
+/// (`fta_gpu_metrics_inject`); the chained library must not subscribe to CUPTI callbacks.
+fn chain_injection() {
+    let Some(lib) = std::env::var_os("FTA_CHAIN_INJECTION").filter(|s| !s.is_empty()) else { return };
+    type Init = unsafe extern "C" fn() -> std::os::raw::c_int;
+    #[cfg(windows)]
+    let f: Option<Init> = unsafe {
+        use std::os::windows::ffi::OsStrExt;
+        extern "system" {
+            fn LoadLibraryW(n: *const u16) -> *mut std::ffi::c_void;
+            fn GetProcAddress(h: *mut std::ffi::c_void, n: *const std::ffi::c_char) -> *mut std::ffi::c_void;
+        }
+        let w: Vec<u16> = lib.encode_wide().chain(Some(0)).collect();
+        let h = LoadLibraryW(w.as_ptr());
+        let p = if h.is_null() { std::ptr::null_mut() } else { GetProcAddress(h, c"InitializeInjection".as_ptr()) };
+        (!p.is_null()).then(|| std::mem::transmute::<*mut std::ffi::c_void, Init>(p))
+    };
+    #[cfg(unix)]
+    let f: Option<Init> = unsafe {
+        use std::os::unix::ffi::OsStrExt;
+        extern "C" {
+            fn dlopen(n: *const std::ffi::c_char, flags: i32) -> *mut std::ffi::c_void;
+            fn dlsym(h: *mut std::ffi::c_void, n: *const std::ffi::c_char) -> *mut std::ffi::c_void;
+        }
+        let c = std::ffi::CString::new(lib.as_bytes()).unwrap_or_default();
+        let h = dlopen(c.as_ptr(), 2 /* RTLD_NOW */);
+        let p = if h.is_null() { std::ptr::null_mut() } else { dlsym(h, c"InitializeInjection".as_ptr()) };
+        (!p.is_null()).then(|| std::mem::transmute::<*mut std::ffi::c_void, Init>(p))
+    };
+    match f {
+        Some(f) => { unsafe { f() }; }
+        None => eprintln!("fta-gpu-trace: FTA_CHAIN_INJECTION {}: cannot load InitializeInjection", lib.to_string_lossy()),
+    }
 }
