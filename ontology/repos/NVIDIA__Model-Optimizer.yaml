@@ -1,0 +1,79 @@
+repo: NVIDIA/Model-Optimizer
+url: https://github.com/NVIDIA/Model-Optimizer
+commit: 2d4efa1e8a8bbc726079cf5e650813f930b66181
+analyzed: 2026-12-12
+domains: [quantization, llm-inference]
+relevance: core
+summary: NVIDIA 의 모델 최적화 라이브러리(구 TensorRT Model Optimizer). PTQ·QAT 가짜양자화(INT8/FP8/NVFP4/MX) CUDA·Triton 커널, max/histogram/mse 보정기, 가중치 2:4 희소화, 학습 없는 어텐션 희소화(skip-softmax 타일 생략, N:M softmax), 증류·가지치기, TensorRT-LLM/vLLM 용 체크포인트 내보내기를 한 곳에 묶는다.
+speed_claims: []
+techniques:
+  - id: skip-softmax-tile-skipping
+    new: true
+    name: 플래시 어텐션 커널 안에서 KV 타일 최대 점수가 누적 행 최대보다 log2 임계값만큼 작으면 softmax·V 로드·BMM2 를 통째로 생략
+    category: sparsity
+    bottlenecks: [memory-bandwidth, compute-bound]
+    evidence:
+      - path: modelopt/torch/kernels/sparsity/attention/skip_softmax_helpers.py
+        symbol: _skip_softmax_decision
+      - path: modelopt/torch/sparsity/attention_sparsity/methods/triton_skip_softmax.py
+        symbol: TritonSkipSoftmaxMethod
+    excerpt: |
+      can_skip = (tile_row_max < (row_max + skip_threshold_log2)) | (q_pos >= seq_len_q)
+      # Per-tile: skip entire tile only if ALL valid rows are negligible
+      skip_tile = tl.min(can_skip.to(tl.int32)) == 1
+    effect: null
+    pitfalls:
+      - "임계값을 커널의 스케일된 log2 점수 공간으로 바꿔야 함(sm_scale·log2e 곱)"
+      - "시퀀스 밖 패딩 행은 생략 가능으로 강제해야 유효 행만으로 결정됨"
+      - "희소율 측정 모드는 atomic_add 카운터를 써서 느림 — 보정 때만 켬"
+    training_use: 긴 문맥 정책/월드모델 추론에서 기여가 무시할 만한 KV 타일을 재학습 없이 건너뛰어 메모리 대역과 연산을 함께 줄임
+  - id: nm-sparse-softmax-boolean-topk
+    new: true
+    name: 4개 중 상위 N 개 선택을 정수 변환 없이 6번 비교와 불리언 다수결로 레지스터 안에서 계산(N:M 어텐션 희소)
+    category: sparsity
+    bottlenecks: [compute-bound]
+    evidence:
+      - path: modelopt/torch/kernels/sparsity/attention/skip_softmax_helpers.py
+        symbol: _sparse_nm_masks_m4
+    excerpt: |
+      c01 = x0 >= x1; c02 = x0 >= x2; c03 = x0 >= x3; c12 = x1 >= x2; ...
+      elif N == 2:  # majority: must beat at least 2 of 3
+          m0 = (c01 & c02) | (c01 & c03) | (c02 & c03)
+    effect: null
+    pitfalls:
+      - "M=8 은 tl.sort 임계값 방식이라 동점이면 N 개보다 많이 남을 수 있음"
+      - ">= 비교로 동점은 낮은 인덱스가 이김 — 항상 정확히 N 개 보장"
+    training_use: 정렬 없이 작은 그룹 top-k 마스크가 필요한 커널(희소 어텐션·MoE 라우팅 소그룹)에 그대로 쓰는 분기 없는 선택망
+  - id: calibration-absmax-hooks
+    new: false
+    name: max 보정기로 축별 amax 를 배치마다 누적 최대(torch.max)하고 448/amax 로 E4M3 가짜양자화, 단일·축별 CUDA 확장 분기
+    category: quantization
+    bottlenecks: [correctness-risk, host-sync, gpu-idle]
+    evidence:
+      - path: modelopt/torch/quantization/calib/max.py
+        symbol: MaxCalibrator.collect
+      - path: modelopt/torch/quantization/tensor_quant.py
+        symbol: scaled_e4m3_impl
+    excerpt: |
+      local_amax = quant_utils.reduce_amax(x, axis=reduce_axis).detach()
+      assert not torch.any(torch.isnan(local_amax))   # 매 배치 호스트 동기화
+      self._calib_amax = torch.max(self._calib_amax, local_amax)
+      ...
+      if amax.numel() == 1: outputs = cuda_ext_fp8.fake_e4m3fy(inputs, amax)
+      elif amax.squeeze().ndim == 1: outputs = cuda_ext_fp8.fake_e4m3fy_with_axis(inputs, amax.squeeze(), axis)
+    effect: null
+    pitfalls:
+      - "collect 의 nan/inf/음수 assert 3개가 매번 GPU→CPU 동기화를 일으킴 — 학습 루프 안에서 쓰면 GPU 유휴 발생(보정 전용)"
+      - "448/amax 가 넘치는 아주 작은 amax 는 0 으로 취급(_FP8_ZERO_AMAX_THRESHOLD)"
+      - "CUDA 확장 빌드 실패 시 조용히 eager 경로로 떨어짐 — 속도 측정 전 확인"
+    training_use: FP8 학습·QAT 에서 텐서/채널 단위 스케일 보정의 기준 구현, 단 학습 루프에서는 assert 를 빼고 비동기로
+verification:
+  - kind: other
+    path: tests
+    desc: 단위 테스트(gpu/cpu)로 가짜양자화 커널을 eager 참조와 비교
+benchmark_method: []
+anti_patterns:
+  - desc: "보정기 collect 안의 torch.any assert 가 배치마다 호스트 동기화 — 학습 중 상시 보정으로 재사용하면 GPU 유휴"
+    evidence: modelopt/torch/quantization/calib/max.py
+notes:
+  - "추정: NVFP4 블록 가짜양자화는 modelopt/torch/kernels/quantization/gemm 의 Triton 커널(fp4_fake_quant_block)로 먼저 시도하고 없으면 CUDA 확장으로 떨어짐"

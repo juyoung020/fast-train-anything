@@ -1,0 +1,23 @@
+repo: ref/baidu
+url: https://github.com/PaddlePaddle/ERNIE
+commit: 0000000000000000000000000000000000000000
+analyzed: 2026-12-12
+domains: [llm-training, distributed-training]
+relevance: core
+summary: Baidu ERNIE 4.5 (PaddlePaddle) 학습·추론 인프라 — 공식 README 근거.
+speed_claims: []
+techniques:
+  - id: intranode-ep-fp8-finegrained-recompute
+    new: true
+    name: 노드 내 전문가 병렬 + 메모리 효율 PP 스케줄 + FP8 혼합정밀 + 세밀한 재계산 조합
+    category: low-precision-training
+    bottlenecks: [communication, activation-memory]
+    evidence: [{path: "https://github.com/PaddlePaddle/ERNIE", symbol: "Scaling-Efficient Infrastructure"}]
+    excerpt: null
+    effect: {claim: "최대 ERNIE 4.5 사전학습 MFU 47%", source: "https://github.com/PaddlePaddle/ERNIE", conditions: "424B 계열"}
+    pitfalls: ["README 수준 근거 — 세부 수치는 기술 보고서"]
+    training_use: EP 를 NVLink 안에 가둬 all-to-all 비용 제한.
+verification: []
+benchmark_method: []
+anti_patterns: []
+notes: []

@@ -1,0 +1,77 @@
+repo: Xilinx/brevitas
+url: https://github.com/Xilinx/brevitas
+commit: 47d3b31ccdc23d6e0af8c6ddb31efd3abb5b9344
+analyzed: 2026-12-12
+domains: [quantization]
+relevance: partial
+summary: AMD/Xilinx 의 PyTorch 양자화 연구 라이브러리. 임의 비트폭 정수·소수점(minifloat) 양자화를 조립형 TorchScript 모듈(스케일·영점·반올림·클램프)로 구성하고 QAT, PTQ(GPTQ/GPFQ·AdaRound·학습 반올림, 등화·회전), FINN/ONNX 내보내기를 지원. 속도보다 정확도 탐색용이며 커널은 없음.
+speed_claims: []
+techniques:
+  - id: learned-rounding-hard-sigmoid
+    new: true
+    name: 반올림 방향(floor+p)을 학습 가능한 p=clamp(sigmoid(v)(ζ-γ)+γ,0,1) 로 두고 평가 때 p>0.5 로 굳힘(AdaRound)
+    category: quantization
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: src/brevitas/core/function_wrapper/learned_round.py
+        symbol: LearnedRoundHardSigmoid
+    excerpt: |
+      p = torch.sigmoid(p)
+      p = p * (self.learned_round_zeta - self.learned_round_gamma) + self.learned_round_gamma
+      p = torch.clamp(p, 0.0, 1.0)
+      if not self.training:
+          return p > 0.5
+      ...
+      def round_forward(self, x, p): return floor_ste(x) + p
+    effect: null
+    pitfalls:
+      - "ζ=1.1, γ=-0.1 로 늘린 뒤 클램프해야 p 가 0/1 에 실제로 도달(기울기 0 지점 생김)"
+      - "정규화 항으로 p 를 0/1 쪽으로 밀어야 평가 때 굳힘 오차가 작음"
+    training_use: 학습 끝난 정책망을 저비트로 내릴 때 층별 출력 재구성 손실로 반올림 방향만 짧게 학습
+  - id: runtime-stats-to-parameter-scale
+    new: true
+    name: QAT 첫 N 스텝은 활성값 통계를 모멘텀 이동평균 버퍼에 모으고 N 스텝 뒤 학습 가능한 스케일 파라미터로 제자리 초기화
+    category: quantization
+    bottlenecks: [correctness-risk, numerical-drift]
+    evidence:
+      - path: src/brevitas/core/scaling/standalone.py
+        symbol: ParameterFromRuntimeStatsScaling.training_forward
+    excerpt: |
+      if self.counter < self.collect_stats_steps:
+          ... new_counter = self.counter + 1
+          if self.counter == 0: inplace_tensor_mul(self.buffer, clamped_stats.detach())
+          else: inplace_momentum_update(self.buffer, clamped_stats.detach(), self.momentum, ...)
+      elif self.counter == self.collect_stats_steps:
+          self.init_scale()   # 내부에서 inplace_tensor_mul(self.value.detach(), self.buffer)
+    effect: null
+    pitfalls:
+      - "카운터가 파이썬 int 속성이라 TorchScript/컴파일 그래프에서 분기가 재컴파일을 유발할 수 있음(추정)"
+      - "통계 수집 중 스케일은 학습되지 않음 — 수집 스텝 수를 너무 길게 잡지 말 것"
+      - "stats = stats + 0. * self.value 로 수집 중에도 파라미터 기울기를 0 으로 만들어 DDP find_unused_parameters=True(매 스텝 그래프 순회 비용)를 피함"
+    training_use: QAT 시작 시 스케일 초기값을 데이터로 잡아 초기 발산을 막는 요령, 학습 스케일(LSQ) 과 함께
+  - id: quantization-aware-training-fake-quant
+    new: false
+    name: quant_delay_steps 동안은 원본값을 통과시키고 그 뒤 양자화값으로 전환(지연 양자화)
+    category: quantization
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: src/brevitas/core/quant/delay.py
+        symbol: _DelayQuant.forward
+    excerpt: |
+      if self.quant_delay_steps > 0:
+          self.quant_delay_steps = self.quant_delay_steps - 1
+          return x          # 아직 양자화 안 함
+      else:
+          return y
+    effect: null
+    pitfalls:
+      - "카운터가 상태 사전(state_dict)에 저장되지 않으면 재개 시 지연이 다시 시작 — _load_from_state_dict 처리 확인"
+    training_use: 부동소수 학습으로 먼저 수렴시킨 뒤 양자화를 켜는 QAT 일정
+verification:
+  - kind: other
+    path: tests
+    desc: 양자화 모듈 단위 테스트(hypothesis 기반 속성 테스트 포함)
+benchmark_method: []
+anti_patterns: []
+notes:
+  - "속도용 커널이 없고 정확도 탐색·FPGA(FINN) 내보내기 중심이라 relevance partial"

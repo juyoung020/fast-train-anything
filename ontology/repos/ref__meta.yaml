@@ -1,0 +1,127 @@
+repo: ref/meta
+url: https://arxiv.org/abs/2407.21783
+commit: 0000000000000000000000000000000000000000
+analyzed: 2026-12-12
+domains: [llm-training, distributed-training]
+relevance: core
+summary: "Meta 공개 문서(Llama 3 논문 3.3 인프라, Llama 4 블로그, PyTorch 블로그 Float8+FSDP2·Async TP)의 코드 없는 기법 모음."
+speed_claims:
+  - quote: "8,192 | 8 | 1 | 16 | 64 | 8,192 | 32 | 16M | 430 | 43%"
+    source: https://arxiv.org/abs/2407.21783
+    hardware: H100 80GB
+    precision: bf16
+    scale: "Llama 3 405B, 8192 GPU, TP8 PP16 DP64"
+    step_definition: "BF16 MFU"
+    value: 43
+    unit: "% MFU"
+    normalized: null
+    caveats: ["16K GPU 41%, 128K 문맥(CP16) 38%"]
+  - quote: "while pre-training our Llama 4 Behemoth model using FP8 and 32K GPUs, we achieved 390 TFLOPs/GPU"
+    source: https://ai.meta.com/blog/llama-4-multimodal-intelligence/
+    hardware: "32K GPU"
+    precision: mixed
+    scale: "Llama 4 Behemoth"
+    step_definition: "TFLOPs/GPU"
+    value: 390
+    unit: TFLOPs/GPU
+    normalized: null
+    caveats: []
+  - quote: "70B | 956 | 1430 | 50%"
+    source: https://pytorch.org/blog/training-using-float8-fsdp2/
+    hardware: H100
+    precision: mixed
+    scale: "Llama3 70B, seq 8K"
+    step_definition: "tokens/s/GPU, bf16 대비 float8 (둘 다 compile)"
+    value: 1.5
+    unit: x speedup
+    normalized: null
+    caveats: ["1.8B 18%, 8B 28%, 405B 52%; float8 all-gather 가 추가 ~5%"]
+techniques:
+  - id: parallelism-dim-ordering-bandwidth
+    new: true
+    name: "4D 병렬 순서 [TP, CP, PP, DP(FSDP)] — 대역폭이 가장 필요한 축을 가장 안쪽(서버 안 NVLink)에"
+    category: parallelism-model
+    bottlenecks: [communication, network-bandwidth]
+    evidence:
+      - path: https://arxiv.org/abs/2407.21783
+        symbol: "3.3.2 Parallelism for Model Scaling, Table 4"
+    excerpt: null
+    effect: {claim: "16K H100 에서 BF16 MFU 38-43%", source: "https://arxiv.org/abs/2407.21783", conditions: "Table 4"}
+    pitfalls: []
+    training_use: "병렬 축 배치는 통신량 큰 순서대로 안쪽 링크에."
+  - id: pp-stage-layer-balancing
+    new: true
+    name: "PP 첫·마지막 스테이지에서 트랜스포머 층 하나씩 빼서 임베딩·출력층 메모리·계산 균형, 마이크로배치 수 N 을 스테이지 수와 무관하게"
+    category: parallelism-model
+    bottlenecks: [load-imbalance, memory-capacity]
+    evidence:
+      - path: https://arxiv.org/abs/2407.21783
+        symbol: "3.3.2 Pipeline parallelism improvements"
+    excerpt: null
+    effect: {claim: "불필요 텐서 즉시 해제와 함께 8K 토큰 사전학습을 활성화 재계산 없이", source: "https://arxiv.org/abs/2407.21783", conditions: "405B"}
+    pitfalls: []
+    training_use: "PP 끝단 불균형 해소."
+  - id: cp-allgather-kv
+    new: true
+    name: "문맥 병렬은 링 대신 K/V all-gather, 시퀀스를 2×CP 조각으로 나눠 인과 마스크 부하 균형(GQA라 K/V 작음)"
+    category: parallelism-model
+    bottlenecks: [communication, load-imbalance]
+    evidence:
+      - path: https://arxiv.org/abs/2407.21783
+        symbol: "3.3.2 Context parallelism"
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: "128K 문맥 학습."
+  - id: fp32-grad-reduce
+    new: true
+    name: 마이크로배치 간 기울기 누적과 FSDP reduce-scatter 를 FP32 로
+    category: precision
+    bottlenecks: [numerical-drift]
+    evidence:
+      - path: https://arxiv.org/abs/2407.21783
+        symbol: "3.3.2 Numerical stability"
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: "대규모 DP 에서 bf16 누적 오차 방지."
+  - id: collective-flight-recorder
+    new: true
+    name: NCCL flight recorder(집합 통신 링버퍼 기록) + 온라인 설정 변경 추적 + 느린 랭크 탐지로 멈춤 원인 빠르게 찾기
+    category: diagnose
+    bottlenecks: [straggler, gpu-idle]
+    evidence:
+      - path: https://arxiv.org/abs/2407.21783
+        symbol: "3.3.4 Reliability"
+    excerpt: null
+    effect: {claim: "54일 동안 계획 외 중단 419회(78% 하드웨어, GPU 30.1%, HBM3 17.2%)에도 유효 학습 시간 90% 이상, 수동 개입 3회", source: "https://arxiv.org/abs/2407.21783", conditions: "16K H100"}
+    pitfalls: ["한낮 온도로 처리량 1-2% 일변동, 동기 전력 변동 수십 MW"]
+    training_use: "큰 작업의 행(hang)·느림을 랭크 단위로 지목."
+  - id: fp8-weight-allgather
+    new: true
+    name: "FSDP2 가중치 all-gather 자체를 float8 로 + 모든 층 amax 를 한 번에 stack 해 스케일 사전계산(precompute_float8_dynamic_scale_for_fsdp)"
+    category: low-precision-training
+    bottlenecks: [communication, compute-bound]
+    evidence:
+      - path: https://pytorch.org/blog/training-using-float8-fsdp2/
+        symbol: Float8 + FSDP2
+    excerpt: null
+    effect: {claim: "float8 all-gather 로 연산 FP8 이득 위에 ~5% 추가", source: "https://pytorch.org/blog/training-using-float8-fsdp2/", conditions: "H100 128-512 GPU"}
+    pitfalls: ["tensorwise 스케일, 어텐션은 bf16 유지"]
+    training_use: "FSDP 통신량 절반."
+  - id: copy-engine-collective-matmul-decompose
+    new: true
+    name: "Async TP — all-gather+matmul 을 피어별 조각 matmul 로 쪼개고 전송은 SymmetricMemory + cudaMemcpyAsync(복사 엔진, SM 0개), 두 스트림 교대로 웨이브 양자화 손실 상쇄"
+    category: communication-overlap
+    bottlenecks: [communication, gpu-idle]
+    evidence:
+      - path: https://discuss.pytorch.org/t/distributed-w-torchtitan-introducing-async-tensor-parallelism-in-pytorch/209487
+        symbol: Async TP
+    excerpt: null
+    effect: {claim: "Llama3 8B 정방향 ~29%, 70B ~20%, 종단 ~8%", source: "https://discuss.pytorch.org/t/distributed-w-torchtitan-introducing-async-tensor-parallelism-in-pytorch/209487", conditions: "64 H100, NVSwitch, 노드 안"}
+    pitfalls: ["큰 matmul 에서만 이득, 노드 내 한정"]
+    training_use: "TP 통신을 SM 을 뺏지 않고 숨김."
+verification: []
+benchmark_method: []
+anti_patterns: []
+notes: ["MetaP(층별 LR·초기화 스케일 설정)는 Llama 4 블로그에 이름만 공개, 세부 없음."]

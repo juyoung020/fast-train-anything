@@ -1,0 +1,96 @@
+repo: deepseek-ai/TileKernels
+url: https://github.com/deepseek-ai/TileKernels
+commit: 370fc7fcc09a6f7ea04679ee65c9a9f3b50f4a18
+analyzed: 2026-12-12
+domains: [gpu-kernels, llm-training, quantization]
+relevance: core
+summary: TileLang 으로 쓴 학습·추론 커널 모음(SM90/SM100·Ascend 950). MoE top-k 게이트 fwd/bwd, per-token/block/channel FP8·FP4 캐스팅, SwiGLU+양자화 융합 fwd/bwd, FP4→FP8 무손실 재양자화, 값 해시 기반 확률적 반올림, Engram 게이트, mHC(Sinkhorn) 커널. 내부 학습·추론에서 사용.
+speed_claims:
+  - quote: "Most kernels achieve performance close to the hardware's compute or memory bandwidth limits."
+    source: README.md
+    hardware: SM90/SM100
+    precision: mixed
+    scale: unknown
+    step_definition: unknown
+    value: null
+    unit: null
+    normalized: null
+    caveats: ["정량 수치 없음"]
+techniques:
+  - id: fused-swiglu-per-token-quant
+    new: true
+    name: MoE 전문가 SwiGLU 를 계산하면서 바로 per-token(1x32) FP8 양자화·topk 가중치 곱·클램프 계수까지 한 커널에서(역전파도 융합)
+    category: kernel-fusion
+    bottlenecks: [memory-roundtrip, memory-bandwidth]
+    evidence:
+      - path: tile_kernels/quant/swiglu_forward_kernel.py
+        symbol: swiglu_forward_and_per_token_cast_impl
+      - path: tile_kernels/quant/swiglu_backward_kernel.py
+        symbol: swiglu_backward
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: "FP8 MoE 학습에서 활성 → BF16 저장 → 양자화 왕복을 없앤다."
+  - id: value-hash-stochastic-rounding
+    new: true
+    name: 확률적 반올림 난수를 상태 RNG 대신 값 4개의 비트+위치를 곱·xorshift 해시해 생성 — 결정적이고 상태 없음
+    category: low-precision-training
+    bottlenecks: [numerical-drift, memory-bandwidth]
+    evidence:
+      - path: tile_kernels/quant/stochastic_rounding.py
+        symbol: rbits_hash_cuda
+    excerpt: |
+      h += T.reinterpret(values[0], T.uint32) * _MAGIC[0]
+      ...
+      h = h ^ (h >> 23); h = h * _MAGIC_A; h = h ^ (h >> 16)
+      res[0] = h * _MAGIC_B; res[0] = res[0] ^ (res[0] >> 11)
+    effect: null
+    pitfalls: ["같은 값·같은 위치면 같은 난수 — 재현성은 얻고 상관은 생길 수 있음."]
+    training_use: "저정밀 가중치·옵티마이저 갱신에 확률적 반올림을 RNG 상태 메모리 없이."
+  - id: lossless-fp4-to-fp8-requant
+    new: true
+    name: (1x32) FP4 E2M1 블록을 (32x32) FP8 E4M3 블록으로 정보 손실 없이 재양자화(역전파의 전치 레이아웃용)
+    category: quantization
+    bottlenecks: [memory-roundtrip]
+    evidence:
+      - path: tile_kernels/quant/per_block_cast_lossless_kernel.py
+        symbol: per_block_cast_lossless
+    excerpt: null
+    effect: null
+    pitfalls: ["in (1,32)/out (32,32) 만, num_tokens % 32 == 0."]
+    training_use: "FP4 순전파 텐서를 역전파 GEMM 용 FP8 로 BF16 복원 없이 바꾼다."
+  - id: register-resident-sinkhorn
+    new: true
+    name: mHC 혼합 행렬 Sinkhorn 정규화를 토큰 블록의 fragment(레지스터)에 올려 행/열 합 반복을 전부 레지스터에서
+    category: kernel-fusion
+    bottlenecks: [memory-roundtrip, launch-overhead]
+    evidence:
+      - path: tile_kernels/mhc/sinkhorn_cuda.py
+        symbol: mhc_sinkhorn_fwd_cuda
+    excerpt: |
+      for _ in T.serial(repeat - 1):
+          T.reduce_sum(comb_frag, row_sum, dim=2)
+          ... comb_frag[i, j, k] / (row_sum[i, j] + eps)
+          T.reduce_sum(comb_frag, col_sum, dim=1)
+    effect: null
+    pitfalls: []
+    training_use: "작은 행렬의 반복 정규화는 반복마다 커널을 띄우지 말고 레지스터에서."
+  - id: programmatic-dependent-launch
+    new: false
+    name: 커널 머리에 T.pdl_sync() 로 앞 커널 꼬리와 겹침(get_pdl 설정)
+    category: launch-sync
+    bottlenecks: [launch-overhead]
+    evidence:
+      - path: tile_kernels/mhc/sinkhorn_cuda.py
+        symbol: "T.pdl_sync()"
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: "작은 커널 연쇄의 런치 틈을 줄인다."
+verification:
+  - kind: reference-parity
+    path: tile_kernels/torch
+    desc: PyTorch 참조 구현과 비교(pytest, TK_TEST_LEVEL)
+benchmark_method: ["pytest --run-benchmark"]
+anti_patterns: []
+notes: []

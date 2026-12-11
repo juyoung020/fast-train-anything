@@ -1,0 +1,45 @@
+repo: google-deepmind/mctx
+url: https://github.com/google-deepmind/mctx
+commit: 428bfb7e1c931715cd3d74f9c65e9991afd86df8
+analyzed: '2026-12-12'
+domains:
+- rl-algorithm
+- rl-system
+relevance: core
+summary: JAX 배치 MCTS(MuZero/Gumbel MuZero). 트리를 [B, num_simulations+1, A] 고정 배열로 미리 할당, 시뮬레이션 루프 fori_loop, 하강은 vmap 된 while_loop, Gumbel+sequential halving 으로 적은 시뮬레이션에서 정책 개선 보장.
+speed_claims: []
+techniques:
+- id: batched-preallocated-search-tree
+  new: true
+  name: 노드 수 = num_simulations+1 로 트리 배열 사전 할당, UNVISITED 인덱스 마스크, batch_update 로 배치별 노드 쓰기
+  category: memory-layout
+  bottlenecks:
+  - branch-divergence
+  - python-overhead
+  evidence:
+  - path: mctx/_src/tree.py
+    symbol: Tree
+  - path: mctx/_src/search.py
+    symbol: search (fori_loop), simulate (vmap+while_loop), expand batch_update
+  effect: null
+  pitfalls: []
+  training_use: 탐색 기반 RL(AlphaZero류)을 가속기 배치로
+- id: gumbel-sequential-halving-search
+  new: true
+  name: 루트에서 Gumbel-top-k 후보를 뽑고 sequential halving 으로 시뮬레이션 배분 → 시뮬레이션 수가 적어도 정책 개선
+  category: algo-selection
+  bottlenecks:
+  - sample-efficiency
+  - wallclock-eval-cost
+  evidence:
+  - path: mctx/_src/policies.py
+    symbol: gumbel_muzero_policy
+  - path: mctx/_src/seq_halving.py
+    symbol: score_considered
+  effect: null
+  pitfalls: []
+  training_use: 시뮬레이션 예산을 크게 줄인 탐색 학습
+verification: []
+benchmark_method: []
+anti_patterns: []
+notes: []

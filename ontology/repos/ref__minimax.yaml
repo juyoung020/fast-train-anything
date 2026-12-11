@@ -1,0 +1,73 @@
+repo: ref/minimax
+url: https://arxiv.org/abs/2501.08313
+commit: 0000000000000000000000000000000000000000
+analyzed: 2026-12-12
+domains: [llm-training, distributed-training]
+relevance: core
+summary: MiniMax-01/M1 보고서의 문서 전용 기법(Lightning attention 하이브리드, LASP+, EP-ETP 겹침, CISPO, FP32 LM head).
+speed_claims: []
+techniques:
+  - id: hybrid-linear-softmax-attention
+    new: true
+    name: 7개 lightning(선형) 어텐션 층마다 softmax 1층(1/8), 블록 내 left-product·블록 간 KV 상태 right-product
+    category: attention-kernels
+    bottlenecks: [algorithmic-complexity, kv-cache-memory]
+    evidence: [{path: "https://arxiv.org/abs/2501.08313", symbol: "Lightning Attention"}]
+    excerpt: null
+    effect: {claim: "100K 생성에서 DeepSeek-R1 FLOPs 의 약 25%, 64K 50% 미만", source: "https://arxiv.org/abs/2506.13585", conditions: "M1"}
+    pitfalls: []
+    training_use: 장문 RL 롤아웃·학습 비용 감소(M1 RL 512 H800 3주, 53.47만 달러).
+  - id: lasp-plus-allgather-kv-state
+    new: true
+    name: 선형 어텐션 시퀀스 병렬의 직렬 send-recv 사슬을 로컬 KV 상태 계산 + AllGather 로 교체, varlen ring attention 으로 패딩 제거
+    category: parallelism-model
+    bottlenecks: [communication, load-imbalance]
+    evidence: [{path: "https://arxiv.org/abs/2501.08313", symbol: "LASP+ / Varlen Ring Attention"}]
+    excerpt: null
+    effect: null
+    pitfalls: ["varlen LASP+ 는 입력을 256 블록에 패딩"]
+    training_use: 1M 문맥 학습.
+  - id: ep-etp-token-group-overlap
+    new: true
+    name: MoE 에 ETP·EDP 그룹을 따로 두고 토큰 그룹 단위로 all-to-all 과 전문가 계산을 겹침
+    category: communication-overlap
+    bottlenecks: [communication]
+    evidence: [{path: "https://arxiv.org/abs/2501.08313", symbol: "EP-ETP overlap"}]
+    excerpt: null
+    effect: {claim: "순수 MoE 통신 부담 50% 감소", source: "https://arxiv.org/abs/2501.08313", conditions: "1,500~2,500 H800"}
+    pitfalls: []
+    training_use: MoE 학습 통신 숨김.
+  - id: cispo-clip-is-weight
+    new: true
+    name: 토큰 업데이트 대신 중요도 가중치를 클립(stop-grad)해 모든 토큰이 기울기에 기여
+    category: optimizer-design
+    bottlenecks: [sample-efficiency]
+    evidence: [{path: "https://arxiv.org/abs/2506.13585", symbol: CISPO}]
+    excerpt: null
+    effect: {claim: "DAPO 성능에 스텝 50%로 도달", source: "https://arxiv.org/abs/2506.13585", conditions: "Qwen2.5-32B AIME24"}
+    pitfalls: ["하한 없음(ε_low 크게), ε_high 만 조정"]
+    training_use: 낮은 확률 반성 토큰이 클립돼 사라지는 문제를 막는다.
+  - id: fp32-lm-head-rl-precision
+    new: true
+    name: RL 에서 학습·추론 토큰 확률 불일치를 LM 출력층 FP32 로 해결
+    category: precision
+    bottlenecks: [numerical-drift, correctness-risk]
+    evidence: [{path: "https://arxiv.org/abs/2506.13585", symbol: "precision mismatch"}]
+    excerpt: null
+    effect: {claim: "학습-추론 확률 상관 약 0.9→0.99, 보상 상승 회복", source: "https://arxiv.org/abs/2506.13585", conditions: ""}
+    pitfalls: []
+    training_use: RL 보상이 안 오를 때 첫 점검 항목.
+  - id: repetition-early-truncation
+    new: true
+    name: 연속 3,000 토큰이 모두 확률 0.99 초과면 롤아웃 조기 종료
+    category: scheduling-batching
+    bottlenecks: [tail-latency]
+    evidence: [{path: "https://arxiv.org/abs/2506.13585", symbol: "early truncation"}]
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 반복 루프에 빠진 롤아웃이 GPU 를 잡아먹지 않게.
+verification: []
+benchmark_method: []
+anti_patterns: []
+notes: []

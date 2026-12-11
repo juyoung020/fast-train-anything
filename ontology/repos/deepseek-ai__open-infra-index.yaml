@@ -1,0 +1,60 @@
+repo: deepseek-ai/open-infra-index
+url: https://github.com/deepseek-ai/open-infra-index
+commit: 56d86855fcf6e08fdfd45ce6280bd24322c93351
+analyzed: 2026-12-12
+domains: [education-reference, llm-inference, distributed-training]
+relevance: partial
+summary: 2025-02 오픈소스 주간 목차와 Day 6 V3/R1 추론 시스템 개요(교차 노드 EP, 이중 마이크로배치 겹침, 3종 부하 분산, 운영 통계). Fire-Flyer(SC24)·ISCA25 논문 링크.
+speed_claims:
+  - quote: "Each H800 node delivers an average throughput of ~73.7k tokens/s input (including cache hits) during prefilling or ~14.8k tokens/s output during decoding."
+    source: 202502OpenSourceWeek/day_6_one_more_thing_deepseekV3R1_inference_system_overview.md
+    hardware: H800 x8 노드
+    precision: mixed
+    scale: "운영 24시간 평균 226.75 노드"
+    step_definition: "운영 서비스"
+    value: 14800
+    unit: tokens/s/node
+    normalized: null
+    caveats: ["입력 608B 중 342B(56.3%) 디스크 KV 캐시 적중"]
+techniques:
+  - id: attention-dp-moe-ep
+    new: true
+    name: 어텐션·공유 전문가는 DP, 라우팅 전문가는 교차 노드 EP(프리필 EP32, 디코드 EP144)로 나눠 전문가당 배치를 키움
+    category: parallelism-model
+    bottlenecks: [memory-bandwidth, communication]
+    evidence:
+      - path: 202502OpenSourceWeek/day_6_one_more_thing_deepseekV3R1_inference_system_overview.md
+        symbol: "Large-scale Cross-node Expert Parallelism"
+    excerpt: null
+    effect: null
+    pitfalls: ["DP 인스턴스 간 부하 분산이 필수(프리필·디코드·EP 분산기 3종)."]
+    training_use: "희소 MoE는 EP를 넓혀 전문가당 배치를 늘려야 GEMM 효율이 난다."
+  - id: dual-microbatch-comm-overlap
+    new: false
+    name: 프리필은 마이크로배치 2개 교대, 디코드는 어텐션을 두 단계로 쪼갠 5단 파이프라인으로 통신을 숨김
+    category: communication-overlap
+    bottlenecks: [communication]
+    evidence:
+      - path: 202502OpenSourceWeek/day_6_one_more_thing_deepseekV3R1_inference_system_overview.md
+        symbol: "Computation-Communication Overlapping"
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: "단계 길이가 불균형하면 단계를 더 쪼개 파이프라인을 맞춘다."
+  - id: prefill-decode-disaggregation
+    new: true
+    name: 프리필과 디코드를 다른 인스턴스·다른 병렬도로 분리
+    category: scheduling-batching
+    bottlenecks: [tail-latency, load-imbalance]
+    evidence:
+      - path: 202502OpenSourceWeek/day_6_one_more_thing_deepseekV3R1_inference_system_overview.md
+        symbol: "prefill-decode disaggregation"
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: "RL 롤아웃 생성 서버에서도 TTFT·TBT 를 따로 최적화."
+verification: []
+benchmark_method: []
+anti_patterns: []
+notes:
+  - "주간 하드웨어 재배치: 낮에는 추론 전 노드, 밤에는 추론 노드를 줄여 연구·학습에 배정."

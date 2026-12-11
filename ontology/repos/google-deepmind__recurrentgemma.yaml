@@ -1,0 +1,53 @@
+repo: google-deepmind/recurrentgemma
+url: https://github.com/google-deepmind/recurrentgemma
+commit: 2efa84dac0e68e63547a27a18fa943c98f1c312e
+analyzed: '2026-12-12'
+domains:
+- llm-training
+- gpu-kernels
+relevance: core
+summary: Griffin 기반 RecurrentGemma. 선형 RNN(LRU) 스캔을 Pallas 커널(VMEM 캐리, fori_loop)로, 시퀀스 축 샤딩 시 각 샤드를 h0=0 으로 돌린 뒤 누적곱으로 보정해 순차 의존 제거.
+speed_claims: []
+techniques:
+- id: sequence-sharded-linear-scan-correction
+  new: true
+  name: 시퀀스를 장치에 나눠 각자 h0=0 으로 스캔, 이전 샤드 마지막 h 와 누적곱 prod(a) 로 y 를 사후 보정
+  category: multi-device
+  bottlenecks:
+  - algorithmic-complexity
+  - communication
+  evidence:
+  - path: recurrentgemma/jax/pallas.py
+    symbol: multi_shard_correction, linear_rnn_shard_corrected_pallas_call
+  excerpt: h[shard+1, t] = prod(a[shard+1, :t]) * h[shard, -1] + f(a, x)
+  effect: null
+  pitfalls: []
+  training_use: 긴 시퀀스 RNN/SSM 학습을 시퀀스 병렬로
+- id: fixed-capacity-buffers
+  new: false
+  name: 캐리 h·a_prod 를 VMEM scratch 에 두고 블록 단위 fori_loop, 누산 fp32, 블록 크기는 나누어떨어질 때까지 반감
+  category: memory-layout
+  bottlenecks:
+  - memory-roundtrip
+  evidence:
+  - path: recurrentgemma/jax/pallas.py
+    symbol: linear_rnn_pallas_kernel, compute_tile_size, get_acc_dtype
+  effect: null
+  pitfalls: []
+  training_use: 스캔 커널 타일 선택
+- id: dual-backend-dispatch
+  new: false
+  name: '스캔 구현 선택: Pallas / associative / 선형 네이티브'
+  category: algo-selection
+  bottlenecks:
+  - algorithmic-complexity
+  evidence:
+  - path: recurrentgemma/jax/scan.py
+    symbol: ScanType
+  effect: null
+  pitfalls: []
+  training_use: 장치별 최적 스캔 선택
+verification: []
+benchmark_method: []
+anti_patterns: []
+notes: []

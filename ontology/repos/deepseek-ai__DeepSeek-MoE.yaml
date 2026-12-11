@@ -1,0 +1,35 @@
+repo: deepseek-ai/DeepSeek-MoE
+url: https://github.com/deepseek-ai/DeepSeek-MoE
+commit: 66edeee5a4f75cbd76e0316229ad101805a90e01
+analyzed: 2026-12-12
+domains: [llm-training]
+relevance: partial
+summary: DeepSeekMoE 16B 모델 카드. 세분화 전문가 분할+공유 전문가 격리로 약 40% 계산량에 7B 밀집과 동등. 학습 코드는 추론/미세조정 예제 수준.
+speed_claims:
+  - quote: "With only 40.5% of computations, DeepSeekMoE 16B achieves comparable performance with DeepSeek 7B."
+    source: README.md
+    hardware: unknown
+    precision: unknown
+    scale: "16B MoE, 2T 토큰"
+    step_definition: "동등 성능 대비 FLOPs"
+    value: 40.5
+    unit: "% compute"
+    normalized: null
+    caveats: []
+techniques:
+  - id: fine-grained-shared-experts
+    new: true
+    name: 전문가를 잘게 쪼개 활성 조합 수를 늘리고, 공통 지식은 항상 켜지는 공유 전문가로 분리
+    category: model-reduction
+    bottlenecks: [compute-bound]
+    evidence:
+      - path: README.md
+        symbol: "fine-grained expert segmentation and shared experts isolation"
+    excerpt: null
+    effect: {claim: "약 40% 계산으로 7B 밀집과 동등", source: README.md, conditions: "2T 토큰"}
+    pitfalls: []
+    training_use: "같은 FLOPs 에 용량을 늘리는 구조 선택."
+verification: []
+benchmark_method: []
+anti_patterns: []
+notes: []

@@ -1,0 +1,73 @@
+repo: ref/bytedance
+url: https://arxiv.org/abs/2402.15627
+commit: 0000000000000000000000000000000000000000
+analyzed: 2026-12-12
+domains: [llm-training, distributed-training]
+relevance: core
+summary: ByteDance 문서 전용 기법(MegaScale 1만 GPU 학습 등).
+speed_claims: []
+techniques:
+  - id: parallel-transformer-block
+    new: true
+    name: 어텐션과 MLP 를 직렬 대신 병렬로 계산(같은 입력)해 커널·통신 융합 여지 확대
+    category: kernel-fusion
+    bottlenecks: [communication, compute-bound]
+    evidence: [{path: "https://arxiv.org/abs/2402.15627", symbol: "Parallel transformer block"}]
+    excerpt: null
+    effect: {claim: "MFU 47.7%→52.3%", source: "https://arxiv.org/abs/2402.15627", conditions: "175B, 256 GPU 절제"}
+    pitfalls: ["모델 구조 변경 — 품질 확인 필요"]
+    training_use: 사전학습 설계 단계에서 선택.
+  - id: dp-allgather-prefetch-rs-per-chunk
+    new: true
+    name: ZeRO all-gather 를 반복 시작에 데이터 적재와 겹쳐 미리, reduce-scatter 는 모델 청크 역전파마다 즉시
+    category: communication-overlap
+    bottlenecks: [communication]
+    evidence: [{path: "https://arxiv.org/abs/2402.15627", symbol: "Data parallelism overlap"}]
+    excerpt: null
+    effect: {claim: "통신 시간 1/(2·vpp_size), 누적 +11.8% MFU", source: "https://arxiv.org/abs/2402.15627", conditions: "175B"}
+    pitfalls: []
+    training_use: 분산 옵티마이저 통신을 계산 뒤로.
+  - id: lamb-large-batch-fewer-bubbles
+    new: true
+    name: LAMB 로 배치 4배 키워 같은 PP 에서 파이프라인 거품 87.5% 감소
+    category: optimizer-design
+    bottlenecks: [gpu-idle]
+    evidence: [{path: "https://arxiv.org/abs/2402.15627", symbol: LAMB}]
+    excerpt: null
+    effect: {claim: "거품 87.5% 감소", source: "https://arxiv.org/abs/2402.15627", conditions: "175B"}
+    pitfalls: ["본문은 4배, 절제 실험은 3배로 표기가 다름"]
+    training_use: PP 거품이 큰 설정에서 배치 확장.
+  - id: fast-collective-init-redis
+    new: true
+    name: NCCL 통신 그룹 초기화를 TCPStore→Redis, 그룹 생성 순서 변경으로 장벽 O(n²)→O(n)
+    category: launch-sync
+    bottlenecks: [host-sync, developer-time]
+    evidence: [{path: "https://arxiv.org/abs/2402.15627", symbol: "Fast initialization"}]
+    excerpt: null
+    effect: {claim: "2,048 GPU 1047s→5s 미만, 1만+ GPU 30s 미만", source: "https://arxiv.org/abs/2402.15627", conditions: ""}
+    pitfalls: []
+    training_use: 잦은 재시작 시 초기화 비용 제거.
+  - id: hostmem-ckpt-then-hdfs-broadcast-restore
+    new: true
+    name: 체크포인트를 호스트 메모리로 수 초에 덤프 후 HDFS 로 비동기, 복구는 DP 그룹당 한 워커만 읽고 broadcast
+    category: data-pipeline
+    bottlenecks: [host-sync, network-bandwidth]
+    evidence: [{path: "https://arxiv.org/abs/2402.15627", symbol: "Fault tolerance"}]
+    excerpt: null
+    effect: {claim: "15분 내 진행 회복, 유효 학습 시간 90% 이상, 장애 90% 이상 자동 처리", source: "https://arxiv.org/abs/2402.15627", conditions: "수 주, 100회 이상 재시작"}
+    pitfalls: []
+    training_use: 대규모 학습 goodput.
+  - id: straggler-rank-detection
+    new: false
+    name: CUDA 이벤트 타이머로 랭크별 구간 시간 히트맵, 느린 호스트(0.5%) 제거 · GC 같은 소프트웨어 straggler 제거
+    category: diagnose
+    bottlenecks: [straggler]
+    evidence: [{path: "https://arxiv.org/abs/2402.15627", symbol: "Straggler"}]
+    excerpt: null
+    effect: {claim: "느린 호스트 제거 +0.7% MFU", source: "https://arxiv.org/abs/2402.15627", conditions: ""}
+    pitfalls: ["파이썬 GC 가 reduce-scatter 시점을 어긋나게 함 — 수동 GC"]
+    training_use: 대규모에서 가장 느린 랭크가 전체를 결정.
+verification: []
+benchmark_method: []
+anti_patterns: []
+notes: []

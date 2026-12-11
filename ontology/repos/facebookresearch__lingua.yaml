@@ -1,0 +1,65 @@
+repo: facebookresearch/lingua
+url: https://github.com/facebookresearch/lingua
+commit: 437d680e521873bb5971067148a69587790da853
+analyzed: 2026-12-12
+domains: [llm-training]
+relevance: core
+summary: "Meta 연구용 최소 LLM 학습 코드. FSDP2+compile+Float8+연산 단위 선택적 재계산, 다중 프로세스 데이터 선읽기, 커스텀 CUDA 스캔을 torch.compile 친화적으로 감싸는 법, MFU/HFU 자동 프로파일."
+speed_claims: []
+techniques:
+  - id: selective-activation-checkpoint
+    new: false
+    name: 연산 단위 SAC 정책 — mm·_scaled_mm·플래시 어텐션·reduce_scatter 출력만 저장(MUST_SAVE), 나머지는 재계산
+    category: memory-saving
+    bottlenecks: [activation-memory]
+    evidence:
+      - path: lingua/distributed.py
+        symbol: "default_no_recompute_ops / get_default_policy"
+    excerpt: |
+      return (CheckpointPolicy.MUST_SAVE if func in no_recompute_ops
+              else CheckpointPolicy.PREFER_RECOMPUTE)
+    effect: null
+    pitfalls: []
+    training_use: "비싼 GEMM·어텐션·통신 결과만 남기고 원소별 연산은 다시 계산해 메모리를 줄인다."
+  - id: custom-op-fake-for-compile
+    new: true
+    name: 외부 CUDA 커널을 torch.library.custom_op + register_fake 로 감싸 torch.compile 그래프 끊김 없이 사용
+    category: jit-compilation
+    bottlenecks: [python-overhead, recompilation]
+    evidence:
+      - path: apps/fastRNN/component/compilable_scan.py
+        symbol: "scan_fwd / _scan_fwd_fake"
+    excerpt: |
+      @torch.library.custom_op("scan::scan_fwd", mutates_args=(), device_types="cuda")
+      @scan_fwd.register_fake
+    effect: null
+    pitfalls: ["fake 함수의 출력 모양·dtype이 실제와 다르면 컴파일 결과가 틀린다"]
+    training_use: "직접 짠 커널(스캔·충돌 등)을 compile 된 학습 스텝에 넣을 때."
+  - id: zero-redundancy-optimizer
+    new: false
+    name: 층마다 fully_shard, 마지막 층만 reshard_after_forward=False
+    category: parallelism-data
+    bottlenecks: [memory-capacity, communication]
+    evidence:
+      - path: lingua/distributed.py
+        symbol: default_fsdp_grouping_plan
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: "마지막 층은 역전파 첫 단계에서 바로 다시 쓰므로 다시 모으지 않는다."
+  - id: async-prefetch-overlap
+    new: false
+    name: 읽기→소스 샘플→토큰화→고정 길이 패킹→배치 선읽기를 별도 프로세스(Queue)로, 재개 가능한 상태 저장
+    category: data-pipeline
+    bottlenecks: [dataloader-stall, preprocessing-cost]
+    evidence:
+      - path: lingua/data.py
+        symbol: "pack_tokens / prefetch_data_loader (multiprocessing Process, Queue)"
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: "토큰화를 학습 프로세스 밖으로 빼서 GPU 가 데이터 기다리지 않게."
+verification: []
+benchmark_method: ["lingua/profiling.py 가 xformers 프로파일러로 MFU·HFU 를 자동 계산"]
+anti_patterns: []
+notes: ["2025-07 이후 갱신 없음(연구용 스냅샷)."]

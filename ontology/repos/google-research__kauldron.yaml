@@ -1,0 +1,39 @@
+repo: google-research/kauldron
+url: https://github.com/google-research/kauldron
+commit: b3b376acd02fce0270d53237e071e1cf65bf1d5a
+analyzed: '2026-12-12'
+domains:
+- ml-framework
+relevance: partial
+summary: Kauldron 학습 라이브러리. train_step jit 에 state donate, 평가를 학습 잡과 분리된 별도 잡(체크포인트 감시)으로, 프로파일러 훅.
+speed_claims: []
+techniques:
+- id: separate-eval-job-from-checkpoints
+  new: true
+  name: '평가를 학습 잡 안(EveryNSteps) 또는 별도 잡(StandaloneEveryCheckpoint: 새 체크포인트마다, 느리면 중간 건너뜀)으로, 여러 평가는 job_group 으로 한 잡에'
+  category: postprocessing-reduction
+  bottlenecks:
+  - wallclock-eval-cost
+  - gpu-idle
+  evidence:
+  - path: kauldron/evals/run_strategies.py
+    symbol: StandaloneEveryCheckpoint, job_group
+  effect: null
+  pitfalls: []
+  training_use: 평가가 학습 가속기를 멈추지 않게
+- id: buffer-donation
+  new: false
+  name: train_step 을 jit(donate_argnames=("state",))
+  category: memory-saving
+  bottlenecks:
+  - memory-capacity
+  evidence:
+  - path: kauldron/train/train_step.py
+    symbol: jax.jit donate_argnames state
+  effect: null
+  pitfalls: []
+  training_use: 상태 이중 메모리 제거
+verification: []
+benchmark_method: []
+anti_patterns: []
+notes: []

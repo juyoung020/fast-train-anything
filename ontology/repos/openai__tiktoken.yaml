@@ -1,0 +1,69 @@
+repo: openai/tiktoken
+url: https://github.com/openai/tiktoken
+commit: 79dc2c0533685b893616c78160b5d9e40876e724
+analyzed: 2026-12-12
+domains: [data-loading, llm-training]
+relevance: partial
+summary: "OpenAI BPE 토크나이저(Rust 코어). 전처리(토큰화) 비용 줄이기의 교과서 — 스레드별 정규식 복제로 락 경합 제거, GIL 해제 + 파이썬 스레드 풀, LRU 캐시 대신 어휘 자체를 캐시로, FxHash."
+speed_claims:
+  - quote: "tiktoken is between 3-6x faster than a comparable open source tokeniser"
+    source: README.md
+    hardware: unknown
+    precision: unknown
+    scale: "1GB 텍스트, GPT-2 토크나이저"
+    step_definition: "처리량, GPT2TokenizerFast 대비"
+    value: 6
+    unit: x speedup
+    normalized: null
+    caveats: ["3-6배 범위"]
+techniques:
+  - id: per-thread-clone-shared-state
+    new: true
+    name: 공유 정규식 객체를 스레드 수(128)만큼 복제해 스레드 ID 해시로 고름 — 내부 스크래치 락 경합 제거
+    category: thread-sync-reduction
+    bottlenecks: [lock-contention, preprocessing-cost]
+    evidence:
+      - path: src/lib.rs
+        symbol: "MAX_NUM_THREADS / _get_tl_regex / hash_current_thread"
+    excerpt: |
+      &self.regex_tls[hash_current_thread() % MAX_NUM_THREADS]
+      regex_tls: (0..MAX_NUM_THREADS).map(|_| regex.clone()).collect(),
+    effect: null
+    pitfalls: ["fancy_regex find_at 이 regex 내부 가변 스크래치에서 경합 — 'absolutely kills performance'"]
+    training_use: "다중 스레드 전처리에서 공유 객체를 스레드별로 복제."
+  - id: offthread-native-call
+    new: false
+    name: Rust 호출 중 GIL 해제(py.detach) + 파이썬 ThreadPoolExecutor(num_threads=8) 배치 인코딩, rayon 은 이득 없어 제거
+    category: cpu-parallel
+    bottlenecks: [python-overhead, preprocessing-cost]
+    evidence:
+      - path: src/py.rs
+        symbol: py.detach
+      - path: tiktoken/core.py
+        symbol: encode_batch
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: "토큰화 데이터 로더를 프로세스 대신 스레드로 병렬화."
+  - id: vocab-as-hot-cache
+    new: true
+    name: "BPE 결과 LRU 캐시(RwLock) 대신 어휘 테이블 조회 자체를 캐시로 — 조각이 통째 토큰이면 즉시 반환"
+    category: preprocessing-reduction
+    bottlenecks: [lock-contention, preprocessing-cost]
+    evidence:
+      - path: src/lib.rs
+        symbol: "Caching 주석 / encode_ordinary"
+    excerpt: |
+      // we could get rid of the cache, if we treat the set of tokens as a cache!
+    effect: {claim: "FxHashMap 이 5-10% 이득, 단순 regex 문법이면 3배", source: src/lib.rs, conditions: "주석의 저자 측정"}
+    pitfalls: ["RwLock 캐시는 읽기만 해도 다중 스레드 성능을 떨어뜨렸다(저자 관찰)"]
+    training_use: "전처리 캐시를 락 있는 공유 캐시로 만들기 전에 정적 테이블로 대체 가능한지 본다."
+verification:
+  - kind: unit
+    path: tests/test_encoding.py
+    desc: 인코딩·디코딩 왕복
+benchmark_method: ["scripts/benchmark.py: 1GB 텍스트 처리량"]
+anti_patterns:
+  - desc: "BPE 병합을 O(mn) 벡터로 — n 이 작아 캐시 지역성이 힙보다 낫다는 의도적 선택, 큰 조각은 _byte_pair_merge_large 로 분기"
+    evidence: src/lib.rs
+notes: []

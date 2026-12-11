@@ -2,7 +2,7 @@ repo: modelscope/ms-swift
 url: https://github.com/modelscope/ms-swift
 commit: bdc7c9b459593c53995094950520c4f28b10b3d4
 analyzed: 2026-12-12
-domains: [llm-finetuning, llm-training, rlhf]
+domains: [llm-finetuning, llm-training, distributed-training]
 relevance: core
 summary: ModelScope 의 파인튜닝·RLHF 통합 프레임워크(600+ 모델). 속도 관련 핵심은 다중 프로세스 binpack 시퀀스 패킹, Ulysses all-to-all + zigzag 링 어텐션 결합 시퀀스 병렬, 층 그룹 단위 이중 버퍼 활성 CPU 오프로드(D2H/H2D 전용 스트림), LISA 무작위 층 활성화. 대부분 ring-flash-attention·verl·TE 에서 가져온 코드를 다듬어 통합한 형태.
 speed_claims: []
@@ -11,7 +11,7 @@ techniques:
     new: false
     name: 1000 개 묶음마다 binpacking.to_constant_volume 로 고정 길이 상자에 채우고, 패킹을 여러 프로세스 워커로 병렬 실행
     category: preprocessing-reduction
-    bottlenecks: [preprocessing-cost, padding-waste]
+    bottlenecks: [preprocessing-cost, load-imbalance]
     evidence:
       - path: swift/dataset/packing.py
         symbol: calculate_matched_group / _spawn_workers / PACKING_BATCH_SIZE
@@ -27,8 +27,8 @@ techniques:
   - id: ulysses-head-alltoall-sp
     new: true
     name: Ulysses 시퀀스 병렬 — q/k/v 를 all-to-all 로 '시퀀스 분할→헤드 분할' 전환 후 로컬 어텐션, 역전파는 scatter/gather 축을 바꾼 같은 all-to-all
-    category: distributed-comm
-    bottlenecks: [memory-capacity, comm-bandwidth]
+    category: parallelism-model
+    bottlenecks: [activation-memory, communication]
     evidence:
       - path: swift/sequence_parallel/ulysses.py
         symbol: _SeqAllToAll / DistributedAttention.forward
@@ -45,8 +45,8 @@ techniques:
   - id: ring-attention-lse-merge
     new: false
     name: zigzag 링 어텐션 — 각 rank 가 앞·뒤 반쪽 블록을 가져 인과 부하를 맞추고, 블록 결과를 시그모이드 형 안정 공식으로 out/lse 누적, KV 송수신을 계산과 겹침
-    category: distributed-comm
-    bottlenecks: [comm-latency, load-imbalance]
+    category: parallelism-model
+    bottlenecks: [communication, load-imbalance]
     evidence:
       - path: swift/sequence_parallel/zigzag_ring_attn.py
         symbol: update_out_and_lse / zigzag_ring_flash_attn_varlen_forward / get_half_index
@@ -66,7 +66,7 @@ techniques:
     new: true
     name: 층 그룹 단위 활성 CPU 오프로드 — d2h·h2d 전용 스트림 두 개, 그룹 커밋 시점에 한 그룹 늦게 일괄 오프로드·역전파에서 한 그룹 앞서 일괄 프리페치, 같은 저장소 텐서는 한 번만 복사
     category: gpu-residency
-    bottlenecks: [activation-memory, gpu-idle, pcie-bandwidth]
+    bottlenecks: [activation-memory, gpu-idle, pcie-transfer]
     evidence:
       - path: swift/callbacks/activation_cpu_offload.py
         symbol: AsyncDoubleBufferGroupOffloadHandler.bulk_offload_group / synchronize_on_group_commit_forward / bulk_reload_group

@@ -1,0 +1,61 @@
+repo: deepseek-ai/DeepSeek-V3.2-Exp
+url: https://github.com/deepseek-ai/DeepSeek-V3.2-Exp
+commit: 87e509a2e5a100d221c97df52c6e8be7835f0057
+analyzed: 2026-12-12
+domains: [llm-inference, llm-training, gpu-kernels]
+relevance: core
+summary: DeepSeek Sparse Attention(DSA) 실험 모델의 추론 코드. FP8 라이트닝 인덱서(ReLU 점수, 하다마드 회전 후 FP8 양자화)가 토큰마다 상위 2048 키를 골라 MLA 를 희소로. TileLang 커널(act_quant, fp8_gemm, fp8_index), 비트 연산 2의 거듭제곱 스케일.
+speed_claims: []
+techniques:
+  - id: dsa-lightning-indexer-topk
+    new: true
+    name: 소수 헤드의 FP8 인덱서가 q·k 를 ReLU 후 헤드 가중합해 점수, 쿼리마다 top-k(2048) 키만 메인 어텐션에 남김 — 코어 어텐션 O(L²)→O(Lk)
+    category: attention-kernels
+    bottlenecks: [algorithmic-complexity, memory-bandwidth]
+    evidence:
+      - path: inference/model.py
+        symbol: "Indexer.forward (index_topk=2048)"
+      - path: inference/kernel.py
+        symbol: fp8_index_kernel
+    excerpt: |
+      T.gemm(k_smem, q_smem, logits, transpose_A=False, transpose_B=True, clear_accum=True)
+      for i_h, i3_n in T.Parallel(h, blk_n2):
+          logits[i3_n, i_h] = T.max(logits[i3_n, i_h], 0) * q_s_frag[i_h]
+      T.reduce_sum(logits, logits_sum, dim=1)
+    effect: {claim: "V3.1-Terminus 와 벤치 동등(MMLU-Pro 85.0 vs 85.0)", source: README.md, conditions: "같은 학습 설정"}
+    pitfalls: ["인덱서 자체는 여전히 O(L²) — FP8·소수 헤드로 싸게 만든 것.", "top-k 커널이 느리면 이득이 사라짐(DeepSelect 참조)."]
+    training_use: "긴 문맥 학습·롤아웃에서 어텐션을 선택적 희소로. 밀집 워밍업으로 인덱서만 먼저 맞추고(KL) 희소 학습."
+  - id: hadamard-rotation-incoherence
+    new: false
+    name: 인덱서 q/k 를 FP8 로 양자화하기 전에 하다마드 변환으로 이상치 분산
+    category: quantization
+    bottlenecks: [numerical-drift]
+    evidence:
+      - path: inference/model.py
+        symbol: rotate_activation
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: "저정밀 점수 계산 전 회전으로 오차 감소."
+  - id: power-of-two-scale-bit-trick
+    new: true
+    name: FP8 스케일을 2의 거듭제곱(UE8M0)으로 — log2 올림을 지수 비트 추출+가수 비영 검사, 2^n 을 (n+127)<<23 재해석으로 계산
+    category: precision
+    bottlenecks: [instruction-throughput, numerical-drift]
+    evidence:
+      - path: inference/kernel.py
+        symbol: "fast_log2_ceil, fast_pow2, fast_round_scale"
+    excerpt: |
+      bits_x = T.reinterpret("uint32", x)
+      exp_x = (bits_x >> 23) & 0xFF
+      man_bits = bits_x & ((1 << 23) - 1)
+      return T.Cast("int32", exp_x - 127 + T.if_then_else(man_bits != 0, 1, 0))
+    effect: null
+    pitfalls: []
+    training_use: "2의 거듭제곱 스케일은 곱셈이 지수 덧셈이라 역양자화 오차가 없고 하드웨어 MX 형식과 호환."
+verification: []
+benchmark_method: []
+anti_patterns: []
+notes:
+  - "pass_configs 에서 워프 특화·TMA·fast math 를 끈 참조용 커널 — 운영 커널은 FlashMLA/DeepGEMM."
+  - "인덱서 top-k 결과를 rank 0 에서 broadcast 해 랭크 간 일치 assert."

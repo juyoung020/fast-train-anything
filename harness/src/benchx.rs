@@ -70,6 +70,11 @@ mod sys {
 }
 
 pub fn run_timed(cmd: &[String], dir: &Path) -> Res<Run> {
+    run_timed_pad(cmd, dir, 0)
+}
+
+/// `pad` bytes of env padding (TFA_PAD) shift the child's stack/env layout so layout bias averages out.
+pub fn run_timed_pad(cmd: &[String], dir: &Path, pad: usize) -> Res<Run> {
     if cmd.is_empty() {
         return err("empty command");
     }
@@ -79,6 +84,7 @@ pub fn run_timed(cmd: &[String], dir: &Path) -> Res<Run> {
     let mut child = std::process::Command::new(resolve_prog(&cmd[0]))
         .args(&cmd[1..])
         .current_dir(dir)
+        .env("TFA_PAD", "x".repeat(pad))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -177,6 +183,57 @@ pub fn quartiles(xs: &[f64]) -> (f64, f64, f64) {
     (q(0.25), q(0.5), q(0.75))
 }
 
+/// Tukey fences: indices of mild (1.5 IQR) and severe (3 IQR) outliers. Reported, never dropped.
+pub fn tukey(xs: &[f64]) -> (Vec<usize>, Vec<usize>) {
+    let (q1, _, q3) = quartiles(xs);
+    let iqr = q3 - q1;
+    let mut mild = vec![];
+    let mut severe = vec![];
+    for (i, &x) in xs.iter().enumerate() {
+        if x < q1 - 3.0 * iqr || x > q3 + 3.0 * iqr {
+            severe.push(i)
+        } else if x < q1 - 1.5 * iqr || x > q3 + 1.5 * iqr {
+            mild.push(i)
+        }
+    }
+    (mild, severe)
+}
+
+/// Bootstrap test on the ratio of medians (b/a - 1). Returns (verdict, ci_low_pct, ci_high_pct).
+/// improved/regressed only if the 95% CI lies entirely beyond +-noise_pct; lower is better.
+pub fn bootstrap_change(a: &[f64], b: &[f64], noise_pct: f64, iters: usize, seed: u64) -> (&'static str, f64, f64) {
+    if a.len() < 3 || b.len() < 3 {
+        return ("inconclusive", f64::NAN, f64::NAN);
+    }
+    let mut rng = Rng(seed);
+    let mut ch = Vec::with_capacity(iters);
+    for _ in 0..iters {
+        let ra: Vec<f64> = (0..a.len()).map(|_| a[rng.below(a.len())]).collect();
+        let rb: Vec<f64> = (0..b.len()).map(|_| b[rng.below(b.len())]).collect();
+        ch.push((quartiles(&rb).1 / quartiles(&ra).1 - 1.0) * 100.0);
+    }
+    ch.sort_by(|x, y| x.partial_cmp(y).unwrap());
+    let lo = ch[(iters as f64 * 0.025) as usize];
+    let hi = ch[((iters as f64 * 0.975) as usize).min(iters - 1)];
+    let v = if hi < -noise_pct {
+        "improved"
+    } else if lo > noise_pct {
+        "regressed"
+    } else if lo >= -noise_pct && hi <= noise_pct {
+        "no-change"
+    } else {
+        "inconclusive"
+    };
+    (v, lo, hi)
+}
+
+/// Harness overhead: median wall time of an empty command, subtracted from reported times.
+pub fn calibrate_overhead(dir: &Path, n: usize) -> f64 {
+    let empty: Vec<String> = if cfg!(windows) { vec!["cmd".into(), "/C".into(), "exit".into(), "0".into()] } else { vec!["true".into()] };
+    let xs: Vec<f64> = (0..n).filter_map(|_| run_timed(&empty, dir).ok().map(|r| r.wall)).collect();
+    if xs.is_empty() { 0.0 } else { quartiles(&xs).1 }
+}
+
 pub fn stats(xs: &[f64]) -> J {
     if xs.is_empty() {
         return J::Null;
@@ -238,13 +295,17 @@ pub fn provenance(dir: &Path) -> J {
         "logical_threads": std::thread::available_parallelism().map(|n| n.get()).ok(),
         "load_at_start": load,
         // query only (no CUDA context is created): shows whether another job holds the GPU
-        "gpu": cap("nvidia-smi", &["--query-gpu=name,driver_version,memory.total,clocks.sm,power.draw", "--format=csv,noheader"]),
+        "gpu": cap("nvidia-smi", &["--query-gpu=name,driver_version,memory.total,clocks.sm,power.draw,clocks_throttle_reasons.active", "--format=csv,noheader"]),
         "gpu_busy_at_start": cap("nvidia-smi", &["--query-gpu=utilization.gpu,memory.used", "--format=csv,noheader"]),
         "tfa_version": env!("CARGO_PKG_VERSION"),
     })
 }
 
 pub struct AbOpts {
+    /// stop early once every side's rel stdev <= this (e.g. 0.005) after >= 5 rounds
+    pub until_stable: Option<f64>,
+    /// hard cap on total measuring time (seconds)
+    pub max_time: Option<f64>,
     pub baseline: Vec<String>,
     pub candidate: Vec<String>,
     pub rounds: usize,
@@ -271,16 +332,33 @@ pub fn ab_bench(dir: &Path, o: &AbOpts) -> Res<J> {
     let mut metric = [vec![], vec![], vec![]];
     let mut micro: [Vec<BTreeMap<String, f64>>; 3] = [vec![], vec![], vec![]];
     let mut warnings = vec![];
+    let overhead = calibrate_overhead(dir, 5);
+    let mut rng = Rng(now());
+    let t_start = Instant::now();
+    let mut rounds_done = 0;
     for round in 0..o.rounds.max(1) {
+        if let Some(mt) = o.max_time {
+            if round >= 3 && t_start.elapsed().as_secs_f64() > mt {
+                warnings.push(format!("stopped after {round} rounds: --max-time {mt}s"));
+                break;
+            }
+        }
+        if let Some(th) = o.until_stable {
+            let rs = |v: &Vec<f64>| { let m = v.iter().sum::<f64>() / v.len() as f64; (v.iter().map(|x| (x - m).powi(2)).sum::<f64>() / v.len() as f64).sqrt() / m };
+            if round >= 5 && wall.iter().all(|v| rs(v) <= th) {
+                break;
+            }
+        }
+        rounds_done += 1;
         let mut order = [0usize, 1, 2];
         order.rotate_left(round % 3);
         for &side in &order {
-            let r = run_timed(sides[side], dir)?;
+            let r = run_timed_pad(sides[side], dir, rng.below(4096))?;
             if !r.ok {
                 return err(format!("round {round}: `{}` failed:\n{}", sides[side].join(" "), clip(&r.out, 1500)));
             }
             eprintln!("round {round} {}: {:.3}s", ["baseline", "baseline(A/A)", "candidate"][side], r.wall);
-            wall[side].push(r.wall);
+            wall[side].push((r.wall - overhead).max(0.0));
             if let Some(c) = r.cpu {
                 cpu[side].push(c);
             }
@@ -337,8 +415,20 @@ pub fn ab_bench(dir: &Path, o: &AbOpts) -> Res<J> {
             warnings.push(format!("{n}: max/min > 10x — compilation/caching inside the timed runs? add warm-up"));
         }
     }
+    let mut outliers = json!({});
+    for (i, n) in ["baseline", "baseline_aa", "candidate"].iter().enumerate() {
+        let (mild, severe) = tukey(&wall[i]);
+        if severe.contains(&0) || mild.contains(&0) {
+            warnings.push(format!("{n}: first timed run is an outlier — warm-up too short?"));
+        }
+        outliers[*n] = json!({"mild": mild, "severe": severe});
+    }
+    let (bv, blo, bhi) = bootstrap_change(&wall[0], &wall[2], 1.0, 2000, 7);
     Ok(json!({
         "mode": "aa-rotation",
+        "rounds_done": rounds_done, "harness_overhead_s": overhead,
+        "tukey_outliers": outliers,
+        "bootstrap": {"verdict": bv, "ci95_change_pct": [blo, bhi], "noise_threshold_pct": 1.0},
         "judged_on": if use_metric { format!("metric `{}` ({} is better)", o.metric_prefix.clone().unwrap_or_default(), if o.higher_is_better {"higher"} else {"lower"}) } else { "wall time".into() },
         "rounds": o.rounds, "warmup_per_side": o.warmup,
         "verdict": verdict,
@@ -356,6 +446,15 @@ pub fn ab_bench(dir: &Path, o: &AbOpts) -> Res<J> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn tukey_and_bootstrap() {
+        let (m, s) = tukey(&[10.0, 1.0, 1.01, 0.99, 1.0, 1.02, 0.98]);
+        assert!(s.contains(&0) || m.contains(&0));
+        let a = [1.0, 1.01, 0.99, 1.0, 1.02, 0.98, 1.0];
+        let b: Vec<f64> = a.iter().map(|x| x * 0.8).collect();
+        assert_eq!(bootstrap_change(&a, &b, 1.0, 1000, 1).0, "improved");
+        assert_eq!(bootstrap_change(&a, &a, 1.0, 1000, 1).0, "no-change");
+    }
     #[test]
     fn quartiles_match_python() {
         // statistics.quantiles([1,2,3,4,5,6,7,8], n=4) == [2.25, 4.5, 6.75]

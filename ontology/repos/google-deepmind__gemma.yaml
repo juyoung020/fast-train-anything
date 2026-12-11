@@ -1,0 +1,56 @@
+repo: google-deepmind/gemma
+url: https://github.com/google-deepmind/gemma
+commit: 19e2a13999ba10b818ee128dfe33a8d50afa1684
+analyzed: '2026-12-12'
+domains:
+- llm-inference
+- llm-finetuning
+- quantization
+relevance: partial
+summary: Gemma JAX 라이브러리. 샘플러는 고정 길이 캐시 + lax.while_loop 하나로 생성, 길이 값은 배열로 넘겨 재컴파일 방지, int4/SFP8 양자화·LoRA(peft).
+speed_claims: []
+techniques:
+- id: static-args-recompile-guard
+  new: false
+  name: init_cache_length 등을 파이썬 int 대신 배열로 상태에 넣어 프롬프트 길이마다 재컴파일 방지
+  category: jit-compilation
+  bottlenecks:
+  - recompilation
+  evidence:
+  - path: gemma/gm/text/_sampler_loop.py
+    symbol: SamplingState.init_cache_length (Int array), _sample_loop jax.jit static_argnames=self
+  excerpt: '# Are converted to array to avoid re-compilation when `init_cache_length`'
+  effect: null
+  pitfalls: []
+  training_use: 가변 길이 롤아웃 생성기
+- id: jit-whole-step
+  new: false
+  name: 생성 전체를 jit 된 lax.while_loop 한 번으로(스텝마다 파이썬 왕복 없음), 스트림 모드만 스텝 jit
+  category: jit-compilation
+  bottlenecks:
+  - python-overhead
+  - launch-overhead
+  evidence:
+  - path: gemma/gm/text/_sampler_loop.py
+    symbol: '_sample_loop: jax.lax.while_loop(cond_fn, step_fn, state)'
+  effect: null
+  pitfalls: []
+  training_use: LLM 롤아웃 생성을 장치 루프로
+- id: lora-low-rank-adapter
+  new: false
+  name: peft 인터셉터로 기존 모듈에 LoRA/양자화 주입
+  category: memory-saving
+  bottlenecks:
+  - optimizer-state-memory
+  evidence:
+  - path: gemma/peft/_lora.py
+    symbol: LoRA
+  - path: gemma/peft/_quantization.py
+    symbol: IntDense int4, SimulateQuantizedDense SFP8
+  effect: null
+  pitfalls: []
+  training_use: 파인튜닝 메모리 절감
+verification: []
+benchmark_method: []
+anti_patterns: []
+notes: []

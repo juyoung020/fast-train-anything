@@ -2,88 +2,108 @@ repo: deepseek-ai/3FS
 url: https://github.com/deepseek-ai/3FS
 commit: e23f2af4a0c39a4270888737a35a7327a5e59a5d
 analyzed: 2026-12-12
-domains: [data-loading, distributed-training, llm-inference]
-relevance: partial
-summary: DeepSeek 의 AI 학습·추론용 분산 파일 시스템(SSD + RDMA, CRAQ 강한 일관성, FoundationDB 메타데이터). 계산 노드에서 학습 표본에 무작위 접근해도 충분히 빨라 프리페치·셔플 단계를 없애고, USRBIO(io_uring 형태 공유메모리 링 + IB 등록된 대형 공유 버퍼)로 FUSE 커널 경로와 복사를 우회하며, 체크포인트·KV 캐시 저장도 담당한다.
+domains: [data-loading, hpc-scheduling, llm-training, llm-inference]
+relevance: core
+summary: Fire-Flyer File System. SSD+RDMA 분산 파일시스템으로 학습 데이터 로딩(셔플·프리페치 불필요한 임의 접근), 체크포인트, 추론 KV 캐시를 맡는다. CRAQ 체인 복제(읽기는 아무 복제본), FoundationDB 위 무상태 메타, FUSE 안 네이티브 클라이언트의 io_uring 식 공유 링(USRBIO) 제로카피 I/O.
 speed_claims:
-  - quote: "The final aggregate read throughput reached approximately 6.6 TiB/s with background traffic from training jobs"
+  - quote: "The final aggregate read throughput reached approximately 6.6 TiB/s with background traffic from training jobs."
     source: README.md
-    hardware: 180 storage nodes (2x200Gbps IB, 16x14TiB NVMe each), 500+ clients (1x200Gbps IB)
+    hardware: "180 스토리지 노드(2x200Gbps IB, 14TiB NVMe x16), 500+ 클라이언트"
     precision: unknown
-    scale: "180 storage / 500+ client nodes"
-    step_definition: 대형 블록 읽기 스트레스 시험 총 처리량
+    scale: "180 nodes"
+    step_definition: "대블록 읽기 스트레스"
     value: 6.6
     unit: TiB/s
     normalized: null
-    caveats: [학습 작업 배경 트래픽 존재]
-  - quote: "Sorting 110.5 TiB of data across 8,192 partitions completed in 30 minutes and 14 seconds, achieving an average throughput of 3.66 TiB/min"
+    caveats: []
+  - quote: "Sorting 110.5 TiB of data across 8,192 partitions completed in 30 minutes and 14 seconds, achieving an average throughput of 3.66 TiB/min."
     source: README.md
-    hardware: 25 storage + 50 compute nodes
+    hardware: "25 스토리지 + 50 계산 노드"
     precision: unknown
     scale: "110.5 TiB GraySort"
-    step_definition: smallpond 2단계 정렬 전체
+    step_definition: "smallpond 2단계 정렬"
     value: 3.66
     unit: TiB/min
     normalized: null
     caveats: []
   - quote: "peak throughput reaching up to 40 GiB/s"
     source: README.md
-    hardware: KVCache clients 1x400Gbps NIC/node
+    hardware: "KVCache 클라이언트 1x400Gbps"
     precision: unknown
-    scale: KVCache 클라이언트 전체
-    step_definition: KV 캐시 읽기 처리량 최고치
+    scale: "클라이언트 노드 1개"
+    step_definition: "KV 캐시 읽기"
     value: 40
     unit: GiB/s
     normalized: null
-    caveats: [최고치(peak)]
+    caveats: []
 techniques:
-  - id: random-access-storage-no-shuffle
+  - id: usrbio-shared-ring-zero-copy-io
     new: true
-    name: 저장 계층이 무작위 접근에도 대역폭을 내게 만들어 데이터로더의 프리페치·셔플 버퍼 단계를 없앰
-    category: preprocessing-reduction
-    bottlenecks: [dataloader-stall, preprocessing-cost]
-    evidence:
-      - path: README.md
-        symbol: "Dataloaders: Eliminates the need for prefetching or shuffling datasets by enabling random access"
-    effect: {claim: "총 읽기 약 6.6 TiB/s", source: README.md, conditions: "180 저장 노드, 500+ 클라이언트"}
-    pitfalls:
-      - 클러스터 규모 RDMA·NVMe 전제 — 단일 머신에서는 NVMe 무작위 읽기 특성으로 대체해 판단
-    training_use: 로컬 NVMe 에서도 무작위 접근이 충분히 빠르면 샤드·셔플 버퍼 구조 없이 인덱스 무작위 읽기로 단순화
-  - id: user-space-io-ring
-    new: true
-    name: io_uring 형태 공유메모리 요청 링(Ior) + IB 등록 대형 공유 버퍼(Iov)로 커널 FUSE 경로와 데이터 복사 우회, io_depth 만큼 모아 일괄 발행
-    category: thread-sync-reduction
-    bottlenecks: [latency-bound, memory-roundtrip, host-sync]
+    name: FUSE 경로는 메타 연산만, 데이터는 사용자-데몬 공유 메모리 Iov(IB 등록) + 공유 링 Ior 로 io_uring 처럼 일괄 제출(io_depth)하는 제로카피 비동기 I/O
+    category: data-pipeline
+    bottlenecks: [dataloader-stall, lock-contention, memory-roundtrip]
     evidence:
       - path: src/lib/api/UsrbIo.md
-        symbol: hf3fs_iorcreate4 (entries, io_depth, timeout, numa)
+        symbol: "hf3fs_iorcreate4, hf3fs_iov"
+      - path: docs/design_notes.md
+        symbol: "Asynchronous zero-copy API"
     excerpt: |
       int hf3fs_iorcreate4(struct hf3fs_ior *ior, const char *hf3fs_mount_point,
-                           int entries, bool for_read, int io_depth, int timeout, int numa, uint64_t flags);
-      // io_depth > 0: io_depth 개 요청이 쌓이면 일괄 발행, < 0: 최대 timeout 까지 모아 발행
-    effect: null
+                           int entries, bool for_read, int io_depth,
+                           int timeout, int numa, uint64_t flags);
+    effect: {claim: "FUSE 는 4KiB 읽기 약 400K/s 에서 커널 스핀락 경합으로 포화", source: docs/design_notes.md, conditions: "Linux 5.x FUSE"}
     pitfalls:
-      - 등록된 fd 만 사용 가능, Ior 은 읽기 또는 쓰기 전용
-    training_use: 데이터 읽기 요청을 링 버퍼에 모아 일괄 발행하고 버퍼는 미리 등록된 공유 메모리로(시스템 호출·복사 최소화)
-  - id: numa-irq-pinning
-    new: false
-    name: Ior 공유메모리를 NUMA 노드 지정 할당, 저장 서비스는 NUMA 도메인당 하나
-    category: cpu-parallel
-    bottlenecks: [cache-miss, latency-bound]
+      - "링은 스레드마다 따로 — 링 공유는 동기화 비용(설계 노트)."
+      - "fd 를 등록해야 USRBIO 사용 가능."
+    training_use: "작은 임의 샘플 읽기가 많은 데이터로더는 POSIX read 대신 공유 링 일괄 제출로 SSD·RDMA 대역을 채운다. 셔플·프리페치 계층이 필요 없어진다."
+  - id: craq-read-any-replication
+    new: true
+    name: 체인 복제(CRAQ) — 쓰기는 머리에서 꼬리로, 읽기는 체인의 모든 복제본에 분산해 읽기 대역을 복제 수만큼 쓴다
+    category: data-pipeline
+    bottlenecks: [network-bandwidth, load-imbalance]
     evidence:
-      - path: src/lib/api/UsrbIo.md
-        symbol: numa 파라미터
-      - path: README.md
-        symbol: "2 NUMA domains/node, 1 storage service/NUMA"
+      - path: docs/design_notes.md
+        symbol: "Data replication"
+      - path: src/storage/service/ReliableForwarding.cc
+        symbol: ReliableForwarding
+    excerpt: null
+    effect: null
+    pitfalls: ["pending 버전이 있으면 특수 상태를 돌려주고 클라이언트가 재시도 또는 relaxed read — 꼬리에 버전 질의하지 않음."]
+    training_use: "읽기 위주(학습 데이터·체크포인트 로드)는 모든 복제본을 읽기에 쓰도록 배치."
+  - id: recovery-traffic-spread-chain-placement
+    new: true
+    name: 체인 테이블을 균형 불완전 블록 설계(BIBD)로 짜 SSD 하나가 죽어도 그 읽기 트래픽이 나머지 모든 SSD에 1/(n-1)씩 퍼지게(정수계획으로 풂)
+    category: problem-structure
+    bottlenecks: [straggler, load-imbalance]
+    evidence:
+      - path: docs/design_notes.md
+        symbol: "Balanced traffic during recovery"
+    excerpt: null
     effect: null
     pitfalls: []
-    training_use: I/O 버퍼와 처리 스레드를 같은 NUMA 노드에
+    training_use: "장애 중에도 데이터로더 처리량이 꺾이지 않게 복제 배치를 설계."
+  - id: async-checkpoint-writer
+    new: false
+    name: 3FS 일괄 쓰기 API로 대규모 병렬 체크포인트(Fire-Flyer 논문 노드당 10 GiB/s 이상, 약 5분 주기)
+    category: data-pipeline
+    bottlenecks: [postprocessing-cost]
+    evidence:
+      - path: README.md
+        symbol: "Checkpointing"
+      - path: https://arxiv.org/abs/2408.14158
+        symbol: "Checkpointing"
+    excerpt: null
+    effect: {claim: "노드당 10 GiB/s 이상, 저장 수 초, 5분 주기", source: "https://arxiv.org/abs/2408.14158", conditions: "Fire-Flyer 2"}
+    pitfalls: []
+    training_use: "체크포인트를 자주(분 단위) 저장해 장애 손실을 줄인다."
 verification:
   - kind: other
     path: specs/README.md
-    desc: P 언어 명세(형식 명세)로 프로토콜 검증
+    desc: P 언어 명세로 프로토콜 모델 검사
 benchmark_method:
-  - USRBIO 용 fio 엔진(benchmarks/fio_usrbio)으로 측정
-anti_patterns: []
+  - "fio USRBIO 엔진(benchmarks/fio_usrbio)으로 측정"
+anti_patterns:
+  - desc: "FUSE read 경로로 작은 임의 읽기 — 커널 스핀락 경합으로 약 400K IOPS 에서 멈춤"
+    evidence: docs/design_notes.md
 notes:
-  - 단일 PC RL 에는 직접 쓰지 않음, 데이터 로딩 구조 단순화 원리로만 참고
+  - "DeepInfer QA: KV 캐시 저장은 10+2 이레이저 코딩, 11개 노드에 동시 요청해 아무 10개 응답으로 복원(꼬리 지연 회피), LRU GC, 약 100 PiB."

@@ -1,0 +1,25 @@
+repo: ref/huggingface
+url: https://huggingface.co/spaces/nanotron/ultrascale-playbook
+commit: 0000000000000000000000000000000000000000
+analyzed: 2026-12-12
+domains: [distributed-training, education-reference]
+relevance: core
+summary: "Ultra-Scale Playbook — 512 GPU까지 4,100회 이상 실험으로 정리한 메모리 공식·병렬화 선택 규칙."
+speed_claims: []
+techniques:
+  - id: memory-budget-formula-first
+    new: true
+    name: "파라미터당 16바이트(bf16 2+기울기 2+fp32 마스터 4+Adam 8, fp32 누적 시 20), 활성 = L·s·b·h·(34+5·a·s/h)로 먼저 계산하고 병렬화 결정"
+    category: diagnose
+    bottlenecks: [memory-capacity, activation-memory]
+    evidence:
+      - path: https://nanotron-ultrascale-playbook.static.hf.space/index.html
+        symbol: Memory usage in Transformers
+    excerpt: null
+    effect: {claim: "선택 재계산으로 GPT-3 175B 활성 70%↓, 계산 2.7%↑; 전체 재계산은 30-40%↑", source: "https://nanotron-ultrascale-playbook.static.hf.space/index.html", conditions: ""}
+    pitfalls: ["TP 를 노드 밖(8→16)으로 내면 ~43% 저하, PP 는 ~14%", "DP 512 넘으면 통신을 다 못 숨김"]
+    training_use: "mbs 최대→DP→기울기 누적 순으로 전역 배치 맞추기."
+verification: []
+benchmark_method: []
+anti_patterns: []
+notes: ["ZeRO-3 통신 3Ψ vs ZeRO-2 2Ψ; 1F1B 는 버블 (p-1)/m 을 줄이지 않고 활성 메모리만 줄임."]

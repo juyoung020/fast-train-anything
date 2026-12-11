@@ -1,0 +1,28 @@
+repo: google-deepmind/rlax
+url: https://github.com/google-deepmind/rlax
+commit: 036c859d6be16659db1dce7e4381431149a8eed3
+analyzed: '2026-12-12'
+domains:
+- rl-algorithm
+relevance: partial
+summary: JAX RL 손실·리턴 연산 모음. V-trace·λ-리턴 등을 lax.scan 역방향 누적으로 구현해 jit/vmap 친화적.
+speed_claims: []
+techniques:
+- id: jit-whole-step
+  new: false
+  name: 다단계 리턴·V-trace 오차를 lax.scan(reverse) 로 계산, 배치는 vmap
+  category: vectorization
+  bottlenecks:
+  - python-overhead
+  evidence:
+  - path: rlax/_src/vtrace.py
+    symbol: 'vtrace: jax.lax.scan'
+  - path: rlax/_src/multistep.py
+    symbol: lambda_returns
+  effect: null
+  pitfalls: []
+  training_use: GAE/V-trace 를 학습 스텝 jit 안에
+verification: []
+benchmark_method: []
+anti_patterns: []
+notes: []

@@ -1,0 +1,51 @@
+repo: databricks/megablocks
+url: https://github.com/databricks/megablocks
+commit: 952db33d6eac334d22c61e47a0d5d41446298784
+analyzed: 2026-12-12
+domains: [distributed-training, gpu-kernels]
+relevance: core
+summary: "드롭 없는 MoE(dMoE)를 128 블록 희소 행렬 곱으로 재구성해 capacity_factor 와 토큰 버림을 없앰. cub 히스토그램·정렬, 블록 패딩 gather/scatter Triton 커널, grouped GEMM 경로."
+speed_claims:
+  - quote: "MegaBlocks dMoEs outperform MoEs trained with Tutel by up to 40%"
+    source: README.md
+    hardware: unknown
+    precision: unknown
+    scale: "Tutel 최고 capacity_factor 대비"
+    step_definition: "학습 시간"
+    value: 1.4
+    unit: x speedup
+    normalized: null
+    caveats: ["dense Megatron 대비 최대 2.4x"]
+techniques:
+  - id: block-sparse-dropless-moe
+    new: true
+    name: 전문가별 토큰 수를 128 의 배수로 올림(round_up)해 블록 대각 희소 위상(topology)을 만들고 블록 희소 GEMM 한 번으로 모든 전문가 처리
+    category: sparsity
+    bottlenecks: [load-imbalance, tensor-core-underuse]
+    evidence:
+      - path: megablocks/layers/dmoe.py
+        symbol: "topology / indices_and_padded_bins (blocking=128)"
+      - path: csrc/histogram.h
+        symbol: cub::DeviceHistogram::HistogramEven
+    excerpt: |
+      padded_tokens_per_expert = ops.round_up(tokens_per_expert, self.blocking)
+      block_rows = padded_tokens // self.blocking
+    effect: {claim: "Tutel 대비 최대 40%, dense 대비 최대 2.4x", source: README.md, conditions: "논문 arxiv 2211.15841"}
+    pitfalls: ["ffn_hidden_size 가 128 의 배수여야"]
+    training_use: "MoE 에서 토큰 버림·패딩 없이 부하 불균형 흡수."
+  - id: fused-moe-grouped-gemm-permute
+    new: false
+    name: 정렬된 토큰을 Triton _padded_copy(autotune BLOCK_X 64~256)로 전문가 구간에 모아 grouped GEMM
+    category: kernel-fusion
+    bottlenecks: [memory-roundtrip]
+    evidence:
+      - path: megablocks/backend/kernels.py
+        symbol: _padded_copy
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: "permute/unpermute 를 한 커널로."
+verification: []
+benchmark_method: ["ops/*_benchmark.py 로 연산별 시간"]
+anti_patterns: []
+notes: ["저장소 보관(archived)."]

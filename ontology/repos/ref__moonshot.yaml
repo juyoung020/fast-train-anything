@@ -1,0 +1,75 @@
+repo: ref/moonshot
+url: https://arxiv.org/abs/2507.20534
+commit: 0000000000000000000000000000000000000000
+analyzed: 2026-12-12
+domains: [llm-training, distributed-training]
+relevance: core
+summary: Moonshot(Kimi) 기술 보고서(Kimi K2, k1.5, Mooncake)의 코드 없는 학습 인프라 기법 모음.
+speed_claims: []
+techniques:
+  - id: qk-clip-per-head
+    new: true
+    name: MuonClip — 헤드별 최대 어텐션 logit 이 τ=100 을 넘으면 그 헤드의 Wq·Wk 를 γ=min(1,τ/Smax) 로 사후 축소
+    category: optimizer-design
+    bottlenecks: [numerical-drift]
+    evidence: [{path: "https://arxiv.org/abs/2507.20534", symbol: "MuonClip / QK-Clip"}]
+    excerpt: |
+      gamma_h = min(1, tau / S_max_h), tau = 100
+      MLA: q_c,k_c *= sqrt(gamma_h); q_R *= gamma_h; 공유 k_R 은 그대로
+    effect: {claim: "15.5T 토큰 loss spike 0, 바닐라 Muon 은 9B/53B 에서 logit 1000 초과", source: "https://arxiv.org/abs/2507.20534", conditions: "Kimi K2 1T MoE"}
+    pitfalls: ["넘은 헤드만 클립 — 전체 클립은 불필요한 학습 저하"]
+    training_use: Muon 으로 대형 학습 시 logit 폭주로 인한 재시작·롤백을 없앤다.
+  - id: fp8-activation-storage-only
+    new: true
+    name: 계산은 BF16, 역전파용 저장 활성만 FP8-E4M3(1x128 타일, FP32 스케일)로 + 나머지 활성 CPU offload(복사 엔진)
+    category: memory-saving
+    bottlenecks: [activation-memory]
+    evidence: [{path: "https://arxiv.org/abs/2507.20534", symbol: "Activation reduction"}]
+    excerpt: null
+    effect: {claim: "GPU당 상태 약 30GB, 모델병렬 256 GPU 로 1T 학습", source: "https://arxiv.org/abs/2507.20534", conditions: "H800, PP16(VPP)·EP16·ZeRO-1"}
+    pitfalls: ["FP8 은 저장에만 — 계산엔 쓰지 않아 정확도 위험을 줄임"]
+    training_use: 재계산(LayerNorm·SwiGLU·MLA up-proj) + FP8 저장 + offload 조합으로 PP 단을 줄인다.
+  - id: ep-overlap-more-warmup-microbatches
+    new: true
+    name: interleaved 1F1B 의 warm-up 마이크로배치 수를 늘려 EP all-to-all 을 계산과 겹치고 wgrad 분리로 PP 통신 겹침
+    category: communication-overlap
+    bottlenecks: [communication]
+    evidence: [{path: "https://arxiv.org/abs/2507.20534", symbol: "EP overlap"}]
+    excerpt: null
+    effect: null
+    pitfalls: ["warm-up 증가는 활성 메모리 증가 — 위 FP8 저장과 짝"]
+    training_use: DualPipe 없이 기존 1F1B 를 고쳐 EP 통신을 숨긴다.
+  - id: partial-rollout-resume
+    new: true
+    name: 롤아웃 토큰 예산을 고정, 못 끝난 긴 궤적은 버퍼에 두고 다음 반복에서 이어 생성
+    category: scheduling-batching
+    bottlenecks: [tail-latency, gpu-idle]
+    evidence: [{path: "https://arxiv.org/abs/2501.12599", symbol: "Partial Rollouts"}]
+    excerpt: null
+    effect: null
+    pitfalls: ["이전 정책으로 만든 앞부분은 loss 에서 뺄 수 있음"]
+    training_use: 긴 CoT RL 에서 가장 긴 응답이 반복 시간을 결정하지 않게.
+  - id: fast-sandbox-crun-tmpfs
+    new: true
+    name: 코드 보상 샌드박스를 crun·미리 만든 cgroup·tmpfs 오버레이로 기동 0.04s
+    category: data-pipeline
+    bottlenecks: [wallclock-eval-cost]
+    evidence: [{path: "https://arxiv.org/abs/2501.12599", symbol: "Code Sandbox"}]
+    excerpt: null
+    effect: {claim: "기동 0.12→0.04s, 초당 컨테이너 27→120(16코어)", source: "https://arxiv.org/abs/2501.12599", conditions: "Docker 대비"}
+    pitfalls: []
+    training_use: 코드 RL 보상 계산이 롤아웃을 막지 않게.
+  - id: kvcache-centric-pd-disaggregation
+    new: true
+    name: prefill/decode 클러스터 분리 + GPU 서버 유휴 CPU·DRAM·SSD 로 분산 KV 캐시 풀, 예측 기반 조기 거절
+    category: kv-cache
+    bottlenecks: [kv-cache-memory, tail-latency]
+    evidence: [{path: "https://arxiv.org/abs/2407.00079", symbol: Mooncake}]
+    excerpt: null
+    effect: {claim: "실제 부하에서 요청 75% 더 처리, 시뮬레이션 최대 525% 처리량", source: "https://arxiv.org/abs/2407.00079", conditions: "SLO 충족"}
+    pitfalls: []
+    training_use: RL 롤아웃 공용 프롬프트 prefix 의 KV 재사용.
+verification: []
+benchmark_method: []
+anti_patterns: []
+notes: []

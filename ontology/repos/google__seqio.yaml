@@ -1,0 +1,42 @@
+repo: google/seqio
+url: https://github.com/google/seqio
+commit: bfcf0676ed917cdb24dafab0ab8fc9fc4dce4e73
+analyzed: '2026-12-12'
+domains:
+- data-loading
+- llm-training
+relevance: core
+summary: Task 기반 데이터셋·전처리·평가. CacheDatasetPlaceholder 앞 결정적 전처리는 Beam 으로 오프라인 캐시, 뒤쪽 확률적 단계만 실시간; 결정적 셔플·샤드, feature converter 로 trim_and_pack.
+speed_claims: []
+techniques:
+- id: cache-deterministic-prefix-offline
+  new: true
+  name: 전처리 파이프라인에 placeholder 를 두고 그 앞(결정적) 단계 결과를 오프라인 캐시, 뒤(확률적 증강)는 학습 중
+  category: preprocessing-reduction
+  bottlenecks:
+  - preprocessing-cost
+  - dataloader-stall
+  evidence:
+  - path: README.md
+    symbol: CacheDatasetPlaceholder, use_cached
+  - path: seqio/scripts/cache_tasks_main.py
+    symbol: Beam 캐시 작업
+  effect: null
+  pitfalls: []
+  training_use: 토큰화 등 고정 전처리를 학습 밖으로
+- id: offline-sequence-packing
+  new: false
+  name: feature converter 에서 trim_and_pack 으로 패딩 없는 시퀀스 패킹
+  category: data-pipeline
+  bottlenecks:
+  - tensor-core-underuse
+  evidence:
+  - path: seqio/feature_converters.py
+    symbol: trim_and_pack
+  effect: null
+  pitfalls: []
+  training_use: 패딩 낭비 제거
+verification: []
+benchmark_method: []
+anti_patterns: []
+notes: []

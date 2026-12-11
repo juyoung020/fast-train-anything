@@ -1,0 +1,161 @@
+repo: google-deepmind/optax
+url: https://github.com/google-deepmind/optax
+commit: c285edbf5f66c6a99758dda3e8a75513b6dd1cc5
+analyzed: 2026-12-12
+domains: [dl-optimizer, ml-framework]
+relevance: core
+summary: JAX 그래디언트 변환 라이브러리. 옵티마이저를 init/update 순수 함수 체인으로 조합하며, contrib 에 Muon·Schedule-Free·Sophia·Prodigy 등 최신 옵티마이저, MultiSteps 누적·microbatch·inject_hyperparams·조건부 변환이 모두 jit 안에서 분기 없이(lax.cond/where) 돈다.
+speed_claims: []
+techniques:
+  - id: newton-schulz-orthogonalized-update
+    name: Muon — NS quintic, rows>cols 면 전치해 작은 Gram(XXᵀ) 계산, 첫 반복만 AOL/Schatten 전처리를 lax.cond 로
+    category: optimizer-design
+    bottlenecks: [compute-bound, iteration-count]
+    evidence:
+      - path: optax/contrib/_muon.py
+        symbol: _base_newton_schulz_iteration
+      - path: optax/contrib/_muon.py
+        symbol: _aol_ns_iterator
+      - path: optax/contrib/_muon.py
+        symbol: orthogonalize_via_newton_schulz
+    excerpt: |
+      a = x @ x.T.conj()
+      b = coeffs[1] * a + coeffs[2] * a @ a
+      return coeffs[0] * x + b @ x
+    effect: null
+    pitfalls:
+      - "f(X)=f(Xᵀ)ᵀ 성질로 긴 쪽을 전치 — 짧은 변 크기 Gram 만 계산"
+      - "MuonDimensionNumbers 로 conv·어텐션 텐서를 (batch, reduction, output) 축으로 재배열 후 직교화"
+    training_use: JAX 학습에서 Muon 을 체인 하나로 붙이기.
+  - id: gram-prescale-skip-iteration
+    name: AOL 첫 반복 재스케일(행 합 역제곱근)로 NS 반복 수 절감
+    category: optimizer-design
+    bottlenecks: [iteration-count]
+    evidence:
+      - path: optax/contrib/_muon.py
+        symbol: _aol_first_newton_schulz_iteration
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: NS 4회로 줄이기.
+  - id: update-rms-shape-scaling
+    name: scale_by_shape — 폭 전이(sqrt(out/in)) 또는 RMS 일치(0.2·sqrt(max)) 스케일
+    category: optimizer-design
+    bottlenecks: [developer-time]
+    evidence:
+      - path: optax/contrib/_muon.py
+        symbol: scale_by_shape
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: AdamW lr 를 Muon 그룹에 그대로 쓰기.
+  - id: branchless-emit-mask-accumulation
+    new: true
+    name: MultiSteps — k 미니스텝 누적을 Python 분기 없이 emit 마스크 곱·jnp.where 로 상태 선택, 누적 버퍼 dtype 지정, 클로저 회피로 버퍼 재사용
+    category: training-loop
+    bottlenecks: [recompilation, memory-capacity, host-sync]
+    evidence:
+      - path: optax/transforms/_accumulation.py
+        symbol: MultiSteps.update
+    excerpt: |
+      emit = state.mini_step == (k_steps - 1)
+      inner_opt_state=jax.tree.map(
+          lambda st, nst: jnp.astype(jnp.where(emit, nst, st), st.dtype), ...)
+      acc_grads=jax.tree.map(lambda ga: jnp.astype((1 - emit) * ga, self._accumulator_dtype), acc_grads)
+      final_updates = jax.tree.map(lambda ga: emit * ga, final_updates)
+    effect: null
+    pitfalls:
+      - "내부 옵티마이저 update 는 매 미니스텝 계산됨(결과만 버림) — 비싼 옵티마이저(Muon·Shampoo)면 낭비"
+      - "skip 경로는 jax.eval_shape 로 출력 형상만 만들어 0 업데이트"
+      - "every_k_schedule 를 함수로 주면 k 가 학습 중 바뀔 수 있음"
+    training_use: 한 컴파일 그래프로 누적/적용을 처리해 스텝마다 재컴파일·호스트 분기 없음.
+  - id: nonfinite-update-skip
+    new: true
+    name: skip_not_finite/skip_large_updates — NaN·Inf·거대 업데이트를 장치 안 불리언으로 판정해 해당 스텝만 건너뜀
+    category: convergence-control
+    bottlenecks: [numerical-drift, host-sync]
+    evidence:
+      - path: optax/transforms/_accumulation.py
+        symbol: skip_not_finite
+      - path: optax/transforms/_accumulation.py
+        symbol: skip_large_updates
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "건너뛴 횟수는 상태(num_not_finite)로만 남음 — 호스트에서 매 스텝 확인하면 동기화"
+    training_use: 혼합 정밀도 RL 학습에서 드문 NaN 스텝 때문에 실행을 버리지 않기.
+  - id: device-tensor-hyperparams
+    name: inject_hyperparams — lr·b2 등 실수 하이퍼파라미터를 옵티마이저 상태 배열로 옮겨 jit 재컴파일 없이 학습 중 변경(정수·bool 은 static)
+    category: jit-compilation
+    bottlenecks: [recompilation]
+    evidence:
+      - path: optax/schedules/_inject.py
+        symbol: inject_hyperparams
+      - path: optax/schedules/_inject.py
+        symbol: _is_static_hyperparam
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "정수 인자(예: ns_steps)는 static 으로 남아 바꾸면 재컴파일"
+    training_use: 핫 리로드로 lr 을 바꿀 때 상태 dict 값만 교체.
+  - id: scan-microbatch-accumulation
+    name: microbatch — 배치 축을 (n, m) 으로 재배열해 fori_loop 로 순차 계산, sum/mean/running_mean/concat 누산기 조합
+    category: memory-saving
+    bottlenecks: [activation-memory, memory-capacity]
+    evidence:
+      - path: optax/microbatching/_microbatching.py
+        symbol: microbatch
+      - path: optax/microbatching/_microbatching.py
+        symbol: reshape_batch_axis
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "fori_loop 안에서 grad 를 취하면 JAX 가 모든 반복 잔차를 저장·재계산 — 바깥에서 grad 를 microbatch 하라"
+      - "running_mean 은 수치 안정, mean 은 n 으로 나눔"
+    training_use: 큰 PPO 미니배치를 메모리 안에서 쪼개기.
+  - id: schedule-free-averaging
+    name: contrib schedule_free 래퍼
+    category: optimizer-design
+    bottlenecks: [developer-time]
+    evidence:
+      - path: optax/contrib/_schedule_free.py
+        symbol: schedule_free
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 학습 길이 미정 RL 에서 decay 스케줄 제거.
+  - id: hybrid-optimizer-param-groups
+    name: multi_transform/masked — 파라미터 라벨별로 다른 변환(행렬=Muon, 나머지=Adam)
+    category: optimizer-design
+    bottlenecks: [developer-time]
+    evidence:
+      - path: optax/transforms/_combining.py
+        symbol: partition
+      - path: optax/transforms/_masking.py
+        symbol: masked
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: Muon+AdamW 혼합.
+  - id: flatten-params-single-vector
+    new: true
+    name: flatten — 모든 파라미터를 한 벡터로 이어 내부 변환을 큰 단일 배열에 적용(작은 텐서 다수의 커널 호출 감소)
+    category: memory-layout
+    bottlenecks: [launch-overhead]
+    evidence:
+      - path: optax/transforms/_layouts.py
+        symbol: flatten
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "매 스텝 concatenate/reshape 복사 — XLA 가 융합 못 하면 메모리 왕복 증가"
+      - "행렬 구조가 필요한 옵티마이저(Muon·Shampoo)엔 쓸 수 없음"
+    training_use: 작은 MLP 정책망 Adam 갱신을 단일 커널로.
+verification:
+  - kind: unit
+    path: optax/contrib/_muon_test.py
+    desc: Muon 직교성·형상 테스트(트리에 *_test.py 동반)
+benchmark_method: []
+anti_patterns: []
+notes:
+  - "PyTorch 대응: torch._foreach_* 대신 XLA 융합에 기대므로 kernel-level 최적화는 없음"

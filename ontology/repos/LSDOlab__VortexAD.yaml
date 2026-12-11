@@ -45,9 +45,9 @@ techniques:
       - "주석에 'OLD, DOESN'T WORK?' 같은 실험 흔적이 남아 있다"
     training_use: 반복해서 푸는 큰 선형계는 오프라인 기저로 투영해 작은 계만 푼다. 투영은 원 행렬을 저장하지 않고 블록 단위로 한다.
 verification:
-  - kind: unit
-    path: tests
-    desc: GitHub Actions 테스트(actions.yml)
+  - kind: reference-parity
+    path: tests/test_ROM_identity_basis.py
+    desc: 단위 기저(np.eye)로 ROM 을 풀면 전체 차수 해가 복원되는지 대조
 benchmark_method: []
 anti_patterns:
   - desc: "주석 처리된 이전 구현·exit()·print('yes batching') 같은 실험 흔적이 메인 솔버에 섞여 있다"

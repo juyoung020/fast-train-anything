@@ -1,0 +1,50 @@
+repo: google/praxis
+url: https://github.com/google/praxis
+commit: ed80fc4dae7dcbbd243c45ca971064cca8c949b6
+analyzed: '2026-12-12'
+domains:
+- llm-training
+- distributed-training
+- quantization
+relevance: core
+summary: Pax 레이어 라이브러리. LayerwiseShardablePipelined(시프트 버퍼 파이프라인, 순환 반복, 버블 기울기 생략), AQT int8 einsum(int32 누산), 레이어 단위 샤딩 주석.
+speed_claims: []
+techniques:
+- id: shift-buffer-spmd-pipeline
+  new: true
+  name: 파이프라인 단계 차원을 메시 축에 샤딩한 상태 버퍼를 매 반복 오른쪽 1칸 시프트(jnp.pad)+where 로 입력 주입 → 하나의 SPMD 루프로 PP, 반복수 = M+S-1
+  category: parallelism-model
+  bottlenecks:
+  - communication
+  - gpu-idle
+  evidence:
+  - path: praxis/layers/pipeline.py
+    symbol: LayerwiseShardablePipelined (stream_io, num_circular_repeats, enable_bubble_grad_skipping)
+  excerpt: 'shifted_state = jnp.pad(state, [[1, 0], ...])[:-1]
+
+    stages_in = jnp.where(in_mask, padded_input[i],  shifted_state)'
+  effect: null
+  pitfalls:
+  - polluting_bubbles_with_nan 로 버블 입력 오염 검증 가능
+  - stream_io 로 입력도 단계에 샤딩해 메모리 절약
+  training_use: JAX 에서 PP 를 별도 런타임 없이 scan 한 개로
+- id: int8-matmul-training-aqt
+  new: true
+  name: '양자화 einsum: 피연산자 int8 로 lax.dot_general(preferred_element_type=int32), 서로 다른 int dtype 은 최소 공통형으로 맞춤(자동 int32 승격 방지), 그래디언트도 int8 옵션'
+  category: low-precision-training
+  bottlenecks:
+  - compute-bound
+  - tensor-core-underuse
+  evidence:
+  - path: praxis/layers/quantization/operations.py
+    symbol: dot_general_int, custom_einsum, aqt_einsum
+  excerpt: '# XLA will automatically cast operands with non-matching dtypes up to
+
+    # int32, which is often suboptimal.'
+  effect: null
+  pitfalls: []
+  training_use: int8 MXU 2배 처리량(v5e/v6e)을 학습에 사용
+verification: []
+benchmark_method: []
+anti_patterns: []
+notes: []

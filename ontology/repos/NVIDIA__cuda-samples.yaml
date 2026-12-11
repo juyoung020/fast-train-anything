@@ -1,0 +1,110 @@
+repo: NVIDIA/cuda-samples
+url: https://github.com/NVIDIA/cuda-samples
+commit: 0ec046d5e99d7214cc8e9fbac2cc1e66f3019878
+analyzed: 2026-12-12
+domains: [gpu-programming, education-reference]
+relevance: partial
+summary: NVIDIA 공식 CUDA 예제 모음. 학습 속도와 직접 관련된 것은 축소 단계별 최적화(reduce0→7), 단일 패스 그리드 축소(threadfence+티켓), 워프 집계 원자연산, 스트림 순서 할당(cudaMallocAsync), CUDA 그래프, 비동기 전역→공유 복사, 텐서코어 WMMA GEMM 예제.
+speed_claims: []
+techniques:
+  - id: warp-shuffle-reduction
+    new: false
+    name: 그리드 보폭 루프로 스레드당 여러 원소를 레지스터에 먼저 더하고(reduce6) 워프 내부는 __shfl_down_sync 로 — 공유메모리·__syncthreads 횟수 감소
+    category: thread-sync-reduction
+    bottlenecks: [memory-bandwidth, instruction-throughput]
+    evidence:
+      - path: cpp/2_Concepts_and_Techniques/reduction/reduction_kernel.cu
+        symbol: reduce6 / reduce7
+    excerpt: |
+      while (i < n) {
+          mySum += g_idata[i];
+          if (nIsPow2 || i + blockSize < n) mySum += g_idata[i + blockSize];
+          i += gridSize;
+      }
+      ...
+      mySum += __shfl_down_sync(mask, mySum, offset);
+    effect: null
+    pitfalls: [nIsPow2 같은 템플릿 분기로 경계 검사를 컴파일 시간에 제거해야 빠름]
+    training_use: 손실·노름·통계 축소 커널의 기본형
+  - id: single-pass-grid-reduction-ticket
+    new: true
+    name: 블록마다 부분합 기록 → __threadfence → atomicInc 티켓으로 마지막 블록만 최종 합산 — 두 번째 커널 실행·호스트 동기 제거
+    category: thread-sync-reduction
+    bottlenecks: [launch-overhead, host-sync]
+    evidence:
+      - path: cpp/2_Concepts_and_Techniques/threadFenceReduction/threadFenceReduction_kernel.cuh
+        symbol: reduceSinglePass
+    excerpt: |
+      __threadfence();
+      unsigned int ticket = atomicInc(&retirementCount, gridDim.x);
+      amLast = (ticket == gridDim.x - 1);
+      ...
+      if (amLast) { /* 모든 부분합 축소 */ retirementCount = 0; }
+    effect: null
+    pitfalls:
+      - __threadfence 없으면 마지막 블록이 다른 블록 부분합을 못 볼 수 있음
+      - 카운터를 마지막 블록이 0 으로 되돌려야 다음 실행 정상
+    training_use: 그래드 노름·손실 합산을 한 커널로 끝내 실행 수와 동기 감소
+  - id: warp-aggregated-atomics
+    new: true
+    name: coalesced_threads() 로 활성 스레드를 모아 대표 하나만 atomicAdd(size) 후 shfl 로 기준값 배포 — 원자연산 수를 워프당 1회로
+    category: thread-sync-reduction
+    bottlenecks: [lock-contention, instruction-throughput]
+    evidence:
+      - path: cpp/3_CUDA_Features/warpAggregatedAtomicsCG/warpAggregatedAtomicsCG.cu
+        symbol: atomicAggInc
+    excerpt: |
+      cg::coalesced_group active = cg::coalesced_threads();
+      if (active.thread_rank() == 0) res = atomicAdd(counter, active.size());
+      res = active.shfl(res, 0);
+      return res + active.thread_rank();
+    effect: null
+    pitfalls: []
+    training_use: 스트림 압축·가변 길이 출력 버퍼 인덱스 할당(리플레이 버퍼·희소 수집)에서 경합 감소
+  - id: stream-ordered-allocation
+    new: true
+    name: cudaMallocAsync/cudaFreeAsync 와 메모리 풀(ReleaseThreshold) 로 할당을 스트림 순서에 넣어 장치 전체 동기·OS 할당 비용 제거
+    category: gpu-residency
+    bottlenecks: [host-sync, gpu-idle]
+    evidence:
+      - path: cpp/2_Concepts_and_Techniques/streamOrderedAllocation/streamOrderedAllocation.cu
+        symbol: basicStreamOrderAllocation
+    excerpt: |
+      checkCudaErrors(cudaMallocAsync(&d_a, bytes, stream));
+      ...
+      checkCudaErrors(cudaFreeAsync(d_a, stream));
+    effect: null
+    pitfalls: [풀 해제 임계값을 안 올리면 동기점마다 메모리를 OS 에 돌려줌]
+    training_use: 반복마다 임시 버퍼를 쓰는 커스텀 학습 루프에서 cudaMalloc/cudaFree 동기 제거
+  - id: cuda-graph-capture
+    new: false
+    name: 스트림 캡처·명시적 노드 구성으로 커널 묶음을 그래프로 한 번에 실행
+    category: launch-sync
+    bottlenecks: [launch-overhead]
+    evidence:
+      - path: cpp/3_CUDA_Features/simpleCudaGraphs/simpleCudaGraphs_capture.cu
+        symbol: cudaGraphsUsingStreamCapture
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 고정 형상 학습 단계 전체를 그래프로
+  - id: multistage-async-copy-pipeline
+    new: false
+    name: memcpy_async/cuda::pipeline 로 전역→공유 복사를 레지스터 거치지 않고 비동기·다단
+    category: async-pipelining
+    bottlenecks: [memory-bandwidth, register-pressure]
+    evidence:
+      - path: cpp/3_CUDA_Features/globalToShmemAsyncCopy/globalToShmemAsyncCopy.cu
+        symbol: MatrixMulAsyncCopyMultiStageLargeChunk
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: Ampere+ GEMM·컨볼루션의 로드 지연 숨김
+verification:
+  - kind: reference-parity
+    path: cpp/2_Concepts_and_Techniques/reduction/reduction.cpp
+    desc: 각 예제가 CPU 기준 결과와 비교해 PASSED/FAILED 출력
+benchmark_method:
+  - "예제 내부 cudaEvent/타이머로 커널 시간·대역폭 출력"
+anti_patterns: []
+notes: []

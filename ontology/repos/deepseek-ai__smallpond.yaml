@@ -1,0 +1,53 @@
+repo: deepseek-ai/smallpond
+url: https://github.com/deepseek-ai/smallpond
+commit: 52ecc5e45535c7448f848bcb45b0da00d9484f81
+analyzed: 2026-12-12
+domains: [data-loading, dataset]
+relevance: partial
+summary: DuckDB+3FS 기반 경량 데이터 처리(학습 데이터 전처리) 프레임워크. 해시/키 접두 비트로 파티션하고 파티션마다 DuckDB SQL을 돌리는 DAG. 상주 서비스 없음. GraySort 110.5TiB 30분 14초.
+speed_claims:
+  - quote: "The benchmark sorted 110.5TiB of data in 30 minutes and 14 seconds, achieving an average throughput of 3.66TiB/min."
+    source: README.md
+    hardware: "50 계산 + 25 스토리지(3FS)"
+    precision: unknown
+    scale: "110.5 TiB"
+    step_definition: "GraySort"
+    value: 3.66
+    unit: TiB/min
+    normalized: null
+    caveats: []
+techniques:
+  - id: prefix-bit-bucket-shuffle
+    new: true
+    name: 정렬을 키 접두 비트로 버킷 셔플 → 파티션 안 정렬 2단계로 나눔(전역 비교 없음)
+    category: preprocessing-reduction
+    bottlenecks: [preprocessing-cost, network-bandwidth]
+    evidence:
+      - path: benchmarks/gray_sort_benchmark.py
+        symbol: "generate_records (uint16_prefix buckets), sort_records"
+    excerpt: |
+      binary_prefix = pc.binary_slice(records, 0, 2).cast(arrow.binary())
+      reversed_prefix = pc.binary_reverse(binary_prefix).cast(arrow.binary(2))
+      uint16_prefix = reversed_prefix.view(arrow.uint16())
+    effect: {claim: "3.66 TiB/min", source: README.md, conditions: "GraySort"}
+    pitfalls: []
+    training_use: "데이터셋 중복 제거·정렬·셔플 전처리를 파티션별 독립 작업으로."
+  - id: zero-copy-framework-interop
+    new: false
+    name: 원시 버퍼를 Arrow 배열로 복사 없이 감싸기(Array.from_buffers), 정렬 엔진은 polars/arrow/duckdb 교체
+    category: preprocessing-reduction
+    bottlenecks: [serialization]
+    evidence:
+      - path: benchmarks/gray_sort_benchmark.py
+        symbol: "arrow.Array.from_buffers"
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: "전처리 단계 사이 직렬화를 없애 컬럼 버퍼를 그대로 넘긴다."
+verification:
+  - kind: unit
+    path: tests/test_execution.py
+    desc: pytest
+benchmark_method: ["benchmarks/*_benchmark.py"]
+anti_patterns: []
+notes: []

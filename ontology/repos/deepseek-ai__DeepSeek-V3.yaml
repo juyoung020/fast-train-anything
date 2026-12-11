@@ -1,0 +1,90 @@
+repo: deepseek-ai/DeepSeek-V3
+url: https://github.com/deepseek-ai/DeepSeek-V3
+commit: 9b4e9788e4a3a731f7567338ed15d3ec549ce03b
+analyzed: 2026-12-12
+domains: [llm-training, llm-inference]
+relevance: core
+summary: V3 가중치 저장소 + 경량 추론 데모(inference/). Triton FP8 블록 양자화(1x128 활성, 128x128 가중치) GEMM, MLA 가중치 흡수(absorb) 추론, 그룹 제한 라우팅+편향(무보조손실 균형) 게이트. 기술 보고서(arXiv 2412.19437)는 analyses/ref__deepseek-v3-report.md.
+speed_claims:
+  - quote: "DeepSeek-V3 requires only 2.788M H800 GPU hours for its full training."
+    source: README.md
+    hardware: H800 2048
+    precision: mixed
+    scale: "671B MoE, 14.8T 토큰"
+    step_definition: "사전학습+확장+사후학습 전체"
+    value: 2788000
+    unit: GPU-hours
+    normalized: null
+    caveats: []
+techniques:
+  - id: fp8-fine-grained-block-scaling
+    new: false
+    name: 활성은 토큰당 128채널 그룹 스케일(amax/448), 가중치는 128x128 블록 스케일로 FP8 E4M3 GEMM, K 루프마다 a_s*b_s 를 곱해 FP32 누적(Triton)
+    category: low-precision-training
+    bottlenecks: [compute-bound, memory-bandwidth]
+    evidence:
+      - path: inference/kernel.py
+        symbol: "act_quant_kernel, fp8_gemm_kernel"
+    excerpt: |
+      amax = tl.max(tl.abs(x)); amax = tl.maximum(amax, 1e-4)
+      s = amax / 448.
+      ...
+      accumulator += tl.dot(a, b) * a_s[:, None] * b_s[None, :]
+    effect: null
+    pitfalls: ["scale_fmt=ue8m0 이면 스케일을 2의 거듭제곱으로 올림(ceil(log2))."]
+    training_use: "FP8 학습·추론의 정답 기준 구현(짧은 Triton)."
+  - id: mla-weight-absorption
+    new: true
+    name: MLA 추론에서 wkv_b 를 쿼리 쪽(q_nope)과 출력 쪽에 흡수해 KV 캐시는 압축 잠재(kv_lora_rank)+RoPE 부분만 저장하고 어텐션을 잠재 공간에서 계산
+    category: kv-cache
+    bottlenecks: [kv-cache-memory, memory-bandwidth]
+    evidence:
+      - path: inference/model.py
+        symbol: "MLA.forward (attn_impl == 'absorb')"
+    excerpt: |
+      q_nope = torch.einsum("bshd,hdc->bshc", q_nope, wkv_b[:, :self.qk_nope_head_dim])
+      scores = (torch.einsum("bshc,btc->bsht", q_nope, self.kv_cache[:bsz, :end_pos]) +
+                torch.einsum("bshr,btr->bsht", q_pe, self.pe_cache[:bsz, :end_pos])) * self.softmax_scale
+    effect: {claim: "KV 캐시 토큰당 70.272 KB (Qwen-2.5 72B 의 1/4.66)", source: "https://arxiv.org/abs/2505.09343", conditions: BF16}
+    pitfalls: ["디코드엔 이득, 긴 프리필엔 naive 가 FLOP 이 적을 수 있다."]
+    training_use: "추론(롤아웃) 메모리 대역이 병목일 때 저랭크 KV 를 캐시하고 업프로젝션을 쿼리에 흡수."
+  - id: node-limited-group-routing
+    new: true
+    name: 전문가를 그룹(노드)으로 묶어 그룹 점수(상위2 합)로 상위 topk_groups 그룹만 남기고 그 안에서 top-k — 토큰이 가는 노드 수 상한(V3 학습 M=4)
+    category: parallelism-model
+    bottlenecks: [communication, network-bandwidth]
+    evidence:
+      - path: inference/model.py
+        symbol: Gate.forward
+    excerpt: |
+      group_scores = scores.topk(2, dim=-1)[0].sum(dim=-1)
+      indices = group_scores.topk(self.topk_groups, dim=-1)[1]
+      mask = scores.new_ones(x.size(0), self.n_groups, dtype=bool).scatter_(1, indices, False)
+    effect: {claim: "토큰당 최대 4노드, 노드당 평균 3.2 전문가 → 같은 통신비로 13 전문가까지", source: "https://arxiv.org/abs/2412.19437", conditions: "IB 50GB/s vs NVLink 160GB/s"}
+    pitfalls: []
+    training_use: "느린 링크(IB) 트래픽을 라우팅 단계에서 상한."
+  - id: aux-loss-free-bias-balancing
+    new: true
+    name: 게이트 점수에 전문가별 편향을 더해 선택(top-k)에만 쓰고 가중치는 원래 점수로 — 편향은 과부하면 -γ, 저부하면 +γ 갱신
+    category: optimizer-design
+    bottlenecks: [load-imbalance]
+    evidence:
+      - path: inference/model.py
+        symbol: "Gate.forward (scores + self.bias, weights = original_scores.gather)"
+      - path: https://arxiv.org/abs/2412.19437
+        symbol: "2.1.2 Auxiliary-Loss-Free Load Balancing"
+    excerpt: |
+      original_scores = scores
+      if self.bias is not None:
+          scores = scores + self.bias
+      ...
+      weights = original_scores.gather(1, indices)
+    effect: {claim: "보조손실 대비 HumanEval 40.2→46.3, GSM8K 70.7→74.5 (228.7B MoE)", source: "https://arxiv.org/abs/2412.19437", conditions: "γ=0.001(14.3T 토큰), 이후 0"}
+    pitfalls: []
+    training_use: "보조손실이 성능을 깎지 않게 부하 균형을 손실 밖(편향 갱신)으로 뺀다."
+verification: []
+benchmark_method: []
+anti_patterns:
+  - desc: "데모 MoE.forward 는 전문가마다 파이썬 루프+bincount().tolist() 호스트 동기화 — 성능 경로 아님"
+    evidence: inference/model.py
+notes: []

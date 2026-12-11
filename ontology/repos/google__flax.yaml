@@ -1,0 +1,55 @@
+repo: google/flax
+url: https://github.com/google/flax
+commit: 485e81854669c5464699cec8fb982a67977d5e75
+analyzed: '2026-12-12'
+domains:
+- ml-framework
+relevance: partial
+summary: 'JAX 신경망 라이브러리. NNX 성능 가이드: nnx.jit 의 파이썬 그래프 순회 오버헤드를 비동기 디스패치·nnx.cached_partial·함수형 루프(split/merge)로 숨기거나 제거.'
+speed_claims: []
+techniques:
+- id: cached-partial-graph-traversal
+  new: true
+  name: nnx.cached_partial 로 모델·옵티마이저 그래프 순회를 캐시, 매 스텝 상태 평탄화만
+  category: jit-compilation
+  bottlenecks:
+  - python-overhead
+  evidence:
+  - path: docs_nnx/guides/performance.md
+    symbol: nnx.cached_partial
+  - path: flax/nnx/graph.py
+    symbol: graph traversal
+  excerpt: cached_train_step = nnx.cached_partial(train_step, model, optimizer, metrics)
+  effect: null
+  pitfalls:
+  - 캐시된 그래프 구조는 스텝 중 바뀌면 안 됨(Variable 값 갱신만)
+  training_use: 작은 모델·빠른 스텝 RL 학습에서 프레임워크 오버헤드 제거
+- id: async-dispatch-no-sync
+  new: false
+  name: '파이썬 오버헤드를 비동기 디스패치로 흡수: 모델/배치가 크면 jax.jit 와 nnx.jit 시간이 수렴'
+  category: launch-sync
+  bottlenecks:
+  - python-overhead
+  - host-sync
+  evidence:
+  - path: docs_nnx/guides/performance.md
+    symbol: Asynchronous dispatch
+  effect: null
+  pitfalls: []
+  training_use: 스텝 안에서 값 읽기(.item, print) 금지
+- id: logical-axis-sharding-rules
+  new: false
+  name: 'linen.partitioning: 논리 축 이름→메시 축 규칙'
+  category: multi-device
+  bottlenecks:
+  - developer-time
+  evidence:
+  - path: flax/linen/partitioning.py
+    symbol: with_sharding_constraint, logical_axis_rules
+  effect: null
+  pitfalls: []
+  training_use: 샤딩 규칙 실험
+verification: []
+benchmark_method: []
+anti_patterns: []
+notes: []

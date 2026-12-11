@@ -1,0 +1,97 @@
+repo: ref/nvidia
+url: https://arxiv.org/abs/2509.25149
+commit: 0000000000000000000000000000000000000000
+analyzed: 2026-12-12
+domains: [llm-training, distributed-training]
+relevance: core
+summary: "NVIDIA 공개 문서 — NVFP4 사전학습 레시피(12B·10T 토큰), FP8/MXFP8 블로그, Megatron Core MoE 기술 보고서(2603.07685)."
+speed_claims:
+  - quote: "achieves 1,233/1,048 TFLOPS/GPU for DeepSeek-V3-685B"
+    source: https://arxiv.org/abs/2603.07685
+    hardware: GB300 / GB200
+    precision: mixed
+    scale: "DeepSeek-V3 685B"
+    step_definition: "TFLOPS/GPU"
+    value: 1233
+    unit: TFLOPS/GPU
+    normalized: null
+    caveats: ["Qwen3-235B 974/919"]
+techniques:
+  - id: nvfp4-pretraining-recipe
+    new: true
+    name: "NVFP4 사전학습 — 16원소 블록 E4M3 스케일+FP32 텐서 스케일, 가중치 16x16 2D 스케일, Wgrad 입력에만 16x16 랜덤 하다마드, 기울기 확률적 반올림, 선형층 ~16%(앞 2·뒤 8 블록) BF16, 감쇠 직전 BF16 전환"
+    category: low-precision-training
+    bottlenecks: [compute-bound, numerical-drift]
+    evidence:
+      - path: https://arxiv.org/abs/2509.25149
+        symbol: NVFP4 recipe
+    excerpt: null
+    effect: {claim: "MMLU-Pro 62.58 vs FP8 62.62; 8.2T 토큰 후 BF16 전환으로 손실 상대오차 1.5%→0.5%; MXFP4 는 같은 손실에 토큰 36% 더", source: "https://arxiv.org/html/2509.25149v2", conditions: "12B, 10T 토큰"}
+    pitfalls: ["고정밀 층은 15% 미만, 주로 끝쪽"]
+    training_use: "Blackwell FP4 학습 시 층 선택·하다마드·SR 조합."
+  - id: hadamard-rotation-incoherence
+    new: false
+    name: Wgrad GEMM 입력에만 고정 랜덤 부호 16x16 하다마드(모든 층 공유)
+    category: quantization
+    bottlenecks: [numerical-drift]
+    evidence:
+      - path: https://arxiv.org/html/2509.25149v2
+        symbol: Random Hadamard transform
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: "FP4 기울기 이상치 분산."
+  - id: moe-parallel-folding
+    new: true
+    name: "Parallel Folding — 어텐션과 MoE 층에 서로 다른 병렬 설정(예 어텐션 TP4, MoE ETP1·큰 EP)"
+    category: parallelism-model
+    bottlenecks: [communication]
+    evidence:
+      - path: https://arxiv.org/abs/2603.07685
+        symbol: Parallel Folding
+    excerpt: null
+    effect: {claim: "EP all-to-all 비중 30-40%→5% 미만(겹치기 포함), 전문가 통신 겹침 93%", source: "https://arxiv.org/html/2603.07685v2", conditions: "DeepSeek-V3 H100"}
+    pitfalls: ["DeepEP 겹치기는 GPU당 SM 20개 사용, GEMM 효율 ~20% 손해"]
+    training_use: "MoE 와 dense 부분의 최적 병렬화를 분리."
+  - id: selective-activation-recompute
+    new: false
+    name: "세밀 재계산 — MLA up-proj·SwiGLU·LayerNorm 만 재계산"
+    category: memory-saving
+    bottlenecks: [activation-memory]
+    evidence:
+      - path: https://arxiv.org/html/2603.07685v2
+        symbol: "4.1.4 Table 4"
+    excerpt: null
+    effect: {claim: "GPU당 42.4 GB 절약, 계산 오버헤드 5% 미만", source: "https://arxiv.org/html/2603.07685v2", conditions: "DeepSeek-V3 256 GPU"}
+    pitfalls: []
+    training_use: "싼 연산만 골라 재계산."
+  - id: cuda-graph-capture
+    new: false
+    name: MoE 부분 CUDA 그래프 — 정적 부분만 캡처, dispatch~combine 은 밖에
+    category: launch-sync
+    bottlenecks: [launch-overhead, host-sync]
+    evidence:
+      - path: https://arxiv.org/html/2603.07685v2
+        symbol: "4.3.6 CUDA Graphs"
+    excerpt: null
+    effect: {claim: "GB200 DeepSeek-V3 종단 ~10%, 메모리 ~7 GB 추가", source: "https://arxiv.org/html/2603.07685v2", conditions: ""}
+    pitfalls: ["드롭리스 MoE 동적 모양은 호스트 동기 필요 — 동기 없는 커널과 함께"]
+    training_use: "CPU 런치 병목 제거."
+  - id: mxfp8-block-scaled-training
+    new: false
+    name: "FP8 레시피 — 지연 스케일(amax 이력) vs 현재 스케일, MXFP8 32블록 E8M0"
+    category: low-precision-training
+    bottlenecks: [compute-bound]
+    evidence:
+      - path: https://developer.nvidia.com/blog/floating-point-8-an-introduction-to-efficient-lower-precision-ai-training/
+        symbol: FP8 recipes
+    excerpt: null
+    effect: {claim: "대규모 MoE 에서 FP8 종단 10-25%, FP8 활성 저장으로 ~16 GB(12%) 절약", source: "https://arxiv.org/html/2603.07685v2", conditions: ""}
+    pitfalls: ["지연 스케일은 순간 스파이크가 이력을 오염"]
+    training_use: "Hopper는 텐서 스케일, Blackwell은 MXFP8."
+verification: []
+benchmark_method: []
+anti_patterns:
+  - desc: "최적화 안 된 all-to-all 이 DeepSeek-V3형 학습 시간의 최대 60%"
+    evidence: https://arxiv.org/abs/2603.07685
+notes: ["Nemotron 보고서·NeMo-RL 문서는 다른 기록(NVIDIA-NeMo__RL) 참조."]

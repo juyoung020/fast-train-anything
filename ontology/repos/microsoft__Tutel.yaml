@@ -1,0 +1,61 @@
+repo: microsoft/Tutel
+url: https://github.com/microsoft/Tutel
+commit: f6610fd55b6b694ad9f033306b87cf37468f87c3
+analyzed: 2026-12-12
+domains: [distributed-training, llm-inference]
+relevance: core
+summary: "Microsoft MoE 라이브러리. 실행 중 병렬화(DP/EP/MP) 무비용 전환(adaptive_r), all-to-all 과 전문가 FFN 을 쪼개 겹치기(a2a_ffn_overlap_degree), 노드 내→노드 간 2단계(2DH) all-to-all, 희소 dispatch JIT 커널."
+speed_claims:
+  - quote: "4.96x and 5.75x speedup of a single MoE layer over 16 and 2,048 A100 GPUs"
+    source: https://arxiv.org/abs/2206.03382
+    hardware: A100
+    precision: unknown
+    scale: "16 / 2048 GPU"
+    step_definition: "MoE 층 1개, 기존 최고 대비"
+    value: 5.75
+    unit: x speedup
+    normalized: null
+    caveats: []
+techniques:
+  - id: adaptive-moe-parallelism-switch
+    new: true
+    name: 매 반복 adaptive_r 로 DP/EP/MP 조합을 바꿔도 가중치 재배치 비용이 없게 배치
+    category: parallelism-model
+    bottlenecks: [load-imbalance, communication]
+    evidence:
+      - path: tutel/impls/moe_layer.py
+        symbol: adaptive_r
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: "라우팅 부하가 바뀌는 MoE 에서 단계별로 통신이 적은 병렬화 선택."
+  - id: hierarchical-2d-all-to-all
+    new: true
+    name: 2DH all-to-all — 노드 안(NVLink)에서 먼저 모으고 노드 간은 큰 메시지로 한 번
+    category: communication-overlap
+    bottlenecks: [communication, network-bandwidth]
+    evidence:
+      - path: tutel/impls/communicate.py
+        symbol: "use_2dh / local_size"
+    excerpt: null
+    effect: null
+    pitfalls: ["nproc_per_node 가 노드의 실제 GPU 수와 같아야 함, 규모 클 때만 이득"]
+    training_use: "수백 GPU 이상 EP 에서 작은 메시지 다수를 줄임."
+  - id: expert-parallel-all-to-all
+    new: false
+    name: all-to-all 과 전문가 FFN 을 용량 축으로 degree 조각 나눠 파이프라인 겹침
+    category: communication-overlap
+    bottlenecks: [communication, gpu-idle]
+    evidence:
+      - path: tutel/impls/overlap.py
+        symbol: a2a_ffn_overlap_forward
+    excerpt: |
+      split_size = input.shape[split_dim] // a2a_ffn_overlap_degree
+      input_split = input.split(split_size, dim=split_dim)
+    effect: null
+    pitfalls: []
+    training_use: "EP 통신을 전문가 계산 뒤에 숨긴다."
+verification: []
+benchmark_method: []
+anti_patterns: []
+notes: ["최근 README 는 추론 서빙 위주로 바뀜."]

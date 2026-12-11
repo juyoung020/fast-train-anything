@@ -1,0 +1,16 @@
+repo: google-deepmind/penzai
+url: https://github.com/google-deepmind/penzai
+commit: aac7808a3d1269ea9885094d78d2274d56fc7449
+analyzed: '2026-12-12'
+domains:
+- ml-framework
+- visualization
+relevance: none
+summary: JAX 신경망 편집·시각화 툴킷(보관됨). 해석/시각화 목적이라 속도 기법 없음.
+speed_claims: []
+techniques: []
+verification: []
+benchmark_method: []
+anti_patterns: []
+notes:
+- archived, 해석·시각화 도구

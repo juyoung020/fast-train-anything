@@ -38,7 +38,7 @@ techniques:
     pitfalls:
       - "첫 저장 때 상태 크기만큼 공유 메모리를 한 번에 잡음 — 호스트 RAM 이 GPU 상태 합 이상 필요"
       - "모든 랭크의 step 일치를 검사(verify_all_rank_step_consistent) 해야 섞인 체크포인트를 피함"
-    training_use: 메모리 저장을 자주(예: 매 수십 스텝), 디스크 저장은 드물게 — 장애 시 날아가는 스텝 수를 줄인다.
+    training_use: 메모리 저장을 자주(예 매 수십 스텝), 디스크 저장은 드물게 — 장애 시 날아가는 스텝 수를 줄인다.
   - id: in-memory-restart-and-breakpoint-persist
     new: true
     name: 학습 프로세스 장애 시 에이전트가 공유 메모리 체크포인트를 긴급 영속화, 재시작 프로세스는 디스크 대신 메모리에서 적재

@@ -1,0 +1,44 @@
+repo: google/paxml
+url: https://github.com/google/paxml
+commit: 29db6850c30b57c92a0bc9d324ee7f73f9e63add
+analyzed: '2026-12-12'
+domains:
+- llm-training
+- distributed-training
+- ml-framework
+relevance: core
+summary: 'Pax: JAX/Fiddle 기반 대규모 학습 프레임워크(PaLM 계열). README 에 TPU v4 MFU 벤치(그림), 멀티슬라이스 설정, ghost norm 으로 per-example 기울기를 만들지 않는 DP-SGD 클리핑.'
+speed_claims: []
+techniques:
+- id: ghost-norm-per-example-clipping
+  new: true
+  name: custom_vjp 로 역전파 중 per-example 기울기 노름만 계산(per-example 기울기 미생성), 2패스 DP-SGD
+  category: memory-saving
+  bottlenecks:
+  - memory-capacity
+  - activation-memory
+  evidence:
+  - path: paxml/sgf.py
+    symbol: GhostClippingDpSgdStochasticGradient
+  - path: paxml/ghostnorm/README.md
+    symbol: generic_wrapper.WrappedGhostNorm
+  effect: null
+  pitfalls: []
+  training_use: 예제별 기울기 노름이 필요한 학습(DP, 예제 가중치)에서 B배 메모리 없이
+- id: mfu-accounting
+  new: false
+  name: PaLM 정의 MFU(관측 처리량/이론 최대)로 TPU v4 GPT 구성 벤치
+  category: measurement
+  bottlenecks:
+  - measurement-error
+  evidence:
+  - path: README.md
+    symbol: Benchmark on Cloud TPU v4
+  effect: null
+  pitfalls: []
+  training_use: 튜닝 효과를 MFU 로 비교
+verification: []
+benchmark_method: []
+anti_patterns: []
+notes:
+- MFU 수치 표는 README 이미지라 인용하지 않음

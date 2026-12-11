@@ -1,0 +1,39 @@
+repo: deepseek-ai/profile-data
+url: https://github.com/deepseek-ai/profile-data
+commit: 449602428a1b023acb8a505d4f34fef536535db6
+analyzed: 2026-12-12
+domains: [profiling, distributed-training, llm-inference]
+relevance: partial
+summary: V3/R1 학습·프리필·디코드의 PyTorch Profiler 트레이스(chrome://tracing) 공개. 계산-통신 겹침 구조를 직접 볼 수 있는 자료. 완전 균형 라우팅을 모사해 측정.
+speed_claims: []
+techniques:
+  - id: dual-microbatch-comm-overlap
+    new: true
+    name: 배치를 마이크로배치 둘로 쪼개 한쪽 all-to-all 을 다른 쪽 계산 뒤에 숨김(프리필은 어텐션 부하가 같게 프롬프트까지 나눔, 디코드는 RDMA 발행 후 SM 반납)
+    category: communication-overlap
+    bottlenecks: [communication, gpu-idle]
+    evidence:
+      - path: README.md
+        symbol: "Prefilling / Decoding"
+      - path: prefill.json
+        symbol: "trace"
+    excerpt: null
+    effect: null
+    pitfalls: ["두 마이크로배치의 계산량이 다르면 겹침이 깨짐 — 어텐션 부하 균형을 맞춰 나눈다."]
+    training_use: "MoE·분산 학습에서 통신을 다른 마이크로배치 계산으로 가린다. 트레이스를 보고 겹침 여부를 확인."
+  - id: layered-profiling
+    new: false
+    name: 실제 설정(EP64 TP1 4K 학습, EP32 프리필, EP128 디코드)의 트레이스로 겹침 검증
+    category: diagnose
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: train.json
+        symbol: "DualPipe 청크 한 쌍(4 MoE 층)"
+    excerpt: null
+    effect: null
+    pitfalls: ["PP 통신 제외, 균형 라우팅 모사라 실제보다 낙관적."]
+    training_use: "자기 학습 루프 트레이스를 같은 방식으로 떠서 통신 겹침을 본다."
+verification: []
+benchmark_method: ["PyTorch Profiler, chrome://tracing"]
+anti_patterns: []
+notes: []
