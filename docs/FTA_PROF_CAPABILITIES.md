@@ -8,9 +8,9 @@
 - [ ] GPU kernel/memcpy 타임라인 — CUPTI Activity, 버퍼 풀 — <3% — 2~10 s
 - [ ] CUDA API·launch trace — 최소 domain Callback — <5% (짧은 창) — 2 s
 - [ ] CUDA graph 추적(graph·node) — Activity + capture/launch 훅 — <3% — 2~10 s
-- [ ] op ↔ kernel 연결 — correlation ID + 외부 Python 스택 — <2% — 측정과 동시
+- [ ] op ↔ kernel 연결 — correlation ID + 외부 Python 스택 (nsys `--pytorch=functions-trace-shapes`처럼 shape는 이진 payload로) — <2% — 측정과 동시
 - [ ] kernel 단위 HW counter — 1 pass 최소 집합, 정밀 replay는 상위 N개만 — 1 pass <10%, replay는 예산 안 — +5~20 s(선택)
-- [ ] 장치 counter 시계열 — PM sampling + 장치 metric — <2% — 2~10 s
+- [ ] 장치 counter 시계열 — PM sampling + 장치 metric (AMD는 rocprofv3 device-wide counter sampling / SPM beta 경로, ROCm 7.14+/10.x) — <2% — 2~10 s
 - [ ] PC·warp stall sampling — continuous PC sampling — <5% — 2~5 s
 - [ ] SASS/명령 단위 지표 — PC→SASS 매핑, SASS Metrics는 1~2 kernel — <5% / 선택 시 고비용 — +5 s
 - [ ] kernel 내부 구간 시간 — globaltimer 매크로 + PM sampling — <3% — 2 s
@@ -33,7 +33,7 @@
 ## CPU
 - [ ] CPU 스택 sampling (Linux) — perf_event ring buffer + 사후 DWARF unwind — <1% @ 99 Hz, <3% @ 999 Hz — 2~10 s
 - [ ] CPU 스택 sampling (Windows) — ETW 커널 세션, 대체 Suspend/GetThreadContext — <2% — 2~10 s
-- [ ] Python frame 복원 — `_Py_DebugOffsets`/버전 표로 외부 읽기 — 대상 ~0% — 측정과 동시
+- [ ] Python frame 복원 — `_Py_DebugOffsets`/버전 표로 외부 읽기, CPython 3.12~3.15 및 free-threaded 빌드 포함(py-spy 0.4.4 기준) — 대상 ~0% — 측정과 동시
 - [ ] native+Python 병합 스택 — 인터프리터 frame 위치에 삽입 — <2% — 측정과 동시
 - [ ] GIL 보유·대기 — GIL 상태 읽기 — ~0% — 측정과 동시
 - [ ] off-CPU·대기 원인(깨운 스택 포함) — sched_switch/wakeup, ETW ReadyThread — <2% — 2~10 s
@@ -55,6 +55,8 @@
 
 ## 출력·판정
 - [ ] findings JSON(판정, 근거, 신뢰도, 예상 이득, 조치) — TOML 규칙 엔진 — 0 — 종료 후 <100 ms
+- [ ] (선택) agent 도구 노출 — findings·수집 명령을 MCP 도구로 제공(VTune 2026 AI agent/MCP 참고) — 0 — —
+- [ ] (선택) OTLP profiles 출력 — OpenTelemetry Profiles(2026 public alpha) 호환 — 0 — 종료 후
 - [ ] Perfetto 호환 trace — 직접 protobuf 인코딩(interning, delta) — 0 — 스트리밍
 - [ ] flamegraph·계층 트리·상위 경로 텍스트 — 접힌 스택 — 0 — 종료 후 <100 ms
 - [ ] 프로그램식 질의 — 열 지향 이벤트 저장소 — 0 — 즉시

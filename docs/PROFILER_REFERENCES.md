@@ -2,7 +2,7 @@
 
 > 목적: `fta-prof`(Rust/C++/CUDA, CPU+GPU, ML 학습용)를 **외부 도구·crate에 의존하지 않고 직접 새로 설계해 구현**하기 위한 참고 자료.
 > 각 항목은 "무엇을 측정하는가"와 "어떻게 측정하고 어떻게 빠르게 유지하는가(메커니즘·자료구조·오버헤드 기법)", 그리고 "우리가 다시 구현할 것"에 초점을 둔다. 라이선스는 참고로만 적었다(코드를 가져오지 않으므로 아이디어 참고에는 제한이 없다).
-> 표기: **[확인]** = 이번 조사에서 웹 검색으로 버전·날짜를 확인함. **[추정]** = 학습 지식(2026 상반기) 기준이므로 버전·날짜는 다시 확인할 것.
+> 표기: **[확인]** = 웹의 1차 출처로 버전·날짜를 확인함(2026-12-12 재검증). **[정정·확인]** = 이전 기록이 틀려 1차 출처대로 고침. **[확인 불가]** = 1차 출처를 찾지 못함.
 > 각 항목 형식: 링크 / 최신 / 언어 / 측정 / 메커니즘 / 오버헤드 / 재구현할 것
 
 ---
@@ -11,7 +11,7 @@
 
 ### 1.1 NVIDIA Nsight Systems (nsys)
 - 링크: https://docs.nvidia.com/nsight-systems/ReleaseNotes/
-- 최신: 2026.x **[확인]**. 2026.2에서는 hardware trace를 켜면 device-launched CUDA graph를 node 단위로 trace한다. 2026.1은 Python 3.14 sampling을 지원한다. 2025.6.1은 CUDA Graph host-function node trace, system-wide CUDA trace scope, timeline tooltip·events view의 Python sampling backtrace 개선을 넣었다. 2025.2는 Python 3.13과 Blackwell용 **hardware 기반 저오버헤드 CUDA trace(beta)** 를 넣었다.
+- 최신: 2026.5.1(2026-09-10 공지) **[확인]**: Rubin(GR100) metric, CUDA 13.4, CUDA work queue(channel) 정보, kernel의 Tile IR/SIMT 실행 모델 표시, `cudaProfilerStop()` 종료 시 다중 프로세스 CUPTI 버퍼 flush 개선 (https://forums.developer.nvidia.com/t/nsight-systems-2026-5-1-desktop-server-x86-64-arm-sbsa-arm64-native-and-x64-emulation-release-announcement/382869). `--pytorch=functions-trace-shapes`로 PyTorch 함수 호출과 tensor shape를 이진 payload로 저장한다. 2026.2에서는 hardware trace를 켜면 device-launched CUDA graph를 node 단위로 trace한다. 2026.1은 Python 3.14 sampling을 지원한다. 2025.6.1은 CUDA Graph host-function node trace, system-wide CUDA trace scope, timeline tooltip·events view의 Python sampling backtrace 개선을 넣었다. 2025.2는 Python 3.13과 Blackwell용 **hardware 기반 저오버헤드 CUDA trace(beta)** 를 넣었다.
 - 언어: C++ (독점, 무료)
 - 측정: CPU IP/backtrace sampling, OS runtime(pthread·futex·I/O), CUDA API·kernel·memcpy·memset, CUDA graph(graph 단위 또는 node 단위), NVTX range, cuBLAS/cuDNN, NCCL, MPI/UCX, GPU metrics sampling(SM active, issue, Tensor active, DRAM·PCIe·NVLink BW), context switch, Python backtrace·GIL, NIC/storage.
 - 메커니즘: `LD_PRELOAD`/injection 라이브러리(`libToolsInjection*.so`)를 대상 프로세스에 넣어 CUPTI Activity/Callback API로 CUDA 이벤트를 수집한다. CPU sampling은 Linux perf_event(cycles 주기)로 하고, Windows에서는 ETW를 쓴다. GPU metrics는 장치 전역 PM counter를 고정 주기(최대 약 200 kHz)로 sampling한다. Python backtrace는 sampling 시점에 인터프리터 frame을 외부에서 읽는다. CPU와 GPU 시간은 CUPTI 타임스탬프와 CLOCK_MONOTONIC_RAW를 정렬한다. 결과는 `.nsys-rep`(QDSTRM)로 쓰고, SQLite/Arrow로 export한다.
@@ -28,7 +28,7 @@
 
 ### 1.3 CUPTI (CUDA Profiling Tools Interface)
 - 링크: https://docs.nvidia.com/cupti/ , 샘플: CUDA toolkit `extras/CUPTI/samples`
-- 최신: CUDA 13.x 동반 **[추정]**
+- 최신: CUPTI 13.4(CUDA 13.4.1 GA 동반, 구성표상 CUPTI 13.4.58) **[확인]** https://docs.nvidia.com/cuda/archive/13.4.1/cuda-toolkit-release-notes/index.html , https://forums.developer.nvidia.com/t/cuda-profiler-tools-interface-cupti-13-4-is-now-available/383026
 - 하위 API와 메커니즘:
   - **Activity API**: 드라이버가 kernel, memcpy, memset, sync, overhead, NVTX, graph 레코드를 tool이 준 버퍼(`cuptiActivityRegisterCallbacks`의 bufferRequested/bufferCompleted)에 비동기로 채운다. GPU 타임스탬프는 GPU globaltimer로 찍히고, `correlationId`로 API 호출과 연결된다. `CONCURRENT_KERNEL` 모드는 kernel 직렬화를 피한다. 버퍼는 큰 블록을 미리 잡아 두고 `cuptiActivityFlushAll`로 회수한다.
   - **Callback API**: driver/runtime API 진입·종료, resource(context/module/stream 생성), sync, NVTX에 동기 콜백을 건다. 비용은 호출당 수백 ns이므로 필요한 domain만 켠다.
@@ -44,19 +44,19 @@
 ### 1.4 NVIDIA DLProf와 그 후계
 - 링크: (DLProf는 2021년 이후 중단)
 - 측정·메커니즘: nsys trace를 TF/PyTorch op에 매핑하고 Tensor Core 사용 여부·expert 권고를 냈다.
-- 후계: nsys의 PyTorch NVTX 자동 주석(`--pytorch=autograd-nvtx`) + `nsys recipe` **[추정]**.
+- 후계: nsys의 PyTorch NVTX 자동 주석(`--pytorch=autograd-nvtx`) + `nsys recipe` **[확인]**. 현재 `--pytorch` 값은 `autograd-nvtx`, `autograd-shapes-nvtx`, `functions-trace`, `functions-trace-shapes`(기본 none)이다. https://docs.nvidia.com/nsight-systems/UserGuide/index.html
 - 재구현할 것: "Tensor Core를 쓸 수 있는데 안 쓴 op" 판정(dtype·shape 정렬 조건 검사)과 op→kernel 매핑 표.
 
 ### 1.5 Nsight Deep Learning Designer
 - 링크: https://developer.nvidia.com/nsight-dl-designer
-- 최신: 2025.x **[추정]**
+- 최신: 2026.2 **[정정·확인]**(2025.1~2025.5 이후). 2026.2는 TensorRT for RTX profiling, profiling 보고서의 layer 표 CSV·요약 JSON CLI 추출을 넣었고, 2025.2는 profiler 보고서에 TensorRT layer 계층을 넣었다. https://docs.nvidia.com/nsight-dl-designer/ReleaseNotes/index.html
 - 측정: ONNX 모델 편집 + TensorRT 엔진의 layer별 지연 profiling.
 - 메커니즘: TensorRT profiler 콜백(`IProfiler::reportLayerTime`)으로 layer 시간을 받는다.
 - 관련성: 추론 위주라 낮다. **layer 단위 시간 표를 그래프 위에 겹쳐 보이는 UX**만 참고한다.
 
 ### 1.6 compute-sanitizer
 - 링크: https://docs.nvidia.com/compute-sanitizer/
-- 최신: CUDA 13.x 동반 **[추정]**
+- 최신: Compute Sanitizer 2026.4(CUDA 13.4 동반) **[확인]**: `--nvtx-include/--nvtx-exclude`로 NVTX 기반 kernel 필터, memcheck의 cudaResizeSharedMemory 지원. 2026.3은 Rubin·Windows on ARM 지원. https://docs.nvidia.com/compute-sanitizer/ReleaseNotes/index.html
 - 측정: memcheck(경계 밖 접근), racecheck(shared memory race), initcheck, synccheck, 누수.
 - 메커니즘: kernel을 JIT 시점에 계측(binary patching)하고, 모든 메모리 접근에 검사 코드를 넣는다. Sanitizer API(`sanitizer.h`)로 callback과 patch를 공개한다.
 - 오버헤드: 10~100배 이상.
@@ -64,7 +64,7 @@
 
 ### 1.7 HTA (Holistic Trace Analysis)
 - 링크: https://github.com/facebookresearch/HolisticTraceAnalysis
-- 최신: 0.5.x 계열, 활발 **[추정]**
+- 최신: v0.6.1 (2026-04-21), 활발 **[정정·확인]** https://github.com/facebookresearch/HolisticTraceAnalysis/releases
 - 언어: Python (MIT)
 - 측정: rank별 temporal breakdown(compute/non-compute/idle), **idle time을 host wait·kernel wait·other로 분류**, comm-comp overlap, kernel 분포와 상위 kernel, CUDA kernel launch 통계(launch 지연, 짧은 kernel, 긴 launch), memory bandwidth, queue length(stream별 대기 kernel 수), augmented counters, trace diff, critical path.
 - 메커니즘: Kineto JSON을 pandas DataFrame으로 바꾸고, 문자열은 symbol table로 intern한다. stream별 이벤트를 시간순 정렬해 구간 합집합과 교집합을 계산한다(overlap). idle은 직전 kernel 종료와 다음 kernel 시작 사이를 보고, 그 사이 CPU launch 시점과 비교해 분류한다. critical path는 CPU op 의존성, launch 간선, stream 순서, sync 간선으로 DAG를 만들고 최장 경로를 찾는다.
@@ -73,7 +73,7 @@
 
 ### 1.8 PyTorch Profiler / Kineto
 - 링크: https://github.com/pytorch/kineto , https://pytorch.org/docs/stable/profiler.html
-- 최신: PyTorch 2.9~2.10 동반 **[추정]**
+- 최신: PyTorch 2.15.0 (2026-10-28) 동반 **[정정·확인]** https://github.com/pytorch/pytorch/releases
 - 측정: ATen op(CPU), CUDA kernel, memcpy, 메모리 할당·해제, input shape, Python stack, 모듈 계층, FLOPs 추정, NCCL collective 메타데이터.
 - 메커니즘: ATen dispatcher에 `RecordFunction` 콜백(전역 + thread-local, sampling 확률 지원)을 걸어 op 진입·종료를 기록한다. GPU 이벤트는 CUPTI Activity로 받고, op와 kernel은 correlation ID(external correlation push/pop)로 연결한다. 이벤트는 thread-local append-only 버퍼(`AppendOnlyList`, 블록 할당)에 저장한다. Python 함수는 `PyEval_SetProfile` 계열 trace로 잡는다. `schedule(wait, warmup, active, repeat)`로 step 창을 정하고, `on_trace_ready`로 Chrome JSON을 쓴다. dynolog 연동 시 외부 IPC 요청으로 on-demand trace를 받는다.
 - 오버헤드: op당 수 μs. record_shapes·with_stack·profile_memory를 켜면 크게 늘어 수십 %가 될 수 있다.
@@ -81,50 +81,49 @@
 
 ### 1.9 Perfetto
 - 링크: https://perfetto.dev , https://github.com/google/perfetto
-- 최신: v50+ 계열, 매월 릴리스 **[추정]**
+- 최신: v59.1 (2026-10-27), 잦은 릴리스 **[확인]** https://github.com/google/perfetto/releases
 - 측정: 포맷·수집기·UI·분석기 통합. Linux ftrace(sched_switch, 주파수, irq), heapprofd, callstack sampling, Android.
 - 메커니즘: TracePacket protobuf 스트림을 쓴다. **interned data**(이름·콜스택을 ID로 한 번만 기록), **incremental state**, **delta timestamp**로 크기를 줄인다. 프로세스는 SMB(shared memory buffer, chunk 단위)에 쓰고 traced 데몬이 ring buffer로 옮긴다. TrackEvent SDK는 category를 컴파일 시 결정하고 비활성 category 비용을 분기 하나로 만든다. Trace Processor는 trace를 열 지향 in-memory 테이블로 적재한 뒤 SQLite 가상 테이블로 SQL을 실행한다.
 - 오버헤드: TrackEvent 이벤트당 수십 ns.
 - 재구현할 것: 우리 출력 포맷을 **Perfetto protobuf와 호환되게 직접 인코딩**한다(protobuf 직렬화를 손으로 작성, interning·delta 사용). 분석용으로 열 지향 이벤트 저장소 + 간단 쿼리를 직접 만들어 agent가 질의하게 한다.
 
 ### 1.10 AMD rocprofiler-sdk / rocprofv3
-- 링크: https://github.com/ROCm/rocprofiler-sdk
-- 최신: ROCm 7.x 동반 **[추정]**
+- 링크: https://github.com/ROCm/rocm-systems (구 저장소 ROCm/rocprofiler-sdk는 "Moved to ROCm/rocm-systems"로 보관됨)
+- 최신: **[정정·확인]** ROCm 7.x에서 TheRock 기반 ROCm Core SDK로 넘어가 7.14.1(2026-09-02) → 10.x(10.2.0, 2026-11-18) 계열이다. 7.14.0은 rocprofv3에 Streaming Performance Monitor(SPM, beta `--spm-beta-enabled`), ROCTx 구간 선택 profiling, attach 개선을 넣었고, 10.0은 OMPT tracing 플래그와 HIP graph kernel/memcpy의 node 단위 귀속, 10.2는 device-wide counter sampling을 넣었다. rocprof/rocprofv2/ROCTracer는 폐기 예정. https://rocm.docs.amd.com/en/docs-7.14.0/about/release-notes.html , https://rocm.docs.amd.com/en/docs-10.2.0/about/release-notes.html , https://rocm.docs.amd.com/en/docs-10.0.0/about/release-notes.html
 - 측정: HIP/HSA/marker API trace, kernel dispatch, memory copy, scratch, counter collection(dispatch 단위·device 단위), PC sampling(host-trap / stochastic, MI300+), thread trace(ATT).
 - 메커니즘: HSA runtime의 intercept table(함수 포인터 테이블 교체)로 API를 가로챈다. dispatch packet에 completion signal을 끼워 GPU 시작·종료 시간을 읽는다. counter는 AQL packet 앞뒤에 PMC 설정·읽기 packet을 주입한다. tool은 `rocprofiler_configure` 심볼로 자동 로드된다. **callback tracing과 buffered tracing 두 서비스가 한 API로 통일**되어 있다.
 - 재구현할 것: 백엔드 추상화 설계(벤더 무관하게 callback/buffer 두 경로), dispatch packet 주입 방식의 개념(우리 CUDA 쪽에서는 stream에 타임스탬프 기록 kernel이나 event를 끼우는 것에 해당).
 
 ### 1.11 AMD rocprof-compute (구 Omniperf)
 - 링크: https://github.com/ROCm/rocprofiler-compute
-- 최신: ROCm 7.x 동반 **[추정]**
+- 최신: rocm-7.2.2 태그(2026-04-14), 저장소는 아직 활동 중이며 이후 ROCm Core SDK(rocm-systems) 쪽으로 이동 중 **[확인]** https://github.com/ROCm/rocprofiler-compute/releases
 - 측정: SOL, **hierarchical roofline**(HBM/L2/L1/LDS), wavefront occupancy, cache hit, instruction mix, SPI/SQ/TA/TD/TCP/TCC 블록별 분석.
 - 메커니즘: rocprof로 여러 pass를 돌려 counter를 모으고, YAML panel 정의로 파생 지표를 계산한다. 실측 roofline 천장은 별도 microbenchmark로 얻는다.
 - 재구현할 것: **YAML panel식 파생 지표 정의**와 하드웨어 블록별 계층 보고서 구조. 천장 측정 microbenchmark 묶음.
 
 ### 1.12 AMD rocprof-systems (구 Omnitrace)
-- 링크: https://github.com/ROCm/rocprofiler-systems
-- 최신: ROCm 7.x 동반 **[추정]**
+- 링크: https://github.com/ROCm/rocm-systems (구 ROCm/rocprofiler-systems는 보관됨)
+- 최신: 단독 저장소 마지막 태그 rocm-7.2.2(2026-04-14), 이후 rocm-systems 모노레포에서 ROCm Core SDK와 함께 릴리스 **[정정·확인]**
 - 측정: CPU sampling + 함수 계측 + GPU trace + 하드웨어 counter를 하나의 Perfetto trace로.
 - 메커니즘: Dyninst로 binary를 재작성(또는 runtime 계측)하고, `timer_create` 기반 sampling, rocprofiler 연동, Perfetto SDK로 직출력한다. "causal profiling" 모드(coz 방식)도 넣었다.
 - 재구현할 것: CPU sampling·GPU trace를 **하나의 타임라인에 동시 출력**, 그리고 내장 causal 실험 모드.
 
 ### 1.13 Intel VTune Profiler
 - 링크: https://www.intel.com/content/www/us/en/developer/tools/oneapi/vtune-profiler.html
-- 최신: 2025.x **[추정]**
+- 최신: 2026.7 (2026-11-18) **[정정·확인]**. 2026.0(2026-04-28)부터 2026 계열이며, 내장 AI agent와 MCP server(분석 선택·수집·보고 자동화), Crescent Island GPU의 HW metric·stall sampling, NPU graph profiling, GPU task median/min/max, P2P PCIe BW 측정이 추가됐다. https://www.intel.com/content/www/us/en/developer/articles/release-notes/vtune-profiler/2026.html
 - 측정: Hotspots(user-mode sampling / HW event-based sampling), **Microarchitecture Exploration(TMA)**, Memory Access, Threading(대기·lock), GPU Offload / GPU Compute Hotspots, I/O, Platform Profiler.
 - 메커니즘: 자체 커널 드라이버(sep)나 perf로 PEBS/LBR 기반 정밀 sampling을 한다. TMA는 slot 단위 counter(Topdown metrics MSR, Ice Lake 이후 PERF_METRICS)로 Frontend/BadSpec/Backend/Retiring을 한 번에 읽는다. GPU는 Level Zero metric streamer로 시간 기반 sampling을 한다. ITT API(`__itt_task_begin`)로 사용자 주석을 받는다.
 - 재구현할 것: TMA 계층 트리와 **"트리 노드 + 임계값 초과 시 강조"** 표시 형식, ITT처럼 비활성 시 비용 0인 주석 API.
 
 ### 1.14 Intel unitrace / PTI-GPU
 - 링크: https://github.com/intel/pti-gpu
-- 최신: 활발 **[추정]**
-- 측정: Level Zero/OpenCL/SYCL API, kernel 시간, HW metric(EU active/stall), CCL, MPI, Chrome trace.
+- 최신: PTI SDK pti-1.0.0 (2026-07-07), 활발 **[확인]** https://github.com/intel/pti-gpu/releases/OpenCL/SYCL API, kernel 시간, HW metric(EU active/stall), CCL, MPI, Chrome trace.
 - 메커니즘: Level Zero loader의 tracing layer(API prologue/epilogue 콜백), kernel 시간은 L0 event timestamp, metric은 metric streamer(시간 기반)나 metric query(kernel 단위)로 읽는다. PTI SDK는 CUPTI와 비슷한 view buffer API를 제공한다.
 - 재구현할 것: streamer(시간)와 query(kernel) 두 counter 모드를 같은 인터페이스로 노출하는 설계.
 
 ### 1.15 Tracy
 - 링크: https://github.com/wolfpld/tracy
-- 최신: 0.12/0.13 계열 **[추정]**
+- 최신: v0.15.0 (2026-11-05) **[정정·확인]** https://github.com/wolfpld/tracy/releases
 - 측정: 계측 zone, frame, lock contention, 메모리 할당, 컨텍스트 스위치, sampling, GPU zone(OpenGL/Vulkan/D3D12/CUDA/OpenCL/Metal).
 - 메커니즘: zone 시작·끝에서 `rdtsc`를 읽어 **lock-free 단일 생산자 thread-local queue**(moodycamel 변형)에 16~32바이트 이벤트를 넣는다. 소스 위치는 정적 구조체 포인터 하나로 전달해 문자열 복사가 없다. 별도 스레드가 LZ4로 압축해 TCP로 보낸다. GPU zone은 GPU 타임스탬프 query를 쓰고, CPU 시계와 주기적으로 calibration한다. 서버는 이벤트를 메모리 안에서 처리한다.
 - 오버헤드: zone당 2~5 ns.
@@ -132,21 +131,21 @@
 
 ### 1.16 Triton Proton
 - 링크: https://github.com/triton-lang/triton/tree/main/third_party/proton
-- 최신: Triton 3.4~3.5 계열, 활발 **[추정]**
+- 최신: Triton v3.9.0 (2026-10-27), intra-kernel instrumentation backend(`backend="instrumentation"`)는 README로 확인 **[정정·확인]** https://github.com/triton-lang/triton/releases , https://github.com/triton-lang/triton/blob/main/third_party/proton/README.md
 - 측정: kernel 시간, 사용자 scope, scope별 flops·bytes 지표, 그리고 **intra-kernel instrumentation**(kernel 안의 구간별 cycle을 warp 단위로 기록).
 - 메커니즘: CUPTI/roctracer로 kernel을 받아 scope 트리(**hatchet** 호환 JSON)에 귀속한다. intra-kernel 모드는 Triton 컴파일러 pass가 IR에 `clock`/`globaltimer` 읽기와 공유메모리 기록 코드를 넣고, kernel 종료 시 전역 버퍼로 내보낸다. 기록 대상 warp만 골라 비용을 줄인다.
 - 재구현할 것: **계층 트리 출력**(scope→op→kernel, 지표 누적)과 **자체 컴파일 kernel 안의 저비용 구간 타이머**(우리 CUDA kernel에 매크로로 넣는 globaltimer 기록 + ring buffer).
 
 ### 1.17 Google XProf (구 TensorBoard Profiler)
 - 링크: https://github.com/openxla/xprof
-- 최신: 2025년 독립 저장소로 개편되어 활발 **[추정]**
+- 최신: xprof-v2.23.2 (2026-09-16). tensorflow/profiler 저장소가 openxla/xprof로 이름이 바뀌었고 xprof 이름 릴리스는 2025-07(v2.20.x)부터다 **[확인]** https://github.com/openxla/xprof/releases
 - 측정: step time 분해(input/compute/communication/host), op profile, roofline, memory profile/viewer, trace viewer, pod viewer, HLO 통계, 권고 텍스트.
 - 메커니즘: TSL profiler(`ProfilerSession`)가 host traceme(thread-local 이벤트, 레벨 필터)와 device tracer(CUPTI/TPU)를 모아 XSpace protobuf(XPlane/XLine/XEvent, metadata interning)로 저장한다. 후처리기가 step marker를 기준으로 step을 나누고 각 step을 범주별로 분해한다. Overview page는 규칙으로 "input-bound 여부" 같은 판정과 권고 문장을 만든다.
 - 재구현할 것: **XPlane식 계층 저장 구조**(plane→line→event, metadata ID), step 기반 분해, **판정 + 권고 문장 자동 생성**.
 
 ### 1.18 Meta dynolog
 - 링크: https://github.com/facebookincubator/dynolog
-- 최신: 활발 **[추정]**
+- 최신: v0.5.0 (2025-05-13), 이후 커밋 계속(2026-12) **[확인]** https://github.com/facebookincubator/dynolog/releases
 - 측정: 상시 CPU(perf counter, /proc), GPU(DCGM) 지표 + PyTorch on-demand trace 트리거.
 - 메커니즘: 호스트 데몬이 Thrift/IPC fabric(Unix socket)로 학습 프로세스의 Kineto 클라이언트를 등록받는다. 사용자가 `dyno gputrace`를 보내면 데몬이 config를 전달하고, 프로세스는 다음 step 경계에서 지정 iteration만 trace한다. 지표는 주기적으로 모아 ODS/Prometheus로 보낸다.
 - 오버헤드: 상시 <1%.
@@ -154,9 +153,9 @@
 
 ### 1.19 Meta Strobelight / gputrace
 - 링크: https://engineering.fb.com/2025/01/21/production-engineering/strobelight-a-profiling-service-built-on-open-source-technology/
-- 최신: 2025-01 블로그, 내부 도구 **[추정]**
-- 측정: 42개 이상의 profiler(CPU stack sampling, off-CPU, memory, 함수 latency, GPU 이벤트 등)를 플릿 전체에서 조율한다. GPU 쪽은 eBPF 기반 CUDA 이벤트 수집과 Kineto 연동(gputrace)이다.
-- 메커니즘: 주로 eBPF(bpftrace 스크립트와 libbpf 프로그램)를 쓴다. 공통 심볼화 서비스(blazesym 계열)와 **동적 sampling rate 조절**(서비스별 예산을 맞추도록 주기를 바꿈)을 한다. 결과는 Scuba로 보낸다.
+- 최신: 2025-01-21 블로그, 내부 도구 **[확인]** (위 링크)
+- 측정: 글 작성 시점 42개 profiler(CPU stack sampling, off-CPU, memory, 함수 latency, "AI/GPU profilers" 등)를 플릿 전체에서 조율한다. **[정정]** 블로그는 GPU profiler가 있다고만 하고 "gputrace"라는 이름이나 Kineto 연동 방식은 적지 않는다(해당 부분은 확인 불가).
+- 메커니즘: 주로 eBPF(bpftrace 스크립트와 libbpf 프로그램)를 쓴다. 공통 심볼화 서비스(blazesym 계열)와 **동적 sampling rate 조절**(서비스별 예산을 맞추도록 주기를 바꿈)을 한다. 결과는 Scuba로 보낸다(블로그에서 eBPF, bpftrace 스크립트 실행, blazesym·gsym 심볼화, 서비스별 실행 확률을 매일 조절하는 dynamic sampling을 확인).
 - 재구현할 것: **오버헤드 예산 기반 sampling rate 자동 조절**, 여러 수집기를 스케줄링하는 오케스트레이터, 중앙 심볼화.
 
 ### 1.20 DeepSeek profile-data
@@ -167,21 +166,21 @@
 
 ### 1.21 Chakra Execution Traces (MLCommons)
 - 링크: https://github.com/mlcommons/chakra
-- 최신: 활발 **[추정]**
+- 최신: 마지막 릴리스 v0.0.4(2024-06)이지만 main 커밋은 2026-12까지 계속 **[확인]** https://github.com/mlcommons/chakra
 - 측정: PyTorch Execution Trace(op 그래프, tensor 의존성)와 Kineto 시간 정보를 병합한 표준 그래프(노드: COMP/COMM/MEM, 의존성 간선).
 - 메커니즘: PyTorch `ExecutionTraceObserver`가 op 입력·출력 tensor ID를 기록하고, 변환기가 Kineto 타임스탬프와 결합해 protobuf 그래프로 저장한다. ASTRA-sim 같은 시뮬레이터가 이 그래프를 재생한다.
 - 재구현할 것: **의존성 그래프 + 측정 시간**을 저장하고 노드 시간을 바꿔 재생하는 what-if 엔진.
 
 ### 1.22 Mosaic Composer profiler
 - 링크: https://github.com/mosaicml/composer
-- 최신: 유지보수 저조 **[추정]**
+- 최신: v0.32.1(2025-07-26)이 마지막이고 **저장소가 보관(archived)됨** **[정정·확인]** https://github.com/mosaicml/composer
 - 측정: 학습 루프 이벤트(epoch, batch, dataloader wait), 시스템 지표, torch profiler 위임.
 - 메커니즘: 콜백 이벤트 시스템이 Chrome JSON으로 이벤트를 기록하고, torch profiler trace와 병합한다.
 - 재구현할 것: **학습 루프 단계(dataloader 대기, forward, backward, optimizer, checkpoint)를 1급 이벤트로** 기록한다.
 
 ### 1.23 NVBit와 NVBit 기반 도구
 - 링크: https://github.com/NVlabs/NVBit
-- 최신: 1.7.x **[추정]**
+- 최신: v1.8.2 (2026-11-18) **[정정·확인]** https://github.com/NVlabs/NVBit/releases
 - 측정: SASS 단위 동적 계측: 명령 수, 메모리 주소 trace, branch divergence, reuse distance 등. 기반 도구로 MemTrace, Accel-Sim tracer, GPU-FPX, 여러 연구 도구가 있다.
 - 메커니즘: `LD_PRELOAD`로 CUDA driver 모듈 로드를 가로채고, 함수의 SASS를 꺼내 지정 명령 앞뒤에 trampoline으로 device 함수 호출을 넣은 뒤 다시 로드한다. 계측 함수는 channel(ring buffer)로 host에 데이터를 보낸다.
 - 오버헤드: 수배~수백배.
@@ -193,52 +192,60 @@
 - **Ingero** — https://dev.to/ingero/cuda-graphs-the-8-year-overnight-success-and-the-observability-gap-3hn6 **[확인]**. CUDA runtime/driver, graph capture·instantiate·launch uprobe, HIP도 지원한다. 자칭 <2%. 재구현: CUDA graph 수명주기 추적.
 - **bpftime / eGPU** — https://github.com/eunomia-bpf/bpftime **[확인]**. 사용자공간 eBPF 런타임이다. uprobe를 커널 trap 대신 binary 재작성으로 처리해 약 10배 빠르다. eBPF 프로그램을 PTX로 바꿔 **GPU kernel 안에서 실행**한다. 재구현: 사용자공간 함수 훅(trampoline)으로 API 가로채기 비용 줄이기.
 - **FOSDEM 2025 "Auto-instrumentation for GPU performance using eBPF"** (Grafana Beyla 계열) — https://fosdem.org/schedule/event/fosdem-2025-5162-auto-instrumentation-for-gpu-performance-using-ebpf **[확인]**. kernel launch와 할당을 uprobe로 잡아 Prometheus 지표로 낸다.
-- **Neutrino** (OSDI'25) — **[추정]**. PTX 어셈블리 수준 probe를 JIT 때 kernel에 넣어 타임스탬프·주소를 기록하고, 메모리 접근 시각화(DMAT)를 만든다. 재구현: replay 없이 1회 실행으로 kernel 내부 시간 구간을 얻는 방법.
+- **Neutrino** (OSDI'25, HKU Huang & Wu) — https://www.usenix.org/conference/osdi25/presentation/huang-songlin , 코드 https://github.com/open-neutrino/neutrino **[확인]**. Python DSL 또는 PTX/GCN 어셈블리로 probe를 쓰고(NVIDIA 완전 지원, AMD CDNA 지원), cache miss 같은 비프로그래머블 HW 이벤트는 못 잰다. PTX 어셈블리 수준 probe를 JIT 때 kernel에 넣어 타임스탬프·주소를 기록하고, 메모리 접근 시각화(DMAT)를 만든다. 재구현: replay 없이 1회 실행으로 kernel 내부 시간 구간을 얻는 방법.
 - **zymtrace** — 상용, eBPF로 launch를 훅해 CPU→GPU 스택을 잇는다 **[확인]**.
 - 공통 한계: uprobe는 호출당 1~3 μs(커널 trap)이고, kernel 실행 시간은 알 수 없으므로 결국 CUPTI나 GPU 타임스탬프가 필요하다.
 
 ### 1.25 DCGM / NVML (장치 지표)
 - 링크: https://github.com/NVIDIA/DCGM , https://docs.nvidia.com/deploy/nvml-api/
-- 최신: DCGM 4.x **[추정]**
+- 최신: DCGM v4.7.0 태그 **[확인]** https://github.com/NVIDIA/DCGM/tags
 - 측정: NVML은 사용률(커널 실행 시간 비율의 거친 근사), 메모리, 전력, 온도, clock, **throttle reason**, ECC, PCIe/NVLink 처리량을 준다. DCGM profiling field는 SM active, SM occupancy, Tensor pipe active, FP16/FP32/FP64 pipe, DRAM active, PCIe·NVLink bytes를 준다.
 - 메커니즘: NVML은 드라이버 ioctl로 값을 읽는다. DCGM profiling은 PM counter를 장치 전역으로 주기 sampling한다(multiplexing). CUPTI profiling과 동시에 쓰면 충돌한다.
 - 오버헤드: 1 ms~1 s 주기에서 무시할 수준.
 - 재구현할 것: 장치 전역 저주파 시계열 수집기와 "clock/전력 제한 중" 자동 판정.
+
+### 1.26 2025~2026 추가 항목 (이번 재검증에서 새로 넣음)
+- **Nsight Systems `--pytorch` 자동 주석** — https://docs.nvidia.com/nsight-systems/UserGuide/index.html **[확인]**. 값: `autograd-nvtx`, `autograd-shapes-nvtx`, `functions-trace`, `functions-trace-shapes`. 사용자 코드 수정 없이 PyTorch 함수 구간과 shape를 nsys 타임라인에 넣는다. 재구현: shape를 문자열이 아닌 이진 payload로 기록하는 방식.
+- **rocprofv3 SPM(Streaming Performance Monitor, beta)과 device-wide counter sampling** — ROCm 7.14.0 / 10.2.0 릴리스 노트 **[확인]**. 시간축 counter 스트리밍(NVIDIA PM sampling에 해당), HIP graph node 단위 귀속(10.0). 재구현: 벤더 무관 "장치 counter 시계열" 백엔드에 AMD 경로 추가.
+- **VTune 2026 AI agent + MCP server** — https://www.intel.com/content/www/us/en/developer/articles/release-notes/vtune-profiler/2026.html **[확인]**. 프로파일러가 agent에게 분석 선택·수집·보고를 도구로 노출한다. 재구현: fta-prof findings JSON을 MCP 도구로도 노출하는 설계 참고.
+- **OpenTelemetry Profiles public alpha (2026)** — https://opentelemetry.io/blog/2026/profiles-alpha/ **[확인]**. 프로파일 데이터의 표준 전송 형식(OTLP profiles). 재구현: 출력 포맷 하나로 OTLP profiles 호환을 고려.
+- **Xtrace** (arXiv 2609.28769, "High-Fidelity GPU Intra-Kernel Tracing via Binary-Level Instruction Splicing") — https://arxiv.org/pdf/2609.28769 **[확인: 제목·존재만]**. binary 수준 명령 splicing으로 kernel 내부 trace를 얻는 연구. 세부 오버헤드는 읽지 않았다.
+- **GPU Flight** — https://dev.to/codinginavan/profiling-gpu-cuda-introducing-gpu-flight-4p67 . 개인 오픈소스 CUDA 관측 도구, 초기 단계(일부 저장소 비공개). 성숙도 **[확인 불가]**.
 
 ---
 
 ## 2. CPU 프로파일러
 
 ### 2.1 py-spy
-- 링크: https://github.com/benfred/py-spy / 0.4.x (Python 3.13 지원) **[추정]** / Rust
+- 링크: https://github.com/benfred/py-spy / v0.4.4 (2026-11-19) / Rust (MIT) **[정정·확인]**: 0.4.0이 3.12/3.13, 0.4.2가 3.14, 0.4.3이 3.15와 Windows ARM64, 0.4.4가 free-threaded 인터프리터 지원. https://github.com/benfred/py-spy/releases
 - 측정: 외부 프로세스의 Python 스택 sampling(record/top/dump), `--native`(C/C++ frame 병합), `--gil`, `--idle`, `--subprocesses`.
 - 메커니즘: `process_vm_readv`(Linux), `mach_vm_read`(macOS), `ReadProcessMemory`(Windows)로 대상 메모리를 읽는다. `_PyRuntime` 심볼이나 BSS 스캔으로 인터프리터 상태를 찾는다. Python 버전마다 bindgen으로 만든 구조체 정의를 써서 `PyThreadState → frame(3.11+는 _PyInterpreterFrame) → code object → 파일명·라인` 순서로 따라간다. 라인은 `co_linetable`을 해석해 얻는다. 기본은 대상을 멈추지 않는 비일관 읽기이고, 실패하면 재시도한다. `--native`는 대상 스레드를 잠깐 멈추고 libunwind/자체 unwinder로 native 스택을 푼 뒤 `_PyEval_EvalFrameDefault` frame 위치에 Python frame을 끼워 넣는다. GIL 보유는 `_PyRuntime.gilstate`나 `gil.last_holder`로 판정한다.
 - 오버헤드: 대상 프로세스 부담 거의 0(기본 100 Hz), native 모드는 멈춤 비용이 있다.
 - 재구현할 것: **외부 Python frame 리더**(버전별 offset 표를 자체 생성), native+Python 병합, GIL 보유 표시, 비멈춤 읽기와 일관성 검사.
 
 ### 2.2 Austin
-- 링크: https://github.com/P403n1x87/austin / 3.7·4.x **[추정]** / C (GPL-3)
+- 링크: https://github.com/P403n1x87/austin / v4.1.0 (2026-10-27) / C (GPL-3.0) **[정정·확인]** https://github.com/P403n1x87/austin/releases
 - 측정: frame stack sampling(시간·메모리 모드), 여러 프로세스, 매우 높은 sampling 빈도.
 - 메커니즘: py-spy와 같은 외부 메모리 읽기를 C로 최소화했다. 출력은 MOJO 이진 포맷(문자열 참조 재사용)과 collapsed text다.
 - 오버헤드: μs 단위 주기에서도 대상 부담이 작다.
 - 재구현할 것: **간단한 이진 스트림 포맷**(문자열·frame 참조 ID)과 μs급 고빈도 sampling 루프.
 
 ### 2.3 Scalene
-- 링크: https://github.com/plasma-umass/scalene / 1.5.x **[추정]** / Python+C++
+- 링크: https://github.com/plasma-umass/scalene / v2.4.0 (2026-10-23) / Python+C++ (Apache-2.0) **[정정·확인]** https://github.com/plasma-umass/scalene/releases
 - 측정: 라인 단위 CPU 시간을 **Python / native / system으로 분리**, 메모리 할당(Python vs native), copy volume, GPU 시간, AI 기반 최적화 제안.
 - 메커니즘: `signal.setitimer`로 SIGVTALRM을 받는다. Python 신호 처리는 바이트코드 경계에서만 실행되므로, **신호 도착 지연 = native 코드에서 보낸 시간**으로 추론한다. 메모리는 자체 shim allocator(Heap Layers)를 `LD_PRELOAD`해 임계량마다 샘플링한다(threshold sampling). copy는 memcpy 가로채기로 잰다.
 - 오버헤드: 10~20%.
 - 재구현할 것: Python/native 분리 추론 아이디어와 **결과에 개선 제안을 붙이는 출력**.
 
 ### 2.4 memray
-- 링크: https://github.com/bloomberg/memray / 1.x **[추정]** / C++/Cython
+- 링크: https://github.com/bloomberg/memray / v1.21.0 (2026-11-26) / C++/Cython **[확인]** https://github.com/bloomberg/memray/releases
 - 측정: 모든 할당·해제(Python + native), 피크 메모리, 누수, temporary allocation, flamegraph, live TUI.
 - 메커니즘: PLT/GOT 엔트리를 덮어써 `malloc/free/mmap` 등을 훅한다. Python 스택은 `PyEval_SetProfile`로 shadow stack을 유지한다. 기록은 **스택 트리 노드 ID + 델타 인코딩** 이진 파일로 한다. native 스택은 libunwind로 풀고 심볼화는 사후에 한다.
 - 오버헤드: 2~10배까지 갈 수 있다(계측 방식).
 - 재구현할 것: PLT 훅, 스택 트리 interning, 사후 심볼화. 학습에서는 **CUDA caching allocator 이벤트(segment 할당·free·OOM 직전 상태)** 를 같은 방식으로 기록한다.
 
 ### 2.5 samply
-- 링크: https://github.com/mstange/samply / 0.13.x **[추정]** / Rust
+- 링크: https://github.com/mstange/samply / v0.13.1 (2025-02-01, 이후 릴리스 없음, 커밋은 계속) / Rust **[확인]** https://github.com/mstange/samply/releases
 - 측정: Linux, macOS, Windows의 CPU sampling → Firefox Profiler 포맷.
 - 메커니즘: Linux는 `perf_event_open`(cycles 또는 cpu-clock, frame pointer 또는 user stack 복사 `PERF_SAMPLE_STACK_USER`)과 mmap ring buffer를 쓴다. 사후에 framehop으로 DWARF CFI unwind를 한다. macOS는 task port로 스레드를 멈추고 스택을 읽는다. Windows는 ETW(SampledProfile + StackWalk 이벤트)를 쓴다. 심볼은 사후에 wholesym으로 조회하고, 로컬 서버를 열어 브라우저 UI가 심볼을 요청하게 한다.
 - 재구현할 것: 3개 OS sampler 구조, 사후 unwinding(user stack 사본 + 레지스터), **지연 심볼화 서버 모델**.
@@ -251,7 +258,7 @@
 - 재구현할 것: perf_event_open 직접 호출, ring buffer 소비, group/multiplex 보정, topdown metric 계산식.
 
 ### 2.7 bpftrace
-- 링크: https://github.com/bpftrace/bpftrace / 0.2x **[추정]** / C++
+- 링크: https://github.com/bpftrace/bpftrace / v0.27.1 (2026-10-24) / C++ **[확인]** https://github.com/bpftrace/bpftrace/releases
 - 측정: 커널·사용자 동적 추적(kprobe, uprobe, tracepoint, USDT, profile:hz) 한 줄 스크립트.
 - 메커니즘: awk 비슷한 언어를 LLVM으로 BPF 바이트코드로 컴파일한다. BPF map(hash, per-CPU array, histogram)에 **커널 안에서 집계**하고 결과만 사용자공간으로 가져온다.
 - 재구현할 것: "이벤트를 커널 안에서 히스토그램으로 집계" 원칙.
@@ -265,7 +272,7 @@
 ### 2.9 Parca / parca-agent
 - 링크: https://github.com/parca-dev/parca-agent / 활발
 - 측정: 시스템 전체 상시 CPU sampling(19 Hz), 2025년부터 CUDA kernel 시간(1.24 참조).
-- 메커니즘: frame pointer가 없는 binary를 위해 **`.eh_frame`을 사용자공간에서 미리 compact unwind table로 변환해 BPF map에 올리고, BPF 안에서 DWARF unwind**를 한다. 인터프리터(Python, Ruby, JVM)는 BPF 안에서 구조체 offset으로 frame을 읽는다. 스택은 hash로 중복 제거하고 집계한 뒤 pprof로 보낸다. 이 프로파일러 코어는 OpenTelemetry eBPF profiler(구 Elastic Universal Profiling)와 합쳐졌다 **[추정]**.
+- 메커니즘: frame pointer가 없는 binary를 위해 **`.eh_frame`을 사용자공간에서 미리 compact unwind table로 변환해 BPF map에 올리고, BPF 안에서 DWARF unwind**를 한다. 인터프리터(Python, Ruby, JVM)는 BPF 안에서 구조체 offset으로 frame을 읽는다. 스택은 hash로 중복 제거하고 집계한 뒤 pprof로 보낸다. 이 프로파일러 코어는 OpenTelemetry eBPF profiler(구 Elastic Universal Profiling)와 합쳐졌다 **[확인]**: parca-agent의 go.mod가 `go.opentelemetry.io/ebpf-profiler`를 쓰고 parca-dev 포크로 replace한다. 최신 v0.52.1 (2026-12-09). https://github.com/parca-dev/parca-agent/blob/main/go.mod
 - 오버헤드: <1%.
 - 재구현할 것: **compact unwind table**(주소 구간 → CFA 규칙)과 커널 내 unwind·집계.
 
@@ -276,7 +283,7 @@
 - 재구현할 것: 여러 번 측정한 프로파일을 **정규화된 스택 표로 압축 저장하고 차이(diff) flamegraph**를 만든다.
 
 ### 2.11 OpenTelemetry eBPF profiler
-- 링크: https://github.com/open-telemetry/opentelemetry-ebpf-profiler / 활발 **[추정]**
+- 링크: https://github.com/open-telemetry/opentelemetry-ebpf-profiler / 날짜 기반 태그(v0.0.202649 등), 활발 **[확인]**. Elastic이 2024년 기증했고, OTel Profiles 신호는 2026년 public alpha가 되었다. https://opentelemetry.io/blog/2024/elastic-contributes-continuous-profiling-agent/ , https://opentelemetry.io/blog/2026/profiles-alpha/
 - 측정: 언어 무관 시스템 전체 sampling(native, Python, JVM, Node, Ruby, PHP, .NET, Go).
 - 메커니즘: 인터프리터별 "unwinder"가 BPF tail call로 이어지고, native는 사전 변환한 stack delta 표를 쓴다. 심볼화는 수집기 밖(백엔드)에서 하고 수집기는 file ID + 주소만 보낸다.
 - 재구현할 것: **수집기는 주소만, 심볼화는 나중에 한 번**. BPF 안의 Python unwinder.
@@ -295,7 +302,7 @@
 - 재구현할 것: 실험 대신 **측정된 의존성 그래프 위의 시뮬레이션**으로 같은 질문에 몇 초 안에 답한다. GPU stream에도 적용할 수 있다.
 
 ### 2.14 magic-trace
-- 링크: https://github.com/janestreet/magic-trace / 1.2 **[추정]** / OCaml
+- 링크: https://github.com/janestreet/magic-trace / v1.2.4 (2025-04-13) / OCaml **[확인]** https://github.com/janestreet/magic-trace/releases
 - 측정: Intel PT로 모든 함수 호출·반환을 ns 단위로 복원, 트리거 직전 수 ms 구간.
 - 메커니즘: perf로 PT를 **스냅샷 모드 순환 버퍼**로 켜 두고, 트리거 함수(uprobe)나 신호가 오면 버퍼를 저장한다. 디코딩은 binary 명령을 따라가며 분기 패킷을 해석해 call/ret를 복원하고 Perfetto 포맷으로 쓴다.
 - 오버헤드: 2~10%.
@@ -390,7 +397,7 @@
 
 | 라이브러리 | 링크 | 하는 일 | 메커니즘 / 우리가 다시 만들 때 참고할 점 |
 |---|---|---|---|
-| CUPTI Rust 바인딩: `cupti-sys`/`cudarc`의 일부, `nvtx` crate, 기타 개인 저장소 **[추정]** | crates.io 검색 "cupti" | CUPTI FFI | 대부분 bindgen 자동 생성이다. 우리는 **필요한 API만 손으로 FFI를 작성**하고, 버전별 구조체 크기(`CUpti_ActivityKernel9` 등)를 런타임에 확인한다. |
+| CUPTI Rust 바인딩: **[정정·확인]** crates.io에 `cupti-sys`라는 crate는 없다. 2026-12 기준 `singe-cupti`/`singe-cupti-sys`(0.2.x), `baracuda-cupti(-sys)`(alpha), `aprender-cupti` 등 개인 crate가 있다(https://crates.io/search?q=cupti). `nvtx` crate는 별도 | crates.io 검색 "cupti" | CUPTI FFI | 대부분 bindgen 자동 생성이다. 우리는 **필요한 API만 손으로 FFI를 작성**하고, 버전별 구조체 크기(`CUpti_ActivityKernel9` 등)를 런타임에 확인한다. |
 | C++ CUPTI 래퍼: Kineto `CuptiActivityApi`, HPCToolkit, TAU, Score-P | github.com/pytorch/kineto 등 | CUPTI 사용 사례 | 버퍼 풀, flush 주기, correlation 처리, `cuptiFinalize` detach 순서를 참고한다. |
 | `nvml-wrapper` (+ `nvml-wrapper-sys`) | https://github.com/Cldfire/nvml-wrapper | NVML Rust 래퍼 | `libnvidia-ml.so`/`nvml.dll`을 **동적 로드(libloading)** 해 드라이버 버전 차이를 흡수한다. 우리도 동적 로드 + 심볼 존재 여부 검사로 구현한다. |
 | DCGM C API | https://github.com/NVIDIA/DCGM | 장치 profiling field | field group·watch·주기 폴링 구조를 본다. |
@@ -481,10 +488,10 @@
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | GPU kernel/memcpy 타임라인 | CUPTI Activity, HW trace(Blackwell) | — (kernel 단위 결과만) | CUPTI Activity | Kineto 입력 분석 | 표시만 | dispatch completion signal | L0/OpenCL | GPU timestamp query | CUPTI/roctracer | CUPTI device tracer | CUPTI→USDT(Parca), uprobe는 launch만 | — | unitrace(L0 event), Composer |
 | CUDA API·launch trace | Callback API | — | RecordFunction + CUPTI | 분석 | — | HSA intercept table | ITT/L0 | 수동 zone | 일부 | traceme | uprobe(GPUprobe, Ingero, bpftime) | — | Strobelight eBPF |
-| CUDA graph 추적 | graph/node 단위, device-launched graph node(2026.2) | graph 단위 profiling | graph 단위 | — | — | — | — | — | — | — | Ingero uprobe | — | — |
+| CUDA graph 추적 | graph/node 단위, device-launched graph node(2026.2) | graph 단위 profiling | graph 단위 | — | — | HIP graph node 귀속(ROCm 10.0) | — | — | — | — | Ingero uprobe | — | — |
 | op ↔ kernel 연결 | NVTX + correlation | NVTX 필터 | external correlation ID | correlation 사용 | flow 화살표 표시 | correlation ID | ITT | — | scope 귀속 | XLA op 메타데이터 | 스택-launch 결합 | — | DLProf(중단) |
 | HW counter (kernel 단위) | — | Range profiler + replay | — | — | — | AQL PMC packet, 다중 pass | L0 metric query | — | 지표 주석(flops) | — | — | — | NVBit(계측), DCGM 없음 |
-| 장치 counter 시계열 | GPU metrics sampling | PM sampling(kernel 내부) | — | counter 증강 | counter track | device counter | metric streamer | — | — | — | — | — | DCGM profiling field, dynolog |
+| 장치 counter 시계열 | GPU metrics sampling | PM sampling(kernel 내부) | — | counter 증강 | counter track | device-wide counter sampling, SPM(beta) | metric streamer | — | — | — | — | — | DCGM profiling field, dynolog |
 | PC·warp stall sampling | — | warp sampling, PM 기반 warp stall(2025.4.1) | — | — | — | PC sampling(MI300) | EU stall | — | — | — | — | — | CUPTI PC Sampling API |
 | SASS/명령 단위 지표 | — | Source 뷰 + SASS metric | — | — | — | — | 어셈블리 뷰 | — | — | — | — | — | NVBit, SASS Metrics API, Neutrino |
 | kernel 내부 구간 시간 | — | PM sampling 근사 | — | — | — | thread trace(ATT) | — | — | intra-kernel 계측(globaltimer) | — | bpftime GPU eBPF | — | Neutrino probe |
@@ -608,4 +615,5 @@
 - [Nsight Compute 2025.4](https://docs.nvidia.com/nsight-compute/ReleaseNotes/topics/updates-2025-4.html), [2025.4.1](https://developer.nvidia.com/nsight-compute-2025_4-new-features), [2026.4.0](https://developer.nvidia.com/nsight-compute-2026_4-new-features), [2025.1](https://docs.nvidia.com/nsight-compute/ReleaseNotes/topics/updates-2025-1.html)
 - [Polar Signals: Continuous NVIDIA CUDA Profiling In Production (2025-10)](https://www.polarsignals.com/blog/posts/2025/10/22/gpu-profiling)
 - [GPUprobe](https://dev.to/ethgraham/snooping-on-your-gpu-using-ebpf-to-build-zero-instrumentation-cuda-monitoring-2hh1), [eBPF CUDA tracing 튜토리얼](https://dev.to/yunwei37/ebpf-tutorial-tracing-cuda-gpu-operations-45eb), [Ingero](https://dev.to/ingero/cuda-graphs-the-8-year-overnight-success-and-the-observability-gap-3hn6), [FOSDEM 2025](https://fosdem.org/schedule/event/fosdem-2025-5162-auto-instrumentation-for-gpu-performance-using-ebpf), [bpftime](https://github.com/eunomia-bpf/bpftime), [zymtrace](https://thenewstack.io/zymtrace-launches-end-to-end-gpu-and-cpu-observability/)
-- **[추정]** 표시 항목은 학습 지식 기준이므로 구현 전에 각 저장소에서 버전과 세부 동작을 다시 확인할 것.
+- 2026-12-12 재확인: 위 본문 각 항목 옆 URL(GitHub releases API, NVIDIA/AMD/Intel 공식 문서, USENIX). **[확인 불가]** 표시는 1차 출처를 찾지 못한 것이다.
+- 메커니즘·오버헤드 서술(예: kernel당 비용, zone당 ns)은 대부분 각 도구 문서의 일반 설명 수준이며, 수치는 구현 전에 직접 측정해 확인할 것.
