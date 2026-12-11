@@ -5,7 +5,8 @@ use std::path::{Path, PathBuf};
 const USAGE: &str = "fta-prof — CPU+GPU profiler
 usage:
   fta-prof [--json] run [--mode trace|deep] [--kernel <regex>] [--top-k 3] [--deep-budget 20] [--contract contract.yaml]
-                        [--out <dir>] [--budget 60] [--no-steady] [--hz 250] [--no-gpu] -- <cmd...>
+                        [--out <dir>] [--budget 60] [--no-steady] [--hz 250] [--no-gpu]
+                        [--steps-file f] [--hold-until f --hold-budget 120] [--env-per-step N] -- <cmd...>
   fta-prof [--json] launch [--out <dir>] -- <cmd...>        (start with dormant GPU trace; attach later)
   fta-prof [--json] attach --pid <pid> [--secs|--budget 10] [--no-steady] [--out <dir>] [--contract c.yaml]
   fta-prof [--json] daemon [--out <dir>] [--budget 0] [--window 1] [--overhead 1.0] [--threshold 1.2] [--keep 3] (-- <cmd...> | --pid <pid>)
@@ -17,6 +18,11 @@ usage:
   fta-prof [--json] diff <dirA> <dirB> [--limit 20]
   fta-prof [--json] findings <dir> [--min-severity 0.05] [--id <rule>]
   fta-prof [--json] whatif <dir> <kernel:<regex>:<scale> | api:<regex>:<scale> | cpu:<scale> | memcpy:<scale> | remove:gpu-idle | remove:sync | remove:memcpy | finding:<id>>
+  fta-prof [--json] merge <dir> <dir>... [--warmup 5]   (multi-rank: align steps, find stragglers)
+  fta-prof [--json] query <dir> ['SELECT ... FROM gpu|cpu|kernels|device|findings ...']
+  fta-prof [--json] otlp <dir> [--endpoint http://host:4318/v1development/profiles]
+  fta-prof [--json] check [--tool memcheck|initcheck|racecheck|all] [--kernel <regex>] [--max-launches N] [--budget s] [--timeout 600] [--out <dir>] -- <cmd...>
+  fta-prof [--json] symbolize <binary> <hexaddr|kernel+off>[,...]
   fta-prof mcp";
 
 struct Args { pos: Vec<String>, flags: Vec<(String, Option<String>)>, tail: Vec<String> }
@@ -89,6 +95,10 @@ fn real_main(a: &Args, js: bool) -> Result<(), String> {
                 steady_cfg: SteadyCfg::default(),
                 cpu_hz: a.num("hz", 250.0)? as u32,
                 no_gpu: a.has("no-gpu"),
+                steps_file: a.get("steps-file").map(PathBuf::from),
+                hold_until: a.get("hold-until").map(PathBuf::from),
+                hold_budget_s: a.num("hold-budget", 120.0)?,
+                env_per_step: a.get("env-per-step").map(|v| v.parse::<u64>().map_err(|_| format!("--env-per-step: not an integer: {v}"))).transpose()?,
             };
             if !["trace", "deep"].contains(&o.mode.as_str()) { return Err(format!("--mode must be trace or deep, got {}", o.mode)); }
             let b = run::run(&o)?;
@@ -181,6 +191,70 @@ fn real_main(a: &Args, js: bool) -> Result<(), String> {
             let min = a.num("min-severity", 0.0)?;
             let fs: Vec<_> = s.findings.iter().filter(|f| f.severity >= min && a.get("id").is_none_or(|i| i == f.id)).collect();
             let v = json!({"verdict": if fs.iter().any(|f| f.severity >= 0.2) { "bottleneck" } else if fs.is_empty() { "clean" } else { "minor" }, "count": fs.len(), "findings": fs});
+            emit(js, &v, || serde_json::to_string_pretty(&v).unwrap());
+        }
+        "merge" => {
+            let dirs: Vec<&String> = a.pos.iter().skip(1).collect();
+            if dirs.len() < 2 { return Err("merge <dir> <dir>...".into()); }
+            let rs = dirs.iter().map(|d| fta_prof::ranks::load(Path::new(d))).collect::<Result<Vec<_>, _>>()?;
+            let v = fta_prof::ranks::merge(&rs, a.num("warmup", 5.0)? as usize);
+            emit(js, &v, || serde_json::to_string_pretty(&v).unwrap());
+        }
+        "query" => {
+            let dir = PathBuf::from(a.pos.get(1).ok_or("query <dir> [sql]")?);
+            let v = match a.pos.get(2) {
+                Some(sql) => fta_prof::query::query_dir(&dir, sql)?,
+                None => json!({"verdict": "info", "schema": fta_prof::query::schema(&fta_prof::query::open(&dir)?.0)}),
+            };
+            emit(js, &v, || {
+                let Some(rows) = v["rows"].as_array() else { return serde_json::to_string_pretty(&v).unwrap() };
+                let mut t = v["columns"].as_array().unwrap().iter().map(|c| c.as_str().unwrap_or("").to_string()).collect::<Vec<_>>().join("\t");
+                for r in rows { t.push('\n'); t.push_str(&r.as_array().unwrap().iter().map(|x| x.as_str().map(|s| output::clip(s, 80)).unwrap_or_else(|| x.to_string())).collect::<Vec<_>>().join("\t")); }
+                format!("{t}\n({} matched of {} rows, {:.2} ms query, store cache {})", v["matched"], v["scanned"], v["store"]["query_ms"].as_f64().unwrap_or(0.0), v["store"]["cache_hit"])
+            });
+        }
+        "otlp" => {
+            let dir = PathBuf::from(a.pos.get(1).ok_or("otlp <dir>")?);
+            let b = bundle_from_dir(&dir, None)?;
+            let wall = std::fs::metadata(dir.join("session.json")).or_else(|_| std::fs::metadata(dir.join("session.bin"))).and_then(|m| m.modified()).ok()
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_nanos() as u64).unwrap_or_else(fta_prof::otlp::unix_now_ns);
+            let e = fta_prof::otlp::encode(&b, wall);
+            let file = dir.join("profiles.otlp.pb");
+            std::fs::write(&file, &e.bytes).map_err(|x| x.to_string())?;
+            let sent = match a.get("endpoint") { Some(u) => Some(fta_prof::otlp::post(u, &e.bytes)?), None => None };
+            let v = json!({"verdict": "info", "file": file.display().to_string(), "bytes": e.bytes.len(), "cpu_samples": e.cpu_samples, "gpu_samples": e.gpu_samples, "stacks": e.stacks, "locations": e.locations, "strings": e.strings, "sent": sent});
+            emit(js, &v, || serde_json::to_string_pretty(&v).unwrap());
+        }
+        "check" => {
+            let o = fta_prof::check::Opts {
+                cmd: a.tail.clone(), tool: a.get("tool").unwrap_or("memcheck").into(), kernel: a.get("kernel").map(String::from),
+                max_launches: a.num("max-launches", 0.0)? as u64, budget_s: a.num("budget", 0.0)?, timeout_s: a.num("timeout", 600.0)?,
+                out: a.get("out").map(PathBuf::from).unwrap_or_else(run::default_out),
+            };
+            let v = fta_prof::check::run(&o)?;
+            emit(js, &v, || {
+                let mut t = format!("{} ({}): {} error site(s), {} launches checked, {:.1} s\n", v["verdict"].as_str().unwrap_or(""), v["tool"], v["errors"], v["launches_checked"], v["wall_s"].as_f64().unwrap_or(0.0));
+                for f in v["findings"].as_array().into_iter().flatten() { t.push_str(&format!("- {} at {}\n  {}\n  fix: {}\n", f["id"].as_str().unwrap_or(""), f["where_"].as_str().unwrap_or(""), f["evidence"].as_str().unwrap_or(""), f["action"].as_str().unwrap_or(""))); }
+                t.push_str(&format!("written to {}", o.out.join("check.json").display()));
+                t
+            });
+        }
+        "symbolize" => {
+            let bin = PathBuf::from(a.pos.get(1).ok_or("symbolize <binary> <addrs>")?);
+            let list = a.pos.get(2).ok_or("symbolize <binary> <addrs>")?;
+            let mut s = fta_prof::symbolize::Symbolizer::new();
+            let t = std::time::Instant::now();
+            let mut out = vec![];
+            let (plain, func): (Vec<&str>, Vec<&str>) = list.split(',').map(str::trim).filter(|x| !x.is_empty()).partition(|x| !x.contains('+'));
+            let addrs: Vec<u64> = plain.iter().map(|x| u64::from_str_radix(x.trim_start_matches("0x"), 16).map_err(|_| format!("bad address {x}"))).collect::<Result<_, _>>()?;
+            for (x, r) in plain.iter().zip(s.resolve(&bin, &addrs)) { out.push(json!({"addr": x, "func": r.func, "file": r.file, "line": r.line})); }
+            for x in func {
+                let (f, off) = x.rsplit_once('+').unwrap();
+                let off = if let Some(h) = off.strip_prefix("0x") { u64::from_str_radix(h, 16) } else { off.parse() }.map_err(|_| format!("bad offset {off}"))?;
+                let r = s.resolve_in_function(&bin, f, off);
+                out.push(json!({"addr": x, "func": r.func, "file": r.file, "line": r.line}));
+            }
+            let v = json!({"verdict": "info", "format": s.tables(&bin).map(|t| t.format.clone()), "symbols": out, "stats": s.stats, "ms": t.elapsed().as_secs_f64() * 1e3});
             emit(js, &v, || serde_json::to_string_pretty(&v).unwrap());
         }
         "mcp" => fta_prof::mcp::serve(),

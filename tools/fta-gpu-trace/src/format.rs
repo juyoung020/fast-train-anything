@@ -12,6 +12,12 @@ pub const TAG_STR: u32 = 1;
 pub const TAG_RECS: u32 = 2;
 pub const TAG_STATS: u32 = 3;
 pub const TAG_STATE: u32 = 4;
+/// op: id, start, end, thread (u64 each), name (u32 len + bytes), payload (u32 len + bytes)
+pub const TAG_OP: u32 = 5;
+/// live device segments: ts, requested, live bytes, live count, peak (u64), reason u8, n u32, n x (addr, bytes, alloc ts)
+pub const TAG_MEMSNAP: u32 = 6;
+/// clock pair: tsc, host ns, CUPTI ns
+pub const TAG_CALIB: u32 = 7;
 
 pub mod kind {
     pub const KERNEL: u8 = 1;
@@ -24,6 +30,10 @@ pub mod kind {
     pub const OVERHEAD: u8 = 8;
     pub const DEVICE: u8 = 9;
     pub const CONTEXT: u8 = 10;
+    pub const GRAPH: u8 = 11;
+    pub const GRAPH_LAUNCH: u8 = 12;
+    pub const EXTCORR: u8 = 13;
+    pub const MEM: u8 = 14;
 }
 
 /// Fixed-size record. Field meaning depends on `kind`:
@@ -36,6 +46,11 @@ pub mod kind {
 /// - OVERHEAD: name = overhead kind name id, y = thread id
 /// - DEVICE: device id, name, x = global mem bytes, grid = [cc major, cc minor, SM count]
 /// - CONTEXT: ctx, device
+/// - GRAPH: sub = 1 graph created, 2 node created, 3 edge, 4 exec created, 5 graph cloned, 6 node cloned;
+///   x = node/exec id, y = graph id, end = dependency node / original node / original graph, src = node type, start = ts
+/// - GRAPH_LAUNCH: corr, x = exec id, y = thread, start = API entry ts
+/// - EXTCORR: x = external id (op id), corr = CUPTI correlation id
+/// - MEM: sub = 1 alloc, 2 free, 3 failed alloc; x = address, y = bytes, start = ts, end = thread, corr, name = API
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RawRec {
@@ -142,7 +157,17 @@ pub struct Decoded {
     pub recs: Vec<RawRec>,
     pub stats: Stats,
     pub states: Vec<StateChange>,
+    pub ops: Vec<OpRaw>,
+    pub memsnaps: Vec<MemSnapRaw>,
+    /// (tsc, host ns, CUPTI ns)
+    pub calib: Vec<(u64, u64, u64)>,
 }
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OpRaw { pub id: u64, pub start: u64, pub end: u64, pub thread: u64, pub name: String, pub payload: Vec<u8> }
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct MemSnapRaw { pub ts: u64, pub requested: u64, pub live_bytes: u64, pub live_count: u64, pub peak: u64, pub reason: u8, pub segs: Vec<(u64, u64, u64)> }
 
 impl Decoded {
     pub fn str(&self, id: u32) -> &str { self.strings.get(id as usize).map(|s| s.as_str()).unwrap_or("") }
@@ -213,6 +238,20 @@ impl Decoder {
                 self.out.stats = Stats { ts: u64le(p, 0), callback_ns: u64le(p, 8), records: u64le(p, 16), dropped: u64le(p, 24), buffers: u64le(p, 32) };
             }
             TAG_STATE if p.len() >= 9 => self.out.states.push(StateChange { ts: u64le(p, 0), active: p[8] != 0 }),
+            TAG_OP if p.len() >= 40 => {
+                let nl = u32le(p, 32) as usize;
+                if p.len() < 40 + nl { return Ok(0); }
+                let name = String::from_utf8_lossy(&p[36..36 + nl]).into_owned();
+                let pl = u32le(p, 36 + nl) as usize;
+                let payload = p.get(40 + nl..40 + nl + pl).map(|x| x.to_vec()).unwrap_or_default();
+                self.out.ops.push(OpRaw { id: u64le(p, 0), start: u64le(p, 8), end: u64le(p, 16), thread: u64le(p, 24), name, payload });
+            }
+            TAG_MEMSNAP if p.len() >= 45 => {
+                let n = u32le(p, 41) as usize;
+                let segs = (0..n).filter(|i| 45 + i * 24 + 24 <= p.len()).map(|i| (u64le(p, 45 + i * 24), u64le(p, 53 + i * 24), u64le(p, 61 + i * 24))).collect();
+                self.out.memsnaps.push(MemSnapRaw { ts: u64le(p, 0), requested: u64le(p, 8), live_bytes: u64le(p, 16), live_count: u64le(p, 24), peak: u64le(p, 32), reason: p[40], segs });
+            }
+            TAG_CALIB if p.len() >= 24 => self.out.calib.push((u64le(p, 0), u64le(p, 8), u64le(p, 16))),
             _ => {} // unknown frames are skipped (forward compatible)
         }
         Ok(0)

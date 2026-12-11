@@ -8,11 +8,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::OnceLock;
 
-pub const RULE_IDS: &[&str] = &[
-    "gpu-idle", "host-sync-in-loop", "small-kernel-launch-bound", "memcpy-pageable", "h2d-in-step", "low-occupancy", "register-spill",
-    "bank-conflict", "uncoalesced", "dram-bound", "compute-bound", "latency-bound", "tail-effect", "throttle", "cpu-oversubscription",
-    "lock-contention", "python-overhead", "data-loader-stall",
-];
+/// All finding rule ids; the one list lives in `techniques::RULES` (add new ids there).
+pub const RULE_IDS: &[&str] = &techniques::RULE_IDS;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Cfg {
@@ -70,18 +67,29 @@ pub struct IdleGap {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Steps {
     pub source: String,
     pub count: usize,
     pub median_ns: u64,
     pub window_ns: u64,
     pub ranges: Vec<(u64, u64)>,
+    /// Indices of steps where the step time changes level (see `steady::change_points`).
+    pub change_points: Vec<usize>,
 }
 
 /// Step-time breakdown (fractions of step time, summed over all steps).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Breakdown {
+    /// non-communication kernels
     pub compute_pct: f64,
+    /// communication (NCCL/RCCL collectives, P2P copies)
+    pub comm_pct: f64,
+    /// communication hidden under compute
+    pub comm_overlapped_pct: f64,
+    /// communication with no compute running at the same time
+    pub comm_exposed_pct: f64,
     pub copy_only_pct: f64,
     pub copy_overlapped_pct: f64,
     pub gpu_idle_pct: f64,
@@ -100,6 +108,11 @@ pub struct Analysis {
     pub critical_path: Option<crate::dag::CriticalPath>,
     /// Hierarchical roofline points per kernel (see `roofline`).
     pub roofline: Vec<crate::roofline::RoofPoint>,
+    pub graphs: Option<crate::rules2::GraphSummary>,
+    pub ops: Vec<crate::rules2::OpRow>,
+    pub regions: Vec<crate::rules2::RegionRow>,
+    pub zones: Vec<crate::rules2::ZoneRow>,
+    pub memory: Option<crate::rules2::MemSummary>,
 }
 
 fn re(cell: &'static OnceLock<Regex>, p: &str) -> &'static Regex {
@@ -224,12 +237,14 @@ pub fn detect_steps(s: &Session) -> Steps {
         ranges.push((lo, hi.max(lo + 1)));
         source = "whole-run".into();
     }
-    let mut d: Vec<u64> = ranges.iter().map(|r| r.1 - r.0).collect();
+    let durs: Vec<u64> = ranges.iter().map(|r| r.1 - r.0).collect();
+    let change_points = crate::steady::change_points(&durs);
+    let mut d = durs;
     d.sort_unstable();
-    Steps { source, count: ranges.len(), median_ns: d[d.len() / 2], window_ns: d.iter().sum::<u64>().max(1), ranges }
+    Steps { source, count: ranges.len(), median_ns: d[d.len() / 2], window_ns: d.iter().sum::<u64>().max(1), ranges, change_points }
 }
 
-fn in_steps(steps: &Steps, a: u64, b: u64) -> u64 {
+pub(crate) fn in_steps(steps: &Steps, a: u64, b: u64) -> u64 {
     // overlap of [a,b) with step ranges (ranges sorted, non-overlapping in practice)
     let r = &steps.ranges;
     let i = r.partition_point(|x| x.1 <= a);
@@ -240,13 +255,13 @@ fn in_steps(steps: &Steps, a: u64, b: u64) -> u64 {
     }
     t
 }
-fn step_index(steps: &Steps, t: u64) -> Option<usize> {
+pub(crate) fn step_index(steps: &Steps, t: u64) -> Option<usize> {
     let r = &steps.ranges;
     let i = r.partition_point(|x| x.1 <= t);
     (i < r.len() && r[i].0 <= t).then_some(i)
 }
 
-fn finding(id: &str, sev: f64, where_: String, evidence: String) -> Finding {
+pub(crate) fn finding(id: &str, sev: f64, where_: String, evidence: String) -> Finding {
     Finding { id: id.into(), severity: (sev.clamp(0.0, 1.0) * 1e4).round() / 1e4, where_, evidence, techniques: techniques::for_rule(id), ..Default::default() }
 }
 
@@ -292,7 +307,7 @@ impl<'a> Ctx<'a> {
         active.extend(apis.iter().filter_map(|a| a.3));
         Ctx { s, cfg, steps, busy, cpu_sorted, apis, kernels, active }
     }
-    fn w(&self) -> f64 { self.steps.window_ns as f64 }
+    pub(crate) fn w(&self) -> f64 { self.steps.window_ns as f64 }
     fn share(&self, k: &KernelStat) -> f64 { (k.total_ns as f64 / self.w()).min(1.0) }
     fn cpu_in(&self, a: u64, b: u64) -> impl Iterator<Item = &CpuSample> {
         let lo = self.cpu_sorted.partition_point(|&i| self.s.cpu[i].ts_ns < a);
@@ -569,6 +584,8 @@ pub const RULES: &[(&str, Rule)] = &[
     ("h2d-in-step", r_h2d), ("low-occupancy", r_low_occ), ("register-spill", r_spill), ("bank-conflict", r_bank), ("uncoalesced", r_uncoal),
     ("bound", r_bound), ("tail-effect", r_tail), ("throttle", r_throttle), ("cpu-oversubscription", r_oversub), ("lock-contention", r_lock),
     ("python-overhead", r_python), ("data-loader-stall", r_loader),
+    ("comm-exposed", crate::rules2::r_comm), ("cuda-graph", crate::rules2::r_graph), ("graph-reinstantiate", crate::rules2::r_reinst),
+    ("gpu-oom", crate::rules2::r_oom), ("alloc-in-step", crate::rules2::r_alloc),
 ];
 
 pub fn analyze(s: &Session, cfg: &Cfg) -> Analysis {
@@ -582,10 +599,11 @@ pub fn analyze(s: &Session, cfg: &Cfg) -> Analysis {
     let breakdown = breakdown(&cx);
     let n_cpu = s.cpu.len();
     for f in findings.iter_mut() { annotate(f, n_cpu); }
-    Analysis { steps: Steps { ranges: cx.steps.ranges.iter().take(1000).copied().collect(), ..cx.steps.clone() }, breakdown, gpu_busy_ns: busy, idle_gaps: g, findings, critical_path: None, roofline: vec![] }
+    Analysis { steps: Steps { ranges: cx.steps.ranges.iter().take(1000).copied().collect(), ..cx.steps.clone() }, breakdown, gpu_busy_ns: busy, idle_gaps: g, findings, critical_path: None, roofline: vec![],
+        graphs: crate::rules2::graph_summary(s, cx.steps.count), ops: crate::rules2::op_table(s, 50), regions: crate::rules2::region_table(s), zones: crate::rules2::zone_table(s, 50), memory: crate::rules2::mem_summary(s) }
 }
 
-fn union(mut v: Vec<(u64, u64)>) -> Vec<(u64, u64)> {
+pub(crate) fn union(mut v: Vec<(u64, u64)>) -> Vec<(u64, u64)> {
     v.sort_unstable();
     let mut out: Vec<(u64, u64)> = vec![];
     for (a, b) in v { match out.last_mut() { Some(l) if a <= l.1 => l.1 = l.1.max(b), _ => out.push((a, b)) } }
@@ -593,16 +611,38 @@ fn union(mut v: Vec<(u64, u64)>) -> Vec<(u64, u64)> {
 }
 fn len_in(cx: &Ctx, v: &[(u64, u64)]) -> u64 { v.iter().map(|x| in_steps(&cx.steps, x.0, x.1)).sum() }
 
+/// NCCL/RCCL/collective kernels (device names as CUPTI reports them).
+pub fn is_comm_kernel(name: &str) -> bool {
+    static R: OnceLock<Regex> = OnceLock::new();
+    re(&R, r"(?i)^(nccl|rccl)|ncclDevKernel|ncclKernel|all_?reduce|all_?gather|reduce_?scatter|all_?to_?all|sendrecv|broadcast_kernel").is_match(name)
+}
+pub fn is_comm(e: &GpuEvent) -> bool {
+    match &e.kind { GpuEventKind::Kernel { name, .. } => is_comm_kernel(name), GpuEventKind::Memcpy { kind, .. } => kind.starts_with("PtoP"), _ => false }
+}
+/// Intersection of two sorted, merged interval lists.
+pub fn intersect(a: &[(u64, u64)], b: &[(u64, u64)]) -> Vec<(u64, u64)> {
+    let (mut i, mut j, mut out) = (0, 0, vec![]);
+    while i < a.len() && j < b.len() {
+        let (lo, hi) = (a[i].0.max(b[j].0), a[i].1.min(b[j].1));
+        if hi > lo { out.push((lo, hi)); }
+        if a[i].1 < b[j].1 { i += 1 } else { j += 1 }
+    }
+    out
+}
+
 pub fn breakdown(cx: &Ctx) -> Breakdown {
     let w = cx.w();
-    let k = union(cx.s.gpu.iter().filter(|e| matches!(e.kind, GpuEventKind::Kernel { .. })).map(|e| (e.start_ns, e.end_ns)).collect());
-    let c = union(cx.s.gpu.iter().filter(|e| matches!(e.kind, GpuEventKind::Memcpy { .. } | GpuEventKind::Memset { .. })).map(|e| (e.start_ns, e.end_ns)).collect());
+    let k = union(cx.s.gpu.iter().filter(|e| matches!(&e.kind, GpuEventKind::Kernel { name, .. } if !is_comm_kernel(name))).map(|e| (e.start_ns, e.end_ns)).collect());
+    let comm = union(cx.s.gpu.iter().filter(|e| is_comm(e)).map(|e| (e.start_ns, e.end_ns)).collect());
+    let comm_t = len_in(cx, &comm);
+    let comm_hidden = len_in(cx, &intersect(&comm, &k));
+    let c = union(cx.s.gpu.iter().filter(|e| matches!(e.kind, GpuEventKind::Memcpy { .. } | GpuEventKind::Memset { .. }) && !is_comm(e)).map(|e| (e.start_ns, e.end_ns)).collect());
     let all = len_in(cx, &cx.busy);
     let (kt, ct) = (len_in(cx, &k), len_in(cx, &c));
     let sync = union(cx.s.gpu.iter().filter(|e| matches!(&e.kind, GpuEventKind::Sync { .. }) || matches!(&e.kind, GpuEventKind::Api { name } if is_sync_api(name))).map(|e| (e.start_ns, e.end_ns)).collect());
     let pct = |x: u64| (1000.0 * x as f64 / w).round() / 10.0;
-    let overlap = (kt + ct).saturating_sub(all);
-    Breakdown { compute_pct: pct(kt), copy_only_pct: pct(ct - overlap.min(ct)), copy_overlapped_pct: pct(overlap), gpu_idle_pct: if cx.busy.is_empty() { 0.0 } else { pct((w as u64).saturating_sub(all)) }, host_sync_pct: pct(len_in(cx, &sync)) }
+    let overlap = (kt + ct + comm_t).saturating_sub(all).saturating_sub(comm_hidden);
+    Breakdown { comm_pct: pct(comm_t), comm_overlapped_pct: pct(comm_hidden), comm_exposed_pct: pct(comm_t - comm_hidden), compute_pct: pct(kt), copy_only_pct: pct(ct - overlap.min(ct)), copy_overlapped_pct: pct(overlap), gpu_idle_pct: if cx.busy.is_empty() { 0.0 } else { pct((w as u64).saturating_sub(all)) }, host_sync_pct: pct(len_in(cx, &sync)) }
 }
 
 /// (recoverable fraction of the finding's severity, base confidence, action)
@@ -625,6 +665,11 @@ pub fn rule_meta(id: &str) -> (f64, f64, &'static str) {
         "cpu-oversubscription" => (0.5, 0.7, "use fewer threads/workers than cores and pin them (affinity/NUMA)"),
         "lock-contention" => (0.7, 0.75, "shorten or remove the contended lock (GIL: move work to native code / processes)"),
         "python-overhead" => (0.6, 0.75, "move the hot Python loop to compiled/vectorized code (torch.compile, native kernel, vectorized env)"),
+        "comm-exposed" => (0.7, 0.85, "overlap communication with compute: bucket gradients and launch all-reduce as soon as a bucket is ready (DDP buckets, async collectives on a side stream)"),
+        "cuda-graph-candidate" => (0.8, 0.8, "capture the steady-state step (or the launch-heavy part) in a CUDA Graph (torch.cuda.graphs / cudaStreamBeginCapture) and replay it with one cudaGraphLaunch"),
+        "graph-reinstantiate" => (0.9, 0.9, "capture and instantiate the graph once; per step only update parameters (cudaGraphExecUpdate / static input buffers) and launch"),
+        "gpu-oom" => (0.0, 0.95, "reduce peak memory: free or reuse the largest live segments listed, smaller batch / activation checkpointing, or set the allocator to expandable segments"),
+        "alloc-in-step" => (0.8, 0.85, "allocate device buffers once outside the step loop (or use a caching / stream-ordered pool allocator)"),
         "data-loader-stall" => (0.9, 0.75, "prefetch batches asynchronously or keep the dataset on the GPU"),
         _ => (0.3, 0.5, "see evidence"),
     }

@@ -1,0 +1,20 @@
+{
+ "entry": [
+  "python",
+  "train.py",
+  "--seed",
+  "0"
+ ],
+ "curve": "curve_seed0.csv",
+ "x": "global_step",
+ "y": "episodic_return",
+ "final_mean_last10": {
+  "episodic_return": 10.008,
+  "success_rate": 0.988
+ },
+ "pass": {
+  "success_rate_last10_min": 0.8,
+  "episodic_return_last10_min": 7.0
+ },
+ "note": "seed 0 default args, CPU numpy; deterministic per seed except the sps column"
+}

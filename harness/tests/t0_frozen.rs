@@ -87,9 +87,11 @@ fn status_and_placement_roundtrip() {
     std::fs::write(dir.join("bad.yaml"), "- {id: a, place: lane:x}\n").unwrap();
     assert!(load_placement(&dir.join("bad.yaml")).is_err());
     let v = Vocab::load(&root().join("ontology/cards/vocab.yaml")).unwrap();
-    assert_eq!(v.parts.len(), 20);
-    assert_eq!(v.generator.len(), 7);
-    assert_eq!(v.slot_kinds.len(), 11);
+    // E2 added parts smallmat/compact, generator release_build, slot solve and the harness list
+    assert_eq!(v.parts.len(), 22);
+    assert_eq!(v.generator.len(), 8);
+    assert_eq!(v.slot_kinds.len(), 12);
+    assert_eq!(v.harness.len(), 7);
     let _ = std::fs::remove_dir_all(dir);
 }
 

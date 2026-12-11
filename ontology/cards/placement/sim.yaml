@@ -1,0 +1,2932 @@
+# sim card placement (Task E1). Every id of ontology/cards/sim.md.
+- id: fixed-capacity-buffers
+  place: generator:arena_once
+  note: every buffer sized at generation from contract capacities; zero allocation in the step
+- id: table-interp-search
+  place: slot:integrator
+  note: 'only when the spec has table lookups: precompute per-cell bicubic coefficients at init'
+- id: offline-weight-repack
+  place: part:fused_mlp
+  note: weights live in the arena in the fused kernel's read order; no per-step transpose/repack
+- id: smem-swizzle-bank-conflict
+  place: part:tile
+  note: smem staging layout uses XOR swizzle so column reads by a warp are conflict-free
+- id: software-prefetch-distance
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: vectorized-128bit-loads
+  place: part:tile
+  note: tile_load/store issue 128-bit coalesced accesses for any alignment; scalar prologue/epilogue inside the part
+- id: objective-memo-cache
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: shared-memory-stencil-cache
+  place: generator:soa_buffers
+  note: buffer pointers/sizes passed as one __grid_constant__ param struct (constant bank)
+- id: soa-layout
+  place: generator:soa_buffers
+  note: buffers laid out [feature, env]; threadIdx maps to env
+- id: cache-hint-loads
+  place: repair:dram-bound
+- id: locality-renumbering
+  place: slot:contact
+- id: sort-by-world-for-locality
+  place: slot:reset
+- id: static-small-matrices
+  place: part:smallmat
+  note: fixed-size vec/quat/mat value types in registers, no heap, fully unrolled ops
+- id: arena-allocator-no-malloc-hotpath
+  place: part:guard
+  note: debug build traps any allocation inside step_scope (device and host alloc) with file:line
+- id: smem-row-padding
+  place: part:tile
+  note: layout option pad=+1 ((n, n+1)) for small odd-shaped tiles where swizzle does not apply
+- id: auto-dense-sparse
+  place: slot:solve
+- id: channels-last-cudnn-benchmark
+  place: slot:mlp
+  note: conv encoders only
+- id: coalesced-thread-mapping
+  place: generator:soa_buffers
+  note: buffers laid out [feature, env]; threadIdx maps to env
+- id: numa-interleave-bandwidth
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: replicated-smem-table-bank-conflict
+  place: repair:bank-conflict
+- id: tma-cache-hint-evict-first
+  place: repair:dram-bound
+- id: ad-preparation-reuse
+  place: none
+  note: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim
+- id: blocked-to-striped-exchange
+  place: part:tile
+  note: 'blocked<->striped exchange through smem: each thread owns ILP elements while global access stays coalesced'
+- id: data-tiling-packed-layout
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: indirection-buffer-conv
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: scratch-object-reuse
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: simd-element-packing
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: stream-aware-memory-pool
+  place: generator:arena_once
+  note: every buffer sized at generation from contract capacities; zero allocation in the step
+- id: aa-inplace-streaming
+  place: slot:integrator
+  note: grid/particle-field or symmetric-geometry sims only
+- id: batch-state-rows-memory-by-threads
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: cache-rho-at-insertion
+  place: slot:reset
+- id: coarse-re-grid-polar-interp
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: csr-row-kernels
+  place: slot:integrator
+- id: device-resident-static-geometry
+  place: generator:arena_once
+  note: static geometry/tables loaded once at init into a read-only arena region
+- id: direct-collate-into-output
+  place: generator:soa_buffers
+  note: rollout/obs buffers [T,feat,env] written directly by kernels; launch wrappers pass arena views, no stack/collate copy
+- id: enum-execution-cursor
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: expand-field-domain-randomization
+  place: generator:soa_buffers
+  note: 'contract marks per-env vs shared fields: only randomized params get an env axis'
+- id: flat-comm-buffer-views
+  place: none
+  note: multi-GPU/multi-node communication; v1 runs on one GPU
+- id: gpu-memory-presizing
+  place: generator:arena_once
+  note: contact/particle buffers sized capacity x n_env with an overflow counter
+- id: heat-based-tiered-residency
+  place: none
+  note: tiered GPU/RAM/disk residency for pools larger than VRAM; v1 buffers fit one arena
+- id: hierarchical-state-views
+  place: generator:soa_buffers
+  note: one contiguous state block; sub-modules/named fields are typed offset views
+- id: isbits-immutable-outputs
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: jax-ring-replay-buffer
+  place: none
+  note: JAX-specific; native buffers are already device-resident arena slices
+- id: l1-no-allocate-epilogue
+  place: repair:dram-bound
+- id: l2-evict-first-streaming-loads
+  place: repair:dram-bound
+- id: memory-budgeted-tiling
+  place: generator:arena_once
+  note: arena reports bytes per env so the speed profile picks n_env from the VRAM budget
+- id: nccl-aligned-bucket-padding
+  place: none
+  note: multi-GPU/multi-node communication; v1 runs on one GPU
+- id: npu-friendly-tensor-layout
+  place: none
+  note: deployment/inference export (edge, NPU, MCU); not training speed
+- id: object-memory-pool
+  place: generator:arena_once
+  note: every buffer sized at generation from contract capacities; zero allocation in the step
+- id: particle-budget-cap
+  place: generator:arena_once
+  note: contact/particle buffers sized capacity x n_env with an overflow counter
+- id: per-eltype-cell-store
+  place: generator:soa_buffers
+  note: one contiguous state block; sub-modules/named fields are typed offset views
+- id: preallocated-batch-slots
+  place: repair:h2d-in-step
+- id: preallocated-out-reductions
+  place: generator:arena_once
+  note: every buffer sized at generation from contract capacities; zero allocation in the step
+- id: size-adaptive-shift-strategy
+  place: repair:small-kernel-launch-bound
+- id: space-filling-curve-ordering
+  place: slot:contact
+- id: sparse-key-search-over-dense-table
+  place: slot:contact
+- id: static-size-preallocated-buffers
+  place: generator:arena_once
+  note: every buffer sized at generation from contract capacities; zero allocation in the step
+- id: stmatrix-tma-epilogue
+  place: part:gemm_lt
+  note: cuBLASLt epilogue stores through smem/TMA internally; nothing to hand-write
+- id: transpose-hoisting-data-format
+  place: none
+  note: native policy uses one layout end to end; no framework-to-framework transposes exist
+- id: write-into-batch-slot
+  place: generator:soa_buffers
+  note: rollout/obs buffers [T,feat,env] written directly by kernels; launch wrappers pass arena views, no stack/collate copy
+- id: aosoa-batch32
+  place: generator:soa_buffers
+  note: contract layout option aosoa32 for struct-per-thread access
+- id: atomic-ring-slot-reservation
+  place: part:compact
+  note: append via warp-aggregated atomicAdd reservation (one atomic per warp, ballot+ffs)
+- id: batched-preallocated-search-tree
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: binned-memory-pool
+  place: generator:arena_once
+  note: every buffer sized at generation from contract capacities; zero allocation in the step
+- id: buffer-cache-page-aligned
+  place: generator:arena_once
+  note: every buffer sized at generation from contract capacities; zero allocation in the step
+- id: chunked-assembly
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: chunked-broadcast-geometry-queries
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: compact-solver-body-array
+  place: slot:contact
+- id: compile-time-fixed-eigen-newton
+  place: part:smallmat
+  note: fixed-size vec/quat/mat value types in registers, no heap, fully unrolled ops
+- id: coop-lanes-obs-write
+  place: slot:observe
+- id: copy-elision-call-inputs
+  place: generator:soa_buffers
+  note: rollout/obs buffers [T,feat,env] written directly by kernels; launch wrappers pass arena views, no stack/collate copy
+- id: count-scan-write-two-pass
+  place: part:compact
+  note: device count->scan->write two-pass compaction with deterministic order
+- id: dict-api-over-array
+  place: generator:soa_buffers
+  note: one contiguous state block; sub-modules/named fields are typed offset views
+- id: event-gated-workspace-pool
+  place: generator:stream_plan
+  note: aliased workspaces across streams are guarded by contract events
+- id: fixed-capacity-ring-buffer-nearest
+  place: slot:observe
+- id: flat-state-eigen-map
+  place: generator:soa_buffers
+  note: one contiguous state block; sub-modules/named fields are typed offset views
+- id: flatten-params-single-vector
+  place: part:fused_adamw
+  note: all params are one flat arena buffer; one kernel updates all
+- id: float4-pack-spare-lane
+  place: slot:integrator
+- id: frequent-directions-sketch
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: geometric-result-buffer-growth
+  place: generator:arena_once
+  note: every buffer sized at generation from contract capacities; zero allocation in the step
+- id: grow-only-buffer-reuse
+  place: generator:arena_once
+  note: every buffer sized at generation from contract capacities; zero allocation in the step
+- id: inplace-addmm-no-temp
+  place: part:gemm_lt
+  note: beta=1 accumulate into C / the fp32 grad buffer (no temporaries)
+- id: inplace-rhs-remake
+  place: none
+  note: no per-episode object re-creation exists natively; the reset kernel rewrites state in place
+- id: l1-no-allocate-streaming-load
+  place: repair:dram-bound
+- id: layout-transpose-elimination
+  place: none
+  note: native policy uses one layout end to end; no NCHW/NHWC conversions exist
+- id: lazy-chunked-field-cache
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: lazy-representation-cache
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: licm-global-loads
+  place: generator:soa_buffers
+  note: kernel signatures use const T* __restrict__ inputs so loads hoist out of substep loops
+- id: linear-in-features-model-matrix
+  place: slot:integrator
+- id: list-append-then-stack-rollout
+  place: none
+  note: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim
+- id: lru-cache-evict-callback
+  place: none
+  note: VRAM-capped asset cache for data larger than VRAM; v1 state fits one arena
+- id: masked-fixed-shape-state
+  place: generator:soa_buffers
+  note: variable counts as contract capacity + per-env count/mask (static shapes)
+- id: matrix-free-operator-reused-scratch
+  place: slot:solve
+- id: modid-cache-invalidation
+  place: slot:reset
+- id: neighbor-format-dense-sparse
+  place: slot:contact
+- id: no-copy-result-containers
+  place: generator:soa_buffers
+  note: rollout/obs buffers [T,feat,env] written directly by kernels; launch wrappers pass arena views, no stack/collate copy
+- id: nogc-hot-path
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: numba-jitclass-scalar-unpack
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: owned-alias-inplace-lu-refactor
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: pad-to-multiple-bound-shapes
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: per-op-buffer-presizing
+  place: generator:arena_once
+  note: every buffer sized at generation from contract capacities; zero allocation in the step
+- id: per-thread-scratch-buffers
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: pinned-reduction-buffer-reuse
+  place: part:async_io
+  note: pinned staging buffers allocated/registered once and reused for per-step scalars and logs
+- id: preallocated-derivative-buffer
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: precomputed-airfoil-maps
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: rank-grouped-scatter-add
+  place: none
+  note: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim
+- id: registration-cache-lru
+  place: part:async_io
+  note: pinned staging buffers allocated/registered once and reused for per-step scalars and logs
+- id: reusable-workspace-inplace
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: shared-model-params-unbatched
+  place: generator:soa_buffers
+  note: 'contract marks per-env vs shared fields: only randomized params get an env axis'
+- id: sparse-hierarchical-snode
+  place: slot:integrator
+  note: grid/particle-field or symmetric-geometry sims only
+- id: streaming-no-allocate-access
+  place: repair:dram-bound
+- id: symmetric-heap-pgas
+  place: none
+  note: multi-GPU/multi-node communication; v1 runs on one GPU
+- id: typed-parameter-buffers
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: vectorized-reduce-copy-unroll
+  place: repair:dram-bound
+- id: virtual-memory-reserve-grow
+  place: none
+  note: native buffers are fixed-capacity from the contract; growth cannot happen inside a captured graph
+- id: zero-alloc-array-wrap
+  place: generator:soa_buffers
+  note: one contiguous state block; sub-modules/named fields are typed offset views
+- id: decision-variable-scaling
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: analytic-sparse-partials
+  place: none
+  note: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim
+- id: symmetry-in-kernel
+  place: slot:integrator
+  note: grid/particle-field or symmetric-geometry sims only
+- id: pem-kalman-residual-sysid
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: compact-basis-design-space
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: compute-where-active
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: integer-epsilon-strict-bound
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: kinematic-tree-sparsity
+  place: slot:integrator
+- id: minvo-hull-spline-constraints
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: patch-whitening-init
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: per-island-parallel-solve
+  place: slot:contact
+- id: qr-reorthonormalized-lyapunov
+  place: none
+  note: measurement/reporting/diagnosis practice with no training-speed effect; fta-prof, verify and the report cover it
+- id: recovery-traffic-spread-chain-placement
+  place: none
+  note: multi-GPU/multi-node communication; v1 runs on one GPU
+- id: run-length-dedup-compute
+  place: slot:reset
+- id: separable-fft-tridiagonal-poisson
+  place: slot:integrator
+  note: grid/particle-field or symmetric-geometry sims only
+- id: smooth-surrogate-functions
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: active-set-species-pruning
+  place: slot:contact
+- id: acv-multifidelity-allocation
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: agglomerated-multipole-interaction
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: algebraic-invariant-instead-of-search
+  place: slot:observe
+- id: biobjective-sorted-sweep
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: block-triangular-decomposition
+  place: slot:reset
+- id: cholesky-gls-likelihood
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: compliance-regularization
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: constant-kkt-prefactor
+  place: slot:solve
+- id: decoupled-two-stage-trim
+  place: slot:reset
+- id: dependency-tracked-cache
+  place: slot:integrator
+- id: discrete-kernel-transform
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: equation-oriented-simultaneous-solve
+  place: slot:solve
+- id: error-indicator-adaptive-refinement
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: exact-hessian-injection-qp
+  place: none
+  note: inner optimal-control/NLP solver tooling (MPC teacher, OCP); the v1 RL+sim step contains none
+- id: explicit-equality-flags
+  place: none
+  note: inner optimal-control/NLP solver tooling (MPC teacher, OCP); the v1 RL+sim step contains none
+- id: goal-oriented-adjoint-adaptation
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: grammar-prior-action-masking
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: greedy-balanced-bin-packing
+  place: none
+  note: multi-GPU/multi-node communication; v1 runs on one GPU
+- id: hard-constraint-reparam
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: hierarchical-x-correction-imputation
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: hoist-geometry-invariant-aic
+  place: slot:reset
+- id: imputation-ratio-encoding-metric
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: incremental-distance-update
+  place: slot:observe
+- id: kronecker-ssm-factorisation
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: ks-constraint-aggregation
+  place: none
+  note: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim
+- id: large-island-split-batching
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: linear-constraint-separation
+  place: none
+  note: inner optimal-control/NLP solver tooling (MPC teacher, OCP); the v1 RL+sim step contains none
+- id: linear-problem-matrix-operator
+  place: slot:solve
+- id: mass-splitting-reference-count
+  place: slot:contact
+- id: min-discrete-dt-as-max-step
+  place: slot:integrator
+- id: minimum-snap-linear-solve
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: mirror-symmetry-panel-halving
+  place: slot:integrator
+  note: grid/particle-field or symmetric-geometry sims only
+- id: multifidelity-sample-allocation
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: num-nodes-diagonal-partials
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: partition-of-unity-localization
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: pseudospectral-mission-discretization
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: reduced-element-space-newton
+  place: slot:solve
+- id: replicate-global-parameter-per-stage
+  place: none
+  note: inner optimal-control/NLP solver tooling (MPC teacher, OCP); the v1 RL+sim step contains none
+- id: scc-block-nonlinear-solve
+  place: slot:reset
+- id: semilinear-split-codegen
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: separable-lowrank-covariance
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: sequential-variable-split
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: sparse-jacobian-wrt
+  place: none
+  note: inner optimal-control/NLP solver tooling (MPC teacher, OCP); the v1 RL+sim step contains none
+- id: sparse-partials-kron
+  place: none
+  note: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim
+- id: sparse-variational-ode-compaction
+  place: none
+  note: inner optimal-control/NLP solver tooling (MPC teacher, OCP); the v1 RL+sim step contains none
+- id: spline-policy-parameterization
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: stagewise-variable-ordering-for-structure-detection
+  place: none
+  note: inner optimal-control/NLP solver tooling (MPC teacher, OCP); the v1 RL+sim step contains none
+- id: steady-state-gain-precompute
+  place: slot:observe
+  note: only at the spec's sensor/filter rate and form
+- id: structural-tearing-alias-elimination
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: structure-exploiting-gpu-modeler
+  place: none
+  note: inner optimal-control/NLP solver tooling (MPC teacher, OCP); the v1 RL+sim step contains none
+- id: svd-identifiability-truncation
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: symbolic-lu-inlined
+  place: part:smallmat
+  note: fixed-size LU/inverse/triangular solves as branch-free straight-line code (warp-lane distributed variant)
+- id: symmetric-pair-flux-halving
+  place: slot:contact
+- id: time-resolution-quantization
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: tlsq-denoising
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: tridiagonal-state-parametrization
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: union-by-min-label
+  place: slot:contact
+- id: unit-rhs-superposition
+  place: slot:integrator
+- id: weak-form-integration-by-parts
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: objective-based-convergence
+  place: slot:solve
+- id: failed-eval-penalty-value
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: anderson-acceleration
+  place: slot:solve
+- id: polar-express-per-iteration-coefficients
+  place: part:muon
+  note: Newton-Schulz coefficients per iteration are a table in the part
+- id: layered-termination-criteria
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: optimal-hard-threshold-rank
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: pi-step-controller
+  place: slot:integrator
+  note: adaptive-step specs only
+- id: alm-penalty-tolerance-schedule
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: compute-budget-profile-ladder
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: early-stop-condition
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: f32-noise-aware-tolerance
+  place: slot:solve
+- id: lipschitz-backtracking-step
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: nonfinite-guard-early-return
+  place: none
+  note: run robustness (rollback on NaN), no per-step speed effect; non-finite detection is the verifier's
+- id: physical-sanity-early-abort
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: pid-adaptive-dt
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: precision-aware-tolerance
+  place: slot:solve
+- id: relaxed-fixed-point-retry
+  place: slot:solve
+- id: resolution-escalation-retry
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: time-budget-propagation
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: variable-scale-log-transform
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: acceptance-ratio-trust-region-autotune
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: adaptive-proposal-scaling
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: adaptive-tempering-ess-bisection
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: bcl-tolerance-schedule
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: bounded-search-budget
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: converged-quantity-triggered-refinement
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: defect-and-change-tolerance
+  place: slot:solve
+- id: eisenstat-walker-inexact-newton
+  place: slot:solve
+- id: embedded-rk-fsal-dense
+  place: slot:integrator
+  note: adaptive-step specs only
+- id: eval-budget-domain-error
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: eval-budget-sampler-selection
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: event-root-finding
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: exploration-decay-schedule
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: gradient-history-step-adapt
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: gradient-projection-correction
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: hp-mesh-refinement
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: instability-fix-ladder
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: jacobian-column-equilibration
+  place: slot:solve
+- id: levenberg-regularization-schedule
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: limit-solve-time
+  place: none
+  note: inner optimal-control/NLP solver tooling (MPC teacher, OCP); the v1 RL+sim step contains none
+- id: log-space-damped-newton
+  place: slot:solve
+- id: lr-sweep-max-steps-estimate
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: lr-warmup-weighted-averaging
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: multi-criteria-adaptive-dt
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: multi-solver-multi-guess-fallback
+  place: slot:reset
+- id: noisy-solver-fd-trim-settings
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: nonfinite-update-skip
+  place: part:fused_adamw
+  note: global-norm pass also yields a finite flag; when the spec skips non-finite steps the update is predicated on it on device
+- id: partial-convergence-acceptance
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: perturbed-retry-on-nonconvergence
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: ph-adaptive-grid-refinement
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: physics-bounded-bracket
+  place: slot:reset
+- id: pi-step-controller-learned-dtmax
+  place: slot:integrator
+  note: adaptive-step specs only
+- id: rank-revealing-pivot-threshold
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: residual-check-after-bracket-solve
+  place: slot:solve
+- id: secant-steffensen-fixed-point-acceleration
+  place: slot:solve
+- id: sequential-domain-reduction
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: sliding-window-termination
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: two-tier-event-dt
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: unbias-refit
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: under-relaxed-outer-iteration
+  place: slot:reset
+- id: wallclock-budget-schedule
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: async-parallel-trial-workers
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: thread-affinity-pinning
+  place: repair:cpu-oversubscription
+- id: multi-instance-isolated-sims
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: offthread-native-call
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: parallel-population-evaluation
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: process-pool-episode-parallel
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: openmp-dynamic-schedule
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: seeded-independent-run-pool
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: cacheline-aligned-work-slots
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: hot-loop-batch-class
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: lockfree-action-state-queues
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: mpi-round-robin-population-eval
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: nogil-dynamic-part-scheduling
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: numa-first-touch
+  place: repair:page-faults
+- id: parallelism-mode-switch
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: shard-data-generation
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: static-rank-partition
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: task-graph-executor
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: thread-count-invariant-parallelism
+  place: part:reduce
+  note: block_reduce<det=true> uses a fixed tree order independent of grid size/thread count, bitwise repeatable
+- id: thread-count-sweep-for-packing
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: unified-par-layer
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: worker-initializer-state-ship
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: access-conflict-parallel-scheduler
+  place: generator:stream_plan
+  note: contract read/write sets -> independent kernels go on parallel streams with events
+- id: async-distributed-evaluation
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: async-multirate-worker-queue
+  place: part:async_io
+  note: one background thread + queue for logs/checkpoints/vis, off the step path
+- id: barrier-parallel-postupdate
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: batch-fitness-evaluator
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: block-thread-split
+  place: part:reduce
+  note: 'two-pass reduce: per-block partials to arena scratch, one final combine (no locks)'
+- id: chunked-static-schedule
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: cooperative-time-slicing
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: future-pool-throttled-montecarlo
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: low-overhead-thread-pool
+  place: repair:lock-contention
+- id: map-replica-workspace-partition
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: mpi-dynamic-task-farm
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: mpi-multistart-best-of
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: mpi-scatter-model-eval
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: native-kernel-ctypes-offload
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: numa-irq-pinning
+  place: repair:cpu-oversubscription
+- id: omp-schedule-hybrid-cores
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: openmp-matrix-free-stencil
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: openmp-stage-parallel
+  place: none
+  note: inner optimal-control/NLP solver tooling (MPC teacher, OCP); the v1 RL+sim step contains none
+- id: optional-ray-remote-decorator
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: parallel-chunked-pread
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: parallel-input-sets-bit-identical
+  place: part:verify_harness
+  note: 'batch-independence run: perturbing one env must leave the others bit-identical'
+- id: parallel-mode-availability-check
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: parallel-tree-predict
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: per-node-parallel-derivatives
+  place: none
+  note: inner optimal-control/NLP solver tooling (MPC teacher, OCP); the v1 RL+sim step contains none
+- id: pluggable-parallel-eval-backend
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: problem-size-resource-request
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: single-writer-snapshot-threads
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: spawn-only-process-pool
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: stateless-tile-ukernel-api
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: subprocess-eval-pool-timeout
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: task-parallel-offline-stage
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: thread-safety-level-declaration
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: threadpool-parallel-rollouts
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: work-stealing-coprime-walk
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: worker-pool-scatter
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: alpha-beta-cost-model-select
+  place: none
+  note: multi-GPU/multi-node communication; v1 runs on one GPU
+- id: problem-class-algorithm-dispatch
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: backend-partition-delegation
+  place: none
+  note: deployment/inference export (edge, NPU, MCU); not training speed
+- id: backend-priority-dispatch
+  place: none
+  note: native has one implementation per slot chosen at plan time; no runtime dispatch
+- id: cheap-model-budget-matching
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: coarse-probe-then-dense
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: chunkwise-parallel-recurrence
+  place: part:scan
+  note: 'long horizons: chunked form (intra-chunk matmul, carry between chunks)'
+- id: adaptive-mesh-refinement
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: batch-size-kernel-switch
+  place: part:fused_mlp
+  note: 'same weight buffer: small per-step rollout batch -> fused kernel, large update batch -> gemm_lt; size rule in parts/fused_mlp.yaml'
+- id: cpu-for-small-mlp-policy
+  place: none
+  note: the native design already puts env and policy on the same GPU (the 'move env to GPU' branch)
+- id: fast-multipole-interaction
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: harmonic-balance-periodic
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: ipopt-options-tuning
+  place: none
+  note: inner optimal-control/NLP solver tooling (MPC teacher, OCP); the v1 RL+sim step contains none
+- id: layernorm-pqn-no-replay
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: semicoarsening
+  place: slot:solve
+- id: spectral-poisson-fft
+  place: slot:integrator
+  note: grid/particle-field or symmetric-geometry sims only
+- id: threshold-filter-radix-topk
+  place: slot:reduction
+- id: algo-selection-optimize-vs-rootfind
+  place: slot:reset
+- id: algo-variant-per-size
+  place: none
+  note: multi-GPU/multi-node communication; v1 runs on one GPU
+- id: associative-scan-linear-recurrence
+  place: part:scan
+  note: scan_discounted uses an associative (log-depth) formulation along time
+- id: comm-steps-bytes-table
+  place: none
+  note: multi-GPU/multi-node communication; v1 runs on one GPU
+- id: conv-algorithm-variants
+  place: none
+  note: deployment/inference export (edge, NPU, MCU); not training speed
+- id: cpu-default-small-models
+  place: none
+  note: v1 fixes the whole step on the GPU in one graph; CPU placement is not an option
+- id: delegate-to-native-library
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: dense-output-root-search
+  place: slot:observe
+- id: edge-hash-adjacency
+  place: slot:contact
+- id: encoder-auto-selection-timeboxed
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: fast-vs-complete-analyzer
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: fsal-reuse
+  place: slot:integrator
+- id: golden-section-1d
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: gp-hedge-portfolio
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: grid-conv-for-irregular-tpu
+  place: none
+  note: TPU-specific; v1 targets NVIDIA GPUs
+- id: gumbel-sequential-halving-search
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: halving-doubling-allreduce
+  place: none
+  note: multi-GPU/multi-node communication; v1 runs on one GPU
+- id: linear-state-space-exact-sim
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: mass-matrix-form-selection
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: mixed-integer-de-then-polish
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: model-subset-selection
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: on-policy-distillation-cheaper-than-rl
+  place: v2
+- id: order-vs-stepsize-tradeoff
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: paired-explicit-rk
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: pivoted-qr-greedy-selection
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: point-octree-neighbor-query
+  place: slot:contact
+- id: polyalgorithm-warm-retain
+  place: slot:solve
+- id: prune-then-einsum-contraction
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: scalar-residual-bracketed-root
+  place: slot:solve
+- id: sequential-thresholded-least-squares
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: strassen-cost-gated-recursion
+  place: none
+  note: RL/sim matrices are far below the size where Strassen pays off
+- id: stratified-resampling
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: two-stage-gradient-then-simplex
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: winograd-tile-selection
+  place: slot:mlp
+  note: conv encoders only
+- id: jacobian-coloring
+  place: none
+  note: inner optimal-control/NLP solver tooling (MPC teacher, OCP); the v1 RL+sim step contains none
+- id: complex-step-derivative
+  place: slot:solve
+- id: dual-backend-dispatch
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: forward-mode-dual-ad
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: type-generic-ad-friendly-rhs
+  place: none
+  note: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim
+- id: implicit-function-ad
+  place: none
+  note: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim
+- id: symbolic-jacobian-codegen
+  place: slot:solve
+- id: ad-response-sensitivity
+  place: none
+  note: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim
+- id: analytical-rbd-derivatives
+  place: none
+  note: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim
+- id: dual-shadow-linearize
+  place: none
+  note: inner optimal-control/NLP solver tooling (MPC teacher, OCP); the v1 RL+sim step contains none
+- id: gauss-newton-forward-exact-adjoint
+  place: none
+  note: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim
+- id: gpu-kernel-ad-enzyme
+  place: none
+  note: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim
+- id: jacobian-free-adjoint-vjp
+  place: none
+  note: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim
+- id: record-replay-adjoint
+  place: none
+  note: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim
+- id: shared-kernels-capture-and-ad
+  place: none
+  note: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim
+- id: sobolev-jvp-loss
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: tangent-sensitivity-defect-correction
+  place: none
+  note: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim
+- id: ad-constraint-jacobians
+  place: none
+  note: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim
+- id: analytic-jacobian-for-stiff-solver
+  place: slot:solve
+- id: autodiff-objective-gradient
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: bitvector-sparsity-propagation
+  place: slot:solve
+- id: branch-free-ad-environment
+  place: none
+  note: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim
+- id: cached-sparse-total-jacobian
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: const-jacobian-entry-folding
+  place: slot:solve
+- id: constant-linear-jacobian-declare
+  place: none
+  note: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim
+- id: derivative-skip-interpolation
+  place: none
+  note: inner optimal-control/NLP solver tooling (MPC teacher, OCP); the v1 RL+sim step contains none
+- id: differentiable-energy-to-force
+  place: none
+  note: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim
+- id: dual-backend-autograd
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: fd-linearization-state-space
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: forward-mode-jacobian-few-params
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: forward-reverse-mode-selection
+  place: none
+  note: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim
+- id: fused-energy-gradient-single-pass
+  place: slot:integrator
+- id: graph-adjoint-linear-solve
+  place: none
+  note: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim
+- id: hvp-forward-cache
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: implicit-adjoint-component
+  place: none
+  note: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim
+- id: implicit-diff-reuse-factorization
+  place: none
+  note: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim
+- id: implicit-fixed-point-vjp
+  place: none
+  note: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim
+- id: jax-jvp-vjp-in-mdo-component
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: lazy-cached-jacobian
+  place: none
+  note: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim
+- id: local-ad-sparse-assembly
+  place: none
+  note: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim
+- id: odeint-adjoint-augmented
+  place: none
+  note: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim
+- id: parallel-fd-gradient
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: parametric-ad-tape-reuse
+  place: none
+  note: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim
+- id: relevance-pruning
+  place: none
+  note: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim
+- id: single-sweep-vector-forward-jacobian
+  place: slot:solve
+- id: smooth-log-concentration-gating
+  place: none
+  note: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim
+- id: solution-sensitivity-reuse
+  place: none
+  note: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim
+- id: sparse-ad-mode-selection
+  place: none
+  note: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim
+- id: sweeping-gradient-adjoint
+  place: none
+  note: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim
+- id: zero-coordinate-shift-ad
+  place: none
+  note: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim
+- id: neural-surrogate-solver-replacement
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: dyna-sparse-surrogate-env
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: fine-grained-shared-experts
+  place: v2
+- id: first-block-residual-cache
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: first-order-actuator-filter
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: intrinsic-modal-nonlinear-rom
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: learned-pressure-operator
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: learned-table-surrogate-mlp
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: region-atlas-lowrank-table
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: symmetry-averaged-inference
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: system-id-from-flight-logs
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: variable-fidelity-switch
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: active-subspace-reduction
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: analytical-first-denoise-step
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: differentiable-predictive-control
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: dmd-linear-surrogate
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: empirical-interpolation-restricted-op
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: encode-once-decode-many
+  place: slot:mlp
+- id: energy-truncation-rank
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: finite-state-inflow-rom
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: hashed-ngram-embedding-lookup
+  place: v2
+- id: hierarchical-approximate-pod
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: hypersolver-residual-correction
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: inference-step-count-reduction
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: kpls-reduced-kriging
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: krylov-moment-matching-rom
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: latent-space-generative-design
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: low-rank-squared-smith-balancing
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: modal-substructure-reduction
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: neural-surrogate-batch-eval
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: offline-grid-surrogate
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: offline-online-projection
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: pls-projected-kriging
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: pod-interpolation-rom
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: pod-observation-compression
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: pod-projected-assembly
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: polynomial-chaos-surrogate
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: precomputed-aic-linear-correction
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: pseudo-lidar-analytic
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: quasi-steady-lowpass-rom
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: reasoning-trace-distillation
+  place: v2
+- id: residual-riesz-error-estimate
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: sparse-gp-inducing-points
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: sparse-policy-distillation
+  place: none
+  note: deployment/inference export (edge, NPU, MCU); not training speed
+- id: stepwise-term-selection
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: stochastic-reduced-order-model
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: surrogate-fidelity-ladder
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: swappable-physics-fidelity
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: symbolic-distillation-layer-replacement
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: viterna-post-stall-extrapolation
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: solver-warm-start
+  place: slot:solve
+- id: shifted-warm-start-mpc
+  place: none
+  note: inner optimal-control/NLP solver tooling (MPC teacher, OCP); the v1 RL+sim step contains none
+- id: warm-start-hpo-from-previous-trials
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: neighbor-solution-warm-start
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: multistart-lhs-hyperparam
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: phase-restart-checkpointing
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: bitwise-key-factor-reuse
+  place: slot:solve
+- id: elliptic-initial-guess
+  place: slot:solve
+- id: first-step-normalization
+  place: slot:integrator
+  note: adaptive-step specs only
+- id: freeze-variables-as-parameters
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: lagged-term-extrapolation
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: ml-warm-start-solver
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: param-sweep-warm-start
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: persistent-subproblem-modify-rhs
+  place: none
+  note: inner optimal-control/NLP solver tooling (MPC teacher, OCP); the v1 RL+sim step contains none
+- id: preconditioner-reuse-rebuild-threshold
+  place: slot:solve
+- id: skip-rebuild-when-unchanged
+  place: slot:reset
+- id: time-window-marching
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: warm-start-center-sample
+  place: none
+  note: inner optimal-control/NLP solver tooling (MPC teacher, OCP); the v1 RL+sim step contains none
+- id: warm-started-continuation-sweep
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: adaptive-step-continuation
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: analytic-initial-guess
+  place: slot:solve
+- id: arc-length-continuation
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: as-rti-advanced-step
+  place: none
+  note: inner optimal-control/NLP solver tooling (MPC teacher, OCP); the v1 RL+sim step contains none
+- id: bagging-warm-start-parallel
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: coarse-solve-then-refine-restart
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: coarse-to-fine-warm-start
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: complexity-continuation-schedule
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: contact-warm-start
+  place: slot:contact
+- id: dynamically-consistent-cold-guess
+  place: none
+  note: inner optimal-control/NLP solver tooling (MPC teacher, OCP); the v1 RL+sim step contains none
+- id: feasibility-driven-multiple-shooting
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: history-hotstart-replay
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: hotstart-coldstart-freshstart-api
+  place: none
+  note: inner optimal-control/NLP solver tooling (MPC teacher, OCP); the v1 RL+sim step contains none
+- id: incremental-persistent-update
+  place: none
+  note: inner optimal-control/NLP solver tooling (MPC teacher, OCP); the v1 RL+sim step contains none
+- id: krylov-subspace-recycling
+  place: slot:solve
+- id: lhs-initial-guess-screening
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: load-continuation-step-halving
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: miqp-warm-start
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: nominal-snapshot-fork
+  place: slot:reset
+  note: 'when the spec''s reset replays a deterministic prefix: copy a stored snapshot instead'
+- id: persistent-backend-parameter-update
+  place: none
+  note: inner optimal-control/NLP solver tooling (MPC teacher, OCP); the v1 RL+sim step contains none
+- id: physics-informed-initial-guess
+  place: slot:solve
+- id: picard-then-newton
+  place: slot:solve
+- id: quasi-newton-coupling-reuse
+  place: slot:solve
+- id: scoped-bitexact-run-memo
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: search-direction-heuristic
+  place: slot:solve
+- id: solver-cache-reinit
+  place: none
+  note: inner optimal-control/NLP solver tooling (MPC teacher, OCP); the v1 RL+sim step contains none
+- id: subspace-warm-start-pem
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: warm-start-seed-rollback
+  place: slot:solve
+- id: jit-whole-step
+  place: generator:single_graph
+  note: env step, policy forward and rollout write are kernels in one graph; no host transfers
+- id: static-args-recompile-guard
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: precompile-workload
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: jit-kernel-compile-cache
+  place: none
+  note: slot kernels are compiled ahead of time by nvcc in build.rs; no runtime JIT or compile cache exists
+- id: runtime-jit-shape-specialized-kernel
+  place: generator:soa_buffers
+  note: problem dims and spec constants emitted as constexpr in contract_gen.cuh so loops unroll and dead branches vanish
+- id: torch-compile-fullgraph
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: scan-rollout-compile-time
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: xla-custom-call-env
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: atomic-publish-cache
+  place: none
+  note: slot kernels are compiled ahead of time by nvcc in build.rs; no runtime JIT or compile cache exists
+- id: optional-jit-backend
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: type-erasure-despecialize
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: cache-key-quantization
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: chunked-unrolled-tuple-walk
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: compile-step-not-loop
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: compile-time-constant-precompute
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: dependency-slimming-load-time
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: escape-analysis-noinline-barrier
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: function-barrier-type-stability
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: ptx-once-driver-jit-regcap
+  place: none
+  note: slot kernels are compiled ahead of time by nvcc in build.rs; no runtime JIT or compile cache exists
+- id: serialized-executable-cache
+  place: none
+  note: slot kernels are compiled ahead of time by nvcc in build.rs; no runtime JIT or compile cache exists
+- id: trace-prune-wrapper-ops
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: adaptive-loop-scan-saveat
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: aot-export-structural-hash-cache
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: auto-compile-reduce-overhead
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: cached-partial-graph-traversal
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: casadi-jit-helper-functions
+  place: none
+  note: inner optimal-control/NLP solver tooling (MPC teacher, OCP); the v1 RL+sim step contains none
+- id: compile-ocp-once-to-function
+  place: none
+  note: inner optimal-control/NLP solver tooling (MPC teacher, OCP); the v1 RL+sim step contains none
+- id: compiled-objective-reactant
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: custom-op-fake-for-compile
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: device-lto-link
+  # E2: generator:build_profile unified as release_build (same feature)
+  place: "generator:release_build"
+  note: 'generated build: release, nvcc -O3 -lineinfo, device LTO (-dlto) across TUs, sm list; verify build option --fmad=false'
+- id: fixed-shape-projection
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: gpu-pipeline-binary-cache
+  place: none
+  note: slot kernels are compiled ahead of time by nvcc in build.rs; no runtime JIT or compile cache exists
+- id: jit-dummy-warmup
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: jit-extension-version-cache
+  place: none
+  note: slot kernels are compiled ahead of time by nvcc in build.rs; no runtime JIT or compile cache exists
+- id: numba-jit-enumeration
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: numba-njit-hot-helpers
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: per-layer-compile
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: persistent-compilation-cache
+  place: none
+  note: slot kernels are compiled ahead of time by nvcc in build.rs; no runtime JIT or compile cache exists
+- id: scalar-expression-graph-sx
+  place: none
+  note: inner optimal-control/NLP solver tooling (MPC teacher, OCP); the v1 RL+sim step contains none
+- id: scan-fold-constant-graph
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: self-registering-type-dispatch
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: shape-bucket-padding
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: skip-backward-codegen
+  place: part:fused_mlp
+  note: rollout calls a forward-only kernel that saves no activations
+- id: static-then-dynamic-recompile
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: xla-jit-default-on-gpu
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: factor-apply-split
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: randomized-svd-subspace-iteration
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: riccati-structure
+  place: none
+  note: inner optimal-control/NLP solver tooling (MPC teacher, OCP); the v1 RL+sim step contains none
+- id: jacobian-reuse-heuristic
+  place: slot:solve
+- id: matrix-free-newton-krylov
+  place: slot:solve
+- id: small-block-elementwise
+  place: part:smallmat
+  note: fixed-size vec/quat/mat value types in registers, no heap, fully unrolled ops
+- id: warm-started-eigenbasis-power-iteration
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: partial-condensing
+  place: none
+  note: inner optimal-control/NLP solver tooling (MPC teacher, OCP); the v1 RL+sim step contains none
+- id: sparsity-pattern-from-mesh
+  place: slot:solve
+- id: triplet-then-sparse
+  place: slot:solve
+- id: approximate-jacobian-preconditioner
+  place: slot:solve
+- id: dense-lu-cusolver
+  place: slot:solve
+- id: geometric-multigrid-preconditioner
+  place: slot:solve
+- id: matrix-free-amg-transfer
+  place: slot:solve
+- id: parallel-cyclic-reduction
+  place: slot:solve
+- id: single-block-lp-solver-in-smem
+  place: slot:solve
+- id: symbolic-numeric-split
+  place: slot:solve
+- id: approximate-minimum-degree-ordering
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: batched-block-diagonal-solve
+  place: slot:solve
+- id: batched-input-gemm-recurrence
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: block-tridiag-iterative-refinement
+  place: slot:solve
+- id: colored-iterative-ilu-level-trsv
+  place: slot:contact
+- id: fill-reducing-reordering
+  place: slot:solve
+- id: gp-predictive-precompute
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: hessenberg-shifted-solve
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: incremental-cholesky-update
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: jacobi-preconditioner
+  place: slot:solve
+- id: lazy-eigendecomposition
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: lu-symbolic-reuse
+  place: slot:solve
+- id: matrix-free-preconditioned-gmres
+  place: slot:solve
+- id: multi-rhs-single-factorization
+  place: slot:solve
+- id: nested-order-qr-reuse
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: offline-operator-precompute
+  place: slot:solve
+- id: partial-eigensolve-subset
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: prior-regularized-reconstruction
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: r-only-qr-compression
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: randomized-svd-auto-switch
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: register-tiled-cholesky
+  place: slot:solve
+- id: schur-complement-parallel-solve
+  place: none
+  note: multi-GPU/multi-node communication; v1 runs on one GPU
+- id: time-parallel-condensing
+  place: none
+  note: inner optimal-control/NLP solver tooling (MPC teacher, OCP); the v1 RL+sim step contains none
+- id: fp32-default
+  place: generator:soa_buffers
+  note: 'dtype defaults: sim state fp32, nets bf16 compute + fp32 accumulate'
+- id: fma-control
+  # E2: generator:build_profile unified as release_build (same feature)
+  place: "generator:release_build"
+  note: 'generated build: release, nvcc -O3 -lineinfo, device LTO (-dlto) across TUs, sm list; verify build option --fmad=false'
+- id: mixed-precision-refinement
+  place: slot:solve
+- id: relative-coordinates
+  place: slot:integrator
+  note: when fp32 state loses precision vs the fp64 reference
+- id: amp-dtype-per-device
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: single-source-dual-precision
+  place: part:verify_harness
+  note: slot kernels templated on scalar type; the harness can build an fp64 instance to separate precision error from logic error
+- id: compensated-state-accumulation
+  place: slot:integrator
+- id: ulp-accuracy-tiers
+  place: slot:integrator
+- id: deviation-storage-fp32
+  place: slot:integrator
+  note: when fp32 state loses precision vs the fp64 reference
+- id: eigenvalue-shift-regularization
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: estrin-polynomial
+  place: repair:latency-bound
+- id: exp2-polynomial-emulation
+  place: repair:compute-bound
+- id: exp2-softmax-decomposition
+  place: part:ppo_loss
+  note: categorical log-softmax via exp2 with max subtraction, no division
+- id: fp32-grad-reduce
+  place: none
+  note: multi-GPU/multi-node communication; v1 runs on one GPU
+- id: fp64-accumulator-fp32-terms
+  place: part:reduce
+  note: deterministic mode accumulates fp32 terms in an fp64 (or fixed-order) accumulator
+- id: halving-add-fast-aggregation
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: amp-gradscaler-optional
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: bf16-obs-storage
+  place: repair:dram-bound
+- id: eigh-fp64-fallback
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: fast-math-module-option
+  place: repair:compute-bound
+- id: fixed-point-bfp-math
+  place: none
+  note: deployment/inference export (edge, NPU, MCU); not training speed
+- id: fp32-lm-head-rl-precision
+  # E2: v2 -> none; v2 means LLM-only but policy card applies it in v1 (part:fused_mlp); not this module's job
+  place: "none"
+- id: fused-broadcast-muladd
+  place: slot:integrator
+- id: log-sum-exp-weights
+  place: part:ppo_loss
+  note: log-ratio and normalisation computed in log domain (log-sum-exp)
+- id: matmul-precision-scoped
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: ozaki-int8-fp64-emulation
+  place: slot:solve
+- id: pairwise-chunked-accumulation
+  place: part:reduce
+  note: long sums use pairwise/chunked accumulation; bf16 inputs accumulated in fp32 per chunk
+- id: polyfit-approx-function
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: power-of-two-scale-bit-trick
+  place: none
+  note: low-bit/FP8 quantized training; v1 numerics are bf16 compute + fp32 accumulate
+- id: quaternion-norm-control
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: reciprocal-newton-raphson
+  place: repair:compute-bound
+- id: scaled-eps-jitter
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: square-root-qr-covariance
+  place: slot:observe
+- id: switchable-matrix-precision
+  place: slot:solve
+- id: tf32-cudnn-autotune
+  place: none
+  note: v1 numerics are fixed to bf16 compute + fp32 accumulate; TF32/cuDNN autotune not used
+- id: epilogue-fusion
+  place: part:gemm_lt
+  note: use cuBLASLt fused epilogues (bias/activation/aux) instead of separate kernels
+- id: fused-linear-cross-entropy
+  place: v2
+- id: elementwise-chain-fusion
+  place: repair:small-kernel-launch-bound
+- id: fused-norm-and-activation
+  place: part:fused_mlp
+  note: norm + activation fused into the layer epilogue
+- id: fused-obs-reward-reset
+  place: slot:observe
+- id: fused-optimizer-kernel
+  place: part:fused_adamw
+  note: all params are one flat arena buffer; one kernel updates all
+- id: fold-affine-into-weights
+  place: none
+  note: deployment/inference export (edge, NPU, MCU); not training speed
+- id: pattern-match-subgraph-fusion
+  place: v2
+- id: fused-cross-entropy
+  # E2: v2 -> none; v2 means LLM-only but policy card applies it in v1 (part:ppo_loss); not this module's job
+  place: "none"
+- id: multi-tensor-fused-optimizer-step
+  place: part:fused_adamw
+  note: all params are one flat arena buffer; one kernel updates all
+- id: epilogue-quantize-dual-layout
+  place: none
+  note: low-bit/FP8 quantized training; v1 numerics are bf16 compute + fp32 accumulate
+- id: epilogue-quantize-next-layer
+  place: none
+  note: low-bit/FP8 quantized training; v1 numerics are bf16 compute + fp32 accumulate
+- id: fused-smoother-pass
+  place: slot:solve
+- id: generated-term-fusion
+  place: slot:observe
+- id: jagged-group-scale-kernel
+  place: slot:reduction
+- id: kernel-fusion
+  place: repair:small-kernel-launch-bound
+- id: low-rank-outlier-branch-fused
+  place: v2
+- id: register-resident-sinkhorn
+  place: slot:solve
+- id: triton-gae-kernel
+  place: part:gae
+  note: GAE is one kernel over the whole (B,T) block with vector loads, not T launches
+- id: wgrad-accumulate-into-main-grad
+  place: part:gemm_lt
+  note: beta=1 accumulate into C / the fp32 grad buffer (no temporaries)
+- id: batched-candidate-grid-search-kernel
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: cost-model-priority-fusion
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: custom-kernel-dsl
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: device-side-channel-primitives
+  place: none
+  note: multi-GPU/multi-node communication; v1 runs on one GPU
+- id: expression-template-lazy-eval
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: fused-allreduce-norm-quant
+  place: none
+  note: multi-GPU/multi-node communication; v1 runs on one GPU
+- id: fused-gptq-block-kernel
+  place: v2
+- id: fused-integrator-vector-ops
+  place: slot:integrator
+- id: fused-parallel-projection
+  place: part:fused_mlp
+  note: policy and value heads reading the same feature are one concatenated GEMM
+- id: fused-preprocess-kernel
+  place: slot:observe
+- id: fused-quantize-transpose-kernel
+  place: none
+  note: low-bit/FP8 quantized training; v1 numerics are bf16 compute + fp32 accumulate
+- id: fused-residual-layernorm-single-pass
+  place: part:fused_mlp
+  note: residual Add+LayerNorm in one pass with a single (sum, sumsq) reduction
+- id: fusion-by-saved-bytes
+  place: repair:dram-bound
+- id: mingru-fused-scan
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: substeps-in-kernel
+  place: slot:integrator
+- id: lazy-auxiliary-compute
+  place: generator:arena_once
+  note: optional features' buffers exist only if the contract enables them
+- id: hoist-invariant-precompute
+  place: slot:reset
+- id: split-k-stream-k
+  place: repair:tail-effect
+- id: persistent-megakernel-taskgraph
+  place: repair:small-kernel-launch-bound
+- id: split-reduction-two-stage
+  place: part:reduce
+  note: 'long rows / tiny batch: one row split across blocks with a second-stage combine'
+- id: thread-per-entity
+  place: slot:integrator
+- id: thread-block-cluster-launch
+  place: none
+  note: for large-tile distributed-smem GEMMs; v1 kernels are small per-env sims and small MLPs
+- id: thread-coarsening
+  place: slot:reduction
+- id: warp-per-entity
+  place: slot:integrator
+- id: batch-reduce-gemm
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: megakernel-whole-solve
+  place: slot:integrator
+- id: reuse-diagnostic-as-rk-stage
+  place: slot:integrator
+- id: weight-only-gemv-interleaved
+  place: none
+  note: low-bit/FP8 quantized training; v1 numerics are bf16 compute + fp32 accumulate
+- id: batched-small-system-team-per-cluster
+  place: slot:contact
+- id: chunk-carry-prefix
+  place: part:scan
+  note: one block owns a sequence end to end, chunk-boundary carry kept in smem, no intermediate HBM writes
+- id: cyclic-half-sweep-gpu
+  place: slot:contact
+- id: demote-loop-unique-atomics
+  place: none
+  note: compiler-side transform; hand-written slots use part:reduce instead of naive atomics
+- id: embed-solver-in-graph
+  place: none
+  note: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim
+- id: entropy-guided-blending
+  place: slot:integrator
+- id: flat-instruction-tape-eval
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: flattened-multidim-thread-index
+  place: generator:soa_buffers
+  note: launch wrappers flatten env x agent x sensor into one 1-D grid with index helpers
+- id: gae-thread-per-row-vector-io
+  place: part:gae
+  note: GAE is one kernel over the whole (B,T) block with vector loads, not T launches
+- id: host-type-erasure-device-static-dispatch
+  place: slot:observe
+- id: interaction-list-freeze
+  place: slot:contact
+- id: multirate-sensor-update
+  place: slot:observe
+  note: only at the spec's sensor/filter rate and form
+- id: persistent-reduction
+  place: part:reduce
+  note: row-per-block persistent reduction keeps the row in registers (norms, obs normalisation)
+- id: scan-unroll
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: static-array-gpu-kernel-solve
+  place: slot:integrator
+- id: thread-local-reduction
+  place: part:reduce
+  note: thread-local accumulation -> warp shuffle -> one atomic per block
+- id: tree-level-parallel-sweep
+  place: slot:integrator
+- id: warp-role-specialization
+  place: repair:latency-bound
+- id: warp-shuffle-reduce-then-atomic
+  place: part:reduce
+  note: warp_reduce then a single atomic per warp/block, never per element
+- id: compile-time-branching
+  place: generator:soa_buffers
+  note: problem dims and spec constants emitted as constexpr in contract_gen.cuh so loops unroll and dead branches vanish
+- id: mask-instead-of-branch
+  place: slot:observe
+- id: fixed-step-integration
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: per-entity-early-exit
+  place: slot:contact
+- id: mask-only-boundary-tiles
+  place: part:tile
+  note: interior tiles take an unmasked fast path; only boundary tiles use predicated loads
+- id: pad-dynamic-slice-view
+  place: slot:observe
+- id: early-stop-partial-sort
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: fixed-timestep-accumulator
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: uniform-fastpath-vector-check
+  place: slot:integrator
+- id: carryless-prefix-xor
+  place: none
+  note: text-parsing bit trick; no use in RL+sim kernels
+- id: conditional-softmax-rescale
+  place: v2
+- id: encoded-task-switch
+  place: slot:integrator
+- id: event-overshoot-dense-interp
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: fixed-iteration-scan-solver
+  place: slot:solve
+- id: smooth-piecewise-blend
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: two-arity-zoh-walk
+  place: slot:integrator
+- id: act-halting-early-exit
+  place: slot:solve
+- id: active-list-compaction
+  place: part:compact
+  note: device count->scan->write two-pass compaction with deterministic order
+- id: batch-with-per-slice-fallback
+  place: slot:reset
+- id: early-exit-unconverged
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: event-aligned-step-clamp
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: event-root-spline-localization
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: host-precompute-stage-inputs
+  place: slot:integrator
+- id: inbounds-after-explicit-check
+  place: generator:soa_buffers
+  note: sizes validated once in the Rust launch wrapper; kernels index unchecked
+- id: multirate-model-scheduling
+  place: slot:integrator
+- id: skip-eval-zero-prior
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: static-entity-skip
+  place: slot:integrator
+- id: static-shape-action-mask
+  place: generator:soa_buffers
+  note: variable counts as contract capacity + per-env count/mask (static shapes)
+- id: verlet-skin-lazy-rebuild
+  place: slot:contact
+- id: warp-coalesced-requests
+  place: part:compact
+  note: append via warp-aggregated atomicAdd reservation (one atomic per warp, ballot+ffs)
+- id: codegen-from-model
+  place: none
+  note: v1 workers write slot kernels from spec.yaml; generating CUDA from the reference model is a different flow
+- id: nvrtc-runtime-cache
+  place: none
+  note: slot kernels are compiled ahead of time by nvcc in build.rs; no runtime JIT or compile cache exists
+- id: model-codegen-compiled-solver
+  place: none
+  note: inner optimal-control/NLP solver tooling (MPC teacher, OCP); the v1 RL+sim step contains none
+- id: template-dsl-backends
+  place: none
+  note: by design *_cpu references are written independently of the kernels (independent oracle), not from one source
+- id: build-mode-optimization-flags
+  # E2: generator:build_profile unified as release_build (same feature)
+  place: "generator:release_build"
+  note: 'generated build: release, nvcc -O3 -lineinfo, device LTO (-dlto) across TUs, sm list; verify build option --fmad=false'
+- id: cse-symbolic-codegen
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: runtime-jit-asm-kernel
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: algorithm-schedule-separation
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: generated-simd-kernel
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: rule-based-schedule-fallback
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: ad-tape-codegen-compiled-lib
+  place: none
+  note: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim
+- id: cuda-device-rust-nvptx-link
+  place: none
+  note: reference only; v1 kernels are CUDA C++
+- id: fusion-superoptimizer-search
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: generator-safety-checks
+  place: part:verify_harness
+  note: status keyed by slot source hash; a changed slot file reruns its L1
+- id: native-c-abi-kernels-numpy-reference
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: symbolic-prior-model-casadi
+  place: none
+  note: inner optimal-control/NLP solver tooling (MPC teacher, OCP); the v1 RL+sim step contains none
+- id: autotune-runtime-feedback
+  place: none
+  note: autotuner infrastructure; v1 picks launch configs by part formulas and repairs by sweep
+- id: compiled-hotspot-with-python-fallback
+  place: part:replay
+  note: FTA_REPLAY_MODULES swaps a module's slots for recorded reference tensors (reference fallback under the same key)
+- id: constant-folding-functions
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: constant-matrix-autotune
+  place: none
+  note: weights change every update; baking matrix values into kernels does not apply to training
+- id: cython-unchecked-indexing
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: dag-scheduled-codelet-generator
+  place: part:smallmat
+  note: fixed-size LU/inverse/triangular solves as branch-free straight-line code (warp-lane distributed variant)
+- id: daveml-to-code
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: executor-priority-dispatch
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: expression-dag-to-flat-tape
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: graph-to-c-static-workspace
+  place: none
+  note: deployment/inference export (edge, NPU, MCU); not training speed
+- id: selective-op-build
+  place: none
+  note: deployment/inference export (edge, NPU, MCU); not training speed
+- id: shape-range-kernel-dispatch
+  place: part:fused_mlp
+  note: 'same weight buffer: small per-step rollout batch -> fused kernel, large update batch -> gemm_lt; size rule in parts/fused_mlp.yaml'
+- id: template-source-codegen-exec
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: register-blocked-microkernel
+  place: repair:compute-bound
+- id: isa-feature-tiered-kernels
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: portable-simd-wrapper
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: masked-tail-handling
+  place: part:tile
+  note: tails handled inside the part (masked/overlapping last vector); callers never write tail loops
+- id: vector-math-library
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: lut-based-lowbit-gemv
+  place: none
+  note: low-bit/FP8 quantized training; v1 numerics are bf16 compute + fp32 accumulate
+- id: multi-accumulator-unroll
+  place: part:reduce
+  note: each thread keeps 4+ independent accumulators before the shuffle to break the FMA dependency chain
+- id: simd-sorting-network
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: bitmask-ffs-compaction
+  place: part:compact
+  note: append via warp-aggregated atomicAdd reservation (one atomic per warp, ballot+ffs)
+- id: float-add-for-int-add
+  place: repair:compute-bound
+- id: ispc-simd-kernels
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: simd-bitmask-classification
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: target-gated-kernel-form
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: ternary-2bit-int8-dot-simd
+  place: none
+  note: low-bit/FP8 quantized training; v1 numerics are bf16 compute + fp32 accumulate
+- id: aos-soa-shuffle-transpose
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: chunked-aosoa-autovec
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: contiguous-slice-iteration
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: core-type-kernel-dispatch
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: fma-latency-multi-accumulator
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: hand-asm-bandwidth-kernels
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: inorder-dual-issue-scheduling
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: overlapping-tail-copy
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: simd-intrinsics
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: size-threshold-memcpy-dispatch
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: sve-predicated-vla-loop
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: sxtb16-dual-mac
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: user-defined-instruction-replace
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: vector-length-agnostic-code
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: vmap-batching
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: vectorized-acquisition-local-search
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: batched-stateless-evaluate
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: group-by-type-vmap
+  place: slot:integrator
+- id: multi-re-vectorized-surrogate-batch
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: simd-loopvectorization-eval
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: time-vectorized-trajectory
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: vectorized-segment-id
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: analytic-gradient-vectorized
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: batched-cfg-doubling
+  place: slot:mlp
+- id: batched-element-matrices-einsum
+  place: part:smallmat
+  note: fixed-size vec/quat/mat value types in registers, no heap, fully unrolled ops
+- id: batched-frequency-linear-solve
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: batched-hyperparameter-population-eval
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: batched-masked-bracket-root
+  place: slot:solve
+- id: batched-primal-derivative-contraction
+  place: none
+  note: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim
+- id: batched-sweep-single-call
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: conv1d-gae
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: einsum-vectorized-biot-savart
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: horner-elemental-thermo-fit
+  place: slot:integrator
+- id: lane-batched-bitwise-eval
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: memory-bounded-chunked-vlm
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: pairwise-broadcast-interactions
+  place: slot:observe
+- id: prefix-scan-vectorization
+  place: part:scan
+  note: scan_discounted uses an associative (log-depth) formulation along time
+- id: simd-stage-pairing
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: stack-postfix-program-execution
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: vectorized-ode-all-nodes
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: vectorized-population-eval
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: zobrist-xor-reduce
+  place: slot:observe
+- id: adaptive-penalty-update
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: adjoint-gradient
+  place: none
+  note: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim
+- id: adam-then-bfgs-polyalgorithm
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: constant-opt-probability
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: inplace-newton-fd-jacobian
+  place: slot:solve
+- id: multi-round-lbfgs-resample
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: panoc-lbfgs-forward-backward
+  place: none
+  note: inner optimal-control/NLP solver tooling (MPC teacher, OCP); the v1 RL+sim step contains none
+- id: preconditioned-two-loop-center
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: relative-curvature-guard
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: scaled-bounded-newton-linesearch
+  place: slot:reset
+- id: self-scaled-quasi-newton
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: analytic-gradient-for-scipy
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: batched-lbfgs-free-constants
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: gradient-guided-sampling
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: lm-unconstrained-first-qp-fallback
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: multistart-acq-optimization
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: multistart-constant-fit
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: nonmonotone-linesearch
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: nystrom-pcg-newton
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: parallel-linesearch-rollouts
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: reduced-newton-gibbs-minimization
+  place: slot:solve
+- id: screen-then-polish-multistart
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: smooth-max-min-approximation
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: smooth-penalty-mellowmax
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: split-residual-jacobian-newton
+  place: slot:solve
+- id: variable-projection-lm
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: autotune-config-sweep
+  place: part:reduce
+  note: block/warp reductions call CUB primitives with arch-tuned policies where available
+- id: per-arch-measured-tile-table
+  place: none
+  note: single target arch per build; GEMM tiles left to cuBLASLt
+- id: wave-quantization-tile-select
+  place: repair:tail-effect
+- id: microarch-tuned-kernel-variants
+  place: none
+  note: single target arch per build; GEMM tiles left to cuBLASLt
+- id: analytic-search-space-pruning
+  place: none
+  note: GEMM tile search; tiles are left to cuBLASLt/fused_mlp
+- id: autotune-dispatch-cache-file
+  place: part:gemm_lt
+  note: cuBLASLt algo (incl. CTA swizzle) chosen once at init per shape and cached; no per-step heuristic call
+- id: analytic-tile-cost-model
+  place: none
+  note: shape-varying (MoE) tile selection; v1 shapes are fixed by the contract
+- id: autotuning-codegen-per-device
+  place: none
+  note: deployment/inference export (edge, NPU, MCU); not training speed
+- id: analytic-sm-qp-count
+  place: none
+  note: multi-GPU/multi-node communication; v1 runs on one GPU
+- id: autotune-neighborhood-search
+  place: none
+  note: input-size-varying kernels; v1 shapes are fixed by the contract
+- id: benchmark-gated-fusion
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: coordinate-descent-autotune
+  place: repair:low-occupancy
+- id: cost-model-kernel-selection
+  place: part:fused_mlp
+  note: 'same weight buffer: small per-step rollout batch -> fused kernel, large update batch -> gemm_lt; size rule in parts/fused_mlp.yaml'
+- id: differential-evolution-autotune
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: kernel-variant-tuning-knob
+  place: slot:integrator
+- id: learned-cost-model-beam-search
+  place: none
+  note: compiler autotuner infrastructure not in v1
+- id: learned-cost-model-evolutionary-tuning
+  place: none
+  note: compiler autotuner infrastructure not in v1
+- id: measured-beam-search-early-stop
+  place: none
+  note: autotuner infrastructure not in v1
+- id: measured-plan-search
+  place: none
+  note: startup plan search; v1 shapes are fixed and GEMM plans are cached by gemm_lt
+- id: parameter-axis-sweep
+  place: repair:low-occupancy
+- id: ram-budget-autotune-workers
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: rebenchmark-suspicious-finalists
+  place: none
+  note: measurement/reporting/diagnosis practice with no training-speed effect; fta-prof, verify and the report cover it
+- id: runtime-autotune-in-custom-call
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: compile-time-dims
+  place: generator:soa_buffers
+  note: problem dims and spec constants emitted as constexpr in contract_gen.cuh so loops unroll and dead branches vanish
+- id: warpgroup-register-reallocation
+  place: none
+  note: setmaxnreg is sm_90a-only; not available on the sm_120 target
+- id: register-cap-sweep
+  place: repair:register-spill
+- id: k-split-intra-block-reduce
+  place: part:fused_mlp
+  note: 'small M: split K across warps inside the block and reduce in smem'
+- id: occupancy-sized-threads-per-world
+  place: slot:integrator
+- id: register-spill-avoid-reload
+  place: repair:register-spill
+- id: serpentine-mma-order
+  place: part:fused_mlp
+  note: MMA outer-product loop in serpentine order for register reuse
+- id: batched-rows-per-block-spmv
+  place: slot:integrator
+- id: block-size-specialized-kernels
+  place: part:smallmat
+  note: fixed-size vec/quat/mat value types in registers, no heap, fully unrolled ops
+- id: compile-time-intensity-sweep
+  # E2: none -> harness:tfa_baseline (another card places it in that tool; tool-hosted techniques are technique-wide)
+  place: "harness:tfa_baseline"
+  note: measurement/reporting/diagnosis practice with no training-speed effect; fta-prof, verify and the report cover it
+- id: deferred-register-shuffle
+  place: part:tile
+  note: tile_load issues all loads first, then rearranges in registers (two phases) to hide latency
+- id: inline-asm-register-pin
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: lane-distributed-triangular-solve
+  place: part:smallmat
+  note: fixed-size LU/inverse/triangular solves as branch-free straight-line code (warp-lane distributed variant)
+- id: lane-indexed-constant-packing
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: loop-carried-load-reuse
+  place: slot:integrator
+- id: occupancy-sized-persistent-grid
+  place: repair:low-occupancy
+- id: reduction-launch-heuristics
+  place: part:reduce
+  note: launch config (threads, items/thread, blocks = min(SMs*k, n/chunk)) computed by the part, not the caller
+- id: regcap-from-target-occupancy
+  place: repair:low-occupancy
+- id: register-resident-row-softmax
+  place: part:ppo_loss
+  note: action-logit softmax one warp per row in registers
+- id: team-size-from-avg-work
+  place: slot:integrator
+- id: warp-shuffle-register-lut
+  place: repair:bank-conflict
+- id: l2-tile-rasterization-swizzle
+  place: part:gemm_lt
+  note: cuBLASLt algo (incl. CTA swizzle) chosen once at init per shape and cached; no per-step heuristic call
+- id: cache-size-tile-selection
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: gemm-operand-packing
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: hierarchical-tiling-block-warp-thread
+  place: repair:compute-bound
+- id: five-loop-gemm-blocking
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: small-matrix-no-pack-path
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: allocator-aware-chunking
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: cache-resident-ray-blocks
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: tiled-inverse-bit-identical
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: weight-vs-activation-parallel-unpack
+  place: none
+  note: low-bit/FP8 quantized training; v1 numerics are bf16 compute + fp32 accumulate
+- id: analytical-cache-blocksize-model
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: fractal-block-traversal
+  place: slot:integrator
+- id: layer-condition-cache-prediction
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: multi-level-tiling-sketch
+  place: repair:compute-bound
+- id: sliding-window-recompute-elimination
+  place: slot:observe
+- id: smem-promotion-subview
+  place: part:tile
+  note: tile_stage promotes a reused sub-tile to smem once and serves repeated reads from there
+- id: graph-coloring-partitions
+  place: slot:contact
+- id: per-thread-model-data-pool
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: spin-atomic-threadpool
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: thread-ceiling-below-cores
+  place: repair:cpu-oversubscription
+- id: values-only-fixed-pattern-assembly
+  place: slot:solve
+- id: atomic-scatter-residual-assembly
+  place: slot:contact
+- id: batch-outer-parallel-inner-serial
+  place: none
+  note: inner optimal-control/NLP solver tooling (MPC teacher, OCP); the v1 RL+sim step contains none
+- id: lockfree-job-queue
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: parallel-section-task-amortization
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: per-thread-lockfree-event-queue
+  # E2: none -> harness:fta_prof (another card places it in that tool; tool-hosted techniques are technique-wide)
+  place: "harness:fta_prof"
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: pthread-create-pinning
+  place: repair:cpu-oversubscription
+- id: publish-triggered-callback-scheduling
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: shared-work-queue-threads
+  place: part:async_io
+  note: one background thread + queue for logs/checkpoints/vis, off the step path
+- id: tile-atomics-to-local-accumulator
+  place: part:reduce
+  note: 'histogram/scatter-add helper: block-local smem bins then one global atomic per bin'
+- id: gpu-resident-rollout
+  place: generator:single_graph
+  note: env step, policy forward and rollout write are kernels in one graph; no host transfers
+- id: multirate-subsampled-update
+  place: slot:observe
+  note: only at the spec's sensor/filter rate and form
+- id: actor-learner-device-split
+  place: none
+  note: multi-GPU/multi-node communication; v1 runs on one GPU
+- id: per-sim-error-isolation
+  place: slot:reset
+- id: reuse-linesearch-evaluation
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: rollout-length-curriculum
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: chunked-cosim-steps
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: decimated-rendering
+  place: part:async_io
+  note: log/vis D2H only every N steps into a preallocated ring
+- id: frameskip-substeps
+  place: slot:integrator
+- id: paused-lockstep-multistep
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: sim-clock-scaling
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: skip-already-evaluated
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: substep-processor-pipeline
+  place: slot:observe
+- id: vectorized-goal-reward-relabel
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: array-api-backend-dispatch
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: reloadable-nccl-group
+  place: v2
+- id: vmm-ldpreload-gpu-offload
+  place: v2
+- id: zero-copy-sim-tensor-views
+  place: generator:soa_buffers
+  note: rollout/obs buffers [T,feat,env] written directly by kernels; launch wrappers pass arena views, no stack/collate copy
+- id: buffer-requirements-zero-copy
+  place: none
+  note: deployment/inference export (edge, NPU, MCU); not training speed
+- id: copy-compute-stream-overlap
+  place: repair:h2d-in-step
+- id: double-buffer-group-activation-offload
+  place: none
+  note: activation offload for long sequences; v1 activations fit in VRAM
+- id: gpu-capability-type-gate
+  place: none
+  note: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim
+- id: gpu-residency-tracking
+  place: part:guard
+  note: debug build traps D2H copies/syncs inside the step, so device-resident buffers cannot silently round-trip
+- id: graph-capturable-optimizer
+  place: part:fused_adamw
+  note: lr/step/hyperparameters are device scalars so the optimizer is graph-capturable
+- id: input-memory-import-zero-copy
+  place: none
+  note: deployment/inference export (edge, NPU, MCU); not training speed
+- id: sim-step-graph-review-checklist
+  place: part:graph
+  note: Graph::capture runs one warm-up step first, refuses capture unless the arena is frozen (pointer stability), rejects odd-substep ping-pong swaps without an explicit copy, and checks capacity-overflow counters after replay outside the step
+- id: switchable-array-backend
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: matched-accuracy-benchmark
+  # E2: none -> harness:tfa_report (another card places it in that tool; tool-hosted techniques are technique-wide)
+  place: "harness:tfa_report"
+  note: measurement/reporting/diagnosis practice with no training-speed effect; fta-prof, verify and the report cover it
+- id: result-changing-opt-gate
+  # E2: none -> harness:tfa_report (another card places it in that tool; tool-hosted techniques are technique-wide)
+  place: "harness:tfa_report"
+  note: measurement/reporting/diagnosis practice with no training-speed effect; fta-prof, verify and the report cover it
+- id: report-health-with-speed
+  # E2: none -> harness:tfa_report (another card places it in that tool; tool-hosted techniques are technique-wide)
+  place: "harness:tfa_report"
+  note: measurement/reporting/diagnosis practice with no training-speed effect; fta-prof, verify and the report cover it
+- id: pin-threads-same-core-type
+  place: repair:cpu-oversubscription
+- id: instruction-count-ci-benchmark
+  place: none
+  note: measurement/reporting/diagnosis practice with no training-speed effect; fta-prof, verify and the report cover it
+- id: gpu-context-warmup
+  place: part:runner
+  note: Ctx creates cuBLASLt handles and runs warm-up before capture and before the measured window
+- id: live-scoped-perf-graph
+  place: generator:nvtx_steps
+  note: NVTX ranges per step and per slot kernel give live hierarchical timing
+- id: memory-access-count-scoring
+  # E2: none -> harness:tfa_baseline (another card places it in that tool; tool-hosted techniques are technique-wide)
+  place: "harness:tfa_baseline"
+  note: measurement/reporting/diagnosis practice with no training-speed effect; fta-prof, verify and the report cover it
+- id: noise-source-warnings
+  # E2: none -> harness:fta_prof (another card places it in that tool; tool-hosted techniques are technique-wide)
+  place: "harness:fta_prof"
+  note: measurement/reporting/diagnosis practice with no training-speed effect; fta-prof, verify and the report cover it
+- id: performance-profile-aggregate
+  place: none
+  note: measurement/reporting/diagnosis practice with no training-speed effect; fta-prof, verify and the report cover it
+- id: speedup-benchmark-script
+  # E2: none -> harness:tfa_report (another card places it in that tool; tool-hosted techniques are technique-wide)
+  place: "harness:tfa_report"
+  note: measurement/reporting/diagnosis practice with no training-speed effect; fta-prof, verify and the report cover it
+- id: sustained-bandwidth-ceiling
+  # E2: none -> harness:tfa_baseline (another card places it in that tool; tool-hosted techniques are technique-wide)
+  place: "harness:tfa_baseline"
+  note: measurement/reporting/diagnosis practice with no training-speed effect; fta-prof, verify and the report cover it
+- id: surrogate-archive-cap-clustering
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: surrogate-assisted-infill
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: candidate-subsampling-acquisition
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: cost-aware-adaptive-refinement
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: hidden-constraint-pov
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: log-scaled-cost-transform
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: multi-fidelity-kriging
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: surrogate-inner-generations
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: surrogate-rank-gate
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: surrogate-retrain-amortization
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: weak-greedy-error-estimator
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: cell-list-binning
+  place: slot:contact
+- id: collision-function-grouping
+  place: slot:contact
+- id: batched-raycast-shared-cast
+  place: slot:observe
+- id: bounding-circle-three-edge-test
+  place: slot:observe
+- id: contact-reduction-slots
+  place: slot:contact
+- id: gpu-friendly-model-variant
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: island-sleeping
+  place: slot:contact
+- id: pairwise-vmap-masked-forces
+  place: slot:contact
+- id: sap-newton-exact-line-search
+  place: slot:contact
+- id: single-query-batched-collision
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: zero-copy-framework-interop
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: step-checkpoint-restart
+  place: part:async_io
+  note: checkpoints are binary safetensors and resumable
+- id: binary-format-io
+  place: part:async_io
+  note: checkpoints are binary safetensors and resumable
+- id: changed-only-sync
+  place: none
+  note: no separate sim->obs copy exists natively; the observe kernel reads state in place
+- id: dependency-versioned-result-cache
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: logical-physical-batch-dispatch
+  place: none
+  note: multi-GPU/multi-node communication; v1 runs on one GPU
+- id: memoize-static-data-load
+  place: generator:arena_once
+  note: static geometry/tables loaded once at init into a read-only arena region
+- id: preallocated-decimated-logging
+  place: part:async_io
+  note: log/vis D2H only every N steps into a preallocated ring
+- id: sharded-interleaved-input-pipeline
+  place: none
+  note: v1 RL+sim has no dataset/log-replay input pipeline
+- id: zmq-ipc-req-rep-bridge
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: closed-form-vehicle-dynamics
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: rl-solver-settings-reduction
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: adams-bashforth-order-rampup
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: adaptive-esdirk-error-control
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: auto-stiffness-switching
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: dag-level-scheduling
+  place: generator:stream_plan
+  note: contract order is a topological order of module dependencies
+- id: red-black-multigrid-sor
+  place: slot:solve
+- id: structure-exploiting-integrator
+  place: none
+  note: inner optimal-control/NLP solver tooling (MPC teacher, OCP); the v1 RL+sim step contains none
+- id: velocity-verlet-quaternion-renorm
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: complexity-fit-bigo
+  place: none
+  note: measurement/reporting/diagnosis practice with no training-speed effect; fta-prof, verify and the report cover it
+- id: ecm-performance-model
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: framework-overhead-pct
+  # E2: none -> harness:fta_prof (another card places it in that tool; tool-hosted techniques are technique-wide)
+  place: "harness:fta_prof"
+  note: measurement/reporting/diagnosis practice with no training-speed effect; fta-prof, verify and the report cover it
+- id: hw-counter-derived-metrics
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: inject-solver-runtime-stats
+  place: none
+  note: measurement/reporting/diagnosis practice with no training-speed effect; fta-prof, verify and the report cover it
+- id: loop-carried-dependency-analysis
+  place: repair:latency-bound
+- id: static-port-pressure-throughput
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: topdown-microarch-analysis
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: async-subprocess-vecenv-shared-memory
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: vmap-domain-randomization
+  place: generator:soa_buffers
+  note: 'contract marks per-env vs shared fields: only randomized params get an env axis'
+- id: async-partial-batch-recv
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: mpmd-multi-sim-vecenv
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: batched-agent-calls
+  place: part:fused_mlp
+  note: one forward over all envs per step
+- id: env-native-vectorization
+  place: generator:soa_buffers
+  note: env axis is built into every buffer and kernel
+- id: torch-batched-linear-env
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: vecenv-choice-dummy-default
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: derivative-check-utility
+  place: none
+  note: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim
+- id: index-derived-seeding
+  place: part:philox
+  note: 'key = (seed, site, env index, step): env i''s randomness is independent of n_env/grid'
+- id: ood-confidence-mahalanobis
+  place: none
+  note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
+- id: bit-accurate-python-golden-model
+  # E2: none -> harness:tfa_baseline (another card places it in that tool; tool-hosted techniques are technique-wide)
+  place: "harness:tfa_baseline"
+  note: measurement/reporting/diagnosis practice with no training-speed effect; fta-prof, verify and the report cover it
+- id: file-end-marker-sync
+  # E2: none -> harness:tfa_baseline (another card places it in that tool; tool-hosted techniques are technique-wide)
+  place: "harness:tfa_baseline"
+  note: measurement/reporting/diagnosis practice with no training-speed effect; fta-prof, verify and the report cover it
+- id: harmonic-mean-nan-guard
+  place: slot:integrator
+- id: independent-oracle-tests
+  place: part:verify_harness
+  note: L1 truth comes from the recorded reference + *_cpu refs, never from native output
+- id: physics-divergence-guard
+  place: part:verify_harness
+  note: verify mode counts non-finite state per step and fails with step/env
+- id: double-buffered-sampling
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: async-nonblocking-env-polling
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: async-tile-generation-cache
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: double-slot-copy-compute-overlap
+  place: repair:h2d-in-step
+- id: modulo-scheduled-loop-pipelining
+  place: repair:latency-bound
+- id: parallel-collect-train-threads
+  place: none
+  note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
+- id: cheap-feasibility-precheck
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: gpu-resident-dataset-augmentation
+  place: none
+  note: v1 RL+sim has no offline dataset
+- id: regex-validated-bulk-numeric-parse
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: lazy-set-const-dirty-level
+  place: slot:reset
+- id: on-gpu-data-generation
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: precompiled-binary-thermo-db
+  place: none
+  note: startup parsing only; no step effect
+- id: multipath-packet-spraying
+  place: none
+  note: multi-GPU/multi-node communication; v1 runs on one GPU
+- id: weighted-prefix-partition
+  place: none
+  note: multi-GPU/multi-node communication; v1 runs on one GPU
+- id: topology-aware-device-mesh
+  place: none
+  note: multi-GPU/multi-node communication; v1 runs on one GPU
+- id: topology-aware-rank-order
+  place: none
+  note: multi-GPU/multi-node communication; v1 runs on one GPU
+- id: decimated-output-io
+  place: part:async_io
+  note: log/vis D2H only every N steps into a preallocated ring
+- id: compute-io-overlap-async
+  place: part:async_io
+  note: one background thread + queue for logs/checkpoints/vis, off the step path
+- id: lazy-postprocessing-results
+  place: slot:io
+- id: throttled-solver-callback-strict-fail
+  place: slot:io
+- id: activation-checkpoint-primitive
+  place: none
+  note: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim
+- id: inplace-broadcast-update
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: remat-policy
+  place: none
+  note: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim
+- id: cpu-budget-async-case-runner
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: calibrated-auto-offload
+  place: none
+  note: v1 fixes the whole step on the GPU in one graph; there is no CPU path to offload to
+- id: overprovision-stop-at-quota
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: gpu-kernel-in-solver-callback
+  place: none
+  note: partial porting; the native rebuild ports the whole step
+- id: frozen-reference-copy-port-loop
+  place: part:verify_harness
+  note: L1 truth comes from the recorded reference + *_cpu refs, never from native output
+- id: pluggable-vector-backend
+  place: none
+  note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
+- id: fisher-information-experiment-design
+  place: none
+  note: offline data generation / system identification / trajectory optimisation, not part of the training step
+- id: speculative-parallel-eval-cancel
+  place: none
+  note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
+- id: redundant-expert-replication
+  place: v2
+- id: sharding-propagation-priority
+  place: none
+  note: multi-GPU/multi-node communication; v1 runs on one GPU
+- id: sitl-lockstep
+  place: none
+  note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
+- id: bf16-matmul
+  place: part:fused_mlp
+  note: bf16 operands, fp32 accumulate, fp32 master weights
+- id: sparsity-pattern-precompute
+  place: slot:solve

@@ -1,0 +1,18 @@
+{
+ "entry": [
+  "python",
+  "train.py",
+  "--seed",
+  "0"
+ ],
+ "curve": "curve_seed0.csv",
+ "x": "global_step",
+ "y": "episodic_return",
+ "final_mean_last15": {
+  "episodic_return": -181.57
+ },
+ "pass": {
+  "episodic_return_last15_min": -400.0
+ },
+ "note": "seed 0 default args (15000 steps), CPU numpy; random policy ~ -1200; deterministic per seed except the sps column"
+}

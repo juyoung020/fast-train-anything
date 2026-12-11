@@ -396,6 +396,7 @@ struct Consumer {
     /// per tid: recent events waiting for their StackWalk (ts, AW_* kind, index)
     awaiting: HashMap<u32, [(u64, u8, u32); 3]>,
     allocs: Vec<Alloc>,
+    ready_by_ts: HashMap<u64, u32>,
     alloc_events: u64,
     alloc_bytes: u64,
     alloc_next: f64,
@@ -438,12 +439,26 @@ impl Consumer {
         let g = r.header.provider_id;
         let op = r.header.opcode;
         if g == STACKWALK_GUID {
-            if op != 32 || u32a(8) != self.pid { return; }
-            self.stack_events += 1;
+            if op != 32 { return; }
             let ets = u64a(0);
-            let tid = u32a(12);
-            let Some(aw) = self.awaiting.get(&tid).copied() else { return };
-            let Some(&(_, kind, idx)) = aw.iter().find(|a| a.0 == ets && a.2 != u32::MAX) else { return };
+            let (spid, tid) = (u32a(8), u32a(12));
+            // ReadyThread of a target thread: the stack walk names the readying thread (any process)
+            let ready = if self.ready_by_ts.is_empty() { None } else { self.ready_by_ts.remove(&ets) };
+            if let Some(ri) = ready {
+                let t = &mut self.trans[ri as usize];
+                t.wk_pid = spid;
+                t.wk_tid = tid;
+                if spid != self.pid { return; }
+            } else if spid != self.pid { return; }
+            self.stack_events += 1;
+            let (kind, idx) = match ready {
+                Some(ri) => (AW_TRANS, ri),
+                None => {
+                    let Some(aw) = self.awaiting.get(&tid).copied() else { return };
+                    let Some(&(_, kind, idx)) = aw.iter().find(|a| a.0 == ets && a.2 != u32::MAX) else { return };
+                    (kind, idx)
+                }
+            };
             // user frames only, leaf first
             self.scratch.clear();
             let mut i = 16;
@@ -474,6 +489,8 @@ impl Consumer {
         } else if g == PAGEFAULT_GUID {
             // VirtualAlloc: BaseAddress, RegionSize, ProcessId, Flags; logged on the allocating thread
             if op != 98 || u32a(16) != self.pid { return; }
+            // committed memory only (MEM_COMMIT); address-space reservations are not allocations
+            if u32a(20) & 0x1000 == 0 { return; }
             let bytes = u64a(8);
             self.alloc_events += 1;
             self.alloc_bytes += bytes;
@@ -520,14 +537,12 @@ impl Consumer {
                 50 => {
                     let t = u32a(0);
                     if self.is_target(t) {
-                        // logged in the waker's context: header = readying thread (0/0 = idle or DPC)
-                        let (wp, wt) = (r.header.process_id, r.header.thread_id);
+                        // logged in the readying thread's context; its identity and stack come with
+                        // the StackWalk event of the same timestamp (none: idle / DPC → timer)
                         let idx = self.trans.len() as u32;
-                        let mut tr = Tr::new(ts, t, TR_READIED, 0);
-                        tr.wk_pid = if wp == u32::MAX { 0 } else { wp };
-                        tr.wk_tid = if wt == u32::MAX { 0 } else { wt };
-                        self.trans.push(tr);
-                        if wp == self.pid && wt != 0 { self.expect_stack(wt, ts, AW_TRANS, idx); }
+                        self.trans.push(Tr::new(ts, t, TR_READIED, 0));
+                        if self.ready_by_ts.len() > 1 << 16 { self.ready_by_ts.clear(); }
+                        self.ready_by_ts.insert(ts, idx);
                     }
                 }
                 1 | 3 => { if u32a(0) == self.pid { self.tids.insert(u32a(4)); } }
@@ -665,6 +680,7 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
         scratch: Vec::with_capacity(256),
         first_ts: 0,
         allocs: vec![],
+        ready_by_ts: HashMap::new(),
         alloc_events: 0,
         alloc_bytes: 0,
         alloc_next: 0.0,
@@ -881,6 +897,8 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
             notes.push(format!("debug tid {tid} ({}): in {} out-ready {} out-wait {} readied {} in-with-stack {in_st} wait reasons {wr:?}", thread_names.get(tid).cloned().unwrap_or_default(), k[0], k[1], k[2], k[3]));
         }
         notes.push(format!("debug profile sources: {:?}", profile_sources()));
+        let rd: Vec<&Tr> = c.trans.iter().filter(|t| t.kind == TR_READIED).collect();
+        notes.push(format!("debug readied {}: with waker pid {}, same pid {}, with stack {}, sample {:?}", rd.len(), rd.iter().filter(|t| t.wk_pid != 0).count(), rd.iter().filter(|t| t.wk_pid == pid).count(), rd.iter().filter(|t| t.stack != NO_STACK).count(), rd.iter().take(5).map(|t| (t.wk_pid, t.wk_tid, t.stack, t.stack != NO_STACK && !c.stacks[t.stack as usize].is_empty())).collect::<Vec<_>>()));
     }
     // a spawned target was created suspended: its first state comes from its first transition
     let init_state: HashMap<u32, (u32, u32)> = initial.iter().map(|r| (r.tid, if spawned { (2, 0) } else { (r.state, r.wait) })).collect();
@@ -1041,7 +1059,7 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
     // allocations
     rep.alloc = AllocInfo {
         available: true,
-        reason: format!("ETW VirtualAlloc events of the target (page-granular: large buffers, heap segments, Python arenas; small malloc/HeapAlloc served from existing segments is not seen) sampled at exponential byte intervals, mean {} KiB", ALLOC_MEAN_BYTES / 1024),
+        reason: format!("ETW VirtualAlloc(MEM_COMMIT) events of the target (page-granular: large buffers, heap segments, Python arenas; small malloc/HeapAlloc served from existing segments is not seen) sampled at exponential byte intervals, mean {} KiB", ALLOC_MEAN_BYTES / 1024),
         mean_interval_bytes: ALLOC_MEAN_BYTES,
         events: c.alloc_events,
         bytes: c.alloc_bytes,
@@ -1110,7 +1128,7 @@ fn sort_ring(r: SampleRing, max_frames: usize) -> SampleRing {
     let mut idx: Vec<&ring::RawSample> = r.iter().collect();
     idx.sort_by_key(|s| (s.ts_ns, s.tid));
     let mut out = SampleRing::new(idx.len(), max_frames);
-    for s in idx { out.push(s.ts_ns, s.tid, s.state, s.wait, r.frames(s)); }
+    for s in idx { out.push(s.ts_ns, s.tid, s.state, s.wait, r.frames(s)); out.annotate_last(s.gil, s.waker); }
     out
 }
 

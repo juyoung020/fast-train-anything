@@ -198,7 +198,8 @@
 - {id: compile-ocp-once-to-function, place: "none", note: "simulation/solver technique, not a policy-network concern (sim card places it)"}
 - {id: compiled-objective-reactant, place: "generator:single_graph", note: "Loss and gradient run inside the same captured step with all data device-resident."}
 - {id: custom-op-fake-for-compile, place: "none", note: "Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead"}
-- {id: device-lto-link, place: "generator:build_flags", note: "Generated build.rs compiles slot kernels with fta-core device headers in one TU (or -rdc + -dlto when split) so part functions inline."}
+# E2: build_flags unified with obs release_build (same feature)
+- {id: device-lto-link, place: "generator:release_build", note: "Generated build.rs compiles slot kernels with fta-core device headers in one TU (or -rdc + -dlto when split) so part functions inline."}
 - {id: fixed-shape-projection, place: "none", note: "simulation/solver technique, not a policy-network concern (sim card places it)"}
 - {id: gpu-pipeline-binary-cache, place: "none", note: "Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead"}
 - {id: jit-dummy-warmup, place: "part:runner", note: "Runner performs capture and warmup replays before the measured region (--fta-final)."}
@@ -296,7 +297,8 @@
 - {id: schur-complement-parallel-solve, place: "none", note: "simulation/solver technique, not a policy-network concern (sim card places it)"}
 - {id: time-parallel-condensing, place: "none", note: "simulation/solver technique, not a policy-network concern (sim card places it)"}
 - {id: fp32-default, place: "none", note: "numerics are fixed by the global constraint (bf16 compute, fp32 accum, fp32 sim state)"}
-- {id: fma-control, place: "generator:build_flags", note: "Parity-test builds of fta-core parts may compile with -fmad=false for bit-level CPU comparison; the training build keeps FMA."}
+# E2: build_flags unified with obs release_build (same feature)
+- {id: fma-control, place: "generator:release_build", note: "Parity-test builds of fta-core parts may compile with -fmad=false for bit-level CPU comparison; the training build keeps FMA."}
 - {id: mixed-precision-refinement, place: "none", note: "simulation/solver technique, not a policy-network concern (sim card places it)"}
 - {id: relative-coordinates, place: "none", note: "simulation/solver technique, not a policy-network concern (sim card places it)"}
 - {id: amp-dtype-per-device, place: "generator:soa_buffers", note: "Each buffer's dtype is decided once in the contract and emitted into the generated types; no per-call casting decisions."}
@@ -401,7 +403,8 @@
 - {id: nvrtc-runtime-cache, place: "none", note: "Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead"}
 - {id: model-codegen-compiled-solver, place: "none", note: "simulation/solver technique, not a policy-network concern (sim card places it)"}
 - {id: template-dsl-backends, place: "none", note: "verification uses independent Rust *_cpu references on purpose, not a shared source"}
-- {id: build-mode-optimization-flags, place: "generator:build_flags", note: "Generated build.rs/Cargo profile force release + -O3, the arch list sm_80;89;90;120 and -lineinfo; debug guard only in debug builds."}
+# E2: build_flags unified with obs release_build (same feature)
+- {id: build-mode-optimization-flags, place: "generator:release_build", note: "Generated build.rs/Cargo profile force release + -O3, the arch list sm_80;89;90;120 and -lineinfo; debug guard only in debug builds."}
 - {id: cse-symbolic-codegen, place: "none", note: "simulation/solver technique, not a policy-network concern (sim card places it)"}
 - {id: runtime-jit-asm-kernel, place: "part:fused_mlp", note: "Small layers are shape-specialized template kernels (AOT), the same effect as runtime JIT specialization."}
 - {id: algorithm-schedule-separation, place: "none", note: "CPU-side technique; the v1 policy runs as CUDA kernels on the GPU"}
@@ -410,7 +413,8 @@
 - {id: ad-tape-codegen-compiled-lib, place: "none", note: "simulation/solver technique, not a policy-network concern (sim card places it)"}
 - {id: cuda-device-rust-nvptx-link, place: "none", note: "reference-only build path"}
 - {id: fusion-superoptimizer-search, place: "none", note: "Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead"}
-- {id: generator-safety-checks, place: "none", note: "correctness tooling; tfa verify reruns on change"}
+# E2: none -> harness:tfa_verify (verify card places it in that tool; tool-hosted techniques are technique-wide)
+- {id: generator-safety-checks, place: "harness:tfa_verify", note: "correctness tooling; tfa verify reruns on change"}
 - {id: native-c-abi-kernels-numpy-reference, place: "none", note: "Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead"}
 - {id: symbolic-prior-model-casadi, place: "none", note: "simulation/solver technique, not a policy-network concern (sim card places it)"}
 - {id: autotune-runtime-feedback, place: "none", note: "v1 measures only first/last; kernel configs come from fixed formulas/tables, no search loops"}
@@ -507,7 +511,8 @@
 - {id: serpentine-mma-order, place: "part:fused_mlp", note: "On the MMA path the fragment outer-product loop runs in serpentine order for operand reuse."}
 - {id: batched-rows-per-block-spmv, place: "slot:mlp"}
 - {id: block-size-specialized-kernels, place: "part:fused_mlp", note: "Size-specialized instantiations keep small per-env matrices register-resident."}
-- {id: compile-time-intensity-sweep, place: "none", note: "benchmarking aid; parts' microbench reports % of device peak"}
+# E2: none -> harness:tfa_baseline (verify card places it in that tool; tool-hosted techniques are technique-wide)
+- {id: compile-time-intensity-sweep, place: "harness:tfa_baseline", note: "benchmarking aid; parts' microbench reports % of device peak"}
 - {id: deferred-register-shuffle, place: "part:tile", note: "tile_load issues all loads before any convert/shuffle (two-phase) to hide latency."}
 - {id: inline-asm-register-pin, place: "none", note: "CPU-side technique; the v1 policy runs as CUDA kernels on the GPU"}
 - {id: lane-distributed-triangular-solve, place: "none", note: "simulation/solver technique, not a policy-network concern (sim card places it)"}

@@ -29,7 +29,7 @@ pub struct AuditItem {
     pub finding: String,
     /// fraction of step time (items exist only for severity >= --min-severity)
     pub severity: f64,
-    /// repair menu: technique ids = fta-prof mapping ∩ placement `slot:<kind>` / `repair:<rule>`
+    /// repair menu: technique ids = (fta-prof mapping ∪ placement `repair:<rule>`), minus ids no card applies in v1 and slot techniques of other kinds (E3)
     pub techniques: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sol: Option<SolCell>,

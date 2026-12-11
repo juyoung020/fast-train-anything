@@ -73,8 +73,10 @@ pub fn steady(steps_ns: &[u64], c: &SteadyCfg) -> Stop {
 pub fn change_points(x: &[u64]) -> Vec<usize> {
     let n = x.len();
     if n < 8 { return vec![]; }
-    let y: Vec<f64> = x.iter().map(|&v| (v.max(1) as f64).ln()).collect();
-    let mut d: Vec<f64> = y.windows(2).map(|w| (w[1] - w[0]).abs()).collect();
+    let raw: Vec<f64> = x.iter().map(|&v| (v.max(1) as f64).ln()).collect();
+    // rolling median of 5: isolated outliers (GC pause, page fault) are not level shifts
+    let y: Vec<f64> = (0..n).map(|i| { let (a, b) = (i.saturating_sub(2), (i + 3).min(n)); let mut w = raw[a..b].to_vec(); w.sort_by(|p, q| p.partial_cmp(q).unwrap()); w[w.len() / 2] }).collect();
+    let mut d: Vec<f64> = raw.windows(2).map(|w| (w[1] - w[0]).abs()).collect();
     d.sort_by(|a, b| a.partial_cmp(b).unwrap());
     let sigma = (d[d.len() / 2] * 1.4826 / std::f64::consts::SQRT_2).max(1e-4);
     let pen = 2.0 * sigma * sigma * (n as f64).ln() * 2.0;
@@ -85,10 +87,10 @@ pub fn change_points(x: &[u64]) -> Vec<usize> {
     let mut out = vec![];
     let mut todo = vec![(0usize, n)];
     while let Some((a, b)) = todo.pop() {
-        if b - a < 6 { continue; }
+        if b - a < 10 { continue; }
         let whole = sse(a, b);
         let mut best = (0.0, 0);
-        for k in a + 3..=b - 3 { let g = whole - sse(a, k) - sse(k, b); if g > best.0 { best = (g, k); } }
+        for k in a + 5..=b - 5 { let g = whole - sse(a, k) - sse(k, b); if g > best.0 { best = (g, k); } }
         if best.0 > pen { out.push(best.1); todo.push((a, best.1)); todo.push((best.1, b)); }
     }
     out.sort_unstable();
@@ -169,6 +171,7 @@ mod tests {
         let c = SteadyCfg::default();
         let mut v: Vec<u64> = vec![50_000_000, 30_000_000, 20_000_000, 12_000_000, 11_000_000]; // warm-up
         for i in 0..19 { v.push(10_000_000 + (i % 3) * 50_000); }
+        eprintln!("cps {:?}", change_points(&v));
         assert_eq!(steady(&v, &c), Stop::Continue, "needs 20 steady steps");
         v.push(10_000_000);
         assert!(matches!(steady(&v, &c), Stop::Steady { steps: 25, .. }));
@@ -233,7 +236,7 @@ mod tests {
         let mut u: Vec<u64> = vec![40_000_000, 30_000_000, 22_000_000, 16_000_000, 13_000_000, 11_000_000];
         u.extend((0..50).map(|i| 10_000_000 + (i % 2) * 20_000));
         let cp = change_points(&u);
-        assert!(!cp.is_empty() && *cp.last().unwrap() <= 6, "{cp:?}");
+        assert!(!cp.is_empty() && *cp.last().unwrap() <= 10, "{cp:?}"); // plateau starts by step 6; median filter delays by <= 4
     }
     #[test]
     fn budget_expires() {

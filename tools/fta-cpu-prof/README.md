@@ -26,6 +26,20 @@ is switched out. Virtualisation-based security often hides the PMU; the report t
 `pmu.reason`. The sampling interval is a global kernel setting: it is set for the run and
 restored afterwards.
 
+## GIL, off-CPU, run queue, allocations, PMU
+
+| report field | what | backends |
+|---|---|---|
+| `gil` | who holds the CPython GIL at each sample of a Python thread: `held`, `held_running`, `held_waiting` (blocked off-CPU while holding it, e.g. a native call that does not release it), `holder_share` per thread | both Windows backends; 3.10–3.12 from the static tables (`_PyRuntime.ceval.gil` / `interp->ceval.gil`), 3.13+ from `_Py_DebugOffsets`; read once per tick (`locked` word + `last_holder`) |
+| `offcpu.wakers` | `[wait:reason];waiter frames <- waker frames` → waiting samples. The waker is the thread whose ReadyThread event ended the wait (its stack walk); timed waits show `[kernel: timer/DPC/I-O completion]`, other processes `[other process N]` | ETW |
+| `offcpu.runq_*` | run-queue latency, ready (woken or preempted) → next switch-in: log2 histogram in µs, mean, p50, p99, max | ETW |
+| `alloc` | VirtualAlloc events of the target sampled at exponential byte intervals (mean 256 KiB, unbiased: each crossing counts the mean); stacks with Python frames, `folded` = stack → estimated bytes. Page-granular: large buffers, heap segments, Python arenas; small mallocs served from existing heap segments are not seen | ETW |
+| `pmu` | cycles, instructions, cache misses, branch mispredictions where the CPU's profile sources offer them; `derived` (cpi, branch-mpki, cache-mpki); `topdown` / `topdown_reason`; `intel_pt` (CPUID status) | ETW (Windows), perf (Linux) |
+
+Top-down (TMA) needs slot events that neither the ETW profile sources of this machine nor the
+Linux path here collect; `topdown_reason` names what is offered. Intel PT snapshots are not
+implemented; `pmu.intel_pt` reports whether the CPU has PT at all.
+
 ## Python frames
 
 | CPython | how the runtime is found | layout |
@@ -72,7 +86,8 @@ Stop handle semantics:
 
 `CpuReport::findings()` emits `cpu-oversubscription`, `lock-contention` (locks and the GIL),
 `host-sync-in-loop` (blocked in CUDA synchronize APIs), `data-loader-stall` (I/O waits),
-`python-overhead` and `page-faults`. `techniques` are real ids of `ontology/techniques/*.md`,
+`python-overhead`, `page-faults`, `gil-held-while-blocked` and `run-queue-latency` (ETW, p99 > 5 ms).
+The lock-contention evidence names the top waiter <- waker pair when wakers are known. `techniques` are real ids of `ontology/techniques/*.md`,
 ordered as `tfa query --bottleneck <b>` ranks them; `tests/ontology_ids.rs` fails if an id
 disappears from the ontology. Confidence is higher for ETW (exact kernel transitions) than for
 the sampled user-mode states.

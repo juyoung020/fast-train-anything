@@ -291,6 +291,7 @@ fn etw_python_frames() {
     }
 }
 
+#[cfg(windows)]
 fn gil_run(py: &str, block: bool, backend: fta_cpu_prof::BackendPref) -> CpuReport {
     let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/py_gil.py");
     let mut cmd = vec![py.to_string(), script.into(), "1.5".into()];
@@ -299,19 +300,22 @@ fn gil_run(py: &str, block: bool, backend: fta_cpu_prof::BackendPref) -> CpuRepo
     fta_cpu_prof::profile(&cfg).unwrap().0
 }
 
+#[cfg(windows)]
 fn share(r: &CpuReport, name: &str) -> f64 {
     r.gil.holder_share.iter().find(|(k, _)| k.contains(name)).map(|x| *x.1).unwrap_or(0.0)
 }
 
+#[cfg(windows)]
 fn check_gil(tag: &str, r: &CpuReport, nb: &CpuReport) -> Result<(), String> {
     eprintln!("{tag}: gil {:?}\n{tag} noblock: gil {:?}", r.gil, nb.gil);
     if !r.gil.available { return Err(format!("{tag}: GIL not read: {}", r.gil.reason)); }
-    let blocked = r.gil.held_waiting as f64 / r.gil.observed.max(1) as f64;
-    if blocked < 0.1 { return Err(format!("{tag}: held while blocked {:.3}", blocked)); }
+    // the blocker holds the GIL ~20 of every ~25 ms it owns it, sleeping
+    let blocked = r.gil.held_waiting as f64 / r.gil.held.max(1) as f64;
+    if blocked < 0.25 { return Err(format!("{tag}: held while blocked {:.3}", blocked)); }
     if share(r, "py-gil-blocker") < 0.25 { return Err(format!("{tag}: blocker share {:.2}", share(r, "py-gil-blocker"))); }
     if share(r, "py-sleeper") > 0.1 { return Err(format!("{tag}: sleeper share {:.2}", share(r, "py-sleeper"))); }
     if share(nb, "py-spin") < 0.5 { return Err(format!("{tag}: spinner share without blocker {:.2}", share(nb, "py-spin"))); }
-    if nb.gil.held_waiting as f64 > 0.05 * nb.gil.observed as f64 { return Err(format!("{tag}: noblock held-waiting {}/{}", nb.gil.held_waiting, nb.gil.observed)); }
+    if nb.gil.held_waiting as f64 > 0.05 * nb.gil.held as f64 { return Err(format!("{tag}: noblock held-waiting {}/{}", nb.gil.held_waiting, nb.gil.observed)); }
     if !r.findings().iter().any(|f| f.id == "gil-held-while-blocked") { return Err(format!("{tag}: no gil-held-while-blocked finding")); }
     if nb.findings().iter().any(|f| f.id == "gil-held-while-blocked") { return Err(format!("{tag}: false gil finding")); }
     Ok(())
@@ -375,7 +379,7 @@ fn etw_allocation_sampling() {
     let Some(r) = etw(&["alloc", "1.5"]) else { return };
     let a = &r.alloc;
     let est: u64 = a.folded.iter().map(|x| x.1).sum();
-    eprintln!("alloc events {} bytes {} sampled {} est {} top {:?}", a.events, a.bytes, a.sampled, est, &a.folded[..a.folded.len().min(3)]);
+    eprintln!("alloc events {} bytes {} sampled {} est {} top {:?}", a.events, a.bytes, a.sampled, est, a.folded.iter().take(5).map(|(k, v)| (k.rsplit(';').take(4).collect::<Vec<_>>(), *v)).collect::<Vec<_>>());
     assert!(a.available && a.events > 100, "{a:?}");
     let in_fn: u64 = a.folded.iter().filter(|x| x.0.contains("alloc_big_buffers")).map(|x| x.1).sum();
     assert!(in_fn as f64 > 0.9 * est as f64, "alloc_big_buffers {in_fn}/{est}");

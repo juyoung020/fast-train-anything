@@ -10,6 +10,7 @@ crate-type = ["rlib", "cdylib"]
 [dependencies]
 fta-prof-model = { path = "../fta-prof-model" }
 cupti-sys = { path = "../cupti-sys" }
+fta-instr = { path = "../fta-instr" }
 serde = { version = "1", features = ["derive"] }
 
 [dev-dependencies]

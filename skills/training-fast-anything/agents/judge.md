@@ -1,0 +1,13 @@
+# Judge brief
+
+## Goal
+Decide, from measurements and the harness alone, whether the build is done and what the next repair cycle is. Correctness is the only gate; speed is judged against the lower bounds from `tfa sol` (design and ideal), not against a multiplier.
+
+## Context
+- Merged native repo, `native/contract.yaml`, `.tfa/sol.json`, `.tfa/baseline/speed.json`.
+- End measurement (once; again only after a repair): `cargo build --release` in `native/`, then `fta-prof run --contract native/contract.yaml --mode deep --top-k 3 -- native/run --fta-final`.
+- `tfa verify` writes `native/status.json`; `tfa card audit` turns the end profile into repair items (kernel, finding, technique menu, SOL); `tfa native lint`; `tfa bisect` isolates a verify failure to flags or modules.
+- Repairs: one fresh agent per item with `agents/repair.md`; keep the fastest build that passes.
+
+## Done
+`native/status.json` all pass, no audit item left that a repair can act on, lint clean, and `tfa report --native` written (start speed, end speed, lower bounds, verify).

@@ -6,6 +6,8 @@
 //! - `generator:<f>` — the skeleton generator builds it in (feature `<f>`)
 //! - `slot:<kind>` — on the menu at the top of every kernel slot of that kind
 //! - `repair:<rule>` — on the repair menu when the end measurement reports fta-prof rule `<rule>`
+//! - `harness:<tool>` — applied by our own tooling (fta-prof, tfa verify/baseline/bisect/report/lint/audit),
+//!   not by native code; technique-wide (one tool for every card that places it)
 //! - `v2` — LLM-domain (out of v1)  · `none` — no training-speed effect (note says why)
 //!
 //! File format: a YAML list `[{id, place, note?}, ...]`.
@@ -19,6 +21,7 @@ pub enum Place {
     Generator(String),
     Slot(String),
     Repair(String),
+    Harness(String),
     V2,
     None,
 }
@@ -32,7 +35,7 @@ impl std::str::FromStr for Place {
             "none" => return Ok(Place::None),
             _ => {}
         }
-        let (k, v) = s.split_once(':').ok_or(format!("place `{s}`: expected part:<p> | generator:<f> | slot:<kind> | repair:<rule> | v2 | none"))?;
+        let (k, v) = s.split_once(':').ok_or(format!("place `{s}`: expected part:<p> | generator:<f> | slot:<kind> | repair:<rule> | harness:<tool> | v2 | none"))?;
         let v = v.trim();
         if v.is_empty() {
             return Err(format!("place `{s}`: empty name"));
@@ -42,6 +45,7 @@ impl std::str::FromStr for Place {
             "generator" => Place::Generator(v.into()),
             "slot" => Place::Slot(v.into()),
             "repair" => Place::Repair(v.into()),
+            "harness" => Place::Harness(v.into()),
             _ => return Err(format!("place `{s}`: unknown kind `{k}`")),
         })
     }
@@ -54,6 +58,7 @@ impl std::fmt::Display for Place {
             Place::Generator(p) => write!(f, "generator:{p}"),
             Place::Slot(p) => write!(f, "slot:{p}"),
             Place::Repair(p) => write!(f, "repair:{p}"),
+            Place::Harness(p) => write!(f, "harness:{p}"),
             Place::V2 => write!(f, "v2"),
             Place::None => write!(f, "none"),
         }
@@ -113,6 +118,9 @@ pub struct Vocab {
     pub generator: Vec<Word>,
     /// kernel slot kinds (contract `kernels[].slot`)
     pub slot_kinds: Vec<Word>,
+    /// our tools that apply `harness:<tool>` techniques
+    #[serde(default)]
+    pub harness: Vec<Word>,
 }
 
 impl Vocab {
@@ -129,6 +137,9 @@ impl Vocab {
     pub fn has_slot(&self, n: &str) -> bool {
         self.slot_kinds.iter().any(|w| w.name == n)
     }
+    pub fn has_harness(&self, n: &str) -> bool {
+        self.harness.iter().any(|w| w.name == n)
+    }
 }
 
 #[cfg(test)]
@@ -136,7 +147,7 @@ mod tests {
     use super::*;
     #[test]
     fn place_strings() {
-        for s in ["part:philox", "generator:single_graph", "slot:integrator", "repair:host-sync-in-loop", "v2", "none"] {
+        for s in ["part:philox", "generator:single_graph", "slot:integrator", "repair:host-sync-in-loop", "harness:fta_prof", "v2", "none"] {
             assert_eq!(s.parse::<Place>().unwrap().to_string(), s);
         }
         assert!("bogus".parse::<Place>().is_err());

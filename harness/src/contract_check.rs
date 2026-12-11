@@ -1,8 +1,514 @@
-//! `tfa contract check` — Task D1 (fills this file). Interface: skills/training-fast-anything/interfaces.md.
-use crate::native_cli::{not_built, ContractCheckArgs, Env};
+//! `tfa contract check` — Task D1. Interface: skills/training-fast-anything/interfaces.md.
+//!
+//! Checks the planner's `native/contract.yaml` before anything is generated from it:
+//! - `dims`: every dim and buffer shape evaluates to a positive integer
+//! - `owner`: one declaration per buffer; only kernels of the owner module write it; every reading
+//!   module is the owner or listed in `readers` (both sides declare the boundary)
+//! - `read-before-write`: in `order`, a non-persistent buffer is written before it is read
+//! - `event`: a read whose last writer runs on another stream waits on an event recorded at/after it
+//! - `technique`: flag technique ids exist in the ontology (`index.json` ∪ `TECHNIQUES.md`)
+//! - `module-files`: `owns_files` globs of two modules never overlap
+//! - `slot` / `part`: kernel slot kinds and parts are vocabulary words (`ontology/cards/vocab.yaml`)
+//! - `problem-size`: dims equal `spec.yaml` `problem_size` (verification at the real size, R5-1)
+//! - references: kernels, buffers, modules, rng sites, truth functions and L1 cases resolve.
+//!
+//! Output (R8): ≤ 10 lines; each failure names the kernels and the buffer involved plus a fix.
+use crate::contract_types::{Contract, Dim, Lifetime, Step};
+use crate::native_cli::{paths, ContractCheckArgs, Env};
+use crate::placement_types::Vocab;
+use crate::spec_types::Spec;
 use crate::unit::Outcome;
 use crate::util::Res;
+use serde::Serialize;
+use serde_json::json;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::Path;
 
-pub fn run(_env: &Env, _a: &ContractCheckArgs) -> Res<Outcome> {
-    not_built("contract check")
+/// One finding. `rule` is stable (tests and agents key on it).
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct Problem {
+    pub rule: String,
+    pub msg: String,
+    pub fix: String,
+}
+
+fn p(rule: &str, msg: String, fix: impl Into<String>) -> Problem {
+    Problem { rule: rule.into(), msg, fix: fix.into() }
+}
+
+/// Technique ids known to the ontology: keys of `index.json` `techniques` ∪ ids of `TECHNIQUES.md`.
+pub fn technique_ids(index: &Path, techniques_md: Option<&Path>) -> Res<BTreeSet<String>> {
+    let t = std::fs::read_to_string(index).map_err(|e| format!("{}: {e}", index.display()))?;
+    let v: serde_json::Value = serde_json::from_str(&t).map_err(|e| format!("{}: {e}", index.display()))?;
+    let mut ids: BTreeSet<String> = v["techniques"].as_object().map(|o| o.keys().cloned().collect()).unwrap_or_default();
+    if let Some(md) = techniques_md.and_then(|p| std::fs::read_to_string(p).ok()) {
+        for l in md.lines() {
+            if let Some(id) = l.strip_prefix("| ").and_then(|l| l.split(" |").next()).map(str::trim) {
+                if !id.is_empty() && id != "id" && id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') {
+                    ids.insert(id.to_string());
+                }
+            }
+        }
+    }
+    Ok(ids)
+}
+
+/// Flatten `order` into launch sequence (each repeat body once), kernel names only.
+pub fn flat_order(order: &[Step]) -> Vec<String> {
+    fn go(s: &[Step], out: &mut Vec<String>) {
+        for x in s {
+            match x {
+                Step::Kernel(k) => out.push(k.clone()),
+                Step::Repeat(r) => go(&r.body, out),
+            }
+        }
+    }
+    let mut v = vec![];
+    go(order, &mut v);
+    v
+}
+
+/// All checks. `spec = None` reports the missing spec as a `problem-size` failure.
+pub fn check(c: &Contract, spec: Option<&Spec>, vocab: &Vocab, techniques: &BTreeSet<String>) -> Vec<Problem> {
+    let mut out = vec![];
+    let modules: BTreeSet<&str> = c.modules.keys().map(String::as_str).collect();
+    let module_ok = |m: &str| modules.contains(m);
+
+    // ---- dims and shapes
+    for (k, d) in &c.dims {
+        match c.eval(d) {
+            Ok(v) if v >= 1.0 && v.fract() == 0.0 => {}
+            Ok(v) => out.push(p("dims", format!("dim {k} = {v}: not a positive integer"), "make the expression divide exactly")),
+            Err(e) => out.push(p("dims", format!("dim {k}: {e}"), "define every dim used in the expression")),
+        }
+    }
+    let mut seen = BTreeSet::new();
+    for b in &c.buffers {
+        if !seen.insert(b.name.as_str()) {
+            out.push(p("owner", format!("buffer={} declared twice", b.name), "one declaration per buffer, one owner_module"));
+        }
+        if !module_ok(&b.owner_module) {
+            out.push(p("module", format!("buffer={} owner_module={} not in modules", b.name, b.owner_module), "declare the module under modules:"));
+        }
+        for r in &b.readers {
+            if !module_ok(r) {
+                out.push(p("module", format!("buffer={} reader {r} not in modules", b.name), "declare the module under modules:"));
+            }
+        }
+        for s in &b.shape {
+            match c.eval(s) {
+                Ok(v) if v >= 1.0 && v.fract() == 0.0 => {}
+                Ok(v) => out.push(p("dims", format!("buffer={} shape entry {} = {v}", b.name, show(s)), "shape entries must be positive integers")),
+                Err(e) => out.push(p("dims", format!("buffer={}: {e}", b.name), "define every dim used in the shape")),
+            }
+        }
+    }
+
+    // ---- kernels: slot, parts, module, buffers, rng
+    let mut kseen = BTreeSet::new();
+    for k in &c.kernels {
+        if !kseen.insert(k.name.as_str()) {
+            out.push(p("kernel", format!("kernel={} declared twice", k.name), "kernel names are unique"));
+        }
+        if !vocab.has_slot(&k.slot) {
+            let kinds: Vec<&str> = vocab.slot_kinds.iter().map(|w| w.name.as_str()).collect();
+            out.push(p("slot", format!("kernel={} slot={} is not a slot kind", k.name, k.slot), format!("use one of {}", kinds.join(" "))));
+        }
+        for part in &k.parts {
+            if !vocab.has_part(part) {
+                out.push(p("part", format!("kernel={} part={part} is not an fta-core part", k.name), "use a vocab.yaml parts name"));
+            }
+        }
+        if !module_ok(&k.module) {
+            out.push(p("module", format!("kernel={} module={} not in modules", k.name, k.module), "declare the module under modules:"));
+        }
+        for b in k.reads.iter().chain(&k.writes) {
+            if c.buffer(b).is_none() {
+                out.push(p("buffer", format!("kernel={} buffer={b} not declared", k.name), "add it to buffers:"));
+            }
+        }
+        if let Some(s) = spec {
+            for site in &k.rng {
+                if s.rng_site(site).is_none() {
+                    out.push(p("rng", format!("kernel={} rng site {site} not in spec.yaml rng_sites", k.name), "use the recorded site name <calling fn>.<method>"));
+                }
+            }
+        }
+    }
+
+    // ---- ownership: writers are the owner module, readers declared
+    for k in &c.kernels {
+        for b in &k.writes {
+            if let Some(buf) = c.buffer(b) {
+                if buf.owner_module != k.module {
+                    let other: Vec<&str> = c.kernels.iter().filter(|o| o.module == buf.owner_module && o.writes.contains(b)).map(|o| o.name.as_str()).collect();
+                    let with = if other.is_empty() { String::new() } else { format!(" (owner writers: {})", other.join(",")) };
+                    out.push(p(
+                        "owner",
+                        format!("buffer={b} written by kernel={} (module {}) but owned by {}{with}", k.name, k.module, buf.owner_module),
+                        "one writer module per buffer: move the kernel, or split the buffer",
+                    ));
+                }
+            }
+        }
+        for b in &k.reads {
+            if let Some(buf) = c.buffer(b) {
+                if buf.owner_module != k.module && !buf.readers.contains(&k.module) {
+                    out.push(p(
+                        "reader",
+                        format!("buffer={b} read by kernel={} (module {}) but {} is not in its readers", k.name, k.module, k.module),
+                        format!("add {} to buffers.{b}.readers", k.module),
+                    ));
+                }
+            }
+        }
+    }
+
+    // ---- order: every kernel present, read before write, cross-stream events
+    let ord = flat_order(&c.order);
+    for n in &ord {
+        if c.kernel(n).is_none() {
+            out.push(p("order", format!("order names kernel={n}, which is not declared"), "declare it under kernels:"));
+        }
+    }
+    for k in &c.kernels {
+        if !ord.contains(&k.name) {
+            out.push(p("order", format!("kernel={} never runs (not in order)", k.name), "add it to order: or remove it"));
+        }
+    }
+    fn dims_in(order: &[Step], out: &mut Vec<Dim>) {
+        for s in order {
+            if let Step::Repeat(r) = s {
+                out.push(r.repeat.clone());
+                dims_in(&r.body, out);
+            }
+        }
+    }
+    let mut reps = vec![];
+    dims_in(&c.order, &mut reps);
+    for d in reps {
+        if let Err(e) = c.eval(&d) {
+            out.push(p("order", format!("repeat {}: {e}", show(&d)), "repeat counts are dims"));
+        }
+    }
+    for e in &c.events {
+        for n in [&e.after, &e.before] {
+            if c.kernel(n).is_none() {
+                out.push(p("event", format!("event names kernel={n}, which is not declared"), "events use kernel names"));
+            }
+        }
+    }
+    let pos_of = |name: &str, before: usize| -> Option<usize> { ord[..before].iter().rposition(|n| n == name) };
+    let mut last_writer: HashMap<&str, usize> = HashMap::new();
+    let mut reported_rbw = BTreeSet::new();
+    for (i, n) in ord.iter().enumerate() {
+        let Some(k) = c.kernel(n) else { continue };
+        for b in &k.reads {
+            let Some(buf) = c.buffer(b) else { continue };
+            match last_writer.get(b.as_str()) {
+                None => {
+                    if buf.lifetime != Lifetime::Persistent && !k.writes.contains(b) && reported_rbw.insert((k.name.clone(), b.clone())) {
+                        out.push(p(
+                            "read-before-write",
+                            format!("kernel={} reads buffer={b} ({}) before any kernel writes it in order", k.name, life(buf.lifetime)),
+                            "write it earlier in order, or make it persistent",
+                        ));
+                    }
+                }
+                Some(&wi) => {
+                    let w = c.kernel(&ord[wi]).unwrap();
+                    if w.stream != k.stream {
+                        let ok = c.events.iter().any(|e| {
+                            e.before == k.name
+                                && c.kernel(&e.after).map(|ek| ek.stream == w.stream).unwrap_or(false)
+                                && pos_of(&e.after, i).map(|ep| ep >= wi).unwrap_or(false)
+                        });
+                        if !ok {
+                            out.push(p(
+                                "event",
+                                format!("kernel={} (stream {}) reads buffer={b} written by kernel={} (stream {}) with no event", k.name, k.stream, w.name, w.stream),
+                                format!("add events: {{after: {}, before: {}}}", w.name, k.name),
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        for b in &k.writes {
+            last_writer.insert(b.as_str(), i);
+        }
+    }
+    for b in &c.buffers {
+        if !c.kernels.iter().any(|k| k.writes.contains(&b.name)) && b.lifetime != Lifetime::Persistent {
+            out.push(p("read-before-write", format!("buffer={} ({}) is never written", b.name, life(b.lifetime)), "write it, or make it persistent (loaded at start)"));
+        }
+    }
+
+    // ---- flags
+    for f in &c.flags {
+        if !module_ok(&f.module) {
+            out.push(p("module", format!("flag={} module={} not in modules", f.name, f.module), "declare the module under modules:"));
+        }
+        if f.technique_ids.is_empty() {
+            out.push(p("technique", format!("flag={} lists no technique id", f.name), "name the ontology technique it implements"));
+        }
+        for id in &f.technique_ids {
+            if !techniques.contains(id) {
+                out.push(p("technique", format!("flag={} technique={id} is not in the ontology", f.name), "use an id from ontology/index.json (tfa query)"));
+            }
+        }
+    }
+    let mut fseen = BTreeSet::new();
+    for f in &c.flags {
+        if !fseen.insert(&f.name) {
+            out.push(p("flag", format!("flag={} declared twice", f.name), "flag names are unique"));
+        }
+    }
+
+    // ---- modules: slots consistent, owned files disjoint
+    for (m, d) in &c.modules {
+        for s in &d.slots {
+            match c.kernel(s) {
+                None => out.push(p("module", format!("modules.{m}.slots names kernel={s}, which is not declared"), "slots are kernel names")),
+                Some(k) if &k.module != m => out.push(p("module", format!("modules.{m}.slots names kernel={s} of module {}", k.module), "a slot belongs to its kernel's module")),
+                _ => {}
+            }
+        }
+        if !d.slots.is_empty() {
+            for k in c.kernels.iter().filter(|k| &k.module == m) {
+                if !d.slots.contains(&k.name) {
+                    out.push(p("module", format!("kernel={} missing from modules.{m}.slots", k.name), "list every kernel of the module (or leave slots empty)"));
+                }
+            }
+        }
+    }
+    let mods: Vec<(&String, &crate::contract_types::ModuleDecl)> = c.modules.iter().collect();
+    for i in 0..mods.len() {
+        for j in i + 1..mods.len() {
+            for a in &mods[i].1.owns_files {
+                for b in &mods[j].1.owns_files {
+                    if globs_overlap(a, b) {
+                        out.push(p(
+                            "module-files",
+                            format!("modules {} ({a}) and {} ({b}) own overlapping files", mods[i].0, mods[j].0),
+                            "give every module its own directory",
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- L1 cases
+    let mut cseen = BTreeSet::new();
+    for case in &c.l1_cases {
+        if !cseen.insert(&case.name) {
+            out.push(p("l1", format!("case={} declared twice", case.name), "case names are unique"));
+        }
+        if !module_ok(&case.module) {
+            out.push(p("module", format!("case={} module={} not in modules", case.name, case.module), "declare the module under modules:"));
+        }
+        if case.run.is_empty() || case.expect.is_empty() {
+            out.push(p("l1", format!("case={} runs nothing or expects nothing", case.name), "every case runs kernels and compares outputs"));
+        }
+        for k in &case.run {
+            if c.kernel(k).is_none() {
+                out.push(p("l1", format!("case={} runs kernel={k}, which is not declared", case.name), "run lists kernel names"));
+            }
+        }
+        for (key, truth) in case.inputs.iter().chain(&case.expect) {
+            let b = key.split('[').next().unwrap_or(key);
+            if c.buffer(b).is_none() {
+                out.push(p("l1", format!("case={} key {key}: buffer={b} not declared", case.name), "keys are <buffer> or <buffer>[i]"));
+            }
+            if let Some(s) = spec {
+                let f = truth.split('/').next().unwrap_or("");
+                if s.step_fn(f).is_none() || !(truth.contains("/in/") || truth.contains("/out/")) || !truth.contains('@') {
+                    out.push(p("l1", format!("case={} {key}: truth {truth} not a recorded tensor of spec.yaml", case.name), "use <fn>/in/<arg>@<call> or <fn>/out/<pos>@<call>"));
+                }
+            }
+        }
+    }
+    if let Some(s) = spec {
+        for b in &c.buffers {
+            if let Some(t) = &b.truth {
+                if s.step_fn(t.split('/').next().unwrap_or("")).is_none() {
+                    out.push(p("buffer", format!("buffer={} truth {t}: function not in spec.yaml step_fns", b.name), "truth is <fn>/in|out/<name>"));
+                }
+            }
+        }
+    }
+
+    // ---- problem size (R5-1): verification runs at the real size
+    match spec {
+        None => out.push(p("problem-size", "no spec.yaml: problem size not checked".into(), "run tfa baseline first (writes .tfa/baseline/spec.yaml)")),
+        Some(s) => {
+            for (k, v) in &s.problem_size {
+                match c.dims.get(k).map(|d| c.eval(d)) {
+                    None => out.push(p("problem-size", format!("dim {k} missing; spec problem_size {k} = {v}"), format!("add dims: {{{k}: {v}}}"))),
+                    Some(Ok(x)) if x == *v as f64 => {}
+                    Some(Ok(x)) => out.push(p("problem-size", format!("dim {k} = {x} but spec problem_size {k} = {v}"), format!("set dims.{k} to {v}: verification uses the real problem size"))),
+                    Some(Err(e)) => out.push(p("problem-size", format!("dim {k}: {e}"), "define it")),
+                }
+            }
+        }
+    }
+    out
+}
+
+fn life(l: Lifetime) -> &'static str {
+    match l {
+        Lifetime::Persistent => "persistent",
+        Lifetime::Iteration => "iteration",
+        Lifetime::Step => "step",
+    }
+}
+
+fn show(d: &Dim) -> String {
+    match d {
+        Dim::N(n) => n.to_string(),
+        Dim::E(s) => s.clone(),
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum G {
+    C(char),
+    One,
+    Star,
+    DStar,
+}
+
+fn gtok(s: &str) -> Vec<G> {
+    let cs: Vec<char> = s.trim_start_matches("./").chars().collect();
+    let mut v = vec![];
+    let mut i = 0;
+    while i < cs.len() {
+        match cs[i] {
+            '*' if cs.get(i + 1) == Some(&'*') => {
+                v.push(G::DStar);
+                i += 2;
+                // `**/` also matches nothing
+                if cs.get(i) == Some(&'/') {
+                    i += 1;
+                    v.push(G::C('\u{1}'));
+                }
+                continue;
+            }
+            '*' => v.push(G::Star),
+            '?' => v.push(G::One),
+            '\\' => v.push(G::C('/')),
+            c => v.push(G::C(c)),
+        }
+        i += 1;
+    }
+    v
+}
+
+/// True when some path matches both globs (`*`, `**`, `?`; `a/**` also matches `a/x/y`).
+pub fn globs_overlap(a: &str, b: &str) -> bool {
+    let (x, y) = (gtok(a), gtok(b));
+    let mut memo = HashMap::new();
+    inter(&x, &y, 0, 0, &mut memo)
+}
+
+fn inter(x: &[G], y: &[G], i: usize, j: usize, memo: &mut HashMap<(usize, usize), bool>) -> bool {
+    if let Some(&r) = memo.get(&(i, j)) {
+        return r;
+    }
+    memo.insert((i, j), false);
+    // \u{1} marks an optional `/` after `**`
+    let r = if i < x.len() && x[i] == G::C('\u{1}') {
+        inter(x, y, i + 1, j, memo) || (j < y.len() && matches!(y[j], G::C('/') | G::DStar) && inter(x, y, i + 1, j + 1, memo)) || (j < y.len() && y[j] == G::DStar && inter(x, y, i + 1, j, memo))
+    } else if j < y.len() && y[j] == G::C('\u{1}') {
+        inter(x, y, i, j + 1, memo) || (i < x.len() && matches!(x[i], G::C('/') | G::DStar) && inter(x, y, i + 1, j + 1, memo))
+    } else if i == x.len() && j == y.len() {
+        true
+    } else if i < x.len() && matches!(x[i], G::Star | G::DStar) {
+        let deep = x[i] == G::DStar;
+        inter(x, y, i + 1, j, memo)
+            || (j < y.len()
+                && match y[j] {
+                    G::C(c) => (deep || c != '/') && inter(x, y, i, j + 1, memo),
+                    G::One => inter(x, y, i, j + 1, memo),
+                    G::Star | G::DStar => inter(x, y, i, j + 1, memo) || inter(x, y, i + 1, j, memo),
+                })
+    } else if j < y.len() && matches!(y[j], G::Star | G::DStar) {
+        inter(y, x, j, i, &mut HashMap::new())
+    } else if i < x.len() && j < y.len() {
+        let ok = match (x[i], y[j]) {
+            (G::C(a), G::C(b)) => a == b,
+            (G::C(c), G::One) | (G::One, G::C(c)) => c != '/',
+            (G::One, G::One) => true,
+            _ => false,
+        };
+        ok && inter(x, y, i + 1, j + 1, memo)
+    } else {
+        false
+    };
+    memo.insert((i, j), r);
+    r
+}
+
+/// R8 rendering: ≤ 10 lines.
+pub fn render(problems: &[Problem], contract: &Path) -> String {
+    if problems.is_empty() {
+        return String::new();
+    }
+    let mut lines = vec![format!("FAIL contract {}  {} problem(s)", contract.display(), problems.len())];
+    for q in problems.iter().take(8) {
+        lines.push(format!("  {}: {}  -> {}", q.rule, q.msg, q.fix));
+    }
+    if problems.len() > 8 {
+        lines.push(format!("  ... {} more (--json for all)", problems.len() - 8));
+    }
+    lines.join("\n")
+}
+
+pub fn run(env: &Env, a: &ContractCheckArgs) -> Res<Outcome> {
+    let root = env.plugin_root()?;
+    let cpath = env.path(&a.contract);
+    let c = Contract::load(&cpath)?;
+    let vocab = Vocab::load(&root.join("ontology/cards/vocab.yaml"))?;
+    let index = a.index.clone().map(|p| env.path(p)).unwrap_or_else(|| root.join("ontology/index.json"));
+    let tech = technique_ids(&index, Some(&root.join("ontology/TECHNIQUES.md")))?;
+    let spath = env.path(paths::SPEC);
+    let spec = if spath.exists() { Some(Spec::load(&spath)?) } else { None };
+    let probs = check(&c, spec.as_ref(), &vocab, &tech);
+    let mut by_rule: BTreeMap<&str, usize> = BTreeMap::new();
+    for q in &probs {
+        *by_rule.entry(q.rule.as_str()).or_default() += 1;
+    }
+    let data = json!({"contract": cpath.display().to_string(), "problems": probs, "by_rule": by_rule,
+        "kernels": c.kernels.len(), "buffers": c.buffers.len(), "l1_cases": c.l1_cases.len()});
+    if probs.is_empty() {
+        let text = format!(
+            "PASS contract {}  {} kernels, {} buffers, {} flags, {} L1 cases, {} modules\nnext: tfa native new",
+            cpath.display(),
+            c.kernels.len(),
+            c.buffers.len(),
+            c.flags.len(),
+            c.l1_cases.len(),
+            c.modules.len()
+        );
+        Ok(Outcome::new("pass", data, text))
+    } else {
+        Ok(Outcome::new("fail", data, render(&probs, &cpath)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::globs_overlap as o;
+    #[test]
+    fn glob_overlap() {
+        assert!(o("sim/**", "sim/kernels/*.cu"));
+        assert!(o("sim/**", "sim/**"));
+        assert!(!o("sim/**", "simx/**"));
+        assert!(!o("sim/**", "obs/**"));
+        assert!(!o("sim/*.cu", "sim/*.rs"));
+        assert!(o("sim/*.cu", "sim/a.*"));
+        assert!(o("**/*.cu", "obs/x.cu"));
+        assert!(!o("sim/*", "sim/a/b"));
+    }
 }

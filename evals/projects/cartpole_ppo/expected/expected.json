@@ -1,0 +1,20 @@
+{
+ "entry": [
+  "python",
+  "train.py",
+  "--seed",
+  "0",
+  "--iters",
+  "1000"
+ ],
+ "curve": "curve_seed0.csv",
+ "x": "global_step",
+ "y": "episodic_return",
+ "final_mean_last10": {
+  "episodic_return": 472.9
+ },
+ "pass": {
+  "episodic_return_last10_min": 400.0
+ },
+ "note": "copy of harness/tests/fixtures/cartpole_ppo/reference.py; iterations with no finished episode log nan; deterministic per seed except the sps column"
+}

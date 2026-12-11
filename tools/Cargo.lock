@@ -160,6 +160,7 @@ name = "fta-gpu-trace"
 version = "0.1.0"
 dependencies = [
  "cupti-sys",
+ "fta-instr",
  "fta-prof-model",
  "serde",
  "serde_json",
@@ -190,6 +191,7 @@ dependencies = [
  "fta-gpu-metrics",
  "fta-gpu-static",
  "fta-gpu-trace",
+ "fta-instr",
  "fta-nvml",
  "fta-prof-model",
  "rayon",

@@ -30,6 +30,13 @@ pub struct Opts {
     pub steady_cfg: SteadyCfg,
     pub cpu_hz: u32,
     pub no_gpu: bool,
+    /// one line per finished step, written by the target (drives steady stop and steps/s)
+    pub steps_file: Option<PathBuf>,
+    /// recording phase: no measurement and no stop until this file exists (or `hold_budget_s`)
+    pub hold_until: Option<PathBuf>,
+    pub hold_budget_s: f64,
+    /// env steps per training step (summary `env_per_s`)
+    pub env_per_step: Option<u64>,
 }
 
 pub fn default_out() -> PathBuf {
@@ -85,11 +92,36 @@ fn spawn(cmd: &[String], env: &[(String, String)], log: &Path) -> Result<Child, 
     c.spawn().map_err(|e| format!("spawn {}: {e}", cmd[0]))
 }
 
-/// Wait for exit / steady state / budget; returns why we stopped.
-fn supervise(child: &mut Child, budget: &Budget, live: &mut Option<LiveGpu>, o: &Opts) -> Stop {
-    steady::supervise_loop(budget, o.steady, &o.steady_cfg, Duration::from_millis(50), || !matches!(child.try_wait(), Ok(Some(_))),
-        || live.as_mut().map(|l| { l.poll(); l.steps.steps() }))
+/// Optional recording phase (`--hold-until`), then wait for exit / steady state / budget; returns why we
+/// stopped. The measurement budget starts after the hold. Steps come from `--steps-file` when given, else
+/// from the live GPU trace; steps of the hold phase are not used.
+fn supervise(child: &mut Child, budget_s: f64, live: &mut Option<LiveGpu>, o: &Opts, info: &mut RunInfo) -> Stop {
+    let mut sf = o.steps_file.as_deref().map(crate::measure::StepsFile::new);
+    if let Some(h) = &o.hold_until {
+        let (secs, alive, note) = crate::measure::hold(h, o.hold_budget_s, || !matches!(child.try_wait(), Ok(Some(_))), || { if let Some(l) = live.as_mut() { l.poll(); } });
+        info.hold_s = (secs * 100.0).round() / 100.0;
+        info.notes.extend(note);
+        if !alive { return Stop::Exited; }
+    }
+    if let Some(f) = sf.as_mut() { f.begin_measure(); }
+    let skip = live.as_mut().map(|l| { l.poll(); l.steps.steps().len() }).unwrap_or(0);
+    let budget = Budget::new(budget_s);
+    let st = steady::supervise_loop(&budget, o.steady, &o.steady_cfg, Duration::from_millis(50), || !matches!(child.try_wait(), Ok(Some(_))),
+        || match sf.as_mut() {
+            Some(f) => { f.poll(); Some(f.steps_ns()) }
+            None => live.as_mut().map(|l| { l.poll(); l.steps.steps().get(skip..).map(<[u64]>::to_vec).unwrap_or_default() }),
+        });
+    if let Some(f) = sf.as_mut() {
+        f.poll();
+        let v = f.steps_ns();
+        info.measured_steps = v.len();
+        let m = crate::measure::median_ns(&v, o.steady_cfg.warmup);
+        if m > 0 { info.steps_per_s = 1e9 / m as f64; info.steps_source = "steps-file".into(); }
+        else { info.notes.push(format!("steps file {}: no measured steps", f_path(o))); }
+    }
+    st
 }
+fn f_path(o: &Opts) -> String { o.steps_file.as_ref().map(|p| p.display().to_string()).unwrap_or_default() }
 
 /// Ask the injection to flush (control file), wait until the trace file stops growing, then kill.
 fn stop_child(child: &mut Child, ctl: Option<&Path>, trace: &Path, grace: Duration) -> Option<i32> {
@@ -107,9 +139,6 @@ fn stop_child(child: &mut Child, ctl: Option<&Path>, trace: &Path, grace: Durati
     child.wait().ok().and_then(|s| s.code())
 }
 
-fn cpu_thread(pid: u32, hz: u32, secs: f64) -> std::thread::JoinHandle<Result<(fta_cpu_prof::CpuReport, Vec<fta_prof_model::CpuSample>), String>> {
-    cpu_thread_stop(pid, hz, secs, None)
-}
 fn cpu_thread_stop(pid: u32, hz: u32, secs: f64, stop: Option<fta_cpu_prof::StopHandle>) -> std::thread::JoinHandle<Result<(fta_cpu_prof::CpuReport, Vec<fta_prof_model::CpuSample>), String>> {
     std::thread::spawn(move || {
         let cfg = fta_cpu_prof::Cfg { target: fta_cpu_prof::Target::Attach(pid), hz, duration: Some(Duration::from_secs_f64(secs)), stop, ..Default::default() };
@@ -142,7 +171,8 @@ fn one_pass(o: &Opts, budget_s: f64, extra_env: &[(String, String)], info: &mut 
     std::fs::create_dir_all(&o.out).map_err(|e| e.to_string())?;
     // keep part of the budget for stop/flush, decode, analysis and writing the outputs
     let reserve = (budget_s * 0.15).clamp(0.5, 8.0);
-    let budget = Budget::new((budget_s - reserve).max(budget_s * 0.5));
+    let measure_s = (budget_s - reserve).max(budget_s * 0.5);
+    let hold_s = if o.hold_until.is_some() { o.hold_budget_s.max(0.0) } else { 0.0 };
     let mut env: Vec<(String, String)> = extra_env.to_vec();
     let trace_file = o.out.join("gpu.fgt");
     let stop_file = o.out.join("gpu.ctl");
@@ -164,11 +194,14 @@ fn one_pass(o: &Opts, budget_s: f64, extra_env: &[(String, String)], info: &mut 
     s.meta.host = std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_default();
     let nv = if o.no_gpu { None } else { nvml_start(info) };
     let mut child = spawn(&o.cmd, &env, &o.out.join("target.log"))?;
-    let cpu = cpu_thread(child.id(), o.cpu_hz, budget.remaining().as_secs_f64());
-    let stop = supervise(&mut child, &budget, &mut live, o);
+    let target_pid = child.id();
+    let stop_h = fta_cpu_prof::StopHandle::new();
+    let cpu = cpu_thread_stop(target_pid, o.cpu_hz, hold_s + measure_s, Some(stop_h.clone()));
+    let stop = supervise(&mut child, measure_s, &mut live, o, info);
+    stop_h.stop();
     let code = stop_child(&mut child, live.as_ref().map(|_| stop_file.as_path()), &trace_file, Duration::from_secs(3));
     merge_cpu(&mut s, info, cpu.join().ok().map(Ok));
-    if let Some(n) = nv { n.finish_into(&mut s); }
+    if let Some(n) = nv { let c = n.finish_into(&mut s); info.gpu_other_processes = crate::measure::other_gpu_processes(&c.processes, target_pid); }
     if live.is_some() && trace_file.exists() {
         match fta_gpu_trace::format::read_file(&trace_file) {
             Ok(d) => {
@@ -198,7 +231,7 @@ pub fn run(o: &Opts) -> Result<Bundle, String> {
     info.exit_code = code;
     if deep {
         let picks = pick_deep_kernels(&s, o.kernel.as_deref(), o.top_k);
-        let left = (o.budget_s - t0.elapsed().as_secs_f64()).min(o.deep_budget_s);
+        let left = (o.budget_s + info.hold_s - t0.elapsed().as_secs_f64()).min(o.deep_budget_s);
         if picks.is_empty() { info.notes.push("deep: no kernels to replay".into()); }
         else if left < 2.0 { info.notes.push("deep: budget exhausted before replay pass".into()); }
         else {
@@ -221,9 +254,25 @@ pub fn run(o: &Opts) -> Result<Bundle, String> {
             deep_static(o, &picks, &mut s, &mut info);
         }
     }
-    attach_ceilings(&mut s, &mut info, !o.no_gpu && o.budget_s - t0.elapsed().as_secs_f64() > 4.0);
+    let may_probe = !o.no_gpu && o.budget_s + info.hold_s - t0.elapsed().as_secs_f64() > 4.0;
+    attach_ceilings(&mut s, &mut info, may_probe);
     info.wall_s = (t0.elapsed().as_secs_f64() * 100.0).round() / 100.0;
-    finish(s, o.contract.as_deref(), info)
+    info.env_per_step = o.env_per_step;
+    let mut b = finish(s, o.contract.as_deref(), info)?;
+    settle(&mut b, &o.steady_cfg);
+    Ok(b)
+}
+
+/// steps/s (steps file, else the analyzed steps) and measurement confidence.
+pub fn settle(b: &mut Bundle, c: &SteadyCfg) {
+    let a = &b.analysis.steps;
+    if b.run.steps_per_s <= 0.0 && a.median_ns > 0 {
+        b.run.steps_per_s = 1e9 / a.median_ns as f64;
+        b.run.measured_steps = a.count;
+        b.run.steps_source = a.source.clone();
+    }
+    b.run.steps_per_s = (b.run.steps_per_s * 1000.0).round() / 1000.0;
+    b.run.confidence = crate::measure::confidence(&b.run.stop, b.run.measured_steps, c.warmup + c.window, crate::measure::has_other_compute(&b.run.gpu_other_processes));
 }
 
 /// Roofline ceilings for this GPU: cached measurement, or (when `may_probe` and the budget
@@ -412,7 +461,7 @@ pub fn attach_with(pid: u32, secs: f64, out: &Path, contract: Option<&Path>, hz:
     stop_h.stop();
     info.stop = match st { Stop::Exited => "attach window ended".into(), s => s.label() };
     merge_cpu(&mut s, &mut info, cpu.join().ok().map(Ok));
-    if let Some(n) = nv { n.finish_into(&mut s); }
+    if let Some(n) = nv { let c = n.finish_into(&mut s); info.gpu_other_processes = crate::measure::other_gpu_processes(&c.processes, pid); }
     if let Some((trace, ctl)) = &gpu {
         let _ = fta_gpu_trace::control::send(ctl, "off");
         std::thread::sleep(Duration::from_millis(100));
@@ -432,7 +481,9 @@ pub fn attach_with(pid: u32, secs: f64, out: &Path, contract: Option<&Path>, hz:
         }
     }
     info.wall_s = (t0.elapsed().as_secs_f64() * 100.0).round() / 100.0;
-    finish(s, contract, info)
+    let mut b = finish(s, contract, info)?;
+    settle(&mut b, scfg);
+    Ok(b)
 }
 
 pub fn finish(s: Session, contract: Option<&Path>, mut info: RunInfo) -> Result<Bundle, String> {

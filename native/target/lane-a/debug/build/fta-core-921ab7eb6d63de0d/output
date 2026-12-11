@@ -1,0 +1,20 @@
+cargo::rustc-check-cfg=cfg(fta_cuda)
+cargo:include=C:\Users\user one\Desktop\training-fast-anything\native\fta-core\kernels
+cargo:rerun-if-changed=C:\Users\user one\Desktop\training-fast-anything\native\fta-core\kernels
+cargo:rerun-if-env-changed=FTA_NO_CUDA
+cargo:rerun-if-env-changed=CUDA_PATH
+cargo:rerun-if-env-changed=FTA_CUDA_ARCHS
+cargo:rerun-if-env-changed=FTA_NO_CUDA
+cargo:rerun-if-env-changed=CUDA_PATH
+cargo:rerun-if-env-changed=DEP_FTA_CORE_INCLUDE
+cargo:rerun-if-changed=C:\Users\user one\Desktop\training-fast-anything\native\fta-core\kernels\common.cuh
+cargo:rerun-if-env-changed=FTA_NVCC_FLAGS
+cargo:rerun-if-changed=C:\Users\user one\Desktop\training-fast-anything\native\fta-core\kernels\foundation.cu
+cargo:rustc-link-search=native=C:\Users\user one\Desktop\training-fast-anything\native\fta-core\../target/lane-a\debug\build\fta-core-921ab7eb6d63de0d\out
+cargo:rustc-link-lib=static=fta_core_cuda
+cargo:rustc-link-search=native=C:\Program Files\NVIDIA GPU Computing Toolkit\CUDA\v13.4\lib\x64
+cargo:rustc-link-lib=static=cudart_static
+cargo:rustc-link-lib=dylib=cuda
+cargo:rustc-link-lib=dylib=cublasLt
+cargo:rustc-cfg=fta_cuda
+cargo:cuda=1

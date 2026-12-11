@@ -455,7 +455,8 @@
   place: "v2"
   note: "어텐션 패턴 융합"
 - id: fused-cross-entropy
-  place: "v2"
+  # E2: v2 -> none; v2 means LLM-only but policy card applies it in v1 (part:ppo_loss); not this module's job
+  place: "none"
   note: "큰 출력층(어휘) 손실"
 - id: multi-tensor-fused-optimizer-step
   place: "part:fused_adamw"
@@ -940,7 +941,8 @@
 - id: block-size-specialized-kernels
   place: "slot:integrator"
 - id: compile-time-intensity-sweep
-  place: "none"
+  # E2: none -> harness:tfa_baseline (verify card places it in that tool; tool-hosted techniques are technique-wide)
+  place: "harness:tfa_baseline"
   note: "피크 측정용 마이크로벤치; 부품 벤치 방법론"
 - id: deferred-register-shuffle
   place: "part:tile"
@@ -1151,7 +1153,8 @@
   place: "part:reduce"
   note: "블록 정렬·top-k·스캔 프리미티브(CUB 상당) 제공"
 - id: per-thread-lockfree-event-queue
-  place: "none"
+  # E2: none -> harness:fta_prof (the note says fta-prof does it; now a placement kind)
+  place: "harness:fta_prof"
   note: "계측 기록; fta-prof 몫"
 - id: shm-struct-ipc-no-serialization
   place: "none"
@@ -1256,7 +1259,8 @@
   place: "none"
   note: "다중 프로세스 중앙 추론; v1 단일 그래프"
 - id: lpt-l2-aware-scheduler
-  place: "v2"
+  # E2: v2 -> none; v2 means LLM-only but runner card applies it in v1 (repair:tail-effect); not this module's job
+  place: "none"
   note: "가변 길이 어텐션 타일 스케줄"
 - id: progressive-input-resizing
   place: "none"
@@ -1276,7 +1280,8 @@
   place: "part:replay"
   note: "FTA_REPLAY_MODULES=obs,sim 으로 기록 경계 텐서를 재생해 학습 쪽만 돌린 상한을 잰다"
 - id: async-activity-buffer-tracing
-  place: "none"
+  # E2: none -> harness:fta_prof (the note says fta-prof does it; now a placement kind)
+  place: "harness:fta_prof"
   note: "계측기 구조; fta-prof 몫"
 - id: cpu-gpu-correlation-linking
   place: "generator:nvtx_steps"
@@ -1314,7 +1319,8 @@
 - id: bf16-obs-storage
   place: "repair:dram-bound"
 - id: fp32-lm-head-rl-precision
-  place: "v2"
+  # E2: v2 -> none; v2 means LLM-only but policy card applies it in v1 (part:fused_mlp); not this module's job
+  place: "none"
   note: "LLM 출력층 정밀도"
 - id: pairwise-chunked-accumulation
   place: "part:reduce"
@@ -1393,10 +1399,12 @@
   place: "none"
   note: "센서 배치 상태 추정"
 - id: l2-flush-before-timing
-  place: "none"
+  # E2: none -> harness:fta_prof (the note says fta-prof does it; now a placement kind)
+  place: "harness:fta_prof"
   note: "벤치 방법론; 부품 벤치·fta-prof 몫"
 - id: noise-convergence-stopping
-  place: "none"
+  # E2: none -> harness:fta_prof (verify card places it in that tool; tool-hosted techniques are technique-wide)
+  place: "harness:fta_prof"
   note: "측정 방법론; fta-prof steady 정지가 담당"
 - id: soak-memory-cap-test
   place: "none"

@@ -8,7 +8,7 @@ use std::path::Path;
 
 pub const SUMMARY_MAX: usize = 8 * 1024;
 /// session.bin header: bincode is not self-describing, so files from an older model are rejected and re-read from JSON.
-const BIN_MAGIC: &[u8; 8] = b"FTAPRF02";
+const BIN_MAGIC: &[u8; 8] = b"FTAPRF03";
 
 /// Measurement facts recorded by `run`/`attach`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -20,6 +20,26 @@ pub struct RunInfo {
     pub exit_code: Option<i32>,
     pub collectors: Vec<String>,
     pub notes: Vec<String>,
+    /// seconds in the recording phase (`--hold-until`), not part of the measurement
+    #[serde(default)]
+    pub hold_s: f64,
+    /// ok | low | shared-gpu
+    #[serde(default)]
+    pub confidence: String,
+    #[serde(default)]
+    pub steps_per_s: f64,
+    #[serde(default)]
+    pub steps_source: String,
+    #[serde(default)]
+    pub measured_steps: usize,
+    #[serde(default)]
+    pub env_per_step: Option<u64>,
+    /// other processes on the GPU during the run (NVML)
+    #[serde(default)]
+    pub gpu_other_processes: Vec<Value>,
+    /// per contract kernel: {kernel, module, slot, bound, bound_expected, bw_pct, flops_pct, time_pct, launched}
+    #[serde(default)]
+    pub sol_table: Vec<Value>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -52,6 +72,7 @@ pub fn save(dir: &Path, b: &Bundle) -> Result<(), String> {
         std::fs::write(dir.join("gpu.folded"), crate::flame::write_folded(&f)).map_err(|e| e.to_string())?;
         std::fs::write(dir.join("flame-gpu.svg"), crate::flame::svg(&f, "GPU time by stream / kind / name", "us")).map_err(|e| e.to_string())?;
     }
+    w("rank.json", &|o| serde_json::to_writer(o, &crate::ranks::rank_summary(b)).map_err(|e| e.to_string()))?;
     std::fs::write(dir.join("report.md"), report_md(b)).map_err(|e| e.to_string())
 }
 
@@ -119,12 +140,21 @@ pub fn summary(b: &Bundle) -> Value {
     let a = &b.analysis;
     let extra = |gaps: usize| json!({
         "verdict": verdict(b),
-        "measurement": {"mode": b.run.mode, "wall_s": b.run.wall_s, "budget_s": b.run.budget_s, "stop": b.run.stop, "overhead_pct": b.session.meta.overhead_pct, "collectors": b.run.collectors},
+        "measurement": {"mode": b.run.mode, "wall_s": b.run.wall_s, "budget_s": b.run.budget_s, "stop": b.run.stop, "confidence": b.run.confidence, "hold_s": b.run.hold_s, "overhead_pct": b.session.meta.overhead_pct, "collectors": b.run.collectors},
+        "env_per_s": b.run.env_per_step.map(|n| (b.run.steps_per_s * n as f64 * 10.0).round() / 10.0),
+        "gpu_other_processes": b.run.gpu_other_processes.iter().take(8).collect::<Vec<_>>(),
+        "sol_table": b.run.sol_table,
         "breakdown_pct": a.breakdown,
-        "steps": {"source": a.steps.source, "count": a.steps.count, "median_us": a.steps.median_ns as f64 / 1e3, "gpu_busy_pct": 100.0 * a.gpu_busy_ns as f64 / a.steps.window_ns.max(1) as f64},
+        "steps": {"source": if b.run.steps_source.is_empty() { &a.steps.source } else { &b.run.steps_source }, "count": a.steps.count, "measured": b.run.measured_steps, "per_s": b.run.steps_per_s, "env_per_step": b.run.env_per_step,
+            "median_us": a.steps.median_ns as f64 / 1e3, "gpu_busy_pct": 100.0 * a.gpu_busy_ns as f64 / a.steps.window_ns.max(1) as f64},
         "idle_gaps": a.idle_gaps.iter().take(gaps).map(gap_json).collect::<Vec<_>>(),
         "critical_path": a.critical_path.as_ref().map(|c| json!({"replay_error_pct": c.replay_error_pct, "by_kind_pct": c.by_kind_pct,
             "top": c.top.iter().take(gaps + 1).map(|p| json!({"kind": p.kind, "name": clip(&p.name, 80), "us_per_step": p.us_per_step, "pct": p.pct})).collect::<Vec<_>>()})),
+        "graphs": a.graphs, "memory": a.memory.as_ref().map(|m| json!({"allocs": m.allocs, "frees": m.frees, "failed": m.failed, "peak_live_bytes": m.peak_live_bytes, "snapshots": m.snapshots.iter().take(3).collect::<Vec<_>>()})),
+        "change_points": a.steps.change_points.iter().take(8).collect::<Vec<_>>(), "rank": b.session.meta.rank,
+        "ops": a.ops.iter().take(gaps + 1).map(|o| json!({"name": clip(&o.name, 60), "calls": o.calls, "gpu_us": o.gpu_us, "host_us": o.host_us, "top_kernel": clip(&o.top_kernel, 60), "shapes": clip(&o.shapes, 80), "at": clip(&o.at, 80)})).collect::<Vec<_>>(),
+        "regions": a.regions.iter().take(gaps + 1).map(|r| json!({"kernel": clip(&r.kernel, 50), "region": r.region, "mean_us": r.mean_us, "pct_of_kernel": r.pct_of_kernel, "inside_kernel_pct": r.inside_kernel_pct})).collect::<Vec<_>>(),
+        "zones": a.zones.iter().take(gaps + 1).map(|z| json!({"name": clip(&z.name, 60), "calls": z.calls, "total_us": z.total_us, "self_us": z.self_us})).collect::<Vec<_>>(),
         "roofline": a.roofline.iter().take(gaps).map(|r| json!({"kernel": clip(&r.kernel, 80), "bound": r.bound, "headroom_x": r.headroom_x, "fp32_pct": r.fp32_pct,
             "levels": r.levels.iter().map(|l| json!([l.level, l.pct])).collect::<Vec<_>>(), "ceilings": r.ceilings})).collect::<Vec<_>>(),
     });
@@ -149,10 +179,21 @@ pub fn report_md(b: &Bundle) -> String {
     o += &format!("- GPU: {} sm_{}{} driver {} CUDA {}\n", s.meta.gpu_name, s.meta.sm.0, s.meta.sm.1, s.meta.driver, s.meta.cuda);
     o += &format!("- Measurement: mode {}, wall {:.2} s of budget {:.0} s, stop: {}, profiler overhead {}\n", b.run.mode, b.run.wall_s, b.run.budget_s, b.run.stop,
         s.meta.overhead_pct.map(|x| format!("{x:.1}%")).unwrap_or("n/a".into()));
+    if !b.run.confidence.is_empty() {
+        o += &format!("- Confidence: {}; recording (hold) phase {:.1} s; {:.2} steps/s ({}){}\n", b.run.confidence, b.run.hold_s, b.run.steps_per_s, b.run.steps_source,
+            b.run.env_per_step.map(|n| format!(", {:.0} env-steps/s", b.run.steps_per_s * n as f64)).unwrap_or_default());
+    }
+    if !b.run.gpu_other_processes.is_empty() {
+        o += &format!("- Other GPU processes: {}\n", b.run.gpu_other_processes.iter().map(|p| format!("{} {} ({})", p["pid"], p["name"].as_str().unwrap_or(""), p["kind"].as_str().unwrap_or(""))).collect::<Vec<_>>().join(", "));
+    }
     o += &format!("- Collectors: {}\n", b.run.collectors.join(", "));
     for n in &b.run.notes { o += &format!("- note: {n}\n"); }
     o += &format!("- Steps: {} ({}), median {:.1} us, GPU busy {:.1}% of step time\n", a.steps.count, a.steps.source, a.steps.median_ns as f64 / 1e3, 100.0 * a.gpu_busy_ns as f64 / a.steps.window_ns.max(1) as f64);
     let bd = &a.breakdown;
+    if bd.comm_pct > 0.0 { o += &format!("- Communication: {:.1}% of step time, {:.1}% overlapped with compute, {:.1}% exposed\n", bd.comm_pct, bd.comm_overlapped_pct, bd.comm_exposed_pct); }
+    if !a.steps.change_points.is_empty() { o += &format!("- Step-time level changes at steps {:?}\n", a.steps.change_points); }
+    if let Some(g) = &a.graphs { o += &format!("- CUDA graphs: {} graphs ({} captured, {} nodes, {} execs), {} launches, API {:.1} us/launch, span {:.1} us, {:.1} kernels/launch, eager launches/step {:.1}\n", g.graphs, g.captured, g.nodes, g.execs, g.launches, g.avg_launch_api_us, g.avg_span_us, g.avg_kernels_per_launch, g.eager_launches_per_step); }
+    if let Some(m) = &a.memory { o += &format!("- Device memory: {} allocs, {} frees, {} failed, peak live {:.1} MiB; {}\n", m.allocs, m.frees, m.failed, m.peak_live_bytes as f64 / 1048576.0, m.snapshots.join("; ")); }
     o += &format!("- Step breakdown: compute {:.1}%, copy (not overlapped) {:.1}%, copy overlapped {:.1}%, GPU idle {:.1}%, host sync {:.1}%\n", bd.compute_pct, bd.copy_only_pct, bd.copy_overlapped_pct, bd.gpu_idle_pct, bd.host_sync_pct);
     o += &format!("- Verdict: **{}**\n\n## Findings (severity = fraction of step time)\n\n| # | id | severity | conf | est. gain | where | evidence | action | techniques |\n|---|---|---|---|---|---|---|---|---|\n", verdict(b));
     for (i, f) in s.findings.iter().enumerate() {
@@ -167,6 +208,13 @@ pub fn report_md(b: &Bundle) -> String {
     for k in ks.iter().take(15) {
         let sol = k.sol.as_ref().map(|x| format!("{} bw {:.0}% flops {:.0}%", x.bound, x.achieved_bw_pct, x.achieved_flops_pct)).unwrap_or_default();
         o += &format!("| {} | {} | {:.1} | {:.2} | {} |\n", clip(&k.name, 80).replace('|', "\\|"), k.calls, k.total_ns as f64 / 1e3, k.total_ns as f64 / 1e3 / k.calls.max(1) as f64, sol);
+    }
+    if !b.run.sol_table.is_empty() {
+        o += "\n## Contract kernels — speed of light\n\n| kernel | module | slot | bound | DRAM % | FLOP % | time % | launched |\n|---|---|---|---|---|---|---|---|\n";
+        for r in &b.run.sol_table {
+            let st = |k: &str| r[k].as_str().unwrap_or("").to_string();
+            o += &format!("| {} | {} | {} | {} | {} | {} | {} | {} |\n", st("kernel"), st("module"), st("slot"), st("bound"), r["bw_pct"], r["flops_pct"], r["time_pct"], r["launched"]);
+        }
     }
     o += "\n## GPU idle gaps — what the host was doing (CPU+GPU critical path)\n\n";
     let origin = a.steps.ranges.first().map(|r| r.0).unwrap_or_else(|| s.t0());
@@ -187,6 +235,18 @@ pub fn report_md(b: &Bundle) -> String {
             o += &format!("| {} | {:.2} | {} | x{:.1} | {:.1} | {} |\n", clip(&r.kernel, 70).replace('|', "\\|"), r.us_per_call, r.bound, r.headroom_x, r.fp32_pct,
                 r.levels.iter().map(|l| format!("{} {:.1}% (AI {:.2})", l.level, l.pct, l.ai)).collect::<Vec<_>>().join(", "));
         }
+    }
+    if !a.ops.is_empty() {
+        o += "\n## Ops -> kernels (external correlation)\n\n| op | calls | host us | GPU us | kernels | top kernel | shapes | at |\n|---|---|---|---|---|---|---|---|\n";
+        for r in a.ops.iter().take(20) { o += &format!("| {} | {} | {:.1} | {:.1} | {} | {} | {} | {} |\n", clip(&r.name, 50), r.calls, r.host_us, r.gpu_us, r.kernels, clip(&r.top_kernel, 50).replace('|', "\\|"), clip(&r.shapes, 60), clip(&r.at, 60)); }
+    }
+    if !a.regions.is_empty() {
+        o += "\n## Kernel-internal regions (%globaltimer)\n\n| kernel | region | count | mean us | p50 | p99 | % of kernel | SM imbalance | inside kernel % |\n|---|---|---|---|---|---|---|---|---|\n";
+        for r in &a.regions { o += &format!("| {} | {} | {} | {:.2} | {:.2} | {:.2} | {:.1} | {:.2} | {:.1} |\n", clip(&r.kernel, 50).replace('|', "\\|"), r.region, r.count, r.mean_us, r.p50_us, r.p99_us, r.pct_of_kernel, r.sm_imbalance, r.inside_kernel_pct); }
+    }
+    if !a.zones.is_empty() {
+        o += "\n## Host zones\n\n| zone | calls | total us | self us | mean us |\n|---|---|---|---|---|\n";
+        for z in a.zones.iter().take(20) { o += &format!("| {} | {} | {:.1} | {:.1} | {:.2} |\n", clip(&z.name, 60), z.calls, z.total_us, z.self_us, z.mean_us); }
     }
     o += "\nFiles: session.json / session.bin (full), summary.json (agent), trace.perfetto-trace (Perfetto protobuf) and trace.json (Chrome JSON) for ui.perfetto.dev, cpu.folded / gpu.folded + flame-cpu.svg / flame-gpu.svg (flamegraphs).\n";
     o

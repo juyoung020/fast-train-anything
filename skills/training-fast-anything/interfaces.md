@@ -73,7 +73,10 @@ CUDA build: `fta_core_build::compile_cuda(files, archs)` from `build.rs` (nvcc +
 
 ## 6. Placement (E1/E2)
 
-`ontology/cards/placement/<module>.yaml` = `[{id, place, note?}]`, `place` ∈ `part:<p> | generator:<f> | slot:<kind> | repair:<fta-prof rule> | v2 | none`.
+`ontology/cards/placement/<module>.yaml` = `[{id, place, note?}]`, `place` ∈ `part:<p> | generator:<f> | slot:<kind> | repair:<fta-prof rule> | harness:<tool> | v2 | none`.
+`harness:<tool>` (vocab `harness`) = applied by our tooling (fta-prof, tfa verify/baseline/bisect/report/lint/audit), technique-wide.
+Cross-card rules (`tfa card coverage --placement`): `v2` may not be applied in v1 by another card; a `harness:` id has one tool and is never `none` elsewhere. Other per-card differences are module-local.
+Repair menu (`tfa card audit`) = fta-prof mapping ∪ `repair:<rule>` placements, minus ids no card applies in v1 and slot techniques of other kinds.
 
 ## 7. Output format (R8)
 
@@ -89,7 +92,7 @@ Hints include "sentinel left -> output never written", "heldout only -> result d
 
 Agents get `FTA_ROLE=planner|worker|repair`, `FTA_MODULE=<m>`, `FTA_REFERENCE_ROOT=<dir>`. Workers run in `.tfa/wt/<module>` (native repo only).
 `hooks/hooks.json`: PreToolUse (Edit|Write|MultiEdit|NotebookEdit|Read|Grep|Glob|Bash) → `tfa hook pre-tool-use`; Stop/SubagentStop → `tfa hook stop`.
-The hook must be a no-op (exit 0, no output) outside a project with `.tfa/` — the plugin is installed for every session. Until E5 it always allows.
+The hook must be a no-op (exit 0, no output) outside a project with `.tfa/` — the plugin is installed for every session. Stop runs `cargo build` + `tfa verify --layers L1 --fast --module $FTA_MODULE` for worker/repair only; after 5 (`FTA_HOOK_MAX_STOPS`) consecutive blocks on the identical failure it lets the agent stop and writes `.tfa/stuck/<module>.json` for the repair role (cleared when L1 goes green).
 
 ## 9. Decisions made in T0 (where the plan was silent)
 

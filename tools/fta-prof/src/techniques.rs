@@ -1,5 +1,7 @@
 //! Finding rule id -> ontology technique ids (ontology/cards/card_map.yaml).
 //! Every id here is checked against card_map.yaml by a unit test.
+//! `RULES` is the one authoritative list of finding ids (analyzer rules and collector findings alike);
+//! `RULE_IDS` (also `analyze::RULE_IDS`) is derived from it. Add a new rule id here, nowhere else.
 
 pub const RULES: &[(&str, &[&str])] = &[
     ("gpu-idle", &["cuda-graph-capture", "async-dispatch-no-sync", "gpu-resident-rollout", "copy-compute-stream-overlap", "cpu-gpu-correlation-linking"]),
@@ -20,8 +22,22 @@ pub const RULES: &[(&str, &[&str])] = &[
     ("lock-contention", &["lock-free-shm-broadcast-ring", "low-overhead-thread-pool", "dedicated-stage-thread-pool"]),
     ("python-overhead", &["torch-compile-fullgraph", "jit-whole-step", "compiled-hotspot-with-python-fallback", "env-native-vectorization", "cuda-graph-capture"]),
     ("page-faults", &["numa-first-touch", "pinned-host-staging", "persistent-output-buffers"]),
+    ("straggler-rank", &["global-batch-load-balance-loss", "cp-causal-load-balance-pad"]),
     ("data-loader-stall", &["async-prefetch-overlap", "bounded-prefetch-pump", "gpu-resident-dataset-augmentation", "full-batch-no-dataloader", "compute-io-overlap-async"]),
+    ("comm-exposed", &["communication-overlap-streams", "bucketed-grad-reduce-overlap", "comm-compute-reorder"]),
+    ("cuda-graph-candidate", &["cuda-graph-capture", "cuda-graph-scope-selection", "graph-capturable-optimizer"]),
+    ("graph-reinstantiate", &["cuda-graph-node-param-patch", "conditional-graph-nodes", "graph-address-census"]),
+    ("gpu-oom", &["expandable-segments-allocator", "activation-checkpoint-primitive", "allocator-aware-chunking"]),
+    ("alloc-in-step", &["arena-allocator-no-malloc-hotpath", "binned-memory-pool", "persistent-output-buffers"]),
 ];
+
+/// Every finding rule id, in `RULES` order.
+pub const RULE_IDS: [&str; RULES.len()] = {
+    let mut o = [""; RULES.len()];
+    let mut i = 0;
+    while i < RULES.len() { o[i] = RULES[i].0; i += 1; }
+    o
+};
 
 pub fn for_rule(id: &str) -> Vec<String> {
     RULES.iter().find(|(r, _)| *r == id).map(|(_, t)| t.iter().map(|s| s.to_string()).collect()).unwrap_or_default()
@@ -45,7 +61,7 @@ mod tests {
     }
     #[test]
     fn every_rule_mapped() {
-        for r in crate::analyze::RULE_IDS {
+        for r in RULE_IDS {
             assert!(!for_rule(r).is_empty(), "{r}");
         }
     }

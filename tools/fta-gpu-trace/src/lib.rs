@@ -14,6 +14,7 @@
 pub mod convert;
 pub mod engine;
 pub mod format;
+pub mod hooks;
 pub mod idle;
 
 use fta_prof_model::Session;
@@ -132,12 +133,12 @@ pub mod control {
     }
 
     #[derive(Debug, Clone, PartialEq)]
-    pub enum Cmd { On(Option<f64>), Off, Flush }
+    pub enum Cmd { On(Option<f64>), Off, Flush, MemSnap }
 
     pub fn parse(s: &str) -> Option<(u64, Cmd)> {
         let mut it = s.split_whitespace();
         let seq = it.next()?.parse().ok()?;
-        let cmd = match it.next()? { "on" => Cmd::On(it.next().and_then(|x| x.parse().ok())), "off" => Cmd::Off, "flush" => Cmd::Flush, _ => return None };
+        let cmd = match it.next()? { "on" => Cmd::On(it.next().and_then(|x| x.parse().ok())), "off" => Cmd::Off, "flush" => Cmd::Flush, "memsnap" => Cmd::MemSnap, _ => return None };
         Some((seq, cmd))
     }
 }
@@ -155,7 +156,8 @@ fn spawn_controller(cfg: Cfg) {
             std::thread::sleep(std::time::Duration::from_millis(50));
             if let Some(d) = deadline { if std::time::Instant::now() >= d { e.disable(); deadline = None; } }
             // streaming: push partially filled buffers out so the CLI can analyze while running
-            if cfg.flush_ms > 0 && e.active.load(std::sync::atomic::Ordering::Relaxed) && last_flush.elapsed() >= period { e.flush(true); last_flush = std::time::Instant::now(); }
+            if cfg.flush_ms > 0 && e.active.load(std::sync::atomic::Ordering::Relaxed) && last_flush.elapsed() >= period { hooks::calib(&e.cupti); e.flush(true); last_flush = std::time::Instant::now(); }
+            else { e.drain_side(); }
             let Some(p) = &cfg.control_file else { continue };
             let Ok(s) = std::fs::read_to_string(p) else { continue };
             let Some((seq, cmd)) = control::parse(&s) else { continue };
@@ -165,6 +167,7 @@ fn spawn_controller(cfg: Cfg) {
                 control::Cmd::On(secs) => { let _ = e.enable(); deadline = secs.or(cfg.duration_s).map(|s| std::time::Instant::now() + std::time::Duration::from_secs_f64(s)); }
                 control::Cmd::Off => { e.disable(); deadline = None; }
                 control::Cmd::Flush => e.flush(false),
+                control::Cmd::MemSnap => { hooks::snapshot(&e.cupti, hooks::SNAP_REQUEST); e.drain_side(); }
             }
         }
     });

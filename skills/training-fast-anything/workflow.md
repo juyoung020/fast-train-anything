@@ -4,7 +4,7 @@
 |---|---|---|
 | check tools | `tfa doctor` | tfa_doctor |
 | start measurement (once) | `tfa baseline --entry "<cmd>"` | tfa_baseline |
-| hardware bound | `tfa sol` | tfa_sol |
+| lower bounds (design, ideal) | `tfa sol` | tfa_sol |
 | spec question (worker → planner) | `tfa spec ask "<question>" --module <m>` | tfa_spec_ask |
 | techniques | `tfa plan`, `tfa explain <id>`, `tfa card <module>`, `tfa card coverage --placement` | tfa_plan, tfa_explain |
 | contract | `tfa contract check native/contract.yaml` | tfa_contract_check |
@@ -16,7 +16,7 @@
 | dependency check | `tfa native lint` | tfa_native_lint |
 | isolate a failure | `tfa bisect --flags all --modules all` | tfa_bisect |
 | L4 | `tfa train-eq --background` | tfa_train_eq |
-| report | `tfa report --native` | tfa_report |
+| report (a few lines: start, end, lower bounds, verify) | `tfa report --native` | tfa_report |
 | whole flow | `tfa go --flow native --project <dir>` | — |
 | skill evaluation | `tfa eval run`, `tfa eval report` | tfa_eval |
 
@@ -27,7 +27,7 @@
 - Reference project: untouched; only the planner reads it.
 - `.tfa/baseline/`: `prof/`, `spec.yaml`, `truth/` (incl. module-boundary tensors), `truth_lowp/`, `heldout/` (hidden from workers), `rng/`, `speed.json`, `horizon.json`, `questions.jsonl`. `.tfa/sol.json`.
 - `native/` (its own git repo): `contract.yaml`, `contract_gen.rs` / `contract_gen.cuh` (generated), `fta-core/` (vendored parts + runner template), one crate per module with `kernels/<kernel>.cu` slots and `tests/`, `run`, `status.json` (written only by `tfa verify`). Worker worktrees: `.tfa/wt/<module>`.
-- `.tfa/final/prof/`, `.tfa/verify.json`, `.tfa/audit.json`, `.tfa/lint.json`, `.tfa/train_eq.json`, `.tfa/flow.json`, `.tfa/REPORT.md`.
+- `.tfa/final/prof/`, `.tfa/verify.json`, `.tfa/audit.json`, `.tfa/lint.json`, `.tfa/train_eq.json`, `.tfa/flow.json`, `.tfa/REPORT.md`, `.tfa/report.json`.
 - Native binary: `--fta-final`, `--fta-verify`, `FTA_VERIFY_IN` (inputs only), `FTA_OFF=<flag>[,…]`, `FTA_REPLAY_MODULES=<m>[,…]`, writes `verify_out/*.safetensors`, NVTX range `fta_step`.
 
 ## Single-function equivalence tools

@@ -106,7 +106,7 @@ fn window_overhead_pct(recs: &[RawRec], callback_ns: u64, wall_ns: u64) -> f64 {
 struct Window { recs: Vec<RawRec>, steps: Vec<u64> }
 
 fn save_windows(dir: &Path, d: &Decoded, wins: &VecDeque<Window>, what: &str, info_note: String) -> Result<(), String> {
-    let mut dd = Decoded { header: d.header.clone(), strings: d.strings.clone(), recs: vec![], stats: d.stats.clone(), states: vec![] };
+    let mut dd = Decoded { header: d.header.clone(), strings: d.strings.clone(), recs: vec![], stats: d.stats.clone(), states: vec![], ..Default::default() };
     for w in wins { dd.recs.extend_from_slice(&w.recs); }
     let mut s = fta_prof_model::Session::default();
     fta_gpu_trace::convert::into_session(&dd, &mut s);

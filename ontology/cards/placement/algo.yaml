@@ -186,7 +186,8 @@
   place: generator:soa_buffers
   note: "persistent state is updated in place (one buffer per state, no next-state copy) unless the contract asks for ping-pong"
 - id: recompute-in-backward
-  place: v2
+  # E2: v2 -> none; v2 means LLM-only but policy card applies it in v1 (part:ppo_loss); not this module's job
+  place: "none"
   note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
 - id: scan-microbatch-accumulation
   place: none
@@ -317,7 +318,8 @@
 - id: row-batched-dense-assembly
   place: slot:contact
 - id: selective-log-softmax-loop
-  place: v2
+  # E2: v2 -> none; v2 means LLM-only but datapath card applies it in v1 (part:ppo_loss); not this module's job
+  place: "none"
   note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
 - id: stateless-philox-rng-recompute
   place: part:philox
@@ -349,7 +351,8 @@
   place: none
   note: "offline design/trim/system-identification/MDO solver outside the RL training step"
 - id: batch-size-kernel-switch
-  place: v2
+  # E2: v2 -> none; v2 means LLM-only but policy card applies it in v1 (part:fused_mlp); not this module's job
+  place: "none"
   note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
 - id: cpu-for-small-mlp-policy
   place: generator:single_graph
@@ -1276,7 +1279,8 @@
   place: part:fused_adamw
   note: "one kernel over the flat parameter buffer: read p,g,m,v once, write p,m,v once, 128-bit vector loads with ILP 4, scalar tail for misaligned ends"
 - id: fused-cross-entropy
-  place: v2
+  # E2: v2 -> none; v2 means LLM-only but policy card applies it in v1 (part:ppo_loss); not this module's job
+  place: "none"
   note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
 - id: multi-tensor-fused-optimizer-step
   place: part:fused_adamw
@@ -1395,10 +1399,12 @@
   place: part:gae
   note: "one kernel, thread per (env, value-dim) row, backward loop over the horizon inside the kernel; (B,T) row-major with 16-byte vector loads/stores and unrolling"
 - id: goodput-badput-accounting
-  place: none
+  # E2: none -> harness:fta_prof (verify card places it in that tool; tool-hosted techniques are technique-wide)
+  place: "harness:fta_prof"
   note: "measurement/reporting, no training-speed effect (fta-prof reports it)"
 - id: record-replay-telemetry
-  place: none
+  # E2: none -> harness:fta_prof (verify card places it in that tool; tool-hosted techniques are technique-wide)
+  place: "harness:fta_prof"
   note: "measurement/reporting, no training-speed effect (fta-prof reports it)"
 - id: multi-tier-emergency-checkpoint
   place: none

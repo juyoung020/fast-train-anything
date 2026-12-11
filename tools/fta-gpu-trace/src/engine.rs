@@ -146,6 +146,10 @@ pub unsafe fn encode(rec: *const CUpti_Activity, it: &mut Interner) -> Option<Ra
             r.kind = kind::DEVICE; r.device = a.id; r.name = it.cstr(a.name); r.x = a.globalMemorySize;
             r.grid = [a.computeCapabilityMajor, a.computeCapabilityMinor, a.numMultiprocessors];
         }
+        CUPTI_ACTIVITY_KIND_EXTERNAL_CORRELATION => {
+            let a = &*(rec as *const CUpti_ActivityExternalCorrelation);
+            r.kind = kind::EXTCORR; r.x = a.externalId; r.corr = a.correlationId;
+        }
         CUPTI_ACTIVITY_KIND_CONTEXT => {
             let a = &*(rec as *const CUpti_ActivityContext3);
             r.kind = kind::CONTEXT; r.ctx = a.contextId; r.device = a.deviceId;
@@ -189,7 +193,7 @@ pub(crate) fn kinds_for(cfg: &Cfg) -> Vec<CUpti_ActivityKind> {
     if cfg.kernels { v.push(CUPTI_ACTIVITY_KIND_CONCURRENT_KERNEL); }
     if cfg.memory { v.extend([CUPTI_ACTIVITY_KIND_MEMCPY, CUPTI_ACTIVITY_KIND_MEMCPY2, CUPTI_ACTIVITY_KIND_MEMSET]); }
     if cfg.sync { v.push(CUPTI_ACTIVITY_KIND_SYNCHRONIZATION); }
-    if cfg.runtime_api { v.push(CUPTI_ACTIVITY_KIND_RUNTIME); }
+    if cfg.runtime_api { v.push(CUPTI_ACTIVITY_KIND_RUNTIME); v.push(CUPTI_ACTIVITY_KIND_EXTERNAL_CORRELATION); }
     if cfg.driver_api { v.push(CUPTI_ACTIVITY_KIND_DRIVER); }
     if cfg.nvtx { v.push(CUPTI_ACTIVITY_KIND_MARKER); }
     if cfg.overhead { v.push(CUPTI_ACTIVITY_KIND_OVERHEAD); }
@@ -220,11 +224,13 @@ unsafe extern "C" fn buf_completed(ctx: CUcontext, stream: u32, buffer: *mut u8,
         let mut dropped = 0usize;
         e.cupti.cuptiActivityGetNumDroppedRecords(ctx, stream, &mut dropped);
         e.dropped.fetch_add(dropped as u64, Relaxed);
+        let side_frames = take_side(w);
         e.nrec.fetch_add(w.recs.len() as u64, Relaxed);
         e.nbuf.fetch_add(1, Relaxed);
         w.frame.clear();
         if !w.it.pending.is_empty() { format::frame(&mut w.frame, format::TAG_STR, &w.it.pending); w.it.pending.clear(); }
         if !w.recs.is_empty() { format::recs_frame(&mut w.frame, &w.recs); }
+        w.frame.extend_from_slice(&side_frames);
         if debug() { eprintln!("fta-gpu-trace: buffer {} bytes, {} records", valid, w.recs.len()); }
         let cb = e.cb_ns.fetch_add(t.elapsed().as_nanos() as u64, Relaxed) + t.elapsed().as_nanos() as u64;
         let st = Stats { ts: e.cupti.timestamp(), callback_ns: cb, records: e.nrec.load(Relaxed), dropped: e.dropped.load(Relaxed), buffers: e.nbuf.load(Relaxed) };
@@ -236,10 +242,25 @@ unsafe extern "C" fn buf_completed(ctx: CUcontext, stream: u32, buffer: *mut u8,
     if !buffer.is_null() { e.pool.lock().unwrap().push(buffer as usize); }
 }
 
-unsafe extern "C" fn resource_cb(_u: *mut std::os::raw::c_void, domain: CUpti_CallbackDomain, cbid: CUpti_CallbackId, _d: *const std::os::raw::c_void) {
-    if domain == CUPTI_CB_DOMAIN_RESOURCE && cbid == CUPTI_CBID_RESOURCE_CONTEXT_DESTROY_STARTING as u32 {
-        if let Some(e) = ENGINE.get() { e.flush(true); }
+unsafe extern "C" fn resource_cb(_u: *mut std::os::raw::c_void, domain: CUpti_CallbackDomain, cbid: CUpti_CallbackId, d: *const std::os::raw::c_void) {
+    let Some(e) = ENGINE.get() else { return };
+    if domain == CUPTI_CB_DOMAIN_RESOURCE {
+        if cbid == CUPTI_CBID_RESOURCE_CONTEXT_DESTROY_STARTING as u32 { e.flush(true); return; }
+        crate::hooks::resource(&e.cupti, cbid, d as *const CUpti_ResourceData);
+    } else {
+        crate::hooks::api(&e.cupti, e.active.load(Relaxed), domain, cbid, d as *const CUpti_CallbackData);
     }
+}
+
+/// Move queued hook records/frames into the writer (resolving API names); returns raw frames
+/// to append after the records frame.
+fn take_side(w: &mut Writer) -> Vec<u8> {
+    let side = std::mem::take(&mut *crate::hooks::SIDE.lock().unwrap());
+    for mut r in side.recs {
+        if r.kind == kind::MEM { r.name = w.it.api(r.src as u32, r.regs); r.regs = 0; }
+        w.recs.push(r);
+    }
+    side.frames
 }
 
 pub(crate) fn init(cfg: &Cfg, out: Out) -> Result<&'static Engine, String> {
@@ -269,11 +290,14 @@ pub(crate) fn init(cfg: &Cfg, out: Out) -> Result<&'static Engine, String> {
         let mut sub: CUpti_SubscriberHandle = std::ptr::null_mut();
         if c.cuptiSubscribe(&mut sub, Some(resource_cb), std::ptr::null_mut()) == CUPTI_SUCCESS {
             c.cuptiEnableCallback(1, sub, CUPTI_CB_DOMAIN_RESOURCE, CUPTI_CBID_RESOURCE_CONTEXT_DESTROY_STARTING as u32);
+            crate::hooks::enable(c, sub);
         }
         c.cuptiActivityEnable(CUPTI_ACTIVITY_KIND_DEVICE);
         c.cuptiActivityEnable(CUPTI_ACTIVITY_KIND_CONTEXT);
         if cfg.flush_ms > 0 { c.cuptiActivityFlushPeriod(cfg.flush_ms); }
     }
+    crate::hooks::calib(&e.cupti);
+    e.drain_side();
     Ok(e)
 }
 
@@ -293,6 +317,7 @@ impl Engine {
             let r = unsafe { self.cupti.cuptiActivityEnable(k) };
             if r != CUPTI_SUCCESS && r != CUPTI_ERROR_NOT_COMPATIBLE { return Err(format!("cuptiActivityEnable({k}): {}", self.cupti.error_string(r))); }
         }
+        crate::hooks::calib(&self.cupti);
         self.state(true, ts);
         Ok(())
     }
@@ -300,12 +325,30 @@ impl Engine {
         if !self.active.swap(false, Relaxed) { return; }
         for &k in &self.kinds { unsafe { self.cupti.cuptiActivityDisable(k) }; }
         let ts = self.cupti.timestamp();
+        crate::hooks::snapshot(&self.cupti, crate::hooks::SNAP_WINDOW_END);
+        crate::hooks::calib(&self.cupti);
         self.flush(true);
         self.state(false, ts);
     }
     pub fn flush(&self, forced: bool) {
         unsafe { self.cupti.cuptiActivityFlushAll(if forced { CUPTI_ACTIVITY_FLAG_FLUSH_FORCED as u32 } else { 0 }) };
-        self.w.lock().unwrap().out.flush();
+        self.drain_side();
+    }
+    /// Write queued hook records (graphs, allocations, ops, snapshots, calibration) now.
+    pub fn drain_side(&self) {
+        let mut w = self.w.lock().unwrap();
+        let w = &mut *w;
+        w.recs.clear();
+        let side = take_side(w);
+        if !w.recs.is_empty() || !side.is_empty() {
+            w.frame.clear();
+            if !w.it.pending.is_empty() { format::frame(&mut w.frame, format::TAG_STR, &w.it.pending); w.it.pending.clear(); }
+            if !w.recs.is_empty() { format::recs_frame(&mut w.frame, &w.recs); }
+            w.frame.extend_from_slice(&side);
+            let Writer { out, frame, .. } = w;
+            out.write(frame);
+        }
+        w.out.flush();
     }
     /// Process-exit path: never block (other threads may be gone, loader lock may be held).
     pub(crate) fn exit_flush(&self) {

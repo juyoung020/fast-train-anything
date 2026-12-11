@@ -199,7 +199,8 @@
   place: "none"
   note: "v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input"
 - id: streaming-trace-parse
-  place: "none"
+  # E2: none -> harness:fta_prof (verify card places it in that tool; tool-hosted techniques are technique-wide)
+  place: "harness:fta_prof"
   note: "measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change"
 - id: versioned-shared-job-cache
   place: "none"
@@ -310,7 +311,8 @@
 - id: precomputed-teacher-cache
   place: "v2"
 - id: preprocessing-result-cache
-  place: "v2"
+  # E2: v2 -> none; v2 means LLM-only but obs card applies it in v1 (slot:observe); not this module's job
+  place: "none"
 - id: scan-over-classes-mask-composite
   place: "slot:observe"
 - id: sequence-packing-fixed-shape
@@ -710,10 +712,12 @@
   place: "part:runner"
   note: "--fta-final runs the verify section first; speed is reported only after verify passed"
 - id: agent-rules-file
-  place: "none"
+  # E2: none -> harness:tfa_verify (verify card places it in that tool; tool-hosted techniques are technique-wide)
+  place: "harness:tfa_verify"
   note: "harness/process rule enforced by hooks, lint and sentinel verify, not code in the program"
 - id: anti-cheat-port-checks
-  place: "none"
+  # E2: none -> harness:tfa_lint (verify card places it in that tool; tool-hosted techniques are technique-wide)
+  place: "harness:tfa_lint"
   note: "harness/process rule enforced by hooks, lint and sentinel verify, not code in the program"
 - id: compile-time-conformance-check
   place: "generator:soa_buffers"
@@ -746,7 +750,8 @@
   place: "part:verify_harness"
   note: "verify_out/ is complete only when DONE is written after all files are fsynced; the harness waits for it"
 - id: reference-convergence-points
-  place: "none"
+  # E2: none -> harness:tfa_verify (verify card places it in that tool; tool-hosted techniques are technique-wide)
+  place: "harness:tfa_verify"
   note: "measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change"
 - id: true-on-policy-bitwise-sampler
   place: "part:fused_mlp"
@@ -798,7 +803,8 @@
   place: "part:tile"
   note: "128-bit loads/stores; unaligned head and tail handled by predicated/overlapping vector accesses, no scalar tail loop"
 - id: measure-warmup-batch-sync
-  place: "none"
+  # E2: none -> harness:fta_prof (verify card places it in that tool; tool-hosted techniques are technique-wide)
+  place: "harness:fta_prof"
   note: "measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change"
 - id: setup-warmup-outside-timer
   place: "generator:nvtx_steps"
@@ -807,37 +813,45 @@
   place: "none"
   note: "measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change"
 - id: background-telemetry-sampler
-  place: "none"
+  # E2: none -> harness:fta_prof (verify card places it in that tool; tool-hosted techniques are technique-wide)
+  place: "harness:fta_prof"
   note: "measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change"
 - id: exact-count-budget-guard
   place: "part:guard"
   note: "debug build traps sync, D2H and allocation inside the step scope and counts launches/syncs/allocs per step for exact-count tests"
 - id: n-trial-mean-accuracy-benchmark
-  place: "none"
+  # E2: none -> harness:tfa_verify (verify card places it in that tool; tool-hosted techniques are technique-wide)
+  place: "harness:tfa_verify"
   note: "measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change"
 - id: pacing-lag-report
-  place: "none"
+  # E2: none -> harness:fta_prof (the note says fta-prof does it; now a placement kind)
+  place: "harness:fta_prof"
   note: "measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change"
 - id: goodput-badput-accounting
   place: "generator:nvtx_steps"
   note: "NVTX fta_step only around steps, plus ranges around init/capture/verify/ckpt drain so setup is outside the timer and goodput/badput split"
 - id: profiler-warmup-active-window
-  place: "none"
+  # E2: none -> harness:fta_prof (verify card places it in that tool; tool-hosted techniques are technique-wide)
+  place: "harness:fta_prof"
   note: "measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change"
 - id: robust-outlier-warning
-  place: "none"
+  # E2: none -> harness:fta_prof (verify card places it in that tool; tool-hosted techniques are technique-wide)
+  place: "harness:fta_prof"
   note: "measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change"
 - id: scoped-timing-profile-first
-  place: "none"
+  # E2: none -> harness:tfa_report (verify card places it in that tool; tool-hosted techniques are technique-wide)
+  place: "harness:tfa_report"
   note: "measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change"
 - id: structured-run-event-log
   place: "part:async_io"
   note: "log records carry standard event keys (init_start, run_start, eval, ckpt, run_stop) with step and env_steps"
 - id: time-to-target-untimed-eval
-  place: "none"
+  # E2: none -> harness:tfa_verify (verify card places it in that tool; tool-hosted techniques are technique-wide)
+  place: "harness:tfa_verify"
   note: "measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change"
 - id: tukey-outlier-classification
-  place: "none"
+  # E2: none -> harness:fta_prof (verify card places it in that tool; tool-hosted techniques are technique-wide)
+  place: "harness:fta_prof"
   note: "measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change"
 - id: activation-checkpoint-cpu-offload
   place: "none"
@@ -1083,16 +1097,20 @@
   place: "none"
   note: "CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)"
 - id: isolated-pipeline-benchmark
-  place: "none"
+  # E2: none -> harness:fta_prof (the note says fta-prof does it; now a placement kind)
+  place: "harness:fta_prof"
   note: "measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change"
 - id: on-demand-trace-trigger
-  place: "none"
+  # E2: none -> harness:fta_prof (the note says fta-prof does it; now a placement kind)
+  place: "harness:fta_prof"
   note: "measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change"
 - id: out-of-process-sampling
-  place: "none"
+  # E2: none -> harness:fta_prof (the note says fta-prof does it; now a placement kind)
+  place: "harness:fta_prof"
   note: "measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change"
 - id: per-step-exec-time-logging
-  place: "none"
+  # E2: none -> harness:fta_prof (the note says fta-prof does it; now a placement kind)
+  place: "harness:fta_prof"
   note: "measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change"
 - id: smallest-layer-first-porting
   place: "none"

@@ -275,3 +275,99 @@ fn big_session_analysis_is_fast() {
     eprintln!("220k gpu events + 200k cpu samples analyzed in {:?}, {} findings", t.elapsed(), a.findings.len());
     assert!(t.elapsed().as_secs_f64() < 5.0);
 }
+
+/// `page-faults` is a collector finding (fta-cpu-prof): finalize keeps it and maps its techniques; it is never invented.
+#[test]
+fn page_faults_from_collector() {
+    let mut s = stepped(300 * US);
+    s.findings.push(Finding { id: "page-faults".into(), severity: 0.05, where_: "pid 1".into(), evidence: "5000 page faults/s".into(), ..Default::default() });
+    let b = bundle(s);
+    let f = b.session.findings.iter().find(|f| f.id == "page-faults").expect("page-faults kept");
+    assert!(f.techniques.iter().any(|t| t == "numa-first-touch"));
+    assert!(!bundle(stepped(300 * US)).session.findings.iter().any(|f| f.id == "page-faults"));
+}
+
+// ---- comm / graph / memory / multi-rank rules
+
+fn kc(name: &str, s: u64, e: u64, stream: u32) -> GpuEvent { GpuEvent { stream, ..k(name, s, e) } }
+
+#[test]
+fn comm_exposed() {
+    // compute 0..400 us, all-reduce 200..800 us on another stream: 200 us hidden, 400 us exposed per step
+    let mut s = Session::default();
+    for i in 0..10 { let t = i * MS; s.gpu.push(nvtx("train_step", t, t + MS)); s.gpu.push(k("gemm", t, t + 400 * US)); s.gpu.push(kc("ncclDevKernel_AllReduce_Sum_f32_RING_LL", t + 200 * US, t + 800 * US, 9)); }
+    let f = get(&s, "comm-exposed");
+    assert!((f.severity - 0.4).abs() < 0.02, "{f:?}");
+    let b = analyze(&s, &cfg()).breakdown;
+    assert!((b.comm_pct - 60.0).abs() < 1.0 && (b.comm_overlapped_pct - 20.0).abs() < 1.0 && (b.compute_pct - 40.0).abs() < 1.0, "{b:?}");
+    // fully hidden communication: no finding
+    let mut s = Session::default();
+    for i in 0..10 { let t = i * MS; s.gpu.push(nvtx("train_step", t, t + MS)); s.gpu.push(k("gemm", t, t + 900 * US)); s.gpu.push(kc("ncclDevKernel_AllReduce", t + 100 * US, t + 800 * US, 9)); }
+    assert!(!has(&s, "comm-exposed"));
+}
+
+/// Step with `n` launches of `api_us` each and `n` kernels of `k_us` each, back to back on the host.
+fn launchy(n: u64, api_us: u64, k_us: u64, graph: bool) -> Session {
+    let mut s = Session::default();
+    for i in 0..10 {
+        let t = i * MS;
+        s.gpu.push(nvtx("train_step", t, t + MS));
+        if graph { s.gpu.push(api("cudaGraphLaunch", t, t + 5 * US)); }
+        for j in 0..n {
+            let a = t + j * api_us * US;
+            if !graph { s.gpu.push(api("cudaLaunchKernel", a, a + api_us * US)); }
+            s.gpu.push(k("tiny", a + api_us * US, a + (api_us + k_us) * US));
+        }
+    }
+    s
+}
+
+#[test]
+fn cuda_graph_candidate() {
+    let s = launchy(40, 6, 3, false);
+    let f = get(&s, "cuda-graph-candidate");
+    assert!(f.severity > 0.2 && f.where_.contains("40 kernel launches"), "{f:?}");
+    assert!(!has(&launchy(40, 6, 3, true), "cuda-graph-candidate"), "already uses graphs");
+    assert!(!has(&launchy(4, 6, 200, false), "cuda-graph-candidate"), "few big kernels");
+}
+
+#[test]
+fn graph_reinstantiate() {
+    let mut s = launchy(10, 5, 5, true);
+    for i in 0..10 { let t = i * MS; s.gpu.push(api("cudaStreamBeginCapture", t + 600 * US, t + 610 * US)); s.gpu.push(api("cudaGraphInstantiate", t + 620 * US, t + 900 * US)); }
+    let f = get(&s, "graph-reinstantiate");
+    assert!(f.severity > 0.25, "{f:?}");
+    assert!(!has(&launchy(10, 5, 5, true), "graph-reinstantiate"));
+}
+
+#[test]
+fn gpu_oom() {
+    let mut s = stepped(500 * US);
+    assert!(!has(&s, "gpu-oom"));
+    s.memory.snapshots.push(MemSnapshot { ts_ns: 9 * MS, reason: "oom".into(), requested: 1 << 40, live_bytes: 3 << 30, live_count: 2, peak_bytes: 3 << 30,
+        segments: vec![MemSegment { addr: 0x7000, bytes: 2 << 30, alloc_ns: 1 }, MemSegment { addr: 0x9000, bytes: 1 << 30, alloc_ns: 2 }] });
+    let f = get(&s, "gpu-oom");
+    assert!(f.evidence.contains("2048.0 MiB") && f.where_.contains("1048576.0 MiB"), "{f:?}");
+}
+
+#[test]
+fn alloc_in_step() {
+    let mut s = stepped(500 * US);
+    for i in 0..10 { let t = i * MS + 600 * US; s.memory.events.push(MemEvent { ts_ns: t, op: MemOp::Alloc, addr: 0x10, bytes: 4 << 20, api: "cudaMalloc_v3020".into(), ..Default::default() }); s.gpu.push(api("cudaMalloc", t, t + 100 * US)); }
+    let f = get(&s, "alloc-in-step");
+    assert!((f.severity - 0.1).abs() < 0.01, "{f:?}");
+    let mut s = stepped(500 * US);
+    s.memory.events.push(MemEvent { ts_ns: 100, op: MemOp::Alloc, addr: 0x10, bytes: 4 << 20, ..Default::default() });
+    assert!(!has(&s, "alloc-in-step"), "one allocation at start-up is not a per-step allocation");
+}
+
+#[test]
+fn straggler_rank_merge() {
+    use fta_prof::ranks::{merge, RankStep, RankSummary};
+    let r = |rank: u32, extra: u64| RankSummary { rank, host: "h".into(), steps: (0..40).map(|i| { let c = 8 * MS + extra + (i % 5) * 10 * US; RankStep { dur_ns: 11 * MS, comm_ns: 11 * MS - c - 200 * US, compute_ns: c } }).collect(), ..Default::default() };
+    let v = merge(&[r(0, 0), r(1, 2 * MS), r(2, 0)], 5);
+    let f = &v["findings"][0];
+    assert_eq!(f["id"], "straggler-rank");
+    assert_eq!(f["where_"], "rank 1 (h)");
+    assert_eq!(merge(&[r(0, 0), r(1, 0), r(2, 0)], 5)["findings"].as_array().unwrap().len(), 0, "balanced ranks: no {}", "straggler-rank");
+}

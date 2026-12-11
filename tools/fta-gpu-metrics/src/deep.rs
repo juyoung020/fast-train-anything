@@ -138,14 +138,14 @@ struct St {
     sass_end: Option<Instant>,
     sass_seen: Vec<String>,
     sass_agg: Option<SassAgg>,
-    /// cubins from MODULE_LOADED (capped at `CUBIN_CAP` bytes in total)
-    cubins: Vec<Vec<u8>>,
     errors: Vec<String>,
 }
 
 const CUBIN_CAP: usize = 512 << 20;
 
 static ST: Mutex<Option<St>> = Mutex::new(None);
+/// cubins from MODULE_LOADED (capped at `CUBIN_CAP` bytes in total)
+static CUBINS: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
 static DEBUG: AtomicBool = AtomicBool::new(false);
 macro_rules! dlog { ($($a:tt)*) => { if DEBUG.load(Ordering::Relaxed) { eprintln!("fta-gpu-metrics: {}", format!($($a)*)); } } }
 static DONE: AtomicBool = AtomicBool::new(false);
@@ -241,10 +241,20 @@ impl St {
         self.deep.close();
         self.errors.append(&mut self.deep.errors);
         self.range_end = Some(Instant::now());
-        self.phase = if !self.cfg.sass.is_zero() { Phase::SassPending } else { self.after_sass() };
+        // PC sampling before SASS patching: patched kernels are sampled as different code (no cubin / line match)
+        self.phase = if !self.cfg.pc.is_zero() { Phase::PcPending } else if !self.cfg.sass.is_zero() { Phase::SassPending } else { Phase::Done };
     }
 
-    fn after_sass(&self) -> Phase { if self.cfg.pc.is_zero() { Phase::Done } else { Phase::PcPending } }
+    fn after_sass(&self) -> Phase { Phase::Done }
+
+    /// Enable SASS metrics from the PC worker thread (launch callbacks stop arriving once PC sampling ran).
+    fn start_sass(&mut self, ctx: CUcontext) -> bool {
+        let dev_idx = unsafe { let mut x = 0; if let Ok(c) = ffi::cuda() { let _ = (c.cuCtxGetDevice)(&mut x); } x.max(0) as u32 };
+        match SassCollector::enable(ctx, dev_idx, crate::sass::DEFAULT) {
+            Ok(sc) => { dlog!("sass enabled (worker)"); self.sass = Some(sc); self.sass_t0 = Some(Instant::now()); self.phase = Phase::Sass; true }
+            Err(e) => { self.errors.push(format!("sass metrics: {e}")); self.phase = Phase::Done; false }
+        }
+    }
 
     fn end_sass_phase(&mut self) {
         if let Some(sc) = self.sass.take() {
@@ -366,7 +376,8 @@ impl St {
     /// Top PCs per selected kernel → source line (CUPTI line table of the captured cubin) + SASS counts;
     /// writes each referenced cubin next to the result file.
     fn hot_pcs(&self, a: &PcAgg) -> Vec<HotPc> {
-        let mut by_crc: HashMap<u64, usize> = HashMap::new();
+        let cubins = match CUBINS.lock() { Ok(g) => g, Err(p) => p.into_inner() };
+        let mut by_crc: HashMap<u64, Option<usize>> = HashMap::new();
         let mut out = Vec::new();
         let dir = self.cfg.out.parent().map(|p| p.to_path_buf()).unwrap_or_default();
         for (ki, func) in a.kernels.iter().enumerate() {
@@ -376,18 +387,11 @@ impl St {
             let total: u64 = a.kernel_counts[ki * nr..(ki + 1) * nr].iter().sum();
             if total == 0 { continue; }
             for (crc, off, n, h) in a.hot_pcs(func, self.cfg.hot) {
-                let cb = match by_crc.get(&crc) {
-                    Some(&i) => Some(i),
-                    None => {
-                        let i = self.cubins.iter().position(|c| crate::pcsamp::cubin_crc(c) == Some(crc));
-                        if let Some(i) = i { by_crc.insert(crc, i); }
-                        i
-                    }
-                };
-                let source = cb.and_then(|i| crate::pcsamp::sass_to_source(&self.cubins[i], func, off)).filter(|(f, l)| *l > 0 && !f.is_empty()).map(|(f, l)| format!("{f}:{l}"));
+                let cb = *by_crc.entry(crc).or_insert_with(|| cubins.iter().position(|c| crate::pcsamp::cubin_crc(c) == Some(crc)));
+                let source = cb.and_then(|i| crate::pcsamp::sass_to_source(&cubins[i], func, off)).filter(|(f, l)| *l > 0 && !f.is_empty()).map(|(f, l)| format!("{f}:{l}"));
                 let cubin = cb.and_then(|i| {
                     let p = dir.join(format!("cubin_{crc:016x}.cubin"));
-                    (p.exists() || std::fs::write(&p, &self.cubins[i]).is_ok()).then(|| p.display().to_string())
+                    (p.exists() || std::fs::write(&p, &cubins[i]).is_ok()).then(|| p.display().to_string())
                 });
                 let sass = self.sass_agg.as_ref().and_then(|s| s.pcs.get(func)).and_then(|m| m.iter().find(|((c, p), _)| *c as u64 == (crc & 0xffff_ffff) && *p as u64 == off)).map(|(_, v)| v.clone()).unwrap_or_default();
                 out.push(HotPc { kernel: kernel.clone(), function: func.clone(), cubin_crc: crc, pc_offset: off, samples: n, frac: n as f64 / total as f64, stall: h, sass, source, cubin });
@@ -429,6 +433,20 @@ fn entry<'a>(ks: &'a mut Vec<KernelStat>, name: &str) -> &'a mut KernelStat {
 
 unsafe extern "C" fn callback(_u: *mut c_void, domain: u32, cbid: u32, cbdata: *const c_void) {
     if DONE.load(Ordering::Relaxed) || cbdata.is_null() { return; }
+    // Lazy module loading happens inside our own launch handling (occupancy / attribute queries), i.e. while
+    // IN_CB is set and ST is locked: keep cubins in their own lock, ahead of the reentrancy guard.
+    if domain == ffi::CB_DOMAIN_RESOURCE && cbid == ffi::CBID_RESOURCE_MODULE_LOADED {
+        let rd = &*(cbdata as *const ffi::ResourceData);
+        if rd.resourceDescriptor.is_null() { return; }
+        let m = &*(rd.resourceDescriptor as *const ffi::ModuleResourceData);
+        dlog!("module loaded: {} bytes", m.cubinSize);
+        let mut g = match CUBINS.lock() { Ok(g) => g, Err(p) => p.into_inner() };
+        let have: usize = g.iter().map(|c| c.len()).sum();
+        if !m.pCubin.is_null() && m.cubinSize > 0 && have + m.cubinSize <= CUBIN_CAP {
+            g.push(std::slice::from_raw_parts(m.pCubin as *const u8, m.cubinSize).to_vec());
+        }
+        return;
+    }
     // CUPTI / CUDA calls made from inside this callback can re-enter it on the same thread.
     if IN_CB.with(|f| f.replace(true)) { return; }
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -441,15 +459,6 @@ unsafe extern "C" fn callback(_u: *mut c_void, domain: u32, cbid: u32, cbdata: *
             else if PROFILING.with(|p| p.replace(false)) { st.deep.on_launch_exit(); }
         } else if domain == ffi::CB_DOMAIN_RESOURCE && cbid == ffi::CBID_RESOURCE_CONTEXT_DESTROY_STARTING {
             st.finalize();
-        } else if domain == ffi::CB_DOMAIN_RESOURCE && cbid == ffi::CBID_RESOURCE_MODULE_LOADED {
-            let rd = &*(cbdata as *const ffi::ResourceData);
-            if !rd.resourceDescriptor.is_null() {
-                let m = &*(rd.resourceDescriptor as *const ffi::ModuleResourceData);
-                let have: usize = st.cubins.iter().map(|c| c.len()).sum();
-                if !m.pCubin.is_null() && m.cubinSize > 0 && have + m.cubinSize <= CUBIN_CAP {
-                    st.cubins.push(std::slice::from_raw_parts(m.pCubin as *const u8, m.cubinSize).to_vec());
-                }
-            }
         }
     }));
     if r.is_err() { eprintln!("fta-gpu-metrics: panic in callback"); }
@@ -468,6 +477,14 @@ fn spawn_pc_worker(ctx: usize, dur: Duration) {
             if Instant::now() >= end {
                 dlog!("pc stop");
                 st.stop_pc();
+                let sass = st.cfg.sass.min(st.cfg.budget.mul_f64(0.9).saturating_sub(st.t0.elapsed()));
+                if sass.is_zero() || !st.start_sass(ctx as CUcontext) { st.write(true); return; }
+                drop(g);
+                std::thread::sleep(sass);
+                let mut g = match ST.lock() { Ok(g) => g, Err(p) => p.into_inner() };
+                let Some(st) = g.as_mut() else { return };
+                if DONE.load(Ordering::Relaxed) { return; }
+                st.end_sass_phase();
                 st.write(true);
                 return;
             }
@@ -501,7 +518,7 @@ pub fn init(cfg: DeepCfg) -> Result<(), String> {
     *ST.lock().map_err(|e| e.to_string())? = Some(St {
         cfg, filter, t0: now, phase: Phase::Range, deep, kernels: Vec::new(), launch: BTreeMap::new(), names: HashMap::new(), dev: None,
         last_new: now, range_end: None, pc: None, pc_t0: None, pc_agg: None,
-        sass: None, sass_t0: None, sass_end: None, sass_seen: Vec::new(), sass_agg: None, cubins: Vec::new(), errors: Vec::new(),
+        sass: None, sass_t0: None, sass_end: None, sass_seen: Vec::new(), sass_agg: None, errors: Vec::new(),
     });
     let (sub_f, en_cb) = (c.cuptiSubscribe.ok_or("cuptiSubscribe missing")?, c.cuptiEnableCallback.ok_or("cuptiEnableCallback missing")?);
     unsafe {

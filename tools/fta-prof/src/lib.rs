@@ -6,14 +6,22 @@ pub mod dag;
 pub mod flame;
 pub mod perfetto;
 pub mod roofline;
+pub mod rules2;
+pub mod instr;
+pub mod ranks;
 pub mod stats;
 pub mod diff;
 pub mod mcp;
+pub mod measure;
 pub mod output;
 pub mod run;
 pub mod steady;
 pub mod techniques;
 pub mod whatif;
+pub mod symbolize;
+pub mod query;
+pub mod otlp;
+pub mod check;
 
 use fta_prof_model::Session;
 use output::{Bundle, RunInfo};
@@ -33,6 +41,7 @@ pub fn finalize(mut s: Session, cfg: &analyze::Cfg, contract: Option<&contract::
         let ce = roofline::Ceilings::for_session(&s);
         let (bw, tf) = (ce.dram_gbs.unwrap_or(cfg.peak_bw_gbs), ce.fp32_tflops.unwrap_or(cfg.peak_tflops));
         run.notes.extend(c.apply(&mut s.kernels, bw, tf).into_iter().map(|n| format!("contract: {n}")));
+        run.sol_table = c.sol_table(&s.kernels);
     }
     let mut a = analyze::analyze(&s, cfg);
     // collector findings: keep ids our rules did not raise (e.g. page-faults, or CPU-side sync waits without a GPU trace); remap technique ids to ontology ids
@@ -59,6 +68,7 @@ pub fn finalize(mut s: Session, cfg: &analyze::Cfg, contract: Option<&contract::
             }
         }
     }
+    if let Some(c) = contract { c.attribute(&mut b.session.findings); }
     b.analysis.findings = b.session.findings.clone();
     b
 }
