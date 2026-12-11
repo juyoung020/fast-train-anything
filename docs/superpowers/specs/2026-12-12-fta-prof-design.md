@@ -56,7 +56,7 @@ gpu-idle(유휴 구간 + 직전 CPU 원인), host-sync-in-loop, small-kernel-lau
 
 ## 정확도 검증
 - Nsight Systems 2026.3.2 / Nsight Compute 2026.3.0 이 설치되어 있다 → 같은 샘플 프로그램을 두 도구로 측정해 커널 시간 ±3 %, 주요 지표 ±5 % 이내 일치를 테스트로 고정.
-- GPU 테스트는 `FTA_GPU_TESTS=1` 일 때만 실행(사용자 카트 RL 학습이 GPU 사용 중).
+- GPU 테스트는 `FTA_GPU_TESTS=1` 일 때만 실행.
 
 ## 환경
 Windows 11, RTX 5070 Ti(sm_120), CUDA 13.4, CUPTI `extras/CUPTI/lib/x64`, 헤더 `extras/CUPTI/include`. Linux 빌드도 지원.
