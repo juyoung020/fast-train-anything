@@ -1,5 +1,8 @@
 //! Measurement: timed runs with CPU time, A/A rotation rounds with an IQR noise band (paired changes),
 //! `TFA_MICRO` breakdown fields, provenance (git, CPU model, threads, load, GPU name/usage at start).
+//! Speed rules (same as fta-prof): one wall-clock budget bounds the whole bench (warm-up included; a run
+//! still going at the deadline is killed and discarded), warm-up runs are discarded, and measuring stops at
+//! steady state: CV < 2 % over the last >= 20 iterations, or 95 % CI half-width of the mean <= 2 % after >= 100.
 use crate::util::*;
 use serde_json::{json, Value as J};
 use std::collections::BTreeMap;
@@ -13,6 +16,8 @@ pub struct Run {
     pub cpu: Option<f64>,
     pub out: String,
     pub ok: bool,
+    /// killed at the budget deadline (result unusable)
+    pub timed_out: bool,
 }
 
 #[cfg(windows)]
@@ -70,11 +75,24 @@ mod sys {
 }
 
 pub fn run_timed(cmd: &[String], dir: &Path) -> Res<Run> {
-    run_timed_pad(cmd, dir, 0)
+    run_timed_pad(cmd, dir, 0, None)
+}
+
+/// Kill a process and its children (used at the budget deadline and by `tfa job stop`).
+pub fn kill_tree(pid: u32) {
+    #[cfg(windows)]
+    let _ = std::process::Command::new("taskkill").args(["/PID", &pid.to_string(), "/T", "/F"]).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    #[cfg(not(windows))]
+    {
+        let _ = std::process::Command::new("pkill").args(["-KILL", "-P", &pid.to_string()]).stdout(Stdio::null()).stderr(Stdio::null()).status();
+        let _ = std::process::Command::new("kill").args(["-KILL", &pid.to_string()]).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    }
 }
 
 /// `pad` bytes of env padding (TFA_PAD) shift the child's stack/env layout so layout bias averages out.
-pub fn run_timed_pad(cmd: &[String], dir: &Path, pad: usize) -> Res<Run> {
+/// With a `deadline`, a watchdog thread kills the run when it is reached (`timed_out`); timing is unaffected
+/// because the main thread still blocks in `wait()`.
+pub fn run_timed_pad(cmd: &[String], dir: &Path, pad: usize, deadline: Option<Instant>) -> Res<Run> {
     if cmd.is_empty() {
         return err("empty command");
     }
@@ -101,8 +119,25 @@ pub fn run_timed_pad(cmd: &[String], dir: &Path, pad: usize) -> Res<Run> {
         let _ = se.read_to_end(&mut s);
         s
     });
+    let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
+    let killed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let dog = deadline.map(|d| {
+        let pid = child.id();
+        let killed = killed.clone();
+        std::thread::spawn(move || {
+            if let Err(std::sync::mpsc::RecvTimeoutError::Timeout) = done_rx.recv_timeout(d.saturating_duration_since(Instant::now())) {
+                killed.store(true, std::sync::atomic::Ordering::SeqCst);
+                kill_tree(pid);
+            }
+        })
+    });
     let status = child.wait().map_err(|e| e.to_string())?;
     let wall = t0.elapsed().as_secs_f64();
+    let _ = done_tx.send(());
+    if let Some(h) = dog {
+        let _ = h.join();
+    }
+    let timed_out = killed.load(std::sync::atomic::Ordering::SeqCst);
     #[cfg(windows)]
     let cpu = sys::child_cpu(&child);
     #[cfg(unix)]
@@ -113,7 +148,7 @@ pub fn run_timed_pad(cmd: &[String], dir: &Path, pad: usize) -> Res<Run> {
     #[cfg(not(any(windows, unix)))]
     let cpu = None;
     let out = format!("{}\n{}", String::from_utf8_lossy(&t1.join().unwrap_or_default()), String::from_utf8_lossy(&t2.join().unwrap_or_default()));
-    Ok(Run { wall, cpu, out, ok: status.success() })
+    Ok(Run { wall, cpu, out, ok: status.success() && !timed_out, timed_out })
 }
 
 /// Last occurrence of `<prefix><number>` in the output.
@@ -301,32 +336,83 @@ pub fn provenance(dir: &Path) -> J {
     })
 }
 
+/// Measurement-time control shared by every bench mode.
+#[derive(Clone, Debug)]
+pub struct Speed {
+    /// wall-clock seconds for the whole bench, warm-up and calibration included
+    pub budget_s: f64,
+    /// fixed number of timed iterations/rounds (still bounded by the budget); None = auto stop
+    pub fixed: Option<usize>,
+    /// auto stop at steady state (ignored when `fixed` is set)
+    pub steady: bool,
+    /// CV threshold over the last `STEADY_WINDOW` iterations
+    pub cv: f64,
+}
+impl Default for Speed {
+    fn default() -> Self {
+        Speed { budget_s: 60.0, fixed: None, steady: true, cv: 0.02 }
+    }
+}
+pub const STEADY_WINDOW: usize = 20;
+pub const CI_MIN_N: usize = 100;
+pub const CI_HALF_WIDTH: f64 = 0.02;
+/// Hard cap on auto iterations (a trivially fast command could otherwise spin the whole budget).
+pub const AUTO_MAX: usize = 10_000;
+
+/// Steady state of post-warm-up values: CV < `cv` over the last 20, or 95 % CI half-width of the mean
+/// <= 2 % after >= 100. Returns a human-readable reason.
+pub fn steady_reason(xs: &[f64], cv: f64) -> Option<String> {
+    let msd = |w: &[f64]| {
+        let n = w.len() as f64;
+        let m = w.iter().sum::<f64>() / n;
+        (m, (w.iter().map(|x| (x - m).powi(2)).sum::<f64>() / (n - 1.0).max(1.0)).sqrt())
+    };
+    if xs.len() < STEADY_WINDOW {
+        return None;
+    }
+    let (m, sd) = msd(&xs[xs.len() - STEADY_WINDOW..]);
+    if m > 0.0 && sd / m < cv {
+        return Some(format!("steady: CV {:.2}% < {:.1}% over the last {STEADY_WINDOW} of {}", sd / m * 100.0, cv * 100.0, xs.len()));
+    }
+    if xs.len() >= CI_MIN_N {
+        let (m, sd) = msd(xs);
+        let hw = 1.96 * sd / (xs.len() as f64).sqrt() / m;
+        if m > 0.0 && hw <= CI_HALF_WIDTH {
+            return Some(format!("steady: 95% CI half-width {:.2}% <= {:.0}% after {}", hw * 100.0, CI_HALF_WIDTH * 100.0, xs.len()));
+        }
+    }
+    None
+}
+
 pub struct AbOpts {
-    /// stop early once every side's rel stdev <= this (e.g. 0.005) after >= 5 rounds
-    pub until_stable: Option<f64>,
-    /// hard cap on total measuring time (seconds)
-    pub max_time: Option<f64>,
     pub baseline: Vec<String>,
     pub candidate: Vec<String>,
-    pub rounds: usize,
     pub warmup: usize,
     pub metric_prefix: Option<String>,
     pub higher_is_better: bool,
     pub micro: bool,
+    pub speed: Speed,
 }
 
 /// A/A rotation: each round runs [baseline, baseline(A/A), candidate] rotated left by round%3,
-/// so drift (thermal, caches, other jobs) hits every side equally. Warm-up once per side first.
+/// so drift (thermal, caches, other jobs) hits every side equally. Warm-up once per side first (discarded).
+/// Rounds continue until every side is steady (on the judged values), the fixed round count, or the budget.
 pub fn ab_bench(dir: &Path, o: &AbOpts) -> Res<J> {
+    let t_start = Instant::now();
+    let deadline = t_start + std::time::Duration::from_secs_f64(o.speed.budget_s.max(0.1));
     let sides = [&o.baseline, &o.baseline, &o.candidate];
     for _ in 0..o.warmup {
         for s in [&o.baseline, &o.candidate] {
-            let r = run_timed(s, dir)?;
+            let r = run_timed_pad(s, dir, 0, Some(deadline))?;
+            if r.timed_out {
+                return err(format!("budget {}s ran out during warm-up of `{}` — raise --budget", o.speed.budget_s, s.join(" ")));
+            }
             if !r.ok {
                 return err(format!("warm-up of `{}` failed:\n{}", s.join(" "), clip(&r.out, 1500)));
             }
         }
     }
+    let warmup_s = t_start.elapsed().as_secs_f64();
     let mut wall = [vec![], vec![], vec![]];
     let mut cpu = [vec![], vec![], vec![]];
     let mut metric = [vec![], vec![], vec![]];
@@ -334,26 +420,31 @@ pub fn ab_bench(dir: &Path, o: &AbOpts) -> Res<J> {
     let mut warnings = vec![];
     let overhead = calibrate_overhead(dir, 5);
     let mut rng = Rng(now());
-    let t_start = Instant::now();
+    let t_measure = Instant::now();
     let mut rounds_done = 0;
-    for round in 0..o.rounds.max(1) {
-        if let Some(mt) = o.max_time {
-            if round >= 3 && t_start.elapsed().as_secs_f64() > mt {
-                warnings.push(format!("stopped after {round} rounds: --max-time {mt}s"));
-                break;
-            }
+    let max_rounds = o.speed.fixed.unwrap_or(AUTO_MAX).max(1);
+    let mut stop = format!("round limit {max_rounds}");
+    'rounds: for round in 0..max_rounds {
+        if Instant::now() >= deadline {
+            stop = format!("budget {}s", o.speed.budget_s);
+            break;
         }
-        if let Some(th) = o.until_stable {
-            let rs = |v: &Vec<f64>| { let m = v.iter().sum::<f64>() / v.len() as f64; (v.iter().map(|x| (x - m).powi(2)).sum::<f64>() / v.len() as f64).sqrt() / m };
-            if round >= 5 && wall.iter().all(|v| rs(v) <= th) {
-                break;
-            }
-        }
-        rounds_done += 1;
         let mut order = [0usize, 1, 2];
         order.rotate_left(round % 3);
+        let lens = (wall.each_ref().map(|v| v.len()), cpu.each_ref().map(|v| v.len()), metric.each_ref().map(|v| v.len()), micro.each_ref().map(|v| v.len()));
         for &side in &order {
-            let r = run_timed_pad(sides[side], dir, rng.below(4096))?;
+            let r = run_timed_pad(sides[side], dir, rng.below(4096), Some(deadline))?;
+            if r.timed_out {
+                // drop the partial round so the sides stay paired
+                for i in 0..3 {
+                    wall[i].truncate(lens.0[i]);
+                    cpu[i].truncate(lens.1[i]);
+                    metric[i].truncate(lens.2[i]);
+                    micro[i].truncate(lens.3[i]);
+                }
+                stop = format!("budget {}s (run killed at the deadline, partial round discarded)", o.speed.budget_s);
+                break 'rounds;
+            }
             if !r.ok {
                 return err(format!("round {round}: `{}` failed:\n{}", sides[side].join(" "), clip(&r.out, 1500)));
             }
@@ -378,7 +469,20 @@ pub fn ab_bench(dir: &Path, o: &AbOpts) -> Res<J> {
                 micro[side].push(m);
             }
         }
+        rounds_done += 1;
+        if o.speed.fixed.is_none() && o.speed.steady {
+            let judged = if o.metric_prefix.is_some() && metric.iter().all(|m| m.len() == rounds_done) { &metric } else { &wall };
+            let rs: Vec<Option<String>> = judged.iter().map(|v| steady_reason(v, o.speed.cv)).collect();
+            if rs.iter().all(|r| r.is_some()) {
+                stop = format!("{} (every side)", rs[2].clone().unwrap());
+                break;
+            }
+        }
     }
+    if o.speed.fixed.is_some_and(|f| rounds_done < f) || (o.speed.fixed.is_none() && stop.starts_with("budget") && rounds_done < STEADY_WINDOW) {
+        warnings.push(format!("{stop} reached after {rounds_done} rounds — not steady; raise --budget for a firmer verdict"));
+    }
+    let measure_s = t_measure.elapsed().as_secs_f64();
     let use_metric = o.metric_prefix.is_some() && metric.iter().all(|m| m.len() == wall[0].len());
     let (vals, lower_better) = if use_metric { (&metric, !o.higher_is_better) } else { (&wall, true) };
     let pct = |a: &[f64], b: &[f64]| -> Vec<f64> { a.iter().zip(b).map(|(x, y)| (y - x) / x * 100.0).collect() };
@@ -427,10 +531,12 @@ pub fn ab_bench(dir: &Path, o: &AbOpts) -> Res<J> {
     Ok(json!({
         "mode": "aa-rotation",
         "rounds_done": rounds_done, "harness_overhead_s": overhead,
+        "measurement": {"budget_s": o.speed.budget_s, "total_s": t_start.elapsed().as_secs_f64(), "warmup_s": warmup_s, "measure_s": measure_s,
+            "warmup_discarded_per_side": o.warmup, "stop": stop, "fixed_rounds": o.speed.fixed, "steady_rule": {"cv_lt": o.speed.cv, "window": STEADY_WINDOW, "ci95_half_width_le": CI_HALF_WIDTH, "ci_min_n": CI_MIN_N}},
         "tukey_outliers": outliers,
         "bootstrap": {"verdict": bv, "ci95_change_pct": [blo, bhi], "noise_threshold_pct": 1.0},
         "judged_on": if use_metric { format!("metric `{}` ({} is better)", o.metric_prefix.clone().unwrap_or_default(), if o.higher_is_better {"higher"} else {"lower"}) } else { "wall time".into() },
-        "rounds": o.rounds, "warmup_per_side": o.warmup,
+        "warmup_per_side": o.warmup,
         "verdict": verdict,
         "speedup": speedup,
         "paired_change_pct": q["cand"], "aa_band_pct": q["aa"],
@@ -454,6 +560,26 @@ mod tests {
         let b: Vec<f64> = a.iter().map(|x| x * 0.8).collect();
         assert_eq!(bootstrap_change(&a, &b, 1.0, 1000, 1).0, "improved");
         assert_eq!(bootstrap_change(&a, &a, 1.0, 1000, 1).0, "no-change");
+    }
+    #[test]
+    fn steady_rules() {
+        // warm-up excluded by the caller; 19 values never steady, 20 tight values are
+        let tight: Vec<f64> = (0..20).map(|i| 1.0 + (i % 3) as f64 * 0.005).collect();
+        assert!(steady_reason(&tight[..19], 0.02).is_none());
+        assert!(steady_reason(&tight, 0.02).unwrap().contains("CV"));
+        // CV ~13 %: never window-steady; CI rule needs ~163 values
+        let noisy = |n: usize| (0..n).map(|i| if i % 2 == 0 { 1.0 } else { 1.3 }).collect::<Vec<f64>>();
+        assert!(steady_reason(&noisy(120), 0.02).is_none());
+        assert!(steady_reason(&noisy(250), 0.02).unwrap().contains("CI"));
+    }
+    #[test]
+    fn deadline_kills_a_long_run() {
+        let dir = std::env::temp_dir();
+        let cmd: Vec<String> = if cfg!(windows) { ["powershell", "-NoProfile", "-Command", "Start-Sleep 20"].map(String::from).to_vec() } else { ["sleep", "20"].map(String::from).to_vec() };
+        let t = Instant::now();
+        let r = run_timed_pad(&cmd, &dir, 0, Some(Instant::now() + std::time::Duration::from_millis(800))).unwrap();
+        assert!(r.timed_out && !r.ok);
+        assert!(t.elapsed().as_secs_f64() < 10.0, "{:?}", t.elapsed());
     }
     #[test]
     fn quartiles_match_python() {

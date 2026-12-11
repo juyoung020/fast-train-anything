@@ -1,4 +1,4 @@
-//! `tfa card <module>` / `tfa card coverage`: module cards built by ontology/cards/build_cards.py.
+//! `tfa card <module>` / `tfa card coverage`: module cards built by `tfa card build` (cardbuild.rs).
 use crate::unit::Outcome;
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
@@ -89,7 +89,7 @@ pub fn coverage(root: &Path) -> Result<Outcome, String> {
         text += "PASS every id is in card_map and in each card it lists";
         Ok(Outcome::new("pass", data, text))
     } else {
-        text += &format!("FAIL missing {missing:?} unknown {unknown:?} absent {absent:?} bad {bad_bucket:?} none-without-reason {no_reason:?}\n  fix: python ontology/cards/build_cards.py");
+        text += &format!("FAIL missing {missing:?} unknown {unknown:?} absent {absent:?} bad {bad_bucket:?} none-without-reason {no_reason:?}\n  fix: tfa card build");
         Ok(Outcome::new("fail", data, text))
     }
 }
@@ -98,8 +98,11 @@ pub fn card(root: &Path, name: &str) -> Result<Outcome, String> {
     if name == "coverage" {
         return coverage(root);
     }
+    if name == "build" {
+        return crate::cardbuild::build(root);
+    }
     if !BUCKETS.contains(&name) {
-        return Err(format!("unknown card `{name}` (one of {} or coverage)", BUCKETS.join(", ")));
+        return Err(format!("unknown card `{name}` (one of {}, coverage or build)", BUCKETS.join(", ")));
     }
     let p = root.join(format!("ontology/cards/{name}.md"));
     let text = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;

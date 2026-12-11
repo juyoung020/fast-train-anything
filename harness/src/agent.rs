@@ -275,7 +275,7 @@ pub fn check(project: &Path, units: Vec<String>, no_bench: bool, max_slowdown: f
         let mut bench = J::Null;
         if verdict == "pass" && !no_bench {
             if let Some(b) = &u.bench {
-                let r = benchx::ab_bench(project, &benchx::AbOpts { baseline: shell_split(&b.baseline), candidate: shell_split(&b.candidate), rounds: b.rounds.unwrap_or(5), warmup: 1, metric_prefix: b.metric_prefix.clone(), higher_is_better: b.higher_is_better.unwrap_or(true), micro: false, until_stable: None, max_time: None })?;
+                let r = benchx::ab_bench(project, &benchx::AbOpts { baseline: shell_split(&b.baseline), candidate: shell_split(&b.candidate), warmup: 1, metric_prefix: b.metric_prefix.clone(), higher_is_better: b.higher_is_better.unwrap_or(true), micro: false, speed: benchx::Speed { fixed: b.rounds, ..Default::default() } })?;
                 let cq1 = r["paired_change_pct"]["q1"].as_f64().unwrap_or(0.0);
                 let band = r["aa_band_pct"]["q3"].as_f64().unwrap_or(0.0).max(max_slowdown);
                 let lower_better = !r["judged_on"].as_str().unwrap_or("").starts_with("metric") || !b.higher_is_better.unwrap_or(true);
@@ -358,7 +358,7 @@ pub fn go(project: &Path, o: GoOpts) -> Res<Outcome> {
                 let mut extra = String::new();
                 if o.bench {
                     if let Some(b) = &u.bench {
-                        let r = benchx::ab_bench(project, &benchx::AbOpts { baseline: shell_split(&b.baseline), candidate: shell_split(&b.candidate), rounds: b.rounds.unwrap_or(5), warmup: 1, metric_prefix: b.metric_prefix.clone(), higher_is_better: b.higher_is_better.unwrap_or(true), micro: false, until_stable: None, max_time: None })?;
+                        let r = benchx::ab_bench(project, &benchx::AbOpts { baseline: shell_split(&b.baseline), candidate: shell_split(&b.candidate), warmup: 1, metric_prefix: b.metric_prefix.clone(), higher_is_better: b.higher_is_better.unwrap_or(true), micro: false, speed: benchx::Speed { fixed: b.rounds, ..Default::default() } })?;
                         extra = format!(" bench {} speedup {}", r["verdict"], r["speedup"]);
                         save_unit_bench(project, &u, &r)?;
                     }

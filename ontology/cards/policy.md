@@ -1,4 +1,4 @@
-# card: policy (667 techniques)
+# card: policy (653 techniques)
 
 Review EVERY line. Apply all that fit; for skipped ones note why in the design contract.
 
@@ -613,18 +613,6 @@ Review EVERY line. Apply all that fit; for skipped ones note why in the design c
 - [ ] accumulator-as-next-mma-operand — 2층 MLP(Linear→활성화→Linear)를 한 커널로 짤 때 첫 GEMM 결과를 레지스터에서 두 번째 GEMM 입력으로 (repos: 1, evidence: modular/modular)
 - [ ] w4a4-int4-tensorcore-gemm — Ampere/Ada 에서 큰 배치 추론(롤아웃 대량 평가)의 GEMM 을 4비트 정수 텐서코어로 (repos: 1, evidence: spcl/QuaRot)
 
-## optimizer-design (9)
-
-- [ ] newton-schulz-orthogonalized-update — 트랜스포머·CNN 은닉 가중치 업데이트에 적용해 같은 손실을 더 적은 스텝으로 도달. 행렬곱 3개×5회라 GEMM 비용만 추가되고 bf16 텐서코어로 돈다. (repos: 6, evidence: KellerJordan/Muon)
-- [ ] decoupled-weight-decay-matrix-optimizer — 긴 학습에서 가중치·활성값 RMS 가 커져 bf16 범위를 벗어나는 것을 막는다(README 의 '대규모 확장 핵심 2가지' 중 하나). (repos: 1, evidence: MoonshotAI/Moonlight)
-- [ ] grpo-group-baseline — LLM·다중 샘플 가능한 RL 에서 critic 메모리·학습을 제거. (repos: 1, evidence: ref/deepseek)
-- [ ] unit-norm-weight-projection — 큰 배치·높은 업데이트 비율 SAC 에서 가중치 노름 폭주를 막아 큰 학습률 사용 (repos: 1, evidence: Denys88/rl_games)
-- [ ] cautious-update-mask — 모멘텀이 현재 기울기와 반대로 미는 성분을 줄여 진동을 줄인다(어떤 모멘텀 옵티마이저에도 덧붙일 수 있음). (repos: 1, evidence: lucidrains/lion-pytorch)
-- [ ] cispo-clip-is-weight — 낮은 확률 반성 토큰이 클립돼 사라지는 문제를 막는다. (repos: 1, evidence: ref/minimax)
-- [ ] factored-second-moment-adafactor — 옵티마이저 상태 메모리를 O(n+m) 으로 (repos: 1, evidence: google-research/t5x)
-- [ ] online-weight-averaging — lr 감쇠 없이도 평균 가중치로 좋은 체크포인트를 얻는다 — Schedule-Free 의 외부 평균판. (repos: 1, evidence: mlfoundations/open_lm)
-- [ ] risk-seeking-elite-policy-gradient — 최적 1개를 찾는 탐색형 RL(설계·식 탐색)에서 상위 분위 샘플만 써서 기울기 분산과 비용을 줄인다. (repos: 1, evidence: WassimTenachi/PhySO)
-
 ## algo-selection (7)
 
 - [ ] alpha-beta-cost-model-select — 통신·GEMM 시간 모델로 겹치기 청크 크기·SM 분할을 정한다. (repos: 3, evidence: ByteDance-Seed/Triton-distributed)
@@ -645,6 +633,16 @@ Review EVERY line. Apply all that fit; for skipped ones note why in the design c
 - [ ] sparse-policy-distillation — 최종 정책을 몇 항짜리 다항식으로 줄여 임베디드 추론 비용을 낮춘다. (repos: 1, evidence: nzolman/sindy-rl)
 - [ ] symbolic-distillation-layer-replacement — 추정: 환경 안의 작은 학습된 대리모델(예: 공력 계수 MLP)을 닫힌 수식으로 바꾸면 커널 생성·CUDA 이식이 쉬워지고 롤아웃이 가벼워진다. (repos: 1, evidence: astroautomata/SymTorch)
 
+## optimizer-design (7)
+
+- [ ] newton-schulz-orthogonalized-update — 트랜스포머·CNN 은닉 가중치 업데이트에 적용해 같은 손실을 더 적은 스텝으로 도달. 행렬곱 3개×5회라 GEMM 비용만 추가되고 bf16 텐서코어로 돈다. (repos: 6, evidence: KellerJordan/Muon)
+- [ ] decoupled-weight-decay-matrix-optimizer — 긴 학습에서 가중치·활성값 RMS 가 커져 bf16 범위를 벗어나는 것을 막는다(README 의 '대규모 확장 핵심 2가지' 중 하나). (repos: 1, evidence: MoonshotAI/Moonlight)
+- [ ] grpo-group-baseline — LLM·다중 샘플 가능한 RL 에서 critic 메모리·학습을 제거. (repos: 1, evidence: ref/deepseek)
+- [ ] unit-norm-weight-projection — 큰 배치·높은 업데이트 비율 SAC 에서 가중치 노름 폭주를 막아 큰 학습률 사용 (repos: 1, evidence: Denys88/rl_games)
+- [ ] cautious-update-mask — 모멘텀이 현재 기울기와 반대로 미는 성분을 줄여 진동을 줄인다(어떤 모멘텀 옵티마이저에도 덧붙일 수 있음). (repos: 1, evidence: lucidrains/lion-pytorch)
+- [ ] cispo-clip-is-weight — 낮은 확률 반성 토큰이 클립돼 사라지는 문제를 막는다. (repos: 1, evidence: ref/minimax)
+- [ ] online-weight-averaging — lr 감쇠 없이도 평균 가중치로 좋은 체크포인트를 얻는다 — Schedule-Free 의 외부 평균판. (repos: 1, evidence: mlfoundations/open_lm)
+
 ## sparsity (7)
 
 - [ ] semi-structured-2-4-sparsity — 희소 텐서코어 가속을 노리는 추론용 정책망은 2:4 마스크를 OBS 점수로 고른다 (repos: 2, evidence: pytorch/ao)
@@ -664,15 +662,6 @@ Review EVERY line. Apply all that fit; for skipped ones note why in the design c
 - [ ] deferred-weight-grad — 파이프라인·다단 모델에서 다음 단계가 기다리는 dgrad만 먼저 보내고 wgrad는 빈 시간에. (repos: 1, evidence: deepseek-ai/DualPipe)
 - [ ] l2-bulk-prefetch — 다음 커널이 읽을 작은 가중치(초안 모델 등)를 앞 커널이 도는 동안 L2 에 올려 둔다(sm90+) (repos: 1, evidence: sgl-project/sglang)
 
-## problem-structure (6)
-
-- [ ] compact-basis-design-space — 정책·형상 파라미터를 대표 기저 몇 개의 가중치로 줄여 탐색 차원·샘플 수를 줄임 (repos: 1, evidence: UCBCFD/AirDbM)
-- [ ] patch-whitening-init — 입력 통계를 데이터에서 바로 계산해 첫 층 학습을 생략 — 관측 정규화/화이트닝을 학습 대신 분석으로. (repos: 1, evidence: KellerJordan/cifar10-airbench)
-- [ ] constant-kkt-prefactor — 학습 루프 안 반복 선형/QP 풀이의 행렬이 고정이면 루프 밖에서 한 번 분해하고 스텝마다 역대입만. (repos: 1, evidence: LSDOlab/lsdo_geo)
-- [ ] kronecker-ssm-factorisation — d 차원 상태의 (d·ν)² 공분산 대신 ν² 하나 또는 d 개의 ν² 블록만 다뤄 고차원 신경 ODE·필터의 비용을 O(d³) 에서 … (repos: 1, evidence: pnkraemer/probdiffeq)
-- [ ] pseudospectral-mission-discretization — 궤적·임무 단위 기준해(시연 데이터, 보상 기준선)를 시간 적분 대신 행렬곱 D·f, I·f 로 한 번에 푸는 방식 (repos: 1, evidence: leadsgroup/RCAIDE_LEADS)
-- [ ] separable-lowrank-covariance — 신경망 가중치처럼 n 이 수천~수만인 ES 탐색은 대각 또는 rank-k 공분산으로 메모리·시간을 선형으로 만든다. (repos: 1, evidence: CMA-ES/pycma)
-
 ## data-pipeline (5)
 
 - [ ] pinned-host-staging — 매 체크포인트마다 핀 메모리를 새로 잡는 비용(수 초)을 없애고, 같은 형상 상태를 재사용 버퍼로 내린다. (repos: 5, evidence: ByteDance-Seed/ByteCheckpoint)
@@ -681,21 +670,6 @@ Review EVERY line. Apply all that fit; for skipped ones note why in the design c
 - [ ] shared-weights-version-poll — 추론 프로세스가 매 스텝 가중치를 받지 않고 버전 정수 비교만으로 갱신 여부 판단 (repos: 1, evidence: alex-petrenko/sample-factory)
 - [ ] freshest-state-first — 비동기 액터-학습기 사이 대역폭이 모자랄 때 가중치·상태는 최신 사본만 덮어쓰기 전송해 지연을 묶는다 (repos: 1, evidence: TetherLRS/TetherLRS)
 
-## training-loop (5)
-
-- [ ] actor-learner-device-split — CPU 시뮬 + 다중 GPU 면 GPU 하나는 추론 전용, 나머지는 학습 전용으로 파이프라인 (repos: 2, evidence: ref/google)
-- [ ] loss-spike-skip-update — 조건부 갱신을 장치 텐서 마스크로 — RL의 조기종료·클리핑 판정에도 같은 요령. (repos: 2, evidence: karpathy/llm.c)
-- [ ] causal-time-weighting — 장기 지평 예측(월드모델·롤아웃 손실)에서 앞 시점을 먼저 맞추게 가중. (repos: 1, evidence: PINNeAPPle-Labs/PINNeAPPle)
-- [ ] privileged-clean-measurements — 비대칭 actor-critic 에서 잡음 모델은 장치층에 두고 같은 키로 sim/real 정책 입력을 통일. (repos: 1, evidence: google-deepmind/mujoco_playground)
-- [ ] rl-generation-pause-weight-sync — 비동기 RL 에서 추론 서버를 내리지 않고 정책 가중치만 갈아 끼워 재기동 비용을 없앤다 (repos: 1, evidence: ModelTC/LightLLM)
-
-## convergence-control (4)
-
-- [ ] pi-step-controller — 적응 적분 시뮬에서 거부 스텝을 줄여 롤아웃 꼬리 지연을 줄인다 (repos: 2, evidence: SciML/OrdinaryDiffEq.jl)
-- [ ] acceptance-ratio-trust-region-autotune — 학습률·KL 신뢰영역 조정에도 같은 구조(실제/예측 개선 비율로 확대·축소, 상하한) 적용 가능 (repos: 1, evidence: OpenSCvx/OpenSCvx)
-- [ ] lr-warmup-weighted-averaging — 워밍업과 반복 평균을 같이 쓸 때 초기의 나쁜 반복이 최종 평균을 끌어내리지 않게. (repos: 1, evidence: facebookresearch/schedule_free)
-- [ ] noisy-solver-fd-trim-settings — 잡음 섞인 시뮬(반복 해법·확률 요소) 위에서 트림·경사를 구할 땐 FD 스텝을 잡음보다 크게, 허용오차를 잔차 수준에 맞춘다. (repos: 1, evidence: DLR-AE/LoadsKernel)
-
 ## multi-device (4)
 
 - [ ] fp8-weight-allgather — FP8 all-gather 로 FSDP 통신량을 절반으로 줄이면서 층마다 스케일 커널을 따로 띄우지 않는다 (repos: 3, evidence: pytorch/ao)
@@ -703,25 +677,12 @@ Review EVERY line. Apply all that fit; for skipped ones note why in the design c
 - [ ] weighted-prefix-partition — 비용이 다른 환경(에피소드 길이·충돌 수)을 여러 GPU/프로세스에 나눌 때 비용 가중 누적합으로 경계 결정 (repos: 1, evidence: DLR-AMR/t8code)
 - [ ] multi-nic-slice-striping — 노드 간 가중치 배포(학습기→롤아웃 서버)·KV 이동을 NIC 여러 장에 나눠 대역폭을 합친다 (repos: 1, evidence: kvcache-ai/Mooncake)
 
-## parallelism-model (4)
+## problem-structure (4)
 
-- [ ] tensor-parallelism — 단일 GPU에 안 들어가는 층 폭일 때. 작은 모델엔 데이터 병렬이 우선. (repos: 1, evidence: NVIDIA/Megatron-LM)
-- [ ] expert-tensor-parallel-decoupled — 어텐션은 TP8 로 나누되 전문가는 ETP1·EP16 으로 전문가 GEMM 을 쪼개지 않아 효율 유지. (repos: 1, evidence: alibaba/Pai-Megatron-Patch)
-- [ ] factor-based-sharding-rule — 직접 분산 코드를 짤 때도 텐서 차원을 '공유 인자'로 적어 두면 어느 연산 뒤 통신이 필요한지 기계적으로 보인다 (repos: 1, evidence: openxla/shardy)
-- [ ] tensor-parallel-newton-schulz — TP 로 쪼갠 QKV·MLP 가중치에 Muon 적용(Megatron Core 통합). (repos: 1, evidence: NVIDIA-NeMo/Emerging-Optimizers)
-
-## simd-intrinsics (4)
-
-- [ ] lut-based-lowbit-gemv — CPU 롤아웃 워커에서 저비트 정책을 돌릴 때 곱셈을 표 조회 + 덧셈으로 바꾼다 (repos: 3, evidence: Vahe1994/AQLM)
-- [ ] simd-sorting-network — 우선순위 리플레이·top-k·중앙값 계산의 정렬을 SIMD 정렬로 (repos: 2, evidence: google/highway)
-- [ ] ternary-2bit-int8-dot-simd — CPU 롤아웃 워커에서 저비트 정책의 GEMV 를 메모리 대역 4~8배 절감 + 정수 SIMD 로 (repos: 1, evidence: microsoft/BitNet)
-- [ ] core-type-kernel-dispatch — CPU 커널을 코어 마이크로아키텍처별로 나누고 감지 실패 시 보수적 판으로 폴백 (repos: 1, evidence: PaddlePaddle/Paddle-Lite)
-
-## diagnose (3)
-
-- [ ] per-chip-batch-comm-roofline — 병렬 전략·배치 크기를 계산으로 먼저 정함 (repos: 1, evidence: ref/google)
-- [ ] launch-delay-stats — 작은 MLP 정책·환경 스텝 커널이 수 us라면 런치 바운드 여부를 이 통계로 확정 (repos: 1, evidence: facebookresearch/HolisticTraceAnalysis)
-- [ ] trace-critical-path-attribution — 가장 오래 걸리는 커널이 아니라 '경로 위' 커널부터 최적화해야 스텝 시간이 준다 (repos: 1, evidence: facebookresearch/HolisticTraceAnalysis)
+- [ ] compact-basis-design-space — 정책·형상 파라미터를 대표 기저 몇 개의 가중치로 줄여 탐색 차원·샘플 수를 줄임 (repos: 1, evidence: UCBCFD/AirDbM)
+- [ ] patch-whitening-init — 입력 통계를 데이터에서 바로 계산해 첫 층 학습을 생략 — 관측 정규화/화이트닝을 학습 대신 분석으로. (repos: 1, evidence: KellerJordan/cifar10-airbench)
+- [ ] pseudospectral-mission-discretization — 궤적·임무 단위 기준해(시연 데이터, 보상 기준선)를 시간 적분 대신 행렬곱 D·f, I·f 로 한 번에 푸는 방식 (repos: 1, evidence: leadsgroup/RCAIDE_LEADS)
+- [ ] separable-lowrank-covariance — 신경망 가중치처럼 n 이 수천~수만인 ES 탐색은 대각 또는 rank-k 공분산으로 메모리·시간을 선형으로 만든다. (repos: 1, evidence: CMA-ES/pycma)
 
 ## hyperparameter-optimization (3)
 
@@ -735,6 +696,12 @@ Review EVERY line. Apply all that fit; for skipped ones note why in the design c
 - [ ] synthetic-warmup-zero-lr — RL 학습 시작 전 가짜 롤아웃·업데이트로 torch.compile·CUDA Graph·cuBLAS 선택을 끝내고 옵티마이저·스케줄러를 원상복구 (repos: 1, evidence: mlcommons/training_results_v6.0)
 - [ ] cuda-graph-scope-selection — PPO 업데이트 등 학습 스텝도 정적 모양이면 그래프로 묶어 호스트 발사 오버헤드를 없애되, 데이터 의존 분기·검사는 그래프 밖에 둔다. (repos: 1, evidence: NVIDIA/skills)
 
+## parallelism-model (3)
+
+- [ ] tensor-parallelism — 단일 GPU에 안 들어가는 층 폭일 때. 작은 모델엔 데이터 병렬이 우선. (repos: 1, evidence: NVIDIA/Megatron-LM)
+- [ ] expert-tensor-parallel-decoupled — 어텐션은 TP8 로 나누되 전문가는 ETP1·EP16 으로 전문가 GEMM 을 쪼개지 않아 효율 유지. (repos: 1, evidence: alibaba/Pai-Megatron-Patch)
+- [ ] tensor-parallel-newton-schulz — TP 로 쪼갠 QKV·MLP 가중치에 Muon 적용(Megatron Core 통합). (repos: 1, evidence: NVIDIA-NeMo/Emerging-Optimizers)
+
 ## preprocessing-reduction (3)
 
 - [ ] fp8-weight-cast-cache-microbatch — 기울기 누적·여러 미니배치 에폭(PPO)에서 바뀌지 않은 가중치의 변환은 한 번만 (repos: 1, evidence: NVIDIA/TransformerEngine)
@@ -747,11 +714,17 @@ Review EVERY line. Apply all that fit; for skipped ones note why in the design c
 - [ ] partial-rollout-resume — 아주 긴 응답(꼬리)을 기다리느라 가중치 갱신이 막히지 않게 한다 (repos: 2, evidence: OpenRLHF/OpenRLHF)
 - [ ] cache-aware-scheduling — 같은 프롬프트의 n 개 샘플을 연달아 스케줄해 퇴출 전에 접두사를 재사용하게 한다 (repos: 1, evidence: sgl-project/sglang)
 
-## thread-sync-reduction (3)
+## simd-intrinsics (3)
 
-- [ ] generation-weight-sync-lock — 배치 내 정책 일관성을 지키는 최소 동기화 지점만 둔다 (repos: 1, evidence: OpenRLHF/OpenRLHF)
-- [ ] atomic-compare-minmax — 스레드별 국소값을 계산한 뒤 공유 변수 갱신은 한 번만 atomic compare로 하면 critical 구간 경합이 준다 (repos: 1, evidence: su2code/SU2)
-- [ ] torch-num-threads-control — 작은 MLP 정책을 CPU 로 여러 개 병렬 학습할 때 프로세스당 스레드를 1~2 로 제한. (repos: 1, evidence: DLR-RM/rl-baselines3-zoo)
+- [ ] lut-based-lowbit-gemv — CPU 롤아웃 워커에서 저비트 정책을 돌릴 때 곱셈을 표 조회 + 덧셈으로 바꾼다 (repos: 3, evidence: Vahe1994/AQLM)
+- [ ] ternary-2bit-int8-dot-simd — CPU 롤아웃 워커에서 저비트 정책의 GEMV 를 메모리 대역 4~8배 절감 + 정수 SIMD 로 (repos: 1, evidence: microsoft/BitNet)
+- [ ] core-type-kernel-dispatch — CPU 커널을 코어 마이크로아키텍처별로 나누고 감지 실패 시 보수적 판으로 폴백 (repos: 1, evidence: PaddlePaddle/Paddle-Lite)
+
+## training-loop (3)
+
+- [ ] actor-learner-device-split — CPU 시뮬 + 다중 GPU 면 GPU 하나는 추론 전용, 나머지는 학습 전용으로 파이프라인 (repos: 2, evidence: ref/google)
+- [ ] privileged-clean-measurements — 비대칭 actor-critic 에서 잡음 모델은 장치층에 두고 같은 키로 sim/real 정책 입력을 통일. (repos: 1, evidence: google-deepmind/mujoco_playground)
+- [ ] rl-generation-pause-weight-sync — 비동기 RL 에서 추론 서버를 내리지 않고 정책 가중치만 갈아 끼워 재기동 비용을 없앤다 (repos: 1, evidence: ModelTC/LightLLM)
 
 ## verification (3)
 
@@ -759,15 +732,20 @@ Review EVERY line. Apply all that fit; for skipped ones note why in the design c
 - [ ] equivalent-param-remap-hook — 학습된 정책을 배포용 재구성 모듈로 옮길 때 로드 훅으로 파라미터를 변환하고 출력 PSNR로 동치 확인 (repos: 1, evidence: apple-aiml-research/ml-ane-transformers)
 - [ ] weekly-validator-node-quarantine — 느린·고장 장치가 전체를 끄는 것을 사전 검사로 차단. (repos: 1, evidence: ref/deepseek)
 
+## convergence-control (2)
+
+- [ ] acceptance-ratio-trust-region-autotune — 학습률·KL 신뢰영역 조정에도 같은 구조(실제/예측 개선 비율로 확대·축소, 상하한) 적용 가능 (repos: 1, evidence: OpenSCvx/OpenSCvx)
+- [ ] lr-warmup-weighted-averaging — 워밍업과 반복 평균을 같이 쓸 때 초기의 나쁜 반복이 최종 평균을 끌어내리지 않게. (repos: 1, evidence: facebookresearch/schedule_free)
+
 ## cpu-parallel (2)
 
 - [ ] parallel-population-evaluation — 하이퍼파라미터·보상 가중치 탐색에서 후보마다 짧은 학습/롤아웃을 하나씩 돌릴 때, ask() 로 받은 λ개를 병렬 작업자에 뿌리고 tell() 로 모은다. (repos: 2, evidence: UCBCFD/AirDbM)
 - [ ] thread-count-sweep-for-packing — 작은 정책망·세계모델은 스레드를 늘리기보다 실험 여러 개를 노드에 나눠 넣는 편이 처리량이 높은지 먼저 잰다. (repos: 1, evidence: clementdumeril/WingJEPA)
 
-## differentiation (2)
+## diagnose (2)
 
-- [ ] cached-sparse-total-jacobian — 형상·파라미터 최적화 루프에서 변하지 않는 연쇄 Jacobian을 캐시하고 목적별 VJP를 배치로 (repos: 1, evidence: mdolab/pygeo)
-- [ ] implicit-diff-reuse-factorization — 미분 가능 시뮬에서 반복 솔버를 AD 로 펼치지 말고, 수렴해에서 이미 분해한 행렬로 선형계 한 번 더 풀어 기울기를 얻는다(반복 … (repos: 1, evidence: RobotLocomotion/drake)
+- [ ] per-chip-batch-comm-roofline — 병렬 전략·배치 크기를 계산으로 먼저 정함 (repos: 1, evidence: ref/google)
+- [ ] launch-delay-stats — 작은 MLP 정책·환경 스텝 커널이 수 us라면 런치 바운드 여부를 이 통계로 확정 (repos: 1, evidence: facebookresearch/HolisticTraceAnalysis)
 
 ## integrator-solver (2)
 
@@ -778,6 +756,15 @@ Review EVERY line. Apply all that fit; for skipped ones note why in the design c
 
 - [ ] achievable-peak-measurement — MFU = 실측 FLOP/s ÷ MSMF로 계산해야 '아직 짜낼 여지'를 바르게 본다 (repos: 1, evidence: stas00/ml-engineering)
 - [ ] gpu-context-warmup — 측정 전 cuBLAS/cuSOLVER 핸들·컨텍스트 생성 비용을 미리 치워 첫 호출이 타이밍에 섞이지 않게 한다 (repos: 1, evidence: ArnauMiro/pyLowOrder)
+
+## thread-sync-reduction (2)
+
+- [ ] generation-weight-sync-lock — 배치 내 정책 일관성을 지키는 최소 동기화 지점만 둔다 (repos: 1, evidence: OpenRLHF/OpenRLHF)
+- [ ] torch-num-threads-control — 작은 MLP 정책을 CPU 로 여러 개 병렬 학습할 때 프로세스당 스레드를 1~2 로 제한. (repos: 1, evidence: DLR-RM/rl-baselines3-zoo)
+
+## differentiation (1)
+
+- [ ] cached-sparse-total-jacobian — 형상·파라미터 최적화 루프에서 변하지 않는 연쇄 Jacobian을 캐시하고 목적별 VJP를 배치로 (repos: 1, evidence: mdolab/pygeo)
 
 ## env-vectorization (1)
 
@@ -802,7 +789,3 @@ Review EVERY line. Apply all that fit; for skipped ones note why in the design c
 ## surrogate-optimization (1)
 
 - [ ] surrogate-inner-generations — 비싼 시뮬 기반 HPO·설계 탐색에서 대리모델로 ml_evals 세대를 미리 돌리고 실제 평가는 세대당 1회만. (repos: 1, evidence: nasa/GlennOPT)
-
-## warm-start-continuation (1)
-
-- [ ] bitwise-key-factor-reuse — 같은 행렬로 되풀이 풀이하는 경우(고정 질량행렬, 선형 MPC 의 헤시안)에는 입력 비트 키로 분해를 재사용하고, 키가 다르면 즉시 무효화한다. (repos: 1, evidence: dietmarwo/SQP-craft)

@@ -10,7 +10,7 @@ cd harness && cargo build --release          # → harness/target/release/tfa(.e
 cargo test --release                         # 단위·통합 테스트(selftest, MCP 왕복, 매니페스트 버전)
 tfa setup [--dry-run] [--remove]             # Claude Code(claude mcp add --scope user)·Codex(~/.codex/config.toml, 백업 .tfa-backup)에 MCP 등록
 ```
-- 모든 명령은 끝나면 종료한다(상주하는 것은 `tfa mcp` 하나, stdin 이 닫히면 끝). 멈추기는 Ctrl+C.
+- 모든 명령은 끝나면 종료한다(상주하는 것은 `tfa mcp` 하나(stdin 이 닫히면 끝)와 `tfa job start` 로 띄운 작업 러너(명령이 끝나면 끝, `tfa job stop` 으로 멈춤)). 멈추기는 Ctrl+C.
 - 전역 옵션: `--root <온톨로지 경로>`(기본: 위로 올라가며 `ontology/vocab.yaml` 찾기), `--project <작업 폴더>`(기본: 현재 폴더, `.tfa/` 가 여기 생김), `--json`(기계용 출력).
 - 종료 코드: 0 통과/정보, 1 판정 실패(fail), 2 사용 오류.
 
@@ -41,9 +41,9 @@ tfa setup [--dry-run] [--remove]             # Claude Code(claude mcp add --scop
 | `tfa diff <u> [--show 5] [--atol/--rtol/--ulp] [--peak] [--write-known-failures] [--prune-known-failures]` | 보이는 케이스 | 불일치 그룹(원인 라벨·경로·예시·힌트), 통계(max abs/rel/ULP), 래칫, `trend.stalled`, `last_diff.json` | 명령줄 허용오차는 저장되지 않고 LOOSENED 로 표시, gate 는 무시 |
 | `tfa tolerance <u> --dtype f32 [--atol] [--rtol] [--ulp] [--peak true] [--allow-large-tolerance]` | | `unit.json` 허용오차 | 사용자 결정. 1e-3 초과는 `--allow-large-tolerance` 필요 |
 | `tfa gate <u> [--accept-known-failures] [--accept-missing-baseline]` | | 검사 목록, `gate.json`, 실패 시 1 | 아래 검사 전부. accept 플래그는 사용자만, 첫 줄 LOOSENED 에 표시 |
-| `tfa bench --unit <u> [--rounds 5] [--micro] [--until-stable 0.005] [--max-time s]` | `unit.json` 의 `bench{baseline, candidate, metric_prefix?, higher_is_better?, rounds?}` | `bench.json`(후보 버전 sha 포함) | 아래 측정 절 |
-| `tfa bench --baseline "<cmd>" --name n -- <cmd>` | 두 명령 | `bench/<n>-<ts>.json` | 단위 없이 A/A |
-| `tfa bench --name n [--warmup 1] [--repeat 5] [--metric-prefix "SPS="] [--micro] -- <cmd>` | 한 명령 | `bench/<n>-<ts>.json` | 예전 방식(유지) + CPU 시간·Tukey 이상치·출처 |
+| `tfa bench --unit <u> [--rounds n] [--budget 60] [--no-steady] [--cv 0.02] [--warmup 1] [--micro]` | `unit.json` 의 `bench{baseline, candidate, metric_prefix?, higher_is_better?, rounds?}` | `bench.json`(후보 버전 sha, `measurement` 포함) | 아래 측정 절. `--rounds`(또는 unit 의 `rounds`)를 주면 그 횟수 고정, 없으면 정상 상태 자동 정지 |
+| `tfa bench --baseline "<cmd>" --name n [--budget 60] ... -- <cmd>` | 두 명령 | `bench/<n>-<ts>.json` | 단위 없이 A/A |
+| `tfa bench --name n [--warmup 1] [--repeat n] [--budget 60] [--no-steady] [--metric-prefix "SPS="] [--micro] -- <cmd>` | 한 명령 | `bench/<n>-<ts>.json` | `--repeat` 를 주면 고정 횟수, 없으면 자동 정지. CPU 시간·Tukey 이상치·출처 |
 | `tfa compare a.json b.json` | bench JSON 둘 | 속도비, 부트스트랩 변화 검정(1 % 잡음 문턱: improved/regressed/no-change/inconclusive), 경고(편차>10 %, max/min>10배, dirty, GPU·명령 다름) | |
 | `tfa check [units...] [--no-bench] [--max-slowdown 5]` | | 단위별 pass / output_mismatch / regression / inconclusive, `.tfa/check.json` | CI 용. `action.yml` 이 이것을 부른다 |
 | `tfa enable <u> [--force]` | `unit.json` 의 `enable{file, comment?, block? 또는 python_target/python_candidate}` | 파일 끝에 표시 블록 추가, `enable.json`, 원본 백업 | 현재 후보가 gate 통과 + bench 가 slower 아님이어야 함. `--force` 는 사용자만. 실행 중 `TFA_MODE=old` 또는 `TFA_DISABLE_<UNIT>=1` 이면 원본 |
@@ -53,6 +53,7 @@ tfa setup [--dry-run] [--remove]             # Claude Code(claude mcp add --scop
 | `tfa status` / `tfa map [--check]` / `tfa log [--unit u] [--n 30]` | | 단위 상태 / `.tfa/MAP.md`(stale 있으면 `--check` 실패) / 감사 로그 꼬리 | |
 | `tfa rules [--add "..."]` | | `.tfa/RULES.md` | 사용자 교정만 추가. MCP 프롬프트에 포함 |
 | `tfa report` | 저장된 gate·bench | `.tfa/REPORT.md`, `.tfa/card.svg` | 그 실행에서 잰 숫자만 옮김 |
+| `tfa job start <이름> [--timeout s] -- <cmd>` / `tfa job status [이름]` / `tfa job stop <이름>` | 긴 명령 | `.tfa/jobs/<이름>/{job.json, status.json, output.log}` | 아래 백그라운드 작업 절 |
 | `tfa selftest [--keep]` | | 틀린 최적화 심기 결과, 하나라도 못 잡으면 1 | 임시 폴더에서 내장 `tfa __demo` 서버로 돌아 파이썬 불필요 |
 | `tfa go <u> --agent claude\|codex\|"<cmd>" [--attempts 3] [--bench] [--enable]` | 기록된 단위 | `TASK.md` 작성 → 에이전트 실행 → diff → gate → (bench) → (enable) | 시도 한도, 3회 무진전이면 멈추고 질문 |
 | `tfa profile -- <cmd>` | 학습 명령 | 파이썬이면 cProfile 자체 시간 순위, 2 % 문턱, 병목 추정, `.tfa/profile.json` | 네이티브·GPU 는 벽시계·CPU 시간만, perf/nsys 결과를 `plan --bottleneck` 에 |
@@ -67,12 +68,31 @@ tolerance_policy, recording_present / original_unchanged(원본 소스 sha), rec
 
 ### 측정
 - A/A 회전: 라운드마다 [baseline, baseline(A/A), candidate] 를 `round % 3` 만큼 왼쪽 회전, 사이드별 워밍업. 쌍대 % 변화의 사분위(파이썬 `statistics.quantiles` 방식)가 A/A 사분위 밴드(항상 0 포함) 밖일 때만 faster/slower, 아니면 noise, 3라운드 미만 inconclusive. 지표(`metric_prefix`)가 있으면 지표로 판정.
-- 추가(area_11 조언 반영): 빈 명령 5회로 하네스 오버헤드를 재서 뺌, 매 실행 `TFA_PAD` 환경변수 길이를 무작위로 바꿔 메모리 배치 편향 평균화, Tukey 이상치는 보고만(버리지 않음) + 첫 실행 이상치 경고, 부트스트랩 95 % 신뢰구간(1 % 잡음 문턱), `--until-stable`(상대 표준편차 수렴 시 조기 종료)·`--max-time`.
+- 측정 시간 규칙(fta-prof 와 같음):
+  - `--budget 60`(초, 기본 60, 예전 이름 `--max-time` 도 받음): 워밍업·오버헤드 보정까지 포함한 벤치 전체의 벽시계 상한. 마감에 아직 도는 실행은 감시 스레드가 프로세스 트리째 죽이고 버린다(A/A 는 그 라운드 전체를 버려 짝을 유지). 시간 측정은 메인 스레드의 `wait()` 라서 감시 때문에 늘지 않는다.
+  - 워밍업 버림: `--warmup 1`(A/A 는 사이드마다) 실행은 통계에 넣지 않는다. 워밍업 중 예산이 끝나면 오류(예산을 늘리라는 안내).
+  - 정상 상태 자동 정지(횟수를 고정하지 않았을 때): 최근 20회의 CV(표본 표준편차/평균) < 2 %(`--cv`, 예전 이름 `--until-stable`), 또는 100회 이상에서 평균의 95 % 신뢰구간 반폭 ≤ 2 %. A/A 는 세 사이드 모두(지표 판정이면 지표 값 기준) 만족해야 멈춘다. `--no-steady` 는 고정 횟수나 예산까지 돈다. 자동 모드 상한 10,000회.
+  - 보고: 결과 JSON 의 `measurement{budget_s, total_s, warmup_s, measure_s, warmup_discarded, stop, ...}` 와 텍스트 끝줄 `measured N runs/rounds in Xs (total Ys of budget Zs ...); stop: <이유>`. 이유는 `steady: CV ...` / `steady: 95% CI half-width ...` / `budget 60s` / `iteration limit N`. 예산에 걸려 20회 미만이면 "not steady" 경고.
+  - A/A·IQR 밴드·부트스트랩·Tukey 판정은 그대로다. 자동 모드는 라운드 수가 늘어나므로 같은 판정이 더 단단해진다. `tfa check`·`tfa go --bench` 도 같은 규칙(예산 60 초/단위, unit 의 `rounds` 가 있으면 고정).
+- 추가(area_11 조언 반영): 빈 명령 5회로 하네스 오버헤드를 재서 뺌, 매 실행 `TFA_PAD` 환경변수 길이를 무작위로 바꿔 메모리 배치 편향 평균화, Tukey 이상치는 보고만(버리지 않음) + 첫 실행 이상치 경고, 부트스트랩 95 % 신뢰구간(1 % 잡음 문턱).
 - `--micro`: 출력의 `TFA_MICRO kernel_ms= launch_ms= sync_ms= h2d_ms= d2h_ms=` 를 실행별 합산해 중앙값. GPU 필드가 있는데 `sync_ms` 가 없으면 "비동기 측정" 경고, 합이 벽시계보다 크면 중복 집계 경고. GPU 쪽 측정(이벤트, N회 enqueue 후 1회 동기화, L2 flush)은 사용자 코드 책임이고 shim `micro()` 로 넘긴다.
 - 출처: git rev·dirty, OS·arch, CPU 모델, 논리 스레드, 시작 시 부하(Windows: 250 ms CPU 사용률, Linux: loadavg), GPU 이름·드라이버·클럭·전력·throttle 사유, 시작 시 GPU 사용률, CPU 시간(Windows GetProcessTimes, 유닉스 자식 rusage; 손자 프로세스는 미포함).
 
+## 백그라운드 작업 (L4 · 긴 검사)
+L4(같은 샘플 수·같은 벽시계 학습 후 최종 지표 비교)처럼 몇 분~몇 시간 걸리는 검사는 에이전트가 기다리지 않도록 백그라운드 작업으로 돌린다. `tfa train-eq` 는 아직 없으므로 L4 훅은 이 작업 기능이다: L4 명령(학습 + 평가 스크립트)을 `l4` 라는 이름으로 띄우고 상태를 조회한다. 나중에 `train-eq` 가 생기면 같은 작업 기능 위에서 돈다.
+- 시작: `tfa job start l4 [--timeout 86400] -- <L4 명령...>` → 바로 돌아온다(러너 pid, 상태 파일 경로). 러너 `tfa __job-run` 이 분리 프로세스(Windows: 콘솔 창 없음·새 프로세스 그룹·가능하면 호출자 job object 밖, 유닉스: 새 프로세스 그룹)로 명령을 실행한다. 명령은 프로젝트 폴더에서 `TFA_JOB=<이름>` 환경변수와 함께 돈다.
+- 조회: `tfa job status l4` → `state`(starting / running / pass / fail / timeout / stopped / lost), 경과 초, 종료 코드, 출력 끝 15줄. 명령이 `tfa --json ...` 이면 마지막 줄 JSON 을 `result` 로 붙이고, 그 `verdict` 가 fail 이면 상태도 fail. 이름 없이 `tfa job status` 는 전체 목록. 종료 코드: pass/info 0, fail·timeout·lost 1.
+- 멈추기: `tfa job stop l4` → 프로세스 트리를 죽이고 stopped 로 기록(최대 10 초 대기).
+- 파일: `.tfa/jobs/<이름>/job.json`(명령·제한 시간), `status.json`(임시 파일 후 rename 으로 원자적 갱신, 읽는 쪽이 반쯤 쓴 파일을 보지 않음), `output.log`(표준 출력+오류).
+- MCP: `tfa_job_start{name, command[], timeout?}`, `tfa_job_status{name?}`(즉시 반환), `tfa_job_stop{name}`. 오래 걸릴 수 있는 도구(`tfa_bench, tfa_check, tfa_go, tfa_fuzz, tfa_profile, tfa_record, tfa_shadow, tfa_selftest`)는 `background: true` 를 받으면 `<도구>-<시각>` 작업으로 띄우고 작업 이름을 돌려준다.
+- 주의: 같은 이름이 running 이면 시작을 거부한다(끝난 작업은 덮어씀). PC 재시작 등으로 러너가 사라지면 `lost`. GPU 를 쓰는 L4 와 최종 벤치를 겹쳐 돌리지 않는다(측정 오염) — 최종 벤치가 끝난 뒤 L4 를 시작한다. 작업은 `.tfa/jobs/` 를 지우기 전까지 남는다.
+
+## 모듈 카드
+- `tfa card build`(MCP `tfa_card_build`): `ontology/TECHNIQUES.md`·`index.json`·`repos/*.yaml` → `ontology/cards/card_map.yaml` 과 카드 9개(sim obs policy algo runner datapath verify v2 none). 결정적(두 번 돌려도 같은 바이트). 규칙(CAT·KW·OVERRIDE·NONE·WEAKEN)은 `harness/src/cardbuild.rs` 에 있고, 고친 뒤 `cargo build --release` → `tfa card build` → `tfa card coverage`. 자세한 규칙은 `ontology/cards/README.md`.
+- `tfa card <module>` 카드 출력, `tfa card coverage` 빠짐 검사(실패 시 1).
+
 ## MCP 서버
-`tfa mcp`(stdio, 줄 단위 JSON-RPC 2.0). 도구 `tfa_doctor, tfa_profile, tfa_plan, tfa_query, tfa_explain, tfa_init, tfa_record, tfa_diff, tfa_gate, tfa_bench, tfa_compare, tfa_check, tfa_enable, tfa_disable, tfa_shadow, tfa_fuzz, tfa_report, tfa_status, tfa_map, tfa_rules, tfa_log, tfa_selftest, tfa_go, tfa_port, tfa_result`. 각 도구는 같은 바이너리를 `--json` 으로 실행해 CLI 와 결과가 같다. 결과는 `structuredContent`(항상 `verdict`), 실패면 `isError: true` + `error`/`fix`. 32 KB 넘으면 `.tfa/results/<id>.json` 에 저장하고 요약 + `delivery.result_id` 를 주며 `tfa_result{result_id, pointer, offset, limit}` 로 페이지 조회. annotations(readOnly/destructive), prompts `speed_up_training`·`port_kernel`(SKILL.md + RULES.md 포함), resources `tfa://skills/training-fast-anything/*`(바이너리에 내장). 공통 인자 `path` = 프로젝트 폴더.
+`tfa mcp`(stdio, 줄 단위 JSON-RPC 2.0). 도구 `tfa_doctor, tfa_profile, tfa_plan, tfa_query, tfa_explain, tfa_card, tfa_card_coverage, tfa_card_build, tfa_job_start, tfa_job_status, tfa_job_stop, tfa_init, tfa_record, tfa_diff, tfa_gate, tfa_bench, tfa_compare, tfa_check, tfa_enable, tfa_disable, tfa_shadow, tfa_fuzz, tfa_report, tfa_status, tfa_map, tfa_rules, tfa_log, tfa_selftest, tfa_go, tfa_port, tfa_result`. 각 도구는 같은 바이너리를 `--json` 으로 실행해 CLI 와 결과가 같다. 결과는 `structuredContent`(항상 `verdict`), 실패면 `isError: true` + `error`/`fix`. 32 KB 넘으면 `.tfa/results/<id>.json` 에 저장하고 요약 + `delivery.result_id` 를 주며 `tfa_result{result_id, pointer, offset, limit}` 로 페이지 조회. annotations(readOnly/destructive), prompts `speed_up_training`·`port_kernel`(SKILL.md + RULES.md 포함), resources `tfa://skills/training-fast-anything/*`(바이너리에 내장). 공통 인자 `path` = 프로젝트 폴더.
 
 ## 주의
 - 다른 학습이 GPU 를 쓰는 중이면 `tfa doctor`·`provenance.gpu_busy_at_start` 에 드러난다. 그때의 GPU 수치는 비교에 쓰지 않는다.

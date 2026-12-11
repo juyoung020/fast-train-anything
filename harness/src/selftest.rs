@@ -215,6 +215,8 @@ pub fn run(keep: bool) -> Res<Outcome> {
     push("warmup_inside_timing", mild.contains(&0) || severe.contains(&0), "first run 9x slower flagged as outlier".into(), &mut results);
     let aa = [-4.0, 3.0, -2.0, 4.0, 1.0];
     push("noise_claimed_as_speedup", benchx::aa_verdict(&[-2.0, -3.0, -1.0, -2.5, -1.5], &aa, true).0 == "noise", "2% 'speedup' inside a +-4% A/A band".into(), &mut results);
+    let noisy: Vec<f64> = (0..60).map(|i| if i % 2 == 0 { 1.0 } else { 1.3 }).collect();
+    push("noisy_runs_called_steady", benchx::steady_reason(&noisy, 0.02).is_none(), "CV 13% over 60 runs must not stop the bench as steady".into(), &mut results);
     if !keep {
         let _ = fs::remove_dir_all(&base);
     }

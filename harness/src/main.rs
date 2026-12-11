@@ -1,7 +1,9 @@
 mod agent;
 mod aggregate;
 mod benchx;
+mod cardbuild;
 mod cards;
+mod jobs;
 mod mcp;
 mod model;
 mod numerics;
@@ -61,14 +63,17 @@ enum Cmd {
         #[arg(long, default_value_t = 8)]
         jobs: usize,
     },
-    /// time a command; with --baseline or --unit: A/A rotation rounds with an IQR noise band
+    /// time a command; with --baseline or --unit: A/A rotation rounds with an IQR noise band.
+    /// Bounded by --budget (whole bench), warm-up discarded, auto stop at steady state.
     Bench {
         #[arg(long)]
         name: Option<String>,
+        /// discarded warm-up runs (per side in A/A mode)
         #[arg(long, default_value_t = 1)]
         warmup: usize,
-        #[arg(long, default_value_t = 5)]
-        repeat: usize,
+        /// fixed number of timed runs (single-command mode); default: auto stop at steady state
+        #[arg(long)]
+        repeat: Option<usize>,
         #[arg(long)]
         metric_prefix: Option<String>,
         /// metric is lower-is-better (default higher, e.g. SPS)
@@ -82,17 +87,21 @@ enum Cmd {
         /// use the unit's bench section and store .tfa/units/<unit>/bench.json
         #[arg(long)]
         unit: Option<String>,
-        #[arg(long, default_value_t = 5)]
-        rounds: usize,
+        /// fixed number of A/A rounds; default: unit.json bench.rounds, else auto stop at steady state
+        #[arg(long)]
+        rounds: Option<usize>,
         /// parse `TFA_MICRO k=v` breakdown lines (kernel/launch/sync/h2d/d2h ms)
         #[arg(long)]
         micro: bool,
-        /// stop once every side's relative stdev <= this (e.g. 0.005)
+        /// wall-clock seconds for the whole bench, warm-up included (a run still going is killed)
+        #[arg(long, alias = "max-time", default_value_t = 60.0)]
+        budget: f64,
+        /// do not stop at steady state (run to --repeat/--rounds or the budget)
         #[arg(long)]
-        until_stable: Option<f64>,
-        /// cap on measuring seconds
-        #[arg(long)]
-        max_time: Option<f64>,
+        no_steady: bool,
+        /// steady-state CV threshold over the last 20 iterations
+        #[arg(long, alias = "until-stable", default_value_t = 0.02)]
+        cv: f64,
         #[arg(last = true)]
         cmd: Vec<String>,
     },
@@ -299,10 +308,34 @@ enum Cmd {
         #[arg(last = true)]
         args: Vec<String>,
     },
-    /// print a module card (sim|obs|policy|algo|runner|datapath|verify|v2|none), or `coverage` to check every technique id is carded
+    /// print a module card (sim|obs|policy|algo|runner|datapath|verify|v2|none), `coverage` to check every technique id is carded, or `build` to regenerate ontology/cards from the ontology
     Card { name: String },
+    /// background jobs for long checks (L4 training-outcome runs, long benches): start / status / stop
+    Job {
+        #[command(subcommand)]
+        action: JobCmd,
+    },
+    #[command(hide = true, name = "__job-run")]
+    JobRun { name: String },
     #[command(hide = true, name = "__demo")]
     Demo { variant: String },
+}
+
+#[derive(Subcommand)]
+enum JobCmd {
+    /// start `<cmd>` detached as job <name>; returns at once (status: .tfa/jobs/<name>/status.json)
+    Start {
+        name: String,
+        /// kill the job after this many seconds
+        #[arg(long)]
+        timeout: Option<f64>,
+        #[arg(last = true, required = true)]
+        cmd: Vec<String>,
+    },
+    /// state (starting|running|pass|fail|timeout|stopped|lost), elapsed, exit code, result, log tail; no name = list
+    Status { name: Option<String> },
+    /// kill the job's process tree and mark it stopped
+    Stop { name: String },
 }
 
 fn emit(r: Result<Outcome, String>, json: bool) -> i32 {
@@ -381,20 +414,21 @@ fn main() {
                 }
             }
         }
-        Cmd::Bench { name, warmup, repeat, metric_prefix, lower_is_better, out_dir, baseline, unit: unit_name, rounds, micro, until_stable, max_time, cmd } => {
+        Cmd::Bench { name, warmup, repeat, metric_prefix, lower_is_better, out_dir, baseline, unit: unit_name, rounds, micro, budget, no_steady, cv, cmd } => {
+            let speed = benchx::Speed { budget_s: budget, fixed: None, steady: !no_steady, cv };
             if unit_name.is_some() || baseline.is_some() {
                 let r = (|| -> Result<Outcome, String> {
-                    let (base, cand, mp, hib, rounds, u) = if let Some(n) = &unit_name {
+                    let (base, cand, mp, hib, fixed, u) = if let Some(n) = &unit_name {
                         let u = unit::load_unit(&project, n)?;
                         let b = u.bench.clone().ok_or("unit.json has no `bench` section {baseline, candidate, metric_prefix?, rounds?}")?;
-                        (util::shell_split(&b.baseline), util::shell_split(&b.candidate), b.metric_prefix.clone().or(metric_prefix.clone()), b.higher_is_better.unwrap_or(!lower_is_better), b.rounds.unwrap_or(rounds), Some(u))
+                        (util::shell_split(&b.baseline), util::shell_split(&b.candidate), b.metric_prefix.clone().or(metric_prefix.clone()), b.higher_is_better.unwrap_or(!lower_is_better), rounds.or(b.rounds), Some(u))
                     } else {
                         if cmd.is_empty() {
                             return Err("give the candidate command after --".into());
                         }
                         (util::shell_split(baseline.as_deref().unwrap()), cmd.clone(), metric_prefix.clone(), !lower_is_better, rounds, None)
                     };
-                    let r = benchx::ab_bench(&project, &benchx::AbOpts { baseline: base, candidate: cand, rounds, warmup, metric_prefix: mp, higher_is_better: hib, micro, until_stable, max_time })?;
+                    let r = benchx::ab_bench(&project, &benchx::AbOpts { baseline: base, candidate: cand, warmup, metric_prefix: mp, higher_is_better: hib, micro, speed: benchx::Speed { fixed, ..speed.clone() } })?;
                     let text = format!(
                         "{}: speedup {:.3}x, paired change median {:.2}% [IQR {:.2}..{:.2}], A/A band {:.2}..{:.2}%, bootstrap {} CI {}\nwarnings: {}",
                         r["verdict"].as_str().unwrap_or(""),
@@ -407,6 +441,14 @@ fn main() {
                         r["bootstrap"]["verdict"],
                         r["bootstrap"]["ci95_change_pct"],
                         r["warnings"]
+                    ) + &format!(
+                        "\nmeasured {} rounds in {:.1}s (total {:.1}s of budget {}s, warm-up {:.1}s discarded); stop: {}",
+                        r["rounds_done"],
+                        r["measurement"]["measure_s"].as_f64().unwrap_or(0.0),
+                        r["measurement"]["total_s"].as_f64().unwrap_or(0.0),
+                        budget,
+                        r["measurement"]["warmup_s"].as_f64().unwrap_or(0.0),
+                        r["measurement"]["stop"].as_str().unwrap_or("")
                     );
                     if let Some(u) = &u {
                         agent::save_unit_bench(&project, u, &r)?;
@@ -419,7 +461,7 @@ fn main() {
                 })();
                 emit(r, j)
             } else {
-                match tools::bench(tools::BenchOpts { name: name.unwrap_or_else(|| "bench".into()), warmup, repeat, metric_prefix, out_dir, cmd, micro }) {
+                match tools::bench(tools::BenchOpts { name: name.unwrap_or_else(|| "bench".into()), warmup, metric_prefix, out_dir, cmd, micro, speed: benchx::Speed { fixed: repeat, ..speed } }) {
                     Ok(_) => 0,
                     Err(e) => {
                         eprintln!("bench failed: {e}");
@@ -469,6 +511,18 @@ fn main() {
         Cmd::Go { unit: u, agent: a, attempts, bench, enable } => emit(agent::go(&project, agent::GoOpts { unit: u, agent: a, attempts, bench, enable }), j),
         Cmd::Port { backend, args } => emit(agent::port(&project, &backend, &args), j),
         Cmd::Card { name } => emit(find_root(&cli.root).ok_or("ontology not found (--root)".to_string()).and_then(|r| cards::card(&r, &name)), j),
+        Cmd::Job { action } => match action {
+            JobCmd::Start { name, timeout, cmd } => emit(jobs::start(&project, &name, &cmd, timeout), j),
+            JobCmd::Status { name } => emit(jobs::status(&project, name.as_deref()), j),
+            JobCmd::Stop { name } => emit(jobs::stop(&project, &name), j),
+        },
+        Cmd::JobRun { name } => match jobs::run(&project, &name) {
+            Ok(()) => 0,
+            Err(e) => {
+                eprintln!("{e}");
+                1
+            }
+        },
         Cmd::Demo { variant } => {
             selftest::demo_server(&variant);
             0

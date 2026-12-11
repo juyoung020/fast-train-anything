@@ -35,7 +35,7 @@ pub const TOOLS: &[Tool] = &[
     Tool { name: "tfa_record", sub: &["record"], desc: "Run the ORIGINAL on sampled real inputs + edge cases (NaN, inf, -0, denormal, max, empty, 4x batch) + fresh-seed inputs; store visible cases, hidden held-out cases (every 5th + fresh) and fingerprints.", read_only: false, destructive: false, params: &[UNIT, ("inputs", "string", "inputs.jsonl path (default .tfa/units/<unit>/inputs.jsonl)", false, false), ("count", "integer", "max sampled inputs (default 200)", false, false), ("held_out_fresh", "integer", "fresh-seed held-out inputs", false, false), ("seed", "integer", "", false, false)] },
     Tool { name: "tfa_diff", sub: &["diff"], desc: "Replay visible cases through the candidate and compare with dtype-aware numeric equivalence (f64 1e-12, f32 1e-6/4 ULP, bf16/f16 1e-2; ints/shapes/dtypes exact). Groups mismatches with cause hints, ratchet files, stall detection.", read_only: false, destructive: false, params: &[UNIT, ("show", "integer", "failures to show", false, false), ("peak", "boolean", "peak-relative scale (reported as loosened)", false, false)] },
     Tool { name: "tfa_gate", sub: &["gate"], desc: "Definition of done: tolerance policy, original unchanged, recordings untouched, build, tests, tests not reduced, no hardcoded recordings, no calls to the original, no stubs, visible + held-out cases match, budget. Never loosen a verdict; accept_* flags are user decisions.", read_only: false, destructive: false, params: &[UNIT, ("accept_known_failures", "boolean", "USER ONLY", false, false), ("accept_missing_baseline", "boolean", "USER ONLY", false, false)] },
-    Tool { name: "tfa_bench", sub: &["bench"], desc: "A/A rotation benchmark of a unit (unit.json bench section): rounds of [baseline, baseline, candidate] rotated, IQR noise band, paired-change verdict faster/slower/noise, bootstrap CI, Tukey outliers, CPU time, provenance. CPU-side by default.", read_only: false, destructive: false, params: &[("unit", "string", "unit with a bench section", true, false), ("rounds", "integer", "", false, false), ("micro", "boolean", "parse TFA_MICRO breakdown lines", false, false)] },
+    Tool { name: "tfa_bench", sub: &["bench"], desc: "A/A rotation benchmark of a unit (unit.json bench section): rounds of [baseline, baseline, candidate] rotated, IQR noise band, paired-change verdict faster/slower/noise, bootstrap CI, Tukey outliers, CPU time, provenance. Bounded by `budget` seconds (default 60, warm-up included; a run still going is killed), warm-up discarded, auto stop when every side is steady (CV < 2% over the last 20 rounds, or 95% CI half-width <= 2% after 100). Reports measurement time and stop reason. Use background=true for long benches.", read_only: false, destructive: false, params: &[("unit", "string", "unit with a bench section", true, false), ("rounds", "integer", "fixed round count (default: unit.json rounds, else auto stop)", false, false), ("budget", "number", "wall-clock seconds for the whole bench (default 60)", false, false), ("no_steady", "boolean", "do not stop at steady state", false, false), ("micro", "boolean", "parse TFA_MICRO breakdown lines", false, false)] },
     Tool { name: "tfa_compare", sub: &["compare"], desc: "Compare two bench JSON files: speedup, bootstrap change test (1% noise), measurement warnings.", read_only: true, destructive: false, params: &[("a", "string", "", true, true), ("b", "string", "", true, true)] },
     Tool { name: "tfa_check", sub: &["check"], desc: "CI: replay all units (visible + held-out) and bench them: pass / output_mismatch / regression / inconclusive.", read_only: false, destructive: false, params: &[("no_bench", "boolean", "", false, false), ("max_slowdown", "number", "% allowed slowdown", false, false)] },
     Tool { name: "tfa_enable", sub: &["enable"], desc: "Append the marker block that swaps in the candidate (refuses unless the current candidate passed gate and is not slower). TFA_MODE=old switches back at runtime.", read_only: false, destructive: true, params: &[UNIT] },
@@ -49,13 +49,23 @@ pub const TOOLS: &[Tool] = &[
     Tool { name: "tfa_log", sub: &["log"], desc: "Tail of .tfa/audit.jsonl.", read_only: true, destructive: false, params: &[("unit", "string", "", false, false), ("n", "integer", "", false, false)] },
     Tool { name: "tfa_selftest", sub: &["selftest"], desc: "Plant wrong optimizations (constant output, lookup table, NaN swallow, 1e-3 error, wrong dtype/shape/index/seed, swallowed exception, stale original, edited recordings, removed tests, unsynced timing, warm-up in timing, noise as speedup) and confirm the checkers catch them.", read_only: true, destructive: false, params: &[] },
     Tool { name: "tfa_go", sub: &["go"], desc: "Agent loop: TASK.md -> agent -> diff -> gate -> (bench) -> (enable), with an attempt limit and stall stop.", read_only: false, destructive: false, params: &[UNIT, ("agent", "string", "claude | codex | <command>", true, false), ("attempts", "integer", "", false, false), ("bench", "boolean", "", false, false), ("enable", "boolean", "", false, false)] },
+    Tool { name: "tfa_job_start", sub: &["job", "start"], desc: "Start a long check (L4 training-outcome run, long training/eval command) as a detached background job and return at once. Status goes to .tfa/jobs/<name>/status.json, output to output.log. Poll with tfa_job_status; never wait on it.", read_only: false, destructive: false, params: &[("name", "string", "job name (letters, digits, - _ .), e.g. l4", true, true), ("command", "array", "command and args", true, false), ("timeout", "number", "kill after this many seconds", false, false)] },
+    Tool { name: "tfa_job_status", sub: &["job", "status"], desc: "Poll a background job: state starting|running|pass|fail|timeout|stopped|lost, elapsed seconds, exit code, JSON result of a tfa job, last 15 log lines. No name = list all jobs. Returns immediately.", read_only: true, destructive: false, params: &[("name", "string", "job name (omit to list)", false, true)] },
+    Tool { name: "tfa_job_stop", sub: &["job", "stop"], desc: "Kill a background job's process tree and mark it stopped.", read_only: false, destructive: true, params: &[("name", "string", "job name", true, true)] },
+    Tool { name: "tfa_card_build", sub: &["card", "build"], desc: "Regenerate ontology/cards (card_map.yaml + 9 cards) from TECHNIQUES.md, index.json and repos/*.yaml; deterministic. Run tfa_card_coverage after.", read_only: false, destructive: false, params: &[] },
     Tool { name: "tfa_port", sub: &["port"], desc: "Delegate a plain CPU Rust port to rust-anything or fast-anything (if installed); result is stored and audited.", read_only: false, destructive: false, params: &[("backend", "string", "rust-anything | fast-anything", true, false), ("args", "array", "arguments for the backend CLI", true, false)] },
 ];
+
+/// Tools that can take minutes: they accept `background: true` (run as a job, poll with tfa_job_status).
+pub const LONG: &[&str] = &["tfa_bench", "tfa_check", "tfa_go", "tfa_fuzz", "tfa_profile", "tfa_record", "tfa_shadow", "tfa_selftest"];
 
 fn schema(t: &Tool) -> J {
     let mut props = serde_json::Map::new();
     let mut req = vec![];
     props.insert("path".into(), json!({"type": "string", "description": "project directory (default: server cwd)"}));
+    if LONG.contains(&t.name) {
+        props.insert("background".into(), json!({"type": "boolean", "description": "run as a background job and return at once; poll with tfa_job_status {name}"}));
+    }
     for (n, ty, d, r, _) in t.params {
         let mut s = json!({"type": ty, "description": d});
         if *ty == "array" {
@@ -186,6 +196,14 @@ fn call_tool(name: &str, args: &J) -> J {
         Ok(v) => v,
         Err(e) => return json!({"isError": true, "content": [{"type": "text", "text": e}], "structuredContent": {"verdict": "fail", "error": e, "fix": "pass the required arguments"}}),
     };
+    if LONG.contains(&t.name) && args["background"].as_bool() == Some(true) {
+        let job = format!("{}-{}", t.name.trim_start_matches("tfa_"), now());
+        let skip = if av.get(1).map(|s| s.as_str()) == Some("--project") { 3 } else { 1 };
+        return match crate::jobs::start_self(&project, &job, &av[skip..], None) {
+            Ok(o) => json!({"content": [{"type": "text", "text": o.data.to_string()}], "structuredContent": o.data}),
+            Err(e) => json!({"isError": true, "content": [{"type": "text", "text": e}], "structuredContent": {"verdict": "fail", "error": e}}),
+        };
+    }
     let exe = std::env::current_exe().unwrap_or_default();
     let out = std::process::Command::new(exe).args(&av).current_dir(&project).stdin(std::process::Stdio::null()).output();
     let (code, stdout, stderr) = match out {
@@ -245,7 +263,7 @@ pub fn handle(req: &J) -> Option<J> {
             "protocolVersion": params["protocolVersion"].as_str().unwrap_or(PROTOCOL),
             "capabilities": {"tools": {"listChanged": false}, "prompts": {"listChanged": false}, "resources": {"listChanged": false}},
             "serverInfo": {"name": "tfa", "version": env!("CARGO_PKG_VERSION")},
-            "instructions": "training-fast-anything: make training faster and prove it is still correct. Loop: tfa_doctor -> tfa_profile -> tfa_plan (pillar + ontology) -> tfa_init/tfa_record -> write candidate -> tfa_diff -> tfa_gate -> tfa_bench -> tfa_enable -> tfa_report. Read tfa_rules first. Never edit recordings or loosen tolerance yourself.",
+            "instructions": "training-fast-anything: make training faster and prove it is still correct. Loop: tfa_doctor -> tfa_profile -> tfa_plan (pillar + ontology) -> tfa_init/tfa_record -> write candidate -> tfa_diff -> tfa_gate -> tfa_bench -> tfa_enable -> tfa_report. Read tfa_rules first. Never edit recordings or loosen tolerance yourself. Never block on long work: L4/training-outcome checks go through tfa_job_start, long tools take background=true; poll tfa_job_status and keep working meanwhile.",
         })),
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({"tools": tools_list()})),
@@ -299,6 +317,13 @@ mod tests {
         let p = TOOLS.iter().find(|t| t.name == "tfa_profile").unwrap();
         assert_eq!(argv(p, &json!({"command": ["python", "t.py"]})).unwrap(), vec!["--json", "profile", "--", "python", "t.py"]);
         assert!(argv(t, &json!({})).is_err());
+        let js = TOOLS.iter().find(|t| t.name == "tfa_job_start").unwrap();
+        assert_eq!(argv(js, &json!({"name": "l4", "command": ["python", "eq.py"], "timeout": 600})).unwrap(), vec!["--json", "job", "start", "l4", "--timeout", "600", "--", "python", "eq.py"]);
+        let st = TOOLS.iter().find(|t| t.name == "tfa_job_status").unwrap();
+        assert_eq!(argv(st, &json!({})).unwrap(), vec!["--json", "job", "status"]);
+        let b = TOOLS.iter().find(|t| t.name == "tfa_bench").unwrap();
+        assert_eq!(argv(b, &json!({"unit": "u", "budget": 30, "no_steady": true, "background": true})).unwrap(), vec!["--json", "bench", "--unit", "u", "--budget", "30", "--no-steady"]);
+        assert!(schema(b)["properties"]["background"].is_object());
     }
     #[test]
     fn paging() {
@@ -317,7 +342,7 @@ mod tests {
         assert_eq!(r["result"]["serverInfo"]["name"], "tfa");
         let l = handle(&json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})).unwrap();
         let names: Vec<&str> = l["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-        for n in ["tfa_profile", "tfa_plan", "tfa_query", "tfa_explain", "tfa_record", "tfa_diff", "tfa_fuzz", "tfa_bench", "tfa_compare", "tfa_gate", "tfa_enable", "tfa_disable", "tfa_shadow", "tfa_report", "tfa_status", "tfa_rules", "tfa_log", "tfa_doctor", "tfa_selftest", "tfa_result", "tfa_card", "tfa_card_coverage"] {
+        for n in ["tfa_profile", "tfa_plan", "tfa_query", "tfa_explain", "tfa_record", "tfa_diff", "tfa_fuzz", "tfa_bench", "tfa_compare", "tfa_gate", "tfa_enable", "tfa_disable", "tfa_shadow", "tfa_report", "tfa_status", "tfa_rules", "tfa_log", "tfa_doctor", "tfa_selftest", "tfa_result", "tfa_card", "tfa_card_coverage", "tfa_card_build", "tfa_job_start", "tfa_job_status", "tfa_job_stop"] {
             assert!(names.contains(&n), "{n}");
         }
         assert!(handle(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"})).is_none());

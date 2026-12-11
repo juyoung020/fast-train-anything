@@ -134,11 +134,11 @@ fn encode_path(p: &str) -> String {
 pub struct BenchOpts {
     pub name: String,
     pub warmup: usize,
-    pub repeat: usize,
     pub metric_prefix: Option<String>,
     pub out_dir: PathBuf,
     pub cmd: Vec<String>,
     pub micro: bool,
+    pub speed: crate::benchx::Speed,
 }
 
 #[allow(dead_code)]
@@ -183,24 +183,44 @@ fn stats(xs: &[f64]) -> J {
 }
 
 pub fn bench(o: BenchOpts) -> Result<PathBuf> {
+    use crate::benchx::{run_timed_pad, steady_reason, AUTO_MAX, STEADY_WINDOW};
     if o.cmd.is_empty() {
         return Err("no command given after --".into());
     }
     let dir = std::env::current_dir()?;
-    let run = |i: usize, warm: bool| -> Result<crate::benchx::Run> {
-        let r = crate::benchx::run_timed(&o.cmd, &dir)?;
+    let t_start = std::time::Instant::now();
+    let deadline = t_start + std::time::Duration::from_secs_f64(o.speed.budget_s.max(0.1));
+    // Ok(None) = killed at the budget deadline
+    let run = |i: usize, warm: bool| -> Result<Option<crate::benchx::Run>> {
+        let r = run_timed_pad(&o.cmd, &dir, 0, Some(deadline))?;
+        if r.timed_out {
+            return Ok(None);
+        }
         if !r.ok {
             return Err(format!("run {i} failed:\n{}", crate::util::clip(&r.out, 1500)).into());
         }
         eprintln!("{} {i}: {:.3}s", if warm { "warmup" } else { "run" }, r.wall);
-        Ok(r)
+        Ok(Some(r))
     };
     for i in 0..o.warmup {
-        run(i, true)?;
+        if run(i, true)?.is_none() {
+            return Err(format!("budget {}s ran out during warm-up — raise --budget", o.speed.budget_s).into());
+        }
     }
+    let warmup_s = t_start.elapsed().as_secs_f64();
+    let t_measure = std::time::Instant::now();
     let (mut times, mut cpus, mut metrics, mut micro_rows, mut warns) = (vec![], vec![], vec![], vec![], vec![]);
-    for i in 0..o.repeat.max(1) {
-        let r = run(i, false)?;
+    let max_n = o.speed.fixed.unwrap_or(AUTO_MAX).max(1);
+    let mut stop = format!("iteration limit {max_n}");
+    for i in 0..max_n {
+        if std::time::Instant::now() >= deadline {
+            stop = format!("budget {}s", o.speed.budget_s);
+            break;
+        }
+        let Some(r) = run(i, false)? else {
+            stop = format!("budget {}s (run killed at the deadline and discarded)", o.speed.budget_s);
+            break;
+        };
         times.push(r.wall);
         if let Some(c) = r.cpu {
             cpus.push(c);
@@ -217,7 +237,20 @@ pub fn bench(o: BenchOpts) -> Result<PathBuf> {
             }
             micro_rows.push(m);
         }
+        if o.speed.fixed.is_none() && o.speed.steady {
+            if let Some(why) = steady_reason(&times, o.speed.cv) {
+                stop = why;
+                break;
+            }
+        }
     }
+    if times.is_empty() {
+        return Err(format!("no timed run finished inside the budget {}s — raise --budget", o.speed.budget_s).into());
+    }
+    if o.speed.fixed.is_some_and(|f| times.len() < f) || (o.speed.fixed.is_none() && stop.starts_with("budget") && times.len() < STEADY_WINDOW) {
+        warns.push(format!("{stop} reached after {} runs — not steady; raise --budget for firmer numbers", times.len()));
+    }
+    let measure_s = t_measure.elapsed().as_secs_f64();
     let (mild, severe) = crate::benchx::tukey(&times);
     if mild.contains(&0) || severe.contains(&0) {
         warns.push("first timed run is an outlier — warm-up too short?".to_string());
@@ -229,6 +262,8 @@ pub fn bench(o: BenchOpts) -> Result<PathBuf> {
         "metric_prefix": o.metric_prefix, "metric": crate::benchx::stats(&metrics),
         "tukey_outliers": {"mild": mild, "severe": severe},
         "micro": if o.micro { json!(micro_rows) } else { J::Null },
+        "measurement": {"budget_s": o.speed.budget_s, "total_s": t_start.elapsed().as_secs_f64(), "warmup_s": warmup_s, "measure_s": measure_s,
+            "warmup_discarded": o.warmup, "timed_runs": times.len(), "stop": stop, "fixed_runs": o.speed.fixed},
         "warnings": warns,
         "provenance": crate::benchx::provenance(&dir),
     });
@@ -237,6 +272,8 @@ pub fn bench(o: BenchOpts) -> Result<PathBuf> {
     fs::write(&path, serde_json::to_string_pretty(&rec)?)?;
     let w = &rec["wall_seconds"];
     println!("median {:.4}s  rel_stdev {:.1}%  -> {}", w["median"].as_f64().unwrap_or(0.0), 100.0 * w["rel_stdev"].as_f64().unwrap_or(0.0), path.display());
+    let ms = &rec["measurement"];
+    println!("measured {} runs in {:.1}s (total {:.1}s of budget {}s, warm-up {} discarded); stop: {}", ms["timed_runs"], ms["measure_s"].as_f64().unwrap_or(0.0), ms["total_s"].as_f64().unwrap_or(0.0), o.speed.budget_s, o.warmup, ms["stop"].as_str().unwrap_or(""));
     if let Some(m) = rec["metric"]["median"].as_f64() {
         println!("metric median {m}");
     }

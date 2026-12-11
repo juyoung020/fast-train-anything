@@ -1,4 +1,4 @@
-# card: datapath (440 techniques)
+# card: datapath (435 techniques)
 
 Review EVERY line. Apply all that fit; for skipped ones note why in the design contract.
 
@@ -322,22 +322,6 @@ Review EVERY line. Apply all that fit; for skipped ones note why in the design c
 - [ ] time-to-target-untimed-eval — 학습 가속 주장을 '같은 목표 지표 도달 벽시계'로, 평가·로그를 분리해 보고. (repos: 1, evidence: mlcommons/algorithmic-efficiency)
 - [ ] tukey-outlier-classification — 스텝 시간 분포의 꼬리(GC·체크포인트 저장)를 버리지 말고 따로 센다 (repos: 1, evidence: bheisler/criterion.rs)
 
-## cpu-parallel (13)
-
-- [ ] async-parallel-trial-workers — 여러 터미널·노드에서 같은 저널 파일로 HPO 를 분산 실행(DB 서버 불필요). (repos: 5, evidence: RocketPy-Team/RocketPy)
-- [ ] parallel-population-evaluation — 하이퍼파라미터·보상 가중치 탐색에서 후보마다 짧은 학습/롤아웃을 하나씩 돌릴 때, ask() 로 받은 λ개를 병렬 작업자에 뿌리고 tell() 로 모은다. (repos: 2, evidence: UCBCFD/AirDbM)
-- [ ] mpi-round-robin-population-eval — 진화형 정책 탐색에서 개체 평가를 MPI rank 에 나눠 뿌린다(평가 시간 편차가 크면 동적 큐가 낫다). (repos: 1, evidence: sandialabs/oso-airfoils)
-- [ ] nogil-dynamic-part-scheduling — CPU 다중 환경 스텝을 정적 분할 대신 작은 조각 + 동적 큐로 나눠 느린 코어 영향 감소 (repos: 1, evidence: optiland/optiland)
-- [ ] worker-initializer-state-ship — 롤아웃·평가 작업자에 정책·환경 설정을 initializer 로 한 번만 보내고 작업마다는 시드·인덱스만 전달, 결과는 작은 통계로 받아 부모에서 병합 (repos: 1, evidence: pylint-dev/pylint)
-- [ ] async-distributed-evaluation — 평가 시간이 들쭉날쭉한 HPO 시도(학습 길이 상이)는 비동기 제출·완료 순 처리로 워커 유휴를 없앤다. (repos: 1, evidence: gfo-project/Gradient-Free-Optimizers)
-- [ ] async-multirate-worker-queue — 시뮬레이션 로깅·체크포인트·시각화 같은 비결정 부가 I/O를 백그라운드 워커로 빼내어 물리·학습 핫루프의 꼬리 지연을 없앤다. (repos: 1, evidence: flight-test-engineering/PSim-RCAM)
-- [ ] barrier-parallel-postupdate — 로깅·센서 후처리 같은 읽기 전용 단계를 상주 스레드로 병렬화, 매 스텝 스레드 생성 금지 (repos: 1, evidence: gazebosim/gz-sim)
-- [ ] batch-fitness-evaluator — CMA-ES 등 세대 단위 후보를 GPU 배치 평가기(벡터화 환경 롤아웃)로 넘기는 인터페이스 설계 참고 — 알고리즘은 bfe 만 바꾸면 병렬 … (repos: 1, evidence: esa/pygmo2)
-- [ ] mpi-scatter-model-eval — 샘플러 로직은 단일 프로세스로 두고 비싼 시뮬 호출만 rank 로 나누는 최소 침습 병렬화 (repos: 1, evidence: nasa/SMCPy)
-- [ ] parallel-chunked-pread — 큰 파일 읽기는 고정 크기 조각으로 병렬화, 작은 읽기는 스레드 전환 비용이 더 크므로 직접 (repos: 1, evidence: rapidsai/kvikio)
-- [ ] pluggable-parallel-eval-backend — 시뮬 평가 배치를 프로세스 풀에 뿌리는 부분을 백엔드 교체 가능하게 두어 노트북·클러스터에서 같은 코드를 쓴다. (repos: 1, evidence: sandialabs/pyapprox)
-- [ ] subprocess-eval-pool-timeout — 오래 걸리는 평가(시뮬·학습 실행)는 시간 상한으로 꼬리 지연을 자르고 실패로 기록. (repos: 1, evidence: nasa/GlennOPT)
-
 ## memory-saving (13)
 
 - [ ] activation-checkpoint-cpu-offload — 선택적 재계산을 기본으로, 부족하면 일부 층만 full 또는 CPU offload. (repos: 3, evidence: hiyouga/LlamaFactory)
@@ -354,6 +338,20 @@ Review EVERY line. Apply all that fit; for skipped ones note why in the design c
 - [ ] remat-policy-autosearch — 메모리 한계에서 재계산·호스트 오프로드 조합을 손으로 고르지 말고 컴파일 메모리로 탐색. (repos: 1, evidence: AI-Hypercomputer/maxtext)
 - [ ] selective-log-softmax-loop — 정책 로그확률 계산 시 [B,T,V] log_softmax 텐서를 통째로 만들지 않는다 (repos: 1, evidence: huggingface/trl)
 
+## cpu-parallel (11)
+
+- [ ] async-parallel-trial-workers — 여러 터미널·노드에서 같은 저널 파일로 HPO 를 분산 실행(DB 서버 불필요). (repos: 5, evidence: RocketPy-Team/RocketPy)
+- [ ] mpi-round-robin-population-eval — 진화형 정책 탐색에서 개체 평가를 MPI rank 에 나눠 뿌린다(평가 시간 편차가 크면 동적 큐가 낫다). (repos: 1, evidence: sandialabs/oso-airfoils)
+- [ ] nogil-dynamic-part-scheduling — CPU 다중 환경 스텝을 정적 분할 대신 작은 조각 + 동적 큐로 나눠 느린 코어 영향 감소 (repos: 1, evidence: optiland/optiland)
+- [ ] worker-initializer-state-ship — 롤아웃·평가 작업자에 정책·환경 설정을 initializer 로 한 번만 보내고 작업마다는 시드·인덱스만 전달, 결과는 작은 통계로 받아 부모에서 병합 (repos: 1, evidence: pylint-dev/pylint)
+- [ ] async-multirate-worker-queue — 시뮬레이션 로깅·체크포인트·시각화 같은 비결정 부가 I/O를 백그라운드 워커로 빼내어 물리·학습 핫루프의 꼬리 지연을 없앤다. (repos: 1, evidence: flight-test-engineering/PSim-RCAM)
+- [ ] barrier-parallel-postupdate — 로깅·센서 후처리 같은 읽기 전용 단계를 상주 스레드로 병렬화, 매 스텝 스레드 생성 금지 (repos: 1, evidence: gazebosim/gz-sim)
+- [ ] batch-fitness-evaluator — CMA-ES 등 세대 단위 후보를 GPU 배치 평가기(벡터화 환경 롤아웃)로 넘기는 인터페이스 설계 참고 — 알고리즘은 bfe 만 바꾸면 병렬 … (repos: 1, evidence: esa/pygmo2)
+- [ ] mpi-scatter-model-eval — 샘플러 로직은 단일 프로세스로 두고 비싼 시뮬 호출만 rank 로 나누는 최소 침습 병렬화 (repos: 1, evidence: nasa/SMCPy)
+- [ ] parallel-chunked-pread — 큰 파일 읽기는 고정 크기 조각으로 병렬화, 작은 읽기는 스레드 전환 비용이 더 크므로 직접 (repos: 1, evidence: rapidsai/kvikio)
+- [ ] pluggable-parallel-eval-backend — 시뮬 평가 배치를 프로세스 풀에 뿌리는 부분을 백엔드 교체 가능하게 두어 노트북·클러스터에서 같은 코드를 쓴다. (repos: 1, evidence: sandialabs/pyapprox)
+- [ ] subprocess-eval-pool-timeout — 오래 걸리는 평가(시뮬·학습 실행)는 시간 상한으로 꼬리 지연을 자르고 실패로 기록. (repos: 1, evidence: nasa/GlennOPT)
+
 ## kernel-fusion (11)
 
 - [ ] epilogue-fusion — FP8 학습에서 amax 를 따로 읽는 패스를 없앤다. (repos: 7, evidence: NVIDIA/cutlass)
@@ -368,19 +366,6 @@ Review EVERY line. Apply all that fit; for skipped ones note why in the design c
 - [ ] expression-template-lazy-eval — CPU 쪽 보상·관측 계산에서 중간 배열 없이 한 번 순회 (repos: 1, evidence: libeigen/eigen)
 - [ ] fused-allreduce-norm-quant — 텐서 병렬 학습·추론에서 통신 뒤 곧바로 오는 원소별 연산을 통신 커널 에필로그에 붙여 메모리 왕복을 없앤다 (repos: 1, evidence: NVIDIA/TensorRT-LLM)
 
-## training-loop (10)
-
-- [ ] in-process-elastic-retry — 장애 복구 시 컴파일 시간 절약 (repos: 1, evidence: ref/google)
-- [ ] proximal-logp-version-interpolation — 오프폴리시 PPO 에서 매 스텝 별도 근위 정책 순전파를 생략한다 (repos: 1, evidence: areal-project/AReaL)
-- [ ] restart-before-spike-skip-batches — 불안정 대응 (repos: 1, evidence: ref/google)
-- [ ] reuse-linesearch-evaluation — 목적 평가가 비싸면(시뮬 롤아웃) 이미 계산된 값·기울기를 상태에 캐시해 재평가를 없앤다. (repos: 1, evidence: PatWie/CppNumericalSolvers)
-- [ ] branchless-emit-mask-accumulation — 한 컴파일 그래프로 누적/적용을 처리해 스텝마다 재컴파일·호스트 분기 없음. (repos: 1, evidence: google-deepmind/optax)
-- [ ] paused-lockstep-multistep — 오토파일럿 SITL 이 낀 고충실 환경에서도 결정적 스텝 경계를 얻어 RL 의 행동-관측 정렬을 보장한다. (repos: 1, evidence: JacopoPan/aerial-autonomy-stack)
-- [ ] retrospective-best-checkpoint — RL 은 성능이 진동하므로 최고 N 개 보관 후 결정론 맞대결로 사후 선택. (repos: 1, evidence: google-research/tuning_playbook)
-- [ ] skip-already-evaluated — 진화형 정책 탐색에서 생존한 부모를 재평가하지 않아 시뮬 호출을 아낀다(잡음 크면 재평가 정책 별도). (repos: 1, evidence: the-dual-space/pymoo)
-- [ ] skip-recompile-when-unchanged — 리셋 비용이 큰 환경은 구조가 그대로일 때 상태만 리셋하고 모델 재구성은 생략 (repos: 1, evidence: google-deepmind/dm_control)
-- [ ] train-inference-mismatch-is-correction — 롤아웃을 빠른 엔진(양자화·다른 커널)으로 돌려도 편향을 억제한다 (repos: 1, evidence: huggingface/trl)
-
 ## thread-sync-reduction (9)
 
 - [ ] warp-shuffle-reduction — 행 단위 통계(정규화, 로그확률)를 공유메모리 없이 셔플로 (repos: 8, evidence: Dao-AILab/flash-attention)
@@ -392,6 +377,17 @@ Review EVERY line. Apply all that fit; for skipped ones note why in the design c
 - [ ] lagged-metric-logging — JAX·PyTorch 모두 로깅은 한 스텝 늦게 — 장치가 앞서 달리게. (repos: 1, evidence: AI-Hypercomputer/maxtext)
 - [ ] shared-work-queue-threads — 시뮬·학습 파이프라인의 소규모 주기 작업(로그·평가·통계)을 작업마다 스레드로 띄우지 말고 우선순위별 공유 작업 큐 몇 개에 올려 과다 구독 방지 (repos: 1, evidence: nextpilot/nextpilot-flight-control)
 - [ ] shm-struct-ipc-no-serialization — 환경 워커·학습기·로거를 프로세스로 나눌 때 관측·보상 배열을 공유메모리 구조체로 두고 큐에는 인덱스만 보낸다 (repos: 1, evidence: ModelTC/LightLLM)
+
+## training-loop (8)
+
+- [ ] in-process-elastic-retry — 장애 복구 시 컴파일 시간 절약 (repos: 1, evidence: ref/google)
+- [ ] proximal-logp-version-interpolation — 오프폴리시 PPO 에서 매 스텝 별도 근위 정책 순전파를 생략한다 (repos: 1, evidence: areal-project/AReaL)
+- [ ] restart-before-spike-skip-batches — 불안정 대응 (repos: 1, evidence: ref/google)
+- [ ] branchless-emit-mask-accumulation — 한 컴파일 그래프로 누적/적용을 처리해 스텝마다 재컴파일·호스트 분기 없음. (repos: 1, evidence: google-deepmind/optax)
+- [ ] paused-lockstep-multistep — 오토파일럿 SITL 이 낀 고충실 환경에서도 결정적 스텝 경계를 얻어 RL 의 행동-관측 정렬을 보장한다. (repos: 1, evidence: JacopoPan/aerial-autonomy-stack)
+- [ ] retrospective-best-checkpoint — RL 은 성능이 진동하므로 최고 N 개 보관 후 결정론 맞대결로 사후 선택. (repos: 1, evidence: google-research/tuning_playbook)
+- [ ] skip-recompile-when-unchanged — 리셋 비용이 큰 환경은 구조가 그대로일 때 상태만 리셋하고 모델 재구성은 생략 (repos: 1, evidence: google-deepmind/dm_control)
+- [ ] train-inference-mismatch-is-correction — 롤아웃을 빠른 엔진(양자화·다른 커널)으로 돌려도 편향을 억제한다 (repos: 1, evidence: huggingface/trl)
 
 ## communication-overlap (7)
 
@@ -412,16 +408,6 @@ Review EVERY line. Apply all that fit; for skipped ones note why in the design c
 - [ ] loop-carried-load-reuse — 1D 스텐실·필터 커널에서 이웃 원소를 매번 다시 읽지 말고 레지스터로 회전 (repos: 1, evidence: halide/Halide)
 - [ ] occupancy-sized-persistent-grid — 행 단위 커널(정규화·softmax·보상 계산)을 SM 수에 맞춘 지속 그리드로 돌려 launch·꼬리 비용 감소 (repos: 1, evidence: triton-lang/triton)
 - [ ] register-resident-row-softmax — 행 길이가 작고 고정된 축소(행동 logit softmax, 소형 어텐션)는 행을 레지스터에 올리는 워프-당-행 커널로. (repos: 1, evidence: EleutherAI/gpt-neox)
-
-## vectorization (7)
-
-- [ ] vmap-batching — 순수 함수형 상태 전이로 쓰면 vmap·jit·scan 으로 롤아웃 전체를 컴파일할 수 있다. (repos: 15, evidence: ImperialCollegeLondon/FENIAX)
-- [ ] batched-stateless-evaluate — 물성·표 조회를 개체 배열 단위 순수 함수로 만들어 벡터화·GPU 이식 쉽게 (repos: 1, evidence: CoolProp/CoolProp)
-- [ ] simd-loopvectorization-eval — 작은 식/정책을 수많은 데이터 행에 평가할 때 SIMD 와 임시 버퍼 재사용으로 할당 비용을 없앤다. (repos: 1, evidence: astroautomata/PySR)
-- [ ] vectorized-segment-id — 긴 궤적 로그를 에피소드·단계 경계로 나눌 때 파이썬 루프 대신 누적합 식으로 번호를 매긴다. (repos: 1, evidence: ImperialCollegeLondon/PyProBE)
-- [ ] batched-hyperparameter-population-eval — HPO·PBT 에서 작은 모델 후보 여러 개를 vmap/배치 텐서로 한꺼번에 평가해 파이썬 루프 비용을 없앤다. (repos: 1, evidence: the-dual-space/pysurrogate)
-- [ ] lane-batched-bitwise-eval — 여러 시점·여러 시드 방향을 한 테이프 순회로 처리하되 결과는 단일 평가와 비트 동일하게 유지 (repos: 1, evidence: pybamm-team/PyBaMM)
-- [ ] vectorized-population-eval — 진화 전략으로 정책·하이퍼파라미터를 찾을 때 개체군 전체를 배치 환경 한 번의 롤아웃으로 평가한다. (repos: 1, evidence: the-dual-space/pymoo)
 
 ## autotuning (6)
 
@@ -458,6 +444,15 @@ Review EVERY line. Apply all that fit; for skipped ones note why in the design c
 - [ ] out-of-process-sampling — 장시간 RL 학습 프로세스에 py-spy record/dump로 붙여 파이썬 쪽 병목(환경 스텝·로깅·데이터로더)을 바로 확인 (repos: 1, evidence: benfred/py-spy)
 - [ ] per-step-exec-time-logging — 실시간 정책 추론·제어 루프의 주기별 지연을 상시 기록해 꼬리 지연을 본다. (repos: 1, evidence: andrealaffly/ACSL-flightstack)
 - [ ] smallest-layer-first-porting — 학습 파이프라인 가속은 프레임워크 내부 최적화(호스트 왕복 제거·컴파일·배치)부터, 커스텀 커널은 마지막 (repos: 1, evidence: K-Dense-AI/scientific-agent-skills)
+
+## vectorization (6)
+
+- [ ] vmap-batching — 순수 함수형 상태 전이로 쓰면 vmap·jit·scan 으로 롤아웃 전체를 컴파일할 수 있다. (repos: 15, evidence: ImperialCollegeLondon/FENIAX)
+- [ ] simd-loopvectorization-eval — 작은 식/정책을 수많은 데이터 행에 평가할 때 SIMD 와 임시 버퍼 재사용으로 할당 비용을 없앤다. (repos: 1, evidence: astroautomata/PySR)
+- [ ] vectorized-segment-id — 긴 궤적 로그를 에피소드·단계 경계로 나눌 때 파이썬 루프 대신 누적합 식으로 번호를 매긴다. (repos: 1, evidence: ImperialCollegeLondon/PyProBE)
+- [ ] batched-hyperparameter-population-eval — HPO·PBT 에서 작은 모델 후보 여러 개를 vmap/배치 텐서로 한꺼번에 평가해 파이썬 루프 비용을 없앤다. (repos: 1, evidence: the-dual-space/pysurrogate)
+- [ ] lane-batched-bitwise-eval — 여러 시점·여러 시드 방향을 한 테이프 순회로 처리하되 결과는 단일 평가와 비트 동일하게 유지 (repos: 1, evidence: pybamm-team/PyBaMM)
+- [ ] vectorized-population-eval — 진화 전략으로 정책·하이퍼파라미터를 찾을 때 개체군 전체를 배치 환경 한 번의 롤아웃으로 평가한다. (repos: 1, evidence: the-dual-space/pymoo)
 
 ## divergence (5)
 
