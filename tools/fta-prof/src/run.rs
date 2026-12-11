@@ -1,3 +1,4 @@
+    crate::instr::merge(&mut s, &zone_file, &region_file, info);
 //! `run` / `attach`: spawn (or attach to) the target, run collectors, stop at steady state or budget.
 //!
 //! Collectors:
@@ -255,6 +256,14 @@ pub fn run(o: &Opts) -> Result<Bundle, String> {
         }
     }
     let may_probe = !o.no_gpu && o.budget_s + info.hold_s - t0.elapsed().as_secs_f64() > 4.0;
+    // in-process instrumentation outputs (fta-instr zones, fta_region.cuh kernel regions)
+    let out_abs = std::path::absolute(&o.out).unwrap_or(o.out.clone());
+    let (zone_file, region_file) = (out_abs.join("zones.fzn"), out_abs.join("regions.frg"));
+    let _ = std::fs::remove_file(&zone_file);
+    let _ = std::fs::remove_file(&region_file);
+    env.push(("FTA_ZONE_OUT".into(), zone_file.display().to_string()));
+    env.push(("FTA_REGION_OUT".into(), region_file.display().to_string()));
+    (s.meta.rank, s.meta.world_size) = crate::instr::rank_from_env();
     attach_ceilings(&mut s, &mut info, may_probe);
     info.wall_s = (t0.elapsed().as_secs_f64() * 100.0).round() / 100.0;
     info.env_per_step = o.env_per_step;

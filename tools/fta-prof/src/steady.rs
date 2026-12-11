@@ -91,7 +91,9 @@ pub fn change_points(x: &[u64]) -> Vec<usize> {
         let whole = sse(a, b);
         let mut best = (0.0, 0);
         for k in a + 5..=b - 5 { let g = whole - sse(a, k) - sse(k, b); if g > best.0 { best = (g, k); } }
-        if best.0 > pen { out.push(best.1); todo.push((a, best.1)); todo.push((best.1, b)); }
+        // a level change must also be large enough to matter (>= 1.5 % of the step time)
+        let shift = ((cs[best.1] - cs[a]) / (best.1 - a).max(1) as f64 - (cs[b] - cs[best.1]) / (b - best.1).max(1) as f64).abs();
+        if best.0 > pen && shift >= 0.015 { out.push(best.1); todo.push((a, best.1)); todo.push((best.1, b)); }
     }
     out.sort_unstable();
     out
