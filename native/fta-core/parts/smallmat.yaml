@@ -7,4 +7,6 @@ embeds:
   - symbolic-lu-inlined
 bench:
   gpu: "RTX 5070 Ti sm_120, CUDA 13.4"
-  results: []
+  results:
+    - "1M batched 6x6 Cholesky solves (1 thread/system): 0.259 ms, 4053 Msolves/s, 778 GB/s = 87% of 896"
+    - "1M batched 6x6 Lu solves (1 thread/system): 0.591 ms, 1774 Msolves/s, 341 GB/s = 38% of 896"

@@ -14,4 +14,7 @@ embeds:
   - k-split-intra-block-reduce
 bench:
   gpu: "RTX 5070 Ti sm_120, CUDA 13.4"
-  results: []
+  results:
+    - "[4, 64, 64, 3] tanh B=4096: fwd(infer) 10.6 us = 3.5 TFLOP/s (3.5% of 101); fwd(train) 10.7 us; bwd 25.4 us = 2.9 TFLOP/s; fwd+bwd in graph 28.9 us"
+    - "[64, 256, 256, 19] tanh B=16384: fwd(infer) 257.5 us = 11.0 TFLOP/s (11.0% of 101); fwd(train) 279.0 us; bwd 983.3 us = 5.8 TFLOP/s; fwd+bwd in graph 1252.7 us"
+    - "[4, 64, 64, 3] tanh B=64: fwd(infer) 10.7 us = 0.1 TFLOP/s (0.1% of 101); fwd(train) 10.4 us; bwd 21.0 us = 0.1 TFLOP/s; fwd+bwd in graph 24.4 us"

@@ -6,4 +6,5 @@ embeds:
   - timeout-bootstrap
 bench:
   gpu: "RTX 5070 Ti sm_120, CUDA 13.4"
-  results: []
+  results:
+    - "T=128 B=4096 (one launch, thread per env): 35.1 us, 329 GB/s = 37% of 896 (L2-resident at this size)"

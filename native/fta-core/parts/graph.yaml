@@ -6,4 +6,5 @@ embeds:
   - sim-step-graph-review-checklist
 bench:
   gpu: "RTX 5070 Ti sm_120, CUDA 13.4"
-  results: []
+  results:
+    - "replay 2-node graph (4 MiB fill + step counter): 8.26 us/launch"

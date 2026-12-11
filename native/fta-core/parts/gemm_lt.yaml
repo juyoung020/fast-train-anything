@@ -10,4 +10,5 @@ embeds:
   - low-precision-training
 bench:
   gpu: "RTX 5070 Ti sm_120, CUDA 13.4"
-  results: []
+  results:
+    - "bf16 8192^3 (fp32 acc), timed top-4 algo: 10.91 ms = 101 TFLOP/s (used as achievable tensor peak)"

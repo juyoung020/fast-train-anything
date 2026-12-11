@@ -7,4 +7,5 @@ embeds:
   - warp-coalesced-requests
 bench:
   gpu: "RTX 5070 Ti sm_120, CUDA 13.4"
-  results: []
+  results:
+    - "16M u8 flags, 2% set: deterministic count->scan->write 56.0 us (623 GB/s flags+idx = 70% of 896); warp-aggregated append 130.1 us (one counter, contention-bound)"

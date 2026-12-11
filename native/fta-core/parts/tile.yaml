@@ -12,4 +12,11 @@ embeds:
   - vectorized-128bit-loads
 bench:
   gpu: "RTX 5070 Ti sm_120, CUDA 13.4"
-  results: []
+  results:
+    - "cudaMemcpyAsync D2D 256MiB: 733 GB/s (achievable reference) = 82% of 896"
+    - "tile::copy 256MiB src+0B Default: 716 GB/s = 80% of 896, 98% of memcpy"
+    - "tile::copy 256MiB src+4B Default: 708 GB/s = 79% of 896, 97% of memcpy"
+    - "tile::copy 256MiB src+4B Cs: 686 GB/s = 77% of 896, 94% of memcpy"
+    - "tile::copy 256MiB src+3B Default: 369 GB/s = 41% of 896, 50% of memcpy"
+    - "tile::copy 256MiB src+0B EvictFirst: 749 GB/s = 84% of 896, 102% of memcpy"
+    - "transpose 8192^2 f32 (swizzled smem): 704 GB/s = 79% of 896"

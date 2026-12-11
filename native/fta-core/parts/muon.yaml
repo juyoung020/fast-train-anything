@@ -7,4 +7,5 @@ embeds:
   - update-rms-shape-scaling
 bench:
   gpu: "RTX 5070 Ti sm_120, CUDA 13.4"
-  results: []
+  results:
+    - "2 matrices (64x128, 96x32), 5 NS iterations: 396.1 us per step (launch-bound at this size)"

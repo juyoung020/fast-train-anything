@@ -7,4 +7,6 @@ embeds:
   - symmetric-ppo-clip
 bench:
   gpu: "RTX 5070 Ti sm_120, CUDA 13.4"
-  results: []
+  results:
+    - "B=1000 A=2 (CartPole minibatch): 15.8 us incl. stats reduce (2 launches, launch-bound)"
+    - "B=1M A=18: 3163.6 us, 56 GB/s = 6% of 896 (logits read once + dlogits written)"

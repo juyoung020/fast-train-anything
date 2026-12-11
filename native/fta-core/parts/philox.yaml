@@ -9,4 +9,5 @@ embeds:
   - stateless-philox-rng-recompute
 bench:
   gpu: "RTX 5070 Ti sm_120, CUDA 13.4"
-  results: []
+  results:
+    - "uniform fill 16M f32: 0.080 ms, 834 GB/s write = 93% of 896 GB/s DRAM, 208.5 Gsamples/s"

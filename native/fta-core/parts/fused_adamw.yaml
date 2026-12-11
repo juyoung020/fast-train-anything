@@ -11,4 +11,5 @@ embeds:
   - nonfinite-update-skip
 bench:
   gpu: "RTX 5070 Ti sm_120, CUDA 13.4"
-  results: []
+  results:
+    - "4M params, 1 kernel (norm+clip+AdamW+bf16 copy+zero grad): 197.1 us, 690 GB/s = 77% of 896 (34 B/param minimum traffic)"

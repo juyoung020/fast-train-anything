@@ -9,4 +9,5 @@ embeds:
   - precompile-workload
 bench:
   gpu: "RTX 5070 Ti sm_120, CUDA 13.4"
-  results: []
+  results:
+    - "toy step (copy + philox + step_advance = 3 graph nodes): 6.49 us/step over 2000 graph launches"

@@ -6,4 +6,8 @@ embeds:
   - chunkwise-parallel-recurrence
 bench:
   gpu: "RTX 5070 Ti sm_120, CUDA 13.4"
-  results: []
+  results:
+    - "T=128 B=16384 Sequential: 0.011 ms, 2350 GB/s = 262% of 896 (auto picks Sequential)"
+    - "T=128 B=16384 Chunked: 0.186 ms, 135 GB/s = 15% of 896 (auto picks Sequential)"
+    - "T=65536 B=16 Sequential: 2.589 ms, 5 GB/s = 1% of 896 (auto picks Chunked)"
+    - "T=65536 B=16 Chunked: 0.229 ms, 55 GB/s = 6% of 896 (auto picks Chunked)"
