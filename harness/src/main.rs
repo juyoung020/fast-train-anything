@@ -1,6 +1,7 @@
 mod agent;
 mod aggregate;
 mod benchx;
+mod cards;
 mod mcp;
 mod model;
 mod numerics;
@@ -298,6 +299,8 @@ enum Cmd {
         #[arg(last = true)]
         args: Vec<String>,
     },
+    /// print a module card (sim|obs|policy|algo|runner|datapath|verify|v2|none), or `coverage` to check every technique id is carded
+    Card { name: String },
     #[command(hide = true, name = "__demo")]
     Demo { variant: String },
 }
@@ -465,6 +468,7 @@ fn main() {
         Cmd::Report => emit(unit::report(&project), j),
         Cmd::Go { unit: u, agent: a, attempts, bench, enable } => emit(agent::go(&project, agent::GoOpts { unit: u, agent: a, attempts, bench, enable }), j),
         Cmd::Port { backend, args } => emit(agent::port(&project, &backend, &args), j),
+        Cmd::Card { name } => emit(find_root(&cli.root).ok_or("ontology not found (--root)".to_string()).and_then(|r| cards::card(&r, &name)), j),
         Cmd::Demo { variant } => {
             selftest::demo_server(&variant);
             0
