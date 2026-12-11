@@ -13,6 +13,21 @@
 4. **병렬로 한 번에 짠다.** 설계 단계에서 모듈 사이 약속(계약서)을 전부 정해 두고, 에이전트 여러 명이 동시에 각자 맡은 모듈을 짭니다.
 5. **실패했을 때만 원인을 찾는다.** 정확도는 적응형으로 확인하되, 검증 때문에 진행이 막히지 않게 합니다.
 
+## 우리 측정 도구 `fta-prof` (`tools/`)
+
+모든 걸 측정할 수 있으면서, 측정은 엄청 빠르게 하는 통합 도구 하나입니다.
+
+- **모든 걸 측정합니다.** Nsight Systems·Nsight Compute, CUPTI, HTA, PyTorch Kineto, Perfetto, AMD rocprof, Intel VTune, Tracy, Triton Proton, Google XProf, Meta dynolog, 딥시크 profile-data, NVBit·eBPF 도구, 그리고 CPU 쪽 py-spy, Scalene, samply, perf, bpftrace, Parca/Pyroscope, Windows ETW 도구, coz, magic-trace 같은 도구들이 할 수 있는 분석을 전부 이 도구 하나로 합니다. CPU 병목과 GPU 병목을 모두 봅니다.
+- **측정은 몇 초 안에 끝납니다.** 측정 한 번은 기본 60초 상한이고, 값이 안정되면 그 자리에서 멈춥니다. 커널을 반복 실행하는 비싼 정밀 측정은 가장 오래 걸리는 커널 몇 개에만 씁니다. 에이전트가 측정 때문에 30~40분씩 기다리는 일이 없게 합니다.
+- **NVIDIA 도구보다 더 나아갑니다.**
+  1. 계약서로 커널을 다시 실행하지 않고 이론 상한 대비 %를 계산합니다.
+  2. 찾은 병목을 바로 "빠진 기법" 목록으로 바꿔 줍니다.
+  3. GPU가 노는 순간 CPU가 무엇을 하고 있었는지 함께 보여 줍니다.
+  4. 두 실행 결과를 비교합니다.
+  5. 에이전트가 바로 부를 수 있는 MCP 도구와 작은 요약을 제공합니다.
+- **전부 우리가 새로 만듭니다.** 기존 도구나 라이브러리는 가져다 쓰지 않고, 무엇을 어떻게 재는지만 배워서 Rust·C·C++·CUDA로 새로 설계합니다. NVIDIA·OS의 공식 API(CUPTI, NVML, ETW, perf_event)만 직접 호출합니다.
+- 레퍼런스 조사: `docs/PROFILER_REFERENCES.md`, 기능 체크리스트: `docs/FTA_PROF_CAPABILITIES.md`, 설계: `docs/superpowers/specs/2026-12-12-fta-prof-design.md`
+
 ## 플러그인 내부 구성
 
 | 부품 | 역할 | 상태 |
@@ -22,6 +37,7 @@
 | 하네스 (`tfa`) | 측정·검증·판정을 하는 Rust 프로그램 | v0.2 완료. 네이티브용 기능은 추가 예정 |
 | 네이티브 기반 부품 | 메모리 아레나, CUDA Graph, 융합 옵티마이저 등 검증된 바닥 코드 | 계획만 있음 |
 | 스킬 | 에이전트가 따르는 작업 절차서 | 새 흐름으로 다시 써야 함 |
+| 측정 도구 `fta-prof` | 모든 CPU·GPU 병목을 몇 초 안에 측정하는 통합 도구 | 에이전트 5명이 만드는 중 |
 
 ## 사용자가 부르면 일어나는 일
 1. **해부:** 기존 코드가 무엇을 계산하는지 뽑아냅니다.
