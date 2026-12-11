@@ -6,8 +6,9 @@
 //!   `evidence for technique <id> (<name>) from <repo>@<commit>, <path>`; plus one repo-summary chunk
 //! * `card`: one per placement in ontology/cards/placement/*.yaml
 //!
-//! Ranking: exact id / repo / path match first, then reciprocal-rank fusion (k = 60) of BM25 and
-//! EmbeddingGemma 2 dense cosine. The dense side needs `ontology/search/embeddings.bin` (built
+//! Ranking (default `auto`): exact id / repo / path match first, then EmbeddingGemma 2 dense
+//! cosine; BM25 when dense is unavailable. `hybrid` (RRF k = 60 of BM25 + dense) and `bm25` stay as
+//! modes; on evals/onto_search/queries.yaml hybrid ranked below dense alone. The dense side needs `ontology/search/embeddings.bin` (built
 //! once by `tfa onto index`, shipped with the plugin, re-embedding only chunks whose content hash
 //! changed) and the model (query embedded on the CPU: no GPU, no lock). Missing model or index ->
 //! BM25 + exact only, said in `notes`.
@@ -475,6 +476,9 @@ pub enum Mode {
     Bm25,
     Dense,
     Hybrid,
+    /// default: exact first, then dense (BM25 when dense is unavailable). Chosen from
+    /// evals/onto_search: RRF with BM25 ranked below dense alone.
+    Auto,
 }
 
 impl Searcher {
@@ -550,7 +554,12 @@ impl Searcher {
     /// Ranked chunk indices with per-chunk match labels.
     pub fn rank(&self, q: &str, kind: Option<&str>, mode: Mode, qvec: Option<&[f32]>) -> Vec<(usize, f32, Vec<&'static str>)> {
         let allowed: Vec<usize> = (0..self.cs.len()).filter(|&i| kind.map(|k| self.cs[i].kind == k).unwrap_or(true)).collect();
-        let exact = if mode == Mode::Exact || mode == Mode::Hybrid { self.exact(q, &allowed) } else { vec![] };
+        let mode = match mode {
+            Mode::Auto if qvec.is_some() && self.dense.is_some() => Mode::Auto,
+            Mode::Auto => Mode::Hybrid, // exact + bm25 (dense side contributes nothing without a query vector)
+            m => m,
+        };
+        let exact = if matches!(mode, Mode::Exact | Mode::Hybrid | Mode::Auto) { self.exact(q, &allowed) } else { vec![] };
         let mut fused: HashMap<usize, (f32, Vec<&'static str>)> = HashMap::new();
         let top = |scores: Vec<(usize, f32)>| -> Vec<(usize, f32)> {
             let mut v: Vec<(usize, f32)> = scores.into_iter().filter(|x| x.1 > 0.0 || x.1.is_finite() && x.1 != 0.0).collect();
@@ -566,7 +575,7 @@ impl Searcher {
                 e.1.push("bm25");
             }
         }
-        if mode == Mode::Dense || mode == Mode::Hybrid {
+        if matches!(mode, Mode::Dense | Mode::Hybrid | Mode::Auto) {
             if let (Some(d), Some(qv)) = (&self.dense, qvec) {
                 let sc: Vec<(usize, f32)> = allowed.iter().filter_map(|&i| d[i].as_ref().map(|v| (i, 1.0 + v.iter().zip(qv).map(|(a, b)| a * b).sum::<f32>()))).collect();
                 for (r, (i, _)) in top(sc).into_iter().enumerate() {
@@ -592,14 +601,12 @@ pub fn search(root: &Path, q: &str, k: usize, kind: Option<&str>, mode: Mode) ->
             return Err(format!("--kind {kd}: expected technique | evidence | card"));
         }
     }
-    let s = Searcher::open(root, mode == Mode::Dense || mode == Mode::Hybrid)?;
+    let s = Searcher::open(root, mode != Mode::Bm25 && mode != Mode::Exact)?;
     let qv = if s.dense_ready() { s.embed_query(q) } else { None };
     let mut notes = s.notes.clone();
-    let eff = if (mode == Mode::Hybrid || mode == Mode::Dense) && qv.is_none() {
-        if mode == Mode::Dense {
-            notes.push("dense unavailable: fell back to BM25".into());
-        }
-        if mode == Mode::Hybrid { Mode::Hybrid } else { Mode::Bm25 }
+    let eff = if qv.is_none() && matches!(mode, Mode::Dense | Mode::Auto) {
+        notes.push("dense unavailable: exact + BM25 only".into());
+        Mode::Hybrid
     } else {
         mode
     };
@@ -615,6 +622,7 @@ pub fn search(root: &Path, q: &str, k: usize, kind: Option<&str>, mode: Mode) ->
         })
         .collect();
     let used = match (eff, qv.is_some()) {
+        (Mode::Auto, _) => "exact + dense",
         (Mode::Hybrid, true) => "hybrid (exact + bm25 + dense, rrf)",
         (Mode::Hybrid, false) => "exact + bm25 (dense unavailable)",
         (Mode::Dense, _) => "dense",
@@ -663,7 +671,7 @@ pub fn eval(root: &Path, queries: &Path) -> Result<Outcome, String> {
     text.push_str("scope       mode     R@1    R@5    R@10   MRR@10\n");
     let mut per_query = Vec::new();
     for scope in [None, Some("technique")] {
-        for (mode, mn) in [(Mode::Exact, "exact"), (Mode::Bm25, "bm25"), (Mode::Dense, "dense"), (Mode::Hybrid, "hybrid")] {
+        for (mode, mn) in [(Mode::Exact, "exact"), (Mode::Bm25, "bm25"), (Mode::Dense, "dense"), (Mode::Hybrid, "hybrid"), (Mode::Auto, "auto")] {
             let (mut r1, mut r5, mut r10, mut mrr) = (0f64, 0f64, 0f64, 0f64);
             for (qi, (q, ex)) in qs.iter().enumerate() {
                 let ranked = s.rank(q, scope, mode, qv[qi].as_deref());
@@ -684,7 +692,7 @@ pub fn eval(root: &Path, queries: &Path) -> Result<Outcome, String> {
                     r10 += 1.0;
                     mrr += 1.0 / (p as f64 + 1.0);
                 }
-                if scope.is_none() && mode == Mode::Hybrid {
+                if scope.is_none() && mode == Mode::Auto {
                     per_query.push(json!({"q": q, "expect": ex, "rank": pos.map(|p| p + 1), "top3": techs.iter().take(3).collect::<Vec<_>>()}));
                 }
             }

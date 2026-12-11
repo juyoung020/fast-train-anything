@@ -27,7 +27,9 @@ pub fn run(_env: &Env, a: &HookArgs) -> i32 {
     let input: Value = serde_json::from_str(&s).unwrap_or(Value::Null);
     let role = std::env::var("FTA_ROLE").unwrap_or_default();
     match a.event.as_str() {
-        "pre-tool-use" => match pre_tool_use(&input, &role, std::env::var_os("FTA_REFERENCE_ROOT").map(PathBuf::from).as_deref()) {
+        // FTA_REFERENCE_ROOT may list several paths (OS path-list separator): an in-place reference
+        // (project = reference repo holding .tfa/ and native/) is named by its top-level entries
+        "pre-tool-use" => match reference_roots().iter().map(|r| r.as_deref()).find_map(|r| pre_tool_use(&input, &role, r)) {
             Some(reason) => {
                 eprintln!("{reason}");
                 2
@@ -42,6 +44,11 @@ pub fn run(_env: &Env, a: &HookArgs) -> i32 {
         }
         _ => 0,
     }
+}
+
+fn reference_roots() -> Vec<Option<PathBuf>> {
+    let v: Vec<Option<PathBuf>> = std::env::var_os("FTA_REFERENCE_ROOT").map(|v| std::env::split_paths(&v).filter(|p| !p.as_os_str().is_empty()).map(Some).collect()).unwrap_or_default();
+    if v.is_empty() { vec![None] } else { v }
 }
 
 fn cwd_of(input: &Value) -> PathBuf {
@@ -256,7 +263,7 @@ fn stop_check(input: &Value, role: &str) -> Option<String> {
     let module = std::env::var("FTA_MODULE").unwrap_or_default();
     // build where the agent works: its worktree / native dir
     let build_dir = [cwd.clone(), project.join("native")].into_iter().find(|d| d.join("Cargo.toml").exists()).unwrap_or(cwd.clone());
-    let build = std::env::var("FTA_HOOK_BUILD").unwrap_or_else(|_| "cargo build --quiet".into());
+    let build = std::env::var("FTA_HOOK_BUILD").unwrap_or_else(|_| "cargo build --release --quiet".into());
     match shell(&build, &build_dir) {
         Ok(o) if o.status.success() => {}
         Ok(o) => return Some(format!("BUILD FAIL ({build})\n{}", three_lines(&o, true))),
@@ -264,7 +271,16 @@ fn stop_check(input: &Value, role: &str) -> Option<String> {
     }
     let verify = std::env::var("FTA_HOOK_VERIFY").unwrap_or_else(|_| {
         let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "tfa".into());
-        format!("\"{exe}\" --project \"{}\" verify --layers L1 --fast{}", project.display(), if module.is_empty() { String::new() } else { format!(" --module {module}") })
+        // run the binary built where the agent works, with staging/output/status inside that tree, so
+        // parallel workers never share verify_in/, verify_out/ or status.json
+        let run = build_dir.join(if cfg!(windows) { "run.cmd" } else { "run" });
+        let own = |n: &str| format!("\"{}\"", build_dir.join(n).display());
+        let io = if build_dir != project.join("native") {
+            format!(" --in-dir {} --out-dir {} --status {} --out {}", own("verify_in"), own("verify_out"), own("status.json"), own("verify.json"))
+        } else {
+            String::new()
+        };
+        format!("\"{exe}\" --project \"{}\" verify --layers L1 --fast --run \"{}\"{io}{}", project.display(), run.display(), if module.is_empty() { String::new() } else { format!(" --module {module}") })
     });
     match shell(&verify, &project) {
         Ok(o) if o.status.success() => {

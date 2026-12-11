@@ -386,8 +386,8 @@ enum OntoCmd {
         /// technique | evidence | card
         #[arg(long)]
         kind: Option<String>,
-        /// hybrid | bm25 | dense | exact
-        #[arg(long, default_value = "hybrid")]
+        /// auto (exact + dense, BM25 fallback) | hybrid (bm25+dense RRF) | bm25 | dense | exact
+        #[arg(long, default_value = "auto")]
         mode: String,
     },
     /// search quality on a labeled query set (YAML list of {q, expect: [technique ids]})
@@ -603,11 +603,12 @@ fn real_main() -> i32 {
                     OntoCmd::Index { model, full } => os::index(&root, model, full),
                     OntoCmd::Search { query, k, kind, mode } => {
                         let m = match mode.as_str() {
+                            "auto" => Ok(os::Mode::Auto),
                             "hybrid" => Ok(os::Mode::Hybrid),
                             "bm25" => Ok(os::Mode::Bm25),
                             "dense" => Ok(os::Mode::Dense),
                             "exact" => Ok(os::Mode::Exact),
-                            o => Err(format!("--mode {o}: expected hybrid | bm25 | dense | exact")),
+                            o => Err(format!("--mode {o}: expected auto | hybrid | bm25 | dense | exact")),
                         };
                         m.and_then(|m| os::search(&root, &query, k, kind.as_deref(), m))
                     }

@@ -1,0 +1,46 @@
+# Labeled agent queries for `tfa onto eval`. Written from the need, not from technique titles;
+# `expect` lists every technique id that correctly answers the need (any one counts).
+- q: "Adam update reads params, grads and both moments in separate kernels — fuse into one pass"
+  expect: [fused-optimizer-kernel, multi-tensor-fused-optimizer-step, graph-capturable-optimizer]
+- q: "no heap allocation in the step loop, preallocate everything up front"
+  expect: [arena-allocator-no-malloc-hotpath, static-memory-arena-planning]
+- q: "simulator blows up with NaN occasionally, how do others detect it and reset the env"
+  expect: [physics-divergence-guard, instability-fix-ladder]
+- q: "per-environment mass and friction randomization without a python loop"
+  expect: [vmap-domain-randomization, expand-field-domain-randomization]
+- q: "the dataloader pin memory thread steals all CPU cores"
+  expect: [pin-memory-single-thread]
+- q: "shared memory bank conflicts when loading a tile"
+  expect: [smem-row-padding, smem-swizzle-bank-conflict, replicated-smem-table-bank-conflict]
+- q: "PPO with stale off-policy rollouts from async actors: separate behavior and proximal policy"
+  expect: [decoupled-ppo-objective]
+- q: "hide some recorded test cases from the optimizing agent so it can't overfit"
+  expect: [held-out-replay-cases]
+- q: "balance variable-length sequences across data-parallel ranks"
+  expect: [karmarkar-karp-seqlen-balance, greedy-balanced-bin-packing, batch-seqlen-schedule]
+- q: "one rank is slower than the others in all-reduce, find which"
+  expect: [straggler-rank-detection, pairwise-regroup-straggler-precheck]
+- q: "multiple producers write into a shared ring buffer on the GPU"
+  expect: [atomic-ring-slot-reservation]
+- q: "skip rebuilding when inputs haven't changed, key by file content"
+  expect: [content-hash-build-cache]
+- q: "limit registers per thread to raise occupancy"
+  expect: [register-cap-sweep]
+- q: "many .item() calls in the training loop each force a sync"
+  expect: [batched-host-scalar-reads, no-host-sync]  # no-host-sync added after review: same need
+- q: "물리 시뮬 하위 스텝을 파이썬 루프 대신 scan 으로 돌리기"
+  expect: [substeps-in-kernel]
+- q: "관측값을 월드 좌표 대신 에이전트 기준 상대 좌표로"
+  expect: [relative-coordinates]
+- q: "리셋할 때 boolean 인덱싱 말고 where 로 장치에서 처리"
+  expect: [mask-instead-of-branch]
+- q: "짧은 축 리덕션을 블록 하나가 레지스터에 다 올려서 한 번에"
+  expect: [persistent-reduction]
+- q: "제약 조건 32개씩 묶은 AoSoA 레이아웃"
+  expect: [aosoa-batch32]
+- q: "파티클 필터 재표집 분산 줄이기"
+  expect: [stratified-resampling]
+- q: "GPU 작업 큐를 장치 메모리에서 폴링하는 영속 커널 스케줄러"
+  expect: [device-work-queue-polling]
+- q: "환경 수가 고정된 버퍼에 롤아웃 상태를 모으고 에피소드 끝나면 인덱스로 리셋"
+  expect: [fixed-capacity-buffers]

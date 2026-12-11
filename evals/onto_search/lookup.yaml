@@ -1,0 +1,9 @@
+# Id / path lookups an agent makes when it already knows a name (exercises the exact path).
+- q: "fused-optimizer-kernel"
+  expect: [fused-optimizer-kernel]
+- q: "jetstream/core/orchestrator.py"
+  expect: [prefill-decode-disaggregation, block-idle-threads-on-queue, async-output-copy-stream]
+- q: "what does aa-inplace-streaming do"
+  expect: [aa-inplace-streaming]
+- q: "smem-swizzle-bank-conflict"
+  expect: [smem-swizzle-bank-conflict]

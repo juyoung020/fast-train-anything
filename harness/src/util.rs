@@ -338,3 +338,29 @@ mod tests {
         assert_eq!(shell_split(r#"python "my file.py" -x 'a b' """#), vec!["python", "my file.py", "-x", "a b", ""]);
     }
 }
+
+/// Machine-wide GPU serialization: when `$FTA_GPU_LOCK` names a directory, every GPU run
+/// (native `--fta-verify`, end measurement) creates it first (waiting while it exists) and removes
+/// it when done. Parallel agents then never time each other's kernels or share the device mid-run.
+pub struct GpuLock(Option<std::path::PathBuf>);
+
+pub fn gpu_lock() -> GpuLock {
+    let Some(p) = std::env::var_os("FTA_GPU_LOCK").filter(|v| !v.is_empty()).map(std::path::PathBuf::from) else { return GpuLock(None) };
+    if std::env::var_os("FTA_GPU_LOCK_HELD").is_some() {
+        return GpuLock(None); // a parent tfa process holds it already
+    }
+    loop {
+        if std::fs::create_dir(&p).is_ok() {
+            return GpuLock(Some(p));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+}
+
+impl Drop for GpuLock {
+    fn drop(&mut self) {
+        if let Some(p) = &self.0 {
+            let _ = std::fs::remove_dir(p);
+        }
+    }
+}

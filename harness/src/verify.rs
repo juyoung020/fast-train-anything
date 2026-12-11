@@ -685,6 +685,8 @@ fn run_native(env: &Env, bin: &Path, in_dir: &Path, out_dir: &Path, flags_off: &
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
     let timeout: f64 = std::env::var("FTA_VERIFY_TIMEOUT").ok().and_then(|v| v.parse().ok()).unwrap_or(1800.0);
+    let _gpu = crate::util::gpu_lock();
+    c.env("FTA_GPU_LOCK_HELD", "1");
     let mut ch = c.spawn().map_err(|e| format!("cannot start `{s} --fta-verify`: {e}"))?;
     let t0 = std::time::Instant::now();
     loop {
