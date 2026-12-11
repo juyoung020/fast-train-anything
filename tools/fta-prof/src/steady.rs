@@ -45,6 +45,13 @@ pub fn window_cv(steps_ns: &[u64], c: &SteadyCfg) -> Option<(f64, f64)> {
 /// Stop when (a) the last `window` steps have CV < `cv`, or (b) for jittery steps, at least
 /// 100 post-warm-up steps whose mean is known to ±2 % (95 % CI half-width).
 pub fn steady(steps_ns: &[u64], c: &SteadyCfg) -> Stop {
+    // level shifts: the window must lie after the last detected change point
+    let tail_start = steps_ns.len().saturating_sub(2000);
+    let cps = change_points(&steps_ns[tail_start..]);
+    if let Some(&last) = cps.last() {
+        let after = &steps_ns[tail_start + last..];
+        if after.len() < c.window { return Stop::Continue; }
+    }
     match window_cv(steps_ns, c) {
         Some((cv, mean)) if cv < c.cv => return Stop::Steady { steps: steps_ns.len(), cv, mean_ns: mean },
         None => return Stop::Continue,
@@ -58,6 +65,34 @@ pub fn steady(steps_ns: &[u64], c: &SteadyCfg) -> Stop {
         if mean > 0.0 && 1.96 * sd / n.sqrt() / mean < 0.02 { return Stop::Steady { steps: steps_ns.len(), cv: sd / mean, mean_ns: mean }; }
     }
     Stop::Continue
+}
+
+/// Mean-shift change points (indices where a new level starts) by binary segmentation on
+/// log step times with a BIC penalty. Noise is estimated robustly from first differences (MAD),
+/// so a few outliers do not create change points. O(n log n) with prefix sums.
+pub fn change_points(x: &[u64]) -> Vec<usize> {
+    let n = x.len();
+    if n < 8 { return vec![]; }
+    let y: Vec<f64> = x.iter().map(|&v| (v.max(1) as f64).ln()).collect();
+    let mut d: Vec<f64> = y.windows(2).map(|w| (w[1] - w[0]).abs()).collect();
+    d.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let sigma = (d[d.len() / 2] * 1.4826 / std::f64::consts::SQRT_2).max(1e-4);
+    let pen = 2.0 * sigma * sigma * (n as f64).ln() * 2.0;
+    let mut cs = vec![0.0; n + 1];
+    let mut cs2 = vec![0.0; n + 1];
+    for i in 0..n { cs[i + 1] = cs[i] + y[i]; cs2[i + 1] = cs2[i] + y[i] * y[i]; }
+    let sse = |a: usize, b: usize| { let m = (b - a) as f64; cs2[b] - cs2[a] - (cs[b] - cs[a]).powi(2) / m };
+    let mut out = vec![];
+    let mut todo = vec![(0usize, n)];
+    while let Some((a, b)) = todo.pop() {
+        if b - a < 6 { continue; }
+        let whole = sse(a, b);
+        let mut best = (0.0, 0);
+        for k in a + 3..=b - 3 { let g = whole - sse(a, k) - sse(k, b); if g > best.0 { best = (g, k); } }
+        if best.0 > pen { out.push(best.1); todo.push((a, best.1)); todo.push((best.1, b)); }
+    }
+    out.sort_unstable();
+    out
 }
 
 /// Wall-clock budget for the whole measurement (warm-up included).
@@ -180,6 +215,25 @@ mod tests {
         let mut a = 3;
         let st = supervise_loop(&Budget::new(5.0), true, &c, tick, || { a -= 1; a > 0 }, || None);
         assert_eq!(st, Stop::Exited);
+    }
+    #[test]
+    fn change_points_find_level_shifts_and_block_early_steady() {
+        // 30 steps at 10 ms (+-0.3 %), then a 3 % shift to 10.3 ms: a 20-step window mixing both has CV < 2 %
+        let mut v: Vec<u64> = (0..30).map(|i| 10_000_000 + (i % 3) * 30_000).collect();
+        v.extend((0..10).map(|i| 10_300_000 + (i % 3) * 30_000));
+        assert_eq!(change_points(&v), vec![30]);
+        assert!(window_cv(&v, &SteadyCfg::default()).unwrap().0 < 0.02, "old rule alone would stop here");
+        assert_eq!(steady(&v, &SteadyCfg::default()), Stop::Continue);
+        v.extend((0..10).map(|i| 10_300_000 + (i % 3) * 30_000));
+        assert!(matches!(steady(&v, &SteadyCfg::default()), Stop::Steady { .. }));
+        // stationary noise and single outliers -> no change point
+        let w: Vec<u64> = (0..200).map(|i| 10_000_000 + ((i * 7919) % 13) * 20_000 + if i == 77 { 5_000_000 } else { 0 }).collect();
+        assert!(change_points(&w).is_empty(), "{:?}", change_points(&w));
+        // warm-up decay then plateau
+        let mut u: Vec<u64> = vec![40_000_000, 30_000_000, 22_000_000, 16_000_000, 13_000_000, 11_000_000];
+        u.extend((0..50).map(|i| 10_000_000 + (i % 2) * 20_000));
+        let cp = change_points(&u);
+        assert!(!cp.is_empty() && *cp.last().unwrap() <= 6, "{cp:?}");
     }
     #[test]
     fn budget_expires() {

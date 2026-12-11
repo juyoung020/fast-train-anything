@@ -39,6 +39,9 @@ enum Gil {
     Runtime(u64),
     /// pointer at this offset of `PyInterpreterState` (3.12+: `interp->ceval.gil`)
     InterpPtr(u64),
+    /// `_Py_DebugOffsets` (3.13+): `gil_holder`/`gil_locked` are offsets within `PyInterpreterState`
+    /// (`offsetof(PyInterpreterState, _gil.last_holder)` …) of the main interpreter
+    InterpRel,
 }
 
 /// How `PyThreadState` reaches the innermost frame.
@@ -169,7 +172,7 @@ impl PyReader {
             uni_state: g("un.state"),
             uni_length: g("un.length"),
             uni_ascii_size: g("un.asciiobject_size"),
-            gil: Gil::InterpPtr(g("is.ceval_gil")),
+            gil: if g("free_threaded") != 0 { Gil::Unknown } else { Gil::InterpRel },
             gil_holder: g("is.gil_holder"),
             gil_locked: g("is.gil_locked"),
         };
@@ -235,6 +238,7 @@ impl PyReader {
                 let interp = mem.u64(self.runtime + self.o.rt_interp_head)?;
                 mem.u64(interp + o)?
             }
+            Gil::InterpRel => mem.u64(self.runtime + self.o.rt_interp_head)?,
         };
         if base == 0 { return None; }
         let mut b = [0u8; 4];

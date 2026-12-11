@@ -258,7 +258,8 @@ pub fn metrics_injection_lib() -> Option<PathBuf> {
 /// disassembly) so `register-spill` can fire in deep mode. Kernels in shared libraries are not covered.
 fn deep_static(o: &Opts, picks: &[String], s: &mut Session, info: &mut RunInfo) {
     let t = Instant::now();
-    let opt = fta_gpu_static::Options { sass: false, ..Default::default() };
+    // spill bytes come from the SASS (LDL/STL) pass; only the best-matching arch image is disassembled
+    let opt = fta_gpu_static::Options { sass: true, target_sm: (s.meta.sm.0 > 0).then(|| s.meta.sm.0 * 10 + s.meta.sm.1), ..Default::default() };
     let Ok(rep) = fta_gpu_static::analyze_path(Path::new(&o.cmd[0]), &opt) else { return };
     let sm = (s.meta.sm.0 > 0).then(|| s.meta.sm.0 * 10 + s.meta.sm.1);
     let mut n = 0;

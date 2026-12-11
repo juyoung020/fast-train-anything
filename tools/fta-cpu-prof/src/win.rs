@@ -404,7 +404,22 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
     for (tid, t) in &threads {
         rep.context_switches += t.last_cs.wrapping_sub(t.first_cs) as u64;
         thread_cswitch.insert(*tid, t.last_cs.wrapping_sub(t.first_cs) as u64);
-        if !t.h.is_null() { unsafe { CloseHandle(t.h) }; }
+        if !t.h.is_null() {
+            // names set after the thread was first seen (e.g. by the thread itself) count too
+            if !thread_names.contains_key(tid) {
+                let mut d: *mut u16 = std::ptr::null_mut();
+                unsafe {
+                    if GetThreadDescription(t.h, &mut d) >= 0 && !d.is_null() {
+                        let mut n = 0;
+                        while *d.add(n) != 0 && n < 256 { n += 1; }
+                        let s = String::from_utf16_lossy(std::slice::from_raw_parts(d, n));
+                        if !s.is_empty() { thread_names.insert(*tid, s); }
+                        LocalFree(d as *mut c_void);
+                    }
+                }
+            }
+            unsafe { CloseHandle(t.h) };
+        }
     }
     let secs = wall_ns as f64 / 1e9;
     rep.wall_ns = wall_ns;

@@ -10,21 +10,28 @@
 /// True when this build links the CUDA runtime and kernels.
 pub const CUDA: bool = cfg!(fta_cuda);
 
-// A1 — foundation: context/streams/events, arena, CUDA Graph, step guard, shared types
+// Module layout follows ontology/cards/vocab.yaml parts; descriptors in parts/<part>.yaml.
+// A1 — foundation: arena, stream/event, graph, guard, shared types
 pub mod arena;
 pub mod graph;
 pub mod guard;
 pub mod stream;
 pub mod types;
 
-// A2 — math: Philox + injected RNG, deterministic reduce + discounted scan, fused MLP, cuBLASLt GEMM
-pub mod gemm;
-pub mod mlp;
+// A2 — device parts: tile, reduce, scan, philox + injected rng
+pub mod philox;
 pub mod reduce;
-pub mod rng;
+pub mod scan;
+pub mod tile;
 
-// A3 — training: fused AdamW/Muon, PPO loss, rollout skeleton, async log/checkpoint + safetensors
-pub mod io;
+// A3 — training parts: fused MLP, cuBLASLt gemm, fused AdamW/Muon, PPO loss + GAE
+pub mod gemm;
 pub mod loss;
+pub mod mlp;
 pub mod optim;
-pub mod rollout;
+
+// A4 — runner template (fixed part of the generated skeleton): runner, verify harness, replay, async io
+pub mod io;
+pub mod replay;
+pub mod runner;
+pub mod verify_harness;

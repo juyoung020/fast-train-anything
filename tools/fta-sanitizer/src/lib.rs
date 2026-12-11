@@ -3,7 +3,7 @@
 //! not used. Loaded with `CUDA_INJECTION64_PATH`; `fta-prof check` sets it up and reads the report.
 //!
 //! * memcheck  — global accesses outside every live allocation (incl. freed memory), misaligned global
-//!   accesses, shared accesses past the block's shared window. The faulting thread is stopped
+//!   accesses. The faulting thread is stopped
 //!   (`SANITIZER_PATCH_ERROR`) like compute-sanitizer's memcheck.
 //! * initcheck — global loads of bytes never written by a kernel, memcpy or memset (1 shadow byte per
 //!   device byte, budgeted).
@@ -347,7 +347,7 @@ impl State {
             if r != 0 { ok = false; s.stats.patch_failures.push(format!("{name}: {r}")); }
         };
         if self.cfg.mode & 3 != 0 { patch(self, INSTR_GLOBAL, "fta_global"); }
-        if self.cfg.mode & 5 != 0 { patch(self, INSTR_SHARED, "fta_shared"); }
+        if self.cfg.mode & 4 != 0 { patch(self, INSTR_SHARED, "fta_shared"); }
         if self.cfg.mode & 4 != 0 { patch(self, INSTR_BARRIER, "fta_barrier"); patch(self, INSTR_SYNCWARP, "fta_syncwarp"); }
         let r = (self.api.patch_module)(d.module);
         if r != 0 { ok = false; self.stats.patch_failures.push(format!("sanitizerPatchModule: {r}")); }

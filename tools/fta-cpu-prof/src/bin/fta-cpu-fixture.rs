@@ -71,6 +71,23 @@ fn fixed_work(locked: bool, threads: usize, units: u64) {
     println!("{:.6}", t.elapsed().as_secs_f64());
 }
 
+/// Allocates and frees 4 MiB buffers (above the heap's VirtualAlloc threshold); prints bytes.
+#[inline(never)]
+fn alloc_big_buffers(until: Instant) -> u64 {
+    let mut total = 0u64;
+    while Instant::now() < until {
+        let mut v: Vec<u8> = Vec::with_capacity(4 << 20);
+        unsafe { v.set_len(4 << 20) };
+        v[0] = 1;
+        v[(4 << 20) - 1] = 2;
+        std::hint::black_box(&v);
+        total += 4 << 20;
+        drop(v);
+        std::thread::sleep(Duration::from_micros(200));
+    }
+    total
+}
+
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     let mode = a.get(1).map(|s| s.as_str()).unwrap_or("busy");
@@ -96,6 +113,9 @@ fn main() {
         "oversub" => {
             let n = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4) * 3;
             for i in 0..n { hs.push(std::thread::Builder::new().name(format!("spin-{i}")).spawn(move || { std::hint::black_box(hot_busy_loop(until)); }).unwrap()); }
+        }
+        "alloc" => {
+            hs.push(std::thread::Builder::new().name("allocator".into()).spawn(move || { println!("alloc bytes {}", alloc_big_buffers(until)); }).unwrap());
         }
         _ => panic!("unknown mode"),
     }

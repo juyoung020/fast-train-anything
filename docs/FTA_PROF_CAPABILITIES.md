@@ -15,7 +15,7 @@
 - [~] 장치 counter 시계열 — PM sampling + 장치 metric (AMD는 rocprofv3 device-wide counter sampling / SPM beta 경로, ROCm 7.14+/10.x) — <2% — 2~10 s → NVML 시계열(클럭·전력·온도·사용률)은 기본 경로에 있음. fta-gpu-metrics `pmsamp` 모듈은 있으나 기본 경로 연결·검증 안 됨. AMD 없음.
 - [~] PC·warp stall sampling — continuous PC sampling — <5% — 2~5 s → fta-gpu-metrics `pcsamp`(다른 담당), 이번 점검에서 확인하지 않음.
 - [~] SASS/명령 단위 지표 — PC→SASS 매핑, SASS Metrics는 1~2 kernel — <5% / 선택 시 고비용 — +5 s → fta-gpu-metrics `sass` + fta-gpu-static 정적 명령 믹스. 이번 점검에서 확인하지 않음.
-- [ ] kernel 내부 구간 시간 — globaltimer 매크로 + PM sampling — <3% — 2 s
+- [~] kernel 내부 구간 시간 — globaltimer 매크로 + PM sampling — <3% — 2 s → 파일 형식과 Rust 리더(`fta-instr::region`, 합성 데이터 테스트)만. CUDA 쪽 매크로 헤더·GPU 검증 없음.
 - [x] SOL compute vs memory 판정 — 1 pass counter + 셰이프 FLOP·byte — 0 (추가 비용 없음) — 측정과 동시 → counter 또는 계약서 bytes/FLOPs ÷ 실측 시간. 천장이 캐시돼 있으면 실측 천장 기준.
 - [~] 계층 roofline — 천장 1회 실측 캐시 + kernel 점 추정 — 0 — 천장 최초 1회 30 s, 이후 0 → 천장 실측: DRAM copy 740 GB/s, L2 copy 2,300 GB/s, FP32 FFMA 45.7 TFLOP/s, 프로브 77 ms, 기기별 디스크 캐시(`%LOCALAPPDATA%\fta-prof\ceilings`). L1 천장은 실측이 아니라 스펙 추정. kernel 점은 L1/L2/DRAM bytes counter(`roofline::ROOFLINE_METRICS`)가 있을 때만 계층별로 나온다. deep 측정 세트에 아직 이 counter가 없어서, 지금은 계약서 DRAM bytes가 있는 kernel만 점이 생긴다.
 - [ ] GPU 메모리·OOM 스냅샷 — allocator 이벤트 + segment 지도 — <1% — 상시
@@ -51,8 +51,8 @@
 - [~] 상시 경량 모드 — 저주파 sampling + 장치 metric — <1% — 상시 → daemon이 dormant 주입 + 짧은 trace 창을 듀티 사이클로 돈다. fixture에서 대상 쪽 평균 비용 0.1~0.3 %. 데몬 안에 CPU sampling·NVML은 없음.
 - [x] 순환 버퍼 + 이상 step 트리거 저장 — 링버퍼 — <1% — 이상 시 직전 구간 → step 시간 링 + 최근 trace 창 링. 창 중앙값이 기준의 1.2배를 넘고 Mann-Whitney p < 0.01이면 직전 창들을 전체 분석해 `anomaly-N/`에 저장, 그 수준을 새 기준으로 삼는다. GPU e2e: 8 s 뒤 step이 15.5 → 31.5 ms로 느려지자 저장됨.
 - [x] 오버헤드 예산 제어 루프 — 자체 비용 측정 → 빈도 조절 — 예산 이하 보장 — 상시 → trace 창마다 CUPTI overhead 레코드 + callback 시간으로 비용을 재고(EWMA) 꺼 둘 시간을 정해 평균이 `--overhead` 이하가 되게 한다. fta-prof 프로세스 자신의 CPU 사용은 이 계산에 없다.
-- [ ] 계측 zone API — rdtsc + thread-local SPSC queue + 정적 위치 — zone당 <10 ns — —
-- [ ] TSC ↔ GPU globaltimer 시계 보정 — 주기적 calibration — ~0 — 측정 시작 시 <10 ms
+- [~] 계측 zone API — rdtsc + thread-local SPSC queue + 정적 위치 — zone당 <10 ns — — → `tools/fta-instr` `zone` 모듈(Rust `zone!` 매크로 + C ABI `fta_zone_begin/end`, 스레드별 SPSC 링, 5 ms 수집 스레드, 꽉 차면 버리고 RESET 표시). 단위 테스트 통과. 실측(9950X): zone당 14~16 ns — 목표 10 ns 미달. 원인: Zen 5에서 rdtsc 1회가 6.7 ns(zone당 2회). fta-prof run 연결 안 됨.
+- [~] TSC ↔ GPU globaltimer 시계 보정 — 주기적 calibration — ~0 — 측정 시작 시 <10 ms → `fta-instr::clock`: TSC↔host(QPC) 최소제곱 보정, 시작 4 ms, 50 ms 뒤 예측 오차 124 ns(테스트 통과). GPU globaltimer 쪽은 오프셋 보간 코드와 단위 테스트만 있고 GPU 측 ping-pong(`fta_region.cuh`)은 아직 없음. globaltimer 해상도 32 ns 실측.
 - [~] 사후 일괄 심볼화 — 자체 ELF/DWARF/PDB 파서, 주소 정렬, 캐시 — 대상 0 — 종료 후 <1 s(캐시 적중 시) → fta-cpu-prof에 PE/PDB 심볼화. ELF/DWARF와 캐시 여부는 확인 안 함.
 
 ## 출력·판정

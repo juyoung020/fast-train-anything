@@ -1,0 +1,24 @@
+# contract.yaml — the planner's design, the workers' boundary
+
+Type: `harness/src/contract_types.rs` (`deny_unknown_fields` everywhere: a typo fails parsing).
+Full example: `harness/tests/fixtures/cartpole_ppo/contract.yaml`. Checked by `tfa contract check`,
+turned into code by `tfa native new` (generated files are never edited by hand: change the contract, regenerate).
+
+## Sections
+
+| key | content |
+|---|---|
+| `dims` | name -> integer or expression (`+ - * / ( )` over other dims). Verification dims must equal `spec.yaml` `problem_size` |
+| `buffers` | `{name, shape: [dim], dtype, layout: row_major\|soa\|col_major\|opaque, owner_module, readers: [module], lifetime: persistent\|iteration\|step, truth?, doc?}` — one owner (the only writer module) |
+| `kernels` | `{name, module, slot, stream: main, reads, writes, launch: {kind: kernel\|library\|copy, over: [dim], block?, captured: true}, rng: [site], parts: [part], flops?, bytes?, bound?: memory\|compute\|latency, doc?}` |
+| `order` | one training step: kernel names and `{repeat: <dim>, name?, body: [...]}`; the repeat index is passed to the kernels |
+| `events` | `{after: kernel, before: kernel}` for every read across streams |
+| `flags` | `{name, module, technique_ids, class: perf\|numerics\|algorithm, doc?}` — each can be turned off with `FTA_OFF=<name,...>` |
+| `l1_cases` | `{name, module, run: [kernel], index: 0, rng_calls: {site: call}, inputs: {key: truth}, expect: {key: truth}}` |
+| `modules` | `<module>: {dir, owns_files: [glob], slots: [kernel]}` — a module without slots gets no worker |
+
+- `slot`: one of `ontology/cards/vocab.yaml` `slot_kinds`. The kernel file opens with that kind's technique menu.
+- `parts`: names from `vocab.yaml` `parts` (fta-core).
+- `rng`: spec rng site names (`<calling fn>.<method>`). Under verification the site's recorded draws are injected (`injected_rng`); otherwise Philox.
+- L1 keys: `<buffer>` or `<buffer>[i]` (row i of the first dim). Values: truth tensor names without a file (`physics_step/in/state@0`), so one case serves seed 0 and every held-out seed.
+- Fuse wherever it pays: one kernel per reference function is a smell, not the goal. Boundaries of L1 cases must still be buffers.

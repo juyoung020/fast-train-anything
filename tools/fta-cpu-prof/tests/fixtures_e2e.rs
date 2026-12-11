@@ -290,3 +290,95 @@ fn etw_python_frames() {
         assert!(r.python.frames_recovered && top.starts_with("hot_python_function"), "3.{minor}: {:?} {top}", r.python);
     }
 }
+
+fn gil_run(py: &str, block: bool, backend: fta_cpu_prof::BackendPref) -> CpuReport {
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/py_gil.py");
+    let mut cmd = vec![py.to_string(), script.into(), "1.5".into()];
+    if !block { cmd.push("noblock".into()); }
+    let cfg = Cfg { target: Target::Spawn(cmd), backend, ..Default::default() };
+    fta_cpu_prof::profile(&cfg).unwrap().0
+}
+
+fn share(r: &CpuReport, name: &str) -> f64 {
+    r.gil.holder_share.iter().find(|(k, _)| k.contains(name)).map(|x| *x.1).unwrap_or(0.0)
+}
+
+fn check_gil(tag: &str, r: &CpuReport, nb: &CpuReport) -> Result<(), String> {
+    eprintln!("{tag}: gil {:?}\n{tag} noblock: gil {:?}", r.gil, nb.gil);
+    if !r.gil.available { return Err(format!("{tag}: GIL not read: {}", r.gil.reason)); }
+    let blocked = r.gil.held_waiting as f64 / r.gil.observed.max(1) as f64;
+    if blocked < 0.1 { return Err(format!("{tag}: held while blocked {:.3}", blocked)); }
+    if share(r, "py-gil-blocker") < 0.25 { return Err(format!("{tag}: blocker share {:.2}", share(r, "py-gil-blocker"))); }
+    if share(r, "py-sleeper") > 0.1 { return Err(format!("{tag}: sleeper share {:.2}", share(r, "py-sleeper"))); }
+    if share(nb, "py-spin") < 0.5 { return Err(format!("{tag}: spinner share without blocker {:.2}", share(nb, "py-spin"))); }
+    if nb.gil.held_waiting as f64 > 0.05 * nb.gil.observed as f64 { return Err(format!("{tag}: noblock held-waiting {}/{}", nb.gil.held_waiting, nb.gil.observed)); }
+    if !r.findings().iter().any(|f| f.id == "gil-held-while-blocked") { return Err(format!("{tag}: no gil-held-while-blocked finding")); }
+    if nb.findings().iter().any(|f| f.id == "gil-held-while-blocked") { return Err(format!("{tag}: false gil finding")); }
+    Ok(())
+}
+
+#[cfg(windows)]
+#[test]
+fn gil_holder_every_installed_version() {
+    let _serial = serial();
+    let pys = pythons_by_minor();
+    if pys.is_empty() { eprintln!("SKIP: no CPython found"); return; }
+    let mut failed = vec![];
+    for (minor, py) in &pys {
+        let (r, nb) = (gil_run(py, true, fta_cpu_prof::BackendPref::UserMode), gil_run(py, false, fta_cpu_prof::BackendPref::UserMode));
+        if let Err(e) = check_gil(&format!("3.{minor} user"), &r, &nb) { failed.push(e); }
+        if fta_cpu_prof::win::is_admin() {
+            let (r, nb) = (gil_run(py, true, fta_cpu_prof::BackendPref::Etw), gil_run(py, false, fta_cpu_prof::BackendPref::Etw));
+            if let Err(e) = check_gil(&format!("3.{minor} etw"), &r, &nb) { failed.push(e); }
+        }
+    }
+    assert!(failed.is_empty(), "{failed:#?}");
+}
+
+#[cfg(windows)]
+#[test]
+fn etw_wakers_and_run_queue_latency() {
+    let _serial = serial();
+    let Some(r) = etw(&["lock", "1.5"]) else { return };
+    eprintln!("wakers {:#?}", &r.offcpu.wakers[..r.offcpu.wakers.len().min(6)]);
+    let lockw: Vec<_> = r.offcpu.wakers.iter().filter(|w| w.0.starts_with("[wait:lock]")).collect();
+    assert!(!lockw.is_empty(), "no lock waker");
+    // the lock is released by another locker thread: its stack is in the fixture
+    let in_fixture: u64 = lockw.iter().filter(|w| w.0.split(" <- ").nth(1).unwrap_or("").contains("fta-cpu-fixture!")).map(|w| w.1).sum();
+    let all: u64 = lockw.iter().map(|w| w.1).sum();
+    assert!(in_fixture as f64 > 0.8 * all as f64, "lock wakers in fixture {in_fixture}/{all}");
+    let f = r.findings();
+    let lc = f.iter().find(|f| f.id == "lock-contention").expect("lock-contention");
+    assert!(lc.evidence.contains("<-"), "{}", lc.evidence);
+
+    let Some(m) = etw(&["mixed", "1.5"]) else { return };
+    let sl: u64 = m.offcpu.wakers.iter().filter(|w| w.0.contains("sleepy_thread") || w.0.starts_with("[wait:sleep]")).filter(|w| w.0.contains("[kernel: timer")).map(|w| w.1).sum();
+    assert!(sl > 1000, "sleeper woken by timer {sl}: {:?}", m.offcpu.wakers);
+
+    let Some(o) = etw(&["oversub", "1.5"]) else { return };
+    let q = &o.offcpu;
+    eprintln!("runq events {} mean {:.0} p50 {:.0} p99 {:.0} max {:.0} hist {:?}", q.runq_events, q.runq_mean_us, q.runq_p50_us, q.runq_p99_us, q.runq_max_us, q.runq_latency_us);
+    assert!(q.runq_events > 1000);
+    assert_eq!(q.runq_latency_us.iter().map(|x| x.1).sum::<u64>(), q.runq_events);
+    assert!(q.runq_p99_us > 1000.0, "3x oversubscribed: p99 {}", q.runq_p99_us);
+    assert!(q.runq_p50_us <= q.runq_p99_us && q.runq_p99_us <= q.runq_max_us);
+    assert!(o.findings().iter().any(|f| f.id == "run-queue-latency"));
+    // a single busy thread on an idle machine waits little
+    let Some(b) = etw(&["busy", "1.5"]) else { return };
+    assert!(b.offcpu.runq_p50_us < o.offcpu.runq_p50_us, "busy p50 {} vs oversub {}", b.offcpu.runq_p50_us, o.offcpu.runq_p50_us);
+}
+
+#[cfg(windows)]
+#[test]
+fn etw_allocation_sampling() {
+    let _serial = serial();
+    let Some(r) = etw(&["alloc", "1.5"]) else { return };
+    let a = &r.alloc;
+    let est: u64 = a.folded.iter().map(|x| x.1).sum();
+    eprintln!("alloc events {} bytes {} sampled {} est {} top {:?}", a.events, a.bytes, a.sampled, est, &a.folded[..a.folded.len().min(3)]);
+    assert!(a.available && a.events > 100, "{a:?}");
+    let in_fn: u64 = a.folded.iter().filter(|x| x.0.contains("alloc_big_buffers")).map(|x| x.1).sum();
+    assert!(in_fn as f64 > 0.9 * est as f64, "alloc_big_buffers {in_fn}/{est}");
+    let err = (est as f64 - a.bytes as f64).abs() / a.bytes as f64;
+    assert!(err < 0.1, "estimate {est} vs exact {} ({:.1}%)", a.bytes, err * 100.0);
+}

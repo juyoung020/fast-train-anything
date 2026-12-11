@@ -916,3 +916,6 @@
 - id: spin-wait-event-sync
   place: part:stream
   note: "host waits use blocking-sync events since the runner thread is otherwise idle"
+- id: setup-warmup-outside-timer
+  place: part:fta_prof
+  note: "compile/init seconds reported as their own field, never hidden or mixed into step time"

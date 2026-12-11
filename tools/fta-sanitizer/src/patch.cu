@@ -120,11 +120,6 @@ extern "C" __device__ __noinline__ int fta_shared(void* ud, u64 pc, void* ptr, u
     View* v = (View*)ud;
     if (!v) return 0;
     u32 off = (u32)(u64)ptr;
-    if (v->mode & M_MEM) {
-        u32 total;
-        asm volatile("mov.u32 %0, %%total_smem_size;" : "=r"(total));
-        if (off + size > total) { fta_report(v, K_OOB_SHARED, pc, off, size, flags, total); return 1; }
-    }
     if (!(v->mode & M_RACE) || (flags & (F_ATOM | F_PREFETCH)) || !v->race_slots) return 0;
     u32 bid = lin_bid(), tid = lin_tid();
     if (tid >= 1024) return 0;

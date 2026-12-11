@@ -897,6 +897,7 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
     let mut wait_stack_fallback = 0u64;
     let mut wakers: Vec<WakerInfo> = vec![];
     let mut waker_ids: HashMap<(u32, u32, u32), u32> = HashMap::new();
+    let mut waker_sids: Vec<u32> = vec![];
     let mut runq_ns: Vec<u64> = vec![];
     for tid in tids_all {
         let trs = by_tid.remove(&tid).unwrap_or_default();
@@ -933,8 +934,8 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
                             let timer = matches!(wait, 4 | 11);
                             let key = if timer { (0, 0, NO_STACK) } else { (n.wk_pid, n.wk_tid, if n.wk_pid == pid { n.stack } else { NO_STACK }) };
                             *waker_ids.entry(key).or_insert_with(|| {
-                                let frames_w = if key.2 == NO_STACK { vec![] } else { native_of(key.2, &mut frames).0 };
-                                wakers.push(WakerInfo { pid: key.0, tid: key.1, frames: frames_w });
+                                wakers.push(WakerInfo { pid: key.0, tid: key.1, frames: vec![] });
+                                waker_sids.push(key.2);
                                 (wakers.len() - 1) as u32
                             })
                         }
@@ -975,6 +976,8 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
         build(a.tid, ts, a.stack, false, &mut frames, &mut ids);
         *alloc_stacks.entry(ids.clone()).or_default() += a.weight as u64;
     }
+    drop(build);
+    for (w, &sid) in wakers.iter_mut().zip(&waker_sids) { if sid != NO_STACK { w.frames = native_of(sid, &mut frames).0; } }
     // samples were appended per thread; order them by time like the user-mode ring
     let ring = sort_ring(ring, cfg.max_frames);
 
