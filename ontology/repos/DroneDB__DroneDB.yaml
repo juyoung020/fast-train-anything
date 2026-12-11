@@ -8,7 +8,7 @@ summary: 드론 촬영 지리공간 데이터(이미지·점군·래스터·3D) 
 speed_claims: []
 techniques:
   - id: content-hash-build-cache
-    new: true
+    new: false
     name: 입력 콘텐츠 해시(+타입·속성)로 빌드 키를 만들어 산출물이 완전하면 재빌드 생략
     category: data-pipeline
     bottlenecks: [wallclock-eval-cost]
@@ -24,7 +24,7 @@ techniques:
       - 사이드카 파일(.prj, .dbf)은 주 파일 재빌드를 유발하는 의존성 규칙이 필요(고아 사이드카는 영원히 미완성으로 재빌드되는 버그를 코드 주석이 경고)
     training_use: 데이터셋 전처리·관측 테이블·생성 커널 캐시를 입력 해시 키로 관리해 바뀐 것만 다시 만든다
   - id: hash-delta-sync
-    new: true
+    new: false
     name: 경로+해시 목록 비교로 추가·삭제·이동만 담은 델타 계산
     category: data-pipeline
     bottlenecks: [serialization, communication]

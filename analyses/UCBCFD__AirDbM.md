@@ -11,7 +11,7 @@ Design-by-Morphing 익형 최적화(JCDE 2026) 동반 코드. 12개 기준 익�
 ## 기법
 - **compact-basis-design-space (새)**: 전방 탐색으로 고른 12개 기준형상 가중합 → 차원 축소. `pyRunDbM/main.py` dbm_baseline_names_python.
 - **parallel-population-evaluation**: `AirOptimizer.m` parpool(128) + UseParallel. 개체수 376 은 128 배수가 아님(추정: 마지막 묶음에 워커 유휴).
-- **one-blas-thread-per-worker (새)**: `maxNumCompThreads(1)` — 워커 128개 × 내부 스레드 과다 구독 방지.
+- **thread-oversubscription-guard (새)**: `maxNumCompThreads(1)` — 워커 128개 × 내부 스레드 과다 구독 방지.
 - **multi-instance-isolated-sims**: `airfoil_wrapper.m` UUID 임시 폴더로 XFOIL 파일 충돌 방지.
 - **coarse-probe-then-dense**: `airfoilEval/xfoil_scan.m` 1° 스캔 → 최대점 ±4칸만 0.25°.
 - **resolution-escalation-retry (새)**: `airfoilEval/airfoil_func_calls.m` 패널 100/150/200 재시도.

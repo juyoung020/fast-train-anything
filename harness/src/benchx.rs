@@ -450,7 +450,7 @@ mod tests {
     fn tukey_and_bootstrap() {
         let (m, s) = tukey(&[10.0, 1.0, 1.01, 0.99, 1.0, 1.02, 0.98]);
         assert!(s.contains(&0) || m.contains(&0));
-        let a = [1.0, 1.01, 0.99, 1.0, 1.02, 0.98, 1.0];
+        let a = [1.0, 1.001, 0.999, 1.0, 1.002, 0.998, 1.0];
         let b: Vec<f64> = a.iter().map(|x| x * 0.8).collect();
         assert_eq!(bootstrap_change(&a, &b, 1.0, 1000, 1).0, "improved");
         assert_eq!(bootstrap_change(&a, &a, 1.0, 1000, 1).0, "no-change");

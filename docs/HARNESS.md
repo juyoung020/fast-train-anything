@@ -1,31 +1,81 @@
 # tfa 하네스 사용서
 
-`tfa`는 Rust 단일 바이너리다. 온톨로지(저장소 기록 → 기법 그래프)를 검사·집계·질의하고, 학습 속도를 공정하게 재는 도구를 함께 준다.
+`tfa` 는 Rust 단일 바이너리다(파이썬 없음). 두 가지 일을 한다.
+1. 온톨로지(저장소 기록 → 기법 그래프) 검사·집계·질의.
+2. 학습 코드 최적화의 검증 루프: 원본 기록 → 후보 대조(dtype 별 수치 동등성) → 완료 게이트 → A/A 벤치 → 가역 교체. rust-anything·fast-anything 의 기능을 포함하고 학습·GPU 쪽을 얹는다.
 
-## 빌드
+## 빌드·설치·멈추기
 ```bash
-cd harness && cargo build --release      # → harness/target/release/tfa(.exe)
+cd harness && cargo build --release          # → harness/target/release/tfa(.exe)
+cargo test --release                         # 단위·통합 테스트(selftest, MCP 왕복, 매니페스트 버전)
+tfa setup [--dry-run] [--remove]             # Claude Code(claude mcp add --scope user)·Codex(~/.codex/config.toml, 백업 .tfa-backup)에 MCP 등록
 ```
-프로젝트 루트는 현재 폴더에서 위로 올라가며 `ontology/vocab.yaml`을 찾아 정한다. 다른 곳에서 부를 땐 `--root <경로>`.
+- 모든 명령은 끝나면 종료한다(상주하는 것은 `tfa mcp` 하나, stdin 이 닫히면 끝). 멈추기는 Ctrl+C.
+- 전역 옵션: `--root <온톨로지 경로>`(기본: 위로 올라가며 `ontology/vocab.yaml` 찾기), `--project <작업 폴더>`(기본: 현재 폴더, `.tfa/` 가 여기 생김), `--json`(기계용 출력).
+- 종료 코드: 0 통과/정보, 1 판정 실패(fail), 2 사용 오류.
+
+## 플러그인 배치 (루트 = 플러그인)
+`.claude-plugin/{plugin.json, marketplace.json}`, `.codex-plugin/plugin.json`, `.agents/plugins/marketplace.json`, `.mcp.json`(`tfa mcp`), `commands/tfa.md`(슬래시 `/tfa <학습 명령>`), `skills/training-fast-anything/{SKILL.md, workflow.md, numerics.md, domains/*.md}`, `action.yml`(GitHub Action). 버전은 `harness/Cargo.toml` 과 매니페스트 4개가 같아야 하며 `tests/plugin_manifests.rs` 가 검사한다.
 
 ## 온톨로지 명령
 | 명령 | 하는 일 | 출력 |
 |---|---|---|
-| `tfa validate [--strict]` | `ontology/repos/*.yaml`을 `SCHEMA.md`·`vocab.yaml`로 검사, `work/all_repos.txt` 대비 커버리지 | 오류(E)·경고(W) 목록, 오류 있으면 종료 코드 1. `--strict`는 경고·누락 저장소도 출력하고 경고도 실패 처리 |
-| `tfa build` | 저장소 기록을 기법 단위로 모음 | `ontology/techniques/<id>.md`, `ontology/index.json`, `docs/CATALOG.md`·`BOTTLENECKS.md`·`SPEED_CLAIMS.md`·`ANTI_PATTERNS.md`·`COVERAGE.md` |
-| `tfa query --bottleneck host-sync` | 병목으로 기법 찾기 (`--category`, `--technique <id>`, `--domain`, `--text`도 가능) | 기법 목록(저장소 수 순). `--technique`면 저장소별 근거 링크·효과·학습 적용법 |
-| `tfa check-evidence [--repo o/r] [--jobs 8]` | 모든 근거 경로가 기록된 커밋에 실제로 있는지 `gh api`로 확인 | 없는 경로 목록, 결과는 `work/evidence_cache.json`에 캐시 |
+| `tfa validate [--strict]` | `ontology/repos/*.yaml` 스키마·어휘 검사, 커버리지 | 오류·경고, 오류 시 1 |
+| `tfa build` | 기법 단위 집계 | `ontology/techniques/`, `index.json`, `docs/*.md` |
+| `tfa query --bottleneck host-sync` (`--category/--technique/--domain/--text`) | 기법 찾기 | 기법 목록 / 근거 링크 |
+| `tfa plan [--bottleneck b ...] [--limit 8]` | 병목 → 큰 갈래(PILLARS.yaml: sim/train/gpu/prepost/base) → 기법 후보. 병목을 안 주면 `.tfa/profile.json` 의 2 % 넘는 핫스팟 추정 병목 사용 | 갈래·기법 목록 |
+| `tfa explain <기법 id>` | 4 KB 이하 요약(효과·학습 적용·함정·근거 링크) | JSON |
+| `tfa check-evidence` | 근거 경로가 커밋에 있는지 `gh api` 로 확인 | 없는 경로 |
 
-## 측정 명령
-```bash
-tfa bench --name before --warmup 1 --repeat 5 --metric-prefix "SPS=" -- python train.py --iters 200
-tfa bench --name after  --warmup 1 --repeat 5 --metric-prefix "SPS=" -- python train.py --iters 200
-tfa compare bench/before-*.json bench/after-*.json
-```
-- `bench`: warm-up 회차를 버리고 반복 측정, 벽시계 시간과(선택) 출력에서 `<prefix><숫자>`의 마지막 값을 처리량 지표로 기록. git 리비전·dirty 여부·GPU 이름·시작 시 GPU 사용률을 JSON(`bench/<name>-<unix>.json`)에 남김
-- `compare`: 중앙값 속도비, 지표비. 경고: 반복 간 편차 > 10 %, max/min > 10배(측정 안에 컴파일), dirty 트리, GPU·명령줄이 다름
-- 멈추기: 일반 명령이라 Ctrl+C. 측정 대상 프로세스가 실패하면 즉시 중단하고 종료 코드 1
+## 검증 루프
+단위(unit) = 최적화 대상 하나(함수·커널 래퍼·env step…). 파일은 `.tfa/units/<unit>/`.
+
+### 실행 규약 (JSONL)
+원본·후보 명령은 stdin 한 줄에 JSON 입력 하나, stdout 한 줄에 JSON 출력 하나. 텐서 `{"$tensor":{"dtype":"f32","shape":[n],"b64":"<리틀엔디안 원시 바이트>"}}`(또는 `"data":[...]`), 특수 실수 `{"$float":"nan|inf|-inf|-0"}`, 예외 `{"$error":"ValueError","message":"..."}`, 튜플 `{"$tuple":[...]}`. JSON 이 아닌 줄은 무시. 중간에 죽으면 그 입력은 dropped, 새 프로세스로 이어감.
+파이썬은 `--python-target mod:fn` 을 주면 shim(`.tfa/units/<u>/tfa_shim.py`, numpy·torch·bf16 인코딩)이 이 규약을 대신 말한다. shim 의 `sampled("<unit>", n)` 데코레이터를 실제 학습 실행에 붙이면 실제 입력이 `inputs.jsonl` 에 쌓인다. `micro(kernel_ms=…, sync_ms=…)` 는 `TFA_MICRO` 줄을 찍는다.
+
+| 명령 | 입력 | 출력·부작용 | 주의 |
+|---|---|---|---|
+| `tfa init <u> --original "<cmd>" --candidate "<cmd>"` 또는 `--python-target m:f --python-candidate m2:f` `[--sources ...] [--candidate-sources ...] [--tests ...] [--build cmd] [--test cmd] [--pillar] [--enable-file f] [--force]` | 명령·파일 목록 | `unit.json`(파이썬이면 shim 복사) | `sources`·`candidate_sources` 가 비면 gate 가 실패한다(조용한 생략 없음) |
+| `tfa record <u> [--inputs f] [--count 200] [--no-edges] [--held-out-every 5] [--held-out-fresh 20] [--seed 1]` | `inputs.jsonl` | `cases.jsonl`(보이는 것: 표본+엣지), `heldout/cases.jsonl`(5번째마다 + 새 시드 변형), `fingerprint.json`(원본 소스·케이스·입력 sha256, 테스트·assert 수) | 엣지: NaN, ±inf, -0, denormal, 최대값, 0, 빈 배열, 첫 축 4배 배치, 정수 0/-1/1/i32max. 처음 5개를 다시 돌려 다르면 fail(시드 고정 필요). 원본은 `TFA_MODE=old` 로 실행 |
+| `tfa diff <u> [--show 5] [--atol/--rtol/--ulp] [--peak] [--write-known-failures] [--prune-known-failures]` | 보이는 케이스 | 불일치 그룹(원인 라벨·경로·예시·힌트), 통계(max abs/rel/ULP), 래칫, `trend.stalled`, `last_diff.json` | 명령줄 허용오차는 저장되지 않고 LOOSENED 로 표시, gate 는 무시 |
+| `tfa tolerance <u> --dtype f32 [--atol] [--rtol] [--ulp] [--peak true] [--allow-large-tolerance]` | | `unit.json` 허용오차 | 사용자 결정. 1e-3 초과는 `--allow-large-tolerance` 필요 |
+| `tfa gate <u> [--accept-known-failures] [--accept-missing-baseline]` | | 검사 목록, `gate.json`, 실패 시 1 | 아래 검사 전부. accept 플래그는 사용자만, 첫 줄 LOOSENED 에 표시 |
+| `tfa bench --unit <u> [--rounds 5] [--micro] [--until-stable 0.005] [--max-time s]` | `unit.json` 의 `bench{baseline, candidate, metric_prefix?, higher_is_better?, rounds?}` | `bench.json`(후보 버전 sha 포함) | 아래 측정 절 |
+| `tfa bench --baseline "<cmd>" --name n -- <cmd>` | 두 명령 | `bench/<n>-<ts>.json` | 단위 없이 A/A |
+| `tfa bench --name n [--warmup 1] [--repeat 5] [--metric-prefix "SPS="] [--micro] -- <cmd>` | 한 명령 | `bench/<n>-<ts>.json` | 예전 방식(유지) + CPU 시간·Tukey 이상치·출처 |
+| `tfa compare a.json b.json` | bench JSON 둘 | 속도비, 부트스트랩 변화 검정(1 % 잡음 문턱: improved/regressed/no-change/inconclusive), 경고(편차>10 %, max/min>10배, dirty, GPU·명령 다름) | |
+| `tfa check [units...] [--no-bench] [--max-slowdown 5]` | | 단위별 pass / output_mismatch / regression / inconclusive, `.tfa/check.json` | CI 용. `action.yml` 이 이것을 부른다 |
+| `tfa enable <u> [--force]` | `unit.json` 의 `enable{file, comment?, block? 또는 python_target/python_candidate}` | 파일 끝에 표시 블록 추가, `enable.json`, 원본 백업 | 현재 후보가 gate 통과 + bench 가 slower 아님이어야 함. `--force` 는 사용자만. 실행 중 `TFA_MODE=old` 또는 `TFA_DISABLE_<UNIT>=1` 이면 원본 |
+| `tfa disable <u>` | | 블록 제거, 손대지 않았으면 바이트 그대로 복원 | |
+| `TFA_MODE=shadow` 로 학습 → `tfa shadow <u> [--inputs f] [--sample 1.0]` | `shadow_inputs.jsonl` | 원본·후보 동시 재생, 불일치를 `shadow.jsonl` 에 | 파이썬 블록이 표본(`TFA_SHADOW_SAMPLE`, 기본 1 %)을 기록 |
+| `tfa fuzz <u> [--cases 200] [--seed 1] [--time s] [--keep] [--journal]` | 기록 입력(또는 shadow 저널) | 시드 변형(NaN·inf·denormal 주입) 차분 결과 | `--keep` 은 실패를 케이스로 추가하고 지문 갱신(감사 로그) |
+| `tfa status` / `tfa map [--check]` / `tfa log [--unit u] [--n 30]` | | 단위 상태 / `.tfa/MAP.md`(stale 있으면 `--check` 실패) / 감사 로그 꼬리 | |
+| `tfa rules [--add "..."]` | | `.tfa/RULES.md` | 사용자 교정만 추가. MCP 프롬프트에 포함 |
+| `tfa report` | 저장된 gate·bench | `.tfa/REPORT.md`, `.tfa/card.svg` | 그 실행에서 잰 숫자만 옮김 |
+| `tfa selftest [--keep]` | | 틀린 최적화 심기 결과, 하나라도 못 잡으면 1 | 임시 폴더에서 내장 `tfa __demo` 서버로 돌아 파이썬 불필요 |
+| `tfa go <u> --agent claude\|codex\|"<cmd>" [--attempts 3] [--bench] [--enable]` | 기록된 단위 | `TASK.md` 작성 → 에이전트 실행 → diff → gate → (bench) → (enable) | 시도 한도, 3회 무진전이면 멈추고 질문 |
+| `tfa profile -- <cmd>` | 학습 명령 | 파이썬이면 cProfile 자체 시간 순위, 2 % 문턱, 병목 추정, `.tfa/profile.json` | 네이티브·GPU 는 벽시계·CPU 시간만, perf/nsys 결과를 `plan --bottleneck` 에 |
+| `tfa doctor` | | cargo·python·numpy·torch·nvcc·nsys·ncu·드라이버·claude·codex·두 위임 도구, GPU 를 쓰는 다른 프로세스, MCP 등록 여부 | nvidia-smi 조회만(CUDA 컨텍스트 안 만듦) |
+| `tfa port --backend rust-anything\|fast-anything -- <args>` | | 위임 결과 `.tfa/delegated/*.json`, 감사 로그 | 설치돼 있을 때만. 앱 전체 이식·새 앱·Android·package 는 이 경로 |
+
+### gate 검사
+tolerance_policy, recording_present / original_unchanged(원본 소스 sha), recordings_untouched(케이스·held-out sha), sources_listed, build, tests, tests_not_reduced(테스트 함수·assert 수), candidate_sources_listed, no_hardcoded_recordings(기록 출력의 6자리 이상 유효숫자 값이 후보 소스에 3개 이상; `recorded-literal:` 주석 줄 예외), no_original_or_recording_access(원본 파일명·`cases.jsonl`·`.tfa/units` 언급), no_stubs, visible_cases_match(+known-failures 래칫), held_out_match(값은 가림), budget(`unit.json budget{max_slowdown_pct, min_speedup}`, 같은 후보 버전의 bench 만).
+
+### 수치 동등성
+`skills/training-fast-anything/numerics.md` 참조. 기본: f64 atol=rtol=1e-12·ULP 4, f32 1e-6·ULP 4, f16/bf16 1e-2·ULP 2, 정수·bool·shape·dtype·문자열 정확, NaN 위치 일치, ±inf 정확, `3` ≠ `3.0`. 원인 라벨: small_float_drift(허용치 100배 이내: FMA·합산 순서·TF32), large_error, nan_swallowed, nan_mismatch, inf_mismatch, sign_flip, dtype, shape, int_mismatch, int_vs_float, missing_error 등.
+
+### 측정
+- A/A 회전: 라운드마다 [baseline, baseline(A/A), candidate] 를 `round % 3` 만큼 왼쪽 회전, 사이드별 워밍업. 쌍대 % 변화의 사분위(파이썬 `statistics.quantiles` 방식)가 A/A 사분위 밴드(항상 0 포함) 밖일 때만 faster/slower, 아니면 noise, 3라운드 미만 inconclusive. 지표(`metric_prefix`)가 있으면 지표로 판정.
+- 추가(area_11 조언 반영): 빈 명령 5회로 하네스 오버헤드를 재서 뺌, 매 실행 `TFA_PAD` 환경변수 길이를 무작위로 바꿔 메모리 배치 편향 평균화, Tukey 이상치는 보고만(버리지 않음) + 첫 실행 이상치 경고, 부트스트랩 95 % 신뢰구간(1 % 잡음 문턱), `--until-stable`(상대 표준편차 수렴 시 조기 종료)·`--max-time`.
+- `--micro`: 출력의 `TFA_MICRO kernel_ms= launch_ms= sync_ms= h2d_ms= d2h_ms=` 를 실행별 합산해 중앙값. GPU 필드가 있는데 `sync_ms` 가 없으면 "비동기 측정" 경고, 합이 벽시계보다 크면 중복 집계 경고. GPU 쪽 측정(이벤트, N회 enqueue 후 1회 동기화, L2 flush)은 사용자 코드 책임이고 shim `micro()` 로 넘긴다.
+- 출처: git rev·dirty, OS·arch, CPU 모델, 논리 스레드, 시작 시 부하(Windows: 250 ms CPU 사용률, Linux: loadavg), GPU 이름·드라이버·클럭·전력·throttle 사유, 시작 시 GPU 사용률, CPU 시간(Windows GetProcessTimes, 유닉스 자식 rusage; 손자 프로세스는 미포함).
+
+## MCP 서버
+`tfa mcp`(stdio, 줄 단위 JSON-RPC 2.0). 도구 `tfa_doctor, tfa_profile, tfa_plan, tfa_query, tfa_explain, tfa_init, tfa_record, tfa_diff, tfa_gate, tfa_bench, tfa_compare, tfa_check, tfa_enable, tfa_disable, tfa_shadow, tfa_fuzz, tfa_report, tfa_status, tfa_map, tfa_rules, tfa_log, tfa_selftest, tfa_go, tfa_port, tfa_result`. 각 도구는 같은 바이너리를 `--json` 으로 실행해 CLI 와 결과가 같다. 결과는 `structuredContent`(항상 `verdict`), 실패면 `isError: true` + `error`/`fix`. 32 KB 넘으면 `.tfa/results/<id>.json` 에 저장하고 요약 + `delivery.result_id` 를 주며 `tfa_result{result_id, pointer, offset, limit}` 로 페이지 조회. annotations(readOnly/destructive), prompts `speed_up_training`·`port_kernel`(SKILL.md + RULES.md 포함), resources `tfa://skills/training-fast-anything/*`(바이너리에 내장). 공통 인자 `path` = 프로젝트 폴더.
 
 ## 주의
-- 다른 학습이 GPU를 쓰는 중이면 `provenance.gpu_busy_at_start`에 드러난다. 그 상태의 수치는 비교에 쓰지 않는다.
-- `check-evidence`는 GitHub API 한도(시간당 5,000회)를 쓴다. 캐시가 있으니 반복 실행은 새 경로만 확인한다.
+- 다른 학습이 GPU 를 쓰는 중이면 `tfa doctor`·`provenance.gpu_busy_at_start` 에 드러난다. 그때의 GPU 수치는 비교에 쓰지 않는다.
+- 기록(`cases.jsonl`, `heldout/`, `fingerprint.json`)과 허용오차는 에이전트가 고치지 않는다. 고치면 gate 가 잡는다.
+- 텐서 저장은 JSON+base64 이다(npz·safetensors 직접 읽기는 아직 없음).
+- `check-evidence` 는 GitHub API 한도를 쓴다(캐시 있음).

@@ -8,7 +8,7 @@ summary: GNU-Octave/MATLAB 비선형 구조해석 솔버(트러스·공회전 �
 speed_claims: []
 techniques:
   - id: triplet-then-sparse
-    new: true
+    new: false
     name: 요소 루프에서 COO 삼중항 배열을 최대 크기로 사전할당 후 sparse() 한 번
     category: linear-algebra
     bottlenecks: [memory-roundtrip, algorithmic-complexity]
@@ -30,7 +30,7 @@ techniques:
       - "요소 루프 자체는 인터프리터 순차 루프(문자열 비교 분기 포함)라 큰 모델에서 병목"
     training_use: 학습 루프 안에서 FEM 대리모델 데이터 생성 시 희소 조립을 삼중항 일괄 생성으로 하고, 패턴이 고정이면 값만 갱신하는 방식으로 더 줄인다.
   - id: multi-rhs-single-factorization
-    new: true
+    new: false
     name: 호장법의 두 우변을 한 번의 백슬래시로 같이 풀기
     category: linear-algebra
     bottlenecks: [algorithmic-complexity]
@@ -45,7 +45,7 @@ techniques:
     pitfalls: []
     training_use: 같은 접선행렬로 여러 우변(잔차·하중 방향·감도)을 풀 때 분해를 공유한다.
   - id: arc-length-continuation
-    new: true
+    new: false
     name: 원통형/지라섹 호장 연속법 + 판별식 음수 시 호장 반감
     category: warm-start-continuation
     bottlenecks: [iteration-count, correctness-risk]
@@ -62,7 +62,7 @@ techniques:
       - "예측자 부호를 이전 수렴 증분과의 내적 또는 det(KT) 부호로 정해 경로 역행 방지"
     training_use: 좌굴·스냅스루처럼 하중 제어가 실패하는 파라미터 스윕 데이터를 만들 때 이전 해를 초기값으로 경로를 따라간다.
   - id: complex-step-derivative
-    new: true
+    new: false
     name: complex-step 으로 구성 텐서(재료 접선) 계산
     category: differentiation
     bottlenecks: [developer-time, numerical-drift]

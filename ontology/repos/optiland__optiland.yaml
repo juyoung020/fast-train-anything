@@ -30,7 +30,7 @@ speed_claims:
       - 기본 커널을 따로 둔 근거로 제시된 측정
 techniques:
   - id: domain-gated-fast-path
-    new: true
+    new: false
     name: 범용 참조 구현 하나 + 정확한 타입·dtype·크기 영역에서만 켜지는 고속 경로, 영역 밖이면 자동 폴백, 공개 API 불변
     category: verification
     bottlenecks: [correctness-risk, developer-time]
@@ -85,7 +85,7 @@ techniques:
       - 계획을 캐시하지 않아 객체 변경이 다음 추적에 바로 반영(빌드 비용은 작음)
     training_use: 구성 요소 목록(면·장애물·센서)을 매 호출 작은 표로 직렬화해 단일 커널에 넘기는 '데이터 주도 메가커널'
   - id: cache-resident-ray-blocks
-    new: true
+    new: false
     name: 광선을 256개 블록으로 나눠 블록이 모든 면을 통과하는 동안 버퍼를 L1/L2 에 상주, 최종 전파도 16384 묶음 직후 수행
     category: cache-blocking
     bottlenecks: [memory-bandwidth, cache-miss]
@@ -117,7 +117,7 @@ techniques:
       - 루프 중첩 변경이 LLVM 벡터화를 바꿀 수 있어 새 단계는 플래그 뒤나 별도 함수로, 성능 게이트로 확인
     training_use: 드문 기능(고장·충돌·특수 모드)은 특수화 플래그로 기본 커널에서 코드 자체를 빼기
   - id: nogil-dynamic-part-scheduling
-    new: true
+    new: false
     name: nogil 컴파일 커널을 스레드 풀이 공유 카운터로 다음 조각을 가져가며 실행(스레드당 약 4 조각, 최소 8 블록), 결과 비트 동일
     category: cpu-parallel
     bottlenecks: [load-imbalance, straggler]
@@ -133,7 +133,7 @@ techniques:
       - 풀 스레드에는 호출 스레드의 context var(epoch 등)가 없음
     training_use: CPU 다중 환경 스텝을 정적 분할 대신 작은 조각 + 동적 큐로 나눠 느린 코어 영향 감소
   - id: batched-host-scalar-reads
-    new: true
+    new: false
     name: CUDA 텐서의 bool()·isinf 검사값들을 추적 시작 시 한 번의 D2H 복사로 모아 두고 검사는 사본을 읽음
     category: launch-sync
     bottlenecks: [host-sync]
@@ -153,8 +153,8 @@ techniques:
       - 스코프 안에서 해당 텐서를 제자리 변경하면 사본이 낡음(금지 규칙)
       - requires_grad 값은 호스트 읽기 없이 항상 적용 경로
     training_use: GPU 학습 루프의 분기용 스칼라 읽기(.item, bool)를 스텝 시작 한 번으로 묶어 동기화 횟수를 1로
-  - id: invariant-hoist-epoch-memo
-    new: true
+  - id: hoist-invariant-precompute
+    new: false
     name: 고정된 광학 상태에만 의존하는 값(파장별 굴절률 등)을 평가 epoch 동안 메모, 상수 파장 배열은 한 원소만 평가 후 브로드캐스트
     category: kernel-structure
     bottlenecks: [wallclock-eval-cost]
@@ -171,7 +171,7 @@ techniques:
       - OPTILAND_EPOCH_CHECK=1 로 epoch 시작·끝 상태 비교 가드
     training_use: 에피소드·업데이트 동안 불변인 파라미터 파생값(테이블, 질량행렬)을 epoch 단위로 캐시
   - id: run-length-dedup-compute
-    new: true
+    new: false
     name: 같은 필드점이 긴 연속 구간으로 반복되면 구간별로 한 번 계산 후 확장(4096 광선 이상, 평균 구간 64 이상)
     category: problem-structure
     bottlenecks: [algorithmic-complexity]
@@ -186,7 +186,7 @@ techniques:
       - Torch 경로는 사용 안 함(반복값을 통한 기울기 합산 순서가 달라짐)
     training_use: 배치에 중복 입력(같은 목표·같은 초기조건)이 많으면 고유값만 계산 후 확장
   - id: allocator-aware-chunking
-    new: true
+    new: false
     name: 배열이 OS 할당 임계(Windows 약 1 MB VirtualAlloc)를 넘지 않게 65536 광선 단위로 분할 추적
     category: cache-blocking
     bottlenecks: [memory-bandwidth]
@@ -214,8 +214,8 @@ techniques:
     effect: null
     pitfalls: []
     training_use: 보상 항목마다 따로 시뮬·레이캐스트하지 말고 한 번의 배치 호출 결과를 나눠 씀
-  - id: ab-interleaved-relative-gate
-    new: true
+  - id: interleaved-ab-measurement
+    new: false
     name: 기준선 저장 없이 두 git ref 를 같은 기계에서 교대 실행(새 인터프리터, 워밍업, gc.collect+gc.freeze, 최소값 통계), 비율+최소 차 두 조건과 재확인 실행, A/A 로 잡음 바닥 보정
     category: measurement
     bottlenecks: [measurement-error]

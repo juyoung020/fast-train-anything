@@ -8,7 +8,7 @@ summary: Google Brain 의 딥러닝 튜닝 플레이북(문서 하나, 코드 �
 speed_claims: []
 techniques:
   - id: throughput-scaling-batch-size-selection
-    new: true
+    new: false
     name: 배치 크기를 2배씩 키워 짧게 돌려 처리량(예제/초)이 배치에 비례하는 상한을 찾고, 스텝 수가 더 줄어드는 가장 큰 배치를 고른다(그 이상은 병목 진단)
     category: scheduling-batching
     bottlenecks: [gpu-idle, dataloader-stall, communication]
@@ -30,7 +30,7 @@ techniques:
       - "임계 배치 크기(critical batch) 이후엔 스텝 수가 줄지 않아 큰 배치는 낭비"
     training_use: env 수·롤아웃 길이(=배치)를 정할 때 SPS 가 배치에 비례하지 않는 지점이 곧 동기화·IO 병목 신호 — 그 지점에서 병목을 고치거나 배치를 멈춘다.
   - id: quasi-random-exploration-search
-    new: true
+    new: false
     name: 탐색 단계에선 베이지안 최적화 대신 준무작위(저불일치) 탐색 — 적응성이 없어 병렬·사후 분석·탐색 공간 재정의에 유리
     category: hyperparameter-optimization
     bottlenecks: [wallclock-eval-cost, developer-time]
@@ -44,7 +44,7 @@ techniques:
       - "시도가 실패(발산)해도 표본 분포가 망가지지 않아 실행 불가 영역 파악에 좋음"
     training_use: 보상 계수·lr 묶음을 GPU 여러 대에 한 번에 뿌릴 때 순서 의존이 없어 전부 동시에 던질 수 있다.
   - id: lr-sweep-max-steps-estimate
-    new: true
+    new: false
     name: 상수 lr 그리드 스윕에서 가장 빨리 훈련셋을 '완벽히 맞춘' 시도의 스텝 수를 max_train_steps 초기값으로
     category: convergence-control
     bottlenecks: [wallclock-eval-cost, iteration-count]
@@ -58,7 +58,7 @@ techniques:
       - "lr decay 스케줄은 학습 길이와 강하게 얽혀 있어 스텝을 바꾸면 다시 맞춰야"
     training_use: 학습 길이를 임의로 정하지 않고 짧은 스윕 한 번으로 상한을 잡아 이후 실험 예산을 고정.
   - id: multi-round-increasing-step-tuning
-    new: true
+    new: false
     name: 계산 제약일 때 라운드1은 실제 길이의 ~10% 짧은 시도로 넓게, 라운드2는 좋은 점 몇 개만 실제 길이로
     category: hyperparameter-optimization
     bottlenecks: [wallclock-eval-cost]
@@ -74,7 +74,7 @@ techniques:
       - "라운드 사이 lr 스케줄을 늘릴 때 스케줄 모양 그대로 늘리는 실수 주의"
     training_use: 공중전·카트 RL 처럼 한 시도가 몇 시간이면, 짧은 시도로 구조·보상 후보를 거르고 최종 2~3개만 길게.
   - id: sampled-periodic-eval-set
-    new: true
+    new: false
     name: 주기 평가는 시간 간격 아닌 스텝 간격, 전체 평가셋 대신 편향 없는 표본 — 평가 배치는 학습 배치 이상(활성값 저장 불필요)
     category: postprocessing-reduction
     bottlenecks: [postprocessing-cost, wallclock-eval-cost, gpu-idle]
@@ -94,7 +94,7 @@ techniques:
       - "시간 간격 평가는 선점·네트워크 지연 때 곡선 해석이 어려움"
     training_use: 검증 상대전 수백 판 대신 고정 표본 판을 스텝 간격으로 — 학습을 멈추는 평가 시간을 줄인다.
   - id: retrospective-best-checkpoint
-    new: true
+    new: false
     name: 고정 스텝 수로 끝까지 돌리며 최고 N 개 체크포인트를 유지하고 끝난 뒤 고른다(능동적 조기 종료 불필요)
     category: training-loop
     bottlenecks: [wallclock-eval-cost, developer-time]
@@ -107,7 +107,7 @@ techniques:
       - "검증 성능이 출렁이면 마지막 체크포인트가 최고가 아님"
     training_use: RL 은 성능이 진동하므로 최고 N 개 보관 후 결정론 맞대결로 사후 선택.
   - id: input-pipeline-profile-checklist
-    new: true
+    new: false
     name: 입력 병목 점검표 — 데이터 비동거 IO, 비싼 온라인 전처리(오프라인 1회로), 메트릭 동기화가 prefetch 를 막는 숨은 장벽, 쓰지 않는 특성 조기 제거
     category: preprocessing-reduction
     bottlenecks: [dataloader-stall, preprocessing-cost, host-sync]
@@ -123,7 +123,7 @@ techniques:
       - "프로파일러(Perfetto/TF profiler)로 먼저 확인 — 원인은 작업마다 다름"
     training_use: 매 스텝 loss.item() 같은 장치→호스트 메트릭 동기화가 비동기 prefetch 를 깨뜨리는지 확인.
   - id: instability-fix-ladder
-    new: true
+    new: false
     name: 불안정 처방 순서 — lr 을 5~10배 키워 불안정 확인 → warmup(초기) → gradient clipping → 옵티마이저 변경 → pre-norm·잔차 0 초기화 → 마지막에 lr 낮추기
     category: convergence-control
     bottlenecks: [numerical-drift, iteration-count]

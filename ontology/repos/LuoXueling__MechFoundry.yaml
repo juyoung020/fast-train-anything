@@ -48,7 +48,7 @@ speed_claims:
     caveats: []
 techniques:
   - id: values-only-fixed-pattern-assembly
-    new: true
+    new: false
     name: 희소 패턴은 메쉬당 1회, 뉴턴 반복마다 값만 쓰는 무원자 조립
     category: thread-sync-reduction
     bottlenecks: [algorithmic-complexity, memory-roundtrip, correctness-risk, lock-contention]
@@ -71,7 +71,7 @@ techniques:
       - "지원 안 되는 설정은 fem.integrate 로 자동 후퇴하고 이유를 한 줄 로그"
     training_use: 미분 가능 시뮬·FEM 기반 학습 환경에서 매 스텝 행렬 조립이 병목이면 구조(패턴)와 값을 분리해 COO·정렬·원자 연산을 없애고 결과를 비트 재현 가능하게 만든다.
   - id: geometric-multigrid-preconditioner
-    new: true
+    new: false
     name: 옥트리 기하 멀티그리드(Chebyshev-블록 Jacobi 평활) PCG
     category: linear-algebra
     bottlenecks: [iteration-count, algorithmic-complexity]
@@ -91,7 +91,7 @@ techniques:
       - "float32 에서는 미세 행렬이 반올림 수준에서만 대칭이라 flexible CG(fcg) 안전장치 제공"
     training_use: PDE 기반 환경(유체·구조) 스텝 안 선형 풀이는 문제 기하를 아는 멀티그리드로 반복 수를 메쉬 크기와 무관하게 만든다.
   - id: symbolic-numeric-split
-    new: true
+    new: false
     name: 희소 곱·분해의 기호 단계(패턴) 1회, 수치 단계만 반복
     category: linear-algebra
     bottlenecks: [algorithmic-complexity, memory-roundtrip]
@@ -105,7 +105,7 @@ techniques:
     pitfalls: []
     training_use: 위상이 고정된 시뮬에서 희소 패턴·코어스 연산자 구조를 캐시하고 값만 갱신한다.
   - id: preconditioner-reuse-rebuild-threshold
-    new: true
+    new: false
     name: AMG 계층을 재사용하다 반복 수가 문턱을 넘으면 재구축
     category: warm-start-continuation
     bottlenecks: [algorithmic-complexity, iteration-count]
@@ -121,7 +121,7 @@ techniques:
     pitfalls: []
     training_use: 뉴턴/시간 스텝마다 행렬이 조금씩 바뀌는 시뮬에서 전처리기 셋업을 매번 하지 말고, 반복 수로 노후도를 재서 필요할 때만 다시 만든다.
   - id: cache-key-quantization
-    new: true
+    new: false
     name: 캐시 키(허용오차)를 10의 거듭제곱으로 내림해 콜드 셋업 방지
     category: jit-compilation
     bottlenecks: [recompilation]
@@ -135,7 +135,7 @@ techniques:
     pitfalls: []
     training_use: jit/솔버 캐시 키에 연속값이 섞이면 매 호출 재컴파일된다 — 값을 몇 단계로 양자화해 캐시 적중을 유지한다.
   - id: precision-aware-tolerance
-    new: true
+    new: false
     name: float32 반복해의 잔차 바닥을 고려한 허용오차·정체 판정
     category: convergence-control
     bottlenecks: [numerical-drift, iteration-count]
@@ -149,7 +149,7 @@ techniques:
       - "f32 에서 f64 허용오차를 요구하면 반복 한도까지 헛돈다(코멘트: 깊이 6 큐브가 1000회에서 11배 모자람)"
     training_use: 혼합 정밀도 시뮬 내부 풀이는 정밀도별 도달 가능한 잔차 바닥에 맞춰 허용오차를 정하고, 축별 하중 비중으로 성분별 판정한다.
   - id: zero-copy-framework-interop
-    new: true
+    new: false
     name: DLPack 으로 Warp↔JAX↔Torch 를 호스트 경유 없이 연결
     category: data-pipeline
     bottlenecks: [pcie-transfer, memory-roundtrip]
@@ -160,7 +160,7 @@ techniques:
       - "JAX 가 GPU 메모리를 선점하지 않도록 XLA_PYTHON_CLIENT_PREALLOCATE 류 설정 필요(README)"
     training_use: 시뮬(Warp)·학습(Torch/JAX) 프레임워크를 섞을 때 텐서를 DLPack 으로 넘겨 GPU 상주를 유지한다.
   - id: gauss-newton-forward-exact-adjoint
-    new: true
+    new: false
     name: 전방 뉴턴은 Gauss-Newton 접선, 수반(adjoint)은 정확 접선
     category: differentiation
     bottlenecks: [algorithmic-complexity]
@@ -171,7 +171,7 @@ techniques:
       - "근사 접선은 뉴턴 수렴 속도만 바꾸지만 수반 기울기는 정확 접선이어야 기울기 오차가 없다"
     training_use: 미분 가능 시뮬로 정책/설계를 학습할 때 전방 풀이엔 싼 근사 야코비안, 역전파엔 정확 야코비안을 쓴다.
   - id: skip-rebuild-when-unchanged
-    new: true
+    new: false
     name: 메쉬 불변·위상 유지 스텝은 재구축 생략, 셋업 재사용
     category: warm-start-continuation
     bottlenecks: [algorithmic-complexity]
@@ -185,7 +185,7 @@ techniques:
     pitfalls: []
     training_use: 설계 루프·커리큘럼에서 환경 기하가 안 바뀌면 메쉬·전처리기·적분점 캐시를 그대로 쓴다.
   - id: sparse-key-search-over-dense-table
-    new: true
+    new: false
     name: 조밀 (2^D+1)^3 룩업 대신 정렬 키 탐색
     category: memory-layout
     bottlenecks: [memory-capacity]
@@ -211,7 +211,7 @@ techniques:
     pitfalls: []
     training_use: 준비·조립·풀이 단계 시간을 분리해 다음 최적화 대상을 고른다.
   - id: interleaved-ab-measurement
-    new: true
+    new: false
     name: 두 트리를 새로 export 해 같은 GPU에서 번갈아 측정
     category: measurement
     bottlenecks: [measurement-error]

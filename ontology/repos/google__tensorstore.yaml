@@ -10,7 +10,7 @@ summary: C++ 다차원 배열 저장 라이브러리(zarr/N5, GCS/S3). 비동기
 speed_claims: []
 techniques:
 - id: ocdbt-aggregated-checkpoint-files
-  new: true
+  new: false
   name: 배치 쓰기를 하나의 버전으로 묶어 작은 객체 수천 개 대신 큰 데이터 파일+B+트리 인덱스로
   category: data-pipeline
   bottlenecks:

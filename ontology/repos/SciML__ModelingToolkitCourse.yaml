@@ -8,7 +8,7 @@ summary: ModelingToolkit 강의 자료(비인과 모델링, 강성 ODE·DAE 수�
 speed_claims: []
 techniques:
   - id: order-vs-stepsize-tradeoff
-    new: true
+    new: false
     name: 작업량=f 평가 수로 보고, 허용오차에서 h 를 최대로 하는 차수 선택(실무 3~9차)
     category: algo-selection
     bottlenecks: [iteration-count, wallclock-eval-cost]
@@ -24,7 +24,7 @@ techniques:
       - "야코비안 고유값이 크면(강성) 안정성 때문에 h 가 묶여 저차가 유리"
     training_use: 시뮬 적분기를 고를 때 스텝당 비용이 아니라 목표 오차 달성에 필요한 f 평가 수로 비교한다.
   - id: inplace-rhs-remake
-    new: true
+    new: false
     name: 제자리(in-place) f(du,u,p) 형식 + remake 로 문제 재생성 시 할당 최소화
     category: memory-layout
     bottlenecks: [memory-capacity, python-overhead]
@@ -36,7 +36,7 @@ techniques:
     pitfalls: []
     training_use: 에피소드마다 문제를 새로 만들지 말고 초기값·파라미터만 바꿔 재사용.
   - id: compliance-regularization
-    new: true
+    new: false
     name: 강체 구속(질량 없는 막대)을 강성 있는 컴플라이언스로 바꿔 DAE 특이성 회피
     category: problem-structure
     bottlenecks: [ill-conditioning, correctness-risk]

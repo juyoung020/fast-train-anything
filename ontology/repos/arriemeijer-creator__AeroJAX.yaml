@@ -61,7 +61,7 @@ techniques:
       - 스킴·솔버 선택처럼 드물게 바뀌는 것만 static, nu·dt 등 연속값은 동적 인자로
     training_use: 커리큘럼·도메인 랜덤화 값은 동적 인자로, 구조 선택만 static으로 두어 재컴파일 없이 바꿈.
   - id: fixed-iteration-scan-solver
-    new: true
+    new: false
     name: 반복 솔버(Jacobi·다중격자 V-cycle·smoother)를 lax.scan 고정 횟수로, 수렴하면 cond로 건너뜀
     category: divergence
     bottlenecks: [host-sync, branch-divergence]
@@ -83,7 +83,7 @@ techniques:
       - 기본 v_cycles=1(step_pure) — 정확도보다 실시간성 우선
     training_use: 환경 내부 반복 풀이를 고정 횟수 scan으로 두면 호스트 동기화 없이 jit·역전파 가능.
   - id: pid-adaptive-dt
-    new: true
+    new: false
     name: 발산 오차 기반 PID 시간 간격 제어 + 비유한 시 dt 절반(lax.cond)
     category: convergence-control
     bottlenecks: [numerical-drift, iteration-count]
@@ -100,7 +100,7 @@ techniques:
       - 배치 RL에서는 개체마다 dt가 달라져 동기 스텝이 깨짐 → 고정 dt가 유리
     training_use: 단일 시뮬 데이터 생성 시 발산 직전 dt 자동 축소로 재시작 비용 감소.
   - id: spectral-poisson-fft
-    new: true
+    new: false
     name: 주기/디리클레/노이만 경계에 FFT·DCT·DST로 포아송 직접 풀이
     category: algo-selection
     bottlenecks: [iteration-count, algorithmic-complexity]
@@ -112,7 +112,7 @@ techniques:
       - 장애물(마스크) 있는 영역에서는 정확하지 않음(Brinkman과 조합)
     training_use: 단순 경계 영역은 반복 솔버 대신 O(N log N) 스펙트럴 풀이.
   - id: learned-pressure-operator
-    new: true
+    new: false
     name: 압력 포아송 풀이를 신경 연산자로 대체(실행 중 솔버 교체 가능)
     category: model-reduction
     bottlenecks: [iteration-count, wallclock-eval-cost]
@@ -125,8 +125,8 @@ techniques:
     pitfalls:
       - 학습 데이터는 같은 솔버로 생성(generate_training_data), 분포 밖 형상에서 오차
     training_use: 환경 내부 가장 비싼 선형 풀이를 학습된 근사로 대체하고 정답 솔버로 주기 검증.
-  - id: decoupled-render-threads
-    new: true
+  - id: render-thread-decoupling
+    new: false
     name: 솔버·렌더·지표를 별도 스레드로, 공유메모리 제로카피 버퍼
     category: async-pipelining
     bottlenecks: [host-sync, python-overhead]

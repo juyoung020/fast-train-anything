@@ -8,7 +8,7 @@ summary: 파라미터 효율 파인튜닝(LoRA·DoRA·IA3·프롬프트 튜닝 �
 speed_claims: []
 techniques:
   - id: lora-low-rank-adapter
-    new: true
+    new: false
     name: 기반 가중치를 얼리고 W + (alpha/r)·B·A 저랭크 어댑터만 학습
     category: memory-saving
     bottlenecks: [optimizer-state-memory, memory-capacity]
@@ -27,7 +27,7 @@ techniques:
       - 어댑터는 기반보다 높은 정밀도(fp32)로 두는 것이 기본 — 입력을 어댑터 dtype 으로 캐스팅
     training_use: 큰 정책·가치망 미세조정에서 학습 파라미터를 0.1~1% 로 줄여 Adam 상태·기울기 메모리를 없앤다
   - id: rslora-rank-stable-scaling
-    new: true
+    new: false
     name: 랭크 안정 스케일링 alpha/sqrt(r)
     category: optimizer-design
     bottlenecks: [sample-efficiency]
@@ -44,7 +44,7 @@ techniques:
       - alpha/r 는 랭크를 키우면 업데이트 크기가 줄어 학습률을 다시 맞춰야 함
     training_use: 랭크를 바꿔 가며 실험할 때 학습률 재탐색을 줄인다
   - id: dora-detached-norm-cache
-    new: true
+    new: false
     name: DoRA 가중치 열 노름을 기울기 그래프에서 떼고 캐시
     category: memory-saving
     bottlenecks: [activation-memory, compute-bound]
@@ -64,7 +64,7 @@ techniques:
       - base_result 를 재사용하려면 bias 를 빼고 다시 써야 함
     training_use: 크기·방향 분해 어댑터에서 노름을 상수 취급해 역전파 비용과 메모리를 줄인다(DoRA 논문 4.3절)
   - id: mixed-adapter-batch
-    new: true
+    new: false
     name: 한 배치 안에서 샘플별로 다른 어댑터 적용(하위 배치 인덱싱)
     category: scheduling-batching
     bottlenecks: [launch-overhead, load-imbalance]
@@ -82,7 +82,7 @@ techniques:
       - 기반층은 전체 배치로 한 번, 어댑터는 고유 어댑터 수만큼 반복 — 어댑터 종류가 많으면 느림
     training_use: 여러 정책(어댑터)을 하나의 기반 위에서 동시에 평가·롤아웃할 때 기반 연산을 공유한다
   - id: merge-adapter-for-inference
-    new: true
+    new: false
     name: 추론 전 어댑터를 기반 가중치에 병합해 추가 지연 0
     category: memory-saving
     bottlenecks: [latency-bound, launch-overhead]
@@ -102,7 +102,7 @@ techniques:
       - 4비트 기반은 역양자화→병합→재양자화로 반올림 오차가 생김
     training_use: 학습 끝난 정책을 배포·평가 롤아웃에 쓸 때 병합본으로 돌린다
   - id: length-bucketed-batching
-    new: true
+    new: false
     name: 배치의 몇 배 크기 버킷 안에서만 길이 정렬해 패딩 줄이기
     category: data-pipeline
     bottlenecks: [compute-bound, dataloader-stall]
@@ -115,7 +115,7 @@ techniques:
       - 전체 정렬은 순서 편향(짧은 것부터 학습) → 버킷 내부만 정렬
     training_use: 길이가 제각각인 에피소드·시퀀스를 배치할 때 패딩 낭비를 줄인다
   - id: eval-generation-length-cap
-    new: true
+    new: false
     name: 평가 생성 길이를 max_length·max_new_tokens 중 작은 값으로 제한
     category: postprocessing-reduction
     bottlenecks: [tail-latency, wallclock-eval-cost, postprocessing-cost]

@@ -18,7 +18,7 @@ speed_claims:
     caveats: ["README: Performance is not the best", "벤치 상세 미공개"]
 techniques:
   - id: bucketed-grad-reduce-overlap
-    new: true
+    new: false
     name: AccumulateGrad 노드에 훅을 걸어 25MB 버킷이 다 차면 async all-reduce, 역전파 끝 콜백에서 wait; 누적 중엔 no_sync
     category: communication-overlap
     bottlenecks: [communication]
@@ -33,8 +33,8 @@ techniques:
     effect: null
     pitfalls: ["기울기 누적 스텝에선 require_backward_grad_sync=False 로 통신 생략해야 한다."]
     training_use: "DDP를 직접 짤 때 최소 구현 참조."
-  - id: ring-attention-lse-merge
-    new: true
+  - id: ring-attention-sequence-parallel
+    new: false
     name: CP 링 어텐션 — K/V 블록을 이웃과 send_recv 하며 블록별 (out, lse)를 log-sum-exp 식으로 병합
     category: attention-kernels
     bottlenecks: [activation-memory, communication]
@@ -48,7 +48,7 @@ techniques:
     pitfalls: ["다음 블록 send_recv를 현재 블록 계산 전에 띄워야 통신이 숨는다."]
     training_use: "긴 시퀀스를 GPU 여러 장에 나눌 때 softmax를 블록 단위로 정확히 합치는 공식."
   - id: interleaved-1f1b-pipeline
-    new: true
+    new: false
     name: AFAB(전부 정방향 후 전부 역방향)와 1F1B(워밍업 min(PP-rank-1, 누적수)) 두 스케줄
     category: parallelism-model
     bottlenecks: [load-imbalance, activation-memory]
@@ -60,7 +60,7 @@ techniques:
     pitfalls: ["AFAB는 활성이 마이크로배치 수만큼 쌓인다."]
     training_use: "파이프라인 스케줄 비교 학습용."
   - id: mfu-accounting
-    new: true
+    new: false
     name: "MFU = tokens/s × (6N + 12·L·H·S) / 이론 FLOPS"
     category: measurement
     bottlenecks: [measurement-error]

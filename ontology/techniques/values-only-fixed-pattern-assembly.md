@@ -1,8 +1,8 @@
 # 희소 패턴은 메쉬당 1회, 뉴턴 반복마다 값만 쓰는 무원자 조립 (`values-only-fixed-pattern-assembly`)
 
-- 분류: `memory-layout`
-- 병목: `algorithmic-complexity`, `correctness-risk`, `memory-roundtrip`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 분류: `thread-sync-reduction`
+- 병목: `algorithmic-complexity`, `correctness-risk`, `lock-contention`, `memory-roundtrip`
+- 사용 저장소: 1개
 
 ## 사례
 

@@ -8,7 +8,7 @@ summary: GitHub과 GitLab 사이 웹훅 이벤트를 받아 저장소 상태·CI
 speed_claims: []
 techniques:
   - id: async-retry-exponential-backoff
-    new: true
+    new: false
     name: 재시도 가능한 오류만 지수 백오프로 재시도
     category: data-pipeline
     bottlenecks: [tail-latency]
@@ -25,7 +25,7 @@ techniques:
       - "retry_if 로 재시도 대상을 좁히지 않으면 영구 오류도 재시도해 지연만 늘어난다."
     training_use: "분산 학습·원격 평가 워커가 일시 오류(스토리지·HTTP 429)로 죽지 않게 감싸는 용도. 학습 속도 자체와는 무관."
   - id: expiring-token-cache
-    new: true
+    new: false
     name: 만료 시각 기반 토큰 캐시(필요 시간 여유 포함)
     category: data-pipeline
     bottlenecks: [wallclock-eval-cost]

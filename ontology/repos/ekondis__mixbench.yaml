@@ -20,7 +20,7 @@ techniques:
       - 반복 수가 커질수록 레지스터 의존 사슬(tmps[j] = mad(tmps[j],...))이 지연 바운드가 되지 않도록 granularity개 독립 사슬 사용
     training_use: 대상 GPU의 실측 꺾임점(FLOP/B)을 알면 환경·보상 커널이 어느 쪽 바운드인지 바이트·연산 수로 바로 판정
   - id: compile-time-intensity-sweep
-    new: true
+    new: false
     name: 연산 반복 수·원소/스레드·융합 정도를 템플릿 상수로 박아 강도별 커널을 각각 인스턴스화(완전 언롤, 독립 레지스터 사슬)
     category: registers-occupancy
     bottlenecks: [instruction-throughput, latency-bound]

@@ -28,7 +28,7 @@ techniques:
       - 처리량만 올리고 수렴을 늦추는 변경(큰 배치·저정밀)은 이 지표에서 드러남
     training_use: RL도 '목표 리턴 도달까지 벽시계'로 비교해야 샘플 효율과 처리량 변경을 함께 판정
   - id: reference-convergence-points
-    new: true
+    new: false
     name: 배치 크기별 다중 시드 기준 수렴점(RCP) 로그로 제출 수렴 속도의 정상 범위 판정
     category: verification
     bottlenecks: [sample-efficiency, correctness-risk]
@@ -45,7 +45,7 @@ techniques:
       - 시드 분산이 커서 한 번 실행으로 결론 내면 안 됨
     training_use: 새 학습 설정을 넣을 때 기준 설정의 시드 5~10개 수렴 곡선 분포 안에 드는지 먼저 확인
   - id: structured-run-event-log
-    new: true
+    new: false
     name: INIT_START·RUN_START·EVAL_ACCURACY·RUN_STOP을 samples_count와 함께 표준 키로 기록
     category: measurement
     bottlenecks: [measurement-error, developer-time]
@@ -57,7 +57,7 @@ techniques:
       - 초기화(모델 로드·컴파일)는 INIT 구간으로 분리되어 RUN 시간에서 빠짐 — 규칙상 허용 범위 확인 필요
     training_use: 학습 로그를 표준 이벤트로 남기면 실행 간 시간 분해(초기화·학습·평가)와 자동 검사가 쉬움
   - id: dataset-checksum-verify
-    new: true
+    new: false
     name: 데이터셋 내려받기 후 md5/sha256 체크섬으로 입력 동일성 검증
     category: verification
     bottlenecks: [correctness-risk]

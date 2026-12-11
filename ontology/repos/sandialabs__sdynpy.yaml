@@ -8,7 +8,7 @@ summary: 구조 동역학(모달 시험·FRF·유한요소 축소) 파이썬 라
 speed_claims: []
 techniques:
   - id: modal-substructure-reduction
-    new: true
+    new: false
     name: Guyan·Craig-Bampton·모드 절단으로 자유도 축소
     category: model-reduction
     bottlenecks: [algorithmic-complexity, memory-capacity]
@@ -25,7 +25,7 @@ techniques:
       - "Guyan 은 정적 축소라 고주파 동특성 손실. Craig-Bampton 은 고정경계 모드 수가 정확도를 정함"
     training_use: 유연체·구조 시뮬을 RL 환경에 넣을 때 경계 자유도+몇 개 내부 모드만 남긴 축소 모델로 스텝 비용을 줄인다.
   - id: partial-eigensolve-subset
-    new: true
+    new: false
     name: 필요한 모드만 부분 고유해(subset_by_index/value)
     category: linear-algebra
     bottlenecks: [algorithmic-complexity]
@@ -38,7 +38,7 @@ techniques:
     pitfalls: []
     training_use: 최대 주파수 이하 모드만 구해 모달 좌표 시뮬의 사전 계산을 줄인다.
   - id: batched-frequency-linear-solve
-    new: true
+    new: false
     name: 주파수 축 전체를 einsum 교차스펙트럼 + 배치 np.linalg.solve 한 번
     category: vectorization
     bottlenecks: [python-overhead]
@@ -56,7 +56,7 @@ techniques:
       - "주파수×채널 텐서가 커지면 메모리 급증"
     training_use: 시스템 식별용 데이터 처리에서 주파수 루프 대신 배치 solve 로 파이썬 루프를 없앤다.
   - id: linear-state-space-exact-sim
-    new: true
+    new: false
     name: 선형 구조계를 상태공간으로 바꿔 lsim(이산 정확해)로 적분
     category: algo-selection
     bottlenecks: [iteration-count]

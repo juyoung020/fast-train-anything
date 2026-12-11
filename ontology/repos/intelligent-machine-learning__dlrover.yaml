@@ -18,7 +18,7 @@ speed_claims:
     caveats: ["같은 문서: 체크포인트 낭비 시간 약 5배, 영속화 시간 약 70배 감소, goodput 90%→95%"]
 techniques:
   - id: shm-checkpoint-async-persist
-    new: true
+    new: false
     name: GPU 상태를 피클 없이 연속 공유 메모리 버퍼로 바이트 복사하고, 별도 런처(에이전트) 프로세스가 비동기 영속화
     category: data-pipeline
     bottlenecks: [host-sync, serialization, postprocessing-cost]
@@ -38,9 +38,9 @@ techniques:
     pitfalls:
       - "첫 저장 때 상태 크기만큼 공유 메모리를 한 번에 잡음 — 호스트 RAM 이 GPU 상태 합 이상 필요"
       - "모든 랭크의 step 일치를 검사(verify_all_rank_step_consistent) 해야 섞인 체크포인트를 피함"
-    training_use: 메모리 저장을 자주(예 매 수십 스텝), 디스크 저장은 드물게 — 장애 시 날아가는 스텝 수를 줄인다.
+    training_use: "메모리 저장을 자주(예 매 수십 스텝), 디스크 저장은 드물게 — 장애 시 날아가는 스텝 수를 줄인다."
   - id: in-memory-restart-and-breakpoint-persist
-    new: true
+    new: false
     name: 학습 프로세스 장애 시 에이전트가 공유 메모리 체크포인트를 긴급 영속화, 재시작 프로세스는 디스크 대신 메모리에서 적재
     category: data-pipeline
     bottlenecks: [straggler, wallclock-eval-cost]
@@ -53,8 +53,8 @@ techniques:
     effect: {claim: "수천 GPU 실제 장애의 약 75% 가 프로세스 재시작만으로 복구(NCCL 이상·네트워크 지터)", source: docs/blogs/flash_checkpoint.md, conditions: "Ant 내부 학습"}
     pitfalls: ["하드웨어 고장 노드는 메모리도 잃음 — 노드 간 복제본 필요"]
     training_use: 프로세스만 죽는 흔한 장애에서 원격 저장소 읽기 없이 수 초 재개.
-  - id: cross-node-memory-ckpt-replica
-    new: true
+  - id: in-memory-replica-recovery
+    new: false
     name: 백업 그룹 노드끼리 공유 메모리 체크포인트를 서로 복제, 교체 노드는 이웃 메모리에서 gather
     category: data-pipeline
     bottlenecks: [network-bandwidth]
@@ -66,7 +66,7 @@ techniques:
     pitfalls: ["백업 그룹은 NODE_RANK 가 아니라 랑데부 순서 위치로 묶어야 함(토폴로지 재정렬 시 둘이 다름 — 코드 주석)"]
     training_use: 노드 하나가 통째로 교체돼도 원격 저장소 없이 재개.
   - id: pairwise-regroup-straggler-precheck
-    new: true
+    new: false
     name: 학습 전 노드를 짝지어 DDP 과제 실행 → 느린 노드를 빠른 노드와 다시 짝지어 2회 모두 느린 노드를 straggler 로 판정
     category: diagnose
     bottlenecks: [straggler]

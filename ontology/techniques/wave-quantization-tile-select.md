@@ -1,10 +1,10 @@
-# 블록 수가 SM 수의 1 웨이브 미만이면 타일을 줄여 점유 회복 (`wave-quantization-tile-select`)
+# 텐서코어 정렬(128B/원소크기 배수)·출력 타일(128x256) 배수·타일 수가 SM 수 배수(꽉 찬 마지막 웨이브)인 형상 선택 (`wave-quantization-tile-select`)
 
 - 분류: `autotuning`
-- 병목: `load-imbalance`, `low-occupancy`, `tail-latency`
-- 사용 저장소: 2개 · 씨앗 목록에 없는 새 기법
+- 병목: `load-imbalance`, `low-occupancy`, `tail-latency`, `tensor-core-underuse`
+- 사용 저장소: 3개
 
-다른 이름: GEMM 타일·split-k 후보를 (총 웨이브 수 - 소수 웨이브 수)로 점수 매겨 마지막 웨이브 유휴를 최소화 / 블록 수가 SM 수의 1 웨이브 미만이면 타일을 줄여 점유 회복
+다른 이름: GEMM 타일·split-k 후보를 (총 웨이브 수 - 소수 웨이브 수)로 점수 매겨 마지막 웨이브 유휴를 최소화 / 블록 수가 SM 수의 1 웨이브 미만이면 타일을 줄여 점유 회복 / 텐서코어 정렬(128B/원소크기 배수)·출력 타일(128x256) 배수·타일 수가 SM 수 배수(꽉 찬 마지막 웨이브)인 형상 선택
 
 ## 사례
 
@@ -34,5 +34,18 @@ float const current_score = float(num_waves_total) - num_waves_fractional;
 // MT=32 doubles M-block count and recovers occupancy.
 else if (high_sm_sm120 && blocks_64x64 < num_sms)
     mt = 32;
+```
+
+### [stas00/ml-engineering](../../analyses/stas00__ml-engineering.md)
+
+- 근거: [compute/accelerator/benchmarks/mamf-finder.py · auto-search helpers, wave_efficiency, gemm_tile_hint = (128, 256)](https://github.com/stas00/ml-engineering/blob/7b17635e552bbdb6625509951bd1f8afc9900676/compute/accelerator/benchmarks/mamf-finder.py)
+- 학습에 쓰는 법: 은닉 크기·배치×시퀀스를 SM 수·타일에 맞추면 같은 모델이 더 높은 TFLOPS(정책망 폭 선택에도 적용)
+- 함정: 타일 힌트는 대략값(cuBLAS 실제 타일은 형상마다 다름), NVIDIA에서만 검증
+
+```
+#   1. Tensor-core alignment: M, N, K are multiples of `128 bytes / dtype_size` elements.
+#   2. Tile quantization:     the MxN output divides evenly into the kernel's tile
+#   3. Wave quantization:     the number of output tiles is a multiple of the compute-unit count
+# K only sets the arithmetic intensity; it never appears in the tile/wave math
 ```
 

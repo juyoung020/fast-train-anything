@@ -8,7 +8,7 @@ summary: PyTorch Lightning 기반 PINN·신경 연산자(FNO·DeepONet·GNO·POD
 speed_claims: []
 techniques:
   - id: residual-adaptive-resampling
-    new: true
+    new: false
     name: 잔차 큰 점은 남기고 나머지는 새로 뽑는 R3 콜로케이션 재표본(개수 고정)
     category: training-loop
     bottlenecks: [sample-efficiency]
@@ -26,7 +26,7 @@ techniques:
       - sample_every 에폭마다 잔차 전체 평가 비용
     training_use: 학습 초기조건·시나리오 풀을 손실(실패율) 큰 것은 유지하고 나머지는 새로 뽑는 커리큘럼에 그대로
   - id: gradient-norm-loss-balancing
-    new: true
+    new: false
     name: 조건별 손실의 파라미터 기울기 노름 비율로 손실 가중을 지수 이동 평균 갱신(NTK식)
     category: training-loop
     bottlenecks: [sample-efficiency, ill-conditioning]
@@ -42,7 +42,7 @@ techniques:
       - 조건마다 역전파 1회 추가 → update_every_n_epochs로 빈도 제한
     training_use: RL 보조 손실·다중 목적 손실의 스케일 불균형을 기울기 노름으로 자동 조정
   - id: unchecked-fast-path-ops
-    new: true
+    new: false
     name: 검사 있는 공개 API와 검사 없는 fast_* 핫패스 함수를 분리
     category: training-loop
     bottlenecks: [python-overhead]
@@ -57,7 +57,7 @@ techniques:
       - 벡터 출력은 성분마다 autograd.grad를 반복(create_graph=True) — 성분 수에 비례하는 역전파
     training_use: 학습 루프 안 손실 계산은 검증 끝난 fast 경로만 호출
   - id: full-batch-no-dataloader
-    new: true
+    new: false
     name: 미니배치 없을 때 데이터 전체를 한 배치로 미리 만들어 매 에폭 재사용(분산 시 랭크별 분할)
     category: preprocessing-reduction
     bottlenecks: [dataloader-stall, python-overhead, preprocessing-cost]

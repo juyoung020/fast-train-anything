@@ -27,8 +27,8 @@ speed_claims:
     normalized: null
     caveats: []
 techniques:
-  - id: muon-orthogonalized-momentum
-    new: true
+  - id: newton-schulz-orthogonalized-update
+    new: false
     name: 2D 가중치의 모멘텀을 Newton-Schulz/Polar Express 다항식 반복으로 직교화해 갱신(Muon→ANVIL), 같은 모양 행렬은 뱅크로 묶어 배치 처리
     category: optimizer-design
     bottlenecks: [sample-efficiency, iteration-count]
@@ -45,8 +45,8 @@ techniques:
       - "임베딩·lm_head·스칼라는 Adam으로 따로(행렬 파라미터만 직교화)."
       - "계수는 실행마다 재도출한 값 — 다른 모델 크기엔 그대로 옮기기 어렵다."
     training_use: "RL 정책·가치망의 은닉 행렬에도 적용 가능한 표본 효율형 옵티마이저. 같은 shape끼리 bmm 배치."
-  - id: symmetric-gram-triangle-gemm
-    new: true
+  - id: symmetric-gram-half-compute
+    new: false
     name: X·Xᵀ 같은 대칭 출력은 대각선 위 타일만 계산하고 레지스터 타일을 전치 저장으로 아래 삼각형 채움(GEMM 일 절반)
     category: tensor-cores
     bottlenecks: [compute-bound]
@@ -63,8 +63,8 @@ techniques:
     effect: null
     pitfalls: ["타일 설정은 H100 오토튠 결과를 K별로 하드코딩(K=768 → 128x128x64, stages 4, warps 8)."]
     training_use: "Gram 행렬·공분산·Shampoo/SOAP 전처리기처럼 대칭 곱이 핫패스면 절반만 계산."
-  - id: grouped-tile-swizzle-l2
-    new: true
+  - id: l2-tile-rasterization-swizzle
+    new: false
     name: 프로그램 id를 GROUP_SIZE_M 묶음 순서로 재배치(tl.swizzle2d)해 같은 A 행 타일을 연속 블록이 공유, L2 적중률 향상
     category: cache-blocking
     bottlenecks: [cache-miss, memory-bandwidth]
@@ -77,7 +77,7 @@ techniques:
     pitfalls: []
     training_use: "직접 쓰는 Triton GEMM은 항상 그룹 순서 타일 매핑부터."
   - id: fp8-delayed-scaling
-    new: true
+    new: false
     name: 텐서별 FP32 스케일 — 활성은 직전 스텝 amax(에필로그 atomic_max로 기록), 입력·기울기는 정적 2의 거듭제곱, 가중치는 12% 여유
     category: low-precision-training
     bottlenecks: [compute-bound, memory-bandwidth, numerical-drift]
@@ -95,7 +95,7 @@ techniques:
       - "기울기 GEMM은 use_fast_accum=False(아니면 NaN)."
     training_use: "H100급에서 MLP·QKV GEMM을 FP8로. 정방향은 e4m3, 역방향 기울기는 e5m2."
   - id: epilogue-quantize-dual-layout
-    new: true
+    new: false
     name: 다음 GEMM이 필요로 하는 FP8 피연산자(행 우선 + 전치)를 레지스터에 타일이 있을 때 에필로그에서 바로 써서 별도 양자화·전치 패스 제거
     category: kernel-fusion
     bottlenecks: [memory-roundtrip, memory-bandwidth]
@@ -107,7 +107,7 @@ techniques:
     pitfalls: ["constexpr 플래그로 안 쓰는 에필로그를 죽은 코드로 제거해야 레지스터 압력이 안 늘어난다."]
     training_use: "저정밀 학습에서 양자화·전치는 독립 커널로 두지 말고 생산자 GEMM 에필로그에 붙인다."
   - id: fused-cross-entropy
-    new: true
+    new: false
     name: lm_head를 FP8로 계산해 e4m3 로짓을 쓰고, NVRTC CUDA 커널 1개가 softcap·MTP 손실과 e5m2 로짓 기울기를 한 패스로
     category: kernel-fusion
     bottlenecks: [memory-roundtrip, activation-memory]
@@ -135,7 +135,7 @@ techniques:
       - "AccumulateGrad가 돌지 않으므로 p.grad를 직접 연결해야 한다."
     training_use: "RL 업데이트·롤아웃처럼 작은 커널 수천 개를 내는 스텝은 그래프로 묶어 호스트 앞서가기."
   - id: graph-address-census
-    new: true
+    new: false
     name: CUDA Graph가 구운 모든 텐서의 data_ptr·shape를 리셋 전후로 조사해 재바인딩(p.data=...)을 단언으로 차단
     category: verification
     bottlenecks: [correctness-risk]
@@ -151,7 +151,7 @@ techniques:
     pitfalls: ["재바인딩하면 그래프가 해제된 메모리를 조용히 읽고 쓴다."]
     training_use: "그래프 캡처를 쓰는 학습·환경 리셋 코드는 제자리 쓰기만 하도록 주소 조사로 강제."
   - id: pinned-ring-async-h2d
-    new: true
+    new: false
     name: 페이지 고정 호스트 슬롯 16개 링 + 슬롯별 이벤트로 배치 H2D를 진짜 비동기 DMA로
     category: data-pipeline
     bottlenecks: [pcie-transfer, host-sync, dataloader-stall, gpu-idle]
@@ -163,7 +163,7 @@ techniques:
     pitfalls: ["pageable 텐서의 non_blocking=True 는 드라이버 스테이징 때문에 호스트가 막힌다."]
     training_use: "그래프로 호스트가 앞서 달릴 때 남는 호스트 정지는 곧 스텝 시간 — 입력은 핀 링으로."
   - id: optimizer-comm-schedule-overlap
-    new: true
+    new: false
     name: 옵티마이저 step 안에서 뱅크별 reduce_scatter → 갱신 → all_gather 순서를 명시적으로 짜고 희소 행 교환을 그 사이에 끼워 통신 겹침
     category: communication-overlap
     bottlenecks: [communication]
@@ -177,7 +177,7 @@ techniques:
     pitfalls: []
     training_use: "분산 Muon/샤드 옵티마이저는 통신 순서를 직접 정해 계산 뒤에 숨긴다."
   - id: torch-compile-fullgraph
-    new: true
+    new: false
     name: torch.compile(fullgraph=True, dynamic=False)로 그래프 끊김·동적 shape 재컴파일 금지
     category: jit-compilation
     bottlenecks: [python-overhead, recompilation]
@@ -189,7 +189,7 @@ techniques:
     pitfalls: ["coordinate_descent_tuning 은 컴파일 30분이라 금지(train_gpt.py 주석)."]
     training_use: "고정 shape 학습 스텝은 fullgraph로 묶어 그래프 끊김을 에러로 드러낸다."
   - id: batch-seqlen-schedule
-    new: true
+    new: false
     name: 배치 크기·최대 시퀀스 길이·어텐션 창을 학습 진행에 따라 키우는 스케줄
     category: training-loop
     bottlenecks: [sample-efficiency]

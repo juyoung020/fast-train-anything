@@ -28,7 +28,7 @@ speed_claims:
     caveats: []
 techniques:
   - id: tile-centric-comm-primitives
-    new: true
+    new: false
     name: 타일 단위 wait/consume_token/notify 를 컴파일러 원시연산으로(통신 의존을 데이터 의존으로 표현)
     category: communication-overlap
     bottlenecks: [communication, developer-time]
@@ -73,7 +73,7 @@ techniques:
     pitfalls: ["융합 판과 사전 양자화 판을 비트 단위로 대조 검사"]
     training_use: MoE 학습의 dispatch 페이로드를 FP8 로 줄이되 별도 양자화 커널 없이 통신 커널에 융합.
   - id: fixed-buffer-chunked-ep
-    new: true
+    new: false
     name: 고정 용량 대칭 버퍼 위에서 EP dispatch/combine 을 청크로 나눠 실행(최악 라우팅 불균형에 메모리 비례 안 함)
     category: memory-saving
     bottlenecks: [memory-capacity, load-imbalance]

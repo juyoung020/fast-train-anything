@@ -7,7 +7,7 @@
 현재 README에 수치 없음. 성능은 `tests/benchmarks/test_rigid.py`가 commit마다 측정해 wandb 표로 올림.
 
 ## 기법
-### 1. 레지스터 타일 Cholesky + 압축 하삼각 공유메모리 (register-tiled-cholesky, smem-pad-bank-conflict)
+### 1. 레지스터 타일 Cholesky + 압축 하삼각 공유메모리 (register-tiled-cholesky, smem-row-padding)
 - 타일 폭: `16 if (n_dofs <= 16 or 32 < n_dofs <= 48) else 32` — 33~48 DOF에서 32폭 타일 두 개면 레인 대부분이 놀아서 16을 씀.
 - `sh_L`은 하삼각 블록만 위아래로 쌓고 `(n_rows+1)` 열(1열 패딩)으로 뱅크 충돌 회피.
 - 섬 크기 등급(`island_tile_caps`: 첫 cap부터 2배씩, 마지막은 공유메모리 한계) 마다 launch 1개. 한계를 넘는 섬은 전역 메모리 경로(필요할 때만 컴파일).

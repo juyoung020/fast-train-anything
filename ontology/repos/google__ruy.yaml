@@ -8,7 +8,7 @@ summary: TFLite 의 기본 CPU 행렬곱 라이브러리(gemmlowp 후속). 작�
 speed_claims: []
 techniques:
   - id: dynamic-work-queue-threads
-    new: true
+    new: false
     name: 블록 id 를 atomic fetch_add(relaxed) 로 가져가되 '다음 블록 예약을 현재 블록 계산 전에' 해서 원자 연산 지연을 숨김, 첫 블록은 스레드 id
     category: thread-sync-reduction
     bottlenecks: [lock-contention, load-imbalance]
@@ -29,7 +29,7 @@ techniques:
     pitfalls: []
     training_use: 환경 워커·리플레이 처리 스레드의 작업 분배를 뮤텍스 큐 대신 원자 카운터 + 선예약으로
   - id: lazy-cooperative-packing
-    new: true
+    new: false
     name: 패킹 상태 배열(kNotStarted/kInProgress/kFinished) 에 compare_exchange_strong — 블록을 처음 쓰는 스레드가 그 행/열 패널을 패킹, 다른 스레드는 기다리지 않고 다음 작업
     category: thread-sync-reduction
     bottlenecks: [lock-contention, memory-roundtrip]
@@ -49,7 +49,7 @@ techniques:
       - 스레드별 local_already_packed 로 원자 연산 자체를 대부분 건너뜀
     training_use: 별도 '패킹 단계 → 배리어 → 계산 단계' 대신 계산 중 필요 시 패킹해 배리어 제거
   - id: fractal-block-traversal
-    new: true
+    new: false
     name: 작업집합이 로컬 캐시를 넘으면 블록 순회를 fractal Z/U 순서, 마지막 레벨 캐시까지 넘으면 Hilbert 곡선 순서
     category: cache-blocking
     bottlenecks: [cache-miss]
@@ -65,7 +65,7 @@ techniques:
     pitfalls: [작은 문제는 선형 순서가 더 단순하고 빠름]
     training_use: 2D 타일 순회(격자 시뮬, 큰 행렬) 를 공간 채움 곡선으로 해 이웃 블록이 캐시를 공유
   - id: microarch-tuned-kernel-variants
-    new: true
+    new: false
     name: 튜닝은 1비트(Generic / A55ish) — 아웃오브오더 코어는 미세 스케줄에 둔감하므로 인오더 대표 코어 하나만 별도 튜닝
     category: autotuning
     bottlenecks: [developer-time, instruction-throughput]
@@ -79,7 +79,7 @@ techniques:
     pitfalls: []
     training_use: 튜닝 변형 수를 최소로 — 인오더 코어만 따로
   - id: offline-weight-repack
-    new: true
+    new: false
     name: PrepackedCache — 같은 행렬(RNN 가중치 등) 의 패킹 결과를 LRU 로 보관해 반복 GEMV 에서 패킹 생략
     category: memory-layout
     bottlenecks: [memory-roundtrip, preprocessing-cost]

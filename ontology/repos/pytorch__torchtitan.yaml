@@ -48,7 +48,7 @@ speed_claims:
     caveats: []
 techniques:
   - id: zero-redundancy-optimizer
-    new: true
+    new: false
     name: FSDP2(fully_shard, DTensor 샤드) 블록 단위 래핑 + MixedPrecisionPolicy(param bf16, reduce fp32) + 마지막 층은 정방향 뒤 재샤딩 안 함
     category: parallelism-data
     bottlenecks: [memory-capacity, optimizer-state-memory, communication]
@@ -62,7 +62,7 @@ techniques:
     pitfalls: ["PP와 함께면 reshard_after_forward 정책이 달라진다(pp_enabled 인자)."]
     training_use: "단일 노드 다중 GPU 학습의 기본값. 블록 단위 래핑으로 all-gather를 블록 계산과 겹침."
   - id: torch-compile-fullgraph
-    new: true
+    new: false
     name: 블록·함수 단위 torch.compile(전체 모델 대신 반복 블록) — 컴파일 시간 줄이고 같은 그래프 재사용
     category: jit-compilation
     bottlenecks: [python-overhead, launch-overhead, memory-roundtrip]
@@ -74,7 +74,7 @@ techniques:
     pitfalls: []
     training_use: "같은 블록이 반복되는 모델은 블록 하나만 컴파일해 재사용."
   - id: fp8-delayed-scaling
-    new: true
+    new: false
     name: torchao Float8 Linear(tensorwise/rowwise 스케일) 로 nn.Linear GEMM을 FP8
     category: low-precision-training
     bottlenecks: [compute-bound]
@@ -85,8 +85,8 @@ techniques:
     effect: {claim: "6,667 → 8,532 TPS/GPU (+28%)", source: docs/benchmarks/llama3_h100_202412_torchtitan.md, conditions: "Llama 3.1 8B, 8xH100, compile 켬"}
     pitfalls: ["rowwise는 정확도는 좋지만 AsyncTP와의 이득이 작다(1.04~1.06x)."]
     training_use: "H100 이상에서 Linear가 지배하는 모델은 compile과 함께 FP8."
-  - id: async-tensor-parallel
-    new: true
+  - id: collective-matmul-ring-overlap
+    new: false
     name: AsyncTP — TP의 all-gather/reduce-scatter를 GEMM과 청크 단위로 분해해 대칭 메모리로 겹침(micro-pipelining)
     category: communication-overlap
     bottlenecks: [communication]
@@ -98,7 +98,7 @@ techniques:
     pitfalls: ["torch.compile 필수(패턴 매칭으로 융합)."]
     training_use: "TP를 쓸 때 통신을 GEMM 안으로 숨기는 컴파일러 패스."
   - id: interleaved-1f1b-pipeline
-    new: true
+    new: false
     name: torch.distributed.pipelining 스케줄(1F1B, Interleaved 1F1B, ZeroBubble 등) 선택
     category: parallelism-model
     bottlenecks: [load-imbalance]
@@ -110,7 +110,7 @@ techniques:
     pitfalls: []
     training_use: "PP가 필요하면 인터리브부터."
   - id: selective-activation-recompute
-    new: true
+    new: false
     name: 블록별 remat 정책(저장 영역·재계산 영역·CPU 오프로드·양자화 저장)을 선언적으로 지정, 블록 FQN별 덮어쓰기
     category: memory-saving
     bottlenecks: [activation-memory]
@@ -122,7 +122,7 @@ techniques:
     pitfalls: ["양자화 저장은 수치를 바꾼다(주석: Changes numerics)."]
     training_use: "층마다 다른 재계산·오프로드 정책 — 앞쪽 블록만 오프로드 등."
   - id: manual-gc-schedule
-    new: true
+    new: false
     name: Python 자동 GC를 끄고(gc.disable) N스텝마다 모든 랭크가 같은 시점에 gc.collect(1), 영구 객체는 gc.freeze
     category: thread-sync-reduction
     bottlenecks: [straggler, python-overhead, gpu-idle]
@@ -137,7 +137,7 @@ techniques:
     pitfalls: []
     training_use: "다중 GPU 동기 학습에서 랭크마다 다른 시점의 GC 정지가 전체를 늦추는 것을 막는다."
   - id: context-parallelism
-    new: true
+    new: false
     name: 시퀀스 축을 GPU에 나누고 링 어텐션식으로 KV를 교환하는 문맥 병렬(CP)
     category: parallelism-model
     bottlenecks: [activation-memory, memory-capacity]

@@ -50,7 +50,7 @@ techniques:
     pitfalls: []
     training_use: AdamW lr 를 Muon 그룹에 그대로 쓰기.
   - id: branchless-emit-mask-accumulation
-    new: true
+    new: false
     name: MultiSteps — k 미니스텝 누적을 Python 분기 없이 emit 마스크 곱·jnp.where 로 상태 선택, 누적 버퍼 dtype 지정, 클로저 회피로 버퍼 재사용
     category: training-loop
     bottlenecks: [recompilation, memory-capacity, host-sync]
@@ -70,7 +70,7 @@ techniques:
       - "every_k_schedule 를 함수로 주면 k 가 학습 중 바뀔 수 있음"
     training_use: 한 컴파일 그래프로 누적/적용을 처리해 스텝마다 재컴파일·호스트 분기 없음.
   - id: nonfinite-update-skip
-    new: true
+    new: false
     name: skip_not_finite/skip_large_updates — NaN·Inf·거대 업데이트를 장치 안 불리언으로 판정해 해당 스텝만 건너뜀
     category: convergence-control
     bottlenecks: [numerical-drift, host-sync]
@@ -138,7 +138,7 @@ techniques:
     pitfalls: []
     training_use: Muon+AdamW 혼합.
   - id: flatten-params-single-vector
-    new: true
+    new: false
     name: flatten — 모든 파라미터를 한 벡터로 이어 내부 변환을 큰 단일 배열에 적용(작은 텐서 다수의 커널 호출 감소)
     category: memory-layout
     bottlenecks: [launch-overhead]

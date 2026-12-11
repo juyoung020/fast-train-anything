@@ -18,7 +18,7 @@ speed_claims:
     caveats: ["기본 26초 대비 느림 — 결정성의 비용"]
 techniques:
   - id: batch-invariant-kernels
-    new: true
+    new: false
     name: "배치 불변 커널 — 축소 순서가 배치 크기에 따라 바뀌지 않도록 split-K/stream-K 금지, 한 가지 타일 설정(bf16 128x128x64, GROUP_M 8, 3단, 8워프)을 모든 모양에 고정"
     category: verification
     bottlenecks: [correctness-risk, numerical-drift]
@@ -33,7 +33,7 @@ techniques:
     pitfalls: ["RMSNorm 은 작은 배치용 split reduction 을 쓰면 깨짐", "어텐션은 KV 캐시·페이지 테이블을 커널 전에 갱신해야"]
     training_use: "RL 에서 샘플러와 학습기 로그확률을 비트 일치시켜 중요도 가중치 없이 on-policy 유지; 회귀 테스트 재현성."
   - id: fixed-split-size-kv-decode
-    new: true
+    new: false
     name: "split-KV 디코딩에서 분할 개수 대신 분할 크기를 고정(예 KV 1000 → 256×3 + 232)"
     category: attention-kernels
     bottlenecks: [correctness-risk]

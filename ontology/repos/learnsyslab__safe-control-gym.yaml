@@ -38,7 +38,7 @@ speed_claims:
     caveats: ["다른 저장소(gym-pybullet-drones) 수치를 비교용으로 게재"]
 techniques:
   - id: symbolic-prior-model-casadi
-    new: true
+    new: false
     name: CasADi 기호 모델에서 연속·이산 동역학, 야코비안, 비용 헤시안을 함수로 생성
     category: codegen
     bottlenecks: [developer-time, wallclock-eval-cost]
@@ -55,7 +55,7 @@ techniques:
       - "PyBullet 실제 물리와 기호 모델이 다름(모델 오차가 벤치마크 의도의 일부)"
     training_use: 환경 동역학의 기호 사본으로 MPC 교사·안전 필터·모델기반 RL 의 기울기를 정확·저렴하게 얻는다.
   - id: model-codegen-compiled-solver
-    new: true
+    new: false
     name: acados 생성 C 솔버로 MPC 실행
     category: codegen
     bottlenecks: [python-overhead, wallclock-eval-cost]
@@ -84,7 +84,7 @@ techniques:
       - "하위 스텝 루프가 파이썬 + 매 스텝 분기라 GPU 커널 내 하위 스텝 융합과는 성격이 다름"
     training_use: 제어 주기와 물리 주기를 분리하되, 고속화하려면 하위 스텝을 컴파일 코드 안으로 넣어야 한다.
   - id: async-subprocess-vecenv-shared-memory
-    new: true
+    new: false
     name: SubprocVecEnv 다중 프로세스 병렬 환경
     category: cpu-parallel
     bottlenecks: [python-overhead, wallclock-eval-cost]

@@ -8,7 +8,7 @@ summary: 무한 차원(시간·공간·불확실성 파라미터) 최적화를 J
 speed_claims: []
 techniques:
   - id: persistent-backend-parameter-update
-    new: true
+    new: false
     name: 재풀이 시 모델·솔버를 재구성하지 않고 MOI.Parameter 값만 갱신(지속 백엔드)
     category: warm-start-continuation
     bottlenecks: [wallclock-eval-cost, recompilation]
@@ -28,8 +28,8 @@ techniques:
     pitfalls:
       - "update_parameter_functions=false 면 파라미터 함수가 상수로 박혀 재풀이 때 바꿀 수 없다(대신 모델이 작다)."
     training_use: "학습 중 반복 호출하는 MPC·궤적 최적화는 초기상태·목표를 파라미터로 두고 모델을 한 번만 만든다(빌드 비용 제거)."
-  - id: warm-start-from-previous-solution
-    new: true
+  - id: solver-warm-start
+    new: false
     name: 이전 해를 다음 풀이 시작값으로(warmstart_backend_start_values)
     category: warm-start-continuation
     bottlenecks: [iteration-count]
@@ -41,7 +41,7 @@ techniques:
       - "모델을 고치기 전에 호출해야 한다(docstring 예시 'call before making model updates')."
     training_use: "연속된 RL 스텝·에피소드에서 궤적 최적화 해를 이어 받아 반복 수를 줄인다."
   - id: structure-exploiting-gpu-modeler
-    new: true
+    new: false
     name: 반복되는 지지점 구조를 ExaModels 로 넘겨 모델·AD 시간 단축, MadNLPGPU 로 GPU 풀이
     category: problem-structure
     bottlenecks: [wallclock-eval-cost, python-overhead]

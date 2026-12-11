@@ -1,12 +1,18 @@
-# 메인 머지마다 짧은 비동기 벤치 실행·커밋 링크 추세 대시보드, 구성 고정 시리즈 분리 (`ci-perf-gate`)
+# 핫패스 함수 중앙값 시간을 넉넉한 상한(기대치 약 40배)으로 cargo test 에서 단언 (`ci-perf-gate`)
 
 - 분류: `measurement`
-- 병목: `correctness-risk`, `measurement-error`
-- 사용 저장소: 11개
+- 병목: `algorithmic-complexity`, `correctness-risk`, `measurement-error`
+- 사용 저장소: 14개
 
-다른 이름: A10G 고정 기준값과 비교하는 예제별 성능·품질 게이트 + 커밋별 추세 피드 / AWS GPU 러너에서 PR 마다 ASV 비교, 솔버 반복 평균·최대, p95 스텝 시간·CV%·실시간 배율 추적 / GPU/CPU PID 이력 대비 120~130 % 경고·200 % 실패 / ODE·앙상블 종단 풀이 벤치 SUITE 를 PR 워크플로에서 / PR 마다 AirspeedVelocity 로 벤치 비교 결과를 요약 / PR 마다 base/head 두 커밋 벤치마크 비교 댓글 / PR 에 benchmark 라벨이 붙으면 AirspeedVelocity 로 그룹별 벤치 비교 / PR마다 AirspeedVelocity로 벤치 비교 요약 / check — 활성 이식본을 재빌드·재생 후 앱 벤치, 원본 변경·재생 실패·출력 불일치·A/A 밴드와 --max-slowdown 둘 다 넘는 회귀면 실패(재생 실패 이식은 자동 비활성) / pytest-benchmark 기준선 비교(평균 125% 초과면 실패) + memray 피크 메모리 + 스케일링 지수 + import 모듈 수를 Bencher 로 추적 / 메인 머지마다 짧은 비동기 벤치 실행·커밋 링크 추세 대시보드, 구성 고정 시리즈 분리
+다른 이름: A10G 고정 기준값과 비교하는 예제별 성능·품질 게이트 + 커밋별 추세 피드 / AWS GPU 러너에서 PR마다 ASV asv compare, 솔버 반복 횟수 평균·최대도 지표 / GPU/CPU PID 이력 대비 120~130 % 경고·200 % 실패 / ODE·앙상블 종단 풀이 벤치 SUITE 를 PR 워크플로에서 / PR 마다 AirspeedVelocity 로 벤치 비교 결과를 요약 / PR 마다 base/head 두 커밋 벤치마크 비교 댓글 / PR 에 benchmark 라벨이 붙으면 AirspeedVelocity 로 그룹별 벤치 비교 / PR마다 AirspeedVelocity로 벤치 비교 요약 / check — 활성 이식본을 재빌드·재생 후 앱 벤치, 원본 변경·재생 실패·출력 불일치·A/A 밴드와 --max-slowdown 둘 다 넘는 회귀면 실패(재생 실패 이식은 자동 비활성) / gate-settings.json 의 함수별 max_times_original·max_ms 예산을 같은 이식 버전의 마지막 bench 결과로 gate 에서 검사 / pytest-benchmark 기준선 비교(평균 125% 초과면 실패) + memray 피크 메모리 + 스케일링 지수 + import 모듈 수를 Bencher 로 추적 / regbench 는 품질 지표만 실패시키고(±0.5 %) 시간·반복 수는 기준선 대비 표시. push 전 preflight 게이트 / 고정 장비 야간 실행 + 회귀 감지 + 이슈 자동 생성 / 핫패스 함수 중앙값 시간을 넉넉한 상한(기대치 약 40배)으로 cargo test 에서 단언
 
 ## 사례
+
+### [CNCKitchen/smartInfillGenerator](../../analyses/CNCKitchen__smartInfillGenerator.md)
+
+- 근거: [crates/filasim-core/src/bin/regbench.rs · 모듈 문서 (QUALITY Q 는 --check 에서 실패, INFO I 는 보고만)](https://github.com/CNCKitchen/smartInfillGenerator/blob/32e368c853caebdc530e6e50fc63ed5afdca7778/crates/filasim-core/src/bin/regbench.rs), [crates/filasim-core/tests/regbench-baseline.tsv · 기준선](https://github.com/CNCKitchen/smartInfillGenerator/blob/32e368c853caebdc530e6e50fc63ed5afdca7778/crates/filasim-core/tests/regbench-baseline.tsv), [scripts/preflight.mjs · pre-push gate](https://github.com/CNCKitchen/smartInfillGenerator/blob/32e368c853caebdc530e6e50fc63ed5afdca7778/scripts/preflight.mjs)
+- 학습에 쓰는 법: 속도 리팩터링은 품질이 유지되는지를 게이트로 강제하고, 속도 변화는 보고만 한다.
+- 함정: 시간은 실패 조건에서 뺐다. 기계 잡음·스레드 수 차이 때문
 
 ### [EL4CTEO/fast-anything](../../analyses/EL4CTEO__fast-anything.md)
 
@@ -60,17 +66,17 @@ sparse_analytical_jacobian["f_iip"] = @benchmarkable $(prob.f.jac.f_iip)($out, .
 - 학습에 쓰는 법: 환경 steady 처리량과 학습 품질 지표를 같은 게이트에 넣어 속도 최적화가 결과를 바꾸지 않게 지킨다
 - 함정: 기준값은 의도적 --update-baselines 실행으로만 갱신
 
+### [erkamyaman/rust-anything](../../analyses/erkamyaman__rust-anything.md)
+
+- 근거: [src/gate_settings.rs · budgets_check / evaluate_budgets](https://github.com/erkamyaman/rust-anything/blob/3bccc0f4bd2af69c12e742b23e511aded533cb47/src/gate_settings.rs)
+- 학습에 쓰는 법: 학습 스텝 처리량(SPS) 하한을 예산으로 두고 회귀 시 통과 불가로 만든다
+- 함정: gate 는 bench 를 직접 돌리지 않음 — bench 후 gate
+- 함정: 예산 상향은 사용자만
+
 ### [newton-physics/newton](../../analyses/newton-physics__newton.md)
 
-- 근거: [.github/workflows/pr_target_aws_gpu_benchmarks.yml · (ASV PR 비교)](https://github.com/newton-physics/newton/blob/97fed3200ac90944a790de47b5daa90cb8c784bc/.github/workflows/pr_target_aws_gpu_benchmarks.yml), [asv/benchmarks/simulation/bench_mujoco.py · track_solver_niter_mean / track_p95_step_ms / track_step_time_cv_pct / track_real_time_factor](https://github.com/newton-physics/newton/blob/97fed3200ac90944a790de47b5daa90cb8c784bc/asv/benchmarks/simulation/bench_mujoco.py)
-- 학습에 쓰는 법: 속도 지표와 함께 솔버 반복 수(작업량)·꼬리 지연(p95)·변동계수를 회귀 추적.
-- 함정: 실시간 벤치는 접촉 수가 0 < n <= naconmax 인지 확인 후 결과 채택
-
-```
-def track_step_time_cv_pct(self, durations) -> float:
-    ...
-    return 100.0 * math.sqrt(variance) / mean
-```
+- 근거: [asv/benchmarks/simulation/bench_mujoco.py · bench_mujoco](https://github.com/newton-physics/newton/blob/97fed3200ac90944a790de47b5daa90cb8c784bc/asv/benchmarks/simulation/bench_mujoco.py)
+- 학습에 쓰는 법: 성능 회귀를 PR 단계에서 차단
 
 ### [pybamm-team/PyBaMM](../../analyses/pybamm-team__PyBaMM.md)
 
@@ -83,23 +89,28 @@ nox -s benchmark-time -- --benchmark-compare=baseline --benchmark-compare-fail=m
 - scaling-exponent — p in time ~ size**p for each record_scaling series.
 ```
 
-### [pytorch/rl](../../analyses/pytorch__rl.md)
+### [pytorch/benchmark](../../analyses/pytorch__benchmark.md)
 
-- 근거: [benchmarks/ASYNC_BENCHMARKS.md · Continuous async environment benchmarks](https://github.com/pytorch/rl/blob/e53e12fc4f207b2b478d94f8f7bc019b87fb9ba7/benchmarks/ASYNC_BENCHMARKS.md)
-- 학습에 쓰는 법: 수집 처리량을 커밋마다 같은 작업부하로 측정해 회귀를 추적한다.
-- 함정: 통합 곡선(integrated)과 기능별 고정 시리즈를 분리해 어떤 옵션이 변화를 만들었는지 귀속
-- 함정: 마지막 수집 배치가 예산을 넘으면 잘라서 처리량 계산(과대 계상 방지)
-- 함정: 새 프로세스 3회 반복, torch 스레드 1, 시드 고정
-
-```
-Setup, process startup, graph capture and warm-up are excluded from measurements.
-Each round checks its exact emitted transition budget.
-absence is never reported as zero time or as a speedup.
-```
+- 근거: [regression_detector.py · 회귀 감지 진입점](https://github.com/pytorch/benchmark/blob/1b11265ba1eda66ac90330649a48c569693eee07/regression_detector.py)
+- 학습에 쓰는 법: 학습 처리량 회귀를 CI에서 차단
 
 ### [trixi-framework/Trixi.jl](../../analyses/trixi-framework__Trixi.jl.md)
 
 - 근거: [.github/hpc-benchmark.yml · alert_threshold 120% / fail_threshold 200%](https://github.com/trixi-framework/Trixi.jl/blob/a86977aa32c6f896f71bb960e0736ed5a9c3220e/.github/hpc-benchmark.yml), [.github/workflows/benchmark.yml · run_benchmarks.jl (PkgBenchmark judge vs main)](https://github.com/trixi-framework/Trixi.jl/blob/a86977aa32c6f896f71bb960e0736ed5a9c3220e/.github/workflows/benchmark.yml)
 - 학습에 쓰는 법: 학습 처리량 회귀를 고정 장비 이력과 비교해 PR 단계에서 차단
 - 함정: 클라우드 VM 결과는 흔들림 — 큰 차이와 할당량 차이만 믿을 것(문서)
+
+### [viccuad/avian_fdm](../../analyses/viccuad__avian_fdm.md)
+
+- 근거: [tests/perf_limits.rs · median_ns / check / scalar_lookup_under_100ns](https://github.com/viccuad/avian_fdm/blob/be5cd30eacc7de1976fc33e9c679df259b845c45/tests/perf_limits.rs)
+- 학습에 쓰는 법: 환경 스텝 핫패스에 넉넉한 시간 상한 테스트를 둬 알고리즘 복잡도 회귀를 일반 테스트에서 차단한다.
+- 함정: 커버리지 계측 빌드에서는 제외(#![cfg(not(coverage))])
+- 함정: 미세 회귀는 못 잡고 O(n^2) 같은 파국적 회귀만 잡는 용도
+
+```
+/// Limits are ~40x the expected times on an AMD Ryzen 9 7950X so that slow CI runners pass without false positives.
+fn median_ns<F: Fn()>(n: usize, f: F) -> u64 {
+...
+black_box(coeff.evaluate(black_box(0.087), black_box(2_000_000.0)));
+```
 

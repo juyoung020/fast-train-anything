@@ -8,7 +8,7 @@ summary: CFD 대리모델 벤치마크 제출 저장소. 코드보다 METHODOLOG
 speed_claims: []
 techniques:
   - id: complete-case-throughput-protocol
-    new: true
+    new: false
     name: 헤드라인 = 완전 케이스 수 / 캠페인 벽시계, 타이머는 전처리·H2D 전에 시작해 정규화·특징·모든 청크·역변환·결과 호스트 반환·동기화까지 포함
     category: measurement
     bottlenecks: [measurement-error, preprocessing-cost, postprocessing-cost]
@@ -27,7 +27,7 @@ techniques:
       - "쿼리 배치·부분 메시·표면만 결과는 완전 결과와 다른 작업 — 섞어 비교 금지"
     training_use: 학습·추론 처리량을 잴 때 전처리·후처리를 경계 안에 넣어야 실제 병목이 보이고, 커널만 빠른 착시를 막는다.
   - id: allocated-device-seconds-incl-idle
-    new: true
+    new: false
     name: 장치-초는 측정 구간 안 실제 할당 장치 시간을 합산(유휴 할당 포함), 피크×시간 아님, 동시성·유휴 구간·재시도 설명
     category: measurement
     bottlenecks: [gpu-idle, measurement-error]
@@ -39,7 +39,7 @@ techniques:
     pitfalls: ["실패·미완 실행은 처리량 근거가 될 수 없음"]
     training_use: 다중 GPU 학습 비용을 놀고 있는 할당까지 포함해 세면 GPU 유휴 구간이 숫자로 드러난다.
   - id: setup-warmup-outside-timer
-    new: true
+    new: false
     name: 체크포인트 로드·런타임 초기화·컴파일·워밍업은 측정 밖, 대신 setup_wall_time_seconds 로 따로 보고, 정밀도·배치·워밍업 수·소프트웨어 버전 선언
     category: measurement
     bottlenecks: [measurement-error, recompilation]

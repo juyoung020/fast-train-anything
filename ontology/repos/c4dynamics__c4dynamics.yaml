@@ -8,7 +8,7 @@ summary: 상태공간 모델링·유도항법(칼만/EKF, 시커, 레이더, 6�
 speed_claims: []
 techniques:
   - id: steady-state-gain-precompute
-    new: true
+    new: false
     name: 정상상태 칼만 이득을 DARE로 한 번 풀어 고정 이득으로 사용
     category: problem-structure
     bottlenecks: [algorithmic-complexity]

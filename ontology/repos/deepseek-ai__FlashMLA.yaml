@@ -43,7 +43,7 @@ techniques:
       - 공칭 정격 대신 실제 스로틀 클럭 기준 정격을 써야 판정이 맞음
     training_use: 학습 커널 최적화 전 산술 강도를 계산해 텐서코어 겹치기(계산형)와 메모리 줄이기(메모리형) 중 무엇을 할지 정한다
   - id: seesaw-split-output-schedule
-    new: true
+    new: false
     name: 출력 행렬이 한 워프그룹 레지스터에 안 들어가면 좌우로 나눠 두 워프그룹이 KV 블록 2개를 교차 갱신(시소 스케줄)
     category: async-pipelining
     bottlenecks: [register-pressure, tensor-core-underuse]
@@ -61,7 +61,7 @@ techniques:
       - 메모리형 설정에선 이전 핑퐁 버퍼판보다 약 2% 느림(문서)
     training_use: 누산기가 너무 커 핑퐁(두 출력)을 못 쓸 때 출력 하나를 워프그룹끼리 나누고 스케일 보정 순서를 맞춰 CUDA 코어·텐서코어를 겹친다
   - id: fine-grained-tma-gemm-pipelining
-    new: true
+    new: false
     name: 큰 K 블록(64x576)을 TMA 9개(64x64)로 쪼개 각 조각 도착 즉시 GEMM 시작
     category: async-pipelining
     bottlenecks: [latency-bound, gpu-idle]
@@ -73,7 +73,7 @@ techniques:
     pitfalls: []
     training_use: 큰 타일 로드 하나를 기다리지 말고 조각 단위 배리어로 첫 GEMM 을 일찍 시작해 GPU 유휴 감소
   - id: tma-cache-hint-evict-first
-    new: true
+    new: false
     name: 한 번만 읽는 스트림(KV)은 TMA EVICT_FIRST 캐시 힌트로 L2 오염 방지
     category: memory-layout
     bottlenecks: [cache-miss]
@@ -86,7 +86,7 @@ techniques:
       - 효과는 실험으로 확인(문서), 재사용되는 데이터엔 쓰면 안 됨
     training_use: 재사용 없는 대용량 스트림(리플레이 버퍼 순회)은 evict-first 로 재사용 데이터의 L2 자리를 지킨다
   - id: programmatic-dependent-launch
-    new: true
+    new: false
     name: PDL 로 앞 커널(split-KV) 꼬리와 뒤 커널(combine) 시작을 겹침
     category: launch-sync
     bottlenecks: [launch-overhead, gpu-idle, tail-latency]
@@ -111,7 +111,7 @@ techniques:
     pitfalls: []
     training_use: 길이가 다른 요청 배치에서 SM 별 작업량 균형
   - id: fuse-small-pre-post-ops
-    new: true
+    new: false
     name: Q-norm·Q-RoPE·어텐션·O-RoPE(켤레)·FP8 캐스트를 한 커널로 융합해 작은 전·후처리 커널 제거
     category: postprocessing-reduction
     bottlenecks: [launch-overhead, memory-roundtrip, postprocessing-cost, preprocessing-cost]

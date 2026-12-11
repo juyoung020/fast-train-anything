@@ -2,7 +2,7 @@
 
 - 분류: `convergence-control`
 - 병목: `iteration-count`
-- 사용 저장소: 2개 · 씨앗 목록에 없는 새 기법
+- 사용 저장소: 2개
 
 다른 이름: Newton-Schulz 계수 세트 레지스트리(quintic, polar_express, cans, aol, deepseekv4)와 반복 모드(cycle·repeat_last) / 반복마다 다른 최적 다항 계수(Polar Express)로 같은 반복 수에서 더 정확한 직교화
 

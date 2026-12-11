@@ -28,7 +28,7 @@ speed_claims:
     caveats: ["cp.async·스위즐 없음 — 텐서코어 커널은 메모리 파이프라인 없이 40%에 그침"]
 techniques:
   - id: coalesced-thread-mapping
-    new: true
+    new: false
     name: 스레드→원소 매핑을 바꿔 워프 연속 주소 접근(병합) 만들기
     category: memory-layout
     bottlenecks: [uncoalesced-access, memory-bandwidth]
@@ -44,7 +44,7 @@ techniques:
     pitfalls: ["코드는 같아 보여도 x/y 인덱스 하나 바꿈 — SASS 차이 없음, 하드웨어 병합 여부만 다름"]
     training_use: 환경 상태 배열을 개체 축이 threadIdx.x 쪽으로 오게 배치·인덱싱하는 첫 점검
   - id: hierarchical-tiling-block-warp-thread
-    new: true
+    new: false
     name: 블록 타일(smem) → 워프 타일 → 스레드 타일(레지스터 외적) 3단 계층 타일링
     category: cache-blocking
     bottlenecks: [memory-bandwidth, instruction-throughput]
@@ -61,7 +61,7 @@ techniques:
     pitfalls: ["모든 타일 크기를 템플릿 인자로 두고 static_assert로 나눠떨어짐 확인 — 런타임 크기로 두면 레지스터 배열이 로컬메모리로 감"]
     training_use: 정책망 배치 GEMM을 직접 쓸 때 smem 재사용·레지스터 재사용을 단계별로 쌓는 틀
   - id: vectorized-128bit-loads
-    new: true
+    new: false
     name: int4/float4 128비트 적재·저장 + A 타일 smem 전치로 LDS.128 가능하게
     category: memory-layout
     bottlenecks: [instruction-throughput, memory-bandwidth]
@@ -76,8 +76,8 @@ techniques:
     effect: {claim: "V05 11.1 → V05 vectorized 19.7 TFLOPS", source: README.md, conditions: "RTX 3090 FP32"}
     pitfalls: ["V02·V03에서는 벡터화가 오히려 느려짐(2.66→1.91, 8.91→4.05) — 스레드 타일이 작으면 역효과", "정렬을 컴파일러가 증명 못 하므로 reinterpret_cast 필요"]
     training_use: 관측·상태 벡터 입출력을 16바이트 단위로 묶어 명령 수를 1/4로
-  - id: smem-double-buffer-warp-split
-    new: true
+  - id: smem-double-buffering
+    new: false
     name: smem 2단 버퍼 + 스레드 절반은 적재, 절반은 계산하는 파이프라인 분담
     category: async-pipelining
     bottlenecks: [latency-bound]
@@ -92,7 +92,7 @@ techniques:
     pitfalls: ["README 표에 이 변형 수치는 없음 — 효과 미확인", "cp.async 없는 소프트웨어 이중 버퍼는 Ampere 이후 cp.async/TMA 판보다 약함"]
     training_use: 하드웨어 비동기 복사가 없는 구형 GPU에서 워프 역할 분담으로 적재 지연 숨기기
   - id: tensor-core-mma-fragments
-    new: true
+    new: false
     name: WMMA fragment로 워프 타일을 텐서코어에 올리기
     category: tensor-cores
     bottlenecks: [tensor-core-underuse]

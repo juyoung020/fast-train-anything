@@ -10,7 +10,7 @@ summary: Task 기반 데이터셋·전처리·평가. CacheDatasetPlaceholder �
 speed_claims: []
 techniques:
 - id: cache-deterministic-prefix-offline
-  new: true
+  new: false
   name: 전처리 파이프라인에 placeholder 를 두고 그 앞(결정적) 단계 결과를 오프라인 캐시, 뒤(확률적 증강)는 학습 중
   category: preprocessing-reduction
   bottlenecks:

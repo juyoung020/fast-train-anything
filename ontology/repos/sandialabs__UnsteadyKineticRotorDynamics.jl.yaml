@@ -8,7 +8,7 @@ summary: 풍력·조류 로터의 비정상 응답을 "매 스텝 정상 CCBlade
 speed_claims: []
 techniques:
   - id: quasi-steady-lowpass-rom
-    new: true
+    new: false
     name: 비정상 동역학을 정상 해 + 1차 저역통과(지수 가중)로 대체
     category: model-reduction
     bottlenecks: [compute-bound, iteration-count]
@@ -25,7 +25,7 @@ techniques:
       - w=exp(-dt/τ) 형이라 dt 가 커도 안정(무조건 안정한 지수 적분) — 대신 정확도는 정상 해의 품질에 묶임
     training_use: 비싼 비정상 공력 모델 대신 정상 룩업/해 + 1차 지연으로 학습용 시뮬 스텝을 싸게 만든다.
   - id: inplace-broadcast-update
-    new: true
+    new: false
     name: 출력 구조체 필드를 제자리 융합 브로드캐스트(.=)로 갱신해 스텝당 할당 없음
     category: memory-saving
     bottlenecks: [memory-roundtrip]

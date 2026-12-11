@@ -8,7 +8,7 @@ summary: 작은 코드베이스의 텐서 컴파일러. 지연 그래프를 커�
 speed_claims: []
 techniques:
   - id: measured-beam-search-early-stop
-    new: true
+    new: false
     name: 커널 최적화 동작(upcast·local·TC·padto) 후보를 프로세스 풀에서 병렬 컴파일(10초 타임아웃·uop 3000 상한), 현재 최선의 3배를 넘으면 측정 중단, 연산량이 최소의 1000배인 후보 제거, 개선이 0.01µs 미만이면 종료
     category: autotuning
     bottlenecks: [wallclock-eval-cost, developer-time]
@@ -29,7 +29,7 @@ techniques:
       - BEAM 은 첫 실행이 매우 느림 — 디스크 캐시 키(ast·장치·폭)로 재사용
     training_use: 직접 짠 시뮬·학습 커널 자동 튜닝에 병렬 컴파일 + 조기 중단 + 동일 바이너리 제거 + 캐시를 그대로 적용
   - id: l2-flush-before-timing
-    new: true
+    new: false
     name: 후보 커널 측정 전 장치 캐시를 무효화(invalidate_caches)해 L2 에 데이터가 남아 생기는 낙관적 측정 방지
     category: measurement
     bottlenecks: [measurement-error]

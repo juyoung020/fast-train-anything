@@ -27,8 +27,8 @@ speed_claims:
     normalized: null
     caveats: []
 techniques:
-  - id: chunked-fused-linear-cross-entropy
-    new: true
+  - id: fused-linear-cross-entropy
+    new: false
     name: LM 헤드 matmul + CE 를 토큰 청크 단위로 — 청크 로짓만 만들고 즉시 손실·기울기 계산, 로짓 버퍼 재사용
     category: memory-saving
     bottlenecks: [activation-memory, memory-capacity]
@@ -49,7 +49,7 @@ techniques:
       - 청크가 너무 작으면 GEMM 효율 하락 → 청크 크기는 V/H 비로 메모리 예산에 맞춰 2의 거듭제곱
     training_use: 큰 어휘·큰 행동 공간 정책의 로짓·손실을 청크로 쪼개 피크 메모리를 줄이고 배치를 키운다
   - id: grad-in-forward-inplace
-    new: true
+    new: false
     name: 손실 순방향 커널에서 로짓 버퍼 자리에 기울기를 제자리로 써 두고, 역전파는 grad_output 스칼라 곱만(1.0 이면 생략)
     category: memory-saving
     bottlenecks: [activation-memory, memory-roundtrip, launch-overhead]
@@ -84,7 +84,7 @@ techniques:
       - B*T*V 가 int32 를 넘으면 program_id*stride 오버플로 → int64 변환(코드 주석)
     training_use: 큰 행 softmax 손실을 한 번의 통계 패스 + 한 번의 출력 패스로
   - id: fused-norm-and-activation
-    new: true
+    new: false
     name: RMSNorm/LayerNorm/SwiGLU/GeGLU/RoPE 를 행 단위 Triton 커널로 융합, rstd 만 저장해 역전파 재계산
     category: kernel-fusion
     bottlenecks: [memory-bandwidth, activation-memory]
@@ -104,7 +104,7 @@ techniques:
       - 모델마다 FP32 캐스팅 위치가 달라(Llama 는 rstd 만 FP32, Gemma 는 전부) 정확도 대조 필수
       - H100 튜닝(행 하나=블록)이 Blackwell 넓은 행에서 occupancy 부족 → 1024 열 타일 2D 그리드(swiglu.py 주석)
     training_use: 정규화·활성화·잔차를 합쳐 HBM 왕복을 줄이고 통계만 저장
-  - id: two-stage-partial-reduction
+  - id: split-reduction-two-stage
     new: false
     name: RMSNorm 역전파 dW 를 SM 수 만큼 프로그램별 부분합(rows_per_program) 후 합산
     category: thread-sync-reduction

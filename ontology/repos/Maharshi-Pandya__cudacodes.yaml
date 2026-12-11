@@ -18,7 +18,7 @@ speed_claims:
     caveats: ["PyTorch 7.226ms 대비, naive 124.1ms"]
 techniques:
   - id: online-softmax-flash-tiling
-    new: true
+    new: false
     name: 온라인 softmax — max와 정규화 합을 한 번의 읽기로(재스케일)
     category: kernel-fusion
     bottlenecks: [memory-roundtrip, memory-bandwidth]
@@ -30,7 +30,7 @@ techniques:
     pitfalls: []
     training_use: 정책 출력 softmax·로그 확률을 입력 2회 읽기 대신 1회로
   - id: warp-shuffle-reduction
-    new: true
+    new: false
     name: 행 하나를 블록이 나눠 읽고(병합) smem 트리 축약 → 워프 셔플 축약
     category: thread-sync-reduction
     bottlenecks: [memory-bandwidth, uncoalesced-access]
@@ -44,7 +44,7 @@ techniques:
     pitfalls: ["스레드 하나가 행 전체를 맡는 naive는 병합도 병렬도 없음 — 가장 큰 이득은 행을 블록에 나누는 것"]
     training_use: 배치×행동 차원 softmax에서 행당 블록 배치
   - id: vectorized-128bit-loads
-    new: true
+    new: false
     name: SGEMV 행을 float4로 재해석해 4원소씩 적재
     category: memory-layout
     bottlenecks: [memory-bandwidth, instruction-throughput]

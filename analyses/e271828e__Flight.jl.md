@@ -12,7 +12,7 @@ FlightCore(인과 모델링·시뮬 엔진), FlightPhysics(자세·측지·운�
 | "designed from the ground up to be allocation-free, enabling smooth and extremely fast simulation runs" | README.md | 수치 없음(할당 0은 테스트로 보장) |
 
 ## 기법
-1. **할당 0 테스트 게이트** (`zero-allocation-step-test`)
+1. **할당 0 테스트 게이트** (`allocation-budget-test`)
    ```julia
    @test @ballocated(f_ode!($world)) == 0
    @test @ballocated(f_step!($world)) == 0
@@ -24,7 +24,7 @@ FlightCore(인과 모델링·시뮬 엔진), FlightPhysics(자세·측지·운�
 4. **@generated getproperty** (`compile-time-branching`): 하위 모델·파라미터·Δt 접근을 컴파일 시점에 getfield 체인으로 바꾼다.
 5. **다중 주기** (`multirate-subsampled-update`): `Subsampled(md, K)` 로 지정하고, 공유 카운터 `_n % _N == 0` 일 때만 periodic을 실행한다.
 6. **RK4 고정 스텝** (`fixed-step-integration`): 기본 dt 0.02 s, adaptive=false.
-7. **StaticArrays** (`static-small-vectors`): 소형 제어기·회전 연산에 쓴다.
+7. **StaticArrays** (`static-small-matrices`): 소형 제어기·회전 연산에 쓴다.
 8. **이득 스케줄링 표** (`table-interp-search`): 오프라인 LQR/PID 설계 결과를 HDF5에 저장하고 Interpolations로 선형 BSpline + Flat 외삽 조회를 한다.
 9. **전역→국소 무미분 최적화** (`global-then-local-optimization`): PID 튜닝은 DIRECT-L 다음 BOBYQA, 트림은 BOBYQA를 쓴다.
 

@@ -29,7 +29,7 @@ techniques:
       - 비동기 슬롯마다 포인터가 달라 그래프를 슬롯별로 따로 둠(train_cudagraph[2])
     training_use: 정책과 GPU 시뮬이 모두 고정 형상이면 롤아웃 H 스텝 전체를 그래프 1회 실행으로 줄인다
   - id: coop-lanes-obs-write
-    new: true
+    new: false
     name: 시뮬은 lane 0 이 하고 관측 쓰기는 env 당 8 lane 이 나눠 coalesced 기록
     category: memory-layout
     bottlenecks: [uncoalesced-access, memory-bandwidth]
@@ -46,7 +46,7 @@ techniques:
       - __syncwarp 앞에서 early return 금지(부분 워프 교착) — active 플래그로 처리
     training_use: thread-per-entity 시뮬에서 관측 벡터가 길면 쓰기 단계만 여러 lane 으로 펼쳐 메모리 트랜잭션을 합친다
   - id: gae-thread-per-row-vector-io
-    new: true
+    new: false
     name: GAE/V-trace 를 행(env)당 스레드 1개 역방향 루프로, 16바이트 벡터 로드·저장 + 언롤
     category: kernel-structure
     bottlenecks: [memory-bandwidth, launch-overhead]
@@ -65,7 +65,7 @@ techniques:
       - horizon 이 ADV_VEC_WIDTH 의 배수여야 함
     training_use: GAE 를 파이썬 루프·jax scan 대신 커널 1개로, 메모리는 행 주요(B,T) 배치로 둬 벡터 로드
   - id: bf16-obs-storage
-    new: true
+    new: false
     name: 관측을 bf16 으로 저장(상위 16비트 절단), AVX2 로 8개씩 변환
     category: precision
     bottlenecks: [memory-bandwidth, pcie-transfer]
@@ -82,7 +82,7 @@ techniques:
       - 반올림 없는 절단 — 정밀도 민감 관측(큰 절대좌표)은 정규화 후 저장
     training_use: 롤아웃 버퍼·H2D 전송량을 절반으로; 학습 정밀도가 fp32 면 cast 커널로 확장
   - id: pinned-host-staging
-    new: true
+    new: false
     name: CPU 환경 관측·행동·보상 버퍼를 cudaHostAlloc 고정 메모리로 두고 비동기 복사
     category: data-pipeline
     bottlenecks: [pcie-transfer, host-sync]
@@ -96,7 +96,7 @@ techniques:
     pitfalls: []
     training_use: CPU 시뮬 → GPU 정책 경로에서 env 가 고정 메모리에 바로 쓰게 해 중간 복사·페이지 고정 비용 제거
   - id: double-buffered-sampling
-    new: true
+    new: false
     name: env 를 buffers 개 묶음으로 나눠 묶음별 pthread 가 정책 forward→D2H→OpenMP env step→H2D 를 번갈아 수행
     category: async-pipelining
     bottlenecks: [host-sync, tail-latency]
@@ -126,8 +126,8 @@ techniques:
     pitfalls:
       - 층별 dW 버퍼가 겹치지 않아야 함, 옵티마이저 전에 join
     training_use: 작은 MLP 학습에서 GPU 가 비는 시간을 dW/dX 병렬로 메운다
-  - id: deterministic-tree-reduce
-    new: true
+  - id: deterministic-reduction
+    new: false
     name: atomicAdd 대신 공유메모리 블록 트리 축소 + 2단 reduce 로 비트 결정적 합
     category: verification
     bottlenecks: [numerical-drift, correctness-risk]
@@ -145,7 +145,7 @@ techniques:
     pitfalls: []
     training_use: 손실·통계 축소를 결정적으로 만들어 실행 간 비트 비교·회귀 테스트 가능
   - id: mingru-fused-scan
-    new: true
+    new: false
     name: minGRU 게이트·하이웨이·리셋을 융합한 순방향/역방향 스캔 커널(타일 공유메모리 변형 포함)
     category: kernel-fusion
     bottlenecks: [launch-overhead, memory-roundtrip]

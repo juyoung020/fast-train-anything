@@ -8,7 +8,7 @@ summary: Zhipu(Z.ai) GLM-4.5 보고서 학습·RL 인프라 문서 전용 기법
 speed_claims: []
 techniques:
   - id: batch-size-token-warmup
-    new: true
+    new: false
     name: 배치를 첫 500B 토큰 동안 16M→64M 토큰으로 증가
     category: hyperparameter-optimization
     bottlenecks: [sample-efficiency]
@@ -18,7 +18,7 @@ techniques:
     pitfalls: []
     training_use: Muon(업데이트 RMS 0.2) 사전학습과 함께.
   - id: fp8-rollout-bf16-train
-    new: true
+    new: false
     name: 학습은 BF16, 롤아웃은 매 정책 갱신 때 블록 FP8 양자화한 가중치로
     category: low-precision-training
     bottlenecks: [tail-latency, memory-bandwidth]
@@ -28,7 +28,7 @@ techniques:
     pitfalls: ["학습-추론 확률 불일치 증가 — IS 보정 필요"]
     training_use: 롤아웃 처리량 상승.
   - id: colocated-sync-vs-disaggregated-async
-    new: true
+    new: false
     name: 수학·코드 RL 은 공존 동기, agentic(SWE) RL 은 분리 비동기로 과제별 배치 모드 선택
     category: scheduling-batching
     bottlenecks: [gpu-idle, tail-latency]

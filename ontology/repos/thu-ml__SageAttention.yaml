@@ -18,7 +18,7 @@ speed_claims:
     caveats: ["QK INT8 + PV FP8 혼합"]
 techniques:
   - id: smooth-k-int8-attention
-    new: true
+    new: false
     name: K 에서 시퀀스 평균을 빼 이상치(채널 편향)를 제거한 뒤 INT8 양자화 — softmax 의 행 이동 불변성으로 결과 동일, LSE 만 보정
     category: quantization
     bottlenecks: [numerical-drift, tensor-core-underuse]
@@ -52,7 +52,7 @@ techniques:
       - 아키텍처마다 FP8 MMA 누산기 정밀도가 달라(sm120 은 정확) 분기 필요
     training_use: FP8 학습 GEMM 에서 하드웨어 누산 정밀도를 확인하고 부족하면 주기적 FP32 승격
   - id: per-warp-quant-granularity
-    new: true
+    new: false
     name: 양자화 스케일을 MMA 조각 소유 단위(워프·스레드)로 잡아 역양자화를 레지스터에서 바로
     category: quantization
     bottlenecks: [numerical-drift, instruction-throughput]

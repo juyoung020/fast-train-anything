@@ -8,7 +8,7 @@ summary: 고차원 파라미터 공간 차원 축소(능동 부분공간 AS, 커
 speed_claims: []
 techniques:
   - id: active-subspace-reduction
-    new: true
+    new: false
     name: 기울기 공분산 고유분해로 능동 부분공간을 찾아 입력 차원 축소
     category: model-reduction
     bottlenecks: [algorithmic-complexity, sample-efficiency]
@@ -21,7 +21,7 @@ techniques:
       - "기울기가 없으면 'local' 국소 선형 회귀 기울기를 써 정확도가 떨어짐"
     training_use: 보상·설계 함수 입력이 수십 차원이면 기울기 표본으로 중요한 몇 방향만 찾고 그 부분공간에서 HPO·대리모델을 돌린다.
   - id: randomized-svd-auto-switch
-    new: true
+    new: false
     name: 복잡도 추정으로 무작위 SVD 를 자동 선택
     category: linear-algebra
     bottlenecks: [algorithmic-complexity]
@@ -36,7 +36,7 @@ techniques:
       - "벡터값 출력(3차원 기울기 텐서)엔 rsvd 미구현"
     training_use: 큰 스냅숏·기울기 행렬은 크기 문턱을 넘을 때만 무작위 SVD 로 바꾼다.
   - id: frequent-directions-sketch
-    new: true
+    new: false
     name: 기울기를 스트리밍으로 받아 frequent directions 스케치(메모리 dim 열)
     category: memory-layout
     bottlenecks: [memory-capacity]
@@ -53,7 +53,7 @@ techniques:
       - "기울기마다 SVD 를 해서 연산량은 줄지 않음 — 메모리 절약용"
     training_use: 롤아웃마다 나오는 기울기·특징을 저장하지 않고 주성분 방향만 온라인으로 추적한다.
   - id: bootstrap-uncertainty-ranges
-    new: true
+    new: false
     name: 부트스트랩으로 고유값·부분공간 거리 신뢰 구간
     category: verification
     bottlenecks: [correctness-risk]

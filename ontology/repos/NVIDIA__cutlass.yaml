@@ -35,7 +35,7 @@ techniques:
       - 누산기가 스레드 레지스터의 절반 이상을 차지해 occupancy 가 낮다 → 지연은 소프트웨어 파이프라인으로 숨긴다(문서)
     training_use: 학습 GEMM 을 직접 짜거나 튜닝할 때 CTA 타일·워프 타일·MMA 형상을 이 계층으로 설명하고 고른다
   - id: warp-specialized-pingpong
-    new: true
+    new: false
     name: 워프 특화 — TMA 생산자 워프그룹 + wgmma 소비자 워프그룹 2개, 핑퐁(서로 다른 타일, 에필로그와 MMA 겹침)
     category: async-pipelining
     bottlenecks: [tensor-core-underuse, latency-bound]
@@ -57,7 +57,7 @@ techniques:
       - TMA store 가 끝나기 전에 순서 배리어를 넘기면 다음 소비자가 smem 을 덮어씀(store_tail 대기 필요)
     training_use: 큰 학습 GEMM(H100+) 은 핑퐁/협력형 커널을 프로파일러로 비교해 고르고, 커스텀 융합 커널도 로드 전담 워프 + 계산 워프 구조로 설계
   - id: warpgroup-register-reallocation
-    new: true
+    new: false
     name: setmaxnreg 로 생산자 워프 레지스터 반납(40/24)·소비자에 재할당(232/240)
     category: registers-occupancy
     bottlenecks: [register-pressure]
@@ -74,7 +74,7 @@ techniques:
       - 총합이 SM 레지스터 파일(64K)을 넘으면 실행 실패 — 워프그룹 수×128스레드×레지스터 합 계산 필요
     training_use: 로드 전담 워프는 레지스터가 거의 필요 없으니 반납해 누산 워프의 타일을 키운다
   - id: multistage-async-copy-pipeline
-    new: true
+    new: false
     name: cp.async/TMA 다단(K_PIPE_MAX) 공유메모리 파이프라인과 mbarrier 기반 생산자-소비자 동기화
     category: async-pipelining
     bottlenecks: [memory-bandwidth, latency-bound]
@@ -99,7 +99,7 @@ techniques:
       - wgmma 는 비동기라 warpgroup_wait 전에 smem 버퍼를 풀면 안 됨
     training_use: GPU 시뮬·학습 커널에서 큰 입력 스트림은 다단 비동기 복사로 계산과 겹친다
   - id: tma-multicast-cluster
-    new: true
+    new: false
     name: TMA 기술자(descriptor) 프리페치와 클러스터 멀티캐스트 로드
     category: async-pipelining
     bottlenecks: [memory-bandwidth]
@@ -132,7 +132,7 @@ techniques:
       - TMA/wgmma 는 하드웨어 스위즐 모드(32/64/128B)와 smem 레이아웃이 일치해야 함
     training_use: 공유메모리 2D 타일은 패딩 대신 XOR 스위즐로 용량 낭비 없이 충돌 제거
   - id: tensor-core-mma-fragments
-    new: true
+    new: false
     name: ldmatrix(LDSM) 로 공유메모리→레지스터 조각 적재 후 mma.sync(16x8x16)
     category: tensor-cores
     bottlenecks: [tensor-core-underuse, instruction-throughput]
@@ -148,7 +148,7 @@ techniques:
       - ldmatrix 의 스레드-원소 매핑과 mma 조각 레이아웃을 맞춰야 함(CuTe 가 자동 계산)
     training_use: Ampere/Ada(RTX 30·40) 에선 wgmma 가 없으므로 cp.async + ldmatrix + mma.sync 가 텐서코어 최상 경로
   - id: wgmma-async-warpgroup-mma
-    new: true
+    new: false
     name: Hopper wgmma — 128스레드 워프그룹이 smem 기술자로 비동기 MMA, commit/wait 로 겹치기
     category: tensor-cores
     bottlenecks: [tensor-core-underuse, register-pressure]
@@ -167,7 +167,7 @@ techniques:
       - SS(둘 다 smem)/RS(A 레지스터) 변형 선택 — RS 는 A 변환(혼합 정밀) 시 유리
     training_use: H100 학습 커널은 wgmma 를 써야 텐서코어 정격에 근접, mma.sync 는 절반 수준(추정:)
   - id: persistent-tile-scheduler
-    new: true
+    new: false
     name: SM 수만큼 지속 CTA 를 띄우고 타일 스케줄러가 출력 타일을 순회 배정(클러스터·래스터 스위즐)
     category: kernel-structure
     bottlenecks: [launch-overhead, load-imbalance, cache-miss]
@@ -186,7 +186,7 @@ techniques:
       - 지속 커널은 이전 타일의 에필로그와 다음 타일 로드를 겹칠 수 있지만, 타일 수가 SM 수의 배수가 아니면 마지막 웨이브 꼬리 발생 → Stream-K
     training_use: 많은 작은 작업(배치 GEMM, 개체별 커널)을 SM 수 만큼의 상주 블록이 큐로 처리하게 해 launch·꼬리를 줄인다
   - id: l2-tile-rasterization-swizzle
-    new: true
+    new: false
     name: CTA 순서를 2D 묶음(스위즐)으로 래스터해 L2 재사용 증가
     category: cache-blocking
     bottlenecks: [cache-miss, memory-bandwidth]
@@ -201,7 +201,7 @@ techniques:
       - 스위즐 폭은 문제 형상에 따라 튜닝 대상(log_swizzle_size)
     training_use: 대형 GEMM·어텐션에서 연속 실행되는 블록이 같은 입력 타일을 공유하도록 블록 번호→타일 매핑을 바꾼다
   - id: split-k-stream-k
-    new: true
+    new: false
     name: K 축 분할(split-K/sliced-K)과 Stream-K(타일 경계 무시하고 K 반복을 SM 에 균등 배분 후 fixup 리덕션)
     category: kernel-structure
     bottlenecks: [load-imbalance, low-occupancy, tail-latency]
@@ -219,7 +219,7 @@ techniques:
       - 부분합 작업공간(workspace) 메모리 필요, fixup 리덕션 순서가 비결정적일 수 있음
     training_use: M·N 이 작고 K 가 큰 GEMM(작은 배치 정책 업데이트, 가중치 기울기) 에서 SM 을 채운다
   - id: epilogue-fusion
-    new: true
+    new: false
     name: 에필로그 융합 — 누산기 레지스터에서 바로 스케일·바이어스·활성화·보조 출력(EVT 비지터 트리)
     category: kernel-fusion
     bottlenecks: [memory-roundtrip, memory-bandwidth]

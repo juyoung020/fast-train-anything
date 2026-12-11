@@ -8,7 +8,7 @@ summary: 벡터화 libm(SIMD 초월함수) + DFT 라이브러리(PyTorch CPU 벡
 speed_claims: []
 techniques:
   - id: ulp-accuracy-tiers
-    new: true
+    new: false
     name: 같은 함수를 xsinf_u1(1.0 ULP, double-float 연산) / xsinf(3.5 ULP) / xfastsinf_u3500 로 나눠 정확도-속도 선택을 호출자에게
     category: precision
     bottlenecks: [instruction-throughput, numerical-drift]
@@ -25,7 +25,7 @@ techniques:
       - fast 판은 범위 밖이면 xsinf 로 다시 계산(vsel) — 입력 범위를 알면 진짜 빠름
     training_use: 신경망 활성화·관측 특징은 3.5 ULP 판, 보상·물리 적분처럼 누적되는 값만 1 ULP 판
   - id: uniform-fastpath-vector-check
-    new: true
+    new: false
     name: 범위 축소를 Cody-Waite 3항으로 먼저 하고, 벡터 전체가 작은 범위인지 vtestallones 로 한 번 검사해 큰 인자 경로(Payne-Hanek rempif) 는 드물 때만 실행
     category: divergence
     bottlenecks: [branch-divergence, instruction-throughput]
@@ -42,7 +42,7 @@ techniques:
     pitfalls: [한 레인이라도 큰 값이면 벡터 전체가 느린 경로 비용을 냄(마스크로 합침)]
     training_use: 정상 입력이 대부분인 함수(각도 정규화 등) 는 '모든 레인 정상' 검사 1회로 분기 비용을 레인 수만큼 나눔
   - id: vector-math-library
-    new: true
+    new: false
     name: 다항 근사(FMA Horner) + 비트 조작 지수 재구성으로 sin/exp/log 를 벡터 폭 그대로 계산
     category: simd-intrinsics
     bottlenecks: [instruction-throughput]
@@ -58,7 +58,7 @@ techniques:
     pitfalls: []
     training_use: CPU 시뮬의 삼각·지수 함수를 스칼라 libm 대신 SLEEF 벡터판으로
   - id: isa-feature-tiered-kernels
-    new: true
+    new: false
     name: mkrename/mkdisp 로 ISA 별 심볼(_ZGV… 벡터 ABI 이름) 과 디스패처를 생성, 첫 호출 때 CPUID 로 함수 포인터 고정
     category: simd-intrinsics
     bottlenecks: [instruction-throughput]

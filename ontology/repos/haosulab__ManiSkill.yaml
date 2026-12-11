@@ -30,7 +30,7 @@ speed_claims:
       - 비교 기준(실로봇 평가) 정의 모호
 techniques:
   - id: zero-copy-sim-tensor-views
-    new: true
+    new: false
     name: PhysX GPU 버퍼(cuda_rigid_body_data 등)를 torch 텐서 뷰로 노출해 복사 없이 읽기·쓰기
     category: gpu-residency
     bottlenecks: [pcie-transfer, host-sync, memory-roundtrip]
@@ -47,7 +47,7 @@ techniques:
       - 뷰는 다음 fetch 에서 덮어써지므로 보관하려면 clone
     training_use: 관측·보상을 시뮬 메모리에서 바로 torch 연산으로, CPU 경유 없음
   - id: batched-apply-fetch-once
-    new: true
+    new: false
     name: 모든 물체·관절 상태를 스텝당 한 번 gpu_apply_* 묶음, 한 번 gpu_fetch_* 묶음으로 동기화하고 순서 위반은 assert
     category: launch-sync
     bottlenecks: [launch-overhead, host-sync, correctness-risk]
@@ -80,7 +80,7 @@ techniques:
       - numpy 기반 배치 RNG 는 GPU/CPU 시뮬 결과를 같게 하려는 것 — 대신 호스트 난수 생성 비용
     training_use: 끝난 env 만 리셋하고 나머지는 계속 진행
   - id: gpu-batched-rendering
-    new: true
+    new: false
     name: 모든 env 의 카메라를 GPU 배치 렌더(SAPIEN 래스터)로 한 번에, 포즈는 GPU 인덱스로 연결
     category: postprocessing-reduction
     bottlenecks: [gpu-idle, pcie-transfer, postprocessing-cost]
@@ -93,7 +93,7 @@ techniques:
       - 레이트레이싱 병렬 모드 없음(래스터만) — Isaac Lab 과 비교 시 품질 차이 문서화
     training_use: 픽셀 관측 RL 에서 렌더→관측 텐서를 GPU 에서 끝냄
   - id: gpu-memory-presizing
-    new: true
+    new: false
     name: PhysX GPU 메모리 설정(접촉·쌍 버퍼 용량)을 과제별 sim_config 로 미리 지정
     category: memory-layout
     bottlenecks: [memory-capacity, correctness-risk]

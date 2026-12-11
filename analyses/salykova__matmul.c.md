@@ -5,9 +5,9 @@
 
 ## 기법
 1. **register-blocked-microkernel**: 16x6 커널. 매 k마다 A 16개(ymm 2개) 적재, B 6개를 하나씩 broadcast, FMA 12개. 누산기 12 + A 2 + B 1 = ymm 15/16.
-2. **blis-panel-packing**: A는 16행 패널, B는 6열 패널로 k 순서대로 연속 재배치, 꼬리 0 패딩 → 마이크로커널은 항상 꽉 찬 16x6만 계산.
+2. **gemm-operand-packing**: A는 16행 패널, B는 6열 패널로 k 순서대로 연속 재배치, 꼬리 0 패딩 → 마이크로커널은 항상 꽉 찬 16x6만 계산.
 3. **cache-size-tile-selection**: MC=16·(40/T)·T, NC=6·(800/T)·T, KC=500. KC·16·4B ≈ 32KB(L1), MC·KC는 L2, NC·KC는 L3 대상(추정: BLIS 관례).
-4. **simd-masked-tail**: 정렬된 int8 마스크 표에서 16-mr 위치를 잘라 maskload/maskstore.
+4. **masked-tail-handling**: 정렬된 int8 마스크 표에서 16-mr 위치를 잘라 maskload/maskstore.
 5. **omp-schedule-hybrid-cores**: P/E 코어는 dynamic, AMD는 static/auto.
 
 ## 검증

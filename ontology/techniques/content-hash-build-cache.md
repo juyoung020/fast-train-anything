@@ -1,8 +1,10 @@
 # 입력 콘텐츠 해시(+타입·속성)로 빌드 키를 만들어 산출물이 완전하면 재빌드 생략 (`content-hash-build-cache`)
 
 - 분류: `data-pipeline`
-- 병목: `wallclock-eval-cost`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 병목: `developer-time`, `wallclock-eval-cost`
+- 사용 저장소: 2개
+
+다른 이름: Turbo 작업 해시(16자리 hex)별 빌드 산출물(.tar.zst+meta) 캐시를 CI에서 이식·복원 / 입력 콘텐츠 해시(+타입·속성)로 빌드 키를 만들어 산출물이 완전하면 재빌드 생략
 
 ## 사례
 
@@ -17,4 +19,10 @@ std::string buildKeyOfRow(const std::string& hash, EntryType type, const json& p
     e.hash = hash; ... return entryHandler(type).buildKey(e); }
 status.complete = target && isTargetBuildComplete(buildDirectory, *target);
 ```
+
+### [morluto/rea](../../analyses/morluto__rea.md)
+
+- 근거: [scripts/ci/portable-build-cache.mjs · readTasks / copyEntry](https://github.com/morluto/rea/blob/6c8c76ac9b8afa1808a40ac66259c5397a029602/scripts/ci/portable-build-cache.mjs)
+- 학습에 쓰는 법: 학습 전처리·커널 컴파일 산출물을 입력 해시 키로 CI·장비 간 이식해 재빌드를 피한다
+- 함정: 빌드 도중 캐시 축출로 적중 항목이 사라질 수 있어 ENOENT를 허용해야 한다(코드 주석)
 

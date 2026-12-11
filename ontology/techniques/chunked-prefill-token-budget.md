@@ -1,10 +1,23 @@
-# 스텝마다 토큰 예산을 정하고 긴 프리필을 잘라 디코드와 한 배치에 섞음 (`chunked-prefill-token-budget`)
+# 청크 프리필 요청 큐 (`chunked-prefill-token-budget`)
 
 - 분류: `scheduling-batching`
-- 병목: `load-imbalance`, `tail-latency`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 병목: `load-imbalance`, `memory-capacity`, `tail-latency`
+- 사용 저장소: 3개
+
+다른 이름: 긴 프롬프트를 청크 단위로 prefill (Pallas chunked_prefill_attention) / 스텝마다 토큰 예산을 정하고 긴 프리필을 잘라 디코드와 한 배치에 섞음 / 청크 프리필 요청 큐
 
 ## 사례
+
+### [AI-Hypercomputer/JetStream](../../analyses/AI-Hypercomputer__JetStream.md)
+
+- 근거: [experimental/jax/inference/kernel/attention/tpu/chunked_prefill_attention.py · chunked prefill kernel](https://github.com/AI-Hypercomputer/JetStream/blob/acd4f5ad50ed2fb38e0e5bd7defd81e34a62706c/experimental/jax/inference/kernel/attention/tpu/chunked_prefill_attention.py), [jetstream/engine/chunked_prefill.py · chunked_prefill](https://github.com/AI-Hypercomputer/JetStream/blob/acd4f5ad50ed2fb38e0e5bd7defd81e34a62706c/jetstream/engine/chunked_prefill.py)
+- 학습에 쓰는 법: 긴 문맥 롤아웃에서 prefill 피크 메모리를 줄임
+
+### [ModelTC/LightLLM](../../analyses/ModelTC__LightLLM.md)
+
+- 근거: [lightllm/server/router/req_queue/chunked_prefill/impl.py · ChunkedPrefillQueue](https://github.com/ModelTC/LightLLM/blob/9689562ef3489972ccc941f5aae38c241b546d07/lightllm/server/router/req_queue/chunked_prefill/impl.py)
+- 학습에 쓰는 법: 긴 프롬프트가 디코드를 막지 않게
+- 함정: DP 모드는 균형을 위해 스케줄 간격을 늘려 요청을 더 모은다(주석)
 
 ### [vllm-project/vllm](../../analyses/vllm-project__vllm.md)
 

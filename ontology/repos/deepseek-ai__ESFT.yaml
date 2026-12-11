@@ -8,7 +8,7 @@ summary: Expert-Specialized Fine-Tuning(EMNLP 2024). MoE 모델에서 과제 데
 speed_claims: []
 techniques:
   - id: expert-specialized-finetuning
-    new: true
+    new: false
     name: 과제 샘플로 전문가 선택 통계(gate/token 점수)를 모아 누적 top_p 전문가만 학습 파라미터로, 나머지는 register_buffer 로 바꿔 기울기·옵티마이저 상태 자체를 없앤다
     category: memory-saving
     bottlenecks: [optimizer-state-memory, memory-capacity]

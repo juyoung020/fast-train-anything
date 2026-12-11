@@ -18,7 +18,7 @@ speed_claims:
     caveats: [정성적·논문 인용, 저장소 내 측정 스크립트 없음]
 techniques:
   - id: fast-multipole-interaction
-    new: true
+    new: false
     name: N체 입자 상호작용을 FMM(p=4, ncrit=50, θ=0.4)으로 O(N)
     category: algo-selection
     bottlenecks: [algorithmic-complexity]
@@ -31,7 +31,7 @@ techniques:
       - FMM 구현은 별도 저장소(FLOWVPM/ExaFMM)
     training_use: 다수 개체 상호작용(군집·입자 센서)을 전수 O(N²) 대신 다중극 근사로
   - id: compute-where-active
-    new: true
+    new: false
     name: 와도가 있는 곳에만 계산 요소(라그랑주 입자) 배치
     category: problem-structure
     bottlenecks: [algorithmic-complexity, memory-capacity]
@@ -42,7 +42,7 @@ techniques:
     pitfalls: []
     training_use: 공간 전체 격자 대신 관심 현상을 따라가는 입자 표현
   - id: variable-fidelity-switch
-    new: true
+    new: false
     name: 같은 모델을 준정상(저충실도)~비정상 rVPM(고충실도)로 전환
     category: model-reduction
     bottlenecks: [wallclock-eval-cost]
@@ -55,7 +55,7 @@ techniques:
     pitfalls: []
     training_use: 학습 초반·대량 탐색은 저충실도, 검증·미세조정은 고충실도로 같은 인터페이스
   - id: decimated-output-io
-    new: true
+    new: false
     name: VTK 저장은 nsteps_save 마다, 재시작 파일은 nsteps_restart 마다
     category: postprocessing-reduction
     bottlenecks: [postprocessing-cost]
@@ -66,7 +66,7 @@ techniques:
     pitfalls: []
     training_use: 시각화·체크포인트 기록 주기를 스텝과 분리
   - id: particle-budget-cap
-    new: true
+    new: false
     name: 최대 입자 수 사전 할당 + 정적 입자 매 스텝 제거
     category: memory-layout
     bottlenecks: [memory-capacity]

@@ -8,7 +8,7 @@ summary: Julia 통합 최적화 인터페이스. 수십 개 솔버(Optim, Ipopt,
 speed_claims: []
 techniques:
   - id: ad-preparation-reuse
-    new: true
+    new: false
     name: AD 준비물(prepare_gradient/jacobian/hessian)을 한 번 만들어 모든 평가에 재사용
     category: differentiation
     bottlenecks: [python-overhead, algorithmic-complexity]
@@ -27,8 +27,8 @@ techniques:
       - "준비물은 입력 타입에 묶인다: _prep_valid(Tx0, θ)가 거짓이면(타입 바뀜) 준비 없는 느린 경로로 떨어진다"
       - 사용자가 준 f.grad가 있으면 AD fg!를 따로 만들지 않는다(주석에 이유 명시)
     training_use: 학습 루프에서 미분 함수의 테이프·작업 버퍼·색칠 결과를 루프 밖에서 한 번 준비하고 스텝마다 재사용.
-  - id: sparse-ad-coloring
-    new: true
+  - id: jacobian-coloring
+    new: false
     name: 희소성 추적(SparseConnectivityTracer) + 그래프 색칠로 야코비안·헤시안을 적은 방향 미분 수로 계산
     category: differentiation
     bottlenecks: [algorithmic-complexity, memory-capacity]
@@ -46,7 +46,7 @@ techniques:
       - Reactant 컴파일 경로와는 같이 못 쓴다(AutoSparse{AutoReactant} 거부)
     training_use: 궤적 최적화·MPC처럼 제약 야코비안이 띠/블록 희소한 문제에서 열 수만큼이 아니라 색 수만큼만 미분을 돌린다.
   - id: solver-cache-reinit
-    new: true
+    new: false
     name: init으로 만든 솔버 캐시를 reinit!(u0, p, 경계)로 재사용해 반복 풀이·웜스타트
     category: warm-start-continuation
     bottlenecks: [python-overhead, iteration-count]
@@ -64,7 +64,7 @@ techniques:
     pitfalls: []
     training_use: 파라미터 스윕·온라인 MPC에서 매번 문제·AD 준비를 새로 만들지 말고 캐시를 재초기화해 이전 해에서 시작.
   - id: type-erasure-despecialize
-    new: true
+    new: false
     name: 목적함수 타입을 Any 필드 뒤로 숨겨 솔버·AD 캐시 컴파일을 목적함수마다 다시 하지 않음
     category: jit-compilation
     bottlenecks: [recompilation]
@@ -81,7 +81,7 @@ techniques:
       - FunctionWrapper는 인자 변환으로 뷰·듀얼 타입 in-place 쓰기를 깨뜨려 쓰지 않는다
     training_use: 보상·목적함수를 자주 바꿔 실험할 때 컴파일(재JIT) 시간이 실행 시간보다 크면 타입 소거로 컴파일을 1회로 고정.
   - id: precompile-workload
-    new: true
+    new: false
     name: PrecompileTools 작업 부하로 첫 호출 지연(TTFX) 감소
     category: jit-compilation
     bottlenecks: [recompilation, developer-time]
@@ -92,7 +92,7 @@ techniques:
     pitfalls: []
     training_use: JIT 언어 학습 코드에서 대표 작업을 패키지 사전 컴파일에 넣어 매 실행 시작 지연을 줄인다.
   - id: compiled-objective-reactant
-    new: true
+    new: false
     name: 목적함수·도함수를 Reactant(XLA)로 추적 컴파일하고 서명별 thunk 캐시
     category: jit-compilation
     bottlenecks: [python-overhead, launch-overhead, pcie-transfer]
@@ -110,7 +110,7 @@ techniques:
       - 2차 도함수는 폭 1 forward-over-reverse HVP로 밀집 조립
     training_use: jax.jit과 같은 원리로 손실+기울기를 한 프로그램으로 컴파일하고 데이터는 장치에 상주.
   - id: adam-then-bfgs-polyalgorithm
-    new: true
+    new: false
     name: 결정론적 손실이면 Adam으로 거칠게 → BFGS로 마무리하는 폴리알고리즘
     category: algo-selection
     bottlenecks: [iteration-count, ill-conditioning]

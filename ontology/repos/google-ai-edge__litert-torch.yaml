@@ -8,7 +8,7 @@ summary: PyTorch(HF) 모델을 LiteRT(.tflite / LiteRT-LM)로 내보내는 변�
 speed_claims: []
 techniques:
   - id: static-kv-cache-inplace-update
-    new: true
+    new: false
     name: 최대 길이로 미리 잡은 KV 캐시를 dynamic_update_slice로 위치만 덮어써 형상 고정(재할당·concat 없음), K 시퀀스 축 위치 선택
     category: kv-cache
     bottlenecks: [memory-roundtrip, recompilation]
@@ -25,7 +25,7 @@ techniques:
       - 슬라이딩 윈도 어텐션은 별도 갱신(_update_kv_sliding_impl) — 링 버퍼 여부를 백엔드에 넘김
     training_use: 롤아웃 중 트랜스포머 정책의 KV를 고정 크기 버퍼에 위치 기반 갱신해 형상 고정·재컴파일 없음
   - id: fused-parallel-projection
-    new: true
+    new: false
     name: 같은 입력을 읽는 q/k/v·gate/up 투영을 출력 축으로 이어 붙인 넓은 Linear 하나로
     category: kernel-fusion
     bottlenecks: [launch-overhead, memory-bandwidth]
@@ -41,7 +41,7 @@ techniques:
       - 사전 양자화 층은 fuse_linear_modules 를 직접 구현해야 하고 아니면 예외 + 끄는 플래그 안내
     training_use: 정책·가치 헤드처럼 같은 특징을 읽는 여러 Linear를 하나의 GEMM으로 합친다
   - id: per-op-quant-recipe
-    new: true
+    new: false
     name: 연산자 종류별로 다른 양자화(임베딩 int4 채널, FC int8 동적, Conv 가중치 전용, FC 블록32 int4 OCTAV) 조합 레시피
     category: quantization
     bottlenecks: [memory-capacity, memory-bandwidth]

@@ -2,7 +2,7 @@
 
 - 분류: `warm-start-continuation`
 - 병목: `iteration-count`, `sample-efficiency`
-- 사용 저장소: 2개 · 씨앗 목록에 없는 새 기법
+- 사용 저장소: 2개
 
 다른 이름: 이웃 부분문제 해를 다음 풀이의 초기값으로 / 이전 탐색 데이터(DataFrame)로 캐시·SMBO 학습 데이터를 웜스타트
 

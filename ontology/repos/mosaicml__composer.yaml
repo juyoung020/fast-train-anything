@@ -30,7 +30,7 @@ techniques:
     pitfalls: []
     training_use: "LLM 초반을 짧은 시퀀스로 싸게."
   - id: loss-based-selective-backprop
-    new: true
+    new: false
     name: 선택적 역전파 — 정방향 손실 상위 keep(0.5) 비율 예제만 역전파, 학습 50~90% 구간에만
     category: training-loop
     bottlenecks: [compute-bound, sample-efficiency]
@@ -42,7 +42,7 @@ techniques:
     pitfalls: ["선택용 정방향이 추가 비용 — scale_factor 로 입력을 줄여 싸게"]
     training_use: "쉬운 샘플의 역전파를 건너뜀."
   - id: progressive-input-resizing
-    new: true
+    new: false
     name: "점진적 해상도 — 0.5배 크기로 시작, 마지막 20%는 원래 크기(4의 배수)"
     category: scheduling-batching
     bottlenecks: [compute-bound]
@@ -54,7 +54,7 @@ techniques:
     pitfalls: []
     training_use: "비전·관측 이미지 학습 초반 비용 절감."
   - id: oom-adaptive-microbatch
-    new: true
+    new: false
     name: device_train_microbatch_size='auto' — CUDA OOM 을 잡아 마이크로배치를 반으로 줄여 같은 스텝 재실행, 다른 랭크 OOM 도 동기화
     category: memory-saving
     bottlenecks: [memory-capacity, developer-time]

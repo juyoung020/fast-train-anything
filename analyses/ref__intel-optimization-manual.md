@@ -15,4 +15,4 @@
 - CPU 기능 단계별 커널(cpuid 디스패치).
 
 ## 연결된 기법
-- reciprocal-newton-raphson, simd-masked-tail, aos-soa-shuffle-transpose, amx-tile-gemm, vnni-dot-product, isa-feature-tiered-kernels → intel__optimization-manual.yaml
+- reciprocal-newton-raphson, masked-tail-handling, aos-soa-shuffle-transpose, amx-tile-gemm, vnni-dot-product, isa-feature-tiered-kernels → intel__optimization-manual.yaml

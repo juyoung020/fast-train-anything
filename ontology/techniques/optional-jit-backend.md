@@ -2,7 +2,9 @@
 
 - 분류: `jit-compilation`
 - 병목: `python-overhead`, `recompilation`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 사용 저장소: 2개
+
+다른 이름: numba 설치 시 njit(cache=True, nogil=True) 캐스트 커널, 없으면 NumPy 청크 커널 / numpy/numba/JAX 백엔드 런타임 선택, numba njit(cache=True, parallel=True) 지연 컴파일, JAX 커널은 lru_cache
 
 ## 사례
 
@@ -17,4 +19,9 @@ rmtb_kernel = njit(cache=True, parallel=True)(_rmtb_jac_numba_raw)
 @lru_cache(maxsize=128)
 def _get_rmtb_dim_eval_jax(order, ncp, deriv_order):
 ```
+
+### [hanruihua/ir-sim](../../analyses/hanruihua__ir-sim.md)
+
+- 근거: [irsim/lib/algorithm/ray_cast2d_batch.py · cast_kernel (@njit(cache=True, nogil=True)), NUMBA_AVAILABLE](https://github.com/hanruihua/ir-sim/blob/788a604c83220773866e08b8b7b65b89a93574b4/irsim/lib/algorithm/ray_cast2d_batch.py)
+- 학습에 쓰는 법: 선택 의존성으로 JIT 커널을 두되 순수 NumPy 경로를 같은 결과로 유지한다.
 

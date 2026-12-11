@@ -8,7 +8,7 @@ summary: 알리바바 경량 추론 엔진(CPU NEON/SME2·x86·OpenCL·Metal·Vu
 speed_claims: []
 techniques:
   - id: register-blocked-microkernel
-    new: true
+    new: false
     name: 12x8 FP32 GEMM 손 어셈블리(v8~v31 24개 누산, 첫 k는 fmul로 0 초기화 생략)
     category: simd-intrinsics
     bottlenecks: [register-pressure, instruction-throughput]
@@ -27,7 +27,7 @@ techniques:
       - d8~d15는 callee-saved라 프롤로그에서 stp로 저장해야 함
     training_use: CPU 정책 추론 GEMM은 레지스터 파일 전부를 누산에 쓰는 고정 블록 + 첫 반복 fmul
   - id: epilogue-fusion
-    new: true
+    new: false
     name: GEMM 에필로그에서 바이어스·ReLU6류 min/max 클램프를 레지스터 상태로 적용
     category: kernel-fusion
     bottlenecks: [memory-roundtrip, memory-bandwidth]
@@ -43,7 +43,7 @@ techniques:
     pitfalls: []
     training_use: 정책 MLP의 Linear+활성화를 한 커널로 — 중간 텐서를 메모리에 안 씀
   - id: strassen-cost-gated-recursion
-    new: true
+    new: false
     name: 메모리 읽기·쓰기 비용 모델로 이득일 때만 Strassen 한 단계 재귀
     category: algo-selection
     bottlenecks: [compute-bound, memory-bandwidth]
@@ -62,7 +62,7 @@ techniques:
       - 차원이 pack 단위 2배수가 아니면 재귀 불가, maxDepth로 깊이 제한
     training_use: 큰 행렬곱만 Strassen 이득이 있음 — 비용 모델로 크기별 분기
   - id: static-memory-arena-planning
-    new: true
+    new: false
     name: 실행 전 수명 기반으로 모든 중간 텐서 오프셋을 한 덩어리 arena에 배치(지연 할당)
     category: memory-saving
     bottlenecks: [memory-capacity, memory-roundtrip]
@@ -82,8 +82,8 @@ techniques:
     pitfalls:
       - 형상이 바뀌면(resize) 오프셋을 다시 계산해야 함 — 동적 형상에선 재계획 비용
     training_use: 학습 스텝의 임시 버퍼를 매 스텝 할당하지 말고 처음 한 번 수명 분석으로 arena 오프셋 고정
-  - id: kv-cache-int8-quant
-    new: true
+  - id: kv-cache-lowbit-quant
+    new: false
     name: KV 캐시를 int8/저비트(TQ3/TQ4)로 저장해 메모리·대역폭 절감, 모드 비트필드로 선택
     category: kv-cache
     bottlenecks: [kv-cache-memory, memory-bandwidth]
@@ -101,7 +101,7 @@ techniques:
       - 양자화 KV를 켜면 Metal 융합 flash-attention 경로를 못 씀
     training_use: 긴 롤아웃의 트랜스포머 정책 추론에서 KV를 int8로 저장
   - id: mmap-weights-low-memory
-    new: true
+    new: false
     name: 가중치·KV 캐시를 mmap으로 두어 메모리 부족 시 디스크로 넘김
     category: memory-saving
     bottlenecks: [memory-capacity]

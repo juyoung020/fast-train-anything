@@ -5,7 +5,7 @@
 ## 기법
 1. **사용자 정의 호출 안 런타임 자동 튜닝** (`runtime-autotune-in-custom-call`) — `triton_lib.py`: 설정별 커널을 `TritonAutotunedKernelCall` 하나로 묶어 첫 실행 때 선택. 별칭 버퍼는 크기와 함께 넘겨 측정 중 복원. 사용자 metaparams 와 충돌하는 설정은 내리기 시점에 제거.
 2. **XLA FFI 무복사 연결** (`zero-copy-framework-interop`) — `ffi_lowering(..., operand_output_aliases=...)`, `cost_estimate_json` 으로 스케줄러에 비용 전달.
-3~7. Pallas Mosaic GPU(참조 문서): 다중 버퍼(`multistage-async-copy-pipeline`), WGMMA 1개 비행 유지(`wgmma-async-warpgroup-mma`), 워프 특화(`warp-specialized-pingpong`), 메모리 스레드 레지스터 40(`producer-warpgroup-register-split`), 뱀 순회(`l2-tile-rasterization-swizzle`), 이중 버퍼 에필로그 TMA 저장(`double-buffered-epilogue-store`).
+3~7. Pallas Mosaic GPU(참조 문서): 다중 버퍼(`multistage-async-copy-pipeline`), WGMMA 1개 비행 유지(`wgmma-async-warpgroup-mma`), 워프 특화(`warp-specialized-pingpong`), 메모리 스레드 레지스터 40(`warpgroup-register-reallocation`), 뱀 순회(`l2-tile-rasterization-swizzle`), 이중 버퍼 에필로그 TMA 저장(`epilogue-pipelining`).
 
 ## 반면교사
 - 제자리 갱신 커널 튜닝 시 별칭 복원 없으면 결과 오염.

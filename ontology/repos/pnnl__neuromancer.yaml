@@ -8,7 +8,7 @@ summary: PyTorch 기반 학습형 최적화(파라메트릭 제약 최적화)·�
 speed_claims: []
 techniques:
   - id: list-append-then-stack-rollout
-    new: true
+    new: false
     name: 롤아웃 출력 누적을 텐서 cat(O(T^2) 복사) 대신 스텝별 리스트 append 후 마지막에 stack 한 번
     category: memory-layout
     bottlenecks: [memory-roundtrip, algorithmic-complexity]
@@ -27,7 +27,7 @@ techniques:
       - "구버전 System.cat 메서드가 남아 있음"
     training_use: 미분 가능한 롤아웃(BPTT·DPC)에서 시간축 누적을 리스트+stack 으로 바꿔 지평선 길이에 대한 2차 복사를 없앤다.
   - id: differentiable-predictive-control
-    new: true
+    new: false
     name: 제약 MPC 를 정책망 + 미분가능 모델 롤아웃 + 벌점 손실로 오프라인 학습(DPC)
     category: model-reduction
     bottlenecks: [wallclock-eval-cost, tail-latency]
@@ -42,7 +42,7 @@ techniques:
       - "제약은 벌점이라 하드 보장 없음 - 투영(GradientProjection) 또는 안전 필터 병행"
     training_use: 온라인 MPC 풀이를 학습된 정책 한 번 추론으로 대체해 실시간·대량 롤아웃 비용을 줄인다.
   - id: adaptive-penalty-update
-    new: true
+    new: false
     name: 벌점·로그/역 장벽(relaxed barrier) 손실로 제약을 미분 가능한 항으로
     category: gradient-based
     bottlenecks: [correctness-risk]
@@ -56,7 +56,7 @@ techniques:
       - "장벽은 실행 불가 영역에서 정의되지 않음 - upper_bound·shift 로 완화"
     training_use: 학습형 최적화·안전 RL 에서 제약 위반을 손실로 넣는다.
   - id: gradient-projection-correction
-    new: true
+    new: false
     name: 추론 후 제약 위반 에너지의 기울기로 몇 스텝 투영 보정
     category: convergence-control
     bottlenecks: [correctness-risk]

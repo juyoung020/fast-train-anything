@@ -28,7 +28,7 @@ techniques:
       - 오프셋 계산은 int64 로(긴 시퀀스 오버플로)
     training_use: 감쇠가 있는 선형 순환(할인 누적, 적격 흔적)을 청크 행렬곱으로 바꿔 텐서코어 사용
   - id: varlen-packed-sequences
-    new: true
+    new: false
     name: 가변 길이 시퀀스를 패딩 없이 이어 붙이고 cu_seqlens(누적 경계)로 커널이 bos/eos 를 읽음
     category: preprocessing-reduction
     bottlenecks: [memory-bandwidth, preprocessing-cost, wallclock-eval-cost]
@@ -45,7 +45,7 @@ techniques:
       - 청크 인덱스 계산에 cu_seqlens_cpu 를 넘기면 GPU→CPU 동기화를 피함(인자 제공)
     training_use: 길이가 다른 에피소드를 패딩 없이 이어 붙여 낭비 연산과 마스크 처리를 없앤다
   - id: preprocessing-result-cache
-    new: true
+    new: false
     name: "@tensor_cache 로 같은 cu_seqlens 에 대한 청크 인덱스·오프셋 전처리 결과를 재사용(레이어마다 재계산 안 함)"
     category: preprocessing-reduction
     bottlenecks: [preprocessing-cost, launch-overhead, host-sync]

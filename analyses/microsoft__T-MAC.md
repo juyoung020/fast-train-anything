@@ -10,7 +10,7 @@
 | fast-aggregation 추가 10~20 % | README.md | 정확도 손실 |
 
 ## 기법
-1. **LUT GEMM** (`lut-lowbit-gemm`) — `python/t_mac/intrins/lut_ctor.cc`, `tbl.cc`:
+1. **LUT GEMM** (`lut-based-lowbit-gemv`) — `python/t_mac/intrins/lut_ctor.cc`, `tbl.cc`:
    활성 4개 묶음의 ±조합 합 16개를 표로(대칭 `lut[g] = -lut[15-g]` 로 절반만 계산), 가중치 니블 = 인덱스, `vqtbl1q_u8` 로 16레인 동시 조회.
 2. **반값 덧셈 합산** (`halving-add-fast-aggregation`) — `vrhaddq_s8`, 기본 꺼짐.
 3. **장비별 튜닝 커널 배포** (`autotuning-codegen-per-device`) — `deploy/tuned/*/kcfg.ini`.

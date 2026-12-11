@@ -8,7 +8,7 @@ summary: Julia ODE/DAE 솔버 모음(수십 개 하위 패키지). 강성 자동
 speed_claims: []
 techniques:
   - id: auto-stiffness-switching
-    new: true
+    new: false
     name: 고유값 추정으로 강성 감지해 양해↔음해 솔버 자동 전환(연속 횟수 히스테리시스)
     category: integrator-solver
     bottlenecks: [iteration-count, algorithmic-complexity]
@@ -25,7 +25,7 @@ techniques:
       - 연속 판정 횟수로 전환해 진동(왕복 전환) 방지
     training_use: 시뮬 상태가 접촉·고강성 구간에 들어갈 때만 음해 적분으로 바꿔 평균 스텝 비용을 낮춘다
   - id: jacobian-reuse-heuristic
-    new: true
+    new: false
     name: Jacobian·W 행렬 재계산을 γdt 변화율·수렴 실패·나이로만 결정
     category: linear-algebra
     bottlenecks: [algorithmic-complexity, wallclock-eval-cost]
@@ -43,7 +43,7 @@ techniques:
       - DAE는 dF/du, dF/d(du) 분리로 cj 바뀌어도 J 재계산 없이 W만
     training_use: 음해 적분 시뮬에서 매 스텝 Jacobian 분해를 피하고 dt 변화가 클 때만 재분해
   - id: pi-step-controller
-    new: true
+    new: false
     name: PI/PID 스텝 크기 제어(직전 오차 기억, 차수로 지수 스케일)
     category: convergence-control
     bottlenecks: [iteration-count]
@@ -56,7 +56,7 @@ techniques:
       - 솔버별 beta1/beta2 기본값이 다르므로(DEFAULTBETA1S) 솔버 교체 시 같이 바꿔야
     training_use: 적응 적분 시뮬에서 거부 스텝을 줄여 롤아웃 꼬리 지연을 줄인다
   - id: simd-stage-pairing
-    new: true
+    new: false
     name: 서로 독립인 RK 단계 두 개를 SIMD 벡터 하나로 묶어 RHS 동시 평가
     category: vectorization
     bottlenecks: [algorithmic-complexity]
@@ -72,7 +72,7 @@ techniques:
       - 단계 의존성이 쌍 단위로 독립인 전용 테이블(MER5v2·MER6v2·RK6v4)이 필요
     training_use: 작은 상태 시뮬에서 RK 단계 병렬성을 SIMD 레인으로 써 개체당 지연을 줄인다
   - id: fsal-reuse
-    new: true
+    new: false
     name: FSAL(마지막 단계 f를 다음 스텝 첫 단계로 재사용)
     category: algo-selection
     bottlenecks: [wallclock-eval-cost]
@@ -85,7 +85,7 @@ techniques:
     pitfalls: []
     training_use: Tsit5/DP5 류 적분기로 스텝당 RHS 호출 1회 절약
   - id: fused-broadcast-muladd
-    new: true
+    new: false
     name: "@muladd + @.. 융합 브로드캐스트로 단계 갱신 한 루프·FMA"
     category: precision
     bottlenecks: [memory-roundtrip]

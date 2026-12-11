@@ -2,7 +2,7 @@
 
 - 분류: `memory-layout`
 - 병목: `communication`, `developer-time`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 사용 저장소: 1개
 
 ## 사례
 

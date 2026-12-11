@@ -9,7 +9,7 @@
 | (없음) | - | 결과 표(RESULTS.md)는 생성물이라 트리에 없음 |
 
 ## 기법
-### 1. 같은 점 재평가 캐시 (same-input-eval-cache)
+### 1. 같은 점 재평가 캐시 (objective-memo-cache)
 - 병목: 목적·제약·기울기 콜백이 같은 x 로 모델을 여러 번 부름
 - 위치: `src/pysolver_view/optimization/evaluation.py` `OptimizationEvaluation._evaluate_fitness`
 ```python

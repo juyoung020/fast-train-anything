@@ -1,8 +1,8 @@
 # 생성한 표를 msgpack+zlib로 디스크 캐시, 해상도 바뀌면 자동 재생성 (`versioned-table-cache`)
 
-- 분류: `data-pipeline`
-- 병목: `wallclock-eval-cost`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 분류: `preprocessing-reduction`
+- 병목: `preprocessing-cost`, `wallclock-eval-cost`
+- 사용 저장소: 1개
 
 ## 사례
 

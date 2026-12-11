@@ -8,7 +8,7 @@ summary: 조합 최적화·라우팅·퍼즐 등 22 개 JAX 환경 모음. 고�
 speed_claims: []
 techniques:
   - id: static-shape-action-mask
-    new: true
+    new: false
     name: 가변 길이 조합 문제를 최대 크기 고정 배열 + 불리언 행동 마스크로 표현(.at[].set 갱신)
     category: divergence
     bottlenecks: [recompilation, branch-divergence]

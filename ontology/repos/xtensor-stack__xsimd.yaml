@@ -8,7 +8,7 @@ summary: SSE~AVX-512·NEON·SVE·RVV·WASM 를 batch<T, Arch> 타입으로 감�
 speed_claims: []
 techniques:
   - id: portable-simd-wrapper
-    new: true
+    new: false
     name: batch<T, A> 값 타입 + requires_arch<A> 태그 디스패치로 ISA 별 커널을 오버로드 해결 시점에 선택, 공통(common) 구현으로 폴백
     category: simd-intrinsics
     bottlenecks: [developer-time]
@@ -24,7 +24,7 @@ techniques:
       - 아키텍처 상속 체인(neon64 → neon → common) 순서로 해결되므로 상위 ISA 에서 구현이 빠지면 조용히 느린 common 경로로 떨어짐
     training_use: 학습 데이터 증강·관측 전처리 C++ 확장을 타입 하나로 써서 x86 서버·Arm 노드 공용
   - id: isa-feature-tiered-kernels
-    new: true
+    new: false
     name: xsimd::dispatch<arch_list<avx2, sse2>>(functor) — ISA 별 번역 단위를 해당 플래그로 따로 컴파일하고 실행 시 CPU 가 지원하는 최상위 판을 호출
     category: simd-intrinsics
     bottlenecks: [instruction-throughput]
@@ -40,7 +40,7 @@ techniques:
     pitfalls: [각 ISA 판은 별도 cpp 에서 그 ISA 플래그로 컴파일해야 함(헤더만으로는 불가)]
     training_use: 배포 바이너리 하나로 클러스터 노드별 최고 ISA 사용
   - id: vector-length-agnostic-code
-    new: true
+    new: false
     name: SVE 는 arm_sve_vector_bits 로 고정 길이 타입을 만들어 일반 batch 처럼 저장, 연산 시 sizeless 타입으로 변환·전체 술어(svptrue_bN) 사용
     category: simd-intrinsics
     bottlenecks: [developer-time]
@@ -55,7 +55,7 @@ techniques:
       - -msve-vector-bits 로 길이를 컴파일 시 고정 → 다른 SVE 길이 장비(128 vs 256/512) 에서 그 바이너리는 틀리게 동작
     training_use: 그래비톤3(256비트 SVE)·A64FX(512) 전용 빌드를 따로 만들 때 길이 고정이 단순하지만 바이너리 공유는 불가
   - id: vector-math-library
-    new: true
+    new: false
     name: batch 에 대한 sin/cos/exp/log 등 벡터 초월함수와 Payne-Hanek 범위 축소(rem_pio2)
     category: simd-intrinsics
     bottlenecks: [instruction-throughput]

@@ -25,7 +25,7 @@ techniques:
       - "check_finite=False 로 검사 비용을 줄이지만 NaN 입력은 조용히 전파"
     training_use: 제어 루프 안에서 매 스텝 GP 를 질의하는 정책은 분해를 학습 시 1회로 고정하고 적용만 반복한다.
   - id: analytic-gradient-vectorized
-    new: true
+    new: false
     name: 불확실성 기울기를 해석식 + einsum 으로 질의점 일괄 계산
     category: vectorization
     bottlenecks: [python-overhead]
@@ -40,7 +40,7 @@ techniques:
       - "RBF 커널만 구현"
     training_use: 정책의 보조 항(불확실성 회피 등) 기울기는 자동미분 대신 해석식을 배치로 계산해 실시간 제어 주기를 맞춘다.
   - id: warm-start-hpo-from-previous-trials
-    new: true
+    new: false
     name: 이전 시도들을 CMA-ES 표본기에 넣어 HPO 재개(warm start)
     category: hyperparameter-optimization
     bottlenecks: [wallclock-eval-cost, sample-efficiency]

@@ -1,0 +1,7 @@
+{
+  "name": "training-fast-anything",
+  "owner": { "name": "juyoung020" },
+  "plugins": [
+    { "name": "training-fast-anything", "version": "0.2.0", "source": "./", "description": "Speed up training and prove it still matches." }
+  ]
+}

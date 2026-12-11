@@ -8,7 +8,7 @@ summary: MATLAB/Simulink 항공기 동역학·제어 라이브러리(고정익·
 speed_claims: []
 techniques:
   - id: precomputed-aic-linear-correction
-    new: true
+    new: false
     name: VLM 영향계수 행렬(AIC)을 초기화 때 한 번 계산하고 옆미끄럼은 ±1° 차분 보정량을 선형 가산
     category: model-reduction
     bottlenecks: [algorithmic-complexity, wallclock-eval-cost]
@@ -28,7 +28,7 @@ techniques:
       - "후류는 n_trail=1, 날개 길이 8배 고정 직선"
     training_use: 비행 RL 환경의 공력 모델에서 무거운 영향계수를 미리 계산하고 상태 의존은 저차 보정으로 더해 스텝 비용을 행렬-벡터 곱 수준으로 만든다.
   - id: precomputed-airfoil-maps
-    new: true
+    new: false
     name: 2D 익형 공력을 사전 계산 맵에서 보간(점성 결합)
     category: memory-layout
     bottlenecks: [wallclock-eval-cost]

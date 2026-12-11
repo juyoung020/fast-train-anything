@@ -1,8 +1,8 @@
 # GPU 유휴 시간을 호스트 대기·커널 간 지연·기타로 분류 (`gpu-idle-time-taxonomy`)
 
 - 분류: `diagnose`
-- 병목: `host-sync`, `launch-overhead`, `python-overhead`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 병목: `gpu-idle`, `host-sync`, `launch-overhead`, `python-overhead`
+- 사용 저장소: 1개
 
 ## 사례
 

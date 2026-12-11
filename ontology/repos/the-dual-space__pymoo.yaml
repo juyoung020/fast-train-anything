@@ -8,7 +8,7 @@ summary: NSGA-II/III, MOEA/D, GA, DE, CMA-ES, PSO 등 진화형 단일·다목�
 speed_claims: []
 techniques:
   - id: compiled-hotspot-with-python-fallback
-    new: true
+    new: false
     name: 핫 함수는 Cython(C++) 판과 순수 파이썬 판을 같은 이름표로 등록, 자동 선택
     category: codegen
     bottlenecks: [python-overhead]
@@ -27,7 +27,7 @@ techniques:
     pitfalls: ["컴파일 판이 없으면 느린 파이썬으로 조용히 떨어짐 → 경고(warnings.warn)로 알리고 끌 수 있게"]
     training_use: "학습 환경의 핫 함수(보상·충돌)를 네이티브 판과 참조 파이썬 판 둘 다 두고 같은 키로 선택, 참조 판으로 동치 검사."
   - id: cython-unchecked-indexing
-    new: true
+    new: false
     name: Cython 경계검사·음수인덱스·0나눗셈 검사 끄기 + C++ vector
     category: codegen
     bottlenecks: [python-overhead]
@@ -42,7 +42,7 @@ techniques:
     pitfalls: ["경계검사를 끄면 범위 밖 접근이 조용한 메모리 오류가 됨 — 파이썬 판과 대조 테스트 필요"]
     training_use: "네이티브 확장으로 옮길 때 검사 끄기는 참조 구현 대조 테스트와 짝지어 쓴다."
   - id: delegate-to-native-library
-    new: true
+    new: false
     name: 비지배 정렬·하이퍼볼륨을 C 라이브러리(moocore)에 위임, 한도 밖만 자체 구현
     category: algo-selection
     bottlenecks: [algorithmic-complexity, python-overhead]
@@ -60,7 +60,7 @@ techniques:
     pitfalls: ["사용자 정의 dominator 가 있으면 네이티브 경로를 못 씀"]
     training_use: "다목적 HPO·리그 평가에서 파레토 순위·HV 는 검증된 네이티브 라이브러리를 쓰고 직접 짜지 않는다."
   - id: biobjective-sorted-sweep
-    new: true
+    new: false
     name: 2목적은 사전식 정렬 후 두 번째 목적 최소값 스윕으로 전선 배정
     category: problem-structure
     bottlenecks: [algorithmic-complexity]
@@ -76,7 +76,7 @@ techniques:
     pitfalls: ["첫 목적 동률은 두 번째 목적 오름차순이어야 함(주석)", "추정: 문서는 O(N log N) 이라 하나 전선마다 전체를 다시 훑어 전선 수 K 에 대해 O(N·K)", "추정: 완전히 같은 점 둘은 >= 비교로 서로 다른 전선에 배정됨"]
     training_use: "목적이 2개뿐이면 일반 O(MN²) 정렬 대신 정렬 기반 스윕을 쓴다."
   - id: early-stop-partial-sort
-    new: true
+    new: false
     name: 필요한 개수만큼 순위가 매겨지면 정렬 중단(n_stop_if_ranked, n_fronts)
     category: divergence
     bottlenecks: [algorithmic-complexity]
@@ -90,7 +90,7 @@ techniques:
     pitfalls: []
     training_use: "생존 선택처럼 상위 k 개만 필요하면 전체 정렬 대신 부분 정렬로 멈춘다."
   - id: skip-already-evaluated
-    new: true
+    new: false
     name: 이미 평가된 개체는 다시 평가하지 않음
     category: training-loop
     bottlenecks: [wallclock-eval-cost]
@@ -104,7 +104,7 @@ techniques:
     pitfalls: ["잡음 있는 목적(RL 수익)에서는 재평가가 필요할 수 있음 — 끄는 옵션 존재"]
     training_use: "진화형 정책 탐색에서 생존한 부모를 재평가하지 않아 시뮬 호출을 아낀다(잡음 크면 재평가 정책 별도)."
   - id: vectorized-population-eval
-    new: true
+    new: false
     name: 개체군 전체를 한 번에 평가(벡터화 Problem), 원소별은 starmap/joblib/GPU 러너로
     category: vectorization
     bottlenecks: [python-overhead, wallclock-eval-cost]
@@ -122,7 +122,7 @@ techniques:
     pitfalls: ["JAX 는 float64 설정을 켜지 않으면 결과가 달라짐(gpu.md IMPORTANT)", "세대마다 CPU↔GPU 복사 — 평가가 가벼우면 PCIe 비용이 지배(추정)"]
     training_use: "진화 전략으로 정책·하이퍼파라미터를 찾을 때 개체군 전체를 배치 환경 한 번의 롤아웃으로 평가한다."
   - id: sliding-window-termination
-    new: true
+    new: false
     name: x·f·제약위반 변화량을 기간(period) 동안 관찰하는 견고한 종료
     category: convergence-control
     bottlenecks: [iteration-count]

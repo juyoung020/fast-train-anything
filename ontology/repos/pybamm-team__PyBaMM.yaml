@@ -8,7 +8,7 @@ summary: 물리 기반 배터리 모델(SPM·SPMe·DFN) 프레임워크. 기호 
 speed_claims: []
 techniques:
   - id: expression-dag-to-flat-tape
-    new: true
+    new: false
     name: 식 DAG(아레나, u32 id, 자식<부모 불변식)를 고정 크기 명령 테이프 + 단일 스크래치 버퍼 + 상수 풀로 낮춰 인터프리트
     category: codegen
     bottlenecks: [python-overhead, memory-bandwidth]
@@ -28,8 +28,8 @@ techniques:
       - 단순화가 결과 비트를 바꾸면 안 됨 → test_residual_bit_exactness 로 실제 모델에서 검사
       - zero_propagate 는 0*inf 등에서 원래 NaN 인 곳을 0 으로 만듦(모듈 문서가 명시)
     training_use: 보상·관측·동역학을 기호식으로 쓰는 환경은 파이썬 트리 순회 대신 평면 테이프(또는 CUDA 커널)로 낮춰 평가
-  - id: jacobian-graph-coloring
-    new: true
+  - id: jacobian-coloring
+    new: false
     name: 희소 패턴만으로 열 색칠, 색 수만큼 JVP 로 야코비안 압축(패턴 고정이라 모든 평가에 재사용)
     category: differentiation
     bottlenecks: [algorithmic-complexity]
@@ -45,7 +45,7 @@ techniques:
     pitfalls: []
     training_use: 암시적 적분(강성 시뮬)의 야코비안 비용을 n 에서 색 수로
   - id: const-jacobian-entry-folding
-    new: true
+    new: false
     name: (t, y, ẏ, 입력)과 무관함이 증명된 야코비안 원소는 컴파일 때 상수로 접어 매 평가에서 제외
     category: differentiation
     bottlenecks: [algorithmic-complexity]
@@ -59,7 +59,7 @@ techniques:
       - 비유한 상수 인자가 접힐 수 있음(원래 스윕은 NaN) — 문서 명시
     training_use: 선형 항이 많은 이산화 PDE 야코비안에서 상수 블록을 한 번만 계산
   - id: forward-reverse-mode-selection
-    new: true
+    new: false
     name: 좁은 행은 순방향 접선, 넓은 야코비안 행은 역방향(adjoint, SSA 테이프)으로 조립
     category: differentiation
     bottlenecks: [algorithmic-complexity]
@@ -78,7 +78,7 @@ techniques:
       - 두 모드가 같은 값을 내도록 sqrt·hypot·분수 pow 분모의 0 처리 규칙을 맞춤
     training_use: 미분 가능 시뮬에서 입력·출력 폭에 따라 JVP/VJP 를 고름
   - id: lane-batched-bitwise-eval
-    new: true
+    new: false
     name: K 레인 배치 평가·배치 접선 스윕 - 레인별 누적 순서를 스칼라와 같게 해 비트 동일 보장, 레인 폭은 테이프 모양으로 비용 모델 선택
     category: vectorization
     bottlenecks: [python-overhead, memory-bandwidth]
@@ -96,7 +96,7 @@ techniques:
       - 비용 모델 상수는 Apple M4 에서 맞춘 값(주석) — 다른 CPU에선 최적 폭이 다를 수 있음
     training_use: 여러 시점·여러 시드 방향을 한 테이프 순회로 처리하되 결과는 단일 평가와 비트 동일하게 유지
   - id: parallel-input-sets-bit-identical
-    new: true
+    new: false
     name: 입력 파라미터 집합 여러 개를 rayon 풀로 병렬 풀이, 직렬 루프와 비트 동일
     category: cpu-parallel
     bottlenecks: [wallclock-eval-cost]
@@ -112,8 +112,8 @@ techniques:
     pitfalls:
       - faer 전역 병렬 설정은 프로세스 전체 — 호스트가 끄면 그 설정을 읽는 호출이 panic(전용 테스트)
     training_use: 파라미터 무작위화 환경 배치를 코어 병렬로 풀되 직렬과 동일 결과를 테스트로 고정
-  - id: scratch-pool-reuse
-    new: true
+  - id: scratch-object-reuse
+    new: false
     name: GIL 해제 후 동시 호출마다 스크래치 버퍼를 풀에서 빌려 쓰고 반납(정상 상태 무할당)
     category: memory-layout
     bottlenecks: [memory-capacity, python-overhead]
@@ -144,7 +144,7 @@ techniques:
       - 장치마다 최적 배치 방식이 다르다는 것을 코드가 분기로 인정
     training_use: 배치 전략을 장치 종류로 고름(CPU 스레드 / GPU vmap)
   - id: output-variable-subset
-    new: true
+    new: false
     name: 필요한 출력 변수만 솔버 안에서 계산·저장, 긴 실험은 구간 처음·끝만 저장(store_first_last)
     category: data-pipeline
     bottlenecks: [memory-capacity, memory-bandwidth]

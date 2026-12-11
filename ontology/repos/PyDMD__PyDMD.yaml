@@ -8,7 +8,7 @@ summary: 동적 모드 분해(DMD) 변형 모음(표준·압축·무작위·HODM
 speed_claims: []
 techniques:
   - id: optimal-hard-threshold-rank
-    new: true
+    new: false
     name: SVHT(Gavish–Donoho)로 SVD 랭크 자동 결정
     category: convergence-control
     bottlenecks: [algorithmic-complexity]
@@ -21,7 +21,7 @@ techniques:
     pitfalls: []
     training_use: 궤적 데이터로 선형 모델(코프만/DMD)을 만들 때 랭크를 잡음 문턱으로 자동 선택.
   - id: randomized-svd-subspace-iteration
-    new: true
+    new: false
     name: 무작위 QB 분해(RQB) + 거듭제곱 반복 / 무작위 압축 DMD
     category: linear-algebra
     bottlenecks: [algorithmic-complexity, memory-capacity]
@@ -36,7 +36,7 @@ techniques:
       - "압축 DMD 는 압축된 X 로 연산자를 만들고 모드는 압축 안 된 Y 로 복원(compute_operator(compressedX, compressedY, nonCompressedY))"
     training_use: 고차원 상태(영상·유동장) 시계열은 무작위 압축 후 DMD 로 저차 동역학을 뽑아 모델 기반 RL 사전 모델로 쓴다.
   - id: tlsq-denoising
-    new: true
+    new: false
     name: 전체 최소제곱(TLSQ) 투영으로 잡음 편향 제거
     category: problem-structure
     bottlenecks: [numerical-drift]
@@ -46,7 +46,7 @@ techniques:
     pitfalls: []
     training_use: 잡음 많은 센서 궤적으로 시스템 식별할 때 X·Y 를 공통 부분공간에 투영해 고유값 편향을 줄인다.
   - id: bagging-warm-start-parallel
-    new: true
+    new: false
     name: BOP-DMD 부트스트랩 시도를 초기 해로 warm start, Dask 로 병렬
     category: warm-start-continuation
     bottlenecks: [iteration-count, wallclock-eval-cost]
@@ -60,7 +60,7 @@ techniques:
       - "parallel_bagging=True 면 실패 시도 재시도 안 함"
     training_use: 같은 문제의 여러 부트스트랩/시드 풀이는 먼저 전체 데이터 해를 구해 초기값으로 주고 독립 시도를 병렬화한다.
   - id: variable-projection-lm
-    new: true
+    new: false
     name: 변수 투영(VarPro) + Levenberg–Marquardt 로 지수 피팅
     category: gradient-based
     bottlenecks: [iteration-count, ill-conditioning]

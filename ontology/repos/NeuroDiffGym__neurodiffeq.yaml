@@ -8,7 +8,7 @@ summary: PyTorch 신경망 미분방정식 풀이 라이브러리. 초기·경�
 speed_claims: []
 techniques:
   - id: hard-constraint-reparam
-    new: true
+    new: false
     name: 초기·경계조건을 출력 재매개화(u0 + (1-e^{-(t-t0)})·N)로 정확히 만족시켜 조건 손실 제거
     category: problem-structure
     bottlenecks: [sample-efficiency, ill-conditioning]
@@ -23,7 +23,7 @@ techniques:
       - 복잡한 형상·불규칙 경계는 재매개화 설계가 어렵다(IrregularBoundaryCondition 별도)
     training_use: 정책·가치 출력에 물리 제약(작동기 한계, 종단 조건)을 구조로 박아 벌점 항·튜닝을 없앤다
   - id: jittered-collocation-sampling
-    new: true
+    new: false
     name: 매 에폭 등간격·체비쇼프 점에 정규 잡음(기본 간격/4)을 더해 재표본
     category: training-loop
     bottlenecks: [sample-efficiency]
@@ -37,7 +37,7 @@ techniques:
     pitfalls: []
     training_use: 고정 격자 과적합 없이 표본 수를 작게 유지(초기조건 풀 지터링과 같음)
   - id: hypersolver-residual-correction
-    new: true
+    new: false
     name: 큰 스텝 수치 적분기의 국소 오차를 h^(p+1)로 정규화해 작은 신경망이 학습·보정(hypersolver)
     category: model-reduction
     bottlenecks: [wallclock-eval-cost, iteration-count]

@@ -20,7 +20,7 @@ techniques:
       - KV 전송 대역폭이 모자라면 분리 이득이 사라진다 — 멀티 NIC 합산이 필요한 이유
     training_use: RL 에서 롤아웃(디코드 위주)과 채점·참조 모델 순전파(프리필 위주)를 다른 GPU 풀로 나눈다
   - id: multi-nic-slice-striping
-    new: true
+    new: false
     name: 큰 전송을 slice_size 조각으로 잘라 토폴로지 선호 HCA 여러 개에 분산, 장치별 버킷에 모아 QP 워터마크(max_wr*num_qp)마다 일괄 post
     category: multi-device
     bottlenecks: [network-bandwidth, communication, launch-overhead]
@@ -43,7 +43,7 @@ techniques:
       - slice 하나 실패 시 전체 범위를 재시도하는 단위 설계 필요
     training_use: 노드 간 가중치 배포(학습기→롤아웃 서버)·KV 이동을 NIC 여러 장에 나눠 대역폭을 합친다
   - id: thread-local-slice-pool
-    new: true
+    new: false
     name: 전송 조각 객체를 2의 거듭제곱 원형 배열 풀(head/tail 마스크)과 스레드 로컬 캐시에서 재사용 — 할당자 락·new/delete 제거
     category: thread-sync-reduction
     bottlenecks: [lock-contention, launch-overhead]
@@ -62,7 +62,7 @@ techniques:
       - 최대 용량(65536) 넘으면 일반 할당으로 폴백
     training_use: 스텝마다 작은 객체(전송 요청·관측 묶음)를 만드는 호스트 코드는 스레드 로컬 풀로 할당 락을 없앤다
   - id: control-data-plane-split
-    new: true
+    new: false
     name: 마스터는 객체 위치(복제본 기술자)만 정하고 바이트는 클라이언트끼리 등록 버퍼 간 직접 전송 — 중앙 서버가 데이터 경로에 없음
     category: data-pipeline
     bottlenecks: [network-bandwidth, serialization]

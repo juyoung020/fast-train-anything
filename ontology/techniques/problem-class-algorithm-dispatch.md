@@ -1,10 +1,10 @@
 # 문제 유형(목적 수, 이산/연속)별 알고리즘 적용표 (`problem-class-algorithm-dispatch`)
 
 - 분류: `algo-selection`
-- 병목: `algorithmic-complexity`, `developer-time`
-- 사용 저장소: 2개 · 씨앗 목록에 없는 새 기법
+- 병목: `algorithmic-complexity`, `developer-time`, `sample-efficiency`
+- 사용 저장소: 3개
 
-다른 이름: 기본 알고리즘 자동 선택(solve(prob) without alg) 과 강성 여부별 솔버 / 문제 유형(목적 수, 이산/연속)별 알고리즘 적용표
+다른 이름: NGOpt 경쟁력 지도 — 잡음·이산 여부·예산/워커 비·차원으로 최적화기 자동 선택 / 기본 알고리즘 자동 선택(solve(prob) without alg) 과 강성 여부별 솔버 / 문제 유형(목적 수, 이산/연속)별 알고리즘 적용표
 
 ## 사례
 
@@ -17,6 +17,21 @@
 ```
 SUITE["ode"]["tsit5"] = @benchmarkable solve($ode_prob, Tsit5())
 SUITE["ode"]["default_alg"] = @benchmarkable solve($ode_prob)
+```
+
+### [facebookresearch/nevergrad](../../analyses/facebookresearch__nevergrad.md)
+
+- 근거: [nevergrad/optimization/optimizerlib.py · NGOptBase._select_optimizer_cls](https://github.com/facebookresearch/nevergrad/blob/25945f4b5b2bf9e5e9c966104eb06673a59d4798/nevergrad/optimization/optimizerlib.py)
+- 학습에 쓰는 법: 정책 탐색·보상 가중치처럼 기울기 없는 파라미터 탐색에서 문제 성질만 선언하고 알고리즘 선택을 맡긴다.
+- 함정: 워커 수가 예산의 1/5 를 넘으면 순차형(CMA) 대신 일회성(MetaRecentering 준무작위)·TBPSA — 병렬도가 알고리즘 선택을 바꾼다
+- 함정: NGOpt 버전(NGOpt39 → NGOpt)마다 규칙이 다름 — 재현하려면 클래스 고정
+
+```
+if self.has_noise and self.has_discrete_not_softmax: cls = DoubleFastGADiscreteOnePlusOne if self.dimension < 60 else CMA
+elif self.has_real_noise and self.fully_continuous: cls = TBPSA
+... if self.num_workers > self.budget / 5: cls = MetaRecentering or NaiveTBPSA
+... if self.num_workers == 1 and self.budget > 6000 and self.dimension > 7: cls = ChainCMAPowell
+... cls = DE if self.dimension > 2000 else MetaCMA if self.dimension > 1 else OnePlusOne
 ```
 
 ### [jump-dev/MultiObjectiveAlgorithms.jl](../../analyses/jump-dev__MultiObjectiveAlgorithms.jl.md)

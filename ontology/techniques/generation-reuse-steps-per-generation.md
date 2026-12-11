@@ -1,8 +1,8 @@
 # 생성 배치를 steps_per_generation×num_iterations 번 재사용(생성 빈도 낮추기) (`generation-reuse-steps-per-generation`)
 
 - 분류: `training-loop`
-- 병목: `sample-efficiency`, `wallclock-eval-cost`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 병목: `gpu-idle`, `sample-efficiency`, `wallclock-eval-cost`
+- 사용 저장소: 1개
 
 ## 사례
 

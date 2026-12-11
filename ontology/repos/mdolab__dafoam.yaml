@@ -18,7 +18,7 @@ speed_claims:
     caveats: ["정성 주장, 수치는 논문 참조"]
 techniques:
   - id: jacobian-free-adjoint-vjp
-    new: true
+    new: false
     name: 역방향 AD 테이프로 [dR/dW]^T·v 를 행렬 없이 계산(MatShell)
     category: differentiation
     bottlenecks: [memory-capacity, algorithmic-complexity]
@@ -33,7 +33,7 @@ techniques:
       - "행렬-벡터 곱마다 테이프를 다시 초기화해야 함(globalADTape4dRdWTInitialized = 0)"
     training_use: 미분 가능 PDE 환경에서 수반 선형계를 풀 때 야코비안 전치를 저장하지 말고 VJP 를 Krylov 연산자로 넘긴다.
   - id: approximate-jacobian-preconditioner
-    new: true
+    new: false
     name: 근사(저차) 야코비안 dRdWTPC 로 ASM+ILU(k) 전처리, GMRES
     category: linear-algebra
     bottlenecks: [iteration-count, ill-conditioning, memory-capacity]
@@ -51,7 +51,7 @@ techniques:
       - "행렬 재정렬(nd, rcm)로 메모리 절감"
     training_use: 정확한 연산자는 matrix-free 로, 전처리기는 싼 근사 행렬로 만들어 분리한다.
   - id: jacobian-coloring
-    new: true
+    new: false
     name: 거리-2 그래프 색칠로 희소 야코비안을 색 수만큼의 섭동으로 계산
     category: problem-structure
     bottlenecks: [algorithmic-complexity]
@@ -61,8 +61,8 @@ techniques:
     pitfalls:
       - "색이 10000 개를 넘으면 오류로 간주(코드 주석)"
     training_use: 희소 야코비안이 필요한 시스템 식별·MPC 선형화는 색칠로 열 묶음을 한 번에 섭동/JVP 한다.
-  - id: discrete-adjoint-gradient
-    new: true
+  - id: adjoint-gradient
+    new: false
     name: 설계 변수 수와 무관한 비용의 이산 수반 기울기
     category: gradient-based
     bottlenecks: [algorithmic-complexity, wallclock-eval-cost]

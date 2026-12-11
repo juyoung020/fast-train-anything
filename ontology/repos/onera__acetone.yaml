@@ -21,7 +21,7 @@ techniques:
     pitfalls: []
     training_use: 학습한 소형 정책 MLP를 배포·고속 추론용으로 차원 상수 박힌 C 코드로 생성하면 동적 할당·분기 없는 예측 가능한 추론이 된다
   - id: conv-algorithm-variants
-    new: true
+    new: false
     name: 같은 층에 여러 구현(6중 루프, im2col+GEMM nn/nt/tn/tt, 채널 블록 직접, 간접 GEMM, Winograd F(2,2,3,3))을 두고 versions로 선택
     category: algo-selection
     bottlenecks: [compute-bound, cache-miss]
@@ -38,8 +38,8 @@ techniques:
     pitfalls:
       - 블록 크기 최적값은 캐시 크기에 따라 다르므로 대상 HW에서 다시 재야 한다(문서 명시)
     training_use: 추론 커널 후보 여럿을 같은 인터페이스로 두고 대상 HW에서 골라 쓰는 구조를 정책 추론 배포에 적용
-  - id: kernel-fusion-pattern-rewrite
-    new: true
+  - id: pattern-match-subgraph-fusion
+    new: false
     name: 그래프 패턴 매칭으로 Conv+BatchNorm 가중치 접기, 활성화·MatMul+Add·Sigmoid*Mul 융합
     category: kernel-fusion
     bottlenecks: [memory-roundtrip]
@@ -57,7 +57,7 @@ techniques:
       - BN 접기는 부동소수 연산 순서를 바꿔 원본과 비트 일치가 깨질 수 있음(그래서 optimization 플래그로 선택)
     training_use: 정규화 층을 가중치에 접어 넣고 활성화를 앞 층에 합쳐 추론 시 중간 텐서 왕복을 줄인다
   - id: liveness-buffer-reuse
-    new: true
+    new: false
     name: 위상 정렬 실행 순서에서 텐서 생존 구간으로 버퍼 인덱스를 재사용(최소 버퍼 수)
     category: memory-saving
     bottlenecks: [memory-capacity]

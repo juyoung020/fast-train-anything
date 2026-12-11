@@ -18,7 +18,7 @@ speed_claims:
     caveats: ["정량 수치 없음"]
 techniques:
   - id: fused-swiglu-per-token-quant
-    new: true
+    new: false
     name: MoE 전문가 SwiGLU 를 계산하면서 바로 per-token(1x32) FP8 양자화·topk 가중치 곱·클램프 계수까지 한 커널에서(역전파도 융합)
     category: kernel-fusion
     bottlenecks: [memory-roundtrip, memory-bandwidth]
@@ -32,7 +32,7 @@ techniques:
     pitfalls: []
     training_use: "FP8 MoE 학습에서 활성 → BF16 저장 → 양자화 왕복을 없앤다."
   - id: value-hash-stochastic-rounding
-    new: true
+    new: false
     name: 확률적 반올림 난수를 상태 RNG 대신 값 4개의 비트+위치를 곱·xorshift 해시해 생성 — 결정적이고 상태 없음
     category: low-precision-training
     bottlenecks: [numerical-drift, memory-bandwidth]
@@ -48,7 +48,7 @@ techniques:
     pitfalls: ["같은 값·같은 위치면 같은 난수 — 재현성은 얻고 상관은 생길 수 있음."]
     training_use: "저정밀 가중치·옵티마이저 갱신에 확률적 반올림을 RNG 상태 메모리 없이."
   - id: lossless-fp4-to-fp8-requant
-    new: true
+    new: false
     name: (1x32) FP4 E2M1 블록을 (32x32) FP8 E4M3 블록으로 정보 손실 없이 재양자화(역전파의 전치 레이아웃용)
     category: quantization
     bottlenecks: [memory-roundtrip]
@@ -60,7 +60,7 @@ techniques:
     pitfalls: ["in (1,32)/out (32,32) 만, num_tokens % 32 == 0."]
     training_use: "FP4 순전파 텐서를 역전파 GEMM 용 FP8 로 BF16 복원 없이 바꾼다."
   - id: register-resident-sinkhorn
-    new: true
+    new: false
     name: mHC 혼합 행렬 Sinkhorn 정규화를 토큰 블록의 fragment(레지스터)에 올려 행/열 합 반복을 전부 레지스터에서
     category: kernel-fusion
     bottlenecks: [memory-roundtrip, launch-overhead]

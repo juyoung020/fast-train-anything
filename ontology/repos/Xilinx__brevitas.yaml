@@ -8,7 +8,7 @@ summary: AMD/Xilinx 의 PyTorch 양자화 연구 라이브러리. 임의 비트�
 speed_claims: []
 techniques:
   - id: learned-rounding-hard-sigmoid
-    new: true
+    new: false
     name: 반올림 방향(floor+p)을 학습 가능한 p=clamp(sigmoid(v)(ζ-γ)+γ,0,1) 로 두고 평가 때 p>0.5 로 굳힘(AdaRound)
     category: quantization
     bottlenecks: [correctness-risk]
@@ -29,7 +29,7 @@ techniques:
       - "정규화 항으로 p 를 0/1 쪽으로 밀어야 평가 때 굳힘 오차가 작음"
     training_use: 학습 끝난 정책망을 저비트로 내릴 때 층별 출력 재구성 손실로 반올림 방향만 짧게 학습
   - id: runtime-stats-to-parameter-scale
-    new: true
+    new: false
     name: QAT 첫 N 스텝은 활성값 통계를 모멘텀 이동평균 버퍼에 모으고 N 스텝 뒤 학습 가능한 스케일 파라미터로 제자리 초기화
     category: quantization
     bottlenecks: [correctness-risk, numerical-drift]

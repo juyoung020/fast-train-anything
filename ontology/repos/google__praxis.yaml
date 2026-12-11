@@ -11,7 +11,7 @@ summary: Pax 레이어 라이브러리. LayerwiseShardablePipelined(시프트 �
 speed_claims: []
 techniques:
 - id: shift-buffer-spmd-pipeline
-  new: true
+  new: false
   name: 파이프라인 단계 차원을 메시 축에 샤딩한 상태 버퍼를 매 반복 오른쪽 1칸 시프트(jnp.pad)+where 로 입력 주입 → 하나의 SPMD 루프로 PP, 반복수 = M+S-1
   category: parallelism-model
   bottlenecks:
@@ -29,7 +29,7 @@ techniques:
   - stream_io 로 입력도 단계에 샤딩해 메모리 절약
   training_use: JAX 에서 PP 를 별도 런타임 없이 scan 한 개로
 - id: int8-matmul-training-aqt
-  new: true
+  new: false
   name: '양자화 einsum: 피연산자 int8 로 lax.dot_general(preferred_element_type=int32), 서로 다른 int dtype 은 최소 공통형으로 맞춤(자동 int32 승격 방지), 그래디언트도 int8 옵션'
   category: low-precision-training
   bottlenecks:

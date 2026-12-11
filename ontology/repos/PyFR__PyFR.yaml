@@ -47,7 +47,7 @@ techniques:
       - 새 후보는 기존 최고보다 ifac배 이상 빨라야 교체(측정 잡음 방지)
     training_use: 정책 MLP 첫 층·관측 정규화처럼 고정 행렬은 값 박은 커널 후보를 실측해 고른다
   - id: autotune-runtime-feedback
-    new: true
+    new: false
     name: 자동 튜닝 후보 생성기에 직전 후보의 실측 시간·레지스터·스필을 되먹임
     category: codegen
     bottlenecks: [register-pressure, low-occupancy]
@@ -102,7 +102,7 @@ techniques:
       - MPI 요청은 그래프 안 이벤트 기록 노드로 의존성을 표현
     training_use: 학습 스텝의 커널 수십 개를 한 번 녹화하고 dt·시드만 노드 파라미터로 바꿔 재생
   - id: compensated-state-accumulation
-    new: true
+    new: false
     name: 시간 적분 상태 갱신을 TwoSum 보상 합(하이·로 레지스터)으로
     category: precision
     bottlenecks: [numerical-drift]
@@ -124,7 +124,7 @@ techniques:
       - 보상 항 레지스터만큼 메모리·대역폭 증가
     training_use: FP32 GPU 시뮬에서 긴 에피소드 동안 위치·시간 누적 오차를 보상 합으로 줄여 FP64 없이 버틴다
   - id: pi-step-controller-learned-dtmax
-    new: true
+    new: false
     name: PI 오차 제어 + 거부 이력으로 안정 dt 상한을 학습(탐침·후퇴)
     category: convergence-control
     bottlenecks: [iteration-count, wallclock-eval-cost]
@@ -144,7 +144,7 @@ techniques:
       - 오차 추정 시 run_kernels(wait=True)와 MPI Allreduce로 호스트 동기화가 매 스텝 발생
     training_use: 적응 스텝 시뮬에서 반복 거부를 줄이려 안정 한계를 온라인으로 추정한다
   - id: locality-renumbering
-    new: true
+    new: false
     name: 요소를 Morton 순서 등으로 재번호해 메모리 지역성 확보, 기존보다 margin 이상 좋을 때만 채택
     category: memory-layout
     bottlenecks: [uncoalesced-access, memory-bandwidth]
@@ -170,7 +170,7 @@ techniques:
     pitfalls: []
     training_use: 관측 차원·에이전트 수를 상수로 넣어 루프를 풀고 레지스터에 상주
   - id: polyfit-approx-function
-    new: true
+    new: false
     name: 비싼 함수를 구간 다항식 근사로 코드 생성
     category: precision
     bottlenecks: [fp64-throughput]

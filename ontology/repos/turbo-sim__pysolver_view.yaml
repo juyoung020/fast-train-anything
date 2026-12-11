@@ -7,8 +7,8 @@ relevance: partial
 summary: 비선형 방정식·제약 최적화 래퍼(SciPy·Pounce·pygmo)에 수렴 기록·KKT 진단을 붙인 파이썬 패키지. 같은 점 재평가 캐시, 야코비안 열 평형화, 엄격한 타이밍 실험 설계가 볼거리.
 speed_claims: []
 techniques:
-  - id: same-input-eval-cache
-    new: true
+  - id: objective-memo-cache
+    new: false
     name: 같은 점 재평가를 정확 키 캐시로 제거
     category: problem-structure
     bottlenecks: [wallclock-eval-cost]
@@ -25,7 +25,7 @@ techniques:
       - "목적과 제약을 한 fitness 벡터로 같이 계산해야 효과가 있다"
     training_use: 비싼 시뮬레이션을 목적·제약·기울기 콜백이 따로 부르는 최적화(보상 설계·파라미터 추정)에서 같은 x 호출을 한 번으로 줄인다.
   - id: jacobian-column-equilibration
-    new: true
+    new: false
     name: 야코비안 열 노름으로 수치 좌표 평형화(단조 감소 계수)
     category: convergence-control
     bottlenecks: [ill-conditioning, iteration-count]
@@ -43,7 +43,7 @@ techniques:
       - "기준은 첫 야코비안의 열 노름 중앙값, 이후 최대값만 갱신해 계수가 다시 커지지 않음(진동 방지)"
     training_use: 물리 단위가 크게 다른 변수(온도 K·압력 Pa)를 같이 푸는 내부 뉴턴/LM 풀이(트림, 암시적 적분)의 반복 수를 줄인다.
   - id: interleaved-ab-measurement
-    new: true
+    new: false
     name: 무작위·교차 라운드, BLAS 1스레드, 깨끗한/계측 실행 분리 타이밍
     category: measurement
     bottlenecks: [measurement-error]
@@ -76,7 +76,7 @@ techniques:
       - "솔버 오버헤드에는 선형대수 외 파이썬 관리·이력 저장이 섞임. 이력 전체/요약 비교 실험을 따로 둔다"
     training_use: 모델 평가 비용과 알고리즘 오버헤드 중 어디를 줄여야 하는지 먼저 가른다.
   - id: eval-budget-domain-error
-    new: true
+    new: false
     name: 평가 예산·정의역 오류를 명시적 예외로 처리
     category: convergence-control
     bottlenecks: [correctness-risk, wallclock-eval-cost]

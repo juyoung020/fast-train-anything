@@ -8,7 +8,7 @@ summary: 코딩 에이전트용 리버스 엔지니어링 MCP 도구 모음(Type
 speed_claims: []
 techniques:
   - id: content-hash-build-cache
-    new: true
+    new: false
     name: Turbo 작업 해시(16자리 hex)별 빌드 산출물(.tar.zst+meta) 캐시를 CI에서 이식·복원
     category: data-pipeline
     bottlenecks: [wallclock-eval-cost, developer-time]

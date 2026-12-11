@@ -18,7 +18,7 @@ speed_claims:
     caveats: ["README: 긴 시퀀스·큰 블록에서는 수동 구현보다 느려짐(행당 스레드 matmul이 느림)"]
 techniques:
   - id: online-softmax-flash-tiling
-    new: true
+    new: false
     name: FA1 순서(바깥 K/V 타일, 안쪽 Q 타일) + m·l 온라인 재스케일
     category: attention-kernels
     bottlenecks: [memory-roundtrip, memory-capacity]

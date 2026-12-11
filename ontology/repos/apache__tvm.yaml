@@ -8,7 +8,7 @@ summary: 딥러닝 컴파일러. Relax(그래프 IR)에서 연산 융합·정적
 speed_claims: []
 techniques:
   - id: multi-level-tiling-sketch
-    new: true
+    new: false
     name: 공간축 S·축소축 R 을 "SSSRRSRS" 식 다단으로 쪼개 블록·vthread·스레드·레지스터에 대응, 지정 단계에 공유메모리 cache_read 를 넣어 협력 적재
     category: cache-blocking
     bottlenecks: [memory-bandwidth, cache-miss, register-pressure]
@@ -27,7 +27,7 @@ techniques:
       - max_innermost_factor 로 가장 안쪽 분할 크기를 제한(레지스터 폭증 방지), vector_load_lens 는 유효한 것만 남김
     training_use: 직접 짠 GEMM/합성곱 커널의 루프 구조(블록→스레드→레지스터 타일, K 루프 안 공유메모리 적재) 설계 틀로 쓴다
   - id: learned-cost-model-evolutionary-tuning
-    new: true
+    new: false
     name: 스케줄 후보를 진화 탐색(돌연변이)으로 만들고 XGBoost 비용 모델로 순위를 매겨 상위+ε-탐욕 무작위만 실측, 측정값으로 모델 재학습
     category: autotuning
     bottlenecks: [wallclock-eval-cost, developer-time]
@@ -60,7 +60,7 @@ techniques:
     pitfalls: []
     training_use: 커널 튜닝 결과를 장비·모양 키로 저장해 학습 재시작 때 다시 튜닝하지 않는다
   - id: smem-row-padding
-    new: true
+    new: false
     name: 공유메모리 타일 행 끝에 벡터 길이만큼 패딩(storage_align factor=8, offset=vec_len)해 뱅크 충돌 회피
     category: memory-layout
     bottlenecks: [memory-bandwidth, uncoalesced-access]
@@ -98,7 +98,7 @@ techniques:
       - pad_einsum 으로 M/N/K 를 커널 타일 배수로 패딩 — 경계 분기 제거 대신 계산 낭비
     training_use: 텐서코어를 못 쓰는 fp32 소형 GEMM(정책망) 직접 작성 시 스레드당 4×4 레지스터 타일이 기본 출발점
   - id: rule-based-schedule-fallback
-    new: true
+    new: false
     name: 튜닝 없이 연산 유형(matmul·gemv·reduction·elementwise)별 손으로 고른 스케줄 규칙을 적용, 튜닝은 선택
     category: codegen
     bottlenecks: [wallclock-eval-cost, developer-time]

@@ -8,7 +8,7 @@ summary: INL 의 대형 다중물리 FEM 프레임워크. 최근 Kokkos GPU 백�
 speed_claims: []
 techniques:
   - id: host-type-erasure-device-static-dispatch
-    new: true
+    new: false
     name: 디스패처 기반 클래스는 호스트 가상 함수로 타입 소거하고, 장치 커널 안에서는 구체 타입으로 정적 호출해 GPU 가상 호출 제거
     category: kernel-structure
     bottlenecks: [branch-divergence, instruction-throughput]
@@ -22,7 +22,7 @@ techniques:
     pitfalls: ["추정: 새 객체 타입마다 템플릿 인스턴스가 늘어 컴파일 시간 증가"]
     training_use: 여러 종류의 보상·관측 모듈을 GPU 에서 돌릴 때 장치 가상 함수 대신 호스트에서 타입을 골라 정적 커널로 발사한다.
   - id: flattened-multidim-thread-index
-    new: true
+    new: false
     name: 1차원 스레드 id 를 차원별 stride 로 나눠 다차원 인덱스로 복원(요소×qp×성분 등)
     category: kernel-structure
     bottlenecks: [low-occupancy]
@@ -35,7 +35,7 @@ techniques:
     pitfalls: []
     training_use: env×에이전트×센서 같은 다중 축 작업을 한 번의 평탄 발사로 채워 GPU 점유율을 높인다.
   - id: atomic-scatter-residual-assembly
-    new: true
+    new: false
     name: 요소별 국소 잔차·야코비안을 전역 벡터·행렬에 Kokkos::atomic_add 로 누적
     category: thread-sync-reduction
     bottlenecks: [memory-bandwidth]
@@ -47,7 +47,7 @@ techniques:
     pitfalls: ["같은 dof 에 몰리면 원자 연산 경합 — 그래프 색칠 대신 원자 연산을 택한 단순형"]
     training_use: 그리드·접촉 누적 같은 scatter 를 처음 포팅할 때의 기본형, 경합이 크면 색칠·축소로 교체.
   - id: secant-steffensen-fixed-point-acceleration
-    new: true
+    new: false
     name: MultiApp 피카르 고정점 반복을 이전 두 반복값으로 Secant/Steffensen 가속 후 이완
     category: convergence-control
     bottlenecks: [iteration-count]
@@ -61,7 +61,7 @@ techniques:
     pitfalls: ["Steffensen 은 짝수·홀수 반복을 번갈아 써야 함 — 반복 수 의미가 바뀜"]
     training_use: 결합된 두 시뮬(예 공력-구조) 사이 고정점 반복 수를 줄인다. anderson-acceleration 의 가벼운 대안.
   - id: live-scoped-perf-graph
-    new: true
+    new: false
     name: 범위 타이머 그래프 + 오래 걸리는 구간(5 s 넘음)을 실행 중 바로 출력
     category: measurement
     bottlenecks: [developer-time]

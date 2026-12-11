@@ -8,7 +8,7 @@ summary: Microsoft AirSim 후속 고충실도 자율체 시뮬(Unreal/Unity + C+
 speed_claims: []
 techniques:
   - id: steppable-clock-lockstep
-    new: true
+    new: false
     name: 실시간 클록과 외부 스텝 클록(ContinueForNBaseSteps·ContinueUntilSimTime)을 분리해 학습 측이 시간을 소유
     category: training-loop
     bottlenecks: [wallclock-eval-cost, host-sync]
@@ -23,7 +23,7 @@ techniques:
       - 렌더 엔진 프레임과 물리 스텝이 결합돼 있으면 실시간보다 빨리 돌려도 렌더가 상한
     training_use: RL 학습은 steppable 클록으로 결정적 lockstep, 데모만 실시간
   - id: hybrid-sleep-spin-timer
-    new: true
+    new: false
     name: 주기 실행기에서 큰 대기는 sleep, 마지막 1 ms는 yield 스핀으로 정밀 주기 유지
     category: launch-sync
     bottlenecks: [tail-latency]
@@ -41,7 +41,7 @@ techniques:
       - sleep_time_ave_는 원자적이지 않음(디버그용이라 의도)
     training_use: HIL·실시간 제어 루프 페이싱. 학습 수집에는 실시간 페이싱 자체를 끄는 게 우선
   - id: swappable-physics-fidelity
-    new: true
+    new: false
     name: 같은 장면에서 물리 백엔드(fast_physics·JSBSim·MATLAB·nonphysics·Unreal)를 설정으로 교체
     category: model-reduction
     bottlenecks: [wallclock-eval-cost]

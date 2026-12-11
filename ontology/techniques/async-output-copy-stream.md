@@ -1,10 +1,17 @@
 # 출력 GPU→CPU 복사를 별도 스트림·고정 메모리 non_blocking 으로, 이벤트로 준비 확인 (`async-output-copy-stream`)
 
 - 분류: `launch-sync`
-- 병목: `host-sync`, `pcie-transfer`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 병목: `gpu-idle`, `host-sync`, `pcie-transfer`, `postprocessing-cost`
+- 사용 저장소: 2개
+
+다른 이름: 샘플 토큰을 copy_to_host_async 로 먼저 띄우고 다음 step 진행, 디토큰화는 별도 스레드가 한 스텝 늦게 / 출력 GPU→CPU 복사를 별도 스트림·고정 메모리 non_blocking 으로, 이벤트로 준비 확인
 
 ## 사례
+
+### [AI-Hypercomputer/JetStream](../../analyses/AI-Hypercomputer__JetStream.md)
+
+- 근거: [jetstream/core/orchestrator.py · _generate_thread: sampled_tokens.copy_to_host_async()](https://github.com/AI-Hypercomputer/JetStream/blob/acd4f5ad50ed2fb38e0e5bd7defd81e34a62706c/jetstream/core/orchestrator.py)
+- 학습에 쓰는 법: 보상/로그용 장치 값을 비동기로 호스트에 내리고 소비는 다음 반복에서
 
 ### [vllm-project/vllm](../../analyses/vllm-project__vllm.md)
 

@@ -8,7 +8,7 @@ summary: NASA 항공기 개념설계·임무 최적화 도구(OpenMDAO + dymos).
 speed_claims: []
 techniques:
   - id: num-nodes-diagonal-partials
-    new: true
+    new: false
     name: ODE 컴포넌트를 num_nodes 축으로 벡터화하고 부분미분을 rows=cols=arange(nn) 대각 희소로 선언
     category: problem-structure
     bottlenecks: [algorithmic-complexity, python-overhead]
@@ -24,8 +24,8 @@ techniques:
     pitfalls:
       - 대각 선언을 빼먹으면 OpenMDAO 가 밀집 야코비안을 할당(노드 수 제곱)
     training_use: 궤적 최적화로 교사 궤적을 만들 때 노드 독립 연산은 대각 희소 미분으로 선언
-  - id: total-jacobian-coloring
-    new: true
+  - id: jacobian-coloring
+    new: false
     name: 드라이버 수준 전체 야코비안 희소 색칠(declare_coloring)을 기본 켬
     category: differentiation
     bottlenecks: [algorithmic-complexity]
@@ -56,7 +56,7 @@ techniques:
       - slinear 는 미분이 불연속 — 기울기 기반 최적화 수렴에 영향(추정)
     training_use: 추진·공력 테이블을 정규화·패킹해 격자 보간으로(RL 시뮬 테이블 보간과 동일)
   - id: shifted-warm-start-mpc
-    new: true
+    new: false
     name: 이전 해(restart_filename 케이스 파일)를 최적화 초기값으로 재사용
     category: warm-start-continuation
     bottlenecks: [iteration-count]

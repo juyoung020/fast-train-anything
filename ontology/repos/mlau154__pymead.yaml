@@ -7,8 +7,8 @@ relevance: partial
 summary: 베지어 기반 다요소 익형 매개변수화 GUI + 공력 형상 최적화(pymoo 유전 알고리즘, 평가는 외부 XFOIL/MSES 프로세스). 속도 관점에서는 비싼 CFD 전에 기하 제약으로 걸러내기, 자손을 넉넉히 만들어 imap_unordered 로 평가하다 수렴한 개체가 인구 수에 도달하면 풀을 끊는 방식, 세대별 알고리즘 상태 저장 후 재개가 있다.
 speed_claims: []
 techniques:
-  - id: cheap-feasibility-prefilter
-    new: true
+  - id: cheap-feasibility-precheck
+    new: false
     name: 외부 공력 해석(XFOIL/MSES) 전에 자기교차·최소 곡률반경·최대 두께·특정 지점 두께·최소 면적·포함 점 검사로 무효 형상을 걸러 비싼 평가 생략
     category: preprocessing-reduction
     bottlenecks: [wallclock-eval-cost]
@@ -27,7 +27,7 @@ techniques:
       - 무효 개체는 fitness None 으로 남아 인구 수를 채우려면 자손을 더 많이 생성해야 함
     training_use: 비싼 시뮬 평가(롤아웃·CFD) 전에 싼 유효성 검사(제약·NaN·충돌 즉시 판정)로 후보를 걸러 평가 예산 절약
   - id: overprovision-stop-at-quota
-    new: true
+    new: false
     name: 필요한 인구 수보다 많은 자손(n_offsprings)을 만들어 Pool.imap_unordered 로 완료 순서대로 받고, 수렴한 개체가 population_size 에 도달하면 즉시 풀과 남은 XFOIL/MSES 자식 프로세스를 종료
     category: scheduling-batching
     bottlenecks: [straggler, tail-latency]
@@ -48,7 +48,7 @@ techniques:
       - 자손이 모자라면 인구 수 미달 경고만 띄움
     training_use: 평가 작업을 넉넉히 띄우고 필요한 개수 완료 시 나머지(느린 꼬리·발산 시뮬)를 끊어 스트래글러 대기 제거
   - id: phase-restart-checkpointing
-    new: true
+    new: false
     name: 세대마다 알고리즘 상태(alg_data CSV, 구버전 pkl)와 힘 데이터를 저장하고 warm_start_generation 에서 재개
     category: warm-start-continuation
     bottlenecks: [wallclock-eval-cost]

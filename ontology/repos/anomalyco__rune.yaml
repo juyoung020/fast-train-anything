@@ -18,8 +18,8 @@ speed_claims:
     caveats:
       - "경쟁 부하(load ~23–25) 아래 측정. 앞선 배치는 부하 ~27로 타이밍 개선을 확인 못 해 그대로 기록."
 techniques:
-  - id: paired-alternating-ab-bench
-    new: true
+  - id: interleaved-ab-measurement
+    new: false
     name: 두 리비전 바이너리를 교대 순서로 쌍 실행, 워밍업 1회 버리고 중앙값·범위·부하 기록
     category: measurement
     bottlenecks: [measurement-error]
@@ -38,7 +38,7 @@ techniques:
       - "중첩된 단계 시간(view, layout)을 commit 에 더하지 말 것."
     training_use: "학습 스텝 최적화 전후 비교를 같은 기계에서 교대 실행(ABAB…)으로 하고 os.getloadavg 를 같이 기록한다."
   - id: exact-count-budget-guard
-    new: true
+    new: false
     name: 잡음 많은 시간 대신 결정적 카운트(할당 수 등) 예산을 회귀 판정 기준으로
     category: measurement
     bottlenecks: [measurement-error]

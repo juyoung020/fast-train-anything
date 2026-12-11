@@ -1,10 +1,10 @@
 # 속도가 연속 10스텝 임계 이하인 링크는 hibernation(계산 생략) (`per-entity-early-exit`)
 
 - 분류: `divergence`
-- 병목: `algorithmic-complexity`, `load-imbalance`, `tail-latency`
+- 병목: `algorithmic-complexity`, `launch-overhead`, `low-occupancy`, `tail-latency`
 - 사용 저장소: 3개
 
-다른 이름: world별 수렴 → 남은 world 만 megakernel(블록 1개=world 1개)로, 용량 초과면 phase별 커널 / 끝난 드론은 인덱스 부분집합에서 빼고 남은 드론만 적분 / 속도가 연속 10스텝 임계 이하인 링크는 hibernation(계산 생략)
+다른 이름: 끝난 드론은 인덱스 부분집합에서 빼고 남은 드론만 적분 / 남은 world 가 메가커널 상주 용량 이하가 되면 world 당 블록 1개 메가커널로 넘겨 반복 루프를 커널 안에서 — "가장 느린 world 를 기다리지 않음" / 속도가 연속 10스텝 임계 이하인 링크는 hibernation(계산 생략)
 
 ## 사례
 
@@ -17,14 +17,12 @@
 ### [google-deepmind/mujoco_warp](../../analyses/google-deepmind__mujoco_warp.md)
 
 - 근거: [mujoco_warp/_src/solver.py · _megakernel_round / _megakernel_capacity / _solve_megakernel](https://github.com/google-deepmind/mujoco_warp/blob/1dff72d5c6cf2b927816af6889bbc854f6c48eb9/mujoco_warp/_src/solver.py)
-- 학습에 쓰는 법: 배치 환경에서 수렴 반복 수가 world 마다 다르면 수렴한 것을 빼고 남은 것만 상주 블록으로 처리해 꼬리 지연을 줄인다.
-- 함정: 타원 원뿔·희소 Hessian 재구성은 별도 launch 가 더 빨라 megakernel 미사용(측정 근거 주석)
-- 함정: megakernel 은 비결정적 atomics — deterministic 변형 없음
+- 학습에 쓰는 법: 수렴 반복 수가 world 마다 다른 배치 솔버의 꼬리 지연 제거
+- 함정: sleep·결정 모드·DISCRETE 적분·희소 elliptic 에선 메가커널 미지원(_megakernel_supported)
 
 ```
-def _megakernel_round(m, d, ctx, nsolving, waiting, capacity):
-  """One round per phase, and whether the worlds still solving exceed the megakernel's capacity."""
-# Where the megakernel does not start, it takes over once this many worlds are left.
+MEGAKERNEL_THREADS_PER_SM = 512   # 16 blocks x 32 → 128 regs/thread; 무제한이면 255 regs, 블록 절반
+return block_size * min_grid_size // _megakernel_block_dim(m, d)   # 상주 가능 world 수
 ```
 
 ### [spencerfolk/rotorpy](../../analyses/spencerfolk__rotorpy.md)

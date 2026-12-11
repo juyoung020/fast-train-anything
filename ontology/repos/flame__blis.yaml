@@ -8,7 +8,7 @@ summary: UT Austin FLAME 팀의 BLAS 류 프레임워크(AMD AOCL-BLAS 의 기�
 speed_claims: []
 techniques:
   - id: five-loop-gemm-blocking
-    new: true
+    new: false
     name: "GotoBLAS/BLIS 5중 루프 — jc(nc, L3) → pc(kc, L1·L2) → ic(mc, L2) → jr(nr) → ir(mr) → 마이크로커널, 루프 4개를 스레드 병렬 대상으로"
     category: cache-blocking
     bottlenecks: [cache-miss, memory-bandwidth]
@@ -29,7 +29,7 @@ techniques:
       - "블록 크기는 s/d/c/z 데이터형별로 따로(위 열 순서)"
     training_use: CPU 에서 직접 GEMM 을 짤 때 블록 구조의 기준선 — 마이크로커널만 ISA 별로 갈아끼움
   - id: gemm-operand-packing
-    new: true
+    new: false
     name: A 의 mc×kc 블록을 mr 줄 마이크로패널, B 의 kc×nc 를 nr 열 마이크로패널로 연속 복사(패킹)해 마이크로커널이 단위 보폭 정렬 로드만 하게
     category: cache-blocking
     bottlenecks: [cache-miss, uncoalesced-access]
@@ -41,7 +41,7 @@ techniques:
     pitfalls: [작은 행렬은 패킹 비용이 계산보다 큼 → sup 경로]
     training_use: 같은 가중치를 반복 곱하는 추론·학습 순전파는 패킹을 한 번만(가중치 사전 패킹) 하면 비용 상각
   - id: register-blocked-microkernel
-    new: true
+    new: false
     name: "Haswell d6x8 — ymm4~15 12개 누산기(6행×2벡터), ymm0/1 은 B 2벡터, ymm2/3 은 A 브로드캐스트, vzeroall 대신 vxorpd+vmovapd 로 초기화"
     category: simd-intrinsics
     bottlenecks: [register-pressure, instruction-throughput]
@@ -62,7 +62,7 @@ techniques:
       - "주소에 -128 오프셋을 두어 8비트 변위 인코딩 범위 안에서 명령 길이 단축"
     training_use: 레지스터 예산 = 누산기 MR×(NR/폭) + B 벡터 + A 브로드캐스트 ≤ 레지스터 수 로 타일을 정함
   - id: analytical-cache-blocksize-model
-    new: true
+    new: false
     name: "SVE 블록 크기를 캐시 연관도(W)·세트 수(N)·라인 크기(C) 로 해석적으로 계산: kc = floor((W_L1-1)/(1+nr/mr))·N_L1·C_L1, mc 는 L2 에 남는 웨이 수로"
     category: cache-blocking
     bottlenecks: [cache-miss]
@@ -77,7 +77,7 @@ techniques:
     pitfalls: [환경 변수(BLIS_SVE_W_L1 등) 로 캐시 기하를 덮어쓸 수 있으나 틀리면 성능 급락]
     training_use: 새 Arm 서버에서 자동 튜닝 없이 캐시 기하만으로 블록 크기 초기값
   - id: small-matrix-no-pack-path
-    new: true
+    new: false
     name: "sup(small/unpacked) 경로 — m,n,k 중 하나라도 임계(MT/NT/KT=201) 미만이면 패킹을 건너뛰고 원본 보폭에서 바로 계산하는 전용 커널"
     category: cache-blocking
     bottlenecks: [memory-roundtrip, launch-overhead]
@@ -94,7 +94,7 @@ techniques:
     pitfalls: [행/열 우선(rd/rv) 저장에 따라 커널 변형이 다름]
     training_use: RL 정책(배치 수십·은닉 64~256) GEMM 은 패킹 없는 경로가 지배적 — 작은 행렬용 커널을 따로 둠
   - id: thread-oversubscription-guard
-    new: true
+    new: false
     name: 스레딩을 기본 끔(configure 시 명시적 활성) + 루프별 스레드 수(JC/IC/JR/IR_NT) 지정 — 바깥 병렬(프로세스·OpenMP) 과 중첩 과다구독 방지
     category: thread-sync-reduction
     bottlenecks: [thread-oversubscription]

@@ -8,7 +8,7 @@ summary: V3/R1 학습·프리필·디코드의 PyTorch Profiler 트레이스(chr
 speed_claims: []
 techniques:
   - id: dual-microbatch-comm-overlap
-    new: true
+    new: false
     name: 배치를 마이크로배치 둘로 쪼개 한쪽 all-to-all 을 다른 쪽 계산 뒤에 숨김(프리필은 어텐션 부하가 같게 프롬프트까지 나눔, 디코드는 RDMA 발행 후 SM 반납)
     category: communication-overlap
     bottlenecks: [communication, gpu-idle]

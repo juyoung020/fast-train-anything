@@ -68,8 +68,8 @@ techniques:
     pitfalls:
       - 하위 스텝 동안 제어 입력은 zero-order-hold
     training_use: 제어 주기 > 물리 주기일 때 하위 스텝을 그래프 하나에 넣어 정책 1회 호출당 호스트 왕복을 1번으로
-  - id: device-counter-rng
-    new: true
+  - id: counter-based-rng
+    new: false
     name: 이름별 결정적 시드(sha256) + 장치 틱 카운터로 그래프 안전 난수
     category: verification
     bottlenecks: [correctness-risk]
@@ -87,7 +87,7 @@ techniques:
       - 파이썬 hash()는 솔트가 있어 실행마다 달라지므로 hashlib 사용
     training_use: 그래프 캡처된 환경에서 도메인 랜덤화·센서 노이즈를 시드+장치 카운터 기반으로 만들면 재생마다 다르면서도 재현 가능하다
   - id: shared-kernels-capture-and-ad
-    new: true
+    new: false
     name: 같은 Warp 커널을 CUDA Graph 경로와 역방향 AD(BPTT) 경로가 공용, 버퍼는 인자로
     category: differentiation
     bottlenecks: [developer-time]

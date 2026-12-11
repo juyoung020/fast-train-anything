@@ -18,7 +18,7 @@ speed_claims:
     caveats: [결과 파일 하나(result_0)에서 계산한 값, 공식 점수는 여러 실행에서 극단값 제외 평균, NVFP4+FP8 치유 설정 기준(추정- config_GB300_2x4x1xtp1pp1cp1_fp4.sh)]
 techniques:
   - id: low-precision-then-heal
-    new: true
+    new: false
     name: NVFP4로 대부분 학습하고 막판(HEALING_ITER) FP8/MXFP8로 바꿔 품질 회복
     category: low-precision-training
     bottlenecks: [compute-bound, tensor-core-underuse, numerical-drift]
@@ -40,7 +40,7 @@ techniques:
       - 사전 양자화 모델(PRE_QUANTIZED_MODEL)로 시작 비용 절감
     training_use: 정책 학습 초중반은 저정밀로 빠르게, 수렴 구간만 높은 정밀도로 바꾸는 단계별 정밀도 스케줄
   - id: synthetic-warmup-zero-lr
-    new: true
+    new: false
     name: 측정 전 가짜 배치·lr 0·beta 1로 학습 스텝을 돌려 커널 선택·그래프 캡처·할당을 끝내고 상태 복원
     category: launch-sync
     bottlenecks: [gpu-idle, recompilation, launch-overhead, measurement-error]
@@ -70,8 +70,8 @@ techniques:
     pitfalls:
       - CUDA_DEVICE_MAX_CONNECTIONS=1, TORCH_NCCL_AVOID_RECORD_STREAMS=1 같이 설정
     training_use: 고정 형상 학습 스텝은 이터 전체를 그래프로
-  - id: tp-comm-gemm-overlap-config
-    new: true
+  - id: collective-matmul-ring-overlap
+    new: false
     name: 텐서 병렬 all-gather/reduce-scatter를 GEMM과 겹치고 NCCL 채널·CTA 수를 고정
     category: communication-overlap
     bottlenecks: [communication, network-bandwidth]
@@ -89,7 +89,7 @@ techniques:
       - GPU·TP 크기별로 겹침 설정 파일이 따로 있음(h100tp2/tp4/tp8, b100)
     training_use: 다중 GPU 학습에서 통신 채널 수·우선순위를 명시해 계산 SM과의 경쟁을 통제
   - id: system-state-pinning-for-bench
-    new: true
+    new: false
     name: 실행마다 페이지 캐시 비우기·GPU 클록 고정·토폴로지 기록 후 NEXP회 반복
     category: measurement
     bottlenecks: [measurement-error]

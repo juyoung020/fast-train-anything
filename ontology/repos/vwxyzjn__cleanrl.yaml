@@ -28,7 +28,7 @@ speed_claims:
     caveats: []
 techniques:
   - id: xla-custom-call-env
-    new: true
+    new: false
     name: envpool 의 xla() 핸들로 env.step 을 jax 함수로 받아 롤아웃 전체를 jit
     category: jit-compilation
     bottlenecks: [python-overhead, host-sync]
@@ -44,7 +44,7 @@ techniques:
       - 에피소드 통계도 jax 상태(episode_stats)로 carry 해야 루프 밖 파이썬이 필요 없음
     training_use: CPU 시뮬을 쓰면서도 정책·저장·GAE 를 하나의 jit 경계 안에
   - id: scan-rollout-compile-time
-    new: true
+    new: false
     name: 파이썬 for 루프 언롤 대신 jax.lax.scan 으로 롤아웃·GAE·에폭·미니배치를 감싸 컴파일 시간 축소
     category: jit-compilation
     bottlenecks: [recompilation, developer-time]
@@ -60,7 +60,7 @@ techniques:
       - 파이썬 루프를 jit 하면 스텝 수만큼 그래프가 언롤되어 컴파일이 길어짐
     training_use: num_steps·epochs·minibatches 루프는 항상 scan 으로 써 jit 그래프 크기를 상수로
   - id: flat-grad-single-allreduce
-    new: true
+    new: false
     name: 모든 파라미터 기울기를 하나의 평탄 버퍼로 cat 해 all_reduce 1회
     category: communication-overlap
     bottlenecks: [communication, launch-overhead]
@@ -91,7 +91,7 @@ techniques:
       - numpy 로 된 에피소드 통계 래퍼를 쓰면 매 스텝 동기화 발생 — torch 버전 래퍼를 따로 둠
     training_use: GPU 시뮬이면 통계 래퍼·셔플 인덱스까지 장치에 두어 CPU 왕복 0
   - id: layernorm-pqn-no-replay
-    new: true
+    new: false
     name: 리플레이 버퍼·타깃망 없이 LayerNorm + Q(λ) + 다수 병렬 env 로 안정화한 PQN
     category: algo-selection
     bottlenecks: [memory-capacity, sample-efficiency]

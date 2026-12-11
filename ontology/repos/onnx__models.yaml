@@ -32,7 +32,7 @@ techniques:
     pitfalls: []
     training_use: 정책 내보내기·추론 벤치 결과에 장비·버전·연산 구성을 함께 저장해 재현성을 확보한다.
   - id: accuracy-driven-int8-quantization
-    new: true
+    new: false
     name: 정확도 기준 자동 튜닝 INT8 양자화(Intel Neural Compressor, QDQ)
     category: quantization
     bottlenecks: [compute-bound, memory-bandwidth]

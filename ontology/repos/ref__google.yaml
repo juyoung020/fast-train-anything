@@ -1,0 +1,333 @@
+repo: ref/google
+url: https://github.com/google-deepmind
+commit: "0000000000000000000000000000000000000000"
+analyzed: '2026-12-12'
+domains:
+- distributed-training
+- llm-training
+- education-reference
+relevance: core
+summary: Google/DeepMind 공개 문서(Gemini 1/2.5·Gemma 3·PaLM·GSPMD·Pathways·Podracer·SEED 논문, scaling-book, MaxText 문서)에서 코드 없이 문서로만 확인한 학습 인프라 기법 모음.
+speed_claims:
+- quote: the overall goodput for the largest-scale training job increased from 85% to 97%
+  source: https://arxiv.org/abs/2312.11805
+  hardware: TPUv4
+  precision: unknown
+  scale: Gemini Ultra
+  step_definition: 전체 학습 잡
+  value: 97
+  unit: '% goodput'
+  normalized: null
+  caveats: []
+- quote: The corresponding hardware FLOPs utilization of PaLM is 57.8%
+  source: https://arxiv.org/abs/2204.02311
+  hardware: TPU v4 x6144
+  precision: bf16
+  scale: 540B
+  step_definition: 학습 스텝
+  value: 46.2
+  unit: '% MFU'
+  normalized: null
+  caveats: []
+- quote: 43 million frames per second
+  source: https://arxiv.org/abs/2104.06272
+  hardware: TPU v3 2048 cores
+  precision: unknown
+  scale: Atari Sebulba
+  step_definition: 환경 프레임
+  value: 43000000
+  unit: frames/s
+  normalized: null
+  caveats: []
+techniques:
+- id: slice-granularity-elastic-training
+  new: false
+  name: 슬라이스 하나가 죽으면 잡 재시작 없이 남은 슬라이스로 계속(재구성 수십 초), 복구 중 약 97% 처리량
+  category: multi-device
+  bottlenecks:
+  - straggler
+  - gpu-idle
+  evidence:
+  - path: https://arxiv.org/abs/2507.06261
+    symbol: 'Training Infrastructure: slice-granularity elasticity'
+  effect:
+    claim: tens of seconds lost per interruption; ~97% throughput while recovering; vs 10+ min without elasticity
+    source: https://arxiv.org/abs/2507.06261
+    conditions: TPUv5p 8960-chip pods, 장애 시간당 여러 번
+  pitfalls: []
+  training_use: 대규모 학습에서 장애 시 재스케줄 대기(10분+)를 없앤다
+- id: sdc-deterministic-replay-checksum
+  new: false
+  name: 지표가 수상한 스텝을 결정적으로 즉시 재실행하고 장치별 중간 체크섬을 비교해 조용한 데이터 손상(SDC) 장치를 몇 분 안에 특정
+  category: verification
+  bottlenecks:
+  - correctness-risk
+  evidence:
+  - path: https://arxiv.org/abs/2507.06261
+    symbol: split-phase SDC detection
+  - path: https://arxiv.org/abs/2312.11805
+    symbol: 'Training Infrastructure: SDC'
+  effect:
+    claim: ~0.25% of steps replayed, 6% genuine corruption; SDC every week or two at Gemini scale
+    source: https://arxiv.org/abs/2507.06261
+    conditions: Gemini 2.5/1.0 학습
+  pitfalls: []
+  training_use: 결정적 학습 스텝을 갖추면 하드웨어 오류를 재실행으로 판별
+- id: in-memory-replica-recovery
+  new: false
+  name: 디스크 체크포인트 대신 다른 데이터 병렬 복제본의 메모리 상태에서 바로 복구
+  category: data-pipeline
+  bottlenecks:
+  - wallclock-eval-cost
+  - straggler
+  evidence:
+  - path: https://arxiv.org/abs/2312.11805
+    symbol: redundant in-memory copies of the model state
+  effect:
+    claim: goodput 85% → 97% (largest job)
+    source: https://arxiv.org/abs/2312.11805
+    conditions: Gemini Ultra, TPUv4 다수 데이터센터
+  pitfalls: []
+  training_use: 복구 시간 단축
+- id: single-controller-async-dataflow
+  new: false
+  name: 'Pathways: 단일 파이썬 클라이언트가 샤딩된 비동기 dataflow(퓨처) 로 수천 가속기를 gang-schedule'
+  category: multi-device
+  bottlenecks:
+  - host-sync
+  - launch-overhead
+  evidence:
+  - path: https://arxiv.org/abs/2203.12533
+    symbol: abstract
+  effect:
+    claim: ~100% accelerator utilization on 2048 TPUs SPMD; 16-stage pipeline comparable
+    source: https://arxiv.org/abs/2203.12533
+    conditions: MLSys 2022
+  pitfalls: []
+  training_use: 멀티 포드·파이프라인을 한 프로세스에서
+- id: annotation-driven-spmd-partitioning
+  new: false
+  name: 'GSPMD: 소수 텐서 샤딩 주석으로 컴파일러가 모든 연산 분할 추론'
+  category: multi-device
+  bottlenecks:
+  - developer-time
+  - communication
+  evidence:
+  - path: https://arxiv.org/abs/2105.04663
+    symbol: abstract
+  effect:
+    claim: 50% to 62% compute utilization on up to 2048 TPUv3 cores, up to 1T params
+    source: https://arxiv.org/abs/2105.04663
+    conditions: 논문
+  pitfalls: []
+  training_use: 단일 장치 코드에 주석만 달아 확장
+- id: pod-level-dp-chunked-dcn-flows
+  new: false
+  name: 포드 내 12-way 모델 x 256-way FSDP, 포드 간 2-way DP; 호스트 1:1 기울기 전송을 작은 청크·다중 흐름으로 쪼개 DCN 혼잡 완화
+  category: communication-overlap
+  bottlenecks:
+  - network-bandwidth
+  - communication
+  evidence:
+  - path: https://arxiv.org/abs/2204.02311
+    symbol: Section 4 Training Infrastructure
+  effect:
+    claim: 1.3 GB per host pair per step, 81 Tbps aggregate burst, MFU 46.2% / HFU 57.8%
+    source: https://arxiv.org/abs/2204.02311
+    conditions: 6144 TPU v4, 1536 hosts, 2 pods
+  pitfalls: []
+  training_use: 노드 간 링크가 느릴 때 기울기 전송 분산
+- id: parallel-transformer-block
+  new: false
+  name: 어텐션과 MLP 를 직렬 대신 병렬(같은 입력)로 → 입력 matmul 융합
+  category: kernel-fusion
+  bottlenecks:
+  - launch-overhead
+  - compute-bound
+  evidence:
+  - path: https://arxiv.org/abs/2204.02311
+    symbol: Section 2 Parallel Layers
+  effect:
+    claim: roughly 15% faster training speed at large scales
+    source: https://arxiv.org/abs/2204.02311
+    conditions: 작은 모델은 약간 품질 저하
+  pitfalls: []
+  training_use: 아키텍처 수준 융합
+- id: restart-before-spike-skip-batches
+  new: false
+  name: 손실 급등 시 약 100 스텝 전 체크포인트로 돌아가 200~500 배치 건너뜀(비트 결정성 전제)
+  category: training-loop
+  bottlenecks:
+  - correctness-risk
+  evidence:
+  - path: https://arxiv.org/abs/2204.02311
+    symbol: Section 5 Training Instability
+  effect: null
+  pitfalls: []
+  training_use: 불안정 대응
+- id: bit-determinism-test
+  new: false
+  name: 어느 체크포인트에서 재시작해도 비트 단위 동일 재현
+  category: verification
+  bottlenecks:
+  - correctness-risk
+  evidence:
+  - path: https://arxiv.org/abs/2204.02311
+    symbol: Bitwise determinism
+  effect: null
+  pitfalls: []
+  training_use: 디버깅·SDC 판별의 전제
+- id: sparse-teacher-logit-distillation
+  new: false
+  name: 증류 시 토큰당 교사 로짓 256개만 교사 확률로 샘플
+  category: training-loop
+  bottlenecks:
+  - memory-capacity
+  - communication
+  evidence:
+  - path: https://arxiv.org/abs/2503.19786
+    symbol: Section 2.2 Distillation
+  effect: null
+  pitfalls: []
+  training_use: 어휘가 큰 모델 증류 저장·전송 비용 절감
+- id: zero-redundancy-optimizer
+  new: false
+  name: 옵티마이저 상태 ZeRO-3 샤딩, 멀티 포드는 DCN 으로 데이터 복제 리덕션
+  category: parallelism-data
+  bottlenecks:
+  - optimizer-state-memory
+  evidence:
+  - path: https://arxiv.org/abs/2503.19786
+    symbol: Section 2.4 Compute Infrastructure
+  effect: null
+  pitfalls: []
+  training_use: Gemma 3 1B~27B, TPUv5e 512 ~ TPUv5p 6144칩
+- id: actor-learner-device-split
+  new: false
+  name: 'Sebulba: 호스트당 8 TPU 코어를 액터 코어/학습자 코어로 나누고 궤적은 장치 간 직접 전송; Anakin: 환경까지 JAX 로 vmap→fori_loop→pmap'
+  category: training-loop
+  bottlenecks:
+  - pcie-transfer
+  - gpu-idle
+  evidence:
+  - path: https://arxiv.org/abs/2104.06272
+    symbol: Anakin / Sebulba
+  effect:
+    claim: Anakin 5M steps/s on 8-core Colab TPU; Sebulba 200M Atari frames in ~1h on 8 cores, 43M frames/s on 2048 cores
+    source: https://arxiv.org/abs/2104.06272
+    conditions: TPU v3
+  pitfalls: []
+  training_use: CPU 환경은 Sebulba, JAX 환경은 Anakin
+- id: per-chip-batch-comm-roofline
+  new: false
+  name: '통신 한계 판정식: bf16 matmul 은 토큰 배치>240 이어야 계산 묶임, FSDP/DP 는 장치당 배치 < 2550/M_X 면 통신 묶임, TP 는 Y > M_Y·F/2550, 최적 FSDP X=sqrt(B/F·M_X/M_Y·N)'
+  category: diagnose
+  bottlenecks:
+  - communication
+  - measurement-error
+  evidence:
+  - path: https://jax-ml.github.io/scaling-book/roofline/
+    symbol: Takeaway
+  - path: https://jax-ml.github.io/scaling-book/training/
+    symbol: Takeaways
+  effect: null
+  pitfalls: []
+  training_use: 병렬 전략·배치 크기를 계산으로 먼저 정함
+- id: cross-layer-fsdp-prefetch
+  new: false
+  name: scan 을 custom_vjp 파이프라인으로 바꿔 layer k 계산 중 W(k+1) all-gather, unroll=2+optimization_barrier 이중 버퍼, all_gather(to="reduced")
+  category: communication-overlap
+  bottlenecks:
+  - communication
+  evidence:
+  - path: https://github.com/AI-Hypercomputer/maxtext/blob/2fd863b8ff3ddc86b84448529203764a35d080b3/docs/guides/optimization/fsdp_prefetch.md
+    symbol: prefetch_fsdp_weights
+  - path: https://github.com/AI-Hypercomputer/maxtext/blob/2fd863b8ff3ddc86b84448529203764a35d080b3/src/maxtext/layers/fsdp_prefetch.py
+    symbol: body optimization_barrier, unroll=2
+  effect: null
+  pitfalls: []
+  training_use: FSDP 노출 통신 제거; 피크 가중치 fwd 2층/bwd 3층
+- id: deferred-grad-reduce-scatter
+  new: false
+  name: layer k 의 기울기 reduce-scatter 를 scan carry 로 넘겨 layer k-1 재계산+VJP 와 겹침(피크 4층)
+  category: communication-overlap
+  bottlenecks:
+  - communication
+  evidence:
+  - path: https://github.com/AI-Hypercomputer/maxtext/blob/2fd863b8ff3ddc86b84448529203764a35d080b3/docs/guides/optimization/fsdp_prefetch.md
+    symbol: prefetch_fsdp_defer_grad_reduce_scatter
+  effect: null
+  pitfalls: []
+  training_use: 역전파 통신 숨김
+- id: sparsecore-collective-offload
+  new: false
+  name: 집합통신을 SparseCore 로 오프로드(v7x), EP 토큰 통신은 SC0·FSDP 는 SC1 에 고정해 큐 분리; v5p/v6e 는 continuation fusion
+  category: communication-overlap
+  bottlenecks:
+  - communication
+  - lock-contention
+  evidence:
+  - path: https://github.com/AI-Hypercomputer/maxtext/blob/2fd863b8ff3ddc86b84448529203764a35d080b3/docs/guides/optimization/benchmark_and_performance.md
+    symbol: Communication overlaps
+  - path: https://github.com/AI-Hypercomputer/maxtext/blob/2fd863b8ff3ddc86b84448529203764a35d080b3/docs/guides/optimization/batch_split.md
+    symbol: batch_split_ep_sparse_core_id
+  effect: null
+  pitfalls: []
+  training_use: 통신 전용 엔진에 일을 나눠 TensorCore 비움
+- id: dual-microbatch-comm-overlap
+  new: false
+  name: 장치 배치를 2 마이크로배치로 나눠 8단계로 엇갈려 EP dispatch/combine 을 상대 마이크로배치 계산 뒤로
+  category: communication-overlap
+  bottlenecks:
+  - communication
+  evidence:
+  - path: https://github.com/AI-Hypercomputer/maxtext/blob/2fd863b8ff3ddc86b84448529203764a35d080b3/docs/guides/optimization/batch_split.md
+    symbol: 8-phase schedule
+  effect:
+    claim: DeepSeek-V3 671B 64 TPU7x -12.6% step; 1024 chips -23.5%
+    source: https://github.com/AI-Hypercomputer/maxtext/blob/2fd863b8ff3ddc86b84448529203764a35d080b3/docs/guides/optimization/batch_split.md
+    conditions: pdbs=1~2
+  pitfalls: []
+  training_use: MoE 통신 숨기기
+- id: in-process-elastic-retry
+  new: false
+  name: Pathways 가 슬라이스 장애를 알리면 같은 파이썬 프로세스에서 예외를 잡고 마지막 commit 체크포인트로 복구 → XLA 재컴파일 생략
+  category: training-loop
+  bottlenecks:
+  - recompilation
+  - gpu-idle
+  evidence:
+  - path: https://github.com/AI-Hypercomputer/maxtext/blob/2fd863b8ff3ddc86b84448529203764a35d080b3/docs/run_maxtext/run_maxtext_elastic_training.md
+    symbol: elastic_retry
+  effect: null
+  pitfalls: []
+  training_use: 장애 복구 시 컴파일 시간 절약
+- id: multi-tier-emergency-checkpoint
+  new: false
+  name: ramdisk 로컬 체크포인트(자주) + GCS 영속(드물게), ramdisk ≈ 2×(파라미터×12B/호스트수)
+  category: data-pipeline
+  bottlenecks:
+  - wallclock-eval-cost
+  evidence:
+  - path: https://github.com/AI-Hypercomputer/maxtext/blob/2fd863b8ff3ddc86b84448529203764a35d080b3/docs/guides/checkpointing_solutions/emergency_checkpointing.md
+    symbol: ramdisk sizing
+  effect: null
+  pitfalls: []
+  training_use: 복구 지점을 촘촘히
+- id: diloco-outer-nesterov-sync
+  new: false
+  name: 'DiLoCo: 복제본별 내부 스텝 여러 번 후 바깥 Nesterov SGD 로 동기화(DCN 통신 빈도 감소)'
+  category: parallelism-data
+  bottlenecks:
+  - network-bandwidth
+  evidence:
+  - path: https://github.com/AI-Hypercomputer/maxtext/blob/2fd863b8ff3ddc86b84448529203764a35d080b3/src/maxtext/trainers/diloco/diloco.py
+    symbol: build_diloco_state outer sgd nesterov
+  effect: null
+  pitfalls: []
+  training_use: 느린 망으로 연결된 클러스터 학습
+verification: []
+benchmark_method: []
+anti_patterns: []
+notes:
+- 'commit 0x40: 문서 전용 기록'

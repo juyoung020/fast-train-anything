@@ -10,7 +10,7 @@ summary: Griffin 기반 RecurrentGemma. 선형 RNN(LRU) 스캔을 Pallas 커널(
 speed_claims: []
 techniques:
 - id: sequence-sharded-linear-scan-correction
-  new: true
+  new: false
   name: 시퀀스를 장치에 나눠 각자 h0=0 으로 스캔, 이전 샤드 마지막 h 와 누적곱 prod(a) 로 y 를 사후 보정
   category: multi-device
   bottlenecks:

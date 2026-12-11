@@ -8,7 +8,7 @@ summary: GARTEUR RCAM 비선형 6DOF 항공기 비행동역학을 Python·Numba 
 speed_claims: []
 techniques:
   - id: numba-jitclass-scalar-unpack
-    new: true
+    new: false
     name: Numba @jitclass 상태·파라미터 구조체와 스칼라 공력 미계수 전개 및 역관성 텐서 사전 계산
     category: memory-layout
     bottlenecks: [python-overhead, memory-bandwidth]
@@ -29,7 +29,7 @@ techniques:
       - numba.experimental.jitclass는 실험적 API이며 SciPy integrate.ode 콜백에 직접 넘길 수 없어 Python 래퍼가 끼면 이득이 반감됨
     training_use: Python 기반 동역학 커널에서 딕셔너리·소형 행렬 조회 대신 정적 타입 필드와 역관성 행렬 사전 계산으로 스텝당 인터프리터 비용을 줄인다.
   - id: jit-dummy-warmup
-    new: true
+    new: false
     name: 실시간 루프 진입 전 더미 입력으로 모든 Numba JIT 함수를 사전 컴파일(warm-up)
     category: jit-compilation
     bottlenecks: [recompilation, tail-latency]
@@ -45,7 +45,7 @@ techniques:
       - 더미 입력의 dtype·차원(예: int vs float)이 실제 루프와 다르면 본 루프에서 재컴파일이 발생함
     training_use: JIT 컴파일러 기반 시뮬레이터의 벤치마크·실시간 제어·초기 롤아웃 전에 실제와 동일한 타입으로 한 번 호출해 컴파일 스파이크를 분리한다.
   - id: async-multirate-worker-queue
-    new: true
+    new: false
     name: 무거운 저주파 서브모델(엔진 덱 10 Hz)과 I/O(시각화 60 Hz·디스크 로깅)를 별도 프로세스·스레드와 maxsize=1 최신값 큐로 비동기 분리
     category: cpu-parallel
     bottlenecks: [tail-latency, serialization, python-overhead]

@@ -8,7 +8,7 @@ summary: 가중치·활성·KV 캐시를 모두 4비트로 하는 QuaRot 구현.
 speed_claims: []
 techniques:
   - id: hadamard-rotation-incoherence
-    new: true
+    new: false
     name: 직교(무작위 아다마르) 회전으로 은닉 상태의 이상치를 퍼뜨려 저비트 양자화 오차를 줄임 — 오프라인 회전은 가중치에 흡수, 일부는 온라인 FWHT
     category: quantization
     bottlenecks: [numerical-drift, compute-bound]
@@ -27,8 +27,8 @@ techniques:
       - "2의 거듭제곱이 아닌 차원은 아다마르 K(12·20·28 등) x 2^n 분해(get_hadK) 필요"
       - "회전 가중치 계산은 float64 로 해서 누적 오차 방지"
     training_use: FP8/INT4 로 정책망을 돌리거나 저정밀 학습에서 활성 이상치가 문제일 때, 출력 불변 직교 회전을 먼저 넣는다
-  - id: fold-norm-into-linear
-    new: true
+  - id: fold-affine-into-weights
+    new: false
     name: 정규화층의 채널 스케일(·편향)을 바로 뒤 Linear 가중치에 접어 넣어 실행 연산 제거
     category: kernel-fusion
     bottlenecks: [memory-roundtrip, numerical-drift]
@@ -43,7 +43,7 @@ techniques:
       - "같은 정규화를 공유하는 q/k/v·gate/up 모두에 접어야 함"
     training_use: 추론 전용 정책 그래프에서 정규화 스케일·관측 정규화 상수를 첫 Linear 에 접어 연산과 메모리 왕복을 줄인다
   - id: w4a4-int4-tensorcore-gemm
-    new: true
+    new: false
     name: 활성을 실행 중 토큰별 대칭 INT4 로 양자화·니블 패킹 후 CUTLASS int4b_t 텐서코어 GEMM(INT32 누적) + 행·열 스케일 역양자화
     category: tensor-cores
     bottlenecks: [compute-bound, memory-bandwidth]
@@ -65,7 +65,7 @@ techniques:
       - "INT4 텐서코어는 Hopper 에서 제거됨 — sm80/sm89 전용 경로"
     training_use: Ampere/Ada 에서 큰 배치 추론(롤아웃 대량 평가)의 GEMM 을 4비트 정수 텐서코어로
   - id: kv-cache-lowbit-quant
-    new: true
+    new: false
     name: KV 캐시를 (아다마르 회전 후) 비대칭 INT4 로 양자화해 페이지 캐시에 저장, 디코드 커널 안에서 역양자화
     category: kv-cache
     bottlenecks: [kv-cache-memory, memory-bandwidth]

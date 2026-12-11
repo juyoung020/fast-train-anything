@@ -50,7 +50,7 @@ speed_claims:
       - "오프로드 없음 1.27s/9.82GB, DeepSpeed ZeRO-Offload(미튜닝) 3.13s/6.85GB"
 techniques:
   - id: fp8-dynamic-scaling-granularity
-    new: true
+    new: false
     name: FP8 학습 동적 스케일 입도 레시피 — 텐서별(cuBLAS), 행별(CUTLASS rowwise), 행별 + 가중치 기울기만 고정밀(ROWWISE_WITH_GW_HP)
     category: low-precision-training
     bottlenecks: [numerical-drift, tensor-core-underuse]
@@ -68,8 +68,8 @@ techniques:
       - "round_scales_to_power_of_2 옵션: 스케일을 2의 거듭제곱으로 내려 곱셈 반올림 오차 제거"
       - "pad_inner_dim: FP8 GEMM 정렬(16 배수)을 위해 내부 차원 패딩"
     training_use: 정확도 문제가 생기면 텐서별 → 행별 → 가중치 기울기 고정밀 순으로 입도를 올린다
-  - id: fp8-fsdp-allgather-precomputed-scale
-    new: true
+  - id: fp8-weight-allgather
+    new: false
     name: FSDP2 에서 가중치를 FP8 로 캐스팅한 뒤 all-gather(통신량 절반), 모든 가중치 amax 는 _foreach_norm(inf)+stack 으로 all-reduce 1회에 미리 계산
     category: multi-device
     bottlenecks: [communication, network-bandwidth, launch-overhead]
@@ -89,7 +89,7 @@ techniques:
       - "1/x 를 float64 로 올려야 torch.compile 과 eager 수치가 같음"
     training_use: 데이터 병렬 학습에서 가중치 통신을 저정밀로, 층별 amax 계산은 foreach 로 묶어 동기화 1회
   - id: quantized-optimizer-state
-    new: true
+    new: false
     name: Adam 1·2차 모멘트를 블록별 스케일 + 동적 코드표(qmap) 8비트/4비트 또는 FP8 로 저장, 갱신은 FP32 로 풀어 lerp 후 재양자화하는 단일 파라미터 함수를 torch.compile(fullgraph)
     category: memory-saving
     bottlenecks: [optimizer-state-memory, memory-bandwidth]
@@ -108,8 +108,8 @@ techniques:
       - "FP8 옵티마이저는 CC 8.9 이상"
       - "파라미터마다 따로 compile 된 함수를 호출 — 융합된 foreach 커널보다 발사가 많을 수 있음(추정)"
     training_use: 큰 정책·가치망 학습에서 옵티마이저 상태 메모리를 2~4배 줄여 배치·모델을 키운다
-  - id: bf16-stochastic-rounding-update
-    new: true
+  - id: stochastic-rounding
+    new: false
     name: FP32 로 계산한 갱신 결과를 BF16 가중치에 쓸 때 하위 16비트를 균등 난수와 비교해 확률적 반올림(FP32 마스터 가중치 생략)
     category: low-precision-training
     bottlenecks: [numerical-drift, memory-capacity]
@@ -124,8 +124,8 @@ techniques:
     pitfalls:
       - "uint16 연산이 없어 int32 로 계산"
     training_use: 순수 BF16 학습에서 작은 갱신이 사라지지 않게 해 FP32 마스터 사본 메모리를 없앤다
-  - id: cpu-offload-optimizer-async
-    new: true
+  - id: cpu-offload-optimizer
+    new: false
     name: 역전파 hook 에서 파라미터별 기울기를 측면 스트림으로 핀 메모리에 non_blocking D2H 복사 + 이벤트 기록, step 은 준비된 순서대로 CPU 에서 갱신 후 H2D
     category: async-pipelining
     bottlenecks: [optimizer-state-memory, gpu-idle, pcie-transfer]
@@ -143,7 +143,7 @@ techniques:
       - "같은 파라미터의 기울기가 두 번 오면 큐 끝으로 다시 넣어 순서 유지"
     training_use: 소비자 GPU(16GB)에서 큰 모델 학습 시, 역전파와 D2H 복사를 겹쳐 GPU 유휴 없이 옵티마이저를 CPU 로
   - id: quantization-aware-training-fake-quant
-    new: true
+    new: false
     name: QAT — 학습 중 가중치(그룹별)·활성(토큰별)을 가짜 양자화(양자화→역양자화)하고 기울기는 직선 통과로 흘려 배포 시 정수 모델과 수치 일치
     category: quantization
     bottlenecks: [correctness-risk]
@@ -172,7 +172,7 @@ techniques:
     pitfalls: []
     training_use: 2:4 희소는 학습 중에도 순전파 GEMM 가속에 쓸 수 있다(ViT 1.3배)
   - id: jagged-group-scale-kernel
-    new: true
+    new: false
     name: MoE 그룹 GEMM 용 — 오프셋으로 나뉜 가변 길이 그룹마다 행별 FP8 스케일을 (행 블록 x 그룹) 2D 그리드 Triton 커널 하나로, 블록·워프는 autotune
     category: kernel-fusion
     bottlenecks: [launch-overhead, load-imbalance, preprocessing-cost]

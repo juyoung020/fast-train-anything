@@ -8,7 +8,7 @@ summary: 최신 Gazebo 로봇 시뮬레이터(C++). EnTT 기반 엔티티-컴포
 speed_claims: []
 techniques:
   - id: changed-only-sync
-    new: true
+    new: false
     name: 물리 엔진이 보고한 변경 링크만 ECM 에 반영(없으면 전수 비교)
     category: data-pipeline
     bottlenecks: [memory-bandwidth, algorithmic-complexity]
@@ -22,7 +22,7 @@ techniques:
       - 엔진이 ChangedWorldPoses 를 지원하지 않으면 모든 링크 순회 폴백
     training_use: 시뮬→관측 버퍼 동기화를 변경된 개체만(dirty set) 하도록 — 정지 물체 많은 장면에서 이득
   - id: static-entity-skip
-    new: true
+    new: false
     name: 정적 모델·하위 링크 집합을 유지해 갱신 제외
     category: divergence
     bottlenecks: [wallclock-eval-cost]
@@ -48,7 +48,7 @@ techniques:
     pitfalls: []
     training_use: 레이캐스트 센서 질의·출력 벡터를 재사용(clear 후 refill, capacity 유지)
   - id: barrier-parallel-postupdate
-    new: true
+    new: false
     name: PostUpdate 시스템별 상주 스레드 + 시작/종료 배리어
     category: cpu-parallel
     bottlenecks: [launch-overhead]
@@ -61,7 +61,7 @@ techniques:
       - 파이썬 시스템은 GIL 해제 필요
     training_use: 로깅·센서 후처리 같은 읽기 전용 단계를 상주 스레드로 병렬화, 매 스텝 스레드 생성 금지
   - id: rtf-zero-unthrottled
-    new: true
+    new: false
     name: 실시간 배수 0 이면 스텝 간 대기 없이 최대 속도
     category: training-loop
     bottlenecks: [wallclock-eval-cost]
@@ -72,8 +72,8 @@ techniques:
     pitfalls:
       - 기본은 RTF 1(실시간) — 학습용으로 쓰면 반드시 0 으로
     training_use: 학습 시 실시간 동기화(sleep) 끄기 확인
-  - id: snapshot-reset
-    new: true
+  - id: ic-pool-masked-reset
+    new: false
     name: 초기 ECM 복사본으로 리셋(ResetTo)
     category: training-loop
     bottlenecks: [wallclock-eval-cost]

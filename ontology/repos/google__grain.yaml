@@ -8,7 +8,7 @@ summary: JAX 생태계 학습 데이터 로더(MaxText 등). 결정론적이고 
 speed_claims: []
 techniques:
   - id: ram-budget-autotune-workers
-    new: true
+    new: false
     name: 원소 몇 개를 표본 측정해 평균 크기로 RAM 예산 / 크기 = 워커 수·프리페치 버퍼 크기 자동 결정
     category: autotuning
     bottlenecks: [memory-capacity, thread-oversubscription, dataloader-stall]
@@ -24,7 +24,7 @@ techniques:
       - 표본 5개 기본 — 크기 편차가 큰 데이터는 과소 추정 위험
     training_use: 로더 워커 수·큐 깊이를 고정 숫자 대신 메모리 예산과 실측 원소 크기로 정한다
   - id: shm-ipc-zero-copy
-    new: true
+    new: false
     name: 다중 프로세스 워커 결과 배열을 공유 메모리에 써서 이름만 큐로 넘김(pickle 복사 제거)
     category: preprocessing-reduction
     bottlenecks: [serialization, memory-roundtrip]

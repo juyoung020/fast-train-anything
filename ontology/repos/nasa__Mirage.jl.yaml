@@ -8,7 +8,7 @@ summary: Julia 용 OpenGL + Dear ImGui + GLFW 데스크톱 GUI 프레임워크(C
 speed_claims: []
 techniques:
   - id: recoverable-hot-reload-loop
-    new: true
+    new: false
     name: 오류를 삼키고 프레임을 건너뛰는 실시간 수정 루프
     category: training-loop
     bottlenecks: [developer-time]
@@ -27,7 +27,7 @@ techniques:
       - invokelatest 는 매 프레임 동적 디스패치 비용(추정, 작음)
     training_use: 장시간 학습·시각화 루프에서 보상·관측 코드를 재시작 없이 고치는 핫 리로드 구조의 참고
   - id: immediate-mesh-batching
-    new: true
+    new: false
     name: 문자열 전체 글리프를 한 메시로 모아 1회 그리기
     category: memory-layout
     bottlenecks: [launch-overhead]

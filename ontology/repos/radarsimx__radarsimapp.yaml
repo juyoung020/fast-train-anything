@@ -8,7 +8,7 @@ summary: 닫힌 바이너리 RadarSimLib(radarsimc)를 koffi FFI 로 감싼 Elec
 speed_claims: []
 techniques:
   - id: offthread-native-call
-    new: true
+    new: false
     name: 긴 네이티브 시뮬 호출을 libuv 작업 스레드로(이벤트 루프 비차단)
     category: cpu-parallel
     bottlenecks: [tail-latency]
@@ -22,7 +22,7 @@ techniques:
       - "인자 버퍼는 콜백까지 건드리면 안 됨, 두 호출이 교차 실행될 수 있음(주석)"
     training_use: 학습 UI·뷰어에서 시뮬 호출을 별도 스레드로 보내 대시보드가 멈추지 않게 한다.
   - id: cooperative-time-slicing
-    new: true
+    new: false
     name: 핫루프에서 10 ms 마다 이벤트 루프에 양보
     category: cpu-parallel
     bottlenecks: [tail-latency]

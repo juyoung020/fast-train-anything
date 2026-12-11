@@ -28,7 +28,7 @@ speed_claims:
     caveats: [비교표 그림 기반]
 techniques:
   - id: signal-deferral-python-native-split
-    new: true
+    new: false
     name: 타이머 시그널이 네이티브 호출 동안 지연되는 성질로 줄별 파이썬/네이티브 시간 분리
     category: diagnose
     bottlenecks: [python-overhead]
@@ -45,7 +45,7 @@ techniques:
       - 신호가 마침 파이썬 실행 중에 오면 앞서 쓴 C 시간이 0으로 잡힘 → CALL 명령 위치로 보정
     training_use: "줄별 '파이썬 % vs 네이티브 %'로 numpy/torch 호출로 이미 빠른 줄과 순수 파이썬 루프 줄을 구분해 벡터화 대상 선정"
   - id: threshold-allocation-sampling
-    new: true
+    new: false
     name: 할당-해제 순변화가 임계(1MB)를 넘을 때만 샘플 기록하는 저비용 메모리 프로파일
     category: diagnose
     bottlenecks: [memory-capacity, measurement-error]
@@ -69,7 +69,7 @@ techniques:
       - 할당·해제가 짧게 반복되면(churn) 순변화가 작아 샘플이 안 됨 — 의도된 성질
     training_use: 리플레이 버퍼·롤아웃 저장소가 어느 줄에서 메모리를 키우는지 저비용으로 추적
   - id: copy-volume-sampling
-    new: true
+    new: false
     name: memcpy 복사 바이트를 샘플링해 줄별 복사량(MB/s)으로 숨은 데이터 복사 노출
     category: diagnose
     bottlenecks: [memory-bandwidth, pcie-transfer, serialization]
@@ -81,7 +81,7 @@ techniques:
       - 샘플 간격은 할당 창의 7배(7MB)
     training_use: numpy↔torch 변환·.cpu() 복사가 많은 줄을 찾아 zero-copy·GPU 상주로 바꾼다
   - id: formally-verified-profiler-core
-    new: true
+    new: false
     name: 샘플러·귀속 로직을 Lean으로 형식 증명하고 추출 코드와 대조
     category: verification
     bottlenecks: [correctness-risk]

@@ -2,9 +2,20 @@
 
 - 분류: `divergence`
 - 병목: `algorithmic-complexity`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 사용 저장소: 2개
+
+다른 이름: 상위 ncandidates 만 partial_sort / 필요한 개수만큼 순위가 매겨지면 정렬 중단(n_stop_if_ranked, n_fronts)
 
 ## 사례
+
+### [google-deepmind/mujoco_mpc](../../analyses/google-deepmind__mujoco_mpc.md)
+
+- 근거: [mjpc/planners/sampling/planner.cc · OptimizePolicyCandidates](https://github.com/google-deepmind/mujoco_mpc/blob/ff572a21e7c2bf9fda62e1862a758da7e9a8719b/mjpc/planners/sampling/planner.cc)
+- 학습에 쓰는 법: CEM/엘리트 선택은 전체 정렬 대신 부분 정렬.
+
+```
+std::partial_sort(trajectory_order.begin(), trajectory_order.begin() + ncandidates, trajectory_order.end(), ...)
+```
 
 ### [the-dual-space/pymoo](../../analyses/the-dual-space__pymoo.md)
 

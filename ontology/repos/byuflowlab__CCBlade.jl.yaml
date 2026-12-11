@@ -8,7 +8,7 @@ summary: 프로펠러·터빈 날개 요소 운동량(BEM) 해석 Julia 패키�
 speed_claims: []
 techniques:
   - id: scalar-residual-bracketed-root
-    new: true
+    new: false
     name: 연립 유도계수 반복 대신 유입각 φ 1변수 잔차로 재정식화, 사분면 순서대로 괄호 찾고 Brent로 근 찾기(수렴 보장)
     category: algo-selection
     bottlenecks: [iteration-count, correctness-risk, branch-divergence]
@@ -27,7 +27,7 @@ techniques:
       - 사분면 경계(±π/2)에서 특이점 → epsilon 오프셋
     training_use: 환경 안 프롭·로터 공력 모델을 고정점 반복(발산·반복 수 들쭉날쭉) 대신 1변수 괄호 근찾기로 바꾸면 항상 수렴하고 반복 수 상한이 생겨 배치 실행에 유리하다
   - id: implicit-function-ad
-    new: true
+    new: false
     name: 근찾기 반복을 AD로 추적하지 않고 음함수 정리(ImplicitAD.implicit)로 해의 도함수 계산
     category: differentiation
     bottlenecks: [wallclock-eval-cost, memory-capacity]
@@ -44,7 +44,7 @@ techniques:
       - 잔차의 φ 편미분이 0에 가까우면 도함수가 나빠진다(추정)
     training_use: 미분 가능 시뮬 안에 반복 풀이(근찾기·암시적 적분)가 있으면 반복을 펼쳐 역전파하지 말고 수렴해에서 음함수 정리로 기울기를 구해 메모리·시간을 아낀다
   - id: search-direction-heuristic
-    new: true
+    new: false
     name: 운전 조건(Vx, Vy 부호)에 따라 사분면 탐색 순서·괄호 탐색 방향을 바꿔 첫 사분면에서 근을 찾게 함
     category: warm-start-continuation
     bottlenecks: [iteration-count]

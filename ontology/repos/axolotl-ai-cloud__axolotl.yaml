@@ -39,7 +39,7 @@ techniques:
       - FA 없이 4D 마스크로 패킹하면 문맥 길이 제약으로 패킹 효율이 낮음
     training_use: 같은 토큰 수로 패딩만 없앤 배치(실제 bsz 1)를 만든다
   - id: autotune-neighborhood-search
-    new: true
+    new: false
     name: 새 크기 버킷의 autotune 은 이미 측정한 이웃 버킷 승자에서 파라미터 1~2개만 바꾼 후보만 측정
     category: autotuning
     bottlenecks: [straggler, gpu-idle, developer-time]
@@ -55,8 +55,8 @@ techniques:
     pitfalls:
       - NVFP4 변형은 전체 격자가 100개 넘는 후보 — 전부 재면 한 랭크씩 벤치마크하는 동안 EP 동료가 대기
     training_use: 입력 크기가 계속 바뀌는 커널(라우팅 행 수 등)의 런타임 튜닝 비용을 줄인다
-  - id: shared-autotune-disk-cache
-    new: true
+  - id: autotune-dispatch-cache-file
+    new: false
     name: Triton autotune 승자를 공유 파일에 저장해 다음 실행·모든 랭크가 재사용(체크포인트마다 랭크 합집합 기록)
     category: autotuning
     bottlenecks: [straggler, recompilation]
@@ -87,7 +87,7 @@ techniques:
       - 허브 커널 버전 4 는 B200 역전파에서 잘못된 메모리 접근 → 브랜치 고정
     training_use: MoE 파인튜닝에서 전문가 루프를 grouped GEMM 으로 바꾼다
   - id: fp32-lora-grad-bf16-gemm
-    new: true
+    new: false
     name: LoRA 파라미터·기울기만 FP32, GEMM 입력은 BF16 이고 출력만 FP32(전체 FP32 활성 복사 없음)
     category: low-precision-training
     bottlenecks: [numerical-drift, memory-capacity]

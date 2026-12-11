@@ -8,7 +8,7 @@ summary: 에를랑겐 RRZE의 리눅스 HPC 성능 도구 모음. likwid-perfctr
 speed_claims: []
 techniques:
   - id: hw-counter-derived-metrics
-    new: true
+    new: false
     name: 하드웨어 카운터 이벤트 묶음과 공식으로 FLOP/s·DRAM 대역폭·연산 강도·벡터화율을 계산
     category: diagnose
     bottlenecks: [memory-bandwidth, compute-bound, instruction-throughput]
@@ -28,7 +28,7 @@ techniques:
       - 메모리 컨트롤러(MBOX) 카운터는 소켓 단위 — 스레드별 귀속 불가
     training_use: CPU 환경 시뮬이 메모리 바운드인지(연산 강도 < 머신 균형) 확인하고 벡터화율이 낮으면 SoA·SIMD로
   - id: marker-region-counters
-    new: true
+    new: false
     name: 코드 구간 마커(LIKWID_MARKER_START/STOP)로 관심 구간만 카운터 측정
     category: diagnose
     bottlenecks: [measurement-error]
@@ -40,7 +40,7 @@ techniques:
       - 구간이 너무 짧으면 카운터 읽기 비용이 지배
     training_use: 학습 루프 중 환경 스텝 구간만 감싸 카운터를 본다
   - id: pthread-create-pinning
-    new: true
+    new: false
     name: LD_PRELOAD로 pthread_create를 가로채 새 스레드를 지정 코어에 고정, 관리 스레드는 스킵 마스크로 제외
     category: thread-sync-reduction
     bottlenecks: [thread-oversubscription, load-imbalance, cache-miss]
@@ -57,7 +57,7 @@ techniques:
       - OpenMP·MPI 런타임이 만드는 관리(shepherd) 스레드까지 고정하면 계산 스레드와 겹침 → 스킵 마스크
     training_use: 다중 프로세스·스레드 환경 수집기에서 스레드를 물리 코어에 하나씩 고정해 과다 구독·캐시 이동을 없앤다
   - id: hand-asm-bandwidth-kernels
-    new: true
+    new: false
     name: 4배 언롤·zmm 레지스터·비시간(NT) 저장을 쓴 손 어셈블리 스트림 커널로 실측 대역폭 천장
     category: simd-intrinsics
     bottlenecks: [memory-bandwidth]

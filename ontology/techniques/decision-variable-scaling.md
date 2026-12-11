@@ -2,9 +2,9 @@
 
 - 분류: `problem-structure`
 - 병목: `ill-conditioning`, `iteration-count`
-- 사용 저장소: 3개 · 씨앗 목록에 없는 새 기법
+- 사용 저장소: 4개
 
-다른 이름: 기준값으로 미지수 정규화 / 초기값 자릿수(10^ceil(log10|x0|))로 미지수 스케일 / 파라미터를 초기값 크기로 나눈 무차원 공간에서 최적화(diff_step·경계도 같은 공간)
+다른 이름: 기준값으로 미지수 정규화 / 변수·제약·목적 스케일링으로 조건수 개선 / 초기값 자릿수(10^ceil(log10|x0|))로 미지수 스케일 / 파라미터를 초기값 크기로 나눈 무차원 공간에서 최적화(diff_step·경계도 같은 공간)
 
 ## 사례
 
@@ -33,6 +33,11 @@ factor = np.ceil(np.log10(abs(initial_values)))
 factor[np.isinf(factor)] = 0
 scale  = 10 ** (factor)
 ```
+
+### [mdolab/pyoptsparse](../../analyses/mdolab__pyoptsparse.md)
+
+- 근거: [pyoptsparse/pyOpt_optimization.py · addVar(scale=...), addConGroup(scale=...), scaleColumns/scaleRows](https://github.com/mdolab/pyoptsparse/blob/bf14b60153468391c560cabf777c4097745aa7c0/pyoptsparse/pyOpt_optimization.py)
+- 학습에 쓰는 법: 크기 차이가 큰 물리 파라미터 동시 식별 시 1 근처로 스케일해야 SQP·내부점이 빨리 수렴.
 
 ### [turbo-sim/turboflow](../../analyses/turbo-sim__turboflow.md)
 

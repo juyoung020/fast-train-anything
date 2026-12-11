@@ -8,7 +8,7 @@ summary: 데이터 기반 비침투 축소모델(POD/AE 축소 + RBF·GPR·ANN·
 speed_claims: []
 techniques:
   - id: pod-interpolation-rom
-    new: true
+    new: false
     name: 스냅숏 POD + 계수 보간(RBF/GPR/ANN)으로 비침투 대리모델
     category: model-reduction
     bottlenecks: [wallclock-eval-cost]
@@ -21,7 +21,7 @@ techniques:
       - "파라미터 공간 밖 외삽은 보장 없음(test_error·kfold_cv_error 로 확인)"
     training_use: 시뮬 기반 환경이 비싸면 대표 파라미터에서 스냅숏을 모아 POD+보간 대리 환경을 만들고 사전학습·HPO 에 쓴다.
   - id: optimal-hard-threshold-rank
-    new: true
+    new: false
     name: Gavish–Donoho 최적 하드 문턱·에너지 비율로 POD 랭크 자동 선택
     category: convergence-control
     bottlenecks: [algorithmic-complexity]
@@ -38,7 +38,7 @@ techniques:
     pitfalls: []
     training_use: 관측·상태 압축 차원을 손으로 정하지 말고 특이값 분포에서 잡음 문턱으로 정한다.
   - id: randomized-svd-subspace-iteration
-    new: true
+    new: false
     name: Halko 무작위 SVD + 부분공간 반복 / 상관행렬(스냅숏 법) POD
     category: linear-algebra
     bottlenecks: [algorithmic-complexity, memory-capacity]
@@ -54,7 +54,7 @@ techniques:
       - "save_memory=True 상관행렬은 이중 파이썬 루프라 매우 느림 — 메모리와 시간 맞교환"
     training_use: 스냅숏 수 ≪ 자유도면 상관행렬(n_snap×n_snap) 고유분해, 둘 다 크면 무작위 SVD.
   - id: task-parallel-offline-stage
-    new: true
+    new: false
     name: PyCOMPSs @task 로 축소·보간 오프라인 단계를 작업 병렬
     category: cpu-parallel
     bottlenecks: [wallclock-eval-cost]

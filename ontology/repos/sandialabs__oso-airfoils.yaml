@@ -17,8 +17,8 @@ speed_claims:
     normalized: null
     caveats: ["xfoil 판 시간 미기재, HPC 권장 코어 xfoil ~188 / neuralfoil ~96"]
 techniques:
-  - id: learned-surrogate-evaluator-swap
-    new: true
+  - id: neural-surrogate-solver-replacement
+    new: false
     name: 고비용 해석기(xfoil)를 학습된 신경망 대리모델(neuralfoil)로 교체해 최적화 평가
     category: model-reduction
     bottlenecks: [wallclock-eval-cost]
@@ -33,7 +33,7 @@ techniques:
       - "대리모델 최적해는 고충실도로 재검증 필요(추정)"
     training_use: RL·설계 최적화에서 느린 시뮬을 학습된 대리모델로 바꿔 탐색하고, 최종 후보만 원 시뮬로 확인한다.
   - id: mpi-round-robin-population-eval
-    new: true
+    new: false
     name: 개체 i 를 rank = i % size 에 배정해 평가, gather/bcast 로 세대 동기화
     category: cpu-parallel
     bottlenecks: [wallclock-eval-cost, load-imbalance]
@@ -49,7 +49,7 @@ techniques:
       - "정적 라운드로빈 배정은 평가 시간이 들쭉날쭉(xfoil 수렴 실패 등)하면 가장 느린 rank 를 기다림"
     training_use: 진화형 정책 탐색에서 개체 평가를 MPI rank 에 나눠 뿌린다(평가 시간 편차가 크면 동적 큐가 낫다).
   - id: nsga2-dedup-front-cap
-    new: true
+    new: false
     name: NSGA-II 에서 설계벡터 중복 제거 후 정렬 + 1전선 점유 상한(기본 0.5 N_pop)으로 다양성 붕괴 방지
     category: multi-objective
     bottlenecks: [sample-efficiency]

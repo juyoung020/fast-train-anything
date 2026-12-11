@@ -22,7 +22,7 @@ speed_claims:
   - 첫 2스텝은 컴파일 포함 137~142 s
 techniques:
 - id: serialized-executable-cache
-  new: true
+  new: false
   name: 입력 시그니처별 컴파일 실행 파일을 serialize_executable 로 저장, 다음 프로세스는 백그라운드 스레드에서 역직렬화해 바로 호출
   category: jit-compilation
   bottlenecks:

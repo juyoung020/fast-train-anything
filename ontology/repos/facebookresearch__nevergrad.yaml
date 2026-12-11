@@ -46,7 +46,7 @@ techniques:
       - "docstring: 평가(벤치) 목적이면 batch_mode=True 가 낫다(재현성)"
     training_use: 길이가 제각각인 시뮬 평가를 워커가 놀지 않게 채운다.
   - id: adaptive-poll-interval
-    new: true
+    new: false
     name: 작업 완료 폴링 간격을 최근 작업 시간 평균의 1/10 로(1e-7~1 s 클립) — 바쁜 대기 없이 지연 약 10%
     category: thread-sync-reduction
     bottlenecks: [python-overhead, tail-latency]

@@ -18,7 +18,7 @@ speed_claims:
     caveats: ["수치는 그림에만 있음", "버퍼를 줄이면 캐시 효율로 추가 가속 가능하다고 명시"]
 techniques:
   - id: vmap-over-seeds-hparams
-    new: true
+    new: false
     name: 학습률·γ 등을 pytree_node=True 필드로 두고 seed×하이퍼파라미터 이중 vmap
     category: hyperparameter-optimization
     bottlenecks: [gpu-idle, wallclock-eval-cost, recompilation]
@@ -36,7 +36,7 @@ techniques:
       - 형상·루프 길이를 정하는 값(total_timesteps, 버퍼 크기)은 정적이어야 하며 바꾸면 재컴파일
     training_use: 진화·랜덤 탐색 HPO 의 개체군 전체를 한 번의 jit 호출로 학습
   - id: jax-ring-replay-buffer
-    new: true
+    new: false
     name: 고정 크기 pytree 링 버퍼(.at[idx % size].set) + 장치 내 균등 샘플링
     category: memory-layout
     bottlenecks: [host-sync, memory-capacity]

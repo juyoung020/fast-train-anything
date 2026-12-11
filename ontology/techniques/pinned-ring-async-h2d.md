@@ -1,8 +1,8 @@
 # 페이지 고정 호스트 슬롯 16개 링 + 슬롯별 이벤트로 배치 H2D를 진짜 비동기 DMA로 (`pinned-ring-async-h2d`)
 
 - 분류: `data-pipeline`
-- 병목: `dataloader-stall`, `host-sync`, `pcie-transfer`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 병목: `dataloader-stall`, `gpu-idle`, `host-sync`, `pcie-transfer`
+- 사용 저장소: 1개
 
 ## 사례
 

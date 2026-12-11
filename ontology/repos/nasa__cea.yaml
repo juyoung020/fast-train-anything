@@ -8,7 +8,7 @@ summary: 자유에너지 최소화 기반 화학평형·로켓·충격파·폭�
 speed_claims: []
 techniques:
   - id: reduced-element-space-newton
-    new: true
+    new: false
     name: "기체 화학종 변수를 해석적으로 소거해 뉴턴 선형계 크기를 화학종 수(수백~2000+)에서 원소·활성 응축상 수(수~십수 개)로 축소하고 사전 할당 행렬 버퍼를 인플레이스 재사용"
     category: problem-structure
     bottlenecks: [algorithmic-complexity, memory-capacity]
@@ -28,7 +28,7 @@ techniques:
       - "응축상 활성 집합 변경이나 미량 원소 소멸로 축소 행렬이 특이해질 수 있으므로 correct_singular에서 원소 축소·복원 로직이 필수임"
     training_use: 다종 화학반응·열역학 평형 시뮬레이션이나 CFD 결합 연소 모델에서 O(N_species^3) 대신 O(N_elem^3) 비용으로 평형 조성을 푼다.
   - id: warm-start-seed-rollback
-    new: true
+    new: false
     name: "EqSolution 워크스페이스와 마지막 수렴 시드(온도·몰수·활성 응축상)를 스윕 간 재사용하고 비수렴 시 안전 시드로 자동 롤백"
     category: warm-start-continuation
     bottlenecks: [iteration-count, wallclock-eval-cost]
@@ -50,7 +50,7 @@ techniques:
       - "이전 풀이의 임시 뉴턴 스텝 상태(pi_prev, j_switch, tsize)를 초기화하지 않으면 재사용 시 수렴 실패를 유발하므로 reset_iteration_state가 필수임"
     training_use: 노즐 팽창 스테이션, 연소 압력/당량비 테이블 생성, 시뮬레이션 연속 스텝에서 직전 평형해를 초기값으로 재사용해 뉴턴 반복 횟수와 할당을 줄인다.
   - id: smooth-log-concentration-gating
-    new: true
+    new: false
     name: "미량 화학종 하드 절단을 오버플로 없는 시그모이드 게이트와 해석적 로그 극한 미분으로 대체해 미분 가능한 평형 해석 지원"
     category: differentiation
     bottlenecks: [ill-conditioning, correctness-risk]
@@ -87,7 +87,7 @@ techniques:
       - "수렴하지 않은 평형 상태에서 계산한 암시적 미분은 부정확하므로 check_closure_defect(||J*du/dx + Rx||) 검증이 권장됨"
     training_use: 다수 입력 파라미터에 대한 평형 물성 기울기를 유한차분(매 방향 재풀이) 대신 단일 선형 분해로 정확하고 빠르게 구한다.
   - id: log-space-damped-newton
-    new: true
+    new: false
     name: "몰수·온도를 로그 공간에서 갱신하고 주성분·미량종 변동 상한으로 해석적 감쇠 계수 lambda를 산출해 선탐색 재평가 없이 양수성 보장"
     category: convergence-control
     bottlenecks: [iteration-count, ill-conditioning]
@@ -103,7 +103,7 @@ techniques:
       - "감쇠 계수가 지나치게 보수적이면 해에서 먼 초기 구간에서 수렴 반복이 늘 수 있음"
     training_use: 양수 제약이 있는 농도·온도·압력 비선형 평형 풀이에서 추가 잔차 평가(백트래킹) 없이 발산과 음수 농도를 막는다.
   - id: horner-elemental-thermo-fit
-    new: true
+    new: false
     name: "9계수 NASA 열역학 다항식과 도함수를 공유 logT 인자를 받는 Fortran elemental Horner 형식으로 작성해 거듭제곱 호출 제거 및 벡터화 유도"
     category: vectorization
     bottlenecks: [instruction-throughput, wallclock-eval-cost]
@@ -125,7 +125,7 @@ techniques:
       - "호출자(mixture_calc_thermo)가 물성별로 구간 탐색과 log(T)를 중복 호출하면 elemental Horner의 이점이 일부 상쇄됨"
     training_use: 고빈도 물성·상태방정식 다항식 평가에서 pow() 호출을 FMA 친화적 Horner 곱셈-덧셈 연쇄로 대체해 CPU/GPU 처리량을 높인다.
   - id: precompiled-binary-thermo-db
-    new: true
+    new: false
     name: "2000종 이상의 ASCII 열역학·수송 물성 입력(thermo.inp, trans.inp)을 빌드 시 unformatted 이진 DB(thermo.lib, trans.lib)로 사전 컴파일"
     category: preprocessing-reduction
     bottlenecks: [preprocessing-cost, serialization]

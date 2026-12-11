@@ -7,7 +7,7 @@ relevance: partial
 summary: HF 의 분산·혼합 정밀도 학습 래퍼(DDP/FSDP2/DeepSpeed/TP 공통 API). 자체 커널은 없고 속도 관련은 학습 루프 수준 — 기울기 누적 중 all-reduce 생략, 한 배치 앞서 읽으며 non_blocking H2D, rank0 이 읽어 브로드캐스트하는 디스패처, 모듈 훅 기반 층별 가중치 오프로드.
 speed_claims: []
 techniques:
-  - id: defer-grad-sync-accumulation
+  - id: ddp-no-sync-grad-accumulation
     new: false
     name: accumulate() 가 step % num_steps 로 sync_gradients 를 정하고, 동기화가 필요 없는 마이크로배치는 DDP no_sync / FSDP2 set_requires_gradient_sync(False) 로 all-reduce 생략
     category: communication-overlap
@@ -26,7 +26,7 @@ techniques:
       - 데이터로더 마지막 배치에서는 누적 도중이라도 강제 동기화(end_of_dataloader)
     training_use: 기울기 누적 k 회마다 한 번만 통신 — 통신이 병목인 다중 GPU 파인튜닝
   - id: lookahead-batch-nonblocking-h2d
-    new: true
+    new: false
     name: DataLoaderShard 가 한 배치 앞서 next() 를 부르고 현재 배치는 non_blocking 으로 GPU 에 보내 H2D 와 다음 배치 읽기를 겹침
     category: data-pipeline
     bottlenecks: [dataloader-stall, pcie-transfer, gpu-idle]
@@ -45,7 +45,7 @@ techniques:
       - 한 배치 앞서 읽는 이유는 원래 '끝 감지'(end_of_dataloader) — 겹침은 부수 효과
     training_use: 학습 루프 데이터 공급 대기를 줄이는 기본값
   - id: rank0-dispatch-broadcast-batch
-    new: true
+    new: false
     name: DataLoaderDispatcher — rank0 만 데이터셋을 읽고 num_processes 배치를 이어붙여 구조를 broadcast_object_list 로 알린 뒤 텐서를 broadcast·분할
     category: data-pipeline
     bottlenecks: [preprocessing-cost, dataloader-stall]
@@ -65,7 +65,7 @@ techniques:
       - TP 는 같은 배치를 복제해 보냄
     training_use: 샤딩 못 하는 스트리밍 데이터셋에서 중복 읽기를 피할 때
   - id: layerwise-weight-offload-hook
-    new: true
+    new: false
     name: AlignDevicesHook — 모듈 forward 직전 weights_map(CPU/디스크)에서 실행 장치로 가중치를 올리고 직후 meta 로 되돌려, GPU 에는 한 모듈분 가중치만 상주
     category: memory-saving
     bottlenecks: [memory-capacity, pcie-transfer]

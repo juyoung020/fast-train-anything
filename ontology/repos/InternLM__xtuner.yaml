@@ -8,7 +8,7 @@ summary: InternLM 의 파인튜닝·RL 학습 엔진. v1 은 대형 MoE(DeepSeek
 speed_claims: []
 techniques:
   - id: domino-ep-microbatch-overlap
-    new: true
+    new: false
     name: 한 MoE 층 호출에 같은 모양 마이크로배치 여럿을 넣고 단계별로 번갈아 돌려(attn·gate→pre-dispatch→dispatch→expert→combine) 한 배치의 EP dispatch/combine 통신을 다른 배치의 전문가 계산 뒤에 숨김
     category: communication-overlap
     bottlenecks: [communication, gpu-idle]
@@ -29,8 +29,8 @@ techniques:
       - 순방향 이벤트(forward_previous_event)와 역방향 완료 이벤트를 짝으로 넘겨야 역전파에서도 겹침이 유지됨 — 하나만 주면 내부 오류로 막음
       - 마이크로배치 수만큼 활성 메모리가 동시에 살아 있음
     training_use: EP 통신 비중이 큰 MoE 학습에서 GPU 유휴를 없앤다(DeepSeek DualPipe 의 층 안 축소판)
-  - id: fp8-tilewise-grouped-gemm
-    new: true
+  - id: fp8-fine-grained-block-scaling
+    new: false
     name: MoE grouped GEMM 을 FP8 로 — 가중치는 128×128 블록 스케일, 활성은 1×128 타일 스케일, 역전파용 전치 양자화를 전문가별 128 배수로 패딩하며 한 커널에서 수행
     category: low-precision-training
     bottlenecks: [tensor-core-underuse, memory-bandwidth]
@@ -49,8 +49,8 @@ techniques:
       - 전치 양자화는 전문가별 토큰 수를 128 배수로 확장해야 wgrad GEMM 블록 정렬이 맞음
       - group_size 128 만 지원
     training_use: Hopper 이상에서 MoE 전문가 GEMM 을 FP8 텐서코어로 — DeepSeek V3 식 미세 단위 스케일링
-  - id: stacked-fp8-scale-precompute-fsdp
-    new: true
+  - id: fp8-weight-allgather
+    new: false
     name: FSDP 에서 같은 모양 가중치를 하나로 쌓아 블록별 FP8 스케일을 한 번에 계산(amax 는 reduce_mesh 로 MAX all-reduce)하고 각 파라미터에 미리 붙여 all-gather 전에 FP8 로 캐스팅
     category: communication-overlap
     bottlenecks: [launch-overhead, network-bandwidth]

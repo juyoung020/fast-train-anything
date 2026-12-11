@@ -8,7 +8,7 @@ summary: 대규모 병렬 차원축소(POD·DMD·SPOD) + 딥러닝 대리모델(
 speed_claims: []
 techniques:
   - id: tsqr-tree-reduction
-    new: true
+    new: false
     name: 행 분산 키 큰 행렬의 TSQR(로컬 QR → R 블록 log2(P) 단계 트리 병합) 후 n×n 작은 SVD로 POD
     category: parallelism-data
     bottlenecks: [communication, memory-capacity]
@@ -28,8 +28,8 @@ techniques:
     pitfalls:
       - 각 랭크의 행 수 ≥ 열 수(스냅샷 수)여야 한다(wrapper 문서 명시)
     training_use: 롤아웃·스냅샷 행렬(상태 차원 ≫ 샘플 수)의 PCA/POD를 다중 노드에서 n×n R만 주고받아 통신량을 스냅샷 수 제곱으로 묶는다
-  - id: randomized-svd-power-iteration
-    new: true
+  - id: randomized-svd-subspace-iteration
+    new: false
     name: 오버샘플링 + 거듭제곱 반복 q회의 병렬 무작위 SVD로 r개 모드만 계산
     category: model-reduction
     bottlenecks: [algorithmic-complexity]
@@ -43,7 +43,7 @@ techniques:
       - seed=-1이면 실행마다 결과가 달라진다(재현성 위해 고정)
     training_use: 관측·잠재 공간 차원축소에서 상위 r개 모드만 필요하면 전체 SVD 대신 무작위 스케치로 비용을 줄인다
   - id: energy-truncation-rank
-    new: true
+    new: false
     name: 특이값 잔차 비율(r<1)이나 고정 개수(r≥1)로 절단 랭크 자동 결정
     category: model-reduction
     bottlenecks: [memory-capacity]
@@ -54,7 +54,7 @@ techniques:
     pitfalls: []
     training_use: 대리모델 입력 차원을 에너지 기준으로 자르면 모델 크기와 학습 시간을 줄인다
   - id: gpu-context-warmup
-    new: true
+    new: false
     name: 랭크별 GPU 선택(rank % gpu_per_node) + 작은 matmul·QR·SVD로 CUDA 컨텍스트 예열
     category: measurement
     bottlenecks: [measurement-error, launch-overhead]

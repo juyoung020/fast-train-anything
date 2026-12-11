@@ -24,7 +24,7 @@ techniques:
       - "컴포넌트 추가·제거 시 아키타입 이동(행 복사) 비용 - 자주 바뀌는 것은 SparseSet 지정"
     training_use: 대량 개체 시뮬(군집·다중 에이전트)을 필드별 연속 배열로 두어 캐시·SIMD·GPU 업로드에 유리하게 만든다.
   - id: contiguous-slice-iteration
-    new: true
+    new: false
     name: 쿼리를 테이블 단위 연속 슬라이스로 받아 컴파일러 자동 벡터화(AVX2)
     category: simd-intrinsics
     bottlenecks: [instruction-throughput, python-overhead]
@@ -42,7 +42,7 @@ techniques:
       - "변경 감지 틱 갱신이 있으면 슬라이스 반복 이점이 줄어 no_detection 변형 벤치를 따로 둠"
     training_use: 개체 루프를 엔티티별 반복자 대신 연속 슬라이스 커널로 짜서 SIMD 를 확보한다.
   - id: access-conflict-parallel-scheduler
-    new: true
+    new: false
     name: 시스템별 컴포넌트 접근 집합 충돌 비트셋으로 비충돌 시스템 자동 병렬 실행
     category: cpu-parallel
     bottlenecks: [load-imbalance, developer-time]
@@ -58,7 +58,7 @@ techniques:
       - "배타 시스템·지연 명령(apply_deferred)이 동기화 지점이 됨"
     training_use: 시뮬 단계(물리·센서·보상)를 읽기/쓰기 집합으로 선언하면 독립 단계가 자동으로 병렬화된다.
   - id: batching-strategy-par-iter
-    new: true
+    new: false
     name: par_iter 배치 크기를 항목수/스레드수로 자동, 상·하한과 스레드당 배치 수 조절
     category: scheduling-batching
     bottlenecks: [load-imbalance, launch-overhead]
@@ -74,7 +74,7 @@ techniques:
       - "항목별 작업량이 균일하다는 가정 - 불균일하면 batches_per_thread 를 늘려 부하 분산"
     training_use: CPU 병렬 개체 업데이트에서 작업 단위 크기를 스케줄 오버헤드와 부하 균형 사이로 맞춘다.
   - id: fixed-timestep-accumulator
-    new: true
+    new: false
     name: FixedUpdate 고정 타임스텝 누적기
     category: divergence
     bottlenecks: [correctness-risk]

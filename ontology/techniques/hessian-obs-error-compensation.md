@@ -1,10 +1,10 @@
 # 층별 Hessian(2XX^T) 역행렬의 상삼각 Cholesky 인자로 열 단위 양자화·가지치기 후 남은 열에 오차 보정(OBS), 128열 블록 지연 갱신 (`hessian-obs-error-compensation`)
 
 - 분류: `quantization`
-- 병목: `algorithmic-complexity`, `correctness-risk`
-- 사용 저장소: 2개 · 씨앗 목록에 없는 새 기법
+- 병목: `algorithmic-complexity`, `correctness-risk`, `ill-conditioning`, `memory-capacity`
+- 사용 저장소: 3개
 
-다른 이름: BlockLDLQ — Hessian 의 블록 LDL 분해로 벡터 단위 양자화 오차를 남은 열에 보정(GPTQ 와 동등) / 층별 Hessian(2XX^T) 역행렬의 상삼각 Cholesky 인자로 열 단위 양자화·가지치기 후 남은 열에 오차 보정(OBS), 128열 블록 지연 갱신
+다른 이름: BlockLDLQ — Hessian 의 블록 LDL 분해로 벡터 단위 양자화 오차를 남은 열에 보정(GPTQ 와 동등) / GPTQ Hessian 누적을 바이트 예산으로 청크 분할(FP32 스테이징 버퍼 재사용), Cholesky 실패 시 감쇠 후보로 복구 / 층별 Hessian(2XX^T) 역행렬의 상삼각 Cholesky 인자로 열 단위 양자화·가지치기 후 남은 열에 오차 보정(OBS), 128열 블록 지연 갱신
 
 ## 사례
 
@@ -29,4 +29,10 @@ W1[:, i:] -= err1.unsqueeze(1).matmul(Hinv1[i, i:].unsqueeze(0))
 ...
 W[:, i2:] -= Err1.matmul(Hinv[i1:i2, i2:])   # 블록 끝에 한 번에 GEMM 으로 지연 갱신
 ```
+
+### [ModelCloud/GPTQModel](../../analyses/ModelCloud__GPTQModel.md)
+
+- 근거: [gptqmodel/quantization/gptq.py · GPTQ.resolve_hessian_chunk_size / recover_damped_hessian_factor](https://github.com/ModelCloud/GPTQModel/blob/1165802e35751d3914929233385057207e74079a/gptqmodel/quantization/gptq.py)
+- 학습에 쓰는 법: 큰 층의 2차 통계는 메모리 예산 청크로 누적하고 분해 실패는 감쇠 증가로 복구
+- 함정: 같은 누적기에 두 addmm_ 가 동시에 쓰지 않도록 _can_accumulate_into 검사
 

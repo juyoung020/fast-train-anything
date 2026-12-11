@@ -7,7 +7,7 @@ relevance: partial
 summary: JAX 체크포인트·저장 라이브러리. 비동기 체크포인터는 장치→호스트 전송만 끝나면 학습을 돌려주고 커밋(파일 쓰기)은 백그라운드 스레드에서 기다리며, 복제된 샤드는 replica-parallel 로 복제본들이 축을 나눠 각자 일부만 쓰고, TensorStore OCDBT 로 작은 파일 수를 줄이며, 다계층(로컬 RAM/디스크 + 영구 저장) 긴급 체크포인트를 실험 기능으로 둔다.
 speed_claims: []
 techniques:
-  - id: async-checkpoint-staging
+  - id: async-checkpoint-writer
     new: false
     name: 저장 호출은 호스트 복사 후 즉시 반환, 커밋 future 는 백그라운드 스레드가 기다리고 장벽·원자적 이름 변경으로 완료
     category: postprocessing-reduction
@@ -24,7 +24,7 @@ techniques:
       - 다음 저장 전에 이전 커밋이 끝나야 함(동시 두 개 금지), 완료 전 프로세스 종료 시 미완 체크포인트는 원자적 커밋 덕에 무시됨
     training_use: JAX/Flax RL 학습에서 체크포인트를 학습 스텝과 겹친다
   - id: replica-parallel-save
-    new: true
+    new: false
     name: 여러 장치에 복제된 샤드를 나눌 수 있는 축으로 복제본 수만큼 잘라 각 복제본이 조각 하나만 호스트로 옮겨 저장
     category: postprocessing-reduction
     bottlenecks: [postprocessing-cost, pcie-transfer, load-imbalance]
@@ -42,7 +42,7 @@ techniques:
       - pinned_host 메모리의 작은 배열은 슬라이스 시 멈춤 가능 — 1024 원소 배수·마지막 축 128 배수일 때만(임시 우회)
     training_use: 데이터 병렬로 복제된 가중치 저장을 모든 GPU 가 1/N 씩 나눠 D2H·쓰기 시간을 1/N 로
   - id: multi-tier-emergency-checkpoint
-    new: true
+    new: false
     name: 자주 저장하는 로컬(호스트 RAM·로컬 디스크) 체크포인트와 드문 영구 저장 체크포인트를 분리, 장애 시 다른 슬라이스 복제본에서 복구
     category: postprocessing-reduction
     bottlenecks: [postprocessing-cost, straggler]

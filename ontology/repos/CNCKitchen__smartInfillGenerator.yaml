@@ -52,7 +52,7 @@ speed_claims:
     caveats: []
 techniques:
   - id: two-phase-slab-scatter
-    new: true
+    new: false
     name: 셀을 z-슬랩으로 묶어 짝수 슬랩 동시 → 홀수 슬랩 동시, 2단계 scatter-add 로 원자 연산·락 없이 병렬(8색 패스 → join 2회)
     category: thread-sync-reduction
     bottlenecks: [lock-contention, cache-miss, load-imbalance]
@@ -72,7 +72,7 @@ techniques:
       - 슬랩 경계는 활성 셀 수 기준으로 나눠야 부하가 균형을 이룬다
     training_use: 입자→격자, 요소→노드 scatter 를 원자 연산 대신 공간 분할 2단계로 처리. 동기화 지점도 8회에서 2회로 줄어든다.
   - id: live-block-skip
-    new: true
+    new: false
     name: 해 전체에서 0으로 남는 죽은 16-노드 블록을 모든 노드 커널(평활·전달·CG 벡터 연산)에서 건너뜀
     category: sparsity
     bottlenecks: [memory-bandwidth]
@@ -102,7 +102,7 @@ techniques:
       - "f32 만 쓰면 K·u 상쇄 잡음이 정확도를 묶어 둔다. 상한은 κ ∝ (L/h)² 로 나빠지고, 세밀화 수렴 단언으로 막아 둠"
     training_use: 반복 솔버 내부 대부분은 f32 로, 잔차와 바깥 루프만 f64 로.
   - id: target-gated-kernel-form
-    new: true
+    new: false
     name: 대칭 행렬 곱을 열 누적(레지스터 24개)·행 내적 중 타깃별 실측 결과로 컴파일 시점 선택
     category: simd-intrinsics
     bottlenecks: [register-pressure, instruction-throughput]
@@ -114,7 +114,7 @@ techniques:
       - "주석: 바꾸기 전에 두 타깃 모두 다시 측정할 것. 128비트 레인에서는 넓은 누적기가 스필된다"
     training_use: 같은 커널도 SIMD 폭에 따라 최적 형태가 다르므로 const generic 으로 두 형태를 다 두고 타깃별로 고른다.
   - id: fused-smoother-pass
-    new: true
+    new: false
     name: 체비쇼프 한 스텝(잔차 차·Dinv 곱·방향·해 갱신)을 한 패스로 융합, 첫 스텝은 4연산을 1패스로
     category: kernel-fusion
     bottlenecks: [memory-bandwidth, memory-roundtrip]
@@ -127,7 +127,7 @@ techniques:
     pitfalls: []
     training_use: 메모리 대역 한계인 벡터 연산 사슬은 한 루프로 묶고, 대칭 블록은 압축 저장한다.
   - id: semicoarsening
-    new: true
+    new: false
     name: 축마다 따로 반감하는 다중격자 조대화. 얇은 판도 면내 계층을 유지하고 벽돌 셀의 KE 를 다시 적분
     category: algo-selection
     bottlenecks: [iteration-count, ill-conditioning]
@@ -141,7 +141,7 @@ techniques:
       - 벽돌형 셀의 KE 는 정육면체 KE 의 배수가 아니므로 다시 적분해야 한다
     training_use: 비등방 격자에서 다중격자 단계가 무너지지 않게 한다.
   - id: solver-warm-start
-    new: true
+    new: false
     name: SIMP 반복마다 이전 변위로 CG 웜 스타트, 최대 고유값 추정 power iteration 도 저장된 고유벡터에서 재시작(콜드 8회 → 웜 3회)
     category: warm-start-continuation
     bottlenecks: [iteration-count]
@@ -153,7 +153,7 @@ techniques:
       - "power iteration 은 아래에서 접근하므로 lmax 에 1.1 안전 여유를 둔다. 과소 추정하면 체비쇼프가 발산"
     training_use: 연속된 비슷한 문제(다음 시뮬 스텝, 다음 최적화 반복)는 직전 해·스펙트럼 추정에서 출발한다.
   - id: unified-par-layer
-    new: true
+    new: false
     name: rayon 병렬과 순차 폴백(wasm 스레드 없음)을 헬퍼 두 개에 몰아 한 코드 경로로, 원소별 연산만 통과시켜 결과 동일
     category: cpu-parallel
     bottlenecks: [developer-time, correctness-risk]

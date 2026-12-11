@@ -103,7 +103,7 @@ techniques:
       - "N·f 가 static 이라 스텝 수가 바뀌면 재컴파일"
     training_use: 고정 dt 적분 루프를 scan 으로 넣어 스텝마다 파이썬 왕복이 없게 한다.
   - id: intrinsic-modal-nonlinear-rom
-    new: true
+    new: false
     name: 선형 FE(K,M) 모드로 투영한 고유(속도·변형률) 좌표 비선형 ODE — 2차 결합 텐서 사전계산
     category: model-reduction
     bottlenecks: [algorithmic-complexity]
@@ -120,7 +120,7 @@ techniques:
       - "모드 절단 정확도는 Nastran sol 400 과 대조로 확인"
     training_use: 유연 기체 동역학을 몇백 개 모드 좌표 2차 ODE 로 바꿔 RL 환경 스텝을 einsum 몇 번으로 만든다.
   - id: ad-response-sensitivity
-    new: true
+    new: false
     name: 응답 전체를 JAX AD 로 미분, 유한차분과 대조 검증
     category: differentiation
     bottlenecks: [wallclock-eval-cost]

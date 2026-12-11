@@ -8,7 +8,7 @@ summary: LLNL ODE/DAE/비선형 솔버 모음(CVODE·ARKODE·IDA·KINSOL). 벡�
 speed_claims: []
 techniques:
   - id: fused-integrator-vector-ops
-    new: true
+    new: false
     name: 적분기 내부의 연속 벡터 연산(abs·scale·addconst·inv 등)을 커널 하나로 융합(cv_usefused)
     category: kernel-fusion
     bottlenecks: [launch-overhead, memory-roundtrip]
@@ -28,7 +28,7 @@ techniques:
       - "융합 경로는 GPU 빌드(CUDA/HIP)에서만, 기본 cv_usefused=FALSE"
     training_use: GPU 적분 스텝 안의 원소별 연산 사슬을 한 커널로 묶어 launch 와 전역 메모리 왕복을 줄인다.
   - id: multi-reduction-single-launch
-    new: true
+    new: false
     name: 여러 벡터 내적(DotProdMulti)·선형결합을 그리드=nvec 커널 하나와 축소 버퍼 한 번 복사로
     category: thread-sync-reduction
     bottlenecks: [host-sync, launch-overhead]
@@ -44,7 +44,7 @@ techniques:
       - "포인터 배열을 장치로 복사하는 FusedBuffer 준비 비용 — 벡터 수가 적으면 이득 작음"
     training_use: GMRES 직교화처럼 내적이 여러 개 필요한 곳에서 내적마다 동기화하지 말고 한 커널·한 동기로 끝낸다.
   - id: pinned-reduction-buffer-reuse
-    new: true
+    new: false
     name: 축소 결과용 장치/핀 호스트 버퍼를 크기 늘 때만 재할당, 핀 할당 실패 시 일반 메모리
     category: memory-layout
     bottlenecks: [pcie-transfer, host-sync]
@@ -56,7 +56,7 @@ techniques:
     pitfalls: []
     training_use: 스텝마다 GPU 에서 스칼라(노름·보상 합)를 읽어야 하면 핀 버퍼를 재사용해 할당·전송 지연을 줄인다.
   - id: batched-block-diagonal-solve
-    new: true
+    new: false
     name: 독립 소형 계 다수를 블록대각 CSR 로 모아 cuSOLVER 배치 QR(기호 분석 1회 재사용)
     category: linear-algebra
     bottlenecks: [launch-overhead, low-occupancy]
@@ -68,8 +68,8 @@ techniques:
     pitfalls:
       - "희소 구조가 바뀌면 기호 분석을 다시 해야 함(재사용 불가 주석)"
     training_use: 환경 N 개의 암시적 적분 선형계(모양 같음)를 블록대각 배치 하나로 풀어 GPU 를 채운다.
-  - id: lagged-jacobian-setup
-    new: true
+  - id: jacobian-reuse-heuristic
+    new: false
     name: 선형계 설정(야코비안·전처리)을 최대 20 스텝마다 또는 gamma 변화가 클 때만 재계산
     category: convergence-control
     bottlenecks: [iteration-count, algorithmic-complexity]
@@ -84,7 +84,7 @@ techniques:
       - "강성 변화가 빠르면 오래된 야코비안으로 뉴턴 수렴 실패 → 재설정"
     training_use: 암시적 적분 환경에서 야코비안·분해를 여러 스텝 재사용해 스텝 비용을 줄인다.
   - id: pluggable-vector-backend
-    new: true
+    new: false
     name: NVector 추상화 하나로 serial/OpenMP/pthreads/CUDA/HIP/SYCL/RAJA/MPI 백엔드 교체
     category: sim-porting
     bottlenecks: [developer-time]

@@ -7,8 +7,8 @@ relevance: core
 summary: NVIDIA 공식 LLM 추론 라이브러리. 디코드 전용 XQA 어텐션(GQA 헤드 묶음을 MMA M 축에, Hopper 는 TMA 로더 워프그룹+GMMA 워프그룹 전문화, 시퀀스 분할 멀티블록, PDL), Lamport 방식(-0.0 표식) 플래그 없는 all-reduce 와 RMSNorm·양자화 융합, 마지막 웨이브 낭비를 최소화하는 CUTLASS 설정 선택, in-flight 배칭 용량 스케줄러를 갖췄다.
 speed_claims: []
 techniques:
-  - id: gqa-head-packing-mma
-    new: true
+  - id: gqa-head-packing
+    new: false
     name: 디코드 어텐션에서 K/V 헤드 하나를 공유하는 Q 헤드 묶음(GQA 그룹)을 MMA 의 M 축으로 쌓아 텐서코어 사용
     category: attention-kernels
     bottlenecks: [tensor-core-underuse, memory-bandwidth]
@@ -27,8 +27,8 @@ techniques:
     pitfalls:
       - 그룹이 작으면 M=64 로 반올림하면서 낭비 — 투기 디코딩처럼 Q 길이가 작고 고정이면 SWAP AB(토큰을 M 축으로)로 바꿈
     training_use: 배치 1 디코드처럼 행렬-벡터가 되는 어텐션은 같은 K/V 를 쓰는 쿼리들(GQA 헤드, 빔, 초안 토큰)을 M 축에 모아 행렬-행렬로 만들고 KV 를 한 번만 읽는다
-  - id: split-kv-multiblock-decode
-    new: true
+  - id: split-kv-flash-decoding
+    new: false
     name: 긴 KV 를 여러 CTA 가 나눠 부분 softmax(max, sum)를 만들고 마지막에 병합(멀티블록·flash-decoding)
     category: attention-kernels
     bottlenecks: [low-occupancy, latency-bound]
@@ -43,7 +43,7 @@ techniques:
       - 짧은 시퀀스에서는 병합 비용이 이득보다 커서 최소 타일 수 문턱을 둔다(multiBlockMinNbTiles, 코드에 튜닝 필요 표시)
     training_use: 배치가 작고 문맥이 긴 평가·롤아웃에서 SM 을 채우려면 시퀀스 축을 쪼갠다
   - id: warp-specialized-producer-consumer
-    new: true
+    new: false
     name: 워프그룹을 역할별로 나눔 — TMA 적재 워프 + QK GMMA·softmax 워프그룹 + PV GMMA 워프그룹
     category: async-pipelining
     bottlenecks: [latency-bound, tensor-core-underuse]
@@ -61,7 +61,7 @@ techniques:
       - 공유메모리 배리어(생산자-소비자)로 단계를 넘겨야 하며, 레지스터 예산을 역할별로 다르게 써야 occupancy 를 지킨다
     training_use: sm90 이상에서 메모리 바운드 커널은 적재 전담 워프와 계산 워프를 분리해 TMA 대기와 계산을 겹친다
   - id: programmatic-dependent-launch
-    new: true
+    new: false
     name: PDL(griddepcontrol / cudaGridDependencySynchronize)로 앞 커널 꼬리와 다음 커널 프롤로그를 겹침
     category: launch-sync
     bottlenecks: [launch-overhead, latency-bound]
@@ -77,7 +77,7 @@ techniques:
       - 앞 커널 출력에 의존하는 읽기는 반드시 의존 동기화 뒤로 — 그 전에는 주소 계산·상수 적재만
     training_use: 작은 커널이 줄지어 도는 디코드·환경 스텝에서 런치 사이 빈 시간을 줄인다(CUDA Graph 와 함께)
   - id: lamport-flag-free-allreduce
-    new: true
+    new: false
     name: 수신 버퍼를 -0.0 으로 채워 두고 값이 -0 이 아니게 될 때까지 데이터 자체를 폴링 — 별도 플래그·배리어 없는 one-shot all-reduce, 3중 버퍼 순환 청소
     category: multi-device
     bottlenecks: [communication, latency-bound]
@@ -97,7 +97,7 @@ techniques:
       - 버퍼 3개 순환 — 지금 쓰는 것, 남이 읽는 것, 청소할 것
     training_use: 텐서 병렬 소형 all-reduce(토큰 수 적음)는 왕복 동기화 없이 한 번에 끝내 지연을 줄인다
   - id: fused-allreduce-norm-quant
-    new: true
+    new: false
     name: all-reduce + 잔차 더하기 + RMSNorm + FP8/FP4 양자화를 한 커널로
     category: kernel-fusion
     bottlenecks: [memory-roundtrip, launch-overhead]
@@ -128,7 +128,7 @@ techniques:
       - n >= SM수*256 이면 split-k 를 끈다
     training_use: 직접 고른 GEMM 타일이 SM 수에 맞지 않아 마지막 웨이브가 비는지 이 식으로 먼저 계산한다
   - id: kv-cache-16b-interleaved-layout
-    new: true
+    new: false
     name: K 캐시를 [B,H,Dh/x,L,x](x=16바이트 원소 수)로 두어 스레드마다 16B 벡터 적재
     category: memory-layout
     bottlenecks: [uncoalesced-access, memory-bandwidth]

@@ -1,10 +1,22 @@
-# ADMM 벌점 rho를 스펙트럼(최대·최소 고유값)/OSQP/선형 규칙으로 적응 갱신 (`adaptive-penalty-update`)
+# 벌점·로그/역 장벽(relaxed barrier) 손실로 제약을 미분 가능한 항으로 (`adaptive-penalty-update`)
 
-- 분류: `convergence-control`
-- 병목: `ill-conditioning`, `iteration-count`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 분류: `gradient-based`
+- 병목: `correctness-risk`, `ill-conditioning`, `iteration-count`
+- 사용 저장소: 2개
+
+다른 이름: ADMM 벌점 rho를 스펙트럼(최대·최소 고유값)/OSQP/선형 규칙으로 적응 갱신 / 벌점·로그/역 장벽(relaxed barrier) 손실로 제약을 미분 가능한 항으로
 
 ## 사례
+
+### [pnnl/neuromancer](../../analyses/pnnl__neuromancer.md)
+
+- 근거: [src/neuromancer/loss.py · PenaltyLoss / BarrierLoss](https://github.com/pnnl/neuromancer/blob/3f71d76088711e181624d01d3063af38c5565260/src/neuromancer/loss.py)
+- 학습에 쓰는 법: 학습형 최적화·안전 RL 에서 제약 위반을 손실로 넣는다.
+- 함정: 장벽은 실행 불가 영역에서 정의되지 않음 - upper_bound·shift 로 완화
+
+```
+self.barriers = {'log10': lambda value: -torch.log10(-value), ...}
+```
 
 ### [stack-of-tasks/pinocchio](../../analyses/stack-of-tasks__pinocchio.md)
 

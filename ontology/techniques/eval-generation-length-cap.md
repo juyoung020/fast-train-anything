@@ -1,8 +1,8 @@
 # 평가 생성 길이를 max_length·max_new_tokens 중 작은 값으로 제한 (`eval-generation-length-cap`)
 
-- 분류: `measurement`
-- 병목: `tail-latency`, `wallclock-eval-cost`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 분류: `postprocessing-reduction`
+- 병목: `postprocessing-cost`, `tail-latency`, `wallclock-eval-cost`
+- 사용 저장소: 1개
 
 ## 사례
 

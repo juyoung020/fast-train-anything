@@ -33,7 +33,7 @@ techniques:
       - "|V| >> D 일 때만 메모리 절감과 속도 이득이 함께 옴"
     training_use: 어휘 큰 모델에서 손실 단계 메모리를 없애 배치·시퀀스를 키운다
   - id: softmax-sparsity-grad-filter
-    new: true
+    new: false
     name: 역전파에서 softmax 기울기 블록 전체가 filter_eps 미만이면 그 블록 matmul 을 건너뛰기
     category: sparsity
     bottlenecks: [compute-bound, tensor-core-underuse]
@@ -52,7 +52,7 @@ techniques:
       - 정확성 확인용으로 필터 없는 cce_exact 를 기준점으로 둠
     training_use: 대부분 확률이 0 에 가까운 큰 어휘 softmax 기울기에서 쓸모없는 블록 연산을 생략
   - id: vocab-reorder-by-avg-logit
-    new: true
+    new: false
     name: 평균 로짓으로 어휘를 정렬해 무시 가능 원소를 같은 블록에 모아 블록 건너뛰기 비율 상승
     category: sparsity
     bottlenecks: [compute-bound]
@@ -68,7 +68,7 @@ techniques:
     pitfalls: []
     training_use: 블록 희소성 기반 건너뛰기는 데이터 재배치로 블록을 균일하게 만들 때 효과가 커진다
   - id: spinlock-blocked-accumulate
-    new: true
+    new: false
     name: 여러 프로그램이 같은 기울기 행에 더할 때 D 구간별 스핀락(n_locks)으로 직렬화, 선택적 Kahan 합
     category: thread-sync-reduction
     bottlenecks: [lock-contention, numerical-drift]

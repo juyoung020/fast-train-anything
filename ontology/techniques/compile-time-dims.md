@@ -1,10 +1,10 @@
-# 타일 크기·단계 수·그룹 크기를 템플릿 상수로 하고 쓸모 있는 조합만 인스턴스화 (`compile-time-dims`)
+# 타일·스테이지·MMA 모양·스위즐 여부를 comptime 매개변수로 두고 assert 로 레이아웃(레지스터 주소공간·정적 stride) 검증 (`compile-time-dims`)
 
 - 분류: `registers-occupancy`
-- 병목: `branch-divergence`, `instruction-throughput`, `memory-roundtrip`, `register-pressure`
-- 사용 저장소: 9개
+- 병목: `branch-divergence`, `correctness-risk`, `instruction-throughput`, `memory-roundtrip`, `register-pressure`
+- 사용 저장소: 11개
 
-다른 이름: CRTP + 컴파일 시점 차원·미분 차수 템플릿 인자, if constexpr 로 분기 제거 / DIM 을 컴파일 상수로 박아 상태를 레지스터 상주 / 변수 수·노드 수를 StaticInt/Val 로 컴파일 상수화 / 블록 크기 템플릿 인자 + __launch_bounds__ / 엔진 수·경로 수·흐름 수를 constexpr + static_assert(2의 거듭제곱)로 고정 / 요소 종류를 템플릿 인자로(if constexpr) / 차원·변수 수·정밀도를 템플릿 상수로 박아 완전 언롤 / 타일 크기 전부 템플릿 상수 + __launch_bounds__ / 타일 크기·단계 수·그룹 크기를 템플릿 상수로 하고 쓸모 있는 조합만 인스턴스화
+다른 이름: (dtype, 인덱스형, 정렬 여부, maxtopk, 스레드 수, occupancy, B, B2, TMA 단계) 조합마다 인스턴스 파일 생성, __launch_bounds__ 에 목표 occupancy / CRTP + 컴파일 시점 차원·미분 차수 템플릿 인자, if constexpr 로 분기 제거 / DIM 을 컴파일 상수로 박아 상태를 레지스터 상주 / 변수 수·노드 수를 StaticInt/Val 로 컴파일 상수화 / 블록 크기 템플릿 인자 + __launch_bounds__ / 엔진 수·경로 수·흐름 수를 constexpr + static_assert(2의 거듭제곱)로 고정 / 요소 종류를 템플릿 인자로(if constexpr) / 차원·변수 수·정밀도를 템플릿 상수로 박아 완전 언롤 / 타일 크기 전부 템플릿 상수 + __launch_bounds__ / 타일 크기·단계 수·그룹 크기를 템플릿 상수로 하고 쓸모 있는 조합만 인스턴스화 / 타일·스테이지·MMA 모양·스위즐 여부를 comptime 매개변수로 두고 assert 로 레이아웃(레지스터 주소공간·정적 stride) 검증
 
 ## 사례
 
@@ -51,6 +51,22 @@ class My3D : public cppoptlib::function::FunctionCRTP<
 
 - 근거: [pyfr/backends/base/makoutil.py · array, dot](https://github.com/PyFR/PyFR/blob/6c98fd739dbd1e275484343b9a81891952abaa96/pyfr/backends/base/makoutil.py)
 - 학습에 쓰는 법: 관측 차원·에이전트 수를 상수로 넣어 루프를 풀고 레지스터에 상주
+
+### [deepseek-ai/DeepSelect](../../analyses/deepseek-ai__DeepSelect.md)
+
+- 근거: [csrc/cuda_kernels/v3/instantiations · value_bf16_..._maxtopk_512_numthreads_256_occupancy_2_b_4096_b2_4096_tma_4.cu](https://github.com/deepseek-ai/DeepSelect/blob/e90f113014a2b8ad49082ecc4829c4511b1e9c13/csrc/cuda_kernels/v3/instantiations)
+- 학습에 쓰는 법: 형태별 특화 인스턴스로 레지스터·공유메모리 예산을 고정.
+
+### [modular/modular](../../analyses/modular__modular.md)
+
+- 근거: [max/kernels/src/linalg/matmul/gpu/_multistage_gemm_gpu.mojo · multistage_mma / _pack_c_frags_as_a_frags](https://github.com/modular/modular/blob/f15175c6a84bc36b2b1946131084757be87c7980/max/kernels/src/linalg/matmul/gpu/_multistage_gemm_gpu.mojo)
+- 학습에 쓰는 법: 커널 레지스터 상주 가정을 컴파일 시간 assert 로 박아 리팩터링 중 스필 회귀를 막는다
+
+```
+comptime assert src.address_space == .local, "src must be in registers"
+comptime assert dst.dtype.is_half_float() and src.dtype == .float32
+comptime assert dst.static_stride[1] == 1 and src.static_stride[1] == 1
+```
 
 ### [samayala22/tinyvlm](../../analyses/samayala22__tinyvlm.md)
 

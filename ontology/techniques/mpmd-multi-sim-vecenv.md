@@ -1,8 +1,8 @@
 # MPMD 동시 실행으로 외부 솔버 M개를 정책 하나에 연결(step_async/step_wait) (`mpmd-multi-sim-vecenv`)
 
-- 분류: `cpu-parallel`
+- 분류: `env-vectorization`
 - 병목: `sample-efficiency`, `wallclock-eval-cost`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 사용 저장소: 1개
 
 ## 사례
 

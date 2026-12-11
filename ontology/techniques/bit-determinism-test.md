@@ -1,10 +1,10 @@
-# 단순화 전후 잔차가 비트 동일한지 실제 모델(DFN 등)에 무작위 입력 스윕으로 검사 (`bit-determinism-test`)
+# 어느 체크포인트에서 재시작해도 비트 단위 동일 재현 (`bit-determinism-test`)
 
 - 분류: `verification`
 - 병목: `correctness-risk`
-- 사용 저장소: 4개
+- 사용 저장소: 6개
 
-다른 이름: CPU 단일 스레드 백엔드를 비트 기준, GPU는 허용오차 게이트 / deterministic 인자를 가진 커널 factory 를 찾아 두 번 실행 비트 비교 / 같은 장치 두 번 실행 비트 동일 / 단순화 전후 잔차가 비트 동일한지 실제 모델(DFN 등)에 무작위 입력 스윕으로 검사
+다른 이름: CPU 단일 스레드 백엔드를 비트 기준, GPU는 허용오차 게이트 / PerformanceTest 가 끝 상태 위치·회전 해시를 출력, -validate_hash 로 일치 검사, -rs/-vs 로 매 스텝 상태 기록·대조(플랫폼 간) / 같은 장치 두 번 실행 비트 동일 / 같은 프로세스에서 고속 경로 켜고·끄고 두 번 계산해 dtype·shape·NaN 위치·바이트·NaN 부호비트까지 비교(assert_bits_equal) / 단순화 전후 잔차가 비트 동일한지 실제 모델(DFN 등)에 무작위 입력 스윕으로 검사 / 어느 체크포인트에서 재시작해도 비트 단위 동일 재현
 
 ## 사례
 
@@ -15,11 +15,22 @@
 - 함정: mujoco-warp 접촉 풀이의 float atomic 순서가 경쟁적이라 GPU 접촉 시뮬은 1 ULP 차이가 혼돈적으로 커진다
 - 함정: PX4 다중 스레드 작업큐 순서 때문에 실제 PX4 SITL은 비트 재현 불가 → 기록한 액추에이터 스트림 개루프 재생으로 대체
 
-### [google-deepmind/mujoco_warp](../../analyses/google-deepmind__mujoco_warp.md)
+### [jrouwe/JoltPhysics](../../analyses/jrouwe__JoltPhysics.md)
 
-- 근거: [mujoco_warp/_src/determinism_test.py · (결정성 테스트)](https://github.com/google-deepmind/mujoco_warp/blob/1dff72d5c6cf2b927816af6889bbc854f6c48eb9/mujoco_warp/_src/determinism_test.py)
-- 학습에 쓰는 법: 학습 재현성이 필요하면 결정적 변형 커널과 비트 비교 테스트를 둔다.
-- 함정: atomic 순서 의존 필드는 제외
+- 근거: [Docs/PerformanceTest.md · -validate_hash / -rs / -vs](https://github.com/jrouwe/JoltPhysics/blob/6c9f691d604c3395d2da896122f03f0b195684dd/Docs/PerformanceTest.md)
+- 학습에 쓰는 법: 멀티스레드 시뮬의 결정성을 해시로 CI 검증
+
+### [optiland/optiland](../../analyses/optiland__optiland.md)
+
+- 근거: [tests/utils.py · assert_bits_equal](https://github.com/optiland/optiland/blob/0143aa7a5bbf36581db7af23af17006c96a4e812/tests/utils.py), [tests/test_trace_plan.py · 두 커널 비트 비교, 커널 선택 검사](https://github.com/optiland/optiland/blob/0143aa7a5bbf36581db7af23af17006c96a4e812/tests/test_trace_plan.py)
+- 학습에 쓰는 법: 커널 최적화 회귀 테스트를 허용오차가 아닌 비트 동일로
+- 함정: 컴파일 코드는 NaN 부호비트가 달라질 수 있어 ignore_nan_sign=True 를 근거와 함께만 허용
+- 함정: 덧셈·곱셈 비결합성 때문에 고속 경로도 범용 코드와 같은 연산 순서를 지켜야 함, x**2 는 배열이면 x*x 스칼라면 pow(스칼라 규칙)
+
+```
+A result that is only close is not equal.
+Do not change a test to accept a difference.
+```
 
 ### [pybamm-team/PyBaMM](../../analyses/pybamm-team__PyBaMM.md)
 
@@ -30,6 +41,11 @@
 //! CompiledModel::new simplifies the rhs before compiling it; on real models that must move
 //! no bits against a direct evaluation of the unsimplified DAG.
 ```
+
+### [ref/google](../../analyses/ref__google.md)
+
+- 근거: [https://arxiv.org/abs/2204.02311 · Bitwise determinism](https://github.com/ref/google/blob/0000000000000000000000000000000000000000/https://arxiv.org/abs/2204.02311)
+- 학습에 쓰는 법: 디버깅·SDC 판별의 전제
 
 ### [tangency-labs/fieldcraft](../../analyses/tangency-labs__fieldcraft.md)
 

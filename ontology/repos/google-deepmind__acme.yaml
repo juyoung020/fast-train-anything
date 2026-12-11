@@ -10,7 +10,7 @@ summary: DeepMind RL 컴포넌트 라이브러리. 중앙 배치 추론 서버(�
 speed_claims: []
 techniques:
 - id: central-batched-inference
-  new: true
+  new: false
   name: 액터들의 추론 요청을 모아 batch_size 단위로 장치에서 한 번에 실행, 모자라면 timeout 후 패딩해 고정 형상 유지
   category: scheduling-batching
   bottlenecks:
@@ -24,7 +24,7 @@ techniques:
   pitfalls: []
   training_use: 'CPU 환경 다수 + GPU 정책: 액터별 소배치 추론 대신 중앙 배치'
 - id: async-periodic-param-pull
-  new: true
+  new: false
   name: update_period 스텝/시간마다 ThreadPoolExecutor(1) 로 파라미터를 비동기 요청, 도착하면 교체(액터는 기다리지 않음)
   category: thread-sync-reduction
   bottlenecks:

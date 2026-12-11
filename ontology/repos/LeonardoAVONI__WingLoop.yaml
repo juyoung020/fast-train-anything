@@ -8,7 +8,7 @@ summary: 유연 항공기 해석기 ASWING을 subprocess 표준입출력으로 �
 speed_claims: []
 techniques:
   - id: chunked-cosim-steps
-    new: true
+    new: false
     name: 외부 시뮬과의 왕복을 K 스텝 묶음으로 줄여 IPC 비용 분할 상환
     category: training-loop
     bottlenecks: [serialization, host-sync]
@@ -23,7 +23,7 @@ techniques:
       - K를 키우면 제어 주기가 길어져 제어 품질과 맞교환(액션 반복과 같음)
     training_use: 외부 바이너리 시뮬 RL에서 action repeat·K스텝 묶음으로 프로세스 왕복 횟수를 줄인다
   - id: file-end-marker-sync
-    new: true
+    new: false
     name: 외부 프로그램이 쓴 파일을 크기 안정 + 끝 표식 둘 다로 완료 판정
     category: verification
     bottlenecks: [correctness-risk]

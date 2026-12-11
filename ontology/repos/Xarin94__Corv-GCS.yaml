@@ -8,7 +8,7 @@ summary: ArduPilot/INAV/Betaflight용 3D 지상국(Electron/JS에서 Qt·QRhi C+
 speed_claims: []
 techniques:
   - id: single-writer-snapshot-threads
-    new: true
+    new: false
     name: 데이터마다 소유 스레드 1개, 다른 스레드는 불변 스냅샷만 읽고 명령은 큐로
     category: cpu-parallel
     bottlenecks: [host-sync]
@@ -19,7 +19,7 @@ techniques:
     pitfalls: []
     training_use: 비동기 수집(액터·러너·학습기)에서 공유 상태 잠금 대신 소유 스레드 + 스냅샷 발행으로 경합을 없앤다
   - id: lru-cache-evict-callback
-    new: true
+    new: false
     name: 용량 고정 LRU 캐시, 축출 시 콜백으로 GPU 자원 해제
     category: memory-layout
     bottlenecks: [memory-capacity]

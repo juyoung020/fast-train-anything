@@ -1,10 +1,10 @@
-# 커널 시작에 반복 데이터 디스크립터(IterativeSolveData)를 공유메모리로 복사 (`shared-memory-stencil-cache`)
+# 타일링(smem 재사용)·privatization(지역 변수 복사) 점검 예제 (`shared-memory-stencil-cache`)
 
 - 분류: `memory-layout`
 - 병목: `memory-bandwidth`, `memory-roundtrip`
-- 사용 저장소: 4개
+- 사용 저장소: 6개
 
-다른 이름: memopt — 한 차원(loopdim)을 스레드 내부 루프로 돌리며 읽기 전용 스텐실 입력을 공유메모리·레지스터에 순환 캐시 / 블록 로컬 스토리지(BLS) — 구조 for 루프의 이웃 읽기를 블록 공유메모리 스크래치패드로 자동 전환 / 블록 행(threadIdx.y==0)이 평가점·법선을 공유메모리에 적재, 정점은 전역(L1) 유지 / 커널 시작에 반복 데이터 디스크립터(IterativeSolveData)를 공유메모리로 복사
+다른 이름: Pooling·1D Conv·Matmul 퍼즐에서 블록 입력을 smem에 한 번 올리고 재사용 / memopt — 한 차원(loopdim)을 스레드 내부 루프로 돌리며 읽기 전용 스텐실 입력을 공유메모리·레지스터에 순환 캐시 / 블록 로컬 스토리지(BLS) — 구조 for 루프의 이웃 읽기를 블록 공유메모리 스크래치패드로 자동 전환 / 블록 행(threadIdx.y==0)이 평가점·법선을 공유메모리에 적재, 정점은 전역(L1) 유지 / 커널 시작에 반복 데이터 디스크립터(IterativeSolveData)를 공유메모리로 복사 / 타일링(smem 재사용)·privatization(지역 변수 복사) 점검 예제
 
 ## 사례
 
@@ -12,6 +12,12 @@
 
 - 근거: [physx/source/gpusolver/src/CUDA/solverMultiBlock.cu · solveBlockPartition (__shared__ IterativeSolveData iterativeData)](https://github.com/NVIDIA-Omniverse/PhysX/blob/f87feb8a733d81fe168e427656bdcc11be104187/physx/source/gpusolver/src/CUDA/solverMultiBlock.cu)
 - 학습에 쓰는 법: 모든 스레드가 읽는 포인터 묶음은 공유메모리에 한 번 올려 전역 로드 반복 제거
+
+### [gpu-mode/lectures](../../analyses/gpu-mode__lectures.md)
+
+- 근거: [lecture_008/tiling.cu · 타일 matmul](https://github.com/gpu-mode/lectures/blob/09a09b68a691f979e1add2d5b0c6955b245bef42/lecture_008/tiling.cu), [lecture_008/privatization.cu · vectorAddPrivatized](https://github.com/gpu-mode/lectures/blob/09a09b68a691f979e1add2d5b0c6955b245bef42/lecture_008/privatization.cu)
+- 학습에 쓰는 법: 같은 전역 주소를 여러 번 갱신하는 집계(히스토그램·리플레이 우선순위)는 블록 사적 사본 후 병합
+- 함정: privatization 예제는 재사용이 없어 효과 없음 — 히스토그램처럼 같은 주소를 여러 번 갱신할 때 의미(privatization2.cu)
 
 ### [omlins/ParallelStencil.jl](../../analyses/omlins__ParallelStencil.jl.md)
 
@@ -43,6 +49,11 @@ cg::this_thread_block().sync();
 // Tried to put them in shared memory but got worse L1 hit rate.
 const float3 vertex0{v[0*v_ld + v0], v[1*v_ld + v0], v[2*v_ld + v0]};
 ```
+
+### [srush/GPU-Puzzles](../../analyses/srush__GPU-Puzzles.md)
+
+- 근거: [GPU_puzzlers.py · Puzzle 9 Pooling / 11 1D Convolution / 14 Matrix Multiply](https://github.com/srush/GPU-Puzzles/blob/b3c4b237d7f0dc6d82055b753c8ea6e0cbb845eb/GPU_puzzlers.py)
+- 학습에 쓰는 법: 스텐실형 시뮬(격자 유체·필드)의 smem 재사용 연습
 
 ### [taichi-dev/taichi](../../analyses/taichi-dev__taichi.md)
 

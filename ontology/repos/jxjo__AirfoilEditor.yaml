@@ -20,7 +20,7 @@ speed_claims:
       - NeuralFoil은 CST 근사로 인해 cl_max 부근에서 XFOIL보다 약간 낙관적일 수 있음
 techniques:
   - id: neural-surrogate-solver-replacement
-    new: true
+    new: false
     name: 고비용 점성 패널 풀이기(XFOIL)를 순수 NumPy MLP 대리모델(NeuralFoil) + 마할라노비스 신뢰도 게이트로 대체
     category: model-reduction
     bottlenecks: [wallclock-eval-cost]
@@ -40,7 +40,7 @@ techniques:
       - 8개 CST 가중치 피팅이 앞전 곡률을 약간 뭉갤 수 있어 실속 부근(cl_max) 정밀 설계는 XFOIL 참조 검증이 필요함
     training_use: RL·형상 최적화 초기 탐색에서 비싼 물리 풀이기를 경량 MLP 대리모델로 교체하되 입력 잠재공간 마할라노비스 거리로 OOD 신뢰도를 함께 산출해 고충실도 폴백 기준으로 삼는다.
   - id: multi-re-vectorized-surrogate-batch
-    new: true
+    new: false
     name: 호환되는 다중 레이놀즈 수 폴라를 하나의 (N_re*N_alpha, 25) 행렬로 묶어 단일 GEMM 배치 추론 후 슬라이스 분배
     category: vectorization
     bottlenecks: [python-overhead, memory-bandwidth]
@@ -58,7 +58,7 @@ techniques:
       - 레이놀즈 수 외 설정(ncrit, 플랩, 천이 위치 등)이 다르면 t1_batch_key로 배치 그룹을 분리해야 함
     training_use: 다수의 조건(Re, Mach, 받음각 등) 스윕을 파이썬 루프 대신 단일 행렬곱 배치로 평탄화해 BLAS 활용률을 극대화한다.
   - id: warm-started-continuation-sweep
-    new: true
+    new: false
     name: T2 양력계수 스윕에서 직전 수렴 받음각을 초기 추정으로 재사용하고 최초 실패 시 냉시동 재시도 없이 경계 구간만 세분화
     category: warm-start-continuation
     bottlenecks: [iteration-count, wallclock-eval-cost]
@@ -76,7 +76,7 @@ techniques:
       - 비단조 곡선(실속 이후)에서는 최초 실패 중단 정책이 물리적 cl_max를 약간 과소평가할 수 있음
     training_use: 파라메트릭 스윕이나 순차 트림에서 인접 해를 초기값으로 잇고, 수렴 불가 영역을 감지하면 즉시 중단해 낭비 평가를 막는다.
   - id: eager-npz-weight-preload
-    new: true
+    new: false
     name: 추론 지연 제거를 위해 모듈 임포트 시 모든 대리모델 가중치(.npz)와 분포 통계를 메모리에 사전 적재
     category: data-pipeline
     bottlenecks: [latency-bound, serialization]
@@ -93,7 +93,7 @@ techniques:
       - 쓰지 않는 크기(xxsmall~xxxlarge 8종)까지 전부 즉시 로드하므로 프로세스 기동 시간과 RAM 점유가 불필요하게 늘어남(lazy cache가 더 유리할 수 있음)
     training_use: 워커 프로세스나 평가 루프에서 소형 대리모델·테이블을 매 호출 디스크에서 읽지 않고 메모리에 상주시키되, 다중 모델 크기는 지연 캐싱(LRU)으로 기동비를 줄인다.
   - id: coarse-re-grid-polar-interp
-    new: true
+    new: false
     name: 고정된 거친 Re 격자(10k~3.2M)의 사전 계산/디스크 캐시된 T1 폴라 사이를 보간해 임의 Re 폴라를 고속 생성
     category: memory-layout
     bottlenecks: [wallclock-eval-cost]

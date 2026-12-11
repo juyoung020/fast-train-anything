@@ -19,7 +19,7 @@ speed_claims:
       - 정량 벤치·문제 정의 미기재 정성적 주장
 techniques:
   - id: dual-backend-dispatch
-    new: true
+    new: false
     name: numpy/CasADi 이중 백엔드 디스패치로 물리 코드 하나를 수치·기호 양쪽에
     category: differentiation
     bottlenecks: [developer-time, python-overhead]
@@ -33,7 +33,7 @@ techniques:
       - 기호 경로에서는 파이썬 분기(if x > 0)가 불가 — np.where 류 사용 강제
     training_use: 환경 동역학을 numpy·JAX·CasADi 어디서나 돌게 짜면 같은 코드로 롤아웃(수치)과 궤적 최적화(기호 미분)를 공유.
   - id: variable-scale-log-transform
-    new: true
+    new: false
     name: 변수 스케일 지정 + 양수 변수 로그 변환
     category: convergence-control
     bottlenecks: [ill-conditioning, iteration-count]
@@ -52,7 +52,7 @@ techniques:
       - docstring - IPOPT 는 이론상 스케일 불변이지만 부동소수 정밀도 때문에 스케일 불량 문제는 실제로 풀기 어렵다
     training_use: 크기 범위가 몇 자리씩 다른 물리 파라미터(질량·면적·출력)는 로그 공간에서 최적화·학습한다.
   - id: freeze-variables-as-parameters
-    new: true
+    new: false
     name: 변수 범주 동결을 파라미터로 — 재구성 없이 값만 교체
     category: warm-start-continuation
     bottlenecks: [recompilation, developer-time]
@@ -64,7 +64,7 @@ techniques:
       - freeze_style="float" 은 상수로 박혀 캐시 로드와 호환 안 됨
     training_use: 하위 시스템을 고정하고 나머지만 최적화할 때 그래프를 다시 만들지 않고 파라미터 값만 바꾼다.
   - id: param-sweep-warm-start
-    new: true
+    new: false
     name: 파라미터 스윕에서 직전 해로 다음 풀이 웜스타트(연속법)
     category: warm-start-continuation
     bottlenecks: [iteration-count]
@@ -76,7 +76,7 @@ techniques:
       - 스윕이 직렬(Running optimization sweep in serial)
     training_use: 비행 조건 격자에서 트림·최적 궤적 데이터셋을 만들 때 이웃 해로 시작하면 반복이 준다.
   - id: smooth-surrogate-functions
-    new: true
+    new: false
     name: max/min/abs 를 hardness 조절 softmax 류로 매끈하게
     category: problem-structure
     bottlenecks: [iteration-count, ill-conditioning]
@@ -90,7 +90,7 @@ techniques:
       - hardness 가 너무 크면 다시 미분 불연속에 가까워지고, 작으면 모델 편향
     training_use: 미분 가능 시뮬·보상에서 max/clip 을 매끈한 근사로 바꾸면 기울기 기반 최적화·정책 기울기가 안정.
   - id: ipopt-options-tuning
-    new: true
+    new: false
     name: IPOPT adaptive mu + fast_step_computation, 선택적 CasADi jit·expand
     category: algo-selection
     bottlenecks: [iteration-count, python-overhead]

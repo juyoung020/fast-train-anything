@@ -26,7 +26,7 @@ techniques:
       - "AS-RTI 는 PREPARATION_AND_FEEDBACK 미지원(자동으로 PREPARATION)"
     training_use: 정책/MPC 루프에서 관측과 무관한 계산을 이전 스텝 끝에 미리 해 관측-행동 지연을 줄인다.
   - id: as-rti-advanced-step
-    new: true
+    new: false
     name: AS-RTI — 예측 상태로 준비 단계에서 레벨 A~D(선형계 재사용~완전 반복)만큼 추가 반복
     category: warm-start-continuation
     bottlenecks: [iteration-count, tail-latency]
@@ -78,7 +78,7 @@ techniques:
       - "check_code_reuse_possible: json 비교로 재생성·재빌드 생략 가능(배치 솔버 docstring)"
     training_use: 모델별 고정 크기 C 코드를 생성해 MPC 를 학습 루프·임베디드에서 호출한다.
   - id: structure-exploiting-integrator
-    new: true
+    new: false
     name: GNSF·lifted IRK 적분기 + 1·2차 민감도 동시 계산
     category: integrator-solver
     bottlenecks: [algorithmic-complexity]
@@ -92,7 +92,7 @@ techniques:
     pitfalls: []
     training_use: 동역학의 선형 부분을 분리(GNSF)해 암시적 적분의 뉴턴 크기를 줄인다.
   - id: batch-outer-parallel-inner-serial
-    new: true
+    new: false
     name: 배치 OCP/시뮬 솔버 — 문제 단위로 OpenMP 병렬, 라이브러리 내부 스레드는 1 로 고정해 과다구독 방지
     category: thread-sync-reduction
     bottlenecks: [thread-oversubscription, wallclock-eval-cost]
@@ -109,7 +109,7 @@ techniques:
       - "안쪽(문제 내부 단계 병렬) OpenMP 와 바깥 배치 병렬이 겹치면 스레드 과다구독"
     training_use: 환경 N 개 각각 MPC 를 풀 때 문제 단위로 병렬화하고 솔버 내부 스레드는 끈다(RL+MPC 하이브리드, 데이터 생성).
   - id: openmp-stage-parallel
-    new: true
+    new: false
     name: 지평선 단계별 선형화·메모리 연결을 omp for nowait 로 병렬, 끝나면 스레드 수 복원
     category: cpu-parallel
     bottlenecks: [algorithmic-complexity]

@@ -8,7 +8,7 @@ summary: 인텔 주도 딥러닝 기본 연산 라이브러리(PyTorch·TensorFl
 speed_claims: []
 techniques:
   - id: runtime-jit-asm-kernel
-    new: true
+    new: false
     name: Xbyak 기반 jit_generator 로 모양·데이터형·ISA·post-op 조합마다 전용 기계어를 실행 시 생성(BRGeMM 커널 등)
     category: codegen
     bottlenecks: [instruction-throughput, register-pressure]
@@ -22,7 +22,7 @@ techniques:
     pitfalls: [생성 비용이 커서 캐시 없이 매 호출 생성하면 손해 → 프리미티브 캐시]
     training_use: 형태가 고정된 학습 루프에서는 첫 스텝에 생성된 커널을 계속 재사용
   - id: register-blocked-microkernel
-    new: true
+    new: false
     name: "BRGeMM 누산기 배정 — accm(ld_block, bd, ld) = 최대 유효 레지스터 - 1 - (bd*ld_block + ld), 브로드캐스트·로드 레지스터는 그 아래, 남은 수로 bd_block×ld_block2 결정"
     category: registers-occupancy
     bottlenecks: [register-pressure]
@@ -40,7 +40,7 @@ techniques:
       - "ldb 로 인덱싱하면 ld_block2 ≥ 6 에서 zmm31 을 넘는 버그를 주석에 기록"
     training_use: 레지스터 예산표(누산 + 브로드캐스트 + 로드 + post-op 임시) 를 먼저 계산하고 타일을 정함
   - id: batch-reduce-gemm
-    new: true
+    new: false
     name: "BRGeMM — 주소 배열로 주어진 여러 작은 A_i·B_i 곱을 한 커널 안에서 같은 C 누산기에 합산(C += Σ A_i B_i), 합성곱·RNN·어텐션을 이 하나로 표현"
     category: kernel-structure
     bottlenecks: [memory-roundtrip, launch-overhead]
@@ -56,7 +56,7 @@ techniques:
     pitfalls: []
     training_use: 그래디언트 누적·합성곱처럼 '여러 곱의 합' 은 중간 C 를 메모리에 쓰지 않고 레지스터에서 합산
   - id: epilogue-fusion
-    new: true
+    new: false
     name: post-ops 속성으로 eltwise·sum·binary·스케일을 누산기 저장 직전에 적용(store_accumulators_apply_post_ops)
     category: kernel-fusion
     bottlenecks: [memory-bandwidth, memory-roundtrip]
@@ -71,7 +71,7 @@ techniques:
     pitfalls: [지원 안 되는 조합은 융합 없이(또는 참조 구현으로) 실행 — 문서가 '느리면 융합 의미 없음' 경고]
     training_use: CPU 추론 정책의 Linear+bias+ReLU 를 한 커널로
   - id: matrix-extension-outer-product
-    new: true
+    new: false
     name: AMX 타일(tileloadd/tdpbf16ps) 과 AVX-512 VNNI/bf16(vdpbf16ps) 경로를 같은 BRGeMM 생성기에서 선택
     category: tensor-cores
     bottlenecks: [compute-bound, tensor-core-underuse]
@@ -83,7 +83,7 @@ techniques:
     pitfalls: []
     training_use: 사파이어래피즈 이상에서 bf16 CPU 학습·추론
   - id: simd-element-packing
-    new: true
+    new: false
     name: 블록 메모리 형식 nChw16c(AVX-512)·nChw8c(AVX2) — 채널을 벡터 폭으로 묶어 연속 배치
     category: memory-layout
     bottlenecks: [uncoalesced-access, cache-miss]
@@ -97,7 +97,7 @@ techniques:
     pitfalls: [프레임워크 텐서(nchw) 와 오갈 때 reorder 비용 — 연속된 연산 사이에서는 블록 형식 유지]
     training_use: CPU 합성곱 관측 인코더는 블록 형식을 유지하고 경계에서만 reorder
   - id: jit-kernel-compile-cache
-    new: true
+    new: false
     name: 프리미티브 캐시 — 생성된 프리미티브를 키(연산·형태·속성) 로 LRU 보관해 JIT 재생성 회피
     category: jit-compilation
     bottlenecks: [recompilation]
@@ -113,7 +113,7 @@ techniques:
     pitfalls: [형태가 매번 바뀌면 캐시 용량 초과로 계속 축출 — 형태 버킷팅 필요]
     training_use: 가변 배치는 몇 가지 크기로 버킷팅해 캐시 적중 유지
   - id: software-prefetch-distance
-    new: true
+    new: false
     name: brgattr.hint_prefetchw 로 출력 C/D 에 prefetchw(쓰기 의도) 삽입
     category: memory-layout
     bottlenecks: [cache-miss]

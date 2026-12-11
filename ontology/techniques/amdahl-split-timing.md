@@ -2,9 +2,9 @@
 
 - 분류: `diagnose`
 - 병목: `developer-time`, `measurement-error`
-- 사용 저장소: 9개
+- 사용 저장소: 10개
 
-다른 이름: 내부 솔버 시간과 전체 시간을 분리 집계 / 단계별 chrono 타이머 출력 / 단계별 내장 프로파일 타이머 / 단계별 타이머(profile_phases) / 목적함수 시간과 반복당 전체 시간을 비교해 병목 위치 판정 / 물리 비용과 나머지를 분리해 end-to-end 상한을 Amdahl 식으로 계산 / 자체 시간(+이식이 덮을 헬퍼)이 실행의 2% 미만이면 'time is in callees/I/O' 로 표시해 이식 후보에서 제외 / 잔차·야코비안·솔버 오버헤드 시간 분리 / 프로파일로 모델 선택이 87% 임을 찾고 단계별 비용 모델 문서화
+다른 이름: 내부 솔버 시간과 전체 시간을 분리 집계 / 단계별 chrono 타이머 출력 / 단계별 내장 프로파일 타이머 / 단계별 타이머(profile_phases) / 롤아웃·정책 갱신·잡음 생성 시간을 단계별로 측정(rollouts_compute_time 등) / 목적함수 시간과 반복당 전체 시간을 비교해 병목 위치 판정 / 물리 비용과 나머지를 분리해 end-to-end 상한을 Amdahl 식으로 계산 / 자체 시간(+이식이 덮을 헬퍼)이 실행의 2% 미만이면 'time is in callees/I/O' 로 표시해 이식 후보에서 제외 / 잔차·야코비안·솔버 오버헤드 시간 분리 / 프로파일로 모델 선택이 87% 임을 찾고 단계별 비용 모델 문서화
 
 ## 사례
 
@@ -38,6 +38,11 @@ pub const WORTH_IT: f64 = 0.02;
 
 - 근거: [docs/source/troubleshooting/performance.rst · Profile the Objective Function](https://github.com/gfo-project/Gradient-Free-Optimizers/blob/a34e2f106f1a1709652951c9b3a55af3d7b880cc/docs/source/troubleshooting/performance.rst), [src/gradient_free_optimizers/_times_tracker.py · (평가/반복 시간 추적)](https://github.com/gfo-project/Gradient-Free-Optimizers/blob/a34e2f106f1a1709652951c9b3a55af3d7b880cc/src/gradient_free_optimizers/_times_tracker.py)
 - 학습에 쓰는 법: HPO 오버헤드(제안 계산)와 평가(학습) 시간을 따로 기록한다.
+
+### [google-deepmind/mujoco_mpc](../../analyses/google-deepmind__mujoco_mpc.md)
+
+- 근거: [mjpc/planners/sampling/planner.cc · rollouts_compute_time / noise_compute_time](https://github.com/google-deepmind/mujoco_mpc/blob/ff572a21e7c2bf9fda62e1862a758da7e9a8719b/mjpc/planners/sampling/planner.cc)
+- 학습에 쓰는 법: 플래너 루프 단계별 시간을 기록해 GUI/로그에 표시.
 
 ### [jump-dev/MultiObjectiveAlgorithms.jl](../../analyses/jump-dev__MultiObjectiveAlgorithms.jl.md)
 

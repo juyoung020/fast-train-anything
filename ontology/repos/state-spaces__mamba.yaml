@@ -8,7 +8,7 @@ summary: Mamba/Mamba-2 SSM 공식 구현. 선형 순환 h_t = a_t·h_{t-1} + b_t
 speed_claims: []
 techniques:
   - id: associative-scan-linear-recurrence
-    new: true
+    new: false
     name: 선형 순환을 (a,b)∘(a',b') = (a'a, a'b + b') 결합 연산의 블록 병렬 스캔으로(cub::BlockScan WARP_SCANS)
     category: algo-selection
     bottlenecks: [iteration-count, latency-bound]
@@ -28,7 +28,7 @@ techniques:
       - a 가 매우 작거나 큰 곱이 누적되면 언더/오버플로 → exp 지수 영역에서 처리
     training_use: GAE·할인 리턴·선형 동역학 롤아웃 같은 시간축 순환을 순차 루프 대신 병렬 스캔으로(시간 길이 T 에 대해 깊이 log T)
   - id: chunk-carry-prefix
-    new: true
+    new: false
     name: 긴 시퀀스를 청크(kNThreads*kNItems) 로 나눠 블록 스캔하고 청크 끝 접두값을 smem 에 이월(prefix callback)
     category: kernel-structure
     bottlenecks: [memory-roundtrip, memory-capacity]
@@ -84,7 +84,7 @@ techniques:
       - 조합 폭발로 컴파일 시간·바이너리 증가(dtype 별 .cu 분할)
     training_use: 런타임 플래그를 템플릿 bool 로 올려 핫루프 분기를 없앤다
   - id: chunkwise-parallel-recurrence
-    new: true
+    new: false
     name: Mamba-2 SSD — 청크 내부는 행렬곱(텐서코어), 청크 간 상태만 순차 전달하는 5단 분해(cumsum→chunk_state→state_passing→bmm→chunk_scan)
     category: algo-selection
     bottlenecks: [tensor-core-underuse, iteration-count]

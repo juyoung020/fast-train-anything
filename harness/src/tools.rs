@@ -6,7 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Mutex};
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 // ---------------------------------------------------------------- query
 pub fn query(root: &Path, bottleneck: Option<String>, category: Option<String>, technique: Option<String>, domain: Option<String>, text: Option<String>) {
@@ -138,8 +138,10 @@ pub struct BenchOpts {
     pub metric_prefix: Option<String>,
     pub out_dir: PathBuf,
     pub cmd: Vec<String>,
+    pub micro: bool,
 }
 
+#[allow(dead_code)]
 fn capture(cmd: &str, args: &[&str]) -> Option<String> {
     let o = Command::new(cmd).args(args).output().ok()?;
     o.status.success().then(|| String::from_utf8_lossy(&o.stdout).trim().to_string())
@@ -165,6 +167,7 @@ fn parse_metric(out: &str, prefix: &str) -> Option<f64> {
     found
 }
 
+#[allow(dead_code)]
 fn stats(xs: &[f64]) -> J {
     if xs.is_empty() {
         return J::Null;
@@ -183,47 +186,51 @@ pub fn bench(o: BenchOpts) -> Result<PathBuf> {
     if o.cmd.is_empty() {
         return Err("no command given after --".into());
     }
-    let run = |i: usize, warm: bool| -> Result<(f64, Option<f64>)> {
-        let t0 = Instant::now();
-        let out = Command::new(&o.cmd[0]).args(&o.cmd[1..]).output()?;
-        let dt = t0.elapsed().as_secs_f64();
-        if !out.status.success() {
-            return Err(format!("run {i} exited with {}", out.status).into());
+    let dir = std::env::current_dir()?;
+    let run = |i: usize, warm: bool| -> Result<crate::benchx::Run> {
+        let r = crate::benchx::run_timed(&o.cmd, &dir)?;
+        if !r.ok {
+            return Err(format!("run {i} failed:\n{}", crate::util::clip(&r.out, 1500)).into());
         }
-        let text = format!("{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
-        let m = o.metric_prefix.as_deref().and_then(|p| parse_metric(&text, p));
-        eprintln!("{} {i}: {:.3}s{}", if warm { "warmup" } else { "run" }, dt, m.map(|v| format!("  metric={v}")).unwrap_or_default());
-        Ok((dt, m))
+        eprintln!("{} {i}: {:.3}s", if warm { "warmup" } else { "run" }, r.wall);
+        Ok(r)
     };
     for i in 0..o.warmup {
         run(i, true)?;
     }
-    let mut times = vec![];
-    let mut metrics = vec![];
+    let (mut times, mut cpus, mut metrics, mut micro_rows, mut warns) = (vec![], vec![], vec![], vec![], vec![]);
     for i in 0..o.repeat.max(1) {
-        let (t, m) = run(i, false)?;
-        times.push(t);
-        if let Some(m) = m {
+        let r = run(i, false)?;
+        times.push(r.wall);
+        if let Some(c) = r.cpu {
+            cpus.push(c);
+        }
+        if let Some(m) = o.metric_prefix.as_deref().and_then(|p| parse_metric(&r.out, p)) {
             metrics.push(m);
         }
+        if o.micro {
+            let m = crate::benchx::parse_micro(&r.out);
+            for w in crate::benchx::micro_warnings(&m, r.wall) {
+                if !warns.contains(&w) {
+                    warns.push(w);
+                }
+            }
+            micro_rows.push(m);
+        }
+    }
+    let (mild, severe) = crate::benchx::tukey(&times);
+    if mild.contains(&0) || severe.contains(&0) {
+        warns.push("first timed run is an outlier — warm-up too short?".to_string());
     }
     let ts = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
     let rec = json!({
-        "name": o.name,
-        "unix_time": ts,
-        "command": o.cmd,
-        "warmup": o.warmup,
-        "wall_seconds": stats(&times),
-        "metric_prefix": o.metric_prefix,
-        "metric": stats(&metrics),
-        "provenance": {
-            "git_rev": capture("git", &["rev-parse", "HEAD"]),
-            "git_dirty": capture("git", &["status", "--porcelain"]).map(|s| !s.is_empty()),
-            "gpu": capture("nvidia-smi", &["--query-gpu=name,driver_version,memory.total", "--format=csv,noheader"]),
-            "gpu_busy_at_start": capture("nvidia-smi", &["--query-gpu=utilization.gpu,memory.used", "--format=csv,noheader"]),
-            "os": std::env::consts::OS,
-            "arch": std::env::consts::ARCH,
-        }
+        "name": o.name, "unix_time": ts, "command": o.cmd, "warmup": o.warmup,
+        "wall_seconds": crate::benchx::stats(&times), "cpu_seconds": crate::benchx::stats(&cpus),
+        "metric_prefix": o.metric_prefix, "metric": crate::benchx::stats(&metrics),
+        "tukey_outliers": {"mild": mild, "severe": severe},
+        "micro": if o.micro { json!(micro_rows) } else { J::Null },
+        "warnings": warns,
+        "provenance": crate::benchx::provenance(&dir),
     });
     fs::create_dir_all(&o.out_dir)?;
     let path = o.out_dir.join(format!("{}-{}.json", o.name, ts));
@@ -232,6 +239,9 @@ pub fn bench(o: BenchOpts) -> Result<PathBuf> {
     println!("median {:.4}s  rel_stdev {:.1}%  -> {}", w["median"].as_f64().unwrap_or(0.0), 100.0 * w["rel_stdev"].as_f64().unwrap_or(0.0), path.display());
     if let Some(m) = rec["metric"]["median"].as_f64() {
         println!("metric median {m}");
+    }
+    for w in rec["warnings"].as_array().unwrap() {
+        println!("WARN {}", w.as_str().unwrap_or(""));
     }
     Ok(path)
 }
@@ -247,6 +257,9 @@ pub fn compare(a: &Path, b: &Path) -> Result {
     if let (Some(x), Some(y)) = (med(&ra, "metric"), med(&rb, "metric")) {
         println!("metric median A {x}  B {y}  ratio B/A = {:.3}x (metric assumed higher-is-better)", y / x);
     }
+    let vals = |r: &J| -> Vec<f64> { r["wall_seconds"]["values"].as_array().map(|a| a.iter().filter_map(|x| x.as_f64()).collect()).unwrap_or_default() };
+    let (bv, lo, hi) = crate::benchx::bootstrap_change(&vals(&ra), &vals(&rb), 1.0, 2000, 7);
+    println!("bootstrap (B vs A wall, 1% noise threshold): {bv}, 95% CI of change {lo:.2}%..{hi:.2}%");
     let mut warn = vec![];
     for (tag, r) in [("A", &ra), ("B", &rb)] {
         if let Some(rs) = r["wall_seconds"]["rel_stdev"].as_f64() {

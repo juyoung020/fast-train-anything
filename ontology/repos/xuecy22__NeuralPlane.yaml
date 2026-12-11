@@ -21,7 +21,7 @@ speed_claims:
       - "비교 대상 JSBSim 루프에 매 스텝 print 포함"
 techniques:
   - id: learned-table-surrogate-mlp
-    new: true
+    new: false
     name: 공력 계수 룩업 테이블(약 44개)을 작은 ReLU MLP 로 근사해 배치 GEMM 으로 평가
     category: model-reduction
     bottlenecks: [uncoalesced-access, branch-divergence]
@@ -56,7 +56,7 @@ techniques:
       - "eager 실행이라 연산마다 커널 런치 — 커널 융합·CUDA graph 없음"
     training_use: 첫 단계 GPU 병렬화의 기본형(텐서 배치). 다음 단계는 jit/메가커널.
   - id: first-order-actuator-filter
-    new: true
+    new: false
     name: 액추에이터를 0.9·이전 + 0.1·명령 1차 필터로 단순화
     category: model-reduction
     bottlenecks: [wallclock-eval-cost]

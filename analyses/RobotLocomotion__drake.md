@@ -12,7 +12,7 @@
 1. **SAP 접촉 솔버** (`sap-newton-exact-line-search`): 볼록 뉴턴, 선탐색은 백트래킹이나 정확 탐색(실패하면 이분법). k=0 에서 이미 수렴이면 분해하지 않는다.
 2. **음함수 기울기** (`implicit-diff-reuse-factorization`, `factor-apply-split`): AutoDiff 입력도 double 로 푼다. 그다음 H·∂v/∂θ = −∂m/∂θ 를 이미 캐시된 헤시안 분해로 한 번 더 푼다. 반복 횟수와 무관한 비용.
 3. **스레드 과다 구독 방지** (`thread-count-env-cap`): DRAKE_NUM_THREADS → OMP_NUM_THREADS → hardware_concurrency 상한. 테스트 기본값은 1이다.
-4. **락 없는 스레드별 작업공간** (`per-thread-context-pool`):
+4. **락 없는 스레드별 작업공간** (`per-thread-model-data-pool`):
 ```cpp
 if (!context_pool[thread_num]) context_pool[thread_num] = context.Clone();
 StaticParallelForIndexLoop(DegreeOfParallelism(num_threads), 0, num_evals, calc, ParallelForBackend::BEST_AVAILABLE);

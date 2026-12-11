@@ -75,7 +75,7 @@ techniques:
     pitfalls: []
     training_use: 개체 상태를 성분별 배열로 두어 연속 스레드가 연속 주소를 읽게.
   - id: symmetry-in-kernel
-    new: true
+    new: false
     name: 대칭 경계를 거울상 평가점으로 커널 안에서 처리(반쪽 격자만 저장)
     category: problem-structure
     bottlenecks: [algorithmic-complexity, memory-capacity]
@@ -88,7 +88,7 @@ techniques:
     pitfalls: []
     training_use: 좌우 대칭 문제는 미지수를 절반으로 — 영향행렬·LU 비용이 1/4~1/8.
   - id: ispc-simd-kernels
-    new: true
+    new: false
     name: ISPC 로 CPU SIMD 커널 작성(uniform/varying 오버로드)
     category: simd-intrinsics
     bottlenecks: [instruction-throughput]
@@ -100,7 +100,7 @@ techniques:
       - 분기(RCUT 컷오프)는 SIMD 레인에서 마스크로 처리 — 비용 거의 그대로
     training_use: CPU 배치 환경 커널을 ISPC 로 쓰면 같은 소스로 SSE/AVX/AVX-512 SIMD 를 얻는다.
   - id: task-graph-executor
-    new: true
+    new: false
     name: Taskflow 작업 그래프(for_each_index·조건 노드)로 CPU 병렬·GPU 커널 순서화
     category: cpu-parallel
     bottlenecks: [load-imbalance, launch-overhead]
@@ -126,7 +126,7 @@ techniques:
       - FP32 에서 컷오프 임계값 검증이 TODO 로 남음
     training_use: 소비자 GPU 에서 FP32 로 두되 특이점 컷오프·평활(Vatistas sigma) 상수를 정밀도에 맞게 검증.
   - id: harmonic-balance-periodic
-    new: true
+    new: false
     name: 주기 정상 응답을 시간 전진 대신 조화균형(푸리에 계수)으로 풀이
     category: algo-selection
     bottlenecks: [iteration-count]
@@ -140,7 +140,7 @@ techniques:
       - 과도 응답은 못 잡고, 고조파 수 부족 시 비선형 응답 왜곡
     training_use: 주기 하중(플러터·로터) 정상 상태만 필요하면 긴 시간 적분 대신 고조파 몇 개의 연립 방정식으로.
   - id: dense-lu-cusolver
-    new: true
+    new: false
     name: 조밀 영향행렬 LU 를 cuSOLVER getrf/getrs 로(작업버퍼 1회 할당)
     category: linear-algebra
     bottlenecks: [algorithmic-complexity]
@@ -153,7 +153,7 @@ techniques:
       - cusolverDnSetStream(handle, 0) 기본 스트림 고정(주석 "mmmmh")
     training_use: 작은~중간 조밀계는 작업 버퍼를 init 에서 한 번 잡고 반복 분해에 재사용.
   - id: forward-mode-dual-ad
-    new: true
+    new: false
     name: 헤더 전용 전진 모드 이중수 자동미분
     category: differentiation
     bottlenecks: [developer-time]

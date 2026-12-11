@@ -7,7 +7,7 @@
 없음.
 
 ## 기법
-- `randomized-svd-basis`: `basis/_svd.py` — `TruncatedSVD(algorithm="randomized")`(Halko 2009).
+- `randomized-svd-subspace-iteration`: `basis/_svd.py` — `TruncatedSVD(algorithm="randomized")`(Halko 2009).
 - `pivoted-qr-greedy-selection`: `optimizers/_qr.py` — `qr(basis.T, pivoting=True)` 피벗이 곧 센서 순위. `_ccqr.py` — 피벗 기준을 `norm - cost`로 바꾼 파이썬 Householder 루프.
 - `prior-regularized-reconstruction`: `reconstruction/_sspor.py::_regularized_reconstruction` — `prior_cov = 1/prior**2`, 잡음 기본은 prior 평균.
 

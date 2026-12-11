@@ -18,7 +18,7 @@ speed_claims:
     caveats: [다른 최적화는 모두 적용한 상태에서 스레드 풀만 비교, 로더 B 는 차이가 실행 간 편차 이내]
 techniques:
   - id: per-stage-concurrency-pipeline
-    new: true
+    new: false
     name: 워커 프로세스마다 전체 파이프라인을 도는 대신 단계별로 동시성을 따로 주는 스레드 비동기 파이프라인, 배치는 맨 끝에서
     category: preprocessing-reduction
     bottlenecks: [dataloader-stall, preprocessing-cost, serialization, gpu-idle]
@@ -38,7 +38,7 @@ techniques:
       - 처리량은 함수가 GIL 을 푸는지에 달림
     training_use: 디코딩·증강·collate 를 단계로 나누고 비싼 단계에만 동시성을 더 준다
   - id: dedicated-stage-thread-pool
-    new: true
+    new: false
     name: CPU 무거운·큰 버퍼 할당 단계에 전용 스레드 풀을 줘 공유 풀 경합과 jemalloc 아레나 간 페이지 폴트를 줄임
     category: thread-sync-reduction
     bottlenecks: [thread-oversubscription, lock-contention, memory-capacity]
@@ -53,7 +53,7 @@ techniques:
       - jemalloc 은 8MiB 초과 할당을 즉시 반환하는 전용 아레나로 보내 재사용 시 항상 페이지 폴트
     training_use: 큰 배치 버퍼를 만드는 collate 단계는 같은 스레드에서 반복 실행되게 해 메모리 재사용
   - id: cpu-headroom-noisy-neighbour
-    new: true
+    new: false
     name: 데이터 로딩 CPU 사용률을 40% 이하로 유지 — CPU 가 바쁘면 GPU 커널 실행이 늦어져 학습이 느려짐
     category: diagnose
     bottlenecks: [thread-oversubscription, gpu-idle, launch-overhead]
@@ -67,7 +67,7 @@ techniques:
     pitfalls: []
     training_use: env·로더 워커 수를 코어 수만큼 늘리지 말고 학습 프로세스의 커널 실행용 CPU 여유를 남긴다
   - id: cache-upper-bound-headspace
-    new: true
+    new: false
     name: 배치를 메모리에 캐시해 로딩 비용 0 일 때의 학습 속도(상한)를 먼저 재고 최적화 여지를 판단
     category: diagnose
     bottlenecks: [dataloader-stall, measurement-error]
@@ -78,7 +78,7 @@ techniques:
     pitfalls: []
     training_use: RL 에서도 고정 관측 배치로 학습 스텝만 돌려 데이터·env 쪽 개선 상한을 먼저 계산
   - id: direct-collate-into-output
-    new: true
+    new: false
     name: collate 결과를 공유메모리 아레나에 미리 잡은 버퍼로 torch.stack/cat(out=) 직접 기록(중간 배치 복사 제거)
     category: memory-layout
     bottlenecks: [memory-roundtrip, serialization]
@@ -98,7 +98,7 @@ techniques:
       - 워커마다 풀 하나(공유 쓰기 커서 금지)
     training_use: 롤아웃 배치는 최종 버퍼(핀·공유메모리)에 바로 쌓아 stack 후 복사를 없앤다
   - id: queue-stats-bottleneck-locate
-    new: true
+    new: false
     name: 단계 사이 큐의 점유·대기 시간 통계로 병목 단계를 찾음(큐가 차면 뒤 단계, 비면 앞 단계가 병목)
     category: diagnose
     bottlenecks: [dataloader-stall, measurement-error]

@@ -1,5 +1,0 @@
-1031	.github/workflows/stale.yml
-1328991	DeepSeek_R1.pdf
-1064	LICENSE
-20736	README.md
-777314	figures/benchmark.jpg

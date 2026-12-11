@@ -8,7 +8,7 @@ summary: PX4 비행 제어 스택(EKF2·commander·navigator·제어 할당·MAV
 speed_claims: []
 techniques:
   - id: shared-work-queue-threads
-    new: true
+    new: false
     name: 모듈별 스레드 대신 버스(SPI·I2C·UART)·역할(rate_ctrl·INS·nav_and_controllers·hp/lp_default)별 공유 작업 큐 스레드 몇 개에 WorkItem 을 올려 실행 - 스레드 수·스택·문맥 전환 축소
     category: thread-sync-reduction
     bottlenecks: [thread-oversubscription, latency-bound]
@@ -27,7 +27,7 @@ techniques:
       - 이 이식판은 rate_ctrl 스택을 4096 에서 4096*5 로 키움(TODO 주석)
     training_use: 시뮬·학습 파이프라인의 소규모 주기 작업(로그·평가·통계)을 작업마다 스레드로 띄우지 말고 우선순위별 공유 작업 큐 몇 개에 올려 과다 구독 방지
   - id: publish-triggered-callback-scheduling
-    new: true
+    new: false
     name: 소비자가 토픽을 폴링하지 않고 registerCallback 으로 등록 - 새 IMU 샘플이 발행되면 그때 EKF WorkItem 이 큐에 올라 실행(데이터 도착 = 실행 시점)
     category: thread-sync-reduction
     bottlenecks: [latency-bound, host-sync]
@@ -45,7 +45,7 @@ techniques:
       - 콜백 등록 실패 시 대체 스케줄 필요(_callback_registered 확인)
     training_use: 생산자-소비자 파이프라인(시뮬 → 학습기)에서 소비자 폴링·sleep 대신 생산 완료 이벤트로 소비자 스케줄 → 빈 대기 시간·지연 제거
   - id: generation-ring-buffer-pubsub
-    new: true
+    new: false
     name: 토픽 데이터를 2의 거듭제곱 크기 링 버퍼에 두고 원자적 세대 번호(fetch_add)로 쓰기 위치 결정, 구독자는 마지막 세대와 비교해 새 데이터·누락을 판단, 뒤처지면 가장 오래된 유효 세대로 건너뜀
     category: thread-sync-reduction
     bottlenecks: [lock-contention, memory-roundtrip]
@@ -64,7 +64,7 @@ techniques:
       - 큐 크기 255 상한, 2의 거듭제곱으로 올림
     training_use: 롤아웃 → 학습기 전달 버퍼를 세대 번호 링 버퍼로 만들어 소비자가 누락(드롭) 수를 계측하고 뒤처지면 최신으로 건너뛰기
   - id: model-codegen-compiled-solver
-    new: true
+    new: false
     name: EKF 관측 야코비안·혁신 분산·칼만 이득을 symforce 기호식에서 C++ 템플릿 함수로 생성(공통 부분식 제거, 연산 수 주석) - 24 상태 행렬 연산을 손코딩 대신 스칼라 전개
     category: codegen
     bottlenecks: [instruction-throughput, correctness-risk]

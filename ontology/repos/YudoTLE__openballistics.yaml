@@ -8,7 +8,7 @@ summary: 헤더 전용 C++17 탄도(점질량·수정 점질량, STANAG 4355) �
 speed_claims: []
 techniques:
   - id: embedded-rk-fsal-dense
-    new: true
+    new: false
     name: Dormand–Prince 임베디드 오차 + FSAL + 조밀 출력
     category: convergence-control
     bottlenecks: [iteration-count, wallclock-eval-cost]
@@ -23,7 +23,7 @@ techniques:
       - 개체별 dt 가변이라 GPU 배치에는 맞지 않음 — 단일 궤적·CPU 용
     training_use: 사건 시각·최근접점을 찾을 때 고정 작은 dt 대신 임베디드 오차 제어 + 조밀 출력으로 우변 평가 수를 줄인다.
   - id: dense-output-root-search
-    new: true
+    new: false
     name: 재적분 없이 조밀 출력 보간 위에서 1차원 최소화(Brent)
     category: algo-selection
     bottlenecks: [wallclock-eval-cost]
@@ -37,7 +37,7 @@ techniques:
       - 스텝 구간마다 미스 거리 증감으로 극소 구간을 고르므로 한 스텝 안 다중 극소는 놓칠 수 있음(추정)
     training_use: 보상·종료 판정의 최근접 시각(CPA)을 스텝 경계가 아니라 스텝 내부 보간으로 정확히 구한다.
   - id: analytic-initial-guess
-    new: true
+    new: false
     name: 진공(무항력) 해석해로 초기값 → LM 소수 반복
     category: warm-start-continuation
     bottlenecks: [iteration-count]
@@ -55,7 +55,7 @@ techniques:
       - NumericalDiff(1e-7) 라 반복마다 궤적 적분 3회 이상(변수 2개 + 기준)
     training_use: 사격·요격 해를 보상이나 전문가 정책에 쓸 때 해석 근사로 시작하면 반복이 크게 준다.
   - id: lazy-chunked-field-cache
-    new: true
+    new: false
     name: 3D 장을 청크 단위로 처음 조회될 때만 계산·캐시(비트셋)
     category: memory-layout
     bottlenecks: [wallclock-eval-cost, memory-capacity]

@@ -8,7 +8,7 @@ summary: Intel 의 모델 압축 도구(INC). PyTorch 용 가중치 전용 양�
 speed_claims: []
 techniques:
   - id: pow2-hw-aligned-fp8-scale
-    new: true
+    new: false
     name: FP8 스케일을 2^ceil(log2 s) 또는 장치가 지원하는 고정 스케일 집합(16^k 등)으로 올림해 스케일 곱을 지수 비트 조정으로 대체
     category: quantization
     bottlenecks: [compute-bound, numerical-drift]
@@ -29,7 +29,7 @@ techniques:
       - "Gaudi 에선 cguid 전용 연산(calculate_scale_for_cast)으로 같은 계산을 장치에서 처리 — 일반 GPU 에는 해당 없음"
     training_use: FP8 학습·추론에서 스케일을 2의 거듭제곱으로 두면 역양자화가 지수 덧셈이 되어 비트 정확히 재현되고 반올림 오차 누적이 줄어듦(MX 공유 지수와 같은 발상)
   - id: lowbit-int32-bitpack
-    new: true
+    new: false
     name: n비트 정수 가중치를 int8/16/32/64 컨테이너에 마스크·시프트·OR 로 묶고(n_pack=컨테이너 비트/n) 역방향은 왼쪽 시프트 후 산술 오른쪽 시프트로 풀기
     category: memory-saving
     bottlenecks: [memory-capacity, host-sync]

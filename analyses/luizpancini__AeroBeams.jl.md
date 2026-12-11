@@ -11,7 +11,7 @@ commit `285efa818b70a610ab5d2fcfbece14340ec4bb72` · MIT · Julia · relevance: 
 ## 기법
 1. **희소 패턴 사전 구성 (sparsity-pattern-precompute, 새 기법)**: `src/Problem.jl` `initialize_jacobian_sparsity_pattern`.
 2. **기호 분석 재사용 LU (lu-symbolic-reuse, 새 기법)**: `factorize_jacobian!` 에서 `lu!(luCache, J; reuse_symbolic=true)`, 실패(구조 변경) 시 `lu(J)`.
-3. **야코비안 갱신 생략 (jacobian-update-skipping, 새 기법)**: `convRate = ϵ_prev/ϵ`, `:NewtonChord` 에서 구조·공력 야코비안을 각각 임계값으로 생략.
+3. **야코비안 갱신 생략 (jacobian-reuse-heuristic, 새 기법)**: `convRate = ϵ_prev/ϵ`, `:NewtonChord` 에서 구조·공력 야코비안을 각각 임계값으로 생략.
 4. **하중 연속법 + 스텝 반감 (load-continuation-step-halving, 새 기법)**: 실패 시 `σStep/2`, 이전 상태 복원, 최소 스텝 도달 시 중단.
 5. **부분 수렴 인정 (partial-convergence-acceptance, 새 기법)**: 최대 반복에서 공력 상태 잔차 비율이 크면 진행.
 6. 발산 조기 종료: `ϵ_abs > maxAbsErr || !isfinite` 면 즉시 반환.

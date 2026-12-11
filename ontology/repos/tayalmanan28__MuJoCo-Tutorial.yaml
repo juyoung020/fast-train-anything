@@ -57,7 +57,7 @@ techniques:
     pitfalls: []
     training_use: 비동기 JAX 실행 시간 측정 시 첫 컴파일 제외 + 끝에서 동기화
   - id: decimated-rendering
-    new: true
+    new: false
     name: 렌더링은 물리보다 낮은 주기로만
     category: training-loop
     bottlenecks: [pcie-transfer, wallclock-eval-cost]

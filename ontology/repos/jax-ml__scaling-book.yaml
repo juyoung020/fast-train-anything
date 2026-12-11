@@ -8,7 +8,7 @@ summary: 'Google DeepMind "How to Scale Your Model" 책 원본(Jekyll 마크다�
 speed_claims: []
 techniques:
   - id: roofline-analysis
-    new: true
+    new: false
     name: 산술 강도(FLOPs/바이트) vs 하드웨어 임계 강도로 계산/메모리/통신 한계 판정, 임계 배치 = C/W
     category: diagnose
     bottlenecks: [memory-bandwidth, compute-bound, communication]
@@ -30,7 +30,7 @@ techniques:
       - "내적은 VPU에서 돌아 MXU 임계값과 비교하면 안 됨"
     training_use: RL 정책 업데이트·롤아웃 추론의 배치(토큰/상태 수)가 임계 배치보다 작으면 GEMM 튜닝보다 배치 키우기·융합이 먼저
   - id: comm-roofline-parallelism-choice
-    new: true
+    new: false
     name: 집합 통신 비용식(AllGather/ReduceScatter ≈ B/W, AllReduce 2배)으로 DP·FSDP·TP·EP 범위를 정량 결정
     category: parallelism-model
     bottlenecks: [communication, network-bandwidth]
@@ -49,7 +49,7 @@ techniques:
     pitfalls: ["H100 NVLink 명목 450GB/s지만 실제 370GB/s 넘기 어려움", "SHARP 이론 2배, 실측 약 30% 개선", "MoE는 임계 배치가 E/k배"]
     training_use: 다중 GPU RL 학습에서 GPU당 배치가 임계값 아래면 TP·FSDP 대신 DP+더 큰 배치, 통신 겹치기 가정 확인
   - id: zero-redundancy-optimizer
-    new: true
+    new: false
     name: Adam+순수 DP 최대 모델 = HBM/10 파라미터 규칙과 FSDP(ZeRO-3) 비용
     category: memory-saving
     bottlenecks: [optimizer-state-memory, memory-capacity]
@@ -60,8 +60,8 @@ techniques:
     effect: null
     pitfalls: ["활성 메모리·체크포인트 제외한 하한"]
     training_use: 모델·옵티마이저 상태가 GPU 메모리에 들어가는지 먼저 계산
-  - id: selective-activation-checkpoint
-    new: true
+  - id: selective-activation-recompute
+    new: false
     name: 활성 저장 vs 재계산 트레이드오프를 FLOPs·메모리로 계산
     category: memory-saving
     bottlenecks: [activation-memory]
@@ -73,7 +73,7 @@ techniques:
     pitfalls: []
     training_use: 긴 시퀀스 정책 학습에서 어느 활성을 버릴지 FLOPs 비용으로 결정
   - id: prefill-decode-disaggregation
-    new: true
+    new: false
     name: 지연 민감 서빙은 프리필(계산 한계)과 생성(메모리 한계)을 다른 서버로 분리
     category: scheduling-batching
     bottlenecks: [latency-bound, memory-bandwidth]

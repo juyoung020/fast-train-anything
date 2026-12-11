@@ -18,7 +18,7 @@ speed_claims:
     caveats: ["DSv3 프로파일 2,324 대비 약 74% 높음(같은 보고서)"]
 techniques:
   - id: attention-ffn-disaggregation
-    new: true
+    new: false
     name: 어텐션과 FFN(MoE)을 다른 GPU 무리로 분리하고 3단계 마이크로배치 파이프라인으로 RDMA 왕복을 숨김
     category: parallelism-model
     bottlenecks: [communication, kv-cache-memory, tensor-core-underuse]
@@ -34,7 +34,7 @@ techniques:
     pitfalls: ["층당 272us 예산 안에 RDMA 왕복이 들어가야 함 — 통신 지연이 곧 처리량"]
     training_use: RL 롤아웃 대량 디코드에서 어텐션(메모리)·FFN(계산)을 각자 맞는 하드웨어로.
   - id: cpu-issued-rdma-zero-sm-comm
-    new: true
+    new: false
     name: RDMA PostSend 를 CPU 스레드가 발행해 통신에 GPU SM 0개 사용
     category: communication-overlap
     bottlenecks: [communication, compute-bound]

@@ -8,7 +8,7 @@ summary: PX4/ArduPilot용 Rust 오프라인 지상국(지도, HUD, 보정, 파�
 speed_claims: []
 techniques:
   - id: soak-memory-cap-test
-    new: true
+    new: false
     name: 장시간 소크 실행에서 10초마다 RSS·스레드·FD를 CSV 기록, 상한 초과 시 종료코드 2
     category: measurement
     bottlenecks: [memory-capacity]
@@ -22,7 +22,7 @@ techniques:
       - 개발 프로파일이 아니라 배포 빌드(--release)로 재야 한다(문서 명시)
     training_use: 장시간 RL 학습·리플레이 버퍼의 메모리 누수를 짧은 소크 실행 + 상한 종료코드로 CI에서 잡는다
   - id: pin-gain-with-test
-    new: true
+    new: false
     name: 성능 개선은 전후 수치로 증명하고 고정 가능한 수치(상한·인코딩 횟수·캡)는 코드 옆 테스트로 박기
     category: measurement
     bottlenecks: [measurement-error]

@@ -28,7 +28,7 @@ speed_claims:
     caveats: ["2023-12 뉴스 항목"]
 techniques:
   - id: greedy-knapsack-packing-bisect
-    new: true
+    new: false
     name: 전처리에서 길이 정렬 후 이분 탐색으로 남은 용량에 맞는 가장 긴 샘플을 골라 채우는 그리디 냅색 패킹
     category: preprocessing-reduction
     bottlenecks: [preprocessing-cost, compute-bound]
@@ -46,7 +46,7 @@ techniques:
       - 패킹은 데이터셋 전처리(오프라인)에서 한 번 — 학습 중 비용 없음
     training_use: 학습 전에 시퀀스를 cutoff_len 행으로 미리 묶어 런타임 패딩·정렬을 없앤다
   - id: neat-packing-segment-ids
-    new: true
+    new: false
     name: 패킹 행의 attention_mask 에 샘플 번호(1,2,3..)를 넣고 cu_seqlens 로 바꿔 샘플 간 주의 차단
     category: data-pipeline
     bottlenecks: [correctness-risk, compute-bound]
@@ -80,7 +80,7 @@ techniques:
       - 별도 스트림·고정 메모리 없이 non_blocking 만 써서 실제 겹침은 제한적(추정)
     training_use: 층 입력만 CPU 에 두어 체크포인트 메모리를 층 수와 무관하게
   - id: loraplus-separate-lr
-    new: true
+    new: false
     name: LoRA+ — B 행렬(와 1차원 파라미터)에 A 보다 lr_ratio 배 큰 학습률
     category: optimizer-design
     bottlenecks: [sample-efficiency]

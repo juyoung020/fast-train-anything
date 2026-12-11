@@ -8,7 +8,7 @@ summary: MIT 로보틱스 툴박스(C++/pybind). 속도 관점에서 쓸 만한 
 speed_claims: []
 techniques:
   - id: sap-newton-exact-line-search
-    new: true
+    new: false
     name: SAP 접촉 문제를 볼록 뉴턴 + 정확/백트래킹 선탐색으로, 초기 추정이 이미 수렴이면 분해 생략
     category: contact-collision
     bottlenecks: [iteration-count, compute-bound]
@@ -23,7 +23,7 @@ techniques:
       - 비용 기준과 모멘텀 잔차 기준 두 개를 함께 써야 조기 종료가 안전
     training_use: 강체 접촉을 볼록 최적화로 바꿔 무조건 수렴하는 뉴턴을 쓰면 접촉 많은 장면의 스텝 시간이 안정됨. 직전 스텝 해를 초기값으로 넣으면 대부분 1~2회 반복.
   - id: implicit-diff-reuse-factorization
-    new: true
+    new: false
     name: AutoDiff 입력은 double 로 풀고 음함수 정리로 기울기 — 헤시안 분해 재사용
     category: differentiation
     bottlenecks: [compute-bound, algorithmic-complexity]
@@ -48,7 +48,7 @@ techniques:
     pitfalls: []
     training_use: 접촉 제약을 강체(clique) 쌍 단위 블록으로 묶어 희소 분해 비용을 줄임.
   - id: thread-count-env-cap
-    new: true
+    new: false
     name: 스레드 수를 환경 변수(DRAKE_NUM_THREADS→OMP_NUM_THREADS)로 받고 하드웨어 동시성으로 상한, 테스트는 1스레드 기본
     category: thread-sync-reduction
     bottlenecks: [thread-oversubscription]
@@ -59,8 +59,8 @@ techniques:
     pitfalls:
       - 바깥(파이썬 멀티프로세스·벡터 환경)에서 이미 병렬이면 안쪽 Max 가 과다 구독을 만든다 — 환경 변수로 1 고정
     training_use: 벡터 환경 워커 N 개 × 내부 스레드 M 개가 코어 수를 넘지 않게 한 곳(환경 변수)에서 조절.
-  - id: per-thread-context-pool
-    new: true
+  - id: per-thread-model-data-pool
+    new: false
     name: 스레드별로 Context 를 지연 복제한 풀 + 정적 parallel-for — 공유 상태·락 없음
     category: thread-sync-reduction
     bottlenecks: [lock-contention, thread-oversubscription]
@@ -79,7 +79,7 @@ techniques:
       - Context 복제 비용이 평가 1회보다 크면 소배치에서 손해(지연 복제로 완화)
     training_use: CPU 배치 시뮬/롤아웃에서 환경 상태를 스레드 수만큼만 복제하고 각 스레드가 자기 것만 만지면 뮤텍스가 필요 없다.
   - id: future-pool-throttled-montecarlo
-    new: true
+    new: false
     name: 몬테카를로 샘플을 std::async future 목록으로 num_threads 개까지만 띄우고 완료된 것만 회수
     category: cpu-parallel
     bottlenecks: [thread-oversubscription, load-imbalance]
@@ -92,7 +92,7 @@ techniques:
       - 생성기 시드는 메인 스레드에서 순서대로 뽑아 재현성 유지(직렬판과 같은 결과)
     training_use: 길이가 제각각인 에피소드 평가를 동시 실행 수 상한으로 굴리면 과다 구독 없이 부하 균형.
   - id: dependency-tracked-cache
-    new: true
+    new: false
     name: 계산 결과마다 out_of_date 플래그·serial 번호, 상류 변경 시 하류만 무효화(지연 재계산)
     category: problem-structure
     bottlenecks: [algorithmic-complexity]
@@ -115,7 +115,7 @@ techniques:
     pitfalls: []
     training_use: 안 쓰는 출력 포트는 계산되지 않는다.
   - id: allocation-budget-test
-    new: true
+    new: false
     name: LimitMalloc 가드로 시뮬레이터 AdvanceTo 중 힙 할당 0회를 테스트로 강제
     category: verification
     bottlenecks: [memory-roundtrip, tail-latency]
@@ -143,7 +143,7 @@ techniques:
       - README - 같은 기계·같은 소프트웨어 환경끼리만 비교하라, git 해시는 아직 기록 안 됨
     training_use: 스텝 속도 비교 전에 거버너 performance·터보 끄기·코어 고정으로 분산을 줄인다.
   - id: malloc-counting-benchmark
-    new: true
+    new: false
     name: google-benchmark MemoryManager 를 glibc mallinfo2 로 구현해 벤치마다 할당 횟수·바이트 보고
     category: measurement
     bottlenecks: [memory-roundtrip]

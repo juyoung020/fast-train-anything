@@ -2,11 +2,17 @@
 
 - 분류: `measurement`
 - 병목: `correctness-risk`, `measurement-error`, `sample-efficiency`
-- 사용 저장소: 7개
+- 사용 저장소: 8개
 
-다른 이름: work-precision 다이어그램(허용오차 스윕 → 실행시간 대 오차), 참조해는 SciPy LSODA / 같은 정확도에서 속도 비교(XFoil 해상도 vs NF 모델 크기) / 근사 GPU 알고리즘은 recall@k 등 정확도를 함께 보고, 정확 CPU 알고리즘과 동등 비교 금지 / 목표 품질(예 eval loss 0.925) 도달까지 시간을 재고 도달 즉시 중단 / 시간과 품질(IGD·f_gap·hv_gap)을 같은 표에, 여러 시드 평균±표준편차 / 실제 달성 오차를 맞춰 비용 보간 비교 / 출판된 수치 기준값(Schäfer–Turek 등)과 비교하는 별도 벤치 스위트
+다른 이름: work-precision 다이어그램(허용오차 스윕 → 실행시간 대 오차), 참조해는 SciPy LSODA / 같은 공차, 모델마다 새 프로세스, 순서 회전, 모두 성공한 모델에서만 속도 비교, 참조면 두 개 중 가까운 쪽 / 같은 정확도에서 속도 비교(XFoil 해상도 vs NF 모델 크기) / 근사 GPU 알고리즘은 recall@k 등 정확도를 함께 보고, 정확 CPU 알고리즘과 동등 비교 금지 / 목표 품질(예 eval loss 0.925) 도달까지 시간을 재고 도달 즉시 중단 / 시간과 품질(IGD·f_gap·hv_gap)을 같은 표에, 여러 시드 평균±표준편차 / 실제 달성 오차를 맞춰 비용 보간 비교 / 출판된 수치 기준값(Schäfer–Turek 등)과 비교하는 별도 벤치 스위트
 
 ## 사례
+
+### [CNCKitchen/meshStep](../../analyses/CNCKitchen__meshStep.md)
+
+- 근거: [bench/README.md · Fairness rules / KPIs (First file vs Same file again, Peak memory)](https://github.com/CNCKitchen/meshStep/blob/42d112de947e14dbcde1e1e86b66a6fbedb216ad/bench/README.md), [bench/run.ts · 실행기](https://github.com/CNCKitchen/meshStep/blob/42d112de947e14dbcde1e1e86b66a6fbedb216ad/bench/run.ts)
+- 학습에 쓰는 법: 시뮬 속도를 비교할 때는 같은 정확도·같은 성공 집합·차가운 시작과 따뜻한 시작을 분리해서 잰다.
+- 함정: 실패한 모델을 속도 비교에 넣으면 어려운 모델에서 실패한 라이브러리가 빠르게 보인다. 그래서 공통 성공 모델에서만 비교한다
 
 ### [ECLIPSE-AI4Science/gradsolve](../../analyses/ECLIPSE-AI4Science__gradsolve.md)
 

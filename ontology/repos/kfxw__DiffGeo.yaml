@@ -8,7 +8,7 @@ summary: 오토디코더 잠재공간 + 잠재 확산 모델로 UIUC 익형을 �
 speed_claims: []
 techniques:
   - id: latent-space-generative-design
-    new: true
+    new: false
     name: 형상을 저차원 잠재(오토디코더)로 압축한 뒤 그 공간에서 확산 샘플링 — 설계공간 탐색 비용 축소
     category: model-reduction
     bottlenecks: [wallclock-eval-cost, algorithmic-complexity]
@@ -22,7 +22,7 @@ techniques:
       - "잠재 L2·형상 평활 정규화 없으면 잠재공간이 고르지 않아 확산 학습이 어렵다(손실에 두 항 포함)."
     training_use: "설계 최적화·RL 의 행동공간(형상 파라미터)을 학습된 잠재공간으로 바꿔 차원과 비실현 형상을 줄인다."
   - id: gradient-guided-sampling
-    new: true
+    new: false
     name: 확산 역과정 매 스텝 x0 예측에 제약 에너지 기울기를 적용(분류기 없는 재학습 불필요 조건화)
     category: gradient-based
     bottlenecks: [sample-efficiency]

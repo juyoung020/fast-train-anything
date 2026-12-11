@@ -7,8 +7,8 @@ relevance: core
 summary: Bevy ECS 기반 Rust 2D/3D 강체 물리 엔진. 하위 스텝 + 소프트 제약 임펄스 솔버(웜스타트·완화 패스), 제약 그래프 색칠로 락 없는 병렬 접촉 풀이, 연속 배열 SolverBody, 섬 단위 수면, BVH 광역 단계를 쓴다.
 speed_claims: []
 techniques:
-  - id: graph-coloring-lockfree-solve
-    new: true
+  - id: graph-coloring-partitions
+    new: false
     name: 제약 그래프 탐욕 색칠로 같은 색 제약을 락 없이 병렬 풀이(넘친 것은 직렬)
     category: thread-sync-reduction
     bottlenecks: [lock-contention, load-imbalance]
@@ -28,7 +28,7 @@ techniques:
       - "정적 물체 제약은 마지막 4색으로 미뤄 우선순위↑(관통 감소), 키네마틱은 더미 바디를 못 써 색칠 대상(캐시 스톨 방지)"
     training_use: GPU/CPU 접촉 풀이를 원자 연산 대신 색별 배치로 — 같은 색 안에선 물체 중복 없음 보장
   - id: serial-parallel-threshold
-    new: true
+    new: false
     name: 개체 수가 임계 미만이거나 스레드 1개면 직렬 반복
     category: thread-sync-reduction
     bottlenecks: [thread-oversubscription, launch-overhead]
@@ -40,7 +40,7 @@ techniques:
       - "임계값은 위치 적분 같은 가벼운 작업 기준 측정치(주석) — 무거운 작업엔 더 낮춰도 됨"
     training_use: 작은 배치·가벼운 단계까지 스레드 풀에 던지지 말고 크기 기준으로 직렬 분기
   - id: compact-solver-body-array
-    new: true
+    new: false
     name: 깨어 있는 동적·키네마틱 물체만 연속 SolverBody 배열로(정적·수면은 더미)
     category: memory-layout
     bottlenecks: [cache-miss, memory-bandwidth]
@@ -63,7 +63,7 @@ techniques:
     pitfalls: []
     training_use: 반복 횟수 대신 하위 스텝 수로 강성 접촉 안정화(TGS-soft 계열)
   - id: contact-warm-start
-    new: true
+    new: false
     name: 이전 프레임 접촉 임펄스로 웜스타트 + 바이어스 없는 완화 패스
     category: warm-start-continuation
     bottlenecks: [iteration-count]
@@ -74,7 +74,7 @@ techniques:
     pitfalls: []
     training_use: 접촉 풀이 반복을 이전 해에서 시작해 적은 반복으로 수렴
   - id: island-sleeping
-    new: true
+    new: false
     name: 섬 단위 수면(속도 임계 이하가 일정 시간 지속되면 제외)
     category: contact-collision
     bottlenecks: [wallclock-eval-cost]

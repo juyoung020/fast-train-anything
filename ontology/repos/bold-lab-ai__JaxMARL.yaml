@@ -8,7 +8,7 @@ summary: 다중 에이전트 RL 환경(MPE·SMAX·Overcooked·Hanabi·MABrax 등
 speed_claims: []
 techniques:
   - id: pairwise-vmap-masked-forces
-    new: true
+    new: false
     name: 개체 쌍 n×n 충돌력을 이중 vmap 으로 계산하고 idx_b<=idx_a·비충돌 쌍은 select 로 0
     category: contact-collision
     bottlenecks: [branch-divergence, algorithmic-complexity]

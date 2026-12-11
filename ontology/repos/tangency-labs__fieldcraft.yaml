@@ -42,7 +42,7 @@ speed_claims:
       - "CPU f64 65 M/s vs GPU f32 328 M/s. 1만 스텝 미만은 매 스텝 힘 이력 리드백으로 처리량이 크게 낮다."
 techniques:
   - id: aa-inplace-streaming
-    new: true
+    new: false
     name: 격자 볼츠만 AA 패턴 — 버퍼 하나로 충돌과 스트리밍을 제자리에서
     category: memory-layout
     bottlenecks: [memory-bandwidth, memory-capacity]
@@ -62,7 +62,7 @@ techniques:
       - "64³처럼 캐시에 들어가는 크기에서는 두 방식 차이가 작고 실행마다 흔들린다."
     training_use: "격자형 상태(유체·열·확산)를 RL 환경에 넣을 때 메모리 대역폭 한계 커널은 읽은 주소에만 쓰는 제자리 갱신으로 트래픽을 절반으로."
   - id: deviation-storage-fp32
-    new: true
+    new: false
     name: 값을 기준값과의 편차로 저장해 FP32 유효숫자 보존(f_q − w_q, T − T0)
     category: precision
     bottlenecks: [numerical-drift]
@@ -105,7 +105,7 @@ techniques:
       - "1만 스텝 미만 실행은 매 스텝 힘 이력을 리드백해 한 제출당 한 스텝 → 처리량이 표의 수치에 한참 못 미침(문서 명시)."
     training_use: "RL 환경 스텝을 K개씩 묶어 장치에서 돌리고 종료·발산 판정은 묶음 끝 플래그로 한 번만 읽는다."
   - id: thread-count-invariant-parallelism
-    new: true
+    new: false
     name: 연산 순서를 고정해 스레드 수와 무관하게 비트 동일한 병렬 분해
     category: cpu-parallel
     bottlenecks: [correctness-risk, numerical-drift]
@@ -125,7 +125,7 @@ techniques:
       - "PANEL·TILE 처럼 연산 순서를 정하는 상수와, 일만 나누는 상수(BATCH_BYTES 등)를 구분해야 한다."
     training_use: "병렬 환경 리셋·리덕션을 고정 순서로 해 워커 수를 바꿔도 학습 곡선이 비트 재현되게 한다."
   - id: measured-tuning-constants
-    new: true
+    new: false
     name: 작업 분할 상수를 실측으로 정하고 근거(기계·모델·차이%)를 문서에 남김
     category: measurement
     bottlenecks: [load-imbalance, memory-bandwidth]
@@ -141,7 +141,7 @@ techniques:
       - "1 스레드에서는 배치가 오히려 느려(7.31 s vs 6.79 s) 배치를 끈다."
     training_use: "배치 크기·청크 크기 같은 상수는 여러 문제 크기에서 스윕하고 잡음 범위와 함께 근거를 남긴다."
   - id: preflight-memory-budget
-    new: true
+    new: false
     name: 할당 전에 필요 메모리를 배열 단위로 계산해 상한·기계 한도와 비교, 거부 메시지에 바꿀 것 제시
     category: memory-layout
     bottlenecks: [memory-capacity]
@@ -180,7 +180,7 @@ techniques:
     pitfalls: []
     training_use: "GPU 환경 커널이 원자적 합 순서에 의존하지 않는지 두 번 실행 비교."
   - id: no-silent-skip-bench
-    new: true
+    new: false
     name: 필요한 장치가 없거나 설정 실패 시 벤치·테스트가 통과로 둔갑하지 않게
     category: verification
     bottlenecks: [measurement-error]
@@ -195,8 +195,8 @@ techniques:
     pitfalls:
       - "오류 문구('no GPU device')만으로 건너뛰기를 허용하면 안 된다(테스트가 명시)."
     training_use: "GPU 학습 벤치·CI에서 CUDA 미검출 시 CPU로 조용히 돌아 통과하는 일을 막는다."
-  - id: paired-alternating-ab-bench
-    new: true
+  - id: interleaved-ab-measurement
+    new: false
     name: 변형을 별도 프로세스로 교대 실행해 중앙값 비교
     category: measurement
     bottlenecks: [measurement-error]

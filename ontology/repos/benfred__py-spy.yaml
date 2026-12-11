@@ -8,7 +8,7 @@ summary: Rust로 쓴 프로세스 외부 파이썬 샘플링 프로파일러. �
 speed_claims: []
 techniques:
   - id: out-of-process-sampling
-    new: true
+    new: false
     name: 대상 프로세스 메모리를 외부에서 읽어 스택 샘플링(계측 코드 없이)
     category: diagnose
     bottlenecks: [python-overhead, measurement-error]
@@ -28,7 +28,7 @@ techniques:
       - Linux에서 ptrace 권한 필요(컨테이너는 SYS_PTRACE)
     training_use: 장시간 RL 학습 프로세스에 py-spy record/dump로 붙여 파이썬 쪽 병목(환경 스텝·로깅·데이터로더)을 바로 확인
   - id: jittered-sampling-interval
-    new: true
+    new: false
     name: 샘플 간격을 지수 분포로 흔들어 주기적 작업과의 에일리어싱 방지, 목표 시각 누적으로 드리프트 보정
     category: measurement
     bottlenecks: [measurement-error]
@@ -46,7 +46,7 @@ techniques:
       - 고정 주기 샘플링은 학습 루프처럼 주기적인 코드와 위상이 맞으면 특정 함수만 계속 잡거나 놓침
     training_use: 직접 샘플러·주기적 성능 로거를 만들 때 간격에 지터를 넣고 '얼마나 밀렸나'를 함께 기록
   - id: gil-idle-aware-sampling
-    new: true
+    new: false
     name: OS 스레드 상태와 GIL 보유 스레드를 함께 읽어 유휴·GIL 대기 샘플을 분리
     category: diagnose
     bottlenecks: [python-overhead, dataloader-stall]

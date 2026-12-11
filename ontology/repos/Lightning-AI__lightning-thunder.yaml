@@ -8,7 +8,7 @@ summary: PyTorch 프로그램을 파이썬 trace 로 잡아 변환하는 소스-
 speed_claims: []
 techniques:
   - id: min-cut-fusion-boundary-remat
-    new: true
+    new: false
     name: 생산자 융합→소비자 융합 사이에 넘길 텐서 집합을 최소 컷(igraph)으로 골라 나머지는 소비자 쪽에서 재계산, 행렬곱·축소·난수 출력은 반드시 저장
     category: memory-saving
     bottlenecks: [activation-memory, memory-bandwidth]
@@ -27,7 +27,7 @@ techniques:
       - 생산자·소비자 실행기가 다르면 소비자가 융합 못 하는 연산 출력은 생산자에 고정
     training_use: 순전파→역전파 사이 저장 활성값을 '바이트 최소'로 고르고 값싼 원소별 연산은 역전파 융합 안에서 재계산
   - id: stateless-philox-rng-recompute
-    new: true
+    new: false
     name: uniform 난수를 (seed, offset) 받는 상태 없는 Philox 로 바꿔 dropout 마스크를 저장하지 않고 역전파에서 재생성
     category: memory-saving
     bottlenecks: [activation-memory, memory-bandwidth]
@@ -43,7 +43,7 @@ techniques:
       - RNG 상태를 장치별로 직접 갱신해야 eager 와 같은 난수열
     training_use: 학습 루프의 dropout·노이즈 주입·도메인 무작위화 난수는 (seed, step) 카운터 기반으로 만들어 저장 대신 재생성
   - id: executor-priority-dispatch
-    new: true
+    new: false
     name: trace 의 각 연산을 실행기 목록 우선순위대로 청구(전용 커널 실행기 먼저, 남은 것은 융합 실행기, 마지막은 항상 실행기)
     category: codegen
     bottlenecks: [developer-time, memory-roundtrip]

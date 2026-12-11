@@ -8,7 +8,7 @@ summary: John McCalpin의 STREAM 메모리 대역폭 벤치(C·Fortran) 미러. 
 speed_claims: []
 techniques:
   - id: sustained-bandwidth-ceiling
-    new: true
+    new: false
     name: 캐시 4배 이상 배열·첫 반복 제외·최선 시간으로 지속 메모리 대역폭 천장을 정의(바이트는 커널별 2·2·3·3 배열)
     category: measurement
     bottlenecks: [memory-bandwidth, measurement-error]

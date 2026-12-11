@@ -2,9 +2,9 @@
 
 - 분류: `cache-blocking`
 - 병목: `instruction-throughput`, `memory-bandwidth`, `tensor-core-underuse`
-- 사용 저장소: 2개 · 씨앗 목록에 없는 새 기법
+- 사용 저장소: 3개
 
-다른 이름: CTA→워프→MMA 명령 계층 타일 루프(메인루프 1회 = 1 stage) / 블록·워프·스레드 3단 타일링과 레지스터 외적 누적
+다른 이름: CTA→워프→MMA 명령 계층 타일 루프(메인루프 1회 = 1 stage) / 블록 타일(smem) → 워프 타일 → 스레드 타일(레지스터 외적) 3단 계층 타일링 / 블록·워프·스레드 3단 타일링과 레지스터 외적 누적
 
 ## 사례
 
@@ -19,6 +19,21 @@ for cta_k ...            // "GEMM mainloop" - no unrolling, one iteration = one 
   for warp_n, warp_m ...
     for warp_k ...       // fully unroll across CtaTileK
       for mma_k, mma_n, mma_m: mma_instruction(d, a, b, c);
+```
+
+### [leimao/CUDA-GEMM-Optimization](../../analyses/leimao__CUDA-GEMM-Optimization.md)
+
+- 근거: [src/06_2d_block_tiling_2d_warp_tiling_2d_thread_tiling_matrix_transpose_vectorized_memory_access.cu · compute_thread_tile_results / process_data_from_shared_memory_using_register_file_vectorized](https://github.com/leimao/CUDA-GEMM-Optimization/blob/747e49b418bca18557581969c78333443055fd43/src/06_2d_block_tiling_2d_warp_tiling_2d_thread_tiling_matrix_transpose_vectorized_memory_access.cu)
+- 효과: claim: V02 2.66 → V04 13.0 → V06 vec 20.2 TFLOPS; source: README.md; conditions: RTX 3090 FP32
+- 학습에 쓰는 법: 정책망 배치 GEMM을 직접 쓸 때 smem 재사용·레지스터 재사용을 단계별로 쌓는 틀
+- 함정: 모든 타일 크기를 템플릿 인자로 두고 static_assert로 나눠떨어짐 확인 — 런타임 크기로 두면 레지스터 배열이 로컬메모리로 감
+
+```
+for (k_i = 0; k_i < BLOCK_TILE_SIZE_K; ++k_i) {
+  load_..._to_register_file_vectorized(A_thread_block_tile_transposed[k_i], A_vals, ...);
+  load_..._to_register_file_vectorized(B_thread_block_tile[k_i], B_vals, ...);
+  compute_thread_tile_results(A_vals, B_vals, C_thread_results); // 외적 누적
+}
 ```
 
 ### [siboehm/SGEMM_CUDA](../../analyses/siboehm__SGEMM_CUDA.md)

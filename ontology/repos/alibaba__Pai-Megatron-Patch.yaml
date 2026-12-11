@@ -50,7 +50,7 @@ techniques:
     pitfalls: ["첫/마지막 PP 단계는 임베딩·출력층을 더 가짐 — 평균이 아닌 최대 샤드 기준으로"]
     training_use: 병렬 설정을 실행 전에 걸러 OOM 시도·재시작 시간을 아낀다.
   - id: expert-tensor-parallel-decoupled
-    new: true
+    new: false
     name: MoE 전문가에 별도 TP 차수(ETP)를 둬 어텐션 TP 와 전문가 병렬을 분리
     category: parallelism-model
     bottlenecks: [communication, memory-capacity]

@@ -44,7 +44,7 @@ techniques:
       - 상경계를 가로지르는 셀은 정확도 급락
     training_use: 대기·추진·공력 계수 등 비싼 모델을 사전 표 + 쌍삼차 계수(셀별 16개 사전계산)로 대체
   - id: region-atlas-lowrank-table
-    new: true
+    new: false
     name: 정의역을 해석적 경계로 영역 분할 후 영역별 표를 저랭크 SVD(r=20) + 모드별 3차 Hermite로 압축, 특이 패치만 원 모델로
     category: model-reduction
     bottlenecks: [memory-capacity, wallclock-eval-cost, cache-miss]
@@ -63,7 +63,7 @@ techniques:
       - 메모리 캐시 크기 상한(SVDSBTL_SURFACE_CACHE_MAX_SIZE_MB=512) 필요
     training_use: 2D 이상 표(공력 계수 등)를 저랭크로 압축해 GPU 공유메모리·L2에 올리고, 특이 구간만 원 모델
   - id: batched-stateless-evaluate
-    new: true
+    new: false
     name: 인스턴스 상태 변경 없는 배치 평가 경로(fast_evaluate)로 객체 갱신 오버헤드 제거
     category: vectorization
     bottlenecks: [python-overhead, wallclock-eval-cost]
@@ -75,7 +75,7 @@ techniques:
     pitfalls: []
     training_use: 물성·표 조회를 개체 배열 단위 순수 함수로 만들어 벡터화·GPU 이식 쉽게
   - id: versioned-table-cache
-    new: true
+    new: false
     name: 생성한 표를 msgpack+zlib로 디스크 캐시, 해상도 바뀌면 자동 재생성
     category: preprocessing-reduction
     bottlenecks: [wallclock-eval-cost, preprocessing-cost]

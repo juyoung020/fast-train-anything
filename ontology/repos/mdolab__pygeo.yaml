@@ -8,7 +8,7 @@ summary: FFD·CST·ESP·VSP 기반 기하 설계변수와 기하 제약을 제�
 speed_claims: []
 techniques:
   - id: cached-sparse-total-jacobian
-    new: true
+    new: false
     name: 점 집합별 희소 Jacobian(JT)을 캐시하고 설계변수 바뀔 때만 무효화, 여러 목적의 역전파를 행렬곱 한 번에
     category: differentiation
     bottlenecks: [algorithmic-complexity, wallclock-eval-cost]
@@ -25,7 +25,7 @@ techniques:
       - 설계변수 설정 시 JT를 None으로 만들어야 하며 빠뜨리면 낡은 감도
     training_use: 형상·파라미터 최적화 루프에서 변하지 않는 연쇄 Jacobian을 캐시하고 목적별 VJP를 배치로
   - id: complex-step-derivative-check
-    new: true
+    new: false
     name: 객체 전체를 복소화해 도구 연쇄 전체를 복소 스텝으로 검증
     category: verification
     bottlenecks: [correctness-risk]

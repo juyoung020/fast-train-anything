@@ -1,10 +1,21 @@
 # 큰 어휘 교차 엔트로피를 어휘 청크별 logsumexp 후 재축약 (`chunked-vocab-logsumexp`)
 
-- 분류: `kernel-fusion`
-- 병목: `activation-memory`, `memory-bandwidth`, `register-pressure`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 분류: `postprocessing-reduction`
+- 병목: `activation-memory`, `low-occupancy`, `memory-bandwidth`, `postprocessing-cost`, `register-pressure`
+- 사용 저장소: 2개
+
+다른 이름: 큰 어휘 softmax 를 청크별 (sum, max) 후 재축약하는 2단 softmax_with_temperature / 큰 어휘 교차 엔트로피를 어휘 청크별 logsumexp 후 재축약
 
 ## 사례
+
+### [mlc-ai/mlc-llm](../../analyses/mlc-ai__mlc-llm.md)
+
+- 근거: [python/mlc_llm/compiler_pass/attach_softmax_with_temperature.py · AttachSoftmaxWithTemperature, _get_lse_and_softmax_func](https://github.com/mlc-ai/mlc-llm/blob/ca6274826acda36fc87c9f40218a8819318ff6bb/python/mlc_llm/compiler_pass/attach_softmax_with_temperature.py)
+- 학습에 쓰는 법: 배치가 작고 어휘가 큰 샘플링 softmax 는 어휘 축을 쪼개 여러 블록이 나눠 계산
+
+```
+"""Rewrites one-shot softmax into two-stage softmax."""
+```
 
 ### [unslothai/unsloth](../../analyses/unslothai__unsloth.md)
 

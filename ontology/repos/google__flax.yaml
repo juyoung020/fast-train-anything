@@ -9,7 +9,7 @@ summary: 'JAX 신경망 라이브러리. NNX 성능 가이드: nnx.jit 의 파�
 speed_claims: []
 techniques:
 - id: cached-partial-graph-traversal
-  new: true
+  new: false
   name: nnx.cached_partial 로 모델·옵티마이저 그래프 순회를 캐시, 매 스텝 상태 평탄화만
   category: jit-compilation
   bottlenecks:

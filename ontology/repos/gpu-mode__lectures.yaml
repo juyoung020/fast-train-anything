@@ -24,7 +24,7 @@ techniques:
     pitfalls: []
     training_use: 학습 스텝을 torch 프로파일러로 먼저 쪼개고 핫 커널만 ncu
   - id: coalesced-thread-mapping
-    new: true
+    new: false
     name: 성능 점검표 — 병합 접근 예제
     category: memory-layout
     bottlenecks: [uncoalesced-access]
@@ -36,7 +36,7 @@ techniques:
     pitfalls: []
     training_use: 상태 배열 접근 점검 1순위
   - id: thread-coarsening
-    new: true
+    new: false
     name: 스레드당 COARSE_FACTOR개 원소를 먼저 누적한 뒤 블록 축약
     category: kernel-structure
     bottlenecks: [instruction-throughput, thread-oversubscription]
@@ -55,7 +55,7 @@ techniques:
     pitfalls: ["vecadd 같은 메모리 한계 커널에서는 coarsening 효과 미미 — 축약처럼 동기화 비용이 있을 때 효과"]
     training_use: 리턴·이점 축약에서 블록 수와 __syncthreads 횟수를 줄인다
   - id: reduction-order-nondeterminism
-    new: true
+    new: false
     name: 부동소수 덧셈 순서·atomicAdd로 축약 결과가 달라짐을 보여 결정성·정밀도 정책을 정하기
     category: verification
     bottlenecks: [numerical-drift, correctness-risk]
@@ -86,7 +86,7 @@ techniques:
     pitfalls: ["privatization 예제는 재사용이 없어 효과 없음 — 히스토그램처럼 같은 주소를 여러 번 갱신할 때 의미(privatization2.cu)"]
     training_use: 같은 전역 주소를 여러 번 갱신하는 집계(히스토그램·리플레이 우선순위)는 블록 사적 사본 후 병합
   - id: online-softmax-flash-tiling
-    new: true
+    new: false
     name: flash attention 교육용 CUDA(Q 타일 레지스터, K/V 타일 smem, 온라인 max·합)와 레지스터 스필 판
     category: attention-kernels
     bottlenecks: [memory-roundtrip, register-pressure]
@@ -102,8 +102,8 @@ techniques:
     effect: null
     pitfalls: ["누산기 배열이 레지스터를 넘으면 로컬메모리 스필 — 별도 파일로 차이 시연"]
     training_use: 긴 관측 시퀀스 어텐션 정책에서 N^2 행렬을 HBM에 쓰지 않는 구조
-  - id: pointwise-op-fusion
-    new: true
+  - id: elementwise-chain-fusion
+    new: false
     name: torch.compile이 만든 Triton 코드를 읽고 add+mul+활성화를 하나의 커널로 융합
     category: kernel-fusion
     bottlenecks: [memory-roundtrip, launch-overhead]

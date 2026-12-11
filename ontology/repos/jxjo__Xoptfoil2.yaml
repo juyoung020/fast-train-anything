@@ -7,8 +7,8 @@ relevance: partial
 summary: Fortran 익형 최적화기. Xfoil 점성 해석을 입자군 최적화(PSO, OpenMP 입자당 스레드)와 단체법으로 돌리며, 경계층 웜스타트·미수렴 재시도·기하 사전 검사로 평가 비용을 줄인다.
 speed_claims: []
 techniques:
-  - id: dynamic-schedule-parallel-eval
-    new: true
+  - id: openmp-dynamic-schedule
+    new: false
     name: 평가 시간이 들쭉날쭉한 개체 평가를 OpenMP SCHEDULE(DYNAMIC)으로
     category: cpu-parallel
     bottlenecks: [load-imbalance]
@@ -26,7 +26,7 @@ techniques:
       - "기본 cpu_threads=-1 로 스레드 하나는 남김"
     training_use: 에피소드 길이가 제각각인 CPU 환경 롤아웃은 정적 분할 대신 동적 작업 큐로 작업자에게 준다.
   - id: cheap-feasibility-precheck
-    new: true
+    new: false
     name: 비싼 해석 전에 기하 제약 검사로 무효 설계 배제, 속도 줄여 재시도
     category: preprocessing-reduction
     bottlenecks: [wallclock-eval-cost]
@@ -36,8 +36,8 @@ techniques:
     pitfalls:
       - "재시도 상한 후에도 무효면 그대로 진행(벌점 목적값)"
     training_use: 탐색 후보가 물리적으로 불가능한지 싼 검사로 먼저 거르고, 실패하면 섭동 크기를 줄여 다시 뽑는다.
-  - id: solver-warm-start-reuse
-    new: true
+  - id: solver-warm-start
+    new: false
     name: 연속 운용점 사이 경계층 해를 이어 쓰고 필요할 때만 재초기화
     category: warm-start-continuation
     bottlenecks: [iteration-count]
@@ -53,7 +53,7 @@ techniques:
     pitfalls: []
     training_use: 연속 파라미터 스윕·연속 스텝의 내부 반복 풀이는 이전 해를 초기값으로 쓰고 실패·방향 전환 때만 초기화한다.
   - id: perturbed-retry-on-nonconvergence
-    new: true
+    new: false
     name: 미수렴 점을 Re 1% 낮춰 재시도, 이상치 검출
     category: convergence-control
     bottlenecks: [correctness-risk, iteration-count]
@@ -64,7 +64,7 @@ techniques:
       - "고친 값이 이상치(is_outlier)거나 cl 이 변하면 실패로 집계"
     training_use: 시뮬 발산 시 입력을 아주 조금 섭동해 재시도하고, 결과를 이상치 검사로 확인한 뒤 통계를 남긴다.
   - id: early-exit-unconverged
-    new: true
+    new: false
     name: 최적화 중엔 운용점 하나라도 미수렴이면 나머지 해석 중단
     category: divergence
     bottlenecks: [wallclock-eval-cost]
@@ -74,7 +74,7 @@ techniques:
     pitfalls: []
     training_use: 후보 평가가 이미 실패로 확정되면 남은 평가를 건너뛰어 예산을 아낀다.
   - id: deterministic-per-particle-rng
-    new: true
+    new: false
     name: 병렬 영역에서 입자별 결정론적 난수 생성기(기본 시드 파생)
     category: verification
     bottlenecks: [correctness-risk]
@@ -84,7 +84,7 @@ techniques:
     pitfalls: []
     training_use: 병렬 롤아웃의 난수는 작업자 순서와 무관하게 개체 id 로 파생해 재현성을 확보한다.
   - id: inertia-schedule-profiles
-    new: true
+    new: false
     name: PSO 관성 계수 감소 일정(quick/exhaustive 프로파일)
     category: gradient-free
     bottlenecks: [iteration-count]

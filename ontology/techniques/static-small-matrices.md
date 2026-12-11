@@ -1,10 +1,10 @@
 # 소형 상태·야코비안을 StaticArrays(SVector/SMatrix)로 스택 할당 (`static-small-matrices`)
 
 - 분류: `memory-layout`
-- 병목: `memory-bandwidth`, `memory-capacity`, `python-overhead`
-- 사용 저장소: 2개 · 씨앗 목록에 없는 새 기법
+- 병목: `memory-bandwidth`, `memory-capacity`, `memory-roundtrip`, `python-overhead`
+- 사용 저장소: 3개
 
-다른 이름: 3x3 회전·3벡터를 StaticArrays(SMatrix/SVector)로 스택 할당 / 소형 상태·야코비안을 StaticArrays(SVector/SMatrix)로 스택 할당
+다른 이름: 3x3 회전·3벡터를 StaticArrays(SMatrix/SVector)로 스택 할당 / StaticArrays 고정 크기 벡터·행렬로 소형 선형대수 / 소형 상태·야코비안을 StaticArrays(SVector/SMatrix)로 스택 할당
 
 ## 사례
 
@@ -32,5 +32,16 @@ Q, R = qr(K)
 ```
 return SMatrix{3,3,TF,9}(...)
 _identity(::Type{TF}) where TF = SMatrix{3,3,TF,9}(1, 0, 0, 0, 1, 0, 0, 0, 1)
+```
+
+### [e271828e/Flight.jl](../../analyses/e271828e__Flight.jl.md)
+
+- 근거: [lib/FlightPhysics/src/control.jl · PIVector / Modeling.f_ode!](https://github.com/e271828e/Flight.jl/blob/67109d6fa146a0fd306b470c5809ea8a102d8504/lib/FlightPhysics/src/control.jl)
+- 학습에 쓰는 법: 3x3 회전·쿼터니언·소형 제어기 연산은 고정 크기 타입으로 레지스터에 두고 루프 펼침을 컴파일러에 맡긴다
+
+```
+input, sat_ext, k_p, k_i, k_l, β_p, bound_lo, bound_hi = map(SVector, (...))
+x_i = SVector{N, Float64}(x)
+sat_hi = out_free .>= bound_hi
 ```
 

@@ -26,7 +26,7 @@ techniques:
   pitfalls: []
   training_use: RL 롤아웃 생성기(긴 프롬프트+짧은 생성)에서 prefill 과 decode 장치를 나눠 decode 배치를 꽉 채움
 - id: block-idle-threads-on-queue
-  new: true
+  new: false
   name: 할 일 없는 스레드는 큐 get 에서 블로킹해 GIL 을 돌려줌(폴링 금지), generate 스레드만 논블로킹
   category: thread-sync-reduction
   bottlenecks:
@@ -53,7 +53,7 @@ techniques:
   pitfalls: []
   training_use: 보상/로그용 장치 값을 비동기로 호스트에 내리고 소비는 다음 반복에서
 - id: collective-matmul-ring-overlap
-  new: true
+  new: false
   name: TP 선형층에서 all-gather 를 ppermute 링(양방향)으로 쪼개 청크 matmul 과 겹침, rhs 를 미리 재배열
   category: communication-overlap
   bottlenecks:

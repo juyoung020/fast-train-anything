@@ -30,7 +30,7 @@ techniques:
       - "링크 수가 늘면 기호 유도·컴파일 시간이 폭증(벤치가 derivation/codegen 시간을 따로 잼)"
     training_use: 로봇·다물체 환경 동역학을 기호로 유도한 뒤 C 코드로 내보내 스텝 함수를 파이썬 없이 돌린다(CUDA 생성으로도 같은 방식 확장 가능).
   - id: cse-symbolic-codegen
-    new: true
+    new: false
     name: 생성 전 SymPy cse 로 공통 부분식을 임시변수로 뽑아 연산 수 축소
     category: codegen
     bottlenecks: [instruction-throughput]
@@ -44,7 +44,7 @@ techniques:
       - "기호 LU 를 쓰려면 cse=True 필수(코드가 ValueError)"
     training_use: 생성 커널의 산술량을 줄여 레지스터·명령 수를 낮춘다.
   - id: symbolic-lu-inlined
-    new: true
+    new: false
     name: 질량행렬 선형계 M x = F 를 기호 LU 로 풀어 C 코드에 펼침(매 스텝 수치 solve 제거)
     category: problem-structure
     bottlenecks: [python-overhead, algorithmic-complexity]
@@ -57,7 +57,7 @@ techniques:
       - "cython 생성기만 지원, 자유도가 크면 기호식이 폭증"
     training_use: 소자유도 로봇에서 질량행렬 역산을 상수 크기 분기 없는 C 식으로 만들어 GPU 스레드당 개체 커널에 그대로 넣기 좋다.
   - id: mass-matrix-form-selection
-    new: true
+    new: false
     name: 전체 우변/전체 질량행렬/최소 질량행렬 세 형태 자동 판별, 수치 solve 는 numpy/scipy/사용자 함수
     category: algo-selection
     bottlenecks: [algorithmic-complexity]

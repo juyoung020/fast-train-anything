@@ -8,7 +8,7 @@ summary: PINN·DeepONet 라이브러리(TF1/TF2/PyTorch/JAX/Paddle). 지연 평�
 speed_claims: []
 techniques:
   - id: lazy-cached-jacobian
-    new: true
+    new: false
     name: 필요한 J[i,j] 만 계산하고 (출력,입력) 쌍별로 재사용
     category: differentiation
     bottlenecks: [wallclock-eval-cost, memory-capacity]
@@ -23,7 +23,7 @@ techniques:
       - "PyTorch 는 반복마다 캐시(self.Js)를 비워야 메모리 누수가 없다(코드 주석)"
     training_use: PDE 잔차·물리 손실에서 같은 1계 도함수를 여러 항이 쓸 때 한 번만 계산해 역전파 그래프를 줄인다.
   - id: zero-coordinate-shift-ad
-    new: true
+    new: false
     name: ZCS — 좌표마다 미분하지 않고 스칼라 이동 z 하나에 대해 미분해 DeepONet 도함수 비용 절감
     category: differentiation
     bottlenecks: [activation-memory, wallclock-eval-cost]
@@ -41,7 +41,7 @@ techniques:
       - "TF2/PyTorch/Paddle 만 지원, JAX 미지원(NotImplementedError)"
     training_use: 함수 배치×좌표 배치 카테시안 곱 구조(연산자 학습)에서 좌표별 그래프 대신 더미 변수 a·z 로 고계 도함수를 얻어 메모리·시간을 줄인다.
   - id: residual-adaptive-resampling
-    new: true
+    new: false
     name: 잔차 기반 적응 샘플링(RAR) + 주기적 콜로케이션 재샘플(PDEPointResampler)
     category: training-loop
     bottlenecks: [sample-efficiency]
@@ -56,7 +56,7 @@ techniques:
       - "재샘플 주기가 짧으면 L-BFGS 같은 결정론 최적화기의 상태와 충돌(추정)"
     training_use: 오차가 큰 영역(상태 공간)에 샘플을 더 배치해 같은 스텝 수로 정확도를 올린다 — RL 의 우선순위 리셋 분포와 같은 발상.
   - id: adam-then-bfgs-polyalgorithm
-    new: true
+    new: false
     name: Adam 으로 거칠게 → L-BFGS 로 마무리
     category: gradient-based
     bottlenecks: [iteration-count, ill-conditioning]
@@ -71,7 +71,7 @@ techniques:
       - "L-BFGS 는 전체 배치(고정 콜로케이션) 전제 — 미니배치 잡음에 약함"
     training_use: 결정론적 손실(시스템 식별·대리모델 적합)은 1차 최적화 후 준뉴턴으로 수렴을 가속.
   - id: nystrom-pcg-newton
-    new: true
+    new: false
     name: NNCG — 랜덤 Nyström 근사 헤시안 전처리 CG 로 뉴턴 방향 + Armijo 선탐색
     category: gradient-based
     bottlenecks: [ill-conditioning, iteration-count]
@@ -87,7 +87,7 @@ techniques:
       - "헤시안-벡터곱(torch.func.vmap) 반복 필요 — 파라미터 수 큰 망에서 메모리 부담"
     training_use: PINN 처럼 손실 지형이 나쁜 조건수일 때 저랭크 Nyström 전처리로 2차 방법을 현실적인 비용에 쓴다.
   - id: xla-jit-default-on-gpu
-    new: true
+    new: false
     name: TF 백엔드에서 GPU 있으면 XLA jit_compile 자동 켬, JAX 는 학습 스텝 jax.jit
     category: jit-compilation
     bottlenecks: [launch-overhead, python-overhead]
@@ -102,7 +102,7 @@ techniques:
       - "Horovod 사용 시 xla_jit 끔(config.py 조건)"
     training_use: 작은 MLP 학습 스텝은 커널 실행 오버헤드가 지배하므로 스텝 전체 jit 를 기본값으로.
   - id: horovod-weak-scaling
-    new: true
+    new: false
     name: Horovod 데이터 병렬, 약한 스케일링(랭크마다 콜로케이션 점 분할)
     category: multi-device
     bottlenecks: [wallclock-eval-cost]
@@ -115,7 +115,7 @@ techniques:
       - "단일 노드 가속만 지원한다고 코드 주석"
     training_use: 콜로케이션·샘플 수를 GPU 수에 비례해 늘리는 약한 스케일링.
   - id: low-discrepancy-collocation
-    new: true
+    new: false
     name: Hammersley·Sobol·Halton·LHS 저불일치 샘플로 콜로케이션
     category: data-pipeline
     bottlenecks: [sample-efficiency]

@@ -7,7 +7,7 @@ relevance: core
 summary: "Meta 연구용 최소 LLM 학습 코드. FSDP2+compile+Float8+연산 단위 선택적 재계산, 다중 프로세스 데이터 선읽기, 커스텀 CUDA 스캔을 torch.compile 친화적으로 감싸는 법, MFU/HFU 자동 프로파일."
 speed_claims: []
 techniques:
-  - id: selective-activation-checkpoint
+  - id: selective-activation-recompute
     new: false
     name: 연산 단위 SAC 정책 — mm·_scaled_mm·플래시 어텐션·reduce_scatter 출력만 저장(MUST_SAVE), 나머지는 재계산
     category: memory-saving
@@ -22,7 +22,7 @@ techniques:
     pitfalls: []
     training_use: "비싼 GEMM·어텐션·통신 결과만 남기고 원소별 연산은 다시 계산해 메모리를 줄인다."
   - id: custom-op-fake-for-compile
-    new: true
+    new: false
     name: 외부 CUDA 커널을 torch.library.custom_op + register_fake 로 감싸 torch.compile 그래프 끊김 없이 사용
     category: jit-compilation
     bottlenecks: [python-overhead, recompilation]

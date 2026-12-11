@@ -8,7 +8,7 @@ summary: Triton 커널을 JAX 에서 호출하는 다리(triton_call). Triton IR
 speed_claims: []
 techniques:
   - id: runtime-autotune-in-custom-call
-    new: true
+    new: false
     name: 자동 튜닝 설정별 컴파일 커널을 모두 한 사용자 정의 호출에 넣고 첫 실행 때 장치에서 측정해 선택, 입력-출력 별칭 버퍼는 크기를 넘겨 측정 중 덮어쓰기 복원
     category: autotuning
     bottlenecks: [recompilation, correctness-risk]
@@ -96,8 +96,8 @@ techniques:
     pitfalls:
       - 누산기를 메모리 스레드 쪽에서 만들면 그 스레드 레지스터를 낭비해 스필
     training_use: 큰 배치 정책·가치망 GEMM 커널의 표준 구조
-  - id: producer-warpgroup-register-split
-    new: true
+  - id: warpgroup-register-reallocation
+    new: false
     name: 워프 특화에서 메모리(적재) 스레드에 레지스터를 적게(기본 40) 주고 나머지를 계산 스레드들에 균등 분배
     category: registers-occupancy
     bottlenecks: [register-pressure]
@@ -126,8 +126,8 @@ techniques:
     effect: null
     pitfalls: []
     training_use: 지속형 GEMM 커널의 타일 순회 순서
-  - id: double-buffered-epilogue-store
-    new: true
+  - id: epilogue-pipelining
+    new: false
     name: 누산기를 epi_tile 조각으로 나눠 SMEM 슬롯 2개에 번갈아 쓰고 TMA 로 GMEM 에 비동기 저장, 이전 슬롯 저장 완료만 기다림(wait_smem_to_gmem(1))
     category: async-pipelining
     bottlenecks: [memory-bandwidth, latency-bound]

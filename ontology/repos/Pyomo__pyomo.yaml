@@ -8,7 +8,7 @@ summary: 파이썬 대수 모델링 언어(LP/MILP/NLP/DAE). 학습 고속화와
 speed_claims: []
 techniques:
   - id: self-registering-type-dispatch
-    new: true
+    new: false
     name: defaultdict.__missing__ 로 처음 본 타입만 검사해 처리기를 등록, 이후 같은 타입은 dict 조회 한 번(정적 메서드로 바인딩 비용 제거)
     category: jit-compilation
     bottlenecks: [python-overhead]
@@ -24,7 +24,7 @@ techniques:
     pitfalls: []
     training_use: 파이썬 쪽 이질적 객체 트리(관측 구성, 보상 항목)를 순회할 때 isinstance 사슬 대신 타입→함수 캐시
   - id: template-source-codegen-exec
-    new: true
+    new: false
     name: 인덱스 템플릿 제약을 한 번 파이썬 소스(for 루프 + linear_indices.append)로 생성·exec 해 모든 인덱스에 재사용
     category: codegen
     bottlenecks: [python-overhead, algorithmic-complexity]
@@ -42,7 +42,7 @@ techniques:
       - 계수가 상수면 repr 로 박고 아니면 to_string — 생성 코드와 원식 동치 검사가 필요
     training_use: 반복 구조(개체마다 같은 식)를 개체별 트리 순회 대신 한 번 생성한 코드로 일괄 평가(원본→생성 커널의 파이썬판)
   - id: incremental-persistent-update
-    new: true
+    new: false
     name: 영속 솔버 인터페이스가 추가·삭제·변경된 제약/변수/파라미터만 솔버에 반영(검사 항목별 끄기 옵션)
     category: warm-start-continuation
     bottlenecks: [wallclock-eval-cost, serialization]
@@ -61,7 +61,7 @@ techniques:
       - 확신이 있을 때만 검사를 끄라는 문서 경고(update_params 등)
     training_use: 롤아웃마다 조금씩 바뀌는 최적화(MPC·QP 안전 필터)는 모델 재생성 대신 파라미터만 갱신
   - id: block-triangular-decomposition
-    new: true
+    new: false
     name: Dulmage-Mendelsohn·블록 삼각화로 방정식계를 강연결 성분으로 나눠 작은 블록부터 순차 풀이
     category: problem-structure
     bottlenecks: [algorithmic-complexity, ill-conditioning]
@@ -88,7 +88,7 @@ techniques:
       - quicksum 이 내장 sum 보다 느릴 수 있으나 이후 표준형 생성이 빨라짐(문서)
     training_use: 구조 분석을 필요할 때로 미루고, 구조를 아는 경우 호출자가 힌트를 줌
   - id: significance-tested-perf-compare
-    new: true
+    new: false
     name: 성능 비교에서 두 표본 평균 차를 z 검정(95%, 1.645)으로 유의성 판정, 실행 전 gc.collect 2회, git sha·diff·플랫폼 기록
     category: measurement
     bottlenecks: [measurement-error]

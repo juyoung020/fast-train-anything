@@ -37,7 +37,7 @@ techniques:
       - 잔차가 아니라 목적량(Cd)으로 판정해야 실제로 필요한 출력이 수렴한 시점에 멈춘다
     training_use: 학습·평가 루프를 목적 지표(평가 수익·손실)의 후행 창 분산이 절대/상대 허용오차 아래로 떨어지면 끊는 자동 조기 종료로 쓴다
   - id: physical-sanity-early-abort
-    new: true
+    new: false
     name: 최대 속도가 자유류의 10배를 넘으면 비물리 해로 판정(시작 과도 구간 이후에만)
     category: convergence-control
     bottlenecks: [wallclock-eval-cost, correctness-risk]
@@ -53,7 +53,7 @@ techniques:
       - 프롭 디스크가 있으면 시작 과도가 길어(반복 ~80까지) 판정 시작 시점을 늦춰야 한다
     training_use: 시뮬 롤아웃에서 물리 상한(속도·에너지) 위반을 감시해 발산 에피소드를 일찍 끊고 결과에 섞이지 않게 한다
   - id: mesh-independence-sweep
-    new: true
+    new: false
     name: coarse→medium→fine 자동 재실행, 인접 Cd 차이 2% 이내면 더 거친 격자를 신뢰
     category: measurement
     bottlenecks: [wallclock-eval-cost]
@@ -64,7 +64,7 @@ techniques:
     pitfalls: []
     training_use: 대리모델 학습 데이터 생성 시 해상도를 정확도 허용오차 기준으로 고르면 가장 싼 충분한 해상도에서 데이터를 만든다
   - id: failed-run-artifact-cleanup
-    new: true
+    new: false
     name: 실패한 실행의 큰 필드 파일은 지우고 로그·수렴 기록만 보존
     category: data-pipeline
     bottlenecks: [memory-capacity]

@@ -38,7 +38,7 @@ speed_claims:
     caveats: []
 techniques:
   - id: usrbio-shared-ring-zero-copy-io
-    new: true
+    new: false
     name: FUSE 경로는 메타 연산만, 데이터는 사용자-데몬 공유 메모리 Iov(IB 등록) + 공유 링 Ior 로 io_uring 처럼 일괄 제출(io_depth)하는 제로카피 비동기 I/O
     category: data-pipeline
     bottlenecks: [dataloader-stall, lock-contention, memory-roundtrip]
@@ -57,7 +57,7 @@ techniques:
       - "fd 를 등록해야 USRBIO 사용 가능."
     training_use: "작은 임의 샘플 읽기가 많은 데이터로더는 POSIX read 대신 공유 링 일괄 제출로 SSD·RDMA 대역을 채운다. 셔플·프리페치 계층이 필요 없어진다."
   - id: craq-read-any-replication
-    new: true
+    new: false
     name: 체인 복제(CRAQ) — 쓰기는 머리에서 꼬리로, 읽기는 체인의 모든 복제본에 분산해 읽기 대역을 복제 수만큼 쓴다
     category: data-pipeline
     bottlenecks: [network-bandwidth, load-imbalance]
@@ -71,7 +71,7 @@ techniques:
     pitfalls: ["pending 버전이 있으면 특수 상태를 돌려주고 클라이언트가 재시도 또는 relaxed read — 꼬리에 버전 질의하지 않음."]
     training_use: "읽기 위주(학습 데이터·체크포인트 로드)는 모든 복제본을 읽기에 쓰도록 배치."
   - id: recovery-traffic-spread-chain-placement
-    new: true
+    new: false
     name: 체인 테이블을 균형 불완전 블록 설계(BIBD)로 짜 SSD 하나가 죽어도 그 읽기 트래픽이 나머지 모든 SSD에 1/(n-1)씩 퍼지게(정수계획으로 풂)
     category: problem-structure
     bottlenecks: [straggler, load-imbalance]

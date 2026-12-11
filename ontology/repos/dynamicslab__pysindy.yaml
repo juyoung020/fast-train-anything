@@ -8,7 +8,7 @@ summary: SINDy(희소 비선형 동역학 식별) 파이썬 구현. 순차 임�
 speed_claims: []
 techniques:
   - id: sequential-thresholded-least-squares
-    new: true
+    new: false
     name: 릿지 회귀 → 작은 계수 0 → 남은 열만 재회귀, 지지집합이 안 바뀌면 종료
     category: algo-selection
     bottlenecks: [algorithmic-complexity, iteration-count]
@@ -25,7 +25,7 @@ techniques:
       - "임계값은 열 스케일에 민감 - normalize_columns 권장"
     training_use: 학습 중 동역학 모델을 희소 기호식으로 식별하면 대리 환경 스텝이 몇 개 항 계산으로 끝난다.
   - id: unbias-refit
-    new: true
+    new: false
     name: 지지집합 확정 후 비정칙화 최소제곱으로 계수 편향 제거
     category: convergence-control
     bottlenecks: [numerical-drift]
@@ -37,7 +37,7 @@ techniques:
     pitfalls: []
     training_use: 정칙화로 선택한 뒤 재적합해 예측 정확도를 회복한다(선택과 추정 분리).
   - id: weak-form-integration-by-parts
-    new: true
+    new: false
     name: 시험함수 적분+부분적분으로 미분을 시험함수에 옮겨 잡음 데이터 미분 회피
     category: problem-structure
     bottlenecks: [numerical-drift, sample-efficiency]
@@ -52,7 +52,7 @@ techniques:
       - "부분영역(subdomain) 선택이 결과에 영향(_make_domains)"
     training_use: 실측 잡음 궤적에서 동역학을 식별할 때 수치미분 대신 약형식 회귀로 강건하게 만든다.
   - id: bagging-ensemble-sparse-regression
-    new: true
+    new: false
     name: 데이터 배깅·라이브러리 앙상블로 희소 모델 강건화
     category: verification
     bottlenecks: [correctness-risk]
@@ -65,7 +65,7 @@ techniques:
       - "앙상블 수만큼 회귀 비용 증가"
     training_use: 식별된 항의 포함 확률로 불확실성을 보고 대리모델 신뢰도를 판단한다.
   - id: miqp-warm-start
-    new: true
+    new: false
     name: 혼합정수 최적 부분집합 선택(MIOSR)을 이전 계수로 웜스타트
     category: warm-start-continuation
     bottlenecks: [iteration-count]

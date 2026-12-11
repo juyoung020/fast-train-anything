@@ -1,10 +1,10 @@
-# 초기 qpos/qvel 스냅샷 복원으로 리셋(재로딩 없음) (`ic-pool-masked-reset`)
+# 초기조건 풀을 미리 만들어 두고 끝난 env 만 인덱스 gather 로 리셋 (`ic-pool-masked-reset`)
 
 - 분류: `training-loop`
-- 병목: `python-overhead`, `wallclock-eval-cost`
-- 사용 저장소: 2개
+- 병목: `host-sync`, `python-overhead`, `wallclock-eval-cost`
+- 사용 저장소: 5개
 
-다른 이름: done 인 환경만 인덱스로 부분 리셋 + 기준신호 재표본 / 초기 qpos/qvel 스냅샷 복원으로 리셋(재로딩 없음)
+다른 이름: done 인 환경만 인덱스로 부분 리셋 + 기준신호 재표본 / 도메인 랜덤화를 리셋 파이프라인에 넣어 jit, NEXT_STEP 자동 리셋 / 초기 ECM 복사본으로 리셋(ResetTo) / 초기 qpos/qvel 스냅샷 복원으로 리셋(재로딩 없음) / 초기조건 풀을 미리 만들어 두고 끝난 env 만 인덱스 gather 로 리셋
 
 ## 사례
 
@@ -27,4 +27,20 @@ if idx.numel() == 0:
 self.state[idx] = self._x0
 self._sample_reference_for_indices(idx)
 ```
+
+### [gazebosim/gz-sim](../../analyses/gazebosim__gz-sim.md)
+
+- 근거: [src/SimulationRunner.cc · entityCompMgr.ResetTo(this->initialEntityCompMgr)](https://github.com/gazebosim/gz-sim/blob/b24cfeade5084df4712d5e232678784c17a39706/src/SimulationRunner.cc)
+- 학습에 쓰는 법: 월드 재로딩 대신 초기 상태 스냅샷 복원
+
+### [gyuLee21/2026_AI_Pilot_Challenge-1st_Solution](../../analyses/gyuLee21__2026_AI_Pilot_Challenge-1st_Solution.md)
+
+- 근거: [cuda_fdm/rl_env.py · _ensure_ic_pool](https://github.com/gyuLee21/2026_AI_Pilot_Challenge-1st_Solution/blob/6c315a2e54b51b20bebc4f6ef5f8dd2199d063ac/cuda_fdm/rl_env.py)
+- 학습에 쓰는 법: 리셋을 GPU 안에서 gather 로 처리해 rollout 중 호스트 왕복 제거.
+- 함정: 첫 리셋은 아직 nonzero().tolist() 호스트 동기화가 남아 있음
+
+### [learnsyslab/crazyflow](../../analyses/learnsyslab__crazyflow.md)
+
+- 근거: [crazyflow/envs/drone_env.py · DroneEnv (append_fn(reset_pipeline, reset_randomization), _marked_for_reset, AutoresetMode.NEXT_STEP)](https://github.com/learnsyslab/crazyflow/blob/e9d5f32243830e0c4d779fca11ee0e3051765486/crazyflow/envs/drone_env.py)
+- 학습에 쓰는 법: 리셋·랜덤화를 장치 위 jit 함수로 묶어 벡터 env 리셋 때 호스트 개입을 없앤다.
 

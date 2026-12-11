@@ -11,7 +11,7 @@
 | 정규화 | — | large 약 42.7k cases/s vs XFoil 약 40 cases/s (≈1077배) |
 
 ## 기법
-### 1. 학습 대리모델 대체 (`learned-surrogate-replacement`, `numpy-inference-no-framework`)
+### 1. 학습 대리모델 대체 (`neural-surrogate-solver-replacement`, `numpy-inference-no-framework`)
 ```python
 x = nn_params[f"net.{i}.weight"] @ x + np.reshape(nn_params[f"net.{i}.bias"], (-1, 1))
 x = np.swish(x)   # 마지막 층 제외

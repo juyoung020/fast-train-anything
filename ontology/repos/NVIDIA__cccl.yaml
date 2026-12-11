@@ -8,7 +8,7 @@ summary: CUDA Core Compute Libraries(CUB·Thrust·libcu++). CUB 는 워프/블�
 speed_claims: []
 techniques:
   - id: decoupled-lookback-scan
-    new: true
+    new: false
     name: 단일 패스 스캔 — 타일마다 상태(INVALID/PARTIAL/INCLUSIVE)를 게시하고 워프 32개 선행 타일 창을 뒤로 밀며 접두합 확정
     category: thread-sync-reduction
     bottlenecks: [memory-bandwidth, host-sync, lock-contention]
@@ -29,7 +29,7 @@ techniques:
       - 상태와 값을 한 워드에 패킹(가능할 때)해야 메모리 순서 문제가 없음
     training_use: GAE·리턴 같은 누적 계산, 가변 길이 압축(stream compaction) 을 2패스 대신 1패스로 — 읽기 n·쓰기 n 바이트로 memcpy 수준
   - id: lookback-backoff-delay
-    new: true
+    new: false
     name: 선행 타일 대기 스핀에 고정/지수/지터 백오프 __nanosleep — 아키텍처별 튜닝 상수
     category: thread-sync-reduction
     bottlenecks: [lock-contention, memory-bandwidth]
@@ -61,7 +61,7 @@ techniques:
       - redux.sync 는 정수형·일부 연산만(SM80+)
     training_use: 정수 카운트(완료 개체 수, 마스크 합)는 redux.sync 한 명령으로
   - id: blocked-to-striped-exchange
-    new: true
+    new: false
     name: BlockLoad/BlockExchange — 전역은 스트라이프(coalesced)로 읽고 smem 전치로 스레드당 연속 항목(blocked) 배치 변환
     category: memory-layout
     bottlenecks: [uncoalesced-access, memory-bandwidth]

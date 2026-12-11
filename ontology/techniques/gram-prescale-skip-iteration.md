@@ -1,10 +1,17 @@
 # Gram 행렬 행 노름(AOL)으로 사전 스케일하고 그 Gram 을 첫 반복에 재사용해 5회→4회 (`gram-prescale-skip-iteration`)
 
-- 분류: `convergence-control`
+- 분류: `optimizer-design`
 - 병목: `compute-bound`, `iteration-count`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 사용 저장소: 2개
+
+다른 이름: AOL 첫 반복 재스케일(행 합 역제곱근)로 NS 반복 수 절감 / Gram 행렬 행 노름(AOL)으로 사전 스케일하고 그 Gram 을 첫 반복에 재사용해 5회→4회
 
 ## 사례
+
+### [google-deepmind/optax](../../analyses/google-deepmind__optax.md)
+
+- 근거: [optax/contrib/_muon.py · _aol_first_newton_schulz_iteration](https://github.com/google-deepmind/optax/blob/c285edbf5f66c6a99758dda3e8a75513b6dd1cc5/optax/contrib/_muon.py)
+- 학습에 쓰는 법: NS 4회로 줄이기.
 
 ### [microsoft/dion](../../analyses/microsoft__dion.md)
 

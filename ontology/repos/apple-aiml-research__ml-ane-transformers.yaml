@@ -18,7 +18,7 @@ speed_claims:
     caveats: ["up to 최대값", "기준은 같은 모델의 기본 구현 Core ML 변환본"]
 techniques:
   - id: npu-friendly-tensor-layout
-    new: true
+    new: false
     name: 가속기 선호 배치로 변환 — (B,S,C)를 (B,C,1,S)로, Linear를 1x1 Conv2d로
     category: memory-layout
     bottlenecks: [memory-bandwidth, tensor-core-underuse]
@@ -38,7 +38,7 @@ techniques:
       - LayerNorm을 채널 축(dim=1) 평균으로 직접 구현해야 함
     training_use: NPU/모바일 배포용 정책은 학습 때부터 가속기 선호 배치·연산(1x1 conv)으로 정의해 변환 손실을 없앤다
   - id: per-head-attention-chunking
-    new: true
+    new: false
     name: 다중 헤드 어텐션을 헤드별 einsum으로 쪼개 큰 중간 텐서를 작은 조각으로
     category: memory-saving
     bottlenecks: [memory-capacity, cache-miss]
@@ -57,7 +57,7 @@ techniques:
       - 전치는 K에 한 번만 — reshape·transpose가 많으면 ANE에서 복사가 생김
     training_use: 메모리 작은 가속기에서 어텐션 중간 행렬을 헤드 단위로 쪼개 L2/SRAM 안에 머물게
   - id: equivalent-param-remap-hook
-    new: true
+    new: false
     name: 최적화 모듈이 원본 가중치를 그대로 받도록 state_dict 로드 훅으로 파라미터 변환
     category: verification
     bottlenecks: [correctness-risk]

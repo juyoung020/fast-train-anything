@@ -8,7 +8,7 @@ summary: 브라우저·데스크톱 지상국(Next.js/TypeScript, Cesium 3D 시�
 speed_claims: []
 techniques:
   - id: fixed-capacity-ring-buffer-nearest
-    new: true
+    new: false
     name: 고정 용량 링버퍼 + 단조 타임스탬프 이분 탐색(할당 없음), toArray 는 dirty 플래그 캐시
     category: memory-layout
     bottlenecks: [memory-capacity, postprocessing-cost]

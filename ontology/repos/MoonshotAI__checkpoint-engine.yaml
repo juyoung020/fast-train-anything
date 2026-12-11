@@ -28,7 +28,7 @@ speed_claims:
     caveats: ["vLLM v0.10.2rc1, GPU 마다 NUMA 노드 고정"]
 techniques:
   - id: bucketed-weight-broadcast-pipeline
-    new: true
+    new: false
     name: 가중치를 버킷으로 나눠 H2D·broadcast·엔진 reload 를 이중 버퍼로 겹치는 RL 가중치 동기화
     category: async-pipelining
     bottlenecks: [pcie-transfer, communication, gpu-idle]
@@ -51,7 +51,7 @@ techniques:
       - "GPU 를 NUMA 노드에 고정해야 H2D 속도가 안정"
     training_use: 동일 GPU 에 학습·추론을 같이 둔 RL 에서 매 반복 가중치 갱신 시간을 수 초로 줄인다.
   - id: p2p-weight-transfer-elastic-join
-    new: true
+    new: false
     name: 새로 합류한 추론 인스턴스는 기존 인스턴스 CPU 에서 RDMA P2P(Mooncake transfer engine)로 가중치 수신, 송수신 쌍별 버킷 배정 최적화
     category: communication-overlap
     bottlenecks: [network-bandwidth, load-imbalance]

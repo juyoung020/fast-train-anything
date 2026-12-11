@@ -28,7 +28,7 @@ techniques:
       - 짧은 수신이 미초기화 바이트를 노출하지 않게 스크래치를 0 초기화
     training_use: CPU 다중 프로세스 학습(분산 액터·학습자) 그래디언트 평균에서 세그먼트 크기 상한으로 캐시 적중을 유지
   - id: halving-doubling-allreduce
-    new: true
+    new: false
     name: 재귀적 벡터 절반·거리 두 배(reduce-scatter) + 역순 all-gather 로 2·lg(P) 단계만에 all-reduce
     category: algo-selection
     bottlenecks: [latency-bound, communication]
@@ -42,7 +42,7 @@ techniques:
       - P 가 2의 거듭제곱이 아니면 블록 처리 추가 필요
     training_use: 고지연 망(TCP)에서는 단계 수가 적은 halving-doubling, 저지연 고대역에서는 링
   - id: comm-steps-bytes-table
-    new: true
+    new: false
     name: 알고리즘마다 "통신 단계 수"와 "회선 위 바이트"를 표로 두고 망 특성(지연/대역폭)에 맞춰 선택
     category: algo-selection
     bottlenecks: [communication, latency-bound]
@@ -57,7 +57,7 @@ techniques:
     pitfalls: []
     training_use: 직접 짜는 통신 패턴도 단계 수·바이트 두 지표로 먼저 비교한다
   - id: numa-irq-pinning
-    new: true
+    new: false
     name: 통신 프로세스를 NIC 가 붙은 NUMA 노드에 고정하고 NIC 인터럽트도 같은 노드로
     category: cpu-parallel
     bottlenecks: [latency-bound, cache-miss]

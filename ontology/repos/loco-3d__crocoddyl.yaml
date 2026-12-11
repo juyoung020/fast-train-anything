@@ -8,7 +8,7 @@ summary: 접촉 시퀀스가 있는 로봇 최적제어 C++ 라이브러리. FDD
 speed_claims: []
 techniques:
   - id: per-node-parallel-derivatives
-    new: true
+    new: false
     name: 지평선 노드별 동역학·비용·미분 계산을 스레드 병렬(parallelFor), 비용 합은 omp simd reduction
     category: cpu-parallel
     bottlenecks: [wallclock-eval-cost]
@@ -46,7 +46,7 @@ techniques:
       - "Cholesky 실패는 backward_error 예외 → 정규화 증가로 재시도."
     training_use: "시간 지평선 문제의 선형계는 전체 KKT 대신 O(T) Riccati 재귀로."
   - id: feasibility-driven-multiple-shooting
-    new: true
+    new: false
     name: 다중 사격 갭을 남긴 채 시작해 선탐색으로 갭과 비용을 함께 줄이는 FDDP(+ 스레드 수 기반 하이브리드 사격 구간)
     category: warm-start-continuation
     bottlenecks: [iteration-count, ill-conditioning]
@@ -62,7 +62,7 @@ techniques:
       - "단일 사격(SingleShoot)이면 동역학 실현성 항을 무시."
     training_use: "궤적 최적화로 RL 시연·초기화 데이터를 만들 때 비실현 초기 추측(보간 궤적)을 그대로 넣어도 수렴."
   - id: levenberg-regularization-schedule
-    new: true
+    new: false
     name: 정규화 μ를 스텝 길이에 따라 ×10 증가 / ÷5 감소
     category: convergence-control
     bottlenecks: [ill-conditioning, iteration-count]

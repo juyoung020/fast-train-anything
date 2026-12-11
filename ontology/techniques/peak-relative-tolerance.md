@@ -2,7 +2,7 @@
 
 - 분류: `verification`
 - 병목: `correctness-risk`, `numerical-drift`
-- 사용 저장소: 2개 · 씨앗 목록에 없는 새 기법
+- 사용 저장소: 2개
 
 다른 이름: float 은 rel 1e-9, 절대 허용은 같은 리스트·배열 최대 크기 기준(1e-9*scale), -0.0≠0.0·3≠3.0·NaN 위치 일치·dtype/shape 일치 / 원소별 비교 대신 기대 신호 피크 대비 상대 오차 허용
 

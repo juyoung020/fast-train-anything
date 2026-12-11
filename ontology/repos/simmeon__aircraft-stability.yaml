@@ -8,7 +8,7 @@ summary: 안정 미계수 슬라이더로 종방향 선형 상태공간(세스�
 speed_claims: []
 techniques:
   - id: fixed-timestep-accumulator
-    new: true
+    new: false
     name: 렌더 프레임과 분리된 고정 dt 누적기 루프
     category: divergence
     bottlenecks: [correctness-risk]

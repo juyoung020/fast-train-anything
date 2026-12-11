@@ -7,8 +7,8 @@ relevance: partial
 summary: Apple의 JAX 기반 대규모 학습 라이브러리(TPU·GPU·Trainium). 학습 고속화 관점에서는 TPU 세대별 XLA 플래그 묶음(지연 숨김 스케줄러, 비동기 집합통신 융합, 호스트 오프로드 겹침 한도, VMEM 한도)과 동시 기록 GB 제한이 있는 비동기 체크포인터, 논리/물리 배치 분리 입력 디스패처가 참고점.
 speed_claims: []
 techniques:
-  - id: xla-latency-hiding-flags
-    new: true
+  - id: latency-hiding-scheduler
+    new: false
     name: 하드웨어 세대별 기본 XLA 옵션 — latency hiding scheduler(재실행 2회), async all-gather/collective-permute/집합통신 융합, compute-collective 겹침, scoped VMEM 한도 상향, 호스트 전송 겹침 한도 24
     category: communication-overlap
     bottlenecks: [communication, gpu-idle]
@@ -25,8 +25,8 @@ techniques:
     effect: null
     pitfalls: ["주석: allreduce SparseCore 오프로드는 v6e JAX 0.6.2에서 품질 차이 → 꺼 둠.", "플래그는 TPU 세대·JAX 버전 의존."]
     training_use: "JAX/XLA 학습에서 통신 겹침은 컴파일러 플래그부터 확인(GPU는 --xla_gpu_enable_latency_hiding_scheduler 계열)."
-  - id: async-checkpoint-save
-    new: true
+  - id: async-checkpoint-writer
+    new: false
     name: 스레드풀 비동기 체크포인트 기록 + max_concurrent_gb로 동시 기록 샤드 용량 제한(호스트 메모리 폭주 방지), wait_until_finished로만 대기
     category: postprocessing-reduction
     bottlenecks: [postprocessing-cost, memory-capacity]
@@ -38,7 +38,7 @@ techniques:
     pitfalls: []
     training_use: "비동기 저장은 동시 용량 상한과 함께."
   - id: logical-physical-batch-dispatch
-    new: true
+    new: false
     name: 호스트별 논리 입력 피드와 전역 물리 배치를 분리해(InputDispatcher) 일부 호스트만 데이터를 읽고 나머지는 패딩, 모양만 변환
     category: data-pipeline
     bottlenecks: [preprocessing-cost, dataloader-stall]

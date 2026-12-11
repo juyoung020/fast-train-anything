@@ -8,7 +8,7 @@ summary: CasADi 3.6.7 에 들어간 FATROP(구조 활용 내부점 OCP 솔버) �
 speed_claims: []
 techniques:
   - id: stagewise-variable-ordering-for-structure-detection
-    new: true
+    new: false
     name: 결정변수를 단계 순서(X_k, T_k, U_k)로 끼워 넣어 OCP 블록 구조를 자동 감지시키기
     category: problem-structure
     bottlenecks: [algorithmic-complexity]
@@ -31,7 +31,7 @@ techniques:
       - "debug=True 로 감지 실패 행을 파일로 떨궈 debug_fatrop.py 로 기대 블록(A,B,C,D,I)과 실제 희소 패턴을 겹쳐 봐야 원인을 찾는다"
     training_use: 정책 학습 중 MPC 교사·궤적 최적화로 데이터를 만들 때 변수를 단계 순서로 배치해 구조 활용 솔버(FATROP/acados)를 쓰면 지평선 길이에 선형인 풀이가 된다.
   - id: replicate-global-parameter-per-stage
-    new: true
+    new: false
     name: 전역 변수(최종 시간 T)를 단계마다 복제하고 T_{k+1}=T_k 등식으로 묶기
     category: problem-structure
     bottlenecks: [algorithmic-complexity]
@@ -49,7 +49,7 @@ techniques:
       - "전역 변수 하나가 모든 단계에 결합되면 KKT 행렬이 띠 구조를 잃어 단계별 분해가 안 된다"
     training_use: 시간최적 기동·전역 파라미터(질량, 공력 배율)가 있는 궤적 최적화를 구조 솔버에 넣을 때 상태로 승격·복제해 블록 띠 구조를 지킨다.
   - id: explicit-equality-flags
-    new: true
+    new: false
     name: 제약마다 등식 여부 리스트를 솔버에 넘겨 구조 감지 돕기
     category: problem-structure
     bottlenecks: [developer-time]
@@ -62,7 +62,7 @@ techniques:
       - "Opti 인터페이스는 자동 추론하지만 nlpsol 저수준 경로에선 직접 넘겨야 한다"
     training_use: 저수준 NLP 를 직접 조립할 때 등식/부등식 구분을 넘겨 솔버가 동역학 연결 제약을 단계 경계로 인식하게 한다.
   - id: solver-warm-start
-    new: true
+    new: false
     name: 장벽 초기값 mu_init 을 낮춰 좋은 초기 추정에서 출발
     category: warm-start-continuation
     bottlenecks: [iteration-count]
@@ -75,7 +75,7 @@ techniques:
       - "초기 추정이 나쁠 때 mu_init 을 낮추면 오히려 경계에 붙어 수렴이 느려질 수 있다(추정)"
     training_use: 연속된 MPC/궤적 풀이에서 이전 해를 초기값으로 줄 때 내부점 장벽도 작게 시작해 반복 수를 줄인다.
   - id: casadi-jit-helper-functions
-    new: true
+    new: false
     name: CasADi 도우미 함수 JIT(-O3, ccache gcc)
     category: jit-compilation
     bottlenecks: [python-overhead, recompilation]

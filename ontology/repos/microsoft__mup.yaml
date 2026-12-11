@@ -8,7 +8,7 @@ summary: μP(최대 업데이트 매개변수화)와 μTransfer의 공식 구현
 speed_claims: []
 techniques:
   - id: mup-width-hparam-transfer
-    new: true
+    new: false
     name: μP — 폭 배수(width_mult)로 행렬 lr 을 1/폭, 출력층 입력을 1/폭, 어텐션 1/d 로 보정해 작은 모델 HPO 결과를 큰 모델에 이식
     category: hyperparameter-optimization
     bottlenecks: [wallclock-eval-cost, developer-time]
@@ -35,7 +35,7 @@ techniques:
       - "어텐션 1/d (8/d 는 d=64 에서 1/sqrt(d) 와 호환)"
     training_use: 정책망·월드모델 크기를 키울 때 큰 모델로 HPO 를 반복하지 않고 작은 폭에서 찾은 lr·초기화 배수를 그대로 쓴다.
   - id: coord-check-verification
-    new: true
+    new: false
     name: coord check — 폭을 바꿔가며 몇 스텝 학습 후 층별 활성값 평균 크기(l1)가 폭에 무관한지 그려 매개변수화 버그 검출
     category: verification
     bottlenecks: [correctness-risk]
@@ -51,7 +51,7 @@ techniques:
       - "같은 모듈을 forward 에서 여러 번 쓰면 마지막 호출만 기록 — nn.Identity 로 구분"
     training_use: 폭 확장 실험 전에 수 분 만에 스케일링 버그를 잡는 '기울기 검사' 같은 사전 점검.
   - id: zero-init-readout
-    new: true
+    new: false
     name: 출력(readout)층과 query 를 0 으로 초기화
     category: optimizer-design
     bottlenecks: [sample-efficiency]

@@ -12,7 +12,7 @@
 | `vmap-batching` | `envs/aeroplanax.py::step_sim_fn`, `train_heading.py` | 기체 vmap + 환경 vmap |
 | `substeps-in-kernel` | `envs/aeroplanax.py` | `lax.scan(step_sim_fn, length=agent_interaction_steps)` |
 | `gpu-resident-rollout` | `train_heading.py` | `jax.jit(make_train(config))` 학습 전체 |
-| `async-log-callback` | `train_heading.py` | `io_callback`으로 텐서보드 |
+| `async-metrics-bookkeeping` | `train_heading.py` | `io_callback`으로 텐서보드 |
 | `table-interp-search` | `fighterplane/aero_data.py` | searchsorted 삼선형 |
 
 ```python

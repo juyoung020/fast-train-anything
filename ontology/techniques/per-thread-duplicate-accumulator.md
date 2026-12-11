@@ -1,8 +1,10 @@
 # 스레드별 du 복제본에 누적 후 합산(원자 연산 없는 scatter) (`per-thread-duplicate-accumulator`)
 
-- 분류: `cpu-parallel`
-- 병목: `correctness-risk`, `load-imbalance`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 분류: `thread-sync-reduction`
+- 병목: `correctness-risk`, `load-imbalance`, `lock-contention`
+- 사용 저장소: 2개
+
+다른 이름: 병렬 루프 안 공유 카운터 대신 점별 카운터 배열에 쓰고 루프 후 직렬 합산(경합·원자 연산 없음) / 스레드별 du 복제본에 누적 후 합산(원자 연산 없는 scatter)
 
 ## 사례
 
@@ -19,5 +21,18 @@ chunked_solid_triangles = [(range, i) for (i, range) in enumerate(index_chunks(s
 Threads.@threads for (triangle_range, chunk_idx) in chunked_solid_triangles
 ...
 for _du in eachcol(duplicated_du); du .+= _du; end
+```
+
+### [camUrban/PteraSoftware](../../analyses/camUrban__PteraSoftware.md)
+
+- 근거: [pterasoftware/_aerodynamics_functions.py · collapsed_velocities_from_line_vortices_kernel (point_singularity_counts)](https://github.com/camUrban/PteraSoftware/blob/1c7b09f84910baf851b4d4d471c71c6f7be6f5e0/pterasoftware/_aerodynamics_functions.py)
+- 학습에 쓰는 법: 병렬 환경 스텝에서 통계(충돌 수 등)는 환경별 슬롯에 쓰고 나중에 합산.
+
+```
+# Use per point singularity counts to avoid write races in the parallel loop.
+point_singularity_counts = np.zeros((num_points, 3), dtype=np.int64)
+for point_id in prange(num_points):
+...
+# Aggregate per point singularity counts into the output array.
 ```
 

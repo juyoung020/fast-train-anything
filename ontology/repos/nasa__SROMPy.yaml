@@ -8,7 +8,7 @@ summary: 확률적 축소모델(SROM) — 입력 확률변수를 소수의 가�
 speed_claims: []
 techniques:
   - id: stochastic-reduced-order-model
-    new: true
+    new: false
     name: 소수 가중 표본(SROM)으로 확률분포 근사, 모멘트·CDF·상관 오차 최소화
     category: model-reduction
     bottlenecks: [wallclock-eval-cost, sample-efficiency]
@@ -23,7 +23,7 @@ techniques:
       - "SROM 크기가 작으면 꼬리 분포를 놓침"
     training_use: 도메인 랜덤화 파라미터 분포를 수천 표본 대신 수십 개 가중 표본으로 대표해 평가·학습 비용을 줄인다.
   - id: analytic-gradient-for-scipy
-    new: true
+    new: false
     name: SSE 목적함수의 해석 기울기를 scipy minimize 에 제공
     category: gradient-based
     bottlenecks: [iteration-count]
@@ -36,7 +36,7 @@ techniques:
       - "기울기는 SSE 오차에만 제공"
     training_use: 유한차분 대신 해석 기울기로 반복 수를 줄인다.
   - id: mpi-multistart-best-of
-    new: true
+    new: false
     name: MPI 랭크별 무작위 초기 표본 다중 시작 후 최선 수집
     category: cpu-parallel
     bottlenecks: [wallclock-eval-cost]
@@ -47,7 +47,7 @@ techniques:
       - "랭크 번호를 시드로 써 재현 가능하지만 랭크 수가 바뀌면 결과가 바뀜"
     training_use: 비볼록 최적화(정책 초기화·HPO)는 작업자마다 다른 시드로 다중 시작하고 최선만 모은다.
   - id: sequential-variable-split
-    new: true
+    new: false
     name: 표본 위치는 무작위 시험, 확률 가중만 최적화(순차) vs 공동 최적화 선택
     category: problem-structure
     bottlenecks: [iteration-count]

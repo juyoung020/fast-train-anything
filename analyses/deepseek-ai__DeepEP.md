@@ -12,7 +12,7 @@ MoE 전문가 병렬 all-to-all(dispatch: 토큰을 전문가 GPU 로, combine: 
 ### 1. GPU 가 직접 RDMA 발행 (gpu-initiated-rdma)
 `impls/ep/dispatch.cuh`: 워프 하나를 채널로 보고 `get_qp_mode` 로 QP 를 배정, `comm::NCCLGin` 객체로 `put`(데이터)·`put_value`(카운터)를 커널에서 바로 낸다. 호스트 프록시 스레드·커널 경계가 없어 지연이 작다.
 
-### 2. TMA 대량 복사 + 캐시 힌트 (tma-bulk-copy-cache-hint)
+### 2. TMA 대량 복사 + 캐시 힌트 (tma-cache-hint-evict-first)
 `common/ptx.cuh`:
 ```cpp
 // 적재: 곧 버려질 데이터 → L2 evict_first

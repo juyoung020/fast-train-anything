@@ -28,7 +28,7 @@ speed_claims:
     caveats: ["5.2.0 은 작은 정상 구성(2E05~4E07 평가)에서 0.80~0.90배로 오히려 느려짐, 큰 UVLM 구성에서 1.03~1.11배", "저장소가 평균 headline 을 일부러 내지 않음"]
 techniques:
   - id: work-grain-thread-count
-    new: true
+    new: false
     name: 병렬 커널 호출마다 스레드 수 = 평가수/GRAIN(10,000) (최소 1, 점 개수 상한) — 작은 호출은 단일 스레드로 집결 비용 회피
     category: thread-sync-reduction
     bottlenecks: [thread-oversubscription, launch-overhead]
@@ -48,7 +48,7 @@ techniques:
     pitfalls: ["병렬화 축(점)보다 많은 스레드는 일 없이 barrier 비용만 냄 — 점 개수로 상한", "사용자가 정한 스레드 마스크를 읽어 존중하고 finally 로 복원"]
     training_use: "환경 수가 작을 때 CPU 스레드 풀 전체를 깨우지 말고 개체수×비용/grain 으로 스레드 수를 정한다(작은 배치는 단일 스레드)."
   - id: thread-ceiling-below-cores
-    new: true
+    new: false
     name: 커널 스레드 상한 = 풀 폭의 3/4 — 모든 논리코어를 쓰면 배경 작업 하나에 closing barrier 가 지연
     category: thread-sync-reduction
     bottlenecks: [straggler, thread-oversubscription]
@@ -65,7 +65,7 @@ techniques:
     pitfalls: ["수치는 주석에만, 측정 데이터 미공개"]
     training_use: "학습 프로세스(GPU 드라이버·로거·데이터 스레드)와 같은 머신에서 CPU 시뮬 스레드를 전 코어에 깔지 말 것 — barrier 지연."
   - id: threading-layer-check
-    new: true
+    new: false
     name: Numba 가 느린 workqueue 스레딩 레이어로 떨어지면 UserWarning (TBB/OpenMP 없음 감지), 설정을 디버그 로그로
     category: diagnose
     bottlenecks: [launch-overhead]
@@ -78,8 +78,8 @@ techniques:
     effect: null
     pitfalls: ["tbb 가 설치돼 있어도 로드 실패 시 workqueue 로 떨어짐"]
     training_use: "Numba/OpenMP 기반 환경은 시작 시 실제 스레딩 백엔드를 확인·경고."
-  - id: per-thread-partial-then-serial-reduce
-    new: true
+  - id: per-thread-duplicate-accumulator
+    new: false
     name: 병렬 루프 안 공유 카운터 대신 점별 카운터 배열에 쓰고 루프 후 직렬 합산(경합·원자 연산 없음)
     category: thread-sync-reduction
     bottlenecks: [lock-contention, correctness-risk]
@@ -96,7 +96,7 @@ techniques:
     pitfalls: []
     training_use: "병렬 환경 스텝에서 통계(충돌 수 등)는 환경별 슬롯에 쓰고 나중에 합산."
   - id: hoist-invariant-precompute
-    new: true
+    new: false
     name: 와류 선분별 불변량(c1=Γ/4π, c2=r0²·rc², 유효성)을 직렬 사전 패스로 빼서 병렬 점 루프 밖으로
     category: kernel-structure
     bottlenecks: [instruction-throughput]
@@ -124,7 +124,7 @@ techniques:
     pitfalls: ["모든 스텝을 보관해 메모리는 스텝 수에 비례(벤치마크가 메모리도 따로 측정)"]
     training_use: "가변 길이 상태(궤적·wake)는 최대 크기로 사전 할당."
   - id: content-hash-solve-cache
-    new: true
+    new: false
     name: 수렴 스윕의 각 풀이를 문제 내용 해시+파라미터 키로 JSON 캐시, 스키마 버전 불일치·손상 시 조용히 재생성
     category: preprocessing-reduction
     bottlenecks: [wallclock-eval-cost]

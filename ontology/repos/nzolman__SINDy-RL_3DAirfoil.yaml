@@ -8,7 +8,7 @@ summary: SINDy-RL 을 3D NACA0012 돌풍 완화(m-AIA GPU CFD, 비공개)에 적
 speed_claims: []
 techniques:
   - id: dyna-sparse-surrogate-env
-    new: true
+    new: false
     name: "실제 CFD 에피소드와 SINDy 대리 시뮬 단계를 번갈아(실제 1 대 대리 5)"
     category: model-reduction
     bottlenecks: [sample-efficiency, wallclock-eval-cost]
@@ -25,7 +25,7 @@ techniques:
       - "제어 1회당 CFD 640 하위 스텝 — 실제 단계가 극히 비쌈"
     training_use: 실제 시뮬 한 에피소드마다 대리 모델로 여러 번 정책을 갱신하고 새 데이터로 대리 모델을 재적합한다.
   - id: pod-observation-compression
-    new: true
+    new: false
     name: 고차원 센서 관측을 POD(SVD) 몇 모드(설정 2개)로 투영해 대리 동역학·정책 입력으로
     category: model-reduction
     bottlenecks: [algorithmic-complexity, sample-efficiency]
@@ -40,7 +40,7 @@ techniques:
       - "모드 수가 너무 적으면 제어에 필요한 정보 손실"
     training_use: 유동장·이미지 같은 고차원 관측을 선형 POD 계수로 줄여 대리 모델 식별을 가능하게 하고 정책 입력을 작게 만든다.
   - id: bagged-ensemble-validation
-    new: true
+    new: false
     name: bagging SINDy 앙상블 20개(동역학·보상)
     category: verification
     bottlenecks: [correctness-risk]

@@ -8,7 +8,7 @@ summary: 과학 저장소(Zenodo·PANGAEA·GBIF, OAI-PMH)에서 데이터셋 메
 speed_claims: []
 techniques:
   - id: batched-paged-ingestion
-    new: true
+    new: false
     name: 페이지 토큰 단위 배치 수집 + 배치 내 중복 제거 후 일괄 쓰기
     category: data-pipeline
     bottlenecks: [serialization]

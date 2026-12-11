@@ -2,9 +2,23 @@
 
 - 분류: `precision`
 - 병목: `numerical-drift`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 사용 저장소: 2개
+
+다른 이름: madder — Kahan 보상 곱셈-덧셈(오차 항 e 를 따로 누적), NEON badder 변형 / 시간 적분 상태 갱신을 TwoSum 보상 합(하이·로 레지스터)으로
 
 ## 사례
+
+### [Mozilla-Ocho/llamafile](../../analyses/Mozilla-Ocho__llamafile.md)
+
+- 근거: [llamafile/tinyblas_cpu.h · madder / badder](https://github.com/Mozilla-Ocho/llamafile/blob/389ca81d4bdd5bfe0f2be86dfae3a05cb7606cff/llamafile/tinyblas_cpu.h)
+- 학습에 쓰는 법: 저정밀 누적의 오차 보정
+- 함정: -ffast-math 는 보상 항을 대수적으로 지워 버림
+
+```
+U y = sub(mul(a, b), *e);
+U t = add(c, y);
+*e = sub(sub(t, c), y);
+```
 
 ### [PyFR/PyFR](../../analyses/PyFR__PyFR.md)
 

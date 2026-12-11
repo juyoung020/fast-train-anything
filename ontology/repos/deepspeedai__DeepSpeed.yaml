@@ -8,7 +8,7 @@ summary: ZeRO 1/2/3(옵티마이저 상태·기울기·파라미터 샤딩), CPU
 speed_claims: []
 techniques:
   - id: zero-redundancy-optimizer
-    new: true
+    new: false
     name: ZeRO 1/2/3 — 옵티마이저 상태 → +기울기 → +파라미터를 DP 랭크별로 샤딩, 연속 기울기 버퍼·IPG 버킷 reduce
     category: parallelism-data
     bottlenecks: [optimizer-state-memory, memory-capacity, communication]
@@ -22,7 +22,7 @@ techniques:
     pitfalls: ["overlap_comm 기본 False — 켜야 역전파와 reduce가 겹친다.", "버킷 500M 원소 기본값은 메모리 여유 없으면 줄여야."]
     training_use: "단일 노드 다중 GPU에서 큰 모델 Adam 메모리를 GPU 수로 나눔."
   - id: trace-based-param-prefetch
-    new: true
+    new: false
     name: ZeRO-3 첫 스텝에 서브모듈 실행 순서를 기록하고 이후 스텝은 그 추적으로 파라미터 all-gather를 미리(prefetch_bucket_sz) 발행, 재사용 거리 안이면 해제 보류
     category: async-pipelining
     bottlenecks: [communication, memory-capacity]
@@ -36,8 +36,8 @@ techniques:
     effect: null
     pitfalls: ["동적 제어 흐름으로 순서가 바뀌면 추적 무효화(INVALID) → 프리페치 없이 느려진다."]
     training_use: "실행 순서가 고정된 학습 스텝은 첫 스텝 추적으로 통신을 미리 발행."
-  - id: simd-macro-portable-kernel
-    new: true
+  - id: portable-simd-wrapper
+    new: false
     name: SIMD_LOAD/FMA/SQRT 매크로를 AVX512·AVX256·NEON별로 정의하고 span(1/4/8) 언롤 템플릿 + 꼬리는 좁은 span으로 내려가는 CPU 옵티마이저
     category: simd-intrinsics
     bottlenecks: [instruction-throughput, memory-bandwidth]
@@ -60,7 +60,7 @@ techniques:
     pitfalls: ["TILE=128M 원소 타일로 OpenMP 병렬 구간을 나눈다.", "BF16 변환은 정수 시프트·반올림 바이어스(0x7fff+lsb)·NaN 마스크로 직접 구현."]
     training_use: "옵티마이저를 CPU로 오프로드할 때 AVX512/NEON 융합 Adam이어야 GPU 계산과 시간이 맞는다."
   - id: cpu-offload-optimizer
-    new: true
+    new: false
     name: FP32 마스터·Adam 상태를 핀 CPU 메모리(또는 NVMe)에 두고 CPU Adam으로 갱신, BF16 사본만 GPU로 복사
     category: memory-saving
     bottlenecks: [optimizer-state-memory, memory-capacity, pcie-transfer]
@@ -74,7 +74,7 @@ techniques:
     pitfalls: ["PCIe 대역폭이 상한 — 배치·누적 스텝을 키워 갱신 빈도를 낮춰야 이득."]
     training_use: "GPU 메모리 1장에 큰 모델을 학습해야 할 때 마지막 수단."
   - id: multi-tensor-apply
-    new: true
+    new: false
     name: 여러 텐서 주소·크기를 커널 인자 구조체에 담아(깊이별 최대 110/64/48/36/30개) 하나의 런치로 옵티마이저를 모든 텐서에 적용
     category: launch-sync
     bottlenecks: [launch-overhead]

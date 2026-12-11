@@ -8,7 +8,7 @@ summary: "Anthropic 사후 분석 — XLA:TPU 근사 top-k 와 bf16/fp32 혼재 
 speed_claims: []
 techniques:
   - id: exact-op-precision-consistency
-    new: true
+    new: false
     name: 같은 결정을 내리는 연산들은 같은 정밀도(fp32)로 통일, 근사 top-k 대신 정확 top-k — 약간의 효율 손해 감수
     category: verification
     bottlenecks: [correctness-risk]

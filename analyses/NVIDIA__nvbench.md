@@ -4,7 +4,7 @@
 CUB·Thrust 팀이 쓰는 CUDA 커널 마이크로벤치 프레임워크. 축(값·2의 거듭제곱·타입) 조합을 자동 스윕하고, 콜드/핫 측정·잡음 기준 종료·스로틀 폐기로 "믿을 수 있는 커널 시간"을 낸다.
 
 ## 기법
-### 콜드 측정: L2 비우기 (`l2-flush-cold-measure`)
+### 콜드 측정: L2 비우기 (`l2-flush-before-timing`)
 `detail/l2flush.cuh` — `cudaDevAttrL2CacheSize`만큼 버퍼를 잡아 매 샘플 전 `cudaMemsetAsync`. L2보다 작은 입력이 HBM 피크를 넘는 것처럼 보이는 착시 제거.
 ### 블로킹 커널로 런치 미리 쌓기 (`blocking-kernel-launch-queue`)
 ```cpp

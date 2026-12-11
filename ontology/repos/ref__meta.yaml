@@ -38,7 +38,7 @@ speed_claims:
     caveats: ["1.8B 18%, 8B 28%, 405B 52%; float8 all-gather 가 추가 ~5%"]
 techniques:
   - id: parallelism-dim-ordering-bandwidth
-    new: true
+    new: false
     name: "4D 병렬 순서 [TP, CP, PP, DP(FSDP)] — 대역폭이 가장 필요한 축을 가장 안쪽(서버 안 NVLink)에"
     category: parallelism-model
     bottlenecks: [communication, network-bandwidth]
@@ -50,7 +50,7 @@ techniques:
     pitfalls: []
     training_use: "병렬 축 배치는 통신량 큰 순서대로 안쪽 링크에."
   - id: pp-stage-layer-balancing
-    new: true
+    new: false
     name: "PP 첫·마지막 스테이지에서 트랜스포머 층 하나씩 빼서 임베딩·출력층 메모리·계산 균형, 마이크로배치 수 N 을 스테이지 수와 무관하게"
     category: parallelism-model
     bottlenecks: [load-imbalance, memory-capacity]
@@ -62,7 +62,7 @@ techniques:
     pitfalls: []
     training_use: "PP 끝단 불균형 해소."
   - id: cp-allgather-kv
-    new: true
+    new: false
     name: "문맥 병렬은 링 대신 K/V all-gather, 시퀀스를 2×CP 조각으로 나눠 인과 마스크 부하 균형(GQA라 K/V 작음)"
     category: parallelism-model
     bottlenecks: [communication, load-imbalance]
@@ -74,7 +74,7 @@ techniques:
     pitfalls: []
     training_use: "128K 문맥 학습."
   - id: fp32-grad-reduce
-    new: true
+    new: false
     name: 마이크로배치 간 기울기 누적과 FSDP reduce-scatter 를 FP32 로
     category: precision
     bottlenecks: [numerical-drift]
@@ -86,7 +86,7 @@ techniques:
     pitfalls: []
     training_use: "대규모 DP 에서 bf16 누적 오차 방지."
   - id: collective-flight-recorder
-    new: true
+    new: false
     name: NCCL flight recorder(집합 통신 링버퍼 기록) + 온라인 설정 변경 추적 + 느린 랭크 탐지로 멈춤 원인 빠르게 찾기
     category: diagnose
     bottlenecks: [straggler, gpu-idle]
@@ -98,7 +98,7 @@ techniques:
     pitfalls: ["한낮 온도로 처리량 1-2% 일변동, 동기 전력 변동 수십 MW"]
     training_use: "큰 작업의 행(hang)·느림을 랭크 단위로 지목."
   - id: fp8-weight-allgather
-    new: true
+    new: false
     name: "FSDP2 가중치 all-gather 자체를 float8 로 + 모든 층 amax 를 한 번에 stack 해 스케일 사전계산(precompute_float8_dynamic_scale_for_fsdp)"
     category: low-precision-training
     bottlenecks: [communication, compute-bound]
@@ -110,7 +110,7 @@ techniques:
     pitfalls: ["tensorwise 스케일, 어텐션은 bf16 유지"]
     training_use: "FSDP 통신량 절반."
   - id: copy-engine-collective-matmul-decompose
-    new: true
+    new: false
     name: "Async TP — all-gather+matmul 을 피어별 조각 matmul 로 쪼개고 전송은 SymmetricMemory + cudaMemcpyAsync(복사 엔진, SM 0개), 두 스트림 교대로 웨이브 양자화 손실 상쇄"
     category: communication-overlap
     bottlenecks: [communication, gpu-idle]

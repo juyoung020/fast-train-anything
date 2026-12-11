@@ -18,7 +18,7 @@ speed_claims:
     caveats: ["iOS 17.0 공개 베타(2023-08) 측정", "종단 지연 7.9 s"]
 techniques:
   - id: per-head-attention-chunking
-    new: true
+    new: false
     name: 헤드별 + 쿼리 시퀀스 512 단위 청크 어텐션(SPLIT_EINSUM_V2), 짧으면 v1로 폴백
     category: memory-saving
     bottlenecks: [memory-capacity, cache-miss]
@@ -37,7 +37,7 @@ techniques:
       - GPU에선 약간 느림(docstring "Marginally slower on GPU") — 장치별 어텐션 구현 선택 필요
     training_use: 어텐션 중간 행렬(S x S)이 가속기 SRAM을 넘으면 쿼리 축 청크로 나눠 계산
   - id: exp2-softmax-decomposition
-    new: true
+    new: false
     name: softmax를 max 감산 → x/ln2 → exp2 → 합 역수 곱으로 분해(가속기 기본 연산에 맞춤)
     category: precision
     bottlenecks: [instruction-throughput, numerical-drift]
@@ -56,7 +56,7 @@ techniques:
       - 기본값 SPLIT_SOFTMAX=False — 장치에서 이득을 확인한 뒤 켬
     training_use: 커스텀 커널의 softmax는 exp2 + 역수 곱(나눗셈 대신)으로 쓰고 max 감산으로 FP16 오버플로 방지
   - id: weight-palettization-lut
-    new: true
+    new: false
     name: 가중치를 k-means 팔레트(LUT) + nbit 인덱스로 압축, 그룹별 팔레트 지원
     category: quantization
     bottlenecks: [memory-capacity, memory-bandwidth]
@@ -75,7 +75,7 @@ techniques:
       - 6비트 미만은 미세조정 또는 MBP 필요(README 권고 최소 6비트)
     training_use: 배포 정책 가중치를 팔레트로 압축해 메모리 대역폭 병목 층을 빠르게
   - id: sensitivity-mixed-bit-recipe
-    new: true
+    new: false
     name: 층별 단독 압축 시 종단 PSNR을 측정해 임계값을 넘는 가장 낮은 비트를 고르는 혼합 비트 레시피
     category: quantization
     bottlenecks: [memory-capacity, correctness-risk]
@@ -98,7 +98,7 @@ techniques:
       - 같은 시드·프롬프트로 PSNR을 재야 비교 가능
     training_use: 정책·가치망 양자화 비트를 층별 민감도(같은 입력에서 행동·가치 차이)로 자동 결정
   - id: weight-size-bisect-chunking
-    new: true
+    new: false
     name: 누적 가중치 크기로 그래프를 반 나눠 두 모델로 분할, 경계에 fp32 캐스트·출력 대조
     category: memory-saving
     bottlenecks: [memory-capacity]

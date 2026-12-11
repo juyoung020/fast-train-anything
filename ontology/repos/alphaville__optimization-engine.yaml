@@ -19,7 +19,7 @@ speed_claims:
       - "실사용 사례 1건, 비교 벤치마크 아님."
 techniques:
   - id: panoc-lbfgs-forward-backward
-    new: true
+    new: false
     name: 사영이 쉬운 제약 위에서 전진-후진 고정점 잔차에 L-BFGS 방향 + 선탐색(PANOC)
     category: gradient-based
     bottlenecks: [iteration-count]
@@ -36,7 +36,7 @@ techniques:
       - "Lipschitz 상수가 바뀔 때마다 L-BFGS 버퍼를 reset 해야 한다(update_lipschitz_constant)."
     training_use: "박스·볼 제약이 있는 정책 파라미터·행동 최적화(예: 샘플 기반 MPC 내부)에서 투영 경사 + 준뉴턴 가속."
   - id: lipschitz-backtracking-step
-    new: true
+    new: false
     name: 국소 Lipschitz 추정으로 초기 γ, 하강 조건 위반 시 L×2·γ÷2 백트래킹
     category: convergence-control
     bottlenecks: [iteration-count, ill-conditioning]
@@ -71,7 +71,7 @@ techniques:
     pitfalls: []
     training_use: "MPC 를 매 제어 주기마다 풀 때 캐시를 재사용해 할당 0, 이전 해로 웜스타트."
   - id: alm-penalty-tolerance-schedule
-    new: true
+    new: false
     name: 증강 라그랑지안/페널티 외부 루프 — 페널티 ×5 증가, 내부 허용오차 ε←max(ε, βε) 점진 강화
     category: convergence-control
     bottlenecks: [iteration-count]

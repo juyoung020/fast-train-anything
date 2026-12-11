@@ -1,10 +1,23 @@
 # channels_last 메모리 형식 + cudnn.benchmark (환경변수로 켜는 실험 토글) (`channels-last-cudnn-benchmark`)
 
 - 분류: `memory-layout`
-- 병목: `memory-bandwidth`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 병목: `memory-bandwidth`, `tensor-core-underuse`
+- 사용 저장소: 2개
+
+다른 이름: channels_last + cudnn.benchmark + 모델 fp16(BN 만 fp32) / channels_last 메모리 형식 + cudnn.benchmark (환경변수로 켜는 실험 토글)
 
 ## 사례
+
+### [KellerJordan/cifar10-airbench](../../analyses/KellerJordan__cifar10-airbench.md)
+
+- 근거: [airbench94_muon.py · CifarNet.__init__](https://github.com/KellerJordan/cifar10-airbench/blob/4c1b6d1e3889b037efadcfd5c0ea65b246592362/airbench94_muon.py)
+- 학습에 쓰는 법: conv 정책망을 NHWC fp16 으로.
+
+```
+for mod in self.modules():
+    if isinstance(mod, BatchNorm): mod.float()
+    else: mod.half()
+```
 
 ### [llnl/professor](../../analyses/llnl__professor.md)
 

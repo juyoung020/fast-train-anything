@@ -4,7 +4,7 @@
 - 병목: `low-occupancy`, `register-pressure`
 - 사용 저장소: 2개
 
-다른 이름: megakernel 블록 32 스레드×16 블록이 SM 에 상주하도록 레지스터 128 상한 / 커널 데코레이터로 launch_bounds·cuda_max_registers(__maxnreg__)·공유메모리 스필 허용 지정
+다른 이름: 최대 레지스터 수 255→96 스윕으로 점유율 17→42 %, 처리량 +24 % / 커널 데코레이터로 launch_bounds·cuda_max_registers(__maxnreg__)·공유메모리 스필 허용 지정
 
 ## 사례
 
@@ -19,14 +19,10 @@
 @wp.kernel(enable_cuda_smem_spilling=True)  # CUDA 13+, 레지스터 스필을 공유메모리로
 ```
 
-### [google-deepmind/mujoco_warp](../../analyses/google-deepmind__mujoco_warp.md)
+### [gyuLee21/2026_AI_Pilot_Challenge-1st_Solution](../../analyses/gyuLee21__2026_AI_Pilot_Challenge-1st_Solution.md)
 
-- 근거: [mujoco_warp/_src/solver.py · _megakernel_block_dim](https://github.com/google-deepmind/mujoco_warp/blob/1dff72d5c6cf2b927816af6889bbc854f6c48eb9/mujoco_warp/_src/solver.py)
-- 효과: claim: 상한 없으면 레지스터 255, 상주 블록 절반; source: mujoco_warp/_src/solver.py; conditions: 주석
-- 학습에 쓰는 법: 개체당 블록 커널은 레지스터 상한으로 상주 블록 수를 확보한다.
-
-```
-# Threads of the megakernel that must fit an SM: 16 blocks of 32 bound it at 128 registers per
-# thread. Unbounded it takes 255 and half as many blocks are resident.
-```
+- 근거: [cuda_fdm/tests/profile_regcap.py · regcap sweep](https://github.com/gyuLee21/2026_AI_Pilot_Challenge-1st_Solution/blob/6c315a2e54b51b20bebc4f6ef5f8dd2199d063ac/cuda_fdm/tests/profile_regcap.py), [cuda_fdm/tests/cuda_rt.py · CU_JIT_MAX_REGISTERS](https://github.com/gyuLee21/2026_AI_Pilot_Challenge-1st_Solution/blob/6c315a2e54b51b20bebc4f6ef5f8dd2199d063ac/cuda_fdm/tests/cuda_rt.py)
+- 효과: claim: +24% throughput, occupancy 17% -> 42%; source: cuda_fdm/tests/profile_regcap.py; conditions: RTX 3070 Ti, FP64
+- 학습에 쓰는 법: 큰 물리 커널은 레지스터 상한을 스윕해 점유율·스필 균형점을 찾는다.
+- 함정: 너무 낮추면 스필로 다시 느려짐 — 스윕으로 정점 찾기
 

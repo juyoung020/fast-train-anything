@@ -18,7 +18,7 @@ speed_claims:
     caveats: []
 techniques:
   - id: fine-grained-shared-experts
-    new: true
+    new: false
     name: 전문가를 잘게 쪼개 활성 조합 수를 늘리고, 공통 지식은 항상 켜지는 공유 전문가로 분리
     category: model-reduction
     bottlenecks: [compute-bound]

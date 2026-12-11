@@ -8,7 +8,7 @@ summary: 소비자 GPU 용 추론 라이브러리(exllamav2 후속). QTIP 기반
 speed_claims: []
 techniques:
   - id: computed-codebook-decode
-    new: true
+    new: false
     name: 트렐리스 양자화 코드북 값을 메모리 표 대신 정수 곱셈 해시 + LOP3(fp16 비트 패턴) 또는 dp4a 바이트합으로 3명령 안에 계산
     category: quantization
     bottlenecks: [memory-bandwidth, instruction-throughput, cache-miss]
@@ -44,7 +44,7 @@ techniques:
       - 5비트처럼 2의 거듭제곱이 아닌 폭은 4비트+1비트 평면으로 나눠 워드 경계를 넘지 않게
     training_use: 긴 롤아웃의 KV·리플레이 상태 저장은 회전 후 저비트로 — 회전은 레지스터·셔플만으로
   - id: gumbel-max-fused-sampling
-    new: true
+    new: false
     name: temperature·min-P·범주 표본을 softmax 없이 로짓 한 번 훑기로 — argmax(l/T + Gumbel), min-P 는 l >= max + ln(min_p)
     category: postprocessing-reduction
     bottlenecks: [postprocessing-cost, memory-roundtrip, launch-overhead]
@@ -63,7 +63,7 @@ techniques:
       - 노이즈를 (시드, 인덱스) Philox 로 만들면 융합판과 비융합 참조가 같은 토큰을 고른다
     training_use: RL 롤아웃의 행동 샘플링(이산 행동·토큰)을 softmax·정렬 없이 Gumbel-max 한 커널로 끝내 후처리를 줄인다
   - id: cuda-graph-node-param-patch
-    new: true
+    new: false
     name: 녹화한 그래프의 커널 노드 인자 중 바뀐 포인터만 비교해 노드 파라미터를 갱신하고 재생(재캡처 없음)
     category: launch-sync
     bottlenecks: [launch-overhead, recompilation, python-overhead]

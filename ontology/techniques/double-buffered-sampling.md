@@ -2,7 +2,7 @@
 
 - 분류: `async-pipelining`
 - 병목: `host-sync`, `tail-latency`
-- 사용 저장소: 2개 · 씨앗 목록에 없는 새 기법
+- 사용 저장소: 2개
 
 다른 이름: env 를 buffers 개 묶음으로 나눠 묶음별 pthread 가 정책 forward→D2H→OpenMP env step→H2D 를 번갈아 수행 / 워커의 env 를 k 개 split 으로 나눠 한 split 이 추론을 기다리는 동안 다른 split 시뮬
 

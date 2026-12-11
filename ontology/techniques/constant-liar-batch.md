@@ -1,8 +1,10 @@
-# Constant Liar 로 비동기 병렬 제안 (`constant-liar-batch`)
+# 실행 중(RUNNING) 시행을 나쁜 값으로 간주해 병렬 워커가 같은 근처를 제안하지 않게(기본 켜짐) (`constant-liar-batch`)
 
-- 분류: `gradient-free`
-- 병목: `wallclock-eval-cost`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 분류: `hyperparameter-optimization`
+- 병목: `sample-efficiency`, `wallclock-eval-cost`
+- 사용 저장소: 2개
+
+다른 이름: Constant Liar 로 비동기 병렬 제안 / 실행 중(RUNNING) 시행을 나쁜 값으로 간주해 병렬 워커가 같은 근처를 제안하지 않게(기본 켜짐)
 
 ## 사례
 
@@ -18,4 +20,10 @@ for dummy in self.dummies:
     dummy_target_space.register(dummy, dummy_target)
 self._fit_gp(gp=gp, target_space=dummy_target_space)
 ```
+
+### [optuna/optuna](../../analyses/optuna__optuna.md)
+
+- 근거: [optuna/samplers/_tpe/sampler.py · TPESampler.__init__ (constant_liar=True)](https://github.com/optuna/optuna/blob/9fa7c90e431008144a828c90b4e09c5a347df06e/optuna/samplers/_tpe/sampler.py)
+- 학습에 쓰는 법: GPU 여러 장에서 동시에 HPO 할 때 중복 제안을 막는다.
+- 함정: 비정상 종료로 남은 '좀비' RUNNING 시행도 회피 대상이 됨 — RDB heartbeat 로 FAIL 처리
 

@@ -16,7 +16,7 @@ PyTorch 기반 대형 Physics AI 툴킷(PINN, 신경 연산자, 기하, 솔버, 
 - `self_scaled_qn.py`: Urban et al. JCP 2025 식 그대로. `s·H⁻¹s = -α s·g`로 역행렬 없이 계산, tau/phi가 비유한이면 그 스텝만 BFGS로 후퇴. strong-Wolfe는 torch 내장 `_strong_wolfe` 재사용.
 - 함정: 밀집 H(n²) → 수천 파라미터 전용. 같은 결과 파일에서 rel_l2는 개선 없음.
 
-### RAR 적응 배치점 (residual-adaptive-collocation)
+### RAR 적응 배치점 (residual-adaptive-resampling)
 - `AdaptiveCollocationSampler._resample`: `p = α r²/Σr² + (1-α)/N`, 잔차 표집과 나머지에서 균등 표집을 합침.
 
 ### 손실 균형 (relative-loss-balancing)
@@ -29,7 +29,7 @@ PyTorch 기반 대형 Physics AI 툴킷(PINN, 신경 연산자, 기하, 솔버, 
 ### C ABI 네이티브 커널 (native-c-abi-kernels-numpy-reference)
 - `pinneapple_core/native/csrc/kernels.c` + 헤더 `pinneapple_native.h`(`pp_abi_version`, `pp_ops`, `pp_call`). `cc -O3 -fno-fast-math`로 빌드해 사용자 캐시에 해시 경로로 저장, ABI 불일치 거부, 컴파일러 없으면 NumPy로 후퇴하고 이유 표시.
 
-### 교차 쌍 시간 측정 (interleaved-paired-timing)
+### 교차 쌍 시간 측정 (interleaved-ab-measurement)
 - `benchmarks/native_backend.py` `_pairs`: 순서를 번갈아 바꾸며 연달아 측정, 쌍별 비율의 중앙값과 범위. 블록 측정은 같은 기계에서 속도비가 4배 흔들렸다고 기록.
 
 ### 장치별 AMP (amp-dtype-per-device)

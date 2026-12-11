@@ -1,10 +1,24 @@
-# LoRA MLP/QKV 블록 순·역전파를 손으로 유도한 autograd.Function 하나로 융합 (`fused-lora-autograd`)
+# LoRA QKV/O/MLP 융합 autograd 를 어텐션 코드 문자열 패치로 주입(다중 GPU 지원) (`fused-lora-autograd`)
 
 - 분류: `kernel-fusion`
 - 병목: `activation-memory`, `memory-roundtrip`, `python-overhead`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 사용 저장소: 2개
+
+다른 이름: LoRA MLP/QKV 블록 순·역전파를 손으로 유도한 autograd.Function 하나로 융합 / LoRA QKV/O/MLP 융합 autograd 를 어텐션 코드 문자열 패치로 주입(다중 GPU 지원)
 
 ## 사례
+
+### [axolotl-ai-cloud/axolotl](../../analyses/axolotl-ai-cloud__axolotl.md)
+
+- 근거: [docs/lora_optims.qmd · ORIGINAL_QKV_CODE / PATCHED_QKV_CODE (apply_qkv, apply_o)](https://github.com/axolotl-ai-cloud/axolotl/blob/7ac782c813ce9c17f1e30ed8bf9a4864ebbf1ee7/docs/lora_optims.qmd)
+- 학습에 쓰는 법: unsloth 식 융합을 FSDP2·ZeRO 다중 GPU 학습에서도 쓴다
+- 함정: 지원 모델이 원본 어텐션 코드 문자열 일치에 묶임
+- 함정: dropout·bias 미지원
+
+```
+query_states, key_states, value_states = self.apply_qkv(hidden_states)
+attn_output = self.apply_o(attn_output)
+```
 
 ### [unslothai/unsloth](../../analyses/unslothai__unsloth.md)
 

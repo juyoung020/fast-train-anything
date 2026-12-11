@@ -60,7 +60,7 @@ techniques:
     pitfalls: []
     training_use: 어텐션 커널 기본형
   - id: tma-reduce-atomic-grad-accum
-    new: true
+    new: false
     name: 어텐션 역전파의 dQ(및 GQA dK/dV) 를 공유메모리 타일에서 TMA 축소 명령(원자 덧셈)으로 전역에 한 번에 누적 — 원소별 atomicAdd 대신
     category: thread-sync-reduction
     bottlenecks: [lock-contention, memory-bandwidth]

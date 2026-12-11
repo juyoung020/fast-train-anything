@@ -8,7 +8,7 @@ summary: XML 데이터 구동 6자유도 비행 동역학 C++ 라이브러리(�
 speed_claims: []
 techniques:
   - id: multirate-model-scheduling
-    new: true
+    new: false
     name: 모델·FCS 채널별 실행 주기(rate, execrate)로 N 프레임마다만 실행
     category: divergence
     bottlenecks: [wallclock-eval-cost]
@@ -27,7 +27,7 @@ techniques:
       - GPU 이식 시 개체마다 위상이 같아야 분기 발산이 없음(전체 같은 프레임 카운터 쓰면 균일)
     training_use: 느린 하위시스템(엔진 열역학·대기)을 낮은 주기로 — 배치 GPU 에선 프레임 번호 기반 마스크로 워프 균일 유지
   - id: constant-folding-functions
-    new: true
+    new: false
     name: XML 함수 트리에서 상수 인자 연산을 로드 시 상수로 치환 + 값 캐시
     category: codegen
     bottlenecks: [wallclock-eval-cost]

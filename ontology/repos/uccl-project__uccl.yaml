@@ -28,7 +28,7 @@ speed_claims:
     caveats: [최대값(up to), 레거시 이더넷 환경]
 techniques:
   - id: multipath-packet-spraying
-    new: true
+    new: false
     name: 한 흐름을 여러 QP(경로)로 쪼개 흩뿌려 단일 경로 혼잡을 피함
     category: multi-device
     bottlenecks: [network-bandwidth, tail-latency, straggler]
@@ -44,7 +44,7 @@ techniques:
       - 적응 라우팅이 있으면 중복 ACK 가 손실이 아니라 재정렬 때문일 수 있어 DupAckThres 조정 필요(transport_config.h 주석)
     training_use: 다중 노드 학습의 큰 그래디언트 교환에서 ECMP 해시 충돌 꼬리 지연을 줄인다
   - id: small-message-bypass-path
-    new: true
+    new: false
     name: 작은 메시지는 페이싱(타이밍 휠)·혼잡 제어 단계를 건너뛰고 캐시된 QP 로 바로 전송
     category: scheduling-batching
     bottlenecks: [latency-bound]

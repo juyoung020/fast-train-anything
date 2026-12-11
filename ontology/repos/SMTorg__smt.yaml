@@ -8,7 +8,7 @@ summary: 대리모델 툴박스(크리깅·KPLS·희소 GP·다충실도 크리�
 speed_claims: []
 techniques:
   - id: pls-projected-kriging
-    new: true
+    new: false
     name: KPLS — PLS 주성분 몇 개로 상관 길이 하이퍼파라미터 수를 d→n_comp 로 축소
     category: model-reduction
     bottlenecks: [iteration-count, algorithmic-complexity]
@@ -24,7 +24,7 @@ techniques:
       - "n_comp 자동 추정(eval_n_comp) 은 추가 비용"
     training_use: 수십 차원 학습 설정·설계 변수 대리모델에서 우도 최적화 변수 수를 몇 개로 줄여 GP 학습을 빠르게 한다.
   - id: cholesky-gls-likelihood
-    new: true
+    new: false
     name: 상관행렬 촐레스키 한 번 + 삼각 풀이·경제형 QR 로 축약 우도 계산, 조건수 검사
     category: problem-structure
     bottlenecks: [algorithmic-complexity, ill-conditioning]
@@ -42,7 +42,7 @@ techniques:
       - "R^-1 명시 역행렬(is_ri 경로)은 비용·안정성 손해"
     training_use: GP 대리모델 학습 루프에서 역행렬 대신 촐레스키+삼각 풀이를 써서 O(n^3) 한 번에 안정적으로 우도를 낸다.
   - id: multistart-lhs-hyperparam
-    new: true
+    new: false
     name: 하이퍼파라미터 최적화를 LHS 다중 시작(n_start)·실패 시 최고 기록 복귀
     category: warm-start-continuation
     bottlenecks: [iteration-count]
@@ -57,7 +57,7 @@ techniques:
       - "TNC 는 노이즈 처리 미지원 → Cobyla 로 자동 전환"
     training_use: 비볼록 우도의 국소해를 피하려 싼 다중 시작을 쓰고, 최적화가 실패해도 최고 기록을 유지한다.
   - id: sparse-gp-inducing-points
-    new: true
+    new: false
     name: 유도점(FITC/VFE) 희소 GP 로 O(n^3)→O(n m^2)
     category: model-reduction
     bottlenecks: [algorithmic-complexity, memory-capacity]
@@ -69,7 +69,7 @@ techniques:
     pitfalls: []
     training_use: 수천 개 이상 롤아웃 표본으로 GP 대리모델을 만들 때 유도점 수 m 으로 비용을 제한한다.
   - id: multi-fidelity-kriging
-    new: true
+    new: false
     name: 저충실도 표본 다수 + 고충실도 소수로 자기회귀 다충실도 크리깅(MFK)
     category: surrogate-optimization
     bottlenecks: [wallclock-eval-cost, sample-efficiency]
@@ -84,7 +84,7 @@ techniques:
       - "충실도 간 상관이 낮으면 이득 없음"
     training_use: 짧은 학습·거친 시뮬(저충실도) 결과를 많이, 긴 학습(고충실도)을 조금 섞어 대리모델을 만든다.
   - id: optional-jit-backend
-    new: true
+    new: false
     name: numpy/numba/JAX 백엔드 런타임 선택, numba njit(cache=True, parallel=True) 지연 컴파일, JAX 커널은 lru_cache
     category: jit-compilation
     bottlenecks: [python-overhead, recompilation]
@@ -101,8 +101,8 @@ techniques:
     pitfalls:
       - "선택 의존성이 없으면 numpy 로 조용히 대체 — 속도 차이가 환경에 따라 다름"
     training_use: 핫 함수를 선택적 JIT 백엔드로 두고 디스크 캐시(cache=True)로 재실행 컴파일 비용을 없앤다.
-  - id: input-hash-result-cache
-    new: true
+  - id: content-hash-solve-cache
+    new: false
     name: 입력 dict 체크섬을 파일명으로 결과를 pickle 캐시
     category: data-pipeline
     bottlenecks: [wallclock-eval-cost]

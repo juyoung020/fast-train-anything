@@ -1,10 +1,24 @@
-# 독립 시뮬레이션을 multiprocessing.Pool 로 코어마다 분산(+ torch 스레드 1개) (`process-pool-episode-parallel`)
+# 시나리오 목록을 multiprocessing Pool.imap 으로 작업자에 분배, 공칭 실행은 pool.apply 로, 끝나면 풀 자동 종료 (`process-pool-episode-parallel`)
 
 - 분류: `cpu-parallel`
-- 병목: `python-overhead`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 병목: `python-overhead`, `wallclock-eval-cost`
+- 사용 저장소: 2개
+
+다른 이름: 독립 시뮬레이션을 multiprocessing.Pool 로 코어마다 분산(+ torch 스레드 1개) / 시나리오 목록을 multiprocessing Pool.imap 으로 작업자에 분배, 공칭 실행은 pool.apply 로, 끝나면 풀 자동 종료
 
 ## 사례
+
+### [nasa/fmdtools](../../analyses/nasa__fmdtools.md)
+
+- 근거: [src/fmdtools/sim/propagate.py · MultiSimulation.pool_runner (self.pool.imap(exec_sim, inputs)) / close_pool](https://github.com/nasa/fmdtools/blob/ffe664030e724d3cf5f7da6effb9c3659e2a9b49/src/fmdtools/sim/propagate.py)
+- 학습에 쓰는 법: 독립 평가 에피소드 묶음을 프로세스 풀로 분배(GIL 회피), 결과 순서는 imap 으로 유지
+- 함정: 시나리오마다 모델·nomhist 를 피클로 보냄(직렬화 비용, 큰 이력일수록 커짐)
+- 함정: auto_close_pool 기본 True - 풀 재사용하려면 꺼야 함
+
+```
+def pool_runner(self, inputs):
+    return self.pool.imap(exec_sim, inputs)
+```
 
 ### [spencerfolk/rotorpy](../../analyses/spencerfolk__rotorpy.md)
 

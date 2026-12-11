@@ -1,8 +1,10 @@
-# 궤적 텐서를 공유 메모리에 미리 할당하고 프로세스 간에는 버퍼 인덱스(slice)만 전달 (`shared-memory-index-passing`)
+# 워커와 부모가 공유 메모리 TensorDict 버퍼를 공유하고 파이프로는 명령만 (`shared-memory-index-passing`)
 
 - 분류: `data-pipeline`
 - 병목: `memory-roundtrip`, `serialization`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 사용 저장소: 2개
+
+다른 이름: 궤적 텐서를 공유 메모리에 미리 할당하고 프로세스 간에는 버퍼 인덱스(slice)만 전달 / 워커와 부모가 공유 메모리 TensorDict 버퍼를 공유하고 파이프로는 명령만
 
 ## 사례
 
@@ -19,5 +21,16 @@ t = t.to(device)
 if share and not t.is_cuda:
     t.share_memory_()
 self.traj_buffer_queues[device].put(slice(i, i + self.sampling_trajectories_per_iteration))
+```
+
+### [pytorch/rl](../../analyses/pytorch__rl.md)
+
+- 근거: [torchrl/envs/batched_envs.py · _run_worker_pipe_shared_mem, shared_memory=True (기본), non_blocking 장치 이동](https://github.com/pytorch/rl/blob/e53e12fc4f207b2b478d94f8f7bc019b87fb9ba7/torchrl/envs/batched_envs.py)
+- 학습에 쓰는 법: 관측 pickle 대신 공유 텐서 버퍼에 쓰기
+- 함정: 워커가 메타데이터를 보고하는 경우 처음엔 파이프로 시작해 버퍼 할당 후 전환
+
+```
+if self._use_buffers and not self._metadata_from_workers:
+    func = _run_worker_pipe_shared_mem
 ```
 

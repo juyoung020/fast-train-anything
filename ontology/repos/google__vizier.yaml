@@ -8,7 +8,7 @@ summary: Google 내부 HPO 서비스 Vizier의 오픈소스판. JAX 로 GP 밴�
 speed_claims: []
 techniques:
   - id: shape-bucket-padding
-    new: true
+    new: false
     name: 가변 크기 데이터를 2의 거듭제곱·10의 배수로 패딩하고 마스크로 무시해 jit 재컴파일 횟수를 로그 수준으로
     category: jit-compilation
     bottlenecks: [recompilation]
@@ -59,7 +59,7 @@ techniques:
       - "MaxValueEntropySearch 는 앙상블과 함께 쓸 수 없음(코드 검사)"
     training_use: 적은 시행에서 GP 가 나쁜 국소해에 빠지지 않게.
   - id: gp-predictive-precompute
-    new: true
+    new: false
     name: GP 예측에 필요한 분해(Cholesky 등)를 학습 직후 한 번 precompute 하고 jit 으로 고정, 획득함수 평가 수만 번에 재사용
     category: linear-algebra
     bottlenecks: [algorithmic-complexity, recompilation]

@@ -8,7 +8,7 @@ summary: 헤더 전용 C++ 선형대수(TensorFlow·MuJoCo·Pinocchio·ROS 생�
 speed_claims: []
 techniques:
   - id: cache-size-tile-selection
-    new: true
+    new: false
     name: queryCacheSizes 로 L1/L2/L3·코어당 L3 몫을 읽어 kc(L1 에 mr×kc lhs + kc×nr rhs + 결과 블록), nc(L2 절반 또는 L3 몫), mc 를 계산
     category: cache-blocking
     bottlenecks: [cache-miss, memory-bandwidth]
@@ -28,7 +28,7 @@ techniques:
       - 마지막 k 블록이 작게 남지 않도록 sweep 수는 유지한 채 블록을 균등화
     training_use: CPU 에서 MLP 정책 추론·작은 배치 학습 GEMM 블록 크기를 장비 캐시에서 계산
   - id: register-blocked-microkernel
-    new: true
+    new: false
     name: GEBP 마이크로 스텝 — MrPackets×NrCols 누산기 배열에 packet FMA, k 를 8 단계 펼치고 짝/홀 단계를 두 누산기 세트(C/D) 에 번갈아 누적
     category: simd-intrinsics
     bottlenecks: [latency-bound, register-pressure]
@@ -45,7 +45,7 @@ techniques:
     pitfalls: [이중 누산기는 레지스터가 남을 때만(gebp_use_double_accum 조건)]
     training_use: 작은 행렬 곱 핫루프에서 FMA 지연 사슬을 두 갈래로 나눔
   - id: inline-asm-register-pin
-    new: true
+    new: false
     name: 빈 inline asm 제약("+x", "+w,m") 으로 누산기·lhs 패킷을 레지스터에 고정해 GCC/clang 의 불필요한 spill 방지
     category: registers-occupancy
     bottlenecks: [register-pressure]
@@ -63,7 +63,7 @@ techniques:
       - 제약을 너무 강하게 걸면 레지스터 부족 시 컴파일 실패 → 메모리 대안(",m") 허용
     training_use: 인트린식 커널이 objdump 에 스택 load/store 가 보이면 빈 asm 으로 값 고정
   - id: software-prefetch-distance
-    new: true
+    new: false
     name: 패킹된 blA/blB 를 고정 거리(+48, +16*LhsProgress) 앞서 prefetch, Arm/MIPS 에서만 rhs prefetch 추가
     category: memory-layout
     bottlenecks: [cache-miss]
@@ -78,7 +78,7 @@ techniques:
     pitfalls: [아키텍처별로 유효한 prefetch 대상이 다름]
     training_use: 패킹된 연속 버퍼는 prefetch 거리를 상수로 고정해 분기 없이
   - id: expression-template-lazy-eval
-    new: true
+    new: false
     name: 식 템플릿(CwiseBinaryOp 등) + evaluator 로 a+b*c 같은 원소별 식을 한 루프·한 패킷 연산으로 융합, 곱셈만 noalias 없으면 임시 생성
     category: kernel-fusion
     bottlenecks: [memory-roundtrip, memory-bandwidth]

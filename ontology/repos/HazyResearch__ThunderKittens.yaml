@@ -106,7 +106,7 @@ techniques:
       - BF16 단순 루프는 CUDA 코어에서 FP32 변환이 끼어 FP32 루프보다 느림(Level 01 vs 02 주석)
     training_use: 텐서코어 세대에 맞는 MMA 명령을 쓰는 것이 단일 최대 이득
   - id: epilogue-pipelining
-    new: true
+    new: false
     name: 에필로그(TMEM→레지스터→smem→TMA store)를 다음 타일 메인루프와 파이프라인
     category: async-pipelining
     bottlenecks: [gpu-idle, tensor-core-underuse]

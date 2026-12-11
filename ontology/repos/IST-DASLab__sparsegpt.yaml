@@ -8,7 +8,7 @@ summary: 재학습 없이 한 번에(one-shot) LLM 가중치를 50%·2:4 희소�
 speed_claims: []
 techniques:
   - id: hessian-obs-error-compensation
-    new: true
+    new: false
     name: 층별 Hessian(2XX^T) 역행렬의 상삼각 Cholesky 인자로 열 단위 양자화·가지치기 후 남은 열에 오차 보정(OBS), 128열 블록 지연 갱신
     category: quantization
     bottlenecks: [correctness-risk, algorithmic-complexity]
@@ -31,7 +31,7 @@ techniques:
       - "Hessian 은 실행 평균(H *= n/(n+tmp))으로 누적해 표본 수에 무관한 크기 유지"
     training_use: 학습 끝난 정책·가치망을 재학습 없이 희소화·저비트화해 롤아웃 추론 비용을 낮출 때, 보정 데이터 몇 백 개로 오차를 최소화하는 기본 해법
   - id: semi-structured-2-4-sparsity
-    new: true
+    new: false
     name: n:m(2:4) 반구조 희소 마스크를 m열마다 OBS 점수 w²/[H⁻¹]²_ii 최소 n개로 선택
     category: sparsity
     bottlenecks: [compute-bound, memory-bandwidth]
@@ -47,7 +47,7 @@ techniques:
       - "2:4 만 Ampere+ 희소 텐서코어로 실제 가속, 비구조 50%는 이 저장소만으론 속도 이득 없음(추정: 전용 커널 필요)"
     training_use: 희소 텐서코어 가속을 노리는 추론용 정책망은 2:4 마스크를 OBS 점수로 고른다
   - id: sequential-layer-calibration-offload
-    new: true
+    new: false
     name: 보정을 층 하나씩 GPU 에 올려 수행, 첫 층 입력은 Catcher 로 가로채고 압축된 층의 출력을 다음 층 입력으로(나머지는 CPU)
     category: memory-saving
     bottlenecks: [memory-capacity, correctness-risk]

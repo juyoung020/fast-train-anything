@@ -28,7 +28,7 @@ sum0 = MulAdd(a0, b0, sum0); sum1 = MulAdd(a1, b1, sum1); ...
 `FirstN(d, remaining)` 마스크, 또는 `i += remaining - N` 으로 마지막 벡터를 뒤로 당겨 겹쳐 읽고 앞부분을 마스크. `kPaddedToVector` 가정 플래그로 호출자가 패딩을 보장하면 꼬리 코드가 컴파일 단계에서 사라짐.
 
 ### 4. Estrin 다항식 (`estrin-polynomial`) — `hwy/contrib/math/math-inl.h`
-### 5. 캐시 제어 (`software-prefetch-distance`, `cache-hint-loads-stores`) — `hwy/cache_control.h`
+### 5. 캐시 제어 (`software-prefetch-distance`, `cache-hint-loads`) — `hwy/cache_control.h`
 matvec 에선 "다음 1..3행 prefetch 는 이득 없음" 이라고 측정 결과를 남기고 생략했다. 순차 접근은 하드웨어 prefetcher 에 맡긴다.
 ### 6. VQSort (`simd-sorting-network`) — 레지스터 내 정렬망 + 벡터 분할.
 ### 7. 길이 무관 API (`portable-simd-wrapper`) — `Lanes(d)` 가 실행 시 값(SVE/RVV).

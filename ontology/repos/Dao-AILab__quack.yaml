@@ -28,7 +28,7 @@ speed_claims:
     caveats: ["torch.compile 대비"]
 techniques:
   - id: hierarchical-reduction-cluster-dsmem
-    new: true
+    new: false
     name: 리덕션을 메모리 계층 순서대로 — 스레드(레지스터)→워프 셔플→블록(smem)→클러스터(DSMEM, st.async+mbarrier)
     category: thread-sync-reduction
     bottlenecks: [memory-bandwidth, memory-roundtrip, low-occupancy]
@@ -47,7 +47,7 @@ techniques:
       - 클러스터 수신 버퍼 mbarrier 초기화 후 fence 와 클러스터 동기화가 먼저 되어야 원격 쓰기 안전
     training_use: 아주 긴 행(큰 행동·어휘, 긴 시계열) 리덕션을 한 행 = 클러스터로 처리해 HBM 재로드 없이 끝냄
   - id: register-spill-avoid-reload
-    new: true
+    new: false
     name: 행이 너무 커 레지스터에 다 못 들면 스필 대신 smem/GMEM 에서 다시 읽기(재로드) 설계, NCU 로 스필 진단
     category: registers-occupancy
     bottlenecks: [register-pressure, memory-bandwidth]

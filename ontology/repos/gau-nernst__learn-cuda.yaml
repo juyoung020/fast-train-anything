@@ -38,7 +38,7 @@ speed_claims:
     caveats: ["저자: chat.py 측정은 엄밀하지 않음", "vLLM 0.19 616 tok/s"]
 techniques:
   - id: smem-swizzle-bank-conflict
-    new: true
+    new: false
     name: 행 번호 하위 3비트로 16B 열 인덱스 XOR(swizzle_better) — 패딩보다 빠름
     category: memory-layout
     bottlenecks: [instruction-throughput, latency-bound]
@@ -57,7 +57,7 @@ techniques:
     pitfalls: ["스위즐 주소를 루프 밖에서 미리 계산(v5·v6) — 주소 계산 자체가 병목이 되기도", "v5는 A100에서 회귀(51.42%) — GPU마다 재측정"]
     training_use: ldmatrix로 읽는 모든 smem 타일(정책 가중치, 관측 배치)에 적용
   - id: multistage-async-copy-pipeline
-    new: true
+    new: false
     name: cp.async 2~4단 / TMA 3단 파이프라인
     category: async-pipelining
     bottlenecks: [latency-bound, gpu-idle]
@@ -71,7 +71,7 @@ techniques:
     pitfalls: ["4단이 3단보다 느린 경우도(5090 600W v4 vs v5) — 단 수는 실측으로"]
     training_use: 어텐션·GEMM 기반 정책망에서 HBM 적재를 계산 뒤로 숨긴다
   - id: tensor-core-mma-fragments
-    new: true
+    new: false
     name: ldmatrix.x4(8x8 b16 타일 4개) → mma.m16n8k16, cvta로 32비트 smem 주소
     category: tensor-cores
     bottlenecks: [tensor-core-underuse]
@@ -83,7 +83,7 @@ techniques:
     pitfalls: ["PTX는 smem 주소를 32비트로 기대 — generic 포인터를 cvta로 변환", "일반 행 배치에서 ldmatrix는 뱅크 충돌"]
     training_use: Ampere 이상에서 직접 텐서코어 커널 작성의 최소 단위
   - id: warp-specialized-producer-consumer
-    new: true
+    new: false
     name: tcgen05 Blackwell matmul — 파이프라이닝 → 워프 특화 → 2-SM MMA → 지속 커널 단계별
     category: async-pipelining
     bottlenecks: [tensor-core-underuse, gpu-idle]
@@ -97,7 +97,7 @@ techniques:
     pitfalls: ["TMA 16B 스위즐 → 128B 스위즐만으로 255 → 699 TFLOPS(v1→v2) — 스위즐 폭이 가장 큰 단일 요인", "mbarrier/tmem 오류는 런타임 오류 대신 launch failure로 나타남"]
     training_use: Blackwell에서 학습 GEMM을 직접 짤 때 단계별로 무엇이 몇 % 주는지의 지도
   - id: persistent-tile-scheduler
-    new: true
+    new: false
     name: SM 수(148) 대신 128블록 정적 지속 스케줄
     category: scheduling-batching
     bottlenecks: [tail-latency, gpu-idle]
@@ -109,7 +109,7 @@ techniques:
     pitfalls: ["타일 수가 블록 수로 나눠떨어지게(wave quantization) 크기별로 다름"]
     training_use: 고정 크기 학습 GEMM에서는 블록 수를 타일 수의 약수로 맞춘다
   - id: l1-no-allocate-epilogue
-    new: true
+    new: false
     name: 에필로그 출력 저장에 .L1::no_allocate 캐시 힌트(재사용 없는 쓰기로 L1 오염 방지)
     category: memory-layout
     bottlenecks: [cache-miss]
@@ -121,7 +121,7 @@ techniques:
     pitfalls: []
     training_use: 한 번 쓰고 안 읽는 출력(로그 확률, 롤아웃 버퍼 쓰기)에 스트리밍 캐시 힌트
   - id: thread-coarsening
-    new: true
+    new: false
     name: 스레드 하나가 여러 원소를 먼저 누적한 뒤 트리 축약(스레드 거칠게 하기)
     category: kernel-structure
     bottlenecks: [instruction-throughput, thread-oversubscription]
@@ -133,7 +133,7 @@ techniques:
     pitfalls: ["이후 워프 셔플·cooperative groups·벡터 적재는 1~2%만 추가"]
     training_use: 보상·이점 정규화 축약에서 블록 수를 줄이고 스레드당 일을 늘림
   - id: split-reduction-two-stage
-    new: true
+    new: false
     name: 작은 배치(행 1개)·긴 축(128256 어휘)은 한 행을 여러 블록으로 쪼개 축약(split-N)
     category: kernel-structure
     bottlenecks: [low-occupancy]
@@ -145,7 +145,7 @@ techniques:
     pitfalls: ["M=8192에서는 split이 2배 느림 — 행 수가 SM을 채우면 쪼개지 말 것", "온라인 softmax + split은 느린 atomicCAS 필요", "max 초기값은 -INFINITY 대신 -FLT_MAX(NaN 방지)", "FP32 atomic max는 부호 처리한 int atomicMax로"]
     training_use: 배치 1 추론·큰 행동 공간 softmax에서 행 하나를 여러 SM에 나눈다
   - id: persistent-megakernel-taskgraph
-    new: true
+    new: false
     name: LLM 디코드 층 전체(RMSNorm·w13·w2·어텐션)를 하나의 메가커널/융합 GEMV로
     category: kernel-structure
     bottlenecks: [launch-overhead, memory-bandwidth, gpu-idle]

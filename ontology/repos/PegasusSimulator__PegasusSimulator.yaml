@@ -7,8 +7,8 @@ relevance: partial
 summary: NVIDIA Isaac Sim 위 멀티로터 시뮬 확장(PX4/ArduPilot MAVLink·ROS 2 백엔드, IMU·GPS·기압·자력계, 카메라·LiDAR). 차량별 파이썬 물리 콜백 구조로 대량 병렬 학습용이 아니라 렌더링·SITL 연동용.
 speed_claims: []
 techniques:
-  - id: sensor-rate-decimation
-    new: true
+  - id: multirate-subsampled-update
+    new: false
     name: 센서별 갱신 주기 데코레이터(누적 dt 가 주기 넘을 때만 계산)
     category: training-loop
     bottlenecks: [wallclock-eval-cost]
@@ -26,7 +26,7 @@ techniques:
       - 누적 시간을 0 으로 리셋해 주기 오차가 쌓임(나머지 이월 없음) — 실제 갱신률이 설정보다 낮아질 수 있음(추정)
     training_use: 물리보다 느린 센서·관측은 필요한 주기에만 계산(배치 환경에선 마스크 버전으로)
   - id: sitl-lockstep
-    new: true
+    new: false
     name: PX4 SITL 과 lockstep(액추에이터 메시지 올 때까지 물리 대기)
     category: launch-sync
     bottlenecks: [host-sync, correctness-risk]

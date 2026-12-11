@@ -18,7 +18,7 @@ speed_claims:
     caveats: ["메모리 적합성 주장이며 속도 수치 아님"]
 techniques:
   - id: gradient-lowrank-projection
-    new: true
+    new: false
     name: 기울기를 SVD 상위 r 특이벡터로 투영해 옵티마이저 상태를 저랭크 공간에서 유지, update_proj_gap 마다 부분공간 갱신
     category: optimizer-design
     bottlenecks: [optimizer-state-memory, memory-capacity]

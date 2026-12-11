@@ -8,7 +8,7 @@ summary: "Meta의 스텝 단위 장애 허용 라이브러리. Rust 라이트하
 speed_claims: []
 techniques:
   - id: per-step-fault-tolerant-quorum
-    new: true
+    new: false
     name: 매 스텝 쿼럼(라이트하우스 하트비트)으로 복제 그룹 구성을 바꾸고, 쿼럼 계산은 정방향과 겹쳐 비동기로
     category: multi-device
     bottlenecks: [straggler, gpu-idle, host-sync]
@@ -23,8 +23,8 @@ techniques:
     effect: null
     pitfalls: ["복제 차원(DDP/HSDP의 replicate 축)에서만 장애 허용, 샤드 축 안의 고장은 그 그룹 전체가 빠진다", "should_commit 투표가 모두 성공해야 optimizer.step 적용 — 실패 스텝은 버림"]
     training_use: "수백 GPU 이상에서 한 노드 고장 때 전체 재시작(체크포인트 로드) 대신 그 그룹만 빼고 다음 스텝 계속."
-  - id: live-peer-checkpoint-recovery
-    new: true
+  - id: in-memory-replica-recovery
+    new: false
     name: 새로 합류·복구하는 그룹이 디스크 체크포인트 대신 살아 있는 피어에게서 HTTP/ProcessGroup 으로 상태를 직접 받음(별도 recovery 스트림)
     category: data-pipeline
     bottlenecks: [gpu-idle, serialization]
@@ -40,7 +40,7 @@ techniques:
     pitfalls: ["치유 중인 스텝의 기울기는 평균에 넣지 않도록 participating 수를 다시 계산"]
     training_use: "스팟/선점 인스턴스 학습에서 재합류 시간을 체크포인트 로드 시간보다 줄인다."
   - id: streaming-diloco-fragment-sync
-    new: true
+    new: false
     name: 모델을 조각으로 나눠 조각마다 다른 오프셋에 바깥(outer) 동기화, 동기화는 별도 스트림에서 sync_delay 스텝만큼 늦게 적용해 계산과 겹침
     category: communication-overlap
     bottlenecks: [communication, network-bandwidth]

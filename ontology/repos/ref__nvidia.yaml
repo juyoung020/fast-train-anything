@@ -18,7 +18,7 @@ speed_claims:
     caveats: ["Qwen3-235B 974/919"]
 techniques:
   - id: nvfp4-pretraining-recipe
-    new: true
+    new: false
     name: "NVFP4 사전학습 — 16원소 블록 E4M3 스케일+FP32 텐서 스케일, 가중치 16x16 2D 스케일, Wgrad 입력에만 16x16 랜덤 하다마드, 기울기 확률적 반올림, 선형층 ~16%(앞 2·뒤 8 블록) BF16, 감쇠 직전 BF16 전환"
     category: low-precision-training
     bottlenecks: [compute-bound, numerical-drift]
@@ -42,7 +42,7 @@ techniques:
     pitfalls: []
     training_use: "FP4 기울기 이상치 분산."
   - id: moe-parallel-folding
-    new: true
+    new: false
     name: "Parallel Folding — 어텐션과 MoE 층에 서로 다른 병렬 설정(예 어텐션 TP4, MoE ETP1·큰 EP)"
     category: parallelism-model
     bottlenecks: [communication]

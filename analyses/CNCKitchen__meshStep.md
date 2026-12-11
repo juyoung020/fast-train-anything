@@ -15,7 +15,7 @@ const order = Array.from({ length: nF }, (_, i) => i).sort((a, b) => (cost[b]! -
 while (tail >= 0 && !(this.usable() && performance.now() - t0 >= poolTuning.headMs)) meshHere(order[tail--]!);
 ```
 - `shared-prep-once-broadcast`: 공통 전처리(전체 일의 절반)는 한 번만 하고 결과를 전송한다. 3 M 문자 이상 파일은 워커를 미리 띄워 파싱을 겹친다.
-- `memory-budget-thread-count`: 워커 수는 min(코어/2, 6, 메모리 예산 ÷ (120 MB + 40 B×문자 수)).
+- `memory-aware-worker-count`: 워커 수는 min(코어/2, 6, 메모리 예산 ÷ (120 MB + 40 B×문자 수)).
 - `deterministic-ordered-merge`: 결과를 모델 순서로 조립하고 trace 를 재생해 직렬 결과와 정확히 같게 만든다.
 
 ## 검증·측정

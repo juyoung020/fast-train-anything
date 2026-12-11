@@ -8,7 +8,7 @@ summary: MuJoCo를 Simulink S-function 블록으로 감싼 C++ 래퍼. 물리 �
 speed_claims: []
 techniques:
   - id: render-thread-decoupling
-    new: true
+    new: false
     name: 물리 스텝과 렌더(GUI·오프스크린 카메라)를 별도 스레드로 분리, 데이터 뮤텍스 + 이진 세마포어로 프레임 요청 동기화
     category: async-pipelining
     bottlenecks: [host-sync, tail-latency, lock-contention]

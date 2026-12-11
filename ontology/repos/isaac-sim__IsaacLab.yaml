@@ -74,7 +74,7 @@ techniques:
     pitfalls: []
     training_use: 관측 히스토리·지연 버퍼에서 any()/불리언 인덱싱을 쓰지 않는다
   - id: size-adaptive-shift-strategy
-    new: true
+    new: false
     name: 링 버퍼 이동을 프레임 크기로 분기 — 작으면 cat 2커널(지연 지배), 크면 슬롯별 복사(대역폭 지배)
     category: memory-layout
     bottlenecks: [launch-overhead, memory-bandwidth]
@@ -92,7 +92,7 @@ techniques:
       - 읽기 API 는 LIFO 이지만 내부 저장은 오래된 것이 index 0 — stacked 뷰가 무복사
     training_use: 같은 연산도 크기에 따라 '실행 수 최소'와 '바이트 최소' 중 지배 병목에 맞춰 구현을 고른다
   - id: preallocated-out-reductions
-    new: true
+    new: false
     name: 보상 항을 사전 할당 [N, terms] 버퍼에 out= 로 쓰고 sum(out=)·add_(alpha=dt) 로 할당 없는 합산, 가중치 0 항은 건너뜀
     category: memory-layout
     bottlenecks: [launch-overhead, memory-capacity]

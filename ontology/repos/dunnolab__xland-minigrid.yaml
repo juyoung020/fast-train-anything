@@ -18,7 +18,7 @@ speed_claims:
     caveats: ["수치는 README 그림·논문에"]
 techniques:
   - id: encoded-task-switch
-    new: true
+    new: false
     name: 과제 규칙을 정수 인코딩 배열로 두고 lax.switch 디코딩을 scan — env 마다 다른 규칙도 같은 프로그램으로 vmap
     category: divergence
     bottlenecks: [branch-divergence, recompilation]
@@ -35,7 +35,7 @@ techniques:
       - 빈 규칙(EmptyRule)을 패딩으로 써 규칙 수를 고정 형상으로 맞춤
     training_use: 과제·시나리오가 env 마다 다른 메타 RL 에서 시나리오를 데이터(정수 배열)로 만들고 커널은 하나로
   - id: pregenerated-task-bank
-    new: true
+    new: false
     name: 수백만 과제를 미리 생성해 압축 저장, 학습 때는 장치 배열 인덱싱으로 샘플
     category: preprocessing-reduction
     bottlenecks: [preprocessing-cost, wallclock-eval-cost]
@@ -65,7 +65,7 @@ techniques:
     pitfalls: []
     training_use: JAX 환경 처리량은 첫 호출(컴파일)을 빼고, 결과에 block_until_ready 를 걸어 비동기 디스패치를 기다린 뒤 잰다
   - id: pad-dynamic-slice-view
-    new: true
+    new: false
     name: 에이전트 방향별 시작 인덱스를 switch 로 고르고 dynamic_slice 로 시야 자르기, 가시성은 scan 마스크
     category: divergence
     bottlenecks: [branch-divergence]

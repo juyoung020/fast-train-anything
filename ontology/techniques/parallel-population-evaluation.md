@@ -1,8 +1,10 @@
-# ask-tell 로 한 세대 후보를 프로세스 풀에서 동시 평가 (`parallel-population-evaluation`)
+# ga/gamultiobj UseParallel + parpool(128) 로 개체 병렬 평가 (`parallel-population-evaluation`)
 
 - 분류: `cpu-parallel`
 - 병목: `wallclock-eval-cost`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 사용 저장소: 2개
+
+다른 이름: ask-tell 로 한 세대 후보를 프로세스 풀에서 동시 평가 / ga/gamultiobj UseParallel + parpool(128) 로 개체 병렬 평가
 
 ## 사례
 
@@ -18,4 +20,10 @@ jobs = [self.pool.apply_async(fitness_function, (x,) + args)
         for x in solutions]
 return [job.get(timeout) for job in jobs]
 ```
+
+### [UCBCFD/AirDbM](../../analyses/UCBCFD__AirDbM.md)
+
+- 근거: [AirOptimizer.m · parpool(n_processors,'IdleTimeout', Inf) / optimoptions(... 'UseParallel',true)](https://github.com/UCBCFD/AirDbM/blob/8679960a76afed84999812170e445069f3a2b09f/AirOptimizer.m)
+- 학습에 쓰는 법: 블랙박스 적합도 평가를 프로세스 풀로 동시에
+- 함정: PopulationSize 128·376 과 워커 128 — 376 은 128 의 배수가 아니라 세대마다 마지막 묶음에 놀음 워커 생김(추정: 3묶음 중 마지막 120개)
 

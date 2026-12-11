@@ -8,7 +8,7 @@ summary: 쿼드로터 경로 계획(RRT*·minimum snap)·캐스케이드 제어�
 speed_claims: []
 techniques:
   - id: minimum-snap-linear-solve
-    new: true
+    new: false
     name: 구간 다항식(8계수) 경계조건을 선형계 A c = b 하나로 모아 최소 제곱으로 풀이
     category: problem-structure
     bottlenecks: [algorithmic-complexity]

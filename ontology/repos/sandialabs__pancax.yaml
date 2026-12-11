@@ -8,7 +8,7 @@ summary: JAX/equinox PINN·딥 에너지법 도구(유한요소 형상함수·�
 speed_claims: []
 techniques:
   - id: ensemble-vmap-training
-    new: true
+    new: false
     name: 모델 앙상블 N 개의 손실·기울기를 filter_vmap 한 번으로 동시 계산
     category: parallelism-data
     bottlenecks: [launch-overhead, gpu-idle]
@@ -62,7 +62,7 @@ techniques:
       - fori_loop 는 역전파 시 길이가 정적이어야 함 — 옵션으로 두 방식 비교용(주석 "for testing other looping")
     training_use: 시간 단계 상태 전달을 scan 으로 커널 안에 둔다.
   - id: throttled-host-logging
-    new: true
+    new: false
     name: 이력·로그·체크포인트·결과 파일 쓰기를 log_every/output_every/serialise_every 로 띄엄띄엄 — 그 외 스텝은 손실을 호스트로 안 가져옴
     category: postprocessing-reduction
     bottlenecks: [host-sync, postprocessing-cost]

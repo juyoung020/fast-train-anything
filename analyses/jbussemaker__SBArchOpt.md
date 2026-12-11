@@ -21,7 +21,7 @@
 ### 4. 앙상블 획득 배치 (`ensemble-acq-pareto-batch`)
 - `infill.py` — 단일목적은 [EI, LCB, PoI], 다목적은 MinimumPoI 두 종을 목적으로 두고 NSGA 생존으로 n_parallel개 선택.
 
-### 5. 저장·재시작, 극단 장벽 (`checkpoint-restart-optimizer`, `extreme-barrier-failed`)
+### 5. 저장·재시작, 극단 장벽 (`checkpoint-restart-optimizer`, `failed-eval-penalty-value`)
 - `storage_restart.py::ArchOptEvaluator` — 배치(n_batch)마다 pickle, 실패값 장벽.
 
 ## 검증

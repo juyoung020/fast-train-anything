@@ -1,8 +1,8 @@
 # 고유값 추정으로 강성 감지해 양해↔음해 솔버 자동 전환(연속 횟수 히스테리시스) (`auto-stiffness-switching`)
 
-- 분류: `algo-selection`
+- 분류: `integrator-solver`
 - 병목: `algorithmic-complexity`, `iteration-count`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 사용 저장소: 1개
 
 ## 사례
 

@@ -30,7 +30,7 @@ speed_claims:
       - "@time 단발 측정(워밍업 여부 불명)"
 techniques:
   - id: allocation-budget-test
-    new: true
+    new: false
     name: 핫 함수 할당 수 상한을 단위 테스트로 고정(@benchmark allocs ≤ N)
     category: measurement
     bottlenecks: [tail-latency, memory-bandwidth]
@@ -47,7 +47,7 @@ techniques:
       - 할당 수만 보고 시간은 게이트하지 않음
     training_use: 환경 step 의 할당 수를 CI 에서 상한으로 고정하면 GC 튐 회귀를 바로 잡는다(Python 이면 tracemalloc, JAX 면 재컴파일 수).
   - id: static-size-preallocated-buffers
-    new: true
+    new: false
     name: 패널 수를 타입 파라미터로 한 MVector + LazyBufferCache 사전 할당
     category: memory-layout
     bottlenecks: [memory-bandwidth, tail-latency]
@@ -59,7 +59,7 @@ techniques:
       - 패널 수 P 가 바뀌면 새 타입 → 재컴파일
     training_use: 고정 크기 상태는 컴파일 상수 크기 배열로, 이중수 등 다른 원소 타입용 버퍼는 지연 캐시로.
   - id: relaxed-fixed-point-retry
-    new: true
+    new: false
     name: 완화 고정점 반복(0.03) 미수렴 시 완화계수 절반으로 재시도
     category: convergence-control
     bottlenecks: [iteration-count, correctness-risk]
@@ -71,7 +71,7 @@ techniques:
       - 실패 시 반복 수가 최대 두 배
     training_use: 환경 내부 비선형 풀이(트림·평형)가 가끔 발산하면 고정 횟수 안에서 보수적 재시도로 에피소드 중단을 줄인다.
   - id: inplace-newton-fd-jacobian
-    new: true
+    new: false
     name: 제자리 FD 야코비안 + LAPACK getrf!/getrs! + 백트래킹 뉴턴
     category: gradient-based
     bottlenecks: [iteration-count]
@@ -84,7 +84,7 @@ techniques:
       - NONLIN 은 ForwardDiff 미지원(에러)
     training_use: 작은 비선형계(n≲100)는 할당 없는 뉴턴이 완화 고정점보다 반복이 훨씬 적다.
   - id: elliptic-initial-guess
-    new: true
+    new: false
     name: 타원 순환 분포로 초기값
     category: warm-start-continuation
     bottlenecks: [iteration-count]
@@ -95,7 +95,7 @@ techniques:
     pitfalls: []
     training_use: 직전 스텝 해가 없을 때 해석 근사로 시작, 있으면 gamma_distribution 인자로 직전 해 재사용.
   - id: dual-shadow-linearize
-    new: true
+    new: false
     name: ForwardDiff 이중수 원소 타입 그림자 객체를 캐시해 야코비안(선형화)
     category: differentiation
     bottlenecks: [developer-time]
@@ -107,7 +107,7 @@ techniques:
       - 고정점 반복을 통째로 미분(펼침) — 암시적 미분이 아님
     training_use: 제어 입력에 대한 공력 야코비안을 모델 기반 제어·시스템 식별에 제공.
   - id: precompile-workload
-    new: true
+    new: false
     name: PrecompileTools 작업부하로 첫 호출 컴파일 지연 줄이기
     category: jit-compilation
     bottlenecks: [recompilation]

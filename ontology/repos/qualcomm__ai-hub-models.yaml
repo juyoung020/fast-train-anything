@@ -18,7 +18,7 @@ speed_claims:
     caveats: ["AI Hub 프로파일 작업 결과, 349/349 층 NPU", "PRECISION_FLOAT 가 fp16인지 fp32인지 파일에 명시 없음"]
 techniques:
   - id: postprocess-in-graph
-    new: true
+    new: false
     name: 박스 xywh→xyxy 변환·클래스 최대값(argmax)·점수 곱을 모델 그래프 안에 넣어 가속기에서 실행, 출력 텐서를 작게
     category: postprocessing-reduction
     bottlenecks: [postprocessing-cost, pcie-transfer]
@@ -39,7 +39,7 @@ techniques:
       - 양자화 시 점수 텐서 범위가 박스와 크게 달라 split_output 으로 분리해야 정확도 유지(추정)
     training_use: 비전 정책 관측 전처리·보상 계산의 축소 단계(argmax, 디코드)를 모델 그래프에 넣어 가속기→호스트 전송량을 줄인다
   - id: partial-high-precision-layers
-    new: true
+    new: false
     name: 대부분 int8, 민감한 일부 층(기본 10%)만 int16/fp16으로 남기는 Lite-MP 혼합 정밀
     category: quantization
     bottlenecks: [correctness-risk, memory-bandwidth]

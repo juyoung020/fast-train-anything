@@ -8,7 +8,7 @@ summary: 고차원 근사·UQ 라이브러리(PCE, GP, 희소격자, 함수열, 
 speed_claims: []
 techniques:
   - id: acv-multifidelity-allocation
-    new: true
+    new: false
     name: 근사 제어변량(ACV)·MLMC·MFMC — 모델 비용·공분산으로 고/저충실도 표본 수를 예산 하 분산 최소화로 배분
     category: problem-structure
     bottlenecks: [wallclock-eval-cost, sample-efficiency]
@@ -26,7 +26,7 @@ techniques:
       - "파일럿 표본으로 추정한 공분산이 부정확하면 배분이 틀어짐(추정)"
     training_use: 정책 평가(기대 리턴 추정)를 싼 시뮬(저충실도)과 비싼 시뮬(고충실도) 조합의 제어변량 추정으로 바꿔 같은 분산에 필요한 비싼 롤아웃 수를 줄인다.
   - id: incremental-cholesky-update
-    new: true
+    new: false
     name: 피벗 하나씩 추가하며 L 과 L^-1 을 블록 rank-1 갱신(실패 시 전체 재계산)
     category: linear-algebra
     bottlenecks: [algorithmic-complexity]
@@ -43,7 +43,7 @@ techniques:
       - "L_22^2 <= 0 이면 경고 후 전체 재계산"
     training_use: 표본을 하나씩 추가하는 능동 학습·베이지안 최적화에서 GP 분해를 O(n^2) 갱신으로 유지한다.
   - id: cost-aware-adaptive-refinement
-    new: true
+    new: false
     name: 희소격자 적응 세분 우선순위 = 잉여(surplus)/점당 비용
     category: surrogate-optimization
     bottlenecks: [wallclock-eval-cost]
@@ -56,7 +56,7 @@ techniques:
       - "L2GlobalSurplusIndicator 는 분리 가능한 세분에서 희석 문제(docstring)"
     training_use: 평가 비용이 다른 충실도 레벨이 섞인 대리모델 구축에서 '단위 비용당 오차 감소'가 큰 곳부터 평가한다.
   - id: pluggable-parallel-eval-backend
-    new: true
+    new: false
     name: 함수 평가 병렬 백엔드(joblib·futures·mpire)를 프로토콜로 교체
     category: cpu-parallel
     bottlenecks: [wallclock-eval-cost]
@@ -70,7 +70,7 @@ techniques:
     pitfalls: []
     training_use: 시뮬 평가 배치를 프로세스 풀에 뿌리는 부분을 백엔드 교체 가능하게 두어 노트북·클러스터에서 같은 코드를 쓴다.
   - id: dual-backend-autograd
-    new: true
+    new: false
     name: NumPy/PyTorch 이중 백엔드(Backend 프로토콜)로 같은 코드에 autograd 보존
     category: differentiation
     bottlenecks: [developer-time]

@@ -2,9 +2,16 @@
 
 - 분류: `kv-cache`
 - 병목: `algorithmic-complexity`, `kv-cache-memory`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 사용 저장소: 2개
+
+다른 이름: 라우터의 dynamic_prompt radix 캐시 / 토큰 열을 기수 트리 키로 KV 페이지를 공유, 노드 분할·lock_ref·정책별 퇴출(LRU/LFU/FIFO)
 
 ## 사례
+
+### [ModelTC/LightLLM](../../analyses/ModelTC__LightLLM.md)
+
+- 근거: [lightllm/server/router/dynamic_prompt/radix_cache.py · RadixCache](https://github.com/ModelTC/LightLLM/blob/9689562ef3489972ccc941f5aae38c241b546d07/lightllm/server/router/dynamic_prompt/radix_cache.py)
+- 학습에 쓰는 법: GRPO 공통 프롬프트 공유
 
 ### [sgl-project/sglang](../../analyses/sgl-project__sglang.md)
 

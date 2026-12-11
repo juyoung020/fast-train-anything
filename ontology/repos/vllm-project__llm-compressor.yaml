@@ -8,7 +8,7 @@ summary: vLLM 배포용 압축 도구(AutoAWQ 의 사실상 후속). 수정자(m
 speed_claims: []
 techniques:
   - id: awq-activation-aware-scale-search
-    new: true
+    new: false
     name: AWQ — 채널 스케일 s = x_mean^r / w_mean^(1-r) 를 r 격자(기본 20점)로 탐색, 각 후보마다 Q(W·s)/s 로 부모 모듈 출력을 재계산해 FP16 출력과의 MSE 최소 선택
     category: quantization
     bottlenecks: [numerical-drift, wallclock-eval-cost]
@@ -42,7 +42,7 @@ techniques:
     pitfalls: []
     training_use: SmoothQuant 원본과 같은 식을 모델 구조 자동 매핑으로
   - id: async-prefetch-offloaded-activations
-    new: true
+    new: false
     name: CPU 로 오프로드한 보정 중간값을 핀 메모리에 두고, 백그라운드 스레드 1개가 전용 H2D 스트림으로 다음 배치를 non_blocking 업로드 + 이벤트, 계산 스트림은 wait_event + record_stream
     category: async-pipelining
     bottlenecks: [pcie-transfer, gpu-idle, memory-capacity]
@@ -64,7 +64,7 @@ techniques:
       - "record_stream 이 없으면 계산 전에 프리페치 텐서가 해제될 수 있음"
     training_use: GPU 에 다 안 올라가는 리플레이·보정 버퍼를 CPU 에 두고 다음 배치를 계산과 겹쳐 올려 GPU 유휴를 없앤다
   - id: fx-subgraph-sequential-calibration
-    new: true
+    new: false
     name: torch.fx 로 모델을 추적해 '순차 대상' 모듈 경계로 부분그래프 분할, 부분그래프 하나씩 보정·압축하고 출력만 다음 부분그래프로 전달(추적 불가 코드는 AST 자동 래핑)
     category: memory-saving
     bottlenecks: [memory-capacity, developer-time]
@@ -79,7 +79,7 @@ techniques:
       - "부분그래프 안 OOM 은 handle_sequential_oom 으로 처리"
     training_use: 모델 구조를 몰라도 그래프 추적으로 층 단위 스트리밍 보정·증류를 자동화
   - id: batched-candidate-grid-search-kernel
-    new: true
+    new: false
     name: 양자화 클리핑 축소율 후보 전부를 Triton 커널 하나에서 평가 — 작은 그룹은 프로그램당 여러 그룹 묶음(packed), 큰 그룹은 분할 후 축소 커널(split+reduce)
     category: kernel-fusion
     bottlenecks: [launch-overhead, wallclock-eval-cost]

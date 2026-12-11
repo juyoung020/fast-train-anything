@@ -29,8 +29,8 @@ speed_claims:
     caveats:
       - XFoil 은 정확도 기준(MAE 0), NF large 는 CL MAE 0.016
 techniques:
-  - id: learned-surrogate-replacement
-    new: true
+  - id: neural-surrogate-solver-replacement
+    new: false
     name: 반복 풀이(XFoil 점성-비점성 결합)를 작은 MLP 로 대체, 결과 보장·C∞ 연속
     category: model-reduction
     bottlenecks: [wallclock-eval-cost, iteration-count, tail-latency]
@@ -55,7 +55,7 @@ techniques:
       - 큰 모델일수록 출력 '흔들림'이 커져 기울기 최적화에 불리할 수 있음(README)
     training_use: RL 환경의 비싼 공력·접촉 반복 풀이를 학습된 MLP 로 바꾸면 비수렴이 없고 배치 벡터화가 된다.
   - id: symmetry-averaged-inference
-    new: true
+    new: false
     name: 거울 대칭 입력을 함께 추론해 평균 — 불변량을 구조적으로 강제
     category: model-reduction
     bottlenecks: [correctness-risk, sample-efficiency]
@@ -72,7 +72,7 @@ techniques:
       - 추론 비용 2배
     training_use: 대칭인 물리(좌우·상하 반전)를 쓰는 대리모델·정책은 반전 입력 결과를 평균해 대칭을 정확히 만족시킨다.
   - id: ood-confidence-mahalanobis
-    new: true
+    new: false
     name: 학습 입력분포 마할라노비스 거리로 신뢰도 출력 보정
     category: verification
     bottlenecks: [correctness-risk]
@@ -83,7 +83,7 @@ techniques:
     pitfalls: []
     training_use: 학습된 대리 시뮬을 RL 에 쓸 때 분포 밖 상태를 신뢰도로 걸러 보상 해킹을 막는다(추정).
   - id: model-size-ladder
-    new: true
+    new: false
     name: 크기 8단계 모델로 정확도-속도 절충 선택
     category: measurement
     bottlenecks: [wallclock-eval-cost]
@@ -110,7 +110,7 @@ techniques:
       - README 인용 - 정확도를 신경 안 쓰면 속도 향상은 거저 얻는다(거친 이산화)
     training_use: 대리 시뮬 속도 주장은 반드시 같은 오차 수준에서 비교.
   - id: numpy-inference-no-framework
-    new: true
+    new: false
     name: 학습은 PyTorch, 추론은 npz 가중치 + 순수 NumPy(의존성 제거)
     category: data-pipeline
     bottlenecks: [developer-time, python-overhead]

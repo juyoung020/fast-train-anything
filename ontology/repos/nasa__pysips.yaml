@@ -8,7 +8,7 @@ summary: 베이지안 기호 회귀. 식(AGraph)의 사후분포를 SMC(smcpy)+M
 speed_claims: []
 techniques:
   - id: single-step-history-storage
-    new: true
+    new: false
     name: SMC 중간 세대 기록을 버리고 마지막 세대만 메모리에 유지
     category: postprocessing-reduction
     bottlenecks: [memory-capacity, postprocessing-cost]
@@ -24,7 +24,7 @@ techniques:
       - "중간 개체군을 버리므로 진단·재개가 필요하면 PickleStorage 체크포인트 경로를 써야 한다"
     training_use: 진화·SMC·리플레이 같은 개체군 기반 학습에서 필요한 마지막 상태만 들고 가고 이력은 스칼라(phi 등)만 남겨 메모리 증가를 막는다.
   - id: eval-budget-sampler-selection
-    new: true
+    new: false
     name: 시간 예산·평가 횟수 예산에 따라 샘플러 종류를 바꿈
     category: convergence-control
     bottlenecks: [wallclock-eval-cost]
@@ -44,7 +44,7 @@ techniques:
       - "max_time 이 max_equation_evals 보다 우선한다 — 둘 다 주면 평가 예산은 무시됨"
     training_use: 하이퍼파라미터 탐색·정책 탐색을 벽시계 예산 또는 환경 스텝 예산으로 끊는 두 모드를 명시적으로 제공한다.
   - id: multistart-constant-fit
-    new: true
+    new: false
     name: 상수 최적화를 원래 값 1회 + 무작위 재시작 여러 번, 최고 점수 채택
     category: gradient-based
     bottlenecks: [ill-conditioning, iteration-count]
@@ -62,7 +62,7 @@ techniques:
       - "첫 시도는 현재 상수(웜스타트)라서 재시작 1이면 순수 웜스타트, 재시작 비용은 선형 증가"
     training_use: 비볼록 파라미터 적합(시스템 식별·보상 모델)에서 웜스타트 1회 + 소수 무작위 재시작으로 국소해 위험을 낮춘다.
   - id: tempered-smc-annealing
-    new: true
+    new: false
     name: 적응 템퍼링(phi 0→1) SMC 로 우도를 점진 투입
     category: gradient-free
     bottlenecks: [sample-efficiency]

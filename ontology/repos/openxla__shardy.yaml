@@ -8,7 +8,7 @@ summary: XLA·JAX 의 MLIR 기반 텐서 분할(sharding) 전파·분할기. 일
 speed_claims: []
 techniques:
   - id: sharding-propagation-priority
-    new: true
+    new: false
     name: 분할 전파를 중첩 루프 계층(사용자 우선순위 반복 → 연산 우선순위(원소별·reshape 먼저, dot·reduce 나중) → 충돌 해소 공격적 전파 → 무충돌 기본 전파)으로 진행
     category: parallelism-model
     bottlenecks: [communication, memory-capacity, developer-time]
@@ -27,7 +27,7 @@ techniques:
       - 공격적 전파는 메모리를 줄이지만 통신을 늘릴 수 있음
     training_use: 배치 병렬 → 텐서 병렬 → ZeRO 순으로 우선순위를 줘 점진적으로 분할을 늘리며 통신·메모리 변화를 확인
   - id: factor-based-sharding-rule
-    new: true
+    new: false
     name: 연산마다 차원을 공유 인자(factor, reshape 는 복합 인자)로 표현해 '같은 인자는 같은 축으로 분할' 규칙 하나로 모든 연산 전파
     category: parallelism-model
     bottlenecks: [communication, developer-time]
@@ -44,7 +44,7 @@ techniques:
       - reshape 에서 차원 하나가 여러 인자로 쪼개질 때 인자 크기를 저장해야 분할 가능 여부 판단
     training_use: 직접 분산 코드를 짤 때도 텐서 차원을 '공유 인자'로 적어 두면 어느 연산 뒤 통신이 필요한지 기계적으로 보인다
   - id: explicit-reshard-to-collectives
-    new: true
+    new: false
     name: 전파 뒤 피연산자 분할이 연산 요구와 다른 곳에 명시적 reshard 를 넣고, reshard 를 all-gather·all-to-all·reduce-scatter 등 집합통신으로 하강
     category: communication-overlap
     bottlenecks: [communication]
@@ -59,7 +59,7 @@ techniques:
       - 암시적 재분할은 분할기가 비효율 통신을 고를 수 있음 — 명시화해 IR 에서 통신을 보이게
     training_use: 분산 학습 그래프의 통신 위치를 IR 수준에서 눈으로 확인·조정
   - id: pipeline-schedule-control-deps
-    new: true
+    new: false
     name: 파이프라인 병렬 조각(fragment)에 '먼저 실행해야 함' 비교자로 제어 의존을 넣고 위상 정렬로 1F1B 등 스케줄을 구현, 이후 제어 의존 제거
     category: parallelism-model
     bottlenecks: [gpu-idle, activation-memory]

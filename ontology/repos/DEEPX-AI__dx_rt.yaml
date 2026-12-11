@@ -8,7 +8,7 @@ summary: DEEPX NPU(DX-M1, PCIe M.2) 런타임 DX-RT 소스. InferenceEngine이 R
 speed_claims: []
 techniques:
   - id: async-submit-callback-ring
-    new: true
+    new: false
     name: RunAsync로 입력을 연속 제출하고 완료는 콜백으로 받음 — bufferCount 개 버퍼가 진행 중 작업 수(파이프라인 깊이)를 정함
     category: async-pipelining
     bottlenecks: [gpu-idle, host-sync, latency-bound]
@@ -32,7 +32,7 @@ techniques:
       - 버퍼 수가 너무 적으면 PCIe 전송과 NPU 실행이 겹치지 않음
     training_use: 보드 위 정책 추론을 비동기 제출 + 콜백으로 바꿔 전처리·전송·NPU 실행을 겹친다
   - id: accelerator-core-binding
-    new: true
+    new: false
     name: 장치 목록과 NPU 코어 묶음(NPU_ALL, NPU_0, NPU_01 …)을 모델(엔진)별로 지정해 여러 모델을 코어에 나눠 배치
     category: multi-device
     bottlenecks: [load-imbalance, lock-contention]
@@ -48,7 +48,7 @@ techniques:
       - 두 모델이 모두 NPU_ALL 이면 코어를 놓고 경쟁 — 지연 민감 모델은 전용 코어로 고정
     training_use: 정책·인식 모델 여러 개를 보드에서 돌릴 때 코어를 모델별로 나눠 큐 경합 제거
   - id: latency-split-queue-device
-    new: true
+    new: false
     name: 지연을 전체 latency·장치 실행 시간·큐 대기 시간으로 나눠 평균·표준편차·횟수 기록
     category: diagnose
     bottlenecks: [measurement-error, gpu-idle]
@@ -65,7 +65,7 @@ techniques:
       - 전체 지연 ≫ NPU 시간이면 병목은 전송·전후처리·큐 — NPU 최적화로는 안 줄어듦
     training_use: 추론·학습 스텝 시간을 장치 실행·대기·전후처리로 쪼개 기록해 병목 위치를 먼저 찾는다
   - id: backend-partition-delegation
-    new: true
+    new: false
     name: NPU가 못 하는 연산은 ONNX Runtime CPU 작업으로 넘기는 이종 작업 그래프(useORT)
     category: algo-selection
     bottlenecks: [postprocessing-cost, developer-time]

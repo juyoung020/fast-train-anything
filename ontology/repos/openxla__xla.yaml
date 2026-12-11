@@ -8,7 +8,7 @@ summary: JAX·TensorFlow·PyTorch/XLA 가 쓰는 HLO 컴파일러. GPU 백엔드
 speed_claims: []
 techniques:
   - id: cost-model-priority-fusion
-    new: true
+    new: false
     name: 생산자를 모든 소비자에 융합했을 때 절약되는 예상 실행시간(unfused-fused)을 우선순위로 탐욕 융합, 이웃 우선순위 동적 갱신
     category: kernel-fusion
     bottlenecks: [memory-bandwidth, launch-overhead, memory-roundtrip]
@@ -26,8 +26,8 @@ techniques:
       - 우선순위가 음수면 융합하지 않음 — 재계산 비용이 큰 생산자(브로드캐스트 후 큰 연산)는 복제 융합이 손해
       - 우선순위 계산을 스레드풀에서 비동기 병렬로(컴파일 시간), 결과는 fusion_analysis_cache 로 재사용
     training_use: JAX 학습 스텝은 이 패스가 자동 처리 — 사용자 쪽에선 큰 연산 앞 브로드캐스트를 피해 융합 이득을 남긴다
-  - id: roofline-cost-model
-    new: true
+  - id: roofline-analysis
+    new: false
     name: 커널 시간 = 첫 읽기(DRAM)+재읽기(캐시 크기에 따라 L2 2.5배·L1 8배)+쓰기, 연산시간과 95% 겹침 가정 + 발사 1µs
     category: diagnose
     bottlenecks: [memory-bandwidth, launch-overhead, compute-bound]
@@ -49,7 +49,7 @@ techniques:
       - 비병합(uncoalesced) 읽기는 hbm_bandwidth_utilization_rate 로 대역폭을 깎음 — coalescing_analysis.cc 가 인덱싱 맵에서 트랜잭션 수를 추정
     training_use: 직접 짠 시뮬·학습 커널이 메모리/연산 중 어디에 묶였는지 바이트·FLOP 만으로 먼저 어림한 뒤 프로파일러로 확인
   - id: analytic-search-space-pruning
-    new: true
+    new: false
     name: GEMM 타일 탐색 공간을 레지스터 용량(최대 출력 타일)·공유메모리(최대 K 타일·단계)·산술강도 대비 ridge point(워프 수)로 잘라 측정 후보를 줄임
     category: autotuning
     bottlenecks: [register-pressure, low-occupancy, developer-time]
@@ -69,8 +69,8 @@ techniques:
       - num_stages=2 는 특정 버그로 걸러냄(b/456723426), num_warps 는 4의 배수만
       - 출력 타일 수가 원하는 CTA 수보다 적으면 연산 효율을 희생하고 점유율을 택함
     training_use: 직접 GEMM·attention 커널 튜닝 시 레지스터/공유메모리 한계로 상한을 먼저 계산해 탐색 후보를 수십 개로 줄인다
-  - id: horizontal-fusion-small-kernels
-    new: true
+  - id: launch-coalescing
+    new: false
     name: 서로 독립인 작은 커널 여러 개(옵티마이저 갱신 등)를 하나로 묶어 발사 오버헤드 제거(인자 수 상한)
     category: kernel-fusion
     bottlenecks: [launch-overhead]
@@ -83,7 +83,7 @@ techniques:
       - 커널 인자 총량 제한(CUDA 파라미터 크기) 때문에 묶음 크기 상한
     training_use: 파라미터 텐서마다 따로 도는 Adam 갱신을 multi-tensor 하나로 묶는 것과 같은 원리
   - id: latency-hiding-scheduler
-    new: true
+    new: false
     name: 비동기 집합통신 start/done 사이에 계산을 채우는 리스트 스케줄러(메모리 압력 추적하며)
     category: communication-overlap
     bottlenecks: [communication, memory-capacity]
@@ -101,7 +101,7 @@ techniques:
       - 통신을 일찍 시작할수록 버퍼 생존이 길어져 최대 메모리 증가 — 메모리 한도와 맞바꿈
     training_use: JAX 분산 학습에선 XLA 플래그(xla_gpu_enable_latency_hiding_scheduler)로 켜서 all-reduce 를 역전파 계산 뒤로 숨긴다
   - id: collective-pipeliner-next-iter
-    new: true
+    new: false
     name: 층 반복 while 루프에서 집합통신을 다음 반복으로 밀어 다음 층 계산 전체와 겹침(루프 peeling)
     category: communication-overlap
     bottlenecks: [communication]
@@ -120,7 +120,7 @@ techniques:
       - 루프 바깥에 한 반복을 벗겨내므로 코드 크기·버퍼 하나 더 필요
     training_use: scan 으로 쌓은 트랜스포머 층에서 reduce-scatter/all-gather 를 다음 층 계산으로 숨긴다
   - id: loop-unroll-double-buffer
-    new: true
+    new: false
     name: 반복 횟수 알려진 루프를 2배 언롤(홀수면 첫 반복 peel)해 반복 간 입력·출력 이중 버퍼링
     category: async-pipelining
     bottlenecks: [communication, memory-roundtrip]
@@ -137,7 +137,7 @@ techniques:
       - 반복 횟수를 컴파일 시간에 알아야 함, 언롤하면 호출 그래프가 평탄화되어 컴파일 시간 증가
     training_use: lax.scan 롤아웃·층 루프에서 unroll=2 로 다음 반복 데이터 준비를 현재 계산과 겹친다
   - id: rematerialize-to-peak-memory
-    new: true
+    new: false
     name: 살아 있는 값 총량(최대 메모리)이 한도를 넘으면 값을 저장 대신 사용 직전 재계산
     category: memory-saving
     bottlenecks: [activation-memory, memory-capacity]

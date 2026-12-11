@@ -8,7 +8,7 @@ summary: 1D 반응-확산 방정식을 유한체적법으로 ODE 계로 바꿔 �
 speed_claims: []
 techniques:
   - id: sparsity-pattern-from-mesh
-    new: true
+    new: false
     name: 3중대각 Jacobian 패턴을 nnz 개수로 사전 할당해 jac_prototype 으로
     category: linear-algebra
     bottlenecks: [algorithmic-complexity]
@@ -24,7 +24,7 @@ techniques:
     pitfalls: []
     training_use: "1D 사슬 구조(케이블·관로) 시뮬은 3중대각 패턴을 넘겨 암시적 솔버가 O(n) 풀이를 쓰게 한다."
   - id: precompile-workload
-    new: true
+    new: false
     name: PrecompileTools 로 대표 워크로드를 미리 컴파일해 첫 호출 지연(TTFX) 감소
     category: jit-compilation
     bottlenecks: [recompilation]

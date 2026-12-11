@@ -6,7 +6,7 @@
 데이터 병렬 학습의 고전. 백그라운드 스레드가 cycle_time 마다 랭크들이 준비한 텐서를 협상 → 퓨전 → NCCL/MPI all-reduce. PyTorch DDP 의 그래디언트 버킷이 같은 원리.
 
 ## 기법
-- **퓨전 버퍼 (gradient-bucket-fusion)**: `controller.cc::FuseResponses` — 같은 타입·장치·dtype·스케일·감산 연산이면 `TensorFusionThresholdBytes` 까지 합침. 배치 memcpy 시 16B 패딩.
+- **퓨전 버퍼 (bucketed-grad-reduce-overlap)**: `controller.cc::FuseResponses` — 같은 타입·장치·dtype·스케일·감산 연산이면 `TensorFusionThresholdBytes` 까지 합침. 배치 memcpy 시 16B 패딩.
 - **응답 캐시 (response-cache-bitvector)**: 반복 텐서는 캐시 비트만 교환·AND 합의. barrier 는 캐시 금지.
 - **베이지안 자동 튜닝 (bayesian-autotune-comm-params)**: `parameter_manager.cc` — 퓨전 0~64MB, 주기 1~100ms, 점수=바이트/초, 표본 중앙값, warm-up 버림. 계층 all-reduce·캐시 사용 여부도 범주 변수로 튜닝.
 - **계층 all-reduce (hierarchical-allreduce)**.

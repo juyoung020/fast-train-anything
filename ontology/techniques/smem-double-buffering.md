@@ -2,9 +2,24 @@
 
 - 분류: `async-pipelining`
 - 병목: `latency-bound`, `memory-bandwidth`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 사용 저장소: 2개
+
+다른 이름: smem 2단 버퍼 + 스레드 절반은 적재, 절반은 계산하는 파이프라인 분담 / 공유메모리 2중 버퍼로 다음 타일 로드와 현재 타일 계산 겹치기
 
 ## 사례
+
+### [leimao/CUDA-GEMM-Optimization](../../analyses/leimao__CUDA-GEMM-Optimization.md)
+
+- 근거: [src/06_2d_block_tiling_2d_warp_tiling_2d_thread_tiling_matrix_transpose_vectorized_memory_access_double_buffered.cu · NUM_PIPELINES{2U}, NUM_THREADS_PER_PIPELINE](https://github.com/leimao/CUDA-GEMM-Optimization/blob/747e49b418bca18557581969c78333443055fd43/src/06_2d_block_tiling_2d_warp_tiling_2d_thread_tiling_matrix_transpose_vectorized_memory_access_double_buffered.cu)
+- 학습에 쓰는 법: 하드웨어 비동기 복사가 없는 구형 GPU에서 워프 역할 분담으로 적재 지연 숨기기
+- 함정: README 표에 이 변형 수치는 없음 — 효과 미확인
+- 함정: cp.async 없는 소프트웨어 이중 버퍼는 Ampere 이후 cp.async/TMA 판보다 약함
+
+```
+constexpr size_t NUM_PIPELINES{2U};
+constexpr size_t NUM_THREADS_PER_PIPELINE{NUM_THREADS / NUM_PIPELINES};
+__shared__ T B_thread_block_tile[NUM_PIPELINES][BLOCK_TILE_SIZE_K][BLOCK_TILE_SIZE_X];
+```
 
 ### [siboehm/SGEMM_CUDA](../../analyses/siboehm__SGEMM_CUDA.md)
 

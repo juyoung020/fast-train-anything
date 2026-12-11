@@ -8,7 +8,7 @@ summary: Arm 이 glibc·bionic·LLVM libc 에 공급하는 최적화 루틴(수�
 speed_claims: []
 techniques:
   - id: ulp-accuracy-tiers
-    new: true
+    new: false
     name: "디렉터리로 정확도 등급 구분 — cr(정확 반올림)·ha(<1 ULP)·la(<3.5 ULP)·pa(맞춤 절충), 함수마다 TEST_ULP 로 실측 최대 오차 기록"
     category: precision
     bottlenecks: [instruction-throughput, numerical-drift]
@@ -26,7 +26,7 @@ techniques:
     pitfalls: []
     training_use: 활성 함수는 la, 누적 물리량은 ha — 오차 한계를 테스트 주석으로 고정
   - id: lane-indexed-constant-packing
-    new: true
+    new: false
     name: 스칼라 상수 4개(ln2_hi, ln2_lo, c0, c2) 를 구조체에 나란히 두고 vld1q 한 번으로 한 레지스터에 적재, vfmsq_laneq/vfmaq_laneq 로 레인 지정 FMA — 상수 레지스터 4개를 1개로
     category: registers-occupancy
     bottlenecks: [register-pressure, instruction-throughput]
@@ -44,7 +44,7 @@ techniques:
     pitfalls: [x86 에는 레인 지정 FMA 가 없어 그대로 이식 불가(브로드캐스트 필요)]
     training_use: NEON 커널에서 상수 벡터가 레지스터를 잡아먹으면 레인 지정 FMA 로 묶음
   - id: uniform-fastpath-vector-check
-    new: true
+    new: false
     name: vcageq 로 |x| 가 경계를 넘는 레인이 하나라도 있는지(v_any_u32) 검사, 특수 경로는 NOINLINE 별도 함수로 빼 핫패스 레지스터·코드 크기 보호
     category: divergence
     bottlenecks: [branch-divergence, register-pressure]
@@ -60,7 +60,7 @@ techniques:
     pitfalls: ["주석: 경계를 실제 오버플로보다 앞당겨 잡아 일부 정상 입력도 특수 경로로 감(절대값 비교 하나로 단순화한 대가)"]
     training_use: 정상 입력 위주 함수는 '하나라도 특수?' 검사 1회 + 느린 경로 분리
   - id: masked-tail-handling
-    new: true
+    new: false
     name: "memcpy — 0..32·33..128 바이트는 앞·뒤에서 겹쳐 쓰는 고정 로드/저장으로 분기 최소화, 큰 복사는 16B 정렬 후 64B 루프, 마지막은 끝에서 64B 겹쳐 복사"
     category: simd-intrinsics
     bottlenecks: [branch-divergence, memory-bandwidth]
@@ -76,7 +76,7 @@ techniques:
     pitfalls: []
     training_use: 가변 길이 버퍼 복사·패딩 제거에서 꼬리를 겹쳐 쓰기로 처리
   - id: vector-math-library
-    new: true
+    new: false
     name: "exp(x)=2^n(1+poly(r)), r 을 ln2 hi/lo 두 항으로 축소, 지수 비트에 정수 n 을 시프트 가산해 스케일 생성"
     category: simd-intrinsics
     bottlenecks: [instruction-throughput]

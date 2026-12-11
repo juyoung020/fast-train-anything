@@ -22,7 +22,7 @@
 - **staggered-episode-start**: `_staggered_warmup` 이 env 마다 0~255 스텝을 무작위로 미리 진행시킨다.
 - **gpu-resident-rollout**: `ppo_gpu.py::_alloc_rollout_buffers`.
 - **fma-control**: `--fmad=false` 로 호스트 결과와 비트 단위로 맞춘다.
-- **cem-mpc-shifted-warm-start**: `planner.py::_shift_warm_start` 는 이전 평균과 표준편차를 한 정책 주기만큼 보간 이동해 다음 계획의 출발점으로 쓴다. 후보 시드는 기동 라이브러리에서 오고, 엘리트 평균·분산을 갱신한다.
+- **shifted-warm-start-mpc**: `planner.py::_shift_warm_start` 는 이전 평균과 표준편차를 한 정책 주기만큼 보간 이동해 다음 계획의 출발점으로 쓴다. 후보 시드는 기동 라이브러리에서 오고, 엘리트 평균·분산을 갱신한다.
 - **compute-budget-profile-ladder**: `_adapt_profile` 은 계획 시간이 예산을 넘으면 더 가벼운 프로필로 내리고, 예산의 45 % 미만이면 다시 올린다.
 - **latency-gated-model-size-search**: `MLP_SIZE_SEARCH.md`. 깊이를 먼저, 너비를 나중에 탐색한다. 1 CPU 스레드에서 p99 50 ms 미만, 최대 100 ms 미만을 통과한 크기만 후보로 남긴다.
 - **hotloop-dead-compute-removal**: `tests/hotloop_val.py`.

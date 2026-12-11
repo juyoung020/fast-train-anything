@@ -38,7 +38,7 @@ speed_claims:
     caveats: ["같은 조건 FROLS 는 200.44 s → 4.14 s(48배) — 알고리즘 선택(AOLS 10.36 s)이 백엔드 교체만큼 큼"]
 techniques:
   - id: array-api-backend-dispatch
-    new: true
+    new: false
     name: Array API(array_api_compat) 네임스페이스 디스패치로 같은 알고리즘 코드를 NumPy/PyTorch/CuPy(CUDA)에서 실행, NumPy 경로 오버헤드 측정(-1.5%)
     category: gpu-residency
     bottlenecks: [compute-bound, developer-time]
@@ -52,7 +52,7 @@ techniques:
     pitfalls: ["작은 데이터(1,000)는 3.6배에 그침 — 행렬 연산이 지배할 때만 이득", "SciPy 의존 기능은 NumPy 네임스페이스 강제(_require_numpy_namespace)"]
     training_use: "보조 수치 코드(시스템 식별·회귀·후처리)를 Array API 로 써서 학습 텐서가 GPU 에 있을 때 복사 없이 같은 장치에서 처리."
   - id: sequential-loop-cpu-fallback
-    new: true
+    new: false
     name: 재귀(y[t]가 y[t-1]에 의존) 예측은 작은 벡터 연산이라 GPU 런치 오버헤드가 지배 → 입력을 한 번에 CPU 로 옮겨 NumPy 로 돌리고 결과만 원래 장치·네임스페이스로 반환
     category: postprocessing-reduction
     bottlenecks: [launch-overhead, latency-bound]

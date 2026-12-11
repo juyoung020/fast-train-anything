@@ -8,7 +8,7 @@ summary: Meta의 Schedule-Free SGD/AdamW/RAdam — 모멘텀을 보간(y)+평균
 speed_claims: []
 techniques:
   - id: schedule-free-averaging
-    new: true
+    new: false
     name: 학습률 스케줄 대신 보간·가중 평균 반복(Schedule-Free) — 끝나는 스텝을 몰라도 됨
     category: optimizer-design
     bottlenecks: [developer-time, wallclock-eval-cost]
@@ -29,7 +29,7 @@ techniques:
       - "beta 민감 — 긴 학습은 0.95~0.98. 워밍업 권장. lr 은 SGD 10~50배, AdamW 1~10배"
     training_use: 총 학습 길이를 정하기 어려운 RL·연속 학습에서 스케줄 없이 언제 멈춰도 좋은 x 를 얻고, 스케줄 탐색(HPO 차원)을 하나 없앤다.
   - id: interpolate-instead-of-store
-    new: true
+    new: false
     name: 세 번째 수열(x)을 저장하지 않고 y·z 의 lerp 로 왕복 복원해 메모리를 기본 옵티마이저와 같게
     category: memory-saving
     bottlenecks: [optimizer-state-memory]
@@ -47,7 +47,7 @@ techniques:
       - "fp16 캐시 파라미터를 쓰는 코드(GradScaler 일부)는 캐시를 수동 갱신해야 함"
     training_use: 평균 가중치를 별도 버퍼 없이 파라미터 버퍼 하나를 모드 전환으로 재해석.
   - id: multi-tensor-fused-optimizer-step
-    new: true
+    new: false
     name: torch._foreach_* 로 파라미터 리스트 전체를 한 번에 갱신(foreach 경로)
     category: kernel-fusion
     bottlenecks: [launch-overhead, python-overhead]
@@ -60,7 +60,7 @@ techniques:
       - "foreach 는 텐서 수만큼의 개별 커널 대신 묶음 커널이지만 연산마다 한 번씩 메모리를 읽고 쓴다 — 완전 융합(_fused_*)보다는 느림"
     training_use: 파라미터 텐서가 많은 모델에서 옵티마이저 launch 수를 줄인다.
   - id: lr-warmup-weighted-averaging
-    new: true
+    new: false
     name: 평균 가중치를 (k+1)^r · lr_max^p 로 — 워밍업 초기 반복의 평균 기여를 줄임
     category: convergence-control
     bottlenecks: [sample-efficiency]

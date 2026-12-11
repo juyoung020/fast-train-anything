@@ -8,7 +8,7 @@ summary: SFT·DPO·GRPO·RLOO·증류 트레이너 모음. BFD 패킹·패딩 �
 speed_claims: []
 techniques:
   - id: bfd-sequence-packing
-    new: true
+    new: false
     name: Best-Fit Decreasing 빈 패킹으로 여러 시퀀스를 한 행에(넘치면 분할)
     category: data-pipeline
     bottlenecks: [compute-bound, activation-memory]
@@ -23,8 +23,8 @@ techniques:
       - wrapped(이어붙이고 자르기)는 패딩 최소지만 예제 연속성이 끊겨 성능 저하(Qwen3-Coder-Next 보고서 인용)
       - FlashAttention 계열(가변 길이 cu_seqlens)에서만 샘플 간 주의 누수 없음
     training_use: 길이가 제각각인 시퀀스를 max_length 행에 꽉 채워 패딩 연산을 없앤다
-  - id: padding-free-varlen-batch
-    new: true
+  - id: varlen-packed-sequences
+    new: false
     name: 배치를 하나의 평탄 시퀀스로 이어붙이고 cu_seqlens 로 경계 전달
     category: scheduling-batching
     bottlenecks: [compute-bound, activation-memory]
@@ -37,7 +37,7 @@ techniques:
       - DPO 리팩터 후 일시 비활성(경고 후 패딩으로 폴백)
     training_use: 패킹과 달리 샘플을 자르지 않고 패딩만 제거
   - id: activation-offload-saved-tensor-hooks
-    new: true
+    new: false
     name: saved_tensors_hooks 로 활성을 CPU 로 내리고 별도 스트림으로 전송 겹치기
     category: memory-saving
     bottlenecks: [activation-memory, pcie-transfer]
@@ -49,8 +49,8 @@ techniques:
     pitfalls:
       - 출력 텐서처럼 곧 다시 쓰는 텐서는 오프로드하지 않음(크기·문맥 기준 선별)
     training_use: 긴 문맥에서 체크포인트로도 모자랄 때 활성 피크를 CPU RAM 으로 넘긴다
-  - id: selective-activation-checkpoint
-    new: true
+  - id: selective-activation-recompute
+    new: false
     name: 체크포인트 중 어텐션 출력만 저장하고 나머지 재계산
     category: memory-saving
     bottlenecks: [activation-memory, compute-bound]
@@ -63,7 +63,7 @@ techniques:
       - 비재진입(non-reentrant) 체크포인트 강제
     training_use: 긴 문맥에서 가장 비싼 어텐션 재계산만 피해 체크포인트 감속 대부분을 회수(층당 hidden 크기 텐서 1개 추가)
   - id: pad-to-multiple-bound-shapes
-    new: true
+    new: false
     name: 시퀀스 길이를 128 배수로 패딩해 커널·캐시 형상 수 제한
     category: memory-layout
     bottlenecks: [memory-capacity, recompilation]
@@ -76,7 +76,7 @@ techniques:
       - H100·B200 cuDNN SDPA 는 새 길이마다 호스트 메모리 수 MB 를 영구 보관(pytorch#202607) → 길이 종류를 묶어야 함
     training_use: 가변 길이 입력에서 형상 폭발(컴파일·cuDNN 계획 캐시)을 막는다
   - id: expandable-segments-allocator
-    new: true
+    new: false
     name: PYTORCH_CUDA_ALLOC_CONF=expandable_segments 로 장기 학습 단편화 억제
     category: memory-saving
     bottlenecks: [memory-capacity]
@@ -89,8 +89,8 @@ techniques:
     pitfalls:
       - vLLM 슬립 모드는 PYTORCH_CUDA_ALLOC_CONF 만 읽으므로 새 이름만 설정하면 안 됨
     training_use: 생성·학습이 번갈아 도는 온라인 RL 에서 할당·예약 메모리 격차를 줄인다
-  - id: chunked-lm-head-logprob
-    new: true
+  - id: fused-linear-cross-entropy
+    new: false
     name: 은닉→어휘 투영을 어휘 타일별로 하며 온라인 logsumexp 통계만 누적(전체 로짓 미생성)
     category: kernel-fusion
     bottlenecks: [activation-memory, memory-bandwidth]
@@ -111,7 +111,7 @@ techniques:
       - 엔트로피·top1 등 부가 출력은 constexpr 플래그로 요청 시만 계산
     training_use: GRPO 로그확률·엔트로피를 [토큰, 어휘] 로짓 없이 계산해 큰 어휘 모델의 피크 메모리를 줄인다
   - id: selective-log-softmax-loop
-    new: true
+    new: false
     name: log_softmax→gather 를 행 루프·logsumexp 로 바꿔 피크 메모리 축소
     category: memory-saving
     bottlenecks: [activation-memory]
@@ -128,7 +128,7 @@ techniques:
       - bf16 에서 logsumexp 방식은 불안정 → 행별 log_softmax 로 폴백
     training_use: 정책 로그확률 계산 시 [B,T,V] log_softmax 텐서를 통째로 만들지 않는다
   - id: rollout-sleep-offload
-    new: true
+    new: false
     name: 학습 단계 동안 생성 엔진(vLLM) 가중치·KV 캐시를 CPU 로 재우고 생성 직전 깨우기
     category: memory-saving
     bottlenecks: [memory-capacity, kv-cache-memory]
@@ -143,7 +143,7 @@ techniques:
       - 깨울 때 호스트-장치 전송 지연
     training_use: 같은 GPU 에서 생성과 학습을 번갈아 할 때(코로케이트) 학습 메모리를 확보
   - id: generation-reuse-steps-per-generation
-    new: true
+    new: false
     name: 생성 배치를 steps_per_generation×num_iterations 번 재사용(생성 빈도 낮추기)
     category: training-loop
     bottlenecks: [wallclock-eval-cost, sample-efficiency, gpu-idle]
@@ -158,7 +158,7 @@ techniques:
       - num_iterations>1 이면 오프폴리시가 되어 old_per_token_logps 와 클리핑이 필요
     training_use: 비싼 롤아웃 한 번으로 여러 그래디언트 누적·여러 에폭을 돌려 생성 비용을 상각
   - id: train-inference-mismatch-is-correction
-    new: true
+    new: false
     name: 롤아웃 엔진과 학습 엔진의 로그확률 차이를 절단·마스크 중요도 비율로 보정(TIS/MIS)
     category: training-loop
     bottlenecks: [numerical-drift, correctness-risk]
@@ -176,7 +176,7 @@ techniques:
       - 빠른 추론 커널(다른 정밀도·배치 불변성 없음)을 쓰면 같은 가중치라도 로그확률이 달라 사실상 오프폴리시
     training_use: 롤아웃을 빠른 엔진(양자화·다른 커널)으로 돌려도 편향을 억제한다
   - id: prefix-trie-packing
-    new: true
+    new: false
     name: 공통 접두사를 가진 롤아웃들을 트라이로 접어 공유 토큰은 한 번만 순전파(트리 어텐션)
     category: scheduling-batching
     bottlenecks: [compute-bound, activation-memory]
@@ -195,7 +195,7 @@ techniques:
       - 토큰 예산은 원시가 아닌 고유 토큰 기준, 같은 group_id 는 같은 행으로 보냄
     training_use: GRPO 그룹(같은 프롬프트 G개 응답)·다회 대화 롤아웃에서 프롬프트 순전파를 G배 줄인다
   - id: async-rollout-off-policy
-    new: true
+    new: false
     name: 롤아웃 생성을 별도 프로세스·큐로 학습과 동시에 돌리고 정책 버전을 기록
     category: async-pipelining
     bottlenecks: [straggler, tail-latency, gpu-idle]

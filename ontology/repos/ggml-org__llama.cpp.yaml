@@ -8,7 +8,7 @@ summary: ggml 위에 선 C/C++ LLM 추론 엔진. 블록 양자화 가중치(Q4_
 speed_claims: []
 techniques:
   - id: activation-int8-dot
-    new: true
+    new: false
     name: "활성값을 블록(32개)마다 즉석 int8 양자화(q8_1 = 스케일 d 와 d*합)한 뒤 양자화 가중치와 정수 내적(dp4a, int8 MMA, vdotq)"
     category: quantization
     bottlenecks: [memory-bandwidth, instruction-throughput]
@@ -77,7 +77,7 @@ techniques:
       - gate/up 융합 경로는 K 를 나누지 않는다(static_assert)
     training_use: 타일 수가 SM 수와 안 맞을 때 k 축 분할로 SM 을 채운다
   - id: quantized-kv-flash-decode
-    new: true
+    new: false
     name: 양자화(q4/q8/fp8) KV 캐시에 대해 Q 를 int8 로 양자화해 KQ 를 정수 내적, 온라인 softmax 를 레지스터에서
     category: attention-kernels
     bottlenecks: [kv-cache-memory, memory-bandwidth]
@@ -121,7 +121,7 @@ techniques:
       - 페이지 폴트가 첫 추론에 몰린다(mlock 선택)
     training_use: 큰 체크포인트 평가를 여러 프로세스가 같은 페이지 캐시로 공유
   - id: ngram-prompt-lookup-draft
-    new: true
+    new: false
     name: 초안 모델 없이 지금까지의 문맥·캐시에서 n-gram 일치로 다음 토큰들을 추측(prompt lookup)
     category: speculative-decoding
     bottlenecks: [latency-bound, memory-bandwidth]

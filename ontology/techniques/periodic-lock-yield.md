@@ -1,8 +1,8 @@
 # 긴 탐색 중 2 s 마다 전역 락을 내려 RPC 처리 (`periodic-lock-yield`)
 
-- 분류: `cpu-parallel`
-- 병목: `tail-latency`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 분류: `thread-sync-reduction`
+- 병목: `lock-contention`, `tail-latency`
+- 사용 저장소: 1개
 
 ## 사례
 

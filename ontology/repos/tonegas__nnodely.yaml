@@ -7,8 +7,8 @@ relevance: partial
 summary: 물리 구조를 넣은 신경망으로 동역학을 식별·제어하는 Keras 3 기반 프레임워크. 폐루프 롤아웃을 백엔드 루프 원시연산(scan/while_loop)으로 컴파일하고, 작은 모델은 CPU 기본으로 돌린다.
 speed_claims: []
 techniques:
-  - id: scan-compiled-rollout
-    new: true
+  - id: scan-rollout-compile-time
+    new: false
     name: 폐루프 다단 롤아웃을 파이썬 루프 대신 keras.ops.scan / tf.while_loop 로
     category: jit-compilation
     bottlenecks: [python-overhead, recompilation]
@@ -24,7 +24,7 @@ techniques:
       - "tf.while_loop 는 반복 수를 텐서로 받음 — 지평선을 런타임 값으로 바꿀 수 있지만 형상 정보가 사라짐"
     training_use: 학습된 동역학 모델로 다단 예측 손실을 줄 때 지평선을 펼치지 않고 scan 으로 컴파일해 그래프 크기·트레이스 시간을 지평선과 무관하게.
   - id: cpu-default-small-models
-    new: true
+    new: false
     name: 작은 모델은 CPU 가 가장 빠르다며 장치 기본값을 CPU 로(NNODELY_DEVICE=gpu 로 전환)
     category: algo-selection
     bottlenecks: [launch-overhead, pcie-transfer]
@@ -37,7 +37,7 @@ techniques:
       - "수치 근거는 저장소에 없음"
     training_use: 파라미터 수천 개 수준 모델·소배치 학습은 GPU 커널 실행·전송 오버헤드가 지배하므로 CPU 와 비교 측정 후 선택.
   - id: sliding-window-dataset
-    new: true
+    new: false
     name: 시계열을 (batch, seq, window, dim) 창으로 미리 펼치고 녹화 경계를 넘지 않게
     category: data-pipeline
     bottlenecks: [dataloader-stall]

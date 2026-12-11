@@ -8,7 +8,7 @@ summary: DeepSeek Sparse Attention(DSA) 실험 모델의 추론 코드. FP8 라�
 speed_claims: []
 techniques:
   - id: dsa-lightning-indexer-topk
-    new: true
+    new: false
     name: 소수 헤드의 FP8 인덱서가 q·k 를 ReLU 후 헤드 가중합해 점수, 쿼리마다 top-k(2048) 키만 메인 어텐션에 남김 — 코어 어텐션 O(L²)→O(Lk)
     category: attention-kernels
     bottlenecks: [algorithmic-complexity, memory-bandwidth]
@@ -38,7 +38,7 @@ techniques:
     pitfalls: []
     training_use: "저정밀 점수 계산 전 회전으로 오차 감소."
   - id: power-of-two-scale-bit-trick
-    new: true
+    new: false
     name: FP8 스케일을 2의 거듭제곱(UE8M0)으로 — log2 올림을 지수 비트 추출+가수 비영 검사, 2^n 을 (n+127)<<23 재해석으로 계산
     category: precision
     bottlenecks: [instruction-throughput, numerical-drift]

@@ -28,7 +28,7 @@ speed_claims:
     caveats: ["정성 주장, 수치 없음"]
 techniques:
   - id: separable-fft-tridiagonal-poisson
-    new: true
+    new: false
     name: 분리 가능한 Poisson 연산자를 수평 FFT + 수직 3중대각(Thomas, lax.scan)으로 직접 풀이
     category: problem-structure
     bottlenecks: [iteration-count, ill-conditioning]
@@ -60,7 +60,7 @@ techniques:
     pitfalls: []
     training_use: 제어 주기 사이의 유체 스텝을 scan으로 묶어 jit 한 번에
   - id: compile-time-constant-precompute
-    new: true
+    new: false
     name: jax.ensure_compile_time_eval로 연산자 상수(고유값·역행렬)를 추적 밖에서 한 번만 계산
     category: jit-compilation
     bottlenecks: [recompilation, wallclock-eval-cost]
@@ -75,8 +75,8 @@ techniques:
     pitfalls:
       - 첫 호출이 jit/grad 안이면 상수가 tracer로 새는 문제를 막기 위한 것
     training_use: 관측 정규화 행렬·테이블 등 상수를 jit 안에서 처음 만들 때 tracer 누수 방지
-  - id: warm-start-iterative-solve
-    new: true
+  - id: solver-warm-start
+    new: false
     name: 반복 압력 풀이를 직전 해로 warm start, 허용오차·초기값엔 기울기 차단
     category: warm-start-continuation
     bottlenecks: [iteration-count]
@@ -91,7 +91,7 @@ techniques:
       - 우변 0이면 lineax BiCGStab이 0/0 NaN → where로 0 반환하는 래퍼
     training_use: 스텝 간 연속인 내부 풀이(압력·접촉)를 직전 해로 시작해 반복 수 감소
   - id: mpmd-multi-sim-vecenv
-    new: true
+    new: false
     name: MPMD 동시 실행으로 외부 솔버 M개를 정책 하나에 연결(step_async/step_wait)
     category: env-vectorization
     bottlenecks: [wallclock-eval-cost, sample-efficiency]

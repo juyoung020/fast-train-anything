@@ -43,7 +43,7 @@ speed_claims:
       - 논문 재현이 아니라 축소 예산(모듈 docstring 명시)
 techniques:
   - id: self-scaled-quasi-newton
-    new: true
+    new: false
     name: 자가 스케일 BFGS/Broyden(SSBFGS·SSBroyden) 밀집 역헤시안 + strong-Wolfe
     category: gradient-based
     bottlenecks: [ill-conditioning, iteration-count]
@@ -62,8 +62,8 @@ techniques:
       - H가 n×n 밀집이라 수천 파라미터 소형망 전용(메모리 n^2)
       - 손실 감소가 오차(rel_l2) 감소로 이어지지 않은 결과가 같은 파일에 있음
     training_use: 소형 PINN·시스템 식별·정책 증류 마무리 단계에서 Adam 후 SSBroyden으로 손실을 몇 자릿수 더 낮춤.
-  - id: residual-adaptive-collocation
-    new: true
+  - id: residual-adaptive-resampling
+    new: false
     name: 잔차 제곱 비례 확률 + 균등 혼합으로 배치점 재표집(RAR)
     category: training-loop
     bottlenecks: [sample-efficiency, iteration-count]
@@ -80,7 +80,7 @@ techniques:
       - 표집이 NumPy(호스트)에서 이뤄져 GPU 학습 시 잔차를 호스트로 복사(추정)
     training_use: RL 초기조건·커리큘럼 풀에서 TD 오차/실패율 비례 + 균등 혼합 표집(우선순위 재표집과 같은 구조).
   - id: relative-loss-balancing
-    new: true
+    new: false
     name: 다항 손실 가중 자동화(ReLoBRaLo·SoftAdapt·LR annealing·증강 라그랑주·PCGrad)
     category: training-loop
     bottlenecks: [ill-conditioning, iteration-count]
@@ -99,7 +99,7 @@ techniques:
       - PCGrad는 손실별 역전파가 필요해 비쌈(문서 명시)
     training_use: RL의 정책·가치·엔트로피·보조 손실 가중을 추가 역전파 없이 상대 감소율로 자동 조정.
   - id: causal-time-weighting
-    new: true
+    new: false
     name: 앞선 시간 구간 누적 잔차로 뒷구간 가중 exp(-ε ΣL_j) (인과 학습)
     category: training-loop
     bottlenecks: [iteration-count, sample-efficiency]
@@ -110,7 +110,7 @@ techniques:
     pitfalls: []
     training_use: 장기 지평 예측(월드모델·롤아웃 손실)에서 앞 시점을 먼저 맞추게 가중.
   - id: time-window-marching
-    new: true
+    new: false
     name: 시간 영역을 창으로 나눠 순차 학습, 앞 창 끝 예측을 다음 창 초기조건으로
     category: warm-start-continuation
     bottlenecks: [ill-conditioning, iteration-count]
@@ -122,7 +122,7 @@ techniques:
       - 창마다 새 네트워크(model_factory) → 창 경계 오차 누적
     training_use: 긴 지평 문제를 짧은 창 커리큘럼으로 나눔.
   - id: multi-round-lbfgs-resample
-    new: true
+    new: false
     name: L-BFGS 예산을 여러 라운드로 쪼개 라운드마다 배치 재표집·이력 초기화
     category: gradient-based
     bottlenecks: [memory-capacity, iteration-count]
@@ -137,7 +137,7 @@ techniques:
       - 고정 배치 L-BFGS는 그 표본의 잡음에 과적합
     training_use: 2차 마무리 단계는 라운드마다 새 배치로, 곡률 버퍼 메모리를 한 라운드분으로 제한.
   - id: native-c-abi-kernels-numpy-reference
-    new: true
+    new: false
     name: NumPy 구현을 정의로, C 커널을 가속기로 — 버전 붙은 C ABI·ctypes 로딩·컴파일러 없으면 참조로 후퇴
     category: codegen
     bottlenecks: [python-overhead]
@@ -155,8 +155,8 @@ techniques:
       - -fno-fast-math로 참조와 기계 엡실론 수준 일치 유지(Laplacian은 비트 일치)
       - 감쇠 Jacobi omega>1은 첫 실행에서 inf로 발산 → 범위를 계약에 넣음
     training_use: 파이썬 환경 핫루프를 C ABI 커널로 옮기되 NumPy 판을 정답·대체 경로로 유지.
-  - id: interleaved-paired-timing
-    new: true
+  - id: interleaved-ab-measurement
+    new: false
     name: 두 구현을 번갈아 앞뒤로 붙여 재고, 쌍별 비율의 중앙값·범위로 보고
     category: measurement
     bottlenecks: [measurement-error]
@@ -172,7 +172,7 @@ techniques:
       - 대체 경로를 네이티브인 척 재지 않도록 컴파일러 없으면 참조 시간만 기록
     training_use: 학습 속도 A/B를 공유 GPU/CPU에서 잴 때 블록 단위가 아니라 교차 쌍으로 재고 비율 중앙값 보고.
   - id: amp-dtype-per-device
-    new: true
+    new: false
     name: CUDA는 fp16+GradScaler, CPU는 bf16(스케일러 없음), MPS는 끔
     category: precision
     bottlenecks: [memory-bandwidth, correctness-risk]

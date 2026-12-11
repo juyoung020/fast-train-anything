@@ -24,8 +24,8 @@ techniques:
       - 1000 개 단위 지역 패킹이라 전역 최적보다 채움률이 약간 낮음(마지막 미완 상자는 다음 묶음으로 넘김)
       - 워커는 multiprocessing 컨텍스트(spawn/fork)를 명시적으로 골라야 CUDA 초기화 충돌을 피함
     training_use: 학습 시작 전 패킹 시간을 코어 수만큼 줄이고, 학습 루프에는 이미 채워진 고정 길이 배치만 넣는다
-  - id: ulysses-head-alltoall-sp
-    new: true
+  - id: ulysses-a2a-sequence-parallel
+    new: false
     name: Ulysses 시퀀스 병렬 — q/k/v 를 all-to-all 로 '시퀀스 분할→헤드 분할' 전환 후 로컬 어텐션, 역전파는 scatter/gather 축을 바꾼 같은 all-to-all
     category: parallelism-model
     bottlenecks: [activation-memory, communication]
@@ -42,7 +42,7 @@ techniques:
       - 헤드 수가 SP 크기로 나눠떨어져야 함(아니면 NotImplementedError) — GQA 의 KV 헤드가 적으면 Ulysses 크기 상한이 낮음
       - Ulysses 를 먼저, 남는 배수는 링 어텐션으로(2단 혼합) 해서 헤드 수 한계를 넘김
     training_use: 긴 컨텍스트 SFT·RL 에서 활성 메모리를 GPU 수로 나누고 통신은 층당 all-to-all 4 회로 묶는다
-  - id: ring-attention-lse-merge
+  - id: ring-attention-sequence-parallel
     new: false
     name: zigzag 링 어텐션 — 각 rank 가 앞·뒤 반쪽 블록을 가져 인과 부하를 맞추고, 블록 결과를 시그모이드 형 안정 공식으로 out/lse 누적, KV 송수신을 계산과 겹침
     category: parallelism-model
@@ -63,7 +63,7 @@ techniques:
       - varlen(cu_seqlens) 을 시퀀스마다 앞/뒤 반쪽 인덱스로 쪼개야 해 인덱싱 비용이 생김
     training_use: Ulysses 로 못 나누는 남은 SP 배수를 링으로 처리해 수십만 토큰 시퀀스를 학습
   - id: double-buffer-group-activation-offload
-    new: true
+    new: false
     name: 층 그룹 단위 활성 CPU 오프로드 — d2h·h2d 전용 스트림 두 개, 그룹 커밋 시점에 한 그룹 늦게 일괄 오프로드·역전파에서 한 그룹 앞서 일괄 프리페치, 같은 저장소 텐서는 한 번만 복사
     category: gpu-residency
     bottlenecks: [activation-memory, gpu-idle, pcie-transfer]
@@ -88,7 +88,7 @@ techniques:
       - NPU 는 pinned 비동기 복사를 못 믿어 동기 복사로 내려감
     training_use: 활성 메모리가 병목인 긴 시퀀스 학습에서 재계산 없이 메모리를 줄이고 복사는 계산 뒤에 숨긴다
   - id: lisa-random-layer-activation
-    new: true
+    new: false
     name: LISA — 일정 스텝마다 무작위 n 개 층만 requires_grad 로 켜 전체 파라미터 학습의 옵티마이저 상태·기울기 메모리를 일부 층으로 제한
     category: memory-saving
     bottlenecks: [optimizer-state-memory, memory-capacity]

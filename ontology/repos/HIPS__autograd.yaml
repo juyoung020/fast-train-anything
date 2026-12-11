@@ -8,7 +8,7 @@ summary: NumPy 코드를 Box 로 추적해 VJP/JVP 를 계산하는 고전 자�
 speed_claims: []
 techniques:
   - id: activation-checkpoint-primitive
-    new: true
+    new: false
     name: checkpoint — 순방향 중간값을 버리고 역방향에서 재계산(메모리↔시간 교환)
     category: memory-saving
     bottlenecks: [activation-memory]
@@ -27,7 +27,7 @@ techniques:
       - "역방향에서 순방향을 한 번 더 실행 — 계산량 약 1회 순방향 추가"
     training_use: 긴 롤아웃을 통째로 미분(BPTT·미분 가능 시뮬)할 때 구간별 checkpoint 로 메모리를 지평선 길이에 덜 비례하게.
   - id: hvp-forward-cache
-    new: true
+    new: false
     name: make_hvp — 같은 점에서 여러 헤시안-벡터곱을 순방향 추적 1회로 재사용
     category: differentiation
     bottlenecks: [wallclock-eval-cost]
@@ -44,7 +44,7 @@ techniques:
       - "hessian(fun) 은 jacobian(jacobian) 으로 전체 행렬 — 큰 차원에선 HVP 만 써야 함"
     training_use: CG·뉴턴형 최적화기(TRPO 자연 기울기 등)에서 같은 점의 HVP 를 여러 번 부를 때 순방향 추적을 한 번만.
   - id: implicit-fixed-point-vjp
-    new: true
+    new: false
     name: 고정점 반복을 원시연산으로 등록, 역방향은 adjoint 고정점 반복(전개 저장 없음)
     category: differentiation
     bottlenecks: [activation-memory, iteration-count]
@@ -62,7 +62,7 @@ techniques:
       - "역방향 고정점도 수렴해야 함(같은 tol 사용)"
     training_use: 안쪽 반복 풀이(평형·트림·DEQ)를 미분할 때 반복 전개를 테이프에 저장하지 않고 해에서 adjoint 를 푼다.
   - id: odeint-adjoint-augmented
-    new: true
+    new: false
     name: odeint 를 원시연산으로, 기울기는 [y, vjp_y, vjp_t, vjp_args] 확장 상태를 역방향 적분
     category: differentiation
     bottlenecks: [activation-memory]

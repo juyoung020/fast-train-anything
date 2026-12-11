@@ -7,8 +7,8 @@ relevance: core
 summary: TVM(Relax/TIR) 컴파일러로 LLM 을 CUDA·Metal·Vulkan·WebGPU·모바일용 바이너리로 만드는 범용 배포 엔진. 그래프 단계 융합(역양자화+matmul+원소별, add+RMSNorm) → TIR 하강 → dlight 기본 스케줄 → 작은 배치 GEMV 특수화 → 정적 메모리 계획·CUDA Graph 재작성까지 한 파이프라인이며, 서빙 엔진은 문법 기반 jump-forward 디코딩·EAGLE 투기 디코딩을 지원한다.
 speed_claims: []
 techniques:
-  - id: dequant-matmul-fusion
-    new: true
+  - id: fused-dequant-mma-gemm
+    new: false
     name: 역양자화를 별도 커널로 풀지 않고 matmul(과 뒤따르는 원소별 연산)의 입력 적재 단계에 융합하는 컴파일러 패스
     category: kernel-fusion
     bottlenecks: [memory-roundtrip, memory-bandwidth]
@@ -24,7 +24,7 @@ techniques:
       - 임베딩 take·transpose 처럼 matmul 이 아닌 소비자도 따로 패스가 필요(FuseDequantizeTake/Transpose)
     training_use: 양자화 정책 추론에서 fp16 가중치를 전역 메모리에 다시 쓰지 않게 역양자화를 GEMM 적재에 붙인다
   - id: shape-range-kernel-dispatch
-    new: true
+    new: false
     name: 대칭 변수(배치) 범위별로 다른 스케줄(배치 2·4 GEMV, 그 이상 Matmul)을 생성해 커널 안 스레드 불변 If 로 분기
     category: codegen
     bottlenecks: [tensor-core-underuse, low-occupancy]
@@ -82,7 +82,7 @@ techniques:
     pitfalls: []
     training_use: 배치가 작고 어휘가 큰 샘플링 softmax 는 어휘 축을 쪼개 여러 블록이 나눠 계산
   - id: jump-forward-decoding
-    new: true
+    new: false
     name: 문법 상태가 다음 문자열을 유일하게 정하면 모델 디코드 없이 바로 붙이고, 경계 토큰은 재토큰화로 롤백
     category: speculative-decoding
     bottlenecks: [latency-bound, postprocessing-cost]

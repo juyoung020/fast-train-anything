@@ -8,7 +8,7 @@ summary: 업계 표준 LLM 서빙 엔진. 블록 단위 KV 캐시(PagedAttention
 speed_claims: []
 techniques:
   - id: paged-kv-cache
-    new: true
+    new: false
     name: KV 캐시를 고정 크기 블록으로 쪼개고 블록 테이블로 간접 참조(PagedAttention)
     category: kv-cache
     bottlenecks: [kv-cache-memory, memory-capacity]
@@ -29,7 +29,7 @@ techniques:
       - 커널이 블록 테이블을 읽으므로 연속 메모리 가정 커널(일반 SDPA)을 그대로 쓸 수 없다
     training_use: RL 롤아웃에서 LLM 정책으로 대량 샘플링할 때(GRPO 등) 시퀀스마다 최대 길이만큼 KV 를 잡지 말고 블록 풀에서 필요한 만큼만 받아 배치 크기를 키운다
   - id: prefix-cache-block-hash
-    new: true
+    new: false
     name: 블록 내용+부모 블록 해시 체인으로 접두사 KV 재사용, 참조 수 0 블록은 LRU 퇴출 후보
     category: kv-cache
     bottlenecks: [algorithmic-complexity, kv-cache-memory]
@@ -48,7 +48,7 @@ techniques:
       - 같은 내용 블록을 중복 제거하지 않는다(할당된 블록 id 가 바뀌지 않게 하려고)
     training_use: 같은 프롬프트에서 여러 응답을 뽑는 GRPO·best-of-n 에서 프롬프트 KV 를 한 번만 계산한다
   - id: continuous-batching
-    new: true
+    new: false
     name: 반복(스텝) 단위 스케줄링 — 끝난 요청은 바로 빼고 새 요청을 다음 스텝에 끼움
     category: scheduling-batching
     bottlenecks: [low-occupancy, tail-latency]
@@ -67,7 +67,7 @@ techniques:
       - KV 블록이 모자라면 실행 중 요청을 선점(preempt)해야 하고, 선점된 요청의 진행 중 출력 처리가 복잡해진다
     training_use: 길이가 제각각인 RL 롤아웃 생성에서 가장 긴 샘플을 기다리며 GPU 를 놀리지 않는다
   - id: chunked-prefill-token-budget
-    new: true
+    new: false
     name: 스텝마다 토큰 예산을 정하고 긴 프리필을 잘라 디코드와 한 배치에 섞음
     category: scheduling-batching
     bottlenecks: [tail-latency, load-imbalance]
@@ -84,7 +84,7 @@ techniques:
       - 예산이 너무 작으면 프리필이 여러 스텝으로 쪼개져 첫 토큰 지연이 늘어난다
     training_use: 긴 문맥 프롬프트가 들어와도 다른 샘플의 디코드가 멈추지 않게 스텝당 토큰 수를 고정한다
   - id: padded-shape-bucket-cudagraph
-    new: true
+    new: false
     name: 배치 크기를 미리 정한 버킷으로 패딩해 버킷별 CUDA Graph 재생(FULL/PIECEWISE)
     category: launch-sync
     bottlenecks: [launch-overhead, python-overhead]
@@ -200,7 +200,7 @@ techniques:
       - fp16 전역 축약은 정밀도 손실 — use_fp32_reduce 옵션 제공
     training_use: 배치 1 디코드처럼 M 이 작고 N·K 가 큰 GEMM 은 타일 수가 SM 수보다 적어 k 분할로 SM 을 채운다
   - id: custom-allreduce-p2p
-    new: true
+    new: false
     name: NVLink P2P IPC 버퍼로 작은 메시지는 1단(one-shot), 큰 메시지는 2단(reduce-scatter+all-gather) all-reduce
     category: multi-device
     bottlenecks: [communication, launch-overhead]
@@ -216,8 +216,8 @@ techniques:
       - CUDA Graph 안에서는 피어 포인터를 캡처 시점에 모르므로 rank data 슬롯을 늘려 두고 캡처 뒤 IPC 핸들을 교환해 채운다
       - 2단계에서 같은 tid 가 같은 원소를 모아야 장치 간 가시성이 보장된다
     training_use: 텐서 병렬 추론·학습에서 수십~수백 KB 활성 all-reduce 는 NCCL 대신 P2P 단일 커널이 지연이 짧다
-  - id: fixed-order-reduction-determinism
-    new: true
+  - id: deterministic-reduction
+    new: false
     name: 축약 순서를 모든 rank·배치에서 고정해 비트 동일 결과 보장
     category: verification
     bottlenecks: [correctness-risk, numerical-drift]
@@ -234,7 +234,7 @@ techniques:
       - 순서 고정은 일부 성능을 포기한다(주소 회전으로 링크 부하 분산을 못 함)
     training_use: RL 에서 추론 엔진 로그확률과 학습기 로그확률이 어긋나는 문제(off-policy 오차)를 줄이려면 배치 불변·결정적 커널을 쓴다
   - id: speculative-rejection-sampling
-    new: true
+    new: false
     name: 초안 토큰을 목표 모델 한 번으로 검증하고 확률비 u<p/q 로 수락, 거절 시 잔여 분포에서 재표본
     category: speculative-decoding
     bottlenecks: [latency-bound, memory-bandwidth, postprocessing-cost]
@@ -252,7 +252,7 @@ techniques:
       - 탐욕(greedy) 모드는 argmax 일치로, 표본 모드는 확률비로 판정해야 출력 분포가 목표 모델과 같다
     training_use: 롤아웃 생성 지연이 학습 병목이면 작은 초안 모델로 여러 토큰을 미리 뽑고 정책으로 한 번에 검증한다(분포 보존)
   - id: async-output-copy-stream
-    new: true
+    new: false
     name: 출력 GPU→CPU 복사를 별도 스트림·고정 메모리 non_blocking 으로, 이벤트로 준비 확인
     category: launch-sync
     bottlenecks: [host-sync, pcie-transfer, gpu-idle, postprocessing-cost]

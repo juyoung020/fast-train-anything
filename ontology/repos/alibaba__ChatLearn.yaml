@@ -18,7 +18,7 @@ speed_claims:
     caveats: ["README: 비교 대상도 최적화한 상태라고 명시"]
 techniques:
   - id: planned-cross-sharding-param-sync
-    new: true
+    new: false
     name: 학습↔추론 서로 다른 샤딩 간 가중치 동기화 계획을 초기화 때 한 번 만들어 검증 후 매 반복 재사용
     category: communication-overlap
     bottlenecks: [communication, gpu-idle]

@@ -18,7 +18,7 @@ speed_claims:
     caveats: ["벽시계 학습 시간이며 비교 기준선 없음"]
 techniques:
   - id: compile-step-not-loop
-    new: true
+    new: false
     name: 적분 한 스텝만 torch.compile(dynamic=False), 지평선 루프는 파이썬에 두어 커리큘럼에도 재컴파일 없음
     category: jit-compilation
     bottlenecks: [launch-overhead, python-overhead, recompilation]
@@ -38,7 +38,7 @@ techniques:
       - "GPU 에서 torch.compile 이 실패할 수 있어 벤치가 실패를 허용하고 일반 GPU 속도를 남김"
     training_use: 지평선·롤아웃 길이를 키우는 커리큘럼 학습에서 미분 가능한 시뮬 스텝만 컴파일하면 모양이 고정돼 재컴파일 없이 수백 개 작은 연산을 융합한다.
   - id: parity-assert-before-bench
-    new: true
+    new: false
     name: 속도 비교 전 컴파일판·GPU판이 일반판과 출력·기울기가 같은지 assert
     category: verification
     bottlenecks: [correctness-risk]
@@ -56,7 +56,7 @@ techniques:
       - "GPU 는 합성곱 TF32 반올림으로 상대 1e-2 까지 허용"
     training_use: torch.compile·GPU 이전·커널 교체 전에 출력과 기울기를 같은 입력으로 대조하고 통과해야만 속도를 잰다.
   - id: thread-count-sweep-for-packing
-    new: true
+    new: false
     name: 작은 모델은 스레드 1–32 스윕으로 스텝 시간을 재 노드당 여러 런을 채우는 CPU 수 결정
     category: cpu-parallel
     bottlenecks: [load-imbalance, wallclock-eval-cost]
@@ -72,7 +72,7 @@ techniques:
       - "OMP_NUM_THREADS 와 torch.set_num_threads 를 함께 맞춰야 함"
     training_use: 작은 정책망·세계모델은 스레드를 늘리기보다 실험 여러 개를 노드에 나눠 넣는 편이 처리량이 높은지 먼저 잰다.
   - id: device-choice-benchmark
-    new: true
+    new: false
     name: CPU 8코어 대 GPU(A40/A5000) 스텝 시간을 재 전체 런 시간을 환산해 장치 선택
     category: diagnose
     bottlenecks: [wallclock-eval-cost]
@@ -85,7 +85,7 @@ techniques:
       - "커리큘럼이 1 s 에서 시작하므로 5 s 지평선 기준 환산은 상한"
     training_use: 11k 파라미터급 모델은 GPU 가 꼭 빠르지 않다 — 스텝 시간을 재서 전체 런 시간으로 환산해 고른다.
   - id: rollout-length-curriculum
-    new: true
+    new: false
     name: 학습 롤아웃 길이 T 를 선형으로 늘리는 커리큘럼(T → T-max, curriculum-frac 지점에 도달)
     category: training-loop
     bottlenecks: [sample-efficiency, numerical-drift]
@@ -100,7 +100,7 @@ techniques:
       - "한 스텝 오차는 T 와 거의 무관 — 롤아웃 학습은 자기 예측 위에서의 안정성을 가르친다"
     training_use: 학습된 시뮬·세계모델로 RL 을 할 땐 다단계 롤아웃 손실로 학습해야 모델 누적 오차가 줄어든다.
   - id: step-checkpoint-restart
-    new: true
+    new: false
     name: N 분마다 resume.pt(가중치·옵티마이저·단계 위치·RNG) 저장, 중단 후 같은 지점부터
     category: data-pipeline
     bottlenecks: [developer-time]
@@ -113,7 +113,7 @@ techniques:
       - "기계 관련 인자(threads, device, compile, checkpoint_min)는 재개 키에서 제외해 다른 장치로 이어 학습 가능"
     training_use: 선점형 클러스터 학습은 시간 기준 체크포인트와 RNG 상태 저장으로 결과 동일성을 유지하며 재개한다.
   - id: shard-data-generation
-    new: true
+    new: false
     name: 비행 데이터 생성을 --shard i --n-shards N 으로 배열 작업 분할
     category: cpu-parallel
     bottlenecks: [wallclock-eval-cost]

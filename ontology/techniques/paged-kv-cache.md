@@ -1,10 +1,17 @@
-# KV 캐시를 고정 크기 블록으로 쪼개고 블록 테이블로 간접 참조(PagedAttention) (`paged-kv-cache`)
+# 페이지 테이블(indptr·indices·last_page_len)로 비연속 KV 페이지를 직접 읽는 어텐션 (`paged-kv-cache`)
 
 - 분류: `kv-cache`
 - 병목: `kv-cache-memory`, `memory-capacity`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 사용 저장소: 2개
+
+다른 이름: KV 캐시를 고정 크기 블록으로 쪼개고 블록 테이블로 간접 참조(PagedAttention) / 페이지 테이블(indptr·indices·last_page_len)로 비연속 KV 페이지를 직접 읽는 어텐션
 
 ## 사례
+
+### [flashinfer-ai/flashinfer](../../analyses/flashinfer-ai__flashinfer.md)
+
+- 근거: [include/flashinfer/page.cuh · paged_kv_t](https://github.com/flashinfer-ai/flashinfer/blob/a27e4bdf46a97cbcb71cadc738245ab9041f8166/include/flashinfer/page.cuh)
+- 학습에 쓰는 법: 길이가 다른 궤적·버퍼를 고정 크기 페이지 풀로 관리해 단편화 없이 GPU 상주
 
 ### [vllm-project/vllm](../../analyses/vllm-project__vllm.md)
 

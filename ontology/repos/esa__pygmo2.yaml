@@ -8,7 +8,7 @@ summary: C++ pagmo2의 파이썬 바인딩. 비동기 일반화 섬 모델(섬�
 speed_claims: []
 techniques:
   - id: island-model-parallel-evolution
-    new: true
+    new: false
     name: 비동기 섬 모델 — 섬마다 독립 진화, 토폴로지 따라 이주(병렬성과 다양성을 동시에)
     category: gradient-free
     bottlenecks: [wallclock-eval-cost, load-imbalance]
@@ -22,7 +22,7 @@ techniques:
       - "use_pool=False 는 진화마다 새 프로세스를 spawn(느리지만 이주 연구에 필요할 때)."
     training_use: "HPO·진화 전략·PBT 를 섬 단위로 병렬화하고 섬 사이 우수 개체(하이퍼파라미터·정책 가중치)를 주기적으로 이주."
   - id: batch-fitness-evaluator
-    new: true
+    new: false
     name: 알고리즘과 분리된 배치 적합도 평가기(bfe) — 결정벡터 묶음을 한 번에 프로세스 풀로
     category: cpu-parallel
     bottlenecks: [wallclock-eval-cost, python-overhead]
@@ -40,7 +40,7 @@ techniques:
       - "문제 객체가 dv 마다 함께 전송된다(사전 직렬화 바이트지만 크기만큼 IPC)."
     training_use: "CMA-ES 등 세대 단위 후보를 GPU 배치 평가기(벡터화 환경 롤아웃)로 넘기는 인터페이스 설계 참고 — 알고리즘은 bfe 만 바꾸면 병렬 방식이 바뀐다."
   - id: spawn-only-process-pool
-    new: true
+    new: false
     name: 플랫폼 무관하게 spawn 시작 방식 강제 + 풀 생성 중 SIGINT 무시 + 전역 공유 풀
     category: cpu-parallel
     bottlenecks: [correctness-risk]
@@ -53,7 +53,7 @@ techniques:
       - "종료 전 shutdown_pool 명시 호출 권장."
     training_use: "다중 프로세스 롤아웃 워커는 fork 의존(CUDA 컨텍스트 복제 문제)을 피하고, Ctrl+C 는 메인만 받게."
   - id: thread-safety-level-declaration
-    new: true
+    new: false
     name: 문제·알고리즘이 스레드 안전 수준을 선언, 파이썬 객체는 none → 스레드 섬 대신 프로세스 섬 자동 선택
     category: cpu-parallel
     bottlenecks: [python-overhead, correctness-risk]

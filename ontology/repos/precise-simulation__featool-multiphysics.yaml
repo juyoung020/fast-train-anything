@@ -8,7 +8,7 @@ summary: MATLAB 기반 유한요소 다중물리 툴박스(GUI·격자·OpenFOAM
 speed_claims: []
 techniques:
   - id: chunked-assembly
-    new: true
+    new: false
     name: 메모리 상한을 두고 셀을 묶음 단위로 조립
     category: memory-layout
     bottlenecks: [memory-capacity, python-overhead]
@@ -20,7 +20,7 @@ techniques:
       - 구현 본문 비공개 — 헤더 문서로만 확인
     training_use: 대량 개체 계산을 한 번에 다 벡터화하면 메모리가 터질 때 고정 크기 묶음으로 나눠 벡터화(배치 크기 상한)
   - id: triplet-then-sparse
-    new: true
+    new: false
     name: (행, 열, 값) 삼중항으로 조립 후 sparse 한 번
     category: linear-algebra
     bottlenecks: [python-overhead, memory-bandwidth]
@@ -31,7 +31,7 @@ techniques:
     pitfalls: []
     training_use: 희소 행렬은 원소별 삽입 대신 COO 배열을 모아 한 번에 변환
   - id: picard-then-newton
-    new: true
+    new: false
     name: Picard 몇 번 후 Newton 으로 전환 + 완화 계수 스케줄
     category: warm-start-continuation
     bottlenecks: [iteration-count, ill-conditioning]
@@ -43,7 +43,7 @@ techniques:
       - Jacobian 기본값(jac=0)은 수치 미분 — 비쌈, 기호 Jacobian 구조체 제공 시 직접 조립
     training_use: 내부 비선형 풀이(암시적 적분·접촉)에서 견고한 고정점 반복으로 수렴 영역에 들어간 뒤 Newton 으로 빠르게 수렴
   - id: defect-and-change-tolerance
-    new: true
+    new: false
     name: 잔차·해 변화 두 기준 동시 종료 판정
     category: convergence-control
     bottlenecks: [iteration-count]

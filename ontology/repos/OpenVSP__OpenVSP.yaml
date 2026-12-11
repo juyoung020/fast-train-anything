@@ -8,7 +8,7 @@ summary: 파라메트릭 항공기 형상 도구(C++). 성능 기법은 내장 V
 speed_claims: []
 techniques:
   - id: agglomerated-multipole-interaction
-    new: true
+    new: false
     name: 격자 응집 계층을 내려가며 충분히 먼 루프는 거친 레벨 하나로 영향 계산(AGMP)
     category: problem-structure
     bottlenecks: [algorithmic-complexity]
@@ -28,7 +28,7 @@ techniques:
       - "후류가 움직이면 목록 재생성 필요 → FreezeMultiPoleAtIteration 으로 일정 반복 후 고정"
     training_use: N체·입자·와류 상호작용을 가진 시뮬은 계층 응집 목록으로 O(N^2) 를 O(N log N) 근처로 줄인다.
   - id: interaction-list-freeze
-    new: true
+    new: false
     name: 상호작용 목록을 매 반복 다시 만들지 않고 지정 반복 이후 고정
     category: kernel-structure
     bottlenecks: [algorithmic-complexity]
@@ -40,7 +40,7 @@ techniques:
     pitfalls: []
     training_use: 이웃 목록·충돌 후보처럼 천천히 변하는 구조는 몇 스텝마다만 재구성한다.
   - id: matrix-free-preconditioned-gmres
-    new: true
+    new: false
     name: 영향행렬을 만들지 않고 상호작용 목록으로 곱 계산 + 블록(MATCON)/Jacobi 전처리 GMRES, 느슨한 잔차 감소(0.1)
     category: linear-algebra
     bottlenecks: [memory-capacity, iteration-count]
@@ -58,7 +58,7 @@ techniques:
       - "바깥 비선형(후류) 반복이 있으면 안쪽 선형풀이는 1자릿수만 줄여도 충분 — 후류 반복 0 이면 tight 로"
     training_use: 바깥 반복이 있는 풀이(암시적 적분·MPC)에서 안쪽 선형풀이를 느슨하게 끊어 전체 시간을 줄인다(inexact Newton 류).
   - id: openmp-dynamic-schedule
-    new: true
+    new: false
     name: 루프마다 상호작용 목록 길이가 달라 OpenMP schedule(dynamic) + 스레드별 임시 목록
     category: cpu-parallel
     bottlenecks: [load-imbalance]
@@ -72,7 +72,7 @@ techniques:
       - "역방향(adjoint) 누적은 reduction(+:배열) 사용 — 배열 크기만큼 스레드별 사본 메모리"
     training_use: 개체마다 작업량이 다른 CPU 병렬 루프는 dynamic 스케줄로 부하 불균형을 줄인다.
   - id: adjoint-gradient
-    new: true
+    new: false
     name: 이산 adjoint 로 형상·운용 변수 기울기, 복소 단계 결과와 대조
     category: differentiation
     bottlenecks: [wallclock-eval-cost]

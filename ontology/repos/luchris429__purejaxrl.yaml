@@ -44,7 +44,7 @@ techniques:
       - 하이퍼파라미터가 파이썬 상수로 박혀 바꾸면 재컴파일
     training_use: 학습 전체 = 장치 호출 1회 — CPU-GPU 왕복·파이썬 오버헤드 0
   - id: vmap-over-seeds-hparams
-    new: true
+    new: false
     name: 학습 함수 자체를 seed(또는 하이퍼파라미터) 축으로 vmap 해 한 GPU 에서 수백 학습 동시 실행
     category: hyperparameter-optimization
     bottlenecks: [gpu-idle, low-occupancy, wallclock-eval-cost]
@@ -61,7 +61,7 @@ techniques:
       - 작은 모델·작은 env 배치일 때 GPU 가 노는 것을 seed 축으로 채우는 것 — 큰 모델에서는 이득 감소
     training_use: 하이퍼파라미터 탐색·seed 반복을 순차 실행 대신 한 번의 vmap 학습으로
   - id: masked-episode-stats
-    new: true
+    new: false
     name: 에피소드 리턴·길이를 done 곱셈 마스크로 장치에서 누적(파이썬 콜백 없는 통계)
     category: postprocessing-reduction
     bottlenecks: [host-sync, postprocessing-cost]
@@ -75,7 +75,7 @@ techniques:
     pitfalls: []
     training_use: 로그용 통계를 env 상태에 넣어 jit 안에서 갱신, 출력은 업데이트마다 한 번만
   - id: device-callback-logging
-    new: true
+    new: false
     name: jit 루프 안에서 jax.debug.callback 으로 지표만 호스트에 비동기 전달
     category: postprocessing-reduction
     bottlenecks: [host-sync, postprocessing-cost]

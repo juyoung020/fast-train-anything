@@ -8,7 +8,7 @@ summary: Kriging/DACE 엔진과 RBF·SVR·숲 등 대리모델 모음을 같은 
 speed_claims: []
 techniques:
   - id: batched-hyperparameter-population-eval
-    new: true
+    new: false
     name: 하이퍼파라미터 후보 J개를 쌓아 한 번의 일괄 Cholesky/GLS 로 평가
     category: vectorization
     bottlenecks: [python-overhead, wallclock-eval-cost]
@@ -23,7 +23,7 @@ techniques:
     pitfalls: ["메모리 J·n² — 표본 수 n 이 크면 후보 수를 나눠야 함(추정)"]
     training_use: "HPO·PBT 에서 작은 모델 후보 여러 개를 vmap/배치 텐서로 한꺼번에 평가해 파이썬 루프 비용을 없앤다."
   - id: batch-with-per-slice-fallback
-    new: true
+    new: false
     name: 일괄 연산 먼저, 실패하면 조각별로 재시도해 불가능 조각만 표시
     category: divergence
     bottlenecks: [correctness-risk, python-overhead]
@@ -39,8 +39,8 @@ techniques:
     effect: null
     pitfalls: ["흔한 경우(모두 가능)는 빠르고, 실패 시만 느린 경로 — 실패가 잦으면 매번 이중 비용"]
     training_use: "배치 환경 스텝에서 일부 개체가 발산해도 전체를 버리지 말고 마스크로 해당 개체만 리셋한다."
-  - id: infeasible-as-inf-objective
-    new: true
+  - id: failed-eval-penalty-value
+    new: false
     name: 불가능한 후보는 예외 대신 무한대 목적값으로 점수화
     category: convergence-control
     bottlenecks: [correctness-risk]
@@ -56,7 +56,7 @@ techniques:
     pitfalls: ["숨은 nugget 자동 증가(auto-repair)는 일부러 하지 않음 — 정칙화는 noise 로 명시"]
     training_use: "HPO 에서 발산·NaN 학습 시도는 큰 손실로 기록해 탐색이 계속되게 한다."
   - id: screen-then-polish-multistart
-    new: true
+    new: false
     name: 넓게 표본→싼 목적값만으로 선별→상위 몇 개만 기울기 하강
     category: gradient-based
     bottlenecks: [wallclock-eval-cost, iteration-count]
@@ -86,7 +86,7 @@ techniques:
     pitfalls: []
     training_use: "평가 전용 롤아웃에서는 autograd 그래프·기울기 계산을 끈다(no_grad)."
   - id: hoist-invariant-precompute
-    new: true
+    new: false
     name: 탐색 변수와 무관한 중간량(성분별 차이)을 한 번만 계산해 재사용
     category: problem-structure
     bottlenecks: [algorithmic-complexity, memory-roundtrip]
@@ -100,7 +100,7 @@ techniques:
     pitfalls: []
     training_use: "에피소드 내내 바뀌지 않는 양(지형·기하·상수 행렬)은 리셋 때 한 번만 만들고 스텝에서 재사용한다."
   - id: scaled-eps-jitter
-    new: true
+    new: false
     name: (10+n)·eps 대각 지터를 항상 더해 Cholesky 안정화
     category: precision
     bottlenecks: [ill-conditioning, numerical-drift]
@@ -114,7 +114,7 @@ techniques:
     pitfalls: ["rcond(G)<1e-15 이면 회귀 기저가 퇴화 — 따로 검사해 예외"]
     training_use: "GP 기반 HPO/대리모델 구현 시 표본 수에 비례한 지터와 조건수 검사를 넣는다."
   - id: local-rng-streams
-    new: true
+    new: false
     name: 전역 RNG 대신 호출마다 지역 생성기
     category: verification
     bottlenecks: [correctness-risk]

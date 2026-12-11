@@ -27,7 +27,7 @@ techniques:
       - 텐서가 걸쳐 끝나면 마지막 텐서를 다음 배치 0번으로 옮겨 이어 처리(코드)
     training_use: 정책·가치망 파라미터 수십~수백 개를 매 스텝 옵티마이저가 텐서별 커널로 돌리지 않게 묶는다
   - id: fused-optimizer-kernel
-    new: true
+    new: false
     name: Adam 의 m·v·p 갱신·편향 보정·가중치 감쇠·기울기 역스케일을 원소당 한 번 로드/스토어로 융합(ILP 4)
     category: kernel-fusion
     bottlenecks: [memory-bandwidth, launch-overhead]
@@ -43,7 +43,7 @@ techniques:
       - 정렬이 맞을 때만 벡터 로드 경로(is_aligned) — 아니면 스칼라
     training_use: 옵티마이저 단계는 순수 메모리형 — 원소당 읽기 4·쓰기 3 을 한 커널로 묶는 것이 상한
   - id: graph-capturable-optimizer
-    new: true
+    new: false
     name: step·lr·inv_scale 을 장치 텐서로 두고 커널이 포인터로 읽어 옵티마이저를 CUDA Graph 에 캡처 가능하게(호스트 스칼라 제거)
     category: gpu-residency
     bottlenecks: [host-sync, launch-overhead, gpu-idle]

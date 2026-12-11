@@ -8,7 +8,7 @@ summary: SNOPT·IPOPT·SLSQP·NSGA2 등을 한 인터페이스로 묶는 제약 
 speed_claims: []
 techniques:
   - id: sparse-jacobian-wrt
-    new: true
+    new: false
     name: 제약별 의존 변수(wrt)와 고정 희소 패턴으로 야코비안 조립
     category: problem-structure
     bottlenecks: [algorithmic-complexity, memory-capacity]
@@ -22,7 +22,7 @@ techniques:
       - 최적화 도중 희소 패턴이 바뀌면 안 됨(docstring 경고) — 패턴 고정 전제
     training_use: 궤적 최적화·시스템 식별처럼 제약이 일부 변수에만 의존하면 wrt 로 블록 희소를 알려 SNOPT/IPOPT 선형대수 비용을 줄인다.
   - id: linear-constraint-separation
-    new: true
+    new: false
     name: 선형 제약을 사용자 함수에서 빼고 상수 야코비안으로
     category: problem-structure
     bottlenecks: [wallclock-eval-cost]
@@ -37,7 +37,7 @@ techniques:
     pitfalls: []
     training_use: 설계·제어 최적화에서 선형 제약은 콜백·유한차분에서 제외해 비싼 시뮬 호출 수를 줄인다.
   - id: objective-memo-cache
-    new: true
+    new: false
     name: 같은 x 에 대한 함수값·기울기 캐시
     category: memory-layout
     bottlenecks: [wallclock-eval-cost]
@@ -54,7 +54,7 @@ techniques:
       - x 가 바뀌면 기울기 캐시를 비워야 함 — 코드가 명시적으로 None 처리
     training_use: 목적·제약·기울기를 따로 요청하는 최적화기에서 같은 x 시뮬을 한 번만 돌린다.
   - id: history-hotstart-replay
-    new: true
+    new: false
     name: 이력 파일로 핫스타트 — 이전 실행의 평가를 순서대로 재생
     category: warm-start-continuation
     bottlenecks: [wallclock-eval-cost]
@@ -69,7 +69,7 @@ techniques:
       - storeHistory==hotStart 면 파일을 임시 복사해 덮어쓰기 방지
     training_use: 중단된 비싼 시뮬 기반 최적화를 처음부터 다시 돌릴 때 이전 평가를 공짜로 재생해 이어 간다.
   - id: parallel-fd-gradient
-    new: true
+    new: false
     name: 유한차분·복소스텝 기울기를 설계변수 라운드로빈으로 MPI 분할
     category: differentiation
     bottlenecks: [wallclock-eval-cost]
@@ -86,8 +86,8 @@ techniques:
       - 상대 스텝(fdr/cdr)은 max(|h·x|, h) — 변수 스케일이 나쁘면 고정 스텝이 무의미(코드 주석)
       - 실패 플래그는 LOR allreduce 로 하나라도 실패하면 전체 실패
     training_use: 미분 불가 블랙박스 시뮬의 기울기는 변수별 평가를 프로세스로 나누고, 복소수 지원 코드는 복소스텝으로 차분 오차 없이 계산.
-  - id: design-variable-scaling
-    new: true
+  - id: decision-variable-scaling
+    new: false
     name: 변수·제약·목적 스케일링으로 조건수 개선
     category: convergence-control
     bottlenecks: [ill-conditioning, iteration-count]
@@ -98,7 +98,7 @@ techniques:
     pitfalls: []
     training_use: 크기 차이가 큰 물리 파라미터 동시 식별 시 1 근처로 스케일해야 SQP·내부점이 빨리 수렴.
   - id: solver-warm-start
-    new: true
+    new: false
     name: SNOPT Hot start(restartDict)로 기저·헤시안 재사용
     category: warm-start-continuation
     bottlenecks: [iteration-count]

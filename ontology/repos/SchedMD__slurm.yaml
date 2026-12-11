@@ -8,7 +8,7 @@ summary: HPC 작업 스케줄러. 학습 코드 자체는 아니지만 대규모
 speed_claims: []
 techniques:
   - id: backfill-scheduling
-    new: true
+    new: false
     name: 높은 우선순위 작업의 예약 시작을 늦추지 않는 범위에서 짧은 작업을 빈칸에 채우기
     category: scheduling-batching
     bottlenecks: [load-imbalance, straggler]
@@ -19,7 +19,7 @@ techniques:
       - "작업 시간 제한(time limit)이 정확할수록 백필이 잘 된다 — 과대 신고하면 빈칸에 못 들어감(추정)"
     training_use: GPU 클러스터에서 HPO·시드 스윕을 돌릴 때 짧은 시험 학습에 정확한 --time 을 주면 큰 학습 사이 빈 노드를 채워 대기 시간이 준다.
   - id: time-resolution-quantization
-    new: true
+    new: false
     name: 미래 자원 지도를 60 s 해상도로 양자화
     category: problem-structure
     bottlenecks: [algorithmic-complexity]
@@ -30,7 +30,7 @@ techniques:
       - "해상도를 키우면 빨라지지만 빈칸을 놓친다"
     training_use: "추정: 이벤트 기반 시뮬·스케줄 탐색에서 시간축을 거칠게 양자화해 상태 수를 줄인다."
   - id: bounded-search-budget
-    new: true
+    new: false
     name: 한 주기 검사 작업 수·시간 상한(bf_max_job_test=500, bf_max_time)
     category: convergence-control
     bottlenecks: [tail-latency, algorithmic-complexity]
@@ -40,7 +40,7 @@ techniques:
     pitfalls: []
     training_use: 학습 루프 안 부가 탐색(계획·검색)은 주기당 예산을 고정해 꼬리 지연을 막는다.
   - id: periodic-lock-yield
-    new: true
+    new: false
     name: 긴 탐색 중 2 s 마다 전역 락을 내려 RPC 처리
     category: thread-sync-reduction
     bottlenecks: [tail-latency, lock-contention]

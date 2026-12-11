@@ -9,7 +9,7 @@ commit `2360b8c70b3f22f1a9180f700acd1a9f03e7ecbf` · LGPL-2.1 · C++/CUDA (MPI, 
 저장소 안 수치 없음.
 
 ## 기법 — 스레드·동기화 줄이기
-### 1. 간선 색칠 / reducer 전략 (coloring-race-free-scatter, 새 기법)
+### 1. 간선 색칠 / reducer 전략 (graph-coloring-partitions, 새 기법)
 - 병목: 유한체적 간선 루프가 두 끝점에 플럭스를 흩뿌릴 때 스레드 경합.
 - `graph_toolbox.hpp` `colorSparsePattern<Color_t, MaxColors=255, MaxMB=128>(pattern, groupSize, includeOuterIdx, balanceColors)` — 그리디 색칠, 같은 색 안의 그룹끼리 공유 점 없음. FVM 간선, FEM 요소, 행렬 행 모두 색칠 가능.
 - `CFVMFlowSolverBase.inl` `HybridParallelInitialization`: 예상 병렬 효율 < `COLORING_EFF_THRESH` 이면 reducer(간선 루프에서 플럭스를 간선 배열에 저장 → 점 루프 `SumEdgeFluxes` 로 합산 + 행렬 대각 설정), reducer일 땐 색 1개로 강제. 이산 adjoint에선 reducer가 비싸 그룹 크기를 줄여서라도 색칠 유지. MPI 랭크별 사용 여부·최소 효율·최대 색 수를 리듀스해 출력.
@@ -22,7 +22,7 @@ commit `2360b8c70b3f22f1a9180f700acd1a9f03e7ecbf` · LGPL-2.1 · C++/CUDA (MPI, 
 `computeStaticChunkSize(total, threads, maxChunk)`, `parallelCopy/parallelSet` static 2048.
 
 ## 기법 — CPU 수치
-### 4. 휴대형 SIMD (portable-simd-array, 새 기법)
+### 4. 휴대형 SIMD (portable-simd-wrapper, 새 기법)
 `vectorization.hpp` `Array<Scalar, N>` 정렬 배열 + 표현식 템플릿. 역방향 AD에서는 N=1("larger sizes increase the pre-accumulation time with no performance benefit").
 
 ### 5. 혼합 정밀도 선형 풀이 (mixed-precision-refinement)

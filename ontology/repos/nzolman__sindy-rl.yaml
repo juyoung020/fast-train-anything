@@ -8,7 +8,7 @@ summary: "SINDy-RL(Nature Comms 2025) 연구 코드. 희소 회귀(SINDy) 앙상
 speed_claims: []
 techniques:
   - id: dyna-sparse-surrogate-env
-    new: true
+    new: false
     name: 실제 환경 데이터로 SINDy 동역학·보상 모델을 주기적으로 재적합하고 정책은 대리 환경에서 학습(Dyna)
     category: model-reduction
     bottlenecks: [sample-efficiency, wallclock-eval-cost]
@@ -26,7 +26,7 @@ techniques:
       - "연속 시간 모델의 영차 유지 적분은 빠르지만 정확도 낮고 발산 가능성 증가(docstring)"
     training_use: 비싼 시뮬(CFD 등)에서 정책을 직접 학습하는 대신 희소 다항식 대리 동역학에서 대부분의 업데이트를 하고 실제 시뮬은 데이터 수집·검증에만 쓴다.
   - id: bagged-ensemble-validation
-    new: true
+    new: false
     name: 부트스트랩 SINDy 앙상블(20개) + 검증 데이터 MSE 로 발산 멤버 제외, 평균/중앙값/무작위 계수 선택
     category: verification
     bottlenecks: [correctness-risk, sample-efficiency]
@@ -39,7 +39,7 @@ techniques:
     pitfalls: []
     training_use: 학습된 대리 동역학을 롤아웃마다 무작위 앙상블 멤버로 바꿔 모델 오차 착취를 줄이고, 발산 멤버는 미리 걸러낸다.
   - id: reset-from-buffer
-    new: true
+    new: false
     name: 대리 환경 리셋 초기상태를 실제 데이터 버퍼에서 무작위 추출
     category: training-loop
     bottlenecks: [sample-efficiency]
@@ -55,7 +55,7 @@ techniques:
       - "버퍼 분포 밖 상태는 대리 모델이 신뢰 불가 — 데이터 분포 안에서 시작하게 하는 장치"
     training_use: 대리 모델 롤아웃을 실제로 방문한 상태에서 시작해 모델 외삽 구간을 피한다.
   - id: sparse-policy-distillation
-    new: true
+    new: false
     name: 학습된 신경망 정책을 희소 다항식 정책으로 증류(해석 가능·저비용 추론)
     category: model-reduction
     bottlenecks: [compute-bound]
@@ -69,7 +69,7 @@ techniques:
     pitfalls: []
     training_use: 최종 정책을 몇 항짜리 다항식으로 줄여 임베디드 추론 비용을 낮춘다.
   - id: population-based-training
-    new: true
+    new: false
     name: ray tune PBT 로 Dyna 학습 하이퍼파라미터를 학습 중 탐색
     category: hyperparameter-optimization
     bottlenecks: [wallclock-eval-cost]

@@ -8,7 +8,7 @@ summary: MLIR 기반 종단 간 ML 컴파일러·런타임. 디스패치 영역 
 speed_claims: []
 techniques:
   - id: data-tiling-packed-layout
-    new: true
+    new: false
     name: matmul 피연산자를 M0×K0 / N0×K0 타일 연속 배치(pack)로 바꿔(mmt4d) 마이크로커널이 순차 vld1q 만 하도록, 레이아웃을 그래프 전체에 전파해 재포장 제거
     category: memory-layout
     bottlenecks: [cache-miss, memory-bandwidth, preprocessing-cost]
@@ -78,7 +78,7 @@ techniques:
       - 다중 버퍼링하면 공유메모리 사용량이 단계 수 배 — 계산에 반영해야 점유율 예측이 맞음
     training_use: 커널 타일을 고를 때 공유메모리 = (BM·BK + BN·BK)·바이트·단계 수 로 먼저 상한 확인
   - id: async-stream-partitioning
-    new: true
+    new: false
     name: 그래프를 장치 실행 구간(partition)으로 묶고 서로 독립인 구간을 동시 실행(타임라인 펜스로만 동기화)하도록 스트림 스케줄
     category: launch-sync
     bottlenecks: [gpu-idle, host-sync, launch-overhead]
@@ -94,7 +94,7 @@ techniques:
     pitfalls: []
     training_use: 학습 스텝의 독립 단계(환경 스텝·리플레이 샘플·로깅 축소)를 별도 스트림/큐에 올리고 이벤트로만 묶어 GPU 유휴를 없앤다
   - id: avoid-shared-atomic-on-hot-path
-    new: true
+    new: false
     name: 작업자 유휴 마스크(공유 캐시 라인)는 유휴↔활성 전환 때만 원자 갱신, 일하는 동안은 건드리지 않음(펌프당 2N 원자 RMW 제거)
     category: thread-sync-reduction
     bottlenecks: [lock-contention, cache-miss]
@@ -112,7 +112,7 @@ techniques:
       - 힌트로만 쓰는 값이라 relaxed 순서 — 정확성에 필요한 값엔 쓰면 안 됨
     training_use: CPU 롤아웃 워커들이 공유 카운터·플래그를 스텝마다 원자 갱신하지 않게 하고, 상태가 바뀔 때만 쓴다
   - id: wake-tree-relay
-    new: true
+    new: false
     name: 깨어난 작업자가 원하는 깨우기 수(desired_wake)의 일부를 가져가 다른 유휴 작업자를 연쇄로 깨움(한 스레드가 N개를 깨우는 직렬 지연 제거)
     category: thread-sync-reduction
     bottlenecks: [latency-bound, thread-oversubscription]

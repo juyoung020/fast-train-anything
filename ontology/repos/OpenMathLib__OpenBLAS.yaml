@@ -8,7 +8,7 @@ summary: GotoBLAS2 계승 BLAS/LAPACK(NumPy·SciPy·PyTorch 기본 BLAS 중 하�
 speed_claims: []
 techniques:
   - id: five-loop-gemm-blocking
-    new: true
+    new: false
     name: "level3 드라이버 — js(GEMM_R) → ls(GEMM_Q) → is(GEMM_P), 남은 크기가 블록의 2배 미만이면 절반으로 쪼개 마지막 블록 불균형 방지"
     category: cache-blocking
     bottlenecks: [cache-miss, load-imbalance]
@@ -25,7 +25,7 @@ techniques:
     pitfalls: [kc 가 줄면 mc(gemm_p) 를 늘려 L2 사용량(l2size=P*Q) 을 일정하게]
     training_use: 블록 경계에서 남은 크기를 반씩 나누면 마지막 조각이 작아 생기는 효율 저하가 사라짐
   - id: gemm-operand-packing
-    new: true
+    new: false
     name: "A 는 L2 로 한 번 패킹(ICOPY), B 는 3*UNROLL_N 열씩 잘게 패킹(OCOPY) 하고 곧바로 커널 호출 — 막 패킹한 B 조각이 L1 에 있는 동안 사용"
     category: cache-blocking
     bottlenecks: [cache-miss]
@@ -45,7 +45,7 @@ techniques:
       - "bf16 은 k 를 BFLOAT16_ALIGN_K 배수로 패딩"
     training_use: 패킹과 계산을 교차시켜 패킹 데이터를 캐시에서 바로 소비
   - id: matrix-extension-outer-product
-    new: true
+    new: false
     name: "bf16 GEMM 을 SVE BFMMLA(2×4·4×2 블록 행렬곱 명령) 로, SME2 판은 ZA 타일 외적 누적"
     category: tensor-cores
     bottlenecks: [compute-bound, instruction-throughput]
@@ -60,7 +60,7 @@ techniques:
     pitfalls: [MMLA 결과는 2×2 블록 배치라 저장 전 재배열 필요, 패킹 형식도 전용(sbgemm_ncopy_*)]
     training_use: Arm 서버(Neoverse V1/N2, 그래비톤3/4) CPU 학습·추론의 bf16 GEMM
   - id: isa-feature-tiered-kernels
-    new: true
+    new: false
     name: DYNAMIC_ARCH — 여러 코어용 커널 묶음을 한 라이브러리에 넣고 시작 시 CPUID/MIDR 로 gotoblas 함수 테이블 선택(KERNEL.<코어> 파일로 구성)
     category: simd-intrinsics
     bottlenecks: [instruction-throughput]
@@ -76,7 +76,7 @@ techniques:
     pitfalls: [OPENBLAS_CORETYPE 로 강제 가능 — 잘못된 판별 시 느린 커널]
     training_use: 컨테이너 이미지 하나로 이기종 클러스터 배포
   - id: small-matrix-no-pack-path
-    new: true
+    new: false
     name: SVE 작은 행렬 전용 sgemm_small_kernel_{nn,nt,tn} — 패킹 없이 바로 계산
     category: cache-blocking
     bottlenecks: [memory-roundtrip]
@@ -88,7 +88,7 @@ techniques:
     pitfalls: []
     training_use: 소형 정책망 GEMM
   - id: thread-oversubscription-guard
-    new: true
+    new: false
     name: OPENBLAS_NUM_THREADS 로 BLAS 내부 스레드 수 제한, 작업 취소 폴링(openblas_cancel_poll) 으로 블록 경계에서 중단
     category: thread-sync-reduction
     bottlenecks: [thread-oversubscription]

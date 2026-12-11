@@ -2,7 +2,7 @@
 
 - 분류: `verification`
 - 병목: `developer-time`
-- 사용 저장소: 2개 · 씨앗 목록에 없는 새 기법
+- 사용 저장소: 2개
 
 다른 이름: enable 이 원본 파일에 표시 블록 하나를 넣어 함수를 Rust 로 재바인딩, disable 은 바이트 단위로 원복, 감사 로그(audit.jsonl) 기록 / 원본 모듈 끝에 표시 블록을 덧붙여 함수를 교체, disable 은 바이트 단위 원복(BOM 보존), FAST_ANYTHING_DISABLE=1 로 1회 원본 실행
 

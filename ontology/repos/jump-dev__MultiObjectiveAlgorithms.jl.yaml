@@ -28,7 +28,7 @@ speed_claims:
     caveats: ["목적 수가 늘면 바깥(탐색 영역 관리) 비율이 32%까지 커짐"]
 techniques:
   - id: persistent-subproblem-modify-rhs
-    new: true
+    new: false
     name: 부분문제 제약을 한 번만 추가하고 우변만 바꿔 재사용
     category: warm-start-continuation
     bottlenecks: [wallclock-eval-cost, iteration-count]
@@ -45,7 +45,7 @@ techniques:
     pitfalls: ["끝에 MOI.delete.(model, ε_constraints) 로 원상복구해야 모델 재사용 가능"]
     training_use: "반복적으로 비슷한 최적화(예: MPC·HPO 내부 문제)를 풀 때 모델을 다시 만들지 말고 파라미터(우변)만 바꿔 솔버 내부 상태를 유지한다."
   - id: neighbor-solution-warm-start
-    new: true
+    new: false
     name: 이웃 부분문제 해를 다음 풀이의 초기값으로
     category: warm-start-continuation
     bottlenecks: [iteration-count]
@@ -94,7 +94,7 @@ techniques:
     pitfalls: []
     training_use: "학습 루프도 물리/추론/업데이트 시간을 래퍼에서 누적해 어디를 줄일지 먼저 정한다."
   - id: time-budget-propagation
-    new: true
+    new: false
     name: 남은 시간 예산을 내부 솔버에 전달
     category: convergence-control
     bottlenecks: [tail-latency, wallclock-eval-cost]
@@ -109,7 +109,7 @@ techniques:
     pitfalls: ["부분 결과만 반환되므로 상태 코드를 반드시 확인"]
     training_use: "HPO·평가 루프에서 전체 예산을 하위 작업에 남은 만큼만 넘겨 마지막 작업이 예산을 넘지 않게 한다."
   - id: tolerance-dominance-filter
-    new: true
+    new: false
     name: atol 기반 지배 판정·정렬로 사실상 같은 해 제거
     category: multi-objective
     bottlenecks: [numerical-drift, correctness-risk]
@@ -126,7 +126,7 @@ techniques:
     pitfalls: ["HiGHS 마이너 버전 차이로 22+eps 정렬이 뒤집혀 리눅스에서만 테스트 실패(#181) → atol 자리수로 반올림 후 정렬"]
     training_use: "다목적 HPO 결과(파레토 집합)를 저장·비교할 때 허용오차 안의 중복을 제거하고 반올림 키로 정렬한다."
   - id: integer-epsilon-strict-bound
-    new: true
+    new: false
     name: 정수 목적의 강부등식을 ε=1 로 바꾸고 nadir+1 로 상한
     category: problem-structure
     bottlenecks: [correctness-risk]
@@ -141,7 +141,7 @@ techniques:
     pitfalls: ["정수 목적에서만 성립, 연속 목적에는 쓰면 해를 놓침"]
     training_use: "이산 목표(정수 점수)를 다룰 때 구조를 이용해 수치 ε 튜닝을 없앤다."
   - id: problem-class-algorithm-dispatch
-    new: true
+    new: false
     name: 문제 유형(목적 수, 이산/연속)별 알고리즘 적용표
     category: algo-selection
     bottlenecks: [algorithmic-complexity]
@@ -153,7 +153,7 @@ techniques:
     pitfalls: ["Dichotomy 는 지지(supported) 해만 찾음 — 빠르지만 전선 일부"]
     training_use: "다목적 튜닝에서 필요한 해 집합(지지해/전체)에 맞춰 가중합 vs ε-제약을 고른다."
   - id: function-barrier-type-stability
-    new: true
+    new: false
     name: Julia 함수 장벽으로 타입 안정성 확보
     category: jit-compilation
     bottlenecks: [python-overhead]

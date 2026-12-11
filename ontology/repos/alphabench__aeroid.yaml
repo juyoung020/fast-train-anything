@@ -27,7 +27,7 @@ techniques:
       - "jax_enable_x64 를 켜지 않으면 jax.numpy 동역학이 numpy 경로에서 조용히 float32 로 계산된다(모듈 docstring 경고)"
     training_use: 파라미터 식별·도메인 랜덤화 보정에서 시뮬 롤아웃을 파라미터 하나만 추적하는 jit 함수로 만들어 최적화기·샘플러 스텝마다 재사용한다.
   - id: host-precompute-stage-inputs
-    new: true
+    new: false
     name: RK4 각 단계의 시각·제어 입력을 호스트에서 미리 보간해 배열로 전달(jit 안 데이터 의존 분기 제거)
     category: divergence
     bottlenecks: [branch-divergence, recompilation]
@@ -42,7 +42,7 @@ techniques:
     pitfalls: []
     training_use: 녹화된 조종 입력·바람 시계열을 쓰는 시뮬은 하위 스텝별 입력을 미리 펼쳐 커널/jit 안에서 탐색·보간 분기를 없앤다.
   - id: forward-mode-jacobian-few-params
-    new: true
+    new: false
     name: 파라미터 수가 적고 출력이 많은 잔차는 jacfwd(순방향)로 정확한 Jacobian
     category: differentiation
     bottlenecks: [wallclock-eval-cost, numerical-drift]
@@ -57,7 +57,7 @@ techniques:
       - "적응 적분기(solve_ivp) 결과와는 1e-4 상대 수준 차이(README). 거친 샘플링이면 substeps 를 올림"
     training_use: 시뮬 파라미터 몇 개를 데이터에 맞출 때 유한차분 대신 순방향 AD Jacobian 으로 함수 평가 수와 잡음을 줄인다.
   - id: decision-variable-scaling
-    new: true
+    new: false
     name: 파라미터를 초기값 크기로 나눈 무차원 공간에서 최적화(diff_step·경계도 같은 공간)
     category: convergence-control
     bottlenecks: [ill-conditioning, iteration-count]
@@ -74,7 +74,7 @@ techniques:
       - "초기값이 0 근처면 reference 가 1e-8 로 떨어져 스케일이 망가질 수 있다"
     training_use: 시뮬 보정·시스템 식별에서 크기가 수십 배 다른 파라미터를 같은 스케일로 맞춰 최소제곱 수렴을 안정시킨다.
   - id: svd-identifiability-truncation
-    new: true
+    new: false
     name: Jacobian SVD 로 조건수·약식별 방향을 찾아 공분산을 잘라내고 경고
     category: problem-structure
     bottlenecks: [ill-conditioning, correctness-risk]
@@ -88,7 +88,7 @@ techniques:
     pitfalls: []
     training_use: 도메인 랜덤화 범위를 데이터로 정할 때 데이터가 구분 못 하는 파라미터 조합을 먼저 찾아 고정하거나 묶는다.
   - id: fisher-information-experiment-design
-    new: true
+    new: false
     name: Fisher 정보 log det(D-최적)·trace(A-최적)를 차분진화로 최대화해 다음 시험 기동 설계
     category: gradient-free
     bottlenecks: [sample-efficiency, wallclock-eval-cost]
@@ -101,7 +101,7 @@ techniques:
       - "후보 설계마다 민감도 롤아웃이 필요해 평가가 비싸다. seed 로 재현성 확보"
     training_use: 실기·고비용 시뮬 데이터 수집에서 어떤 기동을 날릴지 정보량으로 골라 적은 시험으로 파라미터를 식별한다.
   - id: seeded-bit-reproducible-stochastic
-    new: true
+    new: false
     name: 모든 확률적 진입점에 seed, 고정 seed 면 비트 재현
     category: verification
     bottlenecks: [correctness-risk, measurement-error]

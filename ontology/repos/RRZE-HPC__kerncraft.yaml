@@ -8,7 +8,7 @@ summary: C 루프 커널(스텐실 등)을 기계 모델 YAML과 함께 받아 R
 speed_claims: []
 techniques:
   - id: ecm-performance-model
-    new: true
+    new: false
     name: "ECM 모델: max(T_OL, Σ T_nOL)로 캐시라인당 사이클 예측, 메모리 버스 활용률로 포화 코어 수 계산"
     category: diagnose
     bottlenecks: [memory-bandwidth, compute-bound, cache-miss]
@@ -38,7 +38,7 @@ techniques:
       - 대역폭은 실측(likwid-bench 커널) 값을 기계 모델에 넣어야 함
     training_use: 환경 커널·보상 커널의 바이트/연산을 세어 어느 메모리 레벨이 천장인지 판정
   - id: layer-condition-cache-prediction
-    new: true
+    new: false
     name: 스텐실의 재사용 거리와 캐시 크기로 어느 레벨에서 적중/미스할지 해석적으로 예측(레이어 조건)
     category: cache-blocking
     bottlenecks: [cache-miss, memory-bandwidth]
@@ -50,7 +50,7 @@ techniques:
       - 모든 루프 보폭이 1이고 배열 참조가 선형일 때만 적용, 아니면 캐시 시뮬레이터 사용
     training_use: 격자 기반 시뮬(유체·지형)에서 블록 크기를 레이어 조건이 L2 안에 맞도록 고른다
   - id: staticcheck-model-vs-measurement
-    new: true
+    new: false
     name: 같은 커널을 모델 예측과 실측 벤치(likwid perfctr)로 함께 돌려 모델 오차 확인
     category: measurement
     bottlenecks: [measurement-error]

@@ -18,7 +18,7 @@ speed_claims:
     caveats: ["FP16 누산(mma ...f16.f16.f16.f16) — fp32 누산 cuBLAS와 정밀도 조건 다름"]
 techniques:
   - id: multistage-async-copy-pipeline
-    new: true
+    new: false
     name: cp.async.cg 16B 전역→smem 비동기 복사 + K_STAGE(2~4)단 링 + commit/wait_group
     category: async-pipelining
     bottlenecks: [latency-bound, memory-bandwidth]
@@ -39,7 +39,7 @@ techniques:
     pitfalls: [".cg는 L1 우회(스트리밍), .ca는 L1 캐시 — 재사용 없는 GEMM 타일은 .cg", "L2::128B 프리페치 힌트는 CUDA 11.4+ 매크로 분기"]
     training_use: 큰 배치 정책 GEMM·관측 인코더에서 다음 K 타일 적재를 계산과 겹친다
   - id: smem-swizzle-bank-conflict
-    new: true
+    new: false
     name: smem 행마다 16B 청크 위치를 순열(XOR식)로 바꿔 ldmatrix 뱅크 충돌 제거(WMMA는 패딩)
     category: memory-layout
     bottlenecks: [instruction-throughput, latency-bound]
@@ -57,7 +57,7 @@ techniques:
     pitfalls: ["패딩은 smem 낭비·정렬 깨짐, 순열은 smem 그대로 — mma PTX 쪽은 순열 채택", "적재(cp.async)와 읽기(ldmatrix)가 같은 순열식을 써야 함"]
     training_use: smem에 올린 상태·가중치 타일을 워프가 열 방향으로 읽을 때 뱅크 충돌 없는 배치
   - id: tensor-core-mma-fragments
-    new: true
+    new: false
     name: ldmatrix.x4로 smem→레지스터 fragment, mma.sync.m16n8k16 직접 발행
     category: tensor-cores
     bottlenecks: [tensor-core-underuse, instruction-throughput]
@@ -71,7 +71,7 @@ techniques:
     pitfalls: ["f16 누산은 큰 K에서 정밀도 손실 — 학습에는 f32 누산(.f32.f16.f16.f32) 사용"]
     training_use: WMMA보다 fragment 배치를 직접 통제해 레지스터 재사용·이중 버퍼를 가능하게
   - id: register-double-buffer-ps2r
-    new: true
+    new: false
     name: smem→레지스터 적재도 2단(RA/RB[reg_load_idx]) 이중 버퍼로 mma와 겹치기
     category: async-pipelining
     bottlenecks: [latency-bound, register-pressure]
@@ -85,7 +85,7 @@ techniques:
     pitfalls: ["레지스터 2배 — 워프 타일 64x64 기준 누산기 RC[4][8][2]와 합쳐 상한 확인"]
     training_use: 커널 안 내부 k 루프에서 다음 fragment 적재를 현재 mma와 겹침
   - id: serpentine-mma-order
-    new: true
+    new: false
     name: 워프 안 mma 타일 순회를 행마다 좌우 지그재그로(레지스터 B fragment 재사용)
     category: registers-occupancy
     bottlenecks: [register-pressure, instruction-throughput]
@@ -101,7 +101,7 @@ techniques:
     pitfalls: ["효과 수치 미발표 — 추정: 행 경계에서 같은 B fragment를 연달아 써 레지스터 뱅크·재적재를 줄임"]
     training_use: 레지스터 타일 외적 루프 순서를 지그재그로 바꾸는 무비용 요령
   - id: l2-tile-rasterization-swizzle
-    new: true
+    new: false
     name: 그리드 z축으로 열 띠를 나누고 짝수/홀수 띠 행 방향을 뒤집는 블록 스위즐(L2 적중)
     category: cache-blocking
     bottlenecks: [cache-miss]

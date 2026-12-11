@@ -11,7 +11,7 @@ Julia SciML 생태계의 핵심 비선형 방정식·최소제곱 풀이기 모�
 
 ## 핵심 성능 기법
 
-### 1. 적응형 야코비안·LU 분해 재사용 (`adaptive-jacobian-reuse`)
+### 1. 적응형 야코비안·LU 분해 재사용 (`jacobian-reuse-heuristic`)
 - 근거: [`lib/NonlinearSolveFirstOrder/src/jacobian_reuse.jl`](https://github.com/SciML/NonlinearSolve.jl/blob/af09fe98e09c526e259b0dbae7bc321163f65b2d/lib/NonlinearSolveFirstOrder/src/jacobian_reuse.jl) (`JacobianReuse`, `JACOBIAN_REUSE_SIZE_CUTOFF`)
 - 수정 뉴턴(modified Newton) 정책을 구체 타입으로 표현해 런타임 차원 비교(`length(u) >= 16`)를 타입 안정하게 유지한다. 잔차 감소율(`max_residual_ratio = 0.1`)과 재사용 횟수(`max_age = 10`)를 감시하며, 내부 상태가 변하는 `StatefulJacobianOperator`에서는 자동 비활성화한다.
 
@@ -19,7 +19,7 @@ Julia SciML 생태계의 핵심 비선형 방정식·최소제곱 풀이기 모�
 - 근거: [`lib/NonlinearSolveFirstOrder/src/eisenstat_walker.jl`](https://github.com/SciML/NonlinearSolve.jl/blob/af09fe98e09c526e259b0dbae7bc321163f65b2d/lib/NonlinearSolveFirstOrder/src/eisenstat_walker.jl) (`EisenstatWalkerForcing2`), [`lib/NonlinearSolveBase/src/jacobian.jl`](https://github.com/SciML/NonlinearSolve.jl/blob/af09fe98e09c526e259b0dbae7bc321163f65b2d/lib/NonlinearSolveBase/src/jacobian.jl) (`construct_jacobian_cache`)
 - 반복 선형풀이기가 구체 행렬 `A`를 요구하지 않으면 `JacobianOperator`(JVP/VJP 기반)로 행렬 생성을 건너뛰고, 비선형 잔차 비율에 따라 선형 허용오차 η_k를 조절해 초기 반복의 과풀이(over-solving)를 막는다.
 
-### 3. 희소 야코비안 그래프 컬러링 (`sparse-jacobian-coloring`)
+### 3. 희소 야코비안 그래프 컬러링 (`jacobian-coloring`)
 - 근거: [`lib/NonlinearSolveBase/ext/NonlinearSolveBaseSparseMatrixColoringsExt.jl`](https://github.com/SciML/NonlinearSolve.jl/blob/af09fe98e09c526e259b0dbae7bc321163f65b2d/lib/NonlinearSolveBase/ext/NonlinearSolveBaseSparseMatrixColoringsExt.jl) (`select_fastest_coloring_algorithm`)
 - 사용자 `colorvec`이 있으면 `ConstantColoringAlgorithm`, 없으면 `GreedyColoringAlgorithm(LargestFirst())`를 선택해 `DifferentiationInterface.prepare_jacobian`과 결합하여 야코비안 평가 비용을 O(N)에서 색채 수 O(χ)로 줄인다.
 
@@ -31,7 +31,7 @@ Julia SciML 생태계의 핵심 비선형 방정식·최소제곱 풀이기 모�
 - 근거: [`lib/NonlinearSolveBase/src/polyalg.jl`](https://github.com/SciML/NonlinearSolve.jl/blob/af09fe98e09c526e259b0dbae7bc321163f65b2d/lib/NonlinearSolveBase/src/polyalg.jl) (`NonlinearSolvePolyAlgorithm`), [`src/poly_algs.jl`](https://github.com/SciML/NonlinearSolve.jl/blob/af09fe98e09c526e259b0dbae7bc321163f65b2d/src/poly_algs.jl) (`FastShortcutNonlinearPolyalg`), [`src/default.jl`](https://github.com/SciML/NonlinearSolve.jl/blob/af09fe98e09c526e259b0dbae7bc321163f65b2d/src/default.jl)
 - `u0_len <= 25`이면 `NewtonRaphson`부터, 그 이상이면 준뉴턴(`Broyden`/`Klement`)부터 시도해 실패 시 `TrustRegion`/`LevenbergMarquardt`로 승격한다. 서브캐시는 지연 생성하며 `retain_best = true`로 직전 성공 알고리즘을 기억하되 8회마다 재탐색한다.
 
-### 6. `FunctionWrappers` 자동 비특수화 (`function-wrapper-despecialize`)
+### 6. `FunctionWrappers` 자동 비특수화 (`type-erasure-despecialize`)
 - 근거: [`lib/NonlinearSolveBase/src/autospecialize.jl`](https://github.com/SciML/NonlinearSolve.jl/blob/af09fe98e09c526e259b0dbae7bc321163f65b2d/lib/NonlinearSolveBase/src/autospecialize.jl) (`AutoSpecializeCallable`, `ParameterDespecializationWrapper`)
 - 함수·파라미터 타입을 지워 재컴파일을 막고, Enzyme AD나 AD 기반 희소성 탐지 시에는 `get_raw_f`로 래퍼를 벗겨 호환성을 유지한다.
 

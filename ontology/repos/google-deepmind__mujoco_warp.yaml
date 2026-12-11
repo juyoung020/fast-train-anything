@@ -64,7 +64,7 @@ techniques:
       - sleep·결정 모드·DISCRETE 적분·희소 elliptic 에선 메가커널 미지원(_megakernel_supported)
     training_use: 수렴 반복 수가 world 마다 다른 배치 솔버의 꼬리 지연 제거
   - id: occupancy-sized-threads-per-world
-    new: true
+    new: false
     name: wp.get_suggested_block_size 로 occupancy 를 구해 world 당 제약 행 스레드 수를 6 wave 기준·워프 배수로 결정
     category: registers-occupancy
     bottlenecks: [low-occupancy, load-imbalance]
@@ -80,7 +80,7 @@ techniques:
     pitfalls: []
     training_use: world 수가 적을 땐 world 당 스레드를 늘려 GPU 를 채우고, 많을 땐 줄임
   - id: kernel-fusion
-    new: true
+    new: false
     name: linesearch 의 jv=J@search·이차 계수·qacc/Ma/Jaref 갱신을 한 커널로, alpha 3개 동시 평가, 필요한 분기 안에서만 늦게 로드
     category: kernel-fusion
     bottlenecks: [memory-roundtrip, launch-overhead, register-pressure]
@@ -149,7 +149,7 @@ techniques:
     pitfalls: []
     training_use: 자유도에 따라 밀집/희소 자동 선택
   - id: f32-noise-aware-tolerance
-    new: true
+    new: false
     name: fp32 잡음 바닥(_ALPHA_NOISE_EPS × |q1|)을 수렴 허용오차에 반영해 도달 불가능한 gtol 로 헛반복하지 않기
     category: convergence-control
     bottlenecks: [iteration-count, numerical-drift]

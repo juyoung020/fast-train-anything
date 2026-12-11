@@ -20,7 +20,7 @@ speed_claims:
       - "meshStep 은 워커 스레드를 쓴다(한 번에 변환 하나, 유휴 기계)"
 techniques:
   - id: head-start-before-workers
-    new: true
+    new: false
     name: 호출 스레드가 싼 작업부터 먼저 처리하고 headMs(150 ms) 안에 못 끝날 때만 워커를 기동. 이후 워커는 비싼 쪽 끝, 호출 스레드는 싼 쪽 끝에서 와서 만난다
     category: scheduling-batching
     bottlenecks: [launch-overhead, load-imbalance, tail-latency]
@@ -36,7 +36,7 @@ techniques:
       - "비용 추정(faceCost)이 틀리면 양끝이 만나는 지점의 균형이 깨진다"
     training_use: 롤아웃·평가 워커 풀도 작은 작업은 주 스레드에서 끝내고, 큰 작업에만 워커를 깨워 기동 비용을 숨긴다. 비싼 것부터 나눠 주면 꼬리 지연이 줄어든다.
   - id: shared-prep-once-broadcast
-    new: true
+    new: false
     name: 모든 면이 공유하는 전처리(모서리 샘플링·크기장·시딩, 전체 일의 절반)는 호출 스레드에서 한 번만 하고 결과를 워커에 전송. 큰 파일은 워커를 미리 띄워 파싱과 겹침
     category: preprocessing-reduction
     bottlenecks: [preprocessing-cost, serialization]
@@ -47,8 +47,8 @@ techniques:
     pitfalls:
       - "각 워커가 STEP 텍스트를 직접 파싱한다. 파싱된 모델은 복사하지 않지만 메모리는 워커 수만큼 든다"
     training_use: 환경 공통 자산(지형·맵 전처리)은 한 번 계산해서 방송하고, 워커별로 다시 계산하지 않는다.
-  - id: memory-budget-thread-count
-    new: true
+  - id: memory-aware-worker-count
+    new: false
     name: "워커 수 = min(코어/2, 6, 메모리 예산 / (120 MB + 40 B×파일 문자 수)). 두 개도 안 들어가면 직렬"
     category: thread-sync-reduction
     bottlenecks: [thread-oversubscription, memory-capacity]
@@ -60,7 +60,7 @@ techniques:
       - "6개를 넘기면 이득이 적다(혼자 해야 하는 일이 지배, 주석)"
     training_use: 병렬도는 코어 수만이 아니라 워커당 메모리와 직렬 부분까지 보고 정한다.
   - id: deterministic-ordered-merge
-    new: true
+    new: false
     name: 병렬 결과를 모델 순서로 조립하고 추적 로그도 캡처했다가 순서대로 재생해 직렬 결과와 비트 동일
     category: verification
     bottlenecks: [correctness-risk]

@@ -8,7 +8,7 @@ summary: Baidu ERNIE 4.5 (PaddlePaddle) 학습·추론 인프라 — 공식 READ
 speed_claims: []
 techniques:
   - id: intranode-ep-fp8-finegrained-recompute
-    new: true
+    new: false
     name: 노드 내 전문가 병렬 + 메모리 효율 PP 스케줄 + FP8 혼합정밀 + 세밀한 재계산 조합
     category: low-precision-training
     bottlenecks: [communication, activation-memory]

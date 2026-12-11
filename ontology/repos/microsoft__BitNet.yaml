@@ -40,7 +40,7 @@ speed_claims:
       - "배치 1 GEMV 에선 가중치 병렬(0.058ms)이 활성 병렬(0.076)보다 빠름"
 techniques:
   - id: ternary-2bit-int8-dot-simd
-    new: true
+    new: false
     name: 삼진 가중치를 2비트 4개/바이트로 패킹 → 시프트·마스크(0x03)로 풀고 INT8 활성과 _mm256_maddubs_epi16(NEON vdotq_s32)로 곱해 INT16 누적 32회 후 madd 로 INT32 확장
     category: simd-intrinsics
     bottlenecks: [memory-bandwidth, instruction-throughput]
@@ -115,7 +115,7 @@ techniques:
       - "모양별 템플릿 인스턴스 하드코딩(bitlinear_int8xint2 의 if 사슬) — 새 모델은 추가 필요"
     training_use: GPU 저비트 정책 추론에서 정수 경로(dp4a)만으로 GEMV
   - id: weight-vs-activation-parallel-unpack
-    new: true
+    new: false
     name: 2비트 가중치 풀기 비용을 여러 활성 행에 나눠 쓰는 '활성 병렬' vs 여러 가중치 행을 한 호출에 처리하는 '가중치 병렬'을 배치 크기로 선택
     category: cache-blocking
     bottlenecks: [instruction-throughput, cache-miss]

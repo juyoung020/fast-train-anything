@@ -8,7 +8,7 @@ summary: ArduPilot·PX4·Betaflight·iNav 통합 Electron 지상국(TypeScript).
 speed_claims: []
 techniques:
   - id: worker-columnar-transfer
-    new: true
+    new: false
     name: 로그 파싱을 워커 스레드로, 결과를 필드별 Float64Array 열로 만들어 transfer(무복사) 반환
     category: postprocessing-reduction
     bottlenecks: [postprocessing-cost, serialization]

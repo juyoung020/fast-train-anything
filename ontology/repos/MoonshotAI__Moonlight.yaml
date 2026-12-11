@@ -18,7 +18,7 @@ speed_claims:
     caveats: ["저장소에는 분산 구현 코드가 없고 Megatron-LM PR 1428로 링크", "toy_train.py 는 단일 GPU 예제"]
 techniques:
   - id: update-rms-shape-scaling
-    new: true
+    new: false
     name: 행렬 업데이트 RMS를 AdamW 수준(0.2~0.4)으로 맞추는 형상별 lr 보정
     category: optimizer-design
     bottlenecks: [developer-time, sample-efficiency]
@@ -35,7 +35,7 @@ techniques:
       - "README 경고: 작은 배치·사전학습 모델 파인튜닝에선 잘 안 될 수 있음(미검증)"
     training_use: 기존 AdamW 레시피를 가진 학습에서 Muon 으로 갈아탈 때 lr 재탐색 없이 같은 lr·wd 를 쓰게 한다.
   - id: decoupled-weight-decay-matrix-optimizer
-    new: true
+    new: false
     name: 직교화 옵티마이저에도 decoupled weight decay(대규모 학습 안정성)
     category: optimizer-design
     bottlenecks: [numerical-drift]
@@ -50,7 +50,7 @@ techniques:
       - "wd 는 보정 전 lr 로 곱하고 업데이트는 보정 후 lr — 둘을 섞으면 감쇠가 행렬 크기에 따라 달라짐"
     training_use: 긴 학습에서 가중치·활성값 RMS 가 커져 bf16 범위를 벗어나는 것을 막는다(README 의 '대규모 확장 핵심 2가지' 중 하나).
   - id: hybrid-optimizer-param-groups
-    new: true
+    new: false
     name: 파라미터 종류별 옵티마이저 분리(2D 은닉=Muon, embed·lm_head·1D=AdamW)
     category: optimizer-design
     bottlenecks: [sample-efficiency]
@@ -62,7 +62,7 @@ techniques:
     pitfalls: []
     training_use: 이름 규칙(embed_tokens, lm_head)과 ndim 으로 자동 분류.
   - id: newton-schulz-orthogonalized-update
-    new: true
+    new: false
     name: Newton-Schulz 5차 직교화를 torch.compile 로 융합
     category: optimizer-design
     bottlenecks: [launch-overhead, compute-bound]

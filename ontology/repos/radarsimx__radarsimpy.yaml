@@ -119,7 +119,7 @@ techniques:
       - 의도적 결과 변경(버그 수정)은 실패 assert 더미 대신 변화량 표로 검토하도록 설계
     training_use: 시뮬 수정 전후 고정 장면 출력 저장 → 어디가 얼마나 바뀌었는지 수치로 리뷰
   - id: peak-relative-tolerance
-    new: true
+    new: false
     name: 원소별 비교 대신 기대 신호 피크 대비 상대 오차 허용
     category: verification
     bottlenecks: [correctness-risk]
@@ -143,8 +143,8 @@ techniques:
     pitfalls:
       - "OpenMP 런타임은 병렬 구역 사이 spin-wait 하므로 CPU 시간은 유효 작업이 아님 — 벽시계로 판단(bench_sbr.py docstring)"
     training_use: 학습 처리량 측정도 커밋·장비·스레드 설정을 결과 JSON 에 함께 기록해 커밋 간 비교
-  - id: omp-scaling-sweep
-    new: true
+  - id: thread-count-scaling-sweep
+    new: false
     name: OMP_NUM_THREADS 별 하위 프로세스로 실제 병렬 이득 분리
     category: diagnose
     bottlenecks: [measurement-error, load-imbalance]
@@ -155,7 +155,7 @@ techniques:
     pitfalls: []
     training_use: CPU 환경 병렬의 실제 스케일링을 스레드 수 스윕으로 확인(spin 시간 착시 제거)
   - id: dry-run-workload-dump
-    new: true
+    new: false
     name: dry_run 으로 작업량(점유 셀·광선 수)만 덤프해 알고리즘 A/B
     category: diagnose
     bottlenecks: [developer-time]
@@ -167,7 +167,7 @@ techniques:
       - "B 안 수치를 믿기 전에 파이썬 재현 공식을 A 안 실제 총합과 먼저 대조(파일 docstring)"
     training_use: C++ 수정 없이 작업량 카운트만으로 대안 알고리즘 비용을 사전 비교
   - id: coarse-probe-then-dense
-    new: true
+    new: false
     name: 거친 각도 격자 탐침 후 점유 셀만 조밀 광선
     category: algo-selection
     bottlenecks: [algorithmic-complexity]
@@ -179,7 +179,7 @@ techniques:
       - "탐침 사이로 표적이 빠지지 않게 객체 공간에서 먼저 팽창(A안), 격자 팽창(B안)은 놓친 표적을 못 찾음"
     training_use: 센서·광선 시뮬에서 빈 공간에 광선 낭비 않도록 2단계(거친 점유→조밀) 샘플링
   - id: memory-budgeted-tiling
-    new: true
+    new: false
     name: 장치 메모리 예산에 맞춘 광선 타일 크기
     category: memory-layout
     bottlenecks: [memory-capacity, pcie-transfer]
@@ -202,7 +202,7 @@ techniques:
     pitfalls: []
     training_use: 고정 용량 버퍼 overflow 를 결과 누락 대신 명시 오류로
   - id: device-auto-fallback
-    new: true
+    new: false
     name: CUDA 모듈 하나로 GPU 있으면 GPU, 없거나 구형이면 OpenMP CPU
     category: multi-device
     bottlenecks: [developer-time]
@@ -217,7 +217,7 @@ techniques:
       - 정적 cudart 링크로 CUDA 툴킷 없는 기계에서도 import
     training_use: 같은 환경 코드가 GPU/CPU 양쪽에서 돌게 하되 CPU 경로도 병렬·표준 수학 함수로
   - id: atomic-order-nondeterminism-budget
-    new: true
+    new: false
     name: GPU atomicAdd 순서 차이는 ~1e-15 로 허용, 비트 일치는 별도 빌드 옵션
     category: verification
     bottlenecks: [correctness-risk]

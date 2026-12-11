@@ -14,7 +14,7 @@
 | `objective-memo-cache` | `pyOpt_optimizer.py::_masterFunc2` | 같은 x(EPS 허용)면 함수값 재사용, x 바뀌면 기울기 캐시 비움 |
 | `history-hotstart-replay` | `_setHistory`, `_masterFunc` | 이전 이력을 callCounter 순서로 재생, x 불일치 시 실평가 |
 | `parallel-fd-gradient` | `pyOpt_gradient.py` | `mydvs = range(rank, ndvs, size)`, `Reduce(SUM)`, 복소스텝 |
-| `design-variable-scaling` | `addVar(scale)` | 조건수 개선 |
+| `decision-variable-scaling` | `addVar(scale)` | 조건수 개선 |
 | `solver-warm-start` | `pySNOPT.py` | Start=Hot + restartDict |
 
 ```python

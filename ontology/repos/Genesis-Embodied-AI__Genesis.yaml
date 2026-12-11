@@ -8,7 +8,7 @@ summary: 강체(MuJoCo 호환)·MPM·SPH·FEM·PBD 솔버를 Taichi 계열 DSL(q
 speed_claims: []
 techniques:
   - id: register-tiled-cholesky
-    new: true
+    new: false
     name: 레인 16/32개 레지스터 타일로 블록 left-looking Cholesky, 공유메모리에 하삼각만 압축 저장
     category: linear-algebra
     bottlenecks: [latency-bound, memory-capacity, register-pressure]
@@ -29,8 +29,8 @@ techniques:
       - 마지막 크기 등급을 넘는 섬(island)은 전역 메모리 경로로 떨어짐 — 그 경로는 필요할 때만 컴파일
       - pivot 이 EPS*max(H_ii,EPS) 아래면 부분 분해를 버리고 대각 이동을 키워 최대 12회 재시도(바닥값 대체 금지)
     training_use: 관절 수십 개 로봇의 Newton 풀이에서 env당 한 워프가 질량·헤시안 분해를 공유메모리에서 끝냄
-  - id: smem-pad-bank-conflict
-    new: true
+  - id: smem-row-padding
+    new: false
     name: 공유메모리 2차원 타일에 열 1개 패딩해 뱅크 충돌 제거
     category: memory-layout
     bottlenecks: [memory-bandwidth, latency-bound]
@@ -42,7 +42,7 @@ techniques:
     pitfalls: []
     training_use: 열 방향 읽기가 있는 작은 행렬 타일은 (n, n+1) 로 잡는다
   - id: lane-distributed-triangular-solve
-    new: true
+    new: false
     name: 레인 tid가 tid+i*TILE 행을 레지스터에 들고, 행 j 소유 레인이 풀고 브로드캐스트하는 열 지향 전진·후진 대입
     category: registers-occupancy
     bottlenecks: [latency-bound, memory-roundtrip]
@@ -91,7 +91,7 @@ techniques:
       - 스레드=env 커널과 블록=env 협력 커널은 서로 반대 레이아웃을 원함 — 라벨(COOPERATIVE)로 배열별 선택
     training_use: 스레드 하나가 env 하나면 env 축을 가장 안쪽에, 블록 하나가 env 하나면 env 축을 바깥에
   - id: shared-model-params-unbatched
-    new: true
+    new: false
     name: env마다 같은 모델 상수(링크·DOF 정보)는 env 축 없이 한 벌만 저장, 도메인 랜덤화 때만 배치
     category: memory-layout
     bottlenecks: [memory-bandwidth, cache-miss]
@@ -104,7 +104,7 @@ techniques:
     pitfalls: []
     training_use: 랜덤화 안 하는 물리 파라미터는 모든 env가 같은 캐시 줄을 읽게
   - id: tree-level-parallel-sweep
-    new: true
+    new: false
     name: 운동학 트리를 레벨별로 훑어 env당 레인 8개가 한 레벨의 링크를 병렬 처리
     category: kernel-structure
     bottlenecks: [latency-bound, load-imbalance]
@@ -147,7 +147,7 @@ techniques:
     pitfalls: []
     training_use: 학습 처리량 측정 시 콜드스타트(첫 5초 느린 스텝)를 워밍업에 흡수
   - id: commit-pinned-bench-options
-    new: true
+    new: false
     name: 커밋 타임스탬프별로 옵션을 바꿔 과거 릴리스와 같은 장면을 재현하는 벤치
     category: measurement
     bottlenecks: [measurement-error]

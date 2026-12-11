@@ -8,7 +8,7 @@ summary: NASA 의 다공성 재료 미세구조 분석 도구(C++ 코어 + pumap
 speed_claims: []
 techniques:
   - id: matrix-free-operator-reused-scratch
-    new: true
+    new: false
     name: 희소행렬 대신 Cython matvec 을 LinearOperator 로 감싸 메모리 절약, 면 스크래치는 재사용하되 출력은 매번 새로 할당
     category: memory-layout
     bottlenecks: [memory-capacity, memory-bandwidth]
@@ -26,7 +26,7 @@ techniques:
     pitfalls: ["출력 버퍼까지 재사용하면 BiCGSTAB 가 이전 곱을 다시 읽어 결과가 틀림"]
     training_use: 큰 격자 선형계(압력·확산)는 행렬을 만들지 말고 stencil matvec 으로 풀되, 반복법이 이전 곱 결과를 보관하는지 확인하고 버퍼 재사용 범위를 정한다.
   - id: openmp-matrix-free-stencil
-    new: true
+    new: false
     name: C++ 유한체적 A·x(내부+경계 잔차)를 #pragma omp parallel for 로 행렬 없이 계산
     category: cpu-parallel
     bottlenecks: [memory-capacity]
@@ -38,7 +38,7 @@ techniques:
     pitfalls: []
     training_use: CPU 격자 시뮬의 기본 병렬 구조.
   - id: jacobi-preconditioner
-    new: true
+    new: false
     name: 대각 역수(0 은 1 로) Jacobi 전처리 — 조립 경로는 diags, 행렬 없는 경로는 원소곱
     category: linear-algebra
     bottlenecks: [iteration-count, ill-conditioning]
@@ -50,7 +50,7 @@ techniques:
     pitfalls: ["전도도 0 셀 대각 0 → 1 로 바꿔 나눗셈 방지"]
     training_use: 계수 대비가 큰 확산 문제의 가장 싼 전처리.
   - id: physics-informed-initial-guess
-    new: true
+    new: false
     name: 반복 해법 초기값을 하중 방향 선형 온도 분포 i/(len_x-1) 로(주기 섭동 문제는 0)
     category: warm-start-continuation
     bottlenecks: [iteration-count]
@@ -63,7 +63,7 @@ techniques:
     pitfalls: []
     training_use: 반복 풀이는 경계조건을 만족하는 해석적 근사에서 시작해 반복 수를 줄인다.
   - id: harmonic-mean-nan-guard
-    new: true
+    new: false
     name: 이웃 둘 다 k=0 일 때 조화평균 0/0 NaN 을 조립 직후 nan_to_num 으로 0 처리
     category: verification
     bottlenecks: [correctness-risk]
@@ -75,7 +75,7 @@ techniques:
     pitfalls: []
     training_use: 계수 평균에서 0/0 이 생기는 시뮬 조립은 NaN 가드를 한 곳에 둔다.
   - id: throttled-solver-callback-strict-fail
-    new: true
+    new: false
     name: 반복 콜백은 반복 수만 세고 표시는 제한, 끝나면 비유한·미수렴·breakdown 을 예외로 올림
     category: postprocessing-reduction
     bottlenecks: [postprocessing-cost, correctness-risk]

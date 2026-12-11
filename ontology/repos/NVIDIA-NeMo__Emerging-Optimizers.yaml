@@ -8,7 +8,7 @@ summary: NVIDIA NeMo의 차세대 옵티마이저 연구 라이브러리(Muon �
 speed_claims: []
 techniques:
   - id: symmetric-gram-half-compute
-    new: true
+    new: false
     name: SYRK(A·Aᵀ) 커널 — 대각선 위 타일은 즉시 return, 아래 타일 결과를 전치해 위에도 저장
     category: tensor-cores
     bottlenecks: [compute-bound]
@@ -29,8 +29,8 @@ techniques:
       - "beta≠0 이면 C 도 대칭이어야 한다(가정)"
       - "absl 테스트 모드에선 autotune 설정을 1개로 줄여 테스트 시간 단축"
     training_use: Newton-Schulz·Shampoo 크로네커 인자(GGᵀ) 누적의 GEMM 절반 절약.
-  - id: tma-descriptor-warp-specialized-loop
-    new: true
+  - id: warp-specialized-producer-consumer
+    new: false
     name: Triton TensorDescriptor(TMA) 로드/스토어 + warp_specialize K 루프 + 설정 사전 가지치기
     category: async-pipelining
     bottlenecks: [memory-bandwidth, tensor-core-underuse]
@@ -49,7 +49,7 @@ techniques:
       - "tl.assume(pid_m >= 0) 같은 컴파일러 힌트로 인덱스 계산 단순화"
     training_use: Hopper 이상에서 Triton 커널이 TMA 비동기 복사와 생산자/소비자 워프 분리를 쓰도록 해 메모리 대기를 숨긴다.
   - id: polar-express-per-iteration-coefficients
-    new: true
+    new: false
     name: Newton-Schulz 계수 세트 레지스트리(quintic, polar_express, cans, aol, deepseekv4)와 반복 모드(cycle·repeat_last)
     category: convergence-control
     bottlenecks: [iteration-count]
@@ -65,7 +65,7 @@ techniques:
       - "cubic5 는 고정 5단 — steps 가 다르면 오류"
     training_use: 직교화 품질/반복 수 균형을 계수 선택만으로 실험.
   - id: tensor-parallel-newton-schulz
-    new: true
+    new: false
     name: 텐서 병렬로 쪼갠 행렬의 직교화 — 분산 Frobenius 노름 all_reduce, duplicated/distributed 모드
     category: parallelism-model
     bottlenecks: [communication, compute-bound]
@@ -84,7 +84,7 @@ techniques:
       - "작은 노름 입력은 fp32 제곱합이 언더플로 → normalize_in_double"
     training_use: TP 로 쪼갠 QKV·MLP 가중치에 Muon 적용(Megatron Core 통합).
   - id: matmul-precision-scoped
-    new: true
+    new: false
     name: 연산별 fp32 matmul 정밀도 범위 지정 — 고유값 민감 연산은 highest, 누적은 high(TF32), NS 는 bf16
     category: precision
     bottlenecks: [numerical-drift, tensor-core-underuse]
@@ -104,7 +104,7 @@ techniques:
       - "precision='medium' 이면 PyTorch 에 fp32 I/O·bf16 연산 커널이 없어 명시적으로 bf16 변환 후 되돌림"
     training_use: 2차 옵티마이저·공분산 계산은 정밀도 민감 부분만 fp32 highest, 나머지는 텐서코어 정밀도로.
   - id: warm-started-eigenbasis-power-iteration
-    new: true
+    new: false
     name: 매 스텝 eigh 대신 이전 고유기저에서 거듭제곱 1회+QR 로 갱신(SOAP)
     category: linear-algebra
     bottlenecks: [algorithmic-complexity, compute-bound]
@@ -124,7 +124,7 @@ techniques:
       - "conjugate(diag=True) 는 (QᵀA * Qᵀ).sum(-1) 로 전체 QᵀAQ 행렬곱 하나를 생략"
     training_use: Shampoo/SOAP 전처리 비용을 O(n³) eigh 에서 matmul+QR 로 낮춰 매 스텝 갱신 가능하게.
   - id: eigh-fp64-fallback
-    new: true
+    new: false
     name: eigh 실패 시에만 fp64 로 재시도
     category: precision
     bottlenecks: [numerical-drift, fp64-throughput]
@@ -137,7 +137,7 @@ techniques:
       - "bf16 학습 체크포인트 재개 시 fp32 옵티마이저 상태가 파라미터 dtype(bf16)으로 캐스팅되는 문제 — preserve_state_dtype_on_load (README)"
     training_use: 평소엔 fp32 로 빠르게, 수치 실패 때만 비싼 fp64.
   - id: round-robin-param-compute-allgather
-    new: true
+    new: false
     name: 층 단위(layer-wise) 분산 옵티마이저 — 층을 DP 랭크에 나눠 전체 행렬로 업데이트 후 all_gatherv
     category: parallelism-data
     bottlenecks: [communication, optimizer-state-memory]

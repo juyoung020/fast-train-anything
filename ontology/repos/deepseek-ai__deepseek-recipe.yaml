@@ -1,0 +1,42 @@
+repo: deepseek-ai/deepseek-recipe
+url: https://github.com/deepseek-ai/deepseek-recipe
+commit: 935817c66f5d6e64838f419692545f06787e485f
+analyzed: 2026-12-12
+domains: [llm-inference, data-loading]
+relevance: partial
+summary: API 요청↔대화↔프롬프트↔토큰 변환과 스트리밍 출력 파싱을 Rust(+Python 바인딩)로. 특수 토큰 위치를 알고 있으므로 평문 구간을 병렬 일괄 토큰화.
+speed_claims: []
+techniques:
+  - id: segment-parallel-tokenization
+    new: false
+    name: 특수 토큰 바이트 구간을 기록해 두고 그 사이 평문 구간을 added vocab 없는 토크나이저로 encode_batch_fast 병렬 인코딩, 특수 토큰은 ID 직접 삽입
+    category: preprocessing-reduction
+    bottlenecks: [preprocessing-cost]
+    evidence:
+      - path: deepseek-recipe-encoding/src/tokenizer.rs
+        symbol: "PromptTokenizer::encode_ids"
+    excerpt: |
+      let encodings = self.plain_tokenizer.encode_batch_fast(regions, false)
+      for range in special_ranges { ids.extend_from_slice(encoding.get_ids()); ids.push(self.special_token_id(...)?); }
+    effect: null
+    pitfalls: []
+    training_use: "긴 문맥 데이터 토큰화를 구간 병렬로 — 특수 토큰 주입도 막힘."
+  - id: incremental-kmp-stream-parse
+    new: false
+    name: 스트리밍 출력에서 구분자를 증분 KMP 로 청크 경계 넘어 매칭, 불완전 UTF-8 은 버퍼 — 앞 텍스트 재스캔 없음
+    category: postprocessing-reduction
+    bottlenecks: [postprocessing-cost]
+    evidence:
+      - path: https://github.com/deepseek-ai/DeepInfer/blob/f894829c56c72ac9cfc5ecae95fbe3583c9b0e60/doc/inference_deployment_qa.md
+        symbol: "How is streaming output parsed?"
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: "롤아웃 출력 파싱(보상 계산 전)을 증분으로."
+verification:
+  - kind: unit
+    path: deepseek-recipe-python/tests/test_bindings.py
+    desc: 바인딩 테스트
+benchmark_method: []
+anti_patterns: []
+notes: []

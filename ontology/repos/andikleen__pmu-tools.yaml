@@ -8,7 +8,7 @@ summary: 인텔 CPU용 perf 기반 도구 모음(Andi Kleen). toplev는 Top-down
 speed_claims: []
 techniques:
   - id: topdown-microarch-analysis
-    new: true
+    new: false
     name: 파이프라인 슬롯을 Frontend·Bad Speculation·Backend(Memory/Core)·Retiring으로 계층 분해해 병목 가지를 따라 내려감
     category: diagnose
     bottlenecks: [cache-miss, memory-bandwidth, instruction-throughput, branch-divergence]
@@ -30,7 +30,7 @@ techniques:
       - 각 노드에 임계값(예 Backend > 0.2)이 있어 넘는 가지만 '병목'으로 강조
     training_use: CPU 환경 시뮬이 느릴 때 Memory_Bound→DRAM_Bound면 데이터 배치(SoA·압축), Core_Bound→Ports면 의존성 사슬·벡터화, Bad_Speculation이면 분기 제거
   - id: counter-multiplex-vs-rerun
-    new: true
+    new: false
     name: 카운터가 모자라면 그룹을 쪼개 다중화(오차 감수)하거나, 재현 가능한 작업이면 다중화 없이 여러 번 재실행
     category: measurement
     bottlenecks: [measurement-error]

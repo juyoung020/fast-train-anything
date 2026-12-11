@@ -12,7 +12,7 @@
 3. **약한 그리디** (weak-greedy-error-estimator, 신규) — `greedy.py` `weak_greedy`/`rb_greedy`, atol·rtol·max_extensions 종료.
 4. **잔차 오차추정** (residual-riesz-error-estimate, 신규) — `reductors/residual.py` `ResidualReductor`.
 5. **HAPOD** (hierarchical-approximate-pod, 신규) — `algorithms/hapod.py` 트리 노드 비동기 POD.
-6. **무작위 범위 탐색** (randomized-svd-basis) — `rand_la.py` `RandomizedRangeFinder(power_iterations)`.
+6. **무작위 범위 탐색** (randomized-svd-subspace-iteration) — `rand_la.py` `RandomizedRangeFinder(power_iterations)`.
 7. **캐시** (persistent-disk-result-cache) — `core/cache.py` 메모리/디스크/영구 영역, `PYMOR_CACHE_DISABLE`.
 8. **워커 풀** (worker-pool-scatter, 신규) — `pool.push`/`scatter_list`, MPI·ipyparallel.
 

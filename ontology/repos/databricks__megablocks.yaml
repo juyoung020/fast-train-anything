@@ -18,7 +18,7 @@ speed_claims:
     caveats: ["dense Megatron 대비 최대 2.4x"]
 techniques:
   - id: block-sparse-dropless-moe
-    new: true
+    new: false
     name: 전문가별 토큰 수를 128 의 배수로 올림(round_up)해 블록 대각 희소 위상(topology)을 만들고 블록 희소 GEMM 한 번으로 모든 전문가 처리
     category: sparsity
     bottlenecks: [load-imbalance, tensor-core-underuse]

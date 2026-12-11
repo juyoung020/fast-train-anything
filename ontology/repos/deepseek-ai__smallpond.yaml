@@ -18,7 +18,7 @@ speed_claims:
     caveats: []
 techniques:
   - id: prefix-bit-bucket-shuffle
-    new: true
+    new: false
     name: 정렬을 키 접두 비트로 버킷 셔플 → 파티션 안 정렬 2단계로 나눔(전역 비교 없음)
     category: preprocessing-reduction
     bottlenecks: [preprocessing-cost, network-bandwidth]

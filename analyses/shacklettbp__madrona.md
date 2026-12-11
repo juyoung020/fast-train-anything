@@ -15,7 +15,7 @@ Stanford(Shacklett 등, SIGGRAPH 2023)의 연구용 게임 엔진. 환경 개발
 - 노드마다 호출 개수가 고정(fixedCount) 또는 동적(numDynamicInvocations, 앞 노드가 계산) — 살아있는 개체 수만큼만 실행.
 - 함정: 모든 시스템이 한 커널 → 최대 레지스터 사용 시스템이 occupancy 결정.
 
-### 2. 워프 대표 원자 연산 (warp-aggregated-work-claim)
+### 2. 워프 대표 원자 연산 (warp-aggregated-atomics)
 ```cpp
 if (lane_idx == 0)
     base_offset = cur_node->curOffset.fetch_add_relaxed(32 / num_threads_per_invocation);

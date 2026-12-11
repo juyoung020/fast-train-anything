@@ -10,7 +10,7 @@ Meta 연구용 최소 LLM 학습 코드. FSDP2+compile+Float8+연산 단위 선�
 
 ## 기법
 
-### selective-activation-checkpoint — 연산 단위 SAC 정책 — mm·_scaled_mm·플래시 어텐션·reduce_scatter 출력만 저장(MUST_SAVE), 나머지는 재계산
+### selective-activation-recompute — 연산 단위 SAC 정책 — mm·_scaled_mm·플래시 어텐션·reduce_scatter 출력만 저장(MUST_SAVE), 나머지는 재계산
 
 - 분류 `memory-saving`, 병목 activation-memory
 - 근거: [lingua/distributed.py · default_no_recompute_ops / get_default_policy](https://github.com/facebookresearch/lingua/blob/437d680e521873bb5971067148a69587790da853/lingua/distributed.py)

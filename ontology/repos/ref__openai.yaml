@@ -8,7 +8,7 @@ summary: "OpenAI 'Techniques for training large neural networks' — 병렬화·
 speed_claims: []
 techniques:
   - id: activation-compression
-    new: true
+    new: false
     name: 저장 활성 압축(Gist), 동기화 전 기울기 압축(DALL·E)
     category: memory-saving
     bottlenecks: [activation-memory, communication]

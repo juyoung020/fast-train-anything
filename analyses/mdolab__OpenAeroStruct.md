@@ -18,10 +18,10 @@ def solve_linear(self, d_outputs, d_residuals, mode):
 ```
 - 구조는 `fem.py`에서 `splu(K)`(희소 CSC). 잔차 R = AΓ − rhs의 해석 편미분.
 
-### 2. 희소 편미분 사전 선언 (`declared-sparse-partials`)
+### 2. 희소 편미분 사전 선언 (`analytic-sparse-partials`)
 - `eval_mtx.py`: rows/cols 계산 후 중복 인덱스 제거, 대칭 날개 y 뒤집기. `fem.py`: ny×12×12 블록 강성, `vec_size` 다중 우변 배치.
 
-### 3. 스칼라만 복소스텝 (`scalar-input-complex-step`)
+### 3. 스칼라만 복소스텝 (`complex-step-derivative`)
 - `declare_partials(..., "alpha", method="cs")` — 주석: "alpha is just a scalar".
 
 ### 4. einsum Biot-Savart (`einsum-vectorized-biot-savart`)

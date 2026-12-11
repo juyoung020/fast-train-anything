@@ -8,7 +8,7 @@ summary: NASA 예지(잔여수명) 파이썬 프레임워크. 물리 모델(배�
 speed_claims: []
 techniques:
   - id: lazy-postprocessing-results
-    new: true
+    new: false
     name: 출력·이벤트 상태를 시뮬 중 계산하지 않고 상태만 저장, 접근할 때 계산·캐시(LazySimResult)
     category: postprocessing-reduction
     bottlenecks: [postprocessing-cost, python-overhead]
@@ -26,8 +26,8 @@ techniques:
     pitfalls:
       - "나중에 접근 시 계산되므로 상태가 바뀌면 clear 로 캐시를 지워야 한다."
     training_use: "롤아웃 중 로그·지표용 관측 변환은 버퍼에 원시 상태만 쌓고 로그 시점에 계산(또는 아예 계산 안 함)."
-  - id: save-frequency-decimation
-    new: true
+  - id: decimated-output-io
+    new: false
     name: 저장 주기(save_freq)·저장 시점(save_pts)만 기록, 적분 dt 와 분리
     category: postprocessing-reduction
     bottlenecks: [postprocessing-cost, memory-capacity]
@@ -39,7 +39,7 @@ techniques:
       - "save_pt 과 save_freq 가 겹칠 때 이중 저장 방지 처리(코드 주석)."
     training_use: "궤적 기록은 시뮬 dt 가 아닌 학습에 필요한 주기로만 — 메모리·직렬화 비용 감소."
   - id: no-copy-result-containers
-    new: true
+    new: false
     name: 결과 컨테이너에 _copy=False 로 복사 없이 extend
     category: memory-layout
     bottlenecks: [memory-roundtrip]
@@ -50,7 +50,7 @@ techniques:
     pitfalls: []
     training_use: "롤아웃 버퍼 누적 시 방어적 복사 제거."
   - id: dict-api-over-array
-    new: true
+    new: false
     name: dict 처럼 키로 접근하지만 numpy 배열이 원본인 상태 컨테이너 — 잡음·갱신은 .matrix 로 벡터 연산
     category: memory-layout
     bottlenecks: [python-overhead]
@@ -78,7 +78,7 @@ techniques:
       - "MonteCarlo 예측기 기본 경로는 샘플별 파이썬 루프(비벡터화) — 대량 샘플에서 병목(추정)."
     training_use: "MC 롤아웃은 샘플 축 벡터화 모델로."
   - id: dmd-linear-surrogate
-    new: true
+    new: false
     name: 시뮬 데이터에서 DMD 행렬(x' ≈ A[x;u]) 을 의사역행렬로 적합해 선형 대리모델로 대체
     category: model-reduction
     bottlenecks: [wallclock-eval-cost]

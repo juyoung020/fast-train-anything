@@ -2,7 +2,7 @@
 
 - 분류: `gradient-based`
 - 병목: `ill-conditioning`, `iteration-count`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 사용 저장소: 1개
 
 ## 사례
 

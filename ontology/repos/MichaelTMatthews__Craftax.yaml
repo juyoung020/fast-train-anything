@@ -8,7 +8,7 @@ summary: Crafter/NetHack 풍 오픈엔디드 RL 환경을 순수 JAX 로 구현(
 speed_claims: []
 techniques:
   - id: pad-dynamic-slice-view
-    new: true
+    new: false
     name: 지도 테두리를 최대 시야만큼 패딩해 경계 분기 없이 dynamic_slice 로 고정 크기 시야 추출
     category: divergence
     bottlenecks: [branch-divergence, recompilation]
@@ -24,7 +24,7 @@ techniques:
       - "추정: 매 스텝 전체 지도를 pad 하므로 지도가 크면 메모리 트래픽이 큼 — 패딩된 지도를 상태로 들고 다니면 줄일 수 있음"
     training_use: 격자 환경 관측은 경계 검사 대신 패딩 + 동적 슬라이스로 정적 형상·무분기
   - id: scan-over-classes-mask-composite
-    new: true
+    new: false
     name: 픽셀 렌더를 블록 종류마다 (index == k) 마스크 × 텍스처를 lax.scan 으로 누적 합성
     category: preprocessing-reduction
     bottlenecks: [branch-divergence, preprocessing-cost]
@@ -54,7 +54,7 @@ techniques:
       - README - 첫 렌더 컴파일 약 30초, 첫 행동 약 20초
     training_use: 지도 크기·개체 상한은 정적, 보상 계수 등은 추적 인자로 두어 vmap·재컴파일 회피
   - id: cached-first-state-autoreset
-    new: true
+    new: false
     name: 자동 리셋 없는 변형(NoAutoReset)을 따로 제공해 트레이너가 리셋 풀·배치 리셋 전략을 선택
     category: training-loop
     bottlenecks: [wallclock-eval-cost]

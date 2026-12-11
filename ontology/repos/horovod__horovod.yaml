@@ -7,8 +7,8 @@ relevance: partial
 summary: TF·PyTorch·MXNet 데이터 병렬 학습 프레임워크(2026-09 보관 처리, 원리는 DDP 등에 계승). 백그라운드 스레드가 주기(cycle_time)마다 준비된 텐서를 협상하고, 같은 종류 텐서를 퓨전 임계값까지 합쳐 한 번에 all-reduce, 반복되는 협상은 비트벡터 응답 캐시로 생략, 퓨전 임계값·주기는 베이지안 최적화로 자동 튜닝한다.
 speed_claims: []
 techniques:
-  - id: gradient-bucket-fusion
-    new: true
+  - id: bucketed-grad-reduce-overlap
+    new: false
     name: 작은 그래디언트 텐서를 임계 바이트까지 퓨전 버퍼에 이어 붙여 집합 통신 한 번으로
     category: communication-overlap
     bottlenecks: [latency-bound, launch-overhead, communication]
@@ -31,7 +31,7 @@ techniques:
       - dtype·장치·스케일·감산 연산이 다르면 합칠 수 없음 — 혼합 정밀도 모델은 버킷이 쪼개짐
     training_use: RL 정책·가치망의 작은 파라미터 그래디언트를 하나의 평탄 버퍼로 합쳐 all-reduce 한 번
   - id: response-cache-bitvector
-    new: true
+    new: false
     name: 매 스텝 반복되는 텐서 협상 결과를 캐시하고 랭크 간에는 캐시 비트만 비트 AND 로 합의
     category: launch-sync
     bottlenecks: [host-sync, latency-bound]
@@ -52,7 +52,7 @@ techniques:
       - barrier 요청은 절대 캐시하지 않음, 정체(stall)된 캐시 텐서는 무효화
     training_use: 매 스텝 같은 모양의 통신이면 메타데이터 협상을 한 번만 하고 이후 재사용(그래프 캡처와 같은 발상)
   - id: bayesian-autotune-comm-params
-    new: true
+    new: false
     name: 퓨전 임계값(0~64MB)·주기(1~100ms)를 처리량(바이트/초) 중앙값 점수로 베이지안 최적화
     category: hyperparameter-optimization
     bottlenecks: [communication, developer-time]
@@ -72,7 +72,7 @@ techniques:
       - warm-up 표본은 버림(HOROVOD_AUTOTUNE_WARMUP_SAMPLES), 표본당 여러 스텝 평균 후 중앙값으로 잡음 억제
     training_use: 버킷 크기 같은 통신 설정은 학습 초반 몇 스텝 처리량을 재서 자동으로 고른다
   - id: hierarchical-allreduce
-    new: true
+    new: false
     name: 노드 내 감산(NVLink/공유메모리) → 노드 간 all-reduce → 노드 내 브로드캐스트의 계층 all-reduce
     category: multi-device
     bottlenecks: [network-bandwidth, communication]

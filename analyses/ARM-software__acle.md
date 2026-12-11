@@ -4,10 +4,10 @@
 코드가 아니라 명세. main/acle.md(약 750KB)에 기능 매크로, Neon·SVE·SME 인트린식 규칙, 프리페치, 함수 다중 버전이 있고 neon_intrinsics/advsimd.md와 tools/intrinsic_db/advsimd.csv가 Neon 인트린식 전체 표. relevance partial.
 
 ## 기법
-- **software-prefetch-hints**: `__pldx(kind, level, policy, addr)`, `__pldx_range`. no-op일 수 있음.
+- **software-prefetch-distance**: `__pldx(kind, level, policy, addr)`, `__pldx_range`. no-op일 수 있음.
 - **sve-predicated-vla-loop**: svwhilelt/svptrue 프레디케이트로 꼬리 없는 루프, 고정 길이 SVE 타입은 선택.
 - **isa-feature-tiered-kernels**: target_version/target_clones.
-- **int8-dot-matmul-intrinsics**: vdot(DOTPROD), vmmla(MATMUL_INT8).
+- **int8-dot-instructions**: vdot(DOTPROD), vmmla(MATMUL_INT8).
 - **fma-latency-multi-accumulator**: LLVM의 Neoverse V2 스케줄 모델에서 FMLA 지연 4, V 파이프 4개, 누산기 포워딩 2 → 독립 누산기 8개 이상 필요(추정 계산).
 
 ## 학습에 쓰는 법

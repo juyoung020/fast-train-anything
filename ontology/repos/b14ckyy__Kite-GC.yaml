@@ -8,7 +8,7 @@ summary: INAV·ArduPilot·PX4 용 크로스플랫폼 지상관제(Tauri + Rust �
 speed_claims: []
 techniques:
   - id: lowrate-index-hires-cache
-    new: true
+    new: false
     name: 10 Hz 트랙을 기본 타임라인으로 저장하고 전체 해상도는 필요할 때 비행별 일회용 캐시 DB 로 재파싱
     category: data-pipeline
     bottlenecks: [memory-capacity, serialization]
@@ -22,7 +22,7 @@ techniques:
     pitfalls: []
     training_use: 대량 롤아웃·텔레메트리 로그를 저해상도 색인으로 늘 보관하고, 전체 해상도는 요청 때 원본에서 재생성하는 2단 저장.
   - id: sqlite-wal-incremental-vacuum
-    new: true
+    new: false
     name: SQLite WAL + synchronous NORMAL + 작은 청크 incremental_vacuum 백그라운드 회수
     category: data-pipeline
     bottlenecks: [serialization, tail-latency]

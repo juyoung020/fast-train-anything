@@ -7,8 +7,8 @@ relevance: partial
 summary: Pandoc 기반 과학·기술 문서 출판 CLI(Deno/TypeScript). 코드 셀 실행 결과를 입력 해시와 함께 _freeze 에 얼려 원본이 바뀌지 않으면 재실행을 건너뛰고, Sass 컴파일·필터 적용 노트북도 해시 키 캐시로 재사용한다. 환경변수로 켜는 함수 단위 계측과 Perfetto 추적 변환을 갖췄다.
 speed_claims: []
 techniques:
-  - id: content-hash-result-freeze
-    new: true
+  - id: content-hash-solve-cache
+    new: false
     name: 비싼 계산(코드 셀 실행·Sass 컴파일·노트북 필터) 결과를 입력 내용 해시와 함께 저장하고, 해시가 같으면 재계산 없이 저장본 사용 - 해시 전 줄끝을 LF 로 정규화해 OS 간 일치
     category: preprocessing-reduction
     bottlenecks: [preprocessing-cost, wallclock-eval-cost]
@@ -30,7 +30,7 @@ techniques:
       - SassCache 는 키·해시 형식(32자 md5) 검증 후 불일치면 무효화
     training_use: 데이터 전처리 산출물(토큰화·정규화·특징 추출)을 원본·설정 해시로 키잉해 같은 입력이면 재사용 - 줄끝·직렬화 정규화 후 해시
   - id: zero-cost-opt-in-timing-wrapper
-    new: true
+    new: false
     name: 함수 계측 래퍼가 환경변수(QUARTO_REPORT_PERFORMANCE_METRICS) 없으면 원래 함수를 그대로 반환 - 계측 꺼짐 시 오버헤드 0, 켜면 함수별 Stats 누적
     category: measurement
     bottlenecks: [measurement-error, python-overhead]

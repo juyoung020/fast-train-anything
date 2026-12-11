@@ -8,7 +8,7 @@ summary: NVIDIA 의 모델 최적화 라이브러리(구 TensorRT Model Optimize
 speed_claims: []
 techniques:
   - id: skip-softmax-tile-skipping
-    new: true
+    new: false
     name: 플래시 어텐션 커널 안에서 KV 타일 최대 점수가 누적 행 최대보다 log2 임계값만큼 작으면 softmax·V 로드·BMM2 를 통째로 생략
     category: sparsity
     bottlenecks: [memory-bandwidth, compute-bound]
@@ -28,7 +28,7 @@ techniques:
       - "희소율 측정 모드는 atomic_add 카운터를 써서 느림 — 보정 때만 켬"
     training_use: 긴 문맥 정책/월드모델 추론에서 기여가 무시할 만한 KV 타일을 재학습 없이 건너뛰어 메모리 대역과 연산을 함께 줄임
   - id: nm-sparse-softmax-boolean-topk
-    new: true
+    new: false
     name: 4개 중 상위 N 개 선택을 정수 변환 없이 6번 비교와 불리언 다수결로 레지스터 안에서 계산(N:M 어텐션 희소)
     category: sparsity
     bottlenecks: [compute-bound]

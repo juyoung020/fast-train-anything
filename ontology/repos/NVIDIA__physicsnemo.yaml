@@ -8,7 +8,7 @@ summary: 물리 AI(FNO·MeshGraphNet·Transolver·DoMINO 등) 학습 프레임�
 speed_claims: []
 techniques:
   - id: on-gpu-data-generation
-    new: true
+    new: false
     name: 학습 샘플(PDE 해)을 Warp 커널로 GPU에서 즉석 생성 — 디스크 I/O·CPU 전처리 없음
     category: preprocessing-reduction
     bottlenecks: [dataloader-stall, preprocessing-cost, pcie-transfer]
@@ -23,7 +23,7 @@ techniques:
       - 수렴 검사마다 inf_residual.numpy() 로 호스트 동기화 — iterations_per_convergence_check 로 빈도 줄임
     training_use: 대리모델 학습에서 데이터 생성 시뮬을 같은 GPU에 두고 배치 단위로 바로 텐서 공급
   - id: red-black-multigrid-sor
-    new: true
+    new: false
     name: 적흑 순서 SOR(색별 커널 2개, 제자리 갱신) + 거친 격자부터 다격자, 격자별 최적 이완계수
     category: integrator-solver
     bottlenecks: [iteration-count, correctness-risk]
@@ -58,7 +58,7 @@ techniques:
       - 모델 meta.cuda_graphs 가 False 면 자동으로 끔
     training_use: 작은 대리모델·정책망 학습 스텝의 launch 오버헤드 제거
   - id: bounded-prefetch-pump
-    new: true
+    new: false
     name: 전용 디스패처 스레드가 세마포어(depth) 배압으로 최대 N개 샘플만 미리 적재, FIFO 로 전달, 예외는 큐로 전파
     category: data-pipeline
     bottlenecks: [dataloader-stall, gpu-idle, memory-capacity]
@@ -74,7 +74,7 @@ techniques:
       - 단일 소비자 전용, dispatch_fn 에서 커널 launch 하면 안 됨(메인 스레드가 launch 담당)
     training_use: 메인 스레드가 커널을 띄우는 동안 I/O 를 백그라운드로 채워 GPU 가 데이터를 기다리지 않게
   - id: low-precision-training
-    new: true
+    new: false
     name: StaticCapture 가 autocast(fp16/bf16)+GradScaler 를 그래프 안에 포함, 모델 meta 로 AMP 지원 여부 판정
     category: low-precision-training
     bottlenecks: [compute-bound, memory-bandwidth]

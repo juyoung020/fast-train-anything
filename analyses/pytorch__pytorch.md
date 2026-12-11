@@ -20,7 +20,7 @@
 ### 2. 측정으로 융합 결정 (`benchmark-gated-fusion`)
 `speedup_by_fusion` — `benchmark_fusion` 이 켜지면 융합/비융합 커널을 비동기 컴파일·측정해 빠를 때만 융합. 템플릿 에필로그에 축소를 붙이는 경우는 측정 없이는 거부.
 
-### 3. GEMM 템플릿 에필로그 융합 + L2 스위즐 (`epilogue-fusion`, `tile-swizzle-grouped-ordering`)
+### 3. GEMM 템플릿 에필로그 융합 + L2 스위즐 (`epilogue-fusion`, `l2-tile-rasterization-swizzle`)
 `kernel/templates/triton_mm.py.jinja`:
 ```python
 width = GROUP_M * grid_n

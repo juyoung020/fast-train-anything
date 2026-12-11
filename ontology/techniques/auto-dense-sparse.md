@@ -1,10 +1,10 @@
 # 혼합 dense/sparse 블록 행렬 유틸(libsparse), 선형 UVLM 은 use_sparse 기본 (`auto-dense-sparse`)
 
 - 분류: `memory-layout`
-- 병목: `memory-bandwidth`, `memory-capacity`
+- 병목: `memory-capacity`
 - 사용 저장소: 2개
 
-다른 이름: jacobian=AUTO 면 nv>32 일 때 희소 제약 Jacobian/Hessian / 혼합 dense/sparse 블록 행렬 유틸(libsparse), 선형 UVLM 은 use_sparse 기본
+다른 이름: nv>60 이면 CSR 질량행렬, 작은 것은 tile Cholesky(공유메모리), 큰 Hessian 은 32×32 블록 Cholesky / 혼합 dense/sparse 블록 행렬 유틸(libsparse), 선형 UVLM 은 use_sparse 기본
 
 ## 사례
 
@@ -16,14 +16,7 @@
 
 ### [google-deepmind/mujoco_warp](../../analyses/google-deepmind__mujoco_warp.md)
 
-- 근거: [mujoco_warp/_src/io.py · is_sparse](https://github.com/google-deepmind/mujoco_warp/blob/1dff72d5c6cf2b927816af6889bbc854f6c48eb9/mujoco_warp/_src/io.py)
-- 학습에 쓰는 법: 자유도에 따라 dense/희소를 자동 전환해 메모리와 대역폭을 맞춘다.
-- 함정: 기존 메모(nv>60)는 이 커밋에서 nv>32 로 바뀜
-- 함정: dense 는 nv 상한 넘으면 ValueError
-
-```
-if mjm.opt.jacobian == mujoco.mjtJacobian.mjJAC_AUTO:
-  if mjm.nv > 32:
-    return True
-```
+- 근거: [mujoco_warp/_src/block_cholesky.py · block Cholesky](https://github.com/google-deepmind/mujoco_warp/blob/1dff72d5c6cf2b927816af6889bbc854f6c48eb9/mujoco_warp/_src/block_cholesky.py), [mujoco_warp/_src/smooth.py · _tile_cholesky_factorize_block](https://github.com/google-deepmind/mujoco_warp/blob/1dff72d5c6cf2b927816af6889bbc854f6c48eb9/mujoco_warp/_src/smooth.py)
+- 효과: claim: Aloha clutter(nv=136, 2048 worlds) 408 MB → 84 MB; source: mujoco_warp/_src/types.py; conditions: 씨앗 메모
+- 학습에 쓰는 법: 자유도에 따라 밀집/희소 자동 선택
 

@@ -8,7 +8,7 @@ summary: 비침투 다항식 혼돈 전개(PCE) 대리모델로 불확실성(평
 speed_claims: []
 techniques:
   - id: polynomial-chaos-surrogate
-    new: true
+    new: false
     name: 고비용 해석 대신 PCE 대리모델 - 샘플 응답에 직교 다항식 기저를 최소제곱으로 맞춰 평균(0차 계수)·분산·Sobol 지수를 계수에서 바로 계산
     category: model-reduction
     bottlenecks: [wallclock-eval-cost, sample-efficiency]
@@ -25,7 +25,7 @@ techniques:
       - 정규방정식(XᵀX) 풀이는 조건수를 제곱 — 코드가 조건수 20 초과 시 경고만 냄
     training_use: 도메인 무작위화 파라미터에 대한 성능 통계를 몬테카를로 대신 소수 샘플 + PCE 로 추정(정책 강건성 평가 비용 절감)
   - id: constant-linear-jacobian-declare
-    new: true
+    new: false
     name: 출력이 입력에 선형인 컴포넌트는 야코비안 (XᵀX)⁻¹Xᵀ 를 setup 때 상수 val 로 한 번 선언, compute_partials 생략
     category: differentiation
     bottlenecks: [wallclock-eval-cost]
@@ -40,7 +40,7 @@ techniques:
       - 명시적 inv 사용(수치적으로는 분해 재사용이 안전)
     training_use: 선형 후처리(정규화·평균·통계)의 미분은 상수로 미리 계산해 매 반복 재계산 제거
   - id: stepwise-term-selection
-    new: true
+    new: false
     name: 단계적 회귀·후진 제거(alpha_out 0.15)·최적 부분집합으로 PCE 항 수를 줄여 과적합·샘플 수 감소
     category: model-reduction
     bottlenecks: [sample-efficiency]

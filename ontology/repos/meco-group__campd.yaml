@@ -34,7 +34,7 @@ techniques:
       - "optimizer param_group 에 capturable=True 를 강제"
     training_use: 작은 정책·가치망 업데이트가 커널 런치에 묶일 때 fwd+bwd 만 그래프로 잡고 AMP 스케일러·클리핑·스텝은 밖에서 해 즉시 실행과 같은 결과를 유지한다.
   - id: whole-sampling-loop-graph
-    new: true
+    new: false
     name: 추론 시 모든 역확산 스텝(난수·문맥 임베딩 포함)을 그래프 하나로 캡처
     category: launch-sync
     bottlenecks: [launch-overhead, python-overhead]
@@ -75,8 +75,8 @@ techniques:
     pitfalls:
       - "가변 개수 장애물을 최대치로 패딩해야 그래프 주소·모양이 고정된다"
     training_use: 관측의 가변 길이 집합(적기 수, 장애물 수)을 최대 개수로 패딩한 정적 버퍼에 copy_ 해서 그래프 재생을 가능하게 한다.
-  - id: log-interval-host-sync
-    new: true
+  - id: throttled-host-logging
+    new: false
     name: GPU 손실 읽기(.item 동기화)를 N 스텝마다만
     category: launch-sync
     bottlenecks: [host-sync]
@@ -90,8 +90,8 @@ techniques:
     effect: null
     pitfalls: []
     training_use: PPO/지도학습 루프에서 손실 로그를 매 스텝 .item() 하지 말고 N 스텝마다 읽어 CPU-GPU 동기화를 줄인다.
-  - id: manual-gc-between-epochs
-    new: true
+  - id: manual-gc-schedule
+    new: false
     name: CUDA 그래프 학습 중 gc.disable, 에폭 사이에만 gc.collect
     category: training-loop
     bottlenecks: [tail-latency, python-overhead]
@@ -111,7 +111,7 @@ techniques:
       - "finally 에서 gc.enable 복구 필수"
     training_use: 그래프 재생 루프에서 파이썬 GC 가 불규칙하게 끼어드는 꼬리 지연을 없애기 위해 이터 경계에서만 GC 를 돌린다.
   - id: batched-cfg-doubling
-    new: true
+    new: false
     name: 분류기 없는 안내(CFG)의 조건·무조건 두 번 평가를 배치 두 배 한 번으로
     category: vectorization
     bottlenecks: [launch-overhead]
@@ -128,7 +128,7 @@ techniques:
       - "cond_scale==1 이면 무조건 경로를 아예 건너뜀"
     training_use: 같은 망을 입력만 달리해 두 번 부르는 계산(가치 두 개, 자기·상대 관측)은 배치 축으로 붙여 한 번에 평가한다.
   - id: hoist-invariant-precompute
-    new: true
+    new: false
     name: 문맥 임베딩을 역확산 루프 밖에서 한 번만 계산
     category: kernel-structure
     bottlenecks: [algorithmic-complexity]
@@ -140,7 +140,7 @@ techniques:
     pitfalls: []
     training_use: 롤아웃 중 바뀌지 않는 입력(맵, 장애물, 고정 상대 정보)의 인코딩은 스텝 루프 밖으로 빼 한 번만 계산한다.
   - id: analytical-first-denoise-step
-    new: true
+    new: false
     name: 가장 시끄러운 첫 스텝은 망 평가 없이 스케줄러 공식으로(eps≈x_T)
     category: model-reduction
     bottlenecks: [algorithmic-complexity]
@@ -156,7 +156,7 @@ techniques:
       - "결과를 바꾸는 근사이므로 검증기(충돌·실현성) 성공률로 판정해야 함"
     training_use: 반복 정제 추론에서 첫 반복처럼 망 출력이 사실상 정해진 단계는 해석식으로 대체해 망 평가 한 번을 줄인다.
   - id: inference-step-count-reduction
-    new: true
+    new: false
     name: 학습 100 스텝, 추론은 num_inference_steps/timesteps 로 줄이거나 다른 스케줄러(DPM-Solver 등)로 교체
     category: model-reduction
     bottlenecks: [algorithmic-complexity]
@@ -171,7 +171,7 @@ techniques:
       - "예시 설정은 DDPMScheduler 그대로라 추론 스텝 절감은 사용자가 켜야 함"
     training_use: 확산 정책을 RL 롤아웃 행동 생성에 쓸 때 추론 스텝을 줄인 스케줄러로 바꾸고 성공률로 판정한다.
   - id: amp-gradscaler-optional
-    new: true
+    new: false
     name: 선택적 AMP(autocast+GradScaler), 스케일러 상태로 클리핑 전 unscale
     category: precision
     bottlenecks: [memory-bandwidth]

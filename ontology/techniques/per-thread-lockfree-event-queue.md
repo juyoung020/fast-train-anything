@@ -1,8 +1,8 @@
 # 계측 이벤트를 스레드별 토큰의 무잠금 큐 슬롯에 직접 쓰고 tail만 release로 갱신 (`per-thread-lockfree-event-queue`)
 
-- 분류: `diagnose`
-- 병목: `host-sync`, `measurement-error`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 분류: `thread-sync-reduction`
+- 병목: `host-sync`, `lock-contention`, `measurement-error`
+- 사용 저장소: 1개
 
 ## 사례
 

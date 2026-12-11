@@ -18,7 +18,7 @@ speed_claims:
     caveats: []
 techniques:
   - id: zeropp-quantized-hierarchical
-    new: true
+    new: false
     name: "ZeRO++ — 블록 양자화 all-gather, 노드 안에 가중치 사본 두는 재매핑(hpZ), all-to-all 기반 양자화 기울기 평균"
     category: parallelism-data
     bottlenecks: [communication, network-bandwidth]
@@ -30,7 +30,7 @@ techniques:
     pitfalls: []
     training_use: "느린 망·작은 GPU당 배치에서 ZeRO-3."
   - id: ulysses-a2a-sequence-parallel
-    new: true
+    new: false
     name: "Ulysses — 시퀀스 축 분할, 어텐션 전후 all-to-all 로 헤드 축으로 바꿔 계산"
     category: parallelism-model
     bottlenecks: [communication, activation-memory]
@@ -42,7 +42,7 @@ techniques:
     pitfalls: ["병렬도 ≤ 헤드 수"]
     training_use: "긴 문맥 학습."
   - id: tp-batch-split-overlap
-    new: true
+    new: false
     name: "Domino — 배치를 독립 조각으로 나눠 한 조각의 TP 통신을 다른 조각 계산과 겹침"
     category: communication-overlap
     bottlenecks: [communication]

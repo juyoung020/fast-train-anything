@@ -23,8 +23,8 @@ with torch.cuda.graph(self._graph, stream=self._graph_stream):
 
 ### 3. 부수 기법
 - `fixed-capacity-buffers`: 장애물 종류별 최대 개수 패딩(`context_buffer_sizes`).
-- `log-interval-host-sync`: `log_every_n_steps=10` 마다만 손실 `.item()`.
-- `manual-gc-between-epochs`: `gc.disable()` 후 에폭 사이 `gc.collect()`.
+- `throttled-host-logging`: `log_every_n_steps=10` 마다만 손실 `.item()`.
+- `manual-gc-schedule`: `gc.disable()` 후 에폭 사이 `gc.collect()`.
 - `batched-cfg-doubling`: CFG 조건/무조건을 배치 2배로 한 번에.
 - `hoist-invariant-precompute`: 문맥 임베딩을 루프 밖에서 1회.
 - `analytical-first-denoise-step`: 첫 스텝 망 평가 생략.

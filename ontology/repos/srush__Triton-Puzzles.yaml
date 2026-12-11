@@ -8,7 +8,7 @@ summary: 'Triton 퍼즐 12개(상수 더하기 → 외적 융합 → 융합 역�
 speed_claims: []
 techniques:
   - id: online-softmax-flash-tiling
-    new: true
+    new: false
     name: Long Softmax·Simple FlashAttention 퍼즐 — 블록 단위 온라인 max/합
     category: attention-kernels
     bottlenecks: [memory-roundtrip]
@@ -20,7 +20,7 @@ techniques:
     pitfalls: []
     training_use: 긴 행 softmax를 한 번의 읽기로
   - id: fused-dequant-mma-gemm
-    new: true
+    new: false
     name: 양자화 Matmul 퍼즐 — 적재 직후 블록 안에서 역양자화하고 곱하기
     category: quantization
     bottlenecks: [memory-bandwidth]

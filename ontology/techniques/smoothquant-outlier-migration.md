@@ -2,7 +2,9 @@
 
 - 분류: `quantization`
 - 병목: `compute-bound`, `numerical-drift`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 사용 저장소: 2개
+
+다른 이름: SmoothQuant 수정자(정규화→Linear 매핑 자동 추론, 동적 매핑) / 활성 이상치를 채널 스케일로 가중치에 옮기는 동등 변환(앞 LayerNorm 에 접어 넣어 실행 비용 0)
 
 ## 사례
 
@@ -22,4 +24,9 @@ scales = (act_scales.pow(alpha) / weight_scales.pow(1 - alpha)).clamp(min=1e-5)
 ln.weight.div_(scales); ln.bias.div_(scales)
 for fc in fcs: fc.weight.mul_(scales.view(1, -1))
 ```
+
+### [vllm-project/llm-compressor](../../analyses/vllm-project__llm-compressor.md)
+
+- 근거: [src/llmcompressor/modifiers/transform/smoothquant/base.py · SmoothQuantModifier](https://github.com/vllm-project/llm-compressor/blob/3c8eed95b637159aa93d716eb859b8fb763c95b2/src/llmcompressor/modifiers/transform/smoothquant/base.py)
+- 학습에 쓰는 법: SmoothQuant 원본과 같은 식을 모델 구조 자동 매핑으로
 

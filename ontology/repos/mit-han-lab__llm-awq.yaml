@@ -27,8 +27,8 @@ speed_claims:
     normalized: null
     caveats: []
 techniques:
-  - id: activation-aware-weight-scaling
-    new: true
+  - id: awq-activation-aware-scale-search
+    new: false
     name: 입력 채널 스케일 s = (평균 활성 크기)^α 를 α 20단계 격자로 탐색해 양자화 전후 블록 출력 MSE 최소 선택, 스케일은 앞 LayerNorm·선형층에 흡수
     category: quantization
     bottlenecks: [numerical-drift, memory-bandwidth]
@@ -50,7 +50,7 @@ techniques:
       - 보정 데이터 분포가 실제와 다르면 스케일이 어긋난다
     training_use: 정책을 저비트로 배포할 때 롤아웃 관측 분포로 보정한 활성 인지 스케일을 쓴다(역전파 없이 수 분)
   - id: weight-only-gemv-interleaved
-    new: true
+    new: false
     name: W4A16 GEMV — 출력 4행을 인터리브 저장해 스레드가 float4(int4 32개)로 읽고 레지스터에서 역양자화, shfl_xor 16·8·1 로 인터리브된 부분합만 축약
     category: kernel-structure
     bottlenecks: [memory-bandwidth, latency-bound]

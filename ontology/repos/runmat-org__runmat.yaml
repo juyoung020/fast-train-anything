@@ -8,7 +8,7 @@ summary: MATLAB 문법 런타임·컴파일러(Rust). 배열 연산 사슬을 WG
 speed_claims: []
 techniques:
   - id: elementwise-chain-fusion
-    new: true
+    new: false
     name: 배열 연산 사슬을 하나의 GPU 셰이더(WGSL)로 융합, 리덕션·matmul 경계에서 끊기
     category: kernel-fusion
     bottlenecks: [memory-roundtrip, launch-overhead]
@@ -25,7 +25,7 @@ techniques:
       - 융합 허용(admission) 판정 비용 자체를 따로 관측해 커널 시간과 섞지 않음(admission.rs 주석)
     training_use: 보상·관측 후처리의 원소별 연산 사슬을 한 커널로 묶어 중간 배열 왕복 제거
   - id: calibrated-auto-offload
-    new: true
+    new: false
     name: 원소당·FLOP당 CPU 비용 상수를 보정·디스크 저장하고 크기 임계로 CPU/GPU 자동 배치
     category: scheduling-batching
     bottlenecks: [launch-overhead, pcie-transfer]
@@ -42,7 +42,7 @@ techniques:
       - 보정 결과는 장치 식별·버전(CALIBRATION_VERSION)으로 무효화해야 함
     training_use: 개체 수가 적을 때는 CPU, 많을 때 GPU로 시뮬 경로를 자동 선택(작은 배치 GPU 손해 방지)
   - id: gpu-residency-tracking
-    new: true
+    new: false
     name: GPU 텐서 핸들의 상주 여부를 추적해 불필요한 gather(장치→호스트 복사) 회피
     category: gpu-residency
     bottlenecks: [pcie-transfer, host-sync, gpu-idle]

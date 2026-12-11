@@ -7,7 +7,7 @@ relevance: core
 summary: C++/CUDA TurboMind 엔진과 PyTorch 엔진을 가진 서빙 프레임워크. 어텐션 안에서 KV 를 워프 min/max 로 즉석 int8/int4 비대칭 양자화하고 PRMT 매직 넘버로 역양자화하며, 디코드는 split 수를 CTA 맵 z 축에 넣어 시퀀스 분할, 자체 GEMM 은 형태별 실측 설정을 디스패치 캐시 파일로 내보내고 들여온다. 파이썬 콜백은 전용 신호 스레드가 묶어서 처리한다.
 speed_claims: []
 techniques:
-  - id: kv-cache-int8-quant
+  - id: kv-cache-lowbit-quant
     new: false
     name: KV 를 쓸 때 헤드·토큰 단위로 워프 min/max 통계를 내 int8/int4 비대칭 양자화(영점 정수 반올림 선택), 읽을 때 PRMT 로 역양자화
     category: kv-cache
@@ -42,7 +42,7 @@ techniques:
     effect: null
     pitfalls: []
     training_use: 정수→부동 변환을 PRMT 한 번 + 빼기 한 번으로
-  - id: split-kv-multiblock-decode
+  - id: split-kv-flash-decoding
     new: false
     name: 디코드 어텐션 split 수를 CTA 격자 z 축(split_cnt*헤드 CTA)에 넣고 reduce 커널로 병합
     category: attention-kernels
@@ -58,7 +58,7 @@ techniques:
     pitfalls: []
     training_use: 배치가 작은 긴 문맥 디코드에서 SM 채우기
   - id: autotune-dispatch-cache-file
-    new: true
+    new: false
     name: GEMM 형태(GemmDesc)별 실측 최적 커널·설정을 캐시에 모아 파일로 내보내고 다음 실행 때 들여와 튜닝 생략
     category: autotuning
     bottlenecks: [developer-time, wallclock-eval-cost]
@@ -75,7 +75,7 @@ techniques:
       - 형식 헤더·크기 검사로 다른 버전 캐시를 거부(Unsupported dispatch cache format)
     training_use: 학습 시작 때마다 하는 커널 자동 튜닝 결과를 파일로 저장해 재시작 비용을 없앤다
   - id: batched-signal-thread
-    new: true
+    new: false
     name: 엔진→파이썬 콜백을 전용 신호 스레드가 버퍼에서 한꺼번에 꺼내(take_all) 실행 — 엔진 스레드는 락·GIL 대기 없이 계속
     category: thread-sync-reduction
     bottlenecks: [lock-contention, python-overhead, gpu-idle]

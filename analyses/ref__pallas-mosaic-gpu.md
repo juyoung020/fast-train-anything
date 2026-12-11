@@ -15,4 +15,4 @@
 - **TPU matmul**: bf16 입력 + f32 VMEM 누산기(scratch), 마지막 K 단계에서만 다운캐스트. v5e 기준 197 TFLOP/s, 819 GB/s → 약 240 FLOP/byte 이상이어야 연산 묶임. 블록 128³ 보다 512×1024×1024 가 이용률을 크게 올림(문서 표현: 큰 행렬에서 80~90%). 융합 활성화는 이용률에 거의 영향 없음.
 
 ## 연결된 기법(기록: jax-ml__jax-triton.yaml)
-multistage-async-copy-pipeline, wgmma-async-warpgroup-mma, warp-specialized-pingpong, producer-warpgroup-register-split, l2-tile-rasterization-swizzle, double-buffered-epilogue-store
+multistage-async-copy-pipeline, wgmma-async-warpgroup-mma, warp-specialized-pingpong, warpgroup-register-reallocation, l2-tile-rasterization-swizzle, epilogue-pipelining

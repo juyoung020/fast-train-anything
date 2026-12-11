@@ -8,7 +8,7 @@ summary: Julia 시스템 식별 툴박스(ARX·PLR·부분공간 N4SID·PBSID·P
 speed_claims: []
 techniques:
   - id: subspace-warm-start-pem
-    new: true
+    new: false
     name: 부분공간 식별(N4SID) 해를 PEM 비선형 최적화 초기값으로
     category: warm-start-continuation
     bottlenecks: [iteration-count, ill-conditioning]
@@ -25,7 +25,7 @@ techniques:
       - "출력 비선형이 있으면 부분공간 초기값을 못 쓰고 작은 무작위 초기값으로 떨어짐"
     training_use: 학습된 동역학 모델(시스템 ID) 파라미터 최적화를 선형 최소제곱/부분공간 해에서 시작해 국소해·반복을 줄인다.
   - id: tridiagonal-state-parametrization
-    new: true
+    new: false
     name: A 를 삼중대각(modal) 형태로 파라미터화해 변수 수 축소
     category: problem-structure
     bottlenecks: [algorithmic-complexity, ill-conditioning]
@@ -39,7 +39,7 @@ techniques:
       - "삼중대각 유지 유사변환 방향으로 비식별(H 특이) - 공분산 계산 시 그 방향을 직교 여공간으로 제거(pem_parameter_covariance docstring)"
     training_use: 선형 상태공간 동역학 학습 시 n^2 대신 3n-2 파라미터로 조건수와 최적화 비용을 낮춘다.
   - id: pem-kalman-residual-sysid
-    new: true
+    new: false
     name: 칼만 예측오차(innovation) 기준 PEM + 불안정 벌점 + ML 재가중
     category: gradient-based
     bottlenecks: [numerical-drift, iteration-count]
@@ -54,8 +54,8 @@ techniques:
       - "시뮬레이션 오차(focus=:simulation) 대신 1-스텝 예측오차를 쓰면 긴 롤아웃 기울기 폭발이 없다. h 가 크면 비용 증가(docstring)"
       - "다출력은 weighting=:ml 로 공분산 화이트닝 재적합 반복"
     training_use: 실측 비행 데이터로 동역학을 맞출 때 롤아웃 전체가 아니라 관측기 보정 1-스텝 예측오차를 손실로 써서 수렴을 안정시킨다.
-  - id: forwarddiff-dual-gradient
-    new: true
+  - id: forward-mode-dual-ad
+    new: false
     name: ForwardDiff 듀얼수 기울기(소수 파라미터) + 유한차분 대안
     category: differentiation
     bottlenecks: [developer-time]

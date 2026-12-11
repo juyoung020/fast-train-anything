@@ -18,7 +18,7 @@ speed_claims:
     caveats: ["최고치, 형상별 수치는 PR #74 등 외부"]
 techniques:
   - id: fp8-fine-grained-block-scaling
-    new: true
+    new: false
     name: FP8 GEMM 을 A 는 1x128(토큰×채널), B 는 128x128 블록 스케일로 — 스케일은 TMA 로 smem 에 함께 적재
     category: low-precision-training
     bottlenecks: [numerical-drift, tensor-core-underuse]
@@ -35,7 +35,7 @@ techniques:
       - LHS 스케일은 TMA 정렬·전치 레이아웃이어야 함, 변환·FP8 캐스팅은 사용자가 앞 커널에 융합해야 빠름
     training_use: FP8 학습에서 텐서 단위 스케일 대신 블록 스케일로 이상치 영향을 국소화
   - id: fp8-promote-accumulate-fp32
-    new: true
+    new: false
     name: wgmma FP8 누산(정밀 제한)을 K 블록마다 CUDA 코어 FP32 레지스터로 승격하며 스케일 곱해 누적
     category: low-precision-training
     bottlenecks: [numerical-drift]
@@ -87,7 +87,7 @@ techniques:
       - empty 배리어 도착 수 = 멀티캐스트 CTA 수 × 수학 워프 수 — 틀리면 교착
     training_use: 파이프라인 단 수는 smem 예산에서 계산하고 최소 단 수 미달 구성은 버린다
   - id: analytic-tile-cost-model
-    new: true
+    new: false
     name: 후보 타일·클러스터마다 L1/L2 이동 바이트와 웨이브 효율로 사이클을 추정해 최소인 구성 선택(측정 없는 튜닝)
     category: autotuning
     bottlenecks: [developer-time, tail-latency, load-imbalance]
@@ -109,7 +109,7 @@ techniques:
       - DG_PRINT_CONFIGS=1 로 선택 결과 출력해 확인
     training_use: 형상이 계속 바뀌는 학습(MoE 토큰 수)에서 매번 측정 튜닝 대신 해석 모델로 즉시 구성 선택
   - id: runtime-jit-shape-specialized-kernel
-    new: true
+    new: false
     name: 설치 시 컴파일 없이 형상·블록 상수를 박아 런타임 JIT(NVCC/NVRTC) 컴파일 후 캐시
     category: jit-compilation
     bottlenecks: [recompilation, register-pressure, developer-time]
@@ -125,7 +125,7 @@ techniques:
       - "NVCC 12.9 부터 FFMA 인터리빙을 컴파일러가 해 주어 이전의 SASS 후처리 최적화 제거(README 2025.07.20)"
     training_use: N·K 고정, M 만 변하는 GEMM 은 N·K·블록을 상수로 박은 JIT 커널로 루프 완전 언롤
   - id: m-grouped-contiguous-moe-gemm
-    new: true
+    new: false
     name: MoE 전문가 GEMM 을 M 축만 그룹화(N·K 고정), 토큰을 블록 크기 정렬로 이어 붙인 contiguous/masked 레이아웃
     category: scheduling-batching
     bottlenecks: [launch-overhead, load-imbalance]

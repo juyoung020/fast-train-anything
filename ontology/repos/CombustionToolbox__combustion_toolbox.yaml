@@ -8,7 +8,7 @@ summary: MATLAB 연소·고속 유동 도구(화학 평형, 충격파·데토네
 speed_claims: []
 techniques:
   - id: reduced-newton-gibbs-minimization
-    new: true
+    new: false
     name: Gibbs 최소화를 원소 라그랑주 승수로 축약한 Newton(로그 변수·이완·대칭 linsolve)으로 풀이
     category: gradient-based
     bottlenecks: [iteration-count, ill-conditioning]
@@ -26,7 +26,7 @@ techniques:
       - 응축상은 슬랙 변수(tau)와 별도 루프로 판정
     training_use: 희소 제약 최적화(질량 보존·원소 균형)를 축약 계로 풀어 행렬 크기를 원소 수로 줄인다
   - id: active-set-species-pruning
-    new: true
+    new: false
     name: 몰분율이 임계(-log tolMoles) 아래인 미량종을 반복 중 계에서 제거해 행렬 축소
     category: problem-structure
     bottlenecks: [algorithmic-complexity, ill-conditioning]
@@ -40,8 +40,8 @@ techniques:
     pitfalls:
       - 제거된 종이 다시 필요해질 수 있어 응축상·이온 확인 단계 별도
     training_use: 활성 접촉·제약만 남기는 활성 집합 방식으로 내부 풀이 크기 축소
-  - id: warm-start-iterative-solve
-    new: true
+  - id: solver-warm-start
+    new: false
     name: 매개변수 스윕에서 직전 평형 조성을 다음 점의 초기값으로(molesGuess)
     category: warm-start-continuation
     bottlenecks: [iteration-count]
@@ -56,7 +56,7 @@ techniques:
       - 0 몰 초기값은 로그 변수에서 발산 → 하한(tolMolesGuess)으로 올림
     training_use: 연속 스텝 내부 풀이를 직전 해로 시작
   - id: solution-sensitivity-reuse
-    new: true
+    new: false
     name: 수렴한 Jacobian을 재사용해 dN/dT, dN/dp 해석 감도를 추가 비용 없이 계산
     category: differentiation
     bottlenecks: [wallclock-eval-cost]

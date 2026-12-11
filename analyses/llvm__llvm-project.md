@@ -3,7 +3,7 @@
 커밋 `8368520b5b593d7da8c08a5d73d66d7e53c3c576`. 거대 저장소라 MLIR 변환 5개 파일만 읽었다. relevance partial(인프라), 단 요령은 레지스터·공유메모리 수준.
 
 ## 기법
-### 1. 공유메모리 XOR 스위즐 (`xor-swizzle-smem`)
+### 1. 공유메모리 XOR 스위즐 (`smem-swizzle-bank-conflict`)
 `NVGPU/Transforms/OptimizeSharedMemory.cpp::permuteVectorOffset`
 ```cpp
 // 128B 라인, 128bit 벡터 기준

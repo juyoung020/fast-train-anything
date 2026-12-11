@@ -7,8 +7,8 @@ relevance: core
 summary: NVIDIA의 CUDA 커널 마이크로벤치 프레임워크(CUB·Thrust 성능 측정용). 콜드 측정은 매 샘플 L2를 지우고 블로킹 커널로 런치를 미리 쌓아 런치 지연을 빼며, 핫 측정은 배치 반복, 종료는 상대 표준편차(0.5%)·엔트로피 수렴 기준, SM 클록 스로틀 샘플은 버린다. 매개변수 축 스윕과 타입 축(템플릿) 조합을 자동 실행.
 speed_claims: []
 techniques:
-  - id: l2-flush-cold-measure
-    new: true
+  - id: l2-flush-before-timing
+    new: false
     name: 매 샘플 전에 L2 크기만큼 memset해 캐시를 비운 '콜드' 시간 측정
     category: measurement
     bottlenecks: [measurement-error, cache-miss]
@@ -28,7 +28,7 @@ techniques:
       - 실제 학습 루프에서 데이터가 L2에 남는 경우라면 핫 측정이 더 현실적
     training_use: 환경 스텝·보상 커널 벤치에서 콜드/핫 둘 다 재서 실제 루프에 맞는 쪽을 쓴다
   - id: blocking-kernel-launch-queue
-    new: true
+    new: false
     name: 매핑된 호스트 플래그를 도는 1스레드 블로킹 커널로 스트림을 막고 측정 대상 런치를 쌓은 뒤 해제
     category: measurement
     bottlenecks: [launch-overhead, measurement-error]
@@ -48,7 +48,7 @@ techniques:
       - 외부 프로파일러 사용 시 --profile로 블로킹 커널 끔
     training_use: 짧은(수 us) 커널 시간을 잴 때 CPU 런치 지연이 섞이지 않게 런치를 미리 큐에 쌓는다
   - id: noise-convergence-stopping
-    new: true
+    new: false
     name: 상대 표준편차 0.5% 또는 잡음 안정화(창 64)·엔트로피 기울기 수렴 시 샘플링 종료
     category: measurement
     bottlenecks: [measurement-error, wallclock-eval-cost]
@@ -69,7 +69,7 @@ techniques:
       - 최소 측정 시간 0.5초 미만이면 종료 안 함
     training_use: 학습 스텝 시간 벤치도 고정 반복 수 대신 '잡음이 수렴할 때까지' 재서 시간과 신뢰도를 같이 확보
   - id: throttle-aware-sample-discard
-    new: true
+    new: false
     name: SM 클록이 기본 클록 대비 임계 아래면 샘플 버리고 회복 대기(지수 증가)
     category: measurement
     bottlenecks: [measurement-error]
@@ -86,7 +86,7 @@ techniques:
       - 노트북·소비자 GPU는 열 스로틀로 대부분 샘플이 버려질 수 있어 타임아웃 경고
     training_use: 긴 학습 속도 비교 시 GPU 클록을 같이 기록하고, 클록이 떨어진 구간은 비교에서 제외
   - id: hot-batch-size-prediction
-    new: true
+    new: false
     name: 핫 측정은 목표 시간에 맞게 배치 반복 수를 예측·증가시켜 타이머 해상도 문제 제거
     category: measurement
     bottlenecks: [measurement-error, launch-overhead]
@@ -98,7 +98,7 @@ techniques:
       - 콜드 샘플 수만큼 핫 최소 샘플 수를 올림(콜드가 이미 수렴한 경우)
     training_use: 아주 짧은 커널은 여러 번 묶어 재고 반복 수로 나눈다
   - id: parameter-axis-sweep
-    new: true
+    new: false
     name: 값 축·2의 거듭제곱 축·타입 축(템플릿 인스턴스)의 데카르트 곱을 자동 벤치하고 처리량(GB/s·elem/s) 함께 보고
     category: autotuning
     bottlenecks: [developer-time]

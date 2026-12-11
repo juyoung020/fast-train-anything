@@ -8,7 +8,7 @@ summary: NCCL 집합 통신 성능·정확성 시험 도구. 알고리즘 대역
 speed_claims: []
 techniques:
   - id: bus-bandwidth-metric
-    new: true
+    new: false
     name: 집합 통신 시간을 연산별 계수 2(n-1)/n 등으로 보정한 버스 대역폭으로 보고해 하드웨어 상한과 직접 비교
     category: measurement
     bottlenecks: [communication, measurement-error]
@@ -59,7 +59,7 @@ techniques:
     pitfalls: []
     training_use: 통신 커널도 그래프 캡처 가능함을 확인하고 학습 스텝 그래프에 넣는다
   - id: group-aggregated-collectives
-    new: true
+    new: false
     name: 여러 집합 통신을 ncclGroupStart/End 로 묶어 한 번에 실행(호출 오버헤드 상각)
     category: launch-sync
     bottlenecks: [launch-overhead, latency-bound]

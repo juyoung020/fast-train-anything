@@ -11,7 +11,7 @@ summary: 'T5X: JAX pjit 학습 라이브러리. 논리 축 규칙→메시 매�
 speed_claims: []
 techniques:
 - id: logical-axis-sharding-rules
-  new: true
+  new: false
   name: 텐서 축에 논리 이름(batch, embed, mlp...)을 달고 우선순위 규칙으로 data/model 메시 축에 매핑
   category: multi-device
   bottlenecks:
@@ -24,7 +24,7 @@ techniques:
   pitfalls: []
   training_use: 모델 코드 수정 없이 규칙만 바꿔 샤딩 실험
 - id: topology-aware-device-mesh
-  new: true
+  new: false
   name: 모델 병렬 타일(x,y,z,core)을 물리 토폴로지 인수로 잡고 같은 노드 코어부터 채움, 호스트 연속성 유지
   category: multi-device
   bottlenecks:
@@ -40,7 +40,7 @@ techniques:
   pitfalls: []
   training_use: TP 그룹을 가장 빠른 링크(같은 칩/노드) 안에 둔다
 - id: factored-second-moment-adafactor
-  new: true
+  new: false
   name: 2차 모멘트를 행·열 벡터로 인수분해(min_dim_size_to_factor 이상), decay 0.8, 파라미터 스케일 곱
   category: optimizer-design
   bottlenecks:
@@ -64,7 +64,7 @@ techniques:
   pitfalls: []
   training_use: 큰 전역 배치를 메모리 한도 안에서
 - id: disable-gc-during-import
-  new: true
+  new: false
   name: 최상위 import 동안 gc 끄기(SeqIO 등 import 부작용 많을 때 기동 수 분 절약)
   category: preprocessing-reduction
   bottlenecks:

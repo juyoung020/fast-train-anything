@@ -8,7 +8,7 @@ summary: 줄리아 제어 툴박스(LTI 해석·설계·시뮬). 주파수 응�
 speed_claims: []
 techniques:
   - id: hessenberg-shifted-solve
-    new: true
+    new: false
     name: A 를 Hessenberg 로 한 번 분해, 주파수마다 (A-wI)\B 를 Givens 로 O(n²) 풀이
     category: linear-algebra
     bottlenecks: [algorithmic-complexity]
@@ -28,7 +28,7 @@ techniques:
       - "C 를 미리 complex 로 바꿔 mul! 할당을 없앰"
     training_use: 같은 행렬에 여러 시프트·파라미터로 반복 풀이(주파수 스윕, 다중 dt 이산화)할 때 분해를 한 번만 하고 시프트 풀이만 반복.
   - id: batched-input-gemm-recurrence
-    new: true
+    new: false
     name: 선형 재귀 x[k+1]=A x[k]+B u[k] 에서 B·u 전체를 GEMM 한 번으로 먼저 계산
     category: linear-algebra
     bottlenecks: [launch-overhead, memory-roundtrip]
@@ -45,7 +45,7 @@ techniques:
       - "입력이 상태 피드백 함수 u(x,t) 면 미리 묶을 수 없음(별도 경로)"
     training_use: 개방루프 입력이 정해진 선형 모델 롤아웃(대리모델·MPC 예측)은 입력항을 한 번의 행렬곱으로, 상태 재귀만 순차로.
   - id: reusable-workspace-inplace
-    new: true
+    new: false
     name: lsim!/bodemag! 용 작업공간 객체를 미리 만들어 재사용(스레드당 하나)
     category: memory-layout
     bottlenecks: [memory-capacity, wallclock-eval-cost]
@@ -61,7 +61,7 @@ techniques:
       - "스레드 간 공유 금지"
     training_use: 반복 평가(최적화 내부 시뮬)에서 출력 버퍼를 사전 할당해 GC 를 없앤다.
   - id: precompile-workload
-    new: true
+    new: false
     name: PrecompileTools 로 bode/step/feedback/minreal 등 대표 호출 사전 컴파일
     category: jit-compilation
     bottlenecks: [recompilation]

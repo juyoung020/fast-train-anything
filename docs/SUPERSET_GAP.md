@@ -203,3 +203,28 @@ Python, JS/TS(node/bun/deno), Ruby, Java(+Maven/Gradle), Kotlin, Go, PHP, C, C++
 - **학습 전용**: 관측·보상·리셋 융합, GPU 상주 롤아웃, 비동기 수집, 혼합 정밀도, 활성 메모리 절약, 옵티마이저 상태 샤딩, 데이터로더 정체 진단.
 - **판정 기준의 확장**: 함수 단위 수치 동등성 + **학습 결과 동등성**(같은 벽시계 시간 학습 후 결정론 평가 승률·손실, 같은 시드 재측정) + 결과가 바뀌는 최적화는 정확도로 판정(`result-changing-opt-gate`).
 - **측정 함정 검출**: GPU 비동기(동기화 없는 타이밍), 컴파일이 측정에 섞임(max/min > 10배), 다른 프로세스의 GPU 점유(`gpu_busy_at_start`).
+
+---
+
+## 5. 구현 현황 (tfa 0.2.0, 2026-12-12)
+
+| 항목 | 상태 | 구현 |
+|---|---|---|
+| P0-1 `tfa mcp` (structuredContent·isError·verdict·annotations·32 KB 페이지·prompts·resources) | **닫힘** | `harness/src/mcp.rs`, 도구 25개(`tfa_*` + `tfa_result`). 진행 알림(`notifications/progress`)·tools.md 자동 생성은 없음 |
+| P0-2 플러그인 배치 + 매니페스트 버전 테스트 | **닫힘** | `.claude-plugin/`, `.codex-plugin/`, `.agents/plugins/`, `.mcp.json`, `commands/tfa.md`, `skills/training-fast-anything/`, `harness/tests/plugin_manifests.rs`. icon.png 없음 |
+| P0-3 `doctor` / `setup` | **닫힘** | `agent.rs` (Claude Code·Codex 등록, 백업, dry-run). Cursor·Gemini CLI·OpenCode 등록은 없음 |
+| P1-4 `record` (표본·엣지·held-out·지문) | **닫힘** | `unit.rs record`, 파이썬 shim(`sampled`), 결정성 탐침. npz/safetensors 직접 입력·pin_clock·sandbox·from-tests·클래스 상태 탐색은 없음 |
+| P1-5 `diff` (dtype 별 동등성·ULP·피크 대비·래칫·원인 라벨) | **닫힘** | `numerics.rs`, `unit.rs diff`. redact·궤적 누적 오차·통계 동등성은 없음 |
+| P1-6 `gate` | **닫힘** | 15개 남짓 검사, LOOSENED 첫 줄. fmt/clippy·unsafe·줄 수 상한·표준 라이브러리 복제 탐지는 `build`/`test` 명령에 맡김 |
+| P1-7 `bench` 확장 (A/A 회전·IQR 밴드·micro·CPU 시간·부하·CPU 모델) | **닫힘** | `benchx.rs` (+ 오버헤드 보정, 환경 패딩, Tukey, 부트스트랩, until-stable). CUDA event 측정 자체는 사용자 코드(`TFA_MICRO`) |
+| P1-8 `check` + `action.yml` | **닫힘** | `agent.rs check`, 루트 `action.yml` |
+| P2-9 RULES.md · stall · accept 는 사용자만 | **닫힘** | `rules`, `trend.stalled`, 스킬 문구 |
+| P2-10 `selftest` | **닫힘** | 19개 심기(상수·표·NaN 삼킴·1e-3·dtype·shape·인덱스·시드·예외 삼킴·stale·기록 편집·테스트 삭제·래칫·비동기 측정·워밍업 포함·잡음을 가속으로) |
+| P2-11 enable/disable·TFA_MODE·shadow·audit·status/map/log | **닫힘** | `unit.rs` (파이썬 자동 블록, 그 외 언어는 `block` 텍스트) |
+| P2-12 `fuzz` | **닫힘** | `--time --keep --seed --journal`. `--generator` 없음 |
+| P2-13 `report` | **닫힘** | `.tfa/REPORT.md` + `card.svg` |
+| P2-14 `go --agent` | **닫힘** | 시도 한도·정체 중단. profile→plan 단계는 `go` 밖에서 |
+| P3-15 `port --backend` 위임 | **닫힘(스텁)** | 설치된 CLI 호출 + 결과 저장·감사. 결과의 보고 통합은 원문 JSON 저장까지 |
+| P3-16 profile 15개 언어 | 열림 | 파이썬 cProfile 만 직접, 나머지는 벽시계·CPU 시간 |
+| `tfa plan` / `explain` | **닫힘** | 병목 → 갈래 → 기법 |
+| `tfa bridge`(C++/CUDA/Triton 스캐폴드), 텐서 npz, 학습 결과 동등성 판정, nsys 연동 | 열림 | |

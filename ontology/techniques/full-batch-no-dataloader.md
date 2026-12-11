@@ -1,8 +1,8 @@
 # 미니배치 없을 때 데이터 전체를 한 배치로 미리 만들어 매 에폭 재사용(분산 시 랭크별 분할) (`full-batch-no-dataloader`)
 
-- 분류: `data-pipeline`
-- 병목: `dataloader-stall`, `python-overhead`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 분류: `preprocessing-reduction`
+- 병목: `dataloader-stall`, `preprocessing-cost`, `python-overhead`
+- 사용 저장소: 1개
 
 ## 사례
 

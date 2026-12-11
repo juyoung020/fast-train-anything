@@ -8,7 +8,7 @@ summary: LLM 을 단일 실행 파일로 배포하는 도구. 성능 관련 핵�
 speed_claims: []
 techniques:
   - id: small-matrix-no-pack-path
-    new: true
+    new: false
     name: 패킹·캐시 채우기·malloc 없이 원본 행렬에서 바로 RM×RN 타일 계산(C = Aᵀ·B 연속 배치 전제), 타일을 스레드에 duty 단위로 균등 분배
     category: cache-blocking
     bottlenecks: [memory-roundtrip, preprocessing-cost]
@@ -26,7 +26,7 @@ techniques:
     pitfalls: [캐시를 넘는 큰 행렬에서는 블록킹·패킹 있는 BLAS 보다 불리(헤더 주석 전제: 캐시에 들어가는 행렬)]
     training_use: LLM·정책 추론의 '가중치 행 × 활성' 곱처럼 A 가 이미 행 연속(Aᵀ) 일 때 패킹 생략
   - id: register-blocked-microkernel
-    new: true
+    new: false
     name: "남은 m,n 을 (min(m,5)<<4)|min(n,5) 로 switch 해 gemm<5,5>·<2,2>·<4,3> 등 타일을 재귀 선택(벡터 레지스터 32개 vs 16개 표 분리), 안쪽 루프는 #pragma GCC unroll 100"
     category: simd-intrinsics
     bottlenecks: [register-pressure]
@@ -41,7 +41,7 @@ techniques:
     pitfalls: [RM×RN 누산기 + 로드가 레지스터 수를 넘지 않게 레지스터 32/16 별 표]
     training_use: 꼬리 영역을 작은 타일 템플릿으로 덮어 스칼라 꼬리 루프 제거
   - id: pairwise-chunked-accumulation
-    new: true
+    new: false
     name: k 축을 CHUNK 단위로 누산한 부분합을 스택에 쌓고 룰러 함수(bsr(step & -step)) 횟수만큼 병합 — 이진 트리 합산으로 오차가 O(log k)
     category: precision
     bottlenecks: [numerical-drift]
@@ -59,7 +59,7 @@ techniques:
     pitfalls: [스택 부분합 RN×RM×log 단계만큼 메모리(레지스터 밖) 사용]
     training_use: fp16/bf16 긴 합산(큰 k, 긴 에피소드 리턴 합) 에서 정밀도를 떨어뜨리지 않고 같은 연산량
   - id: compensated-state-accumulation
-    new: true
+    new: false
     name: madder — Kahan 보상 곱셈-덧셈(오차 항 e 를 따로 누적), NEON badder 변형
     category: precision
     bottlenecks: [numerical-drift]
@@ -74,7 +74,7 @@ techniques:
     pitfalls: [-ffast-math 는 보상 항을 대수적으로 지워 버림]
     training_use: 저정밀 누적의 오차 보정
   - id: isa-feature-tiered-kernels
-    new: true
+    new: false
     name: llamafile_sgemm 진입 시 X86_HAVE(AVX/FMA/AVX2/AVX512F/VNNI/BF16…) 로 판별해 파일별(…_amd_avx2.cpp, _zen4.cpp, _arm82.cpp) 컴파일된 함수 선택
     category: simd-intrinsics
     bottlenecks: [instruction-throughput]

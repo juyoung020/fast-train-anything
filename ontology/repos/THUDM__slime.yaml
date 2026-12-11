@@ -38,7 +38,7 @@ speed_claims:
     caveats: ["fp8 블록 양자화 포함 시 100s"]
 techniques:
   - id: vmm-ldpreload-gpu-offload
-    new: true
+    new: false
     name: LD_PRELOAD 로 캐싱 할당자의 cudaMalloc/cudaFree 를 CUDA VMM API 로 바꿔 학습 프로세스 GPU 메모리를 통째로 해제·복원
     category: gpu-residency
     bottlenecks: [memory-capacity, kv-cache-memory]
@@ -52,7 +52,7 @@ techniques:
       - VMM 과 cudaIPC(cudaIpcGetMemHandle)는 호환 안 됨 → IPC 가중치 공유·DeepEP 시 끔
     training_use: 학습과 생성이 같은 GPU 를 교대로 쓸 때 텐서 참조를 일일이 찾지 않고 물리 메모리만 내린다
   - id: reloadable-nccl-group
-    new: true
+    new: false
     name: 오프로드 시 NCCL 프로세스 그룹을 파괴하고 재적재 때 재생성(dist.new_group 래핑)
     category: gpu-residency
     bottlenecks: [memory-capacity]
@@ -66,7 +66,7 @@ techniques:
       - MoE 다중 병렬 그룹의 NCCL 버퍼가 10GB 넘게 차지할 수 있음
     training_use: 롤아웃 단계 동안 통신 버퍼까지 비워 KV 캐시로 돌린다
   - id: kv-overflow-aware-gpu-sizing
-    new: true
+    new: false
     name: KV 캐시 넘침(선점·재프리필)이 없을 최소 GPU 수로 실험을 쪼개 병렬 실행
     category: scheduling-batching
     bottlenecks: [kv-cache-memory, tail-latency]
@@ -80,7 +80,7 @@ techniques:
       - 학습 쪽은 파라미터의 18배 이상 메모리 → Megatron CPU Adam 으로 맞춤
     training_use: "GPU 를 늘려도 최장 샘플 디코딩 시간은 그대로이므로 512 GPU 실험 1개 대신 256 GPU 실험 2개"
   - id: rollout-decode-latency-stack
-    new: true
+    new: false
     name: 단일 샘플 디코딩 지연 공략 — fp8 블록 양자화 롤아웃 + DeepEP 저지연 all2all + MTP 투기적 디코딩
     category: speculative-decoding
     bottlenecks: [latency-bound, tail-latency, communication]
@@ -96,7 +96,7 @@ techniques:
       - 학습 중 초안 모델은 갱신하지 않음
     training_use: RL 반복 시간의 상한인 최장 응답 디코딩 속도를 직접 올린다(perf/longest_sample_tokens_per_sec 감시)
   - id: oversample-partial-rollout
-    new: true
+    new: false
     name: 목표보다 많은 그룹을 과샘플링하고 완료 그룹이 차면 나머지를 중단, 접두사를 저장해 다음 롤아웃에 이어 생성
     category: async-pipelining
     bottlenecks: [tail-latency, straggler, gpu-idle]
@@ -127,7 +127,7 @@ techniques:
       - 중단된 그룹은 완료 데이터가 아니라 버퍼로 되돌림
     training_use: 빠른 생산자가 장벽 없이 다음 배치를 채워 학습 GPU 가 생성 꼬리를 기다리지 않게 한다
   - id: bitwise-deterministic-rl
-    new: true
+    new: false
     name: 결정적 추론(SGLang)+Megatron 결정 모드+NCCL Ring·cuBLAS 작업공간 고정으로 RL 실험 비트 재현
     category: verification
     bottlenecks: [correctness-risk]

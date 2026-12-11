@@ -10,7 +10,7 @@ summary: JAX 배치 MCTS(MuZero/Gumbel MuZero). 트리를 [B, num_simulations+1,
 speed_claims: []
 techniques:
 - id: batched-preallocated-search-tree
-  new: true
+  new: false
   name: 노드 수 = num_simulations+1 로 트리 배열 사전 할당, UNVISITED 인덱스 마스크, batch_update 로 배치별 노드 쓰기
   category: memory-layout
   bottlenecks:
@@ -25,7 +25,7 @@ techniques:
   pitfalls: []
   training_use: 탐색 기반 RL(AlphaZero류)을 가속기 배치로
 - id: gumbel-sequential-halving-search
-  new: true
+  new: false
   name: 루트에서 Gumbel-top-k 후보를 뽑고 sequential halving 으로 시뮬레이션 배분 → 시뮬레이션 수가 적어도 정책 개선
   category: algo-selection
   bottlenecks:

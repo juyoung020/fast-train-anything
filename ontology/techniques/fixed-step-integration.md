@@ -1,12 +1,23 @@
 # 할당 없는 RK4 + 슈퍼샘플링(내부 스텝) + 입력 1차 홀드 (`fixed-step-integration`)
 
 - 분류: `divergence`
-- 병목: `iteration-count`, `memory-capacity`, `python-overhead`, `tail-latency`
-- 사용 저장소: 5개
+- 병목: `branch-divergence`, `iteration-count`, `memory-capacity`, `python-overhead`, `tail-latency`, `wallclock-eval-cost`
+- 사용 저장소: 7개
 
-다른 이름: RK4 고정 스텝 기본 / 기본 EulerSolver(nsteps 하위 스텝), nsteps==1 이면 루프 없는 전용 경로로 디스패치 / 입력 고정 RK4/Euler 고정 스텝 적분기 / 학습 환경은 고정 스텝 RK4, 데이터용은 적응형 dopri5 / 할당 없는 RK4 + 슈퍼샘플링(내부 스텝) + 입력 1차 홀드
+다른 이름: RK4 고정 스텝 기본 / 감쇠·질량·최대속도 클램프를 포함한 고정 dt 반암시 오일러 적분을 개체 vmap 으로 / 고정 dt 다단계 적분(속도 AB2, 위치 AB3, 회전 Euler/Buss/국소 선형화) / 기본 EulerSolver(nsteps 하위 스텝), nsteps==1 이면 루프 없는 전용 경로로 디스패치 / 입력 고정 RK4/Euler 고정 스텝 적분기 / 학습 환경은 고정 스텝 RK4, 데이터용은 적응형 dopri5 / 할당 없는 RK4 + 슈퍼샘플링(내부 스텝) + 입력 1차 홀드
 
 ## 사례
+
+### [JSBSim-Team/jsbsim](../../analyses/JSBSim-Team__jsbsim.md)
+
+- 근거: [src/models/FGPropagate.cpp · FGPropagate::Integrate / integrator_translational_rate = eAdamsBashforth2](https://github.com/JSBSim-Team/jsbsim/blob/7a99f438711842fc86231ab6e3be37e184359b73/src/models/FGPropagate.cpp)
+- 학습에 쓰는 법: 다단계 AB 는 스텝당 미분 평가 1회 — RK4 대비 RHS 비용 1/4, 대신 이력 버퍼를 개체 상태에 포함
+- 함정: 다단계법은 미분값 이력(dqPQRidot 등 5칸)을 상태로 들고 다녀야 하고 리셋 시 이력도 초기화해야 함
+
+```
+case eAdamsBashforth2: Integrand += dt*(1.5*ValDot[0] - 0.5*ValDot[1]);
+case eAdamsBashforth3: Integrand += (1/12.0)*dt*(23.0*ValDot[0] - 16.0*ValDot[1] + 5.0*ValDot[2]);
+```
 
 ### [JuliaControl/ModelPredictiveControl.jl](../../analyses/JuliaControl__ModelPredictiveControl.jl.md)
 
@@ -24,6 +35,19 @@ k1 = @views k̄[(1nx + 1):(2nx)]
 
 - 근거: [tensoraerospace/aerospacemodel/b747/nonlinear/_integrators.py · rk4](https://github.com/TensorAeroSpace/TensorAeroSpace/blob/c4def9bda8035ec6996ed1a92bf63e14f0f4954e/tensoraerospace/aerospacemodel/b747/nonlinear/_integrators.py)
 - 학습에 쓰는 법: 환경 스텝 길이를 고정해 배치화·결정성을 확보한다.
+
+### [bold-lab-ai/JaxMARL](../../analyses/bold-lab-ai__JaxMARL.md)
+
+- 근거: [jaxmarl/environments/mpe/simple.py · SimpleMPE._integrate_state](https://github.com/bold-lab-ai/JaxMARL/blob/3f4f3d3fc5de08cf179b6dae7db68d40abe85b5f/jaxmarl/environments/mpe/simple.py)
+- 학습에 쓰는 법: 간단한 질점 물리는 고정 dt + select 클램프로 모든 env 가 같은 명령 흐름
+- 함정: over_max 계산이 speed=0 에서 0/0 — 선택되지 않아도 계산됨
+
+```
+p_pos += p_vel * self.dt
+p_vel = p_vel * (1 - self.damping)
+p_vel += (p_force / mass) * self.dt * moveable
+p_vel = jax.lax.select((speed > max_speed) & (max_speed >= 0), over_max, p_vel)
+```
 
 ### [e271828e/Flight.jl](../../analyses/e271828e__Flight.jl.md)
 

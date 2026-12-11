@@ -59,7 +59,7 @@ techniques:
       - FP8 + transpose_b=False 에선 B 스위즐 미지원(TODO KERN-1337)
     training_use: Ampere 급 GPU 직접 GEMM 의 기본 파이프라인 형태
   - id: accumulator-as-next-mma-operand
-    new: true
+    new: false
     name: 16x8 MMA 의 fp32 누산 조각을 레지스터 안에서 half 로 변환·재배치해 다음 16x16 MMA 의 A 피연산자로 바로 사용(공유메모리 왕복 없음, 연속 GEMM)
     category: tensor-cores
     bottlenecks: [memory-roundtrip, register-pressure]
@@ -76,7 +76,7 @@ techniques:
       - fp32→half 다운캐스트로 정밀도 손실 — attention P·V 처럼 범위가 정규화된 경우에 적합
     training_use: 2층 MLP(Linear→활성화→Linear)를 한 커널로 짤 때 첫 GEMM 결과를 레지스터에서 두 번째 GEMM 입력으로
   - id: weight-only-dequant-on-load
-    new: true
+    new: false
     name: 하드웨어 MMA 가 FP4 를 못 받으면 가중치만 4비트로 DRAM 에 두고 B 조각을 소비 직전 레지스터(또는 K-strip 단위 공유메모리)에서 bf16 으로 풀어 기존 밀집 MMA 에 공급 — 처리량이 아니라 상주(메모리) 이득
     category: quantization
     bottlenecks: [memory-capacity, memory-bandwidth]

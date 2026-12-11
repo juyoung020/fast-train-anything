@@ -8,7 +8,7 @@ summary: 실내 상승기류 속 소형 글라이더의 생존성(viability) 기
 speed_claims: []
 techniques:
   - id: chunked-resumable-archive
-    new: true
+    new: false
     name: 대량 롤아웃 결과를 청크 단위로 압축 저장, 체크섬 매니페스트로 재개·복구
     category: data-pipeline
     bottlenecks: [correctness-risk, serialization]
@@ -23,7 +23,7 @@ techniques:
       - "청크 해시(file_sha256)로 손상·부분 쓰기 감지"
     training_use: 오프라인 데이터셋·평가 아카이브 생성이 몇 시간 걸릴 때 청크별 완료 표시와 해시로 중단 지점부터 재개.
   - id: memory-aware-worker-count
-    new: true
+    new: false
     name: CPU 수·워커당 예상 메모리·상한으로 프로세스 수를 정하고 결정 근거를 매니페스트에 기록
     category: cpu-parallel
     bottlenecks: [memory-capacity, load-imbalance]
@@ -38,7 +38,7 @@ techniques:
     pitfalls: []
     training_use: 병렬 롤아웃 워커 수를 코어 수만이 아니라 메모리 예산으로 제한해 스왑·OOM 을 막고, 결정 이유를 로그에 남긴다.
   - id: surrogate-fidelity-ladder
-    new: true
+    new: false
     name: 바람장 모델을 W0~W3 충실도 사다리로 두고 단계별로 검증
     category: model-reduction
     bottlenecks: [wallclock-eval-cost]
@@ -50,7 +50,7 @@ techniques:
     pitfalls: []
     training_use: 학습은 싼 저충실도 환경에서, 검증은 고충실도로 올라가며 sim-to-real 간극을 단계적으로 확인한다.
   - id: fd-step-size-ladder
-    new: true
+    new: false
     name: 유한차분 민감도의 스텝 크기를 사다리로 스캔해 선택하고 근거 파일로 저장
     category: verification
     bottlenecks: [numerical-drift, correctness-risk]

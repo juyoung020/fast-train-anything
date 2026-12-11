@@ -23,7 +23,7 @@ techniques:
       - 변환은 사용자가 직접 골라야 함 — 자동 탐색 없음
     training_use: 마이크로 커널(GEMM 내부 루프)을 손으로 스케줄링해 C 로 뽑음
   - id: user-defined-instruction-replace
-    new: true
+    new: false
     name: 하드웨어 명령어(SIMD·가속기)를 의미가 같은 작은 프로시저로 정의하고, 코드 블록을 메모리 종류까지 맞춰 그 명령어 호출로 치환(replace_all, mem_aware)
     category: simd-intrinsics
     bottlenecks: [compute-bound, developer-time]

@@ -13,7 +13,7 @@ QLoRA 의 바닥. (1) 가중치 4비트 블록 양자화 NF4/FP4 + 이중 양자
 ### 이중 양자화 (double-quant-absmax)
 absmax 자체를 8비트 코드(256칸)+offset 으로. GEMM 안에서 `__ldg(&absmax_code[idx]) * __ldg(&absmax[blk>>8]) + offset` — 1KB 코드북은 read-only L1 에.
 
-### 8비트 블록 옵티마이저 (blockwise-8bit-optimizer-state)
+### 8비트 블록 옵티마이저 (quantized-optimizer-state)
 `kOptimizerStatic8bit2StateBlockwise` (`__launch_bounds__(256,3)`): g·state1·state2 를 CUB BLOCK_LOAD_WARP_TRANSPOSE 로 적재 → 공유메모리 분위수 표로 풀기 → Adam 갱신 → 새 블록 absmax 축약 → 다시 양자화·저장. 상태가 8바이트→2바이트/파라미터. NaN/Inf 기울기 원소는 상태를 0으로.
 
 ### 복제 공유메모리 표 (replicated-smem-table-bank-conflict)

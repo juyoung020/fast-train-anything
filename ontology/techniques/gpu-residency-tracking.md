@@ -1,8 +1,8 @@
 # GPU 텐서 핸들의 상주 여부를 추적해 불필요한 gather(장치→호스트 복사) 회피 (`gpu-residency-tracking`)
 
-- 분류: `memory-layout`
-- 병목: `host-sync`, `pcie-transfer`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 분류: `gpu-residency`
+- 병목: `gpu-idle`, `host-sync`, `pcie-transfer`
+- 사용 저장소: 1개
 
 ## 사례
 

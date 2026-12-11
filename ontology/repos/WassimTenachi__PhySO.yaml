@@ -8,7 +8,7 @@ summary: 물리 단위 제약 기호 회귀(Φ-SO). RNN 정책이 토큰 시퀀�
 speed_claims: []
 techniques:
   - id: risk-seeking-elite-policy-gradient
-    new: true
+    new: false
     name: 배치 상위 risk_factor 분위 엘리트만으로 정책경사(위험추구 PG)
     category: optimizer-design
     bottlenecks: [sample-efficiency]
@@ -25,7 +25,7 @@ techniques:
       - "최악이 아닌 최고 성능을 노리는 목표 - 평균 보상 최적화와 다름"
     training_use: 최적 1개를 찾는 탐색형 RL(설계·식 탐색)에서 상위 분위 샘플만 써서 기울기 분산과 비용을 줄인다.
   - id: grammar-prior-action-masking
-    new: true
+    new: false
     name: 물리 단위·길이·중첩·관계 사전을 행동 확률 마스크로 적용해 무효 후보 생성 차단
     category: problem-structure
     bottlenecks: [sample-efficiency, wallclock-eval-cost]
@@ -38,7 +38,7 @@ techniques:
       - "사전이 너무 강하면 정답 식을 배제할 수 있음"
     training_use: RL 행동 공간에 물리·문법 제약 마스크를 넣어 평가 낭비(무효 샘플)를 없앤다.
   - id: batched-lbfgs-free-constants
-    new: true
+    new: false
     name: 후보 식의 자유 상수를 torch L-BFGS 소수 스텝·초저 허용오차로 맞춤
     category: gradient-based
     bottlenecks: [wallclock-eval-cost, iteration-count]
@@ -54,7 +54,7 @@ techniques:
       - "스텝 수 상한(30)으로 틀린 식에 시간 낭비를 막음"
     training_use: 내부 최적화(상수 맞춤)를 고정 소수 스텝으로 잘라 바깥 탐색 처리량을 지킨다.
   - id: stack-postfix-program-execution
-    new: true
+    new: false
     name: 전위 토큰을 역순 스택으로 실행해 데이터 전체에 벡터화 평가
     category: vectorization
     bottlenecks: [python-overhead]
@@ -73,7 +73,7 @@ techniques:
       - "프로그램 단위 파이썬 루프(토큰 수만큼) - 데이터 축만 벡터화, 프로그램 축은 순차"
     training_use: 기호 후보 평가는 데이터 축을 torch 벡터화하고 토큰 루프만 파이썬으로 둔다.
   - id: parallel-mode-availability-check
-    new: true
+    new: false
     name: 다중 프로세스 실행 가능·유리 여부를 환경으로 자동 판정, 기본은 비활성
     category: cpu-parallel
     bottlenecks: [communication, serialization]

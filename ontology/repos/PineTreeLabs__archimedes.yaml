@@ -46,7 +46,7 @@ techniques:
       - 모양이 계속 바뀌면 재추적과 메모리 증가(docs/source/gotchas.md)
     training_use: 배치 크기·지평선 길이를 고정해 재추적을 막는다
   - id: scalar-expression-graph-sx
-    new: true
+    new: false
     name: 스칼라 기호(SX) 그래프로 스칼라 위주 연산 가속
     category: jit-compilation
     bottlenecks: [python-overhead, algorithmic-complexity]
@@ -65,7 +65,7 @@ techniques:
       - SX 는 보간·ODE·최적화 노드 불가, SX/MX 섞기는 오류가 잦음
     training_use: 동역학 RHS 처럼 스칼라 연산 위주인 함수는 SX 로, 그것을 부르는 바깥(적분·추정)은 MX 로 나눈다
   - id: scan-fold-constant-graph
-    new: true
+    new: false
     name: 루프를 fold 노드 하나로 — 길이와 무관한 고정 크기 그래프
     category: jit-compilation
     bottlenecks: [recompilation, memory-capacity]
@@ -98,7 +98,7 @@ techniques:
       - vmap 이 병렬 SIMD/스레드가 아니라 scan(fold) 위의 직렬 반복 — 배치 처리량 이득을 기대하면 안 됨
     training_use: API 편의용. 대량 병렬 환경에는 JAX/GPU 백엔드가 따로 필요
   - id: embed-solver-in-graph
-    new: true
+    new: false
     name: ODE·근 찾기·보간을 계산 그래프 노드로 내장
     category: kernel-structure
     bottlenecks: [python-overhead, launch-overhead]
@@ -115,7 +115,7 @@ techniques:
       - 보간표는 입력에 대해서만 미분 가능(데이터 값에 대해서는 아님)
     training_use: 시뮬 전체(적분+조회표)를 하나의 컴파일 함수로 만들어 파라미터 기울기를 SUNDIALS 민감도/AD 로 얻는다
   - id: sparse-ad-mode-selection
-    new: true
+    new: false
     name: 희소 자동미분 + 전진/역방향 자동 선택
     category: differentiation
     bottlenecks: [algorithmic-complexity]
@@ -131,7 +131,7 @@ techniques:
     pitfalls: []
     training_use: 동역학 야코비안(선형화·EKF)과 손실 기울기에 맞는 AD 방향을 프레임워크에 맡기고, 대형은 jvp/vjp 로 행렬 없이 쓴다
   - id: graph-to-c-static-workspace
-    new: true
+    new: false
     name: 그래프에서 C 생성 — arg/res/work 구조체 사전 할당, malloc 없음
     category: codegen
     bottlenecks: [memory-capacity, python-overhead]
@@ -151,7 +151,7 @@ techniques:
       - float_type 로 float32 생성 가능하나 정확도 검증은 사용자 몫
     training_use: 학습한 정책·필터·플랜트 모델을 MCU/HIL 용 할당 없는 C 로 내보내 실시간 스텝을 보장
   - id: lm-unconstrained-first-qp-fallback
-    new: true
+    new: false
     name: LM 스텝은 촐레스키 무제약 먼저, 경계 위반 때만 웜스타트 QP
     category: gradient-based
     bottlenecks: [iteration-count, wallclock-eval-cost]
@@ -169,7 +169,7 @@ techniques:
       - QP 실패 시 단순 clip 으로 후퇴
     training_use: 경계 있는 시뮬 파라미터 추정(sim-to-real 보정)에 쓰는 LM 구현 패턴
   - id: pem-kalman-residual-sysid
-    new: true
+    new: false
     name: 칼만 필터 혁신을 잔차로 쓰는 예측오차법(PEM)
     category: problem-structure
     bottlenecks: [sample-efficiency, numerical-drift]
@@ -188,7 +188,7 @@ techniques:
       - 기본 lm, 대안 BFGS/L-BFGS-B·IPOPT(limited-memory)
     training_use: 시뮬레이터 파라미터를 실측 로그에 맞출 때 순수 시뮬레이션 오차 대신 필터 혁신을 잔차로 쓰면 긴 궤적에서도 발산 없이 맞춰진다
   - id: hp-mesh-refinement
-    new: true
+    new: false
     name: 구간 중점 잔차 기반 hp 적응 격자 세분 (직교 배치)
     category: convergence-control
     bottlenecks: [iteration-count]

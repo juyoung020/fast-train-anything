@@ -30,7 +30,7 @@ speed_claims:
       - 벽시계 측정 잡음 크기 - import·시작 경로를 건드리지 않은 변경이면 보고된 변화는 잡음
 techniques:
   - id: worker-initializer-state-ship
-    new: true
+    new: false
     name: 프로세스 풀 작업자 초기화(initializer)에서 무거운 린터 객체를 dill 로 한 번만 역직렬화해 전역에 두고, 작업 단위(파일)에는 경로만 보냄 - 결과는 메시지·통계·map 데이터만 돌려받아 부모에서 checker 별 reduce
     category: cpu-parallel
     bottlenecks: [serialization, python-overhead]
@@ -51,7 +51,7 @@ techniques:
       - 작업자에서 동적 플러그인을 다시 로드해야 함(_deregister_checkers 후 load_plugin_modules)
     training_use: 롤아웃·평가 작업자에 정책·환경 설정을 initializer 로 한 번만 보내고 작업마다는 시드·인덱스만 전달, 결과는 작은 통계로 받아 부모에서 병합
   - id: cgroup-aware-worker-count
-    new: true
+    new: false
     name: 작업자 수를 os.cpu_count 대신 cgroup v2 cpu.max / v1 cfs_quota·shares 와 sched_getaffinity 중 작은 값으로, K8s 소수 코어는 1, Windows 는 56 상한
     category: thread-sync-reduction
     bottlenecks: [thread-oversubscription]
@@ -71,7 +71,7 @@ techniques:
       - Windows 56 상한은 CPython 이슈 94242(ProcessPoolExecutor 61 핸들 제한) 회피
     training_use: 컨테이너·클러스터 학습에서 데이터로더·환경 작업자 수를 할당 CPU(cgroup 할당량·affinity) 기준으로 잡아 과다 구독 방지
   - id: instruction-count-ci-benchmark
-    new: true
+    new: false
     name: CI 벤치를 시간 대신 CPU 명령어 수(CodSpeed 시뮬레이션, --jobs 자식 프로세스 포함)로 측정해 러너와 무관하게 만들고, 시스템 호출이 중요한 콜드스타트만 벽시계로 따로 측정
     category: measurement
     bottlenecks: [measurement-error]

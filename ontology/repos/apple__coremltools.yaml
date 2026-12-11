@@ -8,7 +8,7 @@ summary: PyTorch·TF 모델을 Core ML(MIL 중간표현)로 변환하고 압축(
 speed_claims: []
 techniques:
   - id: fold-affine-into-weights
-    new: true
+    new: false
     name: conv/linear 뒤의 BatchNorm·scale·bias·add, 앞의 pad를 가중치·바이어스·패딩 인자에 상수 접기
     category: kernel-fusion
     bottlenecks: [memory-roundtrip, launch-overhead]
@@ -30,7 +30,7 @@ techniques:
       - 상수 operand 일 때만 가능, 접은 뒤 출력 dtype이 바뀌지 않게 검사
     training_use: 배포용 정책 내보내기 전 정규화·바이어스·관측 정규화(평균/표준편차)를 첫 Linear에 접는다
   - id: sensitivity-weighted-kmeans-palettization
-    new: true
+    new: false
     name: 보정 데이터 기울기 제곱(Fisher 근사)으로 가중치 민감도를 재 가중 k-means 팔레트(LUT) 생성
     category: quantization
     bottlenecks: [memory-capacity, correctness-risk]
@@ -49,7 +49,7 @@ techniques:
       - 민감도 계산에 역전파가 필요 — 큰 모델은 다중 워커 경로(_compute_sensitivity_impl_multiple_workers)
     training_use: 정책 압축 시 행동 손실 기울기 제곱으로 중요한 가중치를 보존하는 가중 k-means
   - id: weight-palettization-lut
-    new: true
+    new: false
     name: 학습 중(DKM)·학습 후 팔레트화 둘 다 제공, 그룹별 LUT
     category: quantization
     bottlenecks: [memory-bandwidth, memory-capacity]

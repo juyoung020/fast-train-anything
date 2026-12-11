@@ -8,7 +8,7 @@ summary: 바둑·체스·장기·백개먼 등 보드게임을 JIT 가능한 JAX
 speed_claims: []
 techniques:
   - id: algebraic-invariant-instead-of-search
-    new: true
+    new: false
     name: 바둑 활로(단수) 판정을 BFS 대신 '의사 활로 수·인덱스 합·인덱스 제곱합' 불변량 등식으로
     category: problem-structure
     bottlenecks: [branch-divergence, algorithmic-complexity, iteration-count]
@@ -25,7 +25,7 @@ techniques:
       - 등식은 모든 의사 활로가 같은 칸일 때만 성립(코시-슈바르츠 등호 조건) — 정수 오버플로 범위 확인 필요
     training_use: 그래프 탐색·가변 반복이 필요한 규칙 판정을 합·제곱합 같은 축소 연산 불변량으로 바꿔 vmap 친화적으로
   - id: union-by-min-label
-    new: true
+    new: false
     name: 돌을 놓을 때 인접 아군 체인 id 들을 최소 id 로 한 번에 재라벨(증분 union) — 매 스텝 연결 성분 재계산 없음
     category: problem-structure
     bottlenecks: [algorithmic-complexity, branch-divergence]
@@ -40,7 +40,7 @@ techniques:
     pitfalls: []
     training_use: 연결 구조를 상태에 라벨로 저장해 두고 변경 지점 주변만 브로드캐스트 비교로 갱신
   - id: static-size-nonzero
-    new: true
+    new: false
     name: jnp.nonzero(size=1) 처럼 출력 크기를 고정해 동적 형상·호스트 동기화 회피
     category: thread-sync-reduction
     bottlenecks: [host-sync, recompilation]
@@ -54,7 +54,7 @@ techniques:
       - 찾지 못하면 fill_value(0) 반환 — 이후 select 로 무효 처리
     training_use: PyTorch 의 nonzero 동기화 문제를 JAX/고정 크기 인덱스(size=, fill_value=) 로 회피하는 일반 요령
   - id: zobrist-xor-reduce
-    new: true
+    new: false
     name: 반복 국면 판정용 Zobrist 해시를 테이블 gather + lax.reduce(bitwise_xor) 로 계산, 이력 배열과 일괄 비교
     category: vectorization
     bottlenecks: [algorithmic-complexity]

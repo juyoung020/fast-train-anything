@@ -1,10 +1,36 @@
-# GPU 세대(compute capability)별 실측 블록 크기·워프 수 표 (`per-arch-measured-tile-table`)
+# 장치 등급(g/p 소형, d 대형)·전치 형태·dtype·문제 크기별 GEMM 타일(bm,bn,bk,wm,wn) 표 (`per-arch-measured-tile-table`)
 
 - 분류: `autotuning`
 - 병목: `cache-miss`, `low-occupancy`, `register-pressure`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 사용 저장소: 3개
+
+다른 이름: GPU 세대(compute capability)별 실측 블록 크기·워프 수 표 / GPU 세대별(Ampere·Blackwell·RDNA·CDNA·Pascal) 양자화 형식×열 수 별 스레드·occupancy·타일·stream-k 설정 표 / 장치 등급(g/p 소형, d 대형)·전치 형태·dtype·문제 크기별 GEMM 타일(bm,bn,bk,wm,wn) 표
 
 ## 사례
+
+### [ggml-org/llama.cpp](../../analyses/ggml-org__llama.cpp.md)
+
+- 근거: [ggml/src/ggml-cuda/mmq-config-ampere.cuh · CASE(GGML_TYPE_..., nthreads, occupancy, I, J, sram_layout, K_vram, stream_k, fallback)](https://github.com/ggml-org/llama.cpp/blob/2ce91a907516f72be176f3bd9eb39a578b033060/ggml/src/ggml-cuda/mmq-config-ampere.cuh), [ggml/src/ggml-cuda/mmq.cuh · ggml_cuda_mmq_get_config](https://github.com/ggml-org/llama.cpp/blob/2ce91a907516f72be176f3bd9eb39a578b033060/ggml/src/ggml-cuda/mmq.cuh)
+- 학습에 쓰는 법: 커널 설정을 세대별 실측 표로 두고 런타임에 cc 로 고른다
+- 함정: 표 항목이 수백 개라 새 형식·새 GPU 마다 측정·추가가 필요
+
+```
+CASE(GGML_TYPE_Q2_0, 256, 1, 128,  64, GGML_CUDA_MMQ_SRAM_LAYOUT_Q8_0, MMQ_ITER_K, true, false);
+```
+
+### [ml-explore/mlx](../../analyses/ml-explore__mlx.md)
+
+- 근거: [mlx/backend/metal/matmul.cpp · GEMM_TPARAM_MACRO](https://github.com/ml-explore/mlx/blob/245dac1470d9179e0de202fb14455556cbe539b4/mlx/backend/metal/matmul.cpp)
+- 학습에 쓰는 법: 학습 GEMM 타일을 장치·형상 범주별 실측 표로 두고 실행 시 고른다
+- 함정: 표는 손 튜닝 — 새 장치 세대가 나오면 다시 재야 함
+
+```
+} else if (devc == 'd') { /* Large device */
+  if ((size_t)batch_size_out * M * N >= 1ul << 20) { /* large matmul */
+    if (out.dtype() != float32) {
+      if (2 * std::max(M, N) > K) { bm = 64; bn = 64; bk = 16; wm = 1; wn = 2; }
+      else if (!transpose_a && transpose_b) { bm = 64; bn = 32; bk = 32; wm = 2; wn = 2; }
+```
 
 ### [unslothai/unsloth](../../analyses/unslothai__unsloth.md)
 

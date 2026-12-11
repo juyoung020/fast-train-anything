@@ -8,7 +8,7 @@ summary: NASA CFD(Cart3D·FUN3D·OVERFLOW 등) 실행 관리 도구. 실행 행�
 speed_claims: []
 techniques:
   - id: c-extension-io-parser
-    new: true
+    new: false
     name: 큰 CSV·삼각망(.tri) 파일 읽기를 C 확장으로 - 행 수를 먼저 세어 NumPy 배열을 한 번에 할당하고 열별로 채움
     category: postprocessing-reduction
     bottlenecks: [postprocessing-cost, python-overhead]
@@ -28,7 +28,7 @@ techniques:
       - C 확장이 없으면 파이썬 경로로 폴백(추정 - 일반적 구성)
     training_use: 학습 로그·데이터셋 파싱처럼 반복되는 대용량 텍스트 후처리는 행 수 사전 계수 + 사전 할당 네이티브 파서로
   - id: case-property-cache
-    new: true
+    new: false
     name: 실행 행렬 케이스별 상태(반복 수·완료 여부 등)를 CaseCache 에 메모해 수천 케이스 상태 조회 시 파일 재파싱 방지
     category: postprocessing-reduction
     bottlenecks: [postprocessing-cost]
@@ -41,7 +41,7 @@ techniques:
       - 케이스가 다시 실행되면 clear_case 로 무효화 필요
     training_use: 대규모 실험(하이퍼파라미터 스윕) 상태판은 실행별 상태를 캐시하고 변경 시에만 무효화
   - id: phase-restart-checkpointing
-    new: true
+    new: false
     name: 케이스를 단계(phase)로 나눠 단계 끝마다 재시작 가능, 정지 파일로 단계 경계에서 안전 중단, 재실행 가능 단계 검사
     category: data-pipeline
     bottlenecks: [wallclock-eval-cost]
@@ -55,7 +55,7 @@ techniques:
     pitfalls: []
     training_use: 장시간 학습을 단계로 나누고 단계 경계에서 체크포인트·정지 신호 처리(큐 시간 제한 대응)
   - id: tiered-result-archiving
-    new: true
+    new: false
     name: 결과 정리를 clean(재시작 파일 등 일부) / archive(그룹·폴더 tar 후 원본 삭제) / skeleton(최소만 남김) 단계로 나눈 보관 정책
     category: postprocessing-reduction
     bottlenecks: [memory-capacity, postprocessing-cost]

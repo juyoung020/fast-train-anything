@@ -21,7 +21,7 @@ speed_claims:
       - "수치는 그림(assets/peak.png)으로만 제시"
 techniques:
   - id: lop3-magic-number-dequant
-    new: true
+    new: false
     name: INT4→FP16 역양자화를 lop3 + 지수부 매직넘버(0x6400)로 레지스터 안에서
     category: quantization
     bottlenecks: [instruction-throughput, compute-bound]
@@ -42,8 +42,8 @@ techniques:
       - "컴파일러가 (a & b) | c 를 LOP3 하나로 못 묶는 경우가 있어 인라인 PTX로 강제"
       - "대칭 영점(-8)을 SUB/ADD 상수에 접어 넣었으므로 비대칭 양자화엔 상수가 달라짐"
     training_use: 저비트 가중치를 쓰는 롤아웃 정책 추론·QLoRA 순전파에서 역양자화 비용을 정수 변환 명령 없이 2~3개 명령으로 줄인다
-  - id: offline-weight-prepack-mma-layout
-    new: true
+  - id: offline-weight-repack
+    new: false
     name: 양자화 가중치·스케일을 텐서코어 조각(fragment) 순서로 오프라인 재배열
     category: memory-layout
     bottlenecks: [uncoalesced-access, instruction-throughput]
@@ -61,7 +61,7 @@ techniques:
       - "형식이 커널 전용이라 다른 커널로 옮길 때 재패킹 필요"
     training_use: 고정 가중치(배포 정책·고정 교사 모델)는 한 번 재배열해 두고 매 스텝 역양자화가 곧바로 mma 입력 레지스터가 되게 한다
   - id: l2-evict-first-streaming-loads
-    new: true
+    new: false
     name: 한 번만 읽는 가중치는 L2 evict_first 캐시 힌트로 읽어 재사용 데이터(활성·출력) 자리를 지킴
     category: memory-layout
     bottlenecks: [cache-miss, memory-bandwidth]
@@ -127,7 +127,7 @@ techniques:
       - "중간 합을 FP16으로 내려 쓰므로 k가 매우 큰 경우 정밀도 손실 가능(추정)"
     training_use: 실제 모델의 작은·어정쩡한 행렬 크기에서 SM 수에 안 나눠떨어져 생기는 꼬리 손실을 없앤다
   - id: k-split-intra-block-reduce
-    new: true
+    new: false
     name: 출력 타일을 키우지 않고 워프 수를 늘리려 같은 출력 타일을 여러 워프가 k 방향으로 나눠 계산 후 공유메모리 로그 축소
     category: registers-occupancy
     bottlenecks: [low-occupancy, register-pressure]

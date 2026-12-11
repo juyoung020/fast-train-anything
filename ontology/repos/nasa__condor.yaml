@@ -8,7 +8,7 @@ summary: NASA Ames 의 수학 모델링 프레임워크. 수식처럼 쓴 모델
 speed_claims: []
 techniques:
   - id: solver-warm-start
-    new: true
+    new: false
     name: 이전 호출의 해를 다음 nlpsol/rootfinder 초기값으로(변수별 on/off)
     category: warm-start-continuation
     bottlenecks: [iteration-count]
@@ -27,8 +27,8 @@ techniques:
     pitfalls:
       - "변수별 플래그라 일부 변수만 웜스타트 가능. 파라미터가 크게 바뀌면 이전 해가 오히려 나쁜 초기값"
     training_use: 바깥 최적화(설계·정책)가 안쪽 풀이(트림·평형)를 반복 호출할 때 이전 해를 초기값으로 넣어 안쪽 반복 수를 줄인다.
-  - id: implicit-function-sensitivity
-    new: true
+  - id: implicit-function-ad
+    new: false
     name: 안쪽 풀이를 미분 가능한 연산자(Callback)로 감싸 해 위치에서 야코비안·헤시안 제공
     category: differentiation
     bottlenecks: [wallclock-eval-cost]
@@ -44,7 +44,7 @@ techniques:
       - "last_p 와 같을 때만 저장된 해를 쓰고, 다르면 추정 초기값에서 야코비안을 계산 — 해가 아닌 점의 민감도일 수 있음(코드 주석: 'try to update guess?')"
     training_use: 중첩 최적화에서 안쪽 해를 다시 풀지 않고 마지막 해에서 민감도를 계산해 바깥 기울기 비용을 줄인다.
   - id: event-root-spline-localization
-    new: true
+    new: false
     name: 이벤트 함수 영점을 최근 스텝 점들로 만든 스플라인 위에서 brentq 로 찾음
     category: divergence
     bottlenecks: [wallclock-eval-cost, correctness-risk]
@@ -61,7 +61,7 @@ techniques:
       - "이벤트 직후 점이 적으면 스플라인 차수를 낮춤(k<=3). 동시 이벤트는 separate_events 로 따로 저장"
     training_use: 충돌·접지 같은 이벤트가 있는 시뮬에서 적분기를 되돌리지 않고 보간 위에서 이벤트 시각을 찾아 비용을 줄인다.
   - id: sweeping-gradient-adjoint
-    new: true
+    new: false
     name: 이벤트 있는 ODE 의 스위핑 기울기법(역방향 adjoint 를 순방향 해 보간으로)
     category: differentiation
     bottlenecks: [memory-capacity, wallclock-eval-cost]

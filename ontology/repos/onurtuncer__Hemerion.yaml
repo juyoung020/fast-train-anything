@@ -27,8 +27,8 @@ speed_claims:
     normalized: null
     caveats: ["1 ms 타이머 해상도 적용 후 수치는 제시되지 않음(문제 원인 서술만)."]
 techniques:
-  - id: spin-then-sleep-backoff
-    new: true
+  - id: spin-then-sleep-worker-wait
+    new: false
     name: 공유메모리 버스 폴링을 yield 256회 후에만 50us sleep 으로 전환
     category: thread-sync-reduction
     bottlenecks: [latency-bound, thread-oversubscription]
@@ -44,7 +44,7 @@ techniques:
       - "추정: 코어 수보다 많은 프로세스가 스핀하면 yield 구간이 서로 CPU 를 빼앗는다."
     training_use: "CPU 환경 워커와 학습기 사이 공유메모리 핸드오프에서 응답이 us 단위일 때 짧게 스핀 후 sleep — 락·조건변수 왕복 지연 제거, 유휴 시 코어 낭비 방지."
   - id: acquire-release-phase-handshake
-    new: true
+    new: false
     name: 락 없이 atomic phase 값(posted/complete) 하나를 acquire/release 로 주고받는 트랜잭션 프로토콜
     category: thread-sync-reduction
     bottlenecks: [lock-contention, latency-bound]
@@ -58,7 +58,7 @@ techniques:
       - "단일 생산자·단일 소비자 전제. 종료는 kShutdownRequested phase 로 별도 신호."
     training_use: "환경 프로세스와 정책 프로세스 간 스텝 교환을 mutex 대신 phase 플래그 하나로."
   - id: windows-timer-resolution-1ms
-    new: true
+    new: false
     name: 프로세스 수명 동안 timeBeginPeriod(1) 로 Windows sleep 해상도를 15.6 ms 에서 1 ms 로
     category: thread-sync-reduction
     bottlenecks: [latency-bound, tail-latency]
@@ -73,7 +73,7 @@ techniques:
       - "windows.h 대신 extern 선언으로 매크로 오염 회피."
     training_use: "Windows 에서 sleep·폴링 기반 다중 프로세스 롤아웃·뷰어가 이상하게 느리면 타이머 해상도부터 확인."
   - id: pacing-lag-report
-    new: true
+    new: false
     name: 실시간 페이싱 루프가 매 스텝 목표 대비 지연을 기록하고 지켰는지(honoured) 보고·사이드카에 기록
     category: measurement
     bottlenecks: [measurement-error, tail-latency]
@@ -88,7 +88,7 @@ techniques:
       - "부품 기동 대기 시간은 restart 로 기준을 다시 잡아 지연에 섞이지 않게."
     training_use: "실시간 제약(예: 16.67 ms 제어 주기) 평가에서 늦은 스텝 수·최대 지연을 결과 파일에 같이 남겨 결과 신뢰도 판단."
   - id: unpaced-lockstep-seed-batch
-    new: true
+    new: false
     name: 몬테카를로는 페이싱 끄고(--rtf 0) 락스텝으로 돌려 결과를 시드만의 함수로, 시드 하나로 센서·난류 전부 파생
     category: verification
     bottlenecks: [wallclock-eval-cost, correctness-risk]

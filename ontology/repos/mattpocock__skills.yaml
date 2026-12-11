@@ -8,7 +8,7 @@ summary: 코딩 에이전트용 엔지니어링 스킬 모음(진단·TDD·리�
 speed_claims: []
 techniques:
   - id: tight-feedback-loop-first
-    new: true
+    new: false
     name: 고치기 전에 빠르고 결정적이며 실패를 잡을 수 있는 명령 하나부터 만들기
     category: diagnose
     bottlenecks: [developer-time, measurement-error]

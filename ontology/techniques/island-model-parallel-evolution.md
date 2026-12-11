@@ -1,10 +1,18 @@
 # 비동기 섬 모델 — 섬마다 독립 진화, 토폴로지 따라 이주(병렬성과 다양성을 동시에) (`island-model-parallel-evolution`)
 
 - 분류: `gradient-free`
-- 병목: `load-imbalance`, `wallclock-eval-cost`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 병목: `communication`, `load-imbalance`, `wallclock-eval-cost`
+- 사용 저장소: 2개
+
+다른 이름: 다중 개체군(섬)을 코어마다 돌리고 상위 개체만 주기적 이주 / 비동기 섬 모델 — 섬마다 독립 진화, 토폴로지 따라 이주(병렬성과 다양성을 동시에)
 
 ## 사례
+
+### [astroautomata/PySR](../../analyses/astroautomata__PySR.md)
+
+- 근거: [pysr/sr.py · populations=31, topn=12, fraction_replaced=0.00036, fraction_replaced_hof=0.0614](https://github.com/astroautomata/PySR/blob/a306393b1888d72fefab6c44b8ba3246a7c8fa67/pysr/sr.py), [README.md · Assuming we have 4 cores, this means 2 populations per core, so one is always running.](https://github.com/astroautomata/PySR/blob/a306393b1888d72fefab6c44b8ba3246a7c8fa67/README.md)
+- 학습에 쓰는 법: PBT·ES 같은 개체군 학습을 코어당 여러 개체군 + 드문 이주로 구성해 동기화 대기를 숨긴다.
+- 함정: 코어당 개체군 2개 이상으로 두어 하나가 이주 대기 중이어도 코어가 놀지 않게 함(README 주석)
 
 ### [esa/pygmo2](../../analyses/esa__pygmo2.md)
 

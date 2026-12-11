@@ -8,7 +8,7 @@ summary: 베이지안 최적화(RF/GP 대리모델)+경주(racing)·연속 반�
 speed_claims: []
 techniques:
   - id: multi-fidelity-successive-halving
-    new: true
+    new: false
     name: 연속 반감(SH)·Hyperband로 적은 예산에서 대부분 탈락
     category: hyperparameter-optimization
     bottlenecks: [wallclock-eval-cost, sample-efficiency]
@@ -29,7 +29,7 @@ techniques:
       - "incumbent_selection 기본 highest_observed_budget — 낮은 예산 최고점을 정답으로 착각하지 않도록 선택"
     training_use: RL/ML 하이퍼파라미터 탐색에서 budget=학습 스텝 수로 두고 eta=3 이면 매 단계 1/3만 다음 예산으로 올려 전체 학습량을 크게 줄인다.
   - id: racing-intensification
-    new: true
+    new: false
     name: 경주(racing) — 도전자를 N=1,2,4… 인스턴스/시드로 두 배씩 늘리며 incumbent와 비교
     category: hyperparameter-optimization
     bottlenecks: [wallclock-eval-cost, measurement-error]
@@ -44,7 +44,7 @@ techniques:
       - "max_config_calls(기본 3) 가 incumbent 평가 상한 — 잡음 큰 RL 은 시드 수를 늘려야 잘못된 incumbent 를 피함"
     training_use: 잡음 큰 RL 학습 결과를 비교할 때 나쁜 설정은 시드 1개에서 바로 버리고 유망한 설정만 시드를 두 배씩 늘려 확인한다.
   - id: surrogate-retrain-amortization
-    new: true
+    new: false
     name: 대리모델 재학습을 N개 제안마다 한 번
     category: surrogate-optimization
     bottlenecks: [algorithmic-complexity]
@@ -59,7 +59,7 @@ techniques:
       - "병렬 워커가 많으면 같은 모델로 제안이 몰려 다양성 감소 — 무작위 설정 교차 삽입으로 보완"
     training_use: 평가가 싸서 대리모델 학습이 병목이 될 때 모델 재학습 주기를 늘려 제안 비용을 상환한다.
   - id: interleaved-random-configs
-    new: true
+    new: false
     name: 대리모델 제안 사이에 무작위 설정을 확률적으로 끼워 넣기
     category: gradient-free
     bottlenecks: [sample-efficiency]
@@ -74,7 +74,7 @@ techniques:
       - "대리모델 예측이 상수에 가까워지는 경우(정보 없는 모델)에 탐색이 멈추는 것을 막는 장치. 확률을 0 으로 두면 수렴 보장 잃음"
     training_use: HPO 루프에서 일정 비율(예 20 %)은 무작위 설정으로 탐색해 대리모델 편향에 갇히지 않게 한다.
   - id: vectorized-acquisition-local-search
-    new: true
+    new: false
     name: 여러 국소 탐색의 이웃을 모아 획득함수를 한 번에 배치 평가
     category: vectorization
     bottlenecks: [python-overhead]
@@ -89,7 +89,7 @@ techniques:
       - "한 번에 얻는 이웃 수는 2→64 로 적응. 너무 크면 개선 못 하는 이웃까지 평가"
     training_use: 대리모델 위 획득함수 최대화는 후보를 배치로 묶어 모델 predict 호출 수를 줄인다(파이썬 오버헤드 감소).
   - id: async-parallel-trial-workers
-    new: true
+    new: false
     name: dask 워커에 시행을 비동기 제출, 첫 완료 시 다음 제안
     category: cpu-parallel
     bottlenecks: [wallclock-eval-cost, load-imbalance]
@@ -104,7 +104,7 @@ techniques:
       - "학습 데이터는 dask scatter 로 미리 뿌려야 매 시행 직렬화 비용이 없다"
     training_use: GPU 마다 워커 1개를 두고 끝난 워커에 바로 새 설정을 넣어 길이가 다른 학습 시행의 대기 시간을 없앤다.
   - id: parallel-tree-predict
-    new: true
+    new: false
     name: 랜덤 포레스트 트리별 예측을 스레드 병렬(sharedmem)로
     category: cpu-parallel
     bottlenecks: [python-overhead]
@@ -118,7 +118,7 @@ techniques:
     pitfalls: []
     training_use: 트리 앙상블 대리모델의 평균·분산(트리 간 분산)을 병렬로 구해 획득함수 평가를 빠르게 한다.
   - id: log-scaled-cost-transform
-    new: true
+    new: false
     name: 비용을 [0,1] 선형 스케일 후 로그 변환해 대리모델 학습
     category: surrogate-optimization
     bottlenecks: [ill-conditioning]

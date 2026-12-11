@@ -19,7 +19,7 @@ speed_claims:
       - "README 는 실측 가속은 TensorRT-LLM 구현으로 재라고 권함, 이 저장소의 fake_quant 는 정확도 시뮬용"
 techniques:
   - id: smoothquant-outlier-migration
-    new: true
+    new: false
     name: 활성 이상치를 채널 스케일로 가중치에 옮기는 동등 변환(앞 LayerNorm 에 접어 넣어 실행 비용 0)
     category: quantization
     bottlenecks: [numerical-drift, compute-bound]
@@ -39,7 +39,7 @@ techniques:
       - "LN 뒤에 오지 않는 Linear(o_proj, down_proj)는 이 방법으로 접을 곳이 없음"
     training_use: 정책·가치망 INT8 추론 전에 보정 롤아웃으로 채널별 max|X| 를 모아 앞 정규화층에 접어 넣는다
   - id: per-token-per-channel-absmax-scaling
-    new: true
+    new: false
     name: 활성은 토큰별(행), 가중치는 출력 채널별 absmax 대칭 스케일 — INT8 GEMM 바깥에서 행·열 스케일로 복원
     category: quantization
     bottlenecks: [numerical-drift]
@@ -56,7 +56,7 @@ techniques:
       - "per-tensor 정적 스케일은 속도가 가장 좋지만 정확도 손실이 큼(W8A8Linear 의 act_quant 옵션으로 비교)"
     training_use: GEMM 출력에 행 스케일 x 열 스케일만 곱하면 되므로 에필로그 융합이 쉬운 양자화 입도
   - id: calibration-absmax-hooks
-    new: true
+    new: false
     name: forward hook 으로 모든 Linear 입력의 채널별 max|X| 를 보정 데이터 512개에 걸쳐 누적
     category: diagnose
     bottlenecks: [correctness-risk]

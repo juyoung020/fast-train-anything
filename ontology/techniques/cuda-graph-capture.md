@@ -1,10 +1,10 @@
 # 학습 스텝의 순전파+역전파만 CUDA 그래프로 캡처, 클리핑·optimizer.step 은 그래프 밖 (`cuda-graph-capture`)
 
 - 분류: `launch-sync`
-- 병목: `host-sync`, `launch-overhead`, `python-overhead`
-- 사용 저장소: 16개
+- 병목: `gpu-idle`, `host-sync`, `launch-overhead`, `python-overhead`
+- 사용 저장소: 26개
 
-다른 이름: AQLM 커널 호출 디코드를 CUDA Graph 로 녹화해 발사 비용 제거(README 3배) / CUDA Graph 트리 — 그래프 여러 개가 메모리 풀 하나를 공유, 그래프 브레이크 사이에도 재생 / GPU 환경이면 정책 forward + env step 의 지평선 전체를 CUDA Graph 하나로 녹화·재생 / wp.ScopedCapture 로 스텝 전체 녹화, capture_while/capture_if 조건 노드 / 디코드 순전파를 처음 호출 때 별도 스트림 워밍업 후 CUDA Graph 로 녹화, 이후 정적 입력 버퍼에 복사하고 재생 / 메가커널 런치 묶음을 CUgraph로 만들어 스텝마다 재생 / 수집기 정책을 torch.compile 또는 CudaGraphModule 로 래핑(정적 추론 배치) / 스텝 전체를 wp.ScopedCapture 로 녹화 후 capture_launch 로 재생 / 스텝 커널 묶음을 CUDA Graph로 녹화·재생, 바뀐 파라미터만 갱신 / 옵티마이저 스텝 전체를 CUDA Graph 로 캡처(lr 은 장치 텐서로 살아 있게) / 집합 통신 반복을 CUDA Graph 로 녹화해 실행 오버헤드 없는 순수 통신 시간 측정 / 충돌·제어·지표 포함 프레임 전체 캡처, 캡처 전 할당과 eager warm-up 1프레임 / 커널 실행 thunk 열을 커맨드 버퍼(CUDA Graph)로 변환해 재생 / 틱을 장치/호스트 단계 고리로 만들고 호스트 단계에서만 잘라 구간마다 CUDA Graph 1개 / 학습 스텝 정방향·역방향·옵티마이저·FP8 가중치 갱신을 shape 키별 CUDA Graph로 캡처·재생 / 학습 스텝의 순전파+역전파만 CUDA 그래프로 캡처, 클리핑·optimizer.step 은 그래프 밖
+다른 이름: AQLM 커널 호출 디코드를 CUDA Graph 로 녹화해 발사 비용 제거(README 3배) / CUDA Graph 모드에선 더미 최대 크기로 타일·버퍼 상한을 고정하고 plan 만 재실행(그래프 재녹화 없음) / CUDA Graph 트리 — 그래프 여러 개가 메모리 풀 하나를 공유, 그래프 브레이크 사이에도 재생 / GPU 환경이면 정책 forward + env step 의 지평선 전체를 CUDA Graph 하나로 녹화·재생 / MoE 부분 CUDA 그래프 — 정적 부분만 캡처, dispatch~combine 은 밖에 / StaticCaptureTraining — 11회 워밍업(사이드 스트림) 후 forward+backward+AMP 를 torch.cuda.graph 로 녹화·재생 / TinyJit — 첫 호출은 일반 실행, 두 번째 호출에서 커널 열을 캡처, 이후는 캡처된 선형 열을 입력 버퍼만 바꿔 재생(장치 그래프로 묶음) / cuda_graph_impl/cuda_graph_scope로 정적 shape 학습 스텝 그래프 캡처(고정 길이 패킹 필요, 정적 버퍼 수 GB 추가) / wp.ScopedCapture 로 스텝 전체 녹화, capture_while/capture_if 조건 노드 / 고정된 커널 시퀀스(ILU 스윕×색)를 스트림 캡처, 재호출 시 cudaGraphExecUpdate로 인자만 갱신 / 디코드 순전파를 처음 호출 때 별도 스트림 워밍업 후 CUDA Graph 로 녹화, 이후 정적 입력 버퍼에 복사하고 재생 / 메가커널 런치 묶음을 CUgraph로 만들어 스텝마다 재생 / 상수 모양 내부 할당만 쓰고 제어 흐름 없는 정적 구간을 찾아 CUDA Graph 캡처 함수로 재작성 / 스텝 전체를 wp.ScopedCapture 로 녹화해 capture_launch 로 재생 / 스텝 커널 묶음을 CUDA Graph로 녹화·재생, 바뀐 파라미터만 갱신 / 스트림 캡처·명시적 노드 구성으로 커널 묶음을 그래프로 한 번에 실행 / 실행 계획에서 CUDA 그래프를 직접 생성하고 포인터만 update_cuda_graph 로 바꿔 재사용 / 엔진 실행(enqueueV3)을 CUDA Graph 로 캡처해 재생(trtexec 기본 켜짐) / 옵티마이저 스텝 전체를 CUDA Graph 로 캡처(lr 은 장치 텐서로 살아 있게) / 인자 설명자(모양·dtype·장치)를 키로 CUDA Graph 를 캐시하고 정적 입력 버퍼에 복사 후 재생하는 변환 / 전체 이터레이션 CUDA Graph(FullCudaGraphWrapper) / 집합 통신 반복을 CUDA Graph 로 녹화해 실행 오버헤드 없는 순수 통신 시간 측정 / 커널 실행 thunk 열을 커맨드 버퍼(CUDA Graph)로 변환해 재생 / 틱을 장치/호스트 단계 고리로 만들고 호스트 단계에서만 잘라 구간마다 CUDA Graph 1개 / 학습 스텝 정방향·역방향·옵티마이저·FP8 가중치 갱신을 shape 키별 CUDA Graph로 캡처·재생 / 학습 스텝의 순전파+역전파만 CUDA 그래프로 캡처, 클리핑·optimizer.step 은 그래프 밖
 
 ## 사례
 
@@ -29,10 +29,58 @@ with torch.cuda.graph(self.graph, stream=s): self.static_output = super(...).for
 - 함정: 캡처는 워밍업에서만, 두 번째 방문에 eager 손실과 비교하는 자기검사 후 seal().
 - 함정: AccumulateGrad가 돌지 않으므로 p.grad를 직접 연결해야 한다.
 
+### [Lightning-AI/lightning-thunder](../../analyses/Lightning-AI__lightning-thunder.md)
+
+- 근거: [thunder/transforms/cudagraph.py · CUDAGraphRunner / CUDAGraphTransform / to_arg_descriptor](https://github.com/Lightning-AI/lightning-thunder/blob/697b83fe17b1843f0136f25a266bf9ebe0b09640/thunder/transforms/cudagraph.py)
+- 학습에 쓰는 법: 파이썬 오버헤드가 큰 작은 모델 학습 스텝을 그래프로
+- 함정: 정적 버퍼 복사 비용이 생김 — 입력이 큰데 커널이 적으면 이득 작음
+
+### [NVIDIA-NeMo/Megatron-Bridge](../../analyses/NVIDIA-NeMo__Megatron-Bridge.md)
+
+- 근거: [docs/performance-guide.md · CUDA graph to eliminate repeated static host code execution](https://github.com/NVIDIA-NeMo/Megatron-Bridge/blob/2e5d458814049b7b4d9bbd20ec1ce5955d70dda8/docs/performance-guide.md)
+- 학습에 쓰는 법: 작은 커널이 많은 모델(작은 hidden, FP8 이득이 안 보일 때)에 우선 적용.
+- 함정: 가변 길이·토큰 드롭 없는 MoE는 제한적.
+- 함정: PP>1이면 정적 버퍼 10GB 이상 가능.
+
+### [NVIDIA/TensorRT](../../analyses/NVIDIA__TensorRT.md)
+
+- 근거: [samples/trtexecCommon/sampleInference.cpp · EnqueueGraph](https://github.com/NVIDIA/TensorRT/blob/249202464db09fcc17661af1c51a7f9c282e94cd/samples/trtexecCommon/sampleInference.cpp)
+- 학습에 쓰는 법: 고정 모양 추론은 그래프 캡처
+- 함정: 그래프 재생 중엔 층별 타이밍 수집이 안 됨(경고 출력)
+
+### [NVIDIA/cuda-samples](../../analyses/NVIDIA__cuda-samples.md)
+
+- 근거: [cpp/3_CUDA_Features/simpleCudaGraphs/simpleCudaGraphs_capture.cu · cudaGraphsUsingStreamCapture](https://github.com/NVIDIA/cuda-samples/blob/0ec046d5e99d7214cc8e9fbac2cc1e66f3019878/cpp/3_CUDA_Features/simpleCudaGraphs/simpleCudaGraphs_capture.cu)
+- 학습에 쓰는 법: 고정 형상 학습 단계 전체를 그래프로
+
+### [NVIDIA/cudnn-frontend](../../analyses/NVIDIA__cudnn-frontend.md)
+
+- 근거: [docs/developer/misc.mdx · Native CUDA Graph API (populate_cuda_graph / update_cuda_graph)](https://github.com/NVIDIA/cudnn-frontend/blob/d7bf98fe0f02aa17ff2fb7cb248a623f8c6c3ca3/docs/developer/misc.mdx)
+- 효과: claim: user object 가 붙은 그래프는 작은 그래프에서 재생당 약 1-2 us 추가; source: docs/developer/misc.mdx; conditions: H100, CUDA 13
+- 학습에 쓰는 법: 주소만 바뀌는 반복 스텝을 재캡처 없이 그래프로.
+- 함정: CUDNN_CUDA_GRAPH_RETENTION=none 이면 계획 수명을 앱이 관리해야 — 아니면 낡은 코드 재생
+
 ### [NVIDIA/nccl-tests](../../analyses/NVIDIA__nccl-tests.md)
 
 - 근거: [src/common.cu · cudaGraphLaunches (cudaGraphInstantiate / cudaGraphLaunch)](https://github.com/NVIDIA/nccl-tests/blob/826b3e67e00e479cba37196806a5e310bf1adb20/src/common.cu)
 - 학습에 쓰는 법: 통신 커널도 그래프 캡처 가능함을 확인하고 학습 스텝 그래프에 넣는다
+
+### [NVIDIA/physicsnemo](../../analyses/NVIDIA__physicsnemo.md)
+
+- 근거: [physicsnemo/utils/capture.py · _StaticCapture._cuda_graph_forward](https://github.com/NVIDIA/physicsnemo/blob/9e5d1e171a883940ba3cd512cabbf3abf559bac1/physicsnemo/utils/capture.py)
+- 학습에 쓰는 법: 작은 대리모델·정책망 학습 스텝의 launch 오버헤드 제거
+- 함정: 분산 학습에선 녹화 전 barrier + 임시 sleep(PHYSICSNEMO_CUDA_GRAPH_CAPTURE_DELAY, 기본 10초) — PyTorch 이슈 우회
+- 함정: 기울기는 zero_grad(set_to_none=True) 로, 다른 그래프가 같은 기울기를 쓰면 잘못된 메모리 접근
+- 함정: 모델 meta.cuda_graphs 가 False 면 자동으로 끔
+
+```
+if self.iteration < self.cuda_graph_warmup:   # 기본 11 (DDP)
+    self.replay_stream.wait_stream(torch.cuda.current_stream())
+    with torch.cuda.stream(self.replay_stream): output = self._amp_forward(...)
+...
+with torch.cuda.graph(self.graph): output = self._amp_forward(...)
+self.graph.replay()
+```
 
 ### [NVIDIA/warp](../../analyses/NVIDIA__warp.md)
 
@@ -74,6 +122,17 @@ self.exc_graph.launch(stream)
 - 효과: claim: 3x speedup; source: README.md; conditions: 노트북 예제
 - 학습에 쓰는 법: 커스텀 연산이 많은 작은 배치 추론은 그래프 재생이 커널 개선보다 클 수 있다
 
+### [apache/tvm](../../analyses/apache__tvm.md)
+
+- 근거: [src/relax/transform/rewrite_cuda_graph.cc · CUDAGraphRewritePlanner](https://github.com/apache/tvm/blob/77f5bb6f91353a417178941c3e2569cf8d26f722/src/relax/transform/rewrite_cuda_graph.cc)
+- 학습에 쓰는 법: 정책 추론·환경 스텝에서 모양이 고정된 구간만 그래프로 캡처
+
+```
+* A region is a subgraph of the Relax function that are executed statically. A region is executed
+* statically if 1) it only depends on the memory allocated internally in the Relax function with
+* constant shapes, 2) it only contains kernel launches (there are no control flow).
+```
+
 ### [breuerpeter/nexus](../../analyses/breuerpeter__nexus.md)
 
 - 근거: [nexus_uav/_src/core/stages.py · build_ring / partition](https://github.com/breuerpeter/nexus/blob/69cfbf86b6f87bffa21ecb9f3b1a4f5ace5a091e/nexus_uav/_src/core/stages.py), [nexus_uav/_src/core/loop.py · wp.ScopedCapture / wp.capture_launch](https://github.com/breuerpeter/nexus/blob/69cfbf86b6f87bffa21ecb9f3b1a4f5ace5a091e/nexus_uav/_src/core/loop.py), [docs/design/execution.md · ## Capture](https://github.com/breuerpeter/nexus/blob/69cfbf86b6f87bffa21ecb9f3b1a4f5ace5a091e/docs/design/execution.md)
@@ -92,19 +151,23 @@ with wp.ScopedCapture() as cap:
 graphs.append(cap.graph)
 ```
 
+### [flashinfer-ai/flashinfer](../../analyses/flashinfer-ai__flashinfer.md)
+
+- 근거: [include/flashinfer/attention/scheduler.cuh · enable_cuda_graph / padded_batch_size](https://github.com/flashinfer-ai/flashinfer/blob/a27e4bdf46a97cbcb71cadc738245ab9041f8166/include/flashinfer/attention/scheduler.cuh)
+- 학습에 쓰는 법: 가변 크기 스텝을 그래프로 묶으려면 버퍼·그리드는 최대치로 고정하고 실제 크기는 장치 메모리의 인덱스로 전달
+- 함정: 그래프 모드에선 split_kv 를 항상 켬(조건이 길이에 따라 바뀌면 그래프 무효) — 짧은 배치에서 약간 손해
+
+```
+// When CUDA graphs are enabled, the lengths of sequences determined by qo_indptr_h can vary.
+// We assume that the dummy data based on which the CUDA graph is created fixes the maximum number of tokens.
+const uint64_t max_seq_len = total_num_rows - batch_size + 1;
+```
+
 ### [google-deepmind/mujoco_warp](../../analyses/google-deepmind__mujoco_warp.md)
 
 - 근거: [mujoco_warp/_src/cli.py · unroll](https://github.com/google-deepmind/mujoco_warp/blob/1dff72d5c6cf2b927816af6889bbc854f6c48eb9/mujoco_warp/_src/cli.py)
-- 학습에 쓰는 법: RL 스텝(물리+관측+보상)을 graph 하나로 녹화해 Python 런치 오버헤드 제거.
-- 함정: 캡처 전 메모리 할당·eager warm-up 필요
-- 함정: timestep·launch 차원이 바뀌면 재캡처
-
-```
-with wp.ScopedCapture() as capture:
-  fn(*args)
-...
-wp.capture_launch(graph)
-```
+- 학습에 쓰는 법: RL 스텝을 그래프 재생 1번으로
+- 함정: 캡처 전 할당·eager 워밍업 1프레임 필수, dt·launch 차원이 바뀌면 재캡처
 
 ### [meco-group/campd](../../analyses/meco-group__campd.md)
 
@@ -143,18 +206,11 @@ with torch.cuda.graph(graph, capture_error_mode=self.capture_error_mode):
 graph.replay()   # 캡처 스텝도 실제 갱신되도록 즉시 1회 재생
 ```
 
-### [newton-physics/newton](../../analyses/newton-physics__newton.md)
+### [mlcommons/training_results_v6.0](../../analyses/mlcommons__training_results_v6.0.md)
 
-- 근거: [docs/guide/performance.rst · Reduce Python launch overhead / Capture a simulation frame](https://github.com/newton-physics/newton/blob/97fed3200ac90944a790de47b5daa90cb8c784bc/docs/guide/performance.rst)
-- 학습에 쓰는 법: RL 프레임(물리 하위스텝+충돌+보상)을 graph 하나로 캡처해 런치당 수 µs 의 파이썬 비용을 제거.
-- 함정: warm-up 프레임이 시뮬을 진행시키므로 비교 시 감안하거나 초기 상태(솔버 이력 포함) 복원
-
-```
-self.simulate()  # warm-up
-with wp.ScopedCapture(device=model.device) as capture:
-    self.simulate()
-self.graph = capture.graph
-```
+- 근거: [NVIDIA/benchmarks/llama2_70b_lora/implementations/nemo/callback_warmup.py · FullCudaGraphWrapper (MCORE_CUDA_GRAPH, cuda_graph_warmup_steps)](https://github.com/mlcommons/training_results_v6.0/blob/eabf23a07b2a0c60a289ff871dc3a46fff0d0421/NVIDIA/benchmarks/llama2_70b_lora/implementations/nemo/callback_warmup.py)
+- 학습에 쓰는 법: 고정 형상 학습 스텝은 이터 전체를 그래프로
+- 함정: CUDA_DEVICE_MAX_CONNECTIONS=1, TORCH_NCCL_AVOID_RECORD_STREAMS=1 같이 설정
 
 ### [openxla/xla](../../analyses/openxla__xla.md)
 
@@ -174,20 +230,42 @@ we support efficient execution of both A, B and A, B', using only max(mem(A, B),
 and make sure graph B doesn't clobber there memory when reusing the CUDA graphs pool.
 ```
 
-### [pytorch/rl](../../analyses/pytorch__rl.md)
+### [ref/nvidia](../../analyses/ref__nvidia.md)
 
-- 근거: [torchrl/collectors/_single.py · Collector.__init__ (compile_policy, cudagraph_policy)](https://github.com/pytorch/rl/blob/e53e12fc4f207b2b478d94f8f7bc019b87fb9ba7/torchrl/collectors/_single.py)
-- 학습에 쓰는 법: 작은 정책 MLP 추론의 커널 런치 오버헤드를 그래프 재생으로 없앤다.
-- 함정: CUDA Graph 는 고정 배치 크기 필요 - async-shm-static 은 정적 추론 배치 옵션과 함께
-- 함정: 포크된 하위 프로세스에서 cuda.synchronize 직접 호출 금지(_cuda_sync_if_initialized)
-
-```
-cudagraph_policy (bool or Dict[str, Any], optional): if ``True``, the policy will be wrapped
-    in :class:`~tensordict.nn.CudaGraphModule` with default kwargs.
-```
+- 근거: [https://arxiv.org/html/2603.07685v2 · 4.3.6 CUDA Graphs](https://github.com/ref/nvidia/blob/0000000000000000000000000000000000000000/https://arxiv.org/html/2603.07685v2)
+- 효과: claim: GB200 DeepSeek-V3 종단 ~10%, 메모리 ~7 GB 추가; source: https://arxiv.org/html/2603.07685v2; conditions: ''
+- 학습에 쓰는 법: CPU 런치 병목 제거.
+- 함정: 드롭리스 MoE 동적 모양은 호스트 동기 필요 — 동기 없는 커널과 함께
 
 ### [shacklettbp/madrona](../../analyses/shacklettbp__madrona.md)
 
 - 근거: [src/mw/cuda_exec.cpp · makeTaskGraphRunGraph (cuGraphAddKernelNode, cuGraphInstantiate)](https://github.com/shacklettbp/madrona/blob/86457089d677d94e2826613c8ba62d180b50ab41/src/mw/cuda_exec.cpp)
 - 학습에 쓰는 법: Python에서 step() 한 번이 그래프 한 번 재생
+
+### [su2code/SU2](../../analyses/su2code__SU2.md)
+
+- 근거: [Common/src/linear_algebra/CSysMatrixGPU.cu · InstantiateOrUpdateGraph / cudaStreamBeginCapture(aux_stream)](https://github.com/su2code/SU2/blob/2360b8c70b3f22f1a9180f700acd1a9f03e7ecbf/Common/src/linear_algebra/CSysMatrixGPU.cu)
+- 학습에 쓰는 법: 버퍼 포인터가 바뀌는 학습 스텝도 그래프를 버리지 말고 cudaGraphExecUpdate로 인자만 갈아 끼운다
+- 함정: 매 호출 재인스턴스화는 그냥 launch보다 비싸다 — 토폴로지가 같으면 Update만
+
+```
+cudaGraphInstantiate ... allocates and builds the executable graph, at a cost that grows with the node count
+..., so doing it on every call would cost more than simply launching the kernels ...
+cudaGraphExecUpdate keeps the executable graph and only rewrites the kernel arguments that changed
+if (cudaGraphExecUpdate(exec, graph, &info) == cudaSuccess) return;
+```
+
+### [tinygrad/tinygrad](../../analyses/tinygrad__tinygrad.md)
+
+- 근거: [tinygrad/engine/jit.py · _TinyJit.__call__ / CapturedJit](https://github.com/tinygrad/tinygrad/blob/2fd7d3f80f6e58c9a7c04510e8c499c2cb12305d/tinygrad/engine/jit.py)
+- 학습에 쓰는 법: 학습 스텝 함수를 TinyJit 처럼 '두 번째 호출 캡처'로 만들면 초기화 부작용 없이 그래프화
+- 함정: 두 번째 호출에서 캡처 — 첫 호출의 지연 초기화가 캡처에 섞이지 않게
+- 함정: 텐서가 아닌 반환값은 캡처 불가(_check_no_non_tensor_return)
+
+```
+self.cnt: int = 2 if self.fxn is None else 0
+if not JIT or self.cnt == 0:
+elif self.cnt == 1:
+  if DEBUG >= 1: print(f"JIT captured {len(self._exports)} exports with {len(input_buf_uops)} inputs")
+```
 

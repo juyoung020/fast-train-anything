@@ -18,7 +18,7 @@ speed_claims:
     caveats: ["작은 배치에서는 이 100µs 가 무시할 수 없다고 README가 직접 경고"]
 techniques:
   - id: single-block-lp-solver-in-smem
-    new: true
+    new: false
     name: 작은 LP(제약 NC, 변수 NV가 컴파일 상수)를 스레드블록 하나의 공유메모리에 올려 아핀 스케일링 내부점법 고정 5회 + cuSolverDx posv·cuBLASDx GEMM 으로 푼다
     category: linear-algebra
     bottlenecks: [host-sync, latency-bound, launch-overhead]

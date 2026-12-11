@@ -8,7 +8,7 @@ summary: MLCommons AlgoPerf — 학습 알고리즘(옵티마이저·스케줄·
 speed_claims: []
 techniques:
   - id: time-to-target-untimed-eval
-    new: true
+    new: false
     name: 목표 도달 시간 측정 — 스텝마다 cuda.synchronize 후 시각(DDP 는 랭크 간 시각 동기), 평가는 eval_period 마다 시간 밖, prepare_for_eval 은 시간 안
     category: measurement
     bottlenecks: [measurement-error, postprocessing-cost]
@@ -31,7 +31,7 @@ techniques:
       - "매 스텝 synchronize 는 측정 정확도용 — 실제 학습 코드에선 비용"
     training_use: 학습 가속 주장을 '같은 목표 지표 도달 벽시계'로, 평가·로그를 분리해 보고.
   - id: performance-profile-aggregate
-    new: true
+    new: false
     name: 워크로드별 목표 도달 시간을 최고 제출 대비 비율 τ 로 정규화해 누적분포 ρ(τ) 면적으로 순위
     category: measurement
     bottlenecks: [measurement-error]
@@ -46,7 +46,7 @@ techniques:
       - "목표 미도달은 τ=∞ — 한 워크로드라도 실패하면 손해(견고성 반영)"
     training_use: 여러 환경·과제에서 학습 레시피를 비교할 때 평균 속도비 대신 성능 프로파일로 '얼마나 자주 최고에 가까운가'를 본다.
   - id: held-out-workload-variants
-    new: true
+    new: false
     name: 제출 후 무작위로 뽑는 숨은 워크로드 변형(구조·정규화 변경)으로 기준 과적합 튜닝 방지
     category: verification
     bottlenecks: [correctness-risk]

@@ -8,7 +8,7 @@ summary: 최내곽 루프 어셈블리(x86 AT&T/Intel, AArch64)를 정적으로 
 speed_claims: []
 techniques:
   - id: static-port-pressure-throughput
-    new: true
+    new: false
     name: 명령어별 실행 포트 후보에 부하를 최적 분배해 루프 1회 최소 사이클(처리량 하한) 예측
     category: diagnose
     bottlenecks: [instruction-throughput, compute-bound]
@@ -23,7 +23,7 @@ techniques:
       - 모르는 명령어가 있으면 전체 처리량 출력을 거부(--ignore-unknown은 0 사이클로 처리)
     training_use: SIMD 보상·동역학 루프의 어셈블리를 넣어 포트 병목(FMA 포트 포화 vs 로드 포트)을 정적으로 확인
   - id: loop-carried-dependency-analysis
-    new: true
+    new: false
     name: 레지스터·메모리 의존 그래프(DAG)의 최장 경로와 반복 간 의존 사이클 지연으로 지연 바운드 판정
     category: diagnose
     bottlenecks: [latency-bound, instruction-throughput]
@@ -39,7 +39,7 @@ techniques:
       - LCD 지연 > 포트 처리량이면 언롤·다중 누산기로 의존 사슬을 끊어야 빨라짐
     training_use: 누적합·적분기 루프가 LCD 바운드면 누산기를 여러 개로 나누고 마지막에 합친다
   - id: microbench-calibrated-machine-model
-    new: true
+    new: false
     name: ibench/asmbench 마이크로벤치 실측으로 명령어 처리량·지연 DB를 채우고 PMEvo 결과 가져오기
     category: measurement
     bottlenecks: [measurement-error]

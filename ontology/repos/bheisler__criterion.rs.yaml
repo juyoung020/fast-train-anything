@@ -8,7 +8,7 @@ summary: Rust 통계 기반 마이크로벤치. 샘플 i가 i·d번 반복하도
 speed_claims: []
 techniques:
   - id: linear-sampling-slope-estimate
-    new: true
+    new: false
     name: 샘플마다 반복 수를 d,2d,..,nd로 늘려 시간-반복수 직선 기울기로 1회 비용 추정(상수 오버헤드 제거)
     category: measurement
     bottlenecks: [measurement-error]
@@ -28,7 +28,7 @@ techniques:
       - 워밍업 평균(met)으로 반복 수를 정하므로 워밍업이 짧으면 계획이 틀림
     training_use: 학습 스텝 벤치를 반복 수 여러 개로 재서 기울기=스텝당 비용, 절편=고정 비용(동기화·런치)으로 분리
   - id: bootstrap-change-detection
-    new: true
+    new: false
     name: 이전 기준과의 차이를 부트스트랩 t-검정(p<0.05)과 상대 변화 신뢰구간이 잡음 문턱(±1%) 밖인지로 판정
     category: measurement
     bottlenecks: [measurement-error]
@@ -46,7 +46,7 @@ techniques:
       - 통계적으로 유의해도 변화가 1% 안이면 '잡음 내 변화'로 보고
     training_use: 최적화 PR마다 기준 대비 '유의+문턱 초과'일 때만 개선/회귀로 판정
   - id: tukey-outlier-classification
-    new: true
+    new: false
     name: 사분위 울타리(1.5·3 IQR)로 이상치를 경미/심각으로 분류해 보고
     category: measurement
     bottlenecks: [measurement-error, tail-latency]
@@ -57,8 +57,8 @@ techniques:
     pitfalls:
       - 이상치를 버리지 않고 보고만 함(꼬리 지연 정보 보존)
     training_use: 스텝 시간 분포의 꼬리(GC·체크포인트 저장)를 버리지 말고 따로 센다
-  - id: setup-excluded-batched-iteration
-    new: true
+  - id: setup-warmup-outside-timer
+    new: false
     name: 입력 준비(setup)를 측정에서 빼고 배치 크기를 골라 실행하는 iter_batched
     category: measurement
     bottlenecks: [measurement-error, preprocessing-cost]

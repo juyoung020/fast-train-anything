@@ -8,7 +8,7 @@ summary: Meta의 PyTorch 프로파일러(Kineto) 트레이스 분석기. 여러 
 speed_claims: []
 techniques:
   - id: gpu-idle-time-taxonomy
-    new: true
+    new: false
     name: GPU 유휴 시간을 호스트 대기·커널 간 지연·기타로 분류
     category: diagnose
     bottlenecks: [gpu-idle, launch-overhead, host-sync, python-overhead]
@@ -29,7 +29,7 @@ techniques:
       - 마지막 프로파일러 이터레이션은 잘려 있어 제외
     training_use: RL 롤아웃 루프 트레이스에서 host_wait 비중이 크면 CUDA Graph·파이썬 제거, kernel_wait가 크면 커널 융합부터
   - id: comm-comp-overlap-ratio
-    new: true
+    new: false
     name: 통신 커널 시간 중 계산과 겹친 비율을 누적 상태 스윕으로 계산
     category: diagnose
     bottlenecks: [communication]
@@ -47,7 +47,7 @@ techniques:
       - 커널 종류는 이름 패턴(nccl 등)으로 분류하므로 커스텀 통신 커널은 COMPUTATION으로 잘못 분류될 수 있음
     training_use: DDP/FSDP 학습에서 겹침 비율이 낮으면 버킷 크기·prefetch·스트림 배치를 조정하는 근거
   - id: trace-critical-path-attribution
-    new: true
+    new: false
     name: 트레이스로 CPU 연산자·런치·커널 의존 그래프를 만들고 최장 경로로 병목 종류 판정
     category: diagnose
     bottlenecks: [launch-overhead, host-sync, communication, dataloader-stall]
@@ -64,7 +64,7 @@ techniques:
       - 0 가중치 런치 간선을 넣어야 이후 what-if 시뮬에서 인과가 유지됨(옵션)
     training_use: "가장 오래 걸리는 커널이 아니라 '경로 위' 커널부터 최적화해야 스텝 시간이 준다"
   - id: straggler-rank-detection
-    new: true
+    new: false
     name: 지배적 통신 커널의 시작 시각 편차로 느린 랭크 찾기
     category: diagnose
     bottlenecks: [straggler, load-imbalance]
@@ -80,7 +80,7 @@ techniques:
       - 블로킹 집합 통신은 모두 같은 시각에 끝난다는 가정. 늦게 시작한 랭크가 범인
     training_use: 다중 GPU RL·LLM 학습에서 특정 랭크 데이터로더·열 스로틀 문제를 찾는 1차 지표
   - id: kernel-sequence-mining
-    new: true
+    new: false
     name: 자주 반복되는 커널 열을 찾아 융합 후보로 표시
     category: diagnose
     bottlenecks: [launch-overhead, memory-roundtrip]
@@ -91,7 +91,7 @@ techniques:
     pitfalls: []
     training_use: 같은 작은 커널 열이 매 스텝 반복되면 Triton/torch.compile 융합이나 CUDA Graph 대상
   - id: launch-delay-stats
-    new: true
+    new: false
     name: CPU 런치 API와 GPU 커널을 correlation id로 짝지어 런치 지연·짧은 커널 통계
     category: diagnose
     bottlenecks: [launch-overhead]
@@ -106,7 +106,7 @@ techniques:
       - GPU 실행 시간보다 CPU 런치 시간이 긴 커널(runtime_cutoff 이하)이 많으면 런치 바운드
     training_use: 작은 MLP 정책·환경 스텝 커널이 수 us라면 런치 바운드 여부를 이 통계로 확정
   - id: streaming-trace-parse
-    new: true
+    new: false
     name: 대형 JSON 트레이스를 C 백엔드 스트리밍 파서(ijson yajl2_c)와 랭크별 다중 프로세스로 읽기
     category: data-pipeline
     bottlenecks: [serialization, memory-capacity]

@@ -28,7 +28,7 @@ speed_claims:
     caveats: []
 techniques:
   - id: simd-bitmask-classification
-    new: true
+    new: false
     name: 64바이트를 벡터 비교로 64비트 마스크화(eq('"'), eq('\\')), 구조 문자·공백은 하위 니블 16항 표 조회(| 0x20 트릭) 로 분류
     category: simd-intrinsics
     bottlenecks: [branch-divergence, preprocessing-cost]
@@ -45,7 +45,7 @@ techniques:
     pitfalls: ["| 0x20 때문에 제어문자 0C/1A 도 , : 로 오인 → 2단계에서 재검사(주석)"]
     training_use: 텍스트·로그·CSV 전처리에서 바이트별 분기를 마스크 연산으로 대체
   - id: carryless-prefix-xor
-    new: true
+    new: false
     name: 따옴표 마스크에 clmul(전부 1 과 캐리리스 곱) = prefix-xor 로 '문자열 내부' 비트를 한 명령에, 블록 간 상태는 산술 시프트로 전달
     category: divergence
     bottlenecks: [branch-divergence]
@@ -64,7 +64,7 @@ techniques:
     pitfalls: []
     training_use: 구간 표시(괄호·따옴표 내부 등) 를 비트마스크 누적 xor 로 분기 없이
   - id: preprocess-two-stage-index
-    new: true
+    new: false
     name: 1단계(SIMD) 에서 구조 문자 위치 색인만 만들고 2단계에서 색인을 따라 해석, ondemand 는 필요한 필드만 지연 파싱
     category: preprocessing-reduction
     bottlenecks: [preprocessing-cost, dataloader-stall]
@@ -76,7 +76,7 @@ techniques:
     pitfalls: []
     training_use: 데이터셋 레코드에서 쓰는 필드만 지연 파싱해 데이터로더 CPU 시간 축소
   - id: isa-feature-tiered-kernels
-    new: true
+    new: false
     name: haswell·icelake·westmere·arm64 등 구현을 런타임 CPU 감지로 선택(implementation.cpp)
     category: simd-intrinsics
     bottlenecks: [instruction-throughput]

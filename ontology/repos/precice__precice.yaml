@@ -8,7 +8,7 @@ summary: 분할형 다중물리 결합 라이브러리(C++). 해석기 간 데�
 speed_claims: []
 techniques:
   - id: batched-small-system-team-per-cluster
-    new: true
+    new: false
     name: 지역 소형 선형계 수천 개를 팀(블록) 하나당 하나로 배치 풀이
     category: kernel-structure
     bottlenecks: [launch-overhead, low-occupancy]
@@ -26,7 +26,7 @@ techniques:
       - "팀 하나가 행렬 전체를 맡는 부하 균형은 최선이 아닐 수 있음(코드 주석), Serial 피벗 QR 미지원"
     training_use: 환경마다 작은 선형계(접촉·IK·MPC 소문제)를 블록당 1개로 배치하고 작업공간은 공유메모리
   - id: team-size-from-avg-work
-    new: true
+    new: false
     name: 평균 클러스터 크기로 2의 거듭제곱 팀 크기 결정(최소 1워프, 권장 상한)
     category: registers-occupancy
     bottlenecks: [low-occupancy]
@@ -41,7 +41,7 @@ techniques:
     pitfalls: []
     training_use: 개체당 작업 크기가 다양할 때 평균 크기 기반 블록 크기, CPU 백엔드는 런타임 자동
   - id: partition-of-unity-localization
-    new: true
+    new: false
     name: 전역 RBF 보간을 겹치는 지역 클러스터로 분할(분할단위) 후 가중 합성
     category: problem-structure
     bottlenecks: [algorithmic-complexity, memory-capacity]
@@ -55,7 +55,7 @@ techniques:
       - 출력 정점이 어느 클러스터에도 안 들면 오류 — 정상성 검사 포함
     training_use: 밀집 전역 커널 행렬(O(N³)) 대신 지역 소문제들로 — 대리모델·보간장 구축 비용 절감
   - id: offline-operator-precompute
-    new: true
+    new: false
     name: 분해(QR/LU)와 평가 행렬을 초기화 때 미리 계산, 매 스텝은 적용만
     category: linear-algebra
     bottlenecks: [wallclock-eval-cost]
@@ -67,7 +67,7 @@ techniques:
       - 평가 행렬 사전 저장은 메모리 사용 증가
     training_use: 고정 기하에서 반복되는 매핑·보간은 factor-apply 분리로 스텝당 비용 최소화
   - id: rank-revealing-pivot-threshold
-    new: true
+    new: false
     name: 피벗 QR 의 수치 랭크 판정을 1e-6×최대피벗으로 엄격히
     category: convergence-control
     bottlenecks: [ill-conditioning, correctness-risk]
@@ -79,7 +79,7 @@ techniques:
       - 라이브러리 기본 기준(10·max_diag·eps)은 불안정하다고 명시
     training_use: 배치 최소제곱에서 퇴화 소문제를 자체 랭크 기준으로 걸러 NaN 전파 방지
   - id: quasi-newton-coupling-reuse
-    new: true
+    new: false
     name: 고정점 결합 반복을 IQN-ILS 준뉴턴 + 과거 시간창 열 재사용 + QR 필터로 가속
     category: warm-start-continuation
     bottlenecks: [iteration-count, ill-conditioning]

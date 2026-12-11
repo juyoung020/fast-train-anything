@@ -8,7 +8,7 @@ summary: Delaunay 삼각형 메시 위 정점 중심 유한체적법으로 2D �
 speed_claims: []
 techniques:
   - id: per-thread-duplicate-accumulator
-    new: true
+    new: false
     name: 스레드별 du 복제본에 누적 후 합산(원자 연산 없는 scatter)
     category: cpu-parallel
     bottlenecks: [load-imbalance, correctness-risk]
@@ -29,7 +29,7 @@ techniques:
     pitfalls: ["메모리 n×스레드수, 합산 단계가 직렬", "DiffCache(PreallocationTools)로 감싸야 ForwardDiff Dual 로 Jacobian 계산 시에도 버퍼 재사용 가능"]
     training_use: "CPU 병렬 환경에서 여러 요소가 같은 상태에 기여(scatter)하면 스레드별 버퍼 + 마지막 합산으로 경쟁·원자연산을 피한다."
   - id: sparsity-pattern-from-mesh
-    new: true
+    new: false
     name: 메시 이웃 관계로 Jacobian 희소 패턴을 직접 만들어 jac_prototype 으로 전달
     category: linear-algebra
     bottlenecks: [algorithmic-complexity, memory-capacity]
@@ -44,7 +44,7 @@ techniques:
     pitfalls: ["연립계(N 변수)는 노드 블록 N×N 을 모두 채움 — 변수 결합이 약해도 밀집 블록"]
     training_use: "암시적 적분·뉴턴 풀이가 있는 시뮬에서 구조로 희소 패턴을 넘겨 유한차분/AD Jacobian 색칠(coloring)로 비용을 줄인다."
   - id: linear-problem-matrix-operator
-    new: true
+    new: false
     name: 선형 PDE 는 du/dt=Au+b 를 미리 조립해 MatrixOperator 로(우변 함수 호출 제거)
     category: problem-structure
     bottlenecks: [algorithmic-complexity, python-overhead]
@@ -75,7 +75,7 @@ techniques:
     pitfalls: []
     training_use: "설정 분기를 타입/템플릿 인자로 올려 핫루프 안 분기를 없앤다."
   - id: hoist-invariant-precompute
-    new: true
+    new: false
     name: 삼각형별 형상함수 계수·CV 모서리 법선·길이를 기하 생성 시 미리 계산
     category: problem-structure
     bottlenecks: [algorithmic-complexity]

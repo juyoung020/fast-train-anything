@@ -1,8 +1,10 @@
 # 채널 축을 SIMD 레지스터 폭(4/8)으로 묶는 elempack 저장 배치 (`simd-element-packing`)
 
 - 분류: `memory-layout`
-- 병목: `instruction-throughput`, `uncoalesced-access`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 병목: `cache-miss`, `instruction-throughput`, `uncoalesced-access`
+- 사용 저장소: 2개
+
+다른 이름: 블록 메모리 형식 nChw16c(AVX-512)·nChw8c(AVX2) — 채널을 벡터 폭으로 묶어 연속 배치 / 채널 축을 SIMD 레지스터 폭(4/8)으로 묶는 elempack 저장 배치
 
 ## 사례
 
@@ -18,5 +20,16 @@
 (0,6,12,18) (1,7,13,19)
 (2,8,14,20) (3,9,15,21)
 outw = (w + elempack - 1) / elempack;   // 나머지는 0 패딩
+```
+
+### [uxlfoundation/oneDNN](../../analyses/uxlfoundation__oneDNN.md)
+
+- 근거: [doc/common_concepts/understanding_memory_formats.md · Blocked Layout](https://github.com/uxlfoundation/oneDNN/blob/524046ff905374b6403985c0b0d868b08f07587d/doc/common_concepts/understanding_memory_formats.md)
+- 학습에 쓰는 법: CPU 합성곱 관측 인코더는 블록 형식을 유지하고 경계에서만 reorder
+- 함정: 프레임워크 텐서(nchw) 와 오갈 때 reorder 비용 — 연속된 연산 사이에서는 블록 형식 유지
+
+```
+In order to achieve better vectorization and cache reuse oneDNN
+introduces blocked layout that splits one or several dimensions into the blocks
 ```
 

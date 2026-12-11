@@ -8,7 +8,7 @@ summary: 모형 로켓 6자유도 궤적 시뮬(Java). RK4/RK6 고정 계수 + �
 speed_claims: []
 techniques:
   - id: multi-criteria-adaptive-dt
-    new: true
+    new: false
     name: 물리 한계 여러 개의 최솟값으로 dt 고르기
     category: convergence-control
     bottlenecks: [iteration-count, numerical-drift]
@@ -27,7 +27,7 @@ techniques:
       - 개체마다 dt가 달라 GPU 배치로 옮기면 분기·꼬리 지연이 생김
     training_use: CPU 단일 궤적 시뮬에서 한 스텝 각도 변화 상한 등 물리 상한을 dt로 바꾸면 고정 작은 dt보다 스텝 수가 준다. 배치 RL에서는 fixed-step-integration이 낫다.
   - id: event-aligned-step-clamp
-    new: true
+    new: false
     name: 다음 이벤트 시각에 스텝 끝을 맞추기
     category: divergence
     bottlenecks: [correctness-risk, iteration-count]
@@ -41,7 +41,7 @@ techniques:
       - dt/20 보다 가까우면 이벤트 시각으로 스냅, 너무 작은 dt는 거꾸로 키워 이벤트를 살짝 지나칠 수 있음(코드 주석에 명시)
     training_use: 단계 분리·낙하산 전개 같은 이산 사건이 있는 환경에서 이벤트 큐로 스텝 경계를 맞추면 근 찾기 반복 없이 사건 시각 오차를 줄인다.
   - id: scratch-object-reuse
-    new: true
+    new: false
     name: 핫루프 임시 객체 재사용(가변 좌표)
     category: memory-layout
     bottlenecks: [memory-bandwidth, python-overhead]
@@ -55,7 +55,7 @@ techniques:
       - 여전히 단계마다 status.clone()과 toImmutable() 할당이 남아 있어 효과가 부분적
     training_use: JVM·Python 시뮬에서 스텝 안 작은 벡터 할당을 미리 만든 가변 버퍼로 바꾸면 GC 압력이 준다(추정).
   - id: modid-cache-invalidation
-    new: true
+    new: false
     name: 수정 카운터로 캐시 무효화
     category: memory-layout
     bottlenecks: [algorithmic-complexity]
@@ -80,7 +80,7 @@ techniques:
       - 축방향 변환 다항식(AXIAL_POLY1/2)은 static 블록에서 한 번만 계산 — 표만 바꿔선 그 근사가 안 바뀜
     training_use: Barrowman 부품별 계산을 표 한 번 조회로 바꾸는 패턴 — GPU 환경에서도 같은 구조로 계수표를 상주시킨다.
   - id: seeded-independent-run-pool
-    new: true
+    new: false
     name: 시드 고정 독립 실행을 스레드 풀로
     category: cpu-parallel
     bottlenecks: [wallclock-eval-cost]
@@ -99,7 +99,7 @@ techniques:
       - 확장 플러그인이 스레드 안전하지 않으면 isMonteCarloSafe 검사로 거부 — 공유 상태가 있으면 병렬이 결과를 바꾼다
     training_use: 평가 롤아웃을 표본별 시드·독립 복제로 풀에 던지고 완료 순 수집 후 원래 순서로 되돌리면 병렬이어도 재현 가능.
   - id: speculative-parallel-eval-cancel
-    new: true
+    new: false
     name: 후보점 투기적 병렬 평가 + 불필요분 취소 + 값 캐시
     category: gradient-free
     bottlenecks: [wallclock-eval-cost]
@@ -120,7 +120,7 @@ techniques:
       - 취소된 점도 이미 끝났으면 캐시에 저장 — 버리지 않음
     training_use: 비싼 시뮬 기반 하이퍼파라미터·설계 탐색에서 다음 단계 후보를 미리 병렬 평가하고 결정 후 나머지를 취소하면 벽시계가 준다.
   - id: golden-section-1d
-    new: true
+    new: false
     name: 1차원 황금분할 탐색
     category: algo-selection
     bottlenecks: [iteration-count]

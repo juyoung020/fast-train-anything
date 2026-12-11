@@ -7,8 +7,8 @@ relevance: partial
 summary: PyBullet(CPU) 위에 쿼드로터·고정익·로켓 UAV와 Gymnasium/PettingZoo 환경을 얹은 RL용 시뮬레이터. 기체별 파이썬 루프 구조이며 핫 수식 일부만 numba njit, 다중 기체 교전 판정은 n×n 브로드캐스트로 계산한다.
 speed_claims: []
 techniques:
-  - id: multirate-integer-decimation
-    new: true
+  - id: multirate-subsampled-update
+    new: false
     name: 물리 주기를 제어·카메라 주기의 정수배로 강제하고 나머지 스텝은 건너뜀
     category: training-loop
     bottlenecks: [python-overhead, wallclock-eval-cost]
@@ -43,7 +43,7 @@ techniques:
     pitfalls: []
     training_use: 학습 중에는 렌더·디버그 출력 경로를 완전히 끄고, 관측에 필요한 센서만 그 주기로 계산
   - id: numba-njit-hot-helpers
-    new: true
+    new: false
     name: 작은 핫 수식(추력·토크, 회전행렬)만 numba njit 정적 함수로 분리
     category: jit-compilation
     bottlenecks: [python-overhead]
@@ -66,7 +66,7 @@ techniques:
       - 함수 바깥 루프(기체별 applyExternalForce 호출)는 여전히 파이썬이라 이득 제한(추정)
     training_use: CPU 환경에서 순수 numpy 수식만 njit 으로 감싸 파이썬 오버헤드를 줄이는 최소 침습 방법
   - id: pairwise-broadcast-interactions
-    new: true
+    new: false
     name: 다중 에이전트 상호 판정(거리·각도·명중)을 [n,n] 브로드캐스트 한 번으로
     category: vectorization
     bottlenecks: [python-overhead, algorithmic-complexity]

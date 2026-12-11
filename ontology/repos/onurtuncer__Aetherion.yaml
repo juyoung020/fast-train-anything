@@ -8,7 +8,7 @@ summary: Featherstone 6D 공간벡터 대수, SE(3)xR^n 리 군 RKMK(명시 RK4�
 speed_claims: []
 techniques:
   - id: parametric-ad-tape-reuse
-    new: true
+    new: false
     name: CppAD 동적 파라미터(new_dynamic)로 암시적 RK 스테이지 AD 테이프를 스텝 간 캐시하고 분기 변화 시 자동 재녹화
     category: differentiation
     bottlenecks: [wallclock-eval-cost, recompilation]
@@ -34,7 +34,7 @@ techniques:
       - 캐시된 테이프는 스레드 안전하지 않으므로 병렬 롤아웃에서는 워커마다 별도 적분기 인스턴스를 두어야 함
     training_use: 암시적 물리 적분기나 미분 가능 시뮬레이터에서 매 스텝 연산 그래프(AD 테이프)를 다시 녹화하지 않고 시작 상태·시간·제어 입력만 동적 파라미터로 주입해 야코비안 비용을 크게 줄인다.
   - id: single-sweep-vector-forward-jacobian
-    new: true
+    new: false
     name: CppAD 다중 방향 단일 스윕 Forward(1, n, I)로 n번 반복 대신 1회 테이프 순회로 밀집 야코비안 계산
     category: differentiation
     bottlenecks: [memory-bandwidth, wallclock-eval-cost]
@@ -52,7 +52,7 @@ techniques:
       - 입력 차원 n이 비상수 출력 차원보다 크면 역방향 모드가 유리하므로 조건부로 기본 드라이버로 폴백해야 함
     training_use: "소·중규모 상태(예: 3-스테이지 Radau IIA 39x39)의 AD 야코비안 계산 시 테이프 메모리 트래픽을 n배 줄여 암시적 스텝과 선형화를 가속한다."
   - id: split-residual-jacobian-newton
-    new: true
+    new: false
     name: 잔차와 야코비안 평가를 분리(SplitResidualJacobian)해 선탐색 기각·수렴 완료 시 야코비안 계산 생략
     category: gradient-based
     bottlenecks: [wallclock-eval-cost]
@@ -71,7 +71,7 @@ techniques:
       - report_step_norm=true(기본값)이면 이미 잔차 기준을 만족해도 dx_norm 보고를 위해 불필요한 야코비안과 QR 분해를 한 번 더 수행함
     training_use: 암시적 시뮬레이션·트림·MPC 뉴턴 풀이에서 백트래킹 선탐색과 최종 수렴 판정 시 값비싼 야코비안·선형풀이를 건너뛴다.
   - id: compile-time-fixed-eigen-newton
-    new: true
+    new: false
     name: 컴파일 타임 차원 N을 템플릿으로 고정한 스택 상주 Eigen 고정 크기 뉴턴 루프(제로 힙 할당)
     category: memory-layout
     bottlenecks: [memory-bandwidth, latency-bound]
@@ -90,7 +90,7 @@ techniques:
       - "CppAD Forward/Jacobian API 자체가 std::vector를 반환하므로 AD 호출 경계 힙 트래픽은 별도 남음"
     training_use: 소형 고정 차원 물리·필터·트림 솔버에서 동적 할당과 포인터 간접 참조를 제거해 캐시 지역성과 SIMD 벡터화를 높인다.
   - id: decoupled-two-stage-trim
-    new: true
+    new: false
     name: 종축 힘·모멘트 2x2 CppAD 뉴턴(1단계)과 추력 1D 이분 탐색(2단계)으로 트림 문제를 차원 분해
     category: problem-structure
     bottlenecks: [iteration-count, ill-conditioning]
@@ -105,7 +105,7 @@ techniques:
       - 추력선이 무게중심을 통과하지 않는 기체에서는 추력과 피칭 모멘트가 결합되므로 순차 분해가 근사해가 될 수 있음
     training_use: 결합된 비선형 평형·초기조건 탐색에서 물리적 약결합 변수를 분리해 소형 뉴턴 + 1D 이분 탐색으로 수렴 안정성과 속도를 높인다.
   - id: branch-free-ad-environment
-    new: true
+    new: false
     name: 스칼라 템플릿 기반 분기 없는(branch-free) 대기·중력·좌표 변환 모델로 AD·EKF 테이프 재녹화 최소화
     category: differentiation
     bottlenecks: [branch-divergence, recompilation]

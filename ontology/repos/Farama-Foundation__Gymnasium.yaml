@@ -8,7 +8,7 @@ summary: 단일 에이전트 RL 표준 API 와 참조 환경. Sync/AsyncVectorEn
 speed_claims: []
 techniques:
   - id: async-subprocess-vecenv-shared-memory
-    new: true
+    new: false
     name: AsyncVectorEnv - 워커가 관측을 공유메모리 버퍼에 직접 기록
     category: env-vectorization
     bottlenecks: [serialization, python-overhead]
@@ -27,7 +27,7 @@ techniques:
       - "커스텀 공간은 공유메모리 미지원 - shared_memory=False(느림)로 폴백"
     training_use: CPU 환경 다중 프로세스에서 관측을 파이프 직렬화 대신 공유메모리로 받는다.
   - id: autoreset-mode-contract
-    new: true
+    new: false
     name: 자동 리셋 시점 계약(NEXT_STEP / SAME_STEP / DISABLED) 명시
     category: training-loop
     bottlenecks: [correctness-risk]
@@ -55,7 +55,7 @@ techniques:
       - "스텝 자체는 파이썬에서 함수 호출 - 학습 루프 전체 jit 가 아니면 호스트 왕복 남음"
     training_use: 순수 함수형 상태 전이로 쓰면 vmap·jit·scan 으로 롤아웃 전체를 컴파일할 수 있다.
   - id: zero-copy-framework-interop
-    new: true
+    new: false
     name: JAX↔Torch↔NumPy 배열 변환 래퍼(DLPack 경유)
     category: data-pipeline
     bottlenecks: [pcie-transfer, memory-roundtrip]

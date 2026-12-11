@@ -1,0 +1,8 @@
+{
+  "name": "training-fast-anything",
+  "version": "0.2.0",
+  "description": "Make any training run faster (RL, simulators, ML) and prove it still computes the same thing.",
+  "author": { "name": "juyoung020" },
+  "license": "MIT",
+  "keywords": ["training", "reinforcement-learning", "cuda", "performance", "profiling", "numerics", "mcp"]
+}

@@ -19,7 +19,7 @@ lastlam = delta + gamma * lambda * c_t * lastlam * nnt;
 5. **pinned-host-staging**: CPU env 버퍼를 `cudaHostAlloc`으로 고정.
 6. **double-buffered-sampling**: 버퍼마다 pthread, 버퍼 안 env는 `omp parallel for schedule(static)`.
 7. **side-streams**: dW GEMM을 보조 스트림 + 이벤트로 dX와 겹침.
-8. **deterministic-tree-reduce**: 공유메모리 트리 축소, PPO 손실은 partials→단일 블록 reduce.
+8. **deterministic-reduction**: 공유메모리 트리 축소, PPO 손실은 partials→단일 블록 reduce.
 9. **mingru-fused-scan**: 게이트·하이웨이·리셋 융합 스캔, 학습 스캔이 롤아웃 저장 정밀도로 상태를 반올림해 logprob 일치 유지.
 
 ## 검증·측정

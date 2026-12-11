@@ -1,10 +1,23 @@
-# 거친 각도 격자 탐침 후 점유 셀만 조밀 광선 (`coarse-probe-then-dense`)
+# 받음각 1° 거친 스캔 후 최대점 주변만 0.25° 세밀 스캔 (`coarse-probe-then-dense`)
 
 - 분류: `algo-selection`
-- 병목: `algorithmic-complexity`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 병목: `algorithmic-complexity`, `wallclock-eval-cost`
+- 사용 저장소: 2개
+
+다른 이름: 거친 각도 격자 탐침 후 점유 셀만 조밀 광선 / 받음각 1° 거친 스캔 후 최대점 주변만 0.25° 세밀 스캔
 
 ## 사례
+
+### [UCBCFD/AirDbM](../../analyses/UCBCFD__AirDbM.md)
+
+- 근거: [airfoilEval/xfoil_scan.m · alpha_step_coarse = 1 / alpha_step_fine = 0.25 / alpha_count_fine_CLD = 4](https://github.com/UCBCFD/AirDbM/blob/8679960a76afed84999812170e445069f3a2b09f/airfoilEval/xfoil_scan.m)
+- 학습에 쓰는 법: 비싼 스윕은 거친 격자로 위치를 찾고 관심 구간만 촘촘히
+- 함정: 거친 최대와 세밀 최대 차이가 15 넘거나 2° 넘게 이동하면 실패 처리(error_flag) — 다봉 곡선에서 놓칠 수 있음
+
+```
+[CLD,CL,alpha_list,~] = xfoil_loop(alpha_start,alpha_end,alpha_step_coarse,miss_threshold,foilname);
+[CLD_max_coarse,index_CLD_max_coarse] = max(CLD);
+```
 
 ### [radarsimx/radarsimpy](../../analyses/radarsimx__radarsimpy.md)
 

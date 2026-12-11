@@ -8,7 +8,7 @@ summary: 항공기용 6자유도 비선형 운동방정식 우변(sixdof!)을 �
 speed_claims: []
 techniques:
   - id: type-generic-ad-friendly-rhs
-    new: true
+    new: false
     name: 상태·파라미터 타입을 제네릭(TF)으로 두어 ForwardDiff/ReverseDiff 듀얼 수가 그대로 흐르게
     category: differentiation
     bottlenecks: [developer-time]
@@ -26,7 +26,7 @@ techniques:
       - 출력 버퍼를 eltype(x)로 만들어야 듀얼 수를 담을 수 있음
     training_use: 동역학 우변을 타입 제네릭으로 작성하면 같은 코드로 선형화·시스템 식별·미분 가능 시뮬 학습에 기울기를 얻는다.
   - id: static-small-matrices
-    new: true
+    new: false
     name: 3x3 회전·3벡터를 StaticArrays(SMatrix/SVector)로 스택 할당
     category: memory-layout
     bottlenecks: [memory-bandwidth, python-overhead]

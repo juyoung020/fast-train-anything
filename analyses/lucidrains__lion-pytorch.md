@@ -10,7 +10,7 @@ Lion(EvoLved Sign Momentum, Google Brain 2023)의 PyTorch 구현. 업데이트 =
 ### 1. 부호 업데이트 (sign-momentum-update)
 모든 성분이 ±lr 로 같은 크기 → 업데이트 RMS 가 커서 lr 을 AdamW 의 1/3~1/10 로. 상태 메모리 절반.
 
-### 2. Triton 단일 패스 융합 커널 (single-pass-fused-optimizer-kernel)
+### 2. Triton 단일 패스 융합 커널 (fused-optimizer-kernel)
 ```python
 p = p * (1 - lr * wd)
 diff = exp_avg - grad

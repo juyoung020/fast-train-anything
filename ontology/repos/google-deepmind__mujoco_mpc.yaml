@@ -8,7 +8,7 @@ summary: MuJoCo 기반 실시간 예측제어(MJPC). C++ CPU 스레드 풀로 Pr
 speed_claims: []
 techniques:
   - id: threadpool-parallel-rollouts
-    new: true
+    new: false
     name: 샘플 정책 롤아웃을 스레드 풀에 작업으로 던지고 WorkerId 별 mjData 재사용
     category: cpu-parallel
     bottlenecks: [wallclock-eval-cost, memory-roundtrip]
@@ -28,7 +28,7 @@ techniques:
     pitfalls: ["mjData 는 롤아웃 수가 아니라 스레드 수만큼(ResizeMjData(model, pool.NumThreads()))", "공유 nominal 정책 복사는 shared_lock"]
     training_use: "CPU 시뮬 기반 RL/ES 롤아웃은 스레드 풀 + 스레드별 시뮬 상태 재사용으로 할당 없이 병렬화."
   - id: early-stop-partial-sort
-    new: true
+    new: false
     name: 상위 ncandidates 만 partial_sort
     category: algo-selection
     bottlenecks: [algorithmic-complexity]
@@ -40,8 +40,8 @@ techniques:
     effect: null
     pitfalls: []
     training_use: "CEM/엘리트 선택은 전체 정렬 대신 부분 정렬."
-  - id: warm-start-shifted-nominal
-    new: true
+  - id: shifted-warm-start-mpc
+    new: false
     name: 이전 nominal 정책을 현재 시각으로 재표본(시간 이동)해 웜스타트, 0번 샘플은 잡음 없는 nominal
     category: warm-start-continuation
     bottlenecks: [iteration-count, sample-efficiency]
@@ -56,7 +56,7 @@ techniques:
     pitfalls: []
     training_use: "MPC 를 교사·탐색에 쓸 때 직전 해를 시간 이동해 초기값으로, 기존 해를 후보에 항상 포함해 개선 단조성 보장."
   - id: spline-policy-parameterization
-    new: true
+    new: false
     name: 제어열을 스플라인 knot(num_spline_points)으로 매개화해 탐색 차원 축소
     category: problem-structure
     bottlenecks: [sample-efficiency, algorithmic-complexity]
@@ -70,7 +70,7 @@ techniques:
     pitfalls: []
     training_use: "행동 시퀀스 최적화·탐색 잡음을 매 스텝이 아닌 knot 위에 두어 부드럽고 저차원으로."
   - id: derivative-skip-interpolation
-    new: true
+    new: false
     name: 유한차분 동역학 미분을 skip 간격 시점에서만 계산(병렬)하고 사이는 선형 보간
     category: differentiation
     bottlenecks: [wallclock-eval-cost]
@@ -86,7 +86,7 @@ techniques:
     pitfalls: ["빠른 접촉 변화 구간에서 보간 미분 오차(추정)"]
     training_use: "iLQR/미분 기반 궤적최적화에서 비싼 Jacobian 을 일부 시점만 계산하고 보간."
   - id: parallel-linesearch-rollouts
-    new: true
+    new: false
     name: iLQG 라인서치 스텝(로그 간격) 후보를 병렬 피드백 롤아웃으로 동시에 평가해 최선 선택
     category: gradient-based
     bottlenecks: [iteration-count, wallclock-eval-cost]

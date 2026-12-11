@@ -7,8 +7,8 @@ relevance: core
 summary: Voronoi 유한체적법으로 비선형 다물리 PDE 계를 푸는 Julia 패키지. 노드·엣지 국소 물리 함수를 ForwardDiff로 미분해 희소 Jacobian에 조립하고, 그래프 색칠 파티션으로 스레드 병렬 조립, 할당 수를 실측 진단, 분해·전처리 재사용과 적응 시간 스텝·파라미터 임베딩(연속법)을 제공.
 speed_claims: []
 techniques:
-  - id: colored-partition-parallel-assembly
-    new: true
+  - id: graph-coloring-partitions
+    new: false
     name: 격자 파티션을 색칠해 같은 색 파티션끼리만 Threads.@threads 로 동시 조립(쓰기 경쟁 없음)
     category: cpu-parallel
     bottlenecks: [wallclock-eval-cost, correctness-risk]
@@ -26,7 +26,7 @@ techniques:
       - "엣지는 양 끝 DOF를 갱신하므로 노드 루프와 같은 색칠 불변식을 공유할 수 없다(별도 패스). 셀 단위 파티션은 국소 스텐실 전체를 소유하므로 한 색 안에서 함께 처리."
     training_use: "GPU/CPU 환경에서 원자연산 없이 산포(scatter) 조립 — 충돌 없는 색 그룹별로 병렬 실행."
   - id: allocation-count-diagnostics
-    new: true
+    new: false
     name: 조립 루프를 @allocations 로 감싸 할당 수를 매번 측정·경고(희소 패턴 성장 중·병렬 고정비는 제외)
     category: diagnose
     bottlenecks: [memory-roundtrip, python-overhead]
@@ -43,7 +43,7 @@ techniques:
       - "타입 불안정한 사용자 물리 함수가 할당을 일으키면 조립이 크게 느려진다 → 이 진단이 잡는다."
     training_use: "JIT 언어(Julia·JAX·Numba) 환경 스텝에서 스텝당 할당 0 을 계약으로 두고 자동 측정."
   - id: local-ad-sparse-assembly
-    new: true
+    new: false
     name: 노드·엣지 국소 물리 함수를 순방향 AD(작은 Dual)로 미분해 전역 희소 Jacobian에 덧셈 조립
     category: differentiation
     bottlenecks: [algorithmic-complexity, developer-time]
@@ -71,7 +71,7 @@ techniques:
       - "거부된 스텝은 강제로 새 분해(문서). 재사용하면 Newton 수렴이 느려질 수 있어 트레이드오프."
     training_use: "암시적 적분 환경에서 Jacobian 분해를 여러 스텝 재사용(Shamanskii/수정 Newton)."
   - id: adaptive-step-continuation
-    new: true
+    new: false
     name: 갱신 크기 기반 적응 Δt·파라미터 임베딩(성공 ×1.2, 실패 ×0.5), Newton 감쇠 1.0에서 ×1.2 성장
     category: warm-start-continuation
     bottlenecks: [iteration-count, ill-conditioning]

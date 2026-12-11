@@ -1,10 +1,10 @@
-# GPU 스레드가 NIC 작업 큐 항목(WQE)을 직접 쓰고 도어벨 레지스터를 울림(IBGDA) (`gpu-initiated-rdma`)
+# 전문가 부하 allreduce 를 torch.distributed 대신 커널 안에서 NVSHMEM putmem_signal(노드 간) + NVLink 시스템 원자 플래그(노드 내)로 수행하고 cg::this_grid().sync() 로 이어 붙임 (`gpu-initiated-rdma`)
 
 - 분류: `communication-overlap`
 - 병목: `communication`, `host-sync`, `latency-bound`
-- 사용 저장소: 2개 · 씨앗 목록에 없는 새 기법
+- 사용 저장소: 3개
 
-다른 이름: CPU 프록시 없이 GPU 커널이 직접 RDMA put·원자 신호를 발행(장치측 통신 API) / GPU 스레드가 NIC 작업 큐 항목(WQE)을 직접 쓰고 도어벨 레지스터를 울림(IBGDA)
+다른 이름: CPU 프록시 없이 GPU 커널이 직접 RDMA put·원자 신호를 발행(장치측 통신 API) / GPU 스레드가 NIC 작업 큐 항목(WQE)을 직접 쓰고 도어벨 레지스터를 울림(IBGDA) / 전문가 부하 allreduce 를 torch.distributed 대신 커널 안에서 NVSHMEM putmem_signal(노드 간) + NVLink 시스템 원자 플래그(노드 내)로 수행하고 cg::this_grid().sync() 로 이어 붙임
 
 ## 사례
 
@@ -36,5 +36,18 @@ if (likely(new_prod_idx > old_prod_idx)) {
 const auto gin = comm::NCCLGin(nccl_dev_comm, nccl_window, qp_idx, sharing_mode);
 gin.put_value<team_t>(dst_rank_counter, static_cast<int64_t>(rank_count[i]), i, ...);
 gin.put<team_t>(dst_ptr, src_ptr, kNumExpertsPerRank * sizeof(int64_t), i);
+```
+
+### [deepseek-ai/LPLB](../../analyses/deepseek-ai__LPLB.md)
+
+- 근거: [lplb/resources/csrc-tmpl/minilp.cu · kernel_solve (USE_NVSHMEM 경로: nvshmem_putmem_signal_nbi, workload_sig_intra fetch_add)](https://github.com/deepseek-ai/LPLB/blob/0490f79452f7ef277e814449600b1b1dd4c663b3/lplb/resources/csrc-tmpl/minilp.cu)
+- 학습에 쓰는 법: 작은 통계(부하·카운트)를 매 스텝 모을 때 NCCL 호출 대신 커널 안 원격 쓰기+플래그로 처리해 런치·동기화 비용을 없앤다.
+- 함정: IBRC 메시지 수를 줄이려 블록 0의 스레드 0만 원격 put 을 낸다 — 다중 스레드로 내면 메시지 폭증.
+
+```
+nvshmem_putmem_signal_nbi(&workload_buf_inter[self_node * n_experts], ...,
+    NVSHMEM_SIGNAL_ADD, nvshmem_team_translate_pe(internode_team, remote_node, NVSHMEM_TEAM_WORLD));
+for (int i = 0; i < node_size; ++i)
+  workload_sig_intra[i]->fetch_add(1, cuda::std::memory_order_release);
 ```
 

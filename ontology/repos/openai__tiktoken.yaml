@@ -18,7 +18,7 @@ speed_claims:
     caveats: ["3-6배 범위"]
 techniques:
   - id: per-thread-clone-shared-state
-    new: true
+    new: false
     name: 공유 정규식 객체를 스레드 수(128)만큼 복제해 스레드 ID 해시로 고름 — 내부 스크래치 락 경합 제거
     category: thread-sync-reduction
     bottlenecks: [lock-contention, preprocessing-cost]
@@ -46,7 +46,7 @@ techniques:
     pitfalls: []
     training_use: "토큰화 데이터 로더를 프로세스 대신 스레드로 병렬화."
   - id: vocab-as-hot-cache
-    new: true
+    new: false
     name: "BPE 결과 LRU 캐시(RwLock) 대신 어휘 테이블 조회 자체를 캐시로 — 조각이 통째 토큰이면 즉시 반환"
     category: preprocessing-reduction
     bottlenecks: [lock-contention, preprocessing-cost]

@@ -8,7 +8,7 @@ summary: 인텔 연구진의 작은 행렬 곱·원소별 연산 JIT 라이브�
 speed_claims: []
 techniques:
   - id: runtime-jit-asm-kernel
-    new: true
+    new: false
     name: GEMM 서술자(M,N,K,ld,데이터형,플래그) 마다 m_blocking×n_blocking 누산기·완전 언롤 기계어를 직접 인코딩해 생성("build once, deploy everywhere")
     category: codegen
     bottlenecks: [instruction-throughput, launch-overhead]
@@ -26,7 +26,7 @@ techniques:
       - "지원 GEMM 은 alpha=1, beta∈{0,1}, TransA='N' 로 제한"
     training_use: 소형 블록 행렬(관절별 6×6, 요소 강성 행렬, 소형 MLP 층) 을 형태 고정 특화 커널로
   - id: jit-kernel-compile-cache
-    new: true
+    new: false
     name: 서술자 CRC32 해시 → 고정 용량 레지스트리(선형 탐사), 같은 형태 재요청 시 생성 생략
     category: jit-compilation
     bottlenecks: [recompilation]
@@ -40,7 +40,7 @@ techniques:
     pitfalls: [레지스트리 용량 근접 시 충돌 증가(주석)]
     training_use: 핫루프 밖에서 dispatch 해 함수 포인터를 들고 있다가 루프 안에서는 호출만
   - id: batch-reduce-gemm
-    new: true
+    new: false
     name: BRGEMM TPP — 여러 A_i·B_i 곱을 하나의 C 누산기로(주소/오프셋/스트라이드 3종 배치)
     category: kernel-structure
     bottlenecks: [memory-roundtrip]
@@ -52,7 +52,7 @@ techniques:
     pitfalls: []
     training_use: 합성곱·어텐션 블록을 TPP 로 구성(LIBXSMM-DNN, TPP PyTorch 확장)
   - id: software-prefetch-distance
-    new: true
+    new: false
     name: 생성기 설정의 a/b prefetch 제어(ace_a_prefetch_ctrl 등) 로 다음 블록 prefetch 를 커널에 삽입
     category: memory-layout
     bottlenecks: [cache-miss]

@@ -28,7 +28,7 @@ techniques:
       - 프로파일러를 켠 채 잰 시간은 쓰지 않음
     training_use: 최적화 전/후 학습 스텝을 같은 프로세스에서 번갈아 재서 비교
   - id: machine-noise-control
-    new: true
+    new: false
     name: 터보 끄기·SMT 끄기·isolcpus·C-state·GPU 응용 클록 고정을 점검/설정하고 스로틀 사유를 기록
     category: measurement
     bottlenecks: [measurement-error]
@@ -44,7 +44,7 @@ techniques:
       - 클록을 낮게 고정(예 900 MHz)하면 절대 성능은 떨어지지만 재현성이 오름 — 상대 비교용
     training_use: 학습 속도 기록에 스로틀 사유를 함께 남겨 열·전력 제한 구간을 걸러낸다
   - id: sync-wallclock-latency
-    new: true
+    new: false
     name: 매 반복 앞뒤 cuda.synchronize + time_ns로 지연 측정, 워밍업 라운드 제외
     category: measurement
     bottlenecks: [measurement-error, host-sync]
@@ -61,7 +61,7 @@ techniques:
       - 매 반복 동기화가 비동기 파이프라인 이득을 지워 실제 학습 처리량보다 느리게 나옴(지연 지표용)
     training_use: 지연(1스텝)과 처리량(여러 스텝 연속 후 1회 동기화)을 구분해 잰다
   - id: commit-bisection-regression
-    new: true
+    new: false
     name: 야간 A/B에서 지표 변화가 7%를 넘으면 두 커밋 사이를 이분 탐색해 성능 회귀 커밋 특정
     category: verification
     bottlenecks: [correctness-risk, developer-time]

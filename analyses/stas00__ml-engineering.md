@@ -12,7 +12,7 @@
 
 ## 기법
 - `achievable-peak-measurement`: 매 반복 `l2_cache.zero_()`(256MiB) + `C.copy_(C_rand)` 후 이벤트 기록, 버스트 전체를 큐잉하고 마지막에 한 번 동기화. 반복마다 동기화하면 1.6–19% 손해(형상 따라)·작은 형상 편향.
-- `wave-tile-quantized-shapes`: 128B 정렬, (128,256) 타일 배수, 타일 수 = SM 수 배수. K는 연산 강도만 결정.
+- `wave-quantization-tile-select`: 128B 정렬, (128,256) 타일 배수, 타일 수 = SM 수 배수. K는 연산 강도만 결정.
 - `background-telemetry-sampler`: 20 ms 전력·클록 샘플 스레드.
 - `straggler-rank-detection`: gpu-straggler-finder.py.
 

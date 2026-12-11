@@ -22,7 +22,7 @@ techniques:
     pitfalls: []
     training_use: "FP8 학습에서 amax 를 따로 읽는 패스를 없앤다."
   - id: mxfp8-block-scaled-training
-    new: true
+    new: false
     name: "블록 스케일 양자화 — MXFP8 은 32개마다 E8M0 스케일, NVFP4 는 16개마다 E4M3 스케일 + FP32 전역 스케일; scale=round_up(amax/vmax)"
     category: low-precision-training
     bottlenecks: [compute-bound, memory-bandwidth]

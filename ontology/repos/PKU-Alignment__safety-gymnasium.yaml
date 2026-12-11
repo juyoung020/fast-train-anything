@@ -8,7 +8,7 @@ summary: 안전 강화학습(비용 신호 포함) 벤치마크. MuJoCo 기반 �
 speed_claims: []
 techniques:
   - id: async-subprocess-vecenv-shared-memory
-    new: true
+    new: false
     name: 하위 프로세스 벡터 환경, 관측은 공유 메모리에 직접 쓰고 파이프로는 스칼라(보상·비용·종료)만
     category: env-vectorization
     bottlenecks: [serialization, python-overhead]
@@ -52,7 +52,7 @@ techniques:
     pitfalls: []
     training_use: 배치 환경 조건부 신호는 where 로
   - id: frameskip-substeps
-    new: true
+    new: false
     name: 에이전트 한 스텝 = 물리 mj_step N 회 후 mj_forward 1회(센서용), N 은 이항분포 표본(기본 결정적 10)
     category: training-loop
     bottlenecks: [python-overhead, wallclock-eval-cost]
@@ -69,7 +69,7 @@ techniques:
       - 하위 스텝 루프가 파이썬 for(mocap.move 포함)
     training_use: 정책 주기와 물리 주기를 분리하고 센서 갱신은 하위 스텝 끝에 한 번만
   - id: pseudo-lidar-analytic
-    new: true
+    new: false
     name: 레이캐스트 대신 물체 위치로 각도 빈에 '가까움' 값을 해석적으로 채우는 의사 라이다(기본), 자연 라이다(mj_ray)는 선택
     category: model-reduction
     bottlenecks: [wallclock-eval-cost]

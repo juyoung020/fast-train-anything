@@ -7,7 +7,7 @@
 저장소 코드에서 수치 없음(ASV 벤치는 저장소 밖 결과).
 
 ## 기법
-### 1. 레지스터 블록 외적 GEMM (register-blocked-outer-product-gemm)
+### 1. 레지스터 블록 외적 GEMM (register-blocked-microkernel)
 `tile_matmul.h::scalar_matmul`:
 ```cpp
 constexpr int BM = (blocks_8x4 >= min_blocks_75) ? 8 : (blocks_4x4 >= min_blocks_75) ? 4
@@ -20,7 +20,7 @@ sum[si][sj] = muladd<T>(a_reg[si], b_reg[sj], sum[si][sj]);
 - 행·열 오프셋은 K 루프 밖에서 미리 계산, `__restrict__`, 정렬되면 경계 검사 `if constexpr` 제거.
 - 주석: 작은 타일에서는 cuBLASDx보다 빠를 수 있음(LTO·launch 준비 비용 없음), 교차점은 직접 벤치.
 
-### 2. 128비트 벡터 복사 조건 (vectorized-128bit-tile-copy)
+### 2. 128비트 벡터 복사 조건 (vectorized-128bit-loads)
 마지막 축 바이트 % 16 == 0, 전역 주소 16B 정렬, 바깥 stride 16B 배수일 때만 float4 경로.
 
 ### 3. 결정적 원자 연산 모드 (deterministic-atomics-scatter-sort)

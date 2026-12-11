@@ -8,7 +8,7 @@ summary: Isaac Sim/Lab 의 물리 엔진인 PhysX SDK(5.x) 전체 소스. GPU �
 speed_claims: []
 techniques:
   - id: graph-coloring-partitions
-    new: true
+    new: false
     name: 같은 물체를 건드리지 않는 제약끼리 파티션(색)으로 묶어 파티션 안은 원자 연산 없이 병렬, 파티션 사이는 순차
     category: problem-structure
     bottlenecks: [correctness-risk, memory-roundtrip]
@@ -28,7 +28,7 @@ techniques:
       - 파티션 사이 순차 → 파티션 수만큼 커널 launch(또는 반복)
     training_use: 접촉·관절 제약이 물체를 공유할 때 Gauss-Seidel 을 GPU 에서 원자 연산·경합 없이 돌리는 표준 방법
   - id: aosoa-batch32
-    new: true
+    new: false
     name: 제약 32개를 한 배치 구조체에 [32] 배열로 넣고 128/256바이트 정렬 — 레인 i가 원소 i
     category: memory-layout
     bottlenecks: [uncoalesced-access, memory-bandwidth]
@@ -46,7 +46,7 @@ techniques:
       - 배치가 다 안 찼으면(mDescStride < 32) 나머지 레인 쉼
     training_use: 워프=개체 32개 단위 데이터는 AoSoA로 묶어 구조체 접근이면서 coalesced
   - id: float4-pack-spare-lane
-    new: true
+    new: false
     name: vec3 를 float4 로 저장하고 남는 w 칸에 스칼라(최소 충격량·응답 등)를 넣어 16바이트 벡터 로드 1번으로
     category: memory-layout
     bottlenecks: [memory-bandwidth, instruction-throughput]
@@ -59,7 +59,7 @@ techniques:
     pitfalls: []
     training_use: 위치·속도 vec3 는 float4 로, w 칸은 버리지 말고 같이 쓰는 스칼라로
   - id: cache-hint-loads
-    new: true
+    new: false
     name: 다른 블록이 갱신하는 물체 속도는 __ldcg/__stcg(L1 우회, L2 캐시)로 읽고 쓰기
     category: memory-layout
     bottlenecks: [correctness-risk, cache-miss]
@@ -76,7 +76,7 @@ techniques:
       - L1은 SM 간 일관성이 없으므로 같은 커널 안에서 다른 블록이 쓴 값을 L1에서 읽으면 낡은 값 위험
     training_use: 반복 솔버에서 블록 간 공유 상태는 L2 수준 로드·스토어로, 재사용 없는 스트리밍 데이터의 L1 오염도 방지
   - id: mass-splitting-reference-count
-    new: true
+    new: false
     name: 물체가 활성 슬랩 몇 개에 참여하는지 비트맵 popc 로 세어 질량을 나눠(Jacobi식 평균) 병렬 갱신
     category: problem-structure
     bottlenecks: [correctness-risk, iteration-count]

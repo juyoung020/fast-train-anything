@@ -8,7 +8,7 @@ summary: ByteDance 내부 분산 라이브러리의 공개 일부. 현재 본체
 speed_claims: []
 techniques:
   - id: ragged-block-sharding
-    new: true
+    new: false
     name: RaggedShard — 연속 메모리 기준으로 장치별 비율(local_units)과 접두 차원(dims)을 지정해 원소·행·블록 단위 비대칭 샤딩, redistribute·원소별 연산·축소(AdamW, clip_grad_norm_) 그대로 지원
     category: parallelism-data
     bottlenecks: [load-imbalance, communication]

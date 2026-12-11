@@ -8,7 +8,7 @@ summary: 실험계획(DoE)용 공간 채움 표본 생성기(Random, LHS-maximin
 speed_claims: []
 techniques:
   - id: incremental-distance-update
-    new: true
+    new: false
     name: 지역 탐색에서 바뀐 좌표만으로 거리 행렬 증분 갱신
     category: problem-structure
     bottlenecks: [algorithmic-complexity]
@@ -25,7 +25,7 @@ techniques:
     pitfalls: ["채택될 때만 캐시를 커밋해야 함(after<=before 일 때 D2 행·열 동시 갱신)"]
     training_use: "보상·관측에 쌍거리(다중 에이전트 근접 등)가 있으면 움직인 개체의 행만 갱신하는 증분 방식으로 O(N²) 재계산을 피한다."
   - id: fused-energy-gradient-single-pass
-    new: true
+    new: false
     name: 제곱거리로 에너지와 기울기를 한 번에(sqrt 제거)
     category: differentiation
     bottlenecks: [algorithmic-complexity, memory-roundtrip]
@@ -42,7 +42,7 @@ techniques:
     pitfalls: ["대각선을 inf 로 두면 음수 거듭제곱이 0 이 되어 자기쌍 마스크 분기가 없어짐 — 0 으로 두면 inf 폭발"]
     training_use: "손으로 미분 가능한 목적은 목적값과 기울기를 공유 중간값(제곱거리)으로 한 번에 계산해 두 번 순회를 없앤다."
   - id: prefix-scan-vectorization
-    new: true
+    new: false
     name: 순차 재귀를 누적 XOR(scan) 한 번으로 벡터화
     category: vectorization
     bottlenecks: [python-overhead]
@@ -57,7 +57,7 @@ techniques:
     pitfalls: ["highest_bit 는 여전히 파이썬 루프(점마다) — 남은 병목 추정"]
     training_use: "결합법칙이 성립하는 순차 갱신(할인 누적 보상, GAE 의 일부)은 accumulate/associative_scan 으로 바꾼다."
   - id: memoize-static-data-load
-    new: true
+    new: false
     name: 정적 패키지 데이터 파싱을 메모이즈
     category: data-pipeline
     bottlenecks: [serialization]
@@ -89,7 +89,7 @@ techniques:
     pitfalls: ["정규화 기울기에서 스텝 크기 기준 종료는 영원히 안 걸림"]
     training_use: "학습 조기종료도 정규화된 갱신량이 아닌 목적(검증 지표) 정체로 판정하고 최고 상태를 보관한다."
   - id: space-filling-initial-design
-    new: true
+    new: false
     name: 대리모델·탐색 초기점을 maximin LHS 로, 기존 점 회피 증분 설계
     category: surrogate-optimization
     bottlenecks: [sample-efficiency, wallclock-eval-cost]

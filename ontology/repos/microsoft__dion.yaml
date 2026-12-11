@@ -18,7 +18,7 @@ speed_claims:
     caveats: ["속도 수치가 아니라 압축률 대비 품질 동등성 주장"]
 techniques:
   - id: symmetric-gram-half-compute
-    new: true
+    new: false
     name: X·Xᵀ 같은 대칭 결과는 대각선 한쪽 타일만 계산하고 전치해 거울 저장
     category: tensor-cores
     bottlenecks: [compute-bound]
@@ -42,8 +42,8 @@ techniques:
       - "fp32 입력은 ieee, bf16 은 tf32 input_precision. ROCm 은 ieee 만"
       - "처음 실행 시 autotune(BM 64/128 × BN 64/128/256 × BK 64/128 × stages/warps) 수 분 소요"
     training_use: Newton-Schulz·Gram 행렬·공분산(XXᵀ) 계산 FLOP 을 약 절반으로. 옵티마이저 스텝이 병목인 큰 모델에서 효과.
-  - id: tile-swizzle-grouped-ordering
-    new: true
+  - id: l2-tile-rasterization-swizzle
+    new: false
     name: 프로그램 ID를 GROUP_SIZE_M 묶음으로 swizzle 해 L2 재사용
     category: cache-blocking
     bottlenecks: [cache-miss, memory-bandwidth]
@@ -56,7 +56,7 @@ techniques:
     pitfalls: []
     training_use: Triton GEMM 계열 커널에서 같은 A 행 타일을 쓰는 블록들을 연달아 실행시켜 L2 적중률을 높인다.
   - id: polar-express-per-iteration-coefficients
-    new: true
+    new: false
     name: 반복마다 다른 최적 다항 계수(Polar Express)로 같은 반복 수에서 더 정확한 직교화
     category: convergence-control
     bottlenecks: [iteration-count]
@@ -76,7 +76,7 @@ techniques:
       - "tall 은 전치 대신 Xᵀ X 로 오른쪽 곱 — 전치 복사 제거"
     training_use: Muon 계열에서 NS 반복 수를 늘리지 않고 직교화 품질을 높이거나 같은 품질로 반복을 줄인다.
   - id: gram-prescale-skip-iteration
-    new: true
+    new: false
     name: Gram 행렬 행 노름(AOL)으로 사전 스케일하고 그 Gram 을 첫 반복에 재사용해 5회→4회
     category: convergence-control
     bottlenecks: [iteration-count, compute-bound]
@@ -93,7 +93,7 @@ techniques:
       - "계수는 유전 알고리즘으로 찾은 4단 다항(flash-newton-schulz) — 5단 계수와 섞으면 안 됨"
     training_use: 직교화 GEMM 한 회차(약 20%) 절감.
   - id: all-to-all-megabatch-unshard
-    new: true
+    new: false
     name: 샤딩된 행렬 묶음을 all-to-all 한 번으로 '모으기+분배' 하고 랭크마다 다른 행렬 전체를 계산
     category: communication-overlap
     bottlenecks: [communication, compute-bound]
@@ -113,7 +113,7 @@ techniques:
       - "stack+unflatten 한 번으로 묶어 world_size 번 stack 하는 파이썬 오버헤드 제거"
     training_use: FSDP 로 쪼갠 가중치에 행렬 전체 연산(직교화·Shampoo 전처리)을 할 때 all-gather 전체 복제 대신 all-to-all 로 통신량과 중복 계산을 줄인다.
   - id: generator-async-comm-overlap
-    new: true
+    new: false
     name: 파이썬 제너레이터 yield 를 통신 지점으로 써서 여러 배치의 계산·통신을 교차 실행
     category: communication-overlap
     bottlenecks: [communication, host-sync]
@@ -148,7 +148,7 @@ techniques:
       - "torch.compile 과 같이 쓰지 말 것(첫 스텝 수 분 컴파일), NCCL 을 잡은 그래프는 종료 전 release() 안 하면 destroy_process_group 이 멈춤"
     training_use: 작은 행렬이 많은 모델의 옵티마이저 스텝 호스트 오버헤드를 제거. RL 의 작은 정책망 업데이트에도 같은 원리.
   - id: device-tensor-hyperparams
-    new: true
+    new: false
     name: lr·step 카운터를 장치 텐서로 두어 스케줄러가 제자리 갱신, 그래프 재생이 최신 값을 읽게
     category: launch-sync
     bottlenecks: [host-sync, recompilation]
@@ -165,7 +165,7 @@ techniques:
       - "_fused_adamw_ 의 weight_decay 는 모든 overload 에서 float — 텐서 wd 는 별도 _foreach_mul_ 패스(반올림 1회 추가)"
     training_use: lr 스케줄이 있는 학습 루프를 CUDA Graph·torch.compile 로 묶을 때 재컴파일·재캡처 없이 값만 바꾼다.
   - id: multi-tensor-fused-optimizer-step
-    new: true
+    new: false
     name: 스칼라 파라미터 업데이트를 multi-tensor-apply 융합 커널(_fused_adamw_) 하나로
     category: kernel-fusion
     bottlenecks: [launch-overhead, memory-roundtrip]
@@ -178,7 +178,7 @@ techniques:
       - "docstring: _foreach_* 6개 연쇄 대신 융합 커널 1개"
     training_use: 수백 개 작은 텐서(바이어스·노름)를 한 launch 로 갱신.
   - id: submatrix-selection-error-feedback
-    new: true
+    new: false
     name: 노름 상위 α 비율 행만 골라 직교화·통신하고 나머지는 오차 피드백으로 누적(Dion2)
     category: optimizer-design
     bottlenecks: [communication, compute-bound]
@@ -196,7 +196,7 @@ techniques:
       - "ef_decay 는 선택된 행에만 적용"
     training_use: 통신·직교화 비용을 fraction(기본 0.25) 비율로 줄인다. 큰 모델일수록 품질 손실이 작다(README).
   - id: low-rank-compressed-dp-sync
-    new: true
+    new: false
     name: 데이터 병렬 기울기 all-reduce 대신 저랭크 행렬만 동기화(PowerSGD 계열, 결과 동일)
     category: communication-overlap
     bottlenecks: [communication, network-bandwidth]

@@ -8,7 +8,7 @@ summary: 연구용 최소 LM 학습 저장소(DCLM 등에 사용). Ray 로 미�
 speed_claims: []
 techniques:
   - id: offline-pretokenize-shuffle-shards
-    new: true
+    new: false
     name: 토큰화·셔플·고정 길이 패킹을 학습 전에 Ray 로 끝내 tar 샤드로 저장, 학습 루프는 읽기만
     category: preprocessing-reduction
     bottlenecks: [preprocessing-cost, dataloader-stall, gpu-idle]
@@ -24,7 +24,7 @@ techniques:
       - "버퍼가 buffer_size(1024) 차야 flush — 전역 셔플 품질은 Ray random_shuffle 과 버퍼 크기에 의존"
     training_use: 텍스트·궤적 데이터를 학습할 때 토큰화·패킹을 GPU 학습 프로세스 밖에서 한 번만 해 데이터로더가 GPU 를 굶기지 않게.
   - id: manifest-sampling-without-replacement
-    new: true
+    new: false
     name: manifest 기반으로 샤드를 비복원 샘플링해 체크포인트 단위로 정확한 토큰 수 진행
     category: data-pipeline
     bottlenecks: [dataloader-stall, correctness-risk]
@@ -38,7 +38,7 @@ techniques:
     pitfalls: []
     training_use: 재개 시 같은 데이터를 다시 보지 않도록 샤드 소비를 결정적으로 관리.
   - id: z-loss-logit-regularization
-    new: true
+    new: false
     name: logsumexp² 항(z-loss, 1e-4)으로 출력 로짓 크기 억제
     category: low-precision-training
     bottlenecks: [numerical-drift]
@@ -51,7 +51,7 @@ techniques:
     pitfalls: []
     training_use: bf16 학습에서 소프트맥스 로짓 폭주·손실 스파이크를 줄여 높은 lr 을 허용.
   - id: online-weight-averaging
-    new: true
+    new: false
     name: 학습 중 poly(1/t 계열)·EMA 가중치 평균을 별도 state_dict 로 유지
     category: optimizer-design
     bottlenecks: [wallclock-eval-cost, sample-efficiency]
@@ -81,7 +81,7 @@ techniques:
       - "FSDP no_sync 는 샤딩되지 않은 기울기를 보관해 메모리가 늘어남"
     training_use: 누적 단계마다 reduce-scatter 하지 않는다.
   - id: fsdp-prefetch-limit-allgathers
-    new: true
+    new: false
     name: FSDP backward_prefetch=BACKWARD_PRE + limit_all_gathers + bf16 MixedPrecision + HYBRID_SHARD
     category: communication-overlap
     bottlenecks: [communication, memory-capacity]

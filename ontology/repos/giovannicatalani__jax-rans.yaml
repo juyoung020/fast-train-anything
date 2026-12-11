@@ -62,7 +62,7 @@ techniques:
       - "jacobian_source 로 저차 근사 Jacobian 을 쓸 수 있으나 정확도·안정성 trade-off."
     training_use: "미분 가능한 암시적 시뮬 스텝에서 Jacobian 조립 없이 linearize 1회 + JVP 반복."
   - id: device-loop-krylov
-    new: true
+    new: false
     name: 오른쪽 전처리 GMRES 의 Arnoldi 를 lax.fori_loop, 재시작을 lax.while_loop 로 — 호스트 왕복 없음
     category: launch-sync
     bottlenecks: [host-sync]
@@ -147,7 +147,7 @@ techniques:
     pitfalls: []
     training_use: "보상·평가에 쓰이는 출력량이 안정되면 내부 솔버 반복을 끊는다."
   - id: tangent-sensitivity-defect-correction
-    new: true
+    new: false
     name: 수렴해의 파라미터 미분을 접선 모드로 — 파라미터당 선형 풀이 1회, 솔버 자신의 Newton 선형화를 근사역으로 쓰는 결함 보정
     category: differentiation
     bottlenecks: [algorithmic-complexity, ill-conditioning]

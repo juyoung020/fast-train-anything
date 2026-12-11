@@ -24,8 +24,8 @@ techniques:
     pitfalls:
       - 크기 지도(metric)·허용오차도 같은 배율로 바꿔야 함(scalem.c 가 함께 처리)
     training_use: 상태·관측을 고정 상자로 정규화해 FP32 에서도 허용오차·비교 연산이 일관되게
-  - id: graph-renumbering-locality
-    new: true
+  - id: locality-renumbering
+    new: false
     name: SCOTCH k-분할로 정점 재번호화(캐시 지역성)
     category: memory-layout
     bottlenecks: [uncoalesced-access, memory-bandwidth]
@@ -39,7 +39,7 @@ techniques:
       - USE_SCOTCH 빌드 옵션일 때만, 없으면 경고만(MMG5_warnScotch)
     training_use: 그래프·격자·입자 데이터를 이웃끼리 가까운 인덱스로 재정렬해 gather 접근을 연속화
   - id: edge-hash-adjacency
-    new: true
+    new: false
     name: 정점 쌍 해시(KA·a+KB·b)로 인접 관계 O(N) 구성
     category: algo-selection
     bottlenecks: [algorithmic-complexity]
@@ -53,7 +53,7 @@ techniques:
       - 충돌 체인 공간이 모자라면 재할당(hash->max) — 초기 크기 추정 중요
     training_use: 접촉쌍·이웃쌍 중복 제거에 정렬 대신 해시
   - id: point-octree-neighbor-query
-    new: true
+    new: false
     name: 점 옥트리로 삽입 후보 근접 거리 검사
     category: algo-selection
     bottlenecks: [algorithmic-complexity]

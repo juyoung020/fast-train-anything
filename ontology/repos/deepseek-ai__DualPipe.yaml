@@ -8,7 +8,7 @@ summary: DeepSeek-V3의 양방향 파이프라인 병렬 스케줄 DualPipe와 V
 speed_claims: []
 techniques:
   - id: bidirectional-pipeline-overlap
-    new: true
+    new: false
     name: 양 끝에서 마이크로배치를 흘려 보내 한 랭크가 정방향 청크와 역방향 청크를 동시에 실행(overlapped_forward_backward)해 계산·통신 겹침
     category: parallelism-model
     bottlenecks: [load-imbalance, communication]
@@ -29,7 +29,7 @@ techniques:
       - "DualPipe는 파라미터 2배 — DualPipeV는 장치 수를 PP/2로 줄여 해결."
     training_use: "MoE처럼 all-to-all 통신이 큰 모델에서 한 청크의 통신을 다른 청크의 계산 뒤에 숨긴다."
   - id: deferred-weight-grad
-    new: true
+    new: false
     name: 역전파를 입력 기울기(B)와 가중치 기울기(W)로 나누고 W 계산을 큐에 넣어 버블 자리에서 실행(제로버블)
     category: async-pipelining
     bottlenecks: [load-imbalance]

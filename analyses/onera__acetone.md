@@ -11,7 +11,7 @@ commit `bc1c2c6063d7cd82c0c46147f15e9424ee846cb8` · LGPL-3.0 · Python→C · r
 ## 기법
 1. **템플릿 C 생성 (template-dsl-backends)**: `generator/neural_network.py` 가 pystache로 `templates/layers/*/*.c.tpl` 렌더, 대상별 `templates/AVX512VNNI/`.
 2. **합성곱 알고리즘 변형 (conv-algorithm-variants, 새 기법)**: `layers/convolution/README.md` "From the slowest to the fastest": 6loops → im2col+GEMM(nn/nt/tn/tt) → 채널 블록 직접 → 간접 GEMM, 3×3 Winograd F(2,2,3,3) HWC 블록 K 템플릿. "On AVX512, best output channel is 64 ... Shall be evaluated on target HW with smaller caches."
-3. **패턴 융합 (kernel-fusion-pattern-rewrite, 새 기법)**: `pattern_matching/patterns/FuseConvBatchNorm.py` `alpha = scale/sqrt(var+eps)` 로 가중치·편향 접기, FuseActivationLayers, FuseMatMulAdd, FuseSigmoidMul. `optimization=True` 일 때만.
+3. **패턴 융합 (pattern-match-subgraph-fusion, 새 기법)**: `pattern_matching/patterns/FuseConvBatchNorm.py` `alpha = scale/sqrt(var+eps)` 로 가중치·편향 접기, FuseActivationLayers, FuseMatMulAdd, FuseSigmoidMul. `optimization=True` 일 때만.
 4. **생존 구간 버퍼 재사용 (liveness-buffer-reuse, 새 기법)**: `graph/graph_interpretor.py` `assign_liveliness_index` — 소비자가 모두 실행된 선행 출력의 인덱스를 반납·재사용, 버퍼 개수 = `max_path`.
 5. **hex 부동소수 대조 (reference-parity-test)**: `cli/compare.py` `compare_floats(eps=128·DBL_EPSILON)`, `float.fromhex`.
 

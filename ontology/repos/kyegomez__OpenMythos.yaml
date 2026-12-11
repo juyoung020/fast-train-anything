@@ -8,7 +8,7 @@ summary: 추측 기반 "재귀 깊이 트랜스포머"(Prelude→반복 블록�
 speed_claims: []
 techniques:
   - id: act-halting-early-exit
-    new: true
+    new: false
     name: ACT 누적 정지확률로 위치별 반복 중단, 전부 멈추면 루프 탈출
     category: divergence
     bottlenecks: [wallclock-eval-cost]
@@ -25,8 +25,8 @@ techniques:
       - "halted.all() 은 GPU→CPU 동기화를 매 반복 유발"
       - "멈춘 위치도 텐서 연산은 계속 수행(마스크만) — 실제 연산 절약은 전부 멈췄을 때만"
     training_use: 반복 풀이·적응 계산량 모델에서 개체별 마스크로 기여를 끊고, 전체 탈출 검사는 N 반복마다로 줄여 동기화 비용을 낮춘다.
-  - id: aux-loss-free-moe-balance
-    new: true
+  - id: aux-loss-free-bias-balancing
+    new: false
     name: 라우터 편향은 선택에만, 게이트 가중은 무편향 softmax(DeepSeek-V3 식)
     category: sparsity
     bottlenecks: [load-imbalance]
@@ -41,7 +41,7 @@ techniques:
     pitfalls: []
     training_use: 전문가 부하 균형을 보조 손실 없이 맞춰 기울기 오염 없이 전문가 활용률을 높인다.
   - id: sequence-packing-fixed-shape
-    new: true
+    new: false
     name: 문서를 이어 붙여 고정 길이 청크로 잘라 매 스텝 같은 형상(패딩 마스크 불필요)
     category: preprocessing-reduction
     bottlenecks: [recompilation, dataloader-stall, preprocessing-cost]
@@ -56,7 +56,7 @@ techniques:
     pitfalls: []
     training_use: 가변 길이 에피소드·시퀀스를 고정 길이 청크로 묶어 형상 고정(재컴파일·패딩 낭비 제거).
   - id: bf16-autocast-no-scaler
-    new: true
+    new: false
     name: bf16 가능하면 bf16, 아니면 fp16 으로 FSDP MixedPrecision
     category: low-precision-training
     bottlenecks: [memory-bandwidth, tensor-core-underuse]
@@ -68,7 +68,7 @@ techniques:
     pitfalls: []
     training_use: 대형 정책·월드모델 학습에서 bf16 혼합정밀로 메모리·대역폭을 절반으로.
   - id: atomic-checkpoint-write
-    new: true
+    new: false
     name: 체크포인트를 임시 파일에 쓰고 os.replace 로 교체, 최근 N 개만 유지
     category: postprocessing-reduction
     bottlenecks: [correctness-risk, postprocessing-cost]

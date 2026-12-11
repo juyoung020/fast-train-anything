@@ -8,7 +8,7 @@ summary: TFLite·ExecuTorch·MediaPipe·ONNX Runtime 의 CPU 추론 백엔드. �
 speed_claims: []
 techniques:
   - id: microarch-tuned-kernel-variants
-    new: true
+    new: false
     name: 인오더 Cortex-A53 용 어셈블리 — 128비트 로드를 64비트 LDR + INS 로 쪼개 FMLA 와 이중 발행, 블록마다 '로드 1 + INS 1 + FMLA 2~3' 패턴
     category: autotuning
     bottlenecks: [instruction-throughput, latency-bound]
@@ -29,7 +29,7 @@ techniques:
       - mr<4 일 때 CSEL 로 행 포인터를 겹쳐 같은 행을 중복 계산(쓰기도 같은 곳) — 꼬리 분기 없이
     training_use: 엣지 보드(Pi·폰 리틀 코어) 정책 추론은 코어 종류별 커널을 따로 측정해 고름
   - id: isa-feature-tiered-kernels
-    new: true
+    new: false
     name: gemm-config 가 hardware_config 의 arch_flags(AVX512AMX-FP16 → AVX512FP16 → SKX → AVX2 → FMA3) 와 코어 uarch 로 커널 표를 채움, big/little 코어마다 다른 커널(XNN_INIT_HMP_GEMM_UKERNEL)
     category: simd-intrinsics
     bottlenecks: [instruction-throughput]
@@ -45,7 +45,7 @@ techniques:
     pitfalls: [스레드가 코어 사이를 옮겨 다니면 잘못된 판 실행 가능 — HMP 는 실행 스레드의 현재 코어 기준]
     training_use: 이기종 코어 SoC 에서 스레드별 커널 선택
   - id: indirection-buffer-conv
-    new: true
+    new: false
     name: 합성곱을 im2col 복사 없이 '입력 픽셀 포인터 배열' 로 GEMM(igemm) 에 공급, 패딩 위치는 zero 버퍼 포인터
     category: memory-layout
     bottlenecks: [memory-bandwidth, memory-capacity]
@@ -61,7 +61,7 @@ techniques:
     pitfalls: [입력 버퍼 주소·크기가 바뀌면 간접 버퍼 재생성]
     training_use: CPU 이미지 관측 인코더의 합성곱에서 im2col 메모리·복사 제거
   - id: offline-weight-repack
-    new: true
+    new: false
     name: 연산자 생성 시 가중치·바이어스를 마이크로커널 nr×kr 순서로 한 번 패킹(packing.cc), 추론 때는 패킹된 버퍼만 사용
     category: memory-layout
     bottlenecks: [memory-bandwidth, preprocessing-cost]
@@ -73,7 +73,7 @@ techniques:
     pitfalls: [가중치가 매 스텝 바뀌는 학습에는 재패킹 비용 — 추론 전용]
     training_use: 롤아웃용 정책 사본은 동기화 때 한 번 패킹하고 수천 스텝 재사용
   - id: generated-simd-kernel
-    new: true
+    new: false
     name: xngen 템플릿(.c.in/.S.in) 에서 MR×NR·ld64/ld128·acc2/acc4 변형을 대량 생성, 벤치로 고름
     category: codegen
     bottlenecks: [developer-time]
@@ -87,7 +87,7 @@ techniques:
     pitfalls: []
     training_use: 타일·언롤·누산기 수 조합을 생성기로 만들어 장비별로 측정 선택
   - id: software-prefetch-distance
-    new: true
+    new: false
     name: 메인 루프 진입 전 A 각 행과 B 를 PRFM PLDL1KEEP 로 64바이트 간격 prefetch
     category: memory-layout
     bottlenecks: [cache-miss]

@@ -1,8 +1,8 @@
 # 수집 스레드가 고정 프레임 단위로 LZ4 스트림 압축해 전송(호출 스레드와 분리) (`background-lz4-stream-compression`)
 
-- 분류: `data-pipeline`
-- 병목: `network-bandwidth`, `serialization`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 분류: `postprocessing-reduction`
+- 병목: `network-bandwidth`, `postprocessing-cost`, `serialization`
+- 사용 저장소: 1개
 
 ## 사례
 

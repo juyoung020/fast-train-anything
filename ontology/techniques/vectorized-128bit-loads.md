@@ -2,11 +2,45 @@
 
 - 분류: `memory-layout`
 - 병목: `instruction-throughput`, `memory-bandwidth`, `uncoalesced-access`
-- 사용 저장소: 4개 · 씨앗 목록에 없는 새 기법
+- 사용 저장소: 8개
 
-다른 이름: Coalesce 패스가 축 정보(contiguity·divisibility)로 스레드당 128비트 벡터화 자동 선택 / dtype 무관 128비트(int4) 패킹 구조체로 LDG.128/STS.128 강제 / float4(128비트) 벡터 로드·스토어와 A 타일 전치 저장 / 정렬 안 맞는 앞부분만 스칼라로 처리하고 나머지는 128비트 벡터 적재
+다른 이름: Coalesce 패스가 축 정보(contiguity·divisibility)로 스레드당 128비트 벡터화 자동 선택 / SGEMV 행을 float4로 재해석해 4원소씩 적재 / TV 레이아웃으로 스레드당 128비트(FP32 4 / BF16 8) 연속 + cp.async GMEM→SMEM 후 레지스터 / dtype 무관 128비트(int4) 패킹 구조체로 LDG.128/STS.128 강제 / float4(128비트) 벡터 로드·스토어와 A 타일 전치 저장 / int4/float4 128비트 적재·저장 + A 타일 smem 전치로 LDS.128 가능하게 / 마지막 축 바이트가 16의 배수·주소 16B 정렬·stride 정렬일 때만 float4 로 전역↔타일 복사(런타임 검사, aligned=True면 컴파일 검사) / 정렬 안 맞는 앞부분만 스칼라로 처리하고 나머지는 128비트 벡터 적재
 
 ## 사례
+
+### [Dao-AILab/quack](../../analyses/Dao-AILab__quack.md)
+
+- 근거: [media/2025-07-10-membound-sol.md · copy_atom_load_X_async (num_bits_per_copy=128)](https://github.com/Dao-AILab/quack/blob/867ed5d9e229ccf99dcb9686a6c4e6675e1af0de/media/2025-07-10-membound-sol.md)
+- 학습에 쓰는 법: 메모리형 커널은 128비트 coalesced 로드가 첫 조건
+
+```
+copy_atom_load_X_async = cute.make_copy_atom(cute.nvgpu.cpasync.CopyG2SOp(), gX.element_type, num_bits_per_copy=128)
+```
+
+### [Maharshi-Pandya/cudacodes](../../analyses/Maharshi-Pandya__cudacodes.md)
+
+- 근거: [matvec/kernels/vectorized_4.cu · reinterpret_cast<float4*>(matd + bid * N)](https://github.com/Maharshi-Pandya/cudacodes/blob/9a459b1007c68430c801389f4eaf31cf31b906a6/matvec/kernels/vectorized_4.cu)
+- 학습에 쓰는 법: 배치 1 정책 추론(GEMV)을 대역폭 한계까지
+- 함정: N이 4의 배수가 아니면 꼬리 처리 필요
+
+```
+float4* mat_row = reinterpret_cast<float4*>(matd + bid * N);
+float4* vec = reinterpret_cast<float4*>(vecd);
+for (int col = tid; col < n_float4s; col += blockDim.x) { float4 matval = mat_row[col]; ... }
+```
+
+### [NVIDIA/warp](../../analyses/NVIDIA__warp.md)
+
+- 근거: [warp/native/tile.h · tile_vectorized_check_t::tile_can_vectorize](https://github.com/NVIDIA/warp/blob/b23ce6a75ef9bd67f3aa95f1c259fbcc3e3ccfd8/warp/native/tile.h)
+- 학습에 쓰는 법: 관측·상태 배열의 마지막 축을 16바이트 배수로 패딩해 벡터 로드 경로를 타게
+- 함정: vec3 last_dim=3 은 36B 라 마지막 float4 가 넘쳐 읽음 → 거부(주석 예)
+- 함정: 비정렬 128비트 로드는 정의되지 않은 동작
+
+```
+static constexpr bool size_aligned = last_dim_bytes % (int)sizeof(float4) == 0;
+ok = ok && (reinterpret_cast<uint64_t>(global128) % sizeof(float4) == 0);
+ok = ok && (global.data.strides[d] % sizeof(float4) == 0);
+```
 
 ### [karpathy/llm.c](../../analyses/karpathy__llm.c.md)
 
@@ -22,6 +56,19 @@ struct alignas(16) Packed128 { ...
     ElementType payload[size]; };
 __device__ Packed128<E> load128(const E* a) {
     return Packed128<E>{*reinterpret_cast<const int4*>(a)}; }
+```
+
+### [leimao/CUDA-GEMM-Optimization](../../analyses/leimao__CUDA-GEMM-Optimization.md)
+
+- 근거: [src/05_2d_block_tiling_2d_thread_tiling_matrix_transpose_vectorized_memory_access.cu · load_data_to_shared_memory_transposed_vectorized](https://github.com/leimao/CUDA-GEMM-Optimization/blob/747e49b418bca18557581969c78333443055fd43/src/05_2d_block_tiling_2d_thread_tiling_matrix_transpose_vectorized_memory_access.cu), [https://siboehm.com/articles/22/CUDA-MMM · Kernel 6: Vectorize SMEM and GMEM Accesses](https://github.com/leimao/CUDA-GEMM-Optimization/blob/747e49b418bca18557581969c78333443055fd43/https://siboehm.com/articles/22/CUDA-MMM)
+- 효과: claim: V05 11.1 → V05 vectorized 19.7 TFLOPS; source: README.md; conditions: RTX 3090 FP32
+- 학습에 쓰는 법: 관측·상태 벡터 입출력을 16바이트 단위로 묶어 명령 수를 1/4로
+- 함정: V02·V03에서는 벡터화가 오히려 느려짐(2.66→1.91, 8.91→4.05) — 스레드 타일이 작으면 역효과
+- 함정: 정렬을 컴파일러가 증명 못 하므로 reinterpret_cast 필요
+
+```
+*reinterpret_cast<int4*>(&register_values[r][v * NUM_VECTOR_UNITS]) =
+    *reinterpret_cast<int4 const*>(&thread_block_tile[row + v * NUM_VECTOR_UNITS]);
 ```
 
 ### [siboehm/SGEMM_CUDA](../../analyses/siboehm__SGEMM_CUDA.md)

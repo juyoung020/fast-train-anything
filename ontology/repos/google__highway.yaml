@@ -28,7 +28,7 @@ speed_claims:
     caveats: ["pdqsort 는 std::sort 의 약 2배라고 같은 문서가 밝힘"]
 techniques:
   - id: isa-feature-tiered-kernels
-    new: true
+    new: false
     name: 같은 소스를 대상 ISA 마다 재-include 해 여러 번 컴파일(HWY_TARGET_TOGGLE), HWY_DYNAMIC_DISPATCH 로 실행 시 최적 대상 선택
     category: simd-intrinsics
     bottlenecks: [instruction-throughput, developer-time]
@@ -46,7 +46,7 @@ techniques:
       - "AVX-512 다운클럭: sort README 는 Skylake-X 단일 코어에서는 영향이 작다고 측정"
     training_use: 학습 데이터 전처리·CPU 시뮬 핫루프를 한 바이너리로 배포하되 실행 장비의 최고 ISA(AVX-512/SVE) 를 자동 사용
   - id: multi-accumulator-unroll
-    new: true
+    new: false
     name: 독립 누산기 4개로 4배 언롤해 FMA 지연(포트 2 × 지연 4) 을 숨김
     category: simd-intrinsics
     bottlenecks: [latency-bound, instruction-throughput]
@@ -67,7 +67,7 @@ techniques:
       - 누산 순서가 바뀌어 스칼라와 비트 단위 결과 다름
     training_use: 보상·관측 정규화의 내적·합 리덕션은 누산기 4개 언롤로 지연 대기 제거
   - id: masked-tail-handling
-    new: true
+    new: false
     name: 남은 꼬리는 FirstN 마스크 또는 '마지막 원소가 최상위 레인에 오도록 겹쳐 읽기' 로 처리, 스칼라 꼬리 루프 제거
     category: simd-intrinsics
     bottlenecks: [branch-divergence, instruction-throughput]
@@ -88,7 +88,7 @@ techniques:
       - kAssumptions 템플릿 플래그(kMultipleOfVector, kPaddedToVector) 로 호출자가 패딩을 보장하면 꼬리 코드 자체 삭제
     training_use: 개체 수가 벡터 폭의 배수가 아닐 때 버퍼를 패딩해 꼬리 분기를 없애고 마스크 1회로 마무리
   - id: estrin-polynomial
-    new: true
+    new: false
     name: 고차 다항식을 Horner 대신 Estrin 방식(2의 거듭제곱 부분 트리) 으로 평가해 FMA 의존 사슬 단축
     category: precision
     bottlenecks: [latency-bound]
@@ -103,7 +103,7 @@ techniques:
     pitfalls: [Horner 와 반올림 오차 분포가 달라 ULP 재검증 필요]
     training_use: 활성화·보상 함수의 다항 근사(exp/tanh) 를 Estrin 으로 바꿔 지연 사슬 절반
   - id: software-prefetch-distance
-    new: true
+    new: false
     name: Prefetch(_mm_prefetch T0 / __builtin_prefetch) 와 FlushCacheline·Pause 를 이식 가능 함수로 제공, matvec 에서는 '다음 1~3행 prefetch 이득 없음' 을 측정해 생략
     category: memory-layout
     bottlenecks: [cache-miss, memory-bandwidth]
@@ -118,8 +118,8 @@ techniques:
     effect: null
     pitfalls: [순차 스트림은 하드웨어 prefetcher 가 이미 처리 — 소프트웨어 prefetch 는 측정 후에만]
     training_use: 인덱스 간접 접근(리플레이 샘플링, 이웃 목록) 에서만 prefetch 를 넣고 순차 루프엔 넣지 않음
-  - id: cache-hint-loads-stores
-    new: true
+  - id: cache-hint-loads
+    new: false
     name: Stream(__builtin_nontemporal_store) + FlushStream(sfence) 로 다시 읽지 않을 출력의 캐시 오염 방지
     category: memory-layout
     bottlenecks: [memory-bandwidth, cache-miss]
@@ -133,7 +133,7 @@ techniques:
     pitfalls: [비시간 저장 뒤 다른 스레드가 읽기 전 sfence 필수]
     training_use: 큰 롤아웃 버퍼를 한 번 쓰고 나중에 다른 코어가 읽을 때 비시간 저장으로 L2/L3 를 학습 핫데이터에 양보
   - id: simd-sorting-network
-    new: true
+    new: false
     name: VQSort — 벡터 레지스터 안 정렬망(sorting_networks-inl.h) + SIMD 분할로 정렬
     category: simd-intrinsics
     bottlenecks: [branch-divergence, instruction-throughput]
@@ -147,7 +147,7 @@ techniques:
     pitfalls: [작은 배열은 정렬망 고정 비용이 큼]
     training_use: 우선순위 리플레이·top-k·중앙값 계산의 정렬을 SIMD 정렬로
   - id: portable-simd-wrapper
-    new: true
+    new: false
     name: 태그(d) 로 레인 타입·개수를 표현하는 이식 SIMD 연산 집합(Load/MulAdd/FirstN …), 길이 무관 설계로 SVE/RVV 도 같은 코드
     category: simd-intrinsics
     bottlenecks: [developer-time]

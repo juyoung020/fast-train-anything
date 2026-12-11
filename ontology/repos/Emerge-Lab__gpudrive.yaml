@@ -37,7 +37,7 @@ techniques:
       - 같은 소스가 CPU 모드에선 순차 루프 — #ifdef 로 두 경로 유지
     training_use: 에이전트당 내부 병렬 작업(광선·센서 샘플)은 워프 레인에 나눔
   - id: fixed-k-heap-observation
-    new: true
+    new: false
     name: 도로 요소 중 최근접 K개만 크기 K 최대 힙으로 골라(정렬 없음) 고정 크기 관측, 모자라면 0 패딩
     category: preprocessing-reduction
     bottlenecks: [algorithmic-complexity, memory-capacity, preprocessing-cost]
@@ -65,7 +65,7 @@ techniques:
     pitfalls: []
     training_use: 지도 절대좌표(수 km) 대신 상대좌표로 fp32 정밀도·정책 일반화
   - id: closed-form-vehicle-dynamics
-    new: true
+    new: false
     name: 동역학을 운동학 자전거 모델·델타 모델 같은 닫힌 형식 1스텝으로(충돌은 BVH 후보 + OBB)
     category: integrator-solver
     bottlenecks: [algorithmic-complexity]

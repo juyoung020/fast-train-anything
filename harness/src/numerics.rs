@@ -12,7 +12,7 @@
 //! ints/bools/strings/shape/dtype exact, `3` vs `3.0` is a type mismatch.
 use crate::util::{b64_decode, b64_encode, Res};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Map, Value as J};
+use serde_json::{json, Value as J};
 use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -644,14 +644,6 @@ pub fn cause_hint(c: &str) -> &'static str {
 /// Encode a whole JSON tree's floats (f64) into tensor form helper: used by the demo/selftest.
 pub fn tensor_f(dtype: DType, shape: Vec<usize>, v: Vec<f64>) -> J {
     Tensor { dtype, shape, data: Data::F(v) }.to_json()
-}
-
-pub fn obj(pairs: Vec<(&str, J)>) -> J {
-    let mut m = Map::new();
-    for (k, v) in pairs {
-        m.insert(k.to_string(), v);
-    }
-    J::Object(m)
 }
 
 #[cfg(test)]

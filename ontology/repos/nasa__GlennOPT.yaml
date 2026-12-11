@@ -8,7 +8,7 @@ summary: CFD 같은 외부 시뮬레이션을 하위 프로세스로 돌리는 �
 speed_claims: []
 techniques:
   - id: surrogate-inner-generations
-    new: true
+    new: false
     name: 대리 신경망 위에서 여러 세대를 먼저 진화시킨 뒤 실제 평가는 한 번만(NSGA-III ML)
     category: surrogate-optimization
     bottlenecks: [wallclock-eval-cost, sample-efficiency]
@@ -31,7 +31,7 @@ techniques:
       - 대리모델 예측과 실제 평가 사이 MSE를 history.csv에 기록해 대리모델 신뢰도를 감시
     training_use: 비싼 시뮬 기반 HPO·설계 탐색에서 대리모델로 ml_evals 세대를 미리 돌리고 실제 평가는 세대당 1회만.
   - id: failed-eval-penalty-value
-    new: true
+    new: false
     name: 실패·발산한 시뮬은 목적값을 큰 값(value_if_failed)으로 두어 진화에서 자연 도태
     category: gradient-free
     bottlenecks: [correctness-risk, wallclock-eval-cost]
@@ -45,7 +45,7 @@ techniques:
       - 벌칙값이 너무 크면 정규화(대리모델 스케일러)가 망가질 수 있음(추정)
     training_use: RL 하이퍼파라미터 탐색에서 발산·NaN 실행을 예외로 멈추지 말고 벌칙 점수로 기록해 탐색을 계속.
   - id: subprocess-eval-pool-timeout
-    new: true
+    new: false
     name: 평가를 독립 프로세스로 동시 N개 실행, 머신파일 코어 분배, 시간 초과 시 kill하고 폴더 보존
     category: cpu-parallel
     bottlenecks: [tail-latency, load-imbalance]
@@ -66,7 +66,7 @@ techniques:
       - "stdout=PIPE로 띄우고 실행 중에는 읽지 않아 출력이 많으면 파이프가 차서 멈출 위험(추정)"
     training_use: 오래 걸리는 평가(시뮬·학습 실행)는 시간 상한으로 꼬리 지연을 자르고 실패로 기록.
   - id: restart-from-population-folder
-    new: true
+    new: false
     name: 평가마다 폴더·CSV 기록, 재시작 파일에서 최적 개체로 재개
     category: data-pipeline
     bottlenecks: [wallclock-eval-cost]

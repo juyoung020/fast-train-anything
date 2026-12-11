@@ -8,7 +8,7 @@ summary: SSE/AVX/NEON 등 인트린식을 다른 ISA(또는 스칼라) 에서 �
 speed_claims: []
 techniques:
   - id: portable-simd-wrapper
-    new: true
+    new: false
     name: 인트린식 단위 에뮬레이션 — simde_mm_add_ps 가 x86 이면 _mm_add_ps, Arm 이면 vaddq_f32, WASM/AltiVec/LSX 동등 명령, 그 외는 벡터 확장 또는 SIMDE_VECTORIZE 스칼라 루프
     category: simd-intrinsics
     bottlenecks: [developer-time]
@@ -32,7 +32,7 @@ techniques:
       - 폴백 루프는 -O2 이상 + 자동 벡터화가 켜져야 빠름(README)
     training_use: x86 전용 SIMD 로 짜인 전처리·시뮬 코드를 Arm 학습 노드로 옮길 때 먼저 그대로 빌드하고, 프로파일 상위 함수만 NEON 네이티브로 교체
   - id: isa-feature-tiered-kernels
-    new: true
+    new: false
     name: 컴파일 시 매크로(SIMDE_*_NATIVE) 로 가능한 가장 빠른 구현을 선택(런타임 디스패치 아님)
     category: simd-intrinsics
     bottlenecks: [instruction-throughput]

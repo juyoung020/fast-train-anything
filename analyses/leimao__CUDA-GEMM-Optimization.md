@@ -21,7 +21,7 @@ Lei Mao 블로그 "CUDA Matrix Multiplication Optimization" 짝 코드. V00(비�
 1. **coalesced-thread-mapping**: x/y 인덱스 교환만으로 6.2배. Best Practices Guide 10.2.1(High Priority) 근거.
 2. **hierarchical-tiling-block-warp-thread**: 블록 타일 smem, 워프 타일, 스레드 타일 외적. 모든 크기 템플릿 상수 + static_assert.
 3. **vectorized-128bit-loads**: int4 reinterpret + A 타일 smem 전치. 스레드 타일이 작을 땐 역효과(V03 8.9 → 4.0).
-4. **smem-double-buffer-warp-split**: 2단 smem + 스레드 절반 적재/절반 계산. 표에 수치 없음.
+4. **smem-double-buffering**: 2단 smem + 스레드 절반 적재/절반 계산. 표에 수치 없음.
 5. **tensor-core-mma-fragments**: WMMA로 FP16 2배지만 cuBLAS의 40% — 공급 파이프라인(cp.async, 스위즐, 다단) 없이는 텐서코어가 굶는다는 반면교사.
 6. **effective-bandwidth-metric**, **measure-warmup-batch-sync**: profile_utils.cuh.
 

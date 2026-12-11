@@ -1,8 +1,8 @@
 # 정규식으로 숫자 블록만 검증한 뒤 np.fromstring/np.frombuffer 로 일괄 변환 (`regex-validated-bulk-numeric-parse`)
 
-- 분류: `data-pipeline`
-- 병목: `python-overhead`, `serialization`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 분류: `preprocessing-reduction`
+- 병목: `preprocessing-cost`, `python-overhead`, `serialization`
+- 사용 저장소: 1개
 
 ## 사례
 

@@ -8,7 +8,7 @@ summary: SUAVE 계열 항공기 설계·해석·최적화 코드. 임무 구간�
 speed_claims: []
 techniques:
   - id: pseudospectral-mission-discretization
-    new: true
+    new: false
     name: 체비쇼프 미분·적분 행렬로 구간 전체를 대수 방정식화
     category: problem-structure
     bottlenecks: [iteration-count, algorithmic-complexity]
@@ -28,7 +28,7 @@ techniques:
       - 기본 제어점 16개, 고정 차수 — 구간이 길거나 불연속이면 차수를 키워야 함
     training_use: 궤적·임무 단위 기준해(시연 데이터, 보상 기준선)를 시간 적분 대신 행렬곱 D·f, I·f 로 한 번에 푸는 방식
   - id: algo-selection-optimize-vs-rootfind
-    new: true
+    new: false
     name: 정방계면 fsolve, 아니면 SLSQP 로 임무 풀이 선택
     category: algo-selection
     bottlenecks: [iteration-count]
@@ -47,7 +47,7 @@ techniques:
       - 풀이 중 sys.stdout 을 devnull 로 바꿈 — 예외 시 복구 안 됨
     training_use: 잔차=미지수 개수면 근 찾기, 여유 자유도가 있으면 목적 최소화로 나누어 문제 구조에 맞는 풀이기를 고른다
   - id: decision-variable-scaling
-    new: true
+    new: false
     name: 초기값 자릿수(10^ceil(log10|x0|))로 미지수 스케일
     category: problem-structure
     bottlenecks: [ill-conditioning]
@@ -62,8 +62,8 @@ techniques:
     pitfalls:
       - 초기값이 0 이면 스케일 1, 부호·물리 의미 무시
     training_use: 물리 기준값을 모를 때 쓰는 값싼 대체 정규화
-  - id: same-input-eval-cache
-    new: true
+  - id: objective-memo-cache
+    new: false
     name: 입력이 같으면 Nexus 재평가 생략
     category: memory-layout
     bottlenecks: [wallclock-eval-cost]
@@ -82,7 +82,7 @@ techniques:
       - 매 평가마다 입력 표 전체를 deepcopy
     training_use: 목적·부등식·등식 제약을 따로 묻는 최적화기에서 같은 설계점의 임무 해석을 한 번만 돌린다
   - id: offline-grid-surrogate
-    new: true
+    new: false
     name: 비싼 해석을 격자에서 미리 돌려 보간 대리모델로 대체
     category: model-reduction
     bottlenecks: [wallclock-eval-cost]
@@ -106,7 +106,7 @@ techniques:
       - 대리모델·와류 분포를 이전 구간 것과 공유해 구간마다 재학습하지 않음
     training_use: 공력·추진 같은 비싼 하위 모델을 학습 전 한 번 격자로 표로 만들어 환경 스텝에서는 조회만 한다
   - id: batched-sweep-single-call
-    new: true
+    new: false
     name: 격자 전체 조건을 한 배열로 쌓아 해석 한 번에 평가
     category: vectorization
     bottlenecks: [python-overhead]
@@ -142,7 +142,7 @@ techniques:
       - float16 도 선택 가능하다고 적혀 있으나 정확도 검증 근거는 없음
     training_use: 대형 영향계수 행렬은 FP32 로 메모리를 절반으로 줄이고 최종 계수만 검증 데이터와 대조
   - id: offline-artifact-disk-cache
-    new: true
+    new: false
     name: 대리모델 학습 데이터를 pickle 로 디스크 캐시
     category: data-pipeline
     bottlenecks: [wallclock-eval-cost]

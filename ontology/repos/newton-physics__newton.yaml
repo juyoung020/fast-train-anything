@@ -8,7 +8,7 @@ summary: Warp 기반 GPU 물리엔진 모음(Linux Foundation, Disney·DeepMind�
 speed_claims: []
 techniques:
   - id: contact-reduction-slots
-    new: true
+    new: false
     name: 메시 쌍의 수천 접촉을 (법선 구간×2D 극점 방향) + 구간별 최대 깊이 + 복셀별 최대 깊이 슬롯으로 대표 부분집합만 남김
     category: contact-collision
     bottlenecks: [memory-capacity, algorithmic-complexity]
@@ -27,7 +27,7 @@ techniques:
       - 구간 경계 근처 접촉은 법선이 움직이면 그룹이 바뀜(기억 없음)
     training_use: 메시 접촉이 많은 조작 과제에서 솔버 행 수·메모리를 상한으로 묶음
   - id: float-flip-atomic-max
-    new: true
+    new: false
     name: float 비트를 부호 뒤집기로 uint 순서 보존 키로 바꾸고 (깊이|인덱스) 를 uint64 하나로 묶어 atomic_max 한 번에 argmax, 비교 후에만 원자 연산
     category: thread-sync-reduction
     bottlenecks: [lock-contention, instruction-throughput]

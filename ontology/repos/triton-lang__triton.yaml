@@ -46,7 +46,7 @@ techniques:
       - key 에 형상 인자를 너무 많이 넣으면 형상이 바뀔 때마다 재튜닝(학습 중 가변 길이 주의)
     training_use: 가변 배치·시퀀스 길이를 버킷으로 묶어 key 로 쓰고 cache_results 로 재실행 시 재튜닝 제거
   - id: online-softmax-flash-tiling
-    new: true
+    new: false
     name: 온라인 softmax(행 최대·합 누적 재스케일) 로 QK^T 를 HBM 에 쓰지 않는 타일 어텐션, exp2+log2e 스케일
     category: attention-kernels
     bottlenecks: [memory-bandwidth, activation-memory, memory-roundtrip]
@@ -67,7 +67,7 @@ techniques:
       - 역전파는 logsumexp(M) 를 저장해 P 를 재계산해야 함
     training_use: 긴 시퀀스·큰 관측 토큰의 트랜스포머 정책 학습에서 어텐션 메모리 O(N^2)→O(N)
   - id: mask-only-boundary-tiles
-    new: true
+    new: false
     name: 인과 마스크를 대각선 블록에만 적용(STAGE 분리) — 비대각 블록은 마스크 없는 빠른 경로
     category: divergence
     bottlenecks: [instruction-throughput, branch-divergence]
@@ -82,7 +82,7 @@ techniques:
       - 대각 블록 처리에 BLOCK_M >= BLOCK_N 가정(keep 필터)
     training_use: 패딩·종료 마스크가 있는 배치 커널도 경계 블록만 마스크 경로로 분리
   - id: occupancy-sized-persistent-grid
-    new: true
+    new: false
     name: 사전 컴파일로 레지스터·공유메모리 사용량을 읽어 occupancy 를 계산하고 그리드를 SM×occupancy 로 고정
     category: registers-occupancy
     bottlenecks: [low-occupancy, launch-overhead]
@@ -149,8 +149,8 @@ techniques:
     pitfalls:
       - 포인터 정렬·stride 가 16 배수임을 컴파일러가 모르면 스칼라 로드로 떨어짐 — tl.multiple_of 힌트나 정수 인자 16배수 특수화에 의존
     training_use: 텐서 크기를 16 배수로 패딩해 Triton 이 벡터 로드를 고르게 한다
-  - id: two-stage-partial-reduction
-    new: true
+  - id: split-reduction-two-stage
+    new: false
     name: 기울기 열 합을 GROUP_SIZE_M 개 부분 버퍼에 잠금(atomic_cas)으로 누적 후 2단계 커널로 최종 합
     category: kernel-structure
     bottlenecks: [communication, memory-bandwidth]
@@ -166,8 +166,8 @@ techniques:
     pitfalls:
       - 잠금 순서가 비결정적이라 FP 합 순서가 실행마다 달라짐(비트 재현성 깨짐)
     training_use: 배치 축으로 파라미터 기울기를 모을 때 전역 atomic 경합 대신 그룹 부분합 + 최종 리덕션
-  - id: l2-flush-benchmark
-    new: true
+  - id: l2-flush-before-timing
+    new: false
     name: 반복마다 L2 캐시 비우기 + 추정 시간 기반 warmup/반복 횟수 결정 + 분위수 보고
     category: measurement
     bottlenecks: [measurement-error]
@@ -186,7 +186,7 @@ techniques:
       - 짧은 커널은 launch 비용이 섞이므로 do_bench_cudagraph(그래프에 n_repeat 회 펼침) 사용
     training_use: 커널 A/B 비교는 L2 flush + 분위수(0.2,0.5,0.8)로, 짧은 커널은 CUDA Graph 반복으로 잰다
   - id: roofline-analysis
-    new: true
+    new: false
     name: 프로파일의 유용 FLOP·바이트 합으로 커널별 루프라인 위치 계산
     category: diagnose
     bottlenecks: [measurement-error, compute-bound, memory-bandwidth]

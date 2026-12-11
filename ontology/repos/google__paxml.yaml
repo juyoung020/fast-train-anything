@@ -11,7 +11,7 @@ summary: 'Pax: JAX/Fiddle 기반 대규모 학습 프레임워크(PaLM 계열). 
 speed_claims: []
 techniques:
 - id: ghost-norm-per-example-clipping
-  new: true
+  new: false
   name: custom_vjp 로 역전파 중 per-example 기울기 노름만 계산(per-example 기울기 미생성), 2패스 DP-SGD
   category: memory-saving
   bottlenecks:

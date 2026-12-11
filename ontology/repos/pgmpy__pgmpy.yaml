@@ -8,7 +8,7 @@ summary: 파이썬 확률 그래프 모델(베이지안 네트워크) 라이브�
 speed_claims: []
 techniques:
   - id: prune-then-einsum-contraction
-    new: true
+    new: false
     name: 질의 전 무관 노드(barren)·증거 축소로 모델을 잘라낸 뒤, 변수 소거를 einsum 축약으로 바꿔 opt_einsum 탐욕 경로로 계산
     category: algo-selection
     bottlenecks: [algorithmic-complexity, python-overhead]
@@ -23,7 +23,7 @@ techniques:
     pitfalls: ["고전 소거 순서 휴리스틱(MinFill 등)은 별도 경로로 남아 있음 — greedy 만 einsum 경로"]
     training_use: 텐서 곱·합 연쇄(다체 상호작용, 큰 인자 곱)는 손 루프 대신 einsum 축약 경로 최적화에 맡기고, 먼저 질의에 무관한 부분을 잘라낸다.
   - id: switchable-array-backend
-    new: true
+    new: false
     name: config 로 numpy/torch 백엔드·장치·dtype 을 바꾸는 호환 함수 계층
     category: gpu-residency
     bottlenecks: [developer-time]

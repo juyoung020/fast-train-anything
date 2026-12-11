@@ -8,7 +8,7 @@ summary: Meta 의 저정밀 행렬곱 라이브러리(PyTorch 양자화 CPU 백�
 speed_claims: []
 techniques:
   - id: int8-dot-instructions
-    new: true
+    new: false
     name: "AVX2/AVX-512: vpmaddubsw(u8×s8→s16 쌍합) + vpmaddwd(×1 로 s32 확장) + vpaddd, VNNI 는 vpdpbusd 한 명령"
     category: quantization
     bottlenecks: [instruction-throughput, compute-bound]
@@ -28,7 +28,7 @@ techniques:
     pitfalls: [vpmaddubsw 는 s16 포화 — 큰 u8×s8 쌍합이 넘칠 수 있어 ACC16 변형은 별도 처리]
     training_use: CPU int8 추론 정책·평가 루프
   - id: runtime-jit-asm-kernel
-    new: true
+    new: false
     name: asmjit 로 행/열 레지스터 블록(rowRegs×colRegs) GEMM 커널과 임베딩 조회 커널을 형태·prefetch 거리·가중치 유무별로 생성
     category: codegen
     bottlenecks: [instruction-throughput]
@@ -42,7 +42,7 @@ techniques:
     pitfalls: []
     training_use: 추천·임베딩 학습의 CPU 조회 핫루프를 형태 특화 생성
   - id: jit-kernel-compile-cache
-    new: true
+    new: false
     name: CodeCache — shared_lock 으로 조회, 없을 때만 unique_lock + promise/shared_future 로 한 스레드만 생성하고 나머지는 future 를 기다림
     category: thread-sync-reduction
     bottlenecks: [lock-contention, recompilation]
@@ -59,7 +59,7 @@ techniques:
     pitfalls: []
     training_use: 여러 스레드가 같은 커널·리소스를 첫 사용할 때 생성 중복과 쓰기 락 경합을 없앰
   - id: fixed-point-requantization
-    new: true
+    new: false
     name: int32 누산 → (행 오프셋×B zero-point, 열 오프셋×A zero-point 보정) → float 스케일 → 반올림·클립 → packs/packus 로 u8, 출력 처리 단계에 융합
     category: quantization
     bottlenecks: [memory-roundtrip, postprocessing-cost]
@@ -73,7 +73,7 @@ techniques:
     pitfalls: [float→int32 변환이 범위 밖에서 음수가 되므로 변환 전 클립(주석)]
     training_use: GEMM 출력 후 별도 재양자화 패스 없이 저장 단계에서 처리
   - id: software-prefetch-distance
-    new: true
+    new: false
     name: 다음 B 블록(B_pf) 과 임베딩 다음 인덱스 행을 prefetcht0 로 — 임베딩은 prefetch 거리를 커널 생성 인자로
     category: memory-layout
     bottlenecks: [cache-miss, memory-bandwidth]
@@ -87,7 +87,7 @@ techniques:
     pitfalls: []
     training_use: 리플레이·임베딩처럼 인덱스로 흩어진 행을 읽을 때 몇 개 앞 인덱스를 prefetch
   - id: offline-weight-repack
-    new: true
+    new: false
     name: PackBMatrix — 가중치를 커널 블록 배치로 미리 패킹하고 열 오프셋(zero-point 보정용 합) 을 같이 계산
     category: memory-layout
     bottlenecks: [memory-bandwidth]

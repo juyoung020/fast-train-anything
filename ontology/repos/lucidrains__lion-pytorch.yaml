@@ -8,7 +8,7 @@ summary: Google Brain이 프로그램 탐색으로 찾은 Lion(부호 모멘텀)
 speed_claims: []
 techniques:
   - id: sign-momentum-update
-    new: true
+    new: false
     name: 업데이트를 부호(sign)로 — 모든 성분 같은 크기, 옵티마이저 상태는 모멘텀 1개
     category: optimizer-design
     bottlenecks: [optimizer-state-memory, memory-bandwidth]
@@ -27,8 +27,8 @@ techniques:
       - "README 경험담: 큰 배치(64 이상)에서만 추천, RL·특이 구조에서는 부정적 결과 보고"
       - "불안정하면 β1=0.95, β2=0.98"
     training_use: Adam 대비 옵티마이저 상태 메모리 절반·업데이트 대역폭 감소. 큰 배치 언어/비전 사전학습에서.
-  - id: single-pass-fused-optimizer-kernel
-    new: true
+  - id: fused-optimizer-kernel
+    new: false
     name: 파라미터·기울기·모멘텀을 한 번 읽고 한 번 쓰는 원소별 Triton 융합 업데이트
     category: kernel-fusion
     bottlenecks: [memory-bandwidth, launch-overhead]
@@ -50,7 +50,7 @@ techniques:
       - "텐서마다 커널 1회 — 작은 텐서가 많으면 launch 오버헤드, 이 경우 foreach 판이 나을 수 있음"
     training_use: 대역폭 한계인 원소별 옵티마이저는 읽기·쓰기 바이트 수가 곧 시간 — 연산을 한 커널로 묶어 HBM 왕복을 1회로.
   - id: cautious-update-mask
-    new: true
+    new: false
     name: 업데이트와 기울기 부호가 다른 성분은 축소(Cautious), weight decay 도 같은 부호일 때만
     category: optimizer-design
     bottlenecks: [sample-efficiency]

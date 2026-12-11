@@ -13,7 +13,7 @@ JAX·TF·PyTorch/XLA 의 공통 백엔드. 학습 관점 핵심: 비용 모델 �
 ### 1. 비용 모델 우선순위 융합 (`cost-model-priority-fusion`)
 `priority_fusion.cc` — 생산자를 모든 소비자에 융합했을 때의 `time_unfused - time_fused` 를 우선순위로 최대 이득부터 융합, 융합된 노드와 피연산자의 우선순위를 다시 계산. 음수면 융합 안 함. 계산은 스레드풀 비동기 + 캐시.
 
-### 2. 해석적 루프라인 모델 (`roofline-cost-model`)
+### 2. 해석적 루프라인 모델 (`roofline-analysis`)
 `gpu_performance_model_base.cc`:
 - 첫 읽기는 DRAM, 재읽기는 작업 집합이 L2 보다 작으면 2.5배, L1 합보다 작으면 추가 8배 대역폭.
 - `총시간 = 연산 + 메모리 - min(연산, 메모리)×0.95` (거의 완전 겹침 가정).
@@ -32,7 +32,7 @@ stages = min({ceil(K/BK), smem_limit/BK, kMaxWarpsPerScheduler}); // 단계 = �
 - 출력 타일 수 < 원하는 CTA 수면 점유율 쪽으로 타협(`ShouldOptimizeForOccupancy`).
 - 함정: num_stages=2 버그 회피, num_warps 4의 배수.
 
-### 4. 수평 융합 (`horizontal-fusion-small-kernels`)
+### 4. 수평 융합 (`launch-coalescing`)
 독립 소형 커널을 하나로. 커널 인자 총량 상한.
 
 ### 5. 지연 숨김 스케줄러 (`latency-hiding-scheduler`)

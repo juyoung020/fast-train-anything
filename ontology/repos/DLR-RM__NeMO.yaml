@@ -8,7 +8,7 @@ summary: 소수 템플릿 뷰로 물체의 신경 물체 모델(NeMO)을 만들�
 speed_claims: []
 techniques:
   - id: encode-once-decode-many
-    new: true
+    new: false
     name: 템플릿 이미지를 한 번 인코딩해 물체 모델을 만들고 이후 질의마다 디코더만 실행
     category: model-reduction
     bottlenecks: [wallclock-eval-cost]

@@ -18,7 +18,7 @@ speed_claims:
     caveats: ["수치는 그림으로만 제시, 본문 숫자 없음"]
 techniques:
   - id: lazy-columnar-query
-    new: true
+    new: false
     name: LazyFrame 로 필터·열 선택을 계획으로 쌓고 요청 시 한 번 collect
     category: data-pipeline
     bottlenecks: [memory-capacity, python-overhead]
@@ -38,7 +38,7 @@ techniques:
       - "같은 lazy 결과에 get() 을 여러 번 부르면 계획을 매번 재실행 — 먼저 collect() 하거나 get() 한 번에 여러 열(노트북)"
     training_use: 오프라인 RL·대리모델 학습 데이터 전처리를 지연 질의로 짜서 필요한 열·행만 읽고 한 번에 실체화한다.
   - id: convert-once-columnar-cache
-    new: true
+    new: false
     name: 원본(CSV·엑셀 등)을 한 번 Parquet 로 변환, 있으면 건너뜀, 압축은 lz4(속도)/zstd(크기) 선택
     category: data-pipeline
     bottlenecks: [serialization]
@@ -54,7 +54,7 @@ techniques:
       - "원본이 바뀌어도 출력 파일이 있으면 건너뜀(overwrite_existing 필요)"
     training_use: 롤아웃·로그 데이터를 열 지향 Parquet 캐시로 한 번 바꿔 두고 학습 때 scan 으로 읽는다.
   - id: vectorized-segment-id
-    new: true
+    new: false
     name: diff→ne(0)→cum_sum 식 하나로 구간(이벤트) 번호 부여
     category: vectorization
     bottlenecks: [python-overhead]

@@ -8,7 +8,7 @@ summary: 모바일 CPU(ARM NEON·asimdhp·i8mm)·Vulkan GPU 추론 프레임워�
 speed_claims: []
 techniques:
   - id: simd-element-packing
-    new: true
+    new: false
     name: 채널 축을 SIMD 레지스터 폭(4/8)으로 묶는 elempack 저장 배치
     category: memory-layout
     bottlenecks: [uncoalesced-access, instruction-throughput]
@@ -28,7 +28,7 @@ techniques:
       - 레이어 사이 packing이 달라지면 convert_packing 복사가 생김 — 그래프 전체가 같은 pack을 쓰게 맞춘다
     training_use: CPU 시뮬·정책 추론에서 개체/채널 축을 float32x4 단위로 묶어 한 레지스터 = 4개체로 처리
   - id: register-blocked-microkernel
-    new: true
+    new: false
     name: 누산기로 벡터 레지스터 파일을 거의 다 채우는 MRxNR 마이크로커널(외적형 lane FMA)
     category: simd-intrinsics
     bottlenecks: [register-pressure, instruction-throughput, memory-bandwidth]
@@ -48,7 +48,7 @@ techniques:
       - armv7(q레지스터 16개)은 같은 블록이 안 들어가 별도 작은 블록(#elif __ARM_NEON) 필요
     training_use: 작은 MLP 정책 CPU 추론·배치 동역학 행렬곱을 BLAS 호출 대신 고정 블록 마이크로커널로
   - id: cache-size-tile-selection
-    new: true
+    new: false
     name: 실행 시 읽은 L2 캐시 크기로 GEMM 타일 M/N/K 결정, K는 균등 분할
     category: cache-blocking
     bottlenecks: [cache-miss, memory-bandwidth]
@@ -66,7 +66,7 @@ techniques:
       - big.LITTLE에서 코어별 L2가 달라 빅코어 수(get_physical_big_cpu_count)를 기준으로 삼음
     training_use: CPU 쪽 배치 행렬 연산 타일을 하드코딩하지 말고 장비 캐시에서 계산
   - id: offline-weight-repack
-    new: true
+    new: false
     name: 가중치 재배치·Winograd 변환을 추론 전(create_pipeline) 한 번만
     category: memory-layout
     bottlenecks: [memory-bandwidth, latency-bound]
@@ -83,7 +83,7 @@ techniques:
       - 변환된 가중치는 메모리를 더 씀(Winograd 6x6 타일은 원본 3x3의 4배) — lightmode로 원본 해제
     training_use: 추론 전용 정책 배포 시 가중치를 마이크로커널 순서로 미리 배치해 매 스텝 재배치 비용 제거
   - id: winograd-tile-selection
-    new: true
+    new: false
     name: 채널 수·옵션에 따라 Winograd F(2,3)/F(4,3)/F(6,3)·im2col-GEMM·직접 합성곱 선택
     category: algo-selection
     bottlenecks: [compute-bound, numerical-drift]
@@ -100,7 +100,7 @@ techniques:
       - 채널이 적으면 변환 비용이 이득보다 커서 직접 합성곱이 낫다(num_input>=8 조건)
     training_use: 3x3 합성곱 관측 인코더(이미지 정책)에서 채널 수별로 알고리즘 분기를 두고 정확도 대조
   - id: inorder-dual-issue-scheduling
-    new: true
+    new: false
     name: 인오더 코어(Cortex-A53/A55)용 64비트 분할 로드·FMLA 교차 배치
     category: simd-intrinsics
     bottlenecks: [instruction-throughput, latency-bound]
@@ -121,7 +121,7 @@ techniques:
       - A55는 nop 요령이 불필요 — 코어마다 스케줄이 다름
     training_use: 저가 보드(라즈베리파이 A53/A76 혼재)에서 손 어셈블리 커널을 쓸 때 코어별 스케줄 분리
   - id: gpu-pipeline-binary-cache
-    new: true
+    new: false
     name: Vulkan SPIR-V·드라이버 파이프라인 캐시를 파일로 저장해 콜드 스타트 제거(엄격한 무효화)
     category: jit-compilation
     bottlenecks: [recompilation, tail-latency]

@@ -8,7 +8,7 @@ summary: Xiaomi MiMo 보고서의 RL 인프라(Seamless Rollout Engine)·MTP.
 speed_claims: []
 techniques:
   - id: seamless-rollout-continuous-async-reward
-    new: true
+    new: false
     name: 연속 롤아웃 + 비동기 보상 계산 + 조기 종료로 동적 샘플링 GPU 유휴 제거
     category: async-pipelining
     bottlenecks: [gpu-idle, tail-latency]
@@ -18,7 +18,7 @@ techniques:
     pitfalls: []
     training_use: GRPO 동적 샘플링 시 유휴 감소.
   - id: mtp-speculative-rollout
-    new: true
+    new: false
     name: 사전학습 MTP 층을 롤아웃 추측 디코딩 초안으로(1층 수락률 약 90%)
     category: speculative-decoding
     bottlenecks: [latency-bound]

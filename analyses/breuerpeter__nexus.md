@@ -29,7 +29,7 @@ replay = wp.capture_launch
 ### 2. 하위 스텝 펼치기 (substeps-in-kernel)
 `build_ring` 의 `for _ in range(substeps)` 로 하위 스텝을 같은 그래프 안에.
 
-### 3. 그래프 안전 난수 (device-counter-rng, 새 기법)
+### 3. 그래프 안전 난수 (counter-based-rng, 새 기법)
 `core/seedtree.py` `seed_for` = sha256(seed:name) 32비트 → `wp.rand_init` + 장치 틱 카운터. 그래프 재생마다 노이즈가 바뀌지 않으면 PX4가 센서 고장으로 판단해 위치 융합이 시작되지 않는다(문서 명시).
 
 ### 4. 캡처와 AD가 같은 커널 공유 (shared-kernels-capture-and-ad, 새 기법)

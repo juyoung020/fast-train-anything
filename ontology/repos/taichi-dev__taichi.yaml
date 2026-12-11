@@ -8,7 +8,7 @@ summary: 파이썬 내장 DSL을 LLVM/SPIR-V로 컴파일하는 GPU·CPU 병렬 
 speed_claims: []
 techniques:
   - id: thread-local-reduction
-    new: true
+    new: false
     name: 오프로드 안의 전역 원자 리덕션(add/max/min)을 스레드 로컬 버퍼 누적 후 스레드당 원자 1번으로 자동 변환
     category: kernel-structure
     bottlenecks: [memory-bandwidth, instruction-throughput]
@@ -23,7 +23,7 @@ techniques:
       - 같은 목적지에 일반 load/store가 섞이면 적용 안 됨(maybe_same_address 보수적 분석)
     training_use: 보상 합·통계 같은 전역 합산은 스레드 로컬 누적 → 워프 리덕션 → 원자 1번
   - id: warp-shuffle-reduce-then-atomic
-    new: true
+    new: false
     name: 워프가 꽉 찼으면 shfl_down 5단계 리덕션 후 레인 0만 원자 연산, 아니면 그냥 원자
     category: kernel-structure
     bottlenecks: [instruction-throughput, memory-bandwidth]
@@ -40,7 +40,7 @@ techniques:
       - 분기로 일부 레인만 활성이면 리덕션 생략(원자 32번) — 활성 마스크 검사가 정확성의 핵심
     training_use: 같은 주소로 모이는 원자 연산을 워프당 1번으로 32배 줄임
   - id: demote-loop-unique-atomics
-    new: true
+    new: false
     name: 루프 인덱스로 유일하게 접근되는 주소의 원자 연산을 load-add-store로 강등
     category: kernel-structure
     bottlenecks: [instruction-throughput]
@@ -67,7 +67,7 @@ techniques:
       - 쓰기 접근 BLS 미지원, 읽기와 누적 동시 미지원(TI_ASSERT)
     training_use: 격자 기반 시뮬(MPM P2G/G2P, 스텐실)에서 ti.block_local 힌트로 공유메모리 캐시
   - id: licm-global-loads
-    new: true
+    new: false
     name: 루프 불변 전역 변수 로드를 루프 밖 지역 변수로 끌어올리고 끝에 한 번 저장
     category: memory-layout
     bottlenecks: [memory-roundtrip, memory-bandwidth]
@@ -81,7 +81,7 @@ techniques:
     pitfalls: []
     training_use: 커널 안 내부 루프(하위 스텝·반복 솔버)에서 같은 전역 값을 반복해 읽지 않게
   - id: sparse-hierarchical-snode
-    new: true
+    new: false
     name: dense/bitmasked/pointer/dynamic 노드를 쌓은 계층 희소 자료구조와 활성 블록 목록 생성(listgen)
     category: memory-layout
     bottlenecks: [memory-capacity, algorithmic-complexity]
@@ -108,7 +108,7 @@ techniques:
     pitfalls: []
     training_use: GPU 결과를 CPU 백엔드와 대조
   - id: check-out-of-bound-debug
-    new: true
+    new: false
     name: 디버그 모드에서 컴파일러가 모든 전역 인덱스에 범위 검사 삽입
     category: verification
     bottlenecks: [correctness-risk]

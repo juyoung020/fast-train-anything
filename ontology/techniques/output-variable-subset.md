@@ -1,10 +1,24 @@
 # 필요한 출력 변수만 솔버 안에서 계산·저장, 긴 실험은 구간 처음·끝만 저장(store_first_last) (`output-variable-subset`)
 
-- 분류: `data-pipeline`
-- 병목: `memory-bandwidth`, `memory-capacity`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 분류: `postprocessing-reduction`
+- 병목: `memory-bandwidth`, `memory-capacity`, `postprocessing-cost`
+- 사용 저장소: 2개
+
+다른 이름: track 옵션('all'/'default'/'none'/필드 튜플)으로 이력에 기록할 상태만 선택해 이력 배열 크기 축소 / 필요한 출력 변수만 솔버 안에서 계산·저장, 긴 실험은 구간 처음·끝만 저장(store_first_last)
 
 ## 사례
+
+### [nasa/fmdtools](../../analyses/nasa__fmdtools.md)
+
+- 근거: [src/fmdtools/analyze/history.py · History.init_att (get_sub_include(att, track)) / init_dicthist](https://github.com/nasa/fmdtools/blob/ffe664030e724d3cf5f7da6effb9c3659e2a9b49/src/fmdtools/analyze/history.py), [src/fmdtools/define/container/base.py · BaseContainer.get_track / default_track](https://github.com/nasa/fmdtools/blob/ffe664030e724d3cf5f7da6effb9c3659e2a9b49/src/fmdtools/define/container/base.py)
+- 학습에 쓰는 법: 롤아웃 기록은 학습·지표에 쓰는 필드만 사전 할당해 저장(전체 상태 로그 금지)
+- 함정: 기록 안 한 변수는 이후 분석·분류에 쓸 수 없음
+
+```
+sub_track = get_sub_include(att, track)
+if sub_track:
+    self[att] = init_dicthist(val, timerange, sub_track)
+```
 
 ### [pybamm-team/PyBaMM](../../analyses/pybamm-team__PyBaMM.md)
 

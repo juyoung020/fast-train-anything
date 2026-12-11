@@ -1,10 +1,10 @@
-# fmad 스위치(기준은 --fmad=false), CHEAP_CTRL f32 근사 pow (`fma-control`)
+# 융합 커널을 --fmad=false 와 _rn 내장 함수로 빌드해 파이썬 참조 경로와 비트 단위 일치 (`fma-control`)
 
 - 분류: `precision`
 - 병목: `correctness-risk`, `instruction-throughput`, `numerical-drift`
-- 사용 저장소: 3개
+- 사용 저장소: 5개
 
-다른 이름: --fmad=false 로 곱·합 따로 반올림(참조 torch 와 근접) / @muladd 로 FMA 명시적 허용 / fmad 스위치(기준은 --fmad=false), CHEAP_CTRL f32 근사 pow
+다른 이름: --fmad=false 로 GPU 결과를 호스트 C 와 비트 수준 일치 / --fmad=false 로 곱·합 따로 반올림(참조 torch 와 근접) / @muladd 로 FMA 명시적 허용 / fmad 스위치(기준은 --fmad=false), CHEAP_CTRL f32 근사 pow / 융합 커널을 --fmad=false 와 _rn 내장 함수로 빌드해 파이썬 참조 경로와 비트 단위 일치
 
 ## 사례
 
@@ -17,6 +17,22 @@
 ```
 // -DCHEAP_CTRL swaps the per-step f64 pow for an f32 approx (opt-in, NOT oracle-bit-parity).
 ```
+
+### [ModelCloud/GPTQModel](../../analyses/ModelCloud__GPTQModel.md)
+
+- 근거: [gptqmodel_ext/gptq_block/gptq_block.cu · block_update_kernel (주석 "The host compiles with --fmad=false")](https://github.com/ModelCloud/GPTQModel/blob/1165802e35751d3914929233385057207e74079a/gptqmodel_ext/gptq_block/gptq_block.cu)
+- 학습에 쓰는 법: 커널 포팅 후 참조와 비트 대조가 필요하면 FMA 축약을 끄고 반올림 모드를 명시
+
+```
+// Keep the eager column order, round-to-nearest-even and separate
+// multiply/subtract operations. The host compiles with --fmad=false.
+```
+
+### [gyuLee21/2026_AI_Pilot_Challenge-1st_Solution](../../analyses/gyuLee21__2026_AI_Pilot_Challenge-1st_Solution.md)
+
+- 근거: [cuda_fdm/tests/cuda_rt.py · --fmad=false](https://github.com/gyuLee21/2026_AI_Pilot_Challenge-1st_Solution/blob/6c315a2e54b51b20bebc4f6ef5f8dd2199d063ac/cuda_fdm/tests/cuda_rt.py)
+- 학습에 쓰는 법: 포팅 검증 단계에선 FMA 를 꺼 호스트와 0 오차 대조, 이후 켜서 비교.
+- 함정: FMA 를 끄면 약간 느려짐
 
 ### [juyoung020/jsbsim-f16-cuda](../../analyses/juyoung020__jsbsim-f16-cuda.md)
 

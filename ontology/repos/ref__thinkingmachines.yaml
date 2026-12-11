@@ -8,7 +8,7 @@ summary: "Thinking Machines 블로그 — 배치 불변성과 진짜 on-policy R
 speed_claims: []
 techniques:
   - id: true-on-policy-bitwise-sampler
-    new: true
+    new: false
     name: 샘플러와 학습기를 비트 동일하게 만들어 샘플-학습 로그확률 KL 을 0 으로(중요도 보정 불필요)
     category: verification
     bottlenecks: [correctness-risk, sample-efficiency]

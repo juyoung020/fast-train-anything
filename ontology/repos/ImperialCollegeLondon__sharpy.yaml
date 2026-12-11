@@ -8,7 +8,7 @@ summary: 고세장비 항공기 비선형 공탄성(기하 비선형 보 xbeam +
 speed_claims: []
 techniques:
   - id: native-kernel-ctypes-offload
-    new: true
+    new: false
     name: 핫 루프(UVLM·보 솔버)는 C++/Fortran 공유 라이브러리, 파이썬은 ctypes 로 조립만
     category: cpu-parallel
     bottlenecks: [python-overhead]
@@ -25,7 +25,7 @@ techniques:
       - "ctypes 구조체 정의와 C++ 쪽 구조체가 어긋나면 조용히 틀린 값 — 버전 고정 필요"
     training_use: 파이썬 학습 환경에서 공력·구조 스텝만 네이티브 라이브러리로 빼고 코어 수 옵션을 넘겨 스텝 비용을 줄인다.
   - id: low-rank-squared-smith-balancing
-    new: true
+    new: false
     name: 저랭크 제곱 Smith 반복 + SVD 절단으로 그라미안 계산, 균형 절단 ROM
     category: model-reduction
     bottlenecks: [algorithmic-complexity, memory-capacity]
@@ -48,7 +48,7 @@ techniques:
       - "수렴 판정 'Zk'(증분 최대값) 는 싸지만 'res'(잔차) 보다 느슨"
     training_use: 선형화된 큰 공탄성/유동 모델을 수십 상태의 ROM 으로 줄여 RL 환경 스텝이나 MPC 예측 모델로 쓴다.
   - id: krylov-moment-matching-rom
-    new: true
+    new: false
     name: Arnoldi(일방·쌍대·유리·MIMO)로 보간점 모멘트 매칭 ROM, 불안정 시 r-1 재시작
     category: model-reduction
     bottlenecks: [algorithmic-complexity]
@@ -92,7 +92,7 @@ techniques:
       - "C·D 는 어차피 dense(docstring) — 희소화 이득은 A·B 에 한정"
     training_use: 상태공간 조립에서 희소 블록은 CSC 로 유지해 메모리·곱셈 비용을 줄인다.
   - id: ad-constraint-jacobians
-    new: true
+    new: false
     name: 다물체 구속조건 야코비안을 JAX jacfwd/jacrev 로 자동 생성
     category: differentiation
     bottlenecks: [developer-time, correctness-risk]

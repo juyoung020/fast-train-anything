@@ -18,7 +18,7 @@ speed_claims:
     caveats: []
 techniques:
   - id: adaptive-moe-parallelism-switch
-    new: true
+    new: false
     name: 매 반복 adaptive_r 로 DP/EP/MP 조합을 바꿔도 가중치 재배치 비용이 없게 배치
     category: parallelism-model
     bottlenecks: [load-imbalance, communication]
@@ -30,7 +30,7 @@ techniques:
     pitfalls: []
     training_use: "라우팅 부하가 바뀌는 MoE 에서 단계별로 통신이 적은 병렬화 선택."
   - id: hierarchical-2d-all-to-all
-    new: true
+    new: false
     name: 2DH all-to-all — 노드 안(NVLink)에서 먼저 모으고 노드 간은 큰 메시지로 한 번
     category: communication-overlap
     bottlenecks: [communication, network-bandwidth]

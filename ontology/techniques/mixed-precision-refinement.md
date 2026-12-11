@@ -1,12 +1,19 @@
 # 정밀도 필요한 양(거리·지연·위상차)만 FP64, 나머지 FP32 (`mixed-precision-refinement`)
 
 - 분류: `precision`
-- 병목: `fp64-throughput`, `memory-bandwidth`
-- 사용 저장소: 2개
+- 병목: `fp64-throughput`, `memory-bandwidth`, `numerical-drift`
+- 사용 저장소: 4개
 
-다른 이름: 잔차·갱신은 FP64, 행렬·전처리·Krylov 는 FP32(MixedF32) 또는 비대각 FP16(MixedF16) + 반복 개선 / 정밀도 필요한 양(거리·지연·위상차)만 FP64, 나머지 FP32
+다른 이름: 바깥 CG·연산자는 f64, V-cycle 전처리는 f32(연산의 대부분), 내적은 f64 누적 / 선형 시스템 행렬·전처리를 su2mixedfloat(float)로, 외부 해는 double로(USE_MIXED_PRECISION) / 잔차·갱신은 FP64, 행렬·전처리·Krylov 는 FP32(MixedF32) 또는 비대각 FP16(MixedF16) + 반복 개선 / 정밀도 필요한 양(거리·지연·위상차)만 FP64, 나머지 FP32
 
 ## 사례
+
+### [CNCKitchen/smartInfillGenerator](../../analyses/CNCKitchen__smartInfillGenerator.md)
+
+- 근거: [crates/filasim-core/src/mg.rs · Mg::solve (doc "Mixed-precision MGCG") / precondition (par::demote → v_cycle → par::promote)](https://github.com/CNCKitchen/smartInfillGenerator/blob/32e368c853caebdc530e6e50fc63ed5afdca7778/crates/filasim-core/src/mg.rs), [crates/filasim-core/src/par.rs · dot ("Dot product with f64 accumulation")](https://github.com/CNCKitchen/smartInfillGenerator/blob/32e368c853caebdc530e6e50fc63ed5afdca7778/crates/filasim-core/src/par.rs), [PHASE1_RESULTS.md · The one real bug found 절 (f32 만 쓰면 격자를 세밀하게 할수록 더 뻣뻣해짐, 혼합으로 +20 % 시간에 수렴 복구)](https://github.com/CNCKitchen/smartInfillGenerator/blob/32e368c853caebdc530e6e50fc63ed5afdca7778/PHASE1_RESULTS.md)
+- 효과: +20 % 시간으로 교과서적 수렴 복구
+- 학습에 쓰는 법: 반복 솔버 내부 대부분은 f32 로, 잔차와 바깥 루프만 f64 로.
+- 함정: f32 만 쓰면 K·u 상쇄 잡음이 정확도를 묶어 둔다. 상한은 κ ∝ (L/h)² 로 나빠지고, 세밀화 수렴 단언으로 막아 둠
 
 ### [mberto79/XCALibre.jl](../../analyses/mberto79__XCALibre.jl.md)
 
@@ -34,4 +41,10 @@ phase difference) use ``H``, everything else ``L``.
 - ``ctypedef float float_t``   -> mixed precision (the default build)
 - ``ctypedef double float_t``  -> all-FP64, the reference
 ```
+
+### [su2code/SU2](../../analyses/su2code__SU2.md)
+
+- 근거: [Common/include/code_config.hpp · using su2mixedfloat = float (USE_MIXED_PRECISION)](https://github.com/su2code/SU2/blob/2360b8c70b3f22f1a9180f700acd1a9f03e7ecbf/Common/include/code_config.hpp), [Common/include/linear_algebra/CSysSolve.hpp · LinSysSol_tmp.PassiveCopy](https://github.com/su2code/SU2/blob/2360b8c70b3f22f1a9180f700acd1a9f03e7ecbf/Common/include/linear_algebra/CSysSolve.hpp)
+- 학습에 쓰는 법: 암시적 스텝의 선형 풀이는 행렬을 FP32로 두고 비선형 잔차는 FP64로 계산해 대역폭을 반으로 줄인다
+- 함정: AD 빌드에서는 완전 단정밀도 금지(USE_SINGLE_PRECISION 해제)
 

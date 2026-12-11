@@ -28,7 +28,7 @@ techniques:
       - Composer 는 하위 스텝마다 파이썬 훅(before_substep/after_substep)을 부르므로 이 이득이 사라짐
     training_use: 하위 스텝 사이에 파이썬 개입이 없으면 C 루프에 nstep 을 넘겨 경계 횡단을 1회로
   - id: skip-trivial-hooks
-    new: true
+    new: false
     name: 엔티티 훅 중 본문이 비어 있는 함수(바이트코드 비교)는 등록에서 빼 호출 오버헤드 제거
     category: training-loop
     bottlenecks: [python-overhead]
@@ -45,7 +45,7 @@ techniques:
       - 파이썬 버전마다 빈 함수 바이트코드가 달라 비교 상수를 런타임에 만들어 둠
     training_use: 플러그인·콜백 구조 환경에서 기본 no-op 콜백을 미리 걸러 스텝당 호출 수 감소
   - id: skip-recompile-when-unchanged
-    new: true
+    new: false
     name: 모델이 안 바뀌면 에피소드마다 MJCF 재컴파일을 건너뜀(recompile_mjcf_every_episode=False)
     category: training-loop
     bottlenecks: [wallclock-eval-cost]
@@ -60,7 +60,7 @@ techniques:
       - 기본값 True — 모델 무작위화(형상 변화)가 있으면 False 로 하면 안 됨
     training_use: 리셋 비용이 큰 환경은 구조가 그대로일 때 상태만 리셋하고 모델 재구성은 생략
   - id: per-observable-update-interval
-    new: true
+    new: false
     name: 관측별 update_interval·delay·buffer_size 로 하위 스텝 중 필요한 시점에만 관측 계산
     category: training-loop
     bottlenecks: [wallclock-eval-cost]
@@ -77,7 +77,7 @@ techniques:
     pitfalls: []
     training_use: 센서 지연·저주기 센서 모사와 동시에 불필요한 관측 계산 생략
   - id: physics-divergence-guard
-    new: true
+    new: false
     name: MuJoCo 경고(발산)를 예외로 바꾸고 리셋 실패 시 재시도
     category: verification
     bottlenecks: [correctness-risk]

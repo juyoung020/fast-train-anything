@@ -8,7 +8,7 @@ summary: D 언어(ldc) 다중 로터 공력 라이브러리. 블레이드 요소
 speed_claims: []
 techniques:
   - id: chunked-aosoa-autovec
-    new: true
+    new: false
     name: 고정 폭(8) 청크 배열(AoSoA) + 패딩으로 컴파일러 자동 벡터화 유도
     category: simd-intrinsics
     bottlenecks: [instruction-throughput, memory-bandwidth]
@@ -32,7 +32,7 @@ techniques:
       - 패딩 원소가 결과에 섞이지 않게 remaining 처리 필요
     training_use: CPU 배치 환경 상태를 (개체/8)×필드×8 청크로 두면 SIMD 폭 그대로 루프가 벡터화된다.
   - id: vector-math-library
-    new: true
+    new: false
     name: 초월함수를 SLEEF 벡터 버전(AVX2 4폭/SSE4 2폭)으로
     category: simd-intrinsics
     bottlenecks: [instruction-throughput]
@@ -46,7 +46,7 @@ techniques:
       - 1.0 ULP(u10) 정확도 버전 사용 — 더 빠른 u35 는 정확도 하락
     training_use: 루프 안 sin/cos/acos 가 벡터화를 막으면 SLEEF 같은 벡터 수학 라이브러리로 교체.
   - id: finite-state-inflow-rom
-    new: true
+    new: false
     name: 유한상태 동적 유입(Huang–Peters)으로 후류 계산을 소수 상태 ODE 로 대체
     category: model-reduction
     bottlenecks: [algorithmic-complexity]
@@ -71,7 +71,7 @@ techniques:
     pitfalls: []
     training_use: 스텝 루프에서 상수 행렬의 분해·역행렬을 다시 하지 않는다.
   - id: seeded-independent-run-pool
-    new: true
+    new: false
     name: MPI 로 입력 케이스당 코어 하나
     category: cpu-parallel
     bottlenecks: [wallclock-eval-cost]
@@ -84,7 +84,7 @@ techniques:
     pitfalls: []
     training_use: 파라미터 스윕·데이터셋 생성은 케이스 단위 병렬이 가장 단순하고 확장성이 좋다.
   - id: nogc-hot-path
-    new: true
+    new: false
     name: '핫 경로를 @nogc pure 로 표시해 GC 할당 금지 강제'
     category: memory-layout
     bottlenecks: [tail-latency]

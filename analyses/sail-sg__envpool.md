@@ -31,7 +31,7 @@ sem_.signal(action.size());
 ### 3. 배치 슬롯 직접 쓰기 (write-into-batch-slot)
 워커는 `WritableSlice`(배치 배열 한 행의 뷰)에 바로 쓰므로 stack/concat 복사가 없다. 완성된 버퍼는 통째로 넘기고, 백그라운드 스레드가 미리 만든 새 버퍼와 swap 하여 할당을 핫패스 밖으로 뺀다.
 
-### 4. 코어 고정·NUMA (thread-affinity-numa-pinning)
+### 4. 코어 고정·NUMA (thread-affinity-pinning)
 `pthread_setaffinity_np`로 워커를 코어에 고정, `benchmark/numa_test.sh`는 `numactl --cpunodebind --membind`로 노드마다 프로세스. 256코어 891K → 1.07M FPS.
 
 ### 5. XLA 커스텀 콜 (xla-custom-call-env)

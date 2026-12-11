@@ -8,7 +8,7 @@ summary: JAX 기반 확률적(가우스 필터링·스무딩) ODE 솔버. 제곱
 speed_claims: []
 techniques:
   - id: kronecker-ssm-factorisation
-    new: true
+    new: false
     name: 상태공간 공분산을 isotropic(스칼라×공유 행렬)·blockdiag(차원별 블록 vmap)·matfree 로 분해
     category: problem-structure
     bottlenecks: [algorithmic-complexity, memory-capacity]
@@ -27,7 +27,7 @@ techniques:
       - isotropic 은 모든 ODE 차원에 같은 사전분포 가정(TS0 등 일부 선형화와만 호환)
     training_use: d 차원 상태의 (d·ν)² 공분산 대신 ν² 하나 또는 d 개의 ν² 블록만 다뤄 고차원 신경 ODE·필터의 비용을 O(d³) 에서 O(d) 수준으로
   - id: square-root-qr-covariance
-    new: true
+    new: false
     name: 공분산을 직접 더하지 않고 제곱근 인자 QR 로 합·조건부 역전(수치 안정)
     category: precision
     bottlenecks: [numerical-drift, ill-conditioning]
@@ -42,7 +42,7 @@ techniques:
       - 모듈 내부는 오른쪽 제곱근(A=RᵀR), 나머지 패키지는 왼쪽(A=LLᵀ) — 혼용 주의(모듈 경고문)
     training_use: 칼만 필터·불확실성 전파를 FP32 로 돌려야 할 때 공분산 대신 제곱근 인자를 전파해 양정치성 손실 방지
   - id: adaptive-loop-scan-saveat
-    new: true
+    new: false
     name: 저장점 축은 scan, 각 구간은 while_loop 거절 루프 + 보간으로 저장점에 정확히 맞춤
     category: jit-compilation
     bottlenecks: [python-overhead, recompilation]
@@ -56,8 +56,8 @@ techniques:
     pitfalls:
       - while_loop 를 인자로 받아 equinox while_loop(역방향 미분 가능판)로 교체 가능하게 함(examples/D0_equinox_while_loop.py)
     training_use: 적응형 적분을 jit 안에 넣을 때 출력 격자는 고정 길이 scan 으로 두고 내부 스텝 수만 가변으로
-  - id: pi-stepsize-controller
-    new: true
+  - id: pi-step-controller
+    new: false
     name: 시간 클리핑 PI 스텝 크기 제어기(safety 0.95, factor 0.2~10, 지수 0.3/0.4)
     category: convergence-control
     bottlenecks: [iteration-count]

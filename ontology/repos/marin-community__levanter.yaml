@@ -8,7 +8,7 @@ summary: JAX/Equinox/Haliax 기반 Stanford CRFM(현 marin) LLM 학습기. 클�
 speed_claims: []
 techniques:
   - id: streaming-cache-quick-start
-    new: true
+    new: false
     name: 토큰화 결과를 TensorStore(Zarr) 열 저장 캐시(data+offsets JaggedArray)로 쓰면서 동시에 읽어 캐시 구축 중에도 학습 시작, 원장(ledger)으로 재사용 오류 방지
     category: preprocessing-reduction
     bottlenecks: [preprocessing-cost, dataloader-stall, gpu-idle]
@@ -24,7 +24,7 @@ techniques:
     pitfalls: ["셔플은 전체 길이를 알아야 해서 quick start와 양립 불가(문서: logically impossible)."]
     training_use: "전처리를 별도 단계로 기다리지 말고 백그라운드 생산 + 앞부분부터 학습 소비."
   - id: async-prefetch-overlap
-    new: true
+    new: false
     name: asyncio 생산자가 prefetch_size(32)개씩 배치를 미리 꺼내 max_buffered_batches(64)까지 버퍼, BackgroundIterator로 학습 스레드와 분리, jax.make_array_from_callback으로 장치 샤드 직접 생성, 느리면 watchdog 경고
     category: data-pipeline
     bottlenecks: [dataloader-stall, gpu-idle, host-sync]
@@ -36,7 +36,7 @@ techniques:
     pitfalls: []
     training_use: "호스트 데이터 준비를 비동기 생산자로 떼고, 장치 배열은 샤드별 콜백으로 바로 만든다."
   - id: deterministic-shuffle-permutation
-    new: true
+    new: false
     name: 의사난수 순열(_prp, Feistel류)로 인덱스→샘플을 계산해 셔플 버퍼 없이 결정적·즉시 재개 가능한 랜덤 접근
     category: data-pipeline
     bottlenecks: [memory-capacity, correctness-risk]
@@ -50,7 +50,7 @@ techniques:
     pitfalls: []
     training_use: "재개 시 데이터 위치 복원이 O(1) — 셔플 상태를 저장할 필요 없음."
   - id: scan-microbatch-accumulation
-    new: true
+    new: false
     name: 배치를 (AccumStep, Microbatch)로 reshape하고 jax.lax.scan(fold)으로 누적 — 마이크로배치 루프를 컴파일된 하나의 그래프로, 누적 dtype·샤딩 지정
     category: memory-saving
     bottlenecks: [activation-memory, recompilation]
@@ -66,7 +66,7 @@ techniques:
     pitfalls: ["배치가 마이크로배치의 정수배여야 한다.", "PRNG 키는 마이크로배치별로 split."]
     training_use: "JAX에서 큰 배치를 메모리 내로 — 파이썬 루프 대신 scan으로 컴파일 1회."
   - id: time-and-step-checkpoint-policy
-    new: true
+    new: false
     name: 최소 시간 간격(save_interval) 임시 체크포인트 + 스텝 정책 영구 체크포인트를 함께, 오래된 임시본 삭제
     category: postprocessing-reduction
     bottlenecks: [postprocessing-cost, serialization]
@@ -77,8 +77,8 @@ techniques:
     effect: null
     pitfalls: []
     training_use: "체크포인트 빈도를 벽시계 기준으로 제한해 저장 비용 비율을 고정."
-  - id: muon-orthogonalized-momentum
-    new: true
+  - id: newton-schulz-orthogonalized-update
+    new: false
     name: optax 기반 Muon/MuonH/Scion/SOAP/Kron/Sophia 등 옵티마이저 모음
     category: optimizer-design
     bottlenecks: [sample-efficiency]

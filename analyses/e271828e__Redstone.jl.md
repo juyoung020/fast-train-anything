@@ -19,9 +19,9 @@
 - **탈출 분석 `@noinline` 장벽 (`escape-analysis-noinline-barrier`)**: `src/store.jl`의 `gather_input_barrier`로 필드 저장 전용 소비자의 입력 수집을 함수 경계 뒤에 숨겨 Julia 1.13 탈출 분석의 $O(N^3)$ 컴파일 시간 폭발(200-wide 40초)을 약 3 ns 런타임 비용(0 할당)으로 차단한다.
 - **값형 실행 커서 (`enum-execution-cursor`)**: `src/executor.jl`의 `ExecutionCursor`가 함수 이름을 `Symbol` 대신 `@enum CursorFn::Int`로 저장해 GC 참조용 ordered atomic store 장벽을 없애고 LLVM이 인접 저장을 병합·제거하도록 유도한다.
 - **코드 생성 시점 스키마 검증 (`compile-time-conformance-check`)**: `scatter_group!`, `_store_successor!`, `_merge_modes!`가 `@generated` 단계에서 필드 집합·타입 일치 여부를 판정해 정상 경로에 런타임 검사 비용이 남지 않는다.
-- **사전 컴파일 워크로드 (`precompile-workload-warmup`)**: `src/precompile.jl`이 `PrecompileTools`로 RK4/BS3/트림/선형화/체크포인트 경로를 패키지 이미지에 구워 첫 실행 시간을 1.5초로 억제한다.
+- **사전 컴파일 워크로드 (`precompile-workload`)**: `src/precompile.jl`이 `PrecompileTools`로 RK4/BS3/트림/선형화/체크포인트 경로를 패키지 이미지에 구워 첫 실행 시간을 1.5초로 억제한다.
 - **타입 제네릭 AD 선형화 (`type-generic-ad-friendly-rhs`)**: `src/stepper.jl`과 `src/linearize.jl`이 이산 셀을 동결한 채 연속 버퍼만 `ForwardDiff.Dual`로 시딩해 정확 야코비안을 구한다.
-- **제로 할당 회귀 테스트 (`zero-alloc-regression-test`)**: `test/test_executor.jl`에서 최대 120개 청크·40개 이벤트 워크에 대해 `allocated_bytes(...) == 0`을 CI에서 단언한다.
+- **제로 할당 회귀 테스트 (`allocation-budget-test`)**: `test/test_executor.jl`에서 최대 120개 청크·40개 이벤트 워크에 대해 `allocated_bytes(...) == 0`을 CI에서 단언한다.
 
 ## 검증·측정 방법
 약 12,300개 단언과 99.4% 라인 커버리지(자체 감사 보고서), 입력 트레이스 기반 비트 동일 재생(`test/test_trace.jl`), 0 바이트 할당 카나리(`test/test_executor.jl`), PathSim과의 동일 오차(약 2e-12) 교차 벤치마크.

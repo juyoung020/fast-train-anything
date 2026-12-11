@@ -8,7 +8,7 @@ summary: PyTorch 공식 RL 라이브러리(TorchRL). ParallelEnv 는 공유 메�
 speed_claims: []
 techniques:
   - id: shm-flag-spin-wait
-    new: true
+    new: false
     name: 워커 완료 신호를 mp.Event 대신 공유 메모리 바이트 플래그 스핀 폴링으로(시스템 콜 제거), 65536 회마다 타임아웃·생존 검사
     category: thread-sync-reduction
     bottlenecks: [host-sync, lock-contention, tail-latency]
@@ -25,8 +25,8 @@ techniques:
       - 스핀은 부모 코어 하나를 계속 점유 — 코어가 부족한 머신에서는 워커와 경쟁
       - 파이프 경로(버퍼 없음)는 여전히 mp.Event/pipe 사용
     training_use: 스텝당 μs 단위인 가벼운 env 를 다중 프로세스로 돌릴 때 동기화 지연이 지배하면 공유 플래그 스핀으로 바꾼다
-  - id: thread-budget-per-process
-    new: true
+  - id: thread-oversubscription-guard
+    new: false
     name: 부모 프로세스 torch 스레드 수를 (전체 - 워커 수)로, 워커는 num_sub_threads(기본 1)로 제한해 과다 구독 방지
     category: thread-sync-reduction
     bottlenecks: [thread-oversubscription, cache-miss]
@@ -42,7 +42,7 @@ techniques:
       - 종료 시 initial_num_threads 로 되돌림
     training_use: N 개 env 프로세스 × 각 프로세스 기본 intra-op 스레드 = 코어 수² 과다 구독을 막는다
   - id: shared-memory-index-passing
-    new: true
+    new: false
     name: 워커와 부모가 공유 메모리 TensorDict 버퍼를 공유하고 파이프로는 명령만
     category: data-pipeline
     bottlenecks: [serialization, memory-roundtrip]
@@ -57,7 +57,7 @@ techniques:
       - 워커가 메타데이터를 보고하는 경우 처음엔 파이프로 시작해 버퍼 할당 후 전환
     training_use: 관측 pickle 대신 공유 텐서 버퍼에 쓰기
   - id: conv1d-gae
-    new: true
+    new: false
     name: γλ 기하급수 필터를 만들어 TD 오차 시퀀스에 conv1d 로 GAE 계산(궤적 분할·패딩, 임계값 아래 항 절단)
     category: vectorization
     bottlenecks: [python-overhead, launch-overhead]
@@ -77,7 +77,7 @@ techniques:
       - done 으로 궤적을 잘라 패딩하므로 마스크 인덱싱(advantage[mask]) 단계에서 동기화 가능
     training_use: 커스텀 커널 없이 PyTorch 기본 연산만으로 GAE 루프를 없앨 때
   - id: gpu-segment-tree-per
-    new: true
+    new: false
     name: 우선순위 리플레이 합/최소 세그먼트 트리를 CUDA 로 — 질의·하한 탐색은 질의당 스레드, 갱신은 레벨별 커널
     category: data-pipeline
     bottlenecks: [pcie-transfer, host-sync]

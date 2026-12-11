@@ -8,7 +8,7 @@ summary: DLR 가스터빈 연구용 Qt/C++ 워크플로·데이터 모델 프레
 speed_claims: []
 techniques:
   - id: snapshot-run-diff-merge
-    new: true
+    new: false
     name: 태스크 실행 시 대상 데이터를 memento 로 직렬화·태스크 복제 → QThreadPool 에서 사본 위 실행 → 초기/결과 memento diff 만 원본 모델에 적용(실행 중 모델 락 없음), 프로젝트당 실행 가드
     category: thread-sync-reduction
     bottlenecks: [lock-contention]

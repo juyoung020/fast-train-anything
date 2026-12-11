@@ -10,7 +10,7 @@ Ultra-Scale Playbook — 512 GPU까지 4,100회 이상 실험으로 정리한 �
 
 ## 기법
 
-### memory-budget-formula-first — 파라미터당 16바이트(bf16 2+기울기 2+fp32 마스터 4+Adam 8, fp32 누적 시 20), 활성 = L·s·b·h·(34+5·a·s/h)로 먼저 계산하고 병렬화 결정
+### preflight-memory-budget — 파라미터당 16바이트(bf16 2+기울기 2+fp32 마스터 4+Adam 8, fp32 누적 시 20), 활성 = L·s·b·h·(34+5·a·s/h)로 먼저 계산하고 병렬화 결정
 
 - 분류 `diagnose`, 병목 memory-capacity, activation-memory
 - 근거: [https://nanotron-ultrascale-playbook.static.hf.space/index.html · Memory usage in Transformers](https://nanotron-ultrascale-playbook.static.hf.space/index.html)

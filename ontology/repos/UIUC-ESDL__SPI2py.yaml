@@ -8,7 +8,7 @@ summary: 상호연결 부품 공간 배치(패키징)·배관 경로·다중물�
 speed_claims: []
 techniques:
   - id: ks-constraint-aggregation
-    new: true
+    new: false
     name: 다수 제약을 오버플로 안전 Kreisselmeier-Steinhauser 매끄러운 최대로 집계
     category: problem-structure
     bottlenecks: [algorithmic-complexity, ill-conditioning]
@@ -24,7 +24,7 @@ techniques:
       - rho(기본 100)가 크면 날카롭지만 조건수 악화, 작으면 보수적 과대평가
     training_use: 충돌·거리 제약 수천 개를 하나의 미분 가능한 스칼라로 묶어 adjoint 비용을 제약 수와 무관하게
   - id: fixed-shape-projection
-    new: true
+    new: false
     name: 물체가 움직여도 배열 모양이 고정되도록 전 격자에 커널 적용(위상 변화 없는 미분 가능 투영)
     category: jit-compilation
     bottlenecks: [recompilation]
@@ -39,7 +39,7 @@ techniques:
       - 활성 영역만 계산하는 것보다 연산량 증가(모양 고정과 맞교환)
     training_use: 개체 위치에 따라 바뀌는 이웃 목록 대신 고정 크기 브로드캐스트로 jit 재컴파일 방지
   - id: jax-jvp-vjp-in-mdo-component
-    new: true
+    new: false
     name: OpenMDAO 컴포넌트의 행렬 없는 편미분을 JAX jvp/vjp로 제공(compute_jacvec_product)
     category: differentiation
     bottlenecks: [algorithmic-complexity, developer-time]

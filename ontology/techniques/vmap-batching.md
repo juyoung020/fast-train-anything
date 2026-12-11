@@ -1,12 +1,18 @@
-# 하중 케이스(밀도·속도·돌풍 길이·세기) 축을 vmap 으로 묶어 해석 전체를 배치 (`vmap-batching`)
+# 함수형 환경(FuncEnv)의 transition·reward·observation 을 jax.vmap 으로 벡터화 (`vmap-batching`)
 
 - 분류: `vectorization`
 - 병목: `iteration-count`, `low-occupancy`, `python-overhead`, `recompilation`
-- 사용 저장소: 10개
+- 사용 저장소: 15개
 
-다른 이름: Gymnax 래퍼에서 reset/step을 vmap / JAX 솔버는 다중 입력을 GPU 에선 vmap, CPU 에선 asyncio 태스크로 병렬, 컴파일된 solve 를 모델별 캐시 / vmap (내부는 scan 으로 직렬 구현) / vmap 으로 개체 축 배치 / 개체 축 배치 텐서로 다수 드론 동시 적분 / 결정 노드 축으로 동역학·야코비안 vmap, 문제 축으로 solve_jax vmap / 받음각 스윕을 vmap 슬롯 + NamedSharding, 앞 점 해로 웜스타트, 끝난 슬롯 빼며 재컴파일 1회 / 입자 전체를 한 번의 모델 호출로 평가 / 초기 상태 배치를 vmap 으로 만들고 스텝도 vmap / 하중 케이스(밀도·속도·돌풍 길이·세기) 축을 vmap 으로 묶어 해석 전체를 배치
+다른 이름: Gymnax 래퍼에서 reset/step을 vmap / JAX 솔버는 다중 입력을 GPU 에선 vmap, CPU 에선 asyncio 태스크로 병렬, 컴파일된 solve 를 모델별 캐시 / is_vectorized 모델은 여러 샘플을 열로 묶어 한 번에 next_state / vmap (내부는 scan 으로 직렬 구현) / vmap 으로 개체 축 배치 / 개체 축 배치 텐서로 다수 드론 동시 적분 / 결정 노드 축으로 동역학·야코비안 vmap, 문제 축으로 solve_jax vmap / 기체 축을 텐서 배치 차원으로 두고 PyTorch 연산으로 일괄 적분 / 기체·미사일 단위 vmap, 환경 단위 vmap / 받음각 스윕을 vmap 슬롯 + NamedSharding, 앞 점 해로 웜스타트, 끝난 슬롯 빼며 재컴파일 1회 / 요소 × 적분점 이중 vmap 으로 약형 적분·구성식 평가 / 입자 전체를 한 번의 모델 호출로 평가 / 초기 상태 배치를 vmap 으로 만들고 스텝도 vmap / 하중 케이스(밀도·속도·돌풍 길이·세기) 축을 vmap 으로 묶어 해석 전체를 배치 / 함수형 환경(FuncEnv)의 transition·reward·observation 을 jax.vmap 으로 벡터화
 
 ## 사례
+
+### [Farama-Foundation/Gymnasium](../../analyses/Farama-Foundation__Gymnasium.md)
+
+- 근거: [gymnasium/envs/functional_jax_env.py · FunctionalJaxVectorEnv.__init__ (self.func_env.transform(jax.vmap))](https://github.com/Farama-Foundation/Gymnasium/blob/87e6a07ddda432501f58c50c830cd0c6bb68f19b/gymnasium/envs/functional_jax_env.py), [gymnasium/envs/phys2d/cartpole.py · CartPoleFunctional](https://github.com/Farama-Foundation/Gymnasium/blob/87e6a07ddda432501f58c50c830cd0c6bb68f19b/gymnasium/envs/phys2d/cartpole.py)
+- 학습에 쓰는 법: 순수 함수형 상태 전이로 쓰면 vmap·jit·scan 으로 롤아웃 전체를 컴파일할 수 있다.
+- 함정: 스텝 자체는 파이썬에서 함수 호출 - 학습 루프 전체 jit 가 아니면 호스트 왕복 남음
 
 ### [ImperialCollegeLondon/FENIAX](../../analyses/ImperialCollegeLondon__FENIAX.md)
 
@@ -77,6 +83,12 @@ new_log_like = self._eval_log_like_if_prior_nonzero(new_log_priors, new_inputs)
 inputs = np.where(rejected, inputs, new_inputs)
 ```
 
+### [nasa/progpy](../../analyses/nasa__progpy.md)
+
+- 근거: [src/progpy/prognostics_model.py · is_vectorized](https://github.com/nasa/progpy/blob/69d625fff76f554f83b43f4f3cc55d6b59eb0f0f/src/progpy/prognostics_model.py), [src/progpy/predictors/monte_carlo.py · # Non-vectorized prediction (샘플마다 while 루프)](https://github.com/nasa/progpy/blob/69d625fff76f554f83b43f4f3cc55d6b59eb0f0f/src/progpy/predictors/monte_carlo.py)
+- 학습에 쓰는 법: MC 롤아웃은 샘플 축 벡터화 모델로.
+- 함정: MonteCarlo 예측기 기본 경로는 샘플별 파이썬 루프(비벡터화) — 대량 샘플에서 병목(추정).
+
 ### [pybamm-team/PyBaMM](../../analyses/pybamm-team__PyBaMM.md)
 
 - 근거: [packages/pybamm/src/pybamm/solvers/jax_solver.py · JaxSolver._integrate (_cached_solves, platform 분기)](https://github.com/pybamm-team/PyBaMM/blob/c2e78cda5522f70582eadf8e854f9594f15bf922/packages/pybamm/src/pybamm/solvers/jax_solver.py)
@@ -89,6 +101,11 @@ elif platform.startswith("cpu"):
 elif platform.startswith(("gpu", "tpu", "metal")):
     # gpu execution runs faster when parallelised with vmap
 ```
+
+### [sandialabs/pancax](../../analyses/sandialabs__pancax.md)
+
+- 근거: [pancax/physics_kernels/base.py · element_pp.constitutive_method (vmap(vmap(func, ...), ...))](https://github.com/sandialabs/pancax/blob/177ad09eb23c84f166f8621e855e5dee20ee510b/pancax/physics_kernels/base.py)
+- 학습에 쓰는 법: 격자·입자 단위 물리량을 vmap 두 겹으로 표현해 루프 없이.
 
 ### [spencerfolk/rotorpy](../../analyses/spencerfolk__rotorpy.md)
 
@@ -109,4 +126,21 @@ M_force = -torch.einsum('bijk, bik->bj', self.params.rotor_geometry_hat_maps[idx
 - 근거: [examples/mjx_parallel.py · jax.vmap(lambda vel: mjx_data.replace(qvel=vel))](https://github.com/tayalmanan28/MuJoCo-Tutorial/blob/7cb080d2e68194576275880c825a4cea79b426e7/examples/mjx_parallel.py), [tutorial/07_mjx.ipynb · batched_step = jax.vmap(mjx.step, in_axes=(None, 0))](https://github.com/tayalmanan28/MuJoCo-Tutorial/blob/7cb080d2e68194576275880c825a4cea79b426e7/tutorial/07_mjx.ipynb)
 - 학습에 쓰는 법: 환경 수천 개를 모델 공유(in_axes=None) + 데이터 배치로 한 번에 스텝
 - 함정: 노트북은 "Ideal batch size 1024–8192" 를 권장(근거 측정 없음)
+
+### [xuecy22/AeroPlanax](../../analyses/xuecy22__AeroPlanax.md)
+
+- 근거: [envs/aeroplanax.py · step_sim_fn (jax.vmap(fighterplane.update, in_axes=(0,0,None)), jax.vmap(missile.update))](https://github.com/xuecy22/AeroPlanax/blob/40fe2dd8768a133e5adec9648f91b79617950970/envs/aeroplanax.py), [train_heading.py · _env_step (jax.vmap(env.step))](https://github.com/xuecy22/AeroPlanax/blob/40fe2dd8768a133e5adec9648f91b79617950970/train_heading.py)
+- 학습에 쓰는 법: 에이전트 축과 환경 축 이중 vmap 으로 다중 에이전트 배치.
+
+### [xuecy22/NeuralPlane](../../analyses/xuecy22__NeuralPlane.md)
+
+- 근거: [envs/models/F16_model.py · F16Model.update](https://github.com/xuecy22/NeuralPlane/blob/29e67605c5338d5170a3a927c47d18c125a02590/envs/models/F16_model.py), [envs/models/F16/F16_dynamics.py · F16Dynamics.forward / nlplant](https://github.com/xuecy22/NeuralPlane/blob/29e67605c5338d5170a3a927c47d18c125a02590/envs/models/F16/F16_dynamics.py)
+- 학습에 쓰는 법: 첫 단계 GPU 병렬화의 기본형(텐서 배치). 다음 단계는 jit/메가커널.
+- 함정: eager 실행이라 연산마다 커널 런치 — 커널 융합·CUDA graph 없음
+
+```
+self.s = odeint(self.dynamics, torch.hstack((self.s, self.u)),
+                torch.tensor([0., self.dt], device=self.device),
+                method=self.solver)[1, :, :self.num_states]
+```
 

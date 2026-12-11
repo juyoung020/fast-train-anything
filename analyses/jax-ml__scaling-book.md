@@ -20,7 +20,7 @@ DeepMind 저자들이 쓴 LLM 확장 교과서 원본. 장: roofline, tpus, gpus
 ## 기법
 - **roofline-analysis**: Intensity(matmul)=BDF/(BD+DF+BF) → B ≪ D,F이면 ≈B.
 - **comm-roofline-parallelism-choice**: AllGather 시간은 장치 수와 무관, 배열 크기/대역폭.
-- **zero-redundancy-optimizer**, **selective-activation-checkpoint**, **prefill-decode-disaggregation**.
+- **zero-redundancy-optimizer**, **selective-activation-recompute**, **prefill-decode-disaggregation**.
 
 ## 반면교사
 배치를 시퀀스 수로 세면 임계값 판단이 틀린다(토큰 수 기준).

@@ -2,11 +2,22 @@
 
 - 분류: `launch-sync`
 - 병목: `launch-overhead`, `python-overhead`
-- 사용 저장소: 2개 · 씨앗 목록에 없는 새 기법
+- 사용 저장소: 4개
 
-다른 이름: 디코드 배치 크기 버킷별 CUDA Graph / 배치 크기를 미리 정한 버킷으로 패딩해 버킷별 CUDA Graph 재생(FULL/PIECEWISE)
+다른 이름: RewriteCUDAGraph 로 정적 부분을 그래프로 묶고 심볼릭 캡처 힌트로 형태별 그래프 / 디코드 배치 크기 버킷별 CUDA Graph / 배치 크기 간격별로 CUDA Graph 를 캡처(패딩 시퀀스로 채움), 샘플링·검증도 그래프 안에 넣고 고정 핀 호스트 버퍼로 입출력 / 배치 크기를 미리 정한 버킷으로 패딩해 버킷별 CUDA Graph 재생(FULL/PIECEWISE)
 
 ## 사례
+
+### [deepseek-ai/DeepInfer](../../analyses/deepseek-ai__DeepInfer.md)
+
+- 근거: [deepinfer/worker/cuda_graph_runner.py · build_graph_batch_sizes, CudaGraphRunner.capture](https://github.com/deepseek-ai/DeepInfer/blob/f894829c56c72ac9cfc5ecae95fbe3583c9b0e60/deepinfer/worker/cuda_graph_runner.py), [deepinfer/model_executor/layers/tilelang_ops/mapped_host_memory.py · MappedHostMemoryTensor](https://github.com/deepseek-ai/DeepInfer/blob/f894829c56c72ac9cfc5ecae95fbe3583c9b0e60/deepinfer/model_executor/layers/tilelang_ops/mapped_host_memory.py)
+- 학습에 쓰는 법: 작은 고정 모양 스텝(디코드·정책 추론)은 그래프 캡처 + 핀 메모리 직접 쓰기로 D2H 복사도 없앤다.
+- 함정: 핀 호스트 메모리를 커널이 직접 쓸 때 원 버퍼는 그래프 완료까지 살아 있어야 하고 CPU 는 완료 이벤트 후 읽기.
+
+### [mlc-ai/mlc-llm](../../analyses/mlc-ai__mlc-llm.md)
+
+- 근거: [python/mlc_llm/compiler_pass/pipeline.py · RewriteCUDAGraph, AttachCUDAGraphSymbolicCaptureHints, AttachCUDAGraphAllocInitFunc](https://github.com/mlc-ai/mlc-llm/blob/ca6274826acda36fc87c9f40218a8819318ff6bb/python/mlc_llm/compiler_pass/pipeline.py)
+- 학습에 쓰는 법: 컴파일러가 그래프 가능 구간을 자동으로 찾아 묶는다
 
 ### [sgl-project/sglang](../../analyses/sgl-project__sglang.md)
 

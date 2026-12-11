@@ -18,7 +18,7 @@ speed_claims:
     caveats: ["범위 2~20배, 입력 모양에 따라"]
 techniques:
   - id: threshold-filter-radix-topk
-    new: true
+    new: false
     name: 임계 T 이하는 버리고 초과만 후보 버퍼에 append, 버퍼가 k+B2 를 넘으면 radix select 로 k 개로 줄이고 T 갱신 — 입력은 정확히 한 번 연속 블록으로 읽고 추가 계산 기대값 O(k log(N/k)); 블록 순서를 무작위로 해 최악 입력 방지
     category: algo-selection
     bottlenecks: [memory-bandwidth, algorithmic-complexity]
@@ -38,7 +38,7 @@ techniques:
     pitfalls: ["topk ≤ 4096, vocab < 2^23, 동점 시 접두 인덱스 보장 없음.", "sorted_index·return_value 켜면 느려짐(값 생략 시 약 10% 빠름)."]
     training_use: "샘플링·희소 선택처럼 k ≪ N 인 top-k 는 전체 정렬 대신 임계 필터+작은 버퍼 압축으로 메모리 대역 한계까지."
   - id: bitmask-ffs-compaction
-    new: true
+    new: false
     name: 비교 결과를 set.gtu.s32.bf16x2 → prmt → dp4a 로 비트마스크에 모아 한 번만 스캔하고, __ffs(mask)/mask&=mask-1 로 적중 원소만 공유메모리에 기록
     category: simd-intrinsics
     bottlenecks: [instruction-throughput, branch-divergence]
@@ -56,7 +56,7 @@ techniques:
     pitfalls: [".gtu 는 NaN 도 적중 — 의도적으로 NaN 검출에 사용."]
     training_use: "스트림 압축(필터) 커널에서 두 번 스캔(카운트+쓰기) 대신 마스크 한 번+비트 순회."
   - id: float-add-for-int-add
-    new: true
+    new: false
     name: 0≤x,y≤2^22 정수 덧셈을 비정규 float 덧셈(__uint_as_float)으로 바꿔 비교·비트 연산과 겹치는 정수 파이프 경합을 피함
     category: simd-intrinsics
     bottlenecks: [instruction-throughput]

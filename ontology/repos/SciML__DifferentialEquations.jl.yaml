@@ -18,7 +18,7 @@ speed_claims:
     caveats: ["v7.0 에서 모델링 라이브러리 재수출을 뺀 효과, 측정 조건 미기재"]
 techniques:
   - id: precompile-workload
-    new: true
+    new: false
     name: 비강성(Tsit5)·강성(Rodas5P, Robertson) 대표 풀이를 사전 컴파일
     category: jit-compilation
     bottlenecks: [recompilation]
@@ -34,7 +34,7 @@ techniques:
     pitfalls: ["사용자 우변 함수 타입마다 특수화는 여전히 첫 호출 때 발생"]
     training_use: "Julia 기반 시뮬 환경은 대표 강성/비강성 풀이를 사전 컴파일해 학습 시작 지연을 줄인다."
   - id: dependency-slimming-load-time
-    new: true
+    new: false
     name: 재수출 의존성 정리로 로드 시간 절반
     category: jit-compilation
     bottlenecks: [developer-time, recompilation]
@@ -46,7 +46,7 @@ techniques:
     pitfalls: ["사용자가 using ParameterizedFunctions 를 따로 해야 하는 호환성 파괴"]
     training_use: "워커 프로세스를 많이 띄우는 학습 파이프라인에서는 import 비용이 곱해지므로 필요한 하위 패키지만 불러온다."
   - id: problem-class-algorithm-dispatch
-    new: true
+    new: false
     name: 기본 알고리즘 자동 선택(solve(prob) without alg) 과 강성 여부별 솔버
     category: algo-selection
     bottlenecks: [algorithmic-complexity, developer-time]

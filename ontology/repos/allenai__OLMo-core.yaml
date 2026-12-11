@@ -8,7 +8,7 @@ summary: AI2의 OLMo 2/3 학습 라이브러리. 학습 처리량보다 '학습 
 speed_claims: []
 techniques:
   - id: async-metrics-bookkeeping
-    new: true
+    new: false
     name: 지표를 GPU 텐서로 쌓아 두고 metrics_collect_interval(기본 5)마다 한꺼번에 CPU로 옮겨 별도 CPU 프로세스 그룹 + 스레드풀에서 비동기 all-reduce·로깅
     category: postprocessing-reduction
     bottlenecks: [host-sync, postprocessing-cost, gpu-idle]
@@ -23,8 +23,8 @@ techniques:
     effect: null
     pitfalls: ["CPU 지원 백엔드(gloo) 필요 — 없으면 동기 경로.", "bookkeeping_soft_timeout(30 s)으로 느린 작업 경고."]
     training_use: "RL·학습 루프의 매 스텝 .item() 로깅을 없애고 N스텝 묶음 비동기 처리로 GPU 유휴 제거."
-  - id: async-checkpoint-save
-    new: true
+  - id: async-checkpoint-writer
+    new: false
     name: 체크포인트를 별도 프로세스 그룹으로 비동기 저장(Future), 다음 저장 전에만 이전 Future 대기
     category: postprocessing-reduction
     bottlenecks: [postprocessing-cost, serialization, gpu-idle]
@@ -42,7 +42,7 @@ techniques:
     pitfalls: ["저장 중 메모리 사본이 필요 — 메모리 여유 확인.", "마지막 체크포인트는 save_async=False로 동기 저장."]
     training_use: "긴 학습의 저장 정지를 학습과 겹친다."
   - id: loss-spike-skip-update
-    new: true
+    new: false
     name: 최근 128스텝 손실·기울기 노름 평균+6σ 초과 시 step_factor=0 텐서를 곱해 호스트 동기 없이 갱신 생략
     category: thread-sync-reduction
     bottlenecks: [numerical-drift, host-sync]
@@ -58,7 +58,7 @@ techniques:
     pitfalls: ["if 분기 대신 곱셈 마스크로 써야 동기가 생기지 않는다(docstring tip)."]
     training_use: "조건부 갱신을 장치 텐서 마스크로 — RL의 조기종료·클리핑 판정에도 같은 요령."
   - id: manual-gc-schedule
-    new: true
+    new: false
     name: GarbageCollector 콜백 — 자동 GC 끄고 정해진 스텝에 수집
     category: thread-sync-reduction
     bottlenecks: [straggler, python-overhead]
@@ -70,7 +70,7 @@ techniques:
     pitfalls: []
     training_use: "다중 랭크 GC 정지 낙오자 제거."
   - id: pretokenized-memmap-dataset
-    new: true
+    new: false
     name: 사전 토큰화 numpy 파일 + 문서 연결·청크·패킹 인스턴스 소스를 조합하는 데이터 파이프라인
     category: preprocessing-reduction
     bottlenecks: [preprocessing-cost, dataloader-stall]
@@ -84,7 +84,7 @@ techniques:
     pitfalls: []
     training_use: "토큰화·패킹을 학습 전 단계로."
   - id: topology-aware-rank-order
-    new: true
+    new: false
     name: GCP 클러스터에서 물리 토폴로지(같은 블록·랙) 순서로 랭크 재배치해 이웃 랭크 통신을 가깝게
     category: multi-device
     bottlenecks: [network-bandwidth, communication]

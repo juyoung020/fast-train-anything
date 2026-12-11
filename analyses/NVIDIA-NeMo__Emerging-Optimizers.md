@@ -7,7 +7,7 @@ NVIDIA NeMo 팀의 "행렬 전처리·직교화" 옵티마이저 연구 라이�
 저장소 차원의 수치 주장 없음(벤치 스크립트만 제공).
 
 ## 기법
-### 1. SYRK 커널 (symmetric-gram-half-compute, tma-descriptor-warp-specialized-loop)
+### 1. SYRK 커널 (symmetric-gram-half-compute, warp-specialized-producer-consumer)
 ```python
 IS_ABOVE_DIAG = pid_m * TILE_M + TILE_M <= pid_n * TILE_N
 if IS_ABOVE_DIAG: return

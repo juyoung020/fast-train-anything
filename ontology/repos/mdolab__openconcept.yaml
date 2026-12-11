@@ -18,7 +18,7 @@ speed_claims:
     caveats: ["정성 주장, 수치 없음"]
 techniques:
   - id: analytic-sparse-partials
-    new: true
+    new: false
     name: 컴포넌트마다 해석적 편미분 + 희소 패턴(rows/cols) 선언
     category: differentiation
     bottlenecks: [algorithmic-complexity, wallclock-eval-cost]
@@ -33,7 +33,7 @@ techniques:
       - 손 미분은 check_partials 같은 검사 없이 틀리기 쉬움
     training_use: 미분 가능 시뮬 기반 정책 최적화에서 FD 대신 해석·희소 Jacobian으로 기울기 비용 절감
   - id: time-vectorized-trajectory
-    new: true
+    new: false
     name: 시간축 전 노드를 한 벡터로 동시 계산(시간 루프 대신 num_nodes 배열 + 적분 행렬)
     category: vectorization
     bottlenecks: [python-overhead, algorithmic-complexity]
@@ -52,7 +52,7 @@ techniques:
       - Simpson은 노드 수 홀수 필요
     training_use: 궤적 최적화·시스템 식별에서 시간 루프를 행렬곱 하나로 바꿔 배치·미분을 한 번에
   - id: smooth-piecewise-blend
-    new: true
+    new: false
     name: 구간식 모델(대기층) 경계를 3차 다항식으로 이어 매끄럽게, 마스크로 분기 제거
     category: divergence
     bottlenecks: [branch-divergence, ill-conditioning]

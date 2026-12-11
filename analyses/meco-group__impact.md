@@ -11,7 +11,7 @@ NMPC 툴체인(Florez et al., IFAC 2023). rockit 위에 MPC 명세 API, YAML 모
 |---|---|---|
 | model-codegen-compiled-solver | `impact/mpc.py` `MPC.export` | OCP 함수(`ocpfun`) 전체를 `CodeGenerator` 로 C 생성. 안 되면 `.casadi` 직렬화로 폴백 |
 | build-mode-optimization-flags | 같은 곳 | `standard=-O1`(기본!), `release=-O3`, `release_native=-O3 -march=native` |
-| common-subexpression-elimination-model | `MPC.add_model` | `casadi.cse` 로 ode/alg/출력 동시 CSE |
+| cse-symbolic-codegen | `MPC.add_model` | `casadi.cse` 로 ode/alg/출력 동시 CSE |
 | hotstart-coldstart-freshstart-api | 생성 C 템플릿 | 직전 해 복사 / 쌍대 리셋 / 명목 궤적 |
 | inject-solver-runtime-stats | `MPC.patch_codegen` | 생성 코드에 `clock()` 기반 runtime 통계, QP 실패 시 `return -100` |
 

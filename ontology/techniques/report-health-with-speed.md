@@ -1,10 +1,10 @@
-# 빨라진 run 은 NaN 없음·overflow 없음·정확도 허용오차를 먼저 확인 (`report-health-with-speed`)
+# 터지거나 접촉을 버린 run 은 빨라 보인다 — NaN·inf 0, 버퍼 넘침 0, 정확도 허용범위를 함께 확인 (`report-health-with-speed`)
 
 - 분류: `measurement`
 - 병목: `correctness-risk`, `measurement-error`
 - 사용 저장소: 3개
 
-다른 이름: RTF와 비행 품질(APE, 도달 수, 기울기 코사인)을 같은 레코드에 기록 / 벤치마크마다 결과 유한성 검사(jax_debug_nans 가 jit 반복 호출을 안 보므로 명시 검사) / 빨라진 run 은 NaN 없음·overflow 없음·정확도 허용오차를 먼저 확인
+다른 이름: RTF와 비행 품질(APE, 도달 수, 기울기 코사인)을 같은 레코드에 기록 / 벤치마크마다 결과 유한성 검사(jax_debug_nans 가 jit 반복 호출을 안 보므로 명시 검사) / 터지거나 접촉을 버린 run 은 빨라 보인다 — NaN·inf 0, 버퍼 넘침 0, 정확도 허용범위를 함께 확인
 
 ## 사례
 
@@ -16,11 +16,7 @@
 ### [newton-physics/newton](../../analyses/newton-physics__newton.md)
 
 - 근거: [docs/guide/performance.rst · Time the workload](https://github.com/newton-physics/newton/blob/97fed3200ac90944a790de47b5daa90cb8c784bc/docs/guide/performance.rst)
-- 학습에 쓰는 법: 속도 보고에 발산·overflow 카운트를 함께 출력.
-
-```
-A run that blows up or drops contacts can look faster because it is doing less work.
-```
+- 학습에 쓰는 법: 학습 처리량 보고에 발산·overflow 카운터 동봉
 
 ### [pnkraemer/probdiffeq](../../analyses/pnkraemer__probdiffeq.md)
 

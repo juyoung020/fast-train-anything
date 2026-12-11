@@ -8,7 +8,7 @@ summary: sklearn GP(Matern 2.5) 기반 베이지안 최적화. 획득함수 최�
 speed_claims: []
 techniques:
   - id: multistart-acq-optimization
-    new: true
+    new: false
     name: 무작위 대량 표본 → 상위 시드에서 L-BFGS-B 다중 시작
     category: gradient-based
     bottlenecks: [iteration-count, algorithmic-complexity]
@@ -26,7 +26,7 @@ techniques:
       - L-BFGS-B 가 수치 미분을 써서 차원 d 마다 GP 예측 d+1 회 — 고차원에서 비싸짐(추정)
     training_use: HPO 획득함수(싸지만 다봉)는 벡터화 무작위 스캔으로 좋은 시작점을 고르고 국소 최적화로 다듬는다.
   - id: mixed-integer-de-then-polish
-    new: true
+    new: false
     name: 혼합 정수 공간은 시드 넣은 차분진화 후 연속 변수만 국소 다듬기
     category: algo-selection
     bottlenecks: [iteration-count]
@@ -38,7 +38,7 @@ techniques:
       - 초기 개체군 15×차원, 그중 앞부분을 무작위 스캔 상위점으로 교체
     training_use: 배치 크기·층 수(정수)와 학습률(연속)이 섞인 HPO 에서 이산은 진화로, 연속은 기울기로 나눈다.
   - id: discrete-kernel-transform
-    new: true
+    new: false
     name: 정수·범주 변수를 커널 안에서 반올림·원핫 변환
     category: problem-structure
     bottlenecks: [sample-efficiency]
@@ -51,7 +51,7 @@ techniques:
     pitfalls: []
     training_use: 정수 하이퍼파라미터를 연속으로 두되 GP 가 계단 함수로 보게 해 중복 제안을 줄인다.
   - id: constant-liar-batch
-    new: true
+    new: false
     name: Constant Liar 로 비동기 병렬 제안
     category: gradient-free
     bottlenecks: [wallclock-eval-cost]
@@ -70,7 +70,7 @@ techniques:
       - 평가 끝난 가짜점은 np.isclose(rtol, atol) 로 실제 점과 맞춰 제거 — 작업자가 제안값을 반올림하면 남아 버림
     training_use: GPU 여러 장에서 학습 실행을 동시에 돌릴 때 진행 중 점에 가짜 목표값을 넣어 같은 점이 또 제안되지 않게 한다.
   - id: sequential-domain-reduction
-    new: true
+    new: false
     name: 진동·이동 감지로 탐색 범위 순차 축소(SDR)
     category: convergence-control
     bottlenecks: [iteration-count]
@@ -86,7 +86,7 @@ techniques:
       - 너무 빨리 줄이면 전역 최적을 잘라냄 — minimum_window 로 하한
     training_use: 시뮬 기반 튜닝 후반에 최적점 주변으로 범위를 좁혀 남은 예산을 집중.
   - id: gp-hedge-portfolio
-    new: true
+    new: false
     name: 여러 획득함수를 softmax 이득으로 고르는 포트폴리오
     category: algo-selection
     bottlenecks: [sample-efficiency]
@@ -97,7 +97,7 @@ techniques:
     pitfalls: []
     training_use: UCB/EI/PI 중 무엇이 맞는지 모를 때 문제별로 자동 선택.
   - id: exploration-decay-schedule
-    new: true
+    new: false
     name: UCB kappa·EI xi 탐색 계수 감쇠
     category: convergence-control
     bottlenecks: [sample-efficiency]
@@ -108,7 +108,7 @@ techniques:
     pitfalls: []
     training_use: 초반 탐색, 후반 활용으로 HPO 예산 배분.
   - id: objective-memo-cache
-    new: true
+    new: false
     name: 평가한 점을 해시 키 캐시로 재평가 방지
     category: memory-layout
     bottlenecks: [wallclock-eval-cost]

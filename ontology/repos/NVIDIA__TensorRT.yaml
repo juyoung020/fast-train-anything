@@ -8,7 +8,7 @@ summary: TensorRT 의 공개 부분(플러그인 커널·샘플·trtexec·파서
 speed_claims: []
 techniques:
   - id: fused-residual-layernorm-single-pass
-    new: true
+    new: false
     name: 잔차 더하기+편향+LayerNorm 을 한 커널로, 스레드당 VPT 원소를 벡터 복사로 레지스터에 올리고 (합, 제곱합) 쌍을 BlockReduce 한 번으로 평균·분산 계산
     category: kernel-fusion
     bottlenecks: [memory-roundtrip, memory-bandwidth, launch-overhead]
@@ -30,7 +30,7 @@ techniques:
       - int8 판은 half2 로 합산(skiplnDQQ) — 정밀도 손실 감수
     training_use: 정책망 잔차 블록의 Add+LayerNorm 을 한 커널로 — 직접 짤 때 (합, 제곱합) 한 번 축소로 동기화 1회
   - id: copy-compute-stream-overlap
-    new: true
+    new: false
     name: 입력 복사·계산·출력 복사를 별도 스트림 3개 + 이벤트로 묶고 반복 깊이 2로 다음 반복 H2D 를 현재 계산과 겹침
     category: gpu-residency
     bottlenecks: [pcie-transfer, gpu-idle, host-sync]
@@ -49,7 +49,7 @@ techniques:
       - 겹치려면 호스트 버퍼가 고정(pinned) 메모리여야 함
     training_use: CPU 시뮬→GPU 학습 구조에서 관측 H2D·정책 계산·행동 D2H 를 3스트림 이중 버퍼로 겹친다
   - id: spin-wait-event-sync
-    new: true
+    new: false
     name: GPU 완료 대기를 블로킹 동기(cudaEventBlockingSync, 스레드 잠듦) 대신 스핀 대기로 — 짧은 커널에서 깨우기 지연 제거(측정 기본값)
     category: thread-sync-reduction
     bottlenecks: [host-sync, latency-bound, measurement-error]

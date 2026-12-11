@@ -7,8 +7,8 @@ relevance: core
 summary: "Ultra-Scale Playbook — 512 GPU까지 4,100회 이상 실험으로 정리한 메모리 공식·병렬화 선택 규칙."
 speed_claims: []
 techniques:
-  - id: memory-budget-formula-first
-    new: true
+  - id: preflight-memory-budget
+    new: false
     name: "파라미터당 16바이트(bf16 2+기울기 2+fp32 마스터 4+Adam 8, fp32 누적 시 20), 활성 = L·s·b·h·(34+5·a·s/h)로 먼저 계산하고 병렬화 결정"
     category: diagnose
     bottlenecks: [memory-capacity, activation-memory]

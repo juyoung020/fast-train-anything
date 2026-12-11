@@ -13,7 +13,7 @@
 ### 2. 값·기울기 메모이제이션 (objective-memo-cache)
 `nonlinmpc.jl` `update_objective!`/`update_con!`: `isdifferent(Z̃_arg, Z̃_J)` 일 때만 `value_and_gradient!`/`value_and_jacobian!`. JuMP 의 개별 콜백(값·기울기)이 롤아웃을 공유.
 
-### 3. 희소 AD (sparse-ad-coloring) + prepare 캐시 (ad-prepare-cache)
+### 3. 희소 AD (jacobian-coloring) + prepare 캐시 (ad-preparation-reuse)
 `AutoSparse(AutoForwardDiff; TracerSparsityDetector, GreedyColoringAlgorithm)`, `prepare_gradient/jacobian/hessian` + `Cache(...)` 작업 버퍼.
 
 ### 4. 할당 없는 RK4 슈퍼샘플 (fixed-step-integration)

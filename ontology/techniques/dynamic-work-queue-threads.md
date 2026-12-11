@@ -1,10 +1,29 @@
-# 뮤텍스 보호 카운터로 요소를 하나씩 꺼내는 동적 스레드 스케줄링, 요소 버퍼는 스레드별 사전 할당 (`dynamic-work-queue-threads`)
+# 블록 id 를 atomic fetch_add(relaxed) 로 가져가되 '다음 블록 예약을 현재 블록 계산 전에' 해서 원자 연산 지연을 숨김, 첫 블록은 스레드 id (`dynamic-work-queue-threads`)
 
-- 분류: `cpu-parallel`
-- 병목: `load-imbalance`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 분류: `thread-sync-reduction`
+- 병목: `load-imbalance`, `lock-contention`
+- 사용 저장소: 2개
+
+다른 이름: 뮤텍스 보호 카운터로 요소를 하나씩 꺼내는 동적 스레드 스케줄링, 요소 버퍼는 스레드별 사전 할당 / 블록 id 를 atomic fetch_add(relaxed) 로 가져가되 '다음 블록 예약을 현재 블록 계산 전에' 해서 원자 연산 지연을 숨김, 첫 블록은 스레드 id
 
 ## 사례
+
+### [google/ruy](../../analyses/google__ruy.md)
+
+- 근거: [ruy/trmul.cc · TrMulTask::Run](https://github.com/google/ruy/blob/922de128296c181e812eba5a1038898e04b51253/ruy/trmul.cc)
+- 학습에 쓰는 법: 환경 워커·리플레이 처리 스레드의 작업 분배를 뮤텍스 큐 대신 원자 카운터 + 선예약으로
+
+```
+int block_id = thread_id_;
+while (block_id < num_blocks) {
+  // Reserve the next block to handle, hiding the latency of this atomic op.
+  const int next_block_id = atomic_block_id_->fetch_add(1, std::memory_order_relaxed);
+  ...
+  EnsurePacked(block, start, end, tuning);
+  params_->RunKernel(tuning, start, end);
+  block_id = next_block_id;
+}
+```
 
 ### [smdogroup/tacs](../../analyses/smdogroup__tacs.md)
 

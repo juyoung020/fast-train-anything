@@ -23,8 +23,8 @@ techniques:
     pitfalls:
       - "클램프 발생을 CoeffFlags 로 기록해 조용한 외삽을 로깅(clamp_flagged, log_new_clamps)"
     training_use: 공력 테이블 질의를 f32 연속 배열 이분 탐색으로 해 스텝당 비용을 수십~수백 ns 로 묶는다.
-  - id: hotpath-perf-limit-test
-    new: true
+  - id: ci-perf-gate
+    new: false
     name: 핫패스 함수 중앙값 시간을 넉넉한 상한(기대치 약 40배)으로 cargo test 에서 단언
     category: measurement
     bottlenecks: [measurement-error, algorithmic-complexity]
@@ -56,7 +56,7 @@ techniques:
       - "현재 받음각 목표만 강제, 고도·TAS 허용오차는 보정 전이라 유보(테스트 출력)"
     training_use: 새 고속 FDM 구현을 기준 시뮬레이터 궤적 픽스처와 상시 대조한다.
   - id: viterna-post-stall-extrapolation
-    new: true
+    new: false
     name: Viterna 방법으로 실속 이후 큰 받음각 계수 외삽
     category: model-reduction
     bottlenecks: [correctness-risk]

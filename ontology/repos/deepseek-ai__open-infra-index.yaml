@@ -18,7 +18,7 @@ speed_claims:
     caveats: ["입력 608B 중 342B(56.3%) 디스크 KV 캐시 적중"]
 techniques:
   - id: attention-dp-moe-ep
-    new: true
+    new: false
     name: 어텐션·공유 전문가는 DP, 라우팅 전문가는 교차 노드 EP(프리필 EP32, 디코드 EP144)로 나눠 전문가당 배치를 키움
     category: parallelism-model
     bottlenecks: [memory-bandwidth, communication]
@@ -42,7 +42,7 @@ techniques:
     pitfalls: []
     training_use: "단계 길이가 불균형하면 단계를 더 쪼개 파이프라인을 맞춘다."
   - id: prefill-decode-disaggregation
-    new: true
+    new: false
     name: 프리필과 디코드를 다른 인스턴스·다른 병렬도로 분리
     category: scheduling-batching
     bottlenecks: [tail-latency, load-imbalance]

@@ -38,7 +38,7 @@ speed_claims:
     caveats: []
 techniques:
   - id: triton-gae-kernel
-    new: true
+    new: false
     name: (env, value) 쌍마다 Triton 프로그램 하나가 지평선을 커널 안에서 역방향 스캔
     category: kernel-fusion
     bottlenecks: [launch-overhead, python-overhead]
@@ -60,7 +60,7 @@ techniques:
       - RLG_NO_TRITON=1 로 파이썬 루프 대체 경로 유지, tests/test_triton_gae.py 로 대조
     training_use: GAE 의 시간당 커널 H 회 실행을 1회로 — GPU 시뮬 PPO 에서 업데이트 전 단계 지연 제거
   - id: same-autocast-rollout-update
-    new: true
+    new: false
     name: 롤아웃 추론과 업데이트에 같은 autocast 를 써 PPO 비율 잡음 방지, 기본은 TF32
     category: low-precision-training
     bottlenecks: [numerical-drift, correctness-risk]
@@ -77,7 +77,7 @@ techniques:
       - bf16 은 작은 σ 연속 정책에서 업데이트당 KL 0.01-0.03 잡음 — 기본 off, fp16 이 8배 정밀
     training_use: 혼합 정밀도 PPO 에서는 old logprob 를 계산한 정밀도와 새 logprob 정밀도를 반드시 맞춘다
   - id: grad-scaler-skip-detect-no-sync
-    new: true
+    new: false
     name: GradScaler 스케일 감소로 건너뛴 스텝 감지(첫 스텝 전 get_scale 은 동기화 없음)
     category: low-precision-training
     bottlenecks: [host-sync]
@@ -92,7 +92,7 @@ techniques:
       - 건너뛴 스텝에서는 LR 스케줄러·KL 적응을 진행하지 않음
     training_use: fp16 학습에서 inf 로 건너뛴 업데이트를 스케줄에 반영하지 않게
   - id: flat-grad-single-allreduce
-    new: true
+    new: false
     name: multi_gpu_grad_sync='flat_allreduce' 로 DDP 대신 평탄 기울기 all_reduce 선택
     category: communication-overlap
     bottlenecks: [communication]
@@ -105,7 +105,7 @@ techniques:
     pitfalls: []
     training_use: 작은 정책망은 평탄 all_reduce 가 단순하고 빠를 수 있음
   - id: running-stats-delta-merge
-    new: true
+    new: false
     name: 관측 정규화 통계를 랭크 간 '지난 병합 이후 모멘트 델타' 만 all_reduce 로 합산(FP64 버퍼)
     category: multi-device
     bottlenecks: [numerical-drift, communication]
@@ -138,7 +138,7 @@ techniques:
     pitfalls: []
     training_use: GPU 시뮬과 정책을 같은 장치에 두고 행동·관측을 텐서로만 교환
   - id: unit-norm-weight-projection
-    new: true
+    new: false
     name: FlashSAC — 옵티마이저 스텝 뒤 선형층 행을 단위 노름으로, 정규화층 가중치를 √d 로 재투영
     category: optimizer-design
     bottlenecks: [sample-efficiency, numerical-drift]

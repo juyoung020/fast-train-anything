@@ -8,7 +8,7 @@ summary: Julia 적응 고차 DG(DGSEM) 보존법칙 해석기. CPU 는 Polyester
 speed_claims: []
 techniques:
   - id: low-overhead-thread-pool
-    new: true
+    new: false
     name: 태스크 스케줄러를 우회하는 경량 스레드(Polyester @batch) + 1스레드면 직렬
     category: cpu-parallel
     bottlenecks: [launch-overhead]
@@ -26,7 +26,7 @@ techniques:
       - "PtrArray 래핑을 Threads.@threads 와 섞으면 RHS 일부가 무작위로 정확히 5초 걸리는 Heisenbug(dg.jl wrap_array 주석)"
     training_use: CPU 환경 병렬은 스텝마다 태스크를 만드는 기본 스케줄러 대신 고정 스레드 풀(배치) + 1스레드 직렬 분기
   - id: zero-alloc-array-wrap
-    new: true
+    new: false
     name: 1차원 상태 벡터를 정적 크기 PtrArray 로 무할당 재해석
     category: memory-layout
     bottlenecks: [memory-bandwidth, python-overhead]
@@ -57,7 +57,7 @@ techniques:
       - FDSBP 는 노드 수가 런타임 값이라 StaticInt 적용 안 함(타입 불안정)
     training_use: 상태 차원·스텝 수를 템플릿/상수로 고정해 루프 완전 전개
   - id: symmetric-pair-flux-halving
-    new: true
+    new: false
     name: 대칭 2점 플럭스로 절반만 계산 + 대각 생략
     category: problem-structure
     bottlenecks: [compute-bound]
@@ -75,7 +75,7 @@ techniques:
     pitfalls: []
     training_use: 쌍 상호작용(충돌·인력·상대 관측)은 대칭성으로 한 번 계산해 양쪽에 반영
   - id: cyclic-half-sweep-gpu
-    new: true
+    new: false
     name: GPU 에서 대칭 절반 쌍을 순환 오프셋으로 스레드 균등 분배 + 공유메모리 교환
     category: kernel-structure
     bottlenecks: [load-imbalance, branch-divergence, compute-bound]
@@ -98,7 +98,7 @@ techniques:
       - "공유메모리 48 KiB(NVIDIA)/64 KiB(AMD), 워크그룹 1024 초과 시 경고 후 FullSweepGlobal 권장(check_flux_differencing_shared_memory)"
     training_use: 개체 내부 쌍 계산을 워프/블록에 나눌 때 i<j 삼각 루프 대신 순환 오프셋으로 모든 스레드 반복 수 동일화
   - id: kernel-variant-tuning-knob
-    new: true
+    new: false
     name: 정확산술상 동일한 커널 변형(HalfSweep/FullSweep/FullSweepGlobal)을 설정으로 선택
     category: autotuning
     bottlenecks: [low-occupancy, memory-capacity]
@@ -112,8 +112,8 @@ techniques:
       - "HalfSweep 은 최근 NVIDIA 에서 대체로 빠름, FullSweep 은 변수 적고 차수 높거나 MI210 등 구형에서 경쟁력(문서)"
       - 변형 간 결과는 반올림 수준에서 다름
     training_use: 같은 물리를 계산 중복(플럭스 2배) vs 공유메모리 교환으로 짠 두 커널을 두고 장비별 선택
-  - id: fuse-reset-into-kernel
-    new: true
+  - id: fused-obs-reward-reset
+    new: false
     name: du 0 초기화 커널을 없애고 볼륨 커널이 직접 쓰기(set) 
     category: kernel-fusion
     bottlenecks: [launch-overhead, memory-roundtrip]
@@ -130,7 +130,7 @@ techniques:
     pitfalls: []
     training_use: 버퍼를 0으로 지우고 누적하는 대신 첫 기록 커널이 덮어쓰게 해 커널 1개·메모리 왕복 1회 절약
   - id: generated-simd-kernel
-    new: true
+    new: false
     name: "@generated 로 변수 수별 손코딩 동등 SIMD(@turbo) 커널 생성 + 원시변수 사전계산"
     category: codegen
     bottlenecks: [instruction-throughput, compute-bound]
@@ -158,7 +158,7 @@ techniques:
     pitfalls: []
     training_use: FMA 는 기본 꺼짐인 언어(Julia)에선 핫 파일 단위로 켜고, 비트 대조 검증 시엔 끄기
   - id: inbounds-after-explicit-check
-    new: true
+    new: false
     name: 루프 밖에서 한 번 축 검사 후 @inbounds 전파(전역 bounds-check 끄기 금지)
     category: divergence
     bottlenecks: [instruction-throughput]
@@ -184,7 +184,7 @@ techniques:
       - "dt=1.0 같은 Float64 리터럴이 시간을 Float64 로 승격 — dt=1(정수) 권장"
     training_use: FP32 전환 시 모든 상수·초기조건을 eltype 기반으로 써서 몰래 FP64 승격 방지
   - id: per-thread-scratch-buffers
-    new: true
+    new: false
     name: 스레드별 작업 버퍼 사전 할당(maxthreadid 개)
     category: memory-layout
     bottlenecks: [memory-bandwidth]
@@ -195,7 +195,7 @@ techniques:
     pitfalls: []
     training_use: 병렬 루프 안 임시 배열 할당 제거
   - id: dof-normalized-perf-index
-    new: true
+    new: false
     name: 자유도·RHS 호출 수로 정규화한 성능 지표(time/DOF/RHS, PID)
     category: measurement
     bottlenecks: [measurement-error]
@@ -240,7 +240,7 @@ techniques:
       - 운영 실행에선 타이머 동기화가 오버헤드 — disable_timer! 로 끄기
     training_use: 프로파일 구간 동기화는 측정 빌드에서만, 본 학습에선 끔
   - id: paired-explicit-rk
-    new: true
+    new: false
     name: 안정성 다항식 최적화로 만든 PERK(쌍 명시 RK) 다중률 적분
     category: algo-selection
     bottlenecks: [iteration-count]
@@ -254,7 +254,7 @@ techniques:
       - dt_opt 를 반드시 제공해야 함
     training_use: 스펙트럼에 맞춰 최적화한 명시 RK 로 스텝당 허용 dt 를 키워 RHS 호출 수 절감
   - id: entropy-guided-blending
-    new: true
+    new: false
     name: 엔트로피 잔차가 양일 때만 안정화 볼륨적분으로 국소 전환
     category: kernel-structure
     bottlenecks: [wallclock-eval-cost]

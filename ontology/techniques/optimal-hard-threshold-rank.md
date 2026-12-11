@@ -2,7 +2,7 @@
 
 - 분류: `convergence-control`
 - 병목: `algorithmic-complexity`
-- 사용 저장소: 2개 · 씨앗 목록에 없는 새 기법
+- 사용 저장소: 2개
 
 다른 이름: Gavish–Donoho 최적 하드 문턱·에너지 비율로 POD 랭크 자동 선택 / SVHT(Gavish–Donoho)로 SVD 랭크 자동 결정
 

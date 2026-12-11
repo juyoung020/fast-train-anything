@@ -8,7 +8,7 @@ summary: R1 모델 카드+논문 PDF. 코드 없음. SFT 없이 대규모 RL(GRP
 speed_claims: []
 techniques:
   - id: reasoning-trace-distillation
-    new: true
+    new: false
     name: 큰 RL 모델이 만든 추론 데이터로 소형 모델을 SFT — 소형 모델에 RL 을 직접 하는 것보다 낫다
     category: model-reduction
     bottlenecks: [sample-efficiency, wallclock-eval-cost]

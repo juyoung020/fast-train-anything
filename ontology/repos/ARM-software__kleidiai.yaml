@@ -8,7 +8,7 @@ summary: Arm 공식 AI 마이크로커널 모음(gitlab.arm.com 원본의 읽기
 speed_claims: []
 techniques:
   - id: int4-nibble-shift-unpack
-    new: true
+    new: false
     name: 부호 있는 int4 쌍을 'shl #4'(하위 니블→상위) 와 'and 0xf0'(상위 니블 유지) 두 명령으로 풀어 16배 스케일된 int8 로 바로 sdot, 1/16 은 나중 float 스케일에 흡수
     category: quantization
     bottlenecks: [instruction-throughput, memory-bandwidth]
@@ -27,7 +27,7 @@ techniques:
       - "int32 누산기가 16배 커지므로 k 가 매우 크면 오버플로 여유 확인(추정)"
     training_use: CPU 에서 4비트 양자화 정책·LLM 추론 시 부호 확장 명령 없이 니블을 바로 dot product 에 투입
   - id: int8-dot-instructions
-    new: true
+    new: false
     name: 4비트 가중치 × int8 활성 곱을 sdot(4원소 dot→int32)·smmla(I8MM 2×8×2) 로, 커널 이름에 mr×nr×kr×sr 과 ISA 표기
     category: quantization
     bottlenecks: [compute-bound, instruction-throughput]
@@ -45,7 +45,7 @@ techniques:
     pitfalls: [kr·sr 은 패킹 형식과 맞춰야 하며 변형마다 다름 — get_kr/get_sr 조회 API 사용]
     training_use: 디코드(m=1) 는 1×N gemv 형 변형, 프리필은 4×/16× 변형으로 나눠 사용
   - id: quantize-during-pack
-    new: true
+    new: false
     name: LHS(활성) 를 행마다 동적 int8 양자화하면서 동시에 커널용 블록 배치로 패킹(kai_lhs_quant_pack_qai8dxp_f32), 행 스케일·오프셋을 패킹 버퍼에 같이 저장
     category: quantization
     bottlenecks: [memory-roundtrip, preprocessing-cost]
@@ -57,7 +57,7 @@ techniques:
     pitfalls: []
     training_use: 양자화·재배치를 한 번의 메모리 통과로 묶어 전처리 비용 절반
   - id: offline-weight-repack
-    new: true
+    new: false
     name: RHS(가중치) 를 nr×kr 블록 + 열 합(sum)·스케일·바이어스를 붙인 형식으로 한 번 패킹(rhs 패킹 커널), 커널은 zero-point 보정을 열 합으로 처리
     category: memory-layout
     bottlenecks: [memory-bandwidth]
@@ -71,7 +71,7 @@ techniques:
     pitfalls: []
     training_use: 정책 가중치 동기화 때 한 번 패킹
   - id: matrix-extension-outer-product
-    new: true
+    new: false
     name: SME2 변형 — 1VL×4VL 출력 타일을 ZA 배열에 mopa(외적 누적), 스트리밍 모드
     category: tensor-cores
     bottlenecks: [compute-bound]
@@ -83,7 +83,7 @@ techniques:
     pitfalls: ["README: SME 커널은 이미 ZA 를 쓰는 호출 사슬 안에서는 쓸 수 없음(컴파일러 SME ABI 지원 필요)"]
     training_use: SME2 지원 Arm 코어(애플 M4 등) 의 프리필 GEMM
   - id: stateless-tile-ukernel-api
-    new: true
+    new: false
     name: 상태 없는 마이크로커널이 출력의 일부 타일(m_idx, n_idx) 만 처리 — 스레드 분배·스케줄은 호출 런타임에 맡김
     category: cpu-parallel
     bottlenecks: [thread-oversubscription, developer-time]

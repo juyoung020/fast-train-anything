@@ -1,10 +1,25 @@
 # 목적함수 타입을 Any 필드 뒤로 숨겨 솔버·AD 캐시 컴파일을 목적함수마다 다시 하지 않음 (`type-erasure-despecialize`)
 
 - 분류: `jit-compilation`
-- 병목: `recompilation`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 병목: `developer-time`, `recompilation`
+- 사용 저장소: 2개
+
+다른 이름: FunctionWrappers 기반 자동 비특수화(AutoSpecializeCallable)로 사용자 함수·파라미터 타입 변경 시 JIT 재컴파일 제거 / 목적함수 타입을 Any 필드 뒤로 숨겨 솔버·AD 캐시 컴파일을 목적함수마다 다시 하지 않음
 
 ## 사례
+
+### [SciML/NonlinearSolve.jl](../../analyses/SciML__NonlinearSolve.jl.md)
+
+- 근거: [lib/NonlinearSolveBase/src/autospecialize.jl · AutoSpecializeCallable](https://github.com/SciML/NonlinearSolve.jl/blob/af09fe98e09c526e259b0dbae7bc321163f65b2d/lib/NonlinearSolveBase/src/autospecialize.jl), [lib/NonlinearSolveBase/src/autospecialize.jl · ParameterDespecializationWrapper](https://github.com/SciML/NonlinearSolve.jl/blob/af09fe98e09c526e259b0dbae7bc321163f65b2d/lib/NonlinearSolveBase/src/autospecialize.jl)
+- 학습에 쓰는 법: 다양한 잔차 함수·파라미터 조합을 동적으로 생성하는 모델링·최적화 파이프라인에서 첫 실행 컴파일 지연을 크게 줄인다.
+- 함정: Enzyme AD와 AD 기반 희소성 탐지는 FunctionWrappers의 llvmcall 경계를 통과하지 못하므로 호출 전 get_raw_f로 래퍼를 반드시 해제해야 함
+- 함정: 극소형 핫루프에서는 간접 호출 오버헤드가 생길 수 있어 FullSpecialize 선택이 유리함
+
+```
+if is_fw_wrapped(f.f) && (_uses_enzyme_ad(autodiff) || _uses_ad_sparsity_detector(autodiff))
+    f = @set f.f = get_raw_f(f.f)
+end
+```
 
 ### [SciML/Optimization.jl](../../analyses/SciML__Optimization.jl.md)
 

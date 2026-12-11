@@ -19,7 +19,7 @@ speed_claims:
       - "코드 주석에 적힌 값, 측정 로그 없음. 오래된 벤치 파일"
 techniques:
   - id: static-small-matrices
-    new: true
+    new: false
     name: 소형 상태·야코비안을 StaticArrays(SVector/SMatrix)로 스택 할당
     category: memory-layout
     bottlenecks: [memory-capacity, python-overhead]
@@ -40,7 +40,7 @@ techniques:
       - "차원이 커지면(대략 수십 이상) 컴파일 시간·코드 크기 폭증"
     training_use: 저차원 기체·관절 상태를 고정 크기 값 타입으로 두고 스텝마다 힙 할당을 없앤다(GPU 커널의 레지스터 상주와 같은 발상).
   - id: qr-reorthonormalized-lyapunov
-    new: true
+    new: false
     name: 접선 공간을 매 스텝 QR 로 재직교화하고 R 대각 로그 누적(리아푸노프 스펙트럼)
     category: problem-structure
     bottlenecks: [numerical-drift]

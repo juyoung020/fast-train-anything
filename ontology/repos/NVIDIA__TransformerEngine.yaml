@@ -30,7 +30,7 @@ techniques:
       - "amax 가 너무 작아 scale 이 inf 가 되면 FP32 최대값으로 고정"
     training_use: FP8 학습 기본형. 스텝 내 동기화 없이 이전 스텝 통계로 스케일을 정해 GPU 를 멈추지 않는다
   - id: batched-amax-reduction
-    new: true
+    new: false
     name: 모든 FP8 텐서의 amax 를 전역 버퍼에 모아 torch.cat 후 all-reduce(MAX) 1회 + 융합 amax·scale 갱신 커널 1회
     category: thread-sync-reduction
     bottlenecks: [communication, launch-overhead, host-sync]
@@ -48,8 +48,8 @@ techniques:
       - "reduce_amax=True 면 한 autocast 안에서 같은 모듈을 두 번 호출하면 안 됨"
       - "amax_compute_algo 를 사용자 함수로 주면 융합 경로 대신 느린 비융합 경로(NVTE_UNFUSED_FP8_UPDATE)"
     training_use: 층마다 작은 all-reduce·작은 커널을 내는 통계 동기화(정규화 통계·amax·보상 정규화)는 한 버퍼로 묶어 1회로
-  - id: mxfp8-microscaling
-    new: true
+  - id: mxfp8-block-scaled-training
+    new: false
     name: MXFP8 — 연속 32원소마다 E8M0(2의 거듭제곱) 스케일, 행·열 방향 양자화본을 모두 고정밀 입력에서 직접 만들어 이중 양자화 오차 방지
     category: low-precision-training
     bottlenecks: [numerical-drift, tensor-core-underuse]
@@ -68,7 +68,7 @@ techniques:
       - "스케일 텐서는 GEMM 이 요구하는 스위즐 배치(swizzle.cuh)로 재배열 필요"
     training_use: Blackwell 급에서 텐서별 스케일보다 이상치에 강한 블록 스케일 FP8 학습
   - id: nvfp4-two-level-block-scaling
-    new: true
+    new: false
     name: NVFP4 — 16원소 블록 E4M3 스케일 + 텐서 FP32 전역 스케일 2단, 가중치는 16x16 2D 블록 스케일(전치해도 같은 스케일)
     category: low-precision-training
     bottlenecks: [numerical-drift, memory-bandwidth]
@@ -85,8 +85,8 @@ techniques:
     pitfalls:
       - "4over6(블록마다 4·6 매핑 후보 중 오차 작은 쪽)는 RL·후학습용, RHT 와 함께 쓰는 사전학습 경로는 미구현"
     training_use: FP4 학습·RL 후학습에서 가중치 2D 블록 스케일로 순·역전파 가중치 일관성 유지
-  - id: stochastic-rounding-gradients
-    new: true
+  - id: stochastic-rounding
+    new: false
     name: 기울기 FP4 양자화에 Philox 난수 비트로 확률적 반올림 — 반올림 편향 제거
     category: low-precision-training
     bottlenecks: [numerical-drift]
@@ -118,7 +118,7 @@ techniques:
     pitfalls: []
     training_use: 저정밀 학습에서도 회전은 양자화 커널에 융합하면 거의 공짜
   - id: fused-quantize-transpose-kernel
-    new: true
+    new: false
     name: 고정밀 입력을 한 번만 읽어 amax·행방향·열방향(전치) 양자화본과 스케일을 커널 하나에서 — TMA 대량 복사 + mbarrier 다중 버퍼
     category: kernel-fusion
     bottlenecks: [memory-roundtrip, memory-bandwidth, preprocessing-cost]
@@ -136,7 +136,7 @@ techniques:
       - "TMA 공유메모리 정렬(TMA_SHMEM_ALIGNMENT)을 맞추지 않으면 실패"
     training_use: 저정밀 학습의 양자화 전처리를 별도 커널 여러 개 대신 1회 읽기로 끝내 GEMM 사이 GPU 유휴·메모리 왕복 제거
   - id: fp8-weight-cast-cache-microbatch
-    new: true
+    new: false
     name: 기울기 누적 마이크로배치 중 첫 마이크로배치에서만 가중치를 FP8 로 양자화하고 나머지는 캐시 재사용(is_first_microbatch)
     category: preprocessing-reduction
     bottlenecks: [preprocessing-cost, memory-bandwidth]

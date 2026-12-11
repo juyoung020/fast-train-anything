@@ -8,7 +8,7 @@ summary: Stable-Baselines3 학습 프레임워크. 튜닝된 하이퍼파라미�
 speed_claims: []
 techniques:
   - id: optuna-pruned-hpo
-    new: true
+    new: false
     name: Optuna TPE(multivariate) + Median/SuccessiveHalving 가지치기, 학습 중 주기 평가로 나쁜 시도 조기 중단
     category: hyperparameter-optimization
     bottlenecks: [wallclock-eval-cost, sample-efficiency]
@@ -30,7 +30,7 @@ techniques:
       - "보고 값이 최근 평균 보상(최고값 아님, 코드 주석에 고민 흔적)"
     training_use: RL 하이퍼파라미터 탐색에서 학습 곡선 중간 평가로 하위 시도를 끊어 같은 예산에 더 많은 설정을 본다.
   - id: log-reparam-search-space
-    new: true
+    new: false
     name: γ·GAE λ 는 1-γ 를 로그 균등으로, n_steps·batch_size 는 2의 거듭제곱 지수로 탐색
     category: hyperparameter-optimization
     bottlenecks: [sample-efficiency]
@@ -45,7 +45,7 @@ techniques:
     pitfalls: []
     training_use: 1 근처에서 민감한 할인율·λ 는 1-x 로그 척도로, 배치 크기는 지수로 탐색해 TPE 효율을 높인다.
   - id: async-parallel-trial-workers
-    new: true
+    new: false
     name: n_jobs 병렬 시도 + JournalFileBackend 저장소로 여러 프로세스가 한 스터디 공유, max_total_trials 상한
     category: cpu-parallel
     bottlenecks: [wallclock-eval-cost]
@@ -58,7 +58,7 @@ techniques:
       - "워커 여러 개면 (max_total_trials + 워커 수)까지 시도가 될 수 있다는 주석"
     training_use: 여러 터미널·노드에서 같은 저널 파일로 HPO 를 분산 실행(DB 서버 불필요).
   - id: vecenv-choice-dummy-default
-    new: true
+    new: false
     name: SubprocVecEnv 는 대부분 이득 없고 메모리만 먹는다며 DummyVecEnv 기본, 선택 가능
     category: env-vectorization
     bottlenecks: [memory-capacity, communication]
@@ -73,7 +73,7 @@ techniques:
       - "환경 스텝이 무거운(물리·렌더) 경우만 Subproc 이 이득 — 측정 후 선택"
     training_use: 가벼운 환경은 단일 프로세스 벡터화(IPC 비용 없음), 무거운 환경만 프로세스 병렬.
   - id: parallel-collect-train-threads
-    new: true
+    new: false
     name: 오프폴리시(SAC/TQC)에서 경험 수집과 기울기 갱신을 두 스레드로 동시 진행
     category: async-pipelining
     bottlenecks: [wallclock-eval-cost, gpu-idle]
@@ -91,7 +91,7 @@ techniques:
       - "sleep_time 으로 수집 fps 를 제한해 학습과 비율 조절"
     training_use: 실로봇·느린 시뮬 오프폴리시 학습에서 수집과 갱신을 겹쳐 벽시계 시간을 줄인다.
   - id: torch-num-threads-control
-    new: true
+    new: false
     name: --num-threads 로 PyTorch CPU 스레드 수 지정
     category: thread-sync-reduction
     bottlenecks: [thread-oversubscription, load-imbalance]
@@ -104,7 +104,7 @@ techniques:
       - "여러 실험을 동시에 돌릴 때 기본 스레드 수로 두면 코어 과다 구독"
     training_use: 작은 MLP 정책을 CPU 로 여러 개 병렬 학습할 때 프로세스당 스레드를 1~2 로 제한.
   - id: vecnormalize-stats-persist
-    new: true
+    new: false
     name: VecNormalize 관측·보상 정규화 통계를 저장·재로드(평가·재개 일관성)
     category: training-loop
     bottlenecks: [correctness-risk]

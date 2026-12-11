@@ -28,7 +28,7 @@ speed_claims:
     caveats: []
 techniques:
   - id: gpu-resident-dataset-augmentation
-    new: true
+    new: false
     name: 데이터셋 전체를 GPU 에 uint8 로 올리고 뒤집기·이동·컷아웃을 배치 텐서 마스크 연산으로(DataLoader·CPU 워커 없음)
     category: preprocessing-reduction
     bottlenecks: [preprocessing-cost, dataloader-stall, pcie-transfer, gpu-idle]
@@ -51,7 +51,7 @@ techniques:
       - "데이터셋이 VRAM 에 들어갈 때만"
     training_use: 작은 관측·이미지 데이터셋(오프라인 RL 버퍼, 시뮬 렌더 결과)은 GPU 에 상주시키고 증강을 GPU 배치 연산으로 — CPU 전처리 스레드와 PCIe 대기를 없앤다.
   - id: precompute-once-augment-cache
-    new: true
+    new: false
     name: 정규화·뒤집기·반사 패딩을 첫 에폭에 한 번만 계산해 캐시, 이후 에폭은 잘라내기만
     category: preprocessing-reduction
     bottlenecks: [preprocessing-cost, memory-bandwidth]
@@ -68,7 +68,7 @@ techniques:
       - "캐시 메모리 = 데이터셋 × (정규화+패딩) — 큰 데이터셋엔 부적합"
     training_use: 결정적 전처리는 에폭마다 반복하지 말고 한 번만, 확률적 부분만 매 스텝.
   - id: alternating-flip-augmentation
-    new: true
+    new: false
     name: 무작위 뒤집기 대신 첫 에폭 무작위 후 홀수 에폭마다 전체 반전(교대 뒤집기)
     category: preprocessing-reduction
     bottlenecks: [sample-efficiency, preprocessing-cost]
@@ -81,7 +81,7 @@ techniques:
     pitfalls: []
     training_use: 연속 두 에폭이 정확히 반대 방향을 보게 해 증강 다양성을 높이면서 난수·마스크 비용을 없앤다.
   - id: patch-whitening-init
-    new: true
+    new: false
     name: 첫 conv 를 훈련 이미지 패치 공분산의 고유분해로 초기화(±고유벡터/√λ)하고 가중치 고정
     category: problem-structure
     bottlenecks: [sample-efficiency]
@@ -98,7 +98,7 @@ techniques:
       - "바이어스만 처음 3 에폭 학습 후 고정 — requires_grad 토글 대신 detach 인자로(재컴파일 회피)"
     training_use: 입력 통계를 데이터에서 바로 계산해 첫 층 학습을 생략 — 관측 정규화/화이트닝을 학습 대신 분석으로.
   - id: newton-schulz-orthogonalized-update
-    new: true
+    new: false
     name: conv 필터에 Muon(NS 3회) + 가중치 노름 재정규화, 나머지는 fused SGD
     category: optimizer-design
     bottlenecks: [sample-efficiency]
@@ -159,7 +159,7 @@ techniques:
     pitfalls: []
     training_use: 학습 도중 일부 파라미터를 얼릴 때 그래프 재컴파일을 피한다.
   - id: proxy-model-hard-example-selection
-    new: true
+    new: false
     name: 작은 대리모델로 배치 손실 상위 절반만 골라 큰 모델 학습(대리모델은 4스텝에 1번만 역전파)
     category: preprocessing-reduction
     bottlenecks: [compute-bound, sample-efficiency]
@@ -192,7 +192,7 @@ techniques:
     pitfalls: []
     training_use: 학습 시간과 평가·로그 시간을 분리 보고.
   - id: n-trial-mean-accuracy-benchmark
-    new: true
+    new: false
     name: 목표 정확도는 n=200 실행 평균으로 주장, 코드 전체를 로그와 함께 저장
     category: measurement
     bottlenecks: [measurement-error]

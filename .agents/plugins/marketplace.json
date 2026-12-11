@@ -1,0 +1,4 @@
+{
+  "name": "training-fast-anything",
+  "plugins": [ { "name": "training-fast-anything", "version": "0.2.0", "source": "./", "policy": { "installation": "AVAILABLE" } } ]
+}

@@ -18,7 +18,7 @@ speed_claims:
     caveats: []
 techniques:
   - id: lowrank-key-offload-value-sparse-kv
-    new: true
+    new: false
     name: 키 캐시 저랭크 압축 + 값 캐시 CPU offload + 스텝별 희소 KV 선택·즉석 복원
     category: kv-cache
     bottlenecks: [kv-cache-memory, memory-capacity]

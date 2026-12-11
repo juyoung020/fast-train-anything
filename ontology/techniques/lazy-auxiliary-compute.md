@@ -2,9 +2,9 @@
 
 - 분류: `kernel-structure`
 - 병목: `algorithmic-complexity`, `launch-overhead`, `memory-roundtrip`, `python-overhead`, `wallclock-eval-cost`
-- 사용 저장소: 8개
+- 사용 저장소: 12개
 
-다른 이름: 2차 항 식별은 필요할 때만(기본은 비선형으로 취급), 선형 합은 quicksum(linear=True) 로 압축 표현 / 고장 주입 단계는 첫 고장 때만 해당 세그먼트 재캡처 / 비전 캡처를 별도 주기(IMG_CAPTURE_FREQ)로만, 지면효과·항력·다운워시는 선택 모드 / 선별 단계에서는 기울기 계산 생략(with_grad=False) / 전처리 대각 벡터를 2차 분기 안에서만 할당(1차 경로는 비용 0) / 충돌 정보가 있을 때만 충돌 응답 계산 / 카메라 렌더·RTF 표시는 해당 주기·렌더 모드일 때만 / 필요 없으면 이상점(ideal point) 계산을 끈다
+다른 이름: 2차 항 식별은 필요할 때만(기본은 비선형으로 취급), 선형 합은 quicksum(linear=True) 로 압축 표현 / MJX 충돌·렌더 동기화는 필요한 메서드에서만(requires_mujoco_sync) / nargout 검사로 에너지·각운동량·중력벡터 등 보조 출력 계산을 요청 시에만 수행 / 고장 주입 단계는 첫 고장 때만 해당 세그먼트 재캡처 / 비전 캡처를 별도 주기(IMG_CAPTURE_FREQ)로만, 지면효과·항력·다운워시는 선택 모드 / 선별 단계에서는 기울기 계산 생략(with_grad=False) / 전처리 대각 벡터를 2차 분기 안에서만 할당(1차 경로는 비용 0) / 충돌 정보가 있을 때만 충돌 응답 계산 / 충돌이 있을 때만 충돌 응답 계산, 정지 상태(접지 고정) 판정 / 카메라 렌더·RTF 표시는 해당 주기·렌더 모드일 때만 / 캐시 엔트리를 Eval 시점에 필요할 때만 계산 / 필요 없으면 이상점(ideal point) 계산을 끈다
 
 ## 사례
 
@@ -26,6 +26,11 @@
 - 근거: [doc/OnlineDocs/explanation/philosophy/expressions/performance.rst · quicksum / lazy identification of quadratic terms](https://github.com/Pyomo/pyomo/blob/f5a9400141d36269810ce104f17e89fb9c95a912/doc/OnlineDocs/explanation/philosophy/expressions/performance.rst)
 - 학습에 쓰는 법: 구조 분석을 필요할 때로 미루고, 구조를 아는 경우 호출자가 힌트를 줌
 - 함정: quicksum 이 내장 sum 보다 느릴 수 있으나 이후 표준형 생성이 빨라짐(문서)
+
+### [RobotLocomotion/drake](../../analyses/RobotLocomotion__drake.md)
+
+- 근거: [systems/framework/cache.h · CacheEntryValue ("up to date" 이면 재사용)](https://github.com/RobotLocomotion/drake/blob/b7e435642eec13fdfa17b15b1c892ede74df4c6b/systems/framework/cache.h)
+- 학습에 쓰는 법: 안 쓰는 출력 포트는 계산되지 않는다.
 
 ### [breuerpeter/nexus](../../analyses/breuerpeter__nexus.md)
 
@@ -58,11 +63,34 @@ objective function. Thus, if you do not need the ideal point information, you
 can improve the performance of MOA by setting the `MOA.ComputeIdealPoint()`
 ```
 
+### [learnsyslab/crazyflow](../../analyses/learnsyslab__crazyflow.md)
+
+- 근거: [crazyflow/sim/sim.py · requires_mujoco_sync (mjx_synced 플래그)](https://github.com/learnsyslab/crazyflow/blob/e9d5f32243830e0c4d779fca11ee0e3051765486/crazyflow/sim/sim.py)
+- 학습에 쓰는 법: 비싼 부가 상태(충돌·렌더)는 더티 플래그로 필요 시에만 계산.
+- 함정: MJX 충돌은 감지 전용, 동역학에 반영 안 됨(시드 노트)
+
 ### [learnsyslab/gym-pybullet-drones](../../analyses/learnsyslab__gym-pybullet-drones.md)
 
 - 근거: [gym_pybullet_drones/envs/BaseAviary.py · BaseAviary.__init__ (VISION_ATTR, IMG_CAPTURE_FREQ) / Physics enum](https://github.com/learnsyslab/gym-pybullet-drones/blob/ec356345fbd9fa43b5495b457dd0f5dd13bcdccb/gym_pybullet_drones/envs/BaseAviary.py)
 - 학습에 쓰는 법: 비싼 렌더링·부가 물리는 필요한 주기·모드에서만 켠다.
 - 함정: IMG_CAPTURE_FREQ 가 PYB_STEPS_PER_CTRL 배수가 아니면 오류
+
+### [microsoft/AirSim](../../analyses/microsoft__AirSim.md)
+
+- 근거: [AirLib/include/physics/FastPhysicsEngine.hpp · updatePhysics / getNextKinematicsOnCollision (enable_ground_lock_)](https://github.com/microsoft/AirSim/blob/1ca93f6f77e4e8a39b2b241c1fe2764da4d7dd41/AirLib/include/physics/FastPhysicsEngine.hpp)
+- 학습에 쓰는 법: 대부분 스텝에 필요 없는 부가 계산은 조건부로.
+
+### [shahilrozmi/c172s-flight-dynamics-autopilot-lab](../../analyses/shahilrozmi__c172s-flight-dynamics-autopilot-lab.md)
+
+- 근거: [c172sRigidBody6DofEom.m · c172sRigidBody6DofEom](https://github.com/shahilrozmi/c172s-flight-dynamics-autopilot-lab/blob/e4a6152847aec23a392f9c68ade67b36b33a40ce/c172sRigidBody6DofEom.m)
+- 학습에 쓰는 법: 적분기 내부 스테이지(k2~k4)와 롤아웃 핫패스에서는 미분값만 요청해 보조 물리량 계산을 건너뛴다.
+
+```
+if nargout > 1
+    aux.bodyToNED = bodyToNED;
+    aux.translationalKineticEnergy_J = 0.5*model.mass_kg*(velocityBody_mps.'*velocityBody_mps);
+end
+```
 
 ### [the-dual-space/pysurrogate](../../analyses/the-dual-space__pysurrogate.md)
 

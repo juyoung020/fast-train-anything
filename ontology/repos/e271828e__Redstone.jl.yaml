@@ -42,7 +42,7 @@ speed_claims:
       - 단일 배열 512 원소 초과 시 컴파일 시간이 급증해 n=2000은 미실행
 techniques:
   - id: per-eltype-cell-store
-    new: true
+    new: false
     name: 이종 신호 포트를 리프 원소 타입별 연속 배열(CellStore)로 평탄화하고 오프셋을 필드에 저장
     category: memory-layout
     bottlenecks: [memory-bandwidth, recompilation, python-overhead]
@@ -65,7 +65,7 @@ techniques:
       - 단일 배열 크기가 512 원소를 넘으면 리프 전개 코드 생성으로 컴파일 비용이 급증함
     training_use: 이종 상태·관측 신호를 힙 박싱 없이 타입별 연속 버퍼로 묶고, 오프셋을 타입 파라미터가 아닌 필드에 두어 같은 타입의 여러 개체가 단일 컴파일 코드를 공유하게 한다.
   - id: chunked-unrolled-tuple-walk
-    new: true
+    new: false
     name: 스케줄 엔트리를 참조 보유 청크 튜플 + @noinline 장벽 + @generated 전개로 순회
     category: jit-compilation
     bottlenecks: [recompilation, launch-overhead, memory-bandwidth]
@@ -88,7 +88,7 @@ techniques:
       - Chunk를 불변 구조체로 두면 @noinline 호출마다 인라인 복사되므로 mutable struct로 포인터 1개만 전달해야 함
     training_use: 다수 이종 모듈(센서·제어기·플랜트)을 연결한 시뮬레이터에서 동적 디스패치와 거대 단일 함수 컴파일 폭발을 동시에 피한다.
   - id: two-arity-zoh-walk
-    new: true
+    new: false
     name: 연속 내부 스테이지(0-인자)와 이산 경계(tick 인자)용 컴파일 워크를 이원화해 핫패스 분기 제거
     category: divergence
     bottlenecks: [branch-divergence, instruction-throughput]
@@ -110,7 +110,7 @@ techniques:
       - 초기화용 특수 경로에 센티널 정수를 넣으면 핫패스에 분기가 생기므로 별도 마커 타입(Establish)으로 디스패치를 분리해야 함
     training_use: 다중주기 물리-제어 시뮬레이션에서 RK 내부 서브스텝이 저주파 이산 제어기 게이트 검사 자체를 건너뛰게 만든다.
   - id: escape-analysis-noinline-barrier
-    new: true
+    new: false
     name: 필드 저장 전용 소비자에 @noinline 입력 수집 장벽을 두어 컴파일러 탈출 분석 O(N^3) 폭발 차단
     category: jit-compilation
     bottlenecks: [recompilation, developer-time]
@@ -126,7 +126,7 @@ techniques:
       - 인라인 해제로 약 3 ns 호출 비용이 생기므로 진짜 컴파일 폭발이 일어나는 스토어 갱신·핸들러 경로에만 선택 적용
     training_use: JIT/컴파일러 기반 시뮬레이터에서 넓은 상태 구조체 생성 시 컴파일 시간이 비선형으로 튈 때 함수 경계로 분석 범위를 끊어낸다.
   - id: enum-execution-cursor
-    new: true
+    new: false
     name: 실행 커서 필드를 참조형 Symbol 대신 값형 Enum/Int로 두어 원자 저장 장벽을 없애고 LLVM 저장 병합 유도
     category: memory-layout
     bottlenecks: [instruction-throughput, latency-bound]
@@ -147,7 +147,7 @@ techniques:
       - Symbol 같은 GC 참조 필드는 ARM 등에서 ordered atomic store를 유발해 인접 저장 병합 및 불필요 저장 제거를 막음
     training_use: 예외 프레임 없이 시뮬레이션 핫루프의 오류 위치 추적이나 디버깅 상태 기록이 필요할 때 GC 비참조 정수/열거형 워드만 덮어쓴다.
   - id: compile-time-conformance-check
-    new: true
+    new: false
     name: 포트·상태 스키마 및 타입 적합성 검사를 @generated 코드 생성 시점에 결정해 정상 경로 비용 0화
     category: verification
     bottlenecks: [correctness-risk, instruction-throughput]
@@ -167,8 +167,8 @@ techniques:
     pitfalls:
       - 타입이 불안정한 사용자 코드는 런타임 디스패치로 떨어져 검사가 매 호출 반복될 수 있음
     training_use: 학습 환경의 상태·관측 스키마 계약을 런타임 분기 없이 컴파일 시점에 검증하고, 정상 경로에는 순수 메모리 저장 코드만 남긴다.
-  - id: precompile-workload-warmup
-    new: true
+  - id: precompile-workload
+    new: false
     name: 대표 폐루프 시뮬레이션·트림·선형화 워크로드를 PrecompileTools로 패키지 이미지에 사전 컴파일
     category: jit-compilation
     bottlenecks: [recompilation, developer-time]
@@ -188,7 +188,7 @@ techniques:
       - 사용자 정의 컴포넌트 타입과 Dual 활성화 경로는 워크로드에 없으므로 첫 사용 시 여전히 컴파일 비용 발생
     training_use: JIT 기반 시뮬레이터의 반복 실험·워커 기동 지연(TTFX)을 줄이기 위해 핵심 적분기·트림·선형화 경로를 패키지 빌드 시점에 캐싱한다.
   - id: type-generic-ad-friendly-rhs
-    new: true
+    new: false
     name: 적분기 스크래치와 모델 실행기를 스칼라 타입 T로 제네릭화해 ForwardDiff.Dual로 정확 야코비안·선형화 계산
     category: differentiation
     bottlenecks: [numerical-drift, wallclock-eval-cost]
@@ -205,8 +205,8 @@ techniques:
     pitfalls:
       - 셀 키 생성 시 모듈 컨텍스트 없는 완전 수식 타입 문자열을 써야 외부 태깅된 Dual 타입이 생성 함수에서 불일치하지 않음
     training_use: 이산 상태를 동결한 채 연속 상태·입력만 Dual로 시딩해 트림, LQR 선형화, 미분 가능 제어 학습에 정확한 기울기를 공급한다.
-  - id: zero-alloc-regression-test
-    new: true
+  - id: allocation-budget-test
+    new: false
     name: 핫루프 스텝·청크 워크·이벤트 워크의 힙 할당량 0 바이트를 테스트 스위트에서 직접 단언
     category: verification
     bottlenecks: [memory-bandwidth, correctness-risk]

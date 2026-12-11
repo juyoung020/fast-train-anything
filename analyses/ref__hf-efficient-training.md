@@ -11,4 +11,4 @@
 - torch.compile 백엔드 표, SDPA → fp16/bf16에서 FlashAttention-2, Liger 커널(융합 손실·RMSNorm).
 
 ## 연결된 기법
-- bf16-autocast-no-scaler, selective-activation-checkpoint 관련 → stanford-cs336__assignment2-systems.yaml
+- bf16-autocast-no-scaler, selective-activation-recompute 관련 → stanford-cs336__assignment2-systems.yaml

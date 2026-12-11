@@ -28,7 +28,7 @@ speed_claims:
     caveats: [정성적 주장]
 techniques:
   - id: adaptive-mesh-refinement
-    new: true
+    new: false
     name: 필요한 곳만 정밀화하는 적응 격자
     category: algo-selection
     bottlenecks: [algorithmic-complexity, memory-capacity]
@@ -40,7 +40,7 @@ techniques:
       - 2:1 균형(t8_forest_balance)과 재분할 비용이 매 적응마다 듦 — 적응 주기를 너무 짧게 잡으면 손해(추정)
     training_use: 지형·장애물 거리장·유동 대리장 등 공간 필드를 학습 환경에 넣을 때 관심 영역만 세밀하게
   - id: space-filling-curve-ordering
-    new: true
+    new: false
     name: 공간채움곡선 선형 id 로 요소 정렬·저장·분할
     category: memory-layout
     bottlenecks: [communication, uncoalesced-access, load-imbalance]
@@ -61,7 +61,7 @@ techniques:
       - SFC 를 교체 가능하게 만든 대가로 가상 디스패치·일반 구현은 비트 연산 전용 구현보다 느림(추정)
     training_use: 대량 개체(입자·에이전트)를 Morton 순으로 정렬해 이웃 탐색·캐시 지역성·GPU 분할을 개선
   - id: weighted-prefix-partition
-    new: true
+    new: false
     name: 요소 가중치 누적합(Exscan)으로 균등 부하 분할
     category: multi-device
     bottlenecks: [load-imbalance]
@@ -78,7 +78,7 @@ techniques:
       - 빈 분할이 생길 수 있어 if 가 아닌 while 로 처리
     training_use: 비용이 다른 환경(에피소드 길이·충돌 수)을 여러 GPU/프로세스에 나눌 때 비용 가중 누적합으로 경계 결정
   - id: shared-memory-offset-array
-    new: true
+    new: false
     name: 노드 내 공유메모리 오프셋 배열
     category: multi-device
     bottlenecks: [memory-capacity, communication]
@@ -100,7 +100,7 @@ techniques:
     pitfalls: []
     training_use: 개체 종류별 분기를 템플릿 특수화로 없애 내부 루프를 상수화
   - id: object-memory-pool
-    new: true
+    new: false
     name: 고정 크기 요소 메모리 풀
     category: memory-layout
     bottlenecks: [memory-bandwidth]

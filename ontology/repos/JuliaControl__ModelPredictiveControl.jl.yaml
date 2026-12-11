@@ -8,7 +8,7 @@ summary: Julia MPC·MHE 패키지(선형·비선형·DAE, JuMP+Ipopt/OSQP/DAQP).
 speed_claims: []
 techniques:
   - id: shifted-warm-start-mpc
-    new: true
+    new: false
     name: 이전 해를 한 칸 밀어 다음 MPC 풀이 초기값으로
     category: warm-start-continuation
     bottlenecks: [iteration-count]
@@ -26,7 +26,7 @@ techniques:
       - "실패 시 reset_optimizer 로 웜스타트 해제(주석: set_start_value.(nothing) 은 버그성)"
     training_use: RL 정책의 MPC 교사·안전 필터를 매 스텝 돌릴 때 시프트 웜스타트로 반복 수를 줄인다.
   - id: objective-memo-cache
-    new: true
+    new: false
     name: 결정변수가 바뀔 때만 목적·제약의 값+기울기(+헤시안)를 한 번에 계산
     category: differentiation
     bottlenecks: [wallclock-eval-cost]
@@ -46,8 +46,8 @@ techniques:
       - "isdifferent 는 !== 비교 - 같은 값이면 재계산 안 함. setmodel! 등 외부 변경 후 force 플래그로 강제 갱신"
       - "JuMP 가 값과 기울기를 별 콜백으로 부르므로 이 메모가 없으면 예측 롤아웃이 2~3번 반복된다(추정)"
     training_use: 롤아웃이 비싼 궤적 최적화에서 값·기울기·제약을 한 번의 롤아웃으로 함께 구한다.
-  - id: sparse-ad-coloring
-    new: true
+  - id: jacobian-coloring
+    new: false
     name: 희소성 자동 검출 + 그리디 색칠 순방향 AD 로 야코비안/헤시안
     category: differentiation
     bottlenecks: [algorithmic-complexity]
@@ -60,8 +60,8 @@ techniques:
     pitfalls:
       - "SingleShooting 은 밀집이라 기본 AutoForwardDiff, 다중 슈팅·콜로케이션에서 희소 백엔드가 이득"
     training_use: 다중 슈팅 궤적 최적화의 블록 희소 야코비안을 색 수만큼의 JVP 로 구한다.
-  - id: ad-prepare-cache
-    new: true
+  - id: ad-preparation-reuse
+    new: false
     name: DifferentiationInterface prepare_* 로 AD 준비물·작업 버퍼 1회 생성 후 재사용
     category: memory-layout
     bottlenecks: [memory-capacity, python-overhead]
@@ -92,7 +92,7 @@ techniques:
       - "f!·h! 가 할당하지 않아야 전체가 할당 0(docstring)"
     training_use: 예측 모델 적분을 미리 잡은 k̄ 버퍼의 view 로 해 매 호출 할당을 없앤다.
   - id: precompile-workload
-    new: true
+    new: false
     name: PrecompileTools 작업부하로 첫 호출 지연 단축
     category: jit-compilation
     bottlenecks: [recompilation]
@@ -104,7 +104,7 @@ techniques:
     pitfalls: []
     training_use: Julia 기반 학습 도구는 대표 호출을 사전 컴파일해 첫 스텝 JIT 대기를 없앤다.
   - id: limit-solve-time
-    new: true
+    new: false
     name: 솔버 최대 시간을 샘플 주기 Ts 로 제한
     category: convergence-control
     bottlenecks: [tail-latency]

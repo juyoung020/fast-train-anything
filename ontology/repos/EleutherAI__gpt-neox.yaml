@@ -8,7 +8,7 @@ summary: Megatron+DeepSpeed 기반 EleutherAI 학습기(Pythia·GPT-NeoX-20B). �
 speed_claims: []
 techniques:
   - id: register-resident-row-softmax
-    new: true
+    new: false
     name: log2(행 길이)를 템플릿 인자로 받아 WARP_ITERATIONS·WARP_BATCH·벡터 폭을 컴파일 상수로 정하고 행 전체를 워프의 레지스터 배열에 올려 scale·마스크·max·sum·정규화를 한 번 읽기로
     category: registers-occupancy
     bottlenecks: [memory-roundtrip, memory-bandwidth]
@@ -29,7 +29,7 @@ techniques:
       - "causal 마스크 밖 원소는 로드하지 않고 -inf로 채움(local_seq 경계)."
     training_use: "행 길이가 작고 고정된 축소(행동 logit softmax, 소형 어텐션)는 행을 레지스터에 올리는 워프-당-행 커널로."
   - id: compiled-index-builder
-    new: true
+    new: false
     name: 문서→샘플 인덱스(build_sample_idx)와 데이터셋 혼합 인덱스를 pybind C++로 생성, 결과를 .npy로 캐시
     category: preprocessing-reduction
     bottlenecks: [preprocessing-cost, python-overhead]
@@ -41,7 +41,7 @@ techniques:
     pitfalls: ["첫 실행 시 컴파일 필요(compile_helper)."]
     training_use: "수십억 토큰 인덱스 생성처럼 큰 파이썬 루프는 C++ 확장 + 디스크 캐시로."
   - id: pretokenized-memmap-dataset
-    new: true
+    new: false
     name: MMapIndexedDataset — .bin 토큰 + .idx 오프셋을 np.memmap, 시작 시 파일을 한 번 훑어 페이지 캐시 예열(_warmup_mmap_file, skip_warmup 옵션)
     category: preprocessing-reduction
     bottlenecks: [dataloader-stall, preprocessing-cost]
@@ -53,7 +53,7 @@ techniques:
     pitfalls: ["예열은 큰 데이터에서 시작 시간을 늘린다 — skip_warmup."]
     training_use: "학습 중 디스크 첫 접근 지연을 시작 전에 처리."
   - id: zero-redundancy-optimizer
-    new: true
+    new: false
     name: DeepSpeed ZeRO 통합 + Megatron TP/PP 3D 병렬
     category: parallelism-data
     bottlenecks: [optimizer-state-memory]

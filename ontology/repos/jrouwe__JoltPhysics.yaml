@@ -8,7 +8,7 @@ summary: 게임(Horizon Forbidden West, Death Stranding 2)용 멀티코어 강�
 speed_claims: []
 techniques:
   - id: lockfree-job-queue
-    new: true
+    new: false
     name: 고정 크기 프리리스트 위 락 없는 큐(카운터 붙인 64비트 포인터로 ABA 방지), 대기는 세마포어, 작업 수만큼만 깨우기
     category: thread-sync-reduction
     bottlenecks: [lock-contention, thread-oversubscription]
@@ -25,7 +25,7 @@ techniques:
       - 프리리스트 크기(cMaxJobs) 초과 시 실패 — 상한 설계
     training_use: CPU 병렬 시뮬·롤아웃 워커에서 mutex 큐 대신 락 없는 큐와 필요한 수만큼만 깨우기
   - id: large-island-split-batching
-    new: true
+    new: false
     name: 큰 섬의 제약을 물체를 공유하지 않는 split(색)들로 나누고, 원자 64비트 상태(split|iteration|item)를 fetch_add(배치 크기)로 받아 여러 스레드가 같은 섬을 반복
     category: problem-structure
     bottlenecks: [load-imbalance, lock-contention, algorithmic-complexity]
@@ -44,7 +44,7 @@ techniques:
       - 마지막 배치를 끝낸 스레드가 다음 split/iteration 으로 상태를 넘김(처리 수 누적이 상태 읽기 뒤여야 함)
     training_use: CPU 에서 하나의 큰 접촉 섬(더미·피라미드)도 여러 코어가 Gauss-Seidel 반복
   - id: read-before-atomic
-    new: true
+    new: false
     name: 원자 RMW 전에 일반 load 로 조건을 먼저 확인해 캐시 줄 핑퐁·카운터 넘침 방지
     category: thread-sync-reduction
     bottlenecks: [lock-contention, cache-miss]
@@ -56,7 +56,7 @@ techniques:
     pitfalls: []
     training_use: 많은 스레드가 같은 카운터를 폴링할 때 읽기 전용 확인을 앞에
   - id: simd-intrinsics
-    new: true
+    new: false
     name: Vec4/Mat44 를 SSE4.1·AVX·NEON·RVV 인트린식으로 한 소스에 구현, FMA 사용 시 정확한 차곱(Kahan식 오차 보정)
     category: simd-intrinsics
     bottlenecks: [instruction-throughput, numerical-drift]
@@ -86,7 +86,7 @@ techniques:
     pitfalls: []
     training_use: 멀티스레드 시뮬의 결정성을 해시로 CI 검증
   - id: thread-count-scaling-sweep
-    new: true
+    new: false
     name: 성능 테스트가 스레드 1..가상 코어 수 전부를 자동으로 돌려 steps/s 를 CSV 로 — 확장성 곡선
     category: measurement
     bottlenecks: [thread-oversubscription, measurement-error]

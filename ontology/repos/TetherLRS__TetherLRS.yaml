@@ -8,7 +8,7 @@ summary: ExpressLRS·mLRS 하드웨어용 장거리 텔레메트리 데이터 �
 speed_claims: []
 techniques:
   - id: freshest-state-first
-    new: true
+    new: false
     name: 링크가 밀리면 상태 메시지는 최신 사본만 먼저 보내고 오래된 것은 버림(+mavlinkX 압축, RADIO_STATUS 흐름제어)
     category: data-pipeline
     bottlenecks: [network-bandwidth, tail-latency]

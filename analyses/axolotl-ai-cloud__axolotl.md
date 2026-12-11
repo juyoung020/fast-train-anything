@@ -7,7 +7,7 @@
 - **LoRA 융합**: unsloth 영감, 어텐션 코드 문자열을 apply_qkv/apply_o 로 치환, DDP·DeepSpeed·FSDP2 지원.
 - **멀티팩**: cu_seqlens 로 FA 에 경계 전달, FA 없으면 4D 마스크(효율 낮음).
 - **autotune-neighborhood-search**: 크기 버킷(M_BUCKET 등)만 다른 키는 가장 가까운 승자 주변(거리 1–2) 후보만 측정. NVFP4 는 전체 100+ 후보.
-- **shared-autotune-disk-cache**: 승자를 파일에 저장, 체크포인트마다 랭크 합집합으로 갱신 — EP 에서 랭크별 벤치마크 시점 차이가 DeepEP combine 장벽 스트래글러가 되는 문제 해결.
+- **autotune-dispatch-cache-file**: 승자를 파일에 저장, 체크포인트마다 랭크 합집합으로 갱신 — EP 에서 랭크별 벤치마크 시점 차이가 DeepEP combine 장벽 스트래글러가 되는 문제 해결.
 - **ScatterMoE/SonicMoE**: experts_implementation 레지스트리에 등록, 라우팅은 모델 쪽 유지.
 - **FP32 LoRA 기울기**: BF16 GEMM 입력 + FP32 출력, 어댑터만 FP32.
 

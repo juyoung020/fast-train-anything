@@ -8,7 +8,7 @@ Bevy/Avian 위의 6DoF 비행역학(FDM) 플러그인. 영역별 공력 계수(�
 
 ## 기법
 1. **테이블 이분 탐색 보간** (table-interp-search) — `aero_coeff/interpolation.rs` `bilerp`, 클램프 플래그.
-2. **핫패스 성능 한도 테스트** (hotpath-perf-limit-test, 신규) — `tests/perf_limits.rs`: 중앙값 ns, black_box, 커버리지 빌드 제외.
+2. **핫패스 성능 한도 테스트** (ci-perf-gate, 신규) — `tests/perf_limits.rs`: 중앙값 ns, black_box, 커버리지 빌드 제외.
 3. **JSBSim 궤적 픽스처 대조** (reference-parity-test).
 4. **Viterna 외삽** (viterna-post-stall-extrapolation, 신규).
 

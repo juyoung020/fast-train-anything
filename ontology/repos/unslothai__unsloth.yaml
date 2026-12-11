@@ -28,7 +28,7 @@ speed_claims:
     caveats: ["코드 주석의 실측값, 상한 1.9x"]
 techniques:
   - id: fused-lora-autograd
-    new: true
+    new: false
     name: LoRA MLP/QKV 블록 순·역전파를 손으로 유도한 autograd.Function 하나로 융합
     category: kernel-fusion
     bottlenecks: [memory-roundtrip, activation-memory, python-overhead]
@@ -52,7 +52,7 @@ techniques:
       - gfx12 bf16 GEMM 은 내부 차원이 64 배수가 아니면 범위 밖 읽기(_tokens_addmm_ 꼬리 패딩)
     training_use: 어댑터 학습에서 X@A 를 Q/K/V 가 공유(_shared_XA)하고 기울기를 addmm_ 로 제자리 누적해 중간 텐서를 만들지 않는다
   - id: dequant-scratch-buffer-reuse
-    new: true
+    new: false
     name: 4비트 가중치 역양자화를 장치별 전역 버퍼 하나에 덮어쓰기
     category: memory-saving
     bottlenecks: [memory-capacity, launch-overhead]
@@ -70,7 +70,7 @@ techniques:
       - 기본 스트림 전용, 다른 스트림·컴파일 중에는 전역 버퍼를 쓰면 경쟁 상태
     training_use: QLoRA 에서 층마다 bf16 가중치 텐서를 새로 할당하지 않고 최대 크기 버퍼 하나를 재사용
   - id: chunked-vocab-logsumexp
-    new: true
+    new: false
     name: 큰 어휘 교차 엔트로피를 어휘 청크별 logsumexp 후 재축약
     category: kernel-fusion
     bottlenecks: [register-pressure, activation-memory, memory-bandwidth]
@@ -91,7 +91,7 @@ techniques:
       - 레이블 범위 검사는 torch._assert_async 로 장치에서(호스트 동기화 없음)
     training_use: 어휘 15만~26만 모델 SFT/GRPO 손실을 한 행당 한 프로그램 대신 (행, 청크) 2차원 격자로 띄운다
   - id: per-arch-measured-tile-table
-    new: true
+    new: false
     name: GPU 세대(compute capability)별 실측 블록 크기·워프 수 표
     category: autotuning
     bottlenecks: [register-pressure, low-occupancy, cache-miss]
@@ -113,7 +113,7 @@ techniques:
       - evict_first 캐시 힌트는 T4·A100 에 이득, H100·B200 에는 손해 — 세대마다 다시 재야 함
     training_use: 런타임 autotune 대신 세대별 측정표를 lru_cache 로 고정해 첫 스텝 튜닝 지연과 비결정성을 없앤다
   - id: save-rstd-recompute-norm
-    new: true
+    new: false
     name: RMSNorm 은 행당 역표준편차 스칼라만 저장하고 역전파에서 정규화 값 재계산
     category: memory-saving
     bottlenecks: [activation-memory, memory-bandwidth]
@@ -132,7 +132,7 @@ techniques:
       - dW 는 프로그램별 fp32 부분합을 써서 나중에 합침(원자 연산 경쟁 회피)
     training_use: 정규화 층 활성 메모리를 hidden 배열 대신 행당 float 1개로 줄인다
   - id: fused-moe-grouped-gemm-permute
-    new: true
+    new: false
     name: MoE 전문가 루프를 grouped GEMM 한 커널로, 토큰 재배치를 프롤로그·에필로그에 융합
     category: kernel-fusion
     bottlenecks: [launch-overhead, memory-roundtrip, load-imbalance]
@@ -153,7 +153,7 @@ techniques:
       - 순·역전파 grouped GEMM 6개마다 설정이 따로 필요해 autotune 권장
     training_use: MoE 파인튜닝에서 전문가별 for 루프·gather/scatter 복사를 없앤다
   - id: activation-checkpoint-cpu-offload
-    new: true
+    new: false
     name: 그래디언트 체크포인트 경계 활성을 CPU 로 비동기 내리고 역전파 때 올리기
     category: memory-saving
     bottlenecks: [activation-memory, memory-capacity]

@@ -34,7 +34,9 @@ pub fn doctor(project: &Path) -> Outcome {
     // GPU occupancy by other jobs (query only)
     let busy = which("nvidia-smi").and_then(|_| {
         let o = std::process::Command::new("nvidia-smi").args(["--query-compute-apps=pid,process_name,used_memory", "--format=csv,noheader"]).output().ok()?;
-        Some(String::from_utf8_lossy(&o.stdout).trim().to_string())
+        // WDDM lists every desktop app; keep only processes outside Windows/system app folders
+        let keep: Vec<&str> = String::from_utf8_lossy(&o.stdout).lines().map(str::trim).filter(|l| !l.is_empty() && !l.contains("\\Windows\\") && !l.contains("WindowsApps") && !l.contains("Insufficient Permissions") && !l.contains("Program Files")).collect::<Vec<_>>().into_iter().map(|s| Box::leak(s.to_string().into_boxed_str()) as &str).collect();
+        Some(keep.join("\n"))
     });
     let registered = dirs_home().map(|h| fs::read_to_string(h.join(".claude.json")).unwrap_or_default().contains("\"tfa\"")).unwrap_or(false);
     let ok = items.iter().filter(|i| i["required"] == json!(true)).all(|i| i["ok"] == json!(true));

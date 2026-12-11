@@ -2,7 +2,7 @@
 
 - 분류: `linear-algebra`
 - 병목: `ill-conditioning`, `numerical-drift`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 사용 저장소: 1개
 
 ## 사례
 

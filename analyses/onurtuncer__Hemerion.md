@@ -10,7 +10,7 @@ STM32·FreeRTOS 대상 C++23 GNC 펌웨어 프레임워크. 같은 소스를 Ren
 | Windows 기본 틱 때문에 비행컴퓨터 루프 ~400 ms | pacing.hpp 주석 | Windows | ~400 ms | 1 ms 해상도 적용 후 수치는 없음 |
 
 ## 기법
-- **spin-then-sleep-backoff** (신규): 공유메모리 버스 폴링을 yield 로 256회 돌린 뒤에만 50 us sleep 으로 넘어간다 (`i2c_shm_link.cpp::backoff`). 상대가 돌고 있으면 us 단위로 응답하고, 유휴 상태면 코어를 쓰지 않는다.
+- **spin-then-sleep-worker-wait** (신규): 공유메모리 버스 폴링을 yield 로 256회 돌린 뒤에만 50 us sleep 으로 넘어간다 (`i2c_shm_link.cpp::backoff`). 상대가 돌고 있으면 us 단위로 응답하고, 유휴 상태면 코어를 쓰지 않는다.
 - **acquire-release-phase-handshake** (신규): mutex 없이 atomic phase 하나(posted / complete / shutdown)를 acquire/release 로 주고받는 SPSC 트랜잭션.
 - **windows-timer-resolution-1ms** (신규): `ScopedTimerResolution` 가 timeBeginPeriod(1) 을 호출한다. 기본 15.6 ms 틱에서는 50 us 백오프가 틱 하나로 늘어 루프가 ~400 ms 로 느려지고, 바로미터 레지스터가 폴링 사이에 덮어써졌다. 설정은 프로세스별이므로 버스의 모든 프로세스가 각자 호출해야 한다.
 - **pacing-lag-report** (신규): `PacingMonitor` 는 절대 목표 시각까지 sleep 하고, 매 스텝 지연·늦은 스텝 수·최대 지연을 기록한다. 결과는 honoured 여부와 함께 사이드카 .config 에 덧붙인다. 부품 기동 대기 시간은 restart 로 기준점을 다시 잡아 지연에서 뺀다.

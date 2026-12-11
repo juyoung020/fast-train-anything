@@ -49,7 +49,7 @@ techniques:
       - 타일 설정(ldtilecfg)은 스레드별 상태라 작업 스레드마다 config() 필요
     training_use: GPU 가 바쁜 동안 CPU(AMX 있는 Xeon)에서 정책 일부·전문가를 int8/bf16 로 돌린다
   - id: cpu-gpu-hybrid-moe-offload
-    new: true
+    new: false
     name: MoE 에서 자주 쓰는 전문가·어텐션은 GPU, 드문 전문가는 CPU 메모리·CPU 계산으로 — 가중치를 PCIe 로 옮기지 않고 활성만 오감
     category: multi-device
     bottlenecks: [memory-capacity, pcie-transfer, gpu-idle]
@@ -84,7 +84,7 @@ techniques:
       - 스핀 동안 코어를 태우므로 하이퍼스레드 이웃·다른 프로세스와 경합
     training_use: 레이어마다 짧은 CPU 작업을 반복하는 루프는 스레드를 재우지 말고 잠깐 스핀해 깨우기 지연(수십 us)을 없앤다
   - id: atomic-chunk-work-stealing
-    new: true
+    new: false
     name: 작업 인덱스를 원자 fetch_add(block) 로 덩어리째 가져가는 동적 분배(작업 훔치기), 시작 전후 콜백
     category: cpu-parallel
     bottlenecks: [load-imbalance, lock-contention]

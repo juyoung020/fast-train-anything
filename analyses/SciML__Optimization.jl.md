@@ -13,7 +13,7 @@ Julia의 통합 최적화 프런트엔드. `OptimizationFunction(f, adtype)` + `
 - `OptimizationDIExt.jl`/`OptimizationDISparseExt.jl` `instantiate_function`: DifferentiationInterface의 `prepare_gradient/hessian/jacobian/hvp`를 문제 생성 시 한 번 → 클로저 `grad(res, θ)`가 `gradient!(..., prep_grad, ...)` 재사용.
 - 함정: 입력 타입이 바뀌면 `_prep_valid` 실패 → 준비 없는 경로.
 
-### 희소 AD + 색칠 (sparse-ad-coloring)
+### 희소 AD + 색칠 (jacobian-coloring)
 - `TracerSparsityDetector`로 패턴 검출, `GreedyColoringAlgorithm`으로 색칠. 주석: "sparsity detection + coloring is the expensive part ... built once and shared".
 
 ### 캐시 재초기화 (solver-cache-reinit)

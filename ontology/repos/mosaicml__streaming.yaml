@@ -8,7 +8,7 @@ summary: 클라우드 저장소에서 샤드를 내려받으며 학습하는 Str
 speed_claims: []
 techniques:
   - id: elastic-deterministic-shuffle
-    new: true
+    new: false
     name: 정준 노드(canonical nodes) 기준 결정론적 전역 순서 — 실제 노드·GPU 수가 바뀌어도 같은 표본 순서·재개
     category: data-pipeline
     bottlenecks: [correctness-risk, dataloader-stall]
@@ -28,7 +28,7 @@ techniques:
       - 정준 노드 수를 예상 물리 노드보다 크게 잡으라는 문서 권고(노드 경계 넘는 샤드 감소)
     training_use: 선점형(스팟) GPU 에서 중단·재개해도 같은 데이터 순서를 이어 가 학습 곡선 재현성 유지
   - id: block-shuffle-cache-limit
-    new: true
+    new: false
     name: 샤드 표본을 block_size 범위 안에서만 흩뜨리는 블록 셔플로 동시에 필요한 샤드 수(캐시 하한)를 제한
     category: data-pipeline
     bottlenecks: [memory-capacity, network-bandwidth, dataloader-stall]
@@ -54,7 +54,7 @@ techniques:
       - predownload < batch_size 면 경고
     training_use: 원격 데이터 학습에서 다운로드를 스텝과 겹친다
   - id: shm-cross-rank-state
-    new: true
+    new: false
     name: 같은 노드 랭크·워커들이 공유 메모리 배열·스칼라·장벽으로 에폭·샤드 상태와 로컬 캐시를 공유(중복 다운로드 제거)
     category: thread-sync-reduction
     bottlenecks: [network-bandwidth, lock-contention]

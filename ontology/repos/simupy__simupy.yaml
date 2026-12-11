@@ -26,7 +26,7 @@ techniques:
       - 생성 코드도 스칼라 파이썬 함수 — 호출당 파이썬 오버헤드는 남음(배치·jit 아님)
     training_use: 운동방정식·보상 식을 기호로 정의하고 공통부분식 제거한 코드를 생성해 손 포팅 오류와 중복 계산 제거
   - id: symbolic-jacobian-codegen
-    new: true
+    new: false
     name: 상태·입력 Jacobian 을 기호 미분 후 코드 생성
     category: differentiation
     bottlenecks: [correctness-risk, wallclock-eval-cost]
@@ -37,7 +37,7 @@ techniques:
     pitfalls: []
     training_use: 선형화(LQR·평형점)·암시적 적분에 필요한 Jacobian 을 수치 차분 대신 생성 코드로
   - id: event-root-finding
-    new: true
+    new: false
     name: 이벤트 함수 부호 변화 감지 후 brentq 로 정확한 불연속 시점 탐색
     category: convergence-control
     bottlenecks: [correctness-risk]
@@ -51,7 +51,7 @@ techniques:
       - xtol 2e-12 기본 — 이벤트가 잦은 시스템(접촉)은 근 탐색 비용이 지배(추정)
     training_use: 정확도가 필요한 검증용 시뮬(충돌 시점)에서만 사용, 학습용 대량 시뮬은 고정 스텝+마스크가 유리
   - id: geometric-result-buffer-growth
-    new: true
+    new: false
     name: 결과 버퍼를 남은 시간 비율로 추정해 덩어리로 늘림
     category: memory-layout
     bottlenecks: [memory-bandwidth]
@@ -66,7 +66,7 @@ techniques:
       - np.r_ 로 연결해 매번 전체 복사
     training_use: 길이 모르는 궤적 기록 시 매 스텝 append 대신 예상 길이만큼 사전 할당
   - id: min-discrete-dt-as-max-step
-    new: true
+    new: false
     name: 이산 하위시스템 최소 dt 를 연속 적분기의 max_step 으로
     category: problem-structure
     bottlenecks: [correctness-risk]

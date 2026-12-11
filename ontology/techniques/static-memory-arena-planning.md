@@ -2,9 +2,9 @@
 
 - 분류: `memory-saving`
 - 병목: `memory-capacity`, `memory-roundtrip`
-- 사용 저장소: 3개 · 씨앗 목록에 없는 새 기법
+- 사용 저장소: 4개
 
-다른 이름: 네트워크 전체 위상 기반 메모리 스케줄(in-place 연산은 같은 버퍼 인덱스)과 피크 계산 / 버퍼 수명 구간 + 크기 내림차순 greedy first-fit 간격 배치로 arena 크기 최소화 / 실행 전 수명 기반으로 모든 중간 텐서 오프셋을 한 덩어리 arena에 배치(지연 할당)
+다른 이름: 내보내기 시 텐서 수명 구간으로 공유 객체 배정(가장 가까운 크기) 후 오프셋 확정 / 네트워크 전체 위상 기반 메모리 스케줄(in-place 연산은 같은 버퍼 인덱스)과 피크 계산 / 버퍼 수명 구간 + 크기 내림차순 greedy first-fit 간격 배치로 arena 크기 최소화 / 실행 전 수명 기반으로 모든 중간 텐서 오프셋을 한 덩어리 arena에 배치(지연 할당)
 
 ## 사례
 
@@ -35,6 +35,22 @@ return apply();   // 한 번 realloc 후 텐서마다 base+offset 지정
 self.peakmem = (
     self.allocator.get_peak() + self.buffers["im2col"] + self.buffers["kernel"]
 )
+```
+
+### [pytorch/executorch](../../analyses/pytorch__executorch.md)
+
+- 근거: [exir/memory_planning.py · greedy / pick_shared_obj](https://github.com/pytorch/executorch/blob/5c1e0df609ffae5c6373f5fbbebb28de1ddb6efd/exir/memory_planning.py)
+- 학습에 쓰는 법: 고정 형상 학습 스텝을 export 해 모든 중간 버퍼 오프셋을 컴파일 시 결정
+- 함정: 선형 탐색(TODO 주석) — 텐서 수천 개면 계획 시간 증가
+- 함정: mem_id 로 메모리 영역(SRAM/DRAM 등)을 나눠 계획 가능
+
+```
+for sobj in shared_objects:
+    if spec.lifetime[0] > sobj.last_used_index:        # 수명이 겹치지 않으면 재사용 후보
+        if picked is None or _size_abs_dif(sobj, spec) < _size_abs_dif(picked, spec):
+            picked = sobj
+            sobj.last_used_index = spec.lifetime[1]
+            sobj.size = max(sobj.size, spec.allocated_memory)
 ```
 
 ### [tensorflow/tflite-micro](../../analyses/tensorflow__tflite-micro.md)

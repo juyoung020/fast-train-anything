@@ -8,7 +8,7 @@ summary: 게임·실시간 앱용 나노초 해상도 계측+샘플링 하이브
 speed_claims: []
 techniques:
   - id: tsc-timestamp-calibrated
-    new: true
+    new: false
     name: 불변 TSC(rdtsc/cntvct)를 직접 읽고 시작 시 벽시계로 배율·최소 해상도 보정
     category: measurement
     bottlenecks: [measurement-error]
@@ -30,7 +30,7 @@ techniques:
       - atomic_signal_fence로 컴파일러 재배치 차단
     training_use: CPU 쪽 환경 스텝·데이터 전처리 마이크로 계측은 chrono 대신 TSC로 수 ns 오버헤드
   - id: per-thread-lockfree-event-queue
-    new: true
+    new: false
     name: 계측 이벤트를 스레드별 토큰의 무잠금 큐 슬롯에 직접 쓰고 tail만 release로 갱신
     category: thread-sync-reduction
     bottlenecks: [lock-contention, measurement-error, host-sync]
@@ -54,7 +54,7 @@ techniques:
       - 서버 미연결이면 m_active=false로 존 자체를 건너뜀(온디맨드 모드)
     training_use: 다중 스레드 환경 시뮬·리플레이 버퍼 계측에서 락 없는 기록으로 관측 영향 최소
   - id: background-lz4-stream-compression
-    new: true
+    new: false
     name: 수집 스레드가 고정 프레임 단위로 LZ4 스트림 압축해 전송(호출 스레드와 분리)
     category: postprocessing-reduction
     bottlenecks: [postprocessing-cost, network-bandwidth, serialization]
@@ -69,7 +69,7 @@ techniques:
       - 3배 크기 링 버퍼로 이전 프레임을 사전(dictionary)으로 재사용
     training_use: 학습 로그·롤아웃 스트리밍을 별도 스레드에서 LZ4 압축해 PCIe·네트워크·디스크 부담을 줄인다
   - id: gpu-cpu-clock-regression
-    new: true
+    new: false
     name: GPU 타임스탬프를 CPU 시계로 바꿀 때 증분 선형 회귀(Deming) 보정
     category: measurement
     bottlenecks: [measurement-error]

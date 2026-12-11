@@ -8,7 +8,7 @@ summary: DLR 의 항공기 하중 계산 도구(트림·기동·돌풍·착륙, 
 speed_claims: []
 techniques:
   - id: adams-bashforth-order-rampup
-    new: true
+    new: false
     name: 고정 스텝 Adams–Bashforth 가 쌓인 이력 수에 따라 1차(Euler)부터 차수를 올림 — 스텝당 함수 평가 1 회
     category: integrator-solver
     bottlenecks: [wallclock-eval-cost]
@@ -25,7 +25,7 @@ techniques:
     pitfalls: ["다단계법은 리셋·불연속(접촉) 뒤 이력을 비워 다시 1 차부터 시작해야 함", "추정: 안정 영역이 RK4 보다 좁음"]
     training_use: 우변 평가가 비싼 시뮬(공력 표·신경망 대리)은 RK4(4 회) 대신 AB(1 회)로 스텝 비용을 줄일 수 있다.
   - id: noisy-solver-fd-trim-settings
-    new: true
+    new: false
     name: 반복 CFD 와 결합된 트림은 FD 스텝을 크게(epsfcn 1e-3, 신호 대 잡음), 허용오차를 느슨히(xtol 1e-3, 잔차 누적), 첫 스텝을 작게(factor 0.1)
     category: convergence-control
     bottlenecks: [numerical-drift, wallclock-eval-cost, iteration-count]
@@ -40,7 +40,7 @@ techniques:
     pitfalls: ["내부가 반복법인 함수에 기본 FD 스텝(기계 정밀도 근처)을 쓰면 경사가 잡음뿐"]
     training_use: 잡음 섞인 시뮬(반복 해법·확률 요소) 위에서 트림·경사를 구할 땐 FD 스텝을 잡음보다 크게, 허용오차를 잔차 수준에 맞춘다.
   - id: mpi-dynamic-task-farm
-    new: true
+    new: false
     name: MPI 마스터가 ready 신호를 보낸 워커에 다음 하중 케이스를 보내는 동적 분배(ready/start/done/exit 태그), 결과는 케이스별 HDF5
     category: cpu-parallel
     bottlenecks: [load-imbalance]
@@ -52,7 +52,7 @@ techniques:
     pitfalls: []
     training_use: 길이가 제각각인 평가(시나리오·상대별 판)는 정적 분할 대신 ready 기반 작업 분배로 꼬리 대기를 줄인다.
   - id: fd-linearization-state-space
-    new: true
+    new: false
     name: 트림점에서 전진 차분(epsilon 0.01) 야코비안으로 선형 A/B/C/D 행렬 생성
     category: differentiation
     bottlenecks: [developer-time]

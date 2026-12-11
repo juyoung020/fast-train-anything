@@ -8,7 +8,7 @@ summary: Microsoft 의 GPU 주도 통신 스택. 채널(MemoryChannel·PortChann
 speed_claims: []
 techniques:
   - id: device-side-channel-primitives
-    new: true
+    new: false
     name: 통신 연결을 장치 핸들로 커널에 넘겨 put/signal/wait 을 커널 안에서 호출(계산·통신 한 커널)
     category: kernel-fusion
     bottlenecks: [launch-overhead, host-sync, communication]
@@ -46,7 +46,7 @@ techniques:
       - 유효 대역폭 50% — 큰 메시지는 rsag(reduce-scatter+all-gather) 계열로 전환
     training_use: 지연형 작은 동기화(보상 통계·정규화 평균 공유)에 깃발 패킷 사용
   - id: epoch-flag-double-buffer
-    new: true
+    new: false
     name: 호출마다 깃발 값을 1 씩 올리고(세대) 스크래치를 flag%N 으로 번갈아 써 버퍼 초기화·정리 단계 제거
     category: launch-sync
     bottlenecks: [launch-overhead, latency-bound]
@@ -64,7 +64,7 @@ techniques:
       - 깃발 상태가 장치 메모리에 있어야 CUDA Graph 재생에서도 세대가 이어짐
     training_use: 반복 호출되는 GPU 간 교환 버퍼는 세대 번호를 데이터와 함께 써서 매 스텝 memset 을 없앤다
   - id: algo-variant-per-size
-    new: true
+    new: false
     name: 메시지 크기·토폴로지별로 all-pair 패킷 / NVLS / rsag 파이프라인 / zero-copy 변형 커널을 따로 둠
     category: algo-selection
     bottlenecks: [communication, latency-bound]

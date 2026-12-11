@@ -12,5 +12,5 @@
 - 진단 지표: 최고 FLOPS 대비 %, 오버헤드는 플레임그래프로 본다.
 
 ## 연결된 기법
-- pointwise-op-fusion → gpu-mode__lectures.yaml
+- elementwise-chain-fusion → gpu-mode__lectures.yaml
 - roofline-analysis → jax-ml__scaling-book.yaml

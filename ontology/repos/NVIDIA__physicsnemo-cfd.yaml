@@ -18,7 +18,7 @@ speed_claims:
     caveats: ["수치 없이 force_plot_raw.png 그림만", "워크플로 전체 7시간 이상 소요(README)"]
 techniques:
   - id: ml-warm-start-solver
-    new: true
+    new: false
     name: ML 대리모델 예측을 포텐셜 유동과 섞어 고충실도 솔버 초기값으로(하이브리드 초기화)
     category: warm-start-continuation
     bottlenecks: [iteration-count]
@@ -34,7 +34,7 @@ techniques:
       - "후류(난류 운동에너지 큰 곳)만 ML, 나머지는 포텐셜 — 혼합 함수 선택이 결과를 좌우"
     training_use: 학습된 근사 모델 출력을 반복 솔버(뉴턴·MPC·물리 투영)의 초기값으로 넣어 반복 수를 줄인다.
   - id: bf16-autocast-inference
-    new: true
+    new: false
     name: CUDA 에서만 bf16 autocast 추론, CPU 는 명시적 무효
     category: low-precision-training
     bottlenecks: [memory-bandwidth, compute-bound]
@@ -49,7 +49,7 @@ techniques:
       - "device_type='cuda' 를 강제하지 않도록 CPU 경로를 분리"
     training_use: 대리모델 추론(롤아웃 중 호출)을 bf16 autocast 로 감싸 GPU 처리량을 높인다.
   - id: fingerprint-metrics-cache
-    new: true
+    new: false
     name: 설정·경로를 정규화한 SHA-256 지문으로 벤치 지표 디스크 캐시·무효화
     category: data-pipeline
     bottlenecks: [wallclock-eval-cost]
@@ -62,7 +62,7 @@ techniques:
       - "로컬 Hub 캐시 경로는 지문에서 비워 기계 간 캐시 키가 같게"
     training_use: 평가 지표를 설정 지문으로 캐시해 같은 체크포인트 재평가를 건너뛴다.
   - id: case-sharded-eval
-    new: true
+    new: false
     name: 평가 케이스를 (rank, world_size) 로 나눠 실행 후 결과 dict 병합
     category: parallelism-data
     bottlenecks: [wallclock-eval-cost]

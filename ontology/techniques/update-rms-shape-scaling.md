@@ -2,9 +2,9 @@
 
 - 분류: `optimizer-design`
 - 병목: `developer-time`, `sample-efficiency`
-- 사용 저장소: 2개 · 씨앗 목록에 없는 새 기법
+- 사용 저장소: 3개
 
-다른 이름: 업데이트 크기를 행렬 형상(fan_out/fan_in)으로 보정해 학습률을 폭에 무관하게 / 행렬 업데이트 RMS를 AdamW 수준(0.2~0.4)으로 맞추는 형상별 lr 보정
+다른 이름: scale_by_shape — 폭 전이(sqrt(out/in)) 또는 RMS 일치(0.2·sqrt(max)) 스케일 / 업데이트 크기를 행렬 형상(fan_out/fan_in)으로 보정해 학습률을 폭에 무관하게 / 행렬 업데이트 RMS를 AdamW 수준(0.2~0.4)으로 맞추는 형상별 lr 보정
 
 ## 사례
 
@@ -32,4 +32,9 @@ A, B = param_shape[:2]
 adjusted_ratio = 0.2 * math.sqrt(max(A, B))
 adjusted_lr = lr * adjusted_ratio
 ```
+
+### [google-deepmind/optax](../../analyses/google-deepmind__optax.md)
+
+- 근거: [optax/contrib/_muon.py · scale_by_shape](https://github.com/google-deepmind/optax/blob/c285edbf5f66c6a99758dda3e8a75513b6dd1cc5/optax/contrib/_muon.py)
+- 학습에 쓰는 법: AdamW lr 를 Muon 그룹에 그대로 쓰기.
 

@@ -2,9 +2,16 @@
 
 - 분류: `memory-saving`
 - 병목: `memory-capacity`, `optimizer-state-memory`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 사용 저장소: 2개
+
+다른 이름: peft 인터셉터로 기존 모듈에 LoRA/양자화 주입 / 기반 가중치를 얼리고 W + (alpha/r)·B·A 저랭크 어댑터만 학습
 
 ## 사례
+
+### [google-deepmind/gemma](../../analyses/google-deepmind__gemma.md)
+
+- 근거: [gemma/peft/_lora.py · LoRA](https://github.com/google-deepmind/gemma/blob/19e2a13999ba10b818ee128dfe33a8d50afa1684/gemma/peft/_lora.py), [gemma/peft/_quantization.py · IntDense int4, SimulateQuantizedDense SFP8](https://github.com/google-deepmind/gemma/blob/19e2a13999ba10b818ee128dfe33a8d50afa1684/gemma/peft/_quantization.py)
+- 학습에 쓰는 법: 파인튜닝 메모리 절감
 
 ### [huggingface/peft](../../analyses/huggingface__peft.md)
 

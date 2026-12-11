@@ -38,7 +38,7 @@ speed_claims:
     caveats: ["int 합, 결정성 무관(atomicAdd)"]
 techniques:
   - id: warp-specialized-producer-consumer
-    new: true
+    new: false
     name: TMA 비동기 적재 + mbarrier full/empty 링 버퍼 + 생산자/소비자 워프그룹 분리
     category: async-pipelining
     bottlenecks: [memory-bandwidth, latency-bound, tensor-core-underuse]
@@ -57,7 +57,7 @@ techniques:
       - 생산자는 스레드 1개(tid==0)만 TMA 발행, 나머지는 놀게 둔다
     training_use: 정책망 큰 GEMM·어텐션 커널 직접 작성 시 적재와 텐서코어 계산을 다른 워프그룹이 맡아 HBM 지연을 숨긴다
   - id: warpgroup-register-reallocation
-    new: true
+    new: false
     name: setmaxnreg로 생산자 워프그룹 레지스터를 줄이고 소비자(누산기)에 몰아주기
     category: registers-occupancy
     bottlenecks: [register-pressure]
@@ -74,7 +74,7 @@ techniques:
     pitfalls: ["블록 전체 레지스터 예산(__launch_bounds__(NUM_THREADS)) 안에서만 재분배 가능"]
     training_use: 누산기 타일이 큰 커널(m64n256 fp32 = 스레드당 128 레지스터)에서 스필 없이 큰 타일을 쓰게 한다
   - id: wgmma-async-warpgroup-mma
-    new: true
+    new: false
     name: wgmma.mma_async(m64nNk16) + 공유메모리 디스크립터(128B 스위즐) 비동기 텐서코어
     category: tensor-cores
     bottlenecks: [tensor-core-underuse, register-pressure]
@@ -92,7 +92,7 @@ techniques:
       - "TMA 텐서맵 스위즐(CU_TENSOR_MAP_SWIZZLE_128B)과 디스크립터 스위즐 비트가 일치해야 함"
     training_use: Hopper에서 BF16 정책·가치망 학습 GEMM의 상한을 cuBLAS 수준으로 끌어올리는 기본 단위
   - id: tma-multicast-cluster
-    new: true
+    new: false
     name: 스레드블록 클러스터 안에서 같은 A/B 타일을 TMA 멀티캐스트로 한 번만 읽기
     category: memory-layout
     bottlenecks: [memory-bandwidth]
@@ -108,7 +108,7 @@ techniques:
     pitfalls: ["empty 배리어 도착 수가 num_consumers*CLUSTERS — 다른 CTA 소비자 모두가 놓아줘야 재사용"]
     training_use: 같은 가중치 타일을 여러 SM이 읽는 큰 배치 GEMM에서 L2→SM 트래픽을 클러스터 크기만큼 줄인다
   - id: persistent-tile-scheduler
-    new: true
+    new: false
     name: 그리드=SM 수 지속 커널 + 호스트가 미리 만든 SM별 타일 순서 표
     category: scheduling-batching
     bottlenecks: [launch-overhead, tail-latency, load-imbalance, gpu-idle]
@@ -122,7 +122,7 @@ techniques:
     pitfalls: ["SPACE_LEN=128 고정 — SM당 타일 128개 넘으면 잘림", "모양이 바뀌면 표·텐서맵 재생성 필요(코드는 assert로 막음)"]
     training_use: 여러 작은 타일·여러 환경 묶음을 SM 수만큼의 상주 블록이 순서표로 소화해 꼬리 지연과 재발사 비용을 없앤다
   - id: l2-tile-rasterization-swizzle
-    new: true
+    new: false
     name: 타일 처리 순서를 Hilbert 곡선·그룹 래스터로 바꿔 L2 재사용 높이기
     category: cache-blocking
     bottlenecks: [cache-miss, memory-bandwidth]
@@ -136,7 +136,7 @@ techniques:
     pitfalls: ["siboehm 블로그는 L2 적중률이 이미 ~80%면 효과 없다고 보고 — 측정 후 채택"]
     training_use: 큰 GEMM·스텐실에서 동시에 도는 블록들이 같은 A행·B열을 공유하도록 순서를 짠다
   - id: stmatrix-tma-epilogue
-    new: true
+    new: false
     name: 누산기를 stmatrix로 패딩된 공유메모리에 쓰고 TMA 대량 저장
     category: memory-layout
     bottlenecks: [uncoalesced-access, memory-bandwidth, host-sync]
@@ -151,7 +151,7 @@ techniques:
     pitfalls: ["소비자당 8원소 패딩(B_WG_M+8)으로 뱅크 충돌 회피", "named barrier(bar.sync id,128)로 워프그룹만 동기화"]
     training_use: 출력이 큰 커널의 에필로그를 레지스터→smem→TMA로 바꿔 스레드별 산발 저장을 없앤다
   - id: warp-shuffle-reduction
-    new: true
+    new: false
     name: 워프 셔플(__shfl_down_sync) 축약 + 128비트 벡터 적재로 HBM 대역폭 한계까지
     category: thread-sync-reduction
     bottlenecks: [memory-bandwidth, memory-roundtrip, host-sync]
@@ -165,7 +165,7 @@ techniques:
     pitfalls: ["atomicAdd 최종 합은 float이면 비결정적"]
     training_use: 보상 합·리턴 정규화·로그 확률 합 같은 축약을 공유메모리 왕복 없이 끝낸다
   - id: interleaved-ab-measurement
-    new: true
+    new: false
     name: 기준(cuBLASLt)과 번갈아 짝지어 재고, 입력 회전·클럭 고정·L2 비우기·쿨다운으로 잡음 통제
     category: measurement
     bottlenecks: [measurement-error]

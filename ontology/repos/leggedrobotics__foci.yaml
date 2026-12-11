@@ -18,7 +18,7 @@ speed_claims:
     caveats: ["원자 누적 대비 상대값, 절대 시간 미제시"]
 techniques:
   - id: materialize-then-reduce-over-atomics
-    new: true
+    new: false
     name: 모든 스레드가 같은 주소에 atomic_add 하던 야코비안을 (점×장애물) 버퍼에 각자 고유 칸으로 쓰고 array_sum(axis=1) 로 축소
     category: thread-sync-reduction
     bottlenecks: [lock-contention, memory-roundtrip]
@@ -38,7 +38,7 @@ techniques:
       - "버퍼 = 점×장애물×12 B (1 점 6.5 MB, 25 점 160 MB) — 커지면 원자 연산으로 돌아가지 말고 장애물을 청크로 나눌 것"
     training_use: 출력 칸이 적고 기여 스레드가 수십만이면(보상 합산·손실 집계) 원자 누적 대신 중간 버퍼+트리 축소가 훨씬 빠르다.
   - id: fp64-accumulator-fp32-terms
-    new: true
+    new: false
     name: 항 계산은 float32, 원자 누적기만 float64 — 실행 간 기울기 퍼짐 5.1e-6 → 1.5e-14 로 IPOPT 선탐색 정체 제거
     category: precision
     bottlenecks: [numerical-drift, iteration-count]
@@ -55,7 +55,7 @@ techniques:
     pitfalls: ["원자 누적 순서는 비결정적 — 누적기 정밀도로 흔들림 크기를 줄일 뿐 비트 결정성은 아님"]
     training_use: GPU 원자 합으로 만든 손실·기울기를 결정적 최적화기(선탐색·BFGS)에 넣을 땐 누적기만 FP64 로 올려 지터를 없앤다.
   - id: hoist-invariant-precompute
-    new: true
+    new: false
     name: 정적 장애물 공분산에 로봇 공분산을 미리 합성곱하고 det·inv 를 생성 시 한 번 계산해 GPU 에 올림
     category: preprocessing-reduction
     bottlenecks: [preprocessing-cost, pcie-transfer]
@@ -67,7 +67,7 @@ techniques:
     pitfalls: ["로봇 공분산이 바뀌는 경우는 online 커널(kernel_forward_online)로 따로"]
     training_use: 에피소드 동안 변하지 않는 환경 상수(장애물·지형 표)는 리셋 때 한 번 계산·업로드하고 스텝 커널은 읽기만.
   - id: gpu-kernel-in-solver-callback
-    new: true
+    new: false
     name: CasADi Callback 안에서 Warp GPU 커널로 비용·야코비안을 계산해 CPU NLP 해법(IPOPT)에 연결
     category: sim-porting
     bottlenecks: [algorithmic-complexity]
@@ -79,7 +79,7 @@ techniques:
     pitfalls: ["콜백마다 호스트↔장치 왕복 — 결정 변수가 작을 때만 유리(추정:)"]
     training_use: 비싼 항 하나(충돌·접촉)만 GPU 로 빼고 나머지 최적화 구조는 기존 CPU 해법을 유지하는 점진적 포팅.
   - id: minvo-hull-spline-constraints
-    new: true
+    new: false
     name: B-spline 제어점을 MINVO 기저로 바꿔 속도·가속도 제약을 볼록 껍질 꼭짓점 몇 개로 표현
     category: problem-structure
     bottlenecks: [algorithmic-complexity]

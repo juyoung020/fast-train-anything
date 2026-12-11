@@ -8,7 +8,7 @@ summary: Windows·Linux·WSL GPU 작업 관리자(NVML·AMD SMI·DXGI·PDH·DRM)
 speed_claims: []
 techniques:
   - id: per-process-vram-attribution
-    new: true
+    new: false
     name: 프로세스별 VRAM·GPU 활동 귀속(OS 카운터·NVML·DRM fd 스캔)
     category: diagnose
     bottlenecks: [memory-capacity, measurement-error]
@@ -24,7 +24,7 @@ techniques:
       - "llama-server 의 /slots 를 계속 폴링하면 유휴 언로드가 안 됨(#141 주석)"
     training_use: GPU 를 여러 학습·추론 작업이 공유할 때 누가 VRAM 을 쥐고 있는지 프로세스 단위로 확인하고, 모니터링 자체 오버헤드를 예산으로 묶는다.
   - id: kv-cache-memory-estimate
-    new: true
+    new: false
     name: GGUF 헤더·명령줄로 가중치/KV(토큰당 바이트×컨텍스트)/계산 버퍼 추정
     category: diagnose
     bottlenecks: [kv-cache-memory, memory-capacity]
@@ -38,7 +38,7 @@ techniques:
       - "런타임 로그(buffer size)가 있으면 추정보다 그 값을 우선"
     training_use: LLM 기반 정책·보상모델을 같은 GPU 에 올릴 때 KV 캐시 = 층·헤드·dtype·컨텍스트로 미리 계산해 배치·컨텍스트 상한을 정한다.
   - id: record-replay-telemetry
-    new: true
+    new: false
     name: 텔레메트리 기록·재생·비교(diff/compare/report)
     category: measurement
     bottlenecks: [measurement-error]

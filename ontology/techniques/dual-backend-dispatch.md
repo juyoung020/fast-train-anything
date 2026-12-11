@@ -1,10 +1,17 @@
-# numpy/CasADi 이중 백엔드 디스패치로 물리 코드 하나를 수치·기호 양쪽에 (`dual-backend-dispatch`)
+# 스캔 구현 선택: Pallas / associative / 선형 네이티브 (`dual-backend-dispatch`)
 
 - 분류: `differentiation`
-- 병목: `developer-time`, `python-overhead`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 병목: `algorithmic-complexity`, `developer-time`, `python-overhead`
+- 사용 저장소: 2개
+
+다른 이름: numpy/CasADi 이중 백엔드 디스패치로 물리 코드 하나를 수치·기호 양쪽에 / 스캔 구현 선택: Pallas / associative / 선형 네이티브
 
 ## 사례
+
+### [google-deepmind/recurrentgemma](../../analyses/google-deepmind__recurrentgemma.md)
+
+- 근거: [recurrentgemma/jax/scan.py · ScanType](https://github.com/google-deepmind/recurrentgemma/blob/2efa84dac0e68e63547a27a18fa943c98f1c312e/recurrentgemma/jax/scan.py)
+- 학습에 쓰는 법: 장치별 최적 스캔 선택
 
 ### [peterdsharpe/AeroSandbox](../../analyses/peterdsharpe__AeroSandbox.md)
 

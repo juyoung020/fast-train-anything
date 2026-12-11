@@ -8,7 +8,7 @@ summary: CSDL(LSDOlab 그래프 AD 언어) 위의 퍼텐셜 유동 패널법·VL
 speed_claims: []
 techniques:
   - id: hoist-geometry-invariant-aic
-    new: true
+    new: false
     name: 형상이 고정이면 영향계수 행렬(AIC)을 조건 축에서 한 번만 계산하고, 우변만 조건마다 matvec
     category: problem-structure
     bottlenecks: [algorithmic-complexity, memory-capacity]
@@ -20,7 +20,7 @@ techniques:
       - "constant_geometry 가 아니면 AIC 가 (num_nodes, N, N) 이라 메모리가 조건 수에 비례한다"
     training_use: 배치 시뮬에서 환경 간 공유되는 불변 행렬(형상·관성)은 배치 축 없이 한 번만 계산한다.
   - id: row-batched-dense-assembly
-    new: true
+    new: false
     name: N×N 영향계수를 행 블록(batch_size) 단위 batch_function 으로 계산해 중간 텐서 메모리 상한을 둠
     category: memory-saving
     bottlenecks: [memory-capacity]
@@ -32,7 +32,7 @@ techniques:
       - "셀 종류 쌍마다 이중 파이썬 루프로 그래프를 기록한다. 셀 종류가 많으면 그래프가 커진다"
     training_use: 쌍별 상호작용(N²) 행렬은 행 블록으로 나눠 계산해 GPU/CPU 메모리 피크를 제한한다.
   - id: pod-projected-assembly
-    new: true
+    new: false
     name: POD 기저로 φᵀA 를 행 블록 배치로 직접 누적하고(전체 A 저장 없음) φᵀAφ 축소계를 푼 뒤 μ=φμ_r 로 복원
     category: model-reduction
     bottlenecks: [memory-capacity, algorithmic-complexity]

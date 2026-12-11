@@ -45,7 +45,7 @@ techniques:
       - 부트스트랩에는 info["final_observation"] 을 써야 함
     training_use: vmap 된 env 에서 done 분기를 없애 모든 env 가 같은 명령 흐름으로 진행
   - id: vmap-domain-randomization
-    new: true
+    new: false
     name: env 파라미터를 상태와 분리된 인자로 받아 seed 축·파라미터 축 vmap(메타 RL·랜덤화)
     category: env-vectorization
     bottlenecks: [python-overhead]

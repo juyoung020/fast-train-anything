@@ -43,7 +43,7 @@ techniques:
       - sm90 에서 printf 초기화 전에 작업자를 띄우면 멈춤 — init_kernel 에서 먼저 설정
     training_use: 작은 정책망 추론·환경 스텝처럼 커널이 많고 짧은 경우 발사·경계 동기화를 없애는 최종 형태
   - id: monotonic-event-counter-deps
-    new: true
+    new: false
     name: 작업 완료 시 이벤트 카운터를 atom.add.release 로 올리고 '카운터+1 == 트리거 수 × 반복 번호'일 때만 다음 작업을 큐에 넣음 — 카운터를 리셋하지 않아 반복 간 리셋 동기화 불필요
     category: thread-sync-reduction
     bottlenecks: [host-sync, lock-contention, launch-overhead]
@@ -62,7 +62,7 @@ techniques:
       - 소비 측은 ld.acquire 로 읽어야 생산자 쓰기가 보임
     training_use: GPU 상주 루프(여러 스텝)를 지속 커널로 만들 때 단계 간 장벽을 반복 번호 기반 단조 카운터로 대체
   - id: device-work-queue-polling
-    new: true
+    new: false
     name: 작업자·스케줄러가 장치 메모리 큐 끝 인덱스를 ld.acquire 로 폴링, 비었으면 __nanosleep(10) 으로 메모리 시스템 부하를 줄임, 대량 작업 이벤트는 방송 큐로
     category: thread-sync-reduction
     bottlenecks: [lock-contention, memory-bandwidth, load-imbalance]
@@ -80,7 +80,7 @@ techniques:
       - 일반 이벤트는 무작위 스케줄러에 분산해 한 스케줄러 경합 방지
     training_use: 지속 커널 안 작업 분배는 전역 락 대신 작업자별 큐 + acquire 폴링 + 짧은 nanosleep
   - id: fusion-superoptimizer-search
-    new: true
+    new: false
     name: 커널·블록·스레드 3단계 그래프(μGraph)를 열거해 수학적으로 동등한 융합 커널을 탐색, 확률적 등가 검사로 검증
     category: codegen
     bottlenecks: [memory-roundtrip, developer-time]

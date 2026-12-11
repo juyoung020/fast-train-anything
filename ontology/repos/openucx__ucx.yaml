@@ -8,7 +8,7 @@ summary: HPC·AI 통신 프레임워크(UCP/UCT/UCS). 메시지 크기별로 eag
 speed_claims: []
 techniques:
   - id: size-threshold-memcpy-dispatch
-    new: true
+    new: false
     name: 복사 크기별로 memcpy(작음) / rep movsb(ERMS) / 비시간 저장(큰 전송) 경로를 고르는 디스패치
     category: simd-intrinsics
     bottlenecks: [memory-bandwidth, cache-miss]
@@ -31,7 +31,7 @@ techniques:
       - 임계값은 CPU 벤더별 표(ucs_cpu_builtin_memcpy)로 다름
     training_use: 큰 관측·리플레이 버퍼를 CPU 에서 공유메모리로 넘길 때 다시 안 읽을 목적지는 NT 저장, 작은 건 memcpy
   - id: overlapping-tail-copy
-    new: true
+    new: false
     name: 꼬리 바이트를 앞·뒤에서 겹치는 두 번의 넓은 적재·저장으로 처리(바이트 루프 제거)
     category: simd-intrinsics
     bottlenecks: [branch-divergence, instruction-throughput]
@@ -49,7 +49,7 @@ techniques:
       - 겹치는 저장이라 dst·src 가 겹치는 memmove 상황에는 쓰면 안 됨
     training_use: SIMD 커널의 나머지 원소 처리를 스칼라 루프 대신 마지막 벡터를 겹쳐 처리
   - id: registration-cache-lru
-    new: true
+    new: false
     name: RDMA 메모리 등록(핀·키 발급)을 구간 트리 + LRU 등록 캐시로 재사용
     category: memory-layout
     bottlenecks: [latency-bound, pcie-transfer]
@@ -76,7 +76,7 @@ techniques:
     pitfalls: []
     training_use: 데이터 전송 경로(복사/공유/제로카피)를 크기 구간별로 미리 계산한 표로 고른다
   - id: rendezvous-zero-copy
-    new: true
+    new: false
     name: eager 임계값 위로는 RTS/RTR 핸드셰이크 후 원격 GET/PUT 제로카피, 같은 주소 공간이면 직접 포인터 복사
     category: data-pipeline
     bottlenecks: [memory-roundtrip, memory-bandwidth]

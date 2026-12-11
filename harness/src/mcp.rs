@@ -1,0 +1,327 @@
+//! `tfa mcp`: stdio MCP server (newline-delimited JSON-RPC 2.0). Every CLI command is a `tfa_*` tool.
+//! A tool call runs this same binary with `--json`, so CLI and MCP give identical results.
+//! Results: structuredContent (+ verdict), isError on fail, 32 KB delivery budget with `tfa_result` paging.
+use crate::util::*;
+use serde_json::{json, Value as J};
+use std::io::{BufRead, Write};
+use std::path::Path;
+
+pub const BUDGET: usize = 32 * 1024;
+const PROTOCOL: &str = "2025-06-18";
+
+/// (name, subcommand words, description, read_only, destructive, params)
+/// param: (name, type, description, required, positional)
+type P = (&'static str, &'static str, &'static str, bool, bool);
+pub struct Tool {
+    pub name: &'static str,
+    pub sub: &'static [&'static str],
+    pub desc: &'static str,
+    pub read_only: bool,
+    pub destructive: bool,
+    pub params: &'static [P],
+}
+
+const UNIT: P = ("unit", "string", "unit name (.tfa/units/<unit>)", true, true);
+
+pub const TOOLS: &[Tool] = &[
+    Tool { name: "tfa_doctor", sub: &["doctor"], desc: "Check toolchain (cargo, python, numpy, torch, nvcc, nsys, ncu, driver), agents, MCP registration and whether another job holds the GPU.", read_only: true, destructive: false, params: &[] },
+    Tool { name: "tfa_profile", sub: &["profile"], desc: "Run the training command under a profiler (cProfile for Python), rank hotspots by self time, 2% threshold, bottleneck guess per hotspot. Writes .tfa/profile.json.", read_only: false, destructive: false, params: &[("command", "array", "command and args, e.g. [\"python\",\"train.py\",\"--iters\",\"50\"]", true, false)] },
+    Tool { name: "tfa_plan", sub: &["plan"], desc: "Bottleneck -> pillar (sim/train/gpu/prepost/base) -> ranked ontology techniques. Uses .tfa/profile.json when no bottleneck is given.", read_only: true, destructive: false, params: &[("bottleneck", "array", "bottleneck ids from ontology/vocab.yaml", false, false), ("limit", "integer", "techniques per bottleneck", false, false)] },
+    Tool { name: "tfa_query", sub: &["query"], desc: "Look up ontology techniques by bottleneck, category, technique id, domain or text.", read_only: true, destructive: false, params: &[("bottleneck", "string", "", false, false), ("category", "string", "", false, false), ("technique", "string", "", false, false), ("domain", "string", "", false, false), ("text", "string", "", false, false)] },
+    Tool { name: "tfa_explain", sub: &["explain"], desc: "Compact (<4 KB) explanation of one technique: effect, training use, pitfalls, evidence links.", read_only: true, destructive: false, params: &[("technique", "string", "technique id", true, true)] },
+    Tool { name: "tfa_init", sub: &["init"], desc: "Create a unit: original + candidate commands speaking the JSONL protocol (or --python-target/--python-candidate module:function to use the shim), source lists.", read_only: false, destructive: false, params: &[UNIT, ("original", "string", "command for the original", false, false), ("candidate", "string", "command for the optimized version", false, false), ("python_target", "string", "module:function of the original (Python)", false, false), ("python_candidate", "string", "module:function of the candidate (Python)", false, false), ("sources", "array", "original source files", false, false), ("candidate_sources", "array", "files the agent edits", false, false), ("tests", "array", "test files whose count may not drop", false, false), ("build", "string", "build command", false, false), ("test", "string", "test command", false, false), ("pillar", "string", "sim|train|gpu|prepost|base", false, false), ("enable_file", "string", "file that receives the enable block", false, false), ("force", "boolean", "overwrite unit.json", false, false)] },
+    Tool { name: "tfa_record", sub: &["record"], desc: "Run the ORIGINAL on sampled real inputs + edge cases (NaN, inf, -0, denormal, max, empty, 4x batch) + fresh-seed inputs; store visible cases, hidden held-out cases (every 5th + fresh) and fingerprints.", read_only: false, destructive: false, params: &[UNIT, ("inputs", "string", "inputs.jsonl path (default .tfa/units/<unit>/inputs.jsonl)", false, false), ("count", "integer", "max sampled inputs (default 200)", false, false), ("held_out_fresh", "integer", "fresh-seed held-out inputs", false, false), ("seed", "integer", "", false, false)] },
+    Tool { name: "tfa_diff", sub: &["diff"], desc: "Replay visible cases through the candidate and compare with dtype-aware numeric equivalence (f64 1e-12, f32 1e-6/4 ULP, bf16/f16 1e-2; ints/shapes/dtypes exact). Groups mismatches with cause hints, ratchet files, stall detection.", read_only: false, destructive: false, params: &[UNIT, ("show", "integer", "failures to show", false, false), ("peak", "boolean", "peak-relative scale (reported as loosened)", false, false)] },
+    Tool { name: "tfa_gate", sub: &["gate"], desc: "Definition of done: tolerance policy, original unchanged, recordings untouched, build, tests, tests not reduced, no hardcoded recordings, no calls to the original, no stubs, visible + held-out cases match, budget. Never loosen a verdict; accept_* flags are user decisions.", read_only: false, destructive: false, params: &[UNIT, ("accept_known_failures", "boolean", "USER ONLY", false, false), ("accept_missing_baseline", "boolean", "USER ONLY", false, false)] },
+    Tool { name: "tfa_bench", sub: &["bench"], desc: "A/A rotation benchmark of a unit (unit.json bench section): rounds of [baseline, baseline, candidate] rotated, IQR noise band, paired-change verdict faster/slower/noise, bootstrap CI, Tukey outliers, CPU time, provenance. CPU-side by default.", read_only: false, destructive: false, params: &[("unit", "string", "unit with a bench section", true, false), ("rounds", "integer", "", false, false), ("micro", "boolean", "parse TFA_MICRO breakdown lines", false, false)] },
+    Tool { name: "tfa_compare", sub: &["compare"], desc: "Compare two bench JSON files: speedup, bootstrap change test (1% noise), measurement warnings.", read_only: true, destructive: false, params: &[("a", "string", "", true, true), ("b", "string", "", true, true)] },
+    Tool { name: "tfa_check", sub: &["check"], desc: "CI: replay all units (visible + held-out) and bench them: pass / output_mismatch / regression / inconclusive.", read_only: false, destructive: false, params: &[("no_bench", "boolean", "", false, false), ("max_slowdown", "number", "% allowed slowdown", false, false)] },
+    Tool { name: "tfa_enable", sub: &["enable"], desc: "Append the marker block that swaps in the candidate (refuses unless the current candidate passed gate and is not slower). TFA_MODE=old switches back at runtime.", read_only: false, destructive: true, params: &[UNIT] },
+    Tool { name: "tfa_disable", sub: &["disable"], desc: "Remove the marker block; byte-exact restore when the file was not edited since.", read_only: false, destructive: true, params: &[UNIT] },
+    Tool { name: "tfa_shadow", sub: &["shadow"], desc: "Replay inputs sampled during a TFA_MODE=shadow training run through original and candidate; journal mismatches.", read_only: false, destructive: false, params: &[UNIT, ("sample", "number", "fraction 0..1", false, false)] },
+    Tool { name: "tfa_fuzz", sub: &["fuzz"], desc: "Differential fuzzing from recorded inputs with a seed (NaN/inf/denormal injection). keep adds failures as cases.", read_only: false, destructive: false, params: &[UNIT, ("cases", "integer", "", false, false), ("seed", "integer", "", false, false), ("time", "number", "seconds", false, false), ("keep", "boolean", "", false, false), ("journal", "boolean", "seed from shadow journal", false, false)] },
+    Tool { name: "tfa_report", sub: &["report"], desc: "Write .tfa/REPORT.md and card.svg from stored gate/bench results (only numbers from those runs).", read_only: false, destructive: false, params: &[] },
+    Tool { name: "tfa_status", sub: &["status"], desc: "Units with cases, last diff, gate (and whether it is current), bench, enabled, stale, stalled.", read_only: true, destructive: false, params: &[] },
+    Tool { name: "tfa_map", sub: &["map"], desc: "Write .tfa/MAP.md; check=true fails if any original changed after recording.", read_only: false, destructive: false, params: &[("check", "boolean", "", false, false)] },
+    Tool { name: "tfa_rules", sub: &["rules"], desc: "Read .tfa/RULES.md (user corrections; read before working). add appends a rule — only when the user corrects you.", read_only: false, destructive: false, params: &[("add", "string", "rule text", false, false)] },
+    Tool { name: "tfa_log", sub: &["log"], desc: "Tail of .tfa/audit.jsonl.", read_only: true, destructive: false, params: &[("unit", "string", "", false, false), ("n", "integer", "", false, false)] },
+    Tool { name: "tfa_selftest", sub: &["selftest"], desc: "Plant wrong optimizations (constant output, lookup table, NaN swallow, 1e-3 error, wrong dtype/shape/index/seed, swallowed exception, stale original, edited recordings, removed tests, unsynced timing, warm-up in timing, noise as speedup) and confirm the checkers catch them.", read_only: true, destructive: false, params: &[] },
+    Tool { name: "tfa_go", sub: &["go"], desc: "Agent loop: TASK.md -> agent -> diff -> gate -> (bench) -> (enable), with an attempt limit and stall stop.", read_only: false, destructive: false, params: &[UNIT, ("agent", "string", "claude | codex | <command>", true, false), ("attempts", "integer", "", false, false), ("bench", "boolean", "", false, false), ("enable", "boolean", "", false, false)] },
+    Tool { name: "tfa_port", sub: &["port"], desc: "Delegate a plain CPU Rust port to rust-anything or fast-anything (if installed); result is stored and audited.", read_only: false, destructive: false, params: &[("backend", "string", "rust-anything | fast-anything", true, false), ("args", "array", "arguments for the backend CLI", true, false)] },
+];
+
+fn schema(t: &Tool) -> J {
+    let mut props = serde_json::Map::new();
+    let mut req = vec![];
+    props.insert("path".into(), json!({"type": "string", "description": "project directory (default: server cwd)"}));
+    for (n, ty, d, r, _) in t.params {
+        let mut s = json!({"type": ty, "description": d});
+        if *ty == "array" {
+            s["items"] = json!({"type": "string"});
+        }
+        props.insert(n.to_string(), s);
+        if *r {
+            req.push(n.to_string());
+        }
+    }
+    json!({"type": "object", "properties": props, "required": req})
+}
+
+pub fn tools_list() -> J {
+    J::Array(
+        TOOLS
+            .iter()
+            .map(|t| json!({"name": t.name, "description": t.desc, "inputSchema": schema(t),
+                "annotations": {"readOnlyHint": t.read_only, "destructiveHint": t.destructive, "idempotentHint": t.read_only, "openWorldHint": false}}))
+            .chain(std::iter::once(json!({"name": "tfa_result", "description": "Page through a result larger than 32 KB: result_id from delivery, optional JSON pointer, byte offset/limit.",
+                "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}, "result_id": {"type": "string"}, "pointer": {"type": "string"}, "offset": {"type": "integer"}, "limit": {"type": "integer"}}, "required": ["result_id"]},
+                "annotations": {"readOnlyHint": true, "destructiveHint": false}})))
+            .collect(),
+    )
+}
+
+/// Build the CLI argv for a tool call.
+pub fn argv(t: &Tool, args: &J) -> Res<Vec<String>> {
+    let mut v: Vec<String> = vec!["--json".into()];
+    if let Some(p) = args["path"].as_str() {
+        v.push("--project".into());
+        v.push(p.into());
+    }
+    v.extend(t.sub.iter().map(|s| s.to_string()));
+    let mut tail: Vec<String> = vec![];
+    for (n, ty, _, req, pos) in t.params {
+        let val = &args[*n];
+        if val.is_null() {
+            if *req {
+                return err(format!("missing required argument `{n}`"));
+            }
+            continue;
+        }
+        let flag = format!("--{}", n.replace('_', "-"));
+        let as_s = |x: &J| x.as_str().map(String::from).unwrap_or_else(|| x.to_string());
+        if *pos {
+            v.push(as_s(val));
+        } else if (*n == "command" || *n == "args") && *ty == "array" {
+            tail = val.as_array().ok_or(format!("`{n}` must be an array"))?.iter().map(as_s).collect();
+        } else if *ty == "boolean" {
+            if val.as_bool() == Some(true) {
+                v.push(flag);
+            }
+        } else if *ty == "array" {
+            for x in val.as_array().ok_or(format!("`{n}` must be an array"))? {
+                v.push(flag.clone());
+                v.push(as_s(x));
+            }
+        } else {
+            v.push(flag);
+            v.push(as_s(val));
+        }
+    }
+    if !tail.is_empty() {
+        v.push("--".into());
+        v.extend(tail);
+    }
+    Ok(v)
+}
+
+fn results_dir(project: &Path) -> std::path::PathBuf {
+    tfa_dir(project).join("results")
+}
+
+/// Apply the delivery budget: big results are stored and summarized.
+pub fn deliver(project: &Path, value: J) -> J {
+    let s = value.to_string();
+    if s.len() <= BUDGET {
+        return value;
+    }
+    let id = format!("r{}-{}", now(), &sha256(s.as_bytes())[..8]);
+    let _ = write_json(&results_dir(project).join(format!("{id}.json")), &value);
+    let mut summary = serde_json::Map::new();
+    if let Some(o) = value.as_object() {
+        for (k, x) in o {
+            let xs = x.to_string();
+            summary.insert(k.clone(), if xs.len() <= 512 { x.clone() } else { json!(format!("<{} bytes, page with tfa_result pointer /{k}>", xs.len())) });
+        }
+    }
+    summary.insert("delivery".into(), json!({"result_id": id, "bytes": s.len(), "budget": BUDGET, "how": "call tfa_result {result_id, pointer?, offset?, limit?}"}));
+    J::Object(summary)
+}
+
+pub fn result_page(project: &Path, id: &str, pointer: Option<&str>, offset: usize, limit: usize) -> Res<J> {
+    if !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
+        return err("bad result_id");
+    }
+    let v = read_json(&results_dir(project).join(format!("{id}.json")))?;
+    let sub = match pointer {
+        Some(p) if !p.is_empty() => v.pointer(p).cloned().ok_or(format!("pointer {p} not found"))?,
+        _ => v,
+    };
+    let s = serde_json::to_string_pretty(&sub).unwrap();
+    let lim = limit.clamp(1, BUDGET);
+    let mut a = offset.min(s.len());
+    while !s.is_char_boundary(a) {
+        a -= 1;
+    }
+    let mut b = (a + lim).min(s.len());
+    while !s.is_char_boundary(b) {
+        b -= 1;
+    }
+    Ok(json!({"result_id": id, "pointer": pointer, "offset": a, "next_offset": if b < s.len() { json!(b) } else { J::Null }, "total_bytes": s.len(), "chunk": &s[a..b]}))
+}
+
+fn call_tool(name: &str, args: &J) -> J {
+    let project = args["path"].as_str().map(std::path::PathBuf::from).unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
+    if name == "tfa_result" {
+        return match result_page(&project, args["result_id"].as_str().unwrap_or(""), args["pointer"].as_str(), args["offset"].as_u64().unwrap_or(0) as usize, args["limit"].as_u64().unwrap_or(BUDGET as u64) as usize) {
+            Ok(v) => json!({"content": [{"type": "text", "text": v["chunk"].as_str().unwrap_or("")}], "structuredContent": v}),
+            Err(e) => json!({"isError": true, "content": [{"type": "text", "text": e}], "structuredContent": {"verdict": "fail", "error": e}}),
+        };
+    }
+    let Some(t) = TOOLS.iter().find(|t| t.name == name) else {
+        return json!({"isError": true, "content": [{"type": "text", "text": format!("unknown tool {name}")}], "structuredContent": {"verdict": "fail", "error": "unknown tool"}});
+    };
+    let av = match argv(t, args) {
+        Ok(v) => v,
+        Err(e) => return json!({"isError": true, "content": [{"type": "text", "text": e}], "structuredContent": {"verdict": "fail", "error": e, "fix": "pass the required arguments"}}),
+    };
+    let exe = std::env::current_exe().unwrap_or_default();
+    let out = std::process::Command::new(exe).args(&av).current_dir(&project).stdin(std::process::Stdio::null()).output();
+    let (code, stdout, stderr) = match out {
+        Ok(o) => (o.status.code().unwrap_or(1), String::from_utf8_lossy(&o.stdout).to_string(), String::from_utf8_lossy(&o.stderr).to_string()),
+        Err(e) => (1, String::new(), e.to_string()),
+    };
+    let mut v: J = serde_json::from_str(stdout.trim()).unwrap_or_else(|_| json!({"output": stdout.trim(), "stderr": clip(&stderr, 4000)}));
+    if !v.is_object() {
+        v = json!({"output": v});
+    }
+    let failed = code != 0 || v["verdict"] == "fail";
+    if v.get("verdict").is_none() {
+        v["verdict"] = json!(if failed { "fail" } else { "info" });
+    }
+    if failed && v.get("error").is_none() && !stderr.trim().is_empty() {
+        v["error"] = json!(clip(stderr.trim(), 4000));
+    }
+    let v = deliver(&project, v);
+    let text = v.to_string();
+    let mut r = json!({"content": [{"type": "text", "text": text}], "structuredContent": v});
+    if failed {
+        r["isError"] = json!(true);
+    }
+    r
+}
+
+pub const SKILL: &str = include_str!("../../skills/training-fast-anything/SKILL.md");
+pub const RESOURCES: &[(&str, &str)] = &[
+    ("SKILL.md", SKILL),
+    ("numerics.md", include_str!("../../skills/training-fast-anything/numerics.md")),
+    ("workflow.md", include_str!("../../skills/training-fast-anything/workflow.md")),
+    ("domains/rl-env.md", include_str!("../../skills/training-fast-anything/domains/rl-env.md")),
+    ("domains/llm.md", include_str!("../../skills/training-fast-anything/domains/llm.md")),
+    ("domains/sim.md", include_str!("../../skills/training-fast-anything/domains/sim.md")),
+    ("domains/kernels.md", include_str!("../../skills/training-fast-anything/domains/kernels.md")),
+];
+
+fn rules_text() -> String {
+    std::fs::read_to_string(std::env::current_dir().unwrap_or_default().join(".tfa").join("RULES.md")).unwrap_or_default()
+}
+
+fn prompt(name: &str, args: &J) -> Option<J> {
+    let body = match name {
+        "speed_up_training" => format!("{SKILL}\n\n---\nUser rules (.tfa/RULES.md):\n{}\n---\nSpeed up this training run: {}", rules_text(), args["command"].as_str().unwrap_or("(find out how training is started)")),
+        "port_kernel" => format!("{SKILL}\n\n---\nUser rules (.tfa/RULES.md):\n{}\n---\nOptimize unit `{}`: tfa_record, write the candidate, tfa_diff until it passes, tfa_gate, tfa_bench. Never edit recordings or tolerance.", rules_text(), args["unit"].as_str().unwrap_or("?")),
+        _ => return None,
+    };
+    Some(json!({"description": name, "messages": [{"role": "user", "content": {"type": "text", "text": body}}]}))
+}
+
+pub fn handle(req: &J) -> Option<J> {
+    let id = req.get("id").cloned();
+    let method = req["method"].as_str().unwrap_or("");
+    let params = &req["params"];
+    let result: Result<J, (i64, String)> = match method {
+        "initialize" => Ok(json!({
+            "protocolVersion": params["protocolVersion"].as_str().unwrap_or(PROTOCOL),
+            "capabilities": {"tools": {"listChanged": false}, "prompts": {"listChanged": false}, "resources": {"listChanged": false}},
+            "serverInfo": {"name": "tfa", "version": env!("CARGO_PKG_VERSION")},
+            "instructions": "training-fast-anything: make training faster and prove it is still correct. Loop: tfa_doctor -> tfa_profile -> tfa_plan (pillar + ontology) -> tfa_init/tfa_record -> write candidate -> tfa_diff -> tfa_gate -> tfa_bench -> tfa_enable -> tfa_report. Read tfa_rules first. Never edit recordings or loosen tolerance yourself.",
+        })),
+        "ping" => Ok(json!({})),
+        "tools/list" => Ok(json!({"tools": tools_list()})),
+        "tools/call" => Ok(call_tool(params["name"].as_str().unwrap_or(""), &params.get("arguments").cloned().unwrap_or(json!({})))),
+        "prompts/list" => Ok(json!({"prompts": [
+            {"name": "speed_up_training", "description": "Full flow on a training command", "arguments": [{"name": "command", "required": false}]},
+            {"name": "port_kernel", "description": "Optimize one recorded unit", "arguments": [{"name": "unit", "required": true}]}]})),
+        "prompts/get" => prompt(params["name"].as_str().unwrap_or(""), &params["arguments"]).ok_or((-32602, "unknown prompt".into())),
+        "resources/list" => Ok(json!({"resources": RESOURCES.iter().map(|(n, _)| json!({"uri": format!("tfa://skills/training-fast-anything/{n}"), "name": n, "mimeType": "text/markdown"})).collect::<Vec<_>>()})),
+        "resources/read" => {
+            let uri = params["uri"].as_str().unwrap_or("");
+            RESOURCES.iter().find(|(n, _)| uri.ends_with(&format!("/{n}"))).map(|(_, t)| json!({"contents": [{"uri": uri, "mimeType": "text/markdown", "text": t}]})).ok_or((-32602, format!("unknown resource {uri}")))
+        }
+        m if m.starts_with("notifications/") => return None,
+        _ => Err((-32601, format!("method not found: {method}"))),
+    };
+    let id = id?;
+    Some(match result {
+        Ok(r) => json!({"jsonrpc": "2.0", "id": id, "result": r}),
+        Err((c, m)) => json!({"jsonrpc": "2.0", "id": id, "error": {"code": c, "message": m}}),
+    })
+}
+
+pub fn serve() {
+    let stdin = std::io::stdin();
+    let mut out = std::io::stdout();
+    for line in stdin.lock().lines() {
+        let Ok(line) = line else { break };
+        if line.trim().is_empty() {
+            continue;
+        }
+        let resp = match serde_json::from_str::<J>(&line) {
+            Ok(req) => handle(&req),
+            Err(e) => Some(json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": e.to_string()}})),
+        };
+        if let Some(r) = resp {
+            let _ = writeln!(out, "{r}");
+            let _ = out.flush();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn argv_mapping() {
+        let t = TOOLS.iter().find(|t| t.name == "tfa_init").unwrap();
+        let a = argv(t, &json!({"unit": "u", "sources": ["a.py", "b.py"], "force": true, "original": "python x.py"})).unwrap();
+        assert_eq!(a, vec!["--json", "init", "u", "--original", "python x.py", "--sources", "a.py", "--sources", "b.py", "--force"]);
+        let p = TOOLS.iter().find(|t| t.name == "tfa_profile").unwrap();
+        assert_eq!(argv(p, &json!({"command": ["python", "t.py"]})).unwrap(), vec!["--json", "profile", "--", "python", "t.py"]);
+        assert!(argv(t, &json!({})).is_err());
+    }
+    #[test]
+    fn paging() {
+        let dir = std::env::temp_dir().join(format!("tfa-mcp-page-{}", std::process::id()));
+        let big = json!({"verdict": "info", "rows": (0..5000).map(|i| format!("row {i}")).collect::<Vec<_>>()});
+        let d = deliver(&dir, big);
+        let id = d["delivery"]["result_id"].as_str().unwrap().to_string();
+        let p = result_page(&dir, &id, Some("/rows"), 0, 1000).unwrap();
+        assert!(p["chunk"].as_str().unwrap().contains("row 0"));
+        assert!(p["next_offset"].is_number());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+    #[test]
+    fn protocol_basics() {
+        let r = handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})).unwrap();
+        assert_eq!(r["result"]["serverInfo"]["name"], "tfa");
+        let l = handle(&json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})).unwrap();
+        let names: Vec<&str> = l["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+        for n in ["tfa_profile", "tfa_plan", "tfa_query", "tfa_explain", "tfa_record", "tfa_diff", "tfa_fuzz", "tfa_bench", "tfa_compare", "tfa_gate", "tfa_enable", "tfa_disable", "tfa_shadow", "tfa_report", "tfa_status", "tfa_rules", "tfa_log", "tfa_doctor", "tfa_selftest", "tfa_result"] {
+            assert!(names.contains(&n), "{n}");
+        }
+        assert!(handle(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"})).is_none());
+        let res = handle(&json!({"jsonrpc": "2.0", "id": 3, "method": "resources/read", "params": {"uri": "tfa://skills/training-fast-anything/numerics.md"}})).unwrap();
+        assert!(res["result"]["contents"][0]["text"].as_str().unwrap().len() > 100);
+        let pr = handle(&json!({"jsonrpc": "2.0", "id": 4, "method": "prompts/get", "params": {"name": "port_kernel", "arguments": {"unit": "u"}}})).unwrap();
+        assert!(pr["result"]["messages"][0]["content"]["text"].as_str().unwrap().contains("unit `u`"));
+    }
+}

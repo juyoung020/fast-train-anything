@@ -40,7 +40,7 @@ techniques:
       - 관절 종류가 늘수록 variant 인스턴스화로 컴파일 시간·바이너리 크기가 커진다(추정)
     training_use: 개체(로봇·관절)별 분기를 런타임 if가 아니라 템플릿 특수화로 풀면 스텝 루프의 분기·가상호출 비용이 사라진다
   - id: kinematic-tree-sparsity
-    new: true
+    new: false
     name: 운동학 트리 희소성(부모 배열·서브트리 크기)으로 관성행렬 분해·곱 비용 축소
     category: problem-structure
     bottlenecks: [algorithmic-complexity]
@@ -57,7 +57,7 @@ techniques:
       - 트리 구조가 아닌 폐루프는 별도 알고리즘(loop-constrained-aba) 필요
     training_use: 다관절 로봇 시뮬에서 밀집 nv×nv 분해 대신 조상 사슬만 도는 분해를 쓰면 O(nv^3)이 트리 깊이 의존 비용으로 준다
   - id: analytical-rbd-derivatives
-    new: true
+    new: false
     name: 동역학 알고리즘의 해석적 미분(RNEA/ABA/접촉 동역학 미분, 2차 미분)
     category: differentiation
     bottlenecks: [algorithmic-complexity, wallclock-eval-cost]
@@ -73,7 +73,7 @@ techniques:
       - 순방향 단계에서 미분용 중간값(oh, of 등)을 저장해야 해서 Data가 커진다
     training_use: 궤적 최적화·미분 가능 시뮬·모델 기반 RL에서 유한차분/일반 AD 대신 해석적 야코비안을 쓰면 기울기 비용이 순방향 몇 배 수준으로 준다
   - id: ad-tape-codegen-compiled-lib
-    new: true
+    new: false
     name: CppAD 테이프를 C 소스로 생성해 -Ofast 컴파일한 동적 라이브러리로 평가
     category: codegen
     bottlenecks: [python-overhead, algorithmic-complexity]
@@ -94,7 +94,7 @@ techniques:
       - existLib로 이미 만든 라이브러리를 재사용하므로 모델이 바뀌면 캐시 무효화를 직접 챙겨야 한다(추정)
     training_use: 고정 로봇 모델의 동역학·야코비안을 한 번 기호 추적해 분기 없는 직선 C 코드로 만들고 캐시하면 매 스텝 평가가 템플릿 일반 코드보다 빨라진다
   - id: per-thread-model-data-pool
-    new: true
+    new: false
     name: 스레드마다 Model/Data 사본을 둔 풀 + OpenMP static 배치 분배
     category: cpu-parallel
     bottlenecks: [load-imbalance, lock-contention]
@@ -115,7 +115,7 @@ techniques:
       - 작업량이 개체마다 다르면 static 스케줄이 불균형을 만든다
     training_use: CPU 병렬 환경 배치(q·v·tau를 열로 묶은 행렬)에서 스레드 로컬 작업공간을 미리 만들어 두면 공유 상태 경합 없이 배치 스텝을 돈다
   - id: anderson-acceleration
-    new: true
+    new: false
     name: 고정점 반복(ADMM)에 Anderson 가속 + 악화 시 이력 리셋 안전장치
     category: convergence-control
     bottlenecks: [iteration-count]
@@ -135,7 +135,7 @@ techniques:
       - 가속 반복이 원시 실현가능성을 악화시키면 가속 전 반복으로 되돌리고 이력을 비워야 한다
     training_use: 접촉 풀이·암시적 적분처럼 반복 고정점 문제가 스텝 안에 있으면 Anderson 가속으로 반복 수를 줄여 스텝 시간을 줄인다
   - id: adaptive-penalty-update
-    new: true
+    new: false
     name: ADMM 벌점 rho를 스펙트럼(최대·최소 고유값)/OSQP/선형 규칙으로 적응 갱신
     category: convergence-control
     bottlenecks: [iteration-count, ill-conditioning]
@@ -151,7 +151,7 @@ techniques:
       - rho를 바꾸면 분해(updateDamping)를 다시 해야 하므로 rho_min_update_frequency로 갱신 빈도 제한
     training_use: 스텝 안 반복 풀이의 벌점·스텝 크기를 문제 조건수에 맞춰 자동 조정하면 고정 설정보다 적은 반복으로 수렴한다
   - id: solver-warm-start
-    new: true
+    new: false
     name: 이전 해를 결과 구조체에 담아 다음 풀이의 초기값으로 사용
     category: warm-start-continuation
     bottlenecks: [iteration-count]
@@ -165,7 +165,7 @@ techniques:
       - 접촉 집합이 바뀌면 이전 해가 오히려 나쁜 초기값이 될 수 있다(추정)
     training_use: 연속 스텝 사이 접촉력·고유값 추정치를 재사용하면 시뮬 스텝당 반복 수가 줄어든다
   - id: pin-threads-same-core-type
-    new: true
+    new: false
     name: 병렬 벤치는 같은 코어 종류(P/E)에, 코어당 스레드 1개로 고정
     category: measurement
     bottlenecks: [measurement-error]

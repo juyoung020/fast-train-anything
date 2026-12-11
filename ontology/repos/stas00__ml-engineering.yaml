@@ -28,7 +28,7 @@ speed_claims:
     caveats: [torch 2.14.0+cu130]
 techniques:
   - id: achievable-peak-measurement
-    new: true
+    new: false
     name: 이론 피크 대신 실측 달성 가능 행렬곱 TFLOPS(MAMF)·지속 TFLOPS(MSMF)를 MFU의 분모로
     category: measurement
     bottlenecks: [measurement-error, tensor-core-underuse]
@@ -49,8 +49,8 @@ techniques:
       - 짧은 버스트(부스트 클록)와 전력 포화 지속값이 10~17%p 차이 — 학습 처리량은 MSMF로 판단
       - 형제 GPU가 바쁘면 전력 공유로 값이 바뀜(siblings_idle 확인)
     training_use: "MFU = 실측 FLOP/s ÷ MSMF로 계산해야 '아직 짜낼 여지'를 바르게 본다"
-  - id: wave-tile-quantized-shapes
-    new: true
+  - id: wave-quantization-tile-select
+    new: false
     name: 텐서코어 정렬(128B/원소크기 배수)·출력 타일(128x256) 배수·타일 수가 SM 수 배수(꽉 찬 마지막 웨이브)인 형상 선택
     category: tensor-cores
     bottlenecks: [tensor-core-underuse, low-occupancy, tail-latency]
@@ -67,7 +67,7 @@ techniques:
       - 타일 힌트는 대략값(cuBLAS 실제 타일은 형상마다 다름), NVIDIA에서만 검증
     training_use: 은닉 크기·배치×시퀀스를 SM 수·타일에 맞추면 같은 모델이 더 높은 TFLOPS(정책망 폭 선택에도 적용)
   - id: background-telemetry-sampler
-    new: true
+    new: false
     name: 측정 루프와 별도 스레드에서 전력·클록을 20ms마다 샘플해 각 반복을 클록에 귀속(반복별 동기화 없이)
     category: measurement
     bottlenecks: [measurement-error, gpu-idle]

@@ -8,7 +8,7 @@ summary: 가장 널리 쓰이는 파이썬 HPO 프레임워크. TPE(다변량·�
 speed_claims: []
 techniques:
   - id: tpe-density-ratio-sampling
-    new: true
+    new: false
     name: TPE — 상위 γ 비율(10%, 최대 25개) 좋은/나쁜 시행으로 두 Parzen 밀도를 세우고 l(x)/g(x) 최대 후보(24개 중) 선택
     category: hyperparameter-optimization
     bottlenecks: [sample-efficiency, wallclock-eval-cost]
@@ -42,7 +42,7 @@ techniques:
       - "비정상 종료로 남은 '좀비' RUNNING 시행도 회피 대상이 됨 — RDB heartbeat 로 FAIL 처리"
     training_use: GPU 여러 장에서 동시에 HPO 할 때 중복 제안을 막는다.
   - id: async-successive-halving-pruning
-    new: true
+    new: false
     name: 비동기 연속 반감(ASHA) — 단계(rung) 도달 시 그때까지 완료된 경쟁자 중 상위 1/η 이면 승격, 아니면 즉시 중단(동기 대기 없음)
     category: hyperparameter-optimization
     bottlenecks: [wallclock-eval-cost, gpu-idle, straggler]
@@ -62,7 +62,7 @@ techniques:
       - "trial.report(value, step) 을 학습 루프에서 주기적으로 불러야 동작"
     training_use: 워커가 단계별 동기화를 기다리지 않으므로 GPU 가 놀지 않고, 나쁜 RL 설정은 초기 스텝에서 바로 끊는다.
   - id: median-stopping-pruner
-    new: true
+    new: false
     name: 같은 스텝의 이전 시행 중간값보다 나쁘면 중단(Median/Percentile), 문제 인스턴스 평균 최적화엔 Wilcoxon 부호순위 검정 프루너
     category: hyperparameter-optimization
     bottlenecks: [wallclock-eval-cost]
@@ -94,7 +94,7 @@ techniques:
       - "gc_after_trial 로 시행마다 gc.collect — 메모리 누수 대응이지만 비용 있음"
     training_use: 길이가 제각각인 학습 시행을 배치 단위로 기다리지 않고 빈 슬롯마다 바로 새 시행 투입.
   - id: incremental-remote-cache
-    new: true
+    new: false
     name: RDB 저장소 래퍼가 '마지막 완료 id 이후 + 미완료 id 집합'만 증분 조회해 캐시
     category: data-pipeline
     bottlenecks: [serialization, lock-contention, python-overhead]
@@ -111,7 +111,7 @@ techniques:
       - "get_all_trials 는 기본 deepcopy — 샘플러 내부는 deepcopy=False 로 지연시간 절감"
     training_use: 많은 시행이 쌓인 HPO 에서 매 제안마다 DB 전체를 다시 읽지 않는다.
   - id: append-only-journal-storage
-    new: true
+    new: false
     name: 저널(추가 전용 로그) 저장소 — 쓰기 append 에만 파일 락(symlink/O_EXCL), 읽기는 락 없이 크기 스냅숏+줄 오프셋 캐시로 증분 재생
     category: thread-sync-reduction
     bottlenecks: [lock-contention, serialization]
@@ -135,7 +135,7 @@ techniques:
       - "주기적으로 메모리 스냅숏(pickle) 저장해 재생 시간 단축"
     training_use: 여러 노드 학습 워커가 공유 파일시스템 하나로 HPO 상태를 공유할 때 DB 서버 없이 락 경합을 append 순간으로 줄인다.
   - id: heartbeat-zombie-trial-recovery
-    new: true
+    new: false
     name: 시행별 heartbeat 스레드 — 끊긴 시행을 FAIL 로 바꿔 재시도·샘플링 왜곡 방지
     category: hyperparameter-optimization
     bottlenecks: [correctness-risk]

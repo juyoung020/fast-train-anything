@@ -8,7 +8,7 @@ summary: 분산 실행 엔진. 이 영역에서는 Ray Data 의 스트리밍 실
 speed_claims: []
 techniques:
   - id: streaming-executor-backpressure
-    new: true
+    new: false
     name: 단계 사이 큐 적체 / 하류 처리 용량 비율과 객체 저장소 예산으로 상류 작업 발행을 멈추는 역압
     category: scheduling-batching
     bottlenecks: [memory-capacity, dataloader-stall, load-imbalance]
@@ -27,7 +27,7 @@ techniques:
       - 역압이 없으면 빠른 상류(읽기)가 객체 저장소를 채워 디스크 스필 발생
     training_use: 비동기 액터-학습자 구조에서 경험 큐가 학습자 처리 속도의 일정 배수를 넘으면 액터 수집을 멈춘다
   - id: operator-fusion-map-chain
-    new: true
+    new: false
     name: 연속된 호환 map 연산자를 한 작업으로 융합해 중간 블록 직렬화·객체 저장소 왕복을 없앰
     category: preprocessing-reduction
     bottlenecks: [serialization, memory-roundtrip, preprocessing-cost]
@@ -44,7 +44,7 @@ techniques:
       - 자원 요구(GPU·actor)나 동시성 설정이 다르면 융합 불가
     training_use: 전처리 단계 여러 개를 한 함수로 합쳐 프로세스 간 직렬화를 한 번으로
   - id: throughput-ranked-op-selection
-    new: true
+    new: false
     name: 자원·역압 조건을 통과한 연산자 중 순위 함수로 다음에 작업을 띄울 연산자를 선택
     category: scheduling-batching
     bottlenecks: [load-imbalance, gpu-idle]

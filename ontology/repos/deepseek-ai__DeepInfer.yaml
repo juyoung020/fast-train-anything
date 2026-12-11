@@ -22,7 +22,7 @@ techniques:
     pitfalls: ["다음 스텝 스케줄 시점에 이전 스텝 결과(신뢰도)가 없다 — 총 예산만 CPU 가 정하고 요청별 길이는 GPU 커널이 재계산."]
     training_use: "RL 롤아웃·학습 루프에서 로그·후처리·다음 배치 준비를 GPU 실행과 한 스텝 어긋나게 겹친다."
   - id: forbid-cuda-sync-guard
-    new: true
+    new: false
     name: 핫 경로를 forbid_cuda_sync() 스코프로 감싸 torch.cuda.set_sync_debug_mode('error') — 숨은 호스트 동기화를 즉시 예외로(스레드별 스택 중재로 중첩·교차 안전)
     category: verification
     bottlenecks: [host-sync]
@@ -37,8 +37,8 @@ techniques:
     effect: null
     pitfalls: ["전역 모드 저장/복원 방식은 스레드 교차 시 error 가 새어 나감 — 스레드별 스택 중재기 필요(테스트로 고정)."]
     training_use: "학습 스텝 안 .item()/.tolist()/bool(tensor) 같은 숨은 동기화를 CI 에서 잡는다."
-  - id: batch-invariant-inference
-    new: true
+  - id: batch-invariant-kernels
+    new: false
     name: 배치 구성과 무관하게 같은 입력이면 같은 출력(커널 리덕션 순서 고정), 고정 seq_seed 로 결정적 샘플링
     category: verification
     bottlenecks: [correctness-risk, numerical-drift]
@@ -52,7 +52,7 @@ techniques:
     pitfalls: ["MTP varlen(가변 길이 검증)은 꺼야 결정적."]
     training_use: "RL 에서 롤아웃 엔진과 학습 엔진의 logprob 불일치(off-policy 오차)를 줄인다."
   - id: confidence-scheduled-verification
-    new: true
+    new: false
     name: 초안 토큰별 수락 확률을 신뢰도 헤드로 예측해, 측정한 처리량 곡선 기준 기대 처리량을 최대화하는 접두 길이만 검증(고정 5 대신 가변)
     category: speculative-decoding
     bottlenecks: [compute-bound, latency-bound]
@@ -66,7 +66,7 @@ techniques:
     pitfalls: ["동시성 16 에서는 -1.5% — 계산이 남을 때는 고정이 낫다."]
     training_use: "롤아웃 생성 가속 시 검증 계산을 기대 이득이 큰 토큰에만."
   - id: swa-bounded-replay
-    new: true
+    new: false
     name: SWA KV 캐시가 없을 때 마지막 128 토큰만 재계산하고 창을 재생 구간 안으로 자른 근사 SWA 캐시 — 재계산 비용을 문맥 길이와 무관한 상수로
     category: kv-cache
     bottlenecks: [wallclock-eval-cost, compute-bound]
@@ -80,7 +80,7 @@ techniques:
     pitfalls: ["근사이므로 정확도 검증 필요(예제 yoco_equiv.py)."]
     training_use: "캐시 재구성에 긴 재계산이 필요하면 짧은 꼬리만 근사 재생."
   - id: cost-model-solved-chunk-size
-    new: true
+    new: false
     name: 프리필 청크 크기를 고정하지 않고, 적합한 이차 비용모델 cost(q,c) 를 스텝 시간 예산으로 풀어 최대 q(≤32,768)를 구함; 예산은 DP 그룹 all-reduce MIN
     category: scheduling-batching
     bottlenecks: [tail-latency, load-imbalance]
@@ -94,7 +94,7 @@ techniques:
     pitfalls: []
     training_use: "가변 길이 배치를 토큰 수가 아니라 예측 시간으로 채운다(어텐션의 이차항 반영)."
   - id: lock-free-shm-broadcast-ring
-    new: true
+    new: false
     name: 랭크 간 스케줄 결과를 /dev/shm 2의 거듭제곱 링버퍼 + 랭크별 lock-free atomic 커서(release/acquire)로 브로드캐스트, 대기는 pause/yield 스핀
     category: thread-sync-reduction
     bottlenecks: [lock-contention, serialization, host-sync]
@@ -123,7 +123,7 @@ techniques:
     pitfalls: ["핀 호스트 메모리를 커널이 직접 쓸 때 원 버퍼는 그래프 완료까지 살아 있어야 하고 CPU 는 완료 이벤트 후 읽기."]
     training_use: "작은 고정 모양 스텝(디코드·정책 추론)은 그래프 캡처 + 핀 메모리 직접 쓰기로 D2H 복사도 없앤다."
   - id: gdr-rdma-swap-in
-    new: true
+    new: false
     name: KV 블록처럼 잘게 쪼개진 H2D 복사를 CUDA 복사 엔진 대신 GPUDirect RDMA NIC 로 — PCIe 를 채우고 SM 을 쓰지 않음; 층별로 forward 와 겹침
     category: communication-overlap
     bottlenecks: [pcie-transfer, gpu-idle]
@@ -135,7 +135,7 @@ techniques:
     pitfalls: []
     training_use: "작은 조각 다수의 호스트→GPU 전송은 복사 엔진 효율이 낮다 — 묶거나 RDMA 경로."
   - id: deterministic-address-host-offload
-    new: true
+    new: false
     name: 입력 토큰만으로 주소가 정해지는 Engram 표를 호스트 메모리(RDMA 등록)에 두고 forward 시작에 단방향 RDMA 읽기로 백그라운드 전송
     category: memory-saving
     bottlenecks: [memory-capacity, pcie-transfer]

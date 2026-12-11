@@ -27,7 +27,7 @@ techniques:
     pitfalls: [nIsPow2 같은 템플릿 분기로 경계 검사를 컴파일 시간에 제거해야 빠름]
     training_use: 손실·노름·통계 축소 커널의 기본형
   - id: single-pass-grid-reduction-ticket
-    new: true
+    new: false
     name: 블록마다 부분합 기록 → __threadfence → atomicInc 티켓으로 마지막 블록만 최종 합산 — 두 번째 커널 실행·호스트 동기 제거
     category: thread-sync-reduction
     bottlenecks: [launch-overhead, host-sync]
@@ -46,7 +46,7 @@ techniques:
       - 카운터를 마지막 블록이 0 으로 되돌려야 다음 실행 정상
     training_use: 그래드 노름·손실 합산을 한 커널로 끝내 실행 수와 동기 감소
   - id: warp-aggregated-atomics
-    new: true
+    new: false
     name: coalesced_threads() 로 활성 스레드를 모아 대표 하나만 atomicAdd(size) 후 shfl 로 기준값 배포 — 원자연산 수를 워프당 1회로
     category: thread-sync-reduction
     bottlenecks: [lock-contention, instruction-throughput]
@@ -61,8 +61,8 @@ techniques:
     effect: null
     pitfalls: []
     training_use: 스트림 압축·가변 길이 출력 버퍼 인덱스 할당(리플레이 버퍼·희소 수집)에서 경합 감소
-  - id: stream-ordered-allocation
-    new: true
+  - id: stream-aware-memory-pool
+    new: false
     name: cudaMallocAsync/cudaFreeAsync 와 메모리 풀(ReleaseThreshold) 로 할당을 스트림 순서에 넣어 장치 전체 동기·OS 할당 비용 제거
     category: gpu-residency
     bottlenecks: [host-sync, gpu-idle]

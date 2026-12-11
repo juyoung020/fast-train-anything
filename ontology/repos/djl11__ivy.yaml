@@ -30,7 +30,7 @@ speed_claims:
       - "원 함수 쪽은 첫 호출(백엔드 초기화 포함 추정)이라 비교가 불공정"
 techniques:
   - id: trace-prune-wrapper-ops
-    new: true
+    new: false
     name: 함수 호출을 기록해 출력에서 역추적, 래퍼·미사용 연산을 뺀 DAG 로 재실행
     category: jit-compilation
     bottlenecks: [python-overhead]
@@ -49,7 +49,7 @@ techniques:
       - "id(메모리 주소)로 입출력 연결 — 텐서 재사용·인플레이스에 취약(추정)"
     training_use: 다층 래퍼(추상화 레이어)가 있는 환경·정책 코드를 한 번 트레이스해 원시 연산만 남긴 함수로 바꿔 파이썬 오버헤드를 없앤다.
   - id: transpose-hoisting-data-format
-    new: true
+    new: false
     name: 연속 conv 블록 앞뒤에만 NCHW↔NHWC 전치를 두는 AST 최적화
     category: memory-layout
     bottlenecks: [memory-roundtrip]

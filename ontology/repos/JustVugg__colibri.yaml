@@ -38,7 +38,7 @@ speed_claims:
     caveats: ["모델 구조 특성"]
 techniques:
   - id: heat-based-tiered-residency
-    new: true
+    new: false
     name: 측정한 사용 빈도로 가중치를 VRAM/RAM/디스크 계층에 배치(LRU+고정 핫셋)
     category: memory-layout
     bottlenecks: [memory-capacity, pcie-transfer]
@@ -52,7 +52,7 @@ techniques:
       - "추정 계산 균형으로 배치하면 쓸모 있는 상주 가중치를 쫓아내 -46.2%(failure ledger)"
     training_use: VRAM 보다 큰 리플레이 버퍼·상대 풀·모델 풀은 사용 빈도로 GPU/RAM/디스크에 나눠 두고 핫셋을 고정한다.
   - id: async-prefetch-overlap
-    new: true
+    new: false
     name: 로더 풀이 빠진 블록을 읽는 동안 상주분 계산, 배치당 한 번만 읽기
     category: async-pipelining
     bottlenecks: [pcie-transfer, dataloader-stall, gpu-idle]
@@ -65,7 +65,7 @@ techniques:
       - "상주 디코드에선 층 앞 프리페치가 PCIe·어텐션과 경합해 -2.5%(failure ledger) — 실제 콜드 미스가 있을 때만"
     training_use: 디스크/호스트에서 오는 데이터(오프라인 RL 데이터셋 등)는 다음 배치를 계산 중에 미리 읽고 같은 블록을 배치 내 한 번만 가져온다.
   - id: multi-disk-mirror-read
-    new: true
+    new: false
     name: 두 번째 NVMe 사본에서 병렬 읽기
     category: data-pipeline
     bottlenecks: [memory-bandwidth]
@@ -79,7 +79,7 @@ techniques:
     pitfalls: []
     training_use: 대용량 데이터셋 스트리밍 학습은 사본을 다른 컨트롤러 디스크에 두고 읽기를 나눈다.
   - id: numa-interleave-bandwidth
-    new: true
+    new: false
     name: 상주 가중치를 NUMA 노드에 인터리브해 메모리 컨트롤러 둘 다 사용
     category: cpu-parallel
     bottlenecks: [memory-bandwidth]
@@ -94,7 +94,7 @@ techniques:
       - "cudaHostAlloc 고정 메모리는 NUMA 인터리브를 깨 CPU 대역폭 38 GB/s 로 하락"
     training_use: 듀얼 소켓 CPU 에서 환경·버퍼를 돌릴 때 큰 배열은 인터리브해 대역폭을 합친다.
   - id: scheduling-only-autotune
-    new: true
+    new: false
     name: 품질 무관 스케줄링 손잡이만 결정론적 재생으로 자동 튜닝
     category: measurement
     bottlenecks: [developer-time, measurement-error]
@@ -108,7 +108,7 @@ techniques:
     pitfalls: []
     training_use: 학습 처리량 튜너는 스레드 수·파이프라인 깊이 같은 결과 불변 손잡이만 돌리고, 결과를 바꾸는 설정(정밀도·배치 등)은 정확도 게이트로 따로 판정한다.
   - id: gated-speculation
-    new: true
+    new: false
     name: 이득일 때만 켜는 추측 실행(MTP 초안 + 손익 게이트)
     category: speculative-decoding
     bottlenecks: [iteration-count]
@@ -123,7 +123,7 @@ techniques:
       - "DeepSeek V4 처럼 초안 비용이 더 크면 끔"
     training_use: "추정: 학습 루프에서도 결과 동일한 투기적 실행(예 다음 롤아웃 선계산)은 손익을 측정해 조건부로만 켠다."
   - id: interleaved-ab-measurement
-    new: true
+    new: false
     name: 같은 프로세스 ABBA 교차 측정
     category: measurement
     bottlenecks: [measurement-error]
@@ -139,7 +139,7 @@ techniques:
     pitfalls: []
     training_use: 학습 속도 A/B 는 같은 세션에서 번갈아 재고 독립 대조 지표(CPU 대역폭 등)가 흔들리면 측정 중단.
   - id: negative-result-ledger
-    new: true
+    new: false
     name: 실패 원장(기각 이유 + 재개 조건) 유지
     category: measurement
     bottlenecks: [developer-time]

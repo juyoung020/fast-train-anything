@@ -1,8 +1,10 @@
 # 케이스 입력 배열을 1차원 디바이스 메시에 NamedSharding 으로 분배 (`world-axis-sharding`)
 
 - 분류: `multi-device`
-- 병목: `low-occupancy`
-- 사용 저장소: 1개
+- 병목: `low-occupancy`, `memory-capacity`
+- 사용 저장소: 2개
+
+다른 이름: 월드 축 NamedSharding, 모델 파라미터는 복제 / 케이스 입력 배열을 1차원 디바이스 메시에 NamedSharding 으로 분배
 
 ## 사례
 
@@ -16,4 +18,9 @@
 self.mesh = Mesh(devices=mesh_utils.create_device_mesh((jax.device_count(),)), axis_names=('x'))
 xshard = jax.device_put(self.xpoints, NamedSharding(self.mesh, P('x')))
 ```
+
+### [learnsyslab/crazyflow](../../analyses/learnsyslab__crazyflow.md)
+
+- 근거: [crazyflow/sim/sharding.py · world_mesh / placement (PartitionSpec(WORLD_AXIS) vs PartitionSpec())](https://github.com/learnsyslab/crazyflow/blob/e9d5f32243830e0c4d779fca11ee0e3051765486/crazyflow/sim/sharding.py)
+- 학습에 쓰는 법: 독립 월드는 통신 없이 장치에 나눈다.
 

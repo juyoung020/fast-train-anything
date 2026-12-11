@@ -8,7 +8,7 @@ summary: BYU 항공기 설계 강의용 Python 공력·안정성·추진 해석 
 speed_claims: []
 techniques:
   - id: memory-bounded-chunked-vlm
-    new: true
+    new: false
     name: "32 MiB 작업 메모리 상한 청킹과 공유변 중복 허용으로 NumPy 전면 벡터화 Biot-Savart 영향계수 조립"
     category: vectorization
     bottlenecks: [memory-capacity, python-overhead]
@@ -29,7 +29,7 @@ techniques:
       - "인접 패널 공유변을 중복 평가하므로 Julia 스칼라 루프 대비 산술 연산량은 다소 증가하지만 Python 인터프리터 루프 오버헤드를 완전히 제거하는 절충임"
     training_use: Python/NumPy 기반 N-body·패널·커널 행렬 조립에서 O(N^2) 중간 텐서 메모리 폭증을 막으면서 BLAS/SIMD 벡터화를 유지한다.
   - id: batched-primal-derivative-contraction
-    new: true
+    new: false
     name: "순환(gamma)과 5개 안정성 미분(alpha, beta, p, q, r)을 (k, N) 행렬로 묶어 단일 Biot-Savart 기하 패스와 einsum으로 동시 평가"
     category: vectorization
     bottlenecks: [wallclock-eval-cost, memory-bandwidth]
@@ -66,7 +66,7 @@ techniques:
       - "현재는 5개 우변을 개별 lu_solve 루프로 호출하며, 2D 행렬로 묶어 단일 BLAS-3 lu_solve로 넘기면 대형 패널에서 추가 가속 여지가 있음(추정)"
     training_use: 선형 시스템 행렬이 고정되고 다수 우변(안정성 미분·제어면·다중 하중)을 풀 때 O(N^3) 분해를 1회로 고정하고 O(N^2) 삼각 대입만 반복한다.
   - id: dependency-versioned-result-cache
-    new: true
+    new: false
     name: "파라미터 그룹별 단조 버전(Watched)과 선언적 의존성(@mode) + 값 해시 디스크 캐시로 무관한 변경 시 재해석 생략"
     category: data-pipeline
     bottlenecks: [wallclock-eval-cost, preprocessing-cost]
@@ -88,7 +88,7 @@ techniques:
       - "디스크 캐시는 pickle 직렬화를 사용하므로 신뢰된 로컬 환경에서만 사용해야 함"
     training_use: 다학제 설계 최적화·대화형 탐색에서 질량·추진 등 비공력 파라미터 변경 시 값비싼 VLM·공력 재계산을 건너뛴다.
   - id: mirror-symmetry-panel-halving
-    new: true
+    new: false
     name: "X-Z 평면 대칭 경상(symmetric=True)으로 종축 해석 시 패널 수를 절반으로 줄여 AIC 조립 4배·LU 분해 8배 절감"
     category: problem-structure
     bottlenecks: [algorithmic-complexity, memory-capacity]
@@ -106,7 +106,7 @@ techniques:
       - "대칭 조건을 켜면 횡·방향 계수(CY, Cl, Cn 및 그 미분)가 정확히 0으로 상쇄되므로 측풍·롤/요 해석에는 반드시 mirrored 형상과 symmetric=False를 써야 함"
     training_use: 대칭 형상의 종축 평형·최적화 스윕에서 자유도를 절반으로 축소해 밀집 선형풀이 비용을 이론상 8배 줄인다.
   - id: neural-surrogate-batch-eval
-    new: true
+    new: false
     name: "NeuralFoil 대리모델에 (alpha, Re, n_crit, xtr) 배열을 브로드캐스트 평탄화해 일괄 호출하고 UIUC .dat 파싱을 lru_cache로 메모이제이션"
     category: model-reduction
     bottlenecks: [wallclock-eval-cost, preprocessing-cost]

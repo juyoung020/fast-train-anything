@@ -27,7 +27,7 @@ techniques:
       - 재할당하면 shape 가 바뀌어 jit 재컴파일
     training_use: 개체 수가 변하는 상호작용(접촉·이웃)을 jit 안에서 정적 크기로 다루는 표준 패턴
   - id: verlet-skin-lazy-rebuild
-    new: true
+    new: false
     name: 컷오프에 스킨(dr_threshold)을 더해 이웃을 만들고, 최대 이동이 스킨/2 를 넘을 때만 lax.cond 로 재구성
     category: divergence
     bottlenecks: [algorithmic-complexity]
@@ -45,7 +45,7 @@ techniques:
       - 상자 변형 시 SVD 최소 신장률로 문턱 보정
     training_use: 비싼 탐색(근접 쌍·충돌 후보)을 매 스텝이 아니라 필요할 때만
   - id: cell-list-binning
-    new: true
+    new: false
     name: 셀 크기 ≥ 컷오프인 균일 격자에 입자를 해시해 이웃 후보를 27칸으로 제한, 셀이 상자/3 보다 작을 때만 사용
     category: algo-selection
     bottlenecks: [algorithmic-complexity]
@@ -61,7 +61,7 @@ techniques:
       - 작은 상자에서는 셀 리스트보다 O(N^2) 전체 후보가 나음 — 자동 판단
     training_use: 다수 에이전트·입자의 근접 질의를 O(N^2) 에서 O(N)으로
   - id: neighbor-format-dense-sparse
-    new: true
+    new: false
     name: 이웃 리스트 형식을 Dense([N,max]) / Sparse(쌍 목록) / OrderedSparse(i<j 절반)로 선택
     category: memory-layout
     bottlenecks: [memory-capacity, memory-bandwidth]
@@ -74,7 +74,7 @@ techniques:
       - Sparse 는 segment_sum 산포가 필요(가속기에서 원자 연산·정렬 비용)
     training_use: 쌍 상호작용이 대칭이면 OrderedSparse 로 계산·메모리 절반
   - id: grid-conv-for-irregular-tpu
-    new: true
+    new: false
     name: TPU에서는 입자를 복셀 칸(칸당 1개, 중심 오프셋 저장)에 넣고 이웃 변위를 (분리) 합성곱으로 계산
     category: algo-selection
     bottlenecks: [tensor-core-underuse, uncoalesced-access]
@@ -89,7 +89,7 @@ techniques:
       - 입자가 칸 밖으로 못 따라가면(frustrated) 이웃을 잃을 수 있음
     training_use: gather/scatter 가 느린 가속기(TPU)에선 불규칙 계산을 밀집 합성곱으로 바꿔 행렬 유닛 사용
   - id: differentiable-energy-to-force
-    new: true
+    new: false
     name: 에너지 함수만 쓰고 힘은 jax.grad 로 자동 생성
     category: differentiation
     bottlenecks: [developer-time, correctness-risk]

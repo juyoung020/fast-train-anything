@@ -8,7 +8,7 @@ summary: 운용 모달 해석(FDD·SSI·pLSCF) 파이썬 모듈. 핵심 수치 �
 speed_claims: []
 techniques:
   - id: nested-order-qr-reuse
-    new: true
+    new: false
     name: 관측행렬을 QR 한 번 분해, 모든 차수 n 은 R[:n,:n] 앞블록으로 풀기
     category: linear-algebra
     bottlenecks: [algorithmic-complexity]
@@ -27,7 +27,7 @@ techniques:
       - "R[:n,:n] 은 상삼각이라 inv 대신 solve_triangular 를 쓰면 더 싸고 안정적(추정)"
     training_use: 모델 차수·은닉 크기를 훑는 시스템 식별(대리 동역학 학습 전처리)에서 분해를 한 번만 하고 앞블록을 재사용해 차수 스윕 비용을 O(n^3) 한 번으로 만든다.
   - id: r-only-qr-compression
-    new: true
+    new: false
     name: 긴 데이터 Hankel 을 R 인자만 계산(mode="r")해 압축
     category: linear-algebra
     bottlenecks: [memory-capacity, algorithmic-complexity]

@@ -8,7 +8,7 @@ summary: 'Stanford CS336(언어 모델 처음부터) 2026 봄 과제 2 "Systems"
 speed_claims: []
 techniques:
   - id: online-softmax-flash-tiling
-    new: true
+    new: false
     name: FlashAttention-2 순전파가 출력 O와 행별 logsumexp L을 함께 저장(역전파 재계산용)
     category: attention-kernels
     bottlenecks: [activation-memory, memory-roundtrip]
@@ -26,7 +26,7 @@ techniques:
     pitfalls: ["PyTorch판(타일 루프)과 Triton판을 같은 autograd.Function 인터페이스로 — 같은 테스트로 둘 다 검증"]
     training_use: 어텐션 정책 학습에서 N^2 확률 행렬 대신 L(N개)만 저장하고 역전파에서 재계산
   - id: recompute-in-backward
-    new: true
+    new: false
     name: 역전파에서 저장한 L로 P를 다시 계산(활성 저장 대신 재계산)
     category: memory-saving
     bottlenecks: [activation-memory]
@@ -38,7 +38,7 @@ techniques:
     pitfalls: []
     training_use: 메모리 한계 학습에서 큰 중간값을 재계산으로 대체
   - id: bucketed-grad-reduce-overlap
-    new: true
+    new: false
     name: 기울기가 준비되는 대로 파라미터별 비동기 all-reduce를 걸어 역전파와 통신 겹치기
     category: communication-overlap
     bottlenecks: [communication, gpu-idle]
@@ -56,7 +56,7 @@ techniques:
     pitfalls: ["옵티마이저 step 전에 모든 비동기 핸들 wait 필요(on_after_backward 훅)", "파라미터별 통신은 작은 텐서가 많으면 지연 한계 — 버킷으로 묶는 게 다음 단계(PyTorch DDP 기본)"]
     training_use: 다중 GPU 학습에서 마지막 층 기울기부터 통신 시작
   - id: zero-redundancy-optimizer
-    new: true
+    new: false
     name: FSDP(가중치 샤딩, all-gather로 펼쳐 계산, reduce-scatter로 기울기) + 샤딩 옵티마이저 상태(ZeRO-1)
     category: memory-saving
     bottlenecks: [optimizer-state-memory, memory-capacity, communication]
@@ -75,7 +75,7 @@ techniques:
     pitfalls: ["bf16로 통신하고 마스터 가중치는 fp32 유지"]
     training_use: 큰 정책·월드모델 학습에서 옵티마이저 상태를 GPU 수로 나눈다
   - id: bf16-autocast-no-scaler
-    new: true
+    new: false
     name: bf16 계산·통신 + fp32 마스터 가중치(혼합 정밀도)
     category: low-precision-training
     bottlenecks: [memory-bandwidth, communication]
@@ -103,7 +103,7 @@ techniques:
     pitfalls: []
     training_use: 학습 루프의 로그 출력·조기 종료 판정을 주기적·비동기로
   - id: ddp-no-sync-grad-accumulation
-    new: true
+    new: false
     name: 기울기 누적 N-1번은 no_sync()로 all-reduce 생략
     category: communication-overlap
     bottlenecks: [communication]
@@ -115,7 +115,7 @@ techniques:
     pitfalls: ["누적 단계가 너무 많으면 학습 자체가 느려짐 — HF: GPU에 맞는 최대 배치를 먼저(1x64보다 4x16)"]
     training_use: 큰 유효 배치 RL 업데이트에서 통신 횟수 감소
   - id: pinned-host-staging
-    new: true
+    new: false
     name: DataLoader num_workers>0 + pin_memory=True로 입력 준비·전송을 학습과 겹치기
     category: preprocessing-reduction
     bottlenecks: [dataloader-stall, pcie-transfer, preprocessing-cost, gpu-idle]

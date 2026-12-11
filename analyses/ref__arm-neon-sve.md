@@ -14,4 +14,4 @@
   - 추정: 의존 체인을 숨기려면 독립 누산기가 약 8개 이상 필요하다.
 
 ## 연결된 기법
-- software-prefetch-hints, sve-predicated-vla-loop, int8-dot-matmul-intrinsics, fma-latency-multi-accumulator, isa-feature-tiered-kernels → ARM-software__acle.yaml
+- software-prefetch-distance, sve-predicated-vla-loop, int8-dot-instructions, fma-latency-multi-accumulator, isa-feature-tiered-kernels → ARM-software__acle.yaml

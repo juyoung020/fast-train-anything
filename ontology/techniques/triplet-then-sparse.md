@@ -2,7 +2,7 @@
 
 - 분류: `linear-algebra`
 - 병목: `algorithmic-complexity`, `memory-bandwidth`, `memory-roundtrip`, `python-overhead`
-- 사용 저장소: 2개 · 씨앗 목록에 없는 새 기법
+- 사용 저장소: 2개
 
 다른 이름: (행, 열, 값) 삼중항으로 조립 후 sparse 한 번 / 요소 루프에서 COO 삼중항 배열을 최대 크기로 사전할당 후 sparse() 한 번
 

@@ -2,9 +2,9 @@
 
 - 분류: `linear-algebra`
 - 병목: `algorithmic-complexity`, `ill-conditioning`
-- 사용 저장소: 3개
+- 사용 저장소: 5개
 
-다른 이름: DDP 후방 패스 — 노드별 작은 Q 블록 구성 후 Quu Cholesky로 K, k / 근위(proximal) Riccati 재귀로 LQ 부분문제 풀이 / 일반화 Riccati 역방향 재귀로 OCP KKT 계 풀이(등식 제약은 단계별 LU 랭크 분해로 다음 단계에 전달)
+다른 이름: DDP 후방 패스 — 노드별 작은 Q 블록 구성 후 Quu Cholesky로 K, k / HPIPM 내부점 QP(Riccati 재귀, BLASFEO 소형 행렬 커널), 모드 BALANCE 기본·SPEED/SPEED_ABS/ROBUST / iLQG 역방향 패스(Riccati) + boxQP 제어 제약 + 정규화 유형 선택 / 근위(proximal) Riccati 재귀로 LQ 부분문제 풀이 / 일반화 Riccati 역방향 재귀로 OCP KKT 계 풀이(등식 제약은 단계별 LU 랭크 분해로 다음 단계에 전달)
 
 ## 사례
 
@@ -13,6 +13,17 @@
 - 근거: [include/aligator/gar/proximal-riccati.hxx · ProximalRiccatiSolver::backward / forward](https://github.com/Simple-Robotics/aligator/blob/124457545837ca2e7647a88e4e238bd7c11abc5f/include/aligator/gar/proximal-riccati.hxx), [include/aligator/gar/riccati-kernel.hxx · ProximalRiccatiKernel::backwardImpl](https://github.com/Simple-Robotics/aligator/blob/124457545837ca2e7647a88e4e238bd7c11abc5f/include/aligator/gar/riccati-kernel.hxx)
 - 학습에 쓰는 법: 모델 기반 RL·MPC 정책 개선 단계의 LQ 부분문제를 밀집 KKT 대신 시간 재귀로 풀어 지평선 N에 선형 비용으로 만든다
 - 함정: 근위 항 mueq가 0에 가까우면 등식 제약 블록이 특이해진다
+
+### [acados/acados](../../analyses/acados__acados.md)
+
+- 근거: [acados/ocp_qp/ocp_qp_hpipm.c · d_ocp_qp_ipm_arg_set_default(BALANCE, ...), hpipm_mode](https://github.com/acados/acados/blob/49c5186b6957ffa00096165b1d4e2763877d6324/acados/ocp_qp/ocp_qp_hpipm.c)
+- 학습에 쓰는 법: 시간 구조 QP 는 희소 범용 솔버 대신 단계별 Riccati 로 O(N n^3) 에 푼다.
+- 함정: SPEED 모드는 강건성 감소
+
+### [google-deepmind/mujoco_mpc](../../analyses/google-deepmind__mujoco_mpc.md)
+
+- 근거: [mjpc/planners/ilqg/backward_pass.cc · (backward pass)](https://github.com/google-deepmind/mujoco_mpc/blob/ff572a21e7c2bf9fda62e1862a758da7e9a8719b/mjpc/planners/ilqg/backward_pass.cc), [mjpc/planners/ilqg/boxqp.h · (boxQP)](https://github.com/google-deepmind/mujoco_mpc/blob/ff572a21e7c2bf9fda62e1862a758da7e9a8719b/mjpc/planners/ilqg/boxqp.h)
+- 학습에 쓰는 법: 모델 기반 교사(iLQR)로 RL 시연을 만들 때 Riccati 구조로 지평선 선형 비용.
 
 ### [loco-3d/crocoddyl](../../analyses/loco-3d__crocoddyl.md)
 

@@ -8,7 +8,7 @@ summary: 구조화 생성(JSON 스키마·EBNF·정규식) 엔진. 문법 컴파
 speed_claims: []
 techniques:
   - id: adaptive-token-mask-cache
-    new: true
+    new: false
     name: 문법 컴파일 시 파서 상태별로 문맥 무관하게 정해지는 수락·거부 토큰을 미리 계산(작은 쪽만 저장 또는 비트셋), 디코드 때는 문맥 의존 '불확실' 토큰만 검사
     category: preprocessing-reduction
     bottlenecks: [preprocessing-cost, postprocessing-cost, gpu-idle]
@@ -26,7 +26,7 @@ techniques:
       - 컴파일 비용이 크므로 문법별 캐시(compiled grammar 재사용)가 전제
     training_use: 형식 제약 행동(JSON 도구 호출)을 내는 에이전트 RL 롤아웃에서 마스크 계산을 미리 해 두어 GPU 디코드 스텝 사이 CPU 대기를 줄인다(행동 마스크 일반에도 적용 — 상태별 유효 행동 집합 사전 계산)
   - id: sorted-vocab-prefix-sharing
-    new: true
+    new: false
     name: 어휘를 사전순 정렬해 이전 토큰과의 최장 공통 접두사(LCP)만큼 파서 상태를 유지하고 다른 부분만 롤백·재매칭
     category: algo-selection
     bottlenecks: [algorithmic-complexity, preprocessing-cost]
@@ -43,7 +43,7 @@ techniques:
     pitfalls: []
     training_use: 많은 문자열 후보를 같은 오토마톤으로 검사할 때 정렬 + LCP 재사용으로 비용을 공통 접두사만큼 줄인다
   - id: packed-bitmask-logit-mask-kernel
-    new: true
+    new: false
     name: 32비트 팩 비트마스크를 로짓에 제자리 적용 — 스레드당 128비트 묶음, 묶음이 전부 허용이면 건너뛰고 전부 금지면 -inf 묶음 하나로 써서 읽기도 생략
     category: postprocessing-reduction
     bottlenecks: [postprocessing-cost, memory-bandwidth, launch-overhead]

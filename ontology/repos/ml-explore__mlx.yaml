@@ -8,7 +8,7 @@ summary: Apple 실리콘용 배열 프레임워크(통합 메모리, 지연 평�
 speed_claims: []
 techniques:
   - id: per-arch-measured-tile-table
-    new: true
+    new: false
     name: 장치 등급(g/p 소형, d 대형)·전치 형태·dtype·문제 크기별 GEMM 타일(bm,bn,bk,wm,wn) 표
     category: autotuning
     bottlenecks: [low-occupancy, cache-miss]
@@ -25,8 +25,8 @@ techniques:
     pitfalls:
       - 표는 손 튜닝 — 새 장치 세대가 나오면 다시 재야 함
     training_use: 학습 GEMM 타일을 장치·형상 범주별 실측 표로 두고 실행 시 고른다
-  - id: grouped-tile-swizzle-l2
-    new: true
+  - id: l2-tile-rasterization-swizzle
+    new: false
     name: 스레드블록 순서 스위즐(swizzle_log)로 인접 블록이 같은 A/B 타일을 공유해 캐시 재사용
     category: cache-blocking
     bottlenecks: [cache-miss, memory-bandwidth]
@@ -44,8 +44,8 @@ techniques:
     pitfalls:
       - 행 타일 수가 적으면(tm<=3) 스위즐 이득 없음
     training_use: 큰 GEMM 그리드 순서를 L2 재사용 순으로 바꾼다
-  - id: split-k-partitions
-    new: true
+  - id: split-k-stream-k
+    new: false
     name: M·N이 작고 K가 길면 K를 2~32 조각으로 나눠 병렬 후 합산(axpby)
     category: kernel-structure
     bottlenecks: [low-occupancy, load-imbalance]
@@ -62,7 +62,7 @@ techniques:
       - 부분합 버퍼(M*N*partitions)와 합산 커널이 추가됨
     training_use: 배치 작은 가치망 역전파(가중치 기울기 = 긴 K)에서 split-K로 GPU를 채운다
   - id: shift-free-lowbit-dequant-dot
-    new: true
+    new: false
     name: 입력을 1/4·1/16·1/64로 미리 나눠 두고 가중치 바이트를 마스크만 해서 곱 — 비트 시프트 제거, 영점은 sum(x)·bias로 사후 보정
     category: quantization
     bottlenecks: [instruction-throughput, memory-bandwidth]
@@ -81,7 +81,7 @@ techniques:
       - 1/64 같은 사전 스케일은 fp16 입력에서 작은 값 정밀도 손실 가능(추정)
     training_use: 저비트 정책 추론(decode형 GEMV)에서 역양자화를 내적 밖 스칼라 두 번으로 몰아 대역폭 한계까지
   - id: lazy-graph-eval-batching
-    new: true
+    new: false
     name: 지연 평가로 그래프를 모은 뒤 eval — 너무 잦은 eval(고정 오버헤드)과 너무 큰 그래프 사이 균형
     category: launch-sync
     bottlenecks: [launch-overhead, host-sync]
@@ -115,7 +115,7 @@ techniques:
       - 입력 형상·dtype·차원 수가 바뀌면 재컴파일(문서) — shapeless 옵션 주의
     training_use: 정책 업데이트 스텝 전체를 compile 해 원소별 연산을 한 Metal 커널로
   - id: buffer-cache-page-aligned
-    new: true
+    new: false
     name: 페이지 단위 정렬 + 크기별 버퍼 캐시 재사용, 메모리 압박 시 캐시 회수, 작은 버퍼는 힙에서
     category: memory-layout
     bottlenecks: [memory-capacity, tail-latency]

@@ -9,14 +9,14 @@ transformers Trainer 위의 SFT/DPO/KTO/Reward/GRPO/RLOO/증류 트레이너. �
 ## 기법
 ### 데이터 형상
 - **BFD 패킹**(bfd-sequence-packing): bfd(넘치면 버림)/bfd_split(잘라서 패킹, 토큰 보존)/wrapped(이어붙여 자르기, 연속성 깨져 성능 저하).
-- **패딩 없는 배치**(padding-free-varlen-batch): 샘플을 자르지 않고 평탄화, FA 가변 길이로 경계.
+- **패딩 없는 배치**(varlen-packed-sequences): 샘플을 자르지 않고 평탄화, FA 가변 길이로 경계.
 - **128 배수 패딩**(pad-to-multiple-bound-shapes): H100/B200 cuDNN SDPA 는 새 길이마다 호스트 메모리를 영구 보관 → 길이 종류를 묶는다. 생성 쪽은 TORCH_CUDNN_SDPA_DEPRIORITIZED=1.
 
 ### 메모리
 - 활성 오프로드(saved_tensors_hooks + 스트림 겹치기), 선택적 체크포인트(어텐션 출력만 저장), expandable_segments 할당자, ZeRO-3 생성 시 가중치 모으기 끄기, vLLM 슬립 모드.
 
 ### 커널
-- **chunked-lm-head-logprob** (trl/kernels/chunked_logprob.py): 4096 토큰 × 어휘 청크 타일로 투영하고 토큰당 프로그램이 (max, sum_exp, …) 온라인 통계를 누적. 엔트로피·log_sum_sq_probs·mean_logits·is_top1 은 constexpr 플래그. 핵심 교훈: 청크 곱을 bf16 으로 반올림 후 합치면 엔트로피가 계속 낮아지는 편향 → `torch.addmm(..., out_dtype=torch.float32)`.
+- **fused-linear-cross-entropy** (trl/kernels/chunked_logprob.py): 4096 토큰 × 어휘 청크 타일로 투영하고 토큰당 프로그램이 (max, sum_exp, …) 온라인 통계를 누적. 엔트로피·log_sum_sq_probs·mean_logits·is_top1 은 constexpr 플래그. 핵심 교훈: 청크 곱을 bf16 으로 반올림 후 합치면 엔트로피가 계속 낮아지는 편향 → `torch.addmm(..., out_dtype=torch.float32)`.
 - **selective_log_softmax**: 행 루프 logsumexp(fp32) / 행별 log_softmax(bf16).
 
 ### 온라인 RL 루프

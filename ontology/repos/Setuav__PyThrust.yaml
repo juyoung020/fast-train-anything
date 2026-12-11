@@ -8,7 +8,7 @@ summary: 전기 추진계(프로펠러 BEM/테이블 + 모터 + 배터리) 작�
 speed_claims: []
 techniques:
   - id: batched-masked-bracket-root
-    new: true
+    new: false
     name: 스테이션별 스칼라 근찾기를 배열로 묶음 — 64점 격자에서 부호변화 브래킷(비유도 흐름에 가장 가까운 근 선택) 후 수렴 안 된 원소만 active 마스크로 Illinois regula falsi 동시 갱신
     category: vectorization
     bottlenecks: [python-overhead, iteration-count]
@@ -39,7 +39,7 @@ techniques:
     pitfalls: []
     training_use: "배치 반복 솔버는 원소별 분기 대신 마스크 갱신 + any() 조기 종료."
   - id: physics-bounded-bracket
-    new: true
+    new: false
     name: 작동점 RPM 브래킷을 물리로 제한(최대 전진비→rpm_min, KV×전압×스로틀→rpm_max), 무한값이면 최저 유효 RPM 탐색, 브래킷 실패는 infeasible 결과로
     category: convergence-control
     bottlenecks: [iteration-count, correctness-risk]

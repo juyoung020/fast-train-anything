@@ -8,7 +8,7 @@ summary: MuJoCo 기반 로봇 RL 환경 모음(Fetch, Shadow Hand, Adroit, Frank
 speed_claims: []
 techniques:
   - id: vectorized-goal-reward-relabel
-    new: true
+    new: false
     name: 보상 함수를 (달성 목표, 원하는 목표) 순수 함수로 외부화 — 배치 재라벨링
     category: training-loop
     bottlenecks: [sample-efficiency, python-overhead]

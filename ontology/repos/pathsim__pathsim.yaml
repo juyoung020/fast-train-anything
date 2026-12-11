@@ -8,7 +8,7 @@ summary: 파이썬 블록선도 동적 시스템 시뮬레이터. 블록 그래�
 speed_claims: []
 techniques:
   - id: dag-level-scheduling
-    new: true
+    new: false
     name: 블록 그래프를 비순환 레벨(깊이)과 대수 루프로 분해해 한 번의 순서 평가
     category: integrator-solver
     bottlenecks: [iteration-count, algorithmic-complexity]
@@ -23,7 +23,7 @@ techniques:
       - "루프가 없으면 고정점 반복 없이 레벨 순서 1회 평가로 끝남 - 루프 유무가 비용을 좌우"
     training_use: 모듈형 시뮬(센서→제어→플랜트)의 평가 순서를 미리 위상정렬해 매 스텝 반복 수렴을 없앤다.
   - id: anderson-acceleration
-    new: true
+    new: false
     name: 대수 루프 닫는 연결(ConnectionBooster)에만 Anderson 가속 고정점 반복
     category: convergence-control
     bottlenecks: [iteration-count]
@@ -42,7 +42,7 @@ techniques:
       - "NewtonAnderson 변형으로 야코비안 정보 결합 가능"
     training_use: 암시적 적분·대수 루프·내부 고정점 반복(예 트림)에 Anderson 가속을 붙여 반복 수를 줄인다.
   - id: adaptive-esdirk-error-control
-    new: true
+    new: false
     name: 내장 오차추정 ESDIRK/RK(DP54·BS32·ESDIRK43 등) 적응 스텝 + 거부 시 되돌리기
     category: integrator-solver
     bottlenecks: [iteration-count, numerical-drift]
@@ -57,7 +57,7 @@ techniques:
       - "적응 스텝은 배치·GPU 병렬과 상충(개체마다 dt 다름) - 학습 환경엔 고정 스텝이 보통 유리"
     training_use: 강성 서브시스템이 있는 오프라인 데이터 생성은 ESDIRK 적응 스텝으로, 학습 루프 환경은 고정 스텝으로 나눠 쓴다.
   - id: step-checkpoint-restart
-    new: true
+    new: false
     name: 시뮬 상태(블록·이벤트)를 JSON+npz 체크포인트로 저장·복원
     category: data-pipeline
     bottlenecks: [wallclock-eval-cost]

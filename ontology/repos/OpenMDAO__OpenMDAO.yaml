@@ -8,7 +8,7 @@ summary: NASA 다분야 설계 최적화(MDO) 프레임워크. 컴포넌트 그�
 speed_claims: []
 techniques:
   - id: jacobian-coloring
-    new: true
+    new: false
     name: 무작위 섭동 Jacobian 여러 장으로 희소성 자동 탐지 → 순방향·역방향·양방향(MNCO) 색칠, 개선 5 % 미만이면 색칠 끔
     category: differentiation
     bottlenecks: [algorithmic-complexity, wallclock-eval-cost]
@@ -27,7 +27,7 @@ techniques:
       - "이득이 작으면 색칠 오버헤드만 남으므로 최소 개선율 게이트를 둔다."
     training_use: "환경·대리모델 Jacobian(시스템 식별, 미분 가능 시뮬)의 희소성을 자동 탐지해 순방향/역방향 패스 수를 색 수로 줄인다."
   - id: relevance-pruning
-    new: true
+    new: false
     name: 현재 미분 시드(설계변수→응답)와 무관한 시스템·변수를 그래프 도달성으로 판정해 선형 풀이에서 생략, 결과 캐시
     category: differentiation
     bottlenecks: [wallclock-eval-cost, algorithmic-complexity]

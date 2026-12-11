@@ -28,7 +28,7 @@ speed_claims:
     caveats: [레시피 효과 포함]
 techniques:
   - id: jit-compiled-data-pipeline
-    new: true
+    new: false
     name: 전처리 연산들을 Numba njit(nogil=True, fastmath, parallel prange)로 컴파일해 GIL 없는 스레드에서 배치 단위 실행
     category: preprocessing-reduction
     bottlenecks: [python-overhead, preprocessing-cost, dataloader-stall]
@@ -47,7 +47,7 @@ techniques:
       - set_num_threads 가 numba 와 torch 스레드 수를 같이 바꿈 — 학습 쪽 CPU 스레드와 겹치면 과다 구독
     training_use: 관측 전처리·보상 계산 같은 CPU 루프는 Numba nogil 로 컴파일해 프로세스 대신 스레드 병렬(직렬화 비용 0)
   - id: page-aware-quasi-random-order
-    new: true
+    new: false
     name: 데이터 파일 페이지 몇 개만 버퍼에 두고 그 안에서 무작위 추출하는 준무작위 순서(무작위 접근 I/O 제거)
     category: data-pipeline
     bottlenecks: [dataloader-stall, memory-capacity]
@@ -66,7 +66,7 @@ techniques:
       - 완전 무작위보다 상관이 남음 — 메모리 부족할 때의 절충
     training_use: 디스크보다 큰 리플레이·오프라인 RL 데이터셋은 덩어리 단위로 읽고 덩어리 안에서 섞는다
   - id: page-prefetch-schedule
-    new: true
+    new: false
     name: 에폭 순서를 미리 알고 각 페이지의 첫·마지막 사용 배치를 계산해 슬롯 재사용 + 3 배치 앞 프리페치
     category: async-pipelining
     bottlenecks: [dataloader-stall, memory-capacity]
@@ -84,7 +84,7 @@ techniques:
     pitfalls: []
     training_use: 접근 순서를 미리 아는 데이터(고정 시드 셔플)는 오프라인 스케줄로 최소 메모리 슬롯 + 정확한 프리페치
   - id: preallocated-batch-slots
-    new: true
+    new: false
     name: 파이프라인 출력 메모리를 (batches_ahead+2) 슬롯으로 미리 잡고 슬롯마다 CUDA 스트림·이벤트를 돌려 씀
     category: memory-layout
     bottlenecks: [host-sync, dataloader-stall]
@@ -100,7 +100,7 @@ techniques:
     pitfalls: []
     training_use: 롤아웃·배치 버퍼를 링 슬롯으로 미리 할당하고 슬롯마다 스트림으로 H2D 를 겹친다
   - id: lookup-table-normalize
-    new: true
+    new: false
     name: uint8 픽셀 정규화·dtype 변환을 256x채널 조회표 한 번 접근으로(CPU njit / GPU ElementwiseKernel)
     category: preprocessing-reduction
     bottlenecks: [preprocessing-cost, instruction-throughput]

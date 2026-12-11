@@ -8,7 +8,7 @@ summary: 샘플링 프로파일 스택을 "접힌 스택(folded)" 한 줄 형식
 speed_claims: []
 techniques:
   - id: folded-stack-aggregation
-    new: true
+    new: false
     name: 샘플 스택을 'a;b;c 횟수' 한 줄로 접어 도구 간 공통 형식으로 집계
     category: diagnose
     bottlenecks: [algorithmic-complexity, python-overhead]
@@ -27,7 +27,7 @@ techniques:
       - 프레임 포인터 없는 빌드는 스택이 끊겨 넓은 [unknown] 생김(--inline은 addr2line으로 인라인 복원)
     training_use: "py-spy·perf로 학습 프로세스 스택을 접어 '파이썬 오버헤드·데이터로더·커널 런치' 비중을 폭으로 본다"
   - id: differential-flamegraph
-    new: true
+    new: false
     name: 전후 두 접힌 스택을 합쳐 증감을 색으로 보이는 차분 플레임 그래프(총 샘플 정규화)
     category: measurement
     bottlenecks: [measurement-error]

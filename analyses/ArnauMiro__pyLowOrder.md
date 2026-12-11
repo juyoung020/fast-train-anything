@@ -10,7 +10,7 @@ BSC의 대규모 병렬 ROM 라이브러리 pyLOM. POD·DMD·SPOD(병렬 C 커�
 
 ## 기법
 1. **TSQR 트리 리덕션 (tsqr-tree-reduction, 새 기법)** — `pyLOM/vmmath/src/qr.c` `dtsqr`: 각 랭크 로컬 QR → R(n×n)을 `log2(next_power)` 단계로 MPI_Send/Recv 병합 → Q 갱신 역전파. `svd.c` `dtsqr_svd`: R의 n×n SVD 후 `Ui = Qi·Ur`. 통신량이 행 수와 무관.
-2. **병렬 무작위 SVD (randomized-svd-power-iteration, 새 기법)** — `drandomized_svd(…, r, q, seed)`, POD `method='randomized'`, 기본 q=3.
+2. **병렬 무작위 SVD (randomized-svd-subspace-iteration, 새 기법)** — `drandomized_svd(…, r, q, seed)`, POD `method='randomized'`, 기본 q=3.
 3. **에너지 절단 (energy-truncation-rank, 새 기법)** — `POD.truncate`: r<1이면 잔차 기준, r≥1이면 개수.
 4. **GPU 선택·예열 (gpu-context-warmup, 새 기법)** — `utils/gpu.py` `gpu_device(rank%gpu_per_node)`, `gpu_warmup` 작은 matmul/QR/SVD.
 5. **계측 (layered-profiling)** — `@nvtxp` NVTX 범위, `@cr` 채널 타이머(호출 수, min, max, 합)를 MPI 리듀스.

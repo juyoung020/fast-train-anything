@@ -22,7 +22,7 @@ techniques:
       - 단위 변환 실패 시 생성기가 exit 1(빌드 시점 검증)
     training_use: 환경 파라미터를 런타임 읽기 대신 생성 헤더의 컴파일 상수로 박아 상수 접기·분기 제거를 얻는다
   - id: lazy-representation-cache
-    new: true
+    new: false
     name: 여러 표현(쿼터니언·오일러·회전행렬, int/float)을 상태 비트로 관리해 요청 시에만 변환
     category: memory-layout
     bottlenecks: [algorithmic-complexity]
@@ -39,7 +39,7 @@ techniques:
       - GPU 일괄 처리에서는 개체마다 상태 비트가 달라 분기 발산을 만든다(추정)
     training_use: CPU 환경에서 관측에 여러 자세 표현이 필요할 때 실제 요청된 것만 변환해 중복 삼각함수 계산을 줄인다
   - id: fixed-point-bfp-math
-    new: true
+    new: false
     name: 물리량별 소수 비트(FRAC) 정한 int32 고정소수점(BFP) 연산
     category: precision
     bottlenecks: [instruction-throughput]
@@ -51,7 +51,7 @@ techniques:
       - 물리량마다 범위·정밀도 설계가 필요하고 오버플로 위험
     training_use: FPU 없는 MCU 배포용 정책·필터를 만들 때 학습 쪽 시뮬과 같은 고정소수점 경로로 검증해야 배포 격차가 없다
   - id: solver-warm-start
-    new: true
+    new: false
     name: 능동집합 WLS 제어 할당에 이전 해(u_guess)·작업집합(W_init) 웜스타트 + 반복 상한 imax
     category: warm-start-continuation
     bottlenecks: [iteration-count, tail-latency]

@@ -2,7 +2,7 @@
 
 - 분류: `codegen`
 - 병목: `correctness-risk`, `developer-time`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 사용 저장소: 1개
 
 ## 사례
 

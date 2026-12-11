@@ -17,8 +17,8 @@ speed_claims:
     normalized: null
     caveats: ["측정 조건 미명시"]
 techniques:
-  - id: colocated-hybrid-engine-offload
-    new: true
+  - id: rollout-sleep-offload
+    new: false
     name: 학습 엔진과 생성 엔진을 같은 GPU 에 두고 단계마다 한쪽 상태를 CPU 로 내려 교대
     category: gpu-residency
     bottlenecks: [memory-capacity, gpu-idle]
@@ -57,7 +57,7 @@ techniques:
       - async_queue_size 가 정책 지연(오프폴리시 정도)의 상한
     training_use: 생성과 학습을 동시에 돌려 생성 80% 구간 동안 학습 GPU 가 놀지 않게 한다
   - id: generation-weight-sync-lock
-    new: true
+    new: false
     name: 생성과 가중치 브로드캐스트가 같은 엔진에서 겹치지 않도록 비동기 뮤텍스
     category: thread-sync-reduction
     bottlenecks: [correctness-risk, lock-contention]
@@ -73,8 +73,8 @@ techniques:
     pitfalls:
       - 락은 배치 단위 하나만 — 부분 롤아웃 모드에선 락을 쓰지 않음
     training_use: 배치 내 정책 일관성을 지키는 최소 동기화 지점만 둔다
-  - id: partial-rollout-pause-resume
-    new: true
+  - id: partial-rollout-resume
+    new: false
     name: 진행 중 생성을 KV 유지한 채 일시정지하고 가중치 갱신 후 재개(부분 롤아웃)
     category: async-pipelining
     bottlenecks: [tail-latency, gpu-idle, straggler]
@@ -91,7 +91,7 @@ techniques:
       - 한 응답 안에 여러 정책 버전 토큰이 섞임 → 중요도 보정 필요
     training_use: 아주 긴 응답(꼬리)을 기다리느라 가중치 갱신이 막히지 않게 한다
   - id: prefix-cache-reset-on-weight-sync
-    new: true
+    new: false
     name: 가중치 동기화 때 생성 엔진 접두사 캐시를 비우고 전송과 겹쳐 대기
     category: kv-cache
     bottlenecks: [correctness-risk]
@@ -110,7 +110,7 @@ techniques:
       - 비우지 않으면 이전 정책 KV 로 생성 → 조용한 오프폴리시
     training_use: 접두사 캐시로 GRPO 그룹 프롬프트를 재사용하면서도 정책 갱신 정합성 유지
   - id: ring-attention-sequence-parallel
-    new: true
+    new: false
     name: HF flash attention 을 링 어텐션으로 교체해 긴 시퀀스를 GPU 들에 나눠 처리
     category: parallelism-model
     bottlenecks: [activation-memory, memory-capacity]

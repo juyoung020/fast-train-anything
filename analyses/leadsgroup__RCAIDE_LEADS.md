@@ -13,7 +13,7 @@ README·문서에서 수치로 된 속도 주장은 찾지 못했다.
 1. **체비쇼프 의사스펙트럼 이산화** (`pseudospectral-mission-discretization`): `chebyshev_data` 가 코사인 간격 점 x, 미분행렬 D, 적분행렬 I = inv(D[1:,1:])를 만든다. 시간 적분 루프 없이 행렬곱으로 도함수와 적분을 구한다.
 2. **문제 구조에 따라 풀이기 선택** (`algo-selection-optimize-vs-rootfind`): 정방계는 fsolve, 아니면 SLSQP(+energy 목적)를 쓴다.
 3. **초기값 자릿수로 스케일** (`decision-variable-scaling`): `10**ceil(log10|x0|)`.
-4. **같은 입력이면 재평가 생략** (`same-input-eval-cache`): `Nexus.evaluate`.
+4. **같은 입력이면 재평가 생략** (`objective-memo-cache`): `Nexus.evaluate`.
 5. **오프라인 격자 대리모델** (`offline-grid-surrogate`): 받음각 7개×마하 11개를 한 번 계산해 `RegularGridInterpolator(linear)` 로 만든다. 아음속·초음속을 따로 학습하고 천음속은 블렌딩으로 잇는다. 대리모델은 구간끼리 공유한다(`Pre_Process/aerodynamics.py`).
 6. **격자 조건을 한 번에 평가** (`batched-sweep-single-call`): 조건을 tile/repeat로 쌓아 VLM을 한 번만 호출한다. 유도속도 배열은 (n_mach, 패널, 패널) 모양이다.
 7. **FP32 VLM** (`fp32-default`): 패널 좌표와 영향계수를 float32로 둔다. 문서에 "float64는 메모리를 많이 쓴다"고 적혀 있다.

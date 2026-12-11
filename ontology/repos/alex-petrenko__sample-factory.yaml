@@ -18,7 +18,7 @@ speed_claims:
     caveats: ["README 의 인용 논문 제목. 장비·설정은 논문 참조", "envpool README 표에서 DGX-A100 Atari 707,494 FPS 로 측정됨(타 저장소 측정)"]
 techniques:
   - id: double-buffered-sampling
-    new: true
+    new: false
     name: 워커의 env 를 k 개 split 으로 나눠 한 split 이 추론을 기다리는 동안 다른 split 시뮬
     category: async-pipelining
     bottlenecks: [host-sync, tail-latency]
@@ -35,7 +35,7 @@ techniques:
       - vector_size 가 num_splits 로 나누어 떨어져야 함
     training_use: CPU 시뮬 + GPU 정책이면 env 를 두 묶음으로 나눠 GPU 추론 지연을 시뮬 시간 뒤에 숨긴다
   - id: shared-memory-index-passing
-    new: true
+    new: false
     name: 궤적 텐서를 공유 메모리에 미리 할당하고 프로세스 간에는 버퍼 인덱스(slice)만 전달
     category: data-pipeline
     bottlenecks: [serialization, memory-roundtrip]
@@ -54,7 +54,7 @@ techniques:
       - async 모드는 샘플용·학습용 두 벌(×2) 필요
     training_use: 다중 프로세스 수집에서 관측을 pickle 로 보내지 말고 공유 텐서 + 인덱스 큐로 바꾼다
   - id: dynamic-inference-batching
-    new: true
+    new: false
     name: 추론 워커가 최대 25 ms 동안 요청을 모아 한 번에 forward
     category: scheduling-batching
     bottlenecks: [launch-overhead, low-occupancy]
@@ -70,7 +70,7 @@ techniques:
       - 대기 시간 상한이 지연과 배치 크기의 절충
     training_use: 여러 수집 프로세스의 관측을 GPU 추론 한 번으로 묶어 작은 커널 다수를 피한다(SEED RL 식 중앙 추론)
   - id: policy-lag-mask
-    new: true
+    new: false
     name: 오래된 정책 버전 샘플은 valids 마스크로 손실에서 제외 + V-trace 보정
     category: training-loop
     bottlenecks: [sample-efficiency, correctness-risk]
@@ -86,7 +86,7 @@ techniques:
       - 정책을 교체(PBT 로드)할 때 train_step 을 max_policy_lag+1 만큼 올려 기존 배치를 모두 무효화
     training_use: 비동기 수집을 켜면 정책 버전을 샘플에 기록해 두고 지연 상한으로 마스크
   - id: shared-weights-version-poll
-    new: true
+    new: false
     name: 공유 메모리 정책 버전 번호만 폴링해 바뀔 때만 가중치 복사
     category: data-pipeline
     bottlenecks: [host-sync, pcie-transfer]
@@ -101,7 +101,7 @@ techniques:
       - 공유 CUDA 텐서 종료 시 경고(주석의 TODO)
     training_use: 추론 프로세스가 매 스텝 가중치를 받지 않고 버전 정수 비교만으로 갱신 여부 판단
   - id: symmetric-ppo-clip
-    new: true
+    new: false
     name: PPO 클립 하한을 1-ε 대신 1/(1+ε)로 대칭(로그 공간) 설정
     category: optimizer-design
     bottlenecks: [sample-efficiency]

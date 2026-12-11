@@ -8,7 +8,7 @@ summary: NMPC 명세·시제품·배포 툴체인(파이썬, rockit/CasADi 기�
 speed_claims: []
 techniques:
   - id: model-codegen-compiled-solver
-    new: true
+    new: false
     name: OCP 전체(솔버 포함)를 CasADi CodeGenerator 로 C 생성 후 공유 라이브러리로 컴파일
     category: codegen
     bottlenecks: [python-overhead]
@@ -27,7 +27,7 @@ techniques:
       - "코드 생성이 안 되는 부품이 있으면 조용히 casadi 직렬화(.casadi)+런타임 로더로 폴백한다(use_codegen=None 일 때)"
     training_use: MPC 교사·전문가 정책을 학습 파이프라인에 붙일 때 파이썬 CasADi 호출 대신 생성 C 라이브러리를 ctypes 로 불러 호출 오버헤드를 없앤다.
   - id: build-mode-optimization-flags
-    new: true
+    new: false
     name: 빌드 모드별 최적화 플래그(standard -O1, release -O3, release_native -O3 -march=native)
     category: codegen
     bottlenecks: [developer-time]
@@ -44,8 +44,8 @@ techniques:
       - "기본값이 -O1 이라 명시하지 않으면 최적화가 덜 된 상태로 배포된다"
       - "-march=native 는 배포 대상 CPU 가 다르면 깨진다"
     training_use: 생성 코드 기반 환경·제어기를 학습 서버에서 돌릴 땐 release_native 로, 제출·배포본은 release 로 나눠 빌드한다.
-  - id: common-subexpression-elimination-model
-    new: true
+  - id: cse-symbolic-codegen
+    new: false
     name: YAML 인라인 모델 식을 casadi.cse 로 공통 부분식 제거
     category: codegen
     bottlenecks: [algorithmic-complexity]
@@ -59,7 +59,7 @@ techniques:
     pitfalls: []
     training_use: 기호식으로 정의한 동역학·보상식을 생성 커널로 내리기 전에 출력 전체에 대해 CSE 를 한 번 걸어 중복 계산을 없앤다.
   - id: hotstart-coldstart-freshstart-api
-    new: true
+    new: false
     name: 생성 C API 에 hotstart/coldstart/freshstart 세 가지 초기화 경로
     category: warm-start-continuation
     bottlenecks: [iteration-count]
@@ -78,7 +78,7 @@ techniques:
       - "export 에서 hotstart_symbol = lam_g 직후 MX(0,1) 로 덮어써 쌍대(라그랑주 승수) 웜스타트는 꺼져 있다"
     training_use: 학습 루프에서 MPC 를 매 스텝 부를 때 hot(직전 해)/fresh(명목 궤적)/cold(쌍대 리셋)를 상황별로 고른다.
   - id: inject-solver-runtime-stats
-    new: true
+    new: false
     name: 생성 코드를 정규식으로 패치해 솔버 실행 시간·상태 통계 구조체와 QP 실패 조기 반환 삽입
     category: diagnose
     bottlenecks: [measurement-error, correctness-risk]

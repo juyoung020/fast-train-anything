@@ -8,7 +8,7 @@ summary: 다충실도(multi-fidelity) 몬테카를로 추정기(MFMC·MLMC·ACV 
 speed_claims: []
 techniques:
   - id: multifidelity-sample-allocation
-    new: true
+    new: false
     name: 모델 비용·상관으로 충실도별 표본 수를 최적 배분(MFMC 닫힌 꼴)
     category: problem-structure
     bottlenecks: [wallclock-eval-cost, sample-efficiency]
@@ -24,7 +24,7 @@ techniques:
       - "공분산은 파일럿 표본으로 추정해야 하며 그 비용도 예산"
     training_use: 정책 평가·보상 기대값을 정밀 시뮬(비쌈)과 빠른 근사 시뮬(쌈)으로 함께 추정해 같은 예산에서 분산을 줄인다(제어 변량).
   - id: autodiff-objective-gradient
-    new: true
+    new: false
     name: 추정기 분산을 torch autograd 로 미분해 SLSQP 에 jac 제공
     category: differentiation
     bottlenecks: [iteration-count]
@@ -35,7 +35,7 @@ techniques:
       - "제약 위반 시 9e99·|r|^2 벌점으로 대체"
     training_use: 작은 설계 최적화 문제도 목적함수를 autograd 텐서로 쓰면 유한차분 없이 정확한 기울기를 준다.
   - id: two-stage-gradient-then-simplex
-    new: true
+    new: false
     name: SLSQP(기울기) 후 그 해에서 Nelder-Mead(벌점) 다듬기
     category: algo-selection
     bottlenecks: [ill-conditioning, iteration-count]
@@ -50,7 +50,7 @@ techniques:
     pitfalls: []
     training_use: 기울기 방법이 제약 경계에서 흔들리면 그 해를 warm start 로 무기울기 단체법으로 마무리한다.
   - id: model-subset-selection
-    new: true
+    new: false
     name: 모델 부분집합 전수 탐색으로 최소 분산 조합 선택
     category: algo-selection
     bottlenecks: [sample-efficiency]

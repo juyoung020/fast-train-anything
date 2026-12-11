@@ -8,7 +8,7 @@ summary: MIT 의 FFT 라이브러리. 고정 크기 FFT 조각(코들렛) 을 OC
 speed_claims: []
 techniques:
   - id: dag-scheduled-codelet-generator
-    new: true
+    new: false
     name: genfft — 고정 크기 DFT 를 식 DAG 로 만들고 대수 단순화·CSE(해시 기반)·DAG 재귀 분할 스케줄링으로 레지스터 친화적 직선 코드 생성
     category: codegen
     bottlenecks: [instruction-throughput, register-pressure]
@@ -28,7 +28,7 @@ techniques:
     pitfalls: [생성 코드는 저장소가 아니라 배포 tarball 에 — GitHub 소스로 바로 빌드하면 OCaml 필요(설명 문구)]
     training_use: 고정 크기 소형 변환(작은 행렬 역행렬, 회전, 고정 스텐실) 을 기호 생성기로 직선 코드화하는 접근의 원형
   - id: measured-plan-search
-    new: true
+    new: false
     name: 플래너가 후보 분해를 실제 실행 시간으로 평가(measure_execution_time), ESTIMATE 모드는 연산 수 휴리스틱, 시간 제한(timelimit) 과 wisdom 저장·재사용
     category: autotuning
     bottlenecks: [algorithmic-complexity, wallclock-eval-cost]
@@ -50,7 +50,7 @@ techniques:
       - 사이클 카운터가 없으면 추정으로 폴백
     training_use: 학습 시작 시 커널 후보(블록 크기·분해) 를 실제로 재 고르고 결과를 장비별 파일로 캐시
   - id: isa-feature-tiered-kernels
-    new: true
+    new: false
     name: SIMD 코들렛(simd-support/simd-avx.h, simd-neon.h) 을 같은 생성기 출력에서 ISA 별 매크로로 만들고 플래너가 지원 ISA 코들렛만 후보에 넣음
     category: simd-intrinsics
     bottlenecks: [instruction-throughput]

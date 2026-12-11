@@ -18,7 +18,7 @@ speed_claims:
     caveats: ["docstring 서술, 수치 없음"]
 techniques:
   - id: event-overshoot-dense-interp
-    new: true
+    new: false
     name: 이벤트·센서 샘플 시점을 강제 시간 노드로 쪼개지 않고 적응 스텝이 넘어간 뒤 dense_output 보간으로 평가
     category: divergence
     bottlenecks: [iteration-count]
@@ -37,7 +37,7 @@ techniques:
       - "이벤트 후 상태 변경(낙하산 전개)이 있으면 보간 시점에서 적분을 다시 시작해야 함"
     training_use: 고주파 센서·제어 샘플이 있는 시뮬에서 적분기 스텝을 샘플 주기에 묶지 않고 보간으로 관측을 만들어 적분 스텝 수를 줄인다.
   - id: index-derived-seeding
-    new: true
+    new: false
     name: 시뮬 i 의 난수 시드를 (스터디 시드, 인덱스)에서 유도해 직렬·병렬·워커 수와 무관하게 같은 입력
     category: verification
     bottlenecks: [correctness-risk]
@@ -55,7 +55,7 @@ techniques:
       - "워커별 시드는 워커 수가 바뀌면 결과가 바뀜 — 인덱스 시드로 해결"
     training_use: 병렬 롤아웃·도메인 랜덤화에서 환경 i 의 시드를 인덱스에서 유도해 GPU/프로세스 수를 바꿔도 같은 실험을 재현한다.
   - id: resumable-append-log
-    new: true
+    new: false
     name: 몬테카를로 입출력을 행 단위 로그로 쓰고 완료 인덱스를 읽어 중단 지점부터 이어 실행
     category: data-pipeline
     bottlenecks: [wallclock-eval-cost]
@@ -68,7 +68,7 @@ techniques:
       - "죽은 워커가 인덱스를 잡고 기록 못 한 경우를 로그 대조로 검출"
     training_use: 긴 평가·데이터 생성 작업을 인덱스 로그로 체크포인트해 중단 후 남은 것만 돈다.
   - id: async-parallel-trial-workers
-    new: true
+    new: false
     name: 다중 프로세스 생산자 워커가 공유 큐에서 인덱스를 가져가 실행(Manager Lock·Event)
     category: cpu-parallel
     bottlenecks: [wallclock-eval-cost, load-imbalance]

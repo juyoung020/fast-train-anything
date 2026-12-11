@@ -28,7 +28,7 @@ speed_claims:
     caveats: ["정확도 IGD 0.0378(Kriging) vs 0.282(RBF) vs 0.846(대리모델 없는 NSGA2)"]
 techniques:
   - id: surrogate-assisted-infill
-    new: true
+    new: false
     name: 진짜 평가 전에 대리모델 위에서 alpha 토너먼트·beta 세대 선행 탐색
     category: surrogate-optimization
     bottlenecks: [wallclock-eval-cost, sample-efficiency]
@@ -46,7 +46,7 @@ techniques:
     pitfalls: ["대리모델 신뢰도(r2)가 낮으면 치환 확률을 rho_min 하한까지만 — PSAF 는 이 하한이 수렴의 핵심(psaf.py 주석)"]
     training_use: "비싼 학습 실행(HPO 시도·시뮬 평가) 전에 대리모델로 후보를 걸러 실제 실행 수를 줄인다."
   - id: surrogate-archive-cap-clustering
-    new: true
+    new: false
     name: O(n³) 대리모델 적합을 막기 위해 아카이브를 LHS 중심 군집으로 n_max_doe 개만 사용
     category: surrogate-optimization
     bottlenecks: [algorithmic-complexity, wallclock-eval-cost]
@@ -63,7 +63,7 @@ techniques:
     pitfalls: ["LHS 에 run 의 Generator 를 넘기지 않아 n_max_doe 초과 후에만 재현 불가였던 버그(주석)"]
     training_use: "GP 기반 HPO 가 길어지면 관측 수를 군집 대표+현재 최선으로 상한을 둬 반복당 비용을 고정한다."
   - id: amortize-model-selection
-    new: true
+    new: false
     name: 모델 선택(교차검증 격자)은 끄거나 k 세대마다만
     category: hyperparameter-optimization
     bottlenecks: [wallclock-eval-cost]
@@ -80,7 +80,7 @@ techniques:
     pitfalls: ["ModelSelection.do 1회가 archive 30→170 에서 2.8 s → >115 s 로 초선형 증가"]
     training_use: "학습 중 메타 결정(모델·설정 재선택)은 매 스텝이 아니라 주기적으로만 하고 사이엔 고정 설정 재적합."
   - id: cheap-model-budget-matching
-    new: true
+    new: false
     name: 예산에 맞춰 대리모델 종류 선택(작은 예산=RBF, 비싼 평가=Kriging)
     category: algo-selection
     bottlenecks: [wallclock-eval-cost]
@@ -106,7 +106,7 @@ techniques:
     pitfalls: []
     training_use: "최적화 전에 적합/획득/평가 세 단계 비중을 재고 가장 큰 곳부터 줄인다."
   - id: beat-baseline-perf-test
-    new: true
+    new: false
     name: 성능 회귀 테스트 = 감싼 기준 알고리즘보다 큰 여유로 더 좋아야 통과
     category: verification
     bottlenecks: [correctness-risk, measurement-error]

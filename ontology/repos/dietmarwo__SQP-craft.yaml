@@ -38,7 +38,7 @@ speed_claims:
     caveats: ["최솟값 1.15, 최댓값 1.452"]
 techniques:
   - id: bitwise-key-factor-reuse
-    new: true
+    new: false
     name: QP 헤시안의 패턴과 값을 to_bits 로 완전 비교해 같으면 Cholesky 분해를 재사용하고, 회전 전 역행렬은 호출 간 재사용이 확인된 뒤에만 캐시로 승격
     category: warm-start-continuation
     bottlenecks: [algorithmic-complexity, wallclock-eval-cost]
@@ -60,8 +60,8 @@ techniques:
       - "근사 비교 대신 비트 비교를 써야 결과가 그대로 유지된다"
       - "역행렬 캐시는 재사용이 확인되기 전에는 만들지 않는다. 한 번 쓰고 버리는 경우의 비용을 피하기 위해서다"
     training_use: 같은 행렬로 되풀이 풀이하는 경우(고정 질량행렬, 선형 MPC 의 헤시안)에는 입력 비트 키로 분해를 재사용하고, 키가 다르면 즉시 무효화한다.
-  - id: paired-alternating-ab-bench
-    new: true
+  - id: interleaved-ab-measurement
+    new: false
     name: CPU 스레드 1개 고정, 워밍업 1회 후 새 프로세스로 7회 반복한 중앙값 측정. 원본과 최종판을 같은 하네스로 비교하고 동시 실행 프로세스를 금지
     category: measurement
     bottlenecks: [measurement-error, thread-oversubscription]
@@ -73,7 +73,7 @@ techniques:
     pitfalls: ["12% 회귀처럼 보였던 측정을 9회 반복으로 재확인하니 1% 미만이었다. 느린 표본도 지우지 않고 남겼다"]
     training_use: 속도 개선 판정은 고정 스레드, 새 프로세스, 중앙값으로 하고, 잡음이 의심되면 반복 수를 늘려 다시 잰다.
   - id: frozen-holdout-sizes
-    new: true
+    new: false
     name: 튜닝 전에 보류 문제 크기 6개를 고정하고, 튜닝이 끝난 뒤에만 측정해 과적합 여부를 확인
     category: measurement
     bottlenecks: [measurement-error]
@@ -85,7 +85,7 @@ techniques:
     pitfalls: []
     training_use: 학습 속도 최적화도 튜닝에 쓰지 않은 env 수와 모델 크기로 다시 재서, 특정 설정에만 맞춘 것이 아닌지 확인한다.
   - id: large-paired-result-audit
-    new: true
+    new: false
     name: 최적화 전후 결과를 17,372쌍(34,744회 호출) 독립 감사로 확인. 수렴 손실 없음, 외부 반복 수 변화 없음, 목적값 최대 차이 0.0
     category: verification
     bottlenecks: [correctness-risk]
@@ -96,8 +96,8 @@ techniques:
     effect: null
     pitfalls: ["직접 QP 경로가 CUTEst 1,036개 문제에서 마지막 비트를 바꿔 검토 표시가 붙었다"]
     training_use: 속도를 바꾼 뒤에는 대량의 짝지은 입력으로 결과 동일성(반복 수 포함)을 감사한다.
-  - id: nested-thread-budget-cap
-    new: true
+  - id: thread-oversubscription-guard
+    new: false
     name: 일괄 풀이에서 외부 워커 수 × 내부 스레드 수를 8 이하로 제한. 작은 NLP 는 8 워커 × 1 스레드로 돌리고, 스레드 풀 대신 전용 스레드를 쓴다
     category: thread-sync-reduction
     bottlenecks: [thread-oversubscription]
@@ -112,7 +112,7 @@ techniques:
     pitfalls: ["모델과 백엔드는 각 워커에서 생성하므로 Send/Sync 가 필요 없다"]
     training_use: 병렬 평가 안에서 다시 병렬화하면 코어를 과다 구독한다. 외부 × 내부 예산을 명시적으로 제한하고, 작은 작업은 바깥에서만 병렬화한다.
   - id: tiled-inverse-bit-identical
-    new: true
+    new: false
     name: 캐시 친화적인 패널(tiled) 역행렬이 원래 내적과 열 의존 순서를 유지해 비트 동일한 결과를 낸다
     category: cache-blocking
     bottlenecks: [cache-miss]
@@ -124,7 +124,7 @@ techniques:
     pitfalls: []
     training_use: 블로킹으로 캐시 효율을 높이면서도 연산 순서를 지켜 기존 결과와 비트 대조할 수 있게 한다.
   - id: preflight-memory-budget
-    new: true
+    new: false
     name: 풀이 전에 메모리와 fill 예산을 검사해 너무 큰 문제를 일찍 거절
     category: problem-structure
     bottlenecks: [memory-capacity]

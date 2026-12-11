@@ -8,7 +8,7 @@ summary: GNC(센서·컴퓨터·액추에이터 종류·개수·연결 선택) 2
 speed_claims: []
 techniques:
   - id: nsga2-pareto
-    new: true
+    new: false
     name: 혼합 이산 아키텍처 설계공간을 NSGA-II로 2목적(질량·고장률) 파레토 탐색
     category: multi-objective
     bottlenecks: [wallclock-eval-cost, sample-efficiency]

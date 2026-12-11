@@ -1,10 +1,17 @@
 # 긴 네이티브 시뮬 호출을 libuv 작업 스레드로(이벤트 루프 비차단) (`offthread-native-call`)
 
 - 분류: `cpu-parallel`
-- 병목: `tail-latency`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 병목: `preprocessing-cost`, `python-overhead`, `tail-latency`
+- 사용 저장소: 2개
+
+다른 이름: Rust 호출 중 GIL 해제(py.detach) + 파이썬 ThreadPoolExecutor(num_threads=8) 배치 인코딩, rayon 은 이득 없어 제거 / 긴 네이티브 시뮬 호출을 libuv 작업 스레드로(이벤트 루프 비차단)
 
 ## 사례
+
+### [openai/tiktoken](../../analyses/openai__tiktoken.md)
+
+- 근거: [src/py.rs · py.detach](https://github.com/openai/tiktoken/blob/79dc2c0533685b893616c78160b5d9e40876e724/src/py.rs), [tiktoken/core.py · encode_batch](https://github.com/openai/tiktoken/blob/79dc2c0533685b893616c78160b5d9e40876e724/tiktoken/core.py)
+- 학습에 쓰는 법: 토큰화 데이터 로더를 프로세스 대신 스레드로 병렬화.
 
 ### [radarsimx/radarsimapp](../../analyses/radarsimx__radarsimapp.md)
 

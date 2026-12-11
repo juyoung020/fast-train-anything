@@ -2,11 +2,16 @@
 
 - 분류: `kernel-fusion`
 - 병목: `launch-overhead`, `memory-bandwidth`, `memory-roundtrip`
-- 사용 저장소: 4개 · 씨앗 목록에 없는 새 기법
+- 사용 저장소: 7개
 
-다른 이름: GEMM 에필로그에서 바이어스·ReLU6류 min/max 클램프를 레지스터 상태로 적용 / GEMM 템플릿 뒤 원소별 연산을 템플릿 store 단계에 붙여 생성 / cuBLASLt 에필로그로 bias·GELU(및 역방향 dGELU)를 GEMM에 붙임 / 에필로그 융합 — 누산기 레지스터에서 바로 스케일·바이어스·활성화·보조 출력(EVT 비지터 트리)
+다른 이름: GEMM 에필로그에 SwiGLU/sReLU/Amax/양자화를 융합(FP8 다음 층 스케일용 amax 를 GEMM 안에서) / GEMM 에필로그에서 바이어스·ReLU6류 min/max 클램프를 레지스터 상태로 적용 / GEMM 출력 단계에서 relu/relu6/leaky relu 플래그로 활성 적용 / GEMM 템플릿 뒤 원소별 연산을 템플릿 store 단계에 붙여 생성 / cuBLASLt 에필로그로 bias·GELU(및 역방향 dGELU)를 GEMM에 붙임 / post-ops 속성으로 eltwise·sum·binary·스케일을 누산기 저장 직전에 적용(store_accumulators_apply_post_ops) / 에필로그 융합 — 누산기 레지스터에서 바로 스케일·바이어스·활성화·보조 출력(EVT 비지터 트리)
 
 ## 사례
+
+### [NVIDIA/cudnn-frontend](../../analyses/NVIDIA__cudnn-frontend.md)
+
+- 근거: [python/cudnn/gemm/cutedsl/dense/swiglu · GEMM + SwiGLU](https://github.com/NVIDIA/cudnn-frontend/blob/d7bf98fe0f02aa17ff2fb7cb248a623f8c6c3ca3/python/cudnn/gemm/cutedsl/dense/swiglu), [python/cudnn/gemm/cutedsl/dense/amax · GEMM + Amax](https://github.com/NVIDIA/cudnn-frontend/blob/d7bf98fe0f02aa17ff2fb7cb248a623f8c6c3ca3/python/cudnn/gemm/cutedsl/dense/amax)
+- 학습에 쓰는 법: FP8 학습에서 amax 를 따로 읽는 패스를 없앤다.
 
 ### [NVIDIA/cutlass](../../analyses/NVIDIA__cutlass.md)
 
@@ -17,6 +22,15 @@
 ```
 struct LinCombPerRowBiasEltAct ...      // D = act(alpha*acc + beta*C + bias)
 struct LinCombPerRowBiasEltActAux ...   // + 활성화 전 값 보조 출력(역전파용)
+```
+
+### [PaddlePaddle/Paddle-Lite](../../analyses/PaddlePaddle__Paddle-Lite.md)
+
+- 근거: [lite/backends/arm/math/packed_sgemm.cc · sgemm_prepacked_8x12 (flag_act)](https://github.com/PaddlePaddle/Paddle-Lite/blob/8c07d68f8508b722b903f366dc6a84efb2e086ef/lite/backends/arm/math/packed_sgemm.cc)
+- 학습에 쓰는 법: Linear+활성을 한 커널로
+
+```
+int flag_act = 0x00;  // relu: 1, relu6: 2, leakey: 3
 ```
 
 ### [alibaba/MNN](../../analyses/alibaba__MNN.md)
@@ -50,5 +64,15 @@ rn = pid_n * BLOCK_N + tl.arange(0, BLOCK_N).to(INDEX_DTYPE)
 mask = (idx_m < M) & (idx_n < N)
 # inductor generates a suffix
 {{store_output(("idx_m", "idx_n"), "acc", "mask", val_shape=("BLOCK_M", "BLOCK_N"))}}
+```
+
+### [uxlfoundation/oneDNN](../../analyses/uxlfoundation__oneDNN.md)
+
+- 근거: [doc/functional_api/programming_model/attributes_post_ops.md · post-ops](https://github.com/uxlfoundation/oneDNN/blob/524046ff905374b6403985c0b0d868b08f07587d/doc/functional_api/programming_model/attributes_post_ops.md), [src/cpu/x64/brgemm/jit_brgemm_kernel.cpp · store_accumulators_apply_post_ops](https://github.com/uxlfoundation/oneDNN/blob/524046ff905374b6403985c0b0d868b08f07587d/src/cpu/x64/brgemm/jit_brgemm_kernel.cpp)
+- 학습에 쓰는 법: CPU 추론 정책의 Linear+bias+ReLU 를 한 커널로
+- 함정: 지원 안 되는 조합은 융합 없이(또는 참조 구현으로) 실행 — 문서가 '느리면 융합 의미 없음' 경고
+
+```
+The operation fusion typically reduces the memory bandwidth pressure hence leading to higher performance.
 ```
 

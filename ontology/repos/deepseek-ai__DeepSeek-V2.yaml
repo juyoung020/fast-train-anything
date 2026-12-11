@@ -18,7 +18,7 @@ speed_claims:
     caveats: []
 techniques:
   - id: mla-latent-kv-compression
-    new: true
+    new: false
     name: K/V 를 저랭크 잠재 벡터로 압축해 캐시하고 RoPE 는 분리된 작은 차원으로(Multi-head Latent Attention)
     category: kv-cache
     bottlenecks: [kv-cache-memory, memory-bandwidth]

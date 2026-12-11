@@ -27,7 +27,7 @@ techniques:
       - "고차원은 SAASBO(희소 축 사전분포) 옵션"
     training_use: 학습 시행 예산 N 이 정해졌을 때 탐색/활용 비율을 규칙으로 정한다.
   - id: learning-curve-percentile-early-stopping
-    new: true
+    new: false
     name: 학습곡선 백분위 조기 종료 — min_progression·min_curves 충족 후 같은 진행도에서 하위 p% 시행 중단, patience 창·상위 보호
     category: hyperparameter-optimization
     bottlenecks: [wallclock-eval-cost, gpu-idle]
@@ -44,7 +44,7 @@ techniques:
       - "안정성 게이트판: 상위 k·최근 최고 시행은 보호하고 곡선이 평평한 것만 중단"
     training_use: RL 평가 곡선을 주기적으로 보고해 같은 스텝 기준 하위 절반 설정을 끊어 남는 GPU 를 새 시행에 준다.
   - id: early-stopping-replay-audit
-    new: true
+    new: false
     name: 과거 실험 데이터를 재생해 '최고 시행이 조기 종료됐을지'와 절감량을 사전 추정
     category: verification
     bottlenecks: [correctness-risk, wallclock-eval-cost]

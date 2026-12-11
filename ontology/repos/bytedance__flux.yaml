@@ -28,7 +28,7 @@ speed_claims:
     caveats: ["naive torch 기준선"]
 techniques:
   - id: comm-fused-tile-scheduler-local-first
-    new: true
+    new: false
     name: AllGather+GEMM 타일 순서를 내 랭크 조각부터 시작하도록 회전(도착 순서 = 계산 순서)
     category: communication-overlap
     bottlenecks: [communication, gpu-idle]
@@ -50,7 +50,7 @@ techniques:
       - "다중 노드는 4노드까지 표로, 그 이상은 공식으로 — 노드 간 같은 원격 랭크에 몰리지 않게 엇갈리는 것이 핵심"
     training_use: TP 학습의 QKV·MLP 첫 GEMM 에서 all-gather 를 별도 커널로 기다리지 말고, 자기 조각 타일부터 계산하며 원격 조각 도착을 숨긴다.
   - id: tile-flag-spin-wait-in-gemm
-    new: true
+    new: false
     name: GEMM 생산자 워프가 청크별 시스템 플래그를 ld.acquire.sys 로 스핀 대기 후 TMA 적재
     category: communication-overlap
     bottlenecks: [communication, host-sync]
@@ -71,7 +71,7 @@ techniques:
       - "플래그는 다음 반복 전에 리셋 필요(local_copy_and_reset 커널)"
     training_use: 통신 완료를 호스트 이벤트로 기다리지 않고 소비 커널 안에서 청크 단위로 기다리게 해 통신·계산 경계의 GPU 유휴를 없앤다.
   - id: reduce-scatter-in-gemm-epilogue
-    new: true
+    new: false
     name: GEMM 에필로그에서 타일 결과를 해당 랭크 버퍼로 바로 원격 쓰기(GEMM+ReduceScatter 융합)
     category: communication-overlap
     bottlenecks: [communication, memory-roundtrip]
@@ -89,7 +89,7 @@ techniques:
       - "PCIe 기기는 전용 swizzle(threadblock_swizzle_pcie)·ring reduce 로 토폴로지별 경로가 다르다"
     training_use: TP 의 두 번째 GEMM(row-parallel) 출력 reduce-scatter 를 별도 NCCL 호출 없이 에필로그에서 끝낸다.
   - id: moe-comm-gemm-reschedule-hfusion
-    new: true
+    new: false
     name: MoE layer0 은 M 축, layer1 은 N 축으로 타일 재배치 + 통신 전용 CTA 를 수평 융합(Comet)
     category: communication-overlap
     bottlenecks: [communication, load-imbalance]

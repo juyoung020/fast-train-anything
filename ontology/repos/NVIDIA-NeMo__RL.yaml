@@ -18,7 +18,7 @@ speed_claims:
     caveats: ["스텝 시간 75.6 s", "v0.8 표의 한 행만 인용"]
 techniques:
   - id: shard-to-shard-reshard-refit
-    new: true
+    new: false
     name: 학습 랭크는 자기 샤드만 보내고 생성 랭크는 (다르게 병렬화된) 자기 샤드 바이트만 받는 M-to-N 리샤드 refit
     category: communication-overlap
     bottlenecks: [communication, memory-capacity]
@@ -34,7 +34,7 @@ techniques:
       - 생성측 PP 별 벌크 리샤드를 CUDA 스트림 2개(기본)로 겹침
     training_use: 학습·생성 병렬화가 다른 분리형 RL 에서 가중치 동기화 바이트와 피크 메모리를 줄인다
   - id: streaming-ppo-chunks
-    new: true
+    new: false
     name: 완료된 롤아웃 그룹 청크부터 가치 순전파·정책 순전파·GAE·정책 역전파를 진행하고 마지막에 한 번만 옵티마이저 스텝
     category: async-pipelining
     bottlenecks: [gpu-idle, tail-latency]
@@ -54,7 +54,7 @@ techniques:
       - 실제 청크 수는 로그(train_pump ... chunk)로 확인 — 정상 종료만으로 스트리밍 여부를 알 수 없음
     training_use: 롤아웃 꼬리를 기다리는 동안 이미 끝난 샘플로 순·역전파를 미리 해 학습 GPU 공백을 줄인다
   - id: tail-aware-chunk-gating
-    new: true
+    new: false
     name: 남은 꼬리가 최소 청크의 절반보다 작아질 선택은 미뤄 작은 마지막 청크(모델 전환 비용) 방지
     category: scheduling-batching
     bottlenecks: [launch-overhead, gpu-idle]
@@ -67,7 +67,7 @@ techniques:
       - 최소값이 배치의 약 2/3 를 넘으면 사실상 항상 한 청크
     training_use: 스트리밍 처리에서 청크 수를 줄여 정책·가치 모델 교대 오버헤드를 아낀다
   - id: cp-causal-load-balance-pad
-    new: true
+    new: false
     name: 컨텍스트 병렬 시 시퀀스를 cp·2·tp 배수로 패딩하고 앞뒤 조각을 짝지어 인과 어텐션 작업량 균등화
     category: parallelism-model
     bottlenecks: [load-imbalance]
@@ -80,7 +80,7 @@ techniques:
       - 단순히 앞뒤로 자르면 뒤쪽 랭크가 인과 마스크 아래 삼각형 대부분을 계산
     training_use: 긴 시퀀스를 여러 GPU 로 나눌 때 인과 마스크 때문에 생기는 랭크 간 불균형을 없앤다
   - id: sort-stride-dynamic-batch
-    new: true
+    new: false
     name: 청크 안에서 길이로 정렬 후 DP 랭크에 스트라이드 분배, 마이크로배치는 그 안의 최대 길이까지만 패딩
     category: scheduling-batching
     bottlenecks: [load-imbalance, compute-bound]

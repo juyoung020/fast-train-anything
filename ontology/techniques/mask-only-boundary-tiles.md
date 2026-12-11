@@ -1,10 +1,22 @@
-# 인과 마스크를 대각선 블록에만 적용(STAGE 분리) — 비대각 블록은 마스크 없는 빠른 경로 (`mask-only-boundary-tiles`)
+# 인과·국소 마스크가 필요한 블록만 마스크 반복, 나머지는 마스크 없는 반복 (`mask-only-boundary-tiles`)
 
 - 분류: `divergence`
 - 병목: `branch-divergence`, `instruction-throughput`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 사용 저장소: 2개
+
+다른 이름: 인과 마스크를 대각선 블록에만 적용(STAGE 분리) — 비대각 블록은 마스크 없는 빠른 경로 / 인과·국소 마스크가 필요한 블록만 마스크 반복, 나머지는 마스크 없는 반복
 
 ## 사례
+
+### [Dao-AILab/flash-attention](../../analyses/Dao-AILab__flash-attention.md)
+
+- 근거: [hopper/mainloop_fwd_sm90_tma_gmma_ws.hpp · n_block_min_causal_local_mask 루프 분리](https://github.com/Dao-AILab/flash-attention/blob/b4a674a0405241d66756abe10d9e1f455145ae8c/hopper/mainloop_fwd_sm90_tma_gmma_ws.hpp)
+- 학습에 쓰는 법: 경계 타일만 마스크 경로로
+
+```
+for (; n_block >= n_block_min_causal_local_mask; --n_block) { fwd_step(n_block, mask_fn, true_type{}); }
+// 이후 블록은 마스크·inf 검사 없이
+```
 
 ### [triton-lang/triton](../../analyses/triton-lang__triton.md)
 

@@ -225,6 +225,7 @@ fn max_finite(d: DType) -> f64 {
 
 /// Paths (JSON pointer-ish lists) to every numeric slot in an input.
 #[derive(Clone)]
+#[allow(dead_code)]
 enum Slot {
     FTensor(Vec<String>),
     ITensor(Vec<String>),
@@ -564,6 +565,7 @@ pub struct DiffOpts {
     pub cmd_override: Option<String>,
 }
 
+#[allow(dead_code)]
 pub struct DiffResult {
     pub data: J,
     pub failing_ids: Vec<String>,
@@ -761,6 +763,7 @@ pub fn diff(project: &Path, unit: &str, o: DiffOpts) -> Res<Outcome> {
         text.push_str(&format!("  STALLED: {}\n", d["trend"]["message"].as_str().unwrap_or("")));
     }
     let mut data = r.data.clone();
+    data["verdict"] = json!(if r.ok { "pass" } else { "fail" });
     write_json(&paths(project, unit).dir.join("last_diff.json"), &json!({"ts": now(), "result": data}))?;
     audit(project, "diff", Some(unit), if r.ok { "pass" } else { "fail" }, json!({"failed": d["failed"], "cases": d["cases"]}));
     if !r.ok {
@@ -873,10 +876,8 @@ pub fn gate(project: &Path, unit: &str, o: GateOpts) -> Res<Outcome> {
             let hs = sha256_file(&p.heldout);
             let ok = cs.as_deref() == fp["cases_sha256"].as_str() && hs.as_deref() == fp["heldout_sha256"].as_str();
             checks.push(check("recordings_untouched", ok, if ok { "cases.jsonl and held-out file match their fingerprints" } else { "recorded cases were edited or deleted" }, "never edit recordings; re-run `tfa record`"));
-            if !u.sources.is_empty() || u.sources.is_empty() {
-                let none = u.sources.is_empty();
-                checks.push(check("sources_listed", !none, if none { "unit.sources is empty: original changes cannot be detected" } else { "ok" }, "list the original source files in unit.json `sources`"));
-            }
+            let none = u.sources.is_empty();
+            checks.push(check("sources_listed", !none, if none { "unit.sources is empty: original changes cannot be detected" } else { "ok" }, "list the original source files in unit.json `sources`"));
         }
     }
     // build / test
@@ -1074,7 +1075,7 @@ pub fn enable(project: &Path, unit: &str, force: bool) -> Res<Outcome> {
     fs::write(&file, &after).map_err(|e| e.to_string())?;
     write_json(&p.dir.join("enable.json"), &json!({"file": ec.file, "before_sha256": sha256(&before), "after_sha256": sha256(&after), "ts": now(), "forced": force}))?;
     audit(project, "enable", Some(unit), "pass", json!({"file": ec.file, "forced": force}));
-    Ok(Outcome::new("pass", json!({"unit": unit, "file": ec.file, "forced": force}), format!("enabled {unit} in {} (TFA_MODE=old or TFA_DISABLE_{} =1 switches back at runtime; `tfa disable {unit}` restores the file){}", ec.file, unit.to_uppercase().replace('-', "_"), if force { "\nFORCED by user" } else { "" })))
+    Ok(Outcome::new("pass", json!({"unit": unit, "file": ec.file, "forced": force}), format!("enabled {unit} in {} (TFA_MODE=old or TFA_DISABLE_{}=1 switches back at runtime; `tfa disable {unit}` restores the file){}", ec.file, unit.to_uppercase().replace('-', "_"), if force { "\nFORCED by user" } else { "" })))
 }
 
 pub fn disable(project: &Path, unit: &str) -> Res<Outcome> {
@@ -1318,11 +1319,11 @@ pub fn report(project: &Path) -> Res<Outcome> {
     fs::write(dir.join("REPORT.md"), &md).map_err(|e| e.to_string())?;
     // card.svg
     let h = 40 + 24 * rows.len();
-    let mut svg = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="480" height="{h}" font-family="monospace" font-size="14"><rect width="100%" height="100%" fill="#0f172a"/><text x="16" y="26" fill="#e2e8f0">training-fast-anything</text>"#);
+    let mut svg = format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="480" height="{h}" font-family="monospace" font-size="14"><rect width="100%" height="100%" fill="#0f172a"/><text x="16" y="26" fill="#e2e8f0">training-fast-anything</text>"##);
     for (i, (n, g, s)) in rows.iter().enumerate() {
         let y = 52 + 24 * i;
         let col = if g == "pass" { "#4ade80" } else { "#f87171" };
-        svg.push_str(&format!(r#"<text x="16" y="{y}" fill="#cbd5e1">{}</text><text x="260" y="{y}" fill="{col}">gate {g}</text><text x="370" y="{y}" fill="#93c5fd">{}</text>"#, clip(n, 28), s.map(|s| format!("{s:.2}x")).unwrap_or("-".into())));
+        svg.push_str(&format!(r##"<text x="16" y="{y}" fill="#cbd5e1">{}</text><text x="260" y="{y}" fill="{col}">gate {g}</text><text x="370" y="{y}" fill="#93c5fd">{}</text>"##, clip(n, 28), s.map(|s| format!("{s:.2}x")).unwrap_or("-".into())));
     }
     svg.push_str("</svg>");
     fs::write(dir.join("card.svg"), svg).map_err(|e| e.to_string())?;

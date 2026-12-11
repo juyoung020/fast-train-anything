@@ -16,7 +16,7 @@ Rust 로 작성한 SQP 비선형 최적화 해법이다. 볼거리는 `docs/perf
   - 헤시안의 패턴과 값이 `to_bits` 기준으로 완전히 같을 때만 Cholesky 분해를 재사용한다.
   - 하나라도 다르면 캐시를 즉시 무효화한다.
   - 회전 전 역행렬은 호출 간 재사용이 확인된 뒤에만 캐시로 승격한다.
-- **paired-alternating-ab-bench**
+- **interleaved-ab-measurement**
   - CPU 스레드 1개 고정, 워밍업 1회 후 새 프로세스로 7회 실행해 중앙값을 쓴다.
   - 원본과 최종판을 같은 하네스로 잰다.
   - 12% 회귀처럼 보였던 측정은 9회 반복으로 다시 재니 1% 미만이었다.
@@ -24,7 +24,7 @@ Rust 로 작성한 SQP 비선형 최적화 해법이다. 볼거리는 `docs/perf
 - **large-paired-result-audit**
   - 17,372쌍을 대조했다. 목적값 최대 차이는 0.0, 외부 반복 수 변화도 없었다.
   - 단, 직접 QP 경로는 CUTEst 문제에서 마지막 비트가 바뀌어 검토 표시가 붙어 있다.
-- **nested-thread-budget-cap** (`crates/sqp/src/batch.rs::try_solve_many`)
+- **thread-oversubscription-guard** (`crates/sqp/src/batch.rs::try_solve_many`)
   - 외부 워커 수 × 내부 스레드 수를 8 이하로 제한한다.
   - 스레드 풀 대신 전용 스레드를 쓴다. 풀을 쓰면 내부 커널이 막혔을 때 같은 스택에서 다른 작업이 시작되기 때문이다.
 - **tiled-inverse-bit-identical** (`dense.rs::inverse_panels`): 패널 단위로 블로킹해도 연산 순서를 유지해 결과가 비트 단위로 같다.

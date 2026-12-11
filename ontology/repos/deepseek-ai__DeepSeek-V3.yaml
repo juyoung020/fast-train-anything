@@ -34,7 +34,7 @@ techniques:
     pitfalls: ["scale_fmt=ue8m0 이면 스케일을 2의 거듭제곱으로 올림(ceil(log2))."]
     training_use: "FP8 학습·추론의 정답 기준 구현(짧은 Triton)."
   - id: mla-weight-absorption
-    new: true
+    new: false
     name: MLA 추론에서 wkv_b 를 쿼리 쪽(q_nope)과 출력 쪽에 흡수해 KV 캐시는 압축 잠재(kv_lora_rank)+RoPE 부분만 저장하고 어텐션을 잠재 공간에서 계산
     category: kv-cache
     bottlenecks: [kv-cache-memory, memory-bandwidth]
@@ -49,7 +49,7 @@ techniques:
     pitfalls: ["디코드엔 이득, 긴 프리필엔 naive 가 FLOP 이 적을 수 있다."]
     training_use: "추론(롤아웃) 메모리 대역이 병목일 때 저랭크 KV 를 캐시하고 업프로젝션을 쿼리에 흡수."
   - id: node-limited-group-routing
-    new: true
+    new: false
     name: 전문가를 그룹(노드)으로 묶어 그룹 점수(상위2 합)로 상위 topk_groups 그룹만 남기고 그 안에서 top-k — 토큰이 가는 노드 수 상한(V3 학습 M=4)
     category: parallelism-model
     bottlenecks: [communication, network-bandwidth]
@@ -64,7 +64,7 @@ techniques:
     pitfalls: []
     training_use: "느린 링크(IB) 트래픽을 라우팅 단계에서 상한."
   - id: aux-loss-free-bias-balancing
-    new: true
+    new: false
     name: 게이트 점수에 전문가별 편향을 더해 선택(top-k)에만 쓰고 가중치는 원래 점수로 — 편향은 과부하면 -γ, 저부하면 +γ 갱신
     category: optimizer-design
     bottlenecks: [load-imbalance]

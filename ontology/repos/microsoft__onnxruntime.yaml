@@ -58,7 +58,7 @@ techniques:
       - 기본 스핀이 길어(약 1M 회) 다른 프레임워크와 같은 프로세스에서 쓰면 코어를 빼앗음 — 세션 옵션으로 스핀 끄기(allow_spinning=0)
     training_use: PyTorch 학습 프로세스 안에서 ORT 추론을 쓰면 ORT 스핀을 끄고 intra-op 스레드 수를 줄여 과다구독을 막는다
   - id: sharded-atomic-loop-counter
-    new: true
+    new: false
     name: 병렬 루프 반복을 캐시 라인 정렬 샤드(최대 8개) 카운터로 나누고 작업자는 홈 샤드에서 fetch_add 로 블록을 가져가다 소진되면 다음 샤드로
     category: thread-sync-reduction
     bottlenecks: [lock-contention, cache-miss, load-imbalance]
@@ -78,7 +78,7 @@ techniques:
       - fetch_add 가 끝을 넘을 수 있으므로 claim 후 _end 와 다시 비교
     training_use: CPU 환경 N개를 스레드로 나눌 때 전역 원자 카운터 하나 대신 샤드 카운터 + 홈 샤드로 경합과 거짓 공유 제거
   - id: parallel-section-task-amortization
-    new: true
+    new: false
     name: 병렬 구간(parallel section)에서 작업자 태스크를 한 번 만들고 여러 병렬 루프가 재사용(루프마다 태스크 생성·깨우기 비용 제거)
     category: thread-sync-reduction
     bottlenecks: [thread-oversubscription, launch-overhead, latency-bound]
@@ -93,7 +93,7 @@ techniques:
     pitfalls: []
     training_use: 한 스텝 안에서 병렬 루프를 여러 번 도는 CPU 시뮬은 스텝 전체를 한 병렬 구간으로 감싼다
   - id: work-stealing-coprime-walk
-    new: true
+    new: false
     name: 작업자별 실행 큐 + 빈 큐 작업자는 서로소 보폭의 무작위 순회로 다른 큐에서 훔침(소유자 PopFront 는 단일 스레드 최적화)
     category: cpu-parallel
     bottlenecks: [load-imbalance, lock-contention]
@@ -106,7 +106,7 @@ techniques:
     pitfalls: []
     training_use: 에피소드 길이가 제각각인 CPU 환경 롤아웃의 부하 불균형 해소
   - id: pattern-match-subgraph-fusion
-    new: true
+    new: false
     name: 연산 그래프에서 LayerNorm·GELU·Attention·MatMul+Add·Conv+활성화 부분 그래프를 패턴 매칭해 융합 커널 하나로 치환
     category: kernel-fusion
     bottlenecks: [memory-roundtrip, launch-overhead]

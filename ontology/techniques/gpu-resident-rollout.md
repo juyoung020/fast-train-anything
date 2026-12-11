@@ -1,10 +1,10 @@
 # 텐서 관측이면 numpy 변환 없이 ppo_device 로 바로, 행동도 텐서로 env 에 전달 (`gpu-resident-rollout`)
 
 - 분류: `training-loop`
-- 병목: `dataloader-stall`, `host-sync`, `pcie-transfer`, `python-overhead`
-- 사용 저장소: 3개
+- 병목: `dataloader-stall`, `gpu-idle`, `host-sync`, `pcie-transfer`, `python-overhead`
+- 사용 저장소: 6개
 
-다른 이름: IsaacGym 텐서를 그대로 받아 롤아웃 버퍼·에피소드 통계·미니배치 인덱스까지 GPU 에 / 잠재 데이터셋 전체를 장치 텐서로 두고 torch.randint 인덱싱으로 배치(DataLoader 없음) / 텐서 관측이면 numpy 변환 없이 ppo_device 로 바로, 행동도 텐서로 env 에 전달
+다른 이름: IsaacGym 텐서를 그대로 받아 롤아웃 버퍼·에피소드 통계·미니배치 인덱스까지 GPU 에 / PPO rollout 버퍼를 GPU 에 미리 할당해 env 와 학습 사이 복사 없음 / 롤아웃·GAE·PPO 업데이트 전체를 jax.jit(make_train) 하나로 / 리플레이·큐 메모리와 샘플링을 TF 변수·연산으로 그래프 안에 둠 / 잠재 데이터셋 전체를 장치 텐서로 두고 torch.randint 인덱싱으로 배치(DataLoader 없음) / 텐서 관측이면 numpy 변환 없이 ppo_device 로 바로, 행동도 텐서로 env 에 전달
 
 ## 사례
 
@@ -18,10 +18,20 @@ if not self.is_tensor_obses:
     actions = actions.cpu().numpy()
 ```
 
+### [gyuLee21/2026_AI_Pilot_Challenge-1st_Solution](../../analyses/gyuLee21__2026_AI_Pilot_Challenge-1st_Solution.md)
+
+- 근거: [cuda_fdm/ppo_gpu.py · _alloc_rollout_buffers](https://github.com/gyuLee21/2026_AI_Pilot_Challenge-1st_Solution/blob/6c315a2e54b51b20bebc4f6ef5f8dd2199d063ac/cuda_fdm/ppo_gpu.py)
+- 학습에 쓰는 법: 4096 env × 64 스텝 rollout 을 GPU 상주 버퍼로.
+
 ### [kfxw/DiffGeo](../../analyses/kfxw__DiffGeo.md)
 
 - 근거: [src/diffgeo/train_diffusion.py · choice = torch.randint(..., device=device); batch = latent_tensor[choice]](https://github.com/kfxw/DiffGeo/blob/0da3def480a64ef67d1676fe04f19ab08f9b7153/src/diffgeo/train_diffusion.py)
 - 학습에 쓰는 법: 리플레이 버퍼·작은 데이터셋은 GPU에 통째로 올리고 장치 인덱싱으로 샘플링.
+
+### [tensorforce/tensorforce](../../analyses/tensorforce__tensorforce.md)
+
+- 근거: [tensorforce/core/memories/replay.py · Replay.retrieve_timesteps (tf.random.uniform 인덱스)](https://github.com/tensorforce/tensorforce/blob/b05defa283d8054d3165740c74c6604aa38c81d4/tensorforce/core/memories/replay.py)
+- 학습에 쓰는 법: 리플레이 버퍼 샘플링을 장치 그래프 안에서 해 호스트 왕복을 없앤다.
 
 ### [vwxyzjn/cleanrl](../../analyses/vwxyzjn__cleanrl.md)
 
@@ -33,4 +43,10 @@ if not self.is_tensor_obses:
 self.episode_returns = torch.zeros(self.num_envs, dtype=torch.float32, device=self.device)
 b_inds = torch.randperm(args.batch_size, device=device)
 ```
+
+### [xuecy22/AeroPlanax](../../analyses/xuecy22__AeroPlanax.md)
+
+- 근거: [train_heading.py · make_train / train_jit = jax.jit(make_train(config)) / jax.lax.scan(_env_step)](https://github.com/xuecy22/AeroPlanax/blob/40fe2dd8768a133e5adec9648f91b79617950970/train_heading.py)
+- 학습에 쓰는 법: 환경과 학습을 같은 XLA 프로그램으로 묶어 GPU 가 호스트를 기다리는 구간을 없앤다.
+- 함정: 학습 전체가 한 번의 jit — 컴파일 시간이 길고 중간 체크포인트는 끝에서만 저장
 

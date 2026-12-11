@@ -8,7 +8,7 @@ summary: Arm Cortex-A CPU·Mali GPU용 추론 엔진(Compute Library 백엔드 �
 speed_claims: []
 techniques:
   - id: layout-transpose-elimination
-    new: true
+    new: false
     name: 서로 역인 permute/transpose 쌍 우회 제거, permute를 원소별 층 입력 쪽으로 이동해 상쇄 기회 확대
     category: memory-layout
     bottlenecks: [memory-roundtrip, memory-bandwidth]
@@ -28,7 +28,7 @@ techniques:
       - 이동 가능한 층 종류(원소별 등)만 permute를 위로 올릴 수 있음
     training_use: NCHW/NHWC 변환이 섞인 관측 전처리·정책 그래프에서 역전치 쌍을 찾아 제거
   - id: fold-affine-into-weights
-    new: true
+    new: false
     name: BatchNorm을 conv/depthwise 가중치·바이어스에 접기
     category: kernel-fusion
     bottlenecks: [memory-roundtrip]
@@ -44,7 +44,7 @@ techniques:
       - 주석의 식(std - epsilon)은 코드(sqrt(var+eps))와 다름 — 주석을 믿지 말 것
     training_use: 배포 전 정규화층을 앞 층 가중치에 접는다
   - id: input-memory-import-zero-copy
-    new: true
+    new: false
     name: 입력 메모리 출처가 백엔드 import 플래그와 맞으면 Map 후 Import, 아니면만 복사 워크로드 생성
     category: gpu-residency
     bottlenecks: [memory-roundtrip, preprocessing-cost]

@@ -8,7 +8,7 @@ summary: Notion/Miro 대안 지식베이스 앱(TypeScript + Rust 네이티브 �
 speed_claims: []
 techniques:
   - id: parity-assert-before-bench
-    new: true
+    new: false
     name: 벤치마크 전에 새 구현과 참조 구현의 결과가 같은지 assert
     category: measurement
     bottlenecks: [correctness-risk]

@@ -30,7 +30,7 @@ speed_claims:
     caveats: []
 techniques:
   - id: low-rank-outlier-branch-fused
-    new: true
+    new: false
     name: SVDQuant — 이상치를 16비트 저랭크 가지 L1·L2 로 흡수하고 잔차만 4비트, 저랭크 down 은 활성 양자화 커널에, up 은 4비트 GEMM 에필로그에 융합해 추가 메모리 왕복 제거
     category: kernel-fusion
     bottlenecks: [memory-roundtrip, numerical-drift]
@@ -51,7 +51,7 @@ techniques:
       - "GLU 를 융합하면 N 이 절반(fuse_glu) — 인덱스 규약 주의"
     training_use: 주 경로 + 작은 보조 경로(LoRA 어댑터·잔차 보정)가 같은 입력/출력을 공유하면 커널을 합쳐 추가 읽기·쓰기를 없앤다(QLoRA 학습에도 해당)
   - id: epilogue-quantize-next-layer
-    new: true
+    new: false
     name: GEMM 에필로그에서 출력을 (스무딩 계수 곱 후) 워프 단위 최대값 축소·스케일 계산으로 바로 4비트 양자화해 다음 층 입력 형식으로 기록
     category: kernel-fusion
     bottlenecks: [memory-roundtrip, postprocessing-cost]
@@ -82,7 +82,7 @@ techniques:
       - "FP4 미지원 GPU 에서는 trap_no_fp4 로 중단"
     training_use: Blackwell 소비자 GPU 에서 FP4 텐서코어 활용
   - id: layer-offload-dual-stream
-    new: true
+    new: false
     name: 층 단위 CPU 오프로드 — 계산 스트림·로드 스트림 2개와 이벤트로 i층 계산 중 i+1층 가중치 업로드·i-1층 해제를 겹침, 첫 블록은 상주
     category: async-pipelining
     bottlenecks: [memory-capacity, pcie-transfer, gpu-idle]
@@ -103,7 +103,7 @@ techniques:
       - "핀 메모리가 아니어도 겹치도록 계산 커널을 먼저 제출"
     training_use: VRAM 보다 큰 모델의 순전파(교사 모델·대형 비평가)를 층 단위 스트리밍으로 GPU 유휴 없이
   - id: first-block-residual-cache
-    new: true
+    new: false
     name: 반복 스텝 사이 첫 블록 출력 잔차의 상대 변화가 임계값 미만이면 나머지 블록 계산을 건너뛰고 캐시한 잔차를 더함
     category: model-reduction
     bottlenecks: [wallclock-eval-cost, compute-bound]

@@ -18,7 +18,7 @@ speed_claims:
     caveats: ["verl 자체 측정이 아니라 TorchTitan 논문 인용"]
 techniques:
   - id: token-budget-dynamic-microbatch
-    new: true
+    new: false
     name: 마이크로배치를 샘플 수가 아닌 토큰 합 상한으로 나누고 DP 랭크 간 마이크로배치 수 맞추기
     category: scheduling-batching
     bottlenecks: [load-imbalance, memory-capacity, compute-bound]
@@ -37,7 +37,7 @@ techniques:
       - forward 전용(ref·logprob)·critic·RM 은 상한을 actor 의 2배 이상으로(어휘 헤드가 없거나 역전파 없음)
     training_use: 응답 길이 편차가 큰 RL 배치에서 마이크로배치 크기 튜닝 없이 GPU 를 꽉 채운다
   - id: karmarkar-karp-seqlen-balance
-    new: true
+    new: false
     name: 시퀀스 작업량(24576·L + L²)을 Karmarkar-Karp 차분법으로 DP 랭크·마이크로배치에 균등 분할
     category: scheduling-batching
     bottlenecks: [load-imbalance, straggler]
@@ -56,8 +56,8 @@ techniques:
       - 길이 합만 맞추면 긴 시퀀스의 L² 어텐션 비용 때문에 랭크 간 시간이 어긋남
       - 계수는 7B(hidden 4096) 기준 보정값
     training_use: 롤아웃 길이가 들쭉날쭉할 때 가장 느린 랭크(동기화 대기)를 줄인다
-  - id: remove-padding-unpad
-    new: true
+  - id: varlen-packed-sequences
+    new: false
     name: FSDP 순전파 전에 패딩 토큰을 제거(unpad)하고 가변 길이 어텐션 사용
     category: scheduling-batching
     bottlenecks: [compute-bound, activation-memory]
@@ -69,8 +69,8 @@ techniques:
     pitfalls:
       - 미지원 아키텍처는 tests/models/test_transformer.py 에 설정을 추가해 패딩/비패딩 출력 대조부터
     training_use: 패딩 비율만큼 순·역전파 연산을 덜어낸다
-  - id: defer-grad-sync-accumulation
-    new: true
+  - id: ddp-no-sync-grad-accumulation
+    new: false
     name: 그래디언트 누적 중 마지막 마이크로배치에서만 DP 기울기 동기화(no_sync / set_requires_gradient_sync)
     category: communication-overlap
     bottlenecks: [communication]
@@ -82,8 +82,8 @@ techniques:
     pitfalls:
       - 비샤딩 기울기를 마지막까지 들고 있어 피크 메모리가 크게 증가할 수 있음
     training_use: 마이크로배치가 많은 PPO 업데이트에서 reduce-scatter 횟수를 줄인다
-  - id: fsdp-forward-prefetch
-    new: true
+  - id: cross-layer-fsdp-prefetch
+    new: false
     name: FSDP 다음 층 all-gather 를 현재 층 계산 중에 미리 발행
     category: communication-overlap
     bottlenecks: [communication, latency-bound]
@@ -96,7 +96,7 @@ techniques:
       - backward prefetch(BACKWARD_POST)는 중첩 모듈에서 잘못 prefetch 할 수 있어 미지원
     training_use: 파라미터 샤딩 학습에서 all-gather 지연을 계산 뒤로 숨긴다
   - id: chunked-entropy-recompute
-    new: true
+    new: false
     name: 로짓 엔트로피를 [chunk, vocab] 단위로 계산하고 학습 중엔 엔트로피만 재계산 체크포인트
     category: memory-saving
     bottlenecks: [activation-memory]
@@ -109,8 +109,8 @@ techniques:
       - 전체 계산 시 메모리 ≈ [bsz*seq, vocab] × (4+2+1) 바이트
       - 일반 그래디언트 체크포인트는 엔트로피 계산에 적용되지 않음 → entropy_checkpointing 따로
     training_use: 엔트로피 보너스·모니터링이 있는 RL 에서 로짓 크기 피크를 청크 크기로 묶는다
-  - id: warp-specialized-tma-mma-pipeline
-    new: true
+  - id: warp-specialized-producer-consumer
+    new: false
     name: 생산자 워프(TMA 적재)·MMA 발행 워프 분리 + 단계별 mbarrier 패리티 다단 파이프라인(sm90/sm100)
     category: async-pipelining
     bottlenecks: [memory-bandwidth, tensor-core-underuse, latency-bound]
@@ -131,7 +131,7 @@ techniques:
       - 2-CTA 클러스터에서 가중치 타일을 BLOCK_N/2 씩 나눠 적재
     training_use: 은닉×어휘 투영과 온라인 logsumexp 를 한 커널에서 텐서코어 대기 없이 돌린다
   - id: fused-linear-cross-entropy
-    new: true
+    new: false
     name: LM 헤드 matmul 과 교차 엔트로피·로그확률을 한 커널에서(로짓 텐서 미생성)
     category: kernel-fusion
     bottlenecks: [activation-memory, memory-bandwidth]
@@ -149,8 +149,8 @@ techniques:
     pitfalls:
       - 어휘를 CTA 들에 나눠(num_splits) 부분 통계를 다시 합침
     training_use: 정책 로그확률을 [T, V] 로짓 없이 계산해 큰 어휘 모델 RL 의 마이크로배치를 키운다
-  - id: bucketed-double-buffer-weight-sync
-    new: true
+  - id: bucketed-weight-broadcast-pipeline
+    new: false
     name: 학습→롤아웃 가중치 동기화를 고정 크기 버킷 2개(송·수신 겹치기)로 스트리밍 브로드캐스트
     category: communication-overlap
     bottlenecks: [communication, memory-capacity]
@@ -170,7 +170,7 @@ techniques:
       - sharded_nixl 은 학습 랭크가 자기 샤드만 롤아웃 TP/EP 소유자에게 직접 WRITE(학습 측 all-gather 없음), 버킷 배치는 한 번 계산해 캐시
     training_use: 분리형(학습·롤아웃 다른 GPU) 비동기 RL 에서 스텝마다 전체 가중치 사본 없이 동기화
   - id: sparse-delta-weight-sync
-    new: true
+    new: false
     name: 이전 동기화 대비 바뀐 원소의 위치(int32)+값만 전송하고 해시 체크섬
     category: communication-overlap
     bottlenecks: [network-bandwidth, communication]
@@ -186,7 +186,7 @@ techniques:
       - 위치 blob 도 GPU 에 둠(호스트 왕복은 순수 오버헤드)
     training_use: bf16 업데이트로 실제 바뀐 원소가 적을 때 가중치 전송량을 nnz 비례로 줄인다
   - id: shared-prefix-kv-store
-    new: true
+    new: false
     name: 롤아웃 접두사 KV 블록을 외부 공유 저장소로 내려 요청·복제본 간 중복 제거, 가중치 갱신마다 초기화
     category: kv-cache
     bottlenecks: [kv-cache-memory, tail-latency, load-imbalance]
@@ -199,7 +199,7 @@ techniques:
       - 이전 정책의 KV 를 재사용하면 오프폴리시 오염 → 가중치 갱신 경계에서 로컬·외부 KV 모두 비움
     training_use: rollout.n 샘플·긴 시스템 프롬프트·에이전트 도구 이력의 재프리필을 없앤다
   - id: rollout-dp-over-tp
-    new: true
+    new: false
     name: 롤아웃은 TP 를 줄이고 복제본(DP)을 늘려 처리량 우선, gpu_memory_utilization 0.5~0.7
     category: parallelism-model
     bottlenecks: [kv-cache-memory, communication]

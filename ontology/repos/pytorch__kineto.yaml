@@ -8,7 +8,7 @@ summary: PyTorch 프로파일러의 GPU 타임라인 수집 라이브러리(libk
 speed_claims: []
 techniques:
   - id: async-activity-buffer-tracing
-    new: true
+    new: false
     name: CUPTI 활동 레코드를 고정 크기 비동기 버퍼로 받아 계측 오버헤드 최소화
     category: diagnose
     bottlenecks: [measurement-error, host-sync]
@@ -27,7 +27,7 @@ techniques:
       - bufferCompleted 콜백이 같은 뮤텍스를 잡으므로 flush 중에 락을 쥐면 교착
     training_use: 자체 계측기를 만들 때도 이벤트를 링 버퍼에 쌓고 스텝 밖에서 비우는 구조로 관측 영향 최소화
   - id: profiler-warmup-active-window
-    new: true
+    new: false
     name: 워밍업 구간(시간·이터) 뒤 짧은 활성 창만 기록, 시작 이터 반올림으로 랭크 정렬
     category: measurement
     bottlenecks: [measurement-error, memory-capacity]
@@ -45,7 +45,7 @@ techniques:
       - 워밍업 시간이 부족하면 추적을 아예 시작하지 않음(로그로만 알림)
     training_use: 학습 첫 이터(컴파일·캐시 할당)를 빼고 정상 상태 몇 스텝만 기록, 다중 랭크는 같은 이터 경계에서 시작
   - id: on-demand-trace-trigger
-    new: true
+    new: false
     name: 실행 중 작업에 설정 파일·데몬으로 추적을 원격 촉발
     category: diagnose
     bottlenecks: [developer-time]
@@ -59,7 +59,7 @@ techniques:
       - 기본 5초 주기 폴링이라 즉시 시작이 아님
     training_use: 몇 시간 도는 RL 학습을 재시작하지 않고 문제가 보이는 시점에 트레이스만 잡는다
   - id: cpu-gpu-correlation-linking
-    new: true
+    new: false
     name: CPU 런치와 GPU 실행을 correlation id·외부 correlation으로 이어 연산자별 GPU 시간 귀속
     category: diagnose
     bottlenecks: [launch-overhead]

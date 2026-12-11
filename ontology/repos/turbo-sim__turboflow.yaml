@@ -8,7 +8,7 @@ summary: 축류 터빈 평균선 모델을 방정식 지향(동시 풀이)으로
 speed_claims: []
 techniques:
   - id: equation-oriented-simultaneous-solve
-    new: true
+    new: false
     name: 중첩 반복 대신 방정식 전체 동시 풀이
     category: problem-structure
     bottlenecks: [iteration-count, wallclock-eval-cost]
@@ -28,8 +28,8 @@ techniques:
       - 초기값이 나쁘면 큰 연립계가 통째로 실패하므로 초기값 전략(재사용·LHS)이 짝으로 필요
       - 초크(choking) 조건도 잔차 방정식으로 넣어야 하며 모델마다 독립변수 집합이 달라짐
     training_use: 시뮬 안의 내부 반복(평형·트림·초크)을 바깥 반복으로 감싸지 말고 잔차로 합쳐 한 번의 뉴턴 계열 풀이로 처리하면 스텝당 함수 평가 수가 준다
-  - id: nearest-solution-warm-start
-    new: true
+  - id: solver-warm-start
+    new: false
     name: 가장 가까운 이미 푼 운전점의 해를 초기값으로
     category: warm-start-continuation
     bottlenecks: [iteration-count]
@@ -51,7 +51,7 @@ techniques:
       - 각도는 90도로 나누는 등 단위별 정규화가 하드코딩
     training_use: 연속법처럼 설정 공간을 훑는 배치(트림 테이블, 커리큘럼 초기조건 풀)에서 최근접 해를 초기값으로 쓰면 뉴턴 반복이 크게 준다
   - id: multi-solver-multi-guess-fallback
-    new: true
+    new: false
     name: 초기값 여러 개 x 풀이기 여러 개 순차 재시도
     category: convergence-control
     bottlenecks: [iteration-count, correctness-risk]
@@ -72,7 +72,7 @@ techniques:
       - 실패한 시도가 많으면 벽시계 시간이 크게 늘어남(실패 비용이 숨음)
     training_use: 시뮬 초기화·트림이 가끔 실패할 때 hybr→lm 같은 대체 풀이기와 대체 초기값을 정해진 순서로 돌려 학습 루프가 멈추지 않게 한다
   - id: lhs-initial-guess-screening
-    new: true
+    new: false
     name: 라틴 하이퍼큐브 표본 중 잔차가 가장 작은 것을 초기값으로
     category: warm-start-continuation
     bottlenecks: [iteration-count, correctness-risk]
@@ -94,7 +94,7 @@ techniques:
       - 설계 최적화는 같은 LHS를 다중 시작점(multistart)으로 씀
     training_use: 풀이기 실행 전 잔차 노름만 싸게 평가해 시작점을 고르는 2단계 전략. 시뮬 초기조건·파라미터 추정 시작점 고르기에 그대로 쓸 수 있다
   - id: decision-variable-scaling
-    new: true
+    new: false
     name: 기준값으로 미지수 정규화
     category: problem-structure
     bottlenecks: [ill-conditioning, iteration-count]
@@ -109,8 +109,8 @@ techniques:
     pitfalls:
       - 기준값이 경계조건마다 바뀌므로 운전점마다 다시 계산해야 함
     training_use: 속도는 분출속도, 엔트로피는 범위로 나누듯 물리 기준값으로 상태·파라미터를 O(1)로 맞추면 유한차분 스텝과 뉴턴 수렴이 안정된다
-  - id: same-input-eval-cache
-    new: true
+  - id: objective-memo-cache
+    new: false
     name: 같은 x면 목적·제약·기울기 재계산 생략
     category: memory-layout
     bottlenecks: [wallclock-eval-cost]
@@ -130,7 +130,7 @@ techniques:
       - 유한차분 중 호출(called_from_grad)은 캐시를 갱신하지 않게 분리해야 캐시가 깨지지 않음
     training_use: scipy처럼 목적·제약·기울기를 따로 묻는 최적화기에 모델 한 번 평가 결과를 나눠 주면 평가 횟수가 1/3 수준으로 준다(추정)
   - id: complex-step-derivative
-    new: true
+    new: false
     name: 복소수 스텝 미분
     category: differentiation
     bottlenecks: [numerical-drift]
@@ -148,7 +148,7 @@ techniques:
       - 전진차분 기본 스텝 sqrt(eps), 중앙차분 eps^(1/3)로 구분해 둠
     training_use: 자동미분이 없는 레거시 모델에서 절단오차 없는 기울기를 얻는 방법. 시스템 식별 기울기 검증용
   - id: smooth-max-min-approximation
-    new: true
+    new: false
     name: max/min을 매끄러운 근사로 바꿔 기울기 연속
     category: gradient-based
     bottlenecks: [iteration-count]

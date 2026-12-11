@@ -8,7 +8,7 @@ summary: NVIDIA GPU 가속 데이터 로딩·전처리 라이브러리. 디코�
 speed_claims: []
 techniques:
   - id: gpu-offload-preprocessing
-    new: true
+    new: false
     name: 이미지 디코딩·리사이즈·자르기·정규화·증강을 CPU 에서 GPU 연산자로 옮김(혼합 백엔드 디코더)
     category: preprocessing-reduction
     bottlenecks: [preprocessing-cost, dataloader-stall, gpu-idle]
@@ -32,7 +32,7 @@ techniques:
       - nvJPEG 혼합 디코더는 자체 스레드를 만들고 항상 고정(affine)
     training_use: 관측 이미지 전처리(리사이즈·정규화·프레임 스택)는 CPU 대신 GPU 한 커널로 융합해 데이터로더 정체를 없앤다
   - id: fused-preprocess-kernel
-    new: true
+    new: false
     name: 자르기·뒤집기·정규화·채널 전치·패딩을 한 번 읽고 한 번 쓰는 단일 커널로 융합
     category: kernel-fusion
     bottlenecks: [memory-roundtrip, preprocessing-cost]
@@ -57,7 +57,7 @@ techniques:
       - 큐 깊이를 늘리면 메모리도 그만큼 증가, 배치별 처리 시간 변동이 클 때만 늘림
     training_use: 데이터 준비와 학습 스텝을 겹치고, 변동이 크면 큐 깊이를 3~4 로
   - id: grow-only-buffer-reuse
-    new: true
+    new: false
     name: 핀·GPU 버퍼는 모자랄 때만 키우고 줄이지 않음(재할당·장치 동기화 제거), 호스트 버퍼만 축소 임계값
     category: memory-layout
     bottlenecks: [host-sync, memory-capacity]
@@ -73,7 +73,7 @@ techniques:
       - 비연속(샘플별) CPU 배치는 최대 샘플 크기 x 배치 수까지 커질 수 있음
     training_use: 롤아웃·관측 버퍼는 최대 크기로 한 번 잡고 재사용, cudaFree/cudaFreeHost 를 스텝 루프에서 없앤다
   - id: stream-aware-memory-pool
-    new: true
+    new: false
     name: 장치 메모리는 CUDA VMM 위 스트림 인지 풀, 핀 메모리는 cudaMallocHost 위 풀, 사전 할당 API
     category: memory-layout
     bottlenecks: [host-sync, memory-capacity]
@@ -88,7 +88,7 @@ techniques:
       - 풀이 커지는 동안 처리량이 일시 하락 → PreallocateDeviceMemory/PreallocatePinnedMemory
     training_use: 학습 시작 시 메모리 풀을 미리 할당해 초반 처리량 하락을 없앤다
   - id: thread-affinity-pinning
-    new: true
+    new: false
     name: 작업 스레드를 지정 CPU(없으면 GPU 에 가까운 nvmlDeviceGetCpuAffinity)에 고정
     category: thread-sync-reduction
     bottlenecks: [thread-oversubscription, cache-miss]
@@ -101,7 +101,7 @@ techniques:
     pitfalls: []
     training_use: 데이터 로더·env 작업 스레드를 GPU NUMA 노드 코어에 고정하고 수를 코어 수 이하로
   - id: per-op-buffer-presizing
-    new: true
+    new: false
     name: 메모리 통계(enable_memory_stats)로 연산자별 최대 출력 크기를 재고 bytes_per_sample_hint 로 사전 크기 지정
     category: memory-layout
     bottlenecks: [host-sync]
@@ -112,7 +112,7 @@ techniques:
     pitfalls: []
     training_use: 한 번 실측한 최대 크기로 버퍼를 미리 잡는다
   - id: auto-stream-assignment
-    new: true
+    new: false
     name: 연산자 그래프를 위상 정렬해 GPU 기여 노드에만 스트림을 배정하고 생산자 스트림을 재사용(동기화 최소화)
     category: launch-sync
     bottlenecks: [host-sync, gpu-idle]
@@ -123,7 +123,7 @@ techniques:
     pitfalls: []
     training_use: 여러 GPU 전처리 단계의 스트림·이벤트 수를 그래프 분석으로 줄인다
   - id: direct-io-gds-chunking
-    new: true
+    new: false
     name: GDS(GPUDirect Storage) 읽기 조각 2MB, O_DIRECT 정렬 4KB 를 2의 거듭제곱으로 조정
     category: data-pipeline
     bottlenecks: [dataloader-stall, pcie-transfer]

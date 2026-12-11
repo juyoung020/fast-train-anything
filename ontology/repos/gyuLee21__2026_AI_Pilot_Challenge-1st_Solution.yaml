@@ -86,7 +86,7 @@ techniques:
     pitfalls: ["너무 낮추면 스필로 다시 느려짐 — 스윕으로 정점 찾기"]
     training_use: 큰 물리 커널은 레지스터 상한을 스윕해 점유율·스필 균형점을 찾는다.
   - id: ptx-once-driver-jit-regcap
-    new: true
+    new: false
     name: PTX 는 한 번만 만들고 드라이버 JIT 옵션(CU_JIT_MAX_REGISTERS)만 바꿔 레지스터 상한별 모듈 로드
     category: jit-compilation
     bottlenecks: [recompilation, developer-time]
@@ -171,8 +171,8 @@ techniques:
     effect: null
     pitfalls: []
     training_use: 4096 env × 64 스텝 rollout 을 GPU 상주 버퍼로.
-  - id: cem-mpc-shifted-warm-start
-    new: true
+  - id: shifted-warm-start-mpc
+    new: false
     name: 10 Hz 재계획 CEM MPC — 이전 분포를 0.1 s 밀어 시작, 기동 라이브러리 시드, 엘리트 평균·분산 2회 갱신, C++ 축소 예측기
     category: warm-start-continuation
     bottlenecks: [iteration-count, wallclock-eval-cost, tail-latency]
@@ -186,7 +186,7 @@ techniques:
     pitfalls: ["상대기 외삽은 지수 감쇠 — 먼 미래 예측은 믿지 않음"]
     training_use: 정책과 함께 쓰는 샘플링 MPC 는 분포 이동 warm start 와 네이티브 축소 모델로 실시간(16.67 ms) 안에 맞춘다.
   - id: latency-gated-model-size-search
-    new: true
+    new: false
     name: MLP 깊이 먼저·너비 나중 제한 탐색, 1 CPU 스레드 p99<50 ms·max<100 ms 를 통과한 크기만 후보, 보류 시드로 평가
     category: hyperparameter-optimization
     bottlenecks: [tail-latency, wallclock-eval-cost]
@@ -198,7 +198,7 @@ techniques:
     pitfalls: ["시드 0/1/2 × 800 이터 — 조건부로만 384 너비 추가"]
     training_use: 추론 시간 제한이 있는 대회·실시간 제어는 지연 게이트를 먼저 걸고 그 안에서 크기 탐색.
   - id: compute-budget-profile-ladder
-    new: true
+    new: false
     name: 계획 시간이 예산을 넘으면 더 가벼운 후보 수 프로필로 내리고, 예산 45 % 미만이면 다시 올리는 적응형 MPC 부하 조절
     category: convergence-control
     bottlenecks: [tail-latency]

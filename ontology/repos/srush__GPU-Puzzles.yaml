@@ -8,7 +8,7 @@ summary: 'Sasha Rush의 CUDA 퍼즐 14개(Map·Zip·Guard·Broadcast·Blocks·Sh
 speed_claims: []
 techniques:
   - id: memory-access-count-scoring
-    new: true
+    new: false
     name: 시뮬레이터로 스레드당 전역·공유 메모리 읽기/쓰기 횟수를 세어 상한과 비교
     category: measurement
     bottlenecks: [memory-bandwidth, developer-time]

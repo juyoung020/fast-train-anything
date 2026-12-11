@@ -25,7 +25,7 @@ techniques:
       - "#include 헤더가 바뀌면 캐시가 낡으므로 의존 파일 md5까지 검사(get_dependencies)"
     training_use: 보상·동역학 커널을 런타임 생성할 때 헤더 의존까지 키에 넣어 낡은 바이너리 방지
   - id: generated-arg-marshalling
-    new: true
+    new: false
     name: 커널 인자 설정·enqueue 파이썬 코드를 시그니처별로 생성해 영속 캐시(인자당 해석 오버헤드 제거)
     category: launch-sync
     bottlenecks: [python-overhead, launch-overhead]
@@ -37,7 +37,7 @@ techniques:
     pitfalls: []
     training_use: 파이썬에서 작은 커널을 자주 부를 때 인자 마샬링을 특화 코드로 생성해 호출당 비용 감소
   - id: binned-memory-pool
-    new: true
+    new: false
     name: 크기를 지수+상위 비트(가수) 빈으로 나눠 해제 블록을 재사용하는 장치 메모리 풀
     category: memory-layout
     bottlenecks: [memory-capacity, host-sync]
@@ -56,7 +56,7 @@ techniques:
       - 빈 경계로 올림해 내부 단편화(최대 1/2^leading_bits)
     training_use: 크기가 매번 바뀌는 임시 버퍼(가변 길이 에피소드)도 할당 API 호출 없이 재사용
   - id: counter-based-rng
-    new: true
+    new: false
     name: 카운터 기반 Philox/Threefry 난수(키+카운터, 상태 저장 없음)
     category: training-loop
     bottlenecks: [memory-bandwidth, correctness-risk]

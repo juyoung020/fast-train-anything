@@ -1,8 +1,10 @@
-# 4비트 가중치를 공유메모리 타일 적재 중에 역양자화, ldmatrix + mma.sync m16n8k16 이중 버퍼 GEMM (`fused-dequant-mma-gemm`)
+# 역양자화를 별도 커널로 풀지 않고 matmul(과 뒤따르는 원소별 연산)의 입력 적재 단계에 융합하는 컴파일러 패스 (`fused-dequant-mma-gemm`)
 
 - 분류: `tensor-cores`
 - 병목: `memory-bandwidth`, `memory-roundtrip`, `tensor-core-underuse`
-- 사용 저장소: 1개 · 씨앗 목록에 없는 새 기법
+- 사용 저장소: 3개
+
+다른 이름: 4비트 가중치를 공유메모리 타일 적재 중에 역양자화, ldmatrix + mma.sync m16n8k16 이중 버퍼 GEMM / 양자화 Matmul 퍼즐 — 적재 직후 블록 안에서 역양자화하고 곱하기 / 역양자화를 별도 커널로 풀지 않고 matmul(과 뒤따르는 원소별 연산)의 입력 적재 단계에 융합하는 컴파일러 패스
 
 ## 사례
 
@@ -22,4 +24,19 @@ for (int k_iter = 0; k_iter < k_iters; k_iter++) {
     if (k_iter + 1 < k_iters) load_tile(k_iter + 1, next_buf);
     compute(cur_buf);
 ```
+
+### [mlc-ai/mlc-llm](../../analyses/mlc-ai__mlc-llm.md)
+
+- 근거: [python/mlc_llm/compiler_pass/fuse_dequantize_matmul_ewise.py · FuseDequantizeMatmulEwise](https://github.com/mlc-ai/mlc-llm/blob/ca6274826acda36fc87c9f40218a8819318ff6bb/python/mlc_llm/compiler_pass/fuse_dequantize_matmul_ewise.py), [python/mlc_llm/compiler_pass/pipeline.py · FuseFTDequantizeEpilogue, FuseDequantizeTranspose, FuseDequantizeTake](https://github.com/mlc-ai/mlc-llm/blob/ca6274826acda36fc87c9f40218a8819318ff6bb/python/mlc_llm/compiler_pass/pipeline.py)
+- 학습에 쓰는 법: 양자화 정책 추론에서 fp16 가중치를 전역 메모리에 다시 쓰지 않게 역양자화를 GEMM 적재에 붙인다
+- 함정: 임베딩 take·transpose 처럼 matmul 이 아닌 소비자도 따로 패스가 필요(FuseDequantizeTake/Transpose)
+
+```
+"""A compiler pass that fuses dequantize + matmul + elementwise."""
+```
+
+### [srush/Triton-Puzzles](../../analyses/srush__Triton-Puzzles.md)
+
+- 근거: [Triton-Puzzles.ipynb · Puzzle 12: Quantized Matrix Mult](https://github.com/srush/Triton-Puzzles/blob/4d794abed02292081500ebf4b1e35cd5fc5fb019/Triton-Puzzles.ipynb)
+- 학습에 쓰는 법: 저비트 가중치 정책 추론에서 HBM 트래픽 감소
 

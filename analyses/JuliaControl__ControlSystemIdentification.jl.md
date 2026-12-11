@@ -10,7 +10,7 @@ ControlSystems.jl 호환 시스템 식별 툴박스. ARX(최소제곱·TLS), PLR
 1. **부분공간 웜스타트** (subspace-warm-start-pem, 신규) — `newpem` 기본 초기값 `sys0 = subspaceid(...)`.
 2. **삼중대각 A 파라미터화** (tridiagonal-state-parametrization, 신규) — `trivec(A)`; 비식별 방향은 공분산 계산 시 제거.
 3. **칼만 예측오차 PEM** (pem-kalman-residual-sysid) — `predloss` 에 불안정 벌점 `min(10*c1*unstab,1e6)`, 다출력 ML 재가중(`ml_reweight`).
-4. **ForwardDiff 기울기** (forwarddiff-dual-gradient, 신규) — `autodiff=AutoForwardDiff()` 기본, `AutoFiniteDiff()` 대안.
+4. **ForwardDiff 기울기** (forward-mode-dual-ad, 신규) — `autodiff=AutoForwardDiff()` 기본, `AutoFiniteDiff()` 대안.
 
 ## 검증
 - `test/` 기능별 시험: 알려진 시스템으로 데이터 생성 후 식별 결과 비교.

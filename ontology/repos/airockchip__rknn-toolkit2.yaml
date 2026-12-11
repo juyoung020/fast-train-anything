@@ -8,7 +8,7 @@ summary: Rockchip NPU(RK3566/3588 등)용 변환·양자화 도구. 핵심 변�
 speed_claims: []
 techniques:
   - id: preprocess-normalize-in-model
-    new: true
+    new: false
     name: 입력 정규화(mean/std)·채널 순서 변환을 모델 첫 연산에 넣어 NPU가 uint8 원본 이미지를 바로 받게
     category: preprocessing-reduction
     bottlenecks: [preprocessing-cost, memory-bandwidth]
@@ -26,7 +26,7 @@ techniques:
       - 앱 쪽에서 또 정규화하면 이중 정규화 — 런타임 입력은 원본 uint8 이어야 함
     training_use: 카메라 관측 정규화를 정책 그래프 첫 층(또는 양자화 스케일)에 접어 CPU 전처리 제거
   - id: layerwise-error-hybrid-quant
-    new: true
+    new: false
     name: 층별 전체/단독 양자화 오차(코사인·유클리드)를 출력하고 오차 큰 층만 고정밀로 지정하는 2단계 혼합 양자화
     category: quantization
     bottlenecks: [correctness-risk]
@@ -45,7 +45,7 @@ techniques:
       - entire(누적)와 single(단독) 오차가 다름 — 단독 오차가 작아도 누적이 크면 앞 층이 원인
     training_use: 정책 양자화 시 층별 누적·단독 코사인 오차표로 고정밀 유지 층을 고른다
   - id: sparsity-aware-training-hook
-    new: true
+    new: false
     name: 학습 루프 앞에 sparsity_model(model, optimizer, mode) 한 줄로 NPU 희소 추론용 희소 학습
     category: sparsity
     bottlenecks: [compute-bound, memory-bandwidth]

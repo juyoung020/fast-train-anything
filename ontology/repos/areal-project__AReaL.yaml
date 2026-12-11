@@ -45,7 +45,7 @@ techniques:
       - 오래된 토큰 마스킹은 손실 대상만 제외하고 정규화 분모·보상·어드밴티지는 유지
     training_use: 긴 롤아웃 동안 학습 GPU 가 놀지 않게 하되 지연을 정량 상한으로 묶는다
   - id: decoupled-ppo-objective
-    new: true
+    new: false
     name: 행동 정책·근위 정책·현재 정책을 분리한 PPO 목적(오프폴리시 데이터용)
     category: training-loop
     bottlenecks: [sample-efficiency, correctness-risk]
@@ -59,7 +59,7 @@ techniques:
       - SAPO 등 최신 알고리즘과 충돌 가능
     training_use: 비동기·부분 롤아웃으로 생긴 오프폴리시 데이터를 클리핑 기준(근위 정책)과 IS 보정(행동 정책)으로 나눠 다룬다
   - id: proximal-logp-version-interpolation
-    new: true
+    new: false
     name: 근위 정책 로그확률을 행동·현재 로그확률의 버전 비례 로그선형 보간으로 근사(순전파 1회 제거)
     category: training-loop
     bottlenecks: [compute-bound, wallclock-eval-cost]
@@ -89,8 +89,8 @@ techniques:
     pitfalls:
       - KK 는 O(n log n · k) 로 FFD 보다 비싸지만 균형이 더 좋음
     training_use: DP 랭크 간 토큰 수 균형으로 동기화 대기를 줄인다
-  - id: async-checkpoint-pinned-staging
-    new: true
+  - id: async-checkpoint-writer
+    new: false
     name: 체크포인트를 고정 CPU 메모리로 스테이징한 뒤 백그라운드에서 저장(학습 비차단)
     category: postprocessing-reduction
     bottlenecks: [postprocessing-cost, gpu-idle]

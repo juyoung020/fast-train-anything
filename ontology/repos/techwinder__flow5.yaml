@@ -8,7 +8,7 @@ summary: xflr5 후속(Qt C++) 3D 패널법·VLM·LLT 해석기. 조밀 영향행
 speed_claims: []
 techniques:
   - id: unit-rhs-superposition
-    new: true
+    new: false
     name: 단위 우변 6개만 풀고 비행 조건마다 선형 결합
     category: problem-structure
     bottlenecks: [algorithmic-complexity, wallclock-eval-cost]
@@ -36,7 +36,7 @@ techniques:
     pitfalls: []
     training_use: 같은 행렬로 여러 조건을 풀 때 분해는 한 번.
   - id: switchable-matrix-precision
-    new: true
+    new: false
     name: 조밀 행렬 정밀도 FP64/FP32 전역 전환(sgetrf 로 메모리·시간 절감)
     category: precision
     bottlenecks: [memory-capacity, fp64-throughput]
@@ -48,7 +48,7 @@ techniques:
       - FP32 경로는 우변을 float 로 복사했다가 다시 double 로 — 반복 개선 없이 정확도 손실을 그대로 받음
     training_use: 큰 조밀계는 FP32 분해로 메모리를 절반으로; 정확도가 부족하면 mixed-precision-refinement 로 보완.
   - id: block-thread-split
-    new: true
+    new: false
     name: 패널을 블록으로 나눠 블록당 std::thread, join 후 부분합
     category: cpu-parallel
     bottlenecks: [wallclock-eval-cost]
@@ -63,7 +63,7 @@ techniques:
       - BLAS 스레드 수(openblas_set_num_threads/mkl_set_num_threads)를 따로 맞춤 — 중첩 과다 구독 주의
     training_use: 부분합을 블록별 버퍼에 쓰고 마지막에 합치면 잠금 없이 병렬 누적.
   - id: symmetry-in-kernel
-    new: true
+    new: false
     name: 지면 효과·대칭을 거울 위치 평가로 처리(대칭 패널을 만들지 않음)
     category: problem-structure
     bottlenecks: [memory-capacity]

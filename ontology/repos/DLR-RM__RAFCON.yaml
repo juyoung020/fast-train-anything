@@ -8,7 +8,7 @@ summary: 로봇 프로그램을 계층 상태기계로 표현·실행하는 도�
 speed_claims: []
 techniques:
   - id: single-consumer-history-queue
-    new: true
+    new: false
     name: 실행 이력 항목을 무한 큐에 넣고 소비자 스레드 하나가 플러그인·파일 기록을 처리
     category: postprocessing-reduction
     bottlenecks: [postprocessing-cost, lock-contention, tail-latency]

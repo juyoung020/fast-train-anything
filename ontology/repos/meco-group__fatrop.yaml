@@ -43,7 +43,7 @@ techniques:
       - BLASFEO panel-major 레이아웃은 호출마다 변환하면 이득이 사라짐(씨앗 메모)
     training_use: 단계당 수~수십 차원의 작은 행렬 연산은 범용 BLAS 대신 소형 행렬 특화 커널 + 벡터를 행렬 마지막 행으로 융합
   - id: approximate-minimum-degree-ordering
-    new: true
+    new: false
     name: 블록 그래프에 블록 크기 가중 근사 최소 차수(AMD) 소거 순서, 몫 그래프로 fill 을 명시적으로 만들지 않음
     category: linear-algebra
     bottlenecks: [algorithmic-complexity, memory-capacity]
@@ -60,7 +60,7 @@ techniques:
     pitfalls: []
     training_use: SLAM·번들조정·다물체 계처럼 블록 희소 헤시안을 갖는 학습 내부 최적화에서 소거 순서를 먼저 정해 fill 최소화
   - id: shifted-warm-start-mpc
-    new: true
+    new: false
     name: MPC 다음 풀이를 이전 해를 한 단계 당겨 웜 스타트
     category: warm-start-continuation
     bottlenecks: [iteration-count]
@@ -76,7 +76,7 @@ techniques:
       - OCP 객체는 한 번 만들고 매 제어 스텝 재사용(재구성 비용 회피)
     training_use: 롤아웃 중 매 스텝 최적화(MPC 교사, 안전 필터)는 이전 해를 시간 이동해 초기값으로
   - id: model-codegen-compiled-solver
-    new: true
+    new: false
     name: CasADi OCP 기술에서 C/C++ 를 생성·컴파일해 OcpAbstract 직접 구현 .so 로 로드
     category: codegen
     bottlenecks: [python-overhead]

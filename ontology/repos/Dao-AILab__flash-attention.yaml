@@ -44,7 +44,7 @@ techniques:
       - 행 전체가 마스크면 max=-inf → Check_inf 분기로 NaN 방지
     training_use: 트랜스포머 정책·세계모델 학습에 FA 를 쓰고, 커스텀 어텐션 변형도 같은 재스케일 틀을 따른다
   - id: warp-shuffle-reduction
-    new: true
+    new: false
     name: 행 max/sum 을 4스레드(quad) __shfl_xor 버터플라이로 레지스터 안에서 리덕션
     category: registers-occupancy
     bottlenecks: [memory-roundtrip, instruction-throughput]
@@ -72,7 +72,7 @@ techniques:
       - UseSchedulerBarrier 는 FP16 headdim<=128 / FP8 headdim>=128 일 때만 켬 — 조건 밖에선 오히려 손해
     training_use: 지수함수(MUFU)처럼 느린 비행렬 연산이 있는 융합 커널은 워프그룹 교대로 텐서코어를 쉬지 않게 한다
   - id: intra-warpgroup-softmax-gemm-overlap
-    new: true
+    new: false
     name: 워프그룹 내 2단 파이프라인 — 반복 n 의 QK^T GEMM 과 n+1 의 PV GEMM 을 비동기 발행하고 그 사이 softmax
     category: async-pipelining
     bottlenecks: [tensor-core-underuse, latency-bound, register-pressure]
@@ -92,7 +92,7 @@ techniques:
       - S 와 O 누산기·P 가 동시에 살아 레지스터 압박 — headdim>128 은 O 재스케일을 GEMM 전으로 옮김(RescaleOBeforeGemm)
     training_use: 두 GEMM 사이 원소별 연산이 끼는 커널(어텐션, MLP+활성화)은 다음 반복 GEMM 을 미리 발행해 겹친다
   - id: exp2-polynomial-emulation
-    new: true
+    new: false
     name: FA4 — exp2 일부를 MUFU 대신 FMA 다항식으로 계산해 SFU 병목 분산(ex2_emu_freq)
     category: precision
     bottlenecks: [instruction-throughput, compute-bound]
@@ -111,7 +111,7 @@ techniques:
       - 텐서코어가 빨라진 Blackwell 에서 MUFU(초월함수) 처리량이 병목이 된 상황 전용 — 에뮬레이션 비율은 설정으로 고름
     training_use: 커널이 exp/log/tanh 처리량에 막히면(ncu 의 MUFU 파이프 사용률) 일부를 다항식 FMA 로 분산
   - id: conditional-softmax-rescale
-    new: true
+    new: false
     name: FA4 — 행 최대가 임계(log2 단위)보다 적게 오르면 O 재스케일 생략(rescale_threshold)
     category: divergence
     bottlenecks: [instruction-throughput]
@@ -128,7 +128,7 @@ techniques:
       - 지연된 max 때문에 P 가 2^(max_offset+threshold) 까지 커질 수 있어 저정밀(FP8) 형 최대값 포화 주의(#2716 주석)
     training_use: 누적 정규화가 있는 스트리밍 커널에서 정규화 상수 갱신을 임계 기반으로 줄인다
   - id: recompute-in-backward
-    new: true
+    new: false
     name: 역전파에서 P=softmax(QK^T) 를 저장하지 않고 LSE 로 재계산, dQ 는 FP32 누산 버퍼에 atomic 후 후처리
     category: memory-saving
     bottlenecks: [activation-memory, memory-bandwidth]
@@ -145,7 +145,7 @@ techniques:
       - dQ atomic 누적은 합 순서 비결정 → 결정적 모드 별도 필요
     training_use: 메모리 큰 중간값(N^2)은 저장 대신 통계(LSE)만 저장하고 역전파에서 재계산
   - id: split-kv-flash-decoding
-    new: true
+    new: false
     name: KV 축 분할 수를 SM 효율 85% 기준 휴리스틱으로 고르고 부분 결과를 LSE 로 결합(combine 커널)
     category: attention-kernels
     bottlenecks: [low-occupancy, tail-latency]
@@ -164,7 +164,7 @@ techniques:
       - 분할이 많으면 부분 결과 HBM 왕복이 늘어남
     training_use: 배치·헤드 수가 작은 롤아웃 추론(정책 디코딩)에서 KV 축을 쪼개 SM 을 채운다
   - id: lpt-l2-aware-scheduler
-    new: true
+    new: false
     name: 인과 어텐션 타일을 가장 긴 작업 우선(LPT)으로 배정하되 K·V 가 L2(32MB)에 들어가는 구역 단위로 스위즐
     category: scheduling-batching
     bottlenecks: [load-imbalance, cache-miss]
@@ -180,7 +180,7 @@ techniques:
       - 스위즐 구역은 2의 거듭제곱이 더 빠름(주석), 나머지 헤드 수 처리 별도
     training_use: 작업 길이가 다른 타일(인과 마스크, 가변 길이 에피소드)은 긴 것부터 지속 블록에 배정
   - id: gqa-head-packing
-    new: true
+    new: false
     name: GQA 에서 KV 하나를 공유하는 여러 Q 헤드를 M 축에 묶어 타일 채움률 개선(효율 비교 휴리스틱)
     category: attention-kernels
     bottlenecks: [low-occupancy, memory-bandwidth]
@@ -209,7 +209,7 @@ techniques:
     pitfalls: []
     training_use: 경계 타일만 마스크 경로로
   - id: fp8-v-transpose-in-smem
-    new: true
+    new: false
     name: FP8 wgmma 는 K-major 만 지원 → V 를 smem 에서 LDSM.T·바이트 퍼뮤트·STSM 으로 전치, P 레지스터 퍼뮤트
     category: tensor-cores
     bottlenecks: [tensor-core-underuse]

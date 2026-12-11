@@ -22,7 +22,7 @@ techniques:
       - "물리 엔진과 격자 좌표를 매 FixedPostUpdate 마다 양방향 동기화"
     training_use: 넓은 공역 시뮬을 fp32 로 돌릴 때 큰 절대좌표 대신 셀+국소 좌표로 정밀도 손실을 막는다.
   - id: async-tile-generation-cache
-    new: true
+    new: false
     name: 지형 쿼드트리 타일 메시·충돌체를 AsyncComputeTaskPool 에서 생성, DashMap 캐시
     category: async-pipelining
     bottlenecks: [tail-latency]
@@ -33,8 +33,8 @@ techniques:
     effect: null
     pitfalls: []
     training_use: 환경 자산(지형·장애물) 생성을 메인 스텝 루프 밖 비동기 작업으로 빼고 캐시해 스텝 지연 튐을 없앤다.
-  - id: release-profile-lto
-    new: true
+  - id: build-mode-optimization-flags
+    new: false
     name: 릴리스 opt-level 3 + fat LTO + codegen-units 1, 개발 빌드는 의존성만 opt 3
     category: codegen
     bottlenecks: [instruction-throughput, developer-time]

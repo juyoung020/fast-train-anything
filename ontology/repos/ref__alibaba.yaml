@@ -8,7 +8,7 @@ summary: Alibaba Qwen 보고서(Qwen3, GSPO)의 문서 전용 기법.
 speed_claims: []
 techniques:
   - id: gspo-sequence-level-ratio
-    new: true
+    new: false
     name: 중요도 비율을 길이 정규화 시퀀스 확률비로, 클립도 시퀀스 단위(범위 3e-4/4e-4)
     category: optimizer-design
     bottlenecks: [numerical-drift, sample-efficiency]
@@ -19,7 +19,7 @@ techniques:
     pitfalls: ["클립 범위가 GRPO(0.2/0.27)와 단위가 전혀 다름"]
     training_use: 학습 엔진 로그확률 재계산을 생략해 RL 반복 시간을 줄인다.
   - id: on-policy-distillation-cheaper-than-rl
-    new: true
+    new: false
     name: 작은 모델은 RL 대신 큰 모델로부터 on-policy 증류
     category: algo-selection
     bottlenecks: [sample-efficiency, wallclock-eval-cost]
@@ -29,7 +29,7 @@ techniques:
     pitfalls: []
     training_use: 계열 모델 학습 비용 1/10.
   - id: global-batch-load-balance-loss
-    new: true
+    new: false
     name: MoE 부하 균형 손실을 마이크로배치가 아닌 전역 배치 통계로
     category: optimizer-design
     bottlenecks: [load-imbalance]

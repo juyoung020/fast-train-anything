@@ -45,7 +45,7 @@ techniques:
       - "F16 은 단위 대각 대칭 스케일링 필요, 대각은 F32 로 보상. 네이티브 F16 없는 CPU 는 F32 보다 느림"
     training_use: GPU 시뮬의 내부 선형풀이를 FP32/FP16 저장으로 돌리고 잔차만 FP64 로 확인해 메모리 트래픽을 절반 이하로 줄인다.
   - id: csr-row-kernels
-    new: true
+    new: false
     name: 희소행렬 CSC→CSR 전환 + 행(셀) 기준 커널
     category: memory-layout
     bottlenecks: [uncoalesced-access, memory-bandwidth]
@@ -59,7 +59,7 @@ techniques:
     pitfalls: []
     training_use: 셀/개체당 스레드 1개가 자기 행만 쓰도록 행 지향 저장을 택해 원자 연산·흩어진 쓰기를 없앤다.
   - id: generated-term-fusion
-    new: true
+    new: false
     name: 방정식 항 튜플(시간+대류+확산…)을 생성 함수로 컴파일 타임에 펼쳐 셀당 커널 하나로 조립
     category: kernel-fusion
     bottlenecks: [launch-overhead, memory-roundtrip]
@@ -75,7 +75,7 @@ techniques:
       - "커널 인자는 값 복사 — 메시 전체가 아니라 필요한 열(face_gDiff)만 넘기도록 경량 사본(_kernel_field)"
     training_use: 보상·관측·물리 항을 항 목록으로 받아 컴파일 타임에 펼친 커널 하나로 계산해 항마다 커널을 띄우지 않는다.
   - id: matrix-free-amg-transfer
-    new: true
+    new: false
     name: AMG V-cycle 에서 전이 연산자 P/R 을 만들지 않고 응집별 축소/방송(1/sqrt(w)), 거친 A 만 Int32 CSR 로
     category: linear-algebra
     bottlenecks: [memory-capacity, memory-bandwidth]
@@ -92,8 +92,8 @@ techniques:
     pitfalls:
       - "응집 셀을 연속 블록으로 순열(counting sort)해야 축소가 연속 메모리"
     training_use: 압력 포아송 같은 반복 풀이에 행렬 없는 AMG 를 써서 GPU 메모리와 대역폭을 아낀다.
-  - id: mesh-locality-reorder
-    new: true
+  - id: locality-renumbering
+    new: false
     name: 셀 번호를 RCM 또는 Morton 순으로 재정렬, 이웃 평균 인덱스 거리 10 % 이상 줄 때만 적용
     category: cache-blocking
     bottlenecks: [cache-miss, uncoalesced-access]
@@ -108,7 +108,7 @@ techniques:
       - "직렬 메시만, adapt·distribute 전에 호출. 출력 필드도 새 순서"
     training_use: 개체(입자·셀·에이전트) 배열을 공간 이웃이 메모리에서도 가깝도록 정렬해 캐시·병합 접근을 높인다.
   - id: numa-first-touch
-    new: true
+    new: false
     name: CPU 다중 스레드에서 배열을 쓸 스레드가 먼저 초기화(first-touch)
     category: cpu-parallel
     bottlenecks: [memory-bandwidth]
@@ -121,7 +121,7 @@ techniques:
       - "CPU 전용, 단일 소켓에서는 효과 작음(추정)"
     training_use: 다중 소켓 CPU 에서 환경 버퍼를 작업 스레드가 직접 초기화해 원격 메모리 접근을 줄인다.
   - id: lagged-term-extrapolation
-    new: true
+    new: false
     name: 과도 해석에서 플럭스·점성 등 지연 항을 CN 이면 이전 두 스텝에서 외삽해 비선형 반복 대신 사용
     category: warm-start-continuation
     bottlenecks: [iteration-count]

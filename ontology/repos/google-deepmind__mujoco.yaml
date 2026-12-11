@@ -31,7 +31,7 @@ speed_claims:
       - 두 번째 값(1.8M)이 3995WX CPU
 techniques:
   - id: spin-atomic-threadpool
-    new: true
+    new: false
     name: 작업 배치마다 원자 부호 신호(signal ±1) 하나로 깨우고, 메인 스레드도 일하다가 PAUSE 스핀으로 완료 대기 — 뮤텍스·조건변수 없음
     category: thread-sync-reduction
     bottlenecks: [lock-contention, host-sync, tail-latency]
@@ -51,7 +51,7 @@ techniques:
       - 예전 user_threadpool.cc 는 mutex+condition_variable 큐 방식(사용자용), 엔진 내부는 이 방식
     training_use: 스텝마다 짧은 병렬 구간이 반복되는 CPU 시뮬에서 깨우기·대기 비용을 μs 아래로
   - id: cacheline-aligned-work-slots
-    new: true
+    new: false
     name: 작업을 워커별 연속 구간으로 나누고(L2 친화), 슬롯을 64바이트 정렬해 거짓 공유 제거, 끝나면 링 순서로 남의 구간 훔치기
     category: cpu-parallel
     bottlenecks: [cache-miss, load-imbalance, lock-contention]
@@ -68,7 +68,7 @@ techniques:
       - ndone_·signal_ 도 각각 alignas(64) — 빠뜨리면 카운터끼리 거짓 공유
     training_use: CPU 벡터 환경 워커 풀을 락 없는 구간 분배 + 스틸링으로
   - id: group-by-type-vmap
-    new: true
+    new: false
     name: 바디·액추에이터를 (관절 유형, 트리 레벨) 키로 묶어 그룹마다 vmap — 순차 트리 순회를 균질 배치로
     category: vectorization
     bottlenecks: [branch-divergence, python-overhead]
@@ -86,7 +86,7 @@ techniques:
       - 그룹 수만큼 연산이 커지고 XLA 그래프가 커짐(컴파일 시간)
     training_use: 이질적 개체(관절 종류·형상 종류)는 종류별로 묶어 분기 없는 배치 연산
   - id: collision-function-grouping
-    new: true
+    new: false
     name: geom 쌍을 (유형1, 유형2, 메시 크기 등) 키로 묶어 충돌 함수별로 vmap, 함수별 접촉 수 상한(max_contact_points·max_geom_pairs)
     category: contact-collision
     bottlenecks: [branch-divergence, recompilation, memory-capacity]
@@ -101,7 +101,7 @@ techniques:
       - 상한을 넘는 쌍·접촉은 잘림, 큰 메시 SAT 은 느림(볼록 메시 약 32점 이하 권장, 씨앗 메모)
     training_use: 충돌 쌍 종류가 섞인 장면에서 분기 없이 종류별 배치, 상한으로 정적 shape
   - id: per-island-parallel-solve
-    new: true
+    new: false
     name: 접촉으로 연결된 섬(island)을 찾아 섬별로 제약 풀이를 스레드풀에 분배
     category: problem-structure
     bottlenecks: [algorithmic-complexity, load-imbalance]
@@ -113,8 +113,8 @@ techniques:
     pitfalls:
       - 큰 섬 하나가 있으면 병렬 이득 없음
     training_use: 독립 물체 그룹을 따로 풀어 행렬 크기·반복을 줄이고 병렬화
-  - id: per-thread-state-shared-model
-    new: true
+  - id: per-thread-model-data-pool
+    new: false
     name: 시간에 따라 바뀌는 모든 것을 mjData 하나에 — 스레드당 mjData 1개, mjModel 은 읽기전용 공유, 동기화 없음, 스레드 수=코어 수·작업 수동 분배
     category: thread-sync-reduction
     bottlenecks: [lock-contention, cache-miss]
@@ -130,8 +130,8 @@ techniques:
     effect: null
     pitfalls: ["작업 항목마다 스레드를 만들지 말 것", "mj_copyData 보다 상태만 복사 후 계산이 빠를 수 있음(문서)"]
     training_use: "CPU 벡터 환경은 코어 수만큼 워커, 워커당 시뮬 상태 1개 재사용, 모델은 공유."
-  - id: batch-threadpool-work-stealing
-    new: true
+  - id: atomic-chunk-work-stealing
+    new: false
     name: mjBatch 전용 풀 — 호출자 포함 nthread, 슬라이스별 alignas(64) 원자 카운터 + 다른 슬라이스 훔치기, 50µs 스핀 후 파킹, 필요한 워커만 깨움(시뮬 수 < 스레드면 나머지는 계속 파킹)
     category: thread-sync-reduction
     bottlenecks: [lock-contention, load-imbalance, thread-oversubscription]
@@ -147,7 +147,7 @@ techniques:
     pitfalls: ["스핀이 길면 다른 작업과 CPU 경쟁 — 50µs 로 짧게"]
     training_use: "연속 스텝 호출 사이 깨우기 지연을 짧은 스핀으로 숨기고, 작은 배치는 필요한 스레드만 깨운다."
   - id: batch-state-rows-memory-by-threads
-    new: true
+    new: false
     name: mjBatch — 시뮬 상태는 nsim×nstate 행 표, mjData 는 스레드당(메모리∝스레드), 결과는 스레드 수와 무관하게 직렬 루프와 비트 동일
     category: memory-layout
     bottlenecks: [memory-capacity, correctness-risk]
@@ -164,7 +164,7 @@ techniques:
     pitfalls: ["sleep·IPC 모델은 persistent batch(시뮬당 mjData) 필요"]
     training_use: "CPU 환경 수천 개를 상태 행렬로 두고 워커가 행 로드·저장 — 정책 입력은 연속 배열 그대로."
   - id: step-continuation-skip-stage
-    new: true
+    new: false
     name: persistent batch 에서 관측용 mjSTAGE_VEL 계산을 다음 스텝 전반부로 재사용(mj_step2 로 이어하기) — 결과가 전체 스텝과 같을 때만
     category: postprocessing-reduction
     bottlenecks: [postprocessing-cost]
@@ -180,7 +180,7 @@ techniques:
     pitfalls: ["ctrl·qfrc_applied·xfrc_applied 외 입력이 바뀌면 이어하기 불가"]
     training_use: "RL 관측용 순운동학·센서 계산을 다음 스텝과 공유해 중복 제거."
   - id: per-sim-error-isolation
-    new: true
+    new: false
     name: 배치에서 한 시뮬 오류는 그 시뮬만 이전 상태 유지·상태 플래그, 나머지는 계속(오류 trap)
     category: training-loop
     bottlenecks: [correctness-risk, tail-latency]
@@ -194,7 +194,7 @@ techniques:
     pitfalls: []
     training_use: "발산한 환경 하나로 배치 전체를 멈추지 말고 플래그 후 리셋."
   - id: expand-field-domain-randomization
-    new: true
+    new: false
     name: mjb_expand 로 필요한 모델 필드만 시뮬별 배열로 확장(나머지 공유), mjb_setConst 로 파생 상수 갱신
     category: memory-layout
     bottlenecks: [memory-capacity, preprocessing-cost]
@@ -206,7 +206,7 @@ techniques:
     pitfalls: ["확장 필드를 바꿔도 파생값은 자동 갱신 안 됨"]
     training_use: "도메인 랜덤화는 바뀌는 필드만 환경별 배열로."
   - id: warm-start-center-sample
-    new: true
+    new: false
     name: 근접 샘플 병렬 평가 시 중심 샘플 해로 나머지 웜스타트, skip 메커니즘으로 공통 계산 재사용
     category: warm-start-continuation
     bottlenecks: [iteration-count]
@@ -218,7 +218,7 @@ techniques:
     pitfalls: ["유한차분처럼 근접 샘플 차이를 쓸 땐 웜스타트 차이가 결과에 섞이지 않게"]
     training_use: "샘플링 MPC·유한차분에서 공통 웜스타트로 반복 수 감소."
   - id: rl-solver-settings-reduction
-    new: true
+    new: false
     name: RL 용 MJX 설정 축소 — 솔버 반복 최소(Newton 은 흔히 1회), contact pair 명시, maxhullvert≤64, eulerdamp 끄기, XLA triton GEMM 플래그
     category: integrator-solver
     bottlenecks: [iteration-count, algorithmic-complexity]

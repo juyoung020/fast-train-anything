@@ -8,7 +8,7 @@ summary: NASA refine 메시 적응과 FUN3D/SFE 유동 해석을 PBS 작업으�
 speed_claims: []
 techniques:
   - id: complexity-continuation-schedule
-    new: true
+    new: false
     name: 메시 복잡도를 단계별로 고정→점진 전이(2배)하는 연속법 일정
     category: warm-start-continuation
     bottlenecks: [iteration-count, correctness-risk]
@@ -25,7 +25,7 @@ techniques:
       - 한 사이클에 2배로 뛰면 충격파 위치가 움직여 솔버가 불안정 → 4단계 전이로 완화(docstring)
     training_use: 시뮬 해상도·난이도 커리큘럼을 계단식이 아닌 고정 구간+점진 전이로 올려 학습 붕괴를 막는다.
   - id: converged-quantity-triggered-refinement
-    new: true
+    new: false
     name: 관심 출력(CD·CL 등)이 직전 2단계 대비 상대 1 % 안에 들면 다음 해상도로(최대 단계 수 상한)
     category: convergence-control
     bottlenecks: [wallclock-eval-cost, iteration-count]
@@ -42,7 +42,7 @@ techniques:
     pitfalls: []
     training_use: 커리큘럼 단계 전환을 고정 스텝이 아니라 목표 지표의 상대 변화 수렴으로 판정(objective-based-convergence와 같은 계열).
   - id: problem-size-resource-request
-    new: true
+    new: false
     name: 현재 메시 정점 수 / 코어당 정점 수로 계산 노드 수를 자동 요청
     category: cpu-parallel
     bottlenecks: [load-imbalance, wallclock-eval-cost]
@@ -56,7 +56,7 @@ techniques:
     pitfalls: []
     training_use: 문제 크기가 커지는 커리큘럼에서 병렬 자원(환경 수·GPU 수)을 크기에 비례해 자동 산정.
   - id: goal-oriented-adjoint-adaptation
-    new: true
+    new: false
     name: 수반(adjoint) 기반 목표 지향 메시 적응(관심 출력 오차에 기여하는 곳만 세분화)
     category: problem-structure
     bottlenecks: [algorithmic-complexity]

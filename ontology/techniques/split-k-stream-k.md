@@ -2,9 +2,9 @@
 
 - 분류: `kernel-structure`
 - 병목: `load-imbalance`, `low-occupancy`, `tail-latency`
-- 사용 저장소: 4개 · 씨앗 목록에 없는 새 기법
+- 사용 저장소: 6개
 
-다른 이름: K 축 분할(split-K/sliced-K)과 Stream-K(타일 경계 무시하고 K 반복을 SM 에 균등 배분 후 fixup 리덕션) / SM 수 / 그리드 크기로 split_k 자동 결정(작은 K 는 회피) / SM마다 비슷한 양의 타일 '줄무늬'를 주고 k 방향으로 열 조각을 넘나들게 해 SM 활용·전역 축소 최소화 / 출력 열을 SM 수에 맞춰 stripe 로 나누고 k 축이 갈라진 곳만 전역 락으로 순차 축약(stream-K 류)
+다른 이름: K 축 분할(split-K/sliced-K)과 Stream-K(타일 경계 무시하고 K 반복을 SM 에 균등 배분 후 fixup 리덕션) / MMQ stream-k 분해 + fixup 버퍼로 부분합 정리 / M·N이 작고 K가 길면 K를 2~32 조각으로 나눠 병렬 후 합산(axpby) / SM 수 / 그리드 크기로 split_k 자동 결정(작은 K 는 회피) / SM마다 비슷한 양의 타일 '줄무늬'를 주고 k 방향으로 열 조각을 넘나들게 해 SM 활용·전역 축소 최소화 / 출력 열을 SM 수에 맞춰 stripe 로 나누고 k 축이 갈라진 곳만 전역 락으로 순차 축약(stream-K 류)
 
 ## 사례
 
@@ -31,6 +31,25 @@
 // Persistent Thread Block (TB) scheduler leveraging stream-K decomposition
 // If [splits] > 1, stream-K decomposition logic is bypassed in favor of a split-K decomposition.
 // Fixup is not needed for invalid or data-parallel tiles
+```
+
+### [ggml-org/llama.cpp](../../analyses/ggml-org__llama.cpp.md)
+
+- 근거: [ggml/src/ggml-cuda/mmq.cuh · mul_mat_q_process_tile (fixup, tmp_fixup)](https://github.com/ggml-org/llama.cpp/blob/2ce91a907516f72be176f3bd9eb39a578b033060/ggml/src/ggml-cuda/mmq.cuh)
+- 학습에 쓰는 법: 타일 수가 SM 수와 안 맞을 때 k 축 분할로 SM 을 채운다
+- 함정: gate/up 융합 경로는 K 를 나누지 않는다(static_assert)
+
+### [ml-explore/mlx](../../analyses/ml-explore__mlx.md)
+
+- 근거: [mlx/backend/metal/matmul.cpp · steel_gemm_splitk_axpby](https://github.com/ml-explore/mlx/blob/245dac1470d9179e0de202fb14455556cbe539b4/mlx/backend/metal/matmul.cpp)
+- 학습에 쓰는 법: 배치 작은 가치망 역전파(가중치 기울기 = 긴 K)에서 split-K로 GPU를 채운다
+- 함정: 부분합 버퍼(M*N*partitions)와 합산 커널이 추가됨
+
+```
+// As _tk grows use more partitions, as _tm * _tn grow use fewer partitions
+int split_k_partitions =
+    std::min(std::max(2, next_power_of_2(_tk / (_tm * _tn))), 32);
+int gemm_k_iterations = (K / bk) / split_k_partitions;
 ```
 
 ### [triton-lang/triton](../../analyses/triton-lang__triton.md)

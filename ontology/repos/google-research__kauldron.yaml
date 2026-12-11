@@ -9,7 +9,7 @@ summary: Kauldron 학습 라이브러리. train_step jit 에 state donate, 평�
 speed_claims: []
 techniques:
 - id: separate-eval-job-from-checkpoints
-  new: true
+  new: false
   name: '평가를 학습 잡 안(EveryNSteps) 또는 별도 잡(StandaloneEveryCheckpoint: 새 체크포인트마다, 느리면 중간 건너뜀)으로, 여러 평가는 job_group 으로 한 잡에'
   category: postprocessing-reduction
   bottlenecks:

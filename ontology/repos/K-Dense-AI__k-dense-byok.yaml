@@ -8,7 +8,7 @@ summary: 로컬 데스크톱 AI 연구 보조 앱(TypeScript, Kady). 학습·시
 speed_claims: []
 techniques:
   - id: versioned-shared-job-cache
-    new: true
+    new: false
     name: 동일 요청 작업 공유 + 입력 메타데이터로 버전 매긴 제한 LRU 캐시 + 동시 실행 상한
     category: data-pipeline
     bottlenecks: [wallclock-eval-cost]

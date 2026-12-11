@@ -8,7 +8,7 @@ summary: OpenMDAO 위 다분야 동적 시스템 최적제어 라이브러리. G
 speed_claims: []
 techniques:
   - id: vectorized-ode-all-nodes
-    new: true
+    new: false
     name: ODE 컴포넌트를 num_nodes 축 벡터화 — 모든 배치점에서 한 번의 호출로 평가, 대각 Jacobian 은 rows=cols=arange 로 선언
     category: vectorization
     bottlenecks: [python-overhead, wallclock-eval-cost]
@@ -23,7 +23,7 @@ techniques:
       - "노드 간 결합이 없어야 대각 희소성이 성립한다."
     training_use: "궤적 최적화·환경 모델을 시점 축으로 벡터화해 파이썬 호출 1회, Jacobian 은 대각 희소로."
   - id: sparse-partials-kron
-    new: true
+    new: false
     name: 미분 행렬 D 와 상태 크기 단위행렬의 크로네커 곱으로 결함(defect) 희소 Jacobian 상수 선언
     category: problem-structure
     bottlenecks: [algorithmic-complexity, memory-capacity]
@@ -39,7 +39,7 @@ techniques:
       - "상수 편미분은 val= 로 setup 에서 한 번만 — compute_partials 에서 다시 쓰지 않는다."
     training_use: "선형·상수 블록의 미분은 구조로 한 번 선언하고 매 반복 재계산하지 않는다."
   - id: jacobian-coloring
-    new: true
+    new: false
     name: 전체 Jacobian 희소 패턴을 그래프 색칠해 열을 묶어 동시 미분(declare_coloring)
     category: differentiation
     bottlenecks: [algorithmic-complexity, wallclock-eval-cost]
@@ -50,7 +50,7 @@ techniques:
     pitfalls: []
     training_use: "희소 Jacobian 을 FD·순방향 AD 로 구할 때 색 수만큼만 평가."
   - id: ph-adaptive-grid-refinement
-    new: true
+    new: false
     name: 구간별 오차 추정 후 차수 증가량 P = log(오차/허용)/log(차수) 로 p 세분, 넘치면 구간 분할(h)
     category: convergence-control
     bottlenecks: [algorithmic-complexity, iteration-count]
@@ -63,7 +63,7 @@ techniques:
     pitfalls: []
     training_use: "시뮬·궤적의 해상도를 전역으로 올리지 말고 오차 큰 구간만 세분(적응 해상도)."
   - id: coarse-to-fine-warm-start
-    new: true
+    new: false
     name: 격자 세분 반복마다 이전 해를 새 격자로 보간해 초기값(재풀이)
     category: warm-start-continuation
     bottlenecks: [iteration-count]

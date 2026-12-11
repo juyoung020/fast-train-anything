@@ -42,7 +42,7 @@ techniques:
       - OMP_PLACES로 P코어에만 고정 필요
     training_use: 긴 지평선 MPC를 정책 교사·데이터 생성기로 쓸 때 시간축을 스레드로 쪼개 풀이 시간을 줄인다
   - id: block-tridiag-iterative-refinement
-    new: true
+    new: false
     name: condensed 블록 삼중대각 해에 잔차 기반 반복 정제
     category: linear-algebra
     bottlenecks: [numerical-drift, ill-conditioning]
@@ -61,7 +61,7 @@ techniques:
       - 분해 결과를 보존하려고 diagonal/subdiagonal을 swap하는 버퍼 관리가 필요
     training_use: 병렬 분해로 생긴 수치 오차를 기존 분해 재사용 정제 몇 번으로 지워 정확도를 지킨다
   - id: arena-allocator-no-malloc-hotpath
-    new: true
+    new: false
     name: 다형 할당자 아레나(ArenaMatrix, mimalloc) + 핫패스 Eigen malloc 금지 매크로
     category: memory-layout
     bottlenecks: [memory-roundtrip, tail-latency]
@@ -83,7 +83,7 @@ techniques:
       - 디버그 빌드에서만 Eigen 할당 검사가 켜지는 매크로라 릴리스에선 보증이 없다(추정)
     training_use: 학습 스텝 핫루프에 할당 금지 구역을 걸어 테스트에서 동적 할당을 잡아내면 꼬리 지연과 할당 비용을 없앨 수 있다
   - id: bcl-tolerance-schedule
-    new: true
+    new: false
     name: 증강 라그랑지안 외부 루프의 BCL식 허용오차·벌점 스케줄
     category: convergence-control
     bottlenecks: [iteration-count]
@@ -100,7 +100,7 @@ techniques:
       - 벌점이 하한에 닿으면 초기값으로 리셋하는 분기 필요
     training_use: 제약 정책 최적화(라그랑지안 RL)에서도 내부 문제를 처음엔 느슨하게, 실현가능성이 좋아질 때만 조여 총 반복을 줄인다
   - id: nonmonotone-linesearch
-    new: true
+    new: false
     name: 이동평균 기준 비단조 Armijo 선탐색 + 필터 선탐색
     category: gradient-based
     bottlenecks: [iteration-count]
@@ -117,7 +117,7 @@ techniques:
     pitfalls: []
     training_use: 잡음 있는 목적에서 엄격한 단조 감소를 요구하지 않아 스텝이 덜 잘려 수렴이 빨라진다
   - id: solver-warm-start
-    new: true
+    new: false
     name: MPC 지평선 순환(rotate_vec_left, replaceStageCircular)으로 이전 해 재사용
     category: warm-start-continuation
     bottlenecks: [iteration-count]
@@ -130,7 +130,7 @@ techniques:
     pitfalls: []
     training_use: 연속 제어 스텝마다 해를 한 칸 밀어 초기값으로 써 MPC 반복 수를 줄인다
   - id: pin-threads-same-core-type
-    new: true
+    new: false
     name: OMP_PLACES로 P코어에만 스레드 배치
     category: measurement
     bottlenecks: [measurement-error, load-imbalance]

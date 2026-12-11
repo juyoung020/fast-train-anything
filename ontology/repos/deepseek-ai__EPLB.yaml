@@ -8,7 +8,7 @@ summary: DeepSeek-V3/R1 운영에 쓴 MoE 전문가 병렬 부하 분산기(eplb
 speed_claims: []
 techniques:
   - id: redundant-expert-replication
-    new: true
+    new: false
     name: 부하 통계로 가장 무거운 논리 전문가를 반복 복제(최대 부하/복제수 최소화)해 물리 전문가 슬롯을 채운다
     category: parallelism-model
     bottlenecks: [load-imbalance, straggler]
@@ -27,7 +27,7 @@ techniques:
       - "복제본은 가중치 메모리를 추가로 쓴다(V3 추론은 GPU당 1~4개 수준)."
     training_use: "MoE 학습·추론에서 핫 전문가가 있는 GPU가 전체 스텝을 붙잡는 꼬리 지연을 줄인다. 여러 개체를 GPU에 나눌 때(시뮬 환경 샤딩 등)도 같은 복제+포장 구조가 쓰인다."
   - id: greedy-balanced-bin-packing
-    new: true
+    new: false
     name: 무게 내림차순 정렬 후 '아직 자리가 남은 가장 가벼운 팩'에 넣는 개수 고정 탐욕 포장(LPT)으로 그룹→노드, 복제본→GPU 배치
     category: problem-structure
     bottlenecks: [load-imbalance, communication]

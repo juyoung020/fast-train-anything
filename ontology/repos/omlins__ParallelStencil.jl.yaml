@@ -88,7 +88,7 @@ techniques:
       - "FLOP/s 는 대역폭 한계 코드에서 오해를 부른다."
     training_use: "환경 스텝 커널의 '꼭 필요한 바이트/시간'을 memcopy 상한과 비교해 남은 여지를 판단."
   - id: gpu-kernel-ad-enzyme
-    new: true
+    new: false
     name: GPU 커널 자체를 Enzyme autodiff_deferred 로 역방향 미분(커널 단위 AD)
     category: differentiation
     bottlenecks: [developer-time, memory-capacity]

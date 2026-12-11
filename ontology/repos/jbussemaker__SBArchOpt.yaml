@@ -8,7 +8,7 @@ summary: DLR의 계층·혼합 이산 시스템 아키텍처 대리모델 최적
 speed_claims: []
 techniques:
   - id: hidden-constraint-pov
-    new: true
+    new: false
     name: 실패 평가(숨은 제약)를 분류기로 예측해 유효 확률로 획득 제약
     category: surrogate-optimization
     bottlenecks: [wallclock-eval-cost, sample-efficiency]
@@ -27,7 +27,7 @@ techniques:
       - 대안 RejectionHCStrategy(실패점 버림)·GlobalWorstReplacement(최악값 대입)는 정보 손실/대리모델 왜곡
     training_use: 발산·NaN으로 끝나는 학습 설정(HPO)을 분류기로 미리 걸러 GPU 시간을 아낀다.
   - id: hierarchical-x-correction-imputation
-    new: true
+    new: false
     name: 계층 설계벡터를 유효값으로 보정하고 비활성 변수 대체해 중복 평가 제거
     category: problem-structure
     bottlenecks: [wallclock-eval-cost]
@@ -41,7 +41,7 @@ techniques:
       - eager 보정은 유효 설계벡터 전체 열거가 필요 — 조합 폭발 시 lazy 보정 사용
     training_use: 조건부 하이퍼파라미터(예 옵티마이저=Adam 일 때만 beta)는 비활성 값을 고정 대체해 같은 설정을 두 번 돌리지 않는다.
   - id: kpls-reduced-kriging
-    new: true
+    new: false
     name: KPLS(부분최소제곱)로 크리깅 하이퍼파라미터 차원 축소
     category: model-reduction
     bottlenecks: [algorithmic-complexity]
@@ -53,7 +53,7 @@ techniques:
       - KPLS 는 계층 정보를 지원하지 않아 ignore_hierarchy=True, 범주형은 CONT_RELAX 로 바뀜
     training_use: 고차원 HPO 에서 GP 학습 시간(우도 최적화 차원)을 줄인다.
   - id: ensemble-acq-pareto-batch
-    new: true
+    new: false
     name: 여러 획득함수를 다목적으로 두고 파레토에서 배치 제안
     category: multi-objective
     bottlenecks: [wallclock-eval-cost]
@@ -64,7 +64,7 @@ techniques:
     pitfalls: []
     training_use: 학습 실행 n 개를 동시에 돌릴 때 EI·LCB·PoI 파레토 해에서 n 개를 골라 탐색·활용을 섞는다.
   - id: checkpoint-restart-optimizer
-    new: true
+    new: false
     name: 매 배치 평가 결과 pickle 저장 → 이전 결과로 재시작
     category: data-pipeline
     bottlenecks: [wallclock-eval-cost]
@@ -75,8 +75,8 @@ techniques:
     pitfalls:
       - pickle 은 코드 버전이 바뀌면 깨질 수 있음
     training_use: 긴 HPO 캠페인은 배치마다 누적 개체군을 저장해 중단 후 평가 낭비 없이 이어간다.
-  - id: extreme-barrier-failed
-    new: true
+  - id: failed-eval-penalty-value
+    new: false
     name: 실패 평가에 극단값 장벽 대입
     category: convergence-control
     bottlenecks: [correctness-risk]

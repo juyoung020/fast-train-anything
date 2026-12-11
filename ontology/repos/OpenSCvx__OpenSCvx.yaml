@@ -42,7 +42,7 @@ techniques:
       - jax.grad 경로는 문서 스스로 best-effort, untested. while_loop 는 역방향 미분 불가(추정 - 고정 길이 scan 필요)
     training_use: MPC 내부 루프·시나리오 스윕을 jit 1회 후 재사용
   - id: aot-export-structural-hash-cache
-    new: true
+    new: false
     name: 기호 AST 구조 해시를 키로 jax.export 직렬화 산출물을 디스크 캐시
     category: jit-compilation
     bottlenecks: [recompilation, developer-time]
@@ -61,8 +61,8 @@ techniques:
       - jax.export 에는 바깥 vmap 규칙이 없어 내보낸 산출물은 다시 vmap 불가 → 배치 축을 export 전에 라이브러리 안에서 적용(solve_batched)
       - 사용자 함수(BYOF)는 바이트코드까지 해시에 넣어야 오래된 캐시를 잘못 읽지 않음
     training_use: 프로세스마다 다시 내는 XLA 컴파일 비용을, 문제 구조 해시 키의 직렬화 캐시로 첫 실행 1회로 줄임(다중 워커 학습 시작 시간 단축)
-  - id: jacobian-graph-coloring
-    new: true
+  - id: jacobian-coloring
+    new: false
     name: 알려진 희소 패턴에 열 그래프 색칠, 색 수만큼 JVP 로 희소 야코비안 복원
     category: differentiation
     bottlenecks: [algorithmic-complexity]
@@ -78,7 +78,7 @@ techniques:
       - 탐욕(first-fit) 색칠이라 최소 색 수 보장 아님. 색칠은 정적(컴파일 전) 계산
     training_use: 차원 큰 동역학의 야코비안(선형화 MPC, 미분 가능 시뮬)을 n 번 대신 색 수만큼의 JVP 로
   - id: sparse-variational-ode-compaction
-    new: true
+    new: false
     name: 상태천이행렬 Φ·B_d·C_d 의 구조적 비영 원소만 변분 방정식에 넣어 적분
     category: problem-structure
     bottlenecks: [algorithmic-complexity, memory-bandwidth]
@@ -95,7 +95,7 @@ techniques:
       - 패턴이 없거나 완전 밀집이면 밀집 경로로 대체
     training_use: 다중 슈팅 선형화(구간별 A,B 이산화)에서 증강 ODE 차원을 nnz 로 줄여 적분 비용 감소
   - id: acceptance-ratio-trust-region-autotune
-    new: true
+    new: false
     name: 실제/예측 감소 비율 4구간으로 근접(trust-region) 가중치를 순수 함수로 자동 조정
     category: convergence-control
     bottlenecks: [iteration-count]

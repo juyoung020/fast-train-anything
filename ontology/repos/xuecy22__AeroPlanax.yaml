@@ -43,8 +43,8 @@ techniques:
     pitfalls:
       - 학습 전체가 한 번의 jit — 컴파일 시간이 길고 중간 체크포인트는 끝에서만 저장
     training_use: 환경과 학습을 같은 XLA 프로그램으로 묶어 GPU 가 호스트를 기다리는 구간을 없앤다.
-  - id: async-log-callback
-    new: true
+  - id: async-metrics-bookkeeping
+    new: false
     name: jit 안 학습 지표를 io_callback 으로 호스트 텐서보드에 기록
     category: postprocessing-reduction
     bottlenecks: [host-sync, postprocessing-cost]

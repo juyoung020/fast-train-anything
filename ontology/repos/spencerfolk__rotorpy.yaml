@@ -73,7 +73,7 @@ techniques:
       - BatchedMultirotor 기본값은 dopri5(적응형) — 배치 전체가 가장 뻣뻣한 드론의 스텝 크기를 따라감(추정)
     training_use: RL 환경에서는 적응형 적분기 대신 고정 dt RK4로 스텝 비용을 일정하게
   - id: device-resident-static-geometry
-    new: true
+    new: false
     name: 정적 장애물 기하를 한 번 텐서화해 장치에 상주, 매 스텝 충돌 검사를 장치에서
     category: memory-layout
     bottlenecks: [pcie-transfer, host-sync]
@@ -103,7 +103,7 @@ techniques:
       - 허용오차가 5e-2(로터 속도 1) 로 느슨함. 적분기 자체가 다름(solve_ivp RK45 대 torchdiffeq)
     training_use: 배치/GPU 포팅 환경은 원본 단일 환경과 같은 입력에서 한 스텝 결과를 대조하는 테스트를 둔다
   - id: process-pool-episode-parallel
-    new: true
+    new: false
     name: 독립 시뮬레이션을 multiprocessing.Pool 로 코어마다 분산(+ torch 스레드 1개)
     category: cpu-parallel
     bottlenecks: [python-overhead]

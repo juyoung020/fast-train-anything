@@ -21,7 +21,7 @@ context.scheduler.load_state_dict(scheduler_state)
 그래프 캡처·커널 선택·메모리 할당을 측정 시작 전에 끝낸다.
 ### 전체 이터 CUDA Graph (`cuda-graph-capture`)
 `FullCudaGraphWrapper`, `MCORE_CUDA_GRAPH=1`.
-### TP 통신 겹침·NCCL 고정 (`tp-comm-gemm-overlap-config`)
+### TP 통신 겹침·NCCL 고정 (`collective-matmul-ring-overlap`)
 `MC_TP_OVERLAP_AG/RS/RS_DGRAD`, `NCCL_MIN_CTAS=32`, `NCCL_NVLS_ENABLE=1`, `TORCH_NCCL_HIGH_PRIORITY=1`, `CUDA_DEVICE_MAX_CONNECTIONS=1`. 그 외 `FUSED_SINGLE_QKV_ROPE=1`, cuDNN 정규화(`NVTE_NORM_FWD_USE_CUDNN`), FP8 어텐션(`FP8_DPA`).
 ### 측정 환경 고정 (`system-state-pinning-for-bench`)
 `run.sub`: drop_caches, `nvidia-smi -lgc`, vboost, topo 기록, NEXP 반복.

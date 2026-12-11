@@ -41,7 +41,7 @@ techniques:
     pitfalls: ["총 시간이 커도 DB·네트워크·라이브러리 대기는 이식으로 못 줄임", "--calibrate 로 프로파일러 오버헤드 측정"]
     training_use: 학습 스텝 시간 중 자체 계산 비중이 작은 함수(데이터 대기·통신)는 커널화 대상에서 뺀다
   - id: portability-blockers
-    new: true
+    new: false
     name: 핫스팟마다 I/O·난수·전역 상태·엔트리 스크립트 소재 등 이식 차단 사유를 붙이고 헬퍼의 차단 사유를 호출자에 전파
     category: diagnose
     bottlenecks: [correctness-risk, developer-time]
@@ -52,7 +52,7 @@ techniques:
     pitfalls: ["lru_cache 같은 데코레이터로 감싼 함수는 차단(이식이 데코레이터를 대체하므로)"]
     training_use: 환경 코드에서 난수·전역 상태 의존 함수를 먼저 분리해야 커널화가 가능함을 자동으로 알린다
   - id: recorded-call-replay-parity
-    new: true
+    new: false
     name: 실제 워크로드를 다시 돌려 핫 함수의 실제 호출을 최대 500개 기록, 원본이 답한 엣지 케이스(NaN, ±inf, -0.0, 빈 값, 비ASCII, 축소 입력) 추가 후 release 빌드에 재생
     category: verification
     bottlenecks: [correctness-risk]
@@ -65,7 +65,7 @@ techniques:
     pitfalls: ["기록에 실제 인자·반환값이 들어가므로 민감 데이터면 합성 워크로드로", "자기참조 값·고립 서로게이트는 그 호출만 기록에서 제외"]
     training_use: 실제 학습 실행 중 환경 step 호출을 샘플링해 두고 새 커널 검증 입력으로 쓴다
   - id: held-out-replay-cases
-    new: true
+    new: false
     name: 기록 호출의 5번째마다(k%5==4) 에이전트에게 숨기고 verify 때만 재생, 실패 시 값은 '(held out) f(…)' 로 가림
     category: verification
     bottlenecks: [correctness-risk]
@@ -81,7 +81,7 @@ techniques:
     pitfalls: ["기록 5개 미만이면 홀드아웃 0 — 경고 출력(no_holdout_warning)"]
     training_use: 에이전트가 커널을 기록값에 맞춰 특수 처리하지 못하도록 검증 입력 일부를 보여주지 않는다
   - id: peak-relative-tolerance
-    new: true
+    new: false
     name: "float 은 rel 1e-9, 절대 허용은 같은 리스트·배열 최대 크기 기준(1e-9*scale), -0.0≠0.0·3≠3.0·NaN 위치 일치·dtype/shape 일치"
     category: verification
     bottlenecks: [numerical-drift, correctness-risk]
@@ -92,7 +92,7 @@ techniques:
     pitfalls: ["2차원 배열은 배열 전체 하나의 scale 이라 중첩 리스트보다 느슨함(코드 주석)", "허용오차는 고정 1e-9, 사용자 설정 불가"]
     training_use: 관측 벡터처럼 크기가 섞인 배열은 배열 최대값 대비 오차로 비교해 0 근처 원소의 상대오차 폭주를 피한다
   - id: interleaved-ab-measurement
-    new: true
+    new: false
     name: 라운드마다 원본·원본(A/A 대조)·Rust 3면을 왼쪽 회전 순서로 실행, A/A 변화의 사분위 범위를 노이즈 밴드로 삼아 Rust 변화 사분위가 밴드 밖일 때만 faster/slower
     category: measurement
     bottlenecks: [measurement-error]
@@ -121,7 +121,7 @@ techniques:
     pitfalls: ["노이즈 안이거나 출력이 가변이면 inconclusive 로 성공 종료", "--runs 최소 3"]
     training_use: CI 에서 최적화된 학습 스텝이 정확도·처리량 둘 다 유지되는지 매 커밋 확인한다
   - id: per-call-speed-enable-guard
-    new: true
+    new: false
     name: verify 가 호출당 시간을 재고 Rust 가 느리면 enable 거부(--force 만 우회)
     category: measurement
     bottlenecks: [launch-overhead]
@@ -132,7 +132,7 @@ techniques:
     pitfalls: ["가장 바깥 루프를 옮겨 경계를 한 번만 건너게 하는 것이 기본 전략"]
     training_use: 커널 이식이 런치·동기화 비용 때문에 오히려 느려지면 켜지지 않게 한다
   - id: source-fingerprint-staleness
-    new: true
+    new: false
     name: 기록 시점 원본 소스 해시(sha256)를 state.json 에 두고 바뀌면 stale 경고·enable/check 실패
     category: verification
     bottlenecks: [correctness-risk]
@@ -145,7 +145,7 @@ techniques:
     pitfalls: []
     training_use: 원본 환경 코드가 바뀌면 이전 기록·커널 검증을 무효로 표시한다
   - id: reversible-marked-block-swap
-    new: true
+    new: false
     name: 원본 모듈 끝에 표시 블록을 덧붙여 함수를 교체, disable 은 바이트 단위 원복(BOM 보존), FAST_ANYTHING_DISABLE=1 로 1회 원본 실행
     category: verification
     bottlenecks: [developer-time]
@@ -156,7 +156,7 @@ techniques:
     pitfalls: ["원본 함수를 직접 고치지 말 것"]
     training_use: 최적화 경로를 원본 코드 수정 없이 넣고 환경변수 하나로 끈다
   - id: cuda-device-rust-nvptx-link
-    new: true
+    new: false
     name: "실험적 cuda-device: no_std Rust 장치 함수를 rustc --target=nvptx64-nvidia-cuda 로 PTX→ptxas cubin, nvcc 커널 래퍼와 --device-link 로 cubin 생성(런치 파라미터는 앱이 유지)"
     category: codegen
     bottlenecks: [developer-time]

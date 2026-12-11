@@ -8,7 +8,7 @@ summary: 'NVIDIA 공식 GPU 프로그래밍 교육 자료 모음. CUDA C++(Thrus
 speed_claims: []
 techniques:
   - id: compute-io-overlap-async
-    new: true
+    new: false
     name: GPU 계산은 비동기로 걸어 두고 그동안 호스트가 직전 결과를 디스크에 쓰기(출력 후처리를 계산 뒤로 숨김)
     category: postprocessing-reduction
     bottlenecks: [postprocessing-cost, gpu-idle, host-sync]
@@ -27,7 +27,7 @@ techniques:
     pitfalls: ["호스트 버퍼가 pageable이면 복사가 동기화되어 겹치기가 깨짐 — pinned 버퍼와 스트림 필요(02.04 장)"]
     training_use: 시뮬 롤아웃 중 직전 결과의 로그·체크포인트·비디오 저장을 GPU 계산 뒤에 숨긴다
   - id: pinned-host-staging
-    new: true
+    new: false
     name: cuda::make_pinned_buffer + 스트림별 비동기 복사로 H2D/D2H와 커널 겹치기
     category: data-pipeline
     bottlenecks: [pcie-transfer, gpu-idle]
@@ -55,7 +55,7 @@ techniques:
     pitfalls: []
     training_use: 학습 루프 단계(롤아웃·GAE·업데이트·로그)에 NVTX를 달아 GPU 빈 구간 확인
   - id: ozaki-int8-fp64-emulation
-    new: true
+    new: false
     name: Ozaki-I — FP64 행렬을 행/열 지수 정렬 후 INT8 조각으로 나눠 INT8 텐서코어 곱 + 오차 없는 변환으로 FP64 복원
     category: precision
     bottlenecks: [fp64-throughput]
@@ -72,7 +72,7 @@ techniques:
       - "비융합(IGEMM+에필로그) → 부분 융합 → 완전 융합(cuBLASDx) 순서로 HBM 왕복 제거"
     training_use: FP64가 약한 소비자 GPU에서 FP64 정확도가 필요한 시뮬 선형대수(강성 행렬 등)를 INT8 텐서코어로
   - id: cub-block-primitives
-    new: true
+    new: false
     name: CUB 블록 수준 프리미티브(BlockRadixSort 등)를 커널 안에서 써서 직접 짠 smem 정렬·축약 대체
     category: thread-sync-reduction
     bottlenecks: [developer-time, instruction-throughput]

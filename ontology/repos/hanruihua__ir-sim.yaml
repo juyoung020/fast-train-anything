@@ -8,7 +8,7 @@ summary: 2D 경량 로봇 내비게이션 시뮬(파이썬, 별 1.2k). 모든 �
 speed_claims: []
 techniques:
   - id: batched-raycast-shared-cast
-    new: true
+    new: false
     name: 환경의 모든 라이다 빔을 한 번에 배치 교차 계산, 첫 요청 센서가 캐스트하고 나머지는 결과만 읽음
     category: contact-collision
     bottlenecks: [python-overhead, algorithmic-complexity]
@@ -25,7 +25,7 @@ techniques:
       - "후보 쌍을 제한된 청크로 생성해 센서×선분 전체 행렬 메모리 회피"
     training_use: 다중 에이전트 RL 에서 에이전트마다 센서를 따로 계산하지 말고 스텝당 한 번 모든 빔을 배치 계산한다.
   - id: bounding-circle-three-edge-test
-    new: true
+    new: false
     name: 원형 물체는 외접원 교차 먼저, 바깥에서 들어오면 진입각 주변 다각형 변 3개만 검사(정리로 증명)
     category: contact-collision
     bottlenecks: [algorithmic-complexity]
@@ -38,7 +38,7 @@ techniques:
       - "꼭짓점 정확 통과는 애매 → 단독 경로"
     training_use: 레이-물체 교차에서 경계 원 검사로 대부분을 거르고 정확 검사는 국소 몇 변으로 줄인다.
   - id: ambiguity-fallback-exact-path
-    new: true
+    new: false
     name: 반올림이 결과를 바꿀 수 있는 애매한 경우(스침·끝점·동거리)만 느린 단일 센서 경로로 — 배치 결과는 비트 동일 보장
     category: verification
     bottlenecks: [correctness-risk]
@@ -53,7 +53,7 @@ techniques:
       - "FMA·BLAS 를 쓰면 반올림이 달라져 비트 동일이 깨짐"
     training_use: 빠른 배치 경로를 넣을 때 애매 판정+정확 경로 대체로 기존 결과와 비트 동일을 유지해 학습 재현성을 지킨다.
   - id: single-query-batched-collision
-    new: true
+    new: false
     name: 물체마다 공간트리 질의하지 않고 STRtree 한 번 질의 + 벡터화 intersects 한 번
     category: contact-collision
     bottlenecks: [python-overhead]
@@ -68,7 +68,7 @@ techniques:
     pitfalls: []
     training_use: 개체 루프 안의 개별 질의를 배치 질의 하나로 바꿔 파이썬 오버헤드를 제거한다.
   - id: optional-jit-backend
-    new: true
+    new: false
     name: numba 설치 시 njit(cache=True, nogil=True) 캐스트 커널, 없으면 NumPy 청크 커널
     category: jit-compilation
     bottlenecks: [python-overhead]
@@ -80,7 +80,7 @@ techniques:
     pitfalls: []
     training_use: 선택 의존성으로 JIT 커널을 두되 순수 NumPy 경로를 같은 결과로 유지한다.
   - id: headless-training-mode
-    new: true
+    new: false
     name: headless=True 면 그림·창·입력 처리와 렌더·저장 헬퍼를 전부 no-op
     category: postprocessing-reduction
     bottlenecks: [postprocessing-cost]

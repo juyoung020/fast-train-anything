@@ -1,12 +1,29 @@
-# 입력 설정 해시 키로 비싼 중간 결과를 디스크(pickle)에 캐시, 버전 문자열로 무효화 (`persistent-disk-result-cache`)
+# 튜닝 결과(작업 해시→최선 스케줄 trace)를 JSON DB 에 쌓아 재컴파일 시 재사용 (`persistent-disk-result-cache`)
 
 - 분류: `data-pipeline`
-- 병목: `developer-time`, `wallclock-eval-cost`
-- 사용 저장소: 2개 · 씨앗 목록에 없는 새 기법
+- 병목: `developer-time`, `preprocessing-cost`, `recompilation`, `wallclock-eval-cost`
+- 사용 저장소: 5개
 
-다른 이름: 불변 객체 메서드 결과를 메모리/디스크 캐시(인자 해시 키) / 입력 설정 해시 키로 비싼 중간 결과를 디스크(pickle)에 캐시, 버전 문자열로 무효화
+다른 이름: 1,600개 익형 보간 결과를 pickle 로 캐시 / 불변 객체 메서드 결과를 메모리/디스크 캐시(인자 해시 키) / 빌더 전술(tactic) 측정 결과 타이밍 캐시 파일로 재빌드 시간 단축 / 입력 설정 해시 키로 비싼 중간 결과를 디스크(pickle)에 캐시, 버전 문자열로 무효화 / 튜닝 결과(작업 해시→최선 스케줄 trace)를 JSON DB 에 쌓아 재컴파일 시 재사용
 
 ## 사례
+
+### [NVIDIA/TensorRT](../../analyses/NVIDIA__TensorRT.md)
+
+- 근거: [samples/trtexecCommon/sampleOptions.cpp · --timingCacheFile / --builderOptimizationLevel](https://github.com/NVIDIA/TensorRT/blob/249202464db09fcc17661af1c51a7f9c282e94cd/samples/trtexecCommon/sampleOptions.cpp)
+- 학습에 쓰는 법: 학습 중 주기적 엔진 재빌드(평가용)에서 타이밍 캐시를 재사용
+- 함정: 다른 GPU·TensorRT 버전 캐시는 무효
+
+### [UCBCFD/AirDbM](../../analyses/UCBCFD__AirDbM.md)
+
+- 근거: [pyRunDbM/airfoil_io.py · load_airfoil_database_from_files (pickle_file_path = airfoil_pydb.pkl)](https://github.com/UCBCFD/AirDbM/blob/8679960a76afed84999812170e445069f3a2b09f/pyRunDbM/airfoil_io.py)
+- 학습에 쓰는 법: 데이터 전처리 결과를 디스크 캐시로 두되, 상주 프로세스에서 한 번만 읽어야 효과가 큼
+- 함정: 평가마다 새 파이썬 프로세스가 1,600개 DB 전체를 읽고 12개만 골라 씀 — 캐시가 있어도 매번 로드
+
+### [apache/tvm](../../analyses/apache__tvm.md)
+
+- 근거: [src/s_tir/meta_schedule/database/json_database.cc · JSONDatabase](https://github.com/apache/tvm/blob/77f5bb6f91353a417178941c3e2569cf8d26f722/src/s_tir/meta_schedule/database/json_database.cc), [src/s_tir/meta_schedule/database/ordered_union_database.cc · OrderedUnionDatabase](https://github.com/apache/tvm/blob/77f5bb6f91353a417178941c3e2569cf8d26f722/src/s_tir/meta_schedule/database/ordered_union_database.cc)
+- 학습에 쓰는 법: 커널 튜닝 결과를 장비·모양 키로 저장해 학습 재시작 때 다시 튜닝하지 않는다
 
 ### [jbussemaker/adsg-core](../../analyses/jbussemaker__adsg-core.md)
 

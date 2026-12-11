@@ -36,7 +36,7 @@ techniques:
       - 파이썬 쪽 시간 측정은 metrics block_until_ready 뒤에만 의미 있음
     training_use: 에폭 1회 = 장치 호출 1회. 호스트는 평가·로그 때만 개입
   - id: buffer-donation
-    new: true
+    new: false
     name: donate_argnums 로 학습 상태·env 상태 버퍼를 출력에 재사용(복사·이중 메모리 제거)
     category: memory-saving
     bottlenecks: [memory-capacity, memory-roundtrip]
@@ -65,7 +65,7 @@ techniques:
       - 파이썬 float 와 jnp 스칼라가 섞이면 weak_type 차이로 같은 형상에서도 재컴파일
     training_use: jit 함수 경계에 들어가는 pytree 의 dtype·weak_type 을 고정
   - id: cached-first-state-autoreset
-    new: true
+    new: false
     name: 리셋 때 새 초기화 대신 저장된 첫 상태·첫 관측으로 jnp.where 교체, 진짜 리셋은 평가 주기마다 num_resets_per_eval 회
     category: training-loop
     bottlenecks: [wallclock-eval-cost, branch-divergence]
@@ -95,7 +95,7 @@ techniques:
     pitfalls: []
     training_use: 정책 1스텝당 물리 여러 스텝을 scan 으로 한 그래프에
   - id: vmap-domain-randomization
-    new: true
+    new: false
     name: 물리 파라미터(System)를 env 축으로 배치해 in_axes 로 vmap — env 마다 다른 질량·마찰을 한 커널에
     category: env-vectorization
     bottlenecks: [python-overhead]
@@ -109,7 +109,7 @@ techniques:
       - 랜덤화 축이 있는 필드만 in_axes=0, 나머지 None 으로 두어 메모리 절약
     training_use: 시뮬 파라미터를 상태처럼 배치 차원으로 들고 다니면 도메인 랜덤화 비용이 0 에 가깝다
   - id: pmap-pmean-data-parallel
-    new: true
+    new: false
     name: 장치마다 env·배치를 나누고 기울기·KL 은 lax.pmean 으로 평균
     category: parallelism-data
     bottlenecks: [communication]

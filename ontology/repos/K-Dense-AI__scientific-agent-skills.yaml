@@ -8,7 +8,7 @@ summary: 과학용 에이전트 스킬 177개 모음. 대부분 생물·화학 �
 speed_claims: []
 techniques:
   - id: smallest-layer-first-porting
-    new: true
+    new: false
     name: GPU 이식은 가속 모드→네이티브 라이브러리→직접 커널 순으로 가장 덜 침습적인 층부터, GPU 네이티브 프레임워크 코드는 그 안에서 최적화
     category: diagnose
     bottlenecks: [developer-time, correctness-risk]
@@ -53,7 +53,7 @@ techniques:
     pitfalls: []
     training_use: 근사 물리·저정밀 판의 속도는 정확도(궤적 오차·승률)와 같이 보고
   - id: doc-snippet-regression-test
-    new: true
+    new: false
     name: 문서(스킬 참고자료) 코드 블록을 AST로 추출해 CPU 가짜 객체로 회귀 테스트
     category: verification
     bottlenecks: [correctness-risk]

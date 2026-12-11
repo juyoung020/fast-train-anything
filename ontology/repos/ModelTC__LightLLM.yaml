@@ -8,7 +8,7 @@ summary: 순수 파이썬+Triton 서빙 프레임워크. HTTP(토큰화)·라우
 speed_claims: []
 techniques:
   - id: shm-struct-ipc-no-serialization
-    new: true
+    new: false
     name: 요청 상태를 ctypes 구조체 배열로 공유메모리에 두고 프로세스들이 from_buffer 로 직접 읽고 씀 — pickle·소켓 직렬화 제거, 소켓은 신호만
     category: thread-sync-reduction
     bottlenecks: [serialization, python-overhead, preprocessing-cost]
@@ -28,7 +28,7 @@ techniques:
       - 요청마다 원자 락(AtomicLockItem)이 필요 — 단일 생산자·단일 소비자 원형 큐는 head/tail 만으로 락 없이
     training_use: 환경 워커·학습기·로거를 프로세스로 나눌 때 관측·보상 배열을 공유메모리 구조체로 두고 큐에는 인덱스만 보낸다
   - id: pipeline-process-split-tokenize-detokenize
-    new: true
+    new: false
     name: 토큰화(HTTP 서버)·스케줄(라우터)·추론·디토큰화를 서로 다른 프로세스로 분리해 GIL 경합 없이 전·후처리를 추론과 겹침
     category: postprocessing-reduction
     bottlenecks: [python-overhead, postprocessing-cost, preprocessing-cost, gpu-idle]
@@ -68,7 +68,7 @@ techniques:
       - DP 모드는 균형을 위해 스케줄 간격을 늘려 요청을 더 모은다(주석)
     training_use: 긴 프롬프트가 디코드를 막지 않게
   - id: rl-generation-pause-weight-sync
-    new: true
+    new: false
     name: RL 학습기용 생성 일시정지·진행 중 요청 중단/재개·가중치 갱신 RPC 제어기
     category: training-loop
     bottlenecks: [gpu-idle, communication]

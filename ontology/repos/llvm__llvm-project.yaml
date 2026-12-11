@@ -7,7 +7,7 @@ relevance: partial
 summary: LLVM·MLIR 단일 저장소. ML 컴파일러(IREE·Triton·torch-mlir·XLA 일부)가 공유하는 MLIR 변환 중 GPU 커널 품질에 직결되는 것만 읽었다 — 공유메모리 XOR 스위즐, scf 루프 소프트웨어 파이프라이닝, cp.async 그룹 생성, 공유메모리 승격, vector.contract 의 외적형 FMA 하강.
 speed_claims: []
 techniques:
-  - id: xor-swizzle-smem
+  - id: smem-swizzle-bank-conflict
     new: false
     name: 공유메모리 인덱스 하위 비트를 행 인덱스 비트로 XOR(128B 라인·128bit 벡터 기준)해 뱅크 충돌 제거, 행이 128B 보다 짧으면 N행마다 바꿈
     category: memory-layout
@@ -29,7 +29,7 @@ techniques:
       - 열 크기가 2의 거듭제곱이 아니면 적용 불가
     training_use: 직접 짠 CUDA/Triton 커널의 2D 공유메모리 타일에 패딩 없이 충돌을 없애는 공식으로 그대로 쓴다
   - id: modulo-scheduled-loop-pipelining
-    new: true
+    new: false
     name: 루프 본문 연산에 단계(stage) 번호를 매겨 프롤로그·정상상태·에필로그로 재작성하는 범용 소프트웨어 파이프라이닝(scf.for)
     category: async-pipelining
     bottlenecks: [latency-bound, memory-bandwidth]
@@ -63,7 +63,7 @@ techniques:
       - 비연속·마스크된 쓰기는 변환 불가 — 레지스터 경유 복사로 남음
     training_use: cp.async 는 레지스터를 거치지 않아 적재 중 레지스터 압력이 줄고 계산과 겹친다
   - id: smem-promotion-subview
-    new: true
+    new: false
     name: 타일링된 linalg 연산의 피연산자 부분 뷰를 빠른 메모리(공유메모리) 버퍼로 승격하고 복사 삽입
     category: cache-blocking
     bottlenecks: [memory-bandwidth, cache-miss]
