@@ -20,14 +20,8 @@ pub fn memcpy_label(r: &RawRec) -> String {
     match host { Some(h) if h == 1 || h == 2 => format!("{base} {}", mem_kind(h)), _ => base.to_string() }
 }
 
-/// Demangle Itanium C++ names (CUDA kernels); returns the input unchanged on failure.
-pub fn demangle(name: &str) -> String {
-    if !name.starts_with("_Z") { return name.to_string(); }
-    match cpp_demangle::Symbol::new(name) {
-        Ok(s) => s.demangle(&cpp_demangle::DemangleOptions::default()).unwrap_or_else(|_| name.to_string()),
-        Err(_) => name.to_string(),
-    }
-}
+/// Demangle Itanium C++ names (CUDA kernels) in cu++filt style; input returned unchanged on failure.
+pub fn demangle(name: &str) -> String { fta_prof_model::demangle::demangle(name) }
 
 /// Convert decoded records into the session. Kernels/memcpy are linked to the launching host
 /// thread through the CUPTI correlation id of the runtime (preferred) or driver API record.

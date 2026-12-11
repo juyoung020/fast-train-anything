@@ -1,5 +1,7 @@
 //! fta-prof common data model (contract between collector crates).
 //! See docs/superpowers/specs/2026-12-12-fta-prof-design.md.
+pub mod demangle;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;

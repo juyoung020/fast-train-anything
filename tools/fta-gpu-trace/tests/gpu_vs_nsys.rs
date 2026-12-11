@@ -138,7 +138,7 @@ fn dormant_then_on_demand_window() {
     let win = (off - on) as f64 / 1e9;
     assert!((0.4..1.0).contains(&win), "window {win}s");
     // work already in flight at "on" / launched just before "off" overlaps the window edges
-    assert!(k.iter().all(|r| r.end >= on && r.start <= off + 20_000_000 && r.start + 20_000_000 >= on), "kernels outside window");
+    assert!(k.iter().all(|r| r.end >= on && r.start <= off + 20_000_000 && r.start + 20_000_000 >= on), "kernels outside window: {:?}", k.iter().filter(|r| !(r.end >= on && r.start <= off + 20_000_000 && r.start + 20_000_000 >= on)).map(|r| (r.start as i64 - on as i64, r.end as i64 - on as i64, r.corr)).take(5).collect::<Vec<_>>());
     assert!(k.iter().all(|r| d.str(r.name).contains("vecAdd")));
     let _ = std::fs::remove_dir_all(dir);
 }

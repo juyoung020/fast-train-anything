@@ -76,7 +76,7 @@ fn record_to_model() {
     let k = s.gpu.iter().find(|e| matches!(e.kind, GpuEventKind::Kernel { .. })).unwrap();
     match &k.kind {
         GpuEventKind::Kernel { name, grid, block, smem_dyn, regs, graph_node } => {
-            assert_eq!(name, "vecAdd(float const*, float const*, float*, int)");
+            assert_eq!(name, "vecAdd(const float *, const float *, float *, int)");
             assert_eq!((*grid, *block, *smem_dyn, *regs, *graph_node), ([256, 1, 1], [128, 1, 1], 1024, 32, None));
         }
         _ => unreachable!(),

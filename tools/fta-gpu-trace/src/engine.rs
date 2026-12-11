@@ -278,27 +278,30 @@ pub(crate) fn init(cfg: &Cfg, out: Out) -> Result<&'static Engine, String> {
 }
 
 impl Engine {
-    fn state(&self, active: bool) {
+    fn state(&self, active: bool, ts: u64) {
         let mut f = Vec::new();
-        format::state_frame(&mut f, &StateChange { ts: self.cupti.timestamp(), active });
+        format::state_frame(&mut f, &StateChange { ts, active });
         let mut w = self.w.lock().unwrap();
         w.out.write(&f);
         w.out.flush();
     }
     pub fn enable(&self) -> Result<(), String> {
         if self.active.swap(true, Relaxed) { return Ok(()); }
+        // window starts before the first kind is enabled (records may appear from that point)
+        let ts = self.cupti.timestamp();
         for &k in &self.kinds {
             let r = unsafe { self.cupti.cuptiActivityEnable(k) };
             if r != CUPTI_SUCCESS && r != CUPTI_ERROR_NOT_COMPATIBLE { return Err(format!("cuptiActivityEnable({k}): {}", self.cupti.error_string(r))); }
         }
-        self.state(true);
+        self.state(true, ts);
         Ok(())
     }
     pub fn disable(&self) {
         if !self.active.swap(false, Relaxed) { return; }
         for &k in &self.kinds { unsafe { self.cupti.cuptiActivityDisable(k) }; }
+        let ts = self.cupti.timestamp();
         self.flush(true);
-        self.state(false);
+        self.state(false, ts);
     }
     pub fn flush(&self, forced: bool) {
         unsafe { self.cupti.cuptiActivityFlushAll(if forced { CUPTI_ACTIVITY_FLAG_FLUSH_FORCED as u32 } else { 0 }) };
