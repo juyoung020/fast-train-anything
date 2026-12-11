@@ -145,6 +145,7 @@ fn json_and_safetensors_roundtrip() {
 #[test]
 #[ignore = "gpu"]
 fn runner_captures_single_graph() {
+    let _serial = serial();
     let Some(ctx) = gpu() else { return };
     let toy = Toy::new(SimMode::Good);
     let mut r = Runner::new(ctx, &toy, u64::MAX, 7).unwrap();
@@ -178,6 +179,7 @@ fn runner_captures_single_graph() {
 #[test]
 #[ignore = "gpu"]
 fn sentinel_left_untouched_fails() {
+    let _serial = serial();
     let Some(ctx) = gpu() else { return };
     let root = tmpdir("sentinel");
     let vin = stage(&root, &randv(E * 4, 2), None);
@@ -198,6 +200,7 @@ fn sentinel_left_untouched_fails() {
 #[test]
 #[ignore = "gpu"]
 fn batch_independence_detects_cross_env_write() {
+    let _serial = serial();
     let Some(_ctx) = gpu() else { return };
     let root = tmpdir("batch");
     let vin = stage(&root, &randv(E * 4, 3), None);
@@ -213,6 +216,7 @@ fn batch_independence_detects_cross_env_write() {
 #[test]
 #[ignore = "gpu"]
 fn replay_module_substitutes_boundary_tensors() {
+    let _serial = serial();
     let Some(ctx) = gpu() else { return };
     // L1: the sim slot is empty, yet with sim replayed the output is the recorded boundary tensor
     let root = tmpdir("replay");
@@ -244,6 +248,7 @@ fn replay_module_substitutes_boundary_tensors() {
 #[test]
 #[ignore = "gpu"]
 fn verify_mode_never_opens_truth() {
+    let _serial = serial();
     let Some(ctx) = gpu() else { return };
     let root = tmpdir("guard");
     let vin = stage(&root, &randv(E * 4, 6), None);

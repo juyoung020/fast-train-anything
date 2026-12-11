@@ -54,3 +54,9 @@ pub fn bench_out(part: &str, line: &str) {
     let mut f = std::fs::OpenOptions::new().create(true).append(true).open(d.join(format!("{part}.txt"))).unwrap();
     writeln!(f, "{line}").unwrap();
 }
+/// Tests that touch process-global state (the verify-mode read guard and access log in `io`, the
+/// CUDA device, guard counters) hold this lock so `cargo test` can run them on parallel threads.
+pub fn serial() -> std::sync::MutexGuard<'static, ()> {
+    static L: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    L.lock().unwrap_or_else(|p| p.into_inner())
+}

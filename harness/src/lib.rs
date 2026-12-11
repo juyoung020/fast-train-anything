@@ -15,6 +15,7 @@ pub mod cards;
 pub mod jobs;
 pub mod mcp;
 pub mod model;
+pub mod onto_search;
 pub mod numerics;
 pub mod selftest;
 pub mod tools;

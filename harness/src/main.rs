@@ -357,8 +357,41 @@ enum Cmd {
     },
     #[command(hide = true, name = "__job-run")]
     JobRun { name: String },
+    /// semantic + lexical ontology search (index once, search many)
+    Onto {
+        #[command(subcommand)]
+        action: OntoCmd,
+    },
     #[command(hide = true, name = "__demo")]
     Demo { variant: String },
+}
+
+#[derive(Subcommand)]
+enum OntoCmd {
+    /// embed every ontology chunk (techniques, evidence, placement cards) into ontology/search/embeddings.bin;
+    /// only chunks whose content hash changed are re-embedded (GPU with .gpu-lock, else CPU)
+    Index {
+        /// EmbeddingGemma 2 directory (default $TFA_EMBED_MODEL or ~/models/embeddinggemma-2)
+        #[arg(long)]
+        model: Option<PathBuf>,
+        /// re-embed everything
+        #[arg(long)]
+        full: bool,
+    },
+    /// ranked short hits (id, summary, snippet, source) for a free-text query: exact id/path first, then BM25 + dense fused
+    Search {
+        query: String,
+        #[arg(long, default_value_t = 5)]
+        k: usize,
+        /// technique | evidence | card
+        #[arg(long)]
+        kind: Option<String>,
+        /// hybrid | bm25 | dense | exact
+        #[arg(long, default_value = "hybrid")]
+        mode: String,
+    },
+    /// search quality on a labeled query set (YAML list of {q, expect: [technique ids]})
+    Eval { queries: PathBuf },
 }
 
 #[derive(Subcommand)]
@@ -559,6 +592,30 @@ fn real_main() -> i32 {
         Cmd::Setup { remove, dry_run } => emit(agent::setup(remove, dry_run), j),
         Cmd::Profile { cmd } => emit(agent::profile(&project, &cmd), j),
         Cmd::Plan { bottleneck, limit } => emit(agent::plan(find_root(&cli.root).as_deref(), &project, bottleneck, limit), j),
+        Cmd::Onto { action } => {
+            let root = match find_root(&cli.root) {
+                Some(r) => r,
+                None => return emit(Err("ontology not found (--root)".into()), j),
+            };
+            use tfa::onto_search as os;
+            emit(
+                match action {
+                    OntoCmd::Index { model, full } => os::index(&root, model, full),
+                    OntoCmd::Search { query, k, kind, mode } => {
+                        let m = match mode.as_str() {
+                            "hybrid" => Ok(os::Mode::Hybrid),
+                            "bm25" => Ok(os::Mode::Bm25),
+                            "dense" => Ok(os::Mode::Dense),
+                            "exact" => Ok(os::Mode::Exact),
+                            o => Err(format!("--mode {o}: expected hybrid | bm25 | dense | exact")),
+                        };
+                        m.and_then(|m| os::search(&root, &query, k, kind.as_deref(), m))
+                    }
+                    OntoCmd::Eval { queries } => os::eval(&root, &queries),
+                },
+                j,
+            )
+        }
         Cmd::Explain { technique } => emit(find_root(&cli.root).ok_or("ontology not found (--root)".to_string()).and_then(|r| agent::explain(&r, &technique)), j),
         Cmd::Init { unit: u, original, candidate, python_target, python_candidate, python, sources, candidate_sources, build, test, tests, pillar, bottleneck, enable_file, force } => emit(
             unit::init(&project, unit::InitOpts { unit: u, original, candidate, python_target, python_candidate, python, sources, candidate_sources, build, test, tests, pillar, bottleneck, enable_file, force }),

@@ -9,3 +9,6 @@ evals/projects/*/.tfa/
 **/target/
 __pycache__/
 *.pyc
+work/
+**/.tfa/
+.gpu-lock/

@@ -35,6 +35,28 @@ pub struct AuditItem {
     pub sol: Option<SolCell>,
     /// fta-prof evidence text, clipped to 400 chars
     pub evidence: String,
+    /// `slot` = fixable inside one kernel body (repair agent edits the slot file);
+    /// `structural` = the gap comes from the contract's split (launch-latency across many kernels,
+    /// intermediate traffic between kernels, host round trips, idle gaps): the planner re-splits the
+    /// contract and `tfa native new --force` regenerates (surviving slot bodies kept).
+    #[serde(default = "slot_level")]
+    pub level: String,
+}
+
+fn slot_level() -> String {
+    "slot".into()
+}
+
+/// Finding rules whose cause is the program's structure (kernel split, launches, host round trips),
+/// never one slot body.
+pub const STRUCTURAL_RULES: &[&str] = &[
+    "small-kernel-launch-bound", "cuda-graph-candidate", "graph-reinstantiate", "gpu-idle", "host-sync-in-loop",
+    "h2d-in-step", "alloc-in-step", "memcpy-pageable", "python-overhead", "data-loader-stall", "comm-exposed",
+];
+
+/// `structural` when the rule is structural or no single kernel owns the finding; else `slot`.
+pub fn finding_level(rule: &str, kernel: Option<&str>) -> &'static str {
+    if STRUCTURAL_RULES.contains(&rule) || kernel.is_none() { "structural" } else { "slot" }
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,6 +75,13 @@ pub struct Audit {
     /// copy of fta-prof `summary.json` `sol_table` (context for repair agents; no pass/fail)
     #[serde(default)]
     pub sol_table: Vec<serde_json::Value>,
+}
+
+impl Audit {
+    /// Items that need the planner (re-split the contract) rather than a slot repair.
+    pub fn structural(&self) -> Vec<&AuditItem> {
+        self.items.values().flatten().filter(|i| i.level == "structural").collect()
+    }
 }
 
 /// The only `tfa native lint` rules (dependence only; unfinished code is caught by the verifier's
@@ -111,7 +140,7 @@ mod tests {
     fn audit_json_shape() {
         let a = Audit {
             verdict: AuditVerdict::Repair,
-            items: [("runner".to_string(), vec![AuditItem { module: "runner".into(), kernel: Some("policy_fwd".into()), slot: Some("mlp".into()), finding: "small-kernel-launch-bound".into(), severity: 0.3, techniques: vec!["cuda-graph-capture".into()], sol: Some(SolCell { bw_pct: 3.0, flops_pct: 1.0, bound: "latency".into() }), evidence: "e".into() }])].into(),
+            items: [("runner".to_string(), vec![AuditItem { module: "runner".into(), kernel: Some("policy_fwd".into()), slot: Some("mlp".into()), finding: "small-kernel-launch-bound".into(), severity: 0.3, techniques: vec!["cuda-graph-capture".into()], sol: Some(SolCell { bw_pct: 3.0, flops_pct: 1.0, bound: "latency".into() }), evidence: "e".into(), level: "structural".into() }])].into(),
             sol_table: vec![],
         };
         let v = serde_json::to_value(&a).unwrap();

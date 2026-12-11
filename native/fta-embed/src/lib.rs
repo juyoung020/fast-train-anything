@@ -52,3 +52,19 @@ pub fn embed_cpu(dir: &std::path::Path, tk: &tok::Tokenizer, texts: &[String]) -
 pub fn cuda_available() -> bool {
     cfg!(fta_cuda) && fta_core::stream::Ctx::gpu_count() > 0
 }
+
+/// Batched GPU embedding of tokenized sequences; returns (embeddings, device description).
+/// Callers hold the repo GPU lock. Errors in a CPU-only build.
+pub fn embed_gpu(w: &model::Weights, ids: &[Vec<u32>]) -> Result<(Vec<Vec<f32>>, String), String> {
+    #[cfg(fta_cuda)]
+    {
+        let mut g = gpu::GpuEncoder::new(w)?;
+        let name = g.device_name();
+        return Ok((g.embed(ids)?, name));
+    }
+    #[allow(unreachable_code)]
+    {
+        let _ = (w, ids);
+        Err("fta-embed built without CUDA".into())
+    }
+}

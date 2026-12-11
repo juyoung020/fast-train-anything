@@ -1116,7 +1116,8 @@ fn os_hint(kwait: u32) -> u8 {
 }
 
 fn name_thread(tid: u32, names: &mut HashMap<u32, String>) {
-    if names.contains_key(&tid) { return; }
+    // re-ask until the thread has a description (threads often name themselves after start)
+    if names.get(&tid).map_or(false, |n| !n.is_empty()) { return; }
     unsafe {
         let h = win::OpenThread(0x0800, 0, tid);
         if h.is_null() { return; }

@@ -1,3 +1,0 @@
-# usage: fetch.sh owner/repo outdir path...
-r=$1; d=$2; shift 2; f=$(echo $r | sed 's#/#__#'); S=$(cat "$(dirname $0)/$f.sha"); mkdir -p $d
-for p in "$@"; do curl -sL https://raw.githubusercontent.com/$r/$S/$p -o "$d/$(echo $p | tr '/' '_')"; done

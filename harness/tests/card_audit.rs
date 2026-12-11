@@ -73,3 +73,13 @@ fn clean_when_no_findings() {
     assert_eq!(a.verdict, AuditVerdict::Clean);
     assert_eq!(a.sol_table.len(), 2);
 }
+
+#[test]
+fn findings_classified_slot_vs_structural() {
+    use tfa::audit_types::finding_level;
+    assert_eq!(finding_level("small-kernel-launch-bound", Some("policy_fwd")), "structural");
+    assert_eq!(finding_level("host-sync-in-loop", None), "structural");
+    assert_eq!(finding_level("dram-bound", None), "structural");
+    assert_eq!(finding_level("register-spill", Some("train_fwd")), "slot");
+    assert_eq!(finding_level("dram-bound", Some("gae")), "slot");
+}

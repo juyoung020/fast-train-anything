@@ -108,7 +108,8 @@ fn build(summary: &Value, kernels: &[Kernel], placements: &BTreeMap<String, Vec<
             }
         }
         let evidence = clip(&[f["where"].as_str().unwrap_or(""), f["evidence"].as_str().unwrap_or("")].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join(": "), 400);
-        items.entry(module.clone()).or_default().push(AuditItem { module, kernel: k.map(|k| k.name.clone()), slot, finding: rule, severity: sev, techniques, sol, evidence });
+        let level = crate::audit_types::finding_level(&rule, k.map(|k| k.name.as_str())).to_string();
+        items.entry(module.clone()).or_default().push(AuditItem { module, kernel: k.map(|k| k.name.clone()), slot, finding: rule, severity: sev, techniques, sol, evidence, level });
     }
     for v in items.values_mut() {
         v.sort_by(|a, b| b.severity.partial_cmp(&a.severity).unwrap_or(std::cmp::Ordering::Equal));
@@ -139,15 +140,16 @@ pub fn run(env: &Env, a: &CardAuditArgs) -> Res<Outcome> {
     let n: usize = au.items.values().map(Vec::len).sum();
     let mut t = match au.verdict {
         AuditVerdict::Clean => format!("audit: clean (no finding >= {:.0}% of step time)\n", a.min_severity * 100.0),
-        AuditVerdict::Repair => format!("audit: {n} repair items in {} modules -> {}\n", au.items.len(), a.out.display()),
+        AuditVerdict::Repair => format!("audit: {n} repair items in {} modules ({} structural -> planner) -> {}\n", au.items.len(), au.structural().len(), a.out.display()),
     };
     let mut all: Vec<&AuditItem> = au.items.values().flatten().collect();
     all.sort_by(|a, b| b.severity.partial_cmp(&a.severity).unwrap_or(std::cmp::Ordering::Equal));
     for i in all.iter().take(9) {
         let sol = i.sol.as_ref().map(|s| format!(" bw {:.0}% flops {:.0}% {}", s.bw_pct, s.flops_pct, s.bound)).unwrap_or_default();
         t += &format!(
-            "{:<8} {:<26} {:4.1}%  {}{}{}  menu: {}\n",
+            "{:<8} {:<10} {:<26} {:4.1}%  {}{}{}  menu: {}\n",
             i.module,
+            i.level,
             i.finding,
             i.severity * 100.0,
             i.kernel.as_deref().unwrap_or("-"),
