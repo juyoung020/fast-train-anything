@@ -35,6 +35,7 @@ pub mod status_types;
 // native rebuild: commands (one file per W1 task)
 pub mod agent_native;
 pub mod baseline;
+pub mod native_rec;
 pub mod bisect;
 pub mod card_audit;
 pub mod card_coverage;

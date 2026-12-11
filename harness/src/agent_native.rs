@@ -543,6 +543,7 @@ impl<'a> Flow<'a> {
         if !self.p(paths::CONTRACT).exists() || !self.check_contract()?.0 {
             let task = "Write native/contract.yaml for a new, fast native program computing what .tfa/baseline/spec.yaml records. \
                 Include an L3 statistics buffer (`truth: l3/<name>` for every name in .tfa/baseline/truth/l3.safetensors, with a count buffer `<buffer>_n`) so L3 can be verified. \
+                Design it new for this hardware and the lower bounds in .tfa/sol.json; do not copy a contract from harness/tests/fixtures or another project (one kernel per reference function is a smell). \
                 Do not run `tfa native new` (the flow does).".to_string();
             if !self.plan("plan", task)? {
                 self.save()?;

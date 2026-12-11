@@ -209,6 +209,13 @@ pub fn pre_tool_use(input: &Value, role: &str, reference: Option<&Path>) -> Opti
 
 fn shell(cmd: &str, cwd: &Path) -> std::io::Result<std::process::Output> {
     if cfg!(windows) {
+        // raw: Rust's quoting would turn the command's own "..." into \"...\" and cmd cannot run it
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            return Command::new("cmd").arg("/S").arg("/C").raw_arg(format!("\"{cmd}\"")).current_dir(cwd).output();
+        }
+        #[allow(unreachable_code)]
         Command::new("cmd").arg("/C").arg(cmd).current_dir(cwd).output()
     } else {
         Command::new("sh").arg("-c").arg(cmd).current_dir(cwd).output()

@@ -7,7 +7,9 @@
 //! - `reads-reference`: naming `FTA_REFERENCE_ROOT` or the reference directory itself
 //! - `reads-truth`: naming the baseline truth (`.tfa/baseline`, `truth/`, `truth_lowp`, `heldout`)
 //!
-//! Comment-only lines are skipped (fta-core documents that it never reads truth). `target/` is skipped.
+//! Comment-only lines are skipped. `target/` is skipped, and so is the vendored `fta-core/`: it is the
+//! plugin's own code (identical copy, edits blocked by the hook); its replay path legitimately reads the
+//! recorded boundary tensors `tfa verify` stages under `verify_in/replay/truth`. Lint is for agent code.
 use crate::audit_types::{Lint, LintHit, PassFail};
 use crate::native_cli::{Env, NativeLintArgs};
 use crate::unit::Outcome;
@@ -52,7 +54,7 @@ fn walk(d: &Path, out: &mut Vec<PathBuf>) {
         let p = e.path();
         let n = e.file_name().to_string_lossy().to_string();
         if p.is_dir() {
-            if n != "target" && n != ".git" && n != "verify_out" && n != "verify_in" {
+            if n != "target" && n != ".git" && n != "verify_out" && n != "verify_in" && n != "fta-core" {
                 walk(&p, out);
             }
         } else if p.extension().and_then(|x| x.to_str()).is_some_and(|x| EXTS.contains(&x.to_ascii_lowercase().as_str())) || n == "run" {

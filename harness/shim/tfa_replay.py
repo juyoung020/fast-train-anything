@@ -90,17 +90,15 @@ class Base:
         key = (info["module"], info["file"])
         g = self.mods.get(key)
         if g is None:
+            if self.root not in sys.path:
+                sys.path.insert(0, self.root)
             if info["module"] in (None, "__main__"):
-                if self.root not in sys.path:
-                    sys.path.insert(0, self.root)
                 m = types.ModuleType("__tfa_replay__")
                 m.__file__ = info["file"]
                 sys.modules["__tfa_replay__"] = m
-                exec(compile(open(info["file"], "rb").read(), info["file"], "exec"), m.__dict__)
+                exec(compile(defs_only(open(info["file"], "rb").read(), info["file"]), info["file"], "exec"), m.__dict__)
                 g = m
             else:
-                if self.root not in sys.path:
-                    sys.path.insert(0, self.root)
                 g = importlib.import_module(info["module"])
             self.mods[key] = g
         obj = g
@@ -115,6 +113,7 @@ class Base:
     def build_args(self, fname, info, c, cast=None):
         """Recorded call -> (args list, arrays by leaf name). cast(leafname, array) may change float inputs."""
         _, g = self.func(info)
+        tmeta = info.get("tmeta") or {}
         leaves = {}
         for n in info["in_order"]:
             a = self.tensor(fname, "in", n, c)
@@ -123,7 +122,7 @@ class Base:
                     a = info["const_in"][n]
                 else:
                     raise KeyError(f"{fname}/in/{n}@{c} not recorded")
-            elif info["in_spec"][n][1] == [] and a.ndim == 0:
+            elif info["in_spec"][n][1] == [] and a.ndim == 0 and n not in tmeta:
                 v = a.item()
                 a = v
             if isinstance(a, np.ndarray) and cast is not None:
@@ -133,12 +132,26 @@ class Base:
             leaves.setdefault(n, v)
         for n, v in info["consts"].items():
             leaves.setdefault(n, v)
+        trees = None
+        if info.get("skeleton") is not None:
+            main = g if info["module"] in (None, "__main__") else None
+            trees = R.load_skeleton(info["skeleton"], leaves, main)
+            for n, v in leaves.items():  # scalars inside objects: set by path
+                if R.is_scalar(v) and n not in tmeta:
+                    for i, (an, kind, payload) in enumerate(info["template"]):
+                        if kind == "tree" and (n.startswith(an + ".")):
+                            R.set_path(trees[payload], n[len(an) + 1:].split("."), v)
         args = []
         for (an, kind, payload) in info["template"]:
             if kind == "leaf":
-                args.append(leaves.get(an))
+                v = leaves.get(an)
+                args.append(R.from_np(v, tmeta.get(an)) if isinstance(v, np.ndarray) else v)
             elif kind == "rng":
                 args.append(R.TfaGenerator(np.random.PCG64(0)))
+            elif kind == "tree":
+                if trees is None:
+                    raise RuntimeError(f"{fname}: argument {an} could not be pickled at record time (not replayable)")
+                args.append(trees[payload])
             elif kind == "dict":
                 d = {}
                 for n, v in leaves.items():
@@ -181,18 +194,30 @@ class Base:
         outs = {}
         if isinstance(rv, (tuple, list)) and not R.storable(rv):
             for i, v in enumerate(rv):
-                outs.update(dict(R.flatten(str(i), v)))
+                outs.update(dict(R.walk(str(i), v)))
         elif rv is not None:
-            outs.update(dict(R.flatten("0", rv)))
+            outs.update(dict(R.walk("0", rv)))
         for (an, kind, _), v in zip(info["template"], args):
-            if kind == "dict":
-                for m, x in R.flatten(an, v):
+            if kind in ("dict", "tree", "obj"):
+                for m, x in R.walk(an, v, 0, None, force_obj=(an == "self")):
                     if m in info["out_order"] and m not in outs:
                         outs[m] = x
         for n in info["out_order"]:
             if n not in outs and n in leaves:
                 outs[n] = leaves[n]
-        return {n: np.asarray(v) for n, v in outs.items() if n in info["out_order"]}
+        return {n: np.array(R.to_np(v)) for n, v in outs.items() if n in info["out_order"]}
+
+
+def defs_only(src, path):
+    """module source without what would start training when it is loaded for a replay: top-level loops and bare
+    calls of the module's own functions (scripts that train at module level or call main() unguarded)"""
+    import ast
+    tree = ast.parse(src, path)
+    own = {n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))}
+    tree.body = [n for n in tree.body if not isinstance(n, (ast.For, ast.While, ast.AsyncFor))
+                 and not (isinstance(n, ast.Expr) and isinstance(n.value, ast.Call) and isinstance(n.value.func, ast.Name)
+                          and n.value.func.id in own)]
+    return tree
 
 
 # ------------------------------------------------------------------------------------------ (b) lowp
@@ -232,7 +257,9 @@ def do_lowp(b, lowp):
     # fp32_ok: one f32 step of the f64 state stays within fp32 tolerance
     # fp32_ok: one f32 step of every f64-producing function stays within 1e-4 of the tensor scale (p99 over calls;
     # rare branch flips such as contact on/off are not a precision problem)
-    f64_out = {k for k, info in b.calls["fns"].items() for n, (dt, _) in info["out_spec"].items() if dt == "float64"}
+    # (only functions with f64 array inputs ran at f32; f64 outputs of f32 networks are upcasts, not f64 state)
+    f64_out = {k for k, info in b.calls["fns"].items() for n, (dt, _) in info["out_spec"].items() if dt == "float64"
+               and any(idt == "float64" and sh != [] for idt, sh in info["in_spec"].values())}
     p99 = {k: float(np.percentile(v, 99)) for k, v in worst.items()}
     rel = max([v for k, v in p99.items() if k.split("/")[0] in f64_out] or [0.0])
     fp32_ok = rel < 1e-4
@@ -340,46 +367,99 @@ def do_l3(b):
         if rew_src:
             break
     rets, lens, source = [], [], None
+
+    def episodes(pairs):
+        """pairs: per env step (reward [n] or None, done [n]) -> finished episodes' returns and lengths"""
+        acc_r = acc_l = None
+        r_out, l_out = [], []
+        for rw, dn_ in pairs:
+            if acc_l is None:
+                acc_r, acc_l = np.zeros(dn_.shape[0]), np.zeros(dn_.shape[0], np.int64)
+            if rw is not None:
+                acc_r += rw
+            acc_l += 1
+            for e in np.flatnonzero(dn_ > 0.5):
+                r_out.append(acc_r[e])
+                l_out.append(acc_l[e])
+                acc_r[e], acc_l[e] = 0.0, 0
+        return r_out, l_out
+
+    def last(n):
+        return n.split(".")[-1].lower()
     if done_src and rew_src:
         (dfn, dn), (rfn, rn) = done_src, rew_src
         off = pre.get(dfn, 0) - pre.get(rfn, 0)
-        acc_r = acc_l = None
-        for c in range(fns[rfn]["calls_recorded"]):
-            if c + off >= fns[dfn]["calls_recorded"] or c + off < 0:
-                break
-            rw, dn_ = b.tensor(rfn, "out", rn, c), b.tensor(dfn, "in", dn, c + off)
-            if rw is None or dn_ is None:
-                break
-            if acc_r is None:
-                acc_r, acc_l = np.zeros(rw.shape[0]), np.zeros(rw.shape[0], np.int64)
-            acc_r += rw
-            acc_l += 1
-            for e in np.flatnonzero(dn_):
-                rets.append(acc_r[e])
-                lens.append(acc_l[e])
-                acc_r[e], acc_l[e] = 0.0, 0
+
+        def gen():
+            for c in range(fns[rfn]["calls_recorded"]):
+                if c + off >= fns[dfn]["calls_recorded"] or c + off < 0:
+                    return
+                rw, dn_ = b.tensor(rfn, "out", rn, c), b.tensor(dfn, "in", dn, c + off)
+                if rw is None or dn_ is None:
+                    return
+                yield rw, dn_
+        rets, lens = episodes(gen())
         source = f"{rfn}/out/{rn} + {dfn}/in/{dn} (offset {off})"
     if not rets:
+        # one env-step function returning both the reward [n] and the done flags [n] (env.step())
+        for fn in env:
+            outs = {o["name"]: o for o in sf[fn].get("outputs", [])}
+            info = fns[fn]
+            d = next((n for n in info["out_order"] if outs.get(n, {}).get("role") == "done" and len(info["out_spec"][n][1]) == 1), None)
+            r = next((n for n in info["out_order"] if info["out_spec"][n][0].startswith("float") and len(info["out_spec"][n][1]) == 1
+                      and outs.get(n, {}).get("role") is None and (d is None or info["out_spec"][n][1] == info["out_spec"][d][1])), None)
+            if d and r:
+                rets, lens = episodes((b.tensor(fn, "out", r, c), b.tensor(fn, "out", d, c)) for c in range(info["calls_recorded"])
+                                      if b.tensor(fn, "out", d, c) is not None)
+                source = f"{fn}/out/{r},{d}"
+                break
+    if not rets:
+        # a recorded [T, n] reward/done pair (e.g. GAE inputs)
         for fname, info in fns.items():
             ins = {n: sh for n, (dt, sh) in info["in_spec"].items()}
-            r = next((n for n in info["in_order"] if n.lower().startswith("rew") and len(ins[n]) == 2), None)
-            d = next((n for n in info["in_order"] if n.lower().startswith("done") and len(ins[n]) == 2), None)
+            r = next((n for n in info["in_order"] if last(n).startswith("rew") and len(ins[n]) == 2), None)
+            d = next((n for n in info["in_order"] if last(n).startswith("done") and len(ins[n]) == 2), None)
             if not (r and d and ins[r] == ins[d]):
                 continue
-            acc_r = acc_l = None
-            for c in range(info["calls_recorded"]):
-                rw, dn_ = b.tensor(fname, "in", r, c), b.tensor(fname, "in", d, c)
-                if acc_r is None:
-                    acc_r, acc_l = np.zeros(rw.shape[1]), np.zeros(rw.shape[1], np.int64)
-                for t in range(rw.shape[0]):
-                    acc_r += rw[t]
-                    acc_l += 1
-                    for e in np.flatnonzero(dn_[t] > 0.5):
-                        rets.append(acc_r[e])
-                        lens.append(acc_l[e])
-                        acc_r[e], acc_l[e] = 0.0, 0
+
+            def gen(fname=fname, r=r, d=d, info=info):
+                for c in range(info["calls_recorded"]):
+                    rw, dn_ = b.tensor(fname, "in", r, c), b.tensor(fname, "in", d, c)
+                    for t in range(rw.shape[0]):
+                        yield rw[t], dn_[t]
+            rets, lens = episodes(gen())
             source = f"{fname}/in/{r},{d}"
             break
+    loop = b.calls.get("loop")
+    if not lens and loop:
+        # loop driver: the loop's locals at every iteration end ([T, n] done flags, lists of finished-episode returns)
+        locs = loop["locals"]
+        it = range(loop["iters"])
+        name = loop["name"]
+
+        def get(v, i):
+            return b.tensor(name, "out", v, i)
+        d = next((v for v, (dt, sh) in locs.items() if last(v).startswith("done") and len(sh) == 2), None)
+        r = next((v for v, (dt, sh) in locs.items() if last(v).startswith("rew") and len(sh) == 2 and d and sh == locs[d][1]), None)
+        if d:
+            rr, ll = episodes((None if r is None else get(r, i)[t], get(d, i)[t]) for i in it if get(d, i) is not None for t in range(locs[d][1][0]))
+            lens = ll
+            if r:
+                rets = rr
+            source = f"{name}/out/{d}" + (f",{r}" if r else "")
+        if not rets:
+            lst = next((v for v, (dt, sh) in locs.items() if v in loop.get("lists", ()) and re.search(r"(ret|return|reward|score|finish|episode)", last(v))
+                        and all(get(v, i) is not None for i in it)), None)
+            if lst:
+                prev = None
+                for i in it:
+                    x = get(lst, i)
+                    if prev is not None and x.size >= prev.size and np.array_equal(x[:prev.size], prev):
+                        rets += x[prev.size:].tolist()  # accumulated over iterations: only the new tail
+                    else:
+                        rets += x.tolist()
+                    prev = x
+                source = (source + " + " if source else "") + f"{name}/out/{lst}"
     tensors = {}
     inv = []
     if rets:
@@ -407,7 +487,7 @@ def rerun(b, extra, tag):
     driver = b.done.get("driver")
     cmd = [sys.executable, os.path.join(HERE, "tfa_record.py"), "--out", tmp, "--k", str(b.done["k"]), "--stop-at-steps", str(b.done["k"]),
            "--no-spec", "--stop-after-k"]
-    if driver:
+    if driver and "#L" not in driver:  # loop drivers are found again by the same detection
         cmd += ["--driver", driver]
     cmd += extra + ["--"] + list(b.calls["entry"])
     p = subprocess.run(cmd, capture_output=True, text=True)

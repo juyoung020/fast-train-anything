@@ -411,6 +411,17 @@ fn var_suffix(v: &Var) -> String {
     }
 }
 
+/// Staged inputs carry the contract buffer's dtype (the reference may record f64 / i64 / bool where the
+/// contract chose f32 / i32): the native binary uploads bytes as they are. A 0-d truth becomes `[1]`.
+fn to_buffer_dtype(cx: &Ctx, k: &str, t: T) -> T {
+    let Some(dt) = cx.dtype(k) else { return t };
+    if t.dtype == dt && !t.shape.is_empty() {
+        return t;
+    }
+    let shape = if t.shape.is_empty() { vec![1] } else { t.shape.clone() };
+    T::from_f64(dt, shape, &t.to_f64())
+}
+
 /// Apply a variant's env swap to tensor `t` stored under buffer key `k`.
 fn apply_var(cx: &Ctx, v: &Var, k: &str, mut t: T) -> T {
     if let Var::Env { e, src } = v {
@@ -589,7 +600,7 @@ fn stage(cx: &mut Ctx, plan: &mut [Planned], in_dir: &Path, replay: &[String]) -
                 let c = &l1[&p.base];
                 for (k, tn) in &c.inputs {
                     let t = cx.tensor(&hi, tn).ok_or(format!("truth tensor `{tn}` (case {}, input {k}) not in {}\nhint: tfa baseline records it; check the contract's l1_cases names", p.staged.name, hi.display()))?;
-                    ins.insert(k.clone(), apply_var(cx, &p.var, k, t));
+                    ins.insert(k.clone(), to_buffer_dtype(cx, k, apply_var(cx, &p.var, k, t)));
                 }
                 if replay.contains(&p.staged.module) {
                     let mut o = Tensors::new();
@@ -605,7 +616,7 @@ fn stage(cx: &mut Ctx, plan: &mut [Planned], in_dir: &Path, replay: &[String]) -
                 for b in cx.contract.buffers.clone() {
                     if let Some(tn) = &b.truth {
                         if let Some(t) = cx.tensor(&hi, &format!("{tn}@0")) {
-                            ins.insert(b.name.clone(), t);
+                            ins.insert(b.name.clone(), to_buffer_dtype(cx, &b.name, t));
                         }
                     }
                 }

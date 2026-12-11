@@ -110,6 +110,10 @@ pub fn run(env: &Env, a: &BaselineArgs) -> Res<Outcome> {
     if entry.is_empty() {
         return Ok(Outcome::fail("empty --entry", "tfa baseline --entry \"python train.py ...\""));
     }
+    if crate::native_rec::is_native(&entry) {
+        // C/C++ reference: two CMake builds (record / speed) instead of the Python shim
+        return crate::native_rec::run(env, a);
+    }
     // absolute: fta-prof and the shim run with the project as cwd
     let out = std::path::absolute(env.path(&a.out)).map_err(|e| e.to_string())?;
     let project = std::path::absolute(&env.project).map_err(|e| e.to_string())?;
