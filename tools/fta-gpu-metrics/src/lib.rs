@@ -10,8 +10,12 @@
 //!                ([`top_k_kernels`]) using [`sets::MINIMAL`]; [`estimate_passes`] lets the CLI budget it.
 //!  * [`sass`]    SASS instruction-level metrics (binary patching).
 //!
+//! Deep mode (fta-prof `run --mode deep`): [`deep`] runs inside the target, loaded by the
+//! `fta-gpu-metrics-inject` cdylib (`inject/`), and writes [`deep::DeepOut`] JSON.
+//!
 //! CUPTI is loaded at runtime (see [`ffi`]); nothing here links CUDA at build time.
 
+pub mod deep;
 pub mod ffi;
 pub mod host;
 pub mod ncu;
@@ -191,6 +195,11 @@ mod tests {
         let p_full = estimate_passes("GB203", &full).unwrap();
         eprintln!("passes: minimal={p_min} full={p_full}");
         assert!(p_min >= 1 && p_min <= p_full);
+        let (_, bad) = validate_metrics("GB203", host::ProfilerKind::Range, sets::DEEP).unwrap();
+        assert!(bad.is_empty(), "invalid deep metrics: {bad:?}");
+        let p_deep = estimate_passes("GB203", sets::DEEP).unwrap();
+        eprintln!("passes: deep={p_deep}");
+        assert!(p_deep <= 9, "deep set grew to {p_deep} passes");
         let (pm_ok, pm_bad) = validate_metrics("GB203", host::ProfilerKind::PmSampling, sets::PM_DEFAULT).unwrap();
         eprintln!("pm ok={pm_ok:?} bad={pm_bad:?}");
         assert!(!pm_ok.is_empty());

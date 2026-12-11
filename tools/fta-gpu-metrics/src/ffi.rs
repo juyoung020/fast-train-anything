@@ -455,6 +455,9 @@ pub struct Cuda {
     pub cuEventRecord: unsafe extern "C" fn(*mut c_void, *mut c_void) -> CUresult,
     pub cuEventSynchronize: unsafe extern "C" fn(*mut c_void) -> CUresult,
     pub cuEventElapsedTime: unsafe extern "C" fn(*mut f32, *mut c_void, *mut c_void) -> CUresult,
+    pub cuDeviceGetName: unsafe extern "C" fn(*mut c_char, i32, i32) -> CUresult,
+    pub cuFuncGetAttribute: unsafe extern "C" fn(*mut i32, i32, *mut c_void) -> CUresult,
+    pub cuOccupancyMaxActiveBlocksPerMultiprocessor: unsafe extern "C" fn(*mut i32, *mut c_void, i32, usize) -> CUresult,
 }
 static CUDA: OnceLock<Result<Cuda, String>> = OnceLock::new();
 pub fn cuda() -> Result<&'static Cuda, String> {
@@ -470,6 +473,8 @@ pub fn cuda() -> Result<&'static Cuda, String> {
             cuMemAlloc: s!("cuMemAlloc_v2"), cuMemFree: s!("cuMemFree_v2"), cuMemsetD8: s!("cuMemsetD8_v2"),
             cuLaunchKernel: s!("cuLaunchKernel"), cuEventCreate: s!("cuEventCreate"), cuEventRecord: s!("cuEventRecord"),
             cuEventSynchronize: s!("cuEventSynchronize"), cuEventElapsedTime: s!("cuEventElapsedTime_v2"),
+            cuDeviceGetName: s!("cuDeviceGetName"), cuFuncGetAttribute: s!("cuFuncGetAttribute"),
+            cuOccupancyMaxActiveBlocksPerMultiprocessor: s!("cuOccupancyMaxActiveBlocksPerMultiprocessor"),
             _lib: lib,
         })
     }).as_ref().map_err(Clone::clone)

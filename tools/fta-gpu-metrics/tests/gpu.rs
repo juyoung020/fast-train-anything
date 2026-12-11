@@ -1,22 +1,49 @@
 //! GPU tests. Run only with FTA_GPU_TESTS=1:
 //!   FTA_GPU_TESTS=1 cargo test -p fta-gpu-metrics --test gpu -- --nocapture --test-threads=1
-//! Counter-based tests need GPU performance-counter permission (admin, or "Allow access to the GPU
-//! performance counters to all users" in the NVIDIA Control Panel / `NVreg_RestrictProfilingToAdminUsers=0`
-//! on Linux). Without it they print SKIP(ERR_NVGPUCTRPERM).
+//! Counter-based tests need GPU performance-counter permission (admin, or on Windows the NVIDIA App
+//! "Manage GPU Performance Counters" = all users; on Linux `NVreg_RestrictProfilingToAdminUsers=0`).
+//! Whether permission exists is decided once by asking `ncu` (the reference tool). Only when ncu is
+//! also denied do counter tests print SKIP; if ncu has access, any permission error or wrong value of
+//! ours FAILS the test.
 
 use std::collections::BTreeMap;
 use std::process::Command;
+use std::sync::OnceLock;
 
 fn gpu() -> bool { std::env::var("FTA_GPU_TESTS").map(|v| v == "1").unwrap_or(false) }
 
 const PERM: [&str; 2] = ["INSUFFICIENT_PRIVILEGES", "ERR_NVGPUCTRPERM"];
+fn denied(t: &str) -> bool { PERM.iter().any(|p| t.contains(p)) }
 
 fn fixture() -> std::path::PathBuf {
-    let st = Command::new(env!("CARGO")).args(["build", "-q", "-p", "fta-gpu-metrics", "--example", "fixture"]).status().unwrap();
-    assert!(st.success());
-    let mut p = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).parent().unwrap().join("debug/examples/fixture");
-    if cfg!(windows) { p.set_extension("exe"); }
-    p
+    static P: OnceLock<std::path::PathBuf> = OnceLock::new();
+    P.get_or_init(|| {
+        let st = Command::new(env!("CARGO")).args(["build", "-q", "-p", "fta-gpu-metrics", "--example", "fixture"]).status().unwrap();
+        assert!(st.success());
+        let mut p = std::path::PathBuf::from(env!("CARGO_TARGET_TMPDIR")).parent().unwrap().join("debug/examples/fixture");
+        if cfg!(windows) { p.set_extension("exe"); }
+        p
+    }).clone()
+}
+
+fn ncu() -> &'static str { if cfg!(windows) { "ncu.bat" } else { "ncu" } }
+
+fn out_text(o: &std::process::Output) -> String { format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)) }
+
+/// Some(true) = counters accessible (ncu profiled a kernel), Some(false) = ERR_NVGPUCTRPERM, None = no ncu.
+fn counters_allowed() -> Option<bool> {
+    static A: OnceLock<Option<bool>> = OnceLock::new();
+    *A.get_or_init(|| {
+        let o = Command::new(ncu()).args(["--csv", "--metrics", "gpu__time_duration.sum"]).arg(fixture()).output().ok()?;
+        let t = out_text(&o);
+        if denied(&t) { return Some(false); }
+        Some(t.contains("gpu__time_duration.sum"))
+    })
+}
+
+/// Fixture output: `key=value` lines -> map.
+fn kv(t: &str) -> BTreeMap<String, f64> {
+    t.lines().filter_map(|l| l.split_once('=')).filter_map(|(k, v)| Some((k.trim().to_string(), v.split_whitespace().next()?.parse().ok()?))).collect()
 }
 
 #[test]
@@ -30,7 +57,8 @@ fn probe_measures_peaks() {
     assert!(d.fp32_flops > 0.4 * spec.fp32_flops && d.fp32_flops < 1.15 * spec.fp32_flops);
 }
 
-/// Compare 5 key metrics of the fixture kernel with `ncu --csv` within ±5 %.
+/// Compare 5 key metrics of the fixture kernel with `ncu --csv` within ±5 %. Both sides flush caches
+/// between replay passes and run at the GPU's own clocks (`--clock-control none`).
 #[test]
 fn range_profiler_matches_ncu() {
     if !gpu() { eprintln!("FTA_GPU_TESTS!=1; skipping"); return; }
@@ -38,24 +66,31 @@ fn range_profiler_matches_ncu() {
         "gpu__time_duration.sum", "dram__bytes_op_read.sum", "dram__bytes_op_write.sum",
         "smsp__inst_executed.sum", "l1tex__t_sectors_pipe_lsu_mem_global_op_ld.sum",
     ];
+    let allowed = counters_allowed();
     let fx = fixture();
     let ours = Command::new(&fx).arg("--self").arg(M.join(",")).output().unwrap();
-    let ours_txt = format!("{}{}", String::from_utf8_lossy(&ours.stdout), String::from_utf8_lossy(&ours.stderr));
-    if PERM.iter().any(|p| ours_txt.contains(p)) { eprintln!("SKIP(ERR_NVGPUCTRPERM): {ours_txt}"); return; }
+    let ours_txt = out_text(&ours);
+    match (allowed, denied(&ours_txt)) {
+        (Some(false), _) => { eprintln!("SKIP(ERR_NVGPUCTRPERM: ncu is denied too): {ours_txt}"); return; }
+        (None, true) => { eprintln!("SKIP(no ncu, ours denied): {ours_txt}"); return; }
+        (Some(true), true) => panic!("ncu can read counters but our range profiler is denied:\n{ours_txt}"),
+        _ => {}
+    }
     assert!(ours.status.success(), "{ours_txt}");
     eprintln!("ours:\n{ours_txt}");
-    let mine: BTreeMap<String, f64> = ours_txt.lines().filter_map(|l| l.split_once('=')).filter_map(|(k, v)| Some((k.to_string(), v.parse().ok()?))).collect();
+    assert_eq!(ours_txt.matches("range=").count(), 1, "expected exactly one profiled range");
+    let mine = kv(&ours_txt);
 
-    let ncu = if cfg!(windows) { "ncu.bat" } else { "ncu" };
-    let out = Command::new(ncu).args(["--csv", "--metrics", &M.join(","), fx.to_str().unwrap()]).output().expect("ncu");
-    let txt = String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
-    if PERM.iter().any(|p| txt.contains(p)) { eprintln!("SKIP(ncu ERR_NVGPUCTRPERM)"); return; }
+    let out = Command::new(ncu()).args(["--csv", "--cache-control", "all", "--clock-control", "none", "--metrics", &M.join(","), fx.to_str().unwrap()]).output().expect("ncu");
+    let txt = out_text(&out);
+    assert!(!denied(&txt), "ncu denied after the permission probe passed:\n{txt}");
     let rows = fta_gpu_metrics::ncu::parse(&txt);
-    let (_, theirs) = rows.iter().find(|(k, _)| k.contains("fta_copy")).expect("fta_copy row in ncu output");
+    let (_, theirs) = rows.iter().find(|(k, _)| k.contains("fta_copy")).unwrap_or_else(|| panic!("fta_copy row in ncu output:\n{txt}"));
     let mut bad = Vec::new();
     for m in M {
-        let (a, b) = (mine[m], theirs[m]);
-        let rel = if b == 0.0 { a.abs() } else { (a - b).abs() / b.abs() };
+        let (a, b) = (*mine.get(m).unwrap_or_else(|| panic!("ours lacks {m}")), *theirs.get(m).unwrap_or_else(|| panic!("ncu lacks {m}")));
+        assert!(a > 0.0 && b > 0.0, "{m}: ours={a} ncu={b} (zero means the counter was not collected)");
+        let rel = (a - b).abs() / b.abs();
         eprintln!("{m:55} ours={a:>16.1} ncu={b:>16.1} diff={:>6.2}%", rel * 100.0);
         if rel > 0.05 { bad.push(m); }
     }
@@ -63,15 +98,42 @@ fn range_profiler_matches_ncu() {
 }
 
 #[test]
-fn pc_and_pm_sampling_run() {
+fn pc_sampling_produces_stalls() {
     if !gpu() { eprintln!("FTA_GPU_TESTS!=1; skipping"); return; }
-    let fx = fixture();
-    for mode in ["--pc", "--pm"] {
-        let o = Command::new(&fx).arg(mode).output().unwrap();
-        let t = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
-        if PERM.iter().any(|p| t.contains(p)) { eprintln!("SKIP {mode} (ERR_NVGPUCTRPERM)"); continue; }
-        eprintln!("{mode}:\n{t}");
-        assert!(o.status.success());
-        if mode == "--pc" { assert!(t.contains("kernel=fta_copy")); } else { assert!(!t.contains("samples=0 ")); }
+    let o = Command::new(fixture()).arg("--pc").output().unwrap();
+    let t = out_text(&o);
+    match (counters_allowed(), denied(&t)) {
+        (Some(false), true) | (None, true) => { eprintln!("SKIP --pc (ERR_NVGPUCTRPERM, ncu denied too)"); return; }
+        (Some(true), true) => panic!("ncu can read counters but PC sampling is denied:\n{t}"),
+        _ => {}
     }
+    eprintln!("--pc:\n{t}");
+    assert!(o.status.success(), "{t}");
+    let total = kv(&t).get("total_samples").copied().unwrap_or(0.0);
+    assert!(total > 100.0, "too few PC samples: {total}");
+    let line = t.lines().find(|l| l.starts_with("kernel=fta_copy")).expect("fta_copy kernel in PC samples");
+    assert!(!line.contains("None"), "{line}");
+    // stall histogram lines "  reason=fraction" follow the kernel line and sum to 1
+    let fr: f64 = t.lines().skip_while(|l| !l.starts_with("kernel=fta_copy")).skip(1).take_while(|l| l.starts_with("  ")).filter_map(|l| l.trim().split_once('=')?.1.parse::<f64>().ok()).sum();
+    assert!((fr - 1.0).abs() < 0.02, "stall fractions sum to {fr}");
+}
+
+#[test]
+fn pm_sampling_produces_series() {
+    if !gpu() { eprintln!("FTA_GPU_TESTS!=1; skipping"); return; }
+    let o = Command::new(fixture()).arg("--pm").output().unwrap();
+    let t = out_text(&o);
+    match (counters_allowed(), denied(&t)) {
+        (Some(false), true) | (None, true) => { eprintln!("SKIP --pm (ERR_NVGPUCTRPERM, ncu denied too)"); return; }
+        (Some(true), true) => panic!("ncu can read counters but PM sampling is denied:\n{t}"),
+        _ => {}
+    }
+    eprintln!("--pm:\n{t}");
+    assert!(o.status.success(), "{t}");
+    let n = kv(&t).get("samples").copied().unwrap_or(0.0);
+    assert!(n >= 20.0, "too few PM samples: {n}");
+    // 200 launches of a 128 MiB copy keep DRAM busy: the peak sample must show real DRAM traffic
+    let dram = t.lines().find(|l| l.starts_with("dram__throughput")).expect("dram series");
+    let mx: f64 = dram.split("max=").nth(1).and_then(|s| s.split_whitespace().next()).and_then(|s| s.parse().ok()).unwrap();
+    assert!(mx > 30.0 && mx <= 100.5, "dram throughput max {mx}%");
 }

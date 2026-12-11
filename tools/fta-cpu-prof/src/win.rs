@@ -27,7 +27,7 @@ use std::ffi::c_void;
 use std::time::{Duration, Instant};
 use windows_sys::Win32::System::Diagnostics::Debug::CONTEXT;
 
-type Handle = *mut c_void;
+pub(crate) type Handle = *mut c_void;
 
 #[link(name = "ntdll")]
 extern "system" {
@@ -35,26 +35,27 @@ extern "system" {
 }
 #[link(name = "kernel32")]
 extern "system" {
-    fn OpenProcess(access: u32, inherit: i32, pid: u32) -> Handle;
-    fn OpenThread(access: u32, inherit: i32, tid: u32) -> Handle;
-    fn CloseHandle(h: Handle) -> i32;
+    pub(crate) fn GetCurrentProcessId() -> u32;
+    pub(crate) fn OpenProcess(access: u32, inherit: i32, pid: u32) -> Handle;
+    pub(crate) fn OpenThread(access: u32, inherit: i32, tid: u32) -> Handle;
+    pub(crate) fn CloseHandle(h: Handle) -> i32;
     fn ReadProcessMemory(h: Handle, addr: *const c_void, buf: *mut c_void, len: usize, read: *mut usize) -> i32;
     fn SuspendThread(h: Handle) -> u32;
     fn ResumeThread(h: Handle) -> u32;
     fn GetThreadContext(h: Handle, ctx: *mut CONTEXT) -> i32;
-    fn WaitForSingleObject(h: Handle, ms: u32) -> u32;
+    pub(crate) fn WaitForSingleObject(h: Handle, ms: u32) -> u32;
     fn QueryPerformanceCounter(v: *mut i64) -> i32;
-    fn QueryPerformanceFrequency(v: *mut i64) -> i32;
-    fn GetCurrentProcess() -> Handle;
+    pub(crate) fn QueryPerformanceFrequency(v: *mut i64) -> i32;
+    pub(crate) fn GetCurrentProcess() -> Handle;
     fn K32EnumProcessModulesEx(h: Handle, mods: *mut Handle, cb: u32, needed: *mut u32, filter: u32) -> i32;
     fn K32GetModuleFileNameExW(h: Handle, m: Handle, name: *mut u16, size: u32) -> u32;
     fn K32GetModuleInformation(h: Handle, m: Handle, info: *mut ModInfo, cb: u32) -> i32;
-    fn GetThreadDescription(h: Handle, desc: *mut *mut u16) -> i32;
-    fn LocalFree(p: *mut c_void) -> *mut c_void;
+    pub(crate) fn GetThreadDescription(h: Handle, desc: *mut *mut u16) -> i32;
+    pub(crate) fn LocalFree(p: *mut c_void) -> *mut c_void;
     fn CreateWaitableTimerExW(attr: *const c_void, name: *const u16, flags: u32, access: u32) -> Handle;
     fn SetWaitableTimer(h: Handle, due: *const i64, period: i32, f: *const c_void, arg: *const c_void, resume: i32) -> i32;
-    fn SetThreadPriority(h: Handle, p: i32) -> i32;
-    fn GetCurrentThread() -> Handle;
+    pub(crate) fn SetThreadPriority(h: Handle, p: i32) -> i32;
+    pub(crate) fn GetCurrentThread() -> Handle;
     fn QueryThreadCycleTime(h: Handle, cyc: *mut u64) -> i32;
     fn IsWow64Process(h: Handle, wow: *mut i32) -> i32;
 }
@@ -67,10 +68,10 @@ extern "system" {
 #[repr(C)]
 struct ModInfo { base: *mut c_void, size: u32, entry: *mut c_void }
 
-const PROCESS_QUERY_INFORMATION: u32 = 0x0400;
-const PROCESS_VM_READ: u32 = 0x0010;
-const SYNCHRONIZE: u32 = 0x0010_0000;
-const THREAD_ACCESS: u32 = 0x0002 | 0x0008 | 0x0800; // SUSPEND_RESUME | GET_CONTEXT | QUERY_LIMITED_INFORMATION
+pub(crate) const PROCESS_QUERY_INFORMATION: u32 = 0x0400;
+pub(crate) const PROCESS_VM_READ: u32 = 0x0010;
+pub(crate) const SYNCHRONIZE: u32 = 0x0010_0000;
+pub(crate) const THREAD_ACCESS: u32 = 0x0002 | 0x0008 | 0x0800; // SUSPEND_RESUME | GET_CONTEXT | QUERY_LIMITED_INFORMATION
 /// Max stack walks per tick: bounds sampler cost when hundreds of threads are busy.
 const WALK_BUDGET: usize = 24;
 const CONTEXT_CONTROL_INTEGER: u32 = 0x0010_0003;
@@ -107,21 +108,21 @@ impl Mem for ProcMem {
     }
 }
 
-struct Module {
-    base: u64,
+pub(crate) struct Module {
+    pub(crate) base: u64,
     end: u64,
-    name: String,
+    pub(crate) name: String,
     path: String,
-    is_interp: bool,
+    pub(crate) is_interp: bool,
     pdata: Option<Vec<RuntimeFunction>>,
     ui: unwind::UiCache,
     syms: Option<Vec<crate::pdb::FuncSym>>,
 }
 
-struct Modules { list: Vec<Module>, last_refresh: Option<Instant> }
+pub(crate) struct Modules { pub(crate) list: Vec<Module>, pub(crate) last_refresh: Option<Instant> }
 
 impl Modules {
-    fn refresh(&mut self, h: Handle) {
+    pub(crate) fn refresh(&mut self, h: Handle) {
         self.last_refresh = Some(Instant::now());
         let mut mods: Vec<Handle> = vec![std::ptr::null_mut(); 2048];
         let mut needed = 0u32;
@@ -143,7 +144,7 @@ impl Modules {
         self.list.sort_by_key(|m| m.base);
     }
     #[inline]
-    fn find(&self, addr: u64) -> Option<usize> {
+    pub(crate) fn find(&self, addr: u64) -> Option<usize> {
         let i = self.list.partition_point(|m| m.base <= addr);
         if i == 0 { return None; }
         if addr < self.list[i - 1].end { Some(i - 1) } else { None }
@@ -162,9 +163,9 @@ struct Thr {
 
 /// Parsed per-thread row of one snapshot.
 #[derive(Clone, Copy)]
-struct Row { tid: u32, state: u32, wait: u32, cs: u32 }
+pub(crate) struct Row { pub(crate) tid: u32, pub(crate) state: u32, pub(crate) wait: u32, pub(crate) cs: u32 }
 
-fn os_wait(kwait: u32) -> OsWait {
+pub(crate) fn os_wait(kwait: u32) -> OsWait {
     match kwait {
         4 | 11 => OsWait::Sleep,             // DelayExecution / WrDelayExecution
         1 | 2 | 8 | 9 => OsWait::PageIn,     // FreePage / PageIn / WrFreePage / WrPageIn
@@ -298,19 +299,9 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
         if need_mods { mods.refresh(hproc); }
         if cfg.python && py.is_none() && py_tried_at.map(|t| t.elapsed() > Duration::from_millis(100)).unwrap_or(true) {
             py_tried_at = Some(Instant::now());
-            for m in mods.list.iter().filter(|m| m.is_interp) {
-                pyinfo.detected = true;
-                let Some(pe) = pe::read_pe(&mem, m.base) else { continue };
-                if let Some(s) = pe.sections.iter().find(|s| s.name.starts_with(b"PyRuntim")) {
-                    match PyReader::new(&mem, m.base + s.va as u64) {
-                        Ok(r) => { pyinfo.version = r.version(); pyinfo.frames_recovered = true; pyinfo.reason = format!("_Py_DebugOffsets found in {}", m.name); py = Some(r); }
-                        Err(e) => pyinfo.reason = format!("{}: {e}", m.name),
-                    }
-                    break;
-                } else {
-                    pyinfo.reason = format!("{}: no PyRuntime section (CPython < 3.13): interpreter/native/CUDA split only", m.name);
-                }
-            }
+            let (r, info) = find_python(&mem, &mods);
+            pyinfo = info;
+            py = r;
         }
         if let Some(r) = py.as_mut() {
             if tick % 50 == 0 || rows.iter().any(|row| !threads.contains_key(&row.tid)) { r.refresh_threads(&mem); }
@@ -423,10 +414,82 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
     Ok(Collected { ring, frames, thread_names, thread_cswitch, report: rep, t0_ns })
 }
 
+/// Locate the CPython runtime in the target: 3.13+ via the `PyRuntime` section (`_Py_DebugOffsets`),
+/// 3.10–3.12 via the exported `_PyRuntime` + per-version offset table.
+pub(crate) fn find_python(mem: &ProcMem, mods: &Modules) -> (Option<PyReader>, PythonInfo) {
+    let mut info = PythonInfo { reason: "no CPython interpreter module seen".into(), ..Default::default() };
+    for m in mods.list.iter().filter(|m| m.is_interp) {
+        info.detected = true;
+        let Some(pe) = pe::read_pe(mem, m.base) else { continue };
+        if let Some(s) = pe.sections.iter().find(|s| s.name.starts_with(b"PyRuntim")) {
+            match PyReader::new(mem, m.base + s.va as u64) {
+                Ok(r) => { info.version = r.version(); info.frames_recovered = true; info.reason = format!("_Py_DebugOffsets found in {}", m.name); return (Some(r), info); }
+                Err(e) => info.reason = format!("{}: {e}", m.name), // < 3.13: fall through to the offset table
+            }
+        }
+        let lname = m.name.to_ascii_lowercase();
+        let minor = lname.strip_prefix("python3").and_then(|r| r.strip_suffix(".dll")).and_then(|d| d.parse::<u64>().ok());
+        let exports = pe::read_exports(mem, m.base, &pe);
+        let Some(rt) = exports.iter().find(|e| e.1 == "_PyRuntime").map(|e| m.base + e.0 as u64) else {
+            info.reason = format!("{}: no PyRuntime section and no _PyRuntime export: interpreter/native/CUDA split only", m.name);
+            continue;
+        };
+        // exact PY_VERSION_HEX when exported (3.11+), else the minor from the DLL name
+        let vhex = exports.iter().find(|e| e.1 == "Py_Version").and_then(|e| mem.u32(m.base + e.0 as u64)).map(|v| v as u64)
+            .or(minor.map(|mi| 0x0300_0000 | (mi << 16)));
+        let Some(vhex) = vhex else { info.reason = format!("{}: CPython version unknown", m.name); continue };
+        match PyReader::from_table(mem, rt, vhex) {
+            Ok(r) => { info.version = r.version(); info.frames_recovered = true; info.reason = format!("_PyRuntime export + CPython {} offset table in {}", r.version(), m.name); return (Some(r), info); }
+            Err(e) => info.reason = format!("{}: {e}", m.name),
+        }
+    }
+    (None, info)
+}
+
 #[derive(Default)]
 struct SnapShared { rows: Vec<Row>, sys_ready: u32, pf: u32, found: bool, seq: u64, err: Option<String> }
 
 fn target_runnable(rows: &[Row]) -> u32 { rows.iter().filter(|r| matches!(r.state, 1 | 2 | 3 | 7)).count() as u32 }
+
+/// One `NtQuerySystemInformation(SystemProcessInformation)` into `snap` (grown as needed).
+pub(crate) fn query_snapshot(snap: &mut Vec<u8>) -> Result<(), String> {
+    let mut ret = 0u32;
+    loop {
+        let st = unsafe { NtQuerySystemInformation(5, snap.as_mut_ptr() as *mut c_void, snap.len() as u32, &mut ret) };
+        if st == 0xC0000004u32 as i32 { let n = (ret as usize).max(snap.len()) * 2; snap.resize(n, 0); continue; }
+        return if st == 0 { Ok(()) } else { Err(format!("NtQuerySystemInformation: {st:#x}")) };
+    }
+}
+
+/// Parse a snapshot: target threads into `rows`; returns (system-wide Ready threads, target page faults, target found).
+pub(crate) fn parse_snapshot(snap: &[u8], pid: u32, rows: &mut Vec<Row>) -> (u32, u32, bool) {
+    rows.clear();
+    let (mut sys_ready, mut pf, mut found) = (0u32, 0u32, false);
+    let mut off = 0usize;
+    loop {
+        let p = &snap[off..];
+        let next_off = u32::from_le_bytes(p[0..4].try_into().unwrap()) as usize;
+        let nthreads = u32::from_le_bytes(p[4..8].try_into().unwrap()) as usize;
+        let ppid = u64::from_le_bytes(p[80..88].try_into().unwrap()) as u32;
+        for t in 0..nthreads {
+            let r = &p[256 + t * 80..256 + (t + 1) * 80];
+            let state = u32::from_le_bytes(r[68..72].try_into().unwrap());
+            if matches!(state, 1 | 3 | 7) { sys_ready += 1; }
+            if ppid == pid {
+                rows.push(Row {
+                    tid: u64::from_le_bytes(r[48..56].try_into().unwrap()) as u32,
+                    cs: u32::from_le_bytes(r[64..68].try_into().unwrap()),
+                    state,
+                    wait: u32::from_le_bytes(r[72..76].try_into().unwrap()),
+                });
+            }
+        }
+        if ppid == pid { found = true; pf = u32::from_le_bytes(p[128..132].try_into().unwrap()); }
+        if next_off == 0 { break; }
+        off += next_off;
+    }
+    (sys_ready, pf, found)
+}
 
 /// Background scheduler snapshots: thread states/wait reasons/context switches of the target,
 /// system-wide Ready count, process page faults. Buffers are swapped, not reallocated.
@@ -436,38 +499,8 @@ fn snapshot_loop(pid: u32, shared: Arc<Mutex<SnapShared>>, stop: Arc<AtomicBool>
     unsafe { SetThreadPriority(GetCurrentThread(), 2) };
     while !stop.load(Ordering::Relaxed) {
         let t = Instant::now();
-        let mut ret = 0u32;
-        let st = loop {
-            let st = unsafe { NtQuerySystemInformation(5, snap.as_mut_ptr() as *mut c_void, snap.len() as u32, &mut ret) };
-            if st == 0xC0000004u32 as i32 { snap.resize((ret as usize).max(snap.len()) * 2, 0); continue; }
-            break st;
-        };
-        if st != 0 { shared.lock().unwrap().err = Some(format!("NtQuerySystemInformation: {st:#x}")); return; }
-        rows.clear();
-        let (mut sys_ready, mut pf, mut found) = (0u32, 0u32, false);
-        let mut off = 0usize;
-        loop {
-            let p = &snap[off..];
-            let next_off = u32::from_le_bytes(p[0..4].try_into().unwrap()) as usize;
-            let nthreads = u32::from_le_bytes(p[4..8].try_into().unwrap()) as usize;
-            let ppid = u64::from_le_bytes(p[80..88].try_into().unwrap()) as u32;
-            for t in 0..nthreads {
-                let r = &p[256 + t * 80..256 + (t + 1) * 80];
-                let state = u32::from_le_bytes(r[68..72].try_into().unwrap());
-                if matches!(state, 1 | 3 | 7) { sys_ready += 1; }
-                if ppid == pid {
-                    rows.push(Row {
-                        tid: u64::from_le_bytes(r[48..56].try_into().unwrap()) as u32,
-                        cs: u32::from_le_bytes(r[64..68].try_into().unwrap()),
-                        state,
-                        wait: u32::from_le_bytes(r[72..76].try_into().unwrap()),
-                    });
-                }
-            }
-            if ppid == pid { found = true; pf = u32::from_le_bytes(p[128..132].try_into().unwrap()); }
-            if next_off == 0 { break; }
-            off += next_off;
-        }
+        if let Err(e) = query_snapshot(&mut snap) { shared.lock().unwrap().err = Some(e); return; }
+        let (sys_ready, pf, found) = parse_snapshot(&snap, pid, &mut rows);
         {
             let mut g = shared.lock().unwrap();
             std::mem::swap(&mut g.rows, &mut rows);
@@ -484,7 +517,7 @@ fn snapshot_loop(pid: u32, shared: Arc<Mutex<SnapShared>>, stop: Arc<AtomicBool>
 
 /// Suspend → context → unwind → resume. Fills leaf-first addresses (return addresses − 1).
 /// Returns whether the thread is parked at a `syscall` instruction (blocked in the kernel), or None.
-fn walk_thread(h: Handle, mem: &ProcMem, mods: &mut Modules, stack: &mut [u8], out: &mut Vec<u64>, interp: &mut Vec<bool>, max: usize) -> Option<bool> {
+pub(crate) fn walk_thread(h: Handle, mem: &ProcMem, mods: &mut Modules, stack: &mut [u8], out: &mut Vec<u64>, interp: &mut Vec<bool>, max: usize) -> Option<bool> {
     out.clear();
     interp.clear();
     let mut in_sys = false;
@@ -528,7 +561,7 @@ fn walk_thread(h: Handle, mem: &ProcMem, mods: &mut Modules, stack: &mut [u8], o
     Some(in_sys)
 }
 
-fn symbolize(live: &ProcMem, mods: &mut Modules, addr: u64) -> FrameInfo {
+pub(crate) fn symbolize(live: &ProcMem, mods: &mut Modules, addr: u64) -> FrameInfo {
     let Some(i) = mods.find(addr) else { return FrameInfo::new("?".into(), format!("{addr:#x}"), None, None, model::Lang::Native) };
     let m = &mut mods.list[i];
     if m.syms.is_none() {

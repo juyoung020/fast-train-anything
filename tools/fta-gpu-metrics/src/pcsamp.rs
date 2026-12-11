@@ -18,7 +18,7 @@ pub fn short_reason(name: &str) -> &str {
 }
 
 /// Aggregator. Independent of CUPTI so it can be unit-tested with synthetic records.
-#[derive(Default, Debug)]
+#[derive(Default, Debug, Clone)]
 pub struct PcAgg {
     pub reasons: Vec<String>,          // dense slot -> short name
     slot_of: Vec<u32>,                 // CUPTI reason index -> slot (u32::MAX = unknown)

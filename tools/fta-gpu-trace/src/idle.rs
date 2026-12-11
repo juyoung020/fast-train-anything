@@ -78,6 +78,7 @@ pub fn idle_findings(s: &Session, gaps: &[IdleGap]) -> Vec<Finding> {
         where_: format!("host: {name}{}", th.map(|t| format!(" (thread {t})")).unwrap_or_default()),
         evidence: format!("{n} idle gaps, total {:.3} ms ({:.1}% of GPU span), max {:.3} ms", tot as f64 / 1e6, 100.0 * tot as f64 / span, mx as f64 / 1e6),
         techniques: vec![],
+        ..Default::default()
     }).collect();
     v.sort_by(|a, b| b.severity.partial_cmp(&a.severity).unwrap());
     v

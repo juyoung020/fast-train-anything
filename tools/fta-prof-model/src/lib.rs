@@ -28,6 +28,11 @@ pub struct Meta {
     pub driver: String,
     pub cuda: String,
     pub overhead_pct: Option<f64>,
+    /// Number of SMs (0 = unknown). Filled from the CUPTI DEVICE record or NVML.
+    pub sm_count: u32,
+    /// Measured roofline ceilings for this device (name -> value), e.g. `dram_gbs`, `l2_gbs`,
+    /// `fp32_tflops`; empty when not measured. Units are in the key suffix.
+    pub ceilings: BTreeMap<String, f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -178,6 +183,17 @@ pub struct Finding {
     pub where_: String,
     pub evidence: String,
     pub techniques: Vec<String>,
+    /// 0..1: how sure the diagnosis is (counter/trace based > sampled > heuristic). 0 = not rated.
+    pub confidence: f64,
+    /// Upper-bound fraction of step time removable by fixing it (0..1).
+    pub expected_gain: f64,
+    /// What to change.
+    pub action: String,
+}
+
+impl Finding {
+    /// Step-time speedup if `expected_gain` is fully realised.
+    pub fn expected_speedup(&self) -> f64 { 1.0 / (1.0 - self.expected_gain.clamp(0.0, 0.99)) }
 }
 
 fn us(ns: u64, base: u64) -> f64 { ns.saturating_sub(base) as f64 / 1000.0 }
@@ -250,7 +266,8 @@ impl Session {
             ev.push(json!({"ph":"M","pid":2,"tid":s,"name":"thread_name","args":{"name":format!("Stream {s}")}}));
         }
         for c in &self.cpu {
-            let name = c.stack.first().map(|f| f.func.clone()).unwrap_or_else(|| "sample".into());
+            // stacks are root .. leaf: name the sample by its leaf frame
+            let name = c.stack.last().map(|f| f.func.clone()).unwrap_or_else(|| "sample".into());
             let state = match &c.state { CpuState::Running => "Running".to_string(), CpuState::Ready => "Ready".into(), CpuState::Waiting { reason } => format!("Waiting:{reason}") };
             let stack: Vec<String> = c.stack.iter().map(|f| format!("{}!{}", f.module, f.func)).collect();
             ev.push(json!({"ph":"i","s":"t","name":name,"cat":"cpu","pid":1,"tid":c.thread,"ts":us(c.ts_ns,t0),"args":{"state":state,"stack":stack}}));
@@ -298,10 +315,18 @@ impl Session {
                 }
                 v
             }).collect();
-            let fs: Vec<Value> = findings.iter().take(fnn).map(|f| json!({"id": f.id, "severity": f.severity, "where": trunc(&f.where_, 160),
-                "evidence": trunc(&f.evidence, ev_len), "techniques": f.techniques})).collect();
+            let fs: Vec<Value> = findings.iter().take(fnn).map(|f| {
+                let mut v = json!({"id": f.id, "severity": f.severity, "where": trunc(&f.where_, 160), "evidence": trunc(&f.evidence, ev_len), "techniques": f.techniques});
+                if f.confidence > 0.0 || f.expected_gain > 0.0 || !f.action.is_empty() {
+                    v["confidence"] = json!(f.confidence);
+                    v["expected_gain_pct"] = json!((f.expected_gain * 1000.0).round() / 10.0);
+                    v["expected_speedup"] = json!((f.expected_speedup() * 100.0).round() / 100.0);
+                    v["action"] = json!(trunc(&f.action, ev_len.min(200)));
+                }
+                v
+            }).collect();
             json!({
-                "meta": {"cmd": self.meta.cmd.iter().map(|s| trunc(s,80)).collect::<Vec<_>>(), "gpu": self.meta.gpu_name, "sm": [self.meta.sm.0, self.meta.sm.1], "driver": self.meta.driver, "cuda": self.meta.cuda, "overhead_pct": self.meta.overhead_pct},
+                "meta": {"cmd": self.meta.cmd.iter().map(|s| trunc(s,80)).collect::<Vec<_>>(), "gpu": self.meta.gpu_name, "sm": [self.meta.sm.0, self.meta.sm.1], "sm_count": self.meta.sm_count, "driver": self.meta.driver, "cuda": self.meta.cuda, "overhead_pct": self.meta.overhead_pct},
                 "gpu": {"span_us": span as f64/1000.0, "busy_us": busy as f64/1000.0, "busy_pct": if span>0 {100.0*busy as f64/span as f64} else {0.0}, "by_kind": cats},
                 "kernels_total": kernels.len(), "top_kernels": ks,
                 "findings_total": findings.len(), "findings": fs,
@@ -337,7 +362,8 @@ mod tests {
         s.gpu.push(GpuEvent { kind: GpuEventKind::Api { name: "cudaLaunchKernel".into() }, start_ns: 1000, end_ns: 2000, corr_id: 7, thread: Some(42), ..Default::default() });
         s.gpu.push(GpuEvent { kind: GpuEventKind::Kernel { name: "k".into(), grid: [1,1,1], block: [32,1,1], smem_dyn: 0, regs: 16, graph_node: None }, start_ns: 3000, end_ns: 5000, stream: 7, corr_id: 7, ..Default::default() });
         s.gpu.push(GpuEvent { kind: GpuEventKind::Memcpy { kind: "HtoD".into(), bytes: 4096 }, start_ns: 6000, end_ns: 7000, stream: 7, ..Default::default() });
-        s.findings.push(Finding { id: "gpu-idle".into(), severity: 0.3, where_: "x".into(), evidence: "e".repeat(5000), techniques: vec!["t".into()] });
+        s.cpu.push(CpuSample { ts_ns: 1500, thread: 42, state: CpuState::Running, stack: vec![Frame { func: "RtlUserThreadStart".into(), ..Default::default() }, Frame { func: "leaf_fn".into(), ..Default::default() }] });
+        s.findings.push(Finding { id: "gpu-idle".into(), severity: 0.3, where_: "x".into(), evidence: "e".repeat(5000), techniques: vec!["t".into()], confidence: 0.9, expected_gain: 0.25, action: "feed the GPU".into() });
         s
     }
     #[test]
@@ -357,6 +383,19 @@ mod tests {
         assert_eq!(k["pid"], 2); assert_eq!(k["tid"], 7); assert_eq!(k["ts"], 2.0); assert_eq!(k["dur"], 2.0);
         assert!(evs.iter().any(|e| e["ph"] == "s" && e["id"] == 7));
         assert!(evs.iter().any(|e| e["ph"] == "f" && e["id"] == 7));
+        // CPU samples are named by their leaf frame (stack is root .. leaf)
+        assert!(evs.iter().any(|e| e["cat"] == "cpu" && e["name"] == "leaf_fn"));
+        assert!(!evs.iter().any(|e| e["cat"] == "cpu" && e["name"] == "RtlUserThreadStart"));
+    }
+    #[test]
+    fn old_files_load_with_new_fields_defaulted() {
+        let f: Finding = serde_json::from_str(r#"{"id":"gpu-idle","severity":0.2,"where_":"w","evidence":"e","techniques":[]}"#).unwrap();
+        assert_eq!((f.confidence, f.expected_gain, f.action.as_str()), (0.0, 0.0, ""));
+        let m: Meta = serde_json::from_str(r#"{"gpu_name":"x","sm":[12,0]}"#).unwrap();
+        assert_eq!((m.sm_count, m.ceilings.len()), (0, 0));
+        let v = sample().summary(8192);
+        assert_eq!(v["findings"][0]["expected_gain_pct"], 25.0);
+        assert_eq!(v["findings"][0]["action"], "feed the GPU");
     }
     #[test]
     fn summary_bounded() {

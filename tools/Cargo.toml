@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["fta-prof-model", "cupti-sys", "fta-gpu-trace", "fta-gpu-metrics", "fta-gpu-static", "fta-nvml", "fta-cpu-prof", "fta-prof"]
+members = ["fta-prof-model", "cupti-sys", "fta-gpu-trace", "fta-gpu-metrics", "fta-gpu-metrics/inject", "fta-gpu-static", "fta-nvml", "fta-cpu-prof", "fta-prof"]
 
 [workspace.package]
 edition = "2021"

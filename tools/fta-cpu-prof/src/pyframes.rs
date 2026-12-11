@@ -3,7 +3,11 @@
 //! CPython 3.13+ places `_Py_DebugOffsets` at the start of `_PyRuntime` (in the `PyRuntime`
 //! section — `PyRuntim` on Windows PE, `.PyRuntime` on ELF). It gives the offsets of every field
 //! we need, so one reader handles 3.13 and 3.14 without version-specific struct copies.
-//! 3.10–3.12 have no debug offsets: we report "interpreter vs native vs CUDA" only (by module).
+//! 3.10–3.12 have no debug offsets: like py-spy we carry per-version struct offset tables
+//! (`static_offsets`, Windows x64 / LLP64 layouts, measured against the official CPython
+//! 3.10/3.11/3.12 builds) and locate `_PyRuntime` through the DLL's export table.
+//! Frame chains differ per version: 3.10 walks `PyFrameObject.f_back`, 3.11/3.12 go through
+//! `tstate->cframe->current_frame` to `_PyInterpreterFrame`, 3.13+ use `tstate->current_frame`.
 //!
 //! Hot path: `stack()` does a handful of `read()`s per frame into fixed buffers; code objects
 //! are resolved once and cached by address.
@@ -26,8 +30,26 @@ pub trait Mem {
     }
 }
 
+/// How `PyThreadState` reaches the innermost frame.
+#[derive(Default, Debug, Clone, Copy, PartialEq)]
+enum Chain {
+    /// 3.13+: `tstate->current_frame` is a `_PyInterpreterFrame*`.
+    #[default]
+    Direct,
+    /// 3.11/3.12: `tstate->cframe` (at `ts_current_frame`) → `_PyCFrame.current_frame` (at `cur`).
+    CFrame { cur: u64 },
+    /// 3.10: `tstate->frame` is a `PyFrameObject*` chained by `f_back`; `f_lasti` is an int
+    /// instruction index at `lasti`.
+    FrameObject { lasti: u64 },
+}
+
 #[derive(Default, Debug, Clone, Copy)]
 struct Off {
+    chain: Chain,
+    /// `fr_owner` is meaningful (3.11+)
+    has_owner: bool,
+    /// extra bytes between `PyASCIIObject` and the data of a non-ASCII compact str
+    uni_compact_extra: u64,
     rt_interp_head: u64,
     interp_threads_head: u64,
     ts_next: u64,
@@ -108,6 +130,9 @@ impl PyReader {
         let g = |n: &str| u(idx[n]);
         if g("free_threaded") != 0 { return Err("free-threaded CPython build not supported yet".into()); }
         let o = Off {
+            chain: Chain::Direct,
+            has_owner: true,
+            uni_compact_extra: 16,
             rt_interp_head: g("rt.interpreters_head"),
             interp_threads_head: g("is.threads_head"),
             ts_next: g("ts.next"),
@@ -137,7 +162,26 @@ impl PyReader {
         Ok(PyReader { version_hex, runtime, o, code_type: 0, codes: HashMap::new(), tstates: Vec::with_capacity(64) })
     }
 
+    /// CPython 3.10–3.12 (no `_Py_DebugOffsets`): `runtime` = address of the exported
+    /// `_PyRuntime`, `version_hex` = `PY_VERSION_HEX` (or `0x030X0000` if only the minor is known).
+    /// Fails (retry later) while the runtime has no interpreter yet, or if the layout does not
+    /// check out (interpreter ↔ thread-state back pointer).
+    pub fn from_table(mem: &dyn Mem, runtime: u64, version_hex: u64) -> Result<Self, String> {
+        let minor = (version_hex >> 16) & 0xff;
+        let o = static_offsets(minor).ok_or_else(|| format!("CPython 3.{minor}: no offset table (3.10–3.12 tables; 3.13+ use _Py_DebugOffsets)"))?;
+        let interp = mem.u64(runtime + o.rt_interp_head).ok_or("cannot read _PyRuntime")?;
+        if interp == 0 { return Err("interpreter not initialised yet".into()); }
+        let ts = mem.u64(interp + o.interp_threads_head).ok_or("cannot read PyInterpreterState")?;
+        if ts != 0 && mem.u64(ts + TS_INTERP) != Some(interp) {
+            return Err(format!("CPython 3.{minor} offset table does not match this build (tstate->interp mismatch)"));
+        }
+        Ok(PyReader { version_hex, runtime, o, code_type: 0, codes: HashMap::new(), tstates: Vec::with_capacity(64) })
+    }
+
     pub fn version(&self) -> String {
+        if self.version_hex & 0xffff == 0 && self.o.chain != Chain::Direct {
+            return format!("{}.{}", (self.version_hex >> 24) & 0xff, (self.version_hex >> 16) & 0xff);
+        }
         format!("{}.{}.{}", (self.version_hex >> 24) & 0xff, (self.version_hex >> 16) & 0xff, (self.version_hex >> 8) & 0xff)
     }
 
@@ -155,12 +199,15 @@ impl PyReader {
                 ts = mem.u64(ts + self.o.ts_next).unwrap_or(0);
                 n += 1;
             }
-            // PyInterpreterState.next lives at "is.next" — not stored; main interpreter covers training scripts
-            interp = 0;
+            // PyInterpreterState.next is the first field in every supported version
+            interp = mem.u64(interp).unwrap_or(0);
             ni += 1;
         }
         self.tstates.len()
     }
+
+    /// OS thread ids with a Python thread state (as of the last `refresh_threads`).
+    pub fn thread_ids(&self) -> Vec<u32> { self.tstates.iter().map(|t| t.0).collect() }
 
     pub fn has_thread(&self, tid: u32) -> bool { self.tstates.iter().any(|t| t.0 == tid) }
 
@@ -169,10 +216,26 @@ impl PyReader {
         out.clear();
         let Some(&(_, ts)) = self.tstates.iter().find(|t| t.0 == tid) else { return };
         let mut frame = mem.u64(ts + self.o.ts_current_frame).unwrap_or(0);
+        if let Chain::CFrame { cur } = self.o.chain {
+            frame = if frame != 0 { mem.u64(frame + cur).unwrap_or(0) } else { 0 };
+        }
         let mut guard = 0;
+        if let Chain::FrameObject { lasti } = self.o.chain {
+            while frame != 0 && guard < 512 {
+                guard += 1;
+                let code = mem.u64(frame + self.o.fr_executable).unwrap_or(0);
+                if code != 0 && self.is_code(mem, code) {
+                    let li = mem.u32(frame + lasti).unwrap_or(u32::MAX) as i32;
+                    let line = self.line_of_310(mem, code, li);
+                    out.push((code, line));
+                }
+                frame = mem.u64(frame + self.o.fr_previous).unwrap_or(0);
+            }
+            return;
+        }
         while frame != 0 && guard < 512 {
             guard += 1;
-            let owner = mem.u8(frame + self.o.fr_owner).unwrap_or(255);
+            let owner = if self.o.has_owner { mem.u8(frame + self.o.fr_owner).unwrap_or(255) } else { 0 };
             if owner < 3 {
                 let exe = mem.u64(frame + self.o.fr_executable).unwrap_or(0) & !7u64;
                 if exe != 0 && self.is_code(mem, exe) {
@@ -224,6 +287,12 @@ impl PyReader {
         line_from_table(&ci.linetable, ci.firstlineno as i64, addrq).unwrap_or(ci.firstlineno as i64).max(0) as u32
     }
 
+    fn line_of_310(&mut self, mem: &dyn Mem, code: u64, lasti: i32) -> u32 {
+        let Some(ci) = self.code_info(mem, code) else { return 0 };
+        if lasti < 0 { return ci.firstlineno; }
+        line_from_table_310(&ci.linetable, ci.firstlineno as i64, lasti as i64 * 2).unwrap_or(ci.firstlineno as i64).max(0) as u32
+    }
+
     fn read_str(&self, mem: &dyn Mem, obj: u64) -> Option<String> {
         let state = mem.u32(obj + self.o.uni_state)?;
         let len = mem.u64(obj + self.o.uni_length)?.min(4096) as usize;
@@ -231,7 +300,7 @@ impl PyReader {
         let compact = state & (1 << 5) != 0;
         let ascii = state & (1 << 6) != 0;
         if !compact { return None; }
-        let data = obj + self.o.uni_ascii_size + if ascii { 0 } else { 16 };
+        let data = obj + self.o.uni_ascii_size + if ascii { 0 } else { self.o.uni_compact_extra };
         let width = if ascii { 1 } else { kind.max(1) as usize };
         let mut buf = vec![0u8; len * width];
         if !mem.read(data, &mut buf) { return None; }
@@ -241,6 +310,103 @@ impl PyReader {
             _ => buf.chunks(4).map(|c| char::from_u32(u32::from_le_bytes([c[0], c[1], c[2], c[3]])).unwrap_or('?')).collect(),
         })
     }
+}
+
+/// `PyThreadState.interp` (3rd pointer after prev/next) — same in 3.10–3.12.
+const TS_INTERP: u64 = 16;
+
+/// Per-version offsets for CPython without `_Py_DebugOffsets` (Windows x64 release builds,
+/// LLP64: `unsigned long thread_id` is 4 bytes). Values come from the 3.10/3.11/3.12 headers
+/// and were checked against the running interpreters (`tests/fixtures/py_offsets_probe.py`).
+/// Internal layouts are stable within a minor release (CPython ABI policy).
+fn static_offsets(minor: u64) -> Option<Off> {
+    if !cfg!(windows) { return None; }
+    let common = Off {
+        ts_next: 8,
+        ob_type: 8,
+        tp_name: 24,
+        bytes_ob_size: 16,
+        bytes_ob_sval: 32,
+        uni_state: 32,
+        uni_length: 16,
+        ..Default::default()
+    };
+    Some(match minor {
+        10 => Off {
+            chain: Chain::FrameObject { lasti: 96 },
+            has_owner: false,
+            uni_compact_extra: 24,
+            uni_ascii_size: 48,
+            rt_interp_head: 32,
+            interp_threads_head: 8,
+            ts_current_frame: 24, // PyThreadState.frame
+            ts_native_tid: 176,   // thread_id (== GetCurrentThreadId on Windows)
+            fr_previous: 24,      // f_back
+            fr_executable: 32,    // f_code
+            co_filename: 104,
+            co_qualname: 112,     // co_name (no co_qualname before 3.11)
+            co_linetable: 120,
+            co_firstlineno: 40,
+            ..common
+        },
+        11 => Off {
+            chain: Chain::CFrame { cur: 8 },
+            has_owner: true,
+            uni_compact_extra: 24,
+            uni_ascii_size: 48,
+            rt_interp_head: 40,
+            interp_threads_head: 16,
+            ts_current_frame: 56, // cframe
+            ts_native_tid: 152,
+            fr_executable: 32,    // f_code
+            fr_previous: 48,
+            fr_instr_ptr: 56,     // prev_instr
+            fr_owner: 69,
+            co_filename: 112,
+            co_qualname: 128,
+            co_linetable: 136,
+            co_firstlineno: 72,
+            co_code_adaptive: 184,
+            ..common
+        },
+        12 => Off {
+            chain: Chain::CFrame { cur: 0 },
+            has_owner: true,
+            uni_compact_extra: 16,
+            uni_ascii_size: 40,
+            rt_interp_head: 40,
+            interp_threads_head: 72,
+            ts_current_frame: 56, // cframe
+            ts_native_tid: 136,
+            fr_executable: 0,     // f_code
+            fr_previous: 8,
+            fr_instr_ptr: 56,     // prev_instr
+            fr_owner: 70,
+            co_filename: 112,
+            co_qualname: 128,
+            co_linetable: 136,
+            co_firstlineno: 68,
+            co_code_adaptive: 192,
+            ..common
+        },
+        _ => return None,
+    })
+}
+
+/// CPython 3.10 `co_linetable` (PEP 626): (byte-offset delta, signed line delta) pairs, line
+/// delta -128 = no line. `addr` is a byte offset into `co_code`.
+pub fn line_from_table_310(t: &[u8], first: i64, addr: i64) -> Option<i64> {
+    let mut line = first;
+    let mut start = 0i64;
+    for p in t.chunks_exact(2) {
+        let end = start + p[0] as i64;
+        let ld = p[1] as i8;
+        let has = ld != -128;
+        if has { line += ld as i64; }
+        if addr >= start && addr < end { return if has { Some(line) } else { None }; }
+        start = end;
+    }
+    None
 }
 
 /// PEP 626 / 3.11+ location table → line number for code-unit offset `addrq`.
@@ -285,6 +451,15 @@ pub fn line_from_table(t: &[u8], first: i64, addrq: i64) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn linetable_310_pairs() {
+        // [0,6): +1 → first+1 ; [6,8): no line ; [8,12): +2 (relative to last real line)
+        let t = [6u8, 1, 2, 0x80, 4, 2];
+        assert_eq!(line_from_table_310(&t, 10, 0), Some(11));
+        assert_eq!(line_from_table_310(&t, 10, 5), Some(11));
+        assert_eq!(line_from_table_310(&t, 10, 6), None);
+        assert_eq!(line_from_table_310(&t, 10, 9), Some(13));
+    }
     #[test]
     fn linetable_short_forms() {
         // entry1: code 13 (no-column), len 2, delta +1 (svarint 2) ; entry2: code 11 (one-line, +1), len 3, 2 col bytes

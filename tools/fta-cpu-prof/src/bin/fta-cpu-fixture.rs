@@ -1,4 +1,8 @@
 //! Test fixture target: `fta-cpu-fixture <busy|lock|sleep|mixed|oversub> <seconds>`.
+//! Fixed-work modes for overhead benchmarks (print the work's own elapsed seconds on stdout):
+//!   `fta-cpu-fixture work <threads> <units>`     — `units` blocks of 10k LCG steps split over threads
+//!   `fta-cpu-fixture worklock <threads> <units>` — the same work, each block under one shared mutex
+//!     plus a short sleep every 64 blocks (context switches, lock waits)
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -29,9 +33,46 @@ fn sleepy_thread(until: Instant) {
     while Instant::now() < until { std::thread::sleep(Duration::from_millis(20)); }
 }
 
+#[inline(never)]
+fn work_units(units: u64) -> u64 {
+    let mut x: u64 = 1;
+    for u in 0..units {
+        for i in 0..10_000u64 { x = x.wrapping_mul(6364136223846793005).wrapping_add(i ^ u); }
+        x = std::hint::black_box(x);
+    }
+    x
+}
+
+#[inline(never)]
+fn work_locked(m: Arc<Mutex<u64>>, units: u64) {
+    for u in 0..units {
+        let mut g = m.lock().unwrap();
+        *g = g.wrapping_add(work_units(1));
+        drop(g);
+        if u % 64 == 63 { std::thread::sleep(Duration::from_micros(200)); }
+    }
+}
+
+fn fixed_work(locked: bool, threads: usize, units: u64) {
+    let t = Instant::now();
+    let m = Arc::new(Mutex::new(0u64));
+    let hs: Vec<_> = (0..threads).map(|i| {
+        let per = units / threads as u64 + if (i as u64) < units % threads as u64 { 1 } else { 0 };
+        let m = m.clone();
+        std::thread::Builder::new().name(format!("work-{i}")).spawn(move || if locked { work_locked(m, per) } else { std::hint::black_box(work_units(per)); }).unwrap()
+    }).collect();
+    for h in hs { h.join().unwrap(); }
+    println!("{:.6}", t.elapsed().as_secs_f64());
+}
+
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     let mode = a.get(1).map(|s| s.as_str()).unwrap_or("busy");
+    if mode == "work" || mode == "worklock" {
+        let threads: usize = a.get(2).and_then(|s| s.parse().ok()).unwrap_or(1);
+        let units: u64 = a.get(3).and_then(|s| s.parse().ok()).unwrap_or(1000);
+        return fixed_work(mode == "worklock", threads.max(1), units);
+    }
     let secs: f64 = a.get(2).and_then(|s| s.parse().ok()).unwrap_or(2.0);
     let until = Instant::now() + Duration::from_secs_f64(secs);
     let mut hs = vec![];

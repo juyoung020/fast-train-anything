@@ -25,12 +25,19 @@ fn mk(name: &str, sms: u32, mhz: u32, bw_gbs: f64, fp32_tf: f64, tc_tf: f64) -> 
 }
 
 /// Spec-sheet peaks. FP32 = 2 * SMs * 128 lanes * boost clock.
+/// `tensor_fp16_flops` = "Peak FP16 Tensor TFLOPS with FP32 Accumulate", dense (no sparsity).
+/// Sources (checked 2026-12-12):
+///  * RTX 50xx / 4090: NVIDIA RTX Blackwell GPU Architecture whitepaper
+///    (images.nvidia.com/aem-dam/Solutions/geforce/blackwell/nvidia-rtx-blackwell-gpu-architecture.pdf),
+///    Appendix tables: 5090 209.5, 4090 165.2, 5080 112.6, 5070 Ti 87.9 (dense / sparse 419 / 330.4 / 225.1 / 175.8).
+///    SMs, boost clock and memory bandwidth in the same tables.
+///  * H100 SXM5 (FP16 Tensor 1,979 TFLOPS with sparsity -> 989.4 dense) and A100 (312 dense): NVIDIA datasheets.
 pub fn peak_table() -> Vec<DevicePeak> {
     vec![
         // GB203, 70 SMs, 2452 MHz boost, 256-bit GDDR7 @ 28 Gbps.
-        mk("NVIDIA GeForce RTX 5070 Ti", 70, 2452, 896.0, 2.0 * 70.0 * 128.0 * 2.452e-3, 175.8 / 2.0),
-        mk("NVIDIA GeForce RTX 5080", 84, 2617, 960.0, 2.0 * 84.0 * 128.0 * 2.617e-3, 225.1 / 2.0),
-        mk("NVIDIA GeForce RTX 5090", 170, 2407, 1792.0, 2.0 * 170.0 * 128.0 * 2.407e-3, 419.0 / 2.0),
+        mk("NVIDIA GeForce RTX 5070 Ti", 70, 2452, 896.0, 2.0 * 70.0 * 128.0 * 2.452e-3, 87.9),
+        mk("NVIDIA GeForce RTX 5080", 84, 2617, 960.0, 2.0 * 84.0 * 128.0 * 2.617e-3, 112.6),
+        mk("NVIDIA GeForce RTX 5090", 170, 2407, 1792.0, 2.0 * 170.0 * 128.0 * 2.407e-3, 209.5),
         mk("NVIDIA GeForce RTX 4090", 128, 2520, 1008.0, 2.0 * 128.0 * 128.0 * 2.520e-3, 165.2),
         mk("NVIDIA H100 80GB HBM3", 132, 1980, 3350.0, 66.9, 989.4),
         mk("NVIDIA A100-SXM4-80GB", 108, 1410, 2039.0, 19.5, 312.0),

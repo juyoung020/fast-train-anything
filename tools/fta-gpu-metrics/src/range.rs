@@ -18,8 +18,13 @@ use std::time::{Duration, Instant};
 pub enum Replay { Kernel, User, Application }
 
 #[derive(Debug, Clone)]
-pub struct RangeCfg { pub replay: Replay, pub max_ranges: usize, pub pass_index: usize, pub target_nesting_level: u16 }
-impl Default for RangeCfg { fn default() -> Self { Self { replay: Replay::Kernel, max_ranges: 64, pass_index: 0, target_nesting_level: 1 } } }
+pub struct RangeCfg {
+    pub replay: Replay, pub max_ranges: usize, pub pass_index: usize, pub target_nesting_level: u16,
+    /// Flush all GPU caches before every replay pass (= ncu's default `--cache-control all`), so
+    /// DRAM/L2 counters of later passes are not served from a cache warmed by the previous pass.
+    pub flush_caches: bool,
+}
+impl Default for RangeCfg { fn default() -> Self { Self { replay: Replay::Kernel, max_ranges: 64, pass_index: 0, target_nesting_level: 1, flush_caches: true } } }
 
 /// One profiled range (= one kernel launch in auto-range mode).
 #[derive(Debug, Clone, PartialEq)]
@@ -65,6 +70,8 @@ pub struct RangeProfiler {
     pub time_in_profiler: Duration,
     pub ranges_dropped: usize,
     eval_buf: Vec<f64>,
+    /// Names for auto ranges, in launch order (CUPTI names auto ranges by index only).
+    names: Vec<String>,
 }
 unsafe impl Send for RangeProfiler {}
 
@@ -83,11 +90,12 @@ impl RangeProfiler {
 
         let mut en = ffi::RP_Enable_Params::new();
         en.ctx = ctx;
+        en.cacheControlMode = if cfg.flush_caches { 1 /*CUPTI_CACHE_CONTROL_MODE_ALL*/ } else { 0 };
         ccall!(c, cuptiRangeProfilerEnable, &mut en).map_err(|e| e.to_string())?;
         let n = metrics.len();
         let mut rp = RangeProfiler {
             c, obj: en.pRangeProfilerObject, host, cfg, metrics, metric_ptrs, config, counter_data: Vec::new(), passes,
-            pending: 0, all_submitted: false, time_in_profiler: Duration::ZERO, ranges_dropped: 0, eval_buf: vec![0.0; n],
+            pending: 0, all_submitted: false, time_in_profiler: Duration::ZERO, ranges_dropped: 0, eval_buf: vec![0.0; n], names: Vec::new(),
         };
         rp.alloc_counter_data()?;
         rp.set_config()?;
@@ -148,6 +156,13 @@ impl RangeProfiler {
         r
     }
 
+    /// Start an auto range (kernel replay) for a launch of kernel `name`; `decode` reports it under that name.
+    pub fn start_named(&mut self, name: &str) -> Result<(), String> {
+        self.start()?;
+        self.names.push(name.to_string());
+        Ok(())
+    }
+
     /// Returns true when all passes of the current range set were submitted.
     #[inline]
     pub fn stop(&mut self) -> Result<bool, String> {
@@ -156,6 +171,7 @@ impl RangeProfiler {
         p.pRangeProfilerObject = self.obj;
         let r = ccall!(self.c, cuptiRangeProfilerStop, &mut p).map_err(|e| e.to_string());
         self.time_in_profiler += t.elapsed();
+        if r.is_err() && self.names.len() > self.pending { self.names.pop(); }
         r?;
         self.cfg.pass_index = p.passIndex;
         self.all_submitted = p.isAllPassSubmitted != 0;
@@ -211,12 +227,17 @@ impl RangeProfiler {
             ri.counterDataImageSize = self.counter_data.len();
             ri.rangeIndex = r;
             ri.rangeDelimiter = delim.as_ptr();
-            let name = if ccall!(self.c, cuptiRangeProfilerCounterDataGetRangeInfo, &mut ri).is_ok() { cstr(ri.rangeName) } else { format!("range{r}") };
+            let name = match self.names.get(r) {
+                Some(n) if self.cfg.replay == Replay::Kernel => n.clone(),
+                _ if ccall!(self.c, cuptiRangeProfilerCounterDataGetRangeInfo, &mut ri).is_ok() => cstr(ri.rangeName),
+                _ => format!("range{r}"),
+            };
             self.host.evaluate(&self.counter_data, r, &self.metric_ptrs, &mut self.eval_buf).map_err(|e| e.to_string())?;
             let values = self.metrics.iter().zip(&self.eval_buf).map(|(m, v)| (m.to_string_lossy().into_owned(), *v)).collect();
             out.push(RangeResult { name, values });
         }
         self.pending = 0;
+        self.names.clear();
         self.cfg.pass_index = 0;
         self.init_counter_data()?;
         self.set_config()?;
@@ -302,7 +323,7 @@ impl DeepProfiler {
         let rp = self.rp.as_mut().unwrap();
         if rp.ranges_capacity_left() == 0 { self.flush(); }
         let rp = self.rp.as_mut().unwrap();
-        match rp.start() { Ok(()) => { self.active = true; *self.seen.entry(name.to_string()).or_default() += 1; true } Err(e) => { self.errors.push(e); false } }
+        match rp.start_named(name) { Ok(()) => { self.active = true; *self.seen.entry(name.to_string()).or_default() += 1; true } Err(e) => { self.errors.push(e); false } }
     }
 
     pub fn on_launch_exit(&mut self) {
@@ -316,6 +337,14 @@ impl DeepProfiler {
             if rp.pending > 0 { match rp.decode() { Ok(r) => self.results.extend(r), Err(e) => self.errors.push(e) } }
         }
     }
+
+    /// Disable the range profiler (after `finish`), e.g. before switching to PC sampling.
+    pub fn close(&mut self) { self.rp = None; self.filter = regex::Regex::new("$^").unwrap(); }
+
+    /// Distinct kernels that reached `max_launches_per_kernel` profiled launches.
+    pub fn kernels_done(&self) -> usize { self.seen.values().filter(|&&n| n >= self.max_launches_per_kernel).count() }
+    /// Profiler could not be created (e.g. no counter permission); no launch will be profiled.
+    pub fn failed(&self) -> bool { self.rp.is_none() && !self.errors.is_empty() }
 
     pub fn passes(&self) -> Option<u32> { self.rp.as_ref().map(|r| r.passes) }
     pub fn time_spent(&self) -> Duration { self.rp.as_ref().map(|r| r.time_in_profiler).unwrap_or_default() }

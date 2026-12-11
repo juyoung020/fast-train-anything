@@ -9,10 +9,17 @@
 //! * CPython frames recovered out-of-process by reading interpreter memory (3.13/3.14 via `_Py_DebugOffsets`),
 //! * per-frame category: python / interpreter / cuda-api / native.
 //!
-//! Backends: Windows user-mode sampler (SuspendThread + GetThreadContext + StackWalk64,
-//! states from NtQuerySystemInformation — no admin), Linux perf_event_open sampling
-//! (callchain) with a /proc fallback. ETW kernel sampling is detected (admin) but the
-//! user-mode backend is used in v1 (see `Backend` / `CpuReport::notes`).
+//! Backends (picked by `Cfg::backend`, default `Auto`):
+//! * Windows, elevated: ETW kernel session written directly against the Win32 ETW API
+//!   (`etw.rs`: SampledProfile + CSwitch + ReadyThread with kernel stack walks, PMC counters
+//!   on CSwitch when the CPU exposes them) — the target is never suspended.
+//! * Windows, not elevated (or `Backend::UserMode`): user-mode sampler (SuspendThread +
+//!   GetThreadContext + own .pdata unwinder, states from NtQuerySystemInformation).
+//! * Linux: perf_event_open sampling (callchain) with a /proc fallback.
+//!
+//! Stopping early: every run has a `StopHandle` (`Cfg::stop`, `Running::stop_handle`);
+//! `StopHandle::stop()` ends collection within one sampling period and results are produced
+//! from what was collected so far.
 //!
 //! The hot path stores samples in a preallocated ring (`ring::SampleRing`); frames are
 //! interned addresses / ids, symbolised once per unique address.
@@ -34,6 +41,8 @@ pub mod symbols;
 
 #[cfg(windows)]
 pub mod win;
+#[cfg(windows)]
+pub mod etw;
 #[cfg(target_os = "linux")]
 pub mod linux;
 
@@ -65,13 +74,41 @@ pub struct Cfg {
     pub pmu: bool,
     /// Extra env for spawned target.
     pub env: Vec<(String, String)>,
-    /// Set to true to stop collection now (results are produced immediately).
-    pub stop: Option<Arc<AtomicBool>>,
+    /// Stop collection early (attach or spawn). `None` = only `duration` / target exit stop it.
+    pub stop: Option<StopHandle>,
+    /// Which collector to use (Windows): `Auto` = ETW kernel session when elevated, else user-mode.
+    pub backend: BackendPref,
+}
+
+/// Collector selection (Windows; Linux always uses perf_event / procfs).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BackendPref {
+    /// ETW when the process is elevated, otherwise the user-mode sampler.
+    #[default]
+    Auto,
+    /// Always the user-mode SuspendThread sampler.
+    UserMode,
+    /// Require ETW (error if not elevated / the session cannot start).
+    Etw,
+}
+
+/// Cloneable, thread-safe "stop now" flag for a profiling run. Hand one to `Cfg::stop` (or take
+/// it from `Running::stop_handle`) and call `stop()` from any thread — e.g. when fta-prof has
+/// seen enough steady-state steps. The run returns within one sampling period with the samples
+/// collected so far; an attached target keeps running, a spawned target is killed.
+#[derive(Debug, Clone, Default)]
+pub struct StopHandle(Arc<AtomicBool>);
+
+impl StopHandle {
+    pub fn new() -> Self { Self::default() }
+    /// Request the run to end (idempotent).
+    pub fn stop(&self) { self.0.store(true, Ordering::Release); }
+    pub fn is_stopped(&self) -> bool { self.0.load(Ordering::Acquire) }
 }
 
 impl Default for Cfg {
     fn default() -> Self {
-        Cfg { target: Target::Attach(0), hz: 1000, duration: None, max_samples: 2_000_000, max_frames: 96, python: true, pmu: true, env: vec![], stop: None }
+        Cfg { target: Target::Attach(0), hz: 1000, duration: None, max_samples: 2_000_000, max_frames: 96, python: true, pmu: true, env: vec![], stop: None, backend: BackendPref::Auto }
     }
 }
 
@@ -195,38 +232,39 @@ impl CpuReport {
                 where_: format!("pid {}", self.pid),
                 evidence: format!("runnable threads > {} cores in {}/{} observations (max {}, mean {:.1})", self.cores, self.oversubscribed_ticks, self.runnable_observations, self.max_runnable, self.mean_runnable),
                 techniques: vec!["thread-oversubscription-guard".into(), "cgroup-aware-worker-count".into(), "thread-affinity-pinning".into()],
+                ..Default::default()
             });
         }
         let lock = wait("lock");
         if lock / total > 0.05 {
-            out.push(model::Finding { id: "lock-contention".into(), severity: lock / total, where_: top_wait_where(&self.folded_wait, "lock"), evidence: format!("{:.0} lock-wait samples / {:.0}", lock, total), techniques: vec!["per-thread-model-data-pool".into(), "dynamic-work-queue-threads".into(), "spin-then-sleep-worker-wait".into()] });
+            out.push(model::Finding { id: "lock-contention".into(), severity: lock / total, where_: top_wait_where(&self.folded_wait, "lock"), evidence: format!("{:.0} lock-wait samples / {:.0}", lock, total), techniques: vec!["per-thread-model-data-pool".into(), "dynamic-work-queue-threads".into(), "spin-then-sleep-worker-wait".into()], ..Default::default() });
         }
         let gil = wait("gil");
         if gil / total > 0.05 {
-            out.push(model::Finding { id: "lock-contention".into(), severity: gil / total, where_: "CPython GIL".into(), evidence: format!("{:.0} GIL-wait samples", gil), techniques: vec!["block-idle-threads-on-queue".into(), "batched-signal-thread".into(), "process-pool-episode-parallel".into()] });
+            out.push(model::Finding { id: "lock-contention".into(), severity: gil / total, where_: "CPython GIL".into(), evidence: format!("{:.0} GIL-wait samples", gil), techniques: vec!["block-idle-threads-on-queue".into(), "batched-signal-thread".into(), "process-pool-episode-parallel".into()], ..Default::default() });
         }
         let gs = wait("gpu-sync");
         if gs / total > 0.05 {
-            out.push(model::Finding { id: "host-sync-in-loop".into(), severity: gs / total, where_: top_wait_where(&self.folded_wait, "gpu-sync"), evidence: format!("{:.0} samples blocked in CUDA synchronize APIs", gs), techniques: vec!["cuda-graph-capture".into(), "jit-whole-step".into(), "device-tensor-hyperparams".into()] });
+            out.push(model::Finding { id: "host-sync-in-loop".into(), severity: gs / total, where_: top_wait_where(&self.folded_wait, "gpu-sync"), evidence: format!("{:.0} samples blocked in CUDA synchronize APIs", gs), techniques: vec!["cuda-graph-capture".into(), "jit-whole-step".into(), "device-tensor-hyperparams".into()], ..Default::default() });
         }
         let io = wait("io");
         if io / total > 0.05 {
-            out.push(model::Finding { id: "data-loader-stall".into(), severity: io / total, where_: top_wait_where(&self.folded_wait, "io"), evidence: format!("{:.0} samples in I/O wait", io), techniques: vec!["async-prefetch-overlap".into(), "pinned-host-staging".into(), "pretokenized-memmap-dataset".into()] });
+            out.push(model::Finding { id: "data-loader-stall".into(), severity: io / total, where_: top_wait_where(&self.folded_wait, "io"), evidence: format!("{:.0} samples in I/O wait", io), techniques: vec!["async-prefetch-overlap".into(), "pinned-host-staging".into(), "pretokenized-memmap-dataset".into()], ..Default::default() });
         }
         let run: u64 = self.category_totals.values().sum();
         let interp = *self.category_totals.get("interpreter").unwrap_or(&0) + *self.category_totals.get("python").unwrap_or(&0);
         if run > 0 && interp as f64 / run as f64 > 0.3 {
-            out.push(model::Finding { id: "python-overhead".into(), severity: interp as f64 / total, where_: self.hot_python_functions.first().or(self.hot_functions.first()).map(|h| h.0.clone()).unwrap_or_default(), evidence: format!("{}/{} running samples inside the Python interpreter", interp, run), techniques: vec!["cuda-graph-capture".into(), "jit-whole-step".into(), "vmap-batching".into(), "torch-compile-fullgraph".into()] });
+            out.push(model::Finding { id: "python-overhead".into(), severity: interp as f64 / total, where_: self.hot_python_functions.first().or(self.hot_functions.first()).map(|h| h.0.clone()).unwrap_or_default(), evidence: format!("{}/{} running samples inside the Python interpreter", interp, run), techniques: vec!["cuda-graph-capture".into(), "jit-whole-step".into(), "vmap-batching".into(), "torch-compile-fullgraph".into()], ..Default::default() });
         }
         if self.page_fault_rate_hz > 50_000.0 {
-            out.push(model::Finding { id: "page-faults".into(), severity: 0.05, where_: format!("pid {}", self.pid), evidence: format!("{:.0} page faults/s", self.page_fault_rate_hz), techniques: vec!["pinned-host-staging".into(), "liveness-buffer-reuse".into(), "scratch-object-reuse".into()] });
+            out.push(model::Finding { id: "page-faults".into(), severity: 0.05, where_: format!("pid {}", self.pid), evidence: format!("{:.0} page faults/s", self.page_fault_rate_hz), techniques: vec!["pinned-host-staging".into(), "liveness-buffer-reuse".into(), "scratch-object-reuse".into()], ..Default::default() });
         }
         out
     }
 }
 
 pub(crate) fn should_stop(cfg: &Cfg) -> bool {
-    cfg.stop.as_ref().map(|s| s.load(Ordering::Relaxed)).unwrap_or(false)
+    cfg.stop.as_ref().map(|s| s.is_stopped()).unwrap_or(false)
 }
 
 fn top_wait_where(folded: &[(String, u64)], reason: &str) -> String {
@@ -259,23 +297,30 @@ pub fn profile(cfg: &Cfg) -> Result<(CpuReport, Vec<model::CpuSample>), String> 
 
 /// A profiling run in the background: `start` → … → `stop()` returns results immediately.
 pub struct Running {
-    stop: Arc<AtomicBool>,
+    stop: StopHandle,
     handle: std::thread::JoinHandle<Result<(CpuReport, Vec<model::CpuSample>), String>>,
 }
 
 /// Start profiling on a background thread (spawn or attach); combine with `cfg.duration` as a budget.
 pub fn start(mut cfg: Cfg) -> Running {
-    let stop = cfg.stop.clone().unwrap_or_else(|| Arc::new(AtomicBool::new(false)));
+    let stop = cfg.stop.clone().unwrap_or_default();
     cfg.stop = Some(stop.clone());
     let handle = std::thread::Builder::new().name("fta-cpu-sampler".into()).spawn(move || profile(&cfg)).expect("spawn sampler thread");
     Running { stop, handle }
 }
 
 impl Running {
+    /// Stop now and wait for the results.
     pub fn stop(self) -> Result<(CpuReport, Vec<model::CpuSample>), String> {
-        self.stop.store(true, Ordering::Relaxed);
+        self.stop.stop();
         self.handle.join().map_err(|_| "sampler thread panicked".to_string())?
     }
+    /// Wait for the run to end by itself (duration / target exit / a `StopHandle::stop()` elsewhere).
+    pub fn join(self) -> Result<(CpuReport, Vec<model::CpuSample>), String> {
+        self.handle.join().map_err(|_| "sampler thread panicked".to_string())?
+    }
+    /// A handle another thread can use to stop this run.
+    pub fn stop_handle(&self) -> StopHandle { self.stop.clone() }
     pub fn is_finished(&self) -> bool { self.handle.is_finished() }
 }
 
@@ -291,7 +336,24 @@ pub fn collect(cfg: &Cfg, sink: &mut model::Session) -> Result<CpuReport, String
 }
 
 #[cfg(windows)]
-fn backend_collect(cfg: &Cfg) -> Result<Collected, String> { win::collect(cfg) }
+fn backend_collect(cfg: &Cfg) -> Result<Collected, String> {
+    let admin = win::is_admin();
+    match cfg.backend {
+        BackendPref::UserMode => win::collect(cfg),
+        BackendPref::Etw => etw::collect(cfg),
+        BackendPref::Auto if !admin => win::collect(cfg),
+        BackendPref::Auto => match etw::collect(cfg) {
+            Ok(c) => Ok(c),
+            // the ETW session could not start (e.g. too many system loggers): user-mode fallback
+            Err(e) if e.starts_with(etw::START_ERR) => {
+                let mut c = win::collect(cfg)?;
+                c.report.notes.push(format!("ETW unavailable ({e}); used the user-mode sampler"));
+                Ok(c)
+            }
+            Err(e) => Err(e),
+        },
+    }
+}
 #[cfg(target_os = "linux")]
 fn backend_collect(cfg: &Cfg) -> Result<Collected, String> { linux::collect(cfg) }
 #[cfg(not(any(windows, target_os = "linux")))]

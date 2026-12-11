@@ -23,7 +23,16 @@ pub struct Cfg {
     pub min_gap_ns: u64,
 }
 
+/// Below this % of every ceiling a kernel is latency-bound.
+pub const LATENCY_PCT: f64 = 40.0;
+
 impl Cfg {
+    /// Table defaults for the GPU, with the SM count from the trace when known.
+    pub fn for_session(s: &Session) -> Cfg {
+        let mut c = Cfg::for_gpu(&s.meta.gpu_name);
+        if s.meta.sm_count > 0 { c.sm_count = s.meta.sm_count; }
+        c
+    }
     pub fn for_gpu(name: &str) -> Cfg {
         // (substring, SMs, DRAM GB/s, fp32 TFLOP/s). Override with CLI flags.
         const T: &[(&str, u32, f64, f64)] = &[
@@ -80,25 +89,17 @@ pub struct Breakdown {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-pub struct Detail {
-    pub id: String,
-    /// 0..1: how sure the diagnosis is (counter/trace based > sampled > heuristic)
-    pub confidence: f64,
-    /// upper-bound fraction of step time removable by fixing it
-    pub gain: f64,
-    pub expected_speedup: f64,
-    pub action: String,
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Analysis {
     pub steps: Steps,
     pub breakdown: Breakdown,
-    /// per finding (same order as Session.findings after finalize): confidence, expected gain, action
-    pub details: Vec<Detail>,
     pub gpu_busy_ns: u64,
     pub idle_gaps: Vec<IdleGap>,
     pub findings: Vec<Finding>,
+    /// CPU+GPU dependency-DAG critical path over the measured steps (see `dag`).
+    pub critical_path: Option<crate::dag::CriticalPath>,
+    /// Hierarchical roofline points per kernel (see `roofline`).
+    pub roofline: Vec<crate::roofline::RoofPoint>,
 }
 
 fn re(cell: &'static OnceLock<Regex>, p: &str) -> &'static Regex {
@@ -580,8 +581,8 @@ pub fn analyze(s: &Session, cfg: &Cfg) -> Analysis {
     g.truncate(50);
     let breakdown = breakdown(&cx);
     let n_cpu = s.cpu.len();
-    let details = findings.iter().map(|f| detail(f, n_cpu)).collect();
-    Analysis { steps: Steps { ranges: cx.steps.ranges.iter().take(1000).copied().collect(), ..cx.steps.clone() }, breakdown, details, gpu_busy_ns: busy, idle_gaps: g, findings }
+    for f in findings.iter_mut() { annotate(f, n_cpu); }
+    Analysis { steps: Steps { ranges: cx.steps.ranges.iter().take(1000).copied().collect(), ..cx.steps.clone() }, breakdown, gpu_busy_ns: busy, idle_gaps: g, findings, critical_path: None, roofline: vec![] }
 }
 
 fn union(mut v: Vec<(u64, u64)>) -> Vec<(u64, u64)> {
@@ -629,10 +630,13 @@ pub fn rule_meta(id: &str) -> (f64, f64, &'static str) {
     }
 }
 
-pub fn detail(f: &Finding, cpu_samples: usize) -> Detail {
+/// Fill `confidence`, `expected_gain` (upper bound, fraction of step time) and `action` of a finding.
+pub fn annotate(f: &mut Finding, cpu_samples: usize) {
     let (rec, mut conf, action) = rule_meta(&f.id);
     let sampled = matches!(f.id.as_str(), "cpu-oversubscription" | "lock-contention" | "python-overhead" | "data-loader-stall");
     if sampled && cpu_samples < 200 { conf *= 0.6; }
     let gain = (f.severity * rec).clamp(0.0, 0.95);
-    Detail { id: f.id.clone(), confidence: (conf * 100.0).round() / 100.0, gain: (gain * 1e4).round() / 1e4, expected_speedup: ((1.0 / (1.0 - gain)) * 100.0).round() / 100.0, action: action.into() }
+    f.confidence = (conf * 100.0).round() / 100.0;
+    f.expected_gain = (gain * 1e4).round() / 1e4;
+    if f.action.is_empty() { f.action = action.into(); }
 }

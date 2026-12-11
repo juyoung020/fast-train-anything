@@ -483,7 +483,7 @@ pub fn collect(paths: &[PathBuf], opt: &Options, sink: &mut Session) -> Result<(
                     "uncached-global-load" => vec!["read-only-cache".into()],
                     _ => vec![],
                 };
-                sink.findings.push(Finding { id, severity: 0.0, where_: name.clone(), evidence: f.clone(), techniques });
+                sink.findings.push(Finding { id, severity: 0.0, where_: name.clone(), evidence: f.clone(), techniques, ..Default::default() });
             }
         }
     }

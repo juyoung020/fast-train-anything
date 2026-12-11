@@ -7,16 +7,20 @@ usage:
   fta-prof [--json] run [--mode trace|deep] [--kernel <regex>] [--top-k 3] [--deep-budget 20] [--contract contract.yaml]
                         [--out <dir>] [--budget 60] [--no-steady] [--hz 250] [--no-gpu] -- <cmd...>
   fta-prof [--json] launch [--out <dir>] -- <cmd...>        (start with dormant GPU trace; attach later)
-  fta-prof [--json] attach --pid <pid> [--secs 10] [--out <dir>] [--contract c.yaml]
+  fta-prof [--json] attach --pid <pid> [--secs|--budget 10] [--no-steady] [--out <dir>] [--contract c.yaml]
+  fta-prof [--json] daemon [--out <dir>] [--budget 0] [--window 1] [--overhead 1.0] [--threshold 1.2] [--keep 3] (-- <cmd...> | --pid <pid>)
+  fta-prof [--json] trigger <daemon-dir> capture|stop
+  fta-prof [--json] flame <dir> [--gpu] [--top 15] [--depth 12] [--min-pct 1]
+  fta-prof [--json] roofline [<dir>] [--measure] [--force]
   fta-prof [--json] static <binary>
   fta-prof [--json] report <dir> [--contract c.yaml]
   fta-prof [--json] diff <dirA> <dirB> [--limit 20]
   fta-prof [--json] findings <dir> [--min-severity 0.05] [--id <rule>]
-  fta-prof [--json] whatif <dir> <kernel:<regex>:<scale> | remove:gpu-idle | remove:sync | remove:memcpy | finding:<id>>
+  fta-prof [--json] whatif <dir> <kernel:<regex>:<scale> | api:<regex>:<scale> | cpu:<scale> | memcpy:<scale> | remove:gpu-idle | remove:sync | remove:memcpy | finding:<id>>
   fta-prof mcp";
 
 struct Args { pos: Vec<String>, flags: Vec<(String, Option<String>)>, tail: Vec<String> }
-const BOOL_FLAGS: &[&str] = &["no-steady", "no-gpu", "json"];
+const BOOL_FLAGS: &[&str] = &["no-steady", "no-gpu", "json", "gpu", "measure", "force"];
 
 fn parse(v: &[String]) -> Args {
     let mut a = Args { pos: vec![], flags: vec![], tail: vec![] };
@@ -94,7 +98,8 @@ fn real_main(a: &Args, js: bool) -> Result<(), String> {
         "attach" => {
             let pid = a.get("pid").ok_or("--pid required")?.parse::<u32>().map_err(|e| e.to_string())?;
             let out = a.get("out").map(PathBuf::from).unwrap_or_else(run::default_out);
-            let b = run::attach(pid, a.num("secs", 10.0)?, &out, contract.as_deref(), a.num("hz", 250.0)? as u32)?;
+            let secs = if a.get("budget").is_some() { a.num("budget", 10.0)? } else { a.num("secs", 10.0)? };
+            let b = run::attach_with(pid, secs, &out, contract.as_deref(), a.num("hz", 250.0)? as u32, !a.has("no-steady"), &SteadyCfg::default())?;
             output::save(&out, &b)?;
             emit(js, &summary_out(&b, &out), || format!("{}\nwritten to {}", output::report_md(&b), out.display()));
         }
@@ -103,6 +108,42 @@ fn real_main(a: &Args, js: bool) -> Result<(), String> {
             let pid = run::launch(&a.tail, &out)?;
             let v = json!({"verdict": "info", "pid": pid, "out": out.display().to_string(), "next": format!("fta-prof attach --pid {pid} --secs 10")});
             emit(js, &v, || format!("launched pid {pid} (GPU trace dormant); profile a window with: fta-prof attach --pid {pid} --secs 10"));
+        }
+        "daemon" => {
+            let mut o = fta_prof::daemon::Opts { cmd: a.tail.clone(), out: a.get("out").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(".fta-prof/daemon")), ..Default::default() };
+            if let Some(p) = a.get("pid") { o.pid = Some(p.parse().map_err(|_| format!("--pid: {p}"))?); }
+            o.budget_s = a.num("budget", 0.0)?;
+            o.window_s = a.num("window", 1.0)?.max(0.1);
+            o.overhead_pct = a.num("overhead", 1.0)?;
+            o.threshold = a.num("threshold", 1.2)?;
+            o.keep_windows = a.num("keep", 3.0)? as usize;
+            let v = fta_prof::daemon::run(&o)?;
+            emit(js, &v, || serde_json::to_string_pretty(&v).unwrap());
+        }
+        "trigger" => {
+            let dir = PathBuf::from(a.pos.get(1).ok_or("trigger <daemon-dir> capture|stop")?);
+            let v = fta_prof::daemon::trigger(&dir, a.pos.get(2).map(String::as_str).unwrap_or("capture"))?;
+            emit(js, &v, || v.to_string());
+        }
+        "flame" => {
+            let dir = PathBuf::from(a.pos.get(1).ok_or("flame <dir>")?);
+            let s = output::load_session(&dir)?;
+            let f = if a.has("gpu") { fta_prof::flame::folded_gpu(&s) } else { fta_prof::flame::folded_cpu(&s) };
+            let (unit, file) = if a.has("gpu") { ("us", "flame-gpu.svg") } else { ("samples", "flame-cpu.svg") };
+            std::fs::write(dir.join(file), fta_prof::flame::svg(&f, if a.has("gpu") { "GPU time" } else { "CPU samples" }, unit)).map_err(|e| e.to_string())?;
+            let top = fta_prof::flame::top_paths(&f, a.num("top", 15.0)? as usize);
+            let tree = fta_prof::flame::tree_text(&f, a.num("depth", 12.0)? as usize, a.num("min-pct", 1.0)?);
+            let v = json!({"verdict": "info", "unit": unit, "total": f.values().sum::<u64>(), "svg": dir.join(file).display().to_string(),
+                "top_paths": top.iter().map(|(p, n, pct)| json!({"stack": output::clip(p, 600), "weight": n, "pct": pct})).collect::<Vec<_>>(), "tree": output::clip(&tree, 12_000)});
+            emit(js, &v, || format!("{tree}\ntop paths:\n{}\nsvg: {}", top.iter().map(|(p, n, pct)| format!("{pct:5.1}% {n:>8}  {p}")).collect::<Vec<_>>().join("\n"), dir.join(file).display()));
+        }
+        "roofline" => {
+            let c = if a.has("measure") || a.has("force") { fta_prof::roofline::ensure(a.has("force"))? } else {
+                match a.pos.get(1) { Some(d) => fta_prof::roofline::Ceilings::for_session(&output::load_session(Path::new(d))?), None => fta_prof::roofline::Ceilings::cached(&fta_prof::roofline::device_name()?).ok_or("no cached ceilings for this GPU; run `fta-prof roofline --measure`")? }
+            };
+            let pts = match a.pos.get(1) { Some(d) => bundle_from_dir(Path::new(d), contract.as_deref())?.analysis.roofline, None => vec![] };
+            let v = json!({"verdict": "info", "ceilings": c, "kernels": pts});
+            emit(js, &v, || serde_json::to_string_pretty(&v).unwrap());
         }
         "static" => {
             let p = a.pos.get(1).ok_or("static <binary>")?;

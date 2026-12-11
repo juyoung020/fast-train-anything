@@ -135,6 +135,15 @@ dependencies = [
  "fta-prof-model",
  "libloading",
  "regex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "fta-gpu-metrics-inject"
+version = "0.1.0"
+dependencies = [
+ "fta-gpu-metrics",
 ]
 
 [[package]]
@@ -171,6 +180,7 @@ version = "0.1.0"
 dependencies = [
  "bincode",
  "fta-cpu-prof",
+ "fta-gpu-metrics",
  "fta-gpu-static",
  "fta-gpu-trace",
  "fta-nvml",

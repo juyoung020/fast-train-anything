@@ -72,6 +72,19 @@ impl Budget {
     pub fn remaining(&self) -> Duration { self.limit.saturating_sub(self.start.elapsed()) }
 }
 
+/// The measurement loop shared by every path (run, attach, daemon): polls `alive` and `steps`
+/// every `tick` and returns at target exit, steady state (when `use_steady`) or budget expiry.
+pub fn supervise_loop(budget: &Budget, use_steady: bool, cfg: &SteadyCfg, tick: Duration, mut alive: impl FnMut() -> bool, mut steps: impl FnMut() -> Option<Vec<u64>>) -> Stop {
+    loop {
+        if !alive() { return Stop::Exited; }
+        if budget.expired() { return Stop::Budget; }
+        if let Some(st) = steps() {
+            if use_steady { if let s @ Stop::Steady { .. } = steady(&st, cfg) { return s; } }
+        }
+        std::thread::sleep(tick.min(budget.remaining()).max(Duration::from_millis(1)));
+    }
+}
+
 /// Live step-duration extraction from a stream of kernel names with start timestamps
 /// (same periodicity rule as the offline analyzer, but incremental and cheap).
 #[derive(Default)]
@@ -143,6 +156,30 @@ mod tests {
         assert!(s.len() >= 30);
         assert!(s.iter().all(|&d| d == 10_000));
         assert!(matches!(steady(&s, &SteadyCfg::default()), Stop::Steady { .. }));
+    }
+    #[test]
+    fn supervise_stops_on_steady_budget_or_exit() {
+        let c = SteadyCfg::default();
+        let tick = Duration::from_millis(5);
+        // steps arrive over time and become stable -> steady stop well before the budget
+        let t = Instant::now();
+        let mut n = 0usize;
+        let st = supervise_loop(&Budget::new(5.0), true, &c, tick, || true, || { n += 2; Some((0..n).map(|i| if i < 5 { 50_000_000 } else { 10_000_000 }).collect()) });
+        assert!(matches!(st, Stop::Steady { .. }), "{st:?}");
+        assert!(t.elapsed() < Duration::from_secs(2));
+        // never-stable steps -> budget
+        let t = Instant::now();
+        let mut k = 0u64;
+        let st = supervise_loop(&Budget::new(0.3), true, &c, tick, || true, || { k += 1; Some((0..k).map(|i| 1_000_000 * (1 + (i % 2) * 3)).collect()) });
+        assert_eq!(st, Stop::Budget);
+        assert!(t.elapsed() < Duration::from_millis(600), "{:?}", t.elapsed());
+        // steady detection off -> budget even with stable steps
+        let st = supervise_loop(&Budget::new(0.2), false, &c, tick, || true, || Some(vec![10_000_000; 100]));
+        assert_eq!(st, Stop::Budget);
+        // target exits
+        let mut a = 3;
+        let st = supervise_loop(&Budget::new(5.0), true, &c, tick, || { a -= 1; a > 0 }, || None);
+        assert_eq!(st, Stop::Exited);
     }
     #[test]
     fn budget_expires() {

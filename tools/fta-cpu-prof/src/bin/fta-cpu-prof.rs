@@ -1,8 +1,8 @@
 //! fta-cpu-prof CLI.
-//!   fta-cpu-prof run [--hz N] [--secs S] [--out DIR] -- <cmd...>
+//!   fta-cpu-prof run [--hz N] [--secs S] [--out DIR] [--backend auto|user|etw] -- <cmd...>
 //!   fta-cpu-prof attach --pid P [--secs S] [--hz N] [--out DIR]     (Enter or Ctrl-C-free stop: type "stop")
 //! Writes DIR/cpu_report.json, DIR/cpu.folded, DIR/cpu_wait.folded, DIR/session.json; prints a short summary.
-use fta_cpu_prof::{Cfg, Target};
+use fta_cpu_prof::{BackendPref, Cfg, Target};
 use std::time::Duration;
 
 fn main() {
@@ -21,6 +21,10 @@ fn main() {
             "--out" => { out = args[i + 1].clone().into(); i += 2; }
             "--pid" => { pid = Some(args[i + 1].parse::<u32>().unwrap()); i += 2; }
             "--no-python" => { cfg.python = false; i += 1; }
+            "--backend" => {
+                cfg.backend = match args[i + 1].as_str() { "auto" => BackendPref::Auto, "user" | "usermode" => BackendPref::UserMode, "etw" => BackendPref::Etw, b => { eprintln!("unknown backend {b} (auto|user|etw)"); std::process::exit(2); } };
+                i += 2;
+            }
             "--interactive" => { interactive = true; i += 1; }
             "--" => { cmd = args[i + 1..].to_vec(); break; }
             a => { eprintln!("unknown arg {a}"); std::process::exit(2); }
@@ -66,6 +70,7 @@ fn main() {
     for t in &rep.threads { println!("  tid {} {:12} samples {} run {} ready {} wait {:?} cat {:?} cs {}", t.tid, t.name, t.samples, t.running, t.ready, t.waiting, t.categories, t.context_switches); }
     println!("top wait stacks:");
     for (k, v) in rep.folded_wait.iter().take(3) { let p: Vec<&str> = k.split(';').collect(); println!("  {v:6}  {} … {}", p[0], p[p.len().saturating_sub(3)..].join(";")); }
+    for n in &rep.notes { println!("note: {n}"); }
     println!("findings:");
     for f in rep.findings() { println!("  {} sev {:.2} @ {} — {} → {:?}", f.id, f.severity, f.where_, f.evidence, f.techniques); }
     println!("wrote {}", out.display());

@@ -87,18 +87,8 @@ fn spawn(cmd: &[String], env: &[(String, String)], log: &Path) -> Result<Child, 
 
 /// Wait for exit / steady state / budget; returns why we stopped.
 fn supervise(child: &mut Child, budget: &Budget, live: &mut Option<LiveGpu>, o: &Opts) -> Stop {
-    loop {
-        if let Ok(Some(_)) = child.try_wait() { return Stop::Exited; }
-        if budget.expired() { return Stop::Budget; }
-        if let Some(l) = live.as_mut() {
-            l.poll();
-            if o.steady {
-                let st = l.steps.steps();
-                if let s @ Stop::Steady { .. } = steady::steady(&st, &o.steady_cfg) { return s; }
-            }
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
+    steady::supervise_loop(budget, o.steady, &o.steady_cfg, Duration::from_millis(50), || !matches!(child.try_wait(), Ok(Some(_))),
+        || live.as_mut().map(|l| { l.poll(); l.steps.steps() }))
 }
 
 /// Ask the injection to flush (control file), wait until the trace file stops growing, then kill.
@@ -118,8 +108,11 @@ fn stop_child(child: &mut Child, ctl: Option<&Path>, trace: &Path, grace: Durati
 }
 
 fn cpu_thread(pid: u32, hz: u32, secs: f64) -> std::thread::JoinHandle<Result<(fta_cpu_prof::CpuReport, Vec<fta_prof_model::CpuSample>), String>> {
+    cpu_thread_stop(pid, hz, secs, None)
+}
+fn cpu_thread_stop(pid: u32, hz: u32, secs: f64, stop: Option<fta_cpu_prof::StopHandle>) -> std::thread::JoinHandle<Result<(fta_cpu_prof::CpuReport, Vec<fta_prof_model::CpuSample>), String>> {
     std::thread::spawn(move || {
-        let cfg = fta_cpu_prof::Cfg { target: fta_cpu_prof::Target::Attach(pid), hz, duration: Some(Duration::from_secs_f64(secs)), ..Default::default() };
+        let cfg = fta_cpu_prof::Cfg { target: fta_cpu_prof::Target::Attach(pid), hz, duration: Some(Duration::from_secs_f64(secs)), stop, ..Default::default() };
         fta_cpu_prof::profile(&cfg)
     })
 }
@@ -209,36 +202,87 @@ pub fn run(o: &Opts) -> Result<Bundle, String> {
         if picks.is_empty() { info.notes.push("deep: no kernels to replay".into()); }
         else if left < 2.0 { info.notes.push("deep: budget exhausted before replay pass".into()); }
         else {
-            let re = picks.iter().map(|n| regex::escape(n)).collect::<Vec<_>>().join("|");
-            let env = vec![("FTA_GPU_METRICS_KERNELS".into(), re), ("FTA_GPU_METRICS_SET".into(), DEEP_METRICS.join(",")), ("FTA_GPU_METRICS_BUDGET_S".into(), format!("{left:.1}"))];
-            let mut o2 = o.clone();
-            o2.out = o.out.join("deep");
-            o2.steady = true;
-            let (s2, st2, _) = one_pass(&o2, left, &env, &mut info)?;
-            info.notes.push(format!("deep pass on {} kernels: {}", picks.len(), st2.label()));
-            for k2 in s2.kernels.into_iter().filter(|k| !k.metrics.is_empty() || !k.stall.is_empty()) {
-                match s.kernels.iter_mut().find(|k| k.name == k2.name) {
-                    Some(k) => { k.metrics.extend(k2.metrics); k.stall.extend(k2.stall); }
-                    None => s.kernels.push(fta_prof_model::KernelStat { calls: 0, total_ns: 0, ..k2 }),
+            match deep_pass(o, &picks, left) {
+                Ok(d) => {
+                    info.collectors.push(format!("deep ({} kernels, {} replay passes, range {:.0} ms, pc {:.0} ms / {} samples, {:.1} s wall)",
+                        picks.len(), d.passes, d.range_ms, d.pc_ms, d.pc_samples, d.wall_s));
+                    info.notes.extend(d.out.errors.iter().map(|e| format!("deep: {e}")));
+                    for k2 in d.out.kernels.into_iter().filter(|k| !k.metrics.is_empty() || !k.stall.is_empty()) {
+                        match s.kernels.iter_mut().find(|k| k.name == k2.name) {
+                            Some(k) => { k.metrics.extend(k2.metrics); if !k2.stall.is_empty() { k.stall = k2.stall; } if k.sol.is_none() { k.sol = k2.sol; } }
+                            None => s.kernels.push(fta_prof_model::KernelStat { calls: 0, total_ns: 0, ..k2 }),
+                        }
+                    }
                 }
+                Err(e) => info.notes.push(format!("deep: {e}")),
             }
         }
     }
+    attach_ceilings(&mut s, &mut info, !o.no_gpu && o.budget_s - t0.elapsed().as_secs_f64() > 4.0);
     info.wall_s = (t0.elapsed().as_secs_f64() * 100.0).round() / 100.0;
     finish(s, o.contract.as_deref(), info)
 }
 
-/// Minimal counter set needed by the finding rules (occupancy, bank conflicts, coalescing, SOL, waves).
-pub const DEEP_METRICS: &[&str] = &[
-    "sm__warps_active.avg.pct_of_peak_sustained_active",
-    "l1tex__data_bank_conflicts_pipe_lsu_mem_shared.sum",
-    "l1tex__data_pipe_lsu_wavefronts_mem_shared.sum",
-    "l1tex__t_sectors_pipe_lsu_mem_global_op_ld.sum",
-    "l1tex__t_requests_pipe_lsu_mem_global_op_ld.sum",
-    "dram__throughput.avg.pct_of_peak_sustained_elapsed",
-    "sm__throughput.avg.pct_of_peak_sustained_elapsed",
-    "launch__waves_per_multiprocessor",
-];
+/// Roofline ceilings for this GPU: cached measurement, or (when `may_probe` and the budget
+/// allows) a one-time ~1 s probe after the target has stopped.
+fn attach_ceilings(s: &mut Session, info: &mut RunInfo, may_probe: bool) {
+    if s.meta.gpu_name.is_empty() || !s.meta.ceilings.is_empty() { return; }
+    let c = match crate::roofline::Ceilings::cached(&s.meta.gpu_name) {
+        Some(c) => Some(c),
+        None if may_probe => match crate::roofline::ensure(false) {
+            Ok(c) => { info.notes.push(format!("roofline ceilings measured once for this GPU in {:.0} ms (cached)", c.probe_ms)); Some(c) }
+            Err(e) => { info.notes.push(format!("roofline ceiling probe failed: {e}")); None }
+        },
+        None => None,
+    };
+    if let Some(c) = c.filter(|c| c.gpu == s.meta.gpu_name) { s.meta.ceilings = c.to_meta(); }
+}
+
+/// Counter set for the deep pass (occupancy, bank conflicts, coalescing, SOL, FLOPs, local-memory traffic).
+/// `launch__*` statistics (waves, theoretical occupancy) are computed by the injection, not replayed.
+pub const DEEP_METRICS: &[&str] = fta_gpu_metrics::sets::DEEP;
+
+/// Locate the deep-mode injection library (`FTA_PROF_METRICS_INJECTION`, or next to this exe).
+pub fn metrics_injection_lib() -> Option<PathBuf> {
+    if let Ok(p) = std::env::var("FTA_PROF_METRICS_INJECTION") { return Some(PathBuf::from(p)); }
+    let exe = std::env::current_exe().ok()?;
+    let dir = exe.parent()?;
+    let n = if cfg!(windows) { "fta_gpu_metrics_inject.dll" } else { "libfta_gpu_metrics_inject.so" };
+    [dir.to_path_buf(), dir.join(".."), dir.join("deps")].into_iter().map(|d| d.join(n)).find(|p| p.exists())
+}
+
+pub struct DeepResult { pub out: fta_gpu_metrics::deep::DeepOut, pub passes: u32, pub range_ms: f64, pub pc_ms: f64, pub pc_samples: u64, pub wall_s: f64 }
+
+/// Deep pass: re-run the target with the metrics injection only (no trace). The injection range-profiles
+/// one launch of each picked kernel (kernel replay), then PC-samples, writes `deep/metrics.json` and we
+/// stop the target. Bounded by `secs` (the injection gets 85 % of it, the rest is start-up / teardown).
+pub fn deep_pass(o: &Opts, picks: &[String], secs: f64) -> Result<DeepResult, String> {
+    let t = Instant::now();
+    let lib = metrics_injection_lib().ok_or("fta_gpu_metrics_inject library not found (cargo build -p fta-gpu-metrics-inject)")?;
+    let dir = std::path::absolute(o.out.join("deep")).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let out = dir.join("metrics.json");
+    let _ = std::fs::remove_file(&out);
+    let re = format!("^(?:{})$", picks.iter().map(|n| regex::escape(n)).collect::<Vec<_>>().join("|"));
+    let env: Vec<(String, String)> = vec![
+        ("CUDA_INJECTION64_PATH".into(), lib.display().to_string()),
+        ("FTA_GPU_METRICS_OUT".into(), out.display().to_string()),
+        ("FTA_GPU_METRICS_KERNELS".into(), re),
+        ("FTA_GPU_METRICS_NKERNELS".into(), picks.len().to_string()),
+        ("FTA_GPU_METRICS_SET".into(), DEEP_METRICS.join(",")),
+        ("FTA_GPU_METRICS_BUDGET_S".into(), format!("{:.2}", secs * 0.85)),
+    ];
+    let mut child = spawn(&o.cmd, &env, &dir.join("target.log"))?;
+    while !out.exists() && t.elapsed().as_secs_f64() < secs {
+        if let Ok(Some(_)) = child.try_wait() { break; }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    let b = std::fs::read(&out).map_err(|_| format!("no result from the deep pass within {secs:.1} s (see {})", dir.join("target.log").display()))?;
+    let d: fta_gpu_metrics::deep::DeepOut = serde_json::from_slice(&b).map_err(|e| format!("{}: {e}", out.display()))?;
+    Ok(DeepResult { passes: d.passes, range_ms: d.range_ms, pc_ms: d.pc_ms, pc_samples: d.pc_samples, wall_s: t.elapsed().as_secs_f64(), out: d })
+}
 
 pub fn pick_deep_kernels(s: &Session, re: Option<&str>, k: usize) -> Vec<String> {
     let re = re.and_then(|r| regex::Regex::new(r).ok());
@@ -268,7 +312,12 @@ pub fn launch(cmd: &[String], out: &Path) -> Result<u32, String> {
 /// Profile a running process for `secs`. CUPTI cannot attach to a process that did not load our
 /// injection at start: a process started with `fta-prof launch` gets its dormant trace switched on
 /// for the window; any other process gets CPU sampling + NVML only.
+/// `secs` is the wall-clock budget of the window. With a GPU trace (process started by
+/// `fta-prof launch`) the window also ends at steady state (unless `steady` is false).
 pub fn attach(pid: u32, secs: f64, out: &Path, contract: Option<&Path>, hz: u32) -> Result<Bundle, String> {
+    attach_with(pid, secs, out, contract, hz, true, &SteadyCfg::default())
+}
+pub fn attach_with(pid: u32, secs: f64, out: &Path, contract: Option<&Path>, hz: u32, use_steady: bool, scfg: &SteadyCfg) -> Result<Bundle, String> {
     std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
     let t0 = Instant::now();
     let mut info = RunInfo { mode: "attach".into(), budget_s: secs, ..Default::default() };
@@ -279,7 +328,18 @@ pub fn attach(pid: u32, secs: f64, out: &Path, contract: Option<&Path>, hz: u32)
     s.meta.cmd = rec.as_ref().and_then(|r| serde_json::from_value(r["cmd"].clone()).ok()).unwrap_or_else(|| vec![format!("pid:{pid}")]);
     if let Some((_, ctl)) = &gpu { fta_gpu_trace::control::send(ctl, &format!("on {secs}")).map_err(|e| e.to_string())?; }
     let nv = nvml_start(&mut info);
-    let cpu = cpu_thread(pid, hz, secs);
+    let budget = Budget::new(secs);
+    let stop_h = fta_cpu_prof::StopHandle::new();
+    let cpu = cpu_thread_stop(pid, hz, secs, Some(stop_h.clone()));
+    // live steps from the switched-on trace (skip what earlier windows left in the file)
+    let mut live = gpu.as_ref().map(|(trace, _)| {
+        let mut l = LiveGpu { path: trace.clone(), tail: fta_gpu_trace::format::Tail::open(trace).ok(), steps: LiveSteps::default(), seen: 0, open_markers: Default::default() };
+        if let Some(t) = l.tail.as_mut() { let _ = t.poll(); l.seen = t.dec.out.recs.len(); }
+        l
+    });
+    let st = steady::supervise_loop(&budget, use_steady && live.is_some(), scfg, Duration::from_millis(50), || !cpu.is_finished(), || live.as_mut().map(|l| { l.poll(); l.steps.steps() }));
+    stop_h.stop();
+    info.stop = match st { Stop::Exited => "attach window ended".into(), s => s.label() };
     merge_cpu(&mut s, &mut info, cpu.join().ok().map(Ok));
     if let Some(n) = nv { n.finish_into(&mut s); }
     if let Some((trace, ctl)) = &gpu {
@@ -300,14 +360,13 @@ pub fn attach(pid: u32, secs: f64, out: &Path, contract: Option<&Path>, hz: u32)
             Err(e) => info.notes.push(format!("trace file: {e}")),
         }
     }
-    info.stop = "attach window ended".into();
     info.wall_s = (t0.elapsed().as_secs_f64() * 100.0).round() / 100.0;
     finish(s, contract, info)
 }
 
 pub fn finish(s: Session, contract: Option<&Path>, mut info: RunInfo) -> Result<Bundle, String> {
     let c = match contract { Some(p) => Some(crate::contract::Contract::load(p)?), None => None };
-    let cfg = ACfg::for_gpu(&s.meta.gpu_name);
+    let cfg = ACfg::for_session(&s);
     if s.meta.overhead_pct.is_none() { info.notes.push("profiler overhead: not reported by collectors".into()); }
     Ok(crate::finalize(s, &cfg, c.as_ref(), info))
 }

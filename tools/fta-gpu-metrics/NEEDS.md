@@ -16,3 +16,13 @@
 - Struct sizes must follow the `*_STRUCT_SIZE` macros (offsetof(last)+sizeof(last)), not `sizeof`.
 - Free for CUPTI-allocated strings (PC sampling `functionName`, SASS `functionName`, SassToSource file/dir):
   currently `extern "C" free` from the C runtime.
+
+## Deep mode (fta-prof `run --mode deep`) — status 2026-12-12
+- Injection: `fta-gpu-metrics-inject` cdylib (`inject/`, separate crate so its `InitializeInjection` never
+  collides with fta-gpu-trace's in an rlib). Env `FTA_GPU_METRICS_*`, result JSON `deep::DeepOut`
+  (see `src/deep.rs`). fta-prof finds it next to its exe or via `FTA_PROF_METRICS_INJECTION`.
+- Observed with CUPTI 2026.3 / driver 610.88: after `cuptiPCSamplingEnable` our subscriber receives no more
+  driver-API callbacks, so PC polling/disable run on a timer thread (ctx made current there).
+- Windows R610 drivers: `HKLM\...\nvlddmkm\Global\NVTweak\RmProfilingAdminOnly=0` alone does not grant
+  counter access (ncu and CUPTI still ERR_NVGPUCTRPERM after reboot); NVIDIA's page says to use the NVIDIA App
+  (System > Advanced > Developer > Manage GPU Performance Counters, admin) — Control Panel is deprecated from R610.

@@ -97,6 +97,34 @@ pub const MINIMAL: &[&str] = &[
     "smsp__inst_executed.sum",
 ];
 
+/// Deep-mode set (fta-prof `run --mode deep`): everything the finding rules read, 9 replay passes on
+/// GB203 (`pass_cost` example). Without `sm__throughput` (7 passes on its own) it is 5 passes, but the
+/// compute-bound rule should use the same SOL number ncu shows, so it is kept.
+/// Launch statistics (`launch__*`: waves, theoretical occupancy, registers) are not CUPTI profiler
+/// metrics; the deep injection computes them from the launch config with the occupancy API.
+pub const DEEP: &[&str] = &[
+    "gpu__time_duration.sum",
+    "sm__throughput.avg.pct_of_peak_sustained_elapsed",
+    "dram__throughput.avg.pct_of_peak_sustained_elapsed",
+    "dram__bytes_op_read.sum",
+    "dram__bytes_op_write.sum",
+    "sm__warps_active.avg.pct_of_peak_sustained_active",
+    "smsp__issue_active.avg.pct_of_peak_sustained_active",
+    "sm__pipe_fma_cycles_active.avg.pct_of_peak_sustained_active",
+    "sm__pipe_alu_cycles_active.avg.pct_of_peak_sustained_active",
+    "sm__pipe_tensor_cycles_active.avg.pct_of_peak_sustained_active",
+    "l1tex__t_sectors_pipe_lsu_mem_global_op_ld.sum",
+    "l1tex__t_requests_pipe_lsu_mem_global_op_ld.sum",
+    "l1tex__data_bank_conflicts_pipe_lsu_mem_shared.sum",
+    "l1tex__data_pipe_lsu_wavefronts_mem_shared.sum",
+    "l1tex__t_bytes_pipe_lsu_mem_local_op_ld.sum",
+    "l1tex__t_bytes_pipe_lsu_mem_local_op_st.sum",
+    "smsp__sass_thread_inst_executed_op_ffma_pred_on.sum",
+    "smsp__sass_thread_inst_executed_op_fadd_pred_on.sum",
+    "smsp__sass_thread_inst_executed_op_fmul_pred_on.sum",
+    "smsp__sass_thread_inst_executed_op_hfma_pred_on.sum",
+];
+
 /// Full ncu-like default (all sections, deduped, order preserved).
 pub fn full() -> Vec<&'static str> {
     let mut v: Vec<&'static str> = Vec::new();

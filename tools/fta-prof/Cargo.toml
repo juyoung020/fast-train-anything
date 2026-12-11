@@ -24,3 +24,4 @@ fta-gpu-trace = { path = "../fta-gpu-trace" }
 fta-cpu-prof = { path = "../fta-cpu-prof" }
 fta-nvml = { path = "../fta-nvml" }
 fta-gpu-static = { path = "../fta-gpu-static" }
+fta-gpu-metrics = { path = "../fta-gpu-metrics" }
