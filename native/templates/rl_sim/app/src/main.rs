@@ -50,6 +50,8 @@ struct Program {
     bufs: Vec<BufDesc>,
     kernels: Vec<KernelDesc>,
     order: Vec<Step>,
+    /// device address of the runner's FtaStepCtl (set by Runner::new)
+    ctl: std::sync::atomic::AtomicU64,
 }
 
 impl Program {
@@ -62,6 +64,7 @@ impl Program {
                 .collect(),
             kernels: fta_gen::KERNELS.iter().map(|k| KernelDesc { name: k.name, module: k.module, stream: k.stream, rng: k.rng, captured: k.captured }).collect(),
             order: order(fta_gen::ORDER),
+            ctl: std::sync::atomic::AtomicU64::new(0),
         }
     }
 }
@@ -89,8 +92,62 @@ impl Slots for Program {
         let b = unsafe { fta_gen::Buffers::from_base(base as *mut u8) };
         // RngArg and fta_gen::Rng share the FtaRng layout (asserted above)
         let rng: &[fta_gen::Rng] = unsafe { std::slice::from_raw_parts(rng.as_ptr() as *const fta_gen::Rng, rng.len()) };
-        (slots_gen::LAUNCH[k])(&b, idx, rng, flags, stream)
+        let ctl = self.ctl.load(std::sync::atomic::Ordering::Relaxed) as *const u8;
+        (slots_gen::LAUNCH[k])(&b, idx, rng, flags, ctl, stream)
     }
+    fn set_step_ctl(&self, ptr: u64) {
+        self.ctl.store(ptr, std::sync::atomic::Ordering::Relaxed);
+    }
+    /// L2: (truth name, buffer key) written by kernel `k` (from the contract's single-kernel L1 cases).
+    fn l2_outputs(&self, k: usize) -> Vec<(String, String)> {
+        let name = fta_gen::KERNELS[k].name;
+        fta_gen::L2_OUTPUTS.iter().filter(|(n, _)| *n == name).flat_map(|(_, v)| v.iter().map(|(t, key)| (t.to_string(), key.to_string()))).collect()
+    }
+    /// L3: run `iters` captured training steps and append every iteration's values of the
+    /// contract's `truth: l3/<name>` buffers (first `<buffer>_n` values when that buffer exists).
+    fn l3(&self, r: &mut runner::Runner<'_, Self>, iters: u64) -> Option<fta_core::types::Res<fta_core::io::Tensors>> {
+        if fta_gen::L3_BUFFERS.is_empty() {
+            return Some(Err(fta_core::types::Error("contract declares no L3 statistics: give a buffer `truth: l3/<name>` (ep_return, ep_len, inv/<x>), optional count buffer `<buffer>_n`".into())));
+        }
+        Some((|| {
+            r.slots.init(&r.ctx, r.s(), r.base(), r.seed)?;
+            r.ctx.sync()?;
+            r.capture()?;
+            let mut acc: std::collections::BTreeMap<String, Vec<f64>> = std::collections::BTreeMap::new();
+            for _ in 0..iters {
+                r.step()?;
+                r.ctx.sync()?;
+                let img = r.ctx.download(r.s(), r.arena.get(r.main))?;
+                for (name, buf, cnt) in fta_gen::L3_BUFFERS {
+                    let t = fta_core::replay::get(&img, &self.bufs, buf)?;
+                    let mut v = values(&t);
+                    if let Some(c) = cnt {
+                        let n = values(&fta_core::replay::get(&img, &self.bufs, c)?).first().copied().unwrap_or(0.0).max(0.0) as usize;
+                        v.truncate(n);
+                    }
+                    acc.entry(name.to_string()).or_default().extend(v);
+                }
+            }
+            Ok(acc.into_iter().map(|(k, v)| (k, fta_core::io::Tensor::from_slice(vec![v.len()], &v))).collect())
+        })())
+    }
+}
+
+/// Tensor values as f64 (float and integer dtypes).
+fn values(t: &fta_core::io::Tensor) -> Vec<f64> {
+    let w = t.dtype.size();
+    t.data
+        .chunks(w)
+        .map(|b| match t.dtype {
+            DType::F64 => f64::from_le_bytes(b.try_into().unwrap()),
+            DType::F32 => f32::from_le_bytes(b.try_into().unwrap()) as f64,
+            DType::I64 => i64::from_le_bytes(b.try_into().unwrap()) as f64,
+            DType::I32 => i32::from_le_bytes(b.try_into().unwrap()) as f64,
+            DType::U32 => u32::from_le_bytes(b.try_into().unwrap()) as f64,
+            DType::U8 | DType::Bool => b[0] as f64,
+            _ => f64::NAN,
+        })
+        .collect()
 }
 
 fn main() {

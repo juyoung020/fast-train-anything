@@ -575,3 +575,40 @@ fn ks_and_ulp_helpers() {
     assert_eq!(tfa::verify::ulp_of(1.0, DType::F32), f32::EPSILON as f64);
     assert_eq!(tfa::verify::ulp_of(1.0, DType::Bf16), 2f64.powi(-7));
 }
+
+#[test]
+fn staged_l1_cases_carry_index_and_rng_calls() {
+    // cartpole fixture: reset_done_t9 has index 9 and injects reset_done.uniform call 10;
+    // policy_fwd's site is listed explicitly; observe has no RNG
+    let fx = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cartpole_ppo");
+    let pr = project("index_rng", true);
+    std::fs::copy(fx.join("contract.yaml"), pr.p("native/contract.yaml")).unwrap();
+    std::fs::copy(fx.join("spec.yaml"), pr.p(".tfa/baseline/spec.yaml")).unwrap();
+    let mut tr = truth_file(0, false);
+    for n in ["reset_done/in/state@10", "reset_done/in/t@10", "reset_done/in/done@10", "reset_done/out/0@10", "reset_done/out/1@10"] {
+        tr.insert(n.into(), t(DType::F64, &[N, OBS], &vec![0.0; N * OBS]));
+    }
+    for s in [0u64, 7, 8] {
+        let p = if s == 0 { pr.p(".tfa/baseline/truth/seed0.safetensors") } else { pr.p(&format!(".tfa/baseline/heldout/seed{s}.safetensors")) };
+        st::write(&p, &tr).unwrap();
+    }
+    for (module, case, index, rng) in [("sim", "reset_done_t9", 9, Some(("reset_done.uniform", 10))), ("obs", "observe_t0", 0, None)] {
+        let mut a = args("L1");
+        a.module = Some(module.into());
+        a.case = Some(case.into());
+        a.stage = true;
+        tfa::verify::run(&pr.env(), &a).unwrap();
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(pr.p("verify_in/cases.json")).unwrap()).unwrap();
+        let cs = v["cases"].as_array().unwrap();
+        assert!(cs.len() >= 3, "visible + held-out variants");
+        for c in cs {
+            assert_eq!(c["index"], index, "{c}");
+            match rng {
+                Some((site, call)) => assert_eq!(c["rng_calls"][site], call, "{c}"),
+                None => assert!(c["rng_calls"].as_object().unwrap().is_empty(), "{c}"),
+            }
+        }
+        // still a valid StagedCases for readers that ignore the extra fields
+        let _: StagedCases = rt::load(&pr.p("verify_in/cases.json")).unwrap();
+    }
+}

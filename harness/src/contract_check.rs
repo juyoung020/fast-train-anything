@@ -191,6 +191,27 @@ pub fn check(c: &Contract, spec: Option<&Spec>, vocab: &Vocab, techniques: &BTre
             out.push(p("order", format!("repeat {}: {e}", show(&d)), "repeat counts are dims"));
         }
     }
+    // rng kernels: one occurrence, at most one repeat level, so the device call number
+    // (ctl->step * calls_per_step + idx) follows the reference's call order
+    fn occ(s: &[Step], name: &str, depth: usize, out: &mut Vec<usize>) {
+        for x in s {
+            match x {
+                Step::Kernel(k) if k == name => out.push(depth),
+                Step::Kernel(_) => {}
+                Step::Repeat(r) => occ(&r.body, name, depth + 1, out),
+            }
+        }
+    }
+    for k in c.kernels.iter().filter(|k| !k.rng.is_empty()) {
+        let mut o = vec![];
+        occ(&c.order, &k.name, 0, &mut o);
+        if o.len() > 1 {
+            out.push(p("rng-order", format!("kernel={} draws random numbers but runs {} times in order", k.name, o.len()), "give each occurrence its own kernel (its own call numbering)"));
+        }
+        if o.iter().any(|&d| d > 1) {
+            out.push(p("rng-order", format!("kernel={} draws random numbers inside nested repeats", k.name), "keep rng kernels at most one repeat deep (call = step*calls_per_step + idx)"));
+        }
+    }
     for e in &c.events {
         for n in [&e.after, &e.before] {
             if c.kernel(n).is_none() {
@@ -332,6 +353,12 @@ pub fn check(c: &Contract, spec: Option<&Spec>, vocab: &Vocab, techniques: &BTre
     if let Some(s) = spec {
         for b in &c.buffers {
             if let Some(t) = &b.truth {
+                if let Some(n) = t.strip_prefix("l3/") {
+                    if !s.invariants.is_empty() && !s.invariants.iter().any(|i| i.name == n) {
+                        out.push(p("buffer", format!("buffer={} truth {t}: spec.yaml has no invariant {n}", b.name), "l3/<name> names a spec invariant (ep_return, ep_len, inv/<x>)"));
+                    }
+                    continue;
+                }
                 if s.step_fn(t.split('/').next().unwrap_or("")).is_none() {
                     out.push(p("buffer", format!("buffer={} truth {t}: function not in spec.yaml step_fns", b.name), "truth is <fn>/in|out/<name>"));
                 }

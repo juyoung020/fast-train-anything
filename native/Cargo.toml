@@ -3,7 +3,7 @@
 # build-script helper (nvcc compile + CUDA runtime link). No external crates: direct CUDA FFI.
 [workspace]
 resolver = "2"
-members = ["fta-core", "fta-core-build"]
+members = ["fta-core", "fta-core-build", "fta-embed"]
 
 [workspace.package]
 edition = "2021"

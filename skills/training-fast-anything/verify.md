@@ -29,6 +29,7 @@ L2 compares the outputs (`<fn>/out/*@c`) of every spec `step_fns` entry with `cl
 - `cases.json` = `StagedCases`; `inputs/<case>.safetensors` (`/` in a case name becomes `_`); `rng/seed<s>.safetensors`.
 - Buffer keys are `<buffer>` or a row key `<buffer>[i]` (row i of the first dimension), in logical row-major layout. Outputs use the same keys.
 - Per L1 case: `<case>` (visible seed), `<case>~env<e>` (env e's inputs replaced by another env's: every other env must keep its own result; env e must follow its new inputs unless the case injects RNG), `<case>~h<s>` per held-out seed.
+- Every L1 entry in `cases.json` also carries `index` (the contract case's enclosing `repeat` index, e.g. rollout step t; default 0) and `rng_calls` (`{<site>: <call>}` for every RNG site of the case's kernels: inject `rng/seed<s>.safetensors` tensor `<site>@<call>`; sites the contract case does not list use call 0). The same values apply to `~env` and `~h<s>` variants (RNG names are seed-independent).
 - L2 `l2/seed<s>`: inputs = contract buffers with a `truth` field, at call 0; `outputs` = truth names to record; `iters` = spec `k`.
 - L3 `l3`: `outputs` = invariant names.
 - Replay (`--replay m,..`, oracle mixing): `replay/<case>.safetensors` holds the expected outputs of each case of a replayed module (output keys); `replay/truth/`, `replay/heldout/` hold the recorded runs for L2/L3.

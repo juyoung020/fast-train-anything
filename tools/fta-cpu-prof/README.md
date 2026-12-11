@@ -30,15 +30,23 @@ restored afterwards.
 
 | report field | what | backends |
 |---|---|---|
-| `gil` | who holds the CPython GIL at each sample of a Python thread: `held`, `held_running`, `held_waiting` (blocked off-CPU while holding it, e.g. a native call that does not release it), `holder_share` per thread | both Windows backends; 3.10–3.12 from the static tables (`_PyRuntime.ceval.gil` / `interp->ceval.gil`), 3.13+ from `_Py_DebugOffsets`; read once per tick (`locked` word + `last_holder`) |
-| `offcpu.wakers` | `[wait:reason];waiter frames <- waker frames` → waiting samples. The waker is the thread whose ReadyThread event ended the wait, named by that event's stack walk; the walk has kernel frames only (readying runs under the dispatcher lock), so the waker's user stack is its latest running sample at most two sampling periods before the wake; timed waits show `[kernel: timer/DPC/I-O completion]`, other processes `[other process N]` | ETW |
-| `offcpu.runq_*` | run-queue latency, ready (woken or preempted) → next switch-in: log2 histogram in µs, mean, p50, p99, max | ETW |
-| `alloc` | VirtualAlloc events of the target sampled at exponential byte intervals (mean 256 KiB, unbiased: each crossing counts the mean); stacks with Python frames, `folded` = stack → estimated bytes. Page-granular: large buffers, heap segments, Python arenas; small mallocs served from existing heap segments are not seen | ETW |
-| `pmu` | cycles, instructions, cache misses, branch mispredictions where the CPU's profile sources offer them; `derived` (cpi, branch-mpki, cache-mpki); `topdown` / `topdown_reason`; `intel_pt` (CPUID status) | ETW (Windows), perf (Linux) |
+| `gil` | who holds the CPython GIL at each sample of a Python thread: `held`, `held_running`, `held_waiting` (blocked off-CPU while holding it, e.g. a native call that does not release it), `holder_share` per thread | all backends; 3.10–3.12 from the static tables (Windows), 3.13+ from `_Py_DebugOffsets` (Windows, Linux); read once per tick (`locked` word + `last_holder`); free-threaded builds: `available=false` |
+| `offcpu.wakers` | `[wait:reason];waiter frames <- waker frames` → waiting samples. ETW: the waker is the thread running on the CPU that logged the ReadyThread ending the wait (tracked from CSwitch; ReadyThread is not stack-walked — that cost +10 % on a lock-heavy target), its user stack is its latest running sample at most two sampling periods before the wake. Linux: `sched_waking` sampled with the waker's user callchain plus a 4 KiB user-stack copy (exact stack); IRQ-context wakes show as kernel. Timed waits show `[kernel: timer/DPC/I-O completion]`, other processes `[other process N]` | ETW, Linux perf |
+| `offcpu.runq_*` | run-queue latency, ready (woken or preempted) → next switch-in: log2 histogram in µs, mean, p50, p99, max | ETW, Linux perf (`sched_switch`/`sched_waking`) |
+| `alloc` | anonymous memory mappings of the target sampled at exponential byte intervals (mean 256 KiB, unbiased: each crossing counts the mean); stacks with Python frames, `folded` = stack → estimated bytes. Windows: VirtualAlloc MEM_COMMIT; Linux: `sys_enter_mmap` with MAP_ANONYMOUS. Page-granular: large buffers, heap segments, Python arenas; small mallocs served from existing heap segments (and Linux `brk` growth) are not seen | ETW, Linux perf |
+| `pmu` | cycles, instructions, cache misses, branch mispredictions; `derived` (cpi, branch-mpki, cache-mpki); `topdown` / `topdown_reason`; `intel_pt` (CPUID status) | ETW (Windows), perf (Linux) |
 
-Top-down (TMA) needs slot events that neither the ETW profile sources of this machine nor the
-Linux path here collect; `topdown_reason` names what is offered. Intel PT snapshots are not
-implemented; `pmu.intel_pt` reports whether the CPU has PT at all.
+Top-down: on Linux with AMD Zen 4/5 the backend counts the pipeline-utilization raw PMCs
+(PMCx1A0 no-dispatch per slot, 0AA dispatched ops, 0C1 retired ops, 0C3 mispredicts, 096 resyncs,
+0D6 no-retire) per thread (inherit) and reports L1 `l1.frontend_bound`, `l1.bad_speculation`,
+`l1.backend_bound`, `l1.retiring`, `l1.smt_contention` and the L2 split. Intel TMA (slots /
+PERF_METRICS) is not implemented. On Windows the ETW profile sources do not include these events,
+so `topdown_reason` says why it is empty. Intel PT is not implemented; `pmu.intel_pt` reports
+whether the CPU has PT at all.
+
+WSL2 notes: each distro has its own pid namespace, so tracepoint payload pids (init namespace)
+differ from sample-header pids; the backend learns the mapping from `sched_switch`. The AMD PMU is
+exposed to the WSL2 VM on this machine; other hypervisor setups may hide it (the report says so).
 
 ## Python frames
 
@@ -50,8 +58,9 @@ implemented; `pmu.intel_pt` reports whether the CPU has PT at all.
 Frame chains: 3.10 walks `PyFrameObject.f_back` (line from the 3.10 `co_linetable` byte pairs),
 3.11/3.12 go through `tstate->cframe->current_frame`, 3.13+ use `tstate->current_frame`.
 `tests/fixtures/py_offsets_probe.py` re-derives the 3.10–3.12 offsets from a live interpreter.
-Free-threaded builds and Linux 3.10–3.12 report interpreter / native / CUDA time without Python
-frame names.
+Free-threaded 3.13t/3.14t builds are read like the default build (3.14t's unicode `state` has a
+separate `interned` byte; the bitfield follows it at +4 under MSVC and at +1 under GCC/Clang).
+Linux 3.10–3.12 report interpreter / native / CUDA time without Python frame names.
 
 ## API
 

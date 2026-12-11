@@ -641,7 +641,29 @@ fn stage(cx: &mut Ctx, plan: &mut [Planned], in_dir: &Path, replay: &[String]) -
         }
     }
     let cases = StagedCases { cases: plan.iter().map(|p| p.staged.clone()).collect(), replay: replay.to_vec(), rng_dir: "rng".into() };
-    rt::save(&in_dir.join("cases.json"), &cases)
+    // writers may add fields: L1 cases also carry the contract's `index` (enclosing repeat index) and
+    // `rng_calls` (every RNG site of the case's kernels -> call whose draws to inject; unlisted = 0)
+    let mut v = serde_json::to_value(&cases).map_err(|e| e.to_string())?;
+    if let Some(arr) = v["cases"].as_array_mut() {
+        for (c, p) in arr.iter_mut().zip(plan.iter()) {
+            if p.staged.layer != "L1" {
+                continue;
+            }
+            let lc = &l1[&p.base];
+            let mut calls: BTreeMap<String, u32> = BTreeMap::new();
+            for k in &lc.run {
+                if let Some(kk) = cx.contract.kernel(k) {
+                    for site in &kk.rng {
+                        calls.insert(site.clone(), 0);
+                    }
+                }
+            }
+            calls.extend(lc.rng_calls.iter().map(|(k, v)| (k.clone(), *v)));
+            c["index"] = json!(lc.index);
+            c["rng_calls"] = json!(calls);
+        }
+    }
+    crate::util::write_json(&in_dir.join("cases.json"), &v)
 }
 
 // =====================================================================================

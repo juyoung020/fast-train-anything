@@ -259,17 +259,20 @@ impl<'r, 'a, S: Slots> VerifyHarness<'r, 'a, S> {
 
     #[allow(clippy::too_many_arguments)]
     fn walk_l2(&mut self, case: &Case, steps: &[Step], idx: i64, want: &std::collections::BTreeSet<&str>, rec: &mut Tensors, calls: &mut BTreeMap<String, u64>, site_calls: &mut BTreeMap<String, u64>, rtruth: Option<&Tensors>) -> Res<()> {
+        let mut cur = idx;
         for st in steps {
             match st {
                 Step::Repeat { count, body, .. } => {
                     for i in 0..*count {
                         self.walk_l2(case, body, i as i64, want, rec, calls, site_calls, rtruth)?;
                     }
+                    cur = *count as i64;
                 }
                 Step::Kernel(k) => {
-                    let k = *k;
+                    let (k, idx) = (*k, cur);
                     let kd = self.r.slots.kernels()[k].clone();
-                    let outs = self.r.slots.l2_outputs(k);
+                    // `buf[idx]` keys address the row of the current repeat index
+                    let outs: Vec<(String, String)> = self.r.slots.l2_outputs(k).into_iter().map(|(n, key)| (n, key.replace("[idx]", &format!("[{idx}]")))).collect();
                     let replayed = self.replay.iter().any(|m| m == kd.module);
                     if replayed {
                         let t = rtruth.ok_or(Error(format!("replay {}: no verify_in/replay/truth|heldout/seed{}.safetensors", kd.module, case.seed)))?;

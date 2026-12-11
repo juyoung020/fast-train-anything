@@ -154,6 +154,10 @@ pub trait Slots {
     {
         None
     }
+    /// Device address of the runner's [`StepCtl`] (set once by [`Runner::new`], before any launch).
+    /// Generated slots pass it to every kernel so RNG draws advance with the device step counter
+    /// inside the captured graph (a host-side call number would freeze at capture time).
+    fn set_step_ctl(&self, _ptr: u64) {}
     /// Device setup before the first step (parameter init etc.); default: nothing.
     fn init(&self, _ctx: &Ctx, _s: &Stream, _base: u64, _seed: u64) -> Res<()> {
         Ok(())
@@ -300,6 +304,7 @@ impl<'a, S: Slots> Runner<'a, S> {
         let join = (0..streams.len()).map(|_| Event::new(false, cpu)).collect::<Res<Vec<_>>>()?;
         let r = Runner { ctx, slots, arena, main, ctl, streams, events, fork, join, flags, seed, replay: None, graph: None, stats: RunStats::default() };
         r.ctx.memset(&r.streams[0], r.ctl_dev(), 0)?;
+        slots.set_step_ctl(r.ctl_dev().ptr);
         Ok(r)
     }
     pub fn base(&self) -> u64 {
@@ -344,14 +349,19 @@ impl<'a, S: Slots> Runner<'a, S> {
         step_advance(&self.ctx, main, self.ctl_dev())
     }
 
+    /// Index rule (contract.md): kernels inside a repeat get the repeat index; a kernel after a
+    /// repeat at the same level gets that repeat's count ("the next index", e.g. the bootstrap
+    /// observation at t = t_len); before any repeat it inherits the enclosing index.
     fn walk(&self, steps: &[Step], idx: i64) -> Res<()> {
+        let mut cur = idx;
         for st in steps {
             match st {
-                Step::Kernel(k) => self.one(*k, idx)?,
+                Step::Kernel(k) => self.one(*k, cur)?,
                 Step::Repeat { count, body, .. } => {
                     for i in 0..*count {
                         self.walk(body, i as i64)?;
                     }
+                    cur = *count as i64;
                 }
             }
         }

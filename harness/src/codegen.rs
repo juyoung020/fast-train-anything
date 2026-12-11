@@ -210,6 +210,71 @@ fn repeat_ctx(c: &Contract) -> BTreeMap<String, Vec<String>> {
     m
 }
 
+fn args_size(k: &Kernel) -> usize {
+    params(k).len() * 8 + 24 + k.rng.len() * 40
+}
+
+/// (launches per training step, inside a repeat) of a kernel; D1 guarantees an rng kernel occurs
+/// once in `order`, inside at most one repeat.
+pub fn calls_per_step(c: &Contract, name: &str) -> Res<(u64, bool)> {
+    fn go(c: &Contract, s: &[Step], name: &str, mult: u64, depth: usize, acc: &mut (u64, bool)) -> Res<()> {
+        for x in s {
+            match x {
+                Step::Kernel(k) if k == name => {
+                    acc.0 += mult;
+                    acc.1 |= depth > 0;
+                }
+                Step::Kernel(_) => {}
+                Step::Repeat(r) => go(c, &r.body, name, mult * dimv(c, &r.repeat)?, depth + 1, acc)?,
+            }
+        }
+        Ok(())
+    }
+    let mut acc = (0, false);
+    go(c, &c.order, name, 1, 0, &mut acc)?;
+    Ok((acc.0.max(1), acc.1))
+}
+
+/// L2 boundary outputs per kernel: (truth name without `@call`, buffer key), from the L1 cases that
+/// run that kernel alone. A row key whose row equals the case index becomes `buf[idx]` (the row of
+/// the current repeat index at run time).
+pub fn l2_outputs(c: &Contract) -> BTreeMap<String, Vec<(String, String)>> {
+    let mut m: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
+    for cs in &c.l1_cases {
+        if cs.run.len() != 1 {
+            continue;
+        }
+        for (key, truth) in &cs.expect {
+            if !truth.contains("/out/") {
+                continue;
+            }
+            let name = truth.split('@').next().unwrap_or(truth).to_string();
+            let key = match key.split_once('[') {
+                Some((b, r)) if r.trim_end_matches(']').parse::<i64>().ok() == Some(cs.index) => format!("{b}[idx]"),
+                _ => key.clone(),
+            };
+            let e = m.entry(cs.run[0].clone()).or_default();
+            if !e.iter().any(|(n, _)| n == &name) {
+                e.push((name, key));
+            }
+        }
+    }
+    m
+}
+
+/// L3 statistics: buffers with `truth: l3/<name>`; values of each iteration are appended. A buffer
+/// `<buffer>_n` (one integer) limits each iteration to its first n values (e.g. episodes finished).
+pub fn l3_buffers(c: &Contract) -> Vec<(String, String, Option<String>)> {
+    c.buffers
+        .iter()
+        .filter_map(|b| {
+            let n = b.truth.as_ref()?.strip_prefix("l3/")?.to_string();
+            let cnt = format!("{}_n", b.name);
+            Some((n, b.name.clone(), c.buffer(&cnt).map(|_| cnt)))
+        })
+        .collect()
+}
+
 // ------------------------------------------------------------------ contract_gen.cuh
 
 pub fn cuh(c: &Contract, placed: &[Placed], arena: u64) -> Res<String> {
@@ -222,7 +287,8 @@ pub fn cuh(c: &Contract, placed: &[Placed], arena: u64) -> Res<String> {
     s += "#if __has_include(\"common.cuh\")\n#include \"common.cuh\"  // fta-core (A1): FTA_HD, FTA_EXPORT, fta_cdiv, sentinels\n#endif\n";
     s += "#ifndef FTA_EXPORT\n#define FTA_EXPORT extern \"C\"\n#endif\n#ifndef FTA_HD\n#define FTA_HD __host__ __device__ __forceinline__\n#endif\n";
     s += "#ifndef FTA_LAUNCH_RETURN\n#define FTA_LAUNCH_RETURN() return (int)cudaGetLastError()\n#endif\n";
-    s += "static FTA_HD long long fta_gen_cdiv(long long a, long long b) { return (a + b - 1) / b; }\n\n";
+    s += "static FTA_HD long long fta_gen_cdiv(long long a, long long b) { return (a + b - 1) / b; }\n";
+    s += "#ifndef FTA_HAVE_STEP_CTL\n#define FTA_HAVE_STEP_CTL\n#if !__has_include(\"common.cuh\")\nstruct FtaStepCtl { unsigned long long step; unsigned int nonfinite; unsigned int skipped; };\n#endif\n#endif\n\n";
     s += "// ---- dims\n";
     for (k, d) in &c.dims {
         writeln!(s, "constexpr long long FTA_{} = {};  // {}", upper(k), dimv(c, d)?, dim_str(d)).unwrap();
@@ -252,12 +318,19 @@ pub fn cuh(c: &Contract, placed: &[Placed], arena: u64) -> Res<String> {
           // `injected != nullptr` (verification, L1): use the recorded draws injected[0..injected_n) of\n\
           // call `call` in the reference's order. Otherwise draw from Philox keyed (seed, site, call).\n";
     s += "struct FtaRng {\n    unsigned long long seed;\n    unsigned long long call;\n    const double* injected;\n    unsigned long long injected_n;\n    unsigned int site;\n    unsigned int pad_;\n};\nstatic_assert(sizeof(FtaRng) == 40, \"FtaRng layout\");\n\n";
+    s += "// Call number of a draw. Verification (`injected`): the recorded call the harness chose.\n\
+          // Training: device step counter (`ctl->step`, advanced by the runner's last graph node) times the\n\
+          // kernel's calls per step, plus the repeat index for kernels inside a repeat - so each replay of\n\
+          // the captured graph draws fresh numbers in the reference's call order. Never use a host value.\n";
+    s += "static __device__ __forceinline__ unsigned long long fta_rng_call(const FtaRng& r, const FtaStepCtl* ctl, long long idx,\n    unsigned long long calls_per_step, bool in_repeat) {\n    if (r.injected) return r.call;\n    return (ctl ? ctl->step : 0ull) * calls_per_step + (in_repeat ? (unsigned long long)idx : 0ull);\n}\n\n";
     s += "// ---- one argument struct and launcher per kernel (fields: buffers in contract order, then idx, flags, rng)\n";
     for k in &c.kernels {
         let (st, sz) = args_struct_c(c, k)?;
         s += &st;
         writeln!(s, "static_assert(sizeof({}Args) == {sz}, \"{}Args layout (mirrored in contract_gen.rs)\");", camel(&k.name), camel(&k.name)).unwrap();
         writeln!(s, "constexpr long long FTA_{}_OVER = {};  // launch over [{}]", upper(&k.name), over(c, k)?, k.launch.over.iter().map(dim_str).collect::<Vec<_>>().join(", ")).unwrap();
+        let (cps, inrep) = calls_per_step(c, &k.name)?;
+        writeln!(s, "constexpr unsigned long long FTA_{}_CALLS_PER_STEP = {cps}ull;\nconstexpr bool FTA_{}_RNG_IN_REPEAT = {inrep};", upper(&k.name), upper(&k.name)).unwrap();
         writeln!(s, "FTA_EXPORT int fta_launch_{}(const {}Args* a, cudaStream_t stream);\n", ident(&k.name), camel(&k.name)).unwrap();
     }
     Ok(s)
@@ -270,12 +343,12 @@ fn args_struct_c(c: &Contract, k: &Kernel) -> Res<(String, usize)> {
         let cst = if role == "in" { "const " } else { "" };
         writeln!(s, "    {cst}{}* {}_{role};", c_ty(buf.dtype), ident(&b)).unwrap();
     }
-    s += "    long long idx;\n    unsigned long long flags;\n";
+    s += "    long long idx;\n    unsigned long long flags;\n    const FtaStepCtl* ctl;\n";
     for r in &k.rng {
         writeln!(s, "    FtaRng rng_{};", ident(r)).unwrap();
     }
     s += "};\n";
-    let size = params(k).len() * 8 + 16 + k.rng.len() * 40;
+    let size = args_size(k);
     Ok((s, size))
 }
 
@@ -392,21 +465,21 @@ const _: () = assert!(std::mem::size_of::<Rng>() == 40);
             let m = if role == "in" { "*const" } else { "*mut" };
             writeln!(s, "    pub {}_{role}: {m} {},", ident(&b), rust_ty(buf.dtype)).unwrap();
         }
-        s += "    pub idx: i64,\n    pub flags: u64,\n";
+        s += "    pub idx: i64,\n    pub flags: u64,\n    /// device `FtaStepCtl` (runner step counter); RNG call numbers derive from it\n    pub ctl: *const u8,\n";
         for r in &k.rng {
             writeln!(s, "    pub rng_{}: Rng,", ident(r)).unwrap();
         }
         s += "}\n";
-        let size = params(k).len() * 8 + 16 + k.rng.len() * 40;
+        let size = args_size(k);
         writeln!(s, "const _: () = assert!(std::mem::size_of::<{name}Args>() == {size});").unwrap();
-        writeln!(s, "impl {name}Args {{\n    /// `rng` in contract order ({}).\n    pub fn new(b: &Buffers, idx: i64, rng: &[Rng], flags: u64) -> {name}Args {{", k.rng.len()).unwrap();
+        writeln!(s, "impl {name}Args {{\n    /// `rng` in contract order ({}).\n    pub fn new(b: &Buffers, idx: i64, rng: &[Rng], flags: u64, ctl: *const u8) -> {name}Args {{", k.rng.len()).unwrap();
         writeln!(s, "        assert_eq!(rng.len(), {}, \"{}: rng sites\");", k.rng.len(), k.name).unwrap();
         writeln!(s, "        {name}Args {{").unwrap();
         for (b, role) in params(k) {
             let cast = if role == "in" { " as *const _" } else { "" };
             writeln!(s, "            {}_{role}: b.{}.ptr{cast},", ident(&b), ident(&b)).unwrap();
         }
-        s += "            idx,\n            flags,\n";
+        s += "            idx,\n            flags,\n            ctl,\n";
         for (i, r) in k.rng.iter().enumerate() {
             writeln!(s, "            rng_{}: rng[{i}],", ident(r)).unwrap();
         }
@@ -508,6 +581,15 @@ pub struct KernelInfo {
         }
         Ok(s)
     }
+    s += "/// L2 boundary outputs: (kernel, [(truth name without @call, buffer key; `[idx]` = current row)]).\npub const L2_OUTPUTS: &[(&str, &[(&str, &str)])] = &[\n";
+    for (k, v) in l2_outputs(c) {
+        writeln!(s, "    (\"{k}\", &{v:?}),").unwrap();
+    }
+    s += "];\n\n/// L3 statistics: (spec name, buffer, count buffer).\npub const L3_BUFFERS: &[(&str, &str, Option<&str>)] = &[\n";
+    for (n, b, cnt) in l3_buffers(c) {
+        writeln!(s, "    (\"{n}\", \"{b}\", {cnt:?}),").unwrap();
+    }
+    s += "];\n\n";
     s += "/// One training step (`fta_step`), captured as one CUDA graph by the runner.\npub const ORDER: &[OrderStep] = &[\n";
     s += &order_rs(c, &c.order, 4, &ki)?;
     s += "];\n";
@@ -535,15 +617,15 @@ pub fn module_lib(c: &Contract, module: &str) -> String {
         let n = ident(&k.name);
         writeln!(
             s,
-            "/// Slot `{}` ({}): kernels/{}.cu. `idx` = repeat index, `rng` = one per site {:?}.\npub fn {n}(b: &Buffers, idx: i64, rng: &[Rng], flags: u64, stream: Stream) -> Result<(), String> {{",
+            "/// Slot `{}` ({}): kernels/{}.cu. `idx` = repeat index, `rng` = one per site {:?}.\npub fn {n}(b: &Buffers, idx: i64, rng: &[Rng], flags: u64, ctl: *const u8, stream: Stream) -> Result<(), String> {{",
             k.name, k.slot, k.name, k.rng
         )
         .unwrap();
-        writeln!(s, "    let a = fta_gen::{}Args::new(b, idx, rng, flags);", camel(&k.name)).unwrap();
+        writeln!(s, "    let a = fta_gen::{}Args::new(b, idx, rng, flags, ctl);", camel(&k.name)).unwrap();
         writeln!(s, "    #[cfg(fta_cuda)]\n    {{\n        let e = unsafe {{ fta_launch_{n}(&a, stream) }};\n        return if e == 0 {{ Ok(()) }} else {{ Err(fta_gen::cuda::err_str(e)) }};\n    }}").unwrap();
         s += "    #[allow(unreachable_code)]\n    {\n        let _ = (a, stream);\n        Err(\"built without CUDA\".into())\n    }\n}\n\n";
     }
-    s += "/// (kernel name, launch wrapper) for the runner.\npub const SLOTS: &[(&str, fn(&Buffers, i64, &[Rng], u64, Stream) -> Result<(), String>)] = &[\n";
+    s += "/// (kernel name, launch wrapper) for the runner.\npub const SLOTS: &[(&str, fn(&Buffers, i64, &[Rng], u64, *const u8, Stream) -> Result<(), String>)] = &[\n";
     for k in &ks {
         writeln!(s, "    (\"{}\", {}),", k.name, ident(&k.name)).unwrap();
     }
@@ -612,7 +694,8 @@ pub fn slot_file(c: &Contract, k: &Kernel, placed: &[Placed], ctx: &Ctx) -> Res<
         h.push(format!("Runs in: {ctxs}"));
     }
     if !k.rng.is_empty() {
-        h.push(format!("RNG sites: {} (rng.injected != nullptr -> use recorded draws; else Philox).", k.rng.join(", ")));
+        h.push(format!("RNG sites: {}. Call number: fta_rng_call(rng_<site>, ctl, idx, FTA_{u}_CALLS_PER_STEP, FTA_{u}_RNG_IN_REPEAT)", k.rng.join(", "), u = upper(&k.name)));
+        h.push("  (injected != nullptr -> recorded draws of that call; else Philox keyed (seed, site, call) - never a host counter).".into());
     }
     h.push(String::new());
     h.push(format!("Parts (fta-core; kernels/*.cuh via the fta-core include path): {}", if k.parts.is_empty() { "none listed".to_string() } else { String::new() }));
@@ -653,8 +736,10 @@ pub fn slot_file(c: &Contract, k: &Kernel, placed: &[Placed], ctx: &Ctx) -> Res<
     }
     ps.push("long long idx".into());
     ps.push("unsigned long long flags".into());
+    ps.push("const FtaStepCtl* __restrict__ ctl".into());
     call.push("a->idx".into());
     call.push("a->flags".into());
+    call.push("a->ctl".into());
     for r in &k.rng {
         ps.push(format!("FtaRng rng_{}", ident(r)));
         call.push(format!("a->rng_{}", ident(r)));
@@ -677,7 +762,7 @@ pub fn l1_test(c: &Contract, k: &Kernel) -> String {
     let mut s = format!("//! {GENERATED}.\n//! L1 of slot `{}.{}`: `cargo test -p fta-{} --test {}`.\n", k.module, k.name, ident(&k.module), k.name);
     let cases: Vec<_> = c.l1_cases.iter().filter(|cs| cs.module == k.module && cs.run.contains(&k.name)).collect();
     if cases.is_empty() {
-        writeln!(s, "#[test]\nfn {}_launches() {{\n    fta_gen::l1::smoke(\"{}\", &|b, i, r, f| {}::{}(b, i, r, f, std::ptr::null_mut()));\n}}", ident(&k.name), k.name, crate_of(&k.module), ident(&k.name)).unwrap();
+        writeln!(s, "#[test]\nfn {}_launches() {{\n    fta_gen::l1::smoke(\"{}\", &|b, i, r, f, c| {}::{}(b, i, r, f, c, std::ptr::null_mut()));\n}}", ident(&k.name), k.name, crate_of(&k.module), ident(&k.name)).unwrap();
         return s;
     }
     s += "use fta_gen::l1::{run_case, Launch};\n\n";
@@ -687,7 +772,7 @@ pub fn l1_test(c: &Contract, k: &Kernel) -> String {
         writeln!(s, "        \"{}\",\n        \"{}/kernels/{}.cu\",\n        \"{}\",\n        &[", k.module, dir, k.name, cs.name).unwrap();
         for r in &cs.run {
             let km = c.kernel(r).map(|x| x.module.clone()).unwrap_or_default();
-            writeln!(s, "            Launch {{ kernel: \"{r}\", f: &|b, i, rg, f| {}::{}(b, i, rg, f, std::ptr::null_mut()) }},", crate_of(&km), ident(r)).unwrap();
+            writeln!(s, "            Launch {{ kernel: \"{r}\", f: &|b, i, rg, f, c| {}::{}(b, i, rg, f, c, std::ptr::null_mut()) }},", crate_of(&km), ident(r)).unwrap();
         }
         s += "        ],\n    );\n}\n\n";
     }
@@ -781,7 +866,7 @@ pub fn app_cargo(c: &Contract) -> String {
 
 /// `app/src/slots_gen.rs`: every kernel's launch wrapper in [`KERNELS`] order.
 pub fn app_slots(c: &Contract) -> String {
-    let mut s = format!("//! {GENERATED}.\n//! Launch table in `fta_gen::KERNELS` order (index = kernel id used by `ORDER`/`EVENTS`).\nuse fta_gen::{{Buffers, Rng}};\n\npub type LaunchFn = fn(&Buffers, i64, &[Rng], u64, *mut std::ffi::c_void) -> Result<(), String>;\n\npub const LAUNCH: &[LaunchFn] = &[\n");
+    let mut s = format!("//! {GENERATED}.\n//! Launch table in `fta_gen::KERNELS` order (index = kernel id used by `ORDER`/`EVENTS`).\nuse fta_gen::{{Buffers, Rng}};\n\npub type LaunchFn = fn(&Buffers, i64, &[Rng], u64, *const u8, *mut std::ffi::c_void) -> Result<(), String>;\n\npub const LAUNCH: &[LaunchFn] = &[\n");
     for k in &c.kernels {
         writeln!(s, "    fta_{}::{},", ident(&k.module), ident(&k.name)).unwrap();
     }

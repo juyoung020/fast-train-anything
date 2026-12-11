@@ -18,7 +18,7 @@ use std::path::Path;
 /// One kernel of the case, bound to its launch wrapper.
 pub struct Launch<'a> {
     pub kernel: &'a str,
-    pub f: &'a dyn Fn(&Buffers, i64, &[Rng], u64) -> Result<(), String>,
+    pub f: &'a dyn Fn(&Buffers, i64, &[Rng], u64, *const u8) -> Result<(), String>,
 }
 
 fn sentinel(d: DType) -> Vec<u8> {
@@ -141,7 +141,10 @@ struct Out {
 }
 
 fn run_once(case: &st::File, launches: &[Launch], index: i64, perturb_env: Option<usize>) -> Result<Vec<Out>, String> {
-    let mem = DevMem::new(cg::ARENA_BYTES)?;
+    // arena + a zeroed FtaStepCtl (device step 0) after it
+    let mem = DevMem::new(cg::ARENA_BYTES + 256)?;
+    mem.upload(cg::ARENA_BYTES, &[0u8; 16])?;
+    let ctl = unsafe { mem.ptr.add(cg::ARENA_BYTES) } as *const u8;
     for b in cg::BUFFERS {
         let s = sentinel(b.dtype);
         let fill: Vec<u8> = s.iter().cycle().take(b.bytes).copied().collect();
@@ -191,7 +194,7 @@ fn run_once(case: &st::File, launches: &[Launch], index: i64, perturb_env: Optio
             rngs.push(r);
         }
         let bufs = unsafe { Buffers::from_base(mem.ptr) };
-        (l.f)(&bufs, index, &rngs, flags).map_err(|e| format!("launch {}: {e}", l.kernel))?;
+        (l.f)(&bufs, index, &rngs, flags, ctl).map_err(|e| format!("launch {}: {e}", l.kernel))?;
         cuda::sync().map_err(|e| format!("{}: {e}", l.kernel))?;
     }
     let mut outs = vec![];
@@ -328,13 +331,14 @@ pub fn run_case(manifest_dir: &str, module: &str, slot_file: &str, case: &str, l
 
 /// A slot no L1 case covers: launch it once on zeroed inputs and require no launch/kernel error.
 /// Correctness of such slots is judged only by `tfa verify` (L2/L3).
-pub fn smoke(kernel: &str, f: &dyn Fn(&Buffers, i64, &[Rng], u64) -> Result<(), String>) {
-    let mem = DevMem::new(cg::ARENA_BYTES).unwrap_or_else(|e| panic!("FAIL L1 {kernel}  {e}"));
-    mem.upload(0, &vec![0u8; cg::ARENA_BYTES]).unwrap();
+pub fn smoke(kernel: &str, f: &dyn Fn(&Buffers, i64, &[Rng], u64, *const u8) -> Result<(), String>) {
+    let mem = DevMem::new(cg::ARENA_BYTES + 256).unwrap_or_else(|e| panic!("FAIL L1 {kernel}  {e}"));
+    mem.upload(0, &vec![0u8; cg::ARENA_BYTES + 256]).unwrap();
+    let ctl = unsafe { mem.ptr.add(cg::ARENA_BYTES) } as *const u8;
     let ki = cg::kernel_info(kernel).unwrap();
     let rngs: Vec<Rng> = (0..ki.rng.len()).map(|i| Rng { seed: 0, call: 0, injected: std::ptr::null(), injected_n: 0, site: i as u32, _pad: 0 }).collect();
     let bufs = unsafe { Buffers::from_base(mem.ptr) };
-    f(&bufs, 0, &rngs, u64::MAX).unwrap_or_else(|e| panic!("FAIL L1 {kernel}  launch: {e}"));
+    f(&bufs, 0, &rngs, u64::MAX, ctl).unwrap_or_else(|e| panic!("FAIL L1 {kernel}  launch: {e}"));
     cuda::sync().unwrap_or_else(|e| panic!("FAIL L1 {kernel}  {e}"));
     eprintln!("note: {kernel} has no L1 case; only launched (correctness: tfa verify L2/L3)");
 }

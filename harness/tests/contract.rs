@@ -134,3 +134,17 @@ fn cli_output_is_r8() {
     assert_eq!(o.status.code(), Some(0), "{}", String::from_utf8_lossy(&o.stdout));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn rejects_rng_kernel_that_runs_twice_and_accepts_l3_truth() {
+    let (mut c, s) = load();
+    // reset_done also at top level: two call numberings for one site
+    c.order.push(tfa::contract_types::Step::Kernel("reset_done".into()));
+    has(&run(&c, &s), "rng-order", &["kernel=reset_done", "2 times"]);
+    // an L3 statistics buffer names a spec invariant
+    let (mut c, s) = load();
+    c.buffers.iter_mut().find(|b| b.name == "ep_stats").unwrap().truth = Some("l3/ep_return".into());
+    assert!(run(&c, &s).is_empty());
+    c.buffers.iter_mut().find(|b| b.name == "ep_stats").unwrap().truth = Some("l3/nope".into());
+    has(&run(&c, &s), "buffer", &["l3/nope"]);
+}

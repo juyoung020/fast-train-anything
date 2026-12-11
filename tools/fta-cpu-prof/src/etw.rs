@@ -287,24 +287,22 @@ fn start_session(hz: u32, pmu: bool, notes: &mut Vec<String>) -> Result<(Session
     let mut p0 = new_props(0, ncpu);
     unsafe { ControlTraceW(0, name.as_ptr(), &mut p0.p, EVENT_TRACE_CONTROL_STOP) };
     let flags = FLAG_PROCESS | FLAG_THREAD | FLAG_CSWITCH | FLAG_DISPATCHER | FLAG_PROFILE | FLAG_VIRTUAL_ALLOC;
-    let flags = if std::env::var_os("FTA_ETW_OLD_EVENTS").is_some() { flags & !FLAG_VIRTUAL_ALLOC } else { flags }; // TEMP overhead A/B
     let mut p = new_props(flags, ncpu);
     let mut h = 0u64;
     let st = unsafe { StartTraceW(&mut h, name.as_ptr(), &mut p.p) };
     if st != 0 { return Err(format!("{START_ERR}: StartTraceW = {st} (5 = access denied: not elevated)")); }
     let mut sess = Session { handle: h, name, ncpu, stopped: false, lost: 0, rt_lost: 0, interval_restore: None };
 
-    // kernel stack walks on SampledProfile, CSwitch (switched-in stack), ReadyThread (waker's
-    // stack) and VirtualAlloc (allocating stack)
+    // kernel stack walks on SampledProfile, CSwitch (switched-in stack) and VirtualAlloc
+    // (allocating stack). ReadyThread is NOT stack-walked: a walk per wake-up cost the lock
+    // fixture +10 % (measured A/B, 15 reps: +9.7 % with, −3.9 % without) and carried only kernel
+    // frames; the readying thread is the one running on that CPU (tracked from CSwitch).
     let ids = [
         ClassicEventId { guid: PERFINFO_GUID, ty: 46, reserved: [0; 7] },
         ClassicEventId { guid: THREAD_GUID, ty: 36, reserved: [0; 7] },
-        ClassicEventId { guid: THREAD_GUID, ty: 50, reserved: [0; 7] },
         ClassicEventId { guid: PAGEFAULT_GUID, ty: 98, reserved: [0; 7] },
     ];
-    // (measured: dropping the CSwitch or all stack walks did not lower target overhead beyond noise)
-    let nids = if std::env::var_os("FTA_ETW_OLD_EVENTS").is_some() { 2 } else { ids.len() }; // TEMP overhead A/B
-    let st = unsafe { TraceSetInformation(sess.handle, INFO_STACK_TRACING, ids.as_ptr() as *const c_void, (nids * std::mem::size_of::<ClassicEventId>()) as u32) };
+    let st = unsafe { TraceSetInformation(sess.handle, INFO_STACK_TRACING, ids.as_ptr() as *const c_void, std::mem::size_of_val(&ids) as u32) };
     if st != 0 { notes.push(format!("ETW: stack tracing not enabled (TraceSetInformation = {st}); samples have no stacks")); }
 
     // sampling interval (global; restored on stop)
@@ -398,7 +396,9 @@ struct Consumer {
     /// per tid: recent events waiting for their StackWalk (ts, AW_* kind, index)
     awaiting: HashMap<u32, [(u64, u8, u32); 3]>,
     allocs: Vec<Alloc>,
-    ready_by_ts: HashMap<u64, u32>,
+    /// thread running on each CPU (from CSwitch) and tid → pid of every thread (Thread start/rundown)
+    cpu_cur: Vec<u32>,
+    tid_pid: HashMap<u32, u32>,
     alloc_events: u64,
     alloc_bytes: u64,
     alloc_next: f64,
@@ -444,23 +444,10 @@ impl Consumer {
             if op != 32 { return; }
             let ets = u64a(0);
             let (spid, tid) = (u32a(8), u32a(12));
-            // ReadyThread of a target thread: the stack walk names the readying thread (any process)
-            let ready = if self.ready_by_ts.is_empty() { None } else { self.ready_by_ts.remove(&ets) };
-            if let Some(ri) = ready {
-                let t = &mut self.trans[ri as usize];
-                t.wk_pid = spid;
-                t.wk_tid = tid;
-                if spid != self.pid { return; }
-            } else if spid != self.pid { return; }
+            if spid != self.pid { return; }
             self.stack_events += 1;
-            let (kind, idx) = match ready {
-                Some(ri) => (AW_TRANS, ri),
-                None => {
-                    let Some(aw) = self.awaiting.get(&tid).copied() else { return };
-                    let Some(&(_, kind, idx)) = aw.iter().find(|a| a.0 == ets && a.2 != u32::MAX) else { return };
-                    (kind, idx)
-                }
-            };
+            let Some(aw) = self.awaiting.get(&tid).copied() else { return };
+            let Some(&(_, kind, idx)) = aw.iter().find(|a| a.0 == ets && a.2 != u32::MAX) else { return };
             // user frames only, leaf first
             self.scratch.clear();
             let mut i = 16;
@@ -514,6 +501,8 @@ impl Consumer {
                     let (new, old) = (u32a(0), u32a(4));
                     let (old_wait, old_state) = (d.get(12).copied().unwrap_or(0), d.get(14).copied().unwrap_or(0));
                     let cpu = r.processor_number as usize;
+                    if cpu >= self.cpu_cur.len() { self.cpu_cur.resize(cpu + 1, 0); }
+                    self.cpu_cur[cpu] = new;
                     if !self.pmc_tot.is_empty() {
                         if let Some(v) = pmc_values(r) {
                             if cpu >= self.pmc_last.len() { self.pmc_last.resize(cpu + 1, None); }
@@ -539,15 +528,21 @@ impl Consumer {
                 50 => {
                     let t = u32a(0);
                     if self.is_target(t) {
-                        // logged in the readying thread's context; its identity and stack come with
-                        // the StackWalk event of the same timestamp (none: idle / DPC → timer)
-                        let idx = self.trans.len() as u32;
-                        self.trans.push(Tr::new(ts, t, TR_READIED, 0));
-                        if self.ready_by_ts.len() > 1 << 16 { self.ready_by_ts.clear(); }
-                        self.ready_by_ts.insert(ts, idx);
+                        // logged on the readying CPU: the waker is the thread running there
+                        // (idle 0 = interrupt/DPC → kernel; timer waits are relabelled later)
+                        let mut tr = Tr::new(ts, t, TR_READIED, 0);
+                        let w = self.cpu_cur.get(r.processor_number as usize).copied().unwrap_or(0);
+                        if w != 0 {
+                            tr.wk_tid = w;
+                            tr.wk_pid = if self.tids.contains(&w) { self.pid } else { self.tid_pid.get(&w).copied().unwrap_or(0) };
+                        }
+                        self.trans.push(tr);
                     }
                 }
-                1 | 3 => { if u32a(0) == self.pid { self.tids.insert(u32a(4)); } }
+                1 | 3 => {
+                    self.tid_pid.insert(u32a(4), u32a(0));
+                    if u32a(0) == self.pid { self.tids.insert(u32a(4)); }
+                }
                 // thread end: keep the tid — its final CSwitch (PMC delta, last transition) may still follow
                 _ => {}
             }
@@ -682,7 +677,8 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
         scratch: Vec::with_capacity(256),
         first_ts: 0,
         allocs: vec![],
-        ready_by_ts: HashMap::new(),
+        cpu_cur: vec![],
+        tid_pid: HashMap::new(),
         alloc_events: 0,
         alloc_bytes: 0,
         alloc_next: 0.0,
@@ -1019,7 +1015,7 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
     rep.backend = Backend {
         name: "windows-etw".into(),
         admin: true,
-        reason: "elevated: ETW kernel system-logger session (SampledProfile + CSwitch + ReadyThread with kernel stack walks); target is never suspended".into(),
+        reason: "elevated: ETW kernel system-logger session (SampledProfile + CSwitch + ReadyThread + VirtualAlloc; stack walks on samples, switch-ins and allocations); target is never suspended".into(),
     };
     let secs = wall_ns as f64 / 1e9;
     rep.wall_ns = wall_ns;
@@ -1055,7 +1051,7 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
     }
     // off-CPU: run-queue latency + wakers
     rep.offcpu.available = true;
-    rep.offcpu.reason = "ETW CSwitch + ReadyThread; the readying thread is named by the ReadyThread stack walk (kernel frames only), its user stack is its latest running sample at most 2 sampling periods before the wake; run-queue latency = ready (woken or preempted) → next switch-in".into();
+    rep.offcpu.reason = "ETW CSwitch + ReadyThread; the readying thread is the one running on the readying CPU (CSwitch-tracked), its user stack is its latest running sample at most 2 sampling periods before the wake; run-queue latency = ready (woken or preempted) → next switch-in".into();
     if !runq_ns.is_empty() {
         runq_ns.sort_unstable();
         let n = runq_ns.len();

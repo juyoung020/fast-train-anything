@@ -260,3 +260,73 @@ fn empty_slot_fails_its_l1_with_sentinel() {
     assert!(ok, "correct body failed:\n{out2}");
     assert!(!ok3, "cross-env read passed:\n{out3}");
 }
+
+#[test]
+fn generated_l2_outputs_l3_and_rng_call_plan() {
+    let n = project().join("native");
+    let rs = std::fs::read_to_string(n.join("gen/src/contract_gen.rs")).unwrap();
+    // single-kernel L1 cases give L2 its boundary outputs; the case's row becomes the run-time row
+    assert!(rs.contains(r#"("sim_step", &[("physics_step/out/0", "state")]),"#), "{rs}");
+    assert!(rs.contains(r#"("observe", &[("observe/out/0", "obs_buf[idx]")]),"#), "{rs}");
+    assert!(rs.contains(r#"("policy_value", &[("policy_forward/out/1", "val_buf[idx]")]),"#), "{rs}");
+    assert!(rs.contains("pub const L3_BUFFERS: &[(&str, &str, Option<&str>)] = &[\n];"), "{rs}");
+    assert!(rs.contains("pub ctl: *const u8,"));
+    let h = std::fs::read_to_string(n.join("gen/contract_gen.cuh")).unwrap();
+    assert!(h.contains("constexpr unsigned long long FTA_RESET_DONE_CALLS_PER_STEP = 128ull;\nconstexpr bool FTA_RESET_DONE_RNG_IN_REPEAT = true;"), "{h}");
+    assert!(h.contains("constexpr unsigned long long FTA_ITER_SETUP_CALLS_PER_STEP = 1ull;\nconstexpr bool FTA_ITER_SETUP_RNG_IN_REPEAT = false;"), "{h}");
+    assert!(h.contains("return (ctl ? ctl->step : 0ull) * calls_per_step"), "{h}");
+    let k = std::fs::read_to_string(n.join("sim/kernels/reset_done.cu")).unwrap();
+    assert!(k.contains("const FtaStepCtl* __restrict__ ctl") && k.contains("fta_rng_call(rng_<site>, ctl, idx, FTA_RESET_DONE_CALLS_PER_STEP"), "{k}");
+}
+
+/// A probe slot writes its RNG call number and index; three replays of the captured graph must
+/// see calls 0, 1, 2 (the device step), and the generated `Slots::l3` returns them.
+#[test]
+fn rng_call_advances_with_device_step_in_graph() {
+    if Command::new("nvidia-smi").arg("-L").output().map(|o| !o.status.success()).unwrap_or(true) {
+        eprintln!("skip: no GPU");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("tfa_d2_rng_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("native")).unwrap();
+    let mut c = Contract::load(&fixture("contract.yaml")).unwrap();
+    let mut probe = c.buffer("lr").unwrap().clone();
+    probe.name = "rng_probe".into();
+    probe.shape = vec![2.into()];
+    probe.truth = Some("l3/inv/rng_call".into());
+    c.buffers.push(probe);
+    c.kernels.iter_mut().find(|k| k.name == "iter_setup").unwrap().writes.push("rng_probe".into());
+    c.save(&dir.join("native/contract.yaml")).unwrap();
+    let mut spec = tfa::spec_types::Spec::load(&fixture("spec.yaml")).unwrap();
+    spec.invariants.push(tfa::spec_types::Invariant { name: "inv/rng_call".into(), kind: "per_step".into(), text: String::new() });
+    spec.save(&dir.join(".tfa/baseline/spec.yaml")).unwrap();
+    let (code, out) = tfa(&dir, &["native", "new"]);
+    assert_eq!(code, 0, "{out}");
+    let n = dir.join("native");
+    let f = n.join("algo/kernels/iter_setup.cu");
+    let body = "    if (blockIdx.x == 0 && threadIdx.x == 0) {\n        rng_probe_out[0] = (float)fta_rng_call(rng_train_iteration_permutation, ctl, idx, FTA_ITER_SETUP_CALLS_PER_STEP, FTA_ITER_SETUP_RNG_IN_REPEAT);\n        rng_probe_out[1] = (float)idx;\n    }\n";
+    let src = std::fs::read_to_string(&f).unwrap().replace("    // SLOT BODY: empty - fill it.\n", body);
+    std::fs::write(&f, src).unwrap();
+    let vin = dir.join("verify_in");
+    std::fs::create_dir_all(&vin).unwrap();
+    std::fs::write(vin.join("cases.json"), r#"{"cases":[{"name":"l3","layer":"L3","iters":3}]}"#).unwrap();
+    let o = Command::new("cargo")
+        .current_dir(&n)
+        .args(["run", "-q", "-p", "fta-app", "--", "--fta-verify"])
+        .env("CARGO_TARGET_DIR", n.join("target"))
+        .env("FTA_CUDA_ARCHS", "sm_120")
+        .env("FTA_VERIFY_IN", &vin)
+        .env("FTA_VERIFY_OUT", dir.join("verify_out"))
+        .output()
+        .unwrap();
+    let log = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+    let done = std::fs::read_to_string(dir.join("verify_out/DONE")).unwrap_or_else(|_| panic!("no DONE:\n{log}"));
+    assert!(done.contains("\"errors\":{}"), "{done}\n{log}");
+    let t = st::load(&dir.join("verify_out/l3.safetensors")).unwrap();
+    let v = t["inv/rng_call"].f64s().unwrap();
+    // [call, idx] per iteration: fresh call number each graph replay; top-level kernel after the
+    // rollout repeat runs with idx = t_len
+    assert_eq!(v, vec![0.0, 128.0, 1.0, 128.0, 2.0, 128.0], "{log}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
