@@ -48,6 +48,9 @@ pub struct KernelStatic {
     pub user_cmem_b: u32,
     pub code_b: u64,
     pub mix: Option<sass::Mix>,
+    /// code offsets of spill/refill instructions (EIATTR 0x55 annotations), if emitted
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub spill_sites: Option<Vec<u32>>,
     pub flags: Vec<String>,
     pub source: String,
 }
@@ -252,6 +255,16 @@ pub fn analyze_cubin(data: &[u8], arch_hint: u32, want_sass: bool) -> Result<Cub
                     nvinfo::MAXREG_COUNT => k.maxreg = Some(a.scalar()),
                     nvinfo::NUM_BARRIERS => k.barriers = a.scalar(),
                     nvinfo::CBANK_PARAM_SIZE => k.param_b = a.scalar(),
+                    nvinfo::ANNOTATIONS => {
+                        let mut sites = k.spill_sites.take().unwrap_or_default();
+                        for r in a.data.chunks_exact(8) {
+                            if u32::from_le_bytes(r[..4].try_into().unwrap()) == nvinfo::ANNOT_SPILL_REFILL {
+                                sites.push(u32::from_le_bytes(r[4..].try_into().unwrap()));
+                            }
+                        }
+                        sites.sort_unstable();
+                        k.spill_sites = Some(sites);
+                    }
                     _ => {}
                 }
             },
@@ -272,10 +285,17 @@ pub fn analyze_cubin(data: &[u8], arch_hint: u32, want_sass: bool) -> Result<Cub
                 let funcs = sass::split_functions(&text);
                 for k in &mut kernels {
                     if let Some(ins) = funcs.get(&k.name) {
-                        let m = sass::mix(ins);
-                        k.spill_load_b = m.ldl_bytes as u32;
-                        k.spill_store_b = m.stl_bytes as u32;
-                        k.spill_source = "sass".into();
+                        let m = sass::mix(ins, k.spill_sites.as_deref());
+                        if k.spill_sites.is_some() || (m.ldl_bytes == 0 && m.stl_bytes == 0) {
+                            k.spill_load_b = m.spill_ld_bytes as u32;
+                            k.spill_store_b = m.spill_st_bytes as u32;
+                            k.spill_source = "elf-annotations+sass".into();
+                        } else {
+                            // no annotations: all local traffic is an upper bound on spills
+                            k.spill_load_b = m.ldl_bytes as u32;
+                            k.spill_store_b = m.stl_bytes as u32;
+                            k.spill_source = "sass-upper-bound".into();
+                        }
                         k.mix = Some(m);
                     }
                 }
@@ -380,7 +400,7 @@ pub fn analyze_path(path: &Path, opt: &Options) -> Result<Report, String> {
         }
     };
     if let Some(log) = &opt.ptxas_log {
-        let text = std::fs::read_to_string(log).map_err(|e| format!("{}: {e}", log.display()))?;
+        let text = String::from_utf8_lossy(&std::fs::read(log).map_err(|e| format!("{}: {e}", log.display()))?).into_owned();
         apply_ptxas(&mut rep, &ptxas::parse(&text));
     }
     Ok(rep)

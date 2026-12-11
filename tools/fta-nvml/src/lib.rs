@@ -489,3 +489,23 @@ mod tests {
         assert_eq!(std::mem::size_of::<Memory>(), 24);
     }
 }
+
+/// Per-query latency breakdown (µs) — diagnostic only.
+pub fn debug_call_costs(n: &Nvml, d: Device) {
+    macro_rules! t { ($name:literal, $e:expr) => {{
+        let t = Instant::now(); for _ in 0..20 { let _ = $e; }
+        println!("  {:<12} {:>8.1} us", $name, t.elapsed().as_secs_f64() * 1e6 / 20.0);
+    }}}
+    let mut c = 0; let mut m64 = 0u64; let mut u = Utilization::default(); let mut m = Memory::default(); let mut p: c_int = 0;
+    t!("clock_sm", call!(n.clock(d.0, 1, &mut c)));
+    t!("clock_mem", call!(n.clock(d.0, 2, &mut c)));
+    t!("max_clock", call!(n.max_clock(d.0, 1, &mut c)));
+    t!("reasons", call!(n.reasons(d.0, &mut m64)));
+    t!("power", call!(n.power(d.0, &mut c)));
+    t!("power_limit", call!(n.power_limit(d.0, &mut c)));
+    t!("temp", call!(n.temp(d.0, 0, &mut c)));
+    t!("util", call!(n.util(d.0, &mut u)));
+    t!("mem", call!(n.mem(d.0, &mut m)));
+    t!("pstate", call!(n.pstate(d.0, &mut p)));
+    t!("fan", call!(n.fan(d.0, &mut c)));
+}

@@ -134,12 +134,12 @@ const IO: &[&str] = &[
     "NtReadFile", "NtWriteFile", "NtDeviceIoControlFile", "ReadFile", "WriteFile", "NtFlushBuffersFile", "recv", "WSARecv", "send", "select",
     "NtWaitForWorkViaWorkerFactory_io", "read", "pread", "write", "poll", "epoll_wait", "NtCreateFile", "NtQueryDirectoryFile", "py:readinto (", "py:read (",
 ];
-const SLEEP: &[&str] = &["NtDelayExecution", "SleepEx", "Sleep", "nanosleep", "clock_nanosleep", "usleep", "py:sleep ("];
+const SLEEP: &[&str] = &["::sleep", "pysleep", "NtDelayExecution", "SleepEx", "Sleep", "nanosleep", "clock_nanosleep", "usleep", "py:sleep ("];
 
 fn any_match(labels: &[&str], pats: &[&str], whole_func: bool) -> bool {
     labels.iter().any(|l| {
         let func = l.split_once('!').map(|x| x.1).unwrap_or(l);
-        pats.iter().any(|p| if whole_func && !p.starts_with("py:") { func == *p || func.starts_with(&format!("{p}<")) } else { l.contains(p) })
+        pats.iter().any(|p| if whole_func && !p.starts_with("py:") && !p.contains("::") { func == *p || func.starts_with(&format!("{p}<")) } else { l.contains(p) })
     })
 }
 

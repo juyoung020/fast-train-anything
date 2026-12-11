@@ -127,3 +127,56 @@ pub fn read_pdb_path(mem: &dyn Mem, base: u64, pe: &PeInfo) -> Option<String> {
     }
     None
 }
+
+/// A PE file on disk viewed as if mapped at `base` (RVA → file offset via the section table),
+/// so symbols can be read after the target exited.
+pub struct FileImage {
+    pub base: u64,
+    data: Vec<u8>,
+    secs: Vec<(u32, u32, u32, u32)>, // va, vsize, raw_ptr, raw_size
+    hdr_size: u32,
+}
+
+impl FileImage {
+    pub fn open(path: &str, base: u64) -> Option<Self> {
+        let data = std::fs::read(path).ok()?;
+        if data.len() < 64 || &data[..2] != b"MZ" { return None; }
+        let lfanew = u32::from_le_bytes(data[0x3c..0x40].try_into().ok()?) as usize;
+        let nsec = u16::from_le_bytes(data.get(lfanew + 6..lfanew + 8)?.try_into().ok()?) as usize;
+        let opt = u16::from_le_bytes(data.get(lfanew + 20..lfanew + 22)?.try_into().ok()?) as usize;
+        let hdr_size = u32::from_le_bytes(data.get(lfanew + 24 + 60..lfanew + 24 + 64)?.try_into().ok()?);
+        let so = lfanew + 24 + opt;
+        let mut secs = vec![];
+        for i in 0..nsec {
+            let c = data.get(so + i * 40..so + i * 40 + 40)?;
+            let g = |o: usize| u32::from_le_bytes(c[o..o + 4].try_into().unwrap());
+            secs.push((g(12), g(8), g(20), g(16)));
+        }
+        Some(FileImage { base, data, secs, hdr_size })
+    }
+}
+
+impl Mem for FileImage {
+    fn read(&self, addr: u64, buf: &mut [u8]) -> bool {
+        let Some(rva) = addr.checked_sub(self.base) else { return false };
+        let rva = rva as u32;
+        let off = if rva < self.hdr_size { Some(rva as usize) } else {
+            self.secs.iter().find(|s| rva >= s.0 && rva < s.0 + s.1.max(s.3)).and_then(|s| {
+                let d = rva - s.0;
+                if d < s.3 { Some((s.2 + d) as usize) } else { None }
+            })
+        };
+        let Some(off) = off else { return false };
+        match self.data.get(off..off + buf.len()) {
+            Some(src) => { buf.copy_from_slice(src); true }
+            None => {
+                // allow short reads at the end of a section (names near the end)
+                let Some(src) = self.data.get(off..) else { return false };
+                let n = src.len().min(buf.len());
+                buf[..n].copy_from_slice(&src[..n]);
+                buf[n..].fill(0);
+                n > 0
+            }
+        }
+    }
+}

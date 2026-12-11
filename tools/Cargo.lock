@@ -180,6 +180,10 @@ name = "fta-prof"
 version = "0.1.0"
 dependencies = [
  "bincode",
+ "fta-cpu-prof",
+ "fta-gpu-static",
+ "fta-gpu-trace",
+ "fta-nvml",
  "fta-prof-model",
  "rayon",
  "regex",

@@ -76,3 +76,8 @@ pub fn parse(d: &[u8]) -> Result<Vec<Attr>, String> {
     }
     Ok(out)
 }
+
+/// Per-kernel annotation list: records of (u32 kind, u32 code offset).
+pub const ANNOTATIONS: u8 = 0x55;
+/// Annotation kind printed by cuobjdump as "SpillRefill".
+pub const ANNOT_SPILL_REFILL: u32 = 1;

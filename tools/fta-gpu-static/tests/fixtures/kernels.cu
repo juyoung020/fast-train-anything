@@ -13,7 +13,7 @@ __global__ void __launch_bounds__(256) smem_reduce(const float* a, float* out, i
     int t = threadIdx.x; int i = blockIdx.x * 256 + t;
     s[t] = i < n ? a[i] : 0.f; __syncthreads();
     for (int k = 128; k > 0; k >>= 1) { if (t < k) s[t] += s[t + k]; __syncthreads(); }
-    float v = s[0];
+    float v = s[t & 31];
     for (int o = 16; o > 0; o >>= 1) v += __shfl_down_sync(0xffffffff, v, o);
     if (t == 0) out[blockIdx.x] = v;
 }

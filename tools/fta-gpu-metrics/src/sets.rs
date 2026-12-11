@@ -29,8 +29,8 @@ pub fn section_metrics(s: Section) -> &'static [&'static str] {
             "sm__warps_active.avg.per_cycle_active",
         ],
         Section::MemoryWorkload => &[
-            "dram__bytes_read.sum",
-            "dram__bytes_write.sum",
+            "dram__bytes_op_read.sum",
+            "dram__bytes_op_write.sum",
             "lts__t_bytes.sum",
             "l1tex__t_bytes.sum",
             "l1tex__t_sectors_pipe_lsu_mem_global_op_ld.sum",
@@ -80,13 +80,15 @@ pub fn section_metrics(s: Section) -> &'static [&'static str] {
 /// Minimal set for top-K deep profiling: SOL + occupancy + memory bytes/coalescing + bank conflicts.
 /// Chosen to fit in few passes (see `estimate_passes`).
 pub const MINIMAL: &[&str] = &[
+    // Single-counter proxies only: the SOL "max of breakdowns" metrics (sm__throughput 7 passes,
+    // l1tex__throughput 6, gpu__compute_memory_throughput 5, lts__throughput 4 on GB203) are in FULL.
     "gpu__time_duration.sum",
-    "sm__throughput.avg.pct_of_peak_sustained_elapsed",
-    "gpu__compute_memory_throughput.avg.pct_of_peak_sustained_elapsed",
     "dram__throughput.avg.pct_of_peak_sustained_elapsed",
-    "lts__throughput.avg.pct_of_peak_sustained_elapsed",
-    "dram__bytes_read.sum",
-    "dram__bytes_write.sum",
+    "dram__bytes_op_read.sum",
+    "dram__bytes_op_write.sum",
+    "lts__t_bytes.sum",
+    "smsp__issue_active.avg.pct_of_peak_sustained_active",
+    "sm__pipe_fma_cycles_active.avg.pct_of_peak_sustained_active",
     "sm__warps_active.avg.pct_of_peak_sustained_active",
     "l1tex__t_sectors_pipe_lsu_mem_global_op_ld.sum",
     "l1tex__t_requests_pipe_lsu_mem_global_op_ld.sum",
@@ -117,7 +119,7 @@ pub fn derive(m: &mut BTreeMap<String, f64>) {
     let mut add = Vec::new();
     if let Some(v) = ratio(get(m, "l1tex__t_sectors_pipe_lsu_mem_global_op_ld.sum"), get(m, "l1tex__t_requests_pipe_lsu_mem_global_op_ld.sum")) { add.push(("fta__sectors_per_request_ld", v)); }
     if let Some(v) = ratio(get(m, "l1tex__t_sectors_pipe_lsu_mem_global_op_st.sum"), get(m, "l1tex__t_requests_pipe_lsu_mem_global_op_st.sum")) { add.push(("fta__sectors_per_request_st", v)); }
-    if let (Some(r), Some(w)) = (get(m, "dram__bytes_read.sum"), get(m, "dram__bytes_write.sum")) { add.push(("fta__dram_bytes", r + w)); }
+    if let (Some(r), Some(w)) = (get(m, "dram__bytes_op_read.sum"), get(m, "dram__bytes_op_write.sum")) { add.push(("fta__dram_bytes", r + w)); }
     let bc: f64 = ["l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_ld.sum", "l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_st.sum"].iter().filter_map(|k| get(m, k)).sum();
     if m.contains_key("l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_ld.sum") { add.push(("fta__shared_bank_conflicts", bc)); }
     // FP32 FLOPs = 2*FFMA + FADD + FMUL ; FP16 FMA counted as 2 ; FP64 likewise.

@@ -95,12 +95,16 @@ fn supervise(child: &mut Child, budget: &Budget, live: &mut Option<LiveGpu>, o: 
     }
 }
 
-fn stop_child(child: &mut Child, stop_file: Option<&Path>, grace: Duration) -> Option<i32> {
+/// Ask the injection to flush (control file), wait until the trace file stops growing, then kill.
+fn stop_child(child: &mut Child, ctl: Option<&Path>, trace: &Path, grace: Duration) -> Option<i32> {
     if let Ok(Some(s)) = child.try_wait() { return s.code(); }
-    if let Some(p) = stop_file { let _ = std::fs::write(p, b"stop"); }
+    if let Some(p) = ctl { let _ = fta_gpu_trace::control::send(p, "flush"); }
     let t = Instant::now();
+    let mut last = (u64::MAX, Instant::now());
     while t.elapsed() < grace {
         if let Ok(Some(s)) = child.try_wait() { return s.code(); }
+        let len = std::fs::metadata(trace).map(|m| m.len()).unwrap_or(0);
+        if len != last.0 { last = (len, Instant::now()); } else if last.1.elapsed() > Duration::from_millis(300) { break; }
         std::thread::sleep(Duration::from_millis(20));
     }
     let _ = child.kill();
@@ -140,7 +144,7 @@ fn one_pass(o: &Opts, budget_s: f64, extra_env: &[(String, String)], info: &mut 
     let budget = Budget::new(budget_s);
     let mut env: Vec<(String, String)> = extra_env.to_vec();
     let trace_file = o.out.join("gpu.fgt");
-    let stop_file = o.out.join("gpu.stop");
+    let stop_file = o.out.join("gpu.ctl");
     let _ = std::fs::remove_file(&trace_file);
     let _ = std::fs::remove_file(&stop_file);
     let mut live = None;
@@ -161,7 +165,7 @@ fn one_pass(o: &Opts, budget_s: f64, extra_env: &[(String, String)], info: &mut 
     let mut child = spawn(&o.cmd, &env, &o.out.join("target.log"))?;
     let cpu = cpu_thread(child.id(), o.cpu_hz, budget.remaining().as_secs_f64());
     let stop = supervise(&mut child, &budget, &mut live, o);
-    let code = stop_child(&mut child, Some(&stop_file), Duration::from_secs(3));
+    let code = stop_child(&mut child, live.as_ref().map(|_| stop_file.as_path()), &trace_file, Duration::from_secs(3));
     merge_cpu(&mut s, info, cpu.join().ok().map(Ok));
     if let Some(n) = nv { n.finish_into(&mut s); }
     if live.is_some() && trace_file.exists() {
@@ -176,9 +180,9 @@ fn one_pass(o: &Opts, budget_s: f64, extra_env: &[(String, String)], info: &mut 
     Ok((s, stop, code))
 }
 
-/// Env understood by the injection library (output stream + stop file).
-fn fta_gpu_trace_env(trace: &Path, stop: &Path) -> Vec<(String, String)> {
-    vec![("FTA_GPU_TRACE_OUT".into(), trace.display().to_string()), ("FTA_GPU_TRACE_STOP".into(), stop.display().to_string())]
+/// Env understood by the injection library (output stream + control file).
+fn fta_gpu_trace_env(trace: &Path, ctl: &Path) -> Vec<(String, String)> {
+    vec![("FTA_TRACE_OUT".into(), trace.display().to_string()), ("FTA_TRACE_CTL".into(), ctl.display().to_string())]
 }
 
 pub fn run(o: &Opts) -> Result<Bundle, String> {
@@ -233,26 +237,57 @@ pub fn pick_deep_kernels(s: &Session, re: Option<&str>, k: usize) -> Vec<String>
     s.kernel_totals().into_iter().filter(|x| re.as_ref().is_none_or(|r| r.is_match(&x.name))).take(k.max(1)).map(|x| x.name).collect()
 }
 
-pub fn attach(pid: u32, secs: f64, out: &Path, trace_file: Option<&Path>, contract: Option<&Path>, hz: u32) -> Result<Bundle, String> {
+fn launch_record(pid: u32) -> PathBuf { PathBuf::from(".fta-prof").join("launch").join(format!("{pid}.json")) }
+
+/// Start a long-running target with the injection loaded but dormant (~zero overhead) so that
+/// `attach --pid` can switch the CUPTI trace on for a window later. Returns the pid.
+pub fn launch(cmd: &[String], out: &Path) -> Result<u32, String> {
+    if cmd.is_empty() { return Err("launch -- <cmd...>".into()); }
+    std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
+    let lib = injection_lib().ok_or("GPU trace injection library not found (build fta-gpu-trace)")?;
+    let (trace, ctl) = (std::fs::canonicalize(out).unwrap_or(out.to_path_buf()).join("gpu.fgt"), std::fs::canonicalize(out).unwrap_or(out.to_path_buf()).join("gpu.ctl"));
+    let mut env = vec![("CUDA_INJECTION64_PATH".to_string(), lib.display().to_string()), ("FTA_TRACE_MODE".into(), "dormant".into())];
+    env.extend(fta_gpu_trace_env(&trace, &ctl));
+    let child = spawn(cmd, &env, &out.join("target.log"))?;
+    let pid = child.id();
+    let rec = launch_record(pid);
+    std::fs::create_dir_all(rec.parent().unwrap()).map_err(|e| e.to_string())?;
+    std::fs::write(&rec, serde_json::json!({"pid": pid, "trace": trace, "ctl": ctl, "cmd": cmd}).to_string()).map_err(|e| e.to_string())?;
+    std::mem::forget(child); // keeps running after we exit
+    Ok(pid)
+}
+
+/// Profile a running process for `secs`. CUPTI cannot attach to a process that did not load our
+/// injection at start: a process started with `fta-prof launch` gets its dormant trace switched on
+/// for the window; any other process gets CPU sampling + NVML only.
+pub fn attach(pid: u32, secs: f64, out: &Path, contract: Option<&Path>, hz: u32) -> Result<Bundle, String> {
     std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
     let t0 = Instant::now();
     let mut info = RunInfo { mode: "attach".into(), budget_s: secs, ..Default::default() };
-    info.notes.push("attach: CUPTI cannot attach to a running process; GPU timeline only if the target was started with fta-prof injection (--trace-file)".into());
+    let rec: Option<serde_json::Value> = std::fs::read(launch_record(pid)).ok().and_then(|b| serde_json::from_slice(&b).ok());
+    let gpu = rec.as_ref().and_then(|r| Some((PathBuf::from(r["trace"].as_str()?), PathBuf::from(r["ctl"].as_str()?))));
+    if gpu.is_none() { info.notes.push("attach: process was not started with `fta-prof launch`, so no CUPTI trace (CUPTI cannot attach later); CPU + NVML only".into()); }
     let mut s = Session::default();
-    s.meta.cmd = vec![format!("pid:{pid}")];
+    s.meta.cmd = rec.as_ref().and_then(|r| serde_json::from_value(r["cmd"].clone()).ok()).unwrap_or_else(|| vec![format!("pid:{pid}")]);
+    if let Some((_, ctl)) = &gpu { fta_gpu_trace::control::send(ctl, &format!("on {secs}")).map_err(|e| e.to_string())?; }
     let nv = nvml_start(&mut info);
     let cpu = cpu_thread(pid, hz, secs);
     merge_cpu(&mut s, &mut info, cpu.join().ok().map(Ok));
     if let Some(n) = nv { n.finish_into(&mut s); }
-    if let Some(tf) = trace_file {
+    if let Some((trace, ctl)) = &gpu {
+        let _ = fta_gpu_trace::control::send(ctl, "off");
+        std::thread::sleep(Duration::from_millis(100));
+        let _ = fta_gpu_trace::control::send(ctl, "flush");
+        std::thread::sleep(Duration::from_millis(600));
         let lo = s.cpu.iter().map(|c| c.ts_ns).min().unwrap_or(0);
-        match fta_gpu_trace::format::read_file(tf) {
+        match fta_gpu_trace::format::read_file(trace) {
             Ok(d) => {
                 let mut g = Session::default();
                 fta_gpu_trace::convert::into_session(&d, &mut g);
                 g.gpu.retain(|e| e.end_ns >= lo);
                 info.collectors.push(format!("cupti-trace ({} events in window)", g.gpu.len()));
                 s.gpu = g.gpu;
+                if s.meta.overhead_pct.is_none() { s.meta.overhead_pct = g.meta.overhead_pct; }
             }
             Err(e) => info.notes.push(format!("trace file: {e}")),
         }

@@ -16,7 +16,7 @@ fn main() {
             "--ptxas-log" => opt.ptxas_log = args.next().map(PathBuf::from),
             "--ptxas" => {
                 let f = args.next().unwrap_or_else(|| { eprintln!("{USAGE}"); std::process::exit(2) });
-                let t = std::fs::read_to_string(&f).unwrap_or_else(|e| { eprintln!("{f}: {e}"); std::process::exit(1) });
+                let t = String::from_utf8_lossy(&std::fs::read(&f).unwrap_or_else(|e| { eprintln!("{f}: {e}"); std::process::exit(1) })).into_owned();
                 println!("{}", serde_json::to_string_pretty(&ptxas::parse(&t)).unwrap());
                 return;
             }
