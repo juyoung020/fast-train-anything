@@ -57,6 +57,7 @@
 | [`tight-feedback-loop-first`](../ontology/techniques/tight-feedback-loop-first.md) | 고치기 전에 빠르고 결정적이며 실패를 잡을 수 있는 명령 하나부터 만들기 | developer-time, measurement-error | 1 |
 | [`topdown-microarch-analysis`](../ontology/techniques/topdown-microarch-analysis.md) | 파이프라인 슬롯을 Frontend·Bad Speculation·Backend(Memory/Core)·Retiring으로 계층 분해해 병목 가지를 따라 내려감 | branch-divergence, cache-miss, instruction-throughput, memory-bandwidth | 1 |
 | [`trace-critical-path-attribution`](../ontology/techniques/trace-critical-path-attribution.md) | 트레이스로 CPU 연산자·런치·커널 의존 그래프를 만들고 최장 경로로 병목 종류 판정 | communication, dataloader-stall, host-sync, launch-overhead | 1 |
+| [`tracy-optional-profiling-zones`](../ontology/techniques/tracy-optional-profiling-zones.md) | Tracy 프로파일러 존을 데코레이터로, 미설치 시 no-op | measurement-error | 1 |
 
 ## kernel-structure
 
@@ -285,6 +286,7 @@
 | [`scaled-eps-jitter`](../ontology/techniques/scaled-eps-jitter.md) | (10+n)·eps 대각 지터를 항상 더해 Cholesky 안정화 | ill-conditioning, numerical-drift | 1 |
 | [`square-root-qr-covariance`](../ontology/techniques/square-root-qr-covariance.md) | 공분산을 직접 더하지 않고 제곱근 인자 QR 로 합·조건부 역전(수치 안정) | ill-conditioning, numerical-drift | 1 |
 | [`switchable-matrix-precision`](../ontology/techniques/switchable-matrix-precision.md) | 조밀 행렬 정밀도 FP64/FP32 전역 전환(sgetrf 로 메모리·시간 절감) | fp64-throughput, memory-capacity | 1 |
+| [`tf32-cudnn-autotune`](../ontology/techniques/tf32-cudnn-autotune.md) | torch float32 matmul 'high'(TF32) + cudnn.benchmark 켜기 | memory-bandwidth | 1 |
 
 ## divergence
 
@@ -325,7 +327,7 @@
 
 | 기법 | 이름 | 병목 | 저장소 |
 |---|---|---|---|
-| [`cuda-graph-capture`](../ontology/techniques/cuda-graph-capture.md) | 학습 스텝의 순전파+역전파만 CUDA 그래프로 캡처, 클리핑·optimizer.step 은 그래프 밖 | gpu-idle, host-sync, launch-overhead, python-overhead | 26 |
+| [`cuda-graph-capture`](../ontology/techniques/cuda-graph-capture.md) | 학습 스텝의 순전파+역전파만 CUDA 그래프로 캡처, 클리핑·optimizer.step 은 그래프 밖 | gpu-idle, host-sync, launch-overhead, python-overhead | 27 |
 | [`no-host-sync`](../ontology/techniques/no-host-sync.md) | 최대 64 스텝 묶음 제출, 발산 검사는 묶음 끝에서, 팬 피드백은 장치에서 | activation-memory, gpu-idle, host-sync, launch-overhead | 10 |
 | [`launch-coalescing`](../ontology/techniques/launch-coalescing.md) | 탐욕 맵 융합(greedy_fuse)으로 이웃 맵·병렬 맵을 하나로 합쳐 중간 배열 왕복 제거 | host-sync, launch-overhead, memory-bandwidth, python-overhead, tail-latency | 6 |
 | [`padded-shape-bucket-cudagraph`](../ontology/techniques/padded-shape-bucket-cudagraph.md) | 배치 크기를 미리 정한 버킷으로 패딩해 버킷별 CUDA Graph 재생(FULL/PIECEWISE) | launch-overhead, python-overhead | 4 |
@@ -562,6 +564,7 @@
 | [`per-sim-error-isolation`](../ontology/techniques/per-sim-error-isolation.md) | 배치에서 한 시뮬 오류는 그 시뮬만 이전 상태 유지·상태 플래그, 나머지는 계속(오류 trap) | correctness-risk, tail-latency | 1 |
 | [`policy-lag-mask`](../ontology/techniques/policy-lag-mask.md) | 오래된 정책 버전 샘플은 valids 마스크로 손실에서 제외 + V-trace 보정 | correctness-risk, sample-efficiency | 1 |
 | [`prepare-feedback-split`](../ontology/techniques/prepare-feedback-split.md) | RTI — 선형화·정규화·condense 는 다음 관측 전 준비 단계, 관측 후에는 QP 우변·풀이만 | tail-latency | 1 |
+| [`privileged-clean-measurements`](../ontology/techniques/privileged-clean-measurements.md) | 센서 잡음·지연은 DeviceLayer 프로세서에서, 비평가·보상은 처리 전 privileged 스냅샷 사용 | sample-efficiency | 1 |
 | [`proximal-logp-version-interpolation`](../ontology/techniques/proximal-logp-version-interpolation.md) | 근위 정책 로그확률을 행동·현재 로그확률의 버전 비례 로그선형 보간으로 근사(순전파 1회 제거) | compute-bound, wallclock-eval-cost | 1 |
 | [`recoverable-hot-reload-loop`](../ontology/techniques/recoverable-hot-reload-loop.md) | 오류를 삼키고 프레임을 건너뛰는 실시간 수정 루프 | developer-time | 1 |
 | [`relative-loss-balancing`](../ontology/techniques/relative-loss-balancing.md) | 다항 손실 가중 자동화(ReLoBRaLo·SoftAdapt·LR annealing·증강 라그랑주·PCGrad) | ill-conditioning, iteration-count | 1 |
@@ -576,6 +579,7 @@
 | [`skip-already-evaluated`](../ontology/techniques/skip-already-evaluated.md) | 이미 평가된 개체는 다시 평가하지 않음 | wallclock-eval-cost | 1 |
 | [`skip-recompile-when-unchanged`](../ontology/techniques/skip-recompile-when-unchanged.md) | 모델이 안 바뀌면 에피소드마다 MJCF 재컴파일을 건너뜀(recompile_mjcf_every_episode=False) | wallclock-eval-cost | 1 |
 | [`skip-trivial-hooks`](../ontology/techniques/skip-trivial-hooks.md) | 엔티티 훅 중 본문이 비어 있는 함수(바이트코드 비교)는 등록에서 빼 호출 오버헤드 제거 | python-overhead | 1 |
+| [`snapshot-reset`](../ontology/techniques/snapshot-reset.md) | 부분 리셋을 고정 주소 bool 버퍼(torch↔warp 공유)에 마스크를 써넣고 캡처된 reset graph 재생 | host-sync, launch-overhead | 1 |
 | [`sparse-teacher-logit-distillation`](../ontology/techniques/sparse-teacher-logit-distillation.md) | 증류 시 토큰당 교사 로짓 256개만 교사 확률로 샘플 | communication, memory-capacity | 1 |
 | [`staggered-episode-start`](../ontology/techniques/staggered-episode-start.md) | 에피소드 시작 시각을 최대 256 스텝 엇갈려 리셋이 한꺼번에 몰리지 않게 | load-imbalance, sample-efficiency | 1 |
 | [`steppable-clock-lockstep`](../ontology/techniques/steppable-clock-lockstep.md) | 실시간 클록과 외부 스텝 클록(ContinueForNBaseSteps·ContinueUntilSimTime)을 분리해 학습 측이 시간을 소유 | host-sync, wallclock-eval-cost | 1 |
@@ -878,6 +882,7 @@
 | [`blocking-kernel-launch-queue`](../ontology/techniques/blocking-kernel-launch-queue.md) | 매핑된 호스트 플래그를 도는 1스레드 블로킹 커널로 스트림을 막고 측정 대상 런치를 쌓은 뒤 해제 | launch-overhead, measurement-error | 1 |
 | [`bootstrap-change-detection`](../ontology/techniques/bootstrap-change-detection.md) | 이전 기준과의 차이를 부트스트랩 t-검정(p<0.05)과 상대 변화 신뢰구간이 잡음 문턱(±1%) 밖인지로 판정 | measurement-error | 1 |
 | [`bus-bandwidth-metric`](../ontology/techniques/bus-bandwidth-metric.md) | 집합 통신 시간을 연산별 계수 2(n-1)/n 등으로 보정한 버스 대역폭으로 보고해 하드웨어 상한과 직접 비교 | communication, measurement-error | 1 |
+| [`clear-memory-between-benchmarks`](../ontology/techniques/clear-memory-between-benchmarks.md) | 벤치 사이 gc + torch.cuda.empty_cache + ipc_collect + wp.synchronize, 프로세스 분리 실행 | measurement-error, memory-capacity | 1 |
 | [`commit-pinned-bench-options`](../ontology/techniques/commit-pinned-bench-options.md) | 커밋 타임스탬프별로 옵션을 바꿔 과거 릴리스와 같은 장면을 재현하는 벤치 | measurement-error | 1 |
 | [`complete-case-throughput-protocol`](../ontology/techniques/complete-case-throughput-protocol.md) | 헤드라인 = 완전 케이스 수 / 캠페인 벽시계, 타이머는 전처리·H2D 전에 시작해 정규화·특징·모든 청크·역변환·결과 호스트 반환·동기화까지 포함 | measurement-error, postprocessing-cost, preprocessing-cost | 1 |
 | [`counter-multiplex-vs-rerun`](../ontology/techniques/counter-multiplex-vs-rerun.md) | 카운터가 모자라면 그룹을 쪼개 다중화(오차 감수)하거나, 재현 가능한 작업이면 다중화 없이 여러 번 재실행 | measurement-error | 1 |
@@ -2097,6 +2102,7 @@
 | [`greedy-knapsack-packing-bisect`](../ontology/techniques/greedy-knapsack-packing-bisect.md) | 전처리에서 길이 정렬 후 이분 탐색으로 남은 용량에 맞는 가장 긴 샘플을 골라 채우는 그리디 냅색 패킹 | compute-bound, preprocessing-cost | 1 |
 | [`input-pipeline-profile-checklist`](../ontology/techniques/input-pipeline-profile-checklist.md) | 입력 병목 점검표 — 데이터 비동거 IO, 비싼 온라인 전처리(오프라인 1회로), 메트릭 동기화가 prefetch 를 막는 숨은 장벽, 쓰지 않는 특성 조기 제거 | dataloader-stall, host-sync, preprocessing-cost | 1 |
 | [`jit-compiled-data-pipeline`](../ontology/techniques/jit-compiled-data-pipeline.md) | 전처리 연산들을 Numba njit(nogil=True, fastmath, parallel prange)로 컴파일해 GIL 없는 스레드에서 배치 단위 실행 | dataloader-stall, preprocessing-cost, python-overhead | 1 |
+| [`lazy-set-const-dirty-level`](../ontology/techniques/lazy-set-const-dirty-level.md) | 모델 필드 쓰기를 추적해 필요한 set_const 단계만 실행(변경 없으면 no-op) | preprocessing-cost | 1 |
 | [`lookup-table-normalize`](../ontology/techniques/lookup-table-normalize.md) | uint8 픽셀 정규화·dtype 변환을 256x채널 조회표 한 번 접근으로(CPU njit / GPU ElementwiseKernel) | instruction-throughput, preprocessing-cost | 1 |
 | [`narrow-dtype-h2d-widen-on-gpu`](../ontology/techniques/narrow-dtype-h2d-widen-on-gpu.md) | input_ids 를 좁은 정수형으로 보내고 GPU 에서 int64 로 변환 — PCIe 전송량 축소 | pcie-transfer | 1 |
 | [`offline-pretokenize-shuffle-shards`](../ontology/techniques/offline-pretokenize-shuffle-shards.md) | 토큰화·셔플·고정 길이 패킹을 학습 전에 Ray 로 끝내 tar 샤드로 저장, 학습 루프는 읽기만 | dataloader-stall, gpu-idle, preprocessing-cost | 1 |
@@ -2148,6 +2154,7 @@
 | [`gpu-batched-rendering`](../ontology/techniques/gpu-batched-rendering.md) | 모든 env 의 카메라를 GPU 배치 렌더(SAPIEN 래스터)로 한 번에, 포즈는 GPU 인덱스로 연결 | gpu-idle, pcie-transfer, postprocessing-cost | 1 |
 | [`gumbel-max-fused-sampling`](../ontology/techniques/gumbel-max-fused-sampling.md) | temperature·min-P·범주 표본을 softmax 없이 로짓 한 번 훑기로 — argmax(l/T + Gumbel), min-P 는 l >= max + ln(min_p) | launch-overhead, memory-roundtrip, postprocessing-cost | 1 |
 | [`incremental-kmp-stream-parse`](../ontology/techniques/incremental-kmp-stream-parse.md) | 스트리밍 출력에서 구분자를 증분 KMP 로 청크 경계 넘어 매칭, 불완전 UTF-8 은 버퍼 — 앞 텍스트 재스캔 없음 | postprocessing-cost | 1 |
+| [`inference-mode-eval`](../ontology/techniques/inference-mode-eval.md) | 평가 루프를 torch.inference_mode + 장치 상주 누적(보상·길이·done 마스크)으로 | host-sync, postprocessing-cost | 1 |
 | [`lazy-postprocessing-results`](../ontology/techniques/lazy-postprocessing-results.md) | 출력·이벤트 상태를 시뮬 중 계산하지 않고 상태만 저장, 접근할 때 계산·캐시(LazySimResult) | postprocessing-cost, python-overhead | 1 |
 | [`masked-episode-stats`](../ontology/techniques/masked-episode-stats.md) | 에피소드 리턴·길이를 done 곱셈 마스크로 장치에서 누적(파이썬 콜백 없는 통계) | host-sync, postprocessing-cost | 1 |
 | [`packed-bitmask-logit-mask-kernel`](../ontology/techniques/packed-bitmask-logit-mask-kernel.md) | 32비트 팩 비트마스크를 로짓에 제자리 적용 — 스레드당 128비트 묶음, 묶음이 전부 허용이면 건너뛰고 전부 금지면 -inf 묶음 하나로 써서 읽기도 생략 | launch-overhead, memory-bandwidth, postprocessing-cost | 1 |

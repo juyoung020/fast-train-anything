@@ -1901,3 +1901,9 @@
 | warm-start-hpo-from-previous-trials | warm-start-continuation | 관련 과거 실험 데이터로 다중 과제 GP 를 학습하는 전이학습 어댑터(과제 선택 교차검증 포함) |
 | warm-start-seed-rollback | warm-start-continuation | EqSolution 워크스페이스와 마지막 수렴 시드(온도·몰수·활성 응축상)를 스윕 간 재사용하고 비수렴 시 안전 시드로 자동 롤백 |
 | warm-started-continuation-sweep | warm-start-continuation | T2 양력계수 스윕에서 직전 수렴 받음각을 초기 추정으로 재사용하고 최초 실패 시 냉시동 재시도 없이 경계 구간만 세분화 |
+| lazy-set-const-dirty-level | preprocessing-reduction | 모델 상수 변경을 더러움 수준으로 표시해 두고 필요한 만큼만 다시 계산 |
+| privileged-clean-measurements | training-loop | 비평가(critic)에는 잡음 없는 특권 관측을, 정책에는 잡음 관측을 분리해 공급 |
+| tf32-cudnn-autotune | precision | TF32 matmul 허용과 cuDNN 오토튠을 켜서 합성곱·행렬곱 가속 |
+| inference-mode-eval | postprocessing-reduction | 평가·롤아웃을 inference_mode 로 돌려 autograd 기록 비용 제거 |
+| tracy-optional-profiling-zones | diagnose | Tracy 프로파일링 구역을 선택적으로 켜 오버헤드 없이 핫스팟 확인 |
+| clear-memory-between-benchmarks | measurement | 벤치마크 사이에 GPU 메모리·캐시를 비워 측정 간 간섭 제거 |

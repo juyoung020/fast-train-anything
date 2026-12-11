@@ -4,7 +4,7 @@
 
 ## launch-overhead
 
-- [`cuda-graph-capture`](../ontology/techniques/cuda-graph-capture.md) 학습 스텝의 순전파+역전파만 CUDA 그래프로 캡처, 클리핑·optimizer.step 은 그래프 밖 (26개)
+- [`cuda-graph-capture`](../ontology/techniques/cuda-graph-capture.md) 학습 스텝의 순전파+역전파만 CUDA 그래프로 캡처, 클리핑·optimizer.step 은 그래프 밖 (27개)
 - [`jit-whole-step`](../ontology/techniques/jit-whole-step.md) 스텝 전체 jit (18개)
 - [`fixed-capacity-buffers`](../ontology/techniques/fixed-capacity-buffers.md) 환경별 에이전트 상태·unroll 을 학습자 쪽 고정 크기 Aggregator/UnrollStore 에 보관, 리셋은 인덱스 where (16개)
 - [`substeps-in-kernel`](../ontology/techniques/substeps-in-kernel.md) 하위 스텝을 lax.scan 으로(unroll 조절) (15개)
@@ -133,6 +133,7 @@
 - [`single-controller-async-dataflow`](../ontology/techniques/single-controller-async-dataflow.md) Pathways: 단일 파이썬 클라이언트가 샤딩된 비동기 dataflow(퓨처) 로 수천 가속기를 gang-schedule (1개)
 - [`single-pass-grid-reduction-ticket`](../ontology/techniques/single-pass-grid-reduction-ticket.md) 블록마다 부분합 기록 → __threadfence → atomicInc 티켓으로 마지막 블록만 최종 합산 — 두 번째 커널 실행·호스트 동기 제거 (1개)
 - [`size-adaptive-shift-strategy`](../ontology/techniques/size-adaptive-shift-strategy.md) 링 버퍼 이동을 프레임 크기로 분기 — 작으면 cat 2커널(지연 지배), 크면 슬롯별 복사(대역폭 지배) (1개)
+- [`snapshot-reset`](../ontology/techniques/snapshot-reset.md) 부분 리셋을 고정 주소 bool 버퍼(torch↔warp 공유)에 마스크를 써넣고 캡처된 reset graph 재생 (1개)
 - [`static-array-gpu-kernel-solve`](../ontology/techniques/static-array-gpu-kernel-solve.md) StaticArrays·ImmutableNonlinearProblem 기반 SimpleNonlinearSolve를 KernelAbstractions.@kernel 1회 실행 안에 내장해 대규모 파라미터 스윕 GPU 병렬화 (1개)
 - [`symbolic-distillation-layer-replacement`](../ontology/techniques/symbolic-distillation-layer-replacement.md) 학습된 블록의 입출력을 forward hook 으로 잡아 PySR 로 출력 차원별 수식을 찾고, sympy lambdify("torch") 함수로 블록 forward 를 교체 (1개)
 - [`synthetic-warmup-zero-lr`](../ontology/techniques/synthetic-warmup-zero-lr.md) 측정 전 가짜 배치·lr 0·beta 1로 학습 스텝을 돌려 커널 선택·그래프 캡처·할당을 끝내고 상태 복원 (1개)
@@ -148,7 +149,7 @@
 
 ## host-sync
 
-- [`cuda-graph-capture`](../ontology/techniques/cuda-graph-capture.md) 학습 스텝의 순전파+역전파만 CUDA 그래프로 캡처, 클리핑·optimizer.step 은 그래프 밖 (26개)
+- [`cuda-graph-capture`](../ontology/techniques/cuda-graph-capture.md) 학습 스텝의 순전파+역전파만 CUDA 그래프로 캡처, 클리핑·optimizer.step 은 그래프 밖 (27개)
 - [`measure-warmup-batch-sync`](../ontology/techniques/measure-warmup-batch-sync.md) 컴파일 시간 따로 출력 후 block_until_ready 를 건 timeit.repeat 로 측정 (21개)
 - [`jit-whole-step`](../ontology/techniques/jit-whole-step.md) 스텝 전체 jit (18개)
 - [`layered-profiling`](../ontology/techniques/layered-profiling.md) 함수 데코레이터로 NVTX 범위(@nvtxp)와 MPI 리듀스되는 채널 타이머(@cr, 호출 수·min·max·합) 계측 (12개)
@@ -217,6 +218,7 @@
 - [`graph-capturable-optimizer`](../ontology/techniques/graph-capturable-optimizer.md) step·lr·inv_scale 을 장치 텐서로 두고 커널이 포인터로 읽어 옵티마이저를 CUDA Graph 에 캡처 가능하게(호스트 스칼라 제거) (1개)
 - [`grow-only-buffer-reuse`](../ontology/techniques/grow-only-buffer-reuse.md) 핀·GPU 버퍼는 모자랄 때만 키우고 줄이지 않음(재할당·장치 동기화 제거), 호스트 버퍼만 축소 임계값 (1개)
 - [`hostmem-ckpt-then-hdfs-broadcast-restore`](../ontology/techniques/hostmem-ckpt-then-hdfs-broadcast-restore.md) 체크포인트를 호스트 메모리로 수 초에 덤프 후 HDFS 로 비동기, 복구는 DP 그룹당 한 워커만 읽고 broadcast (1개)
+- [`inference-mode-eval`](../ontology/techniques/inference-mode-eval.md) 평가 루프를 torch.inference_mode + 장치 상주 누적(보상·길이·done 마스크)으로 (1개)
 - [`input-pipeline-profile-checklist`](../ontology/techniques/input-pipeline-profile-checklist.md) 입력 병목 점검표 — 데이터 비동거 IO, 비싼 온라인 전처리(오프라인 1회로), 메트릭 동기화가 prefetch 를 막는 숨은 장벽, 쓰지 않는 특성 조기 제거 (1개)
 - [`jax-ring-replay-buffer`](../ontology/techniques/jax-ring-replay-buffer.md) 고정 크기 pytree 링 버퍼(.at[idx % size].set) + 장치 내 균등 샘플링 (1개)
 - [`lagged-metric-logging`](../ontology/techniques/lagged-metric-logging.md) 현재 스텝 손실을 출력하지 않고 지표 캐시에 넣어 지난 스텝 값만 출력 — 호스트가 장치를 기다리지 않아 다음 스텝 데이터 로딩과 겹침 (1개)
@@ -247,6 +249,7 @@
 - [`single-pass-grid-reduction-ticket`](../ontology/techniques/single-pass-grid-reduction-ticket.md) 블록마다 부분합 기록 → __threadfence → atomicInc 티켓으로 마지막 블록만 최종 합산 — 두 번째 커널 실행·호스트 동기 제거 (1개)
 - [`single-writer-snapshot-threads`](../ontology/techniques/single-writer-snapshot-threads.md) 데이터마다 소유 스레드 1개, 다른 스레드는 불변 스냅샷만 읽고 명령은 큐로 (1개)
 - [`sitl-lockstep`](../ontology/techniques/sitl-lockstep.md) PX4 SITL 과 lockstep(액추에이터 메시지 올 때까지 물리 대기) (1개)
+- [`snapshot-reset`](../ontology/techniques/snapshot-reset.md) 부분 리셋을 고정 주소 bool 버퍼(torch↔warp 공유)에 마스크를 써넣고 캡처된 reset graph 재생 (1개)
 - [`sorting-free-sampling`](../ontology/techniques/sorting-free-sampling.md) Top-K/Top-P 샘플링을 정렬 없이 — 균등 난수 역CDF 샘플 후 두 피벗 이분으로 거부·재시도(블록 스캔·리덕션) (1개)
 - [`spin-atomic-threadpool`](../ontology/techniques/spin-atomic-threadpool.md) 작업 배치마다 원자 부호 신호(signal ±1) 하나로 깨우고, 메인 스레드도 일하다가 PAUSE 스핀으로 완료 대기 — 뮤텍스·조건변수 없음 (1개)
 - [`spin-wait-event-sync`](../ontology/techniques/spin-wait-event-sync.md) GPU 완료 대기를 블로킹 동기(cudaEventBlockingSync, 스레드 잠듦) 대신 스핀 대기로 — 짧은 커널에서 깨우기 지연 제거(측정 기본값) (1개)
@@ -459,6 +462,7 @@
 - [`streaming-no-allocate-access`](../ontology/techniques/streaming-no-allocate-access.md) 한 번만 지나가는 데이터는 ld.global.L1::no_allocate(비시간적) 적재로 캐시 오염 방지 (1개)
 - [`sustained-bandwidth-ceiling`](../ontology/techniques/sustained-bandwidth-ceiling.md) 캐시 4배 이상 배열·첫 반복 제외·최선 시간으로 지속 메모리 대역폭 천장을 정의(바이트는 커널별 2·2·3·3 배열) (1개)
 - [`ternary-2bit-int8-dot-simd`](../ontology/techniques/ternary-2bit-int8-dot-simd.md) 삼진 가중치를 2비트 4개/바이트로 패킹 → 시프트·마스크(0x03)로 풀고 INT8 활성과 _mm256_maddubs_epi16(NEON vdotq_s32)로 곱해 INT16 누적 32회 후 madd 로 INT32 확장 (1개)
+- [`tf32-cudnn-autotune`](../ontology/techniques/tf32-cudnn-autotune.md) torch float32 matmul 'high'(TF32) + cudnn.benchmark 켜기 (1개)
 - [`thread-local-reduction`](../ontology/techniques/thread-local-reduction.md) 오프로드 안의 전역 원자 리덕션(add/max/min)을 스레드 로컬 버퍼 누적 후 스레드당 원자 1번으로 자동 변환 (1개)
 - [`threshold-filter-radix-topk`](../ontology/techniques/threshold-filter-radix-topk.md) 임계 T 이하는 버리고 초과만 후보 버퍼에 append, 버퍼가 k+B2 를 넘으면 radix select 로 k 개로 줄이고 T 갱신 — 입력은 정확히 한 번 연속 블록으로 읽고 추가 계산 기대값 O(k log(N/k)); 블록 순서를 무작위로 해 최악 입력 방지 (1개)
 - [`tile-atomics-to-local-accumulator`](../ontology/techniques/tile-atomics-to-local-accumulator.md) 쓰기 충돌(WCR) 병렬 맵을 타일링하고 타일마다 임시 배열에 먼저 누적해 전역 원자 연산 횟수를 줄임 (1개)
@@ -666,6 +670,7 @@
 - [`chunk-carry-prefix`](../ontology/techniques/chunk-carry-prefix.md) 긴 시퀀스를 청크(kNThreads*kNItems) 로 나눠 블록 스캔하고 청크 끝 접두값을 smem 에 이월(prefix callback) (1개)
 - [`chunked-assembly`](../ontology/techniques/chunked-assembly.md) 메모리 상한을 두고 셀을 묶음 단위로 조립 (1개)
 - [`chunked-broadcast-geometry-queries`](../ontology/techniques/chunked-broadcast-geometry-queries.md) 점×면 브로드캐스트 계산을 메모리 상한(약 5e5 원소) 크기 덩어리로 나눠 처리 (1개)
+- [`clear-memory-between-benchmarks`](../ontology/techniques/clear-memory-between-benchmarks.md) 벤치 사이 gc + torch.cuda.empty_cache + ipc_collect + wp.synchronize, 프로세스 분리 실행 (1개)
 - [`collision-function-grouping`](../ontology/techniques/collision-function-grouping.md) geom 쌍을 (유형1, 유형2, 메시 크기 등) 키로 묶어 충돌 함수별로 vmap, 함수별 접촉 수 상한(max_contact_points·max_geom_pairs) (1개)
 - [`comm-compute-reorder`](../ontology/techniques/comm-compute-reorder.md) 컴파일러 스케줄러가 집합통신을 앞당기고 wait 를 늦춰 독립 계산과 겹침(최대 메모리 증가 시 중단) (1개)
 - [`compute-where-active`](../ontology/techniques/compute-where-active.md) 와도가 있는 곳에만 계산 요소(라그랑주 입자) 배치 (1개)
@@ -1214,7 +1219,7 @@
 
 ## python-overhead
 
-- [`cuda-graph-capture`](../ontology/techniques/cuda-graph-capture.md) 학습 스텝의 순전파+역전파만 CUDA 그래프로 캡처, 클리핑·optimizer.step 은 그래프 밖 (26개)
+- [`cuda-graph-capture`](../ontology/techniques/cuda-graph-capture.md) 학습 스텝의 순전파+역전파만 CUDA 그래프로 캡처, 클리핑·optimizer.step 은 그래프 밖 (27개)
 - [`jit-whole-step`](../ontology/techniques/jit-whole-step.md) 스텝 전체 jit (18개)
 - [`codegen-from-model`](../ontology/techniques/codegen-from-model.md) 운동방정식(쿼터니언 기구학) 기호 유도 → CSE 생성 코드 (17개)
 - [`substeps-in-kernel`](../ontology/techniques/substeps-in-kernel.md) 하위 스텝을 lax.scan 으로(unroll 조절) (15개)
@@ -2231,6 +2236,7 @@
 - [`pod-observation-compression`](../ontology/techniques/pod-observation-compression.md) 고차원 센서 관측을 POD(SVD) 몇 모드(설정 2개)로 투영해 대리 동역학·정책 입력으로 (1개)
 - [`policy-lag-mask`](../ontology/techniques/policy-lag-mask.md) 오래된 정책 버전 샘플은 valids 마스크로 손실에서 제외 + V-trace 보정 (1개)
 - [`polynomial-chaos-surrogate`](../ontology/techniques/polynomial-chaos-surrogate.md) 고비용 해석 대신 PCE 대리모델 - 샘플 응답에 직교 다항식 기저를 최소제곱으로 맞춰 평균(0차 계수)·분산·Sobol 지수를 계수에서 바로 계산 (1개)
+- [`privileged-clean-measurements`](../ontology/techniques/privileged-clean-measurements.md) 센서 잡음·지연은 DeviceLayer 프로세서에서, 비평가·보상은 처리 전 privileged 스냅샷 사용 (1개)
 - [`proxy-model-hard-example-selection`](../ontology/techniques/proxy-model-hard-example-selection.md) 작은 대리모델로 배치 손실 상위 절반만 골라 큰 모델 학습(대리모델은 4스텝에 1번만 역전파) (1개)
 - [`reasoning-trace-distillation`](../ontology/techniques/reasoning-trace-distillation.md) 큰 RL 모델이 만든 추론 데이터로 소형 모델을 SFT — 소형 모델에 RL 을 직접 하는 것보다 낫다 (1개)
 - [`reference-convergence-points`](../ontology/techniques/reference-convergence-points.md) 배치 크기별 다중 시드 기준 수렴점(RCP) 로그로 제출 수렴 속도의 정상 범위 판정 (1개)
@@ -2737,6 +2743,7 @@
 - [`bootstrap-change-detection`](../ontology/techniques/bootstrap-change-detection.md) 이전 기준과의 차이를 부트스트랩 t-검정(p<0.05)과 상대 변화 신뢰구간이 잡음 문턱(±1%) 밖인지로 판정 (1개)
 - [`bus-bandwidth-metric`](../ontology/techniques/bus-bandwidth-metric.md) 집합 통신 시간을 연산별 계수 2(n-1)/n 등으로 보정한 버스 대역폭으로 보고해 하드웨어 상한과 직접 비교 (1개)
 - [`cache-upper-bound-headspace`](../ontology/techniques/cache-upper-bound-headspace.md) 배치를 메모리에 캐시해 로딩 비용 0 일 때의 학습 속도(상한)를 먼저 재고 최적화 여지를 판단 (1개)
+- [`clear-memory-between-benchmarks`](../ontology/techniques/clear-memory-between-benchmarks.md) 벤치 사이 gc + torch.cuda.empty_cache + ipc_collect + wp.synchronize, 프로세스 분리 실행 (1개)
 - [`commit-pinned-bench-options`](../ontology/techniques/commit-pinned-bench-options.md) 커밋 타임스탬프별로 옵션을 바꿔 과거 릴리스와 같은 장면을 재현하는 벤치 (1개)
 - [`complete-case-throughput-protocol`](../ontology/techniques/complete-case-throughput-protocol.md) 헤드라인 = 완전 케이스 수 / 캠페인 벽시계, 타이머는 전처리·H2D 전에 시작해 정규화·특징·모든 청크·역변환·결과 호스트 반환·동기화까지 포함 (1개)
 - [`counter-multiplex-vs-rerun`](../ontology/techniques/counter-multiplex-vs-rerun.md) 카운터가 모자라면 그룹을 쪼개 다중화(오차 감수)하거나, 재현 가능한 작업이면 다중화 없이 여러 번 재실행 (1개)
@@ -2797,6 +2804,7 @@
 - [`throttle-aware-sample-discard`](../ontology/techniques/throttle-aware-sample-discard.md) SM 클록이 기본 클록 대비 임계 아래면 샘플 버리고 회복 대기(지수 증가) (1개)
 - [`tight-feedback-loop-first`](../ontology/techniques/tight-feedback-loop-first.md) 고치기 전에 빠르고 결정적이며 실패를 잡을 수 있는 명령 하나부터 만들기 (1개)
 - [`time-to-target-untimed-eval`](../ontology/techniques/time-to-target-untimed-eval.md) 목표 도달 시간 측정 — 스텝마다 cuda.synchronize 후 시각(DDP 는 랭크 간 시각 동기), 평가는 eval_period 마다 시간 밖, prepare_for_eval 은 시간 안 (1개)
+- [`tracy-optional-profiling-zones`](../ontology/techniques/tracy-optional-profiling-zones.md) Tracy 프로파일러 존을 데코레이터로, 미설치 시 no-op (1개)
 - [`tsc-timestamp-calibrated`](../ontology/techniques/tsc-timestamp-calibrated.md) 불변 TSC(rdtsc/cntvct)를 직접 읽고 시작 시 벽시계로 배율·최소 해상도 보정 (1개)
 - [`tukey-outlier-classification`](../ontology/techniques/tukey-outlier-classification.md) 사분위 울타리(1.5·3 IQR)로 이상치를 경미/심각으로 분류해 보고 (1개)
 - [`zero-cost-opt-in-timing-wrapper`](../ontology/techniques/zero-cost-opt-in-timing-wrapper.md) 함수 계측 래퍼가 환경변수(QUARTO_REPORT_PERFORMANCE_METRICS) 없으면 원래 함수를 그대로 반환 - 계측 꺼짐 시 오버헤드 0, 켜면 함수별 Stats 누적 (1개)
@@ -3579,6 +3587,7 @@
 - [`jagged-group-scale-kernel`](../ontology/techniques/jagged-group-scale-kernel.md) MoE 그룹 GEMM 용 — 오프셋으로 나뉜 가변 길이 그룹마다 행별 FP8 스케일을 (행 블록 x 그룹) 2D 그리드 Triton 커널 하나로, 블록·워프는 autotune (1개)
 - [`jit-compiled-data-pipeline`](../ontology/techniques/jit-compiled-data-pipeline.md) 전처리 연산들을 Numba njit(nogil=True, fastmath, parallel prange)로 컴파일해 GIL 없는 스레드에서 배치 단위 실행 (1개)
 - [`kv-event-global-radix-index`](../ontology/techniques/kv-event-global-radix-index.md) 워커들이 보내는 KV 블록 저장·삭제 이벤트로 라우터가 전역 radix 트리(블록 해시 체인)를 유지해 요청마다 워커별 접두사 겹침 블록 수를 계산, 한 워커만 남으면 조기 종료 (1개)
+- [`lazy-set-const-dirty-level`](../ontology/techniques/lazy-set-const-dirty-level.md) 모델 필드 쓰기를 추적해 필요한 set_const 단계만 실행(변경 없으면 no-op) (1개)
 - [`logical-physical-batch-dispatch`](../ontology/techniques/logical-physical-batch-dispatch.md) 호스트별 논리 입력 피드와 전역 물리 배치를 분리해(InputDispatcher) 일부 호스트만 데이터를 읽고 나머지는 패딩, 모양만 변환 (1개)
 - [`lookup-table-normalize`](../ontology/techniques/lookup-table-normalize.md) uint8 픽셀 정규화·dtype 변환을 256x채널 조회표 한 번 접근으로(CPU njit / GPU ElementwiseKernel) (1개)
 - [`neural-surrogate-batch-eval`](../ontology/techniques/neural-surrogate-batch-eval.md) NeuralFoil 대리모델에 (alpha, Re, n_crit, xtr) 배열을 브로드캐스트 평탄화해 일괄 호출하고 UIUC .dat 파싱을 lru_cache로 메모이제이션 (1개)
@@ -3649,6 +3658,7 @@
 - [`gpu-batched-rendering`](../ontology/techniques/gpu-batched-rendering.md) 모든 env 의 카메라를 GPU 배치 렌더(SAPIEN 래스터)로 한 번에, 포즈는 GPU 인덱스로 연결 (1개)
 - [`gumbel-max-fused-sampling`](../ontology/techniques/gumbel-max-fused-sampling.md) temperature·min-P·범주 표본을 softmax 없이 로짓 한 번 훑기로 — argmax(l/T + Gumbel), min-P 는 l >= max + ln(min_p) (1개)
 - [`incremental-kmp-stream-parse`](../ontology/techniques/incremental-kmp-stream-parse.md) 스트리밍 출력에서 구분자를 증분 KMP 로 청크 경계 넘어 매칭, 불완전 UTF-8 은 버퍼 — 앞 텍스트 재스캔 없음 (1개)
+- [`inference-mode-eval`](../ontology/techniques/inference-mode-eval.md) 평가 루프를 torch.inference_mode + 장치 상주 누적(보상·길이·done 마스크)으로 (1개)
 - [`jump-forward-decoding`](../ontology/techniques/jump-forward-decoding.md) 문법 상태가 다음 문자열을 유일하게 정하면 모델 디코드 없이 바로 붙이고, 경계 토큰은 재토큰화로 롤백 (1개)
 - [`lagged-metric-logging`](../ontology/techniques/lagged-metric-logging.md) 현재 스텝 손실을 출력하지 않고 지표 캐시에 넣어 지난 스텝 값만 출력 — 호스트가 장치를 기다리지 않아 다음 스텝 데이터 로딩과 겹침 (1개)
 - [`lazy-postprocessing-results`](../ontology/techniques/lazy-postprocessing-results.md) 출력·이벤트 상태를 시뮬 중 계산하지 않고 상태만 저장, 접근할 때 계산·캐시(LazySimResult) (1개)
@@ -3775,7 +3785,7 @@
 
 ## gpu-idle
 
-- [`cuda-graph-capture`](../ontology/techniques/cuda-graph-capture.md) 학습 스텝의 순전파+역전파만 CUDA 그래프로 캡처, 클리핑·optimizer.step 은 그래프 밖 (26개)
+- [`cuda-graph-capture`](../ontology/techniques/cuda-graph-capture.md) 학습 스텝의 순전파+역전파만 CUDA 그래프로 캡처, 클리핑·optimizer.step 은 그래프 밖 (27개)
 - [`multistage-async-copy-pipeline`](../ontology/techniques/multistage-async-copy-pipeline.md) 주석 붙은 루프를 생산자(적재)·소비자(계산) 단계로 나눈 소프트웨어 파이프라인으로 재작성(버퍼 다중 버전 floormod 인덱싱) (14개)
 - [`layered-profiling`](../ontology/techniques/layered-profiling.md) 함수 데코레이터로 NVTX 범위(@nvtxp)와 MPI 리듀스되는 채널 타이머(@cr, 호출 수·min·max·합) 계측 (12개)
 - [`async-prefetch-overlap`](../ontology/techniques/async-prefetch-overlap.md) 파이프라인 실행기가 다음 배치를 미리 계산해 큐(prefetch_queue_depth, 기본 2)에 쌓음 (11개)

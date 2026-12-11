@@ -376,7 +376,7 @@
 - [`write-into-batch-slot`](../ontology/techniques/write-into-batch-slot.md) 워커가 최종 배치 배열의 자기 슬롯에 직접 기록(모으기 복사 없음) (1개)
 - [`zero-alloc-array-wrap`](../ontology/techniques/zero-alloc-array-wrap.md) 1차원 상태 벡터를 정적 크기 PtrArray 로 무할당 재해석 (1개)
 
-### 시뮬↔학습 연결 (GPU 상주, 관측·보상·리셋 융합, 벡터화 환경) (129개)
+### 시뮬↔학습 연결 (GPU 상주, 관측·보상·리셋 융합, 벡터화 환경) (131개)
 
 - [`jit-whole-step`](../ontology/techniques/jit-whole-step.md) 스텝 전체 jit (18개)
 - [`fixed-capacity-buffers`](../ontology/techniques/fixed-capacity-buffers.md) 환경별 에이전트 상태·unroll 을 학습자 쪽 고정 크기 Aggregator/UnrollStore 에 보관, 리셋은 인덱스 where (16개)
@@ -471,6 +471,7 @@
 - [`pinned-ring-async-h2d`](../ontology/techniques/pinned-ring-async-h2d.md) 페이지 고정 호스트 슬롯 16개 링 + 슬롯별 이벤트로 배치 H2D를 진짜 비동기 DMA로 (1개)
 - [`policy-lag-mask`](../ontology/techniques/policy-lag-mask.md) 오래된 정책 버전 샘플은 valids 마스크로 손실에서 제외 + V-trace 보정 (1개)
 - [`prepare-feedback-split`](../ontology/techniques/prepare-feedback-split.md) RTI — 선형화·정규화·condense 는 다음 관측 전 준비 단계, 관측 후에는 QP 우변·풀이만 (1개)
+- [`privileged-clean-measurements`](../ontology/techniques/privileged-clean-measurements.md) 센서 잡음·지연은 DeviceLayer 프로세서에서, 비평가·보상은 처리 전 privileged 스냅샷 사용 (1개)
 - [`proximal-logp-version-interpolation`](../ontology/techniques/proximal-logp-version-interpolation.md) 근위 정책 로그확률을 행동·현재 로그확률의 버전 비례 로그선형 보간으로 근사(순전파 1회 제거) (1개)
 - [`recoverable-hot-reload-loop`](../ontology/techniques/recoverable-hot-reload-loop.md) 오류를 삼키고 프레임을 건너뛰는 실시간 수정 루프 (1개)
 - [`registration-cache-lru`](../ontology/techniques/registration-cache-lru.md) RDMA 메모리 등록(핀·키 발급)을 구간 트리 + LRU 등록 캐시로 재사용 (1개)
@@ -491,6 +492,7 @@
 - [`skip-already-evaluated`](../ontology/techniques/skip-already-evaluated.md) 이미 평가된 개체는 다시 평가하지 않음 (1개)
 - [`skip-recompile-when-unchanged`](../ontology/techniques/skip-recompile-when-unchanged.md) 모델이 안 바뀌면 에피소드마다 MJCF 재컴파일을 건너뜀(recompile_mjcf_every_episode=False) (1개)
 - [`skip-trivial-hooks`](../ontology/techniques/skip-trivial-hooks.md) 엔티티 훅 중 본문이 비어 있는 함수(바이트코드 비교)는 등록에서 빼 호출 오버헤드 제거 (1개)
+- [`snapshot-reset`](../ontology/techniques/snapshot-reset.md) 부분 리셋을 고정 주소 bool 버퍼(torch↔warp 공유)에 마스크를 써넣고 캡처된 reset graph 재생 (1개)
 - [`sparse-teacher-logit-distillation`](../ontology/techniques/sparse-teacher-logit-distillation.md) 증류 시 토큰당 교사 로짓 256개만 교사 확률로 샘플 (1개)
 - [`staggered-episode-start`](../ontology/techniques/staggered-episode-start.md) 에피소드 시작 시각을 최대 256 스텝 엇갈려 리셋이 한꺼번에 몰리지 않게 (1개)
 - [`steppable-clock-lockstep`](../ontology/techniques/steppable-clock-lockstep.md) 실시간 클록과 외부 스텝 클록(ContinueForNBaseSteps·ContinueUntilSimTime)을 분리해 학습 측이 시간을 소유 (1개)
@@ -871,7 +873,7 @@
 - [`winograd-tile-selection`](../ontology/techniques/winograd-tile-selection.md) 채널 수·옵션에 따라 Winograd F(2,3)/F(4,3)/F(6,3)·im2col-GEMM·직접 합성곱 선택 (1개)
 - [`zobrist-xor-reduce`](../ontology/techniques/zobrist-xor-reduce.md) 반복 국면 판정용 Zobrist 해시를 테이블 gather + lax.reduce(bitwise_xor) 로 계산, 이력 배열과 일괄 비교 (1개)
 
-### 메모리·정밀도 (혼합정밀도·양자화·재계산·옵티마이저 상태) (394개)
+### 메모리·정밀도 (혼합정밀도·양자화·재계산·옵티마이저 상태) (396개)
 
 - [`codegen-from-model`](../ontology/techniques/codegen-from-model.md) 운동방정식(쿼터니언 기구학) 기호 유도 → CSE 생성 코드 (17개)
 - [`fixed-capacity-buffers`](../ontology/techniques/fixed-capacity-buffers.md) 환경별 에이전트 상태·unroll 을 학습자 쪽 고정 크기 Aggregator/UnrollStore 에 보관, 리셋은 인덱스 where (16개)
@@ -1009,6 +1011,7 @@
 - [`chunked-assembly`](../ontology/techniques/chunked-assembly.md) 메모리 상한을 두고 셀을 묶음 단위로 조립 (1개)
 - [`chunked-broadcast-geometry-queries`](../ontology/techniques/chunked-broadcast-geometry-queries.md) 점×면 브로드캐스트 계산을 메모리 상한(약 5e5 원소) 크기 덩어리로 나눠 처리 (1개)
 - [`chunked-entropy-recompute`](../ontology/techniques/chunked-entropy-recompute.md) 로짓 엔트로피를 [chunk, vocab] 단위로 계산하고 학습 중엔 엔트로피만 재계산 체크포인트 (1개)
+- [`clear-memory-between-benchmarks`](../ontology/techniques/clear-memory-between-benchmarks.md) 벤치 사이 gc + torch.cuda.empty_cache + ipc_collect + wp.synchronize, 프로세스 분리 실행 (1개)
 - [`collision-function-grouping`](../ontology/techniques/collision-function-grouping.md) geom 쌍을 (유형1, 유형2, 메시 크기 등) 키로 묶어 충돌 함수별로 vmap, 함수별 접촉 수 상한(max_contact_points·max_geom_pairs) (1개)
 - [`comm-compute-reorder`](../ontology/techniques/comm-compute-reorder.md) 컴파일러 스케줄러가 집합통신을 앞당기고 wait 를 늦춰 독립 계산과 겹침(최대 메모리 증가 시 중단) (1개)
 - [`compute-where-active`](../ontology/techniques/compute-where-active.md) 와도가 있는 곳에만 계산 요소(라그랑주 입자) 배치 (1개)
@@ -1239,6 +1242,7 @@
 - [`sweeping-gradient-adjoint`](../ontology/techniques/sweeping-gradient-adjoint.md) 이벤트 있는 ODE 의 스위핑 기울기법(역방향 adjoint 를 순방향 해 보간으로) (1개)
 - [`switchable-matrix-precision`](../ontology/techniques/switchable-matrix-precision.md) 조밀 행렬 정밀도 FP64/FP32 전역 전환(sgetrf 로 메모리·시간 절감) (1개)
 - [`tensor-parallelism`](../ontology/techniques/tensor-parallelism.md) Linear 가중치를 열/행으로 나눠(Column/RowParallelLinear) GPU 간 all-reduce 한 번으로 MLP·어텐션 블록 분할 (1개)
+- [`tf32-cudnn-autotune`](../ontology/techniques/tf32-cudnn-autotune.md) torch float32 matmul 'high'(TF32) + cudnn.benchmark 켜기 (1개)
 - [`thread-count-invariant-parallelism`](../ontology/techniques/thread-count-invariant-parallelism.md) 연산 순서를 고정해 스레드 수와 무관하게 비트 동일한 병렬 분해 (1개)
 - [`threshold-allocation-sampling`](../ontology/techniques/threshold-allocation-sampling.md) 할당-해제 순변화가 임계(1MB)를 넘을 때만 샘플 기록하는 저비용 메모리 프로파일 (1개)
 - [`tiered-result-archiving`](../ontology/techniques/tiered-result-archiving.md) 결과 정리를 clean(재시작 파일 등 일부) / archive(그룹·폴더 tar 후 원본 삭제) / skeleton(최소만 남김) 단계로 나눈 보관 정책 (1개)
@@ -1543,7 +1547,7 @@
 - [`zeropp-quantized-hierarchical`](../ontology/techniques/zeropp-quantized-hierarchical.md) ZeRO++ — 블록 양자화 all-gather, 노드 안에 가중치 사본 두는 재매핑(hpZ), all-to-all 기반 양자화 기울기 평균 (1개)
 - [`zmq-ipc-req-rep-bridge`](../ontology/techniques/zmq-ipc-req-rep-bridge.md) 컨테이너-파이썬 간 ZMQ REQ/REP 를 IPC 소켓으로, 지연 응답 상관 처리 (1개)
 
-### 수학 (옵티마이저·스케줄·배치·RL 알고리즘·샘플 효율) (554개)
+### 수학 (옵티마이저·스케줄·배치·RL 알고리즘·샘플 효율) (555개)
 
 - [`codegen-from-model`](../ontology/techniques/codegen-from-model.md) 운동방정식(쿼터니언 기구학) 기호 유도 → CSE 생성 코드 (17개)
 - [`ci-perf-gate`](../ontology/techniques/ci-perf-gate.md) 핫패스 함수 중앙값 시간을 넉넉한 상한(기대치 약 40배)으로 cargo test 에서 단언 (14개)
@@ -1947,6 +1951,7 @@
 - [`preconditioned-two-loop-center`](../ontology/techniques/preconditioned-two-loop-center.md) Hessian 대각 전처리는 two-loop 의 중심(H0)에만 적용, 없으면 gamma 스케일 (1개)
 - [`preconditioner-reuse-rebuild-threshold`](../ontology/techniques/preconditioner-reuse-rebuild-threshold.md) AMG 계층을 재사용하다 반복 수가 문턱을 넘으면 재구축 (1개)
 - [`prefix-cache-block-hash`](../ontology/techniques/prefix-cache-block-hash.md) 블록 내용+부모 블록 해시 체인으로 접두사 KV 재사용, 참조 수 0 블록은 LRU 퇴출 후보 (1개)
+- [`privileged-clean-measurements`](../ontology/techniques/privileged-clean-measurements.md) 센서 잡음·지연은 DeviceLayer 프로세서에서, 비평가·보상은 처리 전 privileged 스냅샷 사용 (1개)
 - [`proxy-model-hard-example-selection`](../ontology/techniques/proxy-model-hard-example-selection.md) 작은 대리모델로 배치 손실 상위 절반만 골라 큰 모델 학습(대리모델은 4스텝에 1번만 역전파) (1개)
 - [`prune-then-einsum-contraction`](../ontology/techniques/prune-then-einsum-contraction.md) 질의 전 무관 노드(barren)·증거 축소로 모델을 잘라낸 뒤, 변수 소거를 einsum 축약으로 바꿔 opt_einsum 탐욕 경로로 계산 (1개)
 - [`pseudo-lidar-analytic`](../ontology/techniques/pseudo-lidar-analytic.md) 레이캐스트 대신 물체 위치로 각도 빈에 '가까움' 값을 해석적으로 채우는 의사 라이다(기본), 자연 라이다(mj_ray)는 선택 (1개)
@@ -2311,9 +2316,9 @@
 
 GPU 가 노는 시간, 호스트가 붙잡는 시간, 쓸데없는 스레드·락을 없앤다.
 
-### 실행·동기화 (CUDA Graph, 런치 줄이기, 호스트 동기화 제거) (425개)
+### 실행·동기화 (CUDA Graph, 런치 줄이기, 호스트 동기화 제거) (427개)
 
-- [`cuda-graph-capture`](../ontology/techniques/cuda-graph-capture.md) 학습 스텝의 순전파+역전파만 CUDA 그래프로 캡처, 클리핑·optimizer.step 은 그래프 밖 (26개)
+- [`cuda-graph-capture`](../ontology/techniques/cuda-graph-capture.md) 학습 스텝의 순전파+역전파만 CUDA 그래프로 캡처, 클리핑·optimizer.step 은 그래프 밖 (27개)
 - [`measure-warmup-batch-sync`](../ontology/techniques/measure-warmup-batch-sync.md) 컴파일 시간 따로 출력 후 block_until_ready 를 건 timeit.repeat 로 측정 (21개)
 - [`jit-whole-step`](../ontology/techniques/jit-whole-step.md) 스텝 전체 jit (18개)
 - [`fixed-capacity-buffers`](../ontology/techniques/fixed-capacity-buffers.md) 환경별 에이전트 상태·unroll 을 학습자 쪽 고정 크기 Aggregator/UnrollStore 에 보관, 리셋은 인덱스 where (16개)
@@ -2578,6 +2583,7 @@ GPU 가 노는 시간, 호스트가 붙잡는 시간, 쓸데없는 스레드·�
 - [`hybrid-sleep-spin-timer`](../ontology/techniques/hybrid-sleep-spin-timer.md) 주기 실행기에서 큰 대기는 sleep, 마지막 1 ms는 yield 스핀으로 정밀 주기 유지 (1개)
 - [`immediate-mesh-batching`](../ontology/techniques/immediate-mesh-batching.md) 문자열 전체 글리프를 한 메시로 모아 1회 그리기 (1개)
 - [`in-process-elastic-retry`](../ontology/techniques/in-process-elastic-retry.md) Pathways 가 슬라이스 장애를 알리면 같은 파이썬 프로세스에서 예외를 잡고 마지막 commit 체크포인트로 복구 → XLA 재컴파일 생략 (1개)
+- [`inference-mode-eval`](../ontology/techniques/inference-mode-eval.md) 평가 루프를 torch.inference_mode + 장치 상주 누적(보상·길이·done 마스크)으로 (1개)
 - [`inorder-dual-issue-scheduling`](../ontology/techniques/inorder-dual-issue-scheduling.md) 인오더 코어(Cortex-A53/A55)용 64비트 분할 로드·FMLA 교차 배치 (1개)
 - [`input-pipeline-profile-checklist`](../ontology/techniques/input-pipeline-profile-checklist.md) 입력 병목 점검표 — 데이터 비동거 IO, 비싼 온라인 전처리(오프라인 1회로), 메트릭 동기화가 prefetch 를 막는 숨은 장벽, 쓰지 않는 특성 조기 제거 (1개)
 - [`intra-warpgroup-softmax-gemm-overlap`](../ontology/techniques/intra-warpgroup-softmax-gemm-overlap.md) 워프그룹 내 2단 파이프라인 — 반복 n 의 QK^T GEMM 과 n+1 의 PV GEMM 을 비동기 발행하고 그 사이 softmax (1개)
@@ -2692,6 +2698,7 @@ GPU 가 노는 시간, 호스트가 붙잡는 시간, 쓸데없는 스레드·�
 - [`size-adaptive-shift-strategy`](../ontology/techniques/size-adaptive-shift-strategy.md) 링 버퍼 이동을 프레임 크기로 분기 — 작으면 cat 2커널(지연 지배), 크면 슬롯별 복사(대역폭 지배) (1개)
 - [`slice-granularity-elastic-training`](../ontology/techniques/slice-granularity-elastic-training.md) 슬라이스 하나가 죽으면 잡 재시작 없이 남은 슬라이스로 계속(재구성 수십 초), 복구 중 약 97% 처리량 (1개)
 - [`small-message-bypass-path`](../ontology/techniques/small-message-bypass-path.md) 작은 메시지는 페이싱(타이밍 휠)·혼잡 제어 단계를 건너뛰고 캐시된 QP 로 바로 전송 (1개)
+- [`snapshot-reset`](../ontology/techniques/snapshot-reset.md) 부분 리셋을 고정 주소 bool 버퍼(torch↔warp 공유)에 마스크를 써넣고 캡처된 reset graph 재생 (1개)
 - [`snapshot-run-diff-merge`](../ontology/techniques/snapshot-run-diff-merge.md) 태스크 실행 시 대상 데이터를 memento 로 직렬화·태스크 복제 → QThreadPool 에서 사본 위 실행 → 초기/결과 memento diff 만 원본 모델에 적용(실행 중 모델 락 없음), 프로젝트당 실행 가드 (1개)
 - [`sorting-free-sampling`](../ontology/techniques/sorting-free-sampling.md) Top-K/Top-P 샘플링을 정렬 없이 — 균등 난수 역CDF 샘플 후 두 피벗 이분으로 거부·재시도(블록 스캔·리덕션) (1개)
 - [`spin-atomic-threadpool`](../ontology/techniques/spin-atomic-threadpool.md) 작업 배치마다 원자 부호 신호(signal ±1) 하나로 깨우고, 메인 스레드도 일하다가 PAUSE 스핀으로 완료 대기 — 뮤텍스·조건변수 없음 (1개)
@@ -2739,7 +2746,7 @@ GPU 가 노는 시간, 호스트가 붙잡는 시간, 쓸데없는 스레드·�
 - [`xla-jit-default-on-gpu`](../ontology/techniques/xla-jit-default-on-gpu.md) TF 백엔드에서 GPU 있으면 XLA jit_compile 자동 켬, JAX 는 학습 스텝 jax.jit (1개)
 - [`zero-copy-sim-tensor-views`](../ontology/techniques/zero-copy-sim-tensor-views.md) PhysX GPU 버퍼(cuda_rigid_body_data 등)를 torch 텐서 뷰로 노출해 복사 없이 읽기·쓰기 (1개)
 
-### 점유율·메모리 대역폭 (334개)
+### 점유율·메모리 대역폭 (335개)
 
 - [`fixed-capacity-buffers`](../ontology/techniques/fixed-capacity-buffers.md) 환경별 에이전트 상태·unroll 을 학습자 쪽 고정 크기 Aggregator/UnrollStore 에 보관, 리셋은 인덱스 where (16개)
 - [`register-blocked-microkernel`](../ontology/techniques/register-blocked-microkernel.md) 스레드마다 BM×BN 출력 부분 타일을 레지스터에 두고 K 를 따라 외적 누적, 부분 타일 크기를 활용률 75%·연산 강도로 컴파일 시 선택 (15개)
@@ -3056,6 +3063,7 @@ GPU 가 노는 시간, 호스트가 붙잡는 시간, 쓸데없는 스레드·�
 - [`symmetric-heap-pgas`](../ontology/techniques/symmetric-heap-pgas.md) 모든 GPU 가 같은 오프셋에 버퍼를 잡는 대칭 힙으로 원격 주소 계산을 오프셋 덧셈으로 (1개)
 - [`team-size-from-avg-work`](../ontology/techniques/team-size-from-avg-work.md) 평균 클러스터 크기로 2의 거듭제곱 팀 크기 결정(최소 1워프, 권장 상한) (1개)
 - [`ternary-2bit-int8-dot-simd`](../ontology/techniques/ternary-2bit-int8-dot-simd.md) 삼진 가중치를 2비트 4개/바이트로 패킹 → 시프트·마스크(0x03)로 풀고 INT8 활성과 _mm256_maddubs_epi16(NEON vdotq_s32)로 곱해 INT16 누적 32회 후 madd 로 INT32 확장 (1개)
+- [`tf32-cudnn-autotune`](../ontology/techniques/tf32-cudnn-autotune.md) torch float32 matmul 'high'(TF32) + cudnn.benchmark 켜기 (1개)
 - [`thread-local-reduction`](../ontology/techniques/thread-local-reduction.md) 오프로드 안의 전역 원자 리덕션(add/max/min)을 스레드 로컬 버퍼 누적 후 스레드당 원자 1번으로 자동 변환 (1개)
 - [`threshold-filter-radix-topk`](../ontology/techniques/threshold-filter-radix-topk.md) 임계 T 이하는 버리고 초과만 후보 버퍼에 append, 버퍼가 k+B2 를 넘으면 radix select 로 k 개로 줄이고 T 갱신 — 입력은 정확히 한 번 연속 블록으로 읽고 추가 계산 기대값 O(k log(N/k)); 블록 순서를 무작위로 해 최악 입력 방지 (1개)
 - [`tile-atomics-to-local-accumulator`](../ontology/techniques/tile-atomics-to-local-accumulator.md) 쓰기 충돌(WCR) 병렬 맵을 타일링하고 타일마다 임시 배열에 먼저 누적해 전역 원자 연산 횟수를 줄임 (1개)
@@ -3314,7 +3322,7 @@ GPU 가 노는 시간, 호스트가 붙잡는 시간, 쓸데없는 스레드·�
 
 데이터 준비·변환·직렬화·로그·평가처럼 본계산 앞뒤에 붙는 비용.
 
-### 전처리 (로딩·디코딩·증강·정규화·토큰화를 줄이거나 GPU로) (184개)
+### 전처리 (로딩·디코딩·증강·정규화·토큰화를 줄이거나 GPU로) (185개)
 
 - [`async-prefetch-overlap`](../ontology/techniques/async-prefetch-overlap.md) 파이프라인 실행기가 다음 배치를 미리 계산해 큐(prefetch_queue_depth, 기본 2)에 쌓음 (11개)
 - [`async-checkpoint-writer`](../ontology/techniques/async-checkpoint-writer.md) 최고 모델 체크포인트를 크기 1 큐 데몬 스레드로 비동기 저장 (10개)
@@ -3415,6 +3423,7 @@ GPU 가 노는 시간, 호스트가 붙잡는 시간, 쓸데없는 스레드·�
 - [`jit-compiled-data-pipeline`](../ontology/techniques/jit-compiled-data-pipeline.md) 전처리 연산들을 Numba njit(nogil=True, fastmath, parallel prange)로 컴파일해 GIL 없는 스레드에서 배치 단위 실행 (1개)
 - [`kv-event-global-radix-index`](../ontology/techniques/kv-event-global-radix-index.md) 워커들이 보내는 KV 블록 저장·삭제 이벤트로 라우터가 전역 radix 트리(블록 해시 체인)를 유지해 요청마다 워커별 접두사 겹침 블록 수를 계산, 한 워커만 남으면 조기 종료 (1개)
 - [`lazy-columnar-query`](../ontology/techniques/lazy-columnar-query.md) LazyFrame 로 필터·열 선택을 계획으로 쌓고 요청 시 한 번 collect (1개)
+- [`lazy-set-const-dirty-level`](../ontology/techniques/lazy-set-const-dirty-level.md) 모델 필드 쓰기를 추적해 필요한 set_const 단계만 실행(변경 없으면 no-op) (1개)
 - [`length-bucketed-batching`](../ontology/techniques/length-bucketed-batching.md) 배치의 몇 배 크기 버킷 안에서만 길이 정렬해 패딩 줄이기 (1개)
 - [`load-time-resharding`](../ontology/techniques/load-time-resharding.md) 병렬성과 무관한 텐서 조각 메타데이터로 저장, 로드 시 새 병렬 설정에 맞춰 자동 리샤딩 (1개)
 - [`lock-free-shm-broadcast-ring`](../ontology/techniques/lock-free-shm-broadcast-ring.md) 랭크 간 스케줄 결과를 /dev/shm 2의 거듭제곱 링버퍼 + 랭크별 lock-free atomic 커서(release/acquire)로 브로드캐스트, 대기는 pause/yield 스핀 (1개)
@@ -3501,7 +3510,7 @@ GPU 가 노는 시간, 호스트가 붙잡는 시간, 쓸데없는 스레드·�
 - [`zero-copy-serialization`](../ontology/techniques/zero-copy-serialization.md) 대부분 텐서를 pickle 없이 원시 바이트(memoryview)로 직렬화 (1개)
 - [`zmq-ipc-req-rep-bridge`](../ontology/techniques/zmq-ipc-req-rep-bridge.md) 컨테이너-파이썬 간 ZMQ REQ/REP 를 IPC 소켓으로, 지연 응답 상관 처리 (1개)
 
-### 후처리 (평가·로그·체크포인트·결과 변환을 줄이거나 비동기로) (307개)
+### 후처리 (평가·로그·체크포인트·결과 변환을 줄이거나 비동기로) (308개)
 
 - [`codegen-from-model`](../ontology/techniques/codegen-from-model.md) 운동방정식(쿼터니언 기구학) 기호 유도 → CSE 생성 코드 (17개)
 - [`lazy-auxiliary-compute`](../ontology/techniques/lazy-auxiliary-compute.md) 필요 없으면 이상점(ideal point) 계산을 끈다 (12개)
@@ -3661,6 +3670,7 @@ GPU 가 노는 시간, 호스트가 붙잡는 시간, 쓸데없는 스레드·�
 - [`in-memory-restart-and-breakpoint-persist`](../ontology/techniques/in-memory-restart-and-breakpoint-persist.md) 학습 프로세스 장애 시 에이전트가 공유 메모리 체크포인트를 긴급 영속화, 재시작 프로세스는 디스크 대신 메모리에서 적재 (1개)
 - [`incremental-kmp-stream-parse`](../ontology/techniques/incremental-kmp-stream-parse.md) 스트리밍 출력에서 구분자를 증분 KMP 로 청크 경계 넘어 매칭, 불완전 UTF-8 은 버퍼 — 앞 텍스트 재스캔 없음 (1개)
 - [`incremental-persistent-update`](../ontology/techniques/incremental-persistent-update.md) 영속 솔버 인터페이스가 추가·삭제·변경된 제약/변수/파라미터만 솔버에 반영(검사 항목별 끄기 옵션) (1개)
+- [`inference-mode-eval`](../ontology/techniques/inference-mode-eval.md) 평가 루프를 torch.inference_mode + 장치 상주 누적(보상·길이·done 마스크)으로 (1개)
 - [`island-sleeping`](../ontology/techniques/island-sleeping.md) 섬 단위 수면(속도 임계 이하가 일정 시간 지속되면 제외) (1개)
 - [`jump-forward-decoding`](../ontology/techniques/jump-forward-decoding.md) 문법 상태가 다음 문자열을 유일하게 정하면 모델 디코드 없이 바로 붙이고, 경계 토큰은 재토큰화로 롤백 (1개)
 - [`lagged-metric-logging`](../ontology/techniques/lagged-metric-logging.md) 현재 스텝 손실을 출력하지 않고 지표 캐시에 넣어 지난 스텝 값만 출력 — 호스트가 장치를 기다리지 않아 다음 스텝 데이터 로딩과 겹침 (1개)
@@ -3816,7 +3826,7 @@ GPU 가 노는 시간, 호스트가 붙잡는 시간, 쓸데없는 스레드·�
 
 무엇이 느린지 알고, 빨라져도 맞는지 확인하고, 오래 돌아도 안 무너지게.
 
-### 측정·진단 (139개)
+### 측정·진단 (141개)
 
 - [`measure-warmup-batch-sync`](../ontology/techniques/measure-warmup-batch-sync.md) 컴파일 시간 따로 출력 후 block_until_ready 를 건 timeit.repeat 로 측정 (21개)
 - [`reference-parity-test`](../ontology/techniques/reference-parity-test.md) 참조 백엔드(MATLAB)와 고속 실행 백엔드(Simulink) 간 58개 연속·이산 신호 전체 동등성 검증 (17개)
@@ -3855,6 +3865,7 @@ GPU 가 노는 시간, 호스트가 붙잡는 시간, 쓸데없는 스레드·�
 - [`bootstrap-change-detection`](../ontology/techniques/bootstrap-change-detection.md) 이전 기준과의 차이를 부트스트랩 t-검정(p<0.05)과 상대 변화 신뢰구간이 잡음 문턱(±1%) 밖인지로 판정 (1개)
 - [`bus-bandwidth-metric`](../ontology/techniques/bus-bandwidth-metric.md) 집합 통신 시간을 연산별 계수 2(n-1)/n 등으로 보정한 버스 대역폭으로 보고해 하드웨어 상한과 직접 비교 (1개)
 - [`cache-upper-bound-headspace`](../ontology/techniques/cache-upper-bound-headspace.md) 배치를 메모리에 캐시해 로딩 비용 0 일 때의 학습 속도(상한)를 먼저 재고 최적화 여지를 판단 (1개)
+- [`clear-memory-between-benchmarks`](../ontology/techniques/clear-memory-between-benchmarks.md) 벤치 사이 gc + torch.cuda.empty_cache + ipc_collect + wp.synchronize, 프로세스 분리 실행 (1개)
 - [`collective-flight-recorder`](../ontology/techniques/collective-flight-recorder.md) NCCL flight recorder(집합 통신 링버퍼 기록) + 온라인 설정 변경 추적 + 느린 랭크 탐지로 멈춤 원인 빠르게 찾기 (1개)
 - [`comm-comp-overlap-ratio`](../ontology/techniques/comm-comp-overlap-ratio.md) 통신 커널 시간 중 계산과 겹친 비율을 누적 상태 스윕으로 계산 (1개)
 - [`commit-pinned-bench-options`](../ontology/techniques/commit-pinned-bench-options.md) 커밋 타임스탬프별로 옵션을 바꿔 과거 릴리스와 같은 장면을 재현하는 벤치 (1개)
@@ -3954,6 +3965,7 @@ GPU 가 노는 시간, 호스트가 붙잡는 시간, 쓸데없는 스레드·�
 - [`time-to-target-untimed-eval`](../ontology/techniques/time-to-target-untimed-eval.md) 목표 도달 시간 측정 — 스텝마다 cuda.synchronize 후 시각(DDP 는 랭크 간 시각 동기), 평가는 eval_period 마다 시간 밖, prepare_for_eval 은 시간 안 (1개)
 - [`topdown-microarch-analysis`](../ontology/techniques/topdown-microarch-analysis.md) 파이프라인 슬롯을 Frontend·Bad Speculation·Backend(Memory/Core)·Retiring으로 계층 분해해 병목 가지를 따라 내려감 (1개)
 - [`trace-critical-path-attribution`](../ontology/techniques/trace-critical-path-attribution.md) 트레이스로 CPU 연산자·런치·커널 의존 그래프를 만들고 최장 경로로 병목 종류 판정 (1개)
+- [`tracy-optional-profiling-zones`](../ontology/techniques/tracy-optional-profiling-zones.md) Tracy 프로파일러 존을 데코레이터로, 미설치 시 no-op (1개)
 - [`tsc-timestamp-calibrated`](../ontology/techniques/tsc-timestamp-calibrated.md) 불변 TSC(rdtsc/cntvct)를 직접 읽고 시작 시 벽시계로 배율·최소 해상도 보정 (1개)
 - [`tukey-outlier-classification`](../ontology/techniques/tukey-outlier-classification.md) 사분위 울타리(1.5·3 IQR)로 이상치를 경미/심각으로 분류해 보고 (1개)
 - [`zero-cost-opt-in-timing-wrapper`](../ontology/techniques/zero-cost-opt-in-timing-wrapper.md) 함수 계측 래퍼가 환경변수(QUARTO_REPORT_PERFORMANCE_METRICS) 없으면 원래 함수를 그대로 반환 - 계측 꺼짐 시 오버헤드 0, 켜면 함수별 Stats 누적 (1개)

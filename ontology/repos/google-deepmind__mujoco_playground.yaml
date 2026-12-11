@@ -64,6 +64,121 @@ techniques:
     pitfalls:
       - 처리기 상태는 on_substep 에서만 진행(측정 읽기 함수는 상태를 바꾸지 않는 규약)
     training_use: sim2real 잡음 주입을 CPU 래퍼가 아니라 배치 텐서 연산으로
+  - id: cuda-graph-capture
+    new: false
+    name: mjw.step·forward·reset_data·set_const 를 각각 graph 로 캡처해 재생, 모델 변경 시 콜백으로 graph 무효화
+    category: launch-sync
+    bottlenecks: [launch-overhead, python-overhead]
+    evidence:
+      - path: third_party/reaf_sim/reaf/simulation/torch/_src/core/simulator.py
+        symbol: "Simulator._maybe_capture_graphs / register_graph_capture_callback"
+    excerpt: |
+      with wp.ScopedCapture(device=self._xpu_device) as capture:
+        mjw.step(self._model, self._data)
+      self._graph_captures["step"] = capture.graph
+      self._model_torch.register_graph_capture_callback(self._graph_captures.clear)
+    effect: null
+    pitfalls: ["set_const 는 레벨별 별도 graph(_set_const_graph_captures)", "모델 필드를 TorchWrapper 밖에서 직접 바꾸면 추적·무효화 안 됨"]
+    training_use: "물리 스텝·리셋·상수 재계산을 각각 graph 로 두고, 도메인 랜덤화로 모델을 바꾸면 graph 를 자동 무효화."
+  - id: snapshot-reset
+    new: false
+    name: 부분 리셋을 고정 주소 bool 버퍼(torch↔warp 공유)에 마스크를 써넣고 캡처된 reset graph 재생
+    category: training-loop
+    bottlenecks: [host-sync, launch-overhead]
+    evidence:
+      - path: third_party/reaf_sim/reaf/simulation/torch/_src/core/simulator.py
+        symbol: Simulator.reset
+    excerpt: |
+      if env_mask is None: self._reset_bool[:] = True
+      else: self._reset_bool[:] = env_mask
+      assert self._reset_bool.data_ptr() == self._reset_wp_array.ptr
+      wp.capture_launch(self._graph_captures["reset_data"])
+    effect: null
+    pitfalls: ["버퍼 주소가 바뀌면 graph 가 낡은 주소를 읽음 — data_ptr 단언으로 방지"]
+    training_use: "자동 리셋은 마스크 버퍼에 쓰고 고정 graph 를 재생, 리셋 env 수와 무관하게 같은 launch."
+  - id: lazy-set-const-dirty-level
+    new: false
+    name: 모델 필드 쓰기를 추적해 필요한 set_const 단계만 실행(변경 없으면 no-op)
+    category: preprocessing-reduction
+    bottlenecks: [preprocessing-cost]
+    evidence:
+      - path: third_party/reaf_sim/reaf/simulation/torch/_src/core/simulator.py
+        symbol: "Simulator.set_const (SetConstLevel / flush_set_const)"
+    excerpt: |
+      Flushes the `SetConstLevel` tracked by `model` ... and runs the matching `mj_setConst` stages
+      for all worlds. ... This is a no-op if no tracked model field was written since the last call.
+    effect: null
+    pitfalls: ["Warp 백엔드는 restore=False — 호출 후 forward() 필수"]
+    training_use: "도메인 랜덤화로 물리 상수를 바꿀 때 파생량 재계산을 바뀐 단계만, 바뀐 경우에만."
+  - id: privileged-clean-measurements
+    new: false
+    name: 센서 잡음·지연은 DeviceLayer 프로세서에서, 비평가·보상은 처리 전 privileged 스냅샷 사용
+    category: training-loop
+    bottlenecks: [sample-efficiency]
+    evidence:
+      - path: third_party/reaf_sim/docs/user_guide/device_layer.rst
+        symbol: "Modeling hardware imperfections & privileged critic state"
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: "비대칭 actor-critic 에서 잡음 모델은 장치층에 두고 같은 키로 sim/real 정책 입력을 통일."
+  - id: tf32-cudnn-autotune
+    new: false
+    name: torch float32 matmul 'high'(TF32) + cudnn.benchmark 켜기
+    category: precision
+    bottlenecks: [memory-bandwidth]
+    evidence:
+      - path: mujoco_playground/_src/xpu.py
+        symbol: configure_torch_backends
+    excerpt: |
+      torch.set_float32_matmul_precision("high")
+      torch.backends.cudnn.benchmark = True
+    effect: null
+    pitfalls: ["TF32 는 정책망 정밀도 약간 손실 — 물리 쪽은 Warp fp32 그대로"]
+    training_use: "PPO 정책·가치망 학습은 TF32 와 cuDNN 자동 튜닝을 켠다."
+  - id: inference-mode-eval
+    new: false
+    name: 평가 루프를 torch.inference_mode + 장치 상주 누적(보상·길이·done 마스크)으로
+    category: postprocessing-reduction
+    bottlenecks: [postprocessing-cost, host-sync]
+    evidence:
+      - path: mujoco_playground/_src/benchmark.py
+        symbol: evaluate
+    excerpt: |
+      cumulative_rewards = torch.zeros(n_eval, dtype=torch.float32, device=device_str)
+      with torch.inference_mode():
+        actions = policy(obs)
+    effect: null
+    pitfalls: ["평가에서는 torch_compile_mode 를 cuda 에서만"]
+    training_use: "평가 에피소드 통계는 GPU 텐서에 누적하고 끝에 한 번만 읽는다."
+  - id: tracy-optional-profiling-zones
+    new: false
+    name: Tracy 프로파일러 존을 데코레이터로, 미설치 시 no-op
+    category: diagnose
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: third_party/reaf_sim/reaf/simulation/torch/_src/core/profile.py
+        symbol: "profile.trace / profile.scope"
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: "학습 루프 단계에 항상 켜 둘 수 있는 무비용 프로파일 존을 박아 둔다."
+  - id: clear-memory-between-benchmarks
+    new: false
+    name: 벤치 사이 gc + torch.cuda.empty_cache + ipc_collect + wp.synchronize, 프로세스 분리 실행
+    category: measurement
+    bottlenecks: [measurement-error, memory-capacity]
+    evidence:
+      - path: mujoco_playground/_src/benchmark.py
+        symbol: clear_gpu_memory
+    excerpt: |
+      gc.collect()
+      if torch.cuda.is_available():
+        torch.cuda.empty_cache(); torch.cuda.ipc_collect()
+      wp.synchronize()
+    effect: null
+    pitfalls: []
+    training_use: "여러 환경·설정 벤치를 연달아 돌릴 때 메모리 잔재가 다음 측정에 섞이지 않게."
 verification:
   - kind: unit
     path: mujoco_playground/_src/wrapper/device_layer_wrapper_test.py

@@ -2,9 +2,9 @@
 
 - 분류: `launch-sync`
 - 병목: `gpu-idle`, `host-sync`, `launch-overhead`, `python-overhead`
-- 사용 저장소: 26개
+- 사용 저장소: 27개
 
-다른 이름: AQLM 커널 호출 디코드를 CUDA Graph 로 녹화해 발사 비용 제거(README 3배) / CUDA Graph 모드에선 더미 최대 크기로 타일·버퍼 상한을 고정하고 plan 만 재실행(그래프 재녹화 없음) / CUDA Graph 트리 — 그래프 여러 개가 메모리 풀 하나를 공유, 그래프 브레이크 사이에도 재생 / GPU 환경이면 정책 forward + env step 의 지평선 전체를 CUDA Graph 하나로 녹화·재생 / MoE 부분 CUDA 그래프 — 정적 부분만 캡처, dispatch~combine 은 밖에 / StaticCaptureTraining — 11회 워밍업(사이드 스트림) 후 forward+backward+AMP 를 torch.cuda.graph 로 녹화·재생 / TinyJit — 첫 호출은 일반 실행, 두 번째 호출에서 커널 열을 캡처, 이후는 캡처된 선형 열을 입력 버퍼만 바꿔 재생(장치 그래프로 묶음) / cuda_graph_impl/cuda_graph_scope로 정적 shape 학습 스텝 그래프 캡처(고정 길이 패킹 필요, 정적 버퍼 수 GB 추가) / wp.ScopedCapture 로 스텝 전체 녹화, capture_while/capture_if 조건 노드 / 고정된 커널 시퀀스(ILU 스윕×색)를 스트림 캡처, 재호출 시 cudaGraphExecUpdate로 인자만 갱신 / 디코드 순전파를 처음 호출 때 별도 스트림 워밍업 후 CUDA Graph 로 녹화, 이후 정적 입력 버퍼에 복사하고 재생 / 메가커널 런치 묶음을 CUgraph로 만들어 스텝마다 재생 / 상수 모양 내부 할당만 쓰고 제어 흐름 없는 정적 구간을 찾아 CUDA Graph 캡처 함수로 재작성 / 스텝 전체를 wp.ScopedCapture 로 녹화해 capture_launch 로 재생 / 스텝 커널 묶음을 CUDA Graph로 녹화·재생, 바뀐 파라미터만 갱신 / 스트림 캡처·명시적 노드 구성으로 커널 묶음을 그래프로 한 번에 실행 / 실행 계획에서 CUDA 그래프를 직접 생성하고 포인터만 update_cuda_graph 로 바꿔 재사용 / 엔진 실행(enqueueV3)을 CUDA Graph 로 캡처해 재생(trtexec 기본 켜짐) / 옵티마이저 스텝 전체를 CUDA Graph 로 캡처(lr 은 장치 텐서로 살아 있게) / 인자 설명자(모양·dtype·장치)를 키로 CUDA Graph 를 캐시하고 정적 입력 버퍼에 복사 후 재생하는 변환 / 전체 이터레이션 CUDA Graph(FullCudaGraphWrapper) / 집합 통신 반복을 CUDA Graph 로 녹화해 실행 오버헤드 없는 순수 통신 시간 측정 / 커널 실행 thunk 열을 커맨드 버퍼(CUDA Graph)로 변환해 재생 / 틱을 장치/호스트 단계 고리로 만들고 호스트 단계에서만 잘라 구간마다 CUDA Graph 1개 / 학습 스텝 정방향·역방향·옵티마이저·FP8 가중치 갱신을 shape 키별 CUDA Graph로 캡처·재생 / 학습 스텝의 순전파+역전파만 CUDA 그래프로 캡처, 클리핑·optimizer.step 은 그래프 밖
+다른 이름: AQLM 커널 호출 디코드를 CUDA Graph 로 녹화해 발사 비용 제거(README 3배) / CUDA Graph 모드에선 더미 최대 크기로 타일·버퍼 상한을 고정하고 plan 만 재실행(그래프 재녹화 없음) / CUDA Graph 트리 — 그래프 여러 개가 메모리 풀 하나를 공유, 그래프 브레이크 사이에도 재생 / GPU 환경이면 정책 forward + env step 의 지평선 전체를 CUDA Graph 하나로 녹화·재생 / MoE 부분 CUDA 그래프 — 정적 부분만 캡처, dispatch~combine 은 밖에 / StaticCaptureTraining — 11회 워밍업(사이드 스트림) 후 forward+backward+AMP 를 torch.cuda.graph 로 녹화·재생 / TinyJit — 첫 호출은 일반 실행, 두 번째 호출에서 커널 열을 캡처, 이후는 캡처된 선형 열을 입력 버퍼만 바꿔 재생(장치 그래프로 묶음) / cuda_graph_impl/cuda_graph_scope로 정적 shape 학습 스텝 그래프 캡처(고정 길이 패킹 필요, 정적 버퍼 수 GB 추가) / mjw.step·forward·reset_data·set_const 를 각각 graph 로 캡처해 재생, 모델 변경 시 콜백으로 graph 무효화 / wp.ScopedCapture 로 스텝 전체 녹화, capture_while/capture_if 조건 노드 / 고정된 커널 시퀀스(ILU 스윕×색)를 스트림 캡처, 재호출 시 cudaGraphExecUpdate로 인자만 갱신 / 디코드 순전파를 처음 호출 때 별도 스트림 워밍업 후 CUDA Graph 로 녹화, 이후 정적 입력 버퍼에 복사하고 재생 / 메가커널 런치 묶음을 CUgraph로 만들어 스텝마다 재생 / 상수 모양 내부 할당만 쓰고 제어 흐름 없는 정적 구간을 찾아 CUDA Graph 캡처 함수로 재작성 / 스텝 전체를 wp.ScopedCapture 로 녹화해 capture_launch 로 재생 / 스텝 커널 묶음을 CUDA Graph로 녹화·재생, 바뀐 파라미터만 갱신 / 스트림 캡처·명시적 노드 구성으로 커널 묶음을 그래프로 한 번에 실행 / 실행 계획에서 CUDA 그래프를 직접 생성하고 포인터만 update_cuda_graph 로 바꿔 재사용 / 엔진 실행(enqueueV3)을 CUDA Graph 로 캡처해 재생(trtexec 기본 켜짐) / 옵티마이저 스텝 전체를 CUDA Graph 로 캡처(lr 은 장치 텐서로 살아 있게) / 인자 설명자(모양·dtype·장치)를 키로 CUDA Graph 를 캐시하고 정적 입력 버퍼에 복사 후 재생하는 변환 / 전체 이터레이션 CUDA Graph(FullCudaGraphWrapper) / 집합 통신 반복을 CUDA Graph 로 녹화해 실행 오버헤드 없는 순수 통신 시간 측정 / 커널 실행 thunk 열을 커맨드 버퍼(CUDA Graph)로 변환해 재생 / 틱을 장치/호스트 단계 고리로 만들고 호스트 단계에서만 잘라 구간마다 CUDA Graph 1개 / 학습 스텝 정방향·역방향·옵티마이저·FP8 가중치 갱신을 shape 키별 CUDA Graph로 캡처·재생 / 학습 스텝의 순전파+역전파만 CUDA 그래프로 캡처, 클리핑·optimizer.step 은 그래프 밖
 
 ## 사례
 
@@ -161,6 +161,20 @@ graphs.append(cap.graph)
 // When CUDA graphs are enabled, the lengths of sequences determined by qo_indptr_h can vary.
 // We assume that the dummy data based on which the CUDA graph is created fixes the maximum number of tokens.
 const uint64_t max_seq_len = total_num_rows - batch_size + 1;
+```
+
+### [google-deepmind/mujoco_playground](../../analyses/google-deepmind__mujoco_playground.md)
+
+- 근거: [third_party/reaf_sim/reaf/simulation/torch/_src/core/simulator.py · Simulator._maybe_capture_graphs / register_graph_capture_callback](https://github.com/google-deepmind/mujoco_playground/blob/6f0fd184bcc6e14d2cc30cb14a64b3fb0a16c918/third_party/reaf_sim/reaf/simulation/torch/_src/core/simulator.py)
+- 학습에 쓰는 법: 물리 스텝·리셋·상수 재계산을 각각 graph 로 두고, 도메인 랜덤화로 모델을 바꾸면 graph 를 자동 무효화.
+- 함정: set_const 는 레벨별 별도 graph(_set_const_graph_captures)
+- 함정: 모델 필드를 TorchWrapper 밖에서 직접 바꾸면 추적·무효화 안 됨
+
+```
+with wp.ScopedCapture(device=self._xpu_device) as capture:
+  mjw.step(self._model, self._data)
+self._graph_captures["step"] = capture.graph
+self._model_torch.register_graph_capture_callback(self._graph_captures.clear)
 ```
 
 ### [google-deepmind/mujoco_warp](../../analyses/google-deepmind__mujoco_warp.md)

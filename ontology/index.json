@@ -5534,7 +5534,15 @@
         "framework-overhead-pct",
         "persistent-output-buffers",
         "mask-instead-of-branch",
-        "substep-processor-pipeline"
+        "substep-processor-pipeline",
+        "cuda-graph-capture",
+        "snapshot-reset",
+        "lazy-set-const-dirty-level",
+        "privileged-clean-measurements",
+        "tf32-cudnn-autotune",
+        "inference-mode-eval",
+        "tracy-optional-profiling-zones",
+        "clear-memory-between-benchmarks"
       ]
     },
     {
@@ -14724,6 +14732,18 @@
       ],
       "seed": true
     },
+    "clear-memory-between-benchmarks": {
+      "bottlenecks": [
+        "measurement-error",
+        "memory-capacity"
+      ],
+      "category": "measurement",
+      "name": "벤치 사이 gc + torch.cuda.empty_cache + ipc_collect + wp.synchronize, 프로세스 분리 실행",
+      "repos": [
+        "google-deepmind/mujoco_playground"
+      ],
+      "seed": true
+    },
     "closed-form-vehicle-dynamics": {
       "bottlenecks": [
         "algorithmic-complexity"
@@ -16069,6 +16089,7 @@
         "apache/tvm",
         "breuerpeter/nexus",
         "flashinfer-ai/flashinfer",
+        "google-deepmind/mujoco_playground",
         "google-deepmind/mujoco_warp",
         "meco-group/campd",
         "microsoft/dion",
@@ -21025,6 +21046,18 @@
       ],
       "seed": true
     },
+    "inference-mode-eval": {
+      "bottlenecks": [
+        "host-sync",
+        "postprocessing-cost"
+      ],
+      "category": "postprocessing-reduction",
+      "name": "평가 루프를 torch.inference_mode + 장치 상주 누적(보상·길이·done 마스크)으로",
+      "repos": [
+        "google-deepmind/mujoco_playground"
+      ],
+      "seed": true
+    },
     "inference-step-count-reduction": {
       "bottlenecks": [
         "algorithmic-complexity"
@@ -22426,6 +22459,17 @@
       "name": "여러 표현(쿼터니언·오일러·회전행렬, int/float)을 상태 비트로 관리해 요청 시에만 변환",
       "repos": [
         "paparazzi/paparazzi"
+      ],
+      "seed": true
+    },
+    "lazy-set-const-dirty-level": {
+      "bottlenecks": [
+        "preprocessing-cost"
+      ],
+      "category": "preprocessing-reduction",
+      "name": "모델 필드 쓰기를 추적해 필요한 set_const 단계만 실행(변경 없으면 no-op)",
+      "repos": [
+        "google-deepmind/mujoco_playground"
       ],
       "seed": true
     },
@@ -27757,6 +27801,17 @@
       ],
       "seed": true
     },
+    "privileged-clean-measurements": {
+      "bottlenecks": [
+        "sample-efficiency"
+      ],
+      "category": "training-loop",
+      "name": "센서 잡음·지연은 DeviceLayer 프로세서에서, 비평가·보상은 처리 전 privileged 스냅샷 사용",
+      "repos": [
+        "google-deepmind/mujoco_playground"
+      ],
+      "seed": true
+    },
     "problem-class-algorithm-dispatch": {
       "bottlenecks": [
         "algorithmic-complexity",
@@ -31039,6 +31094,18 @@
       ],
       "seed": true
     },
+    "snapshot-reset": {
+      "bottlenecks": [
+        "host-sync",
+        "launch-overhead"
+      ],
+      "category": "training-loop",
+      "name": "부분 리셋을 고정 주소 bool 버퍼(torch↔warp 공유)에 마스크를 써넣고 캡처된 reset graph 재생",
+      "repos": [
+        "google-deepmind/mujoco_playground"
+      ],
+      "seed": false
+    },
     "snapshot-run-diff-merge": {
       "bottlenecks": [
         "lock-contention"
@@ -32889,6 +32956,17 @@
       ],
       "seed": true
     },
+    "tf32-cudnn-autotune": {
+      "bottlenecks": [
+        "memory-bandwidth"
+      ],
+      "category": "precision",
+      "name": "torch float32 matmul 'high'(TF32) + cudnn.benchmark 켜기",
+      "repos": [
+        "google-deepmind/mujoco_playground"
+      ],
+      "seed": true
+    },
     "thread-affinity-pinning": {
       "bottlenecks": [
         "cache-miss",
@@ -33599,6 +33677,17 @@
       "name": "함수 호출을 기록해 출력에서 역추적, 래퍼·미사용 연산을 뺀 DAG 로 재실행",
       "repos": [
         "djl11/ivy"
+      ],
+      "seed": true
+    },
+    "tracy-optional-profiling-zones": {
+      "bottlenecks": [
+        "measurement-error"
+      ],
+      "category": "diagnose",
+      "name": "Tracy 프로파일러 존을 데코레이터로, 미설치 시 no-op",
+      "repos": [
+        "google-deepmind/mujoco_playground"
       ],
       "seed": true
     },
