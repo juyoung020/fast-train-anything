@@ -1,0 +1,167 @@
+# Hand-written example of the spec C1 records for reference.py (T0). Shape of
+# `.tfa/baseline/spec.yaml` (harness/src/spec_types.rs); lanes that start before C1 lands
+# (D1, D2, F1) may use it. Counts are for --seed 0 and k = 64 recorded iterations (measured).
+# C1's recorder output for this fixture must agree on every name below.
+version: 1
+entry: [python, reference.py, --seed, "0", --iters, "1000"]
+algo_guess: ppo
+fp32_ok: true
+k: 64
+seeds: [0]
+step_unit: iteration
+env_per_step: 1024
+dims: {n_env: 8, t_len: 128, obs: 4, n_act: 2, hidden: 64, mb: 256, n_params: 9155}
+problem_size: {n_env: 8, t_len: 128, hidden: 64, n_mb: 4, epochs: 4}
+state:
+  - {name: state, shape: [n_env, obs], dtype: f64, role: sim_state}
+  - {name: t, shape: [n_env], dtype: i64, role: sim_state}
+  - {name: params, shape: [n_params], dtype: f32, role: params}
+  - {name: adam_m, shape: [n_params], dtype: f32, role: opt_state}
+  - {name: adam_v, shape: [n_params], dtype: f32, role: opt_state}
+  - {name: opt_step, shape: [], dtype: i64, role: opt_state}
+  - {name: ep_ret, shape: [n_env], dtype: f32, role: stat}
+rng_sites:
+  - {name: init_params.uniform, kind: uniform, dtype: f64, where: "reference.py:98", calls: 12, draws: 9155}
+  - {name: reset_done.uniform, kind: uniform, dtype: f64, where: "reference.py:63", calls: 851, draws: 3636, args: {low: -0.05, high: 0.05}}
+  - {name: sample_action.random, kind: random, dtype: f64, where: "reference.py:125", calls: 8192, draws: 65536}
+  - {name: train_iteration.permutation, kind: permutation, dtype: i64, where: "reference.py:270", calls: 256, draws: 262144}
+step_fns:
+  - name: observe
+    where: "reference.py:67"
+    clock: env_step
+    calls: 8256
+    calls_recorded: 8256
+    inputs: [{name: state, shape: [n_env, obs], dtype: f64}]
+    outputs: [{name: "0", shape: [n_env, obs], dtype: f32, role: obs}]
+  - name: policy_forward
+    where: "reference.py:113"
+    clock: env_step
+    calls: 8256
+    calls_recorded: 8256
+    inputs: [{name: params, shape: [n_params], dtype: f32}, {name: obs, shape: [n_env, obs], dtype: f32}]
+    outputs: [{name: "0", shape: [n_env, n_act], dtype: f32}, {name: "1", shape: [n_env], dtype: f32}]
+  - name: sample_action
+    where: "reference.py:121"
+    clock: env_step
+    calls: 8192
+    calls_recorded: 8192
+    inputs: [{name: logits, shape: [n_env, n_act], dtype: f32}]
+    outputs: [{name: "0", shape: [n_env], dtype: i64, role: action}, {name: "1", shape: [n_env], dtype: f32}]
+  - name: physics_step
+    where: "reference.py:39"
+    clock: env_step
+    calls: 8192
+    calls_recorded: 8192
+    inputs: [{name: state, shape: [n_env, obs], dtype: f64}, {name: action, shape: [n_env], dtype: i64}]
+    outputs: [{name: "0", shape: [n_env, obs], dtype: f64, role: sim_state}]
+  - name: terminal
+    where: "reference.py:51"
+    clock: env_step
+    calls: 8192
+    calls_recorded: 8192
+    inputs: [{name: state, shape: [n_env, obs], dtype: f64}, {name: t, shape: [n_env], dtype: i64}]
+    outputs: [{name: "0", shape: [n_env], dtype: bool, role: done}, {name: "1", shape: [n_env], dtype: bool, role: done}]
+  - name: reset_done
+    where: "reference.py:58"
+    clock: env_step
+    calls: 8193
+    calls_recorded: 8193
+    inputs: [{name: state, shape: [n_env, obs], dtype: f64}, {name: t, shape: [n_env], dtype: i64}, {name: done, shape: [n_env], dtype: bool}]
+    outputs: [{name: "0", shape: [n_env, obs], dtype: f64, role: sim_state}, {name: "1", shape: [n_env], dtype: i64}]
+  - name: gae
+    where: "reference.py:132"
+    clock: iteration
+    calls: 64
+    calls_recorded: 64
+    inputs: [{name: rewards, shape: [t_len, n_env], dtype: f32}, {name: dones, shape: [t_len, n_env], dtype: f32}, {name: values, shape: ["t_len+1", n_env], dtype: f32}]
+    outputs: [{name: "0", shape: [t_len, n_env], dtype: f32}, {name: "1", shape: [t_len, n_env], dtype: f32}]
+  - name: mlp_forward_train
+    where: "reference.py:145"
+    clock: minibatch
+    calls: 1024
+    calls_recorded: 1024
+    inputs: [{name: params, shape: [n_params], dtype: f32}, {name: obs, shape: [mb, obs], dtype: f32}]
+    outputs:
+      - {name: "0", shape: [mb, n_act], dtype: f32}
+      - {name: "1", shape: [mb], dtype: f32}
+      - {name: "2", shape: [mb, hidden], dtype: f32}
+      - {name: "3", shape: [mb, hidden], dtype: f32}
+      - {name: "4", shape: [mb, hidden], dtype: f32}
+      - {name: "5", shape: [mb, hidden], dtype: f32}
+  - name: ppo_loss
+    where: "reference.py:153"
+    clock: minibatch
+    calls: 1024
+    calls_recorded: 1024
+    inputs:
+      - {name: logits, shape: [mb, n_act], dtype: f32}
+      - {name: v, shape: [mb], dtype: f32}
+      - {name: act, shape: [mb], dtype: i64}
+      - {name: old_logp, shape: [mb], dtype: f32}
+      - {name: adv, shape: [mb], dtype: f32}
+      - {name: ret, shape: [mb], dtype: f32}
+      - {name: old_val, shape: [mb], dtype: f32}
+    outputs: [{name: "0", shape: [5], dtype: f32, role: stat}, {name: "1", shape: [mb, n_act], dtype: f32}, {name: "2", shape: [mb], dtype: f32}]
+  - name: mlp_backward
+    where: "reference.py:196"
+    clock: minibatch
+    calls: 1024
+    calls_recorded: 1024
+    inputs:
+      - {name: params, shape: [n_params], dtype: f32}
+      - {name: obs, shape: [mb, obs], dtype: f32}
+      - {name: ah1, shape: [mb, hidden], dtype: f32}
+      - {name: ah2, shape: [mb, hidden], dtype: f32}
+      - {name: ch1, shape: [mb, hidden], dtype: f32}
+      - {name: ch2, shape: [mb, hidden], dtype: f32}
+      - {name: dlogits, shape: [mb, n_act], dtype: f32}
+      - {name: dv, shape: [mb], dtype: f32}
+    outputs: [{name: "0", shape: [n_params], dtype: f32}]
+  - name: clip_grad_norm
+    where: "reference.py:213"
+    clock: minibatch
+    calls: 1024
+    calls_recorded: 1024
+    inputs: [{name: grad, shape: [n_params], dtype: f32}]
+    outputs: [{name: "0", shape: [n_params], dtype: f32}]
+  - name: adamw_update
+    where: "reference.py:219"
+    clock: minibatch
+    calls: 1024
+    calls_recorded: 1024
+    inputs:
+      - {name: params, shape: [n_params], dtype: f32}
+      - {name: grad, shape: [n_params], dtype: f32}
+      - {name: m, shape: [n_params], dtype: f32}
+      - {name: v, shape: [n_params], dtype: f32}
+      - {name: step, shape: [], dtype: i64}
+      - {name: lr, shape: [], dtype: f64}
+    outputs: [{name: "0", shape: [n_params], dtype: f32}, {name: "1", shape: [n_params], dtype: f32}, {name: "2", shape: [n_params], dtype: f32}]
+hyperparameters:
+  n_env: 8
+  t_len: 128
+  hidden: 64
+  epochs: 4
+  n_mb: 4
+  lr: 0.00025
+  anneal_lr: true
+  gamma: 0.99
+  lam: 0.95
+  clip_coef: 0.2
+  clip_vloss: true
+  ent_coef: 0.01
+  vf_coef: 0.5
+  max_grad_norm: 0.5
+  adam_b1: 0.9
+  adam_b2: 0.999
+  adam_eps: 0.00001
+  weight_decay: 0.0
+  norm_adv: true
+network:
+  actor: [{linear: [obs, hidden]}, tanh, {linear: [hidden, hidden]}, tanh, {linear: [hidden, n_act]}]
+  critic: [{linear: [obs, hidden]}, tanh, {linear: [hidden, hidden]}, tanh, {linear: [hidden, 1]}]
+  packing: "actor W1 b1 W2 b2 W3 b3, critic W1 b1 W2 b2 W3 b3; W is [in, out] row-major"
+  init: "U(-1/sqrt(fan_in), 1/sqrt(fan_in)) per tensor, in packing order"
+invariants:
+  - {name: ep_return, kind: per_episode, text: "CartPole return = episode length"}
+  - {name: ep_len, kind: per_episode, text: "1..500"}

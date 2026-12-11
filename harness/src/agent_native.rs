@@ -195,7 +195,7 @@ impl<'a> Flow<'a> {
     }
 
     fn dispatch(&mut self, jobs: Vec<Job>) -> Res<Vec<J>> {
-        if jobs.is_empty() {
+        if jobs.is_empty() || !self.state["agents_unavailable"].is_null() {
             return Ok(vec![]);
         }
         let settings = if self.stub.is_none() { Some(self.settings()?) } else { None };
@@ -218,6 +218,13 @@ impl<'a> Flow<'a> {
             for h in handles {
                 let r = h.join().map_err(|_| "agent thread panicked".to_string())?;
                 results.push(r);
+            }
+        }
+        // agent service unavailable (usage limit, auth): stop dispatching, finish with what exists
+        for r in &results {
+            let log = r["log"].as_str().and_then(|l| std::fs::read_to_string(l).ok()).unwrap_or_default();
+            if r["exit"] != json!(0) && r["stub"].is_null() && (log.contains("hit your") || log.contains("limit") && log.len() < 400 || log.contains("Invalid API key") || log.contains("cannot start claude")) {
+                self.state["agents_unavailable"] = json!(log.trim());
             }
         }
         for r in &results {
@@ -320,7 +327,9 @@ impl<'a> Flow<'a> {
             return Ok(false);
         }
         let _ = git(&wt, &["checkout", "-q", "--", "status.json"]);
-        git(&wt, &["add", "-A", "--", ".", ":!status.json", ":!verify_in", ":!verify_out", ":!verify.json", ":!target"])?;
+        git(&wt, &["add", "-A", "--", "."])?;
+        // tfa verify's own outputs never travel with the module's work
+        let _ = git(&wt, &["reset", "-q", "--", "status.json", "verify.json", "verify_in", "verify_out"]);
         if git(&wt, &["diff", "--cached", "--quiet"]).is_ok() {
             return Ok(false);
         }
@@ -581,7 +590,7 @@ impl<'a> Flow<'a> {
             self.stage("build")?;
             let (built, errs) = self.build()?;
             if !built {
-                if cycles >= max {
+                if cycles >= max || !self.state["agents_unavailable"].is_null() {
                     break;
                 }
                 cycles += 1;
@@ -597,7 +606,7 @@ impl<'a> Flow<'a> {
             }
             let st = self.verify()?;
             if !st.all_pass() || st.modules.is_empty() {
-                if cycles >= max {
+                if cycles >= max || !self.state["agents_unavailable"].is_null() {
                     break;
                 }
                 cycles += 1;
@@ -665,7 +674,7 @@ impl<'a> Flow<'a> {
             } else {
                 Audit { verdict: AuditVerdict::Clean, items: Default::default(), sol_table: vec![] }
             };
-            if au.verdict == AuditVerdict::Clean || cycles >= max {
+            if au.verdict == AuditVerdict::Clean || cycles >= max || !self.state["agents_unavailable"].is_null() {
                 break;
             }
             cycles += 1;
@@ -720,7 +729,8 @@ impl<'a> Flow<'a> {
         let rep = crate::native_report::run(self.env, &ra)?;
         self.stage("done")?;
         let n_meas = self.state["measurements"].as_array().map(|v| v.len()).unwrap_or(0);
-        let text = format!("{}\nflow: {} agents, {} measurements, {} repair cycles -> {}", rep.text, self.state["agents"].as_array().map(|v| v.len()).unwrap_or(0), n_meas, cycles, paths::FLOW);
+        let unavailable = self.state["agents_unavailable"].as_str().map(|s| format!("\nagents unavailable, flow stopped early: {s}")).unwrap_or_default();
+        let text = format!("{}{unavailable}\nflow: {} agents, {} measurements, {} repair cycles -> {}", rep.text, self.state["agents"].as_array().map(|v| v.len()).unwrap_or(0), n_meas, cycles, paths::FLOW);
         let mut data = rep.data.clone();
         data["flow"] = self.state.clone();
         Ok(Outcome::new(&rep.verdict, data, text))

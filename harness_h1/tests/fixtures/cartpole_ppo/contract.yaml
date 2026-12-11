@@ -1,0 +1,181 @@
+# Contract of the cartpole_ppo fixture (T0). Format: skills/training-fast-anything/contract.md.
+# One training step (`fta_step`) = one PPO iteration = n_env * t_len env steps.
+# Every kernel has a slot kind (ontology/cards/vocab.yaml). The verify module owns no slot, so it
+# gets no worker.
+
+dims:
+  n_env: 8            # = spec problem_size.n_env (verification uses the real size)
+  t_len: 128
+  obs: 4
+  n_act: 2
+  hidden: 64
+  epochs: 4
+  n_mb: 4
+  batch: "n_env*t_len"
+  mb: "batch/n_mb"
+  n_updates: "epochs*n_mb"
+  # actor (obs->h->h->n_act) + critic (obs->h->h->1), flat in that order (see reference.layer_shapes)
+  n_params: "2*(obs*hidden+hidden+hidden*hidden+hidden)+hidden*n_act+n_act+hidden+1"
+
+buffers:
+  # ---- sim
+  - {name: state,    shape: [n_env, obs], dtype: f32, layout: soa, owner_module: sim, readers: [obs], lifetime: persistent, truth: physics_step/in/state}
+  - {name: ep_t,     shape: [n_env], dtype: i32, owner_module: sim, lifetime: persistent, doc: "steps since the env's last reset"}
+  - {name: ep_ret,   shape: [n_env], dtype: f32, owner_module: sim, lifetime: persistent}
+  - {name: ep_stats, shape: [3], dtype: f32, owner_module: sim, readers: [datapath], lifetime: iteration, doc: "sum of finished returns, sum of their lengths, count; reset_done zeroes it at t = 0"}
+  - {name: rew_buf,  shape: [t_len, n_env], dtype: f32, owner_module: sim, readers: [algo], lifetime: iteration, truth: gae/in/rewards}
+  - {name: done_buf, shape: [t_len, n_env], dtype: f32, owner_module: sim, readers: [algo], lifetime: iteration, truth: gae/in/dones}
+  # ---- obs
+  - {name: obs_buf,  shape: ["t_len+1", n_env, obs], dtype: f32, owner_module: obs, readers: [policy, algo], lifetime: iteration, doc: "row t_len = bootstrap observation"}
+  # ---- policy
+  - {name: act_buf,  shape: [t_len, n_env], dtype: i32, owner_module: policy, readers: [sim, algo], lifetime: iteration}
+  - {name: logp_buf, shape: [t_len, n_env], dtype: f32, owner_module: policy, readers: [algo], lifetime: iteration}
+  - {name: val_buf,  shape: ["t_len+1", n_env], dtype: f32, owner_module: policy, readers: [algo], lifetime: iteration, truth: gae/in/values}
+  - {name: train_logits, shape: [mb, n_act], dtype: f32, owner_module: policy, readers: [algo], lifetime: step}
+  - {name: train_value,  shape: [mb], dtype: f32, owner_module: policy, readers: [algo], lifetime: step}
+  - {name: train_h,  shape: [4, mb, hidden], dtype: f32, owner_module: policy, lifetime: step, doc: "tanh activations actor h1, h2, critic h1, h2 kept for backward"}
+  - {name: grad,     shape: [n_params], dtype: f32, layout: opaque, owner_module: policy, readers: [algo], lifetime: step}
+  # ---- algo
+  - {name: params,   shape: [n_params], dtype: f32, layout: opaque, owner_module: algo, readers: [policy], lifetime: persistent, doc: "flat, reference packing order"}
+  - {name: adam_m,   shape: [n_params], dtype: f32, layout: opaque, owner_module: algo, lifetime: persistent}
+  - {name: adam_v,   shape: [n_params], dtype: f32, layout: opaque, owner_module: algo, lifetime: persistent}
+  - {name: opt_step, shape: [1], dtype: i32, owner_module: algo, lifetime: persistent, doc: "number of the next update (starts at 1)"}
+  - {name: iter,     shape: [1], dtype: i32, owner_module: algo, lifetime: persistent, doc: "number of the current iteration (starts at 1)"}
+  - {name: lr,       shape: [1], dtype: f32, owner_module: algo, lifetime: iteration}
+  - {name: adv,      shape: [t_len, n_env], dtype: f32, owner_module: algo, lifetime: iteration}
+  - {name: ret,      shape: [t_len, n_env], dtype: f32, owner_module: algo, lifetime: iteration}
+  - {name: perm,     shape: [epochs, batch], dtype: i32, owner_module: algo, lifetime: iteration}
+  - {name: mb_obs,   shape: [mb, obs], dtype: f32, owner_module: algo, readers: [policy], lifetime: step}
+  - {name: mb_act,   shape: [mb], dtype: i32, owner_module: algo, lifetime: step}
+  - {name: mb_logp,  shape: [mb], dtype: f32, owner_module: algo, lifetime: step}
+  - {name: mb_adv,   shape: [mb], dtype: f32, owner_module: algo, lifetime: step}
+  - {name: mb_ret,   shape: [mb], dtype: f32, owner_module: algo, lifetime: step}
+  - {name: mb_val,   shape: [mb], dtype: f32, owner_module: algo, lifetime: step}
+  - {name: dlogits,  shape: [mb, n_act], dtype: f32, owner_module: algo, readers: [policy], lifetime: step}
+  - {name: dvalue,   shape: [mb], dtype: f32, owner_module: algo, readers: [policy], lifetime: step}
+  - {name: loss_stats, shape: [5], dtype: f32, owner_module: algo, readers: [datapath], lifetime: iteration, doc: "loss, pg_loss, v_loss, entropy, approx_kl of the last minibatch"}
+  # ---- datapath
+  - {name: log_stage, shape: [8], dtype: f32, owner_module: datapath, lifetime: iteration, doc: "pinned host staging: loss_stats, ep_stats"}
+
+kernels:
+  # ---- rollout (repeat t_len, index t)
+  - {name: observe, module: obs, slot: observe, reads: [state], writes: [obs_buf], launch: {over: [n_env]}, parts: [tile], bound: memory,
+     doc: "obs_buf[t] = state (reference observe)"}
+  - {name: policy_fwd, module: policy, slot: mlp, reads: [params, obs_buf], writes: [act_buf, logp_buf, val_buf], launch: {over: [n_env]},
+     rng: [sample_action.random], parts: [fused_mlp, philox, injected_rng], flops: "n_env*2*2*(obs*hidden+hidden*hidden+hidden*n_act)", bound: latency,
+     doc: "actor+critic forward, inverse-CDF sample, log-prob (reference policy_forward + sample_action)"}
+  - {name: sim_step, module: sim, slot: integrator, reads: [state, ep_t, act_buf], writes: [state, ep_t, rew_buf, done_buf, ep_ret], launch: {over: [n_env]}, parts: [tile], bound: memory,
+     doc: "Euler step, termination/truncation, reward 1 (reference physics_step + terminal)"}
+  - {name: reset_done, module: sim, slot: reset, reads: [state, ep_t, done_buf, ep_ret], writes: [state, ep_t, ep_ret, ep_stats], launch: {over: [n_env]},
+     rng: [reset_done.uniform], parts: [philox, injected_rng], bound: latency, doc: "re-initialise finished envs, accumulate episode stats (reference reset_done)"}
+  # ---- after rollout
+  - {name: policy_value, module: policy, slot: mlp, reads: [params, obs_buf], writes: [val_buf], launch: {over: [n_env]}, parts: [fused_mlp], bound: latency,
+     doc: "bootstrap value val_buf[t_len]"}
+  - {name: gae, module: algo, slot: scan, reads: [rew_buf, done_buf, val_buf], writes: [adv, ret], launch: {over: [n_env]}, parts: [scan, gae], bound: latency}
+  - {name: iter_setup, module: algo, slot: elementwise, reads: [iter], writes: [perm, lr, iter], launch: {over: [epochs, batch]},
+     rng: [train_iteration.permutation], parts: [philox, injected_rng], doc: "one permutation per epoch, annealed lr, iter += 1"}
+  # ---- update (repeat n_updates, index u: epoch u/n_mb, minibatch u%n_mb)
+  - {name: gather_mb, module: algo, slot: elementwise, reads: [perm, obs_buf, act_buf, logp_buf, adv, ret, val_buf], writes: [mb_obs, mb_act, mb_logp, mb_adv, mb_ret, mb_val],
+     launch: {over: [mb]}, parts: [tile], bound: memory}
+  - {name: train_fwd, module: policy, slot: mlp, reads: [params, mb_obs], writes: [train_logits, train_value, train_h], launch: {over: [mb]}, parts: [fused_mlp],
+     flops: "mb*2*2*(obs*hidden+hidden*hidden+hidden*n_act)", doc: "reference mlp_forward_train"}
+  - {name: ppo_loss, module: algo, slot: loss, reads: [train_logits, train_value, mb_act, mb_logp, mb_adv, mb_ret, mb_val], writes: [dlogits, dvalue, loss_stats],
+     launch: {over: [mb]}, parts: [ppo_loss, reduce], doc: "reference ppo_loss (advantage normalisation inside)"}
+  - {name: policy_bwd, module: policy, slot: mlp, reads: [params, mb_obs, train_h, dlogits, dvalue], writes: [grad], launch: {over: [mb]}, parts: [fused_mlp, reduce],
+     flops: "mb*4*2*(obs*hidden+hidden*hidden+hidden*n_act)", doc: "reference mlp_backward"}
+  - {name: adamw, module: algo, slot: optimizer, reads: [grad, lr, opt_step, params, adam_m, adam_v], writes: [params, adam_m, adam_v, opt_step], launch: {over: [n_params]},
+     parts: [fused_adamw, reduce], bound: memory, doc: "global-norm clip then AdamW (reference clip_grad_norm + adamw_update), opt_step += 1"}
+  # ---- logging, off the critical path
+  - {name: log_copy, module: datapath, slot: io, stream: aux, reads: [loss_stats, ep_stats], writes: [log_stage], launch: {kind: copy, over: [8]}, parts: [async_io]}
+
+order:
+  - repeat: t_len
+    name: rollout
+    body: [observe, policy_fwd, sim_step, reset_done]
+  - observe            # index t_len: bootstrap observation
+  - policy_value
+  - gae
+  - iter_setup
+  - repeat: n_updates
+    name: update
+    body: [gather_mb, train_fwd, ppo_loss, policy_bwd, adamw]
+  - log_copy
+
+events:
+  - {after: adamw, before: log_copy}
+
+flags:
+  - {name: graph_capture,    module: runner,   technique_ids: [cuda-graph-capture, gpu-resident-rollout], class: perf, doc: "off = launch the step eagerly"}
+  - {name: fused_mlp,        module: policy,   technique_ids: [kernel-fusion, register-resident-row-softmax], class: perf, doc: "off = one kernel per layer"}
+  - {name: bf16_mlp,         module: policy,   technique_ids: [bf16-matmul], class: numerics, doc: "off = f32 matmul"}
+  - {name: fuse_gather,      module: algo,     technique_ids: [kernel-fusion], class: perf, doc: "on = gather_mb folded into train_fwd"}
+  - {name: fused_adamw,      module: algo,     technique_ids: [multi-tensor-fused-optimizer-step, graph-capturable-optimizer], class: perf}
+  - {name: det_reduce,       module: algo,     technique_ids: [deterministic-reduction], class: numerics, doc: "off = atomic (order-dependent) reductions"}
+  - {name: philox_rng,       module: sim,      technique_ids: [counter-based-rng], class: algorithm, doc: "the native random stream; verification injects the recorded draws instead"}
+  - {name: soa_state,        module: sim,      technique_ids: [soa-layout, warp-per-entity], class: perf}
+  - {name: async_log,        module: datapath, technique_ids: [pinned-host-staging], class: perf}
+
+l1_cases:
+  - name: observe_t0
+    module: obs
+    run: [observe]
+    inputs: {state: observe/in/state@0}
+    expect: {"obs_buf[0]": observe/out/0@0}
+  - name: policy_fwd_t0
+    module: policy
+    run: [policy_fwd]
+    rng_calls: {sample_action.random: 0}
+    inputs: {params: policy_forward/in/params@0, "obs_buf[0]": policy_forward/in/obs@0}
+    expect: {"val_buf[0]": policy_forward/out/1@0, "act_buf[0]": sample_action/out/0@0, "logp_buf[0]": sample_action/out/1@0}
+  - name: sim_step_t0
+    module: sim
+    run: [sim_step]
+    inputs: {state: physics_step/in/state@0, "act_buf[0]": physics_step/in/action@0, ep_t: reset_done/out/1@0}
+    expect: {state: physics_step/out/0@0, "done_buf[0]": reset_done/in/done@1, ep_t: reset_done/in/t@1}
+  - name: reset_done_t9           # rollout step 9 of iteration 1 = reset_done call 10 (call 0 is the initial reset); env 4 resets there with seed 0
+    module: sim
+    index: 9
+    run: [reset_done]
+    rng_calls: {reset_done.uniform: 10}
+    inputs: {state: reset_done/in/state@10, ep_t: reset_done/in/t@10, "done_buf[9]": reset_done/in/done@10}
+    expect: {state: reset_done/out/0@10, ep_t: reset_done/out/1@10}
+  - name: policy_value_it0
+    module: policy
+    index: 128
+    run: [policy_value]
+    inputs: {params: policy_forward/in/params@128, "obs_buf[128]": policy_forward/in/obs@128}
+    expect: {"val_buf[128]": policy_forward/out/1@128}
+  - name: gae_it0
+    module: algo
+    run: [gae]
+    inputs: {rew_buf: gae/in/rewards@0, done_buf: gae/in/dones@0, val_buf: gae/in/values@0}
+    expect: {adv: gae/out/0@0, ret: gae/out/1@0}
+  - name: train_fwd_mb0
+    module: policy
+    run: [train_fwd]
+    inputs: {params: mlp_forward_train/in/params@0, mb_obs: mlp_forward_train/in/obs@0}
+    expect: {train_logits: mlp_forward_train/out/0@0, train_value: mlp_forward_train/out/1@0, "train_h[0]": mlp_forward_train/out/2@0, "train_h[1]": mlp_forward_train/out/3@0, "train_h[2]": mlp_forward_train/out/4@0, "train_h[3]": mlp_forward_train/out/5@0}
+  - name: ppo_loss_mb0
+    module: algo
+    run: [ppo_loss]
+    inputs: {train_logits: ppo_loss/in/logits@0, train_value: ppo_loss/in/v@0, mb_act: ppo_loss/in/act@0, mb_logp: ppo_loss/in/old_logp@0, mb_adv: ppo_loss/in/adv@0, mb_ret: ppo_loss/in/ret@0, mb_val: ppo_loss/in/old_val@0}
+    expect: {loss_stats: ppo_loss/out/0@0, dlogits: ppo_loss/out/1@0, dvalue: ppo_loss/out/2@0}
+  - name: policy_bwd_mb0
+    module: policy
+    run: [policy_bwd]
+    inputs: {params: mlp_backward/in/params@0, mb_obs: mlp_backward/in/obs@0, "train_h[0]": mlp_backward/in/ah1@0, "train_h[1]": mlp_backward/in/ah2@0, "train_h[2]": mlp_backward/in/ch1@0, "train_h[3]": mlp_backward/in/ch2@0, dlogits: mlp_backward/in/dlogits@0, dvalue: mlp_backward/in/dv@0}
+    expect: {grad: mlp_backward/out/0@0}
+  - name: adamw_mb0
+    module: algo
+    run: [adamw]
+    inputs: {grad: clip_grad_norm/in/grad@0, params: adamw_update/in/params@0, adam_m: adamw_update/in/m@0, adam_v: adamw_update/in/v@0, opt_step: adamw_update/in/step@0, lr: adamw_update/in/lr@0}
+    expect: {params: adamw_update/out/0@0, adam_m: adamw_update/out/1@0, adam_v: adamw_update/out/2@0}
+
+modules:
+  sim:      {dir: sim,      owns_files: ["sim/**"],      slots: [sim_step, reset_done]}
+  obs:      {dir: obs,      owns_files: ["obs/**"],      slots: [observe]}
+  policy:   {dir: policy,   owns_files: ["policy/**"],   slots: [policy_fwd, policy_value, train_fwd, policy_bwd]}
+  algo:     {dir: algo,     owns_files: ["algo/**"],     slots: [gae, iter_setup, gather_mb, ppo_loss, adamw]}
+  runner:   {dir: runner,   owns_files: ["runner/**"]}
+  datapath: {dir: datapath, owns_files: ["datapath/**"], slots: [log_copy]}
+  verify:   {dir: verify,   owns_files: ["verify/**"]}
