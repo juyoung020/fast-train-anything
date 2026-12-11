@@ -330,7 +330,6 @@ impl<'a> Flow<'a> {
 
     fn merge_all(&mut self) -> Res {
         let native = self.native();
-        let _ = git(&native, &["checkout", "-q", "--", "status.json"]);
         for m in self.slot_modules() {
             self.commit_wt(&m, &format!("{m}: agent work"))?;
             if let Err(e) = git(&native, &["-c", "user.name=tfa", "-c", "user.email=tfa@local", "merge", "-q", "--no-edit", &format!("wt/{m}")]) {
@@ -367,12 +366,14 @@ impl<'a> Flow<'a> {
             std::env::set_var("FTA_DEVICE", "cpu");
         }
         match crate::verify::run(self.env, &va) {
-            Ok(o) => self.event(json!({"verify": o.verdict})),
+            Ok(o) => self.event(json!({"verify": o.verdict, "text": crate::util::clip(&o.text, 600)})),
             Err(e) => self.event(json!({"verify_error": e})),
         }
-        self.save()?;
         // R11: the decision is status.json's
-        Ok(self.status().unwrap_or(Status { modules: Default::default(), written_by: String::new(), at: 0 }))
+        let st = self.status().unwrap_or(Status { modules: Default::default(), written_by: String::new(), at: 0 });
+        self.event(json!({"status_failing": Self::failing_modules(&st)}));
+        self.save()?;
+        Ok(st)
     }
 
     fn failing_modules(st: &Status) -> BTreeMap<String, Vec<String>> {
@@ -655,6 +656,7 @@ impl<'a> Flow<'a> {
                 std::fs::create_dir_all(&keep).map_err(|e| e.to_string())?;
                 copy_into(&self.p(&format!(".tfa/final/rounds/r{round}/prof")), &keep)?;
                 let au = self.audit()?;
+                let _ = std::fs::copy(self.p(paths::AUDIT), self.p(&format!(".tfa/final/rounds/r{round}/audit.json")));
                 if let Some(b) = tmp_best {
                     self.publish(b.0)?;
                 }

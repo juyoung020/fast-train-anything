@@ -1,4 +1,4 @@
-//! `tfa onto index|search|eval`: semantic + lexical search over the ontology and its evidence.
+//! `tfa onto index|search|eval`: semantic search over the ontology and its evidence.
 //!
 //! Chunks (deterministic, rebuilt from the ontology files on every call):
 //! * `technique`: one per ontology/techniques/<id>.md (title, category/bottlenecks, uses, pitfalls)
@@ -7,11 +7,11 @@
 //! * `card`: one per placement in ontology/cards/placement/*.yaml
 //!
 //! Ranking (default `auto`): exact id / repo / path match first, then EmbeddingGemma 2 dense
-//! cosine; BM25 when dense is unavailable. `hybrid` (RRF k = 60 of BM25 + dense) and `bm25` stay as
-//! modes; on evals/onto_search/queries.yaml hybrid ranked below dense alone. The dense side needs `ontology/search/embeddings.bin` (built
+//! cosine. BM25 and BM25+dense RRF were measured on evals/onto_search/queries.yaml, both ranked
+//! below dense alone, and were removed. The dense side needs `ontology/search/embeddings.bin` (built
 //! once by `tfa onto index`, shipped with the plugin, re-embedding only chunks whose content hash
 //! changed) and the model (query embedded on the CPU: no GPU, no lock). Missing model or index ->
-//! BM25 + exact only, said in `notes`.
+//! exact matches only, with a note saying what to fix (no lexical fallback).
 use crate::unit::Outcome;
 use serde_json::{json, Value as J};
 use std::collections::{HashMap, HashSet};
@@ -19,7 +19,6 @@ use std::path::{Path, PathBuf};
 
 pub const INDEX_REL: &str = "ontology/search/embeddings.bin";
 const MAGIC: &[u8; 8] = b"TFAEMB01";
-const RRF_K: f32 = 60.0;
 const DEPTH: usize = 200;
 
 #[derive(Clone, Debug)]
@@ -31,7 +30,7 @@ pub struct Chunk {
     pub summary: String,
     pub snippet: String,
     pub source: String,
-    /// text embedded (after the document prompt) and indexed by BM25
+    /// text embedded (after the document prompt)
     pub title: String,
     pub text: String,
 }
@@ -173,91 +172,6 @@ pub fn chunks(root: &Path) -> Result<Vec<Chunk>, String> {
         }
     }
     Ok(out)
-}
-
-// ---------------------------------------------------------------- BM25
-
-fn is_hangul(c: char) -> bool {
-    ('\u{AC00}'..='\u{D7A3}').contains(&c) || ('\u{3130}'..='\u{318F}').contains(&c)
-}
-/// lowercase alnum runs; Hangul runs also as character bigrams (particles stick to Korean words).
-pub fn terms(s: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let lower = s.to_lowercase();
-    let mut cur = String::new();
-    let flush = |cur: &mut String, out: &mut Vec<String>| {
-        if cur.is_empty() {
-            return;
-        }
-        let cs: Vec<char> = cur.chars().collect();
-        if cs.iter().any(|&c| is_hangul(c)) {
-            if cs.len() == 1 {
-                out.push(cur.clone());
-            }
-            for w in cs.windows(2) {
-                out.push(w.iter().collect());
-            }
-        } else {
-            out.push(cur.clone());
-        }
-        cur.clear();
-    };
-    for c in lower.chars() {
-        if c.is_alphanumeric() {
-            if !cur.is_empty() && (is_hangul(c) != cur.chars().last().map(is_hangul).unwrap_or(false)) {
-                flush(&mut cur, &mut out);
-            }
-            cur.push(c);
-        } else {
-            flush(&mut cur, &mut out);
-        }
-    }
-    flush(&mut cur, &mut out);
-    out
-}
-
-pub struct Bm25 {
-    postings: HashMap<String, Vec<(u32, u16)>>,
-    len: Vec<f32>,
-    avg: f32,
-}
-impl Bm25 {
-    pub fn new(docs: &[String]) -> Bm25 {
-        let mut postings: HashMap<String, Vec<(u32, u16)>> = HashMap::new();
-        let mut len = Vec::with_capacity(docs.len());
-        for (i, d) in docs.iter().enumerate() {
-            let ts = terms(d);
-            len.push(ts.len() as f32);
-            let mut tf: HashMap<String, u16> = HashMap::new();
-            for t in ts {
-                *tf.entry(t).or_default() += 1;
-            }
-            for (t, c) in tf {
-                postings.entry(t).or_default().push((i as u32, c));
-            }
-        }
-        let avg = len.iter().sum::<f32>() / len.len().max(1) as f32;
-        Bm25 { postings, len, avg }
-    }
-    pub fn score(&self, q: &str) -> Vec<f32> {
-        let (k1, b) = (1.2f32, 0.75f32);
-        let n = self.len.len() as f32;
-        let mut s = vec![0f32; self.len.len()];
-        let mut seen = HashSet::new();
-        for t in terms(q) {
-            if !seen.insert(t.clone()) {
-                continue;
-            }
-            if let Some(p) = self.postings.get(&t) {
-                let idf = ((n - p.len() as f32 + 0.5) / (p.len() as f32 + 0.5) + 1.0).ln();
-                for &(d, tf) in p {
-                    let tf = tf as f32;
-                    s[d as usize] += idf * tf * (k1 + 1.0) / (tf + k1 * (1.0 - b + b * self.len[d as usize] / self.avg));
-                }
-            }
-        }
-        s
-    }
 }
 
 // ---------------------------------------------------------------- index file
@@ -460,7 +374,6 @@ pub fn index(root: &Path, model_dir: Option<PathBuf>, full: bool) -> Result<Outc
 
 pub struct Searcher {
     pub cs: Vec<Chunk>,
-    bm: Bm25,
     /// dense vectors aligned with cs (None when the chunk is not in the index)
     dense: Option<Vec<Option<Vec<f32>>>>,
     stale: usize,
@@ -473,19 +386,15 @@ pub struct Searcher {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Mode {
     Exact,
-    Bm25,
     Dense,
-    Hybrid,
-    /// default: exact first, then dense (BM25 when dense is unavailable). Chosen from
-    /// evals/onto_search: RRF with BM25 ranked below dense alone.
+    /// default: exact first, then dense (exact only when dense is unavailable).
     Auto,
 }
 
 impl Searcher {
     pub fn open(root: &Path, want_dense: bool) -> Result<Searcher, String> {
         let cs = chunks(root)?;
-        let bm = Bm25::new(&cs.iter().map(|c| format!("{}\n{}\n{}", c.id, c.title, c.text)).collect::<Vec<_>>());
-        let mut s = Searcher { cs, bm, dense: None, stale: 0, notes: vec![], model_dir: fta_embed::default_model_dir(), tk: None, weights: None };
+        let mut s = Searcher { cs, dense: None, stale: 0, notes: vec![], model_dir: fta_embed::default_model_dir(), tk: None, weights: None };
         if !want_dense {
             return Ok(s);
         }
@@ -494,12 +403,12 @@ impl Searcher {
                 let v: Vec<Option<Vec<f32>>> = s.cs.iter().map(|c| ix.vecs.get(&c.hash()).map(|h| h.iter().map(|&x| f16_to_f32(x)).collect())).collect();
                 s.stale = v.iter().filter(|x| x.is_none()).count();
                 if s.stale > 0 {
-                    s.notes.push(format!("{} chunks changed since the index was built (BM25 only for them; run `tfa onto index`)", s.stale));
+                    s.notes.push(format!("{} chunks changed since the index was built (not searchable by dense until you run `tfa onto index`)", s.stale));
                 }
                 s.dense = Some(v);
             }
-            Ok(_) => s.notes.push("index built with another model tag: dense search off (run `tfa onto index --full`)".into()),
-            Err(e) => s.notes.push(format!("no embedding index ({e}): BM25 + exact only; run `tfa onto index`")),
+            Ok(_) => s.notes.push("index built with another model tag: dense search off, exact matches only (run `tfa onto index --full`)".into()),
+            Err(e) => s.notes.push(format!("no embedding index at {} ({e}): exact matches only; run `tfa onto index`", INDEX_REL)),
         }
         if s.dense.is_some() {
             match fta_embed::tok::Tokenizer::from_file(&s.model_dir.join("tokenizer.json")).and_then(|t| fta_embed::model::Weights::load(&s.model_dir).map(|w| (t, w))) {
@@ -508,7 +417,7 @@ impl Searcher {
                     s.weights = Some(w);
                 }
                 Err(e) => {
-                    s.notes.push(format!("embedding model unavailable ({e}; expected at {} or $TFA_EMBED_MODEL): BM25 + exact only", s.model_dir.display()));
+                    s.notes.push(format!("embedding model unavailable ({e}; expected at {} or $TFA_EMBED_MODEL): exact matches only; put the model there, then `tfa onto index`", s.model_dir.display()));
                     s.dense = None;
                 }
             }
@@ -554,42 +463,18 @@ impl Searcher {
     /// Ranked chunk indices with per-chunk match labels.
     pub fn rank(&self, q: &str, kind: Option<&str>, mode: Mode, qvec: Option<&[f32]>) -> Vec<(usize, f32, Vec<&'static str>)> {
         let allowed: Vec<usize> = (0..self.cs.len()).filter(|&i| kind.map(|k| self.cs[i].kind == k).unwrap_or(true)).collect();
-        let mode = match mode {
-            Mode::Auto if qvec.is_some() && self.dense.is_some() => Mode::Auto,
-            Mode::Auto => Mode::Hybrid, // exact + bm25 (dense side contributes nothing without a query vector)
-            m => m,
-        };
-        let exact = if matches!(mode, Mode::Exact | Mode::Hybrid | Mode::Auto) { self.exact(q, &allowed) } else { vec![] };
-        let mut fused: HashMap<usize, (f32, Vec<&'static str>)> = HashMap::new();
-        let top = |scores: Vec<(usize, f32)>| -> Vec<(usize, f32)> {
-            let mut v: Vec<(usize, f32)> = scores.into_iter().filter(|x| x.1 > 0.0 || x.1.is_finite() && x.1 != 0.0).collect();
-            v.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
-            v.truncate(DEPTH);
-            v
-        };
-        if mode == Mode::Bm25 || mode == Mode::Hybrid {
-            let s = self.bm.score(q);
-            for (r, (i, _)) in top(allowed.iter().map(|&i| (i, s[i])).collect()).into_iter().enumerate() {
-                let e = fused.entry(i).or_insert((0.0, vec![]));
-                e.0 += 1.0 / (RRF_K + r as f32 + 1.0);
-                e.1.push("bm25");
-            }
-        }
-        if matches!(mode, Mode::Dense | Mode::Hybrid | Mode::Auto) {
+        let exact = if matches!(mode, Mode::Exact | Mode::Auto) { self.exact(q, &allowed) } else { vec![] };
+        let mut dense: Vec<(usize, f32)> = Vec::new();
+        if matches!(mode, Mode::Dense | Mode::Auto) {
             if let (Some(d), Some(qv)) = (&self.dense, qvec) {
-                let sc: Vec<(usize, f32)> = allowed.iter().filter_map(|&i| d[i].as_ref().map(|v| (i, 1.0 + v.iter().zip(qv).map(|(a, b)| a * b).sum::<f32>()))).collect();
-                for (r, (i, _)) in top(sc).into_iter().enumerate() {
-                    let e = fused.entry(i).or_insert((0.0, vec![]));
-                    e.0 += 1.0 / (RRF_K + r as f32 + 1.0);
-                    e.1.push("dense");
-                }
+                dense = allowed.iter().filter_map(|&i| d[i].as_ref().map(|v| (i, v.iter().zip(qv).map(|(a, b)| a * b).sum::<f32>()))).collect();
+                dense.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap().then(a.0.cmp(&b.0)));
+                dense.truncate(DEPTH);
             }
         }
         let mut out: Vec<(usize, f32, Vec<&'static str>)> = exact.iter().map(|&i| (i, f32::INFINITY, vec!["exact"])).collect();
         let ex: HashSet<usize> = exact.into_iter().collect();
-        let mut rest: Vec<(usize, f32, Vec<&'static str>)> = fused.into_iter().filter(|(i, _)| !ex.contains(i)).map(|(i, (s, m))| (i, s, m)).collect();
-        rest.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap().then(a.0.cmp(&b.0)));
-        out.extend(rest);
+        out.extend(dense.into_iter().filter(|(i, _)| !ex.contains(i)).map(|(i, sc)| (i, sc, vec!["dense"])));
         out
     }
 }
@@ -601,16 +486,17 @@ pub fn search(root: &Path, q: &str, k: usize, kind: Option<&str>, mode: Mode) ->
             return Err(format!("--kind {kd}: expected technique | evidence | card"));
         }
     }
-    let s = Searcher::open(root, mode != Mode::Bm25 && mode != Mode::Exact)?;
+    let s = Searcher::open(root, mode != Mode::Exact)?;
     let qv = if s.dense_ready() { s.embed_query(q) } else { None };
     let mut notes = s.notes.clone();
-    let eff = if qv.is_none() && matches!(mode, Mode::Dense | Mode::Auto) {
-        notes.push("dense unavailable: exact + BM25 only".into());
-        Mode::Hybrid
-    } else {
-        mode
-    };
-    let ranked = s.rank(q, kind, eff, qv.as_deref());
+    let dense_off = qv.is_none() && mode != Mode::Exact;
+    if dense_off {
+        notes.push(format!(
+            "dense search unavailable: exact id/path matches only. Run `tfa onto index` (index at {INDEX_REL}); the model is expected at {} (or $TFA_EMBED_MODEL)",
+            s.model_dir.display()
+        ));
+    }
+    let ranked = s.rank(q, kind, mode, qv.as_deref());
     let hits: Vec<J> = ranked
         .iter()
         .take(k)
@@ -621,13 +507,11 @@ pub fn search(root: &Path, q: &str, k: usize, kind: Option<&str>, mode: Mode) ->
                 "score": if sc.is_finite() { (*sc * 1e4).round() / 1e4 } else { 1.0 }, "match": m})
         })
         .collect();
-    let used = match (eff, qv.is_some()) {
-        (Mode::Auto, _) => "exact + dense",
-        (Mode::Hybrid, true) => "hybrid (exact + bm25 + dense, rrf)",
-        (Mode::Hybrid, false) => "exact + bm25 (dense unavailable)",
-        (Mode::Dense, _) => "dense",
-        (Mode::Bm25, _) => "bm25",
-        (Mode::Exact, _) => "exact",
+    let used = match (mode, dense_off) {
+        (Mode::Auto, false) => "exact + dense",
+        (Mode::Auto, true) | (Mode::Exact, _) => "exact",
+        (Mode::Dense, false) => "dense",
+        (Mode::Dense, true) => "dense (unavailable: no hits)",
     };
     let mut text = String::new();
     for h in &hits {
@@ -671,7 +555,7 @@ pub fn eval(root: &Path, queries: &Path) -> Result<Outcome, String> {
     text.push_str("scope       mode     R@1    R@5    R@10   MRR@10\n");
     let mut per_query = Vec::new();
     for scope in [None, Some("technique")] {
-        for (mode, mn) in [(Mode::Exact, "exact"), (Mode::Bm25, "bm25"), (Mode::Dense, "dense"), (Mode::Hybrid, "hybrid"), (Mode::Auto, "auto")] {
+        for (mode, mn) in [(Mode::Exact, "exact"), (Mode::Dense, "dense"), (Mode::Auto, "auto")] {
             let (mut r1, mut r5, mut r10, mut mrr) = (0f64, 0f64, 0f64, 0f64);
             for (qi, (q, ex)) in qs.iter().enumerate() {
                 let ranked = s.rank(q, scope, mode, qv[qi].as_deref());

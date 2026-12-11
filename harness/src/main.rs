@@ -378,7 +378,7 @@ enum OntoCmd {
         #[arg(long)]
         full: bool,
     },
-    /// ranked short hits (id, summary, snippet, source) for a free-text query: exact id/path first, then BM25 + dense fused
+    /// ranked short hits (id, summary, snippet, source) for a free-text query: exact id/path first, then EmbeddingGemma 2 dense
     Search {
         query: String,
         #[arg(long, default_value_t = 5)]
@@ -386,7 +386,7 @@ enum OntoCmd {
         /// technique | evidence | card
         #[arg(long)]
         kind: Option<String>,
-        /// auto (exact + dense, BM25 fallback) | hybrid (bm25+dense RRF) | bm25 | dense | exact
+        /// auto (exact, then dense) | dense | exact
         #[arg(long, default_value = "auto")]
         mode: String,
     },
@@ -604,11 +604,9 @@ fn real_main() -> i32 {
                     OntoCmd::Search { query, k, kind, mode } => {
                         let m = match mode.as_str() {
                             "auto" => Ok(os::Mode::Auto),
-                            "hybrid" => Ok(os::Mode::Hybrid),
-                            "bm25" => Ok(os::Mode::Bm25),
                             "dense" => Ok(os::Mode::Dense),
                             "exact" => Ok(os::Mode::Exact),
-                            o => Err(format!("--mode {o}: expected auto | hybrid | bm25 | dense | exact")),
+                            o => Err(format!("--mode {o}: expected auto | dense | exact")),
                         };
                         m.and_then(|m| os::search(&root, &query, k, kind.as_deref(), m))
                     }
