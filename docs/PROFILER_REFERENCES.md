@@ -425,6 +425,164 @@
 
 ---
 
+## 4.5 결과 표시 방식 (Part 1 보충: 각 도구가 결과를 어떻게 보여 주는가)
+
+| 도구 | 표시 방식 |
+|---|---|
+| Nsight Systems | GUI 타임라인(행 = 프로세스·스레드·stream·GPU metric), Events View, expert system 경고, `nsys stats` 표(CLI), SQLite/Arrow/JSON export, recipe가 만드는 Jupyter 노트북 |
+| Nsight Compute | section별 표·차트(SOL 막대, memory chart, roofline 산점도), Source 뷰(SASS/PTX/CUDA 라인별 stall 열), PM sampling 타임라인, rule 결과 경고·권고 문장, baseline 비교, CLI `--csv`/`--page raw`, Python report API(`ncu_report`) |
+| CUPTI | 표시 없음(API). 샘플은 텍스트 출력 |
+| HTA | pandas DataFrame과 plotly 그래프(rank별 막대, idle 분류 스택 막대), 증강된 trace 파일 |
+| PyTorch Profiler/Kineto | `key_averages().table()` 텍스트 표, Chrome trace JSON(Perfetto/chrome://tracing), TensorBoard 플러그인(중단됨), 메모리 timeline HTML, stack collapsed 파일 |
+| Perfetto | 웹 UI 타임라인(track, flow 화살표, counter 곡선), SQL 질의 결과 표, 지표(metrics) protobuf, Python API DataFrame |
+| rocprofv3 / rocprofiler-sdk | CSV, JSON, Perfetto pftrace, OTF2, 요약 표 |
+| rocprof-compute | CLI 텍스트 패널, 웹 GUI(대시보드), TUI, roofline PDF/HTML |
+| rocprof-systems | Perfetto 타임라인, flat/tree 텍스트 프로파일(timemory), causal 결과 그래프 |
+| VTune | GUI 요약(TMA 트리 + 빨간 강조), bottom-up/top-down/caller 표, 타임라인, 소스·어셈블리 뷰, CLI 보고서(csv/html) |
+| unitrace / PTI | 종료 시 텍스트 요약 표, Chrome/Perfetto JSON |
+| Tracy | 실시간 네이티브 GUI(타임라인, 통계, 비교, 메모리, 소스 뷰), CSV export |
+| Superluminal | GUI 타임라인 + 스레드 상태 + 콜그래프 + 소스 뷰 |
+| Proton | hatchet 호환 JSON 트리, `proton-viewer` 텍스트 트리(지표별 정렬), intra-kernel Chrome trace |
+| XProf | 웹 UI: Overview(판정+권고), trace viewer, op profile 트리맵, roofline, memory viewer, pod viewer |
+| dynolog | 지표를 로그·ODS·Prometheus로, trace는 Kineto JSON 파일 |
+| Strobelight | Scuba 표·flamegraph·시계열(내부 UI) |
+| DeepSeek profile-data | 원본 trace JSON(Perfetto로 보기) |
+| Chakra | protobuf 그래프, 시각화 도구(그래프 뷰), 시뮬레이터 결과 |
+| Composer | Chrome trace JSON, 로거 지표 |
+| NVBit 도구 | 텍스트 로그·CSV(도구마다 다름) |
+| compute-sanitizer | 오류별 텍스트 보고(위치·스택), XML |
+| eBPF GPU 도구 | Prometheus 지표, Grafana 대시보드(p50/p95/p99), pprof/flamegraph(Parca UI) |
+| DCGM/NVML | `dcgmi dmon`·`nvidia-smi` 텍스트 표, Prometheus exporter |
+| py-spy | `top` 실시간 TUI, flamegraph SVG, speedscope JSON, `dump` 텍스트 스택 |
+| Austin | collapsed text·MOJO, austin-tui, VS Code 확장, austin-web |
+| Scalene | 라인별 HTML/웹 UI(Python/native/system 색 막대, 메모리 sparkline), JSON, CLI 표, AI 제안 버튼 |
+| memray | flamegraph HTML, table HTML, tree TUI, live TUI, stats 텍스트, summary |
+| samply | Firefox Profiler(브라우저) 자동 열기 |
+| perf | `perf report` TUI 트리, `perf script` 텍스트, `perf stat` 표, `perf sched timehist` 표 |
+| bpftrace / bcc | 텍스트 히스토그램(log2), 표, folded 스택 |
+| Parca / Pyroscope / OTel | 웹 UI flamegraph·icicle·표·시계열, diff flamegraph, pprof 다운로드 |
+| WPR/WPA, xperf, UIforETW, PerfView | WPA 피벗 표 + 그래프(열 끌어 놓기), UIforETW 목록 + 단축 분석, PerfView 그룹·접기 가능한 스택 뷰어 |
+| coz | 라인별 "가상 속도향상 대비 처리량 변화" 그래프(웹 뷰어) |
+| magic-trace | Perfetto 타임라인(모든 호출 ns 단위) |
+| Intel PT(perf) | `perf script` 호출 흐름 텍스트, VTune 뷰 |
+| Very Sleepy | GUI 함수 표 + 소스 |
+| Optick | GUI frame 막대 + 타임라인 |
+| pprof / gperftools | `pprof -top/-list/-web`, 웹 UI(flamegraph, graph, source), profile.proto |
+| perf sched / schedviz | 텍스트 지연 표, 웹 CPU 타임라인 |
+
+---
+
+# Part 2. 기능 매트릭스 (행 = 기능, 열 = 도구, 칸 = 그 도구의 방식)
+
+> 열이 너무 많아지지 않도록 대표 도구 12개를 열로 두고, 나머지 도구는 "기타" 열에 적었다. 빈칸(—)은 해당 기능이 없다는 뜻이다.
+> 약어: nsys = Nsight Systems, ncu = Nsight Compute, Kin = PyTorch Profiler/Kineto, HTA, Perf = Perfetto, ROC = rocprofiler-sdk/compute/systems, VT = VTune, Tr = Tracy, Pr = Proton, XP = XProf, eBPF = Parca/OTel/eBPF GPU 도구, PS = py-spy.
+
+| 기능 | nsys | ncu | Kin | HTA | Perf | ROC | VT | Tr | Pr | XP | eBPF | PS | 기타 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| GPU kernel/memcpy 타임라인 | CUPTI Activity, HW trace(Blackwell) | — (kernel 단위 결과만) | CUPTI Activity | Kineto 입력 분석 | 표시만 | dispatch completion signal | L0/OpenCL | GPU timestamp query | CUPTI/roctracer | CUPTI device tracer | CUPTI→USDT(Parca), uprobe는 launch만 | — | unitrace(L0 event), Composer |
+| CUDA API·launch trace | Callback API | — | RecordFunction + CUPTI | 분석 | — | HSA intercept table | ITT/L0 | 수동 zone | 일부 | traceme | uprobe(GPUprobe, Ingero, bpftime) | — | Strobelight eBPF |
+| CUDA graph 추적 | graph/node 단위, device-launched graph node(2026.2) | graph 단위 profiling | graph 단위 | — | — | — | — | — | — | — | Ingero uprobe | — | — |
+| op ↔ kernel 연결 | NVTX + correlation | NVTX 필터 | external correlation ID | correlation 사용 | flow 화살표 표시 | correlation ID | ITT | — | scope 귀속 | XLA op 메타데이터 | 스택-launch 결합 | — | DLProf(중단) |
+| HW counter (kernel 단위) | — | Range profiler + replay | — | — | — | AQL PMC packet, 다중 pass | L0 metric query | — | 지표 주석(flops) | — | — | — | NVBit(계측), DCGM 없음 |
+| 장치 counter 시계열 | GPU metrics sampling | PM sampling(kernel 내부) | — | counter 증강 | counter track | device counter | metric streamer | — | — | — | — | — | DCGM profiling field, dynolog |
+| PC·warp stall sampling | — | warp sampling, PM 기반 warp stall(2025.4.1) | — | — | — | PC sampling(MI300) | EU stall | — | — | — | — | — | CUPTI PC Sampling API |
+| SASS/명령 단위 지표 | — | Source 뷰 + SASS metric | — | — | — | — | 어셈블리 뷰 | — | — | — | — | — | NVBit, SASS Metrics API, Neutrino |
+| kernel 내부 구간 시간 | — | PM sampling 근사 | — | — | — | thread trace(ATT) | — | — | intra-kernel 계측(globaltimer) | — | bpftime GPU eBPF | — | Neutrino probe |
+| SOL / compute vs memory 판정 | GPU metric 요약 | SOL section | — | — | — | SOL 패널 | GPU 분석 | — | — | roofline 기반 | — | — | — |
+| Roofline (계층) | — | L1/L2/DRAM roofline | — | — | — | HBM/L2/L1/LDS | CPU/GPU roofline | — | — | op roofline | — | — | ERT(천장 실측) |
+| Top-down 병목 분류 | expert rule | rule + stall 계층 | — | idle 분류 | — | 계층 패널 | TMA 트리 | — | — | input/host/device 판정 | — | — | perf `--topdown`, Saiz 2022 |
+| 학습 step 분해 | NVTX 구간 | — | schedule step | temporal breakdown | — | — | — | frame | — | step 분해 | — | — | Composer 루프 이벤트 |
+| comm-comp overlap | NCCL trace 시각 | — | NCCL 메타 | overlap % | — | RCCL trace | — | — | — | communication 분해 | — | — | DeepSeek trace(검증용) |
+| GPU idle 원인 | 규칙(gap) | — | — | host/kernel/other 분류 | — | — | — | — | — | — | — | — | — |
+| critical path | — | — | — | DAG 최장 경로 | — | — | — | — | — | — | — | — | Chakra 그래프 |
+| what-if / causal | — | — | — | — | — | causal 모드(rocprof-sys) | — | — | — | — | — | — | coz(가상 speedup), Daydream, Chakra+ASTRA-sim |
+| CPU 스택 sampling | perf/ETW sampling | — | — | — | callstack sampling | timer sampling | PEBS/user-mode | sampling | — | — | eBPF + BPF unwind | 외부 메모리 읽기 | samply, perf, ETW, Superluminal, Very Sleepy, gperftools |
+| Python frame 복원 | sampling backtrace | — | PyEval profile 콜백 | — | — | — | Python 지원 | — | — | Python traceme | BPF 안 Python unwinder | 외부 구조체 순회 | Austin, Scalene(신호), memray(shadow stack) |
+| native+Python 병합 스택 | 지원 | — | with_stack | — | — | — | 지원 | — | — | — | 지원(OTel) | `--native` | Austin(일부) |
+| GIL·인터프리터 대기 | GIL trace | — | — | — | — | — | — | — | — | — | — | `--gil` | Scalene |
+| off-CPU·대기 원인 | OS runtime trace, 스레드 상태 | — | — | — | sched track | — | Threading 분석 | context switch | — | — | offcputime | `--idle` | bcc offcputime/offwaketime, ETW ReadyThread, Superluminal |
+| 스케줄 지연(run-queue) | 스레드 상태 | — | — | — | ftrace sched | — | — | — | — | — | runqlat | — | perf sched, schedviz |
+| lock contention | OS runtime(futex) | — | — | — | — | — | Threading | lock zone | — | — | — | — | gperftools mutex profile, bcc |
+| 메모리 할당 추적(CPU) | — | — | profile_memory | memory BW | heapprofd | — | Memory Consumption | 할당 훅 | — | memory profile | — | — | memray(PLT 훅), Scalene(threshold), tcmalloc 확률 sampling |
+| GPU 메모리 할당·OOM | CUDA memory trace | — | caching allocator 이벤트 | — | — | — | — | — | — | memory viewer | GPUprobe 누수 | — | PyTorch memory snapshot |
+| HW PMU / CPU counter | CPU counter sampling | — | — | — | perf counter | — | 전체 | — | — | — | perf event | — | perf, nanobench |
+| 분기 전체 기록(Intel PT) | — | — | — | — | — | — | 지원 | — | — | — | — | — | magic-trace, libipt |
+| 순환 버퍼 + 트리거 저장 | — | — | — | — | ring buffer 모드 | — | — | — | — | — | — | — | magic-trace, UIforETW |
+| on-demand 원격 트리거 | CLI start/stop | — | dynolog 연동 | — | traced 설정 | — | attach | 네트워크 연결 | — | 원격 capture | 상시 | PID attach | dynolog |
+| 상시 continuous profiling (<1%) | — | — | — | — | — | — | — | — | — | — | 19 Hz + 커널 집계 | — | Pyroscope, Strobelight, dynolog, GWP |
+| 오버헤드 예산 자동 조절 | — | — | — | — | — | — | — | — | — | — | 일부 | 속도 경고 | Strobelight |
+| 계측 zone API | NVTX | NVTX range | record_function | — | TrackEvent | roctx | ITT | zone 매크로 | scope | traceme | USDT | — | Optick |
+| 결과 timeline UI | GUI | PM 타임라인 | Chrome JSON | — | 웹 UI | Perfetto | GUI | GUI | Chrome trace | trace viewer | — | — | Superluminal, magic-trace |
+| flamegraph / 트리 | 콜트리 | — | stack 파일 | — | flamegraph | 트리(timemory) | bottom-up | 통계 | hatchet 트리 | op 트리맵 | flamegraph | SVG/speedscope | inferno, pprof, samply |
+| SQL·프로그램식 질의 | SQLite export | Python report API | — | pandas | Trace Processor SQL | — | — | — | — | — | — | — | — |
+| trace diff / 전후 비교 | 다중 보고서 | baseline 비교 | — | trace diff | — | — | 비교 | 비교 뷰 | — | — | diff flamegraph | — | Pyroscope diff, criterion |
+| 통계적 판정 | — | — | — | — | — | — | — | — | — | — | — | — | criterion(bootstrap), hyperfine, nanobench, Google Benchmark |
+| 권고 문장 | expert system | rule 권고 | — | — | — | — | 강조 + 설명 | — | — | Overview 권고 | — | — | Scalene AI 제안, DLProf |
+| 멀티 rank 집계 | recipe | — | 파일별 | 멀티 rank | — | — | — | — | — | pod viewer | 플릿 | — | Strobelight |
+| 환경·throttle 기록 | 일부(clock) | clock 고정·기록 | — | — | — | — | 플랫폼 정보 | — | — | — | — | — | NVML throttle reason, nanobench 경고 |
+| 정확성 검사 | — | — | — | — | — | — | — | — | — | — | — | — | compute-sanitizer |
+| 측정 시간 | 수 초~분 + 후처리 분 | kernel당 수십~수백 배 | step 몇 개 | 오프라인 | — | 다중 pass | 수십 초~분 | 실시간 | 빠름 | 지정 구간 | 상시 | 실시간 | coz 수 분 |
+
+---
+
+# Part 3. 단일 통합 도구 `fta-prof`
+
+목표: 위 매트릭스의 모든 행을 하나의 도구로 제공하되, 기본 측정 시간은 **수 초(기본 예산 10 s, 상한 사용자 지정)** 이고, 가장 좋은 기존 도구보다 빠르게 결과를 낸다. 속도 원칙은 다음과 같다.
+
+- **sampling 우선, replay 금지(기본)**: 정밀 replay는 상위 kernel 몇 개에만, 남은 예산 안에서만 한다.
+- **steady-state에서 시작해 수렴하면 즉시 멈춤**: CI 반폭이 목표에 도달하면 예산 전에 끝낸다.
+- **스트리밍 분석**: 수집 중에 집계하므로 후처리 대기가 없다.
+- **attach/detach**: 재시작 없이 붙었다 떼고, 측정하지 않을 때 비용은 0이다.
+- **주소만 수집, 심볼화는 나중에 한 번**: 주소를 정렬해 일괄로 병렬 처리하고 캐시한다.
+- **1회 실측 후 캐시**: 장치 roofline 천장과 Python 구조체 offset은 한 번 재고 저장한다.
+
+| 기능 | fta-prof 제공 방식 | 최고 기존 도구보다 빠른 이유 |
+|---|---|---|
+| GPU kernel/memcpy 타임라인 | 자체 CUPTI Activity 수집기(버퍼 풀, zero-copy 파싱), 가능하면 HW trace | nsys와 같은 데이터, 후처리 없이 스트리밍 집계 |
+| CUDA API·launch trace | 필요한 domain만 Callback, 기본은 Activity의 runtime/driver 레코드 | 콜백 범위 최소화 |
+| CUDA graph 추적 | graph·node 단위 Activity + capture/instantiate/launch 훅 | 짧은 창에서만 node 단위 |
+| op ↔ kernel 연결 | correlation ID + dispatcher 콜백 일부 + 외부 Python 스택 | Kineto처럼 모든 op 계측을 하지 않음 |
+| HW counter (kernel 단위) | 1 pass로 얻는 최소 counter 집합, 정밀 replay는 예산 안 상위 N개만 | ncu는 모든 kernel replay, 우리는 선택 replay |
+| 장치 counter 시계열 | PM sampling + 장치 metric 주기 sampling | 1 pass |
+| PC·warp stall sampling | continuous PC sampling을 함수·라인별로 집계 | 1 pass, 직렬화 없음 |
+| SASS/명령 단위 지표 | PC sample을 SASS에 매핑, 필요 시 SASS Metrics를 kernel 1~2개에만 | NVBit보다 수십~수백 배 빠름 |
+| kernel 내부 구간 시간 | 우리 kernel에 globaltimer 매크로 + PM sampling | Proton 방식, replay 없음 |
+| SOL / compute vs memory | 1 pass counter + 셰이프 기반 FLOP·byte 계산 | ncu SOL과 같은 판정을 replay 없이 |
+| Roofline (계층) | 천장 1회 실측(캐시) + kernel 점 추정 | 장치당 한 번만 측정 |
+| Top-down 병목 분류 | 3층 분류기(학습 단계 → device → stall), CPU TMA L1~L2 | 수집 중 계산 |
+| 학습 step 분해 | step 경계 자동 검출 + 범주별 합산 | 사용자 주석 불필요 |
+| comm-comp overlap | stream 구간 합집합·교집합을 스트리밍 계산 | HTA 오프라인 대비 즉시 |
+| GPU idle 원인 | launch 시각과 kernel 시작 비교로 host-wait·launch-bound·sync 분류 | 동일 |
+| critical path | 실시간 DAG 구축, 종료 시 최장 경로 | 수 ms |
+| what-if / causal | DAG 재생 시뮬레이션 | coz 실험(분)을 시뮬레이션(ms)으로 |
+| CPU 스택 sampling | Linux perf_event ring buffer, Windows ETW 커널 세션(대체: Suspend+GetThreadContext), 사후 unwind | 주소만 수집 |
+| Python frame 복원 | `_Py_DebugOffsets` + 버전별 offset 표로 외부 읽기 | 대상 멈춤 없음 |
+| native+Python 병합 | 인터프리터 frame 위치에 Python frame 삽입 | 사후 처리 |
+| GIL·인터프리터 대기 | GIL 보유 스레드 표시 + 대기 시간 | sampling 시 함께 읽음 |
+| off-CPU·대기 원인 | sched_switch/wakeup(Linux), context switch/ReadyThread(Windows), wakeup 스택 | 커널 쪽 집계 |
+| 스케줄 지연 | run-queue 지연 히스토그램 | 동일 |
+| lock contention | futex/WaitForSingleObject 대기 + 깨운 스택 | 동일 |
+| CPU 메모리 할당 | 지수 간격 확률 sampling(PLT 훅) | memray 전수 계측 대비 수십 배 저렴 |
+| GPU 메모리·OOM | caching allocator 이벤트와 segment 지도, OOM 직전 스냅샷 | 이벤트만 |
+| HW PMU / CPU counter | perf_event group + multiplex 보정 | 동일 |
+| 분기 전체 기록 | 선택: 짧은 Intel PT 창 | ms 단위 창만 |
+| 순환 버퍼 + 트리거 | 상시 경량 링버퍼, 이상 step 시 저장 | 이상일 때만 |
+| on-demand 원격 트리거 | 상주 데몬 + "다음 N step" 요청 | 재시작 없음 |
+| 상시 continuous (<1%) | 저주파 sampling + 장치 metric | 동일 |
+| 오버헤드 예산 자동 조절 | 자체 비용 측정 → 빈도 제어 | 예산 보장 |
+| 계측 zone API | rdtsc + thread-local SPSC queue + 정적 위치(Tracy식), NVTX 수용 | zone당 수 ns |
+| timeline UI | Perfetto 호환 protobuf 직접 인코딩 | 별도 변환 없음 |
+| flamegraph / 트리 | 접힌 스택, 계층 트리 JSON, 상위 경로 텍스트 | agent는 텍스트로 바로 읽음 |
+| 프로그램식 질의 | 열 지향 이벤트 저장소 + 간단 쿼리 | SQLite export 불필요 |
+| trace diff / 전후 비교 | 두 측정의 정규화 비교 | 동일 |
+| 통계적 판정 | bootstrap CI + Mann-Whitney, 3단 판정 | 수렴 시 즉시 종료 |
+| 권고 문장 | TOML 규칙 → findings JSON(판정, 근거, 신뢰도, 예상 이득, 조치) | 수집 직후 |
+| 멀티 rank 집계 | rank별 요약만 보내 병합, straggler 탐지 | 원본 trace 전송 없음 |
+| 환경·throttle 기록 | 장치·소프트웨어 지문 + throttle reason | 자동 |
+| 정확성 검사 | 범위 밖. 필요하면 compute-sanitizer 실행을 권고 | — |
+
+(별도 체크리스트: `docs/FTA_PROF_CAPABILITIES.md`)
+
 ## 5. fta-prof에 구축할 기능 Top 15 (우선순위순)
 
 1. **Replay 없는 1 pass GPU 수집기.** CUPTI Activity(kernel/memcpy/sync) + continuous PC sampling + PM sampling + 장치 counter sampling을 직접 구현한다. NCU replay(10~1000배)를 기본 경로에서 없애는 것이 "몇 초 측정"의 핵심이자 Nsight를 넘는 지점이다.
