@@ -287,6 +287,7 @@ fn start_session(hz: u32, pmu: bool, notes: &mut Vec<String>) -> Result<(Session
     let mut p0 = new_props(0, ncpu);
     unsafe { ControlTraceW(0, name.as_ptr(), &mut p0.p, EVENT_TRACE_CONTROL_STOP) };
     let flags = FLAG_PROCESS | FLAG_THREAD | FLAG_CSWITCH | FLAG_DISPATCHER | FLAG_PROFILE | FLAG_VIRTUAL_ALLOC;
+    let flags = if std::env::var_os("FTA_ETW_OLD_EVENTS").is_some() { flags & !FLAG_VIRTUAL_ALLOC } else { flags }; // TEMP overhead A/B
     let mut p = new_props(flags, ncpu);
     let mut h = 0u64;
     let st = unsafe { StartTraceW(&mut h, name.as_ptr(), &mut p.p) };
@@ -302,7 +303,8 @@ fn start_session(hz: u32, pmu: bool, notes: &mut Vec<String>) -> Result<(Session
         ClassicEventId { guid: PAGEFAULT_GUID, ty: 98, reserved: [0; 7] },
     ];
     // (measured: dropping the CSwitch or all stack walks did not lower target overhead beyond noise)
-    let st = unsafe { TraceSetInformation(sess.handle, INFO_STACK_TRACING, ids.as_ptr() as *const c_void, std::mem::size_of_val(&ids) as u32) };
+    let nids = if std::env::var_os("FTA_ETW_OLD_EVENTS").is_some() { 2 } else { ids.len() }; // TEMP overhead A/B
+    let st = unsafe { TraceSetInformation(sess.handle, INFO_STACK_TRACING, ids.as_ptr() as *const c_void, (nids * std::mem::size_of::<ClassicEventId>()) as u32) };
     if st != 0 { notes.push(format!("ETW: stack tracing not enabled (TraceSetInformation = {st}); samples have no stacks")); }
 
     // sampling interval (global; restored on stop)

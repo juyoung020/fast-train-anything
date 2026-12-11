@@ -46,7 +46,9 @@ fn run_once(sc: &str, mode: &str, hz: u32, py: &str) -> Result<One, String> {
     let prof = match mode {
         "base" => None,
         m => {
-            let backend = if m == "etw" { BackendPref::Etw } else { BackendPref::UserMode };
+            // "etw0": ETW without the stack-walked ReadyThread/VirtualAlloc events (overhead A/B)
+            if m == "etw0" { std::env::set_var("FTA_ETW_OLD_EVENTS", "1") } else { std::env::remove_var("FTA_ETW_OLD_EVENTS") }
+            let backend = if m.starts_with("etw") { BackendPref::Etw } else { BackendPref::UserMode };
             Some(fta_cpu_prof::start(Cfg { target: Target::Attach(pid), hz, backend, python: sc == "python", duration: Some(Duration::from_secs(120)), ..Default::default() }))
         }
     };

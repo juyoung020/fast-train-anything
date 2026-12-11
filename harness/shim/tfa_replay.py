@@ -170,11 +170,14 @@ class Base:
         fn, _ = self.func(info)
         args, leaves = self.build_args(fname, info, c, cast)
         R.HUB.context = {fname: c}
+        R.HUB.ctx_base = self.calls.get("bases", {}).get(fname, {}).get(c, {})
+        R.HUB.ctx_frames = {}
         R.HUB.cursor = {}
         try:
             rv = fn(*args)
         finally:
             R.HUB.context = None
+            R.HUB.ctx_frames = {}
         outs = {}
         if isinstance(rv, (tuple, list)) and not R.storable(rv):
             for i, v in enumerate(rv):
@@ -238,7 +241,8 @@ def do_lowp(b, lowp):
         t = open(sp, encoding="utf-8").read()
         t = re.sub(r"(?m)^fp32_ok: .*$", f"fp32_ok: {'true' if fp32_ok else 'false'}", t, count=1)
         open(sp, "w", encoding="utf-8").write(t)
-    return {"file": path, "tensors": len(out), "p99_rel": max(p99.values() or [0.0]), "f64_p99_rel": rel, "fp32_ok": fp32_ok, "skipped": skipped}
+    return {"file": path, "tensors": len(out), "p99_rel": max(p99.values() or [0.0]), "f64_p99_rel": rel, "fp32_ok": fp32_ok, "skipped": skipped,
+            "f64_p99_by_output": {k: v for k, v in p99.items() if k.split("/")[0] in f64_out}}
 
 
 # ------------------------------------------------------------------------------------------ (e) insensitive
@@ -448,7 +452,10 @@ def do_horizon(b, ulp):
     lp = os.path.join(b.base, "truth_lowp", f"seed{b.seed}.safetensors")
     low = R.StFile(lp) if os.path.exists(lp) else None
     spec = load_spec(b)
-    clocks = {f["name"]: f["clock"] for f in spec.get("step_fns", [])}
+    # the simulation core: env-step functions that output simulation state or done flags (policy networks
+    # shared between acting and learning are not trajectory state)
+    clocks = {f["name"]: f["clock"] for f in spec.get("step_fns", [])
+              if any(o.get("role") in ("sim_state", "done") for o in f.get("outputs", []))}
     pre = b.calls.get("pre", {})
     eps = float(np.finfo(np.float32).eps)
     per = {}

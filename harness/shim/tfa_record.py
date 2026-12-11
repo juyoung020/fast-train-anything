@@ -166,6 +166,8 @@ class RngHub:
         self.inject_names = {}  # (fn, method, line) -> site name
         self.cursor = {}
         self.context = None  # isolated replay: {fn: c}
+        self.ctx_base = {}  # isolated replay: call counts of the other functions when the call started
+        self.ctx_frames = {}
         self.exhausted = set()
         self.seed_override = None
         self.n_rng = 0
@@ -179,7 +181,12 @@ class RngHub:
             return None
         fn = qualname(f.f_code)
         if self.context is not None:
-            c = self.context.get(fn, 0)
+            c = self.context.get(fn)
+            if c is None:  # a function called inside the replayed call: base + its n-th frame seen here
+                fr = self.ctx_frames.setdefault(fn, [])
+                if not any(x is f for x in fr):
+                    fr.append(f)
+                c = self.ctx_base.get(fn, 0) + next(i for i, x in enumerate(fr) if x is f)
         else:
             c = TRACER.active_call(f.f_code)
         return fn, f.f_lineno, c, f.f_code
@@ -426,6 +433,7 @@ class Tracer:
         self.driver_done = 0
         self.last_new = 0
         self.expect = set()
+        self.bases = {}
         self.phase = "off"  # record | measure | off
         self.k = 64
         self.max_steps = 100000
@@ -470,7 +478,9 @@ class Tracer:
         self.drivers.append(fi)
         self.driver_depth = depth
         self.driver_parent = pname
-        self.pre = {f.name: f.calls - (1 if f is fi else 0) for f in self.fns.values()}
+        # call counts at the driver's FIRST call (it may be recognised only after c completed calls)
+        snap = getattr(fi, "snap", None)
+        self.pre = {f.name: (snap.get(f.name, 0) if snap is not None else f.calls - (1 if f is fi else 0)) for f in self.fns.values()}
         self.pre[fi.name] = 0
         self.driver_done = 0
         for _ in range(c):  # completed calls before it was recognised
@@ -494,6 +504,8 @@ class Tracer:
         if c == 0:
             self.last_new = self.driver_done
             fi.first_step = self.driver_done
+            if self.driver is None:
+                fi.snap = {f.name: f.calls - (1 if f is fi else 0) for f in self.fns.values()}
             self.expect.discard(code.co_name)
         if fi.module is None:
             fi.module = frame.f_globals.get("__name__")
@@ -547,6 +559,9 @@ class Tracer:
             rec = False
         e = Entry(fi, c, rec, has_arr, depth, is_step)
         if rec:
+            # call counts of every function when this call starts: an isolated replay of the call gives the
+            # functions it calls their original call index (RNG draws are keyed by it)
+            TRACER.bases.setdefault(fi.name, {})[c] = {f.name: f.calls for f in self.fns.values() if f is not fi}
             e.inputs = []
             e.dicts = []
             tmpl = []
@@ -1101,7 +1116,7 @@ class Recorder:
                                "in_order": fi.in_order, "out_order": fi.out_order,
                                "in_spec": fi.in_spec, "out_spec": fi.out_spec}
             with open(os.path.join(os.path.dirname(truth), "calls.pkl"), "wb") as f:
-                pickle.dump({"entry": self.entry, "root": TRACER.root, "fns": tm, "pre": TRACER.pre, "drivers": [d.name for d in TRACER.drivers]}, f)
+                pickle.dump({"entry": self.entry, "root": TRACER.root, "fns": tm, "pre": TRACER.pre, "bases": TRACER.bases, "drivers": [d.name for d in TRACER.drivers]}, f)
             consts = {}
             for fi in TRACER.fns.values():
                 g = sys.modules.get(fi.module).__dict__ if fi.module in sys.modules else (self.main_globals or {}) if fi.module == "__main__" else {}

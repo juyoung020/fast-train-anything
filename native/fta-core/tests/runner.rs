@@ -245,7 +245,7 @@ fn replay_module_substitutes_boundary_tensors() {
 #[ignore = "gpu"]
 fn verify_mode_never_opens_truth() {
     let Some(ctx) = gpu() else { return };
-    let root = tmpdir("truth");
+    let root = tmpdir("guard");
     let vin = stage(&root, &randv(E * 4, 6), None);
     let out = root.join("verify_out");
     io::clear_access_log();

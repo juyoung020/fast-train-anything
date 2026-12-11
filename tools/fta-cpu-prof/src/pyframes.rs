@@ -345,7 +345,13 @@ impl PyReader {
     fn read_str(&self, mem: &dyn Mem, obj: u64) -> Option<String> {
         let len = mem.u64(obj + self.o.uni_length)?.min(4096) as usize;
         let (kind, compact, ascii) = if self.o.uni_state_split {
+            // `unsigned char interned;` then `unsigned int kind:3, compact:1, ascii:1 ...`: MSVC
+            // starts a new 4-byte unit for the bitfields, GCC/Clang pack them into the same unit
+            // right after the byte (bit 8)
+            #[cfg(windows)]
             let st = mem.u32(obj + self.o.uni_state + 4)?;
+            #[cfg(not(windows))]
+            let st = mem.u32(obj + self.o.uni_state)? >> 8;
             (st & 7, st & (1 << 3) != 0, st & (1 << 4) != 0)
         } else {
             let st = mem.u32(obj + self.o.uni_state)?;
