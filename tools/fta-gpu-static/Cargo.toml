@@ -1,0 +1,15 @@
+[package]
+name = "fta-gpu-static"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "Static CUDA kernel analysis (cubin/fatbin/exe/so): registers, spills, smem, cmem, instruction mix"
+
+[dependencies]
+fta-prof-model = { path = "../fta-prof-model" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[[bin]]
+name = "fta-gpu-static"
+path = "src/main.rs"

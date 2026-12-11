@@ -1,0 +1,386 @@
+//! fta-cpu-prof — CPU-side bottleneck collector for fta-prof.
+//!
+//! What it measures (see docs/superpowers/specs/2026-12-12-fta-prof-design.md):
+//! * stack samples of every thread of a target process (spawned or attached),
+//! * thread state per sample: Running / Ready / Waiting{reason} where reason is one of
+//!   `gpu-sync`, `lock`, `gil`, `io`, `sleep`, `sync`, `page-fault`, `queue`, `suspended`, `other:<os code>`,
+//! * oversubscription (runnable threads > cores), context-switch rate, page faults,
+//! * PMU counters (Linux perf_event: cycles/instructions/cache-misses/branch-misses → IPC),
+//! * CPython frames recovered out-of-process by reading interpreter memory (3.13/3.14 via `_Py_DebugOffsets`),
+//! * per-frame category: python / interpreter / cuda-api / native.
+//!
+//! Backends: Windows user-mode sampler (SuspendThread + GetThreadContext + StackWalk64,
+//! states from NtQuerySystemInformation — no admin), Linux perf_event_open sampling
+//! (callchain) with a /proc fallback. ETW kernel sampling is detected (admin) but the
+//! user-mode backend is used in v1 (see `Backend` / `CpuReport::notes`).
+//!
+//! The hot path stores samples in a preallocated ring (`ring::SampleRing`); frames are
+//! interned addresses / ids, symbolised once per unique address.
+
+use fta_prof_model as model;
+use serde::Serialize;
+use std::collections::{BTreeMap, HashMap};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
+
+pub mod classify;
+pub mod pdb;
+pub mod pe;
+pub mod unwind;
+pub mod pyframes;
+pub mod ring;
+pub mod symbols;
+
+#[cfg(windows)]
+pub mod win;
+#[cfg(target_os = "linux")]
+pub mod linux;
+
+pub use classify::{Category, WaitReason};
+
+/// What to profile.
+#[derive(Debug, Clone)]
+pub enum Target {
+    /// Spawn this command line and profile it until it exits (or `duration` ends).
+    Spawn(Vec<String>),
+    /// Attach to an existing pid.
+    Attach(u32),
+}
+
+#[derive(Debug, Clone)]
+pub struct Cfg {
+    pub target: Target,
+    /// Sampling frequency in Hz (default 1000). Clamped to 10..=4000.
+    pub hz: u32,
+    /// Stop after this long (None = until target exits).
+    pub duration: Option<Duration>,
+    /// Ring capacity (samples). Oldest are overwritten when full.
+    pub max_samples: usize,
+    /// Max frames per stack.
+    pub max_frames: usize,
+    /// Recover CPython frames.
+    pub python: bool,
+    /// Try PMU counters.
+    pub pmu: bool,
+    /// Extra env for spawned target.
+    pub env: Vec<(String, String)>,
+    /// Set to true to stop collection now (results are produced immediately).
+    pub stop: Option<Arc<AtomicBool>>,
+}
+
+impl Default for Cfg {
+    fn default() -> Self {
+        Cfg { target: Target::Attach(0), hz: 1000, duration: None, max_samples: 2_000_000, max_frames: 96, python: true, pmu: true, env: vec![], stop: None }
+    }
+}
+
+/// Which collection backend actually ran, and why.
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct Backend {
+    pub name: String,
+    pub admin: bool,
+    pub reason: String,
+}
+
+/// Per-thread time breakdown (in samples and fraction).
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct ThreadBreakdown {
+    pub tid: u64,
+    pub name: String,
+    pub samples: u64,
+    pub running: u64,
+    pub ready: u64,
+    /// waiting reason -> samples
+    pub waiting: BTreeMap<String, u64>,
+    /// category -> samples (only for running/ready samples): python / interpreter / cuda-api / native
+    pub categories: BTreeMap<String, u64>,
+    pub context_switches: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct PmuCounters {
+    pub available: bool,
+    pub reason: String,
+    pub cycles: Option<u64>,
+    pub instructions: Option<u64>,
+    pub cache_misses: Option<u64>,
+    pub branch_misses: Option<u64>,
+    pub ipc: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct PythonInfo {
+    pub detected: bool,
+    pub version: String,
+    pub frames_recovered: bool,
+    pub reason: String,
+}
+
+/// Aggregated result of one CPU profiling run.
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct CpuReport {
+    pub backend: Backend,
+    pub pid: u32,
+    pub cores: u32,
+    pub hz_requested: u32,
+    pub hz_achieved: f64,
+    pub wall_ns: u64,
+    pub ticks: u64,
+    pub samples: u64,
+    pub dropped: u64,
+    /// mean sampler cost per tick (ns) — overhead indicator
+    pub sampler_ns_per_tick: f64,
+    pub threads: Vec<ThreadBreakdown>,
+    /// whole-process state totals (samples)
+    pub state_totals: BTreeMap<String, u64>,
+    /// category totals over running samples
+    pub category_totals: BTreeMap<String, u64>,
+    /// ticks where runnable target threads > cores
+    pub oversubscribed_ticks: u64,
+    pub max_runnable: u32,
+    pub mean_runnable: f64,
+    pub system_ready_mean: f64,
+    pub context_switches: u64,
+    pub context_switch_rate_hz: f64,
+    pub page_faults: u64,
+    pub page_fault_rate_hz: f64,
+    pub pmu: PmuCounters,
+    pub python: PythonInfo,
+    /// Folded stacks (flame graph format: "a;b;c count"), running+ready samples only.
+    pub folded_cpu: Vec<(String, u64)>,
+    /// Folded stacks of waiting samples, root prefixed with "[wait:<reason>]".
+    pub folded_wait: Vec<(String, u64)>,
+    /// Top self (leaf) functions for running samples.
+    pub hot_functions: Vec<(String, u64)>,
+    pub notes: Vec<String>,
+}
+
+impl CpuReport {
+    /// Flame graph folded text (`stack count` per line). `include_wait` appends wait stacks.
+    pub fn folded_text(&self, include_wait: bool) -> String {
+        let mut s = String::new();
+        for (k, v) in &self.folded_cpu {
+            s.push_str(k);
+            s.push(' ');
+            s.push_str(&v.to_string());
+            s.push('\n');
+        }
+        if include_wait {
+            for (k, v) in &self.folded_wait {
+                s.push_str(k);
+                s.push(' ');
+                s.push_str(&v.to_string());
+                s.push('\n');
+            }
+        }
+        s
+    }
+
+    /// Findings for the fta-prof analyzer (cpu-oversubscription, lock-contention, python-overhead,
+    /// gpu-sync wait, io wait, page faults).
+    pub fn findings(&self) -> Vec<model::Finding> {
+        let mut out = vec![];
+        let total = self.samples.max(1) as f64;
+        let wait = |r: &str| self.threads.iter().map(|t| *t.waiting.get(r).unwrap_or(&0)).sum::<u64>() as f64;
+        if self.ticks > 0 && self.oversubscribed_ticks as f64 / self.ticks as f64 > 0.05 {
+            out.push(model::Finding {
+                id: "cpu-oversubscription".into(),
+                severity: self.oversubscribed_ticks as f64 / self.ticks as f64,
+                where_: format!("pid {}", self.pid),
+                evidence: format!("runnable threads > {} cores in {}/{} ticks (max {}, mean {:.1})", self.cores, self.oversubscribed_ticks, self.ticks, self.max_runnable, self.mean_runnable),
+                techniques: vec!["thread-oversubscription-guard".into(), "cgroup-aware-worker-count".into(), "thread-affinity-pinning".into()],
+            });
+        }
+        let lock = wait("lock");
+        if lock / total > 0.05 {
+            out.push(model::Finding { id: "lock-contention".into(), severity: lock / total, where_: top_wait_where(&self.folded_wait, "lock"), evidence: format!("{:.0} lock-wait samples / {:.0}", lock, total), techniques: vec!["per-thread-model-data-pool".into(), "dynamic-work-queue-threads".into(), "spin-then-sleep-worker-wait".into()] });
+        }
+        let gil = wait("gil");
+        if gil / total > 0.05 {
+            out.push(model::Finding { id: "lock-contention".into(), severity: gil / total, where_: "CPython GIL".into(), evidence: format!("{:.0} GIL-wait samples", gil), techniques: vec!["block-idle-threads-on-queue".into(), "batched-signal-thread".into(), "process-pool-episode-parallel".into()] });
+        }
+        let gs = wait("gpu-sync");
+        if gs / total > 0.05 {
+            out.push(model::Finding { id: "host-sync-in-loop".into(), severity: gs / total, where_: top_wait_where(&self.folded_wait, "gpu-sync"), evidence: format!("{:.0} samples blocked in CUDA synchronize APIs", gs), techniques: vec!["cuda-graph-capture".into(), "jit-whole-step".into(), "device-tensor-hyperparams".into()] });
+        }
+        let io = wait("io");
+        if io / total > 0.05 {
+            out.push(model::Finding { id: "data-loader-stall".into(), severity: io / total, where_: top_wait_where(&self.folded_wait, "io"), evidence: format!("{:.0} samples in I/O wait", io), techniques: vec!["async-prefetch-overlap".into(), "pinned-host-staging".into(), "pretokenized-memmap-dataset".into()] });
+        }
+        let run: u64 = self.category_totals.values().sum();
+        let interp = *self.category_totals.get("interpreter").unwrap_or(&0) + *self.category_totals.get("python").unwrap_or(&0);
+        if run > 0 && interp as f64 / run as f64 > 0.3 {
+            out.push(model::Finding { id: "python-overhead".into(), severity: interp as f64 / total, where_: self.hot_functions.first().map(|h| h.0.clone()).unwrap_or_default(), evidence: format!("{}/{} running samples inside the Python interpreter", interp, run), techniques: vec!["cuda-graph-capture".into(), "jit-whole-step".into(), "vmap-batching".into(), "torch-compile-fullgraph".into()] });
+        }
+        if self.page_fault_rate_hz > 50_000.0 {
+            out.push(model::Finding { id: "page-faults".into(), severity: 0.05, where_: format!("pid {}", self.pid), evidence: format!("{:.0} page faults/s", self.page_fault_rate_hz), techniques: vec!["pinned-host-staging".into(), "liveness-buffer-reuse".into(), "scratch-object-reuse".into()] });
+        }
+        out
+    }
+}
+
+pub(crate) fn should_stop(cfg: &Cfg) -> bool {
+    cfg.stop.as_ref().map(|s| s.load(Ordering::Relaxed)).unwrap_or(false)
+}
+
+fn top_wait_where(folded: &[(String, u64)], reason: &str) -> String {
+    let tag = format!("[wait:{reason}]");
+    folded.iter().filter(|(k, _)| k.starts_with(&tag)).max_by_key(|(_, v)| *v).map(|(k, _)| {
+        // keep the last 3 frames
+        let parts: Vec<&str> = k.split(';').collect();
+        parts[parts.len().saturating_sub(3)..].join(";")
+    }).unwrap_or_default()
+}
+
+/// Result of a raw collection (backend-independent): ring + frame table + counters.
+pub struct Collected {
+    pub ring: ring::SampleRing,
+    pub frames: symbols::FrameTable,
+    pub thread_names: HashMap<u32, String>,
+    pub thread_cswitch: HashMap<u32, u64>,
+    pub report: CpuReport,
+    pub t0_ns: u64,
+}
+
+/// Run the profiler and return the aggregated report plus the model samples.
+pub fn profile(cfg: &Cfg) -> Result<(CpuReport, Vec<model::CpuSample>), String> {
+    let mut c = backend_collect(cfg)?;
+    attribute_waits(&mut c);
+    let samples = to_model_samples(&c);
+    aggregate(&mut c);
+    Ok((c.report, samples))
+}
+
+/// A profiling run in the background: `start` → … → `stop()` returns results immediately.
+pub struct Running {
+    stop: Arc<AtomicBool>,
+    handle: std::thread::JoinHandle<Result<(CpuReport, Vec<model::CpuSample>), String>>,
+}
+
+/// Start profiling on a background thread (spawn or attach); combine with `cfg.duration` as a budget.
+pub fn start(mut cfg: Cfg) -> Running {
+    let stop = cfg.stop.clone().unwrap_or_else(|| Arc::new(AtomicBool::new(false)));
+    cfg.stop = Some(stop.clone());
+    let handle = std::thread::Builder::new().name("fta-cpu-sampler".into()).spawn(move || profile(&cfg)).expect("spawn sampler thread");
+    Running { stop, handle }
+}
+
+impl Running {
+    pub fn stop(self) -> Result<(CpuReport, Vec<model::CpuSample>), String> {
+        self.stop.store(true, Ordering::Relaxed);
+        self.handle.join().map_err(|_| "sampler thread panicked".to_string())?
+    }
+    pub fn is_finished(&self) -> bool { self.handle.is_finished() }
+}
+
+/// fta-prof collector entry point: fills `sink.cpu` and appends CPU findings.
+pub fn collect(cfg: &Cfg, sink: &mut model::Session) -> Result<CpuReport, String> {
+    let (rep, samples) = profile(cfg)?;
+    sink.cpu.extend(samples);
+    sink.findings.extend(rep.findings());
+    if sink.meta.start_ns == 0 {
+        sink.meta.start_ns = sink.cpu.first().map(|s| s.ts_ns).unwrap_or(0);
+    }
+    Ok(rep)
+}
+
+#[cfg(windows)]
+fn backend_collect(cfg: &Cfg) -> Result<Collected, String> { win::collect(cfg) }
+#[cfg(target_os = "linux")]
+fn backend_collect(cfg: &Cfg) -> Result<Collected, String> { linux::collect(cfg) }
+#[cfg(not(any(windows, target_os = "linux")))]
+fn backend_collect(_cfg: &Cfg) -> Result<Collected, String> { Err("unsupported OS".into()) }
+
+/// During sampling `RawSample.wait` holds an `OsWait` hint; turn it into a `WaitReason`
+/// using the (now symbolised) stack.
+pub fn attribute_waits(c: &mut Collected) {
+    let frames = &c.frames;
+    c.ring.for_each_mut(|s, fr| {
+        if s.state == ring::ST_WAITING {
+            s.wait = classify::classify_wait(classify::OsWait::from_u8(s.wait), fr, frames) as u8;
+        }
+    });
+}
+
+pub fn to_model_samples(c: &Collected) -> Vec<model::CpuSample> {
+    let mut out = Vec::with_capacity(c.ring.len());
+    for s in c.ring.iter() {
+        let state = match s.state {
+            ring::ST_RUNNING => model::CpuState::Running,
+            ring::ST_READY => model::CpuState::Ready,
+            _ => model::CpuState::Waiting { reason: WaitReason::from_u8(s.wait).as_str().to_string() },
+        };
+        // model order: outermost first (root .. leaf)
+        let stack = c.ring.frames(s).iter().rev().map(|&id| c.frames.to_model(id)).collect();
+        out.push(model::CpuSample { ts_ns: s.ts_ns, thread: s.tid as u64, state, stack });
+    }
+    out
+}
+
+/// Compute folded stacks, per-thread breakdown and totals into `c.report`.
+pub fn aggregate(c: &mut Collected) {
+    let mut folded_cpu: HashMap<String, u64> = HashMap::new();
+    let mut folded_wait: HashMap<String, u64> = HashMap::new();
+    let mut hot: HashMap<String, u64> = HashMap::new();
+    let mut threads: BTreeMap<u32, ThreadBreakdown> = BTreeMap::new();
+    let r = &mut c.report;
+    r.state_totals.clear();
+    r.category_totals.clear();
+    for s in c.ring.iter() {
+        let t = threads.entry(s.tid).or_insert_with(|| ThreadBreakdown { tid: s.tid as u64, name: c.thread_names.get(&s.tid).cloned().unwrap_or_default(), ..Default::default() });
+        t.samples += 1;
+        let frames = c.ring.frames(s);
+        let mut key = String::new();
+        for &id in frames.iter().rev() {
+            if !key.is_empty() { key.push(';'); }
+            key.push_str(&c.frames.label(id));
+        }
+        if key.is_empty() { key.push_str("[unknown]"); }
+        match s.state {
+            ring::ST_RUNNING | ring::ST_READY => {
+                if s.state == ring::ST_RUNNING { t.running += 1; *r.state_totals.entry("running".into()).or_default() += 1; } else { t.ready += 1; *r.state_totals.entry("ready".into()).or_default() += 1; }
+                let cat = classify::sample_category(frames, &c.frames);
+                *t.categories.entry(cat.as_str().into()).or_default() += 1;
+                *r.category_totals.entry(cat.as_str().into()).or_default() += 1;
+                *folded_cpu.entry(key).or_default() += 1;
+                if let Some(&leaf) = frames.first() {
+                    *hot.entry(c.frames.label(leaf)).or_default() += 1;
+                }
+            }
+            _ => {
+                let reason = WaitReason::from_u8(s.wait).as_str();
+                *t.waiting.entry(reason.into()).or_default() += 1;
+                *r.state_totals.entry(format!("waiting:{reason}")).or_default() += 1;
+                *folded_wait.entry(format!("[wait:{reason}];{key}")).or_default() += 1;
+            }
+        }
+    }
+    for (tid, t) in threads.iter_mut() {
+        t.context_switches = *c.thread_cswitch.get(tid).unwrap_or(&0);
+    }
+    let sort = |m: HashMap<String, u64>| { let mut v: Vec<_> = m.into_iter().collect(); v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0))); v };
+    r.folded_cpu = sort(folded_cpu);
+    r.folded_wait = sort(folded_wait);
+    let mut h = sort(hot);
+    h.truncate(30);
+    r.hot_functions = h;
+    r.threads = threads.into_values().collect();
+    r.samples = c.ring.len() as u64;
+    r.dropped = c.ring.dropped();
+}
+
+/// Monotonic nanoseconds (QPC on Windows, CLOCK_MONOTONIC on Linux) — same clock domain as
+/// CUPTI's default timestamps on each OS is NOT guaranteed; fta-prof aligns via `Meta.start_ns`.
+pub fn now_ns() -> u64 {
+    #[cfg(windows)]
+    { win::qpc_ns() }
+    #[cfg(target_os = "linux")]
+    {
+        let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+        unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut ts) };
+        ts.tv_sec as u64 * 1_000_000_000 + ts.tv_nsec as u64
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    { 0 }
+}

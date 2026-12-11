@@ -1,0 +1,19 @@
+/* All CUPTI C headers bound by cupti-sys. */
+#include <cupti.h>
+#include <cupti_result.h>
+#include <cupti_version.h>
+#include <cupti_activity.h>
+#include <cupti_callbacks.h>
+#include <cupti_driver_cbid.h>
+#include <cupti_runtime_cbid.h>
+#include <cupti_nvtx_cbid.h>
+#include <cupti_events.h>
+#include <cupti_metrics.h>
+#include <cupti_pcsampling.h>
+#include <cupti_pmsampling.h>
+#include <cupti_profiler_target.h>
+#include <cupti_profiler_host.h>
+#include <cupti_range_profiler.h>
+#include <cupti_sass_metrics.h>
+#include <cupti_checkpoint.h>
+#include <cupti_target.h>

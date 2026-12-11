@@ -1,0 +1,11 @@
+[package]
+name = "fta-gpu-metrics"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "Hardware GPU metrics for fta-prof: CUPTI range profiler, PC sampling, PM sampling, SASS metrics, analytic SOL"
+
+[dependencies]
+fta-prof-model = { path = "../fta-prof-model" }
+libloading = "0.8"
+regex = "1"

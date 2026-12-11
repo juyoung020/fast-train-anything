@@ -1,0 +1,140 @@
+//! Measurement-time control: wall-clock budget and steady-state auto-stop.
+//! Steady state: drop warm-up steps, then stop once the coefficient of variation of the
+//! last `window` step durations is below `cv` (default 2 %, window 20).
+use std::time::{Duration, Instant};
+
+#[derive(Debug, Clone)]
+pub struct SteadyCfg {
+    pub warmup: usize,
+    pub window: usize,
+    pub cv: f64,
+}
+impl Default for SteadyCfg {
+    fn default() -> Self { SteadyCfg { warmup: 5, window: 20, cv: 0.02 } }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Stop {
+    Continue,
+    Steady { steps: usize, cv: f64, mean_ns: f64 },
+    Budget,
+    Exited,
+}
+
+impl Stop {
+    pub fn label(&self) -> String {
+        match self {
+            Stop::Continue => "running".into(),
+            Stop::Steady { steps, cv, .. } => format!("steady-state after {steps} steps (cv {:.2}%)", cv * 100.0),
+            Stop::Budget => "budget".into(),
+            Stop::Exited => "target exited".into(),
+        }
+    }
+}
+
+/// CV of the last `window` steps after `warmup`, if enough steps exist.
+pub fn window_cv(steps_ns: &[u64], c: &SteadyCfg) -> Option<(f64, f64)> {
+    if steps_ns.len() < c.warmup + c.window { return None; }
+    let w = &steps_ns[steps_ns.len() - c.window..];
+    let mean = w.iter().map(|&x| x as f64).sum::<f64>() / w.len() as f64;
+    if mean <= 0.0 { return None; }
+    let var = w.iter().map(|&x| (x as f64 - mean).powi(2)).sum::<f64>() / (w.len() - 1).max(1) as f64;
+    Some((var.sqrt() / mean, mean))
+}
+
+pub fn steady(steps_ns: &[u64], c: &SteadyCfg) -> Stop {
+    match window_cv(steps_ns, c) {
+        Some((cv, mean)) if cv < c.cv => Stop::Steady { steps: steps_ns.len(), cv, mean_ns: mean },
+        _ => Stop::Continue,
+    }
+}
+
+/// Wall-clock budget for the whole measurement (warm-up included).
+#[derive(Debug, Clone, Copy)]
+pub struct Budget {
+    pub start: Instant,
+    pub limit: Duration,
+}
+impl Budget {
+    pub fn new(secs: f64) -> Self { Budget { start: Instant::now(), limit: Duration::from_secs_f64(secs.max(0.1)) } }
+    pub fn expired(&self) -> bool { self.start.elapsed() >= self.limit }
+    pub fn remaining(&self) -> Duration { self.limit.saturating_sub(self.start.elapsed()) }
+}
+
+/// Live step-duration extraction from a stream of kernel names with start timestamps
+/// (same periodicity rule as the offline analyzer, but incremental and cheap).
+#[derive(Default)]
+pub struct LiveSteps {
+    names: Vec<u32>,
+    starts: Vec<u64>,
+    ids: std::collections::HashMap<String, u32>,
+    period: Option<usize>,
+    pub nvtx: Vec<(String, u64, u64)>,
+}
+impl LiveSteps {
+    pub fn push_kernel(&mut self, name: &str, start_ns: u64) {
+        let n = self.ids.len() as u32;
+        let id = *self.ids.entry(name.to_string()).or_insert(n);
+        self.names.push(id);
+        self.starts.push(start_ns);
+    }
+    pub fn push_nvtx(&mut self, name: &str, s: u64, e: u64) { self.nvtx.push((name.into(), s, e)); }
+    /// Step durations seen so far.
+    pub fn steps(&mut self) -> Vec<u64> {
+        // NVTX ranges whose name repeats win
+        let mut cnt: std::collections::HashMap<&str, usize> = Default::default();
+        for (n, _, _) in &self.nvtx { *cnt.entry(n.as_str()).or_default() += 1; }
+        if let Some((best, c)) = cnt.iter().max_by_key(|(n, c)| (n.to_ascii_lowercase().contains("step") as u8, **c)) {
+            if *c >= 2 {
+                let best = best.to_string();
+                return self.nvtx.iter().filter(|x| x.0 == best).map(|x| x.2 - x.1).collect();
+            }
+        }
+        let n = self.names.len().min(20_000);
+        if self.period.is_none() && n >= 8 {
+            let seq = &self.names[..n];
+            self.period = (1..=(n / 4).min(4096)).find(|&p| (0..n - p).filter(|&i| seq[i] == seq[i + p]).count() as f64 >= 0.9 * (n - p) as f64);
+        }
+        match self.period {
+            Some(p) => self.starts.iter().step_by(p).collect::<Vec<_>>().windows(2).map(|w| w[1] - w[0]).collect(),
+            None => vec![],
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn steady_stops_on_stable_steps_after_warmup() {
+        let c = SteadyCfg::default();
+        let mut v: Vec<u64> = vec![50_000_000, 30_000_000, 20_000_000, 12_000_000, 11_000_000]; // warm-up
+        for i in 0..19 { v.push(10_000_000 + (i % 3) * 50_000); }
+        assert_eq!(steady(&v, &c), Stop::Continue, "needs 20 steady steps");
+        v.push(10_000_000);
+        assert!(matches!(steady(&v, &c), Stop::Steady { steps: 25, .. }));
+    }
+    #[test]
+    fn noisy_steps_never_steady() {
+        let c = SteadyCfg::default();
+        let v: Vec<u64> = (0..200).map(|i| if i % 2 == 0 { 10_000_000 } else { 13_000_000 }).collect();
+        assert_eq!(steady(&v, &c), Stop::Continue);
+    }
+    #[test]
+    fn live_steps_from_kernel_period() {
+        let mut l = LiveSteps::default();
+        let mut t = 0;
+        for _ in 0..40 { for k in ["a", "b", "c"] { l.push_kernel(k, t); t += 1000; } t += 7000; }
+        let s = l.steps();
+        assert!(s.len() >= 30);
+        assert!(s.iter().all(|&d| d == 10_000));
+        assert!(matches!(steady(&s, &SteadyCfg::default()), Stop::Steady { .. }));
+    }
+    #[test]
+    fn budget_expires() {
+        let b = Budget::new(0.2);
+        assert!(!b.expired());
+        std::thread::sleep(Duration::from_millis(250));
+        assert!(b.expired());
+    }
+}

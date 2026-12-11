@@ -1,0 +1,370 @@
+//! fta-prof common data model (contract between collector crates).
+//! See docs/superpowers/specs/2026-12-12-fta-prof-design.md.
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Session {
+    pub meta: Meta,
+    pub gpu: Vec<GpuEvent>,
+    pub cpu: Vec<CpuSample>,
+    pub kernels: Vec<KernelStat>,
+    pub device: Vec<DeviceSample>,
+    pub findings: Vec<Finding>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Meta {
+    pub cmd: Vec<String>,
+    pub start_ns: u64,
+    pub host: String,
+    pub gpu_name: String,
+    pub sm: (u32, u32),
+    pub driver: String,
+    pub cuda: String,
+    pub overhead_pct: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum GpuEventKind {
+    Kernel { name: String, grid: [u32; 3], block: [u32; 3], smem_dyn: u32, regs: u32, graph_node: Option<u64> },
+    Memcpy { kind: String, bytes: u64 },
+    Memset { bytes: u64 },
+    Sync { kind: String },
+    Api { name: String },
+    Nvtx { name: String },
+    Overhead { kind: String },
+}
+
+impl Default for GpuEventKind {
+    fn default() -> Self { GpuEventKind::Api { name: String::new() } }
+}
+
+impl GpuEventKind {
+    pub fn name(&self) -> String {
+        match self {
+            GpuEventKind::Kernel { name, .. } | GpuEventKind::Api { name } | GpuEventKind::Nvtx { name } => name.clone(),
+            GpuEventKind::Memcpy { kind, .. } => format!("Memcpy {kind}"),
+            GpuEventKind::Memset { .. } => "Memset".into(),
+            GpuEventKind::Sync { kind } => format!("Sync {kind}"),
+            GpuEventKind::Overhead { kind } => format!("Overhead {kind}"),
+        }
+    }
+    pub fn category(&self) -> &'static str {
+        match self {
+            GpuEventKind::Kernel { .. } => "kernel",
+            GpuEventKind::Memcpy { .. } => "memcpy",
+            GpuEventKind::Memset { .. } => "memset",
+            GpuEventKind::Sync { .. } => "sync",
+            GpuEventKind::Api { .. } => "api",
+            GpuEventKind::Nvtx { .. } => "nvtx",
+            GpuEventKind::Overhead { .. } => "overhead",
+        }
+    }
+    /// Events that execute on the GPU (as opposed to host-side API/NVTX/overhead records).
+    pub fn is_device_work(&self) -> bool {
+        matches!(self, GpuEventKind::Kernel { .. } | GpuEventKind::Memcpy { .. } | GpuEventKind::Memset { .. })
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GpuEvent {
+    pub kind: GpuEventKind,
+    pub start_ns: u64,
+    pub end_ns: u64,
+    pub stream: u32,
+    pub ctx: u32,
+    pub corr_id: u32,
+    pub thread: Option<u64>,
+}
+
+impl GpuEvent {
+    pub fn dur_ns(&self) -> u64 { self.end_ns.saturating_sub(self.start_ns) }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub enum CpuState {
+    #[default]
+    Running,
+    Waiting { reason: String },
+    Ready,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CpuSample {
+    pub ts_ns: u64,
+    pub thread: u64,
+    pub state: CpuState,
+    pub stack: Vec<Frame>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Lang {
+    #[default]
+    Native,
+    Python,
+    Rust,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Frame {
+    pub module: String,
+    pub func: String,
+    pub file: Option<String>,
+    pub line: Option<u32>,
+    pub lang: Lang,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct KernelStat {
+    pub name: String,
+    pub calls: u64,
+    pub total_ns: u64,
+    pub metrics: BTreeMap<String, f64>,
+    pub static_info: Option<StaticInfo>,
+    pub stall: BTreeMap<String, f64>,
+    pub sol: Option<Sol>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StaticInfo {
+    pub regs: u32,
+    pub spill_load_b: u32,
+    pub spill_store_b: u32,
+    pub smem_static_b: u32,
+    pub cmem_b: u32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Sol {
+    pub bytes: f64,
+    pub flops: f64,
+    pub achieved_bw_pct: f64,
+    pub achieved_flops_pct: f64,
+    pub bound: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DeviceSample {
+    pub ts_ns: u64,
+    pub sm_clock_mhz: u32,
+    pub mem_clock_mhz: u32,
+    pub power_w: f64,
+    pub temp_c: u32,
+    pub throttle: Vec<String>,
+    pub util_gpu: u32,
+    pub util_mem: u32,
+    pub pcie_rx_kbs: u64,
+    pub pcie_tx_kbs: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Finding {
+    pub id: String,
+    pub severity: f64,
+    pub where_: String,
+    pub evidence: String,
+    pub techniques: Vec<String>,
+}
+
+fn us(ns: u64, base: u64) -> f64 { ns.saturating_sub(base) as f64 / 1000.0 }
+
+impl Session {
+    /// Earliest timestamp across all events (used as trace origin).
+    pub fn t0(&self) -> u64 {
+        let mut t = u64::MAX;
+        for e in &self.gpu { t = t.min(e.start_ns); }
+        for c in &self.cpu { t = t.min(c.ts_ns); }
+        for d in &self.device { t = t.min(d.ts_ns); }
+        if t == u64::MAX { self.meta.start_ns } else { t.min(if self.meta.start_ns == 0 { t } else { self.meta.start_ns }) }
+    }
+
+    /// Aggregate kernel events into KernelStat (name, calls, total_ns), sorted by total time desc.
+    pub fn kernel_totals(&self) -> Vec<KernelStat> {
+        let mut m: BTreeMap<String, (u64, u64)> = BTreeMap::new();
+        for e in &self.gpu {
+            if let GpuEventKind::Kernel { name, .. } = &e.kind {
+                let x = m.entry(name.clone()).or_default();
+                x.0 += 1;
+                x.1 += e.dur_ns();
+            }
+        }
+        let mut v: Vec<KernelStat> = m.into_iter().map(|(name, (calls, total_ns))| KernelStat { name, calls, total_ns, ..Default::default() }).collect();
+        v.sort_by(|a, b| b.total_ns.cmp(&a.total_ns));
+        v
+    }
+
+    /// Chrome trace-event JSON (Perfetto-compatible). pid 1 = host threads (API/NVTX/CPU samples),
+    /// pid 2 = GPU (tid = stream), pid 3 = device counters.
+    pub fn to_chrome_trace(&self) -> Value {
+        let t0 = self.t0();
+        let mut ev: Vec<Value> = Vec::new();
+        ev.push(json!({"ph":"M","pid":1,"name":"process_name","args":{"name":"Host"}}));
+        ev.push(json!({"ph":"M","pid":2,"name":"process_name","args":{"name": format!("GPU {}", self.meta.gpu_name)}}));
+        ev.push(json!({"ph":"M","pid":3,"name":"process_name","args":{"name":"Device counters"}}));
+        let mut streams = std::collections::BTreeSet::new();
+        for e in &self.gpu {
+            let cat = e.kind.category();
+            let (pid, tid) = if e.kind.is_device_work() {
+                streams.insert(e.stream);
+                (2u64, e.stream as u64)
+            } else {
+                (1u64, e.thread.unwrap_or(0))
+            };
+            let mut args = json!({"corr_id": e.corr_id, "ctx": e.ctx, "stream": e.stream});
+            match &e.kind {
+                GpuEventKind::Kernel { grid, block, smem_dyn, regs, graph_node, .. } => {
+                    args["grid"] = json!(grid); args["block"] = json!(block);
+                    args["smem_dyn"] = json!(smem_dyn); args["regs"] = json!(regs);
+                    if let Some(g) = graph_node { args["graph_node"] = json!(g); }
+                }
+                GpuEventKind::Memcpy { bytes, kind } => { args["bytes"] = json!(bytes); args["kind"] = json!(kind); }
+                GpuEventKind::Memset { bytes } => { args["bytes"] = json!(bytes); }
+                _ => {}
+            }
+            ev.push(json!({"ph":"X","name":e.kind.name(),"cat":cat,"pid":pid,"tid":tid,
+                "ts":us(e.start_ns,t0),"dur":e.dur_ns() as f64/1000.0,"args":args}));
+            // flow arrow API -> GPU work, keyed by correlation id
+            if e.corr_id != 0 {
+                if matches!(e.kind, GpuEventKind::Api { .. }) {
+                    ev.push(json!({"ph":"s","id":e.corr_id,"name":"launch","cat":"flow","pid":pid,"tid":tid,"ts":us(e.start_ns,t0)}));
+                } else if e.kind.is_device_work() {
+                    ev.push(json!({"ph":"f","bp":"e","id":e.corr_id,"name":"launch","cat":"flow","pid":pid,"tid":tid,"ts":us(e.start_ns,t0)}));
+                }
+            }
+        }
+        for s in streams {
+            ev.push(json!({"ph":"M","pid":2,"tid":s,"name":"thread_name","args":{"name":format!("Stream {s}")}}));
+        }
+        for c in &self.cpu {
+            let name = c.stack.first().map(|f| f.func.clone()).unwrap_or_else(|| "sample".into());
+            let state = match &c.state { CpuState::Running => "Running".to_string(), CpuState::Ready => "Ready".into(), CpuState::Waiting { reason } => format!("Waiting:{reason}") };
+            let stack: Vec<String> = c.stack.iter().map(|f| format!("{}!{}", f.module, f.func)).collect();
+            ev.push(json!({"ph":"i","s":"t","name":name,"cat":"cpu","pid":1,"tid":c.thread,"ts":us(c.ts_ns,t0),"args":{"state":state,"stack":stack}}));
+        }
+        for d in &self.device {
+            ev.push(json!({"ph":"C","name":"clocks","pid":3,"ts":us(d.ts_ns,t0),"args":{"sm_mhz":d.sm_clock_mhz,"mem_mhz":d.mem_clock_mhz}}));
+            ev.push(json!({"ph":"C","name":"power_w","pid":3,"ts":us(d.ts_ns,t0),"args":{"power_w":d.power_w}}));
+            ev.push(json!({"ph":"C","name":"util","pid":3,"ts":us(d.ts_ns,t0),"args":{"gpu":d.util_gpu,"mem":d.util_mem}}));
+            ev.push(json!({"ph":"C","name":"temp_c","pid":3,"ts":us(d.ts_ns,t0),"args":{"temp_c":d.temp_c}}));
+        }
+        json!({"traceEvents": ev, "displayTimeUnit": "ns", "otherData": {"cmd": self.meta.cmd, "host": self.meta.host, "gpu": self.meta.gpu_name}})
+    }
+
+    /// Compact JSON summary for agents; guaranteed (best effort, shrinking lists) to serialize to <= max_bytes.
+    pub fn summary(&self, max_bytes: usize) -> Value {
+        let mut kernels = if self.kernels.is_empty() { self.kernel_totals() } else { let mut k = self.kernels.clone(); k.sort_by(|a,b| b.total_ns.cmp(&a.total_ns)); k };
+        let mut findings = self.findings.clone();
+        findings.sort_by(|a, b| b.severity.partial_cmp(&a.severity).unwrap_or(std::cmp::Ordering::Equal));
+        let (mut gmin, mut gmax, mut busy) = (u64::MAX, 0u64, 0u64);
+        let mut counts: BTreeMap<&str, (u64, u64)> = BTreeMap::new();
+        let mut ivs: Vec<(u64, u64)> = Vec::new();
+        for e in &self.gpu {
+            let c = counts.entry(e.kind.category()).or_default();
+            c.0 += 1; c.1 += e.dur_ns();
+            if e.kind.is_device_work() { gmin = gmin.min(e.start_ns); gmax = gmax.max(e.end_ns); ivs.push((e.start_ns, e.end_ns)); }
+        }
+        ivs.sort();
+        let mut cur: Option<(u64, u64)> = None;
+        for (s, e) in ivs {
+            match cur { Some((cs, ce)) if s <= ce => cur = Some((cs, ce.max(e))), Some((cs, ce)) => { busy += ce - cs; cur = Some((s, e)); } None => cur = Some((s, e)) }
+        }
+        if let Some((cs, ce)) = cur { busy += ce - cs; }
+        let span = if gmax > gmin { gmax - gmin } else { 0 };
+        let cats: BTreeMap<&str, Value> = counts.iter().map(|(k, (n, t))| (*k, json!({"n":n,"total_us":*t as f64/1000.0}))).collect();
+        let total_k: u64 = kernels.iter().map(|k| k.total_ns).sum();
+        let build = |kn: usize, fnn: usize, kernels: &[KernelStat], findings: &[Finding], ev_len: usize| -> Value {
+            let ks: Vec<Value> = kernels.iter().take(kn).map(|k| {
+                let mut v = json!({"name": trunc(&k.name, 120), "calls": k.calls, "total_us": k.total_ns as f64/1000.0,
+                    "pct": if total_k>0 { 100.0*k.total_ns as f64/total_k as f64 } else {0.0}});
+                if let Some(s) = &k.sol { v["sol"] = json!({"bound": s.bound, "bw_pct": s.achieved_bw_pct, "flops_pct": s.achieved_flops_pct}); }
+                if !k.stall.is_empty() {
+                    let mut st: Vec<_> = k.stall.iter().collect();
+                    st.sort_by(|a,b| b.1.partial_cmp(a.1).unwrap_or(std::cmp::Ordering::Equal));
+                    v["top_stall"] = json!(st.iter().take(3).map(|(k,v)| json!([k,v])).collect::<Vec<_>>());
+                }
+                v
+            }).collect();
+            let fs: Vec<Value> = findings.iter().take(fnn).map(|f| json!({"id": f.id, "severity": f.severity, "where": trunc(&f.where_, 160),
+                "evidence": trunc(&f.evidence, ev_len), "techniques": f.techniques})).collect();
+            json!({
+                "meta": {"cmd": self.meta.cmd.iter().map(|s| trunc(s,80)).collect::<Vec<_>>(), "gpu": self.meta.gpu_name, "sm": [self.meta.sm.0, self.meta.sm.1], "driver": self.meta.driver, "cuda": self.meta.cuda, "overhead_pct": self.meta.overhead_pct},
+                "gpu": {"span_us": span as f64/1000.0, "busy_us": busy as f64/1000.0, "busy_pct": if span>0 {100.0*busy as f64/span as f64} else {0.0}, "by_kind": cats},
+                "kernels_total": kernels.len(), "top_kernels": ks,
+                "findings_total": findings.len(), "findings": fs,
+                "cpu_samples": self.cpu.len(), "device_samples": self.device.len(),
+            })
+        };
+        let (mut kn, mut fnn, mut evl) = (20usize, 20usize, 400usize);
+        loop {
+            let v = build(kn, fnn, &kernels, &findings, evl);
+            let len = serde_json::to_vec(&v).map(|b| b.len()).unwrap_or(0);
+            if len <= max_bytes || (kn == 0 && fnn == 0 && evl <= 40) {
+                if len > max_bytes { return json!({"truncated": true}); }
+                return v;
+            }
+            if evl > 120 { evl = evl * 2 / 3; } else if kn > 3 { kn -= 1; } else if fnn > 3 { fnn -= 1; } else if kn > 0 { kn -= 1; } else if fnn > 0 { fnn -= 1; } else { evl = 40; kernels.clear(); findings.clear(); }
+        }
+    }
+}
+
+fn trunc(s: &str, n: usize) -> String {
+    if s.len() <= n { return s.to_string(); }
+    let mut i = n;
+    while !s.is_char_boundary(i) { i -= 1; }
+    format!("{}…", &s[..i])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn sample() -> Session {
+        let mut s = Session::default();
+        s.meta.gpu_name = "RTX".into();
+        s.gpu.push(GpuEvent { kind: GpuEventKind::Api { name: "cudaLaunchKernel".into() }, start_ns: 1000, end_ns: 2000, corr_id: 7, thread: Some(42), ..Default::default() });
+        s.gpu.push(GpuEvent { kind: GpuEventKind::Kernel { name: "k".into(), grid: [1,1,1], block: [32,1,1], smem_dyn: 0, regs: 16, graph_node: None }, start_ns: 3000, end_ns: 5000, stream: 7, corr_id: 7, ..Default::default() });
+        s.gpu.push(GpuEvent { kind: GpuEventKind::Memcpy { kind: "HtoD".into(), bytes: 4096 }, start_ns: 6000, end_ns: 7000, stream: 7, ..Default::default() });
+        s.findings.push(Finding { id: "gpu-idle".into(), severity: 0.3, where_: "x".into(), evidence: "e".repeat(5000), techniques: vec!["t".into()] });
+        s
+    }
+    #[test]
+    fn roundtrip() {
+        let s = sample();
+        let j = serde_json::to_string(&s).unwrap();
+        let b: Session = serde_json::from_str(&j).unwrap();
+        assert_eq!(s, b);
+        let empty: Session = serde_json::from_str("{}").unwrap();
+        assert_eq!(empty, Session::default());
+    }
+    #[test]
+    fn chrome() {
+        let t = sample().to_chrome_trace();
+        let evs = t["traceEvents"].as_array().unwrap();
+        let k = evs.iter().find(|e| e["name"] == "k").unwrap();
+        assert_eq!(k["pid"], 2); assert_eq!(k["tid"], 7); assert_eq!(k["ts"], 2.0); assert_eq!(k["dur"], 2.0);
+        assert!(evs.iter().any(|e| e["ph"] == "s" && e["id"] == 7));
+        assert!(evs.iter().any(|e| e["ph"] == "f" && e["id"] == 7));
+    }
+    #[test]
+    fn summary_bounded() {
+        let mut s = sample();
+        for i in 0..500 { s.gpu.push(GpuEvent { kind: GpuEventKind::Kernel { name: format!("kernel_with_long_name_{i}_{}", "x".repeat(100)), grid:[1;3], block:[1;3], smem_dyn:0, regs:0, graph_node:None }, start_ns: 10000+i*10, end_ns: 10005+i*10, ..Default::default() }); }
+        for _ in 0..100 { s.findings.push(s.findings[0].clone()); }
+        let v = s.summary(8192);
+        assert!(serde_json::to_vec(&v).unwrap().len() <= 8192);
+        assert_eq!(v["kernels_total"], 501);
+        let v = sample().summary(8192);
+        assert_eq!(v["gpu"]["busy_us"], 3.0);
+    }
+}

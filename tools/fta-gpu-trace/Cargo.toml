@@ -1,0 +1,17 @@
+[package]
+name = "fta-gpu-trace"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+fta-prof-model = { path = "../fta-prof-model" }
+cupti-sys = { path = "../cupti-sys" }
+serde = { version = "1", features = ["derive"] }
+cpp_demangle = "0.4"
+
+[dev-dependencies]
+serde_json = "1"

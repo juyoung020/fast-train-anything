@@ -1,0 +1,35 @@
+[package]
+name = "fta-cpu-prof"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "fta-prof CPU collector: stack sampling, thread states/wait reasons, oversubscription, page faults, PMU, CPython frames"
+
+[dependencies]
+fta-prof-model = { path = "../fta-prof-model" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = [
+  "Win32_Foundation",
+  "Win32_System_Threading",
+  "Win32_System_Diagnostics_Debug",
+  "Win32_System_Kernel",
+  "Win32_System_ProcessStatus",
+  "Win32_System_SystemInformation",
+  "Win32_System_Performance",
+  "Win32_Security",
+] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"
+
+[[bin]]
+name = "fta-cpu-prof"
+path = "src/bin/fta-cpu-prof.rs"
+
+[[bin]]
+name = "fta-cpu-fixture"
+path = "src/bin/fta-cpu-fixture.rs"
+test = false
