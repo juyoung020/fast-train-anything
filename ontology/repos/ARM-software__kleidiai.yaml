@@ -98,10 +98,10 @@ techniques:
     training_use: 프레임워크의 기존 스레드 풀에 그대로 얹어 라이브러리 내부 풀과의 중첩(과다구독) 회피
 verification:
   - kind: reference-parity
-    path: test
-    desc: 각 마이크로커널을 참조 구현과 대조하는 테스트(test/ 디렉터리)
+    path: docs/microkernel_testing.md
+    desc: 마이크로커널을 참조 구현과 대조하는 테스트 방식 문서(GTest)
 benchmark_method:
-  - "benchmark/ 디렉터리의 마이크로커널 벤치(google benchmark)"
+  - "benchmark/cycle_counter.hpp: 사이클 카운터 기반 마이크로커널 벤치"
 anti_patterns: []
 notes:
   - "GitHub 은 읽기 전용 미러, 원본 gitlab.arm.com/kleidi/kleidiai"

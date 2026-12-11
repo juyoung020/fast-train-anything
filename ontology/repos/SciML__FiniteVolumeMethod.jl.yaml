@@ -75,7 +75,7 @@ techniques:
     pitfalls: []
     training_use: "설정 분기를 타입/템플릿 인자로 올려 핫루프 안 분기를 없앤다."
   - id: hoist-invariant-precompute
-    new: false
+    new: true
     name: 삼각형별 형상함수 계수·CV 모서리 법선·길이를 기하 생성 시 미리 계산
     category: problem-structure
     bottlenecks: [algorithmic-complexity]

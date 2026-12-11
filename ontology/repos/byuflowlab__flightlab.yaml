@@ -1,0 +1,156 @@
+repo: byuflowlab/flightlab
+url: https://github.com/byuflowlab/flightlab
+commit: 5423d4f472c831121f45c6750f760359cd3d8cb8
+analyzed: 2026-12-12
+domains: [aerodynamics, aircraft-design, flight-dynamics, education-reference]
+relevance: partial
+summary: BYU 항공기 설계 강의용 Python 공력·안정성·추진 해석 패키지로, 메모리 상한 청킹 벡터화 VLM, 단일 LU 다중 우변 미분 풀이, 다중 순환 동시 Biot-Savart 패스, 의존성 그룹 버전 캐시 및 AVL 3.52 대조 검증을 제공한다.
+speed_claims: []
+techniques:
+  - id: memory-bounded-chunked-vlm
+    new: true
+    name: "32 MiB 작업 메모리 상한 청킹과 공유변 중복 허용으로 NumPy 전면 벡터화 Biot-Savart 영향계수 조립"
+    category: vectorization
+    bottlenecks: [memory-capacity, python-overhead]
+    evidence:
+      - path: flightlab/vlm/induced.py
+        symbol: _chunk_rows
+      - path: flightlab/vlm/induced.py
+        symbol: _ring_block
+      - path: flightlab/vlm/induced.py
+        symbol: influence_coefficients
+    excerpt: |
+      _CHUNK_BYTES = 32 << 20
+      def _chunk_rows(n_send: int) -> int:
+          per_row = max(1, n_send * 3 * 8 * 8)  # ~8 live temporaries of (N,3)
+          return max(1, min(4096, _CHUNK_BYTES // per_row))
+    effect: null
+    pitfalls:
+      - "인접 패널 공유변을 중복 평가하므로 Julia 스칼라 루프 대비 산술 연산량은 다소 증가하지만 Python 인터프리터 루프 오버헤드를 완전히 제거하는 절충임"
+    training_use: Python/NumPy 기반 N-body·패널·커널 행렬 조립에서 O(N^2) 중간 텐서 메모리 폭증을 막으면서 BLAS/SIMD 벡터화를 유지한다.
+  - id: batched-primal-derivative-contraction
+    new: true
+    name: "순환(gamma)과 5개 안정성 미분(alpha, beta, p, q, r)을 (k, N) 행렬로 묶어 단일 Biot-Savart 기하 패스와 einsum으로 동시 평가"
+    category: vectorization
+    bottlenecks: [wallclock-eval-cost, memory-bandwidth]
+    evidence:
+      - path: flightlab/vlm/nearfield.py
+        symbol: _stack_gamma
+      - path: flightlab/vlm/nearfield.py
+        symbol: near_field_forces
+      - path: flightlab/vlm/induced.py
+        symbol: induced_velocity
+    excerpt: |
+      rows = [gamma] + [dgamma[name] for name in DERIVS]
+      # inside induced_velocity chunk loop:
+      out[:, a:b, :] += np.einsum("mnk,gn->gmk", Vb, Gj)
+    effect: null
+    pitfalls:
+      - "청크당 기하 영향 텐서 Vb를 재사용하므로 미분 개수가 많을수록 이득이 크지만, 미분이 불필요한 호출에서는 derivatives=False로 k=1 경로를 써야 함"
+    training_use: 기하 커널 평가가 지배적인 물리 시뮬레이터에서 원시 상태와 복수 민감도(접선 미분)를 한 번의 기하 패스로 묶어 연산을 6배 가까이 절약한다.
+  - id: factor-apply-split
+    new: false
+    name: "공력 영향계수 행렬(AIC)을 scipy.linalg.lu_factor로 1회 분해한 뒤 원시 우변과 5개 미분 우변에 lu_solve 재사용"
+    category: linear-algebra
+    bottlenecks: [algorithmic-complexity, wallclock-eval-cost]
+    evidence:
+      - path: flightlab/vlm/analyses.py
+        symbol: steady_analysis
+    excerpt: |
+      lu = sla.lu_factor(system.AIC)
+      system.gamma = sla.lu_solve(lu, system.w)
+      if derivatives:
+          system.dgamma = {name: sla.lu_solve(lu, dw[name]) for name in DERIVS}
+    effect: null
+    pitfalls:
+      - "현재는 5개 우변을 개별 lu_solve 루프로 호출하며, 2D 행렬로 묶어 단일 BLAS-3 lu_solve로 넘기면 대형 패널에서 추가 가속 여지가 있음(추정)"
+    training_use: 선형 시스템 행렬이 고정되고 다수 우변(안정성 미분·제어면·다중 하중)을 풀 때 O(N^3) 분해를 1회로 고정하고 O(N^2) 삼각 대입만 반복한다.
+  - id: dependency-versioned-result-cache
+    new: true
+    name: "파라미터 그룹별 단조 버전(Watched)과 선언적 의존성(@mode) + 값 해시 디스크 캐시로 무관한 변경 시 재해석 생략"
+    category: data-pipeline
+    bottlenecks: [wallclock-eval-cost, preprocessing-cost]
+    evidence:
+      - path: flightlab/cache.py
+        symbol: Watched
+      - path: flightlab/cache.py
+        symbol: mode
+      - path: flightlab/cache.py
+        symbol: _disk_key
+    excerpt: |
+      if _same(self._values.get(name), value):
+          return  # no-op assignment does not invalidate anything
+      self._values[name] = value
+      object.__setattr__(self, "_version", _next_version())
+    effect: null
+    pitfalls:
+      - "@mode(*groups)에 실제로 읽는 그룹을 누락하면 오래된 캐시(stale)를 반환하며, 배열을 인플레이스 수정하면 touch() 또는 force=True를 호출해야 함"
+      - "디스크 캐시는 pickle 직렬화를 사용하므로 신뢰된 로컬 환경에서만 사용해야 함"
+    training_use: 다학제 설계 최적화·대화형 탐색에서 질량·추진 등 비공력 파라미터 변경 시 값비싼 VLM·공력 재계산을 건너뛴다.
+  - id: mirror-symmetry-panel-halving
+    new: true
+    name: "X-Z 평면 대칭 경상(symmetric=True)으로 종축 해석 시 패널 수를 절반으로 줄여 AIC 조립 4배·LU 분해 8배 절감"
+    category: problem-structure
+    bottlenecks: [algorithmic-complexity, memory-capacity]
+    evidence:
+      - path: flightlab/vlm/analyses.py
+        symbol: steady_analysis
+      - path: flightlab/vlm/induced.py
+        symbol: _ring_block
+    excerpt: |
+      if symmetric:
+          a1 = P[:, None, :] - flipy(r11)[None, :, :]
+          edges(a1, a2, a3, a4, reflected=True)
+    effect: null
+    pitfalls:
+      - "대칭 조건을 켜면 횡·방향 계수(CY, Cl, Cn 및 그 미분)가 정확히 0으로 상쇄되므로 측풍·롤/요 해석에는 반드시 mirrored 형상과 symmetric=False를 써야 함"
+    training_use: 대칭 형상의 종축 평형·최적화 스윕에서 자유도를 절반으로 축소해 밀집 선형풀이 비용을 이론상 8배 줄인다.
+  - id: neural-surrogate-batch-eval
+    new: true
+    name: "NeuralFoil 대리모델에 (alpha, Re, n_crit, xtr) 배열을 브로드캐스트 평탄화해 일괄 호출하고 UIUC .dat 파싱을 lru_cache로 메모이제이션"
+    category: model-reduction
+    bottlenecks: [wallclock-eval-cost, preprocessing-cost]
+    evidence:
+      - path: flightlab/foil.py
+        symbol: aero
+      - path: flightlab/foil.py
+        symbol: _load_file
+    excerpt: |
+      alpha_b, Re_b, mach_b, nc_b, xu_b, xl_b = np.broadcast_arrays(...)
+      raw = nf.get_aero_from_coordinates(coordinates=sec.coordinates, alpha=np.atleast_1d(alpha_b).ravel(), ...)
+    effect: null
+    pitfalls:
+      - "NeuralFoil 가중치가 패키지 버전마다 바뀔 수 있어 pyproject.toml에서 neuralfoil>=0.3,<0.4로 버전을 고정하고 기준값을 테스트로 핀 고정해야 함"
+    training_use: XFOIL 대신 벡터화된 신경망 대리모델로 익형 공력 폴라를 일괄 평가하고, 파일 파싱 I/O를 캐시해 전처리 비용을 없앤다.
+  - id: reference-parity-test
+    new: false
+    name: "AVL 3.52 기준 출력 JSON(avl_reference.json)을 저장소에 고정해 외부 바이너리 없이도 매 CI에서 VLM·트림·고유모드 정합성을 대조"
+    category: verification
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: tests/test_avl_verification.py
+        symbol: test_verification_aircraft_derivatives_match_avl
+      - path: docs/avl-verification.md
+        symbol: Verification against AVL
+    excerpt: |
+      reference = avl_cases.load_reference()
+      for name, tol in (("CLa", 0.01), ("Cma", 0.03), ("CLq", 0.01), ("Cmq", 0.01), ("CDa", 0.02)):
+          _rel(d[name], a[name], tol, name)
+    effect: null
+    pitfalls:
+      - "기준 프로그램(AVL 3.51+)의 기본 옵션 변경(trailing-leg forces)이나 후류 근접 이산화 차이가 비교 오차를 키우므로 비교 조건과 허용오차 근거를 문서화해야 함"
+    training_use: 포팅·최적화한 물리 솔버가 참조 솔버(AVL 등)와 트림·안정성 미분·동적 고유모드 수준에서 허용오차 내 일치함을 오프라인 CI에서 자동 보장한다.
+verification:
+  - kind: reference-parity
+    path: tests/test_avl_verification.py
+    desc: AVL 3.52 기록 기준값(tests/data/avl_reference.json) 대비 양력·피치·측풍 미분(1~15%), 트림 받음각/조종면(0.2도 이내), 중립점(3mm 이내), 동적 고유모드(2~10%), 부가질량(1%) 검증
+  - kind: unit
+    path: pyproject.toml
+    desc: pytest에서 filterwarnings = ["error::RuntimeWarning"]를 설정해 부동소수점 0나눗셈·NaN 경고를 즉시 실패 처리
+benchmark_method: []
+anti_patterns:
+  - desc: "flightlab/vlm/analyses.py에서 5개 미분 우변(alpha, beta, p, q, r)을 딕셔너리 컴프리헨션으로 sla.lu_solve를 5번 개별 호출해 BLAS-3 다중 우변 일괄 풀이 기회를 일부 놓침(추정)"
+    evidence: flightlab/vlm/analyses.py
+notes:
+  - "flightlab/foil.py 주석에는 NeuralFoil xlarge 모델이 >100k points/s로 동작한다고 언급되어 있으나 별도 하드웨어·벤치마크 조건이 없어 speed_claims에는 등재하지 않음."
+  - "docs/avl-verification.md에 따르면 서로 다른 익면 간 유한 코어(surface_core = max(1e-3, 0.05*chord)) 적용 시 후류 근접 꼬리날개에서 28패널만으로 수렴하며, 코어가 없는 AVL은 140패널까지 세분화해야 1.5% 이내로 수렴한다."

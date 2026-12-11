@@ -1,0 +1,98 @@
+repo: simdjson/simdjson
+url: https://github.com/simdjson/simdjson
+commit: 0fd234a586ab04fd64b4e3e275503268df5dd194
+analyzed: 2026-12-12
+domains: [data-loading, cpu-simd]
+relevance: partial
+summary: 초당 GB 단위 JSON 파서(Velox·Node.js·ClickHouse 사용). 64바이트 블록을 SIMD 비교로 비트마스크화하고, 4비트 표 조회(pshufb/tbl) 로 문자 분류, 캐리리스 곱셈(clmul) prefix-xor 로 '문자열 안' 영역을 분기 없이 계산한다. 학습 데이터 전처리(JSON/NDJSON 로그·데이터셋 로딩) 병목 제거 사례.
+speed_claims:
+  - quote: "Parsing twitter.json into native structs: simdjson 5.11 GB/s, Serde 1.85 GB/s, Glaze 1.67 GB/s, yyjson 1.18 GB/s, RapidJSON 0.85 GB/s, nlohmann::json 0.15 GB/s"
+    source: README.md
+    hardware: unknown
+    precision: unknown
+    scale: "twitter.json"
+    step_definition: "JSON → 네이티브 구조체 파싱"
+    value: 5.11
+    unit: GB/s
+    normalized: null
+    caveats: ["README 그림 alt 텍스트의 수치, 장비 미기재"]
+  - quote: "Minify JSON at up to 20 GB/s, validate UTF-8 at 14 to 45 GB/s, NDJSON at 6 GB/s."
+    source: README.md
+    hardware: unknown
+    precision: unknown
+    scale: unknown
+    step_definition: "NDJSON 파싱"
+    value: 6
+    unit: GB/s
+    normalized: null
+    caveats: []
+techniques:
+  - id: simd-bitmask-classification
+    new: true
+    name: 64바이트를 벡터 비교로 64비트 마스크화(eq('"'), eq('\\')), 구조 문자·공백은 하위 니블 16항 표 조회(| 0x20 트릭) 로 분류
+    category: simd-intrinsics
+    bottlenecks: [branch-divergence, preprocessing-cost]
+    evidence:
+      - path: src/haswell.cpp
+        symbol: json_character_block::classify
+      - path: src/generic/stage1/json_string_scanner.h
+        symbol: json_string_scanner::next
+    excerpt: |
+      // If you use | 0x20 to turn [ and ] into { and }, the lower 4 bits of each character is unique.
+      // We exploit this, using a simd 4-bit lookup to tell us which character match against
+      const auto whitespace_table = simd8<uint8_t>::repeat_16(' ', 100, 100, 100, 17, 100, 113, 2, 100, '\t', '\n', 112, 100, '\r', 100, 100);
+    effect: null
+    pitfalls: ["| 0x20 때문에 제어문자 0C/1A 도 , : 로 오인 → 2단계에서 재검사(주석)"]
+    training_use: 텍스트·로그·CSV 전처리에서 바이트별 분기를 마스크 연산으로 대체
+  - id: carryless-prefix-xor
+    new: true
+    name: 따옴표 마스크에 clmul(전부 1 과 캐리리스 곱) = prefix-xor 로 '문자열 내부' 비트를 한 명령에, 블록 간 상태는 산술 시프트로 전달
+    category: divergence
+    bottlenecks: [branch-divergence]
+    evidence:
+      - path: include/simdjson/haswell/bitmask.h
+        symbol: prefix_xor
+      - path: include/simdjson/arm64/bitmask.h
+        symbol: prefix_xor (vmull_p64)
+    excerpt: |
+      __m128i all_ones = _mm_set1_epi8('\xFF');
+      __m128i result = _mm_clmulepi64_si128(_mm_set_epi64x(0ULL, bitmask), all_ones, 0);
+      ...
+      const uint64_t in_string = prefix_xor(quote) ^ prev_in_string;
+      prev_in_string = uint64_t(static_cast<int64_t>(in_string) >> 63);
+    effect: null
+    pitfalls: []
+    training_use: 구간 표시(괄호·따옴표 내부 등) 를 비트마스크 누적 xor 로 분기 없이
+  - id: preprocess-two-stage-index
+    new: true
+    name: 1단계(SIMD) 에서 구조 문자 위치 색인만 만들고 2단계에서 색인을 따라 해석, ondemand 는 필요한 필드만 지연 파싱
+    category: preprocessing-reduction
+    bottlenecks: [preprocessing-cost, dataloader-stall]
+    evidence:
+      - path: src/generic/stage1/json_structural_indexer.h
+        symbol: json_structural_indexer
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 데이터셋 레코드에서 쓰는 필드만 지연 파싱해 데이터로더 CPU 시간 축소
+  - id: isa-feature-tiered-kernels
+    new: true
+    name: haswell·icelake·westmere·arm64 등 구현을 런타임 CPU 감지로 선택(implementation.cpp)
+    category: simd-intrinsics
+    bottlenecks: [instruction-throughput]
+    evidence:
+      - path: src/implementation.cpp
+        symbol: 구현 선택
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 배포 바이너리 하나
+verification:
+  - kind: fuzzing
+    path: fuzz
+    desc: OSS-Fuzz 퍼저로 파서 검증
+benchmark_method:
+  - "benchmark/ 의 GB/s 측정, 문서 그림(doc/perf_parsing_twitter.png)"
+anti_patterns: []
+notes:
+  - "학습 루프와는 데이터 로딩 단계에서만 관련 — relevance partial"

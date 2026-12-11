@@ -1,0 +1,115 @@
+repo: modelscope/ms-swift
+url: https://github.com/modelscope/ms-swift
+commit: bdc7c9b459593c53995094950520c4f28b10b3d4
+analyzed: 2026-12-12
+domains: [llm-finetuning, llm-training, rlhf]
+relevance: core
+summary: ModelScope 의 파인튜닝·RLHF 통합 프레임워크(600+ 모델). 속도 관련 핵심은 다중 프로세스 binpack 시퀀스 패킹, Ulysses all-to-all + zigzag 링 어텐션 결합 시퀀스 병렬, 층 그룹 단위 이중 버퍼 활성 CPU 오프로드(D2H/H2D 전용 스트림), LISA 무작위 층 활성화. 대부분 ring-flash-attention·verl·TE 에서 가져온 코드를 다듬어 통합한 형태.
+speed_claims: []
+techniques:
+  - id: offline-sequence-packing
+    new: false
+    name: 1000 개 묶음마다 binpacking.to_constant_volume 로 고정 길이 상자에 채우고, 패킹을 여러 프로세스 워커로 병렬 실행
+    category: preprocessing-reduction
+    bottlenecks: [preprocessing-cost, padding-waste]
+    evidence:
+      - path: swift/dataset/packing.py
+        symbol: calculate_matched_group / _spawn_workers / PACKING_BATCH_SIZE
+    excerpt: |
+      def calculate_matched_group(sequences, packing_length: int, is_finished: bool = True, strategy: str = 'binpack'):
+          import binpacking
+          sequences = binpacking.to_constant_volume(sequences, packing_length, weight_pos=1)
+    effect: null
+    pitfalls:
+      - 1000 개 단위 지역 패킹이라 전역 최적보다 채움률이 약간 낮음(마지막 미완 상자는 다음 묶음으로 넘김)
+      - 워커는 multiprocessing 컨텍스트(spawn/fork)를 명시적으로 골라야 CUDA 초기화 충돌을 피함
+    training_use: 학습 시작 전 패킹 시간을 코어 수만큼 줄이고, 학습 루프에는 이미 채워진 고정 길이 배치만 넣는다
+  - id: ulysses-head-alltoall-sp
+    new: true
+    name: Ulysses 시퀀스 병렬 — q/k/v 를 all-to-all 로 '시퀀스 분할→헤드 분할' 전환 후 로컬 어텐션, 역전파는 scatter/gather 축을 바꾼 같은 all-to-all
+    category: distributed-comm
+    bottlenecks: [memory-capacity, comm-bandwidth]
+    evidence:
+      - path: swift/sequence_parallel/ulysses.py
+        symbol: _SeqAllToAll / DistributedAttention.forward
+    excerpt: |
+      query_layer = _SeqAllToAll.apply(self.sequence_parallel.sp_group, query, self.scatter_idx, self.gather_idx)
+      ...
+      def backward(ctx, *grad_output):
+          return None, _SeqAllToAll.apply(ctx.group, *grad_output, ctx.gather_idx, ctx.scatter_idx), None, None
+    effect: null
+    pitfalls:
+      - 헤드 수가 SP 크기로 나눠떨어져야 함(아니면 NotImplementedError) — GQA 의 KV 헤드가 적으면 Ulysses 크기 상한이 낮음
+      - Ulysses 를 먼저, 남는 배수는 링 어텐션으로(2단 혼합) 해서 헤드 수 한계를 넘김
+    training_use: 긴 컨텍스트 SFT·RL 에서 활성 메모리를 GPU 수로 나누고 통신은 층당 all-to-all 4 회로 묶는다
+  - id: ring-attention-lse-merge
+    new: false
+    name: zigzag 링 어텐션 — 각 rank 가 앞·뒤 반쪽 블록을 가져 인과 부하를 맞추고, 블록 결과를 시그모이드 형 안정 공식으로 out/lse 누적, KV 송수신을 계산과 겹침
+    category: distributed-comm
+    bottlenecks: [comm-latency, load-imbalance]
+    evidence:
+      - path: swift/sequence_parallel/zigzag_ring_attn.py
+        symbol: update_out_and_lse / zigzag_ring_flash_attn_varlen_forward / get_half_index
+    excerpt: |
+      out = out - F.sigmoid(block_lse - lse) * (out - block_out)
+      lse = lse - F.logsigmoid(lse - block_lse)
+      ...
+      if step + 1 != comm.world_size:
+          next_k, next_v = comm.send_recv_kv(k, v)
+    effect: null
+    pitfalls:
+      - lse 를 exp 로 되돌리지 않고 sigmoid/logsigmoid 로만 갱신해야 fp32 에서도 오버플로가 없음
+      - 패딩 반쪽의 lse 는 -1e5 로 채워 누적에 기여하지 않게 함
+      - varlen(cu_seqlens) 을 시퀀스마다 앞/뒤 반쪽 인덱스로 쪼개야 해 인덱싱 비용이 생김
+    training_use: Ulysses 로 못 나누는 남은 SP 배수를 링으로 처리해 수십만 토큰 시퀀스를 학습
+  - id: double-buffer-group-activation-offload
+    new: true
+    name: 층 그룹 단위 활성 CPU 오프로드 — d2h·h2d 전용 스트림 두 개, 그룹 커밋 시점에 한 그룹 늦게 일괄 오프로드·역전파에서 한 그룹 앞서 일괄 프리페치, 같은 저장소 텐서는 한 번만 복사
+    category: gpu-residency
+    bottlenecks: [activation-memory, gpu-idle, pcie-bandwidth]
+    evidence:
+      - path: swift/callbacks/activation_cpu_offload.py
+        symbol: AsyncDoubleBufferGroupOffloadHandler.bulk_offload_group / synchronize_on_group_commit_forward / bulk_reload_group
+    excerpt: |
+      self.d2h_stream = get_torch_device().Stream()
+      self.h2d_stream = get_torch_device().Stream()
+      ...
+      if self.layer_window_map[self.offloaded_group_count] == current_group:
+          self.d2h_stream.wait_stream(get_torch_device().current_stream())
+          get_torch_device().current_stream().wait_stream(self.d2h_stream)
+          ...
+          if self.offloaded_group_count < (self.num_offload_group - 1):
+              self.bulk_offload_group(self.offloaded_group_count + 1)
+    effect: null
+    pitfalls:
+      - 층 계산 시간 > 그 층 활성의 PCIe 전송 시간일 때만 완전히 숨겨짐(짧은 시퀀스면 오히려 느림)
+      - 이중 버퍼라 동기 버전보다 GPU 메모리를 한 그룹분 더 씀
+      - FSDP 파라미터는 필터로 제외(파라미터까지 내리면 재수집과 충돌), _get_unique_tensor_key 로 뷰 중복 복사 방지
+      - NPU 는 pinned 비동기 복사를 못 믿어 동기 복사로 내려감
+    training_use: 활성 메모리가 병목인 긴 시퀀스 학습에서 재계산 없이 메모리를 줄이고 복사는 계산 뒤에 숨긴다
+  - id: lisa-random-layer-activation
+    new: true
+    name: LISA — 일정 스텝마다 무작위 n 개 층만 requires_grad 로 켜 전체 파라미터 학습의 옵티마이저 상태·기울기 메모리를 일부 층으로 제한
+    category: memory-saving
+    bottlenecks: [optimizer-state-memory, memory-capacity]
+    evidence:
+      - path: swift/callbacks/lisa.py
+        symbol: LISACallback.switch_active_layers
+    excerpt: |
+      self.freeze_all_layers()
+      self.active_layers_indices = np.random.choice(range(self.total_layers), self.n_layers, replace=False)
+      for idx in self.active_layers_indices:
+          for param in layers[idx].parameters():
+              param.requires_grad = True
+    effect: null
+    pitfalls:
+      - 옵티마이저가 전체 파라미터로 만들어져 있으면 상태 메모리가 실제로 줄지 않음 — 활성 층 기준 상태 생성이 전제
+      - 층을 바꿀 때 이전 층의 모멘트를 버리거나 유지할지에 따라 수렴이 달라짐
+    training_use: 전체 파라미터 파인튜닝을 LoRA 수준 메모리로 근사할 때
+verification: []
+benchmark_method: []
+anti_patterns:
+  - desc: SynchronizedGroupOffloadHandler 는 계산 스트림에서 D2H/H2D 를 해 복사가 계산을 그대로 막는다 — 비동기 이중 버퍼판이 따로 있는 이유
+    evidence: swift/callbacks/activation_cpu_offload.py
+notes:
+  - 속도 수치 주장은 README 에 체계적으로 없음(모델 지원 범위 위주). 기법 대부분은 외부 구현(ring-flash-attention, verl, TransformerEngine) 차용

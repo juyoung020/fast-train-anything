@@ -1,0 +1,14 @@
+repo: NationalSecurityAgency/ghidra
+url: https://github.com/NationalSecurityAgency/ghidra
+commit: 89a3e1f6f0cf3749f0e894f9dd4cce771955dde7
+analyzed: 2026-12-12
+domains: [reverse-engineering]
+relevance: none
+summary: Java 기반 GUI/분석 프레임워크와 C++ 디컴파일러로 구성된 대규모 소프트웨어 리버스 엔지니어링(SRE) 도구 모음.
+speed_claims: []
+techniques: []
+verification: []
+benchmark_method: []
+anti_patterns: []
+notes:
+  - "바이너리 정적·동적 분석 및 디컴파일을 위한 소프트웨어 리버스 엔지니어링 프레임워크로, 물리 시뮬레이션·머신러닝 학습·수치 최적화 고속화 대상과 직접 관련이 없어 relevance: none으로 분류함."

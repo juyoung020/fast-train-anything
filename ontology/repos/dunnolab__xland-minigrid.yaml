@@ -1,0 +1,91 @@
+repo: dunnolab/xland-minigrid
+url: https://github.com/dunnolab/xland-minigrid
+commit: 0d306d1414dcb6e451358d94e7d9a91879462ee1
+analyzed: 2026-12-12
+domains: [rl-env, gpu-simulation]
+relevance: partial
+summary: XLand 식 메타 RL 격자 환경을 JAX 로 구현. 규칙·목표를 정수 배열로 인코딩하고 lax.switch 로 디코딩·적용(규칙 수만큼 scan)해 env 마다 다른 과제를 같은 커널로 vmap 한다. 수백만 과제 벤치마크를 bz2 pickle 로 미리 생성해 장치 배열로 들고 다니며 인덱스로 샘플한다. 벤치 스크립트는 컴파일 시간을 분리하고 timeit repeat 로 측정한다.
+speed_claims:
+  - quote: "Easily scales to $2^{16}$ parallel environments and millions of steps per second on a single GPU"
+    source: README.md
+    hardware: single GPU
+    precision: unknown
+    scale: "2^16 envs"
+    step_definition: "env 스텝(무작위 행동)"
+    value: null
+    unit: "millions steps/s (정성)"
+    normalized: null
+    caveats: ["수치는 README 그림·논문에"]
+techniques:
+  - id: encoded-task-switch
+    new: true
+    name: 과제 규칙을 정수 인코딩 배열로 두고 lax.switch 디코딩을 scan — env 마다 다른 규칙도 같은 프로그램으로 vmap
+    category: divergence
+    bottlenecks: [branch-divergence, recompilation]
+    evidence:
+      - path: src/xminigrid/core/rules.py
+        symbol: check_rule (jax.lax.switch(encoding[0], ...), jax.lax.scan(_check, (grid, agent), encodings))
+    excerpt: |
+      # this is very costly, will evaluate all rules under vmap. Submit a PR if you know how to do it better!
+      grid, agent = jax.lax.switch(encoding[0], (lambda: EmptyRule.decode(encoding)(...), ...))
+      (grid, agent), _ = jax.lax.scan(_check, (grid, agent), encodings)
+    effect: null
+    pitfalls:
+      - vmap 아래 switch 는 12 개 규칙 전부를 계산 후 선택 — 저자가 주석으로 비용을 인정
+      - 빈 규칙(EmptyRule)을 패딩으로 써 규칙 수를 고정 형상으로 맞춤
+    training_use: 과제·시나리오가 env 마다 다른 메타 RL 에서 시나리오를 데이터(정수 배열)로 만들고 커널은 하나로
+  - id: pregenerated-task-bank
+    new: true
+    name: 수백만 과제를 미리 생성해 압축 저장, 학습 때는 장치 배열 인덱싱으로 샘플
+    category: preprocessing-reduction
+    bottlenecks: [preprocessing-cost, wallclock-eval-cost]
+    evidence:
+      - path: src/xminigrid/benchmarks.py
+        symbol: load_benchmark (load_bz2_pickle), Benchmark.sample_ruleset / get_ruleset
+    excerpt: |
+      def load_bz2_pickle(path):
+          with bz2.open(path, "rb") as f: ruleset = pickle.load(f)
+    effect: null
+    pitfalls:
+      - 과제 생성기(scripts/ruleset_generator.py)는 학습 밖에서 한 번만
+    training_use: 리셋 때 비싼 과제·지형 생성을 하지 말고 미리 만든 은행에서 인덱스 샘플
+  - id: measure-warmup-batch-sync
+    new: false
+    name: 컴파일 시간 따로 출력 후 block_until_ready 를 건 timeit.repeat 로 측정
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: scripts/benchmark_xland.py
+        symbol: timeit_benchmark
+    excerpt: |
+      benchmark_fn().state.grid.block_until_ready()
+      print(f"Compilation time: {time.time() - t}")
+      times = timeit.repeat(lambda: benchmark_fn().state.grid.block_until_ready(), ...)
+    effect: null
+    pitfalls: []
+    training_use: JAX 환경 처리량은 첫 호출(컴파일)을 빼고, 결과에 block_until_ready 를 걸어 비동기 디스패치를 기다린 뒤 잰다
+  - id: pad-dynamic-slice-view
+    new: true
+    name: 에이전트 방향별 시작 인덱스를 switch 로 고르고 dynamic_slice 로 시야 자르기, 가시성은 scan 마스크
+    category: divergence
+    bottlenecks: [branch-divergence]
+    evidence:
+      - path: src/xminigrid/core/observation.py
+        symbol: crop_field_of_view (jax.lax.switch, jax.lax.dynamic_slice), generate_viz_mask_minigrid
+    excerpt: |
+      fov_crop = jax.lax.dynamic_slice(grid, start_indices, (height, width, 2))
+      fov_grid = jnp.where(mask[..., None], fov_grid, Tiles.EMPTY)
+    effect: null
+    pitfalls:
+      - 가시성 마스크가 H×W 이중 scan(순차) — 시야가 크면 비쌈
+    training_use: 격자 관측을 정적 크기 슬라이스 + 마스크로
+verification:
+  - kind: unit
+    path: tests/
+    desc: 환경·규칙 단위 테스트
+benchmark_method:
+  - "scripts/benchmark_xland.py: 무작위 행동 scan 롤아웃, vmap(env.step), num_envs·timesteps 지정, 컴파일 분리, timeit.repeat"
+anti_patterns:
+  - desc: vmap 하 lax.switch 가 모든 규칙을 평가 — 저자 주석 'very costly'
+    evidence: src/xminigrid/core/rules.py
+notes: []

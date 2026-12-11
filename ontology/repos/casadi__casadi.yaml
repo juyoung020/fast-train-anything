@@ -1,0 +1,132 @@
+repo: casadi/casadi
+url: https://github.com/casadi/casadi
+commit: 5bc2c4b99eb5253c74c45b10a0943359143ab867
+analyzed: 2026-12-12
+domains: [optimal-control, math-optimization, compiler-dsl, ode-dae]
+relevance: core
+summary: 기호 AD·최적화 프레임워크. SX 식 그래프를 위상정렬된 명령열(algorithm_)로 펴고 참조 카운트 기반으로 작업 배열 칸을 재사용, CSE, C 코드 생성, Function.map 의 serial/openmp/thread 병렬 배치 평가(복제마다 메모리 체크아웃·작업 배열 분할), 비트벡터 희소성 전파와 그래프 색칠로 야코비안 방향 수 축소.
+speed_claims: []
+techniques:
+  - id: liveness-work-buffer-reuse
+    new: true
+    name: 식 그래프 노드별 참조 카운트로 수명 끝난 작업 배열 칸을 스택(LIFO)에서 재사용
+    category: memory-saving
+    bottlenecks: [memory-capacity, cache-miss]
+    evidence:
+      - path: casadi/core/sx_function.cpp
+        symbol: "SXFunction::init (refcount, std::stack<int> unused, live_variables_, worksize_)"
+    excerpt: |
+      casadi_int remaining = --refcount.at(ch_ind);
+      if (remaining==0) unused.push(place[ch_ind]);
+      ...
+      if (live_variables_ && !unused.empty()) {
+        res[c] = place[res[c]] = unused.top();
+    effect: null
+    pitfalls: []
+    training_use: "추정: 생성 커널에서 중간값 수를 노드 수가 아니라 동시 생존 수로 줄여 레지스터·캐시에 들게 한다."
+  - id: flat-instruction-tape-eval
+    new: true
+    name: 식 트리를 위상정렬된 평탄 명령 배열(op,i0,i1,i2)로 바꿔 switch 루프 하나로 수치 평가
+    category: kernel-structure
+    bottlenecks: [python-overhead, cache-miss]
+    evidence:
+      - path: casadi/core/sx_function.cpp
+        symbol: "SXFunction::eval (for (auto&& e : algorithm_) switch(e.op))"
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "인터프리터 switch 분기 비용 — 고속 경로는 코드 생성"
+    training_use: 동적 그래프 순회 대신 한 번 펴 둔 명령열을 반복 실행해 객체·포인터 추적 비용을 없앤다.
+  - id: cse-symbolic-codegen
+    new: true
+    name: 함수 생성 시 공통 부분식 제거(cse 옵션, N log N) 후 평가·코드 생성
+    category: codegen
+    bottlenecks: [algorithmic-complexity]
+    evidence:
+      - path: casadi/core/sx_function.cpp
+        symbol: "SXFunction::init (cse_opt -> out_ = cse(out_))"
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 동역학·보상 식을 기호로 만들 때 중복 항을 지워 생성 커널 연산 수를 줄인다.
+  - id: codegen-from-model
+    new: false
+    name: Function 을 의존성 없는 C 코드로 생성(작업 배열 크기 고정, avoid_stack·casadi_real 타입 선택)
+    category: codegen
+    bottlenecks: [python-overhead, developer-time]
+    evidence:
+      - path: casadi/core/code_generator.cpp
+        symbol: "CodeGenerator (avoid_stack, casadi_real, with_mem, unroll_args)"
+      - path: casadi/core/sx_function.cpp
+        symbol: "SXFunction::codegen_body (g.reserve_work(worksize_))"
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 기호 모델에서 C/CUDA 소스를 뽑아 손 포팅 없이 생성 커널로 쓴다(casadi_real 를 float 로).
+  - id: copy-elision-call-inputs
+    new: true
+    name: CALL 입력을 조립만 하는 복사 노드를 생략하고 원래 인자 포인터+오프셋을 바로 넘김(코드 생성)
+    category: memory-layout
+    bottlenecks: [memory-roundtrip]
+    evidence:
+      - path: casadi/core/sx_function.cpp
+        symbol: "SXFunction::init_copy_elision (copy_elision_arg, copy_elision_offset)"
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "GlobalOptions::copy_elision_min_size==-1 이면 꺼짐"
+    training_use: 하위 함수 호출 경계의 불필요한 버퍼 복사를 없앤다.
+  - id: map-replica-workspace-partition
+    new: true
+    name: Function.map(n, openmp|thread) — 복제 i 마다 arg/res/iw/w 를 i*sz 로 분할, 메모리 객체 미리 체크아웃해 락 없이 병렬
+    category: cpu-parallel
+    bottlenecks: [lock-contention, load-imbalance]
+    evidence:
+      - path: casadi/core/map.cpp
+        symbol: "OmpMap::eval (#pragma omp parallel for reduction(||:flag), scoped_checkout ind[i]), OmpMap::init (alloc_w(f_.sz_w()*n_)), ThreadMap::eval / ThreadsWork"
+    excerpt: |
+      std::vector< scoped_checkout<Function> > ind; ind.reserve(n_);
+      for (casadi_int i=0; i<n_; ++i) ind.emplace_back(f_);
+      #pragma omp parallel for reduction(||:flag)
+      ... f_(arg1, res1, iw + i*sz_iw, w + i*sz_w, ind[i])
+    effect: null
+    pitfalls:
+      - "WITH_OPENMP / CASADI_WITH_THREAD 없이 빌드하면 경고 후 직렬로 떨어짐"
+      - "작업 배열이 n 배로 커짐"
+    training_use: 환경 N 개 동역학을 한 함수로 묶어 평가할 때 복제별 작업 공간을 미리 나눠 스레드 간 공유 상태·락을 없앤다.
+  - id: bitvector-sparsity-propagation
+    new: true
+    name: 64비트 정수 하나에 방향 64개를 실어 의존성(희소성) 전파, 큰 문제는 거친 블록부터 세분
+    category: differentiation
+    bottlenecks: [algorithmic-complexity]
+    evidence:
+      - path: casadi/core/function_internal.cpp
+        symbol: "FunctionInternal::get_jac_sparsity_gen (bvec_size, nsweep), get_jac_sparsity_hierarchical"
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 야코비안 희소 패턴을 한 번 싸게 구해 이후 미분·선형계 구조를 고정한다.
+  - id: graph-coloring-jacobian-compression
+    new: true
+    name: 희소 패턴 그래프 색칠(uni/star coloring)로 독립 열을 묶어 방향 미분 횟수를 색 수로 축소, 정/역방향은 ad_weight 로 선택
+    category: differentiation
+    bottlenecks: [algorithmic-complexity, wallclock-eval-cost]
+    evidence:
+      - path: casadi/core/sparsity_internal.cpp
+        symbol: "SparsityInternal::uni_coloring, star_coloring, star_coloring2"
+      - path: casadi/core/function_internal.cpp
+        symbol: "ad_weight_ = 0.33, ad_weight_sp_ = 0.49"
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 동역학 야코비안(암시적 적분·미분 시뮬)을 열 수가 아니라 색 수만큼의 JVP 로 구한다.
+verification:
+  - kind: unit
+    path: test/
+    desc: "파이썬·C++ 단위 테스트(수치 미분과 AD 비교 등)"
+benchmark_method: []
+anti_patterns:
+  - desc: "openmp/thread 맵이 빌드 옵션 없으면 조용히(경고만) 직렬"
+    evidence: casadi/core/map.cpp
+notes:
+  - "추정: GPU 경로는 just_in_time_opencl 옵션이 실험적으로만 존재"

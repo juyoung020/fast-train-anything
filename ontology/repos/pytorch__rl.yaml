@@ -2,86 +2,68 @@ repo: pytorch/rl
 url: https://github.com/pytorch/rl
 commit: e53e12fc4f207b2b478d94f8f7bc019b87fb9ba7
 analyzed: 2026-12-12
-domains: [rl-algorithm, rl-system, ml-framework]
+domains: [rl-system, rl-algorithm, ml-framework]
 relevance: core
-summary: PyTorch 공식 RL 라이브러리(TorchRL). 공유메모리 ParallelEnv, 비동기 배치 수집기(공유메모리·프로세스 슬롯·전이 묶음 전송), 정책 compile/CUDA Graph 래핑, conv1d 벡터화 GAE/TD(λ), memmap 저장소·프리페치·C++/CUDA 세그먼트 트리 우선순위 리플레이, 머지마다 도는 비동기 벤치 대시보드.
+summary: PyTorch 공식 RL 라이브러리(TorchRL). ParallelEnv 는 공유 메모리 TensorDict 버퍼 + 공유 바이트 플래그 스핀 대기로 프로세스 동기화의 시스템 콜을 없애고 워커 수만큼 부모 torch 스레드를 줄인다. 우선순위 리플레이용 C++/CUDA 세그먼트 트리, conv1d 로 계산하는 벡터화 GAE 를 제공한다.
 speed_claims: []
 techniques:
-  - id: async-subprocess-vecenv-shared-memory
+  - id: shm-flag-spin-wait
     new: true
-    name: ParallelEnv - 워커별 공유메모리 TensorDict 버퍼로 관측·행동 교환
-    category: env-vectorization
-    bottlenecks: [serialization, python-overhead]
+    name: 워커 완료 신호를 mp.Event 대신 공유 메모리 바이트 플래그 스핀 폴링으로(시스템 콜 제거), 65536 회마다 타임아웃·생존 검사
+    category: thread-sync-reduction
+    bottlenecks: [host-sync, lock-contention, tail-latency]
     evidence:
       - path: torchrl/envs/batched_envs.py
-        symbol: "ParallelEnv / shared_tensordict_parent"
+        symbol: ParallelEnv._wait_for_workers, _shm_done_flags = mp.RawArray("b", _num_workers)
     excerpt: |
-      view.shared_tensordicts = self._select_indices(self.shared_tensordicts, indices)
-      view.shared_tensordict_parent = LazyStackedTensorDict(*view.shared_tensordicts)
+      # Shared-memory done flags: workers write 1 when done, parent spin-polls.
+      # Eliminates futex syscalls from mp.Event on the critical path.
+      self._shm_done_flags = mp.RawArray("b", _num_workers)
+      if (n_spins & 0xFFFF) == 0:  # every 65536 spins (~1ms on modern CPUs)
     effect: null
     pitfalls:
-      - "use_buffers=False 면 pickle 경로(느림), consolidate 옵션으로 TensorDict 를 단일 버퍼로 묶어 전송"
-      - "pin_memory 는 배치 환경에서 폐기(ValueError)"
-    training_use: CPU 시뮬을 다중 프로세스로 돌릴 때 공유메모리 버퍼로 직렬화를 없앤다.
-  - id: async-batched-collector
+      - 스핀은 부모 코어 하나를 계속 점유 — 코어가 부족한 머신에서는 워커와 경쟁
+      - 파이프 경로(버퍼 없음)는 여전히 mp.Event/pipe 사용
+    training_use: 스텝당 μs 단위인 가벼운 env 를 다중 프로세스로 돌릴 때 동기화 지연이 지배하면 공유 플래그 스핀으로 바꾼다
+  - id: thread-budget-per-process
     new: true
-    name: 환경 워커가 독립 진행하고 추론 서버가 준비된 요청을 min/max/timeout 으로 배치
-    category: async-pipelining
-    bottlenecks: [straggler, load-imbalance, gpu-idle]
+    name: 부모 프로세스 torch 스레드 수를 (전체 - 워커 수)로, 워커는 num_sub_threads(기본 1)로 제한해 과다 구독 방지
+    category: thread-sync-reduction
+    bottlenecks: [thread-oversubscription, cache-miss]
     evidence:
-      - path: torchrl/collectors/_async_batched.py
-        symbol: AsyncBatchedCollector
-      - path: benchmarks/ASYNC_BENCHMARKS.md
-        symbol: "async-queue / async-shm / async-process-slots"
+      - path: torchrl/envs/batched_envs.py
+        symbol: ParallelEnv._start_workers (num_threads = max(1, torch.get_num_threads() - self.num_workers)), num_sub_threads
     excerpt: |
-      Async batching | min 1, max environment count, timeout 1 ms
-      The slow-reset workload has 16-step episodes and adds 200 ms to environment zero's reset.
-      This exposes barriers without artificially delaying every stream.
+      num_threads = max(1, torch.get_num_threads() - self.num_workers)  # 1 more thread for this proc
+      if self.num_threads != torch.get_num_threads():
+          torch.set_num_threads(self.num_threads)
     effect: null
     pitfalls:
-      - "동기 ParallelEnv 는 가장 느린 환경(느린 리셋)에 전체가 막힌다 - 비동기는 장벽 제거"
-      - "DreamerV3 예제에서 스레드 백엔드가 탐색 컨텍스트를 섞는 버그로 요청당 배치 1 로 제한(문서)"
-    training_use: 리셋 시간이 들쭉날쭉한 환경은 동기 배치 대신 비동기 추론 서버로 GPU 배치를 채운다.
-  - id: transition-chunk-transfer
+      - 종료 시 initial_num_threads 로 되돌림
+    training_use: N 개 env 프로세스 × 각 프로세스 기본 intra-op 스레드 = 코어 수² 과다 구독을 막는다
+  - id: shared-memory-index-passing
     new: true
-    name: 워커가 전이를 64개씩 묶어 한 메시지로 전송(드라이버 per-transition 작업 제거)
+    name: 워커와 부모가 공유 메모리 TensorDict 버퍼를 공유하고 파이프로는 명령만
     category: data-pipeline
-    bottlenecks: [serialization, python-overhead]
+    bottlenecks: [serialization, memory-roundtrip]
     evidence:
-      - path: benchmarks/ASYNC_BENCHMARKS.md
-        symbol: async-process-slots-chunked
+      - path: torchrl/envs/batched_envs.py
+        symbol: _run_worker_pipe_shared_mem, shared_memory=True (기본), non_blocking 장치 이동
     excerpt: |
-      each environment process sends 64 consecutive transitions per message instead of one,
-      so the driver concatenates whole chunks into each 256-transition batch rather than
-      unpickling and stacking transitions one at a time.
+      if self._use_buffers and not self._metadata_from_workers:
+          func = _run_worker_pipe_shared_mem
     effect: null
     pitfalls:
-      - "묶음 크기만큼 정책 지연(stale)이 생길 수 있음 - 추정"
-    training_use: 수집 파이프라인에서 메시지당 고정비를 전이 묶음으로 상각한다.
-  - id: cuda-graph-capture
-    new: false
-    name: 수집기 정책을 torch.compile 또는 CudaGraphModule 로 래핑(정적 추론 배치)
-    category: launch-sync
-    bottlenecks: [launch-overhead, python-overhead]
-    evidence:
-      - path: torchrl/collectors/_single.py
-        symbol: "Collector.__init__ (compile_policy, cudagraph_policy)"
-    excerpt: |
-      cudagraph_policy (bool or Dict[str, Any], optional): if ``True``, the policy will be wrapped
-          in :class:`~tensordict.nn.CudaGraphModule` with default kwargs.
-    effect: null
-    pitfalls:
-      - "CUDA Graph 는 고정 배치 크기 필요 - async-shm-static 은 정적 추론 배치 옵션과 함께"
-      - "포크된 하위 프로세스에서 cuda.synchronize 직접 호출 금지(_cuda_sync_if_initialized)"
-    training_use: 작은 정책 MLP 추론의 커널 런치 오버헤드를 그래프 재생으로 없앤다.
-  - id: conv1d-discounted-return
+      - 워커가 메타데이터를 보고하는 경우 처음엔 파이프로 시작해 버퍼 할당 후 전환
+    training_use: 관측 pickle 대신 공유 텐서 버퍼에 쓰기
+  - id: conv1d-gae
     new: true
-    name: GAE/TD(λ) 를 궤적 분할·패딩 후 (γλ)^k 필터 conv1d 한 번으로 벡터화
-    category: postprocessing-reduction
-    bottlenecks: [postprocessing-cost, python-overhead, memory-capacity]
+    name: γλ 기하급수 필터를 만들어 TD 오차 시퀀스에 conv1d 로 GAE 계산(궤적 분할·패딩, 임계값 아래 항 절단)
+    category: vectorization
+    bottlenecks: [python-overhead, launch-overhead]
     evidence:
       - path: torchrl/objectives/value/functional.py
-        symbol: _fast_vec_gae
+        symbol: _fast_vec_gae (_geom_series_like, _custom_conv1d, _split_and_pad_sequence)
       - path: torchrl/objectives/value/utils.py
         symbol: _custom_conv1d
     excerpt: |
@@ -91,78 +73,37 @@ techniques:
       advantage = _custom_conv1d(td0_flat.unsqueeze(1), gammalmbdas)
     effect: null
     pitfalls:
-      - "필터를 (γλ)^k < 1e-7 에서 잘라 길이를 줄임(_geom_series_like) - compile 모드에서는 자르지 않음"
-      - "[B,T,T] 큰 텐서를 만드는 이전 vec 구현 대비 메모리 절약(docstring)"
-      - "r.item() 호출이 호스트 동기화(γλ 가 텐서일 때)"
-    training_use: GAE 의 역방향 파이썬 루프(T 회)를 GPU 상의 1D 합성곱 하나로 바꿔 롤아웃 후처리를 가속한다.
-  - id: async-prefetch-overlap
+      - 연산량 O(T·필터 길이) — 긴 지평선·γλ≈1 이면 순차 스캔 커널(PufferLib·rl_games)이 더 쌈(추정)
+      - done 으로 궤적을 잘라 패딩하므로 마스크 인덱싱(advantage[mask]) 단계에서 동기화 가능
+    training_use: 커스텀 커널 없이 PyTorch 기본 연산만으로 GAE 루프를 없앨 때
+  - id: gpu-segment-tree-per
     new: true
-    name: 리플레이 버퍼 다음 배치를 스레드 풀로 미리 샘플(+pin_memory)
+    name: 우선순위 리플레이 합/최소 세그먼트 트리를 CUDA 로 — 질의·하한 탐색은 질의당 스레드, 갱신은 레벨별 커널
     category: data-pipeline
-    bottlenecks: [dataloader-stall, host-sync]
+    bottlenecks: [pcie-transfer, host-sync]
     evidence:
-      - path: torchrl/data/replay_buffers/replay_buffers/base.py
-        symbol: "ReplayBuffer.__init__ (prefetch, _prefetch_queue, ThreadPoolExecutor)"
-    excerpt: null
-    effect: null
-    pitfalls:
-      - "prefetch 쓰려면 batch_size 를 생성자에서 지정해야 함"
-    training_use: 오프폴리시 학습에서 샘플링·인덱싱을 업데이트와 겹친다.
-  - id: memmap-storage
-    new: true
-    name: LazyMemmapStorage - 디스크 메모리맵 텐서 리플레이 저장소
-    category: memory-saving
-    bottlenecks: [memory-capacity]
-    evidence:
-      - path: torchrl/data/replay_buffers/storages/tensor.py
-        symbol: "TensorStorage / MemoryMappedTensor"
-    excerpt: null
-    effect: null
-    pitfalls:
-      - "임시 memmap 디렉터리 정리를 atexit·시그널 핸들러로 보장(_cleanup_all_memmap_storages)"
-    training_use: 픽셀 관측 수백만 전이 리플레이를 RAM 대신 memmap 에 두고 프로세스 간 공유한다.
-  - id: native-segment-tree-per
-    new: true
-    name: 우선순위 리플레이 합/최소 세그먼트 트리를 C++(및 CUDA) 확장으로
-    category: data-pipeline
-    bottlenecks: [python-overhead, algorithmic-complexity]
-    evidence:
-      - path: torchrl/data/replay_buffers/samplers/prioritized.py
-        symbol: "SumSegmentTreeFp32 / CudaMinSegmentTreeFp32"
-    excerpt: null
-    effect: null
-    pitfalls:
-      - "확장 미빌드 시 None 으로 대체"
-    training_use: PER 의 O(log N) 갱신·샘플을 네이티브로 해 파이썬 트리 순회를 없앤다.
-  - id: ci-perf-gate
-    new: false
-    name: 메인 머지마다 짧은 비동기 벤치 실행·커밋 링크 추세 대시보드, 구성 고정 시리즈 분리
-    category: measurement
-    bottlenecks: [measurement-error]
-    evidence:
-      - path: benchmarks/ASYNC_BENCHMARKS.md
-        symbol: "Continuous async environment benchmarks"
+      - path: torchrl/csrc/cuda_segment_tree.cu
+        symbol: QueryKernel, ScanLowerBoundKernel, RecomputeTree (RecomputeLevelKernel per level), SetLeavesKernel
+      - path: torchrl/csrc/segment_tree.h
+        symbol: CPU 구현
     excerpt: |
-      Setup, process startup, graph capture and warm-up are excluded from measurements.
-      Each round checks its exact emitted transition budget.
-      absence is never reported as zero time or as a speedup.
+      int64_t index = 1;
+      while (index < capacity) {
+        index <<= 1; T left_value = tree[index];
+        if (current_value > left_value) { current_value -= left_value; index |= 1; }
+      }
+      out[i] = index ^ capacity;
     effect: null
     pitfalls:
-      - "통합 곡선(integrated)과 기능별 고정 시리즈를 분리해 어떤 옵션이 변화를 만들었는지 귀속"
-      - "마지막 수집 배치가 예산을 넘으면 잘라서 처리량 계산(과대 계상 방지)"
-      - "새 프로세스 3회 반복, torch 스레드 1, 시드 고정"
-    training_use: 수집 처리량을 커밋마다 같은 작업부하로 측정해 회귀를 추적한다.
+      - SetLeavesKernel 은 단일 스레드 순차 루프(중복 인덱스 순서 보장용), RecomputeTree 는 갱신 개수와 무관하게 트리 전체를 log₂(capacity) 회 커널로 재계산 — 갱신이 적으면 경로만 갱신하는 편이 쌈(추정)
+    training_use: 우선순위 샘플링을 GPU 에 두어 리플레이 샘플·우선순위 갱신의 CPU 왕복 제거
 verification:
-  - kind: ci-perf-gate
-    path: benchmarks/test_collectors_benchmark.py
-    desc: pytest-benchmark 기반 수집기·리플레이·목적함수 벤치, 머지 후 추세 게시
   - kind: unit
-    path: test
-    desc: GAE 벡터 구현을 루프 구현과 대조하는 등 대규모 단위 시험(추정 - 파일명 기준)
+    path: test/
+    desc: 대규모 pytest 스위트(환경·수집기·리플레이·목적함수)
 benchmark_method:
-  - "8(CPU)/32(GPU) 환경 프로세스, 3x84x84 uint8, 1 ms 스텝 지연, 출력 배치 256/라운드 1024, 워밍업 2/측정 5, 새 프로세스 3회, torch 스레드 1(ASYNC_BENCHMARKS.md)"
-  - 느린 리셋 작업부하(환경 0 만 200 ms)로 동기 장벽 노출
+  - "benchmarks/ 디렉터리의 pytest-benchmark 기반 측정(수집기·리플레이 버퍼)"
 anti_patterns:
-  - desc: 동기 배치 환경은 가장 느린 리셋에 전체가 대기 - 벤치에서 slow-reset 시리즈로 드러냄
-    evidence: benchmarks/ASYNC_BENCHMARKS.md
+  - desc: mp.Event 기반 대기는 매 스텝 futex 시스템 콜 — 공유 플래그 스핀으로 교체했다는 주석
+    evidence: torchrl/envs/batched_envs.py
 notes: []

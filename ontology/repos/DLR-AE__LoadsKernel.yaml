@@ -1,0 +1,73 @@
+repo: DLR-AE/LoadsKernel
+url: https://github.com/DLR-AE/LoadsKernel
+commit: f7d90f147bce2492683b00fdadc3c007f15f09bd
+analyzed: 2026-12-12
+domains: [aerodynamics, fem-structures, flight-dynamics]
+relevance: partial
+summary: DLR 의 항공기 하중 계산 도구(트림·기동·돌풍·착륙, 공력-구조 결합). 고정 스텝 RK4/Euler/Adams–Bashforth(이력 따라 차수 증가), fsolve 트림과 CFD 결합용 반복 트림 설정(큰 FD 스텝·느슨한 xtol·작은 첫 스텝), FD 선형화, MPI 마스터-워커 하중 케이스 분배를 갖춘다.
+speed_claims: []
+techniques:
+  - id: adams-bashforth-order-rampup
+    new: true
+    name: 고정 스텝 Adams–Bashforth 가 쌓인 이력 수에 따라 1차(Euler)부터 차수를 올림 — 스텝당 함수 평가 1 회
+    category: integrator-solver
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: loadskernel/integrate.py
+        symbol: AdamsBashforth.time_step
+    excerpt: |
+      # Je nach dem wie viele zurückliegende Schritte verfügbar sind, wird die Ordnung des Verfahrens erhöht.
+      if self.i == 1:
+          y1 = y0 + h * self.dy[-1]
+      elif self.i == 2:
+          y1 = y0 + h * (3.0 / 2.0 * self.dy[-1] - 1.0 / 2.0 * self.dy[-2])
+    effect: null
+    pitfalls: ["다단계법은 리셋·불연속(접촉) 뒤 이력을 비워 다시 1 차부터 시작해야 함", "추정: 안정 영역이 RK4 보다 좁음"]
+    training_use: 우변 평가가 비싼 시뮬(공력 표·신경망 대리)은 RK4(4 회) 대신 AB(1 회)로 스텝 비용을 줄일 수 있다.
+  - id: noisy-solver-fd-trim-settings
+    new: true
+    name: 반복 CFD 와 결합된 트림은 FD 스텝을 크게(epsfcn 1e-3, 신호 대 잡음), 허용오차를 느슨히(xtol 1e-3, 잔차 누적), 첫 스텝을 작게(factor 0.1)
+    category: convergence-control
+    bottlenecks: [numerical-drift, wallclock-eval-cost, iteration-count]
+    evidence:
+      - path: loadskernel/solution_sequences.py
+        symbol: SolutionSequences.iterative_trim
+    excerpt: |
+      so.fsolve(
+          equations.eval_equations_iteratively, xfree_0, args=(0.0, 'trim'),
+          full_output=True, epsfcn=1.0e-3, xtol=1.0e-3, factor=0.1)
+    effect: null
+    pitfalls: ["내부가 반복법인 함수에 기본 FD 스텝(기계 정밀도 근처)을 쓰면 경사가 잡음뿐"]
+    training_use: 잡음 섞인 시뮬(반복 해법·확률 요소) 위에서 트림·경사를 구할 땐 FD 스텝을 잡음보다 크게, 허용오차를 잔차 수준에 맞춘다.
+  - id: mpi-dynamic-task-farm
+    new: true
+    name: MPI 마스터가 ready 신호를 보낸 워커에 다음 하중 케이스를 보내는 동적 분배(ready/start/done/exit 태그), 결과는 케이스별 HDF5
+    category: cpu-parallel
+    bottlenecks: [load-imbalance]
+    evidence:
+      - path: loadskernel/program_flow.py
+        symbol: ProgramFlow.run_main_multiprocessing
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 길이가 제각각인 평가(시나리오·상대별 판)는 정적 분할 대신 ready 기반 작업 분배로 꼬리 대기를 줄인다.
+  - id: fd-linearization-state-space
+    new: true
+    name: 트림점에서 전진 차분(epsilon 0.01) 야코비안으로 선형 A/B/C/D 행렬 생성
+    category: differentiation
+    bottlenecks: [developer-time]
+    evidence:
+      - path: loadskernel/solution_sequences.py
+        symbol: SolutionSequences.approx_jacobian
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 비선형 비행 모델을 선형화해 LQR·안정성 분석이나 빠른 선형 대리 모델로 쓴다.
+verification:
+  - kind: unit
+    path: tests
+    desc: 참조 결과와 비교하는 회귀 테스트(추정:)
+benchmark_method: []
+anti_patterns: []
+notes:
+  - "GAF(일반화 공력) 행렬이 모델에 이미 있으면 다시 계산하지 않고 재사용"

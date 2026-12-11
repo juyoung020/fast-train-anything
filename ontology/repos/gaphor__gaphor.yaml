@@ -1,0 +1,34 @@
+repo: gaphor/gaphor
+url: https://github.com/gaphor/gaphor
+commit: 73a61ff50d37201d329e1dbb96b18d2a621bde20
+analyzed: 2026-12-12
+domains: [dev-tooling, other]
+relevance: none
+summary: UML·SysML 모델링 GTK 데스크톱 앱. 학습·시뮬 고속화와 무관하다. 파생 속성(derived union)을 버전 번호로 무효화하는 지연 캐시와 UI 를 막지 않는 저우선 asyncio sleep 정도가 일반 기법으로 보인다.
+speed_claims: []
+techniques:
+  - id: version-stamped-derived-cache
+    new: true
+    name: 파생 속성 값을 (소유자, 데이터, 버전) 캐시로 객체에 붙여두고, 하위 속성이 바뀔 때 속성 전역 버전만 올려 다음 조회 때 버전 불일치면 재계산 - 개별 무효화 순회 없음
+    category: postprocessing-reduction
+    bottlenecks: [algorithmic-complexity, python-overhead]
+    evidence:
+      - path: gaphor/core/modeling/properties.py
+        symbol: unioncache / derived.get / derived._update (self.version += 1)
+    excerpt: |
+      uc = getattr(obj, self._name)
+      if uc.version != self.version:
+          uc = self._update(obj)
+    effect: null
+    pitfalls:
+      - 버전이 속성 단위 전역이라 한 객체 변경이 모든 객체의 캐시를 무효화(과무효화)
+      - subsets 가 없으면 캐시 없이 매번 재계산
+    training_use: 정규화 통계·관측 파생값처럼 원천이 가끔 바뀌는 값은 전역 버전 카운터로 지연 무효화
+verification:
+  - kind: unit
+    path: tests/test_unioncache_in_derived_response.py
+    desc: 파생 union 캐시가 변경 이벤트 응답에서 갱신되는지 검사
+benchmark_method: []
+anti_patterns: []
+notes:
+  - gaphor/asyncio.py sleep 은 GLib 저우선순위 타이머로 대기해 UI 이벤트 루프를 막지 않음

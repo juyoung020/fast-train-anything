@@ -1,0 +1,203 @@
+repo: CNCKitchen/smartInfillGenerator
+url: https://github.com/CNCKitchen/smartInfillGenerator
+commit: 32e368c853caebdc530e6e50fc63ed5afdca7778
+analyzed: 2026-12-12
+domains: [fem-structures, cpu-simd, mesh, math-optimization]
+relevance: core
+summary: 3D 프린트 인필 최적화용 Rust 복셀 FEM 엔진(네이티브 rayon + WASM simd128 한 코드). 행렬 없는(matrix-free) 기하 다중격자 전처리 CG. 바깥 CG 와 연산자는 f64, V-cycle 은 f32 인 혼합 정밀도. 병렬 scatter 는 짝·홀 z-슬랩 2단계로 원자 연산·락 없이 처리(8색 → join 2회). 죽은 16-노드 블록 건너뛰기, 대칭 KE 의 열 누적(AVX2 1.53×, wasm 은 행 형태가 1.26×라 타깃별로 고정), 체비쇼프 평활 융합, 반축 조대화(semicoarsening), SIMP 루프는 이전 변위로 웜 스타트하고 최대 고유값 추정도 웜 재시작. regbench 는 품질 지표만 실패시키고 시간은 기준선 대비 표시. 1.05 M 셀(3.26 M DOF)을 16스레드로 0.88 s.
+speed_claims:
+  - quote: "0.88 s for 1.05 M cells / 3.26 M DOF (8 MGCG iterations), 16 threads native"
+    source: PHASE1_RESULTS.md
+    hardware: AMD Ryzen 7 9800X3D (8C/16T)
+    precision: mixed
+    scale: "256×64×64 = 1.05 M cells, 3.26 M DOF"
+    step_definition: "선형 탄성 정적 해석 1회(MGCG 8회 반복)"
+    value: 0.88
+    unit: s
+    normalized: {value: 3700000, unit: "DOF/s", note: "3.26M/0.88"}
+    caveats:
+      - Phase 1 시점 수치이고, 이후 CHANGELOG 의 1.5–2.5× 개선 전
+  - quote: "4.95 s for the same 1.05 M-cell solve, single-threaded WASM+SIMD128"
+    source: PHASE1_RESULTS.md
+    hardware: Node 24, 1 thread, wasm32 simd128 (같은 9800X3D)
+    precision: mixed
+    scale: "1.05 M cells"
+    step_definition: "위와 같음"
+    value: 4.95
+    unit: s
+    normalized: null
+    caveats:
+      - 브라우저 스레드 5–8× 는 예상치(미측정)
+  - quote: "Solver: 1.5–2.5× faster with bit-identical results ... the regbench solver fixtures total 16.3 s → 6.7 s (2.42×)"
+    source: CHANGELOG.md
+    hardware: 네이티브 16 스레드(기계는 PHASE1 과 같다고 추정)
+    precision: mixed
+    scale: "3DBenchy 300 k/1 M cells, MicHolder, hook, regbench 픽스처"
+    step_definition: "픽스처별 정적 해석 전체 벽시계"
+    value: 2.42
+    unit: x
+    normalized: null
+    caveats:
+      - "반복 횟수는 모든 픽스처에서 동일 — 반복당 비용·계층 개선만"
+      - "3DBenchy 13.5 s → 6.4 s(300 k), 68.6 s → 27.1 s(1 M)"
+  - quote: "On x86-64 AVX2 that is 1.53× faster; on wasm32 simd128 the old row form is 1.26× faster"
+    source: CHANGELOG.md
+    hardware: x86-64 AVX2 / wasm32 simd128
+    precision: fp32
+    scale: "3DBenchy 262 k solid cells"
+    step_definition: "24×24 요소 행렬-벡터 곱 커널"
+    value: 1.53
+    unit: x
+    normalized: null
+    caveats: []
+techniques:
+  - id: two-phase-slab-scatter
+    new: true
+    name: 셀을 z-슬랩으로 묶어 짝수 슬랩 동시 → 홀수 슬랩 동시, 2단계 scatter-add 로 원자 연산·락 없이 병렬(8색 패스 → join 2회)
+    category: thread-sync-reduction
+    bottlenecks: [lock-contention, cache-miss, load-imbalance]
+    evidence:
+      - path: crates/filasim-core/src/mg.rs
+        symbol: Level::slabs 주석 / Level::build_slabs / Level::apply_k32 (for phase in 0..2, slabs.iter().skip(phase).step_by(2))
+    excerpt: |
+      for phase in 0..2 {
+          let slabs: Vec<&Vec<u32>> = self.slabs.iter().skip(phase).step_by(2).collect();
+          // SAFETY: same-phase slabs are ≥2 cells apart in z.
+          par::for_each(&slabs, |slab| {
+              for &ci in slab.iter() {
+                  unsafe { self.apply_cell_both::<COLUMN>(ci as usize, x, &ys) };
+    effect: null
+    pitfalls:
+      - 같은 단계 슬랩이 z 로 두 셀 이상 떨어져 있다는 불변식에 unsafe 가 의존한다(UnsafeSlice)
+      - 슬랩 경계는 활성 셀 수 기준으로 나눠야 부하가 균형을 이룬다
+    training_use: 입자→격자, 요소→노드 scatter 를 원자 연산 대신 공간 분할 2단계로 처리. 동기화 지점도 8회에서 2회로 줄어든다.
+  - id: live-block-skip
+    new: true
+    name: 해 전체에서 0으로 남는 죽은 16-노드 블록을 모든 노드 커널(평활·전달·CG 벡터 연산)에서 건너뜀
+    category: sparsity
+    bottlenecks: [memory-bandwidth]
+    evidence:
+      - path: crates/filasim-core/src/mg.rs
+        symbol: Level::build_live / cheb_step_fused (if !live[nb / BLK] continue) / BLK=16
+      - path: CHANGELOG.md
+        symbol: "Live-set skipping ... Worth ~35 % on shell-like parts"
+    effect: "셸 형상에서 약 35 % (CHANGELOG), 3DBenchy 는 18 % 만 살아 있음"
+    pitfalls:
+      - 값이 보존된다는 근거는 "건너뛴 쓰기는 이미 0인 곳에 0을 쓰는 것"이므로 마스킹 불변식(제약 DOF 는 항상 0)을 깨면 안 된다
+    training_use: 패딩된 격자나 비활성 환경 슬롯은 블록 단위 활성 플래그로 건너뛴다.
+  - id: mixed-precision-refinement
+    new: false
+    name: 바깥 CG·연산자는 f64, V-cycle 전처리는 f32(연산의 대부분), 내적은 f64 누적
+    category: precision
+    bottlenecks: [numerical-drift, memory-bandwidth]
+    evidence:
+      - path: crates/filasim-core/src/mg.rs
+        symbol: Mg::solve (doc "Mixed-precision MGCG") / precondition (par::demote → v_cycle → par::promote)
+      - path: crates/filasim-core/src/par.rs
+        symbol: dot ("Dot product with f64 accumulation")
+      - path: PHASE1_RESULTS.md
+        symbol: The one real bug found 절 (f32 만 쓰면 격자를 세밀하게 할수록 더 뻣뻣해짐, 혼합으로 +20 % 시간에 수렴 복구)
+    effect: "+20 % 시간으로 교과서적 수렴 복구"
+    pitfalls:
+      - "f32 만 쓰면 K·u 상쇄 잡음이 정확도를 묶어 둔다. 상한은 κ ∝ (L/h)² 로 나빠지고, 세밀화 수렴 단언으로 막아 둠"
+    training_use: 반복 솔버 내부 대부분은 f32 로, 잔차와 바깥 루프만 f64 로.
+  - id: target-gated-kernel-form
+    new: true
+    name: 대칭 행렬 곱을 열 누적(레지스터 24개)·행 내적 중 타깃별 실측 결과로 컴파일 시점 선택
+    category: simd-intrinsics
+    bottlenecks: [register-pressure, instruction-throughput]
+    evidence:
+      - path: crates/filasim-core/src/mg.rs
+        symbol: KERNEL_COLUMN (cfg(target_arch = "wasm32") false / 그 외 true), apply_k32::<COLUMN>
+    effect: "AVX2 열 형태 1.53×, wasm simd128 행 형태 1.26×"
+    pitfalls:
+      - "주석: 바꾸기 전에 두 타깃 모두 다시 측정할 것. 128비트 레인에서는 넓은 누적기가 스필된다"
+    training_use: 같은 커널도 SIMD 폭에 따라 최적 형태가 다르므로 const generic 으로 두 형태를 다 두고 타깃별로 고른다.
+  - id: fused-smoother-pass
+    new: true
+    name: 체비쇼프 한 스텝(잔차 차·Dinv 곱·방향·해 갱신)을 한 패스로 융합, 첫 스텝은 4연산을 1패스로
+    category: kernel-fusion
+    bottlenecks: [memory-bandwidth, memory-roundtrip]
+    evidence:
+      - path: crates/filasim-core/src/mg.rs
+        symbol: cheb_step_fused / cheb_first_fused ("replaces fill + diag_apply + axpby + axpy")
+      - path: crates/filasim-core/src/mg.rs
+        symbol: Level::dinv (대칭 3×3 블록을 6개로 압축 저장 — 평활기의 주 메모리 흐름이 6/9)
+    effect: null
+    pitfalls: []
+    training_use: 메모리 대역 한계인 벡터 연산 사슬은 한 루프로 묶고, 대칭 블록은 압축 저장한다.
+  - id: semicoarsening
+    new: true
+    name: 축마다 따로 반감하는 다중격자 조대화. 얇은 판도 면내 계층을 유지하고 벽돌 셀의 KE 를 다시 적분
+    category: algo-selection
+    bottlenecks: [iteration-count, ill-conditioning]
+    evidence:
+      - path: crates/filasim-core/src/mg.rs
+        symbol: Level::splittable / Level::coarsen
+      - path: CHANGELOG.md
+        symbol: "Semicoarsening ... 1 level / 2.74 s to 5 levels / 1.93 s"
+    effect: "1 M 셀 판 2.74 s → 1.93 s, 빔 묶음 2.5–6×"
+    pitfalls:
+      - 벽돌형 셀의 KE 는 정육면체 KE 의 배수가 아니므로 다시 적분해야 한다
+    training_use: 비등방 격자에서 다중격자 단계가 무너지지 않게 한다.
+  - id: solver-warm-start
+    new: true
+    name: SIMP 반복마다 이전 변위로 CG 웜 스타트, 최대 고유값 추정 power iteration 도 저장된 고유벡터에서 재시작(콜드 8회 → 웜 3회)
+    category: warm-start-continuation
+    bottlenecks: [iteration-count]
+    evidence:
+      - path: crates/filasim-core/src/mg.rs
+        symbol: Mg::solve_warm / refresh_lmax (LMAX_ITERS_COLD=8, LMAX_ITERS_WARM=3, eigvec)
+    effect: null
+    pitfalls:
+      - "power iteration 은 아래에서 접근하므로 lmax 에 1.1 안전 여유를 둔다. 과소 추정하면 체비쇼프가 발산"
+    training_use: 연속된 비슷한 문제(다음 시뮬 스텝, 다음 최적화 반복)는 직전 해·스펙트럼 추정에서 출발한다.
+  - id: unified-par-layer
+    new: true
+    name: rayon 병렬과 순차 폴백(wasm 스레드 없음)을 헬퍼 두 개에 몰아 한 코드 경로로, 원소별 연산만 통과시켜 결과 동일
+    category: cpu-parallel
+    bottlenecks: [developer-time, correctness-risk]
+    evidence:
+      - path: crates/filasim-core/src/par.rs
+        symbol: each_chunk_mut / axpy / xpby / dot (NODE_CHUNK 단위 청크)
+    effect: null
+    pitfalls:
+      - 리덕션은 이 헬퍼를 거치지 않는다(병렬과 순차의 비트 동일을 지키려고)
+    training_use: CPU/WASM·스레드 유무가 다른 빌드에서 같은 결과를 보장하는 병렬 추상층.
+  - id: ci-perf-gate
+    new: false
+    name: regbench 는 품질 지표만 실패시키고(±0.5 %) 시간·반복 수는 기준선 대비 표시. push 전 preflight 게이트
+    category: measurement
+    bottlenecks: [correctness-risk, measurement-error]
+    evidence:
+      - path: crates/filasim-core/src/bin/regbench.rs
+        symbol: 모듈 문서 (QUALITY Q 는 --check 에서 실패, INFO I 는 보고만)
+      - path: crates/filasim-core/tests/regbench-baseline.tsv
+        symbol: 기준선
+      - path: scripts/preflight.mjs
+        symbol: pre-push gate
+    effect: null
+    pitfalls:
+      - "시간은 실패 조건에서 뺐다. 기계 잡음·스레드 수 차이 때문"
+    training_use: 속도 리팩터링은 품질이 유지되는지를 게이트로 강제하고, 속도 변화는 보고만 한다.
+verification:
+  - kind: reference-parity
+    path: crates/filasim-core/src/mg.rs
+    desc: 행렬 없는 apply 와 조립 밀집 행렬 대조(f32·f64), MGCG 와 직접 해를 1e-6 으로 대조(PHASE1_RESULTS 의 검증 목록)
+  - kind: convergence-order
+    path: crates/filasim-core/tests/validation.rs
+    desc: 캔틸레버를 티모셴코 해와 비교하고 세밀화 단조 수렴을 단언(혼합 정밀도 회귀 방지)
+  - kind: golden-trajectory
+    path: crates/filasim-core/tests/golden
+    desc: 3mf 출력 골든 파일
+  - kind: ci-perf-gate
+    path: crates/filasim-core/src/bin/regbench.rs
+    desc: 기준선 TSV 대비 품질 ±0.5 % 게이트, 시간은 정보로만
+benchmark_method:
+  - "solvebench: 실제 STL 을 격자 세밀화 스윕으로 돌리며 반복 수, 살아 있는/죽은 DOF 집계, 커널 마이크로 타이밍, 중첩 시작 탐침을 측정"
+  - "wasm-bench.js / web/bench: Node·브라우저 워커에서 WASM 측정"
+anti_patterns:
+  - desc: "처음에 전부 f32 로 저장했더니 세밀화할수록 더 뻣뻣해짐(f32 상쇄 잡음). 혼합 정밀도로 고쳤고 수렴 단언으로 막아 둠"
+    evidence: PHASE1_RESULTS.md
+notes:
+  - "프로파일 분포(3DBenchy 262 k, 16스레드): 체비쇼프 평활 약 65 %, 잔차 12 %, f64 바깥 연산자 9 %, 전달 5 %, 조대 해 3 %. 최세밀 단계가 다중격자 일의 88 % (mg.rs 모듈 문서)"

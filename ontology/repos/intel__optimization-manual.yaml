@@ -13,6 +13,8 @@ techniques:
     category: precision
     bottlenecks: [instruction-throughput, latency-bound]
     evidence:
+      - path: https://www.intel.com/content/www/us/en/developer/articles/technical/intel64-and-ia32-architectures-optimization.html
+        symbol: "Optimization Reference Manual — 나눗셈·역수 근사 장(예제 코드 = 이 저장소)"
       - path: chap18/ex33/double_div_14.s
         symbol: double_div_14 (14비트, NR 없음)
       - path: chap18/ex33/double_div_26.s

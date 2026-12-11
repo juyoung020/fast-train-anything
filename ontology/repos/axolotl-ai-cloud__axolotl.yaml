@@ -1,0 +1,109 @@
+repo: axolotl-ai-cloud/axolotl
+url: https://github.com/axolotl-ai-cloud/axolotl
+commit: 7ac782c813ce9c17f1e30ed8bf9a4864ebbf1ee7
+analyzed: 2026-12-12
+domains: [llm-finetuning, distributed-training, gpu-kernels]
+relevance: core
+summary: YAML 설정 기반 파인튜닝 프레임워크. Unsloth 식 LoRA 융합 autograd·SwiGLU/GEGLU Triton 커널을 다중 GPU(DDP·DeepSpeed·FSDP2)로 확장하고, FA cu_seqlens 멀티팩 샘플 패킹, ScatterMoE/SonicMoE 전문가 커널, 버킷 간 이웃 한정 autotune·랭크 공유 autotune 디스크 캐시(전문가 병렬 스트래글러 제거), FP32 LoRA 기울기 옵션을 통합한다.
+speed_claims: []
+techniques:
+  - id: fused-lora-autograd
+    new: false
+    name: LoRA QKV/O/MLP 융합 autograd 를 어텐션 코드 문자열 패치로 주입(다중 GPU 지원)
+    category: kernel-fusion
+    bottlenecks: [memory-roundtrip, activation-memory]
+    evidence:
+      - path: docs/lora_optims.qmd
+        symbol: ORIGINAL_QKV_CODE / PATCHED_QKV_CODE (apply_qkv, apply_o)
+    excerpt: |
+      query_states, key_states, value_states = self.apply_qkv(hidden_states)
+      attn_output = self.apply_o(attn_output)
+    effect: null
+    pitfalls:
+      - 지원 모델이 원본 어텐션 코드 문자열 일치에 묶임
+      - dropout·bias 미지원
+    training_use: unsloth 식 융합을 FSDP2·ZeRO 다중 GPU 학습에서도 쓴다
+  - id: bfd-sequence-packing
+    new: false
+    name: 멀티팩 — 여러 시퀀스를 한 행에 이어붙이고 cu_seqlens 로 FA 에 경계 전달(FA 없으면 4D 마스크)
+    category: data-pipeline
+    bottlenecks: [compute-bound]
+    evidence:
+      - path: docs/multipack.qmd
+        symbol: Visualization of Multipack with Flash Attention
+    excerpt: |
+      cu_seqlens:
+      [[ 0, 11, 17, 24, 28, 36, 41 44, 48, 51, 55, 60, 64]]
+    effect: null
+    pitfalls:
+      - FA 없이 4D 마스크로 패킹하면 문맥 길이 제약으로 패킹 효율이 낮음
+    training_use: 같은 토큰 수로 패딩만 없앤 배치(실제 bsz 1)를 만든다
+  - id: autotune-neighborhood-search
+    new: true
+    name: 새 크기 버킷의 autotune 은 이미 측정한 이웃 버킷 승자에서 파라미터 1~2개만 바꾼 후보만 측정
+    category: autotuning
+    bottlenecks: [straggler, gpu-idle, developer-time]
+    evidence:
+      - path: src/axolotl/integrations/kernels/autotune_neighborhood.py
+        symbol: nearest_winner / _distance
+    excerpt: |
+      Winners barely move between buckets of the same (N, K) ... once an autotuner holds a winner
+      for a key that differs only in the bucketed arguments, a new key only benchmarks configs within
+      distance parameter changes of that winner (distance 1 = vary one of BLOCK_M/BLOCK_N/BLOCK_K/num_warps/num_stages)
+      BUCKET_KEYS = ("M_BUCKET", "B_BIN", "M")
+    effect: null
+    pitfalls:
+      - NVFP4 변형은 전체 격자가 100개 넘는 후보 — 전부 재면 한 랭크씩 벤치마크하는 동안 EP 동료가 대기
+    training_use: 입력 크기가 계속 바뀌는 커널(라우팅 행 수 등)의 런타임 튜닝 비용을 줄인다
+  - id: shared-autotune-disk-cache
+    new: true
+    name: Triton autotune 승자를 공유 파일에 저장해 다음 실행·모든 랭크가 재사용(체크포인트마다 랭크 합집합 기록)
+    category: autotuning
+    bottlenecks: [straggler, recompilation]
+    evidence:
+      - path: src/axolotl/integrations/kernels/README.md
+        symbol: Autotune warm-start cache (autotune_cache_path)
+      - path: src/axolotl/integrations/kernels/autotune_cache.py
+        symbol: _autotuners
+    excerpt: |
+      Under expert parallelism that benchmark lands at different moments on different
+      ranks, which DeepEP's combine barrier reads as a straggler. autotune_cache_path persists the winners
+    effect: null
+    pitfalls:
+      - 후보 설정 행렬이 바뀌었으면 레코드를 무시해야 함
+    training_use: 분산 학습에서 랭크별 autotune 시점 차이가 collective 장벽 대기로 번지는 것을 막는다
+  - id: fused-moe-grouped-gemm-permute
+    new: false
+    name: ScatterMoE(Triton)·SonicMoE(CUTLASS cute-DSL) 전문가 커널을 transformers experts_implementation 에 등록
+    category: kernel-fusion
+    bottlenecks: [launch-overhead, memory-roundtrip]
+    evidence:
+      - path: src/axolotl/integrations/kernels/README.md
+        symbol: Kernels Integration
+    excerpt: null
+    effect: null
+    pitfalls:
+      - 라우팅은 모델 SparseMoEBlock 에 그대로 두고 전문가 순전파만 교체
+      - 허브 커널 버전 4 는 B200 역전파에서 잘못된 메모리 접근 → 브랜치 고정
+    training_use: MoE 파인튜닝에서 전문가 루프를 grouped GEMM 으로 바꾼다
+  - id: fp32-lora-grad-bf16-gemm
+    new: true
+    name: LoRA 파라미터·기울기만 FP32, GEMM 입력은 BF16 이고 출력만 FP32(전체 FP32 활성 복사 없음)
+    category: low-precision-training
+    bottlenecks: [numerical-drift, memory-capacity]
+    evidence:
+      - path: docs/lora_optims.qmd
+        symbol: FP32 LoRA gradients (lora_fp32_gradients)
+    excerpt: null
+    effect: null
+    pitfalls:
+      - 저랭크 중간값·활성 미분은 계산 dtype 이라 융합/비융합이 비트 동일하지 않음
+      - FSDP2 는 reduce_dtype float32, DeepSpeed 는 grad_accum_dtype fp32 로 맞춰야 함
+    training_use: 긴 누적에서 bf16 반올림 오차를 줄이되 메모리는 작은 어댑터 분량만 늘린다
+verification: []
+benchmark_method: []
+anti_patterns:
+  - desc: 프로세스 안에만 autotune 결과를 두면 매 실행·매 랭크 재측정 → EP 장벽에서 스트래글러
+    evidence: src/axolotl/integrations/kernels/README.md
+notes:
+  - optimizations.qmd 에 CCE·Liger·ALST·N-D 병렬·NVFP4 LoRA·QAT 연결 목록

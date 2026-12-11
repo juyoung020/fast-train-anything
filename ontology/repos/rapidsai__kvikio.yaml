@@ -1,0 +1,66 @@
+repo: rapidsai/kvikio
+url: https://github.com/rapidsai/kvikio
+commit: 54e10142fe644e846e4547e958506d963c991d54
+analyzed: 2026-12-12
+domains: [data-loading]
+relevance: partial
+summary: RAPIDS 의 GPU 파일 I/O 라이브러리. cuFile(GPUDirect Storage)로 디스크↔GPU 메모리 직접 전송하고, 지원이 없으면 호환 모드로 페이지 정렬 핀 바운스 버퍼(16MiB)를 거친다. 큰 요청은 4MiB 작업으로 쪼개 스레드 풀에서 병렬 pread/pwrite, 1MiB 미만 작은 요청은 스레드 풀을 우회해 바로 처리하며, 정렬 구간만 O_DIRECT 로 읽는 기회적 Direct I/O 를 지원한다.
+speed_claims: []
+techniques:
+  - id: gpudirect-storage-read
+    new: true
+    name: cuFile(GPUDirect Storage)로 파일을 CPU 바운스 없이 GPU 메모리로 직접 DMA, 미지원 시 핀 바운스 버퍼 호환 모드
+    category: preprocessing-reduction
+    bottlenecks: [pcie-transfer, dataloader-stall, memory-roundtrip]
+    evidence:
+      - path: cpp/include/kvikio/file_handle.hpp
+        symbol: FileHandle::pread / pwrite
+      - path: cpp/include/kvikio/compat_mode.hpp
+        symbol: CompatMode
+      - path: cpp/include/kvikio/bounce_buffer.hpp
+        symbol: 바운스 버퍼 풀
+    effect: null
+    pitfalls:
+      - GDS 드라이버·파일 시스템 지원이 없으면 호환 모드(POSIX + 바운스)로 자동 전환되어 기대 성능이 안 나올 수 있음
+    training_use: 대형 오프라인 데이터셋·체크포인트를 GPU 로 바로 읽어 CPU 메모리 복사 한 단계를 없앤다
+  - id: parallel-chunked-pread
+    new: true
+    name: 큰 I/O 를 4MiB 작업으로 쪼개 스레드 풀에서 병렬 pread/pwrite, 1MiB 미만은 스레드 풀 우회
+    category: cpu-parallel
+    bottlenecks: [dataloader-stall, latency-bound, thread-oversubscription]
+    evidence:
+      - path: cpp/include/kvikio/detail/parallel_operation.hpp
+        symbol: submit_task / parallel_io
+      - path: cpp/include/kvikio/defaults.hpp
+        symbol: task_size (기본 4 MiB) / gds_threshold (기본 1 MiB)
+    excerpt: |
+      * In order to improve performance of small IO, `.pread()` and `.pwrite()` implement a shortcut
+      * that circumvent the threadpool and use the POSIX backend directly.
+      * ... If not set, the default value is 1 MiB.
+    effect: null
+    pitfalls:
+      - 기회적 Direct I/O 사용 시 작업 크기는 페이지(4KiB) 배수여야 버퍼드 I/O 폴백을 피함
+    training_use: 큰 파일 읽기는 고정 크기 조각으로 병렬화, 작은 읽기는 스레드 전환 비용이 더 크므로 직접
+  - id: opportunistic-direct-io
+    new: true
+    name: 파일 구간 중 페이지 정렬된 가운데만 O_DIRECT 로 읽고 앞뒤 비정렬 부분은 버퍼드 I/O, 버퍼 비정렬이면 정렬 바운스 버퍼 경유
+    category: data-pipeline
+    bottlenecks: [cache-miss, memory-roundtrip]
+    evidence:
+      - path: cpp/include/kvikio/detail/posix_io.hpp
+        symbol: posix_host_io (Direct pread with bounce)
+    excerpt: |
+      // Buffer not page-aligned: use bounce buffer for Direct I/O
+      auto bounce_buffer = BounceBufferPoolType::instance().get();
+      auto* aligned_buf  = bounce_buffer.get();
+    effect: null
+    pitfalls: []
+    training_use: 한 번만 읽는 대용량 데이터는 페이지 캐시를 오염시키지 않게 Direct I/O
+verification:
+  - kind: unit
+    path: cpp/tests
+    desc: C++ 시험(추정)
+benchmark_method:
+  - NVTX 색으로 같은 pread 호출의 작업들을 묶어 Nsight 에서 확인(parallel_operation.hpp)
+anti_patterns: []
+notes: []

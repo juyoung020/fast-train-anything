@@ -1,0 +1,140 @@
+repo: onurtuncer/Aetherion
+url: https://github.com/onurtuncer/Aetherion
+commit: 50611b6fa2c8e54343a89fd62c512cf1867628ee
+analyzed: 2026-12-12
+domains: [flight-dynamics, rocketry, ode-dae, gnc-autopilot]
+relevance: core
+summary: Featherstone 6D 공간벡터 대수, SE(3)xR^n 리 군 RKMK(명시 RK4·암시 Radau IIA) 적분기, CppAD 동적 파라미터 테이프 재사용과 단일 스윕 야코비안을 갖춘 C++23 6DOF 비행동역학 라이브러리.
+speed_claims: []
+techniques:
+  - id: parametric-ad-tape-reuse
+    new: true
+    name: CppAD 동적 파라미터(new_dynamic)로 암시적 RK 스테이지 AD 테이프를 스텝 간 캐시하고 분기 변화 시 자동 재녹화
+    category: differentiation
+    bottlenecks: [wallclock-eval-cost, recompilation]
+    evidence:
+      - path: Aetherion/ODE/RKMK/Core/TapeParameters.h
+        symbol: TapeParameter
+      - path: Aetherion/ODE/RKMK/Core/Newton.h
+        symbol: forward_or_retape
+      - path: Aetherion/ODE/RKMK/Integrators/RadauIIA_RKMK_ProductSE3.h
+        symbol: "RadauIIA_RKMK_ProductSE3::step"
+    excerpt: |
+      tape.check_for_nan(false);
+      std::vector<double> yd = tape.Forward(0, xd);
+      tape.check_for_nan(check);
+      if (tape.compare_change_number() > 0) {
+          tape = std::forward<BuildTape>(build)(xd);
+          ++retapes;
+          return tape.Forward(0, xd);
+      }
+    effect: null
+    pitfalls:
+      - "구(stale) 테이프가 새 영역에서 정의되지 않은 연산(예: sqrt 음수)을 실행할 때 CppAD NaN 검사가 compare_change_number 확인 전에 중단시켜 버리므로, 첫 0차 평가에서 check_for_nan을 잠시 끄고 분기 변화 여부를 먼저 확인해야 함"
+      - 캐시된 테이프는 스레드 안전하지 않으므로 병렬 롤아웃에서는 워커마다 별도 적분기 인스턴스를 두어야 함
+    training_use: 암시적 물리 적분기나 미분 가능 시뮬레이터에서 매 스텝 연산 그래프(AD 테이프)를 다시 녹화하지 않고 시작 상태·시간·제어 입력만 동적 파라미터로 주입해 야코비안 비용을 크게 줄인다.
+  - id: single-sweep-vector-forward-jacobian
+    new: true
+    name: CppAD 다중 방향 단일 스윕 Forward(1, n, I)로 n번 반복 대신 1회 테이프 순회로 밀집 야코비안 계산
+    category: differentiation
+    bottlenecks: [memory-bandwidth, wallclock-eval-cost]
+    evidence:
+      - path: Aetherion/ODE/RKMK/Core/Newton.h
+        symbol: tape_jacobian
+      - path: Aetherion/ODE/RKMK/Core/NewtonOptions.h
+        symbol: NewtonOptions
+    excerpt: |
+      std::vector<double> directions(n * n, 0.0);
+      for (std::size_t j = 0; j < n; ++j) directions[n * j + j] = 1.0;
+      return tape.Forward(1, n, directions); // [n * i + j] = dy_i / dx_j
+    effect: null
+    pitfalls:
+      - 입력 차원 n이 비상수 출력 차원보다 크면 역방향 모드가 유리하므로 조건부로 기본 드라이버로 폴백해야 함
+    training_use: "소·중규모 상태(예: 3-스테이지 Radau IIA 39x39)의 AD 야코비안 계산 시 테이프 메모리 트래픽을 n배 줄여 암시적 스텝과 선형화를 가속한다."
+  - id: split-residual-jacobian-newton
+    new: true
+    name: 잔차와 야코비안 평가를 분리(SplitResidualJacobian)해 선탐색 기각·수렴 완료 시 야코비안 계산 생략
+    category: gradient-based
+    bottlenecks: [wallclock-eval-cost]
+    evidence:
+      - path: Aetherion/ODE/RKMK/Core/Newton.h
+        symbol: SplitResidualJacobian
+      - path: Aetherion/ODE/RKMK/Core/Newton.h
+        symbol: newton_loop
+    excerpt: |
+      if (!opt.report_step_norm && r_norm <= opt.abs_tol + opt.rel_tol * res.r0_norm) {
+          res.converged = true; return res;
+      }
+      if (!have_J) newton_jacobian<VecT, MatT>(eval, x, r, J);
+    effect: null
+    pitfalls:
+      - report_step_norm=true(기본값)이면 이미 잔차 기준을 만족해도 dx_norm 보고를 위해 불필요한 야코비안과 QR 분해를 한 번 더 수행함
+    training_use: 암시적 시뮬레이션·트림·MPC 뉴턴 풀이에서 백트래킹 선탐색과 최종 수렴 판정 시 값비싼 야코비안·선형풀이를 건너뛴다.
+  - id: compile-time-fixed-eigen-newton
+    new: true
+    name: 컴파일 타임 차원 N을 템플릿으로 고정한 스택 상주 Eigen 고정 크기 뉴턴 루프(제로 힙 할당)
+    category: memory-layout
+    bottlenecks: [memory-bandwidth, latency-bound]
+    evidence:
+      - path: Aetherion/ODE/RKMK/Core/Newton.h
+        symbol: NewtonSolve
+      - path: Aetherion/ODE/RKMK/Core/StageResidualIRKProductSE3.h
+        symbol: StageResidualIRK_ProductSE3
+    excerpt: |
+      using VecN = Eigen::Matrix<double, N, 1>;
+      using MatN = Eigen::Matrix<double, N, N>;
+      return detail::newton_loop<VecN, MatN>(std::forward<Eval>(eval), x, opt, [](int) { return VecN{}; });
+    effect: null
+    pitfalls:
+      - "RadauIIA_RKMK_ProductSE3::step에서는 sol을 동적 Eigen::VectorXd로 생성해 고정 크기 오버로드 대신 동적 경로를 타는 구간이 있음"
+      - "CppAD Forward/Jacobian API 자체가 std::vector를 반환하므로 AD 호출 경계 힙 트래픽은 별도 남음"
+    training_use: 소형 고정 차원 물리·필터·트림 솔버에서 동적 할당과 포인터 간접 참조를 제거해 캐시 지역성과 SIMD 벡터화를 높인다.
+  - id: decoupled-two-stage-trim
+    new: true
+    name: 종축 힘·모멘트 2x2 CppAD 뉴턴(1단계)과 추력 1D 이분 탐색(2단계)으로 트림 문제를 차원 분해
+    category: problem-structure
+    bottlenecks: [iteration-count, ill-conditioning]
+    evidence:
+      - path: Aetherion/FlightDynamics/Trim/TrimSolver.h
+        symbol: TrimSolver
+    excerpt: |
+      // Stage 1 -- find (alpha, de) from longitudinal force and moment balance (2x2 CppAD tape)
+      // Stage 2 -- derive required thrust from X-force balance, then bisection in pwr
+    effect: null
+    pitfalls:
+      - 추력선이 무게중심을 통과하지 않는 기체에서는 추력과 피칭 모멘트가 결합되므로 순차 분해가 근사해가 될 수 있음
+    training_use: 결합된 비선형 평형·초기조건 탐색에서 물리적 약결합 변수를 분리해 소형 뉴턴 + 1D 이분 탐색으로 수렴 안정성과 속도를 높인다.
+  - id: branch-free-ad-environment
+    new: true
+    name: 스칼라 템플릿 기반 분기 없는(branch-free) 대기·중력·좌표 변환 모델로 AD·EKF 테이프 재녹화 최소화
+    category: differentiation
+    bottlenecks: [branch-divergence, recompilation]
+    evidence:
+      - path: README.md
+        symbol: Environment Models
+      - path: Aetherion/FlightDynamics/Policies/PolicyConcepts.h
+        symbol: PolicyConcepts
+    excerpt: |
+      // Branch-free formulations designed for AD and Kalman filtering
+    effect: null
+    pitfalls:
+      - 비스무드 구간 근사 오차가 물리 허용오차 내에 있는지 검증 케이스로 확인해야 함
+    training_use: 자동미분·GPU 커널·EKF 선형화 대상 환경 모델에서 구간 분기를 제거해 테이프 무효화와 워프 분기를 줄인다.
+verification:
+  - kind: reference-parity
+    path: README.md
+    desc: NASA TM-2015-218675 Atmospheric Scenario 17 2단 로켓 궤적 대조(1단 연소·관성 구간 0.2% 이내, 최종 고도 248 km로 NASA Sim 04/06 사이)
+  - kind: bit-determinism
+    path: Aetherion/ODE/RKMK/Core/Newton.h
+    desc: tests/ODE/test_NewtonEvaluations.cpp에서 single_sweep 야코비안이 CppAD 기본 드라이버와 비트 단위 일치함을 단언
+  - kind: static-analysis
+    path: .github/workflows/sanitizers.yml
+    desc: ASan/UBSan, Clang-Tidy, IWYU, Metrix++, Mutation 테스트 CI 게이트 운영
+benchmark_method: []
+anti_patterns:
+  - desc: "RadauIIA_RKMK_ProductSE3::step이 고정 차원 NewtonDim=39를 알고 있음에도 Eigen::VectorXd와 KeptEvaluator 동적 경로로 호출하고, 매 뉴턴 반복마다 일반 colPivHouseholderQr().solve(-r)를 새로 분해함(LU 또는 야코비안 재사용 수정 뉴턴으로 비용 절감 가능, 추정)"
+    evidence: Aetherion/ODE/RKMK/Integrators/RadauIIA_RKMK_ProductSE3.h
+  - desc: NewtonOptions 기본값이 report_step_norm=true, jacobian_single_sweep=false여서 사용자가 명시적으로 끄지 않으면 최종 수렴 반복에서 불필요한 야코비안 평가와 n회 다중 스윕 비용을 기본 지불함
+    evidence: Aetherion/ODE/RKMK/Core/NewtonOptions.h
+notes:
+  - C++20/23 컨셉(PolicyConcepts, VectorFieldOnProductSE3)으로 정적 다형성을 구현해 가상 함수 호출 없이 공력·추진·중력·질량 정책을 인라인 합성한다.

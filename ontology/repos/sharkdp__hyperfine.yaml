@@ -1,0 +1,77 @@
+repo: sharkdp/hyperfine
+url: https://github.com/sharkdp/hyperfine
+commit: c5161524980522320c7d3425e714cc0965a869a5
+analyzed: 2026-12-12
+domains: [profiling, dev-tooling]
+relevance: partial
+summary: 명령줄 프로그램 벤치 도구(Rust). 셸 실행 비용을 50회 보정해 빼고, 워밍업·준비(--prepare, 캐시 비우기 등)·정리 명령을 측정 밖에서 실행하며, 첫 실행 이상치·수정 Z점수(MAD) 이상치를 경고하고, 실행마다 무작위 길이 환경변수를 넣어 메모리 배치 편향(Mytkowicz 2009)을 흩뜨린다. 매개변수 스윕과 JSON/CSV/마크다운 내보내기.
+speed_claims: []
+techniques:
+  - id: harness-overhead-calibration
+    new: true
+    name: 빈 명령을 50회 실행해 셸 생성 시간을 재고 모든 측정에서 뺌
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: src/benchmark/executor.rs
+        symbol: ShellExecutor::calibrate, shell_spawning_time
+    excerpt: |
+      const COUNT: u64 = 50;
+      for _ in 0..COUNT { let measurement = self.run_command_and_measure(&Command::new(None, ""), ...); }
+      self.shell_spawning_time = Some(Measurement { time_wall_clock: measurements.time_wall_clock_mean(), ... })
+    effect: null
+    pitfalls:
+      - 5ms보다 짧은 명령은 보정 오차가 커서 경고(FastExecutionTime) — 이 경우 -N(셸 없이) 사용
+    training_use: 학습 스크립트 단위 비교에서 파이썬 시작·임포트 시간을 따로 재서 빼거나, 프로세스 안 측정으로 전환
+  - id: randomized-env-offset
+    new: true
+    name: 실행마다 0~4096바이트 무작위 환경변수를 넣어 스택 정렬·메모리 배치 편향을 평균화
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: src/util/randomized_environment_offset.rs
+        symbol: value
+    excerpt: |
+      /// [1] Mytkowicz, 2009. Producing Wrong Data Without Doing Anything Obviously Wrong!
+      pub fn value() -> String { "X".repeat(rand::random_range(0..4096)) }
+    effect: null
+    pitfalls:
+      - 환경 크기·링크 순서만 바꿔도 수 % 차이가 날 수 있어 단일 배치 비교는 착시
+    training_use: CPU 마이크로 최적화(몇 % 개선)는 배치 무작위화 여러 번 평균으로만 인정
+  - id: robust-outlier-warning
+    new: true
+    name: 수정 Z점수(1.4826·MAD 기준 10배) 이상치와 첫 실행이 유난히 느린 경우를 감지해 워밍업·캐시 준비를 권고
+    category: measurement
+    bottlenecks: [measurement-error, tail-latency]
+    evidence:
+      - path: src/outlier_detection.rs
+        symbol: OUTLIER_THRESHOLD
+      - path: src/output/warnings.rs
+        symbol: Warnings::InitialRunOutlier
+    excerpt: |
+      pub const OUTLIER_THRESHOLD: f64 = 1.4826 * 10.0;
+    effect: null
+    pitfalls: []
+    training_use: 첫 스텝(컴파일·할당)이 튀면 워밍업으로 빼고, 중간 이상치는 시스템 간섭으로 보고 재측정
+  - id: prepare-conclude-outside-timing
+    new: true
+    name: 매 실행 전·후 준비/정리 명령(캐시 비우기, 상태 리셋)을 측정 밖에서 실행하고 그 시간은 반복 수 계산에만 반영
+    category: measurement
+    bottlenecks: [measurement-error, preprocessing-cost]
+    evidence:
+      - path: src/benchmark/mod.rs
+        symbol: run_preparation_command, run_conclusion_command, runs_in_min_time
+    effect: null
+    pitfalls:
+      - 콜드 캐시 측정은 --prepare 'sync; echo 3 > /proc/sys/vm/drop_caches'
+    training_use: 데이터 로더 콜드/핫 시작 비교 때 준비 단계로 페이지 캐시 상태를 통제
+verification:
+  - kind: unit
+    path: src/export/tests.rs
+    desc: 내보내기·통계·이상치 단위 테스트
+benchmark_method:
+  - 최소 3초·최소 10회 기본, 워밍업 N회, 셸 보정 차감, 평균±표준편차·최소·최대, 비교 시 상대 배율
+anti_patterns:
+  - desc: 아주 짧은 명령을 셸 경유로 측정(셸 시작 시간이 지배)
+    evidence: src/output/warnings.rs
+notes: []

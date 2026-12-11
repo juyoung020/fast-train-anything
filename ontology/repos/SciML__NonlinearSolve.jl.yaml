@@ -1,0 +1,171 @@
+repo: SciML/NonlinearSolve.jl
+url: https://github.com/SciML/NonlinearSolve.jl
+commit: af09fe98e09c526e259b0dbae7bc321163f65b2d
+analyzed: 2026-12-12
+domains: [math-optimization, ode-dae, linear-algebra-lib, gpu-programming]
+relevance: core
+summary: 적응형 야코비안·LU 재사용, 희소 컬러링 AD, Eisenstat-Walker 비정확 Newton-Krylov, 인플레이스 LU 재분해, 폴리아고리즘 자동 선택, StaticArrays GPU 커널 내장 풀이를 제공하는 고성능 Julia 비선형 방정식·최소제곱 솔버 스위트.
+speed_claims: []
+techniques:
+  - id: adaptive-jacobian-reuse
+    new: true
+    name: 수정 뉴턴(JacobianReuse)으로 잔차 감소율·수명·크기 임계값에 따라 야코비안과 LU 분해를 적응 재사용
+    category: linear-algebra
+    bottlenecks: [wallclock-eval-cost, algorithmic-complexity]
+    evidence:
+      - path: lib/NonlinearSolveFirstOrder/src/jacobian_reuse.jl
+        symbol: JacobianReuse
+      - path: lib/NonlinearSolveFirstOrder/src/jacobian_reuse.jl
+        symbol: JACOBIAN_REUSE_SIZE_CUTOFF
+    excerpt: |
+      const JACOBIAN_REUSE_SIZE_CUTOFF = 16
+      # Concrete policy type so runtime size check stays type-stable;
+      # max_age = 10, max_residual_ratio = 0.1; disables on StatefulJacobianOperator
+    effect: null
+    pitfalls:
+      - "상태가 변하는 StatefulJacobianOperator나 비선형성이 강한 구간에서는 재사용 시 수렴이 저하되므로 max_residual_ratio 초과 또는 max_age 도달 시 즉시 재계산해야 함"
+      - "차원 16 미만의 소형 시스템에서는 LU 재분해 비용이 작아 재사용 이득보다 수렴 반복 증가 손실이 크므로 크기 임계값(JACOBIAN_REUSE_SIZE_CUTOFF = 16)이 필요함"
+    training_use: 암시적 물리 적분기·DAE 초기화·비선형 MPC의 뉴턴 반복에서 수렴 근방의 야코비안 평가와 LU 분해 비용을 대폭 절감한다.
+  - id: eisenstat-walker-inexact-newton
+    new: true
+    name: Eisenstat-Walker forcing term으로 비선형 잔차 크기에 맞춰 Krylov 선형풀이 허용오차를 적응 완화
+    category: convergence-control
+    bottlenecks: [iteration-count, wallclock-eval-cost]
+    evidence:
+      - path: lib/NonlinearSolveFirstOrder/src/eisenstat_walker.jl
+        symbol: EisenstatWalkerForcing2
+    excerpt: |
+      # η_k = γ * (||r_k|| / ||r_{k-1}||)^α with safeguard η_k = max(η_k, γ * η_{k-1}^α)
+    effect: null
+    pitfalls:
+      - "forcing term이 너무 느슨하면 뉴턴 방향 정확도가 떨어져 선탐색 실패가 늘고, 너무 엄격하면 해에서 먼 초기 반복에서 과풀이(over-solving)가 발생함"
+    training_use: 대규모 PDE·암시적 시뮬레이션의 Newton-Krylov 풀이에서 초기 반복의 불필요한 내부 GMRES 반복을 줄이면서 수렴 말기 2차 수렴 속도를 유지한다.
+  - id: matrix-free-newton-krylov
+    new: false
+    name: 반복 선형풀이기 선택 시 밀집 야코비안을 구성하지 않고 JVP/VJP 기반 JacobianOperator로 행렬 없는 풀이 수행
+    category: linear-algebra
+    bottlenecks: [memory-capacity, algorithmic-complexity]
+    evidence:
+      - path: lib/NonlinearSolveBase/src/jacobian.jl
+        symbol: construct_jacobian_cache
+    excerpt: |
+      elseif !needs_jac
+          JacobianOperator(_prob, fu, u; jvp_autodiff = _jvp_ad, vjp_autodiff = _vjp_ad)
+    effect: null
+    pitfalls:
+      - "전처리기 없이 조건수가 나쁜 시스템에 행렬 없는 GMRES를 쓰면 Krylov 반복 수가 폭증하므로 사용자 정의 SciMLOperator 또는 희소 전처리기가 필요함"
+    training_use: 상태 차원이 큰 CFD·FEM·다물체 암시적 스텝에서 O(N^2) 야코비안 메모리와 구성 비용 없이 뉴턴 스텝을 계산한다.
+  - id: sparse-jacobian-coloring
+    new: true
+    name: 그래프 컬러링(SparseMatrixColorings)과 DifferentiationInterface로 희소 야코비안을 색채 수(O(χ)) 패스로 계산
+    category: sparsity
+    bottlenecks: [algorithmic-complexity, wallclock-eval-cost]
+    evidence:
+      - path: lib/NonlinearSolveBase/ext/NonlinearSolveBaseSparseMatrixColoringsExt.jl
+        symbol: select_fastest_coloring_algorithm
+      - path: lib/NonlinearSolveBase/src/jacobian.jl
+        symbol: construct_jacobian_cache
+    excerpt: |
+      if SciMLBase.has_colorvec(f)
+          return ConstantColoringAlgorithm{ifelse(ADTypes.mode(ad) isa ADTypes.ReverseMode, :row, :column)}(prototype, f.colorvec)
+      end
+      return GreedyColoringAlgorithm(LargestFirst())
+    effect: null
+    pitfalls:
+      - "희소 패턴(jac_prototype)이 부정확하거나 동적으로 변하면 누락된 비영 원소로 인해 뉴턴 방향이 틀어질 수 있음"
+    training_use: 격자·회로·트러스처럼 야코비안이 희소한 대규모 시뮬레이션의 암시적 풀이 및 민감도 계산을 O(N)에서 O(색채 수)로 단축한다.
+  - id: owned-alias-inplace-lu-refactor
+    new: true
+    name: "초기 1회 복사한 소유 버퍼에 alias_A=true를 넘겨 이후 밀집 LU 재분해를 인플레이스(lu!)로 수행하고 O(n^2) 매 반복 할당 제거"
+    category: memory-layout
+    bottlenecks: [memory-bandwidth, memory-capacity]
+    evidence:
+      - path: lib/NonlinearSolveBase/src/linear_solve.jl
+        symbol: construct_linear_solver
+      - path: lib/NonlinearSolveBase/src/linear_solve.jl
+        symbol: alias_A_for_refactorization
+      - path: lib/NonlinearSolveBase/src/jacobian.jl
+        symbol: FixedShapeJacobianDestination
+    excerpt: |
+      elseif alias_A_for_refactorization(linsolve, A)
+          linprob = LinearProblem(copy(A), b, LinearSolveParameters(u_fixed, p); u0 = u_cache)
+          alias = LinearAliasSpecifier(alias_A = true, alias_b = false)
+    effect: null
+    pitfalls:
+      - "인플레이스 lu!가 버퍼를 파괴하므로 매 재분해 전 set_lincache_A!에서 copyto!로 전체 갱신을 보장해야 하며, LinearSolve 4.2 미만에서는 할당 절감 경로가 비활성화됨"
+    training_use: 뉴턴 반복 루프 안에서 선형풀이기 재분해·야코비안 reshape 시 발생하는 매 반복 힙 할당을 제거해 GC 압력과 지연 분산을 없앤다.
+  - id: polyalgorithm-warm-retain
+    new: true
+    name: "정적 튜플 폴리아고리즘 사다리로 고속 준뉴턴→강건 신뢰영역 순 에스컬레이션 및 성공 알고리즘 기억(retain_best)"
+    category: algo-selection
+    bottlenecks: [wallclock-eval-cost, iteration-count]
+    evidence:
+      - path: lib/NonlinearSolveBase/src/polyalg.jl
+        symbol: NonlinearSolvePolyAlgorithm
+      - path: src/poly_algs.jl
+        symbol: FastShortcutNonlinearPolyalg
+      - path: src/default.jl
+        symbol: "SciMLBase.__solve"
+    excerpt: |
+      start_index = u0_len !== nothing ? (u0_len ≤ 25 ? 3 : 1) : 1
+      # retain_best = true remembers winning subalgorithm across reinit! and re-probes every 8th solve
+    effect: null
+    pitfalls:
+      - "첫 빠른 알고리즘이 발산하기까지 평가 비용을 허비할 수 있으므로, 반복 호출 워크로드에서는 retain_best 캐시와 적절한 u0_len 분기가 중요함"
+    training_use: 문제 난이도가 스텝마다 변하는 시뮬레이션·DAE 초기화에서 쉬운 스텝은 빠른 방법으로 통과하고 어려운 스텝만 신뢰영역·LM으로 자동 전환한다.
+  - id: function-wrapper-despecialize
+    new: true
+    name: "FunctionWrappers 기반 자동 비특수화(AutoSpecializeCallable)로 사용자 함수·파라미터 타입 변경 시 JIT 재컴파일 제거"
+    category: jit-compilation
+    bottlenecks: [recompilation, developer-time]
+    evidence:
+      - path: lib/NonlinearSolveBase/src/autospecialize.jl
+        symbol: AutoSpecializeCallable
+      - path: lib/NonlinearSolveBase/src/autospecialize.jl
+        symbol: ParameterDespecializationWrapper
+    excerpt: |
+      if is_fw_wrapped(f.f) && (_uses_enzyme_ad(autodiff) || _uses_ad_sparsity_detector(autodiff))
+          f = @set f.f = get_raw_f(f.f)
+      end
+    effect: null
+    pitfalls:
+      - "Enzyme AD와 AD 기반 희소성 탐지는 FunctionWrappers의 llvmcall 경계를 통과하지 못하므로 호출 전 get_raw_f로 래퍼를 반드시 해제해야 함"
+      - "극소형 핫루프에서는 간접 호출 오버헤드가 생길 수 있어 FullSpecialize 선택이 유리함"
+    training_use: 다양한 잔차 함수·파라미터 조합을 동적으로 생성하는 모델링·최적화 파이프라인에서 첫 실행 컴파일 지연을 크게 줄인다.
+  - id: static-array-gpu-kernel-solve
+    new: true
+    name: "StaticArrays·ImmutableNonlinearProblem 기반 SimpleNonlinearSolve를 KernelAbstractions.@kernel 1회 실행 안에 내장해 대규모 파라미터 스윕 GPU 병렬화"
+    category: kernel-structure
+    bottlenecks: [launch-overhead, memory-bandwidth]
+    evidence:
+      - path: lib/SimpleNonlinearSolve/src/SimpleNonlinearSolve.jl
+        symbol: AbstractSimpleNonlinearSolveAlgorithm
+      - path: docs/src/tutorials/nonlinear_solve_gpus.md
+        symbol: parallel_nonlinearsolve_kernel!
+    excerpt: |
+      @kernel function parallel_nonlinearsolve_kernel!(result, @Const(prob), @Const(alg))
+          i = @index(Global)
+          prob_i = SciMLBase.remake(prob; p = prob.p[i])
+          sol = NLS.solve(prob_i, alg)
+          @inbounds result[i] = sol.u
+      end
+    effect: null
+    pitfalls:
+      - "GPU 커널 내부는 동적 힙 할당·동적 디스패치가 금지되므로 StaticArrays, ImmutableNonlinearProblem, Float32, SimpleNonlinearSolve 계열만 사용해야 하며 200방정식 이하 소형 시스템에 적합함"
+    training_use: 수천~수만 개 파라미터·초기조건에 대해 소형 비선형 평형·암시적 스텝을 동시에 풀 때 연산별 GPU 커널 호출 오버헤드를 단일 융합 커널로 제거한다.
+verification:
+  - kind: ci-perf-gate
+    path: lib/NonlinearSolveBase/test/allocation_fastpaths.jl
+    desc: 밀집 ForwardDiff 야코비안 캐시 평가와 FixedShapeJacobianDestination reshape, same-buffer restructure가 0 바이트 할당임을 @allocated == 0으로 단언
+  - kind: ci-perf-gate
+    path: lib/NonlinearSolveBase/test/lu_refactorization_allocs.jl
+    desc: 밀집 LU 재분해(n=50, sizeof(A)=20kB) 시 호출자 A를 보존하면서 할당량이 sizeof(A) ÷ 2 미만임을 LinearSolve 4.2+에서 검증
+benchmark_method: []
+anti_patterns:
+  - desc: "GPU 커널에 일반 NonlinearSolve.jl 풀 캐시 알고리즘이나 가변 배열(Vector)을 넣거나, 반대로 소형(<=200 방정식) 다중 파라미터 스윕을 GPUArray 연산별 커널 연쇄로 실행하면 커널 런치 오버헤드로 성능이 크게 저하됨"
+    evidence: docs/src/tutorials/nonlinear_solve_gpus.md
+  - desc: "비선형 잔차 함수에서 매 호출 새 배열을 할당(out-of-place Vector)하거나, 소형 시스템에 StaticArrays 대신 힙 Vector를 쓰면 뉴턴 반복마다 불필요한 GC 할당이 누적됨"
+    evidence: docs/src/tutorials/code_optimization.md
+notes:
+  - "src/NonlinearSolve.jl과 lib/SimpleNonlinearSolve/src/SimpleNonlinearSolve.jl 모두 PrecompileTools.@setup_workload로 IIP/OOP/NLLS 핵심 경로를 사전 컴파일해 TTFP를 단축한다."
+  - "문서(docs/src/tutorials/nonlinear_solve_gpus.md)는 200방정식 이하 다중 파라미터 스윕에는 KernelAbstractions+SimpleNonlinearSolve 융합 커널을, 대규모 단일 시스템에는 GPUArrays(CuArray 등) 기반 배열 가속을 명확히 이원화해 안내한다."

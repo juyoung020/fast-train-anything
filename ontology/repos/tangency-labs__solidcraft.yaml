@@ -1,0 +1,59 @@
+repo: tangency-labs/solidcraft
+url: https://github.com/tangency-labs/solidcraft
+commit: b019c2ef179c69ed240353e31017f489f26e9f9c
+analyzed: 2026-12-12
+domains: [cad-geometry, math-optimization]
+relevance: partial
+summary: Rust 로 짠 파라메트릭 CAD(자체 B-rep 커널, 스케치 구속 해법). 볼 곳은 세 가지다. 연속법 폴백이 2·4·8·16 단계로 같은 LM 하위 실행을 되풀이하던 것을 입력 전체의 비트 해시로 메모해 없앤 범위 한정 캐시, 설계 파일에 기능별 결과를 저장해 열 때 재평가를 건너뛰는 모델 캐시, 해석해와 FreeCAD 를 기준으로 삼는 90 개 오라클 테스트.
+speed_claims: []
+techniques:
+  - id: scoped-bitexact-run-memo
+    new: true
+    name: 한 편집 해법 범위 안에서만 LM 실행을 읽는 모든 입력(스케치·배치·값·시작점 비트·반복 상한)의 해시로 기억, 최대 512 개, 범위 끝(패닉 포함)에 전부 잊음
+    category: warm-start-continuation
+    bottlenecks: [wallclock-eval-cost, iteration-count]
+    evidence:
+      - path: crates/sketch/src/lm_memo.rs
+        symbol: scope / MEMO / MAX_ENTRIES
+    excerpt: |
+      //! stepped there by continuation, and when that fails, by [`super::solve_in_steps`] in 2, 4, 8
+      //! and 16 steps: each try starts from the same stored state, and its first sub-steps are runs the
+      //! tries before it already made, on the same values from the same start. On a sketch whose edit
+      //! fails that way, those repeats were most of the time
+    effect: {claim: "반복된 하위 실행이 실패 편집 시간의 대부분이었음 — 메모로 제거", source: crates/sketch/src/lm_memo.rs, conditions: "연속법 폴백이 일어나는 큰 스케치"}
+    pitfalls:
+      - "키에 시작점을 비트 단위로 넣어야 결과가 정확히 같음"
+      - "thread_local + Drop 가드로 범위 밖 누수·패닉 후 오염 방지"
+    training_use: 단계 수를 늘려 다시 시도하는 연속법·커리큘럼 재시도는 앞선 시도의 하위 실행을 똑같이 반복한다 — 범위 한정 비트 키 메모로 지운다.
+  - id: persisted-per-stage-state-cache
+    new: true
+    name: 설계 파일에 기능별 결과·상태를 저장해 열 때 타임라인 재평가를 건너뜀, 공유 바디는 한 번만 저장, 크면 상태를 솎음
+    category: postprocessing-reduction
+    bottlenecks: [wallclock-eval-cost, memory-capacity]
+    evidence:
+      - path: crates/doc/src/model_cache.rs
+        symbol: SavedModel / SavedModel::thinned
+    excerpt: null
+    effect: null
+    pitfalls: ["솎아낸 상태는 열 때 다시 평가"]
+    training_use: 긴 전처리 파이프라인(데이터셋 생성·특징 추출)은 단계별 결과를 내용 공유와 함께 저장해 다시 시작할 때 재계산을 건너뛴다.
+  - id: independent-oracle-tests
+    new: true
+    name: 90 개 부품을 해석해(69)·독립 커널 FreeCAD(21)와 부피·면적·무게중심·bbox(상대 1e-3)·Hausdorff 거리로 대조
+    category: verification
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: docs/oracle.md
+        symbol: cargo xtask oracle
+    excerpt: null
+    effect: null
+    pitfalls: ["기준값을 고치면 이전 통과 기록은 다시 돌려야 유효(문서에 명시)"]
+    training_use: 시뮬 포팅 검증 기준을 자기 구현이 아닌 해석해·독립 구현에서 가져온다.
+verification:
+  - kind: reference-parity
+    path: tests/oracle
+    desc: 해석해·FreeCAD 기준 90/90 통과
+benchmark_method: []
+anti_patterns: []
+notes:
+  - "eval.rs(1.8 MB 넘음)는 읽지 않음 — 증분 타임라인 평가는 확인 못함"

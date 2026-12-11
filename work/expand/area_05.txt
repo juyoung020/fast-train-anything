@@ -10,7 +10,6 @@ luchris429/purejaxrl
 pytorch/rl
 EdanToledo/Stoix
 instadeepai/jumanji
-ray-project/ray
 MichaelTMatthews/Craftax
 bold-lab-ai/JaxMARL
 dunnolab/xland-minigrid

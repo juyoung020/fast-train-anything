@@ -1,0 +1,70 @@
+repo: hpcaitech/ColossalAI
+url: https://github.com/hpcaitech/ColossalAI
+commit: 5c50b03a0f770adb0accb193d1e44ba3f82bd0b4
+analyzed: 2026-12-12
+domains: [llm-training, distributed-training, cpu-simd]
+relevance: partial
+summary: 플러그인식 병렬 학습 시스템(Gemini ZeRO, 하이브리드 TP/PP, Shardformer). 핵심 고유 기법은 Gemini — 파라미터를 청크로 묶고 첫 스텝 메모리 통계로 비모델 데이터 사용량을 예측해 GPU/CPU 배치를 동적으로 정하는 이기종 메모리 관리자, 그리고 NEON(float32x4) CPU Adam.
+speed_claims: []
+techniques:
+  - id: chunk-based-heterogeneous-placement
+    new: true
+    name: 파라미터를 고정 크기 청크로 묶어 통신·이동 단위로 쓰고, 워밍업 스텝 메모리 추적 → 다음 구간 비모델 메모리 예측으로 GPU 여유를 계산해 '가장 늦게 다시 쓰일 청크'부터 CPU로 축출, 다음 청크는 max_prefetch만큼 비동기 프리페치
+    category: memory-saving
+    bottlenecks: [memory-capacity, pcie-transfer]
+    evidence:
+      - path: colossalai/zero/gemini/placement_policy.py
+        symbol: "AutoPlacementPolicy.evict_tensors / _sort_can_evict_chunks / StaticPlacementPolicy.get_prefetch_chunks"
+      - path: colossalai/zero/gemini/chunk/chunk.py
+        symbol: Chunk
+    excerpt: |
+      max_cuda_non_model_data_per_period = self.mem_stats_collector.next_period_non_model_data_usage("cuda")
+      cuda_capacity *= self._steady_cuda_cap_ratio
+      total_cuda_model_data = cuda_capacity - max_cuda_non_model_data_per_period
+      ...
+      to_free_chunks = self._sort_can_evict_chunks(tuple(to_free_chunks), compute_idx, tuple(compute_list))
+    effect: null
+    pitfalls: ["워밍업 중엔 compute_list가 없어 프리페치 불가.", "실행 순서가 스텝마다 다르면 예측이 틀린다."]
+    training_use: "GPU 메모리가 빠듯한 단일 GPU 학습에서 '다음 사용 시점' 기준 축출(벨라디 근사)로 오프로드 비용 최소화."
+  - id: simd-macro-portable-kernel
+    new: true
+    name: ARM NEON float32x4 Adam(vfmaq_f32·vsqrtq_f32·vdivq_f32), fp16은 vcvt_f32_f16로 로드 시 변환, TILE마다 OpenMP, 꼬리는 스칼라
+    category: simd-intrinsics
+    bottlenecks: [instruction-throughput]
+    evidence:
+      - path: extensions/csrc/kernel/arm/cpu_adam_arm.cpp
+        symbol: AdamOptimizer::Step_1
+      - path: extensions/csrc/kernel/arm/cpu_adam_arm.h
+        symbol: simd_load_offset / simd_store_offset
+    excerpt: |
+      momentum_4 = vmulq_f32(momentum_4, betta1_4);
+      momentum_4 = vfmaq_f32(momentum_4, grad_4, betta1_minus1_4);
+      variance_4 = vfmaq_f32(variance_4, grad_4, betta2_minus1_4);
+      grad_4 = vsqrtq_f32(variance_4);
+      grad_4 = vfmaq_f32(eps_4, grad_4, bias2_sqrt);
+      grad_4 = vdivq_f32(momentum_4, grad_4);
+    effect: null
+    pitfalls: ["bf16 경로는 주석 처리(미지원).", "span 언롤이 없어 DeepSpeed 대비 ILP 낮음(추정)."]
+    training_use: "ARM 보드(Pi·Jetson CPU)에서 옵티마이저·후처리 원소별 루프의 NEON 템플릿."
+  - id: zero-redundancy-optimizer
+    new: true
+    name: LowLevelZero(ZeRO-1/2)·Gemini(ZeRO-3+오프로드)·TorchFSDP 플러그인
+    category: parallelism-data
+    bottlenecks: [optimizer-state-memory]
+    evidence:
+      - path: colossalai/booster/plugin/low_level_zero_plugin.py
+        symbol: LowLevelZeroPlugin
+      - path: colossalai/booster/plugin/gemini_plugin.py
+        symbol: GeminiPlugin
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: "플러그인 교체로 병렬 전략 비교."
+verification:
+  - kind: unit
+    path: tests/
+    desc: 플러그인·shardformer 단위 테스트
+benchmark_method: []
+anti_patterns: []
+notes:
+  - "최근 활동은 줄었지만(2026-12 커밋 있음) 아카이브 아님 — Gemini 설계가 고유해 포함."

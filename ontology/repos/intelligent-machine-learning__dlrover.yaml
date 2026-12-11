@@ -1,0 +1,93 @@
+repo: intelligent-machine-learning/dlrover
+url: https://github.com/intelligent-machine-learning/dlrover
+commit: dbb84019b51b9dca0f8242123b49506efc80b84b
+analyzed: 2026-12-12
+domains: [distributed-training, hpc-scheduling, llm-training]
+relevance: core
+summary: Ant Group 의 탄력·장애 허용 분산 학습 시스템(K8s/Ray). 핵심은 Flash Checkpoint — 학습 상태를 피클 없이 호스트 공유 메모리로 바이트 복사(초 단위) 후 런처 프로세스가 비동기 영속화, 프로세스 장애 시 공유 메모리에서 바로 재적재·중단점 긴급 저장, 노드 간 메모리 복제본. 사전 점검으로 느린 노드(straggler) 자동 탐지.
+speed_claims:
+  - quote: "Flash Checkpoint reduces the time overhead by 10 times compared to storing on SSD, and about 100 times compared to storing on remote systems like NAS."
+    source: docs/blogs/flash_checkpoint.md
+    hardware: A100 (PCIe 4.0)
+    precision: unknown
+    scale: "65B 모델, 수천 GPU"
+    step_definition: "체크포인트 1회로 학습이 멈추는 시간"
+    value: 10
+    unit: "배(SSD 저장 대비)"
+    normalized: null
+    caveats: ["같은 문서: 체크포인트 낭비 시간 약 5배, 영속화 시간 약 70배 감소, goodput 90%→95%"]
+techniques:
+  - id: shm-checkpoint-async-persist
+    new: true
+    name: GPU 상태를 피클 없이 연속 공유 메모리 버퍼로 바이트 복사하고, 별도 런처(에이전트) 프로세스가 비동기 영속화
+    category: data-pipeline
+    bottlenecks: [host-sync, serialization, postprocessing-cost]
+    evidence:
+      - path: dlrover/trainer/torch/flash_checkpoint/engine.py
+        symbol: CheckpointEngine.save_state_dict_to_memory
+      - path: dlrover/python/elastic_agent/torch/ckpt_saver.py
+        symbol: SharedMemoryHandler / AsyncCheckpointSaver
+      - path: docs/blogs/flash_checkpoint.md
+        symbol: "Asynchronous Persistence"
+    excerpt: |
+      if iter_num % save_memory_interval == 0:
+          checkpointer.save_checkpoint(step, state_dict, ckpt_path, storage_type=StorageType.MEMORY)
+      if iter_num % save_storage_interval == 0:
+          checkpointer.save_checkpoint(step, state_dict, ckpt_path, storage_type=StorageType.DISK)
+    effect: {claim: "SSD 대비 10배, NAS 대비 약 100배, 65B 수천 GPU goodput 90%→95%", source: docs/blogs/flash_checkpoint.md, conditions: "A100 PCIe4 32GB/s"}
+    pitfalls:
+      - "첫 저장 때 상태 크기만큼 공유 메모리를 한 번에 잡음 — 호스트 RAM 이 GPU 상태 합 이상 필요"
+      - "모든 랭크의 step 일치를 검사(verify_all_rank_step_consistent) 해야 섞인 체크포인트를 피함"
+    training_use: 메모리 저장을 자주(예: 매 수십 스텝), 디스크 저장은 드물게 — 장애 시 날아가는 스텝 수를 줄인다.
+  - id: in-memory-restart-and-breakpoint-persist
+    new: true
+    name: 학습 프로세스 장애 시 에이전트가 공유 메모리 체크포인트를 긴급 영속화, 재시작 프로세스는 디스크 대신 메모리에서 적재
+    category: data-pipeline
+    bottlenecks: [straggler, wallclock-eval-cost]
+    evidence:
+      - path: docs/blogs/flash_checkpoint.md
+        symbol: "Persist at Break Point and In-Memory Recovery"
+      - path: dlrover/trainer/torch/flash_checkpoint/engine.py
+        symbol: get_state_dict_from_memory
+    excerpt: null
+    effect: {claim: "수천 GPU 실제 장애의 약 75% 가 프로세스 재시작만으로 복구(NCCL 이상·네트워크 지터)", source: docs/blogs/flash_checkpoint.md, conditions: "Ant 내부 학습"}
+    pitfalls: ["하드웨어 고장 노드는 메모리도 잃음 — 노드 간 복제본 필요"]
+    training_use: 프로세스만 죽는 흔한 장애에서 원격 저장소 읽기 없이 수 초 재개.
+  - id: cross-node-memory-ckpt-replica
+    new: true
+    name: 백업 그룹 노드끼리 공유 메모리 체크포인트를 서로 복제, 교체 노드는 이웃 메모리에서 gather
+    category: data-pipeline
+    bottlenecks: [network-bandwidth]
+    evidence:
+      - path: dlrover/trainer/torch/flash_checkpoint/replica.py
+        symbol: CkptReplicaManger.backup / gather
+    excerpt: null
+    effect: null
+    pitfalls: ["백업 그룹은 NODE_RANK 가 아니라 랑데부 순서 위치로 묶어야 함(토폴로지 재정렬 시 둘이 다름 — 코드 주석)"]
+    training_use: 노드 하나가 통째로 교체돼도 원격 저장소 없이 재개.
+  - id: pairwise-regroup-straggler-precheck
+    new: true
+    name: 학습 전 노드를 짝지어 DDP 과제 실행 → 느린 노드를 빠른 노드와 다시 짝지어 2회 모두 느린 노드를 straggler 로 판정
+    category: diagnose
+    bottlenecks: [straggler]
+    evidence:
+      - path: docs/design/straggler-detection.md
+        symbol: "Straggler Detection with Automatic Group"
+      - path: docs/design/training-pre-check.md
+        symbol: pre-check
+    excerpt: |
+      1회: [{0,1},{2,3},{4,5}] → 시간 정렬
+      2회: [{0,5},{1,4},{2,3}] (느린+빠른 짝)
+      t_i = min(t_i0, t_i1);  t5 >> max(나머지) 이면 5 가 straggler
+    effect: null
+    pitfalls: []
+    training_use: 수작업 이분 탐색 없이 2라운드로 느린 노드를 찾아 학습 전에 뺀다.
+verification:
+  - kind: unit
+    path: dlrover/python/tests/
+    desc: 체크포인트 저장·복원·복제 단위 테스트
+benchmark_method:
+  - "goodput = 유효 스텝 계산 시간 / 전체 경과 시간 으로 장애·체크포인트 비용을 잰다(flash_checkpoint.md)"
+anti_patterns: []
+notes:
+  - "ATorch(대형 모델 학습 가속) 는 별도 저장소 intelligent-machine-learning/atorch 로 분리됨"

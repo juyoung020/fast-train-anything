@@ -1,0 +1,138 @@
+repo: bytedance/flux
+url: https://github.com/bytedance/flux
+commit: 19831ca2d820e3e782ed1d15d8b52d0898b78b26
+analyzed: 2026-12-12
+domains: [distributed-training, gpu-kernels, llm-training]
+relevance: core
+summary: ByteDance Seed 의 텐서·전문가 병렬 통신 겹치기 커널 라이브러리(FLUX·Comet 논문). AllGather·ReduceScatter·MoE scatter/gather 를 CUTLASS GEMM 의 타일 스케줄러·에필로그 안으로 넣어, 통신을 별도 커널 없이 타일 단위로 겹친다.
+speed_claims:
+  - quote: "AG+GEMM (L20) | 5.746 ms | 11.200 ms | 16.946 ms | 5.316 ms | 0.587 ms | 5.903 ms"
+    source: docs/performance.md
+    hardware: 8x L20 (PCIe)
+    precision: fp16
+    scale: "M=4096,K=12288,N=49152, TP=8"
+    step_definition: "MLP layer0 AllGather+GEMM 1회"
+    value: 2.87
+    unit: "배(torch+nccl 대비)"
+    normalized: null
+    caveats: ["torch 기준선은 '기능만 되고 최적화 안 됨'이라고 문서가 명시"]
+  - quote: "MoE layer1 (H800) | 10.452ms | 1.863ms"
+    source: docs/performance.md
+    hardware: 8x H800 NVLink
+    precision: bf16
+    scale: "M=8192,K=N=8192, TP=8, EP=1, 32 experts, topk=4"
+    step_definition: "GroupGEMM+gather+topk-reduce+reduce-scatter 1회"
+    value: 5.6
+    unit: "배(torch 대비)"
+    normalized: null
+    caveats: ["naive torch 기준선"]
+techniques:
+  - id: comm-fused-tile-scheduler-local-first
+    new: true
+    name: AllGather+GEMM 타일 순서를 내 랭크 조각부터 시작하도록 회전(도착 순서 = 계산 순서)
+    category: communication-overlap
+    bottlenecks: [communication, gpu-idle]
+    evidence:
+      - path: src/ag_gemm/sm90_all_gather_gemm_tile_scheduler.hpp
+        symbol: Sm90AGKernelTileScheduler::get_current_work
+      - path: src/gemm_rs/tile_scheduler/threadblock_swizzle.hpp
+        symbol: ThreadblockSwizzleStreamKRankOffset::get_tile_offset
+      - path: src/ag_gemm/all_gather_swizzle.hpp
+        symbol: nodes_swizzle
+    excerpt: |
+      new_M_idx = (M_idx + scheduler_params.problem_blocks_m_offset)
+                  % scheduler_params.problem_blocks_m;
+      // 다중 노드: nodes_swizzle[nnodes/2].swizzle[node_id*nnodes+local_id]
+      //   4x4 표 {0,3,2,1, 1,0,3,2, ...} 로 노드별 시작점을 엇갈림
+    effect: {claim: "AG+GEMM 16.946ms→5.903ms(L20, TP8)", source: docs/performance.md, conditions: "M=4096,K=12288,N=49152 fp16"}
+    pitfalls:
+      - "M 이 world_size·타일 M 의 배수가 아니면 경계 타일이 두 랭크 데이터를 걸쳐 두 플래그를 모두 기다려야 함(data_chunk_id_start != end 경로)"
+      - "다중 노드는 4노드까지 표로, 그 이상은 공식으로 — 노드 간 같은 원격 랭크에 몰리지 않게 엇갈리는 것이 핵심"
+    training_use: TP 학습의 QKV·MLP 첫 GEMM 에서 all-gather 를 별도 커널로 기다리지 말고, 자기 조각 타일부터 계산하며 원격 조각 도착을 숨긴다.
+  - id: tile-flag-spin-wait-in-gemm
+    new: true
+    name: GEMM 생산자 워프가 청크별 시스템 플래그를 ld.acquire.sys 로 스핀 대기 후 TMA 적재
+    category: communication-overlap
+    bottlenecks: [communication, host-sync]
+    evidence:
+      - path: include/flux/cuda/system_barrier.hpp
+        symbol: GenericSystemBarrier::wait_eq / red_release
+      - path: src/ag_gemm/sm90_all_gather_gemm_tma_warpspecialized_cooperative.hpp
+        symbol: SystemBarrier::wait_eq(params.ptr_barrier, thread_idx, data_chunk_id_end, 1)
+    excerpt: |
+      asm volatile("ld.global.acquire.sys.b32 %0, [%1];" : "=r"(state) : "l"(ptr));
+      // release: fence.acq_rel.sys; red.relaxed.sys.global.add.s32
+      if (thread_idx == 0) { while (ld_acquire(flag_ptr) != val) {} }
+      Sync::sync();
+    effect: null
+    pitfalls:
+      - "스레드 0 만 스핀하고 나머지는 sync 로 기다려야 메모리 트래픽이 적다"
+      - "복사는 다른 스트림의 cudaMemcpy(복사 엔진)로 하고 끝나면 플래그를 세움 — SM 을 복사에 쓰지 않는다(design.md)"
+      - "플래그는 다음 반복 전에 리셋 필요(local_copy_and_reset 커널)"
+    training_use: 통신 완료를 호스트 이벤트로 기다리지 않고 소비 커널 안에서 청크 단위로 기다리게 해 통신·계산 경계의 GPU 유휴를 없앤다.
+  - id: reduce-scatter-in-gemm-epilogue
+    new: true
+    name: GEMM 에필로그에서 타일 결과를 해당 랭크 버퍼로 바로 원격 쓰기(GEMM+ReduceScatter 융합)
+    category: communication-overlap
+    bottlenecks: [communication, memory-roundtrip]
+    evidence:
+      - path: src/gemm_rs/epilogue_reduce_scatter.hpp
+        symbol: reduce scatter epilogue
+      - path: src/gemm_rs/epilogue_vectorized_reduce_scatter.hpp
+        symbol: vectorized reduce scatter epilogue
+      - path: docs/design.md
+        symbol: "MLP layer1: GEMM + ReduceScatter"
+    excerpt: null
+    effect: {claim: "GEMM+RS 17.664ms→5.730ms(L20, TP8)", source: docs/performance.md, conditions: "M=4096,K=12288,N=49152 fp16"}
+    pitfalls:
+      - "Hopper 의 지속(persistent) 워프 특화 커널에선 에필로그에 원격 I/O 를 넣으면 TMA·MMA 비동기 파이프라인에 긴 거품이 생긴다 — Comet 은 별도 워프/CTA(gather_rs_ctas)로 분리(design.md)"
+      - "PCIe 기기는 전용 swizzle(threadblock_swizzle_pcie)·ring reduce 로 토폴로지별 경로가 다르다"
+    training_use: TP 의 두 번째 GEMM(row-parallel) 출력 reduce-scatter 를 별도 NCCL 호출 없이 에필로그에서 끝낸다.
+  - id: moe-comm-gemm-reschedule-hfusion
+    new: true
+    name: MoE layer0 은 M 축, layer1 은 N 축으로 타일 재배치 + 통신 전용 CTA 를 수평 융합(Comet)
+    category: communication-overlap
+    bottlenecks: [communication, load-imbalance]
+    evidence:
+      - path: docs/design.md
+        symbol: "Design of MoE kernels"
+      - path: docs/tuning_guide.md
+        symbol: GatherRSHParams(gather_rs_ctas=26)
+      - path: src/moe_gather_rs/epilogue_gather.hpp
+        symbol: gather epilogue
+    excerpt: |
+      * TopK=1 (1.87 ms): ... GatherRSHParams(gather_rs_ctas=26, n_dim=8192),
+        tile_shape=(128,256,64), kernel_schedule=Cooperative
+    effect: {claim: "MoE layer0 4.702→1.146ms, layer1 10.452→1.863ms (H800, TP8, 32E top4)", source: docs/performance.md, conditions: "M=K=N=8192"}
+    pitfalls:
+      - "통신 CTA 수(gather_rs_ctas)는 형상·기기마다 튜닝해야 함(24~30 범위가 상위)"
+    training_use: MoE 전문가 GEMM 과 all-gather/scatter/reduce-scatter 를 한 커널로, 통신용 SM 수를 튜닝 파라미터로 둔다.
+  - id: autotune-config-sweep
+    new: false
+    name: 형상·토폴로지별 타일·클러스터·스케줄 상위 5개 측정 후 C++ 설정 코드 생성
+    category: autotuning
+    bottlenecks: [developer-time, tensor-core-underuse]
+    evidence:
+      - path: docs/tuning_guide.md
+        symbol: "--tune"
+      - path: src/ag_gemm/tuning_config/config_ag_gemm_kernel_sm90_H800_tp8_nnodes1.cu
+        symbol: TuningConfigRegistry::add
+    excerpt: null
+    effect: null
+    pitfalls: ["설정은 GPU 종류·TP 크기·노드 수마다 별도 파일(H800 tp8 nnodes1 등)"]
+    training_use: 학습 형상이 고정이면 한 번 튜닝해 레지스트리에 등록, 이후 런타임 검색 없음.
+verification:
+  - kind: reference-parity
+    path: test/python/ag_gemm/test_ag_kernel.py
+    desc: torch all_gather+matmul 결과와 비교, --iters 로 시간 측정
+  - kind: bit-determinism
+    path: src/cuda/bitwise_check.cu
+    desc: 비트 단위 비교 유틸
+benchmark_method:
+  - "launch.sh 로 8 GPU 실행, torch GEMM / Comm / Total 을 나눠 표시(docs/performance.md)"
+anti_patterns:
+  - desc: "torch 기준선이 최적화되지 않은 상태라 배수가 과장될 수 있다(문서가 스스로 명시)"
+    evidence: docs/performance.md
+notes:
+  - "논문: FLUX arXiv 2406.06858, Comet arXiv 2502.19811 (MLSys25)"
+  - "Triton 판(python/flux/triton/*.py)과 AOT 컴파일 런타임(python/flux_triton/tools)도 포함"

@@ -1,0 +1,14 @@
+repo: pointwise/AirfoilMesh
+url: https://github.com/pointwise/AirfoilMesh
+commit: c805cae5885d8c50993a3028c0f3e3e8cdede989
+analyzed: 2026-12-12
+domains: [mesh, aerodynamics, cad-geometry]
+relevance: none
+summary: Pointwise(상용 메싱 툴)용 Glyph(Tcl/Tk) 스크립트 하나. NACA 4자리 익형을 만들거나 좌표 파일(Selig·Lednicer 등)을 읽어 쌍곡형 수직 압출로 경계층 메시를 만든다. 학습·시뮬 계산 고속화와 무관.
+speed_claims: []
+techniques: []
+verification: []
+benchmark_method: []
+anti_patterns: []
+notes:
+  - relevance none — GUI 스크립트 AirfoilMesh.glf 하나, 메시 생성은 Pointwise 내부 ExtrusionSolver 호출(초기 셀 높이·성장률·StopAtHeight 지정)

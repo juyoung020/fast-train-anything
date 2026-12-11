@@ -1,0 +1,90 @@
+repo: DEEPX-AI/dx_rt
+url: https://github.com/DEEPX-AI/dx_rt
+commit: 9b815efa31c1f81440e7ee3c79ba85a5bd28ca1a
+analyzed: 2026-12-12
+domains: [edge-deploy]
+relevance: partial
+summary: DEEPX NPU(DX-M1, PCIe M.2) 런타임 DX-RT 소스. InferenceEngine이 RunAsync + 콜백으로 입력을 계속 넣고, bufferCount 로 진행 중 작업 수(파이프라인 깊이)를, boundOption 으로 NPU 코어 3개 중 쓸 코어를 고른다. 지연을 전체·NPU 실행·큐 대기로 나눠 평균·표준편차를 주며, NPU 미지원 연산은 ONNX Runtime 작업(useORT)으로 넘긴다.
+speed_claims: []
+techniques:
+  - id: async-submit-callback-ring
+    new: true
+    name: RunAsync로 입력을 연속 제출하고 완료는 콜백으로 받음 — bufferCount 개 버퍼가 진행 중 작업 수(파이프라인 깊이)를 정함
+    category: async-pipelining
+    bottlenecks: [gpu-idle, host-sync, latency-bound]
+    evidence:
+      - path: lib/include/dxrt/inference_engine.h
+        symbol: InferenceEngine::RunAsync / RegisterCallback / Wait
+      - path: lib/include/dxrt/inference_option.h
+        symbol: InferenceOption::bufferCount
+      - path: examples/cpp/run_async_model_bufcount/run_async_model_bufcount.cpp
+        symbol: main
+    excerpt: |
+      option_1.bufferCount = 6; // set buffer count to 6
+      ie_1.RegisterCallback([&](TensorPtrs& outputs, void* userArg) { callback_count_1++; ... });
+      for (...) {
+          // inference asynchronously, use all npu cores
+          ie_1.RunAsync(inputPtr_1.data(), nullptr);
+      }
+    effect: null
+    pitfalls:
+      - 콜백 안에서 무거운 후처리를 하면 완료 스레드가 막혀 NPU가 다시 놂 — 후처리는 별도 큐로
+      - 버퍼 수가 너무 적으면 PCIe 전송과 NPU 실행이 겹치지 않음
+    training_use: 보드 위 정책 추론을 비동기 제출 + 콜백으로 바꿔 전처리·전송·NPU 실행을 겹친다
+  - id: accelerator-core-binding
+    new: true
+    name: 장치 목록과 NPU 코어 묶음(NPU_ALL, NPU_0, NPU_01 …)을 모델(엔진)별로 지정해 여러 모델을 코어에 나눠 배치
+    category: multi-device
+    bottlenecks: [load-imbalance, lock-contention]
+    evidence:
+      - path: lib/include/dxrt/inference_option.h
+        symbol: InferenceOption::BOUND_OPTION / devices
+    excerpt: |
+      enum BOUND_OPTION { NPU_ALL = 0, NPU_0, NPU_1, NPU_2, NPU_01, NPU_12, NPU_02 };
+      std::vector<int> devices = {};   // 비면 모든 장치
+      uint32_t boundOption = BOUND_OPTION::NPU_ALL;
+    effect: null
+    pitfalls:
+      - 두 모델이 모두 NPU_ALL 이면 코어를 놓고 경쟁 — 지연 민감 모델은 전용 코어로 고정
+    training_use: 정책·인식 모델 여러 개를 보드에서 돌릴 때 코어를 모델별로 나눠 큐 경합 제거
+  - id: latency-split-queue-device
+    new: true
+    name: 지연을 전체 latency·장치 실행 시간·큐 대기 시간으로 나눠 평균·표준편차·횟수 기록
+    category: diagnose
+    bottlenecks: [measurement-error, gpu-idle]
+    evidence:
+      - path: lib/include/dxrt/inference_engine.h
+        symbol: GetLatencyMean / GetNpuInferenceTimeMean / GetQueueWaitTimeMean
+    excerpt: |
+      double GetLatencyMean() const;
+      double GetNpuInferenceTimeMean() const;
+      double GetQueueWaitTimeMean() const;
+      double GetLatencyStdDev() const;
+    effect: null
+    pitfalls:
+      - 전체 지연 ≫ NPU 시간이면 병목은 전송·전후처리·큐 — NPU 최적화로는 안 줄어듦
+    training_use: 추론·학습 스텝 시간을 장치 실행·대기·전후처리로 쪼개 기록해 병목 위치를 먼저 찾는다
+  - id: backend-partition-delegation
+    new: true
+    name: NPU가 못 하는 연산은 ONNX Runtime CPU 작업으로 넘기는 이종 작업 그래프(useORT)
+    category: algo-selection
+    bottlenecks: [postprocessing-cost, developer-time]
+    evidence:
+      - path: lib/include/dxrt/inference_option.h
+        symbol: InferenceOption::useORT
+    excerpt: |
+      /** if this is true, all task will works. if false, only npu task works. */
+      bool useORT = ORT_OPTION_DEFAULT;
+    effect: null
+    pitfalls:
+      - CPU 작업이 끼면 NPU↔CPU 왕복 — 끄면 NPU 부분만 실행되므로 후처리를 직접 구현해야 함
+    training_use: NPU 미지원 후처리를 CPU 작업으로 자동 분리하되, 시간 분해로 CPU 몫을 확인
+verification: []
+benchmark_method:
+  - run_async_model_profiler 예제 + GetLatencyVector/GetNpuInferenceTimeVector 로 분포 측정
+anti_patterns:
+  - desc: CircularBuffer 가 Push/Pop 마다 mutex 를 잡음 — 고빈도 경로면 락 경합 가능(추정)
+    evidence: lib/circular_buffer.cpp
+notes:
+  - 사용자 보드(DX-M1)와 같은 런타임 — 실제 적용 가능
+  - 공개 저장소에 테스트 디렉터리가 없음(testdata.cpp 는 런타임 자가 점검용)

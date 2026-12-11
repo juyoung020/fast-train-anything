@@ -14,4 +14,3 @@ newton-physics/newton
 google-deepmind/mujoco_playground
 jrouwe/JoltPhysics
 projectchrono/chrono
-google/brax

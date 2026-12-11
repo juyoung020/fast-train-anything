@@ -2,42 +2,41 @@ repo: google-deepmind/mujoco_warp
 url: https://github.com/google-deepmind/mujoco_warp
 commit: 1dff72d5c6cf2b927816af6889bbc854f6c48eb9
 analyzed: 2026-12-12
-domains: [physics-engine, gpu-simulation, robotics, rl-env]
+domains: [physics-engine, gpu-simulation, robotics, gpu-kernels]
 relevance: core
-summary: NVIDIA Warp 로 다시 쓴 GPU MuJoCo(MJWarp). 수천 개 world 를 한 번에 스텝하는 처리량 지향 엔진으로, CUDA graph·조건부 graph 노드·world별 조기종료 megakernel·tile Cholesky·고정 용량 접촉 버퍼가 핵심.
+summary: MuJoCo 를 NVIDIA Warp 로 GPU 포팅한 MJWarp(DeepMind+NVIDIA, Newton 의 일부). 스텝 전체 CUDA graph, 장치 조건 노드(capture_while)로 수렴 루프 호스트 동기화 제거, 남은 world 만 푸는 Newton 솔버 메가커널(world=블록), occupancy 기반 스레드 수, 커널 융합·컴파일 상수 특수화, 고정 용량 접촉 풀과 overflow 플래그로 처리량을 낸다.
 speed_claims:
   - quote: "humanoid.steps_per_second 2729192.3395961127"
     source: benchmarks/README.md
     hardware: unknown
     precision: fp32
-    scale: "8192 worlds, nconmax=24, njmax=64"
-    step_definition: "nworld × nstep / run_time, 매 스텝 wp.synchronize 후 시간 누적(cli.unroll)"
-    value: 2729192
-    unit: steps/s
+    scale: "8192 worlds"
+    step_definition: "nworld×nstep/run_time"
+    value: 2730000
+    unit: world-steps/s
     normalized: null
-    caveats: ["README 의 출력 예시 — 장비 미기재", "스텝마다 동기화하므로 연속 실행 처리량보다 보수적(추정)", "jit_duration 0.34 s 는 별도 보고"]
+    caveats:
+      - 장비 미기재, README 의 출력 예시 한 줄(nworld 8192)
+      - cli.unroll 이 매 스텝 wp.synchronize() 후 시간을 더해 지연이 섞임(씨앗 메모)
 techniques:
   - id: cuda-graph-capture
     new: false
-    name: 스텝 전체를 wp.ScopedCapture 로 녹화 후 capture_launch 로 재생
+    name: 스텝 전체를 wp.ScopedCapture 로 녹화해 capture_launch 로 재생
     category: launch-sync
-    bottlenecks: [launch-overhead]
+    bottlenecks: [launch-overhead, python-overhead, gpu-idle]
     evidence:
       - path: mujoco_warp/_src/cli.py
         symbol: unroll
-    excerpt: |
-      with wp.ScopedCapture() as capture:
-        fn(*args)
-      ...
-      wp.capture_launch(graph)
+    excerpt: null
     effect: null
-    pitfalls: ["캡처 전 메모리 할당·eager warm-up 필요", "timestep·launch 차원이 바뀌면 재캡처"]
-    training_use: "RL 스텝(물리+관측+보상)을 graph 하나로 녹화해 Python 런치 오버헤드 제거."
+    pitfalls:
+      - 캡처 전 할당·eager 워밍업 1프레임 필수, dt·launch 차원이 바뀌면 재캡처
+    training_use: RL 스텝을 그래프 재생 1번으로
   - id: conditional-graph-nodes
     new: false
-    name: 미수렴 world 수(nsolving)를 장치 배열로 두고 wp.capture_while 로 솔버 반복, sleep 은 capture_if
+    name: 미수렴 world 수(nsolving)를 장치 배열로 두고 wp.capture_while 로 반복, sleep·wake 는 capture_if
     category: launch-sync
-    bottlenecks: [host-sync, launch-overhead]
+    bottlenecks: [host-sync, gpu-idle]
     evidence:
       - path: mujoco_warp/_src/solver.py
         symbol: "wp.capture_while(nsolving, while_body=_solver_iteration, ...)"
@@ -45,264 +44,151 @@ techniques:
         symbol: "wp.capture_if(woke, on_true=sleep.update_sleep, ...)"
     excerpt: |
       wp.capture_while(nsolving, while_body=_solver_iteration, m=m, d=d, ctx=ctx, nsolving=nsolving)
-      wp.atomic_sub(nsolving_out, 0, 1)  # 수렴한 world 가 감소
     effect: null
-    pitfalls: ["CUDA 12.4 이상 드라이버/툴킷 필요(warp_util.check_toolkit_driver)"]
-    training_use: "가변 반복 내부 솔버(접촉·IK)를 graph 안에서 장치 조건으로 반복해 호스트 동기화를 없앤다."
+    pitfalls:
+      - CUDA 12.4+ 필요, 조건 그래프 안 커널은 @cache_kernel 로 재생성 방지(크래시 회피)
+    training_use: 반복 솔버 수렴 판정을 GPU 안에서 — 호스트 왕복 0
   - id: per-entity-early-exit
     new: false
-    name: world별 수렴 → 남은 world 만 megakernel(블록 1개=world 1개)로, 용량 초과면 phase별 커널
-    category: divergence
-    bottlenecks: [tail-latency, load-imbalance]
+    name: 남은 world 가 메가커널 상주 용량 이하가 되면 world 당 블록 1개 메가커널로 넘겨 반복 루프를 커널 안에서 — "가장 느린 world 를 기다리지 않음"
+    category: kernel-structure
+    bottlenecks: [tail-latency, launch-overhead, low-occupancy]
     evidence:
       - path: mujoco_warp/_src/solver.py
-        symbol: "_megakernel_round / _megakernel_capacity / _solve_megakernel"
+        symbol: _megakernel_round / _megakernel_capacity / _solve_megakernel
     excerpt: |
-      def _megakernel_round(m, d, ctx, nsolving, waiting, capacity):
-        """One round per phase, and whether the worlds still solving exceed the megakernel's capacity."""
-      # Where the megakernel does not start, it takes over once this many worlds are left.
+      MEGAKERNEL_THREADS_PER_SM = 512   # 16 blocks x 32 → 128 regs/thread; 무제한이면 255 regs, 블록 절반
+      return block_size * min_grid_size // _megakernel_block_dim(m, d)   # 상주 가능 world 수
     effect: null
-    pitfalls: ["타원 원뿔·희소 Hessian 재구성은 별도 launch 가 더 빨라 megakernel 미사용(측정 근거 주석)", "megakernel 은 비결정적 atomics — deterministic 변형 없음"]
-    training_use: "배치 환경에서 수렴 반복 수가 world 마다 다르면 수렴한 것을 빼고 남은 것만 상주 블록으로 처리해 꼬리 지연을 줄인다."
-  - id: register-cap-sweep
-    new: false
-    name: megakernel 블록 32 스레드×16 블록이 SM 에 상주하도록 레지스터 128 상한
-    category: registers-occupancy
-    bottlenecks: [register-pressure, low-occupancy]
-    evidence:
-      - path: mujoco_warp/_src/solver.py
-        symbol: _megakernel_block_dim
-    excerpt: |
-      # Threads of the megakernel that must fit an SM: 16 blocks of 32 bound it at 128 registers per
-      # thread. Unbounded it takes 255 and half as many blocks are resident.
-    effect: {claim: "상한 없으면 레지스터 255, 상주 블록 절반", source: mujoco_warp/_src/solver.py, conditions: "주석"}
-    pitfalls: []
-    training_use: "개체당 블록 커널은 레지스터 상한으로 상주 블록 수를 확보한다."
-  - id: occupancy-sized-launch
+    pitfalls:
+      - sleep·결정 모드·DISCRETE 적분·희소 elliptic 에선 메가커널 미지원(_megakernel_supported)
+    training_use: 수렴 반복 수가 world 마다 다른 배치 솔버의 꼬리 지연 제거
+  - id: occupancy-sized-threads-per-world
     new: true
-    name: 커널 occupancy(최소 grid)에서 world당 스레드 수를 계산(6 waves, 워프 정렬)
+    name: wp.get_suggested_block_size 로 occupancy 를 구해 world 당 제약 행 스레드 수를 6 wave 기준·워프 배수로 결정
     category: registers-occupancy
     bottlenecks: [low-occupancy, load-imbalance]
     evidence:
       - path: mujoco_warp/_src/warp_util.py
         symbol: efc_threads_per_world
     excerpt: |
-      """Size row launches from kernel occupancy, capped at capacity and aligned to warps."""
+      block_size, min_grid_size = wp.get_suggested_block_size(kernel, device)
       # Iterative updates need extra waves as converged worlds stop contributing work.
       warps = max(1, num_waves * block_size * min_grid_size // (32 * max(1, nworld)))
+      return 32 * min(njmax // 32, warps)
     effect: null
     pitfalls: []
-    training_use: "world 수가 바뀌어도 GPU 를 채우도록 개체당 스레드 수를 occupancy 질의로 정한다."
-  - id: megakernel-whole-solve
-    new: false
-    name: linesearch 의 jv·quad·qacc/Ma/Jaref 갱신 융합 + 3개 alpha 동시 평가 + 지연 로드
-    category: kernel-structure
-    bottlenecks: [launch-overhead, memory-roundtrip, register-pressure]
+    training_use: world 수가 적을 땐 world 당 스레드를 늘려 GPU 를 채우고, 많을 땐 줄임
+  - id: kernel-fusion
+    new: true
+    name: linesearch 의 jv=J@search·이차 계수·qacc/Ma/Jaref 갱신을 한 커널로, alpha 3개 동시 평가, 필요한 분기 안에서만 늦게 로드
+    category: kernel-fusion
+    bottlenecks: [memory-roundtrip, launch-overhead, register-pressure]
     evidence:
       - path: mujoco_warp/_src/solver.py
-        symbol: "설계 주석(약 1080행) / _compute_efc_eval_pt_3alphas"
+        symbol: "설계 주석 (약 1080행) / fuse_jv = m.nv <= 50 and ..."
     excerpt: |
-      # 5. BATCHED 3-ALPHA EVALUATION - ... Performs constraint type branching once per row
-      # 6. DEFERRED DATA LOADING - efc_D and efc_frictionloss are only loaded
-      #    inside the constraint branches where they're needed, reducing register pressure
-      # Optimizations attempted but not beneficial:
-      # - Caching EFC data (Jaref, jv, quad, etc.) in shared memory tiles
-    effect: null
-    pitfalls: ["(block_dim, ls_iterations, cone_type, fuse_jv) 조합마다 별도 컴파일", "shared memory 캐시는 효과 없었음(실패 기록)"]
-    training_use: "라인서치·반복 솔버는 후보 여러 개를 한 번에 평가하고 분기·로드를 한 번만."
-  - id: compile-time-branching
-    new: false
-    name: cone_type·ls_iterations·fuse_jv 를 커널 factory 인자로 특수화, @cache_kernel 로 캐시
-    category: divergence
-    bottlenecks: [branch-divergence, recompilation]
-    evidence:
-      - path: mujoco_warp/_src/warp_util.py
-        symbol: cache_kernel
-      - path: mujoco_warp/_src/solver.py
-        symbol: "fuse_jv = m.nv <= 50 and (...)"
-    excerpt: |
-      fuse_jv = m.nv <= 50 and (not m.is_sparse or (d.qacc.device.is_cuda and d.nworld >= 4 * d.qacc.device.sm_count))
+      fuse_jv = m.nv <= 50 and (not m.is_sparse or (cuda and d.nworld >= 4 * sm_count))
       jv_stream = None if fuse_jv else side_stream(d.qacc.device)
     effect: null
-    pitfalls: []
-    training_use: "모델 상수로 분기를 컴파일 시점에 접고, factory 결과를 인자 해시로 캐시해 재컴파일을 막는다."
+    pitfalls:
+      - "실패 사례: EFC 데이터를 공유메모리 tile 에 캐시 — 효과 없음(주석)"
+    training_use: 반복 솔버 내부 단계들을 합쳐 전역 메모리 왕복 제거
+  - id: compile-time-branching
+    new: false
+    name: cone_type·ls_iterations·fuse_jv·block_dim 을 커널 팩토리 인자로 받아 분기 제거·루프 언롤
+    category: divergence
+    bottlenecks: [branch-divergence, register-pressure]
+    evidence:
+      - path: mujoco_warp/_src/solver.py
+        symbol: _solve_megakernel (@cache_kernel factory)
+    excerpt: null
+    effect: null
+    pitfalls:
+      - 조합마다 커널 컴파일
+    training_use: 장면 고정 속성을 상수로 박기
   - id: side-streams
     new: false
-    name: 의존 없는 단계(jv 계산 등)를 캡처 중 두 번째 스트림으로
+    name: 캡처 중일 때만 두 번째 스트림을 돌려줘 의존 없는 단계를 분기·합류(side_stream)
     category: launch-sync
-    bottlenecks: [low-occupancy]
+    bottlenecks: [gpu-idle]
     evidence:
       - path: mujoco_warp/_src/warp_util.py
         symbol: side_stream
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: "graph 안에서 독립 단계(센서·관측)를 보조 스트림으로 겹친다."
-  - id: auto-dense-sparse
-    new: false
-    name: jacobian=AUTO 면 nv>32 일 때 희소 제약 Jacobian/Hessian
-    category: memory-layout
-    bottlenecks: [memory-capacity, memory-bandwidth]
-    evidence:
-      - path: mujoco_warp/_src/io.py
-        symbol: is_sparse
-    excerpt: |
-      if mjm.opt.jacobian == mujoco.mjtJacobian.mjJAC_AUTO:
-        if mjm.nv > 32:
-          return True
-    effect: null
-    pitfalls: ["기존 메모(nv>60)는 이 커밋에서 nv>32 로 바뀜", "dense 는 nv 상한 넘으면 ValueError"]
-    training_use: "자유도에 따라 dense/희소를 자동 전환해 메모리와 대역폭을 맞춘다."
-  - id: tile-cholesky-shared-memory
-    new: true
-    name: CSR→dense 블록을 tile_load_indexed 로 올려 shared memory tile Cholesky, 큰 행렬은 32×32 블록 Cholesky
-    category: linear-algebra
-    bottlenecks: [memory-bandwidth, launch-overhead]
-    evidence:
-      - path: mujoco_warp/_src/block_cholesky.py
-        symbol: "(블록 Cholesky)"
-      - path: mujoco_warp/_src/solver.py
-        symbol: "wp.tile_reduce(wp.add, ...)"
-    excerpt: |
-      initial_sum = wp.tile_reduce(wp.add, wp.tile(initial, preserve_type=True))[0]
-    effect: null
-    pitfalls: ["tile 크기가 컴파일 상수라 크기별 코드 복제"]
-    training_use: "world당 작은 밀집 선형계는 블록 하나가 shared memory 에서 분해·풀이."
+    training_use: 작은 커널 둘을 그래프 안에서 병렬로 띄워 SM 유휴 감소
   - id: fixed-capacity-buffers
     new: false
-    name: nconmax/naconmax/njmax 사전 할당 + atomic_add append + overflow 플래그(world별 atomic_or)
+    name: nconmax/njmax 사전 할당 + 전 world 공용 접촉 풀에 atomic_add 로 append + overflow 검사
     category: memory-layout
     bottlenecks: [memory-capacity, correctness-risk]
     evidence:
       - path: mujoco_warp/_src/collision_driver.py
-        symbol: "cid = wp.atomic_add(ncollision_out, 0, 1)"
+        symbol: _add_geom_pair (cid = wp.atomic_add(ncollision_out, 0, 1))
       - path: mujoco_warp/_src/forward.py
         symbol: _check_overflow_builder
-    excerpt: |
-      cid = wp.atomic_add(ncollision_out, 0, 1)  # kernel_analyzer: ignore[atomic]
-      prev = wp.atomic_or(overflow_out, worldid, OverflowType.BADQACC)
+    excerpt: null
     effect: null
-    pitfalls: ["한도 초과 접촉은 버려지고 빨라 보임 — nightly 가 overflow 0 확인"]
-    training_use: "가변 개수 이벤트는 고정 용량+원자 append+overflow 카운터, 학습 로그에 overflow 를 함께 출력."
-  - id: ieee-division-for-parity
-    new: true
-    name: CUDA 에서 __fdiv_rn(정확 반올림 나눗셈)로 CPU 와 같은 결과
-    category: precision
-    bottlenecks: [numerical-drift, correctness-risk]
+    pitfalls:
+      - 초과 접촉은 조용히 버려짐 — --measure_alloc, overflow_behavior=error 로 맞춤
+    training_use: 동적 접촉을 정적 메모리로, 넘침은 지표로 보고
+  - id: auto-dense-sparse
+    new: false
+    name: nv>60 이면 CSR 질량행렬, 작은 것은 tile Cholesky(공유메모리), 큰 Hessian 은 32×32 블록 Cholesky
+    category: linear-algebra
+    bottlenecks: [memory-capacity]
     evidence:
-      - path: mujoco_warp/_src/solver.py
-        symbol: _div_rn
-    excerpt: |
-      @wp.func_native(snippet="""
-      #if defined(__CUDA_ARCH__)
-        return __fdiv_rn(x, y);
-      #else
-        return x / y;
-      #endif""")
-    effect: null
-    pitfalls: ["fast-math 근사 나눗셈은 CPU 참조·결정성 대조를 깨뜨릴 수 있음(추정: 그래서 민감한 곳만 rn)"]
-    training_use: "GPU 포팅을 CPU 참조와 비트/근접 대조할 때 민감한 연산만 정확 반올림 인트린식으로 고정."
-  - id: fp32-noise-aware-tolerance
+      - path: mujoco_warp/_src/block_cholesky.py
+        symbol: block Cholesky
+      - path: mujoco_warp/_src/smooth.py
+        symbol: _tile_cholesky_factorize_block
+    excerpt: null
+    effect: {claim: "Aloha clutter(nv=136, 2048 worlds) 408 MB → 84 MB", source: mujoco_warp/_src/types.py, conditions: "씨앗 메모"}
+    pitfalls: []
+    training_use: 자유도에 따라 밀집/희소 자동 선택
+  - id: f32-noise-aware-tolerance
     new: true
-    name: f32 잡음 바닥(_ALPHA_NOISE_EPS·|q1|)을 수렴·수락 허용오차 하한으로
+    name: fp32 잡음 바닥(_ALPHA_NOISE_EPS × |q1|)을 수렴 허용오차에 반영해 도달 불가능한 gtol 로 헛반복하지 않기
     category: convergence-control
-    bottlenecks: [numerical-drift, iteration-count]
+    bottlenecks: [iteration-count, numerical-drift]
     evidence:
       - path: mujoco_warp/_src/solver.py
-        symbol: "gtol_accept / _ALPHA_NOISE_EPS"
+        symbol: "gtol_accept = wp.max(gtol, _ALPHA_NOISE_EPS * q1_abs)"
     excerpt: |
-      # set acceptance tolerance to avoid exceeding gtol in f32
       gtol_accept = wp.max(gtol, _ALPHA_NOISE_EPS * q1_abs)
       ls_converged = wp.abs(p0[1]) < _ALPHA_NOISE_EPS * q1_abs
     effect: null
     pitfalls: []
-    training_use: "FP32 GPU 솔버의 종료 기준을 FP64 값 그대로 쓰면 영원히 반복 — 잡음 바닥으로 하한."
-  - id: island-sleep-skip
-    new: true
-    name: island 분할 솔버 + 잠든 트리 조기 return
-    category: divergence
-    bottlenecks: [algorithmic-complexity]
-    evidence:
-      - path: mujoco_warp/_src/island.py
-        symbol: "(island 분할)"
-      - path: mujoco_warp/_src/sleep.py
-        symbol: "_tree_asleep"
-    excerpt: null
-    effect: null
-    pitfalls: ["megakernel 은 잠든 DOF 를 마스크하지 않아 sleep 과 함께 못 씀"]
-    training_use: "정지한 물체가 많은 장면(조작 과제)에서 잠든 부분 계산을 건너뛴다."
-  - id: kernel-cache-in-ci
-    new: true
-    name: CI 에서 Warp 커널 캐시를 소스 해시 키로 복원
-    category: jit-compilation
-    bottlenecks: [recompilation, developer-time]
-    evidence:
-      - path: .github/workflows/nightly.yml
-        symbol: "Restore Warp kernel cache"
-    excerpt: |
-      path: ~/.cache/warp
-      key: warp-benchmarks-...-${{ hashFiles('uv.lock', 'mujoco_warp/**/*.py') }}
-    effect: null
-    pitfalls: []
-    training_use: "JIT 커널 캐시를 소스 해시로 보존해 반복 실행·CI 의 컴파일 시간을 없앤다."
+    training_use: fp32 GPU 솔버의 종료 조건을 정밀도에 맞춰 반복 횟수 절약
   - id: reference-parity-test
     new: false
-    name: 모듈별 *_test.py 가 mujoco.mj_step/mj_forward 와 필드별 대조
+    name: 모듈마다 *_test.py 가 CPU mujoco.mj_step/mj_forward 와 필드별 assert_allclose
     category: verification
     bottlenecks: [correctness-risk]
     evidence:
       - path: mujoco_warp/_src/forward_test.py
-        symbol: "(CPU MuJoCo 대조)"
+        symbol: ForwardTest
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: "GPU 환경 포팅은 CPU 원본과 필드별 allclose 테스트를 모듈마다 짝으로."
-  - id: bit-determinism-test
-    new: false
-    name: deterministic 인자를 가진 커널 factory 를 찾아 두 번 실행 비트 비교
-    category: verification
-    bottlenecks: [correctness-risk]
-    evidence:
-      - path: mujoco_warp/_src/determinism_test.py
-        symbol: "(결정성 테스트)"
-    excerpt: null
-    effect: null
-    pitfalls: ["atomic 순서 의존 필드는 제외"]
-    training_use: "학습 재현성이 필요하면 결정적 변형 커널과 비트 비교 테스트를 둔다."
-  - id: kernel-static-analyzer
-    new: true
-    name: Warp 커널 AST 분석기(LSP/VSCode, pre-commit)로 atomic 등 위험 패턴 표시
-    category: verification
-    bottlenecks: [correctness-risk, developer-time]
-    evidence:
-      - path: contrib/kernel_analyzer/kernel_analyzer/ast_analyzer.py
-        symbol: "(AST 분석)"
-    excerpt: |
-      wp.atomic_add(nsolving_out, 0, 1)  # kernel_analyzer: ignore[atomic]
-    effect: null
-    pitfalls: []
-    training_use: "GPU 환경 코드에 비결정 atomic 사용을 정적 검사로 드러내고 의도적 사용만 주석으로 허용."
+    training_use: GPU 포팅의 정답 기준
 verification:
   - kind: reference-parity
     path: mujoco_warp/_src/forward_test.py
-    desc: "CPU MuJoCo 와 필드별 assert_allclose"
+    desc: CPU MuJoCo 와 필드별 대조(5e-5 수준, 씨앗 메모)
   - kind: bit-determinism
     path: mujoco_warp/_src/determinism_test.py
-    desc: "deterministic 커널 factory 두 번 실행 비트 비교"
+    desc: deterministic 인자 커널 팩토리를 찾아 두 번 실행 비트 비교
   - kind: static-analysis
     path: contrib/kernel_analyzer
-    desc: "커널 AST 분석기(atomic 표시)"
-  - kind: ci-perf-gate
-    path: .github/workflows/nightly.yml
-    desc: "벤치 스위트를 --nworld=1 CPU 로 돌려 overflow 0 확인, 별도 systemd 타이머로 GPU 야간 스윕을 gh-pages 에 게시"
+    desc: pre-commit 에서 atomic 사용 등 표시
 benchmark_method:
-  - "benchmarks/<scene>/__init__.py 의 BENCHMARKS(nworld, nconmax, njmax, replay npz 제어열), run.py 가 jit_duration·run_time·steps_per_second·converged_worlds·계층별 event_trace 출력"
-  - "contrib/systemd: 야간 sweep.py 가 HEAD 까지 순방향 스윕해 결과를 gh-pages 로 푸시"
+  - "benchmarks/<scene>/__init__.py 의 BENCHMARKS(nworld, nconmax, njmax, replay 제어열), jit 시간·steps_per_second·converged_worlds·event_trace"
 anti_patterns:
-  - desc: "cli.unroll 이 매 스텝 wp.synchronize 후 시간을 더함 — 스텝 지연이 처리량에 섞임"
-    evidence: mujoco_warp/_src/cli.py
-  - desc: "EFC 데이터를 shared memory tile 에 캐시하는 최적화는 효과 없었음(기록된 실패)"
+  - desc: EFC 데이터 공유메모리 캐시는 효과 없었음(설계 주석의 실패 사례)
     evidence: mujoco_warp/_src/solver.py
-notes:
-  - "seed 메모의 dense/sparse 기준 nv>60 은 이 커밋에서 nv>32(io.is_sparse)."
-  - "speculative contacts(연속 충돌) 벤치가 추가됨: benchmarks/speculative."
+  - desc: 매 스텝 synchronize 후 시간 합산은 처리량에 지연을 섞음
+    evidence: mujoco_warp/_src/cli.py
+notes: []

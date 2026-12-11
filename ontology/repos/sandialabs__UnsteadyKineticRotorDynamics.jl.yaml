@@ -1,0 +1,49 @@
+repo: sandialabs/UnsteadyKineticRotorDynamics.jl
+url: https://github.com/sandialabs/UnsteadyKineticRotorDynamics.jl
+commit: 73faed7239206b012e98d62e2f5787abe978d0b8
+analyzed: 2026-12-12
+domains: [aerodynamics, reduced-order-model, ode-dae]
+relevance: partial
+summary: 풍력·조류 로터의 비정상 응답을 "매 스텝 정상 CCBlade 해 + 1차 저역통과 필터"로 근사하는 작은 Julia 패키지(소스 1파일). 동적 유입(dynamic inflow) 상미분방정식 대신 지수 가중 w=exp(-dt/τ) 로 단면 출력 15개를 제자리 브로드캐스트 갱신, τ 는 Rtip/V_wake 로 무차원화. ForwardDiff↔FiniteDiff 자코비안 대조 테스트. 속도 주장·벤치 없음.
+speed_claims: []
+techniques:
+  - id: quasi-steady-lowpass-rom
+    new: true
+    name: 비정상 동역학을 정상 해 + 1차 저역통과(지수 가중)로 대체
+    category: model-reduction
+    bottlenecks: [compute-bound, iteration-count]
+    evidence:
+      - path: src/UnsteadyKineticRotorDynamics.jl
+        symbol: _filter_outputs! (prev .= prev .* w .+ cur .* (1-w))
+      - path: docs/src/theory.md
+        symbol: Low-Pass Filter (w = exp(-dt / tau_near), tau_dim = tau * Rtip / V_wake_old)
+    excerpt: |
+      prev_Np .= prev_Np .* w .+ cur_Np .* wp
+    effect: null
+    pitfalls:
+      - 시간 상수 2개(tau_near, tau_far)는 보정해야 하는 경험 파라미터 — 물리 검증 데이터 대조는 저장소에 없음
+      - w=exp(-dt/τ) 형이라 dt 가 커도 안정(무조건 안정한 지수 적분) — 대신 정확도는 정상 해의 품질에 묶임
+    training_use: 비싼 비정상 공력 모델 대신 정상 룩업/해 + 1차 지연으로 학습용 시뮬 스텝을 싸게 만든다.
+  - id: inplace-broadcast-update
+    new: true
+    name: 출력 구조체 필드를 제자리 융합 브로드캐스트(.=)로 갱신해 스텝당 할당 없음
+    category: memory-saving
+    bottlenecks: [memory-roundtrip]
+    evidence:
+      - path: src/UnsteadyKineticRotorDynamics.jl
+        symbol: _filter_outputs! / unsteady_step!
+    effect: null
+    pitfalls:
+      - _ifw_ops 경로는 similar(Vx_base) 로 매 호출 할당
+    training_use: Julia 시뮬 스텝 상태 갱신은 .= 로 써서 GC 를 피한다.
+verification:
+  - kind: reference-parity
+    path: test/windturbine_time_gradients.jl
+    desc: 시간 평균 응답의 ForwardDiff 자코비안을 FiniteDiff 중앙차분과 rtol 1e-2 로 대조
+  - kind: unit
+    path: test/unsteady.jl
+    desc: 비정상 스텝 단위 테스트(사인 입력·기둥 운동 포함)
+benchmark_method: []
+anti_patterns: []
+notes:
+  - 속도 저장소가 아니라 모델 축약 사례 하나로만 의미. ifw=true(OpenFAST 유입) 경로는 AD 불가(README).

@@ -1,0 +1,92 @@
+repo: MoonshotAI/checkpoint-engine
+url: https://github.com/MoonshotAI/checkpoint-engine
+commit: 0ac607299eb711cdd6b164e9eba04a7ade9cf98b
+analyzed: 2026-12-12
+domains: [rl-system, llm-inference, distributed-training]
+relevance: core
+summary: Moonshot(Kimi) 의 RL 가중치 갱신 미들웨어. 추론 엔진(vLLM) 옆에 붙은 ParameterServer 가 CPU 의 학습 가중치를 버킷 단위 H2D→broadcast→CUDA IPC 공유 버퍼→엔진 reload 3단계 파이프라인(이중 버퍼)으로 제자리 갱신. Kimi-K2 1T 를 수천 GPU 에 약 20초.
+speed_claims:
+  - quote: "updating our Kimi-K2 model (1 Trillion parameters) across thousands of GPUs takes about 20s."
+    source: README.md
+    hardware: H20 수천 장
+    precision: mixed
+    scale: "1T 파라미터, FP8"
+    step_definition: "전체 가중치 제자리 갱신 1회"
+    value: 20
+    unit: s
+    normalized: null
+    caveats: ["표: Kimi-K2 FP8 256xH20 TP16 broadcast 16.04s(버킷 8GiB)"]
+  - quote: "Qwen3-235B-A22B-Instruct-2507 (BF16) | 8xH800 TP8 | 0.33s | 6.22s (2.67GiB)"
+    source: README.md
+    hardware: 8x H800
+    precision: bf16
+    scale: "235B MoE, TP8"
+    step_definition: "broadcast 갱신 1회(메타 수집 0.33s 별도)"
+    value: 6.22
+    unit: s
+    normalized: null
+    caveats: ["vLLM v0.10.2rc1, GPU 마다 NUMA 노드 고정"]
+techniques:
+  - id: bucketed-weight-broadcast-pipeline
+    new: true
+    name: 가중치를 버킷으로 나눠 H2D·broadcast·엔진 reload 를 이중 버퍼로 겹치는 RL 가중치 동기화
+    category: async-pipelining
+    bottlenecks: [pcie-transfer, communication, gpu-idle]
+    evidence:
+      - path: checkpoint_engine/ps.py
+        symbol: ParameterServer._update_per_bucket
+      - path: checkpoint_engine/ps.py
+        symbol: ParameterServer._detect_bucket_size
+    excerpt: |
+      buffer = torch.empty(bucket_size * 2, dtype=torch.uint8, device=...)
+      handle = ipc_handler.export(buffer)         # 엔진과 CUDA IPC 공유
+      start = gidx % 2 * bucket_size              # 이중 버퍼 핑퐁
+      buffer_b.data.copy_(h2d_buffer[: bucket.size])
+      dist.broadcast(buffer_b, src=receiver_rank, group=ranks_group)
+      socket.send_pyobj(_to_named_tensor(bucket.items, gidx % 2 * bucket_size))
+    effect: {claim: "Kimi-K2 1T 수천 GPU 약 20초, 보고서 기준 30초 미만", source: README.md, conditions: "FP8, vLLM"}
+    pitfalls:
+      - "가장 큰 텐서가 남은 메모리/3 보다 크면 h2d 버퍼를 끄고 직렬 모드로 후퇴(_detect_bucket_size)"
+      - "매 버킷 all_reduce(ret_code)+synchronize 로 실패를 조기 감지 — 그만큼 버킷마다 동기 비용"
+      - "GPU 를 NUMA 노드에 고정해야 H2D 속도가 안정"
+    training_use: 동일 GPU 에 학습·추론을 같이 둔 RL 에서 매 반복 가중치 갱신 시간을 수 초로 줄인다.
+  - id: p2p-weight-transfer-elastic-join
+    new: true
+    name: 새로 합류한 추론 인스턴스는 기존 인스턴스 CPU 에서 RDMA P2P(Mooncake transfer engine)로 가중치 수신, 송수신 쌍별 버킷 배정 최적화
+    category: communication-overlap
+    bottlenecks: [network-bandwidth, load-imbalance]
+    evidence:
+      - path: checkpoint_engine/p2p_store.py
+        symbol: P2PStore
+      - path: README.md
+        symbol: "Optimized P2P Bucket Assignment"
+    excerpt: null
+    effect: {claim: "Kimi-K2 FP8 16 GPU 갱신 17.49s(broadcast 14.36s)", source: README.md, conditions: "16xH20 TP16"}
+    pitfalls: ["XPU 는 P2P 미지원"]
+    training_use: 장애 재시작·탄력 확장된 롤아웃 인스턴스를 서비스 중인 인스턴스에 영향 없이 따라잡게 한다.
+  - id: pinned-host-staging
+    new: false
+    name: 체크포인트 가중치를 재사용 핀 메모리에 상주(제자리 unpin 지원)
+    category: data-pipeline
+    bottlenecks: [pcie-transfer]
+    evidence:
+      - path: checkpoint_engine/pin_memory.py
+        symbol: pin memory pool
+      - path: tests/test_reuse_pin_memory.py
+        symbol: reuse pin memory test
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 매 갱신마다 핀 메모리를 다시 잡지 않는다.
+verification:
+  - kind: unit
+    path: tests/test_update.py
+    desc: 갱신 후 엔진 가중치 대조, 버킷 배정·IPC·장벽 단위 테스트
+  - kind: reference-parity
+    path: tests/test_xpu_parity.py
+    desc: XPU 경로와 CUDA 경로 결과 대조
+benchmark_method:
+  - "examples/update.py 로 GatherMetas / Broadcast / P2P 시간을 버킷 크기와 함께 표기"
+anti_patterns: []
+notes:
+  - "Kimi-K2 보고서(arXiv 2507.20534)에 파이프라인 상세, k1.5 보고서는 Megatron↔vLLM 사이드카 shim 으로 처음 소개"

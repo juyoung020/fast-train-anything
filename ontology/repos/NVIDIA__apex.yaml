@@ -1,0 +1,96 @@
+repo: NVIDIA/apex
+url: https://github.com/NVIDIA/apex
+commit: dd26d1c2da71fe2b93242976c2e1c69b7e4dc991
+analyzed: 2026-12-12
+domains: [gpu-kernels, dl-optimizer, llm-training]
+relevance: core
+summary: PyTorch 확장(혼합 정밀·분산 학습 도구). 핵심은 multi_tensor_apply — 수백 개 파라미터 텐서를 메타데이터 구조체 하나로 묶어 커널 몇 번에 처리하는 융합 옵티마이저(Adam/LAMB), CUDA Graph 캡처 가능한 옵티마이저(step·lr·inv_scale 을 장치 텐서로), 융합 LayerNorm. 많은 기능이 PyTorch 본체로 흡수됨.
+speed_claims: []
+techniques:
+  - id: launch-coalescing
+    new: false
+    name: multi_tensor_apply — 텐서 주소·크기·블록→(텐서,청크) 표를 커널 인자 구조체로 넘겨 텐서 수백 개를 launch 몇 번으로
+    category: launch-sync
+    bottlenecks: [launch-overhead, python-overhead]
+    evidence:
+      - path: csrc/multi_tensor_apply.cuh
+        symbol: TensorListMetadata / multi_tensor_apply
+    excerpt: |
+      constexpr int depth_to_max_tensors[6] = {110, 64, 48, 36, 30, 24};   // 커널 인자 4KB 한도에 맞춘 용량
+      constexpr int depth_to_max_blocks[6] = {320, 320, 320, 320, 320, 320};
+      tl.block_to_tensor[loc_block_info] = loc_tensor_info - 1;
+      tl.block_to_chunk[loc_block_info] = chunk;
+      if (tensors_full || blocks_full || last_chunk) multi_tensor_apply_kernel<<<loc_block_info, block_size, 0, stream>>>(...);
+    effect: null
+    pitfalls:
+      - 표 용량은 커널 인자 크기 한도에 묶임 — depth(텐서 리스트 수)가 클수록 한 번에 담는 텐서 수 감소
+      - 텐서가 걸쳐 끝나면 마지막 텐서를 다음 배치 0번으로 옮겨 이어 처리(코드)
+    training_use: 정책·가치망 파라미터 수십~수백 개를 매 스텝 옵티마이저가 텐서별 커널로 돌리지 않게 묶는다
+  - id: fused-optimizer-kernel
+    new: true
+    name: Adam 의 m·v·p 갱신·편향 보정·가중치 감쇠·기울기 역스케일을 원소당 한 번 로드/스토어로 융합(ILP 4)
+    category: kernel-fusion
+    bottlenecks: [memory-bandwidth, launch-overhead]
+    evidence:
+      - path: csrc/multi_tensor_adam.cu
+        symbol: AdamFunctor (ILP=4, r_g/r_p/r_m/r_v 레지스터)
+    excerpt: |
+      #define ILP 4
+      for (i_start = 0; i_start < n && i_start < chunk_size; i_start += blockDim.x * ILP) {
+        MATH_T r_g[ILP], r_p[ILP], r_m[ILP], r_v[ILP];   // 레지스터에 4원소씩, 독립 명령으로 지연 숨김
+    effect: null
+    pitfalls:
+      - 정렬이 맞을 때만 벡터 로드 경로(is_aligned) — 아니면 스칼라
+    training_use: 옵티마이저 단계는 순수 메모리형 — 원소당 읽기 4·쓰기 3 을 한 커널로 묶는 것이 상한
+  - id: graph-capturable-optimizer
+    new: true
+    name: step·lr·inv_scale 을 장치 텐서로 두고 커널이 포인터로 읽어 옵티마이저를 CUDA Graph 에 캡처 가능하게(호스트 스칼라 제거)
+    category: gpu-residency
+    bottlenecks: [host-sync, launch-overhead, gpu-idle]
+    evidence:
+      - path: csrc/multi_tensor_adam.cu
+        symbol: AdamCapturableFunctor (const float* lr, const float* inv_scale, *step)
+      - path: apex/optimizers/fused_adam.py
+        symbol: FusedAdam(capturable=True)
+    excerpt: |
+      beta1_correction = 1 - pow(beta1, *step);      // step 을 장치에서 읽음
+      r_g[ii] = static_cast<MATH_T>(g[i]) * (*inv_scale);
+      if (*noop_gmem == 1) return;                    // 오버플로 시 장치 플래그로 건너뜀(호스트 확인 없음)
+    effect: null
+    pitfalls:
+      - capturable 이면 lr 을 GPU 텐서로 바꿔야 함(fused_adam.py), 스케줄러가 호스트 float 를 쓰면 그래프와 충돌
+    training_use: 학습 스텝 전체(순방향·역방향·옵티마이저)를 한 CUDA Graph 로 묶으려면 스칼라 하이퍼파라미터를 장치 텐서로
+  - id: no-host-sync
+    new: false
+    name: AMP 오버플로 검사 결과를 noop_flag 장치 메모리로 전달해 다음 커널이 스스로 건너뜀
+    category: launch-sync
+    bottlenecks: [host-sync]
+    evidence:
+      - path: csrc/multi_tensor_apply.cuh
+        symbol: noop_flag
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 스케일러 inf 검사를 .item() 없이 장치 플래그로
+  - id: fused-norm-and-activation
+    new: false
+    name: 융합 LayerNorm(contrib 은 행 크기별 커널 특성 템플릿 + 반-CUDA 역전파)
+    category: kernel-fusion
+    bottlenecks: [memory-bandwidth]
+    evidence:
+      - path: apex/contrib/csrc/layer_norm/ln_fwd_kernels.cuh
+        symbol: ln_fwd_kernel
+      - path: apex/contrib/csrc/layer_norm/ln_kernel_traits.h
+        symbol: Kernel_traits
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 고정 은닉 크기별로 특수화된 정규화 커널
+verification:
+  - kind: unit
+    path: tests/
+    desc: 옵티마이저·정규화 결과를 torch 참조와 비교하는 단위 테스트
+benchmark_method: []
+anti_patterns: []
+notes:
+  - FusedAdam·multi_tensor 방식은 PyTorch torch.optim(foreach/fused=True) 로 흡수됨 — 새 코드는 본체 사용 권장(추정:)

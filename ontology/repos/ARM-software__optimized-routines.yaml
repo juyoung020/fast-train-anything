@@ -1,0 +1,99 @@
+repo: ARM-software/optimized-routines
+url: https://github.com/ARM-software/optimized-routines
+commit: 38b7e2becbc24c8818186f66497bbe3578e8162c
+analyzed: 2026-12-12
+domains: [cpu-simd, linear-algebra-lib]
+relevance: core
+summary: Arm 이 glibc·bionic·LLVM libc 에 공급하는 최적화 루틴(수학 함수 스칼라·AdvSIMD·SVE, memcpy 등 문자열). 벡터 수학은 정확도 등급 디렉터리(cr/ha/la/pa) 로 나뉘고, 소스마다 TEST_ULP·TEST_INTERVAL 주석으로 오차 한계와 시험 구간을 박아 둔다. 상수 여러 개를 한 벡터에 담아 by-lane FMA 로 레지스터를 아끼고, 특수 경로는 out-of-line.
+speed_claims: []
+techniques:
+  - id: ulp-accuracy-tiers
+    new: true
+    name: "디렉터리로 정확도 등급 구분 — cr(정확 반올림)·ha(<1 ULP)·la(<3.5 ULP)·pa(맞춤 절충), 함수마다 TEST_ULP 로 실측 최대 오차 기록"
+    category: precision
+    bottlenecks: [instruction-throughput, numerical-drift]
+    evidence:
+      - path: math/README.md
+        symbol: "cr/ ha/ la/ pa/"
+      - path: math/aarch64/advsimd/la/expf.c
+        symbol: "TEST_ULP (MATH_NAME (advsimd, la, f32, exp), 1.49)"
+    excerpt: |
+      /* Single-precision vector expf routine.
+         The maximum error is 1.44 +0.5 ULP: */
+      TEST_ULP (MATH_NAME (advsimd, la, f32, exp), 1.49)
+      TEST_SYM_INTERVAL (MATH_NAME (advsimd, la, f32, exp), 0x1p-23, SpecialBound, 50000)
+    effect: null
+    pitfalls: []
+    training_use: 활성 함수는 la, 누적 물리량은 ha — 오차 한계를 테스트 주석으로 고정
+  - id: lane-indexed-constant-packing
+    new: true
+    name: 스칼라 상수 4개(ln2_hi, ln2_lo, c0, c2) 를 구조체에 나란히 두고 vld1q 한 번으로 한 레지스터에 적재, vfmsq_laneq/vfmaq_laneq 로 레인 지정 FMA — 상수 레지스터 4개를 1개로
+    category: registers-occupancy
+    bottlenecks: [register-pressure, instruction-throughput]
+    evidence:
+      - path: math/aarch64/advsimd/la/expf.c
+        symbol: "ln2_c02 / vfmsq_laneq_f32"
+    excerpt: |
+      float32x4_t ln2_c02 = vld1q_f32 (&d->ln2_hi);
+      float32x4_t n = vrndaq_f32 (vmulq_f32 (x, d->inv_ln2));
+      float32x4_t r = vfmsq_laneq_f32 (x, n, ln2_c02, 0);
+      r = vfmsq_laneq_f32 (r, n, ln2_c02, 1);
+      float32x4_t p = vfmaq_laneq_f32 (d->c1, r, ln2_c02, 2);
+      float32x4_t q = vfmaq_laneq_f32 (d->c3, r, ln2_c02, 3);
+    effect: null
+    pitfalls: [x86 에는 레인 지정 FMA 가 없어 그대로 이식 불가(브로드캐스트 필요)]
+    training_use: NEON 커널에서 상수 벡터가 레지스터를 잡아먹으면 레인 지정 FMA 로 묶음
+  - id: uniform-fastpath-vector-check
+    new: true
+    name: vcageq 로 |x| 가 경계를 넘는 레인이 하나라도 있는지(v_any_u32) 검사, 특수 경로는 NOINLINE 별도 함수로 빼 핫패스 레지스터·코드 크기 보호
+    category: divergence
+    bottlenecks: [branch-divergence, register-pressure]
+    evidence:
+      - path: math/aarch64/advsimd/la/expf.c
+        symbol: "vcageq_f32 / v_any_u32 / expf_special"
+    excerpt: |
+      uint32x4_t cmp = vcageq_f32 (x, d->special_bound);
+      if (unlikely (v_any_u32 (cmp)))
+        return expf_special (poly, n, e, cmp, scale, &d->special_data);
+      return vfmaq_f32 (scale, poly, scale);
+    effect: null
+    pitfalls: ["주석: 경계를 실제 오버플로보다 앞당겨 잡아 일부 정상 입력도 특수 경로로 감(절대값 비교 하나로 단순화한 대가)"]
+    training_use: 정상 입력 위주 함수는 '하나라도 특수?' 검사 1회 + 느린 경로 분리
+  - id: masked-tail-handling
+    new: true
+    name: "memcpy — 0..32·33..128 바이트는 앞·뒤에서 겹쳐 쓰는 고정 로드/저장으로 분기 최소화, 큰 복사는 16B 정렬 후 64B 루프, 마지막은 끝에서 64B 겹쳐 복사"
+    category: simd-intrinsics
+    bottlenecks: [branch-divergence, memory-bandwidth]
+    evidence:
+      - path: string/aarch64/memcpy-advsimd.S
+        symbol: "Small copies: 0..32 bytes / Write the last iteration and copy 64 bytes from the end"
+    excerpt: |
+      /* Small copies: 0..32 bytes.  */
+      /* Copy 0..3 bytes using a branchless sequence.  */
+      /* Copy 16 bytes and then align src to 16-byte alignment.  */
+      /* Write the last iteration and copy 64 bytes from the end.  */
+    effect: null
+    pitfalls: []
+    training_use: 가변 길이 버퍼 복사·패딩 제거에서 꼬리를 겹쳐 쓰기로 처리
+  - id: vector-math-library
+    new: true
+    name: "exp(x)=2^n(1+poly(r)), r 을 ln2 hi/lo 두 항으로 축소, 지수 비트에 정수 n 을 시프트 가산해 스케일 생성"
+    category: simd-intrinsics
+    bottlenecks: [instruction-throughput]
+    evidence:
+      - path: math/aarch64/advsimd/la/expf.c
+        symbol: "vshlq_n_u32 (..., 23) / exponent_bias"
+    excerpt: |
+      uint32x4_t e = vshlq_n_u32 (vreinterpretq_u32_s32 (vcvtq_s32_f32 (n)), 23);
+      float32x4_t scale = vreinterpretq_f32_u32 (vaddq_u32 (e, d->exponent_bias));
+    effect: null
+    pitfalls: []
+    training_use: softmax·GAE 할인 계산의 exp 를 벡터판으로
+verification:
+  - kind: reference-parity
+    path: math/include/test_defs.h
+    desc: 소스 내 TEST_ULP/TEST_INTERVAL 주석을 읽어 고정밀 참조(MPFR) 대비 ULP 를 구간별 무작위 점에서 검사
+benchmark_method:
+  - "math 하위 프로젝트의 성능 측정 도구(README 'measure performance')"
+anti_patterns: []
+notes: []

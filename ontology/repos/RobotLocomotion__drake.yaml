@@ -1,0 +1,173 @@
+repo: RobotLocomotion/drake
+url: https://github.com/RobotLocomotion/drake
+commit: b7e435642eec13fdfa17b15b1c892ede74df4c6b
+analyzed: 2026-12-12
+domains: [robotics, physics-engine, optimal-control, math-optimization, ode-dae]
+relevance: partial
+summary: MIT 로보틱스 툴박스(C++/pybind). 속도 관점에서 쓸 만한 것은 (1) SAP 접촉 솔버 — 뉴턴+선탐색, k=0 수렴 시 분해 생략, AutoDiff 입력은 double 로 풀고 음함수 정리로 헤시안 분해를 재사용해 기울기 계산, (2) 스레드 수 제어(DRAKE_NUM_THREADS→OMP_NUM_THREADS→하드웨어 상한, 테스트 기본 1)와 BatchEval 의 스레드별 Context 복제 풀(락 없는 스레드 로컬 작업공간), (3) 의존성 추적 캐시(out_of_date 플래그 무효화), (4) LimitMalloc 으로 "시뮬 스텝 중 힙 할당 0회"를 테스트로 강제, (5) google-benchmark + CPU 거버너·터보·친화도 고정 실험 스크립트와 malloc 계측 픽스처. 수치 속도 주장은 저장소에 없음.
+speed_claims: []
+techniques:
+  - id: sap-newton-exact-line-search
+    new: true
+    name: SAP 접촉 문제를 볼록 뉴턴 + 정확/백트래킹 선탐색으로, 초기 추정이 이미 수렴이면 분해 생략
+    category: contact-collision
+    bottlenecks: [iteration-count, compute-bound]
+    evidence:
+      - path: multibody/contact_solvers/sap/sap_solver.cc
+        symbol: SapSolver::SolveWithGuess (momentum_residual <= abs_tol + rel_tol*momentum_scale, LineSearchType kBackTracking/kExact)
+      - path: multibody/contact_solvers/sap/sap_solver.cc
+        symbol: DoNewtonWithBisectionFallback
+    effect: null
+    pitfalls:
+      - 정확 선탐색은 1차원 뉴턴이 실패하면 이분법으로 떨어짐 — 반복 수 상한 관리 필요
+      - 비용 기준과 모멘텀 잔차 기준 두 개를 함께 써야 조기 종료가 안전
+    training_use: 강체 접촉을 볼록 최적화로 바꿔 무조건 수렴하는 뉴턴을 쓰면 접촉 많은 장면의 스텝 시간이 안정됨. 직전 스텝 해를 초기값으로 넣으면 대부분 1~2회 반복.
+  - id: implicit-diff-reuse-factorization
+    new: true
+    name: AutoDiff 입력은 double 로 풀고 음함수 정리로 기울기 — 헤시안 분해 재사용
+    category: differentiation
+    bottlenecks: [compute-bound, algorithmic-complexity]
+    evidence:
+      - path: multibody/contact_solvers/sap/sap_solver.cc
+        symbol: SapSolver<AutoDiffXd>::SolveWithGuess (H·∂v/∂θ = −∂m/∂θ, EvalHessianFactorizationCache ... SolveInPlace)
+    effect: null
+    pitfalls:
+      - 해가 수렴했다는 가정 위의 기울기 — 미수렴 시 기울기도 틀림
+    training_use: 미분 가능 시뮬에서 반복 솔버를 AD 로 펼치지 말고, 수렴해에서 이미 분해한 행렬로 선형계 한 번 더 풀어 기울기를 얻는다(반복 횟수와 무관한 비용).
+  - id: factor-apply-split
+    new: false
+    name: 헤시안 분해 캐시(블록 희소 슈퍼노달)를 순전파·기울기에서 공유
+    category: linear-algebra
+    bottlenecks: [compute-bound]
+    evidence:
+      - path: multibody/contact_solvers/sap/sap_solver.cc
+        symbol: EvalHessianFactorizationCache / block_sparse_supernodal_solver
+      - path: multibody/contact_solvers/sap/contact_problem_graph.h
+        symbol: ContactProblemGraph / ConstraintCluster (같은 clique 쌍의 제약을 묶어 블록 희소 구조)
+    effect: null
+    pitfalls: []
+    training_use: 접촉 제약을 강체(clique) 쌍 단위 블록으로 묶어 희소 분해 비용을 줄임.
+  - id: thread-count-env-cap
+    new: true
+    name: 스레드 수를 환경 변수(DRAKE_NUM_THREADS→OMP_NUM_THREADS)로 받고 하드웨어 동시성으로 상한, 테스트는 1스레드 기본
+    category: thread-sync-reduction
+    bottlenecks: [thread-oversubscription]
+    evidence:
+      - path: common/parallelism.h
+        symbol: Parallelism::Max (DRAKE_NUM_THREADS, OMP_NUM_THREADS, hardware_concurrency 상한)
+    effect: null
+    pitfalls:
+      - 바깥(파이썬 멀티프로세스·벡터 환경)에서 이미 병렬이면 안쪽 Max 가 과다 구독을 만든다 — 환경 변수로 1 고정
+    training_use: 벡터 환경 워커 N 개 × 내부 스레드 M 개가 코어 수를 넘지 않게 한 곳(환경 변수)에서 조절.
+  - id: per-thread-context-pool
+    new: true
+    name: 스레드별로 Context 를 지연 복제한 풀 + 정적 parallel-for — 공유 상태·락 없음
+    category: thread-sync-reduction
+    bottlenecks: [lock-contention, thread-oversubscription]
+    evidence:
+      - path: systems/analysis/batch_eval.cc
+        symbol: BatchEvalUniquePeriodicDiscreteUpdate (context_pool[thread_num] = context.Clone(), StaticParallelForIndexLoop(DegreeOfParallelism(num_threads), ..., ParallelForBackend::BEST_AVAILABLE))
+    excerpt: |
+      std::vector<std::unique_ptr<Context<T>>> context_pool(num_threads);
+      const auto calc = [&](const int thread_num, const int64_t i) {
+        if (!context_pool[thread_num]) context_pool[thread_num] = context.Clone();
+        ...
+      };
+      StaticParallelForIndexLoop(DegreeOfParallelism(num_threads), 0, num_evals, calc, ParallelForBackend::BEST_AVAILABLE);
+    effect: null
+    pitfalls:
+      - Context 복제 비용이 평가 1회보다 크면 소배치에서 손해(지연 복제로 완화)
+    training_use: CPU 배치 시뮬/롤아웃에서 환경 상태를 스레드 수만큼만 복제하고 각 스레드가 자기 것만 만지면 뮤텍스가 필요 없다.
+  - id: future-pool-throttled-montecarlo
+    new: true
+    name: 몬테카를로 샘플을 std::async future 목록으로 num_threads 개까지만 띄우고 완료된 것만 회수
+    category: cpu-parallel
+    bottlenecks: [thread-oversubscription, load-imbalance]
+    evidence:
+      - path: systems/analysis/monte_carlo.cc
+        symbol: MonteCarloSimulationParallel (std::list<std::future<int>> active_operations, IsFutureReady wait_for(1ms), while size < num_threads)
+    effect: null
+    pitfalls:
+      - wait_for(1ms) 폴링 — 샘플이 아주 짧으면 폴링 지연이 지배
+      - 생성기 시드는 메인 스레드에서 순서대로 뽑아 재현성 유지(직렬판과 같은 결과)
+    training_use: 길이가 제각각인 에피소드 평가를 동시 실행 수 상한으로 굴리면 과다 구독 없이 부하 균형.
+  - id: dependency-tracked-cache
+    new: true
+    name: 계산 결과마다 out_of_date 플래그·serial 번호, 상류 변경 시 하류만 무효화(지연 재계산)
+    category: problem-structure
+    bottlenecks: [algorithmic-complexity]
+    evidence:
+      - path: systems/framework/cache.h
+        symbol: CacheEntryValue (serial number, out_of_date flag, DependencyTicket)
+    effect: null
+    pitfalls:
+      - 무효화 전파 자체의 오버헤드 — 작은 시스템에선 그냥 다시 계산하는 게 빠를 수 있음
+    training_use: 관측·보상에 쓰는 파생량(질량행렬, 운동학)을 상태 변경 시에만 다시 계산.
+  - id: lazy-auxiliary-compute
+    new: false
+    name: 캐시 엔트리를 Eval 시점에 필요할 때만 계산
+    category: problem-structure
+    bottlenecks: [algorithmic-complexity]
+    evidence:
+      - path: systems/framework/cache.h
+        symbol: CacheEntryValue ("up to date" 이면 재사용)
+    effect: null
+    pitfalls: []
+    training_use: 안 쓰는 출력 포트는 계산되지 않는다.
+  - id: allocation-budget-test
+    new: true
+    name: LimitMalloc 가드로 시뮬레이터 AdvanceTo 중 힙 할당 0회를 테스트로 강제
+    category: verification
+    bottlenecks: [memory-roundtrip, tail-latency]
+    evidence:
+      - path: systems/analysis/test/simulator_limit_malloc_test.cc
+        symbol: NoHeapAllocsInSimulatorForSystemsWithoutContinuousState (test::LimitMalloc heap_alloc_checker({.max_num_allocations = 0}))
+      - path: common/test_utilities/limit_malloc.h
+        symbol: LimitMalloc / max_num_allocations
+    effect: null
+    pitfalls:
+      - 주석 - init 이벤트를 선언하면 오히려 할당 수가 줄어드는 등 할당 시점이 구현 세부에 민감(#14543)
+    training_use: 학습 루프의 env.step 경로에 할당 0 가드를 CI 테스트로 걸어 회귀를 막는다.
+  - id: bench-record-provenance
+    new: false
+    name: 벤치 실험 스크립트가 CPU 거버너·터보 끄기·CPU 친화도를 고정하고 조건을 기록
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: tools/performance/benchmark_tool.py
+        symbol: CpuSpeedSettings.set_cpu_governor (cpupower frequency-set --governor) / NO_TURBO_CONTROL_FILE
+      - path: multibody/benchmarking/README.md
+        symbol: cassie_experiment ("controlling cpu throttling and by setting a cpu affinity mask")
+    effect: null
+    pitfalls:
+      - README - 같은 기계·같은 소프트웨어 환경끼리만 비교하라, git 해시는 아직 기록 안 됨
+    training_use: 스텝 속도 비교 전에 거버너 performance·터보 끄기·코어 고정으로 분산을 줄인다.
+  - id: malloc-counting-benchmark
+    new: true
+    name: google-benchmark MemoryManager 를 glibc mallinfo2 로 구현해 벤치마다 할당 횟수·바이트 보고
+    category: measurement
+    bottlenecks: [memory-roundtrip]
+    evidence:
+      - path: tools/performance/fixture_memory_yes.cc
+        symbol: GlibcMemoryManager (num_allocs, total_allocated_bytes, net_heap_growth = uordblks 차이)
+    effect: null
+    pitfalls:
+      - max_bytes_used 는 수집 안 함(0)
+    training_use: 시간과 함께 할당 수를 같은 표에 찍어 "느린 이유가 할당인가"를 바로 본다.
+verification:
+  - kind: unit
+    path: systems/analysis/test/simulator_limit_malloc_test.cc
+    desc: 시뮬레이터 스텝 중 힙 할당 0 강제
+  - kind: unit
+    path: multibody/contact_solvers/sap/test
+    desc: SAP 솔버 단위 테스트
+  - kind: other
+    path: multibody/benchmarking/hydroelastic_clutter.cc
+    desc: 플랫폼 독립 난수로 코드 생성한 어지러운 책상 장면에서 접촉 질의와 SAP 한 스텝을 따로 계측(3/60 스모크, 12/60 기준)
+benchmark_method:
+  - google-benchmark 기반 multibody/geometry/systems/solvers benchmarking, tools/performance/benchmark_tool.py 가 거버너·터보·친화도 고정 후 실행, 결과는 같은 기계끼리만 비교
+anti_patterns:
+  - desc: 벤치 결과에 git 해시·플랫폼 정보가 아직 기록되지 않음(README 자인)
+    evidence: multibody/benchmarking/README.md
+notes:
+  - 거대 저장소라 SAP·parallelism·batch_eval·monte_carlo·cache·LimitMalloc·benchmarking 위주로 표본 조사. 적분기(radau, implicit_euler)·hydroelastic 계산기는 미조사.

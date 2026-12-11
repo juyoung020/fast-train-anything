@@ -1,0 +1,79 @@
+repo: kvcache-ai/Mooncake
+url: https://github.com/kvcache-ai/Mooncake
+commit: b5e7c879815b694bc5862431e23d895c112516e0
+analyzed: 2026-12-12
+domains: [llm-inference, distributed-training]
+relevance: partial
+summary: Kimi 의 분리형(prefill/decode) LLM 서빙용 통신·저장 기반. Transfer Engine 은 RDMA 제로카피로 큰 전송을 slice 로 잘라 토폴로지가 선호하는 여러 NIC 에 나눠 싣고(멀티 NIC 대역폭 합산), 장치별로 모아 일괄 post, 실패 시 다른 경로로 재시도한다. Store 는 클러스터 DRAM·SSD 를 KV 객체 풀로 묶고 마스터는 위치만 정하며 바이트는 클라이언트끼리 직접 옮긴다.
+speed_claims: []
+techniques:
+  - id: prefill-decode-disaggregation
+    new: false
+    name: 프리필·디코드(·인코더)를 다른 인스턴스로 나누고 KV 를 RDMA 로 넘김
+    category: scheduling-batching
+    bottlenecks: [load-imbalance, tail-latency, gpu-idle]
+    evidence:
+      - path: docs/source/design/architecture.md
+        symbol: "Prefill/decode (PD) disaggregation, encoder-prefill-decode (EPD) disaggregation | Transfer Engine"
+    effect: null
+    pitfalls:
+      - KV 전송 대역폭이 모자라면 분리 이득이 사라진다 — 멀티 NIC 합산이 필요한 이유
+    training_use: RL 에서 롤아웃(디코드 위주)과 채점·참조 모델 순전파(프리필 위주)를 다른 GPU 풀로 나눈다
+  - id: multi-nic-slice-striping
+    new: true
+    name: 큰 전송을 slice_size 조각으로 잘라 토폴로지 선호 HCA 여러 개에 분산, 장치별 버킷에 모아 QP 워터마크(max_wr*num_qp)마다 일괄 post
+    category: multi-device
+    bottlenecks: [network-bandwidth, communication, launch-overhead]
+    evidence:
+      - path: mooncake-transfer-engine/src/transport/rdma_transport/rdma_transport.cpp
+        symbol: RdmaTransport::submitTransferTask (flush_pending_slices, kSubmitWatermark)
+      - path: mooncake-transfer-engine/src/topology.cpp
+        symbol: preferred_hca
+    excerpt: |
+      const size_t kBlockSize = globalConfig().slice_size;
+      const size_t kSubmitWatermark = globalConfig().max_wr * globalConfig().num_qp_per_ep;
+      auto flush_pending_slices = [&]() {
+          for (size_t dev = 0; dev < slices_by_device.size(); ++dev) {
+              auto &bucket = slices_by_device[dev];
+              if (bucket.empty()) continue;
+              context_list_[dev]->submitPostSend(bucket);
+    effect: null
+    pitfalls:
+      - GPU 와 같은 PCIe 스위치·NUMA 에 붙은 NIC 을 골라야 P2P DMA 가 빠르다(topology-preferred HCA)
+      - slice 하나 실패 시 전체 범위를 재시도하는 단위 설계 필요
+    training_use: 노드 간 가중치 배포(학습기→롤아웃 서버)·KV 이동을 NIC 여러 장에 나눠 대역폭을 합친다
+  - id: thread-local-slice-pool
+    new: true
+    name: 전송 조각 객체를 2의 거듭제곱 원형 배열 풀(head/tail 마스크)과 스레드 로컬 캐시에서 재사용 — 할당자 락·new/delete 제거
+    category: thread-sync-reduction
+    bottlenecks: [lock-contention, launch-overhead]
+    evidence:
+      - path: mooncake-transfer-engine/include/transport/rdma_transport/rdma_slice_pool.h
+        symbol: RdmaSlicePool::allocate
+    excerpt: |
+      static constexpr size_t kInitialCapacity = 4096;
+      Transport::Slice* allocate(Transport::ThreadLocalSliceCache* fallback = nullptr) {
+          if (head_ != tail_) {
+              const size_t mask = lazy_delete_slices_.size() - 1;
+              Transport::Slice* slice = lazy_delete_slices_[tail_ & mask];
+              ++tail_;
+    effect: null
+    pitfalls:
+      - 최대 용량(65536) 넘으면 일반 할당으로 폴백
+    training_use: 스텝마다 작은 객체(전송 요청·관측 묶음)를 만드는 호스트 코드는 스레드 로컬 풀로 할당 락을 없앤다
+  - id: control-data-plane-split
+    new: true
+    name: 마스터는 객체 위치(복제본 기술자)만 정하고 바이트는 클라이언트끼리 등록 버퍼 간 직접 전송 — 중앙 서버가 데이터 경로에 없음
+    category: data-pipeline
+    bottlenecks: [network-bandwidth, serialization]
+    evidence:
+      - path: docs/source/design/architecture.md
+        symbol: Mooncake Store (Master Service does not relay object bytes)
+    effect: null
+    pitfalls: []
+    training_use: 체크포인트·리플레이 데이터를 중앙 서버 경유 없이 워커 간 직접 옮긴다
+verification: []
+benchmark_method: []
+anti_patterns: []
+notes:
+  - relevance partial — 단일 GPU 학습 고속화와는 거리가 있고 분산 서빙·RL 가중치 배포에 해당.

@@ -1,0 +1,156 @@
+repo: jax-ml/jax-triton
+url: https://github.com/jax-ml/jax-triton
+commit: 7ce90968589e0a6ff0ce1dfe6a760299704cf262
+analyzed: 2026-12-12
+domains: [ml-compiler, gpu-kernels]
+relevance: core
+summary: Triton 커널을 JAX 에서 호출하는 다리(triton_call). Triton IR 을 PTX/HSACO 로 컴파일해 XLA FFI 사용자 정의 호출로 내리고, 자동 튜닝 후보 전체를 한 호출에 묶어 XLA 런타임 첫 실행 때 고르게(별칭 버퍼는 크기와 함께 넘겨 튜닝 중 보존) 한다. Pallas 의 원류라 Pallas Mosaic GPU 문서(jax 저장소)의 파이프라인·워프 특화 요령을 근거 URL 로 함께 연결했다.
+speed_claims: []
+techniques:
+  - id: runtime-autotune-in-custom-call
+    new: true
+    name: 자동 튜닝 설정별 컴파일 커널을 모두 한 사용자 정의 호출에 넣고 첫 실행 때 장치에서 측정해 선택, 입력-출력 별칭 버퍼는 크기를 넘겨 측정 중 덮어쓰기 복원
+    category: autotuning
+    bottlenecks: [recompilation, correctness-risk]
+    evidence:
+      - path: jax_triton/triton_lib.py
+        symbol: triton_kernel_call_lowering (TritonAutotunedKernelCall, input_output_aliases_with_sizes)
+      - path: jax_triton/triton_lib.py
+        symbol: TritonFunction.make_configs (prune_configs)
+    excerpt: |
+      input_output_aliases_with_sizes = tuple(
+          (input_idx, output_idx, aval_size_bytes(ctx.avals_in[input_idx]))
+          for input_idx, output_idx in input_output_aliases.items())
+      kernel_call = triton_kernel_call_lib.TritonAutotunedKernelCall(
+          f"{kernel_call_name} ({triton_fn.name}) {named_static_args}",
+          [(call, str(config)) for call, config in strict_zip(kernel_calls, configs)],
+          input_output_aliases_with_sizes)
+    effect: null
+    pitfalls:
+      - 사용자 metaparams 와 충돌하는 설정은 내리기 시점에 제거(Triton 은 오류) — pre_hook 은 미지원
+      - 제자리 갱신 커널을 측정할 때 별칭 버퍼를 복원하지 않으면 여러 번 갱신되어 결과가 틀림
+    training_use: JAX 학습 스텝에 직접 짠 Triton 커널을 넣을 때 jit 재컴파일 없이 런타임 튜닝, 제자리 옵티마이저 커널은 별칭 복원 필수
+  - id: zero-copy-framework-interop
+    new: false
+    name: Triton 커널을 XLA FFI 사용자 정의 호출로 내려 JAX 배열을 복사 없이 커널에 전달(입출력 별칭 지원)
+    category: launch-sync
+    bottlenecks: [memory-roundtrip, python-overhead]
+    evidence:
+      - path: jax_triton/triton_lib.py
+        symbol: triton_call / jax.ffi.ffi_lowering(CUSTOM_CALL_TARGET_NAME)
+    excerpt: |
+      rule = jax.ffi.ffi_lowering(CUSTOM_CALL_TARGET_NAME, api_version=4,
+          operand_output_aliases=input_output_aliases, has_side_effect=has_side_effect)
+      kwargs: dict[str, Any] = {"opaque": zlib.compress(call_proto)}
+      if cost_estimate is not None:
+        kwargs["cost_estimate_json"] = json.dumps(dict(cost_estimate))
+    effect: null
+    pitfalls:
+      - cost_estimate 를 주지 않으면 XLA 스케줄러가 커널 비용을 모름 — 통신 겹치기 배치가 나빠질 수 있음
+    training_use: JAX jit 안에 커스텀 커널을 넣어도 전체 스텝이 한 실행 단위로 남게 함
+  - id: multistage-async-copy-pipeline
+    new: false
+    name: Pallas emit_pipeline — max_concurrent_steps 만큼 GMEM→SMEM 비동기 복사를 띄워 두는 다중 버퍼 파이프라인(2는 점유율, 4~6은 메모리 활용)
+    category: async-pipelining
+    bottlenecks: [memory-bandwidth, latency-bound]
+    evidence:
+      - path: https://github.com/jax-ml/jax/blob/dc95f7f19a5a3d8d1e032f4628a35fa15ac13439/docs/pallas/gpu/pipelining.md
+        symbol: plgpu.emit_pipeline (max_concurrent_steps)
+    excerpt: |
+      Low values (e.g. 2) can sometimes achieve higher occupancy (due to lower SMEM usage) which can improve
+      throughput in ALU-heavy kernels ... Larger values (between 4 and 6) will work best for kernels that
+      can't take advantage of extra occupancy
+    effect: null
+    pitfalls:
+      - 단계 수만큼 SMEM 증가 — 자동 튜닝 권장
+    training_use: JAX 커스텀 커널에서 단계 수를 2와 4~6 둘 다 측정
+  - id: wgmma-async-warpgroup-mma
+    new: false
+    name: delay_release=1 + wgmma_wait(1) 로 WGMMA 하나를 항상 비행 중으로 유지해 텐서코어 파이프라인을 비우지 않음
+    category: tensor-cores
+    bottlenecks: [tensor-core-underuse, latency-bound]
+    evidence:
+      - path: https://github.com/jax-ml/jax/blob/dc95f7f19a5a3d8d1e032f4628a35fa15ac13439/jax/experimental/pallas/ops/gpu/hopper_matmul_mgpu.py
+        symbol: matmul_kernel.mma_body
+      - path: https://github.com/jax-ml/jax/blob/dc95f7f19a5a3d8d1e032f4628a35fa15ac13439/docs/pallas/gpu/pipelining.md
+        symbol: delay_release
+    excerpt: |
+      def mma_body(idxs, a_smem, b_smem, acc_ref):
+        plgpu.wgmma(acc_ref, a_smem.at[wg_m_slice], b_smem.at[:, wg_n_slice])
+        plgpu.wgmma_wait(delay_release)
+        return acc_ref
+    effect: null
+    pitfalls:
+      - delay_release 없이 wgmma 를 기다리지 않으면 파이프라인이 아직 읽는 버퍼를 덮어씀 — 조용한 데이터 경쟁
+    training_use: 직접 Hopper GEMM 작성 시 MMA 1개 비행 유지 + 버퍼 해제 1단계 지연
+  - id: warp-specialized-pingpong
+    new: false
+    name: 메모리 스레드(워프그룹) 1 + 계산 워프그룹 2, 계산 스레드는 RHS 열을 나눠 같은 LHS 공유, 누산기는 compute_context 안에서만 생성
+    category: kernel-structure
+    bottlenecks: [register-pressure, tensor-core-underuse]
+    evidence:
+      - path: https://github.com/jax-ml/jax/blob/dc95f7f19a5a3d8d1e032f4628a35fa15ac13439/jax/experimental/pallas/ops/gpu/hopper_matmul_mgpu.py
+        symbol: emit_pipeline_warp_specialized (num_compute_wgs=2)
+    excerpt: null
+    effect: null
+    pitfalls:
+      - 누산기를 메모리 스레드 쪽에서 만들면 그 스레드 레지스터를 낭비해 스필
+    training_use: 큰 배치 정책·가치망 GEMM 커널의 표준 구조
+  - id: producer-warpgroup-register-split
+    new: true
+    name: 워프 특화에서 메모리(적재) 스레드에 레지스터를 적게(기본 40) 주고 나머지를 계산 스레드들에 균등 분배
+    category: registers-occupancy
+    bottlenecks: [register-pressure]
+    evidence:
+      - path: https://github.com/jax-ml/jax/blob/dc95f7f19a5a3d8d1e032f4628a35fa15ac13439/docs/pallas/gpu/pipelining.md
+        symbol: emit_pipeline_warp_specialized (memory_registers)
+    excerpt: |
+      `memory_registers` controls how many registers to allocate to the memory thread. The remaining registers
+      are partitioned evenly among the compute threads. The default value is 40 and should be adjusted up or
+      down depending on whether register spills are encountered.
+    effect: null
+    pitfalls:
+      - 스필이 보이면 값을 조정 — 계산 쪽 누산 타일이 크면 메모리 쪽을 더 줄임
+    training_use: 직접 CUDA 에선 setmaxnreg 로 생산자 워프그룹 레지스터를 줄이고 소비자에 몰아준다
+  - id: l2-tile-rasterization-swizzle
+    new: false
+    name: planar_snake 로 출력 타일 순서를 뱀 모양(grid_tile_width 폭)으로 순회해 L2 재사용
+    category: cache-blocking
+    bottlenecks: [cache-miss, memory-bandwidth]
+    evidence:
+      - path: https://github.com/jax-ml/jax/blob/dc95f7f19a5a3d8d1e032f4628a35fa15ac13439/jax/experimental/pallas/ops/gpu/hopper_matmul_mgpu.py
+        symbol: plgpu.planar_snake
+    excerpt: |
+      m_cluster_idx, n_cluster_idx = plgpu.planar_snake(
+          lin_idx, (m_iters, n_iters), config.grid_minor_dim, config.grid_tile_width)
+    effect: null
+    pitfalls: []
+    training_use: 지속형 GEMM 커널의 타일 순회 순서
+  - id: double-buffered-epilogue-store
+    new: true
+    name: 누산기를 epi_tile 조각으로 나눠 SMEM 슬롯 2개에 번갈아 쓰고 TMA 로 GMEM 에 비동기 저장, 이전 슬롯 저장 완료만 기다림(wait_smem_to_gmem(1))
+    category: async-pipelining
+    bottlenecks: [memory-bandwidth, latency-bound]
+    evidence:
+      - path: https://github.com/jax-ml/jax/blob/dc95f7f19a5a3d8d1e032f4628a35fa15ac13439/jax/experimental/pallas/ops/gpu/hopper_matmul_mgpu.py
+        symbol: compute_context._acc_scope
+    excerpt: |
+      slot = (epi_mi * (tile_n // epi_tile_n) + epi_ni) % 2
+      plgpu.wait_smem_to_gmem(1, wait_read_only=True)
+      out_smem[wg_idx, slot] = acc[epi_m_slice, epi_n_slice]
+      plgpu.commit_smem()
+      plgpu.copy_smem_to_gmem(out_smem.at[wg_idx, slot], out_gmem.at[...])
+    effect: null
+    pitfalls:
+      - 출력 SMEM 스위즐(find_swizzle)과 타일링 변환을 맞춰야 TMA 저장이 뱅크 충돌 없이
+    training_use: 출력이 큰 커널(GEMM·attention)에서 에필로그 저장을 다음 조각 변환과 겹친다
+verification:
+  - kind: unit
+    path: tests/triton_call_test.py
+    desc: triton_call 결과를 jnp 참조와 대조
+benchmark_method: []
+anti_patterns:
+  - desc: delay_release 없이 wgmma 를 대기하지 않으면 조용한 데이터 경쟁
+    evidence: https://github.com/jax-ml/jax/blob/dc95f7f19a5a3d8d1e032f4628a35fa15ac13439/docs/pallas/gpu/pipelining.md
+notes:
+  - jax-ml/jax 기록은 다른 에이전트가 이미 작성해 건너뛰고, Pallas GPU 요령은 이 기록에 URL 근거로 연결했다(analyses/ref__pallas-mosaic-gpu.md)

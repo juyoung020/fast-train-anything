@@ -1,0 +1,19 @@
+repo: mathLab/BladeX
+url: https://github.com/mathLab/BladeX
+commit: 416ce2a9cc7f6028ed7212c0d34f3b269817e883
+analyzed: 2026-12-12
+domains: [cad-geometry, reduced-order-model]
+relevance: none
+summary: 프로펠러·블레이드를 단면 익형(NACA·사용자 정의)과 반경별 피치·레이크·스큐로 상향식 매개변수화해 OpenCASCADE 로 IGES/STL 을 만드는 파이썬 라이브러리. 형상 생성 도구라 학습·시뮬 고속화 기법은 없고, RBF 보간 결과 계산이 파이썬 이중 루프인 반면교사 하나가 있다.
+speed_claims: []
+techniques: []
+verification:
+  - kind: unit
+    path: .github/workflows/testing_pr.yml
+    desc: PR 마다 pytest
+benchmark_method: []
+anti_patterns:
+  - desc: reconstruct_f 가 RBF 가중치 행렬을 만들어 놓고 출력은 파이썬 이중 루프로 누적(행렬-벡터 곱 weights_rbf @ weights_coeff 한 번이면 됨)
+    evidence: bladex/ndinterpolator.py reconstruct_f
+notes:
+  - RBF 기저(가우시안·다중이차·박판 스플라인·Wendland C2)는 scipy cdist 로 거리 행렬을 만들어 벡터화 평가

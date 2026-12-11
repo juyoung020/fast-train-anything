@@ -41,3 +41,13 @@ XLA는 분기·동적 크기에 약해 접촉 많은 장면에서 손 커널(War
 - https://github.com/google-deepmind/mujoco/blob/c06da65a374a8cc6b849f06b3fca685d23d50ee2/mjx/mujoco/mjx/_src/scan.py
 - https://github.com/google-deepmind/mujoco/blob/c06da65a374a8cc6b849f06b3fca685d23d50ee2/mjx/mujoco/mjx/_src/collision_driver.py
 - https://github.com/google-deepmind/mujoco/blob/c06da65a374a8cc6b849f06b3fca685d23d50ee2/doc/mjx.rst
+
+## 추가: mjBatch API·문서 지침 (batch_11 분석)
+5. **스레드당 mjData + 공유 mjModel** (`doc/programming/simulation.rst`): 동기화 불필요, 스레드=코어 수·수동 분배(mjData 가 캐시보다 큼).
+6. **mjBatch 풀** (`src/batch/batch.cc::Pool`): 호출자 포함 nthread, 슬라이스별 `alignas(64)` 카운터+훔치기, 50µs 스핀 후 파킹, 필요한 워커만 깨움.
+7. **상태 행 표 + 스레드당 mjData** (`include/mujoco/mjbatch.h`): 메모리∝스레드, 스레드 수 무관 비트 동일.
+8. **step 이어하기**: 관측용 mjSTAGE_VEL 결과를 다음 스텝 mj_step2 가 재사용(persistent).
+9. **시뮬별 오류 격리**, **mjb_expand 도메인 랜덤화**, **중심 샘플 웜스타트**.
+10. **RL 설정 축소**(doc/mjx.rst): Newton 1회, contact pair, maxhullvert≤64, triton GEMM 30%, TPU sparse+Newton 2~3배, GPU dense 10~20%.
+- https://github.com/google-deepmind/mujoco/blob/c06da65a374a8cc6b849f06b3fca685d23d50ee2/src/batch/batch.cc
+- https://github.com/google-deepmind/mujoco/blob/c06da65a374a8cc6b849f06b3fca685d23d50ee2/doc/programming/simulation.rst

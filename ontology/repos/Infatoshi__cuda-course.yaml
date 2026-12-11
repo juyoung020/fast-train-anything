@@ -1,0 +1,41 @@
+repo: Infatoshi/cuda-course
+url: https://github.com/Infatoshi/cuda-course
+commit: 79681bfd003d403170dd93c0436c6f2a45cb390f
+analyzed: 2026-12-12
+domains: [education-reference, gpu-programming]
+relevance: partial
+summary: 'freeCodeCamp 12시간 CUDA 강좌(Elliot Arledge) 자료: C/C++ 복습, 첫 커널, nsys/ncu 프로파일, atomics, streams, cuBLAS/cuBLASLt/cuDNN, matmul 최적화(siboehm 블로그로 연결), Triton, PyTorch 확장. 입문용이라 고급 기법은 적다.'
+speed_claims: []
+techniques:
+  - id: layered-profiling
+    new: false
+    name: nsys로 시스템 병목·핫 커널을 찾고 ncu로 그 커널만 분석
+    category: diagnose
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: 05_Writing_your_First_Kernels/03 Profiling/README.md
+        symbol: "start with Nsight Systems ... then use Nsight Compute"
+    excerpt: null
+    effect: null
+    pitfalls: ["nvprof는 폐기 — nsys/ncu 사용"]
+    training_use: 학습 루프 프로파일 순서
+  - id: side-streams
+    new: false
+    name: 스트림 기본·고급 예제(비동기 복사와 커널 겹치기, 이벤트 의존)
+    category: launch-sync
+    bottlenecks: [gpu-idle, pcie-transfer]
+    evidence:
+      - path: 05_Writing_your_First_Kernels/05 Streams/02_stream_advanced.cu
+        symbol: 스트림·이벤트
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 롤아웃 복사와 학습 커널 겹치기 입문
+verification: []
+benchmark_method:
+  - cudaEvent로 cuBLAS/cuBLASLt/cuBLASXt 비교(06_CUDA_APIs)
+anti_patterns:
+  - desc: cuBLASLt 비교 코드가 워밍업 없이 한 번 측정
+    evidence: 06_CUDA_APIs/01 CUBLAS/02 cuBLASLt/02_compare.cu
+notes:
+  - 입문용 — 이 영역에서 relevance partial

@@ -1,0 +1,63 @@
+repo: Setuav/PyThrust
+url: https://github.com/Setuav/PyThrust
+commit: 2cf072e0457d9824e4ba0797fa828ce1e2243ae0
+analyzed: 2026-12-12
+domains: [propulsion-thermo, aerodynamics, battery, drone]
+relevance: partial
+summary: 전기 추진계(프로펠러 BEM/테이블 + 모터 + 배터리) 작동점 해석 파이썬 라이브러리. BEM 은 모든 블레이드 스테이션을 NumPy 로 한꺼번에 — 격자 부호변화로 근 브래킷 후 마스크된 Illinois regula falsi 로 동시 반복. 작동점은 RPM 1차원 brentq. 속도 수치 주장 없음.
+speed_claims: []
+techniques:
+  - id: batched-masked-bracket-root
+    new: true
+    name: 스테이션별 스칼라 근찾기를 배열로 묶음 — 64점 격자에서 부호변화 브래킷(비유도 흐름에 가장 가까운 근 선택) 후 수렴 안 된 원소만 active 마스크로 Illinois regula falsi 동시 갱신
+    category: vectorization
+    bottlenecks: [python-overhead, iteration-count]
+    evidence:
+      - path: pythrust/propeller/bem.py
+        symbol: "solve_stations (grid / change / active 마스크 Illinois 루프)"
+    excerpt: |
+      grid = psi_low[:, None] + span[:, None] * (1.0 - 2.0 * _EDGE) * np.linspace(0.0, 1.0, _GRID_POINTS)[None, :]
+      ...
+      for _ in range(_MAX_ITERATIONS):
+          active = converged & (np.abs(b - a) > _PSI_TOLERANCE) & (fb != 0.0)
+          if not active.any():
+              break
+          c = np.where(active, (a * fb - b * fa) / (fb - fa), b)
+    effect: null
+    pitfalls: ["브래킷 없는 스테이션은 converged=False·NaN 으로 표시(예외 대신)", "격자 64점 평가가 고정 선비용"]
+    training_use: "환경마다 스칼라 Newton/브렌트를 돌리는 대신 브래킷 격자 + 마스크 regula falsi 로 배치 전체를 고정 형태 연산으로 풀면 GPU/벡터화 가능(분기 없음)."
+  - id: mask-instead-of-branch
+    new: false
+    name: 수렴한 스테이션은 np.where 로 값 고정, 전체 수렴 시 조기 종료
+    category: divergence
+    bottlenecks: [branch-divergence]
+    evidence:
+      - path: pythrust/propeller/bem.py
+        symbol: "solve_stations (np.where(active, ...))"
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: "배치 반복 솔버는 원소별 분기 대신 마스크 갱신 + any() 조기 종료."
+  - id: physics-bounded-bracket
+    new: true
+    name: 작동점 RPM 브래킷을 물리로 제한(최대 전진비→rpm_min, KV×전압×스로틀→rpm_max), 무한값이면 최저 유효 RPM 탐색, 브래킷 실패는 infeasible 결과로
+    category: convergence-control
+    bottlenecks: [iteration-count, correctness-risk]
+    evidence:
+      - path: pythrust/propulsion/solver.py
+        symbol: "PropulsionSolver.solve_operating_point / _lowest_valid_rpm"
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: "트림·평형 계산은 물리 한계로 브래킷을 잡아 brentq 가 항상 수렴하게."
+verification:
+  - kind: golden-trajectory
+    path: tests/test_golden.py
+    desc: "리팩터 전 커밋 489e7ab 출력값을 REL_TOL 1e-9 로 고정(동작 고정, 물리 아님)"
+  - kind: reference-parity
+    path: tests/test_qprop_system.py
+    desc: "QPROP 입력·결과 대조, APC 성능 데이터 읽기 테스트"
+benchmark_method: []
+anti_patterns: []
+notes:
+  - "속도 주장 없음 — 기법은 벡터화 근찾기 구조만."

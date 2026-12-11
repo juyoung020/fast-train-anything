@@ -1,0 +1,67 @@
+repo: huggingface/optimum-quanto
+url: https://github.com/huggingface/optimum-quanto
+commit: d0b252b64a93df68594cf8674818df509737c77b
+analyzed: 2026-12-12
+domains: [quantization, llm-inference]
+relevance: partial
+summary: PyTorch 텐서 서브클래스 기반 양자화 백엔드(int2/int4/int8/float8 가중치, int8/float8 활성). 장치 무관 파이썬 경로 + CUDA(Marlin·AWQ 커널 사본)·MPS·XPU·HIP 확장을 첫 사용 시 JIT 빌드하고 torch 버전이 바뀌면 재빌드. 데이터 없는 가중치 스케일 최적화로 HQQ(반이차 근사 영점 최적화)를 제공. README 상 유지보수 모드(신기능 없음, torchao·bitsandbytes 권장).
+speed_claims: []
+techniques:
+  - id: hqq-zero-point-shrinkage
+    new: true
+    name: HQQ — 보정 데이터 없이 영점(zero)을 lp(p<1) 노름 축소 연산자 기반 반이차 교대 최적화로 20회 갱신, β 를 κ 배씩 키움
+    category: quantization
+    bottlenecks: [correctness-risk, preprocessing-cost]
+    evidence:
+      - path: optimum/quanto/tensor/optimizers/hqq_optimizer.py
+        symbol: shrink_lp_op / HqqOptimizer.optimize
+    excerpt: |
+      return torch.sign(x) * torch.nn.functional.relu(
+          torch.abs(x) - (1.0 / beta) * torch.pow(torch.abs(x), lp_norm - 1))
+      e = shrink_lp_op(error, beta, self.lp_norm)
+      hqq_shift = torch.mean(base_q._data * scale - (base - e), axis=mean_axis, keepdim=True)
+      beta *= self.kappa
+    effect: null
+    pitfalls:
+      - "반복마다 float(torch.abs(base - base_q).mean()) 로 호스트 동기화 — 대형 모델 양자화 시간 증가(추정)"
+    training_use: 보정 롤아웃 없이 학습 끝난 정책을 즉시 저비트화할 때 데이터 없는 영점 최적화
+  - id: jit-extension-version-cache
+    new: true
+    name: 장치별 C++/CUDA 확장을 첫 사용 시 torch.utils.cpp_extension.load 로 JIT 빌드하고 빌드 디렉터리에 torch 버전 파일을 남겨 버전이 바뀔 때만 재빌드
+    category: jit-compilation
+    bottlenecks: [developer-time, recompilation]
+    evidence:
+      - path: optimum/quanto/library/extensions/extension.py
+        symbol: Extension.lib
+    excerpt: |
+      if pytorch_build_version != torch.__version__:
+          shutil.rmtree(self.build_directory)
+      self._lib = load(..., build_directory=self.build_directory, ...)
+    effect: null
+    pitfalls:
+      - "torch 버전만 키로 쓰므로 CUDA 툴킷·GPU 아키텍처가 바뀌면 낡은 빌드를 쓸 수 있음(추정)"
+    training_use: 학습 코드의 커스텀 커널은 버전 키 디스크 캐시로 매 실행 재컴파일을 피한다
+  - id: offline-weight-prepack-mma-layout
+    new: false
+    name: Marlin 커널 사본과 GPTQ→Marlin 재배열(repack) 커널을 GPU 에서 수행
+    category: memory-layout
+    bottlenecks: [uncoalesced-access]
+    evidence:
+      - path: optimum/quanto/library/extensions/cuda/marlin/gptq_marlin_repack.cu
+        symbol: gptq_marlin_repack
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 재배열 전처리 자체도 GPU 커널로 해 로딩 시간을 줄인다
+verification:
+  - kind: unit
+    path: tests/tensor/optimizers/test_hqq_optimizer.py
+    desc: HQQ 최적화가 기본 absmax 대비 양자화 오차를 줄이는지 확인
+benchmark_method: []
+anti_patterns:
+  - desc: "최적화 반복마다 .mean() 결과를 float() 로 꺼내 GPU 를 동기화"
+    evidence: optimum/quanto/tensor/optimizers/hqq_optimizer.py
+  - desc: "unpack_4bit_kernel 은 바이트당 스레드 1개·벡터화 없음 — 단순하지만 대역폭을 다 못 씀(추정)"
+    evidence: optimum/quanto/library/extensions/cuda/unpack.cu
+notes:
+  - "유지보수 모드: README 가 운영용으로 bitsandbytes·torchAO 권장"

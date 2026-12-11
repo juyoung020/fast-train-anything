@@ -23,6 +23,8 @@ techniques:
     category: async-pipelining
     bottlenecks: [latency-bound, memory-bandwidth]
     evidence:
+      - path: https://docs.nvidia.com/cuda/cuda-c-programming-guide/
+        symbol: "4.13 Asynchronous Data Copies / 4.12 Pipelines"
       - path: src/mma/mma_async_stage3.cu
         symbol: mmaAsyncStage3Kernel (K_STAGE 3, CP_ASYNC_CG, CP_ASYNC_WAIT_GROUP)
       - path: src/common/ptx.h

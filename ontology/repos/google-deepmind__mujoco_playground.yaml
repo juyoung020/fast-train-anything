@@ -2,171 +2,74 @@ repo: google-deepmind/mujoco_playground
 url: https://github.com/google-deepmind/mujoco_playground
 commit: 6f0fd184bcc6e14d2cc30cb14a64b3fb0a16c918
 analyzed: 2026-12-12
-domains: [rl-env, robotics, gpu-simulation, rl-system]
+domains: [rl-env, robotics, gpu-simulation]
 relevance: core
-summary: MuJoCo 팀의 로봇 RL 환경·sim2real 데모 모음. 현 main 은 PyTorch + MJWarp(reaf_sim DeviceLayer/TaskLayer) 기반이고 원래 JAX/MJX 판은 rss2025/ 로 이동. 물리 SPS 와 env SPS 를 따로 재 프레임워크 오버헤드 %를 산출.
+summary: MuJoCo 팀의 로봇 환경·sim2real 모음. 현재판은 MuJoCo Warp + PyTorch 기반(reaf_sim DeviceLayer)으로 바뀌었고, 물리 SPS 와 환경 SPS 를 따로 재 "프레임워크 오버헤드 %"를 보고하는 벤치, 지속 연속 출력 버퍼·부분 리셋 측정 갱신·하위 스텝 명령/측정 처리기 구조를 가진다.
 speed_claims: []
 techniques:
-  - id: amdahl-split-timing
-    new: false
-    name: 순수 물리 SPS(decimation 정규화)와 env SPS 를 따로 재서 overhead_pct 계산
+  - id: framework-overhead-pct
+    new: true
+    name: 같은 env 수로 순수 물리 스텝 SPS(디시메이션 정규화)와 env.step SPS 를 각각 sync 로 감싸 재고 overhead% = 100(1 - env/physics)
     category: diagnose
-    bottlenecks: [measurement-error, python-overhead, gpu-idle]
+    bottlenecks: [python-overhead, measurement-error, postprocessing-cost]
     evidence:
       - path: mujoco_playground/_src/benchmark.py
         symbol: testspeed
     excerpt: |
-      # Physics SPS: Pure physics stepping normalized by decimation for direct scale alignment with Env SPS.
-      wp.synchronize(); t0 = time.perf_counter()
-      for _ in range(num_steps): sim.step(decimation)
+      for _ in range(num_steps): sim.step(decimation)       # 물리만
       wp.synchronize(); t_physics = time.perf_counter() - t0
-      physics_sps = (n_envs * num_steps) / t_physics
-      ... "overhead_pct": float(overhead_pct)
+      for _ in range(num_steps): env.step(action)           # 관측·보상·리셋 포함
+      overhead_pct = 100.0 * (1.0 - env_sps / physics_sps)
     effect: null
-    pitfalls: ["warm-up 50 스텝 후 reset 하고 측정", "raw_physics_sps(하위스텝 단위)와 physics_sps(제어스텝 단위)를 구분해 보고"]
-    training_use: "환경 래퍼(관측·보상·리셋) 오버헤드를 물리 대비 %로 숫자화해 어디를 줄일지 정한다."
-  - id: cuda-graph-capture
-    new: false
-    name: mjw.step·forward·reset_data·set_const 를 각각 graph 로 캡처해 재생, 모델 변경 시 콜백으로 graph 무효화
-    category: launch-sync
-    bottlenecks: [launch-overhead, python-overhead]
-    evidence:
-      - path: third_party/reaf_sim/reaf/simulation/torch/_src/core/simulator.py
-        symbol: "Simulator._maybe_capture_graphs / register_graph_capture_callback"
-    excerpt: |
-      with wp.ScopedCapture(device=self._xpu_device) as capture:
-        mjw.step(self._model, self._data)
-      self._graph_captures["step"] = capture.graph
-      self._model_torch.register_graph_capture_callback(self._graph_captures.clear)
-    effect: null
-    pitfalls: ["set_const 는 레벨별 별도 graph(_set_const_graph_captures)", "모델 필드를 TorchWrapper 밖에서 직접 바꾸면 추적·무효화 안 됨"]
-    training_use: "물리 스텝·리셋·상수 재계산을 각각 graph 로 두고, 도메인 랜덤화로 모델을 바꾸면 graph 를 자동 무효화."
-  - id: ic-pool-masked-reset
-    new: false
-    name: 부분 리셋을 고정 주소 bool 버퍼(torch↔warp 공유)에 마스크를 써넣고 캡처된 reset graph 재생
-    category: training-loop
-    bottlenecks: [host-sync, launch-overhead]
-    evidence:
-      - path: third_party/reaf_sim/reaf/simulation/torch/_src/core/simulator.py
-        symbol: Simulator.reset
-    excerpt: |
-      if env_mask is None: self._reset_bool[:] = True
-      else: self._reset_bool[:] = env_mask
-      assert self._reset_bool.data_ptr() == self._reset_wp_array.ptr
-      wp.capture_launch(self._graph_captures["reset_data"])
-    effect: null
-    pitfalls: ["버퍼 주소가 바뀌면 graph 가 낡은 주소를 읽음 — data_ptr 단언으로 방지"]
-    training_use: "자동 리셋은 마스크 버퍼에 쓰고 고정 graph 를 재생, 리셋 env 수와 무관하게 같은 launch."
-  - id: stable-output-buffers-masked-commit
+    pitfalls:
+      - 물리 측정과 env 측정 사이에 reset·10스텝 재워밍업 — 같은 상태 분포에서 재야 공정
+    training_use: 학습 환경에서 물리 밖(관측·보상·래퍼) 비용이 몇 %인지 숫자로 드러내 최적화 우선순위 결정
+  - id: persistent-output-buffers
     new: true
-    name: 관측을 영속 연속 출력 버퍼에 torch.where(mask) 로 커밋해 주소 고정·리셋 env 만 갱신
-    category: gpu-residency
+    name: 측정값을 지속적인 연속 출력 버퍼에 커밋해 반환 텐서 주소를 스텝·리셋 간 고정, 부분 리셋 때는 리셋된 env 측정만 갱신
+    category: postprocessing-reduction
     bottlenecks: [memory-roundtrip, postprocessing-cost]
     evidence:
+      - path: third_party/reaf_sim/docs/user_guide/device_layer.rst
+        symbol: Device lifecycle (Measurements are committed into persistent contiguous output buffers)
       - path: third_party/reaf_sim/reaf/simulation/torch/_src/core/device_layer.py
-        symbol: DeviceLayer._commit_output_buffers
-      - path: third_party/reaf_sim/docs/user_guide/device_layer.rst
-        symbol: "Measurements are committed into persistent contiguous output buffers"
-    excerpt: |
-      if env_mask is None or val.ndim < self._expected_ndim[key]:
-        buf.copy_(val)
-      else:
-        mask = env_mask.to(device=val.device).view(...)
-        torch.where(mask, val, buf, out=buf)
+        symbol: DeviceLayer
+    excerpt: null
     effect: null
-    pitfalls: ["하위스텝 측정은 시뮬 상태의 제로카피 뷰 — 프로세서가 제자리 수정 금지, 이력은 복사"]
-    training_use: "정책 입력 텐서를 고정 주소로 두어 graph 캡처·torch.compile 과 호환, 부분 리셋은 마스크 where 로."
-  - id: lazy-set-const-dirty-level
-    new: true
-    name: 모델 필드 쓰기를 추적해 필요한 set_const 단계만 실행(변경 없으면 no-op)
-    category: preprocessing-reduction
-    bottlenecks: [preprocessing-cost]
-    evidence:
-      - path: third_party/reaf_sim/reaf/simulation/torch/_src/core/simulator.py
-        symbol: "Simulator.set_const (SetConstLevel / flush_set_const)"
-    excerpt: |
-      Flushes the `SetConstLevel` tracked by `model` ... and runs the matching `mj_setConst` stages
-      for all worlds. ... This is a no-op if no tracked model field was written since the last call.
-    effect: null
-    pitfalls: ["Warp 백엔드는 restore=False — 호출 후 forward() 필수"]
-    training_use: "도메인 랜덤화로 물리 상수를 바꿀 때 파생량 재계산을 바뀐 단계만, 바뀐 경우에만."
-  - id: privileged-clean-measurements
-    new: true
-    name: 센서 잡음·지연은 DeviceLayer 프로세서에서, 비평가·보상은 처리 전 privileged 스냅샷 사용
+    pitfalls:
+      - 하위 스텝 측정은 시뮬 상태의 무복사 뷰라 처리기가 제자리 수정하면 안 됨, 기록하려면 복사
+    training_use: 주소가 고정된 관측 버퍼는 CUDA graph 캡처·정책 입력에 그대로 연결 가능, 매 스텝 텐서 할당 없음
+  - id: mask-instead-of-branch
+    new: false
+    name: reset(env_mask) 로 지정 env 만 초기화, 나머지는 지난 측정 유지
     category: training-loop
-    bottlenecks: [sample-efficiency]
+    bottlenecks: [host-sync]
     evidence:
       - path: third_party/reaf_sim/docs/user_guide/device_layer.rst
-        symbol: "Modeling hardware imperfections & privileged critic state"
+        symbol: Reset (env_mask)
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: "비대칭 actor-critic 에서 잡음 모델은 장치층에 두고 같은 키로 sim/real 정책 입력을 통일."
-  - id: tf32-cudnn-autotune
+    training_use: 부분 리셋을 마스크로
+  - id: substep-processor-pipeline
     new: true
-    name: torch float32 matmul 'high'(TF32) + cudnn.benchmark 켜기
-    category: precision
-    bottlenecks: [memory-bandwidth]
+    name: 지연·잡음·드롭아웃을 하위 스텝 주파수의 명령/측정 처리기로 배치 텐서에서 적용(도메인 랜덤화를 GPU 에서)
+    category: training-loop
+    bottlenecks: [python-overhead, preprocessing-cost]
     evidence:
-      - path: mujoco_playground/_src/xpu.py
-        symbol: configure_torch_backends
-    excerpt: |
-      torch.set_float32_matmul_precision("high")
-      torch.backends.cudnn.benchmark = True
-    effect: null
-    pitfalls: ["TF32 는 정책망 정밀도 약간 손실 — 물리 쪽은 Warp fp32 그대로"]
-    training_use: "PPO 정책·가치망 학습은 TF32 와 cuDNN 자동 튜닝을 켠다."
-  - id: inference-mode-eval
-    new: true
-    name: 평가 루프를 torch.inference_mode + 장치 상주 누적(보상·길이·done 마스크)으로
-    category: postprocessing-reduction
-    bottlenecks: [postprocessing-cost, host-sync]
-    evidence:
-      - path: mujoco_playground/_src/benchmark.py
-        symbol: evaluate
-    excerpt: |
-      cumulative_rewards = torch.zeros(n_eval, dtype=torch.float32, device=device_str)
-      with torch.inference_mode():
-        actions = policy(obs)
-    effect: null
-    pitfalls: ["평가에서는 torch_compile_mode 를 cuda 에서만"]
-    training_use: "평가 에피소드 통계는 GPU 텐서에 누적하고 끝에 한 번만 읽는다."
-  - id: tracy-optional-profiling-zones
-    new: true
-    name: Tracy 프로파일러 존을 데코레이터로, 미설치 시 no-op
-    category: diagnose
-    bottlenecks: [measurement-error]
-    evidence:
-      - path: third_party/reaf_sim/reaf/simulation/torch/_src/core/profile.py
-        symbol: "profile.trace / profile.scope"
+      - path: third_party/reaf_sim/docs/user_guide/device_layer.rst
+        symbol: Substep loop (StochasticSubstepCommands / StochasticSubstepMeasurements)
     excerpt: null
     effect: null
-    pitfalls: []
-    training_use: "학습 루프 단계에 항상 켜 둘 수 있는 무비용 프로파일 존을 박아 둔다."
-  - id: clear-memory-between-benchmarks
-    new: true
-    name: 벤치 사이 gc + torch.cuda.empty_cache + ipc_collect + wp.synchronize, 프로세스 분리 실행
-    category: measurement
-    bottlenecks: [measurement-error, memory-capacity]
-    evidence:
-      - path: mujoco_playground/_src/benchmark.py
-        symbol: clear_gpu_memory
-    excerpt: |
-      gc.collect()
-      if torch.cuda.is_available():
-        torch.cuda.empty_cache(); torch.cuda.ipc_collect()
-      wp.synchronize()
-    effect: null
-    pitfalls: []
-    training_use: "여러 환경·설정 벤치를 연달아 돌릴 때 메모리 잔재가 다음 측정에 섞이지 않게."
+    pitfalls:
+      - 처리기 상태는 on_substep 에서만 진행(측정 읽기 함수는 상태를 바꾸지 않는 규약)
+    training_use: sim2real 잡음 주입을 CPU 래퍼가 아니라 배치 텐서 연산으로
 verification:
   - kind: unit
-    path: third_party/reaf_sim/reaf/simulation/torch/_src/core/device_layer_test.py
-    desc: "DeviceLayer/Simulator/TaskLayer 단위 테스트"
+    path: mujoco_playground/_src/wrapper/device_layer_wrapper_test.py
+    desc: 래퍼 단위 테스트
 benchmark_method:
-  - "testspeed: warm-up 50 → reset → sync → 물리 스텝 루프 → sync, 이어서 env.step 루프, physics_sps·raw_physics_sps·env_sps·overhead_pct·gpu 이름 기록"
-  - "학습 벤치는 TensorBoard 이벤트에서 마지막 스칼라 파싱"
+  - "testspeed: 워밍업 50스텝 → sync → 물리 200스텝×디시메이션 → sync, env 200스텝 별도, GPU 이름 함께 기록"
 anti_patterns: []
 notes:
-  - "seed 메모의 JAX/MJX 기반 설명은 rss2025/ 로 이동한 옛 구조. 현 main 은 PyTorch + MJWarp + rsl_rl."
-  - "공개 처리량 표 없음."
+  - "원래 RSS 2025 JAX/MJX/Brax 환경은 rss2025 로 이동(씨앗 메모)"

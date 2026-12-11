@@ -1,0 +1,74 @@
+repo: FFTW/fftw3
+url: https://github.com/FFTW/fftw3
+commit: a7b679c528330cf6258253d6dcf5ec90552e6c93
+analyzed: 2026-12-12
+domains: [linear-algebra-lib, cpu-simd, compiler-dsl]
+relevance: core
+summary: MIT 의 FFT 라이브러리. 고정 크기 FFT 조각(코들렛) 을 OCaml 생성기 genfft 가 대수 단순화·공통 부분식 제거·DAG 재귀 분할 스케줄링으로 C/SIMD 코드로 만들고, 실행 시 플래너가 여러 분해 계획을 실제로 돌려 재 보고(MEASURE/PATIENT) 가장 빠른 것을 고르며 결과를 wisdom 으로 저장한다. (GitHub 저장소는 생성 전 원본 — 생성된 코들렛은 릴리스 tarball 에만)
+speed_claims: []
+techniques:
+  - id: dag-scheduled-codelet-generator
+    new: true
+    name: genfft — 고정 크기 DFT 를 식 DAG 로 만들고 대수 단순화·CSE(해시 기반)·DAG 재귀 분할 스케줄링으로 레지스터 친화적 직선 코드 생성
+    category: codegen
+    bottlenecks: [instruction-throughput, register-pressure]
+    evidence:
+      - path: genfft/algsimp.ml
+        symbol: "Algebraic simplifier/elimination of common subexpressions (hashCSE, equalCSE)"
+      - path: genfft/schedule.ml
+        symbol: "Dag scheduler (recursively partitions the DAG)"
+      - path: genfft/gen_notw.ml
+        symbol: 비회전(no-twiddle) 코들렛 생성
+    excerpt: |
+      (* This file contains the instruction scheduler, which finds an
+         efficient ordering for a given list of instructions.
+         The scheduler analyzes the DAG (directed acyclic graph) formed by
+         the instruction dependencies, and recursively partitions it. *)
+    effect: null
+    pitfalls: [생성 코드는 저장소가 아니라 배포 tarball 에 — GitHub 소스로 바로 빌드하면 OCaml 필요(설명 문구)]
+    training_use: 고정 크기 소형 변환(작은 행렬 역행렬, 회전, 고정 스텐실) 을 기호 생성기로 직선 코드화하는 접근의 원형
+  - id: measured-plan-search
+    new: true
+    name: 플래너가 후보 분해를 실제 실행 시간으로 평가(measure_execution_time), ESTIMATE 모드는 연산 수 휴리스틱, 시간 제한(timelimit) 과 wisdom 저장·재사용
+    category: autotuning
+    bottlenecks: [algorithmic-complexity, wallclock-eval-cost]
+    evidence:
+      - path: kernel/planner.c
+        symbol: evaluate_plan
+      - path: api/import-wisdom.c
+        symbol: wisdom 불러오기
+    excerpt: |
+      if (ESTIMATEP(ego)) {
+          pln->pcost = X(iestimate_cost)(ego, pln, p);
+      } else {
+          double t = X(measure_execution_time)(ego, pln, p);
+          if (t < 0) {  /* unavailable cycle counter */
+              goto estimate;
+    effect: null
+    pitfalls:
+      - 측정 플랜은 생성이 느림 → wisdom 을 파일로 저장해 다음 실행에서 재사용
+      - 사이클 카운터가 없으면 추정으로 폴백
+    training_use: 학습 시작 시 커널 후보(블록 크기·분해) 를 실제로 재 고르고 결과를 장비별 파일로 캐시
+  - id: isa-feature-tiered-kernels
+    new: true
+    name: SIMD 코들렛(simd-support/simd-avx.h, simd-neon.h) 을 같은 생성기 출력에서 ISA 별 매크로로 만들고 플래너가 지원 ISA 코들렛만 후보에 넣음
+    category: simd-intrinsics
+    bottlenecks: [instruction-throughput]
+    evidence:
+      - path: simd-support/simd-avx.h
+        symbol: AVX 매크로
+      - path: simd-support/simd-neon.h
+        symbol: NEON 매크로
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 같은 생성 코드를 매크로 계층만 바꿔 여러 ISA 로
+verification:
+  - kind: reference-parity
+    path: tests
+    desc: bench/테스트 프로그램이 큰 수 정밀도 참조 DFT 와 대조
+benchmark_method:
+  - "README-perfcnt.md: 사이클 카운터 설정 — 플래너 측정이 사이클 카운터에 의존"
+anti_patterns: []
+notes:
+  - "GPL-2.0"

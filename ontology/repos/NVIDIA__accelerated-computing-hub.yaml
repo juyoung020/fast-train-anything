@@ -1,0 +1,102 @@
+repo: NVIDIA/accelerated-computing-hub
+url: https://github.com/NVIDIA/accelerated-computing-hub
+commit: bb3d1dbc6bda28922afe3a4dfe56b75b23df7857
+analyzed: 2026-12-12
+domains: [education-reference, gpu-programming, gpu-simulation, linear-algebra-lib]
+relevance: core
+summary: 'NVIDIA 공식 GPU 프로그래밍 교육 자료 모음. CUDA C++(Thrust/CUB/libcu++ 비동기·스트림·pinned 메모리·커널·원자·협력 알고리즘), Accelerated Python, stdpar, nvmath-python, FP64 에뮬레이션(Ozaki-I, INT8 텐서코어로 DGEMM), MuJoCo/Newton sim2real 튜토리얼, "Modern CUDA C++" 블로그 단계 코드(span·NVTX·CUB·컨테이너·pinned·stream). 대부분 노트북과 짧은 Sources/Solutions.'
+speed_claims: []
+techniques:
+  - id: compute-io-overlap-async
+    new: true
+    name: GPU 계산은 비동기로 걸어 두고 그동안 호스트가 직전 결과를 디스크에 쓰기(출력 후처리를 계산 뒤로 숨김)
+    category: postprocessing-reduction
+    bottlenecks: [postprocessing-cost, gpu-idle, host-sync]
+    evidence:
+      - path: tutorials/cuda-cpp/notebooks/02.04-Pinned-Memory/Solutions/compute-io-overlap.cpp
+        symbol: main (thrust::copy → simulate 500회 비동기 → ach::store → cudaDeviceSynchronize)
+    excerpt: |
+      thrust::copy(d_prev.begin(), d_prev.end(), h_prev.begin());
+      for (int compute_step = 0; compute_step < compute_steps; compute_step++) {
+        simulate(width, height, d_prev, d_next);   // cub::DeviceTransform, 비동기
+        d_prev.swap(d_next);
+      }
+      ach::store(write_step, height, width, h_prev);   // GPU 계산 중 호스트 I/O
+      cudaDeviceSynchronize();
+    effect: null
+    pitfalls: ["호스트 버퍼가 pageable이면 복사가 동기화되어 겹치기가 깨짐 — pinned 버퍼와 스트림 필요(02.04 장)"]
+    training_use: 시뮬 롤아웃 중 직전 결과의 로그·체크포인트·비디오 저장을 GPU 계산 뒤에 숨긴다
+  - id: pinned-host-staging
+    new: true
+    name: cuda::make_pinned_buffer + 스트림별 비동기 복사로 H2D/D2H와 커널 겹치기
+    category: data-pipeline
+    bottlenecks: [pcie-transfer, gpu-idle]
+    evidence:
+      - path: resources/blogs/modern_cuda_cpp_blogpost/code_steps/6_span_nvtx_cub_container_pinned_stream.cu
+        symbol: "cuda::make_pinned_buffer / cuda::stream"
+      - path: tutorials/cuda-cpp/notebooks/02.03-Streams/Solutions/copy-overlap.cpp
+        symbol: copy-overlap
+      - path: https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/
+        symbol: "10.1 Data Transfer Between Host and Device (pinned memory, cudaMemcpyAsync, staged concurrent copy and execute)"
+    excerpt: null
+    effect: null
+    pitfalls: ["Best Practices: pinned 메모리는 희소 자원, 과용 금지", "기본 스트림 연산은 앞선 모든 작업을 기다림 — 비기본 스트림 사용"]
+    training_use: 관측을 CPU 시뮬에서 GPU 정책으로 보낼 때 pinned 링 + 스트림
+  - id: layered-profiling
+    new: false
+    name: NVTX 범위 표시 후 nsys 타임라인으로 동기화·유휴 구간 찾기
+    category: diagnose
+    bottlenecks: [gpu-idle, measurement-error]
+    evidence:
+      - path: tutorials/cuda-cpp/notebooks/02.02-Asynchrony/Solutions/nvtx.cpp
+        symbol: nvtx3 범위
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 학습 루프 단계(롤아웃·GAE·업데이트·로그)에 NVTX를 달아 GPU 빈 구간 확인
+  - id: ozaki-int8-fp64-emulation
+    new: true
+    name: Ozaki-I — FP64 행렬을 행/열 지수 정렬 후 INT8 조각으로 나눠 INT8 텐서코어 곱 + 오차 없는 변환으로 FP64 복원
+    category: precision
+    bottlenecks: [fp64-throughput]
+    evidence:
+      - path: tutorials/floating-point-emulation/notebooks/03-Ozaki-I-Emulation/03.01-UnfusedEmulation.ipynb
+        symbol: "Slicing / Slice Multiplication / Error-free transformation"
+      - path: tutorials/floating-point-emulation/notebooks/03-Ozaki-I-Emulation/03.03-FusedEmulation.ipynb
+        symbol: 완전 융합판
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "하위 조각 곱 일부를 생략하는 최적화는 정확도 영향 — cuBLAS는 ADP로 필요 조각 수를 자동 판단(arXiv 2511.13778)"
+      - "슬라이싱은 FP64 연산 대신 비트 연산으로"
+      - "비융합(IGEMM+에필로그) → 부분 융합 → 완전 융합(cuBLASDx) 순서로 HBM 왕복 제거"
+    training_use: FP64가 약한 소비자 GPU에서 FP64 정확도가 필요한 시뮬 선형대수(강성 행렬 등)를 INT8 텐서코어로
+  - id: cub-block-primitives
+    new: true
+    name: CUB 블록 수준 프리미티브(BlockRadixSort 등)를 커널 안에서 써서 직접 짠 smem 정렬·축약 대체
+    category: thread-sync-reduction
+    bottlenecks: [developer-time, instruction-throughput]
+    evidence:
+      - path: resources/blogs/modern_cuda_cpp_blogpost/code_steps/6_span_nvtx_cub_container_pinned_stream.cu
+        symbol: computeMedian (cub::BlockRadixSort)
+      - path: tutorials/cuda-cpp/notebooks/03.06-Cooperative-Algorithms/Sources
+        symbol: 협력 알고리즘
+    excerpt: |
+      using BlockRadixSort = cub::BlockRadixSort<pixel_t, TILE_WIDTH, 1, cub::NullType, 4, true,
+          cub::BLOCK_SCAN_WARP_SCANS, cudaSharedMemBankSizeFourByte, TILE_WIDTH>;
+      __shared__ typename BlockRadixSort::TempStorage temp_storage;
+      BlockRadixSort(temp_storage).Sort(thread_keys);
+    effect: null
+    pitfalls: []
+    training_use: 환경별 정렬·top-k·스캔(우선순위 리플레이, 보상 순위)을 블록 프리미티브로
+verification:
+  - kind: unit
+    path: tutorials/newton/test
+    desc: 튜토리얼 노트북 실행 테스트(.github/workflows)
+benchmark_method:
+  - chrono로 계산+쓰기 시간과 쓰기 시간을 분리 출력(compute-io-overlap)
+anti_patterns:
+  - desc: pageable 호스트 메모리로 비동기 복사를 기대 — 실제로는 동기화
+    evidence: tutorials/cuda-cpp/notebooks/02.04-Pinned-Memory
+notes:
+  - "sim2real-blogs/newton 튜토리얼(MuJoCo·Newton 물리)도 있으나 이번 조사에서는 CUDA C++·FP 에뮬레이션 중심으로 읽음"

@@ -1,0 +1,104 @@
+repo: mirage-project/mirage
+url: https://github.com/mirage-project/mirage
+commit: 12b0502caffe35a97fbb54616843bc1b644a7aff
+analyzed: 2026-12-12
+domains: [ml-compiler, llm-inference, gpu-kernels]
+relevance: core
+summary: 텐서 프로그램 초최적화기(Mirage) + LLM 추론 전체를 메가커널 하나로 컴파일하는 MPK. MPK 는 SM 마다 지속 블록을 띄워 일부는 작업자, 일부는 스케줄러로 쓰고, 작업 그래프의 의존을 장치 메모리 이벤트 카운터(release/acquire 원자연산)로 처리해 커널 경계 동기화·발사를 없앤다.
+speed_claims:
+  - quote: "This end-to-end GPU fusion approach reduces LLM inference latency by 1.2× to 6.7×, all while requiring minimal developer effort."
+    source: README.md
+    hardware: unknown
+    precision: unknown
+    scale: unknown
+    step_definition: LLM 추론 지연
+    value: 6.7
+    unit: x
+    normalized: null
+    caveats:
+      - 범위 수치이며 비교 기준·모델·하드웨어 조건은 README 에 없음(논문 참조)
+techniques:
+  - id: persistent-megakernel-taskgraph
+    new: false
+    name: SM 당 지속 블록 1개(__launch_bounds__(WORKER_NUM_THREADS,1)) — blockIdx 로 작업자/스케줄러 역할 분리, 작업 그래프 전체를 커널 한 번에 실행
+    category: kernel-structure
+    bottlenecks: [launch-overhead, gpu-idle, host-sync]
+    evidence:
+      - path: include/mirage/persistent_kernel/persistent_kernel.cuh
+        symbol: persistent_kernel / execute_worker / execute_scheduler
+    excerpt: |
+      __global__ __launch_bounds__(WORKER_NUM_THREADS, 1) void persistent_kernel(RuntimeConfig config) {
+        if (blockIdx.x < config.num_workers) {
+          execute_worker(config);
+        } else {
+          execute_scheduler(config, -(SCHEDULERS_PER_BLOCK * config.num_workers));
+        }
+      }
+    effect:
+      claim: "LLM 추론 지연 1.2×~6.7× 감소"
+      source: README.md
+      conditions: 조건 미기재
+    pitfalls:
+      - 블록 수를 작업자 수의 배수로 맞추지 않으면 꼬리 지연(README 권고)
+      - sm90 에서 printf 초기화 전에 작업자를 띄우면 멈춤 — init_kernel 에서 먼저 설정
+    training_use: 작은 정책망 추론·환경 스텝처럼 커널이 많고 짧은 경우 발사·경계 동기화를 없애는 최종 형태
+  - id: monotonic-event-counter-deps
+    new: true
+    name: 작업 완료 시 이벤트 카운터를 atom.add.release 로 올리고 '카운터+1 == 트리거 수 × 반복 번호'일 때만 다음 작업을 큐에 넣음 — 카운터를 리셋하지 않아 반복 간 리셋 동기화 불필요
+    category: thread-sync-reduction
+    bottlenecks: [host-sync, lock-contention, launch-overhead]
+    evidence:
+      - path: include/mirage/persistent_kernel/persistent_kernel.cuh
+        symbol: execute_worker (Trigger event)
+    excerpt: |
+      EventCounter count = atom_add_release_gpu_u64(&config.all_event_counters[event_index], 1);
+      int num_triggers = config.all_event_num_triggers[event_index];
+      if ((count + 1) == static_cast<EventCounter>(num_triggers) *
+                         get_task_iteration_num(task_ids[queue_pos])) {
+        // Refresh the event counter  (리셋 코드는 주석 처리됨)
+    effect: null
+    pitfalls:
+      - 카운터는 64비트 — 반복 수 × 트리거 수가 넘치지 않게
+      - 소비 측은 ld.acquire 로 읽어야 생산자 쓰기가 보임
+    training_use: GPU 상주 루프(여러 스텝)를 지속 커널로 만들 때 단계 간 장벽을 반복 번호 기반 단조 카운터로 대체
+  - id: device-work-queue-polling
+    new: true
+    name: 작업자·스케줄러가 장치 메모리 큐 끝 인덱스를 ld.acquire 로 폴링, 비었으면 __nanosleep(10) 으로 메모리 시스템 부하를 줄임, 대량 작업 이벤트는 방송 큐로
+    category: thread-sync-reduction
+    bottlenecks: [lock-contention, memory-bandwidth, load-imbalance]
+    evidence:
+      - path: include/mirage/persistent_kernel/persistent_kernel.cuh
+        symbol: execute_worker / execute_scheduler (worker_queue_last_ready_task_id, sched_queues, get_rand_sched_id)
+    excerpt: |
+      last_event_pos[queue_idx] = ld_acquire_gpu_u64(&config.sched_queue_last_ready_event_id[sched_id]);
+      // nanosleep to avoid overwhelming I/O
+      __nanosleep(10);
+      use_bcast_queue = (event_desc.event_type == EVENT_LAUNCH_MASSIVE_TASKS || ...);
+    effect: null
+    pitfalls:
+      - 작업자마다 로컬·원격 큐 2개(다중 GPU nvshmem 이벤트 분리)
+      - 일반 이벤트는 무작위 스케줄러에 분산해 한 스케줄러 경합 방지
+    training_use: 지속 커널 안 작업 분배는 전역 락 대신 작업자별 큐 + acquire 폴링 + 짧은 nanosleep
+  - id: fusion-superoptimizer-search
+    new: true
+    name: 커널·블록·스레드 3단계 그래프(μGraph)를 열거해 수학적으로 동등한 융합 커널을 탐색, 확률적 등가 검사로 검증
+    category: codegen
+    bottlenecks: [memory-roundtrip, developer-time]
+    evidence:
+      - path: src/search/search.cc
+        symbol: KernelGraphGenerator
+    excerpt: null
+    effect: null
+    pitfalls:
+      - 탐색 공간이 커서 작은 부분 그래프(attention·norm+linear)에 적용
+    training_use: 사람이 생각 못한 융합(예 RMSNorm+Linear)을 자동으로 찾아 학습 핫스팟에 적용
+verification:
+  - kind: other
+    path: src/search/
+    desc: μGraph 후보를 무작위 입력(유한체)으로 등가 검사(논문 설명, 코드 경로 일부만 확인)
+benchmark_method: []
+anti_patterns:
+  - desc: 지속 커널 블록 수가 작업자 수 배수가 아니면 꼬리 지연
+    evidence: README.md
+notes:
+  - 기본 브랜치는 mpk. 추정 - 등가 검사 세부는 논문(OSDI 25) 기준이며 코드에선 search 디렉터리 존재만 확인

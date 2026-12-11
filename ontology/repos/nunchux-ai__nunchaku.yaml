@@ -1,0 +1,133 @@
+repo: nunchux-ai/nunchaku
+url: https://github.com/nunchux-ai/nunchaku
+commit: 302e0e97024ebd68688fe890e5df83731edf7b54
+analyzed: 2026-12-12
+domains: [quantization, llm-inference, gpu-kernels]
+relevance: core
+summary: SVDQuant(W4A4/NVFP4) 확산 모델 추론 엔진(구 mit-han-lab/nunchaku). 이상치를 16비트 저랭크 가지(rank 32)로 흡수하고 나머지를 4비트로 양자화하는데, 저랭크 가지가 16비트 입력을 한 번 더 읽고 출력을 한 번 더 쓰는 57% 지연을 '활성 양자화 + 저랭크 down 투영' 융합 커널과 '4비트 GEMM + 저랭크 up 투영' 에필로그 융합으로 없앤다. GEMM 에필로그에서 다음 층 입력을 바로 양자화, FP4 마이크로스케일 MMA, 두 스트림·이벤트로 층 가중치 업로드/계산을 겹치는 층 단위 CPU 오프로드, 첫 블록 잔차 유사도로 나머지 블록을 건너뛰는 First-Block Cache.
+speed_claims:
+  - quote: "By eliminating CPU offloading, it offers 8.7× speedup over the 16-bit model when on a 16GB laptop 4090 GPU, 3× faster than the NF4 W4A16 baseline."
+    source: README.md
+    hardware: RTX 4090 Laptop 16GB
+    precision: mixed
+    scale: "FLUX.1-dev 12B"
+    step_definition: "종단(텍스트 인코더·VAE 포함) 지연, BF16(CPU 오프로드 필요) 대비"
+    value: 8.7
+    unit: x
+    normalized: null
+    caveats:
+      - "속도 대부분은 16비트 모델이 16GB 에 안 들어가 CPU 오프로드하던 것을 없앤 효과"
+      - "데스크톱 4090 에서는 NF4 W4A16 대비 3.0배, RTX 5090 NVFP4 는 BF16 대비 3.1배"
+  - quote: "Naïvely running low-rank branch with rank 32 will introduce 57% latency overhead due to extra read of 16-bit inputs in *Down Projection* and extra write of 16-bit outputs in *Up Projection*."
+    source: README.md
+    hardware: unknown
+    precision: mixed
+    scale: "rank 32 저랭크 가지"
+    step_definition: "융합 전 저랭크 가지 지연 오버헤드"
+    value: 57
+    unit: "%"
+    normalized: null
+    caveats: []
+techniques:
+  - id: low-rank-outlier-branch-fused
+    new: true
+    name: SVDQuant — 이상치를 16비트 저랭크 가지 L1·L2 로 흡수하고 잔차만 4비트, 저랭크 down 은 활성 양자화 커널에, up 은 4비트 GEMM 에필로그에 융합해 추가 메모리 왕복 제거
+    category: kernel-fusion
+    bottlenecks: [memory-roundtrip, numerical-drift]
+    evidence:
+      - path: src/kernels/zgemm/gemm_w4a4.cuh
+        symbol: quantize_w4a4_fuse_lora_kernel
+      - path: src/kernels/zgemm/lora.cuh
+        symbol: Lora::EpilogueLoraDown
+    excerpt: |
+      template<bool fuse_glu, bool use_fp4>
+      struct quantize_w4a4_fuse_lora_kernel {
+          ... Base::template load_act_to_fpsum<fuse_glu>()(args.input + m_offset * args.actualN + n_offset, ...
+          EpilogueLoraDown()(binfo, ..., {.lora_wgt_down = args.lora_wgt_down, .lora_act = args.lora_act, .rank = args.lora_rank});
+          EpilogueQuantize<false, false, use_fp4>()(..., {.qout = args.output, ..., .smooth_factor = args.smooth_factor});
+    effect: {claim: "저랭크 가지 오버헤드 57% → 융합으로 제거", source: README.md, conditions: "rank 32"}
+    pitfalls:
+      - "같은 입력을 쓰는 두 커널(down 투영·양자화), 같은 출력을 쓰는 두 커널(up 투영·4비트 GEMM)끼리 묶는 것이 원칙"
+      - "GLU 를 융합하면 N 이 절반(fuse_glu) — 인덱스 규약 주의"
+    training_use: 주 경로 + 작은 보조 경로(LoRA 어댑터·잔차 보정)가 같은 입력/출력을 공유하면 커널을 합쳐 추가 읽기·쓰기를 없앤다(QLoRA 학습에도 해당)
+  - id: epilogue-quantize-next-layer
+    new: true
+    name: GEMM 에필로그에서 출력을 (스무딩 계수 곱 후) 워프 단위 최대값 축소·스케일 계산으로 바로 4비트 양자화해 다음 층 입력 형식으로 기록
+    category: kernel-fusion
+    bottlenecks: [memory-roundtrip, postprocessing-cost]
+    evidence:
+      - path: src/kernels/zgemm/gemm_w4a4.cuh
+        symbol: EpilogueQuantize / quantize_w4a4_fp4_from_fpsum_warp
+    excerpt: |
+      // lane 0,1,2,3 / 4,5,6,7 / ...  should have identical maxvalue now
+      qpacks[j][i] = quantize_float2_fp4(fval) << (laneId % 4 * 8);
+      half2_t ws1 = broadcast_wscale(smooth, (group * NUM_PACKS + j) * 4, laneId);
+    effect: null
+    pitfalls:
+      - "MMA 조각 배치에서 같은 그룹을 가진 레인끼리 셔플 축소해야 하므로 레인 매핑을 PTX 조각 규약에 맞춤"
+    training_use: 저정밀 연쇄 층에서 고정밀 출력을 메모리에 썼다 다시 읽어 양자화하는 왕복을 없앤다
+  - id: nvfp4-two-level-block-scaling
+    new: false
+    name: FP4 MMA(m16n16k64)용 마이크로스케일 — 활성·가중치 그룹 스케일을 워프 레인 배치에 맞춰 uint32 에 4x32 묶음으로 패킹
+    category: tensor-cores
+    bottlenecks: [tensor-core-underuse]
+    evidence:
+      - path: src/kernels/zgemm/gemm_w4a4.cuh
+        symbol: mma_fp4 / packed_amscale_t
+    excerpt: |
+      // micro-scales for FP4 MMA
+      // each uint32_t is a 4*32 matrix of scales (for MMA of 64*32)
+    effect: {claim: "RTX 5090 NVFP4 가 BF16 대비 약 3배", source: README.md, conditions: "FLUX"}
+    pitfalls:
+      - "FP4 미지원 GPU 에서는 trap_no_fp4 로 중단"
+    training_use: Blackwell 소비자 GPU 에서 FP4 텐서코어 활용
+  - id: layer-offload-dual-stream
+    new: true
+    name: 층 단위 CPU 오프로드 — 계산 스트림·로드 스트림 2개와 이벤트로 i층 계산 중 i+1층 가중치 업로드·i-1층 해제를 겹침, 첫 블록은 상주
+    category: async-pipelining
+    bottlenecks: [memory-capacity, pcie-transfer, gpu-idle]
+    evidence:
+      - path: src/Module.h
+        symbol: LayerOffloadHelper::run
+      - path: src/FluxModel.cpp
+        symbol: FluxModel::FluxModel (offload && i > 0)
+    excerpt: |
+      // issue compute kernels first so that we could still overlap compute and memcpy if memory is not pinned
+      { CUDAStreamContext ctx(streamCompute->stream); waitEvent(eventLoadDone.get()); funcCompute(layer); ... }
+      { CUDAStreamContext ctx(streamLoad->stream); waitEvent(eventComputeDone.get());
+        if (layer - 1 > 0) funcUnload(layer - 1);
+        if (layer + 1 < numLayers) funcLoad(layer + 1); ... }
+    effect: {claim: "FLUX 최소 메모리 4GiB 로 2~3배 속도 유지", source: README.md, conditions: "v0.1.4, 4비트 텍스트 인코더 + 층별 오프로드"}
+    pitfalls:
+      - "Windows WDDM 은 스트림 제출이 묶여 겹침이 깨져 flush 우회(workaroundFlush) 필요"
+      - "핀 메모리가 아니어도 겹치도록 계산 커널을 먼저 제출"
+    training_use: VRAM 보다 큰 모델의 순전파(교사 모델·대형 비평가)를 층 단위 스트리밍으로 GPU 유휴 없이
+  - id: first-block-residual-cache
+    new: true
+    name: 반복 스텝 사이 첫 블록 출력 잔차의 상대 변화가 임계값 미만이면 나머지 블록 계산을 건너뛰고 캐시한 잔차를 더함
+    category: model-reduction
+    bottlenecks: [wallclock-eval-cost, compute-bound]
+    evidence:
+      - path: nunchaku/caching/fbcache.py
+        symbol: are_two_tensors_similar / apply_prev_hidden_states_residual
+    excerpt: |
+      mean_diff = (t1 - t2).abs().mean()
+      mean_t1 = t1.abs().mean()
+      diff_ratio = mean_diff / mean_t1
+      is_similar = diff_ratio < threshold
+    effect: null
+    pitfalls:
+      - "결과를 바꾸는 근사 — 임계값별 품질 검증 필요"
+      - "is_similar 를 파이썬 if 로 쓰면 스텝마다 호스트 동기화(추정)"
+    training_use: 연속 스텝 입력이 거의 같은 반복 계산(확산 샘플링·느린 관측 변화)에서 값비싼 뒷단 계산을 조건부 생략
+verification:
+  - kind: unit
+    path: src/kernels/zgemm/gemm_w4a4_test.cu
+    desc: W4A4 GEMM 커널 결과 대조 테스트
+benchmark_method:
+  - "README: 텍스트 인코더·VAE 포함 종단(E2E) 지연과 모델 메모리를 함께 보고"
+anti_patterns:
+  - desc: "저랭크 보조 가지를 별도 커널로 돌리면 16비트 입력 재읽기·출력 재쓰기로 57% 지연 추가"
+    evidence: README.md
+notes:
+  - "mit-han-lab/nunchaku 는 nunchux-ai/nunchaku 로 이전(GitHub 리다이렉트)"

@@ -1,0 +1,73 @@
+repo: airockchip/rknn-toolkit2
+url: https://github.com/airockchip/rknn-toolkit2
+commit: 2c723177a94fac65cbc036d722907ddbc91980cf
+analyzed: 2026-12-12
+domains: [edge-deploy, quantization]
+relevance: partial
+summary: Rockchip NPU(RK3566/3588 등)용 변환·양자화 도구. 핵심 변환기는 바이너리 휠(소스 비공개)이라 예제·문서만 읽을 수 있다. 입력 정규화(mean/std)·RGB↔BGR을 모델 첫 층에 넣어 NPU에서 처리, 층별 코사인·유클리드 오차 분석 후 특정 층만 고정밀로 바꾸는 2단계 혼합 양자화, 학습 중 희소화(AutoSparsity)가 보인다.
+speed_claims: []
+techniques:
+  - id: preprocess-normalize-in-model
+    new: true
+    name: 입력 정규화(mean/std)·채널 순서 변환을 모델 첫 연산에 넣어 NPU가 uint8 원본 이미지를 바로 받게
+    category: preprocessing-reduction
+    bottlenecks: [preprocessing-cost, memory-bandwidth]
+    evidence:
+      - path: rknn-toolkit2/examples/functions/hybrid_quant/step1.py
+        symbol: rknn.config(mean_values, std_values)
+      - path: rknn-toolkit2/examples/functions/multi_batch/test.py
+        symbol: rknn.config(quant_img_RGB2BGR=True)
+    excerpt: |
+      # Pre-process config
+      rknn.config(mean_values=[127.5, 127.5, 127.5], std_values=[127.5, 127.5, 127.5], target_platform='rk3566')
+      rknn.config(mean_values=[103.94, 116.78, 123.68], std_values=[58.82, 58.82, 58.82], quant_img_RGB2BGR=True, ...)
+    effect: null
+    pitfalls:
+      - 앱 쪽에서 또 정규화하면 이중 정규화 — 런타임 입력은 원본 uint8 이어야 함
+    training_use: 카메라 관측 정규화를 정책 그래프 첫 층(또는 양자화 스케일)에 접어 CPU 전처리 제거
+  - id: layerwise-error-hybrid-quant
+    new: true
+    name: 층별 전체/단독 양자화 오차(코사인·유클리드)를 출력하고 오차 큰 층만 고정밀로 지정하는 2단계 혼합 양자화
+    category: quantization
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: rknn-toolkit2/examples/functions/hybrid_quant/step1.py
+        symbol: rknn.hybrid_quantization_step1
+      - path: rknn-toolkit2/examples/functions/hybrid_quant/README.md
+        symbol: Expected Results (simulator_error entire / single)
+    excerpt: |
+      layer_name                     simulator_error
+                                     entire              single
+                                     cos      euc        cos      euc
+      [Clip] .../expanded_conv/depthwise/Relu6:0   0.99951 | 65.269    0.99957 | 61.673
+    effect: null
+    pitfalls:
+      - entire(누적)와 single(단독) 오차가 다름 — 단독 오차가 작아도 누적이 크면 앞 층이 원인
+    training_use: 정책 양자화 시 층별 누적·단독 코사인 오차표로 고정밀 유지 층을 고른다
+  - id: sparsity-aware-training-hook
+    new: true
+    name: 학습 루프 앞에 sparsity_model(model, optimizer, mode) 한 줄로 NPU 희소 추론용 희소 학습
+    category: sparsity
+    bottlenecks: [compute-bound, memory-bandwidth]
+    evidence:
+      - path: autosparsity/README.md
+        symbol: sparsity_model
+    excerpt: |
+      from autosparsity.sparsity import sparsity_model
+      sparsity_model(model, optimizer, mode)
+      # normal training
+    effect: null
+    pitfalls:
+      - 휠 바이너리(cp38 전용) — 내부 희소 패턴은 공개 안 됨
+    training_use: 배포 NPU가 희소 가속을 지원하면 학습 단계에서 희소 패턴을 같이 학습
+verification:
+  - kind: other
+    path: rknn-toolkit2/examples/functions/accuracy_analysis/README.md
+    desc: 시뮬레이터·실기 층별 출력 오차(코사인·유클리드) 분석 기능
+benchmark_method:
+  - init_runtime(target=..., perf_debug) 로 실기 층별 시간 측정(예제 기준)
+anti_patterns:
+  - desc: 핵심 변환기·런타임이 바이너리 휠/so 로만 배포되어 동작을 코드로 검증할 수 없음
+    evidence: README.md
+notes:
+  - relevance partial — 공개 소스가 예제 수준

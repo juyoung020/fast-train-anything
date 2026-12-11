@@ -1,0 +1,127 @@
+repo: flashinfer-ai/flashinfer
+url: https://github.com/flashinfer-ai/flashinfer
+commit: a27e4bdf46a97cbcb71cadc738245ab9041f8166
+analyzed: 2026-12-12
+domains: [gpu-kernels, llm-inference]
+relevance: partial
+summary: LLM 서빙용 어텐션·샘플링·GEMM 커널 라이브러리. 페이지 KV 캐시 어텐션, CPU 측 plan(작업 분할·split-KV 이분 탐색)과 GPU run 분리 + CUDA Graph 호환(최대 크기 고정), 128B XOR 스위즐 smem, 정렬 없는 Top-K/Top-P 샘플링(피벗 이분), JIT + 사전 빌드 커널 캐시.
+speed_claims: []
+techniques:
+  - id: plan-run-load-balanced-schedule
+    new: true
+    name: 배치 길이 정보로 CPU 에서 작업 분할 계획(plan)을 세워 페이지 고정 버퍼→비동기 복사, GPU 커널(run)은 계획만 읽음
+    category: scheduling-batching
+    bottlenecks: [load-imbalance, host-sync, preprocessing-cost]
+    evidence:
+      - path: include/flashinfer/attention/scheduler.cuh
+        symbol: PrefillPlan / DecodePlan / CopyToPageLockedBuffer
+    excerpt: |
+      CopyToPageLockedBuffer(page_locked_int_buffer, offset, vec);    // 계획 결과를 pinned 버퍼에
+      FLASHINFER_CUDA_CALL(cudaMemcpyAsync(int_buffer, page_locked_int_buffer, int_workspace_size_out,
+                                           cudaMemcpyHostToDevice, stream));
+    effect: null
+    pitfalls:
+      - plan 은 레이어마다가 아니라 배치 구성이 바뀔 때 한 번 — 여러 레이어가 계획을 공유해야 CPU 비용이 숨음
+    training_use: 가변 길이 에피소드 배치의 작업 분할을 스텝당 한 번 CPU 에서 계산하고 pinned 비동기 복사로 GPU 에 넘긴다
+  - id: split-kv-flash-decoding
+    new: false
+    name: 분할 후 작업 수가 상한(max_batch_size_if_split)을 넘지 않는 최소 KV 청크 크기를 이분 탐색
+    category: attention-kernels
+    bottlenecks: [low-occupancy, load-imbalance]
+    evidence:
+      - path: include/flashinfer/attention/scheduler.cuh
+        symbol: PrefillBinarySearchKVChunkSize / PartitionPagedKVCacheBinarySearchMinNumPagePerBatch
+    excerpt: |
+      while (low < high) {
+        const int64_t mid = (low + high) / 2;
+        for (i < batch_size) new_batch_size += ceil_div(packed_qo_len_arr[i], qo_chunk_size) * ceil_div(max(kv_len_arr[i], 1), mid);
+        if (new_batch_size > max_batch_size_if_split) low = mid + 1; else high = mid;
+      }
+    effect: null
+    pitfalls: []
+    training_use: 길이가 제각각인 작업을 "그리드 상한 이내" 조건으로 균등 조각 크기를 찾는 일반 요령
+  - id: cuda-graph-capture
+    new: false
+    name: CUDA Graph 모드에선 더미 최대 크기로 타일·버퍼 상한을 고정하고 plan 만 재실행(그래프 재녹화 없음)
+    category: launch-sync
+    bottlenecks: [launch-overhead, python-overhead]
+    evidence:
+      - path: include/flashinfer/attention/scheduler.cuh
+        symbol: enable_cuda_graph / padded_batch_size
+    excerpt: |
+      // When CUDA graphs are enabled, the lengths of sequences determined by qo_indptr_h can vary.
+      // We assume that the dummy data based on which the CUDA graph is created fixes the maximum number of tokens.
+      const uint64_t max_seq_len = total_num_rows - batch_size + 1;
+    effect: null
+    pitfalls:
+      - 그래프 모드에선 split_kv 를 항상 켬(조건이 길이에 따라 바뀌면 그래프 무효) — 짧은 배치에서 약간 손해
+    training_use: 가변 크기 스텝을 그래프로 묶으려면 버퍼·그리드는 최대치로 고정하고 실제 크기는 장치 메모리의 인덱스로 전달
+  - id: paged-kv-cache-attention
+    new: true
+    name: 페이지 테이블(indptr·indices·last_page_len)로 비연속 KV 페이지를 직접 읽는 어텐션
+    category: kv-cache
+    bottlenecks: [memory-capacity, kv-cache-memory]
+    evidence:
+      - path: include/flashinfer/page.cuh
+        symbol: paged_kv_t
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 길이가 다른 궤적·버퍼를 고정 크기 페이지 풀로 관리해 단편화 없이 GPU 상주
+  - id: smem-swizzle-bank-conflict
+    new: false
+    name: 128비트 단위 permuted smem — offset = i*stride + (j ^ (i % 8)) (128B 모드)
+    category: memory-layout
+    bottlenecks: [memory-bandwidth]
+    evidence:
+      - path: include/flashinfer/permuted_smem.cuh
+        symbol: smem_t::get_permuted_offset
+    excerpt: |
+      if constexpr (swizzle_mode == SwizzleMode::k128B) return i * stride + (j ^ (i % 8));
+      else return i * stride + (j ^ ((i / 2) % 4));   // 64B
+    effect: null
+    pitfalls: []
+    training_use: cp.async 128비트 적재 + ldmatrix 를 충돌 없이 쓰는 가장 짧은 스위즐 공식
+  - id: sorting-free-sampling
+    new: true
+    name: Top-K/Top-P 샘플링을 정렬 없이 — 균등 난수 역CDF 샘플 후 두 피벗 이분으로 거부·재시도(블록 스캔·리덕션)
+    category: postprocessing-reduction
+    bottlenecks: [algorithmic-complexity, postprocessing-cost, host-sync]
+    evidence:
+      - path: include/flashinfer/sampling.cuh
+        symbol: TopPSamplingFromProbKernel (low, high, pivot_0, pivot_1)
+    excerpt: |
+      float low = 0, high = 1.f;
+      float pivot_0 = probs[row_idx * d + sampled_id];
+      float pivot_1 = ieee_mul(ieee_add(pivot_0, high), 0.5f);
+      probs_gt_pivot_0[j] = {(probs_vec[j] > pivot_0) ? probs_vec[j] : 0, ...};
+    effect: null
+    pitfalls:
+      - 피벗 계산은 FTZ 없는 IEEE 연산으로(#769/#774) — 비결정·무한루프 방지
+      - "probs *= inv_temp 는 저온에서 확률이 1 을 넘을 수 있음(PR #5088 주석)"
+      - 결정적 스캔은 cub::BlockScan 보다 느림(주석)
+    training_use: RL 정책의 대규모 이산 행동 샘플링을 정렬·호스트 왕복 없이 GPU 에서
+  - id: runtime-jit-shape-specialized-kernel
+    new: false
+    name: 헤드 차원·dtype 별 JIT 컴파일 + 아키텍처별 사전 빌드 cubin/jit-cache 휠
+    category: jit-compilation
+    bottlenecks: [recompilation, developer-time]
+    evidence:
+      - path: README.md
+        symbol: flashinfer-jit-cache / flashinfer download-kernels
+    excerpt: null
+    effect: null
+    pitfalls:
+      - 커널 휠 버전이 본체와 정확히 맞아야 함, 아니면 무시되고 JIT 로 폴백(README)
+    training_use: 학습 클러스터에 형상별 커널을 미리 빌드해 배포, 첫 스텝 컴파일 지연 제거
+verification:
+  - kind: reference-parity
+    path: tests/
+    desc: PyTorch 참조 어텐션·샘플링 분포와 비교하는 대규모 pytest
+benchmark_method:
+  - "benchmarks/ 디렉터리의 커널별 스크립트(형상 스윕)"
+anti_patterns:
+  - desc: 온도 스케일을 곱셈으로 하면 저온에서 확률이 1 초과 — 나눗셈/로그 영역 처리
+    evidence: include/flashinfer/sampling.cuh (PR #5088 주석)
+notes:
+  - 서빙 중심이라 학습 직접 관련은 일부(샘플링, 가변 길이 계획, 페이지 버퍼)

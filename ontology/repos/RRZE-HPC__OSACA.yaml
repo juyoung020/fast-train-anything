@@ -1,0 +1,62 @@
+repo: RRZE-HPC/OSACA
+url: https://github.com/RRZE-HPC/OSACA
+commit: 5d67ec8dae26c1f9d2725ab76d342e7c374e2da4
+analyzed: 2026-12-12
+domains: [profiling, cpu-simd, compiler-dsl]
+relevance: core
+summary: 최내곽 루프 어셈블리(x86 AT&T/Intel, AArch64)를 정적으로 분석해 포트 압력 기반 처리량 하한, 임계 경로, 루프 운반 의존(LCD) 지연을 예측하는 도구(IACA·llvm-mca 계열). 세대별 기계 모델 YAML(SPR·Zen·Neoverse V2·A64FX·M1 등)에 명령어별 포트·지연을 담는다.
+speed_claims: []
+techniques:
+  - id: static-port-pressure-throughput
+    new: true
+    name: 명령어별 실행 포트 후보에 부하를 최적 분배해 루프 1회 최소 사이클(처리량 하한) 예측
+    category: diagnose
+    bottlenecks: [instruction-throughput, compute-bound]
+    evidence:
+      - path: osaca/semantics/arch_semantics.py
+        symbol: ArchSemantics.assign_optimal_throughput
+      - path: osaca/data/spr.yml
+        symbol: 명령어 형태별 port_pressure·latency
+    effect: null
+    pitfalls:
+      - 최적 스케줄 가정 — 프런트엔드·메모리 미스는 반영 안 됨(L1 적중 가정)
+      - 모르는 명령어가 있으면 전체 처리량 출력을 거부(--ignore-unknown은 0 사이클로 처리)
+    training_use: SIMD 보상·동역학 루프의 어셈블리를 넣어 포트 병목(FMA 포트 포화 vs 로드 포트)을 정적으로 확인
+  - id: loop-carried-dependency-analysis
+    new: true
+    name: 레지스터·메모리 의존 그래프(DAG)의 최장 경로와 반복 간 의존 사이클 지연으로 지연 바운드 판정
+    category: diagnose
+    bottlenecks: [latency-bound, instruction-throughput]
+    evidence:
+      - path: osaca/semantics/kernel_dg.py
+        symbol: KernelDG.get_critical_path, KernelDG.check_for_loopcarried_dep
+    excerpt: |
+      longest_path = nx.algorithms.dag.dag_longest_path(self.dg, weight="latency")
+      # LCD 사이클은 가장 긴 것부터 색칠해 내보냄(export_graph)
+    effect: null
+    pitfalls:
+      - 플래그 의존은 기본 무시(--consider-flag-deps)
+      - LCD 지연 > 포트 처리량이면 언롤·다중 누산기로 의존 사슬을 끊어야 빨라짐
+    training_use: 누적합·적분기 루프가 LCD 바운드면 누산기를 여러 개로 나누고 마지막에 합친다
+  - id: microbench-calibrated-machine-model
+    new: true
+    name: ibench/asmbench 마이크로벤치 실측으로 명령어 처리량·지연 DB를 채우고 PMEvo 결과 가져오기
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: osaca/data/model_importer.py
+        symbol: 마이크로벤치 결과 가져오기
+      - path: osaca/data/pmevo_importer.py
+        symbol: PMEvo 포트 매핑 가져오기
+    effect: null
+    pitfalls: []
+    training_use: 대상 CPU(Grace·Zen)의 실제 명령어 비용을 근거로 SIMD 커널 설계
+verification:
+  - kind: unit
+    path: tests/
+    desc: 파서·의존 그래프·처리량 예측 단위 테스트(기계 모델별 예제 커널)
+benchmark_method:
+  - IACA/OSACA 바이트 마커로 루프 구간 지정 후 정적 예측, 실측(likwid-bench)과 비교
+anti_patterns: []
+notes:
+  - kerncraft가 OSACA를 in-core 모델로 호출(ECM 모델의 T_OL·T_nOL 계산)

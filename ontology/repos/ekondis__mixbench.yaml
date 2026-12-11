@@ -1,0 +1,52 @@
+repo: ekondis/mixbench
+url: https://github.com/ekondis/mixbench
+commit: e08a88bd367a1309f0c052dbfa40f02e659f49d2
+analyzed: 2026-12-12
+domains: [profiling, gpu-kernels, gpu-programming]
+relevance: core
+summary: GPU/CPU 실측 루프라인 마이크로벤치(CUDA·HIP·OpenCL·SYCL·CPU). 한 커널에서 원소당 FMA 반복 수(compute_iterations)를 템플릿 상수로 0부터 늘려 연산 강도를 스윕하고, 각 점의 GFLOP/s·GB/s를 찍어 메모리 바운드→계산 바운드 전환점(실측 머신 균형)을 찾는다. fp32·fp64·half2·int 지원.
+speed_claims: []
+techniques:
+  - id: roofline-analysis
+    new: false
+    name: 연산 강도를 바꾸며 실측 GFLOP/s·GB/s를 찍어 실측 루프라인(대역폭 지붕·연산 지붕·꺾임점) 작성
+    category: diagnose
+    bottlenecks: [memory-bandwidth, compute-bound]
+    evidence:
+      - path: mixbench-cuda/mix_kernels_cuda.cu
+        symbol: benchmark_func, runbench
+    effect: null
+    pitfalls:
+      - 반복 수가 커질수록 레지스터 의존 사슬(tmps[j] = mad(tmps[j],...))이 지연 바운드가 되지 않도록 granularity개 독립 사슬 사용
+    training_use: 대상 GPU의 실측 꺾임점(FLOP/B)을 알면 환경·보상 커널이 어느 쪽 바운드인지 바이트·연산 수로 바로 판정
+  - id: compile-time-intensity-sweep
+    new: true
+    name: 연산 반복 수·원소/스레드·융합 정도를 템플릿 상수로 박아 강도별 커널을 각각 인스턴스화(완전 언롤, 독립 레지스터 사슬)
+    category: registers-occupancy
+    bottlenecks: [instruction-throughput, latency-bound]
+    evidence:
+      - path: mixbench-cuda/mix_kernels_cuda.cu
+        symbol: "benchmark_func<T, blockdim, granularity, fusion_degree, compute_iterations, TemperateUnroll>"
+    excerpt: |
+      #define ELEMENTS_PER_THREAD (8)
+      #define FUSION_DEGREE (4)
+      T tmps[granularity];                       // 8개 독립 누산 레지스터 → ILP
+      tmps[j] = g_data[idx+j*stride+k*big_stride];   // stride=blockSize 로 병합 접근
+      #pragma unroll TemperateUnroll ? 4 : 128
+      for(int i=0; i<compute_iterations; i++) tmps[j] = mad(tmps[j], tmps[j], seed);
+      if( equal(sum, conv_int<T>(-1)) ) g_data[idx+k*big_stride] = sum;   // 절대 실행 안 되는 저장으로 DCE 방지
+    effect: null
+    pitfalls:
+      - 결과를 안 쓰면 컴파일러가 계산을 지움 → 실행되지 않는 조건부 저장으로 살림
+      - half2는 __hfma2로 2배 처리량, sm_53 이상만
+    training_use: 커널 마이크로벤치에서 독립 누산기 여러 개+완전 언롤로 피크 근처 FLOP/s 확인, 실제 커널과 비교
+verification:
+  - kind: other
+    path: mixbench-cuda/main-cuda.cpp
+    desc: 결과 버퍼 검사·CSV 출력
+benchmark_method:
+  - cudaEvent 구간, 워밍업 커널 1회, 강도별 GFLOP/s·GB/s CSV
+anti_patterns:
+  - desc: 결과 미사용 커널(컴파일러 제거) — 실행 안 되는 저장으로 회피
+    evidence: mixbench-cuda/mix_kernels_cuda.cu
+notes: []

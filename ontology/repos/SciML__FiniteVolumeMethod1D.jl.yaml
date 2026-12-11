@@ -8,7 +8,7 @@ summary: 1D 반응-확산 방정식을 유한체적법으로 ODE 계로 바꿔 �
 speed_claims: []
 techniques:
   - id: sparsity-pattern-from-mesh
-    new: false
+    new: true
     name: 3중대각 Jacobian 패턴을 nnz 개수로 사전 할당해 jac_prototype 으로
     category: linear-algebra
     bottlenecks: [algorithmic-complexity]

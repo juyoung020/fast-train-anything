@@ -1,0 +1,142 @@
+repo: stanford-cs336/assignment2-systems
+url: https://github.com/stanford-cs336/assignment2-systems
+commit: ca8bc81a59b70516f7ebb2da4808daade877c736
+analyzed: 2026-12-12
+domains: [education-reference, llm-training, distributed-training, gpu-kernels]
+relevance: core
+summary: 'Stanford CS336(언어 모델 처음부터) 2026 봄 과제 2 "Systems" 뼈대와 채점 테스트. 학생이 FlashAttention-2(PyTorch판·Triton판, 순전파·역전파), 통신을 역전파와 겹치는 DDP, FSDP(가중치 샤딩·all-gather·reduce-scatter, bf16 통신), 샤딩 옵티마이저(ZeRO-1)를 구현하고, 테스트가 참조 구현과 출력·logsumexp·기울기를 대조한다. 기법 구현은 학생 몫이고 저장소에는 인터페이스·테스트·핸드아웃 PDF가 있다.'
+speed_claims: []
+techniques:
+  - id: online-softmax-flash-tiling
+    new: true
+    name: FlashAttention-2 순전파가 출력 O와 행별 logsumexp L을 함께 저장(역전파 재계산용)
+    category: attention-kernels
+    bottlenecks: [activation-memory, memory-roundtrip]
+    evidence:
+      - path: tests/test_attention.py
+        symbol: "_attention_and_lse / _test_flash_forward_pass"
+      - path: tests/adapters.py
+        symbol: get_flashattention_autograd_function_triton
+    excerpt: |
+      L = torch.logsumexp(S, dim=-1)
+      ...
+      torch.testing.assert_close(o, o_ref, rtol=1e-2, atol=1e-2)
+      torch.testing.assert_close(l, l_ref, rtol=1e-2, atol=1e-2)
+    effect: null
+    pitfalls: ["PyTorch판(타일 루프)과 Triton판을 같은 autograd.Function 인터페이스로 — 같은 테스트로 둘 다 검증"]
+    training_use: 어텐션 정책 학습에서 N^2 확률 행렬 대신 L(N개)만 저장하고 역전파에서 재계산
+  - id: recompute-in-backward
+    new: true
+    name: 역전파에서 저장한 L로 P를 다시 계산(활성 저장 대신 재계산)
+    category: memory-saving
+    bottlenecks: [activation-memory]
+    evidence:
+      - path: tests/test_attention.py
+        symbol: flash backward 테스트
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 메모리 한계 학습에서 큰 중간값을 재계산으로 대체
+  - id: bucketed-grad-reduce-overlap
+    new: true
+    name: 기울기가 준비되는 대로 파라미터별 비동기 all-reduce를 걸어 역전파와 통신 겹치기
+    category: communication-overlap
+    bottlenecks: [communication, gpu-idle]
+    evidence:
+      - path: tests/adapters.py
+        symbol: "get_ddp: overlaps communication with backprop computation by asynchronously communicating gradients as they are ready"
+      - path: tests/adapters.py
+        symbol: ddp_on_after_backward (finish_gradient_synchronization)
+    excerpt: |
+      This container should overlaps communication with backprop computation
+      by asynchronously communicating gradients as they are ready
+      in the backward pass. The gradient for each parameter tensor
+      is individually communicated.
+    effect: null
+    pitfalls: ["옵티마이저 step 전에 모든 비동기 핸들 wait 필요(on_after_backward 훅)", "파라미터별 통신은 작은 텐서가 많으면 지연 한계 — 버킷으로 묶는 게 다음 단계(PyTorch DDP 기본)"]
+    training_use: 다중 GPU 학습에서 마지막 층 기울기부터 통신 시작
+  - id: zero-redundancy-optimizer
+    new: true
+    name: FSDP(가중치 샤딩, all-gather로 펼쳐 계산, reduce-scatter로 기울기) + 샤딩 옵티마이저 상태(ZeRO-1)
+    category: memory-saving
+    bottlenecks: [optimizer-state-memory, memory-capacity, communication]
+    evidence:
+      - path: tests/adapters.py
+        symbol: "get_fsdp(compute_dtype) / get_sharded_optimizer"
+      - path: tests/test_fsdp.py
+        symbol: FSDP 테스트
+      - path: tests/test_sharded_optimizer.py
+        symbol: 샤딩 옵티마이저 테스트
+    excerpt: |
+      compute_dtype: optional torch.dtype
+          If provided, weights are cast to this dtype before communication
+          and compute, saving bandwidth. Master weights stay in fp32.
+    effect: null
+    pitfalls: ["bf16로 통신하고 마스터 가중치는 fp32 유지"]
+    training_use: 큰 정책·월드모델 학습에서 옵티마이저 상태를 GPU 수로 나눈다
+  - id: bf16-autocast-no-scaler
+    new: true
+    name: bf16 계산·통신 + fp32 마스터 가중치(혼합 정밀도)
+    category: low-precision-training
+    bottlenecks: [memory-bandwidth, communication]
+    evidence:
+      - path: tests/adapters.py
+        symbol: get_fsdp compute_dtype
+      - path: https://huggingface.co/docs/transformers/main/en/perf_train_gpu_one
+        symbol: "bf16 ... You can use bf16 without adding any loss scaling"
+      - path: https://docs.pytorch.org/tutorials/recipes/recipes/tuning_guide.html
+        symbol: "Use mixed precision and AMP — up to 3x overall speedup"
+    excerpt: null
+    effect: {claim: "AMP 최대 3배(Volta 이후)", source: "https://docs.pytorch.org/tutorials/recipes/recipes/tuning_guide.html", conditions: "PyTorch 튜닝 가이드 주장"}
+    pitfalls: ["fp16은 손실 스케일링 필요, bf16은 불필요(Ampere 이후)"]
+    training_use: RL 정책·가치망 학습 기본 정밀도 bf16 + fp32 마스터
+  - id: no-host-sync
+    new: false
+    name: .item()/.cpu()/nonzero/CUDA 텐서 print 같은 숨은 동기화 제거
+    category: launch-sync
+    bottlenecks: [host-sync, gpu-idle]
+    evidence:
+      - path: https://docs.pytorch.org/tutorials/recipes/recipes/tuning_guide.html
+        symbol: "Avoid unnecessary CPU-GPU synchronization"
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 학습 루프의 로그 출력·조기 종료 판정을 주기적·비동기로
+  - id: ddp-no-sync-grad-accumulation
+    new: true
+    name: 기울기 누적 N-1번은 no_sync()로 all-reduce 생략
+    category: communication-overlap
+    bottlenecks: [communication]
+    evidence:
+      - path: https://docs.pytorch.org/tutorials/recipes/recipes/tuning_guide.html
+        symbol: "Skip unnecessary all-reduce if training with DistributedDataParallel and gradient accumulation"
+    excerpt: null
+    effect: null
+    pitfalls: ["누적 단계가 너무 많으면 학습 자체가 느려짐 — HF: GPU에 맞는 최대 배치를 먼저(1x64보다 4x16)"]
+    training_use: 큰 유효 배치 RL 업데이트에서 통신 횟수 감소
+  - id: pinned-host-staging
+    new: true
+    name: DataLoader num_workers>0 + pin_memory=True로 입력 준비·전송을 학습과 겹치기
+    category: preprocessing-reduction
+    bottlenecks: [dataloader-stall, pcie-transfer, preprocessing-cost, gpu-idle]
+    evidence:
+      - path: https://docs.pytorch.org/tutorials/recipes/recipes/tuning_guide.html
+        symbol: "Enable asynchronous data loading and augmentation"
+      - path: https://huggingface.co/docs/transformers/main/en/perf_train_gpu_one
+        symbol: "Data preloading: dataloader_pin_memory / dataloader_num_workers"
+    excerpt: null
+    effect: null
+    pitfalls: ["기본 num_workers=0(동기 적재)"]
+    training_use: 오프라인 RL·모방 학습 데이터 적재를 GPU 계산 뒤로 숨긴다
+verification:
+  - kind: reference-parity
+    path: tests/test_attention.py
+    desc: 표준 어텐션(소프트맥스 행렬 구성)의 O·logsumexp·기울기와 rtol/atol 1e-2 대조, 인과 마스크 포함
+  - kind: reference-parity
+    path: tests/test_ddp.py
+    desc: DDP 결과를 단일 프로세스 학습과 고정 데이터(fixtures/ddp_test_data.pt)로 대조
+benchmark_method:
+  - 핸드아웃(cs336_assignment2_systems.pdf)의 벤치·프로파일 문항(코드에는 없음)
+anti_patterns: []
+notes:
+  - PyTorch 튜닝 가이드 요약 analyses/ref__pytorch-tuning-guide.md, HF 단일 GPU 효율 학습 요약 analyses/ref__hf-efficient-training.md

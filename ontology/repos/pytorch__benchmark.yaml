@@ -1,0 +1,104 @@
+repo: pytorch/benchmark
+url: https://github.com/pytorch/benchmark
+commit: 1b11265ba1eda66ac90330649a48c569693eee07
+analyzed: 2026-12-12
+domains: [profiling, ml-framework, ml-compiler]
+relevance: core
+summary: PyTorch 공식 성능 회귀 감시 슈트(TorchBench). 실제 모델 100여 개를 eager/torch.compile 등 백엔드로 돌려 지연·메모리·FLOPS를 재고, 기계 상태(터보·SMT·isolcpus·GPU 클록·스로틀 사유)를 점검·고정하며, 야간 결과에서 7% 넘는 변화를 잡아 커밋 이분 탐색(bisection)으로 범인을 찾는다. dynamobench는 eager와 컴파일 판을 번갈아 재서 속도비를 낸다.
+speed_claims: []
+techniques:
+  - id: interleaved-ab-measurement
+    new: false
+    name: 기준(eager)과 후보(compiled)를 반복마다 번갈아 실행해 주파수·부하 변화를 상쇄, 중앙값 속도비
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: userbenchmark/dynamo/dynamobench/common.py
+        symbol: speedup_experiment
+    excerpt: |
+      for rep in trange(args.repeat, desc="running benchmark"):
+          # interleave the runs to handle frequency scaling and load changes
+          with torch.compiler.set_stance("force_eager"):
+              timings[rep, 0], expected_output = timed(model, model_iter_fn, inputs, ...)
+          timings[rep, 1], actual_output = timed(model, frozen_model_iter_fn, inputs, ...)
+      # 프로파일러 트레이스는 별도 실행에서 — 벽시계 수치 오염 방지
+    effect: null
+    pitfalls:
+      - 입력 무작위화(randomize_input) 시 결과 정확도도 함께 검사해야 함
+      - 프로파일러를 켠 채 잰 시간은 쓰지 않음
+    training_use: 최적화 전/후 학습 스텝을 같은 프로세스에서 번갈아 재서 비교
+  - id: machine-noise-control
+    new: true
+    name: 터보 끄기·SMT 끄기·isolcpus·C-state·GPU 응용 클록 고정을 점검/설정하고 스로틀 사유를 기록
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: torchbenchmark/util/machine_config.py
+        symbol: set_intel_no_turbo_state, set_hyper_threading, get_isolated_cpus, set_nvidia_graphics_clock, get_nvidia_throttle_reasons
+    excerpt: |
+      queries = ["gpu_idle", "applications_clocks_setting", "sw_power_cap", "hw_slowdown",
+                 "hw_thermal_slowdown", "hw_power_brake_slowdown", "sw_thermal_slowdown", "sync_boost"]
+      query_str = ",".join(["clocks_throttle_reasons." + q for q in queries])
+    effect: null
+    pitfalls:
+      - 클록을 낮게 고정(예 900 MHz)하면 절대 성능은 떨어지지만 재현성이 오름 — 상대 비교용
+    training_use: 학습 속도 기록에 스로틀 사유를 함께 남겨 열·전력 제한 구간을 걸러낸다
+  - id: sync-wallclock-latency
+    new: true
+    name: 매 반복 앞뒤 cuda.synchronize + time_ns로 지연 측정, 워밍업 라운드 제외
+    category: measurement
+    bottlenecks: [measurement-error, host-sync]
+    evidence:
+      - path: torchbenchmark/util/experiment/metrics.py
+        symbol: get_latencies
+    excerpt: |
+      for _i in range(nwarmup): func()
+      torch.cuda.synchronize(); t0 = time.time_ns()
+      func()
+      torch.cuda.synchronize(); t1 = time.time_ns()
+    effect: null
+    pitfalls:
+      - 매 반복 동기화가 비동기 파이프라인 이득을 지워 실제 학습 처리량보다 느리게 나옴(지연 지표용)
+    training_use: 지연(1스텝)과 처리량(여러 스텝 연속 후 1회 동기화)을 구분해 잰다
+  - id: commit-bisection-regression
+    new: true
+    name: 야간 A/B에서 지표 변화가 7%를 넘으면 두 커밋 사이를 이분 탐색해 성능 회귀 커밋 특정
+    category: verification
+    bottlenecks: [correctness-risk, developer-time]
+    evidence:
+      - path: bisection.py
+        symbol: TorchBenchBisection.run, BisectionTargetRepo.get_mid_commit
+      - path: userbenchmark/torch-nightly/regression_detector.py
+        symbol: DEFAULT_REGRESSION_DELTA_THRESHOLD
+    excerpt: |
+      DEFAULT_REGRESSION_DELTA_THRESHOLD = 0.07
+      delta = (treatment_metric - control_metric) / control_metric
+      if abs(delta) > DEFAULT_REGRESSION_DELTA_THRESHOLD: details[...] = ...
+    effect: null
+    pitfalls:
+      - 의존 저장소(torchvision 등)를 같은 날짜로 맞춰 체크아웃해야 함(_checkout_non_target_repos)
+    training_use: 학습 처리량이 떨어졌을 때 마지막 정상 커밋과 사이를 자동 이분 탐색
+  - id: ci-perf-gate
+    new: false
+    name: 고정 장비 야간 실행 + 회귀 감지 + 이슈 자동 생성
+    category: measurement
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: regression_detector.py
+        symbol: 회귀 감지 진입점
+    effect: null
+    pitfalls: []
+    training_use: 학습 처리량 회귀를 CI에서 차단
+verification:
+  - kind: ci-perf-gate
+    path: .github/scripts/run-bisection.sh
+    desc: 회귀 감지 후 자동 이분 탐색
+  - kind: reference-parity
+    path: userbenchmark/dynamo/dynamobench/common.py
+    desc: 컴파일 결과를 eager 출력과 허용오차(1e-4) 비교
+benchmark_method:
+  - 워밍업 후 반복마다 동기화 지연, 번갈아 실행 중앙값 속도비, 메모리는 별도 측정, 프로파일은 별도 실행
+anti_patterns:
+  - desc: 프로파일러를 켠 실행의 벽시계를 성능 수치로 사용
+    evidence: userbenchmark/dynamo/dynamobench/common.py
+notes: []

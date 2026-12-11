@@ -14,3 +14,4 @@ ARM-software/acle
 tspeterkim/flash-attention-minimal
 Maharshi-Pandya/cudacodes
 Infatoshi/cuda-course
+intel/optimization-manual

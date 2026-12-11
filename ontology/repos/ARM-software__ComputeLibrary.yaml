@@ -1,0 +1,92 @@
+repo: ARM-software/ComputeLibrary
+url: https://github.com/ARM-software/ComputeLibrary
+commit: aa3b40f2d77f9c2cc3a395ecd958ce726be906d4
+analyzed: 2026-12-12
+domains: [cpu-simd, ml-framework, edge-deploy, linear-algebra-lib]
+relevance: core
+summary: Arm 공식 CV/ML 함수 라이브러리(Arm NN·ONNX Runtime ACL EP·PyTorch aarch64 경유). arm_gemm 은 후보 커널(interleaved·hybrid·gemv·bf16 mmla·SME2) 마다 '코어별 MAC/사이클·패킹 바이트/사이클' 표로 실행 시간을 추정해 가장 싼 것을 고른다. 블록 크기는 실행 시 읽은 L1/L2 크기로 계산.
+speed_claims: []
+techniques:
+  - id: cost-model-kernel-selection
+    new: true
+    name: "estimate_cycles = MAC/kernel_macs_cycle + 패킹 바이트/prepare_bytes_cycle + 병합 바이트/merge_bytes_cycle, 병렬도가 스레드 수보다 작으면 비례 벌점 — 후보 중 최소 비용 커널 선택"
+    category: autotuning
+    bottlenecks: [instruction-throughput, load-imbalance]
+    evidence:
+      - path: src/core/NEON/kernels/arm_gemm/gemm_interleaved.hpp
+        symbol: GemmInterleaved::estimate_cycles
+      - path: src/core/NEON/kernels/arm_gemm/gemm_fp32.cpp
+        symbol: "GemmImplementation 후보 목록 (is_supported / cycle_estimate / instantiate 람다)"
+    excerpt: |
+      float mac_cycles     = static_cast<float>(total_macs) / params.kernel_macs_cycle;
+      float prepare_cycles = static_cast<float>(prepare_bytes) / params.prepare_bytes_cycle;
+      float merge_cycles   = static_cast<float>(merge_bytes) / params.merge_bytes_cycle;
+      float parallelism_available = static_cast<float>(iceildiv(args._Msize, strategy::out_height()) * args._nbatches) * 0.9f;
+      if (parallelism_available < args._maxthreads) {
+          total_cycles *= (static_cast<float>(args._maxthreads) / parallelism_available);
+    effect: null
+    pitfalls: [표에 없는 새 코어는 기본값 → 선택이 틀릴 수 있음]
+    training_use: 정책망 형태(배치·은닉)에 따라 GEMM 경로를 측정 없이 즉시 고르는 비용 모델 — 측정 자동튜닝 전 기본값
+  - id: microarch-tuned-kernel-variants
+    new: true
+    name: 커널마다 코어 모델별 성능 파라미터(A55r1 2.986, A53 1.43, A73 2.56, A510 3.88, V1 13.43 MAC/cycle) 와 a55 전용 어셈블리 판
+    category: autotuning
+    bottlenecks: [instruction-throughput]
+    evidence:
+      - path: src/core/NEON/kernels/arm_gemm/kernels/a64_hybrid_fp32_mla_6x16.hpp
+        symbol: get_performance_parameters
+      - path: src/core/NEON/kernels/arm_gemm/kernels/a64_hybrid_fp32_mla_6x16/a55.cpp
+        symbol: A55 전용 판
+    excerpt: |
+      case CPUModel::A55r1: return { 2.986 };
+      case CPUModel::A53:   return { 1.43 };
+      case CPUModel::V1:    return { 13.43 };
+    effect: null
+    pitfalls: []
+    training_use: 장비별 실측 처리량 표를 커널 선택기에 넣음
+  - id: cache-size-tile-selection
+    new: true
+    name: "k 블록 = (L1/2)/(원소크기 × max(out_width, out_height)), x 블록은 L2 의 90 % 기준"
+    category: cache-blocking
+    bottlenecks: [cache-miss]
+    evidence:
+      - path: src/core/NEON/kernels/arm_gemm/gemm_interleaved.hpp
+        symbol: "get_k_block_size / get_x_block_size (L1_size, scaled_l2_size = L2*9/10)"
+    excerpt: |
+      k_block = (L1_size / 2) / (sizeof(Tloi) * (std::max(strategy::out_width(), strategy::out_height())));
+      const unsigned int scaled_l2_size = (L2_size * 9) / 10;
+    effect: null
+    pitfalls: []
+    training_use: 블록 크기를 캐시 크기에서 즉시 계산
+  - id: matrix-extension-outer-product
+    new: true
+    name: fast_mode 이고 bf16 지원이면 fp32 입력을 bf16 으로 바꿔 BFMMLA 커널(interleaved_bf16fp32_mmla_8x12, hybrid_fp32bf16fp32_mmla), SME2 gemv 경로
+    category: tensor-cores
+    bottlenecks: [compute-bound]
+    evidence:
+      - path: src/core/NEON/kernels/arm_gemm/gemm_fp32.cpp
+        symbol: "args._fast_mode && args._ci->has_bf16()"
+    excerpt: null
+    effect: null
+    pitfalls: [fast_mode 는 fp32 결과를 bf16 정밀도로 바꿈 — 결과 변경형 최적화이므로 정확도 확인]
+    training_use: Arm CPU 추론에서 정확도 허용 시 fp32 → bf16 MMLA
+  - id: indirection-buffer-conv
+    new: true
+    name: GemmHybridIndirect — 합성곱 입력을 간접 포인터로 받아 im2col 없이 hybrid GEMM
+    category: memory-layout
+    bottlenecks: [memory-bandwidth]
+    evidence:
+      - path: src/core/NEON/kernels/arm_gemm/gemm_hybrid_indirect.hpp
+        symbol: GemmHybridIndirect
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: CPU 합성곱 인코더
+verification:
+  - kind: reference-parity
+    path: tests
+    desc: validation 테스트가 참조 구현과 결과 대조
+benchmark_method:
+  - "tests/benchmark 의 연산별 벤치"
+anti_patterns: []
+notes: []

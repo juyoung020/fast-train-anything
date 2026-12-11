@@ -1,0 +1,101 @@
+repo: CNCKitchen/meshStep
+url: https://github.com/CNCKitchen/meshStep
+commit: 42d112de947e14dbcde1e1e86b66a6fbedb216ad
+analyzed: 2026-12-12
+domains: [mesh, cad-geometry]
+relevance: partial
+summary: 의존성 없는 순수 TypeScript STEP→삼각형 메시 변환기(WASM 없음, brotli 106 KB). 속도 관점의 핵심은 두 가지. (1) 면 단위 워커 풀. 호출 스레드가 싼 면부터 150 ms 동안 혼자 메시하고, 그 안에 끝나지 않을 때만 워커를 띄워 비싼 면부터 양끝에서 만나게 한다. 워커 기동이 차갑다는 점을 숨기는 구조다. 공통 전처리(모서리 샘플링·크기장)는 한 번만 계산해 보내고, 결과는 모델 순서로 조립해 직렬 결과와 정확히 같다. 스레드 수는 코어/2·최대 6·메모리 예산으로 정한다. (2) 공정한 벤치(64개 모델, 같은 공차, 모델마다 새 프로세스, 라이브러리 순서 회전, 모두 성공한 모델에서만 속도 비교, 참조면 두 개).
+speed_claims:
+  - quote: "meshStep (deviation only) 0.2.0 | 24.3 s | ×0.66 | 18.3 s | ×0.67 | 370 MB"
+    source: bench/RESULTS.md
+    hardware: RESULTS.md 에 기계 정보 없음
+    precision: fp64
+    scale: "모든 변환기가 성공한 모델 집합, fine 등급(1e-4×대각선, 15°)"
+    step_definition: "STEP 파일 → 메시 변환(첫 파일: 모듈 로드+컴파일 포함 / 같은 파일 재변환: 둘 중 최선)"
+    value: 0.67
+    unit: x
+    normalized: null
+    caveats:
+      - "기본 모드(최대 모서리 1 %)는 삼각형이 OCCT 보다 약 7.7배 많아 ×2.09 로 더 느리다. ×0.67 은 삼각형 수를 OCCT 와 맞춘 deviation-only 모드에서의 값이다"
+      - "meshStep 은 워커 스레드를 쓴다(한 번에 변환 하나, 유휴 기계)"
+techniques:
+  - id: head-start-before-workers
+    new: true
+    name: 호출 스레드가 싼 작업부터 먼저 처리하고 headMs(150 ms) 안에 못 끝날 때만 워커를 기동. 이후 워커는 비싼 쪽 끝, 호출 스레드는 싼 쪽 끝에서 와서 만난다
+    category: scheduling-batching
+    bottlenecks: [launch-overhead, load-imbalance, tail-latency]
+    evidence:
+      - path: src/mesh/pool.ts
+        symbol: poolTuning.headMs=150 / run (cost[i] = session.faceCost, order 내림차순 정렬, while (... performance.now() - t0 >= poolTuning.headMs) meshHere(order[tail--]))
+    excerpt: |
+      const order = Array.from({ length: nF }, (_, i) => i).sort((a, b) => (cost[b]! - cost[a]!) || (a - b));
+      while (tail >= 0 && !(this.usable() && performance.now() - t0 >= poolTuning.headMs)) meshHere(order[tail--]!);
+    effect: null
+    pitfalls:
+      - "워커는 모델을 다시 읽고 메셔도 다시 컴파일하므로 차갑게 시작한다. 1초 미만인 모델은 워커를 써도 이득이 없다(주석)"
+      - "비용 추정(faceCost)이 틀리면 양끝이 만나는 지점의 균형이 깨진다"
+    training_use: 롤아웃·평가 워커 풀도 작은 작업은 주 스레드에서 끝내고, 큰 작업에만 워커를 깨워 기동 비용을 숨긴다. 비싼 것부터 나눠 주면 꼬리 지연이 줄어든다.
+  - id: shared-prep-once-broadcast
+    new: true
+    name: 모든 면이 공유하는 전처리(모서리 샘플링·크기장·시딩, 전체 일의 절반)는 호출 스레드에서 한 번만 하고 결과를 워커에 전송. 큰 파일은 워커를 미리 띄워 파싱과 겹침
+    category: preprocessing-reduction
+    bottlenecks: [preprocessing-cost, serialization]
+    evidence:
+      - path: src/mesh/pool.ts
+        symbol: 모듈 주석 ("prep", TessPrep) / poolTuning.eagerChars=3_000_000 / run (this.spawn())
+    effect: null
+    pitfalls:
+      - "각 워커가 STEP 텍스트를 직접 파싱한다. 파싱된 모델은 복사하지 않지만 메모리는 워커 수만큼 든다"
+    training_use: 환경 공통 자산(지형·맵 전처리)은 한 번 계산해서 방송하고, 워커별로 다시 계산하지 않는다.
+  - id: memory-budget-thread-count
+    new: true
+    name: "워커 수 = min(코어/2, 6, 메모리 예산 / (120 MB + 40 B×파일 문자 수)). 두 개도 안 들어가면 직렬"
+    category: thread-sync-reduction
+    bottlenecks: [thread-oversubscription, memory-capacity]
+    evidence:
+      - path: src/mesh/pool.ts
+        symbol: defaultThreads (byCores = min(6, hardwareConcurrency/2), byMemory)
+    effect: null
+    pitfalls:
+      - "6개를 넘기면 이득이 적다(혼자 해야 하는 일이 지배, 주석)"
+    training_use: 병렬도는 코어 수만이 아니라 워커당 메모리와 직렬 부분까지 보고 정한다.
+  - id: deterministic-ordered-merge
+    new: true
+    name: 병렬 결과를 모델 순서로 조립하고 추적 로그도 캡처했다가 순서대로 재생해 직렬 결과와 비트 동일
+    category: verification
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: src/mesh/pool.ts
+        symbol: 모듈 주석 ("so it is the serial result exactly") / run (capture 배열로 trace 재생)
+    effect: null
+    pitfalls: []
+    training_use: 병렬화 전후 결과를 비트 단위로 비교할 수 있게 조립 순서를 고정한다.
+  - id: matched-accuracy-benchmark
+    new: false
+    name: 같은 공차, 모델마다 새 프로세스, 순서 회전, 모두 성공한 모델에서만 속도 비교, 참조면 두 개 중 가까운 쪽
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: bench/README.md
+        symbol: Fairness rules / KPIs (First file vs Same file again, Peak memory)
+      - path: bench/run.ts
+        symbol: 실행기
+    effect: null
+    pitfalls:
+      - "실패한 모델을 속도 비교에 넣으면 어려운 모델에서 실패한 라이브러리가 빠르게 보인다. 그래서 공통 성공 모델에서만 비교한다"
+    training_use: 시뮬 속도를 비교할 때는 같은 정확도·같은 성공 집합·차가운 시작과 따뜻한 시작을 분리해서 잰다.
+verification:
+  - kind: reference-parity
+    path: bench/metrics.ts
+    desc: 면적 균일 샘플 2만 개를 두 독립 참조면(meshStep·OCCT 1/5 공차)까지 거리로 재고, 99분위와 1.25×공차 이내 비율을 본다
+  - kind: other
+    path: bench/topology.ts
+    desc: 변환기 없이 STEP B-rep 위상에서 닫힌 입체 여부를 판정해 watertight 분모를 정한다
+  - kind: unit
+    path: test
+    desc: ABC 데이터셋 배치 분석 스크립트와 테스트
+benchmark_method:
+  - "bench/run.ts: 64개 모델, fine/coarse 등급, 모델마다 새 node 프로세스, 120 s 타임아웃, 라이브러리 순서 회전, 첫 파일과 같은 파일 재변환을 분리, 최대 RSS 와 brotli 다운로드 크기"
+anti_patterns: []
+notes:
+  - "src/mesh/tessellate.ts 는 517 KB 짜리 단일 파일이라 대부분 읽지 않았다. 메싱 알고리즘(CDT, 리메시)은 속도와 관련이 적어 뺐다."

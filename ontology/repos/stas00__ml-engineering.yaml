@@ -1,0 +1,102 @@
+repo: stas00/ml-engineering
+url: https://github.com/stas00/ml-engineering
+commit: 7b17635e552bbdb6625509951bd1f8afc9900676
+analyzed: 2026-12-12
+domains: [education-reference, llm-training, profiling, distributed-training]
+relevance: core
+summary: Stas Bekman의 대형 모델 학습·추론 공학 공개 책(하드웨어·네트워크·저장소·학습·디버그). 핵심 실행물은 MAMF/MSMF 탐색기 — L2 덮어쓰기·출력 행렬 리셋·이벤트 큐잉으로 행렬곱 실측 최대 TFLOPS를 재고, 텐서코어 정렬·타일·웨이브 양자화 규칙으로 후보 형상을 고르며, 백그라운드 전력·클록 샘플로 부스트와 지속 처리량을 구분한다.
+speed_claims:
+  - quote: "NVIDIA H100 SXM | 853 | 786 | 989 | 86.2% | 79.5% | ... | 2816x1536x40960"
+    source: compute/accelerator/README.md
+    hardware: NVIDIA H100 SXM
+    precision: bf16
+    scale: "GEMM 2816x1536x40960"
+    step_definition: "MAMF=부스트 클록 버스트 상위 5회 중앙값 TFLOPS, MSMF=2초 지속 TFLOPS"
+    value: 853
+    unit: TFLOPS
+    normalized: {value: 0.862, unit: "fraction of theoretical 989 TFLOPS", note: "MSMF 786 = 79.5%"}
+    caveats: [torch 2.12.0a0 NGC 26.04, 형상 의존]
+  - quote: "NVIDIA B300 SXM | 1892 | 1519 | 2250 | 84.1% | 67.5%"
+    source: compute/accelerator/README.md
+    hardware: NVIDIA B300 SXM
+    precision: bf16
+    scale: "GEMM 10752x14336x3072"
+    step_definition: MAMF 부스트 버스트
+    value: 1892
+    unit: TFLOPS
+    normalized: {value: 0.841, unit: "fraction of theoretical 2250", note: "MSMF 1519 = 67.5% (전력 한계)"}
+    caveats: [torch 2.14.0+cu130]
+techniques:
+  - id: achievable-peak-measurement
+    new: true
+    name: 이론 피크 대신 실측 달성 가능 행렬곱 TFLOPS(MAMF)·지속 TFLOPS(MSMF)를 MFU의 분모로
+    category: measurement
+    bottlenecks: [measurement-error, tensor-core-underuse]
+    evidence:
+      - path: compute/accelerator/benchmarks/mamf-finder.py
+        symbol: benchmark_mm, measure_boost_burst
+      - path: compute/accelerator/README.md
+        symbol: MAMF/MSMF 비교표
+    excerpt: |
+      for i in range(total_iterations):
+          with torch.no_grad():
+              l2_cache.zero_()        # 256MiB 덮어써 캐시 리셋(AMD는 LLC)
+              C.copy_(C_rand)         # 출력 행렬 리셋
+              start_events[i].record(); op(); end_events[i].record()
+      arch.synchronize()              # 버스트 전체를 큐잉하고 끝에 한 번만 동기화
+    effect: {claim: "반복마다 동기화하면 B200/H200/B300에서 형상에 따라 1.6-19% 손해, 작은 형상 쪽으로 순위 왜곡", source: compute/accelerator/benchmarks/mamf-finder.py, conditions: "measure_boost_burst 주석"}
+    pitfalls:
+      - 짧은 버스트(부스트 클록)와 전력 포화 지속값이 10~17%p 차이 — 학습 처리량은 MSMF로 판단
+      - 형제 GPU가 바쁘면 전력 공유로 값이 바뀜(siblings_idle 확인)
+    training_use: "MFU = 실측 FLOP/s ÷ MSMF로 계산해야 '아직 짜낼 여지'를 바르게 본다"
+  - id: wave-tile-quantized-shapes
+    new: true
+    name: 텐서코어 정렬(128B/원소크기 배수)·출력 타일(128x256) 배수·타일 수가 SM 수 배수(꽉 찬 마지막 웨이브)인 형상 선택
+    category: tensor-cores
+    bottlenecks: [tensor-core-underuse, low-occupancy, tail-latency]
+    evidence:
+      - path: compute/accelerator/benchmarks/mamf-finder.py
+        symbol: "auto-search helpers, wave_efficiency, gemm_tile_hint = (128, 256)"
+    excerpt: |
+      #   1. Tensor-core alignment: M, N, K are multiples of `128 bytes / dtype_size` elements.
+      #   2. Tile quantization:     the MxN output divides evenly into the kernel's tile
+      #   3. Wave quantization:     the number of output tiles is a multiple of the compute-unit count
+      # K only sets the arithmetic intensity; it never appears in the tile/wave math
+    effect: null
+    pitfalls:
+      - 타일 힌트는 대략값(cuBLAS 실제 타일은 형상마다 다름), NVIDIA에서만 검증
+    training_use: 은닉 크기·배치×시퀀스를 SM 수·타일에 맞추면 같은 모델이 더 높은 TFLOPS(정책망 폭 선택에도 적용)
+  - id: background-telemetry-sampler
+    new: true
+    name: 측정 루프와 별도 스레드에서 전력·클록을 20ms마다 샘플해 각 반복을 클록에 귀속(반복별 동기화 없이)
+    category: measurement
+    bottlenecks: [measurement-error, gpu-idle]
+    evidence:
+      - path: compute/accelerator/benchmarks/mamf-finder.py
+        symbol: benchmark_mm._sample_loop, measure_boost_burst
+    effect: null
+    pitfalls:
+      - GPU 이벤트 시간창을 호스트 타임라인에 투영할 때 마지막 end 이벤트를 동기화 시각에 고정
+    training_use: 학습 처리량 로그에 GPU 전력·클록을 같이 남겨 전력 제한으로 인한 감속을 구분
+  - id: straggler-rank-detection
+    new: false
+    name: 노드 내 GPU별 같은 행렬곱 처리량을 비교해 느린 GPU 찾기
+    category: diagnose
+    bottlenecks: [straggler]
+    evidence:
+      - path: compute/accelerator/benchmarks/gpu-straggler-finder.py
+        symbol: gpu-straggler-finder
+    effect: null
+    pitfalls: []
+    training_use: 다중 GPU 학습 전에 GPU별 실측 TFLOPS 편차를 확인해 불량 GPU 제외
+verification:
+  - kind: other
+    path: build/check-links.py
+    desc: 책 빌드 링크·표 검사(문서 품질)
+benchmark_method:
+  - 캐시·출력 리셋 + 큐잉 버스트 + 끝 1회 동기화, 상위 5회 중앙값(MAMF), 2초 지속 창(MSMF), 벤치 버전 번호를 결과에 기록
+anti_patterns:
+  - desc: 반복마다 동기화 후 이벤트 기록 → 런치 지연(6-8us)·DVFS 재상승이 측정에 섞임
+    evidence: compute/accelerator/benchmarks/mamf-finder.py
+notes:
+  - 책 본문(training/performance, network/benchmarks의 all_reduce_bench)도 같은 원칙(실측 상한 대비 판단)을 따름

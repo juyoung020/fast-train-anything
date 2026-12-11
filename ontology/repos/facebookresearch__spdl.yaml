@@ -1,0 +1,120 @@
+repo: facebookresearch/spdl
+url: https://github.com/facebookresearch/spdl
+commit: 84fdf21ea03aa687436f824571b9555684502374
+analyzed: 2026-12-12
+domains: [data-loading, profiling]
+relevance: core
+summary: Meta 의 확장형 데이터 로딩 라이브러리. 프로세스마다 파이프라인 전체를 도는 기존 로더 대신 단계(stage)별로 동시성을 따로 주는 스레드 기반 비동기 파이프라인을 쓰고, 단계 전용 스레드 풀·jemalloc 아레나·공유메모리 아레나·직접 할당(out= collate)으로 페이지 폴트와 복사를 줄인다. CPU 사용률을 40% 이하로 두라는 "noisy neighbour" 측정, 큐 통계·헤드스페이스 분석 등 최적화 방법론 문서가 풍부하다.
+speed_claims:
+  - quote: "Loader A ... Epoch time 2,444 s (+9.6%) [shared pool] vs 2,229 s [dedicated pool]"
+    source: docs/source/optimization_techniques/dedicated_stage_threads.rst
+    hardware: Meta 운영 학습 호스트(상세 미기재)
+    precision: unknown
+    scale: 운영 학습 파이프라인 로더 A, 에폭 2-6 평균
+    step_definition: 에폭 벽시계 시간
+    value: 9.6
+    unit: "% slower (shared pool)"
+    normalized: null
+    caveats: [다른 최적화는 모두 적용한 상태에서 스레드 풀만 비교, 로더 B 는 차이가 실행 간 편차 이내]
+techniques:
+  - id: per-stage-concurrency-pipeline
+    new: true
+    name: 워커 프로세스마다 전체 파이프라인을 도는 대신 단계별로 동시성을 따로 주는 스레드 비동기 파이프라인, 배치는 맨 끝에서
+    category: preprocessing-reduction
+    bottlenecks: [dataloader-stall, preprocessing-cost, serialization, gpu-idle]
+    evidence:
+      - path: docs/source/migration/paradigm_shift.rst
+        symbol: Concurrency Structure
+      - path: src/spdl/pipeline/_builder.py
+        symbol: PipelineBuilder
+    excerpt: |
+      Whereas SPDL parallelizes the pipeline stage-by-stage, using different concurrency.
+      The concurrency of each stage is configured independently, so an expensive stage
+      can be given more concurrency than a cheap one.
+      ... Batches reach the GPU more than twice as often in the SPDL pipeline.
+    effect: {claim: "그림 예시에서 배치가 GPU 에 2배 넘게 자주 도착", source: docs/source/migration/paradigm_shift.rst, conditions: "단계 동시성 6·3 vs 프로세스 4 예시 그림"}
+    pitfalls:
+      - 단계 함수가 스레드 안전해야 함(HF tokenizers 는 GIL 은 풀지만 스레드 안전하지 않음 → 스레드 로컬 인스턴스)
+      - 처리량은 함수가 GIL 을 푸는지에 달림
+    training_use: 디코딩·증강·collate 를 단계로 나누고 비싼 단계에만 동시성을 더 준다
+  - id: dedicated-stage-thread-pool
+    new: true
+    name: CPU 무거운·큰 버퍼 할당 단계에 전용 스레드 풀을 줘 공유 풀 경합과 jemalloc 아레나 간 페이지 폴트를 줄임
+    category: thread-sync-reduction
+    bottlenecks: [thread-oversubscription, lock-contention, memory-capacity]
+    evidence:
+      - path: docs/source/optimization_techniques/dedicated_stage_threads.rst
+        symbol: Examples from production pipelines
+      - path: docs/source/optimization_techniques/jemalloc.rst
+        symbol: Thread pools and arenas
+    effect: {claim: "로더 A 에폭 9.6% 단축, 변환 마이너 폴트/행 152.5→90.3, 로더 B 최대 익명 메모리 751→583 GiB", source: docs/source/optimization_techniques/dedicated_stage_threads.rst, conditions: "운영 파이프라인, 다른 최적화 적용 상태"}
+    pitfalls:
+      - 가벼운 단계(분할·결합·I/O 대기)는 전용 풀 이득 없음
+      - jemalloc 은 8MiB 초과 할당을 즉시 반환하는 전용 아레나로 보내 재사용 시 항상 페이지 폴트
+    training_use: 큰 배치 버퍼를 만드는 collate 단계는 같은 스레드에서 반복 실행되게 해 메모리 재사용
+  - id: cpu-headroom-noisy-neighbour
+    new: true
+    name: 데이터 로딩 CPU 사용률을 40% 이하로 유지 — CPU 가 바쁘면 GPU 커널 실행이 늦어져 학습이 느려짐
+    category: diagnose
+    bottlenecks: [thread-oversubscription, gpu-idle, launch-overhead]
+    evidence:
+      - path: docs/source/optimization_guide/noisy_neighbour.rst
+        symbol: Noisy Neighbour
+    excerpt: |
+      This turned out to be an anti-pattern.
+      We now recommend keeping CPU utilization at a maximum of 40% for efficient training.
+    effect: null
+    pitfalls: []
+    training_use: env·로더 워커 수를 코어 수만큼 늘리지 말고 학습 프로세스의 커널 실행용 CPU 여유를 남긴다
+  - id: cache-upper-bound-headspace
+    new: true
+    name: 배치를 메모리에 캐시해 로딩 비용 0 일 때의 학습 속도(상한)를 먼저 재고 최적화 여지를 판단
+    category: diagnose
+    bottlenecks: [dataloader-stall, measurement-error]
+    evidence:
+      - path: docs/source/optimization_guide/headspace_analysis.rst
+        symbol: headspace analysis
+    effect: null
+    pitfalls: []
+    training_use: RL 에서도 고정 관측 배치로 학습 스텝만 돌려 데이터·env 쪽 개선 상한을 먼저 계산
+  - id: direct-collate-into-output
+    new: true
+    name: collate 결과를 공유메모리 아레나에 미리 잡은 버퍼로 torch.stack/cat(out=) 직접 기록(중간 배치 복사 제거)
+    category: memory-layout
+    bottlenecks: [memory-roundtrip, serialization]
+    evidence:
+      - path: docs/source/optimization_techniques/direct_allocations.rst
+        symbol: torch.stack(parts, out=out) / unit.seal()
+      - path: src/spdl/pipeline/_arena/_shm.py
+        symbol: 공유메모리 아레나
+    excerpt: |
+      with pool.reserve() as unit:
+          ...
+          torch.stack(parts, out=out)
+          ticket = unit.seal()
+    effect: null
+    pitfalls:
+      - 봉인 전 예외는 예약을 취소(반쯤 쓴 배치 공개 금지), 봉인 뒤 수정 금지
+      - 워커마다 풀 하나(공유 쓰기 커서 금지)
+    training_use: 롤아웃 배치는 최종 버퍼(핀·공유메모리)에 바로 쌓아 stack 후 복사를 없앤다
+  - id: queue-stats-bottleneck-locate
+    new: true
+    name: 단계 사이 큐의 점유·대기 시간 통계로 병목 단계를 찾음(큐가 차면 뒤 단계, 비면 앞 단계가 병목)
+    category: diagnose
+    bottlenecks: [dataloader-stall, measurement-error]
+    evidence:
+      - path: docs/source/optimization_guide/stats.rst
+        symbol: queue stats / task stats
+    effect: null
+    pitfalls: []
+    training_use: 수집·전처리·학습 단계 사이 큐 길이를 기록해 어느 쪽을 늘릴지 결정
+verification:
+  - kind: other
+    path: docs/source/migration/paradigm_shift.rst
+    desc: 이전 로더에서 옮길 때 데이터 동등성과 성능 동등성을 먼저 확인한 뒤 최적화(마이그레이션 지침)
+benchmark_method:
+  - 같은 조건 여러 실행(2 vs 4 등) 평균, 워밍 에폭만, 실행 간 편차보다 작은 차이는 효과로 보지 않음(dedicated_stage_threads.rst)
+anti_patterns:
+  - desc: GPU 를 쓰니 CPU 는 데이터 로딩에 최대한 쓰자는 생각 — 커널 실행 지연으로 학습 저하
+    evidence: docs/source/optimization_guide/noisy_neighbour.rst
+notes: []

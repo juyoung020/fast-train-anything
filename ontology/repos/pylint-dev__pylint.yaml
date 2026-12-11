@@ -1,0 +1,100 @@
+repo: pylint-dev/pylint
+url: https://github.com/pylint-dev/pylint
+commit: 5152cda3daf7457accbda6e399debfb10d911376
+analyzed: 2026-12-12
+domains: [dev-tooling]
+relevance: partial
+summary: 파이썬 정적 분석기. 속도 관점에서 쓸 만한 것은 (1) --jobs 병렬 - 린터 객체를 작업자 초기화 때 한 번만 dill 로 보내고 파일 단위 map 후 checker 별 map/reduce 로 병합, (2) cgroup·sched_getaffinity 를 반영한 작업자 수, (3) CodSpeed 명령어 수 시뮬레이션 기반 CI 벤치(러너 무관) + 콜드스타트만 벽시계 측정이라는 측정 설계다.
+speed_claims:
+  - quote: "astroid 4.3 made linting this file about 9 times slower, without any of the other benchmarks noticing."
+    source: tests/benchmark/test_benchmarks.py
+    hardware: 미기재
+    precision: null
+    scale: astropy/units/tests/test_quantity.py 파일 1개
+    step_definition: 기본 설정으로 파일 1개 린트
+    value: 9
+    unit: x 느려짐(회귀)
+    normalized: null
+    caveats:
+      - 속도 향상이 아니라 의존성(astroid) 회귀 사례 - 다른 벤치들은 이 회귀를 못 잡음
+  - quote: "Its time depends on the GitHub runner the job got and varies by about 30% between two runs"
+    source: tests/benchmark/test_benchmarks.py
+    hardware: GitHub Actions 러너
+    precision: null
+    scale: 작은 파일 1개, 새 인터프리터
+    step_definition: 콜드스타트(새 프로세스에서 import + 린트)
+    value: 30
+    unit: "% 실행 간 변동"
+    normalized: null
+    caveats:
+      - 벽시계 측정 잡음 크기 - import·시작 경로를 건드리지 않은 변경이면 보고된 변화는 잡음
+techniques:
+  - id: worker-initializer-state-ship
+    new: true
+    name: 프로세스 풀 작업자 초기화(initializer)에서 무거운 린터 객체를 dill 로 한 번만 역직렬화해 전역에 두고, 작업 단위(파일)에는 경로만 보냄 - 결과는 메시지·통계·map 데이터만 돌려받아 부모에서 checker 별 reduce
+    category: cpu-parallel
+    bottlenecks: [serialization, python-overhead]
+    evidence:
+      - path: pylint/lint/parallel.py
+        symbol: _worker_initialize / _worker_check_single_file / check_parallel (ProcessPoolExecutor(initializer=..., initargs=(dill.dumps(linter),)))
+      - path: pylint/lint/parallel.py
+        symbol: _merge_mapreduce_data (checker.reduce_map_data)
+    excerpt: |
+      with ProcessPoolExecutor(
+          max_workers=jobs, initializer=initializer, initargs=(dill.dumps(linter),)
+      ) as executor:
+          ...
+          ) in executor.map(_worker_check_single_file, files):
+    effect: null
+    pitfalls:
+      - 파일 단위로 나눠지므로 파일 간 분석(중복 코드 등)은 get_map_data/reduce_map_data 를 구현해야 병렬에서도 맞음
+      - 작업자에서 동적 플러그인을 다시 로드해야 함(_deregister_checkers 후 load_plugin_modules)
+    training_use: 롤아웃·평가 작업자에 정책·환경 설정을 initializer 로 한 번만 보내고 작업마다는 시드·인덱스만 전달, 결과는 작은 통계로 받아 부모에서 병합
+  - id: cgroup-aware-worker-count
+    new: true
+    name: 작업자 수를 os.cpu_count 대신 cgroup v2 cpu.max / v1 cfs_quota·shares 와 sched_getaffinity 중 작은 값으로, K8s 소수 코어는 1, Windows 는 56 상한
+    category: thread-sync-reduction
+    bottlenecks: [thread-oversubscription]
+    evidence:
+      - path: pylint/lint/run.py
+        symbol: _cpu_count / _query_cpu / _query_cpu_cgroupv2 / _query_cpu_cgroupsv1 / _query_cpu_handle_k8s_pods
+    excerpt: |
+      if sched_getaffinity:
+          cpu_count = len(sched_getaffinity(0))
+      ...
+      if sys.platform == "win32":
+          cpu_count = min(cpu_count, 56)
+      if cpu_share is not None:
+          return min(cpu_share, cpu_count)
+    effect: null
+    pitfalls:
+      - Windows 56 상한은 CPython 이슈 94242(ProcessPoolExecutor 61 핸들 제한) 회피
+    training_use: 컨테이너·클러스터 학습에서 데이터로더·환경 작업자 수를 할당 CPU(cgroup 할당량·affinity) 기준으로 잡아 과다 구독 방지
+  - id: instruction-count-ci-benchmark
+    new: true
+    name: CI 벤치를 시간 대신 CPU 명령어 수(CodSpeed 시뮬레이션, --jobs 자식 프로세스 포함)로 측정해 러너와 무관하게 만들고, 시스템 호출이 중요한 콜드스타트만 벽시계로 따로 측정
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: tests/benchmark/test_benchmarks.py
+        symbol: 모듈 docstring / test_bench_cold_start (wall_clock) / test_bench_cold_start_in_process
+      - path: tests/benchmark/test_benchmarks.py
+        symbol: _framework_only_linter / test_bench_framework_only_many_files / test_bench_framework_only_many_files_j2
+    excerpt: |
+      CodSpeed measures most benchmarks in simulation mode: it counts the CPU
+      instructions of the test process and of the processes it starts, such as
+      ``--jobs`` workers, instead of time.
+    effect: null
+    pitfalls:
+      - 시뮬레이션은 시스템 호출(디스크 읽기)을 빼므로 I/O·import 회귀는 벽시계 벤치로 따로 잡아야 함
+      - 대표 벤치만으로는 특정 입력 경로 회귀(astroid 4.3, 9배)를 놓칠 수 있음 - 실제 패키지 파일 벤치를 추가
+    training_use: 커널·스텝 함수 회귀 검사는 명령어 수(결정적)로, 데이터 로딩·시작 시간은 벽시계로 분리해 CI 잡음 줄이기
+verification:
+  - kind: ci-perf-gate
+    path: tests/benchmark/test_benchmarks.py
+    desc: CodSpeed 로 PR 마다 벤치(명령어 수 시뮬레이션 + 콜드스타트 벽시계), 회귀 시 콜그래프 표시
+benchmark_method:
+  - CodSpeed 시뮬레이션 모드(명령어 수, 자식 프로세스 포함) + 콜드스타트만 walltime, 프레임워크만(검사기 없음) 다파일 -j1/-j2, 전체 검사 단일 파일, flask·black·pandas·astropy 실제 코드
+anti_patterns: []
+notes:
+  - 결과 캐시(caching.py)는 통계만 JSON 으로 PYLINT_HOME 에 저장(pickle 로드 안 함) - 분석 결과 재사용용은 아님

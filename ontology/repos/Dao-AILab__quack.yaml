@@ -1,0 +1,114 @@
+repo: Dao-AILab/quack
+url: https://github.com/Dao-AILab/quack
+commit: 867ed5d9e229ccf99dcb9686a6c4e6675e1af0de
+analyzed: 2026-12-12
+domains: [gpu-kernels, llm-training, education-reference]
+relevance: core
+summary: Tri Dao 그룹의 CuTe DSL(Python) 커널 모음 — RMSNorm·softmax·CE·LayerNorm 같은 메모리형 리덕션 커널을 HBM 정격의 약 90% 로, Hopper/Blackwell GEMM+에필로그. 블로그가 레지스터→워프 셔플→smem→클러스터 DSMEM 로 내려가는 계층형 리덕션과 레지스터 스필 진단을 설명.
+speed_claims:
+  - quote: "We achieve DRAM throughput (device memory throughput) at 3.01 TB/s which is 89.7% of the peak DRAM throughput."
+    source: media/2025-07-10-membound-sol.md
+    hardware: H100 HBM3
+    precision: fp32
+    scale: "softmax, batch 16K x reduction 131K, 클러스터 4, 블록 256스레드"
+    step_definition: "softmax 순방향 커널 1회"
+    value: 3.01
+    unit: TB/s
+    normalized: {value: 0.897, unit: "DRAM 정격 대비", note: "정격 3.35 TB/s"}
+    caveats: []
+  - quote: "achieves nearly 50% more throughput (e.g., 3.01 TB/s vs 1.89 TB/s for FP32 softmax) compared to torch.compile when reduction dimension is 262k"
+    source: media/2025-07-10-membound-sol.md
+    hardware: H100
+    precision: fp32
+    scale: "reduction dim 262k"
+    step_definition: "softmax 커널"
+    value: 3.01
+    unit: TB/s
+    normalized: null
+    caveats: ["torch.compile 대비"]
+techniques:
+  - id: hierarchical-reduction-cluster-dsmem
+    new: true
+    name: 리덕션을 메모리 계층 순서대로 — 스레드(레지스터)→워프 셔플→블록(smem)→클러스터(DSMEM, st.async+mbarrier)
+    category: thread-sync-reduction
+    bottlenecks: [memory-bandwidth, memory-roundtrip, low-occupancy]
+    evidence:
+      - path: media/2025-07-10-membound-sol.md
+        symbol: Hardware-aware reduction strategy / cluster_reduce
+      - path: quack/reduce.py
+        symbol: cluster_reduce
+    excerpt: |
+      # mapa.shared::cluster.u32 — 내 smem 포인터를 클러스터 이웃 블록 smem 주소로 변환
+      "st.async.shared::cluster.mbarrier::complete_tx::bytes.f32 [$0], $1, [$2];"
+      if lane_idx < cluster_n: store_shared_remote(warp_val, reduction_buffer[...], mbar_ptr, peer_cta_rank_in_cluster=lane_idx)
+      cute.arch.mbarrier_wait(mbar_ptr, phase=0)
+    effect: {claim: "reduction dim 4k 이상에서 약 3 TB/s(정격 90%) 유지", source: media/2025-07-10-membound-sol.md, conditions: "H100"}
+    pitfalls:
+      - 클러스터 수신 버퍼 mbarrier 초기화 후 fence 와 클러스터 동기화가 먼저 되어야 원격 쓰기 안전
+    training_use: 아주 긴 행(큰 행동·어휘, 긴 시계열) 리덕션을 한 행 = 클러스터로 처리해 HBM 재로드 없이 끝냄
+  - id: register-spill-avoid-reload
+    new: true
+    name: 행이 너무 커 레지스터에 다 못 들면 스필 대신 smem/GMEM 에서 다시 읽기(재로드) 설계, NCU 로 스필 진단
+    category: registers-occupancy
+    bottlenecks: [register-pressure, memory-bandwidth]
+    evidence:
+      - path: media/2025-07-10-membound-sol.md
+        symbol: Hardware-aware load & store strategy / Memory throughput
+    excerpt: |
+      Sometimes, we can reload inputs from GMEM/SMEM to registers to relieve the register usage, and prevent unnecessary register spilling.
+      (Liger softmax: 32k → 65k 에서 ~3.0 → ~2.0 TB/s, NCU 상 대량 레지스터 스필로 추정)
+    effect: null
+    pitfalls:
+      - 스필은 로컬메모리(HBM)로 써지므로 메모리형 커널을 치명적으로 느리게 함 — SASS 의 STL/LDL 확인
+    training_use: 커널 입력 크기를 키울 때 처리량이 급락하면 먼저 스필(ncu local memory)을 의심
+  - id: vectorized-128bit-loads
+    new: false
+    name: TV 레이아웃으로 스레드당 128비트(FP32 4 / BF16 8) 연속 + cp.async GMEM→SMEM 후 레지스터
+    category: memory-layout
+    bottlenecks: [memory-bandwidth, uncoalesced-access]
+    evidence:
+      - path: media/2025-07-10-membound-sol.md
+        symbol: copy_atom_load_X_async (num_bits_per_copy=128)
+    excerpt: |
+      copy_atom_load_X_async = cute.make_copy_atom(cute.nvgpu.cpasync.CopyG2SOp(), gX.element_type, num_bits_per_copy=128)
+    effect: null
+    pitfalls: []
+    training_use: 메모리형 커널은 128비트 coalesced 로드가 첫 조건
+  - id: online-softmax-flash-tiling
+    new: false
+    name: softmax 를 2 로드 대신 1 로드 + 1 스토어(온라인 max/sum)로 — 유효 대역폭 1.5배
+    category: kernel-fusion
+    bottlenecks: [memory-bandwidth]
+    evidence:
+      - path: quack/softmax.py
+        symbol: softmax 커널
+      - path: media/2025-07-10-membound-sol.md
+        symbol: NCU profile (softmax kernel)
+    excerpt: null
+    effect: {claim: "Triton 커널(2 로드)은 DRAM 은 포화해도 유효 처리량 ~2.0 TB/s 로 2/3 수준", source: media/2025-07-10-membound-sol.md, conditions: "H100"}
+    pitfalls:
+      - "DRAM 처리량 포화와 '유효(모델) 처리량' 은 다름 — 불필요한 재로드가 있으면 포화여도 느림"
+    training_use: 측정은 '읽어야만 하는 바이트/시간' 으로(유효 대역폭), 실제 DRAM 처리량만 보면 중복 로드를 놓친다
+  - id: effective-bandwidth-metric
+    new: false
+    name: 모델 메모리 처리량(필수 바이트/시간)을 정격 대비 % 로 보고
+    category: measurement
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: media/2025-07-10-membound-sol.md
+        symbol: Memory throughput
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 리덕션·정규화 커널 목표는 정격 HBM 의 85~90%
+verification:
+  - kind: reference-parity
+    path: tests/
+    desc: PyTorch 참조와 순방향·역방향 비교
+benchmark_method:
+  - "benchmarks/ 에서 리덕션 차원 256~262k 스윕, torch.compile·Liger 와 비교, NCU 메모리 워크로드 차트"
+anti_patterns:
+  - desc: 큰 행을 레지스터에 전부 올려 대량 스필 — Liger softmax 65k 에서 처리량 급락(블로그의 NCU 분석)
+    evidence: media/2025-07-10-membound-sol.md (Memory throughput)
+notes:
+  - CUDA 13 전용, H100·B200/B300·RTX 50

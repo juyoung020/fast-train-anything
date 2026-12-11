@@ -1,0 +1,86 @@
+repo: ModelTC/LightLLM
+url: https://github.com/ModelTC/LightLLM
+commit: 9689562ef3489972ccc941f5aae38c241b546d07
+analyzed: 2026-12-12
+domains: [llm-inference, rl-system]
+relevance: core
+summary: 순수 파이썬+Triton 서빙 프레임워크. HTTP(토큰화)·라우터(스케줄)·모델 추론·디토큰화를 별도 프로세스로 나누고, 요청 객체는 ctypes 구조체 배열을 공유메모리에 두어 프로세스 간 직렬화 없이 읽으며, 출력 토큰 문자열은 공유메모리 원형 큐로 넘긴다. 접두사 radix 캐시·청크 프리필 큐, RL 학습용 생성 일시정지·가중치 갱신 제어기를 갖춘다.
+speed_claims: []
+techniques:
+  - id: shm-struct-ipc-no-serialization
+    new: true
+    name: 요청 상태를 ctypes 구조체 배열로 공유메모리에 두고 프로세스들이 from_buffer 로 직접 읽고 씀 — pickle·소켓 직렬화 제거, 소켓은 신호만
+    category: thread-sync-reduction
+    bottlenecks: [serialization, python-overhead, preprocessing-cost]
+    evidence:
+      - path: lightllm/server/core/objs/shm_req_manager.py
+        symbol: ShmReqManager.init_to_req_objs
+      - path: lightllm/server/core/objs/out_token_circlequeue.py
+        symbol: CircularQueue, QueueItem
+    excerpt: |
+      self.reqs: List[Req] = (self.req_class * self.max_req_num).from_buffer(self.reqs_shm.buf)
+      ...
+      class CircularQueue(ctypes.Structure):
+          _fields_ = [("items", QueueItem * LIGHTLLM_OUT_TOKEN_QUEUE_SIZE), ("head", ctypes.c_int), ("tail", ctypes.c_int)]
+    effect: null
+    pitfalls:
+      - 고정 크기 필드라 토큰 문자열이 LIGHTLLM_TOKEN_MAX_BYTES(1280) 를 넘으면 잘림(경고)
+      - 요청마다 원자 락(AtomicLockItem)이 필요 — 단일 생산자·단일 소비자 원형 큐는 head/tail 만으로 락 없이
+    training_use: 환경 워커·학습기·로거를 프로세스로 나눌 때 관측·보상 배열을 공유메모리 구조체로 두고 큐에는 인덱스만 보낸다
+  - id: pipeline-process-split-tokenize-detokenize
+    new: true
+    name: 토큰화(HTTP 서버)·스케줄(라우터)·추론·디토큰화를 서로 다른 프로세스로 분리해 GIL 경합 없이 전·후처리를 추론과 겹침
+    category: postprocessing-reduction
+    bottlenecks: [python-overhead, postprocessing-cost, preprocessing-cost, gpu-idle]
+    evidence:
+      - path: lightllm/server/router/manager.py
+        symbol: RouterManager.__init__ (zmq PULL/PUSH to detokenization)
+      - path: lightllm/server/detokenization/decode.py
+        symbol: decode_token
+    excerpt: |
+      self.zmq_recv_socket = context.socket(zmq.PULL)
+      self.send_to_detokenization = context.socket(zmq.PUSH)
+    effect: null
+    pitfalls:
+      - 프로세스 간 지연이 생기므로 무거운 데이터는 공유메모리로, 소켓은 알림만
+    training_use: 롤아웃 텍스트의 토큰화·디토큰화·보상 채점을 GPU 추론 프로세스 밖으로 빼 GPU 가 파이썬 후처리를 기다리지 않게 한다
+  - id: radix-tree-prefix-cache
+    new: false
+    name: 라우터의 dynamic_prompt radix 캐시
+    category: kv-cache
+    bottlenecks: [kv-cache-memory]
+    evidence:
+      - path: lightllm/server/router/dynamic_prompt/radix_cache.py
+        symbol: RadixCache
+    effect: null
+    pitfalls: []
+    training_use: GRPO 공통 프롬프트 공유
+  - id: chunked-prefill-token-budget
+    new: false
+    name: 청크 프리필 요청 큐
+    category: scheduling-batching
+    bottlenecks: [tail-latency]
+    evidence:
+      - path: lightllm/server/router/req_queue/chunked_prefill/impl.py
+        symbol: ChunkedPrefillQueue
+    effect: null
+    pitfalls:
+      - DP 모드는 균형을 위해 스케줄 간격을 늘려 요청을 더 모은다(주석)
+    training_use: 긴 프롬프트가 디코드를 막지 않게
+  - id: rl-generation-pause-weight-sync
+    new: true
+    name: RL 학습기용 생성 일시정지·진행 중 요청 중단/재개·가중치 갱신 RPC 제어기
+    category: training-loop
+    bottlenecks: [gpu-idle, communication]
+    evidence:
+      - path: lightllm/server/httpserver/rl_controller.py
+        symbol: HttpRlController.pause_generation, continue_generation, _GenerationPauseGate
+    effect: null
+    pitfalls:
+      - 일시정지 중 들어온 요청을 버릴지(abort) 기다리게 할지 정해야 한다(snapshot_and_abort_pending_requests)
+    training_use: 비동기 RL 에서 추론 서버를 내리지 않고 정책 가중치만 갈아 끼워 재기동 비용을 없앤다
+verification: []
+benchmark_method: []
+anti_patterns: []
+notes:
+  - 커널은 대부분 Triton(lightllm/common, models/*/triton_kernel)이고 원 논문 TokenAttention(토큰 단위 KV 관리)을 구현했다.

@@ -1,0 +1,159 @@
+repo: THUDM/slime
+url: https://github.com/THUDM/slime
+commit: 8ec3d9edd9d19ac08e989770dad502f9e3d4db89
+analyzed: 2026-12-12
+domains: [rl-system, llm-finetuning, distributed-training]
+relevance: core
+summary: Megatron 학습 + SGLang 롤아웃의 대규모 MoE RL 프레임워크(GLM 팀). "추론 지연은 GPU 추가로 줄지 않는다"는 전제로 fp8 롤아웃·DeepEP 저지연·투기적 디코딩으로 단일 샘플 디코딩 속도를 올리고, LD_PRELOAD 로 cudaMalloc 을 VMM API 로 바꾼 범용 GPU 메모리 오프로드·NCCL 그룹 파괴/재생성으로 학습 잔여 메모리를 줄여 KV 캐시를 늘리며, 과샘플링 부분 롤아웃·분산 완전 비동기 생산자·비트 재현 모드를 제공한다.
+speed_claims:
+  - quote: "we can increase a model like GLM4.5 355B-A32B from less than 10 tokens/s for a single data point to 60-70 tokens/s"
+    source: docs/en/blogs/release_v0.1.0.md
+    hardware: unknown
+    precision: mixed
+    scale: "GLM4.5 355B-A32B, 단일 샘플 디코딩"
+    step_definition: "단일 시퀀스 디코딩 토큰/초"
+    value: 65
+    unit: tokens/s
+    normalized: null
+    caveats: ["fp8 롤아웃+DeepEP 저지연+MTP 투기적 디코딩 결합 효과"]
+  - quote: "we reduced Megatron's residual GPU memory from around 15-18GB to 3-5GB, which allows us to increase the mem_fraction for MoE models to 0.7-0.8"
+    source: docs/en/blogs/release_v0.1.0.md
+    hardware: unknown
+    precision: bf16
+    scale: "MoE 모델 코로케이트"
+    step_definition: "오프로드 후 학습 프로세스 잔여 GPU 메모리"
+    value: 4
+    unit: GB
+    normalized: null
+    caveats: []
+  - quote: "slime can complete weight synchronization for a GLM4.5 355B-A32B model with bf16 weights in 48s"
+    source: docs/en/blogs/release_v0.1.0.md
+    hardware: unknown
+    precision: bf16
+    scale: "GLM4.5 355B-A32B"
+    step_definition: "학습→롤아웃 가중치 동기화 1회"
+    value: 48
+    unit: s
+    normalized: null
+    caveats: ["fp8 블록 양자화 포함 시 100s"]
+techniques:
+  - id: vmm-ldpreload-gpu-offload
+    new: true
+    name: LD_PRELOAD 로 캐싱 할당자의 cudaMalloc/cudaFree 를 CUDA VMM API 로 바꿔 학습 프로세스 GPU 메모리를 통째로 해제·복원
+    category: gpu-residency
+    bottlenecks: [memory-capacity, kv-cache-memory]
+    evidence:
+      - path: docs/en/blogs/release_v0.1.0.md
+        symbol: How to Offload GPU Tensors Generically (torch_memory_saver)
+    excerpt: null
+    effect: {claim: "Megatron 잔여 메모리 15-18GB → 3-5GB, mem_fraction 0.7-0.8 가능", source: docs/en/blogs/release_v0.1.0.md, conditions: "MoE, NCCL 오프로드 포함"}
+    pitfalls:
+      - CUDAPluggableAllocator 로 전체를 대체하면 캐싱이 없어 단편화·OOM → cudaMalloc 계층만 교체
+      - VMM 과 cudaIPC(cudaIpcGetMemHandle)는 호환 안 됨 → IPC 가중치 공유·DeepEP 시 끔
+    training_use: 학습과 생성이 같은 GPU 를 교대로 쓸 때 텐서 참조를 일일이 찾지 않고 물리 메모리만 내린다
+  - id: reloadable-nccl-group
+    new: true
+    name: 오프로드 시 NCCL 프로세스 그룹을 파괴하고 재적재 때 재생성(dist.new_group 래핑)
+    category: gpu-residency
+    bottlenecks: [memory-capacity]
+    evidence:
+      - path: docs/en/blogs/release_v0.1.0.md
+        symbol: How to Offload NCCL (ReloadableProcessGroup)
+    excerpt: null
+    effect: null
+    pitfalls:
+      - 반복마다 첫 통신이 그룹 재생성으로 약간 느려짐
+      - MoE 다중 병렬 그룹의 NCCL 버퍼가 10GB 넘게 차지할 수 있음
+    training_use: 롤아웃 단계 동안 통신 버퍼까지 비워 KV 캐시로 돌린다
+  - id: kv-overflow-aware-gpu-sizing
+    new: true
+    name: KV 캐시 넘침(선점·재프리필)이 없을 최소 GPU 수로 실험을 쪼개 병렬 실행
+    category: scheduling-batching
+    bottlenecks: [kv-cache-memory, tail-latency]
+    evidence:
+      - path: docs/en/blogs/release_v0.1.0.md
+        symbol: Doing More Experiments with Fewer GPUs
+    excerpt: null
+    effect: null
+    pitfalls:
+      - 64k 응답이 32k 토큰 동안 밀려나면 96k 디코딩 비용 — 넘침은 꼬리 지연을 폭증시킴
+      - 학습 쪽은 파라미터의 18배 이상 메모리 → Megatron CPU Adam 으로 맞춤
+    training_use: "GPU 를 늘려도 최장 샘플 디코딩 시간은 그대로이므로 512 GPU 실험 1개 대신 256 GPU 실험 2개"
+  - id: rollout-decode-latency-stack
+    new: true
+    name: 단일 샘플 디코딩 지연 공략 — fp8 블록 양자화 롤아웃 + DeepEP 저지연 all2all + MTP 투기적 디코딩
+    category: speculative-decoding
+    bottlenecks: [latency-bound, tail-latency, communication]
+    evidence:
+      - path: docs/en/blogs/release_v0.1.0.md
+        symbol: Performance Optimization
+      - path: docs/en/advanced/speculative-decoding.md
+        symbol: speculative decoding
+    excerpt: null
+    effect: {claim: "GLM4.5 355B-A32B 단일 샘플 <10 → 60-70 tokens/s", source: docs/en/blogs/release_v0.1.0.md, conditions: "fp8+DeepEP+MTP"}
+    pitfalls:
+      - 긴 보정이 불가능하므로 fp8(보정 없는) 선택, 훈련-추론 불일치는 TIS 로 보정
+      - 학습 중 초안 모델은 갱신하지 않음
+    training_use: RL 반복 시간의 상한인 최장 응답 디코딩 속도를 직접 올린다(perf/longest_sample_tokens_per_sec 감시)
+  - id: oversample-partial-rollout
+    new: true
+    name: 목표보다 많은 그룹을 과샘플링하고 완료 그룹이 차면 나머지를 중단, 접두사를 저장해 다음 롤아웃에 이어 생성
+    category: async-pipelining
+    bottlenecks: [tail-latency, straggler, gpu-idle]
+    evidence:
+      - path: docs/en/advanced/rollout-scheduling.md
+        symbol: What partial rollout saves (--partial-rollout, --over-sampling-batch-size)
+    excerpt: |
+      q(y|x) = prod_{t<=k} q_{v0}(y_t|...) * prod_{t>k} q_{v1}(y_t|...)
+      --mask-offpolicy-in-partial-rollout sets loss masks of an existing prefix to zero on continuation
+    effect: null
+    pitfalls:
+      - 여러 버전으로 생성된 응답은 토큰별 실제 생성 정책 로그확률로 중요도 비율을 계산해야 함
+      - 접두사 손실 마스킹은 학습 신호를 줄이며 완전한 온폴리시를 회복하지 못함
+      - 과샘플링 여유가 없으면 저장할 부분 작업도 거의 없음
+    training_use: 느린 그룹 하나 때문에 배치 전체가 기다리는 꼬리를 잘라내되 생성한 토큰은 버리지 않는다
+  - id: async-rollout-off-policy
+    new: false
+    name: 노드별 CPU 생산자 액터가 SGLang 에 요청하고 전역 배치 수집기로 공급, 완료 프리페치 상한으로 역압
+    category: async-pipelining
+    bottlenecks: [gpu-idle, straggler]
+    evidence:
+      - path: docs/en/advanced/rollout-scheduling.md
+        symbol: From a warm local queue to distributed producers (straw, DistributedRollout)
+    excerpt: null
+    effect: null
+    pitfalls:
+      - 가중치 공개 시점엔 여전히 입장(admission)을 멈추고 진행 중 작업을 조율 — 모든 동기화가 사라지지 않음
+      - 중단된 그룹은 완료 데이터가 아니라 버퍼로 되돌림
+    training_use: 빠른 생산자가 장벽 없이 다음 배치를 채워 학습 GPU 가 생성 꼬리를 기다리지 않게 한다
+  - id: bitwise-deterministic-rl
+    new: true
+    name: 결정적 추론(SGLang)+Megatron 결정 모드+NCCL Ring·cuBLAS 작업공간 고정으로 RL 실험 비트 재현
+    category: verification
+    bottlenecks: [correctness-risk]
+    evidence:
+      - path: docs/en/advanced/reproducibility.md
+        symbol: deterministic training
+    excerpt: |
+      --sglang-enable-deterministic-inference
+      --sglang-attention-backend flashinfer
+      --deterministic-mode
+      "NCCL_ALGO": "Ring", "NVTE_ALLOW_NONDETERMINISTIC_ALGO": "0", "CUBLAS_WORKSPACE_CONFIG": ":4096:8"
+    effect: null
+    pitfalls:
+      - FlashAttention 3 제거 필요
+    training_use: 최적화 전후 학습 곡선을 비트 단위로 비교해 결과 변경 여부를 판정한다
+verification:
+  - kind: bit-determinism
+    path: docs/en/advanced/reproducibility.md
+    desc: GSM8K Qwen3-4B 예제로 비트 재현 학습
+  - kind: ci-perf-gate
+    path: docs/en/blogs/release_v0.1.0.md
+    desc: Dense·MoE 모델 CI 에서 kl 등 지표를 엄격 검사
+benchmark_method:
+  - 추론 처리량과 별도로 perf/longest_sample_tokens_per_sec(최장 샘플 디코딩 속도)를 감시
+anti_patterns:
+  - desc: RL 에서 GPU 를 더 넣으면 빨라진다는 가정 — 최장 샘플 디코딩 지연은 줄지 않음
+    evidence: docs/en/blogs/release_v0.1.0.md
+notes:
+  - 가중치 동기화 최적화 상세는 외부 블로그(hebiao064.github.io/rl-weight-sync) 참조

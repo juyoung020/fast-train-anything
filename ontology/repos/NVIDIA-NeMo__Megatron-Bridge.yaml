@@ -1,0 +1,134 @@
+repo: NVIDIA-NeMo/Megatron-Bridge
+url: https://github.com/NVIDIA-NeMo/Megatron-Bridge
+commit: 2e5d458814049b7b4d9bbd20ec1ce5955d70dda8
+analyzed: 2026-12-12
+domains: [llm-training, llm-finetuning, distributed-training]
+relevance: core
+summary: NeMo 2의 LLM 학습 부분이 옮겨 간 Megatron Core 기반 레시피·학습 루프(HF↔Megatron 변환 포함). 가장 값진 것은 docs/performance-guide.md — FP8 기대 이득, 병렬 매핑, 통신 겹침 설정과 실패 원인, 호스트 오버헤드·지터 제거(수동 GC 정렬, CUDA Graph, numactl 바인딩), 데이터로더 초기화 가속, 시퀀스 패킹, GPU 클럭 부스트를 실무 순서로 정리.
+speed_claims:
+  - quote: "The default low-precision LLM training recipe applies FP8 computation exclusively to the linear layers within the Transformer block, typically achieving a speedup of 1.2–1.5X."
+    source: docs/performance-guide.md
+    hardware: H100/B200급
+    precision: mixed
+    scale: "LLM 일반"
+    step_definition: "BF16 대비 학습 스텝 처리량"
+    value: 1.35
+    unit: x speedup (1.2~1.5 중간값)
+    normalized: null
+    caveats: ["작은 hidden 모델은 Linear 비중이 낮아 이득 작음", "호스트 바운드면 이득 작음"]
+techniques:
+  - id: manual-gc-schedule
+    new: true
+    name: manual_gc_interval — 모든 GPU 프로세스가 같은 스텝에 GC해 호스트 중단 시점을 정렬
+    category: thread-sync-reduction
+    bottlenecks: [straggler, python-overhead, gpu-idle]
+    evidence:
+      - path: docs/performance-guide.md
+        symbol: "Lowering Host Overhead and Jitters / TrainingConfig.manual_gc_interval"
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: "동기 다중 GPU 학습의 GC 지터 제거."
+  - id: cuda-graph-capture
+    new: false
+    name: cuda_graph_impl/cuda_graph_scope로 정적 shape 학습 스텝 그래프 캡처(고정 길이 패킹 필요, 정적 버퍼 수 GB 추가)
+    category: launch-sync
+    bottlenecks: [launch-overhead, python-overhead, gpu-idle]
+    evidence:
+      - path: docs/performance-guide.md
+        symbol: "CUDA graph to eliminate repeated static host code execution"
+    excerpt: null
+    effect: null
+    pitfalls: ["가변 길이·토큰 드롭 없는 MoE는 제한적.", "PP>1이면 정적 버퍼 10GB 이상 가능."]
+    training_use: "작은 커널이 많은 모델(작은 hidden, FP8 이득이 안 보일 때)에 우선 적용."
+  - id: numa-cpu-binding
+    new: true
+    name: numactl --cpunodebind/--membind로 GPU 프로세스를 가까운 CPU 소켓·메모리에 고정해 GPU 큐잉 지연 편차 축소
+    category: thread-sync-reduction
+    bottlenecks: [straggler, tail-latency, thread-oversubscription]
+    evidence:
+      - path: docs/performance-guide.md
+        symbol: "Bind CPU memory for GPU processes"
+    excerpt: |
+      numactl --cpunodebind=$((SLURM_LOCALID/4)) --membind=$((SLURM_LOCALID/4)) <run script>
+    effect: null
+    pitfalls: []
+    training_use: "다중 GPU 노드에서 프로세스별 CPU·메모리 친화성 고정."
+  - id: tp-comm-wgrad-overlap
+    new: true
+    name: TE userbuffer 기반 TP 통신 파이프라인 겹침 — 통신 SM 16개 기본, GEMM-ReduceScatter 4분할, CUDA_DEVICE_MAX_CONNECTIONS=1 필수
+    category: communication-overlap
+    bottlenecks: [communication, gpu-idle]
+    evidence:
+      - path: docs/performance-guide.md
+        symbol: "CommOverlapConfig.tp_comm_overlap / num_splits"
+      - path: src/megatron/bridge/training/comm_overlap.py
+        symbol: CommOverlapConfig
+    excerpt: null
+    effect: null
+    pitfalls:
+      - "분할이 작으면 노출 통신 증가, 크면 GEMM 웨이브 양자화로 손해 — 4가 대개 최적(문서)."
+      - "userbuffer는 초기화 시 정적 등록 — 스텝마다 활성 shape가 바뀌면 불가."
+    training_use: "통신 SM 수·분할 수를 프로파일로 조정하는 노브."
+  - id: dataloader-init-fast-path
+    new: true
+    name: 인덱스 캐시를 공유 경로에 미리 만들고 fast_cache_load로 파일 존재 검사·랭크 간 배리어 생략, defer_npy_index_mmap으로 mmap을 첫 접근까지 지연, 초기 캐시 구축은 멀티스레드
+    category: preprocessing-reduction
+    bottlenecks: [preprocessing-cost, host-sync, lock-contention]
+    evidence:
+      - path: docs/performance-guide.md
+        symbol: "Dataloader Initialization Performance (fast_cache_load, defer_npy_index_mmap, num_dataset_builder_threads)"
+    excerpt: null
+    effect: null
+    pitfalls: ["모든 캐시가 이전 실행에서 만들어져 있어야 함.", "지연 mmap은 num_workers>0 프리페치와 함께."]
+    training_use: "대규모 데이터 혼합의 시작 지연(수 분)을 제거 — 랭크 간 배리어부터 의심."
+  - id: offline-sequence-packing
+    new: true
+    name: 가변 길이 SFT 샘플을 오프라인으로 최대 길이까지 패킹(micro_batch=1)해 패딩 연산과 DP 랭크 간 처리 시간 편차 제거
+    category: preprocessing-reduction
+    bottlenecks: [preprocessing-cost, load-imbalance, straggler]
+    evidence:
+      - path: docs/performance-guide.md
+        symbol: "Sequence Packing (enable_offline_packing, packed_sequence_size)"
+    excerpt: null
+    effect: null
+    pitfalls: ["어텐션 마스크(cu_seqlens)로 문서 경계를 지켜야 한다."]
+    training_use: "길이가 들쭉날쭉한 시퀀스·에피소드 배치는 패킹해 패딩 FLOP과 낙오자를 함께 제거."
+  - id: gpu-clock-boost
+    new: true
+    name: nvidia-smi boost-slider --vboost 1로 메모리 클럭을 낮추고 코어 클럭을 올림(계산 바운드 LLM용)
+    category: diagnose
+    bottlenecks: [compute-bound]
+    evidence:
+      - path: docs/performance-guide.md
+        symbol: GPU Core Clock Optimization
+    excerpt: null
+    effect: null
+    pitfalls: ["메모리 대역폭 바운드 작업엔 역효과(추정)."]
+    training_use: "계산 바운드 확인 후에만."
+  - id: bf16-grad-reduce
+    new: true
+    name: 기울기 reduce를 BF16으로, 파라미터 gather를 FP8로 해 DP 통신량 절감(DP≥128 링 알고리즘은 수치 주의, SHARP는 안전)
+    category: communication-overlap
+    bottlenecks: [communication, network-bandwidth]
+    evidence:
+      - path: docs/performance-guide.md
+        symbol: "Communication Data Types / Performance at Scale"
+    excerpt: null
+    effect: null
+    pitfalls: ["큰 DP의 링 순차 누적은 BF16 정밀도 문제 가능(문서)."]
+    training_use: "대역폭 바운드 DP 통신은 정밀도부터 낮춰 본다."
+verification:
+  - kind: other
+    path: scripts/performance/
+    desc: 성능 레시피 재현 스크립트(컨테이너 버전 고정)
+benchmark_method:
+  - "docs/performance-summary.md에 모델·시스템·병렬 설정별 처리량 공개, scripts/performance로 재현."
+  - "Nsight Systems ProfilingConfig로 통신·계산 커널 겹침 확인."
+anti_patterns:
+  - desc: "CUDA_DEVICE_MAX_CONNECTIONS=1 누락 시 H100에서 TP 통신이 GEMM 끝으로 밀려 겹침 실패"
+    evidence: docs/performance-guide.md
+  - desc: "DP 통신 겹침 실패의 흔한 원인 목록(문서 'common reason for DP communication overlap failure')"
+    evidence: docs/performance-guide.md
+notes:
+  - "NVIDIA/NeMo 저장소는 NVIDIA-NeMo/Speech로 이름이 바뀌어 LLM 학습 분석 대상을 이 저장소로 대체."

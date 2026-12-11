@@ -1,0 +1,34 @@
+repo: volcengine/veScale
+url: https://github.com/volcengine/veScale
+commit: d9a2957b94647b0cf1e840fe32ee274d4eb930fc
+analyzed: 2026-12-12
+domains: [distributed-training, llm-training]
+relevance: partial
+summary: ByteDance 내부 분산 라이브러리의 공개 일부. 현재 본체는 DTensor에 비대칭·블록 단위 샤딩(RaggedShard)을 추가하는 코드이고 이전 4D 병렬 구현은 legacy/로 이동. veScale-FSDP 논문(arXiv 2602.22437)의 블록 단위 샤딩 기반.
+speed_claims: []
+techniques:
+  - id: ragged-block-sharding
+    new: true
+    name: RaggedShard — 연속 메모리 기준으로 장치별 비율(local_units)과 접두 차원(dims)을 지정해 원소·행·블록 단위 비대칭 샤딩, redistribute·원소별 연산·축소(AdamW, clip_grad_norm_) 그대로 지원
+    category: parallelism-data
+    bottlenecks: [load-imbalance, communication]
+    evidence:
+      - path: docs/texts/raggedshard.md
+        symbol: RaggedShard(Placement)
+      - path: vescale/dtensor/_redistribute.py
+        symbol: redistribute
+    excerpt: |
+      class RaggedShard(Placement):
+          dims: tuple[int, ...]
+          local_units: tuple[int, ...]   # e.g. (1, 2, 1, 1) -> 20%/40%/20%/20%
+    effect: null
+    pitfalls: ["대칭 Shard보다 통신 패턴이 복잡 — 블록 양자화·Muon처럼 블록 경계가 중요한 옵티마이저용."]
+    training_use: "블록 단위 양자화(FP8 블록 스케일)나 행렬 단위 옵티마이저(Muon)를 FSDP와 함께 쓸 때 샤드 경계를 블록에 맞춘다."
+verification:
+  - kind: unit
+    path: test/
+    desc: DTensor 배치 단위 테스트
+benchmark_method: []
+anti_patterns: []
+notes:
+  - "추정: 공개 범위가 작아 실전 학습 루프 기법은 논문 쪽에 있다."

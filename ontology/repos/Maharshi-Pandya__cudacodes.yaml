@@ -1,0 +1,84 @@
+repo: Maharshi-Pandya/cudacodes
+url: https://github.com/Maharshi-Pandya/cudacodes
+commit: 9a459b1007c68430c801389f4eaf31cf31b906a6
+analyzed: 2026-12-12
+domains: [education-reference, gpu-kernels]
+relevance: partial
+summary: 'GTX 1050Ti 하나로 softmax(naive → 온라인 → smem 축약 → 셔플 → 벡터화 → 블록 타일)와 SGEMV(naive → 병합 워프 → 워프블록 → float4)를 단계별로 최적화한 작업 기록. 메모리 한계 연산을 "이론 대역폭 대비 %"로 판단하는 방법이 핵심.'
+speed_claims:
+  - quote: "Kernel execution time: 6.612160 ms"
+    source: softmax/README.md
+    hardware: GTX 1050Ti
+    precision: fp32
+    scale: "1024 x 32768"
+    step_definition: "행별 softmax 1회(smem 축약 커널 3)"
+    value: 6.612
+    unit: ms
+    normalized: null
+    caveats: ["PyTorch 7.226ms 대비, naive 124.1ms"]
+techniques:
+  - id: online-softmax-flash-tiling
+    new: true
+    name: 온라인 softmax — max와 정규화 합을 한 번의 읽기로(재스케일)
+    category: kernel-fusion
+    bottlenecks: [memory-roundtrip, memory-bandwidth]
+    evidence:
+      - path: softmax/kernels/online_1.cu
+        symbol: online softmax
+    excerpt: null
+    effect: {claim: "124.1ms → 88.1ms (1.39배)", source: softmax/README.md, conditions: "GTX 1050Ti, 1024x32768"}
+    pitfalls: []
+    training_use: 정책 출력 softmax·로그 확률을 입력 2회 읽기 대신 1회로
+  - id: warp-shuffle-reduction
+    new: true
+    name: 행 하나를 블록이 나눠 읽고(병합) smem 트리 축약 → 워프 셔플 축약
+    category: thread-sync-reduction
+    bottlenecks: [memory-bandwidth, uncoalesced-access]
+    evidence:
+      - path: softmax/kernels/sharedmem_2.cu
+        symbol: smem 축약
+      - path: softmax/kernels/shfl_3.cu
+        symbol: __shfl_down_sync
+    excerpt: null
+    effect: {claim: "88.1ms → 6.61ms(smem 축약 단계)", source: softmax/README.md, conditions: "GTX 1050Ti"}
+    pitfalls: ["스레드 하나가 행 전체를 맡는 naive는 병합도 병렬도 없음 — 가장 큰 이득은 행을 블록에 나누는 것"]
+    training_use: 배치×행동 차원 softmax에서 행당 블록 배치
+  - id: vectorized-128bit-loads
+    new: true
+    name: SGEMV 행을 float4로 재해석해 4원소씩 적재
+    category: memory-layout
+    bottlenecks: [memory-bandwidth, instruction-throughput]
+    evidence:
+      - path: matvec/kernels/vectorized_4.cu
+        symbol: "reinterpret_cast<float4*>(matd + bid * N)"
+    excerpt: |
+      float4* mat_row = reinterpret_cast<float4*>(matd + bid * N);
+      float4* vec = reinterpret_cast<float4*>(vecd);
+      for (int col = tid; col < n_float4s; col += blockDim.x) { float4 matval = mat_row[col]; ... }
+    effect: null
+    pitfalls: ["N이 4의 배수가 아니면 꼬리 처리 필요"]
+    training_use: 배치 1 정책 추론(GEMV)을 대역폭 한계까지
+  - id: effective-bandwidth-metric
+    new: false
+    name: GFLOPS 대신 이론 대역폭 대비 %로 메모리 한계 커널 평가
+    category: diagnose
+    bottlenecks: [measurement-error]
+    evidence:
+      - path: matvec/README.md
+        symbol: "Achieves 78.114754 % of peak Memory Bandwidth (cuBLAS)"
+    excerpt: null
+    effect: null
+    pitfalls: ["cuBLAS SGEMV도 이론 대역폭 78% — 목표치를 100%가 아니라 실측 memcpy 상한으로"]
+    training_use: 환경 스텝·GEMV 커널 목표치 설정
+verification:
+  - kind: reference-parity
+    path: softmax/test.cu
+    desc: CPU 결과와 비교
+benchmark_method:
+  - GPU 할당·H2D·커널·D2H 시간을 분리 출력(cudaEvent)
+anti_patterns:
+  - desc: warpReduceMax에 return 문이 없음(정의되지 않은 동작) — 교육 코드도 반드시 참조 대조 테스트
+    evidence: softmax/kernels/blocktiling_5.cu (warpReduceMax)
+  - desc: "softmax 측정에서 H2D 26ms·D2H 37ms가 커널 6.6ms보다 훨씬 큼 — 데이터는 GPU에 상주시켜야 함"
+    evidence: softmax/README.md
+notes: []

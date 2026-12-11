@@ -1,0 +1,108 @@
+repo: pytorch/FBGEMM
+url: https://github.com/pytorch/FBGEMM
+commit: 9419988a6dec73ef0f6c9a92e288e17f6671a341
+analyzed: 2026-12-12
+domains: [quantization, cpu-simd, linear-algebra-lib, ml-framework]
+relevance: core
+summary: Meta 의 저정밀 행렬곱 라이브러리(PyTorch 양자화 CPU 백엔드, 추천 모델 임베딩). CPU 부분은 asmjit 로 int8 GEMM·임베딩 조회(SpMDM) 커널을 실행 시 생성하고, int32 누산 결과의 재양자화(스케일·zero-point·행/열 오프셋 보정·포화) 를 출력 파이프라인으로 융합한다. 같은 저장소의 fbgemm_gpu 는 이번 분석 범위 밖(CPU 경로만).
+speed_claims: []
+techniques:
+  - id: int8-dot-instructions
+    new: true
+    name: "AVX2/AVX-512: vpmaddubsw(u8×s8→s16 쌍합) + vpmaddwd(×1 로 s32 확장) + vpaddd, VNNI 는 vpdpbusd 한 명령"
+    category: quantization
+    bottlenecks: [instruction-throughput, compute-bound]
+    evidence:
+      - path: src/GenerateKernelU8S8S32ACC32.cc
+        symbol: genComputeBlock
+      - path: src/GenerateKernelU8S8S32ACC32Avx512VNNI.cc
+        symbol: vpdpbusd
+    excerpt: |
+      a->vpbroadcastd(AReg, x86::dword_ptr(buffer_A, (i * lda) * sizeof(uint8_t)));
+      a->vpmaddubsw(res1, AReg, BReg);
+      a->vpmaddwd(res1, oneReg, res1);
+      a->vpaddd(VecRegT(i * colRegs + j), res1, VecRegT(i * colRegs + j));
+      ...
+      a->vpdpbusd(VecRegT(i * colRegs + j), AReg, VecRegT(30 - j));   // VNNI
+    effect: null
+    pitfalls: [vpmaddubsw 는 s16 포화 — 큰 u8×s8 쌍합이 넘칠 수 있어 ACC16 변형은 별도 처리]
+    training_use: CPU int8 추론 정책·평가 루프
+  - id: runtime-jit-asm-kernel
+    new: true
+    name: asmjit 로 행/열 레지스터 블록(rowRegs×colRegs) GEMM 커널과 임베딩 조회 커널을 형태·prefetch 거리·가중치 유무별로 생성
+    category: codegen
+    bottlenecks: [instruction-throughput]
+    evidence:
+      - path: src/GenerateKernel.cc
+        symbol: 커널 생성 공통
+      - path: src/EmbeddingSpMDM.cc
+        symbol: GenEmbeddingSpMDMLookup
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 추천·임베딩 학습의 CPU 조회 핫루프를 형태 특화 생성
+  - id: jit-kernel-compile-cache
+    new: true
+    name: CodeCache — shared_lock 으로 조회, 없을 때만 unique_lock + promise/shared_future 로 한 스레드만 생성하고 나머지는 future 를 기다림
+    category: thread-sync-reduction
+    bottlenecks: [lock-contention, recompilation]
+    evidence:
+      - path: src/CodeCache.h
+        symbol: CodeCache::getOrCreate
+    excerpt: |
+      folly::F14FastMap<KEY, std::shared_future<VALUE>> values_;
+      std::shared_lock<std::shared_timed_mutex> sharedLock(mutex_);
+      ...
+      std::unique_lock<std::shared_timed_mutex> uniqueLock(mutex_);
+      std::promise<VALUE> returnPromise;
+    effect: null
+    pitfalls: []
+    training_use: 여러 스레드가 같은 커널·리소스를 첫 사용할 때 생성 중복과 쓰기 락 경합을 없앰
+  - id: fixed-point-requantization
+    new: true
+    name: int32 누산 → (행 오프셋×B zero-point, 열 오프셋×A zero-point 보정) → float 스케일 → 반올림·클립 → packs/packus 로 u8, 출력 처리 단계에 융합
+    category: quantization
+    bottlenecks: [memory-roundtrip, postprocessing-cost]
+    evidence:
+      - path: src/QuantUtilsAvx2.cc
+        symbol: requantizeOutputProcessingAvx2
+    excerpt: |
+      // _mm256_cvtps_epi32 converts them to negative. Clip at int32_float_max_val
+      __m256i rounded_v = _mm256_cvtps_epi32(transformed_v);
+    effect: null
+    pitfalls: [float→int32 변환이 범위 밖에서 음수가 되므로 변환 전 클립(주석)]
+    training_use: GEMM 출력 후 별도 재양자화 패스 없이 저장 단계에서 처리
+  - id: software-prefetch-distance
+    new: true
+    name: 다음 B 블록(B_pf) 과 임베딩 다음 인덱스 행을 prefetcht0 로 — 임베딩은 prefetch 거리를 커널 생성 인자로
+    category: memory-layout
+    bottlenecks: [cache-miss, memory-bandwidth]
+    evidence:
+      - path: src/GenerateKernelU8S8S32ACC32.cc
+        symbol: "a->prefetcht0(x86::dword_ptr(B_pf, ...))"
+      - path: src/EmbeddingSpMDM.cc
+        symbol: "prefetch 인자 / prefetcht0"
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 리플레이·임베딩처럼 인덱스로 흩어진 행을 읽을 때 몇 개 앞 인덱스를 prefetch
+  - id: offline-weight-repack
+    new: true
+    name: PackBMatrix — 가중치를 커널 블록 배치로 미리 패킹하고 열 오프셋(zero-point 보정용 합) 을 같이 계산
+    category: memory-layout
+    bottlenecks: [memory-bandwidth]
+    evidence:
+      - path: src/PackBMatrix.cc
+        symbol: PackBMatrix
+    excerpt: null
+    effect: null
+    pitfalls: []
+    training_use: 고정 가중치 추론 경로
+verification:
+  - kind: reference-parity
+    path: src/RefImplementations.cc
+    desc: 참조 구현(RefImplementations) 과 결과 대조 gtest(test/)
+benchmark_method:
+  - "bench/ 의 GEMM·임베딩 벤치"
+anti_patterns: []
+notes: []

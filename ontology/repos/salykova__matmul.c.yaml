@@ -13,6 +13,8 @@ techniques:
     category: simd-intrinsics
     bottlenecks: [instruction-throughput, register-pressure, memory-bandwidth]
     evidence:
+      - path: https://www.agner.org/optimize/
+        symbol: "instruction_tables.pdf / microarchitecture.pdf — FMA 지연·처리량, 포트 수(누산기 개수 근거)"
       - path: src/kernel.c
         symbol: fma_loop_00..05 / kernel_16x6_load_accum
     excerpt: |
