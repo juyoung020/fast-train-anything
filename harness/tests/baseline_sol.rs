@@ -138,7 +138,7 @@ fn sol_cartpole_bytes_bound() {
     assert_eq!(ideal["bytes_detail"]["experience_written"].as_f64().unwrap(), 1024.0 * (4.0 * 8.0 + 1.0));
     let min = v["min_step_s"].as_f64().unwrap();
     assert!(min > 0.0 && min < design, "ideal {min} must be below design {design}");
-    assert_eq!(v["max_env_steps_per_s"].as_f64().unwrap(), 1024.0 / min);
+    assert!((v["max_env_steps_per_s"].as_f64().unwrap() / (1024.0 / min) - 1.0).abs() < 1e-12);
     assert_eq!(v["baseline_env_steps_per_s"].as_f64(), Some(20_000.0));
     assert!(v["max_speedup_x"].as_f64().unwrap() > v["design_speedup_x"].as_f64().unwrap());
     assert_eq!(v["device"]["peak_bw_gbs"].as_f64(), Some(896.0));
@@ -220,4 +220,53 @@ fn sol_latency_measured_on_gpu() {
     assert!(tfa::sol::latency_file(&cache, "probe-gpu").exists());
     // second call reads the cache
     assert_eq!(tfa::sol::latency_with(&cache, "probe-gpu", false).unwrap()["source"], "cached");
+}
+
+/// design >= ideal for the cartpole fixture and generated variants (problem sizes x device latencies),
+/// and the contract's own kernel sum (not floored) is already >= ideal on the cartpole latencies.
+#[test]
+fn sol_design_never_below_ideal() {
+    use tfa::contract_types::{Contract, Dim};
+    let spec0 = tfa::spec_types::Spec::load(&fixture().join("spec.yaml")).unwrap();
+    let c0 = Contract::load(&fixture().join("contract.yaml")).unwrap();
+    // RTX 5070 Ti as measured for work/h1/cartpole_ppo (cached probe)
+    let cart = tfa::sol::Ceil { dram_gbs: 749.5, fp32_tflops: 46.06, bf16_tflops: 92.2, launch_us: 0.639, stage_us: 0.447, block_stage_us: 0.0306, ..Default::default() };
+    let mut notes = vec![];
+    let ideal = tfa::sol::ideal(&spec0, &cart, &mut notes)["min_step_s"].as_f64().unwrap();
+    let (_, sum, _) = tfa::sol::design(&c0, &cart).unwrap();
+    assert!(sum >= ideal, "fixture: kernel sum {sum} < ideal {ideal}");
+    let mut r = tfa::util::Rng(7);
+    let mut n = 0;
+    for t_len in [1i64, 16, 128, 2048] {
+        for (epochs, n_mb) in [(1i64, 1i64), (4, 4), (10, 32)] {
+            for n_env in [1i64, 8, 4096] {
+                let mut spec = spec0.clone();
+                let mut c = c0.clone();
+                for (k, v) in [("t_len", t_len), ("epochs", epochs), ("n_mb", n_mb), ("n_env", n_env)] {
+                    spec.problem_size.insert(k.into(), v);
+                    if c.dims.contains_key(k) {
+                        c.dims.insert(k.into(), Dim::N(v));
+                    }
+                }
+                spec.env_per_step = (t_len * n_env) as _;
+                for _ in 0..4 {
+                    let ce = tfa::sol::Ceil {
+                        dram_gbs: 100.0 + 8000.0 * r.f64(),
+                        fp32_tflops: 5.0 + 100.0 * r.f64(),
+                        bf16_tflops: 10.0 + 1000.0 * r.f64(),
+                        launch_us: 0.1 + 10.0 * r.f64(),
+                        stage_us: 0.01 + 5.0 * r.f64(),
+                        block_stage_us: 0.005 + 1.0 * r.f64(),
+                        ..Default::default()
+                    };
+                    let id = tfa::sol::ideal(&spec, &ce, &mut notes)["min_step_s"].as_f64().unwrap();
+                    let (_, sum, _) = tfa::sol::design(&c, &ce).unwrap();
+                    let (d, _) = tfa::sol::design_floor(sum, id);
+                    assert!(id > 0.0 && d >= id, "t_len {t_len} epochs {epochs} n_mb {n_mb} n_env {n_env} {ce:?}: design {d} < ideal {id}");
+                    n += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(n, 4 * 3 * 3 * 4);
 }

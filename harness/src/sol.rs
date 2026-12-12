@@ -5,9 +5,14 @@
 //!    latency). Bytes = the kernel's reads + writes (or its `bytes` override), FLOPs = its `flops`.
 //! 2. **ideal lower bound** (`min_step_s`, `max_env_steps_per_s`): only what must leave the chip each step
 //!    (persistent env / weight / optimizer state read + written once, experience written once), only the
-//!    necessary FLOPs (2·P per forward sample, 6·P per trained sample, ~10·P per optimizer update), and only
-//!    the irreducible dependent stages (env-step recurrence × (MLP depth + 1), parallel-scan GAE, the
-//!    update recurrence × (2·depth + 1)) at an on-chip stage latency. Everything else is assumed on-chip.
+//!    necessary FLOPs (2·P per forward sample, 6·P per trained sample, ~10·P per optimizer update), and the
+//!    latency floor of any implementation: ONE launch (the whole step as one persistent kernel / graph — no
+//!    data dependency forces a second launch) plus the irreducible dependent stages (env-step recurrence ×
+//!    (MLP depth + 1), parallel-scan GAE, the update recurrence × (2·depth + 1)) at the cheapest measured
+//!    on-chip sync (min of block barrier and grid barrier). Never uses the reference's stage/launch count.
+//!
+//! Every contract is one implementation, so `design_min_step_s = max(Σ kernel bounds, min_step_s)`:
+//! design ≥ ideal always (`design.floored_by_ideal` says when the ideal term was the larger one).
 //!
 //! Ceilings: `fta-prof roofline --measure` (measured once per GPU, cached) for `--gpu auto`, else the peak
 //! table. Agents are asked to go below both; correctness is the only gate. Lane G reads
@@ -25,6 +30,8 @@ use std::collections::BTreeMap;
 pub const LAUNCH_US: f64 = 2.0;
 /// Fallback (no GPU to measure): min latency of one dependent on-chip stage (us).
 pub const STAGE_US: f64 = 0.1;
+/// Fallback (no GPU to measure): min latency of one dependent stage inside one block (bar.sync), us.
+pub const BLOCK_STAGE_US: f64 = 0.03;
 
 
 /// fta-prof's cache dir (`$FTA_PROF_CACHE`, else LOCALAPPDATA / XDG_CACHE_HOME / ~/.cache + `fta-prof`).
@@ -71,10 +78,11 @@ pub fn latency_with(cache: &std::path::Path, gpu: &str, force: bool) -> Res<J> {
 /// Fill `ce.launch_us` / `ce.stage_us`: env overrides (`FTA_SOL_LAUNCH_US`, `FTA_SOL_STAGE_US`) win, then the
 /// measured/cached probe (`measure` = a real device is selected), else the fallback constants.
 pub fn apply_latency(ce: &mut Ceil, probe: Option<J>, notes: &mut Vec<String>) {
-    let (mut l, mut s, mut src) = (LAUNCH_US, STAGE_US, "assumed".to_string());
+    let (mut l, mut s, mut b, mut src) = (LAUNCH_US, STAGE_US, BLOCK_STAGE_US, "assumed".to_string());
     if let Some(v) = &probe {
         l = v["graph_node_us"].as_f64().unwrap_or(l);
         s = v["grid_sync_us"].as_f64().unwrap_or(s);
+        b = v["block_stage_us"].as_f64().unwrap_or(b);
         src = v["source"].as_str().unwrap_or("measured").to_string();
         ce.latency = v.clone();
     } else {
@@ -87,10 +95,12 @@ pub fn apply_latency(ce: &mut Ceil, probe: Option<J>, notes: &mut Vec<String>) {
     }
     if let Some(x) = ov("FTA_SOL_STAGE_US") {
         s = x;
+        b = b.min(x);
         src = "env".into();
     }
     ce.launch_us = l;
     ce.stage_us = s;
+    ce.block_stage_us = b;
     ce.latency_source = src;
 }
 
@@ -128,6 +138,8 @@ pub struct Ceil {
     pub launch_us: f64,
     /// min latency of one dependent on-chip stage (grid barrier in a persistent kernel), us
     pub stage_us: f64,
+    /// min latency of one dependent stage inside one block (bar.sync + shared memory), us
+    pub block_stage_us: f64,
     /// measured | cached | env | assumed
     pub latency_source: String,
     /// probe values as measured (graph_node_us, eager_launch_us, grid_sync_us, block_stage_us)
@@ -223,16 +235,20 @@ pub fn ideal(spec: &Spec, ce: &Ceil, notes: &mut Vec<String>) -> J {
             1.0
         }
     };
-    let stage_us = ce.stage_us;
+    // cheapest sync any implementation can use for a dependent stage (block barrier if the step fits one block)
+    let stage_us = [ce.stage_us, ce.block_stage_us].into_iter().filter(|x| *x > 0.0).fold(f64::INFINITY, f64::min);
+    let stage_us = if stage_us.is_finite() { stage_us } else { 0.0 };
+    let launches = 1.0; // the whole step as one persistent kernel / one graph launch
     let t_bytes = bytes / (ce.dram_gbs * 1e9);
     let t_flops = flops / (ce.bf16_tflops.max(ce.fp32_tflops) * 1e12);
-    let t_stages = stages * stage_us * 1e-6;
+    let t_stages = (launches * ce.launch_us + stages * stage_us) * 1e-6;
     let min = t_bytes.max(t_flops).max(t_stages);
     let bound = if min == t_stages { "latency" } else if min == t_flops { "compute" } else { "memory" };
     json!({"min_step_s": min, "bound": bound, "bytes": bytes, "flops": flops, "stages": stages, "stage_us": stage_us,
+        "launches": launches, "launch_us": ce.launch_us,
         "bytes_detail": {"persistent_state_rw": state_b, "experience_written": exp_b},
         "terms_us": {"bytes": t_bytes * 1e6, "flops": t_flops * 1e6, "stages": t_stages * 1e6},
-        "assumes": "only persistent state (read+written once), experience (written once), necessary FLOPs and irreducible dependent stages; everything else on-chip"})
+        "assumes": "one launch for the whole step; only persistent state (read+written once), experience (written once), necessary FLOPs and irreducible dependent stages at the cheapest on-chip sync; everything else on-chip"})
 }
 
 /// Launches per training step of every kernel (the `order` expanded with its repeat counts).
@@ -288,6 +304,12 @@ pub fn design(c: &Contract, ce: &Ceil) -> Res<(Vec<KernelBound>, f64, f64)> {
     Ok((ks, sum_us * 1e-6, total_launches))
 }
 
+/// Design bound of one implementation, never below the ideal bound (any implementation obeys it).
+/// Returns (design_s, floored_by_ideal).
+pub fn design_floor(kernel_sum_s: f64, ideal_s: f64) -> (f64, bool) {
+    if kernel_sum_s > 0.0 && kernel_sum_s < ideal_s { (ideal_s, true) } else { (kernel_sum_s, false) }
+}
+
 pub fn run(env: &Env, a: &SolArgs) -> Res<Outcome> {
     let sp = env.path(&a.spec);
     if !sp.exists() {
@@ -313,13 +335,17 @@ pub fn run(env: &Env, a: &SolArgs) -> Res<Outcome> {
     let min_step_s = id["min_step_s"].as_f64().unwrap_or(0.0);
     let eps = spec.env_per_step.max(1) as f64;
     let contract_path = a.contract.clone().map(|p| env.path(p)).or_else(|| Some(env.path(crate::native_cli::paths::CONTRACT)).filter(|p| p.exists()));
-    let (kernels, design_s, n_launch) = match &contract_path {
+    let (kernels, design_sum_s, n_launch) = match &contract_path {
         Some(p) => design(&Contract::load(p)?, &ce)?,
         None => {
             notes.push("no contract: design bound skipped (run again after the planner writes native/contract.yaml)".into());
             (vec![], 0.0, 0.0)
         }
     };
+    let (design_s, floored) = design_floor(design_sum_s, min_step_s);
+    if floored {
+        notes.push(format!("design: kernel sum {:.1} us < ideal {:.1} us; design floored to ideal", design_sum_s * 1e6, min_step_s * 1e6));
+    }
     let speed: Option<Speed> = crate::result_types::load(&env.path(&a.speed)).ok();
     let base = speed.as_ref().map(|s| s.env_steps_per_s).filter(|v| *v > 0.0);
     let max_eps = if min_step_s > 0.0 { eps / min_step_s } else { 0.0 };
@@ -340,10 +366,12 @@ pub fn run(env: &Env, a: &SolArgs) -> Res<Outcome> {
     v["design_max_env_steps_per_s"] = json!(design_eps);
     v["design_speedup_x"] = json!(base.filter(|_| design_s > 0.0).map(|b| design_eps / b));
     v["design"] = json!({"launches_per_step": n_launch, "launch_us": ce.launch_us,
-        "rule": "per kernel: launches x max(bytes/BW, flops/peak, launch latency)", "contract": contract_path.map(|p| p.display().to_string())});
+        "kernel_sum_s": design_sum_s, "floored_by_ideal": floored,
+        "rule": "max(ideal, sum over kernels of launches x max(bytes/BW, flops/peak, launch latency))", "contract": contract_path.map(|p| p.display().to_string())});
     v["ideal"] = id.clone();
     v["latency"] = json!({"launch_us": ce.launch_us, "stage_us": ce.stage_us, "source": ce.latency_source, "probe": ce.latency,
-        "rule": "design: one graph node per dependent launch; ideal: one grid barrier per dependent stage"});
+        "block_stage_us": ce.block_stage_us,
+        "rule": "design: one graph node per contract launch; ideal: one launch + one cheapest on-chip sync per dependent stage"});
     v["ceilings"] = json!({"gpu": ce.name, "source": ce.source, "dram_gbs": ce.dram_gbs, "fp32_tflops": ce.fp32_tflops, "bf16_tflops": ce.bf16_tflops});
     v["goal"] = json!("both bounds are targets to go below where the design allows; correctness (tfa verify) is the only gate");
     let out = env.path(&a.out);

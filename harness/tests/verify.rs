@@ -230,7 +230,9 @@ fn fake_native(pr: &Proj, mode: Mode) {
                         let mut o = vec![0.0; N * OBS];
                         for e in 0..N {
                             let row = &x[e * OBS..(e + 1) * OBS];
-                            if let Some(src) = (0..N).find(|s| &vx[s * OBS..(s + 1) * OBS] == row) {
+                            // the table is keyed on what the binary sees: inputs staged in the contract dtype (f32), not the f64 record
+                            let same = |s: usize| vx[s * OBS..(s + 1) * OBS].iter().zip(row).all(|(a, b)| *a as f32 == *b as f32);
+                            if let Some(src) = (0..N).find(|s| same(*s)) {
                                 o[e * OBS..(e + 1) * OBS].copy_from_slice(&vy[src * OBS..(src + 1) * OBS]);
                             }
                         }
