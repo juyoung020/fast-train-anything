@@ -123,6 +123,10 @@ pub const DEEP: &[&str] = &[
     "smsp__sass_thread_inst_executed_op_fadd_pred_on.sum",
     "smsp__sass_thread_inst_executed_op_fmul_pred_on.sum",
     "smsp__sass_thread_inst_executed_op_hfma_pred_on.sum",
+    // hierarchical roofline (fta-prof `roofline::ROOFLINE_METRICS`): bytes per level, no extra pass
+    "dram__bytes.sum",
+    "lts__t_bytes.sum",
+    "l1tex__t_bytes.sum",
 ];
 
 /// Full ncu-like default (all sections, deduped, order preserved).
@@ -132,10 +136,13 @@ pub fn full() -> Vec<&'static str> {
     v
 }
 
-/// Default PM-sampling (time-series) metrics.
+/// Default PM-sampling (time-series) metrics. PM sampling only takes single-pass configs
+/// (`cuptiPmSamplingSetConfig` -> NOT_SUPPORTED otherwise): `sm__throughput` / `lts__throughput` are
+/// rejected on GB203, and only some single-pass combinations fit (dram + warps_active + issue_active is
+/// rejected). This set was checked on an RTX 5070 Ti with `fixture --pm`; issue_active stands in for SM load.
 pub const PM_DEFAULT: &[&str] = &[
-    "sm__throughput.avg.pct_of_peak_sustained_elapsed",
     "dram__throughput.avg.pct_of_peak_sustained_elapsed",
+    "smsp__issue_active.avg.pct_of_peak_sustained_active",
     "gr__cycles_active.avg",
 ];
 

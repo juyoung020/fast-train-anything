@@ -176,6 +176,10 @@ pub struct Kernel {
     /// also the substring fta-prof matches against measured (demangled) kernel names
     pub name: String,
     pub module: String,
+    /// slot kind (`ontology/cards/vocab.yaml` `slot_kinds`): integrator, contact, elementwise,
+    /// reduction, mlp, scan, optimizer, loss, reset, observe, io. The generator puts that
+    /// kind's technique menu at the top of the kernel file.
+    pub slot: String,
     #[serde(default = "main_stream")]
     pub stream: String,
     #[serde(default)]
@@ -186,8 +190,8 @@ pub struct Kernel {
     /// spec.yaml RNG sites this kernel draws from (injected in verify mode)
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rng: Vec<String>,
-    /// fta-core base parts the kernel is built from (`fused_mlp`, `philox`, `block_reduce`, `scan`,
-    /// `fused_adamw`, ...); the generator puts their API and technique menu next to the empty body
+    /// fta-core parts the kernel is built from (vocab `parts`: `tile`, `reduce`, `philox`,
+    /// `fused_mlp`, ...); the generator puts their API and technique menu next to the empty body
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub parts: Vec<String>,
     /// FLOPs per launch (number or dims expression); absent = 0
@@ -237,15 +241,26 @@ pub struct Flag {
     pub doc: Option<String>,
 }
 
-/// One module-level check: load `inputs` into buffers, run `run` kernels in order, compare `expect`.
-/// Values are truth refs `<file>#<tensor>` relative to the truth dir, e.g.
-/// `seed0.safetensors#physics_step/in/state@0`.
+/// One slot-level check: load `inputs` into buffers, run `run` kernels in order, compare `expect`.
+///
+/// Keys are `<buffer>` or `<buffer>[<i>]` (row i of the buffer's first dimension). Values are
+/// truth tensor names without a file (`physics_step/in/state@0`): `tfa verify` reads them from
+/// `truth/seed0.safetensors` for the visible case and from `heldout/seed<s>.safetensors` for the
+/// held-out variants, so one case declaration serves every seed. Inputs are staged into
+/// `verify_in/`; the native binary never sees `expect`.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct L1Case {
     pub name: String,
     pub module: String,
     pub run: Vec<String>,
+    /// value of the enclosing `repeat` index the kernels run with (e.g. rollout step t)
+    #[serde(default)]
+    pub index: i64,
+    /// rng site -> call number of its calling function whose recorded draws are injected
+    /// (`rng/seed<s>.safetensors` tensor `<site>@<call>`); sites not listed use call 0
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub rng_calls: BTreeMap<String, u32>,
     pub inputs: BTreeMap<String, String>,
     pub expect: BTreeMap<String, String>,
 }
@@ -257,6 +272,10 @@ pub struct ModuleDecl {
     pub dir: String,
     /// globs relative to native/ that only this module's agent edits
     pub owns_files: Vec<String>,
+    /// kernel slots of this module (filled by the generator from `kernels[].module`); a module
+    /// with no slots gets no worker
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub slots: Vec<String>,
 }
 
 /// `{repeat: <dim>, name?: <label>, body: [...]}` inside `order`.
@@ -417,7 +436,7 @@ dims: {n_env: 8, t_len: 128, batch: "n_env*t_len"}
 buffers:
   - {name: x, shape: [n_env, 4], dtype: f32, layout: soa, owner_module: sim, lifetime: persistent}
 kernels:
-  - {name: k, module: sim, reads: [x], writes: [x], launch: {over: [n_env]}}
+  - {name: k, module: sim, slot: integrator, reads: [x], writes: [x], launch: {over: [n_env]}}
 order:
   - {repeat: t_len, body: [k]}
   - k

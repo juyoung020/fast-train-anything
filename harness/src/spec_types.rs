@@ -1,11 +1,16 @@
 //! `.tfa/baseline/spec.yaml` — the computation spec ("what is computed") recorded by the shim during
 //! the one baseline run (T0, frozen format; written by `harness/shim/tfa_record.py` (C1), read by
-//! `tfa sol` (C2), `tfa native new` (D2), `tfa facts` (E2), `tfa verify` (F1) and the design agent).
+//! `tfa sol` (C2), `tfa contract check` (D1), `tfa native new` (D2), `tfa verify` (F1), the planner
+//! agent and workers (read-only). Hand-written example: `harness/tests/fixtures/cartpole_ppo/spec.yaml`.
 //!
 //! Naming rules shared by the shim, the contract and the native verify module (interfaces.md §3):
 //! - truth tensors: `<fn>/in/<arg>@<call>` and `<fn>/out/<pos>@<call>` (`<pos>` = 0,1,.. of the
 //!   returned tuple; a single return is `0`; dict args flatten as `<arg>.<key>`; methods record array
 //!   attributes of `self` as `self.<attr>`); `<call>` counts calls of that function from 0.
+//! - files: `truth/` (reference as run = ref_hi), `truth_lowp/` (same inputs re-run at `--lowp`),
+//!   `heldout/seed<s>.safetensors` (other seeds, same tensor names; never shown to workers),
+//!   `rng/seed<s>.safetensors`: tensor `<site>@<c>` = the draws that site made during call `<c>` of
+//!   its calling function (absent when that call drew nothing), so names are seed-independent.
 //! - RNG sites: `<calling function>.<generator method>` (`reset_done.uniform`), with `#2`, `#3` ...
 //!   for further call sites of the same method in the same function, in source-line order.
 use crate::contract_types::{DType, Dim};
@@ -54,7 +59,7 @@ pub struct RngSite {
     /// `file:line` of the call
     #[serde(rename = "where")]
     pub where_: String,
-    /// calls recorded in rng/seed<s>.safetensors
+    /// generator calls recorded (seed 0)
     pub calls: u64,
     /// values recorded (sum over calls)
     pub draws: u64,
@@ -94,6 +99,9 @@ pub struct Spec {
     pub env_per_step: u64,
     /// named sizes used in shapes (n_env, t_len, hidden, ...)
     pub dims: BTreeMap<String, Dim>,
+    /// the problem size the verification profile must use (contract `dims` must equal these;
+    /// `tfa contract check` rejects a smaller problem): n_env, hidden, horizon (t_len), ...
+    pub problem_size: BTreeMap<String, i64>,
     /// tensors that persist across training steps
     pub state: Vec<TensorSpec>,
     pub rng_sites: Vec<RngSite>,

@@ -1,0 +1,13 @@
+[package]
+name = "fta-instr"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "fta-prof in-process instrumentation: zone API (rdtsc + per-thread SPSC ring), TSC/host/GPU clock calibration, GPU region (globaltimer) reader"
+
+[lib]
+name = "fta_instr"
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+fta-prof-model = { path = "../fta-prof-model" }

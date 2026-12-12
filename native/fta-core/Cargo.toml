@@ -1,0 +1,18 @@
+[package]
+name = "fta-core"
+description = "Pre-verified native base parts for generated training programs: arena, streams, CUDA Graph, step guard, Philox/injected RNG, reductions/scan, fused MLP, cuBLASLt GEMM, fused optimizers, PPO loss, rollout skeleton, async IO."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+# exports DEP_FTA_CORE_INCLUDE (kernels/ headers) and DEP_FTA_CORE_CUDA (1/0) to dependents' build scripts
+links = "fta_core"
+build = "build.rs"
+
+[lib]
+name = "fta_core"
+path = "src/lib.rs"
+
+[dependencies]
+
+[build-dependencies]
+fta-core-build = { path = "../fta-core-build" }

@@ -37,8 +37,12 @@ impl PcAgg {
         let mut a = PcAgg::default();
         let max = reason_indices.iter().copied().max().unwrap_or(0) as usize;
         a.slot_of = vec![u32::MAX; max + 1];
-        for (slot, (&i, n)) in reason_indices.iter().zip(reason_names).enumerate() {
-            a.slot_of[i as usize] = slot as u32;
+        // CUPTI reports every reason twice: `..._stalled_X` (all samples of that warp state) and
+        // `..._stalled_X_not_issued` (the subset where no instruction issued). Counting both doubles the
+        // total, and both map to the same short name; keep only the full counter (ncu's "Warp State").
+        for (&i, n) in reason_indices.iter().zip(reason_names) {
+            if n.ends_with("_not_issued") { continue; }
+            a.slot_of[i as usize] = a.reasons.len() as u32;
             a.reasons.push(short_reason(n).to_string());
         }
         a

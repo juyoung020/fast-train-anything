@@ -1,0 +1,17 @@
+[package]
+name = "fta-sanitizer"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "fta-prof correctness checks (memcheck / initcheck / racecheck) on NVIDIA's public Compute Sanitizer API; CUDA_INJECTION64_PATH library"
+
+# cdylib only: `InitializeInjection` must never land in an rlib that fta-prof links (fta-gpu-trace exports it too).
+# fta-prof reads the JSON report this library writes (`fta_prof::check`).
+[lib]
+name = "fta_sanitizer"
+crate-type = ["cdylib"]
+
+[dependencies]
+libloading = "0.8"
+regex = "1"
+serde_json = "1"

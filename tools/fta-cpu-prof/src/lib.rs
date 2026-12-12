@@ -32,6 +32,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 pub mod classify;
+pub mod hw;
 pub mod pdb;
 pub mod pe;
 pub mod unwind;
@@ -133,6 +134,8 @@ pub struct ThreadBreakdown {
     /// category -> samples (only for running/ready samples): python / interpreter / cuda-api / native
     pub categories: BTreeMap<String, u64>,
     pub context_switches: u64,
+    /// samples in which this thread held the CPython GIL (Python threads, when readable)
+    pub gil_held: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -144,6 +147,69 @@ pub struct PmuCounters {
     pub cache_misses: Option<u64>,
     pub branch_misses: Option<u64>,
     pub ipc: Option<f64>,
+    /// derived per-instruction metrics (branch-mpki, cache-mpki, …) from the counters above
+    pub derived: BTreeMap<String, f64>,
+    /// top-down (TMA level 1/2) fractions when the PMU exposes the needed events, else empty
+    pub topdown: BTreeMap<String, f64>,
+    pub topdown_reason: String,
+    /// Intel Processor Trace: availability on this CPU / OS path
+    pub intel_pt: String,
+}
+
+/// CPython GIL ownership over the run (sampled with the Python frames).
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct GilInfo {
+    pub available: bool,
+    pub reason: String,
+    /// samples of Python threads with a known GIL state
+    pub observed: u64,
+    /// of those, samples where the thread held the GIL
+    pub held: u64,
+    /// held while running on a CPU
+    pub held_running: u64,
+    /// held while blocked off-CPU (C code doing I/O or waiting without releasing the GIL)
+    pub held_waiting: u64,
+    /// thread name/tid → fraction of observed time it held the GIL
+    pub holder_share: BTreeMap<String, f64>,
+}
+
+/// Off-CPU analysis from exact scheduler events (ETW CSwitch/ReadyThread).
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct OffCpuInfo {
+    pub available: bool,
+    pub reason: String,
+    /// run-queue latency (ready → running) histogram: (bucket upper bound µs, count), log2 buckets
+    pub runq_latency_us: Vec<(u64, u64)>,
+    pub runq_events: u64,
+    pub runq_mean_us: f64,
+    pub runq_p50_us: f64,
+    pub runq_p99_us: f64,
+    pub runq_max_us: f64,
+    /// "[wait:reason];waiter frames <- waker frames" → waiting samples (≈ ms at 1 kHz)
+    pub wakers: Vec<(String, u64)>,
+}
+
+/// CPU memory allocation sampling (exponential byte intervals).
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct AllocInfo {
+    pub available: bool,
+    pub reason: String,
+    pub mean_interval_bytes: u64,
+    pub events: u64,
+    pub bytes: u64,
+    pub sampled: u64,
+    /// allocation stacks (root..leaf) → estimated bytes (samples × mean interval)
+    pub folded: Vec<(String, u64)>,
+}
+
+/// Who readied a waiting thread (ETW ReadyThread stack).
+#[derive(Debug, Clone, Default)]
+pub struct WakerInfo {
+    /// waker's process (0 = unknown / kernel context)
+    pub pid: u32,
+    pub tid: u32,
+    /// leaf-first frame ids (target-process wakers only)
+    pub frames: Vec<u32>,
 }
 
 #[derive(Debug, Clone, Serialize, Default)]
@@ -186,6 +252,9 @@ pub struct CpuReport {
     pub page_fault_rate_hz: f64,
     pub pmu: PmuCounters,
     pub python: PythonInfo,
+    pub gil: GilInfo,
+    pub offcpu: OffCpuInfo,
+    pub alloc: AllocInfo,
     /// Folded stacks (flame graph format: "a;b;c count"), running+ready samples only.
     pub folded_cpu: Vec<(String, u64)>,
     /// Folded stacks of waiting samples, root prefixed with "[wait:<reason>]".
@@ -243,7 +312,13 @@ impl CpuReport {
         }
         let lock = wait("lock");
         if lock / total > 0.05 {
-            push("lock-contention", lock / total, top_wait_where(&self.folded_wait, "lock"), format!("{:.0} lock-wait samples / {:.0}", lock, total),
+            push("lock-contention", lock / total, top_wait_where(&self.folded_wait, "lock"), {
+                let mut e = format!("{:.0} lock-wait samples / {:.0}", lock, total);
+                if let Some((k, n)) = self.offcpu.wakers.iter().find(|w| w.0.starts_with("[wait:lock]")) {
+                    e.push_str(&format!("; top waiter <- waker (who released the lock): {} ({n} samples)", k.trim_start_matches("[wait:lock];")));
+                }
+                e
+            },
                 &["spin-then-sleep-worker-wait", "per-thread-model-data-pool", "per-thread-duplicate-accumulator", "atomic-chunk-work-stealing", "dynamic-work-queue-threads"],
                 conf(0.7), "shrink or split the critical section shown in `where`; give each thread its own data instead of a shared lock");
         }
@@ -252,6 +327,19 @@ impl CpuReport {
             push("lock-contention", gil / total, "CPython GIL".into(), format!("{:.0} GIL-wait samples", gil),
                 &["process-pool-episode-parallel", "block-idle-threads-on-queue", "batched-signal-thread", "compiled-hotspot-with-python-fallback"],
                 conf(0.6), "move Python-heavy work to processes, or release the GIL in compiled code");
+        }
+        if self.gil.observed > 0 && self.gil.held_waiting as f64 / self.gil.observed as f64 > 0.05 {
+            let who = self.gil.holder_share.iter().max_by(|a, b| a.1.partial_cmp(b.1).unwrap()).map(|x| x.0.clone()).unwrap_or_default();
+            push("gil-held-while-blocked", self.gil.held_waiting as f64 / total, who, format!("{}/{} Python-thread samples hold the GIL while blocked off-CPU", self.gil.held_waiting, self.gil.observed),
+                &["offthread-native-call", "nogil-dynamic-part-scheduling", "process-pool-episode-parallel"],
+                0.8, "release the GIL around blocking native calls (Py_BEGIN_ALLOW_THREADS / nogil) or move them off the Python thread");
+        }
+        if let Some(p99) = (self.offcpu.runq_events > 100).then_some(self.offcpu.runq_p99_us) {
+            if p99 > 5_000.0 {
+                push("run-queue-latency", (self.offcpu.runq_mean_us * self.offcpu.runq_events as f64 / 1e6 / (self.wall_ns.max(1) as f64 / 1e9)).min(1.0), format!("pid {}", self.pid),
+                    format!("ready→running p50 {:.0} µs, p99 {:.0} µs, max {:.0} µs over {} wake-ups", self.offcpu.runq_p50_us, p99, self.offcpu.runq_max_us, self.offcpu.runq_events),
+                    &["thread-oversubscription-guard", "thread-affinity-pinning", "numa-cpu-binding"], 0.85, "fewer runnable threads than cores, or pin latency-critical threads");
+            }
         }
         let gs = wait("gpu-sync");
         if gs / total > 0.05 {
@@ -303,6 +391,8 @@ pub struct Collected {
     pub thread_cswitch: HashMap<u32, u64>,
     pub report: CpuReport,
     pub t0_ns: u64,
+    /// referenced by `RawSample::waker`
+    pub wakers: Vec<WakerInfo>,
 }
 
 /// Run the profiler and return the aggregated report plus the model samples.
@@ -406,17 +496,30 @@ pub fn to_model_samples(c: &Collected) -> Vec<model::CpuSample> {
 
 /// Compute folded stacks, per-thread breakdown and totals into `c.report`.
 pub fn aggregate(c: &mut Collected) {
+    let sort = |m: HashMap<String, u64>| { let mut v: Vec<_> = m.into_iter().collect(); v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0))); v };
     let mut folded_cpu: HashMap<String, u64> = HashMap::new();
     let mut folded_wait: HashMap<String, u64> = HashMap::new();
     let mut hot: HashMap<String, u64> = HashMap::new();
     let mut hot_py: HashMap<String, u64> = HashMap::new();
     let mut threads: BTreeMap<u32, ThreadBreakdown> = BTreeMap::new();
+    let mut wakers: HashMap<String, u64> = HashMap::new();
+    let (mut gil_obs, mut gil_held, mut gil_run, mut gil_wait) = (0u64, 0u64, 0u64, 0u64);
+    let mut gil_obs_t: HashMap<u32, u64> = HashMap::new();
     let r = &mut c.report;
     r.state_totals.clear();
     r.category_totals.clear();
     for s in c.ring.iter() {
         let t = threads.entry(s.tid).or_insert_with(|| ThreadBreakdown { tid: s.tid as u64, name: c.thread_names.get(&s.tid).cloned().unwrap_or_default(), ..Default::default() });
         t.samples += 1;
+        if s.gil != ring::GIL_UNKNOWN {
+            gil_obs += 1;
+            *gil_obs_t.entry(s.tid).or_default() += 1;
+            if s.gil == ring::GIL_HELD {
+                gil_held += 1;
+                t.gil_held += 1;
+                if s.state == ring::ST_WAITING { gil_wait += 1; } else { gil_run += 1; }
+            }
+        }
         let frames = c.ring.frames(s);
         let mut key = String::new();
         for &id in frames.iter().rev() {
@@ -443,6 +546,13 @@ pub fn aggregate(c: &mut Collected) {
                 let reason = WaitReason::from_u8(s.wait).as_str();
                 *t.waiting.entry(reason.into()).or_default() += 1;
                 *r.state_totals.entry(format!("waiting:{reason}")).or_default() += 1;
+                if s.waker != ring::NO_WAKER {
+                    if let Some(w) = c.wakers.get(s.waker as usize) {
+                        let waiter = top_frames(frames, &c.frames, 3);
+                        let wk = if w.pid != 0 && w.pid != r.pid { format!("[other process {}]", w.pid) } else if w.frames.is_empty() { "[kernel: timer/DPC/I-O completion]".into() } else { top_frames(&w.frames, &c.frames, 4) };
+                        *wakers.entry(format!("[wait:{reason}];{waiter} <- {wk}")).or_default() += 1;
+                    }
+                }
                 *folded_wait.entry(format!("[wait:{reason}];{key}")).or_default() += 1;
             }
         }
@@ -450,7 +560,6 @@ pub fn aggregate(c: &mut Collected) {
     for (tid, t) in threads.iter_mut() {
         t.context_switches = *c.thread_cswitch.get(tid).unwrap_or(&0);
     }
-    let sort = |m: HashMap<String, u64>| { let mut v: Vec<_> = m.into_iter().collect(); v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0))); v };
     r.folded_cpu = sort(folded_cpu);
     r.folded_wait = sort(folded_wait);
     let mut h = sort(hot);
@@ -459,9 +568,25 @@ pub fn aggregate(c: &mut Collected) {
     let mut hp = sort(hot_py);
     hp.truncate(30);
     r.hot_python_functions = hp;
+    if gil_obs > 0 {
+        r.gil.available = true;
+        r.gil.observed = gil_obs;
+        r.gil.held = gil_held;
+        r.gil.held_running = gil_run;
+        r.gil.held_waiting = gil_wait;
+        r.gil.holder_share = threads.values().filter(|t| t.gil_held > 0).map(|t| (if t.name.is_empty() { format!("tid {}", t.tid) } else { format!("{} ({})", t.name, t.tid) }, t.gil_held as f64 / gil_obs_t.get(&(t.tid as u32)).copied().unwrap_or(1).max(1) as f64)).collect();
+    }
+    if !wakers.is_empty() { r.offcpu.wakers = sort(wakers); r.offcpu.wakers.truncate(50); }
     r.threads = threads.into_values().collect();
     r.samples = c.ring.len() as u64;
     r.dropped = c.ring.dropped();
+}
+
+/// Innermost `n` frames that are not OS plumbing, root..leaf, `;`-joined.
+fn top_frames(leaf_first: &[u32], t: &symbols::FrameTable, n: usize) -> String {
+    let v: Vec<&str> = leaf_first.iter().map(|&id| t.label_ref(id)).filter(|l| !classify::is_system_module(l.split('!').next().unwrap_or(""))).take(n).collect();
+    if v.is_empty() { return leaf_first.first().map(|&id| t.label(id)).unwrap_or_else(|| "[unknown]".into()); }
+    v.into_iter().rev().collect::<Vec<_>>().join(";")
 }
 
 /// Monotonic nanoseconds (QPC on Windows, CLOCK_MONOTONIC on Linux) — same clock domain as

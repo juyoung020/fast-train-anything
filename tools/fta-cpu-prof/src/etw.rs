@@ -22,7 +22,8 @@ use crate::pyframes::PyReader;
 use crate::ring::{self, SampleRing};
 use crate::symbols::{FrameInfo, FrameTable};
 use crate::win::{self, Handle, Modules, ProcMem, Row};
-use crate::{should_stop, Backend, Cfg, Collected, CpuReport, PmuCounters, PythonInfo, Target};
+use crate::{should_stop, AllocInfo, Backend, Cfg, Collected, CpuReport, PmuCounters, PythonInfo, Target, WakerInfo};
+use std::collections::BTreeMap;
 use fta_prof_model as model;
 use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
@@ -42,6 +43,7 @@ pub struct Guid { d1: u32, d2: u16, d3: u16, d4: [u8; 8] }
 const fn guid(d1: u32, d2: u16, d3: u16, d4: [u8; 8]) -> Guid { Guid { d1, d2, d3, d4 } }
 const PERFINFO_GUID: Guid = guid(0xce1dbfb4, 0x137e, 0x4da6, [0x87, 0xb0, 0x3f, 0x59, 0xaa, 0x10, 0x2c, 0xbc]);
 const THREAD_GUID: Guid = guid(0x3d6fa8d1, 0xfe05, 0x11d0, [0x9d, 0xda, 0x00, 0xc0, 0x4f, 0xd7, 0xba, 0x7c]);
+const PAGEFAULT_GUID: Guid = guid(0x3d6fa8d3, 0xfe05, 0x11d0, [0x9d, 0xda, 0x00, 0xc0, 0x4f, 0xd7, 0xba, 0x7c]);
 const STACKWALK_GUID: Guid = guid(0xdef2fe46, 0x7bd6, 0x4b80, [0xbd, 0x94, 0xf5, 0x7f, 0xe2, 0x0d, 0x0c, 0xe3]);
 
 #[repr(C)]
@@ -171,6 +173,9 @@ const FLAG_THREAD: u32 = 0x2;
 const FLAG_CSWITCH: u32 = 0x10;
 const FLAG_DISPATCHER: u32 = 0x800;
 const FLAG_PROFILE: u32 = 0x0100_0000;
+const FLAG_VIRTUAL_ALLOC: u32 = 0x0000_4000;
+/// mean of the exponential byte interval between allocation samples
+pub const ALLOC_MEAN_BYTES: u64 = 256 * 1024;
 const INFO_STACK_TRACING: u32 = 3;
 const INFO_SAMPLED_PROFILE_INTERVAL: u32 = 5;
 const INFO_PROFILE_SOURCE_LIST: u32 = 7;
@@ -281,21 +286,23 @@ fn start_session(hz: u32, pmu: bool, notes: &mut Vec<String>) -> Result<(Session
     // a stale session with our name (crashed earlier run): stop it
     let mut p0 = new_props(0, ncpu);
     unsafe { ControlTraceW(0, name.as_ptr(), &mut p0.p, EVENT_TRACE_CONTROL_STOP) };
-    let flags = FLAG_PROCESS | FLAG_THREAD | FLAG_CSWITCH | FLAG_DISPATCHER | FLAG_PROFILE;
+    let flags = FLAG_PROCESS | FLAG_THREAD | FLAG_CSWITCH | FLAG_DISPATCHER | FLAG_PROFILE | FLAG_VIRTUAL_ALLOC;
     let mut p = new_props(flags, ncpu);
     let mut h = 0u64;
     let st = unsafe { StartTraceW(&mut h, name.as_ptr(), &mut p.p) };
     if st != 0 { return Err(format!("{START_ERR}: StartTraceW = {st} (5 = access denied: not elevated)")); }
     let mut sess = Session { handle: h, name, ncpu, stopped: false, lost: 0, rt_lost: 0, interval_restore: None };
 
-    // kernel stack walks on SampledProfile and CSwitch
+    // kernel stack walks on SampledProfile, CSwitch (switched-in stack), ReadyThread (waker's
+    // stack) and VirtualAlloc (allocating stack)
     let ids = [
         ClassicEventId { guid: PERFINFO_GUID, ty: 46, reserved: [0; 7] },
         ClassicEventId { guid: THREAD_GUID, ty: 36, reserved: [0; 7] },
+        ClassicEventId { guid: THREAD_GUID, ty: 50, reserved: [0; 7] },
+        ClassicEventId { guid: PAGEFAULT_GUID, ty: 98, reserved: [0; 7] },
     ];
-    // experiment knob (overhead study): FTA_ETW_STACKS=none|profile|all (default all)
-    let nst = match std::env::var("FTA_ETW_STACKS").as_deref() { Ok("none") => 0, Ok("profile") => 1, _ => 2 };
-    let st = if nst == 0 { 0 } else { unsafe { TraceSetInformation(sess.handle, INFO_STACK_TRACING, ids.as_ptr() as *const c_void, (nst * std::mem::size_of::<ClassicEventId>()) as u32) } };
+    // (measured: dropping the CSwitch or all stack walks did not lower target overhead beyond noise)
+    let st = unsafe { TraceSetInformation(sess.handle, INFO_STACK_TRACING, ids.as_ptr() as *const c_void, std::mem::size_of_val(&ids) as u32) };
     if st != 0 { notes.push(format!("ETW: stack tracing not enabled (TraceSetInformation = {st}); samples have no stacks")); }
 
     // sampling interval (global; restored on stop)
@@ -346,7 +353,25 @@ fn start_session(hz: u32, pmu: bool, notes: &mut Vec<String>) -> Result<(Session
 
 /// One target-thread state change seen by the kernel.
 #[derive(Clone, Copy)]
-struct Tr { ts: u64, tid: u32, kind: u8, wait: u8, stack: u32 }
+struct Tr { ts: u64, tid: u32, kind: u8, wait: u8, stack: u32, wk_pid: u32, wk_tid: u32 }
+impl Tr {
+    fn new(ts: u64, tid: u32, kind: u8, wait: u8) -> Self { Tr { ts, tid, kind, wait, stack: NO_STACK, wk_pid: 0, wk_tid: 0 } }
+}
+/// awaiting-stack kinds
+const AW_SAMPLE: u8 = 0;
+const AW_TRANS: u8 = 1;
+const AW_ALLOC: u8 = 2;
+
+/// One sampled allocation: `weight` exponential-interval crossings (× mean bytes ≈ bytes).
+#[derive(Clone, Copy)]
+struct Alloc { ts: u64, tid: u32, stack: u32, weight: u32 }
+
+/// xorshift64* → exponential variate with the given mean
+fn exp_draw(state: &mut u64, mean: f64) -> f64 {
+    *state ^= *state >> 12; *state ^= *state << 25; *state ^= *state >> 27;
+    let u = ((state.wrapping_mul(0x2545F4914F6CDD1D) >> 11) as f64 + 0.5) / (1u64 << 53) as f64;
+    -u.ln() * mean
+}
 const TR_IN: u8 = 0;
 const TR_OUT_READY: u8 = 1;
 const TR_OUT_WAIT: u8 = 2;
@@ -368,8 +393,13 @@ struct Consumer {
     /// user-mode part of each unique stack (leaf first), interned
     stacks: Vec<Box<[u64]>>,
     stack_ids: HashMap<Box<[u64]>, u32>,
-    /// per tid: recent events waiting for their StackWalk (ts, is_sample, index)
-    awaiting: HashMap<u32, [(u64, bool, u32); 2]>,
+    /// per tid: recent events waiting for their StackWalk (ts, AW_* kind, index)
+    awaiting: HashMap<u32, [(u64, u8, u32); 3]>,
+    allocs: Vec<Alloc>,
+    alloc_events: u64,
+    alloc_bytes: u64,
+    alloc_next: f64,
+    rng: u64,
     cswitch: HashMap<u32, u64>,
     pmc_last: Vec<Option<Vec<u64>>>,
     pmc_tot: Vec<u64>,
@@ -391,10 +421,11 @@ impl Consumer {
             self.extra_seen = g.len();
         }
     }
-    fn expect_stack(&mut self, tid: u32, ts: u64, sample: bool, idx: u32) {
-        let e = self.awaiting.entry(tid).or_insert([(0, false, 0); 2]);
+    fn expect_stack(&mut self, tid: u32, ts: u64, kind: u8, idx: u32) {
+        let e = self.awaiting.entry(tid).or_insert([(0, 0, u32::MAX); 3]);
+        e[2] = e[1];
         e[1] = e[0];
-        e[0] = (ts, sample, idx);
+        e[0] = (ts, kind, idx);
     }
     fn on_event(&mut self, r: &EventRecord) {
         self.events += 1;
@@ -412,7 +443,7 @@ impl Consumer {
             let ets = u64a(0);
             let tid = u32a(12);
             let Some(aw) = self.awaiting.get(&tid).copied() else { return };
-            let Some(&(_, is_sample, idx)) = aw.iter().find(|a| a.0 == ets) else { return };
+            let Some(&(_, kind, idx)) = aw.iter().find(|a| a.0 == ets && a.2 != u32::MAX) else { return };
             // user frames only, leaf first
             self.scratch.clear();
             let mut i = 16;
@@ -431,7 +462,7 @@ impl Consumer {
                     id
                 }
             };
-            if is_sample { self.samples[idx as usize].stack = id; } else { self.trans[idx as usize].stack = id; }
+            match kind { AW_SAMPLE => self.samples[idx as usize].stack = id, AW_TRANS => self.trans[idx as usize].stack = id, _ => self.allocs[idx as usize].stack = id }
         } else if g == PERFINFO_GUID {
             if op != 46 { return; }
             let tid = u32a(8);
@@ -439,7 +470,25 @@ impl Consumer {
             let ip = u64a(0);
             let idx = self.samples.len() as u32;
             self.samples.push(Smp { ts, tid, stack: NO_STACK, in_kernel: ip >= KERNEL_MIN });
-            self.expect_stack(tid, ts, true, idx);
+            self.expect_stack(tid, ts, AW_SAMPLE, idx);
+        } else if g == PAGEFAULT_GUID {
+            // VirtualAlloc: BaseAddress, RegionSize, ProcessId, Flags; logged on the allocating thread
+            if op != 98 || u32a(16) != self.pid { return; }
+            let bytes = u64a(8);
+            self.alloc_events += 1;
+            self.alloc_bytes += bytes;
+            let mut n = 0u32;
+            while self.alloc_bytes as f64 >= self.alloc_next {
+                n += 1;
+                let d = exp_draw(&mut self.rng, ALLOC_MEAN_BYTES as f64);
+                self.alloc_next += d;
+            }
+            if n > 0 {
+                let tid = r.header.thread_id;
+                let idx = self.allocs.len() as u32;
+                self.allocs.push(Alloc { ts, tid, stack: NO_STACK, weight: n });
+                self.expect_stack(tid, ts, AW_ALLOC, idx);
+            }
         } else if g == THREAD_GUID {
             match op {
                 36 => {
@@ -459,18 +508,27 @@ impl Consumer {
                     }
                     if self.is_target(old) {
                         let kind = if old_state == 5 { TR_OUT_WAIT } else { TR_OUT_READY };
-                        self.trans.push(Tr { ts, tid: old, kind, wait: old_wait, stack: NO_STACK });
+                        self.trans.push(Tr::new(ts, old, kind, old_wait));
                     }
                     if self.is_target(new) {
                         *self.cswitch.entry(new).or_default() += 1;
                         let idx = self.trans.len() as u32;
-                        self.trans.push(Tr { ts, tid: new, kind: TR_IN, wait: 0, stack: NO_STACK });
-                        self.expect_stack(new, ts, false, idx);
+                        self.trans.push(Tr::new(ts, new, TR_IN, 0));
+                        self.expect_stack(new, ts, AW_TRANS, idx);
                     }
                 }
                 50 => {
                     let t = u32a(0);
-                    if self.is_target(t) { self.trans.push(Tr { ts, tid: t, kind: TR_READIED, wait: 0, stack: NO_STACK }); }
+                    if self.is_target(t) {
+                        // logged in the waker's context: header = readying thread (0/0 = idle or DPC)
+                        let (wp, wt) = (r.header.process_id, r.header.thread_id);
+                        let idx = self.trans.len() as u32;
+                        let mut tr = Tr::new(ts, t, TR_READIED, 0);
+                        tr.wk_pid = if wp == u32::MAX { 0 } else { wp };
+                        tr.wk_tid = if wt == u32::MAX { 0 } else { wt };
+                        self.trans.push(tr);
+                        if wp == self.pid && wt != 0 { self.expect_stack(wt, ts, AW_TRANS, idx); }
+                    }
                 }
                 1 | 3 => { if u32a(0) == self.pid { self.tids.insert(u32a(4)); } }
                 // thread end: keep the tid — its final CSwitch (PMC delta, last transition) may still follow
@@ -507,12 +565,15 @@ struct PyPoll {
     stacks: Vec<Box<[(u64, u32)]>>,
     /// (code, line) → (qualname, filename)
     names: HashMap<(u64, u32), (String, String)>,
+    /// (ts_ns, GIL holder tid; 0 = unlocked) once per poll, when the GIL state is readable
+    gil: Vec<(u64, u32)>,
+    gil_supported: bool,
 }
 
 fn py_poller(reader: PyReader, h: usize, hz: u32, stop: Arc<AtomicBool>) -> PyPoll {
     let mem = ProcMem(h as Handle);
     let mut r = reader;
-    let mut out = PyPoll { snaps: vec![], stacks: vec![], names: HashMap::new() };
+    let mut out = PyPoll { snaps: vec![], stacks: vec![], names: HashMap::new(), gil: vec![], gil_supported: r.gil_supported() };
     let mut ids: HashMap<Box<[(u64, u32)]>, u32> = HashMap::new();
     let mut st: Vec<(u64, u32)> = Vec::with_capacity(128);
     let period = Duration::from_nanos(1_000_000_000 / hz.max(1) as u64);
@@ -522,6 +583,7 @@ fn py_poller(reader: PyReader, h: usize, hz: u32, stop: Arc<AtomicBool>) -> PyPo
         let t = Instant::now();
         if n % 50 == 0 { r.refresh_threads(&mem); tids = r.thread_ids(); }
         n += 1;
+        if let Some(h) = r.gil_holder(&mem) { out.gil.push((win::qpc_ns(), h)); }
         for &tid in &tids {
             let ts = win::qpc_ns();
             r.stack(&mem, tid, &mut st);
@@ -602,7 +664,14 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
         stack_events: 0,
         scratch: Vec::with_capacity(256),
         first_ts: 0,
+        allocs: vec![],
+        alloc_events: 0,
+        alloc_bytes: 0,
+        alloc_next: 0.0,
+        rng: 0x9E3779B97F4A7C15 ^ (win::qpc_ns() | 1),
     });
+    let mut consumer = consumer;
+    { let c = &mut *consumer; let mut st = c.rng; c.alloc_next = exp_draw(&mut st, ALLOC_MEAN_BYTES as f64); c.rng = st; }
     let cptr = Box::into_raw(consumer) as usize;
     let name = sess.name.clone();
     let proc_thread = std::thread::Builder::new().name("fta-cpu-etw".into()).spawn(move || {
@@ -614,8 +683,8 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
         lf.context = cptr as *mut c_void;
         let h = unsafe { OpenTraceW(&mut lf) };
         if h == u64::MAX { return Err(format!("OpenTraceW failed ({})", std::io::Error::last_os_error())); }
-        let prio = std::env::var("FTA_ETW_PRIO").ok().and_then(|v| v.parse().ok()).unwrap_or(2);
-        unsafe { win::SetThreadPriority(win::GetCurrentThread(), prio) };
+        // above normal: keep up with the event stream when the target saturates every core
+        unsafe { win::SetThreadPriority(win::GetCurrentThread(), 2) };
         let st = unsafe { ProcessTrace(&h, 1, std::ptr::null(), std::ptr::null()) };
         unsafe { CloseTrace(h) };
         Ok(st)
@@ -630,6 +699,22 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
 
     let mut mods = Modules { list: vec![], last_refresh: None };
     mods.refresh(hproc);
+    // attach: threads already blocked at t0 produce no event until they wake (maybe never during
+    // the run); walk each once in user mode — they are not running, so this costs them nothing
+    let mut initial_stacks: HashMap<u32, Vec<u64>> = HashMap::new();
+    if !spawned {
+        let mut buf = vec![0u8; 64 * 1024];
+        let (mut out, mut interp) = (Vec::with_capacity(cfg.max_frames), Vec::with_capacity(cfg.max_frames));
+        for r in initial.iter().filter(|r| r.state == 5) {
+            let h = unsafe { win::OpenThread(win::THREAD_ACCESS, 0, r.tid) };
+            if h.is_null() { continue; }
+            if win::walk_thread(h, &mem, &mut mods, &mut buf, &mut out, &mut interp, cfg.max_frames).is_some() && !out.is_empty() {
+                // stored like ETW stacks: return addresses (the builder subtracts 1 again; same function)
+                initial_stacks.insert(r.tid, out.clone());
+            }
+            unsafe { win::CloseHandle(h) };
+        }
+    }
     let mut thread_names: HashMap<u32, String> = HashMap::new();
     let mut pyinfo = PythonInfo { reason: "no CPython interpreter module seen".into(), ..Default::default() };
     let py_stop = Arc::new(AtomicBool::new(false));
@@ -683,6 +768,11 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
     sess.stop();
     let st = proc_thread.join().map_err(|_| "ETW consumer panicked".to_string())?;
     let mut c = unsafe { Box::from_raw(cptr as *mut Consumer) };
+    let mut init_sid: HashMap<u32, u32> = HashMap::new();
+    for (tid, st) in initial_stacks {
+        init_sid.insert(tid, c.stacks.len() as u32);
+        c.stacks.push(st.into_boxed_slice());
+    }
     c.samples.sort_by_key(|s| s.ts);
     match st {
         Err(e) => return Err(e),
@@ -735,6 +825,14 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
         }
         best.map(|b| b.1)
     };
+    let py_tids: HashSet<u32> = py_by_tid.keys().copied().collect();
+    let gil_at = |tid: u32, ts: u64| -> u8 {
+        let Some(p) = &py else { return ring::GIL_UNKNOWN };
+        if !py_tids.contains(&tid) || p.gil.is_empty() { return ring::GIL_UNKNOWN; }
+        let i = p.gil.partition_point(|x| x.0 < ts);
+        let best = [i.wrapping_sub(1), i].into_iter().filter_map(|j| p.gil.get(j)).min_by_key(|x| x.0.abs_diff(ts));
+        match best { Some(&(t, h)) if t.abs_diff(ts) <= 3 * period_ns => if h == tid { ring::GIL_HELD } else { ring::GIL_NOT_HELD }, _ => ring::GIL_UNKNOWN }
+    };
     let mut py_frame_ids: HashMap<u32, Vec<u32>> = HashMap::new();
     let mut ids: Vec<u32> = Vec::with_capacity(cfg.max_frames);
     let mut build = |tid: u32, ts: u64, sid: u32, kernel: bool, frames: &mut FrameTable, ids: &mut Vec<u32>| {
@@ -765,6 +863,7 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
         if ts < t0_ns || ts > t_end_ns { continue; }
         build(s.tid, ts, s.stack, s.in_kernel, &mut frames, &mut ids);
         ring.push(ts, s.tid, ring::ST_RUNNING, 0, &ids);
+        ring.annotate_last(gil_at(s.tid, ts), ring::NO_WAKER);
         if s.stack != NO_STACK { last_stack.insert(s.tid, s.stack); }
     }
 
@@ -796,6 +895,9 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
     let mut tids_all: HashSet<u32> = by_tid.keys().copied().collect();
     tids_all.extend(init_state.keys().copied());
     let mut wait_stack_fallback = 0u64;
+    let mut wakers: Vec<WakerInfo> = vec![];
+    let mut waker_ids: HashMap<(u32, u32, u32), u32> = HashMap::new();
+    let mut runq_ns: Vec<u64> = vec![];
     for tid in tids_all {
         let trs = by_tid.remove(&tid).unwrap_or_default();
         // state at t0 from the initial snapshot (threads that never switch keep it all run long)
@@ -806,34 +908,72 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
             _ => (u8::MAX, 0, t0_ns), // unknown until the first transition
         };
         let mut i = 0;
+        // ready since (woken or preempted) → run-queue latency at the next switch-in
+        let mut ready_at: Option<u64> = None;
         loop {
             let (end, next) = if i < trs.len() { (to_ns(trs[i].ts), Some(trs[i])) } else { (t_end_ns, None) };
             if state != u8::MAX && end > since {
                 if state != ring::ST_WAITING { add_runnable(since, end); }
                 if state != ring::ST_RUNNING {
                     // stack: the switch-in that ends this interval carries the waiting stack
-                    let sid = match next { Some(n) if n.kind == TR_IN && n.stack != NO_STACK => n.stack, _ => { wait_stack_fallback += 1; *last_stack.get(&tid).unwrap_or(&NO_STACK) } };
+                    // waiting: the stack is the one the thread resumes with (first switch-in after the wake)
+                    let resume = if state == ring::ST_WAITING { trs[i..].iter().find(|t| t.kind == TR_IN).copied() } else { next };
+                    let sid = match resume {
+                        Some(n) if n.kind == TR_IN && n.stack != NO_STACK => n.stack,
+                        _ => match last_stack.get(&tid).or(if since == t0_ns { init_sid.get(&tid) } else { None }) {
+                            Some(&s) => { wait_stack_fallback += 1; s }
+                            None => init_sid.get(&tid).copied().unwrap_or(NO_STACK),
+                        },
+                    };
                     let hint = if state == ring::ST_WAITING { os_hint(wait as u32) } else { 0 };
+                    // who ended the wait: the ReadyThread that closes this interval
+                    let waker = match next {
+                        Some(n) if state == ring::ST_WAITING && n.kind == TR_READIED => {
+                            // timed waits (Sleep / WrDelayExecution) are readied by the timer DPC
+                            let timer = matches!(wait, 4 | 11);
+                            let key = if timer { (0, 0, NO_STACK) } else { (n.wk_pid, n.wk_tid, if n.wk_pid == pid { n.stack } else { NO_STACK }) };
+                            *waker_ids.entry(key).or_insert_with(|| {
+                                let frames_w = if key.2 == NO_STACK { vec![] } else { native_of(key.2, &mut frames).0 };
+                                wakers.push(WakerInfo { pid: key.0, tid: key.1, frames: frames_w });
+                                (wakers.len() - 1) as u32
+                            })
+                        }
+                        _ => ring::NO_WAKER,
+                    };
                     let mut g = (since.saturating_sub(t0_ns) + period_ns - 1) / period_ns;
                     loop {
                         let t = t0_ns + g * period_ns;
                         if t >= end || t > t_end_ns { break; }
                         build(tid, t, sid, false, &mut frames, &mut ids);
                         ring.push(t, tid, state, hint, &ids);
+                        ring.annotate_last(gil_at(tid, t), waker);
                         g += 1;
                     }
                 }
             }
             let Some(n) = next else { break };
             since = end.max(t0_ns);
+            let tn = to_ns(n.ts);
             match n.kind {
-                TR_IN => { state = ring::ST_RUNNING; if n.stack != NO_STACK { last_stack.insert(tid, n.stack); } }
-                TR_OUT_READY => state = ring::ST_READY,
-                TR_OUT_WAIT => { state = ring::ST_WAITING; wait = n.wait; }
-                _ => { if state == ring::ST_WAITING || state == u8::MAX { state = ring::ST_READY; } }
+                TR_IN => {
+                    state = ring::ST_RUNNING;
+                    if n.stack != NO_STACK { last_stack.insert(tid, n.stack); }
+                    if let Some(a) = ready_at.take() { if tn >= t0_ns && tn <= t_end_ns { runq_ns.push(tn - a); } }
+                }
+                TR_OUT_READY => { state = ring::ST_READY; ready_at = Some(tn); }
+                TR_OUT_WAIT => { state = ring::ST_WAITING; wait = n.wait; ready_at = None; }
+                _ => { if state == ring::ST_WAITING || state == u8::MAX { state = ring::ST_READY; ready_at = Some(tn); } }
             }
             i += 1;
         }
+    }
+    // sampled allocations: stacks (native + Python), folded after symbolization
+    let mut alloc_stacks: HashMap<Vec<u32>, u64> = HashMap::new();
+    for a in &c.allocs {
+        let ts = to_ns(a.ts);
+        if ts < t0_ns || ts > t_end_ns { continue; }
+        build(a.tid, ts, a.stack, false, &mut frames, &mut ids);
+        *alloc_stacks.entry(ids.clone()).or_default() += a.weight as u64;
     }
     // samples were appended per thread; order them by time like the user-mode ring
     let ring = sort_ring(ring, cfg.max_frames);
@@ -873,6 +1013,45 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
     rep.page_faults = last_pf.wrapping_sub(pf0) as u64;
     rep.page_fault_rate_hz = rep.page_faults as f64 / secs.max(1e-9);
     rep.python = pyinfo;
+    // GIL
+    match &py {
+        Some(p) if p.gil_supported && !p.gil.is_empty() => rep.gil.reason = format!("GIL lock word + last_holder read {} times by the Python poller ({} Hz), matched to samples by nearest time", p.gil.len(), hz),
+        Some(_) => rep.gil.reason = "GIL state not readable for this CPython build".into(),
+        None => rep.gil.reason = "no CPython interpreter".into(),
+    }
+    // off-CPU: run-queue latency + wakers
+    rep.offcpu.available = true;
+    rep.offcpu.reason = "ETW CSwitch + ReadyThread with the readying thread's stack walk; run-queue latency = ready (woken or preempted) → next switch-in".into();
+    if !runq_ns.is_empty() {
+        runq_ns.sort_unstable();
+        let n = runq_ns.len();
+        let pct = |q: f64| runq_ns[((n - 1) as f64 * q).round() as usize] as f64 / 1e3;
+        rep.offcpu.runq_events = n as u64;
+        rep.offcpu.runq_mean_us = runq_ns.iter().sum::<u64>() as f64 / n as f64 / 1e3;
+        rep.offcpu.runq_p50_us = pct(0.5);
+        rep.offcpu.runq_p99_us = pct(0.99);
+        rep.offcpu.runq_max_us = runq_ns[n - 1] as f64 / 1e3;
+        let mut h: BTreeMap<u64, u64> = BTreeMap::new();
+        for &v in &runq_ns { let us = (v / 1000).max(1); *h.entry(us.next_power_of_two()).or_default() += 1; }
+        rep.offcpu.runq_latency_us = h.into_iter().collect();
+    }
+    // allocations
+    rep.alloc = AllocInfo {
+        available: true,
+        reason: format!("ETW VirtualAlloc events of the target (page-granular: large buffers, heap segments, Python arenas; small malloc/HeapAlloc served from existing segments is not seen) sampled at exponential byte intervals, mean {} KiB", ALLOC_MEAN_BYTES / 1024),
+        mean_interval_bytes: ALLOC_MEAN_BYTES,
+        events: c.alloc_events,
+        bytes: c.alloc_bytes,
+        sampled: c.allocs.len() as u64,
+        folded: {
+            let mut v: Vec<(String, u64)> = alloc_stacks.iter().map(|(ids, w)| {
+                let k = if ids.is_empty() { "[unknown]".to_string() } else { ids.iter().rev().map(|&id| frames.label(id)).collect::<Vec<_>>().join(";") };
+                (k, w * ALLOC_MEAN_BYTES)
+            }).collect();
+            v.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+            v
+        },
+    };
     rep.pmu = if pmc.names.is_empty() {
         PmuCounters { available: false, reason: notes.iter().find(|n| n.contains("PMC")).cloned().unwrap_or_else(|| "PMU disabled (cfg.pmu = false)".into()), ..Default::default() }
     } else {
@@ -886,8 +1065,10 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
             cache_misses: g(pmc.cache),
             branch_misses: g(pmc.branch),
             ipc: match (cy, ins) { (Some(c), Some(i)) if c > 0 => Some(i as f64 / c as f64), _ => None },
+            ..Default::default()
         }
     };
+    crate::hw::fill_derived(&mut rep.pmu, &profile_sources().into_iter().map(|s| s.0).collect::<Vec<_>>());
     rep.notes = notes;
     rep.notes.push(format!("profiler process CPU {:.0} ms over {:.2} s ({:.1}% of one core): ETW consumer (all system events are filtered here) + Python poller", cpu_run as f64 / 1e6, secs, cpu_run as f64 / wall_ns.max(1) as f64 * 100.0));
     rep.notes.push(format!(
@@ -896,7 +1077,7 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
     ));
     rep.notes.push(format!("runnable/oversubscription measured on the {hz} Hz grid from exact CSwitch/ReadyThread transitions ({ngrid} grid points)"));
     if let Some(p) = &py { rep.notes.push(format!("python: {} memory-only stack snapshots merged by (thread, nearest time)", p.snaps.len())); }
-    Ok(Collected { ring, frames, thread_names, thread_cswitch, report: rep, t0_ns })
+    Ok(Collected { ring, frames, thread_names, thread_cswitch, report: rep, t0_ns, wakers })
 }
 
 fn os_hint(kwait: u32) -> u8 {

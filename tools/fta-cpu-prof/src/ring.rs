@@ -5,6 +5,13 @@ pub const ST_RUNNING: u8 = 0;
 pub const ST_READY: u8 = 1;
 pub const ST_WAITING: u8 = 2;
 
+/// `RawSample::gil`
+pub const GIL_UNKNOWN: u8 = 0;
+pub const GIL_HELD: u8 = 1;
+pub const GIL_NOT_HELD: u8 = 2;
+/// `RawSample::waker` when no waker is known
+pub const NO_WAKER: u32 = u32::MAX;
+
 #[derive(Clone, Copy, Default, Debug)]
 pub struct RawSample {
     pub ts_ns: u64,
@@ -13,6 +20,10 @@ pub struct RawSample {
     /// `WaitReason as u8` when waiting
     pub wait: u8,
     pub nframes: u16,
+    /// GIL state of this thread at the sample (`GIL_*`), Python threads only
+    pub gil: u8,
+    /// index into `Collected::wakers` for waiting samples whose wake-up was observed (ETW)
+    pub waker: u32,
     slot: u32,
 }
 
@@ -49,7 +60,17 @@ impl SampleRing {
         let n = frames.len().min(self.max_frames);
         let base = idx * self.max_frames;
         self.frames[base..base + n].copy_from_slice(&frames[..n]);
-        self.samples[idx] = RawSample { ts_ns, tid, state, wait, nframes: n as u16, slot: idx as u32 };
+        self.samples[idx] = RawSample { ts_ns, tid, state, wait, nframes: n as u16, gil: GIL_UNKNOWN, waker: NO_WAKER, slot: idx as u32 };
+    }
+
+    /// Annotate the most recently pushed sample.
+    #[inline]
+    pub fn annotate_last(&mut self, gil: u8, waker: u32) {
+        if self.len == 0 { return; }
+        let cap = self.samples.len();
+        let s = &mut self.samples[(self.head + self.len - 1) % cap];
+        s.gil = gil;
+        s.waker = waker;
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &RawSample> {

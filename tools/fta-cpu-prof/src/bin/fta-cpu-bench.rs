@@ -46,14 +46,7 @@ fn run_once(sc: &str, mode: &str, hz: u32, py: &str) -> Result<One, String> {
     let prof = match mode {
         "base" => None,
         m => {
-            // `etw+stacks=profile` style variants: env knobs of the ETW backend for overhead studies
-            let (base_mode, knobs) = m.split_once('+').unwrap_or((m, ""));
-            std::env::remove_var("FTA_ETW_STACKS");
-            std::env::remove_var("FTA_ETW_PRIO");
-            for kv in knobs.split('+').filter(|s| !s.is_empty()) {
-                if let Some((k, v)) = kv.split_once('=') { std::env::set_var(format!("FTA_ETW_{}", k.to_ascii_uppercase()), v); }
-            }
-            let backend = if base_mode == "etw" { BackendPref::Etw } else { BackendPref::UserMode };
+            let backend = if m == "etw" { BackendPref::Etw } else { BackendPref::UserMode };
             Some(fta_cpu_prof::start(Cfg { target: Target::Attach(pid), hz, backend, python: sc == "python", duration: Some(Duration::from_secs(120)), ..Default::default() }))
         }
     };

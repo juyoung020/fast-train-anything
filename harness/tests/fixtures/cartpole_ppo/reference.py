@@ -142,14 +142,18 @@ def gae(rewards, dones, values, gamma, lam):
     return adv, adv + values[:t_len]
 
 
-def ppo_loss_and_grad(params, obs, act, old_logp, adv, ret, old_val, hp):
-    """Loss and d(loss)/d(params) for one minibatch (manual backprop; ties in max() take the first branch)."""
-    h = hp["hidden"]
-    aw1, ab1, aw2, ab2, aw3, ab3, cw1, cb1, cw2, cb2, cw3, cb3 = unpack(params, h)
-    m = obs.shape[0]
-    ah1, ah2, logits = mlp(obs, aw1, ab1, aw2, ab2, aw3, ab3)
-    ch1, ch2, v = mlp(obs, cw1, cb1, cw2, cb2, cw3, cb3)
-    v = v[:, 0]
+def mlp_forward_train(params, obs, hidden):
+    """Minibatch forward of both nets, keeping the activations for the backward pass."""
+    p = unpack(params, hidden)
+    ah1, ah2, logits = mlp(obs, *p[:6])
+    ch1, ch2, v = mlp(obs, *p[6:])
+    return logits, v[:, 0], ah1, ah2, ch1, ch2
+
+
+def ppo_loss(logits, v, act, old_logp, adv, ret, old_val, hp):
+    """Clipped PPO loss for one minibatch: (stats[loss, pg, v, entropy, approx_kl], dloss/dlogits, dloss/dvalue).
+    Ties in max() take the first branch."""
+    m = logits.shape[0]
     logp_all = log_softmax(logits)
     probs = np.exp(logp_all)
     idx = np.arange(m)
@@ -160,8 +164,7 @@ def ppo_loss_and_grad(params, obs, act, old_logp, adv, ret, old_val, hp):
         adv = (adv - adv.mean()) / (adv.std(ddof=1) + 1e-8)
     c = hp["clip_coef"]
     pg1 = -adv * ratio
-    clipped = np.clip(ratio, 1 - c, 1 + c)
-    pg2 = -adv * clipped
+    pg2 = -adv * np.clip(ratio, 1 - c, 1 + c)
     pg_loss = np.maximum(pg1, pg2).mean()
     if hp["clip_vloss"]:
         v_unclipped = (v - ret) ** 2
@@ -173,21 +176,26 @@ def ppo_loss_and_grad(params, obs, act, old_logp, adv, ret, old_val, hp):
     ent = entropy.mean()
     loss = pg_loss - hp["ent_coef"] * ent + hp["vf_coef"] * v_loss
 
-    # d loss / d logits
     inside = (ratio > 1 - c) & (ratio < 1 + c)
     dratio = np.where(pg1 >= pg2, -adv, -adv * inside) / m
     dnewlogp = dratio * ratio
     onehot = np.zeros_like(logits)
     onehot[idx, act] = 1.0
     dlogits = dnewlogp[:, None] * (onehot - probs)
-    dent = -hp["ent_coef"] / m
-    dlogits += dent * (-probs * (logp_all + entropy[:, None]))
-    # d loss / d value
+    dlogits += (-hp["ent_coef"] / m) * (-probs * (logp_all + entropy[:, None]))
     if hp["clip_vloss"]:
         dv = np.where(v_unclipped >= v_clipped, 2 * (v - ret), 2 * (v_clip - ret) * (np.abs(v - old_val) < c))
     else:
         dv = 2 * (v - ret)
     dv = (hp["vf_coef"] * 0.5 / m) * dv
+    approx_kl = ((ratio - 1) - np.log(ratio)).mean()
+    stats = np.array([loss, pg_loss, v_loss, ent, approx_kl], dtype=np.float32)
+    return stats, dlogits.astype(logits.dtype), dv.astype(logits.dtype)
+
+
+def mlp_backward(params, obs, ah1, ah2, ch1, ch2, dlogits, dv, hidden):
+    """d(loss)/d(params) from the output gradients (same packing as params)."""
+    aw1, ab1, aw2, ab2, aw3, ab3, cw1, cb1, cw2, cb2, cw3, cb3 = unpack(params, hidden)
 
     def back(x, h1, h2, w2, w3, dout):
         dw3 = h2.T @ dout
@@ -198,11 +206,8 @@ def ppo_loss_and_grad(params, obs, act, old_logp, adv, ret, old_val, hp):
         dz1 = (dz2 @ w2.T) * (1 - h1 * h1)
         return [x.T @ dz1, dz1.sum(axis=0), dw2, db2, dw3, db3]
 
-    grads = back(obs, ah1, ah2, aw2, aw3, dlogits) + back(obs, ch1, ch2, cw2, cw3, dv[:, None].astype(np.float32))
-    grad = np.concatenate([g.ravel() for g in grads]).astype(np.float32)
-    approx_kl = ((ratio - 1) - np.log(ratio)).mean()
-    stats = np.array([loss, pg_loss, v_loss, ent, approx_kl], dtype=np.float32)
-    return stats, grad
+    grads = back(obs, ah1, ah2, aw2, aw3, dlogits) + back(obs, ch1, ch2, cw2, cw3, dv[:, None])
+    return np.concatenate([g.ravel() for g in grads]).astype(params.dtype)
 
 
 def clip_grad_norm(grad, max_norm):
@@ -265,7 +270,9 @@ def train_iteration(st, it, hp, rng):
         perm = rng.permutation(batch)
         for s in range(0, batch, mb):
             i = perm[s:s + mb]
-            stats, grad = ppo_loss_and_grad(st["params"], b_obs[i], b_act[i], b_logp[i], b_adv[i], b_ret[i], b_val[i], hp)
+            logits, v, ah1, ah2, ch1, ch2 = mlp_forward_train(st["params"], b_obs[i], h)
+            stats, dlogits, dv = ppo_loss(logits, v, b_act[i], b_logp[i], b_adv[i], b_ret[i], b_val[i], hp)
+            grad = mlp_backward(st["params"], b_obs[i], ah1, ah2, ch1, ch2, dlogits, dv, h)
             grad = clip_grad_norm(grad, hp["max_grad_norm"])
             st["opt_step"] += 1
             st["params"], st["adam_m"], st["adam_v"] = adamw_update(st["params"], grad, st["adam_m"], st["adam_v"], st["opt_step"], lr, hp)

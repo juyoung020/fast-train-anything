@@ -203,9 +203,10 @@ pub fn run(o: &Opts) -> Result<Bundle, String> {
         else if left < 2.0 { info.notes.push("deep: budget exhausted before replay pass".into()); }
         else {
             match deep_pass(o, &picks, left) {
-                Ok(d) => {
-                    info.collectors.push(format!("deep ({} kernels, {} replay passes, range {:.0} ms, pc {:.0} ms / {} samples, {:.1} s wall)",
-                        picks.len(), d.passes, d.range_ms, d.pc_ms, d.pc_samples, d.wall_s));
+                Ok(mut d) => {
+                    info.collectors.push(format!("deep ({} kernels, {} replay passes, range {:.0} ms, sass {:.0} ms, pc {:.0} ms / {} samples, {:.1} s wall)",
+                        picks.len(), d.passes, d.range_ms, d.out.sass_ms, d.pc_ms, d.pc_samples, d.wall_s));
+                    let hot = std::mem::take(&mut d.out.hot);
                     info.notes.extend(d.out.errors.iter().map(|e| format!("deep: {e}")));
                     for k2 in d.out.kernels.into_iter().filter(|k| !k.metrics.is_empty() || !k.stall.is_empty()) {
                         match s.kernels.iter_mut().find(|k| k.name == k2.name) {
@@ -213,9 +214,11 @@ pub fn run(o: &Opts) -> Result<Bundle, String> {
                             None => s.kernels.push(fta_prof_model::KernelStat { calls: 0, total_ns: 0, ..k2 }),
                         }
                     }
+                    hot_findings(&mut s, &hot);
                 }
                 Err(e) => info.notes.push(format!("deep: {e}")),
             }
+            deep_static(o, &picks, &mut s, &mut info);
         }
     }
     attach_ceilings(&mut s, &mut info, !o.no_gpu && o.budget_s - t0.elapsed().as_secs_f64() > 4.0);
@@ -249,6 +252,72 @@ pub fn metrics_injection_lib() -> Option<PathBuf> {
     let dir = exe.parent()?;
     let n = if cfg!(windows) { "fta_gpu_metrics_inject.dll" } else { "libfta_gpu_metrics_inject.so" };
     [dir.to_path_buf(), dir.join(".."), dir.join("deps")].into_iter().map(|d| d.join(n)).find(|p| p.exists())
+}
+
+/// Registers / spills of the picked kernels from the target executable's own cubins (fta-gpu-static, no
+/// disassembly) so `register-spill` can fire in deep mode. Kernels in shared libraries are not covered.
+fn deep_static(o: &Opts, picks: &[String], s: &mut Session, info: &mut RunInfo) {
+    let t = Instant::now();
+    let opt = fta_gpu_static::Options { sass: false, ..Default::default() };
+    let Ok(rep) = fta_gpu_static::analyze_path(Path::new(&o.cmd[0]), &opt) else { return };
+    let sm = (s.meta.sm.0 > 0).then(|| s.meta.sm.0 * 10 + s.meta.sm.1);
+    let mut n = 0;
+    for (name, ks) in rep.kernels_for(sm) {
+        let dn = fta_prof_model::demangle::demangle(&name);
+        if !picks.iter().any(|p| *p == dn || *p == name) { continue; }
+        if let Some(k) = s.kernels.iter_mut().find(|k| k.name == dn || k.name == name) {
+            if k.static_info.is_none() { k.static_info = Some(ks.to_model()); n += 1; }
+        }
+    }
+    if n > 0 { info.collectors.push(format!("static ({n} kernels, {:.0} ms)", t.elapsed().as_secs_f64() * 1e3)); }
+}
+
+/// `hot-instruction` findings: PC → SASS text (nvdisasm on the cubin the injection wrote) → source line,
+/// with the PC's stall reasons and executed-instruction count. Severity = kernel share of GPU time x the
+/// PC's share of the kernel's samples.
+fn hot_findings(s: &mut Session, hot: &[fta_gpu_metrics::deep::HotPc]) {
+    let mut dis: std::collections::HashMap<String, std::collections::HashMap<(String, u64), String>> = Default::default();
+    let gpu_ns: f64 = s.kernels.iter().map(|k| k.total_ns as f64).sum::<f64>().max(1.0);
+    for h in hot {
+        let sass = h.cubin.as_ref().and_then(|c| {
+            let m = dis.entry(c.clone()).or_insert_with(|| disassemble(Path::new(c)));
+            m.get(&(h.function.clone(), h.pc_offset)).cloned()
+        });
+        let share = s.kernels.iter().find(|k| k.name == h.kernel).map(|k| k.total_ns as f64 / gpu_ns).unwrap_or(0.0);
+        let mut st: Vec<_> = h.stall.iter().collect();
+        st.sort_by(|a, b| b.1.cmp(a.1));
+        let tot: u32 = h.stall.values().sum::<u32>().max(1);
+        let stalls = st.iter().take(3).map(|(r, n)| format!("{r} {:.0}%", 100.0 * **n as f64 / tot as f64)).collect::<Vec<_>>().join(", ");
+        let exec = h.sass.get("smsp__sass_inst_executed").map(|n| format!(", executed {n} warp-instructions")).unwrap_or_default();
+        s.findings.push(fta_prof_model::Finding {
+            id: "hot-instruction".into(),
+            severity: share * h.frac,
+            where_: format!("{} @ {}", h.kernel, h.source.clone().unwrap_or_else(|| "no line info (build with -lineinfo)".into())),
+            evidence: format!("pc+0x{:x} `{}`: {:.0}% of the kernel's PC samples (stalls: {stalls}){exec}", h.pc_offset, sass.unwrap_or_else(|| "?".into()), 100.0 * h.frac),
+            confidence: 0.7,
+            action: "this instruction is where the kernel waits; fix the stall reason shown at this source line".into(),
+            ..Default::default()
+        });
+    }
+}
+
+/// nvdisasm a cubin: (function, pc offset) -> instruction text. Empty when nvdisasm is missing.
+fn disassemble(cubin: &Path) -> std::collections::HashMap<(String, u64), String> {
+    let mut m = std::collections::HashMap::new();
+    let Some(tool) = fta_gpu_static::cuda_tool("nvdisasm") else { return m };
+    let Ok(o) = std::process::Command::new(tool).arg("-c").arg(cubin).output() else { return m };
+    let txt = String::from_utf8_lossy(&o.stdout);
+    let mut cur = String::new();
+    for l in txt.lines() {
+        let t = l.trim();
+        if let Some(n) = t.strip_prefix(".text.").and_then(|r| r.strip_suffix(':')) { cur = n.to_string(); continue; }
+        let Some(rest) = t.strip_prefix("/*") else { continue };
+        let Some(close) = rest.find("*/") else { continue };
+        let Ok(off) = u64::from_str_radix(rest[..close].trim(), 16) else { continue };
+        let ins = rest[close + 2..].trim().trim_start_matches('{').trim().trim_end_matches(';').trim();
+        if !cur.is_empty() && !ins.is_empty() { m.insert((cur.clone(), off), ins.to_string()); }
+    }
+    m
 }
 
 pub struct DeepResult { pub out: fta_gpu_metrics::deep::DeepOut, pub passes: u32, pub range_ms: f64, pub pc_ms: f64, pub pc_samples: u64, pub wall_s: f64 }

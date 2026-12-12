@@ -318,6 +318,8 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
 
         // ---- per thread: instantaneous state = (cycles consumed since last tick?) + (PC at a syscall?)
         let ts = qpc_ns();
+        // one GIL read per tick: who holds it right now
+        let gil_now = py.as_ref().and_then(|r| r.gil_holder(&mem));
         let mut runnable = 0u32;
         let mut walks = 0usize;
         let nrows = rows.len();
@@ -383,6 +385,9 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
             }
             if state != ring::ST_WAITING { runnable += 1; }
             ring.push(ts, row.tid, state, hint, &thr.frames);
+            if let (Some(h), Some(r)) = (gil_now, py.as_ref()) {
+                if r.has_thread(row.tid) { ring.annotate_last(if h == row.tid { ring::GIL_HELD } else { ring::GIL_NOT_HELD }, ring::NO_WAKER); }
+            }
         }
         let _ = runnable;
         tick += 1;
@@ -416,13 +421,18 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
     rep.page_faults = last_pf.wrapping_sub(first_pf.unwrap_or(last_pf)) as u64;
     rep.page_fault_rate_hz = rep.page_faults as f64 / secs.max(1e-9);
     rep.python = pyinfo;
+    rep.gil.reason = if py.as_ref().map(|r| r.gil_supported()).unwrap_or(false) { "GIL lock word + last_holder read once per tick".into() } else { "no readable CPython GIL state (no Python, or unsupported build)".into() };
+    rep.offcpu.reason = "waker stacks and run-queue latency need the ETW backend (elevated)".into();
+    rep.alloc.reason = "allocation sampling needs the ETW backend (elevated)".into();
+    rep.pmu.intel_pt = crate::hw::intel_pt_status();
+    rep.pmu.topdown_reason = "PMU counters need the ETW backend (elevated)".into();
     if !timer.is_null() { unsafe { CloseHandle(timer) }; }
     unsafe { CloseHandle(hproc) };
     if let Some(mut ch) = child {
         if !exited && (should_stop(cfg) || cfg.duration.is_some()) { let _ = ch.kill(); }
         let _ = ch.wait();
     }
-    Ok(Collected { ring, frames, thread_names, thread_cswitch, report: rep, t0_ns })
+    Ok(Collected { ring, frames, thread_names, thread_cswitch, report: rep, t0_ns, wakers: vec![] })
 }
 
 /// Locate the CPython runtime in the target: 3.13+ via the `PyRuntime` section (`_Py_DebugOffsets`),

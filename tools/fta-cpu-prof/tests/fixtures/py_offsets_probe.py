@@ -70,3 +70,28 @@ out["co.firstlineno"] = [o for o in range(0, 256, 4) if struct.unpack_from("<i",
 out["str ascii header"] = sys.getsizeof("") - 1
 out["str compact header"] = sys.getsizeof("Ā") - 4
 print(out)
+
+# GIL state: (locked int == 1, last_holder == this tstate) while this thread runs Python.
+def gil_probe():
+    hits = []
+    def scan_gil(base, n, tag):
+        b = raw(base, n)
+        if not b: return
+        for o in range(0, n - 7, 8):
+            if struct.unpack_from("<Q", b, o)[0] == ts:
+                for k in range(o + 4, min(o + 24, n - 3), 4):
+                    if struct.unpack_from("<i", b, k)[0] == 1:
+                        hits.append((tag, o, k - o))
+    if v >= (3, 12):
+        ib = raw(interp, 4096)
+        for o in range(0, 4089, 8):
+            p = struct.unpack_from("<Q", ib, o)[0]
+            if p > 0x10000 and raw(p, 8):
+                b = raw(p, 64)
+                if b and struct.unpack_from("<Q", b, 8)[0] == ts and struct.unpack_from("<i", b, 16)[0] == 1:
+                    hits.append(("interp->gil ptr", o, "last_holder@8 locked@16"))
+    else:
+        scan_gil(rt, 2048, "_PyRuntime")
+    return hits
+out2 = {"gil": gil_probe()}
+print(out2)

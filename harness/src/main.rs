@@ -1,17 +1,5 @@
-mod agent;
-mod aggregate;
-mod benchx;
-mod cardbuild;
-mod cards;
-mod jobs;
-mod mcp;
-mod model;
-mod numerics;
-mod selftest;
-mod tools;
-mod unit;
-mod util;
-mod validate;
+use tfa::native_cli::{self, Env};
+use tfa::{agent, agent_native, aggregate, baseline, benchx, bisect, card_audit, card_coverage, cards, contract_check, eval, hook, jobs, mcp, model, native_lint, native_new, native_report, selftest, sol, spec_ask, tools, train_eq, unit, util, validate, verify};
 
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
@@ -287,13 +275,25 @@ enum Cmd {
         #[arg(long)]
         keep: bool,
     },
-    /// write .tfa/REPORT.md + card.svg
-    Report,
-    /// agent loop with attempt limit
-    Go {
-        unit: String,
+    /// write .tfa/REPORT.md + card.svg (units); `--native`: the native-rebuild report (.tfa/REPORT.md + report.json)
+    Report {
         #[arg(long)]
-        agent: String,
+        native: bool,
+        #[command(flatten)]
+        nr: native_cli::NativeReportArgs,
+    },
+    /// agent loop with attempt limit (unit flow); `--flow native`: the whole native rebuild, no questions
+    Go {
+        /// unit (unit flow)
+        #[arg(required_unless_present = "flow")]
+        unit: Option<String>,
+        #[arg(long, required_unless_present = "flow")]
+        agent: Option<String>,
+        /// `native`: run the native-rebuild flow (doctor .. report) on --project
+        #[arg(long, value_parser = ["native"], conflicts_with_all = ["unit", "agent"])]
+        flow: Option<String>,
+        #[command(flatten)]
+        native: native_cli::GoNativeArgs,
         #[arg(long, default_value_t = 3)]
         attempts: usize,
         #[arg(long)]
@@ -308,8 +308,48 @@ enum Cmd {
         #[arg(last = true)]
         args: Vec<String>,
     },
-    /// print a module card (sim|obs|policy|algo|runner|datapath|verify|v2|none), `coverage` to check every technique id is carded, or `build` to regenerate ontology/cards from the ontology
-    Card { name: String },
+    /// print a module card (sim|obs|policy|algo|runner|datapath|verify|v2|none), `coverage` to check every technique id is carded, or `build` to regenerate ontology/cards from the ontology; `card coverage --placement` also checks technique placement; `card audit` turns the end measurement into repair items
+    #[command(args_conflicts_with_subcommands = true, subcommand_negates_reqs = true)]
+    Card {
+        #[command(subcommand)]
+        action: Option<CardCmd>,
+        #[arg(required = true)]
+        name: Option<String>,
+        /// with `coverage`: also check ontology/cards/placement/*.yaml
+        #[arg(long)]
+        placement: bool,
+        #[command(flatten)]
+        cov: native_cli::CardCoverageArgs,
+    },
+    /// one start measurement: fta-prof runs the reference once under the shim (speed, spec, truth, RNG)
+    Baseline(native_cli::BaselineArgs),
+    /// speed-of-light bound per step / env step (.tfa/sol.json)
+    Sol(native_cli::SolArgs),
+    /// computation spec: `ask` a question the analysis role answers in spec.yaml
+    Spec {
+        #[command(subcommand)]
+        action: SpecCmd,
+    },
+    /// design contract: `check`
+    Contract {
+        #[command(subcommand)]
+        action: ContractCmd,
+    },
+    /// generated native project: `new` (skeleton from the contract), `lint`
+    Native {
+        #[command(subcommand)]
+        action: NativeCmd,
+    },
+    /// plugin hook entry (hooks/hooks.json): `pre-tool-use` | `stop`, hook JSON on stdin
+    Hook(native_cli::HookArgs),
+    /// skill evaluation over reference projects: `run` | `report`
+    Eval(native_cli::EvalArgs),
+    /// L1-L3 verification of the native build against the recorded truth (the gate)
+    Verify(native_cli::VerifyArgs),
+    /// isolate a verification failure: FTA_OFF flag bisection or module oracle mixing
+    Bisect(native_cli::BisectArgs),
+    /// L4 training-outcome equivalence (background)
+    TrainEq(native_cli::TrainEqArgs),
     /// background jobs for long checks (L4 training-outcome runs, long benches): start / status / stop
     Job {
         #[command(subcommand)]
@@ -319,6 +359,32 @@ enum Cmd {
     JobRun { name: String },
     #[command(hide = true, name = "__demo")]
     Demo { variant: String },
+}
+
+#[derive(Subcommand)]
+enum CardCmd {
+    /// end-measurement findings -> repair items per module with technique menus (.tfa/audit.json)
+    Audit(native_cli::CardAuditArgs),
+}
+
+#[derive(Subcommand)]
+enum SpecCmd {
+    /// ask for a spec detail (answered as a spec.yaml entry, never as reference code)
+    Ask(native_cli::SpecAskArgs),
+}
+
+#[derive(Subcommand)]
+enum ContractCmd {
+    /// check buffers, order, events, flags and module ownership of a contract
+    Check(native_cli::ContractCheckArgs),
+}
+
+#[derive(Subcommand)]
+enum NativeCmd {
+    /// generate native/ (skeleton with the fast structure built in) from spec + contract
+    New(native_cli::NativeNewArgs),
+    /// reference/framework dependence check of native/
+    Lint(native_cli::NativeLintArgs),
 }
 
 #[derive(Subcommand)]
@@ -375,10 +441,18 @@ fn find_root(arg: &Option<PathBuf>) -> Option<PathBuf> {
 }
 
 fn main() {
+    // clap's derived parser for this many subcommands needs more than the 1 MB main-thread stack of
+    // Windows debug builds; run everything on a thread with a larger stack.
+    let code = std::thread::Builder::new().stack_size(64 << 20).spawn(real_main).expect("spawn main thread").join().unwrap_or(101);
+    std::process::exit(code);
+}
+
+fn real_main() -> i32 {
     let cli = Cli::parse();
     let project = cli.project.clone().unwrap_or_else(|| std::env::current_dir().expect("cwd"));
     let j = cli.json;
-    let code = match cli.cmd {
+    let env = Env { project: project.clone(), root: cli.root.clone(), json: j };
+    match cli.cmd {
         Cmd::Validate { strict } => {
             let root = model::root_from(&cli.root);
             let r = validate::run(&root, strict, false);
@@ -507,10 +581,27 @@ fn main() {
         Cmd::Log { unit: u, n } => emit(Ok(unit::log(&project, u, n)), j),
         Cmd::Rules { add } => emit(unit::rules(&project, add), j),
         Cmd::Selftest { keep } => emit(selftest::run(keep), j),
-        Cmd::Report => emit(unit::report(&project), j),
-        Cmd::Go { unit: u, agent: a, attempts, bench, enable } => emit(agent::go(&project, agent::GoOpts { unit: u, agent: a, attempts, bench, enable }), j),
+        Cmd::Report { native, nr } => emit(if native { native_report::run(&env, &nr) } else { unit::report(&project) }, j),
+        Cmd::Go { unit: u, agent: a, flow, native, attempts, bench, enable } => match flow {
+            Some(_) => emit(agent_native::run(&env, &native), j),
+            None => emit(agent::go(&project, agent::GoOpts { unit: u.unwrap_or_default(), agent: a.unwrap_or_default(), attempts, bench, enable }), j),
+        },
         Cmd::Port { backend, args } => emit(agent::port(&project, &backend, &args), j),
-        Cmd::Card { name } => emit(find_root(&cli.root).ok_or("ontology not found (--root)".to_string()).and_then(|r| cards::card(&r, &name)), j),
+        Cmd::Card { action: Some(CardCmd::Audit(a)), .. } => emit(card_audit::run(&env, &a), j),
+        Cmd::Card { action: None, name, placement: true, cov } if name.as_deref() == Some("coverage") => emit(card_coverage::run(&env, &cov), j),
+        Cmd::Card { action: None, placement: true, .. } => emit(Err("--placement goes with `tfa card coverage`".into()), j),
+        Cmd::Card { action: None, name, .. } => emit(find_root(&cli.root).ok_or("ontology not found (--root)".to_string()).and_then(|r| cards::card(&r, &name.unwrap_or_default())), j),
+        Cmd::Baseline(a) => emit(baseline::run(&env, &a), j),
+        Cmd::Sol(a) => emit(sol::run(&env, &a), j),
+        Cmd::Spec { action: SpecCmd::Ask(a) } => emit(spec_ask::run(&env, &a), j),
+        Cmd::Contract { action: ContractCmd::Check(a) } => emit(contract_check::run(&env, &a), j),
+        Cmd::Native { action: NativeCmd::New(a) } => emit(native_new::run(&env, &a), j),
+        Cmd::Native { action: NativeCmd::Lint(a) } => emit(native_lint::run(&env, &a), j),
+        Cmd::Hook(a) => hook::run(&env, &a),
+        Cmd::Eval(a) => emit(eval::run(&env, &a), j),
+        Cmd::Verify(a) => emit(verify::run(&env, &a), j),
+        Cmd::Bisect(a) => emit(bisect::run(&env, &a), j),
+        Cmd::TrainEq(a) => emit(train_eq::run(&env, &a), j),
         Cmd::Job { action } => match action {
             JobCmd::Start { name, timeout, cmd } => emit(jobs::start(&project, &name, &cmd, timeout), j),
             JobCmd::Status { name } => emit(jobs::status(&project, name.as_deref()), j),
@@ -527,6 +618,110 @@ fn main() {
             selftest::demo_server(&variant);
             0
         }
-    };
-    std::process::exit(code);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::Parser;
+
+    fn parses(argv: &[&str]) -> Result<Cli, String> {
+        Cli::try_parse_from(std::iter::once("tfa").chain(argv.iter().copied())).map_err(|e| format!("{argv:?}: {e}"))
+    }
+
+    /// Every native-rebuild subcommand and MCP tool is registered and routes to the right command.
+    #[test]
+    fn new_subcommands_registered() {
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(|| {
+                // CLI forms from the plan / SKILL.md
+                for argv in [
+                    &["baseline", "--entry", "python train.py"][..],
+                    &["sol"],
+                    &["sol", "--spec", "s.yaml", "--contract", "c.yaml", "--gpu", "auto"],
+                    &["spec", "ask", "what integrator?", "--module", "sim"],
+                    &["contract", "check"],
+                    &["contract", "check", "native/contract.yaml"],
+                    &["native", "new", "--spec", "s.yaml", "--contract", "c.yaml", "--out", "native"],
+                    &["native", "lint"],
+                    &["native", "lint", "--dir", "native", "--only", "sim"],
+                    &["native", "new", "--worktrees"],
+                    &["card", "audit", "--prof", ".tfa/final/prof", "--out", ".tfa/audit.json"],
+                    &["card", "coverage", "--placement"],
+                    &["hook", "pre-tool-use"],
+                    &["hook", "stop"],
+                    &["eval", "run", "--projects", "evals/projects", "--agents", "claude"],
+                    &["eval", "report"],
+                    &["baseline", "--entry", "python train.py", "--heldout-seeds", "2", "--lowp", "f32"],
+                    &["verify", "--case", "sim_step_t0#3", "--heldout", "h", "--status", "native/status.json"],
+                    &["card", "sim"],
+                    &["card", "coverage"],
+                    &["card", "build"],
+                    &["verify", "--layers", "L1,L2,L3"],
+                    &["verify", "--stage"],
+                    &["verify", "--module", "sim", "--fast"],
+                    &["verify", "--replay", "sim,obs", "--run", "native/run"],
+                    &["bisect", "--run", "native/run", "--flags", "all"],
+                    &["bisect", "--modules", "all"],
+                    &["bisect"],
+                    &["train-eq", "--background"],
+                    &["train-eq", "--reference-logs", "logs", "--seeds", "3", "--metric", "episodic_return", "--samples", "100000", "--delta", "0.05"],
+                    &["report", "--native"],
+                    &["report"],
+                    &["go", "--flow", "native", "--cpu", "--agents", "stub:x", "--max-parallel", "10"],
+                    &["go", "u", "--agent", "claude"],
+                ] {
+                    parses(argv).unwrap();
+                }
+                assert!(parses(&["go"]).is_err(), "unit flow still needs unit + agent");
+                assert!(parses(&["bisect", "--flags", "all", "--modules", "all"]).is_err());
+                assert!(parses(&["hook", "post"]).is_err());
+                assert!(parses(&["facts"]).is_err(), "facts was removed");
+                assert!(parses(&["card", "init", "sim"]).is_err(), "card init was removed");
+                assert!(parses(&["card", "check", "--all"]).is_err(), "card check was removed");
+                // routing: each new command reaches its module (stubs answer `not built yet: <name>`)
+                let routed = |argv: &[&str]| -> Option<String> {
+                    let cli = parses(argv).unwrap();
+                    let env = Env { project: std::env::temp_dir(), root: None, json: true };
+                    let r = match cli.cmd {
+                        Cmd::Baseline(a) => baseline::run(&env, &a),
+                        Cmd::Sol(a) => sol::run(&env, &a),
+                        Cmd::Verify(a) => verify::run(&env, &a),
+                        _ => return None,
+                    };
+                    r.err()
+                };
+                for (argv, name) in [(&["baseline", "--entry", "x"][..], "baseline"), (&["sol"], "sol"), (&["verify"], "verify")] {
+                    if let Some(e) = routed(argv) {
+                        if e.starts_with("not built yet") {
+                            assert_eq!(e, format!("not built yet: {name}"));
+                        }
+                    }
+                }
+                // every MCP tool maps to argv the CLI accepts
+                let want = [
+                    "tfa_baseline", "tfa_sol", "tfa_spec_ask", "tfa_contract_check", "tfa_native_new", "tfa_native_lint", "tfa_card_coverage", "tfa_card_audit", "tfa_verify", "tfa_bisect", "tfa_train_eq",
+                    "tfa_report", "tfa_go_native", "tfa_eval",
+                ];
+                for n in want {
+                    assert!(mcp::TOOLS.iter().any(|t| t.name == n), "MCP tool {n} missing");
+                }
+                for t in mcp::TOOLS {
+                    let mut args = serde_json::Map::new();
+                    for (n, ty, _, req, _) in t.params {
+                        if *req {
+                            args.insert(n.to_string(), if *ty == "array" { serde_json::json!(["x"]) } else if *n == "action" { serde_json::json!("run") } else { serde_json::json!("x") });
+                        }
+                    }
+                    let av = mcp::argv(t, &serde_json::Value::Object(args)).unwrap();
+                    let refs: Vec<&str> = av.iter().map(String::as_str).collect();
+                    parses(&refs).unwrap_or_else(|e| panic!("{}: {e}", t.name));
+                }
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
 }

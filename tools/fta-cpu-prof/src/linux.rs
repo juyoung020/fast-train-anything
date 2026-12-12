@@ -485,7 +485,7 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
         if should_stop(cfg) || cfg.duration.is_some() { let _ = ch.kill(); }
         let _ = ch.wait();
     }
-    Ok(Collected { ring, frames, thread_names, thread_cswitch, report: rep, t0_ns })
+    Ok(Collected { ring, frames, thread_names, thread_cswitch, report: rep, t0_ns, wakers: vec![] })
 }
 
 /// Off-CPU native stack without ptrace: leaf `pc`, then every word on the stack (from `sp`, 16 KiB)

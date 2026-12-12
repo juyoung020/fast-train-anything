@@ -105,8 +105,11 @@ mod tests {
     #[test]
     fn pc_agg_histograms() {
         let names: Vec<String> = ["smsp__pcsamp_warps_issue_stalled_long_scoreboard", "smsp__pcsamp_warps_issue_stalled_barrier", "smsp__pcsamp_warps_issue_stalled_selected"].iter().map(|s| s.to_string()).collect();
-        let mut a = pcsamp::PcAgg::new(&[3, 7, 12], &names);
+        let mut names = names;
+        names.push("smsp__pcsamp_warps_issue_stalled_long_scoreboard_not_issued".into());
+        let mut a = pcsamp::PcAgg::new(&[3, 7, 12, 4], &names);
         assert_eq!(a.reasons, vec!["long_scoreboard", "barrier", "selected"]);
+        a.ingest("kA", 1, 0x10, [(4, 1000)].into_iter()); // _not_issued duplicate: ignored
         a.ingest("kA", 1, 0x10, [(3, 6), (12, 2)].into_iter());
         a.ingest("kA", 1, 0x20, [(7, 2), (99, 50)].into_iter()); // unknown reason ignored
         a.ingest("kA", 1, 0x10, [(3, 2)].into_iter());

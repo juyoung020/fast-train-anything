@@ -4,7 +4,7 @@
 //! - DRAM bandwidth: `fta_gpu_metrics::sol::probe` copy kernel over 2 x 512 MiB
 //! - L2 bandwidth: the same copy kernel over a buffer pair that fits in L2 (L2 size / 4 each), best of 20
 //! - FP32 FMA throughput: `fta_gpu_metrics::sol::probe` FFMA kernel
-//! - L1 bandwidth: not probed; spec estimate SMs x 128 B/clk x boost clock (marked `spec`)
+//! - L1 bandwidth: `probe::run_l1` (every block re-reads 4 KiB with 128-bit loads); spec estimate SMs x 128 B/clk x boost only without a GPU
 //!
 //! Kernel points: FLOPs and bytes per call from (in order) range-profiler metrics, contract SOL,
 //! divided by the measured mean time per call; for every memory level with known bytes:
@@ -110,10 +110,18 @@ fn measure(name: &str) -> Result<Ceilings, String> {
         let _ = (c.cuMemFree)(b);
         2.0 * bytes as f64 / best / 1e9
     };
-    let spec = fta_gpu_metrics::sol::peak_for(name);
+    let l1 = unsafe {
+        let mut a = 0u64;
+        cu((c.cuMemAlloc)(&mut a, 1 << 16), "alloc")?;
+        cu((c.cuMemsetD8)(a, 0, 1 << 16), "memset")?;
+        let mut best = 0f64;
+        for _ in 0..5 { let (s, b) = probe::run_l1(&p, a, a + 8192, 2048)?; best = best.max(b / s / 1e9); }
+        let _ = (c.cuMemFree)(a);
+        best
+    };
     Ok(Ceilings {
         gpu: name.into(), source: "measured".into(), dram_gbs: Some(d.dram_bw / 1e9), l2_gbs: Some(l2),
-        l1_gbs: spec.map(|s| l1_spec(s.sms, s.boost_mhz)).or(Some(l1_spec(p.sms, 2000))), fp32_tflops: Some(d.fp32_flops / 1e12),
+        l1_gbs: Some(l1), fp32_tflops: Some(d.fp32_flops / 1e12),
         measured_unix: std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
         probe_ms: (t.elapsed().as_secs_f64() * 1e4).round() / 10.0,
     })
@@ -193,6 +201,10 @@ pub fn points(s: &Session, c: &Ceilings) -> Vec<RoofPoint> {
 mod tests {
     use super::*;
     #[test]
+    fn deep_set_collects_roofline_counters() {
+        for m in ROOFLINE_METRICS { assert!(fta_gpu_metrics::sets::DEEP.contains(m), "deep set lacks {m}"); }
+    }
+    #[test]
     fn hierarchical_point() {
         let c = Ceilings { gpu: "x".into(), source: "measured".into(), dram_gbs: Some(800.0), l2_gbs: Some(3000.0), l1_gbs: Some(20000.0), fp32_tflops: Some(40.0), ..Default::default() };
         // 1 us per call; 0.4 MB DRAM (400 GB/s = 50 %), 2.7 MB L2 (2700 GB/s = 90 %), 2 GFLOP/s... = 0.002 TFLOP
@@ -236,7 +248,14 @@ mod tests {
         let c = ensure(true).unwrap();
         eprintln!("{c:?}");
         let (d, l2, f) = (c.dram_gbs.unwrap(), c.l2_gbs.unwrap(), c.fp32_tflops.unwrap());
-        assert!(d > 100.0 && l2 > d && f > 1.0, "{c:?}");
+        let l1 = c.l1_gbs.unwrap();
+        let spec = fta_gpu_metrics::sol::peak_for(&c.gpu).map(|s| l1_spec(s.sms, s.boost_mhz));
+        eprintln!("l1 measured {l1:.0} GB/s, spec estimate {spec:?}");
+        assert!(d > 100.0 && l2 > d && l1 > l2 && f > 1.0, "{c:?}");
+        // The probe was checked under ncu: l1tex__t_bytes equals the computed bytes, 100 % hit rate, 96.6 %
+        // of L1 peak. Without ncu's clock lock the card boosts past its rated clock (5070 Ti: ~25 TB/s
+        // measured vs 22 TB/s spec at 2452 MHz), so allow up to 1.4x the spec estimate.
+        if let Some(sp) = spec { assert!(l1 > 0.6 * sp && l1 < 1.4 * sp, "L1 {l1:.0} GB/s vs spec {sp:.0}"); }
         assert_eq!(ensure(false).unwrap().source, "cached");
     }
 }

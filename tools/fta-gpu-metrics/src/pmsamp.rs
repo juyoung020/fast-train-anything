@@ -49,6 +49,8 @@ struct Inner {
     metric_ptrs: Vec<*const c_char>,
     _metrics: Vec<CString>,
     counter_data: Vec<u8>,
+    /// CUPTI keeps pointing at the config image after SetConfig; it must outlive sampling.
+    _config: Vec<u8>,
     series: PmSeries,
     buf: Vec<f64>,
 }
@@ -134,7 +136,7 @@ impl PmSampler {
         ccall!(c, cuptiPmSamplingGetCounterDataSize, &mut sz).map_err(|e| e.to_string())?;
         let n = metrics.len();
         let mut inner = Inner {
-            c, obj, host, metric_ptrs: ptrs, _metrics: cm, counter_data: vec![0u8; sz.counterDataSize],
+            c, obj, host, metric_ptrs: ptrs, _metrics: cm, counter_data: vec![0u8; sz.counterDataSize], _config: config,
             series: PmSeries { metrics: metrics.iter().map(|s| s.to_string()).collect(), values: vec![Vec::new(); n], ..Default::default() },
             buf: vec![0.0; n],
         };

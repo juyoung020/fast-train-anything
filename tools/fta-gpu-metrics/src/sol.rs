@@ -87,6 +87,29 @@ LOOP:
   add.u64 a3, a3, a5; bra LOOP;
 DONE: ret;
 }
+.visible .entry fta_l1(.param .u64 src, .param .u64 out, .param .u32 iters)
+{
+  .reg .pred p; .reg .f32 f<16>; .reg .f32 s<4>; .reg .b32 r<6>; .reg .b64 a<4>;
+  ld.param.u64 a0, [src]; ld.param.u32 r0, [iters]; mov.u32 r1, %tid.x;
+  mov.f32 s0, 0f00000000; mov.f32 s1, 0f00000000; mov.f32 s2, 0f00000000; mov.f32 s3, 0f00000000;
+LOOP:
+  setp.eq.u32 p, r0, 0; @p bra DONE;
+  and.b32 r2, r1, 255; mul.wide.u32 a1, r2, 16; add.u64 a2, a0, a1; ld.global.ca.v4.f32 {f0,f1,f2,f3}, [a2];
+  add.u32 r3, r1, 64; and.b32 r3, r3, 255; mul.wide.u32 a1, r3, 16; add.u64 a2, a0, a1; ld.global.ca.v4.f32 {f4,f5,f6,f7}, [a2];
+  add.u32 r3, r1, 128; and.b32 r3, r3, 255; mul.wide.u32 a1, r3, 16; add.u64 a2, a0, a1; ld.global.ca.v4.f32 {f8,f9,f10,f11}, [a2];
+  add.u32 r3, r1, 192; and.b32 r3, r3, 255; mul.wide.u32 a1, r3, 16; add.u64 a2, a0, a1; ld.global.ca.v4.f32 {f12,f13,f14,f15}, [a2];
+  add.f32 s0, s0, f0; add.f32 s0, s0, f1; add.f32 s0, s0, f2; add.f32 s0, s0, f3;
+  add.f32 s1, s1, f4; add.f32 s1, s1, f5; add.f32 s1, s1, f6; add.f32 s1, s1, f7;
+  add.f32 s2, s2, f8; add.f32 s2, s2, f9; add.f32 s2, s2, f10; add.f32 s2, s2, f11;
+  add.f32 s3, s3, f12; add.f32 s3, s3, f13; add.f32 s3, s3, f14; add.f32 s3, s3, f15;
+  mov.b32 r4, f0; add.u32 r1, r1, r4; // data is 0: same address, but ptxas cannot CSE loads across unrolled iterations
+  add.u32 r1, r1, 32; sub.u32 r0, r0, 1; bra LOOP;
+DONE:
+  add.f32 s0, s0, s1; add.f32 s2, s2, s3; add.f32 s0, s0, s2;
+  setp.ne.f32 p, s0, 0f7F800001; @p bra END;
+  ld.param.u64 a3, [out]; st.global.f32 [a3], s0;
+END: ret;
+}
 .visible .entry fta_fma(.param .u64 out, .param .u32 iters)
 {
   .reg .pred p; .reg .f32 x<8>; .reg .b32 r<4>; .reg .b64 a<3>;
@@ -109,7 +132,7 @@ END: ret;
 }
 "#;
 
-    pub struct Probe { pub module: *mut c_void, pub copy: *mut c_void, pub fma: *mut c_void, pub sms: u32 }
+    pub struct Probe { pub module: *mut c_void, pub copy: *mut c_void, pub fma: *mut c_void, pub l1: *mut c_void, pub sms: u32 }
 
     pub fn load() -> Result<Probe, String> {
         let c = cuda()?;
@@ -123,8 +146,10 @@ END: ret;
             let (mut f1, mut f2) = (std::ptr::null_mut(), std::ptr::null_mut());
             cu((c.cuModuleGetFunction)(&mut f1, m, c"fta_copy".as_ptr()), "fta_copy")?;
             cu((c.cuModuleGetFunction)(&mut f2, m, c"fta_fma".as_ptr()), "fta_fma")?;
+            let mut f3 = std::ptr::null_mut();
+            cu((c.cuModuleGetFunction)(&mut f3, m, c"fta_l1".as_ptr()), "fta_l1")?;
             let mut sms = 0; cu((c.cuDeviceGetAttribute)(&mut sms, 16 /*MULTIPROCESSOR_COUNT*/, dev), "attr")?;
-            Ok(Probe { module: m, copy: f1, fma: f2, sms: sms as u32 })
+            Ok(Probe { module: m, copy: f1, fma: f2, l1: f3, sms: sms as u32 })
         }
     }
 
@@ -165,6 +190,22 @@ END: ret;
         };
         let flops = blocks as f64 * threads as f64 * iters as f64 * 8.0 * 2.0;
         Ok((s, flops))
+    }
+
+    /// L1 load bandwidth: every block re-reads the same 4 KiB with 128-bit `ld.global.ca`, so all loads
+    /// after the first hit L1. Returns (seconds, bytes loaded). Measures the L1 roofline ceiling instead
+    /// of the spec estimate (SMs x 128 B/clk x boost).
+    pub fn run_l1(p: &Probe, src: u64, out: u64, iters: u32) -> Result<(f64, f64), String> {
+        let c = cuda()?;
+        let (blocks, threads) = (p.sms * 8, 256u32);
+        let s = unsafe {
+            time(|| {
+                let (mut a, mut o, mut it) = (src, out, iters);
+                let mut args = [&mut a as *mut _ as *mut c_void, &mut o as *mut _ as *mut c_void, &mut it as *mut _ as *mut c_void];
+                cu((c.cuLaunchKernel)(p.l1, blocks, 1, 1, threads, 1, 1, 0, std::ptr::null_mut(), args.as_mut_ptr(), std::ptr::null_mut()), "launch l1")
+            })?
+        };
+        Ok((s, blocks as f64 * threads as f64 * iters as f64 * 64.0))
     }
 
     /// Measure DRAM copy bandwidth and FP32 FMA throughput (~100 ms of GPU time).

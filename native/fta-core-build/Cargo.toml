@@ -1,0 +1,12 @@
+[package]
+name = "fta-core-build"
+description = "Build-script helper: compile .cu files with nvcc for the target archs into a static library and link the CUDA runtime. Used by fta-core and by every generated module crate."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[lib]
+name = "fta_core_build"
+path = "src/lib.rs"
+
+[dependencies]

@@ -2,6 +2,7 @@
 //!   fixture            -> plain run (profile it with `ncu --csv ...`)
 //!   fixture --self M,M -> profile the launch with our Range Profiler (kernel replay), print `metric=value`
 //!   fixture --pc       -> PC-sample a few launches, print stall histogram
+//!   fixture --sass     -> SASS metrics (binary patching) on one launch, per-kernel sums + per-PC values
 //!   fixture --pm [M,M] -> PM-sample while launching (default sets::PM_DEFAULT), print sample count / max / mean
 use fta_gpu_metrics::{ffi, range, sol::probe};
 
@@ -57,6 +58,27 @@ fn main() -> Result<(), String> {
             let s = pm.stop()?;
             println!("samples={} overflow={}", s.len(), s.overflow);
             for m in &s.metrics { let col = s.column(m).unwrap(); let mx = col.iter().cloned().fold(0.0, f64::max); println!("{m} max={mx:.1} mean={:.1}", col.iter().sum::<f64>() / col.len().max(1) as f64); }
+        }
+        Some("--pm-watch") => {
+            // device-wide: sample while *another* process uses the GPU
+            let secs: f64 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(2.0);
+            let pm = fta_gpu_metrics::pmsamp::PmSampler::start(fta_gpu_metrics::sets::PM_DEFAULT, &fta_gpu_metrics::pmsamp::PmCfg { interval_ns: 100_000, ..Default::default() })?;
+            std::thread::sleep(std::time::Duration::from_secs_f64(secs));
+            let s = pm.stop()?;
+            println!("samples={} overflow={}", s.len(), s.overflow);
+            for m in &s.metrics { let col = s.column(m).unwrap(); let mx = col.iter().cloned().fold(0.0, f64::max); println!("{m} max={mx:.1} mean={:.1}", col.iter().sum::<f64>() / col.len().max(1) as f64); }
+        }
+        Some("--sass") => {
+            let mut sc = fta_gpu_metrics::sass::SassCollector::enable(ctx, 0, fta_gpu_metrics::sass::DEFAULT)?;
+            launch()?;
+            unsafe { ffi::cu((c.cuCtxSynchronize)(), "sync")?; }
+            sc.flush()?;
+            let agg = sc.disable()?;
+            for (k, ms) in &agg.sums { for (m, v) in ms { println!("kernel={k} {m}={v}"); } }
+            for (k, pcs) in &agg.pcs {
+                println!("kernel={k} pcs={}", pcs.len());
+                for ((crc, pc), ms) in pcs.iter().take(3) { println!("  crc={crc:x} pc=0x{pc:x} {ms:?}"); }
+            }
         }
         _ => { launch()?; unsafe { ffi::cu((c.cuCtxSynchronize)(), "sync")?; } println!("ok"); }
     }

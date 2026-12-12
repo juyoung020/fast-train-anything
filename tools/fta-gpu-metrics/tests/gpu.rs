@@ -59,6 +59,9 @@ fn probe_measures_peaks() {
 
 /// Compare 5 key metrics of the fixture kernel with `ncu --csv` within ±5 %. Both sides flush caches
 /// between replay passes and run at the GPU's own clocks (`--clock-control none`).
+/// Single runs are noisy on both sides (ncu itself gave 155.5/146.0/145.5 us and 50.3/44.2/44.1 MB of
+/// DRAM writes for three identical runs: the copy's last writes may or may not leave L2 before the
+/// range ends), so each side is the median of `RUNS` runs.
 #[test]
 fn range_profiler_matches_ncu() {
     if !gpu() { eprintln!("FTA_GPU_TESTS!=1; skipping"); return; }
@@ -66,35 +69,78 @@ fn range_profiler_matches_ncu() {
         "gpu__time_duration.sum", "dram__bytes_op_read.sum", "dram__bytes_op_write.sum",
         "smsp__inst_executed.sum", "l1tex__t_sectors_pipe_lsu_mem_global_op_ld.sum",
     ];
+    const RUNS: usize = 5;
     let allowed = counters_allowed();
     let fx = fixture();
-    let ours = Command::new(&fx).arg("--self").arg(M.join(",")).output().unwrap();
-    let ours_txt = out_text(&ours);
-    match (allowed, denied(&ours_txt)) {
-        (Some(false), _) => { eprintln!("SKIP(ERR_NVGPUCTRPERM: ncu is denied too): {ours_txt}"); return; }
-        (None, true) => { eprintln!("SKIP(no ncu, ours denied): {ours_txt}"); return; }
-        (Some(true), true) => panic!("ncu can read counters but our range profiler is denied:\n{ours_txt}"),
-        _ => {}
+    let mut ours_runs = Vec::new();
+    for _ in 0..RUNS {
+        let ours = Command::new(&fx).arg("--self").arg(M.join(",")).output().unwrap();
+        let ours_txt = out_text(&ours);
+        match (allowed, denied(&ours_txt)) {
+            (Some(false), _) => { eprintln!("SKIP(ERR_NVGPUCTRPERM: ncu is denied too): {ours_txt}"); return; }
+            (None, true) => { eprintln!("SKIP(no ncu, ours denied): {ours_txt}"); return; }
+            (Some(true), true) => panic!("ncu can read counters but our range profiler is denied:\n{ours_txt}"),
+            _ => {}
+        }
+        assert!(ours.status.success(), "{ours_txt}");
+        assert_eq!(ours_txt.matches("range=").count(), 1, "expected exactly one profiled range:\n{ours_txt}");
+        ours_runs.push(kv(&ours_txt));
     }
-    assert!(ours.status.success(), "{ours_txt}");
-    eprintln!("ours:\n{ours_txt}");
-    assert_eq!(ours_txt.matches("range=").count(), 1, "expected exactly one profiled range");
-    let mine = kv(&ours_txt);
-
-    let out = Command::new(ncu()).args(["--csv", "--cache-control", "all", "--clock-control", "none", "--metrics", &M.join(","), fx.to_str().unwrap()]).output().expect("ncu");
-    let txt = out_text(&out);
-    assert!(!denied(&txt), "ncu denied after the permission probe passed:\n{txt}");
-    let rows = fta_gpu_metrics::ncu::parse(&txt);
-    let (_, theirs) = rows.iter().find(|(k, _)| k.contains("fta_copy")).unwrap_or_else(|| panic!("fta_copy row in ncu output:\n{txt}"));
+    let mut ncu_runs = Vec::new();
+    for _ in 0..RUNS {
+        let out = Command::new(ncu()).args(["--csv", "--cache-control", "all", "--clock-control", "none", "--metrics", &M.join(","), fx.to_str().unwrap()]).output().expect("ncu");
+        let txt = out_text(&out);
+        assert!(!denied(&txt), "ncu denied after the permission probe passed:\n{txt}");
+        let rows = fta_gpu_metrics::ncu::parse(&txt);
+        let (_, theirs) = rows.into_iter().find(|(k, _)| k.contains("fta_copy")).unwrap_or_else(|| panic!("fta_copy row in ncu output:\n{txt}"));
+        ncu_runs.push(theirs);
+    }
+    let median = |runs: &[BTreeMap<String, f64>], m: &str| -> (f64, Vec<f64>) {
+        let mut v: Vec<f64> = runs.iter().map(|r| *r.get(m).unwrap_or_else(|| panic!("missing {m}: {r:?}"))).collect();
+        v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        (v[v.len() / 2], v)
+    };
     let mut bad = Vec::new();
     for m in M {
-        let (a, b) = (*mine.get(m).unwrap_or_else(|| panic!("ours lacks {m}")), *theirs.get(m).unwrap_or_else(|| panic!("ncu lacks {m}")));
+        let ((a, av), (b, bv)) = (median(&ours_runs, m), median(&ncu_runs, m));
         assert!(a > 0.0 && b > 0.0, "{m}: ours={a} ncu={b} (zero means the counter was not collected)");
         let rel = (a - b).abs() / b.abs();
-        eprintln!("{m:55} ours={a:>16.1} ncu={b:>16.1} diff={:>6.2}%", rel * 100.0);
+        eprintln!("{m:48} ours={a:>13.0} ncu={b:>13.0} diff={:>5.2}%  ours runs {av:?} ncu runs {bv:?}", rel * 100.0);
         if rel > 0.05 { bad.push(m); }
     }
     assert!(bad.is_empty(), "outside ±5 %: {bad:?}");
+}
+
+/// SASS metrics (binary patching, instruction level): per-kernel sums of the per-PC records equal ncu's
+/// instruction counters exactly, and every PC of the kernel has a record.
+#[test]
+fn sass_metrics_match_ncu() {
+    if !gpu() { eprintln!("FTA_GPU_TESTS!=1; skipping"); return; }
+    let allowed = counters_allowed();
+    let fx = fixture();
+    let ours = Command::new(&fx).arg("--sass").output().unwrap();
+    let txt = out_text(&ours);
+    match (allowed, denied(&txt)) {
+        (Some(false), _) => { eprintln!("SKIP(ERR_NVGPUCTRPERM: ncu is denied too): {txt}"); return; }
+        (None, true) => { eprintln!("SKIP(no ncu, ours denied): {txt}"); return; }
+        (Some(true), true) => panic!("ncu can read counters but SASS metrics are denied:\n{txt}"),
+        _ => {}
+    }
+    eprintln!("--sass:\n{txt}");
+    assert!(ours.status.success(), "{txt}");
+    let get = |k: &str| -> f64 { txt.lines().find_map(|l| l.strip_prefix(&format!("kernel=fta_copy {k}="))).unwrap_or_else(|| panic!("no {k}:\n{txt}")).trim().parse().unwrap() };
+    let pcs: usize = txt.lines().find_map(|l| l.strip_prefix("kernel=fta_copy pcs=")).expect("pcs line").trim().parse().unwrap();
+    assert!(pcs >= 10, "only {pcs} instruction records");
+    let ms = "smsp__inst_executed.sum,smsp__thread_inst_executed.sum";
+    let out = Command::new(ncu()).args(["--csv", "--metrics", ms, fx.to_str().unwrap()]).output().expect("ncu");
+    let nt = out_text(&out);
+    let rows = fta_gpu_metrics::ncu::parse(&nt);
+    let (_, theirs) = rows.into_iter().find(|(k, _)| k.contains("fta_copy")).unwrap_or_else(|| panic!("fta_copy row:\n{nt}"));
+    for (a, b) in [("smsp__sass_inst_executed", "smsp__inst_executed.sum"), ("smsp__sass_thread_inst_executed", "smsp__thread_inst_executed.sum")] {
+        let (x, y) = (get(a), theirs[b]);
+        eprintln!("{a} ours={x} ncu {b}={y}");
+        assert_eq!(x, y, "{a} vs ncu {b}");
+    }
 }
 
 #[test]

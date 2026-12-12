@@ -30,6 +30,17 @@ pub trait Mem {
     }
 }
 
+/// Where the GIL state struct is.
+#[derive(Default, Debug, Clone, Copy, PartialEq)]
+enum Gil {
+    #[default]
+    Unknown,
+    /// embedded in `_PyRuntime` at this offset (3.10/3.11: `_PyRuntime.ceval.gil`)
+    Runtime(u64),
+    /// pointer at this offset of `PyInterpreterState` (3.12+: `interp->ceval.gil`)
+    InterpPtr(u64),
+}
+
 /// How `PyThreadState` reaches the innermost frame.
 #[derive(Default, Debug, Clone, Copy, PartialEq)]
 enum Chain {
@@ -71,6 +82,10 @@ struct Off {
     uni_state: u64,
     uni_length: u64,
     uni_ascii_size: u64,
+    /// where `struct _gil_runtime_state` lives
+    gil: Gil,
+    gil_holder: u64,
+    gil_locked: u64,
 }
 
 /// Field order of `_Py_DebugOffsets` (after the 8-byte cookie), per version.
@@ -154,6 +169,9 @@ impl PyReader {
             uni_state: g("un.state"),
             uni_length: g("un.length"),
             uni_ascii_size: g("un.asciiobject_size"),
+            gil: Gil::InterpPtr(g("is.ceval_gil")),
+            gil_holder: g("is.gil_holder"),
+            gil_locked: g("is.gil_locked"),
         };
         // sanity: offsets must be small
         for v in [o.ts_current_frame, o.co_code_adaptive, o.uni_ascii_size, o.fr_instr_ptr] {
@@ -205,6 +223,28 @@ impl PyReader {
         }
         self.tstates.len()
     }
+
+    /// GIL state now: `Some(0)` = unlocked, `Some(tid)` = held by that OS thread (a known
+    /// Python thread), `None` = GIL state not readable for this version/build.
+    /// (`last_holder` is written by `take_gil`, so while `locked` it is the current holder.)
+    pub fn gil_holder(&self, mem: &dyn Mem) -> Option<u32> {
+        let base = match self.o.gil {
+            Gil::Unknown => return None,
+            Gil::Runtime(o) => self.runtime + o,
+            Gil::InterpPtr(o) => {
+                let interp = mem.u64(self.runtime + self.o.rt_interp_head)?;
+                mem.u64(interp + o)?
+            }
+        };
+        if base == 0 { return None; }
+        let mut b = [0u8; 4];
+        if !mem.read(base + self.o.gil_locked, &mut b) { return None; }
+        if u32::from_le_bytes(b) & 0xff == 0 { return Some(0); }
+        let ts = mem.u64(base + self.o.gil_holder)?;
+        Some(self.tstates.iter().find(|t| t.1 == ts).map(|t| t.0).unwrap_or(u32::MAX))
+    }
+
+    pub fn gil_supported(&self) -> bool { self.o.gil != Gil::Unknown }
 
     /// OS thread ids with a Python thread state (as of the last `refresh_threads`).
     pub fn thread_ids(&self) -> Vec<u32> { self.tstates.iter().map(|t| t.0).collect() }
@@ -337,6 +377,9 @@ fn static_offsets(minor: u64) -> Option<Off> {
             has_owner: false,
             uni_compact_extra: 24,
             uni_ascii_size: 48,
+            gil: Gil::Runtime(352),
+            gil_holder: 8,
+            gil_locked: 16,
             rt_interp_head: 32,
             interp_threads_head: 8,
             ts_current_frame: 24, // PyThreadState.frame
@@ -351,6 +394,9 @@ fn static_offsets(minor: u64) -> Option<Off> {
         },
         11 => Off {
             chain: Chain::CFrame { cur: 8 },
+            gil: Gil::Runtime(360),
+            gil_holder: 8,
+            gil_locked: 16,
             has_owner: true,
             uni_compact_extra: 24,
             uni_ascii_size: 48,
@@ -371,6 +417,9 @@ fn static_offsets(minor: u64) -> Option<Off> {
         },
         12 => Off {
             chain: Chain::CFrame { cur: 0 },
+            gil: Gil::InterpPtr(384),
+            gil_holder: 8,
+            gil_locked: 16,
             has_owner: true,
             uni_compact_extra: 16,
             uni_ascii_size: 40,

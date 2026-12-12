@@ -1,8 +1,8 @@
 //! Frozen CLI surface of the native-rebuild commands (T0).
 //!
 //! Every new subcommand's flags live here, so `main.rs`/`mcp.rs` never change when a W1 lane fills
-//! its module. A lane implements `pub fn run(env: &Env, a: &<X>Args) -> Res<Outcome>` (or the named
-//! entry points for `card_record`) in its own file. Need another flag? Ask the T0 owner; do not edit.
+//! its module. A lane implements `pub fn run(env: &Env, a: &<X>Args) -> Res<Outcome>` (`hook::run`
+//! returns an exit code instead) in its own file. Need another flag? Ask the T0 owner; do not edit.
 //!
 //! Paths: every relative path is relative to the project directory (`--project`, default cwd);
 //! resolve with [`Env::path`]. Defaults follow the `.tfa/` layout in `interfaces.md` ([`paths`]).
@@ -16,15 +16,14 @@ pub mod paths {
     pub const BASELINE_PROF: &str = ".tfa/baseline/prof";
     pub const SPEC: &str = ".tfa/baseline/spec.yaml";
     pub const TRUTH: &str = ".tfa/baseline/truth";
+    pub const TRUTH_LOWP: &str = ".tfa/baseline/truth_lowp";
     pub const RNG: &str = ".tfa/baseline/rng";
     pub const SPEED: &str = ".tfa/baseline/speed.json";
     pub const STEPS_FILE: &str = ".tfa/baseline/steps.txt";
-    pub const HORIZON: &str = ".tfa/baseline/truth/horizon.json";
+    pub const HORIZON: &str = ".tfa/baseline/horizon.json";
     pub const SOL: &str = ".tfa/sol.json";
     pub const NATIVE: &str = "native";
     pub const CONTRACT: &str = "native/contract.yaml";
-    pub const FACTS: &str = "native/facts.json";
-    pub const CARDS: &str = "native/cards";
     pub const RUN: &str = "native/run";
     pub const FINAL_PROF: &str = ".tfa/final/prof";
     pub const HELDOUT: &str = ".tfa/baseline/heldout";
@@ -34,16 +33,23 @@ pub mod paths {
     pub const STATUS: &str = "native/status.json";
     pub const VERIFY: &str = ".tfa/verify.json";
     pub const BISECT: &str = ".tfa/bisect.json";
-    pub const CARD_CHECK: &str = ".tfa/card_check.json";
     pub const AUDIT: &str = ".tfa/audit.json";
     pub const LINT: &str = ".tfa/lint.json";
     pub const TRAIN_EQ: &str = ".tfa/train_eq.json";
     pub const FLOW: &str = ".tfa/flow.json";
     pub const REPORT_MD: &str = ".tfa/REPORT.md";
     pub const REPORT_JSON: &str = ".tfa/report.json";
+    pub const WORKTREES: &str = ".tfa/wt";
+    /// plugin-root relative
+    pub const VOCAB: &str = "ontology/cards/vocab.yaml";
+    /// plugin-root relative
+    pub const PLACEMENT: &str = "ontology/cards/placement";
+    pub const EVAL_PROJECTS: &str = "evals/projects";
+    pub const EVAL_RESULTS: &str = "evals/results";
 }
 
-/// The seven runtime modules of a generated native project, in flow order.
+/// The seven runtime modules of a generated native project, in flow order. Only modules that own at
+/// least one kernel slot in the contract get a worker agent.
 pub const MODULES: &[&str] = &["sim", "obs", "policy", "algo", "runner", "datapath", "verify"];
 
 /// Context handed to every native command.
@@ -131,9 +137,12 @@ pub struct BaselineArgs {
     /// fta-prof binary (default: PATH, else <plugin>/tools/target/release/fta-prof)
     #[arg(long)]
     pub fta_prof: Option<PathBuf>,
-    /// skip the replay that computes truth/horizon.json
-    #[arg(long)]
-    pub no_horizon: bool,
+    /// held-out seeds replayed after measuring (`heldout/`, never shown to workers)
+    #[arg(long, default_value_t = 2)]
+    pub heldout_seeds: u32,
+    /// precision of the low-precision replay (`truth_lowp/`): f32 | bf16; default one step below the reference dtype
+    #[arg(long, value_parser = ["f32", "bf16", "f16"])]
+    pub lowp: Option<String>,
 }
 
 /// `tfa sol` — speed-of-light bound per step and per env step.
@@ -193,52 +202,32 @@ pub struct NativeNewArgs {
     pub contract: PathBuf,
     #[arg(long, default_value = paths::NATIVE)]
     pub out: PathBuf,
-    /// overwrite generated (non-module) files that already exist
+    /// overwrite generated (non-slot) files that already exist
     #[arg(long)]
     pub force: bool,
+    /// also prepare one git worktree per module with slots under .tfa/wt/<module> (native/ only, no reference)
+    #[arg(long)]
+    pub worktrees: bool,
 }
 
-// ---------------------------------------------------------------- E2 / E3 / E4
+// ---------------------------------------------------------------- E2 / E3 / E4 / E5
 
-/// `tfa facts`
+/// `tfa card coverage --placement` (the plain `tfa card coverage` stays in cards.rs)
 #[derive(Args, Debug, Clone)]
-pub struct FactsArgs {
-    #[arg(long, default_value = paths::SPEC)]
-    pub spec: PathBuf,
-    #[arg(long, default_value = paths::CONTRACT)]
-    pub contract: PathBuf,
-    #[arg(long, default_value = paths::FACTS)]
-    pub out: PathBuf,
+pub struct CardCoverageArgs {
+    /// placement dir (default <plugin>/ontology/cards/placement)
+    #[arg(long)]
+    pub placement_dir: Option<PathBuf>,
+    /// parts dir for `embeds` cross-check (default <plugin>/native/fta-core/parts)
+    #[arg(long)]
+    pub parts_dir: Option<PathBuf>,
 }
 
-/// `tfa card init <module>`
+/// `tfa hook pre-tool-use|stop` — called by hooks/hooks.json with the hook JSON on stdin.
 #[derive(Args, Debug, Clone)]
-pub struct CardInitArgs {
-    /// sim|obs|policy|algo|runner|datapath|verify
-    pub module: String,
-    #[arg(long, default_value = paths::CARDS)]
-    pub records: PathBuf,
-    /// overwrite an existing record
-    #[arg(long)]
-    pub force: bool,
-}
-
-/// `tfa card check <module> | --all`
-#[derive(Args, Debug, Clone)]
-pub struct CardCheckArgs {
-    #[arg(required_unless_present = "all", conflicts_with = "all")]
-    pub module: Option<String>,
-    #[arg(long)]
-    pub all: bool,
-    #[arg(long, default_value = paths::CARDS)]
-    pub records: PathBuf,
-    #[arg(long, default_value = paths::FACTS)]
-    pub facts: PathBuf,
-    /// project root that `where:` locations are relative to (default: the project)
-    #[arg(long)]
-    pub base: Option<PathBuf>,
-    #[arg(long, default_value = paths::CARD_CHECK)]
-    pub out: PathBuf,
+pub struct HookArgs {
+    #[arg(value_parser = ["pre-tool-use", "stop"])]
+    pub event: String,
 }
 
 /// `tfa card audit`
@@ -247,17 +236,14 @@ pub struct CardAuditArgs {
     /// fta-prof output dir of the end measurement
     #[arg(long, default_value = paths::FINAL_PROF)]
     pub prof: PathBuf,
-    #[arg(long, default_value = paths::CARDS)]
-    pub records: PathBuf,
     #[arg(long, default_value = paths::CONTRACT)]
     pub contract: PathBuf,
+    /// placement dir for the repair menus (default <plugin>/ontology/cards/placement)
+    #[arg(long)]
+    pub placement_dir: Option<PathBuf>,
     /// findings below this severity (fraction of step time) are ignored
     #[arg(long, default_value_t = 0.02)]
     pub min_severity: f64,
-    /// a contract kernel whose achieved % of its bound (fta-prof `sol_table`) is below this, and
-    /// that costs at least --min-severity of step time, becomes a `sol-gap` repair item
-    #[arg(long, default_value_t = 50.0)]
-    pub sol_below_pct: f64,
     #[arg(long, default_value = paths::AUDIT)]
     pub out: PathBuf,
 }
@@ -290,8 +276,12 @@ pub struct VerifyArgs {
     /// only stage `--in-dir` (cases, perturbed variants, replay tensors) and exit
     #[arg(long)]
     pub stage: bool,
+    /// reference at high precision (`ref_hi`)
     #[arg(long, default_value = paths::TRUTH)]
     pub truth: PathBuf,
+    /// reference re-run at low precision (`ref_lowp`): limit = k·|ref_lowp − ref_hi| + atol_floor
+    #[arg(long, default_value = paths::TRUTH_LOWP)]
+    pub truth_lowp: PathBuf,
     /// held-out truth (other seeds); never staged into a module agent's worktree
     #[arg(long, default_value = paths::HELDOUT)]
     pub heldout: PathBuf,
@@ -313,7 +303,7 @@ pub struct VerifyArgs {
     /// deterministic per-module sample of cases (Stop-hook check); the full set is the gate
     #[arg(long)]
     pub fast: bool,
-    /// modules whose kernels are replaced by recorded boundary tensors (oracle mixing), comma list
+    /// modules whose slots replay recorded boundary tensors (`FTA_REPLAY_MODULES`), comma list
     #[arg(long, value_delimiter = ',')]
     pub replay: Vec<String>,
     /// run this native binary with --fta-verify first (repair/bisect); otherwise only compare
@@ -333,25 +323,20 @@ pub struct VerifyArgs {
 pub struct BisectArgs {
     #[arg(long, default_value = paths::RUN)]
     pub run: PathBuf,
-    /// search over optimization flags (`FTA_OFF`) or over modules (`FTA_REPLAY` oracle mixing)
-    #[arg(long, default_value = "flags", value_parser = ["flags", "modules"])]
-    pub by: String,
-    /// `all` or a comma list of contract flag names to search over
-    #[arg(long, default_value = "all")]
-    pub flags: String,
+    /// search over optimization flags (`FTA_OFF`): `all` or a comma list of contract flag names
+    #[arg(long, conflicts_with = "modules")]
+    pub flags: Option<String>,
+    /// search over modules by oracle mixing (`FTA_REPLAY_MODULES`): `all` or a comma list.
+    /// Neither --flags nor --modules = `--flags all`.
+    #[arg(long)]
+    pub modules: Option<String>,
     /// restrict to flags of these classes (perf,numerics,algorithm); used by train-eq
     #[arg(long, value_delimiter = ',')]
     pub class: Vec<String>,
     #[arg(long, value_delimiter = ',', default_value = "L1,L2,L3")]
     pub layers: Vec<String>,
-    #[arg(long, default_value = paths::TRUTH)]
-    pub truth: PathBuf,
-    #[arg(long, default_value = paths::RNG)]
-    pub rng: PathBuf,
     #[arg(long, default_value = paths::CONTRACT)]
     pub contract: PathBuf,
-    #[arg(long, default_value = paths::SPEC)]
-    pub spec: PathBuf,
     #[arg(long, default_value = paths::BISECT)]
     pub out: PathBuf,
 }
@@ -417,4 +402,20 @@ pub struct GoNativeArgs {
     /// repair rounds before reporting unresolved items
     #[arg(long, default_value_t = 3)]
     pub max_repairs: usize,
+}
+
+// ---------------------------------------------------------------- H3
+
+/// `tfa eval run|report`
+#[derive(Args, Debug, Clone)]
+pub struct EvalArgs {
+    #[arg(value_parser = ["run", "report"])]
+    pub action: String,
+    #[arg(long, default_value = paths::EVAL_PROJECTS)]
+    pub projects: PathBuf,
+    /// `claude` or `stub:<dir>`
+    #[arg(long, default_value = "claude")]
+    pub agents: String,
+    #[arg(long, default_value = paths::EVAL_RESULTS)]
+    pub results: PathBuf,
 }

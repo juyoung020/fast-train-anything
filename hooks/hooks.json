@@ -1,0 +1,17 @@
+{
+  "description": "training-fast-anything hard invariants (R9, R11): block edits of the reference, the baseline, status.json, fta-core and generated files; workers keep working until their own L1 passes. Both commands are no-ops outside a project with .tfa/ or for roles other than worker/repair where noted.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Read|Grep|Glob|Bash",
+        "hooks": [{ "type": "command", "command": "tfa hook pre-tool-use", "timeout": 10 }]
+      }
+    ],
+    "Stop": [
+      { "hooks": [{ "type": "command", "command": "tfa hook stop", "timeout": 900 }] }
+    ],
+    "SubagentStop": [
+      { "hooks": [{ "type": "command", "command": "tfa hook stop", "timeout": 900 }] }
+    ]
+  }
+}

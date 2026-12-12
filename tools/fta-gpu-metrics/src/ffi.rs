@@ -266,7 +266,9 @@ params!(SassMetricsData, pInstanceValues);
     pub struct_size: usize, pub pPriv: *mut c_void, pub ctx: CUcontext, pub numOfPatchedInstructionRecords: usize,
     pub numOfInstances: usize, pub pMetricsData: *mut SassMetricsData,
 }
-params!(Sass_FlushData_Params, pMetricsData);
+// cupti_sass_metrics.h defines the STRUCT_SIZE up to numOfInstances (pMetricsData is not counted); CUPTI
+// rejects the full size with INVALID_PARAMETER.
+params!(Sass_FlushData_Params, numOfInstances);
 
 // ---------------- callbacks ----------------
 pub const CB_DOMAIN_DRIVER_API: u32 = 1;
@@ -458,6 +460,8 @@ pub struct Cuda {
     pub cuDeviceGetName: unsafe extern "C" fn(*mut c_char, i32, i32) -> CUresult,
     pub cuFuncGetAttribute: unsafe extern "C" fn(*mut i32, i32, *mut c_void) -> CUresult,
     pub cuOccupancyMaxActiveBlocksPerMultiprocessor: unsafe extern "C" fn(*mut i32, *mut c_void, i32, usize) -> CUresult,
+    /// CUkernel -> CUfunction of the current context (runtime launches pass CUkernel handles).
+    pub cuKernelGetFunction: unsafe extern "C" fn(*mut *mut c_void, *mut c_void) -> CUresult,
 }
 static CUDA: OnceLock<Result<Cuda, String>> = OnceLock::new();
 pub fn cuda() -> Result<&'static Cuda, String> {
@@ -475,6 +479,7 @@ pub fn cuda() -> Result<&'static Cuda, String> {
             cuEventSynchronize: s!("cuEventSynchronize"), cuEventElapsedTime: s!("cuEventElapsedTime_v2"),
             cuDeviceGetName: s!("cuDeviceGetName"), cuFuncGetAttribute: s!("cuFuncGetAttribute"),
             cuOccupancyMaxActiveBlocksPerMultiprocessor: s!("cuOccupancyMaxActiveBlocksPerMultiprocessor"),
+            cuKernelGetFunction: s!("cuKernelGetFunction"),
             _lib: lib,
         })
     }).as_ref().map_err(Clone::clone)

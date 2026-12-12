@@ -1,11 +1,11 @@
 //! tfa library: every module of the harness. `main.rs` is only the CLI front end, so integration
 //! tests (`harness/tests/*.rs`) can call module code directly (`tfa::contract_types::Contract`, ...).
 //!
-//! Native-rebuild modules (T0 scaffold, filled by the W1 lanes — see
-//! `skills/training-fast-anything/interfaces.md` for who owns which file):
-//! frozen types `contract_types`, `card_types`, `facts_types`, `spec_types`, frozen CLI `native_cli`;
-//! commands `baseline sol contract_check native_new facts card_record card_audit native_lint verify
-//! bisect train_eq native_report agent_native`.
+//! Native-rebuild modules (T0 scaffold; W1 lanes fill the command files — ownership in
+//! `skills/training-fast-anything/interfaces.md`): frozen types `contract_types`, `spec_types`,
+//! `status_types`, `audit_types`, `placement_types`, `result_types`, frozen CLI `native_cli`;
+//! commands `baseline sol spec_ask contract_check native_new(+codegen) card_coverage card_audit
+//! native_lint hook verify bisect train_eq native_report agent_native eval`.
 
 pub mod agent;
 pub mod aggregate;
@@ -23,20 +23,24 @@ pub mod util;
 pub mod validate;
 
 // native rebuild: frozen types and CLI surface (T0)
-pub mod card_types;
+pub mod audit_types;
 pub mod contract_types;
-pub mod facts_types;
+pub mod placement_types;
 pub mod native_cli;
+pub mod result_types;
 pub mod spec_types;
+pub mod status_types;
 
 // native rebuild: commands (one file per W1 task)
 pub mod agent_native;
 pub mod baseline;
 pub mod bisect;
 pub mod card_audit;
-pub mod card_record;
+pub mod card_coverage;
+pub mod codegen;
 pub mod contract_check;
-pub mod facts;
+pub mod eval;
+pub mod hook;
 pub mod native_lint;
 pub mod native_new;
 pub mod native_report;

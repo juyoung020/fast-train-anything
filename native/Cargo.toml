@@ -1,0 +1,20 @@
+# Plugin-side native workspace (T0, frozen). `fta-core` is the vendored base-parts crate that
+# `tfa native new` copies into a user project's native/ workspace; `fta-core-build` is its
+# build-script helper (nvcc compile + CUDA runtime link). No external crates: direct CUDA FFI.
+[workspace]
+resolver = "2"
+members = ["fta-core", "fta-core-build"]
+
+[workspace.package]
+edition = "2021"
+version = "0.1.0"
+license = "MIT"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+debug = "line-tables-only"
+
+[profile.dev]
+opt-level = 1

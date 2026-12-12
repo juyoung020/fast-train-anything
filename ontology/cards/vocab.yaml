@@ -1,0 +1,48 @@
+# Vocabulary of the native rebuild (T0, frozen). Used by:
+#   contract.yaml  kernels[].slot (slot_kinds), kernels[].parts (parts)
+#   placement/<module>.yaml  place: part:<parts> | generator:<generator> | slot:<slot_kinds> | repair:<fta-prof rule> | v2 | none
+# A new word needs a plan change (T0 owner), not a local edit.
+
+parts:            # fta-core parts; each has native/fta-core/parts/<name>.yaml {name, api, embeds, bench}
+  - {name: arena,          owner: A1, text: "one device allocation per run, named aligned offsets, frozen before the step"}
+  - {name: stream,         owner: A1, text: "streams and events; cross-stream reads wait on an event"}
+  - {name: graph,          owner: A1, text: "capture a whole step into one CUDA graph and replay it"}
+  - {name: guard,          owner: A1, text: "debug-build trap for sync, D2H copy or allocation inside a step"}
+  - {name: tile,           owner: A2, text: "128-bit coalesced tile load/store with swizzle, any alignment"}
+  - {name: reduce,         owner: A2, text: "warp-shuffle and block reductions, deterministic mode"}
+  - {name: scan,           owner: A2, text: "backward discounted linear scan (GAE, returns)"}
+  - {name: philox,         owner: A2, text: "counter-based Philox4x32 RNG, stateless per (seed, site, call)"}
+  - {name: injected_rng,   owner: A2, text: "recorded random numbers behind the same call surface as philox (verification)"}
+  - {name: fused_mlp,      owner: A3, text: "small MLP forward/backward, all layers in one kernel"}
+  - {name: gemm_lt,        owner: A3, text: "cuBLASLt matmul with fused epilogue for large layers"}
+  - {name: fused_adamw,    owner: A3, text: "AdamW over the flat parameter buffer in one kernel, global-norm clip, lr on device"}
+  - {name: muon,           owner: A3, text: "Muon optimizer step"}
+  - {name: ppo_loss,       owner: A3, text: "clipped PPO loss with entropy and value terms, gradient to logits/value"}
+  - {name: gae,            owner: A3, text: "GAE/returns built on scan with done masks"}
+  - {name: smem_pages,     owner: A3, text: "shared-memory paging of weights/activations for fused kernels"}
+  - {name: runner,         owner: A4, text: "graph-captured step loop over the contract order, NVTX fta_step, --fta-final/--fta-verify"}
+  - {name: verify_harness, owner: A4, text: "sentinel prefill, verify_in/ inputs only, one-env perturbation, verify_out/"}
+  - {name: replay,         owner: A4, text: "FTA_REPLAY_MODULES: slots of listed modules replay recorded boundary tensors"}
+  - {name: async_io,       owner: A4, text: "pinned staging + background thread for logs and checkpoints (safetensors)"}
+
+generator:        # what `tfa native new` builds into every skeleton
+  - {name: soa_buffers,      text: "buffers laid out per the contract (SoA by default), typed structs and offsets"}
+  - {name: single_graph,     text: "the whole step is one captured graph"}
+  - {name: arena_once,       text: "all buffers from one arena allocation at start"}
+  - {name: stream_plan,      text: "contract streams and events wired into the runner"}
+  - {name: flag_enum,        text: "contract flags as an enum read from FTA_OFF"}
+  - {name: nvtx_steps,       text: "NVTX range fta_step around every step"}
+  - {name: sentinel_prefill, text: "L1 outputs prefilled with sentinels so an unwritten output fails"}
+
+slot_kinds:       # contract kernels[].slot; each kernel file starts with its kind's technique menu
+  - {name: integrator,  text: "advance simulation state by one step"}
+  - {name: contact,     text: "collision detection and contact response"}
+  - {name: elementwise, text: "per-element map over a batch (incl. action sampling, masks)"}
+  - {name: reduction,   text: "sums, norms, statistics over a batch or the parameters"}
+  - {name: mlp,         text: "network forward or backward"}
+  - {name: scan,        text: "recurrence along time (GAE, returns)"}
+  - {name: optimizer,   text: "parameter update"}
+  - {name: loss,        text: "loss value and its gradient w.r.t. network outputs"}
+  - {name: reset,       text: "episode termination handling and re-initialisation"}
+  - {name: observe,     text: "build observations and rewards from state"}
+  - {name: io,          text: "logging, checkpoints, host staging"}
