@@ -117,7 +117,7 @@ impl PcAgg {
 #[derive(Debug, Clone)]
 pub struct PcCfg { pub sampling_period: u32, pub max_pcs: usize, pub scratch_buf: usize, pub hw_buf: usize }
 /// period is log2(cycles), valid 5..=31. 2^14 cycles keeps overhead ~1-3 %.
-impl Default for PcCfg { fn default() -> Self { Self { sampling_period: 14, max_pcs: 10_000, scratch_buf: 256 << 20, hw_buf: 512 << 20 } } }
+impl Default for PcCfg { fn default() -> Self { Self { sampling_period: 14, max_pcs: 10_000, scratch_buf: 32 << 20, hw_buf: 64 << 20 } } }
 
 /// Per-context continuous PC sampler. Create from the context-created callback (context current).
 pub struct PcSampler {
@@ -231,7 +231,18 @@ impl PcSampler {
         ccall!(self.c, cuptiPCSamplingDisable, &mut d).map_err(|e| e.to_string())?;
         // Disable flushes the remaining records into the configured buffer.
         self.consume();
+        self.ctx = std::ptr::null_mut(); // disabled: nothing left for Drop
         Ok(std::mem::take(&mut self.agg))
+    }
+}
+
+/// Every exit path (error, panic unwind, early return) disables PC sampling on the context.
+impl Drop for PcSampler {
+    fn drop(&mut self) {
+        if self.ctx.is_null() { return; }
+        let mut d = ffi::PCS_Ctx_Params::new();
+        d.ctx = self.ctx;
+        let _ = ccall!(self.c, cuptiPCSamplingDisable, &mut d);
     }
 }
 

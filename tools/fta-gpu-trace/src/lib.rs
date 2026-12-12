@@ -50,7 +50,7 @@ pub struct Cfg {
 impl Default for Cfg {
     fn default() -> Self {
         Cfg { trace_file: None, control_file: None, dormant: false, duration_s: None, kernels: true, memory: true, sync: true, runtime_api: true,
-            driver_api: false, nvtx: true, overhead: true, flush_ms: 500, buffer_bytes: 8 << 20, hw_trace: true, min_gap_ns: 10_000 }
+            driver_api: false, nvtx: true, overhead: true, flush_ms: 500, buffer_bytes: 8 << 20, hw_trace: false, min_gap_ns: 10_000 }
     }
 }
 
@@ -70,7 +70,9 @@ impl Cfg {
             c.kernels = has("kernel"); c.memory = has("memory"); c.sync = has("sync"); c.runtime_api = has("runtime");
             c.driver_api = has("driver"); c.nvtx = has("nvtx"); c.overhead = has("overhead");
         }
-        if let Some(s) = v("FTA_TRACE_HW") { c.hw_trace = s != "0"; }
+        // HW event-system timestamps (Blackwell HES) are opt-in: new driver path, active in every traced
+        // process including dormant `launch` targets; enable with FTA_TRACE_HW=1 only.
+        if let Some(s) = v("FTA_TRACE_HW") { c.hw_trace = s == "1"; }
         if let Some(s) = v("FTA_TRACE_FLUSH_MS") { c.flush_ms = s.parse().unwrap_or(c.flush_ms); }
         if let Some(s) = v("FTA_TRACE_BUF_MB") { c.buffer_bytes = s.parse::<usize>().unwrap_or(8) << 20; }
         c

@@ -39,7 +39,7 @@ impl PmSeries {
 #[derive(Debug, Clone)]
 pub struct PmCfg { pub device_index: usize, pub interval_ns: u64, pub hw_buffer: usize, pub max_samples: u32, pub decode_period: Duration }
 impl Default for PmCfg {
-    fn default() -> Self { Self { device_index: 0, interval_ns: 100_000, hw_buffer: 256 << 20, max_samples: 20_000, decode_period: Duration::from_millis(100) } }
+    fn default() -> Self { Self { device_index: 0, interval_ns: 100_000, hw_buffer: 64 << 20, max_samples: 20_000, decode_period: Duration::from_millis(100) } }
 }
 
 struct Inner {
@@ -185,5 +185,23 @@ impl PmSampler {
         self.inner = None;
         let s = std::mem::take(&mut *inner.series.lock().unwrap_or_else(|p| p.into_inner()));
         Ok(s)
+    }
+}
+
+/// Every exit path that did not call `stop` (error, panic unwind) still stops and disables PM sampling,
+/// so device-wide sampling is never left running for the driver to clean up.
+impl Drop for PmSampler {
+    fn drop(&mut self) {
+        let Some(t) = self.thread.take() else { return };
+        self.stop.store(true, Ordering::Relaxed);
+        if let Ok((inner, _)) = t.join() {
+            let c = inner.c;
+            let mut st = ffi::PM_Obj_Params::new();
+            st.pPmSamplingObject = inner.obj;
+            let _ = ccall!(c, cuptiPmSamplingStop, &mut st);
+            let mut d = ffi::PM_Obj_Params::new();
+            d.pPmSamplingObject = inner.obj;
+            let _ = ccall!(c, cuptiPmSamplingDisable, &mut d);
+        }
     }
 }
