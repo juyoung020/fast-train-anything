@@ -247,7 +247,7 @@ fn step_index(steps: &Steps, t: u64) -> Option<usize> {
 }
 
 fn finding(id: &str, sev: f64, where_: String, evidence: String) -> Finding {
-    Finding { id: id.into(), severity: (sev.clamp(0.0, 1.0) * 1e4).round() / 1e4, where_, evidence, techniques: techniques::for_rule(id) }
+    Finding { id: id.into(), severity: (sev.clamp(0.0, 1.0) * 1e4).round() / 1e4, where_, evidence, techniques: techniques::for_rule(id), ..Default::default() }
 }
 
 fn metric(k: &KernelStat, keys: &[&str]) -> Option<f64> {

@@ -219,45 +219,64 @@ impl CpuReport {
     }
 
     /// Findings for the fta-prof analyzer (cpu-oversubscription, lock-contention, python-overhead,
-    /// gpu-sync wait, io wait, page faults).
+    /// gpu-sync wait, io wait, page faults). `techniques` are ids of `ontology/techniques/*.md`,
+    /// ordered like `tfa query --bottleneck <b>` ranks them for the matching vocab bottleneck
+    /// (thread-oversubscription, lock-contention, host-sync, dataloader-stall, python-overhead,
+    /// memory-capacity); `tests/ontology_ids.rs` checks every id exists.
     pub fn findings(&self) -> Vec<model::Finding> {
         let mut out = vec![];
         let total = self.samples.max(1) as f64;
         let wait = |r: &str| self.threads.iter().map(|t| *t.waiting.get(r).unwrap_or(&0)).sum::<u64>() as f64;
         let obs = self.runnable_observations.max(1) as f64;
+        // ETW states come from exact kernel transitions; user-mode states from sampled snapshots
+        let exact = self.backend.name == "windows-etw";
+        let conf = |base: f64| if exact { (base + 0.1).min(0.95) } else { base };
+        let ids = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let mut push = |id: &str, sev: f64, where_: String, evidence: String, tech: &[&str], confidence: f64, action: &str| {
+            out.push(model::Finding { id: id.into(), severity: sev, where_, evidence, techniques: ids(tech), confidence, expected_gain: sev.clamp(0.0, 1.0), action: action.into() });
+        };
         if self.runnable_observations > 0 && self.oversubscribed_ticks as f64 / obs > 0.05 {
-            out.push(model::Finding {
-                id: "cpu-oversubscription".into(),
-                severity: self.oversubscribed_ticks as f64 / obs,
-                where_: format!("pid {}", self.pid),
-                evidence: format!("runnable threads > {} cores in {}/{} observations (max {}, mean {:.1})", self.cores, self.oversubscribed_ticks, self.runnable_observations, self.max_runnable, self.mean_runnable),
-                techniques: vec!["thread-oversubscription-guard".into(), "cgroup-aware-worker-count".into(), "thread-affinity-pinning".into()],
-                ..Default::default()
-            });
+            push("cpu-oversubscription", self.oversubscribed_ticks as f64 / obs, format!("pid {}", self.pid),
+                format!("runnable threads > {} cores in {}/{} observations (max {}, mean {:.1})", self.cores, self.oversubscribed_ticks, self.runnable_observations, self.max_runnable, self.mean_runnable),
+                &["thread-oversubscription-guard", "batch-outer-parallel-inner-serial", "thread-affinity-pinning", "atomic-chunk-work-stealing", "cgroup-aware-worker-count"],
+                conf(0.7), "cap worker threads × inner library threads at the core count (e.g. OMP/MKL/torch threads = 1 inside process pools)");
         }
         let lock = wait("lock");
         if lock / total > 0.05 {
-            out.push(model::Finding { id: "lock-contention".into(), severity: lock / total, where_: top_wait_where(&self.folded_wait, "lock"), evidence: format!("{:.0} lock-wait samples / {:.0}", lock, total), techniques: vec!["per-thread-model-data-pool".into(), "dynamic-work-queue-threads".into(), "spin-then-sleep-worker-wait".into()], ..Default::default() });
+            push("lock-contention", lock / total, top_wait_where(&self.folded_wait, "lock"), format!("{:.0} lock-wait samples / {:.0}", lock, total),
+                &["spin-then-sleep-worker-wait", "per-thread-model-data-pool", "per-thread-duplicate-accumulator", "atomic-chunk-work-stealing", "dynamic-work-queue-threads"],
+                conf(0.7), "shrink or split the critical section shown in `where`; give each thread its own data instead of a shared lock");
         }
         let gil = wait("gil");
         if gil / total > 0.05 {
-            out.push(model::Finding { id: "lock-contention".into(), severity: gil / total, where_: "CPython GIL".into(), evidence: format!("{:.0} GIL-wait samples", gil), techniques: vec!["block-idle-threads-on-queue".into(), "batched-signal-thread".into(), "process-pool-episode-parallel".into()], ..Default::default() });
+            push("lock-contention", gil / total, "CPython GIL".into(), format!("{:.0} GIL-wait samples", gil),
+                &["process-pool-episode-parallel", "block-idle-threads-on-queue", "batched-signal-thread", "compiled-hotspot-with-python-fallback"],
+                conf(0.6), "move Python-heavy work to processes, or release the GIL in compiled code");
         }
         let gs = wait("gpu-sync");
         if gs / total > 0.05 {
-            out.push(model::Finding { id: "host-sync-in-loop".into(), severity: gs / total, where_: top_wait_where(&self.folded_wait, "gpu-sync"), evidence: format!("{:.0} samples blocked in CUDA synchronize APIs", gs), techniques: vec!["cuda-graph-capture".into(), "jit-whole-step".into(), "device-tensor-hyperparams".into()], ..Default::default() });
+            push("host-sync-in-loop", gs / total, top_wait_where(&self.folded_wait, "gpu-sync"), format!("{:.0} samples blocked in CUDA synchronize APIs", gs),
+                &["cuda-graph-capture", "no-host-sync", "jit-whole-step", "async-dispatch-no-sync"],
+                conf(0.75), "remove the synchronising call in the step loop (.item()/.cpu()/print/explicit synchronize) or batch it every N steps");
         }
         let io = wait("io");
         if io / total > 0.05 {
-            out.push(model::Finding { id: "data-loader-stall".into(), severity: io / total, where_: top_wait_where(&self.folded_wait, "io"), evidence: format!("{:.0} samples in I/O wait", io), techniques: vec!["async-prefetch-overlap".into(), "pinned-host-staging".into(), "pretokenized-memmap-dataset".into()], ..Default::default() });
+            push("data-loader-stall", io / total, top_wait_where(&self.folded_wait, "io"), format!("{:.0} samples in I/O wait", io),
+                &["async-prefetch-overlap", "pinned-host-staging", "pretokenized-memmap-dataset", "bounded-prefetch-pump"],
+                conf(0.65), "prefetch the next batch on a background worker / pre-convert the dataset to a memory-mappable format");
         }
         let run: u64 = self.category_totals.values().sum();
         let interp = *self.category_totals.get("interpreter").unwrap_or(&0) + *self.category_totals.get("python").unwrap_or(&0);
         if run > 0 && interp as f64 / run as f64 > 0.3 {
-            out.push(model::Finding { id: "python-overhead".into(), severity: interp as f64 / total, where_: self.hot_python_functions.first().or(self.hot_functions.first()).map(|h| h.0.clone()).unwrap_or_default(), evidence: format!("{}/{} running samples inside the Python interpreter", interp, run), techniques: vec!["cuda-graph-capture".into(), "jit-whole-step".into(), "vmap-batching".into(), "torch-compile-fullgraph".into()], ..Default::default() });
+            push("python-overhead", interp as f64 / total, self.hot_python_functions.first().or(self.hot_functions.first()).map(|h| h.0.clone()).unwrap_or_default(),
+                format!("{}/{} running samples inside the Python interpreter", interp, run),
+                &["cuda-graph-capture", "jit-whole-step", "vmap-batching", "codegen-from-model", "torch-compile-fullgraph"],
+                if self.python.frames_recovered { conf(0.75) } else { conf(0.55) }, "vectorise or compile the hot Python function shown in `where`");
         }
         if self.page_fault_rate_hz > 50_000.0 {
-            out.push(model::Finding { id: "page-faults".into(), severity: 0.05, where_: format!("pid {}", self.pid), evidence: format!("{:.0} page faults/s", self.page_fault_rate_hz), techniques: vec!["pinned-host-staging".into(), "liveness-buffer-reuse".into(), "scratch-object-reuse".into()], ..Default::default() });
+            push("page-faults", 0.05, format!("pid {}", self.pid), format!("{:.0} page faults/s", self.page_fault_rate_hz),
+                &["liveness-buffer-reuse", "scratch-object-reuse", "pinned-host-staging"],
+                0.5, "reuse buffers across steps instead of allocating fresh memory");
         }
         out
     }

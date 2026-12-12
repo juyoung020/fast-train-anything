@@ -45,7 +45,7 @@ fn ncu_full(exe: &Path) -> Option<(bool, f64)> {
     let t = Instant::now();
     let o = Command::new(ncu()).args(["--set", "full", "-k", "regex:^(big|tiny)$", "-c", "2", "--csv"]).arg(exe).arg("20").output().ok()?;
     let txt = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
-    Some((!denied(&txt) && txt.contains("\"big")), t.elapsed().as_secs_f64()))
+    Some((!denied(&txt) && txt.contains("\"big"), t.elapsed().as_secs_f64()))
 }
 
 #[test]

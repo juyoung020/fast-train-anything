@@ -9,7 +9,8 @@
 //!   / window wall time, EWMA) sets the off-time so that on-cost x duty <= `overhead_pct` budget.
 //! - Anomaly: median step time of the window > `threshold` x the ring baseline median, and the
 //!   difference is significant (Mann-Whitney p < 0.01) -> the last `keep` windows are analysed and
-//!   written to `<out>/anomaly-<n>/` (same files as `fta-prof run`), with a cooldown.
+//!   written to `<out>/anomaly-<n>/` (same files as `fta-prof run`); the new level then becomes the
+//!   baseline, so a persistent slowdown is reported once.
 //! - Remote trigger: `fta-prof trigger <out> capture` (or `stop`) writes `<out>/daemon.req`;
 //!   a capture saves the next window as `<out>/capture-<n>/`.
 //! - Status: `<out>/daemon.json` is rewritten every cycle.
@@ -152,6 +153,7 @@ pub fn run(o: &Opts) -> Result<serde_json::Value, String> {
     let mut capture_next = false;
     let mut events: Vec<serde_json::Value> = vec![];
     let mut on_wall = 0.0f64;
+    let mut last_window = json!(null);
     let stop_reason;
     let left = |b: &Option<Budget>| b.map(|b| b.remaining().as_secs_f64()).unwrap_or(f64::MAX);
     let sleep_until = |secs: f64, budget: &Option<Budget>, child: &mut Option<std::process::Child>| -> bool {
@@ -165,12 +167,12 @@ pub fn run(o: &Opts) -> Result<serde_json::Value, String> {
             std::thread::sleep((end - now).min(Duration::from_millis(50)));
         }
     };
-    let status = |windows, steps_total, anomalies, captures, det: &Detector, duty: &Duty, stop: &str, on_wall: f64, events: &[serde_json::Value]| json!({
+    let status = |windows, steps_total, anomalies, captures, det: &Detector, duty: &Duty, stop: &str, on_wall: f64, events: &[serde_json::Value], last_window: &serde_json::Value| json!({
         "verdict": "info", "pid": pid, "out": out.display().to_string(), "state": stop, "uptime_s": (t0.elapsed().as_secs_f64() * 100.0).round() / 100.0,
         "windows": windows, "steps_seen": steps_total, "ring_steps": det.ring.len(),
         "baseline_step_us": stats::median(&det.ring.iter().map(|&x| x as f64).collect::<Vec<_>>()) / 1e3,
         "overhead": {"budget_pct": duty.budget_pct, "on_window_pct": duty.ewma_on_pct, "duty": duty.duty(1.0), "avg_pct": duty.ewma_on_pct.map(|e| e * on_wall / t0.elapsed().as_secs_f64().max(1e-9))},
-        "anomalies": anomalies, "captures": captures, "events": events.iter().rev().take(20).collect::<Vec<_>>(),
+        "anomalies": anomalies, "captures": captures, "last_window": last_window, "events": events.iter().rev().take(20).collect::<Vec<_>>(),
     });
     loop {
         // remote requests
@@ -207,6 +209,7 @@ pub fn run(o: &Opts) -> Result<serde_json::Value, String> {
         windows += 1;
         steps_total += steps.len();
         let (anom, mb, mw, p) = det.judge(&steps);
+        last_window = json!({"steps": steps.len(), "median_step_us": stats::median(&steps.iter().map(|&x| x as f64).collect::<Vec<_>>()) / 1e3, "overhead_pct": ov, "p_vs_baseline": p, "records": recs.len()});
         wins.push_back(Window { recs, steps: steps.clone() });
         while wins.len() > o.keep_windows.max(1) { wins.pop_front(); }
         if anom && cooldown == 0 {
@@ -228,9 +231,10 @@ pub fn run(o: &Opts) -> Result<serde_json::Value, String> {
             let r = save_windows(&dir, &t.dec.out, &last, "capture", "remote capture request".into());
             events.push(json!({"t_s": (t0.elapsed().as_secs_f64() * 10.0).round() / 10.0, "event": "capture", "dir": dir.display().to_string(), "error": r.err()}));
         }
-        // anomalous windows do not move the baseline
-        if !anom { det.push(&steps); }
-        let _ = std::fs::write(out.join("daemon.json"), status(windows, steps_total, anomalies, captures, &det, &duty, "running", on_wall, &events).to_string());
+        // a reported regression becomes the new baseline (a persistent slowdown is reported once);
+        // anomalous windows inside the cooldown do not move the baseline
+        if anom && cooldown == o.cooldown_windows { det.ring.clear(); det.push(&steps); } else if !anom { det.push(&steps); }
+        let _ = std::fs::write(out.join("daemon.json"), status(windows, steps_total, anomalies, captures, &det, &duty, "running", on_wall, &events, &last_window).to_string());
         let _ = wall_ns;
         // overhead control: stay dormant long enough to meet the budget
         let off = duty.off_s(o.window_s).min(left(&budget));
@@ -238,7 +242,7 @@ pub fn run(o: &Opts) -> Result<serde_json::Value, String> {
     }
     let _ = fta_gpu_trace::control::send(&ctl, "off");
     if let Some(mut c) = child { let _ = c.kill(); let _ = c.wait(); }
-    let v = status(windows, steps_total, anomalies, captures, &det, &duty, &stop_reason, on_wall, &events);
+    let v = status(windows, steps_total, anomalies, captures, &det, &duty, &stop_reason, on_wall, &events, &last_window);
     let _ = std::fs::write(out.join("daemon.json"), v.to_string());
     Ok(v)
 }

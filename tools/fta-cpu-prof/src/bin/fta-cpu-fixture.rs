@@ -3,6 +3,7 @@
 //!   `fta-cpu-fixture work <threads> <units>`     — `units` blocks of 10k LCG steps split over threads
 //!   `fta-cpu-fixture worklock <threads> <units>` — the same work, each block under one shared mutex
 //!     plus a short sleep every 64 blocks (context switches, lock waits)
+//!   With `FTA_FIXTURE_GATE=1` the work starts after one line on stdin (used by `fta-cpu-bench`).
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -54,6 +55,11 @@ fn work_locked(m: Arc<Mutex<u64>>, units: u64) {
 }
 
 fn fixed_work(locked: bool, threads: usize, units: u64) {
+    if std::env::var_os("FTA_FIXTURE_GATE").is_some() {
+        // benchmark gate: start the timed work only when the harness says so (profiler attached)
+        let mut l = String::new();
+        let _ = std::io::stdin().read_line(&mut l);
+    }
     let t = Instant::now();
     let m = Arc::new(Mutex::new(0u64));
     let hs: Vec<_> = (0..threads).map(|i| {

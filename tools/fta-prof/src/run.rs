@@ -300,6 +300,7 @@ pub fn launch(cmd: &[String], out: &Path) -> Result<u32, String> {
     let (trace, ctl) = (std::fs::canonicalize(out).unwrap_or(out.to_path_buf()).join("gpu.fgt"), std::fs::canonicalize(out).unwrap_or(out.to_path_buf()).join("gpu.ctl"));
     let mut env = vec![("CUDA_INJECTION64_PATH".to_string(), lib.display().to_string()), ("FTA_TRACE_MODE".into(), "dormant".into())];
     env.extend(fta_gpu_trace_env(&trace, &ctl));
+    no_inherit_std_handles();
     let child = spawn(cmd, &env, &out.join("target.log"))?;
     let pid = child.id();
     let rec = launch_record(pid);
@@ -370,3 +371,19 @@ pub fn finish(s: Session, contract: Option<&Path>, mut info: RunInfo) -> Result<
     if s.meta.overhead_pct.is_none() { info.notes.push("profiler overhead: not reported by collectors".into()); }
     Ok(crate::finalize(s, &cfg, c.as_ref(), info))
 }
+
+/// The long-lived child of `launch` must not inherit our stdout/stderr (a caller that waits for
+/// our output pipe, e.g. the MCP server, would otherwise block until the training ends).
+#[cfg(windows)]
+fn no_inherit_std_handles() {
+    extern "system" {
+        fn GetStdHandle(n: u32) -> *mut std::ffi::c_void;
+        fn SetHandleInformation(h: *mut std::ffi::c_void, mask: u32, flags: u32) -> i32;
+    }
+    // STD_OUTPUT_HANDLE = -11, STD_ERROR_HANDLE = -12, HANDLE_FLAG_INHERIT = 1
+    for n in [-11i32 as u32, -12i32 as u32] {
+        unsafe { let h = GetStdHandle(n); if !h.is_null() { SetHandleInformation(h, 1, 0); } }
+    }
+}
+#[cfg(not(windows))]
+fn no_inherit_std_handles() {}

@@ -13,7 +13,10 @@ __global__ void tiny(float* x) { if (threadIdx.x == 0) x[0] += 1.0f; }
 
 int main(int argc, char** argv) {
     int steps = argc > 1 ? atoi(argv[1]) : 200;
-    int slow_after = argc > 2 ? atoi(argv[2]) : -1;  // step-time regression (daemon anomaly test)
+    // step-time regression for the daemon anomaly test: after this many seconds every step also
+    // busy-waits 20 ms on the host (busy-wait, not sleep: Windows sleep granularity varies with the timer resolution)
+    double slow_after_s = argc > 2 ? atof(argv[2]) : -1.0;
+    auto t_start = std::chrono::steady_clock::now();
     const int n = 1 << 22;
     std::vector<float> h(n, 1.0f);  // pageable
     float* d; cudaMalloc(&d, n * sizeof(float));
@@ -23,7 +26,11 @@ int main(int argc, char** argv) {
         big<<<(n + 255) / 256, 256>>>(d, n);
         for (int t = 0; t < 8; t++) tiny<<<1, 32>>>(d);
         cudaDeviceSynchronize();
-        std::this_thread::sleep_for(std::chrono::milliseconds(slow_after >= 0 && s >= slow_after ? 8 : 2));  // host work while GPU idles
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));  // host work while GPU idles
+        if (slow_after_s >= 0 && std::chrono::duration<double>(std::chrono::steady_clock::now() - t_start).count() > slow_after_s) {
+            auto t = std::chrono::steady_clock::now();
+            while (std::chrono::steady_clock::now() - t < std::chrono::milliseconds(20)) {}
+        }
         nvtxRangePop();
     }
     cudaFree(d);

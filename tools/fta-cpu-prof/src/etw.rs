@@ -120,7 +120,7 @@ struct EventTraceLogfileW {
     buffers_read: u32,
     process_trace_mode: u32,
     current_event: [u64; 11],   // EVENT_TRACE (88 bytes)
-    logfile_header: [u64; 36],  // TRACE_LOGFILE_HEADER (288 bytes)
+    logfile_header: [u64; 35],  // TRACE_LOGFILE_HEADER (280 bytes)
     buffer_callback: *mut c_void,
     buffer_size: u32,
     filled: u32,
@@ -222,6 +222,13 @@ fn new_props(flags: u32, ncpu: u32) -> Box<PropsBuf> {
 struct Session { handle: u64, name: Vec<u16>, ncpu: u32, stopped: bool, lost: u32, rt_lost: u32, interval_restore: Option<u32> }
 
 impl Session {
+    /// `ControlTraceW(QUERY)`: (buffers written, events lost, real-time buffers lost, enable flags).
+    fn query(&self) -> (u32, u32, u32, u32) {
+        let mut p = new_props(0, self.ncpu);
+        let st = unsafe { ControlTraceW(0, self.name.as_ptr(), &mut p.p, 0) };
+        if st != 0 { return (u32::MAX, st, 0, 0); }
+        (p.p.buffers_written, p.p.events_lost, p.p.real_time_buffers_lost, p.p.enable_flags)
+    }
     fn stop(&mut self) {
         if self.stopped { return; }
         self.stopped = true;
@@ -304,10 +311,12 @@ fn start_session(hz: u32, pmu: bool, notes: &mut Vec<String>) -> Result<(Session
     let mut sel = PmcSel::default();
     if pmu {
         let srcs = profile_sources();
-        let pick = |cands: &[&str]| srcs.iter().find(|(n, _)| cands.iter().any(|c| n.eq_ignore_ascii_case(c))).cloned();
+        // candidates in preference order (Intel names first, then AMD's)
+        let pick = |cands: &[&str]| cands.iter().find_map(|c| srcs.iter().find(|(n, _)| n.eq_ignore_ascii_case(c)).cloned());
         let mut chosen: Vec<(String, u32)> = vec![];
-        for (slot, cands) in [(0, &["TotalCycles", "UnhaltedCoreCycles", "TotalIssues"][..]), (1, &["InstructionRetired"][..]), (2, &["LLCMisses", "CacheMisses", "DcacheMisses"][..]), (3, &["BranchMispredictions"][..])] {
+        for (slot, cands) in [(0, &["TotalCycles", "UnhaltedCoreCycles"][..]), (1, &["InstructionRetired", "FRRetiredx86Instructions"][..]), (2, &["LLCMisses", "CacheMisses", "DcacheMisses"][..]), (3, &["BranchMispredictions", "FRRetiredBranchesMispredicted"][..])] {
             if let Some(s) = pick(cands) {
+                if chosen.iter().any(|c| c.1 == s.1) { continue; }
                 let i = chosen.len();
                 chosen.push(s);
                 match slot { 0 => sel.cycles = Some(i), 1 => sel.instr = Some(i), 2 => sel.cache = Some(i), _ => sel.branch = Some(i) }
@@ -462,7 +471,7 @@ impl Consumer {
                     if self.is_target(t) { self.trans.push(Tr { ts, tid: t, kind: TR_READIED, wait: 0, stack: NO_STACK }); }
                 }
                 1 | 3 => { if u32a(0) == self.pid { self.tids.insert(u32a(4)); } }
-                2 | 4 => { if u32a(0) == self.pid && op == 2 { self.tids.remove(&u32a(4)); } }
+                // thread end: keep the tid — its final CSwitch (PMC delta, last transition) may still follow
                 _ => {}
             }
         }
@@ -544,6 +553,7 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
 
     // target: spawn suspended so no thread is missed, or attach
     let mut child = None;
+    let spawned = matches!(cfg.target, Target::Spawn(_));
     let pid = match &cfg.target {
         Target::Attach(p) => *p,
         Target::Spawn(cmd) => {
@@ -612,6 +622,7 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
     std::thread::sleep(Duration::from_millis(30));
     let t_start = Instant::now();
     let t0_ns = win::qpc_ns();
+    let cpu0 = win::self_cpu_ns();
     if child.is_some() { unsafe { NtResumeProcess(hproc) }; }
 
     let mut mods = Modules { list: vec![], last_refresh: None };
@@ -656,6 +667,7 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
     }
     for r in &initial { name_thread(r.tid, &mut thread_names); }
     let wall_ns = win::qpc_ns() - t0_ns;
+    let cpu_run = win::self_cpu_ns().saturating_sub(cpu0);
     py_stop.store(true, Ordering::Relaxed);
     let py = py_thread.map(|t| t.join().ok()).flatten();
     // final page-fault count (process may be gone)
@@ -663,10 +675,17 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
         let (_, pf, found) = win::parse_snapshot(&snap, pid, &mut rows);
         if found { last_pf = pf; }
     }
+    let q = sess.query();
+    notes.push(format!("ETW session before stop: buffers written {}, events lost {}, rt buffers lost {}, flags {:#x}", q.0, q.1, q.2, q.3));
     sess.stop();
     let st = proc_thread.join().map_err(|_| "ETW consumer panicked".to_string())?;
-    let c = unsafe { Box::from_raw(cptr as *mut Consumer) };
-    if let Err(e) = st { return Err(e); }
+    let mut c = unsafe { Box::from_raw(cptr as *mut Consumer) };
+    c.samples.sort_by_key(|s| s.ts);
+    match st {
+        Err(e) => return Err(e),
+        Ok(0) => {}
+        Ok(code) => notes.push(format!("ETW: ProcessTrace returned {code}")),
+    }
     mods.refresh(hproc);
     if let Some(mut ch) = child {
         if !exited { let _ = ch.kill(); }
@@ -749,7 +768,20 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
     // wait / ready intervals → samples on the hz grid
     let mut by_tid: HashMap<u32, Vec<Tr>> = HashMap::new();
     for t in &c.trans { by_tid.entry(t.tid).or_default().push(*t); }
-    let init_state: HashMap<u32, (u32, u32)> = initial.iter().map(|r| (r.tid, (r.state, r.wait))).collect();
+    // real-time buffers arrive per CPU: restore time order per thread (stable: Out before In at equal ts)
+    for v in by_tid.values_mut() { v.sort_by_key(|t| t.ts); }
+    if std::env::var_os("FTA_ETW_DEBUG").is_some() {
+        for (tid, v) in &by_tid {
+            let mut k = [0u32; 4];
+            let mut wr: std::collections::BTreeMap<u8, u32> = Default::default();
+            let mut in_st = 0;
+            for t in v { k[t.kind as usize] += 1; if t.kind == TR_OUT_WAIT { *wr.entry(t.wait).or_default() += 1; } if t.kind == TR_IN && t.stack != NO_STACK { in_st += 1; } }
+            notes.push(format!("debug tid {tid} ({}): in {} out-ready {} out-wait {} readied {} in-with-stack {in_st} wait reasons {wr:?}", thread_names.get(tid).cloned().unwrap_or_default(), k[0], k[1], k[2], k[3]));
+        }
+        notes.push(format!("debug profile sources: {:?}", profile_sources()));
+    }
+    // a spawned target was created suspended: its first state comes from its first transition
+    let init_state: HashMap<u32, (u32, u32)> = initial.iter().map(|r| (r.tid, if spawned { (2, 0) } else { (r.state, r.wait) })).collect();
     // runnable-count sweep on the grid: +1/-1 deltas
     let ngrid = (wall_ns / period_ns + 1) as usize;
     let mut runnable_delta = vec![0i32; ngrid + 1];
@@ -845,7 +877,7 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
         let (cy, ins) = (g(pmc.cycles), g(pmc.instr));
         PmuCounters {
             available: true,
-            reason: format!("ETW PMC on CSwitch, per-CPU deltas charged to target threads: {:?}", pmc.names),
+            reason: format!("ETW PMC sources {:?} read on every CSwitch; per-CPU deltas charged to the target thread switched out (counts up to each thread's last switch)", pmc.names),
             cycles: cy,
             instructions: ins,
             cache_misses: g(pmc.cache),
@@ -854,6 +886,7 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
         }
     };
     rep.notes = notes;
+    rep.notes.push(format!("profiler process CPU {:.0} ms over {:.2} s ({:.1}% of one core): ETW consumer (all system events are filtered here) + Python poller", cpu_run as f64 / 1e6, secs, cpu_run as f64 / wall_ns.max(1) as f64 * 100.0));
     rep.notes.push(format!(
         "ETW: {} events, {} target stack walks, {running_samples} running samples, {} target transitions; lost events {} / real-time buffers lost {}; {wait_stack_fallback} wait intervals used the last known stack",
         c.events, c.stack_events, c.trans.len(), sess.lost, sess.rt_lost
@@ -902,7 +935,9 @@ mod tests {
         assert_eq!(std::mem::size_of::<EventTraceProperties>(), 120);
         assert_eq!(std::mem::size_of::<EventHeader>(), 80);
         assert_eq!(std::mem::size_of::<EventRecord>(), 112);
-        assert_eq!(std::mem::size_of::<EventTraceLogfileW>(), 456);
+        assert_eq!(std::mem::size_of::<EventTraceLogfileW>(), 448);
+        assert_eq!(std::mem::offset_of!(EventTraceLogfileW, event_record_callback), 424);
+        assert_eq!(std::mem::offset_of!(EventTraceLogfileW, context), 440);
         assert_eq!(std::mem::size_of::<ClassicEventId>(), 24);
         assert_eq!(std::mem::size_of::<ExtItem>(), 16);
     }

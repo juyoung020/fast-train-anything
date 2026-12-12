@@ -85,7 +85,7 @@ pub fn encode(b: &Bundle) -> Vec<u8> {
     let s = &b.session;
     let t0 = s.t0();
     let mut out = pb();
-    let mut packet = |out: &mut Pb, p: Pb| { out.msg(1, p); };
+    let packet = |out: &mut Pb, p: Pb| { out.msg(1, p); };
     // sequence start: clear incremental state, all timestamps on clock 64 (incremental)
     let mut first = pb();
     first.u64(P_SEQ_ID, SEQ).u64(P_SEQ_FLAGS, SEQ_CLEARED).msg(P_DEFAULTS, { let mut d = pb(); d.u64(58, CLOCK_ID); d });
@@ -102,7 +102,9 @@ pub fn encode(b: &Bundle) -> Vec<u8> {
     let mut descs = vec![proc_track(HOST, 1, "Host"), proc_track(GPU, 2, &format!("GPU {}", s.meta.gpu_name)), proc_track(DEV, 3, "Device counters"), proc_track(ANA, 4, "fta-prof analysis")];
     let mut threads: Vec<u64> = s.gpu.iter().filter(|e| !e.kind.is_device_work()).map(|e| e.thread.unwrap_or(0)).chain(s.cpu.iter().map(|c| c.thread)).collect();
     threads.sort_unstable(); threads.dedup();
-    let th_uuid = |t: u64| 0x1000_0000_0000 + t;
+    // small track uuids keep every event's varint short
+    let th_index: HashMap<u64, u64> = threads.iter().enumerate().map(|(i, &t)| (t, 16 + i as u64)).collect();
+    let th_uuid = |t: u64| th_index[&t];
     for &t in &threads {
         let mut d = track(th_uuid(t), &format!("thread {t}"), None);
         let mut td = pb(); td.u64(1, 1).u64(2, t & 0x7fff_ffff).str(5, &format!("thread {t}"));
@@ -111,14 +113,17 @@ pub fn encode(b: &Bundle) -> Vec<u8> {
     }
     let mut streams: Vec<u32> = s.gpu.iter().filter(|e| e.kind.is_device_work()).map(|e| e.stream).collect();
     streams.sort_unstable(); streams.dedup();
-    let st_uuid = |x: u32| 0x2000_0000_0000 + x as u64;
+    let base_st = 16 + threads.len() as u64;
+    let st_index: HashMap<u32, u64> = streams.iter().enumerate().map(|(i, &x)| (x, base_st + i as u64)).collect();
+    let st_uuid = |x: u32| st_index[&x];
     for &x in &streams { descs.push(track(st_uuid(x), &format!("Stream {x}"), Some(GPU))); }
     let counters = ["sm_clock_mhz", "mem_clock_mhz", "power_w", "temp_c", "util_gpu", "util_mem"];
-    let ct_uuid = |i: usize| 0x3000_0000_0000 + i as u64;
+    let base_ct = base_st + streams.len() as u64;
+    let ct_uuid = |i: usize| base_ct + i as u64;
     if !s.device.is_empty() {
         for (i, c) in counters.iter().enumerate() { let mut d = track(ct_uuid(i), c, Some(DEV)); d.msg(8, pb()); descs.push(d); }
     }
-    let (steps_t, idle_t) = (0x4000_0000_0001u64, 0x4000_0000_0002u64);
+    let (steps_t, idle_t) = (5u64, 6u64);
     descs.push(track(steps_t, "steps", Some(ANA)));
     descs.push(track(idle_t, "GPU idle (critical path)", Some(ANA)));
     for d in descs { let mut p = pb(); p.u64(P_SEQ_ID, SEQ).msg(P_TRACK_DESC, d); packet(&mut out, p); }
@@ -150,7 +155,7 @@ pub fn encode(b: &Bundle) -> Vec<u8> {
     for c in &s.cpu {
         let name = c.stack.last().map(|f| f.func.clone()).unwrap_or_else(|| "sample".into());
         let state = match &c.state { CpuState::Running => "Running".to_string(), CpuState::Ready => "Ready".into(), CpuState::Waiting { reason } => format!("Waiting:{reason}") };
-        let stack = c.stack.iter().rev().take(16).map(|f| format!("{}!{}", f.module, f.func)).collect::<Vec<_>>().join(" <- ");
+        let stack = c.stack.iter().rev().take(6).map(|f| format!("{}!{}", f.module, f.func)).collect::<Vec<_>>().join(" <- ");
         ev.push(Ev { ts: c.ts_ns, ty: T_INSTANT, track: th_uuid(c.thread), name, cat: "cpu", flow: None, tflow: None, value: 0.0, args: vec![("state", Arg::S(state)), ("stack", Arg::S(stack))], other: 0 });
     }
     for d in &s.device {
@@ -276,7 +281,8 @@ mod tests {
         assert!(names.contains("cudaLaunchKernel") && names.contains("k") && names.contains("main"));
         // deltas sum back to the last event time (last kernel end or last step end)
         assert!(ts >= 1_000_000 + 99 * 10_000 + 8_000, "{ts}");
-        // interning: each name appears once in interned data even with 100 events
-        assert!(bytes.len() < 100 * 2 * 40, "{}", bytes.len());
+        // interned names + delta timestamps: several times smaller than the Chrome JSON of the same bundle
+        let js = serde_json::to_vec(&crate::output::chrome_trace(&b)).unwrap().len();
+        assert!(bytes.len() * 2 < js, "perfetto {} B vs chrome json {js} B", bytes.len());
     }
 }

@@ -264,7 +264,7 @@ impl Dag {
                 }
                 st[i] = s0; en[i] = e0; sb[i] = b; eb[i] = be;
                 done += 1;
-                for &j in &succ[i] { indeg[j] -= 1; if indeg[j] == 0 { q.push(j); } }
+                for &j in &succ[i] { if indeg[j] > 0 { indeg[j] -= 1; if indeg[j] == 0 { q.push(j); } } }
             }
             if done >= n { break; }
             // cycle (inconsistent timestamps): release the earliest unfinished node

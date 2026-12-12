@@ -126,3 +126,149 @@ fn python_hot_function_and_waits() {
         eprintln!("NOTE: Python frames not recovered: {}", r.python.reason);
     }
 }
+
+#[test]
+fn stop_handle_from_another_thread() {
+    let mut child = std::process::Command::new(FIX).args(["mixed", "10"]).spawn().unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    let h = fta_cpu_prof::StopHandle::new();
+    let running = fta_cpu_prof::start(Cfg { target: Target::Attach(child.id()), stop: Some(h.clone()), ..Default::default() });
+    assert!(!running.stop_handle().is_stopped());
+    let h2 = h.clone();
+    let stopper = std::thread::spawn(move || { std::thread::sleep(Duration::from_millis(600)); h2.stop(); Instant::now() });
+    let (rep, samples) = running.join().expect("join");
+    let stopped_at = stopper.join().unwrap();
+    let lag = stopped_at.elapsed();
+    // the attached target keeps running after an early stop
+    assert!(child.try_wait().unwrap().is_none(), "attached target must survive the stop");
+    let _ = child.kill();
+    let _ = child.wait();
+    eprintln!("stop→return {lag:?}, wall {:.2}s, {} samples", rep.wall_ns as f64 / 1e9, samples.len());
+    assert!(h.is_stopped());
+    assert!(lag < Duration::from_millis(1500), "stop took {lag:?}");
+    assert!(rep.wall_ns < 2_000_000_000 && !samples.is_empty());
+}
+
+/// CPython interpreters on this machine, by minor version (3.10..=3.14), from the `py` launcher,
+/// uv's managed installs and `FTA_TEST_PYTHONS` (`;`-separated paths).
+fn pythons_by_minor() -> std::collections::BTreeMap<u32, String> {
+    let mut cands: Vec<String> = std::env::var("FTA_TEST_PYTHONS").map(|s| s.split(';').map(String::from).collect()).unwrap_or_default();
+    if let Ok(o) = std::process::Command::new("py").arg("-0p").output() {
+        for l in String::from_utf8_lossy(&o.stdout).lines() {
+            if let Some(i) = l.find(":\\") { cands.push(l[i - 1..].trim().to_string()); }
+        }
+    }
+    if let Some(ad) = std::env::var_os("APPDATA") {
+        if let Ok(rd) = std::fs::read_dir(std::path::Path::new(&ad).join("uv").join("python")) {
+            for e in rd.flatten() { cands.push(e.path().join("python.exe").to_string_lossy().into_owned()); }
+        }
+    }
+    let mut out = std::collections::BTreeMap::new();
+    for c in cands {
+        if !std::path::Path::new(&c).is_file() { continue; }
+        let Ok(o) = std::process::Command::new(&c).args(["-c", "import sys; print(sys.version_info[1], int(getattr(sys, '_is_gil_enabled', lambda: True)()))"]).output() else { continue };
+        let s = String::from_utf8_lossy(&o.stdout);
+        let mut it = s.split_whitespace();
+        let (Some(Ok(minor)), Some("1")) = (it.next().map(|m| m.parse::<u32>()), it.next()) else { continue };
+        if (10..=14).contains(&minor) { out.entry(minor).or_insert(c); }
+    }
+    out
+}
+
+#[test]
+fn python_frames_every_installed_version() {
+    let pys = pythons_by_minor();
+    if pys.is_empty() { eprintln!("SKIP: no CPython 3.10–3.14 found"); return; }
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/py_hot.py");
+    let mut failed = vec![];
+    for (minor, py) in &pys {
+        let cfg = Cfg { target: Target::Spawn(vec![py.clone(), script.into(), "1.5".into()]), ..Default::default() };
+        let (r, _) = fta_cpu_prof::profile(&cfg).unwrap();
+        let top = r.hot_python_functions.first().map(|h| h.0.clone()).unwrap_or_default();
+        let chain = r.folded_cpu.iter().any(|(k, _)| k.contains("py:outer_step (py_hot.py);py:hot_python_function (py_hot.py)"));
+        eprintln!("3.{minor}: {:?} top {top:?} chain {chain}", r.python);
+        // line 8 is the loop body of hot_python_function
+        if !(r.python.frames_recovered && top.starts_with("hot_python_function") && top.ends_with("py_hot.py:8)") && chain) {
+            failed.push(format!("3.{minor} ({py}): {:?} top {top:?} chain {chain}", r.python));
+        }
+    }
+    assert!(failed.is_empty(), "{failed:#?}");
+}
+
+// ---- ETW backend (only when the test process is elevated)
+
+#[cfg(windows)]
+fn etw(args: &[&str]) -> Option<CpuReport> {
+    if !fta_cpu_prof::win::is_admin() { eprintln!("SKIP: not elevated, ETW backend not testable"); return None; }
+    let mut cmd = vec![FIX.to_string()];
+    cmd.extend(args.iter().map(|s| s.to_string()));
+    let cfg = Cfg { target: Target::Spawn(cmd), backend: fta_cpu_prof::BackendPref::Etw, ..Default::default() };
+    let (rep, samples) = fta_cpu_prof::profile(&cfg).expect("etw profile");
+    assert_eq!(rep.backend.name, "windows-etw");
+    assert!(!samples.is_empty());
+    eprintln!("etw notes {:?}\npmu {:?}", rep.notes, rep.pmu);
+    Some(rep)
+}
+
+#[cfg(windows)]
+#[test]
+fn etw_busy_hot_function() {
+    let Some(r) = etw(&["busy", "1.5"]) else { return };
+    let total: u64 = r.folded_cpu.iter().map(|x| x.1).sum();
+    let in_hot: u64 = r.folded_cpu.iter().filter(|(k, _)| k.contains("hot_busy_loop")).map(|x| x.1).sum();
+    eprintln!("hot {:?}", &r.hot_functions[..r.hot_functions.len().min(4)]);
+    assert!(total > 1000, "running samples {total}");
+    assert!(in_hot as f64 > 0.8 * total as f64, "hot_busy_loop in {in_hot}/{total}");
+}
+
+#[cfg(windows)]
+#[test]
+fn etw_lock_and_sleep_waits() {
+    let Some(r) = etw(&["lock", "1.5"]) else { return };
+    let lock: u64 = r.threads.iter().filter(|t| t.name.starts_with("locker")).map(|t| *t.waiting.get("lock").unwrap_or(&0)).sum();
+    let all: u64 = r.threads.iter().filter(|t| t.name.starts_with("locker")).map(|t| t.samples).sum();
+    eprintln!("locker lock-wait {lock}/{all}");
+    assert!(lock as f64 > 0.3 * all as f64, "lock waits {lock}/{all}");
+    assert!(r.findings().iter().any(|f| f.id == "lock-contention"));
+    let Some(r) = etw(&["mixed", "1.5"]) else { return };
+    let s = thread(&r, "sleeper");
+    let b = thread(&r, "busy");
+    eprintln!("sleeper {s:?}\nbusy {b:?}");
+    assert!(*s.waiting.get("sleep").unwrap_or(&0) as f64 > 0.8 * s.samples as f64, "sleeper {s:?}");
+    assert!(b.running as f64 > 0.8 * b.samples as f64, "busy {b:?}");
+}
+
+#[cfg(windows)]
+#[test]
+fn etw_oversubscription_and_stop() {
+    let Some(r) = etw(&["oversub", "1.5"]) else { return };
+    eprintln!("runnable mean {:.1} max {} over {}/{}", r.mean_runnable, r.max_runnable, r.oversubscribed_ticks, r.runnable_observations);
+    assert!(r.findings().iter().any(|f| f.id == "cpu-oversubscription"));
+    let mut child = std::process::Command::new(FIX).args(["busy", "10"]).spawn().unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    let run = fta_cpu_prof::start(Cfg { target: Target::Attach(child.id()), backend: fta_cpu_prof::BackendPref::Etw, ..Default::default() });
+    std::thread::sleep(Duration::from_millis(700));
+    let t = Instant::now();
+    let (rep, _) = run.stop().unwrap();
+    let el = t.elapsed();
+    assert!(child.try_wait().unwrap().is_none());
+    let _ = child.kill();
+    let _ = child.wait();
+    eprintln!("etw stop→results {el:?}");
+    assert!(el < Duration::from_secs(3), "{el:?}");
+    assert!(rep.folded_cpu.iter().any(|(k, _)| k.contains("hot_busy_loop")));
+}
+
+#[cfg(windows)]
+#[test]
+fn etw_python_frames() {
+    if !fta_cpu_prof::win::is_admin() { eprintln!("SKIP: not elevated"); return; }
+    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/py_hot.py");
+    for (minor, py) in pythons_by_minor() {
+        let cfg = Cfg { target: Target::Spawn(vec![py.clone(), script.into(), "1.5".into()]), backend: fta_cpu_prof::BackendPref::Etw, ..Default::default() };
+        let (r, _) = fta_cpu_prof::profile(&cfg).unwrap();
+        let top = r.hot_python_functions.first().map(|h| h.0.clone()).unwrap_or_default();
+        eprintln!("etw 3.{minor}: {:?} top {top:?}", r.python);
+        assert!(r.python.frames_recovered && top.starts_with("hot_python_function"), "3.{minor}: {:?} {top}", r.python);
+    }
+}

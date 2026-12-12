@@ -58,6 +58,7 @@ extern "system" {
     pub(crate) fn GetCurrentThread() -> Handle;
     fn QueryThreadCycleTime(h: Handle, cyc: *mut u64) -> i32;
     fn IsWow64Process(h: Handle, wow: *mut i32) -> i32;
+    fn GetProcessTimes(h: Handle, create: *mut u64, exit: *mut u64, kernel: *mut u64, user: *mut u64) -> i32;
 }
 #[link(name = "advapi32")]
 extern "system" {
@@ -84,6 +85,13 @@ pub fn qpc_ns() -> u64 {
         QueryPerformanceCounter(&mut c);
         (c as i128 * 1_000_000_000 / FREQ as i128) as u64
     }
+}
+
+/// CPU time (user + kernel, ns) used so far by this (profiler) process.
+pub fn self_cpu_ns() -> u64 {
+    let (mut c, mut e, mut k, mut u) = (0u64, 0u64, 0u64, 0u64);
+    unsafe { GetProcessTimes(GetCurrentProcess(), &mut c, &mut e, &mut k, &mut u) };
+    (k + u) * 100
 }
 
 pub fn is_admin() -> bool {
@@ -233,6 +241,7 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
     unsafe { SetThreadPriority(GetCurrentThread(), 15) };
     let t_start = Instant::now();
     let t0_ns = qpc_ns();
+    let cpu0 = self_cpu_ns();
     let mut first_pf: Option<u32> = None;
     let mut last_pf = 0u32;
     let mut runnable_sum = 0u64;
@@ -400,6 +409,8 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
     rep.mean_runnable = runnable_sum as f64 / snaps.max(1) as f64;
     rep.runnable_observations = snaps;
     rep.notes.push(format!("runnable/oversubscription measured over {snaps} scheduler snapshots (~20 Hz); oversubscribed_ticks counts snapshots"));
+    let cpu = self_cpu_ns().saturating_sub(cpu0);
+    rep.notes.push(format!("profiler process CPU {:.0} ms over {:.2} s ({:.1}% of one core)", cpu as f64 / 1e6, secs, cpu as f64 / wall_ns.max(1) as f64 * 100.0));
     rep.system_ready_mean = sys_ready_sum as f64 / snaps.max(1) as f64;
     rep.context_switch_rate_hz = rep.context_switches as f64 / secs.max(1e-9);
     rep.page_faults = last_pf.wrapping_sub(first_pf.unwrap_or(last_pf)) as u64;

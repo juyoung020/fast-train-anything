@@ -131,15 +131,15 @@ fn daemon_respects_budget() {
     let _ = std::fs::remove_dir_all(out);
 }
 
-/// GPU daemon (FTA_GPU_TESTS=1, FTA_PROF_GPU_FIXTURE): the fixture slows its steps 2 ms -> 8 ms of host
-/// sleep after 1500 steps; the daemon must save an anomaly profile and keep its overhead budget.
+/// GPU daemon (FTA_GPU_TESTS=1, FTA_PROF_GPU_FIXTURE): after 8 s the fixture adds a 20 ms host
+/// busy-wait to every step; the daemon must save an anomaly profile and keep its overhead budget.
 #[test]
 fn gpu_daemon_catches_step_regression() {
     if std::env::var("FTA_GPU_TESTS").as_deref() != Ok("1") { return; }
     let Ok(exe) = std::env::var("FTA_PROF_GPU_FIXTURE") else { return };
     let out = std::env::temp_dir().join(format!("fta-prof-gpud-{}", std::process::id()));
     let t = std::time::Instant::now();
-    let o = Command::new(env!("CARGO_BIN_EXE_fta-prof")).args(["--json", "daemon", "--budget", "20", "--window", "1", "--overhead", "50", "--out"]).arg(&out).args(["--", &exe, "1000000", "1500"]).output().unwrap();
+    let o = Command::new(env!("CARGO_BIN_EXE_fta-prof")).args(["--json", "daemon", "--budget", "20", "--window", "1", "--overhead", "50", "--out"]).arg(&out).args(["--", &exe, "1000000", "8"]).output().unwrap();
     let v: serde_json::Value = serde_json::from_str(String::from_utf8_lossy(&o.stdout).trim()).unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(&o.stderr)));
     eprintln!("gpu daemon {:?}: {}", t.elapsed(), serde_json::to_string_pretty(&v).unwrap());
     assert_eq!(v["state"], "budget");

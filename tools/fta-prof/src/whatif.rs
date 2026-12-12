@@ -7,7 +7,8 @@
 //! - `api:<regex>:<scale>` — matching CUDA API calls take `scale` x their own (non-waiting) time
 //! - `cpu:<scale>` — host work between CUDA calls takes `scale` x its time
 //! - `memcpy:<scale>` — copies take `scale` x their time
-//! - `remove:gpu-idle` — device work never waits for its launch (perfectly fed GPU; lower bound)
+//! - `remove:gpu-idle` — device work never waits for its launch and the host never waits for the
+//!   device (perfectly fed GPU): the step becomes max(host-only time, device-only time); lower bound
 //! - `remove:sync` — blocking API calls do not wait for device work
 //! - `remove:memcpy` — copies take no time
 //! - `finding:<id>` — the scenario that removes that finding (falls back to its expected gain)
@@ -34,7 +35,8 @@ pub fn parse(sc: &str) -> Result<Change, String> {
         "cpu" => c.cpu_scale = Some(num(rest)?),
         "memcpy" => c.memcpy_scale = Some(num(rest)?),
         "remove" => match rest {
-            "gpu-idle" => c.no_launch_wait = true,
+            // the GPU never waits for the host and the host never waits for the GPU: step = max(host-only, device-only)
+            "gpu-idle" => { c.no_launch_wait = true; c.no_sync = true; }
             "sync" => c.no_sync = true,
             "memcpy" => c.memcpy_scale = Some(0.0),
             _ => return Err(HELP.into()),

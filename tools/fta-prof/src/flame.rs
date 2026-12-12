@@ -79,12 +79,12 @@ pub fn svg(m: &BTreeMap<String, u64>, title: &str, unit: &str) -> String {
     let total = root.value.max(1) as f64;
     let scale = (W - 2.0 * PAD) / total;
     let mut o = String::new();
-    let _ = write!(o, r#"<?xml version="1.0" standalone="no"?>
+    let _ = write!(o, r##"<?xml version="1.0" standalone="no"?>
 <svg version="1.1" width="{W}" height="{height}" viewBox="0 0 {W} {height}" xmlns="http://www.w3.org/2000/svg">
 <style>text{{font-family:Verdana,sans-serif;font-size:11px;fill:#000}} rect:hover{{stroke:#000;stroke-width:0.5}}</style>
 <rect x="0" y="0" width="{W}" height="{height}" fill="#f8f8f0"/>
 <text x="{}" y="20" text-anchor="middle" style="font-size:15px">{}</text>
-"#, W / 2.0, esc(title));
+"##, W / 2.0, esc(title));
     fn draw(o: &mut String, name: &str, n: &Node, x: f64, level: usize, scale: f64, total: f64, height: f64, unit: &str) {
         let w = n.value as f64 * scale;
         if w < 0.1 { return; }

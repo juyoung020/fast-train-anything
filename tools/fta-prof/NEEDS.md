@@ -15,14 +15,10 @@ fta-prof integrates the collectors as follows (see `src/run.rs`). Items below ar
 
 ## fta-cpu-prof
 - Used: `profile(&Cfg{target: Attach(pid), duration})`. Its `CpuReport::findings()` technique ids (`reduce-lock-scope`, `cuda-graphs`, `prefetch`, ...) are not ontology ids; fta-prof replaces them with `techniques::for_rule(id)`. Please use ids from `ontology/cards/card_map.yaml` or leave `techniques` empty.
-- Need: a stop handle (e.g. `Arc<AtomicBool>`) so sampling can end at steady state without killing the target (attach mode keeps the target alive, so today the window is fixed up front).
+- `Cfg::stop` (StopHandle) is used by `attach` to end CPU sampling at steady state / budget.
 
 ## fta-gpu-static
 - Static finding technique ids (`register-pressure`, `launch-bounds`, ...) are not ontology ids; fta-prof remaps by rule id.
 
-## fta-prof-model
-- `Finding` has no confidence / expected gain / action fields; fta-prof keeps them in `analysis.json` (`details`, same order as `session.findings`) and merges them into `summary.json`. Adding `confidence: f64, gain: f64, action: String` to the model would remove that side channel.
-- `Meta` lacks SM count; fta-prof uses a per-GPU table (override needed for unknown GPUs). The NVML/DEVICE record has it (`grid[2]` in the trace) — please put it in `Meta`.
-
-## fta-prof-model (chrome trace)
-- `Session::to_chrome_trace` names CPU samples with `stack.first()`, but fta-cpu-prof stores stacks root .. leaf, so every sample is named `RtlUserThreadStart`. Should be `stack.last()` (leaf). fta-prof's analyzer uses root..leaf.
+## deep mode (run.rs owner)
+- The hierarchical roofline (`src/roofline.rs`) reads per-level bytes and FLOP counts when present: `roofline::ROOFLINE_METRICS` (`dram__bytes.sum`, `lts__t_bytes.sum`, `l1tex__t_bytes.sum`, `smsp__sass_thread_inst_executed_op_{ffma,fadd,fmul}_pred_on.sum`). Adding them to the deep metric set turns contract-only roofline points into measured L1/L2/DRAM points. Values are read as per-launch.

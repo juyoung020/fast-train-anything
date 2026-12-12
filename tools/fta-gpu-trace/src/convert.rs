@@ -62,7 +62,8 @@ pub fn into_session(d: &Decoded, sink: &mut Session) {
                 }
             }
             kind::DEVICE => {
-                if sink.meta.gpu_name.is_empty() { sink.meta.gpu_name = d.str(r.name).to_string(); sink.meta.sm = (r.grid[0], r.grid[1]); if sink.meta.sm_count == 0 { sink.meta.sm_count = r.grid[2]; } }
+                if sink.meta.gpu_name.is_empty() { sink.meta.gpu_name = d.str(r.name).to_string(); sink.meta.sm = (r.grid[0], r.grid[1]); }
+                if sink.meta.sm_count == 0 { sink.meta.sm_count = r.grid[2]; }
                 continue;
             }
             _ => continue,
