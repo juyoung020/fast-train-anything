@@ -1,7 +1,15 @@
 {
-  "name": "training-fast-anything",
-  "owner": { "name": "juyoung020" },
+  "name": "fast-train-anything",
+  "description": "fast-train-anything: rebuild a training run as a fast native program and prove it computes the same thing.",
+  "owner": {
+    "name": "juyoung020"
+  },
   "plugins": [
-    { "name": "training-fast-anything", "version": "0.2.0", "source": "./", "description": "Speed up training and prove it still matches." }
+    {
+      "name": "fast-train-anything",
+      "version": "0.3.0",
+      "source": "./",
+      "description": "Speed up training and prove it still matches."
+    }
   ]
 }

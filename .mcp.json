@@ -1,5 +1,9 @@
 {
   "mcpServers": {
-    "tfa": { "command": "tfa", "args": ["mcp"] }
+    "tfa": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/dist/tfa",
+      "args": ["mcp"],
+      "env": { "CLAUDE_PLUGIN_ROOT": "${CLAUDE_PLUGIN_ROOT}" }
+    }
   }
 }

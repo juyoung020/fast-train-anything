@@ -1,5 +1,28 @@
 # fast-train-anything
 
+## 설치 (Claude Code 플러그인)
+
+비공개 저장소라 GitHub 접근이 먼저 되어 있어야 합니다 (`gh auth login` 후 `gh auth setup-git`, 또는 SSH 키).
+
+```
+claude plugin marketplace add juyoung020/fast-train-anything
+claude plugin install fast-train-anything@fast-train-anything
+```
+
+로컬 폴더에서 바로: `claude plugin marketplace add <이 폴더>` 후 같은 install 명령.
+
+바이너리(`tfa`, `fta-prof`, 주입 DLL `fta_gpu_trace`·`fta_gpu_metrics_inject`·`fta_sanitizer`; `fta-embed`는 `tfa`에 링크됨)는 `<plugin>/dist/`에 들어갑니다.
+첫 세션 시작 때 SessionStart 훅이 GitHub 릴리스 `v<버전>`의 미리 빌드한 파일을 받아 오고, 없으면 직접 빌드하라고 알려 줍니다:
+
+```
+bash <plugin>/scripts/install.sh      # 릴리스 다운로드, 실패하면 cargo 빌드 (--build-only / --release-only)
+tfa doctor                            # CUDA·드라이버·GPU 카운터 권한·TdrDelay·바이너리·임베딩 모델 점검, 실패 항목마다 고치는 법
+tfa doctor --fix                      # 임베딩 모델이 없으면 google/embeddinggemma-2 를 ~/models/embeddinggemma-2 로 받음 (hf CLI, Gemma 라이선스 동의 필요)
+```
+
+설치 후 `/mcp`에서 tfa 서버를 다시 연결하면 `tfa_*` 도구가 뜹니다. 스킬은 `fast-train-anything:training-fast-anything`, 명령은 `/fast-train-anything:tfa`.
+릴리스 올리기(관리자, OS마다 한 번): `bash scripts/release.sh`.
+
 ## 우리가 만드는 것
 
 **fast-train-anything**은 Claude Code 플러그인입니다. GitHub에 비공개 저장소로 올려 두었습니다.

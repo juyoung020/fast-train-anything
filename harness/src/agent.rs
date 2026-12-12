@@ -7,7 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 // ------------------------------------------------------------------ doctor
-pub fn doctor(project: &Path) -> Outcome {
+pub fn doctor(project: &Path, fix: bool) -> Outcome {
     let ver = |prog: &str, args: &[&str]| -> Option<String> {
         let p = which(prog)?;
         let o = std::process::Command::new(p).args(args).output().ok()?;
@@ -38,7 +38,12 @@ pub fn doctor(project: &Path) -> Outcome {
         let keep: Vec<&str> = String::from_utf8_lossy(&o.stdout).lines().map(str::trim).filter(|l| !l.is_empty() && !l.contains("\\Windows\\") && !l.contains("WindowsApps") && !l.contains("Insufficient Permissions") && !l.contains("Program Files")).collect::<Vec<_>>().into_iter().map(|s| Box::leak(s.to_string().into_boxed_str()) as &str).collect();
         Some(keep.join("\n"))
     });
-    let registered = dirs_home().map(|h| fs::read_to_string(h.join(".claude.json")).unwrap_or_default().contains("\"tfa\"")).unwrap_or(false);
+    for (name, v, required, fix) in system_checks(fix) {
+        add(name, v, required, &fix);
+    }
+    let home = dirs_home().unwrap_or_default();
+    let registered = fs::read_to_string(home.join(".claude.json")).unwrap_or_default().contains("\"tfa\"")
+        || fs::read_to_string(home.join(".claude").join("plugins").join("installed_plugins.json")).unwrap_or_default().contains("fast-train-anything");
     let ok = items.iter().filter(|i| i["required"] == json!(true)).all(|i| i["ok"] == json!(true));
     let mut text = String::new();
     for i in &items {
@@ -47,8 +52,73 @@ pub fn doctor(project: &Path) -> Outcome {
     if let Some(b) = busy.as_ref().filter(|b| !b.is_empty()) {
         text.push_str(&format!("  GPU in use by other processes (do not benchmark GPU now):\n    {}\n", b.replace('\n', "\n    ")));
     }
-    text.push_str(&format!("  MCP registered in Claude Code: {registered} (fix: tfa setup)\n  project .tfa: {}\n", unit::list_units(project).len()));
+    text.push_str(&format!("  MCP registered in Claude Code: {registered} (fix: install the fast-train-anything plugin, or `tfa setup`)\n  project .tfa: {}\n", unit::list_units(project).len()));
     Outcome::new(if ok { "pass" } else { "fail" }, json!({"tools": items, "gpu_processes": busy, "claude_mcp_registered": registered, "units": unit::list_units(project)}), text)
+}
+
+/// Read a REG_DWORD (Windows only).
+fn reg_dword(key: &str, value: &str) -> Option<u32> {
+    if !cfg!(windows) {
+        return None;
+    }
+    let o = std::process::Command::new("reg").args(["query", key, "/v", value]).output().ok()?;
+    let s = String::from_utf8_lossy(&o.stdout);
+    let hex = s.lines().find(|l| l.contains("REG_DWORD"))?.split_whitespace().last()?.trim_start_matches("0x").to_string();
+    u32::from_str_radix(&hex, 16).ok()
+}
+
+/// CUDA toolkit, GPU counter permission, TdrDelay, plugin binaries, embedding model:
+/// (name, Some(detail) when ok, required, fix).
+fn system_checks(fix: bool) -> Vec<(&'static str, Option<String>, bool, String)> {
+    let mut out = vec![];
+    // CUDA toolkit root
+    let cuda = std::env::var_os("CUDA_PATH").map(PathBuf::from).filter(|p| p.join("include").join("cuda.h").exists());
+    out.push(("CUDA_PATH", cuda.map(|p| p.display().to_string()), false, "install the CUDA toolkit (https://developer.nvidia.com/cuda-downloads) and set CUDA_PATH; without it kernels and fta-embed build CPU-only".to_string()));
+    // GPU performance counters (CUPTI range profiler / fta-prof deep mode)
+    let counters = if cfg!(windows) {
+        match reg_dword(r"HKLM\SYSTEM\CurrentControlSet\Services\nvlddmkm\Global\NVTweak", "RmProfilingAdminOnly") {
+            Some(0) => Some("all users (RmProfilingAdminOnly=0)".to_string()),
+            _ => None,
+        }
+    } else {
+        let p = fs::read_to_string("/proc/driver/nvidia/params").unwrap_or_default();
+        p.lines().find(|l| l.starts_with("RmProfilingAdminOnly")).filter(|l| l.trim_end().ends_with(": 0")).map(|_| "all users (RmProfilingAdminOnly: 0)".to_string())
+    };
+    let counters_fix = if cfg!(windows) {
+        r#"NVIDIA Control Panel > Desktop > Enable Developer Settings, then Developer > Manage GPU Performance Counters > "Allow access to all users"; or (admin) reg add "HKLM\SYSTEM\CurrentControlSet\Services\nvlddmkm\Global\NVTweak" /v RmProfilingAdminOnly /t REG_DWORD /d 0 /f, then reboot"#
+    } else {
+        "echo 'options nvidia NVreg_RestrictProfilingToAdminUsers=0' | sudo tee /etc/modprobe.d/nvidia-prof.conf, rebuild initramfs, reboot"
+    };
+    out.push(("gpu-counters", counters, false, format!("{counters_fix} (needed for fta-prof deep/metrics mode; trace mode works without)")));
+    // TDR delay: long kernels during deep replay
+    if cfg!(windows) {
+        let key = r"HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers";
+        let v = reg_dword(key, "TdrDelay");
+        out.push(("TdrDelay", v.filter(|&d| d >= 10).map(|d| format!("{d} s")), false, format!(r#"currently {} — (admin) reg add "{key}" /v TdrDelay /t REG_DWORD /d 60 /f, then reboot; the 2 s default can reset the driver during kernel replay"#, v.map(|d| format!("{d} s")).unwrap_or_else(|| "unset (2 s default)".into()))));
+    }
+    // plugin binaries next to tfa: fta-prof + injection libraries
+    let dir = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)).unwrap_or_default();
+    let lib = |n: &str| if cfg!(windows) { format!("{n}.dll") } else { format!("lib{n}.so") };
+    let prof = which("fta-prof").or_else(|| Some(dir.join(if cfg!(windows) { "fta-prof.exe" } else { "fta-prof" })).filter(|p| p.exists()));
+    out.push(("fta-prof", prof.as_ref().map(|p| p.display().to_string()), true, "bash <plugin>/scripts/install.sh (prebuilt release, else cargo build)".to_string()));
+    let pdir = prof.as_ref().and_then(|p| p.parent().map(Path::to_path_buf)).unwrap_or(dir);
+    for n in ["fta_gpu_trace", "fta_gpu_metrics_inject", "fta_sanitizer"] {
+        let f = pdir.join(lib(n));
+        let name: &'static str = Box::leak(lib(n).into_boxed_str());
+        out.push((name, Some(f.display().to_string()).filter(|_| f.exists()), false, "bash <plugin>/scripts/install.sh (GPU timeline / metrics / sanitizer injection)".to_string()));
+    }
+    // embedding model for dense ontology search
+    let mdir = fta_embed::default_model_dir();
+    let have = |d: &Path| d.join("model.safetensors").exists() && d.join("tokenizer.json").exists();
+    let dl = format!("hf download google/embeddinggemma-2 --local-dir \"{}\" (accept the Gemma license on huggingface.co and `hf auth login` first; or set TFA_EMBED_MODEL)", mdir.display());
+    if fix && !have(&mdir) {
+        let hf = ["hf", "huggingface-cli"].into_iter().find(|p| which(p).is_some());
+        if let Some(hf) = hf {
+            let _ = std::process::Command::new(resolve_prog(hf)).args(["download", "google/embeddinggemma-2", "--local-dir"]).arg(&mdir).status();
+        }
+    }
+    out.push(("embed-model", Some(mdir.display().to_string()).filter(|_| have(&mdir)), false, format!("{dl}; only dense `tfa onto search` needs it (exact search works without)")));
+    out
 }
 
 fn dirs_home() -> Option<PathBuf> {

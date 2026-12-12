@@ -24,7 +24,7 @@ pub struct Tool {
 const UNIT: P = ("unit", "string", "unit name (.tfa/units/<unit>)", true, true);
 
 pub const TOOLS: &[Tool] = &[
-    Tool { name: "tfa_doctor", sub: &["doctor"], desc: "Check toolchain (cargo, python, numpy, torch, nvcc, nsys, ncu, driver), agents, MCP registration and whether another job holds the GPU.", read_only: true, destructive: false, params: &[] },
+    Tool { name: "tfa_doctor", sub: &["doctor"], desc: "Check toolchain (cargo, python, numpy, torch, nvcc, CUDA_PATH, nsys, ncu, driver), GPU counter permission, TdrDelay, fta-prof + injection libraries, the embedding model, MCP registration and whether another job holds the GPU; each failed check carries its fix.", read_only: true, destructive: false, params: &[] },
     Tool { name: "tfa_profile", sub: &["profile"], desc: "Run the training command under a profiler (cProfile for Python), rank hotspots by self time, 2% threshold, bottleneck guess per hotspot. Writes .tfa/profile.json.", read_only: false, destructive: false, params: &[("command", "array", "command and args, e.g. [\"python\",\"train.py\",\"--iters\",\"50\"]", true, false)] },
     Tool { name: "tfa_plan", sub: &["plan"], desc: "Bottleneck -> pillar (sim/train/gpu/prepost/base) -> ranked ontology techniques. Uses .tfa/profile.json when no bottleneck is given.", read_only: true, destructive: false, params: &[("bottleneck", "array", "bottleneck ids from ontology/vocab.yaml", false, false), ("limit", "integer", "techniques per bottleneck", false, false)] },
     Tool { name: "tfa_query", sub: &["query"], desc: "Look up ontology techniques by bottleneck, category, technique id, domain or text.", read_only: true, destructive: false, params: &[("bottleneck", "string", "", false, false), ("category", "string", "", false, false), ("technique", "string", "", false, false), ("domain", "string", "", false, false), ("text", "string", "", false, false)] },
@@ -277,7 +277,7 @@ pub fn handle(req: &J) -> Option<J> {
             "protocolVersion": params["protocolVersion"].as_str().unwrap_or(PROTOCOL),
             "capabilities": {"tools": {"listChanged": false}, "prompts": {"listChanged": false}, "resources": {"listChanged": false}},
             "serverInfo": {"name": "tfa", "version": env!("CARGO_PKG_VERSION")},
-            "instructions": "training-fast-anything: make training faster and prove it is still correct. Loop: tfa_doctor -> tfa_profile -> tfa_plan (pillar + ontology) -> tfa_init/tfa_record -> write candidate -> tfa_diff -> tfa_gate -> tfa_bench -> tfa_enable -> tfa_report. Read tfa_rules first. Never edit recordings or loosen tolerance yourself. Never block on long work: L4/training-outcome checks go through tfa_job_start, long tools take background=true; poll tfa_job_status and keep working meanwhile.",
+            "instructions": "fast-train-anything: make training faster and prove it is still correct. Loop: tfa_doctor -> tfa_profile -> tfa_plan (pillar + ontology) -> tfa_init/tfa_record -> write candidate -> tfa_diff -> tfa_gate -> tfa_bench -> tfa_enable -> tfa_report. Read tfa_rules first. Never edit recordings or loosen tolerance yourself. Never block on long work: L4/training-outcome checks go through tfa_job_start, long tools take background=true; poll tfa_job_status and keep working meanwhile.",
         })),
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({"tools": tools_list()})),

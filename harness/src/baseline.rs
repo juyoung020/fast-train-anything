@@ -36,6 +36,10 @@ pub fn fta_prof_path(env: &Env, explicit: Option<&Path>) -> Res<PathBuf> {
     }
     roots.push(Path::new(env!("CARGO_MANIFEST_DIR")).join(".."));
     for r in roots {
+        let p = r.join("dist").join(exe("fta-prof"));
+        if p.exists() {
+            return Ok(p);
+        }
         let p = r.join("tools").join("target").join("release").join(exe("fta-prof"));
         if p.exists() {
             return Ok(p);

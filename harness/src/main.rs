@@ -5,7 +5,7 @@ use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 use unit::Outcome;
 
-/// training-fast-anything harness
+/// fast-train-anything harness (tfa)
 #[derive(Parser)]
 #[command(name = "tfa", version, about)]
 struct Cli {
@@ -97,8 +97,12 @@ enum Cmd {
     Compare { a: PathBuf, b: PathBuf },
     /// stdio MCP server exposing every command as a tfa_* tool
     Mcp,
-    /// check toolchain, agents, GPU occupancy
-    Doctor,
+    /// check toolchain, CUDA, driver, GPU counter permission, TdrDelay, binaries, embedding model; prints fixes
+    Doctor {
+        /// download the embedding model if missing (needs the `hf` CLI)
+        #[arg(long)]
+        fix: bool,
+    },
     /// register the MCP server with Claude Code and Codex
     Setup {
         #[arg(long)]
@@ -590,7 +594,7 @@ fn real_main() -> i32 {
             mcp::serve();
             0
         }
-        Cmd::Doctor => emit(Ok(agent::doctor(&project)), j),
+        Cmd::Doctor { fix } => emit(Ok(agent::doctor(&project, fix)), j),
         Cmd::Setup { remove, dry_run } => emit(agent::setup(remove, dry_run), j),
         Cmd::Profile { cmd } => emit(agent::profile(&project, &cmd), j),
         Cmd::Plan { bottleneck, limit } => emit(agent::plan(find_root(&cli.root).as_deref(), &project, bottleneck, limit), j),

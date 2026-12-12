@@ -12,3 +12,5 @@ __pycache__/
 work/
 **/.tfa/
 .gpu-lock/
+dist/
+target/
