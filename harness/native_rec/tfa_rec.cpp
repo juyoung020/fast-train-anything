@@ -22,6 +22,7 @@
 //                     call inside the driver
 //   TFA_REC_DISCOVER_S  discover mode: stop after this many seconds (default 20)
 //   TFA_REC_STEPS     steps file (speed)                  TFA_REC_DRIVER_RVA  hex RVA of the driver (speed)
+#include <cfloat>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -44,6 +45,10 @@ extern "C" char __executable_start;
 #define NI __attribute__((no_instrument_function))
 
 extern "C" void tfa_tramp();  // tfa_rec_stubs.S
+extern "C" {
+typedef void (*tfa_emit_fn)(void* ctx, const char* name, double v);
+typedef void (*tfa_roots_fn)(void* obj, tfa_emit_fn emit, void* ctx);
+}
 
 namespace {
 
@@ -61,10 +66,11 @@ NI int dt_parse(const char* s) {
 struct Op { bool deref; int64_t add; };
 struct Leaf {
     std::string name;
+    std::string kind;  // term N: named-root adapter ("jsbsim")
     int io = 3;        // 1 in, 2 out, 3 both
     bool writable = true;
     int dt = F64;
-    char term = 'A';   // A fixed array, V std::vector, S scalar
+    char term = 'A';   // A fixed array, V std::vector, S scalar, N named roots (adapter reads the object by name)
     std::vector<int64_t> dims;
     int64_t root = 0;
     std::vector<Op> ops;
@@ -201,12 +207,28 @@ NI void round_buf(void* p, int dt, size_t n, int level) {
             float f = (float)d[i];
             if (level == 2) f = bf16_round(f);
             if (level == 3) f = f16_round(f);
-            d[i] = f;
+            if (std::isfinite(f) || !std::isfinite(d[i])) d[i] = f;  // out of the low format's range: kept
         }
     } else if (dt == F32) {
         float* d = (float*)p;
         for (size_t i = 0; i < n; i++) d[i] = level == 2 ? bf16_round(d[i]) : level == 3 ? f16_round(d[i]) : d[i];
     }
+}
+
+// ---- named roots: adapters register per kind (static initializers, before init())
+NI std::map<std::string, tfa_roots_fn>& roots_reg() { static std::map<std::string, tfa_roots_fn> m; return m; }
+// one layout per (function, leaf): element i is always the same name; names first seen later are appended,
+// names absent from a call are NaN; finish() pads every recorded vector to the final length
+struct RootLayout { std::unordered_map<std::string, size_t> idx; std::vector<std::string> names; };
+struct RootsOut { std::vector<double> v; RootLayout* lay; };
+NI void roots_emit(void* ctx, const char* name, double v) {
+    RootsOut* o = (RootsOut*)ctx;
+    auto it = o->lay->idx.find(name);
+    size_t i;
+    if (it == o->lay->idx.end()) { i = o->lay->names.size(); o->lay->idx.emplace(name, i); o->lay->names.push_back(name); }
+    else i = it->second;
+    if (o->v.size() <= i) o->v.resize(o->lay->names.size(), NAN);
+    o->v[i] = v;
 }
 
 // ---- state
@@ -238,6 +260,8 @@ struct Rt {
     int perturb_ulp = 0;
     bool perturbed = false;
     std::map<std::pair<int, int>, uint64_t> edges;
+    std::map<std::string, RootLayout> root_names;  // "<fn>/<leaf>" -> element names
+    std::vector<std::pair<size_t, std::string>> root_tensors;  // truth index -> layout key
     std::vector<int> first_order;
     std::vector<char> seen;
     double t0 = 0, discover_s = 20;
@@ -314,6 +338,8 @@ NI bool load_plan(Rt& r, const char* path) {
             }
             while (*q == ' ') q++;
             lf.name = q;
+            size_t bar = lf.name.find('|');
+            if (bar != std::string::npos) { lf.kind = lf.name.substr(bar + 1); lf.name.resize(bar); }
             if (lf.dt >= 0) r.fns.back().leaves.push_back(lf);
         }
     }
@@ -341,6 +367,7 @@ NI bool leaf_addr(const Leaf& l, char* cfa, char** out, int64_t* n) {
             if (!a || (uintptr_t)a < 0x10000) return false;
         } else a += op.add;
     }
+    if (l.term == 'N') { *out = a; *n = 0; return true; }
     if (l.term == 'V') {
         char* b = *(char**)a;
         char* e = *(char**)(a + 8);
@@ -359,7 +386,7 @@ NI bool leaf_addr(const Leaf& l, char* cfa, char** out, int64_t* n) {
 }
 
 NI std::vector<int64_t> leaf_shape(const Leaf& l, int64_t n) {
-    if (l.term == 'V') return {n};
+    if (l.term == 'V' || l.term == 'N') return {n};
     if (l.term == 'S') return {};
     return l.dims;
 }
@@ -379,14 +406,21 @@ NI std::string tname(const Fn& fn, const char* io, const Leaf& l, uint64_t c) {
     return fn.name + "/" + io + "/" + l.name + "@" + std::to_string(c);
 }
 
+NI bool fn_named(const Fn& fn) {
+    for (auto& l : fn.leaves) if (l.term == 'N') return true;
+    return false;
+}
+
 NI bool capture(Rt& r, Fn& fn, Frame& fr, bool in) {
     const char* io = in ? "in" : "out";
+    bool moved = false;
     std::vector<char> tmp;
     if (in) {  // budget for the whole call (inputs and outputs) checked up front
         size_t need = 0;
         for (auto& l : fn.leaves) {
             char* a;
             int64_t n;
+            if (l.term == 'N') continue;  // size known only after reading; capped below by max_bytes
             if (leaf_addr(l, fr.cfa, &a, &n)) need += (size_t)n * DT_SZ[l.dt] * ((l.io & 1) + ((l.io >> 1) & 1));
         }
         if (fn.bytes + need > r.max_bytes_fn || r.truth.data.size() + need > r.max_bytes) { fn.capped = true; return false; }
@@ -397,20 +431,40 @@ NI bool capture(Rt& r, Fn& fn, Frame& fr, bool in) {
         char* a;
         int64_t n;
         if (!leaf_addr(l, fr.cfa, &a, &n)) continue;
+        RootsOut ro;
+        if (l.term == 'N') {  // named roots: the adapter lists the object's values; read-only (not restored)
+            // only once training runs: before that the object may be half-built (getters can assert)
+            if (r.driver_calls == 0) continue;
+            auto it = roots_reg().find(l.kind);
+            if (it == roots_reg().end()) continue;
+            std::string key = fn.name + "/" + l.name;
+            ro.lay = &r.root_names[key];
+            it->second(a, roots_emit, &ro);
+            ro.v.resize(ro.lay->names.size(), NAN);
+            r.root_tensors.push_back({r.truth.idx.size(), key});
+            a = (char*)ro.v.data();
+            n = (int64_t)ro.v.size();
+            if (!n) continue;
+        }
         size_t len = (size_t)n * DT_SZ[l.dt];
-        if (in && r.lowp) {  // start this call from its recorded inputs at low precision
+        // start this call from its recorded inputs at low precision; not for a function with a named root:
+        // its object cannot be restarted per call, so rounded inputs would accumulate along the run
+        // (its low-precision outputs are its recorded outputs rounded)
+        if (in && r.lowp && !fn_named(fn)) {
             const StRead::E* e = r.lowp_src.get(tname(fn, "in", l, fr.call));
             if (e && e->b - e->a == len && l.writable) {
                 memcpy(a, r.lowp_src.ptr(e), len);
                 round_buf(a, l.dt, (size_t)n, lowp_level(r, fn, l.dt));
             }
         }
+        // perturbation: nonzero float elements move by N f32 ulp (zeros stay: a step below every scale is
+        // absorbed); the first call of the function that has any nonzero element is the perturbed one
         if (in && r.perturb_ulp && !r.perturbed && fr.fn == r.perturb_fn && r.driver_calls > 0 && l.writable) {
-            if (l.dt == F64) for (int64_t j = 0; j < n; j++) { double* d = (double*)a + j; float f = (float)std::fabs(*d); double sp = f > 0 ? (double)(std::nextafter(f, INFINITY) - f) : 0; *d += (*d >= 0 ? 1 : -1) * sp * r.perturb_ulp; }
-            if (l.dt == F32) for (int64_t j = 0; j < n; j++) { float* d = (float*)a + j; for (int u = 0; u < r.perturb_ulp; u++) *d = std::nextafter(*d, *d >= 0 ? INFINITY : -INFINITY); }
+            if (l.dt == F64) for (int64_t j = 0; j < n; j++) { double* d = (double*)a + j; if (*d == 0) continue; float f = (float)std::fabs(*d); double sp = (double)(std::nextafter(f, INFINITY) - f); *d += (*d > 0 ? 1 : -1) * sp * r.perturb_ulp; moved = true; }
+            if (l.dt == F32) for (int64_t j = 0; j < n; j++) { float* d = (float*)a + j; if (*d == 0) continue; for (int u = 0; u < r.perturb_ulp; u++) *d = std::nextafter(*d, *d > 0 ? INFINITY : -INFINITY); moved = true; }
         }
         std::vector<int64_t> sh = leaf_shape(l, n);
-        if (!fn.shape_set[i]) { fn.shape[i] = sh; fn.shape_set[i] = 1; }
+        if (!fn.shape_set[i] || l.term == 'N') { fn.shape[i] = sh; fn.shape_set[i] = 1; }
         const void* src = a;
         if (!in && r.lowp) {
             tmp.assign(a, a + len);
@@ -419,8 +473,14 @@ NI bool capture(Rt& r, Fn& fn, Frame& fr, bool in) {
         }
         r.truth.add(tname(fn, io, l, fr.call), l.dt, sh, src, len);
         fn.bytes += len;
+        if (!in && r.lowp && l.writable) {
+            // the rest of the run continues from the recorded (full precision) outputs: state that cannot be
+            // restarted per call (named roots, unrecorded members) then follows the reference trajectory
+            const StRead::E* e = r.lowp_src.get(tname(fn, "out", l, fr.call));
+            if (e && e->b - e->a == len) memcpy(a, r.lowp_src.ptr(e), len);
+        }
     }
-    if (in && r.perturb_ulp && !r.perturbed && fr.fn == r.perturb_fn && r.driver_calls > 0) r.perturbed = true;
+    if (moved) r.perturbed = true;
     return true;
 }
 
@@ -465,7 +525,15 @@ NI void write_meta(Rt& r) {
                 (unsigned long long)kv.second.calls, (unsigned long long)kv.second.draws);
         first = false;
     }
-    fprintf(f, "],\"note\":\"%s\"}\n", r.note.c_str());
+    fprintf(f, "],\n\"root_names\":{");
+    first = true;
+    for (auto& kv : r.root_names) {
+        fprintf(f, "%s\"%s\":[", first ? "" : ",", kv.first.c_str());
+        for (size_t i = 0; i < kv.second.names.size(); i++) fprintf(f, "%s\"%s\"", i ? "," : "", kv.second.names[i].c_str());
+        fprintf(f, "]");
+        first = false;
+    }
+    fprintf(f, "},\"note\":\"%s\"}\n", r.note.c_str());
     fclose(f);
     remove(r.meta_path.c_str());
     rename((r.meta_path + ".tmp").c_str(), r.meta_path.c_str());
@@ -482,6 +550,22 @@ NI void finish(Rt& r) {
     r.record_s = now_s() - r.t0;
     if (r.mode == 2) {
         for (auto& f : r.fns) if (f.rec) f.calls_recorded = std::min(f.calls_recorded, f.calls);
+        if (!r.root_tensors.empty()) {  // named-root vectors padded (NaN) to their layout's final length
+            Store s2;
+            size_t j = 0;
+            for (size_t i = 0; i < r.truth.idx.size(); i++) {
+                const Tensor& t = r.truth.idx[i];
+                const char* p = r.truth.data.data() + t.off;
+                if (j < r.root_tensors.size() && r.root_tensors[j].first == i) {
+                    size_t L = r.root_names[r.root_tensors[j].second].names.size();
+                    std::vector<double> v(L, NAN);
+                    memcpy(v.data(), p, std::min(t.len, L * 8));
+                    s2.add(t.name, t.dt, {(int64_t)L}, v.data(), L * 8);
+                    j++;
+                } else s2.add(t.name, t.dt, t.shape, p, t.len);
+            }
+            r.truth = std::move(s2);
+        }
         if (!r.truth_path.empty()) r.truth.write(r.truth_path, {{"k", std::to_string(r.driver_calls)}});
         if (!r.rng_path.empty()) {
             Store s;
@@ -581,6 +665,8 @@ struct SpeedInit { NI SpeedInit() { speed_patch(); } } speed_init_obj;
 }  // namespace
 
 extern "C" {
+
+NI void tfa_register_roots(const char* kind, tfa_roots_fn fn) { roots_reg()[kind] = fn; }
 
 NI void tfa_step_tick() {
     if (!R || !R->steps) return;

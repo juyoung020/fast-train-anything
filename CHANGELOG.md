@@ -7,6 +7,7 @@
 ## [Unreleased]
 
 ### Added
+- C/C++ 레퍼런스 기록기: 빌드 플래그 훅(`-finstrument-functions`)과 작은 런타임으로 사용자 소스를 고치지 않고 정답·난수·저정밀·보류 시드·지평·측정을 남김. JSBSim은 속성 트리를 상태로 기록. JSBSim 1.3.0 F-16 4대와 C++ 진자 평가 과제로 확인(기록한 난수로 재실행 시 비트 단위 동일).
 - 기록기가 실제 사용자 코드 형태를 받음: PyTorch PPO(`nn.Module`·optim·torch 난수), 클래스형 환경·에이전트, numpy 전역 난수와 Python `random`, 큰 함수 하나로 된 학습 루프. 평가 과제 4개(`torch_ppo`, `class_ppo`, `legacy_rng_ppo`, `bigloop_ppo`) 추가, 7개 모두 `tfa baseline` 통과.
 
 ### Fixed

@@ -11,6 +11,10 @@
  */
 #ifndef TFA_RNG_H
 #define TFA_RNG_H
+/* sources that define _CRT_RAND_S before <stdlib.h> (expat) still get rand_s although we include it first */
+#if defined(_WIN32) && !defined(_CRT_RAND_S)
+#define _CRT_RAND_S
+#endif
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -30,10 +34,10 @@ namespace std { using ::tfa_rand; }
 #define TFA_MT_BODY                                         \
     if (_M_p >= state_size) _M_gen_rand();                  \
     result_type __z = _M_x[_M_p++];                         \
-    __z ^= (__z >> __u) & __d;                              \
-    __z ^= (__z << __s) & __b;                              \
-    __z ^= (__z << __t) & __c;                              \
-    __z ^= (__z >> __l);
+    __z ^= (__z >> tempering_u) & tempering_d;                              \
+    __z ^= (__z << tempering_s) & tempering_b;                              \
+    __z ^= (__z << tempering_t) & tempering_c;                              \
+    __z ^= (__z >> tempering_l);
 
 template <> inline __attribute__((no_instrument_function)) std::minstd_rand0::result_type std::minstd_rand0::operator()() {
     _M_x = std::__detail::__mod<result_type, 16807UL, 0UL, 2147483647UL>(_M_x);

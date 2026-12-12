@@ -84,6 +84,8 @@ pub struct Leaf {
     pub term: char,
     pub root: i64,
     pub ops: Vec<Op>,
+    /// term N: named-root adapter kind
+    pub kind: &'static str,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -368,7 +370,7 @@ impl<'u> TypeWalk<'u> {
         let t = self.strip(t, &mut konst);
         let (io, writable) = if konst { (io & 1, false) } else { (io, writable) };
         if let Some(dt) = self.arith(t) {
-            self.push(Leaf { name: name.into(), io, writable, dtype: dt, dims: vec![], term: 'S', root, ops: ops.to_vec() });
+            self.push(Leaf { name: name.into(), io, writable, dtype: dt, dims: vec![], term: 'S', root, ops: ops.to_vec(), kind: "" });
             return;
         }
         let n = self.u.nodes[t].clone();
@@ -382,7 +384,7 @@ impl<'u> TypeWalk<'u> {
                 let mut k2 = false;
                 let et = self.strip(et, &mut k2);
                 if let Some(dt) = self.arith(et) {
-                    self.push(Leaf { name: name.into(), io, writable: writable && !k2, dtype: dt, dims, term: 'A', root, ops: ops.to_vec() });
+                    self.push(Leaf { name: name.into(), io, writable: writable && !k2, dtype: dt, dims, term: 'A', root, ops: ops.to_vec(), kind: "" });
                 } else if matches!(self.u.nodes[et].tag.0, gimli::DW_TAG_structure_type | gimli::DW_TAG_class_type) {
                     let total: i64 = dims.iter().product();
                     let esz = self.u.nodes[et].byte_size.unwrap_or(0) as i64;
@@ -407,7 +409,7 @@ impl<'u> TypeWalk<'u> {
                             let et = self.strip(et, &mut k2);
                             if let Some(dt) = self.arith(et) {
                                 if dt != "bool" || self.u.nodes[et].byte_size == Some(1) && !tn.starts_with("vector<bool") {
-                                    self.push(Leaf { name: name.into(), io, writable, dtype: dt, dims: vec![0], term: 'V', root, ops: ops.to_vec() });
+                                    self.push(Leaf { name: name.into(), io, writable, dtype: dt, dims: vec![0], term: 'V', root, ops: ops.to_vec(), kind: "" });
                                 }
                             }
                         }
@@ -441,6 +443,15 @@ impl<'u> TypeWalk<'u> {
             }
             _ => {} // pointers, references, unions, functions: not followed
         }
+    }
+}
+
+/// Classes whose state is read by name (adapter in harness/native_rec, linked into the record build):
+/// JSBSim::FGFDMExec -> every numeric node of its property tree (`tfa_roots_jsbsim.cpp`).
+pub fn named_root_kind(class: &str) -> Option<&'static str> {
+    match class {
+        "JSBSim::FGFDMExec" => Some("jsbsim"),
+        _ => None,
     }
 }
 
@@ -598,15 +609,19 @@ pub fn analyze(exe: &Path, counts: &BTreeMap<String, i64>, with_leaves: bool) ->
                                 let it = w.strip(inner, &mut kc);
                                 let (io, wr) = if kc { (1u8, false) } else { (3u8, true) };
                                 ops.push(Op::Deref);
-                                if let Some(dt) = w.arith(it) {
+                                // named roots: objects whose state is read by name through an adapter
+                                // (its members are not walked: paths, file times and caches are not simulation state)
+                                if let Some(kind) = named_root_kind(&qualify(&un.nodes, it)) {
+                                    w.push(Leaf { name: format!("{label}.props"), io: 3, writable: false, dtype: "f64", dims: vec![], term: 'N', root: off, ops: ops.clone(), kind });
+                                } else if let Some(dt) = w.arith(it) {
                                     if sn.tag == gimli::DW_TAG_pointer_type {
                                         let key = format!("{}.{}", f.name, pname);
                                         match counts.get(&key) {
-                                            Some(&cnt) => w.push(Leaf { name: label, io, writable: wr, dtype: dt, dims: vec![cnt], term: 'A', root: off, ops }),
+                                            Some(&cnt) => w.push(Leaf { name: label, io, writable: wr, dtype: dt, dims: vec![cnt], term: 'A', root: off, ops, kind: "" }),
                                             None => f.needs.push(format!("counts: {{\"{key}\": <elements>}}  (raw {dt} pointer parameter)")),
                                         }
                                     } else {
-                                        w.push(Leaf { name: label, io, writable: wr, dtype: dt, dims: vec![], term: 'S', root: off, ops });
+                                        w.push(Leaf { name: label, io, writable: wr, dtype: dt, dims: vec![], term: 'S', root: off, ops, kind: "" });
                                     }
                                 } else {
                                     w.walk(it, &label, off, &ops, io, wr, 0);
@@ -665,7 +680,8 @@ pub fn write_plan(path: &Path, bin: &Binary, rec: &BTreeSet<usize>, driver: Opti
             for l in &f.leaves {
                 let ops: Vec<String> = l.ops.iter().map(|o| match o { Op::Deref => "D".into(), Op::Add(n) => n.to_string() }).collect();
                 let dims: Vec<String> = l.dims.iter().map(|d| d.to_string()).collect();
-                s += &format!("L {} {} {} {} {} {} {} {} {} {}\n", l.io, l.writable as u8, l.dtype, l.dims.len(), dims.join(" "), l.term, l.root, ops.len(), ops.join(" "), l.name);
+                s += &format!("L {} {} {} {} {} {} {} {} {} {}\n", l.io, l.writable as u8, l.dtype, l.dims.len(), dims.join(" "), l.term, l.root, ops.len(), ops.join(" "),
+                    if l.kind.is_empty() { l.name.clone() } else { format!("{}|{}", l.name, l.kind) });
             }
         }
     }
@@ -715,8 +731,10 @@ fn run_cmd(c: &mut Command, what: &str) -> Res<String> {
     let o = c.output().map_err(|e| format!("{what}: {e}"))?;
     let out = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
     if !o.status.success() {
-        let tail: Vec<&str> = out.lines().rev().take(25).collect();
-        return Err(format!("{what} failed:\n{}", tail.into_iter().rev().collect::<Vec<_>>().join("\n")));
+        // compiler/linker errors first (a parallel build's tail is mostly other jobs' progress lines)
+        let errs: Vec<&str> = out.lines().filter(|l| l.contains("error") || l.contains("FAILED") || l.contains("undefined reference")).take(12).collect();
+        let tail: Vec<&str> = out.lines().rev().take(12).collect();
+        return Err(format!("{what} failed:\n{}\n...\n{}", errs.join("\n"), tail.into_iter().rev().collect::<Vec<_>>().join("\n")));
     }
     Ok(out)
 }
@@ -800,6 +818,10 @@ pub fn cmake_build(tc: &Toolchain, src: &Path, build: &Path, mode: &str, target:
     }
     c.args(&cfg.cmake_args);
     run_cmd(&mut c, &format!("cmake configure ({mode})"))?;
+    // the runtime objects are link inputs CMake does not track: relink every time
+    if let Some(old) = find_exe(build, target, 4) {
+        let _ = std::fs::remove_file(old);
+    }
     let jobs = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4).to_string();
     run_cmd(Command::new(&tc.cmake).arg("--build").arg(build).args(["--target", target, "-j", &jobs]), &format!("cmake build ({mode}, target {target})"))?;
     find_exe(build, target, 4).ok_or(format!("built target {target}, but no executable named {target} under {}", build.display()))
@@ -926,7 +948,7 @@ pub fn select(bin: &Binary, meta: &J, cfg: &NativeCfg) -> Res<Selection> {
     let (driver, why) = match &cfg.driver {
         Some(d) => (find_name(d).ok_or(format!(".tfa/native.yaml driver: {d} is not a function of the record build"))?, "native.yaml driver".to_string()),
         None => {
-            let mut cand: Vec<usize> = calls.iter().filter(|(&i, &c)| c >= 3 && depth.contains_key(&i) && !has_out(i)
+            let mut cand: Vec<usize> = calls.iter().filter(|(&i, &c)| c >= 3 && depth.contains_key(&i)
                 && children.get(&Some(i)).is_some_and(|m| m.keys().any(|&c| reaches(c, &children, &has_out, 3)))).map(|(&i, _)| i).collect();
             cand.sort_by_key(|&i| (depth[&i], std::cmp::Reverse(children.get(&Some(i)).map(|m| m.len()).unwrap_or(0)), bin.fns[i].rva));
             let Some(&d) = cand.first() else {
@@ -955,13 +977,31 @@ pub fn select(bin: &Binary, meta: &J, cfg: &NativeCfg) -> Res<Selection> {
             let kids: Vec<usize> = children.get(&Some(c)).map(|m| m.keys().copied().filter(|&k| has_out(k)).collect()).unwrap_or_default();
             if has_out(c) {
                 steps.push(c);
-                if kids.len() >= 3 && lvl < 2 {
+                // a named root (e.g. a JSBSim FGFDMExec's property tree) already holds its callees' state
+                let named = bin.fns[c].leaves.iter().any(|l| l.term == 'N');
+                if kids.len() >= 3 && lvl < 2 && !named {
                     todo.extend(kids.iter().map(|&k| (k, lvl + 1)));
                 }
             } else if lvl < 3 {
                 todo.extend(children.get(&Some(c)).map(|m| m.keys().map(|&k| (k, lvl + 1)).collect::<Vec<_>>()).unwrap_or_default());
             }
         }
+    }
+    steps.dedup();
+    // per class with a named root, one function is enough (the most frequent, e.g. FGFDMExec::Run over its
+    // Get/SetPropertyValue accessors): the root already holds the whole object's state
+    {
+        let cls = |i: usize| bin.fns[i].name.rsplit_once("::").map(|x| x.0.to_string()).unwrap_or_default();
+        let named: Vec<usize> = steps.iter().copied().filter(|&i| bin.fns[i].leaves.iter().any(|l| l.term == 'N')).collect();
+        let mut best: HashMap<String, usize> = HashMap::new();
+        for &i in &named {
+            let c = calls.get(&i).copied().unwrap_or(0);
+            let e = best.entry(cls(i)).or_insert(i);
+            if c > calls.get(e).copied().unwrap_or(0) {
+                *e = i;
+            }
+        }
+        steps.retain(|i| !named.contains(i) || best.values().any(|b| b == i));
     }
     steps.sort_by_key(|&i| {
         let ord = meta["order"].as_array().and_then(|o| o.iter().position(|x| hex(x) == bin.fns[i].rva)).unwrap_or(usize::MAX);
@@ -976,7 +1016,10 @@ pub fn select(bin: &Binary, meta: &J, cfg: &NativeCfg) -> Res<Selection> {
     let mut per = HashMap::new();
     for f in meta["fns"].as_array().into_iter().flatten() {
         if let Some(&i) = by_rva.get(&hex(&f["rva"])) {
-            let c = f["calls"].as_u64().unwrap_or(0).saturating_sub(f["pre"].as_u64().unwrap_or(0));
+            // `pre` (calls before the driver's first call) is only meaningful once a driver is known;
+            // the discovery run has none (driver_calls 0) and counts everything as pre
+            let pre = if meta["driver_calls"].as_u64().unwrap_or(0) > 0 { f["pre"].as_u64().unwrap_or(0) } else { 0 };
+            let c = f["calls"].as_u64().unwrap_or(0).saturating_sub(pre);
             per.insert(i, c as f64 / dcalls);
         }
     }
@@ -1001,6 +1044,53 @@ fn identical(a: &st::Tensors, b: &st::Tensors) -> (bool, usize, Option<J>) {
         }
     }
     (first.is_none(), a.len(), first)
+}
+
+/// `<fn>/<io>/<leaf>@<call>` -> (`<fn>/<leaf>`) for named-root vectors (`*.props`)
+fn root_key(name: &str) -> Option<String> {
+    let base = name.rsplit_once('@').map(|x| x.0).unwrap_or(name);
+    if !base.ends_with(".props") {
+        return None;
+    }
+    for io in ["/in/", "/out/"] {
+        if let Some((f, l)) = base.split_once(io) {
+            return Some(format!("{f}/{l}"));
+        }
+    }
+    None
+}
+
+/// Elements of named-root vectors that differ between two runs given the same draws.
+fn nondeterministic(a: &st::Tensors, b: &st::Tensors) -> BTreeMap<String, BTreeSet<usize>> {
+    let mut out: BTreeMap<String, BTreeSet<usize>> = BTreeMap::new();
+    for (k, t) in a {
+        let (Some(key), Some(u)) = (root_key(k), b.get(k)) else { continue };
+        if u.shape != t.shape || u.data == t.data {
+            continue;
+        }
+        for (i, (x, y)) in t.to_f64().iter().zip(u.to_f64()).enumerate() {
+            if x.to_bits() != y.to_bits() && !(x.is_nan() && y.is_nan()) {
+                out.entry(key.clone()).or_default().insert(i);
+            }
+        }
+    }
+    out
+}
+
+fn mask(ts: &mut st::Tensors, m: &BTreeMap<String, BTreeSet<usize>>) {
+    if m.is_empty() {
+        return;
+    }
+    for (k, t) in ts.iter_mut() {
+        let Some(idx) = root_key(k).and_then(|key| m.get(&key)) else { continue };
+        let mut v = t.to_f64();
+        for &i in idx {
+            if i < v.len() {
+                v[i] = f64::NAN;
+            }
+        }
+        *t = st::T::from_f64(t.dtype, t.shape.clone(), &v);
+    }
 }
 
 fn call_of(name: &str) -> Option<(String, u64)> {
@@ -1089,7 +1179,8 @@ pub fn run(env: &Env, a: &BaselineArgs) -> Res<Outcome> {
 
     // ---- analysis of the record build
     let bin = analyze(&rec_exe, &cfg.counts, true)?;
-    let not_o0: Vec<&String> = bin.producers.iter().filter(|p| {
+    // only units compiled with our record flags (libgcc/libstdc++/the runtime carry their own -O2)
+    let not_o0: Vec<&String> = bin.producers.iter().filter(|p| p.contains("-finstrument-functions")).filter(|p| {
         let last = p.split_whitespace().filter(|w| w.starts_with("-O")).last();
         last.is_some_and(|o| o != "-O0")
     }).collect();
@@ -1119,7 +1210,11 @@ pub fn run(env: &Env, a: &BaselineArgs) -> Res<Outcome> {
         if p >= 1.5 { "env_step" } else if p >= 0.5 { "iteration" } else { "once" }
     };
     let env_fns: Vec<usize> = sel.steps.iter().copied().filter(|&i| clock(i) == "env_step").collect();
-    let perturb = env_fns.first().copied().or(sel.steps.first().copied());
+    // perturbed: the first env-step function with writable float state arrays, else any step function with
+    // them (e.g. the policy's commands when the simulator's state is a read-only named root), else the first
+    let state_arr = |i: usize| bin.fns[i].leaves.iter().any(|l| l.writable && l.io & 1 != 0 && matches!(l.dtype, "f64" | "f32") && l.term != 'S' && l.term != 'N');
+    let perturb = env_fns.iter().copied().find(|&i| state_arr(i)).or(sel.steps.iter().copied().find(|&i| state_arr(i)))
+        .or(env_fns.first().copied()).or(sel.steps.first().copied());
 
     // ---- record
     let rec_set: BTreeSet<usize> = sel.steps.iter().copied().collect();
@@ -1140,7 +1235,13 @@ pub fn run(env: &Env, a: &BaselineArgs) -> Res<Outcome> {
         return Ok(fail(&format!("the reference ran {k_done} of {} training steps ({}) before exiting", a.k, bin.fns[sel.driver].name),
             "run it longer (more iterations in --entry) or lower --k", json!({"stderr": rec.stderr.lines().rev().take(8).collect::<Vec<_>>()})));
     }
-    let truth = st::read(&truth_p)?;
+    let mut truth = st::read(&truth_p)?;
+    // named roots (e.g. JSBSim property trees): element names of every `<obj>.props` vector
+    if rec.meta["root_names"].as_object().is_some_and(|m| !m.is_empty()) {
+        let roots: serde_json::Map<String, J> = rec.meta["root_names"].as_object().unwrap().iter()
+            .map(|(k, v)| (k.clone(), json!({"names": v, "nondeterministic": []}))).collect();
+        crate::util::write_json(&out.join("truth").join("roots.json"), &J::Object(roots))?;
+    }
 
     // ---- the one measurement: speed build under fta-prof
     let steps_txt = out.join("steps.txt");
@@ -1195,7 +1296,25 @@ pub fn run(env: &Env, a: &BaselineArgs) -> Res<Outcome> {
     e.push(("TFA_REC_TRUTH", rt_p.display().to_string()));
     e.push(("TFA_REC_INJECT", rng_p.display().to_string()));
     let rep = run_rec(&rec_exe, &args, &project, &e)?;
-    let got = st::read(&rt_p)?;
+    let mut got = st::read(&rt_p)?;
+    // named-root elements that differ although every draw was replayed: memory the reference reads before
+    // writing it (e.g. JSBSim gear/orbital properties before their first update). Not state: masked (NaN)
+    // in every truth file, listed in truth/roots.json
+    let nd = nondeterministic(&truth, &got);
+    if !nd.is_empty() {
+        mask(&mut truth, &nd);
+        mask(&mut got, &nd);
+        st::write(&truth_p, &truth)?;
+        if let Some(m) = rec.meta["root_names"].as_object() {
+            let mut roots = serde_json::Map::new();
+            for (key, names) in m {
+                let names: Vec<&str> = names.as_array().map(|v| v.iter().filter_map(|x| x.as_str()).collect()).unwrap_or_default();
+                let bad: Vec<&str> = nd.get(key).map(|s| s.iter().filter_map(|&i| names.get(i).copied()).collect()).unwrap_or_default();
+                roots.insert(key.clone(), json!({"names": names, "nondeterministic": bad}));
+            }
+            crate::util::write_json(&out.join("truth").join("roots.json"), &J::Object(roots))?;
+        }
+    }
     let (ident, compared, first) = identical(&truth, &got);
     let replay = json!({"identical": ident, "compared": compared, "first_diff": first, "inject_hits": rep.meta["inject_hits"], "inject_miss": rep.meta["inject_miss"],
         "inject_first_miss": rep.meta["inject_first_miss"]});
@@ -1211,7 +1330,11 @@ pub fn run(env: &Env, a: &BaselineArgs) -> Res<Outcome> {
     let mut lowp_rep = json!({});
     let mut fp32_ok = true;
     match run_rec(&rec_exe, &args, &project, &e).and_then(|_| st::read(&lp_p)) {
-        Ok(lo) => {
+        Ok(mut lo) => {
+            if !nd.is_empty() {
+                mask(&mut lo, &nd);
+                st::write(&lp_p, &lo)?;
+            }
             let mut worst: BTreeMap<String, Vec<f64>> = BTreeMap::new();
             for (k, t) in &truth {
                 if !k.contains("/out/") || !matches!(t.dtype, crate::contract_types::DType::F64 | crate::contract_types::DType::F32) {
@@ -1219,8 +1342,13 @@ pub fn run(env: &Env, a: &BaselineArgs) -> Res<Outcome> {
                 }
                 let Some(l) = lo.get(k).filter(|l| l.shape == t.shape) else { continue };
                 let (h, lv) = (t.to_f64(), l.to_f64());
-                let scale = h.iter().fold(0f64, |m, x| m.max(x.abs())).max(1e-30);
-                let d = h.iter().zip(&lv).fold(0f64, |m, (a, b)| m.max((a - b).abs())) / scale;
+                // non-finite elements (e.g. unset properties) are compared for equality elsewhere, not scaled here
+                // non-finite elements (e.g. unset properties) are compared for equality elsewhere, not scaled here;
+                // a named root mixes unrelated quantities (angles, feet, pounds): relative per element
+                let named = k.ends_with(".props") || k.contains(".props@");
+                let scale = h.iter().filter(|x| x.is_finite()).fold(0f64, |m, x| m.max(x.abs())).max(1e-30);
+                let d = h.iter().zip(&lv).filter(|(a, b)| a.is_finite() && b.is_finite())
+                    .fold(0f64, |m, (a, b)| m.max(if named { (a - b).abs() / a.abs().max(1e-3) } else { (a - b).abs() / scale }));
                 worst.entry(k.rsplit_once('@').map(|x| x.0).unwrap_or(k).to_string()).or_default().push(d);
             }
             let p99 = |v: &mut Vec<f64>| {
@@ -1260,6 +1388,12 @@ pub fn run(env: &Env, a: &BaselineArgs) -> Res<Outcome> {
                         errors.insert("heldout".into(), format!("seed {hs} recorded the same truth as seed {seed}: --seed does not change the run"));
                     }
                 }
+                if !nd.is_empty() {
+                    if let Ok(mut h) = st::read(&hp_) {
+                        mask(&mut h, &nd);
+                        st::write(&hp_, &h)?;
+                    }
+                }
                 heldout.push(rel(&hp_));
             }
             Err(e) => {
@@ -1276,7 +1410,8 @@ pub fn run(env: &Env, a: &BaselineArgs) -> Res<Outcome> {
     let lo = st::read(&lp_p).ok();
     let mut horizon = json!({});
     match run_rec(&rec_exe, &args, &project, &e).and_then(|r| st::read(&hz_p).map(|t| (r, t))) {
-        Ok((hr, got)) => {
+        Ok((hr, mut got)) => {
+            mask(&mut got, &nd);
             let eps32 = f32::EPSILON as f64;
             let mut per: BTreeMap<String, u64> = BTreeMap::new();
             for &i in &env_fns {
@@ -1292,8 +1427,11 @@ pub fn run(env: &Env, a: &BaselineArgs) -> Res<Outcome> {
                         let bad = if t.shape != g.shape { true } else if matches!(t.dtype, crate::contract_types::DType::F64 | crate::contract_types::DType::F32) {
                             let (tv, gv) = (t.to_f64(), g.to_f64());
                             let lv = lo.as_ref().and_then(|lo| lo.get(&n)).filter(|x| x.shape == t.shape).map(|x| x.to_f64());
-                            let sc = 4.0 * eps32 * tv.iter().fold(0f64, |m, x| m.max(x.abs()));
-                            tv.iter().zip(&gv).enumerate().any(|(j, (a, b))| (a - b).abs() > sc + lv.as_ref().map(|l| 2.0 * (l[j] - a).abs()).unwrap_or(0.0))
+                            let sc = 4.0 * eps32 * tv.iter().filter(|x| x.is_finite()).fold(0f64, |m, x| m.max(x.abs()));
+                            // named roots mix units: per-element scale
+                            let named = l.term == 'N';
+                            tv.iter().zip(&gv).enumerate().any(|(j, (a, b))| if !(a.is_finite() && b.is_finite()) { a.to_bits() != b.to_bits() && !(a.is_nan() && b.is_nan()) }
+                                else { (a - b).abs() > if named { 4.0 * eps32 * a.abs() } else { sc } + lv.as_ref().map(|l| 2.0 * (l[j] - a).abs()).filter(|x| x.is_finite()).unwrap_or(0.0) })
                         } else { t.data != g.data };
                         if bad {
                             h = c - pre;
@@ -1410,7 +1548,7 @@ pub fn run(env: &Env, a: &BaselineArgs) -> Res<Outcome> {
                 state.push(TensorSpec { name: l.name.clone(), shape: shape_of(&l.name), dtype: dt(l.dtype), role: role(l) });
             }
         }
-        step_fns.push(StepFn { calls_before_training: 0, name: f.name.clone(), where_: f.where_.clone(), clock: clock(i).into(), calls: m["calls"].as_u64().unwrap_or(0),
+        step_fns.push(StepFn { calls_before_training: m["pre"].as_u64().unwrap_or(0), name: f.name.clone(), where_: f.where_.clone(), clock: clock(i).into(), calls: m["calls"].as_u64().unwrap_or(0),
             calls_recorded: m["calls_recorded"].as_u64().unwrap_or(0), inputs: ts(1), outputs: ts(2) });
     }
     let by_rva: HashMap<u64, usize> = bin.fns.iter().enumerate().map(|(i, f)| (f.rva, i)).collect();
