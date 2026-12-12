@@ -293,7 +293,9 @@ fn start_session(hz: u32, pmu: bool, notes: &mut Vec<String>) -> Result<(Session
         ClassicEventId { guid: PERFINFO_GUID, ty: 46, reserved: [0; 7] },
         ClassicEventId { guid: THREAD_GUID, ty: 36, reserved: [0; 7] },
     ];
-    let st = unsafe { TraceSetInformation(sess.handle, INFO_STACK_TRACING, ids.as_ptr() as *const c_void, std::mem::size_of_val(&ids) as u32) };
+    // experiment knob (overhead study): FTA_ETW_STACKS=none|profile|all (default all)
+    let nst = match std::env::var("FTA_ETW_STACKS").as_deref() { Ok("none") => 0, Ok("profile") => 1, _ => 2 };
+    let st = if nst == 0 { 0 } else { unsafe { TraceSetInformation(sess.handle, INFO_STACK_TRACING, ids.as_ptr() as *const c_void, (nst * std::mem::size_of::<ClassicEventId>()) as u32) } };
     if st != 0 { notes.push(format!("ETW: stack tracing not enabled (TraceSetInformation = {st}); samples have no stacks")); }
 
     // sampling interval (global; restored on stop)
@@ -612,7 +614,8 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
         lf.context = cptr as *mut c_void;
         let h = unsafe { OpenTraceW(&mut lf) };
         if h == u64::MAX { return Err(format!("OpenTraceW failed ({})", std::io::Error::last_os_error())); }
-        unsafe { win::SetThreadPriority(win::GetCurrentThread(), 2) };
+        let prio = std::env::var("FTA_ETW_PRIO").ok().and_then(|v| v.parse().ok()).unwrap_or(2);
+        unsafe { win::SetThreadPriority(win::GetCurrentThread(), prio) };
         let st = unsafe { ProcessTrace(&h, 1, std::ptr::null(), std::ptr::null()) };
         unsafe { CloseTrace(h) };
         Ok(st)

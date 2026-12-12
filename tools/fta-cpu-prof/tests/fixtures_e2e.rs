@@ -4,6 +4,11 @@ use std::time::{Duration, Instant};
 
 const FIX: &str = env!("CARGO_BIN_EXE_fta-cpu-fixture");
 
+/// Fixture runs measure scheduling and sampling rates: run them one at a time (the oversub
+/// fixture alone saturates every core).
+static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+fn serial() -> std::sync::MutexGuard<'static, ()> { SERIAL.lock().unwrap_or_else(|e| e.into_inner()) }
+
 fn run(args: &[&str]) -> CpuReport {
     let mut cmd = vec![FIX.to_string()];
     cmd.extend(args.iter().map(|s| s.to_string()));
@@ -19,6 +24,7 @@ fn thread<'a>(r: &'a CpuReport, name: &str) -> &'a fta_cpu_prof::ThreadBreakdown
 
 #[test]
 fn busy_loop_hot_function() {
+    let _serial = serial();
     let r = run(&["busy", "1.5"]);
     eprintln!("hz {:.0} sampler {:.0}us/tick hot {:?}", r.hz_achieved, r.sampler_ns_per_tick / 1e3, &r.hot_functions[..r.hot_functions.len().min(4)]);
     assert!(r.hz_achieved > 500.0, "sampling rate {}", r.hz_achieved);
@@ -30,6 +36,7 @@ fn busy_loop_hot_function() {
 
 #[test]
 fn lock_contention_found() {
+    let _serial = serial();
     let r = run(&["lock", "1.5"]);
     let lock: u64 = r.threads.iter().filter(|t| t.name.starts_with("locker")).map(|t| *t.waiting.get("lock").unwrap_or(&0)).sum();
     let all: u64 = r.threads.iter().filter(|t| t.name.starts_with("locker")).map(|t| t.samples).sum();
@@ -42,6 +49,7 @@ fn lock_contention_found() {
 
 #[test]
 fn sleeping_thread_is_sleep_wait() {
+    let _serial = serial();
     let r = run(&["mixed", "1.5"]);
     let s = thread(&r, "sleeper");
     let sleep = *s.waiting.get("sleep").unwrap_or(&0);
@@ -53,6 +61,7 @@ fn sleeping_thread_is_sleep_wait() {
 
 #[test]
 fn oversubscription_detected() {
+    let _serial = serial();
     let r = run(&["oversub", "2.0"]);
     eprintln!("runnable mean {:.1} max {} cores {} oversub {}/{} obs, ticks {}", r.mean_runnable, r.max_runnable, r.cores, r.oversubscribed_ticks, r.runnable_observations, r.ticks);
     assert!(r.max_runnable > r.cores, "max runnable {} cores {}", r.max_runnable, r.cores);
@@ -61,6 +70,7 @@ fn oversubscription_detected() {
 
 #[test]
 fn attach_and_stop_returns_fast() {
+    let _serial = serial();
     let mut child = std::process::Command::new(FIX).args(["busy", "10"]).spawn().unwrap();
     std::thread::sleep(Duration::from_millis(200));
     let running = fta_cpu_prof::start(Cfg { target: Target::Attach(child.id()), duration: Some(Duration::from_secs(30)), ..Default::default() });
@@ -78,6 +88,7 @@ fn attach_and_stop_returns_fast() {
 
 #[test]
 fn attach_with_budget_and_session_contract() {
+    let _serial = serial();
     let mut child = std::process::Command::new(FIX).args(["mixed", "10"]).spawn().unwrap();
     std::thread::sleep(Duration::from_millis(200));
     let mut sess = fta_prof_model::Session::default();
@@ -107,6 +118,7 @@ fn python() -> Option<String> {
 
 #[test]
 fn python_hot_function_and_waits() {
+    let _serial = serial();
     let Some(py) = python() else { eprintln!("SKIP: no python"); return };
     let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/py_hot.py");
     let cfg = Cfg { target: Target::Spawn(vec![py, script.into(), "2".into()]), ..Default::default() };
@@ -129,6 +141,7 @@ fn python_hot_function_and_waits() {
 
 #[test]
 fn stop_handle_from_another_thread() {
+    let _serial = serial();
     let mut child = std::process::Command::new(FIX).args(["mixed", "10"]).spawn().unwrap();
     std::thread::sleep(Duration::from_millis(200));
     let h = fta_cpu_prof::StopHandle::new();
@@ -177,6 +190,7 @@ fn pythons_by_minor() -> std::collections::BTreeMap<u32, String> {
 
 #[test]
 fn python_frames_every_installed_version() {
+    let _serial = serial();
     let pys = pythons_by_minor();
     if pys.is_empty() { eprintln!("SKIP: no CPython 3.10–3.14 found"); return; }
     let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/py_hot.py");
@@ -213,6 +227,7 @@ fn etw(args: &[&str]) -> Option<CpuReport> {
 #[cfg(windows)]
 #[test]
 fn etw_busy_hot_function() {
+    let _serial = serial();
     let Some(r) = etw(&["busy", "1.5"]) else { return };
     let total: u64 = r.folded_cpu.iter().map(|x| x.1).sum();
     let in_hot: u64 = r.folded_cpu.iter().filter(|(k, _)| k.contains("hot_busy_loop")).map(|x| x.1).sum();
@@ -224,6 +239,7 @@ fn etw_busy_hot_function() {
 #[cfg(windows)]
 #[test]
 fn etw_lock_and_sleep_waits() {
+    let _serial = serial();
     let Some(r) = etw(&["lock", "1.5"]) else { return };
     let lock: u64 = r.threads.iter().filter(|t| t.name.starts_with("locker")).map(|t| *t.waiting.get("lock").unwrap_or(&0)).sum();
     let all: u64 = r.threads.iter().filter(|t| t.name.starts_with("locker")).map(|t| t.samples).sum();
@@ -241,6 +257,7 @@ fn etw_lock_and_sleep_waits() {
 #[cfg(windows)]
 #[test]
 fn etw_oversubscription_and_stop() {
+    let _serial = serial();
     let Some(r) = etw(&["oversub", "1.5"]) else { return };
     eprintln!("runnable mean {:.1} max {} over {}/{}", r.mean_runnable, r.max_runnable, r.oversubscribed_ticks, r.runnable_observations);
     assert!(r.findings().iter().any(|f| f.id == "cpu-oversubscription"));
@@ -262,6 +279,7 @@ fn etw_oversubscription_and_stop() {
 #[cfg(windows)]
 #[test]
 fn etw_python_frames() {
+    let _serial = serial();
     if !fta_cpu_prof::win::is_admin() { eprintln!("SKIP: not elevated"); return; }
     let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/py_hot.py");
     for (minor, py) in pythons_by_minor() {

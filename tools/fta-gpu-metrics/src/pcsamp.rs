@@ -193,7 +193,10 @@ impl PcSampler {
             let name = if pc.functionName.is_null() { "<unknown>" } else { unsafe { std::ffi::CStr::from_ptr(pc.functionName) }.to_str().unwrap_or("<non-utf8>") };
             let sr = unsafe { std::slice::from_raw_parts(pc.stallReason, pc.stallReasonCount.min(self.nreasons)) };
             self.agg.ingest(name, pc.cubinCrc, pc.pcOffset, sr.iter().map(|s| (s.pcSamplingStallReasonIndex, s.samples)));
-            if !pc.functionName.is_null() { unsafe { free(pc.functionName as *mut c_void) }; pc.functionName = std::ptr::null_mut(); }
+            // Not freed: the header says "free()", but with CUPTI 2026.3 on Windows freeing it corrupts the
+            // heap (0xC0000374 after a few polls; CUPTI hands out the same pointer for every record of a
+            // function). A few bytes per distinct name per poll, and PC sampling runs for seconds only.
+            pc.functionName = std::ptr::null_mut();
         }
     }
 

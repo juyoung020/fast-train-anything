@@ -2,7 +2,7 @@
 //!   fixture            -> plain run (profile it with `ncu --csv ...`)
 //!   fixture --self M,M -> profile the launch with our Range Profiler (kernel replay), print `metric=value`
 //!   fixture --pc       -> PC-sample a few launches, print stall histogram
-//!   fixture --pm       -> PM-sample while launching, print sample count / mean SM throughput
+//!   fixture --pm [M,M] -> PM-sample while launching (default sets::PM_DEFAULT), print sample count / max / mean
 use fta_gpu_metrics::{ffi, range, sol::probe};
 
 fn main() -> Result<(), String> {
@@ -49,7 +49,9 @@ fn main() -> Result<(), String> {
             for k in ks { println!("kernel={} samples={:?}", k.name, k.metrics.get("fta__pc_samples")); for (r, f) in k.stall { println!("  {r}={f:.3}"); } }
         }
         Some("--pm") => {
-            let pm = fta_gpu_metrics::pmsamp::PmSampler::start(fta_gpu_metrics::sets::PM_DEFAULT, &fta_gpu_metrics::pmsamp::PmCfg { interval_ns: 20_000, ..Default::default() })?;
+            let custom: Vec<&str> = args.get(2).map(|s| s.split(',').collect()).unwrap_or_default();
+            let ms: &[&str] = if custom.is_empty() { fta_gpu_metrics::sets::PM_DEFAULT } else { &custom };
+            let pm = fta_gpu_metrics::pmsamp::PmSampler::start(ms, &fta_gpu_metrics::pmsamp::PmCfg { interval_ns: 20_000, ..Default::default() })?;
             for _ in 0..200 { launch()?; }
             unsafe { ffi::cu((c.cuCtxSynchronize)(), "sync")?; }
             let s = pm.stop()?;
