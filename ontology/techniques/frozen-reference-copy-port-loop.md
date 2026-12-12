@@ -1,8 +1,10 @@
-# CPU→GPU 포팅을 계획→리팩터→번역→평가 라운드로 돌리며, 원본을 {fn}_reference 로 동결해 두고 정확도·성능 스크립트 분리, 마지막 정상 커밋 기록, 단계당 3회 실패 시 중단 (`frozen-reference-copy-port-loop`)
+# CPU→GPU 포팅을 계획→리팩터→번역→평가 라운드로 돌리며 (`frozen-reference-copy-port-loop`)
 
 - 분류: `sim-porting`
 - 병목: `correctness-risk`, `developer-time`
 - 사용 저장소: 1개
+
+다른 이름: CPU→GPU 포팅을 계획→리팩터→번역→평가 라운드로 돌리며, 원본을 {fn}_reference 로 동결해 두고 정확도·성능 스크립트 분리, 마지막 정상 커밋 기록, 단계당 3회 실패 시 중단
 
 ## 사례
 

@@ -1,4 +1,4 @@
-# 전문가 부하 allreduce 를 torch.distributed 대신 커널 안에서 NVSHMEM putmem_signal(노드 간) + NVLink 시스템 원자 플래그(노드 내)로 수행하고 cg::this_grid().sync() 로 이어 붙임 (`gpu-initiated-rdma`)
+# 전문가 부하 allreduce 를 torch.distributed 대신 커널 안에서 NVSHMEM putmem_signal (`gpu-initiated-rdma`)
 
 - 분류: `communication-overlap`
 - 병목: `communication`, `host-sync`, `latency-bound`

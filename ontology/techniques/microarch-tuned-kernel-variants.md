@@ -1,4 +1,4 @@
-# 튜닝은 1비트(Generic / A55ish) — 아웃오브오더 코어는 미세 스케줄에 둔감하므로 인오더 대표 코어 하나만 별도 튜닝 (`microarch-tuned-kernel-variants`)
+# 인오더 Cortex-A53 용 어셈블리 — 128비트 로드를 64비트 LDR + INS 로 쪼개 FMLA 와 이중 발행 (`microarch-tuned-kernel-variants`)
 
 - 분류: `autotuning`
 - 병목: `developer-time`, `instruction-throughput`, `latency-bound`

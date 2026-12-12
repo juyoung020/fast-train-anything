@@ -4,7 +4,7 @@
 - 병목: `python-overhead`, `serialization`, `wallclock-eval-cost`
 - 사용 저장소: 3개
 
-다른 이름: AsyncVectorEnv - 워커가 관측을 공유메모리 버퍼에 직접 기록 / SubprocVecEnv 다중 프로세스 병렬 환경 / 하위 프로세스 벡터 환경, 관측은 공유 메모리에 직접 쓰고 파이프로는 스칼라(보상·비용·종료)만
+다른 이름: AsyncVectorEnv - 워커가 관측을 공유메모리 버퍼에 직접 기록 / SubprocVecEnv 다중 프로세스 병렬 환경
 
 ## 사례
 

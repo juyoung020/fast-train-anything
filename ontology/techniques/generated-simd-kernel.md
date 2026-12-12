@@ -4,7 +4,7 @@
 - 병목: `compute-bound`, `developer-time`, `instruction-throughput`
 - 사용 저장소: 2개
 
-다른 이름: @generated 로 변수 수별 손코딩 동등 SIMD(@turbo) 커널 생성 + 원시변수 사전계산 / xngen 템플릿(.c.in/.S.in) 에서 MR×NR·ld64/ld128·acc2/acc4 변형을 대량 생성, 벤치로 고름
+다른 이름: @generated 로 변수 수별 손코딩 동등 SIMD(@turbo) 커널 생성 + 원시변수 사전계산
 
 ## 사례
 

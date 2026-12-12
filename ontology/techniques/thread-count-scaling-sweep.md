@@ -4,7 +4,7 @@
 - 병목: `load-imbalance`, `measurement-error`, `thread-oversubscription`
 - 사용 저장소: 2개
 
-다른 이름: OMP_NUM_THREADS 별 하위 프로세스로 실제 병렬 이득 분리 / 성능 테스트가 스레드 1..가상 코어 수 전부를 자동으로 돌려 steps/s 를 CSV 로 — 확장성 곡선
+다른 이름: OMP_NUM_THREADS 별 하위 프로세스로 실제 병렬 이득 분리
 
 ## 사례
 

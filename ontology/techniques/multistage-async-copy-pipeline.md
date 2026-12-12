@@ -1,4 +1,4 @@
-# 주석 붙은 루프를 생산자(적재)·소비자(계산) 단계로 나눈 소프트웨어 파이프라인으로 재작성(버퍼 다중 버전 floormod 인덱싱) (`multistage-async-copy-pipeline`)
+# num_pipeline_stages-1 개 타일을 cp.async 로 미리 적재(commit/wait_group) (`multistage-async-copy-pipeline`)
 
 - 분류: `async-pipelining`
 - 병목: `gpu-idle`, `latency-bound`, `memory-bandwidth`, `register-pressure`
@@ -10,7 +10,7 @@
 
 ### [Bruce-Lee-LY/cuda_hgemm](../../analyses/Bruce-Lee-LY__cuda_hgemm.md)
 
-- 근거: [https://docs.nvidia.com/cuda/cuda-c-programming-guide/ · 4.13 Asynchronous Data Copies / 4.12 Pipelines](https://github.com/Bruce-Lee-LY/cuda_hgemm/blob/0d26c2e4415ab0d0af5a6bfae301275c608d46b4/https://docs.nvidia.com/cuda/cuda-c-programming-guide/), [src/mma/mma_async_stage3.cu · mmaAsyncStage3Kernel (K_STAGE 3, CP_ASYNC_CG, CP_ASYNC_WAIT_GROUP)](https://github.com/Bruce-Lee-LY/cuda_hgemm/blob/0d26c2e4415ab0d0af5a6bfae301275c608d46b4/src/mma/mma_async_stage3.cu), [src/common/ptx.h · CP_ASYNC_CG](https://github.com/Bruce-Lee-LY/cuda_hgemm/blob/0d26c2e4415ab0d0af5a6bfae301275c608d46b4/src/common/ptx.h)
+- 근거: [https://docs.nvidia.com/cuda/cuda-c-programming-guide/ · 4.13 Asynchronous Data Copies / 4.12 Pipelines](https://docs.nvidia.com/cuda/cuda-c-programming-guide/), [src/mma/mma_async_stage3.cu · mmaAsyncStage3Kernel (K_STAGE 3, CP_ASYNC_CG, CP_ASYNC_WAIT_GROUP)](https://github.com/Bruce-Lee-LY/cuda_hgemm/blob/0d26c2e4415ab0d0af5a6bfae301275c608d46b4/src/mma/mma_async_stage3.cu), [src/common/ptx.h · CP_ASYNC_CG](https://github.com/Bruce-Lee-LY/cuda_hgemm/blob/0d26c2e4415ab0d0af5a6bfae301275c608d46b4/src/common/ptx.h)
 - 학습에 쓰는 법: 큰 배치 정책 GEMM·관측 인코더에서 다음 K 타일 적재를 계산과 겹친다
 - 함정: .cg는 L1 우회(스트리밍), .ca는 L1 캐시 — 재사용 없는 GEMM 타일은 .cg
 - 함정: L2::128B 프리페치 힌트는 CUDA 11.4+ 매크로 분기
@@ -90,7 +90,7 @@ if (num_stages < 3 or (block_m * block_n < 128 * 192 and num_stages < 4)) contin
 
 ### [jax-ml/jax-triton](../../analyses/jax-ml__jax-triton.md)
 
-- 근거: [https://github.com/jax-ml/jax/blob/dc95f7f19a5a3d8d1e032f4628a35fa15ac13439/docs/pallas/gpu/pipelining.md · plgpu.emit_pipeline (max_concurrent_steps)](https://github.com/jax-ml/jax-triton/blob/7ce90968589e0a6ff0ce1dfe6a760299704cf262/https://github.com/jax-ml/jax/blob/dc95f7f19a5a3d8d1e032f4628a35fa15ac13439/docs/pallas/gpu/pipelining.md)
+- 근거: [https://github.com/jax-ml/jax/blob/dc95f7f19a5a3d8d1e032f4628a35fa15ac13439/docs/pallas/gpu/pipelining.md · plgpu.emit_pipeline (max_concurrent_steps)](https://github.com/jax-ml/jax/blob/dc95f7f19a5a3d8d1e032f4628a35fa15ac13439/docs/pallas/gpu/pipelining.md)
 - 학습에 쓰는 법: JAX 커스텀 커널에서 단계 수를 2와 4~6 둘 다 측정
 - 함정: 단계 수만큼 SMEM 증가 — 자동 튜닝 권장
 

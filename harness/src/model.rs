@@ -9,6 +9,9 @@ use std::path::{Path, PathBuf};
 pub struct RepoRec {
     pub repo: String,
     pub url: Option<String>,
+    /// `repo` (default: a git repository pinned at `commit`) | `doc` (paper/blog/manual: no commit,
+    /// evidence paths are URLs, `url` is the main document)
+    pub source_kind: Option<String>,
     pub commit: Option<String>,
     pub analyzed: Option<Value>,
     pub domains: Vec<String>,
@@ -176,9 +179,58 @@ pub fn file_key(repo: &str) -> String {
     repo.replace('/', "__")
 }
 
+/// Link for one evidence path. A path that already is a URL (document evidence) is returned as is,
+/// never glued under `github.com/<repo>/blob/<commit>/`.
 pub fn blob_url(repo: &str, commit: &Option<String>, path: &str) -> String {
+    if is_url(path) {
+        return path.trim().to_string();
+    }
     let r = commit.as_deref().filter(|c| !c.is_empty()).unwrap_or("HEAD");
     format!("https://github.com/{repo}/blob/{r}/{}", path.trim_start_matches('/'))
+}
+
+pub fn is_url(p: &str) -> bool {
+    let p = p.trim();
+    p.starts_with("http://") || p.starts_with("https://")
+}
+
+impl RepoRec {
+    /// Document source (paper, blog, manual): no commit, URL evidence.
+    pub fn is_doc(&self) -> bool {
+        self.source_kind.as_deref() == Some("doc")
+    }
+}
+
+/// `analyses/<key>.md`, or for a document source split into several analyses the first
+/// `analyses/<key>-*.md` (sorted). Relative to the plugin root.
+pub fn analysis_rel(root: &Path, key: &str) -> Option<String> {
+    if root.join("analyses").join(format!("{key}.md")).exists() {
+        return Some(format!("analyses/{key}.md"));
+    }
+    let mut v: Vec<String> = fs::read_dir(root.join("analyses"))
+        .ok()?
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().to_string())
+        .filter(|n| n.starts_with(&format!("{key}-")) && n.ends_with(".md"))
+        .collect();
+    v.sort();
+    v.into_iter().next().map(|n| format!("analyses/{n}"))
+}
+
+/// Canonical technique rows of ontology/TECHNIQUES.md: id -> (category, one-line name).
+/// The single source of truth for a technique's title and category.
+pub fn canonical(root: &Path) -> std::collections::BTreeMap<String, (String, String)> {
+    let s = fs::read_to_string(root.join("ontology").join("TECHNIQUES.md")).unwrap_or_default();
+    s.lines()
+        .filter_map(|l| {
+            let l = l.trim();
+            let c: Vec<&str> = l.strip_prefix('|')?.strip_suffix('|')?.split(" | ").map(str::trim).collect();
+            if c.len() < 3 || c[0].is_empty() || c[0] == "id" || c[0].starts_with("---") {
+                return None;
+            }
+            Some((c[0].to_string(), (c[1].to_string(), c[2..].join(" | "))))
+        })
+        .collect()
 }
 
 pub fn is_kebab(s: &str) -> bool {

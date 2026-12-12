@@ -1,8 +1,10 @@
-# SVE 블록 크기를 캐시 연관도(W)·세트 수(N)·라인 크기(C) 로 해석적으로 계산: kc = floor((W_L1-1)/(1+nr/mr))·N_L1·C_L1, mc 는 L2 에 남는 웨이 수로 (`analytical-cache-blocksize-model`)
+# SVE 블록 크기를 캐시 연관도(W)·세트 수(N)·라인 크기(C) 로 해석적으로 계산: kc = floor((W_L1-1)/(1+nr/mr))·N_L1·C_L1 (`analytical-cache-blocksize-model`)
 
 - 분류: `cache-blocking`
 - 병목: `cache-miss`
 - 사용 저장소: 1개
+
+다른 이름: SVE 블록 크기를 캐시 연관도(W)·세트 수(N)·라인 크기(C) 로 해석적으로 계산: kc = floor((W_L1-1)/(1+nr/mr))·N_L1·C_L1, mc 는 L2 에 남는 웨이 수로
 
 ## 사례
 

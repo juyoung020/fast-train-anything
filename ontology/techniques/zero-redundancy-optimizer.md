@@ -1,4 +1,4 @@
-# 층마다 fully_shard, 마지막 층만 reshard_after_forward=False (`zero-redundancy-optimizer`)
+# FSDP2(fully_shard, DTensor 샤드) 블록 단위 래핑 + MixedPrecisionPolicy(param bf16 (`zero-redundancy-optimizer`)
 
 - 분류: `parallelism-data`
 - 병목: `communication`, `compute-bound`, `memory-capacity`, `optimizer-state-memory`
@@ -85,7 +85,7 @@ ncclCheck(ncclGroupEnd());
 
 ### [ref/google](../../analyses/ref__google.md)
 
-- 근거: [https://arxiv.org/abs/2503.19786 · Section 2.4 Compute Infrastructure](https://github.com/ref/google/blob/0000000000000000000000000000000000000000/https://arxiv.org/abs/2503.19786)
+- 근거: [https://arxiv.org/abs/2503.19786 · Section 2.4 Compute Infrastructure](https://arxiv.org/abs/2503.19786)
 - 학습에 쓰는 법: Gemma 3 1B~27B, TPUv5e 512 ~ TPUv5p 6144칩
 
 ### [stanford-cs336/assignment2-systems](../../analyses/stanford-cs336__assignment2-systems.md)

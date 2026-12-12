@@ -1,10 +1,10 @@
-# 폐루프 다단 롤아웃을 파이썬 루프 대신 keras.ops.scan / tf.while_loop 로 (`scan-rollout-compile-time`)
+# 파이썬 for 루프 언롤 대신 jax.lax.scan 으로 롤아웃·GAE·에폭·미니배치를 감싸 컴파일 시간 축소 (`scan-rollout-compile-time`)
 
 - 분류: `jit-compilation`
 - 병목: `developer-time`, `python-overhead`, `recompilation`
 - 사용 저장소: 2개
 
-다른 이름: 파이썬 for 루프 언롤 대신 jax.lax.scan 으로 롤아웃·GAE·에폭·미니배치를 감싸 컴파일 시간 축소 / 폐루프 다단 롤아웃을 파이썬 루프 대신 keras.ops.scan / tf.while_loop 로
+다른 이름: 폐루프 다단 롤아웃을 파이썬 루프 대신 keras.ops.scan / tf.while_loop 로
 
 ## 사례
 

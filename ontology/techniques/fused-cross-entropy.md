@@ -1,10 +1,10 @@
-# 온라인 softmax로 최대·합을 한 번에 구하고 손실과 dlogits를 같은 커널에서 써서 정규화된 확률 텐서를 만들지 않음 (`fused-cross-entropy`)
+# lm_head를 FP8로 계산해 e4m3 로짓을 쓰고, NVRTC CUDA 커널 1개가 softcap·MTP 손실과 e5m2 로짓 기울기를 한 패스로 (`fused-cross-entropy`)
 
 - 분류: `kernel-fusion`
 - 병목: `activation-memory`, `memory-bandwidth`, `memory-roundtrip`
 - 사용 저장소: 2개
 
-다른 이름: lm_head를 FP8로 계산해 e4m3 로짓을 쓰고, NVRTC CUDA 커널 1개가 softcap·MTP 손실과 e5m2 로짓 기울기를 한 패스로 / 온라인 softmax로 최대·합을 한 번에 구하고 손실과 dlogits를 같은 커널에서 써서 정규화된 확률 텐서를 만들지 않음
+다른 이름: 온라인 softmax로 최대·합을 한 번에 구하고 손실과 dlogits를 같은 커널에서 써서 정규화된 확률 텐서를 만들지 않음
 
 ## 사례
 

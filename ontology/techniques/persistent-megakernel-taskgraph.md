@@ -1,4 +1,4 @@
-# 지속형 메가커널 + 장치 태스크 그래프 스케줄러 (`persistent-megakernel-taskgraph`)
+# SM 당 지속 블록 1개(__launch_bounds__(WORKER_NUM_THREADS,1)) (`persistent-megakernel-taskgraph`)
 
 - 분류: `kernel-structure`
 - 병목: `gpu-idle`, `host-sync`, `launch-overhead`, `low-occupancy`, `memory-bandwidth`

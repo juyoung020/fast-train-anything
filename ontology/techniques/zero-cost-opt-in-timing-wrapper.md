@@ -1,8 +1,10 @@
-# 함수 계측 래퍼가 환경변수(QUARTO_REPORT_PERFORMANCE_METRICS) 없으면 원래 함수를 그대로 반환 - 계측 꺼짐 시 오버헤드 0, 켜면 함수별 Stats 누적 (`zero-cost-opt-in-timing-wrapper`)
+# 함수 계측 래퍼가 환경변수(QUARTO_REPORT_PERFORMANCE_METRICS) 없으면 원래 함수를 그대로 반환 (`zero-cost-opt-in-timing-wrapper`)
 
 - 분류: `measurement`
 - 병목: `measurement-error`, `python-overhead`
 - 사용 저장소: 1개
+
+다른 이름: 함수 계측 래퍼가 환경변수(QUARTO_REPORT_PERFORMANCE_METRICS) 없으면 원래 함수를 그대로 반환 - 계측 꺼짐 시 오버헤드 0, 켜면 함수별 Stats 누적
 
 ## 사례
 

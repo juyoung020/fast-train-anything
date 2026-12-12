@@ -1,8 +1,10 @@
-# 큰 섬의 제약을 물체를 공유하지 않는 split(색)들로 나누고, 원자 64비트 상태(split|iteration|item)를 fetch_add(배치 크기)로 받아 여러 스레드가 같은 섬을 반복 (`large-island-split-batching`)
+# 큰 섬의 제약을 물체를 공유하지 않는 split(색)들로 나누고 (`large-island-split-batching`)
 
 - 분류: `problem-structure`
 - 병목: `algorithmic-complexity`, `load-imbalance`, `lock-contention`
 - 사용 저장소: 1개
+
+다른 이름: 큰 섬의 제약을 물체를 공유하지 않는 split(색)들로 나누고, 원자 64비트 상태(split|iteration|item)를 fetch_add(배치 크기)로 받아 여러 스레드가 같은 섬을 반복
 
 ## 사례
 

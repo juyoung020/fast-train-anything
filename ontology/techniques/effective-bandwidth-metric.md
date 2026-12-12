@@ -1,4 +1,4 @@
-# 읽기·쓰기 바이트 선언으로 GB/s와 피크 대비 %를 자동 계산 (`effective-bandwidth-metric`)
+# T_eff = 읽고 쓴 바이트/시간, memcopy 상한 대비 (`effective-bandwidth-metric`)
 
 - 분류: `diagnose`
 - 병목: `measurement-error`, `memory-bandwidth`
@@ -26,7 +26,7 @@
 
 ### [leimao/CUDA-GEMM-Optimization](../../analyses/leimao__CUDA-GEMM-Optimization.md)
 
-- 근거: [include/profile_utils.cuh · compute_effective_bandwidth / print_device_info (Peak Bandwitdh)](https://github.com/leimao/CUDA-GEMM-Optimization/blob/747e49b418bca18557581969c78333443055fd43/include/profile_utils.cuh), [https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/ · 9.2.2 Effective Bandwidth Calculation](https://github.com/leimao/CUDA-GEMM-Optimization/blob/747e49b418bca18557581969c78333443055fd43/https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/)
+- 근거: [include/profile_utils.cuh · compute_effective_bandwidth / print_device_info (Peak Bandwitdh)](https://github.com/leimao/CUDA-GEMM-Optimization/blob/747e49b418bca18557581969c78333443055fd43/include/profile_utils.cuh), [https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/ · 9.2.2 Effective Bandwidth Calculation](https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/)
 - 학습에 쓰는 법: 환경 스텝 커널마다 유효 대역폭/이론 대역폭 비율로 메모리 한계까지 남은 여지를 본다
 
 ### [omlins/ParallelStencil.jl](../../analyses/omlins__ParallelStencil.jl.md)

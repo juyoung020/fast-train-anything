@@ -1,4 +1,4 @@
-# 모멘텀 업데이트를 Newton-Schulz 5차 반복으로 직교화(bf16, SVD 없음) (`newton-schulz-orthogonalized-update`)
+# 2D 가중치의 모멘텀을 Newton-Schulz/Polar Express 다항식 반복으로 직교화해 갱신(Muon→ANVIL) (`newton-schulz-orthogonalized-update`)
 
 - 분류: `optimizer-design`
 - 병목: `compute-bound`, `iteration-count`, `launch-overhead`, `sample-efficiency`

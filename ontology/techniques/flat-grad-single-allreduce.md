@@ -1,10 +1,10 @@
-# 모든 파라미터 기울기를 하나의 평탄 버퍼로 cat 해 all_reduce 1회 (`flat-grad-single-allreduce`)
+# multi_gpu_grad_sync='flat_allreduce' 로 DDP 대신 평탄 기울기 all_reduce 선택 (`flat-grad-single-allreduce`)
 
 - 분류: `communication-overlap`
 - 병목: `communication`, `launch-overhead`
 - 사용 저장소: 2개
 
-다른 이름: multi_gpu_grad_sync='flat_allreduce' 로 DDP 대신 평탄 기울기 all_reduce 선택 / 모든 파라미터 기울기를 하나의 평탄 버퍼로 cat 해 all_reduce 1회
+다른 이름: 모든 파라미터 기울기를 하나의 평탄 버퍼로 cat 해 all_reduce 1회
 
 ## 사례
 

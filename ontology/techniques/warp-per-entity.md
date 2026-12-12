@@ -1,4 +1,4 @@
-# 큰 상태는 궤적당 워프 1개(opt-in) (`warp-per-entity`)
+# 큰 상태는 워프 1개가 개체 1개 (`warp-per-entity`)
 
 - 분류: `kernel-structure`
 - 병목: `latency-bound`, `low-occupancy`, `register-pressure`

@@ -1,8 +1,10 @@
-# FP8 학습 동적 스케일 입도 레시피 — 텐서별(cuBLAS), 행별(CUTLASS rowwise), 행별 + 가중치 기울기만 고정밀(ROWWISE_WITH_GW_HP) (`fp8-dynamic-scaling-granularity`)
+# FP8 학습 동적 스케일 입도 레시피 — 텐서별(cuBLAS) (`fp8-dynamic-scaling-granularity`)
 
 - 분류: `low-precision-training`
 - 병목: `numerical-drift`, `tensor-core-underuse`
 - 사용 저장소: 1개
+
+다른 이름: FP8 학습 동적 스케일 입도 레시피 — 텐서별(cuBLAS), 행별(CUTLASS rowwise), 행별 + 가중치 기울기만 고정밀(ROWWISE_WITH_GW_HP)
 
 ## 사례
 

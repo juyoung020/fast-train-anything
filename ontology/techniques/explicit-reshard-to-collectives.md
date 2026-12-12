@@ -1,8 +1,10 @@
-# 전파 뒤 피연산자 분할이 연산 요구와 다른 곳에 명시적 reshard 를 넣고, reshard 를 all-gather·all-to-all·reduce-scatter 등 집합통신으로 하강 (`explicit-reshard-to-collectives`)
+# 전파 뒤 피연산자 분할이 연산 요구와 다른 곳에 명시적 reshard 를 넣고 (`explicit-reshard-to-collectives`)
 
 - 분류: `communication-overlap`
 - 병목: `communication`
 - 사용 저장소: 1개
+
+다른 이름: 전파 뒤 피연산자 분할이 연산 요구와 다른 곳에 명시적 reshard 를 넣고, reshard 를 all-gather·all-to-all·reduce-scatter 등 집합통신으로 하강
 
 ## 사례
 

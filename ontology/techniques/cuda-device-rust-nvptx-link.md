@@ -1,8 +1,10 @@
-# 실험적 cuda-device: no_std Rust 장치 함수를 rustc --target=nvptx64-nvidia-cuda 로 PTX→ptxas cubin, nvcc 커널 래퍼와 --device-link 로 cubin 생성(런치 파라미터는 앱이 유지) (`cuda-device-rust-nvptx-link`)
+# 실험적 cuda-device: no_std Rust 장치 함수를 rustc --target=nvptx64-nvidia-cuda 로 PTX→ptxas cubin (`cuda-device-rust-nvptx-link`)
 
 - 분류: `codegen`
 - 병목: `developer-time`
 - 사용 저장소: 1개
+
+다른 이름: 실험적 cuda-device: no_std Rust 장치 함수를 rustc --target=nvptx64-nvidia-cuda 로 PTX→ptxas cubin, nvcc 커널 래퍼와 --device-link 로 cubin 생성(런치 파라미터는 앱이 유지)
 
 ## 사례
 

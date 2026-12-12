@@ -1,10 +1,10 @@
-# 핫루프 스텝·청크 워크·이벤트 워크의 힙 할당량 0 바이트를 테스트 스위트에서 직접 단언 (`allocation-budget-test`)
+# LimitMalloc 가드로 시뮬레이터 AdvanceTo 중 힙 할당 0회를 테스트로 강제 (`allocation-budget-test`)
 
 - 분류: `verification`
 - 병목: `correctness-risk`, `memory-bandwidth`, `memory-roundtrip`, `tail-latency`
 - 사용 저장소: 4개
 
-다른 이름: LimitMalloc 가드로 시뮬레이터 AdvanceTo 중 힙 할당 0회를 테스트로 강제 / 스텝 함수 할당 0 을 테스트로 강제 / 핫 함수 할당 수 상한을 단위 테스트로 고정(@benchmark allocs ≤ N) / 핫루프 스텝·청크 워크·이벤트 워크의 힙 할당량 0 바이트를 테스트 스위트에서 직접 단언
+다른 이름: 스텝 함수 할당 0 을 테스트로 강제 / 핫 함수 할당 수 상한을 단위 테스트로 고정(@benchmark allocs ≤ N) / 핫루프 스텝·청크 워크·이벤트 워크의 힙 할당량 0 바이트를 테스트 스위트에서 직접 단언
 
 ## 사례
 

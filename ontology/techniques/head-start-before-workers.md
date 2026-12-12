@@ -1,8 +1,10 @@
-# 호출 스레드가 싼 작업부터 먼저 처리하고 headMs(150 ms) 안에 못 끝날 때만 워커를 기동. 이후 워커는 비싼 쪽 끝, 호출 스레드는 싼 쪽 끝에서 와서 만난다 (`head-start-before-workers`)
+# 호출 스레드가 싼 작업부터 먼저 처리하고 headMs(150 ms) 안에 못 끝날 때만 워커를 기동. 이후 워커는 비싼 쪽 끝 (`head-start-before-workers`)
 
 - 분류: `scheduling-batching`
 - 병목: `launch-overhead`, `load-imbalance`, `tail-latency`
 - 사용 저장소: 1개
+
+다른 이름: 호출 스레드가 싼 작업부터 먼저 처리하고 headMs(150 ms) 안에 못 끝날 때만 워커를 기동. 이후 워커는 비싼 쪽 끝, 호출 스레드는 싼 쪽 끝에서 와서 만난다
 
 ## 사례
 

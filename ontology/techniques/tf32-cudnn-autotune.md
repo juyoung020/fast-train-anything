@@ -1,8 +1,10 @@
-# torch float32 matmul 'high'(TF32) + cudnn.benchmark 켜기 (`tf32-cudnn-autotune`)
+# TF32 matmul 허용과 cuDNN 오토튠을 켜서 합성곱·행렬곱 가속 (`tf32-cudnn-autotune`)
 
 - 분류: `precision`
 - 병목: `memory-bandwidth`
 - 사용 저장소: 1개
+
+다른 이름: torch float32 matmul 'high'(TF32) + cudnn.benchmark 켜기
 
 ## 사례
 

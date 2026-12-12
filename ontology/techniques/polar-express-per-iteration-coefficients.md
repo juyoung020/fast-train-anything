@@ -1,4 +1,4 @@
-# 반복마다 다른 최적 다항 계수(Polar Express)로 같은 반복 수에서 더 정확한 직교화 (`polar-express-per-iteration-coefficients`)
+# Newton-Schulz 계수 세트 레지스트리(quintic (`polar-express-per-iteration-coefficients`)
 
 - 분류: `convergence-control`
 - 병목: `iteration-count`

@@ -1,10 +1,10 @@
-# 배치를 하나의 평탄 시퀀스로 이어붙이고 cu_seqlens 로 경계 전달 (`varlen-packed-sequences`)
+# 가변 길이 시퀀스를 패딩 없이 이어 붙이고 cu_seqlens(누적 경계)로 커널이 bos/eos 를 읽음 (`varlen-packed-sequences`)
 
 - 분류: `scheduling-batching`
 - 병목: `activation-memory`, `compute-bound`, `memory-bandwidth`, `preprocessing-cost`, `wallclock-eval-cost`
 - 사용 저장소: 3개
 
-다른 이름: FSDP 순전파 전에 패딩 토큰을 제거(unpad)하고 가변 길이 어텐션 사용 / 가변 길이 시퀀스를 패딩 없이 이어 붙이고 cu_seqlens(누적 경계)로 커널이 bos/eos 를 읽음 / 배치를 하나의 평탄 시퀀스로 이어붙이고 cu_seqlens 로 경계 전달
+다른 이름: FSDP 순전파 전에 패딩 토큰을 제거(unpad)하고 가변 길이 어텐션 사용 / 배치를 하나의 평탄 시퀀스로 이어붙이고 cu_seqlens 로 경계 전달
 
 ## 사례
 

@@ -30,7 +30,7 @@ pillars:
         bottlenecks: [communication, network-bandwidth, straggler, load-imbalance]
       - title: 수학 (옵티마이저·스케줄·배치·RL 알고리즘·샘플 효율)
         categories: [optimizer-design, gradient-based, gradient-free, hyperparameter-optimization, warm-start-continuation, convergence-control, algo-selection, problem-structure, surrogate-optimization, model-reduction, differentiation, multi-objective]
-        bottlenecks: [sample-efficiency, algorithmic-complexity]
+        bottlenecks: [sample-efficiency, algorithmic-complexity, ill-conditioning, iteration-count]
       - title: 추론·서빙 (KV 캐시·추측 디코딩·배칭)
         categories: [kv-cache, speculative-decoding, scheduling-batching]
         bottlenecks: [kv-cache-memory, tail-latency, latency-bound]
@@ -43,7 +43,7 @@ pillars:
         bottlenecks: [launch-overhead, host-sync, gpu-idle, latency-bound]
       - title: 점유율·메모리 대역폭
         categories: [registers-occupancy, memory-layout]
-        bottlenecks: [low-occupancy, memory-bandwidth, uncoalesced-access]
+        bottlenecks: [low-occupancy, memory-bandwidth, uncoalesced-access, memory-roundtrip]
       - title: CPU 스레드·락 (과다 스레드, 경합, 병렬화)
         categories: [cpu-parallel, thread-sync-reduction]
         bottlenecks: [thread-oversubscription, lock-contention, load-imbalance]
@@ -66,7 +66,7 @@ pillars:
         bottlenecks: [measurement-error]
       - title: 검증 (원본 대조·결정성·성능 게이트)
         categories: [verification]
-        bottlenecks: []
+        bottlenecks: [correctness-risk]
       - title: 개발 시간·재컴파일
-        categories: []
-        bottlenecks: [developer-time, recompilation]
+        categories: [jit-compilation]
+        bottlenecks: [developer-time, recompilation, python-overhead]

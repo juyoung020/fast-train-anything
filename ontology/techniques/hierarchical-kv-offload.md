@@ -4,7 +4,7 @@
 - 병목: `kv-cache-memory`, `pcie-transfer`, `wallclock-eval-cost`
 - 사용 저장소: 2개
 
-다른 이름: GPU KV → 고정 CPU 메모리 → 로컬 저장(GDS) → 원격 백엔드 계층 오프로드와 재사용 / GPU KV 를 호스트 메모리·외부 저장소로 계층 확장(HiCache), 다시 쓰일 때 비동기 적재
+다른 이름: GPU KV → 고정 CPU 메모리 → 로컬 저장(GDS) → 원격 백엔드 계층 오프로드와 재사용
 
 ## 사례
 

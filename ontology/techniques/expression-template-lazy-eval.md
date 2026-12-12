@@ -1,8 +1,10 @@
-# 식 템플릿(CwiseBinaryOp 등) + evaluator 로 a+b*c 같은 원소별 식을 한 루프·한 패킷 연산으로 융합, 곱셈만 noalias 없으면 임시 생성 (`expression-template-lazy-eval`)
+# 식 템플릿(CwiseBinaryOp 등) + evaluator 로 a+b*c 같은 원소별 식을 한 루프·한 패킷 연산으로 융합 (`expression-template-lazy-eval`)
 
 - 분류: `kernel-fusion`
 - 병목: `memory-bandwidth`, `memory-roundtrip`
 - 사용 저장소: 1개
+
+다른 이름: 식 템플릿(CwiseBinaryOp 등) + evaluator 로 a+b*c 같은 원소별 식을 한 루프·한 패킷 연산으로 융합, 곱셈만 noalias 없으면 임시 생성
 
 ## 사례
 

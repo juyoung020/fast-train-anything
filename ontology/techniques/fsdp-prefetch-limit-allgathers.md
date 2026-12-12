@@ -1,8 +1,10 @@
-# FSDP backward_prefetch=BACKWARD_PRE + limit_all_gathers + bf16 MixedPrecision + HYBRID_SHARD (`fsdp-prefetch-limit-allgathers`)
+# FSDP backward_prefetch=BACKWARD_PRE + limit_all_gathers + bf16 MixedPrecision + HYBRID_S… (`fsdp-prefetch-limit-allgathers`)
 
 - 분류: `communication-overlap`
 - 병목: `communication`, `memory-capacity`
 - 사용 저장소: 1개
+
+다른 이름: FSDP backward_prefetch=BACKWARD_PRE + limit_all_gathers + bf16 MixedPrecision + HYBRID_SHARD
 
 ## 사례
 

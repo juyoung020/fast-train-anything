@@ -4,7 +4,7 @@
 - 병목: `launch-overhead`, `memory-roundtrip`, `python-overhead`
 - 사용 저장소: 2개
 
-다른 이름: torch._foreach_* 로 파라미터 리스트 전체를 한 번에 갱신(foreach 경로) / 스칼라 파라미터 업데이트를 multi-tensor-apply 융합 커널(_fused_adamw_) 하나로
+다른 이름: torch._foreach_* 로 파라미터 리스트 전체를 한 번에 갱신(foreach 경로)
 
 ## 사례
 

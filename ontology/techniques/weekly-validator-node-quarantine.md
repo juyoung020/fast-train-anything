@@ -8,7 +8,7 @@
 
 ### [ref/deepseek](../../analyses/ref__deepseek.md)
 
-- 근거: [https://arxiv.org/abs/2408.14158 · Reliability strategies](https://github.com/ref/deepseek/blob/0000000000000000000000000000000000000000/https://arxiv.org/abs/2408.14158)
+- 근거: [https://arxiv.org/abs/2408.14158 · Reliability strategies](https://arxiv.org/abs/2408.14158)
 - 효과: claim: Xid 74(NVLink) 가 Xid 오류의 42.57%; source: https://arxiv.org/abs/2408.14158; conditions: 1년 운영
 - 학습에 쓰는 법: 느린·고장 장치가 전체를 끄는 것을 사전 검사로 차단.
 

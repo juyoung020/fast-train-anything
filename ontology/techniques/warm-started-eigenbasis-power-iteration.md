@@ -1,10 +1,10 @@
-# 이전 고유벡터로 QR 알고리즘 웜스타트, 비대각 노름 기준 이미 충분하면 건너뜀 (`warm-started-eigenbasis-power-iteration`)
+# 매 스텝 eigh 대신 이전 고유기저에서 거듭제곱 1회+QR 로 갱신(SOAP) (`warm-started-eigenbasis-power-iteration`)
 
 - 분류: `linear-algebra`
 - 병목: `algorithmic-complexity`, `compute-bound`
 - 사용 저장소: 2개
 
-다른 이름: 매 스텝 eigh 대신 이전 고유기저에서 거듭제곱 1회+QR 로 갱신(SOAP) / 이전 고유벡터로 QR 알고리즘 웜스타트, 비대각 노름 기준 이미 충분하면 건너뜀
+다른 이름: 이전 고유벡터로 QR 알고리즘 웜스타트, 비대각 노름 기준 이미 충분하면 건너뜀
 
 ## 사례
 

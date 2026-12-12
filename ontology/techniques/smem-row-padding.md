@@ -4,7 +4,7 @@
 - 병목: `latency-bound`, `memory-bandwidth`, `uncoalesced-access`
 - 사용 저장소: 3개
 
-다른 이름: 공유메모리 2차원 타일에 열 1개 패딩해 뱅크 충돌 제거 / 공유메모리 alloc 의 가장 안쪽 차원을 paddingBits 만큼 늘려 2D 읽기 뱅크 충돌 감소 / 공유메모리 타일 행 끝에 벡터 길이만큼 패딩(storage_align factor=8, offset=vec_len)해 뱅크 충돌 회피
+다른 이름: 공유메모리 2차원 타일에 열 1개 패딩해 뱅크 충돌 제거 / 공유메모리 alloc 의 가장 안쪽 차원을 paddingBits 만큼 늘려 2D 읽기 뱅크 충돌 감소
 
 ## 사례
 

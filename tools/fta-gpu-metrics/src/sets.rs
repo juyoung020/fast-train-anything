@@ -106,8 +106,8 @@ pub const DEEP: &[&str] = &[
     "gpu__time_duration.sum",
     "sm__throughput.avg.pct_of_peak_sustained_elapsed",
     "dram__throughput.avg.pct_of_peak_sustained_elapsed",
-    "dram__bytes_op_read.sum",
-    "dram__bytes_op_write.sum",
+    // no dram__bytes_op_read/op_write: the counter-availability image of a live context on GB203
+    // (RTX 5070 Ti, CUDA 13.3) rejects them, failing the whole config; dram__bytes.sum below is total DRAM.
     "sm__warps_active.avg.pct_of_peak_sustained_active",
     "smsp__issue_active.avg.pct_of_peak_sustained_active",
     "sm__pipe_fma_cycles_active.avg.pct_of_peak_sustained_active",
@@ -154,7 +154,12 @@ pub fn derive(m: &mut BTreeMap<String, f64>) {
     let mut add = Vec::new();
     if let Some(v) = ratio(get(m, "l1tex__t_sectors_pipe_lsu_mem_global_op_ld.sum"), get(m, "l1tex__t_requests_pipe_lsu_mem_global_op_ld.sum")) { add.push(("fta__sectors_per_request_ld", v)); }
     if let Some(v) = ratio(get(m, "l1tex__t_sectors_pipe_lsu_mem_global_op_st.sum"), get(m, "l1tex__t_requests_pipe_lsu_mem_global_op_st.sum")) { add.push(("fta__sectors_per_request_st", v)); }
-    if let (Some(r), Some(w)) = (get(m, "dram__bytes_op_read.sum"), get(m, "dram__bytes_op_write.sum")) { add.push(("fta__dram_bytes", r + w)); }
+    // read/write split first; the split counters can be unavailable on a context (dropped), dram__bytes.sum stays
+    match (get(m, "dram__bytes_op_read.sum"), get(m, "dram__bytes_op_write.sum"), get(m, "dram__bytes.sum")) {
+        (Some(r), Some(w), _) => add.push(("fta__dram_bytes", r + w)),
+        (_, _, Some(b)) => add.push(("fta__dram_bytes", b)),
+        _ => {}
+    }
     let bc: f64 = ["l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_ld.sum", "l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_st.sum"].iter().filter_map(|k| get(m, k)).sum();
     if m.contains_key("l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_ld.sum") { add.push(("fta__shared_bank_conflicts", bc)); }
     // FP32 FLOPs = 2*FFMA + FADD + FMUL ; FP16 FMA counted as 2 ; FP64 likewise.

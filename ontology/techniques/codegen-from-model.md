@@ -1,4 +1,4 @@
-# 운동방정식(쿼터니언 기구학) 기호 유도 → CSE 생성 코드 (`codegen-from-model`)
+# 모델 데이터에서 상수·테이블·커널 생성 (`codegen-from-model`)
 
 - 분류: `codegen`
 - 병목: `algorithmic-complexity`, `correctness-risk`, `developer-time`, `instruction-throughput`, `memory-capacity`, `python-overhead`, `register-pressure`, `wallclock-eval-cost`

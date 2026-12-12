@@ -8,6 +8,6 @@
 
 ### [ref/minimax](../../analyses/ref__minimax.md)
 
-- 근거: [https://arxiv.org/abs/2506.13585 · early truncation](https://github.com/ref/minimax/blob/0000000000000000000000000000000000000000/https://arxiv.org/abs/2506.13585)
+- 근거: [https://arxiv.org/abs/2506.13585 · early truncation](https://arxiv.org/abs/2506.13585)
 - 학습에 쓰는 법: 반복 루프에 빠진 롤아웃이 GPU 를 잡아먹지 않게.
 

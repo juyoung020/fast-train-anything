@@ -29,7 +29,7 @@ pub fn run(_env: &Env, a: &HookArgs) -> i32 {
     match a.event.as_str() {
         // FTA_REFERENCE_ROOT may list several paths (OS path-list separator): an in-place reference
         // (project = reference repo holding .tfa/ and native/) is named by its top-level entries
-        "pre-tool-use" => match reference_roots().iter().map(|r| r.as_deref()).find_map(|r| pre_tool_use(&input, &role, r)) {
+        "pre-tool-use" => match reference_roots(&cwd_of(&input)).iter().map(|r| r.as_deref()).find_map(|r| pre_tool_use(&input, &role, r)) {
             Some(reason) => {
                 eprintln!("{reason}");
                 2
@@ -46,8 +46,19 @@ pub fn run(_env: &Env, a: &HookArgs) -> i32 {
     }
 }
 
-fn reference_roots() -> Vec<Option<PathBuf>> {
-    let v: Vec<Option<PathBuf>> = std::env::var_os("FTA_REFERENCE_ROOT").map(|v| std::env::split_paths(&v).filter(|p| !p.as_os_str().is_empty()).map(Some).collect()).unwrap_or_default();
+/// `FTA_REFERENCE_ROOT` plus `<project>/.tfa/reference_roots.txt` (one path per line, relative to the project):
+/// what the reference pulls from outside the project (a vendored engine's source tree, its data files) and
+/// any other implementation of the same thing. Workers may read none of it.
+fn reference_roots(cwd: &Path) -> Vec<Option<PathBuf>> {
+    let mut v: Vec<Option<PathBuf>> = std::env::var_os("FTA_REFERENCE_ROOT").map(|v| std::env::split_paths(&v).filter(|p| !p.as_os_str().is_empty()).map(Some).collect()).unwrap_or_default();
+    if let Some(pr) = project_of(cwd) {
+        if let Ok(t) = std::fs::read_to_string(pr.join(".tfa").join("reference_roots.txt")) {
+            for l in t.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
+                let p = PathBuf::from(l);
+                v.push(Some(if p.is_absolute() { p } else { pr.join(p) }));
+            }
+        }
+    }
     if v.is_empty() { vec![None] } else { v }
 }
 
@@ -100,8 +111,12 @@ fn edit_block(p: &str, project: &str, reference: Option<&str>, role: &str) -> Op
     if reference.is_some_and(|r| under(p, r)) {
         return Some("blocked: the reference is read-only for everyone; record what you need with `tfa baseline`".into());
     }
-    if under(p, &format!("{project}/.tfa/baseline")) {
-        return Some("blocked: .tfa/baseline is the recorded truth; re-run `tfa baseline` instead of editing it".into());
+    // the planner owns the computation spec: spec.yaml items, the spec data dir (tables, model constants it
+    // transcribes from the reference for the workers) and answers in questions.jsonl; recorded truth stays locked
+    let bl = format!("{project}/.tfa/baseline");
+    let spec_file = p == format!("{bl}/spec.yaml") || p == format!("{bl}/questions.jsonl") || under(p, &format!("{bl}/spec.d"));
+    if under(p, &bl) && !(role == "planner" && spec_file) {
+        return Some("blocked: .tfa/baseline is the recorded truth; re-run `tfa baseline` instead of editing it (the planner may edit spec.yaml, spec.d/ and questions.jsonl)".into());
     }
     if name == "status.json" && (comps.contains(&"native") || comps.contains(&"wt")) {
         return Some("blocked: status.json is written only by `tfa verify`; make your L1 pass and run it".into());
@@ -163,6 +178,33 @@ fn bash_targets(cmd: &str) -> Vec<String> {
     out
 }
 
+const PROF_MSG: &str = "blocked: measuring is the flow's job (one start and one end measurement); read the numeric summaries (.tfa/sol.json, .tfa/baseline/speed.json, prof/summary.json, .tfa/audit.json), not raw profiler output";
+
+/// Raw profiler output under a `prof/` dir (session.json, traces, folded stacks); `summary.json` stays readable.
+fn prof_block(p: &str) -> Option<String> {
+    let comps: Vec<&str> = p.split('/').collect();
+    let i = comps.iter().position(|c| *c == "prof")?;
+    let rest = &comps[i + 1..];
+    if rest.is_empty() || rest == ["summary.json"] {
+        return None;
+    }
+    Some(PROF_MSG.into())
+}
+
+/// An agent starting its own profiler run or reading raw profiler files from the shell.
+fn prof_cmd_block(cmd: &str) -> Option<String> {
+    let c = cmd.replace('\\', "/").to_lowercase();
+    let words: Vec<&str> = c.split(|ch: char| ch.is_whitespace() || ch == '"' || ch == '\'' || ch == ';' || ch == '&' || ch == '|').filter(|w| !w.is_empty()).collect();
+    let runs_prof = words.iter().any(|w| {
+        let b = w.rsplit('/').next().unwrap_or(w);
+        matches!(b, "fta-prof" | "fta-prof.exe" | "nsys" | "nsys.exe" | "ncu" | "ncu.exe")
+    });
+    if runs_prof || words.iter().any(|w| prof_block(w).is_some() && w.contains("/prof/")) {
+        return Some(PROF_MSG.into());
+    }
+    None
+}
+
 /// None = allow, Some(reason) = block.
 pub fn pre_tool_use(input: &Value, role: &str, reference: Option<&Path>) -> Option<String> {
     let cwd = cwd_of(input);
@@ -178,6 +220,23 @@ pub fn pre_tool_use(input: &Value, role: &str, reference: Option<&Path>) -> Opti
     };
     if EDIT_TOOLS.contains(&tool) {
         return paths().iter().find_map(|p| edit_block(p, &project, reference, role));
+    }
+    // measurement belongs to the flow (start and end, once each); agents get small numeric summaries
+    if !role.is_empty() {
+        if READ_TOOLS.contains(&tool) {
+            let mut ps = paths();
+            if let Some(g) = ti["pattern"].as_str().filter(|_| tool == "Glob") {
+                ps.push(norm(Path::new(g), &cwd));
+            }
+            if let Some(r) = ps.iter().find_map(|p| prof_block(p)) {
+                return Some(r);
+            }
+        }
+        if tool == "Bash" {
+            if let Some(r) = prof_cmd_block(ti["command"].as_str().unwrap_or("")) {
+                return Some(r);
+            }
+        }
     }
     if READ_TOOLS.contains(&tool) && restricted {
         let mut ps = paths();
@@ -262,7 +321,7 @@ pub fn stop(input: &Value, role: &str) -> Option<String> {
 }
 
 fn stop_check(input: &Value, role: &str) -> Option<String> {
-    if !matches!(role, "worker" | "repair") {
+    if !matches!(role, "worker" | "repair") || std::env::var("FTA_NO_STOP_CHECK").is_ok_and(|v| v == "1") {
         return None;
     }
     let cwd = cwd_of(input);

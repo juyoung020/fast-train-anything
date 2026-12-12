@@ -1,10 +1,10 @@
-# 평가 시간이 들쭉날쭉한 개체 평가를 OpenMP SCHEDULE(DYNAMIC)으로 (`openmp-dynamic-schedule`)
+# 루프마다 상호작용 목록 길이가 달라 OpenMP schedule(dynamic) + 스레드별 임시 목록 (`openmp-dynamic-schedule`)
 
 - 분류: `cpu-parallel`
 - 병목: `load-imbalance`
 - 사용 저장소: 2개
 
-다른 이름: 루프마다 상호작용 목록 길이가 달라 OpenMP schedule(dynamic) + 스레드별 임시 목록 / 평가 시간이 들쭉날쭉한 개체 평가를 OpenMP SCHEDULE(DYNAMIC)으로
+다른 이름: 평가 시간이 들쭉날쭉한 개체 평가를 OpenMP SCHEDULE(DYNAMIC)으로
 
 ## 사례
 

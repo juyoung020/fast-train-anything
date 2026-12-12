@@ -1,4 +1,4 @@
-# 파이프라인 1F1B(워밍업 PP-rank-1개 정방향 후 1정방향1역방향) + 가상 단계 인터리브로 버블 축소 (`interleaved-1f1b-pipeline`)
+# PipelineEngine의 AllForwardAllBackward / OneForwardOneBackward 엔진 (`interleaved-1f1b-pipeline`)
 
 - 분류: `parallelism-model`
 - 병목: `activation-memory`, `load-imbalance`, `memory-capacity`

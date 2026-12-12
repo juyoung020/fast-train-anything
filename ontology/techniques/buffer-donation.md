@@ -1,10 +1,10 @@
-# train_step 을 jit(donate_argnames=("state",)) (`buffer-donation`)
+# donate_argnums 로 학습 상태·env 상태 버퍼를 출력에 재사용(복사·이중 메모리 제거) (`buffer-donation`)
 
 - 분류: `memory-saving`
 - 병목: `memory-capacity`, `memory-roundtrip`
 - 사용 저장소: 3개
 
-다른 이름: donate_argnums 로 입력 버퍼를 출력에 재사용 / donate_argnums 로 학습 상태·env 상태 버퍼를 출력에 재사용(복사·이중 메모리 제거) / train_step 을 jit(donate_argnames=("state",))
+다른 이름: donate_argnums 로 입력 버퍼를 출력에 재사용 / train_step 을 jit(donate_argnames=("state",))
 
 ## 사례
 

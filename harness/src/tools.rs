@@ -66,7 +66,7 @@ pub fn check_evidence(root: &Path, only: Option<String>, jobs: usize) -> Result<
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default();
     let mut todo: Vec<(String, String, String)> = vec![]; // key, repo@ref, path
-    for r in recs.iter().filter(|r| only.as_ref().map_or(true, |o| &r.repo == o)) {
+    for r in recs.iter().filter(|r| !r.is_doc() && only.as_ref().map_or(true, |o| &r.repo == o)) {
         let rf = r.commit.clone().unwrap_or_else(|| "HEAD".into());
         for t in &r.techniques {
             for e in &t.evidence {

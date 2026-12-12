@@ -182,3 +182,24 @@ fn throughput_1m() {
     eprintln!("1M records ({} MB) decode+convert+idle: {:?}", b.len() >> 20, t.elapsed());
     assert_eq!(s.gpu.len(), 1_000_000);
 }
+
+/// Regression (F-16 CUDA bench, CUPTI 13.3 / Windows): memcpy nodes of a CUDA graph launch came back
+/// with start = end ~ 2.1e18 ns while every other record was ~4e13 ns. Such records must not reach the
+/// session (they stretched idle gaps / steps to 2e15 us).
+#[test]
+fn garbage_device_timestamps_dropped() {
+    let mut d = format::Decoded::default();
+    let rec = |kind, corr, start, end| RawRec { kind, corr, start, end, stream: 7, ctx: 1, sub: 8, x: 1 << 20, ..Default::default() };
+    d.recs.push(rec(format::kind::RUNTIME, 1, 39_915_000_000_000, 39_915_000_010_000));
+    d.recs.push(rec(format::kind::MEMCPY, 1, 39_915_000_020_000, 39_915_000_030_000));
+    d.recs.push(rec(format::kind::RUNTIME, 2, 39_916_000_000_000, 39_916_000_010_000));
+    d.recs.push(rec(format::kind::MEMCPY, 2, 2_149_078_288_207_814_112, 2_149_078_288_207_814_112));
+    d.recs.push(rec(format::kind::KERNEL, 2, 5, 9));
+    let mut s = Session::default();
+    convert::into_session(&d, &mut s);
+    let dev: Vec<_> = s.gpu.iter().filter(|e| matches!(e.kind, GpuEventKind::Memcpy { .. } | GpuEventKind::Kernel { .. })).collect();
+    assert_eq!(dev.len(), 1, "{dev:?}");
+    assert_eq!(dev[0].start_ns, 39_915_000_020_000);
+    let span = s.gpu.iter().map(|e| e.end_ns).max().unwrap() - s.gpu.iter().map(|e| e.start_ns).min().unwrap();
+    assert!(span < 10_000_000_000, "span {span}");
+}

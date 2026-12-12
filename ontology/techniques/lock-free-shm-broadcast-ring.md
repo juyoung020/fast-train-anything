@@ -1,8 +1,10 @@
-# 랭크 간 스케줄 결과를 /dev/shm 2의 거듭제곱 링버퍼 + 랭크별 lock-free atomic 커서(release/acquire)로 브로드캐스트, 대기는 pause/yield 스핀 (`lock-free-shm-broadcast-ring`)
+# 랭크 간 스케줄 결과를 /dev/shm 2의 거듭제곱 링버퍼 + 랭크별 lock-free atomic 커서(release/acquire)로 브로드캐스트 (`lock-free-shm-broadcast-ring`)
 
 - 분류: `thread-sync-reduction`
 - 병목: `host-sync`, `lock-contention`, `serialization`
 - 사용 저장소: 1개
+
+다른 이름: 랭크 간 스케줄 결과를 /dev/shm 2의 거듭제곱 링버퍼 + 랭크별 lock-free atomic 커서(release/acquire)로 브로드캐스트, 대기는 pause/yield 스핀
 
 ## 사례
 

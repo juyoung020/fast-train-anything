@@ -1,10 +1,10 @@
-# 장벽 초기값 mu_init 을 낮춰 좋은 초기 추정에서 출발 (`solver-warm-start`)
+# SIMP 반복마다 이전 변위로 CG 웜 스타트, 최대 고유값 추정 power iteration 도 저장된 고유벡터에서 재시작(콜드 8회 → 웜 3회) (`solver-warm-start`)
 
 - 분류: `warm-start-continuation`
 - 병목: `iteration-count`, `tail-latency`
 - 사용 저장소: 13개
 
-다른 이름: MPC 지평선 순환(rotate_vec_left, replaceStageCircular)으로 이전 해 재사용 / SIMP 반복마다 이전 변위로 CG 웜 스타트, 최대 고유값 추정 power iteration 도 저장된 고유벡터에서 재시작(콜드 8회 → 웜 3회) / SNOPT Hot start(restartDict)로 기저·헤시안 재사용 / 가장 가까운 이미 푼 운전점의 해를 초기값으로 / 능동집합 WLS 제어 할당에 이전 해(u_guess)·작업집합(W_init) 웜스타트 + 반복 상한 imax / 매개변수 스윕에서 직전 평형 조성을 다음 점의 초기값으로(molesGuess) / 반경 평형 반복에서 이전 해(유선 위치)를 다음 반복 초기값으로 / 반복 압력 풀이를 직전 해로 warm start, 허용오차·초기값엔 기울기 차단 / 연속 운용점 사이 경계층 해를 이어 쓰고 필요할 때만 재초기화 / 이전 해를 결과 구조체에 담아 다음 풀이의 초기값으로 사용 / 이전 해를 다음 풀이 시작값으로(warmstart_backend_start_values) / 이전 호출의 해를 다음 nlpsol/rootfinder 초기값으로(변수별 on/off) / 장벽 초기값 mu_init 을 낮춰 좋은 초기 추정에서 출발
+다른 이름: MPC 지평선 순환(rotate_vec_left, replaceStageCircular)으로 이전 해 재사용 / SNOPT Hot start(restartDict)로 기저·헤시안 재사용 / 가장 가까운 이미 푼 운전점의 해를 초기값으로 / 능동집합 WLS 제어 할당에 이전 해(u_guess)·작업집합(W_init) 웜스타트 + 반복 상한 imax / 매개변수 스윕에서 직전 평형 조성을 다음 점의 초기값으로(molesGuess) / 반경 평형 반복에서 이전 해(유선 위치)를 다음 반복 초기값으로 / 반복 압력 풀이를 직전 해로 warm start, 허용오차·초기값엔 기울기 차단 / 연속 운용점 사이 경계층 해를 이어 쓰고 필요할 때만 재초기화 / 이전 해를 결과 구조체에 담아 다음 풀이의 초기값으로 사용 / 이전 해를 다음 풀이 시작값으로(warmstart_backend_start_values) / 이전 호출의 해를 다음 nlpsol/rootfinder 초기값으로(변수별 on/off) / 장벽 초기값 mu_init 을 낮춰 좋은 초기 추정에서 출발
 
 ## 사례
 

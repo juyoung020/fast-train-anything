@@ -1,4 +1,4 @@
-# 블록 id 를 atomic fetch_add(relaxed) 로 가져가되 '다음 블록 예약을 현재 블록 계산 전에' 해서 원자 연산 지연을 숨김, 첫 블록은 스레드 id (`dynamic-work-queue-threads`)
+# 블록 id 를 atomic fetch_add(relaxed) 로 가져가되 '다음 블록 예약을 현재 블록 계산 전에' 해서 원자 연산 지연을 숨김 (`dynamic-work-queue-threads`)
 
 - 분류: `thread-sync-reduction`
 - 병목: `load-imbalance`, `lock-contention`

@@ -1,4 +1,4 @@
-# 태그(d) 로 레인 타입·개수를 표현하는 이식 SIMD 연산 집합(Load/MulAdd/FirstN …), 길이 무관 설계로 SVE/RVV 도 같은 코드 (`portable-simd-wrapper`)
+# 인트린식 단위 에뮬레이션 — simde_mm_add_ps 가 x86 이면 _mm_add_ps (`portable-simd-wrapper`)
 
 - 분류: `simd-intrinsics`
 - 병목: `developer-time`, `instruction-throughput`, `memory-bandwidth`

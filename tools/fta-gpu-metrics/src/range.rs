@@ -49,6 +49,21 @@ pub fn counter_availability(ctx: CUcontext) -> Result<Vec<u8>, String> {
     Ok(img)
 }
 
+/// Metrics a fresh host object built with `avail` accepts one at a time: (accepted, rejected).
+pub(crate) fn split_available(chip: &str, avail: &[u8], metrics: &[CString]) -> Result<(Vec<CString>, Vec<String>), String> {
+    let (mut ok, mut bad) = (Vec::new(), Vec::new());
+    for m in metrics {
+        let h = Host::new(chip, ProfilerKind::Range, avail.to_vec())?;
+        match h.config_image(std::slice::from_ref(m)) { Ok(_) => ok.push(m.clone()), Err(_) => bad.push(m.to_string_lossy().into_owned()) }
+    }
+    Ok((ok, bad))
+}
+
+static DROPPED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+fn dropped_note(bad: &[String]) { if let Ok(mut d) = DROPPED.lock() { d.extend(bad.iter().cloned()); } }
+/// Metrics dropped because this context's counter availability rejected them (reported as a note).
+pub fn dropped_metrics() -> Vec<String> { DROPPED.lock().map(|d| d.clone()).unwrap_or_default() }
+
 pub(crate) fn profiler_init() -> Result<(), String> {
     let c = ffi::cupti()?;
     let mut p = ffi::Profiler_Initialize_Params::new();
@@ -82,10 +97,24 @@ impl RangeProfiler {
         profiler_init()?;
         let chip = chip_name(device_index)?;
         let avail = counter_availability(ctx)?;
-        let host = Host::new(&chip, ProfilerKind::Range, avail)?;
-        let metrics: Vec<CString> = metrics.iter().map(|m| CString::new(*m).unwrap()).collect();
+        let host = Host::new(&chip, ProfilerKind::Range, avail.clone())?;
+        let mut metrics: Vec<CString> = metrics.iter().map(|m| CString::new(*m).unwrap()).collect();
+        let (host, mut config) = match host.config_image(&metrics) {
+            Ok(img) => (host, img),
+            Err(e) => {
+                // One metric the counter-availability image of this context rejects fails the whole set
+                // (CUPTI_ERROR_INVALID_PARAMETER). Keep the ones that are accepted on their own.
+                drop(host);
+                let (keep, bad) = split_available(&chip, &avail, &metrics)?;
+                if keep.is_empty() { return Err(format!("{e} (no metric available: {bad:?})")); }
+                dropped_note(&bad);
+                metrics = keep;
+                let h = Host::new(&chip, ProfilerKind::Range, avail.clone())?;
+                let img = h.config_image(&metrics).map_err(|e| e.to_string())?;
+                (h, img)
+            }
+        };
         let metric_ptrs: Vec<*const c_char> = metrics.iter().map(|m| m.as_ptr()).collect();
-        let mut config = host.config_image(&metrics).map_err(|e| e.to_string())?;
         let passes = host.num_passes(&mut config).map_err(|e| e.to_string())?;
 
         let mut en = ffi::RP_Enable_Params::new();

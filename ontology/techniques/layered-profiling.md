@@ -1,4 +1,4 @@
-# 함수 데코레이터로 NVTX 범위(@nvtxp)와 MPI 리듀스되는 채널 타이머(@cr, 호출 수·min·max·합) 계측 (`layered-profiling`)
+# 벽시계 → Nsight Systems → Nsight Compute (`layered-profiling`)
 
 - 분류: `diagnose`
 - 병목: `developer-time`, `gpu-idle`, `host-sync`, `measurement-error`, `pcie-transfer`, `python-overhead`

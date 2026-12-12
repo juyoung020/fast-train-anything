@@ -4,7 +4,7 @@
 - 병목: `algorithmic-complexity`, `kv-cache-memory`
 - 사용 저장소: 2개
 
-다른 이름: 라우터의 dynamic_prompt radix 캐시 / 토큰 열을 기수 트리 키로 KV 페이지를 공유, 노드 분할·lock_ref·정책별 퇴출(LRU/LFU/FIFO)
+다른 이름: 라우터의 dynamic_prompt radix 캐시
 
 ## 사례
 

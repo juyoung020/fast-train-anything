@@ -1,4 +1,4 @@
-# asmjit 로 행/열 레지스터 블록(rowRegs×colRegs) GEMM 커널과 임베딩 조회 커널을 형태·prefetch 거리·가중치 유무별로 생성 (`runtime-jit-asm-kernel`)
+# GEMM 서술자(M,N,K,ld,데이터형,플래그) 마다 m_blocking×n_blocking 누산기·완전 언롤 기계어를 직접 인코딩해 생성("build once (`runtime-jit-asm-kernel`)
 
 - 분류: `codegen`
 - 병목: `instruction-throughput`, `launch-overhead`, `register-pressure`

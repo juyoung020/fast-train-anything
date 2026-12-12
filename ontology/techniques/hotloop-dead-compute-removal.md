@@ -1,8 +1,10 @@
-# 핫 루프에서 쓰이지 않는 계산을 지우고 결과가 바뀌지 않는지 계약 테스트 (`hotloop-dead-compute-removal`)
+# 롤아웃에서 안 쓰는 계산 제거 + 계약 테스트 (`hotloop-dead-compute-removal`)
 
-- 분류: `verification`
+- 분류: `training-loop`
 - 병목: `correctness-risk`
 - 사용 저장소: 1개
+
+다른 이름: 핫 루프에서 쓰이지 않는 계산을 지우고 결과가 바뀌지 않는지 계약 테스트
 
 ## 사례
 

@@ -1,8 +1,10 @@
-# log2(행 길이)를 템플릿 인자로 받아 WARP_ITERATIONS·WARP_BATCH·벡터 폭을 컴파일 상수로 정하고 행 전체를 워프의 레지스터 배열에 올려 scale·마스크·max·sum·정규화를 한 번 읽기로 (`register-resident-row-softmax`)
+# log2(행 길이)를 템플릿 인자로 받아 WARP_ITERATIONS·WARP_BATCH·벡터 폭을 컴파일 상수로 정하고 행 전체를 워프의 레지스터 배열에 올… (`register-resident-row-softmax`)
 
 - 분류: `registers-occupancy`
 - 병목: `memory-bandwidth`, `memory-roundtrip`
 - 사용 저장소: 1개
+
+다른 이름: log2(행 길이)를 템플릿 인자로 받아 WARP_ITERATIONS·WARP_BATCH·벡터 폭을 컴파일 상수로 정하고 행 전체를 워프의 레지스터 배열에 올려 scale·마스크·max·sum·정규화를 한 번 읽기로
 
 ## 사례
 

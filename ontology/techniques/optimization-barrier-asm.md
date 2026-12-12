@@ -4,7 +4,7 @@
 - 병목: `measurement-error`
 - 사용 저장소: 2개
 
-다른 이름: std::hint::black_box로 결과 제거 방지 / 빈 인라인 asm에 값을 입력/입출력 피연산자로 걸어 컴파일러의 결과 제거·상수 전파를 막음
+다른 이름: std::hint::black_box로 결과 제거 방지
 
 ## 사례
 

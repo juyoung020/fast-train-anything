@@ -1,10 +1,10 @@
 # 모든 랭크에 복제된 텐서(DDP 파라미터 등)는 쓰기 부하가 가장 작은 랭크 하나에 배정해 분산 저장 (`replicated-tensor-dedup-save`)
 
-- 분류: `postprocessing-reduction`
+- 분류: `data-pipeline`
 - 병목: `communication`, `load-imbalance`, `network-bandwidth`, `postprocessing-cost`
 - 사용 저장소: 2개
 
-다른 이름: 데이터 병렬 복제 텐서는 한 랭크만 저장(전역 계획에서 중복 제거) + 저장 계획 캐시 / 모든 랭크에 복제된 텐서(DDP 파라미터 등)는 쓰기 부하가 가장 작은 랭크 하나에 배정해 분산 저장
+다른 이름: 데이터 병렬 복제 텐서는 한 랭크만 저장(전역 계획에서 중복 제거) + 저장 계획 캐시
 
 ## 사례
 

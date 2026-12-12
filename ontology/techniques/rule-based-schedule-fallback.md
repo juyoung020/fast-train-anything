@@ -1,4 +1,4 @@
-# 튜닝 없이 연산 유형(matmul·gemv·reduction·elementwise)별 손으로 고른 스케줄 규칙을 적용, 튜닝은 선택 (`rule-based-schedule-fallback`)
+# 손 규칙 최적화 — 텐서코어 먼저(안 맞으면 패딩) (`rule-based-schedule-fallback`)
 
 - 분류: `codegen`
 - 병목: `developer-time`, `low-occupancy`, `register-pressure`, `tensor-core-underuse`, `wallclock-eval-cost`

@@ -1,8 +1,10 @@
-# 장치별 C++/CUDA 확장을 첫 사용 시 torch.utils.cpp_extension.load 로 JIT 빌드하고 빌드 디렉터리에 torch 버전 파일을 남겨 버전이 바뀔 때만 재빌드 (`jit-extension-version-cache`)
+# 장치별 C++/CUDA 확장을 첫 사용 시 torch.utils.cpp_extension.load 로 JIT 빌드하고 빌드 디렉터리에 torch 버전 파일을… (`jit-extension-version-cache`)
 
 - 분류: `jit-compilation`
 - 병목: `developer-time`, `recompilation`
 - 사용 저장소: 1개
+
+다른 이름: 장치별 C++/CUDA 확장을 첫 사용 시 torch.utils.cpp_extension.load 로 JIT 빌드하고 빌드 디렉터리에 torch 버전 파일을 남겨 버전이 바뀔 때만 재빌드
 
 ## 사례
 

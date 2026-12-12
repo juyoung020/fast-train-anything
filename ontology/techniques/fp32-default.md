@@ -1,4 +1,4 @@
-# 데이터 정밀도 기본 fp32(16/64 선택) (`fp32-default`)
+# 소비자 GPU는 FP32 기본 (`fp32-default`)
 
 - 분류: `precision`
 - 병목: `fp64-throughput`, `instruction-throughput`, `memory-bandwidth`, `memory-capacity`, `numerical-drift`

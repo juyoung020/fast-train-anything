@@ -1,4 +1,4 @@
-# Adam 1·2차 모멘트를 블록별 스케일 + 동적 코드표(qmap) 8비트/4비트 또는 FP8 로 저장, 갱신은 FP32 로 풀어 lerp 후 재양자화하는 단일 파라미터 함수를 torch.compile(fullgraph) (`quantized-optimizer-state`)
+# Adam 1·2차 모멘트를 블록별 스케일 + 동적 코드표(qmap) 8비트/4비트 또는 FP8 로 저장 (`quantized-optimizer-state`)
 
 - 분류: `memory-saving`
 - 병목: `memory-bandwidth`, `optimizer-state-memory`

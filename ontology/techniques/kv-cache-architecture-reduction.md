@@ -6,9 +6,9 @@
 
 ## 사례
 
-### [ref/characterai](../../analyses/ref__characterai.md)
+### [ref/characterai](../../analyses/ref__characterai-optimizing-inference.md)
 
-- 근거: [https://dsdanielpark.github.io/llm/2024-06-25-CharacterAIOptimizing.html · 2차 요약](https://github.com/ref/characterai/blob/0000000000000000000000000000000000000000/https://dsdanielpark.github.io/llm/2024-06-25-CharacterAIOptimizing.html)
+- 근거: [https://dsdanielpark.github.io/llm/2024-06-25-CharacterAIOptimizing.html · 2차 요약](https://dsdanielpark.github.io/llm/2024-06-25-CharacterAIOptimizing.html)
 - 학습에 쓰는 법: 모델 설계 단계에서 추론 메모리 결정.
 - 함정: 수치는 2차 요약 출처 — 원문 미확인
 

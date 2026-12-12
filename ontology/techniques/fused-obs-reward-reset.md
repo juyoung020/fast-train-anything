@@ -1,6 +1,6 @@
-# 관측·보상·종료 판정을 커널 하나로 융합(텐서 연산 수십 개 대체) (`fused-obs-reward-reset`)
+# 관측·보상·종료·리셋 커널 융합 (`fused-obs-reward-reset`)
 
-- 분류: `kernel-fusion`
+- 분류: `training-loop`
 - 병목: `branch-divergence`, `launch-overhead`, `memory-roundtrip`, `python-overhead`
 - 사용 저장소: 3개
 

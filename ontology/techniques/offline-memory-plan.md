@@ -1,10 +1,10 @@
-# 호스트에서 계산한 텐서 오프셋을 모델 메타데이터·C 구조체로 넣어 런타임 플래너 제거 (`offline-memory-plan`)
+# 컴파일 시 정적 블록 메모리 계획(StaticPlanBlockMemory)·전역 버퍼 할당 끌어올리기·마지막 사용 후 해제 (`offline-memory-plan`)
 
-- 분류: `memory-saving`
+- 분류: `memory-layout`
 - 병목: `developer-time`, `launch-overhead`, `memory-capacity`
 - 사용 저장소: 2개
 
-다른 이름: 컴파일 시 정적 블록 메모리 계획(StaticPlanBlockMemory)·전역 버퍼 할당 끌어올리기·마지막 사용 후 해제 / 호스트에서 계산한 텐서 오프셋을 모델 메타데이터·C 구조체로 넣어 런타임 플래너 제거
+다른 이름: 호스트에서 계산한 텐서 오프셋을 모델 메타데이터·C 구조체로 넣어 런타임 플래너 제거
 
 ## 사례
 

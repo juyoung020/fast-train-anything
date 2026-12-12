@@ -1,10 +1,10 @@
-# 기울기 누적 중간 스텝은 DDP no_sync 로 all-reduce 생략 (`ddp-no-sync-grad-accumulation`)
+# 그래디언트 누적 중 마지막 마이크로배치에서만 DP 기울기 동기화(no_sync / set_requires_gradient_sync) (`ddp-no-sync-grad-accumulation`)
 
 - 분류: `communication-overlap`
 - 병목: `communication`, `host-sync`
 - 사용 저장소: 6개
 
-다른 이름: accumulate() 가 step % num_steps 로 sync_gradients 를 정하고, 동기화가 필요 없는 마이크로배치는 DDP no_sync / FSDP2 set_requires_gradient_sync(False) 로 all-reduce 생략 / 그래디언트 누적 중 마지막 마이크로배치에서만 DP 기울기 동기화(no_sync / set_requires_gradient_sync) / 기울기 누적 N-1번은 no_sync()로 all-reduce 생략 / 기울기 누적 중 마지막 마이크로배치 외엔 FSDP no_sync / 기울기 누적 중 마지막 마이크로스텝만 require_backward_grad_sync=True / 기울기 누적 중간 스텝은 DDP no_sync 로 all-reduce 생략
+다른 이름: accumulate() 가 step % num_steps 로 sync_gradients 를 정하고, 동기화가 필요 없는 마이크로배치는 DDP no_sync / FSDP2 set_requires_gradient_sync(False) 로 all-reduce 생략 / 기울기 누적 N-1번은 no_sync()로 all-reduce 생략 / 기울기 누적 중 마지막 마이크로배치 외엔 FSDP no_sync / 기울기 누적 중 마지막 마이크로스텝만 require_backward_grad_sync=True / 기울기 누적 중간 스텝은 DDP no_sync 로 all-reduce 생략
 
 ## 사례
 
@@ -57,7 +57,7 @@ if isinstance(model, FSDP) and ii != args.accum_freq - 1:
 
 ### [stanford-cs336/assignment2-systems](../../analyses/stanford-cs336__assignment2-systems.md)
 
-- 근거: [https://docs.pytorch.org/tutorials/recipes/recipes/tuning_guide.html · Skip unnecessary all-reduce if training with DistributedDataParallel and gradient accumulation](https://github.com/stanford-cs336/assignment2-systems/blob/ca8bc81a59b70516f7ebb2da4808daade877c736/https://docs.pytorch.org/tutorials/recipes/recipes/tuning_guide.html)
+- 근거: [https://docs.pytorch.org/tutorials/recipes/recipes/tuning_guide.html · Skip unnecessary all-reduce if training with DistributedDataParallel and gradient accumulation](https://docs.pytorch.org/tutorials/recipes/recipes/tuning_guide.html)
 - 학습에 쓰는 법: 큰 유효 배치 RL 업데이트에서 통신 횟수 감소
 - 함정: 누적 단계가 너무 많으면 학습 자체가 느려짐 — HF: GPU에 맞는 최대 배치를 먼저(1x64보다 4x16)
 

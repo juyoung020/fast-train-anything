@@ -1,10 +1,10 @@
-# 파라미터별 기울기가 나오자마자 옵티마이저 스텝을 걸고 기울기 버퍼 해제 (`optimizer-step-in-backward`)
+# register_post_accumulate_grad_hook 으로 층별 즉시 갱신(기울기 버퍼 제거) (`optimizer-step-in-backward`)
 
 - 분류: `memory-saving`
 - 병목: `memory-capacity`, `optimizer-state-memory`
 - 사용 저장소: 2개
 
-다른 이름: register_post_accumulate_grad_hook 으로 층별 즉시 갱신(기울기 버퍼 제거) / 파라미터별 기울기가 나오자마자 옵티마이저 스텝을 걸고 기울기 버퍼 해제
+다른 이름: 파라미터별 기울기가 나오자마자 옵티마이저 스텝을 걸고 기울기 버퍼 해제
 
 ## 사례
 

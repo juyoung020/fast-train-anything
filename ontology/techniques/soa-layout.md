@@ -1,4 +1,4 @@
-# 필드 마지막 축이 ENVS (env 축이 가장 빠르게 변함), 협력 커널용 배열만 env-first (`soa-layout`)
+# 필드별 배열, coalesced 접근 (`soa-layout`)
 
 - 분류: `memory-layout`
 - 병목: `cache-miss`, `memory-bandwidth`, `uncoalesced-access`

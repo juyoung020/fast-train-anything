@@ -4,7 +4,7 @@
 - 병목: `cache-miss`, `uncoalesced-access`
 - 사용 저장소: 3개
 
-다른 이름: 리셋 그래프에서 아키타입을 WorldID 로 정렬하는 노드(queueSortByWorld) / 메가커널 안에서 CUB 원스위프 기수 정렬로 행을 world id 순으로 재배치 / 셀 정렬 순서대로 위치·속도·밀도 등 SoA 배열을 재배치(reorderDataD)해 이웃 루프의 읽기를 연속으로
+다른 이름: 리셋 그래프에서 아키타입을 WorldID 로 정렬하는 노드(queueSortByWorld) / 메가커널 안에서 CUB 원스위프 기수 정렬로 행을 world id 순으로 재배치
 
 ## 사례
 

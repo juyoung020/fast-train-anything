@@ -1,4 +1,4 @@
-# 원본 모듈 끝에 표시 블록을 덧붙여 함수를 교체, disable 은 바이트 단위 원복(BOM 보존), FAST_ANYTHING_DISABLE=1 로 1회 원본 실행 (`reversible-marked-block-swap`)
+# 원본 모듈 끝에 표시 블록을 덧붙여 함수를 교체 (`reversible-marked-block-swap`)
 
 - 분류: `verification`
 - 병목: `developer-time`

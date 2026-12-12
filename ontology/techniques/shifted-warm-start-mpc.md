@@ -1,10 +1,10 @@
-# 이전 해를 한 칸 밀어 다음 MPC 풀이 초기값으로 (`shifted-warm-start-mpc`)
+# 10 Hz 재계획 CEM MPC — 이전 분포를 0.1 s 밀어 시작, 기동 라이브러리 시드, 엘리트 평균·분산 2회 갱신, C++ 축소 예측기 (`shifted-warm-start-mpc`)
 
 - 분류: `warm-start-continuation`
 - 병목: `iteration-count`, `sample-efficiency`, `tail-latency`, `wallclock-eval-cost`
 - 사용 저장소: 6개
 
-다른 이름: 10 Hz 재계획 CEM MPC — 이전 분포를 0.1 s 밀어 시작, 기동 라이브러리 시드, 엘리트 평균·분산 2회 갱신, C++ 축소 예측기 / MPC 다음 풀이를 이전 해를 한 단계 당겨 웜 스타트 / 이전 nominal 정책을 현재 시각으로 재표본(시간 이동)해 웜스타트, 0번 샘플은 잡음 없는 nominal / 이전 해(restart_filename 케이스 파일)를 최적화 초기값으로 재사용 / 이전 해를 한 칸 밀고 마지막 값을 반복해 다음 주기 초기 추정으로 / 이전 해를 한 칸 밀어 다음 MPC 풀이 초기값으로
+다른 이름: MPC 다음 풀이를 이전 해를 한 단계 당겨 웜 스타트 / 이전 nominal 정책을 현재 시각으로 재표본(시간 이동)해 웜스타트, 0번 샘플은 잡음 없는 nominal / 이전 해(restart_filename 케이스 파일)를 최적화 초기값으로 재사용 / 이전 해를 한 칸 밀고 마지막 값을 반복해 다음 주기 초기 추정으로 / 이전 해를 한 칸 밀어 다음 MPC 풀이 초기값으로
 
 ## 사례
 

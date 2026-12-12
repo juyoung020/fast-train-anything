@@ -1,10 +1,10 @@
-# 헤더 전용 전진 모드 이중수 자동미분 (`forward-mode-dual-ad`)
+# ForwardDiff 듀얼수 기울기(소수 파라미터) + 유한차분 대안 (`forward-mode-dual-ad`)
 
 - 분류: `differentiation`
 - 병목: `developer-time`
 - 사용 저장소: 2개
 
-다른 이름: ForwardDiff 듀얼수 기울기(소수 파라미터) + 유한차분 대안 / 헤더 전용 전진 모드 이중수 자동미분
+다른 이름: 헤더 전용 전진 모드 이중수 자동미분
 
 ## 사례
 

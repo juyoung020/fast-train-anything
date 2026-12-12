@@ -8,6 +8,6 @@
 
 ### [ref/zhipu](../../analyses/ref__zhipu.md)
 
-- 근거: [https://arxiv.org/abs/2508.06471 · batch size warmup](https://github.com/ref/zhipu/blob/0000000000000000000000000000000000000000/https://arxiv.org/abs/2508.06471)
+- 근거: [https://arxiv.org/abs/2508.06471 · batch size warmup](https://arxiv.org/abs/2508.06471)
 - 학습에 쓰는 법: Muon(업데이트 RMS 0.2) 사전학습과 함께.
 

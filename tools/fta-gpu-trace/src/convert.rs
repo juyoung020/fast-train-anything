@@ -23,6 +23,26 @@ pub fn memcpy_label(r: &RawRec) -> String {
 /// Demangle Itanium C++ names (CUDA kernels) in cu++filt style; input returned unchanged on failure.
 pub fn demangle(name: &str) -> String { fta_prof_model::demangle::demangle(name) }
 
+/// Plausible time range for device activity: the host API records' range (host clock, always valid)
+/// widened by a slack. GPU work cannot start before the first API call that enqueued it and finishes
+/// well before the trace is flushed.
+#[derive(Debug, Clone, Copy)]
+pub struct TsWindow { lo: u64, hi: u64 }
+impl TsWindow {
+    pub const SLACK_NS: u64 = 30_000_000_000;
+    pub fn of(recs: &[RawRec]) -> Self {
+        let (mut lo, mut hi) = (u64::MAX, 0u64);
+        for r in recs.iter().filter(|r| matches!(r.kind, kind::RUNTIME | kind::DRIVER) && r.start != 0 && r.end >= r.start) {
+            lo = lo.min(r.start); hi = hi.max(r.end);
+        }
+        if lo > hi { return TsWindow { lo: 0, hi: u64::MAX }; } // no API records: nothing to check against
+        let span = hi - lo;
+        let slack = Self::SLACK_NS.max(span);
+        TsWindow { lo: lo.saturating_sub(slack), hi: hi.saturating_add(slack) }
+    }
+    pub fn contains(&self, r: &RawRec) -> bool { r.start >= self.lo && r.end <= self.hi }
+}
+
 /// Convert decoded records into the session. Kernels/memcpy are linked to the launching host
 /// thread through the CUPTI correlation id of the runtime (preferred) or driver API record.
 pub fn into_session(d: &Decoded, sink: &mut Session) {
@@ -36,12 +56,18 @@ pub fn into_session(d: &Decoded, sink: &mut Session) {
     let mut ov_ns = 0u64;
     sink.gpu.reserve(recs.len());
     let (mut tmin, mut tmax) = (u64::MAX, 0u64);
+    let win = TsWindow::of(recs);
+    let mut bad_ts = 0usize;
     for r in recs {
         let thread_of = |c: u32| if c != 0 { corr_thread.get(&c).copied() } else { None };
         let ev = |k: GpuEventKind, thread: Option<u64>| GpuEvent { kind: k, start_ns: r.start, end_ns: r.end.max(r.start), stream: r.stream, ctx: r.ctx, corr_id: r.corr, thread };
         // CUPTI reports start=0 for work whose timestamps were not captured (e.g. still in
         // flight when tracing was switched off); such records carry no timing information.
         if matches!(r.kind, kind::KERNEL | kind::MEMCPY | kind::MEMSET) && (r.start == 0 || r.end < r.start) { continue; }
+        // Some device records carry a timestamp that is not a timestamp at all (observed: memcpy nodes
+        // of CUDA graph launches, CUPTI 13.3 / Windows, start = end ~ 2.1e18 ns while the clock reads
+        // ~4e13). One such record stretches every span/gap/step to 1e15 us, so drop them here.
+        if matches!(r.kind, kind::KERNEL | kind::MEMCPY | kind::MEMSET | kind::SYNC) && !win.contains(r) { bad_ts += 1; continue; }
         let e = match r.kind {
             kind::KERNEL => {
                 let name = demangled.entry(r.name).or_insert_with(|| demangle(d.str(r.name))).clone();
@@ -77,6 +103,7 @@ pub fn into_session(d: &Decoded, sink: &mut Session) {
         sink.gpu.push(GpuEvent { kind: GpuEventKind::Nvtx { name: d.str(s.name).to_string() }, start_ns: s.start, end_ns: tmax.max(s.start), stream: 0, ctx: 0, corr_id: 0, thread: Some(s.y) });
     }
     sink.gpu.sort_by_key(|e| (e.start_ns, e.end_ns));
+    if bad_ts > 0 { eprintln!("fta-gpu-trace: dropped {bad_ts} device records with timestamps outside the host API window"); }
     if let Some(h) = &d.header {
         if sink.meta.start_ns == 0 { sink.meta.start_ns = h.cupti_ts; }
         if sink.meta.cuda.is_empty() && h.cupti_version != 0 { sink.meta.cuda = format!("CUPTI API {}", h.cupti_version); }

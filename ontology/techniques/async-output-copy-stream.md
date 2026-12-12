@@ -1,10 +1,10 @@
-# 출력 GPU→CPU 복사를 별도 스트림·고정 메모리 non_blocking 으로, 이벤트로 준비 확인 (`async-output-copy-stream`)
+# 샘플 토큰을 copy_to_host_async 로 먼저 띄우고 다음 step 진행, 디토큰화는 별도 스레드가 한 스텝 늦게 (`async-output-copy-stream`)
 
-- 분류: `launch-sync`
+- 분류: `async-pipelining`
 - 병목: `gpu-idle`, `host-sync`, `pcie-transfer`, `postprocessing-cost`
 - 사용 저장소: 2개
 
-다른 이름: 샘플 토큰을 copy_to_host_async 로 먼저 띄우고 다음 step 진행, 디토큰화는 별도 스레드가 한 스텝 늦게 / 출력 GPU→CPU 복사를 별도 스트림·고정 메모리 non_blocking 으로, 이벤트로 준비 확인
+다른 이름: 출력 GPU→CPU 복사를 별도 스트림·고정 메모리 non_blocking 으로, 이벤트로 준비 확인
 
 ## 사례
 

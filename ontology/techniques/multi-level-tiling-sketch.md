@@ -1,8 +1,10 @@
-# 공간축 S·축소축 R 을 "SSSRRSRS" 식 다단으로 쪼개 블록·vthread·스레드·레지스터에 대응, 지정 단계에 공유메모리 cache_read 를 넣어 협력 적재 (`multi-level-tiling-sketch`)
+# 공간축 S·축소축 R 을 "SSSRRSRS" 식 다단으로 쪼개 블록·vthread·스레드·레지스터에 대응 (`multi-level-tiling-sketch`)
 
 - 분류: `cache-blocking`
 - 병목: `cache-miss`, `memory-bandwidth`, `register-pressure`
 - 사용 저장소: 1개
+
+다른 이름: 공간축 S·축소축 R 을 "SSSRRSRS" 식 다단으로 쪼개 블록·vthread·스레드·레지스터에 대응, 지정 단계에 공유메모리 cache_read 를 넣어 협력 적재
 
 ## 사례
 

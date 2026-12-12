@@ -1,8 +1,10 @@
-# 순환(gamma)과 5개 안정성 미분(alpha, beta, p, q, r)을 (k, N) 행렬로 묶어 단일 Biot-Savart 기하 패스와 einsum으로 동시 평가 (`batched-primal-derivative-contraction`)
+# 순환(gamma)과 5개 안정성 미분(alpha (`batched-primal-derivative-contraction`)
 
 - 분류: `vectorization`
 - 병목: `memory-bandwidth`, `wallclock-eval-cost`
 - 사용 저장소: 1개
+
+다른 이름: 순환(gamma)과 5개 안정성 미분(alpha, beta, p, q, r)을 (k, N) 행렬로 묶어 단일 Biot-Savart 기하 패스와 einsum으로 동시 평가
 
 ## 사례
 

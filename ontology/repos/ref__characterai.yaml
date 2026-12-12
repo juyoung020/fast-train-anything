@@ -1,6 +1,6 @@
 repo: ref/characterai
 url: https://blog.character.ai/optimizing-ai-inference-at-character-ai/
-commit: 0000000000000000000000000000000000000000
+source_kind: doc
 analyzed: 2026-12-12
 domains: [llm-inference]
 relevance: partial

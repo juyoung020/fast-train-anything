@@ -1,10 +1,10 @@
-# 텐서 스트라이드·matmul 차원을 128바이트·텐서코어 배수로 패딩 (`pad-strides-to-alignment`)
+# M/N/K 가 텐서코어 크기 배수가 아니면 축을 패딩해 텐서코어 적용(TC_OPT=2), BEAM 에 PADTO 32 동작 (`pad-strides-to-alignment`)
 
-- 분류: `tensor-cores`
+- 분류: `memory-layout`
 - 병목: `tensor-core-underuse`, `uncoalesced-access`
 - 사용 저장소: 2개
 
-다른 이름: M/N/K 가 텐서코어 크기 배수가 아니면 축을 패딩해 텐서코어 적용(TC_OPT=2), BEAM 에 PADTO 32 동작 / 텐서 스트라이드·matmul 차원을 128바이트·텐서코어 배수로 패딩
+다른 이름: 텐서 스트라이드·matmul 차원을 128바이트·텐서코어 배수로 패딩
 
 ## 사례
 

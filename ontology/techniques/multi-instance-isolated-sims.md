@@ -1,10 +1,10 @@
-# 평가마다 UUID 임시 디렉터리에 XFOIL 작업 폴더 복사 후 실행·삭제 (`multi-instance-isolated-sims`)
+# INSTANCE 번호로 도커 네트워크·서브넷·컨테이너 이름을 분리해 병렬 시뮬 (`multi-instance-isolated-sims`)
 
 - 분류: `cpu-parallel`
 - 병목: `correctness-risk`, `wallclock-eval-cost`
 - 사용 저장소: 2개
 
-다른 이름: INSTANCE 번호로 도커 네트워크·서브넷·컨테이너 이름을 분리해 병렬 시뮬 / 평가마다 UUID 임시 디렉터리에 XFOIL 작업 폴더 복사 후 실행·삭제
+다른 이름: 평가마다 UUID 임시 디렉터리에 XFOIL 작업 폴더 복사 후 실행·삭제
 
 ## 사례
 

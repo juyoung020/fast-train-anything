@@ -1,10 +1,10 @@
-# 출력 열을 SM 수에 맞춰 stripe 로 나누고 k 축이 갈라진 곳만 전역 락으로 순차 축약(stream-K 류) (`split-k-stream-k`)
+# K 축 분할(split-K/sliced-K)과 Stream-K(타일 경계 무시하고 K 반복을 SM 에 균등 배분 후 fixup 리덕션) (`split-k-stream-k`)
 
 - 분류: `kernel-structure`
 - 병목: `load-imbalance`, `low-occupancy`, `tail-latency`
 - 사용 저장소: 6개
 
-다른 이름: K 축 분할(split-K/sliced-K)과 Stream-K(타일 경계 무시하고 K 반복을 SM 에 균등 배분 후 fixup 리덕션) / MMQ stream-k 분해 + fixup 버퍼로 부분합 정리 / M·N이 작고 K가 길면 K를 2~32 조각으로 나눠 병렬 후 합산(axpby) / SM 수 / 그리드 크기로 split_k 자동 결정(작은 K 는 회피) / SM마다 비슷한 양의 타일 '줄무늬'를 주고 k 방향으로 열 조각을 넘나들게 해 SM 활용·전역 축소 최소화 / 출력 열을 SM 수에 맞춰 stripe 로 나누고 k 축이 갈라진 곳만 전역 락으로 순차 축약(stream-K 류)
+다른 이름: MMQ stream-k 분해 + fixup 버퍼로 부분합 정리 / M·N이 작고 K가 길면 K를 2~32 조각으로 나눠 병렬 후 합산(axpby) / SM 수 / 그리드 크기로 split_k 자동 결정(작은 K 는 회피) / SM마다 비슷한 양의 타일 '줄무늬'를 주고 k 방향으로 열 조각을 넘나들게 해 SM 활용·전역 축소 최소화 / 출력 열을 SM 수에 맞춰 stripe 로 나누고 k 축이 갈라진 곳만 전역 락으로 순차 축약(stream-K 류)
 
 ## 사례
 

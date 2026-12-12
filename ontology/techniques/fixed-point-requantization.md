@@ -1,4 +1,4 @@
-# int32 누산을 Q31 배율(multiplier)·시프트로 int8로 재양자화(doubling high mul + 반올림 시프트) (`fixed-point-requantization`)
+# int32 누산 → (행 오프셋×B zero-point (`fixed-point-requantization`)
 
 - 분류: `quantization`
 - 병목: `correctness-risk`, `instruction-throughput`, `memory-roundtrip`, `postprocessing-cost`

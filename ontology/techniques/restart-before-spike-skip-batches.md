@@ -8,6 +8,6 @@
 
 ### [ref/google](../../analyses/ref__google.md)
 
-- 근거: [https://arxiv.org/abs/2204.02311 · Section 5 Training Instability](https://github.com/ref/google/blob/0000000000000000000000000000000000000000/https://arxiv.org/abs/2204.02311)
+- 근거: [https://arxiv.org/abs/2204.02311 · Section 5 Training Instability](https://arxiv.org/abs/2204.02311)
 - 학습에 쓰는 법: 불안정 대응
 

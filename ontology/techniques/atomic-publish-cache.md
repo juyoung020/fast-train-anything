@@ -1,4 +1,4 @@
-# 컴파일은 <root>/tmp/<uuid> 에서, fsync 후 디렉터리 rename 으로 원자적 게시 + .committed 표식 — 여러 노드·사용자가 같은 캐시 디렉터리를 안전하게 공유 (`atomic-publish-cache`)
+# 컴파일은 <root>/tmp/<uuid> 에서, fsync 후 디렉터리 rename 으로 원자적 게시 + .committed 표식 (`atomic-publish-cache`)
 
 - 분류: `jit-compilation`
 - 병목: `correctness-risk`, `developer-time`, `preprocessing-cost`, `recompilation`

@@ -1,6 +1,6 @@
 repo: ref/deepseek
 url: https://github.com/deepseek-ai/open-infra-index
-commit: "0000000000000000000000000000000000000000"
+source_kind: doc
 analyzed: 2026-12-12
 domains: [llm-training, distributed-training, rl-algorithm, education-reference]
 relevance: core

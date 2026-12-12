@@ -1,10 +1,10 @@
-# 실패·비물리 결과는 목적값 0 으로 처리 (`failed-eval-penalty-value`)
+# 실패·발산한 시뮬은 목적값을 큰 값(value_if_failed)으로 두어 진화에서 자연 도태 (`failed-eval-penalty-value`)
 
 - 분류: `convergence-control`
 - 병목: `correctness-risk`, `wallclock-eval-cost`
 - 사용 저장소: 4개
 
-다른 이름: 불가능한 후보는 예외 대신 무한대 목적값으로 점수화 / 실패 평가에 극단값 장벽 대입 / 실패·발산한 시뮬은 목적값을 큰 값(value_if_failed)으로 두어 진화에서 자연 도태 / 실패·비물리 결과는 목적값 0 으로 처리
+다른 이름: 불가능한 후보는 예외 대신 무한대 목적값으로 점수화 / 실패 평가에 극단값 장벽 대입 / 실패·비물리 결과는 목적값 0 으로 처리
 
 ## 사례
 

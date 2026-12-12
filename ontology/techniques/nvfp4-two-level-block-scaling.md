@@ -1,10 +1,10 @@
 # NVFP4 — 16원소 블록 E4M3 스케일 + 텐서 FP32 전역 스케일 2단, 가중치는 16x16 2D 블록 스케일(전치해도 같은 스케일) (`nvfp4-two-level-block-scaling`)
 
-- 분류: `tensor-cores`
+- 분류: `low-precision-training`
 - 병목: `memory-bandwidth`, `numerical-drift`, `tensor-core-underuse`
 - 사용 저장소: 2개
 
-다른 이름: FP4 MMA(m16n16k64)용 마이크로스케일 — 활성·가중치 그룹 스케일을 워프 레인 배치에 맞춰 uint32 에 4x32 묶음으로 패킹 / NVFP4 — 16원소 블록 E4M3 스케일 + 텐서 FP32 전역 스케일 2단, 가중치는 16x16 2D 블록 스케일(전치해도 같은 스케일)
+다른 이름: FP4 MMA(m16n16k64)용 마이크로스케일 — 활성·가중치 그룹 스케일을 워프 레인 배치에 맞춰 uint32 에 4x32 묶음으로 패킹
 
 ## 사례
 

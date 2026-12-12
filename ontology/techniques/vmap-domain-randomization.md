@@ -4,7 +4,7 @@
 - 병목: `python-overhead`
 - 사용 저장소: 2개
 
-다른 이름: env 파라미터를 상태와 분리된 인자로 받아 seed 축·파라미터 축 vmap(메타 RL·랜덤화) / 물리 파라미터(System)를 env 축으로 배치해 in_axes 로 vmap — env 마다 다른 질량·마찰을 한 커널에
+다른 이름: env 파라미터를 상태와 분리된 인자로 받아 seed 축·파라미터 축 vmap(메타 RL·랜덤화)
 
 ## 사례
 

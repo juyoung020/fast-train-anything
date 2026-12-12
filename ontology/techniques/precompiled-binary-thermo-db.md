@@ -1,8 +1,10 @@
-# 2000종 이상의 ASCII 열역학·수송 물성 입력(thermo.inp, trans.inp)을 빌드 시 unformatted 이진 DB(thermo.lib, trans.lib)로 사전 컴파일 (`precompiled-binary-thermo-db`)
+# 2000종 이상의 ASCII 열역학·수송 물성 입력(thermo.inp (`precompiled-binary-thermo-db`)
 
 - 분류: `preprocessing-reduction`
 - 병목: `preprocessing-cost`, `serialization`
 - 사용 저장소: 1개
+
+다른 이름: 2000종 이상의 ASCII 열역학·수송 물성 입력(thermo.inp, trans.inp)을 빌드 시 unformatted 이진 DB(thermo.lib, trans.lib)로 사전 컴파일
 
 ## 사례
 

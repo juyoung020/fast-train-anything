@@ -1,10 +1,10 @@
-# 스텝 단위 연속 배칭 (`continuous-batching`)
+# in-flight 배칭 — 용량 스케줄러(MaxUtilization / GuaranteedNoEvict / Static) (`continuous-batching`)
 
 - 분류: `scheduling-batching`
 - 병목: `kv-cache-memory`, `low-occupancy`, `tail-latency`
 - 사용 저장소: 3개
 
-다른 이름: in-flight 배칭 — 용량 스케줄러(MaxUtilization / GuaranteedNoEvict / Static) / 반복(스텝) 단위 스케줄링 — 끝난 요청은 바로 빼고 새 요청을 다음 스텝에 끼움 / 스텝 단위 연속 배칭
+다른 이름: 반복(스텝) 단위 스케줄링 — 끝난 요청은 바로 빼고 새 요청을 다음 스텝에 끼움 / 스텝 단위 연속 배칭
 
 ## 사례
 

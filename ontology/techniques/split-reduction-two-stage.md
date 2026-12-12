@@ -1,10 +1,10 @@
-# 출력이 적은 긴 축소를 두 단계(부분합 → 최종합)로 쪼개 SM을 채움 (`split-reduction-two-stage`)
+# 기울기 열 합을 GROUP_SIZE_M 개 부분 버퍼에 잠금(atomic_cas)으로 누적 후 2단계 커널로 최종 합 (`split-reduction-two-stage`)
 
 - 분류: `kernel-structure`
 - 병목: `communication`, `load-imbalance`, `lock-contention`, `low-occupancy`, `memory-bandwidth`
 - 사용 저장소: 4개
 
-다른 이름: RMSNorm 역전파 dW 를 SM 수 만큼 프로그램별 부분합(rows_per_program) 후 합산 / 기울기 열 합을 GROUP_SIZE_M 개 부분 버퍼에 잠금(atomic_cas)으로 누적 후 2단계 커널로 최종 합 / 작은 배치(행 1개)·긴 축(128256 어휘)은 한 행을 여러 블록으로 쪼개 축약(split-N) / 출력이 적은 긴 축소를 두 단계(부분합 → 최종합)로 쪼개 SM을 채움
+다른 이름: RMSNorm 역전파 dW 를 SM 수 만큼 프로그램별 부분합(rows_per_program) 후 합산 / 작은 배치(행 1개)·긴 축(128256 어휘)은 한 행을 여러 블록으로 쪼개 축약(split-N) / 출력이 적은 긴 축소를 두 단계(부분합 → 최종합)로 쪼개 SM을 채움
 
 ## 사례
 

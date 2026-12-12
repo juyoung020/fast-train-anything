@@ -1,4 +1,4 @@
-# 관측을 에이전트 기준 좌표계(위치·heading 상대값)로 변환 (`relative-coordinates`)
+# 큰 절대좌표 대신 국소 원점 (`relative-coordinates`)
 
 - 분류: `precision`
 - 병목: `numerical-drift`

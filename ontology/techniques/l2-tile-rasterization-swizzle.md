@@ -4,7 +4,7 @@
 - 병목: `cache-miss`, `memory-bandwidth`
 - 사용 저장소: 12개
 
-다른 이름: CTA 순서를 2D 묶음(스위즐)으로 래스터해 L2 재사용 증가 / GEMM 프로그램 id를 GROUP_M 행 묶음 순서로 재배열해 L2 재사용 증가 / GROUP_SIZE_M 묶음 프로그램 순서(그룹 래스터)로 L2 적중률 향상 / PID→타일 매핑의 L2 그룹(l2_groupings)·persistent_blocked 를 탐색 축으로 둠 / T.use_swizzle(panel_size=10) 로 블록 순서를 패널 단위로 바꿔 L2 재사용 / blockIdx 를 log_tile 비트로 섞어 인접 CTA 가 같은 A 행 타일을 공유하게 래스터 / planar_snake 로 출력 타일 순서를 뱀 모양(grid_tile_width 폭)으로 순회해 L2 재사용 / 그리드 z축으로 열 띠를 나누고 짝수/홀수 띠 행 방향을 뒤집는 블록 스위즐(L2 적중) / 스레드블록 순서 스위즐(swizzle_log)로 인접 블록이 같은 A/B 타일을 공유해 캐시 재사용 / 타일 처리 순서를 Hilbert 곡선·그룹 래스터로 바꿔 L2 재사용 높이기 / 프로그램 ID를 GROUP_SIZE_M 묶음으로 swizzle 해 L2 재사용 / 프로그램 id를 GROUP_SIZE_M 묶음 순서로 재배치(tl.swizzle2d)해 같은 A 행 타일을 연속 블록이 공유, L2 적중률 향상
+다른 이름: CTA 순서를 2D 묶음(스위즐)으로 래스터해 L2 재사용 증가 / GEMM 프로그램 id를 GROUP_M 행 묶음 순서로 재배열해 L2 재사용 증가 / GROUP_SIZE_M 묶음 프로그램 순서(그룹 래스터)로 L2 적중률 향상 / PID→타일 매핑의 L2 그룹(l2_groupings)·persistent_blocked 를 탐색 축으로 둠 / T.use_swizzle(panel_size=10) 로 블록 순서를 패널 단위로 바꿔 L2 재사용 / blockIdx 를 log_tile 비트로 섞어 인접 CTA 가 같은 A 행 타일을 공유하게 래스터 / planar_snake 로 출력 타일 순서를 뱀 모양(grid_tile_width 폭)으로 순회해 L2 재사용 / 그리드 z축으로 열 띠를 나누고 짝수/홀수 띠 행 방향을 뒤집는 블록 스위즐(L2 적중) / 스레드블록 순서 스위즐(swizzle_log)로 인접 블록이 같은 A/B 타일을 공유해 캐시 재사용 / 타일 처리 순서를 Hilbert 곡선·그룹 래스터로 바꿔 L2 재사용 높이기 / 프로그램 ID를 GROUP_SIZE_M 묶음으로 swizzle 해 L2 재사용
 
 ## 사례
 
@@ -37,7 +37,7 @@ pid_m, pid_n = tl.swizzle2d(pid_m, pid_n, num_pid_m, num_pid_n, GROUP_SIZE_M)
 
 ### [jax-ml/jax-triton](../../analyses/jax-ml__jax-triton.md)
 
-- 근거: [https://github.com/jax-ml/jax/blob/dc95f7f19a5a3d8d1e032f4628a35fa15ac13439/jax/experimental/pallas/ops/gpu/hopper_matmul_mgpu.py · plgpu.planar_snake](https://github.com/jax-ml/jax-triton/blob/7ce90968589e0a6ff0ce1dfe6a760299704cf262/https://github.com/jax-ml/jax/blob/dc95f7f19a5a3d8d1e032f4628a35fa15ac13439/jax/experimental/pallas/ops/gpu/hopper_matmul_mgpu.py)
+- 근거: [https://github.com/jax-ml/jax/blob/dc95f7f19a5a3d8d1e032f4628a35fa15ac13439/jax/experimental/pallas/ops/gpu/hopper_matmul_mgpu.py · plgpu.planar_snake](https://github.com/jax-ml/jax/blob/dc95f7f19a5a3d8d1e032f4628a35fa15ac13439/jax/experimental/pallas/ops/gpu/hopper_matmul_mgpu.py)
 - 학습에 쓰는 법: 지속형 GEMM 커널의 타일 순회 순서
 
 ```

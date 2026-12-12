@@ -1,10 +1,10 @@
-# 워프그룹을 역할별로 나눔 — TMA 적재 워프 + QK GMMA·softmax 워프그룹 + PV GMMA 워프그룹 (`warp-specialized-producer-consumer`)
+# Triton TensorDescriptor(TMA) 로드/스토어 + warp_specialize K 루프 + 설정 사전 가지치기 (`warp-specialized-producer-consumer`)
 
 - 분류: `async-pipelining`
 - 병목: `gpu-idle`, `latency-bound`, `memory-bandwidth`, `tensor-core-underuse`
 - 사용 저장소: 5개
 
-다른 이름: TMA 비동기 적재 + mbarrier full/empty 링 버퍼 + 생산자/소비자 워프그룹 분리 / Triton TensorDescriptor(TMA) 로드/스토어 + warp_specialize K 루프 + 설정 사전 가지치기 / tcgen05 Blackwell matmul — 파이프라이닝 → 워프 특화 → 2-SM MMA → 지속 커널 단계별 / 생산자 워프(TMA 적재)·MMA 발행 워프 분리 + 단계별 mbarrier 패리티 다단 파이프라인(sm90/sm100) / 워프그룹을 역할별로 나눔 — TMA 적재 워프 + QK GMMA·softmax 워프그룹 + PV GMMA 워프그룹
+다른 이름: TMA 비동기 적재 + mbarrier full/empty 링 버퍼 + 생산자/소비자 워프그룹 분리 / tcgen05 Blackwell matmul — 파이프라이닝 → 워프 특화 → 2-SM MMA → 지속 커널 단계별 / 생산자 워프(TMA 적재)·MMA 발행 워프 분리 + 단계별 mbarrier 패리티 다단 파이프라인(sm90/sm100) / 워프그룹을 역할별로 나눔 — TMA 적재 워프 + QK GMMA·softmax 워프그룹 + PV GMMA 워프그룹
 
 ## 사례
 

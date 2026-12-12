@@ -8,7 +8,7 @@
 
 ### [ref/xiaomi](../../analyses/ref__xiaomi.md)
 
-- 근거: [https://arxiv.org/abs/2505.07608 · MTP](https://github.com/ref/xiaomi/blob/0000000000000000000000000000000000000000/https://arxiv.org/abs/2505.07608)
+- 근거: [https://arxiv.org/abs/2505.07608 · MTP](https://arxiv.org/abs/2505.07608)
 - 효과: claim: AIME24 수락률 1층 약 90%, 3층 75% 초과; source: https://arxiv.org/abs/2505.07608; conditions: MiMo-7B
 - 학습에 쓰는 법: RL 롤아웃 디코드 가속.
 

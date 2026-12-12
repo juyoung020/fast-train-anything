@@ -1,8 +1,10 @@
-# MLA 추론에서 wkv_b 를 쿼리 쪽(q_nope)과 출력 쪽에 흡수해 KV 캐시는 압축 잠재(kv_lora_rank)+RoPE 부분만 저장하고 어텐션을 잠재 공간에서 계산 (`mla-weight-absorption`)
+# MLA 추론에서 wkv_b 를 쿼리 쪽(q_nope)과 출력 쪽에 흡수해 KV 캐시는 압축 잠재 (`mla-weight-absorption`)
 
 - 분류: `kv-cache`
 - 병목: `kv-cache-memory`, `memory-bandwidth`
 - 사용 저장소: 1개
+
+다른 이름: MLA 추론에서 wkv_b 를 쿼리 쪽(q_nope)과 출력 쪽에 흡수해 KV 캐시는 압축 잠재(kv_lora_rank)+RoPE 부분만 저장하고 어텐션을 잠재 공간에서 계산
 
 ## 사례
 

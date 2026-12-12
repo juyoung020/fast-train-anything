@@ -1,4 +1,4 @@
-# GPU 가 배치 N 을 도는 동안 CPU 가 배치 N+1 을 스케줄, 다음 입력 토큰은 GPU 버퍼(FutureMap)에서 직접 가져옴 (`overlap-cpu-schedule-gpu-forward`)
+# GPU 가 forward(N)·sample(N) 하는 동안 CPU 가 post-process (`overlap-cpu-schedule-gpu-forward`)
 
 - 분류: `async-pipelining`
 - 병목: `gpu-idle`, `host-sync`, `python-overhead`

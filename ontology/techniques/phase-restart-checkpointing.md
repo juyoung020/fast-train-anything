@@ -1,10 +1,10 @@
-# 케이스를 단계(phase)로 나눠 단계 끝마다 재시작 가능, 정지 파일로 단계 경계에서 안전 중단, 재실행 가능 단계 검사 (`phase-restart-checkpointing`)
+# 세대마다 알고리즘 상태(alg_data CSV, 구버전 pkl)와 힘 데이터를 저장하고 warm_start_generation 에서 재개 (`phase-restart-checkpointing`)
 
 - 분류: `warm-start-continuation`
 - 병목: `wallclock-eval-cost`
 - 사용 저장소: 2개
 
-다른 이름: 세대마다 알고리즘 상태(alg_data CSV, 구버전 pkl)와 힘 데이터를 저장하고 warm_start_generation 에서 재개 / 케이스를 단계(phase)로 나눠 단계 끝마다 재시작 가능, 정지 파일로 단계 경계에서 안전 중단, 재실행 가능 단계 검사
+다른 이름: 케이스를 단계(phase)로 나눠 단계 끝마다 재시작 가능, 정지 파일로 단계 경계에서 안전 중단, 재실행 가능 단계 검사
 
 ## 사례
 

@@ -1,8 +1,10 @@
-# Array API(array_api_compat) 네임스페이스 디스패치로 같은 알고리즘 코드를 NumPy/PyTorch/CuPy(CUDA)에서 실행, NumPy 경로 오버헤드 측정(-1.5%) (`array-api-backend-dispatch`)
+# Array API(array_api_compat) 네임스페이스 디스패치로 같은 알고리즘 코드를 NumPy/PyTorch/CuPy(CUDA)에서 실행 (`array-api-backend-dispatch`)
 
 - 분류: `gpu-residency`
 - 병목: `compute-bound`, `developer-time`
 - 사용 저장소: 1개
+
+다른 이름: Array API(array_api_compat) 네임스페이스 디스패치로 같은 알고리즘 코드를 NumPy/PyTorch/CuPy(CUDA)에서 실행, NumPy 경로 오버헤드 측정(-1.5%)
 
 ## 사례
 

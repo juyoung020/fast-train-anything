@@ -1,10 +1,10 @@
-# 비강성(Tsit5)·강성(Rodas5P, Robertson) 대표 풀이를 사전 컴파일 (`precompile-workload`)
+# PrecompileTools 로 bode/step/feedback/minreal 등 대표 호출 사전 컴파일 (`precompile-workload`)
 
 - 분류: `jit-compilation`
 - 병목: `developer-time`, `measurement-error`, `recompilation`
 - 사용 저장소: 9개
 
-다른 이름: PrecompileTools 로 bode/step/feedback/minreal 등 대표 호출 사전 컴파일 / PrecompileTools 로 대표 워크로드를 미리 컴파일해 첫 호출 지연(TTFX) 감소 / PrecompileTools 작업 부하로 첫 호출 지연(TTFX) 감소 / PrecompileTools 작업부하 + eval_expression 으로 생성 함수까지 사전 컴파일 / PrecompileTools 작업부하로 첫 호출 지연 단축 / PrecompileTools 작업부하로 첫 호출 컴파일 지연 줄이기 / max-autotune 컴파일 모델을 실행 간 재사용, 첫 실행은 가짜 라벨로 컴파일 워밍업 / 대표 폐루프 시뮬레이션·트림·선형화 워크로드를 PrecompileTools로 패키지 이미지에 사전 컴파일 / 비강성(Tsit5)·강성(Rodas5P, Robertson) 대표 풀이를 사전 컴파일
+다른 이름: PrecompileTools 로 대표 워크로드를 미리 컴파일해 첫 호출 지연(TTFX) 감소 / PrecompileTools 작업 부하로 첫 호출 지연(TTFX) 감소 / PrecompileTools 작업부하 + eval_expression 으로 생성 함수까지 사전 컴파일 / PrecompileTools 작업부하로 첫 호출 지연 단축 / PrecompileTools 작업부하로 첫 호출 컴파일 지연 줄이기 / max-autotune 컴파일 모델을 실행 간 재사용, 첫 실행은 가짜 라벨로 컴파일 워밍업 / 대표 폐루프 시뮬레이션·트림·선형화 워크로드를 PrecompileTools로 패키지 이미지에 사전 컴파일 / 비강성(Tsit5)·강성(Rodas5P, Robertson) 대표 풀이를 사전 컴파일
 
 ## 사례
 

@@ -1,4 +1,4 @@
-# 스레드 1개 = 궤적 1개 (`thread-per-entity`)
+# 스레드 1개 = 개체 1개 (`thread-per-entity`)
 
 - 분류: `kernel-structure`
 - 병목: `launch-overhead`, `low-occupancy`, `memory-roundtrip`

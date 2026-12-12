@@ -1,10 +1,10 @@
-# 잔차 큰 점은 남기고 나머지는 새로 뽑는 R3 콜로케이션 재표본(개수 고정) (`residual-adaptive-resampling`)
+# 잔차 기반 적응 샘플링(RAR) + 주기적 콜로케이션 재샘플(PDEPointResampler) (`residual-adaptive-resampling`)
 
 - 분류: `training-loop`
 - 병목: `iteration-count`, `sample-efficiency`
 - 사용 저장소: 3개
 
-다른 이름: 잔차 기반 적응 샘플링(RAR) + 주기적 콜로케이션 재샘플(PDEPointResampler) / 잔차 제곱 비례 확률 + 균등 혼합으로 배치점 재표집(RAR) / 잔차 큰 점은 남기고 나머지는 새로 뽑는 R3 콜로케이션 재표본(개수 고정)
+다른 이름: 잔차 제곱 비례 확률 + 균등 혼합으로 배치점 재표집(RAR) / 잔차 큰 점은 남기고 나머지는 새로 뽑는 R3 콜로케이션 재표본(개수 고정)
 
 ## 사례
 

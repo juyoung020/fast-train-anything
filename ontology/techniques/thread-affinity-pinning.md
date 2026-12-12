@@ -1,10 +1,10 @@
-# 작업 스레드를 지정 CPU(없으면 GPU 에 가까운 nvmlDeviceGetCpuAffinity)에 고정 (`thread-affinity-pinning`)
+# CPU 토폴로지(캐시 공유 그룹)를 읽어 작업자를 그룹에 배치하고 constructive_sharing_mask 로 캐시 공유 이웃끼리 일을 나눔 (`thread-affinity-pinning`)
 
 - 분류: `cpu-parallel`
 - 병목: `cache-miss`, `memory-bandwidth`, `thread-oversubscription`
 - 사용 저장소: 3개
 
-다른 이름: CPU 토폴로지(캐시 공유 그룹)를 읽어 작업자를 그룹에 배치하고 constructive_sharing_mask 로 캐시 공유 이웃끼리 일을 나눔 / 워커 스레드 코어 고정 + NUMA 노드별 프로세스 분할 / 작업 스레드를 지정 CPU(없으면 GPU 에 가까운 nvmlDeviceGetCpuAffinity)에 고정
+다른 이름: 워커 스레드 코어 고정 + NUMA 노드별 프로세스 분할 / 작업 스레드를 지정 CPU(없으면 GPU 에 가까운 nvmlDeviceGetCpuAffinity)에 고정
 
 ## 사례
 

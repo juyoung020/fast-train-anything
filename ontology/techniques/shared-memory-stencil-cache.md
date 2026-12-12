@@ -1,4 +1,4 @@
-# 타일링(smem 재사용)·privatization(지역 변수 복사) 점검 예제 (`shared-memory-stencil-cache`)
+# 재사용 있는 스텐실 입력을 공유메모리·레지스터에 (`shared-memory-stencil-cache`)
 
 - 분류: `memory-layout`
 - 병목: `memory-bandwidth`, `memory-roundtrip`

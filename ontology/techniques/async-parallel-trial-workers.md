@@ -1,10 +1,10 @@
-# 다중 프로세스 생산자 워커가 공유 큐에서 인덱스를 가져가 실행(Manager Lock·Event) (`async-parallel-trial-workers`)
+# n_jobs 병렬 시도 + JournalFileBackend 저장소로 여러 프로세스가 한 스터디 공유, max_total_trials 상한 (`async-parallel-trial-workers`)
 
 - 분류: `cpu-parallel`
 - 병목: `gpu-idle`, `load-imbalance`, `straggler`, `wallclock-eval-cost`
 - 사용 저장소: 5개
 
-다른 이름: ask/tell 정상상태 병렬 — 끝난 작업마다 즉시 새 제안(batch_mode=False), 또는 n개 묶음 대기 / dask 워커에 시행을 비동기 제출, 첫 완료 시 다음 제안 / n_jobs 병렬 시도 + JournalFileBackend 저장소로 여러 프로세스가 한 스터디 공유, max_total_trials 상한 / n_jobs 스레드 풀 + FIRST_COMPLETED 대기로 끝난 자리만 채우는 병렬 시행 / 다중 프로세스 생산자 워커가 공유 큐에서 인덱스를 가져가 실행(Manager Lock·Event)
+다른 이름: ask/tell 정상상태 병렬 — 끝난 작업마다 즉시 새 제안(batch_mode=False), 또는 n개 묶음 대기 / dask 워커에 시행을 비동기 제출, 첫 완료 시 다음 제안 / n_jobs 스레드 풀 + FIRST_COMPLETED 대기로 끝난 자리만 채우는 병렬 시행 / 다중 프로세스 생산자 워커가 공유 큐에서 인덱스를 가져가 실행(Manager Lock·Event)
 
 ## 사례
 

@@ -1,4 +1,4 @@
-# 활성은 토큰당 128채널 그룹 스케일(amax/448), 가중치는 128x128 블록 스케일로 FP8 E4M3 GEMM, K 루프마다 a_s*b_s 를 곱해 FP32 누적(Triton) (`fp8-fine-grained-block-scaling`)
+# MoE grouped GEMM 을 FP8 로 — 가중치는 128×128 블록 스케일 (`fp8-fine-grained-block-scaling`)
 
 - 분류: `low-precision-training`
 - 병목: `compute-bound`, `memory-bandwidth`, `numerical-drift`, `tensor-core-underuse`

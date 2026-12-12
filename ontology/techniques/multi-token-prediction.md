@@ -8,7 +8,7 @@
 
 ### [ref/deepseek](../../analyses/ref__deepseek.md)
 
-- 근거: [https://arxiv.org/abs/2412.19437 · 2.2 Multi-Token Prediction](https://github.com/ref/deepseek/blob/0000000000000000000000000000000000000000/https://arxiv.org/abs/2412.19437)
+- 근거: [https://arxiv.org/abs/2412.19437 · 2.2 Multi-Token Prediction](https://arxiv.org/abs/2412.19437)
 - 효과: claim: 두 번째 토큰 수락률 85~90%, TPS 1.8배; source: https://arxiv.org/abs/2412.19437; conditions: λ=0.3(10T)→0.1
 - 학습에 쓰는 법: 시퀀스 모델(정책 포함)에 여러 스텝 앞 예측 보조 헤드 — 학습 신호↑, 추론 초안으로 재사용.
 - 함정: MTP 손실 가중치를 학습 후반 낮춘다.

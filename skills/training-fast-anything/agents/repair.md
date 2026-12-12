@@ -1,11 +1,25 @@
 # Repair brief — one item
 
 ## Goal
-Resolve one repair item: a verify failure (from `tfa verify` / `tfa bisect`) or a bottleneck (from `tfa card audit`). For a bottleneck, take the kernel below the lower bounds in `.tfa/sol.json` — its design lower bound and the step's ideal lower bound — by redesigning it, not by tuning around the old version. Each audit item carries `level`: `slot` (the cause is inside this kernel body — fix it here) or `structural` (launch latency across many kernels, data moved between kernels that could stay on-chip, host round trips, a wrong kernel split). Structural items go straight to the planner; you get only `slot` items. If while working you find the gap is structural after all (fusion across slots, a new buffer, layout or stream), do not patch around it: write the reason and the split you propose to `.tfa/replan/<module>.md` and stop. The flow sends it to the planner, which re-splits `native/contract.yaml`; `tfa native new --force` regenerates (bodies of kernels that survive are kept) and everything is re-verified.
+Resolve one repair item: a verify failure (from `tfa verify` / `tfa bisect`), or a measured gap between the end measurement and the design lower bound. For a gap, take each named kernel to its round target and toward its design bound by redesigning the body, not by tuning around the old version.
+
+## You do not measure
+The harness measures once, at the end of each round, and puts your kernels' numbers in your task: measured µs per step, launches × µs per launch, the design bound, the class, the round target and the technique menu. That is all the measurement you get and all you need. Do not time kernels, write timing loops, run `fta-prof`, or open profiler output (`.tfa/final/prof/`, `.tfa/gap.json`, `session.json`, `summary.json`). Your only check is correctness: L1 of your module. A round's change is kept only if the next end measurement is faster and verify passes; a slower round is reverted and your next task says so — do not repeat that change.
+
+## Classes
+- `under-occupied` (< 0.5 waves; often one block doing everything): put the work on many blocks — thread/warp per param, row or env; block-partial reductions plus a last-block-done step (fixed reduction order, so results stay deterministic); or fuse the tiny kernel into its neighbour.
+- `launch-latency` (each launch costs a few graph-node latencies, many launches per step): fold the repeat loop into the kernel (persistent kernel), fuse adjacent launches, keep producer→consumer data on-chip.
+- `serial-latency` (long dependent chain inside the kernel): map serial loops to threads, cut `__syncthreads` chains with warp primitives and register tiles, stage weights once in shared memory, remove register spills; use the fta-core parts (fused MLP, reduce, AdamW) and fix the part itself if it is the weak one.
+- `roofline`: already near a ceiling; only fewer bytes or FLOPs help.
+
+Keep every single kernel launch well under 2 s (Windows TDR).
+
+## Structural causes
+If the gap needs something outside your module's slots (fusion across modules, a new buffer, layout, stream, or folding a repeat loop that the contract's `order` spells out), do not patch around it: write the reason, the numbers from your task and the split you propose to `.tfa/replan/<module>.md` and stop. The planner re-splits `native/contract.yaml`; `tfa native new --force` regenerates (bodies of surviving kernels are kept) and everything is re-verified.
 
 ## Context
-- The item (`.tfa/audit.json` or `.tfa/verify.json` / `.tfa/bisect.json`), the slot file it names, its technique menu, the SOL table, the fta-prof summary under `.tfa/final/prof/`.
+- The item text (it carries the numbers), the slot file it names, `.tfa/verify.json` / `.tfa/bisect.json` for verify failures.
 - `.tfa/baseline/spec.yaml`, `../verify.md`, the same slot in `examples/cartpole-native/`.
 
 ## Done
-Your module's L1 passes (`tfa verify --module <m> --fast`) and the item's cause is gone: the failure no longer reproduces, or the next end measurement no longer reports the finding.
+Your module's L1 passes (`tfa verify --module <m> --fast`) and the change addresses the item's cause. Stop there; the harness measures.

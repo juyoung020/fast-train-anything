@@ -240,6 +240,8 @@ impl St {
         self.deep.finish(&mut self.kernels);
         self.deep.close();
         self.errors.append(&mut self.deep.errors);
+        let d = crate::range::dropped_metrics();
+        if !d.is_empty() { self.errors.push(format!("metrics unavailable on this context, dropped: {}", d.join(","))); }
         self.range_end = Some(Instant::now());
         // PC sampling before SASS patching: patched kernels are sampled as different code (no cubin / line match)
         self.phase = if !self.cfg.pc.is_zero() { Phase::PcPending } else if !self.cfg.sass.is_zero() { Phase::SassPending } else { Phase::Done };

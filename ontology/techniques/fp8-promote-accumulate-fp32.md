@@ -1,4 +1,4 @@
-# wgmma FP8 누산(정밀 제한)을 K 블록마다 CUDA 코어 FP32 레지스터로 승격하며 스케일 곱해 누적 (`fp8-promote-accumulate-fp32`)
+# FP8 PV MMA 의 부정확 누산기(Ada/Hopper)를 짧게 쓰고 FP32 레지스터로 옮기는 2단 누산 (`fp8-promote-accumulate-fp32`)
 
 - 분류: `low-precision-training`
 - 병목: `numerical-drift`

@@ -1,4 +1,4 @@
-# 어셈블러 행렬-벡터 곱으로 행렬 없는 연산자 (`matrix-free-newton-krylov`)
+# JVP 기반 행렬 없는 풀이 (`matrix-free-newton-krylov`)
 
 - 분류: `linear-algebra`
 - 병목: `algorithmic-complexity`, `memory-capacity`

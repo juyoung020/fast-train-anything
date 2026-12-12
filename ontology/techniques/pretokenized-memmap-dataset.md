@@ -1,4 +1,4 @@
-# 토큰화를 학습 전에 끝내 uint16/32 토큰 파일로 저장하고 memmap으로 seq+1 토큰을 순차 읽기, 데이터셋 혼합 인덱스는 시드·가중치 키로 캐시 (`pretokenized-memmap-dataset`)
+# MMapIndexedDataset — .bin 토큰 + .idx 오프셋을 np.memmap (`pretokenized-memmap-dataset`)
 
 - 분류: `preprocessing-reduction`
 - 병목: `dataloader-stall`, `preprocessing-cost`

@@ -1,4 +1,4 @@
-# 활성 4개(g=4) 의 ±b 조합 합 16개를 표로 만들고(대칭으로 절반만 계산, lut[g] = -lut[15-g]), 가중치 니블을 인덱스로 vqtbl1q_u8 조회해 누적 — 역양자화·곱셈 제거 (`lut-based-lowbit-gemv`)
+# 활성 4개(g=4) 의 ±b 조합 합 16개를 표로 만들고(대칭으로 절반만 계산 (`lut-based-lowbit-gemv`)
 
 - 분류: `simd-intrinsics`
 - 병목: `compute-bound`, `instruction-throughput`, `memory-bandwidth`

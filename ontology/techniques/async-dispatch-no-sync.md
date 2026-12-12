@@ -1,10 +1,10 @@
-# 파이썬 오버헤드를 비동기 디스패치로 흡수: 모델/배치가 크면 jax.jit 와 nnx.jit 시간이 수렴 (`async-dispatch-no-sync`)
+# 배치를 num_substeps 로 나눠 다음 forward_backward 를 앞 결과 기다리기 전에 큐에 넣어 원격 GPU 파이프라인을 꽉 채움 (`async-dispatch-no-sync`)
 
 - 분류: `launch-sync`
 - 병목: `gpu-idle`, `host-sync`, `latency-bound`, `measurement-error`, `python-overhead`
 - 사용 저장소: 3개
 
-다른 이름: 배치를 num_substeps 로 나눠 다음 forward_backward 를 앞 결과 기다리기 전에 큐에 넣어 원격 GPU 파이프라인을 꽉 채움 / 비동기 디스패치로 파이썬 오버헤드 숨기기, 측정은 block_until_ready / 파이썬 오버헤드를 비동기 디스패치로 흡수: 모델/배치가 크면 jax.jit 와 nnx.jit 시간이 수렴
+다른 이름: 비동기 디스패치로 파이썬 오버헤드 숨기기, 측정은 block_until_ready / 파이썬 오버헤드를 비동기 디스패치로 흡수: 모델/배치가 크면 jax.jit 와 nnx.jit 시간이 수렴
 
 ## 사례
 

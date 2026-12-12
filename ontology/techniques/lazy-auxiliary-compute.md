@@ -1,4 +1,4 @@
-# 필요 없으면 이상점(ideal point) 계산을 끈다 (`lazy-auxiliary-compute`)
+# 충돌·고장 등 부가 계산은 필요할 때만 (`lazy-auxiliary-compute`)
 
 - 분류: `kernel-structure`
 - 병목: `algorithmic-complexity`, `launch-overhead`, `memory-roundtrip`, `python-overhead`, `wallclock-eval-cost`

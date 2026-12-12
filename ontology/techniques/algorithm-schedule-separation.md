@@ -1,4 +1,4 @@
-# 알고리즘(proc)과 스케줄 변환을 분리해 변환 함수를 차례로 적용(repeat, sched_seq) (`algorithm-schedule-separation`)
+# 계산 정의와 실행 스케줄(tile·vectorize·parallel·compute_at·store_at)을 분리해 같은 알고리즘을 정확도 변화 없이 여러 스케… (`algorithm-schedule-separation`)
 
 - 분류: `codegen`
 - 병목: `compute-bound`, `correctness-risk`, `developer-time`

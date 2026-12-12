@@ -1,8 +1,10 @@
-# 부동소수는 |e-a| <= tol*max(|e|,|a|,1) 로만 느슨하게, 1e-6 초과는 명시 허가, 정수·문자열·3 vs 3.0 은 정확히 (`float-relative-tolerance-parity`)
+# 부동소수는 /e-a/ <= tol*max(/e/,/a/,1) 로만 느슨하게, 1e-6 초과는 명시 허가, 정수·문자열·3 vs 3.0 은 정확히 (`float-relative-tolerance-parity`)
 
 - 분류: `verification`
 - 병목: `correctness-risk`, `numerical-drift`
 - 사용 저장소: 1개
+
+다른 이름: 부동소수는 |e-a| <= tol*max(|e|,|a|,1) 로만 느슨하게, 1e-6 초과는 명시 허가, 정수·문자열·3 vs 3.0 은 정확히
 
 ## 사례
 

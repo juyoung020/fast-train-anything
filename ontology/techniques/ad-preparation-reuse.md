@@ -4,7 +4,7 @@
 - 병목: `algorithmic-complexity`, `memory-capacity`, `python-overhead`
 - 사용 저장소: 2개
 
-다른 이름: AD 준비물(prepare_gradient/jacobian/hessian)을 한 번 만들어 모든 평가에 재사용 / DifferentiationInterface prepare_* 로 AD 준비물·작업 버퍼 1회 생성 후 재사용
+다른 이름: AD 준비물(prepare_gradient/jacobian/hessian)을 한 번 만들어 모든 평가에 재사용
 
 ## 사례
 

@@ -1,10 +1,10 @@
-# 생성 액터와 학습 액터를 Ray 큐로 분리하고 롤아웃 슬롯 토큰으로 최대 지연 제한 (`async-rollout-off-policy`)
+# sampling_steps_ahead(최대 정책 지연)로 샘플링과 학습을 동시에, 지연은 async/staleness_* 로 기록 (`async-rollout-off-policy`)
 
 - 분류: `async-pipelining`
 - 병목: `gpu-idle`, `straggler`, `tail-latency`
 - 사용 저장소: 6개
 
-다른 이름: async_generation_ratio 로 허용 정책 지연(스텝 수, 소수 가능)을 정하고 롤아웃·학습을 겹침 / sampling_steps_ahead(최대 정책 지연)로 샘플링과 학습을 동시에, 지연은 async/staleness_* 로 기록 / 노드별 CPU 생산자 액터가 SGLang 에 요청하고 전역 배치 수집기로 공급, 완료 프리페치 상한으로 역압 / 롤아웃 생성을 별도 프로세스·큐로 학습과 동시에 돌리고 정책 버전을 기록 / 분리 GPU 에서 생성·학습 동시 진행, max_head_offpolicyness 로 버전 지연 상한 / 생성 액터와 학습 액터를 Ray 큐로 분리하고 롤아웃 슬롯 토큰으로 최대 지연 제한
+다른 이름: async_generation_ratio 로 허용 정책 지연(스텝 수, 소수 가능)을 정하고 롤아웃·학습을 겹침 / 노드별 CPU 생산자 액터가 SGLang 에 요청하고 전역 배치 수집기로 공급, 완료 프리페치 상한으로 역압 / 롤아웃 생성을 별도 프로세스·큐로 학습과 동시에 돌리고 정책 버전을 기록 / 분리 GPU 에서 생성·학습 동시 진행, max_head_offpolicyness 로 버전 지연 상한 / 생성 액터와 학습 액터를 Ray 큐로 분리하고 롤아웃 슬롯 토큰으로 최대 지연 제한
 
 ## 사례
 

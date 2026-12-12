@@ -1,4 +1,4 @@
-# 하드웨어 세대별 기본 XLA 옵션 — latency hiding scheduler(재실행 2회), async all-gather/collective-permute/집합통신 융합, compute-collective 겹침, scoped VMEM 한도 상향, 호스트 전송 겹침 한도 24 (`latency-hiding-scheduler`)
+# LIBTPU 플래그: async collective fusion (`latency-hiding-scheduler`)
 
 - 분류: `communication-overlap`
 - 병목: `communication`, `gpu-idle`, `memory-capacity`

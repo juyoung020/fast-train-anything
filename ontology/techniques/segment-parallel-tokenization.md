@@ -1,8 +1,10 @@
-# 특수 토큰 바이트 구간을 기록해 두고 그 사이 평문 구간을 added vocab 없는 토크나이저로 encode_batch_fast 병렬 인코딩, 특수 토큰은 ID 직접 삽입 (`segment-parallel-tokenization`)
+# 특수 토큰 바이트 구간을 기록해 두고 그 사이 평문 구간을 added vocab 없는 토크나이저로 encode_batch_fast 병렬 인코딩 (`segment-parallel-tokenization`)
 
 - 분류: `preprocessing-reduction`
 - 병목: `preprocessing-cost`
 - 사용 저장소: 1개
+
+다른 이름: 특수 토큰 바이트 구간을 기록해 두고 그 사이 평문 구간을 added vocab 없는 토크나이저로 encode_batch_fast 병렬 인코딩, 특수 토큰은 ID 직접 삽입
 
 ## 사례
 

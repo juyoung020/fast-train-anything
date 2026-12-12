@@ -1,10 +1,10 @@
-# 스칼라 입력만 복소스텝 편미분, 나머지는 해석적 (`complex-step-derivative`)
+# complex-step 으로 구성 텐서(재료 접선) 계산 (`complex-step-derivative`)
 
 - 분류: `differentiation`
 - 병목: `developer-time`, `numerical-drift`
 - 사용 저장소: 3개
 
-다른 이름: complex-step 으로 구성 텐서(재료 접선) 계산 / 복소수 스텝 미분 / 스칼라 입력만 복소스텝 편미분, 나머지는 해석적
+다른 이름: 복소수 스텝 미분 / 스칼라 입력만 복소스텝 편미분, 나머지는 해석적
 
 ## 사례
 

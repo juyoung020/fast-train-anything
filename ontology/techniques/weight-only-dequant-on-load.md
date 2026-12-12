@@ -1,8 +1,10 @@
-# 하드웨어 MMA 가 FP4 를 못 받으면 가중치만 4비트로 DRAM 에 두고 B 조각을 소비 직전 레지스터(또는 K-strip 단위 공유메모리)에서 bf16 으로 풀어 기존 밀집 MMA 에 공급 — 처리량이 아니라 상주(메모리) 이득 (`weight-only-dequant-on-load`)
+# 하드웨어 MMA 가 FP4 를 못 받으면 가중치만 4비트로 DRAM 에 두고 B 조각을 소비 직전 레지스터 (`weight-only-dequant-on-load`)
 
 - 분류: `quantization`
 - 병목: `memory-bandwidth`, `memory-capacity`
 - 사용 저장소: 1개
+
+다른 이름: 하드웨어 MMA 가 FP4 를 못 받으면 가중치만 4비트로 DRAM 에 두고 B 조각을 소비 직전 레지스터(또는 K-strip 단위 공유메모리)에서 bf16 으로 풀어 기존 밀집 MMA 에 공급 — 처리량이 아니라 상주(메모리) 이득
 
 ## 사례
 

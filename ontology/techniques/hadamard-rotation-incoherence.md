@@ -4,7 +4,7 @@
 - 병목: `compute-bound`, `numerical-drift`
 - 사용 저장소: 6개
 
-다른 이름: NVFP4 입력·기울기 양자화 전 16x16 무작위 아다마르 변환으로 이상치 평탄화(양자화와 융합한 RHT-cast-swizzle 커널) / SpinQuant·QuIP 회전 수정자(정규화 매핑 후 회전 흡수) / Wgrad GEMM 입력에만 고정 랜덤 부호 16x16 하다마드(모든 층 공유) / 무작위 부호 벡터 SU·SV x 아다마르로 W·H 를 양쪽에서 회전(RHT)해 비일관성 확보, 역변환은 추론 시 고속 아다마르 / 인덱서 q/k 를 FP8 로 양자화하기 전에 하다마드 변환으로 이상치 분산 / 직교(무작위 아다마르) 회전으로 은닉 상태의 이상치를 퍼뜨려 저비트 양자화 오차를 줄임 — 오프라인 회전은 가중치에 흡수, 일부는 온라인 FWHT
+다른 이름: NVFP4 입력·기울기 양자화 전 16x16 무작위 아다마르 변환으로 이상치 평탄화(양자화와 융합한 RHT-cast-swizzle 커널) / SpinQuant·QuIP 회전 수정자(정규화 매핑 후 회전 흡수) / Wgrad GEMM 입력에만 고정 랜덤 부호 16x16 하다마드(모든 층 공유) / 무작위 부호 벡터 SU·SV x 아다마르로 W·H 를 양쪽에서 회전(RHT)해 비일관성 확보, 역변환은 추론 시 고속 아다마르 / 인덱서 q/k 를 FP8 로 양자화하기 전에 하다마드 변환으로 이상치 분산
 
 ## 사례
 
@@ -32,9 +32,9 @@ def RHT_W(W, SU, SV): return utils.matmul_hadUt(utils.matmul_hadUt(W.T * SV).T *
 - 근거: [inference/model.py · rotate_activation](https://github.com/deepseek-ai/DeepSeek-V3.2-Exp/blob/87e509a2e5a100d221c97df52c6e8be7835f0057/inference/model.py)
 - 학습에 쓰는 법: 저정밀 점수 계산 전 회전으로 오차 감소.
 
-### [ref/nvidia](../../analyses/ref__nvidia.md)
+### [ref/nvidia](../../analyses/ref__nvidia-nvfp4-fp8-megatron-moe.md)
 
-- 근거: [https://arxiv.org/html/2509.25149v2 · Random Hadamard transform](https://github.com/ref/nvidia/blob/0000000000000000000000000000000000000000/https://arxiv.org/html/2509.25149v2)
+- 근거: [https://arxiv.org/html/2509.25149v2 · Random Hadamard transform](https://arxiv.org/html/2509.25149v2)
 - 학습에 쓰는 법: FP4 기울기 이상치 분산.
 
 ### [spcl/QuaRot](../../analyses/spcl__QuaRot.md)

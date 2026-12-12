@@ -1,10 +1,10 @@
-# 반복 풀이(XFoil 점성-비점성 결합)를 작은 MLP 로 대체, 결과 보장·C∞ 연속 (`neural-surrogate-solver-replacement`)
+# 고비용 점성 패널 풀이기(XFOIL)를 순수 NumPy MLP 대리모델(NeuralFoil) + 마할라노비스 신뢰도 게이트로 대체 (`neural-surrogate-solver-replacement`)
 
 - 분류: `model-reduction`
 - 병목: `iteration-count`, `tail-latency`, `wallclock-eval-cost`
 - 사용 저장소: 3개
 
-다른 이름: 고비용 점성 패널 풀이기(XFOIL)를 순수 NumPy MLP 대리모델(NeuralFoil) + 마할라노비스 신뢰도 게이트로 대체 / 고비용 해석기(xfoil)를 학습된 신경망 대리모델(neuralfoil)로 교체해 최적화 평가 / 반복 풀이(XFoil 점성-비점성 결합)를 작은 MLP 로 대체, 결과 보장·C∞ 연속
+다른 이름: 고비용 해석기(xfoil)를 학습된 신경망 대리모델(neuralfoil)로 교체해 최적화 평가 / 반복 풀이(XFoil 점성-비점성 결합)를 작은 MLP 로 대체, 결과 보장·C∞ 연속
 
 ## 사례
 

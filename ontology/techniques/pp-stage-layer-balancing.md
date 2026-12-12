@@ -6,9 +6,9 @@
 
 ## 사례
 
-### [ref/meta](../../analyses/ref__meta.md)
+### [ref/meta](../../analyses/ref__meta-llama3-llama4-pytorch-blogs.md)
 
-- 근거: [https://arxiv.org/abs/2407.21783 · 3.3.2 Pipeline parallelism improvements](https://github.com/ref/meta/blob/0000000000000000000000000000000000000000/https://arxiv.org/abs/2407.21783)
+- 근거: [https://arxiv.org/abs/2407.21783 · 3.3.2 Pipeline parallelism improvements](https://arxiv.org/abs/2407.21783)
 - 효과: claim: 불필요 텐서 즉시 해제와 함께 8K 토큰 사전학습을 활성화 재계산 없이; source: https://arxiv.org/abs/2407.21783; conditions: 405B
 - 학습에 쓰는 법: PP 끝단 불균형 해소.
 

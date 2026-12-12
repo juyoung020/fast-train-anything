@@ -1,4 +1,4 @@
-# numpy/numba/JAX 백엔드 런타임 선택, numba njit(cache=True, parallel=True) 지연 컴파일, JAX 커널은 lru_cache (`optional-jit-backend`)
+# numpy/numba/JAX 백엔드 런타임 선택 (`optional-jit-backend`)
 
 - 분류: `jit-compilation`
 - 병목: `python-overhead`, `recompilation`

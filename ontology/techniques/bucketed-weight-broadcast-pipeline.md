@@ -1,10 +1,10 @@
-# 학습→롤아웃 가중치 동기화를 고정 크기 버킷 2개(송·수신 겹치기)로 스트리밍 브로드캐스트 (`bucketed-weight-broadcast-pipeline`)
+# 가중치를 버킷으로 나눠 H2D·broadcast·엔진 reload 를 이중 버퍼로 겹치는 RL 가중치 동기화 (`bucketed-weight-broadcast-pipeline`)
 
-- 분류: `communication-overlap`
+- 분류: `async-pipelining`
 - 병목: `communication`, `gpu-idle`, `memory-capacity`, `pcie-transfer`
 - 사용 저장소: 2개
 
-다른 이름: 가중치를 버킷으로 나눠 H2D·broadcast·엔진 reload 를 이중 버퍼로 겹치는 RL 가중치 동기화 / 학습→롤아웃 가중치 동기화를 고정 크기 버킷 2개(송·수신 겹치기)로 스트리밍 브로드캐스트
+다른 이름: 학습→롤아웃 가중치 동기화를 고정 크기 버킷 2개(송·수신 겹치기)로 스트리밍 브로드캐스트
 
 ## 사례
 

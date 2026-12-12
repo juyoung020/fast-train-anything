@@ -1,10 +1,10 @@
-# numactl --cpunodebind/--membind로 GPU 프로세스를 가까운 CPU 소켓·메모리에 고정해 GPU 큐잉 지연 편차 축소 (`numa-cpu-binding`)
+# NUMA 노드별 서브 풀 — 스레드·메모리를 노드에 묶고(numa_bind, hwloc) 노드별 가중치 사본·작업 분배(NumaJobDistributor) (`numa-cpu-binding`)
 
 - 분류: `thread-sync-reduction`
 - 병목: `cache-miss`, `memory-bandwidth`, `straggler`, `tail-latency`, `thread-oversubscription`
 - 사용 저장소: 2개
 
-다른 이름: NUMA 노드별 서브 풀 — 스레드·메모리를 노드에 묶고(numa_bind, hwloc) 노드별 가중치 사본·작업 분배(NumaJobDistributor) / numactl --cpunodebind/--membind로 GPU 프로세스를 가까운 CPU 소켓·메모리에 고정해 GPU 큐잉 지연 편차 축소
+다른 이름: numactl --cpunodebind/--membind로 GPU 프로세스를 가까운 CPU 소켓·메모리에 고정해 GPU 큐잉 지연 편차 축소
 
 ## 사례
 

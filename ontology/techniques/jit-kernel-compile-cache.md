@@ -1,4 +1,4 @@
-# 프리미티브 캐시 — 생성된 프리미티브를 키(연산·형태·속성) 로 LRU 보관해 JIT 재생성 회피 (`jit-kernel-compile-cache`)
+# CodeCache — shared_lock 으로 조회 (`jit-kernel-compile-cache`)
 
 - 분류: `jit-compilation`
 - 병목: `developer-time`, `lock-contention`, `recompilation`

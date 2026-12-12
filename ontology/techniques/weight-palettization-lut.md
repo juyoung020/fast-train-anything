@@ -1,10 +1,10 @@
-# 학습 중(DKM)·학습 후 팔레트화 둘 다 제공, 그룹별 LUT (`weight-palettization-lut`)
+# 가중치를 k-means 팔레트(LUT) + nbit 인덱스로 압축, 그룹별 팔레트 지원 (`weight-palettization-lut`)
 
 - 분류: `quantization`
 - 병목: `memory-bandwidth`, `memory-capacity`
 - 사용 저장소: 2개
 
-다른 이름: 가중치를 k-means 팔레트(LUT) + nbit 인덱스로 압축, 그룹별 팔레트 지원 / 학습 중(DKM)·학습 후 팔레트화 둘 다 제공, 그룹별 LUT
+다른 이름: 학습 중(DKM)·학습 후 팔레트화 둘 다 제공, 그룹별 LUT
 
 ## 사례
 

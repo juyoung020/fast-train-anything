@@ -1,8 +1,10 @@
-# 파라미터를 고정 크기 청크로 묶어 통신·이동 단위로 쓰고, 워밍업 스텝 메모리 추적 → 다음 구간 비모델 메모리 예측으로 GPU 여유를 계산해 '가장 늦게 다시 쓰일 청크'부터 CPU로 축출, 다음 청크는 max_prefetch만큼 비동기 프리페치 (`chunk-based-heterogeneous-placement`)
+# 파라미터를 고정 크기 청크로 묶어 통신·이동 단위로 쓰고 (`chunk-based-heterogeneous-placement`)
 
 - 분류: `memory-saving`
 - 병목: `memory-capacity`, `pcie-transfer`
 - 사용 저장소: 1개
+
+다른 이름: 파라미터를 고정 크기 청크로 묶어 통신·이동 단위로 쓰고, 워밍업 스텝 메모리 추적 → 다음 구간 비모델 메모리 예측으로 GPU 여유를 계산해 '가장 늦게 다시 쓰일 청크'부터 CPU로 축출, 다음 청크는 max_prefetch만큼 비동기 프리페치
 
 ## 사례
 

@@ -1,8 +1,10 @@
-# 작업 완료 시 이벤트 카운터를 atom.add.release 로 올리고 '카운터+1 == 트리거 수 × 반복 번호'일 때만 다음 작업을 큐에 넣음 — 카운터를 리셋하지 않아 반복 간 리셋 동기화 불필요 (`monotonic-event-counter-deps`)
+# 작업 완료 시 이벤트 카운터를 atom.add.release 로 올리고 '카운터+1 == 트리거 수 × 반복 번호'일 때만 다음 작업을 큐에 넣음 (`monotonic-event-counter-deps`)
 
 - 분류: `thread-sync-reduction`
 - 병목: `host-sync`, `launch-overhead`, `lock-contention`
 - 사용 저장소: 1개
+
+다른 이름: 작업 완료 시 이벤트 카운터를 atom.add.release 로 올리고 '카운터+1 == 트리거 수 × 반복 번호'일 때만 다음 작업을 큐에 넣음 — 카운터를 리셋하지 않아 반복 간 리셋 동기화 불필요
 
 ## 사례
 

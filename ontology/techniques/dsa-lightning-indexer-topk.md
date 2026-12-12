@@ -1,8 +1,10 @@
-# 소수 헤드의 FP8 인덱서가 q·k 를 ReLU 후 헤드 가중합해 점수, 쿼리마다 top-k(2048) 키만 메인 어텐션에 남김 — 코어 어텐션 O(L²)→O(Lk) (`dsa-lightning-indexer-topk`)
+# 소수 헤드의 FP8 인덱서가 q·k 를 ReLU 후 헤드 가중합해 점수, 쿼리마다 top-k(2048) 키만 메인 어텐션에 남김 (`dsa-lightning-indexer-topk`)
 
 - 분류: `attention-kernels`
 - 병목: `algorithmic-complexity`, `memory-bandwidth`
 - 사용 저장소: 1개
+
+다른 이름: 소수 헤드의 FP8 인덱서가 q·k 를 ReLU 후 헤드 가중합해 점수, 쿼리마다 top-k(2048) 키만 메인 어텐션에 남김 — 코어 어텐션 O(L²)→O(Lk)
 
 ## 사례
 

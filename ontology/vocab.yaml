@@ -1,4 +1,4 @@
-# 통제 어휘 — tfa validate 가 이 파일로 검사한다 (SCHEMA.md 와 같은 목록)
+# 통제 어휘 — 단일 원천. tfa validate 가 이 파일로 검사하고, tfa build 가 SCHEMA.md 의 어휘 목록을 여기서 생성한다
 relevance: [core, partial, none]
 precision: [fp16, bf16, fp32, fp64, mixed, int8, unknown]
 verification_kinds: [reference-parity, golden-trajectory, bit-determinism, mms, convergence-order, fuzzing, unit, ci-perf-gate, static-analysis, other]

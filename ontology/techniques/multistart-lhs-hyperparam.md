@@ -1,10 +1,10 @@
-# 하이퍼파라미터 최적화를 LHS 다중 시작(n_start)·실패 시 최고 기록 복귀 (`multistart-lhs-hyperparam`)
+# GP ARD 하이퍼파라미터를 여러 무작위 시작점에서 배치 최적화하고 상위 몇 개를 앙상블 (`multistart-lhs-hyperparam`)
 
 - 분류: `warm-start-continuation`
 - 병목: `ill-conditioning`, `iteration-count`, `sample-efficiency`
 - 사용 저장소: 2개
 
-다른 이름: GP ARD 하이퍼파라미터를 여러 무작위 시작점에서 배치 최적화하고 상위 몇 개를 앙상블 / 하이퍼파라미터 최적화를 LHS 다중 시작(n_start)·실패 시 최고 기록 복귀
+다른 이름: 하이퍼파라미터 최적화를 LHS 다중 시작(n_start)·실패 시 최고 기록 복귀
 
 ## 사례
 

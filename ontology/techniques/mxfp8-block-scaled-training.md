@@ -1,4 +1,4 @@
-# 블록 스케일 양자화 — MXFP8 은 32개마다 E8M0 스케일, NVFP4 는 16개마다 E4M3 스케일 + FP32 전역 스케일; scale=round_up(amax/vmax) (`mxfp8-block-scaled-training`)
+# 블록 스케일 양자화 — MXFP8 은 32개마다 E8M0 스케일, NVFP4 는 16개마다 E4M3 스케일 + FP32 전역 스케일 (`mxfp8-block-scaled-training`)
 
 - 분류: `low-precision-training`
 - 병목: `compute-bound`, `memory-bandwidth`, `numerical-drift`, `tensor-core-underuse`
@@ -32,9 +32,9 @@ scale = quantize_round_up(amax(vals) / vmax_otype)
 output = quantize_round_to_even(vals / scale)
 ```
 
-### [ref/nvidia](../../analyses/ref__nvidia.md)
+### [ref/nvidia](../../analyses/ref__nvidia-nvfp4-fp8-megatron-moe.md)
 
-- 근거: [https://developer.nvidia.com/blog/floating-point-8-an-introduction-to-efficient-lower-precision-ai-training/ · FP8 recipes](https://github.com/ref/nvidia/blob/0000000000000000000000000000000000000000/https://developer.nvidia.com/blog/floating-point-8-an-introduction-to-efficient-lower-precision-ai-training/)
+- 근거: [https://developer.nvidia.com/blog/floating-point-8-an-introduction-to-efficient-lower-precision-ai-training/ · FP8 recipes](https://developer.nvidia.com/blog/floating-point-8-an-introduction-to-efficient-lower-precision-ai-training/)
 - 효과: claim: 대규모 MoE 에서 FP8 종단 10-25%, FP8 활성 저장으로 ~16 GB(12%) 절약; source: https://arxiv.org/html/2603.07685v2; conditions: ''
 - 학습에 쓰는 법: Hopper는 텐서 스케일, Blackwell은 MXFP8.
 - 함정: 지연 스케일은 순간 스파이크가 이력을 오염

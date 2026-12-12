@@ -6,9 +6,54 @@ use std::path::Path;
 pub struct Report {
     pub errors: usize,
     pub warnings: usize,
+    /// the report, line by line
+    pub lines: Vec<String>,
+}
+
+/// Why an evidence path is malformed, if it is. Repo records: a path inside the repo (no URL, no
+/// `..`, no `#L` anchor). Document records: an http(s) URL.
+pub fn bad_path(p: &str, doc: bool) -> Option<&'static str> {
+    if doc {
+        return (!is_url(p)).then_some("a document source's evidence must be a URL");
+    }
+    if is_url(p) {
+        return None; // external document cited from a repo record: linked as is
+    }
+    if p.contains("://") {
+        return Some("URL glued into a path");
+    }
+    if p.split('/').any(|s| s == "..") {
+        return Some("`..` escapes the repo");
+    }
+    if p.contains("#L") {
+        return Some("line anchor in path (use `lines:`)");
+    }
+    None
+}
+
+/// ontology/ALIASES.md: old id -> canonical id.
+pub fn aliases(root: &Path) -> std::collections::BTreeMap<String, String> {
+    fs::read_to_string(root.join("ontology").join("ALIASES.md"))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| {
+            let c: Vec<&str> = l.trim().strip_prefix('|')?.strip_suffix('|')?.split('|').map(str::trim).collect();
+            (c.len() == 2 && is_kebab(c[0]) && is_kebab(c[1])).then(|| (c[0].to_string(), c[1].to_string()))
+        })
+        .collect()
 }
 
 pub fn run(root: &Path, strict: bool, quiet: bool) -> Report {
+    let r = collect(root, strict, quiet);
+    for l in &r.lines {
+        println!("{l}");
+    }
+    r
+}
+
+/// Same checks as `run`, output collected instead of printed.
+pub fn collect(root: &Path, strict: bool, quiet: bool) -> Report {
+    let mut out: Vec<String> = Vec::new();
     let vocab = load_vocab(root);
     let known = known_ids(root);
     let set = |v: &Vec<String>| v.iter().cloned().collect::<BTreeSet<_>>();
@@ -23,6 +68,10 @@ pub fn run(root: &Path, strict: bool, quiet: bool) -> Report {
     let mut errors = 0usize;
     let mut warnings = 0usize;
     let mut seen = BTreeSet::new();
+    let canon = canonical(root);
+    let mut cat_drift = 0usize;
+    let mut used_ids = BTreeSet::new();
+    let aliases = aliases(root);
 
     for l in load_records(root) {
         let fname = l.file.file_stem().unwrap().to_string_lossy().to_string();
@@ -37,9 +86,26 @@ pub fn run(root: &Path, strict: bool, quiet: bool) -> Report {
                 } else if file_key(&r.repo) != fname {
                     es.push(format!("file name should be {}.yaml", file_key(&r.repo)));
                 }
-                match r.commit.as_deref() {
-                    Some(c) if c.len() == 40 && c.chars().all(|x| x.is_ascii_hexdigit()) => {}
-                    _ => es.push("commit must be a 40-hex sha".into()),
+                match r.source_kind.as_deref() {
+                    None | Some("repo") => match r.commit.as_deref() {
+                        Some(c) if c.chars().all(|x| x == '0') => es.push("commit is a placeholder (all zeros): pin the real commit, or mark the record `source_kind: doc`".into()),
+                        Some(c) if c.len() == 40 && c.chars().all(|x| x.is_ascii_hexdigit()) => {}
+                        _ => es.push("commit must be a 40-hex sha".into()),
+                    },
+                    Some("doc") => {
+                        if r.commit.is_some() {
+                            es.push("source_kind doc: no commit (a document has none; do not fake one)".into());
+                        }
+                        if !r.url.as_deref().map(is_url).unwrap_or(false) {
+                            es.push("source_kind doc: url must be the document URL".into());
+                        }
+                    }
+                    Some(o) => es.push(format!("source_kind '{o}': expected repo | doc")),
+                }
+                if let Some(u) = r.url.as_deref() {
+                    if !r.is_doc() && !u.starts_with(&format!("https://github.com/{}", r.repo)) && u.contains("github.com") {
+                        ws.push(format!("url {u} does not match repo {}", r.repo));
+                    }
                 }
                 match r.relevance.as_deref() {
                     Some(x) if rel.contains(x) => {}
@@ -69,6 +135,10 @@ pub fn run(root: &Path, strict: bool, quiet: bool) -> Report {
                 let mut ids = BTreeSet::new();
                 for (i, t) in r.techniques.iter().enumerate() {
                     let tag = format!("techniques[{i}] {}", t.id);
+                    used_ids.insert(t.id.clone());
+                    if let Some(c) = aliases.get(&t.id) {
+                        es.push(format!("{tag}: old id (ontology/ALIASES.md) — use `{c}`"));
+                    }
                     if !is_kebab(&t.id) {
                         es.push(format!("{tag}: id must be kebab-case"));
                     }
@@ -86,6 +156,20 @@ pub fn run(root: &Path, strict: bool, quiet: bool) -> Report {
                     }
                     if t.evidence.iter().all(|e| e.path.as_deref().unwrap_or("").is_empty()) {
                         es.push(format!("{tag}: evidence path required"));
+                    }
+                    for e in &t.evidence {
+                        let p = e.path.as_deref().unwrap_or("").trim();
+                        if p.is_empty() {
+                            continue;
+                        }
+                        if let Some(why) = bad_path(p, r.is_doc()) {
+                            es.push(format!("{tag}: evidence path `{p}`: {why}"));
+                        }
+                    }
+                    if let (Some(c), Some((cc, _))) = (t.category.as_deref(), canon.get(&t.id)) {
+                        if c != cc {
+                            cat_drift += 1;
+                        }
                     }
                     let is_new = t.new.unwrap_or(false);
                     if !known.contains(&t.id) && !is_new {
@@ -107,22 +191,21 @@ pub fn run(root: &Path, strict: bool, quiet: bool) -> Report {
                 if r.relevance.as_deref() == Some("core") && r.techniques.is_empty() {
                     ws.push("relevance core but no techniques".into());
                 }
-                let md = root.join("analyses").join(format!("{fname}.md"));
-                if !md.exists() {
-                    ws.push("analyses/<name>.md missing".into());
+                if analysis_rel(root, &fname).is_none() {
+                    ws.push(format!("analyses/{fname}.md (or analyses/{fname}-*.md for a split document) missing"));
                 }
             }
         }
         errors += es.len();
         warnings += ws.len();
         if !quiet && (!es.is_empty() || (strict && !ws.is_empty())) {
-            println!("== {}", l.file.display());
+            out.push(format!("== {}", l.file.display()));
             for e in &es {
-                println!("  E {e}");
+                out.push(format!("  E {e}"));
             }
             if strict {
                 for w in &ws {
-                    println!("  W {w}");
+                    out.push(format!("  W {w}"));
                 }
             }
         }
@@ -142,18 +225,25 @@ pub fn run(root: &Path, strict: bool, quiet: bool) -> Report {
         want.sort();
         want.dedup();
         let missing: Vec<&&str> = want.iter().filter(|w| !seen.contains(**w)).collect();
-        println!(
+        out.push(format!(
             "coverage: {}/{} repos have records{}",
             want.len() - missing.len(),
             want.len(),
             if missing.is_empty() { String::new() } else { format!(" (missing {})", missing.len()) }
-        );
+        ));
         if strict {
             for m in missing {
-                println!("  missing {m}");
+                out.push(format!("  missing {m}"));
             }
         }
     }
-    println!("errors: {errors}  warnings: {warnings}");
-    Report { errors, warnings }
+    if cat_drift > 0 {
+        out.push(format!("note: {cat_drift} technique entries carry a category other than the catalog's (ontology/TECHNIQUES.md wins)"));
+    }
+    let orphans: Vec<&String> = canon.keys().filter(|k| !used_ids.contains(*k)).collect();
+    if !orphans.is_empty() {
+        out.push(format!("note: {} catalog ids without evidence in any record: {}", orphans.len(), orphans.iter().take(10).map(|s| s.as_str()).collect::<Vec<_>>().join(", ")));
+    }
+    out.push(format!("errors: {errors}  warnings: {warnings}"));
+    Report { errors, warnings, lines: out }
 }

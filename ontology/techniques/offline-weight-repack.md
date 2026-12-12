@@ -1,4 +1,4 @@
-# 연산자 생성 시 가중치·바이어스를 마이크로커널 nr×kr 순서로 한 번 패킹(packing.cc), 추론 때는 패킹된 버퍼만 사용 (`offline-weight-repack`)
+# RHS(가중치) 를 nr×kr 블록 + 열 합(sum)·스케일·바이어스를 붙인 형식으로 한 번 패킹(rhs 패킹 커널) (`offline-weight-repack`)
 
 - 분류: `memory-layout`
 - 병목: `cache-miss`, `instruction-throughput`, `latency-bound`, `memory-bandwidth`, `memory-roundtrip`, `preprocessing-cost`, `uncoalesced-access`

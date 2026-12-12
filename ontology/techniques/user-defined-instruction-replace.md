@@ -1,8 +1,10 @@
-# 하드웨어 명령어(SIMD·가속기)를 의미가 같은 작은 프로시저로 정의하고, 코드 블록을 메모리 종류까지 맞춰 그 명령어 호출로 치환(replace_all, mem_aware) (`user-defined-instruction-replace`)
+# 하드웨어 명령어(SIMD·가속기)를 의미가 같은 작은 프로시저로 정의하고 (`user-defined-instruction-replace`)
 
 - 분류: `simd-intrinsics`
 - 병목: `compute-bound`, `developer-time`
 - 사용 저장소: 1개
+
+다른 이름: 하드웨어 명령어(SIMD·가속기)를 의미가 같은 작은 프로시저로 정의하고, 코드 블록을 메모리 종류까지 맞춰 그 명령어 호출로 치환(replace_all, mem_aware)
 
 ## 사례
 

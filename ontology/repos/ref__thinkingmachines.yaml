@@ -1,6 +1,6 @@
 repo: ref/thinkingmachines
 url: https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/
-commit: 0000000000000000000000000000000000000000
+source_kind: doc
 analyzed: 2026-12-12
 domains: [rl-system, llm-inference]
 relevance: core

@@ -4,7 +4,7 @@
 - 병목: `algorithmic-complexity`, `instruction-throughput`
 - 사용 저장소: 3개
 
-다른 이름: YAML 인라인 모델 식을 casadi.cse 로 공통 부분식 제거 / 생성 전 SymPy cse 로 공통 부분식을 임시변수로 뽑아 연산 수 축소 / 함수 생성 시 공통 부분식 제거(cse 옵션, N log N) 후 평가·코드 생성
+다른 이름: YAML 인라인 모델 식을 casadi.cse 로 공통 부분식 제거 / 생성 전 SymPy cse 로 공통 부분식을 임시변수로 뽑아 연산 수 축소
 
 ## 사례
 

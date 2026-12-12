@@ -1,10 +1,10 @@
-# 액터들의 추론 요청을 모아 batch_size 단위로 장치에서 한 번에 실행, 모자라면 timeout 후 패딩해 고정 형상 유지 (`central-batched-inference`)
+# 모든 액터의 관측을 학습자 TPU/GPU 에서 inference_batch_size 고정 배치로 추론(tf.function input_signature 고정) (`central-batched-inference`)
 
 - 분류: `scheduling-batching`
 - 병목: `communication`, `gpu-idle`, `launch-overhead`, `recompilation`
 - 사용 저장소: 2개
 
-다른 이름: 모든 액터의 관측을 학습자 TPU/GPU 에서 inference_batch_size 고정 배치로 추론(tf.function input_signature 고정) / 액터들의 추론 요청을 모아 batch_size 단위로 장치에서 한 번에 실행, 모자라면 timeout 후 패딩해 고정 형상 유지
+다른 이름: 액터들의 추론 요청을 모아 batch_size 단위로 장치에서 한 번에 실행, 모자라면 timeout 후 패딩해 고정 형상 유지
 
 ## 사례
 

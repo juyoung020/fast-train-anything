@@ -1,8 +1,10 @@
-# 평가를 학습 잡 안(EveryNSteps) 또는 별도 잡(StandaloneEveryCheckpoint: 새 체크포인트마다, 느리면 중간 건너뜀)으로, 여러 평가는 job_group 으로 한 잡에 (`separate-eval-job-from-checkpoints`)
+# 평가를 학습 잡 안(EveryNSteps) 또는 별도 잡(StandaloneEveryCheckpoint: 새 체크포인트마다 (`separate-eval-job-from-checkpoints`)
 
 - 분류: `postprocessing-reduction`
 - 병목: `gpu-idle`, `wallclock-eval-cost`
 - 사용 저장소: 1개
+
+다른 이름: 평가를 학습 잡 안(EveryNSteps) 또는 별도 잡(StandaloneEveryCheckpoint: 새 체크포인트마다, 느리면 중간 건너뜀)으로, 여러 평가는 job_group 으로 한 잡에
 
 ## 사례
 

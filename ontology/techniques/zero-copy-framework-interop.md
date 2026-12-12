@@ -1,10 +1,10 @@
-# 위임 실행 시 프레임워크 텐서 포인터를 백엔드 external 값으로 그대로 넘기고 형상만 재전파 (`zero-copy-framework-interop`)
+# 원시 버퍼를 Arrow 배열로 복사 없이 감싸기(Array.from_buffers), 정렬 엔진은 polars/arrow/duckdb 교체 (`zero-copy-framework-interop`)
 
 - 분류: `data-pipeline`
 - 병목: `memory-roundtrip`, `pcie-transfer`, `preprocessing-cost`, `python-overhead`, `serialization`
 - 사용 저장소: 5개
 
-다른 이름: DLPack 으로 Warp↔JAX↔Torch 를 호스트 경유 없이 연결 / JAX↔Torch↔NumPy 배열 변환 래퍼(DLPack 경유) / Triton 커널을 XLA FFI 사용자 정의 호출로 내려 JAX 배열을 복사 없이 커널에 전달(입출력 별칭 지원) / 원시 버퍼를 Arrow 배열로 복사 없이 감싸기(Array.from_buffers), 정렬 엔진은 polars/arrow/duckdb 교체 / 위임 실행 시 프레임워크 텐서 포인터를 백엔드 external 값으로 그대로 넘기고 형상만 재전파
+다른 이름: DLPack 으로 Warp↔JAX↔Torch 를 호스트 경유 없이 연결 / JAX↔Torch↔NumPy 배열 변환 래퍼(DLPack 경유) / Triton 커널을 XLA FFI 사용자 정의 호출로 내려 JAX 배열을 복사 없이 커널에 전달(입출력 별칭 지원) / 위임 실행 시 프레임워크 텐서 포인터를 백엔드 external 값으로 그대로 넘기고 형상만 재전파
 
 ## 사례
 

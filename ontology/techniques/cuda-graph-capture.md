@@ -1,4 +1,4 @@
-# 학습 스텝의 순전파+역전파만 CUDA 그래프로 캡처, 클리핑·optimizer.step 은 그래프 밖 (`cuda-graph-capture`)
+# 스텝 커널 묶음 녹화·재생 (`cuda-graph-capture`)
 
 - 분류: `launch-sync`
 - 병목: `gpu-idle`, `host-sync`, `launch-overhead`, `python-overhead`
@@ -244,9 +244,9 @@ we support efficient execution of both A, B and A, B', using only max(mem(A, B),
 and make sure graph B doesn't clobber there memory when reusing the CUDA graphs pool.
 ```
 
-### [ref/nvidia](../../analyses/ref__nvidia.md)
+### [ref/nvidia](../../analyses/ref__nvidia-nvfp4-fp8-megatron-moe.md)
 
-- 근거: [https://arxiv.org/html/2603.07685v2 · 4.3.6 CUDA Graphs](https://github.com/ref/nvidia/blob/0000000000000000000000000000000000000000/https://arxiv.org/html/2603.07685v2)
+- 근거: [https://arxiv.org/html/2603.07685v2 · 4.3.6 CUDA Graphs](https://arxiv.org/html/2603.07685v2)
 - 효과: claim: GB200 DeepSeek-V3 종단 ~10%, 메모리 ~7 GB 추가; source: https://arxiv.org/html/2603.07685v2; conditions: ''
 - 학습에 쓰는 법: CPU 런치 병목 제거.
 - 함정: 드롭리스 MoE 동적 모양은 호스트 동기 필요 — 동기 없는 커널과 함께

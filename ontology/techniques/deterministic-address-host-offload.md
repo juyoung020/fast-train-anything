@@ -1,10 +1,10 @@
-# 해시 주소가 forward 전에 정해지므로 표를 호스트 메모리에 두고 비동기 프리페치 (`deterministic-address-host-offload`)
+# 입력 토큰만으로 주소가 정해지는 Engram 표를 호스트 메모리(RDMA 등록)에 두고 forward 시작에 단방향 RDMA 읽기로 백그라운드 전송 (`deterministic-address-host-offload`)
 
 - 분류: `memory-saving`
 - 병목: `memory-capacity`, `pcie-transfer`
 - 사용 저장소: 2개
 
-다른 이름: 입력 토큰만으로 주소가 정해지는 Engram 표를 호스트 메모리(RDMA 등록)에 두고 forward 시작에 단방향 RDMA 읽기로 백그라운드 전송 / 해시 주소가 forward 전에 정해지므로 표를 호스트 메모리에 두고 비동기 프리페치
+다른 이름: 해시 주소가 forward 전에 정해지므로 표를 호스트 메모리에 두고 비동기 프리페치
 
 ## 사례
 

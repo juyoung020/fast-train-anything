@@ -8,7 +8,7 @@
 
 ### [stepfun-ai/StepMesh](../../analyses/stepfun-ai__StepMesh.md)
 
-- 근거: [README.md · AFTensorWorker.PushPull / AFTensorServer.GetBatch·Respond](https://github.com/stepfun-ai/StepMesh/blob/1a668434ee7494138ac67e48981fb700e6548305/README.md), [https://arxiv.org/abs/2507.19427 · AFD 3-stage pipeline](https://github.com/stepfun-ai/StepMesh/blob/1a668434ee7494138ac67e48981fb700e6548305/https://arxiv.org/abs/2507.19427)
+- 근거: [README.md · AFTensorWorker.PushPull / AFTensorServer.GetBatch·Respond](https://github.com/stepfun-ai/StepMesh/blob/1a668434ee7494138ac67e48981fb700e6548305/README.md), [https://arxiv.org/abs/2507.19427 · AFD 3-stage pipeline](https://arxiv.org/abs/2507.19427)
 - 효과: claim: 4,039 tok/GPU/s (BF16 어텐션 3,321); source: https://arxiv.org/abs/2507.19427; conditions: 4K, FP8
 - 학습에 쓰는 법: RL 롤아웃 대량 디코드에서 어텐션(메모리)·FFN(계산)을 각자 맞는 하드웨어로.
 - 함정: 층당 272us 예산 안에 RDMA 왕복이 들어가야 함 — 통신 지연이 곧 처리량

@@ -4,7 +4,7 @@
 - 병목: `host-sync`, `launch-overhead`, `memory-roundtrip`, `pcie-transfer`, `python-overhead`, `recompilation`
 - 사용 저장소: 18개
 
-다른 이름: Anakin — 환경이 JAX 면 롤아웃·업데이트 전체를 pmap+scan / SCP 반복 전체를 lax.while_loop 안에 넣어 한 번 jit / make_train 이 돌려주는 train(rng) 전체(환경 포함)를 jax.jit 한 번으로 / mjx.step 을 jax.jit 으로 / mx.compile 로 그래프 병합·원소별 융합 + 컴파일 결과 캐시 / 고정 스텝 RK4 롤아웃 전체를 lax.scan + jit, 스케일된 파라미터 벡터만 추적 인자 / 다단계 리턴·V-trace 오차를 lax.scan(reverse) 로 계산, 배치는 vmap / 래퍼 step/reset을 jax.jit(static_argnums=0) / 롤아웃(generate_unroll)·미니배치 SGD·에폭을 중첩 lax.scan 으로 묶어 training_epoch 하나를 pmap / 롤아웃(행동 선택·env.step·지표·보상) 전체를 lax.scan 한 번으로 jit / 생성 전체를 jit 된 lax.while_loop 한 번으로(스텝마다 파이썬 왕복 없음), 스트림 모드만 스텝 jit / 스텝 전체 jit / 옵티마이저 한 스텝(손실·기울기·업데이트)을 eqx.filter_jit / 정책 포함 에피소드 롤아웃을 lax.scan 으로, 다시 MC 반복·개체군 축 vmap / 평가 주기(eval_freq)마다 eval_callback 을 부르는 학습 전체를 scan 으로 / 학습/환경 스텝 전체를 jit 하나로 / 함수 전체를 기호 추적해 C++ 계산 그래프로 실행
+다른 이름: Anakin — 환경이 JAX 면 롤아웃·업데이트 전체를 pmap+scan / SCP 반복 전체를 lax.while_loop 안에 넣어 한 번 jit / make_train 이 돌려주는 train(rng) 전체(환경 포함)를 jax.jit 한 번으로 / mjx.step 을 jax.jit 으로 / mx.compile 로 그래프 병합·원소별 융합 + 컴파일 결과 캐시 / 고정 스텝 RK4 롤아웃 전체를 lax.scan + jit, 스케일된 파라미터 벡터만 추적 인자 / 다단계 리턴·V-trace 오차를 lax.scan(reverse) 로 계산, 배치는 vmap / 래퍼 step/reset을 jax.jit(static_argnums=0) / 롤아웃(generate_unroll)·미니배치 SGD·에폭을 중첩 lax.scan 으로 묶어 training_epoch 하나를 pmap / 롤아웃(행동 선택·env.step·지표·보상) 전체를 lax.scan 한 번으로 jit / 생성 전체를 jit 된 lax.while_loop 한 번으로(스텝마다 파이썬 왕복 없음), 스트림 모드만 스텝 jit / 옵티마이저 한 스텝(손실·기울기·업데이트)을 eqx.filter_jit / 정책 포함 에피소드 롤아웃을 lax.scan 으로, 다시 MC 반복·개체군 축 vmap / 평가 주기(eval_freq)마다 eval_callback 을 부르는 학습 전체를 scan 으로 / 학습/환경 스텝 전체를 jit 하나로 / 함수 전체를 기호 추적해 C++ 계산 그래프로 실행
 
 ## 사례
 

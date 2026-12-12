@@ -1,10 +1,10 @@
-# 파라미터·기울기·모멘텀을 한 번 읽고 한 번 쓰는 원소별 Triton 융합 업데이트 (`fused-optimizer-kernel`)
+# Adam 의 m·v·p 갱신·편향 보정·가중치 감쇠·기울기 역스케일을 원소당 한 번 로드/스토어로 융합(ILP 4) (`fused-optimizer-kernel`)
 
 - 분류: `kernel-fusion`
 - 병목: `launch-overhead`, `memory-bandwidth`
 - 사용 저장소: 3개
 
-다른 이름: Adam 의 m·v·p 갱신·편향 보정·가중치 감쇠·기울기 역스케일을 원소당 한 번 로드/스토어로 융합(ILP 4) / torch.optim.AdamW(fused=True) — 파라미터 전체를 하나의 융합 커널로 갱신 / 파라미터·기울기·모멘텀을 한 번 읽고 한 번 쓰는 원소별 Triton 융합 업데이트
+다른 이름: torch.optim.AdamW(fused=True) — 파라미터 전체를 하나의 융합 커널로 갱신 / 파라미터·기울기·모멘텀을 한 번 읽고 한 번 쓰는 원소별 Triton 융합 업데이트
 
 ## 사례
 

@@ -1,8 +1,10 @@
-# 잔차 더하기+편향+LayerNorm 을 한 커널로, 스레드당 VPT 원소를 벡터 복사로 레지스터에 올리고 (합, 제곱합) 쌍을 BlockReduce 한 번으로 평균·분산 계산 (`fused-residual-layernorm-single-pass`)
+# 잔차 더하기+편향+LayerNorm 을 한 커널로 (`fused-residual-layernorm-single-pass`)
 
 - 분류: `kernel-fusion`
 - 병목: `launch-overhead`, `memory-bandwidth`, `memory-roundtrip`
 - 사용 저장소: 1개
+
+다른 이름: 잔차 더하기+편향+LayerNorm 을 한 커널로, 스레드당 VPT 원소를 벡터 복사로 레지스터에 올리고 (합, 제곱합) 쌍을 BlockReduce 한 번으로 평균·분산 계산
 
 ## 사례
 

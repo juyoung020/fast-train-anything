@@ -1,6 +1,6 @@
 repo: ref/alibaba
 url: https://arxiv.org/abs/2505.09388
-commit: 0000000000000000000000000000000000000000
+source_kind: doc
 analyzed: 2026-12-12
 domains: [llm-training, distributed-training]
 relevance: core

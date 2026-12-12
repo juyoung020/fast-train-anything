@@ -1,10 +1,10 @@
-# 핫루프 임시 객체 재사용(가변 좌표) (`scratch-object-reuse`)
+# GIL 해제 후 동시 호출마다 스크래치 버퍼를 풀에서 빌려 쓰고 반납(정상 상태 무할당) (`scratch-object-reuse`)
 
 - 분류: `memory-layout`
 - 병목: `memory-bandwidth`, `memory-capacity`, `python-overhead`
 - 사용 저장소: 2개
 
-다른 이름: GIL 해제 후 동시 호출마다 스크래치 버퍼를 풀에서 빌려 쓰고 반납(정상 상태 무할당) / 핫루프 임시 객체 재사용(가변 좌표)
+다른 이름: 핫루프 임시 객체 재사용(가변 좌표)
 
 ## 사례
 

@@ -1,4 +1,4 @@
-# 패킹된 blA/blB 를 고정 거리(+48, +16*LhsProgress) 앞서 prefetch, Arm/MIPS 에서만 rhs prefetch 추가 (`software-prefetch-distance`)
+# Prefetch(_mm_prefetch T0 / __builtin_prefetch) 와 FlushCacheline·Pause 를 이식 가능 함수로 제공 (`software-prefetch-distance`)
 
 - 분류: `memory-layout`
 - 병목: `cache-miss`, `latency-bound`, `memory-bandwidth`

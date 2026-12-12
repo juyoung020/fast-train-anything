@@ -4,7 +4,7 @@
 - 병목: `algorithmic-complexity`, `memory-capacity`, `wallclock-eval-cost`
 - 사용 저장소: 2개
 
-다른 이름: 컴포넌트마다 해석적 편미분 + 희소 패턴(rows/cols) 선언 / 희소 편미분 패턴(rows/cols) 사전 선언 + 중복 인덱스 제거
+다른 이름: 컴포넌트마다 해석적 편미분 + 희소 패턴(rows/cols) 선언
 
 ## 사례
 

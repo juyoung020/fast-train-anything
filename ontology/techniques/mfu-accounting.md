@@ -4,7 +4,7 @@
 - 병목: `measurement-error`
 - 사용 저장소: 4개
 
-다른 이름: GPU 모델별 이론 FLOPS 표로 MFU 를 매 스텝 출력 / MFU = tokens/s × (6N + 12·L·H·S) / 이론 FLOPS / PaLM 정의 MFU(관측 처리량/이론 최대)로 TPU v4 GPT 구성 벤치 / estimate_mfu — PaLM 식 6N + 12LHQT FLOPs/토큰, A100 bf16 312 TFLOPS 대비
+다른 이름: GPU 모델별 이론 FLOPS 표로 MFU 를 매 스텝 출력 / MFU = tokens/s × (6N + 12·L·H·S) / 이론 FLOPS / PaLM 정의 MFU(관측 처리량/이론 최대)로 TPU v4 GPT 구성 벤치
 
 ## 사례
 

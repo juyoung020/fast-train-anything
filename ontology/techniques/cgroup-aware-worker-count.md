@@ -1,8 +1,10 @@
-# 작업자 수를 os.cpu_count 대신 cgroup v2 cpu.max / v1 cfs_quota·shares 와 sched_getaffinity 중 작은 값으로, K8s 소수 코어는 1, Windows 는 56 상한 (`cgroup-aware-worker-count`)
+# 작업자 수를 os.cpu_count 대신 cgroup v2 cpu.max / v1 cfs_quota·shares 와 sched_getaffinity 중 작은… (`cgroup-aware-worker-count`)
 
 - 분류: `thread-sync-reduction`
 - 병목: `thread-oversubscription`
 - 사용 저장소: 1개
+
+다른 이름: 작업자 수를 os.cpu_count 대신 cgroup v2 cpu.max / v1 cfs_quota·shares 와 sched_getaffinity 중 작은 값으로, K8s 소수 코어는 1, Windows 는 56 상한
 
 ## 사례
 

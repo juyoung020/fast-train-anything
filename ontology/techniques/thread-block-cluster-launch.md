@@ -4,7 +4,7 @@
 - 병목: `gpu-idle`, `low-occupancy`, `memory-bandwidth`
 - 사용 저장소: 2개
 
-다른 이름: Hopper 스레드 블록 클러스터(__cluster_dims__) 지정, 블록 수가 클러스터 배수인지 검사 / 배치가 작아 SM 이 놀면 한 행을 클러스터(16 CTA)로 나눠 각자 top-k 후 CTA0 이 DSMEM 으로 모아 최종 선택
+다른 이름: Hopper 스레드 블록 클러스터(__cluster_dims__) 지정, 블록 수가 클러스터 배수인지 검사
 
 ## 사례
 

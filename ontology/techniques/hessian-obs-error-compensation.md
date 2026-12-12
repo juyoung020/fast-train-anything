@@ -4,7 +4,7 @@
 - 병목: `algorithmic-complexity`, `correctness-risk`, `ill-conditioning`, `memory-capacity`
 - 사용 저장소: 3개
 
-다른 이름: BlockLDLQ — Hessian 의 블록 LDL 분해로 벡터 단위 양자화 오차를 남은 열에 보정(GPTQ 와 동등) / GPTQ Hessian 누적을 바이트 예산으로 청크 분할(FP32 스테이징 버퍼 재사용), Cholesky 실패 시 감쇠 후보로 복구 / 층별 Hessian(2XX^T) 역행렬의 상삼각 Cholesky 인자로 열 단위 양자화·가지치기 후 남은 열에 오차 보정(OBS), 128열 블록 지연 갱신
+다른 이름: BlockLDLQ — Hessian 의 블록 LDL 분해로 벡터 단위 양자화 오차를 남은 열에 보정(GPTQ 와 동등) / GPTQ Hessian 누적을 바이트 예산으로 청크 분할(FP32 스테이징 버퍼 재사용), Cholesky 실패 시 감쇠 후보로 복구
 
 ## 사례
 

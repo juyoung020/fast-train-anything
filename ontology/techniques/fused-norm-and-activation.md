@@ -1,10 +1,10 @@
-# 융합 LayerNorm(contrib 은 행 크기별 커널 특성 템플릿 + 반-CUDA 역전파) (`fused-norm-and-activation`)
+# RMSNorm/LayerNorm/SwiGLU/GeGLU/RoPE 를 행 단위 Triton 커널로 융합, rstd 만 저장해 역전파 재계산 (`fused-norm-and-activation`)
 
 - 분류: `kernel-fusion`
 - 병목: `activation-memory`, `memory-bandwidth`
 - 사용 저장소: 3개
 
-다른 이름: RMSNorm/LayerNorm/SwiGLU/GeGLU/RoPE 를 행 단위 Triton 커널로 융합, rstd 만 저장해 역전파 재계산 / Triton RMSNorm·RoPE(패딩)·SwiGLU 융합 / 융합 LayerNorm(contrib 은 행 크기별 커널 특성 템플릿 + 반-CUDA 역전파)
+다른 이름: Triton RMSNorm·RoPE(패딩)·SwiGLU 융합 / 융합 LayerNorm(contrib 은 행 크기별 커널 특성 템플릿 + 반-CUDA 역전파)
 
 ## 사례
 

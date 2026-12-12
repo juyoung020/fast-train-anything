@@ -1,8 +1,10 @@
-# DataLoaderDispatcher — rank0 만 데이터셋을 읽고 num_processes 배치를 이어붙여 구조를 broadcast_object_list 로 알린 뒤 텐서를 broadcast·분할 (`rank0-dispatch-broadcast-batch`)
+# DataLoaderDispatcher — rank0 만 데이터셋을 읽고 num_processes 배치를 이어붙여 구조를 broadcast_object_list… (`rank0-dispatch-broadcast-batch`)
 
 - 분류: `data-pipeline`
 - 병목: `dataloader-stall`, `preprocessing-cost`
 - 사용 저장소: 1개
+
+다른 이름: DataLoaderDispatcher — rank0 만 데이터셋을 읽고 num_processes 배치를 이어붙여 구조를 broadcast_object_list 로 알린 뒤 텐서를 broadcast·분할
 
 ## 사례
 

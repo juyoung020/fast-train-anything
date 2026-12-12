@@ -8,7 +8,7 @@
 
 ### [ref/google](../../analyses/ref__google.md)
 
-- 근거: [https://arxiv.org/abs/2105.04663 · abstract](https://github.com/ref/google/blob/0000000000000000000000000000000000000000/https://arxiv.org/abs/2105.04663)
+- 근거: [https://arxiv.org/abs/2105.04663 · abstract](https://arxiv.org/abs/2105.04663)
 - 효과: claim: 50% to 62% compute utilization on up to 2048 TPUv3 cores, up to 1T params; source: https://arxiv.org/abs/2105.04663; conditions: 논문
 - 학습에 쓰는 법: 단일 장치 코드에 주석만 달아 확장
 

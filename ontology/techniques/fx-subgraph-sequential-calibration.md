@@ -1,8 +1,10 @@
-# torch.fx 로 모델을 추적해 '순차 대상' 모듈 경계로 부분그래프 분할, 부분그래프 하나씩 보정·압축하고 출력만 다음 부분그래프로 전달(추적 불가 코드는 AST 자동 래핑) (`fx-subgraph-sequential-calibration`)
+# torch.fx 로 모델을 추적해 '순차 대상' 모듈 경계로 부분그래프 분할 (`fx-subgraph-sequential-calibration`)
 
 - 분류: `memory-saving`
 - 병목: `developer-time`, `memory-capacity`
 - 사용 저장소: 1개
+
+다른 이름: torch.fx 로 모델을 추적해 '순차 대상' 모듈 경계로 부분그래프 분할, 부분그래프 하나씩 보정·압축하고 출력만 다음 부분그래프로 전달(추적 불가 코드는 AST 자동 래핑)
 
 ## 사례
 

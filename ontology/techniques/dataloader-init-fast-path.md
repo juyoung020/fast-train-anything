@@ -1,8 +1,10 @@
-# 인덱스 캐시를 공유 경로에 미리 만들고 fast_cache_load로 파일 존재 검사·랭크 간 배리어 생략, defer_npy_index_mmap으로 mmap을 첫 접근까지 지연, 초기 캐시 구축은 멀티스레드 (`dataloader-init-fast-path`)
+# 인덱스 캐시를 공유 경로에 미리 만들고 fast_cache_load로 파일 존재 검사·랭크 간 배리어 생략 (`dataloader-init-fast-path`)
 
 - 분류: `preprocessing-reduction`
 - 병목: `host-sync`, `lock-contention`, `preprocessing-cost`
 - 사용 저장소: 1개
+
+다른 이름: 인덱스 캐시를 공유 경로에 미리 만들고 fast_cache_load로 파일 존재 검사·랭크 간 배리어 생략, defer_npy_index_mmap으로 mmap을 첫 접근까지 지연, 초기 캐시 구축은 멀티스레드
 
 ## 사례
 

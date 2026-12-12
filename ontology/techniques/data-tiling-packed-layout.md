@@ -1,4 +1,4 @@
-# matmul 피연산자를 M0×K0 / N0×K0 타일 연속 배치(pack)로 바꿔(mmt4d) 마이크로커널이 순차 vld1q 만 하도록, 레이아웃을 그래프 전체에 전파해 재포장 제거 (`data-tiling-packed-layout`)
+# matmul 피연산자를 M0×K0 / N0×K0 타일 연속 배치(pack)로 바꿔(mmt4d) 마이크로커널이 순차 vld1q 만 하도록 (`data-tiling-packed-layout`)
 
 - 분류: `memory-layout`
 - 병목: `cache-miss`, `memory-bandwidth`, `preprocessing-cost`

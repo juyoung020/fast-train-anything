@@ -1,4 +1,4 @@
-# 프로파일로 모델 선택이 87% 임을 찾고 단계별 비용 모델 문서화 (`amdahl-split-timing`)
+# 물리/전체 시간 분리, Amdahl 상한 계산 (`amdahl-split-timing`)
 
 - 분류: `diagnose`
 - 병목: `developer-time`, `measurement-error`

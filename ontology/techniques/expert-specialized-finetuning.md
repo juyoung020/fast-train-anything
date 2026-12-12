@@ -1,8 +1,10 @@
-# 과제 샘플로 전문가 선택 통계(gate/token 점수)를 모아 누적 top_p 전문가만 학습 파라미터로, 나머지는 register_buffer 로 바꿔 기울기·옵티마이저 상태 자체를 없앤다 (`expert-specialized-finetuning`)
+# 과제 샘플로 전문가 선택 통계(gate/token 점수)를 모아 누적 top_p 전문가만 학습 파라미터로 (`expert-specialized-finetuning`)
 
 - 분류: `memory-saving`
 - 병목: `memory-capacity`, `optimizer-state-memory`
 - 사용 저장소: 1개
+
+다른 이름: 과제 샘플로 전문가 선택 통계(gate/token 점수)를 모아 누적 top_p 전문가만 학습 파라미터로, 나머지는 register_buffer 로 바꿔 기울기·옵티마이저 상태 자체를 없앤다
 
 ## 사례
 

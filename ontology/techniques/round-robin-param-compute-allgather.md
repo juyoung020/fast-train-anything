@@ -1,10 +1,10 @@
-# 행렬 단위 업데이트 계산을 랭크별 라운드로빈 분담 후 all_gather (`round-robin-param-compute-allgather`)
+# 층 단위(layer-wise) 분산 옵티마이저 — 층을 DP 랭크에 나눠 전체 행렬로 업데이트 후 all_gatherv (`round-robin-param-compute-allgather`)
 
 - 분류: `parallelism-data`
 - 병목: `communication`, `compute-bound`, `optimizer-state-memory`
 - 사용 저장소: 2개
 
-다른 이름: 층 단위(layer-wise) 분산 옵티마이저 — 층을 DP 랭크에 나눠 전체 행렬로 업데이트 후 all_gatherv / 행렬 단위 업데이트 계산을 랭크별 라운드로빈 분담 후 all_gather
+다른 이름: 행렬 단위 업데이트 계산을 랭크별 라운드로빈 분담 후 all_gather
 
 ## 사례
 

@@ -1,4 +1,4 @@
-# 템플릿 DSL 한 소스에서 백엔드별 커널 생성 (`template-dsl-backends`)
+# 템플릿 DSL로 백엔드별 커널 (`template-dsl-backends`)
 
 - 분류: `codegen`
 - 병목: `algorithmic-complexity`, `developer-time`, `register-pressure`

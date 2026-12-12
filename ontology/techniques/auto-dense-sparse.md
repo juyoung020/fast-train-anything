@@ -1,4 +1,4 @@
-# 혼합 dense/sparse 블록 행렬 유틸(libsparse), 선형 UVLM 은 use_sparse 기본 (`auto-dense-sparse`)
+# 크기에 따라 dense/CSR 자동 선택 (`auto-dense-sparse`)
 
 - 분류: `memory-layout`
 - 병목: `memory-capacity`

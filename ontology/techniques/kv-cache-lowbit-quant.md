@@ -1,4 +1,4 @@
-# KV4 — SmoothAttention(키의 채널 이상치를 쿼리 쪽으로 옮기는 스케일)으로 4비트 KV 오차 완화, 어텐션 커널에서 역양자화해 메모리 대역 한계형으로 (`kv-cache-lowbit-quant`)
+# KV4 — SmoothAttention(키의 채널 이상치를 쿼리 쪽으로 옮기는 스케일)으로 4비트 KV 오차 완화 (`kv-cache-lowbit-quant`)
 
 - 분류: `kv-cache`
 - 병목: `kv-cache-memory`, `memory-bandwidth`

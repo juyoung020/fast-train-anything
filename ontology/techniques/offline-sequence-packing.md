@@ -1,10 +1,10 @@
-# 가변 길이 SFT 샘플을 오프라인으로 최대 길이까지 패킹(micro_batch=1)해 패딩 연산과 DP 랭크 간 처리 시간 편차 제거 (`offline-sequence-packing`)
+# 1000 개 묶음마다 binpacking.to_constant_volume 로 고정 길이 상자에 채우고, 패킹을 여러 프로세스 워커로 병렬 실행 (`offline-sequence-packing`)
 
 - 분류: `preprocessing-reduction`
 - 병목: `load-imbalance`, `preprocessing-cost`, `straggler`, `tensor-core-underuse`
 - 사용 저장소: 3개
 
-다른 이름: 1000 개 묶음마다 binpacking.to_constant_volume 로 고정 길이 상자에 채우고, 패킹을 여러 프로세스 워커로 병렬 실행 / feature converter 에서 trim_and_pack 으로 패딩 없는 시퀀스 패킹 / 가변 길이 SFT 샘플을 오프라인으로 최대 길이까지 패킹(micro_batch=1)해 패딩 연산과 DP 랭크 간 처리 시간 편차 제거
+다른 이름: feature converter 에서 trim_and_pack 으로 패딩 없는 시퀀스 패킹 / 가변 길이 SFT 샘플을 오프라인으로 최대 길이까지 패킹(micro_batch=1)해 패딩 연산과 DP 랭크 간 처리 시간 편차 제거
 
 ## 사례
 

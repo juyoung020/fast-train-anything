@@ -1,6 +1,6 @@
-# 탐욕 맵 융합(greedy_fuse)으로 이웃 맵·병렬 맵을 하나로 합쳐 중간 배열 왕복 제거 (`launch-coalescing`)
+# 독립 작업 여러 개를 launch 하나로 (`launch-coalescing`)
 
-- 분류: `launch-sync`
+- 분류: `divergence`
 - 병목: `host-sync`, `launch-overhead`, `memory-bandwidth`, `python-overhead`, `tail-latency`
 - 사용 저장소: 6개
 

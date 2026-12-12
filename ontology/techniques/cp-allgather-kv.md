@@ -6,8 +6,8 @@
 
 ## 사례
 
-### [ref/meta](../../analyses/ref__meta.md)
+### [ref/meta](../../analyses/ref__meta-llama3-llama4-pytorch-blogs.md)
 
-- 근거: [https://arxiv.org/abs/2407.21783 · 3.3.2 Context parallelism](https://github.com/ref/meta/blob/0000000000000000000000000000000000000000/https://arxiv.org/abs/2407.21783)
+- 근거: [https://arxiv.org/abs/2407.21783 · 3.3.2 Context parallelism](https://arxiv.org/abs/2407.21783)
 - 학습에 쓰는 법: 128K 문맥 학습.
 

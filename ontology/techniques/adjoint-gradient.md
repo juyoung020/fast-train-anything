@@ -1,10 +1,10 @@
 # 이산 adjoint 로 형상·운용 변수 기울기, 복소 단계 결과와 대조 (`adjoint-gradient`)
 
-- 분류: `gradient-based`
+- 분류: `differentiation`
 - 병목: `algorithmic-complexity`, `wallclock-eval-cost`
 - 사용 저장소: 2개
 
-다른 이름: 설계 변수 수와 무관한 비용의 이산 수반 기울기 / 이산 adjoint 로 형상·운용 변수 기울기, 복소 단계 결과와 대조
+다른 이름: 설계 변수 수와 무관한 비용의 이산 수반 기울기
 
 ## 사례
 

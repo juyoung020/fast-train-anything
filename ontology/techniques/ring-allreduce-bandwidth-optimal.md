@@ -4,7 +4,7 @@
 - 병목: `communication`, `memory-roundtrip`, `network-bandwidth`
 - 사용 저장소: 2개
 
-다른 이름: 랭크당 청크 하나 + 청크를 세그먼트(최소 2P)로 나눠 전송·감산 이중 버퍼 겹치기 / 링 all-reduce(reduce-scatter + all-gather)로 랭크 수와 무관하게 2(n-1)/n 바이트만 전송
+다른 이름: 랭크당 청크 하나 + 청크를 세그먼트(최소 2P)로 나눠 전송·감산 이중 버퍼 겹치기
 
 ## 사례
 

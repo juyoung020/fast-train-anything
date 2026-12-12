@@ -1,10 +1,10 @@
-# 행렬 업데이트 RMS를 AdamW 수준(0.2~0.4)으로 맞추는 형상별 lr 보정 (`update-rms-shape-scaling`)
+# scale_by_shape — 폭 전이(sqrt(out/in)) 또는 RMS 일치(0.2·sqrt(max)) 스케일 (`update-rms-shape-scaling`)
 
 - 분류: `optimizer-design`
 - 병목: `developer-time`, `sample-efficiency`
 - 사용 저장소: 3개
 
-다른 이름: scale_by_shape — 폭 전이(sqrt(out/in)) 또는 RMS 일치(0.2·sqrt(max)) 스케일 / 업데이트 크기를 행렬 형상(fan_out/fan_in)으로 보정해 학습률을 폭에 무관하게 / 행렬 업데이트 RMS를 AdamW 수준(0.2~0.4)으로 맞추는 형상별 lr 보정
+다른 이름: 업데이트 크기를 행렬 형상(fan_out/fan_in)으로 보정해 학습률을 폭에 무관하게 / 행렬 업데이트 RMS를 AdamW 수준(0.2~0.4)으로 맞추는 형상별 lr 보정
 
 ## 사례
 

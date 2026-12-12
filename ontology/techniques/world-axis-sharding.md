@@ -1,4 +1,4 @@
-# 케이스 입력 배열을 1차원 디바이스 메시에 NamedSharding 으로 분배 (`world-axis-sharding`)
+# 개체 축 다중 GPU 분할 (`world-axis-sharding`)
 
 - 분류: `multi-device`
 - 병목: `low-occupancy`, `memory-capacity`

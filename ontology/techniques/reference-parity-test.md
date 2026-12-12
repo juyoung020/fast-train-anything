@@ -1,4 +1,4 @@
-# 참조 백엔드(MATLAB)와 고속 실행 백엔드(Simulink) 간 58개 연속·이산 신호 전체 동등성 검증 (`reference-parity-test`)
+# 참조 구현과 필드별 대조 (`reference-parity-test`)
 
 - 분류: `verification`
 - 병목: `correctness-risk`, `measurement-error`

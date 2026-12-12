@@ -1,4 +1,4 @@
-# 어느 체크포인트에서 재시작해도 비트 단위 동일 재현 (`bit-determinism-test`)
+# 두 번 실행 비트 비교 (`bit-determinism-test`)
 
 - 분류: `verification`
 - 병목: `correctness-risk`
@@ -44,7 +44,7 @@ Do not change a test to accept a difference.
 
 ### [ref/google](../../analyses/ref__google.md)
 
-- 근거: [https://arxiv.org/abs/2204.02311 · Bitwise determinism](https://github.com/ref/google/blob/0000000000000000000000000000000000000000/https://arxiv.org/abs/2204.02311)
+- 근거: [https://arxiv.org/abs/2204.02311 · Bitwise determinism](https://arxiv.org/abs/2204.02311)
 - 학습에 쓰는 법: 디버깅·SDC 판별의 전제
 
 ### [tangency-labs/fieldcraft](../../analyses/tangency-labs__fieldcraft.md)

@@ -4,7 +4,7 @@
 - 병목: `python-overhead`, `wallclock-eval-cost`
 - 사용 저장소: 2개
 
-다른 이름: 독립 시뮬레이션을 multiprocessing.Pool 로 코어마다 분산(+ torch 스레드 1개) / 시나리오 목록을 multiprocessing Pool.imap 으로 작업자에 분배, 공칭 실행은 pool.apply 로, 끝나면 풀 자동 종료
+다른 이름: 독립 시뮬레이션을 multiprocessing.Pool 로 코어마다 분산(+ torch 스레드 1개)
 
 ## 사례
 

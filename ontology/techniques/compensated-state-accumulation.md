@@ -1,10 +1,10 @@
-# 시간 적분 상태 갱신을 TwoSum 보상 합(하이·로 레지스터)으로 (`compensated-state-accumulation`)
+# madder — Kahan 보상 곱셈-덧셈(오차 항 e 를 따로 누적), NEON badder 변형 (`compensated-state-accumulation`)
 
 - 분류: `precision`
 - 병목: `numerical-drift`
 - 사용 저장소: 2개
 
-다른 이름: madder — Kahan 보상 곱셈-덧셈(오차 항 e 를 따로 누적), NEON badder 변형 / 시간 적분 상태 갱신을 TwoSum 보상 합(하이·로 레지스터)으로
+다른 이름: 시간 적분 상태 갱신을 TwoSum 보상 합(하이·로 레지스터)으로
 
 ## 사례
 

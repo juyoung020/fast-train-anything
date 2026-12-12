@@ -1,4 +1,4 @@
-# 원본을 생성 입력+실제 호출로 돌려 결과·예외·변경된 인자·stdout 을 cases.jsonl 로 기록하고 이식본에 재생해 대조 (`recorded-call-replay-parity`)
+# 실제 워크로드를 다시 돌려 핫 함수의 실제 호출을 최대 500개 기록 (`recorded-call-replay-parity`)
 
 - 분류: `verification`
 - 병목: `correctness-risk`

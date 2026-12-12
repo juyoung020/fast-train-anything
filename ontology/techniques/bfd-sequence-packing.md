@@ -4,7 +4,7 @@
 - 병목: `activation-memory`, `compute-bound`
 - 사용 저장소: 2개
 
-다른 이름: Best-Fit Decreasing 빈 패킹으로 여러 시퀀스를 한 행에(넘치면 분할) / 멀티팩 — 여러 시퀀스를 한 행에 이어붙이고 cu_seqlens 로 FA 에 경계 전달(FA 없으면 4D 마스크)
+다른 이름: Best-Fit Decreasing 빈 패킹으로 여러 시퀀스를 한 행에(넘치면 분할)
 
 ## 사례
 

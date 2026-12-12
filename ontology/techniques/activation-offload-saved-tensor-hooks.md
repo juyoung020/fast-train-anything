@@ -1,10 +1,10 @@
-# 활성 오프로드 — 통신 전용 스트림 + 고정 메모리 + 최근 N 개 GPU 보관(stash) (`activation-offload-saved-tensor-hooks`)
+# saved_tensors_hooks 로 활성을 CPU 로 내리고 별도 스트림으로 전송 겹치기 (`activation-offload-saved-tensor-hooks`)
 
 - 분류: `memory-saving`
 - 병목: `activation-memory`, `gpu-idle`, `pcie-transfer`
 - 사용 저장소: 2개
 
-다른 이름: saved_tensors_hooks 로 활성을 CPU 로 내리고 별도 스트림으로 전송 겹치기 / 활성 오프로드 — 통신 전용 스트림 + 고정 메모리 + 최근 N 개 GPU 보관(stash)
+다른 이름: 활성 오프로드 — 통신 전용 스트림 + 고정 메모리 + 최근 N 개 GPU 보관(stash)
 
 ## 사례
 

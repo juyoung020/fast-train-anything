@@ -93,9 +93,11 @@ fn slot_file_has_menu_and_parts() {
         .map(|p| p.id)
         .collect();
     assert!(!placed.is_empty());
-    for id in &placed {
-        assert!(s.contains(&format!("  - {id} - ")), "menu misses {id}");
-    }
+    // the menu is capped (native_new::MENU_CAP, ranked); the rest is pointed to `tfa onto search`
+    let shown = placed.iter().filter(|id| s.contains(&format!("  - {id} - "))).count();
+    assert!(shown >= placed.len().min(tfa::native_new::MENU_CAP / 2), "menu shows {shown} of {} obs observe placements", placed.len());
+    let menu_lines = s.lines().skip_while(|l| !l.contains("Menu - techniques placed on")).skip(1).take_while(|l| l.contains("  - ")).count();
+    assert!(menu_lines <= tfa::native_new::MENU_CAP + 1, "{menu_lines} menu lines");
     assert!(s.contains("Parts (fta-core") && s.contains("  tile - 128-bit coalesced"), "{s}");
     assert!(s.contains("Design lower bound") && s.contains("Brief: go below"), "{s}");
     assert!(s.contains("in     state") && s.contains("out    obs_buf"), "{s}");
@@ -121,7 +123,7 @@ fn slot_header_uses_sol_bound_when_present() {
     let ctx = tfa::codegen::Ctx { menus: &m, sol: Some(&sol), env_dim: "n_env" };
     let (placed, _) = tfa::codegen::layout(&c, "n_env").unwrap();
     let s = tfa::codegen::slot_file(&c, c.kernel("observe").unwrap(), &placed, &ctx).unwrap();
-    assert!(s.contains("Design lower bound (tfa sol, RTX 5070 Ti): 0.37 us per launch, memory-bound"), "{s}");
+    assert!(s.contains("Design lower bound (tfa sol, RTX 5070 Ti): 0.37 us per training step (all launches), memory-bound"), "{s}");
 }
 
 #[test]

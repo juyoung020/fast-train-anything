@@ -1,10 +1,10 @@
-# 채널 축을 SIMD 레지스터 폭(4/8)으로 묶는 elempack 저장 배치 (`simd-element-packing`)
+# 블록 메모리 형식 nChw16c(AVX-512)·nChw8c(AVX2) — 채널을 벡터 폭으로 묶어 연속 배치 (`simd-element-packing`)
 
 - 분류: `memory-layout`
 - 병목: `cache-miss`, `instruction-throughput`, `uncoalesced-access`
 - 사용 저장소: 2개
 
-다른 이름: 블록 메모리 형식 nChw16c(AVX-512)·nChw8c(AVX2) — 채널을 벡터 폭으로 묶어 연속 배치 / 채널 축을 SIMD 레지스터 폭(4/8)으로 묶는 elempack 저장 배치
+다른 이름: 채널 축을 SIMD 레지스터 폭(4/8)으로 묶는 elempack 저장 배치
 
 ## 사례
 

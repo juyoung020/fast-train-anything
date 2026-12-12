@@ -4,7 +4,7 @@
 - 병목: `kv-cache-memory`, `memory-capacity`
 - 사용 저장소: 2개
 
-다른 이름: KV 캐시를 고정 크기 블록으로 쪼개고 블록 테이블로 간접 참조(PagedAttention) / 페이지 테이블(indptr·indices·last_page_len)로 비연속 KV 페이지를 직접 읽는 어텐션
+다른 이름: KV 캐시를 고정 크기 블록으로 쪼개고 블록 테이블로 간접 참조(PagedAttention)
 
 ## 사례
 

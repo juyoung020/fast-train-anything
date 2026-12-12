@@ -1,10 +1,10 @@
-# 상주 가중치를 NUMA 노드에 인터리브해 메모리 컨트롤러 둘 다 사용 (`numa-interleave-bandwidth`)
+# 데이터를 사용할 스레드가 병렬 초기화(첫 접촉)해 NUMA 지역 메모리에 배치 (`numa-interleave-bandwidth`)
 
-- 분류: `memory-layout`
+- 분류: `cpu-parallel`
 - 병목: `memory-bandwidth`
 - 사용 저장소: 2개
 
-다른 이름: 데이터를 사용할 스레드가 병렬 초기화(첫 접촉)해 NUMA 지역 메모리에 배치 / 상주 가중치를 NUMA 노드에 인터리브해 메모리 컨트롤러 둘 다 사용
+다른 이름: 상주 가중치를 NUMA 노드에 인터리브해 메모리 컨트롤러 둘 다 사용
 
 ## 사례
 

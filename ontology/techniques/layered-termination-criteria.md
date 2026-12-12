@@ -1,10 +1,10 @@
-# 다중 종료 조건(tolfun·tolx·정체·조건수·발산·timeout) (`layered-termination-criteria`)
+# 경사·목적·스텝 크기 수렴 + persistence(연속 충족 횟수) + 같은 점에 겹친 궤적 종료 (`layered-termination-criteria`)
 
 - 분류: `convergence-control`
 - 병목: `iteration-count`, `wallclock-eval-cost`
 - 사용 저장소: 2개
 
-다른 이름: 경사·목적·스텝 크기 수렴 + persistence(연속 충족 횟수) + 같은 점에 겹친 궤적 종료 / 다중 종료 조건(tolfun·tolx·정체·조건수·발산·timeout)
+다른 이름: 다중 종료 조건(tolfun·tolx·정체·조건수·발산·timeout)
 
 ## 사례
 

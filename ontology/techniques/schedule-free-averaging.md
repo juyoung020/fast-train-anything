@@ -4,7 +4,7 @@
 - 병목: `developer-time`, `wallclock-eval-cost`
 - 사용 저장소: 2개
 
-다른 이름: contrib schedule_free 래퍼 / 학습률 스케줄 대신 보간·가중 평균 반복(Schedule-Free) — 끝나는 스텝을 몰라도 됨
+다른 이름: contrib schedule_free 래퍼
 
 ## 사례
 

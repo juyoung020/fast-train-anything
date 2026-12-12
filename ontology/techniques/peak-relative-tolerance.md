@@ -1,4 +1,4 @@
-# 원소별 비교 대신 기대 신호 피크 대비 상대 오차 허용 (`peak-relative-tolerance`)
+# float 은 rel 1e-9, 절대 허용은 같은 리스트·배열 최대 크기 기준(1e-9*scale) (`peak-relative-tolerance`)
 
 - 분류: `verification`
 - 병목: `correctness-risk`, `numerical-drift`

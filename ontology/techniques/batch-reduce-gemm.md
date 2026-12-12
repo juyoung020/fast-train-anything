@@ -1,4 +1,4 @@
-# BRGeMM — 주소 배열로 주어진 여러 작은 A_i·B_i 곱을 한 커널 안에서 같은 C 누산기에 합산(C += Σ A_i B_i), 합성곱·RNN·어텐션을 이 하나로 표현 (`batch-reduce-gemm`)
+# BRGeMM — 주소 배열로 주어진 여러 작은 A_i·B_i 곱을 한 커널 안에서 같은 C 누산기에 합산(C += Σ A_i B_i) (`batch-reduce-gemm`)
 
 - 분류: `kernel-structure`
 - 병목: `launch-overhead`, `memory-roundtrip`

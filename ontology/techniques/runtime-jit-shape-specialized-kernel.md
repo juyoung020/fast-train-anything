@@ -1,10 +1,10 @@
-# 헤드 차원·dtype 별 JIT 컴파일 + 아키텍처별 사전 빌드 cubin/jit-cache 휠 (`runtime-jit-shape-specialized-kernel`)
+# 설치 시 컴파일 없이 형상·블록 상수를 박아 런타임 JIT(NVCC/NVRTC) 컴파일 후 캐시 (`runtime-jit-shape-specialized-kernel`)
 
 - 분류: `jit-compilation`
 - 병목: `developer-time`, `instruction-throughput`, `recompilation`, `register-pressure`
 - 사용 저장소: 3개
 
-다른 이름: @tilelang.jit 이 첫 호출 형상·상수 인자로 커널 특수화 / 설치 시 컴파일 없이 형상·블록 상수를 박아 런타임 JIT(NVCC/NVRTC) 컴파일 후 캐시 / 헤드 차원·dtype 별 JIT 컴파일 + 아키텍처별 사전 빌드 cubin/jit-cache 휠
+다른 이름: @tilelang.jit 이 첫 호출 형상·상수 인자로 커널 특수화 / 헤드 차원·dtype 별 JIT 컴파일 + 아키텍처별 사전 빌드 cubin/jit-cache 휠
 
 ## 사례
 

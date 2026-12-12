@@ -101,6 +101,9 @@ pub fn card(root: &Path, name: &str) -> Result<Outcome, String> {
     if name == "build" {
         return crate::cardbuild::build(root);
     }
+    if name == "rebuild" {
+        return crate::cardbuild::build_opts(root, true);
+    }
     if !BUCKETS.contains(&name) {
         return Err(format!("unknown card `{name}` (one of {}, coverage or build)", BUCKETS.join(", ")));
     }

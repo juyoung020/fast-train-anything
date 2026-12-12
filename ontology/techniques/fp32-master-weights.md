@@ -1,4 +1,4 @@
-# 정방향은 BF16 파라미터, 갱신은 FP32 마스터 사본(샤드만)에서 하고 결과를 BF16로 내려 씀 (`fp32-master-weights`)
+# FP32GradientAccumulator — FP32 가중치 사본과 FP32 기울기를 하나의 큰 평탄 버퍼 view로 두고 (`fp32-master-weights`)
 
 - 분류: `low-precision-training`
 - 병목: `communication`, `numerical-drift`

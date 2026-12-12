@@ -1,10 +1,10 @@
-# 목적함수 타입을 Any 필드 뒤로 숨겨 솔버·AD 캐시 컴파일을 목적함수마다 다시 하지 않음 (`type-erasure-despecialize`)
+# FunctionWrappers 기반 자동 비특수화(AutoSpecializeCallable)로 사용자 함수·파라미터 타입 변경 시 JIT 재컴파일 제거 (`type-erasure-despecialize`)
 
 - 분류: `jit-compilation`
 - 병목: `developer-time`, `recompilation`
 - 사용 저장소: 2개
 
-다른 이름: FunctionWrappers 기반 자동 비특수화(AutoSpecializeCallable)로 사용자 함수·파라미터 타입 변경 시 JIT 재컴파일 제거 / 목적함수 타입을 Any 필드 뒤로 숨겨 솔버·AD 캐시 컴파일을 목적함수마다 다시 하지 않음
+다른 이름: 목적함수 타입을 Any 필드 뒤로 숨겨 솔버·AD 캐시 컴파일을 목적함수마다 다시 하지 않음
 
 ## 사례
 

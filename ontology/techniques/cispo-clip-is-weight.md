@@ -8,7 +8,7 @@
 
 ### [ref/minimax](../../analyses/ref__minimax.md)
 
-- 근거: [https://arxiv.org/abs/2506.13585 · CISPO](https://github.com/ref/minimax/blob/0000000000000000000000000000000000000000/https://arxiv.org/abs/2506.13585)
+- 근거: [https://arxiv.org/abs/2506.13585 · CISPO](https://arxiv.org/abs/2506.13585)
 - 효과: claim: DAPO 성능에 스텝 50%로 도달; source: https://arxiv.org/abs/2506.13585; conditions: Qwen2.5-32B AIME24
 - 학습에 쓰는 법: 낮은 확률 반성 토큰이 클립돼 사라지는 문제를 막는다.
 - 함정: 하한 없음(ε_low 크게), ε_high 만 조정

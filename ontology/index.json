@@ -9551,7 +9551,7 @@
       ]
     },
     {
-      "commit": "0000000000000000000000000000000000000000",
+      "commit": null,
       "domains": [
         "llm-training",
         "distributed-training"
@@ -9567,7 +9567,7 @@
       ]
     },
     {
-      "commit": "0000000000000000000000000000000000000000",
+      "commit": null,
       "domains": [
         "llm-inference"
       ],
@@ -9580,7 +9580,7 @@
       ]
     },
     {
-      "commit": "0000000000000000000000000000000000000000",
+      "commit": null,
       "domains": [
         "llm-training",
         "distributed-training"
@@ -9594,7 +9594,7 @@
       ]
     },
     {
-      "commit": "0000000000000000000000000000000000000000",
+      "commit": null,
       "domains": [
         "llm-training",
         "distributed-training"
@@ -9613,7 +9613,7 @@
       ]
     },
     {
-      "commit": "0000000000000000000000000000000000000000",
+      "commit": null,
       "domains": [
         "llm-inference"
       ],
@@ -9627,7 +9627,7 @@
       ]
     },
     {
-      "commit": "0000000000000000000000000000000000000000",
+      "commit": null,
       "domains": [
         "llm-training",
         "distributed-training",
@@ -9654,7 +9654,7 @@
       ]
     },
     {
-      "commit": "0000000000000000000000000000000000000000",
+      "commit": null,
       "domains": [
         "distributed-training",
         "llm-training",
@@ -9688,7 +9688,7 @@
       ]
     },
     {
-      "commit": "0000000000000000000000000000000000000000",
+      "commit": null,
       "domains": [
         "distributed-training",
         "education-reference"
@@ -9702,7 +9702,7 @@
       ]
     },
     {
-      "commit": "0000000000000000000000000000000000000000",
+      "commit": null,
       "domains": [
         "llm-training",
         "distributed-training"
@@ -9722,7 +9722,7 @@
       ]
     },
     {
-      "commit": "0000000000000000000000000000000000000000",
+      "commit": null,
       "domains": [
         "distributed-training"
       ],
@@ -9737,7 +9737,7 @@
       ]
     },
     {
-      "commit": "0000000000000000000000000000000000000000",
+      "commit": null,
       "domains": [
         "llm-training",
         "distributed-training"
@@ -9756,7 +9756,7 @@
       ]
     },
     {
-      "commit": "0000000000000000000000000000000000000000",
+      "commit": null,
       "domains": [
         "llm-training",
         "distributed-training"
@@ -9775,7 +9775,7 @@
       ]
     },
     {
-      "commit": "0000000000000000000000000000000000000000",
+      "commit": null,
       "domains": [
         "llm-training",
         "distributed-training"
@@ -9794,7 +9794,7 @@
       ]
     },
     {
-      "commit": "0000000000000000000000000000000000000000",
+      "commit": null,
       "domains": [
         "distributed-training",
         "education-reference"
@@ -9808,7 +9808,7 @@
       ]
     },
     {
-      "commit": "0000000000000000000000000000000000000000",
+      "commit": null,
       "domains": [
         "rl-system",
         "llm-inference"
@@ -9822,7 +9822,7 @@
       ]
     },
     {
-      "commit": "0000000000000000000000000000000000000000",
+      "commit": null,
       "domains": [
         "llm-training",
         "distributed-training"
@@ -9837,7 +9837,7 @@
       ]
     },
     {
-      "commit": "0000000000000000000000000000000000000000",
+      "commit": null,
       "domains": [
         "llm-training",
         "distributed-training"
@@ -11394,7 +11394,7 @@
         "register-pressure"
       ],
       "category": "tensor-cores",
-      "name": "16x8 MMA 의 fp32 누산 조각을 레지스터 안에서 half 로 변환·재배치해 다음 16x16 MMA 의 A 피연산자로 바로 사용(공유메모리 왕복 없음, 연속 GEMM)",
+      "name": "16x8 MMA 의 fp32 누산 조각을 레지스터 안에서 half 로 변환·재배치해 다음 16x16 MMA 의 A 피연산자로 바로 사용(공유메모리 왕복 없음",
       "repos": [
         "modular/modular"
       ],
@@ -11453,7 +11453,7 @@
         "memory-capacity"
       ],
       "category": "memory-saving",
-      "name": "활성 체크포인트 모드 sel/full/offload 와 적용 층 수(MP_AC_LAYERS) 선택",
+      "name": "체크포인트 층 입력을 non_blocking 으로 CPU 에 저장, 역전파 때 올려 재계산(unsloth 식)",
       "repos": [
         "alibaba/Pai-Megatron-Patch",
         "hiyouga/LlamaFactory",
@@ -11503,7 +11503,7 @@
         "pcie-transfer"
       ],
       "category": "memory-saving",
-      "name": "활성 오프로드 — 통신 전용 스트림 + 고정 메모리 + 최근 N 개 GPU 보관(stash)",
+      "name": "saved_tensors_hooks 로 활성을 CPU 로 내리고 별도 스트림으로 전송 겹치기",
       "repos": [
         "huggingface/trl",
         "meta-pytorch/torchtune"
@@ -11552,8 +11552,8 @@
         "host-sync",
         "pcie-transfer"
       ],
-      "category": "training-loop",
-      "name": "장치를 액터용·학습자용으로 나누고 스레드로 동시 실행(Sebulba) — 수집과 업데이트를 겹쳐 GPU 유휴 제거",
+      "category": "async-pipelining",
+      "name": "Sebulba: 호스트당 8 TPU 코어를 액터 코어/학습자 코어로 나누고 궤적은 장치 간 직접 전송",
       "repos": [
         "EdanToledo/Stoix",
         "ref/google"
@@ -11626,7 +11626,7 @@
         "ill-conditioning",
         "iteration-count"
       ],
-      "category": "gradient-based",
+      "category": "algo-selection",
       "name": "결정론적 손실이면 Adam으로 거칠게 → BFGS로 마무리하는 폴리알고리즘",
       "repos": [
         "SciML/Optimization.jl",
@@ -11712,7 +11712,7 @@
         "iteration-count"
       ],
       "category": "gradient-based",
-      "name": "벌점·로그/역 장벽(relaxed barrier) 손실로 제약을 미분 가능한 항으로",
+      "name": "ADMM 벌점 rho를 스펙트럼(최대·최소 고유값)/OSQP/선형 규칙으로 적응 갱신",
       "repos": [
         "pnnl/neuromancer",
         "stack-of-tasks/pinocchio"
@@ -11796,7 +11796,7 @@
         "algorithmic-complexity",
         "wallclock-eval-cost"
       ],
-      "category": "gradient-based",
+      "category": "differentiation",
       "name": "이산 adjoint 로 형상·운용 변수 기울기, 복소 단계 결과와 대조",
       "repos": [
         "OpenVSP/OpenVSP",
@@ -11870,7 +11870,7 @@
         "developer-time"
       ],
       "category": "codegen",
-      "name": "알고리즘(proc)과 스케줄 변환을 분리해 변환 함수를 차례로 적용(repeat, sched_seq)",
+      "name": "계산 정의와 실행 스케줄(tile·vectorize·parallel·compute_at·store_at)을 분리해 같은 알고리즘을 정확도 변화 없이 여러 스케…",
       "repos": [
         "exo-lang/exo",
         "halide/Halide"
@@ -11921,7 +11921,7 @@
         "tail-latency"
       ],
       "category": "verification",
-      "name": "핫루프 스텝·청크 워크·이벤트 워크의 힙 할당량 0 바이트를 테스트 스위트에서 직접 단언",
+      "name": "LimitMalloc 가드로 시뮬레이터 AdvanceTo 중 힙 할당 0회를 테스트로 강제",
       "repos": [
         "OpenSourceAWE/VortexStepMethod.jl",
         "RobotLocomotion/drake",
@@ -12008,7 +12008,7 @@
         "measurement-error"
       ],
       "category": "diagnose",
-      "name": "프로파일로 모델 선택이 87% 임을 찾고 단계별 비용 모델 문서화",
+      "name": "물리/전체 시간 분리, Amdahl 상한 계산",
       "repos": [
         "DLR-AMR/t8code",
         "EL4CTEO/fast-anything",
@@ -12077,7 +12077,7 @@
         "memory-bandwidth"
       ],
       "category": "tensor-cores",
-      "name": "AMX 타일(tmm0~7, 16행x64B) — ldtilecfg, tileloadd 교차 적재로 A/B 재사용, tdpbssd 누산",
+      "name": "AMX 타일 배치 TMM0-2=A(16행씩 3개), TMM3=B, TMM4-6=C — B 타일 하나를 A 3개가 재사용, tdpbssd/tdpbf16ps 누산",
       "repos": [
         "intel/optimization-manual",
         "kvcache-ai/ktransformers"
@@ -12136,7 +12136,7 @@
         "register-pressure"
       ],
       "category": "autotuning",
-      "name": "MMA 스케줄 후보를 정렬 조건·스레드 분배 가능성·공유메모리 사용량(다중 버퍼 포함)으로 걸러 선택",
+      "name": "GEMM 타일 탐색 공간을 레지스터 용량(최대 출력 타일)·공유메모리(최대 K 타일·단계)·산술강도 대비 ridge point(워프 수)로 잘라 측정 후보를 줄임",
       "repos": [
         "iree-org/iree",
         "openxla/xla"
@@ -12187,7 +12187,7 @@
         "cache-miss"
       ],
       "category": "cache-blocking",
-      "name": "SVE 블록 크기를 캐시 연관도(W)·세트 수(N)·라인 크기(C) 로 해석적으로 계산: kc = floor((W_L1-1)/(1+nr/mr))·N_L1·C_L1, mc 는 L2 에 남는 웨이 수로",
+      "name": "SVE 블록 크기를 캐시 연관도(W)·세트 수(N)·라인 크기(C) 로 해석적으로 계산: kc = floor((W_L1-1)/(1+nr/mr))·N_L1·C_L1",
       "repos": [
         "flame/blis"
       ],
@@ -12344,7 +12344,7 @@
         "tail-latency"
       ],
       "category": "memory-layout",
-      "name": "런타임 코드에서 malloc·new·스레드·예외·stdlib 컨테이너 금지, 플랫폼 추상층(PAL)으로 주입",
+      "name": "단일 arena를 head(비영구)·temporary(범위)·tail(영구) 세 구역으로 — 런타임 malloc 없음",
       "repos": [
         "Simple-Robotics/aligator",
         "pytorch/executorch",
@@ -12358,7 +12358,7 @@
         "developer-time"
       ],
       "category": "gpu-residency",
-      "name": "Array API(array_api_compat) 네임스페이스 디스패치로 같은 알고리즘 코드를 NumPy/PyTorch/CuPy(CUDA)에서 실행, NumPy 경로 오버헤드 측정(-1.5%)",
+      "name": "Array API(array_api_compat) 네임스페이스 디스패치로 같은 알고리즘 코드를 NumPy/PyTorch/CuPy(CUDA)에서 실행",
       "repos": [
         "wilsonrljr/sysidentpy"
       ],
@@ -12409,7 +12409,7 @@
         "serialization"
       ],
       "category": "postprocessing-reduction",
-      "name": "최고 모델 체크포인트를 크기 1 큐 데몬 스레드로 비동기 저장",
+      "name": "스레드풀 비동기 체크포인트 기록 + max_concurrent_gb로 동시 기록 샤드 용량 제한(호스트 메모리 폭주 방지)",
       "repos": [
         "ByteDance-Seed/ByteCheckpoint",
         "TensorAeroSpace/TensorAeroSpace",
@@ -12433,7 +12433,7 @@
         "python-overhead"
       ],
       "category": "launch-sync",
-      "name": "파이썬 오버헤드를 비동기 디스패치로 흡수: 모델/배치가 크면 jax.jit 와 nnx.jit 시간이 수렴",
+      "name": "배치를 num_substeps 로 나눠 다음 forward_backward 를 앞 결과 기다리기 전에 큐에 넣어 원격 GPU 파이프라인을 꽉 채움",
       "repos": [
         "google/flax",
         "jax-ml/jax",
@@ -12460,7 +12460,7 @@
         "postprocessing-cost"
       ],
       "category": "postprocessing-reduction",
-      "name": "지표를 GPU 텐서로 쌓아 두고 metrics_collect_interval(기본 5)마다 한꺼번에 CPU로 옮겨 별도 CPU 프로세스 그룹 + 스레드풀에서 비동기 all-reduce·로깅",
+      "name": "지표를 GPU 텐서로 쌓아 두고 metrics_collect_interval",
       "repos": [
         "allenai/OLMo-core",
         "xuecy22/AeroPlanax"
@@ -12499,8 +12499,8 @@
         "pcie-transfer",
         "postprocessing-cost"
       ],
-      "category": "launch-sync",
-      "name": "출력 GPU→CPU 복사를 별도 스트림·고정 메모리 non_blocking 으로, 이벤트로 준비 확인",
+      "category": "async-pipelining",
+      "name": "샘플 토큰을 copy_to_host_async 로 먼저 띄우고 다음 step 진행, 디토큰화는 별도 스레드가 한 스텝 늦게",
       "repos": [
         "AI-Hypercomputer/JetStream",
         "vllm-project/vllm"
@@ -12515,7 +12515,7 @@
         "wallclock-eval-cost"
       ],
       "category": "cpu-parallel",
-      "name": "다중 프로세스 생산자 워커가 공유 큐에서 인덱스를 가져가 실행(Manager Lock·Event)",
+      "name": "n_jobs 병렬 시도 + JournalFileBackend 저장소로 여러 프로세스가 한 스터디 공유, max_total_trials 상한",
       "repos": [
         "DLR-RM/rl-baselines3-zoo",
         "RocketPy-Team/RocketPy",
@@ -12557,7 +12557,7 @@
         "pcie-transfer"
       ],
       "category": "async-pipelining",
-      "name": "CPU 로 오프로드한 보정 중간값을 핀 메모리에 두고, 백그라운드 스레드 1개가 전용 H2D 스트림으로 다음 배치를 non_blocking 업로드 + 이벤트, 계산 스트림은 wait_event + record_stream",
+      "name": "CPU 로 오프로드한 보정 중간값을 핀 메모리에 두고",
       "repos": [
         "vllm-project/llm-compressor"
       ],
@@ -12573,7 +12573,7 @@
         "preprocessing-cost"
       ],
       "category": "async-pipelining",
-      "name": "파이프라인 실행기가 다음 배치를 미리 계산해 큐(prefetch_queue_depth, 기본 2)에 쌓음",
+      "name": "배경 스레드가 next(dataloader)+전용 스트림 non_blocking H2D",
       "repos": [
         "JustVugg/colibri",
         "NVIDIA/DALI",
@@ -12619,7 +12619,7 @@
         "tail-latency"
       ],
       "category": "async-pipelining",
-      "name": "생성 액터와 학습 액터를 Ray 큐로 분리하고 롤아웃 슬롯 토큰으로 최대 지연 제한",
+      "name": "sampling_steps_ahead(최대 정책 지연)로 샘플링과 학습을 동시에, 지연은 async/staleness_* 로 기록",
       "repos": [
         "OpenRLHF/OpenRLHF",
         "THUDM/slime",
@@ -12714,7 +12714,7 @@
         "thread-oversubscription"
       ],
       "category": "thread-sync-reduction",
-      "name": "작업 인덱스를 원자 fetch_add(block) 로 덩어리째 가져가는 동적 분배(작업 훔치기), 시작 전후 콜백",
+      "name": "mjBatch 전용 풀 — 호출자 포함 nthread",
       "repos": [
         "google-deepmind/mujoco",
         "kvcache-ai/ktransformers"
@@ -12751,7 +12751,7 @@
         "recompilation"
       ],
       "category": "jit-compilation",
-      "name": "컴파일은 <root>/tmp/<uuid> 에서, fsync 후 디렉터리 rename 으로 원자적 게시 + .committed 표식 — 여러 노드·사용자가 같은 캐시 디렉터리를 안전하게 공유",
+      "name": "컴파일은 <root>/tmp/<uuid> 에서, fsync 후 디렉터리 rename 으로 원자적 게시 + .committed 표식",
       "repos": [
         "deepseek-ai/DeepJIT",
         "google-deepmind/mujoco_menagerie"
@@ -12812,7 +12812,7 @@
         "python-overhead"
       ],
       "category": "jit-compilation",
-      "name": "수식 모드 전환 시 CUDA 가 있으면 forward 를 torch.compile(mode=\"reduce-overhead\") 로 자동 감쌈, 실패하면 원래 forward 유지",
+      "name": "수식 모드 전환 시 CUDA 가 있으면 forward 를 torch.compile(mode=\"reduce-overhead\") 로 자동 감쌈",
       "repos": [
         "astroautomata/SymTorch"
       ],
@@ -12823,7 +12823,7 @@
         "memory-capacity"
       ],
       "category": "memory-layout",
-      "name": "혼합 dense/sparse 블록 행렬 유틸(libsparse), 선형 UVLM 은 use_sparse 기본",
+      "name": "크기에 따라 dense/CSR 자동 선택",
       "repos": [
         "ImperialCollegeLondon/sharpy",
         "google-deepmind/mujoco_warp"
@@ -12895,7 +12895,7 @@
         "tensor-core-underuse"
       ],
       "category": "autotuning",
-      "name": "형상·토폴로지별 타일·클러스터·스케줄 상위 5개 측정 후 C++ 설정 코드 생성",
+      "name": "아키텍처·타입별 튜닝 정책(threads_per_block",
       "repos": [
         "NVIDIA/cccl",
         "NVIDIA/cutlass",
@@ -12965,7 +12965,7 @@
         "load-imbalance"
       ],
       "category": "optimizer-design",
-      "name": "라우터 편향은 선택에만, 게이트 가중은 무편향 softmax(DeepSeek-V3 식)",
+      "name": "게이트 점수에 전문가별 편향을 더해 선택(top-k)에만 쓰고 가중치는 원래 점수로 — 편향은 과부하면 -γ, 저부하면 +γ 갱신",
       "repos": [
         "deepseek-ai/DeepSeek-V3",
         "kyegomez/OpenMythos",
@@ -12992,7 +12992,7 @@
         "wallclock-eval-cost"
       ],
       "category": "quantization",
-      "name": "입력 채널 스케일 s = (평균 활성 크기)^α 를 α 20단계 격자로 탐색해 양자화 전후 블록 출력 MSE 최소 선택, 스케일은 앞 LayerNorm·선형층에 흡수",
+      "name": "AWQ — 채널 스케일 s = x_mean^r / w_mean^(1-r) 를 r 격자(기본 20점)로 탐색",
       "repos": [
         "mit-han-lab/llm-awq",
         "vllm-project/llm-compressor"
@@ -13006,7 +13006,7 @@
         "postprocessing-cost"
       ],
       "category": "algo-selection",
-      "name": "하드웨어 가속기 집합(CPU/GPU/NPU)만 지정하면 런타임이 위임·디스패치 자동 선택",
+      "name": "NPU가 못 하는 연산은 ONNX Runtime CPU 작업으로 넘기는 이종 작업 그래프(useORT)",
       "repos": [
         "DEEPX-AI/dx_rt",
         "google-ai-edge/LiteRT",
@@ -13129,7 +13129,7 @@
         "numerical-drift"
       ],
       "category": "verification",
-      "name": "배치 불변 커널 — 축소 순서가 배치 크기에 따라 바뀌지 않도록 split-K/stream-K 금지, 한 가지 타일 설정(bf16 128x128x64, GROUP_M 8, 3단, 8워프)을 모든 모양에 고정",
+      "name": "배치 불변 커널 — 축소 순서가 배치 크기에 따라 바뀌지 않도록 split-K/stream-K 금지",
       "repos": [
         "deepseek-ai/DeepInfer",
         "thinking-machines-lab/batch_invariant_ops"
@@ -13154,7 +13154,7 @@
         "memory-roundtrip"
       ],
       "category": "kernel-structure",
-      "name": "BRGeMM — 주소 배열로 주어진 여러 작은 A_i·B_i 곱을 한 커널 안에서 같은 C 누산기에 합산(C += Σ A_i B_i), 합성곱·RNN·어텐션을 이 하나로 표현",
+      "name": "BRGeMM — 주소 배열로 주어진 여러 작은 A_i·B_i 곱을 한 커널 안에서 같은 C 누산기에 합산(C += Σ A_i B_i)",
       "repos": [
         "libxsmm/libxsmm",
         "uxlfoundation/oneDNN"
@@ -13277,7 +13277,7 @@
         "wallclock-eval-cost"
       ],
       "category": "kernel-fusion",
-      "name": "양자화 클리핑 축소율 후보 전부를 Triton 커널 하나에서 평가 — 작은 그룹은 프로그램당 여러 그룹 묶음(packed), 큰 그룹은 분할 후 축소 커널(split+reduce)",
+      "name": "양자화 클리핑 축소율 후보 전부를 Triton 커널 하나에서 평가",
       "repos": [
         "vllm-project/llm-compressor"
       ],
@@ -13369,7 +13369,7 @@
         "python-overhead"
       ],
       "category": "vectorization",
-      "name": "스테이션별 스칼라 근찾기를 배열로 묶음 — 64점 격자에서 부호변화 브래킷(비유도 흐름에 가장 가까운 근 선택) 후 수렴 안 된 원소만 active 마스크로 Illinois regula falsi 동시 갱신",
+      "name": "스테이션별 스칼라 근찾기를 배열로 묶음 — 64점 격자에서 부호변화 브래킷",
       "repos": [
         "Setuav/PyThrust"
       ],
@@ -13404,7 +13404,7 @@
         "wallclock-eval-cost"
       ],
       "category": "vectorization",
-      "name": "순환(gamma)과 5개 안정성 미분(alpha, beta, p, q, r)을 (k, N) 행렬로 묶어 단일 Biot-Savart 기하 패스와 einsum으로 동시 평가",
+      "name": "순환(gamma)과 5개 안정성 미분(alpha",
       "repos": [
         "byuflowlab/flightlab"
       ],
@@ -13535,7 +13535,7 @@
         "measurement-error"
       ],
       "category": "measurement",
-      "name": "프로파일 작업 id·도구 버전(litert, qairt)·NPU 층 수·피크 메모리 범위를 결과와 함께 저장",
+      "name": "git 리비전·장비 JSON 기록",
       "repos": [
         "EL4CTEO/fast-anything",
         "FluidsBench/fluidsbench-submission",
@@ -13704,7 +13704,7 @@
         "correctness-risk"
       ],
       "category": "verification",
-      "name": "어느 체크포인트에서 재시작해도 비트 단위 동일 재현",
+      "name": "두 번 실행 비트 비교",
       "repos": [
         "breuerpeter/nexus",
         "jrouwe/JoltPhysics",
@@ -13721,7 +13721,7 @@
         "instruction-throughput"
       ],
       "category": "simd-intrinsics",
-      "name": "비교 결과를 set.gtu.s32.bf16x2 → prmt → dp4a 로 비트마스크에 모아 한 번만 스캔하고, __ffs(mask)/mask&=mask-1 로 적중 원소만 공유메모리에 기록",
+      "name": "비교 결과를 set.gtu.s32.bf16x2 → prmt → dp4a 로 비트마스크에 모아 한 번만 스캔하고",
       "repos": [
         "deepseek-ai/DeepSelect"
       ],
@@ -13864,7 +13864,7 @@
         "uncoalesced-access"
       ],
       "category": "memory-layout",
-      "name": "cub BlockLoad WARP_TRANSPOSE + 길이가 맞으면 벡터 직접 IO(kDirectIO)",
+      "name": "BlockLoad/BlockExchange — 전역은 스트라이프(coalesced)로 읽고 smem 전치로 스레드당 연속 항목(blocked) 배치 변환",
       "repos": [
         "NVIDIA/cccl",
         "state-spaces/mamba"
@@ -13938,7 +13938,7 @@
         "sample-efficiency"
       ],
       "category": "thread-sync-reduction",
-      "name": "액터별 maxsize=1 큐(궤적·파라미터)로 생산자-소비자 동기화를 최소화하고 지연 상한 고정",
+      "name": "maxQueueSize 로 대기 큐를 제한하되 batchSize 보다 약간 많이 쌓아 워커가 굶지 않게",
       "repos": [
         "EdanToledo/Stoix",
         "idaholab/raven"
@@ -14000,7 +14000,7 @@
         "recompilation"
       ],
       "category": "training-loop",
-      "name": "MultiSteps — k 미니스텝 누적을 Python 분기 없이 emit 마스크 곱·jnp.where 로 상태 선택, 누적 버퍼 dtype 지정, 클로저 회피로 버퍼 재사용",
+      "name": "MultiSteps — k 미니스텝 누적을 Python 분기 없이 emit 마스크 곱·jnp.where 로 상태 선택",
       "repos": [
         "google-deepmind/optax"
       ],
@@ -14014,7 +14014,7 @@
         "launch-overhead"
       ],
       "category": "communication-overlap",
-      "name": "파라미터·기울기를 연속 버퍼로 두고 버킷 단위로 기울기가 준비되는 즉시 async reduce-scatter/all-reduce 발행(_coalescing_manager)",
+      "name": "파라미터·기울기를 연속 버퍼로 두고 버킷 단위로 기울기가 준비되는 즉시 async reduce-scatter/all-reduce 발행",
       "repos": [
         "NVIDIA/Megatron-LM",
         "horovod/horovod",
@@ -14030,8 +14030,8 @@
         "memory-capacity",
         "pcie-transfer"
       ],
-      "category": "communication-overlap",
-      "name": "학습→롤아웃 가중치 동기화를 고정 크기 버킷 2개(송·수신 겹치기)로 스트리밍 브로드캐스트",
+      "category": "async-pipelining",
+      "name": "가중치를 버킷으로 나눠 H2D·broadcast·엔진 reload 를 이중 버퍼로 겹치는 RL 가중치 동기화",
       "repos": [
         "MoonshotAI/checkpoint-engine",
         "verl-project/verl"
@@ -14056,7 +14056,7 @@
         "memory-roundtrip"
       ],
       "category": "memory-saving",
-      "name": "train_step 을 jit(donate_argnames=(\"state\",))",
+      "name": "donate_argnums 로 학습 상태·env 상태 버퍼를 출력에 재사용(복사·이중 메모리 제거)",
       "repos": [
         "google-research/kauldron",
         "google/brax",
@@ -14083,7 +14083,7 @@
         "instruction-throughput"
       ],
       "category": "codegen",
-      "name": "생성 C 코드를 Debug 대신 Release(Ninja+clang)로 빌드",
+      "name": "빌드 모드별 최적화 플래그(standard -O1, release -O3, release_native -O3 -march=native)",
       "repos": [
         "meco-group/CCTA-impact-2026",
         "meco-group/impact",
@@ -14146,7 +14146,7 @@
         "memory-bandwidth"
       ],
       "category": "memory-layout",
-      "name": "무작위 코드북 조회는 ld.cg(L1 우회, L2 캐시)로 — 재사용 없는 스트리밍이 L1 을 오염시키지 않게(주석상 2배 이상)",
+      "name": "Stream(__builtin_nontemporal_store) + FlushStream(sfence) 로 다시 읽지 않을 출력의 캐시 오염 방지",
       "repos": [
         "NVIDIA-Omniverse/PhysX",
         "Vahe1994/AQLM",
@@ -14195,7 +14195,7 @@
         "memory-bandwidth"
       ],
       "category": "cache-blocking",
-      "name": "실행 시 읽은 L2 캐시 크기로 GEMM 타일 M/N/K 결정, K는 균등 분할",
+      "name": "queryCacheSizes 로 L1/L2/L3·코어당 L3 몫을 읽어 kc(L1 에 mr×kc lhs + kc×nr rhs + 결과 블록)",
       "repos": [
         "ARM-software/ComputeLibrary",
         "PaddlePaddle/Paddle-Lite",
@@ -14223,7 +14223,7 @@
         "wallclock-eval-cost"
       ],
       "category": "training-loop",
-      "name": "자동 리셋 없는 변형(NoAutoReset)을 따로 제공해 트레이너가 리셋 풀·배치 리셋 전략을 선택",
+      "name": "리셋 때 새 초기화 대신 저장된 첫 상태·첫 관측으로 jnp.where 교체, 진짜 리셋은 평가 주기마다 num_resets_per_eval 회",
       "repos": [
         "MichaelTMatthews/Craftax",
         "google/brax"
@@ -14387,7 +14387,7 @@
         "algorithmic-complexity",
         "memory-roundtrip"
       ],
-      "category": "contact-collision",
+      "category": "algo-selection",
       "name": "셀 해시 계산 → thrust::sort_by_key → 공유메모리에 앞 원소 해시까지 올려 경계에서 cellStart/cellEnd 기록",
       "repos": [
         "jax-md/jax-md",
@@ -14403,7 +14403,7 @@
         "recompilation"
       ],
       "category": "scheduling-batching",
-      "name": "액터들의 추론 요청을 모아 batch_size 단위로 장치에서 한 번에 실행, 모자라면 timeout 후 패딩해 고정 형상 유지",
+      "name": "모든 액터의 관측을 학습자 TPU/GPU 에서 inference_batch_size 고정 배치로 추론(tf.function input_signature 고정)",
       "repos": [
         "google-deepmind/acme",
         "google-research/seed_rl"
@@ -14415,7 +14415,7 @@
         "thread-oversubscription"
       ],
       "category": "thread-sync-reduction",
-      "name": "작업자 수를 os.cpu_count 대신 cgroup v2 cpu.max / v1 cfs_quota·shares 와 sched_getaffinity 중 작은 값으로, K8s 소수 코어는 1, Windows 는 56 상한",
+      "name": "작업자 수를 os.cpu_count 대신 cgroup v2 cpu.max / v1 cfs_quota·shares 와 sched_getaffinity 중 작은…",
       "repos": [
         "pylint-dev/pylint"
       ],
@@ -14464,7 +14464,7 @@
         "wallclock-eval-cost"
       ],
       "category": "algo-selection",
-      "name": "예산에 맞춰 대리모델 종류 선택(작은 예산=RBF, 비싼 평가=Kriging)",
+      "name": "목적 비용에 맞춘 알고리즘 선택(싼 목적=랜덤/언덕, 비싼 목적=SMBO, 반복 많으면 숲)",
       "repos": [
         "gfo-project/Gradient-Free-Optimizers",
         "the-dual-space/pysamoo"
@@ -14535,7 +14535,7 @@
         "pcie-transfer"
       ],
       "category": "memory-saving",
-      "name": "파라미터를 고정 크기 청크로 묶어 통신·이동 단위로 쓰고, 워밍업 스텝 메모리 추적 → 다음 구간 비모델 메모리 예측으로 GPU 여유를 계산해 '가장 늦게 다시 쓰일 청크'부터 CPU로 축출, 다음 청크는 max_prefetch만큼 비동기 프리페치",
+      "name": "파라미터를 고정 크기 청크로 묶어 통신·이동 단위로 쓰고",
       "repos": [
         "hpcaitech/ColossalAI"
       ],
@@ -14619,7 +14619,7 @@
         "tail-latency"
       ],
       "category": "scheduling-batching",
-      "name": "청크 프리필 요청 큐",
+      "name": "긴 프롬프트를 청크 단위로 prefill (Pallas chunked_prefill_attention)",
       "repos": [
         "AI-Hypercomputer/JetStream",
         "ModelTC/LightLLM",
@@ -14673,7 +14673,7 @@
         "register-pressure"
       ],
       "category": "postprocessing-reduction",
-      "name": "큰 어휘 교차 엔트로피를 어휘 청크별 logsumexp 후 재축약",
+      "name": "큰 어휘 softmax 를 청크별 (sum, max) 후 재축약하는 2단 softmax_with_temperature",
       "repos": [
         "mlc-ai/mlc-llm",
         "unslothai/unsloth"
@@ -14688,7 +14688,7 @@
         "tensor-core-underuse"
       ],
       "category": "algo-selection",
-      "name": "청크(BT) 마다 상태 h[BK,BV] 를 FP32 레지스터에 두고 h ← decay·h + K^T V 를 tl.dot 으로, 청크 경계 h 만 저장(BS 간격)",
+      "name": "Mamba-2 SSD — 청크 내부는 행렬곱(텐서코어)",
       "repos": [
         "fla-org/flash-linear-attention",
         "state-spaces/mamba"
@@ -14702,7 +14702,7 @@
         "measurement-error"
       ],
       "category": "measurement",
-      "name": "핫패스 함수 중앙값 시간을 넉넉한 상한(기대치 약 40배)으로 cargo test 에서 단언",
+      "name": "고정 HW 기준 회귀 차단",
       "repos": [
         "CNCKitchen/smartInfillGenerator",
         "EL4CTEO/fast-anything",
@@ -14738,7 +14738,7 @@
         "memory-capacity"
       ],
       "category": "measurement",
-      "name": "벤치 사이 gc + torch.cuda.empty_cache + ipc_collect + wp.synchronize, 프로세스 분리 실행",
+      "name": "벤치마크 사이에 GPU 메모리·캐시를 비워 측정 간 간섭 제거",
       "repos": [
         "google-deepmind/mujoco_playground"
       ],
@@ -14749,7 +14749,7 @@
         "algorithmic-complexity"
       ],
       "category": "integrator-solver",
-      "name": "자전거 모델·델타 동역학, 행동 이산화기",
+      "name": "동역학을 운동학 자전거 모델·델타 모델 같은 닫힌 형식 1스텝으로(충돌은 BVH 후보 + OBB)",
       "repos": [
         "Emerge-Lab/gpudrive",
         "waymo-research/waymax"
@@ -14828,7 +14828,7 @@
         "wallclock-eval-cost"
       ],
       "category": "codegen",
-      "name": "운동방정식(쿼터니언 기구학) 기호 유도 → CSE 생성 코드",
+      "name": "모델 데이터에서 상수·테이블·커널 생성",
       "repos": [
         "ECLIPSE-AI4Science/gradsolve",
         "TensorAeroSpace/TensorAeroSpace",
@@ -14880,7 +14880,7 @@
         "network-bandwidth"
       ],
       "category": "communication-overlap",
-      "name": "텐서 병렬 all-gather/reduce-scatter를 GEMM과 겹치고 NCCL 채널·CTA 수를 고정",
+      "name": "AsyncTP — TP의 all-gather/reduce-scatter를 GEMM과 청크 단위로 분해해 대칭 메모리로 겹침(micro-pipelining)",
       "repos": [
         "AI-Hypercomputer/JetStream",
         "mlcommons/training_results_v6.0",
@@ -14906,7 +14906,7 @@
         "recompilation"
       ],
       "category": "contact-collision",
-      "name": "geom 쌍을 (유형1, 유형2, 메시 크기 등) 키로 묶어 충돌 함수별로 vmap, 함수별 접촉 수 상한(max_contact_points·max_geom_pairs)",
+      "name": "geom 쌍을 (유형1, 유형2, 메시 크기 등) 키로 묶어 충돌 함수별로 vmap",
       "repos": [
         "google-deepmind/mujoco"
       ],
@@ -14990,7 +14990,7 @@
         "compute-bound"
       ],
       "category": "communication-overlap",
-      "name": "all-to-all 커널을 132 SM 중 20 SM(10 채널)만 쓰게 하고 워프 특화(IB 송신·IB→NVLink 전달·NVLink 수신 워프 수 동적 조정), 맞춤 PTX·청크 크기 튜닝으로 L2 사용 축소",
+      "name": "all-to-all 커널을 132 SM 중 20 SM(10 채널)만 쓰게 하고 워프 특화(IB 송신·IB→NVLink 전달·NVLink 수신 워프 수 동적 조정)",
       "repos": [
         "ref/deepseek"
       ],
@@ -15072,7 +15072,7 @@
         "numerical-drift"
       ],
       "category": "precision",
-      "name": "시간 적분 상태 갱신을 TwoSum 보상 합(하이·로 레지스터)으로",
+      "name": "madder — Kahan 보상 곱셈-덧셈(오차 항 e 를 따로 누적), NEON badder 변형",
       "repos": [
         "Mozilla-Ocho/llamafile",
         "PyFR/PyFR"
@@ -15114,7 +15114,7 @@
         "register-pressure"
       ],
       "category": "divergence",
-      "name": "한 루프 중첩을 per_ray·newton 상수 플래그로 두 커널(기본/전체)로 컴파일 — 안 쓰는 코드도 루프에 있으면 5~7% 느려짐",
+      "name": "설정 분기를 템플릿·static 인자로 제거",
       "repos": [
         "Genesis-Embodied-AI/Genesis",
         "NVIDIA-Omniverse/PhysX",
@@ -15165,7 +15165,7 @@
         "register-pressure"
       ],
       "category": "registers-occupancy",
-      "name": "타일·스테이지·MMA 모양·스위즐 여부를 comptime 매개변수로 두고 assert 로 레이아웃(레지스터 주소공간·정적 stride) 검증",
+      "name": "차원·설정을 컴파일 상수로",
       "repos": [
         "DLR-AMR/t8code",
         "ECLIPSE-AI4Science/gradsolve",
@@ -15260,7 +15260,7 @@
         "numerical-drift"
       ],
       "category": "differentiation",
-      "name": "스칼라 입력만 복소스텝 편미분, 나머지는 해석적",
+      "name": "complex-step 으로 구성 텐서(재료 접선) 계산",
       "repos": [
         "ONSAS/ONSAS",
         "mdolab/OpenAeroStruct",
@@ -15370,7 +15370,7 @@
         "host-sync"
       ],
       "category": "launch-sync",
-      "name": "미수렴 world 수(nsolving)를 장치 배열로 두고 wp.capture_while 로 반복, sleep·wake 는 capture_if",
+      "name": "수렴 루프를 장치 조건 노드로",
       "repos": [
         "google-deepmind/mujoco_warp"
       ],
@@ -15438,7 +15438,7 @@
         "sample-efficiency",
         "wallclock-eval-cost"
       ],
-      "category": "hyperparameter-optimization",
+      "category": "gradient-free",
       "name": "실행 중(RUNNING) 시행을 나쁜 값으로 간주해 병렬 워커가 같은 근처를 제안하지 않게(기본 켜짐)",
       "repos": [
         "bayesian-optimization/BayesianOptimization",
@@ -15463,7 +15463,7 @@
         "register-pressure"
       ],
       "category": "codegen",
-      "name": "상수 연산자 행렬을 코드에 박은 matmul 후보 실측 자동 튜닝(피드백형)",
+      "name": "상수 행렬 박은 커널 후보 자동 튜닝",
       "repos": [
         "PyFR/PyFR"
       ],
@@ -15510,7 +15510,7 @@
         "wallclock-eval-cost"
       ],
       "category": "data-pipeline",
-      "name": "입력 콘텐츠 해시(+타입·속성)로 빌드 키를 만들어 산출물이 완전하면 재빌드 생략",
+      "name": "Turbo 작업 해시(16자리 hex)별 빌드 산출물(.tar.zst+meta) 캐시를 CI에서 이식·복원",
       "repos": [
         "DroneDB/DroneDB",
         "morluto/rea"
@@ -15523,7 +15523,7 @@
         "wallclock-eval-cost"
       ],
       "category": "preprocessing-reduction",
-      "name": "입력 dict 체크섬을 파일명으로 결과를 pickle 캐시",
+      "name": "비싼 계산(코드 셀 실행·Sass 컴파일·노트북 필터) 결과를 입력 내용 해시와 함께 저장하고, 해시가 같으면 재계산 없이 저장본 사용",
       "repos": [
         "SMTorg/smt",
         "camUrban/PteraSoftware",
@@ -15562,7 +15562,7 @@
         "tail-latency"
       ],
       "category": "scheduling-batching",
-      "name": "스텝 단위 연속 배칭",
+      "name": "in-flight 배칭 — 용량 스케줄러(MaxUtilization / GuaranteedNoEvict / Static)",
       "repos": [
         "NVIDIA/TensorRT-LLM",
         "sgl-project/sglang",
@@ -15588,7 +15588,7 @@
         "compute-bound"
       ],
       "category": "algo-selection",
-      "name": "같은 층에 여러 구현(6중 루프, im2col+GEMM nn/nt/tn/tt, 채널 블록 직접, 간접 GEMM, Winograd F(2,2,3,3))을 두고 versions로 선택",
+      "name": "같은 층에 여러 구현(6중 루프, im2col+GEMM nn/nt/tn/tt",
       "repos": [
         "onera/acetone"
       ],
@@ -15708,7 +15708,7 @@
         "gpu-idle"
       ],
       "category": "communication-overlap",
-      "name": "Async TP — all-gather+matmul 을 피어별 조각 matmul 로 쪼개고 전송은 SymmetricMemory + cudaMemcpyAsync(복사 엔진, SM 0개), 두 스트림 교대로 웨이브 양자화 손실 상쇄",
+      "name": "Async TP — all-gather+matmul 을 피어별 조각 matmul 로 쪼개고 전송은 SymmetricMemory + cudaMemcpyAsync",
       "repos": [
         "ref/meta"
       ],
@@ -15756,7 +15756,7 @@
         "load-imbalance"
       ],
       "category": "autotuning",
-      "name": "estimate_cycles = MAC/kernel_macs_cycle + 패킹 바이트/prepare_bytes_cycle + 병합 바이트/merge_bytes_cycle, 병렬도가 스레드 수보다 작으면 비례 벌점 — 후보 중 최소 비용 커널 선택",
+      "name": "estimate_cycles = MAC/kernel_macs_cycle + 패킹 바이트/prepare_bytes_cycle + 병합 바이트/merge_byte…",
       "repos": [
         "ARM-software/ComputeLibrary"
       ],
@@ -15781,7 +15781,7 @@
         "tail-latency"
       ],
       "category": "scheduling-batching",
-      "name": "프리필 청크 크기를 고정하지 않고, 적합한 이차 비용모델 cost(q,c) 를 스텝 시간 예산으로 풀어 최대 q(≤32,768)를 구함; 예산은 DP 그룹 all-reduce MIN",
+      "name": "프리필 청크 크기를 고정하지 않고, 적합한 이차 비용모델 cost(q,c) 를 스텝 시간 예산으로 풀어 최대 q(≤32,768)를 구함",
       "repos": [
         "deepseek-ai/DeepInfer"
       ],
@@ -15864,7 +15864,7 @@
         "developer-time"
       ],
       "category": "verification",
-      "name": "같은 커널을 CPU(LLVM x64/arm64) 백엔드로 실행",
+      "name": "같은 커널 소스 CPU 빌드 테스트",
       "repos": [
         "ECLIPSE-AI4Science/gradsolve",
         "shacklettbp/madrona",
@@ -15954,7 +15954,7 @@
         "pcie-transfer"
       ],
       "category": "memory-saving",
-      "name": "옵티마이저 상태와 스텝을 CPU 로(기울기도 선택적으로)",
+      "name": "역전파 hook 에서 파라미터별 기울기를 측면 스트림으로 핀 메모리에 non_blocking D2H 복사 + 이벤트 기록",
       "repos": [
         "alibaba/Pai-Megatron-Patch",
         "deepspeedai/DeepSpeed",
@@ -15969,7 +15969,7 @@
         "pcie-transfer"
       ],
       "category": "parallelism-data",
-      "name": "PCIe A100 클러스터에서 기울기를 D2H(GDRCopy) 후 CPU SIMD 로 노드 내 리덕션, IB 로 노드 간 allreduce — NVLink 없는 노드에서 NCCL 보다 빠름",
+      "name": "PCIe A100 클러스터에서 기울기를 D2H(GDRCopy) 후 CPU SIMD 로 노드 내 리덕션, IB 로 노드 간 allreduce",
       "repos": [
         "ref/deepseek"
       ],
@@ -15994,7 +15994,7 @@
         "latency-bound"
       ],
       "category": "communication-overlap",
-      "name": "scan 층 루프를 jax.custom_vjp 파이프라인으로 바꿔 정방향은 W(k+1) all-gather ‖ 층 k 계산, 역방향은 W(k-1) all-gather ‖ 층 k 재계산+vjp, 선택적으로 dW(k+1) reduce-scatter 지연 겹침",
+      "name": "scan 을 custom_vjp 파이프라인으로 바꿔 layer k 계산 중 W(k+1) all-gather",
       "repos": [
         "AI-Hypercomputer/maxtext",
         "ref/google",
@@ -16008,7 +16008,7 @@
         "measurement-error"
       ],
       "category": "measurement",
-      "name": "bench 가 함수별로 원본 ns, 이식본 단독(port_ns), 경계 횡단(crossing_ns)을 나눠 '느린 이식 vs 비싼 횡단'을 구분하고 판정(ship/keep/speed up/port bigger)",
+      "name": "bench 가 함수별로 원본 ns, 이식본 단독(port_ns)",
       "repos": [
         "erkamyaman/rust-anything"
       ],
@@ -16057,7 +16057,7 @@
         "developer-time"
       ],
       "category": "codegen",
-      "name": "실험적 cuda-device: no_std Rust 장치 함수를 rustc --target=nvptx64-nvidia-cuda 로 PTX→ptxas cubin, nvcc 커널 래퍼와 --device-link 로 cubin 생성(런치 파라미터는 앱이 유지)",
+      "name": "실험적 cuda-device: no_std Rust 장치 함수를 rustc --target=nvptx64-nvidia-cuda 로 PTX→ptxas cubin",
       "repos": [
         "EL4CTEO/fast-anything"
       ],
@@ -16071,7 +16071,7 @@
         "python-overhead"
       ],
       "category": "launch-sync",
-      "name": "학습 스텝의 순전파+역전파만 CUDA 그래프로 캡처, 클리핑·optimizer.step 은 그래프 밖",
+      "name": "스텝 커널 묶음 녹화·재생",
       "repos": [
         "Cornell-RelaxML/quip-sharp",
         "KellerJordan/modded-nanogpt",
@@ -16123,7 +16123,7 @@
         "python-overhead"
       ],
       "category": "launch-sync",
-      "name": "전체 반복(fwd+bwd) 그래프와 층별(TE attn·mlp·moe_router) 범위 그래프 중 선택 — 정적 모양, 워밍업 3, RNG 추적기 필수, NaN 검사·CPU 오프로딩과 비호환",
+      "name": "전체 반복(fwd+bwd) 그래프와 층별(TE attn·mlp·moe_router) 범위 그래프 중 선택",
       "repos": [
         "NVIDIA/skills"
       ],
@@ -16220,7 +16220,7 @@
         "preprocessing-cost"
       ],
       "category": "memory-layout",
-      "name": "matmul 피연산자를 M0×K0 / N0×K0 타일 연속 배치(pack)로 바꿔(mmt4d) 마이크로커널이 순차 vld1q 만 하도록, 레이아웃을 그래프 전체에 전파해 재포장 제거",
+      "name": "matmul 피연산자를 M0×K0 / N0×K0 타일 연속 배치(pack)로 바꿔(mmt4d) 마이크로커널이 순차 vld1q 만 하도록",
       "repos": [
         "iree-org/iree",
         "microsoft/onnxruntime"
@@ -16234,7 +16234,7 @@
         "preprocessing-cost"
       ],
       "category": "preprocessing-reduction",
-      "name": "인덱스 캐시를 공유 경로에 미리 만들고 fast_cache_load로 파일 존재 검사·랭크 간 배리어 생략, defer_npy_index_mmap으로 mmap을 첫 접근까지 지연, 초기 캐시 구축은 멀티스레드",
+      "name": "인덱스 캐시를 공유 경로에 미리 만들고 fast_cache_load로 파일 존재 검사·랭크 간 배리어 생략",
       "repos": [
         "NVIDIA-NeMo/Megatron-Bridge"
       ],
@@ -16269,7 +16269,7 @@
         "host-sync"
       ],
       "category": "communication-overlap",
-      "name": "기울기 누적 중간 스텝은 DDP no_sync 로 all-reduce 생략",
+      "name": "그래디언트 누적 중 마지막 마이크로배치에서만 DP 기울기 동기화(no_sync / set_requires_gradient_sync)",
       "repos": [
         "huggingface/accelerate",
         "karpathy/nanoGPT",
@@ -16286,7 +16286,7 @@
         "postprocessing-cost"
       ],
       "category": "postprocessing-reduction",
-      "name": "저장 주기(save_freq)·저장 시점(save_pts)만 기록, 적분 dt 와 분리",
+      "name": "VTK 저장은 nsteps_save 마다, 재시작 파일은 nsteps_restart 마다",
       "repos": [
         "byuflowlab/FLOWUnsteady",
         "nasa/progpy"
@@ -16310,7 +16310,7 @@
         "ill-conditioning",
         "iteration-count"
       ],
-      "category": "problem-structure",
+      "category": "convergence-control",
       "name": "파라미터를 초기값 크기로 나눈 무차원 공간에서 최적화(diff_step·경계도 같은 공간)",
       "repos": [
         "alphabench/aeroid",
@@ -16558,7 +16558,7 @@
         "pcie-transfer"
       ],
       "category": "memory-saving",
-      "name": "해시 주소가 forward 전에 정해지므로 표를 호스트 메모리에 두고 비동기 프리페치",
+      "name": "입력 토큰만으로 주소가 정해지는 Engram 표를 호스트 메모리(RDMA 등록)에 두고 forward 시작에 단방향 RDMA 읽기로 백그라운드 전송",
       "repos": [
         "deepseek-ai/DeepInfer",
         "deepseek-ai/Engram"
@@ -16605,7 +16605,7 @@
         "numerical-drift"
       ],
       "category": "verification",
-      "name": "축약 순서를 모든 rank·배치에서 고정해 비트 동일 결과 보장",
+      "name": "atomicAdd 대신 공유메모리 블록 트리 축소 + 2단 reduce 로 비트 결정적 합",
       "repos": [
         "PufferAI/PufferLib",
         "karpathy/llm.c",
@@ -16736,8 +16736,8 @@
         "host-sync",
         "recompilation"
       ],
-      "category": "launch-sync",
-      "name": "lr·step 카운터를 장치 텐서로 두어 스케줄러가 제자리 갱신, 그래프 재생이 최신 값을 읽게",
+      "category": "jit-compilation",
+      "name": "inject_hyperparams — lr·b2 등 실수 하이퍼파라미터를 옵티마이저 상태 배열로 옮겨 jit 재컴파일 없이 학습 중 변경",
       "repos": [
         "google-deepmind/optax",
         "microsoft/dion"
@@ -16751,7 +16751,7 @@
         "memory-bandwidth"
       ],
       "category": "thread-sync-reduction",
-      "name": "작업자·스케줄러가 장치 메모리 큐 끝 인덱스를 ld.acquire 로 폴링, 비었으면 __nanosleep(10) 으로 메모리 시스템 부하를 줄임, 대량 작업 이벤트는 방송 큐로",
+      "name": "작업자·스케줄러가 장치 메모리 큐 끝 인덱스를 ld.acquire 로 폴링",
       "repos": [
         "mirage-project/mirage"
       ],
@@ -16799,7 +16799,7 @@
         "memory-bandwidth"
       ],
       "category": "autotuning",
-      "name": "커널 하나에서 자동 도출한 설정 공간(블록·루프순서·L2 그룹·언롤·워프특화·스테이지·다중버퍼·인덱싱·PID 매핑)을 차분 진화(개체 40, 세대 20, 교차율 0.8)로 탐색",
+      "name": "커널 하나에서 자동 도출한 설정 공간(블록·루프순서·L2 그룹·언롤·워프특화·스테이지·다중버퍼·인덱싱·PID 매핑)을 차분 진화(개체 40",
       "repos": [
         "pytorch/helion"
       ],
@@ -16948,7 +16948,7 @@
         "gpu-idle"
       ],
       "category": "communication-overlap",
-      "name": "한 MoE 층 호출에 같은 모양 마이크로배치 여럿을 넣고 단계별로 번갈아 돌려(attn·gate→pre-dispatch→dispatch→expert→combine) 한 배치의 EP dispatch/combine 통신을 다른 배치의 전문가 계산 뒤에 숨김",
+      "name": "한 MoE 층 호출에 같은 모양 마이크로배치 여럿을 넣고 단계별로 번갈아 돌려",
       "repos": [
         "InternLM/xtuner"
       ],
@@ -16973,7 +16973,7 @@
         "pcie-transfer"
       ],
       "category": "gpu-residency",
-      "name": "층 그룹 단위 활성 CPU 오프로드 — d2h·h2d 전용 스트림 두 개, 그룹 커밋 시점에 한 그룹 늦게 일괄 오프로드·역전파에서 한 그룹 앞서 일괄 프리페치, 같은 저장소 텐서는 한 번만 복사",
+      "name": "층 그룹 단위 활성 CPU 오프로드 — d2h·h2d 전용 스트림 두 개",
       "repos": [
         "modelscope/ms-swift"
       ],
@@ -16985,7 +16985,7 @@
         "tail-latency"
       ],
       "category": "async-pipelining",
-      "name": "워커의 env 를 k 개 split 으로 나눠 한 split 이 추론을 기다리는 동안 다른 split 시뮬",
+      "name": "env 를 buffers 개 묶음으로 나눠 묶음별 pthread 가 정책 forward→D2H→OpenMP env step→H2D 를 번갈아 수행",
       "repos": [
         "PufferAI/PufferLib",
         "alex-petrenko/sample-factory"
@@ -17044,7 +17044,7 @@
         "memory-bandwidth"
       ],
       "category": "attention-kernels",
-      "name": "소수 헤드의 FP8 인덱서가 q·k 를 ReLU 후 헤드 가중합해 점수, 쿼리마다 top-k(2048) 키만 메인 어텐션에 남김 — 코어 어텐션 O(L²)→O(Lk)",
+      "name": "소수 헤드의 FP8 인덱서가 q·k 를 ReLU 후 헤드 가중합해 점수, 쿼리마다 top-k(2048) 키만 메인 어텐션에 남김",
       "repos": [
         "deepseek-ai/DeepSeek-V3.2-Exp"
       ],
@@ -17067,8 +17067,8 @@
         "developer-time",
         "python-overhead"
       ],
-      "category": "differentiation",
-      "name": "스캔 구현 선택: Pallas / associative / 선형 네이티브",
+      "category": "algo-selection",
+      "name": "numpy/CasADi 이중 백엔드 디스패치로 물리 코드 하나를 수치·기호 양쪽에",
       "repos": [
         "google-deepmind/recurrentgemma",
         "peterdsharpe/AeroSandbox"
@@ -17092,7 +17092,7 @@
         "gpu-idle"
       ],
       "category": "communication-overlap",
-      "name": "프리필은 마이크로배치 2개 교대, 디코드는 어텐션을 두 단계로 쪼갠 5단 파이프라인으로 통신을 숨김",
+      "name": "장치 배치를 mb0/mb1로 나눠 한 마이크로배치의 EP 토큰 dispatch/combine을 다른 마이크로배치의 어텐션·전문가 계산과 8단계로 인터리브",
       "repos": [
         "AI-Hypercomputer/maxtext",
         "deepseek-ai/open-infra-index",
@@ -17155,7 +17155,7 @@
         "lock-contention"
       ],
       "category": "thread-sync-reduction",
-      "name": "블록 id 를 atomic fetch_add(relaxed) 로 가져가되 '다음 블록 예약을 현재 블록 계산 전에' 해서 원자 연산 지연을 숨김, 첫 블록은 스레드 id",
+      "name": "블록 id 를 atomic fetch_add(relaxed) 로 가져가되 '다음 블록 예약을 현재 블록 계산 전에' 해서 원자 연산 지연을 숨김",
       "repos": [
         "google/ruy",
         "smdogroup/tacs"
@@ -17212,7 +17212,7 @@
       "bottlenecks": [
         "algorithmic-complexity"
       ],
-      "category": "divergence",
+      "category": "algo-selection",
       "name": "필요한 개수만큼 순위가 매겨지면 정렬 중단(n_stop_if_ranked, n_fronts)",
       "repos": [
         "google-deepmind/mujoco_mpc",
@@ -17262,7 +17262,7 @@
         "memory-bandwidth"
       ],
       "category": "diagnose",
-      "name": "읽기·쓰기 바이트 선언으로 GB/s와 피크 대비 %를 자동 계산",
+      "name": "T_eff = 읽고 쓴 바이트/시간, memcopy 상한 대비",
       "repos": [
         "Dao-AILab/quack",
         "Maharshi-Pandya/cudacodes",
@@ -17338,7 +17338,7 @@
         "memory-roundtrip"
       ],
       "category": "kernel-fusion",
-      "name": "배열 연산 사슬을 하나의 GPU 셰이더(WGSL)로 융합, 리덕션·matmul 경계에서 끊기",
+      "name": "RMSNorm+RoPE+[B,S,HD]→[B,H,S,D] 전치를 한 Pallas 커널로(HBM 3패스→1~2패스), exact 모드는 0 ULP",
       "repos": [
         "AI-Hypercomputer/maxdiffusion",
         "gpu-mode/lectures",
@@ -17536,7 +17536,7 @@
         "memory-roundtrip"
       ],
       "category": "kernel-fusion",
-      "name": "에필로그 융합 — 누산기 레지스터에서 바로 스케일·바이어스·활성화·보조 출력(EVT 비지터 트리)",
+      "name": "post-ops 속성으로 eltwise·sum·binary·스케일을 누산기 저장 직전에 적용(store_accumulators_apply_post_ops)",
       "repos": [
         "NVIDIA/cudnn-frontend",
         "NVIDIA/cutlass",
@@ -17556,7 +17556,7 @@
         "tensor-core-underuse"
       ],
       "category": "async-pipelining",
-      "name": "에필로그(TMEM→레지스터→smem→TMA store)를 다음 타일 메인루프와 파이프라인",
+      "name": "누산기를 epi_tile 조각으로 나눠 SMEM 슬롯 2개에 번갈아 쓰고 TMA 로 GMEM 에 비동기 저장",
       "repos": [
         "HazyResearch/ThunderKittens",
         "jax-ml/jax-triton"
@@ -17724,7 +17724,7 @@
         "memory-capacity"
       ],
       "category": "memory-layout",
-      "name": "장치·dtype 별 작업공간 버퍼 풀 — 반납 시 CUDA 이벤트 기록, 다른 스트림이 재사용 전 wait_event(record_stream 은 수명 연장용일 뿐)",
+      "name": "장치·dtype 별 작업공간 버퍼 풀 — 반납 시 CUDA 이벤트 기록",
       "repos": [
         "ModelCloud/GPTQModel"
       ],
@@ -17864,7 +17864,7 @@
         "load-imbalance"
       ],
       "category": "parallelism-model",
-      "name": "all-to-all 과 전문가 FFN 을 용량 축으로 degree 조각 나눠 파이프라인 겹침",
+      "name": "MoE 토큰을 전문가별로 permute 후 all-to-all(또는 DeepEP/HybridEP)로 디스패치·결합, 퓨즈드 permute와 공유 전문가 겹침",
       "repos": [
         "NVIDIA/Megatron-LM",
         "microsoft/Tutel"
@@ -17877,7 +17877,7 @@
         "optimizer-state-memory"
       ],
       "category": "memory-saving",
-      "name": "과제 샘플로 전문가 선택 통계(gate/token 점수)를 모아 누적 top_p 전문가만 학습 파라미터로, 나머지는 register_buffer 로 바꿔 기울기·옵티마이저 상태 자체를 없앤다",
+      "name": "과제 샘플로 전문가 선택 통계(gate/token 점수)를 모아 누적 top_p 전문가만 학습 파라미터로",
       "repos": [
         "deepseek-ai/ESFT"
       ],
@@ -17922,7 +17922,7 @@
         "communication"
       ],
       "category": "communication-overlap",
-      "name": "전파 뒤 피연산자 분할이 연산 요구와 다른 곳에 명시적 reshard 를 넣고, reshard 를 all-gather·all-to-all·reduce-scatter 등 집합통신으로 하강",
+      "name": "전파 뒤 피연산자 분할이 연산 요구와 다른 곳에 명시적 reshard 를 넣고",
       "repos": [
         "openxla/shardy"
       ],
@@ -17957,7 +17957,7 @@
         "memory-roundtrip"
       ],
       "category": "kernel-fusion",
-      "name": "식 템플릿(CwiseBinaryOp 등) + evaluator 로 a+b*c 같은 원소별 식을 한 루프·한 패킷 연산으로 융합, 곱셈만 noalias 없으면 임시 생성",
+      "name": "식 템플릿(CwiseBinaryOp 등) + evaluator 로 a+b*c 같은 원소별 식을 한 루프·한 패킷 연산으로 융합",
       "repos": [
         "libeigen/eigen"
       ],
@@ -17969,7 +17969,7 @@
         "numerical-drift"
       ],
       "category": "convergence-control",
-      "name": "fp32 잡음 바닥(_ALPHA_NOISE_EPS × |q1|)을 수렴 허용오차에 반영해 도달 불가능한 gtol 로 헛반복하지 않기",
+      "name": "fp32 잡음 바닥(_ALPHA_NOISE_EPS × /q1/)을 수렴 허용오차에 반영해 도달 불가능한 gtol 로 헛반복하지 않기",
       "repos": [
         "google-deepmind/mujoco_warp"
       ],
@@ -17982,7 +17982,7 @@
         "wallclock-eval-cost"
       ],
       "category": "linear-algebra",
-      "name": "헤시안 분해 캐시(블록 희소 슈퍼노달)를 순전파·기울기에서 공유",
+      "name": "전처리 분해/적용 분리",
       "repos": [
         "DLR-RM/CAPOF",
         "ImperialCollegeLondon/sharpy",
@@ -18026,7 +18026,7 @@
         "wallclock-eval-cost"
       ],
       "category": "convergence-control",
-      "name": "실패·비물리 결과는 목적값 0 으로 처리",
+      "name": "실패·발산한 시뮬은 목적값을 큰 값(value_if_failed)으로 두어 진화에서 자연 도태",
       "repos": [
         "UCBCFD/AirDbM",
         "jbussemaker/SBArchOpt",
@@ -18143,7 +18143,7 @@
         "memory-bandwidth"
       ],
       "category": "speculative-decoding",
-      "name": "초안 모델을 따로 두지 않고 목표 모델 은닉 특징(+직전 토큰 임베딩)에서 다음 특징을 외삽하는 1층 헤드로 초안 생성, lm_head·임베딩은 목표 모델 것 공유",
+      "name": "초안 모델을 따로 두지 않고 목표 모델 은닉 특징(+직전 토큰 임베딩)에서 다음 특징을 외삽하는 1층 헤드로 초안 생성",
       "repos": [
         "SafeAILab/EAGLE"
       ],
@@ -18246,7 +18246,7 @@
         "wallclock-eval-cost"
       ],
       "category": "warm-start-continuation",
-      "name": "곡률 정보 없는 첫 스텝은 1/|d|, 이후는 alpha=1 로 시작",
+      "name": "곡률 정보 없는 첫 스텝은 1//d/, 이후는 alpha=1 로 시작",
       "repos": [
         "PatWie/CppNumericalSolvers"
       ],
@@ -18271,7 +18271,7 @@
         "memory-bandwidth"
       ],
       "category": "cache-blocking",
-      "name": "mc=256, kc=128 블록으로 A 블록을 L2 에 유지",
+      "name": "GotoBLAS/BLIS 5중 루프 — jc(nc",
       "repos": [
         "OpenMathLib/OpenBLAS",
         "flame/blis",
@@ -18302,7 +18302,7 @@
         "recompilation"
       ],
       "category": "memory-layout",
-      "name": "환경별 에이전트 상태·unroll 을 학습자 쪽 고정 크기 Aggregator/UnrollStore 에 보관, 리셋은 인덱스 where",
+      "name": "사전 할당 + atomic append + overflow 플래그",
       "repos": [
         "PatWie/CppNumericalSolvers",
         "SafeAILab/EAGLE",
@@ -18379,7 +18379,7 @@
         "postprocessing-cost"
       ],
       "category": "quantization",
-      "name": "int32 누산을 Q31 배율(multiplier)·시프트로 int8로 재양자화(doubling high mul + 반올림 시프트)",
+      "name": "int32 누산 → (행 오프셋×B zero-point",
       "repos": [
         "ARM-software/CMSIS-NN",
         "pytorch/FBGEMM"
@@ -18418,7 +18418,7 @@
         "wallclock-eval-cost"
       ],
       "category": "divergence",
-      "name": "할당 없는 RK4 + 슈퍼샘플링(내부 스텝) + 입력 1차 홀드",
+      "name": "고정 dt로 분기·꼬리 지연 제거",
       "repos": [
         "JSBSim-Team/jsbsim",
         "JuliaControl/ModelPredictiveControl.jl",
@@ -18473,7 +18473,7 @@
         "launch-overhead"
       ],
       "category": "communication-overlap",
-      "name": "모든 파라미터 기울기를 하나의 평탄 버퍼로 cat 해 all_reduce 1회",
+      "name": "multi_gpu_grad_sync='flat_allreduce' 로 DDP 대신 평탄 기울기 all_reduce 선택",
       "repos": [
         "Denys88/rl_games",
         "vwxyzjn/cleanrl"
@@ -18542,7 +18542,7 @@
         "lock-contention"
       ],
       "category": "thread-sync-reduction",
-      "name": "float 비트를 부호 뒤집기로 uint 순서 보존 키로 바꾸고 (깊이|인덱스) 를 uint64 하나로 묶어 atomic_max 한 번에 argmax, 비교 후에만 원자 연산",
+      "name": "float 비트를 부호 뒤집기로 uint 순서 보존 키로 바꾸고 (깊이/인덱스) 를 uint64 하나로 묶어 atomic_max 한 번에 argmax",
       "repos": [
         "newton-physics/newton"
       ],
@@ -18554,7 +18554,7 @@
         "numerical-drift"
       ],
       "category": "verification",
-      "name": "부동소수는 |e-a| <= tol*max(|e|,|a|,1) 로만 느슨하게, 1e-6 초과는 명시 허가, 정수·문자열·3 vs 3.0 은 정확히",
+      "name": "부동소수는 /e-a/ <= tol*max(/e/,/a/,1) 로만 느슨하게, 1e-6 초과는 명시 허가, 정수·문자열·3 vs 3.0 은 정확히",
       "repos": [
         "erkamyaman/rust-anything"
       ],
@@ -18579,7 +18579,7 @@
         "numerical-drift"
       ],
       "category": "precision",
-      "name": "융합 커널을 --fmad=false 와 _rn 내장 함수로 빌드해 파이썬 참조 경로와 비트 단위 일치",
+      "name": "검증 빌드 --fmad=false",
       "repos": [
         "ECLIPSE-AI4Science/gradsolve",
         "ModelCloud/GPTQModel",
@@ -18608,7 +18608,7 @@
         "numerical-drift"
       ],
       "category": "kernel-fusion",
-      "name": "정규화층의 채널 스케일(·편향)을 바로 뒤 Linear 가중치에 접어 넣어 실행 연산 제거",
+      "name": "conv/linear 뒤의 BatchNorm·scale·bias·add, 앞의 pad를 가중치·바이어스·패딩 인자에 상수 접기",
       "repos": [
         "ARM-software/armnn",
         "apple/coremltools",
@@ -18633,7 +18633,7 @@
         "host-sync"
       ],
       "category": "verification",
-      "name": "핫 경로를 forbid_cuda_sync() 스코프로 감싸 torch.cuda.set_sync_debug_mode('error') — 숨은 호스트 동기화를 즉시 예외로(스레드별 스택 중재로 중첩·교차 안전)",
+      "name": "핫 경로를 forbid_cuda_sync() 스코프로 감싸 torch.cuda.set_sync_debug_mode('error')",
       "repos": [
         "deepseek-ai/DeepInfer"
       ],
@@ -18666,7 +18666,7 @@
         "developer-time"
       ],
       "category": "differentiation",
-      "name": "헤더 전용 전진 모드 이중수 자동미분",
+      "name": "ForwardDiff 듀얼수 기울기(소수 파라미터) + 유한차분 대안",
       "repos": [
         "JuliaControl/ControlSystemIdentification.jl",
         "samayala22/tinyvlm"
@@ -18705,7 +18705,7 @@
         "numerical-drift"
       ],
       "category": "precision",
-      "name": "데이터 정밀도 기본 fp32(16/64 선택)",
+      "name": "소비자 GPU는 FP32 기본",
       "repos": [
         "astroautomata/PySR",
         "leadsgroup/RCAIDE_LEADS",
@@ -18757,7 +18757,7 @@
         "numerical-drift"
       ],
       "category": "low-precision-training",
-      "name": "정방향은 BF16 파라미터, 갱신은 FP32 마스터 사본(샤드만)에서 하고 결과를 BF16로 내려 씀",
+      "name": "FP32GradientAccumulator — FP32 가중치 사본과 FP32 기울기를 하나의 큰 평탄 버퍼 view로 두고",
       "repos": [
         "huggingface/nanotron",
         "karpathy/llm.c"
@@ -18782,7 +18782,7 @@
         "optimizer-state-memory"
       ],
       "category": "low-precision-training",
-      "name": "FP8 학습에서 역전파용 활성은 FP8(어텐션 뒤 Linear 입력은 E5M6, 2의 거듭제곱 스케일)로 캐시하고 Adam 모멘트는 BF16, 마스터 가중치·기울기는 FP32; 임베딩·출력헤드·게이트·정규화·어텐션은 원래 정밀도",
+      "name": "FP8 학습에서 역전파용 활성은 FP8(어텐션 뒤 Linear 입력은 E5M6",
       "repos": [
         "ref/deepseek"
       ],
@@ -18807,7 +18807,7 @@
         "numerical-drift"
       ],
       "category": "low-precision-training",
-      "name": "텐서별 amax 이력(기본 1024)을 굴려 max/most_recent 로 다음 스텝 스케일 결정 — scale = (FP8_MAX/amax)/2^margin, 모든 텐서를 커널 1회(bulk)로 갱신",
+      "name": "텐서별 amax 이력(기본 1024)을 굴려 max/most_recent 로 다음 스텝 스케일 결정",
       "repos": [
         "KellerJordan/modded-nanogpt",
         "NVIDIA/TransformerEngine",
@@ -18821,7 +18821,7 @@
         "tensor-core-underuse"
       ],
       "category": "low-precision-training",
-      "name": "FP8 학습 동적 스케일 입도 레시피 — 텐서별(cuBLAS), 행별(CUTLASS rowwise), 행별 + 가중치 기울기만 고정밀(ROWWISE_WITH_GW_HP)",
+      "name": "FP8 학습 동적 스케일 입도 레시피 — 텐서별(cuBLAS)",
       "repos": [
         "pytorch/ao"
       ],
@@ -18835,7 +18835,7 @@
         "tensor-core-underuse"
       ],
       "category": "low-precision-training",
-      "name": "활성은 토큰당 128채널 그룹 스케일(amax/448), 가중치는 128x128 블록 스케일로 FP8 E4M3 GEMM, K 루프마다 a_s*b_s 를 곱해 FP32 누적(Triton)",
+      "name": "MoE grouped GEMM 을 FP8 로 — 가중치는 128×128 블록 스케일",
       "repos": [
         "InternLM/xtuner",
         "deepseek-ai/DeepGEMM",
@@ -18848,7 +18848,7 @@
         "numerical-drift"
       ],
       "category": "low-precision-training",
-      "name": "wgmma FP8 누산(정밀 제한)을 K 블록마다 CUDA 코어 FP32 레지스터로 승격하며 스케일 곱해 누적",
+      "name": "FP8 PV MMA 의 부정확 누산기(Ada/Hopper)를 짧게 쓰고 FP32 레지스터로 옮기는 2단 누산",
       "repos": [
         "deepseek-ai/DeepGEMM",
         "thu-ml/SageAttention"
@@ -18885,8 +18885,8 @@
         "launch-overhead",
         "network-bandwidth"
       ],
-      "category": "multi-device",
-      "name": "FSDP2 에서 가중치를 FP8 로 캐스팅한 뒤 all-gather(통신량 절반), 모든 가중치 amax 는 _foreach_norm(inf)+stack 으로 all-reduce 1회에 미리 계산",
+      "category": "communication-overlap",
+      "name": "FSDP 에서 같은 모양 가중치를 하나로 쌓아 블록별 FP8 스케일을 한 번에 계산",
       "repos": [
         "InternLM/xtuner",
         "pytorch/ao",
@@ -18936,7 +18936,7 @@
         "python-overhead"
       ],
       "category": "diagnose",
-      "name": "같은 env 수로 순수 물리 스텝 SPS(디시메이션 정규화)와 env.step SPS 를 각각 sync 로 감싸 재고 overhead% = 100(1 - env/physics)",
+      "name": "같은 env 수로 순수 물리 스텝 SPS(디시메이션 정규화)와 env.step SPS 를 각각 sync 로 감싸 재고 overhead% = 100(1",
       "repos": [
         "google-deepmind/mujoco_playground"
       ],
@@ -18994,7 +18994,7 @@
         "developer-time"
       ],
       "category": "sim-porting",
-      "name": "CPU→GPU 포팅을 계획→리팩터→번역→평가 라운드로 돌리며, 원본을 {fn}_reference 로 동결해 두고 정확도·성능 스크립트 분리, 마지막 정상 커밋 기록, 단계당 3회 실패 시 중단",
+      "name": "CPU→GPU 포팅을 계획→리팩터→번역→평가 라운드로 돌리며",
       "repos": [
         "NVIDIA/skills"
       ],
@@ -19017,7 +19017,7 @@
         "memory-capacity"
       ],
       "category": "communication-overlap",
-      "name": "FSDP backward_prefetch=BACKWARD_PRE + limit_all_gathers + bf16 MixedPrecision + HYBRID_SHARD",
+      "name": "FSDP backward_prefetch=BACKWARD_PRE + limit_all_gathers + bf16 MixedPrecision + HYBRID_S…",
       "repos": [
         "mlfoundations/open_lm"
       ],
@@ -19091,7 +19091,7 @@
         "memory-roundtrip"
       ],
       "category": "kernel-fusion",
-      "name": "온라인 softmax로 최대·합을 한 번에 구하고 손실과 dlogits를 같은 커널에서 써서 정규화된 확률 텐서를 만들지 않음",
+      "name": "lm_head를 FP8로 계산해 e4m3 로짓을 쓰고, NVRTC CUDA 커널 1개가 softcap·MTP 손실과 e5m2 로짓 기울기를 한 패스로",
       "repos": [
         "KellerJordan/modded-nanogpt",
         "karpathy/llm.c"
@@ -19105,7 +19105,7 @@
         "tensor-core-underuse"
       ],
       "category": "tensor-cores",
-      "name": "역양자화를 별도 커널로 풀지 않고 matmul(과 뒤따르는 원소별 연산)의 입력 적재 단계에 융합하는 컴파일러 패스",
+      "name": "4비트 가중치를 공유메모리 타일 적재 중에 역양자화, ldmatrix + mma.sync m16n8k16 이중 버퍼 GEMM",
       "repos": [
         "bitsandbytes-foundation/bitsandbytes",
         "mlc-ai/mlc-llm",
@@ -19132,7 +19132,7 @@
         "python-overhead"
       ],
       "category": "kernel-fusion",
-      "name": "GPTQ 블록 안 열 루프를 CUDA 커널 하나로 — CTA 1개 = 출력 행 1개, 레인 1개 = 열 1개를 레지스터에 두고 피벗 레인이 공유메모리로 오차를 알린 뒤 남은 열이 갱신",
+      "name": "GPTQ 블록 안 열 루프를 CUDA 커널 하나로",
       "repos": [
         "ModelCloud/GPTQModel"
       ],
@@ -19157,7 +19157,7 @@
         "memory-capacity"
       ],
       "category": "kernel-fusion",
-      "name": "출력 투영(LM 헤드)을 청크 안에서 수행하며 청크별 교차 엔트로피 합산, CE 함수만 컴파일",
+      "name": "LM 헤드 matmul + CE 를 토큰 청크 단위로 — 청크 로짓만 만들고 즉시 손실·기울기 계산, 로짓 버퍼 재사용",
       "repos": [
         "apple-aiml-research/ml-cross-entropy",
         "huggingface/trl",
@@ -19188,7 +19188,7 @@
         "memory-roundtrip"
       ],
       "category": "kernel-fusion",
-      "name": "정렬된 토큰을 Triton _padded_copy(autotune BLOCK_X 64~256)로 전문가 구간에 모아 grouped GEMM",
+      "name": "ScatterMoE(Triton)·SonicMoE",
       "repos": [
         "axolotl-ai-cloud/axolotl",
         "databricks/megablocks",
@@ -19202,7 +19202,7 @@
         "memory-bandwidth"
       ],
       "category": "kernel-fusion",
-      "name": "융합 LayerNorm(contrib 은 행 크기별 커널 특성 템플릿 + 반-CUDA 역전파)",
+      "name": "RMSNorm/LayerNorm/SwiGLU/GeGLU/RoPE 를 행 단위 Triton 커널로 융합, rstd 만 저장해 역전파 재계산",
       "repos": [
         "NVIDIA/apex",
         "facebookresearch/xformers",
@@ -19217,8 +19217,8 @@
         "memory-roundtrip",
         "python-overhead"
       ],
-      "category": "kernel-fusion",
-      "name": "관측·보상·종료 판정을 커널 하나로 융합(텐서 연산 수십 개 대체)",
+      "category": "training-loop",
+      "name": "관측·보상·종료·리셋 커널 융합",
       "repos": [
         "PKU-Alignment/safety-gymnasium",
         "gyuLee21/2026_AI_Pilot_Challenge-1st_Solution",
@@ -19232,7 +19232,7 @@
         "memory-bandwidth"
       ],
       "category": "kernel-fusion",
-      "name": "파라미터·기울기·모멘텀을 한 번 읽고 한 번 쓰는 원소별 Triton 융합 업데이트",
+      "name": "Adam 의 m·v·p 갱신·편향 보정·가중치 감쇠·기울기 역스케일을 원소당 한 번 로드/스토어로 융합(ILP 4)",
       "repos": [
         "NVIDIA/apex",
         "karpathy/nanoGPT",
@@ -19284,7 +19284,7 @@
         "memory-roundtrip"
       ],
       "category": "kernel-fusion",
-      "name": "잔차 더하기+편향+LayerNorm 을 한 커널로, 스레드당 VPT 원소를 벡터 복사로 레지스터에 올리고 (합, 제곱합) 쌍을 BlockReduce 한 번으로 평균·분산 계산",
+      "name": "잔차 더하기+편향+LayerNorm 을 한 커널로",
       "repos": [
         "NVIDIA/TensorRT"
       ],
@@ -19357,7 +19357,7 @@
         "memory-capacity"
       ],
       "category": "memory-saving",
-      "name": "torch.fx 로 모델을 추적해 '순차 대상' 모듈 경계로 부분그래프 분할, 부분그래프 하나씩 보정·압축하고 출력만 다음 부분그래프로 전달(추적 불가 코드는 AST 자동 래핑)",
+      "name": "torch.fx 로 모델을 추적해 '순차 대상' 모듈 경계로 부분그래프 분할",
       "repos": [
         "vllm-project/llm-compressor"
       ],
@@ -19403,7 +19403,7 @@
         "pcie-transfer"
       ],
       "category": "communication-overlap",
-      "name": "KV 블록처럼 잘게 쪼개진 H2D 복사를 CUDA 복사 엔진 대신 GPUDirect RDMA NIC 로 — PCIe 를 채우고 SM 을 쓰지 않음; 층별로 forward 와 겹침",
+      "name": "KV 블록처럼 잘게 쪼개진 H2D 복사를 CUDA 복사 엔진 대신 GPUDirect RDMA NIC 로",
       "repos": [
         "deepseek-ai/DeepInfer"
       ],
@@ -19416,7 +19416,7 @@
         "uncoalesced-access"
       ],
       "category": "cache-blocking",
-      "name": "PackMatrixA/PackMatrixB 로 연속 버퍼에 재배치(B 는 한 번만 패킹해 재사용)",
+      "name": "A 는 L2 로 한 번 패킹(ICOPY), B 는 3*UNROLL_N 열씩 잘게 패킹(OCOPY) 하고 곧바로 커널 호출",
       "repos": [
         "OpenMathLib/OpenBLAS",
         "flame/blis",
@@ -19482,7 +19482,7 @@
         "memory-roundtrip"
       ],
       "category": "thread-sync-reduction",
-      "name": "토픽 데이터를 2의 거듭제곱 크기 링 버퍼에 두고 원자적 세대 번호(fetch_add)로 쓰기 위치 결정, 구독자는 마지막 세대와 비교해 새 데이터·누락을 판단, 뒤처지면 가장 오래된 유효 세대로 건너뜀",
+      "name": "토픽 데이터를 2의 거듭제곱 크기 링 버퍼에 두고 원자적 세대 번호(fetch_add)로 쓰기 위치 결정",
       "repos": [
         "nextpilot/nextpilot-flight-control"
       ],
@@ -19517,7 +19517,7 @@
         "correctness-risk"
       ],
       "category": "codegen",
-      "name": "정적 sparse LU 펼침 + 잔차 검사, 생성 코드 해시 변경 시 최엄격 검사 복귀",
+      "name": "생성 코드 해시·잔차 검사",
       "repos": [
         "ECLIPSE-AI4Science/gradsolve"
       ],
@@ -19753,7 +19753,7 @@
         "latency-bound"
       ],
       "category": "communication-overlap",
-      "name": "전문가 부하 allreduce 를 torch.distributed 대신 커널 안에서 NVSHMEM putmem_signal(노드 간) + NVLink 시스템 원자 플래그(노드 내)로 수행하고 cg::this_grid().sync() 로 이어 붙임",
+      "name": "전문가 부하 allreduce 를 torch.distributed 대신 커널 안에서 NVSHMEM putmem_signal",
       "repos": [
         "NVIDIA/nvshmem",
         "deepseek-ai/DeepEP",
@@ -19870,7 +19870,7 @@
         "python-overhead"
       ],
       "category": "training-loop",
-      "name": "텐서 관측이면 numpy 변환 없이 ppo_device 로 바로, 행동도 텐서로 env 에 전달",
+      "name": "롤아웃·GAE·업데이트 GPU 상주",
       "repos": [
         "Denys88/rl_games",
         "gyuLee21/2026_AI_Pilot_Challenge-1st_Solution",
@@ -20070,7 +20070,7 @@
         "wallclock-eval-cost"
       ],
       "category": "thread-sync-reduction",
-      "name": "제약 그래프 탐욕 색칠로 같은 색 제약을 락 없이 병렬 풀이(넘친 것은 직렬)",
+      "name": "간선을 그룹 단위로 색칠해 같은 색 안에서는 원자연산 없이 스레드 병렬 누적, 색칠 효율이 낮으면 간선 루프+점 루프 reducer 전략으로 전환",
       "repos": [
         "NVIDIA-Omniverse/PhysX",
         "WIAS-PDELib/VoronoiFVM.jl",
@@ -20169,7 +20169,7 @@
         "sample-efficiency"
       ],
       "category": "optimizer-design",
-      "name": "질문마다 G 개(64) 답을 샘플해 보상을 (r-mean)/std 로 정규화한 상대 이점을 쓰고 가치망(critic)을 없앰; KL 은 보상이 아니라 손실에 비편향 추정기로",
+      "name": "질문마다 G 개(64) 답을 샘플해 보상을 (r-mean)/std 로 정규화한 상대 이점을 쓰고 가치망(critic)을 없앰",
       "repos": [
         "ref/deepseek"
       ],
@@ -20194,7 +20194,7 @@
         "postprocessing-cost"
       ],
       "category": "postprocessing-reduction",
-      "name": "temperature·min-P·범주 표본을 softmax 없이 로짓 한 번 훑기로 — argmax(l/T + Gumbel), min-P 는 l >= max + ln(min_p)",
+      "name": "temperature·min-P·범주 표본을 softmax 없이 로짓 한 번 훑기로",
       "repos": [
         "turboderp-org/exllamav3"
       ],
@@ -20235,7 +20235,7 @@
         "memory-capacity"
       ],
       "category": "multi-device",
-      "name": "첫 인덱스 슬랩 분할 + shard_map 안 lax.ppermute 로 2행 헤일로 교환",
+      "name": "헤일로 교환 + 통신 숨기기",
       "repos": [
         "giovannicatalani/jax-rans",
         "omlins/ParallelStencil.jl"
@@ -20247,7 +20247,7 @@
         "instruction-throughput"
       ],
       "category": "precision",
-      "name": "fast-aggregation — int8 부분합을 vrhaddq_s8(반올림 반값 덧셈) 로 트리 합산해 넓히기(widen) 없이 누적, 스케일은 나중에 2^단계로 보정",
+      "name": "fast-aggregation — int8 부분합을 vrhaddq_s8(반올림 반값 덧셈) 로 트리 합산해 넓히기(widen) 없이 누적",
       "repos": [
         "microsoft/T-MAC"
       ],
@@ -20351,7 +20351,7 @@
         "tail-latency"
       ],
       "category": "scheduling-batching",
-      "name": "호출 스레드가 싼 작업부터 먼저 처리하고 headMs(150 ms) 안에 못 끝날 때만 워커를 기동. 이후 워커는 비싼 쪽 끝, 호출 스레드는 싼 쪽 끝에서 와서 만난다",
+      "name": "호출 스레드가 싼 작업부터 먼저 처리하고 headMs(150 ms) 안에 못 끝날 때만 워커를 기동. 이후 워커는 비싼 쪽 끝",
       "repos": [
         "CNCKitchen/meshStep"
       ],
@@ -20537,7 +20537,7 @@
         "tensor-core-underuse"
       ],
       "category": "cache-blocking",
-      "name": "블록·워프·스레드 3단 타일링과 레지스터 외적 누적",
+      "name": "블록 타일(smem) → 워프 타일 → 스레드 타일(레지스터 외적) 3단 계층 타일링",
       "repos": [
         "NVIDIA/cutlass",
         "leimao/CUDA-GEMM-Optimization",
@@ -20589,7 +20589,7 @@
         "wallclock-eval-cost"
       ],
       "category": "kernel-structure",
-      "name": "탐색 변수와 무관한 중간량(성분별 차이)을 한 번만 계산해 재사용",
+      "name": "고정된 광학 상태에만 의존하는 값(파장별 굴절률 등)을 평가 epoch 동안 메모, 상수 파장 배열은 한 원소만 평가 후 브로드캐스트",
       "repos": [
         "SciML/FiniteVolumeMethod.jl",
         "camUrban/PteraSoftware",
@@ -20606,7 +20606,7 @@
         "wallclock-eval-cost"
       ],
       "category": "vectorization",
-      "name": "9계수 NASA 열역학 다항식과 도함수를 공유 logT 인자를 받는 Fortran elemental Horner 형식으로 작성해 거듭제곱 호출 제거 및 벡터화 유도",
+      "name": "9계수 NASA 열역학 다항식과 도함수를 공유 logT 인자를 받는 Fortran elemental Horner 형식으로 작성해 거듭제곱 호출 제거 및 벡터화…",
       "repos": [
         "nasa/cea"
       ],
@@ -20687,8 +20687,8 @@
       "bottlenecks": [
         "correctness-risk"
       ],
-      "category": "verification",
-      "name": "핫 루프에서 쓰이지 않는 계산을 지우고 결과가 바뀌지 않는지 계약 테스트",
+      "category": "training-loop",
+      "name": "롤아웃에서 안 쓰는 계산 제거 + 계약 테스트",
       "repos": [
         "gyuLee21/2026_AI_Pilot_Challenge-1st_Solution"
       ],
@@ -20770,7 +20770,7 @@
         "sample-efficiency"
       ],
       "category": "optimizer-design",
-      "name": "파라미터 종류별 옵티마이저 분리(은닉 2D=Muon, 임베딩·헤드·게인·바이어스=AdamW)",
+      "name": "multi_transform/masked — 파라미터 라벨별로 다른 변환(행렬=Muon, 나머지=Adam)",
       "repos": [
         "KellerJordan/Muon",
         "MoonshotAI/Moonlight",
@@ -20809,7 +20809,7 @@
         "wallclock-eval-cost"
       ],
       "category": "training-loop",
-      "name": "초기조건 풀을 미리 만들어 두고 끝난 env 만 인덱스 gather 로 리셋",
+      "name": "초기조건 풀 + 마스크 리셋",
       "repos": [
         "Farama-Foundation/Gymnasium-Robotics",
         "TensorAeroSpace/TensorAeroSpace",
@@ -20873,7 +20873,7 @@
         "wallclock-eval-cost"
       ],
       "category": "differentiation",
-      "name": "안쪽 풀이를 미분 가능한 연산자(Callback)로 감싸 해 위치에서 야코비안·헤시안 제공",
+      "name": "근찾기 반복을 AD로 추적하지 않고 음함수 정리(ImplicitAD.implicit)로 해의 도함수 계산",
       "repos": [
         "byuflowlab/CCBlade.jl",
         "nasa/condor"
@@ -21054,7 +21054,7 @@
         "postprocessing-cost"
       ],
       "category": "postprocessing-reduction",
-      "name": "평가 루프를 torch.inference_mode + 장치 상주 누적(보상·길이·done 마스크)으로",
+      "name": "평가·롤아웃을 inference_mode 로 돌려 autograd 기록 비용 제거",
       "repos": [
         "google-deepmind/mujoco_playground"
       ],
@@ -21194,7 +21194,7 @@
         "numerical-drift"
       ],
       "category": "convergence-control",
-      "name": "불안정 처방 순서 — lr 을 5~10배 키워 불안정 확인 → warmup(초기) → gradient clipping → 옵티마이저 변경 → pre-norm·잔차 0 초기화 → 마지막에 lr 낮추기",
+      "name": "불안정 처방 순서 — lr 을 5~10배 키워 불안정 확인 → warmup",
       "repos": [
         "google-research/tuning_playbook"
       ],
@@ -21205,7 +21205,7 @@
         "measurement-error"
       ],
       "category": "measurement",
-      "name": "CI 벤치를 시간 대신 CPU 명령어 수(CodSpeed 시뮬레이션, --jobs 자식 프로세스 포함)로 측정해 러너와 무관하게 만들고, 시스템 호출이 중요한 콜드스타트만 벽시계로 따로 측정",
+      "name": "CI 벤치를 시간 대신 CPU 명령어 수(CodSpeed 시뮬레이션",
       "repos": [
         "pylint-dev/pylint"
       ],
@@ -21240,7 +21240,7 @@
         "instruction-throughput"
       ],
       "category": "quantization",
-      "name": "내적(vdot, __ARM_FEATURE_DOTPROD)·INT8 행렬곱(i8mm, __ARM_FEATURE_MATMUL_INT8) 인트린식",
+      "name": "AVX2/AVX-512: vpmaddubsw(u8×s8→s16 쌍합) + vpmaddwd(×1 로 s32 확장) + vpaddd",
       "repos": [
         "ARM-software/acle",
         "ARM-software/kleidiai",
@@ -21254,7 +21254,7 @@
         "tensor-core-underuse"
       ],
       "category": "low-precision-training",
-      "name": "양자화 einsum: 피연산자 int8 로 lax.dot_general(preferred_element_type=int32), 서로 다른 int dtype 은 최소 공통형으로 맞춤(자동 int32 승격 방지), 그래디언트도 int8 옵션",
+      "name": "양자화 einsum: 피연산자 int8 로 lax.dot_general(preferred_element_type=int32)",
       "repos": [
         "google/praxis"
       ],
@@ -21289,7 +21289,7 @@
         "memory-capacity"
       ],
       "category": "parallelism-model",
-      "name": "파이프라인 1F1B(워밍업 PP-rank-1개 정방향 후 1정방향1역방향) + 가상 단계 인터리브로 버블 축소",
+      "name": "PipelineEngine의 AllForwardAllBackward / OneForwardOneBackward 엔진",
       "repos": [
         "NVIDIA/Megatron-LM",
         "huggingface/nanotron",
@@ -21304,7 +21304,7 @@
         "thread-oversubscription"
       ],
       "category": "measurement",
-      "name": "변형을 별도 프로세스로 교대 실행해 중앙값 비교",
+      "name": "기준선 저장 없이 두 git ref 를 같은 기계에서 교대 실행(새 인터프리터",
       "repos": [
         "EL4CTEO/fast-anything",
         "JustVugg/colibri",
@@ -21396,7 +21396,7 @@
         "instruction-throughput"
       ],
       "category": "simd-intrinsics",
-      "name": "함수 다중 버전(target_version/target_clones) + __ARM_FEATURE_* 매크로로 기능별 커널 자동 선택",
+      "name": "llamafile_sgemm 진입 시 X86_HAVE(AVX/FMA/AVX2/AVX512F/VNNI/BF16…) 로 판별해 파일별(…_amd_avx2.cpp",
       "repos": [
         "ARM-software/CMSIS-NN",
         "ARM-software/acle",
@@ -21431,7 +21431,7 @@
         "load-imbalance",
         "wallclock-eval-cost"
       ],
-      "category": "gradient-free",
+      "category": "cpu-parallel",
       "name": "비동기 섬 모델 — 섬마다 독립 진화, 토폴로지 따라 이주(병렬성과 다양성을 동시에)",
       "repos": [
         "astroautomata/PySR",
@@ -21504,7 +21504,7 @@
         "wallclock-eval-cost"
       ],
       "category": "differentiation",
-      "name": "희소성 추적(SparseConnectivityTracer) + 그래프 색칠로 야코비안·헤시안을 적은 방향 미분 수로 계산",
+      "name": "그래프 컬러링(SparseMatrixColorings)과 DifferentiationInterface로 희소 야코비안을 색채 수(O(χ)) 패스로 계산",
       "repos": [
         "JuliaControl/ModelPredictiveControl.jl",
         "OpenMDAO/Aviary",
@@ -21566,7 +21566,7 @@
         "preprocessing-cost"
       ],
       "category": "kernel-fusion",
-      "name": "MoE 그룹 GEMM 용 — 오프셋으로 나뉜 가변 길이 그룹마다 행별 FP8 스케일을 (행 블록 x 그룹) 2D 그리드 Triton 커널 하나로, 블록·워프는 autotune",
+      "name": "MoE 그룹 GEMM 용 — 오프셋으로 나뉜 가변 길이 그룹마다 행별 FP8 스케일을 (행 블록 x 그룹) 2D 그리드 Triton 커널 하나로",
       "repos": [
         "pytorch/ao"
       ],
@@ -21627,7 +21627,7 @@
         "recompilation"
       ],
       "category": "jit-compilation",
-      "name": "장치별 C++/CUDA 확장을 첫 사용 시 torch.utils.cpp_extension.load 로 JIT 빌드하고 빌드 디렉터리에 torch 버전 파일을 남겨 버전이 바뀔 때만 재빌드",
+      "name": "장치별 C++/CUDA 확장을 첫 사용 시 torch.utils.cpp_extension.load 로 JIT 빌드하고 빌드 디렉터리에 torch 버전 파일을…",
       "repos": [
         "huggingface/optimum-quanto"
       ],
@@ -21640,7 +21640,7 @@
         "recompilation"
       ],
       "category": "jit-compilation",
-      "name": "프리미티브 캐시 — 생성된 프리미티브를 키(연산·형태·속성) 로 LRU 보관해 JIT 재생성 회피",
+      "name": "CodeCache — shared_lock 으로 조회",
       "repos": [
         "deepseek-ai/DeepJIT",
         "libxsmm/libxsmm",
@@ -21887,7 +21887,7 @@
         "memory-bandwidth"
       ],
       "category": "kv-cache",
-      "name": "KV4 — SmoothAttention(키의 채널 이상치를 쿼리 쪽으로 옮기는 스케일)으로 4비트 KV 오차 완화, 어텐션 커널에서 역양자화해 메모리 대역 한계형으로",
+      "name": "KV4 — SmoothAttention(키의 채널 이상치를 쿼리 쪽으로 옮기는 스케일)으로 4비트 KV 오차 완화",
       "repos": [
         "InternLM/lmdeploy",
         "alibaba/MNN",
@@ -21916,7 +21916,7 @@
         "preprocessing-cost"
       ],
       "category": "scheduling-batching",
-      "name": "워커들이 보내는 KV 블록 저장·삭제 이벤트로 라우터가 전역 radix 트리(블록 해시 체인)를 유지해 요청마다 워커별 접두사 겹침 블록 수를 계산, 한 워커만 남으면 조기 종료",
+      "name": "워커들이 보내는 KV 블록 저장·삭제 이벤트로 라우터가 전역 radix 트리(블록 해시 체인)를 유지해 요청마다 워커별 접두사 겹침 블록 수를 계산",
       "repos": [
         "ai-dynamo/dynamo"
       ],
@@ -22059,7 +22059,7 @@
         "latency-bound"
       ],
       "category": "multi-device",
-      "name": "수신 버퍼를 -0.0 으로 채워 두고 값이 -0 이 아니게 될 때까지 데이터 자체를 폴링 — 별도 플래그·배리어 없는 one-shot all-reduce, 3중 버퍼 순환 청소",
+      "name": "수신 버퍼를 -0.0 으로 채워 두고 값이 -0 이 아니게 될 때까지 데이터 자체를 폴링",
       "repos": [
         "NVIDIA/TensorRT-LLM"
       ],
@@ -22095,7 +22095,7 @@
         "register-pressure"
       ],
       "category": "registers-occupancy",
-      "name": "스칼라 상수 4개(ln2_hi, ln2_lo, c0, c2) 를 구조체에 나란히 두고 vld1q 한 번으로 한 레지스터에 적재, vfmsq_laneq/vfmaq_laneq 로 레인 지정 FMA — 상수 레지스터 4개를 1개로",
+      "name": "스칼라 상수 4개(ln2_hi, ln2_lo, c0",
       "repos": [
         "ARM-software/optimized-routines"
       ],
@@ -22108,7 +22108,7 @@
         "lock-contention"
       ],
       "category": "problem-structure",
-      "name": "큰 섬의 제약을 물체를 공유하지 않는 split(색)들로 나누고, 원자 64비트 상태(split|iteration|item)를 fetch_add(배치 크기)로 받아 여러 스레드가 같은 섬을 반복",
+      "name": "큰 섬의 제약을 물체를 공유하지 않는 split(색)들로 나누고",
       "repos": [
         "jrouwe/JoltPhysics"
       ],
@@ -22131,7 +22131,7 @@
         "load-imbalance"
       ],
       "category": "parallelism-model",
-      "name": "선형 어텐션 시퀀스 병렬의 직렬 send-recv 사슬을 로컬 KV 상태 계산 + AllGather 로 교체, varlen ring attention 으로 패딩 제거",
+      "name": "선형 어텐션 시퀀스 병렬의 직렬 send-recv 사슬을 로컬 KV 상태 계산 + AllGather 로 교체",
       "repos": [
         "ref/minimax"
       ],
@@ -22156,7 +22156,7 @@
         "memory-capacity"
       ],
       "category": "communication-overlap",
-      "name": "하드웨어 세대별 기본 XLA 옵션 — latency hiding scheduler(재실행 2회), async all-gather/collective-permute/집합통신 융합, compute-collective 겹침, scoped VMEM 한도 상향, 호스트 전송 겹침 한도 24",
+      "name": "LIBTPU 플래그: async collective fusion",
       "repos": [
         "AI-Hypercomputer/maxdiffusion",
         "apple/axlearn",
@@ -22209,8 +22209,8 @@
         "python-overhead",
         "tail-latency"
       ],
-      "category": "launch-sync",
-      "name": "탐욕 맵 융합(greedy_fuse)으로 이웃 맵·병렬 맵을 하나로 합쳐 중간 배열 왕복 제거",
+      "category": "divergence",
+      "name": "독립 작업 여러 개를 launch 하나로",
       "repos": [
         "ECLIPSE-AI4Science/gradsolve",
         "LMCache/LMCache",
@@ -22267,7 +22267,7 @@
         "python-overhead"
       ],
       "category": "diagnose",
-      "name": "함수 데코레이터로 NVTX 범위(@nvtxp)와 MPI 리듀스되는 채널 타이머(@cr, 호출 수·min·max·합) 계측",
+      "name": "벽시계 → Nsight Systems → Nsight Compute",
       "repos": [
         "ArnauMiro/pyLowOrder",
         "EL4CTEO/fast-anything",
@@ -22290,7 +22290,7 @@
         "wallclock-eval-cost"
       ],
       "category": "convergence-control",
-      "name": "다중 종료 조건(tolfun·tolx·정체·조건수·발산·timeout)",
+      "name": "경사·목적·스텝 크기 수렴 + persistence(연속 충족 횟수) + 같은 점에 겹친 궤적 종료",
       "repos": [
         "CMA-ES/pycma",
         "idaholab/raven"
@@ -22326,7 +22326,7 @@
         "pcie-transfer"
       ],
       "category": "memory-saving",
-      "name": "AlignDevicesHook — 모듈 forward 직전 weights_map(CPU/디스크)에서 실행 장치로 가중치를 올리고 직후 meta 로 되돌려, GPU 에는 한 모듈분 가중치만 상주",
+      "name": "AlignDevicesHook — 모듈 forward 직전 weights_map(CPU/디스크)에서 실행 장치로 가중치를 올리고 직후 meta 로 되돌려",
       "repos": [
         "huggingface/accelerate"
       ],
@@ -22353,7 +22353,7 @@
         "wallclock-eval-cost"
       ],
       "category": "kernel-structure",
-      "name": "필요 없으면 이상점(ideal point) 계산을 끈다",
+      "name": "충돌·고장 등 부가 계산은 필요할 때만",
       "repos": [
         "PatWie/CppNumericalSolvers",
         "Pyomo/pyomo",
@@ -22412,7 +22412,7 @@
         "memory-roundtrip"
       ],
       "category": "thread-sync-reduction",
-      "name": "패킹 상태 배열(kNotStarted/kInProgress/kFinished) 에 compare_exchange_strong — 블록을 처음 쓰는 스레드가 그 행/열 패널을 패킹, 다른 스레드는 기다리지 않고 다음 작업",
+      "name": "패킹 상태 배열(kNotStarted/kInProgress/kFinished) 에 compare_exchange_strong",
       "repos": [
         "google/ruy"
       ],
@@ -22469,7 +22469,7 @@
         "preprocessing-cost"
       ],
       "category": "preprocessing-reduction",
-      "name": "모델 필드 쓰기를 추적해 필요한 set_const 단계만 실행(변경 없으면 no-op)",
+      "name": "모델 상수 변경을 더러움 수준으로 표시해 두고 필요한 만큼만 다시 계산",
       "repos": [
         "google-deepmind/mujoco_playground"
       ],
@@ -22741,7 +22741,7 @@
         "memory-capacity"
       ],
       "category": "memory-saving",
-      "name": "할당 계획기가 텐서 생존 구간으로 버퍼 재사용 인덱스를 만들고, 반복 실행의 메모리 패턴을 기록해 한 번에 큰 블록 할당",
+      "name": "텐서 사용 구간 기록을 크기 내림차순으로 정렬해 겹치지 않는 가장 낮은 오프셋에 배정(greedy-by-size",
       "repos": [
         "Lightning-AI/lightning-thunder",
         "apache/tvm",
@@ -22834,7 +22834,7 @@
         "serialization"
       ],
       "category": "thread-sync-reduction",
-      "name": "랭크 간 스케줄 결과를 /dev/shm 2의 거듭제곱 링버퍼 + 랭크별 lock-free atomic 커서(release/acquire)로 브로드캐스트, 대기는 pause/yield 스핀",
+      "name": "랭크 간 스케줄 결과를 /dev/shm 2의 거듭제곱 링버퍼 + 랭크별 lock-free atomic 커서(release/acquire)로 브로드캐스트",
       "repos": [
         "deepseek-ai/DeepInfer"
       ],
@@ -23014,7 +23014,7 @@
         "memory-bandwidth"
       ],
       "category": "quantization",
-      "name": "uint8→fp16 은 __byte_perm 으로 0x64 지수 바이트를 붙이고 1024 빼기, uint8→fp32 는 0x47(32768) 매직, int4 는 lop3",
+      "name": "uint8→fp16 은 __byte_perm 으로 0x64 지수 바이트를 붙이고 1024 빼기",
       "repos": [
         "IST-DASLab/marlin",
         "InternLM/lmdeploy",
@@ -23076,7 +23076,7 @@
         "host-sync",
         "numerical-drift"
       ],
-      "category": "training-loop",
+      "category": "thread-sync-reduction",
       "name": "최근 128스텝 손실·기울기 노름 평균+6σ 초과 시 step_factor=0 텐서를 곱해 호스트 동기 없이 갱신 생략",
       "repos": [
         "allenai/OLMo-core",
@@ -23123,7 +23123,7 @@
         "network-bandwidth"
       ],
       "category": "communication-overlap",
-      "name": "통신 페이로드를 FP8(+스케일)로 보내 전송 바이트 절반",
+      "name": "FP8 양자화 reduce-scatter — 행 단위 스케일로 FP8",
       "repos": [
         "ByteDance-Seed/Triton-distributed",
         "deepseek-ai/DeepEP",
@@ -23175,7 +23175,7 @@
         "numerical-drift"
       ],
       "category": "kernel-fusion",
-      "name": "SVDQuant — 이상치를 16비트 저랭크 가지 L1·L2 로 흡수하고 잔차만 4비트, 저랭크 down 은 활성 양자화 커널에, up 은 4비트 GEMM 에필로그에 융합해 추가 메모리 왕복 제거",
+      "name": "SVDQuant — 이상치를 16비트 저랭크 가지 L1·L2 로 흡수하고 잔차만 4비트",
       "repos": [
         "nunchux-ai/nunchaku"
       ],
@@ -23199,7 +23199,7 @@
         "memory-capacity"
       ],
       "category": "memory-saving",
-      "name": "n비트 정수 가중치를 int8/16/32/64 컨테이너에 마스크·시프트·OR 로 묶고(n_pack=컨테이너 비트/n) 역방향은 왼쪽 시프트 후 산술 오른쪽 시프트로 풀기",
+      "name": "n비트 정수 가중치를 int8/16/32/64 컨테이너에 마스크·시프트·OR 로 묶고",
       "repos": [
         "intel/neural-compressor"
       ],
@@ -23305,7 +23305,7 @@
         "memory-bandwidth"
       ],
       "category": "simd-intrinsics",
-      "name": "활성 4개(g=4) 의 ±b 조합 합 16개를 표로 만들고(대칭으로 절반만 계산, lut[g] = -lut[15-g]), 가중치 니블을 인덱스로 vqtbl1q_u8 조회해 누적 — 역양자화·곱셈 제거",
+      "name": "활성 4개(g=4) 의 ±b 조합 합 16개를 표로 만들고(대칭으로 절반만 계산",
       "repos": [
         "Vahe1994/AQLM",
         "microsoft/BitNet",
@@ -23367,7 +23367,7 @@
         "tail-latency"
       ],
       "category": "thread-sync-reduction",
-      "name": "manual_gc_interval — 모든 GPU 프로세스가 같은 스텝에 GC해 호스트 중단 시점을 정렬",
+      "name": "Python 자동 GC를 끄고(gc.disable) N스텝마다 모든 랭크가 같은 시점에 gc.collect(1), 영구 객체는 gc.freeze",
       "repos": [
         "NVIDIA-NeMo/Megatron-Bridge",
         "allenai/OLMo-core",
@@ -23382,7 +23382,7 @@
         "lock-contention"
       ],
       "category": "cpu-parallel",
-      "name": "Function.map(n, openmp|thread) — 복제 i 마다 arg/res/iw/w 를 i*sz 로 분할, 메모리 객체 미리 체크아웃해 락 없이 병렬",
+      "name": "Function.map(n, openmp/thread) — 복제 i 마다 arg/res/iw/w 를 i*sz 로 분할, 메모리 객체 미리 체크아웃해 락 없이 병렬",
       "repos": [
         "casadi/casadi"
       ],
@@ -23407,7 +23407,7 @@
         "tail-latency"
       ],
       "category": "divergence",
-      "name": "히스토리 버퍼 첫 푸시 채움을 boolean 인덱싱 대신 torch.where(out=) 로 장치에서",
+      "name": "where/마스크로 리셋·다중 주기",
       "repos": [
         "PKU-Alignment/safety-gymnasium",
         "RobertTLange/gymnax",
@@ -23427,7 +23427,7 @@
         "instruction-throughput"
       ],
       "category": "divergence",
-      "name": "인과·국소 마스크가 필요한 블록만 마스크 반복, 나머지는 마스크 없는 반복",
+      "name": "인과 마스크를 대각선 블록에만 적용(STAGE 분리) — 비대각 블록은 마스크 없는 빠른 경로",
       "repos": [
         "Dao-AILab/flash-attention",
         "triton-lang/triton"
@@ -23465,7 +23465,7 @@
         "memory-bandwidth"
       ],
       "category": "simd-intrinsics",
-      "name": "남은 꼬리는 FirstN 마스크 또는 '마지막 원소가 최상위 레인에 오도록 겹쳐 읽기' 로 처리, 스칼라 꼬리 루프 제거",
+      "name": "memcpy — 0..32·33..128 바이트는 앞·뒤에서 겹쳐 쓰는 고정 로드/저장으로 분기 최소화",
       "repos": [
         "ARM-software/optimized-routines",
         "google/highway",
@@ -23504,7 +23504,7 @@
         "sample-efficiency"
       ],
       "category": "measurement",
-      "name": "출판된 수치 기준값(Schäfer–Turek 등)과 비교하는 별도 벤치 스위트",
+      "name": "같은 달성 오차에서 비교",
       "repos": [
         "CNCKitchen/meshStep",
         "ECLIPSE-AI4Science/gradsolve",
@@ -23548,7 +23548,7 @@
         "tensor-core-underuse"
       ],
       "category": "tensor-cores",
-      "name": "fast_mode 이고 bf16 지원이면 fp32 입력을 bf16 으로 바꿔 BFMMLA 커널(interleaved_bf16fp32_mmla_8x12, hybrid_fp32bf16fp32_mmla), SME2 gemv 경로",
+      "name": "fast_mode 이고 bf16 지원이면 fp32 입력을 bf16 으로 바꿔 BFMMLA 커널(interleaved_bf16fp32_mmla_8x12",
       "repos": [
         "ARM-software/ComputeLibrary",
         "ARM-software/kleidiai",
@@ -23575,7 +23575,7 @@
         "memory-capacity"
       ],
       "category": "linear-algebra",
-      "name": "어셈블러 행렬-벡터 곱으로 행렬 없는 연산자",
+      "name": "JVP 기반 행렬 없는 풀이",
       "repos": [
         "SciML/NonlinearSolve.jl",
         "giovannicatalani/jax-rans",
@@ -23613,7 +23613,7 @@
         "measurement-error"
       ],
       "category": "measurement",
-      "name": "컴파일 시간 따로 출력 후 block_until_ready 를 건 timeit.repeat 로 측정",
+      "name": "warm-up 제외, 배치 앞뒤 sync",
       "repos": [
         "ECLIPSE-AI4Science/gradsolve",
         "Genesis-Embodied-AI/Genesis",
@@ -23645,7 +23645,7 @@
         "wallclock-eval-cost"
       ],
       "category": "autotuning",
-      "name": "커널 최적화 동작(upcast·local·TC·padto) 후보를 프로세스 풀에서 병렬 컴파일(10초 타임아웃·uop 3000 상한), 현재 최선의 3배를 넘으면 측정 중단, 연산량이 최소의 1000배인 후보 제거, 개선이 0.01µs 미만이면 종료",
+      "name": "커널 최적화 동작(upcast·local·TC·padto) 후보를 프로세스 풀에서 병렬 컴파일(10초 타임아웃·uop 3000 상한)",
       "repos": [
         "tinygrad/tinygrad"
       ],
@@ -23657,7 +23657,7 @@
         "wallclock-eval-cost"
       ],
       "category": "autotuning",
-      "name": "플래너가 후보 분해를 실제 실행 시간으로 평가(measure_execution_time), ESTIMATE 모드는 연산 수 휴리스틱, 시간 제한(timelimit) 과 wisdom 저장·재사용",
+      "name": "플래너가 후보 분해를 실제 실행 시간으로 평가(measure_execution_time)",
       "repos": [
         "FFTW/fftw3"
       ],
@@ -23692,7 +23692,7 @@
         "python-overhead"
       ],
       "category": "kernel-structure",
-      "name": "매 추적마다 살아있는 객체에서 정수(단계 종류)·실수(값) 계획 표를 만들고 numba 커널 하나가 모든 면을 통과",
+      "name": "연산별 커널 대신 풀이 전체 하나",
       "repos": [
         "optiland/optiland"
       ],
@@ -23803,7 +23803,7 @@
         "latency-bound"
       ],
       "category": "autotuning",
-      "name": "튜닝은 1비트(Generic / A55ish) — 아웃오브오더 코어는 미세 스케줄에 둔감하므로 인오더 대표 코어 하나만 별도 튜닝",
+      "name": "인오더 Cortex-A53 용 어셈블리 — 128비트 로드를 64비트 LDR + INS 로 쪼개 FMLA 와 이중 발행",
       "repos": [
         "ARM-software/ComputeLibrary",
         "google/XNNPACK",
@@ -23954,7 +23954,7 @@
         "numerical-drift"
       ],
       "category": "precision",
-      "name": "정밀도 필요한 양(거리·지연·위상차)만 FP64, 나머지 FP32",
+      "name": "잔차 FP64 + 반복 FP32",
       "repos": [
         "CNCKitchen/smartInfillGenerator",
         "mberto79/XCALibre.jl",
@@ -23992,7 +23992,7 @@
         "memory-bandwidth"
       ],
       "category": "kv-cache",
-      "name": "MLA 추론에서 wkv_b 를 쿼리 쪽(q_nope)과 출력 쪽에 흡수해 KV 캐시는 압축 잠재(kv_lora_rank)+RoPE 부분만 저장하고 어텐션을 잠재 공간에서 계산",
+      "name": "MLA 추론에서 wkv_b 를 쿼리 쪽(q_nope)과 출력 쪽에 흡수해 KV 캐시는 압축 잠재",
       "repos": [
         "deepseek-ai/DeepSeek-V3"
       ],
@@ -24031,7 +24031,7 @@
         "wallclock-eval-cost"
       ],
       "category": "codegen",
-      "name": "acados 생성 C 솔버로 MPC 실행",
+      "name": "EKF 관측 야코비안·혁신 분산·칼만 이득을 symforce 기호식에서 C++ 템플릿 함수로 생성(공통 부분식 제거, 연산 수 주석)",
       "repos": [
         "learnsyslab/safe-control-gym",
         "meco-group/fatrop",
@@ -24127,7 +24127,7 @@
         "lock-contention"
       ],
       "category": "thread-sync-reduction",
-      "name": "작업 완료 시 이벤트 카운터를 atom.add.release 로 올리고 '카운터+1 == 트리거 수 × 반복 번호'일 때만 다음 작업을 큐에 넣음 — 카운터를 리셋하지 않아 반복 간 리셋 동기화 불필요",
+      "name": "작업 완료 시 이벤트 카운터를 atom.add.release 로 올리고 '카운터+1 == 트리거 수 × 반복 번호'일 때만 다음 작업을 큐에 넣음",
       "repos": [
         "mirage-project/mirage"
       ],
@@ -24267,7 +24267,7 @@
         "wallclock-eval-cost"
       ],
       "category": "cpu-parallel",
-      "name": "평가마다 UUID 임시 디렉터리에 XFOIL 작업 폴더 복사 후 실행·삭제",
+      "name": "INSTANCE 번호로 도커 네트워크·서브넷·컨테이너 이름을 분리해 병렬 시뮬",
       "repos": [
         "JacopoPan/aerial-autonomy-stack",
         "UCBCFD/AirDbM"
@@ -24281,7 +24281,7 @@
         "register-pressure"
       ],
       "category": "cache-blocking",
-      "name": "공간축 S·축소축 R 을 \"SSSRRSRS\" 식 다단으로 쪼개 블록·vthread·스레드·레지스터에 대응, 지정 단계에 공유메모리 cache_read 를 넣어 협력 적재",
+      "name": "공간축 S·축소축 R 을 \"SSSRRSRS\" 식 다단으로 쪼개 블록·vthread·스레드·레지스터에 대응",
       "repos": [
         "apache/tvm"
       ],
@@ -24485,7 +24485,7 @@
         "wallclock-eval-cost"
       ],
       "category": "training-loop",
-      "name": "정수 배수 하위 샘플링으로 다중 주기 이산 갱신",
+      "name": "물리 주기를 제어·카메라 주기의 정수배로 강제하고 나머지 스텝은 건너뜀",
       "repos": [
         "PegasusSimulator/PegasusSimulator",
         "e271828e/Flight.jl",
@@ -24501,7 +24501,7 @@
         "register-pressure"
       ],
       "category": "async-pipelining",
-      "name": "주석 붙은 루프를 생산자(적재)·소비자(계산) 단계로 나눈 소프트웨어 파이프라인으로 재작성(버퍼 다중 버전 floormod 인덱싱)",
+      "name": "num_pipeline_stages-1 개 타일을 cp.async 로 미리 적재(commit/wait_group)",
       "repos": [
         "Bruce-Lee-LY/cuda_hgemm",
         "IST-DASLab/marlin",
@@ -24551,7 +24551,7 @@
         "sample-efficiency"
       ],
       "category": "warm-start-continuation",
-      "name": "하이퍼파라미터 최적화를 LHS 다중 시작(n_start)·실패 시 최고 기록 복귀",
+      "name": "GP ARD 하이퍼파라미터를 여러 무작위 시작점에서 배치 최적화하고 상위 몇 개를 앙상블",
       "repos": [
         "SMTorg/smt",
         "google/vizier"
@@ -24578,7 +24578,7 @@
         "tensor-core-underuse"
       ],
       "category": "low-precision-training",
-      "name": "블록 스케일 양자화 — MXFP8 은 32개마다 E8M0 스케일, NVFP4 는 16개마다 E4M3 스케일 + FP32 전역 스케일; scale=round_up(amax/vmax)",
+      "name": "블록 스케일 양자화 — MXFP8 은 32개마다 E8M0 스케일, NVFP4 는 16개마다 E4M3 스케일 + FP32 전역 스케일",
       "repos": [
         "NVIDIA/TransformerEngine",
         "NVIDIA/cudnn-frontend",
@@ -24648,7 +24648,7 @@
         "memory-bandwidth"
       ],
       "category": "attention-kernels",
-      "name": "압축(l=32,d=16)·선택(블록 64, 16개)·슬라이딩 창(512) 세 갈래 희소 어텐션을 처음부터 학습, GQA 그룹 단위로 선택 블록을 SRAM 에 올리는 Triton 커널",
+      "name": "압축(l=32,d=16)·선택(블록 64, 16개)·슬라이딩 창(512) 세 갈래 희소 어텐션을 처음부터 학습",
       "repos": [
         "ref/deepseek"
       ],
@@ -24694,7 +24694,7 @@
         "correctness-risk"
       ],
       "category": "verification",
-      "name": "selftest — 일부러 틀린 이식 17종(no-op, 항상 예외, 기록값 표, 원본 호출, cases 포함 등)을 심어 diff/gate 가 각각 거부하는지 확인",
+      "name": "버그 되살려 검증기 검증",
       "repos": [
         "erkamyaman/rust-anything",
         "juyoung020/jsbsim-f16-cuda"
@@ -24743,7 +24743,7 @@
         "wallclock-eval-cost"
       ],
       "category": "model-reduction",
-      "name": "NeuralFoil 대리모델에 (alpha, Re, n_crit, xtr) 배열을 브로드캐스트 평탄화해 일괄 호출하고 UIUC .dat 파싱을 lru_cache로 메모이제이션",
+      "name": "NeuralFoil 대리모델에 (alpha, Re",
       "repos": [
         "byuflowlab/flightlab"
       ],
@@ -24756,7 +24756,7 @@
         "wallclock-eval-cost"
       ],
       "category": "model-reduction",
-      "name": "반복 풀이(XFoil 점성-비점성 결합)를 작은 MLP 로 대체, 결과 보장·C∞ 연속",
+      "name": "고비용 점성 패널 풀이기(XFOIL)를 순수 NumPy MLP 대리모델(NeuralFoil) + 마할라노비스 신뢰도 게이트로 대체",
       "repos": [
         "jxjo/AirfoilEditor",
         "peterdsharpe/NeuralFoil",
@@ -24772,7 +24772,7 @@
         "sample-efficiency"
       ],
       "category": "optimizer-design",
-      "name": "모멘텀 업데이트를 Newton-Schulz 5차 반복으로 직교화(bf16, SVD 없음)",
+      "name": "2D 가중치의 모멘텀을 Newton-Schulz/Polar Express 다항식 반복으로 직교화해 갱신(Muon→ANVIL)",
       "repos": [
         "KellerJordan/Muon",
         "KellerJordan/cifar10-airbench",
@@ -24848,7 +24848,7 @@
         "launch-overhead"
       ],
       "category": "launch-sync",
-      "name": "최대 64 스텝 묶음 제출, 발산 검사는 묶음 끝에서, 팬 피드백은 장치에서",
+      "name": ".item/.tolist/nonzero/print 제거",
       "repos": [
         "DLR-RM/stable-baselines3",
         "InternLM/xtuner",
@@ -24880,7 +24880,7 @@
         "network-bandwidth"
       ],
       "category": "parallelism-model",
-      "name": "전문가를 그룹(노드)으로 묶어 그룹 점수(상위2 합)로 상위 topk_groups 그룹만 남기고 그 안에서 top-k — 토큰이 가는 노드 수 상한(V3 학습 M=4)",
+      "name": "전문가를 그룹(노드)으로 묶어 그룹 점수(상위2 합)로 상위 topk_groups 그룹만 남기고 그 안에서 top-k",
       "repos": [
         "deepseek-ai/DeepSeek-V3"
       ],
@@ -24939,7 +24939,7 @@
         "wallclock-eval-cost"
       ],
       "category": "convergence-control",
-      "name": "반복 CFD 와 결합된 트림은 FD 스텝을 크게(epsfcn 1e-3, 신호 대 잡음), 허용오차를 느슨히(xtol 1e-3, 잔차 누적), 첫 스텝을 작게(factor 0.1)",
+      "name": "반복 CFD 와 결합된 트림은 FD 스텝을 크게(epsfcn 1e-3",
       "repos": [
         "DLR-AE/LoadsKernel"
       ],
@@ -24951,7 +24951,7 @@
         "wallclock-eval-cost"
       ],
       "category": "warm-start-continuation",
-      "name": "단계형 실행 - 공칭 시나리오를 한 번 돌리며 고장 주입 시각(ctimes)마다 모델 사본을 저장하고, 각 고장 시나리오는 t=0 이 아니라 해당 시각 사본에서 시작",
+      "name": "단계형 실행 - 공칭 시나리오를 한 번 돌리며 고장 주입 시각(ctimes)마다 모델 사본을 저장하고",
       "repos": [
         "nasa/fmdtools"
       ],
@@ -25060,7 +25060,7 @@
         "thread-oversubscription"
       ],
       "category": "thread-sync-reduction",
-      "name": "numactl --cpunodebind/--membind로 GPU 프로세스를 가까운 CPU 소켓·메모리에 고정해 GPU 큐잉 지연 편차 축소",
+      "name": "NUMA 노드별 서브 풀 — 스레드·메모리를 노드에 묶고(numa_bind, hwloc) 노드별 가중치 사본·작업 분배(NumaJobDistributor)",
       "repos": [
         "NVIDIA-NeMo/Megatron-Bridge",
         "kvcache-ai/ktransformers"
@@ -25082,8 +25082,8 @@
       "bottlenecks": [
         "memory-bandwidth"
       ],
-      "category": "memory-layout",
-      "name": "상주 가중치를 NUMA 노드에 인터리브해 메모리 컨트롤러 둘 다 사용",
+      "category": "cpu-parallel",
+      "name": "데이터를 사용할 스레드가 병렬 초기화(첫 접촉)해 NUMA 지역 메모리에 배치",
       "repos": [
         "JustVugg/colibri",
         "jeffhammond/STREAM"
@@ -25155,7 +25155,7 @@
         "numerical-drift"
       ],
       "category": "low-precision-training",
-      "name": "NVFP4 사전학습 — 16원소 블록 E4M3 스케일+FP32 텐서 스케일, 가중치 16x16 2D 스케일, Wgrad 입력에만 16x16 랜덤 하다마드, 기울기 확률적 반올림, 선형층 ~16%(앞 2·뒤 8 블록) BF16, 감쇠 직전 BF16 전환",
+      "name": "NVFP4 사전학습 — 16원소 블록 E4M3 스케일+FP32 텐서 스케일",
       "repos": [
         "ref/nvidia"
       ],
@@ -25167,7 +25167,7 @@
         "numerical-drift",
         "tensor-core-underuse"
       ],
-      "category": "tensor-cores",
+      "category": "low-precision-training",
       "name": "NVFP4 — 16원소 블록 E4M3 스케일 + 텐서 FP32 전역 스케일 2단, 가중치는 16x16 2D 블록 스케일(전치해도 같은 스케일)",
       "repos": [
         "NVIDIA/TransformerEngine",
@@ -25194,7 +25194,7 @@
         "register-pressure"
       ],
       "category": "codegen",
-      "name": "통신 커널을 런타임 JIT(DeepJIT) 컴파일 + 디스크 캐시, 스필·로컬메모리 있는 커널 거부 옵션",
+      "name": "NVRTC 런타임 컴파일 + 디스크 캐시",
       "repos": [
         "NVIDIA/warp",
         "PyFR/PyFR",
@@ -25234,7 +25234,7 @@
         "wallclock-eval-cost"
       ],
       "category": "convergence-control",
-      "name": "힘 잔차·변위 증분·반복 상한 3중 수렴 판정",
+      "name": "목적량(힘 등)으로 수렴 판정",
       "repos": [
         "ONSAS/ONSAS",
         "OwenTWebb/slipstream",
@@ -25250,7 +25250,7 @@
         "wallclock-eval-cost"
       ],
       "category": "memory-layout",
-      "name": "평가한 점을 해시 키 캐시로 재평가 방지",
+      "name": "결정변수가 바뀔 때만 목적·제약의 값+기울기(+헤시안)를 한 번에 계산",
       "repos": [
         "JuliaControl/ModelPredictiveControl.jl",
         "bayesian-optimization/BayesianOptimization",
@@ -25337,8 +25337,8 @@
         "launch-overhead",
         "memory-capacity"
       ],
-      "category": "memory-saving",
-      "name": "호스트에서 계산한 텐서 오프셋을 모델 메타데이터·C 구조체로 넣어 런타임 플래너 제거",
+      "category": "memory-layout",
+      "name": "컴파일 시 정적 블록 메모리 계획(StaticPlanBlockMemory)·전역 버퍼 할당 끌어올리기·마지막 사용 후 해제",
       "repos": [
         "mlc-ai/mlc-llm",
         "tensorflow/tflite-micro"
@@ -25389,7 +25389,7 @@
         "tensor-core-underuse"
       ],
       "category": "preprocessing-reduction",
-      "name": "가변 길이 SFT 샘플을 오프라인으로 최대 길이까지 패킹(micro_batch=1)해 패딩 연산과 DP 랭크 간 처리 시간 편차 제거",
+      "name": "1000 개 묶음마다 binpacking.to_constant_volume 로 고정 길이 상자에 채우고, 패킹을 여러 프로세스 워커로 병렬 실행",
       "repos": [
         "NVIDIA-NeMo/Megatron-Bridge",
         "google/seqio",
@@ -25408,7 +25408,7 @@
         "uncoalesced-access"
       ],
       "category": "memory-layout",
-      "name": "연산자 생성 시 가중치·바이어스를 마이크로커널 nr×kr 순서로 한 번 패킹(packing.cc), 추론 때는 패킹된 버퍼만 사용",
+      "name": "RHS(가중치) 를 nr×kr 블록 + 열 합(sum)·스케일·바이어스를 붙인 형식으로 한 번 패킹(rhs 패킹 커널)",
       "repos": [
         "ARM-software/CMSIS-NN",
         "ARM-software/kleidiai",
@@ -25430,7 +25430,7 @@
         "tail-latency"
       ],
       "category": "cpu-parallel",
-      "name": "긴 네이티브 시뮬 호출을 libuv 작업 스레드로(이벤트 루프 비차단)",
+      "name": "Rust 호출 중 GIL 해제(py.detach) + 파이썬 ThreadPoolExecutor(num_threads=8) 배치 인코딩",
       "repos": [
         "openai/tiktoken",
         "radarsimx/radarsimapp"
@@ -25541,7 +25541,7 @@
         "memory-capacity"
       ],
       "category": "memory-saving",
-      "name": "device_train_microbatch_size='auto' — CUDA OOM 을 잡아 마이크로배치를 반으로 줄여 같은 스텝 재실행, 다른 랭크 OOM 도 동기화",
+      "name": "device_train_microbatch_size='auto'",
       "repos": [
         "mosaicml/composer"
       ],
@@ -25552,7 +25552,7 @@
         "load-imbalance"
       ],
       "category": "cpu-parallel",
-      "name": "평가 시간이 들쭉날쭉한 개체 평가를 OpenMP SCHEDULE(DYNAMIC)으로",
+      "name": "루프마다 상호작용 목록 길이가 달라 OpenMP schedule(dynamic) + 스레드별 임시 목록",
       "repos": [
         "OpenVSP/OpenVSP",
         "jxjo/Xoptfoil2"
@@ -25623,7 +25623,7 @@
         "algorithmic-complexity"
       ],
       "category": "convergence-control",
-      "name": "SVHT(Gavish–Donoho)로 SVD 랭크 자동 결정",
+      "name": "Gavish–Donoho 최적 하드 문턱·에너지 비율로 POD 랭크 자동 선택",
       "repos": [
         "PyDMD/PyDMD",
         "mathLab/EZyRB"
@@ -25659,7 +25659,7 @@
         "optimizer-state-memory"
       ],
       "category": "memory-saving",
-      "name": "파라미터별 기울기가 나오자마자 옵티마이저 스텝을 걸고 기울기 버퍼 해제",
+      "name": "register_post_accumulate_grad_hook 으로 층별 즉시 갱신(기울기 버퍼 제거)",
       "repos": [
         "jiaweizzhao/GaLore",
         "meta-pytorch/torchtune"
@@ -25672,7 +25672,7 @@
         "recompilation"
       ],
       "category": "jit-compilation",
-      "name": "numpy/numba/JAX 백엔드 런타임 선택, numba njit(cache=True, parallel=True) 지연 컴파일, JAX 커널은 lru_cache",
+      "name": "numpy/numba/JAX 백엔드 런타임 선택",
       "repos": [
         "SMTorg/smt",
         "hanruihua/ir-sim"
@@ -25733,7 +25733,7 @@
         "postprocessing-cost"
       ],
       "category": "postprocessing-reduction",
-      "name": "필요한 출력 변수만 솔버 안에서 계산·저장, 긴 실험은 구간 처음·끝만 저장(store_first_last)",
+      "name": "track 옵션('all'/'default'/'none'/필드 튜플)으로 이력에 기록할 상태만 선택해 이력 배열 크기 축소",
       "repos": [
         "nasa/fmdtools",
         "pybamm-team/PyBaMM"
@@ -25747,7 +25747,7 @@
         "python-overhead"
       ],
       "category": "async-pipelining",
-      "name": "GPU 가 배치 N 을 도는 동안 CPU 가 배치 N+1 을 스케줄, 다음 입력 토큰은 GPU 버퍼(FutureMap)에서 직접 가져옴",
+      "name": "GPU 가 forward(N)·sample(N) 하는 동안 CPU 가 post-process",
       "repos": [
         "deepseek-ai/DeepInfer",
         "sgl-project/sglang"
@@ -25772,7 +25772,7 @@
         "sample-efficiency"
       ],
       "category": "scheduling-batching",
-      "name": "동적 샘플링(전부 맞음/전부 틀림 그룹 폐기)에 대비해 추가 프롬프트를 상한(max_additional_running_prompts)까지 미리 띄우고, 배치가 차면 남은 요청 abort",
+      "name": "동적 샘플링(전부 맞음/전부 틀림 그룹 폐기)에 대비해 추가 프롬프트를 상한(max_additional_running_prompts)까지 미리 띄우고",
       "repos": [
         "alibaba/ROLL"
       ],
@@ -25784,7 +25784,7 @@
         "tail-latency"
       ],
       "category": "scheduling-batching",
-      "name": "필요한 인구 수보다 많은 자손(n_offsprings)을 만들어 Pool.imap_unordered 로 완료 순서대로 받고, 수렴한 개체가 population_size 에 도달하면 즉시 풀과 남은 XFOIL/MSES 자식 프로세스를 종료",
+      "name": "필요한 인구 수보다 많은 자손(n_offsprings)을 만들어 Pool.imap_unordered 로 완료 순서대로 받고",
       "repos": [
         "mlau154/pymead"
       ],
@@ -25832,7 +25832,7 @@
         "network-bandwidth"
       ],
       "category": "communication-overlap",
-      "name": "새로 합류한 추론 인스턴스는 기존 인스턴스 CPU 에서 RDMA P2P(Mooncake transfer engine)로 가중치 수신, 송수신 쌍별 버킷 배정 최적화",
+      "name": "새로 합류한 추론 인스턴스는 기존 인스턴스 CPU 에서 RDMA P2P(Mooncake transfer engine)로 가중치 수신",
       "repos": [
         "MoonshotAI/checkpoint-engine"
       ],
@@ -25869,7 +25869,7 @@
         "recompilation"
       ],
       "category": "divergence",
-      "name": "지도 테두리를 최대 시야만큼 패딩해 경계 분기 없이 dynamic_slice 로 고정 크기 시야 추출",
+      "name": "에이전트 방향별 시작 인덱스를 switch 로 고르고 dynamic_slice 로 시야 자르기, 가시성은 scan 마스크",
       "repos": [
         "MichaelTMatthews/Craftax",
         "dunnolab/xland-minigrid"
@@ -25881,8 +25881,8 @@
         "tensor-core-underuse",
         "uncoalesced-access"
       ],
-      "category": "tensor-cores",
-      "name": "텐서 스트라이드·matmul 차원을 128바이트·텐서코어 배수로 패딩",
+      "category": "memory-layout",
+      "name": "M/N/K 가 텐서코어 크기 배수가 아니면 축을 패딩해 텐서코어 적용(TC_OPT=2), BEAM 에 PADTO 32 동작",
       "repos": [
         "pytorch/pytorch",
         "tinygrad/tinygrad"
@@ -25907,7 +25907,7 @@
         "python-overhead"
       ],
       "category": "launch-sync",
-      "name": "배치 크기를 미리 정한 버킷으로 패딩해 버킷별 CUDA Graph 재생(FULL/PIECEWISE)",
+      "name": "배치 크기 간격별로 CUDA Graph 를 캡처(패딩 시퀀스로 채움), 샘플링·검증도 그래프 안에 넣고 고정 핀 호스트 버퍼로 입출력",
       "repos": [
         "deepseek-ai/DeepInfer",
         "mlc-ai/mlc-llm",
@@ -26064,7 +26064,7 @@
         "low-occupancy"
       ],
       "category": "linear-algebra",
-      "name": "라인 암시적 블록 3중대각 전처리를 Thomas 대신 순환 축소로",
+      "name": "순차 3중대각 대신 순환 축소",
       "repos": [
         "giovannicatalani/jax-rans"
       ],
@@ -26241,7 +26241,7 @@
         "algorithmic-complexity"
       ],
       "category": "linear-algebra",
-      "name": "지평선 N 을 N2 블록으로 묶어 블록 크기와 단계 수 균형",
+      "name": "지평선 블록 묶기",
       "repos": [
         "acados/acados",
         "meco-group/CCTA-impact-2026"
@@ -26288,8 +26288,8 @@
         "straggler",
         "tail-latency"
       ],
-      "category": "scheduling-batching",
-      "name": "진행 중 생성을 KV 유지한 채 일시정지하고 가중치 갱신 후 재개(부분 롤아웃)",
+      "category": "async-pipelining",
+      "name": "롤아웃 토큰 예산을 고정, 못 끝난 긴 궤적은 버퍼에 두고 다음 반복에서 이어 생성",
       "repos": [
         "OpenRLHF/OpenRLHF",
         "ref/moonshot"
@@ -26375,7 +26375,7 @@
         "numerical-drift"
       ],
       "category": "verification",
-      "name": "원소별 비교 대신 기대 신호 피크 대비 상대 오차 허용",
+      "name": "float 은 rel 1e-9, 절대 허용은 같은 리스트·배열 최대 크기 기준(1e-9*scale)",
       "repos": [
         "EL4CTEO/fast-anything",
         "radarsimx/radarsimpy"
@@ -26388,8 +26388,8 @@
         "numerical-drift",
         "sample-efficiency"
       ],
-      "category": "problem-structure",
-      "name": "칼만 필터 혁신을 잔차로 쓰는 예측오차법(PEM)",
+      "category": "gradient-based",
+      "name": "칼만 예측오차(innovation) 기준 PEM + 불안정 벌점 + ML 재가중",
       "repos": [
         "JuliaControl/ControlSystemIdentification.jl",
         "PineTreeLabs/archimedes"
@@ -26403,7 +26403,7 @@
         "register-pressure"
       ],
       "category": "autotuning",
-      "name": "장치 등급(g/p 소형, d 대형)·전치 형태·dtype·문제 크기별 GEMM 타일(bm,bn,bk,wm,wn) 표",
+      "name": "GPU 세대별(Ampere·Blackwell·RDNA·CDNA·Pascal) 양자화 형식×열 수 별 스레드·occupancy·타일·stream-k 설정 표",
       "repos": [
         "ggml-org/llama.cpp",
         "ml-explore/mlx",
@@ -26428,7 +26428,7 @@
         "measurement-error"
       ],
       "category": "diagnose",
-      "name": "통신 한계 판정식: bf16 matmul 은 토큰 배치>240 이어야 계산 묶임, FSDP/DP 는 장치당 배치 < 2550/M_X 면 통신 묶임, TP 는 Y > M_Y·F/2550, 최적 FSDP X=sqrt(B/F·M_X/M_Y·N)",
+      "name": "통신 한계 판정식: bf16 matmul 은 토큰 배치>240 이어야 계산 묶임",
       "repos": [
         "ref/google"
       ],
@@ -26441,7 +26441,7 @@
         "thread-oversubscription"
       ],
       "category": "thread-sync-reduction",
-      "name": "가속기마다 직렬 작업자 1개(submit_serial)인 장치 스레드 풀 — 층 복제본을 GPU 여러 장에 두고 보정 배치를 데이터 병렬로 순전파, 실패 시 모든 future 드레인",
+      "name": "가속기마다 직렬 작업자 1개(submit_serial)인 장치 스레드 풀",
       "repos": [
         "ModelCloud/GPTQModel"
       ],
@@ -26468,7 +26468,7 @@
         "tail-latency"
       ],
       "category": "divergence",
-      "name": "속도가 연속 10스텝 임계 이하인 링크는 hibernation(계산 생략)",
+      "name": "수렴한 개체 빠지고 남은 것만",
       "repos": [
         "Genesis-Embodied-AI/Genesis",
         "google-deepmind/mujoco_warp",
@@ -26650,8 +26650,8 @@
         "load-imbalance",
         "lock-contention"
       ],
-      "category": "thread-sync-reduction",
-      "name": "스레드별 du 복제본에 누적 후 합산(원자 연산 없는 scatter)",
+      "category": "cpu-parallel",
+      "name": "병렬 루프 안 공유 카운터 대신 점별 카운터 배열에 쓰고 루프 후 직렬 합산(경합·원자 연산 없음)",
       "repos": [
         "SciML/FiniteVolumeMethod.jl",
         "camUrban/PteraSoftware"
@@ -26679,7 +26679,7 @@
         "thread-oversubscription"
       ],
       "category": "thread-sync-reduction",
-      "name": "시간에 따라 바뀌는 모든 것을 mjData 하나에 — 스레드당 mjData 1개, mjModel 은 읽기전용 공유, 동기화 없음, 스레드 수=코어 수·작업 수동 분배",
+      "name": "시간에 따라 바뀌는 모든 것을 mjData 하나에",
       "repos": [
         "RobotLocomotion/drake",
         "google-deepmind/mujoco",
@@ -26728,7 +26728,7 @@
         "measurement-error"
       ],
       "category": "diagnose",
-      "name": "이벤트를 하드웨어 카운터 수에 맞춘 그룹으로 묶어 동시 측정(비율 정확도 확보)",
+      "name": "perf_event_open 카운터를 PMU·CPU별 그룹 리더로 묶어 한 번에 읽고 반복 수로 정규화",
       "repos": [
         "andikleen/pmu-tools",
         "google/benchmark"
@@ -26821,7 +26821,7 @@
         "memory-bandwidth"
       ],
       "category": "kernel-structure",
-      "name": "지속형 메가커널 + 장치 태스크 그래프 스케줄러",
+      "name": "SM 당 지속 블록 1개(__launch_bounds__(WORKER_NUM_THREADS,1))",
       "repos": [
         "ByteDance-Seed/Triton-distributed",
         "gau-nernst/learn-cuda",
@@ -26886,8 +26886,8 @@
         "load-imbalance",
         "tail-latency"
       ],
-      "category": "scheduling-batching",
-      "name": "그리드=SM 수 지속 커널 + 호스트가 미리 만든 SM별 타일 순서 표",
+      "category": "kernel-structure",
+      "name": "SM 수만큼만 프로그램을 띄우고 타일을 NUM_SMS 간격으로 도는 영속 matmul + GROUP_M 스위즐",
       "repos": [
         "NVIDIA/cutlass",
         "gau-nernst/learn-cuda",
@@ -26937,7 +26937,7 @@
         "wallclock-eval-cost"
       ],
       "category": "warm-start-continuation",
-      "name": "케이스를 단계(phase)로 나눠 단계 끝마다 재시작 가능, 정지 파일로 단계 경계에서 안전 중단, 재실행 가능 단계 검사",
+      "name": "세대마다 알고리즘 상태(alg_data CSV, 구버전 pkl)와 힘 데이터를 저장하고 warm_start_generation 에서 재개",
       "repos": [
         "mlau154/pymead",
         "nasa/cape"
@@ -26962,7 +26962,7 @@
         "iteration-count"
       ],
       "category": "convergence-control",
-      "name": "작동점 RPM 브래킷을 물리로 제한(최대 전진비→rpm_min, KV×전압×스로틀→rpm_max), 무한값이면 최저 유효 RPM 탐색, 브래킷 실패는 infeasible 결과로",
+      "name": "작동점 RPM 브래킷을 물리로 제한(최대 전진비→rpm_min",
       "repos": [
         "Setuav/PyThrust"
       ],
@@ -27083,7 +27083,7 @@
         "preprocessing-cost"
       ],
       "category": "data-pipeline",
-      "name": "체크포인트 가중치를 재사용 핀 메모리에 상주(제자리 unpin 지원)",
+      "name": "DataLoader num_workers>0 + pin_memory=True로 입력 준비·전송을 학습과 겹치기",
       "repos": [
         "ByteDance-Seed/ByteCheckpoint",
         "MoonshotAI/checkpoint-engine",
@@ -27300,7 +27300,7 @@
         "iteration-count"
       ],
       "category": "convergence-control",
-      "name": "반복마다 다른 최적 다항 계수(Polar Express)로 같은 반복 수에서 더 정확한 직교화",
+      "name": "Newton-Schulz 계수 세트 레지스트리(quintic",
       "repos": [
         "NVIDIA-NeMo/Emerging-Optimizers",
         "microsoft/dion"
@@ -27384,7 +27384,7 @@
         "memory-bandwidth"
       ],
       "category": "simd-intrinsics",
-      "name": "태그(d) 로 레인 타입·개수를 표현하는 이식 SIMD 연산 집합(Load/MulAdd/FirstN …), 길이 무관 설계로 SVE/RVV 도 같은 코드",
+      "name": "인트린식 단위 에뮬레이션 — simde_mm_add_ps 가 x86 이면 _mm_add_ps",
       "repos": [
         "deepspeedai/DeepSpeed",
         "google/highway",
@@ -27521,7 +27521,7 @@
         "recompilation"
       ],
       "category": "jit-compilation",
-      "name": "비강성(Tsit5)·강성(Rodas5P, Robertson) 대표 풀이를 사전 컴파일",
+      "name": "PrecompileTools 로 bode/step/feedback/minreal 등 대표 호출 사전 컴파일",
       "repos": [
         "JuliaControl/ControlSystems.jl",
         "JuliaControl/ModelPredictiveControl.jl",
@@ -27541,7 +27541,7 @@
         "serialization"
       ],
       "category": "preprocessing-reduction",
-      "name": "2000종 이상의 ASCII 열역학·수송 물성 입력(thermo.inp, trans.inp)을 빌드 시 unformatted 이진 DB(thermo.lib, trans.lib)로 사전 컴파일",
+      "name": "2000종 이상의 ASCII 열역학·수송 물성 입력(thermo.inp",
       "repos": [
         "nasa/cea"
       ],
@@ -27628,7 +27628,7 @@
         "tail-latency"
       ],
       "category": "scheduling-batching",
-      "name": "프리필과 디코드를 다른 인스턴스·다른 병렬도로 분리",
+      "name": "prefill/decode 클러스터 분리 + GPU 서버 유휴 CPU·DRAM·SSD 로 분산 KV 캐시 풀, 예측 기반 조기 거절",
       "repos": [
         "AI-Hypercomputer/JetStream",
         "ai-dynamo/dynamo",
@@ -27704,7 +27704,7 @@
         "memory-capacity"
       ],
       "category": "diagnose",
-      "name": "할당 전에 필요 메모리를 배열 단위로 계산해 상한·기계 한도와 비교, 거부 메시지에 바꿀 것 제시",
+      "name": "파라미터당 16바이트(bf16 2+기울기 2+fp32 마스터 4+Adam 8",
       "repos": [
         "alibaba/Pai-Megatron-Patch",
         "dietmarwo/SQP-craft",
@@ -27731,7 +27731,7 @@
         "tail-latency"
       ],
       "category": "training-loop",
-      "name": "RTI — 선형화·정규화·condense 는 다음 관측 전 준비 단계, 관측 후에는 QP 우변·풀이만",
+      "name": "관측 무관 계산 선행",
       "repos": [
         "acados/acados"
       ],
@@ -27744,7 +27744,7 @@
         "preprocessing-cost"
       ],
       "category": "preprocessing-reduction",
-      "name": "입력 정규화(mean/std)·채널 순서 변환을 모델 첫 연산에 넣어 NPU가 uint8 원본 이미지를 바로 받게",
+      "name": "보정·추론 전처리 체인(resize, div 255, BGR2RGB, transpose, expandDim)을 컴파일 설정에 선언",
       "repos": [
         "DEEPX-AI/dx-compiler",
         "airockchip/rknn-toolkit2"
@@ -27782,7 +27782,7 @@
         "preprocessing-cost"
       ],
       "category": "preprocessing-reduction",
-      "name": "토큰화를 학습 전에 끝내 uint16/32 토큰 파일로 저장하고 memmap으로 seq+1 토큰을 순차 읽기, 데이터셋 혼합 인덱스는 시드·가중치 키로 캐시",
+      "name": "MMapIndexedDataset — .bin 토큰 + .idx 오프셋을 np.memmap",
       "repos": [
         "AI-Hypercomputer/maxtext",
         "EleutherAI/gpt-neox",
@@ -27808,7 +27808,7 @@
         "sample-efficiency"
       ],
       "category": "training-loop",
-      "name": "센서 잡음·지연은 DeviceLayer 프로세서에서, 비평가·보상은 처리 전 privileged 스냅샷 사용",
+      "name": "비평가(critic)에는 잡음 없는 특권 관측을, 정책에는 잡음 관측을 분리해 공급",
       "repos": [
         "google-deepmind/mujoco_playground"
       ],
@@ -27821,7 +27821,7 @@
         "sample-efficiency"
       ],
       "category": "algo-selection",
-      "name": "문제 유형(목적 수, 이산/연속)별 알고리즘 적용표",
+      "name": "기본 알고리즘 자동 선택(solve(prob) without alg) 과 강성 여부별 솔버",
       "repos": [
         "SciML/DifferentialEquations.jl",
         "facebookresearch/nevergrad",
@@ -27874,7 +27874,7 @@
         "tail-latency"
       ],
       "category": "launch-sync",
-      "name": "커널 머리에 T.pdl_sync() 로 앞 커널 꼬리와 겹침(get_pdl 설정)",
+      "name": "PDL(griddepcontrol / cudaGridDependencySynchronize)로 앞 커널 꼬리와 다음 커널 프롤로그를 겹침",
       "repos": [
         "NVIDIA/TensorRT-LLM",
         "deepseek-ai/FlashMLA",
@@ -27899,7 +27899,7 @@
         "instruction-throughput"
       ],
       "category": "quantization",
-      "name": "2단계 양자화 — 가중치를 먼저 채널별 FP 스케일로 INT8, 다시 그룹별 INT8 스케일·영점으로 UINT4 — 실행 시 4비트→INT8 복원만 하고 INT8 텐서코어로 GEMM, 부동소수 스케일은 에필로그에서 1회",
+      "name": "2단계 양자화 — 가중치를 먼저 채널별 FP 스케일로 INT8, 다시 그룹별 INT8 스케일·영점으로 UINT4",
       "repos": [
         "mit-han-lab/omniserve"
       ],
@@ -27995,7 +27995,7 @@
         "latency-bound"
       ],
       "category": "thread-sync-reduction",
-      "name": "소비자가 토픽을 폴링하지 않고 registerCallback 으로 등록 - 새 IMU 샘플이 발행되면 그때 EKF WorkItem 이 큐에 올라 실행(데이터 도착 = 실행 시점)",
+      "name": "소비자가 토픽을 폴링하지 않고 registerCallback 으로 등록",
       "repos": [
         "nextpilot/nextpilot-flight-control"
       ],
@@ -28028,7 +28028,7 @@
         "correctness-risk"
       ],
       "category": "quantization",
-      "name": "quant_delay_steps 동안은 원본값을 통과시키고 그 뒤 양자화값으로 전환(지연 양자화)",
+      "name": "QAT — 학습 중 가중치(그룹별)·활성(토큰별)을 가짜 양자화(양자화→역양자화)하고 기울기는 직선 통과로 흘려 배포 시 정수 모델과 수치 일치",
       "repos": [
         "Xilinx/brevitas",
         "pytorch/ao"
@@ -28041,7 +28041,7 @@
         "preprocessing-cost"
       ],
       "category": "quantization",
-      "name": "LHS(활성) 를 행마다 동적 int8 양자화하면서 동시에 커널용 블록 배치로 패킹(kai_lhs_quant_pack_qai8dxp_f32), 행 스케일·오프셋을 패킹 버퍼에 같이 저장",
+      "name": "LHS(활성) 를 행마다 동적 int8 양자화하면서 동시에 커널용 블록 배치로 패킹(kai_lhs_quant_pack_qai8dxp_f32)",
       "repos": [
         "ARM-software/kleidiai"
       ],
@@ -28065,7 +28065,7 @@
         "optimizer-state-memory"
       ],
       "category": "memory-saving",
-      "name": "Adam 1·2차 모멘트를 블록별 스케일 + 동적 코드표(qmap) 8비트/4비트 또는 FP8 로 저장, 갱신은 FP32 로 풀어 lerp 후 재양자화하는 단일 파라미터 함수를 torch.compile(fullgraph)",
+      "name": "Adam 1·2차 모멘트를 블록별 스케일 + 동적 코드표(qmap) 8비트/4비트 또는 FP8 로 저장",
       "repos": [
         "bitsandbytes-foundation/bitsandbytes",
         "pytorch/ao"
@@ -28174,7 +28174,7 @@
         "load-imbalance"
       ],
       "category": "parallelism-data",
-      "name": "RaggedShard — 연속 메모리 기준으로 장치별 비율(local_units)과 접두 차원(dims)을 지정해 원소·행·블록 단위 비대칭 샤딩, redistribute·원소별 연산·축소(AdamW, clip_grad_norm_) 그대로 지원",
+      "name": "RaggedShard — 연속 메모리 기준으로 장치별 비율(local_units)과 접두 차원(dims)을 지정해 원소·행·블록 단위 비대칭 샤딩",
       "repos": [
         "volcengine/veScale"
       ],
@@ -28261,7 +28261,7 @@
         "preprocessing-cost"
       ],
       "category": "data-pipeline",
-      "name": "DataLoaderDispatcher — rank0 만 데이터셋을 읽고 num_processes 배치를 이어붙여 구조를 broadcast_object_list 로 알린 뒤 텐서를 broadcast·분할",
+      "name": "DataLoaderDispatcher — rank0 만 데이터셋을 읽고 num_processes 배치를 이어붙여 구조를 broadcast_object_list…",
       "repos": [
         "huggingface/accelerate"
       ],
@@ -28285,7 +28285,7 @@
         "lock-contention"
       ],
       "category": "thread-sync-reduction",
-      "name": "매 요청 읽기·드문 쓰기 테이블은 리더 카운트를 스레드 인덱스별 8개 샤드로 분산한 RwLock — 읽기 때 모든 코어가 같은 캐시 라인을 쓰는 경합 제거, 쓰기는 전 샤드 잠금",
+      "name": "매 요청 읽기·드문 쓰기 테이블은 리더 카운트를 스레드 인덱스별 8개 샤드로 분산한 RwLock",
       "repos": [
         "ai-dynamo/dynamo"
       ],
@@ -28343,7 +28343,7 @@
         "memory-bandwidth"
       ],
       "category": "memory-saving",
-      "name": "역전파에서 저장한 L로 P를 다시 계산(활성 저장 대신 재계산)",
+      "name": "역전파에서 P=softmax(QK^T) 를 저장하지 않고 LSE 로 재계산, dQ 는 FP32 누산 버퍼에 atomic 후 후처리",
       "repos": [
         "Dao-AILab/flash-attention",
         "stanford-cs336/assignment2-systems",
@@ -28357,7 +28357,7 @@
         "memory-capacity"
       ],
       "category": "differentiation",
-      "name": "적응 스텝 dt 기록 후 고정 길이 scan 재생으로 역전파",
+      "name": "순방향 dt·분기 기록, 역방향 고정 scan",
       "repos": [
         "ECLIPSE-AI4Science/gradsolve"
       ],
@@ -28379,7 +28379,7 @@
         "correctness-risk"
       ],
       "category": "verification",
-      "name": "원본을 생성 입력+실제 호출로 돌려 결과·예외·변경된 인자·stdout 을 cases.jsonl 로 기록하고 이식본에 재생해 대조",
+      "name": "실제 워크로드를 다시 돌려 핫 함수의 실제 호출을 최대 500개 기록",
       "repos": [
         "EL4CTEO/fast-anything",
         "erkamyaman/rust-anything"
@@ -28439,7 +28439,7 @@
         "memory-capacity"
       ],
       "category": "problem-structure",
-      "name": "기체 화학종 변수를 해석적으로 소거해 뉴턴 선형계 크기를 화학종 수(수백~2000+)에서 원소·활성 응축상 수(수~십수 개)로 축소하고 사전 할당 행렬 버퍼를 인플레이스 재사용",
+      "name": "기체 화학종 변수를 해석적으로 소거해 뉴턴 선형계 크기를 화학종 수",
       "repos": [
         "nasa/cea"
       ],
@@ -28511,7 +28511,7 @@
         "measurement-error"
       ],
       "category": "verification",
-      "name": "참조 백엔드(MATLAB)와 고속 실행 백엔드(Simulink) 간 58개 연속·이산 신호 전체 동등성 검증",
+      "name": "참조 구현과 필드별 대조",
       "repos": [
         "JustVugg/colibri",
         "byuflowlab/flightlab",
@@ -28582,7 +28582,7 @@
         "register-pressure"
       ],
       "category": "simd-intrinsics",
-      "name": "스레드마다 BM×BN 출력 부분 타일을 레지스터에 두고 K 를 따라 외적 누적, 부분 타일 크기를 활용률 75%·연산 강도로 컴파일 시 선택",
+      "name": "남은 m,n 을 (min(m,5)<<4)/min",
       "repos": [
         "Mozilla-Ocho/llamafile",
         "NVIDIA/warp",
@@ -28608,7 +28608,7 @@
         "register-pressure"
       ],
       "category": "registers-occupancy",
-      "name": "커널 데코레이터로 launch_bounds·cuda_max_registers(__maxnreg__)·공유메모리 스필 허용 지정",
+      "name": "레지스터 상한 스윕",
       "repos": [
         "NVIDIA/warp",
         "gyuLee21/2026_AI_Pilot_Challenge-1st_Solution"
@@ -28633,7 +28633,7 @@
         "memory-roundtrip"
       ],
       "category": "registers-occupancy",
-      "name": "log2(행 길이)를 템플릿 인자로 받아 WARP_ITERATIONS·WARP_BATCH·벡터 폭을 컴파일 상수로 정하고 행 전체를 워프의 레지스터 배열에 올려 scale·마스크·max·sum·정규화를 한 번 읽기로",
+      "name": "log2(행 길이)를 템플릿 인자로 받아 WARP_ITERATIONS·WARP_BATCH·벡터 폭을 컴파일 상수로 정하고 행 전체를 워프의 레지스터 배열에 올…",
       "repos": [
         "EleutherAI/gpt-neox"
       ],
@@ -28704,7 +28704,7 @@
         "numerical-drift"
       ],
       "category": "precision",
-      "name": "관측을 에이전트 기준 좌표계(위치·heading 상대값)로 변환",
+      "name": "큰 절대좌표 대신 국소 원점",
       "repos": [
         "Emerge-Lab/gpudrive",
         "MmgTools/mmg",
@@ -28718,7 +28718,7 @@
         "numerical-drift"
       ],
       "category": "gradient-based",
-      "name": "L-BFGS 쌍 채택을 s·y > eps·|s|·|y| 상대 기준으로(절대·과격한 cautious 기준 폐기)",
+      "name": "L-BFGS 쌍 채택을 s·y > eps·/s/·/y/ 상대 기준으로(절대·과격한 cautious 기준 폐기)",
       "repos": [
         "PatWie/CppNumericalSolvers"
       ],
@@ -28816,7 +28816,7 @@
         "tail-latency"
       ],
       "category": "async-pipelining",
-      "name": "솔버·렌더·지표를 별도 스레드로, 공유메모리 제로카피 버퍼",
+      "name": "물리 스텝과 렌더(GUI·오프스크린 카메라)를 별도 스레드로 분리, 데이터 뮤텍스 + 이진 세마포어로 프레임 요청 동기화",
       "repos": [
         "arriemeijer-creator/AeroJAX",
         "mathworks-robotics/mujoco-simulink-blockset"
@@ -28902,7 +28902,7 @@
         "network-bandwidth",
         "postprocessing-cost"
       ],
-      "category": "postprocessing-reduction",
+      "category": "data-pipeline",
       "name": "모든 랭크에 복제된 텐서(DDP 파라미터 등)는 쓰기 부하가 가장 작은 랭크 하나에 배정해 분산 저장",
       "repos": [
         "ByteDance-Seed/ByteCheckpoint",
@@ -28916,7 +28916,7 @@
         "measurement-error"
       ],
       "category": "measurement",
-      "name": "터지거나 접촉을 버린 run 은 빨라 보인다 — NaN·inf 0, 버퍼 넘침 0, 정확도 허용범위를 함께 확인",
+      "name": "발산·overflow 0 함께 출력",
       "repos": [
         "breuerpeter/nexus",
         "newton-physics/newton",
@@ -28941,7 +28941,7 @@
         "sample-efficiency"
       ],
       "category": "training-loop",
-      "name": "잔차 큰 점은 남기고 나머지는 새로 뽑는 R3 콜로케이션 재표본(개수 고정)",
+      "name": "잔차 기반 적응 샘플링(RAR) + 주기적 콜로케이션 재샘플(PDEPointResampler)",
       "repos": [
         "PINA-org/PINA",
         "PINNeAPPle-Labs/PINNeAPPle",
@@ -29034,7 +29034,7 @@
         "measurement-error"
       ],
       "category": "measurement",
-      "name": "최적화를 결과 보존형(graph·sync 제거·디버그 끔)과 결과 변경형(하위스텝·반복·충돌 빈도·형상 단순화)으로 나누고 후자는 수렴시킨 기준 run 과 지표로 검사",
+      "name": "결과 변경형 최적화는 정확도로 판정",
       "repos": [
         "PINNeAPPle-Labs/PINNeAPPle",
         "newton-physics/newton",
@@ -29105,7 +29105,7 @@
         "developer-time"
       ],
       "category": "verification",
-      "name": "원본 모듈 끝에 표시 블록을 덧붙여 함수를 교체, disable 은 바이트 단위 원복(BOM 보존), FAST_ANYTHING_DISABLE=1 로 1회 원본 실행",
+      "name": "원본 모듈 끝에 표시 블록을 덧붙여 함수를 교체",
       "repos": [
         "EL4CTEO/fast-anything",
         "erkamyaman/rust-anything"
@@ -29118,7 +29118,7 @@
         "ill-conditioning"
       ],
       "category": "linear-algebra",
-      "name": "일반화 Riccati 역방향 재귀로 OCP KKT 계 풀이(등식 제약은 단계별 LU 랭크 분해로 다음 단계에 전달)",
+      "name": "Riccati 재귀 + 소형 행렬 커널",
       "repos": [
         "Simple-Robotics/aligator",
         "acados/acados",
@@ -29150,7 +29150,7 @@
         "memory-capacity"
       ],
       "category": "parallelism-model",
-      "name": "zigzag 링 어텐션 — 각 rank 가 앞·뒤 반쪽 블록을 가져 인과 부하를 맞추고, 블록 결과를 시그모이드 형 안정 공식으로 out/lse 누적, KV 송수신을 계산과 겹침",
+      "name": "zigzag 링 어텐션 — 각 rank 가 앞·뒤 반쪽 블록을 가져 인과 부하를 맞추고",
       "repos": [
         "OpenRLHF/OpenRLHF",
         "huggingface/picotron",
@@ -29187,7 +29187,7 @@
         "numerical-drift"
       ],
       "category": "optimizer-design",
-      "name": "MoE RL 에서 샘플링 때의 전문가 경로와 top-p/top-k 마스크를 학습 forward 에 그대로 재사용, 정책 괴리 큰 음수 이점 서열은 마스킹, KL 은 중요도 보정 비편향 추정",
+      "name": "MoE RL 에서 샘플링 때의 전문가 경로와 top-p/top-k 마스크를 학습 forward 에 그대로 재사용",
       "repos": [
         "ref/deepseek"
       ],
@@ -29199,7 +29199,7 @@
         "iteration-count"
       ],
       "category": "integrator-solver",
-      "name": "RL 용 MJX 설정 축소 — 솔버 반복 최소(Newton 은 흔히 1회), contact pair 명시, maxhullvert≤64, eulerdamp 끄기, XLA triton GEMM 플래그",
+      "name": "RL 용 MJX 설정 축소 — 솔버 반복 최소(Newton 은 흔히 1회)",
       "repos": [
         "google-deepmind/mujoco"
       ],
@@ -29261,7 +29261,7 @@
         "memory-capacity"
       ],
       "category": "memory-saving",
-      "name": "학습 엔진과 생성 엔진을 같은 GPU 에 두고 단계마다 한쪽 상태를 CPU 로 내려 교대",
+      "name": "공존 모드에서 학습 시 롤아웃 엔진을 재우고 생성 시 깨움, 모델 갱신 그룹으로 학습→추론 가중치 전송",
       "repos": [
         "OpenRLHF/OpenRLHF",
         "alibaba/ChatLearn",
@@ -29279,7 +29279,7 @@
         "memory-bandwidth"
       ],
       "category": "diagnose",
-      "name": "프로파일의 유용 FLOP·바이트 합으로 커널별 루프라인 위치 계산",
+      "name": "커널 시간 = 첫 읽기(DRAM)+재읽기(캐시 크기에 따라 L2 2.5배·L1 8배)+쓰기, 연산시간과 95% 겹침 가정 + 발사 1µs",
       "repos": [
         "RRZE-HPC/kerncraft",
         "deepseek-ai/FlashMLA",
@@ -29297,7 +29297,7 @@
         "optimizer-state-memory"
       ],
       "category": "parallelism-data",
-      "name": "행렬 단위 업데이트 계산을 랭크별 라운드로빈 분담 후 all_gather",
+      "name": "층 단위(layer-wise) 분산 옵티마이저 — 층을 DP 랭크에 나눠 전체 행렬로 업데이트 후 all_gatherv",
       "repos": [
         "KellerJordan/Muon",
         "NVIDIA-NeMo/Emerging-Optimizers"
@@ -29346,7 +29346,7 @@
         "wallclock-eval-cost"
       ],
       "category": "codegen",
-      "name": "튜닝 없이 연산 유형(matmul·gemv·reduction·elementwise)별 손으로 고른 스케줄 규칙을 적용, 튜닝은 선택",
+      "name": "손 규칙 최적화 — 텐서코어 먼저(안 맞으면 패딩)",
       "repos": [
         "apache/tvm",
         "tinygrad/tinygrad"
@@ -29395,7 +29395,7 @@
         "register-pressure"
       ],
       "category": "codegen",
-      "name": "asmjit 로 행/열 레지스터 블록(rowRegs×colRegs) GEMM 커널과 임베딩 조회 커널을 형태·prefetch 거리·가중치 유무별로 생성",
+      "name": "GEMM 서술자(M,N,K,ld,데이터형,플래그) 마다 m_blocking×n_blocking 누산기·완전 언롤 기계어를 직접 인코딩해 생성(\"build once",
       "repos": [
         "libxsmm/libxsmm",
         "pytorch/FBGEMM",
@@ -29411,7 +29411,7 @@
         "register-pressure"
       ],
       "category": "jit-compilation",
-      "name": "헤드 차원·dtype 별 JIT 컴파일 + 아키텍처별 사전 빌드 cubin/jit-cache 휠",
+      "name": "설치 시 컴파일 없이 형상·블록 상수를 박아 런타임 JIT(NVCC/NVRTC) 컴파일 후 캐시",
       "repos": [
         "deepseek-ai/DeepGEMM",
         "flashinfer-ai/flashinfer",
@@ -29548,7 +29548,7 @@
         "recompilation"
       ],
       "category": "memory-saving",
-      "name": "배치를 num_microbatches 로 나눠 기울기 누적(fori_loop)",
+      "name": "배치를 (AccumStep, Microbatch)로 reshape하고 jax.lax.scan(fold)으로 누적",
       "repos": [
         "google-deepmind/optax",
         "google-research/t5x",
@@ -29575,7 +29575,7 @@
         "recompilation"
       ],
       "category": "jit-compilation",
-      "name": "폐루프 다단 롤아웃을 파이썬 루프 대신 keras.ops.scan / tf.while_loop 로",
+      "name": "파이썬 for 루프 언롤 대신 jax.lax.scan 으로 롤아웃·GAE·에폭·미니배치를 감싸 컴파일 시간 축소",
       "repos": [
         "tonegas/nnodely",
         "vwxyzjn/cleanrl"
@@ -29648,7 +29648,7 @@
         "wallclock-eval-cost"
       ],
       "category": "warm-start-continuation",
-      "name": "한 편집 해법 범위 안에서만 LM 실행을 읽는 모든 입력(스케치·배치·값·시작점 비트·반복 상한)의 해시로 기억, 최대 512 개, 범위 끝(패닉 포함)에 전부 잊음",
+      "name": "한 편집 해법 범위 안에서만 LM 실행을 읽는 모든 입력(스케치·배치·값·시작점 비트·반복 상한)의 해시로 기억",
       "repos": [
         "tangency-labs/solidcraft"
       ],
@@ -29660,7 +29660,7 @@
         "measurement-error"
       ],
       "category": "measurement",
-      "name": "시간 범위를 시작(임포트·빌드·컴파일)·워밍 스텝·그래프 리플레이·렌더·전송·메모리로 나누고, 프로파일로 근거를 본 뒤에만 변경을 고르며, 한 번에 하나(결합 설정은 제한 스윕), 전후 반복으로 분산 추정",
+      "name": "시간 범위를 시작(임포트·빌드·컴파일)·워밍 스텝·그래프 리플레이·렌더·전송·메모리로 나누고",
       "repos": [
         "NVIDIA/skills"
       ],
@@ -29673,7 +29673,7 @@
         "python-overhead"
       ],
       "category": "memory-layout",
-      "name": "핫루프 임시 객체 재사용(가변 좌표)",
+      "name": "GIL 해제 후 동시 호출마다 스크래치 버퍼를 풀에서 빌려 쓰고 반납(정상 상태 무할당)",
       "repos": [
         "openrocket/openrocket",
         "pybamm-team/PyBaMM"
@@ -29754,7 +29754,7 @@
         "wallclock-eval-cost"
       ],
       "category": "cpu-parallel",
-      "name": "시드 고정 독립 실행을 스레드 풀로",
+      "name": "MPI 로 입력 케이스당 코어 하나",
       "repos": [
         "PsuAeroacoustics/OpenCOPTER",
         "openrocket/openrocket"
@@ -29778,7 +29778,7 @@
         "preprocessing-cost"
       ],
       "category": "preprocessing-reduction",
-      "name": "특수 토큰 바이트 구간을 기록해 두고 그 사이 평문 구간을 added vocab 없는 토크나이저로 encode_batch_fast 병렬 인코딩, 특수 토큰은 ID 직접 삽입",
+      "name": "특수 토큰 바이트 구간을 기록해 두고 그 사이 평문 구간을 added vocab 없는 토크나이저로 encode_batch_fast 병렬 인코딩",
       "repos": [
         "deepseek-ai/deepseek-recipe"
       ],
@@ -29791,7 +29791,7 @@
         "memory-capacity"
       ],
       "category": "memory-saving",
-      "name": "활성 저장 vs 재계산 트레이드오프를 FLOPs·메모리로 계산",
+      "name": "어텐션 코어 등 메모리 크고 FLOP 적은 부분만 재계산(recompute-granularity selective), RNG 상태 추적기로 dropout 재현",
       "repos": [
         "NVIDIA/Megatron-LM",
         "facebookresearch/lingua",
@@ -29952,7 +29952,7 @@
         "wallclock-eval-cost"
       ],
       "category": "postprocessing-reduction",
-      "name": "평가를 학습 잡 안(EveryNSteps) 또는 별도 잡(StandaloneEveryCheckpoint: 새 체크포인트마다, 느리면 중간 건너뜀)으로, 여러 평가는 job_group 으로 한 잡에",
+      "name": "평가를 학습 잡 안(EveryNSteps) 또는 별도 잡(StandaloneEveryCheckpoint: 새 체크포인트마다",
       "repos": [
         "google-research/kauldron"
       ],
@@ -30024,7 +30024,7 @@
         "launch-overhead"
       ],
       "category": "postprocessing-reduction",
-      "name": "재귀(y[t]가 y[t-1]에 의존) 예측은 작은 벡터 연산이라 GPU 런치 오버헤드가 지배 → 입력을 한 번에 CPU 로 옮겨 NumPy 로 돌리고 결과만 원래 장치·네임스페이스로 반환",
+      "name": "재귀(y[t]가 y[t-1]에 의존) 예측은 작은 벡터 연산이라 GPU 런치 오버헤드가 지배 → 입력을 한 번에 CPU 로 옮겨 NumPy 로 돌리고 결과만…",
       "repos": [
         "wilsonrljr/sysidentpy"
       ],
@@ -30096,7 +30096,7 @@
         "recompilation"
       ],
       "category": "measurement",
-      "name": "체크포인트 로드·런타임 초기화·컴파일·워밍업은 측정 밖, 대신 setup_wall_time_seconds 로 따로 보고, 정밀도·배치·워밍업 수·소프트웨어 버전 선언",
+      "name": "체크포인트 로드·런타임 초기화·컴파일·워밍업은 측정 밖",
       "repos": [
         "FluidsBench/fluidsbench-submission",
         "bheisler/criterion.rs",
@@ -30109,7 +30109,7 @@
         "correctness-risk"
       ],
       "category": "verification",
-      "name": "원본과 이식본을 나란히 돌려 원본 결과를 반환하고 불일치만 저널에 기록(MODE=old|shadow|new, 단위별 킬 스위치)",
+      "name": "원본과 이식본을 나란히 돌려 원본 결과를 반환하고 불일치만 저널에 기록(MODE=old/shadow/new, 단위별 킬 스위치)",
       "repos": [
         "erkamyaman/rust-anything"
       ],
@@ -30219,7 +30219,7 @@
         "memory-capacity"
       ],
       "category": "parallelism-model",
-      "name": "분할 전파를 중첩 루프 계층(사용자 우선순위 반복 → 연산 우선순위(원소별·reshape 먼저, dot·reduce 나중) → 충돌 해소 공격적 전파 → 무충돌 기본 전파)으로 진행",
+      "name": "분할 전파를 중첩 루프 계층(사용자 우선순위 반복 → 연산 우선순위(원소별·reshape 먼저",
       "repos": [
         "openxla/shardy"
       ],
@@ -30242,7 +30242,7 @@
         "serialization"
       ],
       "category": "data-pipeline",
-      "name": "워커와 부모가 공유 메모리 TensorDict 버퍼를 공유하고 파이프로는 명령만",
+      "name": "궤적 텐서를 공유 메모리에 미리 할당하고 프로세스 간에는 버퍼 인덱스(slice)만 전달",
       "repos": [
         "alex-petrenko/sample-factory",
         "pytorch/rl"
@@ -30267,7 +30267,7 @@
         "memory-roundtrip"
       ],
       "category": "memory-layout",
-      "name": "타일링(smem 재사용)·privatization(지역 변수 복사) 점검 예제",
+      "name": "재사용 있는 스텐실 입력을 공유메모리·레지스터에",
       "repos": [
         "NVIDIA-Omniverse/PhysX",
         "gpu-mode/lectures",
@@ -30309,7 +30309,7 @@
         "serialization"
       ],
       "category": "preprocessing-reduction",
-      "name": "모든 면이 공유하는 전처리(모서리 샘플링·크기장·시딩, 전체 일의 절반)는 호출 스레드에서 한 번만 하고 결과를 워커에 전송. 큰 파일은 워커를 미리 띄워 파싱과 겹침",
+      "name": "모든 면이 공유하는 전처리(모서리 샘플링·크기장·시딩",
       "repos": [
         "CNCKitchen/meshStep"
       ],
@@ -30333,7 +30333,7 @@
         "thread-oversubscription"
       ],
       "category": "thread-sync-reduction",
-      "name": "모듈별 스레드 대신 버스(SPI·I2C·UART)·역할(rate_ctrl·INS·nav_and_controllers·hp/lp_default)별 공유 작업 큐 스레드 몇 개에 WorkItem 을 올려 실행 - 스레드 수·스택·문맥 전환 축소",
+      "name": "모듈별 스레드 대신 버스(SPI·I2C·UART)·역할",
       "repos": [
         "nextpilot/nextpilot-flight-control"
       ],
@@ -30345,7 +30345,7 @@
         "gpu-idle"
       ],
       "category": "parallelism-model",
-      "name": "파이프라인 단계 차원을 메시 축에 샤딩한 상태 버퍼를 매 반복 오른쪽 1칸 시프트(jnp.pad)+where 로 입력 주입 → 하나의 SPMD 루프로 PP, 반복수 = M+S-1",
+      "name": "파이프라인 단계 차원을 메시 축에 샤딩한 상태 버퍼를 매 반복 오른쪽 1칸 시프트(jnp.pad)+where 로 입력 주입 → 하나의 SPMD 루프로 PP",
       "repos": [
         "google/praxis"
       ],
@@ -30371,7 +30371,7 @@
         "wallclock-eval-cost"
       ],
       "category": "warm-start-continuation",
-      "name": "이전 해를 한 칸 밀어 다음 MPC 풀이 초기값으로",
+      "name": "10 Hz 재계획 CEM MPC — 이전 분포를 0.1 s 밀어 시작, 기동 라이브러리 시드, 엘리트 평균·분산 2회 갱신, C++ 축소 예측기",
       "repos": [
         "JuliaControl/ModelPredictiveControl.jl",
         "OpenMDAO/Aviary",
@@ -30453,7 +30453,7 @@
         "pcie-transfer"
       ],
       "category": "launch-sync",
-      "name": "캡처 중일 때만 두 번째 스트림을 돌려줘 의존 없는 단계를 분기·합류(side_stream)",
+      "name": "독립 단계 병렬 스트림",
       "repos": [
         "Infatoshi/cuda-course",
         "PufferAI/PufferLib",
@@ -30515,7 +30515,7 @@
         "postprocessing-cost"
       ],
       "category": "gpu-residency",
-      "name": "시뮬 스텝 루프 리뷰 체크리스트 — 충돌 포함 프레임 통째 그래프·캡처 전 워밍업, 홀수 서브스텝 상태 스왑, 캡처 후 배열 교체, 프레임 안 호스트 읽기, 기본값 용량·오버플로 미검사, 서브스텝 루프 안 렌더·로그",
+      "name": "시뮬 스텝 루프 리뷰 체크리스트 — 충돌 포함 프레임 통째 그래프·캡처 전 워밍업",
       "repos": [
         "NVIDIA/skills"
       ],
@@ -30527,7 +30527,7 @@
         "preprocessing-cost"
       ],
       "category": "simd-intrinsics",
-      "name": "64바이트를 벡터 비교로 64비트 마스크화(eq('\"'), eq('\\\\')), 구조 문자·공백은 하위 니블 16항 표 조회(| 0x20 트릭) 로 분류",
+      "name": "64바이트를 벡터 비교로 64비트 마스크화(eq('\"'), eq('\\\\')), 구조 문자·공백은 하위 니블 16항 표 조회(/ 0x20 트릭) 로 분류",
       "repos": [
         "simdjson/simdjson"
       ],
@@ -30540,7 +30540,7 @@
         "uncoalesced-access"
       ],
       "category": "memory-layout",
-      "name": "채널 축을 SIMD 레지스터 폭(4/8)으로 묶는 elempack 저장 배치",
+      "name": "블록 메모리 형식 nChw16c(AVX-512)·nChw8c(AVX2) — 채널을 벡터 폭으로 묶어 연속 배치",
       "repos": [
         "Tencent/ncnn",
         "uxlfoundation/oneDNN"
@@ -30577,7 +30577,7 @@
         "instruction-throughput"
       ],
       "category": "simd-intrinsics",
-      "name": "분할: 비교 마스크 k 로 mask_compressstoreu 두 번 — ~k 레인은 왼쪽 저장 위치, k 레인은 오른쪽 저장 위치(right + numlanes - popcnt(k)) 에 압축 저장, 128 미만은 레지스터 bitonic 망",
+      "name": "분할: 비교 마스크 k 로 mask_compressstoreu 두 번",
       "repos": [
         "google/highway",
         "intel/x86-simd-sort"
@@ -30602,7 +30602,7 @@
         "launch-overhead"
       ],
       "category": "linear-algebra",
-      "name": "작은 LP(제약 NC, 변수 NV가 컴파일 상수)를 스레드블록 하나의 공유메모리에 올려 아핀 스케일링 내부점법 고정 5회 + cuSolverDx posv·cuBLASDx GEMM 으로 푼다",
+      "name": "작은 LP(제약 NC, 변수 NV가 컴파일 상수)를 스레드블록 하나의 공유메모리에 올려 아핀 스케일링 내부점법 고정 5회 + cuSolverDx posv·cu…",
       "repos": [
         "deepseek-ai/LPLB"
       ],
@@ -30662,7 +30662,7 @@
         "fp64-throughput"
       ],
       "category": "precision",
-      "name": "typedef 하나로 전체 FP32/FP64 빌드 전환",
+      "name": "소스 하나에서 FP64/FP32 생성",
       "repos": [
         "juyoung020/jsbsim-f16-cuda",
         "radarsimx/radarsimpy"
@@ -30907,7 +30907,7 @@
         "tensor-core-underuse"
       ],
       "category": "linear-algebra",
-      "name": "블록 크기 ≤8 이면 배치 GEMM 대신 브로드캐스트 원소곱+합(XLA 융합)",
+      "name": "작은 블록은 GEMM 대신 원소곱",
       "repos": [
         "giovannicatalani/jax-rans",
         "meco-group/fatrop"
@@ -30921,7 +30921,7 @@
         "preprocessing-cost"
       ],
       "category": "cache-blocking",
-      "name": "패킹·캐시 채우기·malloc 없이 원본 행렬에서 바로 RM×RN 타일 계산(C = Aᵀ·B 연속 배치 전제), 타일을 스레드에 duty 단위로 균등 분배",
+      "name": "sup(small/unpacked) 경로 — m,n,k 중 하나라도 임계(MT/NT/KT=201) 미만이면 패킹을 건너뛰고 원본 보폭에서 바로 계산하는 전용 커널",
       "repos": [
         "Mozilla-Ocho/llamafile",
         "OpenMathLib/OpenBLAS",
@@ -30958,7 +30958,7 @@
         "memory-bandwidth"
       ],
       "category": "async-pipelining",
-      "name": "공유메모리 2중 버퍼로 다음 타일 로드와 현재 타일 계산 겹치기",
+      "name": "smem 2단 버퍼 + 스레드 절반은 적재, 절반은 계산하는 파이프라인 분담",
       "repos": [
         "leimao/CUDA-GEMM-Optimization",
         "siboehm/SGEMM_CUDA"
@@ -30999,7 +30999,7 @@
         "memory-bandwidth"
       ],
       "category": "memory-layout",
-      "name": "행 번호 하위 3비트로 16B 열 인덱스 XOR(swizzle_better) — 패딩보다 빠름",
+      "name": "공유메모리 인덱스 하위 비트를 행 인덱스 비트로 XOR(128B 라인·128bit 벡터 기준)해 뱅크 충돌 제거, 행이 128B 보다 짧으면 N행마다 바꿈",
       "repos": [
         "Bruce-Lee-LY/cuda_hgemm",
         "HazyResearch/ThunderKittens",
@@ -31101,7 +31101,7 @@
         "lock-contention"
       ],
       "category": "thread-sync-reduction",
-      "name": "태스크 실행 시 대상 데이터를 memento 로 직렬화·태스크 복제 → QThreadPool 에서 사본 위 실행 → 초기/결과 memento diff 만 원본 모델에 적용(실행 중 모델 락 없음), 프로젝트당 실행 가드",
+      "name": "태스크 실행 시 대상 데이터를 memento 로 직렬화·태스크 복제 → QThreadPool 에서 사본 위 실행 → 초기/결과 memento diff 만 원본…",
       "repos": [
         "dlr-gtlab/gtlab-core"
       ],
@@ -31114,7 +31114,7 @@
         "uncoalesced-access"
       ],
       "category": "memory-layout",
-      "name": "필드 마지막 축이 ENVS (env 축이 가장 빠르게 변함), 협력 커널용 배열만 env-first",
+      "name": "필드별 배열, coalesced 접근",
       "repos": [
         "ECLIPSE-AI4Science/gradsolve",
         "Genesis-Embodied-AI/Genesis",
@@ -31166,7 +31166,7 @@
         "memory-bandwidth"
       ],
       "category": "memory-layout",
-      "name": "패킹된 blA/blB 를 고정 거리(+48, +16*LhsProgress) 앞서 prefetch, Arm/MIPS 에서만 rhs prefetch 추가",
+      "name": "Prefetch(_mm_prefetch T0 / __builtin_prefetch) 와 FlushCacheline·Pause 를 이식 가능 함수로 제공",
       "repos": [
         "ARM-software/acle",
         "PaddlePaddle/Paddle-Lite",
@@ -31208,7 +31208,7 @@
         "tail-latency"
       ],
       "category": "warm-start-continuation",
-      "name": "장벽 초기값 mu_init 을 낮춰 좋은 초기 추정에서 출발",
+      "name": "SIMP 반복마다 이전 변위로 CG 웜 스타트, 최대 고유값 추정 power iteration 도 저장된 고유벡터에서 재시작(콜드 8회 → 웜 3회)",
       "repos": [
         "CNCKitchen/smartInfillGenerator",
         "CombustionToolbox/combustion_toolbox",
@@ -31307,7 +31307,7 @@
         "wallclock-eval-cost"
       ],
       "category": "hyperparameter-optimization",
-      "name": "첫 시행은 탐색 공간 중심, 이후 num_seed_trials 까지 준무작위",
+      "name": "Sobol 초기 시행 수 규칙(2×파라미터 수, 총 예산의 1/5 이하, 최소 5) 후 GP BO 로 전환",
       "repos": [
         "facebook/Ax",
         "google/vizier",
@@ -31438,7 +31438,7 @@
         "lock-contention"
       ],
       "category": "communication-overlap",
-      "name": "집합통신을 SparseCore 로 오프로드(v7x), EP 토큰 통신은 SC0·FSDP 는 SC1 에 고정해 큐 분리; v5p/v6e 는 continuation fusion",
+      "name": "집합통신을 SparseCore 로 오프로드(v7x), EP 토큰 통신은 SC0·FSDP 는 SC1 에 고정해 큐 분리",
       "repos": [
         "ref/google"
       ],
@@ -31561,7 +31561,7 @@
         "thread-oversubscription"
       ],
       "category": "thread-sync-reduction",
-      "name": "작업 없는 스레드는 50ms 동안 상태 원자 변수를 폴링하다가 그 뒤에만 조건변수로 잠듦",
+      "name": "유휴 작업 스레드가 조건변수로 바로 잠들지 않고 원자 카운터를 40회(유지 요청 시 최대 4096회) 폴링 후 잠듦 — 병렬 for 사이 깨우기 비용 제거",
       "repos": [
         "halide/Halide",
         "kvcache-ai/ktransformers",
@@ -31614,7 +31614,7 @@
         "tail-latency"
       ],
       "category": "kernel-structure",
-      "name": "출력 열을 SM 수에 맞춰 stripe 로 나누고 k 축이 갈라진 곳만 전역 락으로 순차 축약(stream-K 류)",
+      "name": "K 축 분할(split-K/sliced-K)과 Stream-K(타일 경계 무시하고 K 반복을 SM 에 균등 배분 후 fixup 리덕션)",
       "repos": [
         "IST-DASLab/marlin",
         "NVIDIA/cutlass",
@@ -31633,7 +31633,7 @@
         "tail-latency"
       ],
       "category": "attention-kernels",
-      "name": "요청·블록 단위 타일 스케줄러로 SM 균형 + split-KV 후 combine",
+      "name": "긴 KV 를 여러 CTA 가 나눠 부분 softmax(max, sum)를 만들고 마지막에 병합(멀티블록·flash-decoding)",
       "repos": [
         "Dao-AILab/flash-attention",
         "InternLM/lmdeploy",
@@ -31653,7 +31653,7 @@
         "memory-bandwidth"
       ],
       "category": "kernel-structure",
-      "name": "출력이 적은 긴 축소를 두 단계(부분합 → 최종합)로 쪼개 SM을 채움",
+      "name": "기울기 열 합을 GROUP_SIZE_M 개 부분 버퍼에 잠금(atomic_cas)으로 누적 후 2단계 커널로 최종 합",
       "repos": [
         "gau-nernst/learn-cuda",
         "linkedin/Liger-Kernel",
@@ -31736,7 +31736,7 @@
         "sample-efficiency"
       ],
       "category": "training-loop",
-      "name": "에피소드 시작 시각을 최대 256 스텝 엇갈려 리셋이 한꺼번에 몰리지 않게",
+      "name": "에피소드 위상 엇갈림",
       "repos": [
         "gyuLee21/2026_AI_Pilot_Challenge-1st_Solution"
       ],
@@ -31772,7 +31772,7 @@
         "recompilation"
       ],
       "category": "jit-compilation",
-      "name": "형상을 정하는 값은 StaticEnvParams(정적), 수치 값은 EnvParams(추적) 로 분리",
+      "name": "static 인자·캐시로 재컴파일 방지",
       "repos": [
         "KellerJordan/cifar10-airbench",
         "MichaelTMatthews/Craftax",
@@ -31793,7 +31793,7 @@
         "memory-bandwidth"
       ],
       "category": "kernel-structure",
-      "name": "StaticArrays·ImmutableNonlinearProblem 기반 SimpleNonlinearSolve를 KernelAbstractions.@kernel 1회 실행 안에 내장해 대규모 파라미터 스윕 GPU 병렬화",
+      "name": "StaticArrays·ImmutableNonlinearProblem 기반 SimpleNonlinearSolve를 KernelAbstractions.@kern…",
       "repos": [
         "SciML/NonlinearSolve.jl"
       ],
@@ -31840,7 +31840,7 @@
         "memory-roundtrip"
       ],
       "category": "memory-saving",
-      "name": "실행 전 수명 기반으로 모든 중간 텐서 오프셋을 한 덩어리 arena에 배치(지연 할당)",
+      "name": "버퍼 수명 구간 + 크기 내림차순 greedy first-fit 간격 배치로 arena 크기 최소화",
       "repos": [
         "alibaba/MNN",
         "mit-han-lab/tinyengine",
@@ -31963,7 +31963,7 @@
         "wallclock-eval-cost"
       ],
       "category": "data-pipeline",
-      "name": "시뮬 상태(블록·이벤트)를 JSON+npz 체크포인트로 저장·복원",
+      "name": "N 분마다 resume.pt(가중치·옵티마이저·단계 위치·RNG) 저장, 중단 후 같은 지점부터",
       "repos": [
         "UCBCFD/AirDbM",
         "clementdumeril/WingJEPA",
@@ -32038,7 +32038,7 @@
         "optimizer-state-memory"
       ],
       "category": "low-precision-training",
-      "name": "기울기 FP4 양자화에 Philox 난수 비트로 확률적 반올림 — 반올림 편향 제거",
+      "name": "FP32 로 계산한 갱신 결과를 BF16 가중치에 쓸 때 하위 16비트를 균등 난수와 비교해 확률적 반올림(FP32 마스터 가중치 생략)",
       "repos": [
         "NVIDIA/TransformerEngine",
         "karpathy/llm.c",
@@ -32065,7 +32065,7 @@
         "straggler"
       ],
       "category": "diagnose",
-      "name": "지배적 통신 커널의 시작 시각 편차로 느린 랭크 찾기",
+      "name": "CUDA 이벤트 타이머로 랭크별 구간 시간 히트맵, 느린 호스트(0.5%) 제거 · GC 같은 소프트웨어 straggler 제거",
       "repos": [
         "facebookresearch/HolisticTraceAnalysis",
         "ref/bytedance",
@@ -32115,7 +32115,7 @@
         "memory-capacity"
       ],
       "category": "memory-layout",
-      "name": "장치 메모리는 CUDA VMM 위 스트림 인지 풀, 핀 메모리는 cudaMallocHost 위 풀, 사전 할당 API",
+      "name": "cudaMallocAsync/cudaFreeAsync 와 메모리 풀",
       "repos": [
         "NVIDIA/DALI",
         "NVIDIA/cuda-samples"
@@ -32129,7 +32129,7 @@
         "preprocessing-cost"
       ],
       "category": "preprocessing-reduction",
-      "name": "토큰화 결과를 TensorStore(Zarr) 열 저장 캐시(data+offsets JaggedArray)로 쓰면서 동시에 읽어 캐시 구축 중에도 학습 시작, 원장(ledger)으로 재사용 오류 방지",
+      "name": "토큰화 결과를 TensorStore(Zarr) 열 저장 캐시(data+offsets JaggedArray)로 쓰면서 동시에 읽어 캐시 구축 중에도 학습 시작",
       "repos": [
         "marin-community/levanter"
       ],
@@ -32335,7 +32335,7 @@
         "python-overhead"
       ],
       "category": "kernel-structure",
-      "name": "하위 스텝을 lax.scan 으로(unroll 조절)",
+      "name": "하위 스텝 루프를 커널/scan 안에, 상태 레지스터 상주",
       "repos": [
         "Farama-Foundation/Gymnasium-Robotics",
         "ImperialCollegeLondon/FENIAX",
@@ -32489,7 +32489,7 @@
         "instruction-throughput"
       ],
       "category": "quantization",
-      "name": "uint32 한 개에 바이트 4개를 담아 마스크(0x0F0F0F0F)·시프트로 니블을 펴고, 스칼라 정수 곱 1회로 4바이트에 스케일·__vadd4 로 영점을 한꺼번에(SIMD within a register)",
+      "name": "uint32 한 개에 바이트 4개를 담아 마스크(0x0F0F0F0F)·시프트로 니블을 펴고",
       "repos": [
         "mit-han-lab/omniserve"
       ],
@@ -32547,7 +32547,7 @@
         "launch-overhead"
       ],
       "category": "model-reduction",
-      "name": "학습된 블록의 입출력을 forward hook 으로 잡아 PySR 로 출력 차원별 수식을 찾고, sympy lambdify(\"torch\") 함수로 블록 forward 를 교체",
+      "name": "학습된 블록의 입출력을 forward hook 으로 잡아 PySR 로 출력 차원별 수식을 찾고",
       "repos": [
         "astroautomata/SymTorch"
       ],
@@ -32559,7 +32559,7 @@
         "correctness-risk",
         "wallclock-eval-cost"
       ],
-      "category": "differentiation",
+      "category": "codegen",
       "name": "심볼릭 해석 야코비안 + 희소 패턴을 코드로 생성(tearing 그래프에서 패턴 직접)",
       "repos": [
         "SciML/ModelingToolkit.jl",
@@ -32668,7 +32668,7 @@
         "memory-capacity"
       ],
       "category": "problem-structure",
-      "name": "지면 효과·대칭을 거울 위치 평가로 처리(대칭 패널을 만들지 않음)",
+      "name": "대칭 경계를 거울상 평가점으로 커널 안에서 처리(반쪽 격자만 저장)",
       "repos": [
         "samayala22/tinyvlm",
         "techwinder/flow5"
@@ -32732,7 +32732,7 @@
         "wallclock-eval-cost"
       ],
       "category": "memory-layout",
-      "name": "표 함수 보간 인덱스를 스칼라는 bisect, 배열은 searchsorted 로",
+      "name": "이분/균등 격자 인덱스, 축 인덱스 공유",
       "repos": [
         "CoolProp/CoolProp",
         "JSBSim-Team/jsbsim",
@@ -32873,7 +32873,7 @@
         "register-pressure"
       ],
       "category": "codegen",
-      "name": "템플릿 DSL 한 소스에서 백엔드별 커널 생성",
+      "name": "템플릿 DSL로 백엔드별 커널",
       "repos": [
         "PyFR/PyFR",
         "inducer/pyopencl",
@@ -32900,7 +32900,7 @@
         "tensor-core-underuse"
       ],
       "category": "tensor-cores",
-      "name": "ldmatrix.x4로 smem→레지스터 fragment, mma.sync.m16n8k16 직접 발행",
+      "name": "ldmatrix.x4(8x8 b16 타일 4개) → mma.m16n8k16, cvta로 32비트 smem 주소",
       "repos": [
         "Bruce-Lee-LY/cuda_hgemm",
         "HazyResearch/ThunderKittens",
@@ -32940,7 +32940,7 @@
         "memory-bandwidth"
       ],
       "category": "simd-intrinsics",
-      "name": "삼진 가중치를 2비트 4개/바이트로 패킹 → 시프트·마스크(0x03)로 풀고 INT8 활성과 _mm256_maddubs_epi16(NEON vdotq_s32)로 곱해 INT16 누적 32회 후 madd 로 INT32 확장",
+      "name": "삼진 가중치를 2비트 4개/바이트로 패킹 → 시프트·마스크",
       "repos": [
         "microsoft/BitNet"
       ],
@@ -32951,7 +32951,7 @@
         "memory-bandwidth"
       ],
       "category": "precision",
-      "name": "torch float32 matmul 'high'(TF32) + cudnn.benchmark 켜기",
+      "name": "TF32 matmul 허용과 cuDNN 오토튠을 켜서 합성곱·행렬곱 가속",
       "repos": [
         "google-deepmind/mujoco_playground"
       ],
@@ -32964,7 +32964,7 @@
         "thread-oversubscription"
       ],
       "category": "cpu-parallel",
-      "name": "작업 스레드를 지정 CPU(없으면 GPU 에 가까운 nvmlDeviceGetCpuAffinity)에 고정",
+      "name": "CPU 토폴로지(캐시 공유 그룹)를 읽어 작업자를 그룹에 배치하고 constructive_sharing_mask 로 캐시 공유 이웃끼리 일을 나눔",
       "repos": [
         "NVIDIA/DALI",
         "iree-org/iree",
@@ -33004,7 +33004,7 @@
         "thread-oversubscription"
       ],
       "category": "kernel-structure",
-      "name": "스레드당 COARSE_FACTOR개 원소를 먼저 누적한 뒤 블록 축약",
+      "name": "스레드 하나가 여러 원소를 먼저 누적한 뒤 트리 축약(스레드 거칠게 하기)",
       "repos": [
         "gau-nernst/learn-cuda",
         "gpu-mode/lectures"
@@ -33103,7 +33103,7 @@
         "thread-oversubscription"
       ],
       "category": "thread-sync-reduction",
-      "name": "일괄 풀이에서 외부 워커 수 × 내부 스레드 수를 8 이하로 제한. 작은 NLP 는 8 워커 × 1 스레드로 돌리고, 스레드 풀 대신 전용 스레드를 쓴다",
+      "name": "스레딩을 기본 끔(configure 시 명시적 활성) + 루프별 스레드 수(JC/IC/JR/IR_NT) 지정",
       "repos": [
         "OpenMathLib/OpenBLAS",
         "UCBCFD/AirDbM",
@@ -33121,7 +33121,7 @@
         "memory-roundtrip"
       ],
       "category": "kernel-structure",
-      "name": "스레드 1개 = 궤적 1개",
+      "name": "스레드 1개 = 개체 1개",
       "repos": [
         "ECLIPSE-AI4Science/gradsolve",
         "gyuLee21/2026_AI_Pilot_Challenge-1st_Solution",
@@ -33183,7 +33183,7 @@
         "memory-bandwidth"
       ],
       "category": "algo-selection",
-      "name": "임계 T 이하는 버리고 초과만 후보 버퍼에 append, 버퍼가 k+B2 를 넘으면 radix select 로 k 개로 줄이고 T 갱신 — 입력은 정확히 한 번 연속 블록으로 읽고 추가 계산 기대값 O(k log(N/k)); 블록 순서를 무작위로 해 최악 입력 방지",
+      "name": "임계 T 이하는 버리고 초과만 후보 버퍼에 append, 버퍼가 k+B2 를 넘으면 radix select 로 k 개로 줄이고 T 갱신",
       "repos": [
         "deepseek-ai/DeepSelect"
       ],
@@ -33205,8 +33205,8 @@
         "host-sync",
         "postprocessing-cost"
       ],
-      "category": "postprocessing-reduction",
-      "name": "이력·로그·체크포인트·결과 파일 쓰기를 log_every/output_every/serialise_every 로 띄엄띄엄 — 그 외 스텝은 손실을 호스트로 안 가져옴",
+      "category": "launch-sync",
+      "name": "이력·로그·체크포인트·결과 파일 쓰기를 log_every/output_every/serialise_every 로 띄엄띄엄",
       "repos": [
         "meco-group/campd",
         "sandialabs/pancax"
@@ -33351,7 +33351,7 @@
         "load-imbalance"
       ],
       "category": "linear-algebra",
-      "name": "시간 구간별 병렬 condensing 후 블록 삼중대각 시스템 LDL",
+      "name": "시간축 분할 병렬",
       "repos": [
         "Simple-Robotics/aligator"
       ],
@@ -33374,7 +33374,7 @@
         "postprocessing-cost"
       ],
       "category": "measurement",
-      "name": "목표 도달 시간 측정 — 스텝마다 cuda.synchronize 후 시각(DDP 는 랭크 간 시각 동기), 평가는 eval_period 마다 시간 밖, prepare_for_eval 은 시간 안",
+      "name": "목표 도달 시간 측정 — 스텝마다 cuda.synchronize 후 시각(DDP 는 랭크 간 시각 동기)",
       "repos": [
         "mlcommons/algorithmic-efficiency"
       ],
@@ -33433,8 +33433,8 @@
         "instruction-throughput",
         "memory-bandwidth"
       ],
-      "category": "memory-layout",
-      "name": "한 번만 읽는 스트림(KV)은 TMA EVICT_FIRST 캐시 힌트로 L2 오염 방지",
+      "category": "async-pipelining",
+      "name": "TMA 1D 대량 비동기 복사(cp.async.bulk) + mbarrier 완료 + L2 캐시 힌트(적재 evict_first, 저장 evict_normal)",
       "repos": [
         "deepseek-ai/DeepEP",
         "deepseek-ai/FlashMLA"
@@ -33446,7 +33446,7 @@
         "memory-bandwidth"
       ],
       "category": "async-pipelining",
-      "name": "클러스터 1x2/2x1 TMA 멀티캐스트, 단 1웨이브 이하면 비활성",
+      "name": "스레드블록 클러스터 안에서 같은 A/B 타일을 TMA 멀티캐스트로 한 번만 읽기",
       "repos": [
         "HazyResearch/ThunderKittens",
         "NVIDIA/cutlass",
@@ -33574,7 +33574,7 @@
         "recompilation"
       ],
       "category": "jit-compilation",
-      "name": "블록·함수 단위 torch.compile(전체 모델 대신 반복 블록) — 컴파일 시간 줄이고 같은 그래프 재사용",
+      "name": "torch.compile(fullgraph=True, dynamic=False)로 그래프 끊김·동적 shape 재컴파일 금지",
       "repos": [
         "KellerJordan/modded-nanogpt",
         "karpathy/nanoGPT",
@@ -33611,7 +33611,7 @@
         "gpu-idle"
       ],
       "category": "communication-overlap",
-      "name": "역전파에서 입력 all-gather/dgrad reduce-scatter를 async로 먼저 띄우고 그 사이 dgrad·wgrad GEMM 실행(CUDA_DEVICE_MAX_CONNECTIONS=1로 발행 순서 보장)",
+      "name": "역전파에서 입력 all-gather/dgrad reduce-scatter를 async로 먼저 띄우고 그 사이 dgrad·wgrad GEMM 실행",
       "repos": [
         "NVIDIA-NeMo/Megatron-Bridge",
         "NVIDIA/Megatron-LM",
@@ -33626,7 +33626,7 @@
         "wallclock-eval-cost"
       ],
       "category": "hyperparameter-optimization",
-      "name": "hyperopt TPE 로 탐색기 하이퍼파라미터 자체를 튜닝하는 스크립트",
+      "name": "TPE — 상위 γ 비율(10%, 최대 25개) 좋은/나쁜 시행으로 두 Parzen 밀도를 세우고 l(x)/g(x) 최대 후보(24개 중) 선택",
       "repos": [
         "astroautomata/PySR",
         "optuna/optuna"
@@ -33639,7 +33639,7 @@
         "memory-capacity"
       ],
       "category": "async-pipelining",
-      "name": "ZeRO-3 첫 스텝에 서브모듈 실행 순서를 기록하고 이후 스텝은 그 추적으로 파라미터 all-gather를 미리(prefetch_bucket_sz) 발행, 재사용 거리 안이면 해제 보류",
+      "name": "ZeRO-3 첫 스텝에 서브모듈 실행 순서를 기록하고 이후 스텝은 그 추적으로 파라미터 all-gather를 미리(prefetch_bucket_sz) 발행",
       "repos": [
         "deepspeedai/DeepSpeed"
       ],
@@ -33675,7 +33675,7 @@
         "measurement-error"
       ],
       "category": "diagnose",
-      "name": "Tracy 프로파일러 존을 데코레이터로, 미설치 시 no-op",
+      "name": "Tracy 프로파일링 구역을 선택적으로 켜 오버헤드 없이 핫스팟 확인",
       "repos": [
         "google-deepmind/mujoco_playground"
       ],
@@ -33858,7 +33858,7 @@
         "tail-latency"
       ],
       "category": "scheduling-batching",
-      "name": "부하 불균형이 절대·상대 임계를 둘 다 넘으면 최소 부하 워커, 아니면 KV 겹침(장치 + 가중 호스트 블록)이 임계 이상인 최소 부하 워커, 둘 다 아니면 최소 부하",
+      "name": "부하 불균형이 절대·상대 임계를 둘 다 넘으면 최소 부하 워커",
       "repos": [
         "ai-dynamo/dynamo"
       ],
@@ -33870,7 +33870,7 @@
         "recompilation"
       ],
       "category": "jit-compilation",
-      "name": "목적함수 타입을 Any 필드 뒤로 숨겨 솔버·AD 캐시 컴파일을 목적함수마다 다시 하지 않음",
+      "name": "FunctionWrappers 기반 자동 비특수화(AutoSpecializeCallable)로 사용자 함수·파라미터 타입 변경 시 JIT 재컴파일 제거",
       "repos": [
         "SciML/NonlinearSolve.jl",
         "SciML/Optimization.jl"
@@ -33909,7 +33909,7 @@
         "numerical-drift"
       ],
       "category": "precision",
-      "name": "디렉터리로 정확도 등급 구분 — cr(정확 반올림)·ha(<1 ULP)·la(<3.5 ULP)·pa(맞춤 절충), 함수마다 TEST_ULP 로 실측 최대 오차 기록",
+      "name": "같은 함수를 xsinf_u1(1.0 ULP, double-float 연산) / xsinf",
       "repos": [
         "ARM-software/optimized-routines",
         "shibatch/sleef"
@@ -33922,7 +33922,7 @@
         "communication"
       ],
       "category": "parallelism-model",
-      "name": "Ulysses 시퀀스 병렬 — q/k/v 를 all-to-all 로 '시퀀스 분할→헤드 분할' 전환 후 로컬 어텐션, 역전파는 scatter/gather 축을 바꾼 같은 all-to-all",
+      "name": "Ulysses 시퀀스 병렬 — q/k/v 를 all-to-all 로 '시퀀스 분할→헤드 분할' 전환 후 로컬 어텐션",
       "repos": [
         "modelscope/ms-swift",
         "ref/microsoft"
@@ -33982,7 +33982,7 @@
         "register-pressure"
       ],
       "category": "divergence",
-      "name": "범위 축소를 Cody-Waite 3항으로 먼저 하고, 벡터 전체가 작은 범위인지 vtestallones 로 한 번 검사해 큰 인자 경로(Payne-Hanek rempif) 는 드물 때만 실행",
+      "name": "범위 축소를 Cody-Waite 3항으로 먼저 하고",
       "repos": [
         "ARM-software/optimized-routines",
         "shibatch/sleef"
@@ -34055,7 +34055,7 @@
         "sample-efficiency"
       ],
       "category": "optimizer-design",
-      "name": "행렬 업데이트 RMS를 AdamW 수준(0.2~0.4)으로 맞추는 형상별 lr 보정",
+      "name": "scale_by_shape — 폭 전이(sqrt(out/in)) 또는 RMS 일치(0.2·sqrt(max)) 스케일",
       "repos": [
         "KellerJordan/Muon",
         "MoonshotAI/Moonlight",
@@ -34069,7 +34069,7 @@
         "developer-time"
       ],
       "category": "simd-intrinsics",
-      "name": "하드웨어 명령어(SIMD·가속기)를 의미가 같은 작은 프로시저로 정의하고, 코드 블록을 메모리 종류까지 맞춰 그 명령어 호출로 치환(replace_all, mem_aware)",
+      "name": "하드웨어 명령어(SIMD·가속기)를 의미가 같은 작은 프로시저로 정의하고",
       "repos": [
         "exo-lang/exo"
       ],
@@ -34082,7 +34082,7 @@
         "memory-roundtrip"
       ],
       "category": "data-pipeline",
-      "name": "FUSE 경로는 메타 연산만, 데이터는 사용자-데몬 공유 메모리 Iov(IB 등록) + 공유 링 Ior 로 io_uring 처럼 일괄 제출(io_depth)하는 제로카피 비동기 I/O",
+      "name": "FUSE 경로는 메타 연산만, 데이터는 사용자-데몬 공유 메모리 Iov",
       "repos": [
         "deepseek-ai/3FS"
       ],
@@ -34093,7 +34093,7 @@
         "correctness-risk"
       ],
       "category": "verification",
-      "name": "validation/cases 마다 case.json·numerical.json·reference.json(출처·허용오차·격자 레벨), 솔버는 케이스를 모름",
+      "name": "case/numerical/reference.json 구조",
       "repos": [
         "giovannicatalani/jax-rans"
       ],
@@ -34169,7 +34169,7 @@
         "wallclock-eval-cost"
       ],
       "category": "scheduling-batching",
-      "name": "배치를 하나의 평탄 시퀀스로 이어붙이고 cu_seqlens 로 경계 전달",
+      "name": "가변 길이 시퀀스를 패딩 없이 이어 붙이고 cu_seqlens(누적 경계)로 커널이 bos/eos 를 읽음",
       "repos": [
         "fla-org/flash-linear-attention",
         "huggingface/trl",
@@ -34205,7 +34205,7 @@
         "developer-time"
       ],
       "category": "simd-intrinsics",
-      "name": "SVE 는 arm_sve_vector_bits 로 고정 길이 타입을 만들어 일반 batch 처럼 저장, 연산 시 sizeless 타입으로 변환·전체 술어(svptrue_bN) 사용",
+      "name": "SVE 는 arm_sve_vector_bits 로 고정 길이 타입을 만들어 일반 batch 처럼 저장",
       "repos": [
         "xtensor-stack/xsimd"
       ],
@@ -34216,7 +34216,7 @@
         "instruction-throughput"
       ],
       "category": "simd-intrinsics",
-      "name": "초월함수를 SLEEF 벡터 버전(AVX2 4폭/SSE4 2폭)으로",
+      "name": "exp(x)=2^n(1+poly(r)), r 을 ln2 hi/lo 두 항으로 축소, 지수 비트에 정수 n 을 시프트 가산해 스케일 생성",
       "repos": [
         "ARM-software/optimized-routines",
         "PsuAeroacoustics/OpenCOPTER",
@@ -34232,7 +34232,7 @@
         "uncoalesced-access"
       ],
       "category": "memory-layout",
-      "name": "정렬 안 맞는 앞부분만 스칼라로 처리하고 나머지는 128비트 벡터 적재",
+      "name": "마지막 축 바이트가 16의 배수·주소 16B 정렬·stride 정렬일 때만 float4 로 전역↔타일 복사(런타임 검사, aligned=True면 컴파일 검사)",
       "repos": [
         "Dao-AILab/quack",
         "Maharshi-Pandya/cudacodes",
@@ -34345,7 +34345,7 @@
         "python-overhead"
       ],
       "category": "postprocessing-reduction",
-      "name": "파생 속성 값을 (소유자, 데이터, 버전) 캐시로 객체에 붙여두고, 하위 속성이 바뀔 때 속성 전역 버전만 올려 다음 조회 때 버전 불일치면 재계산 - 개별 무효화 순회 없음",
+      "name": "파생 속성 값을 (소유자, 데이터, 버전) 캐시로 객체에 붙여두고, 하위 속성이 바뀔 때 속성 전역 버전만 올려 다음 조회 때 버전 불일치면 재계산",
       "repos": [
         "gaphor/gaphor"
       ],
@@ -34405,7 +34405,7 @@
         "recompilation"
       ],
       "category": "vectorization",
-      "name": "함수형 환경(FuncEnv)의 transition·reward·observation 을 jax.vmap 으로 벡터화",
+      "name": "vmap 으로 개체 축 배치",
       "repos": [
         "Farama-Foundation/Gymnasium",
         "ImperialCollegeLondon/FENIAX",
@@ -34445,7 +34445,7 @@
         "wallclock-eval-cost"
       ],
       "category": "hyperparameter-optimization",
-      "name": "학습률·γ 등을 pytree_node=True 필드로 두고 seed×하이퍼파라미터 이중 vmap",
+      "name": "학습 함수 자체를 seed(또는 하이퍼파라미터) 축으로 vmap 해 한 GPU 에서 수백 학습 동시 실행",
       "repos": [
         "keraJLi/rejax",
         "luchris429/purejaxrl"
@@ -34562,7 +34562,7 @@
         "wallclock-eval-cost"
       ],
       "category": "warm-start-continuation",
-      "name": "이전 연구(study) 데이터로 사전 GP 를 학습하고 현재 연구는 잔차를 학습(전이학습)",
+      "name": "관련 과거 실험 데이터로 다중 과제 GP 를 학습하는 전이학습 어댑터(과제 선택 교차검증 포함)",
       "repos": [
         "DLR-RM/CAPOF",
         "astroautomata/PySR",
@@ -34601,7 +34601,7 @@
         "compute-bound"
       ],
       "category": "linear-algebra",
-      "name": "이전 고유벡터로 QR 알고리즘 웜스타트, 비대각 노름 기준 이미 충분하면 건너뜀",
+      "name": "매 스텝 eigh 대신 이전 고유기저에서 거듭제곱 1회+QR 로 갱신(SOAP)",
       "repos": [
         "NVIDIA-NeMo/Emerging-Optimizers",
         "facebookresearch/optimizers"
@@ -34615,7 +34615,7 @@
         "lock-contention"
       ],
       "category": "thread-sync-reduction",
-      "name": "워프 대표 1스레드가 atomic으로 작업 묶음을 받고 shfl로 나눔",
+      "name": "coalesced_threads() 로 활성 스레드를 모아 대표 하나만 atomicAdd(size) 후 shfl 로 기준값 배포 — 원자연산 수를 워프당 1회로",
       "repos": [
         "NVIDIA/cuda-samples",
         "shacklettbp/madrona"
@@ -34641,7 +34641,7 @@
         "register-pressure"
       ],
       "category": "kernel-structure",
-      "name": "큰 상태는 궤적당 워프 1개(opt-in)",
+      "name": "큰 상태는 워프 1개가 개체 1개",
       "repos": [
         "ECLIPSE-AI4Science/gradsolve",
         "Emerge-Lab/gpudrive"
@@ -34683,7 +34683,7 @@
         "uncoalesced-access"
       ],
       "category": "thread-sync-reduction",
-      "name": "행 하나를 블록이 나눠 읽고(병합) smem 트리 축약 → 워프 셔플 축약",
+      "name": "그리드 보폭 루프로 스레드당 여러 원소를 레지스터에 먼저 더하고(reduce6) 워프 내부는 __shfl_down_sync 로",
       "repos": [
         "Dao-AILab/flash-attention",
         "Maharshi-Pandya/cudacodes",
@@ -34716,7 +34716,7 @@
         "tensor-core-underuse"
       ],
       "category": "async-pipelining",
-      "name": "워프 특화 — TMA 생산자 워프그룹 + wgmma 소비자 워프그룹 2개, 핑퐁(서로 다른 타일, 에필로그와 MMA 겹침)",
+      "name": "메모리 스레드(워프그룹) 1 + 계산 워프그룹 2, 계산 스레드는 RHS 열을 나눠 같은 LHS 공유, 누산기는 compute_context 안에서만 생성",
       "repos": [
         "Dao-AILab/flash-attention",
         "HazyResearch/ThunderKittens",
@@ -34734,7 +34734,7 @@
         "tensor-core-underuse"
       ],
       "category": "async-pipelining",
-      "name": "워프그룹을 역할별로 나눔 — TMA 적재 워프 + QK GMMA·softmax 워프그룹 + PV GMMA 워프그룹",
+      "name": "Triton TensorDescriptor(TMA) 로드/스토어 + warp_specialize K 루프 + 설정 사전 가지치기",
       "repos": [
         "NVIDIA-NeMo/Emerging-Optimizers",
         "NVIDIA/TensorRT-LLM",
@@ -34817,7 +34817,7 @@
         "memory-capacity"
       ],
       "category": "quantization",
-      "name": "하드웨어 MMA 가 FP4 를 못 받으면 가중치만 4비트로 DRAM 에 두고 B 조각을 소비 직전 레지스터(또는 K-strip 단위 공유메모리)에서 bf16 으로 풀어 기존 밀집 MMA 에 공급 — 처리량이 아니라 상주(메모리) 이득",
+      "name": "하드웨어 MMA 가 FP4 를 못 받으면 가중치만 4비트로 DRAM 에 두고 B 조각을 소비 직전 레지스터",
       "repos": [
         "modular/modular"
       ],
@@ -34829,7 +34829,7 @@
         "memory-bandwidth"
       ],
       "category": "kernel-structure",
-      "name": "W4A16 GEMV — 출력 4행을 인터리브 저장해 스레드가 float4(int4 32개)로 읽고 레지스터에서 역양자화, shfl_xor 16·8·1 로 인터리브된 부분합만 축약",
+      "name": "W4A16 GEMV — 출력 4행을 인터리브 저장해 스레드가 float4(int4 32개)로 읽고 레지스터에서 역양자화",
       "repos": [
         "mit-han-lab/llm-awq"
       ],
@@ -34841,7 +34841,7 @@
         "memory-capacity"
       ],
       "category": "quantization",
-      "name": "학습 중(DKM)·학습 후 팔레트화 둘 다 제공, 그룹별 LUT",
+      "name": "가중치를 k-means 팔레트(LUT) + nbit 인덱스로 압축, 그룹별 팔레트 지원",
       "repos": [
         "apple-aiml-research/ml-stable-diffusion",
         "apple/coremltools"
@@ -34889,7 +34889,7 @@
         "tensor-core-underuse"
       ],
       "category": "tensor-cores",
-      "name": "wgmma.mma_async(m64nNk16) + 공유메모리 디스크립터(128B 스위즐) 비동기 텐서코어",
+      "name": "delay_release=1 + wgmma_wait(1) 로 WGMMA 하나를 항상 비행 중으로 유지해 텐서코어 파이프라인을 비우지 않음",
       "repos": [
         "NVIDIA/cutlass",
         "jax-ml/jax-triton",
@@ -34987,7 +34987,7 @@
         "serialization"
       ],
       "category": "cpu-parallel",
-      "name": "프로세스 풀 작업자 초기화(initializer)에서 무거운 린터 객체를 dill 로 한 번만 역직렬화해 전역에 두고, 작업 단위(파일)에는 경로만 보냄 - 결과는 메시지·통계·map 데이터만 돌려받아 부모에서 checker 별 reduce",
+      "name": "프로세스 풀 작업자 초기화(initializer)에서 무거운 린터 객체를 dill 로 한 번만 역직렬화해 전역에 두고, 작업 단위(파일)에는 경로만 보냄",
       "repos": [
         "pylint-dev/pylint"
       ],
@@ -35011,7 +35011,7 @@
         "memory-capacity"
       ],
       "category": "multi-device",
-      "name": "케이스 입력 배열을 1차원 디바이스 메시에 NamedSharding 으로 분배",
+      "name": "개체 축 다중 GPU 분할",
       "repos": [
         "ImperialCollegeLondon/FENIAX",
         "learnsyslab/crazyflow"
@@ -35036,7 +35036,7 @@
         "python-overhead"
       ],
       "category": "jit-compilation",
-      "name": "환경 send/recv 를 XLA 커스텀 콜로 등록해 jax.jit 루프 안에서 호출",
+      "name": "envpool 의 xla() 핸들로 env.step 을 jax 함수로 받아 롤아웃 전체를 jit",
       "repos": [
         "sail-sg/envpool",
         "vwxyzjn/cleanrl"
@@ -35099,7 +35099,7 @@
         "serialization"
       ],
       "category": "data-pipeline",
-      "name": "위임 실행 시 프레임워크 텐서 포인터를 백엔드 external 값으로 그대로 넘기고 형상만 재전파",
+      "name": "원시 버퍼를 Arrow 배열로 복사 없이 감싸기(Array.from_buffers), 정렬 엔진은 polars/arrow/duckdb 교체",
       "repos": [
         "Farama-Foundation/Gymnasium",
         "LuoXueling/MechFoundry",
@@ -35140,7 +35140,7 @@
         "python-overhead"
       ],
       "category": "measurement",
-      "name": "함수 계측 래퍼가 환경변수(QUARTO_REPORT_PERFORMANCE_METRICS) 없으면 원래 함수를 그대로 반환 - 계측 꺼짐 시 오버헤드 0, 켜면 함수별 Stats 누적",
+      "name": "함수 계측 래퍼가 환경변수(QUARTO_REPORT_PERFORMANCE_METRICS) 없으면 원래 함수를 그대로 반환",
       "repos": [
         "quarto-dev/quarto-cli"
       ],
@@ -35162,7 +35162,7 @@
         "instruction-throughput"
       ],
       "category": "quantization",
-      "name": "입력 영점 기여(lhs_offset x 가중치 행 합)를 바이어스에 미리 접어 내부 루프에서 영점 덧셈 제거",
+      "name": "영점을 scale*zero 로 미리 곱한 scaled_zeros 로 저장해 역양자화를 w*s - sz 한 번의 FMA 로",
       "repos": [
         "ARM-software/CMSIS-NN",
         "ggml-org/llama.cpp",
@@ -35178,7 +35178,7 @@
         "optimizer-state-memory"
       ],
       "category": "parallelism-data",
-      "name": "층마다 fully_shard, 마지막 층만 reshard_after_forward=False",
+      "name": "FSDP2(fully_shard, DTensor 샤드) 블록 단위 래핑 + MixedPrecisionPolicy(param bf16",
       "repos": [
         "EleutherAI/gpt-neox",
         "NVIDIA/Megatron-LM",

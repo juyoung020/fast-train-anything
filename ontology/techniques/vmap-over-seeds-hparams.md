@@ -1,10 +1,10 @@
-# 학습률·γ 등을 pytree_node=True 필드로 두고 seed×하이퍼파라미터 이중 vmap (`vmap-over-seeds-hparams`)
+# 학습 함수 자체를 seed(또는 하이퍼파라미터) 축으로 vmap 해 한 GPU 에서 수백 학습 동시 실행 (`vmap-over-seeds-hparams`)
 
 - 분류: `hyperparameter-optimization`
 - 병목: `gpu-idle`, `low-occupancy`, `recompilation`, `wallclock-eval-cost`
 - 사용 저장소: 2개
 
-다른 이름: 학습 함수 자체를 seed(또는 하이퍼파라미터) 축으로 vmap 해 한 GPU 에서 수백 학습 동시 실행 / 학습률·γ 등을 pytree_node=True 필드로 두고 seed×하이퍼파라미터 이중 vmap
+다른 이름: 학습률·γ 등을 pytree_node=True 필드로 두고 seed×하이퍼파라미터 이중 vmap
 
 ## 사례
 

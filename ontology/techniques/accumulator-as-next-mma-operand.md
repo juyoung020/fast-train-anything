@@ -1,8 +1,10 @@
-# 16x8 MMA 의 fp32 누산 조각을 레지스터 안에서 half 로 변환·재배치해 다음 16x16 MMA 의 A 피연산자로 바로 사용(공유메모리 왕복 없음, 연속 GEMM) (`accumulator-as-next-mma-operand`)
+# 16x8 MMA 의 fp32 누산 조각을 레지스터 안에서 half 로 변환·재배치해 다음 16x16 MMA 의 A 피연산자로 바로 사용(공유메모리 왕복 없음 (`accumulator-as-next-mma-operand`)
 
 - 분류: `tensor-cores`
 - 병목: `memory-roundtrip`, `register-pressure`
 - 사용 저장소: 1개
+
+다른 이름: 16x8 MMA 의 fp32 누산 조각을 레지스터 안에서 half 로 변환·재배치해 다음 16x16 MMA 의 A 피연산자로 바로 사용(공유메모리 왕복 없음, 연속 GEMM)
 
 ## 사례
 

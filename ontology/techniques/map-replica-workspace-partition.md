@@ -1,8 +1,10 @@
-# Function.map(n, openmp|thread) — 복제 i 마다 arg/res/iw/w 를 i*sz 로 분할, 메모리 객체 미리 체크아웃해 락 없이 병렬 (`map-replica-workspace-partition`)
+# Function.map(n, openmp/thread) — 복제 i 마다 arg/res/iw/w 를 i*sz 로 분할, 메모리 객체 미리 체크아웃해 락 없이 병렬 (`map-replica-workspace-partition`)
 
 - 분류: `cpu-parallel`
 - 병목: `load-imbalance`, `lock-contention`
 - 사용 저장소: 1개
+
+다른 이름: Function.map(n, openmp|thread) — 복제 i 마다 arg/res/iw/w 를 i*sz 로 분할, 메모리 객체 미리 체크아웃해 락 없이 병렬
 
 ## 사례
 

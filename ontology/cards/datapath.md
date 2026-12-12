@@ -2,13 +2,14 @@
 
 Review EVERY line. Apply all that fit; for skipped ones note why in the design contract.
 
-## data-pipeline (72)
+## data-pipeline (73)
 
 - [ ] persistent-disk-result-cache — 학습 중 주기적 엔진 재빌드(평가용)에서 타이밍 캐시를 재사용 (repos: 5, evidence: UCBCFD/AirDbM)
 - [ ] pinned-host-staging — 매 체크포인트마다 핀 메모리를 새로 잡는 비용(수 초)을 없애고, 같은 형상 상태를 재사용 버퍼로 내린다. (repos: 5, evidence: ByteDance-Seed/ByteCheckpoint)
 - [ ] zero-copy-framework-interop — JAX 시뮬 + PyTorch 학습 조합에서 관측을 같은 GPU 에 둔 채 넘긴다. (repos: 5, evidence: LuoXueling/MechFoundry)
 - [ ] step-checkpoint-restart — 긴 탐색을 세대 단위로 저장해 잡 제한 시간 넘어 이어가기 (repos: 4, evidence: UCBCFD/AirDbM)
 - [ ] in-memory-replica-recovery — 노드 하나가 통째로 교체돼도 원격 저장소 없이 재개. (repos: 3, evidence: intelligent-machine-learning/dlrover)
+- [ ] replicated-tensor-dedup-save — 매 저장마다 하는 전역 계획 수립(집합 통신)과 중복 쓰기를 없앤다. (repos: 2, evidence: ByteDance-Seed/ByteCheckpoint)
 - [ ] shared-memory-index-passing — 다중 프로세스 수집에서 관측을 pickle 로 보내지 말고 공유 텐서 + 인덱스 큐로 바꾼다 (repos: 2, evidence: alex-petrenko/sample-factory)
 - [ ] bfd-sequence-packing — 같은 토큰 수로 패딩만 없앤 배치(실제 bsz 1)를 만든다 (repos: 2, evidence: axolotl-ai-cloud/axolotl)
 - [ ] checkpointable-loader-state — 데이터 로더 상태를 모델 체크포인트와 같이 저장 (repos: 2, evidence: google/grain)
@@ -124,17 +125,15 @@ Review EVERY line. Apply all that fit; for skipped ones note why in the design c
 - [ ] streaming-cache-quick-start — 전처리를 별도 단계로 기다리지 말고 백그라운드 생산 + 앞부분부터 학습 소비. (repos: 1, evidence: marin-community/levanter)
 - [ ] topk-filter-observation — 관측 크기를 고정 K 로 줄여 정책망 입력·메모리 축소 (repos: 1, evidence: waymo-research/waymax)
 
-## postprocessing-reduction (40)
+## postprocessing-reduction (38)
 
 - [ ] async-checkpoint-writer — 체크포인트 비용을 GPU 단계에서 D2H 복사만으로 줄인다. (repos: 10, evidence: ByteDance-Seed/ByteCheckpoint)
 - [ ] decimated-output-io — 시각화·체크포인트 기록 주기를 스텝과 분리 (repos: 2, evidence: byuflowlab/FLOWUnsteady)
 - [ ] multi-tier-emergency-checkpoint — 긴 학습은 로컬 고빈도 + 원격 저빈도 2단 체크포인트로 저장 비용과 손실 시간을 함께 줄인다 (repos: 2, evidence: ref/google)
 - [ ] postprocess-in-graph — NPU→호스트로 보내는 출력을 임계 통과 후보만으로 줄여 PCIe 전송·CPU 후처리 제거 (repos: 2, evidence: DEEPX-AI/dx-compiler)
-- [ ] replicated-tensor-dedup-save — 매 저장마다 하는 전역 계획 수립(집합 통신)과 중복 쓰기를 없앤다. (repos: 2, evidence: ByteDance-Seed/ByteCheckpoint)
 - [ ] async-metrics-bookkeeping — RL·학습 루프의 매 스텝 .item() 로깅을 없애고 N스텝 묶음 비동기 처리로 GPU 유휴 제거. (repos: 2, evidence: allenai/OLMo-core)
 - [ ] headless-training-mode — 학습 루프에서 시각화·로깅 경로를 통째로 끄는 모드를 둔다. (repos: 2, evidence: hanruihua/ir-sim)
 - [ ] output-variable-subset — 롤아웃 기록은 학습·지표에 쓰는 필드만 사전 할당해 저장(전체 상태 로그 금지) (repos: 2, evidence: nasa/fmdtools)
-- [ ] throttled-host-logging — PPO/지도학습 루프에서 손실 로그를 매 스텝 .item() 하지 말고 N 스텝마다 읽어 CPU-GPU 동기화를 줄인다. (repos: 2, evidence: meco-group/campd)
 - [ ] device-callback-logging — 학습 전체가 jit 일 때 로깅을 루프 밖으로 빼지 않고 콜백으로 처리 (repos: 1, evidence: luchris429/purejaxrl)
 - [ ] fuse-small-pre-post-ops — 주 연산 앞뒤의 정규화·위치 인코딩·형변환을 주 커널 프롤로그/에필로그로 흡수 (repos: 1, evidence: deepseek-ai/FlashMLA)
 - [ ] gpu-batched-rendering — 픽셀 관측 RL 에서 렌더→관측 텐서를 GPU 에서 끝냄 (repos: 1, evidence: haosulab/ManiSkill)
@@ -167,7 +166,7 @@ Review EVERY line. Apply all that fit; for skipped ones note why in the design c
 - [ ] worker-columnar-transfer — 학습 로그·궤적 후처리를 별도 워커에서 열 배열로 만들어 무복사로 넘기면 메인 루프가 막히지 않는다. (repos: 1, evidence: rubenCodeforges/ardudeck)
 - [ ] zero-copy-serialization — 체크포인트·리플레이 저장은 torch.save(pickle) 대신 원시 바이트 + 메타데이터 매니페스트 (repos: 1, evidence: meta-pytorch/torchsnapshot)
 
-## async-pipelining (33)
+## async-pipelining (35)
 
 - [ ] multistage-async-copy-pipeline — 큰 배치 정책 GEMM·관측 인코더에서 다음 K 타일 적재를 계산과 겹친다 (repos: 14, evidence: Bruce-Lee-LY/cuda_hgemm)
 - [ ] async-prefetch-overlap — 디스크/호스트에서 오는 데이터(오프라인 RL 데이터셋 등)는 다음 배치를 계산 중에 미리 읽고 같은 블록을 배치 내 한 번만 가져온다. (repos: 11, evidence: JustVugg/colibri)
@@ -179,6 +178,8 @@ Review EVERY line. Apply all that fit; for skipped ones note why in the design c
 - [ ] epilogue-pipelining — 결과 쓰기(후처리)를 다음 작업 계산 뒤로 숨겨 텐서코어 유휴 제거 (repos: 2, evidence: HazyResearch/ThunderKittens)
 - [ ] render-thread-decoupling — 학습 중 시각화·지표 계산을 학습 스레드와 분리하고 목표 FPS로 렌더 빈도 제한. (repos: 2, evidence: arriemeijer-creator/AeroJAX)
 - [ ] smem-double-buffering — 하드웨어 비동기 복사가 없는 구형 GPU에서 워프 역할 분담으로 적재 지연 숨기기 (repos: 2, evidence: leimao/CUDA-GEMM-Optimization)
+- [ ] tma-cache-hint-evict-first — 토큰·관측 묶음처럼 큰 연속 블록 이동은 스레드별 적재 대신 TMA 한 명령으로, 다시 안 쓸 데이터는 evict_first (repos: 2, evidence: deepseek-ai/FlashMLA)
+- [ ] async-output-copy-stream — 보상/로그용 장치 값을 비동기로 호스트에 내리고 소비는 다음 반복에서 (repos: 2, evidence: AI-Hypercomputer/JetStream)
 - [ ] overlap-cpu-schedule-gpu-forward — RL 롤아웃·학습 루프에서 로그·후처리·다음 배치 준비를 GPU 실행과 한 스텝 어긋나게 겹친다. (repos: 2, evidence: deepseek-ai/DeepInfer)
 - [ ] fine-grained-tma-gemm-pipelining — 큰 타일 로드 하나를 기다리지 말고 조각 단위 배리어로 첫 GEMM 을 일찍 시작해 GPU 유휴 감소 (repos: 1, evidence: deepseek-ai/FlashMLA)
 - [ ] intra-warpgroup-softmax-gemm-overlap — 두 GEMM 사이 원소별 연산이 끼는 커널(어텐션, MLP+활성화)은 다음 반복 GEMM 을 미리 발행해 겹친다 (repos: 1, evidence: Dao-AILab/flash-attention)
@@ -289,7 +290,7 @@ Review EVERY line. Apply all that fit; for skipped ones note why in the design c
 ## memory-layout (16)
 
 - [ ] vectorized-128bit-loads — 메모리형 커널은 128비트 coalesced 로드가 첫 조건 (repos: 8, evidence: Dao-AILab/quack)
-- [ ] tma-cache-hint-evict-first — 토큰·관측 묶음처럼 큰 연속 블록 이동은 스레드별 적재 대신 TMA 한 명령으로, 다시 안 쓸 데이터는 evict_first (repos: 2, evidence: deepseek-ai/FlashMLA)
+- [ ] offline-memory-plan — 스텝 루프의 중간 버퍼를 컴파일 시 계획해 매 스텝 할당을 없애고 CUDA Graph 녹화가 가능하게 한다 (repos: 2, evidence: mlc-ai/mlc-llm)
 - [ ] coarse-re-grid-polar-interp — 매 스텝 변화하는 레이놀즈 수·마하수 조건에서 공력 풀이기를 다시 돌리지 않고 로그 간격 격자 캐시 보간으로 평가 비용을 상수화한다. (repos: 1, evidence: jxjo/AirfoilEditor)
 - [ ] heat-based-tiered-residency — VRAM 보다 큰 리플레이 버퍼·상대 풀·모델 풀은 사용 빈도로 GPU/RAM/디스크에 나눠 두고 핫셋을 고정한다. (repos: 1, evidence: JustVugg/colibri)
 - [ ] l1-no-allocate-epilogue — 한 번 쓰고 안 읽는 출력(로그 확률, 롤아웃 버퍼 쓰기)에 스트리밍 캐시 힌트 (repos: 1, evidence: gau-nernst/learn-cuda)
@@ -322,12 +323,11 @@ Review EVERY line. Apply all that fit; for skipped ones note why in the design c
 - [ ] time-to-target-untimed-eval — 학습 가속 주장을 '같은 목표 지표 도달 벽시계'로, 평가·로그를 분리해 보고. (repos: 1, evidence: mlcommons/algorithmic-efficiency)
 - [ ] tukey-outlier-classification — 스텝 시간 분포의 꼬리(GC·체크포인트 저장)를 버리지 말고 따로 센다 (repos: 1, evidence: bheisler/criterion.rs)
 
-## memory-saving (13)
+## memory-saving (12)
 
 - [ ] activation-checkpoint-cpu-offload — 선택적 재계산을 기본으로, 부족하면 일부 층만 full 또는 CPU offload. (repos: 3, evidence: hiyouga/LlamaFactory)
 - [ ] activation-offload-saved-tensor-hooks — 긴 문맥에서 체크포인트로도 모자랄 때 활성 피크를 CPU RAM 으로 넘긴다 (repos: 2, evidence: huggingface/trl)
 - [ ] mmap-weights-low-memory — 메모리 작은 보드에서 큰 정책·리플레이를 mmap으로 열어 OOM 회피 (repos: 2, evidence: alibaba/MNN)
-- [ ] offline-memory-plan — 스텝 루프의 중간 버퍼를 컴파일 시 계획해 매 스텝 할당을 없애고 CUDA Graph 녹화가 가능하게 한다 (repos: 2, evidence: mlc-ai/mlc-llm)
 - [ ] sequential-layer-calibration-offload — 단일 GPU 메모리보다 큰 모델의 보정·증류도 층 단위 스트리밍으로 처리 (repos: 2, evidence: IST-DASLab/sparsegpt)
 - [ ] chunked-entropy-recompute — 엔트로피 보너스·모니터링이 있는 RL 에서 로짓 크기 피크를 청크 크기로 묶는다 (repos: 1, evidence: verl-project/verl)
 - [ ] activation-checkpoint-primitive — 긴 롤아웃을 통째로 미분(BPTT·미분 가능 시뮬)할 때 구간별 checkpoint 로 메모리를 지평선 길이에 덜 비례하게. (repos: 1, evidence: HIPS/autograd)
@@ -471,7 +471,7 @@ Review EVERY line. Apply all that fit; for skipped ones note why in the design c
 
 ## launch-sync (4)
 
-- [ ] async-output-copy-stream — 보상/로그용 장치 값을 비동기로 호스트에 내리고 소비는 다음 반복에서 (repos: 2, evidence: AI-Hypercomputer/JetStream)
+- [ ] throttled-host-logging — PPO/지도학습 루프에서 손실 로그를 매 스텝 .item() 하지 말고 N 스텝마다 읽어 CPU-GPU 동기화를 줄인다. (repos: 2, evidence: meco-group/campd)
 - [ ] async-stream-partitioning — 학습 스텝의 독립 단계(환경 스텝·리플레이 샘플·로깅 축소)를 별도 스트림/큐에 올리고 이벤트로만 묶어 GPU 유휴를 없앤다 (repos: 1, evidence: iree-org/iree)
 - [ ] lazy-graph-eval-batching — 학습 루프에서 스텝당 eval 한 번(손실·파라미터 함께)으로 동기화 지점을 최소화 (repos: 1, evidence: ml-explore/mlx)
 - [ ] sitl-lockstep — 외부 오토파일럿과 연동한 학습 데이터 수집 시 재현성 확보(속도보다 정합성 우선일 때) (repos: 1, evidence: PegasusSimulator/PegasusSimulator)

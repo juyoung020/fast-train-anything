@@ -1,4 +1,4 @@
-# 텐서별 amax 이력(기본 1024)을 굴려 max/most_recent 로 다음 스텝 스케일 결정 — scale = (FP8_MAX/amax)/2^margin, 모든 텐서를 커널 1회(bulk)로 갱신 (`fp8-delayed-scaling`)
+# 텐서별 amax 이력(기본 1024)을 굴려 max/most_recent 로 다음 스텝 스케일 결정 (`fp8-delayed-scaling`)
 
 - 분류: `low-precision-training`
 - 병목: `compute-bound`, `launch-overhead`, `memory-bandwidth`, `numerical-drift`

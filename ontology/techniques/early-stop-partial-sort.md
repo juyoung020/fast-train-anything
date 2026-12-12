@@ -1,10 +1,10 @@
 # 필요한 개수만큼 순위가 매겨지면 정렬 중단(n_stop_if_ranked, n_fronts) (`early-stop-partial-sort`)
 
-- 분류: `divergence`
+- 분류: `algo-selection`
 - 병목: `algorithmic-complexity`
 - 사용 저장소: 2개
 
-다른 이름: 상위 ncandidates 만 partial_sort / 필요한 개수만큼 순위가 매겨지면 정렬 중단(n_stop_if_ranked, n_fronts)
+다른 이름: 상위 ncandidates 만 partial_sort
 
 ## 사례
 

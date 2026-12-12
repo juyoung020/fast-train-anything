@@ -1,8 +1,10 @@
-# temperature·min-P·범주 표본을 softmax 없이 로짓 한 번 훑기로 — argmax(l/T + Gumbel), min-P 는 l >= max + ln(min_p) (`gumbel-max-fused-sampling`)
+# temperature·min-P·범주 표본을 softmax 없이 로짓 한 번 훑기로 (`gumbel-max-fused-sampling`)
 
 - 분류: `postprocessing-reduction`
 - 병목: `launch-overhead`, `memory-roundtrip`, `postprocessing-cost`
 - 사용 저장소: 1개
+
+다른 이름: temperature·min-P·범주 표본을 softmax 없이 로짓 한 번 훑기로 — argmax(l/T + Gumbel), min-P 는 l >= max + ln(min_p)
 
 ## 사례
 

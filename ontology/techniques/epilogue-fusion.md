@@ -1,10 +1,10 @@
-# 에필로그 융합 — 누산기 레지스터에서 바로 스케일·바이어스·활성화·보조 출력(EVT 비지터 트리) (`epilogue-fusion`)
+# post-ops 속성으로 eltwise·sum·binary·스케일을 누산기 저장 직전에 적용(store_accumulators_apply_post_ops) (`epilogue-fusion`)
 
 - 분류: `kernel-fusion`
 - 병목: `launch-overhead`, `memory-bandwidth`, `memory-roundtrip`
 - 사용 저장소: 7개
 
-다른 이름: GEMM 에필로그에 SwiGLU/sReLU/Amax/양자화를 융합(FP8 다음 층 스케일용 amax 를 GEMM 안에서) / GEMM 에필로그에서 바이어스·ReLU6류 min/max 클램프를 레지스터 상태로 적용 / GEMM 출력 단계에서 relu/relu6/leaky relu 플래그로 활성 적용 / GEMM 템플릿 뒤 원소별 연산을 템플릿 store 단계에 붙여 생성 / cuBLASLt 에필로그로 bias·GELU(및 역방향 dGELU)를 GEMM에 붙임 / post-ops 속성으로 eltwise·sum·binary·스케일을 누산기 저장 직전에 적용(store_accumulators_apply_post_ops) / 에필로그 융합 — 누산기 레지스터에서 바로 스케일·바이어스·활성화·보조 출력(EVT 비지터 트리)
+다른 이름: GEMM 에필로그에 SwiGLU/sReLU/Amax/양자화를 융합(FP8 다음 층 스케일용 amax 를 GEMM 안에서) / GEMM 에필로그에서 바이어스·ReLU6류 min/max 클램프를 레지스터 상태로 적용 / GEMM 출력 단계에서 relu/relu6/leaky relu 플래그로 활성 적용 / GEMM 템플릿 뒤 원소별 연산을 템플릿 store 단계에 붙여 생성 / cuBLASLt 에필로그로 bias·GELU(및 역방향 dGELU)를 GEMM에 붙임 / 에필로그 융합 — 누산기 레지스터에서 바로 스케일·바이어스·활성화·보조 출력(EVT 비지터 트리)
 
 ## 사례
 

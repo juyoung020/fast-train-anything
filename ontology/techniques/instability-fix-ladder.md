@@ -1,8 +1,10 @@
-# 불안정 처방 순서 — lr 을 5~10배 키워 불안정 확인 → warmup(초기) → gradient clipping → 옵티마이저 변경 → pre-norm·잔차 0 초기화 → 마지막에 lr 낮추기 (`instability-fix-ladder`)
+# 불안정 처방 순서 — lr 을 5~10배 키워 불안정 확인 → warmup (`instability-fix-ladder`)
 
 - 분류: `convergence-control`
 - 병목: `iteration-count`, `numerical-drift`
 - 사용 저장소: 1개
+
+다른 이름: 불안정 처방 순서 — lr 을 5~10배 키워 불안정 확인 → warmup(초기) → gradient clipping → 옵티마이저 변경 → pre-norm·잔차 0 초기화 → 마지막에 lr 낮추기
 
 ## 사례
 

@@ -1,4 +1,4 @@
-# 통신 페이로드를 FP8(+스케일)로 보내 전송 바이트 절반 (`low-precision-communication`)
+# FP8 양자화 reduce-scatter — 행 단위 스케일로 FP8 (`low-precision-communication`)
 
 - 분류: `communication-overlap`
 - 병목: `communication`, `network-bandwidth`

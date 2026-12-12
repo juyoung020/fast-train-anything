@@ -1,10 +1,10 @@
-# 텐서 병렬 all-gather/reduce-scatter를 GEMM과 겹치고 NCCL 채널·CTA 수를 고정 (`collective-matmul-ring-overlap`)
+# AsyncTP — TP의 all-gather/reduce-scatter를 GEMM과 청크 단위로 분해해 대칭 메모리로 겹침(micro-pipelining) (`collective-matmul-ring-overlap`)
 
 - 분류: `communication-overlap`
 - 병목: `communication`, `network-bandwidth`
 - 사용 저장소: 3개
 
-다른 이름: AsyncTP — TP의 all-gather/reduce-scatter를 GEMM과 청크 단위로 분해해 대칭 메모리로 겹침(micro-pipelining) / TP 선형층에서 all-gather 를 ppermute 링(양방향)으로 쪼개 청크 matmul 과 겹침, rhs 를 미리 재배열 / 텐서 병렬 all-gather/reduce-scatter를 GEMM과 겹치고 NCCL 채널·CTA 수를 고정
+다른 이름: TP 선형층에서 all-gather 를 ppermute 링(양방향)으로 쪼개 청크 matmul 과 겹침, rhs 를 미리 재배열 / 텐서 병렬 all-gather/reduce-scatter를 GEMM과 겹치고 NCCL 채널·CTA 수를 고정
 
 ## 사례
 

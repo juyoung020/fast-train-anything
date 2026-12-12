@@ -1,10 +1,10 @@
-# 기울기 FP4 양자화에 Philox 난수 비트로 확률적 반올림 — 반올림 편향 제거 (`stochastic-rounding`)
+# FP32 로 계산한 갱신 결과를 BF16 가중치에 쓸 때 하위 16비트를 균등 난수와 비교해 확률적 반올림(FP32 마스터 가중치 생략) (`stochastic-rounding`)
 
 - 분류: `low-precision-training`
 - 병목: `memory-capacity`, `numerical-drift`, `optimizer-state-memory`
 - 사용 저장소: 3개
 
-다른 이름: FP32 갱신값을 BF16 파라미터로 내릴 때 하위 16비트를 해시 난수와 비교하는 확률적 반올림 / FP32 로 계산한 갱신 결과를 BF16 가중치에 쓸 때 하위 16비트를 균등 난수와 비교해 확률적 반올림(FP32 마스터 가중치 생략) / 기울기 FP4 양자화에 Philox 난수 비트로 확률적 반올림 — 반올림 편향 제거
+다른 이름: FP32 갱신값을 BF16 파라미터로 내릴 때 하위 16비트를 해시 난수와 비교하는 확률적 반올림 / 기울기 FP4 양자화에 Philox 난수 비트로 확률적 반올림 — 반올림 편향 제거
 
 ## 사례
 

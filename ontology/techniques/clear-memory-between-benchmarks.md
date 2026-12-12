@@ -1,8 +1,10 @@
-# 벤치 사이 gc + torch.cuda.empty_cache + ipc_collect + wp.synchronize, 프로세스 분리 실행 (`clear-memory-between-benchmarks`)
+# 벤치마크 사이에 GPU 메모리·캐시를 비워 측정 간 간섭 제거 (`clear-memory-between-benchmarks`)
 
 - 분류: `measurement`
 - 병목: `measurement-error`, `memory-capacity`
 - 사용 저장소: 1개
+
+다른 이름: 벤치 사이 gc + torch.cuda.empty_cache + ipc_collect + wp.synchronize, 프로세스 분리 실행
 
 ## 사례
 

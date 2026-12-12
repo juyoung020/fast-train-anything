@@ -1,10 +1,10 @@
-# ldmatrix.x4로 smem→레지스터 fragment, mma.sync.m16n8k16 직접 발행 (`tensor-core-mma-fragments`)
+# ldmatrix.x4(8x8 b16 타일 4개) → mma.m16n8k16, cvta로 32비트 smem 주소 (`tensor-core-mma-fragments`)
 
 - 분류: `tensor-cores`
 - 병목: `instruction-throughput`, `tensor-core-underuse`
 - 사용 저장소: 5개
 
-다른 이름: WMMA fragment로 워프 타일을 텐서코어에 올리기 / WMMA → WGMMA → tcgen05 단계별 텐서코어 도입 효과(교육 커널) / ldmatrix(LDSM) 로 공유메모리→레지스터 조각 적재 후 mma.sync(16x8x16) / ldmatrix.x4(8x8 b16 타일 4개) → mma.m16n8k16, cvta로 32비트 smem 주소 / ldmatrix.x4로 smem→레지스터 fragment, mma.sync.m16n8k16 직접 발행
+다른 이름: WMMA fragment로 워프 타일을 텐서코어에 올리기 / WMMA → WGMMA → tcgen05 단계별 텐서코어 도입 효과(교육 커널) / ldmatrix(LDSM) 로 공유메모리→레지스터 조각 적재 후 mma.sync(16x8x16) / ldmatrix.x4로 smem→레지스터 fragment, mma.sync.m16n8k16 직접 발행
 
 ## 사례
 

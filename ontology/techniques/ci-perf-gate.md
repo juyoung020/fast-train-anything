@@ -1,4 +1,4 @@
-# 핫패스 함수 중앙값 시간을 넉넉한 상한(기대치 약 40배)으로 cargo test 에서 단언 (`ci-perf-gate`)
+# 고정 HW 기준 회귀 차단 (`ci-perf-gate`)
 
 - 분류: `measurement`
 - 병목: `algorithmic-complexity`, `correctness-risk`, `measurement-error`

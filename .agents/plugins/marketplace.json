@@ -1,4 +1,13 @@
 {
-  "name": "training-fast-anything",
-  "plugins": [ { "name": "training-fast-anything", "version": "0.2.0", "source": "./", "policy": { "installation": "AVAILABLE" } } ]
+  "name": "fast-train-anything",
+  "plugins": [
+    {
+      "name": "fast-train-anything",
+      "version": "0.3.0",
+      "source": "./",
+      "policy": {
+        "installation": "AVAILABLE"
+      }
+    }
+  ]
 }

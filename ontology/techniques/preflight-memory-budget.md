@@ -1,4 +1,4 @@
-# 할당 전에 필요 메모리를 배열 단위로 계산해 상한·기계 한도와 비교, 거부 메시지에 바꿀 것 제시 (`preflight-memory-budget`)
+# 파라미터당 16바이트(bf16 2+기울기 2+fp32 마스터 4+Adam 8 (`preflight-memory-budget`)
 
 - 분류: `diagnose`
 - 병목: `activation-memory`, `developer-time`, `memory-capacity`
@@ -37,9 +37,9 @@ if tot_mem > self.max_mem:
     raise Exception("Mdlhist has size: " ...
 ```
 
-### [ref/huggingface](../../analyses/ref__huggingface.md)
+### [ref/huggingface](../../analyses/ref__huggingface-ultrascale-playbook.md)
 
-- 근거: [https://nanotron-ultrascale-playbook.static.hf.space/index.html · Memory usage in Transformers](https://github.com/ref/huggingface/blob/0000000000000000000000000000000000000000/https://nanotron-ultrascale-playbook.static.hf.space/index.html)
+- 근거: [https://nanotron-ultrascale-playbook.static.hf.space/index.html · Memory usage in Transformers](https://nanotron-ultrascale-playbook.static.hf.space/index.html)
 - 효과: claim: 선택 재계산으로 GPT-3 175B 활성 70%↓, 계산 2.7%↑; 전체 재계산은 30-40%↑; source: https://nanotron-ultrascale-playbook.static.hf.space/index.html; conditions: ''
 - 학습에 쓰는 법: mbs 최대→DP→기울기 누적 순으로 전역 배치 맞추기.
 - 함정: TP 를 노드 밖(8→16)으로 내면 ~43% 저하, PP 는 ~14%

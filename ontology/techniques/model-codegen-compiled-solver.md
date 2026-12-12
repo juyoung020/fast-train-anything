@@ -1,4 +1,4 @@
-# acados 생성 C 솔버로 MPC 실행 (`model-codegen-compiled-solver`)
+# EKF 관측 야코비안·혁신 분산·칼만 이득을 symforce 기호식에서 C++ 템플릿 함수로 생성(공통 부분식 제거, 연산 수 주석) (`model-codegen-compiled-solver`)
 
 - 분류: `codegen`
 - 병목: `correctness-risk`, `instruction-throughput`, `python-overhead`, `wallclock-eval-cost`

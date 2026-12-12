@@ -1,6 +1,6 @@
-# FSDP2 에서 가중치를 FP8 로 캐스팅한 뒤 all-gather(통신량 절반), 모든 가중치 amax 는 _foreach_norm(inf)+stack 으로 all-reduce 1회에 미리 계산 (`fp8-weight-allgather`)
+# FSDP 에서 같은 모양 가중치를 하나로 쌓아 블록별 FP8 스케일을 한 번에 계산 (`fp8-weight-allgather`)
 
-- 분류: `multi-device`
+- 분류: `communication-overlap`
 - 병목: `communication`, `compute-bound`, `launch-overhead`, `network-bandwidth`
 - 사용 저장소: 3개
 
@@ -37,9 +37,9 @@ amax_tensor = torch.clamp(amax_tensor, EPS)  # Replicate
 amax_tensor = amax_tensor.to(torch.float64)   # compile/eager 수치 일치용
 ```
 
-### [ref/meta](../../analyses/ref__meta.md)
+### [ref/meta](../../analyses/ref__meta-llama3-llama4-pytorch-blogs.md)
 
-- 근거: [https://pytorch.org/blog/training-using-float8-fsdp2/ · Float8 + FSDP2](https://github.com/ref/meta/blob/0000000000000000000000000000000000000000/https://pytorch.org/blog/training-using-float8-fsdp2/)
+- 근거: [https://pytorch.org/blog/training-using-float8-fsdp2/ · Float8 + FSDP2](https://pytorch.org/blog/training-using-float8-fsdp2/)
 - 효과: claim: float8 all-gather 로 연산 FP8 이득 위에 ~5% 추가; source: https://pytorch.org/blog/training-using-float8-fsdp2/; conditions: H100 128-512 GPU
 - 학습에 쓰는 법: FSDP 통신량 절반.
 - 함정: tensorwise 스케일, 어텐션은 bf16 유지

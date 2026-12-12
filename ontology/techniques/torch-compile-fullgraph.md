@@ -1,10 +1,10 @@
-# 블록·함수 단위 torch.compile(전체 모델 대신 반복 블록) — 컴파일 시간 줄이고 같은 그래프 재사용 (`torch-compile-fullgraph`)
+# torch.compile(fullgraph=True, dynamic=False)로 그래프 끊김·동적 shape 재컴파일 금지 (`torch-compile-fullgraph`)
 
 - 분류: `jit-compilation`
 - 병목: `launch-overhead`, `memory-roundtrip`, `python-overhead`, `recompilation`
 - 사용 저장소: 3개
 
-다른 이름: torch.compile(fullgraph=True, dynamic=False)로 그래프 끊김·동적 shape 재컴파일 금지 / torch.compile(model) 한 줄 / 블록·함수 단위 torch.compile(전체 모델 대신 반복 블록) — 컴파일 시간 줄이고 같은 그래프 재사용
+다른 이름: torch.compile(model) 한 줄 / 블록·함수 단위 torch.compile(전체 모델 대신 반복 블록) — 컴파일 시간 줄이고 같은 그래프 재사용
 
 ## 사례
 

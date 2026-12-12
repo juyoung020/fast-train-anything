@@ -1,7 +1,8 @@
 //! `tfa onto index|search|eval`: semantic search over the ontology and its evidence.
 //!
 //! Chunks (deterministic, rebuilt from the ontology files on every call):
-//! * `technique`: one per ontology/techniques/<id>.md (title, category/bottlenecks, uses, pitfalls)
+//! * `technique`: one per ontology/techniques/<id>.md (title, category/bottlenecks, uses, pitfalls),
+//!   plus one short name chunk per distinct per-repo name of the technique (`<id>~<n>`)
 //! * `evidence`: one per technique entry of ontology/repos/*.yaml, prefixed with a context line
 //!   `evidence for technique <id> (<name>) from <repo>@<commit>, <path>`; plus one repo-summary chunk
 //! * `card`: one per placement in ontology/cards/placement/*.yaml
@@ -33,6 +34,9 @@ pub struct Chunk {
     /// text embedded (after the document prompt)
     pub title: String,
     pub text: String,
+    /// false for placement chunks that reject the technique (`none` / `v2`): kept in the index,
+    /// hidden from search unless asked (`--include-inactive`)
+    pub active: bool,
 }
 impl Chunk {
     pub fn doc(&self) -> String {
@@ -111,7 +115,9 @@ pub fn chunks(root: &Path) -> Result<Vec<Chunk>, String> {
             snippet = body.iter().find(|l| l.starts_with("- 효과:")).cloned().unwrap_or_default();
         }
         let text = clip(&format!("{id}\n{}", body.join("\n")), 1600);
-        out.push(Chunk { id: id.clone(), kind: "technique", tech: id.clone(), summary: title.clone(), snippet: clip(&one_line(&snippet), 220), source: format!("ontology/techniques/{id}.md"), title, text });
+        // embedded title: the canonical name plus the id in words (an id names the mechanism)
+        let etitle = format!("{title} ({})", id.replace('-', " "));
+        out.push(Chunk { id: id.clone(), kind: "technique", tech: id.clone(), summary: title, snippet: clip(&one_line(&snippet), 220), source: format!("ontology/techniques/{id}.md"), title: etitle, text, active: true });
     }
     // evidence
     let mut files: Vec<PathBuf> = std::fs::read_dir(root.join("ontology/repos")).map_err(|e| format!("ontology/repos: {e}"))?.flatten().map(|e| e.path()).filter(|p| p.extension().map(|x| x == "yaml").unwrap_or(false)).collect();
@@ -136,6 +142,7 @@ pub fn chunks(root: &Path) -> Result<Vec<Chunk>, String> {
             snippet: clip(&format!("techniques: {}", names.join(", ")), 220),
             source: format!("{rel} ({repo}@{c7})"),
             title: repo.clone(),
+            active: true,
             text: clip(&format!("repository {repo}@{c7}: {summary}\ndomains: {}\ntechniques: {}", ystr(&y["domains"]), names.join(", ")), 1600),
         });
         for t in y["techniques"].as_sequence().into_iter().flatten() {
@@ -151,9 +158,48 @@ pub fn chunks(root: &Path) -> Result<Vec<Chunk>, String> {
                 1800,
             );
             let snip = if !excerpt.trim().is_empty() { excerpt.lines().filter(|l| !l.trim().is_empty()).take(3).map(str::trim).collect::<Vec<_>>().join(" ⏎ ") } else { syms.first().cloned().unwrap_or_default() };
-            let src = if url.is_empty() || path.is_empty() { format!("{rel} ({repo}@{c7}:{path})") } else { format!("{url}/blob/{commit}/{path}") };
-            out.push(Chunk { id: format!("{tid}@{repo}"), kind: "evidence", tech: tid, summary: clip(&one_line(&name), 160), snippet: clip(&snip, 240), source: src, title: repo.clone(), text });
+            let src = if crate::model::is_url(&path) {
+                path.trim().to_string()
+            } else if commit.is_empty() || path.is_empty() || !url.contains("github.com") {
+                format!("{rel} ({repo}@{c7}:{path})")
+            } else {
+                crate::model::blob_url(&repo, &Some(commit.clone()), &path)
+            };
+            out.push(Chunk { id: format!("{tid}@{repo}"), kind: "evidence", tech: tid.clone(), summary: clip(&one_line(&name), 160), snippet: clip(&snip, 240), source: src, title: if name.trim().is_empty() { repo.clone() } else { clip(&one_line(&name), 200) }, text, active: true });
         }
+    }
+    // name chunks: every distinct per-repo name of a technique, short and focused (kind technique,
+    // grouped with its technique). A need phrased like one repo's implementation finds the
+    // technique even when the canonical title words it differently.
+    let titles: HashMap<String, String> = out.iter().filter(|c| c.kind == "technique").map(|c| (c.tech.clone(), c.summary.clone())).collect();
+    // category + bottleneck lines of the technique page
+    let tags: HashMap<String, String> = out
+        .iter()
+        .filter(|c| c.kind == "technique")
+        .map(|c| (c.tech.clone(), c.text.lines().filter(|l| l.starts_with("- 분류:") || l.starts_with("- 병목:")).map(|l| l.replace('`', "")).collect::<Vec<_>>().join("\n")))
+        .collect();
+    let mut names: Vec<(String, String)> = out.iter().filter(|c| c.kind == "evidence" && !c.tech.is_empty()).map(|c| (c.tech.clone(), c.summary.clone())).collect();
+    names.sort();
+    names.dedup();
+    let mut k: HashMap<String, usize> = HashMap::new();
+    for (tid, name) in names {
+        let Some(canon) = titles.get(&tid) else { continue };
+        if name.trim().is_empty() || name == *canon {
+            continue;
+        }
+        let n = k.entry(tid.clone()).or_default();
+        *n += 1;
+        out.push(Chunk {
+            id: format!("{tid}~{n}"),
+            kind: "technique",
+            tech: tid.clone(),
+            summary: canon.clone(),
+            snippet: clip(&name, 220),
+            source: format!("ontology/techniques/{tid}.md"),
+            title: name.clone(),
+            text: format!("{} — {canon}\n{}", tid.replace('-', " "), tags.get(&tid).cloned().unwrap_or_default()),
+            active: true,
+        });
     }
     // placement cards
     if let Ok(rd) = std::fs::read_dir(root.join("ontology/cards/placement")) {
@@ -167,7 +213,7 @@ pub fn chunks(root: &Path) -> Result<Vec<Chunk>, String> {
                 let place = ystr(&p["place"]);
                 let note = ystr(&p["note"]);
                 let text = format!("placement of technique {tid} in module card {card}: {place}. {note}");
-                out.push(Chunk { id: format!("{tid}#{card}"), kind: "card", tech: tid, summary: format!("{card} card → {place}"), snippet: clip(&note, 200), source: format!("ontology/cards/placement/{card}.yaml"), title: format!("{card} card"), text });
+                out.push(Chunk { id: format!("{tid}#{card}"), kind: "card", tech: tid, summary: format!("{card} card → {place}"), snippet: clip(&note, 200), source: format!("ontology/cards/placement/{card}.yaml"), title: format!("{card} card"), text, active: place != "none" && place != "v2" });
             }
         }
     }
@@ -381,6 +427,8 @@ pub struct Searcher {
     model_dir: PathBuf,
     tk: Option<fta_embed::tok::Tokenizer>,
     weights: Option<fta_embed::model::Weights>,
+    /// also rank inactive chunks (placements that reject the technique)
+    pub include_inactive: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -394,7 +442,7 @@ pub enum Mode {
 impl Searcher {
     pub fn open(root: &Path, want_dense: bool) -> Result<Searcher, String> {
         let cs = chunks(root)?;
-        let mut s = Searcher { cs, dense: None, stale: 0, notes: vec![], model_dir: fta_embed::default_model_dir(), tk: None, weights: None };
+        let mut s = Searcher { cs, dense: None, stale: 0, notes: vec![], model_dir: fta_embed::default_model_dir(), tk: None, weights: None, include_inactive: false };
         if !want_dense {
             return Ok(s);
         }
@@ -462,7 +510,7 @@ impl Searcher {
 
     /// Ranked chunk indices with per-chunk match labels.
     pub fn rank(&self, q: &str, kind: Option<&str>, mode: Mode, qvec: Option<&[f32]>) -> Vec<(usize, f32, Vec<&'static str>)> {
-        let allowed: Vec<usize> = (0..self.cs.len()).filter(|&i| kind.map(|k| self.cs[i].kind == k).unwrap_or(true)).collect();
+        let allowed: Vec<usize> = (0..self.cs.len()).filter(|&i| (self.include_inactive || self.cs[i].active) && kind.map(|k| self.cs[i].kind == k).unwrap_or(true)).collect();
         let exact = if matches!(mode, Mode::Exact | Mode::Auto) { self.exact(q, &allowed) } else { vec![] };
         let mut dense: Vec<(usize, f32)> = Vec::new();
         if matches!(mode, Mode::Dense | Mode::Auto) {
@@ -479,14 +527,40 @@ impl Searcher {
     }
 }
 
+/// Group ranked chunks by technique (repo summaries and `per_chunk`: one group each); a group
+/// ranks at its best chunk (adding the second-best score was measured worse on
+/// evals/onto_search/queries.yaml). Returns (best chunk, score, match labels, further chunks).
+pub fn group(cs: &[Chunk], ranked: Vec<(usize, f32, Vec<&'static str>)>, per_chunk: bool) -> Vec<(usize, f32, Vec<&'static str>, usize)> {
+    let mut groups: Vec<(usize, f32, Vec<&'static str>, usize)> = Vec::new();
+    let mut at: HashMap<String, usize> = HashMap::new();
+    for (i, sc, m) in ranked {
+        let key = if per_chunk || cs[i].tech.is_empty() { format!("chunk:{}", cs[i].id) } else { cs[i].tech.clone() };
+        match at.get(&key) {
+            Some(&g) => groups[g].3 += 1,
+            None => {
+                at.insert(key, groups.len());
+                groups.push((i, sc, m, 0));
+            }
+        }
+    }
+    groups
+}
+
+/// One result per technique (its best chunk; `more` = further matching chunks of the same
+/// technique within the ranking depth) unless `per_chunk`; repo summaries are their own group.
 pub fn search(root: &Path, q: &str, k: usize, kind: Option<&str>, mode: Mode) -> Result<Outcome, String> {
+    search_opts(root, q, k, kind, mode, false, false)
+}
+
+pub fn search_opts(root: &Path, q: &str, k: usize, kind: Option<&str>, mode: Mode, include_inactive: bool, per_chunk: bool) -> Result<Outcome, String> {
     let t0 = std::time::Instant::now();
     if let Some(kd) = kind {
         if !["technique", "evidence", "card"].contains(&kd) {
             return Err(format!("--kind {kd}: expected technique | evidence | card"));
         }
     }
-    let s = Searcher::open(root, mode != Mode::Exact)?;
+    let mut s = Searcher::open(root, mode != Mode::Exact)?;
+    s.include_inactive = include_inactive;
     let qv = if s.dense_ready() { s.embed_query(q) } else { None };
     let mut notes = s.notes.clone();
     let dense_off = qv.is_none() && mode != Mode::Exact;
@@ -497,14 +571,15 @@ pub fn search(root: &Path, q: &str, k: usize, kind: Option<&str>, mode: Mode) ->
         ));
     }
     let ranked = s.rank(q, kind, mode, qv.as_deref());
-    let hits: Vec<J> = ranked
+    let groups = group(&s.cs, ranked, per_chunk);
+    let hits: Vec<J> = groups
         .iter()
         .take(k)
         .enumerate()
-        .map(|(r, (i, sc, m))| {
+        .map(|(r, (i, sc, m, more))| {
             let c = &s.cs[*i];
             json!({"rank": r + 1, "id": c.id, "kind": c.kind, "technique": c.tech, "summary": c.summary, "snippet": c.snippet, "source": c.source,
-                "score": if sc.is_finite() { (*sc * 1e4).round() / 1e4 } else { 1.0 }, "match": m})
+                "score": if sc.is_finite() { (*sc * 1e4).round() / 1e4 } else { 1.0 }, "match": m, "more": more})
         })
         .collect();
     let used = match (mode, dense_off) {
@@ -515,9 +590,12 @@ pub fn search(root: &Path, q: &str, k: usize, kind: Option<&str>, mode: Mode) ->
     };
     let mut text = String::new();
     for h in &hits {
+        let more = h["more"].as_u64().unwrap_or(0);
         text.push_str(&format!(
-            "{}. [{}] {}  — {}\n   {}\n   {}\n",
-            h["rank"], h["kind"].as_str().unwrap_or(""), h["id"].as_str().unwrap_or(""), h["summary"].as_str().unwrap_or(""), h["snippet"].as_str().unwrap_or(""), h["source"].as_str().unwrap_or("")
+            "{}. [{}] {}  — {}{}\n   {}\n   {}\n",
+            h["rank"], h["kind"].as_str().unwrap_or(""), h["id"].as_str().unwrap_or(""), h["summary"].as_str().unwrap_or(""),
+            if more > 0 { format!("  (+{more} more on this technique)") } else { String::new() },
+            h["snippet"].as_str().unwrap_or(""), h["source"].as_str().unwrap_or("")
         ));
     }
     if hits.is_empty() {
@@ -536,9 +614,15 @@ pub fn search(root: &Path, q: &str, k: usize, kind: Option<&str>, mode: Mode) ->
 /// mapped to its technique, first occurrence kept), recall@1/5/10 (any expected id) and MRR@10 per
 /// mode, over all kinds and over --kind technique.
 pub fn eval(root: &Path, queries: &Path) -> Result<Outcome, String> {
+    eval_opts(root, queries, false)
+}
+
+/// `include_inactive`: rank rejected placements too (the pre-filter behaviour, for comparison).
+pub fn eval_opts(root: &Path, queries: &Path, include_inactive: bool) -> Result<Outcome, String> {
     let y: serde_yaml::Value = serde_yaml::from_str(&std::fs::read_to_string(queries).map_err(|e| format!("{}: {e}", queries.display()))?).map_err(|e| e.to_string())?;
     let qs: Vec<(String, Vec<String>)> = y.as_sequence().ok_or("expected a list")?.iter().map(|e| (ystr(&e["q"]), e["expect"].as_sequence().map(|s| s.iter().map(ystr).collect()).unwrap_or_default())).collect();
-    let s = Searcher::open(root, true)?;
+    let mut s = Searcher::open(root, true)?;
+    s.include_inactive = include_inactive;
     let known: HashSet<&str> = s.cs.iter().filter(|c| c.kind == "technique").map(|c| c.id.as_str()).collect();
     for (q, ex) in &qs {
         for e in ex {
@@ -558,9 +642,9 @@ pub fn eval(root: &Path, queries: &Path) -> Result<Outcome, String> {
         for (mode, mn) in [(Mode::Exact, "exact"), (Mode::Dense, "dense"), (Mode::Auto, "auto")] {
             let (mut r1, mut r5, mut r10, mut mrr) = (0f64, 0f64, 0f64, 0f64);
             for (qi, (q, ex)) in qs.iter().enumerate() {
-                let ranked = s.rank(q, scope, mode, qv[qi].as_deref());
+                let ranked = group(&s.cs, s.rank(q, scope, mode, qv[qi].as_deref()), false);
                 let mut techs: Vec<&str> = Vec::new();
-                for (i, _, _) in &ranked {
+                for (i, _, _, _) in &ranked {
                     let t = s.cs[*i].tech.as_str();
                     if !t.is_empty() && !techs.contains(&t) {
                         techs.push(t);

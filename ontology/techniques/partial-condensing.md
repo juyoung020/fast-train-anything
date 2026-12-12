@@ -1,4 +1,4 @@
-# 지평선 N 을 N2 블록으로 묶어 블록 크기와 단계 수 균형 (`partial-condensing`)
+# 지평선 블록 묶기 (`partial-condensing`)
 
 - 분류: `linear-algebra`
 - 병목: `algorithmic-complexity`

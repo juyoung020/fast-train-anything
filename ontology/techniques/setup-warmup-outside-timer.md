@@ -1,4 +1,4 @@
-# 체크포인트 로드·런타임 초기화·컴파일·워밍업은 측정 밖, 대신 setup_wall_time_seconds 로 따로 보고, 정밀도·배치·워밍업 수·소프트웨어 버전 선언 (`setup-warmup-outside-timer`)
+# 체크포인트 로드·런타임 초기화·컴파일·워밍업은 측정 밖 (`setup-warmup-outside-timer`)
 
 - 분류: `measurement`
 - 병목: `measurement-error`, `preprocessing-cost`, `recompilation`

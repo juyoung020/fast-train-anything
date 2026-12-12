@@ -1,4 +1,4 @@
-# 범위 축소를 Cody-Waite 3항으로 먼저 하고, 벡터 전체가 작은 범위인지 vtestallones 로 한 번 검사해 큰 인자 경로(Payne-Hanek rempif) 는 드물 때만 실행 (`uniform-fastpath-vector-check`)
+# 범위 축소를 Cody-Waite 3항으로 먼저 하고 (`uniform-fastpath-vector-check`)
 
 - 분류: `divergence`
 - 병목: `branch-divergence`, `instruction-throughput`, `register-pressure`

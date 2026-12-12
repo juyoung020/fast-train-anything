@@ -1,8 +1,10 @@
-# fast-aggregation — int8 부분합을 vrhaddq_s8(반올림 반값 덧셈) 로 트리 합산해 넓히기(widen) 없이 누적, 스케일은 나중에 2^단계로 보정 (`halving-add-fast-aggregation`)
+# fast-aggregation — int8 부분합을 vrhaddq_s8(반올림 반값 덧셈) 로 트리 합산해 넓히기(widen) 없이 누적 (`halving-add-fast-aggregation`)
 
 - 분류: `precision`
 - 병목: `instruction-throughput`
 - 사용 저장소: 1개
+
+다른 이름: fast-aggregation — int8 부분합을 vrhaddq_s8(반올림 반값 덧셈) 로 트리 합산해 넓히기(widen) 없이 누적, 스케일은 나중에 2^단계로 보정
 
 ## 사례
 

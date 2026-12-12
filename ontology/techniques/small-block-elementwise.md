@@ -1,4 +1,4 @@
-# 블록 크기 ≤8 이면 배치 GEMM 대신 브로드캐스트 원소곱+합(XLA 융합) (`small-block-elementwise`)
+# 작은 블록은 GEMM 대신 원소곱 (`small-block-elementwise`)
 
 - 분류: `linear-algebra`
 - 병목: `launch-overhead`, `memory-bandwidth`, `tensor-core-underuse`

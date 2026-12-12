@@ -1,10 +1,10 @@
-# 축약 순서를 모든 rank·배치에서 고정해 비트 동일 결과 보장 (`deterministic-reduction`)
+# atomicAdd 대신 공유메모리 블록 트리 축소 + 2단 reduce 로 비트 결정적 합 (`deterministic-reduction`)
 
 - 분류: `verification`
 - 병목: `correctness-risk`, `numerical-drift`
 - 사용 저장소: 3개
 
-다른 이름: atomicAdd 대신 공유메모리 블록 트리 축소 + 2단 reduce 로 비트 결정적 합 / 전역 합을 블록 1개로만 수행해 원자연산 순서 비결정성 제거(기울기 노름) / 축약 순서를 모든 rank·배치에서 고정해 비트 동일 결과 보장
+다른 이름: 전역 합을 블록 1개로만 수행해 원자연산 순서 비결정성 제거(기울기 노름) / 축약 순서를 모든 rank·배치에서 고정해 비트 동일 결과 보장
 
 ## 사례
 

@@ -1,8 +1,10 @@
-# StaticArrays·ImmutableNonlinearProblem 기반 SimpleNonlinearSolve를 KernelAbstractions.@kernel 1회 실행 안에 내장해 대규모 파라미터 스윕 GPU 병렬화 (`static-array-gpu-kernel-solve`)
+# StaticArrays·ImmutableNonlinearProblem 기반 SimpleNonlinearSolve를 KernelAbstractions.@kern… (`static-array-gpu-kernel-solve`)
 
 - 분류: `kernel-structure`
 - 병목: `launch-overhead`, `memory-bandwidth`
 - 사용 저장소: 1개
+
+다른 이름: StaticArrays·ImmutableNonlinearProblem 기반 SimpleNonlinearSolve를 KernelAbstractions.@kernel 1회 실행 안에 내장해 대규모 파라미터 스윕 GPU 병렬화
 
 ## 사례
 

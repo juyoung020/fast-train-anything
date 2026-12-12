@@ -1,4 +1,4 @@
-# 한 루프 중첩을 per_ray·newton 상수 플래그로 두 커널(기본/전체)로 컴파일 — 안 쓰는 코드도 루프에 있으면 5~7% 느려짐 (`compile-time-branching`)
+# 설정 분기를 템플릿·static 인자로 제거 (`compile-time-branching`)
 
 - 분류: `divergence`
 - 병목: `algorithmic-complexity`, `branch-divergence`, `developer-time`, `instruction-throughput`, `python-overhead`, `recompilation`, `register-pressure`

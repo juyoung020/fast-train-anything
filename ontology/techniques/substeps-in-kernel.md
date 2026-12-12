@@ -1,4 +1,4 @@
-# 하위 스텝을 lax.scan 으로(unroll 조절) (`substeps-in-kernel`)
+# 하위 스텝 루프를 커널/scan 안에, 상태 레지스터 상주 (`substeps-in-kernel`)
 
 - 분류: `kernel-structure`
 - 병목: `iteration-count`, `launch-overhead`, `memory-roundtrip`, `numerical-drift`, `python-overhead`

@@ -1,8 +1,10 @@
-# AlignDevicesHook — 모듈 forward 직전 weights_map(CPU/디스크)에서 실행 장치로 가중치를 올리고 직후 meta 로 되돌려, GPU 에는 한 모듈분 가중치만 상주 (`layerwise-weight-offload-hook`)
+# AlignDevicesHook — 모듈 forward 직전 weights_map(CPU/디스크)에서 실행 장치로 가중치를 올리고 직후 meta 로 되돌려 (`layerwise-weight-offload-hook`)
 
 - 분류: `memory-saving`
 - 병목: `memory-capacity`, `pcie-transfer`
 - 사용 저장소: 1개
+
+다른 이름: AlignDevicesHook — 모듈 forward 직전 weights_map(CPU/디스크)에서 실행 장치로 가중치를 올리고 직후 meta 로 되돌려, GPU 에는 한 모듈분 가중치만 상주
 
 ## 사례
 

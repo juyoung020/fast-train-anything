@@ -1,4 +1,4 @@
-# 청크(BT) 마다 상태 h[BK,BV] 를 FP32 레지스터에 두고 h ← decay·h + K^T V 를 tl.dot 으로, 청크 경계 h 만 저장(BS 간격) (`chunkwise-parallel-recurrence`)
+# Mamba-2 SSD — 청크 내부는 행렬곱(텐서코어) (`chunkwise-parallel-recurrence`)
 
 - 분류: `algo-selection`
 - 병목: `activation-memory`, `iteration-count`, `memory-roundtrip`, `tensor-core-underuse`

@@ -1,4 +1,4 @@
-# 타일·스테이지·MMA 모양·스위즐 여부를 comptime 매개변수로 두고 assert 로 레이아웃(레지스터 주소공간·정적 stride) 검증 (`compile-time-dims`)
+# 차원·설정을 컴파일 상수로 (`compile-time-dims`)
 
 - 분류: `registers-occupancy`
 - 병목: `branch-divergence`, `correctness-risk`, `instruction-throughput`, `memory-roundtrip`, `register-pressure`

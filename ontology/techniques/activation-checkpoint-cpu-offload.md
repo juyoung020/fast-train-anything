@@ -1,10 +1,10 @@
-# 활성 체크포인트 모드 sel/full/offload 와 적용 층 수(MP_AC_LAYERS) 선택 (`activation-checkpoint-cpu-offload`)
+# 체크포인트 층 입력을 non_blocking 으로 CPU 에 저장, 역전파 때 올려 재계산(unsloth 식) (`activation-checkpoint-cpu-offload`)
 
 - 분류: `memory-saving`
 - 병목: `activation-memory`, `memory-capacity`
 - 사용 저장소: 3개
 
-다른 이름: 그래디언트 체크포인트 경계 활성을 CPU 로 비동기 내리고 역전파 때 올리기 / 체크포인트 층 입력을 non_blocking 으로 CPU 에 저장, 역전파 때 올려 재계산(unsloth 식) / 활성 체크포인트 모드 sel/full/offload 와 적용 층 수(MP_AC_LAYERS) 선택
+다른 이름: 그래디언트 체크포인트 경계 활성을 CPU 로 비동기 내리고 역전파 때 올리기 / 활성 체크포인트 모드 sel/full/offload 와 적용 층 수(MP_AC_LAYERS) 선택
 
 ## 사례
 

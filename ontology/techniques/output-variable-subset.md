@@ -1,10 +1,10 @@
-# 필요한 출력 변수만 솔버 안에서 계산·저장, 긴 실험은 구간 처음·끝만 저장(store_first_last) (`output-variable-subset`)
+# track 옵션('all'/'default'/'none'/필드 튜플)으로 이력에 기록할 상태만 선택해 이력 배열 크기 축소 (`output-variable-subset`)
 
 - 분류: `postprocessing-reduction`
 - 병목: `memory-bandwidth`, `memory-capacity`, `postprocessing-cost`
 - 사용 저장소: 2개
 
-다른 이름: track 옵션('all'/'default'/'none'/필드 튜플)으로 이력에 기록할 상태만 선택해 이력 배열 크기 축소 / 필요한 출력 변수만 솔버 안에서 계산·저장, 긴 실험은 구간 처음·끝만 저장(store_first_last)
+다른 이름: 필요한 출력 변수만 솔버 안에서 계산·저장, 긴 실험은 구간 처음·끝만 저장(store_first_last)
 
 ## 사례
 

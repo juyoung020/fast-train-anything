@@ -1,8 +1,10 @@
-# RL 용 MJX 설정 축소 — 솔버 반복 최소(Newton 은 흔히 1회), contact pair 명시, maxhullvert≤64, eulerdamp 끄기, XLA triton GEMM 플래그 (`rl-solver-settings-reduction`)
+# RL 용 MJX 설정 축소 — 솔버 반복 최소(Newton 은 흔히 1회) (`rl-solver-settings-reduction`)
 
 - 분류: `integrator-solver`
 - 병목: `algorithmic-complexity`, `iteration-count`
 - 사용 저장소: 1개
+
+다른 이름: RL 용 MJX 설정 축소 — 솔버 반복 최소(Newton 은 흔히 1회), contact pair 명시, maxhullvert≤64, eulerdamp 끄기, XLA triton GEMM 플래그
 
 ## 사례
 

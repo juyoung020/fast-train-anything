@@ -1,10 +1,10 @@
-# wgmma.mma_async(m64nNk16) + 공유메모리 디스크립터(128B 스위즐) 비동기 텐서코어 (`wgmma-async-warpgroup-mma`)
+# delay_release=1 + wgmma_wait(1) 로 WGMMA 하나를 항상 비행 중으로 유지해 텐서코어 파이프라인을 비우지 않음 (`wgmma-async-warpgroup-mma`)
 
 - 분류: `tensor-cores`
 - 병목: `latency-bound`, `register-pressure`, `tensor-core-underuse`
 - 사용 저장소: 3개
 
-다른 이름: Hopper wgmma — 128스레드 워프그룹이 smem 기술자로 비동기 MMA, commit/wait 로 겹치기 / delay_release=1 + wgmma_wait(1) 로 WGMMA 하나를 항상 비행 중으로 유지해 텐서코어 파이프라인을 비우지 않음 / wgmma.mma_async(m64nNk16) + 공유메모리 디스크립터(128B 스위즐) 비동기 텐서코어
+다른 이름: Hopper wgmma — 128스레드 워프그룹이 smem 기술자로 비동기 MMA, commit/wait 로 겹치기 / wgmma.mma_async(m64nNk16) + 공유메모리 디스크립터(128B 스위즐) 비동기 텐서코어
 
 ## 사례
 
@@ -23,7 +23,7 @@ warpgroup_wait<K_PIPE_MMAS>();
 
 ### [jax-ml/jax-triton](../../analyses/jax-ml__jax-triton.md)
 
-- 근거: [https://github.com/jax-ml/jax/blob/dc95f7f19a5a3d8d1e032f4628a35fa15ac13439/jax/experimental/pallas/ops/gpu/hopper_matmul_mgpu.py · matmul_kernel.mma_body](https://github.com/jax-ml/jax-triton/blob/7ce90968589e0a6ff0ce1dfe6a760299704cf262/https://github.com/jax-ml/jax/blob/dc95f7f19a5a3d8d1e032f4628a35fa15ac13439/jax/experimental/pallas/ops/gpu/hopper_matmul_mgpu.py), [https://github.com/jax-ml/jax/blob/dc95f7f19a5a3d8d1e032f4628a35fa15ac13439/docs/pallas/gpu/pipelining.md · delay_release](https://github.com/jax-ml/jax-triton/blob/7ce90968589e0a6ff0ce1dfe6a760299704cf262/https://github.com/jax-ml/jax/blob/dc95f7f19a5a3d8d1e032f4628a35fa15ac13439/docs/pallas/gpu/pipelining.md)
+- 근거: [https://github.com/jax-ml/jax/blob/dc95f7f19a5a3d8d1e032f4628a35fa15ac13439/jax/experimental/pallas/ops/gpu/hopper_matmul_mgpu.py · matmul_kernel.mma_body](https://github.com/jax-ml/jax/blob/dc95f7f19a5a3d8d1e032f4628a35fa15ac13439/jax/experimental/pallas/ops/gpu/hopper_matmul_mgpu.py), [https://github.com/jax-ml/jax/blob/dc95f7f19a5a3d8d1e032f4628a35fa15ac13439/docs/pallas/gpu/pipelining.md · delay_release](https://github.com/jax-ml/jax/blob/dc95f7f19a5a3d8d1e032f4628a35fa15ac13439/docs/pallas/gpu/pipelining.md)
 - 학습에 쓰는 법: 직접 Hopper GEMM 작성 시 MMA 1개 비행 유지 + 버퍼 해제 1단계 지연
 - 함정: delay_release 없이 wgmma 를 기다리지 않으면 파이프라인이 아직 읽는 버퍼를 덮어씀 — 조용한 데이터 경쟁
 

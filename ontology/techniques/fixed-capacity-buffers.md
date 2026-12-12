@@ -1,4 +1,4 @@
-# 환경별 에이전트 상태·unroll 을 학습자 쪽 고정 크기 Aggregator/UnrollStore 에 보관, 리셋은 인덱스 where (`fixed-capacity-buffers`)
+# 사전 할당 + atomic append + overflow 플래그 (`fixed-capacity-buffers`)
 
 - 분류: `memory-layout`
 - 병목: `communication`, `correctness-risk`, `launch-overhead`, `memory-bandwidth`, `memory-capacity`, `memory-roundtrip`, `recompilation`

@@ -2,372 +2,374 @@
 # All words are in vocab.yaml.
 - id: objective-based-convergence
   place: slot:integrator
-  note: "inner Newton: stop on relative residual/increment, count max-iter hits on device"
+  note: 'inner Newton: stop on relative residual/increment, count max-iter hits on device'
 - id: failed-eval-penalty-value
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: anderson-acceleration
   place: slot:integrator
 - id: polar-express-per-iteration-coefficients
-  place: part:muon
-  note: "coefficient table per Newton-Schulz iteration is a Muon::step parameter (fixed quintic 3.4445/-4.7750/2.0315 or Polar Express per-iteration set, 1.01 safety factor already folded in); planner copies the reference's set"
+  place: slot:optimizer
+  note: '[not in part:muon yet — implement in the slot] coefficient table per Newton-Schulz iteration is a Muon::step parameter (fixed quintic 3.4445/-4.7750/2.0315 or Polar Express per-iteration set, 1.01 safety factor already folded in); planner copies the reference''s set'
 - id: layered-termination-criteria
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: optimal-hard-threshold-rank
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: pi-step-controller
   place: slot:integrator
 - id: alm-penalty-tolerance-schedule
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: compute-budget-profile-ladder
   place: none
-  note: "per-step MPC/QP teacher or safety-filter solve; no v1 slot kind holds an inner optimizer (proposed slot kind: solver)"
+  note: 'per-step MPC/QP teacher or safety-filter solve; no v1 slot kind holds an inner optimizer (proposed slot kind: solver)'
 - id: early-stop-condition
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: f32-noise-aware-tolerance
   place: slot:contact
 - id: lipschitz-backtracking-step
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: nonfinite-guard-early-return
-  place: part:runner
-  note: "runner reads a device nonfinite flag (set by loss/optimizer) at the log interval only; on hit it reloads the last good async checkpoint"
+  place: none
+  note: '[backlog: part:runner does not embed it yet] runner reads a device nonfinite flag (set by loss/optimizer) at the log interval only; on hit it reloads the last good async checkpoint'
 - id: physical-sanity-early-abort
   place: slot:reset
 - id: pid-adaptive-dt
-  place: slot:integrator
-  note: "per-env adaptive dt only if the reference integrator is adaptive (batched envs diverge in step count)"
+  place: none
+  note: 'owner card sim rejects it for slot:integrator: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique'
 - id: precision-aware-tolerance
   place: slot:integrator
 - id: relaxed-fixed-point-retry
   place: slot:integrator
 - id: resolution-escalation-retry
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: time-budget-propagation
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: variable-scale-log-transform
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: acceptance-ratio-trust-region-autotune
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: adaptive-proposal-scaling
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: adaptive-tempering-ess-bisection
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: bcl-tolerance-schedule
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: bounded-search-budget
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: converged-quantity-triggered-refinement
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: defect-and-change-tolerance
   place: slot:integrator
-  note: "inner Newton: stop on relative residual/increment, count max-iter hits on device"
+  note: 'inner Newton: stop on relative residual/increment, count max-iter hits on device'
 - id: eisenstat-walker-inexact-newton
   place: slot:integrator
 - id: embedded-rk-fsal-dense
   place: slot:integrator
 - id: eval-budget-domain-error
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: eval-budget-sampler-selection
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: event-root-finding
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: exploration-decay-schedule
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: gradient-history-step-adapt
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: gradient-projection-correction
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: hp-mesh-refinement
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: instability-fix-ladder
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: jacobian-column-equilibration
   place: slot:integrator
 - id: levenberg-regularization-schedule
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: limit-solve-time
   place: none
-  note: "per-step MPC/QP teacher or safety-filter solve; no v1 slot kind holds an inner optimizer (proposed slot kind: solver)"
+  note: 'per-step MPC/QP teacher or safety-filter solve; no v1 slot kind holds an inner optimizer (proposed slot kind: solver)'
 - id: log-space-damped-newton
   place: slot:integrator
 - id: lr-sweep-max-steps-estimate
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: lr-warmup-weighted-averaging
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: multi-criteria-adaptive-dt
-  place: slot:integrator
-  note: "per-env adaptive dt only if the reference integrator is adaptive (batched envs diverge in step count)"
+  place: none
+  note: 'owner card sim rejects it for slot:integrator: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique'
 - id: multi-solver-multi-guess-fallback
   place: slot:reset
 - id: noisy-solver-fd-trim-settings
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: nonfinite-update-skip
   place: part:fused_adamw
-  note: "device-side nonfinite check on the global grad norm (already computed for clipping): step_factor=0 skips the update and bumps a device counter read only at log time"
+  note: 'device-side nonfinite check on the global grad norm (already computed for clipping): step_factor=0 skips the update and bumps a device counter read only at log time'
 - id: partial-convergence-acceptance
-  place: slot:integrator
+  place: none
+  note: 'owner card sim rejects it for slot:integrator: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique'
 - id: perturbed-retry-on-nonconvergence
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: ph-adaptive-grid-refinement
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: physics-bounded-bracket
   place: slot:reset
 - id: pi-step-controller-learned-dtmax
   place: slot:integrator
 - id: rank-revealing-pivot-threshold
-  place: slot:integrator
+  place: none
+  note: 'owner card sim rejects it for slot:integrator: offline data generation / system identification / trajectory optimisation, not part of the training step'
 - id: residual-check-after-bracket-solve
   place: slot:integrator
 - id: secant-steffensen-fixed-point-acceleration
   place: slot:integrator
 - id: sequential-domain-reduction
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: sliding-window-termination
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: two-tier-event-dt
-  place: slot:integrator
+  place: none
+  note: 'owner card sim rejects it for slot:integrator: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique'
 - id: unbias-refit
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: under-relaxed-outer-iteration
   place: slot:reset
 - id: wallclock-budget-schedule
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: selective-activation-recompute
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: liveness-buffer-reuse
-  place: generator:arena_once
-  note: "arena layout from contract buffer lifetimes in step order; temporaries with disjoint lifetimes share offsets"
+  place: none
+  note: '[backlog: generator:arena_once lays buffers out back to back; it does not alias disjoint lifetimes yet]'
 - id: cpu-offload-optimizer
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: rollout-sleep-offload
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: static-memory-arena-planning
   place: part:arena
-  note: "Arena plans offsets once from sizes and lifetimes, freeze() before the first step; alloc after freeze is an error"
+  note: Arena plans offsets once from sizes and lifetimes, freeze() before the first step; alloc after freeze is an error
 - id: activation-checkpoint-cpu-offload
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: buffer-donation
   place: generator:soa_buffers
-  note: "persistent state is updated in place (one buffer per state, no next-state copy) unless the contract asks for ping-pong"
+  note: persistent state is updated in place (one buffer per state, no next-state copy) unless the contract asks for ping-pong
 - id: recompute-in-backward
-  # E2: v2 -> none; v2 means LLM-only but policy card applies it in v1 (part:ppo_loss); not this module's job
-  place: "none"
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  place: none
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: scan-microbatch-accumulation
   place: none
-  note: "v1 problem sizes come from spec.yaml and fit on device; memory-fit microbatching only reorders the reduction"
+  note: v1 problem sizes come from spec.yaml and fit on device; memory-fit microbatching only reorders the reduction
 - id: optimizer-step-in-backward
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: quantized-optimizer-state
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: activation-offload-saved-tensor-hooks
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: deterministic-address-host-offload
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: mmap-weights-low-memory
   place: none
-  note: "post-training deployment or compression; no effect on training speed"
+  note: post-training deployment or compression; no effect on training speed
 - id: offline-memory-plan
   place: generator:arena_once
-  note: "all buffer offsets fixed at generation time from the contract, so the step allocates nothing and is capturable"
+  note: all buffer offsets fixed at generation time from the contract, so the step allocates nothing and is capturable
 - id: rematerialize-to-peak-memory
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: sequential-layer-calibration-offload
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: chunked-entropy-recompute
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: dequant-scratch-buffer-reuse
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: ema-on-cpu-async
   place: none
-  note: "frees GPU memory for large models; v1 nets are small, the EMA (if the reference has one) stays on device"
+  note: frees GPU memory for large models; v1 nets are small, the EMA (if the reference has one) stays on device
 - id: fixed-buffer-chunked-ep
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: grad-in-forward-inplace
   place: part:ppo_loss
-  note: "loss kernel writes dlogits/dvalue in the same pass that computes the loss value; no saved activations, no separate backward kernel"
+  note: loss kernel writes dlogits/dvalue in the same pass that computes the loss value; no saved activations, no separate backward kernel
 - id: inplace-depthwise-channel-buffer
   place: none
-  note: "MCU/high-res conv memory tricks; v1 policies are MLPs and memory is not the limit"
+  note: MCU/high-res conv memory tricks; v1 policies are MLPs and memory is not the limit
 - id: next-obs-dedup-replay
   place: slot:elementwise
-  note: "replay insert/sample kernels"
+  note: replay insert/sample kernels
 - id: oom-adaptive-microbatch
   place: none
-  note: "v1 problem sizes come from spec.yaml and fit on device; memory-fit microbatching only reorders the reduction"
+  note: v1 problem sizes come from spec.yaml and fit on device; memory-fit microbatching only reorders the reduction
 - id: patch-based-inference
   place: none
-  note: "MCU/high-res conv memory tricks; v1 policies are MLPs and memory is not the limit"
+  note: MCU/high-res conv memory tricks; v1 policies are MLPs and memory is not the limit
 - id: pipeline-output-pseudo-free
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: save-rstd-recompute-norm
-  place: part:fused_mlp
-  note: "with LayerNorm, forward saves per-row mean/rstd only; backward recomputes the normalized input"
+  place: slot:mlp
+  note: '[not in part:fused_mlp yet — implement in the slot] with LayerNorm, forward saves per-row mean/rstd only; backward recomputes the normalized input'
 - id: weight-size-bisect-chunking
   place: none
-  note: "post-training deployment or compression; no effect on training speed"
+  note: post-training deployment or compression; no effect on training speed
 - id: activation-checkpoint-primitive
-  place: slot:integrator
-  note: "only when the reference differentiates through the simulator (BPTT/SHAC-style)"
+  place: none
+  note: 'owner card sim rejects it for slot:integrator: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim'
 - id: activation-compression
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: chunk-based-heterogeneous-placement
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: dora-detached-norm-cache
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: expandable-segments-allocator
   place: none
-  note: "Python/JAX/Julia framework overhead that the native Rust+CUDA rebuild does not have"
+  note: Python/JAX/Julia framework overhead that the native Rust+CUDA rebuild does not have
 - id: expert-specialized-finetuning
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: fp8-activation-storage-only
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: fx-subgraph-sequential-calibration
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: ghost-norm-per-example-clipping
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: inplace-broadcast-update
   place: none
-  note: "Python/JAX/Julia framework overhead that the native Rust+CUDA rebuild does not have"
+  note: Python/JAX/Julia framework overhead that the native Rust+CUDA rebuild does not have
 - id: interpolate-instead-of-store
   place: slot:optimizer
-  note: "only for references that use this optimizer"
+  note: only for references that use this optimizer
 - id: layerwise-weight-offload-hook
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: lisa-random-layer-activation
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: lowbit-int32-bitpack
   place: none
-  note: "post-training deployment or compression; no effect on training speed"
+  note: post-training deployment or compression; no effect on training speed
 - id: merge-adapter-for-inference
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: min-cut-fusion-boundary-remat
-  place: part:fused_mlp
-  note: "save only pre-activations; backward recomputes cheap elementwise activations inside the fused kernel instead of saving both"
+  place: slot:mlp
+  note: '[not in part:fused_mlp yet — implement in the slot] save only pre-activations; backward recomputes cheap elementwise activations inside the fused kernel instead of saving both'
 - id: paged-optimizer-unified-memory
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: persistent-transient-allocation
   place: part:arena
-  note: "scratch buffers (cuBLASLt workspace, reduction partials) are arena allocations made once at start"
+  note: scratch buffers (cuBLASLt workspace, reduction partials) are arena allocations made once at start
 - id: readonly-model-view-for-offload
   place: none
-  note: "post-training deployment or compression; no effect on training speed"
+  note: post-training deployment or compression; no effect on training speed
 - id: remat-policy
-  place: slot:integrator
-  note: "only when the reference differentiates through the simulator (BPTT/SHAC-style)"
+  place: none
+  note: 'owner card sim rejects it for slot:integrator: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim'
 - id: remat-policy-autosearch
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: row-batched-dense-assembly
   place: slot:contact
 - id: selective-log-softmax-loop
-  # E2: v2 -> none; v2 means LLM-only but datapath card applies it in v1 (part:ppo_loss); not this module's job
-  place: "none"
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  place: none
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: stateless-philox-rng-recompute
   place: part:philox
-  note: "noise/dropout/domain-randomization values are philox(seed, site, step, env); backward and replay regenerate them instead of storing them"
+  note: noise/dropout/domain-randomization values are philox(seed, site, step, env); backward and replay regenerate them instead of storing them
 - id: storage-folding-ring-buffer
   place: generator:soa_buffers
-  note: "buffers that only need the last k steps (frame stack, n-step returns) are k-slot rings indexed by step mod k"
+  note: buffers that only need the last k steps (frame stack, n-step returns) are k-slot rings indexed by step mod k
 - id: alpha-beta-cost-model-select
   place: none
-  note: "multi-GPU/distributed; v1 targets one GPU"
+  note: multi-GPU/distributed; v1 targets one GPU
 - id: problem-class-algorithm-dispatch
-  place: slot:integrator
+  place: none
+  note: 'owner card sim rejects it for slot:integrator: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique'
 - id: backend-partition-delegation
   place: none
-  note: "post-training deployment or compression; no effect on training speed"
+  note: post-training deployment or compression; no effect on training speed
 - id: backend-priority-dispatch
-  place: part:fused_mlp
-  note: "FusedMlp::new checks shape limits (smem page budget) and falls back to gemm_lt with a logged reason"
+  place: slot:mlp
+  note: '[not in part:fused_mlp yet — implement in the slot] FusedMlp::new checks shape limits (smem page budget) and falls back to gemm_lt with a logged reason'
 - id: cheap-model-budget-matching
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: coarse-probe-then-dense
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: chunkwise-parallel-recurrence
   place: part:scan
-  note: "long horizons: chunked scan, local scan per chunk then decayed carry propagation (small matmul form when it pays)"
+  note: 'long horizons: chunked scan, local scan per chunk then decayed carry propagation (small matmul form when it pays)'
 - id: adaptive-mesh-refinement
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: batch-size-kernel-switch
-  # E2: v2 -> none; v2 means LLM-only but policy card applies it in v1 (part:fused_mlp); not this module's job
-  place: "none"
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  place: none
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: cpu-for-small-mlp-policy
   place: generator:single_graph
-  note: "sim and policy never split across CPU/GPU in the step"
+  note: sim and policy never split across CPU/GPU in the step
 - id: fast-multipole-interaction
-  place: slot:contact
+  place: none
+  note: 'owner card sim rejects it for slot:contact: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique'
 - id: harmonic-balance-periodic
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: ipopt-options-tuning
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: layernorm-pqn-no-replay
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: semicoarsening
   place: slot:integrator
 - id: spectral-poisson-fft
@@ -376,485 +378,495 @@
   place: slot:reduction
 - id: algo-selection-optimize-vs-rootfind
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: algo-variant-per-size
   place: none
-  note: "multi-GPU/distributed; v1 targets one GPU"
+  note: multi-GPU/distributed; v1 targets one GPU
 - id: associative-scan-linear-recurrence
   place: part:scan
-  note: "scan_discounted switches to a parallel associative scan over time (depth log T) when n_env is too small to fill the GPU with one thread per env"
+  note: scan_discounted switches to a parallel associative scan over time (depth log T) when n_env is too small to fill the GPU with one thread per env
 - id: comm-steps-bytes-table
   place: none
-  note: "multi-GPU/distributed; v1 targets one GPU"
+  note: multi-GPU/distributed; v1 targets one GPU
 - id: conv-algorithm-variants
   place: none
-  note: "post-training deployment or compression; no effect on training speed"
+  note: post-training deployment or compression; no effect on training speed
 - id: cpu-default-small-models
   place: none
-  note: "the native target is the GPU and the end measurement reports SOL; no CPU/GPU choice to make"
+  note: the native target is the GPU and the end measurement reports SOL; no CPU/GPU choice to make
 - id: delegate-to-native-library
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: dense-output-root-search
   place: slot:observe
 - id: edge-hash-adjacency
   place: slot:contact
 - id: encoder-auto-selection-timeboxed
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: fast-vs-complete-analyzer
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: fsal-reuse
   place: slot:integrator
 - id: golden-section-1d
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: gp-hedge-portfolio
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: grid-conv-for-irregular-tpu
   place: none
-  note: "TPU-specific; GPU gathers are fine"
+  note: TPU-specific; GPU gathers are fine
 - id: gumbel-sequential-halving-search
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: halving-doubling-allreduce
   place: none
-  note: "multi-GPU/distributed; v1 targets one GPU"
+  note: multi-GPU/distributed; v1 targets one GPU
 - id: linear-state-space-exact-sim
-  place: slot:integrator
+  place: none
+  note: 'owner card sim rejects it for slot:integrator: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique'
 - id: mass-matrix-form-selection
-  place: slot:integrator
+  place: none
+  note: 'owner card sim rejects it for slot:integrator: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique'
 - id: mixed-integer-de-then-polish
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: model-subset-selection
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: on-policy-distillation-cheaper-than-rl
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: order-vs-stepsize-tradeoff
-  place: slot:integrator
+  place: none
+  note: 'owner card sim rejects it for slot:integrator: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique'
 - id: paired-explicit-rk
-  place: slot:integrator
+  place: none
+  note: 'owner card sim rejects it for slot:integrator: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique'
 - id: pivoted-qr-greedy-selection
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: point-octree-neighbor-query
   place: slot:contact
 - id: polyalgorithm-warm-retain
   place: slot:integrator
 - id: prune-then-einsum-contraction
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: scalar-residual-bracketed-root
   place: slot:integrator
 - id: sequential-thresholded-least-squares
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: strassen-cost-gated-recursion
   place: none
-  note: "conv algorithm choice belongs to cuDNN/cuBLASLt; v1 policies are MLPs"
+  note: conv algorithm choice belongs to cuDNN/cuBLASLt; v1 policies are MLPs
 - id: stratified-resampling
   place: slot:elementwise
-  note: "replay insert/sample kernels"
+  note: replay insert/sample kernels
 - id: two-stage-gradient-then-simplex
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: winograd-tile-selection
   place: none
-  note: "conv algorithm choice belongs to cuDNN/cuBLASLt; v1 policies are MLPs"
+  note: conv algorithm choice belongs to cuDNN/cuBLASLt; v1 policies are MLPs
 - id: gpu-resident-rollout
   place: generator:single_graph
-  note: "sim, policy, loss and optimizer all on device in one captured step; actions/obs are device buffers only"
+  note: sim, policy, loss and optimizer all on device in one captured step; actions/obs are device buffers only
 - id: ic-pool-masked-reset
   place: slot:reset
 - id: multirate-subsampled-update
   place: slot:observe
 - id: residual-adaptive-resampling
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: actor-learner-device-split
   place: none
-  note: "multi-GPU/distributed; v1 targets one GPU"
+  note: multi-GPU/distributed; v1 targets one GPU
 - id: batch-seqlen-schedule
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: cached-first-state-autoreset
   place: slot:reset
 - id: loss-spike-skip-update
-  place: part:fused_adamw
-  note: "optional spike mask: device ring of recent loss/grad-norm, step_factor = (x <= mean+6 sigma) multiplied into the update; no host branch (off unless the reference uses it)"
+  place: slot:optimizer
+  note: '[not in part:fused_adamw yet — implement in the slot] optional spike mask: device ring of recent loss/grad-norm, step_factor = (x <= mean+6 sigma) multiplied into the update; no host branch (off unless the reference uses it)'
 - id: auto-reset-in-worker
   place: slot:reset
 - id: causal-time-weighting
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: decoupled-ppo-objective
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: in-process-elastic-retry
   place: none
-  note: "multi-GPU/distributed; v1 targets one GPU"
+  note: multi-GPU/distributed; v1 targets one GPU
 - id: loss-based-selective-backprop
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: per-sim-error-isolation
   place: slot:reset
 - id: policy-lag-mask
   place: none
-  note: "asynchronous collection; the v1 step is synchronous in one graph"
+  note: asynchronous collection; the v1 step is synchronous in one graph
 - id: proximal-logp-version-interpolation
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: relative-loss-balancing
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: restart-before-spike-skip-batches
   place: none
-  note: "multi-GPU/distributed; v1 targets one GPU"
+  note: multi-GPU/distributed; v1 targets one GPU
 - id: reuse-linesearch-evaluation
   place: slot:optimizer
-  note: "only for references that use this optimizer"
+  note: only for references that use this optimizer
 - id: rollout-length-curriculum
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: sparse-teacher-logit-distillation
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: staggered-episode-start
   place: none
-  note: "staggering only helps host-side reset bursts; masked branch-free GPU reset costs the same, and it changes episode statistics"
+  note: staggering only helps host-side reset bursts; masked branch-free GPU reset costs the same, and it changes episode statistics
 - id: timeout-bootstrap
   place: part:gae
-  note: "takes separate terminated and truncated masks: truncation bootstraps from V(final obs) instead of zero"
+  note: 'takes separate terminated and truncated masks: truncation bootstraps from V(final obs) instead of zero'
 - id: autoreset-mode-contract
   place: part:gae
-  note: "autoreset semantics (next-step vs same-step reset) is an explicit gae parameter set from spec.yaml, so episode boundaries line up with the env"
+  note: autoreset semantics (next-step vs same-step reset) is an explicit gae parameter set from spec.yaml, so episode boundaries line up with the env
 - id: branchless-emit-mask-accumulation
-  place: part:fused_adamw
-  note: "gradient accumulation over k minibatches with a device emit mask: grads accumulate in fp32, the update is applied when emit=1, never a host if"
+  place: slot:optimizer
+  note: '[not in part:fused_adamw yet — implement in the slot] gradient accumulation over k minibatches with a device emit mask: grads accumulate in fp32, the update is applied when emit=1, never a host if'
 - id: chunked-cosim-steps
   place: none
-  note: "external real-time or co-simulation process coupling; the native sim is in-process kernels with no wall clock"
+  note: external real-time or co-simulation process coupling; the native sim is in-process kernels with no wall clock
 - id: decimated-rendering
   place: none
-  note: "visualization; the native training step has no rendering"
+  note: visualization; the native training step has no rendering
 - id: frameskip-substeps
   place: slot:integrator
 - id: generation-reuse-steps-per-generation
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: gradient-norm-loss-balancing
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: jittered-collocation-sampling
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: paused-lockstep-multistep
   place: none
-  note: "external real-time or co-simulation process coupling; the native sim is in-process kernels with no wall clock"
+  note: external real-time or co-simulation process coupling; the native sim is in-process kernels with no wall clock
 - id: per-observable-update-interval
   place: slot:observe
 - id: prepare-feedback-split
   place: none
-  note: "per-step MPC/QP teacher or safety-filter solve; no v1 slot kind holds an inner optimizer (proposed slot kind: solver)"
+  note: 'per-step MPC/QP teacher or safety-filter solve; no v1 slot kind holds an inner optimizer (proposed slot kind: solver)'
 - id: privileged-clean-measurements
   place: slot:observe
 - id: reset-from-buffer
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: retrospective-best-checkpoint
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: rl-generation-pause-weight-sync
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: rtf-zero-unthrottled
   place: none
-  note: "external real-time or co-simulation process coupling; the native sim is in-process kernels with no wall clock"
+  note: external real-time or co-simulation process coupling; the native sim is in-process kernels with no wall clock
 - id: sim-clock-scaling
   place: none
-  note: "external real-time or co-simulation process coupling; the native sim is in-process kernels with no wall clock"
+  note: external real-time or co-simulation process coupling; the native sim is in-process kernels with no wall clock
 - id: skip-already-evaluated
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: skip-recompile-when-unchanged
   place: none
-  note: "Python/JAX/Julia framework overhead that the native Rust+CUDA rebuild does not have"
+  note: Python/JAX/Julia framework overhead that the native Rust+CUDA rebuild does not have
 - id: skip-trivial-hooks
   place: none
-  note: "Python/JAX/Julia framework overhead that the native Rust+CUDA rebuild does not have"
+  note: Python/JAX/Julia framework overhead that the native Rust+CUDA rebuild does not have
 - id: steppable-clock-lockstep
   place: none
-  note: "external real-time or co-simulation process coupling; the native sim is in-process kernels with no wall clock"
+  note: external real-time or co-simulation process coupling; the native sim is in-process kernels with no wall clock
 - id: streaming-minibatch-rl-train
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: subepisode-reference-precompute
   place: slot:reset
 - id: substep-processor-pipeline
   place: slot:observe
 - id: train-inference-mismatch-is-correction
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: unchecked-fast-path-ops
   place: none
-  note: "Python/JAX/Julia framework overhead that the native Rust+CUDA rebuild does not have"
+  note: Python/JAX/Julia framework overhead that the native Rust+CUDA rebuild does not have
 - id: vecnormalize-stats-persist
-  place: part:async_io
-  note: "checkpoints carry running obs/return normalizer stats with the weights"
+  place: slot:io
+  note: '[not in part:async_io yet — implement in the slot] checkpoints carry running obs/return normalizer stats with the weights'
 - id: vectorized-goal-reward-relabel
   place: slot:observe
 - id: jacobian-coloring
-  place: slot:integrator
+  place: none
+  note: 'owner card sim rejects it for slot:integrator: inner optimal-control/NLP solver tooling (MPC teacher, OCP); the v1 RL+sim step contains none'
 - id: complex-step-derivative
   place: slot:integrator
 - id: dual-backend-dispatch
   place: none
-  note: "Python/JAX/Julia framework overhead that the native Rust+CUDA rebuild does not have"
+  note: Python/JAX/Julia framework overhead that the native Rust+CUDA rebuild does not have
 - id: forward-mode-dual-ad
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: type-generic-ad-friendly-rhs
   place: none
-  note: "Python/JAX/Julia framework overhead that the native Rust+CUDA rebuild does not have"
+  note: Python/JAX/Julia framework overhead that the native Rust+CUDA rebuild does not have
 - id: implicit-function-ad
-  place: slot:integrator
-  note: "only when the reference differentiates through the simulator (BPTT/SHAC-style)"
+  place: none
+  note: 'owner card sim rejects it for slot:integrator: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim'
 - id: symbolic-jacobian-codegen
   place: slot:integrator
 - id: ad-response-sensitivity
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: analytical-rbd-derivatives
-  place: slot:integrator
-  note: "only when the reference differentiates through the simulator (BPTT/SHAC-style)"
+  place: none
+  note: 'owner card sim rejects it for slot:integrator: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim'
 - id: dual-shadow-linearize
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: gauss-newton-forward-exact-adjoint
-  place: slot:integrator
-  note: "only when the reference differentiates through the simulator (BPTT/SHAC-style)"
+  place: none
+  note: 'owner card sim rejects it for slot:integrator: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim'
 - id: gpu-kernel-ad-enzyme
-  place: slot:integrator
-  note: "only when the reference differentiates through the simulator (BPTT/SHAC-style)"
+  place: none
+  note: 'owner card sim rejects it for slot:integrator: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim'
 - id: jacobian-free-adjoint-vjp
-  place: slot:integrator
-  note: "only when the reference differentiates through the simulator (BPTT/SHAC-style)"
+  place: none
+  note: 'owner card sim rejects it for slot:integrator: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim'
 - id: record-replay-adjoint
-  place: slot:integrator
-  note: "only when the reference differentiates through the simulator (BPTT/SHAC-style)"
+  place: none
+  note: 'owner card sim rejects it for slot:integrator: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim'
 - id: shared-kernels-capture-and-ad
-  place: slot:integrator
-  note: "only when the reference differentiates through the simulator (BPTT/SHAC-style)"
+  place: none
+  note: 'owner card sim rejects it for slot:integrator: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim'
 - id: sobolev-jvp-loss
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: tangent-sensitivity-defect-correction
-  place: slot:integrator
-  note: "only when the reference differentiates through the simulator (BPTT/SHAC-style)"
+  place: none
+  note: 'owner card sim rejects it for slot:integrator: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim'
 - id: ad-constraint-jacobians
   place: none
-  note: "developer-time convenience (AD instead of hand derivatives), no runtime speed effect"
+  note: developer-time convenience (AD instead of hand derivatives), no runtime speed effect
 - id: analytic-jacobian-for-stiff-solver
   place: slot:integrator
 - id: autodiff-objective-gradient
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: bitvector-sparsity-propagation
   place: slot:integrator
 - id: branch-free-ad-environment
-  place: slot:integrator
+  place: none
+  note: 'owner card sim rejects it for slot:integrator: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim'
 - id: cached-sparse-total-jacobian
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: const-jacobian-entry-folding
   place: slot:integrator
 - id: constant-linear-jacobian-declare
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: derivative-skip-interpolation
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: differentiable-energy-to-force
   place: none
-  note: "developer-time convenience (AD instead of hand derivatives), no runtime speed effect"
+  note: developer-time convenience (AD instead of hand derivatives), no runtime speed effect
 - id: dual-backend-autograd
   place: none
-  note: "Python/JAX/Julia framework overhead that the native Rust+CUDA rebuild does not have"
+  note: Python/JAX/Julia framework overhead that the native Rust+CUDA rebuild does not have
 - id: fd-linearization-state-space
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: forward-mode-jacobian-few-params
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: forward-reverse-mode-selection
-  place: slot:integrator
-  note: "only when the reference differentiates through the simulator (BPTT/SHAC-style)"
+  place: none
+  note: 'owner card sim rejects it for slot:integrator: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim'
 - id: fused-energy-gradient-single-pass
   place: slot:integrator
 - id: graph-adjoint-linear-solve
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: hvp-forward-cache
   place: slot:optimizer
-  note: "only for references that use this optimizer"
+  note: only for references that use this optimizer
 - id: implicit-adjoint-component
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: implicit-diff-reuse-factorization
-  place: slot:integrator
-  note: "only when the reference differentiates through the simulator (BPTT/SHAC-style)"
+  place: none
+  note: 'owner card sim rejects it for slot:integrator: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim'
 - id: implicit-fixed-point-vjp
-  place: slot:integrator
-  note: "only when the reference differentiates through the simulator (BPTT/SHAC-style)"
+  place: none
+  note: 'owner card sim rejects it for slot:integrator: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim'
 - id: jax-jvp-vjp-in-mdo-component
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: lazy-cached-jacobian
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: local-ad-sparse-assembly
-  place: slot:integrator
+  place: none
+  note: 'owner card sim rejects it for slot:integrator: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim'
 - id: odeint-adjoint-augmented
-  place: slot:integrator
-  note: "only when the reference differentiates through the simulator (BPTT/SHAC-style)"
+  place: none
+  note: 'owner card sim rejects it for slot:integrator: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim'
 - id: parallel-fd-gradient
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: parametric-ad-tape-reuse
-  place: slot:integrator
+  place: none
+  note: 'owner card sim rejects it for slot:integrator: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim'
 - id: relevance-pruning
   place: none
-  note: "native kernels compute only the outputs the contract lists; nothing to prune"
+  note: native kernels compute only the outputs the contract lists; nothing to prune
 - id: single-sweep-vector-forward-jacobian
   place: slot:integrator
 - id: smooth-log-concentration-gating
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: solution-sensitivity-reuse
-  place: slot:integrator
-  note: "only when the reference differentiates through the simulator (BPTT/SHAC-style)"
+  place: none
+  note: 'owner card sim rejects it for slot:integrator: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim'
 - id: sparse-ad-mode-selection
-  place: slot:integrator
-  note: "only when the reference differentiates through the simulator (BPTT/SHAC-style)"
+  place: none
+  note: 'owner card sim rejects it for slot:integrator: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim'
 - id: sweeping-gradient-adjoint
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: zero-coordinate-shift-ad
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: solver-warm-start
   place: slot:integrator
-  note: "start inner iterations from last step's solution kept in a persistent state buffer"
+  note: start inner iterations from last step's solution kept in a persistent state buffer
 - id: shifted-warm-start-mpc
   place: none
-  note: "per-step MPC/QP teacher or safety-filter solve; no v1 slot kind holds an inner optimizer (proposed slot kind: solver)"
+  note: 'per-step MPC/QP teacher or safety-filter solve; no v1 slot kind holds an inner optimizer (proposed slot kind: solver)'
 - id: warm-start-hpo-from-previous-trials
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: neighbor-solution-warm-start
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: multistart-lhs-hyperparam
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: phase-restart-checkpointing
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: bitwise-key-factor-reuse
   place: slot:integrator
 - id: elliptic-initial-guess
   place: slot:integrator
 - id: first-step-normalization
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: freeze-variables-as-parameters
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: lagged-term-extrapolation
-  place: slot:integrator
+  place: none
+  note: 'owner card sim rejects it for slot:integrator: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique'
 - id: ml-warm-start-solver
-  place: slot:integrator
+  place: none
+  note: 'owner card sim rejects it for slot:integrator: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique'
 - id: param-sweep-warm-start
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: persistent-subproblem-modify-rhs
   place: none
-  note: "per-step MPC/QP teacher or safety-filter solve; no v1 slot kind holds an inner optimizer (proposed slot kind: solver)"
+  note: 'per-step MPC/QP teacher or safety-filter solve; no v1 slot kind holds an inner optimizer (proposed slot kind: solver)'
 - id: preconditioner-reuse-rebuild-threshold
   place: slot:integrator
 - id: skip-rebuild-when-unchanged
   place: slot:reset
-  note: "geometry-derived caches are built once at init, not on reset"
+  note: geometry-derived caches are built once at init, not on reset
 - id: time-window-marching
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: warm-start-center-sample
   place: none
-  note: "per-step MPC/QP teacher or safety-filter solve; no v1 slot kind holds an inner optimizer (proposed slot kind: solver)"
+  note: 'per-step MPC/QP teacher or safety-filter solve; no v1 slot kind holds an inner optimizer (proposed slot kind: solver)'
 - id: warm-started-continuation-sweep
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: adaptive-step-continuation
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: analytic-initial-guess
   place: slot:observe
 - id: arc-length-continuation
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: as-rti-advanced-step
   place: none
-  note: "per-step MPC/QP teacher or safety-filter solve; no v1 slot kind holds an inner optimizer (proposed slot kind: solver)"
+  note: 'per-step MPC/QP teacher or safety-filter solve; no v1 slot kind holds an inner optimizer (proposed slot kind: solver)'
 - id: bagging-warm-start-parallel
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: coarse-solve-then-refine-restart
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: coarse-to-fine-warm-start
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: complexity-continuation-schedule
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: contact-warm-start
   place: slot:contact
 - id: dynamically-consistent-cold-guess
   place: none
-  note: "per-step MPC/QP teacher or safety-filter solve; no v1 slot kind holds an inner optimizer (proposed slot kind: solver)"
+  note: 'per-step MPC/QP teacher or safety-filter solve; no v1 slot kind holds an inner optimizer (proposed slot kind: solver)'
 - id: feasibility-driven-multiple-shooting
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: history-hotstart-replay
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: hotstart-coldstart-freshstart-api
   place: none
-  note: "per-step MPC/QP teacher or safety-filter solve; no v1 slot kind holds an inner optimizer (proposed slot kind: solver)"
+  note: 'per-step MPC/QP teacher or safety-filter solve; no v1 slot kind holds an inner optimizer (proposed slot kind: solver)'
 - id: incremental-persistent-update
   place: none
-  note: "per-step MPC/QP teacher or safety-filter solve; no v1 slot kind holds an inner optimizer (proposed slot kind: solver)"
+  note: 'per-step MPC/QP teacher or safety-filter solve; no v1 slot kind holds an inner optimizer (proposed slot kind: solver)'
 - id: krylov-subspace-recycling
   place: slot:integrator
 - id: lhs-initial-guess-screening
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: load-continuation-step-halving
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: miqp-warm-start
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: nominal-snapshot-fork
   place: slot:reset
 - id: persistent-backend-parameter-update
   place: none
-  note: "per-step MPC/QP teacher or safety-filter solve; no v1 slot kind holds an inner optimizer (proposed slot kind: solver)"
+  note: 'per-step MPC/QP teacher or safety-filter solve; no v1 slot kind holds an inner optimizer (proposed slot kind: solver)'
 - id: physics-informed-initial-guess
   place: slot:integrator
 - id: picard-then-newton
@@ -863,597 +875,596 @@
   place: slot:integrator
 - id: scoped-bitexact-run-memo
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: search-direction-heuristic
   place: slot:integrator
 - id: solver-cache-reinit
   place: none
-  note: "per-step MPC/QP teacher or safety-filter solve; no v1 slot kind holds an inner optimizer (proposed slot kind: solver)"
+  note: 'per-step MPC/QP teacher or safety-filter solve; no v1 slot kind holds an inner optimizer (proposed slot kind: solver)'
 - id: subspace-warm-start-pem
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: warm-start-seed-rollback
   place: slot:integrator
 - id: newton-schulz-orthogonalized-update
   place: part:muon
-  note: "NS orthogonalization in bf16 on tensor cores (gemm via smem tiles), transpose so the Gram side is min(rows,cols), momentum + nesterov fused before NS"
+  note: NS orthogonalization in bf16 on tensor cores (gemm via smem tiles), transpose so the Gram side is min(rows,cols), momentum + nesterov fused before NS
 - id: aux-loss-free-bias-balancing
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: hybrid-optimizer-param-groups
   place: part:muon
-  note: "Muon::step takes param groups from the flat buffer: 2-D hidden matrices go through NS, embeddings/heads/biases are handed to fused_adamw inside the same captured step (one call site)"
+  note: 'Muon::step takes param groups from the flat buffer: 2-D hidden matrices go through NS, embeddings/heads/biases are handed to fused_adamw inside the same captured step (one call site)'
 - id: update-rms-shape-scaling
   place: part:muon
-  note: "per-matrix lr scale option: Keller max(1,A/B)^0.5 or Moonlight 0.2*sqrt(max(A,B)); option recorded in parts/muon.yaml so the planner matches the reference"
+  note: 'per-matrix lr scale option: Keller max(1,A/B)^0.5 or Moonlight 0.2*sqrt(max(A,B)); option recorded in parts/muon.yaml so the planner matches the reference'
 - id: gram-prescale-skip-iteration
-  place: part:muon
-  note: "selectable 4-iteration variant: AOL row-norm prescale from the Gram matrix, Gram reused as iteration 1; only with its own 4-step coefficients, chosen to match the reference"
+  place: slot:optimizer
+  note: '[not in part:muon yet — implement in the slot] selectable 4-iteration variant: AOL row-norm prescale from the Gram matrix, Gram reused as iteration 1; only with its own 4-step coefficients, chosen to match the reference'
 - id: schedule-free-averaging
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: amortized-preconditioner-refresh
   place: slot:optimizer
-  note: "only for references that use this optimizer"
+  note: only for references that use this optimizer
 - id: blocked-preconditioner-max-dim
   place: slot:optimizer
-  note: "only for references that use this optimizer"
+  note: only for references that use this optimizer
 - id: decoupled-weight-decay-matrix-optimizer
   place: part:muon
-  note: "decoupled weight decay inside the same kernel: p *= 1 - lr_base*wd, then p -= lr_scaled*update (wd uses the unscaled lr)"
+  note: 'decoupled weight decay inside the same kernel: p *= 1 - lr_base*wd, then p -= lr_scaled*update (wd uses the unscaled lr)'
 - id: gradient-lowrank-projection
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: grpo-group-baseline
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: learning-rate-grafting
   place: slot:optimizer
-  note: "only for references that use this optimizer"
+  note: only for references that use this optimizer
 - id: rl-keep-routing-and-sampling-mask
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: submatrix-selection-error-feedback
   place: none
-  note: "multi-GPU/distributed; v1 targets one GPU"
+  note: multi-GPU/distributed; v1 targets one GPU
 - id: symmetric-ppo-clip
   place: part:ppo_loss
-  note: "clip lower bound option 1/(1+eps) (log-symmetric) next to the standard 1-eps, chosen to match the reference"
+  note: clip lower bound option 1/(1+eps) (log-symmetric) next to the standard 1-eps, chosen to match the reference
 - id: unit-norm-weight-projection
   place: slot:optimizer
-  note: "only for references that use this optimizer"
+  note: only for references that use this optimizer
 - id: cautious-update-mask
   place: slot:optimizer
-  note: "only for references that use this optimizer"
+  note: only for references that use this optimizer
 - id: cispo-clip-is-weight
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: factored-second-moment-adafactor
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: global-batch-load-balance-loss
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: gspo-sequence-level-ratio
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: lamb-large-batch-fewer-bubbles
   place: none
-  note: "multi-GPU/distributed; v1 targets one GPU"
+  note: multi-GPU/distributed; v1 targets one GPU
 - id: online-weight-averaging
   place: slot:optimizer
-  note: "only for references that use this optimizer"
+  note: only for references that use this optimizer
 - id: qk-clip-per-head
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: risk-seeking-elite-policy-gradient
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: rslora-rank-stable-scaling
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: sign-momentum-update
   place: slot:optimizer
-  note: "only for references that use this optimizer"
+  note: only for references that use this optimizer
 - id: zero-init-readout
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: adaptive-penalty-update
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: adjoint-gradient
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: adam-then-bfgs-polyalgorithm
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: constant-opt-probability
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: inplace-newton-fd-jacobian
   place: slot:integrator
 - id: multi-round-lbfgs-resample
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: panoc-lbfgs-forward-backward
   place: none
-  note: "per-step MPC/QP teacher or safety-filter solve; no v1 slot kind holds an inner optimizer (proposed slot kind: solver)"
+  note: 'per-step MPC/QP teacher or safety-filter solve; no v1 slot kind holds an inner optimizer (proposed slot kind: solver)'
 - id: preconditioned-two-loop-center
   place: slot:optimizer
-  note: "only for references that use this optimizer"
+  note: only for references that use this optimizer
 - id: relative-curvature-guard
   place: slot:optimizer
-  note: "only for references that use this optimizer"
+  note: only for references that use this optimizer
 - id: scaled-bounded-newton-linesearch
   place: slot:reset
 - id: self-scaled-quasi-newton
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: analytic-gradient-for-scipy
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: batched-lbfgs-free-constants
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: gradient-guided-sampling
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: lm-unconstrained-first-qp-fallback
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: multistart-acq-optimization
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: multistart-constant-fit
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: nonmonotone-linesearch
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: nystrom-pcg-newton
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: parallel-linesearch-rollouts
   place: none
-  note: "per-step MPC/QP teacher or safety-filter solve; no v1 slot kind holds an inner optimizer (proposed slot kind: solver)"
+  note: 'per-step MPC/QP teacher or safety-filter solve; no v1 slot kind holds an inner optimizer (proposed slot kind: solver)'
 - id: reduced-newton-gibbs-minimization
   place: slot:integrator
 - id: screen-then-polish-multistart
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: smooth-max-min-approximation
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: smooth-penalty-mellowmax
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: split-residual-jacobian-newton
   place: slot:integrator
 - id: variable-projection-lm
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: bf16-autocast-no-scaler
   place: part:fused_mlp
-  note: "bf16 compute, fp32 accumulation, fp32 master weights by default, no loss scaler"
+  note: bf16 compute, fp32 accumulation, fp32 master weights by default, no loss scaler
 - id: fp8-delayed-scaling
   place: none
-  note: "numerics below the v1 bf16 floor; L1 tolerance is k x the bf16 reference error, so fp8/fp4/int8 training cannot pass"
+  note: numerics below the v1 bf16 floor; L1 tolerance is k x the bf16 reference error, so fp8/fp4/int8 training cannot pass
 - id: fp8-fine-grained-block-scaling
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: mxfp8-block-scaled-training
   place: none
-  note: "numerics below the v1 bf16 floor; L1 tolerance is k x the bf16 reference error, so fp8/fp4/int8 training cannot pass"
+  note: numerics below the v1 bf16 floor; L1 tolerance is k x the bf16 reference error, so fp8/fp4/int8 training cannot pass
 - id: stochastic-rounding
   place: none
-  note: "v1 keeps fp32 master weights, so small updates are not lost to bf16 rounding"
+  note: v1 keeps fp32 master weights, so small updates are not lost to bf16 rounding
 - id: fp32-master-weights
   place: part:fused_adamw
-  note: "fp32 master weights and moments; the same pass writes the bf16 compute copy used by fused_mlp/gemm_lt"
+  note: fp32 master weights and moments; the same pass writes the bf16 compute copy used by fused_mlp/gemm_lt
 - id: fp8-promote-accumulate-fp32
   place: none
-  note: "numerics below the v1 bf16 floor; L1 tolerance is k x the bf16 reference error, so fp8/fp4/int8 training cannot pass"
+  note: numerics below the v1 bf16 floor; L1 tolerance is k x the bf16 reference error, so fp8/fp4/int8 training cannot pass
 - id: bf16-autocast-inference
   place: part:fused_mlp
-  note: "rollout (inference) forward runs the same bf16 fused kernel"
+  note: rollout (inference) forward runs the same bf16 fused kernel
 - id: fp8-activation-cache-bf16-moments
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: fp8-dynamic-scaling-granularity
   place: none
-  note: "numerics below the v1 bf16 floor; L1 tolerance is k x the bf16 reference error, so fp8/fp4/int8 training cannot pass"
+  note: numerics below the v1 bf16 floor; L1 tolerance is k x the bf16 reference error, so fp8/fp4/int8 training cannot pass
 - id: grad-scaler-skip-detect-no-sync
   place: none
-  note: "v1 numerics are bf16 + fp32 master with no loss scaler"
+  note: v1 numerics are bf16 + fp32 master with no loss scaler
 - id: low-precision-then-heal
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: nvfp4-pretraining-recipe
   place: none
-  note: "numerics below the v1 bf16 floor; L1 tolerance is k x the bf16 reference error, so fp8/fp4/int8 training cannot pass"
+  note: numerics below the v1 bf16 floor; L1 tolerance is k x the bf16 reference error, so fp8/fp4/int8 training cannot pass
 - id: same-autocast-rollout-update
   place: part:fused_mlp
-  note: "rollout forward and update forward use the same kernel and precision, so old and new logprobs agree bit-for-bit at ratio 1"
+  note: rollout forward and update forward use the same kernel and precision, so old and new logprobs agree bit-for-bit at ratio 1
 - id: value-hash-stochastic-rounding
   place: none
-  note: "v1 keeps fp32 master weights, so small updates are not lost to bf16 rounding"
+  note: v1 keeps fp32 master weights, so small updates are not lost to bf16 rounding
 - id: bf16-matmul
   place: part:gemm_lt
-  note: "bf16 inputs, CUBLAS_COMPUTE_32F accumulation; simulation state stays fp32"
+  note: bf16 inputs, CUBLAS_COMPUTE_32F accumulation; simulation state stays fp32
 - id: fp8-rollout-bf16-train
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: int8-matmul-training-aqt
   place: none
-  note: "numerics below the v1 bf16 floor; L1 tolerance is k x the bf16 reference error, so fp8/fp4/int8 training cannot pass"
+  note: numerics below the v1 bf16 floor; L1 tolerance is k x the bf16 reference error, so fp8/fp4/int8 training cannot pass
 - id: intranode-ep-fp8-finegrained-recompute
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: low-precision-training
   place: part:gemm_lt
-  note: "bf16 inputs, CUBLAS_COMPUTE_32F accumulation; simulation state stays fp32"
+  note: bf16 inputs, CUBLAS_COMPUTE_32F accumulation; simulation state stays fp32
 - id: z-loss-logit-regularization
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: space-filling-initial-design
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: tpe-density-ratio-sampling
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: vmap-over-seeds-hparams
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: constant-liar-batch
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: amortize-model-selection
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: latency-gated-model-size-search
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: async-successive-halving-pruning
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: bayesian-autotune-comm-params
   place: none
-  note: "multi-GPU/distributed; v1 targets one GPU"
+  note: multi-GPU/distributed; v1 targets one GPU
 - id: heartbeat-zombie-trial-recovery
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: learning-curve-percentile-early-stopping
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: log-reparam-search-space
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: median-stopping-pruner
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: multi-fidelity-successive-halving
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: multi-round-increasing-step-tuning
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: mup-width-hparam-transfer
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: optuna-pruned-hpo
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: population-based-training
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: quasi-random-exploration-search
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: racing-intensification
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: surrogate-archive-cap-clustering
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: surrogate-assisted-infill
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: candidate-subsampling-acquisition
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: cost-aware-adaptive-refinement
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: hidden-constraint-pov
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: log-scaled-cost-transform
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: multi-fidelity-kriging
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: surrogate-inner-generations
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: surrogate-rank-gate
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: surrogate-retrain-amortization
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: weak-greedy-error-estimator
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: island-model-parallel-evolution
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: global-then-local-optimization
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: fisher-information-experiment-design
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: inertia-schedule-profiles
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: interleaved-random-configs
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: mirrored-sampling
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: restart-increasing-population
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: speculative-parallel-eval-cancel
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: spsa-single-perturbation-gradient
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: tempered-smc-annealing
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: deterministic-reduction
   place: part:reduce
-  note: "block_reduce<det=true>: fixed tree order, fp32 accumulation, no atomics; loss/stat/grad-norm reductions use it so runs compare bitwise"
+  note: 'block_reduce<det=true>: fixed tree order, fp32 accumulation, no atomics; loss/stat/grad-norm reductions use it so runs compare bitwise'
 - id: held-out-replay-cases
   place: part:verify_harness
-  note: "heldout/ cases from other seeds, unreadable by workers"
+  note: heldout/ cases from other seeds, unreadable by workers
 - id: recorded-call-replay-parity
   place: part:verify_harness
-  note: "verify_in/ inputs are boundary tensors recorded from the real reference run"
+  note: verify_in/ inputs are boundary tensors recorded from the real reference run
 - id: large-paired-result-audit
-  place: part:verify_harness
-  note: "many paired recorded inputs per case; inner-solver iteration counts are compared too"
+  place: harness:tfa_verify
+  note: many paired recorded inputs per case; inner-solver iteration counts are compared too
 - id: sdc-deterministic-replay-checksum
   place: none
-  note: "multi-GPU/distributed; v1 targets one GPU"
+  note: multi-GPU/distributed; v1 targets one GPU
 - id: early-stopping-replay-audit
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: reduction-order-nondeterminism
   place: part:reduce
-  note: "block_reduce<det=true>: fixed tree order, fp32 accumulation, no atomics; loss/stat/grad-norm reductions use it so runs compare bitwise"
+  note: 'block_reduce<det=true>: fixed tree order, fp32 accumulation, no atomics; loss/stat/grad-norm reductions use it so runs compare bitwise'
 - id: cuda-graph-capture
   place: generator:single_graph
-  note: "the runner captures the whole step and replays it"
+  note: the runner captures the whole step and replays it
 - id: device-tensor-hyperparams
   place: part:fused_adamw
-  note: "lr, step count and bias-correction powers are device scalars advanced by the step itself (schedule evaluated on device), so graph replay always reads current values"
+  note: lr, step count and bias-correction powers are device scalars advanced by the step itself (schedule evaluated on device), so graph replay always reads current values
 - id: synthetic-warmup-zero-lr
-  place: part:runner
-  note: "one dry step before capture (cuBLASLt selection, module load), then params and optimizer state are restored from a snapshot"
+  place: none
+  note: '[backlog: part:runner does not embed it yet] one dry step before capture (cuBLASLt selection, module load), then params and optimizer state are restored from a snapshot'
 - id: cuda-graph-scope-selection
   place: generator:single_graph
-  note: "data-dependent decisions (KL early stop, skips) are device masks inside the graph; host-only work runs at log intervals outside it"
+  note: data-dependent decisions (KL early stop, skips) are device masks inside the graph; host-only work runs at log intervals outside it
 - id: lazy-graph-eval-batching
   place: none
-  note: "Python/JAX/Julia framework overhead that the native Rust+CUDA rebuild does not have"
+  note: Python/JAX/Julia framework overhead that the native Rust+CUDA rebuild does not have
 - id: multi-tensor-apply
   place: part:fused_adamw
-  note: "one launch for all parameter tensors (flat buffer + offsets), no per-tensor kernels"
+  note: one launch for all parameter tensors (flat buffer + offsets), no per-tensor kernels
 - id: hadamard-rotation-incoherence
   place: none
-  note: "post-training deployment or compression; no effect on training speed"
+  note: post-training deployment or compression; no effect on training speed
 - id: lossless-fp4-to-fp8-requant
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: native-int8-train-serve
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: post-quant-finetune-continuous-params
   place: none
-  note: "post-training deployment or compression; no effect on training speed"
+  note: post-training deployment or compression; no effect on training speed
 - id: learned-rounding-hard-sigmoid
   place: none
-  note: "post-training deployment or compression; no effect on training speed"
+  note: post-training deployment or compression; no effect on training speed
 - id: sensitivity-weighted-kmeans-palettization
   place: none
-  note: "post-training deployment or compression; no effect on training speed"
+  note: post-training deployment or compression; no effect on training speed
 - id: fused-linear-cross-entropy
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: fused-optimizer-kernel
   place: part:fused_adamw
-  note: "one kernel over the flat parameter buffer: read p,g,m,v once, write p,m,v once, 128-bit vector loads with ILP 4, scalar tail for misaligned ends"
+  note: 'one kernel over the flat parameter buffer: read p,g,m,v once, write p,m,v once, 128-bit vector loads with ILP 4, scalar tail for misaligned ends'
 - id: fused-cross-entropy
-  # E2: v2 -> none; v2 means LLM-only but policy card applies it in v1 (part:ppo_loss); not this module's job
-  place: "none"
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  place: none
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: multi-tensor-fused-optimizer-step
   place: part:fused_adamw
-  note: "one launch for all parameter tensors (flat buffer + offsets), no per-tensor kernels"
+  note: one launch for all parameter tensors (flat buffer + offsets), no per-tensor kernels
 - id: triton-gae-kernel
-  place: part:gae
-  note: "one kernel, thread per (env, value-dim) row, backward loop over the horizon inside the kernel; (B,T) row-major with 16-byte vector loads/stores and unrolling"
+  place: slot:scan
+  note: '[not in part:gae yet — implement in the slot] one kernel, thread per (env, value-dim) row, backward loop over the horizon inside the kernel; (B,T) row-major with 16-byte vector loads/stores and unrolling'
 - id: eigenvalue-shift-regularization
   place: slot:optimizer
-  note: "only for references that use this optimizer"
+  note: only for references that use this optimizer
 - id: fp64-accumulator-fp32-terms
-  place: part:reduce
-  note: "optional fp64 accumulator for scalar sums that feed deterministic line-search/BFGS decisions"
+  place: slot:reduction
+  note: '[not in part:reduce yet — implement in the slot] optional fp64 accumulator for scalar sums that feed deterministic line-search/BFGS decisions'
 - id: matmul-precision-scoped
   place: slot:optimizer
-  note: "only for references that use this optimizer"
+  note: only for references that use this optimizer
 - id: square-root-qr-covariance
   place: slot:observe
 - id: tf32-cudnn-autotune
-  place: part:gemm_lt
-  note: "fp32 layers may use TF32 compute when spec dtype allows; algorithm picked once by cuBLASLt heuristic and cached"
+  place: slot:mlp
+  note: '[not in part:gemm_lt yet — implement in the slot] fp32 layers may use TF32 compute when spec dtype allows; algorithm picked once by cuBLASLt heuristic and cached'
 - id: copy-engine-collective-matmul-decompose
   place: none
-  note: "multi-GPU/distributed; v1 targets one GPU"
+  note: multi-GPU/distributed; v1 targets one GPU
 - id: generator-async-comm-overlap
   place: none
-  note: "multi-GPU/distributed; v1 targets one GPU"
+  note: multi-GPU/distributed; v1 targets one GPU
 - id: optimizer-comm-schedule-overlap
   place: none
-  note: "multi-GPU/distributed; v1 targets one GPU"
+  note: multi-GPU/distributed; v1 targets one GPU
 - id: dp-allgather-prefetch-rs-per-chunk
   place: none
-  note: "multi-GPU/distributed; v1 targets one GPU"
+  note: multi-GPU/distributed; v1 targets one GPU
 - id: jax-ring-replay-buffer
-  place: generator:soa_buffers
-  note: "replay buffer is a device ring in the arena (SoA per field, write index on device), so insert/sample stay in the graph"
+  place: slot:elementwise
+  note: 'off-policy replay is not generated: the worker builds a device ring in the arena (SoA per field, write index on device) so insert/sample stay in the graph'
 - id: npu-friendly-tensor-layout
   place: none
-  note: "post-training deployment or compression; no effect on training speed"
+  note: post-training deployment or compression; no effect on training speed
 - id: flatten-params-single-vector
   place: part:fused_adamw
-  note: "params, grads, m, v live in one flat aligned arena buffer; layers see offset views, so the update is a single contiguous pass"
+  note: params, grads, m, v live in one flat aligned arena buffer; layers see offset views, so the update is a single contiguous pass
 - id: zero-alloc-array-wrap
   place: generator:soa_buffers
-  note: "typed multi-dim views over the same arena bytes; flat optimizer view and kernel views alias, no copies"
+  note: typed multi-dim views over the same arena bytes; flat optimizer view and kernel views alias, no copies
 - id: nsga2-dedup-front-cap
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: tolerance-dominance-filter
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: ensemble-acq-pareto-batch
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: nsga2-pareto
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: zero-redundancy-optimizer
   place: none
-  note: "multi-GPU/distributed; v1 targets one GPU"
+  note: multi-GPU/distributed; v1 targets one GPU
 - id: round-robin-param-compute-allgather
   place: none
-  note: "multi-GPU/distributed; v1 targets one GPU"
+  note: multi-GPU/distributed; v1 targets one GPU
 - id: ensemble-vmap-training
-  place: part:fused_mlp
-  note: "leading ensemble dim (twin Q, critic ensembles, seeds) handled in one launch"
+  place: slot:mlp
+  note: '[not in part:fused_mlp yet — implement in the slot] leading ensemble dim (twin Q, critic ensembles, seeds) handled in one launch'
 - id: ragged-block-sharding
   place: none
-  note: "multi-GPU/distributed; v1 targets one GPU"
+  note: multi-GPU/distributed; v1 targets one GPU
 - id: pem-kalman-residual-sysid
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: goal-oriented-adjoint-adaptation
   place: none
-  note: "offline design/trim/system-identification/MDO solver outside the RL training step"
+  note: offline design/trim/system-identification/MDO solver outside the RL training step
 - id: hard-constraint-reparam
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: hierarchical-x-correction-imputation
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: materialize-then-reduce-over-atomics
   place: part:reduce
-  note: "reductions write per-block partials and tree-reduce them; never many-to-one atomics"
+  note: reductions write per-block partials and tree-reduce them; never many-to-one atomics
 - id: decoupled-lookback-scan
-  place: part:scan
-  note: "long single sequences use a single-pass decoupled look-back scan (read n, write n)"
+  place: slot:scan
+  note: '[not in part:scan yet — implement in the slot] long single sequences use a single-pass decoupled look-back scan (read n, write n)'
 - id: lagged-metric-logging
   place: part:async_io
-  note: "metrics go to a device ring, copied D2H async one step late; host reads the previous step's values"
+  note: metrics go to a device ring, copied D2H async one step late; host reads the previous step's values
 - id: single-pass-grid-reduction-ticket
-  place: part:reduce
-  note: "grid-wide sum in one kernel: block partials, __threadfence, atomic ticket; last block finalizes and resets the counter (used for global grad norm)"
+  place: slot:reduction
+  note: '[not in part:reduce yet — implement in the slot] grid-wide sum in one kernel: block partials, __threadfence, atomic ticket; last block finalizes and resets the counter (used for global grad norm)'
 - id: scan-rollout-compile-time
   place: none
-  note: "Python/JAX/Julia framework overhead that the native Rust+CUDA rebuild does not have"
+  note: Python/JAX/Julia framework overhead that the native Rust+CUDA rebuild does not have
 - id: cached-partial-graph-traversal
   place: none
-  note: "Python/JAX/Julia framework overhead that the native Rust+CUDA rebuild does not have"
+  note: Python/JAX/Julia framework overhead that the native Rust+CUDA rebuild does not have
 - id: compiled-objective-reactant
   place: none
-  note: "Python/JAX/Julia framework overhead that the native Rust+CUDA rebuild does not have"
+  note: Python/JAX/Julia framework overhead that the native Rust+CUDA rebuild does not have
 - id: proxy-model-hard-example-selection
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: fp8-weight-cast-cache-microbatch
-  place: part:fused_adamw
-  note: "bf16 weight copy is written once per optimizer step, so PPO minibatch/epoch forwards never recast weights"
+  place: slot:optimizer
+  note: '[not in part:fused_adamw yet — implement in the slot] bf16 weight copy is written once per optimizer step, so PPO minibatch/epoch forwards never recast weights'
 - id: input-pipeline-profile-checklist
   place: repair:host-sync-in-loop
-  note: "look for per-step D2H metric reads that break prefetch/overlap"
+  note: look for per-step D2H metric reads that break prefetch/overlap
 - id: split-k-stream-k
   place: repair:tail-effect
-  note: "awkward GEMM sizes: let gemm_lt pick split-k/stream-k"
+  note: 'awkward GEMM sizes: let gemm_lt pick split-k/stream-k'
 - id: gae-thread-per-row-vector-io
   place: part:gae
-  note: "one kernel, thread per (env, value-dim) row, backward loop over the horizon inside the kernel; (B,T) row-major with 16-byte vector loads/stores and unrolling"
+  note: one kernel, thread per (env, value-dim) row, backward loop over the horizon inside the kernel; (B,T) row-major with 16-byte vector loads/stores and unrolling
 - id: goodput-badput-accounting
-  # E2: none -> harness:fta_prof (verify card places it in that tool; tool-hosted techniques are technique-wide)
-  place: "harness:fta_prof"
-  note: "measurement/reporting, no training-speed effect (fta-prof reports it)"
+  place: harness:fta_prof
+  note: measurement/reporting, no training-speed effect (fta-prof reports it)
 - id: record-replay-telemetry
-  # E2: none -> harness:fta_prof (verify card places it in that tool; tool-hosted techniques are technique-wide)
-  place: "harness:fta_prof"
-  note: "measurement/reporting, no training-speed effect (fta-prof reports it)"
+  place: harness:fta_prof
+  note: measurement/reporting, no training-speed effect (fta-prof reports it)
 - id: multi-tier-emergency-checkpoint
   place: none
-  note: "multi-GPU/distributed; v1 targets one GPU"
+  note: multi-GPU/distributed; v1 targets one GPU
 - id: throttled-host-logging
   place: part:async_io
-  note: "host reads logged values every N steps from pinned staging, never .item() per step"
+  note: host reads logged values every N steps from pinned staging, never .item() per step
 - id: portable-simd-wrapper
   place: none
-  note: "CPU SIMD; the v1 optimizer and math run on the GPU"
+  note: CPU SIMD; the v1 optimizer and math run on the GPU
 - id: vector-math-library
   place: none
-  note: "CPU SIMD; the v1 optimizer and math run on the GPU"
+  note: CPU SIMD; the v1 optimizer and math run on the GPU
 - id: conv1d-gae
   place: none
-  note: "Python/JAX/Julia framework overhead that the native Rust+CUDA rebuild does not have"
+  note: Python/JAX/Julia framework overhead that the native Rust+CUDA rebuild does not have
 - id: prefix-scan-vectorization
-  place: part:scan
-  note: "discounted returns and any associative per-step update go through scan_discounted, never a sequential host loop"
+  place: slot:scan
+  note: '[not in part:scan yet — implement in the slot] discounted returns and any associative per-step update go through scan_discounted, never a sequential host loop'
 - id: streaming-ppo-chunks
   place: v2
-  note: "LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)"
+  note: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)
 - id: runtime-autotune-in-custom-call
   place: none
-  note: "Python/JAX/Julia framework overhead that the native Rust+CUDA rebuild does not have"
+  note: Python/JAX/Julia framework overhead that the native Rust+CUDA rebuild does not have
 - id: sliding-window-recompute-elimination
   place: slot:observe
 - id: fusion-superoptimizer-search
   place: none
-  note: "search tool for new fusions (Mirage); not part of the rebuild flow"
+  note: search tool for new fusions (Mirage); not part of the rebuild flow
 - id: checkpoint-restart-optimizer
   place: none
-  note: "outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters"
+  note: outer-loop search/scheduling across many training runs (HPO, ES, BO); tfa rebuilds one reference run with fixed hyperparameters
 - id: torch-batched-linear-env
-  place: slot:integrator
+  place: none
+  note: 'owner card sim rejects it for slot:integrator: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique'
 - id: graph-capturable-optimizer
   place: part:fused_adamw
-  note: "capturable: no host scalars, no allocation, no sync inside step(); hyperparameters live in a device struct the graph points to"
+  note: 'capturable: no host scalars, no allocation, no sync inside step(); hyperparameters live in a device struct the graph points to'
 - id: adams-bashforth-order-rampup
-  place: slot:integrator
+  place: none
+  note: 'owner card sim rejects it for slot:integrator: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique'
 - id: lazy-eigendecomposition
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: differentiable-predictive-control
   place: none
-  note: "changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever"
+  note: changes the reference algorithm/objective; the rebuild reproduces the reference computation (L1-L3), so this is a modelling choice the reference makes, not a rebuild speed lever
 - id: running-stats-delta-merge
   place: part:reduce
-  note: "mean/var reductions return (count, mean, M2) and merge with Chan's parallel delta formula, so running obs/return normalizers update in one pass"
+  note: mean/var reductions return (count, mean, M2) and merge with Chan's parallel delta formula, so running obs/return normalizers update in one pass
 - id: sparsity-aware-training-hook
   place: none
-  note: "post-training deployment or compression; no effect on training speed"
+  note: post-training deployment or compression; no effect on training speed

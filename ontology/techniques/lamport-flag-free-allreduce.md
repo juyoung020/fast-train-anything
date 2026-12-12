@@ -1,8 +1,10 @@
-# 수신 버퍼를 -0.0 으로 채워 두고 값이 -0 이 아니게 될 때까지 데이터 자체를 폴링 — 별도 플래그·배리어 없는 one-shot all-reduce, 3중 버퍼 순환 청소 (`lamport-flag-free-allreduce`)
+# 수신 버퍼를 -0.0 으로 채워 두고 값이 -0 이 아니게 될 때까지 데이터 자체를 폴링 (`lamport-flag-free-allreduce`)
 
 - 분류: `multi-device`
 - 병목: `communication`, `latency-bound`
 - 사용 저장소: 1개
+
+다른 이름: 수신 버퍼를 -0.0 으로 채워 두고 값이 -0 이 아니게 될 때까지 데이터 자체를 폴링 — 별도 플래그·배리어 없는 one-shot all-reduce, 3중 버퍼 순환 청소
 
 ## 사례
 

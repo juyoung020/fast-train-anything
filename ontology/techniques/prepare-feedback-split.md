@@ -1,8 +1,10 @@
-# RTI — 선형화·정규화·condense 는 다음 관측 전 준비 단계, 관측 후에는 QP 우변·풀이만 (`prepare-feedback-split`)
+# 관측 무관 계산 선행 (`prepare-feedback-split`)
 
 - 분류: `training-loop`
 - 병목: `tail-latency`
 - 사용 저장소: 1개
+
+다른 이름: RTI — 선형화·정규화·condense 는 다음 관측 전 준비 단계, 관측 후에는 QP 우변·풀이만
 
 ## 사례
 

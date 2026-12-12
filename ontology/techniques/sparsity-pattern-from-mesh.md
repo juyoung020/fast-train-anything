@@ -4,7 +4,7 @@
 - 병목: `algorithmic-complexity`, `memory-capacity`
 - 사용 저장소: 2개
 
-다른 이름: 3중대각 Jacobian 패턴을 nnz 개수로 사전 할당해 jac_prototype 으로 / 메시 이웃 관계로 Jacobian 희소 패턴을 직접 만들어 jac_prototype 으로 전달
+다른 이름: 3중대각 Jacobian 패턴을 nnz 개수로 사전 할당해 jac_prototype 으로
 
 ## 사례
 

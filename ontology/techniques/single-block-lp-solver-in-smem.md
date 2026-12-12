@@ -1,8 +1,10 @@
-# 작은 LP(제약 NC, 변수 NV가 컴파일 상수)를 스레드블록 하나의 공유메모리에 올려 아핀 스케일링 내부점법 고정 5회 + cuSolverDx posv·cuBLASDx GEMM 으로 푼다 (`single-block-lp-solver-in-smem`)
+# 작은 LP(제약 NC, 변수 NV가 컴파일 상수)를 스레드블록 하나의 공유메모리에 올려 아핀 스케일링 내부점법 고정 5회 + cuSolverDx posv·cu… (`single-block-lp-solver-in-smem`)
 
 - 분류: `linear-algebra`
 - 병목: `host-sync`, `latency-bound`, `launch-overhead`
 - 사용 저장소: 1개
+
+다른 이름: 작은 LP(제약 NC, 변수 NV가 컴파일 상수)를 스레드블록 하나의 공유메모리에 올려 아핀 스케일링 내부점법 고정 5회 + cuSolverDx posv·cuBLASDx GEMM 으로 푼다
 
 ## 사례
 

@@ -1,8 +1,10 @@
-# 수식 모드 전환 시 CUDA 가 있으면 forward 를 torch.compile(mode="reduce-overhead") 로 자동 감쌈, 실패하면 원래 forward 유지 (`auto-compile-reduce-overhead`)
+# 수식 모드 전환 시 CUDA 가 있으면 forward 를 torch.compile(mode="reduce-overhead") 로 자동 감쌈 (`auto-compile-reduce-overhead`)
 
 - 분류: `jit-compilation`
 - 병목: `launch-overhead`, `python-overhead`
 - 사용 저장소: 1개
+
+다른 이름: 수식 모드 전환 시 CUDA 가 있으면 forward 를 torch.compile(mode="reduce-overhead") 로 자동 감쌈, 실패하면 원래 forward 유지
 
 ## 사례
 

@@ -1,8 +1,10 @@
-# 같은 층에 여러 구현(6중 루프, im2col+GEMM nn/nt/tn/tt, 채널 블록 직접, 간접 GEMM, Winograd F(2,2,3,3))을 두고 versions로 선택 (`conv-algorithm-variants`)
+# 같은 층에 여러 구현(6중 루프, im2col+GEMM nn/nt/tn/tt (`conv-algorithm-variants`)
 
 - 분류: `algo-selection`
 - 병목: `cache-miss`, `compute-bound`
 - 사용 저장소: 1개
+
+다른 이름: 같은 층에 여러 구현(6중 루프, im2col+GEMM nn/nt/tn/tt, 채널 블록 직접, 간접 GEMM, Winograd F(2,2,3,3))을 두고 versions로 선택
 
 ## 사례
 

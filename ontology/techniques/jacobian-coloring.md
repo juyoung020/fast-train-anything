@@ -1,10 +1,10 @@
-# 희소성 추적(SparseConnectivityTracer) + 그래프 색칠로 야코비안·헤시안을 적은 방향 미분 수로 계산 (`jacobian-coloring`)
+# 그래프 컬러링(SparseMatrixColorings)과 DifferentiationInterface로 희소 야코비안을 색채 수(O(χ)) 패스로 계산 (`jacobian-coloring`)
 
 - 분류: `differentiation`
 - 병목: `algorithmic-complexity`, `memory-capacity`, `wallclock-eval-cost`
 - 사용 저장소: 10개
 
-다른 이름: 거리-2 그래프 색칠로 희소 야코비안을 색 수만큼의 섭동으로 계산 / 그래프 컬러링(SparseMatrixColorings)과 DifferentiationInterface로 희소 야코비안을 색채 수(O(χ)) 패스로 계산 / 드라이버 수준 전체 야코비안 희소 색칠(declare_coloring)을 기본 켬 / 무작위 섭동 Jacobian 여러 장으로 희소성 자동 탐지 → 순방향·역방향·양방향(MNCO) 색칠, 개선 5 % 미만이면 색칠 끔 / 알려진 희소 패턴에 열 그래프 색칠, 색 수만큼 JVP 로 희소 야코비안 복원 / 전체 Jacobian 희소 패턴을 그래프 색칠해 열을 묶어 동시 미분(declare_coloring) / 희소 패턴 그래프 색칠(uni/star coloring)로 독립 열을 묶어 방향 미분 횟수를 색 수로 축소, 정/역방향은 ad_weight 로 선택 / 희소 패턴만으로 열 색칠, 색 수만큼 JVP 로 야코비안 압축(패턴 고정이라 모든 평가에 재사용) / 희소성 자동 검출 + 그리디 색칠 순방향 AD 로 야코비안/헤시안 / 희소성 추적(SparseConnectivityTracer) + 그래프 색칠로 야코비안·헤시안을 적은 방향 미분 수로 계산
+다른 이름: 거리-2 그래프 색칠로 희소 야코비안을 색 수만큼의 섭동으로 계산 / 드라이버 수준 전체 야코비안 희소 색칠(declare_coloring)을 기본 켬 / 무작위 섭동 Jacobian 여러 장으로 희소성 자동 탐지 → 순방향·역방향·양방향(MNCO) 색칠, 개선 5 % 미만이면 색칠 끔 / 알려진 희소 패턴에 열 그래프 색칠, 색 수만큼 JVP 로 희소 야코비안 복원 / 전체 Jacobian 희소 패턴을 그래프 색칠해 열을 묶어 동시 미분(declare_coloring) / 희소 패턴 그래프 색칠(uni/star coloring)로 독립 열을 묶어 방향 미분 횟수를 색 수로 축소, 정/역방향은 ad_weight 로 선택 / 희소 패턴만으로 열 색칠, 색 수만큼 JVP 로 야코비안 압축(패턴 고정이라 모든 평가에 재사용) / 희소성 자동 검출 + 그리디 색칠 순방향 AD 로 야코비안/헤시안 / 희소성 추적(SparseConnectivityTracer) + 그래프 색칠로 야코비안·헤시안을 적은 방향 미분 수로 계산
 
 ## 사례
 

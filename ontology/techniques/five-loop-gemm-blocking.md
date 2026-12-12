@@ -1,4 +1,4 @@
-# mc=256, kc=128 블록으로 A 블록을 L2 에 유지 (`five-loop-gemm-blocking`)
+# GotoBLAS/BLIS 5중 루프 — jc(nc (`five-loop-gemm-blocking`)
 
 - 분류: `cache-blocking`
 - 병목: `cache-miss`, `load-imbalance`, `memory-bandwidth`

@@ -4,7 +4,7 @@
 - 병목: `compute-bound`, `memory-bandwidth`
 - 사용 저장소: 2개
 
-다른 이름: 2:4 희소 FP8 GEMM(CUTLASS sm9x) + 희소 압축 변환 커널, 행별 스케일 결합 / n:m(2:4) 반구조 희소 마스크를 m열마다 OBS 점수 w²/[H⁻¹]²_ii 최소 n개로 선택
+다른 이름: 2:4 희소 FP8 GEMM(CUTLASS sm9x) + 희소 압축 변환 커널, 행별 스케일 결합
 
 ## 사례
 

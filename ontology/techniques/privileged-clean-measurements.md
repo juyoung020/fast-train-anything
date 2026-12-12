@@ -1,8 +1,10 @@
-# 센서 잡음·지연은 DeviceLayer 프로세서에서, 비평가·보상은 처리 전 privileged 스냅샷 사용 (`privileged-clean-measurements`)
+# 비평가(critic)에는 잡음 없는 특권 관측을, 정책에는 잡음 관측을 분리해 공급 (`privileged-clean-measurements`)
 
 - 분류: `training-loop`
 - 병목: `sample-efficiency`
 - 사용 저장소: 1개
+
+다른 이름: 센서 잡음·지연은 DeviceLayer 프로세서에서, 비평가·보상은 처리 전 privileged 스냅샷 사용
 
 ## 사례
 

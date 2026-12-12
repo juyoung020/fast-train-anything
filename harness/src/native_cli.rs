@@ -399,9 +399,15 @@ pub struct GoNativeArgs {
     pub agents: String,
     #[arg(long, default_value_t = 10)]
     pub max_parallel: usize,
-    /// repair rounds before reporting unresolved items
-    #[arg(long, default_value_t = 3)]
+    /// opt-in correctness repair rounds for verify failures. 0 (default) = design once: agents write
+    /// the code once without building, testing or measuring; the harness builds (one compile-fix pass
+    /// on errors), verifies and measures once at the end and reports
+    #[arg(long, default_value_t = 0)]
     pub max_repairs: usize,
+    /// speed repair rounds after a verified, measured build (audit/gap items). 0 = build the planner's
+    /// design once: repair only verify failures, measure once at the end for the report
+    #[arg(long, default_value_t = 0)]
+    pub speed_repairs: usize,
 }
 
 // ---------------------------------------------------------------- H3

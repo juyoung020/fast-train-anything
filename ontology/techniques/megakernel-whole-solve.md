@@ -1,8 +1,10 @@
-# 매 추적마다 살아있는 객체에서 정수(단계 종류)·실수(값) 계획 표를 만들고 numba 커널 하나가 모든 면을 통과 (`megakernel-whole-solve`)
+# 연산별 커널 대신 풀이 전체 하나 (`megakernel-whole-solve`)
 
 - 분류: `kernel-structure`
 - 병목: `memory-roundtrip`, `python-overhead`
 - 사용 저장소: 1개
+
+다른 이름: 매 추적마다 살아있는 객체에서 정수(단계 종류)·실수(값) 계획 표를 만들고 numba 커널 하나가 모든 면을 통과
 
 ## 사례
 

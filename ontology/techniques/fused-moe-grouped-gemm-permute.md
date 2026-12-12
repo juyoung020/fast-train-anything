@@ -1,4 +1,4 @@
-# 정렬된 토큰을 Triton _padded_copy(autotune BLOCK_X 64~256)로 전문가 구간에 모아 grouped GEMM (`fused-moe-grouped-gemm-permute`)
+# ScatterMoE(Triton)·SonicMoE (`fused-moe-grouped-gemm-permute`)
 
 - 분류: `kernel-fusion`
 - 병목: `launch-overhead`, `load-imbalance`, `memory-roundtrip`

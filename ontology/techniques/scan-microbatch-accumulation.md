@@ -1,4 +1,4 @@
-# 배치를 num_microbatches 로 나눠 기울기 누적(fori_loop) (`scan-microbatch-accumulation`)
+# 배치를 (AccumStep, Microbatch)로 reshape하고 jax.lax.scan(fold)으로 누적 (`scan-microbatch-accumulation`)
 
 - 분류: `memory-saving`
 - 병목: `activation-memory`, `memory-capacity`, `recompilation`

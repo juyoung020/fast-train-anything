@@ -210,4 +210,22 @@ mod tests {
         let sass = sass::list("GB203").unwrap();
         eprintln!("{} SASS metrics", sass.len());
     }
+
+    #[test]
+    fn dram_bytes_falls_back_to_total() {
+        let mut m = std::collections::BTreeMap::from([("dram__bytes.sum".to_string(), 138e6)]);
+        sets::derive(&mut m);
+        assert_eq!(m["fta__dram_bytes"], 138e6);
+    }
+
+    /// Regression: one metric the context rejects made cuptiProfilerHostConfigAddMetrics fail the whole
+    /// deep set (INVALID_PARAMETER, 0 replay passes). The split keeps the accepted ones.
+    #[test]
+    fn split_keeps_accepted_metrics() {
+        if ffi::cupti().is_err() { eprintln!("CUPTI not found; skipping"); return; }
+        let ms: Vec<std::ffi::CString> = ["dram__bytes.sum", "no__such_metric.sum", "gpu__time_duration.sum"].iter().map(|m| std::ffi::CString::new(*m).unwrap()).collect();
+        let (ok, bad) = range::split_available("GB203", &[], &ms).unwrap();
+        assert_eq!(ok.len(), 2);
+        assert_eq!(bad, vec!["no__such_metric.sum".to_string()]);
+    }
 }

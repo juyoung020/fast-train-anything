@@ -1,8 +1,10 @@
-# MultiSteps — k 미니스텝 누적을 Python 분기 없이 emit 마스크 곱·jnp.where 로 상태 선택, 누적 버퍼 dtype 지정, 클로저 회피로 버퍼 재사용 (`branchless-emit-mask-accumulation`)
+# MultiSteps — k 미니스텝 누적을 Python 분기 없이 emit 마스크 곱·jnp.where 로 상태 선택 (`branchless-emit-mask-accumulation`)
 
 - 분류: `training-loop`
 - 병목: `host-sync`, `memory-capacity`, `recompilation`
 - 사용 저장소: 1개
+
+다른 이름: MultiSteps — k 미니스텝 누적을 Python 분기 없이 emit 마스크 곱·jnp.where 로 상태 선택, 누적 버퍼 dtype 지정, 클로저 회피로 버퍼 재사용
 
 ## 사례
 

@@ -1,1266 +1,1252 @@
 # Placement of datapath card techniques (E1f). Format: harness/src/placement_types.rs
 - id: persistent-disk-result-cache
-  place: "part:gemm_lt"
-  note: "pick the cuBLASLt algo once at Runner setup per (shape, epilogue) (heuristic, optionally time top-k) and keep it in the plan; never query inside the step"
+  place: slot:mlp
+  note: '[not in part:gemm_lt yet — implement in the slot] pick the cuBLASLt algo once at Runner setup per (shape, epilogue) (heuristic, optionally time top-k) and keep it in the plan; never query inside the step'
 - id: pinned-host-staging
-  place: "part:async_io"
-  note: "one pinned (cudaHostAlloc) staging pool sized at start for the largest checkpoint/log record and reused every save; never pin per save"
+  place: slot:io
+  note: '[not in part:async_io yet — implement in the slot] one pinned (cudaHostAlloc) staging pool sized at start for the largest checkpoint/log record and reused every save; never pin per save'
 - id: zero-copy-framework-interop
-  place: "none"
-  note: "no worker processes: envs, actor and learner share one arena in one process"
+  place: none
+  note: 'no worker processes: envs, actor and learner share one arena in one process'
 - id: step-checkpoint-restart
-  place: "part:async_io"
-  note: "checkpoint = flat params + optimizer state + step + philox call counters + sim state; load restores everything before graph capture so resume is exact"
+  place: part:async_io
+  note: checkpoint = flat params + optimizer state + step + philox call counters + sim state; load restores everything before graph capture so resume is exact
 - id: in-memory-replica-recovery
-  place: "none"
-  note: "v1 is one GPU, one process: no multi-node, replica or collective path exists"
+  place: none
+  note: 'v1 is one GPU, one process: no multi-node, replica or collective path exists'
 - id: shared-memory-index-passing
-  place: "none"
-  note: "no worker processes: envs, actor and learner share one arena in one process"
+  place: none
+  note: 'no worker processes: envs, actor and learner share one arena in one process'
 - id: bfd-sequence-packing
-  place: "v2"
+  place: v2
 - id: checkpointable-loader-state
-  place: "part:async_io"
-  note: "checkpoint = flat params + optimizer state + step + philox call counters + sim state; load restores everything before graph capture so resume is exact"
+  place: slot:io
+  note: '[not in part:async_io yet — implement in the slot] checkpoint = flat params + optimizer state + step + philox call counters + sim state; load restores everything before graph capture so resume is exact'
 - id: content-hash-build-cache
-  place: "none"
-  note: "framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes"
+  place: none
+  note: framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes
 - id: binary-format-io
-  place: "part:async_io"
-  note: "files are binary safetensors (raw bytes + JSON manifest), never text or pickle"
+  place: part:async_io
+  note: files are binary safetensors (raw bytes + JSON manifest), never text or pickle
 - id: craq-read-any-replication
-  place: "none"
-  note: "v1 is one GPU, one process: no multi-node, replica or collective path exists"
+  place: none
+  note: 'v1 is one GPU, one process: no multi-node, replica or collective path exists'
 - id: eager-npz-weight-preload
-  place: "generator:soa_buffers"
-  note: "shared constants/tables from spec are parsed once, stored as binary and uploaded to one shared (non per-env) buffer at init; kernels never read files"
+  place: generator:soa_buffers
+  note: shared constants/tables from spec are parsed once, stored as binary and uploaded to one shared (non per-env) buffer at init; kernels never read files
 - id: failed-run-artifact-cleanup
-  place: "none"
-  note: "disk housekeeping; no step-time effect"
+  place: none
+  note: disk housekeeping; no step-time effect
 - id: fingerprint-metrics-cache
-  place: "none"
-  note: "outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect"
+  place: none
+  note: outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect
 - id: in-memory-restart-and-breakpoint-persist
-  place: "none"
-  note: "v1 is one GPU, one process: no multi-node, replica or collective path exists"
+  place: none
+  note: 'v1 is one GPU, one process: no multi-node, replica or collective path exists'
 - id: lazy-columnar-query
-  place: "none"
-  note: "v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input"
+  place: none
+  note: v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input
 - id: load-time-resharding
-  place: "none"
-  note: "v1 is one GPU, one process: no multi-node, replica or collective path exists"
+  place: none
+  note: 'v1 is one GPU, one process: no multi-node, replica or collective path exists'
 - id: minibatch-fitness-full-hof
-  place: "none"
-  note: "changes the training algorithm or its results; native reproduces the reference spec"
+  place: none
+  note: changes the training algorithm or its results; native reproduces the reference spec
 - id: multi-disk-mirror-read
-  place: "none"
-  note: "v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input"
+  place: none
+  note: v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input
 - id: neat-packing-segment-ids
-  place: "v2"
+  place: v2
 - id: numpy-inference-no-framework
-  place: "none"
-  note: "native output is already framework-free CUDA + Rust with *_cpu references in every part"
+  place: none
+  note: native output is already framework-free CUDA + Rust with *_cpu references in every part
 - id: page-aware-quasi-random-order
-  place: "none"
-  note: "v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input"
+  place: none
+  note: v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input
 - id: pinned-ring-async-h2d
-  place: "part:async_io"
-  note: "D2H ring of N pinned slots with one event each (even/odd alternation); the step only enqueues the copy into slot k, the writer thread waits on slot k's event"
+  place: slot:io
+  note: '[not in part:async_io yet — implement in the slot] D2H ring of N pinned slots with one event each (even/odd alternation); the step only enqueues the copy into slot k, the writer thread waits on slot k''s event'
 - id: resumable-append-log
-  place: "none"
-  note: "outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect"
+  place: none
+  note: outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect
 - id: shared-weights-version-poll
-  place: "none"
-  note: "no worker processes: envs, actor and learner share one arena in one process"
+  place: none
+  note: 'no worker processes: envs, actor and learner share one arena in one process'
 - id: shm-checkpoint-async-persist
-  place: "part:async_io"
-  note: "two tiers: snapshot params to pinned host RAM every N steps (cheap D2H), the writer thread persists every M-th snapshot to disk"
+  place: slot:io
+  note: '[not in part:async_io yet — implement in the slot] two tiers: snapshot params to pinned host RAM every N steps (cheap D2H), the writer thread persists every M-th snapshot to disk'
 - id: size-balanced-write-buckets
-  place: "none"
-  note: "disk housekeeping; no step-time effect"
+  place: none
+  note: disk housekeeping; no step-time effect
 - id: usrbio-shared-ring-zero-copy-io
-  place: "none"
-  note: "v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input"
+  place: none
+  note: v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input
 - id: async-retry-exponential-backoff
-  place: "none"
-  note: "outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect"
+  place: none
+  note: outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect
 - id: batched-paged-ingestion
-  place: "v2"
+  place: v2
 - id: block-shuffle-cache-limit
-  place: "none"
-  note: "v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input"
+  place: none
+  note: v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input
 - id: bounded-prefetch-pump
-  place: "part:async_io"
-  note: "bounded queue (depth D, semaphore back-pressure) between the step thread and the single writer thread; writer errors surface at the next poll"
+  place: slot:io
+  note: '[not in part:async_io yet — implement in the slot] bounded queue (depth D, semaphore back-pressure) between the step thread and the single writer thread; writer errors surface at the next poll'
 - id: changed-only-sync
-  place: "slot:observe"
+  place: none
+  note: 'owner card obs rejects it for slot:observe: 시뮬->관측 동기화 복사 줄이기; v1 은 observe 가 시뮬 버퍼를 직접 읽어 동기화 자체가 없음'
 - id: checkpoint-restart-optimizer
-  place: "none"
-  note: "outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect"
+  place: none
+  note: outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect
 - id: chunk-and-slab-io
-  place: "part:async_io"
-  note: "params and optimizer state are one contiguous arena range: written as one slab, not one tensor per layer"
+  place: slot:io
+  note: '[not in part:async_io yet — implement in the slot] params and optimizer state are one contiguous arena range: written as one slab, not one tensor per layer'
 - id: chunked-resumable-archive
-  place: "none"
-  note: "outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect"
+  place: none
+  note: outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect
 - id: control-data-plane-split
-  place: "none"
-  note: "v1 is one GPU, one process: no multi-node, replica or collective path exists"
+  place: none
+  note: 'v1 is one GPU, one process: no multi-node, replica or collective path exists'
 - id: dependency-versioned-result-cache
-  place: "none"
-  note: "outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect"
+  place: none
+  note: outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect
 - id: deterministic-shuffle-permutation
-  place: "part:philox"
-  note: "minibatch permutation per (seed, epoch) computed on device from philox (random keys or Feistel), no stored shuffle state; injected_rng serves the recorded permutation in verify"
+  place: slot:elementwise
+  note: '[not in part:philox yet — implement in the slot] minibatch permutation per (seed, epoch) computed on device from philox (random keys or Feistel), no stored shuffle state; injected_rng serves the recorded permutation in verify'
 - id: direct-io-gds-chunking
-  place: "none"
-  note: "v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input"
+  place: none
+  note: v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input
 - id: elastic-deterministic-shuffle
-  place: "none"
-  note: "v1 is one GPU, one process: no multi-node, replica or collective path exists"
+  place: none
+  note: 'v1 is one GPU, one process: no multi-node, replica or collective path exists'
 - id: expiring-token-cache
-  place: "none"
-  note: "outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect"
+  place: none
+  note: outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect
 - id: fast-sandbox-crun-tmpfs
-  place: "v2"
+  place: v2
 - id: freshest-state-first
-  place: "none"
-  note: "v1 is one GPU, one process: no multi-node, replica or collective path exists"
+  place: none
+  note: 'v1 is one GPU, one process: no multi-node, replica or collective path exists'
 - id: gpu-entropy-coding-compression
-  place: "v2"
+  place: v2
 - id: gpu-segment-tree-per
-  place: "slot:reduction"
+  place: slot:reduction
 - id: hash-delta-sync
-  place: "none"
-  note: "v1 is one GPU, one process: no multi-node, replica or collective path exists"
+  place: none
+  note: 'v1 is one GPU, one process: no multi-node, replica or collective path exists'
 - id: hostmem-ckpt-then-hdfs-broadcast-restore
-  place: "part:async_io"
-  note: "two tiers: snapshot params to pinned host RAM every N steps (cheap D2H), the writer thread persists every M-th snapshot to disk"
+  place: slot:io
+  note: '[not in part:async_io yet — implement in the slot] two tiers: snapshot params to pinned host RAM every N steps (cheap D2H), the writer thread persists every M-th snapshot to disk'
 - id: incremental-remote-cache
-  place: "none"
-  note: "outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect"
+  place: none
+  note: outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect
 - id: length-bucketed-batching
-  place: "none"
-  note: "v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input"
+  place: none
+  note: v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input
 - id: logical-physical-batch-dispatch
-  place: "none"
-  note: "v1 is one GPU, one process: no multi-node, replica or collective path exists"
+  place: none
+  note: 'v1 is one GPU, one process: no multi-node, replica or collective path exists'
 - id: lookahead-batch-nonblocking-h2d
-  place: "none"
-  note: "v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input"
+  place: none
+  note: v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input
 - id: low-discrepancy-collocation
-  place: "none"
-  note: "changes the training algorithm or its results; native reproduces the reference spec"
+  place: none
+  note: changes the training algorithm or its results; native reproduces the reference spec
 - id: lowrate-index-hires-cache
-  place: "none"
-  note: "disk housekeeping; no step-time effect"
+  place: none
+  note: disk housekeeping; no step-time effect
 - id: manifest-sampling-without-replacement
-  place: "v2"
+  place: v2
 - id: memoize-static-data-load
-  place: "generator:soa_buffers"
-  note: "shared constants/tables from spec are parsed once, stored as binary and uploaded to one shared (non per-env) buffer at init; kernels never read files"
+  place: generator:soa_buffers
+  note: shared constants/tables from spec are parsed once, stored as binary and uploaded to one shared (non per-env) buffer at init; kernels never read files
 - id: ocdbt-aggregated-checkpoint-files
-  place: "none"
-  note: "disk housekeeping; no step-time effect"
+  place: none
+  note: disk housekeeping; no step-time effect
 - id: offline-artifact-disk-cache
-  place: "none"
-  note: "framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes"
+  place: none
+  note: framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes
 - id: opportunistic-direct-io
-  place: "none"
-  note: "v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input"
+  place: none
+  note: v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input
 - id: persistent-shared-eval-store
-  place: "none"
-  note: "outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect"
+  place: none
+  note: outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect
 - id: preallocated-decimated-logging
-  place: "part:async_io"
-  note: "log ring preallocated at start (capacity from log cadence), records written only on cadence steps"
+  place: part:async_io
+  note: log ring preallocated at start (capacity from log cadence), records written only on cadence steps
 - id: rank0-dispatch-broadcast-batch
-  place: "none"
-  note: "v1 is one GPU, one process: no multi-node, replica or collective path exists"
+  place: none
+  note: 'v1 is one GPU, one process: no multi-node, replica or collective path exists'
 - id: rendezvous-zero-copy
-  place: "none"
-  note: "v1 is one GPU, one process: no multi-node, replica or collective path exists"
+  place: none
+  note: 'v1 is one GPU, one process: no multi-node, replica or collective path exists'
 - id: restart-from-population-folder
-  place: "none"
-  note: "outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect"
+  place: none
+  note: outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect
 - id: sharded-interleaved-input-pipeline
-  place: "none"
-  note: "v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input"
+  place: none
+  note: v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input
 - id: sharded-sequential-io
-  place: "none"
-  note: "v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input"
+  place: none
+  note: v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input
 - id: sliding-window-dataset
-  place: "none"
-  note: "v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input"
+  place: none
+  note: v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input
 - id: sqlite-wal-incremental-vacuum
-  place: "none"
-  note: "outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect"
+  place: none
+  note: outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect
 - id: streaming-shuffle-buffer
-  place: "none"
-  note: "v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input"
+  place: none
+  note: v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input
 - id: streaming-trace-parse
-  # E2: none -> harness:fta_prof (verify card places it in that tool; tool-hosted techniques are technique-wide)
-  place: "harness:fta_prof"
-  note: "measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change"
+  place: harness:fta_prof
+  note: measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change
 - id: versioned-shared-job-cache
-  place: "none"
-  note: "outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect"
+  place: none
+  note: outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect
 - id: zmq-ipc-req-rep-bridge
-  place: "none"
-  note: "no worker processes: envs, actor and learner share one arena in one process"
+  place: none
+  note: 'no worker processes: envs, actor and learner share one arena in one process'
 - id: content-hash-solve-cache
-  place: "none"
-  note: "framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes"
+  place: none
+  note: framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes
 - id: offline-sequence-packing
-  place: "v2"
+  place: v2
 - id: convert-once-columnar-cache
-  place: "none"
-  note: "v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input"
+  place: none
+  note: v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input
 - id: preprocess-normalize-in-model
-  place: "slot:observe"
+  place: slot:observe
 - id: cheap-feasibility-precheck
-  place: "none"
-  note: "outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect"
+  place: none
+  note: outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect
 - id: gpu-offload-preprocessing
-  place: "slot:observe"
+  place: slot:observe
 - id: alternating-flip-augmentation
-  place: "none"
-  note: "changes the training algorithm or its results; native reproduces the reference spec"
+  place: none
+  note: changes the training algorithm or its results; native reproduces the reference spec
 - id: dataloader-init-fast-path
-  place: "none"
-  note: "v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input"
+  place: none
+  note: v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input
 - id: fixed-k-heap-observation
-  place: "slot:observe"
+  place: slot:observe
 - id: gpu-resident-dataset-augmentation
-  place: "generator:arena_once"
-  note: "all rollout/replay storage lives in the arena from start; minibatches are index views; no host dataset or per-step H2D"
+  place: generator:arena_once
+  note: all rollout/replay storage lives in the arena from start; minibatches are index views; no host dataset or per-step H2D
 - id: greedy-knapsack-packing-bisect
-  place: "v2"
+  place: v2
 - id: jit-compiled-data-pipeline
-  place: "none"
-  note: "framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes"
+  place: none
+  note: framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes
 - id: lookup-table-normalize
-  place: "slot:observe"
+  place: slot:observe
 - id: per-stage-concurrency-pipeline
-  place: "none"
-  note: "v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input"
+  place: none
+  note: v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input
 - id: precompute-once-augment-cache
-  place: "none"
-  note: "changes the training algorithm or its results; native reproduces the reference spec"
+  place: none
+  note: changes the training algorithm or its results; native reproduces the reference spec
 - id: prefix-bit-bucket-shuffle
-  place: "none"
-  note: "v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input"
+  place: none
+  note: v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input
 - id: pregenerated-task-bank
-  place: "slot:reset"
+  place: slot:reset
 - id: preprocess-two-stage-index
-  place: "none"
-  note: "v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input"
+  place: none
+  note: v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input
 - id: proxy-model-hard-example-selection
-  place: "none"
-  note: "changes the training algorithm or its results; native reproduces the reference spec"
+  place: none
+  note: changes the training algorithm or its results; native reproduces the reference spec
 - id: regex-validated-bulk-numeric-parse
-  place: "none"
-  note: "CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)"
+  place: none
+  note: CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)
 - id: shared-prep-once-broadcast
-  place: "generator:soa_buffers"
-  note: "shared constants/tables from spec are parsed once, stored as binary and uploaded to one shared (non per-env) buffer at init; kernels never read files"
+  place: generator:soa_buffers
+  note: shared constants/tables from spec are parsed once, stored as binary and uploaded to one shared (non per-env) buffer at init; kernels never read files
 - id: versioned-table-cache
-  place: "none"
-  note: "framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes"
+  place: none
+  note: framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes
 - id: aligned-binary-tensor-format
-  place: "part:async_io"
-  note: "safetensors data offset padded to 64 B; load = one read into a pinned buffer + one H2D into the arena"
+  place: slot:io
+  note: '[not in part:async_io yet — implement in the slot] safetensors data offset padded to 64 B; load = one read into a pinned buffer + one H2D into the arena'
 - id: cache-deterministic-prefix-offline
-  place: "none"
-  note: "v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input"
+  place: none
+  note: v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input
 - id: compiled-index-builder
-  place: "none"
-  note: "framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes"
+  place: none
+  note: framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes
 - id: disable-gc-during-import
-  place: "none"
-  note: "framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes"
+  place: none
+  note: framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes
 - id: distill-io-cache
-  place: "none"
-  note: "changes the training algorithm or its results; native reproduces the reference spec"
+  place: none
+  note: changes the training algorithm or its results; native reproduces the reference spec
 - id: fp8-weight-cast-cache-microbatch
-  place: "part:fused_adamw"
-  note: "AdamW writes the bf16 working copy in the same kernel as the fp32 master update, so forwards across PPO epochs never re-cast"
+  place: slot:optimizer
+  note: '[not in part:fused_adamw yet — implement in the slot] AdamW writes the bf16 working copy in the same kernel as the fp32 master update, so forwards across PPO epochs never re-cast'
 - id: full-batch-no-dataloader
-  place: "generator:arena_once"
-  note: "all rollout/replay storage lives in the arena from start; minibatches are index views; no host dataset or per-step H2D"
+  place: generator:arena_once
+  note: all rollout/replay storage lives in the arena from start; minibatches are index views; no host dataset or per-step H2D
 - id: gpudirect-storage-read
-  place: "none"
-  note: "v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input"
+  place: none
+  note: v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input
 - id: input-pipeline-profile-checklist
-  place: "part:guard"
-  note: "debug build traps sync, D2H and allocation inside the step scope and counts launches/syncs/allocs per step for exact-count tests"
+  place: harness:fta_prof
+  note: debug build traps sync, D2H and allocation inside the step scope and counts launches/syncs/allocs per step for exact-count tests
 - id: lazy-set-const-dirty-level
-  place: "slot:reset"
+  place: slot:reset
 - id: narrow-dtype-h2d-widen-on-gpu
-  place: "none"
-  note: "v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input"
+  place: none
+  note: v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input
 - id: on-gpu-data-generation
-  place: "generator:arena_once"
-  note: "all rollout/replay storage lives in the arena from start; minibatches are index views; no host dataset or per-step H2D"
+  place: generator:arena_once
+  note: all rollout/replay storage lives in the arena from start; minibatches are index views; no host dataset or per-step H2D
 - id: operator-fusion-map-chain
-  place: "none"
-  note: "v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input"
+  place: none
+  note: v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input
 - id: precompiled-binary-thermo-db
-  place: "generator:soa_buffers"
-  note: "shared constants/tables from spec are parsed once, stored as binary and uploaded to one shared (non per-env) buffer at init; kernels never read files"
+  place: generator:soa_buffers
+  note: shared constants/tables from spec are parsed once, stored as binary and uploaded to one shared (non per-env) buffer at init; kernels never read files
 - id: precomputed-teacher-cache
-  place: "v2"
+  place: v2
 - id: preprocessing-result-cache
-  # E2: v2 -> none; v2 means LLM-only but obs card applies it in v1 (slot:observe); not this module's job
-  place: "none"
+  place: none
 - id: scan-over-classes-mask-composite
-  place: "slot:observe"
+  place: slot:observe
 - id: sequence-packing-fixed-shape
-  place: "v2"
+  place: v2
 - id: shard-to-learner-in-actor
-  place: "none"
-  note: "v1 is one GPU, one process: no multi-node, replica or collective path exists"
+  place: none
+  note: 'v1 is one GPU, one process: no multi-node, replica or collective path exists'
 - id: shm-ipc-zero-copy
-  place: "none"
-  note: "no worker processes: envs, actor and learner share one arena in one process"
+  place: none
+  note: 'no worker processes: envs, actor and learner share one arena in one process'
 - id: streaming-cache-quick-start
-  place: "v2"
+  place: v2
 - id: topk-filter-observation
-  place: "slot:observe"
+  place: slot:observe
 - id: async-checkpoint-writer
-  place: "part:async_io"
-  note: "checkpoint writer runs on its own thread with a queue; the step only pays the D2H enqueue"
+  place: part:async_io
+  note: checkpoint writer runs on its own thread with a queue; the step only pays the D2H enqueue
 - id: decimated-output-io
-  place: "part:async_io"
-  note: "log/checkpoint cadence (log_every, ckpt_every, max wall seconds between checkpoints) is independent of the step; non-cadence steps do no D2H"
+  place: part:async_io
+  note: log/checkpoint cadence (log_every, ckpt_every, max wall seconds between checkpoints) is independent of the step; non-cadence steps do no D2H
 - id: multi-tier-emergency-checkpoint
-  place: "part:async_io"
-  note: "two tiers: snapshot params to pinned host RAM every N steps (cheap D2H), the writer thread persists every M-th snapshot to disk"
+  place: slot:io
+  note: '[not in part:async_io yet — implement in the slot] two tiers: snapshot params to pinned host RAM every N steps (cheap D2H), the writer thread persists every M-th snapshot to disk'
 - id: postprocess-in-graph
-  place: "slot:io"
-  note: "reduce on device before D2H; log only the fields the spec uses; derived metrics computed in the writer"
+  place: slot:io
+  note: reduce on device before D2H; log only the fields the spec uses; derived metrics computed in the writer
 - id: replicated-tensor-dedup-save
-  place: "none"
-  note: "v1 is one GPU, one process: no multi-node, replica or collective path exists"
+  place: none
+  note: 'v1 is one GPU, one process: no multi-node, replica or collective path exists'
 - id: async-metrics-bookkeeping
-  place: "part:async_io"
-  note: "metrics accumulate in a device buffer; one async D2H per cadence into a pinned slot; host prints step k-1 while step k runs"
+  place: part:async_io
+  note: metrics accumulate in a device buffer; one async D2H per cadence into a pinned slot; host prints step k-1 while step k runs
 - id: headless-training-mode
-  place: "none"
-  note: "no viewer or render path exists in the native program"
+  place: none
+  note: no viewer or render path exists in the native program
 - id: output-variable-subset
-  place: "slot:io"
-  note: "reduce on device before D2H; log only the fields the spec uses; derived metrics computed in the writer"
+  place: slot:io
+  note: reduce on device before D2H; log only the fields the spec uses; derived metrics computed in the writer
 - id: throttled-host-logging
-  place: "part:async_io"
-  note: "log/checkpoint cadence (log_every, ckpt_every, max wall seconds between checkpoints) is independent of the step; non-cadence steps do no D2H"
+  place: part:async_io
+  note: log/checkpoint cadence (log_every, ckpt_every, max wall seconds between checkpoints) is independent of the step; non-cadence steps do no D2H
 - id: device-callback-logging
-  place: "part:async_io"
-  note: "metrics accumulate in a device buffer; one async D2H per cadence into a pinned slot; host prints step k-1 while step k runs"
+  place: slot:io
+  note: '[not in part:async_io yet — implement in the slot] metrics accumulate in a device buffer; one async D2H per cadence into a pinned slot; host prints step k-1 while step k runs'
 - id: fuse-small-pre-post-ops
-  place: "part:fused_mlp"
-  note: "input normalization/cast in the first layer prologue, activation/cast in each layer epilogue"
+  place: slot:mlp
+  note: '[not in part:fused_mlp yet — implement in the slot] input normalization/cast in the first layer prologue, activation/cast in each layer epilogue'
 - id: gpu-batched-rendering
-  place: "slot:observe"
+  place: slot:observe
 - id: masked-episode-stats
-  place: "slot:io"
-  note: "episode return/length (train and eval) accumulated on device with done masks, read once per cadence"
+  place: slot:io
+  note: episode return/length (train and eval) accumulated on device with done masks, read once per cadence
 - id: sequential-loop-cpu-fallback
-  place: "none"
-  note: "CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)"
+  place: none
+  note: CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)
 - id: step-continuation-skip-stage
-  place: "slot:observe"
+  place: slot:observe
 - id: atomic-checkpoint-write
-  place: "part:async_io"
-  note: "write tmp file, fsync, rename; keep last N"
+  place: slot:io
+  note: '[not in part:async_io yet — implement in the slot] write tmp file, fsync, rename; keep last N'
 - id: background-lz4-stream-compression
-  place: "none"
-  note: "disk housekeeping; no step-time effect"
+  place: none
+  note: disk housekeeping; no step-time effect
 - id: c-extension-io-parser
-  place: "none"
-  note: "CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)"
+  place: none
+  note: CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)
 - id: case-property-cache
-  place: "none"
-  note: "outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect"
+  place: none
+  note: outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect
 - id: compute-io-overlap-async
-  place: "part:async_io"
-  note: "checkpoint writer runs on its own thread with a queue; the step only pays the D2H enqueue"
+  place: part:async_io
+  note: checkpoint writer runs on its own thread with a queue; the step only pays the D2H enqueue
 - id: eval-generation-length-cap
-  place: "v2"
+  place: v2
 - id: gumbel-max-fused-sampling
-  place: "slot:elementwise"
-  note: "sampling/mask variants must match the reference sampler under injected RNG"
+  place: slot:elementwise
+  note: sampling/mask variants must match the reference sampler under injected RNG
 - id: incremental-kmp-stream-parse
-  place: "v2"
+  place: v2
 - id: inference-mode-eval
-  place: "slot:io"
-  note: "episode return/length (train and eval) accumulated on device with done masks, read once per cadence"
+  place: slot:io
+  note: episode return/length (train and eval) accumulated on device with done masks, read once per cadence
 - id: lazy-postprocessing-results
-  place: "slot:io"
-  note: "reduce on device before D2H; log only the fields the spec uses; derived metrics computed in the writer"
+  place: slot:io
+  note: reduce on device before D2H; log only the fields the spec uses; derived metrics computed in the writer
 - id: packed-bitmask-logit-mask-kernel
-  place: "slot:elementwise"
-  note: "sampling/mask variants must match the reference sampler under injected RNG"
+  place: slot:elementwise
+  note: sampling/mask variants must match the reference sampler under injected RNG
 - id: persisted-per-stage-state-cache
-  place: "none"
-  note: "outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect"
+  place: none
+  note: outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect
 - id: persistent-output-buffers
-  place: "generator:arena_once"
-  note: "every buffer has one fixed address for the whole run; nothing grows, so graphs bind pointers once"
+  place: generator:arena_once
+  note: every buffer has one fixed address for the whole run; nothing grows, so graphs bind pointers once
 - id: replica-parallel-save
-  place: "none"
-  note: "v1 is one GPU, one process: no multi-node, replica or collective path exists"
+  place: none
+  note: 'v1 is one GPU, one process: no multi-node, replica or collective path exists'
 - id: sampled-periodic-eval-set
-  place: "none"
-  note: "changes the training algorithm or its results; native reproduces the reference spec"
+  place: none
+  note: changes the training algorithm or its results; native reproduces the reference spec
 - id: separate-eval-job-from-checkpoints
-  place: "none"
-  note: "changes the training algorithm or its results; native reproduces the reference spec"
+  place: none
+  note: changes the training algorithm or its results; native reproduces the reference spec
 - id: single-consumer-history-queue
-  place: "part:async_io"
-  note: "checkpoint writer runs on its own thread with a queue; the step only pays the D2H enqueue"
+  place: slot:io
+  note: '[not in part:async_io yet — implement in the slot] checkpoint writer runs on its own thread with a queue; the step only pays the D2H enqueue'
 - id: single-step-history-storage
-  place: "generator:arena_once"
-  note: "every buffer has one fixed address for the whole run; nothing grows, so graphs bind pointers once"
+  place: generator:arena_once
+  note: every buffer has one fixed address for the whole run; nothing grows, so graphs bind pointers once
 - id: sorting-free-sampling
-  place: "v2"
+  place: v2
 - id: throttled-solver-callback-strict-fail
-  place: "slot:io"
-  note: "device counters and nonfinite flags read at cadence; host stops on nonfinite and keeps the last good checkpoint"
+  place: slot:io
+  note: device counters and nonfinite flags read at cadence; host stops on nonfinite and keeps the last good checkpoint
 - id: tiered-result-archiving
-  place: "none"
-  note: "disk housekeeping; no step-time effect"
+  place: none
+  note: disk housekeeping; no step-time effect
 - id: time-and-step-checkpoint-policy
-  place: "part:async_io"
-  note: "log/checkpoint cadence (log_every, ckpt_every, max wall seconds between checkpoints) is independent of the step; non-cadence steps do no D2H"
+  place: slot:io
+  note: '[not in part:async_io yet — implement in the slot] log/checkpoint cadence (log_every, ckpt_every, max wall seconds between checkpoints) is independent of the step; non-cadence steps do no D2H'
 - id: version-stamped-derived-cache
-  place: "none"
-  note: "changes the training algorithm or its results; native reproduces the reference spec"
+  place: none
+  note: changes the training algorithm or its results; native reproduces the reference spec
 - id: worker-columnar-transfer
-  place: "part:async_io"
-  note: "writer receives raw per-field column slots and does all formatting off the step thread"
+  place: slot:io
+  note: '[not in part:async_io yet — implement in the slot] writer receives raw per-field column slots and does all formatting off the step thread'
 - id: zero-copy-serialization
-  place: "part:async_io"
-  note: "files are binary safetensors (raw bytes + JSON manifest), never text or pickle"
+  place: slot:io
+  note: '[not in part:async_io yet — implement in the slot] files are binary safetensors (raw bytes + JSON manifest), never text or pickle'
 - id: multistage-async-copy-pipeline
-  place: "part:fused_mlp"
-  note: "weights of the next layer/K-tile loaded with cp.async multi-stage (smem double buffer, smem->register fragment double buffer) while the current one computes"
+  place: slot:mlp
+  note: '[not in part:fused_mlp yet — implement in the slot] weights of the next layer/K-tile loaded with cp.async multi-stage (smem double buffer, smem->register fragment double buffer) while the current one computes'
 - id: async-prefetch-overlap
-  place: "none"
-  note: "v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input"
+  place: none
+  note: v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input
 - id: async-rollout-off-policy
-  place: "v2"
+  place: v2
 - id: warp-specialized-pingpong
-  place: "part:gemm_lt"
-  note: "inherited from cuBLASLt kernels on sm_90 (warp specialization/TMA/wgmma/setmaxnreg); on sm_120 cuBLASLt uses mma.sync kernels; not hand-written"
+  place: slot:mlp
+  note: '[not in part:gemm_lt yet — implement in the slot] inherited from cuBLASLt kernels on sm_90 (warp specialization/TMA/wgmma/setmaxnreg); on sm_120 cuBLASLt uses mma.sync kernels; not hand-written'
 - id: warp-specialized-producer-consumer
-  place: "part:gemm_lt"
-  note: "inherited from cuBLASLt kernels on sm_90 (warp specialization/TMA/wgmma/setmaxnreg); on sm_120 cuBLASLt uses mma.sync kernels; not hand-written"
+  place: slot:mlp
+  note: '[not in part:gemm_lt yet — implement in the slot] inherited from cuBLASLt kernels on sm_90 (warp specialization/TMA/wgmma/setmaxnreg); on sm_120 cuBLASLt uses mma.sync kernels; not hand-written'
 - id: tma-multicast-cluster
-  place: "part:gemm_lt"
-  note: "inherited from cuBLASLt kernels on sm_90 (warp specialization/TMA/wgmma/setmaxnreg); on sm_120 cuBLASLt uses mma.sync kernels; not hand-written"
+  place: slot:mlp
+  note: '[not in part:gemm_lt yet — implement in the slot] inherited from cuBLASLt kernels on sm_90 (warp specialization/TMA/wgmma/setmaxnreg); on sm_120 cuBLASLt uses mma.sync kernels; not hand-written'
 - id: double-buffered-sampling
-  place: "none"
-  note: "no worker processes: envs, actor and learner share one arena in one process"
+  place: none
+  note: 'no worker processes: envs, actor and learner share one arena in one process'
 - id: epilogue-pipelining
-  place: "part:gemm_lt"
-  note: "inherited from cuBLASLt kernels on sm_90 (warp specialization/TMA/wgmma/setmaxnreg); on sm_120 cuBLASLt uses mma.sync kernels; not hand-written"
+  place: slot:mlp
+  note: '[not in part:gemm_lt yet — implement in the slot] inherited from cuBLASLt kernels on sm_90 (warp specialization/TMA/wgmma/setmaxnreg); on sm_120 cuBLASLt uses mma.sync kernels; not hand-written'
 - id: render-thread-decoupling
-  place: "none"
-  note: "no worker processes: envs, actor and learner share one arena in one process"
+  place: none
+  note: 'no worker processes: envs, actor and learner share one arena in one process'
 - id: smem-double-buffering
-  place: "part:fused_mlp"
-  note: "weights of the next layer/K-tile loaded with cp.async multi-stage (smem double buffer, smem->register fragment double buffer) while the current one computes"
+  place: slot:mlp
+  note: '[not in part:fused_mlp yet — implement in the slot] weights of the next layer/K-tile loaded with cp.async multi-stage (smem double buffer, smem->register fragment double buffer) while the current one computes'
 - id: overlap-cpu-schedule-gpu-forward
-  place: "generator:single_graph"
-  note: "whole step captured once; host loop only replays and runs ahead, one sync point per log cadence; uncapturable calls fail capture"
+  place: generator:single_graph
+  note: whole step captured once; host loop only replays and runs ahead, one sync point per log cadence; uncapturable calls fail capture
 - id: fine-grained-tma-gemm-pipelining
-  place: "part:gemm_lt"
-  note: "inherited from cuBLASLt kernels on sm_90 (warp specialization/TMA/wgmma/setmaxnreg); on sm_120 cuBLASLt uses mma.sync kernels; not hand-written"
+  place: none
+  note: 'owner card policy rejects it for slot:mlp: large-GEMM detail handled inside cuBLASLt on the gemm_lt path'
 - id: intra-warpgroup-softmax-gemm-overlap
-  place: "v2"
+  place: v2
 - id: layer-offload-dual-stream
-  place: "none"
-  note: "v1 RL nets and buffers fit in VRAM many times over; offload/recompute only costs time"
+  place: none
+  note: v1 RL nets and buffers fit in VRAM many times over; offload/recompute only costs time
 - id: oversample-partial-rollout
-  place: "v2"
+  place: v2
 - id: page-prefetch-schedule
-  place: "none"
-  note: "v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input"
+  place: none
+  note: v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input
 - id: register-double-buffer-ps2r
-  place: "part:fused_mlp"
-  note: "weights of the next layer/K-tile loaded with cp.async multi-stage (smem double buffer, smem->register fragment double buffer) while the current one computes"
+  place: slot:mlp
+  note: '[not in part:fused_mlp yet — implement in the slot] weights of the next layer/K-tile loaded with cp.async multi-stage (smem double buffer, smem->register fragment double buffer) while the current one computes'
 - id: seesaw-split-output-schedule
-  place: "v2"
+  place: v2
 - id: streaming-ppo-chunks
-  place: "v2"
+  place: v2
 - id: async-nonblocking-env-polling
-  place: "none"
-  note: "no worker processes: envs, actor and learner share one arena in one process"
+  place: none
+  note: 'no worker processes: envs, actor and learner share one arena in one process'
 - id: async-prefetch-offloaded-activations
-  place: "none"
-  note: "v1 RL nets and buffers fit in VRAM many times over; offload/recompute only costs time"
+  place: none
+  note: v1 RL nets and buffers fit in VRAM many times over; offload/recompute only costs time
 - id: async-producer-semaphore-pipeline
-  place: "part:async_io"
-  note: "bounded queue (depth D, semaphore back-pressure) between the step thread and the single writer thread; writer errors surface at the next poll"
+  place: slot:io
+  note: '[not in part:async_io yet — implement in the slot] bounded queue (depth D, semaphore back-pressure) between the step thread and the single writer thread; writer errors surface at the next poll'
 - id: async-submit-callback-ring
-  place: "part:async_io"
-  note: "D2H ring of N pinned slots with one event each (even/odd alternation); the step only enqueues the copy into slot k, the writer thread waits on slot k's event"
+  place: slot:io
+  note: '[not in part:async_io yet — implement in the slot] D2H ring of N pinned slots with one event each (even/odd alternation); the step only enqueues the copy into slot k, the writer thread waits on slot k''s event'
 - id: async-tile-generation-cache
-  place: "none"
-  note: "no viewer or render path exists in the native program"
+  place: none
+  note: no viewer or render path exists in the native program
 - id: deferred-weight-grad
-  place: "none"
-  note: "v1 is one GPU, one process: no multi-node, replica or collective path exists"
+  place: none
+  note: 'v1 is one GPU, one process: no multi-node, replica or collective path exists'
 - id: double-slot-copy-compute-overlap
-  place: "part:async_io"
-  note: "D2H ring of N pinned slots with one event each (even/odd alternation); the step only enqueues the copy into slot k, the writer thread waits on slot k's event"
+  place: slot:io
+  note: '[not in part:async_io yet — implement in the slot] D2H ring of N pinned slots with one event each (even/odd alternation); the step only enqueues the copy into slot k, the writer thread waits on slot k''s event'
 - id: event-fence-async-chaining
-  place: "part:stream"
-  note: "stages on different streams chain on events; host never waits between them"
+  place: part:stream
+  note: stages on different streams chain on events; host never waits between them
 - id: l2-bulk-prefetch
-  place: "slot:mlp"
-  note: "sm90+ only; small v1 nets are usually already L2-resident"
+  place: slot:mlp
+  note: sm90+ only; small v1 nets are usually already L2-resident
 - id: loop-unroll-double-buffer
-  place: "slot:integrator"
+  place: slot:integrator
 - id: modulo-scheduled-loop-pipelining
-  place: "slot:integrator"
+  place: slot:integrator
 - id: parallel-collect-train-threads
-  place: "generator:stream_plan"
-  note: "independent stages (e.g. off-policy collect vs update, logging reductions) on separate streams joined by events only"
+  place: generator:stream_plan
+  note: independent stages (e.g. off-policy collect vs update, logging reductions) on separate streams joined by events only
 - id: seamless-rollout-continuous-async-reward
-  place: "v2"
+  place: v2
 - id: trace-based-param-prefetch
-  place: "none"
-  note: "v1 is one GPU, one process: no multi-node, replica or collective path exists"
+  place: none
+  note: 'v1 is one GPU, one process: no multi-node, replica or collective path exists'
 - id: static-args-recompile-guard
-  place: "generator:soa_buffers"
-  note: "shape values from spec are constexpr in contract_gen.cuh (kernels unroll); numeric hyperparameters are device scalars so changing them never rebuilds or re-captures"
+  place: generator:soa_buffers
+  note: shape values from spec are constexpr in contract_gen.cuh (kernels unroll); numeric hyperparameters are device scalars so changing them never rebuilds or re-captures
 - id: precompile-workload
-  place: "none"
-  note: "framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes"
+  place: none
+  note: framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes
 - id: jit-kernel-compile-cache
-  place: "none"
-  note: "framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes"
+  place: none
+  note: framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes
 - id: runtime-jit-shape-specialized-kernel
-  place: "generator:soa_buffers"
-  note: "shape values from spec are constexpr in contract_gen.cuh (kernels unroll); numeric hyperparameters are device scalars so changing them never rebuilds or re-captures"
+  place: generator:soa_buffers
+  note: shape values from spec are constexpr in contract_gen.cuh (kernels unroll); numeric hyperparameters are device scalars so changing them never rebuilds or re-captures
 - id: torch-compile-fullgraph
-  place: "generator:single_graph"
-  note: "whole step captured once; host loop only replays and runs ahead, one sync point per log cadence; uncapturable calls fail capture"
+  place: generator:single_graph
+  note: whole step captured once; host loop only replays and runs ahead, one sync point per log cadence; uncapturable calls fail capture
 - id: scan-rollout-compile-time
-  place: "none"
-  note: "framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes"
+  place: none
+  note: framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes
 - id: atomic-publish-cache
-  place: "none"
-  note: "framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes"
+  place: none
+  note: framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes
 - id: optional-jit-backend
-  place: "none"
-  note: "framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes"
+  place: none
+  note: framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes
 - id: type-erasure-despecialize
-  place: "none"
-  note: "framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes"
+  place: none
+  note: framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes
 - id: cache-key-quantization
-  place: "none"
-  note: "framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes"
+  place: none
+  note: framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes
 - id: chunked-unrolled-tuple-walk
-  place: "none"
-  note: "framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes"
+  place: none
+  note: framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes
 - id: compile-step-not-loop
-  place: "generator:single_graph"
-  note: "whole step captured once; host loop only replays and runs ahead, one sync point per log cadence; uncapturable calls fail capture"
+  place: generator:single_graph
+  note: whole step captured once; host loop only replays and runs ahead, one sync point per log cadence; uncapturable calls fail capture
 - id: escape-analysis-noinline-barrier
-  place: "none"
-  note: "framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes"
+  place: none
+  note: framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes
 - id: ptx-once-driver-jit-regcap
-  place: "repair:register-spill"
-  note: "sweep register caps by loading one PTX with different CU_JIT_MAX_REGISTERS"
+  place: repair:register-spill
+  note: sweep register caps by loading one PTX with different CU_JIT_MAX_REGISTERS
 - id: serialized-executable-cache
-  place: "none"
-  note: "framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes"
+  place: none
+  note: framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes
 - id: aot-export-structural-hash-cache
-  place: "none"
-  note: "framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes"
+  place: none
+  note: framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes
 - id: auto-compile-reduce-overhead
-  place: "none"
-  note: "framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes"
+  place: none
+  note: framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes
 - id: casadi-jit-helper-functions
-  place: "none"
-  note: "framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes"
+  place: none
+  note: framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes
 - id: compiled-objective-reactant
-  place: "none"
-  note: "framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes"
+  place: none
+  note: framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes
 - id: fixed-shape-projection
-  place: "slot:contact"
+  place: none
+  note: 'owner card sim rejects it for slot:contact: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC'
 - id: gpu-pipeline-binary-cache
-  place: "none"
-  note: "framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes"
+  place: none
+  note: framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes
 - id: jit-dummy-warmup
-  place: "part:runner"
-  note: "warmup steps (module load, first launches, cuBLASLt init) run before capture and before measurement"
+  place: part:runner
+  note: warmup steps (module load, first launches, cuBLASLt init) run before capture and before measurement
 - id: jit-extension-version-cache
-  place: "none"
-  note: "framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes"
+  place: none
+  note: framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes
 - id: numba-jit-enumeration
-  place: "none"
-  note: "framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes"
+  place: none
+  note: framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes
 - id: per-layer-compile
-  place: "none"
-  note: "framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes"
+  place: none
+  note: framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes
 - id: persistent-compilation-cache
-  place: "none"
-  note: "framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes"
+  place: none
+  note: framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes
 - id: shape-bucket-padding
-  place: "none"
-  note: "framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes"
+  place: none
+  note: framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes
 - id: skip-backward-codegen
-  place: "part:fused_mlp"
-  note: "forward-only rollout variant keeps no activations; training forward saves them for backward"
+  place: slot:mlp
+  note: '[not in part:fused_mlp yet — implement in the slot] forward-only rollout variant keeps no activations; training forward saves them for backward'
 - id: static-then-dynamic-recompile
-  place: "none"
-  note: "framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes"
+  place: none
+  note: framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes
 - id: register-blocked-microkernel
-  place: "part:fused_mlp"
-  note: "thread owns a BMxBN register tile accumulating outer products along K; block->warp->thread tiling hierarchy"
+  place: slot:mlp
+  note: '[not in part:fused_mlp yet — implement in the slot] thread owns a BMxBN register tile accumulating outer products along K; block->warp->thread tiling hierarchy'
 - id: isa-feature-tiered-kernels
-  place: "none"
-  note: "CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)"
+  place: none
+  note: CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)
 - id: portable-simd-wrapper
-  place: "none"
-  note: "CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)"
+  place: none
+  note: CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)
 - id: masked-tail-handling
-  place: "part:tile"
-  note: "128-bit loads/stores; unaligned head and tail handled by predicated/overlapping vector accesses, no scalar tail loop"
+  place: part:tile
+  note: 128-bit loads/stores; unaligned head and tail handled by predicated/overlapping vector accesses, no scalar tail loop
 - id: vector-math-library
-  place: "slot:elementwise"
-  note: "sampling/mask variants must match the reference sampler under injected RNG"
+  place: slot:elementwise
+  note: sampling/mask variants must match the reference sampler under injected RNG
 - id: lut-based-lowbit-gemv
-  place: "none"
-  note: "CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)"
+  place: none
+  note: CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)
 - id: multi-accumulator-unroll
-  place: "part:reduce"
-  note: "each thread keeps 4 independent accumulators over its strided elements before the shuffle (order fixed in deterministic mode)"
+  place: part:reduce
+  note: each thread keeps 4 independent accumulators over its strided elements before the shuffle (order fixed in deterministic mode)
 - id: simd-sorting-network
-  place: "none"
-  note: "CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)"
+  place: none
+  note: CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)
 - id: bitmask-ffs-compaction
-  place: "slot:reset"
+  place: slot:reset
 - id: float-add-for-int-add
-  place: "repair:compute-bound"
-  note: "integer-pipe-saturated kernels only"
+  place: repair:compute-bound
+  note: integer-pipe-saturated kernels only
 - id: ispc-simd-kernels
-  place: "none"
-  note: "CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)"
+  place: none
+  note: CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)
 - id: simd-bitmask-classification
-  place: "none"
-  note: "CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)"
+  place: none
+  note: CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)
 - id: target-gated-kernel-form
-  place: "none"
-  note: "CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)"
+  place: none
+  note: CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)
 - id: ternary-2bit-int8-dot-simd
-  place: "none"
-  note: "CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)"
+  place: none
+  note: CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)
 - id: aos-soa-shuffle-transpose
-  place: "generator:soa_buffers"
-  note: "SoA by default, buffers grouped per dtype with constant offsets; no AoS transposes"
+  place: generator:soa_buffers
+  note: SoA by default, buffers grouped per dtype with constant offsets; no AoS transposes
 - id: chunked-aosoa-autovec
-  place: "none"
-  note: "CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)"
+  place: none
+  note: CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)
 - id: contiguous-slice-iteration
-  place: "none"
-  note: "CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)"
+  place: none
+  note: CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)
 - id: core-type-kernel-dispatch
-  place: "none"
-  note: "CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)"
+  place: none
+  note: CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)
 - id: fma-latency-multi-accumulator
-  place: "none"
-  note: "CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)"
+  place: none
+  note: CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)
 - id: hand-asm-bandwidth-kernels
-  place: "none"
-  note: "CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)"
+  place: none
+  note: CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)
 - id: inorder-dual-issue-scheduling
-  place: "none"
-  note: "CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)"
+  place: none
+  note: CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)
 - id: overlapping-tail-copy
-  place: "part:tile"
-  note: "128-bit loads/stores; unaligned head and tail handled by predicated/overlapping vector accesses, no scalar tail loop"
+  place: slot:elementwise
+  note: '[not in part:tile yet — implement in the slot] 128-bit loads/stores; unaligned head and tail handled by predicated/overlapping vector accesses, no scalar tail loop'
 - id: simd-intrinsics
-  place: "none"
-  note: "CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)"
+  place: none
+  note: CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)
 - id: size-threshold-memcpy-dispatch
-  place: "none"
-  note: "CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)"
+  place: none
+  note: CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)
 - id: sve-predicated-vla-loop
-  place: "none"
-  note: "CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)"
+  place: none
+  note: CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)
 - id: sxtb16-dual-mac
-  place: "none"
-  note: "CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)"
+  place: none
+  note: CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)
 - id: user-defined-instruction-replace
-  place: "none"
-  note: "CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)"
+  place: none
+  note: CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)
 - id: vector-length-agnostic-code
-  place: "none"
-  note: "CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)"
+  place: none
+  note: CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)
 - id: bit-determinism-test
-  place: "part:verify_harness"
-  note: "checkpoint->resume run compared bitwise with an uninterrupted run (deterministic reduce mode)"
+  place: harness:tfa_verify
+  note: checkpoint->resume run compared bitwise with an uninterrupted run (deterministic reduce mode)
 - id: allocation-budget-test
-  place: "part:guard"
-  note: "debug build traps sync, D2H and allocation inside the step scope and counts launches/syncs/allocs per step for exact-count tests"
+  place: none
+  note: '[backlog: part:guard does not embed it yet] debug build traps sync, D2H and allocation inside the step scope and counts launches/syncs/allocs per step for exact-count tests'
 - id: parity-assert-before-bench
-  place: "part:runner"
-  note: "--fta-final runs the verify section first; speed is reported only after verify passed"
+  place: part:runner
+  note: --fta-final runs the verify section first; speed is reported only after verify passed
 - id: agent-rules-file
-  # E2: none -> harness:tfa_verify (verify card places it in that tool; tool-hosted techniques are technique-wide)
-  place: "harness:tfa_verify"
-  note: "harness/process rule enforced by hooks, lint and sentinel verify, not code in the program"
+  place: harness:tfa_verify
+  note: harness/process rule enforced by hooks, lint and sentinel verify, not code in the program
 - id: anti-cheat-port-checks
-  # E2: none -> harness:tfa_lint (verify card places it in that tool; tool-hosted techniques are technique-wide)
-  place: "harness:tfa_lint"
-  note: "harness/process rule enforced by hooks, lint and sentinel verify, not code in the program"
+  place: harness:tfa_lint
+  note: harness/process rule enforced by hooks, lint and sentinel verify, not code in the program
 - id: compile-time-conformance-check
-  place: "generator:soa_buffers"
-  note: "generated typed buffer structs and kernel signatures make boundary mismatches compile errors, zero runtime checks"
+  place: generator:soa_buffers
+  note: generated typed buffer structs and kernel signatures make boundary mismatches compile errors, zero runtime checks
 - id: deterministic-ordered-merge
-  place: "part:reduce"
-  note: "warp-shuffle then block reduce; deterministic mode fixes the combine order (bit-identical to a serial merge)"
+  place: part:reduce
+  note: warp-shuffle then block reduce; deterministic mode fixes the combine order (bit-identical to a serial merge)
 - id: domain-gated-fast-path
-  place: "generator:flag_enum"
-  note: "each fast path sits behind a generated flag; FTA_OFF falls back to the plain path and bisect compares"
+  place: generator:flag_enum
+  note: each fast path sits behind a generated flag; FTA_OFF falls back to the plain path and bisect compares
 - id: static-batch1-shape-constraint
-  place: "none"
-  note: "harness/process rule enforced by hooks, lint and sentinel verify, not code in the program"
+  place: none
+  note: harness/process rule enforced by hooks, lint and sentinel verify, not code in the program
 - id: weekly-validator-node-quarantine
-  place: "none"
-  note: "v1 is one GPU, one process: no multi-node, replica or collective path exists"
+  place: none
+  note: 'v1 is one GPU, one process: no multi-node, replica or collective path exists'
 - id: check-out-of-bound-debug
-  place: "part:guard"
-  note: "debug build adds bounds checks on arena views in kernels via a macro"
+  place: part:arena
+  note: debug build adds bounds checks on arena views in kernels via a macro
 - id: dataset-checksum-verify
-  place: "part:verify_harness"
-  note: "verify_in/ files carry a sha256 manifest from the baseline; mismatched inputs refused"
+  place: harness:tfa_baseline
+  note: verify_in/ files carry a sha256 manifest from the baseline; mismatched inputs refused
 - id: early-stopping-replay-audit
-  place: "none"
-  note: "outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect"
+  place: none
+  note: outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect
 - id: fd-step-size-ladder
-  place: "none"
-  note: "measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change"
+  place: none
+  note: measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change
 - id: file-end-marker-sync
-  place: "part:verify_harness"
-  note: "verify_out/ is complete only when DONE is written after all files are fsynced; the harness waits for it"
+  place: part:verify_harness
+  note: verify_out/ is complete only when DONE is written after all files are fsynced; the harness waits for it
 - id: reference-convergence-points
-  # E2: none -> harness:tfa_verify (verify card places it in that tool; tool-hosted techniques are technique-wide)
-  place: "harness:tfa_verify"
-  note: "measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change"
+  place: harness:tfa_verify
+  note: measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change
 - id: true-on-policy-bitwise-sampler
-  place: "part:fused_mlp"
-  note: "rollout and update use the same forward kernel and reduction order, so old log-probs recomputed in the update are bit-identical"
+  place: part:fused_mlp
+  note: rollout and update use the same forward kernel and reduction order, so old log-probs recomputed in the update are bit-identical
 - id: vectorized-128bit-loads
-  place: "part:tile"
-  note: "128-bit loads/stores; unaligned head and tail handled by predicated/overlapping vector accesses, no scalar tail loop"
+  place: part:tile
+  note: 128-bit loads/stores; unaligned head and tail handled by predicated/overlapping vector accesses, no scalar tail loop
 - id: tma-cache-hint-evict-first
-  place: "part:tile"
-  note: "streaming variants for read-once/write-once data: L1::no_allocate and evict_first hints"
+  place: slot:elementwise
+  note: '[not in part:tile yet — implement in the slot] streaming variants for read-once/write-once data: L1::no_allocate and evict_first hints'
 - id: coarse-re-grid-polar-interp
-  place: "slot:integrator"
+  place: none
+  note: 'owner card sim rejects it for slot:integrator: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique'
 - id: heat-based-tiered-residency
-  place: "none"
-  note: "v1 RL nets and buffers fit in VRAM many times over; offload/recompute only costs time"
+  place: none
+  note: v1 RL nets and buffers fit in VRAM many times over; offload/recompute only costs time
 - id: l1-no-allocate-epilogue
-  place: "part:tile"
-  note: "streaming variants for read-once/write-once data: L1::no_allocate and evict_first hints"
+  place: slot:elementwise
+  note: '[not in part:tile yet — implement in the slot] streaming variants for read-once/write-once data: L1::no_allocate and evict_first hints'
 - id: per-eltype-cell-store
-  place: "generator:soa_buffers"
-  note: "SoA by default, buffers grouped per dtype with constant offsets; no AoS transposes"
+  place: generator:soa_buffers
+  note: SoA by default, buffers grouped per dtype with constant offsets; no AoS transposes
 - id: static-size-preallocated-buffers
-  place: "generator:arena_once"
-  note: "every buffer has one fixed address for the whole run; nothing grows, so graphs bind pointers once"
+  place: generator:arena_once
+  note: every buffer has one fixed address for the whole run; nothing grows, so graphs bind pointers once
 - id: stmatrix-tma-epilogue
-  place: "part:gemm_lt"
-  note: "inherited from cuBLASLt kernels on sm_90 (warp specialization/TMA/wgmma/setmaxnreg); on sm_120 cuBLASLt uses mma.sync kernels; not hand-written"
+  place: slot:mlp
+  note: '[not in part:gemm_lt yet — implement in the slot] inherited from cuBLASLt kernels on sm_90 (warp specialization/TMA/wgmma/setmaxnreg); on sm_120 cuBLASLt uses mma.sync kernels; not hand-written'
 - id: compile-time-fixed-eigen-newton
-  place: "slot:integrator"
+  place: slot:integrator
 - id: fixed-capacity-ring-buffer-nearest
-  place: "part:async_io"
-  note: "log ring preallocated at start (capacity from log cadence), records written only on cadence steps"
+  place: slot:io
+  note: '[not in part:async_io yet — implement in the slot] log ring preallocated at start (capacity from log cadence), records written only on cadence steps'
 - id: l1-no-allocate-streaming-load
-  place: "part:tile"
-  note: "streaming variants for read-once/write-once data: L1::no_allocate and evict_first hints"
+  place: part:tile
+  note: 'streaming variants for read-once/write-once data: L1::no_allocate and evict_first hints'
 - id: masked-fixed-shape-state
-  place: "generator:soa_buffers"
-  note: "variable-count entities/actions as max-capacity arrays + valid mask/count"
+  place: generator:soa_buffers
+  note: variable-count entities/actions as max-capacity arrays + valid mask/count
 - id: nogc-hot-path
-  place: "part:guard"
-  note: "debug build traps sync, D2H and allocation inside the step scope and counts launches/syncs/allocs per step for exact-count tests"
+  place: none
+  note: '[backlog: part:guard does not embed it yet] debug build traps sync, D2H and allocation inside the step scope and counts launches/syncs/allocs per step for exact-count tests'
 - id: pad-to-multiple-bound-shapes
-  place: "generator:soa_buffers"
-  note: "row strides padded to 16 B and env count to a warp multiple internally; padding envs masked"
+  place: generator:soa_buffers
+  note: row strides padded to 16 B and env count to a warp multiple internally; padding envs masked
 - id: streaming-no-allocate-access
-  place: "part:tile"
-  note: "streaming variants for read-once/write-once data: L1::no_allocate and evict_first hints"
+  place: part:tile
+  note: 'streaming variants for read-once/write-once data: L1::no_allocate and evict_first hints'
 - id: vectorized-reduce-copy-unroll
-  place: "part:tile"
-  note: "128-bit loads/stores; unaligned head and tail handled by predicated/overlapping vector accesses, no scalar tail loop"
+  place: slot:elementwise
+  note: '[not in part:tile yet — implement in the slot] 128-bit loads/stores; unaligned head and tail handled by predicated/overlapping vector accesses, no scalar tail loop'
 - id: measure-warmup-batch-sync
-  # E2: none -> harness:fta_prof (verify card places it in that tool; tool-hosted techniques are technique-wide)
-  place: "harness:fta_prof"
-  note: "measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change"
+  place: harness:fta_prof
+  note: measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change
 - id: setup-warmup-outside-timer
-  place: "generator:nvtx_steps"
-  note: "NVTX fta_step only around steps, plus ranges around init/capture/verify/ckpt drain so setup is outside the timer and goodput/badput split"
+  place: generator:nvtx_steps
+  note: NVTX fta_step only around steps, plus ranges around init/capture/verify/ckpt drain so setup is outside the timer and goodput/badput split
 - id: optimization-barrier-asm
-  place: "none"
-  note: "measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change"
+  place: none
+  note: measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change
 - id: background-telemetry-sampler
-  # E2: none -> harness:fta_prof (verify card places it in that tool; tool-hosted techniques are technique-wide)
-  place: "harness:fta_prof"
-  note: "measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change"
+  place: harness:fta_prof
+  note: measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change
 - id: exact-count-budget-guard
-  place: "part:guard"
-  note: "debug build traps sync, D2H and allocation inside the step scope and counts launches/syncs/allocs per step for exact-count tests"
+  place: part:guard
+  note: debug build traps sync, D2H and allocation inside the step scope and counts launches/syncs/allocs per step for exact-count tests
 - id: n-trial-mean-accuracy-benchmark
-  # E2: none -> harness:tfa_verify (verify card places it in that tool; tool-hosted techniques are technique-wide)
-  place: "harness:tfa_verify"
-  note: "measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change"
+  place: harness:tfa_verify
+  note: measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change
 - id: pacing-lag-report
-  # E2: none -> harness:fta_prof (the note says fta-prof does it; now a placement kind)
-  place: "harness:fta_prof"
-  note: "measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change"
+  place: harness:fta_prof
+  note: measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change
 - id: goodput-badput-accounting
-  place: "generator:nvtx_steps"
-  note: "NVTX fta_step only around steps, plus ranges around init/capture/verify/ckpt drain so setup is outside the timer and goodput/badput split"
+  place: generator:nvtx_steps
+  note: NVTX fta_step only around steps, plus ranges around init/capture/verify/ckpt drain so setup is outside the timer and goodput/badput split
 - id: profiler-warmup-active-window
-  # E2: none -> harness:fta_prof (verify card places it in that tool; tool-hosted techniques are technique-wide)
-  place: "harness:fta_prof"
-  note: "measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change"
+  place: harness:fta_prof
+  note: measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change
 - id: robust-outlier-warning
-  # E2: none -> harness:fta_prof (verify card places it in that tool; tool-hosted techniques are technique-wide)
-  place: "harness:fta_prof"
-  note: "measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change"
+  place: harness:fta_prof
+  note: measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change
 - id: scoped-timing-profile-first
-  # E2: none -> harness:tfa_report (verify card places it in that tool; tool-hosted techniques are technique-wide)
-  place: "harness:tfa_report"
-  note: "measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change"
+  place: harness:tfa_report
+  note: measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change
 - id: structured-run-event-log
-  place: "part:async_io"
-  note: "log records carry standard event keys (init_start, run_start, eval, ckpt, run_stop) with step and env_steps"
+  place: slot:io
+  note: '[not in part:async_io yet — implement in the slot] log records carry standard event keys (init_start, run_start, eval, ckpt, run_stop) with step and env_steps'
 - id: time-to-target-untimed-eval
-  # E2: none -> harness:tfa_verify (verify card places it in that tool; tool-hosted techniques are technique-wide)
-  place: "harness:tfa_verify"
-  note: "measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change"
+  place: harness:tfa_verify
+  note: measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change
 - id: tukey-outlier-classification
-  # E2: none -> harness:fta_prof (verify card places it in that tool; tool-hosted techniques are technique-wide)
-  place: "harness:fta_prof"
-  note: "measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change"
+  place: harness:fta_prof
+  note: measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change
 - id: activation-checkpoint-cpu-offload
-  place: "none"
-  note: "v1 RL nets and buffers fit in VRAM many times over; offload/recompute only costs time"
+  place: none
+  note: v1 RL nets and buffers fit in VRAM many times over; offload/recompute only costs time
 - id: activation-offload-saved-tensor-hooks
-  place: "none"
-  note: "v1 RL nets and buffers fit in VRAM many times over; offload/recompute only costs time"
+  place: none
+  note: v1 RL nets and buffers fit in VRAM many times over; offload/recompute only costs time
 - id: mmap-weights-low-memory
-  place: "v2"
+  place: v2
 - id: offline-memory-plan
-  place: "generator:arena_once"
-  note: "all offsets computed at generation time from the contract; no runtime planner"
+  place: generator:arena_once
+  note: all offsets computed at generation time from the contract; no runtime planner
 - id: sequential-layer-calibration-offload
-  place: "none"
-  note: "v1 RL nets and buffers fit in VRAM many times over; offload/recompute only costs time"
+  place: none
+  note: v1 RL nets and buffers fit in VRAM many times over; offload/recompute only costs time
 - id: chunked-entropy-recompute
-  place: "v2"
+  place: v2
 - id: activation-checkpoint-primitive
-  place: "none"
-  note: "v1 RL nets and buffers fit in VRAM many times over; offload/recompute only costs time"
+  place: none
+  note: v1 RL nets and buffers fit in VRAM many times over; offload/recompute only costs time
 - id: layerwise-weight-offload-hook
-  place: "none"
-  note: "v1 RL nets and buffers fit in VRAM many times over; offload/recompute only costs time"
+  place: none
+  note: v1 RL nets and buffers fit in VRAM many times over; offload/recompute only costs time
 - id: lowbit-int32-bitpack
-  place: "none"
-  note: "v1 numerics are bf16 compute + fp32 master; no fp8/int4 operands"
+  place: none
+  note: v1 numerics are bf16 compute + fp32 master; no fp8/int4 operands
 - id: readonly-model-view-for-offload
-  place: "none"
-  note: "v1 RL nets and buffers fit in VRAM many times over; offload/recompute only costs time"
+  place: none
+  note: v1 RL nets and buffers fit in VRAM many times over; offload/recompute only costs time
 - id: remat-policy
-  place: "none"
-  note: "v1 RL nets and buffers fit in VRAM many times over; offload/recompute only costs time"
+  place: none
+  note: v1 RL nets and buffers fit in VRAM many times over; offload/recompute only costs time
 - id: remat-policy-autosearch
-  place: "none"
-  note: "v1 RL nets and buffers fit in VRAM many times over; offload/recompute only costs time"
+  place: none
+  note: v1 RL nets and buffers fit in VRAM many times over; offload/recompute only costs time
 - id: selective-log-softmax-loop
-  place: "part:ppo_loss"
-  note: "log-prob of the taken action via logsumexp with the (small, constexpr) logit row in one warp's registers; full log_softmax never materialized"
+  place: none
+  note: 'owner card algo rejects it for slot:loss: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)'
 - id: async-parallel-trial-workers
-  place: "none"
-  note: "outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect"
+  place: none
+  note: outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect
 - id: mpi-round-robin-population-eval
-  place: "none"
-  note: "outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect"
+  place: none
+  note: outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect
 - id: nogil-dynamic-part-scheduling
-  place: "none"
-  note: "no worker processes: envs, actor and learner share one arena in one process"
+  place: none
+  note: 'no worker processes: envs, actor and learner share one arena in one process'
 - id: worker-initializer-state-ship
-  place: "none"
-  note: "no worker processes: envs, actor and learner share one arena in one process"
+  place: none
+  note: 'no worker processes: envs, actor and learner share one arena in one process'
 - id: async-multirate-worker-queue
-  place: "part:async_io"
-  note: "one shared writer thread drains all pending records per wake (take-all) for logs, checkpoints and stats; low-rate consumers read a latest-value slot"
+  place: slot:io
+  note: '[not in part:async_io yet — implement in the slot] one shared writer thread drains all pending records per wake (take-all) for logs, checkpoints and stats; low-rate consumers read a latest-value slot'
 - id: barrier-parallel-postupdate
-  place: "none"
-  note: "no worker processes: envs, actor and learner share one arena in one process"
+  place: none
+  note: 'no worker processes: envs, actor and learner share one arena in one process'
 - id: batch-fitness-evaluator
-  place: "none"
-  note: "outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect"
+  place: none
+  note: outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect
 - id: mpi-scatter-model-eval
-  place: "none"
-  note: "outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect"
+  place: none
+  note: outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect
 - id: parallel-chunked-pread
-  place: "none"
-  note: "v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input"
+  place: none
+  note: v1 RL+sim generates its data on the GPU inside the step; no dataset, loader or file input
 - id: pluggable-parallel-eval-backend
-  place: "none"
-  note: "outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect"
+  place: none
+  note: outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect
 - id: subprocess-eval-pool-timeout
-  place: "none"
-  note: "outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect"
+  place: none
+  note: outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect
 - id: epilogue-fusion
-  place: "part:gemm_lt"
-  note: "bias + activation (+ aux output) via cuBLASLt epilogue, no separate elementwise pass"
+  place: part:gemm_lt
+  note: bias + activation (+ aux output) via cuBLASLt epilogue, no separate elementwise pass
 - id: fused-linear-cross-entropy
-  place: "v2"
+  place: v2
 - id: epilogue-quantize-dual-layout
-  place: "none"
-  note: "v1 numerics are bf16 compute + fp32 master; no fp8/int4 operands"
+  place: none
+  note: v1 numerics are bf16 compute + fp32 master; no fp8/int4 operands
 - id: epilogue-quantize-next-layer
-  place: "none"
-  note: "v1 numerics are bf16 compute + fp32 master; no fp8/int4 operands"
+  place: none
+  note: v1 numerics are bf16 compute + fp32 master; no fp8/int4 operands
 - id: generated-term-fusion
-  place: "slot:observe"
+  place: slot:observe
 - id: low-rank-outlier-branch-fused
-  place: "v2"
+  place: v2
 - id: triton-gae-kernel
-  place: "part:gae"
-  note: "one thread per env scans the horizon backward in one launch (built on scan)"
+  place: slot:scan
+  note: '[not in part:gae yet — implement in the slot] one thread per env scans the horizon backward in one launch (built on scan)'
 - id: wgrad-accumulate-into-main-grad
-  place: "part:fused_mlp"
-  note: "backward accumulates weight grads straight into the fp32 flat grad buffer (beta=1)"
+  place: part:gemm_lt
+  note: backward accumulates weight grads straight into the fp32 flat grad buffer (beta=1)
 - id: batched-candidate-grid-search-kernel
-  place: "none"
-  note: "v1 numerics are bf16 compute + fp32 master; no fp8/int4 operands"
+  place: none
+  note: v1 numerics are bf16 compute + fp32 master; no fp8/int4 operands
 - id: expression-template-lazy-eval
-  place: "none"
-  note: "CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)"
+  place: none
+  note: CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)
 - id: fused-allreduce-norm-quant
-  place: "none"
-  note: "v1 is one GPU, one process: no multi-node, replica or collective path exists"
+  place: none
+  note: 'v1 is one GPU, one process: no multi-node, replica or collective path exists'
 - id: warp-shuffle-reduction
-  place: "part:reduce"
-  note: "warp-shuffle then block reduce; deterministic mode fixes the combine order (bit-identical to a serial merge)"
+  place: part:reduce
+  note: warp-shuffle then block reduce; deterministic mode fixes the combine order (bit-identical to a serial merge)
 - id: thread-oversubscription-guard
-  place: "none"
-  note: "no worker processes: envs, actor and learner share one arena in one process"
+  place: none
+  note: 'no worker processes: envs, actor and learner share one arena in one process'
 - id: memory-aware-worker-count
-  place: "none"
-  note: "no worker processes: envs, actor and learner share one arena in one process"
+  place: none
+  note: 'no worker processes: envs, actor and learner share one arena in one process'
 - id: spinlock-blocked-accumulate
-  place: "slot:reduction"
+  place: slot:reduction
 - id: append-only-journal-storage
-  place: "none"
-  note: "outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect"
+  place: none
+  note: outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect
 - id: batched-signal-thread
-  place: "part:async_io"
-  note: "one shared writer thread drains all pending records per wake (take-all) for logs, checkpoints and stats; low-rate consumers read a latest-value slot"
+  place: slot:io
+  note: '[not in part:async_io yet — implement in the slot] one shared writer thread drains all pending records per wake (take-all) for logs, checkpoints and stats; low-rate consumers read a latest-value slot'
 - id: lagged-metric-logging
-  place: "part:async_io"
-  note: "metrics accumulate in a device buffer; one async D2H per cadence into a pinned slot; host prints step k-1 while step k runs"
+  place: part:async_io
+  note: metrics accumulate in a device buffer; one async D2H per cadence into a pinned slot; host prints step k-1 while step k runs
 - id: shared-work-queue-threads
-  place: "part:async_io"
-  note: "one shared writer thread drains all pending records per wake (take-all) for logs, checkpoints and stats; low-rate consumers read a latest-value slot"
+  place: slot:io
+  note: '[not in part:async_io yet — implement in the slot] one shared writer thread drains all pending records per wake (take-all) for logs, checkpoints and stats; low-rate consumers read a latest-value slot'
 - id: shm-struct-ipc-no-serialization
-  place: "none"
-  note: "no worker processes: envs, actor and learner share one arena in one process"
+  place: none
+  note: 'no worker processes: envs, actor and learner share one arena in one process'
 - id: in-process-elastic-retry
-  place: "none"
-  note: "v1 is one GPU, one process: no multi-node, replica or collective path exists"
+  place: none
+  note: 'v1 is one GPU, one process: no multi-node, replica or collective path exists'
 - id: proximal-logp-version-interpolation
-  place: "none"
-  note: "changes the training algorithm or its results; native reproduces the reference spec"
+  place: none
+  note: changes the training algorithm or its results; native reproduces the reference spec
 - id: restart-before-spike-skip-batches
-  place: "none"
-  note: "v1 is one GPU, one process: no multi-node, replica or collective path exists"
+  place: none
+  note: 'v1 is one GPU, one process: no multi-node, replica or collective path exists'
 - id: branchless-emit-mask-accumulation
-  place: "slot:optimizer"
-  note: "k-minibatch accumulate/apply by predicate in the kernel, no host branch"
+  place: slot:optimizer
+  note: k-minibatch accumulate/apply by predicate in the kernel, no host branch
 - id: paused-lockstep-multistep
-  place: "none"
-  note: "no worker processes: envs, actor and learner share one arena in one process"
+  place: none
+  note: 'no worker processes: envs, actor and learner share one arena in one process'
 - id: retrospective-best-checkpoint
-  place: "none"
-  note: "changes the training algorithm or its results; native reproduces the reference spec"
+  place: none
+  note: changes the training algorithm or its results; native reproduces the reference spec
 - id: skip-recompile-when-unchanged
-  place: "slot:reset"
+  place: slot:reset
 - id: train-inference-mismatch-is-correction
-  place: "v2"
+  place: v2
 - id: cross-layer-fsdp-prefetch
-  place: "none"
-  note: "v1 is one GPU, one process: no multi-node, replica or collective path exists"
+  place: none
+  note: 'v1 is one GPU, one process: no multi-node, replica or collective path exists'
 - id: reduce-scatter-in-gemm-epilogue
-  place: "none"
-  note: "v1 is one GPU, one process: no multi-node, replica or collective path exists"
+  place: none
+  note: 'v1 is one GPU, one process: no multi-node, replica or collective path exists'
 - id: tile-centric-comm-primitives
-  place: "v2"
+  place: v2
 - id: tile-flag-spin-wait-in-gemm
-  place: "none"
-  note: "v1 is one GPU, one process: no multi-node, replica or collective path exists"
+  place: none
+  note: 'v1 is one GPU, one process: no multi-node, replica or collective path exists'
 - id: comm-compute-reorder
-  place: "none"
-  note: "v1 is one GPU, one process: no multi-node, replica or collective path exists"
+  place: none
+  note: 'v1 is one GPU, one process: no multi-node, replica or collective path exists'
 - id: deferred-epilogue-overlap
-  place: "none"
-  note: "v1 is one GPU, one process: no multi-node, replica or collective path exists"
+  place: none
+  note: 'v1 is one GPU, one process: no multi-node, replica or collective path exists'
 - id: dp-allgather-prefetch-rs-per-chunk
-  place: "none"
-  note: "v1 is one GPU, one process: no multi-node, replica or collective path exists"
+  place: none
+  note: 'v1 is one GPU, one process: no multi-node, replica or collective path exists'
 - id: warpgroup-register-reallocation
-  place: "part:gemm_lt"
-  note: "inherited from cuBLASLt kernels on sm_90 (warp specialization/TMA/wgmma/setmaxnreg); on sm_120 cuBLASLt uses mma.sync kernels; not hand-written"
+  place: none
+  note: 'owner card policy rejects it for slot:mlp: sm_90a-only producer/consumer GEMM feature; target sm_120 and small nets'
 - id: k-split-intra-block-reduce
-  place: "part:fused_mlp"
-  note: "small batch: split K across the warps of a block and reduce partials in smem"
+  place: part:fused_mlp
+  note: 'small batch: split K across the warps of a block and reduce partials in smem'
 - id: deferred-register-shuffle
-  place: "repair:latency-bound"
-  note: "issue all loads before register shuffles"
+  place: repair:latency-bound
+  note: issue all loads before register shuffles
 - id: lane-indexed-constant-packing
-  place: "none"
-  note: "CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)"
+  place: none
+  note: CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)
 - id: loop-carried-load-reuse
-  place: "slot:integrator"
+  place: slot:integrator
 - id: occupancy-sized-persistent-grid
-  place: "repair:low-occupancy"
-  note: "grid = SM x occupancy for row-wise kernels"
+  place: repair:low-occupancy
+  note: grid = SM x occupancy for row-wise kernels
 - id: register-resident-row-softmax
-  place: "part:ppo_loss"
-  note: "log-prob of the taken action via logsumexp with the (small, constexpr) logit row in one warp's registers; full log_softmax never materialized"
+  place: part:ppo_loss
+  note: log-prob of the taken action via logsumexp with the (small, constexpr) logit row in one warp's registers; full log_softmax never materialized
 - id: autotune-dispatch-cache-file
-  place: "none"
-  note: "framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes"
+  place: none
+  note: framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes
 - id: benchmark-gated-fusion
-  place: "generator:flag_enum"
-  note: "each fast path sits behind a generated flag; FTA_OFF falls back to the plain path and bisect compares"
+  place: generator:flag_enum
+  note: each fast path sits behind a generated flag; FTA_OFF falls back to the plain path and bisect compares
 - id: learned-cost-model-beam-search
-  place: "none"
-  note: "framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes"
+  place: none
+  note: framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes
 - id: measured-beam-search-early-stop
-  place: "none"
-  note: "framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes"
+  place: none
+  note: framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes
 - id: measured-plan-search
-  place: "part:gemm_lt"
-  note: "pick the cuBLASLt algo once at Runner setup per (shape, epilogue) (heuristic, optionally time top-k) and keep it in the plan; never query inside the step"
+  place: part:gemm_lt
+  note: pick the cuBLASLt algo once at Runner setup per (shape, epilogue) (heuristic, optionally time top-k) and keep it in the plan; never query inside the step
 - id: runtime-autotune-in-custom-call
-  place: "none"
-  note: "framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes"
+  place: none
+  note: framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes
 - id: nvrtc-runtime-cache
-  place: "none"
-  note: "framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes"
+  place: none
+  note: framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes
 - id: rule-based-schedule-fallback
-  place: "none"
-  note: "native output is already framework-free CUDA + Rust with *_cpu references in every part"
+  place: none
+  note: native output is already framework-free CUDA + Rust with *_cpu references in every part
 - id: ad-tape-codegen-compiled-lib
-  place: "slot:integrator"
+  place: none
+  note: 'owner card sim rejects it for slot:integrator: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim'
 - id: native-c-abi-kernels-numpy-reference
-  place: "none"
-  note: "native output is already framework-free CUDA + Rust with *_cpu references in every part"
+  place: none
+  note: native output is already framework-free CUDA + Rust with *_cpu references in every part
 - id: daveml-to-code
-  place: "none"
-  note: "native output is already framework-free CUDA + Rust with *_cpu references in every part"
+  place: none
+  note: native output is already framework-free CUDA + Rust with *_cpu references in every part
 - id: executor-priority-dispatch
-  place: "none"
-  note: "framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes"
+  place: none
+  note: framework JIT/trace concern; native kernels are AOT-compiled by nvcc in build.rs with spec-fixed shapes
 - id: failed-eval-penalty-value
-  place: "none"
-  note: "changes the training algorithm or its results; native reproduces the reference spec"
+  place: none
+  note: changes the training algorithm or its results; native reproduces the reference spec
 - id: nonfinite-guard-early-return
-  place: "slot:io"
-  note: "device counters and nonfinite flags read at cadence; host stops on nonfinite and keeps the last good checkpoint"
+  place: slot:io
+  note: device counters and nonfinite flags read at cadence; host stops on nonfinite and keeps the last good checkpoint
 - id: variable-scale-log-transform
-  place: "none"
-  note: "changes the training algorithm or its results; native reproduces the reference spec"
+  place: none
+  note: changes the training algorithm or its results; native reproduces the reference spec
 - id: eval-budget-domain-error
-  place: "none"
-  note: "outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect"
+  place: none
+  note: outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect
 - id: eval-budget-sampler-selection
-  place: "none"
-  note: "outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect"
+  place: none
+  note: outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect
 - id: log-space-damped-newton
-  place: "slot:integrator"
+  place: slot:integrator
 - id: threading-layer-check
-  place: "none"
-  note: "CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)"
+  place: none
+  note: CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)
 - id: isolated-pipeline-benchmark
-  # E2: none -> harness:fta_prof (the note says fta-prof does it; now a placement kind)
-  place: "harness:fta_prof"
-  note: "measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change"
+  place: harness:fta_prof
+  note: measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change
 - id: on-demand-trace-trigger
-  # E2: none -> harness:fta_prof (the note says fta-prof does it; now a placement kind)
-  place: "harness:fta_prof"
-  note: "measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change"
+  place: harness:fta_prof
+  note: measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change
 - id: out-of-process-sampling
-  # E2: none -> harness:fta_prof (the note says fta-prof does it; now a placement kind)
-  place: "harness:fta_prof"
-  note: "measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change"
+  place: harness:fta_prof
+  note: measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change
 - id: per-step-exec-time-logging
-  # E2: none -> harness:fta_prof (the note says fta-prof does it; now a placement kind)
-  place: "harness:fta_prof"
-  note: "measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change"
+  place: harness:fta_prof
+  note: measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change
 - id: smallest-layer-first-porting
-  place: "none"
-  note: "harness/process rule enforced by hooks, lint and sentinel verify, not code in the program"
+  place: none
+  note: harness/process rule enforced by hooks, lint and sentinel verify, not code in the program
 - id: vmap-batching
-  place: "generator:soa_buffers"
-  note: "every per-env buffer has a leading n_env dimension; each slot kernel maps one thread/warp per env (native vmap)"
+  place: generator:soa_buffers
+  note: every per-env buffer has a leading n_env dimension; each slot kernel maps one thread/warp per env (native vmap)
 - id: simd-loopvectorization-eval
-  place: "none"
-  note: "CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)"
+  place: none
+  note: CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)
 - id: vectorized-segment-id
-  place: "slot:scan"
-  note: "episode ids from done flags by prefix sum"
+  place: slot:scan
+  note: episode ids from done flags by prefix sum
 - id: batched-hyperparameter-population-eval
-  place: "none"
-  note: "outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect"
+  place: none
+  note: outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect
 - id: lane-batched-bitwise-eval
-  place: "none"
-  note: "outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect"
+  place: none
+  note: outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect
 - id: vectorized-population-eval
-  place: "none"
-  note: "outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect"
+  place: none
+  note: outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect
 - id: compile-time-branching
-  place: "generator:soa_buffers"
-  note: "shape values from spec are constexpr in contract_gen.cuh (kernels unroll); numeric hyperparameters are device scalars so changing them never rebuilds or re-captures"
+  place: generator:soa_buffers
+  note: shape values from spec are constexpr in contract_gen.cuh (kernels unroll); numeric hyperparameters are device scalars so changing them never rebuilds or re-captures
 - id: encoded-task-switch
-  place: "slot:integrator"
+  place: slot:integrator
 - id: two-arity-zoh-walk
-  place: "slot:integrator"
+  place: slot:integrator
 - id: skip-eval-zero-prior
-  place: "none"
-  note: "outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect"
+  place: none
+  note: outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect
 - id: static-shape-action-mask
-  place: "generator:soa_buffers"
-  note: "variable-count entities/actions as max-capacity arrays + valid mask/count"
+  place: generator:soa_buffers
+  note: variable-count entities/actions as max-capacity arrays + valid mask/count
 - id: weight-only-gemv-interleaved
-  place: "none"
-  note: "v1 numerics are bf16 compute + fp32 master; no fp8/int4 operands"
+  place: none
+  note: v1 numerics are bf16 compute + fp32 master; no fp8/int4 operands
 - id: demote-loop-unique-atomics
-  place: "slot:reduction"
+  place: slot:reduction
 - id: embed-solver-in-graph
-  place: "generator:single_graph"
-  note: "in-step solvers (substeps, root finds) run inside the captured graph, never a host loop"
+  place: generator:single_graph
+  note: in-step solvers (substeps, root finds) run inside the captured graph, never a host loop
 - id: flat-instruction-tape-eval
-  place: "none"
-  note: "native output is already framework-free CUDA + Rust with *_cpu references in every part"
+  place: none
+  note: native output is already framework-free CUDA + Rust with *_cpu references in every part
 - id: async-output-copy-stream
-  place: "part:async_io"
-  note: "D2H ring of N pinned slots with one event each (even/odd alternation); the step only enqueues the copy into slot k, the writer thread waits on slot k's event"
+  place: slot:io
+  note: '[not in part:async_io yet — implement in the slot] D2H ring of N pinned slots with one event each (even/odd alternation); the step only enqueues the copy into slot k, the writer thread waits on slot k''s event'
 - id: async-stream-partitioning
-  place: "generator:stream_plan"
-  note: "independent stages (e.g. off-policy collect vs update, logging reductions) on separate streams joined by events only"
+  place: generator:stream_plan
+  note: independent stages (e.g. off-policy collect vs update, logging reductions) on separate streams joined by events only
 - id: lazy-graph-eval-batching
-  place: "generator:single_graph"
-  note: "whole step captured once; host loop only replays and runs ahead, one sync point per log cadence; uncapturable calls fail capture"
+  place: generator:single_graph
+  note: whole step captured once; host loop only replays and runs ahead, one sync point per log cadence; uncapturable calls fail capture
 - id: sitl-lockstep
-  place: "none"
-  note: "no worker processes: envs, actor and learner share one arena in one process"
+  place: none
+  note: 'no worker processes: envs, actor and learner share one arena in one process'
 - id: reloadable-nccl-group
-  place: "none"
-  note: "v1 is one GPU, one process: no multi-node, replica or collective path exists"
+  place: none
+  note: 'v1 is one GPU, one process: no multi-node, replica or collective path exists'
 - id: gpu-capability-type-gate
-  place: "none"
-  note: "harness/process rule enforced by hooks, lint and sentinel verify, not code in the program"
+  place: none
+  note: harness/process rule enforced by hooks, lint and sentinel verify, not code in the program
 - id: sim-step-graph-review-checklist
-  place: "part:runner"
-  note: "graph rules built in: warmup before capture, substep state-swap parity fixed, arena frozen (no buffer swap after capture), no host reads in step (guard), logging only via async_io"
+  place: part:graph
+  note: 'graph rules built in: warmup before capture, substep state-swap parity fixed, arena frozen (no buffer swap after capture), no host reads in step (guard), logging only via async_io'
 - id: adaptive-penalty-update
-  place: "none"
-  note: "changes the training algorithm or its results; native reproduces the reference spec"
+  place: none
+  note: changes the training algorithm or its results; native reproduces the reference spec
 - id: parallel-linesearch-rollouts
-  place: "none"
-  note: "outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect"
+  place: none
+  note: outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect
 - id: reduced-newton-gibbs-minimization
-  place: "slot:integrator"
+  place: slot:integrator
 - id: symmetric-ppo-clip
-  place: "none"
-  note: "changes the training algorithm or its results; native reproduces the reference spec"
+  place: none
+  note: changes the training algorithm or its results; native reproduces the reference spec
 - id: gspo-sequence-level-ratio
-  place: "v2"
+  place: v2
 - id: online-weight-averaging
-  place: "part:fused_adamw"
-  note: "if the spec keeps an EMA/averaged weight copy, update it inside the same AdamW kernel"
+  place: slot:optimizer
+  note: '[not in part:fused_adamw yet — implement in the slot] if the spec keeps an EMA/averaged weight copy, update it inside the same AdamW kernel'
 - id: wgmma-async-warpgroup-mma
-  place: "part:gemm_lt"
-  note: "inherited from cuBLASLt kernels on sm_90 (warp specialization/TMA/wgmma/setmaxnreg); on sm_120 cuBLASLt uses mma.sync kernels; not hand-written"
+  place: none
+  note: 'owner card policy rejects it for slot:mlp: sm_90a-only; target sm_120 uses mma.sync'
 - id: fused-dequant-mma-gemm
-  place: "none"
-  note: "v1 numerics are bf16 compute + fp32 master; no fp8/int4 operands"
+  place: none
+  note: v1 numerics are bf16 compute + fp32 master; no fp8/int4 operands
 - id: amx-tile-gemm
-  place: "none"
-  note: "CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)"
+  place: none
+  note: CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)
 - id: l2-tile-rasterization-swizzle
-  place: "part:gemm_lt"
-  note: "inherited from cuBLASLt kernels on sm_90 (warp specialization/TMA/wgmma/setmaxnreg); on sm_120 cuBLASLt uses mma.sync kernels; not hand-written"
+  place: slot:mlp
+  note: '[not in part:gemm_lt yet — implement in the slot] inherited from cuBLASLt kernels on sm_90 (warp specialization/TMA/wgmma/setmaxnreg); on sm_120 cuBLASLt uses mma.sync kernels; not hand-written'
 - id: multi-level-tiling-sketch
-  place: "part:fused_mlp"
-  note: "thread owns a BMxBN register tile accumulating outer products along K; block->warp->thread tiling hierarchy"
+  place: slot:mlp
+  note: '[not in part:fused_mlp yet — implement in the slot] thread owns a BMxBN register tile accumulating outer products along K; block->warp->thread tiling hierarchy'
 - id: const-jacobian-entry-folding
-  place: "slot:integrator"
+  place: slot:integrator
 - id: smooth-log-concentration-gating
-  place: "none"
-  note: "changes the training algorithm or its results; native reproduces the reference spec"
+  place: none
+  note: changes the training algorithm or its results; native reproduces the reference spec
 - id: system-id-from-flight-logs
-  place: "none"
-  note: "changes the training algorithm or its results; native reproduces the reference spec"
+  place: none
+  note: changes the training algorithm or its results; native reproduces the reference spec
 - id: neural-surrogate-batch-eval
-  place: "none"
-  note: "outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect"
+  place: none
+  note: outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect
 - id: annotation-driven-spmd-partitioning
-  place: "none"
-  note: "v1 is one GPU, one process: no multi-node, replica or collective path exists"
+  place: none
+  note: 'v1 is one GPU, one process: no multi-node, replica or collective path exists'
 - id: per-step-fault-tolerant-quorum
-  place: "none"
-  note: "v1 is one GPU, one process: no multi-node, replica or collective path exists"
+  place: none
+  note: 'v1 is one GPU, one process: no multi-node, replica or collective path exists'
 - id: zero-redundancy-optimizer
-  place: "none"
-  note: "v1 is one GPU, one process: no multi-node, replica or collective path exists"
+  place: none
+  note: 'v1 is one GPU, one process: no multi-node, replica or collective path exists'
 - id: case-sharded-eval
-  place: "none"
-  note: "v1 is one GPU, one process: no multi-node, replica or collective path exists"
+  place: none
+  note: 'v1 is one GPU, one process: no multi-node, replica or collective path exists'
 - id: phase-restart-checkpointing
-  place: "none"
-  note: "outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect"
+  place: none
+  note: outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect
 - id: history-hotstart-replay
-  place: "none"
-  note: "outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect"
+  place: none
+  note: outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect
 - id: speculative-parallel-eval-cancel
-  place: "none"
-  note: "outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect"
+  place: none
+  note: outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect
 - id: log-reparam-search-space
-  place: "none"
-  note: "outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect"
+  place: none
+  note: outer campaign/HPO/population bookkeeping outside the native training program; no step-time effect
 - id: single-block-lp-solver-in-smem
-  place: "slot:contact"
+  place: slot:contact
 - id: pipeline-schedule-control-deps
-  place: "none"
-  note: "v1 is one GPU, one process: no multi-node, replica or collective path exists"
+  place: none
+  note: 'v1 is one GPU, one process: no multi-node, replica or collective path exists'
 - id: log-sum-exp-weights
-  place: "part:ppo_loss"
-  note: "log-prob of the taken action via logsumexp with the (small, constexpr) logit row in one warp's registers; full log_softmax never materialized"
+  place: part:ppo_loss
+  note: log-prob of the taken action via logsumexp with the (small, constexpr) logit row in one warp's registers; full log_softmax never materialized
 - id: qr-reorthonormalized-lyapunov
-  place: "none"
-  note: "measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change"
+  place: none
+  note: measurement hygiene already done by fta-prof (warmup, steady window, outliers); no program change
 - id: progressive-two-level-quant
-  place: "none"
-  note: "v1 numerics are bf16 compute + fp32 master; no fp8/int4 operands"
+  place: none
+  note: v1 numerics are bf16 compute + fp32 master; no fp8/int4 operands
 - id: calibrated-auto-offload
-  place: "none"
-  note: "CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)"
+  place: none
+  note: CPU SIMD; the generated program runs no CPU numeric loops (host only launches the graph and drains async_io)
 - id: log-scaled-cost-transform
-  place: "none"
-  note: "changes the training algorithm or its results; native reproduces the reference spec"
+  place: none
+  note: changes the training algorithm or its results; native reproduces the reference spec

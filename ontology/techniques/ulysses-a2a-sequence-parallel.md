@@ -1,4 +1,4 @@
-# Ulysses 시퀀스 병렬 — q/k/v 를 all-to-all 로 '시퀀스 분할→헤드 분할' 전환 후 로컬 어텐션, 역전파는 scatter/gather 축을 바꾼 같은 all-to-all (`ulysses-a2a-sequence-parallel`)
+# Ulysses 시퀀스 병렬 — q/k/v 를 all-to-all 로 '시퀀스 분할→헤드 분할' 전환 후 로컬 어텐션 (`ulysses-a2a-sequence-parallel`)
 
 - 분류: `parallelism-model`
 - 병목: `activation-memory`, `communication`
@@ -22,9 +22,9 @@ def backward(ctx, *grad_output):
     return None, _SeqAllToAll.apply(ctx.group, *grad_output, ctx.gather_idx, ctx.scatter_idx), None, None
 ```
 
-### [ref/microsoft](../../analyses/ref__microsoft.md)
+### [ref/microsoft](../../analyses/ref__microsoft-zeropp-ulysses-domino.md)
 
-- 근거: [https://arxiv.org/abs/2309.14509 · DeepSpeed-Ulysses](https://github.com/ref/microsoft/blob/0000000000000000000000000000000000000000/https://arxiv.org/abs/2309.14509)
+- 근거: [https://arxiv.org/abs/2309.14509 · DeepSpeed-Ulysses](https://arxiv.org/abs/2309.14509)
 - 효과: claim: 기존 대비 4배 긴 시퀀스를 2.5배 빠르게; 시퀀스·장치 비례 증가 시 통신량 일정; source: https://arxiv.org/abs/2309.14509; conditions: ''
 - 학습에 쓰는 법: 긴 문맥 학습.
 - 함정: 병렬도 ≤ 헤드 수

@@ -1,8 +1,10 @@
-# FUSE 경로는 메타 연산만, 데이터는 사용자-데몬 공유 메모리 Iov(IB 등록) + 공유 링 Ior 로 io_uring 처럼 일괄 제출(io_depth)하는 제로카피 비동기 I/O (`usrbio-shared-ring-zero-copy-io`)
+# FUSE 경로는 메타 연산만, 데이터는 사용자-데몬 공유 메모리 Iov (`usrbio-shared-ring-zero-copy-io`)
 
 - 분류: `data-pipeline`
 - 병목: `dataloader-stall`, `lock-contention`, `memory-roundtrip`
 - 사용 저장소: 1개
+
+다른 이름: FUSE 경로는 메타 연산만, 데이터는 사용자-데몬 공유 메모리 Iov(IB 등록) + 공유 링 Ior 로 io_uring 처럼 일괄 제출(io_depth)하는 제로카피 비동기 I/O
 
 ## 사례
 

@@ -1,10 +1,10 @@
-# quant_delay_steps 동안은 원본값을 통과시키고 그 뒤 양자화값으로 전환(지연 양자화) (`quantization-aware-training-fake-quant`)
+# QAT — 학습 중 가중치(그룹별)·활성(토큰별)을 가짜 양자화(양자화→역양자화)하고 기울기는 직선 통과로 흘려 배포 시 정수 모델과 수치 일치 (`quantization-aware-training-fake-quant`)
 
 - 분류: `quantization`
 - 병목: `correctness-risk`
 - 사용 저장소: 2개
 
-다른 이름: QAT — 학습 중 가중치(그룹별)·활성(토큰별)을 가짜 양자화(양자화→역양자화)하고 기울기는 직선 통과로 흘려 배포 시 정수 모델과 수치 일치 / quant_delay_steps 동안은 원본값을 통과시키고 그 뒤 양자화값으로 전환(지연 양자화)
+다른 이름: quant_delay_steps 동안은 원본값을 통과시키고 그 뒤 양자화값으로 전환(지연 양자화)
 
 ## 사례
 

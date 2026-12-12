@@ -304,9 +304,17 @@ impl<'r, 'a, S: Slots> VerifyHarness<'r, 'a, S> {
                         let img = self.download_image()?;
                         for (name, key) in &outs {
                             let c = calls.entry(name.clone()).or_default();
-                            let tn = format!("{name}@{c}");
-                            if want.contains(tn.as_str()) {
-                                rec.insert(tn, replay::get(&img, self.r.slots.buffers(), key)?);
+                            if let Some(b) = key.strip_suffix("[*]") {
+                                // several reference calls in one buffer: recorded whole, split by verify
+                                let pre = format!("{name}@");
+                                if want.iter().any(|w| w.starts_with(pre.as_str())) {
+                                    rec.insert(format!("{name}/all@{c}"), replay::get(&img, self.r.slots.buffers(), b)?);
+                                }
+                            } else {
+                                let tn = format!("{name}@{c}");
+                                if want.contains(tn.as_str()) {
+                                    rec.insert(tn, replay::get(&img, self.r.slots.buffers(), key)?);
+                                }
                             }
                             *c += 1;
                         }

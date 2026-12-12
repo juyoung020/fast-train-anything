@@ -4,7 +4,7 @@
 - 병목: `register-pressure`
 - 사용 저장소: 5개
 
-다른 이름: TMA 워프 40개, 수학 워프 232~248개로 레지스터 재할당 / setmaxnreg 로 생산자 워프 레지스터 반납(40/24)·소비자에 재할당(232/240) / setmaxnreg로 생산자 워프그룹 레지스터를 줄이고 소비자(누산기)에 몰아주기 / 생산자 decrease_registers<32>, 소비자 increase_registers<160> / 워프 특화에서 메모리(적재) 스레드에 레지스터를 적게(기본 40) 주고 나머지를 계산 스레드들에 균등 분배
+다른 이름: TMA 워프 40개, 수학 워프 232~248개로 레지스터 재할당 / setmaxnreg 로 생산자 워프 레지스터 반납(40/24)·소비자에 재할당(232/240) / setmaxnreg로 생산자 워프그룹 레지스터를 줄이고 소비자(누산기)에 몰아주기 / 생산자 decrease_registers<32>, 소비자 increase_registers<160>
 
 ## 사례
 
@@ -40,7 +40,7 @@ cutlass::arch::warpgroup_reg_alloc<kNumMathRegisters>();    // 수학 워프
 
 ### [jax-ml/jax-triton](../../analyses/jax-ml__jax-triton.md)
 
-- 근거: [https://github.com/jax-ml/jax/blob/dc95f7f19a5a3d8d1e032f4628a35fa15ac13439/docs/pallas/gpu/pipelining.md · emit_pipeline_warp_specialized (memory_registers)](https://github.com/jax-ml/jax-triton/blob/7ce90968589e0a6ff0ce1dfe6a760299704cf262/https://github.com/jax-ml/jax/blob/dc95f7f19a5a3d8d1e032f4628a35fa15ac13439/docs/pallas/gpu/pipelining.md)
+- 근거: [https://github.com/jax-ml/jax/blob/dc95f7f19a5a3d8d1e032f4628a35fa15ac13439/docs/pallas/gpu/pipelining.md · emit_pipeline_warp_specialized (memory_registers)](https://github.com/jax-ml/jax/blob/dc95f7f19a5a3d8d1e032f4628a35fa15ac13439/docs/pallas/gpu/pipelining.md)
 - 학습에 쓰는 법: 직접 CUDA 에선 setmaxnreg 로 생산자 워프그룹 레지스터를 줄이고 소비자에 몰아준다
 - 함정: 스필이 보이면 값을 조정 — 계산 쪽 누산 타일이 크면 메모리 쪽을 더 줄임
 

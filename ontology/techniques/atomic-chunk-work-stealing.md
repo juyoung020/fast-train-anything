@@ -1,4 +1,4 @@
-# 작업 인덱스를 원자 fetch_add(block) 로 덩어리째 가져가는 동적 분배(작업 훔치기), 시작 전후 콜백 (`atomic-chunk-work-stealing`)
+# mjBatch 전용 풀 — 호출자 포함 nthread (`atomic-chunk-work-stealing`)
 
 - 분류: `thread-sync-reduction`
 - 병목: `load-imbalance`, `lock-contention`, `thread-oversubscription`

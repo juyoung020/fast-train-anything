@@ -1,10 +1,10 @@
-# 파라미터 종류별 옵티마이저 분리(은닉 2D=Muon, 임베딩·헤드·게인·바이어스=AdamW) (`hybrid-optimizer-param-groups`)
+# multi_transform/masked — 파라미터 라벨별로 다른 변환(행렬=Muon, 나머지=Adam) (`hybrid-optimizer-param-groups`)
 
 - 분류: `optimizer-design`
 - 병목: `developer-time`, `sample-efficiency`
 - 사용 저장소: 3개
 
-다른 이름: multi_transform/masked — 파라미터 라벨별로 다른 변환(행렬=Muon, 나머지=Adam) / 파라미터 종류별 옵티마이저 분리(2D 은닉=Muon, embed·lm_head·1D=AdamW) / 파라미터 종류별 옵티마이저 분리(은닉 2D=Muon, 임베딩·헤드·게인·바이어스=AdamW)
+다른 이름: 파라미터 종류별 옵티마이저 분리(2D 은닉=Muon, embed·lm_head·1D=AdamW) / 파라미터 종류별 옵티마이저 분리(은닉 2D=Muon, 임베딩·헤드·게인·바이어스=AdamW)
 
 ## 사례
 

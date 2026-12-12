@@ -1,8 +1,10 @@
-# 플래너가 후보 분해를 실제 실행 시간으로 평가(measure_execution_time), ESTIMATE 모드는 연산 수 휴리스틱, 시간 제한(timelimit) 과 wisdom 저장·재사용 (`measured-plan-search`)
+# 플래너가 후보 분해를 실제 실행 시간으로 평가(measure_execution_time) (`measured-plan-search`)
 
 - 분류: `autotuning`
 - 병목: `algorithmic-complexity`, `wallclock-eval-cost`
 - 사용 저장소: 1개
+
+다른 이름: 플래너가 후보 분해를 실제 실행 시간으로 평가(measure_execution_time), ESTIMATE 모드는 연산 수 휴리스틱, 시간 제한(timelimit) 과 wisdom 저장·재사용
 
 ## 사례
 

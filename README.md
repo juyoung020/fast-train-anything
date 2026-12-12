@@ -56,11 +56,12 @@ tfa doctor --fix                      # 임베딩 모델이 없으면 google/emb
 
 | 부품 | 역할 | 상태 |
 |---|---|---|
-| 온톨로지 | 최상위 연구소와 저장소 609개에서 모은 기법 1,904개. 모든 기법에 커밋 고정 출처가 붙어 있음 | 완료 |
-| 카드 배치 (`ontology/cards/placement/`) | 7개 모듈 카드의 기법 4,050건마다 들어갈 자리를 정함: 부품 안, 골격 생성기, 칸 메뉴, 수리 메뉴, 측정·검증 도구, LLM용(v2), 해당 없음(이유 기재) | 완료. `tfa card coverage --placement` 로 빠짐·충돌 0 확인 |
+| 온톨로지 | 저장소 592개 + 문서 출처 17개(논문·블로그, `source_kind: doc`)에서 모은 기법 1,904개. 저장소 근거는 커밋 고정, 문서 근거는 URL. 기법 이름·분류의 정본은 `ontology/TECHNIQUES.md` | 완료 |
+| 카드 배치 (`ontology/cards/placement/`) | 7개 모듈 카드의 기법 4,050건마다 들어갈 자리를 정함: 부품 안, 골격 생성기, 칸 메뉴, 수리 메뉴, 측정·검증 도구, LLM용(v2), 해당 없음(이유 기재) | 완료. `tfa card coverage --placement` PASS: 부품이 실제로 품지 않은 기법은 칸(`slot:`)으로 옮기고 `ontology/cards/parts_backlog.yaml` 에 기록(279건), 칸 종류의 주인 카드가 `none` 으로 뺀 기법은 다른 카드가 그 칸 메뉴에 넣지 못함. 칸 메뉴는 칸당 20개까지(나머지는 검색) |
 | 하네스 (`tfa`) | 기록(`baseline`), 하한 계산(`sol`), 계약서 검사, 골격 생성(`native new`), 적대적 검증(`verify`), 이분 탐색(`bisect`), 학습 동등성(`train-eq`), 수리 감사, 린트, 훅, 보고 | 명령별 테스트 통과. 기록기를 PPO 밖(SAC 등)으로 넓히는 중 |
 | 네이티브 기반 부품 (`native/fta-core`) | 아레나, 스트림, CUDA Graph, 타일·리덕션·스캔, 난수, 융합 MLP, 융합 AdamW/Muon, PPO 손실, GAE, 작은 행렬, 압축 등과 러너 템플릿(그래프 하나로 스텝 실행, 검증 하니스, replay) | 완료. GPU 테스트 36개 통과. 생성된 골격에 연결됨 |
-| 온톨로지 검색 (`tfa onto search`) | 에이전트가 부르는 검색 도구. 기법 id·경로 정확 조회 → EmbeddingGemma 2 벡터 검색. 모델·색인이 없으면 정확 조회 결과만 + `tfa onto index` 안내. 근거를 통째로 주지 않고 짧은 조각 + 출처만 돌려줌. 모델은 로컬 GPU에서 직접 짠 Rust/CUDA로 실행 | 완료 |
+| 온톨로지 검색 (`tfa onto search`) | 에이전트가 부르는 검색 도구. 기법 id·경로 정확 조회 → EmbeddingGemma 2 벡터 검색. 모델·색인이 없으면 정확 조회 결과만 + `tfa onto index` 안내. 근거를 통째로 주지 않고 짧은 조각 + 출처만 돌려줌. 결과는 기법당 한 줄이고, 기법을 뺀 배치(`none`/`v2`)는 `--include-inactive` 를 줄 때만 나옴. 모델은 로컬 GPU에서 직접 짠 Rust/CUDA로 실행 | 완료 |
+| 온톨로지 갱신 (`tfa onto update`) | 저장소 추가·갱신 한 단계: 커밋 고정 fetch → 에이전트용 작업 꾸러미(분석·기법 추출은 에이전트가, 명령은 모델을 부르지 않음) → 근거 검사(경로·심볼이 그 커밋에 실제로 있는지), 옛 id 치환, 새 id 중복(코사인 ≥ 0.88) 거부 → 카탈로그·빌드·카드·배치 → 증분 임베딩 → `validate --strict`·coverage·검색 평가가 안 나빠질 때만 반영, 아니면 통째로 되돌림 | 완료 |
 | 스킬 (`skills/training-fast-anything/`) | 44줄 지도 + 완료 정의 + 역할별 브리프(계획·작업·판정·수리) | 완료. 실제 에이전트로 시험 전 |
 | 평가 세트 (`evals/projects/`) | 카트폴 PPO, 2D 접촉 PPO, 진자 SAC | 완료 |
 | 측정 도구 `fta-prof` | 모든 CPU·GPU 병목을 몇 초 안에 측정하는 통합 도구 | 50개 기능 대부분 완료. CPU Linux·Top-down 등 마무리 중 |
@@ -106,3 +107,22 @@ RAG(정해진 파이프라인이 한 번 검색해 붙여 주는 방식)만 쓰�
 ## 범위
 - v1: 강화학습 + 시뮬레이션, 단일 GPU. 카트폴 PPO로 먼저 검증합니다. v2: LLM.
 - 다 만든 뒤 첫 실제 사용 사례로 사용자의 카트 PPO 학습 환경에 적용해 볼 예정입니다.
+
+## 온톨로지 갱신
+```
+tfa onto update https://github.com/<owner>/<name>[@sha]   # 고정 커밋으로 받아 work/onto-update/<key>/PACKET.md 작성
+#   에이전트가 PACKET.md 대로 out/<key>.yaml · out/<key>.md · out/catalog.yaml 작성
+tfa onto update                                           # 검사·반영·게이트. 배치가 더 필요하면 PLACE.md 를 쓰고 되돌림
+tfa onto update --refresh <owner/name>|all                # 기존 기록을 HEAD 로 다시 고정(바뀐 경우만 꾸러미)
+```
+실패하면 `ontology/`·생성 문서·쓴 분석 파일을 시작 전 상태로 되돌리므로 온톨로지가 어중간한 상태로 남지 않습니다. 기록은 `work/onto-update/LOG.md`.
+
+## 로드맵: 온톨로지가 아직 비어 있는 큰 영역
+v1 목적(Rust 호스트 + CUDA 커널로 RL + 시뮬을 처음부터 다시 짜기) 기준으로 비어 있는 영역. 채울 때는 `tfa onto update` 로 저장소를 넣습니다.
+1. **오프폴리시 RL (SAC·TD3·DQN·리플레이)**: 관련 기법이 3건뿐. GPU 상주 SoA 링 리플레이(그래프 안 쓰기 포인터·무작위 gather·에피소드 경계), 합 트리 PER, 높은 UTD·앙상블 크리틱 배치 GEMM, Polyak 타깃 갱신 융합, tanh-가우시안 log-prob 수치 안정, 장치 안 엔트로피 온도 조정. 후보: leanrl, sbx, torchrl, fast-td3, tdmpc2.
+2. **Rust ↔ CUDA 시스템 공학**: `build.rs`+`nvcc` 커널별 플래그, `#[repr(C)]` FFI 불변식, Windows WDDM(런치 묶기·TDR 2초 피하기), cuBLASLt 휴리스틱 캐시·아레나 워크스페이스, pinned 메모리와 Drop 안전. 후보: cudarc, cubecl, burn, dfdx, NVIDIA 공식 샘플.
+3. **관절 강체·접촉 GPU 물리의 구현 패턴**: ABA/CRBA/RNEA 병렬화 선택, 광역 충돌(SAP·LBVH·공간 해시), 분기 없는 협역(GJK/EPA·SAT·SDF), 접촉 솔버(PGS·TGS·XPBD·ADMM·Newton)의 워프 협동 구현·웜스타트. 후보: mujoco_warp·newton·Genesis·brax·warp 심층 재추출.
+4. **관측·행동·정책 구조**: 픽셀 관측(uint8 정규화 융합·프레임 스택·NHWC 합성곱), 순환 정책의 `done` 마스크 은닉상태·청크 BPTT, 장치 안 행동 샘플링(Gumbel-Max·역CDF), 병렬 Welford 정규화. 후보: PufferLib, SampleFactory, EnvPool, IsaacLab.
+5. **`slot:loss`(1개)·`slot:scan`(8개) 메뉴**: PPO/SAC 손실·기울기 한 패스 융합, `done` 경계 포함 병렬 스캔 GAE·n-step 리턴.
+
+구조 과제(이번에 하지 않음): 기법 80%가 저장소 1곳에만 나오는 단일 사례이고 임베딩 코사인 ≥ 0.88 인 미병합 중복 후보가 약 50쌍, 기법마다 `semantics`(수치 동등 여부)·`tier` 속성이 아직 없음. 7개 카드 배치를 기법당 정본 배치 하나로 합치는 일과 `cardbuild.rs` 규칙의 파일 분리도 남아 있음.

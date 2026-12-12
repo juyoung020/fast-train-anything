@@ -1,10 +1,10 @@
-# 행 번호 하위 3비트로 16B 열 인덱스 XOR(swizzle_better) — 패딩보다 빠름 (`smem-swizzle-bank-conflict`)
+# 공유메모리 인덱스 하위 비트를 행 인덱스 비트로 XOR(128B 라인·128bit 벡터 기준)해 뱅크 충돌 제거, 행이 128B 보다 짧으면 N행마다 바꿈 (`smem-swizzle-bank-conflict`)
 
 - 분류: `memory-layout`
 - 병목: `instruction-throughput`, `latency-bound`, `memory-bandwidth`
 - 사용 저장소: 9개
 
-다른 이름: 128비트 단위 permuted smem — offset = i*stride + (j ^ (i % 8)) (128B 모드) / CuTe Swizzle<B,M,S> — 주소 비트 XOR 로 뱅크 충돌 없는 공유메모리 레이아웃 / XOR 기반 공유메모리 주소 스위즐로 ldmatrix 읽기·쓰기 뱅크 충돌 제거, 변환 주소는 미리 계산 / smem 행마다 16B 청크 위치를 순열(XOR식)로 바꿔 ldmatrix 뱅크 충돌 제거(WMMA는 패딩) / 공유 타일 st 가 열 바이트 크기에 맞춰 32/64/128B 스위즐 자동 선택 / 공유메모리 인덱스 하위 비트를 행 인덱스 비트로 XOR(128B 라인·128bit 벡터 기준)해 뱅크 충돌 제거, 행이 128B 보다 짧으면 N행마다 바꿈 / 공유메모리 인덱스를 행 번호 XOR 로 섞어 16B 블록 읽기·쓰기 모두 뱅크 충돌 0 / 공유메모리 패딩·선형화(스위즐)로 뱅크 충돌 제거 / 행 번호 하위 3비트로 16B 열 인덱스 XOR(swizzle_better) — 패딩보다 빠름
+다른 이름: 128비트 단위 permuted smem — offset = i*stride + (j ^ (i % 8)) (128B 모드) / CuTe Swizzle<B,M,S> — 주소 비트 XOR 로 뱅크 충돌 없는 공유메모리 레이아웃 / XOR 기반 공유메모리 주소 스위즐로 ldmatrix 읽기·쓰기 뱅크 충돌 제거, 변환 주소는 미리 계산 / smem 행마다 16B 청크 위치를 순열(XOR식)로 바꿔 ldmatrix 뱅크 충돌 제거(WMMA는 패딩) / 공유 타일 st 가 열 바이트 크기에 맞춰 32/64/128B 스위즐 자동 선택 / 공유메모리 인덱스를 행 번호 XOR 로 섞어 16B 블록 읽기·쓰기 모두 뱅크 충돌 0 / 공유메모리 패딩·선형화(스위즐)로 뱅크 충돌 제거 / 행 번호 하위 3비트로 16B 열 인덱스 XOR(swizzle_better) — 패딩보다 빠름
 
 ## 사례
 

@@ -4,7 +4,7 @@
 - 병목: `postprocessing-cost`, `wallclock-eval-cost`
 - 사용 저장소: 2개
 
-다른 이름: NoDisplay 모드로 메인 화면 렌더 정지(API·서브창 영상은 유지) / headless=True 면 그림·창·입력 처리와 렌더·저장 헬퍼를 전부 no-op
+다른 이름: NoDisplay 모드로 메인 화면 렌더 정지(API·서브창 영상은 유지)
 
 ## 사례
 

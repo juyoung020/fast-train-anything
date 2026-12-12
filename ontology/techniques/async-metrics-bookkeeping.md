@@ -1,4 +1,4 @@
-# 지표를 GPU 텐서로 쌓아 두고 metrics_collect_interval(기본 5)마다 한꺼번에 CPU로 옮겨 별도 CPU 프로세스 그룹 + 스레드풀에서 비동기 all-reduce·로깅 (`async-metrics-bookkeeping`)
+# 지표를 GPU 텐서로 쌓아 두고 metrics_collect_interval (`async-metrics-bookkeeping`)
 
 - 분류: `postprocessing-reduction`
 - 병목: `gpu-idle`, `host-sync`, `postprocessing-cost`

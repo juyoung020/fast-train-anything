@@ -4,7 +4,7 @@
 - 병목: `memory-bandwidth`, `tensor-core-underuse`
 - 사용 저장소: 2개
 
-다른 이름: channels_last + cudnn.benchmark + 모델 fp16(BN 만 fp32) / channels_last 메모리 형식 + cudnn.benchmark (환경변수로 켜는 실험 토글)
+다른 이름: channels_last + cudnn.benchmark + 모델 fp16(BN 만 fp32)
 
 ## 사례
 

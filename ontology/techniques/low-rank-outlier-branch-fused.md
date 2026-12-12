@@ -1,8 +1,10 @@
-# SVDQuant — 이상치를 16비트 저랭크 가지 L1·L2 로 흡수하고 잔차만 4비트, 저랭크 down 은 활성 양자화 커널에, up 은 4비트 GEMM 에필로그에 융합해 추가 메모리 왕복 제거 (`low-rank-outlier-branch-fused`)
+# SVDQuant — 이상치를 16비트 저랭크 가지 L1·L2 로 흡수하고 잔차만 4비트 (`low-rank-outlier-branch-fused`)
 
 - 분류: `kernel-fusion`
 - 병목: `memory-roundtrip`, `numerical-drift`
 - 사용 저장소: 1개
+
+다른 이름: SVDQuant — 이상치를 16비트 저랭크 가지 L1·L2 로 흡수하고 잔차만 4비트, 저랭크 down 은 활성 양자화 커널에, up 은 4비트 GEMM 에필로그에 융합해 추가 메모리 왕복 제거
 
 ## 사례
 

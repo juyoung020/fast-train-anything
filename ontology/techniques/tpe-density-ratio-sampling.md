@@ -1,10 +1,10 @@
-# hyperopt TPE 로 탐색기 하이퍼파라미터 자체를 튜닝하는 스크립트 (`tpe-density-ratio-sampling`)
+# TPE — 상위 γ 비율(10%, 최대 25개) 좋은/나쁜 시행으로 두 Parzen 밀도를 세우고 l(x)/g(x) 최대 후보(24개 중) 선택 (`tpe-density-ratio-sampling`)
 
 - 분류: `hyperparameter-optimization`
 - 병목: `developer-time`, `sample-efficiency`, `wallclock-eval-cost`
 - 사용 저장소: 2개
 
-다른 이름: TPE — 상위 γ 비율(10%, 최대 25개) 좋은/나쁜 시행으로 두 Parzen 밀도를 세우고 l(x)/g(x) 최대 후보(24개 중) 선택 / hyperopt TPE 로 탐색기 하이퍼파라미터 자체를 튜닝하는 스크립트
+다른 이름: hyperopt TPE 로 탐색기 하이퍼파라미터 자체를 튜닝하는 스크립트
 
 ## 사례
 

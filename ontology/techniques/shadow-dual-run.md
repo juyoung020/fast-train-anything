@@ -1,8 +1,10 @@
-# 원본과 이식본을 나란히 돌려 원본 결과를 반환하고 불일치만 저널에 기록(MODE=old|shadow|new, 단위별 킬 스위치) (`shadow-dual-run`)
+# 원본과 이식본을 나란히 돌려 원본 결과를 반환하고 불일치만 저널에 기록(MODE=old/shadow/new, 단위별 킬 스위치) (`shadow-dual-run`)
 
 - 분류: `verification`
 - 병목: `correctness-risk`
 - 사용 저장소: 1개
+
+다른 이름: 원본과 이식본을 나란히 돌려 원본 결과를 반환하고 불일치만 저널에 기록(MODE=old|shadow|new, 단위별 킬 스위치)
 
 ## 사례
 

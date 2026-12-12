@@ -1,10 +1,10 @@
-# AMX 타일(tmm0~7, 16행x64B) — ldtilecfg, tileloadd 교차 적재로 A/B 재사용, tdpbssd 누산 (`amx-tile-gemm`)
+# AMX 타일 배치 TMM0-2=A(16행씩 3개), TMM3=B, TMM4-6=C — B 타일 하나를 A 3개가 재사용, tdpbssd/tdpbf16ps 누산 (`amx-tile-gemm`)
 
 - 분류: `tensor-cores`
 - 병목: `compute-bound`, `instruction-throughput`, `memory-bandwidth`
 - 사용 저장소: 2개
 
-다른 이름: AMX 타일 배치 TMM0-2=A(16행씩 3개), TMM3=B, TMM4-6=C — B 타일 하나를 A 3개가 재사용, tdpbssd/tdpbf16ps 누산 / AMX 타일(tmm0~7, 16행x64B) — ldtilecfg, tileloadd 교차 적재로 A/B 재사용, tdpbssd 누산
+다른 이름: AMX 타일(tmm0~7, 16행x64B) — ldtilecfg, tileloadd 교차 적재로 A/B 재사용, tdpbssd 누산
 
 ## 사례
 

@@ -1,10 +1,10 @@
-# 하드웨어 가속기 집합(CPU/GPU/NPU)만 지정하면 런타임이 위임·디스패치 자동 선택 (`backend-partition-delegation`)
+# NPU가 못 하는 연산은 ONNX Runtime CPU 작업으로 넘기는 이종 작업 그래프(useORT) (`backend-partition-delegation`)
 
 - 분류: `algo-selection`
 - 병목: `compute-bound`, `developer-time`, `postprocessing-cost`
 - 사용 저장소: 3개
 
-다른 이름: NPU가 못 하는 연산은 ONNX Runtime CPU 작업으로 넘기는 이종 작업 그래프(useORT) / 연산자 지원 검사(dtype·제약)로 부분그래프를 가속기 백엔드에 위임, 나머지는 이식형 커널 / 하드웨어 가속기 집합(CPU/GPU/NPU)만 지정하면 런타임이 위임·디스패치 자동 선택
+다른 이름: 연산자 지원 검사(dtype·제약)로 부분그래프를 가속기 백엔드에 위임, 나머지는 이식형 커널 / 하드웨어 가속기 집합(CPU/GPU/NPU)만 지정하면 런타임이 위임·디스패치 자동 선택
 
 ## 사례
 

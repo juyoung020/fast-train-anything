@@ -1,4 +1,4 @@
-# 실행 시 읽은 L2 캐시 크기로 GEMM 타일 M/N/K 결정, K는 균등 분할 (`cache-size-tile-selection`)
+# queryCacheSizes 로 L1/L2/L3·코어당 L3 몫을 읽어 kc(L1 에 mr×kc lhs + kc×nr rhs + 결과 블록) (`cache-size-tile-selection`)
 
 - 분류: `cache-blocking`
 - 병목: `cache-miss`, `memory-bandwidth`

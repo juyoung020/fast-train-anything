@@ -1,10 +1,10 @@
-# 스레드당 COARSE_FACTOR개 원소를 먼저 누적한 뒤 블록 축약 (`thread-coarsening`)
+# 스레드 하나가 여러 원소를 먼저 누적한 뒤 트리 축약(스레드 거칠게 하기) (`thread-coarsening`)
 
 - 분류: `kernel-structure`
 - 병목: `instruction-throughput`, `thread-oversubscription`
 - 사용 저장소: 2개
 
-다른 이름: 스레드 하나가 여러 원소를 먼저 누적한 뒤 트리 축약(스레드 거칠게 하기) / 스레드당 COARSE_FACTOR개 원소를 먼저 누적한 뒤 블록 축약
+다른 이름: 스레드당 COARSE_FACTOR개 원소를 먼저 누적한 뒤 블록 축약
 
 ## 사례
 

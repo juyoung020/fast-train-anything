@@ -1,8 +1,10 @@
-# 한 MoE 층 호출에 같은 모양 마이크로배치 여럿을 넣고 단계별로 번갈아 돌려(attn·gate→pre-dispatch→dispatch→expert→combine) 한 배치의 EP dispatch/combine 통신을 다른 배치의 전문가 계산 뒤에 숨김 (`domino-ep-microbatch-overlap`)
+# 한 MoE 층 호출에 같은 모양 마이크로배치 여럿을 넣고 단계별로 번갈아 돌려 (`domino-ep-microbatch-overlap`)
 
 - 분류: `communication-overlap`
 - 병목: `communication`, `gpu-idle`
 - 사용 저장소: 1개
+
+다른 이름: 한 MoE 층 호출에 같은 모양 마이크로배치 여럿을 넣고 단계별로 번갈아 돌려(attn·gate→pre-dispatch→dispatch→expert→combine) 한 배치의 EP dispatch/combine 통신을 다른 배치의 전문가 계산 뒤에 숨김
 
 ## 사례
 

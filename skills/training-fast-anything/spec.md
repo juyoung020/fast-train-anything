@@ -1,8 +1,10 @@
 # spec.yaml — what the reference computes
 
 Written once by `tfa baseline` (the shim records the reference during the start measurement) to `.tfa/baseline/spec.yaml`.
-Type: `harness/src/spec_types.rs`. Full example: `harness/tests/fixtures/cartpole_ppo/spec.yaml`. Read-only for every role;
-the planner adds items only to answer `tfa spec ask` questions.
+Type: `harness/src/spec_types.rs`. Full example: `harness/tests/fixtures/cartpole_ppo/spec.yaml`. Read-only for every role but the planner,
+who owns the computation description: it adds items (what is computed: equations, constants, order of operations)
+and, when the reference computes from data files (model tables, aircraft/robot descriptions), transcribes what is
+computed into `.tfa/baseline/spec.d/` so workers never need the reference. Recorded truth stays locked.
 
 | key | content |
 |---|---|

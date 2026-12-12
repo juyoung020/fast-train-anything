@@ -4,7 +4,7 @@
 - 병목: `correctness-risk`
 - 사용 저장소: 2개
 
-다른 이름: FixedUpdate 고정 타임스텝 누적기 / 렌더 프레임과 분리된 고정 dt 누적기 루프
+다른 이름: FixedUpdate 고정 타임스텝 누적기
 
 ## 사례
 

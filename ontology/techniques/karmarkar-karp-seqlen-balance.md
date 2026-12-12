@@ -4,7 +4,7 @@
 - 병목: `load-imbalance`, `straggler`
 - 사용 저장소: 2개
 
-다른 이름: 마이크로배치 패킹 알고리즘 선택 — FFD(기본) 또는 Karmarkar-Karp / 시퀀스 작업량(24576·L + L²)을 Karmarkar-Karp 차분법으로 DP 랭크·마이크로배치에 균등 분할
+다른 이름: 마이크로배치 패킹 알고리즘 선택 — FFD(기본) 또는 Karmarkar-Karp
 
 ## 사례
 

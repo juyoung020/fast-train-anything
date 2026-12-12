@@ -1,8 +1,10 @@
-# 작업자·스케줄러가 장치 메모리 큐 끝 인덱스를 ld.acquire 로 폴링, 비었으면 __nanosleep(10) 으로 메모리 시스템 부하를 줄임, 대량 작업 이벤트는 방송 큐로 (`device-work-queue-polling`)
+# 작업자·스케줄러가 장치 메모리 큐 끝 인덱스를 ld.acquire 로 폴링 (`device-work-queue-polling`)
 
 - 분류: `thread-sync-reduction`
 - 병목: `load-imbalance`, `lock-contention`, `memory-bandwidth`
 - 사용 저장소: 1개
+
+다른 이름: 작업자·스케줄러가 장치 메모리 큐 끝 인덱스를 ld.acquire 로 폴링, 비었으면 __nanosleep(10) 으로 메모리 시스템 부하를 줄임, 대량 작업 이벤트는 방송 큐로
 
 ## 사례
 

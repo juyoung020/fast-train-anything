@@ -1,4 +1,4 @@
-# PackMatrixA/PackMatrixB 로 연속 버퍼에 재배치(B 는 한 번만 패킹해 재사용) (`gemm-operand-packing`)
+# A 는 L2 로 한 번 패킹(ICOPY), B 는 3*UNROLL_N 열씩 잘게 패킹(OCOPY) 하고 곧바로 커널 호출 (`gemm-operand-packing`)
 
 - 분류: `cache-blocking`
 - 병목: `cache-miss`, `memory-bandwidth`, `uncoalesced-access`

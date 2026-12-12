@@ -1,4 +1,4 @@
-# 장치 메모리는 CUDA VMM 위 스트림 인지 풀, 핀 메모리는 cudaMallocHost 위 풀, 사전 할당 API (`stream-aware-memory-pool`)
+# cudaMallocAsync/cudaFreeAsync 와 메모리 풀 (`stream-aware-memory-pool`)
 
 - 분류: `memory-layout`
 - 병목: `gpu-idle`, `host-sync`, `memory-capacity`

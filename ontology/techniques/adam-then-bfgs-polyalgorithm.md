@@ -1,10 +1,10 @@
 # 결정론적 손실이면 Adam으로 거칠게 → BFGS로 마무리하는 폴리알고리즘 (`adam-then-bfgs-polyalgorithm`)
 
-- 분류: `gradient-based`
+- 분류: `algo-selection`
 - 병목: `ill-conditioning`, `iteration-count`
 - 사용 저장소: 2개
 
-다른 이름: Adam 으로 거칠게 → L-BFGS 로 마무리 / 결정론적 손실이면 Adam으로 거칠게 → BFGS로 마무리하는 폴리알고리즘
+다른 이름: Adam 으로 거칠게 → L-BFGS 로 마무리
 
 ## 사례
 

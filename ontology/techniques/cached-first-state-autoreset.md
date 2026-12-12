@@ -1,10 +1,10 @@
-# 자동 리셋 없는 변형(NoAutoReset)을 따로 제공해 트레이너가 리셋 풀·배치 리셋 전략을 선택 (`cached-first-state-autoreset`)
+# 리셋 때 새 초기화 대신 저장된 첫 상태·첫 관측으로 jnp.where 교체, 진짜 리셋은 평가 주기마다 num_resets_per_eval 회 (`cached-first-state-autoreset`)
 
 - 분류: `training-loop`
 - 병목: `branch-divergence`, `wallclock-eval-cost`
 - 사용 저장소: 2개
 
-다른 이름: 리셋 때 새 초기화 대신 저장된 첫 상태·첫 관측으로 jnp.where 교체, 진짜 리셋은 평가 주기마다 num_resets_per_eval 회 / 자동 리셋 없는 변형(NoAutoReset)을 따로 제공해 트레이너가 리셋 풀·배치 리셋 전략을 선택
+다른 이름: 자동 리셋 없는 변형(NoAutoReset)을 따로 제공해 트레이너가 리셋 풀·배치 리셋 전략을 선택
 
 ## 사례
 

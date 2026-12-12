@@ -8,6 +8,6 @@
 
 ### [ref/google](../../analyses/ref__google.md)
 
-- 근거: [https://github.com/AI-Hypercomputer/maxtext/blob/2fd863b8ff3ddc86b84448529203764a35d080b3/docs/run_maxtext/run_maxtext_elastic_training.md · elastic_retry](https://github.com/ref/google/blob/0000000000000000000000000000000000000000/https://github.com/AI-Hypercomputer/maxtext/blob/2fd863b8ff3ddc86b84448529203764a35d080b3/docs/run_maxtext/run_maxtext_elastic_training.md)
+- 근거: [https://github.com/AI-Hypercomputer/maxtext/blob/2fd863b8ff3ddc86b84448529203764a35d080b3/docs/run_maxtext/run_maxtext_elastic_training.md · elastic_retry](https://github.com/AI-Hypercomputer/maxtext/blob/2fd863b8ff3ddc86b84448529203764a35d080b3/docs/run_maxtext/run_maxtext_elastic_training.md)
 - 학습에 쓰는 법: 장애 복구 시 컴파일 시간 절약
 

@@ -1,8 +1,10 @@
-# 미수렴 world 수(nsolving)를 장치 배열로 두고 wp.capture_while 로 반복, sleep·wake 는 capture_if (`conditional-graph-nodes`)
+# 수렴 루프를 장치 조건 노드로 (`conditional-graph-nodes`)
 
 - 분류: `launch-sync`
 - 병목: `gpu-idle`, `host-sync`
 - 사용 저장소: 1개
+
+다른 이름: 미수렴 world 수(nsolving)를 장치 배열로 두고 wp.capture_while 로 반복, sleep·wake 는 capture_if
 
 ## 사례
 

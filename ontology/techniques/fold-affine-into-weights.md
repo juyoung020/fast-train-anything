@@ -1,10 +1,10 @@
-# 정규화층의 채널 스케일(·편향)을 바로 뒤 Linear 가중치에 접어 넣어 실행 연산 제거 (`fold-affine-into-weights`)
+# conv/linear 뒤의 BatchNorm·scale·bias·add, 앞의 pad를 가중치·바이어스·패딩 인자에 상수 접기 (`fold-affine-into-weights`)
 
 - 분류: `kernel-fusion`
 - 병목: `launch-overhead`, `memory-roundtrip`, `numerical-drift`
 - 사용 저장소: 3개
 
-다른 이름: BatchNorm을 conv/depthwise 가중치·바이어스에 접기 / conv/linear 뒤의 BatchNorm·scale·bias·add, 앞의 pad를 가중치·바이어스·패딩 인자에 상수 접기 / 정규화층의 채널 스케일(·편향)을 바로 뒤 Linear 가중치에 접어 넣어 실행 연산 제거
+다른 이름: BatchNorm을 conv/depthwise 가중치·바이어스에 접기 / 정규화층의 채널 스케일(·편향)을 바로 뒤 Linear 가중치에 접어 넣어 실행 연산 제거
 
 ## 사례
 

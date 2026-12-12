@@ -1,10 +1,10 @@
-# 배열 연산 사슬을 하나의 GPU 셰이더(WGSL)로 융합, 리덕션·matmul 경계에서 끊기 (`elementwise-chain-fusion`)
+# RMSNorm+RoPE+[B,S,HD]→[B,H,S,D] 전치를 한 Pallas 커널로(HBM 3패스→1~2패스), exact 모드는 0 ULP (`elementwise-chain-fusion`)
 
 - 분류: `kernel-fusion`
 - 병목: `launch-overhead`, `memory-bandwidth`, `memory-roundtrip`
 - 사용 저장소: 3개
 
-다른 이름: RMSNorm+RoPE+[B,S,HD]→[B,H,S,D] 전치를 한 Pallas 커널로(HBM 3패스→1~2패스), exact 모드는 0 ULP / torch.compile이 만든 Triton 코드를 읽고 add+mul+활성화를 하나의 커널로 융합 / 배열 연산 사슬을 하나의 GPU 셰이더(WGSL)로 융합, 리덕션·matmul 경계에서 끊기
+다른 이름: torch.compile이 만든 Triton 코드를 읽고 add+mul+활성화를 하나의 커널로 융합 / 배열 연산 사슬을 하나의 GPU 셰이더(WGSL)로 융합, 리덕션·matmul 경계에서 끊기
 
 ## 사례
 
@@ -18,7 +18,7 @@
 
 ### [gpu-mode/lectures](../../analyses/gpu-mode__lectures.md)
 
-- 근거: [lecture_018/kernels/triton_fused_add_mul_activation.py · fused add-mul-activation](https://github.com/gpu-mode/lectures/blob/09a09b68a691f979e1add2d5b0c6955b245bef42/lecture_018/kernels/triton_fused_add_mul_activation.py), [lecture_018/torch_compile_generated_triton.py · inductor 생성 코드](https://github.com/gpu-mode/lectures/blob/09a09b68a691f979e1add2d5b0c6955b245bef42/lecture_018/torch_compile_generated_triton.py), [https://horace.io/brrr_intro.html · operator fusion — x.cos().cos() 전역 읽기·쓰기 4 → 2](https://github.com/gpu-mode/lectures/blob/09a09b68a691f979e1add2d5b0c6955b245bef42/https://horace.io/brrr_intro.html)
+- 근거: [lecture_018/kernels/triton_fused_add_mul_activation.py · fused add-mul-activation](https://github.com/gpu-mode/lectures/blob/09a09b68a691f979e1add2d5b0c6955b245bef42/lecture_018/kernels/triton_fused_add_mul_activation.py), [lecture_018/torch_compile_generated_triton.py · inductor 생성 코드](https://github.com/gpu-mode/lectures/blob/09a09b68a691f979e1add2d5b0c6955b245bef42/lecture_018/torch_compile_generated_triton.py), [https://horace.io/brrr_intro.html · operator fusion — x.cos().cos() 전역 읽기·쓰기 4 → 2](https://horace.io/brrr_intro.html)
 - 학습에 쓰는 법: 관측 정규화·보상 계산 같은 원소별 연산 사슬을 한 커널로
 - 함정: TORCH_LOGS로 융합 결과 확인 후 수동 커널 여부 결정
 

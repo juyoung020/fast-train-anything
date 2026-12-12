@@ -1,4 +1,4 @@
-# 입력 채널 스케일 s = (평균 활성 크기)^α 를 α 20단계 격자로 탐색해 양자화 전후 블록 출력 MSE 최소 선택, 스케일은 앞 LayerNorm·선형층에 흡수 (`awq-activation-aware-scale-search`)
+# AWQ — 채널 스케일 s = x_mean^r / w_mean^(1-r) 를 r 격자(기본 20점)로 탐색 (`awq-activation-aware-scale-search`)
 
 - 분류: `quantization`
 - 병목: `memory-bandwidth`, `numerical-drift`, `wallclock-eval-cost`

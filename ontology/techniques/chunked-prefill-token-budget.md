@@ -1,10 +1,10 @@
-# 청크 프리필 요청 큐 (`chunked-prefill-token-budget`)
+# 긴 프롬프트를 청크 단위로 prefill (Pallas chunked_prefill_attention) (`chunked-prefill-token-budget`)
 
 - 분류: `scheduling-batching`
 - 병목: `load-imbalance`, `memory-capacity`, `tail-latency`
 - 사용 저장소: 3개
 
-다른 이름: 긴 프롬프트를 청크 단위로 prefill (Pallas chunked_prefill_attention) / 스텝마다 토큰 예산을 정하고 긴 프리필을 잘라 디코드와 한 배치에 섞음 / 청크 프리필 요청 큐
+다른 이름: 스텝마다 토큰 예산을 정하고 긴 프리필을 잘라 디코드와 한 배치에 섞음 / 청크 프리필 요청 큐
 
 ## 사례
 

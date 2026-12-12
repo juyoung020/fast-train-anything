@@ -8,7 +8,7 @@
 
 ### [ref/zhipu](../../analyses/ref__zhipu.md)
 
-- 근거: [https://arxiv.org/abs/2508.06471 · slime mixed precision](https://github.com/ref/zhipu/blob/0000000000000000000000000000000000000000/https://arxiv.org/abs/2508.06471)
+- 근거: [https://arxiv.org/abs/2508.06471 · slime mixed precision](https://arxiv.org/abs/2508.06471)
 - 학습에 쓰는 법: 롤아웃 처리량 상승.
 - 함정: 학습-추론 확률 불일치 증가 — IS 보정 필요
 

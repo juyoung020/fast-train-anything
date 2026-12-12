@@ -1,10 +1,10 @@
 # 비동기 섬 모델 — 섬마다 독립 진화, 토폴로지 따라 이주(병렬성과 다양성을 동시에) (`island-model-parallel-evolution`)
 
-- 분류: `gradient-free`
+- 분류: `cpu-parallel`
 - 병목: `communication`, `load-imbalance`, `wallclock-eval-cost`
 - 사용 저장소: 2개
 
-다른 이름: 다중 개체군(섬)을 코어마다 돌리고 상위 개체만 주기적 이주 / 비동기 섬 모델 — 섬마다 독립 진화, 토폴로지 따라 이주(병렬성과 다양성을 동시에)
+다른 이름: 다중 개체군(섬)을 코어마다 돌리고 상위 개체만 주기적 이주
 
 ## 사례
 

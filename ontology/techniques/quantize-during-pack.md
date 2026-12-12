@@ -1,8 +1,10 @@
-# LHS(활성) 를 행마다 동적 int8 양자화하면서 동시에 커널용 블록 배치로 패킹(kai_lhs_quant_pack_qai8dxp_f32), 행 스케일·오프셋을 패킹 버퍼에 같이 저장 (`quantize-during-pack`)
+# LHS(활성) 를 행마다 동적 int8 양자화하면서 동시에 커널용 블록 배치로 패킹(kai_lhs_quant_pack_qai8dxp_f32) (`quantize-during-pack`)
 
 - 분류: `quantization`
 - 병목: `memory-roundtrip`, `preprocessing-cost`
 - 사용 저장소: 1개
+
+다른 이름: LHS(활성) 를 행마다 동적 int8 양자화하면서 동시에 커널용 블록 배치로 패킹(kai_lhs_quant_pack_qai8dxp_f32), 행 스케일·오프셋을 패킹 버퍼에 같이 저장
 
 ## 사례
 

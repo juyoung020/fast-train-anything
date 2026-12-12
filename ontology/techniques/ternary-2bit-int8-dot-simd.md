@@ -1,8 +1,10 @@
-# 삼진 가중치를 2비트 4개/바이트로 패킹 → 시프트·마스크(0x03)로 풀고 INT8 활성과 _mm256_maddubs_epi16(NEON vdotq_s32)로 곱해 INT16 누적 32회 후 madd 로 INT32 확장 (`ternary-2bit-int8-dot-simd`)
+# 삼진 가중치를 2비트 4개/바이트로 패킹 → 시프트·마스크 (`ternary-2bit-int8-dot-simd`)
 
 - 분류: `simd-intrinsics`
 - 병목: `instruction-throughput`, `memory-bandwidth`
 - 사용 저장소: 1개
+
+다른 이름: 삼진 가중치를 2비트 4개/바이트로 패킹 → 시프트·마스크(0x03)로 풀고 INT8 활성과 _mm256_maddubs_epi16(NEON vdotq_s32)로 곱해 INT16 누적 32회 후 madd 로 INT32 확장
 
 ## 사례
 

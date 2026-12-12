@@ -4,7 +4,7 @@
 - 병목: `dataloader-stall`, `preprocessing-cost`, `serialization`
 - 사용 저장소: 2개
 
-다른 이름: VAE latent·텍스트 임베딩을 미리 계산해 tfrecord 로 캐시(load_tfrecord_cached) / 원본(CSV·엑셀 등)을 한 번 Parquet 로 변환, 있으면 건너뜀, 압축은 lz4(속도)/zstd(크기) 선택
+다른 이름: VAE latent·텍스트 임베딩을 미리 계산해 tfrecord 로 캐시(load_tfrecord_cached)
 
 ## 사례
 

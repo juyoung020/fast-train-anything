@@ -1,4 +1,4 @@
-# 시간에 따라 바뀌는 모든 것을 mjData 하나에 — 스레드당 mjData 1개, mjModel 은 읽기전용 공유, 동기화 없음, 스레드 수=코어 수·작업 수동 분배 (`per-thread-model-data-pool`)
+# 시간에 따라 바뀌는 모든 것을 mjData 하나에 (`per-thread-model-data-pool`)
 
 - 분류: `thread-sync-reduction`
 - 병목: `cache-miss`, `load-imbalance`, `lock-contention`, `thread-oversubscription`

@@ -1,4 +1,4 @@
-# 힘 잔차·변위 증분·반복 상한 3중 수렴 판정 (`objective-based-convergence`)
+# 목적량(힘 등)으로 수렴 판정 (`objective-based-convergence`)
 
 - 분류: `convergence-control`
 - 병목: `iteration-count`, `wallclock-eval-cost`

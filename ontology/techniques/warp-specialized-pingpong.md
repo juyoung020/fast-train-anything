@@ -1,10 +1,10 @@
-# 워프 특화 — TMA 생산자 워프그룹 + wgmma 소비자 워프그룹 2개, 핑퐁(서로 다른 타일, 에필로그와 MMA 겹침) (`warp-specialized-pingpong`)
+# 메모리 스레드(워프그룹) 1 + 계산 워프그룹 2, 계산 스레드는 RHS 열을 나눠 같은 LHS 공유, 누산기는 compute_context 안에서만 생성 (`warp-specialized-pingpong`)
 
 - 분류: `async-pipelining`
 - 병목: `gpu-idle`, `latency-bound`, `register-pressure`, `tensor-core-underuse`
 - 사용 저장소: 5개
 
-다른 이름: FA3 생산자 워프(TMA) + 소비자 워프그룹 2~3개, 명명 배리어로 워프그룹 간 GEMM 교대(softmax 와 상대 GEMM 겹침) / tl.range(..., warp_specialize=True) — 컴파일러 자동 워프 특화(로드/MMA/softmax 분할) / 메모리 스레드(워프그룹) 1 + 계산 워프그룹 2, 계산 스레드는 RHS 열을 나눠 같은 LHS 공유, 누산기는 compute_context 안에서만 생성 / 생산자 워프그룹(TMA 로더) 1 + 소비자 워프그룹 3, 세마포어(mbarrier) 링으로 K/V 다단 버퍼 / 워프 특화 — TMA 생산자 워프그룹 + wgmma 소비자 워프그룹 2개, 핑퐁(서로 다른 타일, 에필로그와 MMA 겹침)
+다른 이름: FA3 생산자 워프(TMA) + 소비자 워프그룹 2~3개, 명명 배리어로 워프그룹 간 GEMM 교대(softmax 와 상대 GEMM 겹침) / tl.range(..., warp_specialize=True) — 컴파일러 자동 워프 특화(로드/MMA/softmax 분할) / 생산자 워프그룹(TMA 로더) 1 + 소비자 워프그룹 3, 세마포어(mbarrier) 링으로 K/V 다단 버퍼 / 워프 특화 — TMA 생산자 워프그룹 + wgmma 소비자 워프그룹 2개, 핑퐁(서로 다른 타일, 에필로그와 MMA 겹침)
 
 ## 사례
 
@@ -53,7 +53,7 @@ math_wg_order_barrier.wait();       // 에필로그도 순서대로 → 한쪽 �
 
 ### [jax-ml/jax-triton](../../analyses/jax-ml__jax-triton.md)
 
-- 근거: [https://github.com/jax-ml/jax/blob/dc95f7f19a5a3d8d1e032f4628a35fa15ac13439/jax/experimental/pallas/ops/gpu/hopper_matmul_mgpu.py · emit_pipeline_warp_specialized (num_compute_wgs=2)](https://github.com/jax-ml/jax-triton/blob/7ce90968589e0a6ff0ce1dfe6a760299704cf262/https://github.com/jax-ml/jax/blob/dc95f7f19a5a3d8d1e032f4628a35fa15ac13439/jax/experimental/pallas/ops/gpu/hopper_matmul_mgpu.py)
+- 근거: [https://github.com/jax-ml/jax/blob/dc95f7f19a5a3d8d1e032f4628a35fa15ac13439/jax/experimental/pallas/ops/gpu/hopper_matmul_mgpu.py · emit_pipeline_warp_specialized (num_compute_wgs=2)](https://github.com/jax-ml/jax/blob/dc95f7f19a5a3d8d1e032f4628a35fa15ac13439/jax/experimental/pallas/ops/gpu/hopper_matmul_mgpu.py)
 - 학습에 쓰는 법: 큰 배치 정책·가치망 GEMM 커널의 표준 구조
 - 함정: 누산기를 메모리 스레드 쪽에서 만들면 그 스레드 레지스터를 낭비해 스필
 

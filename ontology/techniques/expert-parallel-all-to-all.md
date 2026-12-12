@@ -1,10 +1,10 @@
-# all-to-all 과 전문가 FFN 을 용량 축으로 degree 조각 나눠 파이프라인 겹침 (`expert-parallel-all-to-all`)
+# MoE 토큰을 전문가별로 permute 후 all-to-all(또는 DeepEP/HybridEP)로 디스패치·결합, 퓨즈드 permute와 공유 전문가 겹침 (`expert-parallel-all-to-all`)
 
 - 분류: `parallelism-model`
 - 병목: `communication`, `gpu-idle`, `load-imbalance`
 - 사용 저장소: 2개
 
-다른 이름: MoE 토큰을 전문가별로 permute 후 all-to-all(또는 DeepEP/HybridEP)로 디스패치·결합, 퓨즈드 permute와 공유 전문가 겹침 / all-to-all 과 전문가 FFN 을 용량 축으로 degree 조각 나눠 파이프라인 겹침
+다른 이름: all-to-all 과 전문가 FFN 을 용량 축으로 degree 조각 나눠 파이프라인 겹침
 
 ## 사례
 

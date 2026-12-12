@@ -1,10 +1,10 @@
-# 출력 투영(LM 헤드)을 청크 안에서 수행하며 청크별 교차 엔트로피 합산, CE 함수만 컴파일 (`fused-linear-cross-entropy`)
+# LM 헤드 matmul + CE 를 토큰 청크 단위로 — 청크 로짓만 만들고 즉시 손실·기울기 계산, 로짓 버퍼 재사용 (`fused-linear-cross-entropy`)
 
 - 분류: `kernel-fusion`
 - 병목: `activation-memory`, `memory-bandwidth`, `memory-capacity`
 - 사용 저장소: 5개
 
-다른 이름: LM 헤드 matmul + CE 를 토큰 청크 단위로 — 청크 로짓만 만들고 즉시 손실·기울기 계산, 로짓 버퍼 재사용 / LM 헤드 matmul 과 교차 엔트로피·로그확률을 한 커널에서(로짓 텐서 미생성) / 은닉→어휘 투영을 어휘 타일별로 하며 온라인 logsumexp 통계만 누적(전체 로짓 미생성) / 정답 로짓은 인덱스 내적, logsumexp 는 matmul 타일 안에서 즉석 축약(로짓 미생성) / 출력 투영(LM 헤드)을 청크 안에서 수행하며 청크별 교차 엔트로피 합산, CE 함수만 컴파일
+다른 이름: LM 헤드 matmul 과 교차 엔트로피·로그확률을 한 커널에서(로짓 텐서 미생성) / 은닉→어휘 투영을 어휘 타일별로 하며 온라인 logsumexp 통계만 누적(전체 로짓 미생성) / 정답 로짓은 인덱스 내적, logsumexp 는 matmul 타일 안에서 즉석 축약(로짓 미생성) / 출력 투영(LM 헤드)을 청크 안에서 수행하며 청크별 교차 엔트로피 합산, CE 함수만 컴파일
 
 ## 사례
 

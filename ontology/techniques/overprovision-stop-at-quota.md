@@ -1,8 +1,10 @@
-# 필요한 인구 수보다 많은 자손(n_offsprings)을 만들어 Pool.imap_unordered 로 완료 순서대로 받고, 수렴한 개체가 population_size 에 도달하면 즉시 풀과 남은 XFOIL/MSES 자식 프로세스를 종료 (`overprovision-stop-at-quota`)
+# 필요한 인구 수보다 많은 자손(n_offsprings)을 만들어 Pool.imap_unordered 로 완료 순서대로 받고 (`overprovision-stop-at-quota`)
 
 - 분류: `scheduling-batching`
 - 병목: `straggler`, `tail-latency`
 - 사용 저장소: 1개
+
+다른 이름: 필요한 인구 수보다 많은 자손(n_offsprings)을 만들어 Pool.imap_unordered 로 완료 순서대로 받고, 수렴한 개체가 population_size 에 도달하면 즉시 풀과 남은 XFOIL/MSES 자식 프로세스를 종료
 
 ## 사례
 

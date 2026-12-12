@@ -8,6 +8,6 @@
 
 ### [ref/google](../../analyses/ref__google.md)
 
-- 근거: [https://arxiv.org/abs/2503.19786 · Section 2.2 Distillation](https://github.com/ref/google/blob/0000000000000000000000000000000000000000/https://arxiv.org/abs/2503.19786)
+- 근거: [https://arxiv.org/abs/2503.19786 · Section 2.2 Distillation](https://arxiv.org/abs/2503.19786)
 - 학습에 쓰는 법: 어휘가 큰 모델 증류 저장·전송 비용 절감
 

@@ -1,4 +1,4 @@
-# 변형을 별도 프로세스로 교대 실행해 중앙값 비교 (`interleaved-ab-measurement`)
+# 기준선 저장 없이 두 git ref 를 같은 기계에서 교대 실행(새 인터프리터 (`interleaved-ab-measurement`)
 
 - 분류: `measurement`
 - 병목: `measurement-error`, `thread-oversubscription`

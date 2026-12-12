@@ -4,7 +4,7 @@
 - 병목: `compute-bound`, `numerical-drift`
 - 사용 저장소: 2개
 
-다른 이름: SmoothQuant 수정자(정규화→Linear 매핑 자동 추론, 동적 매핑) / 활성 이상치를 채널 스케일로 가중치에 옮기는 동등 변환(앞 LayerNorm 에 접어 넣어 실행 비용 0)
+다른 이름: SmoothQuant 수정자(정규화→Linear 매핑 자동 추론, 동적 매핑)
 
 ## 사례
 

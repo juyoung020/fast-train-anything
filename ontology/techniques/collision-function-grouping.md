@@ -1,8 +1,10 @@
-# geom 쌍을 (유형1, 유형2, 메시 크기 등) 키로 묶어 충돌 함수별로 vmap, 함수별 접촉 수 상한(max_contact_points·max_geom_pairs) (`collision-function-grouping`)
+# geom 쌍을 (유형1, 유형2, 메시 크기 등) 키로 묶어 충돌 함수별로 vmap (`collision-function-grouping`)
 
 - 분류: `contact-collision`
 - 병목: `branch-divergence`, `memory-capacity`, `recompilation`
 - 사용 저장소: 1개
+
+다른 이름: geom 쌍을 (유형1, 유형2, 메시 크기 등) 키로 묶어 충돌 함수별로 vmap, 함수별 접촉 수 상한(max_contact_points·max_geom_pairs)
 
 ## 사례
 

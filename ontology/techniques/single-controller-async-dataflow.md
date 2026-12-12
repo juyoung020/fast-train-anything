@@ -8,7 +8,7 @@
 
 ### [ref/google](../../analyses/ref__google.md)
 
-- 근거: [https://arxiv.org/abs/2203.12533 · abstract](https://github.com/ref/google/blob/0000000000000000000000000000000000000000/https://arxiv.org/abs/2203.12533)
+- 근거: [https://arxiv.org/abs/2203.12533 · abstract](https://arxiv.org/abs/2203.12533)
 - 효과: claim: ~100% accelerator utilization on 2048 TPUs SPMD; 16-stage pipeline comparable; source: https://arxiv.org/abs/2203.12533; conditions: MLSys 2022
 - 학습에 쓰는 법: 멀티 포드·파이프라인을 한 프로세스에서
 

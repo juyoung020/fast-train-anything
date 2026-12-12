@@ -1,10 +1,10 @@
-# 정렬 안 맞는 앞부분만 스칼라로 처리하고 나머지는 128비트 벡터 적재 (`vectorized-128bit-loads`)
+# 마지막 축 바이트가 16의 배수·주소 16B 정렬·stride 정렬일 때만 float4 로 전역↔타일 복사(런타임 검사, aligned=True면 컴파일 검사) (`vectorized-128bit-loads`)
 
 - 분류: `memory-layout`
 - 병목: `instruction-throughput`, `memory-bandwidth`, `uncoalesced-access`
 - 사용 저장소: 8개
 
-다른 이름: Coalesce 패스가 축 정보(contiguity·divisibility)로 스레드당 128비트 벡터화 자동 선택 / SGEMV 행을 float4로 재해석해 4원소씩 적재 / TV 레이아웃으로 스레드당 128비트(FP32 4 / BF16 8) 연속 + cp.async GMEM→SMEM 후 레지스터 / dtype 무관 128비트(int4) 패킹 구조체로 LDG.128/STS.128 강제 / float4(128비트) 벡터 로드·스토어와 A 타일 전치 저장 / int4/float4 128비트 적재·저장 + A 타일 smem 전치로 LDS.128 가능하게 / 마지막 축 바이트가 16의 배수·주소 16B 정렬·stride 정렬일 때만 float4 로 전역↔타일 복사(런타임 검사, aligned=True면 컴파일 검사) / 정렬 안 맞는 앞부분만 스칼라로 처리하고 나머지는 128비트 벡터 적재
+다른 이름: Coalesce 패스가 축 정보(contiguity·divisibility)로 스레드당 128비트 벡터화 자동 선택 / SGEMV 행을 float4로 재해석해 4원소씩 적재 / TV 레이아웃으로 스레드당 128비트(FP32 4 / BF16 8) 연속 + cp.async GMEM→SMEM 후 레지스터 / dtype 무관 128비트(int4) 패킹 구조체로 LDG.128/STS.128 강제 / float4(128비트) 벡터 로드·스토어와 A 타일 전치 저장 / int4/float4 128비트 적재·저장 + A 타일 smem 전치로 LDS.128 가능하게 / 정렬 안 맞는 앞부분만 스칼라로 처리하고 나머지는 128비트 벡터 적재
 
 ## 사례
 
@@ -60,7 +60,7 @@ __device__ Packed128<E> load128(const E* a) {
 
 ### [leimao/CUDA-GEMM-Optimization](../../analyses/leimao__CUDA-GEMM-Optimization.md)
 
-- 근거: [src/05_2d_block_tiling_2d_thread_tiling_matrix_transpose_vectorized_memory_access.cu · load_data_to_shared_memory_transposed_vectorized](https://github.com/leimao/CUDA-GEMM-Optimization/blob/747e49b418bca18557581969c78333443055fd43/src/05_2d_block_tiling_2d_thread_tiling_matrix_transpose_vectorized_memory_access.cu), [https://siboehm.com/articles/22/CUDA-MMM · Kernel 6: Vectorize SMEM and GMEM Accesses](https://github.com/leimao/CUDA-GEMM-Optimization/blob/747e49b418bca18557581969c78333443055fd43/https://siboehm.com/articles/22/CUDA-MMM)
+- 근거: [src/05_2d_block_tiling_2d_thread_tiling_matrix_transpose_vectorized_memory_access.cu · load_data_to_shared_memory_transposed_vectorized](https://github.com/leimao/CUDA-GEMM-Optimization/blob/747e49b418bca18557581969c78333443055fd43/src/05_2d_block_tiling_2d_thread_tiling_matrix_transpose_vectorized_memory_access.cu), [https://siboehm.com/articles/22/CUDA-MMM · Kernel 6: Vectorize SMEM and GMEM Accesses](https://siboehm.com/articles/22/CUDA-MMM)
 - 효과: claim: V05 11.1 → V05 vectorized 19.7 TFLOPS; source: README.md; conditions: RTX 3090 FP32
 - 학습에 쓰는 법: 관측·상태 벡터 입출력을 16바이트 단위로 묶어 명령 수를 1/4로
 - 함정: V02·V03에서는 벡터화가 오히려 느려짐(2.66→1.91, 8.91→4.05) — 스레드 타일이 작으면 역효과

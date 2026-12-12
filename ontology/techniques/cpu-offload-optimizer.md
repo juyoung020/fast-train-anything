@@ -1,4 +1,4 @@
-# 옵티마이저 상태와 스텝을 CPU 로(기울기도 선택적으로) (`cpu-offload-optimizer`)
+# 역전파 hook 에서 파라미터별 기울기를 측면 스트림으로 핀 메모리에 non_blocking D2H 복사 + 이벤트 기록 (`cpu-offload-optimizer`)
 
 - 분류: `memory-saving`
 - 병목: `gpu-idle`, `memory-capacity`, `optimizer-state-memory`, `pcie-transfer`

@@ -1,10 +1,10 @@
-# 워커와 부모가 공유 메모리 TensorDict 버퍼를 공유하고 파이프로는 명령만 (`shared-memory-index-passing`)
+# 궤적 텐서를 공유 메모리에 미리 할당하고 프로세스 간에는 버퍼 인덱스(slice)만 전달 (`shared-memory-index-passing`)
 
 - 분류: `data-pipeline`
 - 병목: `memory-roundtrip`, `serialization`
 - 사용 저장소: 2개
 
-다른 이름: 궤적 텐서를 공유 메모리에 미리 할당하고 프로세스 간에는 버퍼 인덱스(slice)만 전달 / 워커와 부모가 공유 메모리 TensorDict 버퍼를 공유하고 파이프로는 명령만
+다른 이름: 워커와 부모가 공유 메모리 TensorDict 버퍼를 공유하고 파이프로는 명령만
 
 ## 사례
 

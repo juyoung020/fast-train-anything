@@ -1,10 +1,10 @@
-# 형상을 정하는 값은 StaticEnvParams(정적), 수치 값은 EnvParams(추적) 로 분리 (`static-args-recompile-guard`)
+# static 인자·캐시로 재컴파일 방지 (`static-args-recompile-guard`)
 
 - 분류: `jit-compilation`
 - 병목: `python-overhead`, `recompilation`
 - 사용 저장소: 10개
 
-다른 이름: @triton.jit(do_not_specialize=['T']) — 시퀀스 길이가 바뀌어도 재컴파일하지 않음, 옵션 기능은 heuristics 로 constexpr / C++ jit 캐시(8192) + static_argnums, 형태·dtype 고정 / JAX 컴포넌트의 compute 소스를 분석해 self 정적 속성을 자동 추출, jit 정적 인자로 넘겨 재추적 제어 / init_cache_length 등을 파이썬 int 대신 배열로 상태에 넣어 프롬프트 길이마다 재컴파일 방지 / requires_grad 를 바꾸는 대신 bias 를 detach 하는 인자, 96판은 학습/고정 두 컴파일 모델을 두고 state_dict 로 전환 / static 인자·캐시로 재컴파일 방지 / 모든 API 함수를 명시 input_signature + autograph=False tf.function 으로 감싸 재추적 방지 / 모양·dtype·정적 인자 값으로 그래프 캐시 / 사용자 입력의 weak_type 을 벗겨 jit 재컴파일 방지 / 형상을 정하는 값은 StaticEnvParams(정적), 수치 값은 EnvParams(추적) 로 분리
+다른 이름: @triton.jit(do_not_specialize=['T']) — 시퀀스 길이가 바뀌어도 재컴파일하지 않음, 옵션 기능은 heuristics 로 constexpr / C++ jit 캐시(8192) + static_argnums, 형태·dtype 고정 / JAX 컴포넌트의 compute 소스를 분석해 self 정적 속성을 자동 추출, jit 정적 인자로 넘겨 재추적 제어 / init_cache_length 등을 파이썬 int 대신 배열로 상태에 넣어 프롬프트 길이마다 재컴파일 방지 / requires_grad 를 바꾸는 대신 bias 를 detach 하는 인자, 96판은 학습/고정 두 컴파일 모델을 두고 state_dict 로 전환 / 모든 API 함수를 명시 input_signature + autograph=False tf.function 으로 감싸 재추적 방지 / 모양·dtype·정적 인자 값으로 그래프 캐시 / 사용자 입력의 weak_type 을 벗겨 jit 재컴파일 방지 / 형상을 정하는 값은 StaticEnvParams(정적), 수치 값은 EnvParams(추적) 로 분리
 
 ## 사례
 

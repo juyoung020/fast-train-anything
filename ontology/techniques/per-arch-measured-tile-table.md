@@ -1,10 +1,10 @@
-# 장치 등급(g/p 소형, d 대형)·전치 형태·dtype·문제 크기별 GEMM 타일(bm,bn,bk,wm,wn) 표 (`per-arch-measured-tile-table`)
+# GPU 세대별(Ampere·Blackwell·RDNA·CDNA·Pascal) 양자화 형식×열 수 별 스레드·occupancy·타일·stream-k 설정 표 (`per-arch-measured-tile-table`)
 
 - 분류: `autotuning`
 - 병목: `cache-miss`, `low-occupancy`, `register-pressure`
 - 사용 저장소: 3개
 
-다른 이름: GPU 세대(compute capability)별 실측 블록 크기·워프 수 표 / GPU 세대별(Ampere·Blackwell·RDNA·CDNA·Pascal) 양자화 형식×열 수 별 스레드·occupancy·타일·stream-k 설정 표 / 장치 등급(g/p 소형, d 대형)·전치 형태·dtype·문제 크기별 GEMM 타일(bm,bn,bk,wm,wn) 표
+다른 이름: GPU 세대(compute capability)별 실측 블록 크기·워프 수 표 / 장치 등급(g/p 소형, d 대형)·전치 형태·dtype·문제 크기별 GEMM 타일(bm,bn,bk,wm,wn) 표
 
 ## 사례
 

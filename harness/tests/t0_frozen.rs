@@ -44,6 +44,7 @@ fn contract_fixture_roundtrip() {
     }
     let mut ord = vec![];
     names(&c.order, &mut ord);
+    ord.extend(c.setup.iter().cloned());
     for k in &c.kernels {
         assert!(ord.contains(&k.name), "{} not in order", k.name);
     }
@@ -102,8 +103,8 @@ fn hooks_json_points_to_tfa_hook() {
     for t in ["Edit", "Write", "MultiEdit", "NotebookEdit", "Read", "Grep", "Glob", "Bash"] {
         assert!(pre["matcher"].as_str().unwrap().split('|').any(|m| m == t), "{t}");
     }
-    assert_eq!(pre["hooks"][0]["command"], "tfa hook pre-tool-use");
+    assert_eq!(pre["hooks"][0]["command"], "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run.sh\" pre-tool-use");
     for ev in ["Stop", "SubagentStop"] {
-        assert_eq!(h["hooks"][ev][0]["hooks"][0]["command"], "tfa hook stop", "{ev}");
+        assert_eq!(h["hooks"][ev][0]["hooks"][0]["command"], "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/run.sh\" stop", "{ev}");
     }
 }

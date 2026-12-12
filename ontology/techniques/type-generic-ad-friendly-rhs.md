@@ -4,7 +4,7 @@
 - 병목: `developer-time`, `numerical-drift`, `wallclock-eval-cost`
 - 사용 저장소: 2개
 
-다른 이름: 상태·파라미터 타입을 제네릭(TF)으로 두어 ForwardDiff/ReverseDiff 듀얼 수가 그대로 흐르게 / 적분기 스크래치와 모델 실행기를 스칼라 타입 T로 제네릭화해 ForwardDiff.Dual로 정확 야코비안·선형화 계산
+다른 이름: 상태·파라미터 타입을 제네릭(TF)으로 두어 ForwardDiff/ReverseDiff 듀얼 수가 그대로 흐르게
 
 ## 사례
 

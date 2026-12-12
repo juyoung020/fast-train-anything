@@ -1,4 +1,4 @@
-# 컴파일 시간 따로 출력 후 block_until_ready 를 건 timeit.repeat 로 측정 (`measure-warmup-batch-sync`)
+# warm-up 제외, 배치 앞뒤 sync (`measure-warmup-batch-sync`)
 
 - 분류: `measurement`
 - 병목: `host-sync`, `measurement-error`

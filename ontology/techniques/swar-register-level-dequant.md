@@ -1,8 +1,10 @@
-# uint32 한 개에 바이트 4개를 담아 마스크(0x0F0F0F0F)·시프트로 니블을 펴고, 스칼라 정수 곱 1회로 4바이트에 스케일·__vadd4 로 영점을 한꺼번에(SIMD within a register) (`swar-register-level-dequant`)
+# uint32 한 개에 바이트 4개를 담아 마스크(0x0F0F0F0F)·시프트로 니블을 펴고 (`swar-register-level-dequant`)
 
 - 분류: `quantization`
 - 병목: `instruction-throughput`
 - 사용 저장소: 1개
+
+다른 이름: uint32 한 개에 바이트 4개를 담아 마스크(0x0F0F0F0F)·시프트로 니블을 펴고, 스칼라 정수 곱 1회로 4바이트에 스케일·__vadd4 로 영점을 한꺼번에(SIMD within a register)
 
 ## 사례
 

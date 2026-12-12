@@ -1,8 +1,10 @@
-# 핫 경로를 forbid_cuda_sync() 스코프로 감싸 torch.cuda.set_sync_debug_mode('error') — 숨은 호스트 동기화를 즉시 예외로(스레드별 스택 중재로 중첩·교차 안전) (`forbid-cuda-sync-guard`)
+# 핫 경로를 forbid_cuda_sync() 스코프로 감싸 torch.cuda.set_sync_debug_mode('error') (`forbid-cuda-sync-guard`)
 
 - 분류: `verification`
 - 병목: `host-sync`
 - 사용 저장소: 1개
+
+다른 이름: 핫 경로를 forbid_cuda_sync() 스코프로 감싸 torch.cuda.set_sync_debug_mode('error') — 숨은 호스트 동기화를 즉시 예외로(스레드별 스택 중재로 중첩·교차 안전)
 
 ## 사례
 

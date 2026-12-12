@@ -1,4 +1,4 @@
-# 같은 커널을 CPU(LLVM x64/arm64) 백엔드로 실행 (`cpu-build-of-gpu-source`)
+# 같은 커널 소스 CPU 빌드 테스트 (`cpu-build-of-gpu-source`)
 
 - 분류: `verification`
 - 병목: `correctness-risk`, `developer-time`

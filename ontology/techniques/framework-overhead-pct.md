@@ -1,8 +1,10 @@
-# 같은 env 수로 순수 물리 스텝 SPS(디시메이션 정규화)와 env.step SPS 를 각각 sync 로 감싸 재고 overhead% = 100(1 - env/physics) (`framework-overhead-pct`)
+# 같은 env 수로 순수 물리 스텝 SPS(디시메이션 정규화)와 env.step SPS 를 각각 sync 로 감싸 재고 overhead% = 100(1 (`framework-overhead-pct`)
 
 - 분류: `diagnose`
 - 병목: `measurement-error`, `postprocessing-cost`, `python-overhead`
 - 사용 저장소: 1개
+
+다른 이름: 같은 env 수로 순수 물리 스텝 SPS(디시메이션 정규화)와 env.step SPS 를 각각 sync 로 감싸 재고 overhead% = 100(1 - env/physics)
 
 ## 사례
 

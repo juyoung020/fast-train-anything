@@ -1,8 +1,10 @@
-# 층 그룹 단위 활성 CPU 오프로드 — d2h·h2d 전용 스트림 두 개, 그룹 커밋 시점에 한 그룹 늦게 일괄 오프로드·역전파에서 한 그룹 앞서 일괄 프리페치, 같은 저장소 텐서는 한 번만 복사 (`double-buffer-group-activation-offload`)
+# 층 그룹 단위 활성 CPU 오프로드 — d2h·h2d 전용 스트림 두 개 (`double-buffer-group-activation-offload`)
 
 - 분류: `gpu-residency`
 - 병목: `activation-memory`, `gpu-idle`, `pcie-transfer`
 - 사용 저장소: 1개
+
+다른 이름: 층 그룹 단위 활성 CPU 오프로드 — d2h·h2d 전용 스트림 두 개, 그룹 커밋 시점에 한 그룹 늦게 일괄 오프로드·역전파에서 한 그룹 앞서 일괄 프리페치, 같은 저장소 텐서는 한 번만 복사
 
 ## 사례
 

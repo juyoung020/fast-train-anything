@@ -1,8 +1,10 @@
-# 양자화 einsum: 피연산자 int8 로 lax.dot_general(preferred_element_type=int32), 서로 다른 int dtype 은 최소 공통형으로 맞춤(자동 int32 승격 방지), 그래디언트도 int8 옵션 (`int8-matmul-training-aqt`)
+# 양자화 einsum: 피연산자 int8 로 lax.dot_general(preferred_element_type=int32) (`int8-matmul-training-aqt`)
 
 - 분류: `low-precision-training`
 - 병목: `compute-bound`, `tensor-core-underuse`
 - 사용 저장소: 1개
+
+다른 이름: 양자화 einsum: 피연산자 int8 로 lax.dot_general(preferred_element_type=int32), 서로 다른 int dtype 은 최소 공통형으로 맞춤(자동 int32 승격 방지), 그래디언트도 int8 옵션
 
 ## 사례
 

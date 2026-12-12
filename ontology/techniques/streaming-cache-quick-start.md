@@ -1,8 +1,10 @@
-# 토큰화 결과를 TensorStore(Zarr) 열 저장 캐시(data+offsets JaggedArray)로 쓰면서 동시에 읽어 캐시 구축 중에도 학습 시작, 원장(ledger)으로 재사용 오류 방지 (`streaming-cache-quick-start`)
+# 토큰화 결과를 TensorStore(Zarr) 열 저장 캐시(data+offsets JaggedArray)로 쓰면서 동시에 읽어 캐시 구축 중에도 학습 시작 (`streaming-cache-quick-start`)
 
 - 분류: `preprocessing-reduction`
 - 병목: `dataloader-stall`, `gpu-idle`, `preprocessing-cost`
 - 사용 저장소: 1개
+
+다른 이름: 토큰화 결과를 TensorStore(Zarr) 열 저장 캐시(data+offsets JaggedArray)로 쓰면서 동시에 읽어 캐시 구축 중에도 학습 시작, 원장(ledger)으로 재사용 오류 방지
 
 ## 사례
 

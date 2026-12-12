@@ -1,10 +1,10 @@
-# 시뮬 상태(블록·이벤트)를 JSON+npz 체크포인트로 저장·복원 (`step-checkpoint-restart`)
+# N 분마다 resume.pt(가중치·옵티마이저·단계 위치·RNG) 저장, 중단 후 같은 지점부터 (`step-checkpoint-restart`)
 
 - 분류: `data-pipeline`
 - 병목: `developer-time`, `wallclock-eval-cost`
 - 사용 저장소: 4개
 
-다른 이름: N 분마다 resume.pt(가중치·옵티마이저·단계 위치·RNG) 저장, 중단 후 같은 지점부터 / 단계별 HDF5 체크포인트와 재시작 / 세대 결과를 .mat 로 저장하고 다음 실행 때 마지막 개체군으로 이어 시작 / 시뮬 상태(블록·이벤트)를 JSON+npz 체크포인트로 저장·복원
+다른 이름: 단계별 HDF5 체크포인트와 재시작 / 세대 결과를 .mat 로 저장하고 다음 실행 때 마지막 개체군으로 이어 시작 / 시뮬 상태(블록·이벤트)를 JSON+npz 체크포인트로 저장·복원
 
 ## 사례
 

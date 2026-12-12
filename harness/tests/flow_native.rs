@@ -185,7 +185,7 @@ impl P {
     fn go(&self, max_repairs: usize) -> (tfa::unit::Outcome, J) {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let env = Env { project: self.dir.clone(), root: Some(root), json: false };
-        let a = GoNativeArgs { entry: None, cpu: true, agents: format!("stub:{}", self.stub.display()), max_parallel: 4, max_repairs };
+        let a = GoNativeArgs { entry: None, cpu: true, agents: format!("stub:{}", self.stub.display()), max_parallel: 4, max_repairs, speed_repairs: max_repairs };
         let o = tfa::agent_native::run(&env, &a).unwrap();
         let flow: J = serde_json::from_str(&std::fs::read_to_string(self.dir.join(".tfa/flow.json")).unwrap()).unwrap();
         (o, flow)

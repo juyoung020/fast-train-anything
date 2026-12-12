@@ -1,8 +1,10 @@
-# 정적 sparse LU 펼침 + 잔차 검사, 생성 코드 해시 변경 시 최엄격 검사 복귀 (`generator-safety-checks`)
+# 생성 코드 해시·잔차 검사 (`generator-safety-checks`)
 
 - 분류: `codegen`
 - 병목: `correctness-risk`
 - 사용 저장소: 1개
+
+다른 이름: 정적 sparse LU 펼침 + 잔차 검사, 생성 코드 해시 변경 시 최엄격 검사 복귀
 
 ## 사례
 

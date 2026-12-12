@@ -55,6 +55,9 @@ fn write(p: &Path, s: &str) -> Res {
     std::fs::write(p, s).map_err(|e| format!("{}: {e}", p.display()))
 }
 
+/// Most techniques printed in one slot file's header menu; the rest are found with `tfa onto search`.
+pub const MENU_CAP: usize = 20;
+
 /// Slot menus and part descriptions from the plugin's ontology.
 pub fn menus(root: &Path) -> Res<(Menus, Vec<String>)> {
     let mut notes = vec![];
@@ -63,29 +66,55 @@ pub fn menus(root: &Path) -> Res<(Menus, Vec<String>)> {
     for w in &vocab.slot_kinds {
         m.kind_text.insert(w.name.clone(), w.text.clone());
     }
-    let names: BTreeMap<String, String> = std::fs::read_to_string(root.join("ontology/index.json"))
-        .ok()
-        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-        .and_then(|v| v["techniques"].as_object().map(|o| o.iter().map(|(k, v)| (k.clone(), v["name"].as_str().unwrap_or("").to_string())).collect()))
-        .unwrap_or_default();
+    let index: serde_json::Value = std::fs::read_to_string(root.join("ontology/index.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let tech = |id: &str| -> (String, usize) {
+        let t = &index["techniques"][id];
+        (t["name"].as_str().unwrap_or("").to_string(), t["repos"].as_array().map(|a| a.len()).unwrap_or(0))
+    };
     let dir = root.join(paths::PLACEMENT);
     let mut files: Vec<PathBuf> = std::fs::read_dir(&dir).map(|rd| rd.flatten().map(|e| e.path()).filter(|p| p.extension().map(|x| x == "yaml").unwrap_or(false)).collect()).unwrap_or_default();
     files.sort();
+    let mut by_card: BTreeMap<String, Vec<crate::placement_types::Placement>> = BTreeMap::new();
     for f in files {
         match load_placement(&f) {
             Ok(v) => {
-                for p in v {
-                    if let Place::Slot(kind) = &p.place {
-                        let d = p.note.clone().filter(|n| !n.trim().is_empty()).or_else(|| names.get(&p.id).cloned()).unwrap_or_default();
-                        let e = m.menu.entry(kind.clone()).or_default();
-                        if !e.iter().any(|(i, _)| i == &p.id) {
-                            e.push((p.id.clone(), d.replace('\n', " ")));
-                        }
-                    }
-                }
+                by_card.insert(f.file_stem().unwrap().to_string_lossy().to_string(), v);
             }
             Err(e) => notes.push(format!("placement skipped: {e}")),
         }
+    }
+    // kind -> id -> (cards placing it on this kind, first non-empty note)
+    let mut cand: BTreeMap<String, BTreeMap<String, (usize, String)>> = BTreeMap::new();
+    for (card, v) in &by_card {
+        for p in v {
+            let Place::Slot(kind) = &p.place else { continue };
+            // owner veto: the card that owns this kind rejected the technique
+            if let Some(o) = vocab.slot_owner(kind).filter(|o| *o != card) {
+                if by_card.get(o).and_then(|ov| ov.iter().find(|q| q.id == p.id)).map(|q| matches!(q.place, Place::None | Place::V2) && !q.note.as_deref().unwrap_or("").starts_with("[backlog:")).unwrap_or(false) {
+                    continue;
+                }
+            }
+            let e = cand.entry(kind.clone()).or_default().entry(p.id.clone()).or_insert((0, String::new()));
+            e.0 += 1;
+            if e.1.is_empty() {
+                e.1 = p.note.clone().unwrap_or_default().trim().replace('\n', " ");
+            }
+        }
+    }
+    // rank: placed by more cards, then has a note, then more evidence repos; keep MENU_CAP, point to search for the rest
+    for (kind, ids) in cand {
+        let mut v: Vec<(String, usize, String, usize)> = ids.into_iter().map(|(id, (n, note))| {
+            let (name, repos) = tech(&id);
+            let d = if note.is_empty() { name } else { note };
+            (id, n, d, repos)
+        }).collect();
+        v.sort_by(|a, b| b.1.cmp(&a.1).then(a.2.is_empty().cmp(&b.2.is_empty())).then(b.3.cmp(&a.3)).then(a.0.cmp(&b.0)));
+        let more = v.len().saturating_sub(MENU_CAP);
+        let mut menu: Vec<(String, String)> = v.into_iter().take(MENU_CAP).map(|(id, _, d, _)| (id, d)).collect();
+        if more > 0 {
+            menu.push(("…".into(), format!("{more} more placed on `{kind}` (less common): `tfa onto search \"<what this kernel needs>\"`")));
+        }
+        m.menu.insert(kind, menu);
     }
     for w in &vocab.parts {
         let api = std::fs::read_to_string(root.join("native/fta-core/parts").join(format!("{}.yaml", w.name)))

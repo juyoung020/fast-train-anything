@@ -1,8 +1,10 @@
-# 전문가를 그룹(노드)으로 묶어 그룹 점수(상위2 합)로 상위 topk_groups 그룹만 남기고 그 안에서 top-k — 토큰이 가는 노드 수 상한(V3 학습 M=4) (`node-limited-group-routing`)
+# 전문가를 그룹(노드)으로 묶어 그룹 점수(상위2 합)로 상위 topk_groups 그룹만 남기고 그 안에서 top-k (`node-limited-group-routing`)
 
 - 분류: `parallelism-model`
 - 병목: `communication`, `network-bandwidth`
 - 사용 저장소: 1개
+
+다른 이름: 전문가를 그룹(노드)으로 묶어 그룹 점수(상위2 합)로 상위 topk_groups 그룹만 남기고 그 안에서 top-k — 토큰이 가는 노드 수 상한(V3 학습 M=4)
 
 ## 사례
 

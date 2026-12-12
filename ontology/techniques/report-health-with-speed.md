@@ -1,4 +1,4 @@
-# 터지거나 접촉을 버린 run 은 빨라 보인다 — NaN·inf 0, 버퍼 넘침 0, 정확도 허용범위를 함께 확인 (`report-health-with-speed`)
+# 발산·overflow 0 함께 출력 (`report-health-with-speed`)
 
 - 분류: `measurement`
 - 병목: `correctness-risk`, `measurement-error`

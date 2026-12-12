@@ -1,4 +1,4 @@
-# 디렉터리로 정확도 등급 구분 — cr(정확 반올림)·ha(<1 ULP)·la(<3.5 ULP)·pa(맞춤 절충), 함수마다 TEST_ULP 로 실측 최대 오차 기록 (`ulp-accuracy-tiers`)
+# 같은 함수를 xsinf_u1(1.0 ULP, double-float 연산) / xsinf (`ulp-accuracy-tiers`)
 
 - 분류: `precision`
 - 병목: `instruction-throughput`, `numerical-drift`

@@ -4,7 +4,7 @@
 - 병목: `correctness-risk`, `memory-bandwidth`
 - 사용 저장소: 2개
 
-다른 이름: CUDA는 fp16+GradScaler, CPU는 bf16(스케일러 없음), MPS는 끔 / 저정밀 LayerNorm — autocast 끄고 입력을 bf16/fp16 로 내려 LayerNorm 실행(융합 커널과 같은 처리량)
+다른 이름: CUDA는 fp16+GradScaler, CPU는 bf16(스케일러 없음), MPS는 끔
 
 ## 사례
 

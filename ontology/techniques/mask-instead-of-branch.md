@@ -1,4 +1,4 @@
-# 히스토리 버퍼 첫 푸시 채움을 boolean 인덱싱 대신 torch.where(out=) 로 장치에서 (`mask-instead-of-branch`)
+# where/마스크로 리셋·다중 주기 (`mask-instead-of-branch`)
 
 - 분류: `divergence`
 - 병목: `branch-divergence`, `host-sync`, `python-overhead`, `tail-latency`

@@ -1,4 +1,4 @@
-# 초기조건 풀을 미리 만들어 두고 끝난 env 만 인덱스 gather 로 리셋 (`ic-pool-masked-reset`)
+# 초기조건 풀 + 마스크 리셋 (`ic-pool-masked-reset`)
 
 - 분류: `training-loop`
 - 병목: `host-sync`, `launch-overhead`, `python-overhead`, `wallclock-eval-cost`

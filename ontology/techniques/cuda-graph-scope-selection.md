@@ -1,8 +1,10 @@
-# 전체 반복(fwd+bwd) 그래프와 층별(TE attn·mlp·moe_router) 범위 그래프 중 선택 — 정적 모양, 워밍업 3, RNG 추적기 필수, NaN 검사·CPU 오프로딩과 비호환 (`cuda-graph-scope-selection`)
+# 전체 반복(fwd+bwd) 그래프와 층별(TE attn·mlp·moe_router) 범위 그래프 중 선택 (`cuda-graph-scope-selection`)
 
 - 분류: `launch-sync`
 - 병목: `gpu-idle`, `launch-overhead`, `python-overhead`
 - 사용 저장소: 1개
+
+다른 이름: 전체 반복(fwd+bwd) 그래프와 층별(TE attn·mlp·moe_router) 범위 그래프 중 선택 — 정적 모양, 워밍업 3, RNG 추적기 필수, NaN 검사·CPU 오프로딩과 비호환
 
 ## 사례
 

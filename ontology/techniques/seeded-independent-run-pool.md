@@ -1,10 +1,10 @@
-# 시드 고정 독립 실행을 스레드 풀로 (`seeded-independent-run-pool`)
+# MPI 로 입력 케이스당 코어 하나 (`seeded-independent-run-pool`)
 
 - 분류: `cpu-parallel`
 - 병목: `wallclock-eval-cost`
 - 사용 저장소: 2개
 
-다른 이름: MPI 로 입력 케이스당 코어 하나 / 시드 고정 독립 실행을 스레드 풀로
+다른 이름: 시드 고정 독립 실행을 스레드 풀로
 
 ## 사례
 

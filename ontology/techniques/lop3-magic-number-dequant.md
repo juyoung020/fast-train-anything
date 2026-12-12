@@ -1,4 +1,4 @@
-# uint8→fp16 은 __byte_perm 으로 0x64 지수 바이트를 붙이고 1024 빼기, uint8→fp32 는 0x47(32768) 매직, int4 는 lop3 (`lop3-magic-number-dequant`)
+# uint8→fp16 은 __byte_perm 으로 0x64 지수 바이트를 붙이고 1024 빼기 (`lop3-magic-number-dequant`)
 
 - 분류: `quantization`
 - 병목: `compute-bound`, `instruction-throughput`, `memory-bandwidth`

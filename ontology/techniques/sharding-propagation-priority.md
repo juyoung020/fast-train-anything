@@ -1,8 +1,10 @@
-# 분할 전파를 중첩 루프 계층(사용자 우선순위 반복 → 연산 우선순위(원소별·reshape 먼저, dot·reduce 나중) → 충돌 해소 공격적 전파 → 무충돌 기본 전파)으로 진행 (`sharding-propagation-priority`)
+# 분할 전파를 중첩 루프 계층(사용자 우선순위 반복 → 연산 우선순위(원소별·reshape 먼저 (`sharding-propagation-priority`)
 
 - 분류: `parallelism-model`
 - 병목: `communication`, `developer-time`, `memory-capacity`
 - 사용 저장소: 1개
+
+다른 이름: 분할 전파를 중첩 루프 계층(사용자 우선순위 반복 → 연산 우선순위(원소별·reshape 먼저, dot·reduce 나중) → 충돌 해소 공격적 전파 → 무충돌 기본 전파)으로 진행
 
 ## 사례
 

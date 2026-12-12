@@ -1,8 +1,10 @@
-# 파이프라인 단계 차원을 메시 축에 샤딩한 상태 버퍼를 매 반복 오른쪽 1칸 시프트(jnp.pad)+where 로 입력 주입 → 하나의 SPMD 루프로 PP, 반복수 = M+S-1 (`shift-buffer-spmd-pipeline`)
+# 파이프라인 단계 차원을 메시 축에 샤딩한 상태 버퍼를 매 반복 오른쪽 1칸 시프트(jnp.pad)+where 로 입력 주입 → 하나의 SPMD 루프로 PP (`shift-buffer-spmd-pipeline`)
 
 - 분류: `parallelism-model`
 - 병목: `communication`, `gpu-idle`
 - 사용 저장소: 1개
+
+다른 이름: 파이프라인 단계 차원을 메시 축에 샤딩한 상태 버퍼를 매 반복 오른쪽 1칸 시프트(jnp.pad)+where 로 입력 주입 → 하나의 SPMD 루프로 PP, 반복수 = M+S-1
 
 ## 사례
 

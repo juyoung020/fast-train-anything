@@ -1,8 +1,10 @@
-# KV 블록처럼 잘게 쪼개진 H2D 복사를 CUDA 복사 엔진 대신 GPUDirect RDMA NIC 로 — PCIe 를 채우고 SM 을 쓰지 않음; 층별로 forward 와 겹침 (`gdr-rdma-swap-in`)
+# KV 블록처럼 잘게 쪼개진 H2D 복사를 CUDA 복사 엔진 대신 GPUDirect RDMA NIC 로 (`gdr-rdma-swap-in`)
 
 - 분류: `communication-overlap`
 - 병목: `gpu-idle`, `pcie-transfer`
 - 사용 저장소: 1개
+
+다른 이름: KV 블록처럼 잘게 쪼개진 H2D 복사를 CUDA 복사 엔진 대신 GPUDirect RDMA NIC 로 — PCIe 를 채우고 SM 을 쓰지 않음; 층별로 forward 와 겹침
 
 ## 사례
 

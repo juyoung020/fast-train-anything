@@ -1,4 +1,4 @@
-# zigzag 링 어텐션 — 각 rank 가 앞·뒤 반쪽 블록을 가져 인과 부하를 맞추고, 블록 결과를 시그모이드 형 안정 공식으로 out/lse 누적, KV 송수신을 계산과 겹침 (`ring-attention-sequence-parallel`)
+# zigzag 링 어텐션 — 각 rank 가 앞·뒤 반쪽 블록을 가져 인과 부하를 맞추고 (`ring-attention-sequence-parallel`)
 
 - 분류: `parallelism-model`
 - 병목: `activation-memory`, `communication`, `load-imbalance`, `memory-capacity`

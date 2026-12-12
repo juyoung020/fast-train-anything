@@ -8,7 +8,7 @@
 
 ### [ref/google](../../analyses/ref__google.md)
 
-- 근거: [https://arxiv.org/abs/2507.06261 · Training Infrastructure: slice-granularity elasticity](https://github.com/ref/google/blob/0000000000000000000000000000000000000000/https://arxiv.org/abs/2507.06261)
+- 근거: [https://arxiv.org/abs/2507.06261 · Training Infrastructure: slice-granularity elasticity](https://arxiv.org/abs/2507.06261)
 - 효과: claim: tens of seconds lost per interruption; ~97% throughput while recovering; vs 10+ min without elasticity; source: https://arxiv.org/abs/2507.06261; conditions: TPUv5p 8960-chip pods, 장애 시간당 여러 번
 - 학습에 쓰는 법: 대규모 학습에서 장애 시 재스케줄 대기(10분+)를 없앤다
 

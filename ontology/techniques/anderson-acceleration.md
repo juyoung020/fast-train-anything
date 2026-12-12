@@ -4,7 +4,7 @@
 - 병목: `iteration-count`
 - 사용 저장소: 2개
 
-다른 이름: 고정점 반복(ADMM)에 Anderson 가속 + 악화 시 이력 리셋 안전장치 / 대수 루프 닫는 연결(ConnectionBooster)에만 Anderson 가속 고정점 반복
+다른 이름: 고정점 반복(ADMM)에 Anderson 가속 + 악화 시 이력 리셋 안전장치
 
 ## 사례
 

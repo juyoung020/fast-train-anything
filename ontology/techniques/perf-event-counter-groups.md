@@ -1,10 +1,10 @@
-# 이벤트를 하드웨어 카운터 수에 맞춘 그룹으로 묶어 동시 측정(비율 정확도 확보) (`perf-event-counter-groups`)
+# perf_event_open 카운터를 PMU·CPU별 그룹 리더로 묶어 한 번에 읽고 반복 수로 정규화 (`perf-event-counter-groups`)
 
 - 분류: `diagnose`
 - 병목: `cache-miss`, `instruction-throughput`, `measurement-error`
 - 사용 저장소: 2개
 
-다른 이름: perf_event_open 카운터를 PMU·CPU별 그룹 리더로 묶어 한 번에 읽고 반복 수로 정규화 / 이벤트를 하드웨어 카운터 수에 맞춘 그룹으로 묶어 동시 측정(비율 정확도 확보)
+다른 이름: 이벤트를 하드웨어 카운터 수에 맞춘 그룹으로 묶어 동시 측정(비율 정확도 확보)
 
 ## 사례
 

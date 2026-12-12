@@ -1,10 +1,10 @@
 # 셀 해시 계산 → thrust::sort_by_key → 공유메모리에 앞 원소 해시까지 올려 경계에서 cellStart/cellEnd 기록 (`cell-list-binning`)
 
-- 분류: `contact-collision`
+- 분류: `algo-selection`
 - 병목: `algorithmic-complexity`, `memory-roundtrip`
 - 사용 저장소: 2개
 
-다른 이름: 셀 크기 ≥ 컷오프인 균일 격자에 입자를 해시해 이웃 후보를 27칸으로 제한, 셀이 상자/3 보다 작을 때만 사용 / 셀 해시 계산 → thrust::sort_by_key → 공유메모리에 앞 원소 해시까지 올려 경계에서 cellStart/cellEnd 기록
+다른 이름: 셀 크기 ≥ 컷오프인 균일 격자에 입자를 해시해 이웃 후보를 27칸으로 제한, 셀이 상자/3 보다 작을 때만 사용
 
 ## 사례
 

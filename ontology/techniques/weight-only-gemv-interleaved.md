@@ -1,8 +1,10 @@
-# W4A16 GEMV — 출력 4행을 인터리브 저장해 스레드가 float4(int4 32개)로 읽고 레지스터에서 역양자화, shfl_xor 16·8·1 로 인터리브된 부분합만 축약 (`weight-only-gemv-interleaved`)
+# W4A16 GEMV — 출력 4행을 인터리브 저장해 스레드가 float4(int4 32개)로 읽고 레지스터에서 역양자화 (`weight-only-gemv-interleaved`)
 
 - 분류: `kernel-structure`
 - 병목: `latency-bound`, `memory-bandwidth`
 - 사용 저장소: 1개
+
+다른 이름: W4A16 GEMV — 출력 4행을 인터리브 저장해 스레드가 float4(int4 32개)로 읽고 레지스터에서 역양자화, shfl_xor 16·8·1 로 인터리브된 부분합만 축약
 
 ## 사례
 

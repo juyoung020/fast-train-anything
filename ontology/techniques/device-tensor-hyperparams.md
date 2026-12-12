@@ -1,6 +1,6 @@
-# lr·step 카운터를 장치 텐서로 두어 스케줄러가 제자리 갱신, 그래프 재생이 최신 값을 읽게 (`device-tensor-hyperparams`)
+# inject_hyperparams — lr·b2 등 실수 하이퍼파라미터를 옵티마이저 상태 배열로 옮겨 jit 재컴파일 없이 학습 중 변경 (`device-tensor-hyperparams`)
 
-- 분류: `launch-sync`
+- 분류: `jit-compilation`
 - 병목: `host-sync`, `recompilation`
 - 사용 저장소: 2개
 

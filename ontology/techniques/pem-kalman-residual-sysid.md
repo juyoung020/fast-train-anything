@@ -1,10 +1,10 @@
-# 칼만 필터 혁신을 잔차로 쓰는 예측오차법(PEM) (`pem-kalman-residual-sysid`)
+# 칼만 예측오차(innovation) 기준 PEM + 불안정 벌점 + ML 재가중 (`pem-kalman-residual-sysid`)
 
-- 분류: `problem-structure`
+- 분류: `gradient-based`
 - 병목: `iteration-count`, `numerical-drift`, `sample-efficiency`
 - 사용 저장소: 2개
 
-다른 이름: 칼만 예측오차(innovation) 기준 PEM + 불안정 벌점 + ML 재가중 / 칼만 필터 혁신을 잔차로 쓰는 예측오차법(PEM)
+다른 이름: 칼만 필터 혁신을 잔차로 쓰는 예측오차법(PEM)
 
 ## 사례
 

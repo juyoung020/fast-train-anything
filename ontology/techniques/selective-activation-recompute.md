@@ -1,10 +1,10 @@
-# 활성 저장 vs 재계산 트레이드오프를 FLOPs·메모리로 계산 (`selective-activation-recompute`)
+# 어텐션 코어 등 메모리 크고 FLOP 적은 부분만 재계산(recompute-granularity selective), RNG 상태 추적기로 dropout 재현 (`selective-activation-recompute`)
 
 - 분류: `memory-saving`
 - 병목: `activation-memory`, `compute-bound`, `memory-capacity`
 - 사용 저장소: 8개
 
-다른 이름: 값싼 활성(GELU·LayerNorm 출력)만 역전파 때 다시 계산하고 버퍼는 층 간 공유 / 모든 RMSNorm 과 MLA 업프로젝션, MoE SwiGLU 출력은 저장하지 않고 역전파에서 재계산 / 블록별 remat 정책(저장 영역·재계산 영역·CPU 오프로드·양자화 저장)을 선언적으로 지정, 블록 FQN별 덮어쓰기 / 세밀 재계산 — MLA up-proj·SwiGLU·LayerNorm 만 재계산 / 어텐션 코어 등 메모리 크고 FLOP 적은 부분만 재계산(recompute-granularity selective), RNG 상태 추적기로 dropout 재현 / 연산 단위 SAC 정책 — mm·_scaled_mm·플래시 어텐션·reduce_scatter 출력만 저장(MUST_SAVE), 나머지는 재계산 / 체크포인트 중 어텐션 출력만 저장하고 나머지 재계산 / 활성 저장 vs 재계산 트레이드오프를 FLOPs·메모리로 계산
+다른 이름: 값싼 활성(GELU·LayerNorm 출력)만 역전파 때 다시 계산하고 버퍼는 층 간 공유 / 모든 RMSNorm 과 MLA 업프로젝션, MoE SwiGLU 출력은 저장하지 않고 역전파에서 재계산 / 블록별 remat 정책(저장 영역·재계산 영역·CPU 오프로드·양자화 저장)을 선언적으로 지정, 블록 FQN별 덮어쓰기 / 세밀 재계산 — MLA up-proj·SwiGLU·LayerNorm 만 재계산 / 연산 단위 SAC 정책 — mm·_scaled_mm·플래시 어텐션·reduce_scatter 출력만 저장(MUST_SAVE), 나머지는 재계산 / 체크포인트 중 어텐션 출력만 저장하고 나머지 재계산 / 활성 저장 vs 재계산 트레이드오프를 FLOPs·메모리로 계산
 
 ## 사례
 
@@ -54,12 +54,12 @@ tensors[11] = TENSOR_SPEC(data->fch_gelu, (recompute < 1) ? L * B * T * 4*C : B 
 
 ### [ref/deepseek](../../analyses/ref__deepseek.md)
 
-- 근거: [https://arxiv.org/abs/2412.19437 · 3.2.3 Recomputation](https://github.com/ref/deepseek/blob/0000000000000000000000000000000000000000/https://arxiv.org/abs/2412.19437)
+- 근거: [https://arxiv.org/abs/2412.19437 · 3.2.3 Recomputation](https://arxiv.org/abs/2412.19437)
 - 학습에 쓰는 법: 싼 연산만 골라 재계산.
 
-### [ref/nvidia](../../analyses/ref__nvidia.md)
+### [ref/nvidia](../../analyses/ref__nvidia-nvfp4-fp8-megatron-moe.md)
 
-- 근거: [https://arxiv.org/html/2603.07685v2 · 4.1.4 Table 4](https://github.com/ref/nvidia/blob/0000000000000000000000000000000000000000/https://arxiv.org/html/2603.07685v2)
+- 근거: [https://arxiv.org/html/2603.07685v2 · 4.1.4 Table 4](https://arxiv.org/html/2603.07685v2)
 - 효과: claim: GPU당 42.4 GB 절약, 계산 오버헤드 5% 미만; source: https://arxiv.org/html/2603.07685v2; conditions: DeepSeek-V3 256 GPU
 - 학습에 쓰는 법: 싼 연산만 골라 재계산.
 

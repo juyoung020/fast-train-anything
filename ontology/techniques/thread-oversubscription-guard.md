@@ -1,4 +1,4 @@
-# 일괄 풀이에서 외부 워커 수 × 내부 스레드 수를 8 이하로 제한. 작은 NLP 는 8 워커 × 1 스레드로 돌리고, 스레드 풀 대신 전용 스레드를 쓴다 (`thread-oversubscription-guard`)
+# 스레딩을 기본 끔(configure 시 명시적 활성) + 루프별 스레드 수(JC/IC/JR/IR_NT) 지정 (`thread-oversubscription-guard`)
 
 - 분류: `thread-sync-reduction`
 - 병목: `cache-miss`, `thread-oversubscription`

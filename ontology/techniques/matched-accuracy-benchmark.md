@@ -1,4 +1,4 @@
-# 출판된 수치 기준값(Schäfer–Turek 등)과 비교하는 별도 벤치 스위트 (`matched-accuracy-benchmark`)
+# 같은 달성 오차에서 비교 (`matched-accuracy-benchmark`)
 
 - 분류: `measurement`
 - 병목: `correctness-risk`, `measurement-error`, `sample-efficiency`

@@ -1,4 +1,4 @@
-# 헤시안 분해 캐시(블록 희소 슈퍼노달)를 순전파·기울기에서 공유 (`factor-apply-split`)
+# 전처리 분해/적용 분리 (`factor-apply-split`)
 
 - 분류: `linear-algebra`
 - 병목: `algorithmic-complexity`, `compute-bound`, `wallclock-eval-cost`

@@ -1,10 +1,10 @@
-# MMA 스케줄 후보를 정렬 조건·스레드 분배 가능성·공유메모리 사용량(다중 버퍼 포함)으로 걸러 선택 (`analytic-search-space-pruning`)
+# GEMM 타일 탐색 공간을 레지스터 용량(최대 출력 타일)·공유메모리(최대 K 타일·단계)·산술강도 대비 ridge point(워프 수)로 잘라 측정 후보를 줄임 (`analytic-search-space-pruning`)
 
 - 분류: `autotuning`
 - 병목: `developer-time`, `low-occupancy`, `register-pressure`
 - 사용 저장소: 2개
 
-다른 이름: GEMM 타일 탐색 공간을 레지스터 용량(최대 출력 타일)·공유메모리(최대 K 타일·단계)·산술강도 대비 ridge point(워프 수)로 잘라 측정 후보를 줄임 / MMA 스케줄 후보를 정렬 조건·스레드 분배 가능성·공유메모리 사용량(다중 버퍼 포함)으로 걸러 선택
+다른 이름: MMA 스케줄 후보를 정렬 조건·스레드 분배 가능성·공유메모리 사용량(다중 버퍼 포함)으로 걸러 선택
 
 ## 사례
 

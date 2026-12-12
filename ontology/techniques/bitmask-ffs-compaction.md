@@ -1,8 +1,10 @@
-# 비교 결과를 set.gtu.s32.bf16x2 → prmt → dp4a 로 비트마스크에 모아 한 번만 스캔하고, __ffs(mask)/mask&=mask-1 로 적중 원소만 공유메모리에 기록 (`bitmask-ffs-compaction`)
+# 비교 결과를 set.gtu.s32.bf16x2 → prmt → dp4a 로 비트마스크에 모아 한 번만 스캔하고 (`bitmask-ffs-compaction`)
 
 - 분류: `simd-intrinsics`
 - 병목: `branch-divergence`, `instruction-throughput`
 - 사용 저장소: 1개
+
+다른 이름: 비교 결과를 set.gtu.s32.bf16x2 → prmt → dp4a 로 비트마스크에 모아 한 번만 스캔하고, __ffs(mask)/mask&=mask-1 로 적중 원소만 공유메모리에 기록
 
 ## 사례
 

@@ -1,4 +1,4 @@
-# 통신 커널을 런타임 JIT(DeepJIT) 컴파일 + 디스크 캐시, 스필·로컬메모리 있는 커널 거부 옵션 (`nvrtc-runtime-cache`)
+# NVRTC 런타임 컴파일 + 디스크 캐시 (`nvrtc-runtime-cache`)
 
 - 분류: `codegen`
 - 병목: `developer-time`, `recompilation`, `register-pressure`

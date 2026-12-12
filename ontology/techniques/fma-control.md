@@ -1,4 +1,4 @@
-# 융합 커널을 --fmad=false 와 _rn 내장 함수로 빌드해 파이썬 참조 경로와 비트 단위 일치 (`fma-control`)
+# 검증 빌드 --fmad=false (`fma-control`)
 
 - 분류: `precision`
 - 병목: `correctness-risk`, `instruction-throughput`, `numerical-drift`

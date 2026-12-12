@@ -7,13 +7,32 @@
 ## [Unreleased]
 
 ### Added
+- 이론 우선 설계: 계획 단계에서 `tfa sol`의 하한과 GPU별 보정 예측값(`predicted_us`)으로 커널마다 설계를 골라 계약서와 칸 머리에 적음. 끝 측정의 예측 대비 실측으로 모델 상수를 자동 보정(`calib/<gpu>.json`).
+- `tfa onto update <url>[@sha]` / `--refresh`: 저장소 추가·갱신을 한 명령으로(고정 커밋 → 에이전트용 꾸러미 → 근거 검사·중복 거부 → 카드 배치 → 메뉴·증분 색인 → `validate --strict`·coverage·검색 평가가 나빠지면 통째로 되돌림). `tfa onto place`.
+- 에이전트별 토큰·비용을 `flow.json`에 기록.
 - C/C++ 레퍼런스 기록기: 빌드 플래그 훅(`-finstrument-functions`)과 작은 런타임으로 사용자 소스를 고치지 않고 정답·난수·저정밀·보류 시드·지평·측정을 남김. JSBSim은 속성 트리를 상태로 기록. JSBSim 1.3.0 F-16 4대와 C++ 진자 평가 과제로 확인(기록한 난수로 재실행 시 비트 단위 동일).
 - 기록기가 실제 사용자 코드 형태를 받음: PyTorch PPO(`nn.Module`·optim·torch 난수), 클래스형 환경·에이전트, numpy 전역 난수와 Python `random`, 큰 함수 하나로 된 학습 루프. 평가 과제 4개(`torch_ppo`, `class_ppo`, `legacy_rng_ppo`, `bigloop_ppo`) 추가, 7개 모두 `tfa baseline` 통과.
+- `tfa onto update`: 저장소 추가·갱신을 한 명령으로. 커밋 고정 fetch → 에이전트 작업 꾸러미 → 근거(경로·심볼) 검사·옛 id 치환·새 id 중복 거부 → 카탈로그·빌드·카드·배치·증분 임베딩 → `validate --strict`·coverage·검색 평가 게이트, 실패 시 통째로 되돌림. `--refresh <repo>|all` 로 기존 기록 재고정.
+- `tfa onto place`: 부품이 품지 않은 `part:` 배치를 칸/도구/`none` 으로 옮기고 `ontology/cards/parts_backlog.yaml` 에 기록, 칸 종류 주인 카드의 `none` 거부를 다른 카드에도 적용.
+- `tfa onto search --include-inactive`, `--per-chunk`; `tfa onto eval --include-inactive`.
 
 ### Fixed
+- 온톨로지: 배치 검사(`card coverage --placement`) 실패 291건, 가짜 커밋 17건과 깨진 이중 URL, 칸 메뉴로 새던 기법 70쌍, 생성기 허위 배치(`validate --strict`가 이제 잡음).
+- `fta-prof`: RTX 50 계열에서 깊은 측정 카운터 세트가 통째로 거부되던 문제(거부 시 지표별로 골라 남김), CUDA graph 안 복사 레코드의 엉터리 타임스탬프로 스텝·임계 경로가 깨지던 문제, 계약 커널 이름 매칭.
+- 가장 빠른 빌드로 되돌릴 때 작업트리가 남아 느린 작업이 다시 합쳐지던 문제.
+- 기법 대표 제목·분류가 저장소 이름 중 사전순 마지막 문장으로 정해지던 문제: `ontology/TECHNIQUES.md` 를 정본으로 쓰고, 표에 없는 id 는 빌드가 끝에 덧붙임(동률은 짧은 이름 우선).
+- 문서 근거 URL 이 `github.com/<repo>/blob/<commit>/https://…` 로 깨지던 링크 120건. 문서 출처 17개는 가짜 커밋(0000…) 대신 `source_kind: doc`; `tfa validate --strict` 가 가짜 커밋·URL 을 붙인 경로·`..`·`#L` 을 거부하고 옛 id(ALIASES.md)를 오류로 잡음. 분할된 문서 분석(`analyses/ref__x-*.md`) 링크.
+- `tfa card coverage --placement` FAIL(부품 미포함 291건) → PASS. 칸 종류 주인 카드가 뺀 기법이 다른 카드를 통해 칸 메뉴로 새던 70건 차단. 생성 칸 메뉴를 칸당 20개로 제한(160개 → 20개 + 검색 안내).
+- `tfa card build` 가 기존 id 의 카드 배정을 유지(제목 수정이 카드를 뒤섞지 않음, `tfa card rebuild` 는 전부 다시 계산).
+- `tfa onto search` 가 같은 기법을 여러 줄로 채우던 문제(기법당 한 줄), `none`/`v2` 배치 조각을 기본 결과에서 뺌.
+- `SCHEMA.md` 어휘 목록을 `vocab.yaml` 에서 생성, `PILLARS.yaml` 에 빠진 분류·병목 6개 추가, MCP 서버 안내를 네이티브 흐름 기준으로 갱신.
 - 저정밀 판정(`fp32_ok`)에 실제로 f32로 돌지 않은 함수가 섞이던 문제.
 - 학습 스텝을 스스로 찾은 실행과 명시한 재실행의 기록 범위가 달라 난수 재생이 어긋나던 문제.
 - `__init__` 전의 `nn.Module`을 읽다 멈추던 문제, 호출마다 인자 형태가 다른 함수의 저정밀 재실행.
+
+### Changed
+- 기본 흐름에서 에이전트는 설계를 한 번만 씀: 빌드·테스트·검증·시간 측정·프로파일 금지. 끝 점검(빌드 → verify → 측정)은 하네스가 기계로 한 번. 수리는 기본으로 끔(`--max-repairs`, `--speed-repairs`로 켬), 에이전트는 프로파일러 출력을 읽지 않음.
+- 온톨로지: 대표 제목을 `TECHNIQUES.md` 정본에서 가져옴, 칸 메뉴 칸당 20개, 검색은 기법당 한 줄이고 `none`/`v2` 배치는 기본 제외, 어휘는 `vocab.yaml` 하나에서 생성.
 
 ## [0.3.0] - 2026-12-13
 

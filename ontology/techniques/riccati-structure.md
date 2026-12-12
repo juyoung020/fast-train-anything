@@ -1,4 +1,4 @@
-# 일반화 Riccati 역방향 재귀로 OCP KKT 계 풀이(등식 제약은 단계별 LU 랭크 분해로 다음 단계에 전달) (`riccati-structure`)
+# Riccati 재귀 + 소형 행렬 커널 (`riccati-structure`)
 
 - 분류: `linear-algebra`
 - 병목: `algorithmic-complexity`, `ill-conditioning`

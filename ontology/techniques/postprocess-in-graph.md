@@ -4,7 +4,7 @@
 - 병목: `pcie-transfer`, `postprocessing-cost`
 - 사용 저장소: 2개
 
-다른 이름: 검출 후처리(신뢰도 임계 필터·클래스 argmax)를 NPU의 PPU에서 수행, NMS만 호스트 CPU / 박스 xywh→xyxy 변환·클래스 최대값(argmax)·점수 곱을 모델 그래프 안에 넣어 가속기에서 실행, 출력 텐서를 작게
+다른 이름: 검출 후처리(신뢰도 임계 필터·클래스 argmax)를 NPU의 PPU에서 수행, NMS만 호스트 CPU
 
 ## 사례
 

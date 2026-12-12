@@ -1,8 +1,10 @@
-# bench 가 함수별로 원본 ns, 이식본 단독(port_ns), 경계 횡단(crossing_ns)을 나눠 '느린 이식 vs 비싼 횡단'을 구분하고 판정(ship/keep/speed up/port bigger) (`crossing-cost-split`)
+# bench 가 함수별로 원본 ns, 이식본 단독(port_ns) (`crossing-cost-split`)
 
 - 분류: `measurement`
 - 병목: `launch-overhead`, `measurement-error`
 - 사용 저장소: 1개
+
+다른 이름: bench 가 함수별로 원본 ns, 이식본 단독(port_ns), 경계 횡단(crossing_ns)을 나눠 '느린 이식 vs 비싼 횡단'을 구분하고 판정(ship/keep/speed up/port bigger)
 
 ## 사례
 

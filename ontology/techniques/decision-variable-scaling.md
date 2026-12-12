@@ -1,10 +1,10 @@
 # 파라미터를 초기값 크기로 나눈 무차원 공간에서 최적화(diff_step·경계도 같은 공간) (`decision-variable-scaling`)
 
-- 분류: `problem-structure`
+- 분류: `convergence-control`
 - 병목: `ill-conditioning`, `iteration-count`
 - 사용 저장소: 4개
 
-다른 이름: 기준값으로 미지수 정규화 / 변수·제약·목적 스케일링으로 조건수 개선 / 초기값 자릿수(10^ceil(log10|x0|))로 미지수 스케일 / 파라미터를 초기값 크기로 나눈 무차원 공간에서 최적화(diff_step·경계도 같은 공간)
+다른 이름: 기준값으로 미지수 정규화 / 변수·제약·목적 스케일링으로 조건수 개선 / 초기값 자릿수(10^ceil(log10|x0|))로 미지수 스케일
 
 ## 사례
 

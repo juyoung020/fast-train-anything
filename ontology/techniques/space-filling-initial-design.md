@@ -1,10 +1,10 @@
-# 첫 시행은 탐색 공간 중심, 이후 num_seed_trials 까지 준무작위 (`space-filling-initial-design`)
+# Sobol 초기 시행 수 규칙(2×파라미터 수, 총 예산의 1/5 이하, 최소 5) 후 GP BO 로 전환 (`space-filling-initial-design`)
 
 - 분류: `hyperparameter-optimization`
 - 병목: `sample-efficiency`, `wallclock-eval-cost`
 - 사용 저장소: 3개
 
-다른 이름: Sobol 초기 시행 수 규칙(2×파라미터 수, 총 예산의 1/5 이하, 최소 5) 후 GP BO 로 전환 / 대리모델·탐색 초기점을 maximin LHS 로, 기존 점 회피 증분 설계 / 첫 시행은 탐색 공간 중심, 이후 num_seed_trials 까지 준무작위
+다른 이름: 대리모델·탐색 초기점을 maximin LHS 로, 기존 점 회피 증분 설계 / 첫 시행은 탐색 공간 중심, 이후 num_seed_trials 까지 준무작위
 
 ## 사례
 

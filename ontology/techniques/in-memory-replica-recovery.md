@@ -4,7 +4,7 @@
 - 병목: `gpu-idle`, `network-bandwidth`, `serialization`, `straggler`, `wallclock-eval-cost`
 - 사용 저장소: 3개
 
-다른 이름: 디스크 체크포인트 대신 다른 데이터 병렬 복제본의 메모리 상태에서 바로 복구 / 백업 그룹 노드끼리 공유 메모리 체크포인트를 서로 복제, 교체 노드는 이웃 메모리에서 gather / 새로 합류·복구하는 그룹이 디스크 체크포인트 대신 살아 있는 피어에게서 HTTP/ProcessGroup 으로 상태를 직접 받음(별도 recovery 스트림)
+다른 이름: 디스크 체크포인트 대신 다른 데이터 병렬 복제본의 메모리 상태에서 바로 복구 / 백업 그룹 노드끼리 공유 메모리 체크포인트를 서로 복제, 교체 노드는 이웃 메모리에서 gather
 
 ## 사례
 
@@ -22,7 +22,7 @@
 
 ### [ref/google](../../analyses/ref__google.md)
 
-- 근거: [https://arxiv.org/abs/2312.11805 · redundant in-memory copies of the model state](https://github.com/ref/google/blob/0000000000000000000000000000000000000000/https://arxiv.org/abs/2312.11805)
+- 근거: [https://arxiv.org/abs/2312.11805 · redundant in-memory copies of the model state](https://arxiv.org/abs/2312.11805)
 - 효과: claim: goodput 85% → 97% (largest job); source: https://arxiv.org/abs/2312.11805; conditions: Gemini Ultra, TPUv4 다수 데이터센터
 - 학습에 쓰는 법: 복구 시간 단축
 

@@ -1,10 +1,10 @@
-# 스캔 구현 선택: Pallas / associative / 선형 네이티브 (`dual-backend-dispatch`)
+# numpy/CasADi 이중 백엔드 디스패치로 물리 코드 하나를 수치·기호 양쪽에 (`dual-backend-dispatch`)
 
-- 분류: `differentiation`
+- 분류: `algo-selection`
 - 병목: `algorithmic-complexity`, `developer-time`, `python-overhead`
 - 사용 저장소: 2개
 
-다른 이름: numpy/CasADi 이중 백엔드 디스패치로 물리 코드 하나를 수치·기호 양쪽에 / 스캔 구현 선택: Pallas / associative / 선형 네이티브
+다른 이름: 스캔 구현 선택: Pallas / associative / 선형 네이티브
 
 ## 사례
 

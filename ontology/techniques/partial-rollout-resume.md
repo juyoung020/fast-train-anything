@@ -1,10 +1,10 @@
-# 진행 중 생성을 KV 유지한 채 일시정지하고 가중치 갱신 후 재개(부분 롤아웃) (`partial-rollout-resume`)
+# 롤아웃 토큰 예산을 고정, 못 끝난 긴 궤적은 버퍼에 두고 다음 반복에서 이어 생성 (`partial-rollout-resume`)
 
-- 분류: `scheduling-batching`
+- 분류: `async-pipelining`
 - 병목: `gpu-idle`, `straggler`, `tail-latency`
 - 사용 저장소: 2개
 
-다른 이름: 롤아웃 토큰 예산을 고정, 못 끝난 긴 궤적은 버퍼에 두고 다음 반복에서 이어 생성 / 진행 중 생성을 KV 유지한 채 일시정지하고 가중치 갱신 후 재개(부분 롤아웃)
+다른 이름: 진행 중 생성을 KV 유지한 채 일시정지하고 가중치 갱신 후 재개(부분 롤아웃)
 
 ## 사례
 
@@ -23,7 +23,7 @@ async def resume_generation(self):
 
 ### [ref/moonshot](../../analyses/ref__moonshot.md)
 
-- 근거: [https://arxiv.org/abs/2501.12599 · Partial Rollouts](https://github.com/ref/moonshot/blob/0000000000000000000000000000000000000000/https://arxiv.org/abs/2501.12599)
+- 근거: [https://arxiv.org/abs/2501.12599 · Partial Rollouts](https://arxiv.org/abs/2501.12599)
 - 학습에 쓰는 법: 긴 CoT RL 에서 가장 긴 응답이 반복 시간을 결정하지 않게.
 - 함정: 이전 정책으로 만든 앞부분은 loss 에서 뺄 수 있음
 

@@ -4,7 +4,7 @@
 - 병목: `activation-memory`, `memory-roundtrip`, `python-overhead`
 - 사용 저장소: 2개
 
-다른 이름: LoRA MLP/QKV 블록 순·역전파를 손으로 유도한 autograd.Function 하나로 융합 / LoRA QKV/O/MLP 융합 autograd 를 어텐션 코드 문자열 패치로 주입(다중 GPU 지원)
+다른 이름: LoRA MLP/QKV 블록 순·역전파를 손으로 유도한 autograd.Function 하나로 융합
 
 ## 사례
 

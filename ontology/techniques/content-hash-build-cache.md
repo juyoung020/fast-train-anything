@@ -1,10 +1,10 @@
-# 입력 콘텐츠 해시(+타입·속성)로 빌드 키를 만들어 산출물이 완전하면 재빌드 생략 (`content-hash-build-cache`)
+# Turbo 작업 해시(16자리 hex)별 빌드 산출물(.tar.zst+meta) 캐시를 CI에서 이식·복원 (`content-hash-build-cache`)
 
 - 분류: `data-pipeline`
 - 병목: `developer-time`, `wallclock-eval-cost`
 - 사용 저장소: 2개
 
-다른 이름: Turbo 작업 해시(16자리 hex)별 빌드 산출물(.tar.zst+meta) 캐시를 CI에서 이식·복원 / 입력 콘텐츠 해시(+타입·속성)로 빌드 키를 만들어 산출물이 완전하면 재빌드 생략
+다른 이름: 입력 콘텐츠 해시(+타입·속성)로 빌드 키를 만들어 산출물이 완전하면 재빌드 생략
 
 ## 사례
 

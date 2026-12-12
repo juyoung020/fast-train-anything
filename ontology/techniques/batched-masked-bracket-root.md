@@ -1,8 +1,10 @@
-# 스테이션별 스칼라 근찾기를 배열로 묶음 — 64점 격자에서 부호변화 브래킷(비유도 흐름에 가장 가까운 근 선택) 후 수렴 안 된 원소만 active 마스크로 Illinois regula falsi 동시 갱신 (`batched-masked-bracket-root`)
+# 스테이션별 스칼라 근찾기를 배열로 묶음 — 64점 격자에서 부호변화 브래킷 (`batched-masked-bracket-root`)
 
 - 분류: `vectorization`
 - 병목: `iteration-count`, `python-overhead`
 - 사용 저장소: 1개
+
+다른 이름: 스테이션별 스칼라 근찾기를 배열로 묶음 — 64점 격자에서 부호변화 브래킷(비유도 흐름에 가장 가까운 근 선택) 후 수렴 안 된 원소만 active 마스크로 Illinois regula falsi 동시 갱신
 
 ## 사례
 

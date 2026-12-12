@@ -1,8 +1,10 @@
-# 가속기마다 직렬 작업자 1개(submit_serial)인 장치 스레드 풀 — 층 복제본을 GPU 여러 장에 두고 보정 배치를 데이터 병렬로 순전파, 실패 시 모든 future 드레인 (`per-device-serial-worker-pool`)
+# 가속기마다 직렬 작업자 1개(submit_serial)인 장치 스레드 풀 (`per-device-serial-worker-pool`)
 
 - 분류: `thread-sync-reduction`
 - 병목: `gpu-idle`, `load-imbalance`, `thread-oversubscription`
 - 사용 저장소: 1개
+
+다른 이름: 가속기마다 직렬 작업자 1개(submit_serial)인 장치 스레드 풀 — 층 복제본을 GPU 여러 장에 두고 보정 배치를 데이터 병렬로 순전파, 실패 시 모든 future 드레인
 
 ## 사례
 

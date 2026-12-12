@@ -1,4 +1,4 @@
-# 최대 64 스텝 묶음 제출, 발산 검사는 묶음 끝에서, 팬 피드백은 장치에서 (`no-host-sync`)
+# .item/.tolist/nonzero/print 제거 (`no-host-sync`)
 
 - 분류: `launch-sync`
 - 병목: `activation-memory`, `gpu-idle`, `host-sync`, `launch-overhead`
@@ -85,7 +85,7 @@ train_loss = train_loss_gpu.item()
 
 ### [stanford-cs336/assignment2-systems](../../analyses/stanford-cs336__assignment2-systems.md)
 
-- 근거: [https://docs.pytorch.org/tutorials/recipes/recipes/tuning_guide.html · Avoid unnecessary CPU-GPU synchronization](https://github.com/stanford-cs336/assignment2-systems/blob/ca8bc81a59b70516f7ebb2da4808daade877c736/https://docs.pytorch.org/tutorials/recipes/recipes/tuning_guide.html)
+- 근거: [https://docs.pytorch.org/tutorials/recipes/recipes/tuning_guide.html · Avoid unnecessary CPU-GPU synchronization](https://docs.pytorch.org/tutorials/recipes/recipes/tuning_guide.html)
 - 학습에 쓰는 법: 학습 루프의 로그 출력·조기 종료 판정을 주기적·비동기로
 
 ### [tangency-labs/fieldcraft](../../analyses/tangency-labs__fieldcraft.md)

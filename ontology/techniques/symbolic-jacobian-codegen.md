@@ -1,10 +1,10 @@
 # 심볼릭 해석 야코비안 + 희소 패턴을 코드로 생성(tearing 그래프에서 패턴 직접) (`symbolic-jacobian-codegen`)
 
-- 분류: `differentiation`
+- 분류: `codegen`
 - 병목: `algorithmic-complexity`, `correctness-risk`, `wallclock-eval-cost`
 - 사용 저장소: 2개
 
-다른 이름: 상태·입력 Jacobian 을 기호 미분 후 코드 생성 / 심볼릭 해석 야코비안 + 희소 패턴을 코드로 생성(tearing 그래프에서 패턴 직접)
+다른 이름: 상태·입력 Jacobian 을 기호 미분 후 코드 생성
 
 ## 사례
 

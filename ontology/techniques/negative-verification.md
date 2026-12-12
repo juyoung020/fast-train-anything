@@ -1,4 +1,4 @@
-# selftest — 일부러 틀린 이식 17종(no-op, 항상 예외, 기록값 표, 원본 호출, cases 포함 등)을 심어 diff/gate 가 각각 거부하는지 확인 (`negative-verification`)
+# 버그 되살려 검증기 검증 (`negative-verification`)
 
 - 분류: `verification`
 - 병목: `correctness-risk`

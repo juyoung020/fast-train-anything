@@ -1,8 +1,10 @@
-# 곡률 정보 없는 첫 스텝은 1/|d|, 이후는 alpha=1 로 시작 (`first-step-normalization`)
+# 곡률 정보 없는 첫 스텝은 1//d/, 이후는 alpha=1 로 시작 (`first-step-normalization`)
 
 - 분류: `warm-start-continuation`
 - 병목: `iteration-count`, `wallclock-eval-cost`
 - 사용 저장소: 1개
+
+다른 이름: 곡률 정보 없는 첫 스텝은 1/|d|, 이후는 alpha=1 로 시작
 
 ## 사례
 

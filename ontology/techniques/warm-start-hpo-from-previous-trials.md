@@ -1,10 +1,10 @@
-# 이전 연구(study) 데이터로 사전 GP 를 학습하고 현재 연구는 잔차를 학습(전이학습) (`warm-start-hpo-from-previous-trials`)
+# 관련 과거 실험 데이터로 다중 과제 GP 를 학습하는 전이학습 어댑터(과제 선택 교차검증 포함) (`warm-start-hpo-from-previous-trials`)
 
 - 분류: `warm-start-continuation`
 - 병목: `sample-efficiency`, `wallclock-eval-cost`
 - 사용 저장소: 4개
 
-다른 이름: warm_start 로 이전 fit 상태에서 이어서 탐색 + guesses 로 초기 식 주입 / 관련 과거 실험 데이터로 다중 과제 GP 를 학습하는 전이학습 어댑터(과제 선택 교차검증 포함) / 이전 시도들을 CMA-ES 표본기에 넣어 HPO 재개(warm start) / 이전 연구(study) 데이터로 사전 GP 를 학습하고 현재 연구는 잔차를 학습(전이학습)
+다른 이름: warm_start 로 이전 fit 상태에서 이어서 탐색 + guesses 로 초기 식 주입 / 이전 시도들을 CMA-ES 표본기에 넣어 HPO 재개(warm start) / 이전 연구(study) 데이터로 사전 GP 를 학습하고 현재 연구는 잔차를 학습(전이학습)
 
 ## 사례
 

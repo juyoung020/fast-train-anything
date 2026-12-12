@@ -1,8 +1,10 @@
-# 학습된 블록의 입출력을 forward hook 으로 잡아 PySR 로 출력 차원별 수식을 찾고, sympy lambdify("torch") 함수로 블록 forward 를 교체 (`symbolic-distillation-layer-replacement`)
+# 학습된 블록의 입출력을 forward hook 으로 잡아 PySR 로 출력 차원별 수식을 찾고 (`symbolic-distillation-layer-replacement`)
 
 - 분류: `model-reduction`
 - 병목: `compute-bound`, `launch-overhead`
 - 사용 저장소: 1개
+
+다른 이름: 학습된 블록의 입출력을 forward hook 으로 잡아 PySR 로 출력 차원별 수식을 찾고, sympy lambdify("torch") 함수로 블록 forward 를 교체
 
 ## 사례
 

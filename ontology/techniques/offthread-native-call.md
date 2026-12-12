@@ -1,4 +1,4 @@
-# 긴 네이티브 시뮬 호출을 libuv 작업 스레드로(이벤트 루프 비차단) (`offthread-native-call`)
+# Rust 호출 중 GIL 해제(py.detach) + 파이썬 ThreadPoolExecutor(num_threads=8) 배치 인코딩 (`offthread-native-call`)
 
 - 분류: `cpu-parallel`
 - 병목: `preprocessing-cost`, `python-overhead`, `tail-latency`

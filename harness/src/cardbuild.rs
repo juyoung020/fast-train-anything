@@ -115,9 +115,32 @@ struct Info {
     how: String,
 }
 
+/// Sticky: ids already in `card_map.yaml` keep their buckets (curated placements depend on them,
+/// and a catalog title edit must not reshuffle cards); only new ids go through the rules.
 pub fn build(root: &Path) -> Result<Outcome, String> {
+    build_opts(root, false)
+}
+
+/// existing `card_map.yaml`: id -> (buckets, reason)
+fn load_map(p: &Path) -> BTreeMap<String, (Vec<String>, String)> {
+    let Some(v) = std::fs::read_to_string(p).ok().and_then(|t| serde_yaml::from_str::<Y>(&t).ok()) else { return BTreeMap::new() };
+    v.as_mapping()
+        .map(|m| {
+            m.iter()
+                .filter_map(|(k, e)| {
+                    let mods: Vec<String> = e.get("modules")?.as_sequence()?.iter().filter_map(|x| x.as_str().map(String::from)).collect();
+                    Some((k.as_str()?.to_string(), (mods, ystr(e.get("reason_if_v2_or_none")))))
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// `rebuild_all`: recompute every id from the rules (reshuffles cards; then fix placements).
+pub fn build_opts(root: &Path, rebuild_all: bool) -> Result<Outcome, String> {
     let o = root.join("ontology");
     let out = o.join("cards");
+    let prev = if rebuild_all { BTreeMap::new() } else { load_map(&out.join("card_map.yaml")) };
     let idx_v: J = serde_json::from_str(&std::fs::read_to_string(o.join("index.json")).map_err(|e| format!("index.json: {e}"))?).map_err(|e| format!("index.json: {e}"))?;
     let empty = serde_json::Map::new();
     let idx = idx_v["techniques"].as_object().unwrap_or(&empty);
@@ -175,7 +198,10 @@ pub fn build(root: &Path) -> Result<Outcome, String> {
         let doms: BTreeSet<&str> = repos.iter().flat_map(|r| rdom.get(r).into_iter().flatten().map(|s| s.as_str())).collect();
         let mut mods: Vec<&str>;
         let reason: String;
-        if let Some((_, why)) = NONE.iter().find(|(n, _)| n == i) {
+        if let Some((pm, pr)) = prev.get(i.as_str()) {
+            mods = pm.iter().filter_map(|m| BUCKETS.iter().copied().find(|b| b == m)).collect();
+            reason = pr.clone();
+        } else if let Some((_, why)) = NONE.iter().find(|(n, _)| n == i) {
             mods = vec!["none"];
             reason = why.to_string();
         } else if let Some((_, m)) = OVERRIDE.iter().find(|(n, _)| n == i) {

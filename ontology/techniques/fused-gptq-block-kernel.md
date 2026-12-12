@@ -1,8 +1,10 @@
-# GPTQ 블록 안 열 루프를 CUDA 커널 하나로 — CTA 1개 = 출력 행 1개, 레인 1개 = 열 1개를 레지스터에 두고 피벗 레인이 공유메모리로 오차를 알린 뒤 남은 열이 갱신 (`fused-gptq-block-kernel`)
+# GPTQ 블록 안 열 루프를 CUDA 커널 하나로 (`fused-gptq-block-kernel`)
 
 - 분류: `kernel-fusion`
 - 병목: `launch-overhead`, `memory-roundtrip`, `python-overhead`
 - 사용 저장소: 1개
+
+다른 이름: GPTQ 블록 안 열 루프를 CUDA 커널 하나로 — CTA 1개 = 출력 행 1개, 레인 1개 = 열 1개를 레지스터에 두고 피벗 레인이 공유메모리로 오차를 알린 뒤 남은 열이 갱신
 
 ## 사례
 

@@ -1,8 +1,10 @@
-# 스칼라 상수 4개(ln2_hi, ln2_lo, c0, c2) 를 구조체에 나란히 두고 vld1q 한 번으로 한 레지스터에 적재, vfmsq_laneq/vfmaq_laneq 로 레인 지정 FMA — 상수 레지스터 4개를 1개로 (`lane-indexed-constant-packing`)
+# 스칼라 상수 4개(ln2_hi, ln2_lo, c0 (`lane-indexed-constant-packing`)
 
 - 분류: `registers-occupancy`
 - 병목: `instruction-throughput`, `register-pressure`
 - 사용 저장소: 1개
+
+다른 이름: 스칼라 상수 4개(ln2_hi, ln2_lo, c0, c2) 를 구조체에 나란히 두고 vld1q 한 번으로 한 레지스터에 적재, vfmsq_laneq/vfmaq_laneq 로 레인 지정 FMA — 상수 레지스터 4개를 1개로
 
 ## 사례
 

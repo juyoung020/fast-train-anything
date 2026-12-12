@@ -1,4 +1,4 @@
-# 정밀도 필요한 양(거리·지연·위상차)만 FP64, 나머지 FP32 (`mixed-precision-refinement`)
+# 잔차 FP64 + 반복 FP32 (`mixed-precision-refinement`)
 
 - 분류: `precision`
 - 병목: `fp64-throughput`, `memory-bandwidth`, `numerical-drift`

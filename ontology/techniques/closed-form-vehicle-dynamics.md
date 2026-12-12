@@ -1,10 +1,10 @@
-# 자전거 모델·델타 동역학, 행동 이산화기 (`closed-form-vehicle-dynamics`)
+# 동역학을 운동학 자전거 모델·델타 모델 같은 닫힌 형식 1스텝으로(충돌은 BVH 후보 + OBB) (`closed-form-vehicle-dynamics`)
 
 - 분류: `integrator-solver`
 - 병목: `algorithmic-complexity`
 - 사용 저장소: 2개
 
-다른 이름: 동역학을 운동학 자전거 모델·델타 모델 같은 닫힌 형식 1스텝으로(충돌은 BVH 후보 + OBB) / 자전거 모델·델타 동역학, 행동 이산화기
+다른 이름: 자전거 모델·델타 동역학, 행동 이산화기
 
 ## 사례
 

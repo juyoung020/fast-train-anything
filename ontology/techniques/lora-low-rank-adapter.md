@@ -4,7 +4,7 @@
 - 병목: `memory-capacity`, `optimizer-state-memory`
 - 사용 저장소: 2개
 
-다른 이름: peft 인터셉터로 기존 모듈에 LoRA/양자화 주입 / 기반 가중치를 얼리고 W + (alpha/r)·B·A 저랭크 어댑터만 학습
+다른 이름: peft 인터셉터로 기존 모듈에 LoRA/양자화 주입
 
 ## 사례
 

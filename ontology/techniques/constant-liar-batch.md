@@ -1,10 +1,10 @@
 # 실행 중(RUNNING) 시행을 나쁜 값으로 간주해 병렬 워커가 같은 근처를 제안하지 않게(기본 켜짐) (`constant-liar-batch`)
 
-- 분류: `hyperparameter-optimization`
+- 분류: `gradient-free`
 - 병목: `sample-efficiency`, `wallclock-eval-cost`
 - 사용 저장소: 2개
 
-다른 이름: Constant Liar 로 비동기 병렬 제안 / 실행 중(RUNNING) 시행을 나쁜 값으로 간주해 병렬 워커가 같은 근처를 제안하지 않게(기본 켜짐)
+다른 이름: Constant Liar 로 비동기 병렬 제안
 
 ## 사례
 

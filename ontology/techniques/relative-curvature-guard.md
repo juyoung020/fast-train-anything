@@ -1,8 +1,10 @@
-# L-BFGS 쌍 채택을 s·y > eps·|s|·|y| 상대 기준으로(절대·과격한 cautious 기준 폐기) (`relative-curvature-guard`)
+# L-BFGS 쌍 채택을 s·y > eps·/s/·/y/ 상대 기준으로(절대·과격한 cautious 기준 폐기) (`relative-curvature-guard`)
 
 - 분류: `gradient-based`
 - 병목: `iteration-count`, `numerical-drift`
 - 사용 저장소: 1개
+
+다른 이름: L-BFGS 쌍 채택을 s·y > eps·|s|·|y| 상대 기준으로(절대·과격한 cautious 기준 폐기)
 
 ## 사례
 

@@ -1,4 +1,4 @@
-# 분할: 비교 마스크 k 로 mask_compressstoreu 두 번 — ~k 레인은 왼쪽 저장 위치, k 레인은 오른쪽 저장 위치(right + numlanes - popcnt(k)) 에 압축 저장, 128 미만은 레지스터 bitonic 망 (`simd-sorting-network`)
+# 분할: 비교 마스크 k 로 mask_compressstoreu 두 번 (`simd-sorting-network`)
 
 - 분류: `simd-intrinsics`
 - 병목: `branch-divergence`, `instruction-throughput`

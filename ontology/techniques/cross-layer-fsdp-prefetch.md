@@ -1,4 +1,4 @@
-# scan 층 루프를 jax.custom_vjp 파이프라인으로 바꿔 정방향은 W(k+1) all-gather ‖ 층 k 계산, 역방향은 W(k-1) all-gather ‖ 층 k 재계산+vjp, 선택적으로 dW(k+1) reduce-scatter 지연 겹침 (`cross-layer-fsdp-prefetch`)
+# scan 을 custom_vjp 파이프라인으로 바꿔 layer k 계산 중 W(k+1) all-gather (`cross-layer-fsdp-prefetch`)
 
 - 분류: `communication-overlap`
 - 병목: `communication`, `gpu-idle`, `latency-bound`
@@ -22,7 +22,7 @@ Backward (defer): reduce-scatter dW(k+1) ‖ all-gather W(k−1) ‖ (recompute 
 
 ### [ref/google](../../analyses/ref__google.md)
 
-- 근거: [https://github.com/AI-Hypercomputer/maxtext/blob/2fd863b8ff3ddc86b84448529203764a35d080b3/docs/guides/optimization/fsdp_prefetch.md · prefetch_fsdp_weights](https://github.com/ref/google/blob/0000000000000000000000000000000000000000/https://github.com/AI-Hypercomputer/maxtext/blob/2fd863b8ff3ddc86b84448529203764a35d080b3/docs/guides/optimization/fsdp_prefetch.md), [https://github.com/AI-Hypercomputer/maxtext/blob/2fd863b8ff3ddc86b84448529203764a35d080b3/src/maxtext/layers/fsdp_prefetch.py · body optimization_barrier, unroll=2](https://github.com/ref/google/blob/0000000000000000000000000000000000000000/https://github.com/AI-Hypercomputer/maxtext/blob/2fd863b8ff3ddc86b84448529203764a35d080b3/src/maxtext/layers/fsdp_prefetch.py)
+- 근거: [https://github.com/AI-Hypercomputer/maxtext/blob/2fd863b8ff3ddc86b84448529203764a35d080b3/docs/guides/optimization/fsdp_prefetch.md · prefetch_fsdp_weights](https://github.com/AI-Hypercomputer/maxtext/blob/2fd863b8ff3ddc86b84448529203764a35d080b3/docs/guides/optimization/fsdp_prefetch.md), [https://github.com/AI-Hypercomputer/maxtext/blob/2fd863b8ff3ddc86b84448529203764a35d080b3/src/maxtext/layers/fsdp_prefetch.py · body optimization_barrier, unroll=2](https://github.com/AI-Hypercomputer/maxtext/blob/2fd863b8ff3ddc86b84448529203764a35d080b3/src/maxtext/layers/fsdp_prefetch.py)
 - 학습에 쓰는 법: FSDP 노출 통신 제거; 피크 가중치 fwd 2층/bwd 3층
 
 ### [verl-project/verl](../../analyses/verl-project__verl.md)

@@ -1,10 +1,10 @@
 # 최근 128스텝 손실·기울기 노름 평균+6σ 초과 시 step_factor=0 텐서를 곱해 호스트 동기 없이 갱신 생략 (`loss-spike-skip-update`)
 
-- 분류: `training-loop`
+- 분류: `thread-sync-reduction`
 - 병목: `host-sync`, `numerical-drift`
 - 사용 저장소: 2개
 
-다른 이름: 손실·기울기 노름의 z-score 이상치면 해당 스텝 갱신을 건너뜀 / 최근 128스텝 손실·기울기 노름 평균+6σ 초과 시 step_factor=0 텐서를 곱해 호스트 동기 없이 갱신 생략
+다른 이름: 손실·기울기 노름의 z-score 이상치면 해당 스텝 갱신을 건너뜀
 
 ## 사례
 

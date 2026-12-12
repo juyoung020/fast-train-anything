@@ -1,10 +1,10 @@
-# 요청·블록 단위 타일 스케줄러로 SM 균형 + split-KV 후 combine (`split-kv-flash-decoding`)
+# 긴 KV 를 여러 CTA 가 나눠 부분 softmax(max, sum)를 만들고 마지막에 병합(멀티블록·flash-decoding) (`split-kv-flash-decoding`)
 
 - 분류: `attention-kernels`
 - 병목: `latency-bound`, `load-imbalance`, `low-occupancy`, `tail-latency`
 - 사용 저장소: 6개
 
-다른 이름: KV 축 분할 수를 SM 효율 85% 기준 휴리스틱으로 고르고 부분 결과를 LSE 로 결합(combine 커널) / Triton split-K 디코딩 어텐션 + 부분 결과 병합(merge_attentions) / 긴 KV 를 여러 CTA 가 나눠 부분 softmax(max, sum)를 만들고 마지막에 병합(멀티블록·flash-decoding) / 디코드 어텐션 split 수를 CTA 격자 z 축(split_cnt*헤드 CTA)에 넣고 reduce 커널로 병합 / 분할 후 작업 수가 상한(max_batch_size_if_split)을 넘지 않는 최소 KV 청크 크기를 이분 탐색 / 요청·블록 단위 타일 스케줄러로 SM 균형 + split-KV 후 combine
+다른 이름: KV 축 분할 수를 SM 효율 85% 기준 휴리스틱으로 고르고 부분 결과를 LSE 로 결합(combine 커널) / Triton split-K 디코딩 어텐션 + 부분 결과 병합(merge_attentions) / 디코드 어텐션 split 수를 CTA 격자 z 축(split_cnt*헤드 CTA)에 넣고 reduce 커널로 병합 / 분할 후 작업 수가 상한(max_batch_size_if_split)을 넘지 않는 최소 KV 청크 크기를 이분 탐색 / 요청·블록 단위 타일 스케줄러로 SM 균형 + split-KV 후 combine
 
 ## 사례
 

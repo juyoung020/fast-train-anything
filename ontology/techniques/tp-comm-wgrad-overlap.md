@@ -1,4 +1,4 @@
-# 역전파에서 입력 all-gather/dgrad reduce-scatter를 async로 먼저 띄우고 그 사이 dgrad·wgrad GEMM 실행(CUDA_DEVICE_MAX_CONNECTIONS=1로 발행 순서 보장) (`tp-comm-wgrad-overlap`)
+# 역전파에서 입력 all-gather/dgrad reduce-scatter를 async로 먼저 띄우고 그 사이 dgrad·wgrad GEMM 실행 (`tp-comm-wgrad-overlap`)
 
 - 분류: `communication-overlap`
 - 병목: `communication`, `gpu-idle`

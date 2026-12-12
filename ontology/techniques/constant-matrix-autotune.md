@@ -1,8 +1,10 @@
-# 상수 연산자 행렬을 코드에 박은 matmul 후보 실측 자동 튜닝(피드백형) (`constant-matrix-autotune`)
+# 상수 행렬 박은 커널 후보 자동 튜닝 (`constant-matrix-autotune`)
 
 - 분류: `codegen`
 - 병목: `memory-bandwidth`, `register-pressure`
 - 사용 저장소: 1개
+
+다른 이름: 상수 연산자 행렬을 코드에 박은 matmul 후보 실측 자동 튜닝(피드백형)
 
 ## 사례
 

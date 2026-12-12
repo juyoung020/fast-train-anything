@@ -1,4 +1,4 @@
-# 최고 모델 체크포인트를 크기 1 큐 데몬 스레드로 비동기 저장 (`async-checkpoint-writer`)
+# 스레드풀 비동기 체크포인트 기록 + max_concurrent_gb로 동시 기록 샤드 용량 제한(호스트 메모리 폭주 방지) (`async-checkpoint-writer`)
 
 - 분류: `postprocessing-reduction`
 - 병목: `gpu-idle`, `host-sync`, `memory-capacity`, `postprocessing-cost`, `serialization`
@@ -69,7 +69,7 @@ self._executor = ThreadPoolExecutor(max_workers=1)
 
 ### [deepseek-ai/3FS](../../analyses/deepseek-ai__3FS.md)
 
-- 근거: [README.md · Checkpointing](https://github.com/deepseek-ai/3FS/blob/e23f2af4a0c39a4270888737a35a7327a5e59a5d/README.md), [https://arxiv.org/abs/2408.14158 · Checkpointing](https://github.com/deepseek-ai/3FS/blob/e23f2af4a0c39a4270888737a35a7327a5e59a5d/https://arxiv.org/abs/2408.14158)
+- 근거: [README.md · Checkpointing](https://github.com/deepseek-ai/3FS/blob/e23f2af4a0c39a4270888737a35a7327a5e59a5d/README.md), [https://arxiv.org/abs/2408.14158 · Checkpointing](https://arxiv.org/abs/2408.14158)
 - 효과: claim: 노드당 10 GiB/s 이상, 저장 수 초, 5분 주기; source: https://arxiv.org/abs/2408.14158; conditions: Fire-Flyer 2
 - 학습에 쓰는 법: 체크포인트를 자주(분 단위) 저장해 장애 손실을 줄인다.
 

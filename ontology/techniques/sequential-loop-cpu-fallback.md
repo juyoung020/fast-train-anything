@@ -1,8 +1,10 @@
-# 재귀(y[t]가 y[t-1]에 의존) 예측은 작은 벡터 연산이라 GPU 런치 오버헤드가 지배 → 입력을 한 번에 CPU 로 옮겨 NumPy 로 돌리고 결과만 원래 장치·네임스페이스로 반환 (`sequential-loop-cpu-fallback`)
+# 재귀(y[t]가 y[t-1]에 의존) 예측은 작은 벡터 연산이라 GPU 런치 오버헤드가 지배 → 입력을 한 번에 CPU 로 옮겨 NumPy 로 돌리고 결과만… (`sequential-loop-cpu-fallback`)
 
 - 분류: `postprocessing-reduction`
 - 병목: `latency-bound`, `launch-overhead`
 - 사용 저장소: 1개
+
+다른 이름: 재귀(y[t]가 y[t-1]에 의존) 예측은 작은 벡터 연산이라 GPU 런치 오버헤드가 지배 → 입력을 한 번에 CPU 로 옮겨 NumPy 로 돌리고 결과만 원래 장치·네임스페이스로 반환
 
 ## 사례
 

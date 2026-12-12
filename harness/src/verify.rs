@@ -330,6 +330,23 @@ struct Ctx {
     visible_seed: u64,
     heldout_seeds: Vec<u64>,
     files: HashMap<PathBuf, Option<Tensors>>,
+    /// truth elements the reference itself cannot reproduce (read before written; `truth/roots.json`
+    /// `nondeterministic`), keyed `<fn>/<var>`: masked NaN in every truth file, never compared, staged as 0
+    masks: HashMap<String, BTreeSet<usize>>,
+}
+
+/// `truth/roots.json`: `{"<fn>/<var>": {"names": [..], "nondeterministic": [..]}}` -> element indices to skip.
+fn load_masks(truth_dir: &Path) -> HashMap<String, BTreeSet<usize>> {
+    let mut m = HashMap::new();
+    let Ok(j) = crate::util::read_json(&truth_dir.join("roots.json")) else { return m };
+    for (k, v) in j.as_object().into_iter().flatten() {
+        let names: Vec<&str> = v["names"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).collect()).unwrap_or_default();
+        let bad: BTreeSet<usize> = v["nondeterministic"].as_array().into_iter().flatten().filter_map(|x| x.as_str()).filter_map(|b| names.iter().position(|n| *n == b)).collect();
+        if !bad.is_empty() {
+            m.insert(k.clone(), bad);
+        }
+    }
+    m
 }
 
 fn seeds_in(dir: &Path) -> Vec<u64> {
@@ -380,6 +397,27 @@ impl Ctx {
     fn tensor(&mut self, p: &Path, name: &str) -> Option<T> {
         self.file(p).and_then(|f| f.get(name).cloned())
     }
+    /// masked element indices of truth tensor `<fn>/in|out/<var>@<call>`
+    fn mask(&self, tn: &str) -> Option<&BTreeSet<usize>> {
+        let b = tn.split('@').next().unwrap_or(tn);
+        let key = b.replacen("/in/", "/", 1).replacen("/out/", "/", 1);
+        self.masks.get(&key)
+    }
+    /// a staged input: masked (unreproducible, NaN in truth) elements become 0 so they cannot poison the native
+    fn unmask(&self, tn: &str, mut t: T) -> T {
+        if let Some(m) = self.mask(tn) {
+            if t.dtype.is_float() {
+                let mut v = t.to_f64();
+                for &i in m {
+                    if i < v.len() && v[i].is_nan() {
+                        v[i] = 0.0;
+                    }
+                }
+                t = T::from_f64(t.dtype, t.shape.clone(), &v);
+            }
+        }
+        t
+    }
     /// axis of the env dimension of buffer key `k` (logical shape; a `[i]` key drops the first dim)
     fn env_axis(&self, k: &str) -> Option<usize> {
         let (b, row) = split_key(k);
@@ -422,8 +460,45 @@ fn to_buffer_dtype(cx: &Ctx, k: &str, t: T) -> T {
     T::from_f64(dt, shape, &t.to_f64())
 }
 
+/// logical shape of buffer key `k` (a `[i]` key drops the first dim)
+fn logical_shape(cx: &Ctx, k: &str) -> Option<Vec<usize>> {
+    let (b, row) = split_key(k);
+    let buf = cx.contract.buffer(&b)?;
+    let dims: &[Dim] = if row.is_some() { buf.shape.get(1..)? } else { &buf.shape };
+    dims.iter().map(|d| cx.contract.eval(d).ok().map(|x| x as usize)).collect()
+}
+
+/// Truth recorded flat (e.g. `[n*4]`) for a buffer the contract shapes `[n_env, n]`: same elements,
+/// row-major, so view the truth in the buffer's logical shape before env swaps and comparison.
+fn to_logical_shape(cx: &Ctx, k: &str, mut t: T) -> T {
+    if let Some(ls) = logical_shape(cx, k) {
+        if !ls.is_empty() && ls != t.shape && ls.iter().product::<usize>() == t.numel() {
+            t.shape = ls;
+        }
+    }
+    t
+}
+
+/// Truth name for key `k` under variant `v`: a per-env row key `b[e]` (buffer whose first dim is
+/// n_env, split into one key per env) takes env `src`'s truth (`b[src]`) when the case maps it.
+fn var_tn<'a>(cx: &Ctx, v: &Var, k: &str, map: &'a BTreeMap<String, String>, tn: &'a str) -> &'a str {
+    if let Var::Env { e, src } = v {
+        let (b, row) = split_key(k);
+        if row == Some(*e) {
+            let first_is_env = cx.contract.buffer(&b).and_then(|bb| bb.shape.first().cloned()).map(|d| matches!(d, Dim::E(s) if s.trim() == "n_env")).unwrap_or(false);
+            if first_is_env {
+                if let Some(t) = map.get(&format!("{b}[{src}]")) {
+                    return t.as_str();
+                }
+            }
+        }
+    }
+    tn
+}
+
 /// Apply a variant's env swap to tensor `t` stored under buffer key `k`.
-fn apply_var(cx: &Ctx, v: &Var, k: &str, mut t: T) -> T {
+fn apply_var(cx: &Ctx, v: &Var, k: &str, t: T) -> T {
+    let mut t = to_logical_shape(cx, k, t);
     if let Var::Env { e, src } = v {
         if let Some(ax) = cx.env_axis(k) {
             if ax < t.shape.len() && *e < t.shape[ax] && *src < t.shape[ax] {
@@ -444,7 +519,8 @@ fn load_ctx(env: &Env, a: &VerifyArgs) -> Res<Ctx> {
     let heldout_dir = env.path(&a.heldout);
     let visible_seed = seeds_in(&truth_dir).first().copied().unwrap_or(0);
     let heldout_seeds = seeds_in(&heldout_dir).into_iter().filter(|s| *s != visible_seed).collect();
-    Ok(Ctx { contract, spec, n_env, truth_dir, lowp_dir: env.path(&a.truth_lowp), heldout_dir, rng_dir: env.path(&a.rng), visible_seed, heldout_seeds, files: HashMap::new() })
+    let masks = load_masks(&truth_dir);
+    Ok(Ctx { contract, spec, n_env, truth_dir, lowp_dir: env.path(&a.truth_lowp), heldout_dir, rng_dir: env.path(&a.rng), visible_seed, heldout_seeds, files: HashMap::new(), masks })
 }
 
 /// Problem size fixed by the spec: every `problem_size` entry that is a contract dim must match.
@@ -612,6 +688,35 @@ fn call_of(name: &str) -> u64 {
 // =====================================================================================
 // stage
 // =====================================================================================
+/// Starting value of an L2 buffer with `truth: <fn>/in|out/<x>`. One call's tensor is the whole buffer
+/// (`@0`, the state setup produced), unless the buffer holds R > 1 such tensors (one per env, the reference
+/// stepping its envs one call at a time): then row r is the input of the first training call of env r,
+/// `in@(pre + r*stride)` with `stride` = training calls per step / R (envs stepped in order within a step).
+fn l2_start(cx: &mut Ctx, hi: &Path, b: &crate::contract_types::Buffer, tn: &str) -> Res<Option<T>> {
+    let Some(t0) = cx.tensor(hi, &format!("{tn}@0")) else { return Ok(None) };
+    let shape: Vec<usize> = b.shape.iter().map(|d| cx.contract.eval(d).map(|x| x as usize)).collect::<Res<_>>()?;
+    let numel: usize = shape.iter().product();
+    let per = t0.numel().max(1);
+    if numel == per || numel % per != 0 || !tn.contains("/in/") {
+        return Ok(Some(cx.unmask(tn, t0)));
+    }
+    let rows = numel / per;
+    let f = tn.split('/').next().unwrap_or("");
+    let (pre, per_step) = cx
+        .spec
+        .as_ref()
+        .and_then(|s| s.step_fns.iter().find(|x| x.name == f).map(|x| (x.calls_before_training, x.calls.saturating_sub(x.calls_before_training) / s.k.max(1))))
+        .unwrap_or((0, rows as u64));
+    let stride = (per_step / rows as u64).max(1);
+    let mut v = Vec::with_capacity(numel);
+    for r in 0..rows as u64 {
+        let n = format!("{tn}@{}", pre + r * stride);
+        let t = cx.tensor(hi, &n).ok_or(format!("L2 start: truth `{n}` (row {r} of buffer {}) missing in {}", b.name, hi.display()))?;
+        v.extend(cx.unmask(tn, t).to_f64());
+    }
+    Ok(Some(T::from_f64(t0.dtype, shape, &v)))
+}
+
 fn stage(cx: &mut Ctx, plan: &mut [Planned], in_dir: &Path, replay: &[String]) -> Res {
     if in_dir.exists() {
         std::fs::remove_dir_all(in_dir).map_err(|e| format!("{}: {e}", in_dir.display()))?;
@@ -626,13 +731,16 @@ fn stage(cx: &mut Ctx, plan: &mut [Planned], in_dir: &Path, replay: &[String]) -
         match p.staged.layer.as_str() {
             "L1" => {
                 let c = &l1[&p.base];
-                for (k, tn) in &c.inputs {
+                for (k, tn0) in &c.inputs {
+                    let tn = var_tn(cx, &p.var, k, &c.inputs, tn0);
                     let t = cx.tensor(&hi, tn).ok_or(format!("truth tensor `{tn}` (case {}, input {k}) not in {}\nhint: tfa baseline records it; check the contract's l1_cases names", p.staged.name, hi.display()))?;
+                    let t = cx.unmask(tn, t);
                     ins.insert(k.clone(), to_buffer_dtype(cx, k, apply_var(cx, &p.var, k, t)));
                 }
                 if replay.contains(&p.staged.module) {
                     let mut o = Tensors::new();
-                    for (k, tn) in &c.expect {
+                    for (k, tn0) in &c.expect {
+                        let tn = var_tn(cx, &p.var, k, &c.expect, tn0);
                         if let Some(t) = cx.tensor(&hi, tn) {
                             o.insert(k.clone(), apply_var(cx, &p.var, k, t));
                         }
@@ -643,7 +751,7 @@ fn stage(cx: &mut Ctx, plan: &mut [Planned], in_dir: &Path, replay: &[String]) -
             "L2" => {
                 for b in cx.contract.buffers.clone() {
                     if let Some(tn) = &b.truth {
-                        if let Some(t) = cx.tensor(&hi, &format!("{tn}@0")) {
+                        if let Some(t) = l2_start(cx, &hi, &b, tn)? {
                             ins.insert(b.name.clone(), to_buffer_dtype(cx, &b.name, t));
                         }
                     } else if let (Some(v), Some(dt)) = (b.init, cx.dtype(&b.name)) {
@@ -774,7 +882,8 @@ enum Lo {
     None,
 }
 
-fn compare_buf(key: &str, out: Option<&T>, hi: &T, lo: &Lo, dtype: DType, skip_env: Option<(usize, usize)>, input: Option<&T>, env_axis: Option<usize>, env_filter: Option<usize>) -> BufCmp {
+#[allow(clippy::too_many_arguments)]
+fn compare_buf(key: &str, out: Option<&T>, hi: &T, lo: &Lo, dtype: DType, skip_env: Option<(usize, usize)>, input: Option<&T>, env_axis: Option<usize>, env_filter: Option<usize>, mask: Option<&BTreeSet<usize>>) -> BufCmp {
     let mut r = BufCmp { key: key.into(), env_axis, ..Default::default() };
     let Some(out) = out else {
         r.missing = true;
@@ -798,6 +907,9 @@ fn compare_buf(key: &str, out: Option<&T>, hi: &T, lo: &Lo, dtype: DType, skip_e
     let mut any_diff_truth_input = false;
     let env_of = |i: usize| env_axis.map(|a| hi.axis_index(a, i));
     for i in 0..n {
+        if mask.is_some_and(|m| m.contains(&i)) {
+            continue;
+        }
         let g = out.get(i);
         let w = hi.get(i);
         if let (Some(inp), true) = (input, all_same_as_input) {
@@ -897,7 +1009,8 @@ fn compare_l1(cx: &mut Ctx, case: &L1Case, vars: &[&Planned], out_dir: &Path, do
         if r.error.is_some() {
             r.pass = false;
         }
-        for (k, tn) in &case.expect {
+        for (k, tn0) in &case.expect {
+            let tn = var_tn(cx, &p.var, k, &case.expect, tn0);
             let ax = cx.env_axis(k);
             let dt = cx.dtype(k).unwrap_or(DType::F32);
             let Some(hi) = cx.tensor(&hi_p, tn) else {
@@ -914,12 +1027,13 @@ fn compare_l1(cx: &mut Ctx, case: &L1Case, vars: &[&Planned], out_dir: &Path, do
                 },
             };
             // in-place buffer: the input staged under the same key
-            let input = case.inputs.get(k).and_then(|itn| cx.tensor(&hi_p, itn)).map(|t| apply_var(cx, &p.var, k, t));
+            let input = case.inputs.get(k).map(|itn| var_tn(cx, &p.var, k, &case.inputs, itn)).and_then(|itn| cx.tensor(&hi_p, itn)).map(|t| apply_var(cx, &p.var, k, t));
             let skip = match p.var {
                 Var::Env { e, .. } if uses_rng => ax.map(|a| (a, e)),
                 _ => None,
             };
-            let b = compare_buf(k, outs.as_ref().and_then(|o| o.get(k)), &hi, &lo, dt, skip, input.as_ref(), ax, sel.env_filter);
+            let mask = cx.mask(tn).cloned();
+            let b = compare_buf(k, outs.as_ref().and_then(|o| o.get(k)), &hi, &lo, dt, skip, input.as_ref(), ax, sel.env_filter, mask.as_ref());
             if !b.ok {
                 r.pass = false;
             }
@@ -1021,12 +1135,36 @@ fn l1_mismatch(cx: &Ctx, case: &L1Case, vr: &[VarResult], uses_rng: bool) -> Mis
     m
 }
 
+/// `<fn>/out/<x>/all@<launch>`: a buffer holding R consecutive reference calls, recorded whole after each
+/// launch (codegen `<buf>[*]`) -> `<fn>/out/<x>@<launch*R + j>`, one tensor per call, in buffer row-major order.
+fn split_all(cx: &mut Ctx, hi_p: &Path, outs: Tensors) -> Tensors {
+    let mut r = Tensors::new();
+    for (k, t) in outs {
+        let Some((name, l)) = k.rsplit_once("/all@").and_then(|(n, l)| Some((n.to_string(), l.parse::<u64>().ok()?))) else {
+            r.insert(k, t);
+            continue;
+        };
+        let per = cx.tensor(hi_p, &ref_name(cx, &format!("{name}@0"))).map(|h| (h.numel(), h.shape.clone()));
+        let Some((per, shape)) = per.filter(|(n, _)| *n > 0 && t.numel() % *n == 0) else {
+            r.insert(k, t);
+            continue;
+        };
+        let n = (t.numel() / per) as u64;
+        let v = t.to_f64();
+        for j in 0..n {
+            let c = &v[j as usize * per..(j as usize + 1) * per];
+            r.insert(format!("{name}@{}", l * n + j), T::from_f64(t.dtype, shape.clone(), c));
+        }
+    }
+    r
+}
+
 fn compare_l2(cx: &mut Ctx, p: &Planned, out_dir: &Path, horizon: u64) -> CaseResult {
     let held = matches!(p.var, Var::Held(_));
     let hi_p = cx.hi_path(p.staged.seed, held);
     let lo_p = cx.lo_path(p.staged.seed);
     let of = out_dir.join(format!("{}.safetensors", p.staged.name));
-    let outs = st::read(&of).ok();
+    let outs = st::read(&of).ok().map(|o| split_all(cx, &hi_p, o));
     let mut m: Option<Mismatch> = None;
     let mut pools: BTreeMap<String, (Vec<f64>, Vec<f64>)> = BTreeMap::new();
     let mut ref_pools: BTreeMap<String, Vec<Vec<f64>>> = BTreeMap::new();
@@ -1063,7 +1201,8 @@ fn compare_l2(cx: &mut Ctx, p: &Planned, out_dir: &Path, horizon: u64) -> CaseRe
             };
             // precision of the comparison = what the native computes in (its output dtype)
             let dt = got.map(|g| g.dtype).filter(|d| d.is_float()).unwrap_or(hi.dtype);
-            let b = compare_buf(tn, got, &hi, &lo, dt, None, None, None, None);
+            let mask = cx.mask(&rn).cloned();
+            let b = compare_buf(tn, got, &hi, &lo, dt, None, None, None, None, mask.as_ref());
             if !b.ok && m.is_none() {
                 let hint = if b.missing {
                     "step output missing -> the binary did not record this step".into()
@@ -1085,6 +1224,8 @@ fn compare_l2(cx: &mut Ctx, p: &Planned, out_dir: &Path, horizon: u64) -> CaseRe
             }
         } else {
             let base = tn.split('@').next().unwrap_or(tn).to_string();
+            let mask = cx.mask(&rn).cloned().unwrap_or_default();
+            let keep = |v: Vec<f64>| -> Vec<f64> { v.into_iter().enumerate().filter(|(i, _)| !mask.contains(i)).map(|(_, x)| x).collect() };
             // the reference's own spread after the horizon: its recorded seeds over the same calls
             let mut seeds: Vec<(u64, bool)> = vec![(cx.visible_seed, false)];
             seeds.extend(cx.heldout_seeds.iter().map(|x| (*x, true)));
@@ -1095,13 +1236,13 @@ fn compare_l2(cx: &mut Ctx, p: &Planned, out_dir: &Path, horizon: u64) -> CaseRe
                     if r.len() <= i {
                         r.resize(i + 1, vec![]);
                     }
-                    r[i].extend(t.to_f64());
+                    r[i].extend(keep(t.to_f64()));
                 }
             }
             let e = pools.entry(base).or_default();
-            e.1.extend(hi.to_f64());
+            e.1.extend(keep(hi.to_f64()));
             match got {
-                Some(g) if g.numel() == hi.numel() => e.0.extend(g.to_f64()),
+                Some(g) if g.numel() == hi.numel() => e.0.extend(keep(g.to_f64())),
                 _ => {
                     if m.is_none() {
                         m = Some(mk(tn, "step output missing after the horizon -> the binary must keep recording".into()));

@@ -1,8 +1,10 @@
-# 반복 CFD 와 결합된 트림은 FD 스텝을 크게(epsfcn 1e-3, 신호 대 잡음), 허용오차를 느슨히(xtol 1e-3, 잔차 누적), 첫 스텝을 작게(factor 0.1) (`noisy-solver-fd-trim-settings`)
+# 반복 CFD 와 결합된 트림은 FD 스텝을 크게(epsfcn 1e-3 (`noisy-solver-fd-trim-settings`)
 
 - 분류: `convergence-control`
 - 병목: `iteration-count`, `numerical-drift`, `wallclock-eval-cost`
 - 사용 저장소: 1개
+
+다른 이름: 반복 CFD 와 결합된 트림은 FD 스텝을 크게(epsfcn 1e-3, 신호 대 잡음), 허용오차를 느슨히(xtol 1e-3, 잔차 누적), 첫 스텝을 작게(factor 0.1)
 
 ## 사례
 

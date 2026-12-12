@@ -1,4 +1,4 @@
-# 배치 불변 커널 — 축소 순서가 배치 크기에 따라 바뀌지 않도록 split-K/stream-K 금지, 한 가지 타일 설정(bf16 128x128x64, GROUP_M 8, 3단, 8워프)을 모든 모양에 고정 (`batch-invariant-kernels`)
+# 배치 불변 커널 — 축소 순서가 배치 크기에 따라 바뀌지 않도록 split-K/stream-K 금지 (`batch-invariant-kernels`)
 
 - 분류: `verification`
 - 병목: `correctness-risk`, `numerical-drift`

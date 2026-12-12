@@ -1,4 +1,4 @@
-# 함수 다중 버전(target_version/target_clones) + __ARM_FEATURE_* 매크로로 기능별 커널 자동 선택 (`isa-feature-tiered-kernels`)
+# llamafile_sgemm 진입 시 X86_HAVE(AVX/FMA/AVX2/AVX512F/VNNI/BF16…) 로 판별해 파일별(…_amd_avx2.cpp (`isa-feature-tiered-kernels`)
 
 - 분류: `simd-intrinsics`
 - 병목: `developer-time`, `instruction-throughput`

@@ -1,8 +1,10 @@
-# 평가 루프를 torch.inference_mode + 장치 상주 누적(보상·길이·done 마스크)으로 (`inference-mode-eval`)
+# 평가·롤아웃을 inference_mode 로 돌려 autograd 기록 비용 제거 (`inference-mode-eval`)
 
 - 분류: `postprocessing-reduction`
 - 병목: `host-sync`, `postprocessing-cost`
 - 사용 저장소: 1개
+
+다른 이름: 평가 루프를 torch.inference_mode + 장치 상주 누적(보상·길이·done 마스크)으로
 
 ## 사례
 

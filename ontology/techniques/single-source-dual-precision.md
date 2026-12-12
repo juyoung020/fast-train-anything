@@ -1,4 +1,4 @@
-# typedef 하나로 전체 FP32/FP64 빌드 전환 (`single-source-dual-precision`)
+# 소스 하나에서 FP64/FP32 생성 (`single-source-dual-precision`)
 
 - 분류: `precision`
 - 병목: `correctness-risk`, `fp64-throughput`

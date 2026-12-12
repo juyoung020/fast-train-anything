@@ -1,10 +1,10 @@
-# 역전파에서 저장한 L로 P를 다시 계산(활성 저장 대신 재계산) (`recompute-in-backward`)
+# 역전파에서 P=softmax(QK^T) 를 저장하지 않고 LSE 로 재계산, dQ 는 FP32 누산 버퍼에 atomic 후 후처리 (`recompute-in-backward`)
 
 - 분류: `memory-saving`
 - 병목: `activation-memory`, `memory-bandwidth`
 - 사용 저장소: 3개
 
-다른 이름: 순방향에서 중간 상태 h 를 저장하지 않고 역전파에서 재계산(역방향 스캔 reverse_scan.cuh) / 역전파에서 P=softmax(QK^T) 를 저장하지 않고 LSE 로 재계산, dQ 는 FP32 누산 버퍼에 atomic 후 후처리 / 역전파에서 저장한 L로 P를 다시 계산(활성 저장 대신 재계산)
+다른 이름: 순방향에서 중간 상태 h 를 저장하지 않고 역전파에서 재계산(역방향 스캔 reverse_scan.cuh) / 역전파에서 저장한 L로 P를 다시 계산(활성 저장 대신 재계산)
 
 ## 사례
 

@@ -1,8 +1,10 @@
-# estimate_cycles = MAC/kernel_macs_cycle + 패킹 바이트/prepare_bytes_cycle + 병합 바이트/merge_bytes_cycle, 병렬도가 스레드 수보다 작으면 비례 벌점 — 후보 중 최소 비용 커널 선택 (`cost-model-kernel-selection`)
+# estimate_cycles = MAC/kernel_macs_cycle + 패킹 바이트/prepare_bytes_cycle + 병합 바이트/merge_byte… (`cost-model-kernel-selection`)
 
 - 분류: `autotuning`
 - 병목: `instruction-throughput`, `load-imbalance`
 - 사용 저장소: 1개
+
+다른 이름: estimate_cycles = MAC/kernel_macs_cycle + 패킹 바이트/prepare_bytes_cycle + 병합 바이트/merge_bytes_cycle, 병렬도가 스레드 수보다 작으면 비례 벌점 — 후보 중 최소 비용 커널 선택
 
 ## 사례
 

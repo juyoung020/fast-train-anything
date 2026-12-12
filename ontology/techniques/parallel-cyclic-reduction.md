@@ -1,8 +1,10 @@
-# 라인 암시적 블록 3중대각 전처리를 Thomas 대신 순환 축소로 (`parallel-cyclic-reduction`)
+# 순차 3중대각 대신 순환 축소 (`parallel-cyclic-reduction`)
 
 - 분류: `linear-algebra`
 - 병목: `algorithmic-complexity`, `low-occupancy`
 - 사용 저장소: 1개
+
+다른 이름: 라인 암시적 블록 3중대각 전처리를 Thomas 대신 순환 축소로
 
 ## 사례
 

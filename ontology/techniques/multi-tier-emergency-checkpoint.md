@@ -4,7 +4,7 @@
 - 병목: `postprocessing-cost`, `straggler`, `wallclock-eval-cost`
 - 사용 저장소: 2개
 
-다른 이름: ramdisk 로컬 체크포인트(자주) + GCS 영속(드물게), ramdisk ≈ 2×(파라미터×12B/호스트수) / 자주 저장하는 로컬(호스트 RAM·로컬 디스크) 체크포인트와 드문 영구 저장 체크포인트를 분리, 장애 시 다른 슬라이스 복제본에서 복구
+다른 이름: ramdisk 로컬 체크포인트(자주) + GCS 영속(드물게), ramdisk ≈ 2×(파라미터×12B/호스트수)
 
 ## 사례
 
@@ -16,6 +16,6 @@
 
 ### [ref/google](../../analyses/ref__google.md)
 
-- 근거: [https://github.com/AI-Hypercomputer/maxtext/blob/2fd863b8ff3ddc86b84448529203764a35d080b3/docs/guides/checkpointing_solutions/emergency_checkpointing.md · ramdisk sizing](https://github.com/ref/google/blob/0000000000000000000000000000000000000000/https://github.com/AI-Hypercomputer/maxtext/blob/2fd863b8ff3ddc86b84448529203764a35d080b3/docs/guides/checkpointing_solutions/emergency_checkpointing.md)
+- 근거: [https://github.com/AI-Hypercomputer/maxtext/blob/2fd863b8ff3ddc86b84448529203764a35d080b3/docs/guides/checkpointing_solutions/emergency_checkpointing.md · ramdisk sizing](https://github.com/AI-Hypercomputer/maxtext/blob/2fd863b8ff3ddc86b84448529203764a35d080b3/docs/guides/checkpointing_solutions/emergency_checkpointing.md)
 - 학습에 쓰는 법: 복구 지점을 촘촘히
 

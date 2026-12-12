@@ -8,6 +8,6 @@
 
 ### [ref/deepseek](../../analyses/ref__deepseek.md)
 
-- 근거: [https://arxiv.org/abs/2412.19437 · 3.2.3 Exponential Moving Average in CPU](https://github.com/ref/deepseek/blob/0000000000000000000000000000000000000000/https://arxiv.org/abs/2412.19437)
+- 근거: [https://arxiv.org/abs/2412.19437 · 3.2.3 Exponential Moving Average in CPU](https://arxiv.org/abs/2412.19437)
 - 학습에 쓰는 법: 평가용 EMA 사본을 GPU 에서 뺀다.
 

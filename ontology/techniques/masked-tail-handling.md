@@ -1,4 +1,4 @@
-# 남은 꼬리는 FirstN 마스크 또는 '마지막 원소가 최상위 레인에 오도록 겹쳐 읽기' 로 처리, 스칼라 꼬리 루프 제거 (`masked-tail-handling`)
+# memcpy — 0..32·33..128 바이트는 앞·뒤에서 겹쳐 쓰는 고정 로드/저장으로 분기 최소화 (`masked-tail-handling`)
 
 - 분류: `simd-intrinsics`
 - 병목: `branch-divergence`, `instruction-throughput`, `memory-bandwidth`

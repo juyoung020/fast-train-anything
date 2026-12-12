@@ -1,10 +1,10 @@
-# 큰 어휘 교차 엔트로피를 어휘 청크별 logsumexp 후 재축약 (`chunked-vocab-logsumexp`)
+# 큰 어휘 softmax 를 청크별 (sum, max) 후 재축약하는 2단 softmax_with_temperature (`chunked-vocab-logsumexp`)
 
 - 분류: `postprocessing-reduction`
 - 병목: `activation-memory`, `low-occupancy`, `memory-bandwidth`, `postprocessing-cost`, `register-pressure`
 - 사용 저장소: 2개
 
-다른 이름: 큰 어휘 softmax 를 청크별 (sum, max) 후 재축약하는 2단 softmax_with_temperature / 큰 어휘 교차 엔트로피를 어휘 청크별 logsumexp 후 재축약
+다른 이름: 큰 어휘 교차 엔트로피를 어휘 청크별 logsumexp 후 재축약
 
 ## 사례
 

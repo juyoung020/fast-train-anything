@@ -1,8 +1,10 @@
-# NeuralFoil 대리모델에 (alpha, Re, n_crit, xtr) 배열을 브로드캐스트 평탄화해 일괄 호출하고 UIUC .dat 파싱을 lru_cache로 메모이제이션 (`neural-surrogate-batch-eval`)
+# NeuralFoil 대리모델에 (alpha, Re (`neural-surrogate-batch-eval`)
 
 - 분류: `model-reduction`
 - 병목: `preprocessing-cost`, `wallclock-eval-cost`
 - 사용 저장소: 1개
+
+다른 이름: NeuralFoil 대리모델에 (alpha, Re, n_crit, xtr) 배열을 브로드캐스트 평탄화해 일괄 호출하고 UIUC .dat 파싱을 lru_cache로 메모이제이션
 
 ## 사례
 

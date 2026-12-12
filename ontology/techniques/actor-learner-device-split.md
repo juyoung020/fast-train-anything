@@ -1,6 +1,6 @@
-# 장치를 액터용·학습자용으로 나누고 스레드로 동시 실행(Sebulba) — 수집과 업데이트를 겹쳐 GPU 유휴 제거 (`actor-learner-device-split`)
+# Sebulba: 호스트당 8 TPU 코어를 액터 코어/학습자 코어로 나누고 궤적은 장치 간 직접 전송 (`actor-learner-device-split`)
 
-- 분류: `training-loop`
+- 분류: `async-pipelining`
 - 병목: `gpu-idle`, `host-sync`, `pcie-transfer`
 - 사용 저장소: 2개
 
@@ -22,7 +22,7 @@ success = rollout_pipeline.send_rollout(thread_lifetime.id, payload)
 
 ### [ref/google](../../analyses/ref__google.md)
 
-- 근거: [https://arxiv.org/abs/2104.06272 · Anakin / Sebulba](https://github.com/ref/google/blob/0000000000000000000000000000000000000000/https://arxiv.org/abs/2104.06272)
+- 근거: [https://arxiv.org/abs/2104.06272 · Anakin / Sebulba](https://arxiv.org/abs/2104.06272)
 - 효과: claim: Anakin 5M steps/s on 8-core Colab TPU; Sebulba 200M Atari frames in ~1h on 8 cores, 43M frames/s on 2048 cores; source: https://arxiv.org/abs/2104.06272; conditions: TPU v3
 - 학습에 쓰는 법: CPU 환경은 Sebulba, JAX 환경은 Anakin
 

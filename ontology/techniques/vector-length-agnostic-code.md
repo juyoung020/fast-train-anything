@@ -1,8 +1,10 @@
-# SVE 는 arm_sve_vector_bits 로 고정 길이 타입을 만들어 일반 batch 처럼 저장, 연산 시 sizeless 타입으로 변환·전체 술어(svptrue_bN) 사용 (`vector-length-agnostic-code`)
+# SVE 는 arm_sve_vector_bits 로 고정 길이 타입을 만들어 일반 batch 처럼 저장 (`vector-length-agnostic-code`)
 
 - 분류: `simd-intrinsics`
 - 병목: `developer-time`
 - 사용 저장소: 1개
+
+다른 이름: SVE 는 arm_sve_vector_bits 로 고정 길이 타입을 만들어 일반 batch 처럼 저장, 연산 시 sizeless 타입으로 변환·전체 술어(svptrue_bN) 사용
 
 ## 사례
 

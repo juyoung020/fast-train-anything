@@ -1,10 +1,10 @@
-# 프리필과 디코드를 다른 인스턴스·다른 병렬도로 분리 (`prefill-decode-disaggregation`)
+# prefill/decode 클러스터 분리 + GPU 서버 유휴 CPU·DRAM·SSD 로 분산 KV 캐시 풀, 예측 기반 조기 거절 (`prefill-decode-disaggregation`)
 
 - 분류: `scheduling-batching`
 - 병목: `gpu-idle`, `kv-cache-memory`, `latency-bound`, `load-imbalance`, `memory-bandwidth`, `tail-latency`
 - 사용 저장소: 6개
 
-다른 이름: prefill 슬라이스와 generate 슬라이스를 분리, KV 캐시를 전송 큐로 넘김 / prefill/decode 클러스터 분리 + GPU 서버 유휴 CPU·DRAM·SSD 로 분산 KV 캐시 풀, 예측 기반 조기 거절 / 지연 민감 서빙은 프리필(계산 한계)과 생성(메모리 한계)을 다른 서버로 분리 / 프리필 워커와 디코드 워커를 분리하고 KV 를 NIXL 로 전송 / 프리필·디코드(·인코더)를 다른 인스턴스로 나누고 KV 를 RDMA 로 넘김 / 프리필과 디코드를 다른 인스턴스·다른 병렬도로 분리
+다른 이름: prefill 슬라이스와 generate 슬라이스를 분리, KV 캐시를 전송 큐로 넘김 / 지연 민감 서빙은 프리필(계산 한계)과 생성(메모리 한계)을 다른 서버로 분리 / 프리필 워커와 디코드 워커를 분리하고 KV 를 NIXL 로 전송 / 프리필·디코드(·인코더)를 다른 인스턴스로 나누고 KV 를 RDMA 로 넘김 / 프리필과 디코드를 다른 인스턴스·다른 병렬도로 분리
 
 ## 사례
 
@@ -41,7 +41,7 @@ self._transfer_backlogs = [queue.Queue(1 if self._interleaved_mode else 4) ...]
 
 ### [ref/moonshot](../../analyses/ref__moonshot.md)
 
-- 근거: [https://arxiv.org/abs/2407.00079 · Mooncake](https://github.com/ref/moonshot/blob/0000000000000000000000000000000000000000/https://arxiv.org/abs/2407.00079)
+- 근거: [https://arxiv.org/abs/2407.00079 · Mooncake](https://arxiv.org/abs/2407.00079)
 - 효과: claim: 실제 부하에서 요청 75% 더 처리, 시뮬레이션 최대 525% 처리량; source: https://arxiv.org/abs/2407.00079; conditions: SLO 충족
 - 학습에 쓰는 법: RL 롤아웃 공용 프롬프트 prefix 의 KV 재사용.
 

@@ -1,8 +1,10 @@
-# 적응 스텝 dt 기록 후 고정 길이 scan 재생으로 역전파 (`record-replay-adjoint`)
+# 순방향 dt·분기 기록, 역방향 고정 scan (`record-replay-adjoint`)
 
 - 분류: `differentiation`
 - 병목: `algorithmic-complexity`, `memory-capacity`
 - 사용 저장소: 1개
+
+다른 이름: 적응 스텝 dt 기록 후 고정 길이 scan 재생으로 역전파
 
 ## 사례
 

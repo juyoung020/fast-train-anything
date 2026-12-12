@@ -1,8 +1,10 @@
-# device_train_microbatch_size='auto' — CUDA OOM 을 잡아 마이크로배치를 반으로 줄여 같은 스텝 재실행, 다른 랭크 OOM 도 동기화 (`oom-adaptive-microbatch`)
+# device_train_microbatch_size='auto' (`oom-adaptive-microbatch`)
 
 - 분류: `memory-saving`
 - 병목: `developer-time`, `memory-capacity`
 - 사용 저장소: 1개
+
+다른 이름: device_train_microbatch_size='auto' — CUDA OOM 을 잡아 마이크로배치를 반으로 줄여 같은 스텝 재실행, 다른 랭크 OOM 도 동기화
 
 ## 사례
 

@@ -30,7 +30,11 @@ fn blocks_reference_edit() {
         let why = pre_tool_use(&call(&p, "Edit", json!({"file_path": f.to_string_lossy()})), role, Some(&r));
         assert!(why.unwrap().contains("reference"));
     }
-    assert!(pre_tool_use(&call(&p, "Write", json!({"file_path": ".tfa/baseline/spec.yaml"})), "planner", Some(&r)).is_some());
+    // the planner owns the computation spec (spec.yaml, spec.d/, questions.jsonl), never the recorded truth
+    assert!(pre_tool_use(&call(&p, "Write", json!({"file_path": ".tfa/baseline/spec.yaml"})), "planner", Some(&r)).is_none());
+    assert!(pre_tool_use(&call(&p, "Write", json!({"file_path": ".tfa/baseline/spec.d/aero.yaml"})), "planner", Some(&r)).is_none());
+    assert!(pre_tool_use(&call(&p, "Write", json!({"file_path": ".tfa/baseline/spec.yaml"})), "worker", Some(&r)).is_some());
+    assert!(pre_tool_use(&call(&p, "Write", json!({"file_path": ".tfa/baseline/truth/seed0.safetensors"})), "planner", Some(&r)).is_some());
     assert!(pre_tool_use(&call(&p, "Bash", json!({"command": format!("echo x > \"{}\"", f.display())})), "planner", Some(&r)).is_some());
     assert!(pre_tool_use(&call(&p, "Bash", json!({"command": "rm -rf .tfa/baseline/truth"})), "", Some(&r)).is_some());
 }
@@ -144,4 +148,43 @@ fn stop_is_bounded_without_progress() {
     assert!(out.contains("1/5"));
     stop_hook(&p, "worker", "echo ok", "echo PASS");
     assert!(!p.join(".tfa/stuck/sim.json").exists());
+}
+
+/// `.tfa/reference_roots.txt` adds roots outside the project (a vendored engine, another implementation)
+#[test]
+fn extra_reference_roots_block_worker_reads() {
+    let (p, r) = project("xroots");
+    let other = r.parent().unwrap().join("other_impl");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::write(p.join(".tfa/reference_roots.txt"), format!("# outside the project\n{}\n", other.display())).unwrap();
+    let wt = p.join(".tfa/wt/sim");
+    let run = |role: &str, file: &Path| {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_tfa"))
+            .args(["hook", "pre-tool-use"])
+            .env("FTA_ROLE", role)
+            .env_remove("FTA_REFERENCE_ROOT")
+            .current_dir(&wt)
+            .stdin(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        c.stdin.take().unwrap().write_all(call(&wt, "Read", json!({"file_path": file.to_string_lossy()})).to_string().as_bytes()).unwrap();
+        c.wait_with_output().unwrap().status.code().unwrap()
+    };
+    assert_eq!(run("worker", &other.join("kernel.cu")), 2);
+    assert_eq!(run("planner", &other.join("kernel.cu")), 0);
+    assert_eq!(run("worker", &p.join(".tfa/baseline/spec.yaml")), 0);
+}
+
+/// agents never measure on their own nor read raw profiler output; the numeric summary stays readable
+#[test]
+fn agents_do_not_measure() {
+    let (p, r) = project("prof");
+    for role in ["planner", "worker", "repair"] {
+        assert!(pre_tool_use(&call(&p, "Read", json!({"file_path": ".tfa/final/prof/session.json"})), role, Some(&r)).is_some());
+        assert!(pre_tool_use(&call(&p, "Read", json!({"file_path": ".tfa/baseline/prof/summary.json"})), role, Some(&r)).is_none());
+        assert!(pre_tool_use(&call(&p, "Bash", json!({"command": "fta-prof run --mode deep -- native/run"})), role, Some(&r)).is_some());
+        assert!(pre_tool_use(&call(&p, "Bash", json!({"command": "cat .tfa/final/prof/trace.json | head"})), role, Some(&r)).is_some());
+    }
+    assert!(pre_tool_use(&call(&p, "Bash", json!({"command": "cargo build --release"})), "worker", Some(&r)).is_none());
 }

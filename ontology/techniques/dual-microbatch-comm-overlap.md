@@ -1,4 +1,4 @@
-# 프리필은 마이크로배치 2개 교대, 디코드는 어텐션을 두 단계로 쪼갠 5단 파이프라인으로 통신을 숨김 (`dual-microbatch-comm-overlap`)
+# 장치 배치를 mb0/mb1로 나눠 한 마이크로배치의 EP 토큰 dispatch/combine을 다른 마이크로배치의 어텐션·전문가 계산과 8단계로 인터리브 (`dual-microbatch-comm-overlap`)
 
 - 분류: `communication-overlap`
 - 병목: `communication`, `gpu-idle`
@@ -28,7 +28,7 @@
 
 ### [ref/google](../../analyses/ref__google.md)
 
-- 근거: [https://github.com/AI-Hypercomputer/maxtext/blob/2fd863b8ff3ddc86b84448529203764a35d080b3/docs/guides/optimization/batch_split.md · 8-phase schedule](https://github.com/ref/google/blob/0000000000000000000000000000000000000000/https://github.com/AI-Hypercomputer/maxtext/blob/2fd863b8ff3ddc86b84448529203764a35d080b3/docs/guides/optimization/batch_split.md)
+- 근거: [https://github.com/AI-Hypercomputer/maxtext/blob/2fd863b8ff3ddc86b84448529203764a35d080b3/docs/guides/optimization/batch_split.md · 8-phase schedule](https://github.com/AI-Hypercomputer/maxtext/blob/2fd863b8ff3ddc86b84448529203764a35d080b3/docs/guides/optimization/batch_split.md)
 - 효과: claim: DeepSeek-V3 671B 64 TPU7x -12.6% step; 1024 chips -23.5%; source: https://github.com/AI-Hypercomputer/maxtext/blob/2fd863b8ff3ddc86b84448529203764a35d080b3/docs/guides/optimization/batch_split.md; conditions: pdbs=1~2
 - 학습에 쓰는 법: MoE 통신 숨기기
 

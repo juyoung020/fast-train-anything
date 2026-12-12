@@ -8,6 +8,6 @@
 
 ### [ref/zhipu](../../analyses/ref__zhipu.md)
 
-- 근거: [https://arxiv.org/abs/2508.06471 · slime](https://github.com/ref/zhipu/blob/0000000000000000000000000000000000000000/https://arxiv.org/abs/2508.06471)
+- 근거: [https://arxiv.org/abs/2508.06471 · slime](https://arxiv.org/abs/2508.06471)
 - 학습에 쓰는 법: 환경 지연이 긴 과제만 비동기로.
 

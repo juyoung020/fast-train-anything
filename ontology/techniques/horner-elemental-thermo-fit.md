@@ -1,8 +1,10 @@
-# 9계수 NASA 열역학 다항식과 도함수를 공유 logT 인자를 받는 Fortran elemental Horner 형식으로 작성해 거듭제곱 호출 제거 및 벡터화 유도 (`horner-elemental-thermo-fit`)
+# 9계수 NASA 열역학 다항식과 도함수를 공유 logT 인자를 받는 Fortran elemental Horner 형식으로 작성해 거듭제곱 호출 제거 및 벡터화… (`horner-elemental-thermo-fit`)
 
 - 분류: `vectorization`
 - 병목: `instruction-throughput`, `wallclock-eval-cost`
 - 사용 저장소: 1개
+
+다른 이름: 9계수 NASA 열역학 다항식과 도함수를 공유 logT 인자를 받는 Fortran elemental Horner 형식으로 작성해 거듭제곱 호출 제거 및 벡터화 유도
 
 ## 사례
 

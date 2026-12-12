@@ -1,10 +1,10 @@
-# 블록·워프·스레드 3단 타일링과 레지스터 외적 누적 (`hierarchical-tiling-block-warp-thread`)
+# 블록 타일(smem) → 워프 타일 → 스레드 타일(레지스터 외적) 3단 계층 타일링 (`hierarchical-tiling-block-warp-thread`)
 
 - 분류: `cache-blocking`
 - 병목: `instruction-throughput`, `memory-bandwidth`, `tensor-core-underuse`
 - 사용 저장소: 3개
 
-다른 이름: CTA→워프→MMA 명령 계층 타일 루프(메인루프 1회 = 1 stage) / 블록 타일(smem) → 워프 타일 → 스레드 타일(레지스터 외적) 3단 계층 타일링 / 블록·워프·스레드 3단 타일링과 레지스터 외적 누적
+다른 이름: CTA→워프→MMA 명령 계층 타일 루프(메인루프 1회 = 1 stage) / 블록·워프·스레드 3단 타일링과 레지스터 외적 누적
 
 ## 사례
 

@@ -1,4 +1,4 @@
-# 에필로그(TMEM→레지스터→smem→TMA store)를 다음 타일 메인루프와 파이프라인 (`epilogue-pipelining`)
+# 누산기를 epi_tile 조각으로 나눠 SMEM 슬롯 2개에 번갈아 쓰고 TMA 로 GMEM 에 비동기 저장 (`epilogue-pipelining`)
 
 - 분류: `async-pipelining`
 - 병목: `gpu-idle`, `latency-bound`, `memory-bandwidth`, `tensor-core-underuse`
@@ -16,7 +16,7 @@
 
 ### [jax-ml/jax-triton](../../analyses/jax-ml__jax-triton.md)
 
-- 근거: [https://github.com/jax-ml/jax/blob/dc95f7f19a5a3d8d1e032f4628a35fa15ac13439/jax/experimental/pallas/ops/gpu/hopper_matmul_mgpu.py · compute_context._acc_scope](https://github.com/jax-ml/jax-triton/blob/7ce90968589e0a6ff0ce1dfe6a760299704cf262/https://github.com/jax-ml/jax/blob/dc95f7f19a5a3d8d1e032f4628a35fa15ac13439/jax/experimental/pallas/ops/gpu/hopper_matmul_mgpu.py)
+- 근거: [https://github.com/jax-ml/jax/blob/dc95f7f19a5a3d8d1e032f4628a35fa15ac13439/jax/experimental/pallas/ops/gpu/hopper_matmul_mgpu.py · compute_context._acc_scope](https://github.com/jax-ml/jax/blob/dc95f7f19a5a3d8d1e032f4628a35fa15ac13439/jax/experimental/pallas/ops/gpu/hopper_matmul_mgpu.py)
 - 학습에 쓰는 법: 출력이 큰 커널(GEMM·attention)에서 에필로그 저장을 다음 조각 변환과 겹친다
 - 함정: 출력 SMEM 스위즐(find_swizzle)과 타일링 변환을 맞춰야 TMA 저장이 뱅크 충돌 없이
 

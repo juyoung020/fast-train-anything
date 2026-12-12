@@ -1,10 +1,10 @@
-# 패킹·캐시 채우기·malloc 없이 원본 행렬에서 바로 RM×RN 타일 계산(C = Aᵀ·B 연속 배치 전제), 타일을 스레드에 duty 단위로 균등 분배 (`small-matrix-no-pack-path`)
+# sup(small/unpacked) 경로 — m,n,k 중 하나라도 임계(MT/NT/KT=201) 미만이면 패킹을 건너뛰고 원본 보폭에서 바로 계산하는 전용 커널 (`small-matrix-no-pack-path`)
 
 - 분류: `cache-blocking`
 - 병목: `launch-overhead`, `memory-roundtrip`, `preprocessing-cost`
 - 사용 저장소: 3개
 
-다른 이름: SVE 작은 행렬 전용 sgemm_small_kernel_{nn,nt,tn} — 패킹 없이 바로 계산 / sup(small/unpacked) 경로 — m,n,k 중 하나라도 임계(MT/NT/KT=201) 미만이면 패킹을 건너뛰고 원본 보폭에서 바로 계산하는 전용 커널 / 패킹·캐시 채우기·malloc 없이 원본 행렬에서 바로 RM×RN 타일 계산(C = Aᵀ·B 연속 배치 전제), 타일을 스레드에 duty 단위로 균등 분배
+다른 이름: SVE 작은 행렬 전용 sgemm_small_kernel_{nn,nt,tn} — 패킹 없이 바로 계산 / 패킹·캐시 채우기·malloc 없이 원본 행렬에서 바로 RM×RN 타일 계산(C = Aᵀ·B 연속 배치 전제), 타일을 스레드에 duty 단위로 균등 분배
 
 ## 사례
 

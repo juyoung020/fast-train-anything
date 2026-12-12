@@ -1,10 +1,10 @@
-# cub BlockLoad WARP_TRANSPOSE + 길이가 맞으면 벡터 직접 IO(kDirectIO) (`blocked-to-striped-exchange`)
+# BlockLoad/BlockExchange — 전역은 스트라이프(coalesced)로 읽고 smem 전치로 스레드당 연속 항목(blocked) 배치 변환 (`blocked-to-striped-exchange`)
 
 - 분류: `memory-layout`
 - 병목: `memory-bandwidth`, `uncoalesced-access`
 - 사용 저장소: 2개
 
-다른 이름: BlockLoad/BlockExchange — 전역은 스트라이프(coalesced)로 읽고 smem 전치로 스레드당 연속 항목(blocked) 배치 변환 / cub BlockLoad WARP_TRANSPOSE + 길이가 맞으면 벡터 직접 IO(kDirectIO)
+다른 이름: cub BlockLoad WARP_TRANSPOSE + 길이가 맞으면 벡터 직접 IO(kDirectIO)
 
 ## 사례
 

@@ -1,4 +1,4 @@
-# 스레드마다 BM×BN 출력 부분 타일을 레지스터에 두고 K 를 따라 외적 누적, 부분 타일 크기를 활용률 75%·연산 강도로 컴파일 시 선택 (`register-blocked-microkernel`)
+# 남은 m,n 을 (min(m,5)<<4)/min (`register-blocked-microkernel`)
 
 - 분류: `simd-intrinsics`
 - 병목: `cache-miss`, `compute-bound`, `instruction-throughput`, `latency-bound`, `low-occupancy`, `memory-bandwidth`, `register-pressure`
@@ -199,7 +199,7 @@ _mm_prefetch(B + (k + {{block_k}}) * ldb + col * VLEN, _MM_HINT_T0);
 
 ### [salykova/matmul.c](../../analyses/salykova__matmul.c.md)
 
-- 근거: [https://www.agner.org/optimize/ · instruction_tables.pdf / microarchitecture.pdf — FMA 지연·처리량, 포트 수(누산기 개수 근거)](https://github.com/salykova/matmul.c/blob/bde9cb75edb1f74d9ee297abfeae605c0b9416fa/https://www.agner.org/optimize/), [src/kernel.c · fma_loop_00..05 / kernel_16x6_load_accum](https://github.com/salykova/matmul.c/blob/bde9cb75edb1f74d9ee297abfeae605c0b9416fa/src/kernel.c)
+- 근거: [https://www.agner.org/optimize/ · instruction_tables.pdf / microarchitecture.pdf — FMA 지연·처리량, 포트 수(누산기 개수 근거)](https://www.agner.org/optimize/), [src/kernel.c · fma_loop_00..05 / kernel_16x6_load_accum](https://github.com/salykova/matmul.c/blob/bde9cb75edb1f74d9ee297abfeae605c0b9416fa/src/kernel.c)
 - 학습에 쓰는 법: CPU에서 도는 작은 정책망·시뮬 선형대수의 핫 GEMM을 레지스터 상주 외적으로
 - 함정: ymm 16개 중 누산 12 + A 2 + B 1 = 15 — 한 개 더 쓰면 스필
 - 함정: 누산기 12개 = 독립 FMA 사슬 12개 → FMA 지연(4)x처리량(2/사이클)=8 이상이라 파이프 포화(추정: Agner Fog 표 기준)

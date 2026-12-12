@@ -4,7 +4,7 @@
 - 병목: `communication`, `gpu-idle`
 - 사용 저장소: 2개
 
-다른 이름: AG+GEMM 타일 swizzle(내 랭크·노드 조각부터) / AllGather+GEMM 타일 순서를 내 랭크 조각부터 시작하도록 회전(도착 순서 = 계산 순서)
+다른 이름: AG+GEMM 타일 swizzle(내 랭크·노드 조각부터)
 
 ## 사례
 

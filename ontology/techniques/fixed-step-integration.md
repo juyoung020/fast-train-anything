@@ -1,4 +1,4 @@
-# 할당 없는 RK4 + 슈퍼샘플링(내부 스텝) + 입력 1차 홀드 (`fixed-step-integration`)
+# 고정 dt로 분기·꼬리 지연 제거 (`fixed-step-integration`)
 
 - 분류: `divergence`
 - 병목: `branch-divergence`, `iteration-count`, `memory-capacity`, `python-overhead`, `tail-latency`, `wallclock-eval-cost`

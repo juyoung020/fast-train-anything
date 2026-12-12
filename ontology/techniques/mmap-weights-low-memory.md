@@ -4,7 +4,7 @@
 - 병목: `memory-capacity`, `serialization`
 - 사용 저장소: 2개
 
-다른 이름: GGUF 가중치를 mmap 으로 매핑해 로드 시간·복사 제거 / 가중치·KV 캐시를 mmap으로 두어 메모리 부족 시 디스크로 넘김
+다른 이름: GGUF 가중치를 mmap 으로 매핑해 로드 시간·복사 제거
 
 ## 사례
 

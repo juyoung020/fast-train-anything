@@ -42,6 +42,10 @@ fn ident_in(hay: &str, needle: &str) -> bool {
     hay.match_indices(needle).any(|(i, _)| !hay[..i].chars().next_back().is_some_and(id) && !hay[i + needle.len()..].chars().next().is_some_and(id))
 }
 
+fn idents(hay: &str) -> impl Iterator<Item = &str> {
+    hay.split(|c: char| !(c.is_alphanumeric() || c == '_')).filter(|t| !t.is_empty())
+}
+
 pub fn dtype_bytes(d: &str) -> f64 {
     match d.to_ascii_lowercase().as_str() {
         "f64" | "float64" | "i64" | "int64" | "u64" => 8.0,
@@ -115,7 +119,15 @@ impl Contract {
     pub fn kernel_for(&self, name: &str) -> Option<&Kernel> {
         let best = |f: &dyn Fn(&Kernel) -> bool| self.kernels.iter().filter(|k| !k.name.is_empty() && f(k)).max_by_key(|k| k.name.len());
         // mangled names (`_Z10policy_fwdPf`): the identifier follows its length
-        best(&|k| ident_in(name, &k.name)).or_else(|| best(&|k| name.contains(&format!("{}{}", k.name.len(), k.name))))
+        best(&|k| ident_in(name, &k.name))
+            .or_else(|| best(&|k| name.contains(&format!("{}{}", k.name.len(), k.name))))
+            // launcher naming: `<name>_kernel`, `k_<name>`, and sub-kernels of one contract launch
+            // (`policy_bwd_dz_kernel` belongs to `policy_bwd`)
+            .or_else(|| best(&|k| idents(name).any(|id| {
+                let id = id.strip_prefix("k_").unwrap_or(id);
+                let (id, decorated) = match id.strip_suffix("_kernel").or_else(|| id.strip_suffix("Kernel")).or_else(|| id.strip_suffix("_k")) { Some(x) => (x, true), None => (id, false) };
+                id == k.name || decorated && id.strip_prefix(k.name.as_str()).is_some_and(|r| r.starts_with('_'))
+            })))
     }
     /// Append `module=<m> slot=<s>` to the evidence of every finding about a contract kernel.
     pub fn attribute(&self, findings: &mut [fta_prof_model::Finding]) {
@@ -165,6 +177,14 @@ impl Contract {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn launcher_suffixes_match() {
+        let c: Contract = serde_yaml::from_str("dims: {}\nbuffers: []\nkernels:\n  - {name: policy_bwd, module: policy}\n  - {name: sim_step, module: sim}\n").unwrap();
+        assert_eq!(c.kernel_for("sim_step_kernel(const float *, int)").map(|k| k.name.as_str()), Some("sim_step"));
+        assert_eq!(c.kernel_for("policy_bwd_dz_kernel(const float *)").map(|k| k.name.as_str()), Some("policy_bwd"));
+        assert_eq!(c.kernel_for("k_sim_step").map(|k| k.name.as_str()), Some("sim_step"));
+        assert!(c.kernel_for("k_step_advance(FtaStepCtl *)").is_none());
+    }
     #[test]
     fn sol_from_contract() {
         let c: Contract = serde_yaml::from_str(r#"

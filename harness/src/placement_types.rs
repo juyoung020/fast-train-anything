@@ -106,6 +106,12 @@ pub struct Word {
     /// parts: the fta-core task that builds it (A1..A4)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner: Option<String>,
+    /// slot kinds: the module card that owns the kind
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub module: Option<String>,
+    /// parts: the slot kind where a worker implements a technique the part does not embed (yet)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slot: Option<String>,
 }
 
 /// `ontology/cards/vocab.yaml`
@@ -136,6 +142,14 @@ impl Vocab {
     }
     pub fn has_slot(&self, n: &str) -> bool {
         self.slot_kinds.iter().any(|w| w.name == n)
+    }
+    /// owning module card of a slot kind
+    pub fn slot_owner(&self, kind: &str) -> Option<&str> {
+        self.slot_kinds.iter().find(|w| w.name == kind).and_then(|w| w.module.as_deref())
+    }
+    /// fallback slot kind of a part
+    pub fn part_slot(&self, part: &str) -> Option<&str> {
+        self.parts.iter().find(|w| w.name == part).and_then(|w| w.slot.as_deref())
     }
     pub fn has_harness(&self, n: &str) -> bool {
         self.harness.iter().any(|w| w.name == n)

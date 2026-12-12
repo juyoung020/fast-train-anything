@@ -1,8 +1,10 @@
-# 에피소드 시작 시각을 최대 256 스텝 엇갈려 리셋이 한꺼번에 몰리지 않게 (`staggered-episode-start`)
+# 에피소드 위상 엇갈림 (`staggered-episode-start`)
 
 - 분류: `training-loop`
 - 병목: `load-imbalance`, `sample-efficiency`
 - 사용 저장소: 1개
+
+다른 이름: 에피소드 시작 시각을 최대 256 스텝 엇갈려 리셋이 한꺼번에 몰리지 않게
 
 ## 사례
 

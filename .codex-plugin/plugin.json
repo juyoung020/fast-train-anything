@@ -1,15 +1,20 @@
 {
-  "name": "training-fast-anything",
-  "version": "0.2.0",
+  "name": "fast-train-anything",
+  "version": "0.3.0",
   "description": "Make any training run faster (RL, simulators, ML) and prove it still computes the same thing.",
-  "author": { "name": "juyoung020" },
+  "author": {
+    "name": "juyoung020"
+  },
   "license": "MIT",
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",
   "interface": {
-    "displayName": "training-fast-anything",
+    "displayName": "fast-train-anything",
     "shortDescription": "Speed up training and prove it still matches.",
     "category": "Coding",
-    "defaultPrompt": ["Find what makes this training slow and speed it up with proof it still matches"]
-  }
+    "defaultPrompt": [
+      "Find what makes this training slow and speed it up with proof it still matches"
+    ]
+  },
+  "repository": "https://github.com/juyoung020/fast-train-anything"
 }

@@ -1,4 +1,4 @@
-# 커널 데코레이터로 launch_bounds·cuda_max_registers(__maxnreg__)·공유메모리 스필 허용 지정 (`register-cap-sweep`)
+# 레지스터 상한 스윕 (`register-cap-sweep`)
 
 - 분류: `registers-occupancy`
 - 병목: `low-occupancy`, `register-pressure`

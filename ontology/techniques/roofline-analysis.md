@@ -1,10 +1,10 @@
-# 프로파일의 유용 FLOP·바이트 합으로 커널별 루프라인 위치 계산 (`roofline-analysis`)
+# 커널 시간 = 첫 읽기(DRAM)+재읽기(캐시 크기에 따라 L2 2.5배·L1 8배)+쓰기, 연산시간과 95% 겹침 가정 + 발사 1µs (`roofline-analysis`)
 
 - 분류: `diagnose`
 - 병목: `communication`, `compute-bound`, `launch-overhead`, `measurement-error`, `memory-bandwidth`
 - 사용 저장소: 6개
 
-다른 이름: FLOP/바이트 비를 GPU 비(스로틀 클럭 반영)와 비교해 계산형/메모리형 판정 후 설계 방향 결정 / 산술 강도(FLOPs/바이트) vs 하드웨어 임계 강도로 계산/메모리/통신 한계 판정, 임계 배치 = C/W / 연산 강도를 바꾸며 실측 GFLOP/s·GB/s를 찍어 실측 루프라인(대역폭 지붕·연산 지붕·꺾임점) 작성 / 캐시 레벨별 연산 강도×대역폭과 연산 피크 중 최소로 성능 상한 및 병목 레벨 판정 / 커널 시간 = 첫 읽기(DRAM)+재읽기(캐시 크기에 따라 L2 2.5배·L1 8배)+쓰기, 연산시간과 95% 겹침 가정 + 발사 1µs / 프로파일의 유용 FLOP·바이트 합으로 커널별 루프라인 위치 계산
+다른 이름: FLOP/바이트 비를 GPU 비(스로틀 클럭 반영)와 비교해 계산형/메모리형 판정 후 설계 방향 결정 / 산술 강도(FLOPs/바이트) vs 하드웨어 임계 강도로 계산/메모리/통신 한계 판정, 임계 배치 = C/W / 연산 강도를 바꾸며 실측 GFLOP/s·GB/s를 찍어 실측 루프라인(대역폭 지붕·연산 지붕·꺾임점) 작성 / 캐시 레벨별 연산 강도×대역폭과 연산 피크 중 최소로 성능 상한 및 병목 레벨 판정 / 프로파일의 유용 FLOP·바이트 합으로 커널별 루프라인 위치 계산
 
 ## 사례
 
@@ -33,7 +33,7 @@ when h_q*s_q >= 1/2 * 865/3.35 = 128, the kernel is compute-bound
 
 ### [jax-ml/scaling-book](../../analyses/jax-ml__scaling-book.md)
 
-- 근거: [roofline.md · Arithmetic Intensity definition / Intensity(matmul) = BDF/(BD+DF+BF)](https://github.com/jax-ml/scaling-book/blob/173fb0851d7e654872f0327aff2e17607cf24106/roofline.md), [inference.md · B_crit = C / W_hbm · (bits per param / bits per activation)](https://github.com/jax-ml/scaling-book/blob/173fb0851d7e654872f0327aff2e17607cf24106/inference.md), [https://horace.io/brrr_intro.html · compute / memory bandwidth / overhead 세 영역](https://github.com/jax-ml/scaling-book/blob/173fb0851d7e654872f0327aff2e17607cf24106/https://horace.io/brrr_intro.html)
+- 근거: [roofline.md · Arithmetic Intensity definition / Intensity(matmul) = BDF/(BD+DF+BF)](https://github.com/jax-ml/scaling-book/blob/173fb0851d7e654872f0327aff2e17607cf24106/roofline.md), [inference.md · B_crit = C / W_hbm · (bits per param / bits per activation)](https://github.com/jax-ml/scaling-book/blob/173fb0851d7e654872f0327aff2e17607cf24106/inference.md), [https://horace.io/brrr_intro.html · compute / memory bandwidth / overhead 세 영역](https://horace.io/brrr_intro.html)
 - 학습에 쓰는 법: RL 정책 업데이트·롤아웃 추론의 배치(토큰/상태 수)가 임계 배치보다 작으면 GEMM 튜닝보다 배치 키우기·융합이 먼저
 - 함정: TPU v5e bf16 임계 240, H100 약 280 토큰(inference.md) — 배치는 시퀀스 수가 아니라 토큰 수
 - 함정: int8 가중치 + bf16 계산이면 임계 배치 절반(120)

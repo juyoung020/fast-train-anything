@@ -1,6 +1,6 @@
-# 이력·로그·체크포인트·결과 파일 쓰기를 log_every/output_every/serialise_every 로 띄엄띄엄 — 그 외 스텝은 손실을 호스트로 안 가져옴 (`throttled-host-logging`)
+# 이력·로그·체크포인트·결과 파일 쓰기를 log_every/output_every/serialise_every 로 띄엄띄엄 (`throttled-host-logging`)
 
-- 분류: `postprocessing-reduction`
+- 분류: `launch-sync`
 - 병목: `host-sync`, `postprocessing-cost`
 - 사용 저장소: 2개
 

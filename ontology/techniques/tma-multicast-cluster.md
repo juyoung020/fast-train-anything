@@ -1,10 +1,10 @@
-# 클러스터 1x2/2x1 TMA 멀티캐스트, 단 1웨이브 이하면 비활성 (`tma-multicast-cluster`)
+# 스레드블록 클러스터 안에서 같은 A/B 타일을 TMA 멀티캐스트로 한 번만 읽기 (`tma-multicast-cluster`)
 
 - 분류: `async-pipelining`
 - 병목: `memory-bandwidth`
 - 사용 저장소: 4개
 
-다른 이름: 2-CTA 클러스터(cta_group::2) MMA 와 워프그룹 병렬 / TMA 기술자(descriptor) 프리페치와 클러스터 멀티캐스트 로드 / 스레드블록 클러스터 안에서 같은 A/B 타일을 TMA 멀티캐스트로 한 번만 읽기 / 클러스터 1x2/2x1 TMA 멀티캐스트, 단 1웨이브 이하면 비활성
+다른 이름: 2-CTA 클러스터(cta_group::2) MMA 와 워프그룹 병렬 / TMA 기술자(descriptor) 프리페치와 클러스터 멀티캐스트 로드 / 클러스터 1x2/2x1 TMA 멀티캐스트, 단 1웨이브 이하면 비활성
 
 ## 사례
 

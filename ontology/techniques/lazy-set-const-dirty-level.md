@@ -1,8 +1,10 @@
-# 모델 필드 쓰기를 추적해 필요한 set_const 단계만 실행(변경 없으면 no-op) (`lazy-set-const-dirty-level`)
+# 모델 상수 변경을 더러움 수준으로 표시해 두고 필요한 만큼만 다시 계산 (`lazy-set-const-dirty-level`)
 
 - 분류: `preprocessing-reduction`
 - 병목: `preprocessing-cost`
 - 사용 저장소: 1개
+
+다른 이름: 모델 필드 쓰기를 추적해 필요한 set_const 단계만 실행(변경 없으면 no-op)
 
 ## 사례
 

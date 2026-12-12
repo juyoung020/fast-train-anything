@@ -24,12 +24,12 @@ L4 (training-outcome equivalence) runs in the background and joins the report wh
 | 0 | doctor | `tfa doctor` | you |
 | 1 | start measurement (once) | `tfa baseline --entry "<training command>"` — one `fta-prof` run records speed, bottlenecks, `spec.yaml`, truth, RNG draws and module-boundary tensors | you |
 | 2 | bounds | `tfa sol` | you |
-| 3 | design | `native/contract.yaml`, `tfa contract check` | planner — `agents/planner.md` |
-| 4 | generate | `tfa native new --worktrees` — fast structure built in, one file per kernel slot with its technique menu, L1 tests, `status.json`, one worktree per module | planner |
-| 5 | fill, in parallel | one worker per module with slots; spec gaps via `tfa spec ask` | workers — `agents/worker.md` |
-| 6 | end measurement (once) | merge worktrees, `cargo build --release`, `fta-prof run --contract native/contract.yaml --mode deep --top-k 3 -- native/run --fta-final` | judge — `agents/judge.md` |
-| 7 | judge | `tfa verify` (the gate), `tfa card audit` (repair items), `tfa native lint` | judge |
-| 8 | repair, only when 7 reports something | `tfa bisect` for verify failures; one fresh agent per item; back to 6. Keep the fastest build that passes | repair — `agents/repair.md` |
+| 3 | design by model | `native/contract.yaml`, `tfa contract check`, `tfa sol` again: pick each kernel's design from its bound and calibrated `predicted_us`, write `design: …; predicted …` into its `doc:` | planner — `agents/planner.md` |
+| 4 | generate | `tfa native new --worktrees` — fast structure built in, one file per kernel slot with its design, predicted µs and technique menu, L1 tests, `status.json`, one worktree per module | planner |
+| 5 | fill once, in parallel | one worker per module; writes the design once — no builds, tests, verify or timing by agents; spec gaps via `tfa spec ask` | workers — `agents/worker.md` |
+| 6 | end check (machine only, once) | merge, `cargo build --release` (on errors: one compile-fix pass with the first error lines), `tfa verify`, one `fta-prof` end measurement, per-kernel predicted vs measured recalibrates the cost model | harness |
+| 7 | report | pass/fail and a few numbers; a failure or speed gap is reported, not chased | harness |
+| 8 | repair (opt-in only) | `tfa go --flow native --max-repairs N` for verify failures, `--speed-repairs N` for the speed gap (`tfa card audit` checks repairs) | repair — `agents/repair.md`; judge — `agents/judge.md` picks the next item |
 | 9 | L4 | `tfa train-eq` (background) | you |
 | 10 | report | `tfa report --native` | you |
 

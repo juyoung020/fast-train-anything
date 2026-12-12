@@ -1,8 +1,10 @@
-# float 비트를 부호 뒤집기로 uint 순서 보존 키로 바꾸고 (깊이|인덱스) 를 uint64 하나로 묶어 atomic_max 한 번에 argmax, 비교 후에만 원자 연산 (`float-flip-atomic-max`)
+# float 비트를 부호 뒤집기로 uint 순서 보존 키로 바꾸고 (깊이/인덱스) 를 uint64 하나로 묶어 atomic_max 한 번에 argmax (`float-flip-atomic-max`)
 
 - 분류: `thread-sync-reduction`
 - 병목: `instruction-throughput`, `lock-contention`
 - 사용 저장소: 1개
+
+다른 이름: float 비트를 부호 뒤집기로 uint 순서 보존 키로 바꾸고 (깊이|인덱스) 를 uint64 하나로 묶어 atomic_max 한 번에 argmax, 비교 후에만 원자 연산
 
 ## 사례
 

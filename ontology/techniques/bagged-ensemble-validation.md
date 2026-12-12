@@ -4,7 +4,7 @@
 - 병목: `correctness-risk`, `sample-efficiency`
 - 사용 저장소: 2개
 
-다른 이름: bagging SINDy 앙상블 20개(동역학·보상) / 부트스트랩 SINDy 앙상블(20개) + 검증 데이터 MSE 로 발산 멤버 제외, 평균/중앙값/무작위 계수 선택
+다른 이름: bagging SINDy 앙상블 20개(동역학·보상)
 
 ## 사례
 

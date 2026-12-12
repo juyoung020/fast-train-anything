@@ -1,10 +1,10 @@
-# 실행 전 수명 기반으로 모든 중간 텐서 오프셋을 한 덩어리 arena에 배치(지연 할당) (`static-memory-arena-planning`)
+# 버퍼 수명 구간 + 크기 내림차순 greedy first-fit 간격 배치로 arena 크기 최소화 (`static-memory-arena-planning`)
 
 - 분류: `memory-saving`
 - 병목: `memory-capacity`, `memory-roundtrip`
 - 사용 저장소: 4개
 
-다른 이름: 내보내기 시 텐서 수명 구간으로 공유 객체 배정(가장 가까운 크기) 후 오프셋 확정 / 네트워크 전체 위상 기반 메모리 스케줄(in-place 연산은 같은 버퍼 인덱스)과 피크 계산 / 버퍼 수명 구간 + 크기 내림차순 greedy first-fit 간격 배치로 arena 크기 최소화 / 실행 전 수명 기반으로 모든 중간 텐서 오프셋을 한 덩어리 arena에 배치(지연 할당)
+다른 이름: 내보내기 시 텐서 수명 구간으로 공유 객체 배정(가장 가까운 크기) 후 오프셋 확정 / 네트워크 전체 위상 기반 메모리 스케줄(in-place 연산은 같은 버퍼 인덱스)과 피크 계산 / 실행 전 수명 기반으로 모든 중간 텐서 오프셋을 한 덩어리 arena에 배치(지연 할당)
 
 ## 사례
 

@@ -1,10 +1,10 @@
-# 문제 유형(목적 수, 이산/연속)별 알고리즘 적용표 (`problem-class-algorithm-dispatch`)
+# 기본 알고리즘 자동 선택(solve(prob) without alg) 과 강성 여부별 솔버 (`problem-class-algorithm-dispatch`)
 
 - 분류: `algo-selection`
 - 병목: `algorithmic-complexity`, `developer-time`, `sample-efficiency`
 - 사용 저장소: 3개
 
-다른 이름: NGOpt 경쟁력 지도 — 잡음·이산 여부·예산/워커 비·차원으로 최적화기 자동 선택 / 기본 알고리즘 자동 선택(solve(prob) without alg) 과 강성 여부별 솔버 / 문제 유형(목적 수, 이산/연속)별 알고리즘 적용표
+다른 이름: NGOpt 경쟁력 지도 — 잡음·이산 여부·예산/워커 비·차원으로 최적화기 자동 선택 / 문제 유형(목적 수, 이산/연속)별 알고리즘 적용표
 
 ## 사례
 

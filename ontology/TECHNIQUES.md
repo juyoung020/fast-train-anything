@@ -1,5 +1,5 @@
-# 기법 id 목록 (씨앗, v0.1)
-새 기법은 저장소 기록에 `new: true`로 추가 → `tfa build`가 여기 병합. 같은 기법이면 기존 id 재사용.
+# 기법 카탈로그 (정본)
+이 표가 기법 id·분류·대표 이름의 단일 원천이다. `tfa build` 가 기법 페이지·index.json 의 제목과 분류를 여기서 가져오고, 저장소 기록에만 있는 새 id 는 끝에 덧붙인다(`tfa onto update` 는 작업 꾸러미의 catalog 행으로 덧붙임). 같은 기법이면 기존 id 재사용, 옛 id 는 ALIASES.md.
 
 | id | category | 한 줄 |
 |---|---|---|

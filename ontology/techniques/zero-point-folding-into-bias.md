@@ -1,10 +1,10 @@
-# 입력 영점 기여(lhs_offset x 가중치 행 합)를 바이어스에 미리 접어 내부 루프에서 영점 덧셈 제거 (`zero-point-folding-into-bias`)
+# 영점을 scale*zero 로 미리 곱한 scaled_zeros 로 저장해 역양자화를 w*s - sz 한 번의 FMA 로 (`zero-point-folding-into-bias`)
 
 - 분류: `quantization`
 - 병목: `instruction-throughput`
 - 사용 저장소: 3개
 
-다른 이름: 가중치 영점(-8)을 활성 블록 합(d*sum, q8_1 의 ds.y)과 한 번 곱해 보정 / 영점을 scale*zero 로 미리 곱한 scaled_zeros 로 저장해 역양자화를 w*s - sz 한 번의 FMA 로 / 입력 영점 기여(lhs_offset x 가중치 행 합)를 바이어스에 미리 접어 내부 루프에서 영점 덧셈 제거
+다른 이름: 가중치 영점(-8)을 활성 블록 합(d*sum, q8_1 의 ds.y)과 한 번 곱해 보정 / 입력 영점 기여(lhs_offset x 가중치 행 합)를 바이어스에 미리 접어 내부 루프에서 영점 덧셈 제거
 
 ## 사례
 

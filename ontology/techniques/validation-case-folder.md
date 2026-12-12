@@ -1,8 +1,10 @@
-# validation/cases 마다 case.json·numerical.json·reference.json(출처·허용오차·격자 레벨), 솔버는 케이스를 모름 (`validation-case-folder`)
+# case/numerical/reference.json 구조 (`validation-case-folder`)
 
 - 분류: `verification`
 - 병목: `correctness-risk`
 - 사용 저장소: 1개
+
+다른 이름: validation/cases 마다 case.json·numerical.json·reference.json(출처·허용오차·격자 레벨), 솔버는 케이스를 모름
 
 ## 사례
 

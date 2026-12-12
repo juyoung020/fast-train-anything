@@ -1,8 +1,10 @@
-# 소비자가 토픽을 폴링하지 않고 registerCallback 으로 등록 - 새 IMU 샘플이 발행되면 그때 EKF WorkItem 이 큐에 올라 실행(데이터 도착 = 실행 시점) (`publish-triggered-callback-scheduling`)
+# 소비자가 토픽을 폴링하지 않고 registerCallback 으로 등록 (`publish-triggered-callback-scheduling`)
 
 - 분류: `thread-sync-reduction`
 - 병목: `host-sync`, `latency-bound`
 - 사용 저장소: 1개
+
+다른 이름: 소비자가 토픽을 폴링하지 않고 registerCallback 으로 등록 - 새 IMU 샘플이 발행되면 그때 EKF WorkItem 이 큐에 올라 실행(데이터 도착 = 실행 시점)
 
 ## 사례
 

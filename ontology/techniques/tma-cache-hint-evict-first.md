@@ -1,10 +1,10 @@
-# 한 번만 읽는 스트림(KV)은 TMA EVICT_FIRST 캐시 힌트로 L2 오염 방지 (`tma-cache-hint-evict-first`)
+# TMA 1D 대량 비동기 복사(cp.async.bulk) + mbarrier 완료 + L2 캐시 힌트(적재 evict_first, 저장 evict_normal) (`tma-cache-hint-evict-first`)
 
-- 분류: `memory-layout`
+- 분류: `async-pipelining`
 - 병목: `cache-miss`, `instruction-throughput`, `memory-bandwidth`
 - 사용 저장소: 2개
 
-다른 이름: TMA 1D 대량 비동기 복사(cp.async.bulk) + mbarrier 완료 + L2 캐시 힌트(적재 evict_first, 저장 evict_normal) / 한 번만 읽는 스트림(KV)은 TMA EVICT_FIRST 캐시 힌트로 L2 오염 방지
+다른 이름: 한 번만 읽는 스트림(KV)은 TMA EVICT_FIRST 캐시 힌트로 L2 오염 방지
 
 ## 사례
 

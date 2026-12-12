@@ -367,7 +367,21 @@ pub fn run(env: &Env, a: &SolArgs) -> Res<Outcome> {
     v["design_speedup_x"] = json!(base.filter(|_| design_s > 0.0).map(|b| design_eps / b));
     v["design"] = json!({"launches_per_step": n_launch, "launch_us": ce.launch_us,
         "kernel_sum_s": design_sum_s, "floored_by_ideal": floored,
-        "rule": "max(ideal, sum over kernels of launches x max(bytes/BW, flops/peak, launch latency))", "contract": contract_path.map(|p| p.display().to_string())});
+        "rule": "max(ideal, sum over kernels of launches x max(bytes/BW, flops/peak, launch latency))", "contract": contract_path.as_ref().map(|p| p.display().to_string())});
+    // calibrated prediction (end measurements of earlier builds on this GPU, see gap::calibrate)
+    if let Some(p) = &contract_path {
+        let c = Contract::load(p)?;
+        let mut pred = 0.0;
+        for k in v["kernels"].as_array_mut().into_iter().flatten() {
+            let name = k["kernel"].as_str().unwrap_or("").to_string();
+            let slot = c.kernels.iter().find(|x| x.name == name).map(|x| x.slot.clone()).filter(|s| !s.is_empty());
+            let (us, r) = crate::gap::predict(&ce.name, slot.as_deref(), k["min_time_us"].as_f64().unwrap_or(0.0));
+            k["predicted_us"] = json!(us);
+            k["calib_ratio"] = json!(r);
+            pred += us;
+        }
+        v["predicted_step_us"] = json!(pred);
+    }
     v["ideal"] = id.clone();
     v["latency"] = json!({"launch_us": ce.launch_us, "stage_us": ce.stage_us, "source": ce.latency_source, "probe": ce.latency,
         "block_stage_us": ce.block_stage_us,
@@ -384,6 +398,9 @@ pub fn run(env: &Env, a: &SolArgs) -> Res<Outcome> {
         let mut top = rep.kernels.clone();
         top.sort_by(|a, b| b.min_time_us.total_cmp(&a.min_time_us));
         text += &format!("top: {}\n", top.iter().take(3).map(|k| format!("{} {:.0} us ({})", k.kernel, k.min_time_us, k.bound)).collect::<Vec<_>>().join(", "));
+    }
+    if let Some(p) = v["predicted_step_us"].as_f64().filter(|p| *p > 0.0 && design_s > 0.0) {
+        text += &format!("predicted (calibrated on this GPU) {:.1} us/step\n", p);
     }
     if let Some(b) = base {
         text += &format!("baseline {:.3e} env-steps/s: ideal headroom {:.0}x{}\n", b, max_eps / b,

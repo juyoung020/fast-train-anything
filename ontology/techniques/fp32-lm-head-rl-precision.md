@@ -8,7 +8,7 @@
 
 ### [ref/minimax](../../analyses/ref__minimax.md)
 
-- 근거: [https://arxiv.org/abs/2506.13585 · precision mismatch](https://github.com/ref/minimax/blob/0000000000000000000000000000000000000000/https://arxiv.org/abs/2506.13585)
+- 근거: [https://arxiv.org/abs/2506.13585 · precision mismatch](https://arxiv.org/abs/2506.13585)
 - 효과: claim: 학습-추론 확률 상관 약 0.9→0.99, 보상 상승 회복; source: https://arxiv.org/abs/2506.13585; conditions: ''
 - 학습에 쓰는 법: RL 보상이 안 오를 때 첫 점검 항목.
 

@@ -1,4 +1,4 @@
-# 파라미터·기울기를 연속 버퍼로 두고 버킷 단위로 기울기가 준비되는 즉시 async reduce-scatter/all-reduce 발행(_coalescing_manager) (`bucketed-grad-reduce-overlap`)
+# 파라미터·기울기를 연속 버퍼로 두고 버킷 단위로 기울기가 준비되는 즉시 async reduce-scatter/all-reduce 발행 (`bucketed-grad-reduce-overlap`)
 
 - 분류: `communication-overlap`
 - 병목: `communication`, `gpu-idle`, `latency-bound`, `launch-overhead`

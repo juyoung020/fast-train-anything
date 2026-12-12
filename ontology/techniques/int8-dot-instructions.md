@@ -1,4 +1,4 @@
-# 내적(vdot, __ARM_FEATURE_DOTPROD)·INT8 행렬곱(i8mm, __ARM_FEATURE_MATMUL_INT8) 인트린식 (`int8-dot-instructions`)
+# AVX2/AVX-512: vpmaddubsw(u8×s8→s16 쌍합) + vpmaddwd(×1 로 s32 확장) + vpaddd (`int8-dot-instructions`)
 
 - 분류: `quantization`
 - 병목: `compute-bound`, `instruction-throughput`

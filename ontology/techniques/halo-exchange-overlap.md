@@ -1,4 +1,4 @@
-# 첫 인덱스 슬랩 분할 + shard_map 안 lax.ppermute 로 2행 헤일로 교환 (`halo-exchange-overlap`)
+# 헤일로 교환 + 통신 숨기기 (`halo-exchange-overlap`)
 
 - 분류: `multi-device`
 - 병목: `communication`, `memory-capacity`

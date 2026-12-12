@@ -1,4 +1,4 @@
-# 행 하나를 블록이 나눠 읽고(병합) smem 트리 축약 → 워프 셔플 축약 (`warp-shuffle-reduction`)
+# 그리드 보폭 루프로 스레드당 여러 원소를 레지스터에 먼저 더하고(reduce6) 워프 내부는 __shfl_down_sync 로 (`warp-shuffle-reduction`)
 
 - 분류: `thread-sync-reduction`
 - 병목: `host-sync`, `instruction-throughput`, `latency-bound`, `low-occupancy`, `memory-bandwidth`, `memory-roundtrip`, `uncoalesced-access`

@@ -1,4 +1,4 @@
-# 텐서 관측이면 numpy 변환 없이 ppo_device 로 바로, 행동도 텐서로 env 에 전달 (`gpu-resident-rollout`)
+# 롤아웃·GAE·업데이트 GPU 상주 (`gpu-resident-rollout`)
 
 - 분류: `training-loop`
 - 병목: `dataloader-stall`, `gpu-idle`, `host-sync`, `pcie-transfer`, `python-overhead`

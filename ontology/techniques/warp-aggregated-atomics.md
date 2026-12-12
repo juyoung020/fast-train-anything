@@ -1,10 +1,10 @@
-# 워프 대표 1스레드가 atomic으로 작업 묶음을 받고 shfl로 나눔 (`warp-aggregated-atomics`)
+# coalesced_threads() 로 활성 스레드를 모아 대표 하나만 atomicAdd(size) 후 shfl 로 기준값 배포 — 원자연산 수를 워프당 1회로 (`warp-aggregated-atomics`)
 
 - 분류: `thread-sync-reduction`
 - 병목: `instruction-throughput`, `load-imbalance`, `lock-contention`
 - 사용 저장소: 2개
 
-다른 이름: coalesced_threads() 로 활성 스레드를 모아 대표 하나만 atomicAdd(size) 후 shfl 로 기준값 배포 — 원자연산 수를 워프당 1회로 / 워프 대표 1스레드가 atomic으로 작업 묶음을 받고 shfl로 나눔
+다른 이름: 워프 대표 1스레드가 atomic으로 작업 묶음을 받고 shfl로 나눔
 
 ## 사례
 

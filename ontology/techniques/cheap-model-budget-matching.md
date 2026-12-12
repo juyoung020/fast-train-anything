@@ -1,10 +1,10 @@
-# 예산에 맞춰 대리모델 종류 선택(작은 예산=RBF, 비싼 평가=Kriging) (`cheap-model-budget-matching`)
+# 목적 비용에 맞춘 알고리즘 선택(싼 목적=랜덤/언덕, 비싼 목적=SMBO, 반복 많으면 숲) (`cheap-model-budget-matching`)
 
 - 분류: `algo-selection`
 - 병목: `algorithmic-complexity`, `wallclock-eval-cost`
 - 사용 저장소: 2개
 
-다른 이름: 목적 비용에 맞춘 알고리즘 선택(싼 목적=랜덤/언덕, 비싼 목적=SMBO, 반복 많으면 숲) / 예산에 맞춰 대리모델 종류 선택(작은 예산=RBF, 비싼 평가=Kriging)
+다른 이름: 예산에 맞춰 대리모델 종류 선택(작은 예산=RBF, 비싼 평가=Kriging)
 
 ## 사례
 

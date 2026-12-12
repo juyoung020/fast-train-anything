@@ -1,4 +1,4 @@
-# 입력 dict 체크섬을 파일명으로 결과를 pickle 캐시 (`content-hash-solve-cache`)
+# 비싼 계산(코드 셀 실행·Sass 컴파일·노트북 필터) 결과를 입력 내용 해시와 함께 저장하고, 해시가 같으면 재계산 없이 저장본 사용 (`content-hash-solve-cache`)
 
 - 분류: `preprocessing-reduction`
 - 병목: `preprocessing-cost`, `wallclock-eval-cost`

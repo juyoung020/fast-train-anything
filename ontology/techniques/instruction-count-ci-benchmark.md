@@ -1,8 +1,10 @@
-# CI 벤치를 시간 대신 CPU 명령어 수(CodSpeed 시뮬레이션, --jobs 자식 프로세스 포함)로 측정해 러너와 무관하게 만들고, 시스템 호출이 중요한 콜드스타트만 벽시계로 따로 측정 (`instruction-count-ci-benchmark`)
+# CI 벤치를 시간 대신 CPU 명령어 수(CodSpeed 시뮬레이션 (`instruction-count-ci-benchmark`)
 
 - 분류: `measurement`
 - 병목: `measurement-error`
 - 사용 저장소: 1개
+
+다른 이름: CI 벤치를 시간 대신 CPU 명령어 수(CodSpeed 시뮬레이션, --jobs 자식 프로세스 포함)로 측정해 러너와 무관하게 만들고, 시스템 호출이 중요한 콜드스타트만 벽시계로 따로 측정
 
 ## 사례
 

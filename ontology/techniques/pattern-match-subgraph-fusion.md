@@ -4,7 +4,7 @@
 - 병목: `launch-overhead`, `memory-bandwidth`, `memory-roundtrip`
 - 사용 저장소: 3개
 
-다른 이름: permute 뒤 bmm/gemm 을 전치 레이아웃 GEMM 하나로 흡수하는 등 그래프 패턴 융합 / 그래프 패턴 매칭으로 Conv+BatchNorm 가중치 접기, 활성화·MatMul+Add·Sigmoid*Mul 융합 / 연산 그래프에서 LayerNorm·GELU·Attention·MatMul+Add·Conv+활성화 부분 그래프를 패턴 매칭해 융합 커널 하나로 치환
+다른 이름: permute 뒤 bmm/gemm 을 전치 레이아웃 GEMM 하나로 흡수하는 등 그래프 패턴 융합 / 그래프 패턴 매칭으로 Conv+BatchNorm 가중치 접기, 활성화·MatMul+Add·Sigmoid*Mul 융합
 
 ## 사례
 

@@ -1,10 +1,10 @@
-# 생성 C 코드를 Debug 대신 Release(Ninja+clang)로 빌드 (`build-mode-optimization-flags`)
+# 빌드 모드별 최적화 플래그(standard -O1, release -O3, release_native -O3 -march=native) (`build-mode-optimization-flags`)
 
 - 분류: `codegen`
 - 병목: `developer-time`, `instruction-throughput`
 - 사용 저장소: 3개
 
-다른 이름: 릴리스 opt-level 3 + fat LTO + codegen-units 1, 개발 빌드는 의존성만 opt 3 / 빌드 모드별 최적화 플래그(standard -O1, release -O3, release_native -O3 -march=native) / 생성 C 코드를 Debug 대신 Release(Ninja+clang)로 빌드
+다른 이름: 릴리스 opt-level 3 + fat LTO + codegen-units 1, 개발 빌드는 의존성만 opt 3 / 생성 C 코드를 Debug 대신 Release(Ninja+clang)로 빌드
 
 ## 사례
 

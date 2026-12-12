@@ -1,4 +1,4 @@
-# 프로파일 작업 id·도구 버전(litert, qairt)·NPU 층 수·피크 메모리 범위를 결과와 함께 저장 (`bench-record-provenance`)
+# git 리비전·장비 JSON 기록 (`bench-record-provenance`)
 
 - 분류: `measurement`
 - 병목: `correctness-risk`, `measurement-error`

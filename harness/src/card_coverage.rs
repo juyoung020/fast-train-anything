@@ -5,7 +5,9 @@
 //! - `part:` / `generator:` / `slot:` / `harness:` names are vocab words, `repair:` is an fta-prof rule id
 //! - `part:<p>` ids are in `parts/<p>.yaml` `embeds` (once that part yaml exists; missing yamls are listed as pending)
 //! - cross-card consistency: `v2` (LLM-only) must not be applied in v1 by another card, and a
-//!   `harness:<tool>` technique is technique-wide (same tool, never `none`, in every card placing it).
+//!   `harness:<tool>` technique is technique-wide (same tool, never `none`, in every card placing it),
+//!   and a slot kind's owner card (vocab `slot_kinds[].module`) vetoes: what it places `none` may not
+//!   reach that kind's menu through another card.
 //!   Other differences (e.g. `slot:integrator` in sim, `none` in policy) are module-local and allowed.
 use crate::native_cli::{paths, CardCoverageArgs, Env, MODULES};
 use crate::placement_types::{load_placement, Place, Placement, Vocab};
@@ -144,6 +146,11 @@ pub fn check(root: &Path, vocab: &Vocab, placement_dir: &Path, parts_dir: &Path)
         r.placed.insert(md.to_string(), seen.len());
     }
     r.parts_pending = pending.into_iter().collect();
+    // `none` placements that only wait for a part (ontology/cards/parts_backlog.yaml) are no owner veto
+    let backlog: BTreeSet<(String, String)> = all
+        .iter()
+        .flat_map(|(m, pl)| pl.iter().filter(|p| p.place == Place::None && p.note.as_deref().unwrap_or("").starts_with("[backlog:")).map(move |p| (m.clone(), p.id.clone())))
+        .collect();
     for (id, d) in &by_id {
         let before = r.conflicts.len();
         let active: Vec<String> = d.iter().filter(|(_, p)| !matches!(p, Place::V2 | Place::None)).map(|(m, p)| format!("{m}={p}")).collect();
@@ -159,6 +166,15 @@ pub fn check(root: &Path, vocab: &Vocab, placement_dir: &Path, parts_dir: &Path)
             let none: Vec<&String> = d.iter().filter(|(_, p)| **p == Place::None).map(|(m, _)| m).collect();
             if !none.is_empty() {
                 r.conflicts.push(format!("{id}: harness:{} is technique-wide but none in {none:?}", tools.iter().next().unwrap()));
+            }
+        }
+        for (m, p) in d {
+            if let Place::Slot(k) = p {
+                if let Some(o) = vocab.slot_owner(k) {
+                    if o != m && d.get(o) == Some(&Place::None) && !backlog.contains(&(o.to_string(), id.clone())) {
+                        r.conflicts.push(format!("{id}: {m} puts it on slot:{k} but the kind's owner card {o} rejects it (none)"));
+                    }
+                }
             }
         }
         if r.conflicts.len() == before && d.values().collect::<BTreeSet<_>>().len() > 1 {

@@ -6,8 +6,8 @@
 
 ## 사례
 
-### [ref/characterai](../../analyses/ref__characterai.md)
+### [ref/characterai](../../analyses/ref__characterai-optimizing-inference.md)
 
-- 근거: [https://dsdanielpark.github.io/llm/2024-06-25-CharacterAIOptimizing.html · int8](https://github.com/ref/characterai/blob/0000000000000000000000000000000000000000/https://dsdanielpark.github.io/llm/2024-06-25-CharacterAIOptimizing.html)
+- 근거: [https://dsdanielpark.github.io/llm/2024-06-25-CharacterAIOptimizing.html · int8](https://dsdanielpark.github.io/llm/2024-06-25-CharacterAIOptimizing.html)
 - 학습에 쓰는 법: 사후 양자화 손실 없이.
 

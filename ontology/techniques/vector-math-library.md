@@ -1,10 +1,10 @@
-# 초월함수를 SLEEF 벡터 버전(AVX2 4폭/SSE4 2폭)으로 (`vector-math-library`)
+# exp(x)=2^n(1+poly(r)), r 을 ln2 hi/lo 두 항으로 축소, 지수 비트에 정수 n 을 시프트 가산해 스케일 생성 (`vector-math-library`)
 
 - 분류: `simd-intrinsics`
 - 병목: `instruction-throughput`
 - 사용 저장소: 4개
 
-다른 이름: batch 에 대한 sin/cos/exp/log 등 벡터 초월함수와 Payne-Hanek 범위 축소(rem_pio2) / exp(x)=2^n(1+poly(r)), r 을 ln2 hi/lo 두 항으로 축소, 지수 비트에 정수 n 을 시프트 가산해 스케일 생성 / 다항 근사(FMA Horner) + 비트 조작 지수 재구성으로 sin/exp/log 를 벡터 폭 그대로 계산 / 초월함수를 SLEEF 벡터 버전(AVX2 4폭/SSE4 2폭)으로
+다른 이름: batch 에 대한 sin/cos/exp/log 등 벡터 초월함수와 Payne-Hanek 범위 축소(rem_pio2) / 다항 근사(FMA Horner) + 비트 조작 지수 재구성으로 sin/exp/log 를 벡터 폭 그대로 계산 / 초월함수를 SLEEF 벡터 버전(AVX2 4폭/SSE4 2폭)으로
 
 ## 사례
 

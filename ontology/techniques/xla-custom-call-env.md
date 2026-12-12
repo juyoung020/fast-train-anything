@@ -1,10 +1,10 @@
-# 환경 send/recv 를 XLA 커스텀 콜로 등록해 jax.jit 루프 안에서 호출 (`xla-custom-call-env`)
+# envpool 의 xla() 핸들로 env.step 을 jax 함수로 받아 롤아웃 전체를 jit (`xla-custom-call-env`)
 
 - 분류: `jit-compilation`
 - 병목: `host-sync`, `python-overhead`
 - 사용 저장소: 2개
 
-다른 이름: envpool 의 xla() 핸들로 env.step 을 jax 함수로 받아 롤아웃 전체를 jit / 환경 send/recv 를 XLA 커스텀 콜로 등록해 jax.jit 루프 안에서 호출
+다른 이름: 환경 send/recv 를 XLA 커스텀 콜로 등록해 jax.jit 루프 안에서 호출
 
 ## 사례
 

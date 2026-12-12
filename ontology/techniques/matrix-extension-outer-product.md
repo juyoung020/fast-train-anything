@@ -1,4 +1,4 @@
-# fast_mode 이고 bf16 지원이면 fp32 입력을 bf16 으로 바꿔 BFMMLA 커널(interleaved_bf16fp32_mmla_8x12, hybrid_fp32bf16fp32_mmla), SME2 gemv 경로 (`matrix-extension-outer-product`)
+# fast_mode 이고 bf16 지원이면 fp32 입력을 bf16 으로 바꿔 BFMMLA 커널(interleaved_bf16fp32_mmla_8x12 (`matrix-extension-outer-product`)
 
 - 분류: `tensor-cores`
 - 병목: `compute-bound`, `instruction-throughput`, `tensor-core-underuse`

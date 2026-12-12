@@ -1,8 +1,10 @@
-# 프로세스 풀 작업자 초기화(initializer)에서 무거운 린터 객체를 dill 로 한 번만 역직렬화해 전역에 두고, 작업 단위(파일)에는 경로만 보냄 - 결과는 메시지·통계·map 데이터만 돌려받아 부모에서 checker 별 reduce (`worker-initializer-state-ship`)
+# 프로세스 풀 작업자 초기화(initializer)에서 무거운 린터 객체를 dill 로 한 번만 역직렬화해 전역에 두고, 작업 단위(파일)에는 경로만 보냄 (`worker-initializer-state-ship`)
 
 - 분류: `cpu-parallel`
 - 병목: `python-overhead`, `serialization`
 - 사용 저장소: 1개
+
+다른 이름: 프로세스 풀 작업자 초기화(initializer)에서 무거운 린터 객체를 dill 로 한 번만 역직렬화해 전역에 두고, 작업 단위(파일)에는 경로만 보냄 - 결과는 메시지·통계·map 데이터만 돌려받아 부모에서 checker 별 reduce
 
 ## 사례
 

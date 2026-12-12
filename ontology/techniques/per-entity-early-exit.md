@@ -1,4 +1,4 @@
-# 속도가 연속 10스텝 임계 이하인 링크는 hibernation(계산 생략) (`per-entity-early-exit`)
+# 수렴한 개체 빠지고 남은 것만 (`per-entity-early-exit`)
 
 - 분류: `divergence`
 - 병목: `algorithmic-complexity`, `launch-overhead`, `low-occupancy`, `tail-latency`

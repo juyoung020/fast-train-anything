@@ -8,6 +8,6 @@
 
 ### [deepseek-ai/deepseek-recipe](../../analyses/deepseek-ai__deepseek-recipe.md)
 
-- 근거: [https://github.com/deepseek-ai/DeepInfer/blob/f894829c56c72ac9cfc5ecae95fbe3583c9b0e60/doc/inference_deployment_qa.md · How is streaming output parsed?](https://github.com/deepseek-ai/deepseek-recipe/blob/935817c66f5d6e64838f419692545f06787e485f/https://github.com/deepseek-ai/DeepInfer/blob/f894829c56c72ac9cfc5ecae95fbe3583c9b0e60/doc/inference_deployment_qa.md)
+- 근거: [https://github.com/deepseek-ai/DeepInfer/blob/f894829c56c72ac9cfc5ecae95fbe3583c9b0e60/doc/inference_deployment_qa.md · How is streaming output parsed?](https://github.com/deepseek-ai/DeepInfer/blob/f894829c56c72ac9cfc5ecae95fbe3583c9b0e60/doc/inference_deployment_qa.md)
 - 학습에 쓰는 법: 롤아웃 출력 파싱(보상 계산 전)을 증분으로.
 

@@ -1,8 +1,10 @@
-# 양자화 클리핑 축소율 후보 전부를 Triton 커널 하나에서 평가 — 작은 그룹은 프로그램당 여러 그룹 묶음(packed), 큰 그룹은 분할 후 축소 커널(split+reduce) (`batched-candidate-grid-search-kernel`)
+# 양자화 클리핑 축소율 후보 전부를 Triton 커널 하나에서 평가 (`batched-candidate-grid-search-kernel`)
 
 - 분류: `kernel-fusion`
 - 병목: `launch-overhead`, `wallclock-eval-cost`
 - 사용 저장소: 1개
+
+다른 이름: 양자화 클리핑 축소율 후보 전부를 Triton 커널 하나에서 평가 — 작은 그룹은 프로그램당 여러 그룹 묶음(packed), 큰 그룹은 분할 후 축소 커널(split+reduce)
 
 ## 사례
 

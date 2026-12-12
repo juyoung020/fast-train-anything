@@ -81,7 +81,7 @@ Review EVERY line. Apply all that fit; for skipped ones note why in the design c
 - [ ] tukey-outlier-classification — 스텝 시간 분포의 꼬리(GC·체크포인트 저장)를 버리지 말고 따로 센다 (repos: 1, evidence: bheisler/criterion.rs)
 - [ ] zero-cost-opt-in-timing-wrapper — 학습 루프 계측 훅은 꺼짐 시 원 함수를 그대로 반환하게 해 측정 코드가 기본 경로 속도를 깎지 않게 (repos: 1, evidence: quarto-dev/quarto-cli)
 
-## verification (68)
+## verification (67)
 
 - [ ] reference-parity-test — 커스텀 커널 정책 추론은 작은 모델 픽스처로 참조와 대조하는 CI 를 둔다. (repos: 17, evidence: JustVugg/colibri)
 - [ ] bit-determinism-test — RL 환경 회귀 테스트는 CPU 단일 스레드 빌드로 두 번 돌려 비트 비교하고 GPU는 허용오차로만 본다 (repos: 6, evidence: breuerpeter/nexus)
@@ -112,7 +112,6 @@ Review EVERY line. Apply all that fit; for skipped ones note why in the design c
 - [ ] float-relative-tolerance-parity — FMA·연산 순서가 다른 GPU 커널 이식에서 '비트 동일' 대신 사용자가 정한 상대 허용오차로 판정하되 그 값을 판정문 첫 줄에 드러낸다 (repos: 1, evidence: erkamyaman/rust-anything)
 - [ ] formally-verified-profiler-core — 측정 도구도 틀릴 수 있으니 핵심 계산(귀속·샘플링)은 성질 테스트로 고정 (repos: 1, evidence: plasma-umass/scalene)
 - [ ] graph-address-census — 그래프 캡처를 쓰는 학습·환경 리셋 코드는 제자리 쓰기만 하도록 주소 조사로 강제. (repos: 1, evidence: KellerJordan/modded-nanogpt)
-- [ ] hotloop-dead-compute-removal — 속도 정리 후에도 관측·보상이 같은지 고정 테스트로 지킨다. (repos: 1, evidence: gyuLee21/2026_AI_Pilot_Challenge-1st_Solution)
 - [ ] index-derived-seeding — 병렬 롤아웃·도메인 랜덤화에서 환경 i 의 시드를 인덱스에서 유도해 GPU/프로세스 수를 바꿔도 같은 실험을 재현한다. (repos: 1, evidence: RocketPy-Team/RocketPy)
 - [ ] known-failures-ratchet — 대형 커널을 함수별로 나눠 착륙시킬 때 남은 불일치 목록을 줄어들기만 하는 래칫으로 관리한다 (repos: 1, evidence: erkamyaman/rust-anything)
 - [ ] large-paired-result-audit — 속도를 바꾼 뒤에는 대량의 짝지은 입력으로 결과 동일성(반복 수 포함)을 감사한다. (repos: 1, evidence: dietmarwo/SQP-craft)
@@ -297,25 +296,27 @@ Review EVERY line. Apply all that fit; for skipped ones note why in the design c
 - [ ] elastic-deterministic-shuffle — 선점형(스팟) GPU 에서 중단·재개해도 같은 데이터 순서를 이어 가 학습 곡선 재현성 유지 (repos: 1, evidence: mosaicml/streaming)
 - [ ] streaming-trace-parse — 긴 학습 프로파일(수 GB) 분석 도구를 만들 때 문자열 이름은 심볼 테이블 정수로 인코딩해 메모리 절감 (repos: 1, evidence: facebookresearch/HolisticTraceAnalysis)
 
+## training-loop (5)
+
+- [ ] hotloop-dead-compute-removal — 속도 정리 후에도 관측·보상이 같은지 고정 테스트로 지킨다. (repos: 1, evidence: gyuLee21/2026_AI_Pilot_Challenge-1st_Solution)
+- [ ] privileged-clean-measurements — 비대칭 actor-critic 에서 잡음 모델은 장치층에 두고 같은 키로 sim/real 정책 입력을 통일. (repos: 1, evidence: google-deepmind/mujoco_playground)
+- [ ] retrospective-best-checkpoint — RL 은 성능이 진동하므로 최고 N 개 보관 후 결정론 맞대결로 사후 선택. (repos: 1, evidence: google-research/tuning_playbook)
+- [ ] substep-processor-pipeline — sim2real 잡음 주입을 CPU 래퍼가 아니라 배치 텐서 연산으로 (repos: 1, evidence: google-deepmind/mujoco_playground)
+- [ ] unchecked-fast-path-ops — 학습 루프 안 손실 계산은 검증 끝난 fast 경로만 호출 (repos: 1, evidence: PINA-org/PINA)
+
+## algo-selection (4)
+
+- [ ] problem-class-algorithm-dispatch — 적분기 선택을 문제 특성(강성)에 맞추고 자동 선택의 비용을 명시 선택과 함께 측정한다. (repos: 3, evidence: SciML/DifferentialEquations.jl)
+- [ ] adam-then-bfgs-polyalgorithm — PINN·시스템 식별·신경 ODE 학습에서 Adam 300 스텝 후 BFGS로 전환해 마지막 수렴을 빠르게. (repos: 2, evidence: SciML/Optimization.jl)
+- [ ] cpu-default-small-models — 파라미터 수천 개 수준 모델·소배치 학습은 GPU 커널 실행·전송 오버헤드가 지배하므로 CPU 와 비교 측정 후 선택. (repos: 1, evidence: tonegas/nnodely)
+- [ ] delegate-to-native-library — 다목적 HPO·리그 평가에서 파레토 순위·HV 는 검증된 네이티브 라이브러리를 쓰고 직접 짜지 않는다. (repos: 1, evidence: the-dual-space/pymoo)
+
 ## model-reduction (4)
 
 - [ ] learned-pressure-operator — 환경 내부 가장 비싼 선형 풀이를 학습된 근사로 대체하고 정답 솔버로 주기 검증. (repos: 1, evidence: arriemeijer-creator/AeroJAX)
 - [ ] learned-table-surrogate-mlp — 다차원 테이블 보간(분기·불규칙 메모리 접근)을 GPU 친화적 MLP 로 바꿀 수 있으나, 궤적 대조 검증을 반드시 함께. (repos: 1, evidence: xuecy22/NeuralPlane)
 - [ ] variable-fidelity-switch — 학습 초반·대량 탐색은 저충실도, 검증·미세조정은 고충실도로 같은 인터페이스 (repos: 1, evidence: byuflowlab/FLOWUnsteady)
 - [ ] surrogate-fidelity-ladder — 학습은 싼 저충실도 환경에서, 검증은 고충실도로 올라가며 sim-to-real 간극을 단계적으로 확인한다. (repos: 1, evidence: GH-X-ST/Nausicaa)
-
-## training-loop (4)
-
-- [ ] privileged-clean-measurements — 비대칭 actor-critic 에서 잡음 모델은 장치층에 두고 같은 키로 sim/real 정책 입력을 통일. (repos: 1, evidence: google-deepmind/mujoco_playground)
-- [ ] retrospective-best-checkpoint — RL 은 성능이 진동하므로 최고 N 개 보관 후 결정론 맞대결로 사후 선택. (repos: 1, evidence: google-research/tuning_playbook)
-- [ ] substep-processor-pipeline — sim2real 잡음 주입을 CPU 래퍼가 아니라 배치 텐서 연산으로 (repos: 1, evidence: google-deepmind/mujoco_playground)
-- [ ] unchecked-fast-path-ops — 학습 루프 안 손실 계산은 검증 끝난 fast 경로만 호출 (repos: 1, evidence: PINA-org/PINA)
-
-## algo-selection (3)
-
-- [ ] problem-class-algorithm-dispatch — 적분기 선택을 문제 특성(강성)에 맞추고 자동 선택의 비용을 명시 선택과 함께 측정한다. (repos: 3, evidence: SciML/DifferentialEquations.jl)
-- [ ] cpu-default-small-models — 파라미터 수천 개 수준 모델·소배치 학습은 GPU 커널 실행·전송 오버헤드가 지배하므로 CPU 와 비교 측정 후 선택. (repos: 1, evidence: tonegas/nnodely)
-- [ ] delegate-to-native-library — 다목적 HPO·리그 평가에서 파레토 순위·HV 는 검증된 네이티브 라이브러리를 쓰고 직접 짜지 않는다. (repos: 1, evidence: the-dual-space/pymoo)
 
 ## cpu-parallel (3)
 
@@ -379,10 +380,6 @@ Review EVERY line. Apply all that fit; for skipped ones note why in the design c
 ## gpu-residency (1)
 
 - [ ] array-api-backend-dispatch — 보조 수치 코드(시스템 식별·회귀·후처리)를 Array API 로 써서 학습 텐서가 GPU 에 있을 때 복사 없이 같은 장치에서 처리. (repos: 1, evidence: wilsonrljr/sysidentpy)
-
-## gradient-based (1)
-
-- [ ] adam-then-bfgs-polyalgorithm — PINN·시스템 식별·신경 ODE 학습에서 Adam 300 스텝 후 BFGS로 전환해 마지막 수렴을 빠르게. (repos: 2, evidence: SciML/Optimization.jl)
 
 ## gradient-free (1)
 

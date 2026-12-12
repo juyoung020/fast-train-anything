@@ -4,7 +4,7 @@
 - 병목: `correctness-risk`, `gpu-idle`, `host-sync`
 - 사용 저장소: 2개
 
-다른 이름: forward hook 으로 모든 Linear 입력의 채널별 max|X| 를 보정 데이터 512개에 걸쳐 누적 / max 보정기로 축별 amax 를 배치마다 누적 최대(torch.max)하고 448/amax 로 E4M3 가짜양자화, 단일·축별 CUDA 확장 분기
+다른 이름: forward hook 으로 모든 Linear 입력의 채널별 max|X| 를 보정 데이터 512개에 걸쳐 누적
 
 ## 사례
 

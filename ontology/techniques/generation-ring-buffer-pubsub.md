@@ -1,8 +1,10 @@
-# 토픽 데이터를 2의 거듭제곱 크기 링 버퍼에 두고 원자적 세대 번호(fetch_add)로 쓰기 위치 결정, 구독자는 마지막 세대와 비교해 새 데이터·누락을 판단, 뒤처지면 가장 오래된 유효 세대로 건너뜀 (`generation-ring-buffer-pubsub`)
+# 토픽 데이터를 2의 거듭제곱 크기 링 버퍼에 두고 원자적 세대 번호(fetch_add)로 쓰기 위치 결정 (`generation-ring-buffer-pubsub`)
 
 - 분류: `thread-sync-reduction`
 - 병목: `lock-contention`, `memory-roundtrip`
 - 사용 저장소: 1개
+
+다른 이름: 토픽 데이터를 2의 거듭제곱 크기 링 버퍼에 두고 원자적 세대 번호(fetch_add)로 쓰기 위치 결정, 구독자는 마지막 세대와 비교해 새 데이터·누락을 판단, 뒤처지면 가장 오래된 유효 세대로 건너뜀
 
 ## 사례
 

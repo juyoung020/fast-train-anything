@@ -1,10 +1,10 @@
-# 런타임 코드에서 malloc·new·스레드·예외·stdlib 컨테이너 금지, 플랫폼 추상층(PAL)으로 주입 (`arena-allocator-no-malloc-hotpath`)
+# 단일 arena를 head(비영구)·temporary(범위)·tail(영구) 세 구역으로 — 런타임 malloc 없음 (`arena-allocator-no-malloc-hotpath`)
 
 - 분류: `memory-layout`
 - 병목: `memory-capacity`, `memory-roundtrip`, `tail-latency`
 - 사용 저장소: 3개
 
-다른 이름: 다형 할당자 아레나(ArenaMatrix, mimalloc) + 핫패스 Eigen malloc 금지 매크로 / 단일 arena를 head(비영구)·temporary(범위)·tail(영구) 세 구역으로 — 런타임 malloc 없음 / 런타임 코드에서 malloc·new·스레드·예외·stdlib 컨테이너 금지, 플랫폼 추상층(PAL)으로 주입
+다른 이름: 다형 할당자 아레나(ArenaMatrix, mimalloc) + 핫패스 Eigen malloc 금지 매크로 / 런타임 코드에서 malloc·new·스레드·예외·stdlib 컨테이너 금지, 플랫폼 추상층(PAL)으로 주입
 
 ## 사례
 

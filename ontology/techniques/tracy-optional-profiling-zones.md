@@ -1,8 +1,10 @@
-# Tracy 프로파일러 존을 데코레이터로, 미설치 시 no-op (`tracy-optional-profiling-zones`)
+# Tracy 프로파일링 구역을 선택적으로 켜 오버헤드 없이 핫스팟 확인 (`tracy-optional-profiling-zones`)
 
 - 분류: `diagnose`
 - 병목: `measurement-error`
 - 사용 저장소: 1개
+
+다른 이름: Tracy 프로파일러 존을 데코레이터로, 미설치 시 no-op
 
 ## 사례
 

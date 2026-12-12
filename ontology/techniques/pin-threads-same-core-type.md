@@ -4,7 +4,7 @@
 - 병목: `load-imbalance`, `measurement-error`
 - 사용 저장소: 2개
 
-다른 이름: OMP_PLACES로 P코어에만 스레드 배치 / 병렬 벤치는 같은 코어 종류(P/E)에, 코어당 스레드 1개로 고정
+다른 이름: OMP_PLACES로 P코어에만 스레드 배치
 
 ## 사례
 

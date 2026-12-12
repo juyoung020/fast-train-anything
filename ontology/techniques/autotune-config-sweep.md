@@ -1,4 +1,4 @@
-# 형상·토폴로지별 타일·클러스터·스케줄 상위 5개 측정 후 C++ 설정 코드 생성 (`autotune-config-sweep`)
+# 아키텍처·타입별 튜닝 정책(threads_per_block (`autotune-config-sweep`)
 
 - 분류: `autotuning`
 - 병목: `developer-time`, `low-occupancy`, `tensor-core-underuse`

@@ -4,7 +4,7 @@
 - 병목: `memory-bandwidth`, `memory-capacity`
 - 사용 저장소: 2개
 
-다른 이름: GemmHybridIndirect — 합성곱 입력을 간접 포인터로 받아 im2col 없이 hybrid GEMM / 합성곱을 im2col 복사 없이 '입력 픽셀 포인터 배열' 로 GEMM(igemm) 에 공급, 패딩 위치는 zero 버퍼 포인터
+다른 이름: GemmHybridIndirect — 합성곱 입력을 간접 포인터로 받아 im2col 없이 hybrid GEMM
 
 ## 사례
 

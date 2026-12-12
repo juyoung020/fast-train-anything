@@ -1,10 +1,10 @@
-# 지도 테두리를 최대 시야만큼 패딩해 경계 분기 없이 dynamic_slice 로 고정 크기 시야 추출 (`pad-dynamic-slice-view`)
+# 에이전트 방향별 시작 인덱스를 switch 로 고르고 dynamic_slice 로 시야 자르기, 가시성은 scan 마스크 (`pad-dynamic-slice-view`)
 
 - 분류: `divergence`
 - 병목: `branch-divergence`, `recompilation`
 - 사용 저장소: 2개
 
-다른 이름: 에이전트 방향별 시작 인덱스를 switch 로 고르고 dynamic_slice 로 시야 자르기, 가시성은 scan 마스크 / 지도 테두리를 최대 시야만큼 패딩해 경계 분기 없이 dynamic_slice 로 고정 크기 시야 추출
+다른 이름: 지도 테두리를 최대 시야만큼 패딩해 경계 분기 없이 dynamic_slice 로 고정 크기 시야 추출
 
 ## 사례
 

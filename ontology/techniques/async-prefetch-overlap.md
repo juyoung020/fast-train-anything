@@ -1,4 +1,4 @@
-# 파이프라인 실행기가 다음 배치를 미리 계산해 큐(prefetch_queue_depth, 기본 2)에 쌓음 (`async-prefetch-overlap`)
+# 배경 스레드가 next(dataloader)+전용 스트림 non_blocking H2D (`async-prefetch-overlap`)
 
 - 분류: `async-pipelining`
 - 병목: `dataloader-stall`, `gpu-idle`, `host-sync`, `network-bandwidth`, `pcie-transfer`, `preprocessing-cost`

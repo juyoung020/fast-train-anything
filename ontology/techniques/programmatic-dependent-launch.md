@@ -1,10 +1,10 @@
-# 커널 머리에 T.pdl_sync() 로 앞 커널 꼬리와 겹침(get_pdl 설정) (`programmatic-dependent-launch`)
+# PDL(griddepcontrol / cudaGridDependencySynchronize)로 앞 커널 꼬리와 다음 커널 프롤로그를 겹침 (`programmatic-dependent-launch`)
 
 - 분류: `launch-sync`
 - 병목: `gpu-idle`, `latency-bound`, `launch-overhead`, `tail-latency`
 - 사용 저장소: 3개
 
-다른 이름: PDL 로 앞 커널(split-KV) 꼬리와 뒤 커널(combine) 시작을 겹침 / PDL(griddepcontrol / cudaGridDependencySynchronize)로 앞 커널 꼬리와 다음 커널 프롤로그를 겹침 / 커널 머리에 T.pdl_sync() 로 앞 커널 꼬리와 겹침(get_pdl 설정)
+다른 이름: PDL 로 앞 커널(split-KV) 꼬리와 뒤 커널(combine) 시작을 겹침 / 커널 머리에 T.pdl_sync() 로 앞 커널 꼬리와 겹침(get_pdl 설정)
 
 ## 사례
 

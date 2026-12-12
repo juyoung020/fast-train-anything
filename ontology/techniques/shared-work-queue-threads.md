@@ -1,8 +1,10 @@
-# 모듈별 스레드 대신 버스(SPI·I2C·UART)·역할(rate_ctrl·INS·nav_and_controllers·hp/lp_default)별 공유 작업 큐 스레드 몇 개에 WorkItem 을 올려 실행 - 스레드 수·스택·문맥 전환 축소 (`shared-work-queue-threads`)
+# 모듈별 스레드 대신 버스(SPI·I2C·UART)·역할 (`shared-work-queue-threads`)
 
 - 분류: `thread-sync-reduction`
 - 병목: `latency-bound`, `thread-oversubscription`
 - 사용 저장소: 1개
+
+다른 이름: 모듈별 스레드 대신 버스(SPI·I2C·UART)·역할(rate_ctrl·INS·nav_and_controllers·hp/lp_default)별 공유 작업 큐 스레드 몇 개에 WorkItem 을 올려 실행 - 스레드 수·스택·문맥 전환 축소
 
 ## 사례
 

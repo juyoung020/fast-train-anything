@@ -1,10 +1,10 @@
-# 배치 크기를 미리 정한 버킷으로 패딩해 버킷별 CUDA Graph 재생(FULL/PIECEWISE) (`padded-shape-bucket-cudagraph`)
+# 배치 크기 간격별로 CUDA Graph 를 캡처(패딩 시퀀스로 채움), 샘플링·검증도 그래프 안에 넣고 고정 핀 호스트 버퍼로 입출력 (`padded-shape-bucket-cudagraph`)
 
 - 분류: `launch-sync`
 - 병목: `launch-overhead`, `python-overhead`
 - 사용 저장소: 4개
 
-다른 이름: RewriteCUDAGraph 로 정적 부분을 그래프로 묶고 심볼릭 캡처 힌트로 형태별 그래프 / 디코드 배치 크기 버킷별 CUDA Graph / 배치 크기 간격별로 CUDA Graph 를 캡처(패딩 시퀀스로 채움), 샘플링·검증도 그래프 안에 넣고 고정 핀 호스트 버퍼로 입출력 / 배치 크기를 미리 정한 버킷으로 패딩해 버킷별 CUDA Graph 재생(FULL/PIECEWISE)
+다른 이름: RewriteCUDAGraph 로 정적 부분을 그래프로 묶고 심볼릭 캡처 힌트로 형태별 그래프 / 디코드 배치 크기 버킷별 CUDA Graph / 배치 크기를 미리 정한 버킷으로 패딩해 버킷별 CUDA Graph 재생(FULL/PIECEWISE)
 
 ## 사례
 

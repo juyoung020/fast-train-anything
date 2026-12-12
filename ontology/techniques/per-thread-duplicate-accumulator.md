@@ -1,10 +1,10 @@
-# 스레드별 du 복제본에 누적 후 합산(원자 연산 없는 scatter) (`per-thread-duplicate-accumulator`)
+# 병렬 루프 안 공유 카운터 대신 점별 카운터 배열에 쓰고 루프 후 직렬 합산(경합·원자 연산 없음) (`per-thread-duplicate-accumulator`)
 
-- 분류: `thread-sync-reduction`
+- 분류: `cpu-parallel`
 - 병목: `correctness-risk`, `load-imbalance`, `lock-contention`
 - 사용 저장소: 2개
 
-다른 이름: 병렬 루프 안 공유 카운터 대신 점별 카운터 배열에 쓰고 루프 후 직렬 합산(경합·원자 연산 없음) / 스레드별 du 복제본에 누적 후 합산(원자 연산 없는 scatter)
+다른 이름: 스레드별 du 복제본에 누적 후 합산(원자 연산 없는 scatter)
 
 ## 사례
 

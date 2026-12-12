@@ -4,7 +4,7 @@
 - 병목: `communication`, `developer-time`
 - 사용 저장소: 2개
 
-다른 이름: linen.partitioning: 논리 축 이름→메시 축 규칙 / 텐서 축에 논리 이름(batch, embed, mlp...)을 달고 우선순위 규칙으로 data/model 메시 축에 매핑
+다른 이름: linen.partitioning: 논리 축 이름→메시 축 규칙
 
 ## 사례
 

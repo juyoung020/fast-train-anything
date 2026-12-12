@@ -1,5 +1,5 @@
 ---
-description: Rebuild this training run from scratch as a fast native program and prove it computes the same thing (training-fast-anything)
+description: Rebuild this training run from scratch as a fast native program and prove it computes the same thing (fast-train-anything)
 argument-hint: "[command that runs training, e.g. python train.py --iters 200]"
 ---
 

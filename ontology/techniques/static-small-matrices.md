@@ -4,7 +4,7 @@
 - 병목: `memory-bandwidth`, `memory-capacity`, `memory-roundtrip`, `python-overhead`
 - 사용 저장소: 3개
 
-다른 이름: 3x3 회전·3벡터를 StaticArrays(SMatrix/SVector)로 스택 할당 / StaticArrays 고정 크기 벡터·행렬로 소형 선형대수 / 소형 상태·야코비안을 StaticArrays(SVector/SMatrix)로 스택 할당
+다른 이름: 3x3 회전·3벡터를 StaticArrays(SMatrix/SVector)로 스택 할당 / StaticArrays 고정 크기 벡터·행렬로 소형 선형대수
 
 ## 사례
 

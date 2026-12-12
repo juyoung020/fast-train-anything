@@ -1,8 +1,10 @@
-# 장치·dtype 별 작업공간 버퍼 풀 — 반납 시 CUDA 이벤트 기록, 다른 스트림이 재사용 전 wait_event(record_stream 은 수명 연장용일 뿐) (`event-gated-workspace-pool`)
+# 장치·dtype 별 작업공간 버퍼 풀 — 반납 시 CUDA 이벤트 기록 (`event-gated-workspace-pool`)
 
 - 분류: `memory-layout`
 - 병목: `host-sync`, `lock-contention`, `memory-capacity`
 - 사용 저장소: 1개
+
+다른 이름: 장치·dtype 별 작업공간 버퍼 풀 — 반납 시 CUDA 이벤트 기록, 다른 스트림이 재사용 전 wait_event(record_stream 은 수명 연장용일 뿐)
 
 ## 사례
 

@@ -1,8 +1,10 @@
-# 시간 구간별 병렬 condensing 후 블록 삼중대각 시스템 LDL (`time-parallel-condensing`)
+# 시간축 분할 병렬 (`time-parallel-condensing`)
 
 - 분류: `linear-algebra`
 - 병목: `algorithmic-complexity`, `load-imbalance`
 - 사용 저장소: 1개
+
+다른 이름: 시간 구간별 병렬 condensing 후 블록 삼중대각 시스템 LDL
 
 ## 사례
 

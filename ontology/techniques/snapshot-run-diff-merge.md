@@ -1,8 +1,10 @@
-# 태스크 실행 시 대상 데이터를 memento 로 직렬화·태스크 복제 → QThreadPool 에서 사본 위 실행 → 초기/결과 memento diff 만 원본 모델에 적용(실행 중 모델 락 없음), 프로젝트당 실행 가드 (`snapshot-run-diff-merge`)
+# 태스크 실행 시 대상 데이터를 memento 로 직렬화·태스크 복제 → QThreadPool 에서 사본 위 실행 → 초기/결과 memento diff 만 원본… (`snapshot-run-diff-merge`)
 
 - 분류: `thread-sync-reduction`
 - 병목: `lock-contention`
 - 사용 저장소: 1개
+
+다른 이름: 태스크 실행 시 대상 데이터를 memento 로 직렬화·태스크 복제 → QThreadPool 에서 사본 위 실행 → 초기/결과 memento diff 만 원본 모델에 적용(실행 중 모델 락 없음), 프로젝트당 실행 가드
 
 ## 사례
 

@@ -1,8 +1,10 @@
-# 목표 도달 시간 측정 — 스텝마다 cuda.synchronize 후 시각(DDP 는 랭크 간 시각 동기), 평가는 eval_period 마다 시간 밖, prepare_for_eval 은 시간 안 (`time-to-target-untimed-eval`)
+# 목표 도달 시간 측정 — 스텝마다 cuda.synchronize 후 시각(DDP 는 랭크 간 시각 동기) (`time-to-target-untimed-eval`)
 
 - 분류: `measurement`
 - 병목: `measurement-error`, `postprocessing-cost`
 - 사용 저장소: 1개
+
+다른 이름: 목표 도달 시간 측정 — 스텝마다 cuda.synchronize 후 시각(DDP 는 랭크 간 시각 동기), 평가는 eval_period 마다 시간 밖, prepare_for_eval 은 시간 안
 
 ## 사례
 

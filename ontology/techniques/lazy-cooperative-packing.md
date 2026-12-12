@@ -1,8 +1,10 @@
-# 패킹 상태 배열(kNotStarted/kInProgress/kFinished) 에 compare_exchange_strong — 블록을 처음 쓰는 스레드가 그 행/열 패널을 패킹, 다른 스레드는 기다리지 않고 다음 작업 (`lazy-cooperative-packing`)
+# 패킹 상태 배열(kNotStarted/kInProgress/kFinished) 에 compare_exchange_strong (`lazy-cooperative-packing`)
 
 - 분류: `thread-sync-reduction`
 - 병목: `lock-contention`, `memory-roundtrip`
 - 사용 저장소: 1개
+
+다른 이름: 패킹 상태 배열(kNotStarted/kInProgress/kFinished) 에 compare_exchange_strong — 블록을 처음 쓰는 스레드가 그 행/열 패널을 패킹, 다른 스레드는 기다리지 않고 다음 작업
 
 ## 사례
 

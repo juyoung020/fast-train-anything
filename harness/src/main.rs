@@ -393,9 +393,42 @@ enum OntoCmd {
         /// auto (exact, then dense) | dense | exact
         #[arg(long, default_value = "auto")]
         mode: String,
+        /// also rank placements that reject the technique (none / v2)
+        #[arg(long)]
+        include_inactive: bool,
+        /// one row per chunk instead of one per technique
+        #[arg(long)]
+        per_chunk: bool,
     },
     /// search quality on a labeled query set (YAML list of {q, expect: [technique ids]})
-    Eval { queries: PathBuf },
+    Eval {
+        queries: PathBuf,
+        /// also rank rejected placements (none / v2)
+        #[arg(long)]
+        include_inactive: bool,
+    },
+    /// add/refresh sources in one step: fetch at a pinned commit, write an agent work packet, then
+    /// (re-run without arguments) check evidence, merge, build, place, re-index and gate on
+    /// validate --strict + coverage + search eval; any failure rolls the ontology back
+    Update {
+        /// https://github.com/<owner>/<name>[@sha] or <owner>/<name>[@sha]
+        sources: Vec<String>,
+        /// re-pin an existing record to its repo's HEAD (`all`: every repo record)
+        #[arg(long)]
+        refresh: Vec<String>,
+        /// labeled queries for the search gate (default evals/onto_search/queries.yaml)
+        #[arg(long)]
+        queries: Option<PathBuf>,
+        /// skip the search-quality gate (index is still rebuilt)
+        #[arg(long)]
+        skip_eval: bool,
+    },
+    /// reconcile placements with what fta-core parts embed, owner vetoes and the cards (parts_backlog.yaml)
+    Place {
+        /// report only
+        #[arg(long)]
+        dry_run: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -607,16 +640,18 @@ fn real_main() -> i32 {
             emit(
                 match action {
                     OntoCmd::Index { model, full } => os::index(&root, model, full),
-                    OntoCmd::Search { query, k, kind, mode } => {
+                    OntoCmd::Search { query, k, kind, mode, include_inactive, per_chunk } => {
                         let m = match mode.as_str() {
                             "auto" => Ok(os::Mode::Auto),
                             "dense" => Ok(os::Mode::Dense),
                             "exact" => Ok(os::Mode::Exact),
                             o => Err(format!("--mode {o}: expected auto | dense | exact")),
                         };
-                        m.and_then(|m| os::search(&root, &query, k, kind.as_deref(), m))
+                        m.and_then(|m| os::search_opts(&root, &query, k, kind.as_deref(), m, include_inactive, per_chunk))
                     }
-                    OntoCmd::Eval { queries } => os::eval(&root, &queries),
+                    OntoCmd::Eval { queries, include_inactive } => os::eval_opts(&root, &queries, include_inactive),
+                    OntoCmd::Place { dry_run } => tfa::onto_place::run(&root, !dry_run),
+                    OntoCmd::Update { sources, refresh, queries, skip_eval } => tfa::onto_update::run(&root, &tfa::onto_update::Opts { sources, refresh, queries, skip_eval }),
                 },
                 j,
             )

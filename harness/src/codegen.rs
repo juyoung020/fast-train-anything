@@ -259,6 +259,36 @@ pub fn l2_outputs(c: &Contract) -> BTreeMap<String, Vec<(String, String)>> {
             }
         }
     }
+    // a buffer holding several reference calls of one output (e.g. every frame of every env of a fused
+    // multi-substep kernel): `truth: <fn>/out/<x>`, recorded whole after each launch of its last writer;
+    // verify splits it into consecutive calls (`<buf>[*]`)
+    let writer = |b: &str| -> Option<String> {
+        let mut last = None;
+        fn walk(st: &[crate::contract_types::Step], c: &Contract, b: &str, last: &mut Option<String>) {
+            for s in st {
+                match s {
+                    crate::contract_types::Step::Kernel(k) => {
+                        if c.kernel(k).is_some_and(|kd| kd.writes.iter().any(|w| w == b)) {
+                            *last = Some(k.clone());
+                        }
+                    }
+                    crate::contract_types::Step::Repeat(r) => walk(&r.body, c, b, last),
+                }
+            }
+        }
+        walk(&c.order, c, b, &mut last);
+        last
+    };
+    for b in &c.buffers {
+        let Some(t) = b.truth.as_deref().filter(|t| t.contains("/out/")) else { continue };
+        let name = t.split('@').next().unwrap_or(t).to_string();
+        if m.values().flatten().any(|(n, _)| n == &name) {
+            continue;
+        }
+        if let Some(k) = writer(&b.name) {
+            m.entry(k).or_default().push((name, format!("{}[*]", b.name)));
+        }
+    }
     m
 }
 
@@ -644,7 +674,9 @@ fn lower_bound(c: &Contract, k: &Kernel, placed: &[Placed], sol: Option<&SolRepo
     if let Some(kb) = sol.and_then(|s| s.kernels.iter().find(|x| x.kernel == k.name)) {
         let dev = sol.map(|s| s.device.name.clone()).unwrap_or_default();
         return vec![
-            format!("Design lower bound (tfa sol, {dev}): {:.2} us per launch, {}-bound ({:.0} B, {:.0} FLOP).", kb.min_time_us, kb.bound, kb.bytes, kb.flops),
+            format!("Design lower bound (tfa sol, {dev}): {:.2} us per training step (all launches), {}-bound ({:.0} B, {:.0} FLOP).", kb.min_time_us, kb.bound, kb.bytes, kb.flops),
+            { let (p, r) = crate::gap::predict(&dev, Some(k.slot.as_str()).filter(|s| !s.is_empty()), kb.min_time_us);
+              format!("Predicted for the chosen design: {p:.2} us per step (bound x {r:.2}, this GPU's calibration for `{}` kernels).", k.slot) },
             "Brief: go below it. The bound assumes the contract's traffic; a slot that moves fewer bytes".into(),
             "(fuse, keep values in registers/smem, narrower storage where the contract allows) beats it.".into(),
         ];

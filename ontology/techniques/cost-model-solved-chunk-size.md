@@ -1,8 +1,10 @@
-# 프리필 청크 크기를 고정하지 않고, 적합한 이차 비용모델 cost(q,c) 를 스텝 시간 예산으로 풀어 최대 q(≤32,768)를 구함; 예산은 DP 그룹 all-reduce MIN (`cost-model-solved-chunk-size`)
+# 프리필 청크 크기를 고정하지 않고, 적합한 이차 비용모델 cost(q,c) 를 스텝 시간 예산으로 풀어 최대 q(≤32,768)를 구함 (`cost-model-solved-chunk-size`)
 
 - 분류: `scheduling-batching`
 - 병목: `load-imbalance`, `tail-latency`
 - 사용 저장소: 1개
+
+다른 이름: 프리필 청크 크기를 고정하지 않고, 적합한 이차 비용모델 cost(q,c) 를 스텝 시간 예산으로 풀어 최대 q(≤32,768)를 구함; 예산은 DP 그룹 all-reduce MIN
 
 ## 사례
 

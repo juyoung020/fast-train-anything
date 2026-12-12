@@ -1,10 +1,10 @@
-# 저장 주기(save_freq)·저장 시점(save_pts)만 기록, 적분 dt 와 분리 (`decimated-output-io`)
+# VTK 저장은 nsteps_save 마다, 재시작 파일은 nsteps_restart 마다 (`decimated-output-io`)
 
 - 분류: `postprocessing-reduction`
 - 병목: `memory-capacity`, `postprocessing-cost`
 - 사용 저장소: 2개
 
-다른 이름: VTK 저장은 nsteps_save 마다, 재시작 파일은 nsteps_restart 마다 / 저장 주기(save_freq)·저장 시점(save_pts)만 기록, 적분 dt 와 분리
+다른 이름: 저장 주기(save_freq)·저장 시점(save_pts)만 기록, 적분 dt 와 분리
 
 ## 사례
 

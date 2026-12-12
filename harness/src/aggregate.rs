@@ -17,13 +17,23 @@ pub struct TechAgg<'a> {
     pub bottlenecks: BTreeSet<String>,
     pub uses: Vec<Use<'a>>,
     pub any_new: bool,
+    /// canonical (category, name) from ontology/TECHNIQUES.md — wins over the per-repo fields
+    pub canon: Option<(String, String)>,
 }
 
 impl<'a> TechAgg<'a> {
+    /// Canonical one-line name (TECHNIQUES.md); else the most used per-repo name.
     pub fn name(&self) -> String {
+        if let Some((_, n)) = self.canon.as_ref().filter(|c| !c.1.is_empty()) {
+            return n.clone();
+        }
         top(&self.names).unwrap_or_else(|| self.id.clone())
     }
+    /// Canonical category (TECHNIQUES.md); else the most used per-repo category.
     pub fn category(&self) -> String {
+        if let Some((c, _)) = self.canon.as_ref().filter(|c| !c.0.is_empty()) {
+            return c.clone();
+        }
         top(&self.categories).unwrap_or_else(|| "?".into())
     }
     pub fn repo_count(&self) -> usize {
@@ -31,11 +41,19 @@ impl<'a> TechAgg<'a> {
     }
 }
 
-fn top(m: &BTreeMap<String, usize>) -> Option<String> {
-    m.iter().max_by_key(|(_, n)| **n).map(|(k, _)| k.clone())
+/// Most frequent key; ties go to the shortest, then the lexicographically first — never to the
+/// iteration order (`max_by_key` returns the *last* maximum, i.e. the alphabetically last sentence).
+pub fn top(m: &BTreeMap<String, usize>) -> Option<String> {
+    m.iter()
+        .min_by(|a, b| b.1.cmp(a.1).then(a.0.chars().count().cmp(&b.0.chars().count())).then(a.0.cmp(b.0)))
+        .map(|(k, _)| k.clone())
 }
 
 pub fn aggregate<'a>(recs: &'a [RepoRec]) -> BTreeMap<String, TechAgg<'a>> {
+    aggregate_with(recs, &BTreeMap::new())
+}
+
+pub fn aggregate_with<'a>(recs: &'a [RepoRec], canon: &BTreeMap<String, (String, String)>) -> BTreeMap<String, TechAgg<'a>> {
     let mut out: BTreeMap<String, TechAgg> = BTreeMap::new();
     for r in recs {
         for t in &r.techniques {
@@ -46,6 +64,7 @@ pub fn aggregate<'a>(recs: &'a [RepoRec]) -> BTreeMap<String, TechAgg<'a>> {
                 bottlenecks: BTreeSet::new(),
                 uses: vec![],
                 any_new: false,
+                canon: canon.get(&t.id).cloned(),
             });
             if let Some(n) = &t.name {
                 *a.names.entry(n.clone()).or_default() += 1;
@@ -66,9 +85,19 @@ fn cell(s: &str) -> String {
 }
 
 pub fn run(root: &Path) -> anyhow_lite::Result {
+    let t = run_quiet(root)?;
+    println!("{t}");
+    Ok(())
+}
+
+/// `run` without printing: returns the summary (and notes) as text.
+pub fn run_quiet(root: &Path) -> anyhow_lite::Result<String> {
+    let mut notes: Vec<String> = Vec::new();
     let recs: Vec<RepoRec> = load_records(root).into_iter().filter_map(|l| l.rec.ok()).collect();
     let known = known_ids(root);
-    let aggs = aggregate(&recs);
+    let canon = canonical(root);
+    let aggs = aggregate_with(&recs, &canon);
+    let added = append_catalog(root, &aggs, &canon)?;
     let tdir = root.join("ontology").join("techniques");
     let ddir = root.join("docs");
     let _ = fs::remove_dir_all(&tdir);
@@ -86,8 +115,10 @@ pub fn run(root: &Path) -> anyhow_lite::Result {
             a.bottlenecks.iter().map(|b| format!("`{b}`")).collect::<Vec<_>>().join(", ")
         )?;
         writeln!(s, "- 사용 저장소: {}개{}\n", a.repo_count(), if known.contains(&a.id) { "" } else { " · 씨앗 목록에 없는 새 기법" })?;
-        if a.names.len() > 1 {
-            writeln!(s, "다른 이름: {}\n", a.names.keys().cloned().collect::<Vec<_>>().join(" / "))?;
+        let title = a.name();
+        let other: Vec<&String> = a.names.keys().filter(|n| **n != title).collect();
+        if !other.is_empty() {
+            writeln!(s, "다른 이름: {}\n", other.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(" / "))?;
         }
         writeln!(s, "## 사례\n")?;
         for u in &a.uses {
@@ -102,7 +133,10 @@ pub fn run(root: &Path) -> anyhow_lite::Result {
                     Some(format!("[{}]({})", label, blob_url(&u.rec.repo, &u.rec.commit, p)))
                 })
                 .collect();
-            writeln!(s, "### [{}](../../analyses/{}.md)\n", u.rec.repo, file_key(&u.rec.repo))?;
+            match analysis_rel(root, &file_key(&u.rec.repo)) {
+                Some(a) => writeln!(s, "### [{}](../../{a})\n", u.rec.repo)?,
+                None => writeln!(s, "### {}\n", u.rec.repo)?,
+            }
             if !ev.is_empty() {
                 writeln!(s, "- 근거: {}", ev.join(", "))?;
             }
@@ -127,6 +161,7 @@ pub fn run(root: &Path) -> anyhow_lite::Result {
 
     // ---- catalog by category
     let vocab = load_vocab(root);
+    write_schema_vocab(root, &vocab)?;
     let mut by_cat: BTreeMap<String, Vec<&TechAgg>> = BTreeMap::new();
     for a in aggs.values() {
         by_cat.entry(a.category()).or_default().push(a);
@@ -204,6 +239,12 @@ pub fn run(root: &Path) -> anyhow_lite::Result {
             }
         }
         fs::write(ddir.join("PILLARS.md"), s)?;
+        let cats: BTreeSet<&String> = p.pillars.iter().flat_map(|pl| pl.sections.iter().flat_map(|x| x.categories.iter())).collect();
+        let bots: BTreeSet<&String> = p.pillars.iter().flat_map(|pl| pl.sections.iter().flat_map(|x| x.bottlenecks.iter())).collect();
+        let miss: Vec<&String> = vocab.categories.iter().filter(|c| !cats.contains(c)).chain(vocab.bottlenecks.iter().filter(|b| !bots.contains(b))).collect();
+        if !miss.is_empty() {
+            notes.push(format!("note: PILLARS.yaml covers no section for {} vocab words: {}", miss.len(), miss.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")));
+        }
     }
 
     // ---- speed claims
@@ -312,13 +353,63 @@ pub fn run(root: &Path) -> anyhow_lite::Result {
     let idx = json!({ "version": 1, "repos": repos, "techniques": techs });
     fs::write(root.join("ontology").join("index.json"), serde_json::to_string_pretty(&idx)?)?;
 
-    println!(
-        "built: {} repos, {} techniques ({} outside seed list), docs/ + ontology/techniques/ + ontology/index.json",
+    notes.push(format!(
+        "built: {} repos, {} techniques ({} outside seed list, {added} appended to TECHNIQUES.md), docs/ + ontology/techniques/ + ontology/index.json",
         recs.len(),
         aggs.len(),
         aggs.keys().filter(|k| !known.contains(*k)).count()
-    );
+    ));
+    Ok(notes.join("\n"))
+}
+
+const SCHEMA_MARK: &str = "<!-- 아래는 `tfa build` 가 ontology/vocab.yaml 에서 생성한다. 손으로 고치지 말고 vocab.yaml 을 고칠 것. -->";
+
+/// The vocabulary lists of ontology/SCHEMA.md are generated from ontology/vocab.yaml (the single
+/// source); category descriptions already written in SCHEMA.md are kept.
+fn write_schema_vocab(root: &Path, v: &Vocab) -> anyhow_lite::Result {
+    let p = root.join("ontology").join("SCHEMA.md");
+    let Ok(old) = fs::read_to_string(&p) else { return Ok(()) };
+    let cut = old.find(SCHEMA_MARK).or_else(|| old.find("## DOMAINS")).unwrap_or(old.len());
+    let mut desc: BTreeMap<String, String> = BTreeMap::new();
+    for l in old[cut..].lines() {
+        if let Some((k, d)) = l.strip_prefix("- ").and_then(|x| x.split_once(" — ")) {
+            desc.insert(k.trim().to_string(), d.trim().to_string());
+        }
+    }
+    let mut s = old[..cut].trim_end().to_string();
+    write!(s, "\n\n{SCHEMA_MARK}\n\n")?;
+    for (h, list) in [("RELEVANCE", &v.relevance), ("PRECISION", &v.precision), ("VERIFICATION_KINDS", &v.verification_kinds), ("DOMAINS", &v.domains), ("BOTTLENECKS", &v.bottlenecks)] {
+        writeln!(s, "## {h}\n{}\n", list.join(", "))?;
+    }
+    writeln!(s, "## CATEGORIES (기법 분류)")?;
+    for c in &v.categories {
+        match desc.get(c) {
+            Some(d) => writeln!(s, "- {c} — {d}")?,
+            None => writeln!(s, "- {c}")?,
+        }
+    }
+    fs::write(&p, s)?;
     Ok(())
+}
+
+/// TECHNIQUES.md is the catalog (single source of truth for id, category, one-line name). Ids that
+/// appear in records but not in it are appended with the deterministic per-repo fallback, so the
+/// catalog never lags the records. Returns the number of rows appended.
+fn append_catalog(root: &Path, aggs: &BTreeMap<String, TechAgg>, canon: &BTreeMap<String, (String, String)>) -> anyhow_lite::Result<usize> {
+    let missing: Vec<&TechAgg> = aggs.values().filter(|a| !canon.contains_key(&a.id)).collect();
+    if missing.is_empty() {
+        return Ok(0);
+    }
+    let p = root.join("ontology").join("TECHNIQUES.md");
+    let mut s = fs::read_to_string(&p).unwrap_or_default();
+    if !s.ends_with('\n') {
+        s.push('\n');
+    }
+    for a in &missing {
+        writeln!(s, "| {} | {} | {} |", a.id, a.category(), cell(&a.name()))?;
+    }
+    fs::write(&p, s)?;
+    Ok(missing.len())
 }
 
 pub mod anyhow_lite {

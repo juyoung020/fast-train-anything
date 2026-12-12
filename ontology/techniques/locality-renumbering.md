@@ -4,7 +4,7 @@
 - 병목: `cache-miss`, `memory-bandwidth`, `uncoalesced-access`
 - 사용 저장소: 3개
 
-다른 이름: SCOTCH k-분할로 정점 재번호화(캐시 지역성) / 셀 번호를 RCM 또는 Morton 순으로 재정렬, 이웃 평균 인덱스 거리 10 % 이상 줄 때만 적용 / 요소를 Morton 순서 등으로 재번호해 메모리 지역성 확보, 기존보다 margin 이상 좋을 때만 채택
+다른 이름: SCOTCH k-분할로 정점 재번호화(캐시 지역성) / 셀 번호를 RCM 또는 Morton 순으로 재정렬, 이웃 평균 인덱스 거리 10 % 이상 줄 때만 적용
 
 ## 사례
 

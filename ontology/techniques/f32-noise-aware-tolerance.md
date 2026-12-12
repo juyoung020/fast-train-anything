@@ -1,8 +1,10 @@
-# fp32 잡음 바닥(_ALPHA_NOISE_EPS × |q1|)을 수렴 허용오차에 반영해 도달 불가능한 gtol 로 헛반복하지 않기 (`f32-noise-aware-tolerance`)
+# fp32 잡음 바닥(_ALPHA_NOISE_EPS × /q1/)을 수렴 허용오차에 반영해 도달 불가능한 gtol 로 헛반복하지 않기 (`f32-noise-aware-tolerance`)
 
 - 분류: `convergence-control`
 - 병목: `iteration-count`, `numerical-drift`
 - 사용 저장소: 1개
+
+다른 이름: fp32 잡음 바닥(_ALPHA_NOISE_EPS × |q1|)을 수렴 허용오차에 반영해 도달 불가능한 gtol 로 헛반복하지 않기
 
 ## 사례
 

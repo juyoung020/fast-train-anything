@@ -1,10 +1,10 @@
-# manual_gc_interval — 모든 GPU 프로세스가 같은 스텝에 GC해 호스트 중단 시점을 정렬 (`manual-gc-schedule`)
+# Python 자동 GC를 끄고(gc.disable) N스텝마다 모든 랭크가 같은 시점에 gc.collect(1), 영구 객체는 gc.freeze (`manual-gc-schedule`)
 
 - 분류: `thread-sync-reduction`
 - 병목: `gpu-idle`, `python-overhead`, `straggler`, `tail-latency`
 - 사용 저장소: 4개
 
-다른 이름: CUDA 그래프 학습 중 gc.disable, 에폭 사이에만 gc.collect / GarbageCollector 콜백 — 자동 GC 끄고 정해진 스텝에 수집 / Python 자동 GC를 끄고(gc.disable) N스텝마다 모든 랭크가 같은 시점에 gc.collect(1), 영구 객체는 gc.freeze / manual_gc_interval — 모든 GPU 프로세스가 같은 스텝에 GC해 호스트 중단 시점을 정렬
+다른 이름: CUDA 그래프 학습 중 gc.disable, 에폭 사이에만 gc.collect / GarbageCollector 콜백 — 자동 GC 끄고 정해진 스텝에 수집 / manual_gc_interval — 모든 GPU 프로세스가 같은 스텝에 GC해 호스트 중단 시점을 정렬
 
 ## 사례
 

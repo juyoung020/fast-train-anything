@@ -4,7 +4,7 @@
 - 병목: `activation-memory`, `instruction-throughput`, `memory-bandwidth`, `memory-capacity`, `memory-roundtrip`, `register-pressure`
 - 사용 저장소: 12개
 
-다른 이름: CE 의 온라인 softmax(2 로드 + 1 스토어), exp2 + LOG2_E / FA1 순서(바깥 K/V 타일, 안쪽 Q 타일) + m·l 온라인 재스케일 / FlashAttention-2 순전파가 출력 O와 행별 logsumexp L을 함께 저장(역전파 재계산용) / Long Softmax·Simple FlashAttention 퍼즐 — 블록 단위 온라인 max/합 / exp 대신 exp2f — A 에 log2e 를 미리 곱함 / exp2(x·scale·log2e - max) 로 온라인 softmax, 스케일에 log2e 를 미리 곱해 FFMA 하나로 / flash attention 교육용 CUDA(Q 타일 레지스터, K/V 타일 smem, 온라인 max·합)와 레지스터 스필 판 / softmax 를 2 로드 대신 1 로드 + 1 스토어(온라인 max/sum)로 — 유효 대역폭 1.5배 / 온라인 softmax — max와 정규화 합을 한 번의 읽기로(재스케일) / 온라인 softmax 타일 어텐션(행 max·sum 재스케일, exp2f(x*scale_log2 - max_scaled)) / 온라인 softmax(행 최대·합 누적 재스케일) 로 QK^T 를 HBM 에 쓰지 않는 타일 어텐션, exp2+log2e 스케일 / 타일 연산(row_max·sub_row·exp2·mul_row·div_row)으로 쓴 FA3 급 어텐션, log2e*스케일 상수 접기
+다른 이름: CE 의 온라인 softmax(2 로드 + 1 스토어), exp2 + LOG2_E / FA1 순서(바깥 K/V 타일, 안쪽 Q 타일) + m·l 온라인 재스케일 / FlashAttention-2 순전파가 출력 O와 행별 logsumexp L을 함께 저장(역전파 재계산용) / Long Softmax·Simple FlashAttention 퍼즐 — 블록 단위 온라인 max/합 / exp 대신 exp2f — A 에 log2e 를 미리 곱함 / exp2(x·scale·log2e - max) 로 온라인 softmax, 스케일에 log2e 를 미리 곱해 FFMA 하나로 / flash attention 교육용 CUDA(Q 타일 레지스터, K/V 타일 smem, 온라인 max·합)와 레지스터 스필 판 / softmax 를 2 로드 대신 1 로드 + 1 스토어(온라인 max/sum)로 — 유효 대역폭 1.5배 / 온라인 softmax — max와 정규화 합을 한 번의 읽기로(재스케일) / 온라인 softmax 타일 어텐션(행 max·sum 재스케일, exp2f(x*scale_log2 - max_scaled)) / 온라인 softmax(행 최대·합 누적 재스케일) 로 QK^T 를 HBM 에 쓰지 않는 타일 어텐션, exp2+log2e 스케일
 
 ## 사례
 

@@ -1,4 +1,4 @@
-# 표 함수 보간 인덱스를 스칼라는 bisect, 배열은 searchsorted 로 (`table-interp-search`)
+# 이분/균등 격자 인덱스, 축 인덱스 공유 (`table-interp-search`)
 
 - 분류: `memory-layout`
 - 병목: `algorithmic-complexity`, `branch-divergence`, `cache-miss`, `python-overhead`, `wallclock-eval-cost`

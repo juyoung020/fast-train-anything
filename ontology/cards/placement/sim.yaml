@@ -6,8 +6,8 @@
   place: slot:integrator
   note: 'only when the spec has table lookups: precompute per-cell bicubic coefficients at init'
 - id: offline-weight-repack
-  place: part:fused_mlp
-  note: weights live in the arena in the fused kernel's read order; no per-step transpose/repack
+  place: slot:mlp
+  note: '[not in part:fused_mlp yet — implement in the slot] weights live in the arena in the fused kernel''s read order; no per-step transpose/repack'
 - id: smem-swizzle-bank-conflict
   place: part:tile
   note: smem staging layout uses XOR swizzle so column reads by a warp are conflict-free
@@ -157,8 +157,8 @@
   place: generator:arena_once
   note: every buffer sized at generation from contract capacities; zero allocation in the step
 - id: stmatrix-tma-epilogue
-  place: part:gemm_lt
-  note: cuBLASLt epilogue stores through smem/TMA internally; nothing to hand-write
+  place: slot:mlp
+  note: '[not in part:gemm_lt yet — implement in the slot] cuBLASLt epilogue stores through smem/TMA internally; nothing to hand-write'
 - id: transpose-hoisting-data-format
   place: none
   note: native policy uses one layout end to end; no framework-to-framework transposes exist
@@ -189,8 +189,8 @@
 - id: compact-solver-body-array
   place: slot:contact
 - id: compile-time-fixed-eigen-newton
-  place: part:smallmat
-  note: fixed-size vec/quat/mat value types in registers, no heap, fully unrolled ops
+  place: slot:solve
+  note: '[not in part:smallmat yet — implement in the slot] fixed-size vec/quat/mat value types in registers, no heap, fully unrolled ops'
 - id: coop-lanes-obs-write
   place: slot:observe
 - id: copy-elision-call-inputs
@@ -283,8 +283,8 @@
   place: none
   note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
 - id: pinned-reduction-buffer-reuse
-  place: part:async_io
-  note: pinned staging buffers allocated/registered once and reused for per-step scalars and logs
+  place: slot:io
+  note: '[not in part:async_io yet — implement in the slot] pinned staging buffers allocated/registered once and reused for per-step scalars and logs'
 - id: preallocated-derivative-buffer
   place: none
   note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
@@ -295,8 +295,8 @@
   place: none
   note: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim
 - id: registration-cache-lru
-  place: part:async_io
-  note: pinned staging buffers allocated/registered once and reused for per-step scalars and logs
+  place: slot:io
+  note: '[not in part:async_io yet — implement in the slot] pinned staging buffers allocated/registered once and reused for per-step scalars and logs'
 - id: reusable-workspace-inplace
   place: none
   note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
@@ -538,8 +538,8 @@
 - id: anderson-acceleration
   place: slot:solve
 - id: polar-express-per-iteration-coefficients
-  place: part:muon
-  note: Newton-Schulz coefficients per iteration are a table in the part
+  place: slot:optimizer
+  note: '[not in part:muon yet — implement in the slot] Newton-Schulz coefficients per iteration are a table in the part'
 - id: layered-termination-criteria
   place: none
   note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
@@ -770,8 +770,8 @@
   place: none
   note: outer-loop search/tuning (HPO, design optimisation, surrogate/GP fitting), outside the training step
 - id: async-multirate-worker-queue
-  place: part:async_io
-  note: one background thread + queue for logs/checkpoints/vis, off the step path
+  place: slot:io
+  note: '[not in part:async_io yet — implement in the slot] one background thread + queue for logs/checkpoints/vis, off the step path'
 - id: barrier-parallel-postupdate
   place: none
   note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
@@ -894,8 +894,8 @@
   place: none
   note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
 - id: batch-size-kernel-switch
-  place: part:fused_mlp
-  note: 'same weight buffer: small per-step rollout batch -> fused kernel, large update batch -> gemm_lt; size rule in parts/fused_mlp.yaml'
+  place: slot:mlp
+  note: '[not in part:fused_mlp yet — implement in the slot] same weight buffer: small per-step rollout batch -> fused kernel, large update batch -> gemm_lt; size rule in parts/fused_mlp.yaml'
 - id: cpu-for-small-mlp-policy
   place: none
   note: the native design already puts env and policy on the same GPU (the 'move env to GPU' branch)
@@ -1517,8 +1517,7 @@
   place: none
   note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
 - id: device-lto-link
-  # E2: generator:build_profile unified as release_build (same feature)
-  place: "generator:release_build"
+  place: generator:release_build
   note: 'generated build: release, nvcc -O3 -lineinfo, device LTO (-dlto) across TUs, sm list; verify build option --fmad=false'
 - id: fixed-shape-projection
   place: none
@@ -1557,8 +1556,8 @@
   place: none
   note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
 - id: skip-backward-codegen
-  place: part:fused_mlp
-  note: rollout calls a forward-only kernel that saves no activations
+  place: slot:mlp
+  note: '[not in part:fused_mlp yet — implement in the slot] rollout calls a forward-only kernel that saves no activations'
 - id: static-then-dynamic-recompile
   place: none
   note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
@@ -1668,8 +1667,7 @@
   place: generator:soa_buffers
   note: 'dtype defaults: sim state fp32, nets bf16 compute + fp32 accumulate'
 - id: fma-control
-  # E2: generator:build_profile unified as release_build (same feature)
-  place: "generator:release_build"
+  place: generator:release_build
   note: 'generated build: release, nvcc -O3 -lineinfo, device LTO (-dlto) across TUs, sm list; verify build option --fmad=false'
 - id: mixed-precision-refinement
   place: slot:solve
@@ -1680,8 +1678,8 @@
   place: none
   note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
 - id: single-source-dual-precision
-  place: part:verify_harness
-  note: slot kernels templated on scalar type; the harness can build an fp64 instance to separate precision error from logic error
+  place: none
+  note: '[backlog: part:verify_harness does not embed it yet] slot kernels templated on scalar type; the harness can build an fp64 instance to separate precision error from logic error'
 - id: compensated-state-accumulation
   place: slot:integrator
 - id: ulp-accuracy-tiers
@@ -1697,14 +1695,14 @@
 - id: exp2-polynomial-emulation
   place: repair:compute-bound
 - id: exp2-softmax-decomposition
-  place: part:ppo_loss
-  note: categorical log-softmax via exp2 with max subtraction, no division
+  place: slot:loss
+  note: '[not in part:ppo_loss yet — implement in the slot] categorical log-softmax via exp2 with max subtraction, no division'
 - id: fp32-grad-reduce
   place: none
   note: multi-GPU/multi-node communication; v1 runs on one GPU
 - id: fp64-accumulator-fp32-terms
-  place: part:reduce
-  note: deterministic mode accumulates fp32 terms in an fp64 (or fixed-order) accumulator
+  place: slot:reduction
+  note: '[not in part:reduce yet — implement in the slot] deterministic mode accumulates fp32 terms in an fp64 (or fixed-order) accumulator'
 - id: halving-add-fast-aggregation
   place: none
   note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
@@ -1722,8 +1720,7 @@
   place: none
   note: deployment/inference export (edge, NPU, MCU); not training speed
 - id: fp32-lm-head-rl-precision
-  # E2: v2 -> none; v2 means LLM-only but policy card applies it in v1 (part:fused_mlp); not this module's job
-  place: "none"
+  place: none
 - id: fused-broadcast-muladd
   place: slot:integrator
 - id: log-sum-exp-weights
@@ -1779,8 +1776,7 @@
 - id: pattern-match-subgraph-fusion
   place: v2
 - id: fused-cross-entropy
-  # E2: v2 -> none; v2 means LLM-only but policy card applies it in v1 (part:ppo_loss); not this module's job
-  place: "none"
+  place: none
 - id: multi-tensor-fused-optimizer-step
   place: part:fused_adamw
   note: all params are one flat arena buffer; one kernel updates all
@@ -1803,8 +1799,8 @@
 - id: register-resident-sinkhorn
   place: slot:solve
 - id: triton-gae-kernel
-  place: part:gae
-  note: GAE is one kernel over the whole (B,T) block with vector loads, not T launches
+  place: slot:scan
+  note: '[not in part:gae yet — implement in the slot] GAE is one kernel over the whole (B,T) block with vector loads, not T launches'
 - id: wgrad-accumulate-into-main-grad
   place: part:gemm_lt
   note: beta=1 accumulate into C / the fp32 grad buffer (no temporaries)
@@ -1831,16 +1827,16 @@
 - id: fused-integrator-vector-ops
   place: slot:integrator
 - id: fused-parallel-projection
-  place: part:fused_mlp
-  note: policy and value heads reading the same feature are one concatenated GEMM
+  place: slot:mlp
+  note: '[not in part:fused_mlp yet — implement in the slot] policy and value heads reading the same feature are one concatenated GEMM'
 - id: fused-preprocess-kernel
   place: slot:observe
 - id: fused-quantize-transpose-kernel
   place: none
   note: low-bit/FP8 quantized training; v1 numerics are bf16 compute + fp32 accumulate
 - id: fused-residual-layernorm-single-pass
-  place: part:fused_mlp
-  note: residual Add+LayerNorm in one pass with a single (sum, sumsq) reduction
+  place: slot:mlp
+  note: '[not in part:fused_mlp yet — implement in the slot] residual Add+LayerNorm in one pass with a single (sum, sumsq) reduction'
 - id: fusion-by-saved-bytes
   place: repair:dram-bound
 - id: mingru-fused-scan
@@ -1911,8 +1907,8 @@
   place: slot:observe
   note: only at the spec's sensor/filter rate and form
 - id: persistent-reduction
-  place: part:reduce
-  note: row-per-block persistent reduction keeps the row in registers (norms, obs normalisation)
+  place: slot:reduction
+  note: '[not in part:reduce yet — implement in the slot] row-per-block persistent reduction keeps the row in registers (norms, obs normalisation)'
 - id: scan-unroll
   place: none
   note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
@@ -2017,8 +2013,7 @@
   place: none
   note: by design *_cpu references are written independently of the kernels (independent oracle), not from one source
 - id: build-mode-optimization-flags
-  # E2: generator:build_profile unified as release_build (same feature)
-  place: "generator:release_build"
+  place: generator:release_build
   note: 'generated build: release, nvcc -O3 -lineinfo, device LTO (-dlto) across TUs, sm list; verify build option --fmad=false'
 - id: cse-symbolic-codegen
   place: none
@@ -2045,7 +2040,7 @@
   place: none
   note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
 - id: generator-safety-checks
-  place: part:verify_harness
+  place: harness:tfa_verify
   note: status keyed by slot source hash; a changed slot file reruns its L1
 - id: native-c-abi-kernels-numpy-reference
   place: none
@@ -2057,8 +2052,8 @@
   place: none
   note: autotuner infrastructure; v1 picks launch configs by part formulas and repairs by sweep
 - id: compiled-hotspot-with-python-fallback
-  place: part:replay
-  note: FTA_REPLAY_MODULES swaps a module's slots for recorded reference tensors (reference fallback under the same key)
+  place: none
+  note: '[backlog: part:replay does not embed it yet] FTA_REPLAY_MODULES swaps a module''s slots for recorded reference tensors (reference fallback under the same key)'
 - id: constant-folding-functions
   place: none
   note: offline data generation / system identification / trajectory optimisation, not part of the training step
@@ -2069,8 +2064,8 @@
   place: none
   note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
 - id: dag-scheduled-codelet-generator
-  place: part:smallmat
-  note: fixed-size LU/inverse/triangular solves as branch-free straight-line code (warp-lane distributed variant)
+  place: slot:solve
+  note: '[not in part:smallmat yet — implement in the slot] fixed-size LU/inverse/triangular solves as branch-free straight-line code (warp-lane distributed variant)'
 - id: daveml-to-code
   place: none
   note: offline data generation / system identification / trajectory optimisation, not part of the training step
@@ -2087,8 +2082,8 @@
   place: none
   note: deployment/inference export (edge, NPU, MCU); not training speed
 - id: shape-range-kernel-dispatch
-  place: part:fused_mlp
-  note: 'same weight buffer: small per-step rollout batch -> fused kernel, large update batch -> gemm_lt; size rule in parts/fused_mlp.yaml'
+  place: slot:mlp
+  note: '[not in part:fused_mlp yet — implement in the slot] same weight buffer: small per-step rollout batch -> fused kernel, large update batch -> gemm_lt; size rule in parts/fused_mlp.yaml'
 - id: template-source-codegen-exec
   place: none
   note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
@@ -2116,8 +2111,8 @@
   place: none
   note: changes the learning algorithm or training semantics, which the reference/spec fixes; not a port-speed technique
 - id: bitmask-ffs-compaction
-  place: part:compact
-  note: append via warp-aggregated atomicAdd reservation (one atomic per warp, ballot+ffs)
+  place: slot:elementwise
+  note: '[not in part:compact yet — implement in the slot] append via warp-aggregated atomicAdd reservation (one atomic per warp, ballot+ffs)'
 - id: float-add-for-int-add
   place: repair:compute-bound
 - id: ispc-simd-kernels
@@ -2203,8 +2198,8 @@
 - id: batched-cfg-doubling
   place: slot:mlp
 - id: batched-element-matrices-einsum
-  place: part:smallmat
-  note: fixed-size vec/quat/mat value types in registers, no heap, fully unrolled ops
+  place: slot:solve
+  note: '[not in part:smallmat yet — implement in the slot] fixed-size vec/quat/mat value types in registers, no heap, fully unrolled ops'
 - id: batched-frequency-linear-solve
   place: none
   note: offline data generation / system identification / trajectory optimisation, not part of the training step
@@ -2236,8 +2231,8 @@
 - id: pairwise-broadcast-interactions
   place: slot:observe
 - id: prefix-scan-vectorization
-  place: part:scan
-  note: scan_discounted uses an associative (log-depth) formulation along time
+  place: slot:scan
+  note: '[not in part:scan yet — implement in the slot] scan_discounted uses an associative (log-depth) formulation along time'
 - id: simd-stage-pairing
   place: none
   note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
@@ -2327,8 +2322,8 @@
   place: none
   note: offline data generation / system identification / trajectory optimisation, not part of the training step
 - id: autotune-config-sweep
-  place: part:reduce
-  note: block/warp reductions call CUB primitives with arch-tuned policies where available
+  place: slot:reduction
+  note: '[not in part:reduce yet — implement in the slot] block/warp reductions call CUB primitives with arch-tuned policies where available'
 - id: per-arch-measured-tile-table
   place: none
   note: single target arch per build; GEMM tiles left to cuBLASLt
@@ -2361,8 +2356,8 @@
 - id: coordinate-descent-autotune
   place: repair:low-occupancy
 - id: cost-model-kernel-selection
-  place: part:fused_mlp
-  note: 'same weight buffer: small per-step rollout batch -> fused kernel, large update batch -> gemm_lt; size rule in parts/fused_mlp.yaml'
+  place: slot:mlp
+  note: '[not in part:fused_mlp yet — implement in the slot] same weight buffer: small per-step rollout batch -> fused kernel, large update batch -> gemm_lt; size rule in parts/fused_mlp.yaml'
 - id: differential-evolution-autotune
   place: none
   note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
@@ -2407,26 +2402,25 @@
 - id: register-spill-avoid-reload
   place: repair:register-spill
 - id: serpentine-mma-order
-  place: part:fused_mlp
-  note: MMA outer-product loop in serpentine order for register reuse
+  place: slot:mlp
+  note: '[not in part:fused_mlp yet — implement in the slot] MMA outer-product loop in serpentine order for register reuse'
 - id: batched-rows-per-block-spmv
   place: slot:integrator
 - id: block-size-specialized-kernels
   place: part:smallmat
   note: fixed-size vec/quat/mat value types in registers, no heap, fully unrolled ops
 - id: compile-time-intensity-sweep
-  # E2: none -> harness:tfa_baseline (another card places it in that tool; tool-hosted techniques are technique-wide)
-  place: "harness:tfa_baseline"
+  place: harness:tfa_baseline
   note: measurement/reporting/diagnosis practice with no training-speed effect; fta-prof, verify and the report cover it
 - id: deferred-register-shuffle
-  place: part:tile
-  note: tile_load issues all loads first, then rearranges in registers (two phases) to hide latency
+  place: slot:elementwise
+  note: '[not in part:tile yet — implement in the slot] tile_load issues all loads first, then rearranges in registers (two phases) to hide latency'
 - id: inline-asm-register-pin
   place: none
   note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
 - id: lane-distributed-triangular-solve
-  place: part:smallmat
-  note: fixed-size LU/inverse/triangular solves as branch-free straight-line code (warp-lane distributed variant)
+  place: slot:solve
+  note: '[not in part:smallmat yet — implement in the slot] fixed-size LU/inverse/triangular solves as branch-free straight-line code (warp-lane distributed variant)'
 - id: lane-indexed-constant-packing
   place: none
   note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
@@ -2435,8 +2429,8 @@
 - id: occupancy-sized-persistent-grid
   place: repair:low-occupancy
 - id: reduction-launch-heuristics
-  place: part:reduce
-  note: launch config (threads, items/thread, blocks = min(SMs*k, n/chunk)) computed by the part, not the caller
+  place: slot:reduction
+  note: '[not in part:reduce yet — implement in the slot] launch config (threads, items/thread, blocks = min(SMs*k, n/chunk)) computed by the part, not the caller'
 - id: regcap-from-target-occupancy
   place: repair:low-occupancy
 - id: register-resident-row-softmax
@@ -2447,8 +2441,8 @@
 - id: warp-shuffle-register-lut
   place: repair:bank-conflict
 - id: l2-tile-rasterization-swizzle
-  place: part:gemm_lt
-  note: cuBLASLt algo (incl. CTA swizzle) chosen once at init per shape and cached; no per-step heuristic call
+  place: slot:mlp
+  note: '[not in part:gemm_lt yet — implement in the slot] cuBLASLt algo (incl. CTA swizzle) chosen once at init per shape and cached; no per-step heuristic call'
 - id: cache-size-tile-selection
   place: none
   note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
@@ -2488,8 +2482,8 @@
 - id: sliding-window-recompute-elimination
   place: slot:observe
 - id: smem-promotion-subview
-  place: part:tile
-  note: tile_stage promotes a reused sub-tile to smem once and serves repeated reads from there
+  place: slot:elementwise
+  note: '[not in part:tile yet — implement in the slot] tile_stage promotes a reused sub-tile to smem once and serves repeated reads from there'
 - id: graph-coloring-partitions
   place: slot:contact
 - id: per-thread-model-data-pool
@@ -2514,8 +2508,7 @@
   place: none
   note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
 - id: per-thread-lockfree-event-queue
-  # E2: none -> harness:fta_prof (another card places it in that tool; tool-hosted techniques are technique-wide)
-  place: "harness:fta_prof"
+  place: harness:fta_prof
   note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
 - id: pthread-create-pinning
   place: repair:cpu-oversubscription
@@ -2523,11 +2516,11 @@
   place: none
   note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
 - id: shared-work-queue-threads
-  place: part:async_io
-  note: one background thread + queue for logs/checkpoints/vis, off the step path
+  place: slot:io
+  note: '[not in part:async_io yet — implement in the slot] one background thread + queue for logs/checkpoints/vis, off the step path'
 - id: tile-atomics-to-local-accumulator
-  place: part:reduce
-  note: 'histogram/scatter-add helper: block-local smem bins then one global atomic per bin'
+  place: slot:reduction
+  note: '[not in part:reduce yet — implement in the slot] histogram/scatter-add helper: block-local smem bins then one global atomic per bin'
 - id: gpu-resident-rollout
   place: generator:single_graph
   note: env step, policy forward and rollout write are kernels in one graph; no host transfers
@@ -2549,8 +2542,8 @@
   place: none
   note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
 - id: decimated-rendering
-  place: part:async_io
-  note: log/vis D2H only every N steps into a preallocated ring
+  place: slot:io
+  note: '[not in part:async_io yet — implement in the slot] log/vis D2H only every N steps into a preallocated ring'
 - id: frameskip-substeps
   place: slot:integrator
 - id: paused-lockstep-multistep
@@ -2604,16 +2597,13 @@
   place: none
   note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC
 - id: matched-accuracy-benchmark
-  # E2: none -> harness:tfa_report (another card places it in that tool; tool-hosted techniques are technique-wide)
-  place: "harness:tfa_report"
+  place: harness:tfa_report
   note: measurement/reporting/diagnosis practice with no training-speed effect; fta-prof, verify and the report cover it
 - id: result-changing-opt-gate
-  # E2: none -> harness:tfa_report (another card places it in that tool; tool-hosted techniques are technique-wide)
-  place: "harness:tfa_report"
+  place: harness:tfa_report
   note: measurement/reporting/diagnosis practice with no training-speed effect; fta-prof, verify and the report cover it
 - id: report-health-with-speed
-  # E2: none -> harness:tfa_report (another card places it in that tool; tool-hosted techniques are technique-wide)
-  place: "harness:tfa_report"
+  place: harness:tfa_report
   note: measurement/reporting/diagnosis practice with no training-speed effect; fta-prof, verify and the report cover it
 - id: pin-threads-same-core-type
   place: repair:cpu-oversubscription
@@ -2627,23 +2617,19 @@
   place: generator:nvtx_steps
   note: NVTX ranges per step and per slot kernel give live hierarchical timing
 - id: memory-access-count-scoring
-  # E2: none -> harness:tfa_baseline (another card places it in that tool; tool-hosted techniques are technique-wide)
-  place: "harness:tfa_baseline"
+  place: harness:tfa_baseline
   note: measurement/reporting/diagnosis practice with no training-speed effect; fta-prof, verify and the report cover it
 - id: noise-source-warnings
-  # E2: none -> harness:fta_prof (another card places it in that tool; tool-hosted techniques are technique-wide)
-  place: "harness:fta_prof"
+  place: harness:fta_prof
   note: measurement/reporting/diagnosis practice with no training-speed effect; fta-prof, verify and the report cover it
 - id: performance-profile-aggregate
   place: none
   note: measurement/reporting/diagnosis practice with no training-speed effect; fta-prof, verify and the report cover it
 - id: speedup-benchmark-script
-  # E2: none -> harness:tfa_report (another card places it in that tool; tool-hosted techniques are technique-wide)
-  place: "harness:tfa_report"
+  place: harness:tfa_report
   note: measurement/reporting/diagnosis practice with no training-speed effect; fta-prof, verify and the report cover it
 - id: sustained-bandwidth-ceiling
-  # E2: none -> harness:tfa_baseline (another card places it in that tool; tool-hosted techniques are technique-wide)
-  place: "harness:tfa_baseline"
+  place: harness:tfa_baseline
   note: measurement/reporting/diagnosis practice with no training-speed effect; fta-prof, verify and the report cover it
 - id: surrogate-archive-cap-clustering
   place: none
@@ -2763,8 +2749,7 @@
   place: none
   note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
 - id: framework-overhead-pct
-  # E2: none -> harness:fta_prof (another card places it in that tool; tool-hosted techniques are technique-wide)
-  place: "harness:fta_prof"
+  place: harness:fta_prof
   note: measurement/reporting/diagnosis practice with no training-speed effect; fta-prof, verify and the report cover it
 - id: hw-counter-derived-metrics
   place: none
@@ -2793,8 +2778,8 @@
   place: none
   note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
 - id: batched-agent-calls
-  place: part:fused_mlp
-  note: one forward over all envs per step
+  place: slot:mlp
+  note: '[not in part:fused_mlp yet — implement in the slot] one forward over all envs per step'
 - id: env-native-vectorization
   place: generator:soa_buffers
   note: env axis is built into every buffer and kernel
@@ -2814,21 +2799,19 @@
   place: none
   note: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique
 - id: bit-accurate-python-golden-model
-  # E2: none -> harness:tfa_baseline (another card places it in that tool; tool-hosted techniques are technique-wide)
-  place: "harness:tfa_baseline"
+  place: harness:tfa_baseline
   note: measurement/reporting/diagnosis practice with no training-speed effect; fta-prof, verify and the report cover it
 - id: file-end-marker-sync
-  # E2: none -> harness:tfa_baseline (another card places it in that tool; tool-hosted techniques are technique-wide)
-  place: "harness:tfa_baseline"
+  place: harness:tfa_baseline
   note: measurement/reporting/diagnosis practice with no training-speed effect; fta-prof, verify and the report cover it
 - id: harmonic-mean-nan-guard
   place: slot:integrator
 - id: independent-oracle-tests
-  place: part:verify_harness
+  place: harness:tfa_baseline
   note: L1 truth comes from the recorded reference + *_cpu refs, never from native output
 - id: physics-divergence-guard
-  place: part:verify_harness
-  note: verify mode counts non-finite state per step and fails with step/env
+  place: none
+  note: '[backlog: part:verify_harness does not embed it yet] verify mode counts non-finite state per step and fails with step/env'
 - id: double-buffered-sampling
   place: none
   note: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool
@@ -2906,8 +2889,8 @@
   place: none
   note: partial porting; the native rebuild ports the whole step
 - id: frozen-reference-copy-port-loop
-  place: part:verify_harness
-  note: L1 truth comes from the recorded reference + *_cpu refs, never from native output
+  place: none
+  note: '[backlog: part:verify_harness does not embed it yet] L1 truth comes from the recorded reference + *_cpu refs, never from native output'
 - id: pluggable-vector-backend
   place: none
   note: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC

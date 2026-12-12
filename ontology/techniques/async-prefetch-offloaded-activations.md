@@ -1,8 +1,10 @@
-# CPU 로 오프로드한 보정 중간값을 핀 메모리에 두고, 백그라운드 스레드 1개가 전용 H2D 스트림으로 다음 배치를 non_blocking 업로드 + 이벤트, 계산 스트림은 wait_event + record_stream (`async-prefetch-offloaded-activations`)
+# CPU 로 오프로드한 보정 중간값을 핀 메모리에 두고 (`async-prefetch-offloaded-activations`)
 
 - 분류: `async-pipelining`
 - 병목: `gpu-idle`, `memory-capacity`, `pcie-transfer`
 - 사용 저장소: 1개
+
+다른 이름: CPU 로 오프로드한 보정 중간값을 핀 메모리에 두고, 백그라운드 스레드 1개가 전용 H2D 스트림으로 다음 배치를 non_blocking 업로드 + 이벤트, 계산 스트림은 wait_event + record_stream
 
 ## 사례
 

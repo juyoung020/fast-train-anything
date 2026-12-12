@@ -1,8 +1,10 @@
-# 워커들이 보내는 KV 블록 저장·삭제 이벤트로 라우터가 전역 radix 트리(블록 해시 체인)를 유지해 요청마다 워커별 접두사 겹침 블록 수를 계산, 한 워커만 남으면 조기 종료 (`kv-event-global-radix-index`)
+# 워커들이 보내는 KV 블록 저장·삭제 이벤트로 라우터가 전역 radix 트리(블록 해시 체인)를 유지해 요청마다 워커별 접두사 겹침 블록 수를 계산 (`kv-event-global-radix-index`)
 
 - 분류: `scheduling-batching`
 - 병목: `algorithmic-complexity`, `kv-cache-memory`, `preprocessing-cost`
 - 사용 저장소: 1개
+
+다른 이름: 워커들이 보내는 KV 블록 저장·삭제 이벤트로 라우터가 전역 radix 트리(블록 해시 체인)를 유지해 요청마다 워커별 접두사 겹침 블록 수를 계산, 한 워커만 남으면 조기 종료
 
 ## 사례
 

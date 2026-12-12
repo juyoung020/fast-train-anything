@@ -1,8 +1,10 @@
-# 2단계 양자화 — 가중치를 먼저 채널별 FP 스케일로 INT8, 다시 그룹별 INT8 스케일·영점으로 UINT4 — 실행 시 4비트→INT8 복원만 하고 INT8 텐서코어로 GEMM, 부동소수 스케일은 에필로그에서 1회 (`progressive-two-level-quant`)
+# 2단계 양자화 — 가중치를 먼저 채널별 FP 스케일로 INT8, 다시 그룹별 INT8 스케일·영점으로 UINT4 (`progressive-two-level-quant`)
 
 - 분류: `quantization`
 - 병목: `compute-bound`, `instruction-throughput`
 - 사용 저장소: 1개
+
+다른 이름: 2단계 양자화 — 가중치를 먼저 채널별 FP 스케일로 INT8, 다시 그룹별 INT8 스케일·영점으로 UINT4 — 실행 시 4비트→INT8 복원만 하고 INT8 텐서코어로 GEMM, 부동소수 스케일은 에필로그에서 1회
 
 ## 사례
 

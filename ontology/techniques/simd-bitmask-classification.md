@@ -1,8 +1,10 @@
-# 64바이트를 벡터 비교로 64비트 마스크화(eq('"'), eq('\\')), 구조 문자·공백은 하위 니블 16항 표 조회(| 0x20 트릭) 로 분류 (`simd-bitmask-classification`)
+# 64바이트를 벡터 비교로 64비트 마스크화(eq('"'), eq('\\')), 구조 문자·공백은 하위 니블 16항 표 조회(/ 0x20 트릭) 로 분류 (`simd-bitmask-classification`)
 
 - 분류: `simd-intrinsics`
 - 병목: `branch-divergence`, `preprocessing-cost`
 - 사용 저장소: 1개
+
+다른 이름: 64바이트를 벡터 비교로 64비트 마스크화(eq('"'), eq('\\')), 구조 문자·공백은 하위 니블 16항 표 조회(| 0x20 트릭) 로 분류
 
 ## 사례
 

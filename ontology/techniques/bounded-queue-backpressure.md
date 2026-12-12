@@ -1,10 +1,10 @@
-# 액터별 maxsize=1 큐(궤적·파라미터)로 생산자-소비자 동기화를 최소화하고 지연 상한 고정 (`bounded-queue-backpressure`)
+# maxQueueSize 로 대기 큐를 제한하되 batchSize 보다 약간 많이 쌓아 워커가 굶지 않게 (`bounded-queue-backpressure`)
 
 - 분류: `thread-sync-reduction`
 - 병목: `load-imbalance`, `lock-contention`, `memory-capacity`, `sample-efficiency`
 - 사용 저장소: 2개
 
-다른 이름: maxQueueSize 로 대기 큐를 제한하되 batchSize 보다 약간 많이 쌓아 워커가 굶지 않게 / 액터별 maxsize=1 큐(궤적·파라미터)로 생산자-소비자 동기화를 최소화하고 지연 상한 고정
+다른 이름: 액터별 maxsize=1 큐(궤적·파라미터)로 생산자-소비자 동기화를 최소화하고 지연 상한 고정
 
 ## 사례
 

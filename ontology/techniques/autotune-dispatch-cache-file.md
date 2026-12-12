@@ -4,7 +4,7 @@
 - 병목: `developer-time`, `recompilation`, `straggler`, `wallclock-eval-cost`
 - 사용 저장소: 2개
 
-다른 이름: GEMM 형태(GemmDesc)별 실측 최적 커널·설정을 캐시에 모아 파일로 내보내고 다음 실행 때 들여와 튜닝 생략 / Triton autotune 승자를 공유 파일에 저장해 다음 실행·모든 랭크가 재사용(체크포인트마다 랭크 합집합 기록)
+다른 이름: GEMM 형태(GemmDesc)별 실측 최적 커널·설정을 캐시에 모아 파일로 내보내고 다음 실행 때 들여와 튜닝 생략
 
 ## 사례
 

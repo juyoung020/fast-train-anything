@@ -1,8 +1,10 @@
-# 단계형 실행 - 공칭 시나리오를 한 번 돌리며 고장 주입 시각(ctimes)마다 모델 사본을 저장하고, 각 고장 시나리오는 t=0 이 아니라 해당 시각 사본에서 시작 (`nominal-snapshot-fork`)
+# 단계형 실행 - 공칭 시나리오를 한 번 돌리며 고장 주입 시각(ctimes)마다 모델 사본을 저장하고 (`nominal-snapshot-fork`)
 
 - 분류: `warm-start-continuation`
 - 병목: `algorithmic-complexity`, `wallclock-eval-cost`
 - 사용 저장소: 1개
+
+다른 이름: 단계형 실행 - 공칭 시나리오를 한 번 돌리며 고장 주입 시각(ctimes)마다 모델 사본을 저장하고, 각 고장 시나리오는 t=0 이 아니라 해당 시각 사본에서 시작
 
 ## 사례
 

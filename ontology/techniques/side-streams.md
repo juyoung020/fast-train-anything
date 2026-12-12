@@ -1,4 +1,4 @@
-# 캡처 중일 때만 두 번째 스트림을 돌려줘 의존 없는 단계를 분기·합류(side_stream) (`side-streams`)
+# 독립 단계 병렬 스트림 (`side-streams`)
 
 - 분류: `launch-sync`
 - 병목: `communication`, `gpu-idle`, `low-occupancy`, `pcie-transfer`

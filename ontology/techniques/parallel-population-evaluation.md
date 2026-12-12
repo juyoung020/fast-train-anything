@@ -4,7 +4,7 @@
 - 병목: `wallclock-eval-cost`
 - 사용 저장소: 2개
 
-다른 이름: ask-tell 로 한 세대 후보를 프로세스 풀에서 동시 평가 / ga/gamultiobj UseParallel + parpool(128) 로 개체 병렬 평가
+다른 이름: ask-tell 로 한 세대 후보를 프로세스 풀에서 동시 평가
 
 ## 사례
 

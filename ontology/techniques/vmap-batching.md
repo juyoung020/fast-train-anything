@@ -1,10 +1,10 @@
-# 함수형 환경(FuncEnv)의 transition·reward·observation 을 jax.vmap 으로 벡터화 (`vmap-batching`)
+# vmap 으로 개체 축 배치 (`vmap-batching`)
 
 - 분류: `vectorization`
 - 병목: `iteration-count`, `low-occupancy`, `python-overhead`, `recompilation`
 - 사용 저장소: 15개
 
-다른 이름: Gymnax 래퍼에서 reset/step을 vmap / JAX 솔버는 다중 입력을 GPU 에선 vmap, CPU 에선 asyncio 태스크로 병렬, 컴파일된 solve 를 모델별 캐시 / is_vectorized 모델은 여러 샘플을 열로 묶어 한 번에 next_state / vmap (내부는 scan 으로 직렬 구현) / vmap 으로 개체 축 배치 / 개체 축 배치 텐서로 다수 드론 동시 적분 / 결정 노드 축으로 동역학·야코비안 vmap, 문제 축으로 solve_jax vmap / 기체 축을 텐서 배치 차원으로 두고 PyTorch 연산으로 일괄 적분 / 기체·미사일 단위 vmap, 환경 단위 vmap / 받음각 스윕을 vmap 슬롯 + NamedSharding, 앞 점 해로 웜스타트, 끝난 슬롯 빼며 재컴파일 1회 / 요소 × 적분점 이중 vmap 으로 약형 적분·구성식 평가 / 입자 전체를 한 번의 모델 호출로 평가 / 초기 상태 배치를 vmap 으로 만들고 스텝도 vmap / 하중 케이스(밀도·속도·돌풍 길이·세기) 축을 vmap 으로 묶어 해석 전체를 배치 / 함수형 환경(FuncEnv)의 transition·reward·observation 을 jax.vmap 으로 벡터화
+다른 이름: Gymnax 래퍼에서 reset/step을 vmap / JAX 솔버는 다중 입력을 GPU 에선 vmap, CPU 에선 asyncio 태스크로 병렬, 컴파일된 solve 를 모델별 캐시 / is_vectorized 모델은 여러 샘플을 열로 묶어 한 번에 next_state / vmap (내부는 scan 으로 직렬 구현) / 개체 축 배치 텐서로 다수 드론 동시 적분 / 결정 노드 축으로 동역학·야코비안 vmap, 문제 축으로 solve_jax vmap / 기체 축을 텐서 배치 차원으로 두고 PyTorch 연산으로 일괄 적분 / 기체·미사일 단위 vmap, 환경 단위 vmap / 받음각 스윕을 vmap 슬롯 + NamedSharding, 앞 점 해로 웜스타트, 끝난 슬롯 빼며 재컴파일 1회 / 요소 × 적분점 이중 vmap 으로 약형 적분·구성식 평가 / 입자 전체를 한 번의 모델 호출로 평가 / 초기 상태 배치를 vmap 으로 만들고 스텝도 vmap / 하중 케이스(밀도·속도·돌풍 길이·세기) 축을 vmap 으로 묶어 해석 전체를 배치 / 함수형 환경(FuncEnv)의 transition·reward·observation 을 jax.vmap 으로 벡터화
 
 ## 사례
 

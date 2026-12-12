@@ -1,8 +1,10 @@
-# RaggedShard — 연속 메모리 기준으로 장치별 비율(local_units)과 접두 차원(dims)을 지정해 원소·행·블록 단위 비대칭 샤딩, redistribute·원소별 연산·축소(AdamW, clip_grad_norm_) 그대로 지원 (`ragged-block-sharding`)
+# RaggedShard — 연속 메모리 기준으로 장치별 비율(local_units)과 접두 차원(dims)을 지정해 원소·행·블록 단위 비대칭 샤딩 (`ragged-block-sharding`)
 
 - 분류: `parallelism-data`
 - 병목: `communication`, `load-imbalance`
 - 사용 저장소: 1개
+
+다른 이름: RaggedShard — 연속 메모리 기준으로 장치별 비율(local_units)과 접두 차원(dims)을 지정해 원소·행·블록 단위 비대칭 샤딩, redistribute·원소별 연산·축소(AdamW, clip_grad_norm_) 그대로 지원
 
 ## 사례
 

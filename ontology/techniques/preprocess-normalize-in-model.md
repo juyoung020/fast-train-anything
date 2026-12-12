@@ -1,10 +1,10 @@
-# 입력 정규화(mean/std)·채널 순서 변환을 모델 첫 연산에 넣어 NPU가 uint8 원본 이미지를 바로 받게 (`preprocess-normalize-in-model`)
+# 보정·추론 전처리 체인(resize, div 255, BGR2RGB, transpose, expandDim)을 컴파일 설정에 선언 (`preprocess-normalize-in-model`)
 
 - 분류: `preprocessing-reduction`
 - 병목: `correctness-risk`, `memory-bandwidth`, `preprocessing-cost`
 - 사용 저장소: 2개
 
-다른 이름: 보정·추론 전처리 체인(resize, div 255, BGR2RGB, transpose, expandDim)을 컴파일 설정에 선언 / 입력 정규화(mean/std)·채널 순서 변환을 모델 첫 연산에 넣어 NPU가 uint8 원본 이미지를 바로 받게
+다른 이름: 입력 정규화(mean/std)·채널 순서 변환을 모델 첫 연산에 넣어 NPU가 uint8 원본 이미지를 바로 받게
 
 ## 사례
 

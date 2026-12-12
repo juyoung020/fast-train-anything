@@ -1,4 +1,4 @@
-# 할당 계획기가 텐서 생존 구간으로 버퍼 재사용 인덱스를 만들고, 반복 실행의 메모리 패턴을 기록해 한 번에 큰 블록 할당 (`liveness-buffer-reuse`)
+# 텐서 사용 구간 기록을 크기 내림차순으로 정렬해 겹치지 않는 가장 낮은 오프셋에 배정(greedy-by-size (`liveness-buffer-reuse`)
 
 - 분류: `memory-saving`
 - 병목: `cache-miss`, `gpu-idle`, `host-sync`, `launch-overhead`, `memory-bandwidth`, `memory-capacity`

@@ -1,10 +1,10 @@
-# 역양자화를 별도 커널로 풀지 않고 matmul(과 뒤따르는 원소별 연산)의 입력 적재 단계에 융합하는 컴파일러 패스 (`fused-dequant-mma-gemm`)
+# 4비트 가중치를 공유메모리 타일 적재 중에 역양자화, ldmatrix + mma.sync m16n8k16 이중 버퍼 GEMM (`fused-dequant-mma-gemm`)
 
 - 분류: `tensor-cores`
 - 병목: `memory-bandwidth`, `memory-roundtrip`, `tensor-core-underuse`
 - 사용 저장소: 3개
 
-다른 이름: 4비트 가중치를 공유메모리 타일 적재 중에 역양자화, ldmatrix + mma.sync m16n8k16 이중 버퍼 GEMM / 양자화 Matmul 퍼즐 — 적재 직후 블록 안에서 역양자화하고 곱하기 / 역양자화를 별도 커널로 풀지 않고 matmul(과 뒤따르는 원소별 연산)의 입력 적재 단계에 융합하는 컴파일러 패스
+다른 이름: 양자화 Matmul 퍼즐 — 적재 직후 블록 안에서 역양자화하고 곱하기 / 역양자화를 별도 커널로 풀지 않고 matmul(과 뒤따르는 원소별 연산)의 입력 적재 단계에 융합하는 컴파일러 패스
 
 ## 사례
 
