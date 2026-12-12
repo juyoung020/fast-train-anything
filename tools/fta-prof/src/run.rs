@@ -167,7 +167,7 @@ fn merge_cpu(s: &mut Session, info: &mut RunInfo, r: Option<std::thread::Result<
 }
 
 /// One measured execution of the target. `deep` = env for the metrics phase.
-fn one_pass(o: &Opts, budget_s: f64, extra_env: &[(String, String)], info: &mut RunInfo) -> Result<(Session, Stop, Option<i32>), String> {
+fn one_pass(o: &Opts, budget_s: f64, extra_env: &[(String, String)], counters: bool, info: &mut RunInfo) -> Result<(Session, Stop, Option<i32>), String> {
     std::fs::create_dir_all(&o.out).map_err(|e| e.to_string())?;
     // keep part of the budget for stop/flush, decode, analysis and writing the outputs
     let reserve = (budget_s * 0.15).clamp(0.5, 8.0);
@@ -193,8 +193,8 @@ fn one_pass(o: &Opts, budget_s: f64, extra_env: &[(String, String)], info: &mut 
                 env.push(("CUDA_INJECTION64_PATH".into(), lib.display().to_string()));
                 env.extend(fta_gpu_trace_env(&trace_file, &stop_file));
                 // in-target PM sampling (device counter time series) chained behind the trace injection
-                let m = metrics_injection_lib();
-                if m.is_none() { info.notes.push(format!("pm sampling off: {METRICS_HOW}")); }
+                let m = if counters { metrics_injection_lib() } else { None };
+                if m.is_none() && counters { info.notes.push(format!("pm sampling off: {METRICS_HOW}")); }
                 if let Some(m) = m {
                     let _ = std::fs::remove_file(&pm_file);
                     let _ = std::fs::remove_file(pm_file.with_extension("stop"));
@@ -247,12 +247,20 @@ pub fn run(o: &Opts) -> Result<Bundle, String> {
     if o.cmd.is_empty() { return Err("no command given (use: fta-prof run -- <cmd...>)".into()); }
     let t0 = Instant::now();
     let mut info = RunInfo { mode: o.mode.clone(), budget_s: o.budget_s, ..Default::default() };
-    // one GPU profiling session per machine (released by the OS even if we are killed)
-    let _lock = if o.no_gpu { None } else { Some(crate::safety::SessionLock::acquire()?) };
     let deep = o.mode == "deep";
+    // GPU counters are device-exclusive: hold the machine-wide counter lock while PM sampling / replay run.
+    // Trace, NVML and CPU sampling never need it. Busy -> wait a bounded part of the budget, else go without.
+    let mut lock = None;
+    if !o.no_gpu {
+        let wait = Duration::from_secs_f64((o.budget_s * 0.1).clamp(0.0, 10.0));
+        match crate::safety::CounterLock::acquire_within(wait) {
+            Ok(l) => lock = Some(l),
+            Err(e) => info.notes.push(crate::safety::skipped_note("pm-sampling", &e)),
+        }
+    }
     // deep: the trace pass gets most of the budget, then a short replay pass on top-K kernels
     let trace_budget = if deep { (o.budget_s - o.deep_budget_s).max(o.budget_s * 0.5) } else { o.budget_s };
-    let (mut s, stop, code) = one_pass(o, trace_budget, &[], &mut info)?;
+    let (mut s, stop, code) = one_pass(o, trace_budget, &[], lock.is_some(), &mut info)?;
     info.stop = stop.label();
     info.exit_code = code;
     if deep {
@@ -263,7 +271,16 @@ pub fn run(o: &Opts) -> Result<Bundle, String> {
         let left = (o.budget_s + info.hold_s - t0.elapsed().as_secs_f64()).min(o.deep_budget_s);
         if picks.is_empty() { info.notes.push("deep: no kernels to replay".into()); }
         else if left < 2.0 { info.notes.push("deep: budget exhausted before replay pass".into()); }
+        else if lock.is_none() && { 
+            // still busy: wait for it with at most half of what is left, keep >= 2 s for the replay
+            let wait = Duration::from_secs_f64((left * 0.5).min(left - 2.0).max(0.0));
+            match crate::safety::CounterLock::acquire_within(wait) {
+                Ok(l) => { lock = Some(l); false }
+                Err(e) => { info.notes.push(crate::safety::skipped_note("range-profiler/kernel-replay, pc-sampling, sass-instrumentation", &e)); true }
+            }
+        } {}
         else {
+            let left = (o.budget_s + info.hold_s - t0.elapsed().as_secs_f64()).min(o.deep_budget_s);
             match deep_pass(o, &picks, left) {
                 Ok(mut d) => {
                     info.collectors.push(format!("deep ({} kernels, {} replay passes, range {:.0} ms, sass {:.0} ms, pc {:.0} ms / {} samples, {:.1} s wall)",
@@ -283,6 +300,7 @@ pub fn run(o: &Opts) -> Result<Bundle, String> {
             deep_static(o, &picks, &mut s, &mut info);
         }
     }
+    drop(lock); // counters done: let the next session have them
     let may_probe = !o.no_gpu && o.budget_s + info.hold_s - t0.elapsed().as_secs_f64() > 4.0;
     attach_ceilings(&mut s, &mut info, may_probe);
     info.wall_s = (t0.elapsed().as_secs_f64() * 100.0).round() / 100.0;
@@ -504,7 +522,7 @@ pub fn attach_with(pid: u32, secs: f64, out: &Path, contract: Option<&Path>, hz:
     let mut info = RunInfo { mode: "attach".into(), budget_s: secs, ..Default::default() };
     let rec: Option<serde_json::Value> = std::fs::read(launch_record(pid)).ok().and_then(|b| serde_json::from_slice(&b).ok());
     let gpu = rec.as_ref().and_then(|r| Some((PathBuf::from(r["trace"].as_str()?), PathBuf::from(r["ctl"].as_str()?))));
-    let _lock = if gpu.is_some() { Some(crate::safety::SessionLock::acquire()?) } else { None };
+    // attach only switches the CUPTI activity trace on (multi-process safe): no counter lock needed
     if gpu.is_none() { info.notes.push("attach: process was not started with `fta-prof launch`, so no CUPTI trace (CUPTI cannot attach later); CPU + NVML only".into()); }
     let mut s = Session::default();
     s.meta.cmd = rec.as_ref().and_then(|r| serde_json::from_value(r["cmd"].clone()).ok()).unwrap_or_else(|| vec![format!("pid:{pid}")]);

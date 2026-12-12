@@ -1,9 +1,11 @@
 //! Machine-safety guards for GPU profiling (the profiler runs on the user's display GPU).
 //!
-//! * One GPU profiling session per machine: an OS file lock in `%LOCALAPPDATA%\fta-prof\gpu-session.lock`.
-//!   The OS releases it when the process dies (even on kill), so a crashed session never blocks the next
-//!   one and two sessions can never overlap (overlapping CUPTI trace / PM sampling / kernel replay on one
-//!   device was present at both 0xA bugchecks).
+//! * GPU hardware counters are device-exclusive: PM sampling, range profiler / kernel replay, PC sampling and
+//!   SASS instrumentation take an OS file lock (`%LOCALAPPDATA%\fta-prof\gpu-session.lock`) for as long as they
+//!   run (two counter sessions on one device were present at both 0xA bugchecks and the nvperf_host access
+//!   violation). CUPTI activity tracing, NVML polling and CPU sampling are multi-process safe and never take
+//!   it, so any number of runs can measure at once; a run that cannot get the counter lock within its budget
+//!   runs without counters and says so. The OS releases the lock when the holder dies (even on kill).
 //! * TDR budget: on WDDM a single GPU submission longer than `TdrDelay` (default 2 s) resets the GPU
 //!   (nvlddmkm event 153, LiveKernelEvent 141); repeated resets can escalate to a bugcheck or hard hang.
 //!   Replay / PC sampling / SASS instrumentation multiply a launch's duration, so kernels whose measured
@@ -65,17 +67,22 @@ pub fn tdr_safe_kernels(picks: &[String], max_ns: &BTreeMap<String, u64>, tdr_s:
     (ok, no)
 }
 
-/// Exclusive, machine-wide GPU profiling session. Dropped (or process death) releases it.
-pub struct SessionLock { _f: std::fs::File }
+/// Exclusive, machine-wide hold on the GPU hardware counters. Dropped (or process death) releases it.
+pub struct CounterLock { _f: std::fs::File }
+/// Old name.
+pub type SessionLock = CounterLock;
+
+/// Counter-using collectors (skipped together when the lock is not held).
+pub const COUNTER_COLLECTORS: &str = "pm-sampling, range-profiler/kernel-replay, pc-sampling, sass-instrumentation";
 
 pub fn lock_path() -> std::path::PathBuf {
     let base = std::env::var_os("FTA_PROF_LOCK_DIR").or_else(|| std::env::var_os("LOCALAPPDATA")).map(std::path::PathBuf::from).unwrap_or_else(std::env::temp_dir);
     base.join("fta-prof").join("gpu-session.lock")
 }
 
-impl SessionLock {
-    /// Take the lock or fail at once (never wait: a second session must not start while one runs).
-    pub fn acquire() -> Result<SessionLock, String> {
+impl CounterLock {
+    /// Take the lock if free; else `Err(holder description)` at once.
+    pub fn try_acquire() -> Result<CounterLock, String> {
         let p = lock_path();
         if let Some(d) = p.parent() { let _ = std::fs::create_dir_all(d); }
         let f = std::fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).open(&p).map_err(|e| format!("{}: {e}", p.display()))?;
@@ -84,12 +91,30 @@ impl SessionLock {
                 use std::io::Write;
                 let _ = f.set_len(0);
                 let _ = writeln!(&f, "{}", std::process::id());
-                Ok(SessionLock { _f: f })
+                Ok(CounterLock { _f: f })
             }
             Err(_) => {
                 let holder = std::fs::read_to_string(&p).unwrap_or_default();
-                Err(format!("another GPU profiling session is running (pid {}); overlapping CUPTI sessions on one GPU are refused (lock {})", holder.trim(), p.display()))
+                Err(format!("GPU counters held by another fta-prof session (pid {}, lock {})", holder.trim(), p.display()))
             }
         }
     }
+    /// Wait up to `max` for the lock (polling); `Err` says who held it and how long we waited.
+    pub fn acquire_within(max: std::time::Duration) -> Result<CounterLock, String> {
+        let t = std::time::Instant::now();
+        loop {
+            match Self::try_acquire() {
+                Ok(l) => return Ok(l),
+                Err(e) if t.elapsed() >= max => return Err(format!("{e}; waited {:.1} s", t.elapsed().as_secs_f64())),
+                Err(_) => std::thread::sleep(std::time::Duration::from_millis(100).min(max.saturating_sub(t.elapsed())).max(std::time::Duration::from_millis(1))),
+            }
+        }
+    }
+    /// Old API: take the lock or fail at once.
+    pub fn acquire() -> Result<CounterLock, String> { Self::try_acquire() }
+}
+
+/// Report note for counter collectors skipped because the lock was busy.
+pub fn skipped_note(which: &str, why: &str) -> String {
+    format!("counters skipped ({which}): {why}; trace, NVML and CPU sampling ran normally")
 }

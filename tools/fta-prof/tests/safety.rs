@@ -21,14 +21,34 @@ fn long_launches_are_never_replayed() {
     assert!(no[0].contains("TDR"));
 }
 
+// one test owns FTA_PROF_LOCK_DIR (env is process-wide)
 #[test]
-fn second_session_is_refused_and_lock_frees_on_drop() {
+fn counter_lock_is_shared_safely() {
+    use std::time::{Duration, Instant};
     let dir = std::env::temp_dir().join(format!("fta-lock-test-{}", std::process::id()));
     std::env::set_var("FTA_PROF_LOCK_DIR", &dir);
-    let a = SessionLock::acquire().expect("first session");
-    let e = SessionLock::acquire().err().expect("overlap must be refused");
-    assert!(e.contains("another GPU profiling session"), "{e}");
+
+    // two holders: the second does not get counters (-> trace-only run), with a reason for the report
+    let a = CounterLock::try_acquire().expect("first holder");
+    let e = CounterLock::try_acquire().err().expect("second holder must not get counters");
+    assert!(e.contains("held by another fta-prof session"), "{e}");
+    assert!(skipped_note("pm-sampling", &e).contains("trace, NVML and CPU sampling ran normally"));
+
+    // bounded wait that runs out -> still no counters, waited about the bound
+    let t = Instant::now();
+    let e = CounterLock::acquire_within(Duration::from_millis(300)).err().expect("busy for the whole wait");
+    assert!(t.elapsed() >= Duration::from_millis(300) && t.elapsed() < Duration::from_secs(3), "{:?}", t.elapsed());
+    assert!(e.contains("waited"), "{e}");
+
+    // second holder waits and gets the lock once the first releases (drop)
+    let h = std::thread::spawn(|| CounterLock::acquire_within(Duration::from_secs(10)).map(|_| ()));
+    std::thread::sleep(Duration::from_millis(250));
     drop(a);
-    let _b = SessionLock::acquire().expect("lock released");
+    h.join().unwrap().expect("waiter gets the lock after release");
+
+    // released on drop
+    let b = CounterLock::try_acquire().expect("lock released");
+    drop(b);
+    let _c = CounterLock::try_acquire().expect("released again");
     let _ = std::fs::remove_dir_all(&dir);
 }
