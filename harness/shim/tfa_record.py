@@ -704,6 +704,8 @@ def walk(name, v, depth=0, seen=None, force_obj=False):
     if _is_module(v):
         if id(v) in seen:
             return []
+        if "_parameters" not in vars(v):  # nn.Module whose __init__ has not run yet (Module.__init__ itself)
+            return [(name, v)]
         seen.add(id(v))
         for pn, p in v.named_parameters():
             if id(p) not in seen:
@@ -2038,7 +2040,8 @@ class Recorder:
                     if t.startswith("in/") and vs and all(v == vs[0] for v in vs):
                         const_in[t[3:]] = vs[0]
                 tm[fi.name] = {"file": os.path.abspath(fi.file), "module": fi.module, "qualname": fi.name, "template": fi.template,
-                               "consts": consts, "const_in": const_in, "ret_kind": fi.ret_kind, "calls_recorded": cr[fi.name],
+                               "consts": consts, "const_in": const_in,
+                               "const_calls": {t[6:]: dict(v) for t, v in fi.scalars.items() if t.startswith("const/")}, "ret_kind": fi.ret_kind, "calls_recorded": cr[fi.name],
                                "in_order": fi.in_order, "out_order": fi.out_order, "skeleton": fi.skeleton, "tmeta": fi.tmeta,
                                "in_spec": fi.in_spec, "out_spec": fi.out_spec}
             with open(os.path.join(os.path.dirname(truth), "calls.pkl"), "wb") as f:
@@ -2058,7 +2061,7 @@ class Recorder:
             with open(a.done_file, "w") as f:
                 f.write(json.dumps({"k": TRACER.driver_done, "seed": seed, "step_fns": [fi.name for fi in sfs],
                                     "driver": TRACER.driver.name if TRACER.driver else None,
-                                    "drivers": [d.name for d in TRACER.drivers], "learning_window_from": TRACER.last_new, "t": time.time()}) + "\n")
+                                    "drivers": [d.name for d in TRACER.drivers], "driver_given": bool(getattr(TRACER, "driver_given", False)), "max_mb_per_fn": TRACER.budget / (1 << 20), "learning_window_from": TRACER.last_new, "t": time.time()}) + "\n")
         TRACER.to_measure()
         if a.stop_after_k:
             sys.stdout.flush()
@@ -2157,6 +2160,7 @@ def main(argv=None):
     TRACER.max_steps = a.max_steps
     TRACER.budget = int(a.max_mb_per_fn * (1 << 20))
     TRACER.driver_name = a.driver
+    TRACER.driver_given = bool(a.driver)
     TRACER.perturb_ulp = a.perturb_ulp
     TRACER.steps_file = a.steps_file
     TRACER.spill = Spill(os.path.join(a.out, f".spill-{os.getpid()}"))

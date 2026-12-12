@@ -6,6 +6,14 @@
 
 ## [Unreleased]
 
+### Added
+- 기록기가 실제 사용자 코드 형태를 받음: PyTorch PPO(`nn.Module`·optim·torch 난수), 클래스형 환경·에이전트, numpy 전역 난수와 Python `random`, 큰 함수 하나로 된 학습 루프. 평가 과제 4개(`torch_ppo`, `class_ppo`, `legacy_rng_ppo`, `bigloop_ppo`) 추가, 7개 모두 `tfa baseline` 통과.
+
+### Fixed
+- 저정밀 판정(`fp32_ok`)에 실제로 f32로 돌지 않은 함수가 섞이던 문제.
+- 학습 스텝을 스스로 찾은 실행과 명시한 재실행의 기록 범위가 달라 난수 재생이 어긋나던 문제.
+- `__init__` 전의 `nn.Module`을 읽다 멈추던 문제, 호출마다 인자 형태가 다른 함수의 저정밀 재실행.
+
 ## [0.3.0] - 2026-12-13
 
 

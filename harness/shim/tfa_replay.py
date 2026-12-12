@@ -115,11 +115,17 @@ class Base:
         _, g = self.func(info)
         tmeta = info.get("tmeta") or {}
         leaves = {}
+        ccalls = info.get("const_calls") or {}
+        top = {an: kind for an, kind, _ in info["template"]}
         for n in info["in_order"]:
             a = self.tensor(fname, "in", n, c)
             if a is None:
                 if n in info["const_in"]:
                     a = info["const_in"][n]
+                elif c in ccalls.get(n, {}):
+                    a = ccalls[n][c]  # an argument that is an array in some calls and a constant (None) in others
+                elif top.get(n) == "const":
+                    continue
                 else:
                     raise KeyError(f"{fname}/in/{n}@{c} not recorded")
             elif info["in_spec"][n][1] == [] and a.ndim == 0 and n not in tmeta:
@@ -174,6 +180,11 @@ class Base:
                     if n.startswith("self."):
                         setattr(o, n[5:], v)
                 args.append(o)
+            elif an in leaves and f"{fname}/in/{an}@{c}" in self.truth:  # const in the first call, an array in this one
+                v = leaves[an]
+                args.append(R.from_np(v, tmeta.get(an)) if isinstance(v, np.ndarray) else v)
+            elif c in ccalls.get(an, {}):
+                args.append(ccalls[an][c])
             else:
                 args.append(payload)
         return args, leaves
@@ -225,6 +236,7 @@ def do_lowp(b, lowp):
     out = {}
     worst = {}
     skipped = {}
+    demoted = set()  # functions whose f64 array inputs were run at f32 (and every call replayed)
     for fname, info in b.calls["fns"].items():
         has_f64 = any(dt == "float64" and sh != [] for dt, sh in info["in_spec"].values())
         levels = [target_for(dt, lowp, has_f64) for dt, _ in info["in_spec"].values()]
@@ -234,13 +246,17 @@ def do_lowp(b, lowp):
         else:
             level = min(levels, key=lambda x: ORDER[x])
 
-        def cast(n, a, info=info, has_f64=has_f64):
-            return to_lowp(a, target_for(a.dtype.name, lowp, has_f64))
+        def cast(n, a, info=info, has_f64=has_f64, fname=fname):
+            r = to_lowp(a, target_for(a.dtype.name, lowp, has_f64))
+            if a.dtype == np.float64 and a.ndim and getattr(r, "dtype", None) == np.float32:
+                demoted.add(fname)  # this call really ran with f64 state at f32
+            return r
         for c in range(info["calls_recorded"]):
             try:
                 res = b.run_call(fname, c, cast)
             except Exception as e:  # noqa: BLE001
                 skipped[fname] = f"{type(e).__name__}: {e}"
+                demoted.discard(fname)
                 break
             for n, v in res.items():
                 dt = info["out_spec"][n][0]
@@ -258,8 +274,9 @@ def do_lowp(b, lowp):
     # fp32_ok: one f32 step of every f64-producing function stays within 1e-4 of the tensor scale (p99 over calls;
     # rare branch flips such as contact on/off are not a precision problem)
     # (only functions with f64 array inputs ran at f32; f64 outputs of f32 networks are upcasts, not f64 state)
-    f64_out = {k for k, info in b.calls["fns"].items() for n, (dt, _) in info["out_spec"].items() if dt == "float64"
-               and any(idt == "float64" and sh != [] for idt, sh in info["in_spec"].values())}
+    # only functions that actually ran at f32 count: an f64 output of a function that got no f64 array input
+    # (an f32 network upcasting, a python-float loss) or whose replay was skipped says nothing about fp32
+    f64_out = {k for k in demoted for n, (dt, _) in b.calls["fns"][k]["out_spec"].items() if dt == "float64"}
     p99 = {k: float(np.percentile(v, 99)) for k, v in worst.items()}
     rel = max([v for k, v in p99.items() if k.split("/")[0] in f64_out] or [0.0])
     fp32_ok = rel < 1e-4
@@ -269,7 +286,7 @@ def do_lowp(b, lowp):
         t = re.sub(r"(?m)^fp32_ok: .*$", f"fp32_ok: {'true' if fp32_ok else 'false'}", t, count=1)
         open(sp, "w", encoding="utf-8").write(t)
     return {"file": path, "tensors": len(out), "p99_rel": max(p99.values() or [0.0]), "f64_p99_rel": rel, "fp32_ok": fp32_ok, "skipped": skipped,
-            "f64_p99_by_output": {k: v for k, v in p99.items() if k.split("/")[0] in f64_out}}
+            "f64_p99_by_output": {k: v for k, v in p99.items() if k.split("/")[0] in f64_out}, "ran_f32": sorted(f64_out)}
 
 
 # ------------------------------------------------------------------------------------------ (e) insensitive
@@ -489,7 +506,13 @@ def rerun(b, extra, tag):
     driver = b.done.get("driver")
     cmd = [sys.executable, os.path.join(HERE, "tfa_record.py"), "--out", tmp, "--k", str(b.done["k"]), "--stop-at-steps", str(b.done["k"]),
            "--no-spec", "--stop-after-k"]
-    if driver and "#L" not in driver:  # loop drivers are found again by the same detection
+    if b.done.get("max_mb_per_fn"):  # same per-function byte budget -> the same calls recorded
+        cmd += ["--max-mb-per-fn", str(b.done["max_mb_per_fn"])]
+    # the replay must record the same calls as the original: name the driver only when the original was told it
+    # (an auto-detected driver is found again by the same detection; naming it changes which calls are recorded
+    # before detection, so per-function byte budgets run out at other call indices)
+    given = b.done.get("driver_given", True)
+    if driver and "#L" not in driver and given:
         cmd += ["--driver", driver]
     cmd += extra + ["--"] + list(b.calls["entry"])
     p = subprocess.run(cmd, capture_output=True, text=True)

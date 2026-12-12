@@ -1,0 +1,26 @@
+{
+	"InstallScripts" : 
+	[
+		"C:/Users/user one/Desktop/training-fast-anything/evals/projects/jsbsim_f16_multi/build/cmake_install.cmake",
+		"C:/Users/user one/Desktop/training-fast-anything/evals/projects/jsbsim_f16_multi/build/jsbsim/cmake_install.cmake",
+		"C:/Users/user one/Desktop/training-fast-anything/evals/projects/jsbsim_f16_multi/build/jsbsim/src/cmake_install.cmake",
+		"C:/Users/user one/Desktop/training-fast-anything/evals/projects/jsbsim_f16_multi/build/jsbsim/src/initialization/cmake_install.cmake",
+		"C:/Users/user one/Desktop/training-fast-anything/evals/projects/jsbsim_f16_multi/build/jsbsim/src/input_output/cmake_install.cmake",
+		"C:/Users/user one/Desktop/training-fast-anything/evals/projects/jsbsim_f16_multi/build/jsbsim/src/math/cmake_install.cmake",
+		"C:/Users/user one/Desktop/training-fast-anything/evals/projects/jsbsim_f16_multi/build/jsbsim/src/models/cmake_install.cmake",
+		"C:/Users/user one/Desktop/training-fast-anything/evals/projects/jsbsim_f16_multi/build/jsbsim/src/models/atmosphere/cmake_install.cmake",
+		"C:/Users/user one/Desktop/training-fast-anything/evals/projects/jsbsim_f16_multi/build/jsbsim/src/models/propulsion/cmake_install.cmake",
+		"C:/Users/user one/Desktop/training-fast-anything/evals/projects/jsbsim_f16_multi/build/jsbsim/src/models/flight_control/cmake_install.cmake",
+		"C:/Users/user one/Desktop/training-fast-anything/evals/projects/jsbsim_f16_multi/build/jsbsim/src/simgear/cmake_install.cmake",
+		"C:/Users/user one/Desktop/training-fast-anything/evals/projects/jsbsim_f16_multi/build/jsbsim/src/simgear/structure/cmake_install.cmake",
+		"C:/Users/user one/Desktop/training-fast-anything/evals/projects/jsbsim_f16_multi/build/jsbsim/src/simgear/props/cmake_install.cmake",
+		"C:/Users/user one/Desktop/training-fast-anything/evals/projects/jsbsim_f16_multi/build/jsbsim/src/simgear/magvar/cmake_install.cmake",
+		"C:/Users/user one/Desktop/training-fast-anything/evals/projects/jsbsim_f16_multi/build/jsbsim/src/simgear/misc/cmake_install.cmake",
+		"C:/Users/user one/Desktop/training-fast-anything/evals/projects/jsbsim_f16_multi/build/jsbsim/src/simgear/xml/cmake_install.cmake",
+		"C:/Users/user one/Desktop/training-fast-anything/evals/projects/jsbsim_f16_multi/build/jsbsim/src/simgear/io/iostreams/cmake_install.cmake",
+		"C:/Users/user one/Desktop/training-fast-anything/evals/projects/jsbsim_f16_multi/build/jsbsim/src/GeographicLib/cmake_install.cmake",
+		"C:/Users/user one/Desktop/training-fast-anything/evals/projects/jsbsim_f16_multi/build/jsbsim/utils/cmake_install.cmake",
+		"C:/Users/user one/Desktop/training-fast-anything/evals/projects/jsbsim_f16_multi/build/jsbsim/utils/aeromatic++/cmake_install.cmake"
+	],
+	"Parallel" : false
+}
