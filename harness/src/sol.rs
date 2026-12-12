@@ -259,6 +259,9 @@ pub fn design(c: &Contract, ce: &Ceil) -> Res<(Vec<KernelBound>, f64, f64)> {
     let mut total_launches = 0.0;
     for k in &c.kernels {
         let l = n.get(&k.name).copied().unwrap_or(0.0);
+        if l == 0.0 {
+            continue; // setup-only kernel: runs once before training, not part of a step
+        }
         let bytes = match &k.bytes {
             Some(b) => c.eval(b)?,
             None => {

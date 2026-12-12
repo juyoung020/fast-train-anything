@@ -95,6 +95,12 @@ impl Slots for Program {
         let ctl = self.ctl.load(std::sync::atomic::Ordering::Relaxed) as *const u8;
         (slots_gen::LAUNCH[k])(&b, idx, rng, flags, ctl, stream)
     }
+    fn setup(&self) -> &[usize] {
+        fta_gen::SETUP
+    }
+    fn inits(&self) -> &[(&'static str, f64)] {
+        fta_gen::INITS
+    }
     fn set_step_ctl(&self, ptr: u64) {
         self.ctl.store(ptr, std::sync::atomic::Ordering::Relaxed);
     }
@@ -110,8 +116,7 @@ impl Slots for Program {
             return Some(Err(fta_core::types::Error("contract declares no L3 statistics: give a buffer `truth: l3/<name>` (ep_return, ep_len, inv/<x>), optional count buffer `<buffer>_n`".into())));
         }
         Some((|| {
-            r.slots.init(&r.ctx, r.s(), r.base(), r.seed)?;
-            r.ctx.sync()?;
+            r.init_state()?;
             r.capture()?;
             let mut acc: std::collections::BTreeMap<String, Vec<f64>> = std::collections::BTreeMap::new();
             for _ in 0..iters {

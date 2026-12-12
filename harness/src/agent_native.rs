@@ -321,6 +321,16 @@ impl<'a> Flow<'a> {
         git(&wt, &["merge", "-q", "--no-edit", "main"]).map(|_| ())
     }
 
+    fn wt_has_work(&self, m: &str) -> bool {
+        let wt = self.wt(m);
+        if !wt.exists() {
+            return false;
+        }
+        let ahead = git(&wt, &["rev-list", "--count", "main..HEAD"]).map(|n| n.trim() != "0").unwrap_or(false);
+        let dirty = git(&wt, &["status", "--porcelain", "--untracked-files=no"]).map(|o| o.lines().any(|l| !l.ends_with("status.json"))).unwrap_or(false);
+        ahead || dirty
+    }
+
     fn commit_wt(&self, m: &str, msg: &str) -> Res<bool> {
         let wt = self.wt(m);
         if !wt.exists() {
@@ -329,7 +339,7 @@ impl<'a> Flow<'a> {
         let _ = git(&wt, &["checkout", "-q", "--", "status.json"]);
         git(&wt, &["add", "-A", "--", "."])?;
         // tfa verify's own outputs never travel with the module's work
-        let _ = git(&wt, &["reset", "-q", "--", "status.json", "verify.json", "verify_in", "verify_out"]);
+        let _ = git(&wt, &["reset", "-q", "--", "status.json", "verify.json", "verify_in", "verify_out", "Cargo.lock"]);
         if git(&wt, &["diff", "--cached", "--quiet"]).is_ok() {
             return Ok(false);
         }
@@ -355,6 +365,8 @@ impl<'a> Flow<'a> {
             return Ok((true, String::new()));
         }
         let mut c = crate::util::command_from(&cmd, &self.native())?;
+        // run_cmd looks for native/target/release: an inherited CARGO_TARGET_DIR must not move it
+        c.env("CARGO_TARGET_DIR", self.native().join("target"));
         if self.a.cpu {
             c.env("FTA_NO_CUDA", "1");
         }
@@ -426,7 +438,26 @@ impl<'a> Flow<'a> {
             self.save()?;
             return Ok(None);
         }
-        let speed = crate::baseline::speed_from(&summary, eps, &rel);
+        let mut speed = crate::baseline::speed_from(&summary, eps, &rel);
+        // the native runner times its own measured phase (graph launches of whole training steps, synced):
+        // `fta-final: N steps in X ms`. fta-prof infers the step from a kernel period when it finds no
+        // `fta_step` range, which can pick a sub-loop of the step; the runner's count is the step.
+        let log = std::fs::read_to_string(dir.join("target.log")).unwrap_or_default();
+        if let Some((n, ms)) = log.lines().filter_map(|l| {
+            let r = l.strip_prefix("fta-final: ")?;
+            let (n, rest) = r.split_once(" steps in ")?;
+            let (ms, _) = rest.split_once(" ms")?;
+            Some((n.trim().parse::<f64>().ok()?, ms.trim().parse::<f64>().ok()?))
+        }).last() {
+            if n > 0.0 && ms > 0.0 {
+                let sps = n / (ms / 1e3);
+                self.event(json!({"measure_step_source": {"runner_steps_per_s": sps, "fta_prof_steps_per_s": speed.steps_per_s, "fta_prof_step_source": summary["steps"]["source"]}}));
+                speed.steps_per_s = sps;
+                speed.env_steps_per_s = sps * eps as f64;
+                speed.step_median_us = 1e6 / sps;
+                speed.measure_steps = n as u64;
+            }
+        }
         save(&dir.parent().unwrap().join("speed.json"), &speed)?;
         self.state["measurements"].as_array_mut().unwrap().push(json!({"kind": "final", "round": round, "ok": true, "env_steps_per_s": speed.env_steps_per_s, "step_us": speed.step_median_us, "prof": rel, "commit": commit}));
         self.save()?;
@@ -517,7 +548,7 @@ impl<'a> Flow<'a> {
     fn replan(&mut self, why: &str, round: usize) -> Res<bool> {
         self.stage("replan")?;
         let task = format!("Re-split the contract (round {round}). The gap is structural, not inside one slot:\n{why}\n\
-            Change native/contract.yaml (fuse or split kernels, change buffers, layouts, streams) so the step moves fewer bytes and launches fewer passes; keep kernel names that survive so their slot bodies carry over. \
+            Change native/contract.yaml (fuse or split kernels, change buffers, layouts, streams, setup) so the gap closes and the step moves fewer bytes and launches fewer passes; keep kernel names that survive so their slot bodies carry over. \
             The flow then runs `tfa native new --force` and re-verifies. Do not edit slot files.");
         if !self.plan("replan", task)? {
             return Ok(false);
@@ -549,9 +580,18 @@ impl<'a> Flow<'a> {
         self.sol()?;
         // 3 plan
         self.stage("plan")?;
-        if !self.p(paths::CONTRACT).exists() || !self.check_contract()?.0 {
+        let generated = self.native().join("Cargo.toml").exists();
+        let (cok, ctext) = if self.p(paths::CONTRACT).exists() { self.check_contract()? } else { (false, String::new()) };
+        if generated && !cok {
+            // resume after the contract rules grew: fix the existing contract, regenerate (--force keeps
+            // slot bodies of surviving kernels), workers fill what changed
+            if !self.replan(&format!("`tfa contract check` fails on the existing native/contract.yaml:\n{ctext}"), 0)? {
+                self.save()?;
+                return Ok(Outcome::fail("planner: contract check never passed", "see .tfa/flow.json and tfa contract check"));
+            }
+        } else if !cok {
             let task = "Write native/contract.yaml for a new, fast native program computing what .tfa/baseline/spec.yaml records. \
-                Include an L3 statistics buffer (`truth: l3/<name>` for every name in .tfa/baseline/truth/l3.safetensors, with a count buffer `<buffer>_n`) so L3 can be verified. \
+                Include an L3 statistics buffer (`truth: l3/<name>` for every name in .tfa/baseline/truth/l3.safetensors, with a count buffer `<buffer>_n`) so L3 can be verified, and a `setup:` list plus `truth:`/`init:` for every persistent buffer so training starts from the reference's initial state (see contract.md, rule initial-state). \
                 Design it new for this hardware and the lower bounds in .tfa/sol.json; do not copy a contract from harness/tests/fixtures or another project (one kernel per reference function is a smell). \
                 Do not run `tfa native new` (the flow does).".to_string();
             if !self.plan("plan", task)? {
@@ -576,6 +616,9 @@ impl<'a> Flow<'a> {
             let bad = Self::failing_modules(&st);
             self.slot_modules().into_iter().filter(|m| bad.contains_key(m) || !st.modules.contains_key(m)).collect()
         };
+        // resume: a module whose worktree already carries agent work (committed or not) goes
+        // straight to merge/verify; the repair loop sends it back if it still fails
+        let todo: Vec<String> = todo.into_iter().filter(|m| !self.wt_has_work(m)).collect();
         self.workers(&todo, 0, "")?;
 
         // 6–8 merge, build, verify, measure, audit, repair

@@ -589,6 +589,12 @@ pub struct KernelInfo {
     for (n, b, cnt) in l3_buffers(c) {
         writeln!(s, "    (\"{n}\", \"{b}\", {cnt:?}),").unwrap();
     }
+    s += "];\n\n/// Setup: kernels launched once, eagerly, before the first step (indices into [`KERNELS`]).\npub const SETUP: &[usize] = &[";
+    s += &c.setup.iter().map(|n| format!("{} /* {n} */", ki(n))).collect::<Vec<_>>().join(", ");
+    s += "];\n\n/// Starting values of persistent buffers without a setup kernel: (buffer, value of every element).\npub const INITS: &[(&str, f64)] = &[\n";
+    for b in c.buffers.iter().filter(|b| b.init.is_some()) {
+        writeln!(s, "    (\"{}\", {:?}),", b.name, b.init.unwrap()).unwrap();
+    }
     s += "];\n\n";
     s += "/// One training step (`fta_step`), captured as one CUDA graph by the runner.\npub const ORDER: &[OrderStep] = &[\n";
     s += &order_rs(c, &c.order, 4, &ki)?;

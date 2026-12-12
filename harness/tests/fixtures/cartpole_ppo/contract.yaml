@@ -20,8 +20,8 @@ dims:
 buffers:
   # ---- sim
   - {name: state,    shape: [n_env, obs], dtype: f32, layout: soa, owner_module: sim, readers: [obs], lifetime: persistent, truth: physics_step/in/state}
-  - {name: ep_t,     shape: [n_env], dtype: i32, owner_module: sim, lifetime: persistent, doc: "steps since the env's last reset"}
-  - {name: ep_ret,   shape: [n_env], dtype: f32, owner_module: sim, lifetime: persistent}
+  - {name: ep_t,     shape: [n_env], dtype: i32, owner_module: sim, lifetime: persistent, truth: reset_done/out/1, doc: "steps since the env's last reset"}
+  - {name: ep_ret,   shape: [n_env], dtype: f32, owner_module: sim, lifetime: persistent, init: 0}
   - {name: ep_stats, shape: [3], dtype: f32, owner_module: sim, readers: [datapath], lifetime: iteration, doc: "sum of finished returns, sum of their lengths, count; reset_done zeroes it at t = 0"}
   - {name: rew_buf,  shape: [t_len, n_env], dtype: f32, owner_module: sim, readers: [algo], lifetime: iteration, truth: gae/in/rewards}
   - {name: done_buf, shape: [t_len, n_env], dtype: f32, owner_module: sim, readers: [algo], lifetime: iteration, truth: gae/in/dones}
@@ -36,11 +36,11 @@ buffers:
   - {name: train_h,  shape: [4, mb, hidden], dtype: f32, owner_module: policy, lifetime: step, doc: "tanh activations actor h1, h2, critic h1, h2 kept for backward"}
   - {name: grad,     shape: [n_params], dtype: f32, layout: opaque, owner_module: policy, readers: [algo], lifetime: step}
   # ---- algo
-  - {name: params,   shape: [n_params], dtype: f32, layout: opaque, owner_module: algo, readers: [policy], lifetime: persistent, doc: "flat, reference packing order"}
-  - {name: adam_m,   shape: [n_params], dtype: f32, layout: opaque, owner_module: algo, lifetime: persistent}
-  - {name: adam_v,   shape: [n_params], dtype: f32, layout: opaque, owner_module: algo, lifetime: persistent}
-  - {name: opt_step, shape: [1], dtype: i32, owner_module: algo, lifetime: persistent, doc: "number of the next update (starts at 1)"}
-  - {name: iter,     shape: [1], dtype: i32, owner_module: algo, lifetime: persistent, doc: "number of the current iteration (starts at 1)"}
+  - {name: params,   shape: [n_params], dtype: f32, layout: opaque, owner_module: algo, readers: [policy], lifetime: persistent, truth: policy_forward/in/params, doc: "flat, reference packing order"}
+  - {name: adam_m,   shape: [n_params], dtype: f32, layout: opaque, owner_module: algo, lifetime: persistent, init: 0}
+  - {name: adam_v,   shape: [n_params], dtype: f32, layout: opaque, owner_module: algo, lifetime: persistent, init: 0}
+  - {name: opt_step, shape: [1], dtype: i32, owner_module: algo, lifetime: persistent, init: 1, doc: "number of the next update (starts at 1)"}
+  - {name: iter,     shape: [1], dtype: i32, owner_module: algo, lifetime: persistent, init: 1, doc: "number of the current iteration (starts at 1)"}
   - {name: lr,       shape: [1], dtype: f32, owner_module: algo, lifetime: iteration}
   - {name: adv,      shape: [t_len, n_env], dtype: f32, owner_module: algo, lifetime: iteration}
   - {name: ret,      shape: [t_len, n_env], dtype: f32, owner_module: algo, lifetime: iteration}
@@ -58,6 +58,11 @@ buffers:
   - {name: log_stage, shape: [8], dtype: f32, owner_module: datapath, lifetime: iteration, doc: "pinned host staging: loss_stats, ep_stats"}
 
 kernels:
+  # ---- setup (once, before the first step)
+  - {name: init_params, module: algo, slot: elementwise, reads: [], writes: [params], launch: {over: [n_params]},
+     rng: [init_params.uniform], parts: [philox, injected_rng], doc: "initial parameters (reference init_params)"}
+  - {name: init_state, module: sim, slot: reset, reads: [], writes: [state, ep_t, ep_ret], launch: {over: [n_env]},
+     rng: [reset_done.uniform], parts: [philox, injected_rng], doc: "initial reset of every env (reference reset_done call 0)"}
   # ---- rollout (repeat t_len, index t)
   - {name: observe, module: obs, slot: observe, reads: [state], writes: [obs_buf], launch: {over: [n_env]}, parts: [tile], bound: memory,
      doc: "obs_buf[t] = state (reference observe)"}
@@ -87,6 +92,8 @@ kernels:
      parts: [fused_adamw, reduce], bound: memory, doc: "global-norm clip then AdamW (reference clip_grad_norm + adamw_update), opt_step += 1"}
   # ---- logging, off the critical path
   - {name: log_copy, module: datapath, slot: io, stream: aux, reads: [loss_stats, ep_stats], writes: [log_stage], launch: {kind: copy, over: [8]}, parts: [async_io]}
+
+setup: [init_params, init_state]
 
 order:
   - repeat: t_len
@@ -172,10 +179,10 @@ l1_cases:
     expect: {params: adamw_update/out/0@0, adam_m: adamw_update/out/1@0, adam_v: adamw_update/out/2@0}
 
 modules:
-  sim:      {dir: sim,      owns_files: ["sim/**"],      slots: [sim_step, reset_done]}
+  sim:      {dir: sim,      owns_files: ["sim/**"],      slots: [init_state, sim_step, reset_done]}
   obs:      {dir: obs,      owns_files: ["obs/**"],      slots: [observe]}
   policy:   {dir: policy,   owns_files: ["policy/**"],   slots: [policy_fwd, policy_value, train_fwd, policy_bwd]}
-  algo:     {dir: algo,     owns_files: ["algo/**"],     slots: [gae, iter_setup, gather_mb, ppo_loss, adamw]}
+  algo:     {dir: algo,     owns_files: ["algo/**"],     slots: [init_params, gae, iter_setup, gather_mb, ppo_loss, adamw]}
   runner:   {dir: runner,   owns_files: ["runner/**"]}
   datapath: {dir: datapath, owns_files: ["datapath/**"], slots: [log_copy]}
   verify:   {dir: verify,   owns_files: ["verify/**"]}

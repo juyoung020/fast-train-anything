@@ -43,6 +43,10 @@ pub struct StepFn {
     pub calls: u64,
     /// calls whose inputs/outputs are in truth/ (0..calls_recorded)
     pub calls_recorded: u64,
+    /// calls made before the training loop (initial reset): the native build makes them in `setup:`,
+    /// so its L2 call `c` is the reference's call `c + calls_before_training`
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub calls_before_training: u64,
     pub inputs: Vec<TensorSpec>,
     pub outputs: Vec<TensorSpec>,
 }
@@ -130,4 +134,8 @@ impl Spec {
     pub fn rng_site(&self, name: &str) -> Option<&RngSite> {
         self.rng_sites.iter().find(|s| s.name == name)
     }
+}
+
+fn is_zero(v: &u64) -> bool {
+    *v == 0
 }

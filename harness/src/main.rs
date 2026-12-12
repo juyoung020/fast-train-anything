@@ -483,6 +483,8 @@ fn main() {
 fn real_main() -> i32 {
     let cli = Cli::parse();
     let project = cli.project.clone().unwrap_or_else(|| std::env::current_dir().expect("cwd"));
+    // absolute: child processes (native binary, agents) run in other directories
+    let project = if project.is_absolute() { project } else { std::env::current_dir().expect("cwd").join(project) };
     let j = cli.json;
     let env = Env { project: project.clone(), root: cli.root.clone(), json: j };
     match cli.cmd {

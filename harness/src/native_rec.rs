@@ -107,9 +107,23 @@ pub struct Binary {
     pub image_base: u64,
 }
 
+/// `gimli::DwTag` (0.32) has no `Default`; compares and matches like the tag it wraps.
+#[derive(Clone, Copy, Debug)]
+struct DwTagD(gimli::DwTag);
+impl Default for DwTagD {
+    fn default() -> Self {
+        DwTagD(gimli::DwTag(0))
+    }
+}
+impl PartialEq<gimli::DwTag> for DwTagD {
+    fn eq(&self, o: &gimli::DwTag) -> bool {
+        self.0 == *o
+    }
+}
+
 #[derive(Clone, Debug, Default)]
 struct Node {
-    tag: gimli::DwTag,
+    tag: DwTagD,
     parent: Option<usize>,
     children: Vec<usize>,
     name: Option<String>,
@@ -184,15 +198,15 @@ fn load_unit<'a>(dwarf: &gimli::Dwarf<R<'a>>, unit: &gimli::Unit<R<'a>>) -> Res<
         while stack.len() as isize > depth {
             stack.pop();
         }
-        let mut n = Node { tag: e.tag(), parent: stack.last().copied(), ..Default::default() };
+        let mut n = Node { tag: DwTagD(e.tag()), parent: stack.last().copied(), ..Default::default() };
         let idx = nodes.len();
         let mut attrs = e.attrs();
         while let Some(a) = attrs.next().map_err(ge)? {
             let v = a.value();
             match a.name() {
-                gimli::DW_AT_name => n.name = dwarf.attr_string(unit, v).ok().map(|s| s.to_string_lossy().map(|c| c.into_owned()).unwrap_or_default()),
+                gimli::DW_AT_name => n.name = dwarf.attr_string(unit, v).ok().map(|s| s.to_string_lossy().into_owned()),
                 gimli::DW_AT_linkage_name | gimli::DW_AT_MIPS_linkage_name => {
-                    n.linkage = dwarf.attr_string(unit, v).ok().map(|s| s.to_string_lossy().map(|c| c.into_owned()).unwrap_or_default())
+                    n.linkage = dwarf.attr_string(unit, v).ok().map(|s| s.to_string_lossy().into_owned())
                 }
                 gimli::DW_AT_type | gimli::DW_AT_specification | gimli::DW_AT_abstract_origin => {
                     let which = match a.name() { gimli::DW_AT_type => 0, gimli::DW_AT_specification => 1, _ => 2 };
@@ -262,10 +276,10 @@ fn load_unit<'a>(dwarf: &gimli::Dwarf<R<'a>>, unit: &gimli::Unit<R<'a>>) -> Res<
                 let mut p = String::new();
                 if let Some(d) = f.directory(h) {
                     if let Ok(d) = dwarf.attr_string(unit, d) {
-                        p = d.to_string_lossy().map(|c| c.into_owned()).unwrap_or_default();
+                        p = d.to_string_lossy().into_owned();
                     }
                 }
-                let name = dwarf.attr_string(unit, f.path_name()).ok().map(|s| s.to_string_lossy().map(|c| c.into_owned()).unwrap_or_default()).unwrap_or_default();
+                let name = dwarf.attr_string(unit, f.path_name()).ok().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
                 if Path::new(&name).is_absolute() || p.is_empty() { name } else { format!("{p}/{name}") }
             });
             files.push(s.unwrap_or_default());
@@ -286,7 +300,7 @@ impl<'u> TypeWalk<'u> {
     fn strip(&self, mut t: usize, konst: &mut bool) -> usize {
         for _ in 0..32 {
             let n = &self.u.nodes[t];
-            match n.tag {
+            match n.tag.0 {
                 gimli::DW_TAG_typedef | gimli::DW_TAG_volatile_type | gimli::DW_TAG_restrict_type | gimli::DW_TAG_atomic_type => {}
                 gimli::DW_TAG_const_type => *konst = true,
                 _ => return t,
@@ -301,7 +315,7 @@ impl<'u> TypeWalk<'u> {
     fn arith(&self, t: usize) -> Option<&'static str> {
         let n = &self.u.nodes[t];
         let sz = n.byte_size.unwrap_or(0);
-        match n.tag {
+        match n.tag.0 {
             gimli::DW_TAG_base_type => match (n.encoding?, sz) {
                 (4, 8) => Some("f64"),
                 (4, 4) => Some("f32"),
@@ -358,7 +372,7 @@ impl<'u> TypeWalk<'u> {
             return;
         }
         let n = self.u.nodes[t].clone();
-        match n.tag {
+        match n.tag.0 {
             gimli::DW_TAG_array_type => {
                 let dims: Vec<i64> = n.children.iter().filter(|&&c| self.u.nodes[c].tag == gimli::DW_TAG_subrange_type).map(|&c| self.u.nodes[c].count.unwrap_or(0)).collect();
                 if dims.is_empty() || dims.iter().any(|&d| d <= 0) {
@@ -369,7 +383,7 @@ impl<'u> TypeWalk<'u> {
                 let et = self.strip(et, &mut k2);
                 if let Some(dt) = self.arith(et) {
                     self.push(Leaf { name: name.into(), io, writable: writable && !k2, dtype: dt, dims, term: 'A', root, ops: ops.to_vec() });
-                } else if matches!(self.u.nodes[et].tag, gimli::DW_TAG_structure_type | gimli::DW_TAG_class_type) {
+                } else if matches!(self.u.nodes[et].tag.0, gimli::DW_TAG_structure_type | gimli::DW_TAG_class_type) {
                     let total: i64 = dims.iter().product();
                     let esz = self.u.nodes[et].byte_size.unwrap_or(0) as i64;
                     if total <= 16 && esz > 0 {
@@ -411,7 +425,7 @@ impl<'u> TypeWalk<'u> {
                     if off != 0 {
                         o.push(Op::Add(off));
                     }
-                    match m.tag {
+                    match m.tag.0 {
                         gimli::DW_TAG_inheritance => self.walk(mt, name, root, &o, io, writable, depth + 1),
                         gimli::DW_TAG_member => {
                             let mn = m.name.clone().unwrap_or_default();
@@ -435,7 +449,7 @@ fn qualify(nodes: &[Node], i: usize) -> String {
     let mut p = nodes[i].parent;
     while let Some(j) = p {
         let n = &nodes[j];
-        if matches!(n.tag, gimli::DW_TAG_namespace | gimli::DW_TAG_class_type | gimli::DW_TAG_structure_type | gimli::DW_TAG_union_type) {
+        if matches!(n.tag.0, gimli::DW_TAG_namespace | gimli::DW_TAG_class_type | gimli::DW_TAG_structure_type | gimli::DW_TAG_union_type) {
             parts.push(n.name.clone().unwrap_or_else(|| "(anonymous)".into()));
         }
         p = n.parent;
@@ -494,7 +508,7 @@ pub fn analyze(exe: &Path, counts: &BTreeMap<String, i64>, with_leaves: bool) ->
             if let Ok(root) = c.root() {
                 if let Ok(Some(v)) = root.entry().attr_value(gimli::DW_AT_producer) {
                     if let Ok(s) = dwarf.attr_string(&unit, v) {
-                        bin.producers.push(s.to_string_lossy().map(|c| c.into_owned()).unwrap_or_default());
+                        bin.producers.push(s.to_string_lossy().into_owned());
                     }
                 }
             }
@@ -577,7 +591,7 @@ pub fn analyze(exe: &Path, counts: &BTreeMap<String, i64>, with_leaves: bool) ->
                         let st = w.strip(pt, &mut k);
                         let sn = &un.nodes[st];
                         let label = if artificial && pname == "this" { "self".to_string() } else { pname.clone() };
-                        match sn.tag {
+                        match sn.tag.0 {
                             gimli::DW_TAG_pointer_type | gimli::DW_TAG_reference_type | gimli::DW_TAG_rvalue_reference_type => {
                                 let Some(inner) = sn.ty else { continue };
                                 let mut kc = false;
@@ -1396,7 +1410,7 @@ pub fn run(env: &Env, a: &BaselineArgs) -> Res<Outcome> {
                 state.push(TensorSpec { name: l.name.clone(), shape: shape_of(&l.name), dtype: dt(l.dtype), role: role(l) });
             }
         }
-        step_fns.push(StepFn { name: f.name.clone(), where_: f.where_.clone(), clock: clock(i).into(), calls: m["calls"].as_u64().unwrap_or(0),
+        step_fns.push(StepFn { calls_before_training: 0, name: f.name.clone(), where_: f.where_.clone(), clock: clock(i).into(), calls: m["calls"].as_u64().unwrap_or(0),
             calls_recorded: m["calls_recorded"].as_u64().unwrap_or(0), inputs: ts(1), outputs: ts(2) });
     }
     let by_rva: HashMap<u64, usize> = bin.fns.iter().enumerate().map(|(i, f)| (f.rva, i)).collect();

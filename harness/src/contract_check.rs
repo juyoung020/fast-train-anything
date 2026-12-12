@@ -5,6 +5,9 @@
 //! - `owner`: one declaration per buffer; only kernels of the owner module write it; every reading
 //!   module is the owner or listed in `readers` (both sides declare the boundary)
 //! - `read-before-write`: in `order`, a non-persistent buffer is written before it is read
+//! - `initial-state`: every persistent buffer a kernel reads names where its starting value comes
+//!   from: for L2 `truth: <fn>/in|out/<x>` (staged at call 0) or `init: <number>`; for training a
+//!   `setup:` kernel that writes it or `init`
 //! - `event`: a read whose last writer runs on another stream waits on an event recorded at/after it
 //! - `technique`: flag technique ids exist in the ontology (`index.json` ∪ `TECHNIQUES.md`)
 //! - `module-files`: `owns_files` globs of two modules never overlap
@@ -171,8 +174,13 @@ pub fn check(c: &Contract, spec: Option<&Spec>, vocab: &Vocab, techniques: &BTre
             out.push(p("order", format!("order names kernel={n}, which is not declared"), "declare it under kernels:"));
         }
     }
+    for n in &c.setup {
+        if c.kernel(n).is_none() {
+            out.push(p("order", format!("setup names kernel={n}, which is not declared"), "declare it under kernels:"));
+        }
+    }
     for k in &c.kernels {
-        if !ord.contains(&k.name) {
+        if !ord.contains(&k.name) && !c.setup.contains(&k.name) {
             out.push(p("order", format!("kernel={} never runs (not in order)", k.name), "add it to order: or remove it"));
         }
     }
@@ -257,6 +265,28 @@ pub fn check(c: &Contract, spec: Option<&Spec>, vocab: &Vocab, techniques: &BTre
         }
         for b in &k.writes {
             last_writer.insert(b.as_str(), i);
+        }
+    }
+    for b in &c.buffers {
+        let read = c.kernels.iter().any(|k| k.reads.contains(&b.name));
+        let truth = b.truth.as_deref().filter(|t| !t.starts_with("l3/"));
+        if b.lifetime != Lifetime::Persistent || !read || b.init.is_some() {
+            continue;
+        }
+        let set = c.setup.iter().filter_map(|n| c.kernel(n)).any(|k| k.writes.contains(&b.name));
+        let mut miss = vec![];
+        if truth.is_none() {
+            miss.push("no truth: (L2 starts from the recorded state and cannot stage it)");
+        }
+        if !set {
+            miss.push("no setup: kernel writes it (training starts from nothing)");
+        }
+        if !miss.is_empty() {
+            out.push(p(
+                "initial-state",
+                format!("buffer={} (persistent, read) has no starting value: {}", b.name, miss.join("; ")),
+                "give init: <number>, or truth: <fn>/in|out/<x> (its recorded value at call 0) plus a setup: kernel that writes it (parameter init, initial env reset)",
+            ));
         }
     }
     for b in &c.buffers {

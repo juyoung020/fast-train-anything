@@ -329,7 +329,7 @@ def load_spec(b):
         return {}
 
 
-def do_l3(b):
+def do_l3(b, out=None):
     """Per-episode return and length -> truth/l3.safetensors {ep_return, ep_len}; spec invariants.
     Preferred source: per env step, a float [n_env] reward output of a simulation function (one that outputs
     sim state, or is named *reward*) paired with the `done` input of the reset function; else a recorded
@@ -471,7 +471,9 @@ def do_l3(b):
     if not tensors:
         raise RuntimeError("no reward/done source and no finished episode recorded: L3 truth not derivable "
                            "(record longer: tfa baseline --k <more steps>)")
-    R.write_st(os.path.join(b.base, "truth", "l3.safetensors"), tensors, {"source": source or ""})
+    R.write_st(out or os.path.join(b.base, "truth", "l3.safetensors"), tensors, {"source": source or ""})
+    if out:
+        return {"episodes": len(lens), "source": source}
     sp = os.path.join(b.base, "spec.yaml")
     if os.path.exists(sp):
         t = open(sp, encoding="utf-8").read()
@@ -512,6 +514,24 @@ def do_check_rng(b):
     with open(os.path.join(b.base, "truth", "replay.json"), "w") as f:
         json.dump(rep, f, indent=1)
     return rep
+
+
+def do_l3_heldout(b):
+    """L3 statistics of every held-out recording -> heldout/l3_seed<S>.safetensors: the reference's own
+    seed-to-seed spread, which L3 needs to tell a different RNG stream from a different algorithm."""
+    d = os.path.join(b.base, "heldout")
+    res = {}
+    keep = b.truth
+    try:
+        for f in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+            m = re.fullmatch(r"seed(\d+)\.safetensors", f)
+            if not m:
+                continue
+            b.truth = R.StFile(os.path.join(d, f))
+            res[f] = do_l3(b, out=os.path.join(d, f"l3_seed{m.group(1)}.safetensors"))
+    finally:
+        b.truth = keep
+    return res
 
 
 def do_heldout(b, s):
@@ -567,6 +587,43 @@ def do_horizon(b, ulp):
     h = min(per.values()) if per else 0
     rep = {"seed": b.seed, "perturb_ulp": ulp, "perturb_dtype": "f32", "h": h, "unit": "env-step calls after the perturbation",
            "per_name": per}
+    return horizon_lowp(b, rep)
+
+
+def horizon_lowp(b, rep):
+    """A one-off perturbation of the initial state underestimates how fast rounding that differs in every op
+    (a native build at the low precision) leaves the trajectory: the reference's own low-precision re-run
+    (truth_lowp) is that case. h_lowp = first env-step call where an integer/bool output of an env-clock
+    function (actions, done flags, counters) differs between truth and truth_lowp; h = min(h_perturb, h_lowp)."""
+    lp = os.path.join(b.base, "truth_lowp", f"seed{b.seed}.safetensors")
+    rep.setdefault("h_perturb", rep.get("h", 0))
+    if os.path.exists(lp):
+        low = R.StFile(lp)
+        spec = load_spec(b)
+        env = {f["name"] for f in spec.get("step_fns", []) if f.get("clock") == "env_step"}
+        pre = b.calls.get("pre", {})
+        hl = None
+        per = {}
+        for fname, info in b.calls["fns"].items():
+            if fname not in env:
+                continue
+            c0 = pre.get(fname, 0)
+            for n in info["out_order"]:
+                for c in range(c0, info["calls_recorded"]):
+                    t = f"{fname}/out/{n}@{c}"
+                    if t not in b.truth or t not in low:
+                        break
+                    a = b.truth.get(t)
+                    if a.dtype.kind == "f":
+                        break
+                    if not np.array_equal(a, low.get(t)):
+                        per[f"{fname}/out/{n}"] = c - c0
+                        hl = c - c0 if hl is None else min(hl, c - c0)
+                        break
+        if hl is not None:
+            rep["h_lowp"] = hl
+            rep["per_name_lowp"] = per
+            rep["h"] = min(rep["h_perturb"], hl)
     with open(os.path.join(b.base, "horizon.json"), "w") as f:
         json.dump(rep, f, indent=1)
     return rep
@@ -579,6 +636,8 @@ def main(argv=None):
     ap.add_argument("--lowp", choices=["auto", "f32", "bf16", "f16"])
     ap.add_argument("--seed", type=int, action="append", default=[])
     ap.add_argument("--heldout-seeds", type=int, default=0, help="seeds recorded_seed+1 .. +N")
+    ap.add_argument("--horizon-lowp", action="store_true", help="only fold the low-precision re-run's divergence into an existing horizon.json")
+    ap.add_argument("--l3-heldout", action="store_true", help="only (re)derive heldout/l3_seed<S>.safetensors from existing held-out recordings")
     ap.add_argument("--perturb-ulp", type=int, default=0)
     ap.add_argument("--insensitive", action="store_true")
     ap.add_argument("--all", action="store_true", help="--check-rng --lowp auto --heldout-seeds 2 --perturb-ulp 1 --insensitive")
@@ -608,6 +667,10 @@ def main(argv=None):
     seeds = list(a.seed) + [b.seed + i for i in range(1, a.heldout_seeds + 1)]
     if seeds:
         step("heldout", lambda: [do_heldout(b, s) for s in seeds])
+    if a.horizon_lowp:
+        step("horizon_lowp", lambda: horizon_lowp(b, json.load(open(os.path.join(b.base, "horizon.json")))))
+    if seeds or a.l3_heldout:
+        step("l3_heldout", lambda: do_l3_heldout(b))
     if a.perturb_ulp:
         step("horizon", lambda: {k: v for k, v in do_horizon(b, a.perturb_ulp).items() if k != "per_name"})
     summary["errors"] = errors

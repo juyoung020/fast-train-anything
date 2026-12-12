@@ -247,7 +247,13 @@ impl<'r, 'a, S: Slots> VerifyHarness<'r, 'a, S> {
         let want: std::collections::BTreeSet<&str> = case.outputs.iter().map(|s| s.as_str()).collect();
         let mut rec = Tensors::new();
         let mut calls: BTreeMap<String, u64> = BTreeMap::new();
+        // the staged state is the state after `setup:` (truth @0): setup kernels already drew their calls
         let mut site_calls: BTreeMap<String, u64> = BTreeMap::new();
+        for &k in self.r.slots.setup() {
+            for s in self.r.slots.kernels()[k].rng {
+                *site_calls.entry(s.to_string()).or_default() += 1;
+            }
+        }
         let order = self.r.slots.order().to_vec();
         for _ in 0..case.iters {
             self.walk_l2(case, &order, 0, &want, &mut rec, &mut calls, &mut site_calls, rtruth.as_ref())?;

@@ -560,10 +560,38 @@ fn plan(cx: &mut Ctx, sel: &Sel) -> Res<Vec<Planned>> {
 }
 
 /// Truth names L2 compares: outputs of the spec's env-step functions present in that seed's file.
+/// Reference calls made before training for the function of truth name `tn` (`<fn>/out/<x>@<c>`).
+fn pre_calls(cx: &Ctx, tn: &str) -> u64 {
+    let f = tn.split('/').next().unwrap_or("");
+    cx.spec.as_ref().and_then(|s| s.step_fns.iter().find(|x| x.name == f)).map(|x| x.calls_before_training).unwrap_or(0)
+}
+
+/// Reference tensor recorded by native L2 call `tn`: setup kernels made the pre-training calls, so the
+/// binary's call `c` (counted from the first training step) is the reference's `c + calls_before_training`.
+fn ref_name(cx: &Ctx, tn: &str) -> String {
+    let (b, c) = tn.rsplit_once('@').unwrap_or((tn, "0"));
+    format!("{b}@{}", c.parse::<u64>().unwrap_or(0) + pre_calls(cx, tn))
+}
+
 fn l2_names(cx: &mut Ctx, seed: u64, held: bool) -> Vec<String> {
     let fns: Vec<String> = cx.spec.as_ref().map(|s| s.step_fns.iter().filter(|f| f.clock == "env_step").map(|f| format!("{}/out/", f.name)).collect()).unwrap_or_default();
+    // only tensors some contract buffer holds (the binary records exactly those)
+    let mapped: BTreeSet<String> = crate::codegen::l2_outputs(&cx.contract).into_values().flatten().map(|(t, _)| t).collect();
     let p = cx.hi_path(seed, held);
-    let mut v: Vec<String> = cx.file(&p).map(|f| f.keys().filter(|k| fns.iter().any(|p| k.starts_with(p.as_str()))).cloned().collect()).unwrap_or_default();
+    let mut v: Vec<String> = cx
+        .file(&p)
+        .map(|f| f.keys().filter(|k| fns.iter().any(|p| k.starts_with(p.as_str())) && (mapped.is_empty() || mapped.contains(k.split('@').next().unwrap_or("")))).cloned().collect())
+        .unwrap_or_default();
+    // native names: call numbers counted from the first training step
+    let v0 = std::mem::take(&mut v);
+    v = v0
+        .into_iter()
+        .filter(|k| call_of(k) >= pre_calls(cx, k))
+        .map(|k| {
+            let (b, c) = k.rsplit_once('@').unwrap_or((&k, "0"));
+            format!("{b}@{}", c.parse::<u64>().unwrap_or(0) - pre_calls(cx, &k))
+        })
+        .collect();
     v.sort_by_key(|k| (k.split('@').next().unwrap_or("").to_string(), call_of(k)));
     v
 }
@@ -618,6 +646,10 @@ fn stage(cx: &mut Ctx, plan: &mut [Planned], in_dir: &Path, replay: &[String]) -
                         if let Some(t) = cx.tensor(&hi, &format!("{tn}@0")) {
                             ins.insert(b.name.clone(), to_buffer_dtype(cx, &b.name, t));
                         }
+                    } else if let (Some(v), Some(dt)) = (b.init, cx.dtype(&b.name)) {
+                        let shape: Vec<usize> = b.shape.iter().map(|d| cx.contract.eval(d).map(|x| x as usize)).collect::<Res<_>>()?;
+                        let n: usize = shape.iter().product();
+                        ins.insert(b.name.clone(), T::from_f64(dt, shape, &vec![v; n]));
                     }
                 }
             }
@@ -997,6 +1029,7 @@ fn compare_l2(cx: &mut Ctx, p: &Planned, out_dir: &Path, horizon: u64) -> CaseRe
     let outs = st::read(&of).ok();
     let mut m: Option<Mismatch> = None;
     let mut pools: BTreeMap<String, (Vec<f64>, Vec<f64>)> = BTreeMap::new();
+    let mut ref_pools: BTreeMap<String, Vec<Vec<f64>>> = BTreeMap::new();
     let mut exact_n = 0;
     let mk = |tn: &str, hint: String| Mismatch {
         layer: "L2".into(),
@@ -1013,16 +1046,17 @@ fn compare_l2(cx: &mut Ctx, p: &Planned, out_dir: &Path, horizon: u64) -> CaseRe
         m = Some(mk("", "no L2 truth (env-step function outputs) recorded -> run tfa baseline".into()));
     }
     for tn in &p.staged.outputs {
-        let Some(hi) = cx.tensor(&hi_p, tn) else { continue };
+        let rn = ref_name(cx, tn);
+        let Some(hi) = cx.tensor(&hi_p, &rn) else { continue };
         let got = outs.as_ref().and_then(|o| o.get(tn));
         let c = call_of(tn);
         if c < horizon {
             exact_n += 1;
             let vis_lo = cx.lo_path(cx.visible_seed);
             let vis_hi = cx.hi_path(cx.visible_seed, false);
-            let lo = match cx.tensor(&lo_p, tn) {
+            let lo = match cx.tensor(&lo_p, &rn) {
                 Some(l) if l.numel() == hi.numel() => Lo::Elem(l),
-                _ => match (cx.tensor(&vis_lo, tn), cx.tensor(&vis_hi, tn)) {
+                _ => match (cx.tensor(&vis_lo, &rn), cx.tensor(&vis_hi, &rn)) {
                     (Some(l), Some(h)) if l.numel() == h.numel() => Lo::MaxAbs((0..l.numel()).map(|i| (l.get(i) - h.get(i)).abs()).filter(|x| x.is_finite()).fold(0.0, f64::max)),
                     _ => Lo::None,
                 },
@@ -1051,6 +1085,19 @@ fn compare_l2(cx: &mut Ctx, p: &Planned, out_dir: &Path, horizon: u64) -> CaseRe
             }
         } else {
             let base = tn.split('@').next().unwrap_or(tn).to_string();
+            // the reference's own spread after the horizon: its recorded seeds over the same calls
+            let mut seeds: Vec<(u64, bool)> = vec![(cx.visible_seed, false)];
+            seeds.extend(cx.heldout_seeds.iter().map(|x| (*x, true)));
+            for (i, (sd, held)) in seeds.into_iter().enumerate() {
+                let hp = cx.hi_path(sd, held);
+                if let Some(t) = cx.tensor(&hp, &rn) {
+                    let r = ref_pools.entry(base.clone()).or_default();
+                    if r.len() <= i {
+                        r.resize(i + 1, vec![]);
+                    }
+                    r[i].extend(t.to_f64());
+                }
+            }
             let e = pools.entry(base).or_default();
             e.1.extend(hi.to_f64());
             match got {
@@ -1066,9 +1113,35 @@ fn compare_l2(cx: &mut Ctx, p: &Planned, out_dir: &Path, horizon: u64) -> CaseRe
     let mut ks = serde_json::Map::new();
     for (base, (a, b)) in &pools {
         let (d, pv) = ks_2samp(a, b);
-        ks.insert(base.clone(), json!({"d": d, "p": pv, "n": a.len()}));
-        if pv < KS_P && m.is_none() {
-            let mut mm = mk(base, format!("after the horizon the distribution of {base} differs (KS p={pv:.2e} < {KS_P})"));
+        // steps of one trajectory are not iid: a bare KS p-value rejects the reference against its own
+        // other seeds. With >= 2 recorded seeds the bound is the largest KS distance between them.
+        let rp: Vec<&Vec<f64>> = ref_pools.get(base).map(|v| v.iter().filter(|x| !x.is_empty()).collect()).unwrap_or_default();
+        let d_ref = if rp.len() >= 2 {
+            let mut mx = 0.0f64;
+            for i in 0..rp.len() {
+                for j in i + 1..rp.len() {
+                    mx = mx.max(ks_2samp(rp[i], rp[j]).0);
+                }
+            }
+            Some(mx)
+        } else {
+            None
+        };
+        // native = one more exchangeable run: its median distance to the reference seeds (as in L3), not
+        // its distance to one seed (that alone exceeds the max of 3 reference pairs ~1 time in 4 by chance)
+        let d_med = if rp.len() >= 2 {
+            let mut v: Vec<f64> = rp.iter().map(|r| ks_2samp(a, r).0).collect();
+            v.sort_by(|x, y| x.total_cmp(y));
+            v[v.len() / 2]
+        } else {
+            d
+        };
+        ks.insert(base.clone(), json!({"d": d, "p": pv, "n": a.len(), "d_native_median": d_med, "d_ref_seeds": d_ref, "ref_seeds": rp.len()}));
+        let d = d_med;
+        let bad = match d_ref { Some(r) => d > r, None => pv < KS_P };
+        if bad && m.is_none() {
+            let why = match d_ref { Some(r) => format!("KS distance {d:.4} > {r:.4}, the largest between the reference's own seeds"), None => format!("KS p={pv:.2e} < {KS_P}") };
+            let mut mm = mk(base, format!("after the horizon the distribution of {base} differs ({why})"));
             mm.err = d;
             m = Some(mm);
         }
@@ -1107,9 +1180,32 @@ fn compare_l3(cx: &mut Ctx, p: &Planned, out_dir: &Path) -> CaseResult {
         let (a, b) = (g.to_f64(), t.to_f64());
         let (d, pv) = ks_2samp(&a, &b);
         let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len().max(1) as f64;
-        ks.insert(n.clone(), json!({"d": d, "p": pv, "native_mean": mean(&a), "ref_mean": mean(&b), "n_native": a.len(), "n_ref": b.len()}));
-        if pv < KS_P && m.is_none() {
-            let mut mm = mk(n, format!("{n} distribution differs: mean {:.4} vs reference {:.4} (KS p={pv:.2e})", mean(&a), mean(&b)));
+        // the reference's own seed-to-seed spread (heldout/l3_seed<S>): episodes of one run are not iid,
+        // so a KS p-value alone rejects the reference against itself. With >= 2 reference seeds the native
+        // run passes when its median KS distance to them is within the largest distance between them.
+        let mut refs: Vec<Vec<f64>> = vec![b.clone()];
+        for s in cx.heldout_seeds.clone() {
+            if let Some(v) = cx.file(&cx.heldout_dir.join(format!("l3_seed{s}.safetensors"))).and_then(|f| f.get(n)).map(|t| t.to_f64()) {
+                refs.push(v);
+            }
+        }
+        let calibrated = refs.len() >= 2;
+        let (mut d_nat, mut d_ref) = (vec![], 0.0f64);
+        for (i, r) in refs.iter().enumerate() {
+            d_nat.push(ks_2samp(&a, r).0);
+            for q in &refs[i + 1..] {
+                d_ref = d_ref.max(ks_2samp(r, q).0);
+            }
+        }
+        d_nat.sort_by(|x, y| x.total_cmp(y));
+        let d_med = d_nat[d_nat.len() / 2];
+        let ref_means: Vec<f64> = refs.iter().map(|r| mean(r)).collect();
+        ks.insert(n.clone(), json!({"d": d, "p": pv, "native_mean": mean(&a), "ref_mean": mean(&b), "n_native": a.len(), "n_ref": b.len(),
+            "ref_seeds": refs.len(), "d_native_median": d_med, "d_ref_max": d_ref, "ref_seed_means": ref_means}));
+        let bad = if calibrated { d_med > d_ref } else { pv < KS_P };
+        if bad && m.is_none() {
+            let why = if calibrated { format!("KS distance {d_med:.3} to the reference seeds > {d_ref:.3} between them") } else { format!("KS p={pv:.2e}") };
+            let mut mm = mk(n, format!("{n} distribution differs: mean {:.4} vs reference {:.4} ({why}; reference seed means {:?})", mean(&a), mean(&b), ref_means.iter().map(|x| (x * 10.0).round() / 10.0).collect::<Vec<_>>()));
             mm.got = mean(&a);
             mm.want = mean(&b);
             mm.err = d;
@@ -1259,6 +1355,13 @@ pub fn verify(env: &Env, a: &VerifyArgs, may_write_status: bool) -> Res<RunResul
         return Ok(RunResult { text: format!("verify: FAIL setup\nFAIL setup problem size {}\nowner: {}   reproduce: tfa contract check\nhint: {}", size_bad.join(" "), m.owner, m.hint), report: rep });
     }
     let mut plan = plan(&mut cx, &sel)?;
+    if plan.is_empty() && sel.module.is_some() && sel.case.is_none() {
+        // a module whose kernels have no L1 case (e.g. logging copies): nothing to check in isolation;
+        // L2/L3 of the whole step cover it
+        let rep = VerifyReport { verdict: "pass".into(), flags_off, replay, ..Default::default() };
+        rt::save(&env.path(&a.out), &rep)?;
+        return Ok(RunResult { text: format!("verify: PASS  module {} has no L1 case; it is checked by L2/L3 of the full step", sel.module.clone().unwrap_or_default()), report: rep });
+    }
     if plan.is_empty() {
         return Err(format!("no verification case selected (layers {:?}, module {:?}, case {:?})", sel.layers, sel.module, sel.case));
     }

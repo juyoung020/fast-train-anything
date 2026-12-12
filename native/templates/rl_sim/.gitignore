@@ -1,3 +1,4 @@
 target/
 verify_in/
 verify_out/
+Cargo.lock

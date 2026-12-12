@@ -215,9 +215,12 @@ pub fn detect_steps(s: &Session) -> Steps {
         let n = seq.len().min(20_000);
         if n >= 4 {
             let maxp = (n / 2).min(4096);
+            // a step's kernel sequence repeats exactly; inner loops (a rollout body repeated t_len times)
+            // also repeat at their own short period, but break at every step boundary. 0.9 picked the
+            // inner loop (a fraction of the step); demand a near-exact repeat so the whole step wins.
             let period = (1..=maxp).find(|&p| {
                 let m = (0..n - p).filter(|&i| seq[i] == seq[i + p]).count();
-                m as f64 >= 0.9 * (n - p) as f64
+                m as f64 >= 0.995 * (n - p) as f64
             });
             if let Some(p) = period {
                 let mut i = 0;

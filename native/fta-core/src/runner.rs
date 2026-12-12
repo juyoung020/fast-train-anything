@@ -162,6 +162,14 @@ pub trait Slots {
     fn init(&self, _ctx: &Ctx, _s: &Stream, _base: u64, _seed: u64) -> Res<()> {
         Ok(())
     }
+    /// Contract `setup:` kernels (indices into [`Slots::kernels`]), launched once before training.
+    fn setup(&self) -> &[usize] {
+        &[]
+    }
+    /// Contract `init:` values: (buffer, value of every element), written before the setup kernels.
+    fn inits(&self) -> &[(&'static str, f64)] {
+        &[]
+    }
     /// Metrics for `--fta-train` CSV: (name, buffer name), fp32 buffers.
     fn metrics(&self) -> Vec<(&'static str, &'static str)> {
         vec![]
@@ -327,6 +335,23 @@ impl<'a, S: Slots> Runner<'a, S> {
         self.slots.launch(k, self.base(), idx, rng, self.flags, s.raw()).map_err(|e| Error(format!("slot {}: {e}", self.slots.kernels()[k].name)))
     }
 
+    /// Starting state of a training run: `Slots::init`, contract `init:` values, then the `setup:`
+    /// kernels (eager, RNG call 0), then a sync.
+    pub fn init_state(&mut self) -> Res<()> {
+        self.slots.init(&self.ctx, self.s(), self.base(), self.seed)?;
+        for (name, v) in self.slots.inits() {
+            let b = self.slots.buffers().iter().find(|b| b.name == *name).ok_or(Error(format!("init: no buffer {name}")))?;
+            let one = encode_value(b.dtype, *v)?;
+            let host: Vec<u8> = one.iter().copied().cycle().take(b.bytes).collect();
+            let d = self.arena.get(self.main).slice(b.offset, b.bytes);
+            self.ctx.upload(self.s(), d, &host)?;
+        }
+        for &k in self.slots.setup() {
+            self.launch(k, 0, &self.rng_for(k), self.s())?;
+        }
+        self.ctx.sync()
+    }
+
     fn rng_for(&self, k: usize) -> Vec<RngArg> {
         let kd = &self.slots.kernels()[k];
         kd.rng.iter().map(|site| RngArg { seed: self.seed, call: 0, injected: std::ptr::null(), injected_n: 0, site: crate::philox::site_id(site), _pad: 0 }).collect()
@@ -431,8 +456,7 @@ impl<'a, S: Slots> Runner<'a, S> {
     /// `--fta-final`: verify phase (graph replay == eager step bitwise, red zones, census, zero host
     /// syncs) then the measured phase with NVTX `fta_step` per step.
     pub fn run_final(&mut self, steps: u64, warm: u64) -> Res<RunStats> {
-        self.slots.init(&self.ctx, self.s(), self.base(), self.seed)?;
-        self.ctx.sync()?;
+        self.init_state()?;
         self.capture()?;
         // verify phase: one eager step vs one graph step from the same state must agree bitwise
         let snap = self.arena.snapshot(&self.ctx, self.s())?;
@@ -474,8 +498,7 @@ impl<'a, S: Slots> Runner<'a, S> {
 
     /// `--fta-train`: plain training run, metrics to CSV through the async log.
     pub fn run_train(&mut self, steps: u64, log_csv: Option<std::path::PathBuf>) -> Res<RunStats> {
-        self.slots.init(&self.ctx, self.s(), self.base(), self.seed)?;
-        self.ctx.sync()?;
+        self.init_state()?;
         self.capture()?;
         let fields: Vec<io::LogField> = self
             .slots
@@ -524,6 +547,24 @@ pub fn sentinel(d: DType) -> Vec<u8> {
     }
 }
 /// Whole-arena host image with every buffer sentinel-filled.
+/// One element of `dtype` holding `v` (little-endian bytes).
+pub fn encode_value(dtype: DType, v: f64) -> Res<Vec<u8>> {
+    Ok(match dtype {
+        DType::F64 => v.to_le_bytes().to_vec(),
+        DType::F32 => (v as f32).to_le_bytes().to_vec(),
+        DType::BF16 => (((v as f32).to_bits() >> 16) as u16).to_le_bytes().to_vec(),
+        DType::I64 => (v as i64).to_le_bytes().to_vec(),
+        DType::I32 => (v as i32).to_le_bytes().to_vec(),
+        DType::I16 => (v as i16).to_le_bytes().to_vec(),
+        DType::I8 => (v as i8).to_le_bytes().to_vec(),
+        DType::U64 => (v as u64).to_le_bytes().to_vec(),
+        DType::U32 => (v as u32).to_le_bytes().to_vec(),
+        DType::U16 => (v as u16).to_le_bytes().to_vec(),
+        DType::U8 | DType::Bool => vec![v as u8],
+        d => crate::fta_bail!("init value for dtype {d:?} not supported"),
+    })
+}
+
 pub fn sentinel_image(bufs: &[BufDesc], arena_bytes: usize) -> Vec<u8> {
     let mut img = vec![0xA5u8; arena_bytes];
     for b in bufs {

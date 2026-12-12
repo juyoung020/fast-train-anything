@@ -21,6 +21,8 @@ buffers:
 kernels:
   - {name: observe,  module: obs, slot: observe, reads: [state], writes: [obs_buf], launch: {over: [n_env]}}
   - {name: sim_step, module: sim, slot: integrator, reads: [state], writes: [state], launch: {over: [n_env]}}
+  - {name: init_state, module: sim, slot: reset, reads: [], writes: [state], launch: {over: [n_env]}}
+setup: [init_state]
 order: [observe, sim_step]
 flags:
   - {name: soa_state, module: sim, technique_ids: [soa-layout], class: perf}
@@ -37,7 +39,7 @@ l1_cases:
     expect: {state: physics_step/out/0@0}
 modules:
   obs:      {dir: obs, owns_files: ["obs/**"], slots: [observe]}
-  sim:      {dir: sim, owns_files: ["sim/**"], slots: [sim_step]}
+  sim:      {dir: sim, owns_files: ["sim/**"], slots: [init_state, sim_step]}
   runner:   {dir: runner, owns_files: ["runner/**"]}
   verify:   {dir: verify, owns_files: ["verify/**"]}
 "#;

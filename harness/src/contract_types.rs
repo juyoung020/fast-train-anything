@@ -124,6 +124,10 @@ pub struct Buffer {
     /// spec.yaml tensor name this buffer must match in verification (`verify_out` uses the same name)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub truth: Option<String>,
+    /// persistent buffers with no recorded tensor: the value every element holds at the start
+    /// (e.g. episode counters 0, iteration counter 1); L2 stages it like a truth tensor
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub init: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub doc: Option<String>,
 }
@@ -302,6 +306,10 @@ pub struct Contract {
     pub dims: BTreeMap<String, Dim>,
     pub buffers: Vec<Buffer>,
     pub kernels: Vec<Kernel>,
+    /// kernels launched once, eagerly, in this order before the first training step (parameter
+    /// init, initial env reset); not captured. A kernel may also appear in `order`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub setup: Vec<String>,
     /// one training iteration, in launch order
     pub order: Vec<Step>,
     #[serde(default)]

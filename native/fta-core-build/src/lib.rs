@@ -50,6 +50,7 @@ fn which(name: &str) -> Option<PathBuf> {
 /// The CUDA toolkit, or None when absent or `FTA_NO_CUDA` is set.
 pub fn toolkit() -> Option<Toolkit> {
     println!("cargo:rerun-if-env-changed=FTA_NO_CUDA");
+    println!("cargo:rerun-if-env-changed=FTA_FMAD");
     println!("cargo:rerun-if-env-changed=CUDA_PATH");
     if std::env::var("FTA_NO_CUDA").map(|v| !v.is_empty() && v != "0").unwrap_or(false) {
         return None;
@@ -181,6 +182,12 @@ pub fn compile_cuda(files: &[PathBuf], archs: &[impl AsRef<str>]) -> Result<bool
                 s.spawn(move || -> Result<(), String> {
                     let mut c = Command::new(&tk.nvcc);
                     c.envs(env).args(["-c", "-std=c++17", "--expt-relaxed-constexpr", "-lineinfo"]).arg(if debug { "-O1" } else { "-O3" });
+                    // no implicit a*b+c contraction: the reference (numpy/torch CPU) rounds every op, and L2
+                    // must follow its trajectory bit-for-bit up to the horizon. Slots call fma() explicitly
+                    // where it is wanted. FTA_FMAD=1 restores nvcc's default.
+                    if std::env::var("FTA_FMAD").map(|v| v != "1").unwrap_or(true) {
+                        c.arg("--fmad=false");
+                    }
                     if cfg!(windows) {
                         c.args(["-Xcompiler", "/MD"]);
                     } else {
