@@ -94,6 +94,9 @@ impl Replay {
     pub fn covers(&self, module: &str) -> bool {
         self.modules.iter().any(|m| m == module)
     }
+    pub fn replays(&self, k: usize) -> bool {
+        self.per_kernel.contains_key(&k)
+    }
             pub fn build<S: Slots>(ctx: &Ctx, s: &Stream, r: &Runner<'_, S>, modules: &[String], truth: &Tensors) -> Res<Replay> {
         let slots = r.slots;
         let mut lps = BTreeMap::new();
@@ -107,7 +110,7 @@ impl Replay {
             }
             let outs = slots.l2_outputs(k);
             if outs.is_empty() {
-                crate::fta_bail!("replay {}: slot {} declares no boundary tensors (Slots::l2_outputs)", kd.module, kd.name);
+                continue;
             }
             let mut ents = vec![];
             for (name, key) in outs {
@@ -126,25 +129,28 @@ impl Replay {
                 if recs.is_empty() {
                     crate::fta_bail!("replay {}: no recorded {name}@0", kd.name);
                 }
-                let mut blob = Vec::with_capacity(recs.len() * n * w);
-                for t in &recs {
-                    if t.data.len() != n * w {
-                        crate::fta_bail!("replay {name}: record has {} bytes, {key} needs {}", t.data.len(), n * w);
+                let rb = recs[0].data.len();
+                let g = if rb > 0 && rb < n * w && (n * w) % rb == 0 { n * w / rb } else { 1 };
+                let whole: Vec<Vec<u8>> = recs.chunks_exact(g).map(|c| c.iter().flat_map(|t| t.data.iter().copied()).collect()).collect();
+                let mut blob = Vec::with_capacity(whole.len() * n * w);
+                for t in &whole {
+                    if t.len() != n * w {
+                        crate::fta_bail!("replay {name}: record has {} bytes, {key} needs {}", t.len(), n * w);
                     }
                     if b.layout == crate::runner::Layout::Soa || b.layout == crate::runner::Layout::ColMajor {
                         let mut st = vec![0u8; n * w];
                         for i in 0..n {
                             let p = b.phys(i);
-                            st[p * w..(p + 1) * w].copy_from_slice(&t.data[i * w..(i + 1) * w]);
+                            st[p * w..(p + 1) * w].copy_from_slice(&t[i * w..(i + 1) * w]);
                         }
                         blob.extend(st);
                     } else {
-                        blob.extend(&t.data);
+                        blob.extend(t);
                     }
                 }
                 let dst = r.arena.get(r.main).slice(b.offset + start * w, n * w);
                 let tb = arena.alloc::<u8>(&format!("replay:{name}"), blob.len())?;
-                ents.push((dst, tb, blob, recs.len()));
+                ents.push((dst, tb, blob, whole.len()));
             }
             plan.push((k, *lps.get(&k).unwrap_or(&1), ents));
         }

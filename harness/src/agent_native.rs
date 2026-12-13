@@ -40,6 +40,7 @@ struct Launch {
 }
 
 const MAX_REMEASURES: usize = 2;
+const SAME_FAIL_MAX: usize = 2;
 
 pub const UNAVAILABLE: [&str; 5] = ["Claude AI usage limit reached", "You've hit your", "Invalid API key", "Credit balance is too low", "cannot start claude"];
 
@@ -928,6 +929,8 @@ Your worktree now holds main merged under your version of each conflicting hunk;
         let mut fix_cycles = 0usize;
         let mut speed_cycles = 0usize;
         let mut remeasures = 0usize;
+        let mut last_fail: Option<String> = None;
+        let mut same_fail = 0usize;
         let max = self.a.max_repairs;
         let run_id = self.state["started"].to_string();
         let mut measured_round = if best.is_some() {
@@ -968,6 +971,16 @@ Your worktree now holds main merged under your version of each conflicting hunk;
             }
             let st = self.verify()?;
             if !st.all_pass() || st.modules.is_empty() {
+                let vj: J = load(&self.p(paths::VERIFY)).unwrap_or(J::Null);
+                let fm = &vj["first_mismatch"];
+                let sig = fm.is_object().then(|| format!("{} {} {} step {} got {} want {}", fm["layer"], fm["case"], fm["tensor"], fm["step"], fm["got"], fm["want"]));
+                same_fail = if sig.is_some() && sig == last_fail { same_fail + 1 } else { 0 };
+                last_fail = sig.clone();
+                if same_fail >= SAME_FAIL_MAX {
+                    self.event(json!({"same_failure": sig, "rounds": same_fail}));
+                    self.fail(&format!("the same verify failure ({}) survived {same_fail} repair rounds unchanged to every digit: the harness or the truth mapping is the suspect, not the slots", sig.unwrap_or_default()));
+                    break;
+                }
                 if fix_cycles >= max || !self.state["agents_unavailable"].is_null() {
                     break;
                 }

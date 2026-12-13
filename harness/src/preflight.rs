@@ -19,6 +19,7 @@ pub struct PreflightArgs {
 pub const CASES: &[(&str, &str, &str)] = &[
     ("p1_speed_repairs", "P1", "--speed-repairs 2 --max-repairs 0 reaches 2 end measurements"),
     ("p1_noop_repair", "P1", "a speed repair that changes nothing is re-dispatched or logged as a no-op"),
+    ("p1_same_failure_stops", "P1", "a verify failure identical to every digit after two repair rounds ends the run naming the harness as the suspect"),
     ("p2_judge_replay", "P2", "judge replay step 1230.9, design 44.4 from current sol.json, ideal 20.0 is not replan"),
     ("p2_revert_no_candidate", "P2", "a reverted round appends no candidate row"),
     ("p3_diagnose_numbers", "P3", "the Diagnose item carries harness-measured deep/disasm numbers"),
@@ -226,6 +227,21 @@ fn p1_noop_repair(c: &Ctx) -> Res<V> {
     let logged = ["no change", "no-op", "noop", "no_change", "unchanged"].iter().any(|k| ev.contains(k));
     let msg = format!("sim repair dispatched {reps}x, no-op logged: {logged}");
     Ok(if reps >= 2 || logged { V::Pass(msg) } else { V::Fail(format!("{msg}; a repair that left the worktree unchanged was neither re-dispatched nor logged")) })
+}
+
+fn p1_same_failure_stops(c: &Ctx) -> Res<V> {
+    let p = c.project("p1_same_failure_stops")?;
+    for (dir, low) in [("truth", false), ("truth_lowp", true)] {
+        let mut t = truth(low, 0);
+        let bad: Vec<f64> = t["observe/out/0@0"].to_f64().iter().map(|v| v + 1.0).collect();
+        t.insert("observe/out/0@0".into(), T::from_f64(DType::F64, vec![8, 4], &bad));
+        st::write(&p.dir.join(format!(".tfa/baseline/{dir}/seed0.safetensors")), &t)?;
+    }
+    let (_, flow) = c.go(&p, true, 5, 0)?;
+    let same = events(&flow, "same_failure").len();
+    let reps = agents(&flow, "repair").len();
+    let msg = format!("same_failure events {same}, repairs {reps} (max 5)");
+    Ok(if same == 1 && reps < 5 { V::Pass(msg) } else { V::Fail(msg) })
 }
 
 fn p2_judge_replay(c: &Ctx) -> Res<V> {
@@ -927,6 +943,7 @@ fn dispatch(c: &Ctx, id: &str) -> Res<V> {
     match id {
         "p1_speed_repairs" => p1_speed_repairs(c),
         "p1_noop_repair" => p1_noop_repair(c),
+        "p1_same_failure_stops" => p1_same_failure_stops(c),
         "p2_judge_replay" => p2_judge_replay(c),
         "p2_revert_no_candidate" => p2_revert_no_candidate(c),
         "p3_diagnose_numbers" => p3_diagnose_numbers(c),

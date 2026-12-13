@@ -350,7 +350,7 @@ impl<'a, S: Slots> Runner<'a, S> {
                 s.wait(&self.events[e])?;
             }
         }
-        match self.replay.as_ref().filter(|r| r.covers(kd.module)) {
+        match self.replay.as_ref().filter(|r| r.covers(kd.module) && r.replays(k)) {
             Some(r) => r.enqueue(&self.ctx, s, k, self.ctl_dev())?,
             None => self.launch(k, idx, &self.rng_for(k), s)?,
         }

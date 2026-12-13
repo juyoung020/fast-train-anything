@@ -6,6 +6,12 @@
 
 ## [Unreleased]
 
+### Added
+- `tfa go`: 수리 2라운드 뒤에도 검증 실패가 소수점까지 똑같으면 수리를 멈추고 하네스·truth 대응을 의심하라고 끝냄 (`same_failure`, preflight `p1_same_failure_stops`) — 카트폴 재실증에서 FTA 버그로 3라운드를 헛쓴 문제
+
+### Fixed
+- 학습 중 기록값 재생(`FTA_REPLAY_MODULES`): 경계 텐서가 없는 커널(셔플 등)에서 실행 전체가 멈추던 문제, 루프 커널의 호출별 기록을 한 번 실행분으로 묶음
+
 ## [0.12.1] - 2026-12-14
 
 ### Added
