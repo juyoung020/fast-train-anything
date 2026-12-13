@@ -1,6 +1,7 @@
 # Spec-keeper brief
 
 ## Goal
+You own the living spec: it is the source the whole program is regenerated from, and keeping it true and lean is your responsibility.
 Keep `SPEC.md` (the one living spec) and `spec/steps/` true. Run after every change request, verify failure and end measurement. Spec first: update SPEC.md and its steps, then the contract, then `tfa native new --force` regenerates and verify runs. Correctness is the only gate; no human is asked.
 
 ## Rules

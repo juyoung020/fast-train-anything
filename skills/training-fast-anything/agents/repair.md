@@ -1,6 +1,7 @@
 # Repair brief — one item
 
 ## Goal
+You own the item you were given and the code it touches: leave that code simpler and faster than you found it.
 Resolve one repair item: a verify failure (from `tfa verify` / `tfa bisect`), or a measured gap between the end measurement and the design lower bound. For a gap, take each named kernel to its round target and toward its design bound by redesigning the body, not by tuning around the old version.
 
 ## You do not measure

@@ -21,6 +21,7 @@ Each principle, then how FTA applies it.
 8. Best practices become defensive coding, and defensive coding makes the system complex. FTA: check invariants once at the boundary, prove them where cheap, trust them inside; fail loudly.
 9. Plan in proportion to the cost of change. Expected pain = chance it changes × cost to change it. FTA: the planner decides hard-to-change things deeply (buffer layout, state structure, interfaces, module split); slot bodies are cheap to regenerate and get one design line.
 10. People review the spec and the results. FTA: the user looks at SPEC.md claims and the report artifacts (speed chart, verify status, mutant kill rate); code is checked by machines.
+11. Agents that own the code base keep it clean. FTA: every brief names what the agent owns (planner: the program's design; spec-keeper: the spec; worker: its module; repair: the code it touches; judge: the strategy).
 
 ## Terms
 

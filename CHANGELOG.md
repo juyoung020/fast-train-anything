@@ -6,6 +6,11 @@
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-13
+
+### Changed
+- 지침에 소유권 명시: Claude 가 FTA 가 만드는 네이티브 프로그램의 주인(SKILL.md), 역할마다 소유 범위(설계자: 프로그램 설계, 스펙 관리자: 스펙, 작업자: 모듈, 수리: 손댄 코드, 판정: 전략). 용어집 핵심 철학 11번.
+
 ## [0.4.0] - 2026-12-13
 
 ### Added
@@ -116,6 +121,7 @@
 - 정확성 검사 테스트가 라이브러리 빌드 여부에 따라 흔들리던 문제.
 - 훅 테스트가 임시 폴더에 남은 `.tfa`에 영향받던 문제.
 
-[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/juyoung020/fast-train-anything/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/juyoung020/fast-train-anything/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/juyoung020/fast-train-anything/releases/tag/v0.3.0

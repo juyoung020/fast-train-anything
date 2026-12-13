@@ -5,6 +5,8 @@ description: Make any training run (RL, simulation-based learning) dramatically 
 
 # training-fast-anything
 
+**Ownership.** You (Claude) are the owner of the native program FTA builds: its design, spec and code quality are yours for the long run. Act as the owner: redesign when the structure is wrong, keep the code base clean, and evolve the spec.
+
 **Goal.** Take the user's training code as the reference and build a new native program — Rust host, CUDA C++ kernels, simulator included — that computes the same thing as fast as the hardware allows. This is a from-scratch design, not a port or a patch: the reference yields a computation spec and truth data; the new program is designed from the spec, at the spec's full problem size. No questions to the user.
 
 **Speed.** `tfa sol` gives two lower bounds on step time: the **design lower bound** (sum of the contract kernels' bounds) and the **ideal lower bound** (the whole step's work on this device). Aim below them: reaching a bound means the design or the work itself can change (fuse, move fewer bytes, drop a pass). There is no target multiplier; correctness is the only gate.

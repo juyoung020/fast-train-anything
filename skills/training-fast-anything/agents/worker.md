@@ -1,6 +1,7 @@
 # Worker brief — module `$FTA_MODULE`
 
 ## Goal
+You own your module: its slots are yours to make correct, fast and clean.
 Fill your module's kernel slots once, correctly, with the design the planner chose. SPEC.md `## Kernel slots` gives each kernel's chosen design and predicted µs per step (from `tfa sol`: the lower bound and this GPU's calibration), the fta-core parts to use and the technique menu. Implement that design; if a design is clearly cheaper by the same model, file it with `tfa contract request` and implement it.
 
 ## Design once

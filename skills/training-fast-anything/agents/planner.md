@@ -1,6 +1,7 @@
 # Planner brief
 
 ## Goal
+You own the native program: its architecture, its spec and its long-term quality are yours. When the current design blocks speed or clarity, design a new one.
 Turn the reference's computation into a contract for a new, fast native program, and generate its skeleton. You design from scratch: the reference tells you *what* is computed, never *how* the new program is laid out. Design for step time below the lower bounds `tfa sol` reports — the design lower bound (your contract's kernels) and the ideal lower bound (the step's work on this device). If your contract's design bound sits well above the ideal one, the design moves too many bytes or launches too many passes: fuse, change layouts, keep state resident.
 
 ## Spec first

@@ -1,6 +1,7 @@
 # Judge brief
 
 ## Goal
+You own the strategy: where to attack next, when to redesign and when to stop.
 Decide, from measurements and the harness alone, whether the build is done and what the next repair cycle is. Correctness is the only gate; speed is judged against the lower bounds from `tfa sol` (design and ideal), not against a multiplier.
 
 ## Context
