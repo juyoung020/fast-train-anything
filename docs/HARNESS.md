@@ -28,7 +28,7 @@ tfa setup [--dry-run] [--remove]             # Claude Code(claude mcp add --scop
 | `tfa explain <기법 id>` | 4 KB 이하 요약(효과·학습 적용·함정·근거 링크) | JSON |
 | `tfa check-evidence` | 근거 경로가 커밋에 있는지 `gh api` 로 확인 | 없는 경로 |
 | `tfa onto index [--full]` | 온톨로지 조각(기법·근거·배치)을 EmbeddingGemma 2 로 임베딩, 내용이 바뀐 조각만 다시 | `ontology/search/embeddings.bin` |
-| `tfa onto search "<질의>" [--k 5] [--kind technique\|evidence\|card] [--mode auto\|dense\|exact] [--include-inactive] [--per-chunk]` | 정확한 id·경로 일치 → 벡터 검색. 모델·색인이 없으면 정확 일치 → BM25 단어 검색으로 대신하고 안내. 조각은 파일이 바뀔 때만 다시 읽음(임시 폴더 캐시) | 기법당 한 줄(요약·조각·출처) |
+| `tfa onto search "<질의>" [--k 5] [--kind technique\|evidence\|card] [--mode auto\|dense\|exact] [--include-inactive] [--per-chunk]` | 정확한 id·경로 일치 → 벡터 검색. 모델·색인이 없으면 정확 일치만 돌려주고 `tfa onto index` 를 안내. 조각은 파일이 바뀔 때만 다시 읽음(임시 폴더 캐시) | 기법당 한 줄(요약·조각·출처) |
 | `tfa onto eval <queries.yaml>` | 검색 품질(recall@k, MRR) | 모드별 점수 |
 | `tfa onto update <url>[@sha]` / `--refresh <repo>\|all` | 저장소 추가·갱신 한 단계(고정 커밋 → 작업 꾸러미 → 근거 검사·중복 거부 → 빌드·배치·색인 → 게이트, 실패 시 되돌림) | 온톨로지 갱신 |
 | `tfa onto place` | 부품이 실제로 품지 않은 `part:` 배치를 칸 등으로 옮김 | `ontology/cards/parts_backlog.yaml` |

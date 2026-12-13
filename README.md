@@ -59,7 +59,7 @@ tfa doctor --fix                   # 임베딩 모델(google/embeddinggemma-2) �
 | 측정 도구 `fta-prof` (`tools/`) | CPU·GPU 병목을 몇 초 안에 측정: 타임라인, 깊은 카운터, PC 샘플과 소스 줄 합계, 루프라인, 정확성 검사, 오래 도는 학습에 붙기 | 대부분 완료 (`docs/FTA_PROF_CAPABILITIES.md`) |
 | 온톨로지 (`ontology/`) | 저장소 592개와 문서 17개에서 모은 기법 1,904개, 근거는 커밋 고정 | 완료 |
 | 카드 배치 | 7개 모듈 카드의 기법마다 자리 지정(부품, 골격, 칸 메뉴, 수리 메뉴, 도구) | 완료 |
-| 온톨로지 검색·갱신 | `tfa onto search`(정확 조회 → EmbeddingGemma 2 벡터, 없으면 BM25), `tfa onto update`(저장소 하나 추가를 한 단계로, 나빠지면 되돌림) | 완료 |
+| 온톨로지 검색·갱신 | `tfa onto search`(정확 조회 → EmbeddingGemma 2 벡터), `tfa onto update`(저장소 하나 추가를 한 단계로, 나빠지면 되돌림) | 완료 |
 | 스킬 (`skills/training-fast-anything/`) | 지도, 완료 정의, 역할별 브리프(설계자·작업자·판정·수리·스펙 관리자), 용어집 | 완료 |
 | 평가 세트 (`evals/projects/`) | 카트폴 PPO, 2D 접촉 PPO, 진자 SAC, 클래스형 PPO, 큰 루프 PPO, 구식 RNG PPO, torch PPO, C++ 정책 경사, JSBSim F-16 | 과제 준비 완료 |
 

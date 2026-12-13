@@ -10,6 +10,7 @@ FTA's own terms are in `skills/training-fast-anything/GLOSSARY.md`.
 ## Blocking unknowns
 
 ## Design
+- Ontology search (`tfa onto search`): exact technique id / repo / path matches, then EmbeddingGemma 2 dense ranking. Dense alone ranked best on `evals/onto_search/queries.yaml` (lexical and hybrid were measured and ranked lower). Without the model or index, search returns exact matches and points to `tfa onto index`.
 
 ## Kernel slots
 

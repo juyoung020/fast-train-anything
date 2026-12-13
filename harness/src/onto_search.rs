@@ -94,10 +94,6 @@ pub fn chunks(root: &Path) -> Result<Vec<Chunk>, String> {
     Ok(cs)
 }
 
-fn lex_tokens(s: &str) -> Vec<String> {
-    s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|t| t.chars().count() >= 2).map(String::from).collect()
-}
-
 pub fn build_chunks(root: &Path) -> Result<Vec<Chunk>, String> {
     let mut out = Vec::new();
     let mut files: Vec<PathBuf> = std::fs::read_dir(root.join("ontology/techniques")).map_err(|e| format!("ontology/techniques: {e}"))?.flatten().map(|e| e.path()).filter(|p| p.extension().map(|x| x == "md").unwrap_or(false)).collect();
@@ -456,8 +452,8 @@ impl Searcher {
                 }
                 s.dense = Some(v);
             }
-            Ok(_) => s.notes.push("index built with another model tag: dense search off, exact + lexical fallback (run `tfa onto index --full`)".into()),
-            Err(e) => s.notes.push(format!("no embedding index at {} ({e}): exact + lexical fallback; run `tfa onto index`", INDEX_REL)),
+            Ok(_) => s.notes.push("index built with another model tag: dense search off, exact matches only (run `tfa onto index --full`)".into()),
+            Err(e) => s.notes.push(format!("no embedding index at {} ({e}): exact matches only; run `tfa onto index`", INDEX_REL)),
         }
         if s.dense.is_some() {
             match fta_embed::tok::Tokenizer::from_file(&s.model_dir.join("tokenizer.json")).and_then(|t| fta_embed::model::Weights::load(&s.model_dir).map(|w| (t, w))) {
@@ -466,7 +462,7 @@ impl Searcher {
                     s.weights = Some(w);
                 }
                 Err(e) => {
-                    s.notes.push(format!("embedding model unavailable ({e}; expected at {} or $TFA_EMBED_MODEL): exact + lexical fallback; put the model there, then `tfa onto index`", s.model_dir.display()));
+                    s.notes.push(format!("embedding model unavailable ({e}; expected at {} or $TFA_EMBED_MODEL): exact matches only; put the model there, then `tfa onto index`", s.model_dir.display()));
                     s.dense = None;
                 }
             }
@@ -523,49 +519,7 @@ impl Searcher {
         let mut out: Vec<(usize, f32, Vec<&'static str>)> = exact.iter().map(|&i| (i, f32::INFINITY, vec!["exact"])).collect();
         let ex: HashSet<usize> = exact.into_iter().collect();
         out.extend(dense.into_iter().filter(|(i, _)| !ex.contains(i)).map(|(i, sc)| (i, sc, vec!["dense"])));
-        if mode == Mode::Auto && qvec.is_none() {
-            out.extend(self.lexical(q, &allowed).into_iter().filter(|(i, _)| !ex.contains(i)).map(|(i, sc)| (i, sc, vec!["lexical"])));
-        }
         out
-    }
-
-    fn lexical(&self, q: &str, allowed: &[usize]) -> Vec<(usize, f32)> {
-        let qt: HashSet<String> = lex_tokens(q).into_iter().collect();
-        if qt.is_empty() {
-            return vec![];
-        }
-        let docs: Vec<(usize, Vec<String>)> = allowed.iter().map(|&i| (i, lex_tokens(&format!("{} {} {}", self.cs[i].title, self.cs[i].tech.replace('-', " "), self.cs[i].text)))).collect();
-        let n = docs.len().max(1) as f32;
-        let avg = docs.iter().map(|d| d.1.len()).sum::<usize>() as f32 / n;
-        let mut df: HashMap<&str, f32> = HashMap::new();
-        for (_, d) in &docs {
-            let u: HashSet<&str> = d.iter().map(|s| s.as_str()).filter(|t| qt.contains(*t)).collect();
-            for t in u {
-                *df.entry(t).or_default() += 1.0;
-            }
-        }
-        let (k1, b) = (1.2f32, 0.75f32);
-        let mut sc: Vec<(usize, f32)> = docs
-            .iter()
-            .filter_map(|(i, d)| {
-                let mut tf: HashMap<&str, f32> = HashMap::new();
-                for t in d.iter().filter(|t| qt.contains(*t)) {
-                    *tf.entry(t.as_str()).or_default() += 1.0;
-                }
-                if tf.is_empty() {
-                    return None;
-                }
-                let len = d.len() as f32;
-                let s: f32 = tf.iter().map(|(t, f)| {
-                    let idf = ((n - df[t] + 0.5) / (df[t] + 0.5) + 1.0).ln();
-                    idf * f * (k1 + 1.0) / (f + k1 * (1.0 - b + b * len / avg.max(1.0)))
-                }).sum();
-                Some((*i, s))
-            })
-            .collect();
-        sc.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap().then(a.0.cmp(&b.0)));
-        sc.truncate(DEPTH);
-        sc
     }
 }
 
@@ -603,7 +557,7 @@ pub fn search_opts(root: &Path, q: &str, k: usize, kind: Option<&str>, mode: Mod
     let dense_off = qv.is_none() && mode != Mode::Exact;
     if dense_off {
         notes.push(format!(
-            "dense search unavailable: exact id/path matches, then lexical (BM25) fallback. For semantic ranking run `tfa onto index` (index at {INDEX_REL}); the model is expected at {} (or $TFA_EMBED_MODEL)",
+            "dense search unavailable: exact id/path matches only. For semantic ranking run `tfa onto index` (index at {INDEX_REL}); the model is expected at {} (or $TFA_EMBED_MODEL)",
             s.model_dir.display()
         ));
     }
@@ -621,7 +575,7 @@ pub fn search_opts(root: &Path, q: &str, k: usize, kind: Option<&str>, mode: Mod
         .collect();
     let used = match (mode, dense_off) {
         (Mode::Auto, false) => "exact + dense",
-        (Mode::Auto, true) => "exact + lexical (no dense model/index)",
+        (Mode::Auto, true) => "exact only (no dense model/index)",
         (Mode::Exact, _) => "exact",
         (Mode::Dense, false) => "dense",
         (Mode::Dense, true) => "dense (unavailable: no hits)",

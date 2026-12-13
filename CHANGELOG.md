@@ -31,7 +31,7 @@
 - `tfa onto search --include-inactive`, `--per-chunk`; `tfa onto eval --include-inactive`.
 - `fta-prof run --mode deep`: 소스 줄 합계(`metrics.json` 의 `hot_lines`, 보고서 `hot-line` 항목; 커널의 모든 PC 표본을 `file:line` 으로 합침), `--skip-launches N`(초기화·찬 캐시 실행을 건너뛰고 측정), `--hot-pcs`(기본 8 → 32), `--hot-lines`(기본 20). MCP `fta_prof_run` 에도 같은 인자.
 - `tfa card <module> --all`: 기본 출력은 아직 적용할 기법만(`none`/`v2` 와 fta-core 부품·생성기·하네스가 이미 품은 기법은 개수만).
-- `tfa onto search`: 임베딩 모델·색인이 없으면 BM25 단어 검색으로 대신함. 온톨로지 조각을 임시 폴더에 캐시(파일이 바뀔 때만 다시 읽음, 호출당 약 1.2초 → 0.03초).
+- `tfa onto search`: 온톨로지 조각을 임시 폴더에 캐시(파일이 바뀔 때만 다시 읽음, 호출당 약 1.2초 → 0.03초).
 - `.mcp.json` 에 `fta-prof mcp` 서버 등록.
 
 ### Fixed
