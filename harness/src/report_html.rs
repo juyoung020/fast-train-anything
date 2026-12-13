@@ -233,10 +233,19 @@ fn section_code(env: &Env, flow: &J) -> String {
     h
 }
 
+fn section_structure(env: &Env) -> String {
+    let Ok(g) = load::<J>(&env.path(".tfa/gap.json")) else { return String::new() };
+    let mut h = format!("<h2 id=\"structure\">Structure of the end measurement (tfa native structure)</h2>\n<p>{}</p>\n<table class=\"structure\"><tr>{}</tr>\n", esc(&crate::gap::structure_step(&g)), crate::gap::STRUCTURE_HEAD.iter().map(|x| format!("<th>{}</th>", esc(x))).collect::<String>());
+    for r in crate::gap::structure_rows(&g) {
+        h += &format!("<tr>{}</tr>\n", r.iter().map(|x| format!("<td>{}</td>", esc(x))).collect::<String>());
+    }
+    h + "</table>\n"
+}
+
 pub fn write(env: &Env) -> Res<PathBuf> {
     let flow: J = load(&env.path(paths::FLOW)).unwrap_or(J::Null);
     let cpu = !env.path(paths::FINAL_PROF).join("gpu.folded").exists() && env.path(paths::FINAL_PROF).join("cpu.folded").exists();
-    let body = [section_speed(env, &flow), section_diff(env), section_flame(env, cpu), section_findings(env), section_rounds(env, &flow), section_code(env, &flow)].concat();
+    let body = [section_speed(env, &flow), section_structure(env), section_diff(env), section_flame(env, cpu), section_findings(env), section_rounds(env, &flow), section_code(env, &flow)].concat();
     let fail = flow["fail"].as_str().map(|f| format!("<p class=\"err\">run failed: {}</p>\n", esc(f))).unwrap_or_default();
     let html = format!("<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>tfa run report</title>\n<style>\nbody{{font-family:system-ui,sans-serif;margin:2em;max-width:1200px;color:#222}}\ntable{{border-collapse:collapse;margin:.5em 0}}td,th{{border:1px solid #ccc;padding:3px 8px;text-align:left;vertical-align:top}}th{{background:#f2f2f2}}\n.big{{font-size:1.6em;font-weight:bold}}.err{{color:#b00}}pre{{background:#f7f7f7;padding:.5em;overflow:auto;max-height:40em}}.flame svg{{max-width:100%;height:auto}}\n</style></head><body>\n<h1>tfa run report</h1>\n<p>project: {}</p>\n{fail}{body}</body></html>\n",
         esc(&std::path::absolute(&env.project).unwrap_or(env.project.clone()).display().to_string()));

@@ -7,6 +7,8 @@
 ## [Unreleased]
 
 ### Added
+- 구조 점검표 `tfa native structure` (MCP `tfa_native_structure`): 커널마다 스텝당 실행 수, 그리드 × 블록, 웨이브, 이론·실제 점유율, 정적·동적 공유 메모리와 실제 사용량(wavefront), 레지스터, 로컬 메모리, DRAM 실측 ÷ 필요량, 다른 커널이 읽는 전역 메모리 바이트, 스텝 중 호스트 복사·동기화를 한 표로, P4·B1/B3·B5·P5 판정 표시. REPORT.md·report.html 맨 앞, 수리 항목에도 들어감. `--prof`로 예전 실행도 다시 계산
+- 측정기에 정적 공유 메모리, L1·L2 적중률 추가
 - `tfa go`: 수리 2라운드 뒤에도 검증 실패가 소수점까지 똑같으면 수리를 멈추고 하네스·truth 대응을 의심하라고 끝냄 (`same_failure`, preflight `p1_same_failure_stops`) — 카트폴 재실증에서 FTA 버그로 3라운드를 헛쓴 문제
 
 ### Fixed

@@ -188,6 +188,8 @@ impl St {
             if (c.cuFuncGetAttribute)(&mut regs, 4 , f) == 0 { m.insert("launch__registers_per_thread".into(), regs as f64); }
             let mut local = 0;
             if (c.cuFuncGetAttribute)(&mut local, 3 , f) == 0 { m.insert("fta__local_bytes_per_thread".into(), local as f64); }
+            let mut stat = 0;
+            if (c.cuFuncGetAttribute)(&mut stat, 1, f) == 0 { m.insert("fta__static_smem_bytes".into(), stat as f64); }
             let mut bps = 0;
             if (c.cuOccupancyMaxActiveBlocksPerMultiprocessor)(&mut bps, f, threads as i32, smem as usize) == 0 && bps > 0 && dev.sms > 0 {
                 m.insert("launch__occupancy_limit_blocks".into(), bps as f64);

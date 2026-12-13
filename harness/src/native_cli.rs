@@ -172,6 +172,17 @@ pub struct ContractCheckArgs {
 }
 
 #[derive(Args, Debug, Clone)]
+#[command(about = "`tfa native structure`")]
+pub struct NativeStructureArgs {
+    #[arg(help = "gap file of an end measurement")]
+    #[arg(long, default_value = ".tfa/gap.json")]
+    pub gap: PathBuf,
+    #[arg(help = "recompute from this end-measurement profile directory (e.g. .tfa/final/prof) into .tfa/structure_gap.json, keeping the gap file's step time")]
+    #[arg(long)]
+    pub prof: Option<PathBuf>,
+}
+
+#[derive(Args, Debug, Clone)]
 #[command(about = "`tfa native resources`")]
 pub struct NativeResourcesArgs {
     #[arg(help = "parse this saved `nvcc -Xptxas -v` output instead of compiling native/**/*.cu")]

@@ -140,6 +140,13 @@ tools:
     when_to_use: Use when the flow builds native/; the flow reads it for every diagnosis and contract resource check.
     upstream_trigger: "build: pass; judge: Repair"
     desc: The one producer of registers, stack, spills and shared memory per kernel, from nvcc -Xptxas -v. Writes .tfa/native/resources.json.
+  - tool: tfa_native_structure
+    cli: tfa native structure
+    tier: core
+    roles: [repair]
+    when_to_use: Use when an end measurement exists and you need to see whether the build follows the GPU basics (one launch, one block's data on-chip, little global memory, copies only at the ends); try tfa_report first for the whole run.
+    upstream_trigger: "end measurement: done; judge: Diagnose"
+    desc: Per kernel from the end measurement - launches per step, grid x block, waves, theoretical and achieved occupancy, static and dynamic shared memory and its wavefronts per launch, registers, local memory, DRAM bytes vs needed, global bytes another kernel reads - with the step's host copies and host sync, each row marked against P4, B1/B3, B5 and P5. --prof recomputes older runs from their profile.
   - tool: tfa_report
     cli: tfa report
     tier: flow

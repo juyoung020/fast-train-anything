@@ -147,6 +147,12 @@ pub fn run(env: &Env, a: &NativeReportArgs) -> Res<Outcome> {
     if !low.is_empty() {
         lines.push(format!("- 측정 신뢰도 낮음: {}", low.join(", ")));
     }
+    if let Some(g) = std::fs::read_to_string(env.path(".tfa/gap.json")).ok().and_then(|t| serde_json::from_str::<J>(&t).ok()) {
+        lines.push(String::new());
+        lines.push("## 구조 점검표 (끝 측정)".into());
+        lines.push(String::new());
+        lines.push(crate::gap::structure_md(&g));
+    }
     let md = lines.join("\n") + "\n";
     let out = env.path(&a.out);
     if let Some(d) = out.parent() {

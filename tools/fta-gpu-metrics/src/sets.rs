@@ -116,6 +116,8 @@ pub const DEEP: &[&str] = &[
     "smsp__thread_inst_executed_per_inst_executed.ratio",
     "smsp__sass_branch_targets_threads_divergent.sum",
     "smsp__sass_branch_targets_threads_uniform.sum",
+    "lts__t_sector_hit_rate.pct",
+    "l1tex__t_sector_hit_rate.pct",
 ];
 
 pub fn full() -> Vec<&'static str> {

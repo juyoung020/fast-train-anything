@@ -225,6 +225,8 @@ enum NativeCmd {
     GraphCheck(tfa::graphcheck::GraphCheckArgs),
     #[command(about = "peak VRAM at target env count, 128-byte alignment of buffers and SoA strides, stream overlap vs sol co_resident")]
     MemAudit(tfa::memaudit::MemAuditArgs),
+    #[command(about = "per-kernel structure of the end measurement: launches per step, grid x block, waves, occupancy, shared memory, registers, local memory, DRAM vs needed, global bytes between kernels, host copies in the step, with the B/P checks")]
+    Structure(native_cli::NativeStructureArgs),
 }
 
 #[derive(Subcommand)]
@@ -376,6 +378,7 @@ fn real_main() -> i32 {
         Cmd::Native { action: NativeCmd::New(a) } => emit(native_new::run(&env, &a), j),
         Cmd::Native { action: NativeCmd::Lint(a) } => emit(native_lint::run(&env, &a), j),
         Cmd::Native { action: NativeCmd::Resources(a) } => emit(ptxas::run(&env, &a), j),
+        Cmd::Native { action: NativeCmd::Structure(a) } => emit(tfa::gap::structure_run(&env, &a), j),
         Cmd::Hook(a) => hook::run(&env, &a),
         Cmd::Eval(a) => emit(eval::run(&env, &a), j),
         Cmd::Verify(a) => emit(verify::run(&env, &a), j),

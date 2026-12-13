@@ -21,7 +21,6 @@ pub fn doctor(project: &Path, fix: bool) -> Outcome {
     add("numpy", ver(py, &["-c", "import numpy;print('numpy',numpy.__version__)"]), false, "pip install numpy (shim tensor encoding)");
     add("torch", ver(py, &["-c", "import torch;print('torch',torch.__version__)"]), false, "needed for torch references");
     add("nvcc", ver("nvcc", &["--version"]), false, "CUDA toolkit, only for CUDA kernels");
-    add("nsys", ver("nsys", &["--version"]), false, "Nsight Systems, for GPU timelines");
     add("ncu", ver("ncu", &["--version"]), false, "Nsight Compute, for kernel metrics");
     add("nvidia-smi", ver("nvidia-smi", &["--query-gpu=name,driver_version", "--format=csv,noheader"]), false, "NVIDIA driver");
     add("claude", ver("claude", &["--version"]), false, "for `tfa go --agent claude` and `tfa setup`");

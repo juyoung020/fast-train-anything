@@ -69,7 +69,40 @@ pub fn kernel_metrics(m: &J) -> J {
         "sectors_per_request": g("fta__sectors_per_request_ld"),
         "warp_exec_pct": g("fta__warp_exec_pct"),
         "branch_eff_pct": g("fta__branch_eff_pct"),
+        "structure": {
+            "grid_blocks": g("launch__grid_size"),
+            "block_threads": g("launch__block_size"),
+            "regs_per_thread": g("launch__registers_per_thread"),
+            "smem_static_bytes": g("fta__static_smem_bytes"),
+            "smem_dynamic_bytes": g("launch__shared_mem_per_block_dynamic"),
+            "local_bytes_per_thread": g("fta__local_bytes_per_thread"),
+            "blocks_per_sm": g("launch__occupancy_limit_blocks"),
+            "waves": g("launch__waves_per_multiprocessor"),
+            "theoretical_occupancy_pct": g("sm__maximum_warps_per_active_cycle_pct"),
+            "achieved_occupancy_pct": g("sm__warps_active.avg.pct_of_peak_sustained_active"),
+            "shared_wavefronts": g("l1tex__data_pipe_lsu_wavefronts_mem_shared.sum"),
+            "shared_bank_conflicts": g("l1tex__data_bank_conflicts_pipe_lsu_mem_shared.sum"),
+            "local_bytes": g("l1tex__t_bytes_pipe_lsu_mem_local_op_ld.sum").zip(g("l1tex__t_bytes_pipe_lsu_mem_local_op_st.sum")).map(|(a, b)| a + b),
+            "l1_hit_pct": g("l1tex__t_sector_hit_rate.pct"),
+            "l2_hit_pct": g("lts__t_sector_hit_rate.pct"),
+        },
     })
+}
+
+pub fn roundtrip_bytes(c: &Contract, launches: &BTreeMap<String, f64>) -> Res<BTreeMap<String, f64>> {
+    let mut out = BTreeMap::new();
+    for k in &c.kernels {
+        let l = launches.get(&k.name).copied().unwrap_or(0.0);
+        let mut bytes = 0.0;
+        for w in &k.writes {
+            let Some(b) = c.buffer(w) else { continue };
+            if c.kernels.iter().any(|o| o.name != k.name && o.reads.iter().any(|r| r == w)) {
+                bytes += c.numel(b)? as f64 * b.dtype.bytes() as f64;
+            }
+        }
+        out.insert(k.name.clone(), bytes * l);
+    }
+    Ok(out)
 }
 
 pub fn loop_transfer_bytes(events: &[J]) -> Option<f64> {
@@ -143,6 +176,7 @@ pub fn analyze(summary: &J, sol: &J, launches: &BTreeMap<String, f64>, kernel_mo
     let launch_us = sol["design"]["launch_us"].as_f64().or_else(|| sol["latency"]["launch_us"].as_f64()).unwrap_or(1.0);
     let mut meas: BTreeMap<String, (f64, f64, Vec<String>)> = BTreeMap::new();
     let mut counters: BTreeMap<String, (Option<f64>, Option<f64>, Option<f64>, Option<f64>)> = BTreeMap::new();
+    let mut structure: BTreeMap<String, (f64, J)> = BTreeMap::new();
     let mut unowned_us = 0.0;
     let all = summary["kernels_all"].as_array().or(summary["top_kernels"].as_array());
     for k in all.into_iter().flatten() {
@@ -155,6 +189,9 @@ pub fn analyze(summary: &J, sol: &J, launches: &BTreeMap<String, f64>, kernel_mo
                 e.0 += t;
                 if c > e.1 { e.1 = c; }
                 e.2.push(n.split('(').next().unwrap_or(n).to_string());
+                if k["structure"].is_object() && structure.get(o).is_none_or(|(bt, _)| t > *bt) {
+                    structure.insert(o.clone(), (t, k["structure"].clone()));
+                }
                 let c0 = counters.entry(o.clone()).or_default();
                 if let Some(d) = k["dram_bytes"].as_f64() { c0.0 = Some(c0.0.unwrap_or(0.0) + d * c.max(1.0)); }
                 if let Some(s) = k["sectors_per_request"].as_f64() { c0.1 = Some(c0.1.map_or(s, |x: f64| x.max(s))); }
@@ -245,7 +282,7 @@ pub fn analyze(summary: &J, sol: &J, launches: &BTreeMap<String, f64>, kernel_mo
             "target_us": bound.max(us * 0.5).min(us),
             "dram_bytes_per_step": dram_step, "bytes_needed": needed, "dram_ratio": dram_ratio, "sectors_per_request": sectors, "warp_exec_pct": warp, "branch_eff_pct": branch,
             "achieved_tflops": tflops.get(&k), "expected_gain_us": gain.get(&k).map(|x| x * step_us), "phases": phases.get(&k),
-            "techniques": tech,
+            "techniques": tech, "structure": structure.get(&k).map(|x| x.1.clone()),
         }));
     }
     rows.sort_by(|a, b| b["gap_us"].as_f64().unwrap_or(-1.0).partial_cmp(&a["gap_us"].as_f64().unwrap_or(-1.0)).unwrap());
@@ -307,6 +344,16 @@ pub fn write(project: &Path, prof: &Path, step_us: f64, out: &Path, run_id: &str
     let l = crate::sol::launches(&c)?;
     let km: BTreeMap<String, String> = c.kernels.iter().map(|k| (k.name.clone(), k.module.clone())).collect();
     let mut g = analyze(&summary, &sol, &l, &km, step_us);
+    let rt = roundtrip_bytes(&c, &l)?;
+    if let Some(ks) = g["kernels"].as_array_mut() {
+        for r in ks {
+            if let Some(b) = r["kernel"].as_str().and_then(|k| rt.get(k)) {
+                r["global_roundtrip_bytes_per_step"] = json!(b);
+            }
+        }
+    }
+    g["global_roundtrip_bytes_per_step"] = json!(rt.values().sum::<f64>());
+    g["launches_per_step"] = json!(g["kernels"].as_array().into_iter().flatten().filter_map(|r| r["launches_per_step"].as_f64()).sum::<f64>());
     g["run_id"] = json!(run_id);
     g["round"] = json!(round);
     g["contract_sha"] = json!(crate::judge::contract_sha(project));
@@ -327,7 +374,7 @@ pub fn items(g: &J) -> BTreeMap<String, String> {
             lps = r["launches_per_step"].as_f64().unwrap_or(0.0), pl = r["us_per_launch"].as_f64().unwrap_or(0.0),
             dev = r["device_kernels"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(", ")).unwrap_or_default(),
             b = r["bound_us"].as_f64().unwrap_or(0.0), gx = r["gap_x"].as_f64().unwrap_or(0.0),
-            w = r["waves"].as_f64().map(|w| format!(", {w:.2} waves")).unwrap_or_default(),
+            w = format!("{}{}", r["waves"].as_f64().map(|w| format!(", {w:.2} waves")).unwrap_or_default(), structure_note(&r["structure"])),
             s = r["spill"].as_str().map(|s| format!(", spills: {s}")).unwrap_or_default(),
             t = r["target_us"].as_f64().unwrap_or(0.0),
             tech = r["techniques"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join("; ")).unwrap_or_default()));
@@ -394,4 +441,85 @@ mod real {
         for (m, t) in super::items(&g) { println!("== {m}\n{t}"); }
         println!("{}", serde_json::to_string_pretty(&g["step"]).unwrap());
     }
+}
+
+pub const STRUCTURE_HEAD: [&str; 12] = ["kernel", "launches/step", "grid x block", "waves", "occupancy (theory/achieved %)", "smem static+dynamic", "smem wavefronts/launch", "regs", "local B/thread", "DRAM / needed", "between-kernel global B/step", "checks"];
+
+fn opt(v: &J, d: usize) -> String {
+    v.as_f64().map(|x| format!("{x:.d$}")).unwrap_or_else(|| "-".into())
+}
+
+pub fn structure_rows(g: &J) -> Vec<Vec<String>> {
+    let mut rows = vec![];
+    for r in g["kernels"].as_array().into_iter().flatten() {
+        let s = &r["structure"];
+        let lps = r["launches_per_step"].as_f64();
+        let waves = s["waves"].as_f64().or(r["waves"].as_f64());
+        let local = s["local_bytes_per_thread"].as_f64().unwrap_or(0.0) + s["local_bytes"].as_f64().unwrap_or(0.0);
+        let mut checks = vec![];
+        if let Some(l) = lps {
+            checks.push(if l >= crate::judge::LOOP_LAUNCHES_MIN { "P4 many launches" } else { "P4 ok" });
+        }
+        if let Some(d) = r["dram_ratio"].as_f64() {
+            checks.push(if d > DRAM_EXCESS_X { "B1/B3 rereads" } else { "B1/B3 ok" });
+        }
+        if let Some(w) = waves {
+            checks.push(if w < 1.0 { "B5 under one wave" } else { "B5 ok" });
+        }
+        checks.push(if local > 0.0 || r["spill"].is_string() { "P5 local memory" } else { "P5 ok" });
+        rows.push(vec![
+            r["kernel"].as_str().unwrap_or("").to_string(),
+            opt(&r["launches_per_step"], 1),
+            format!("{} x {}", opt(&s["grid_blocks"], 0), opt(&s["block_threads"], 0)),
+            waves.map(|w| format!("{w:.2}")).unwrap_or_else(|| "-".into()),
+            format!("{} / {}", opt(&s["theoretical_occupancy_pct"], 0), opt(&s["achieved_occupancy_pct"], 0)),
+            format!("{} + {}", opt(&s["smem_static_bytes"], 0), opt(&s["smem_dynamic_bytes"], 0)),
+            opt(&s["shared_wavefronts"], 0),
+            opt(&s["regs_per_thread"], 0),
+            opt(&s["local_bytes_per_thread"], 0),
+            opt(&r["dram_ratio"], 2),
+            opt(&r["global_roundtrip_bytes_per_step"], 0),
+            checks.join(", "),
+        ]);
+    }
+    rows
+}
+
+pub fn structure_step(g: &J) -> String {
+    let st = &g["step"];
+    format!("launches per step {} (graph launches {}), host copies inside the step {} B (B2), global bytes between kernels {} B/step, host sync {}% of the step",
+        opt(&g["launches_per_step"], 1), opt(&st["graph_launches"], 0), opt(&st["host_transfer_bytes_per_step"].as_f64().map(|x| json!(x.abs())).unwrap_or(J::Null), 0), opt(&g["global_roundtrip_bytes_per_step"], 0), opt(&st["host_sync_pct"], 1))
+}
+
+pub fn structure_md(g: &J) -> String {
+    let mut s = format!("{}\n\n| {} |\n|{}|\n", structure_step(g), STRUCTURE_HEAD.join(" | "), STRUCTURE_HEAD.iter().map(|_| "---").collect::<Vec<_>>().join("|"));
+    for r in structure_rows(g) {
+        s += &format!("| {} |\n", r.join(" | "));
+    }
+    s
+}
+
+pub fn structure_run(env: &crate::native_cli::Env, a: &crate::native_cli::NativeStructureArgs) -> Res<crate::util::Outcome> {
+    let p = env.path(&a.gap);
+    let Ok(t) = std::fs::read_to_string(&p) else {
+        return Ok(crate::util::Outcome::fail(&format!("no end measurement at {}", p.display()), "run `tfa go` or the end measurement first"));
+    };
+    let mut g: J = serde_json::from_str(&t).map_err(|e| format!("{}: {e}", p.display()))?;
+    if let Some(prof) = &a.prof {
+        let step = g["step_us"].as_f64().unwrap_or(0.0);
+        g = write(&env.project, &env.path(prof), step, &env.path(".tfa/structure_gap.json"), g["run_id"].as_str().unwrap_or(""), g["round"].as_u64().unwrap_or(0) as usize)?;
+    }
+    let rows: Vec<J> = structure_rows(&g).into_iter().map(|r| json!(STRUCTURE_HEAD.iter().zip(r).map(|(h, v)| (h.to_string(), json!(v))).collect::<serde_json::Map<_, _>>())).collect();
+    let data = json!({"step": structure_step(&g), "kernels": rows, "gap": p.display().to_string()});
+    Ok(crate::util::Outcome::new("info", data, structure_md(&g)))
+}
+
+fn structure_note(s: &J) -> String {
+    let (Some(g), Some(b)) = (s["grid_blocks"].as_f64(), s["block_threads"].as_f64()) else { return String::new() };
+    let mut t = format!(", grid {g:.0} x block {b:.0}");
+    if let Some(a) = s["achieved_occupancy_pct"].as_f64() { t += &format!(", achieved occupancy {a:.0}%"); }
+    let smem = s["smem_static_bytes"].as_f64().unwrap_or(0.0) + s["smem_dynamic_bytes"].as_f64().unwrap_or(0.0);
+    t += &format!(", shared memory {smem:.0} B/block");
+    if let Some(l) = s["local_bytes_per_thread"].as_f64().filter(|l| *l > 0.0) { t += &format!(", local memory {l:.0} B/thread"); }
+    t
 }
