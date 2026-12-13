@@ -22,6 +22,9 @@ Each principle, then how FTA applies it.
 9. Plan in proportion to the cost of change. Expected pain = chance it changes × cost to change it. FTA: the planner decides hard-to-change things deeply (buffer layout, state structure, interfaces, module split); slot bodies are cheap to regenerate and get one design line.
 10. People review the spec and the results. FTA: the user looks at SPEC.md claims and the report artifacts (speed chart, verify status, mutant kill rate); code is checked by machines.
 11. Agents that own the code base keep it clean. FTA: every brief names what the agent owns (planner: the program's design; spec-keeper: the spec; worker: its module; repair: the code it touches; judge: the strategy).
+12. Fix the system, not the output. A failure first asks which part of the system let it through (spec, contract, harness, lint, part); the slot patch comes after. FTA: CR-20.
+13. One forge. Plans, decisions, measurements and agent sessions of a project live next to its code: SPEC.md for current truth, the ledger for history. FTA: CR-21.
+14. Let measurement pick between close designs. When bounds cannot separate two designs, both are built and the end measurement keeps the faster; the loser is deleted. FTA: CR-19.
 
 ## Terms
 
@@ -120,6 +123,12 @@ _Avoid_: implementer, coder
 
 **Repair** {#repair}: an opt-in agent that resolves one verify failure or speed gap; may build and run its module's L1.
 _Avoid_: fixer, debugger
+
+**Variant** {#variant}: one of at most two designs of the same kernel, built as sibling symbols and selected by `FTA_VARIANT`; the end measurement keeps one.
+_Avoid_: flag, experiment, A/B branch
+
+**Ledger** {#ledger}: `.tfa/ledger.jsonl`, the project's append-only history of rounds, decisions, hypotheses and artifacts; SPEC.md holds current truth, the ledger holds how it got there.
+_Avoid_: log file, journal, changelog
 
 **Judge** {#judge}: the role that decides from measurements and the harness whether the build is done and what the next repair is.
 _Avoid_: reviewer, evaluator
