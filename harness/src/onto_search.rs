@@ -65,7 +65,7 @@ fn ystr(v: &serde_yaml::Value) -> String {
 
 pub fn chunks(root: &Path) -> Result<Vec<Chunk>, String> {
     let mut sig = format!("v1|{}", std::fs::canonicalize(root).unwrap_or(root.to_path_buf()).display());
-    for d in ["ontology/techniques", "ontology/repos", "ontology/cards/placement"] {
+    for d in ["ontology/techniques", "ontology/repos", "ontology/cards/placement", "analyses"] {
         let (mut n, mut bytes, mut mt) = (0u64, 0u64, 0u128);
         for e in std::fs::read_dir(root.join(d)).into_iter().flatten().flatten() {
             if let Ok(m) = e.metadata() {
@@ -77,7 +77,7 @@ pub fn chunks(root: &Path) -> Result<Vec<Chunk>, String> {
         sig += &format!("|{d}:{n}:{bytes}:{mt}");
     }
     let file = std::env::temp_dir().join(format!("tfa-onto-chunks-{:016x}.json", fnv(sig.as_bytes())));
-    let kind = |k: &str| -> Option<&'static str> { ["technique", "evidence", "card"].into_iter().find(|x| *x == k) };
+    let kind = |k: &str| -> Option<&'static str> { ["technique", "evidence", "card", "note"].into_iter().find(|x| *x == k) };
     if let Some(v) = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice::<Vec<J>>(&b).ok()) {
         let st = |x: &J| x.as_str().unwrap_or("").to_string();
         let cs: Option<Vec<Chunk>> = v.iter().map(|c| Some(Chunk { id: st(&c[0]), kind: kind(c[1].as_str()?)?, tech: st(&c[2]), summary: st(&c[3]), snippet: st(&c[4]), source: st(&c[5]), title: st(&c[6]), text: st(&c[7]), active: c[8].as_bool()? })).collect();
@@ -113,16 +113,16 @@ pub fn build_chunks(root: &Path) -> Result<Vec<Chunk>, String> {
             }
             let l = strip_links(l);
             let t = l.trim();
-            if t.is_empty() || t.starts_with("- 근거:") {
+            if t.is_empty() || t.starts_with("- Evidence:") {
                 continue;
             }
-            if snippet.is_empty() && t.starts_with("- 학습에 쓰는 법:") {
-                snippet = t.trim_start_matches("- 학습에 쓰는 법:").trim().to_string();
+            if snippet.is_empty() && t.starts_with("- Use in training:") {
+                snippet = t.trim_start_matches("- Use in training:").trim().to_string();
             }
             body.push(t.to_string());
         }
         if snippet.is_empty() {
-            snippet = body.iter().find(|l| l.starts_with("- 효과:")).cloned().unwrap_or_default();
+            snippet = body.iter().find(|l| l.starts_with("- Effect:")).cloned().unwrap_or_default();
         }
         let text = clip(&format!("{id}\n{}", body.join("\n")), 1600);
         let etitle = format!("{title} ({})", id.replace('-', " "));
@@ -180,7 +180,7 @@ pub fn build_chunks(root: &Path) -> Result<Vec<Chunk>, String> {
     let tags: HashMap<String, String> = out
         .iter()
         .filter(|c| c.kind == "technique")
-        .map(|c| (c.tech.clone(), c.text.lines().filter(|l| l.starts_with("- 분류:") || l.starts_with("- 병목:")).map(|l| l.replace('`', "")).collect::<Vec<_>>().join("\n")))
+        .map(|c| (c.tech.clone(), c.text.lines().filter(|l| l.starts_with("- Category:") || l.starts_with("- Bottleneck:")).map(|l| l.replace('`', "")).collect::<Vec<_>>().join("\n")))
         .collect();
     let mut names: Vec<(String, String)> = out.iter().filter(|c| c.kind == "evidence" && !c.tech.is_empty()).map(|c| (c.tech.clone(), c.summary.clone())).collect();
     names.sort();
@@ -217,6 +217,29 @@ pub fn build_chunks(root: &Path) -> Result<Vec<Chunk>, String> {
                 let note = ystr(&p["note"]);
                 let text = format!("placement of technique {tid} in module card {card}: {place}. {note}");
                 out.push(Chunk { id: format!("{tid}#{card}"), kind: "card", tech: tid, summary: format!("{card} card → {place}"), snippet: clip(&note, 200), source: format!("ontology/cards/placement/{card}.yaml"), title: format!("{card} card"), text, active: place != "none" && place != "v2" });
+            }
+        }
+    }
+    if let Ok(rd) = std::fs::read_dir(root.join("analyses")) {
+        let mut files: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.extension().map(|x| x == "md").unwrap_or(false)).collect();
+        files.sort();
+        for f in files {
+            let stem = f.file_stem().unwrap().to_string_lossy().to_string();
+            let repo = stem.replacen("__", "/", 1);
+            let body = std::fs::read_to_string(&f).map_err(|e| e.to_string())?;
+            let mut sections: Vec<(String, String)> = Vec::new();
+            for line in body.lines() {
+                if let Some(h) = line.strip_prefix("## ") {
+                    sections.push((h.trim().to_string(), String::new()));
+                } else if let Some(last) = sections.last_mut() {
+                    last.1.push_str(line);
+                    last.1.push('\n');
+                }
+            }
+            for (n, (head, text)) in sections.into_iter().enumerate() {
+                if text.trim().is_empty() { continue; }
+                let title = format!("{repo} — {head}");
+                out.push(Chunk { id: format!("{stem}#{n}"), kind: "note", tech: String::new(), summary: clip(&title, 160), snippet: clip(&one_line(&strip_links(&text)), 240), source: format!("analyses/{stem}.md"), title, text: clip(&strip_links(&text), 4000), active: true });
             }
         }
     }
@@ -407,12 +430,12 @@ pub fn index(root: &Path, model_dir: Option<PathBuf>, full: bool) -> Result<Outc
     idx.save(&ip, &uniq)?;
     let bytes = std::fs::metadata(&ip).map(|m| m.len()).unwrap_or(0);
     let by_kind = |k: &str| cs.iter().filter(|c| c.kind == k).count();
-    let data = json!({"index": INDEX_REL, "chunks": cs.len(), "technique": by_kind("technique"), "evidence": by_kind("evidence"), "card": by_kind("card"),
+    let data = json!({"index": INDEX_REL, "chunks": cs.len(), "technique": by_kind("technique"), "evidence": by_kind("evidence"), "card": by_kind("card"), "note": by_kind("note"),
         "embedded": todo.len(), "reused": reused, "tokens_embedded": ntok, "truncated_at_512": truncated, "device": device, "embed_seconds": embed_s,
         "chunks_per_s": if embed_s > 0.0 { todo.len() as f64 / embed_s } else { 0.0 }, "bytes": bytes, "total_seconds": t0.elapsed().as_secs_f64()});
     let text = format!(
-        "indexed {} chunks ({} technique, {} evidence, {} card): embedded {} ({} tokens, {} truncated at 512) on {} in {:.1}s, reused {}; {} ({:.1} MB fp16)",
-        cs.len(), by_kind("technique"), by_kind("evidence"), by_kind("card"), todo.len(), ntok, truncated, device, embed_s, reused, INDEX_REL, bytes as f64 / 1e6
+        "indexed {} chunks ({} technique, {} evidence, {} card, {} note): embedded {} ({} tokens, {} truncated at 512) on {} in {:.1}s, reused {}; {} ({:.1} MB fp16)",
+        cs.len(), by_kind("technique"), by_kind("evidence"), by_kind("card"), by_kind("note"), todo.len(), ntok, truncated, device, embed_s, reused, INDEX_REL, bytes as f64 / 1e6
     );
     Ok(Outcome::new("pass", data, text))
 }
@@ -546,8 +569,8 @@ pub fn search(root: &Path, q: &str, k: usize, kind: Option<&str>, mode: Mode) ->
 pub fn search_opts(root: &Path, q: &str, k: usize, kind: Option<&str>, mode: Mode, include_inactive: bool, per_chunk: bool) -> Result<Outcome, String> {
     let t0 = std::time::Instant::now();
     if let Some(kd) = kind {
-        if !["technique", "evidence", "card"].contains(&kd) {
-            return Err(format!("--kind {kd}: expected technique | evidence | card"));
+        if !["technique", "evidence", "card", "note"].contains(&kd) {
+            return Err(format!("--kind {kd}: expected technique | evidence | card | note"));
         }
     }
     let mut s = Searcher::open(root, mode != Mode::Exact)?;

@@ -1,4 +1,3 @@
-//! file: compiler flags + linking the runtime, no source edits):
 use crate::native_cli::{BaselineArgs, Env};
 use crate::result_types::save;
 use crate::spec_types::{Invariant, RngSite, Spec, StepFn, TensorSpec};
@@ -14,7 +13,6 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 type R<'a> = EndianSlice<'a, LittleEndian>;
-
 
 #[derive(Deserialize, Default, Debug, Clone)]
 #[serde(default)]
@@ -37,7 +35,6 @@ pub fn is_native(entry: &[String]) -> bool {
     let stem = Path::new(p).file_stem().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
     !(stem.starts_with("python") || stem == "py" || p.ends_with(".py") || stem == "uv" || stem == "conda")
 }
-
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Op {
@@ -622,7 +619,6 @@ pub fn symbol_rva(exe: &Path, linkage: &str, name: &str) -> Res<u64> {
         .ok_or(format!("driver {name} ({linkage}) not found in the speed build {} (inlined there?)", exe.display()))
 }
 
-
 pub fn write_plan(path: &Path, bin: &Binary, rec: &BTreeSet<usize>, driver: Option<usize>, perturb: Option<usize>) -> Res {
     let mut s = String::from("TFA_PLAN 1\n");
     for (i, f) in bin.fns.iter().enumerate() {
@@ -652,7 +648,6 @@ pub fn write_plan(path: &Path, bin: &Binary, rec: &BTreeSet<usize>, driver: Opti
 fn hex(v: &J) -> u64 {
     v.as_str().and_then(|s| u64::from_str_radix(s, 16).ok()).unwrap_or(0)
 }
-
 
 pub struct Toolchain {
     pub cxx: PathBuf,
@@ -771,7 +766,6 @@ pub fn cmake_build(tc: &Toolchain, src: &Path, build: &Path, mode: &str, target:
     find_exe(build, target, 4).ok_or(format!("built target {target}, but no executable named {target} under {}", build.display()))
 }
 
-
 pub fn replace_seed(args: &[String], s: u64) -> Option<Vec<String>> {
     let mut out = args.to_vec();
     for i in 0..out.len() {
@@ -829,7 +823,6 @@ pub fn run_rec(exe: &Path, args: &[String], cwd: &Path, envs: &[(&str, String)])
     };
     Ok(RunOut { meta: meta_j, stderr })
 }
-
 
 pub struct Selection {
     pub driver: usize,
@@ -953,7 +946,6 @@ pub fn select(bin: &Binary, meta: &J, cfg: &NativeCfg) -> Res<Selection> {
     Ok(Selection { driver, steps, per_driver: per, why })
 }
 
-
 fn identical(a: &st::Tensors, b: &st::Tensors) -> (bool, usize, Option<J>) {
     let mut first = None;
     for (k, t) in a {
@@ -1014,8 +1006,6 @@ fn mask(ts: &mut st::Tensors, m: &BTreeMap<String, BTreeSet<usize>>) {
         *t = st::T::from_f64(t.dtype, t.shape.clone(), &v);
     }
 }
-
-
 
 fn fail(what: &str, hint: &str, data: J) -> Outcome {
     Outcome::new("fail", json!({"error": what, "hint": hint, "detail": data}), format!("FAIL baseline (native) {what}\nhint: {hint}"))

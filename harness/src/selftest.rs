@@ -84,11 +84,12 @@ fn registry_plants() -> Vec<(&'static str, bool, String)> {
     out.push(("registry_unlisted_mcp_tool", reg.problems(&missing).iter().any(|x| x.contains("tfa_unlisted_tool")), "MCP tool without registry entry".into()));
     let mut crowded: Registry = reg.clone();
     for e in crowded.tools.iter_mut() {
-        if e.tier == "on_demand" && e.tool != "tfa_result" {
+        if e.tier == "flow" {
             e.tier = "core".into();
+            e.roles = vec!["planner".into()];
         }
     }
-    out.push(("registry_core_overflow", crowded.problems(&live).iter().any(|x| x.contains("core tools (max")), "every on-demand tool promoted to core".into()));
+    out.push(("registry_core_overflow", crowded.problems(&live).iter().any(|x| x.contains("core tools (max")), "every flow tool promoted to a planner core tool".into()));
     let mut vague = reg.clone();
     vague.tools[0].when_to_use = "Runs the flow.".into();
     out.push(("registry_when_to_use_vague", vague.problems(&live).iter().any(|x| x.contains("Use when")), "when_to_use without a trigger".into()));

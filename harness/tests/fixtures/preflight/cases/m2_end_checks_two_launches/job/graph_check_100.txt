@@ -1,0 +1,1 @@
+FTA_GRAPH_CHECK {"capture_ok":true,"nodes":2,"replay_equals_eager":true,"syncs_in_capture":0,"d2h_in_capture":0,"h2d_in_capture":0,"allocs_in_capture":0,"launches_in_capture":2,"replay_steps":20,"syncs_in_replay":0,"allocs_in_replay":0,"device_bytes_lost_in_replay":0}

@@ -1,6 +1,6 @@
 [package]
 name = "tfa"
-version = "0.8.0"
+version = "0.9.0"
 edition = "2021"
 description = "training-fast-anything harness: ontology validate/build/query, evidence check, bench/compare"
 license = "MIT"

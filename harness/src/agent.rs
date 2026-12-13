@@ -4,7 +4,6 @@ use serde_json::json;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-// ------------------------------------------------------------------ doctor
 pub fn doctor(project: &Path, fix: bool) -> Outcome {
     let ver = |prog: &str, args: &[&str]| -> Option<String> {
         let p = which(prog)?;
@@ -64,7 +63,7 @@ fn system_checks(fix: bool) -> Vec<(&'static str, Option<String>, bool, String)>
     let mut out = vec![];
     let cuda = std::env::var_os("CUDA_PATH").map(PathBuf::from).filter(|p| p.join("include").join("cuda.h").exists());
     out.push(("CUDA_PATH", cuda.map(|p| p.display().to_string()), false, "install the CUDA toolkit (https://developer.nvidia.com/cuda-downloads) and set CUDA_PATH; without it kernels and fta-embed build CPU-only".to_string()));
-    // GPU performance counters (CUPTI range profiler / fta-prof deep mode)
+
     let counters = if cfg!(windows) {
         match reg_dword(r"HKLM\SYSTEM\CurrentControlSet\Services\nvlddmkm\Global\NVTweak", "RmProfilingAdminOnly") {
             Some(0) => Some("RmProfilingAdminOnly=0 (on R610+ drivers also allow it in the NVIDIA App; deep mode reports ERR_NVGPUCTRPERM if not)".to_string()),
@@ -87,7 +86,8 @@ fn system_checks(fix: bool) -> Vec<(&'static str, Option<String>, bool, String)>
     }
     let dir = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)).unwrap_or_default();
     let lib = |n: &str| if cfg!(windows) { format!("{n}.dll") } else { format!("lib{n}.so") };
-    let prof = which("fta-prof").or_else(|| Some(dir.join(if cfg!(windows) { "fta-prof.exe" } else { "fta-prof" })).filter(|p| p.exists()));
+    let env = crate::native_cli::Env { project: PathBuf::from("."), root: None, json: false };
+    let prof = crate::baseline::fta_prof_path(&env, None).ok();
     out.push(("fta-prof", prof.as_ref().map(|p| p.display().to_string()), true, "bash <plugin>/scripts/install.sh (prebuilt release, else cargo build)".to_string()));
     let pdir = prof.as_ref().and_then(|p| p.parent().map(Path::to_path_buf)).unwrap_or(dir);
     for n in ["fta_gpu_trace", "fta_gpu_metrics_inject", "fta_sanitizer"] {
@@ -196,4 +196,3 @@ pub fn explain(root: &Path, id: &str) -> Res<Outcome> {
     let text = clip(&serde_json::to_string_pretty(&data).unwrap(), 4000);
     Ok(Outcome::info(data, text))
 }
-

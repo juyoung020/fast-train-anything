@@ -50,6 +50,8 @@ pub fn flat_order(order: &[Step]) -> Vec<String> {
     v
 }
 
+pub const MAX_PHASES: usize = 16;
+
 pub fn check(c: &Contract, spec: Option<&Spec>, vocab: &Vocab, techniques: &BTreeSet<String>) -> Vec<Problem> {
     let mut out = vec![];
     let modules: BTreeSet<&str> = c.modules.keys().map(String::as_str).collect();
@@ -97,6 +99,22 @@ pub fn check(c: &Contract, spec: Option<&Spec>, vocab: &Vocab, techniques: &BTre
             if !vocab.has_part(part) {
                 out.push(p("part", format!("kernel={} part={part} is not an fta-core part", k.name), "use a vocab.yaml parts name"));
             }
+        }
+        let mut pseen = BTreeSet::new();
+        for ph in &k.phases {
+            let ident = ph.chars().next().is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_') && ph.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '_');
+            if !ident {
+                out.push(p("phase", format!("kernel={} phase={ph:?} is not an identifier", k.name), "phase names are C identifiers ([A-Za-z_][A-Za-z0-9_]*)"));
+            }
+            if !pseen.insert(ph.as_str()) {
+                out.push(p("phase", format!("kernel={} phase={ph} listed twice", k.name), "phase names are unique within a kernel"));
+            }
+        }
+        if k.phases.len() > MAX_PHASES {
+            out.push(p("phase", format!("kernel={} has {} phases (max {MAX_PHASES})", k.name, k.phases.len()), format!("time at most {MAX_PHASES} phases per kernel; merge small ones")));
+        }
+        if !k.phases.is_empty() && k.launch.kind != crate::contract_types::LaunchKind::Kernel {
+            out.push(p("phase", format!("kernel={} has phases but launch kind is not kernel", k.name), "phases time code inside one CUDA kernel; drop them from library and copy launches"));
         }
         if !module_ok(&k.module) {
             out.push(p("module", format!("kernel={} module={} not in modules", k.name, k.module), "declare the module under modules:"));
@@ -490,11 +508,14 @@ pub fn project_checks(c: &Contract, project: &Path, root: &Path, cpath: &Path) -
             }
         }
     }
+    for e in crate::native_new::case_problems(c, project) {
+        out.push(p("case-truth", e, "bind each case key to a recorded truth tensor of the same size (or a row per key `<buffer>[i]`)"));
+    }
+    for g in project_glossary_findings(project, root) {
+        out.push(p("glossary", g, "fix the SPEC.md ## Glossary entry in this task"));
+    }
     for (f, what) in open_requests(project) {
         out.push(p("change-request", format!("open change request {f} in SPEC.md: {}", crate::util::clip(&what, 80)), "fold it into the contract and the spec (or reject it); mark the line [folded] or [rejected] with the resolution"));
-    }
-    for h in crate::glossary::check_contract(c, cpath, project, root) {
-        out.push(p("glossary", format!("{}: `{}` is an Avoid word of **{}**", h.file, h.word, h.term), format!("say `{}`", h.term)));
     }
     out
 }
@@ -673,4 +694,8 @@ modules: {sim: {dir: sim, owns_files: ["sim/**"]}}
         assert_eq!(probs.len(), 2);
         assert!(probs.iter().all(|p| p.rule == "resources-measured" && p.msg.contains("kernel=b")));
     }
+}
+
+pub fn project_glossary_findings(project: &Path, root: &Path) -> Vec<String> {
+    crate::glossary::project_problems(project, Some(root)).into_iter().map(|g| format!("{}: {}", g.file, g.msg)).collect()
 }

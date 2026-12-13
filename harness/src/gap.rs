@@ -57,10 +57,92 @@ fn step_menu() -> Vec<&'static str> {
     ]
 }
 
+pub const DRAM_EXCESS_X: f64 = 2.0;
+pub const COPY_EXPOSED_PCT: f64 = 5.0;
+pub const TRANSFER_SLACK_BYTES: f64 = 256.0;
+const LOOP_WINDOW: f64 = 0.8;
+
+pub fn kernel_metrics(m: &J) -> J {
+    let g = |k: &str| m[k].as_f64();
+    json!({
+        "dram_bytes": g("fta__dram_bytes").or(g("dram__bytes.sum")),
+        "sectors_per_request": g("fta__sectors_per_request_ld"),
+        "warp_exec_pct": g("fta__warp_exec_pct"),
+        "branch_eff_pct": g("fta__branch_eff_pct"),
+    })
+}
+
+pub fn loop_transfer_bytes(events: &[J]) -> Option<f64> {
+    let kernel_t: Vec<f64> = events.iter().filter(|e| e["kind"]["Kernel"].is_object()).filter_map(|e| e["start_ns"].as_f64()).collect();
+    let lo = kernel_t.iter().copied().fold(f64::INFINITY, f64::min);
+    let hi = kernel_t.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    if !(hi > lo) {
+        return None;
+    }
+    let cut = (1.0 - LOOP_WINDOW) / 2.0 * (hi - lo);
+    let bytes: f64 = events.iter().filter_map(|e| {
+        let m = &e["kind"]["Memcpy"];
+        let k = m["kind"].as_str()?;
+        let t = e["start_ns"].as_f64()?;
+        ((k.starts_with("HtoD") || k.starts_with("DtoH")) && t >= lo + cut && t <= hi - cut).then(|| m["bytes"].as_f64().unwrap_or(0.0))
+    }).sum();
+    Some(bytes / LOOP_WINDOW)
+}
+
+pub fn slowest_phase(r: &J) -> Option<String> {
+    let p = r["phases"].as_array()?.iter().filter(|x| x["mean_us"].as_f64().is_some()).max_by(|a, b| a["mean_us"].as_f64().unwrap_or(0.0).total_cmp(&b["mean_us"].as_f64().unwrap_or(0.0)))?;
+    Some(format!("`{}` {:.2} us ({:.0}% of the kernel)", p["phase"].as_str().unwrap_or(""), p["mean_us"].as_f64().unwrap_or(0.0), p["pct_of_kernel"].as_f64().unwrap_or(0.0)))
+}
+
+pub fn why_slow(r: &J) -> String {
+    let mut v = vec![format!("measured {:.1} us/step vs bound {:.1} us ({:.1}x)", r["measured_us_per_step"].as_f64().unwrap_or(0.0), r["bound_us"].as_f64().unwrap_or(0.0), r["gap_x"].as_f64().unwrap_or(0.0))];
+    if let (Some(m), Some(n)) = (r["dram_bytes_per_step"].as_f64(), r["bytes_needed"].as_f64()) {
+        v.push(format!("DRAM {m:.0} B/step vs {n:.0} B needed (dram_ratio {:.1})", r["dram_ratio"].as_f64().unwrap_or(0.0)));
+    }
+    if let Some(s) = r["sectors_per_request"].as_f64() {
+        v.push(format!("{s:.1} sectors_per_request (ideal 4)"));
+    }
+    if let Some(w) = r["warp_exec_pct"].as_f64() {
+        v.push(format!("warp_exec_pct {w:.0}"));
+    }
+    if let Some(b) = r["branch_eff_pct"].as_f64() {
+        v.push(format!("branch_eff_pct {b:.0}"));
+    }
+    if let Some(t) = r["achieved_tflops"].as_f64() {
+        v.push(format!("{t:.2} TFLOPS achieved"));
+    }
+    if let Some(p) = r["phases"].as_array().filter(|p| !p.is_empty()) {
+        v.push(format!("slowest phase {}", slowest_phase(r).unwrap_or_default()));
+        v.push(format!("phases {}", p.iter().map(|x| format!("{} {:.2} us ({:.0}%)", x["phase"].as_str().unwrap_or(""), x["mean_us"].as_f64().unwrap_or(0.0), x["pct_of_kernel"].as_f64().unwrap_or(0.0))).collect::<Vec<_>>().join(", ")));
+    }
+    if let Some(w) = r["waves"].as_f64() {
+        v.push(format!("{w:.2} waves"));
+    }
+    if let Some(s) = r["spill"].as_str() {
+        v.push(format!("spills: {s}"));
+    }
+    v.join(", ")
+}
+
+pub fn why_slow_lines(g: &J, kernels: &[String]) -> String {
+    g["kernels"].as_array().into_iter().flatten()
+        .filter(|r| r["measured_us_per_step"].is_number() && (kernels.is_empty() || kernels.iter().any(|k| r["kernel"].as_str() == Some(k.as_str()))))
+        .take(5)
+        .map(|r| format!("- why `{}` is slow: {}", r["kernel"].as_str().unwrap_or(""), why_slow(r)))
+        .collect::<Vec<_>>().join("\n")
+}
+
+pub fn transfer_check(g: &J, export: Option<u64>) -> Option<String> {
+    let b = g["step"]["host_transfer_bytes_per_step"].as_f64()?;
+    let allowed = export.unwrap_or(0) as f64 + TRANSFER_SLACK_BYTES;
+    (b > allowed).then(|| format!("host_transfer_bytes_per_step {b:.0} B is above the contract's host_export_bytes_per_step {} B (+{TRANSFER_SLACK_BYTES:.0} B slack): the step loop copies between host and device (B2)", export.unwrap_or(0)))
+}
+
 pub fn analyze(summary: &J, sol: &J, launches: &BTreeMap<String, f64>, kernel_module: &BTreeMap<String, String>, step_us: f64) -> J {
     let names: Vec<String> = launches.keys().cloned().collect();
     let launch_us = sol["design"]["launch_us"].as_f64().or_else(|| sol["latency"]["launch_us"].as_f64()).unwrap_or(1.0);
     let mut meas: BTreeMap<String, (f64, f64, Vec<String>)> = BTreeMap::new();
+    let mut counters: BTreeMap<String, (Option<f64>, Option<f64>, Option<f64>, Option<f64>)> = BTreeMap::new();
     let mut unowned_us = 0.0;
     let all = summary["kernels_all"].as_array().or(summary["top_kernels"].as_array());
     for k in all.into_iter().flatten() {
@@ -73,6 +155,11 @@ pub fn analyze(summary: &J, sol: &J, launches: &BTreeMap<String, f64>, kernel_mo
                 e.0 += t;
                 if c > e.1 { e.1 = c; }
                 e.2.push(n.split('(').next().unwrap_or(n).to_string());
+                let c0 = counters.entry(o.clone()).or_default();
+                if let Some(d) = k["dram_bytes"].as_f64() { c0.0 = Some(c0.0.unwrap_or(0.0) + d * c.max(1.0)); }
+                if let Some(s) = k["sectors_per_request"].as_f64() { c0.1 = Some(c0.1.map_or(s, |x: f64| x.max(s))); }
+                if let Some(w) = k["warp_exec_pct"].as_f64() { c0.2 = Some(c0.2.map_or(w, |x: f64| x.min(w))); }
+                if let Some(b) = k["branch_eff_pct"].as_f64() { c0.3 = Some(c0.3.map_or(b, |x: f64| x.min(b))); }
             }
             None => unowned_us += t,
         }
@@ -82,10 +169,28 @@ pub fn analyze(summary: &J, sol: &J, launches: &BTreeMap<String, f64>, kernel_mo
     let n_steps = ns.get(ns.len() / 2).copied().unwrap_or(1.0).max(1.0);
     let mut waves: BTreeMap<String, f64> = BTreeMap::new();
     let mut spill: BTreeMap<String, String> = BTreeMap::new();
+    let mut gain: BTreeMap<String, f64> = BTreeMap::new();
+    let mut tflops: BTreeMap<String, f64> = BTreeMap::new();
+    let mut phases: BTreeMap<String, Vec<J>> = BTreeMap::new();
+    for r in summary["regions"].as_array().into_iter().flatten() {
+        if let Some(o) = owner(&names, r["kernel"].as_str().unwrap_or("")) {
+            phases.entry(o.clone()).or_default().push(json!({"phase": r["region"], "mean_us": r["mean_us"], "pct_of_kernel": r["pct_of_kernel"]}));
+        }
+    }
+    for r in summary["roofline"].as_array().into_iter().flatten() {
+        if let (Some(o), Some(t)) = (owner(&names, r["kernel"].as_str().unwrap_or("")), r["achieved_tflops"].as_f64()) {
+            let e = tflops.entry(o.clone()).or_insert(t);
+            *e = e.max(t);
+        }
+    }
     for f in summary["findings_all"].as_array().or(summary["findings"].as_array()).into_iter().flatten() {
         let w = f["where"].as_str().or(f["where_"].as_str()).unwrap_or("");
         let Some(o) = owner(&names, w) else { continue };
         let ev = f["evidence"].as_str().unwrap_or("");
+        if let Some(x) = f["expected_gain"].as_f64() {
+            let e = gain.entry(o.clone()).or_insert(x);
+            *e = e.max(x);
+        }
         match f["id"].as_str() {
             Some("tail-effect") => {
                 if let Some(x) = ev.split(" waves").next().and_then(|s| s.trim().parse::<f64>().ok()) {
@@ -126,6 +231,10 @@ pub fn analyze(summary: &J, sol: &J, launches: &BTreeMap<String, f64>, kernel_mo
             "serial-latency"
         };
         let gap = (us - bound).max(0.0);
+        let (dram, sectors, warp, branch) = counters.get(&k).copied().unwrap_or_default();
+        let dram_step = dram.map(|d| d / n_steps);
+        let needed = b["bytes"].as_f64().filter(|x| *x > 0.0);
+        let dram_ratio = dram_step.zip(needed).map(|(m, n)| m / n);
         let mut tech = menu(class);
         if lps >= 8.0 && class != "launch-latency" { tech.extend(menu("launch-latency").into_iter().take(1)); }
         rows.push(json!({
@@ -134,29 +243,40 @@ pub fn analyze(summary: &J, sol: &J, launches: &BTreeMap<String, f64>, kernel_mo
             "launches_per_step": calls / n_steps, "contract_launches_per_step": lps, "us_per_launch": per_launch,
             "launch_floor_us": launch_us, "waves": w, "spill": spill.get(&k), "dram_pct": sr["bw_pct"], "flop_pct": sr["flops_pct"], "tensor_pct": tensor,
             "target_us": bound.max(us * 0.5).min(us),
+            "dram_bytes_per_step": dram_step, "bytes_needed": needed, "dram_ratio": dram_ratio, "sectors_per_request": sectors, "warp_exec_pct": warp, "branch_eff_pct": branch,
+            "achieved_tflops": tflops.get(&k), "expected_gain_us": gain.get(&k).map(|x| x * step_us), "phases": phases.get(&k),
             "techniques": tech,
         }));
     }
     rows.sort_by(|a, b| b["gap_us"].as_f64().unwrap_or(-1.0).partial_cmp(&a["gap_us"].as_f64().unwrap_or(-1.0)).unwrap());
     let design_us = sol["design_min_step_s"].as_f64().unwrap_or(0.0) * 1e6;
     let ideal_us = sol["ideal"]["min_step_s"].as_f64().unwrap_or(0.0) * 1e6;
-    let idle = (step_us - kernel_sum - unowned_us / n_steps).max(0.0);
+    let bd = &summary["breakdown_pct"];
+    let idle_pct = bd["gpu_idle_pct"].as_f64();
+    let idle = idle_pct.unwrap_or(0.0) / 100.0 * step_us;
+    let copy_only = bd["copy_only_pct"].as_f64().unwrap_or(0.0);
+    let cp = &summary["critical_path"];
+    let unexplained_pct = cp["by_kind_pct"]["gap"].as_f64();
+    let unexplained_where: Vec<J> = cp["top"].as_array().into_iter().flatten().filter(|p| p["kind"] == "gap").cloned().collect();
+    let uncert = summary["clock"]["uncert_pct_of_step"].as_f64();
     let g = &summary["graphs"];
     let eager = g["eager_launches_per_step"].as_f64().unwrap_or(0.0);
-    let host_sync = summary["breakdown_pct"]["host_sync_pct"].as_f64().unwrap_or(0.0);
+    let host_sync = bd["host_sync_pct"].as_f64().unwrap_or(0.0);
     let mut step_class = vec![];
     if eager > 1.5 { step_class.push("graph-incomplete"); }
     if host_sync > 5.0 { step_class.push("host-sync"); }
     if idle > 0.1 * step_us { step_class.push("gpu-idle"); }
-    let memcpy_us = summary["gpu"]["by_kind"]["memcpy"]["total_us"].as_f64().unwrap_or(0.0) / n_steps;
-    if memcpy_us > 0.05 * step_us { step_class.push("memcpy"); }
+    if copy_only > COPY_EXPOSED_PCT { step_class.push("memcpy"); }
+    let transfer = summary["transfers"]["bytes_in_loop"].as_f64().map(|b| b / n_steps);
     json!({
         "step_us": step_us, "design_us": design_us, "ideal_us": ideal_us,
         "x_over_design": if design_us > 0.0 { step_us / design_us } else { 0.0 },
         "kernel_sum_us": kernel_sum, "unattributed_kernel_us": unowned_us / n_steps, "idle_us": idle,
         "steps_in_trace": n_steps,
         "step": {"classes": step_class, "eager_launches_per_step": eager, "graph_launches": g["launches"], "kernels_per_graph_launch": g["avg_kernels_per_launch"],
-                 "host_sync_pct": host_sync, "memcpy_us_per_step": memcpy_us, "techniques": if step_class.is_empty() { vec![] } else { step_menu() }},
+                 "host_sync_pct": host_sync, "gpu_idle_pct": idle_pct, "copy_only_pct": copy_only, "copy_overlapped_pct": bd["copy_overlapped_pct"],
+                 "idle_gaps": summary["idle_gaps"], "critical_path": {"replay_error_pct": cp["replay_error_pct"], "unexplained_pct": unexplained_pct, "unexplained_where": unexplained_where},
+                 "peak_live_bytes": summary["memory"]["peak_live_bytes"], "clock_uncert_pct": uncert, "host_transfer_bytes_per_step": transfer, "techniques": if step_class.is_empty() { vec![] } else { step_menu() }},
         "kernels": rows,
         "rule": "gap = measured - design bound per kernel (us per training step); target_us = max(bound, measured/2) for the next round; keep a change only if the end measurement is faster and verify passes",
     })
@@ -167,7 +287,16 @@ pub fn write(project: &Path, prof: &Path, step_us: f64, out: &Path, run_id: &str
     let rd = |f: &str| std::fs::read_to_string(prof.join(f)).ok().and_then(|t| serde_json::from_str::<J>(&t).ok()).unwrap_or(J::Null);
     let ses = rd("session.json");
     if let Some(k) = ses["kernels"].as_array() {
-        summary["kernels_all"] = J::Array(k.iter().map(|k| json!({"name": k["name"], "calls": k["calls"], "total_ns": k["total_ns"]})).collect());
+        summary["kernels_all"] = J::Array(k.iter().map(|k| {
+            let mut r = kernel_metrics(&k["metrics"]);
+            r["name"] = k["name"].clone();
+            r["calls"] = k["calls"].clone();
+            r["total_ns"] = k["total_ns"].clone();
+            r
+        }).collect());
+    }
+    if let Some(ev) = ses["gpu"].as_array() {
+        summary["transfers"] = json!({"bytes_in_loop": loop_transfer_bytes(ev)});
     }
     let an = rd("analysis.json");
     if an["analysis"]["findings"].is_array() {
@@ -193,8 +322,8 @@ pub fn items(g: &J) -> BTreeMap<String, String> {
         if gap < 0.03 * step { continue; }
         let m = r["module"].as_str().unwrap_or("runner").to_string();
         out.entry(m).or_default().push(format!(
-            "- {k} [{c}]: measured {us:.1} us/step ({lps:.0} launches x {pl:.2} us; device kernels {dev}) vs design bound {b:.1} us -> gap {gap:.1} us ({gx:.0}x){w}{s}. Target this round: <= {t:.1} us/step (bound {b:.1}). Techniques: {tech}",
-            k = r["kernel"].as_str().unwrap_or(""), c = r["class"].as_str().unwrap_or(""), us = r["measured_us_per_step"].as_f64().unwrap_or(0.0),
+            "- {k} [{c}]: why slow: {why}. Measured {us:.1} us/step ({lps:.0} launches x {pl:.2} us; device kernels {dev}) vs design bound {b:.1} us -> gap {gap:.1} us ({gx:.0}x){w}{s}. Target this round: <= {t:.1} us/step (bound {b:.1}). Techniques: {tech}",
+            why = why_slow(r), k = r["kernel"].as_str().unwrap_or(""), c = r["class"].as_str().unwrap_or(""), us = r["measured_us_per_step"].as_f64().unwrap_or(0.0),
             lps = r["launches_per_step"].as_f64().unwrap_or(0.0), pl = r["us_per_launch"].as_f64().unwrap_or(0.0),
             dev = r["device_kernels"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(", ")).unwrap_or_default(),
             b = r["bound_us"].as_f64().unwrap_or(0.0), gx = r["gap_x"].as_f64().unwrap_or(0.0),

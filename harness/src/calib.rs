@@ -1,5 +1,3 @@
-use crate::native_cli::Env;
-use crate::util::Outcome;
 use crate::util::Res;
 use serde_json::{json, Value as J};
 use std::collections::BTreeMap;
@@ -149,32 +147,6 @@ pub fn sol_line(v: &J) -> String {
             k["calib_ratio"].as_f64().unwrap_or(1.0), k["predicted_us"].as_f64().unwrap_or(0.0));
     }
     s
-}
-
-pub fn show(env: &Env, gpu: Option<&str>) -> Res<Outcome> {
-    let dir = data_dir();
-    let gpus: Vec<String> = match gpu {
-        Some(g) => vec![g.to_string()],
-        None => {
-            let sol: J = crate::result_types::load(&env.path(crate::native_cli::paths::SOL)).unwrap_or(J::Null);
-            match sol["device"]["name"].as_str() {
-                Some(g) => vec![g.to_string()],
-                None => std::fs::read_dir(dir.join("calib")).into_iter().flatten().flatten()
-                    .filter_map(|e| e.path().file_stem()?.to_str().map(String::from)).collect(),
-            }
-        }
-    };
-    let mut out = vec![];
-    let mut text = format!("calibration dir {}\n", dir.join("calib").display());
-    for g in &gpus {
-        let cal = load_in(&dir, g);
-        text += &format!("{} ({})\n", g, file_in(&dir, g).display());
-        for (c, v) in cal["classes"].as_object().into_iter().flatten() {
-            text += &format!("  {c}: factor {:.3} over {} kernels\n", v["factor"].as_f64().unwrap_or(1.0), v["count"].as_u64().unwrap_or(0));
-        }
-        out.push(json!({"gpu": g, "file": file_in(&dir, g).display().to_string(), "classes": cal["classes"]}));
-    }
-    Ok(Outcome::info(json!({"dir": dir.display().to_string(), "gpus": out}), text.trim_end().to_string()))
 }
 
 #[cfg(test)]

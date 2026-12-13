@@ -11,7 +11,6 @@ pub mod onto_update;
 pub mod numerics;
 pub mod selftest;
 pub mod registry;
-pub mod tools;
 pub mod util;
 pub mod validate;
 
@@ -44,6 +43,7 @@ pub mod hook;
 pub mod native_lint;
 pub mod native_new;
 pub mod native_report;
+pub mod report_html;
 pub mod ptxas;
 pub mod sol;
 pub mod spec_ask;

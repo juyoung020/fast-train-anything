@@ -24,6 +24,8 @@ pub struct TechPick {
 pub struct Decision {
     pub topic: String,
     pub rule: String,
+    #[serde(default)]
+    pub basic: Option<String>,
     pub techniques: Vec<TechPick>,
 }
 
@@ -70,14 +72,19 @@ pub fn validate_briefs(root: &Path, known: &BTreeSet<String>, card_map: &BTreeMa
             .map(|v| v.into_iter().map(|p| (p.id, p.place)).collect())
             .unwrap_or_default();
         for d in &b.decisions {
+            if let Some(bk) = &d.basic {
+                if !Regex::new(r"^B[1-9]$").unwrap().is_match(bk) {
+                    errs.push(format!("briefs.yaml/{m}/{}: basic `{bk}` is not B1..B9", d.topic));
+                }
+            }
             if d.techniques.is_empty() || d.techniques.len() > 3 {
                 errs.push(format!("briefs.yaml/{m}/{}: expected 1..=3 techniques, got {}", d.topic, d.techniques.len()));
             }
             for t in &d.techniques {
                 if !known.contains(&t.id) {
                     errs.push(format!("briefs.yaml/{m}: unknown technique `{}`", t.id));
-                } else if !card_map.get(&t.id).is_some_and(|ms| ms.iter().any(|x| x == m)) {
-                    errs.push(format!("briefs.yaml/{m}: `{}` is not on card `{m}`", t.id));
+                } else if !card_map.get(&t.id).is_some_and(|ms| ms.iter().any(|x| MODULES.contains(&x.as_str()))) {
+                    errs.push(format!("briefs.yaml/{m}: `{}` is on no module card", t.id));
                 } else if matches!(pl.get(&t.id), Some(Place::None | Place::V2)) {
                     errs.push(format!("briefs.yaml/{m}: `{}` is placed none/v2 on `{m}`", t.id));
                 }
@@ -102,7 +109,10 @@ fn render_brief(module: &str, b: &Brief, total: usize) -> Vec<String> {
     let mut lines = vec![format!("# card: {module}"), String::new(), b.summary.trim().to_string(), String::new(), "## Design decisions".into()];
     for d in &b.decisions {
         lines.push(String::new());
-        lines.push(format!("### {}", d.topic.trim()));
+        lines.push(match &d.basic {
+            Some(bk) => format!("### {} ({bk})", d.topic.trim()),
+            None => format!("### {}", d.topic.trim()),
+        });
         lines.push(d.rule.trim().to_string());
         for t in &d.techniques {
             lines.push(format!("- `{}` — Use when {}", t.id, t.when.trim()));
@@ -145,15 +155,15 @@ const CAT: &[(&str, &[&str])] = &[
 const CAT_DEFAULT: &[&str] = &["sim", "runner"];
 
 const KW: &[(&str, &str)] = &[
-    ("obs", r"reward|observ|terminat|auto-?reset|\breset|episode|관측|보상|종료|리셋|에피소드"),
-    ("sim", r"physics|contact|collision|integrat|rigid|solver|aero|dynamics|substep|물리|적분|접촉|충돌|공력|동역학|시뮬"),
-    ("policy", r"\bmlp|gemm|matmul|\bweights?\b|neural|(policy|value|q|actor|critic|target|dueling)[ -]?net|\bactor|\bcritics?\b|cublas|cutlass|가중치|행렬곱|신경망|정책망"),
-    ("algo", r"optimi[sz]er|adam|learning.rate|\blr\b|\bgae\b|\bppo\b|advantage|\bloss(es)?\b|grad(ient)?.clip|replay|sample.effic|옵티마이저|학습률|손실|어드밴티지"),
-    ("runner", r"cuda.?graph|stream|\bevent|overlap|async|\bsync|nccl|all-?reduce|multi-gpu|\block(s|ed|ing|-free|free|step)?\b|mutex|동기화|겹침|비동기|스트림|그래프 캡처"),
-    ("datapath", r"logg|checkpoint|\beval(s|uator)?\b|evaluation (loop|episode|run|interval|step)|dataloader|data.load|\bdisk|\bfile|serializ|로깅|로그|체크포인트|디스크|적재"),
-    ("verify", r"benchmark|profil|\btest|determinis|nsight|regression|\bnan\b|measure|측정|검증|결정론|프로파일|벤치"),
+    ("obs", r"reward|observ|terminat|auto-?reset|\breset|episode"),
+    ("sim", r"physics|contact|collision|integrat|rigid|solver|aero|dynamics|substep"),
+    ("policy", r"\bmlp|gemm|matmul|\bweights?\b|neural|(policy|value|q|actor|critic|target|dueling)[ -]?net|\bactor|\bcritics?\b|cublas|cutlass"),
+    ("algo", r"optimi[sz]er|adam|learning.rate|\blr\b|\bgae\b|\bppo\b|advantage|\bloss(es)?\b|grad(ient)?.clip|replay|sample.effic"),
+    ("runner", r"cuda.?graph|stream|\bevent|overlap|async|\bsync|nccl|all-?reduce|multi-gpu|\block(s|ed|ing|-free|free|step)?\b|mutex"),
+    ("datapath", r"logg|checkpoint|\beval(s|uator)?\b|evaluation (loop|episode|run|interval|step)|dataloader|data.load|\bdisk|\bfile|serializ"),
+    ("verify", r"benchmark|profil|\btest|determinis|nsight|regression|\bnan\b|measure"),
 ];
-const V2_STRONG: &str = r"\bkv\b|kv-|attention|\battn|token|\bmoe\b|mixture.of.expert|speculative|decod|prefill|\blora|transformer|\bllm|prompt|vocab|\brope\b|paged|beam.search|serving|inference.server|어텐션|토큰|프롬프트|디코딩|프리필|서빙|언어 ?모델";
+const V2_STRONG: &str = r"\bkv\b|kv-|attention|\battn|token|\bmoe\b|mixture.of.expert|speculative|decod|prefill|\blora|transformer|\bllm|prompt|vocab|\brope\b|paged|beam.search|serving|inference.server";
 const V2_CATS: &[&str] = &["attention-kernels", "kv-cache", "speculative-decoding"];
 const LLM_DOMAINS: &[&str] = &["llm-training", "llm-inference", "llm-finetuning"];
 const NONE: &[(&str, &str)] = &[
@@ -167,10 +177,6 @@ const WEAKEN: &[&str] = &[
     "speculative-parallel-eval-cancel", "encode-once-decode-many", "batched-paged-ingestion",
     "expiring-token-cache", "paged-optimizer-unified-memory",
 ];
-
-fn has_file_word(text: &str) -> bool {
-    text.match_indices("파일").any(|(i, _)| !text[..i].ends_with("프로"))
-}
 
 fn py_split(s: &str) -> Vec<&str> {
     s.split(|c: char| c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c)).filter(|w| !w.is_empty()).collect()
@@ -205,6 +211,24 @@ struct Info {
     claim: bool,
     ev: String,
     how: String,
+}
+
+pub fn primary<'a>(id: &str, cat: &str, mods: &[&'a str], brief_owner: &BTreeMap<&str, Vec<&str>>, placed: &BTreeSet<(String, String)>) -> &'a str {
+    let v1: Vec<&'a str> = mods.iter().copied().filter(|m| MODULES.contains(m)).collect();
+    if v1.is_empty() {
+        return mods.iter().copied().find(|m| *m == "v2").or(mods.first().copied()).unwrap_or("none");
+    }
+    let owners = brief_owner.get(id).map(|v| v.as_slice()).unwrap_or(&[]);
+    v1.iter().copied().find(|m| owners.contains(m))
+        .or_else(|| v1.iter().copied().find(|m| placed.contains(&(m.to_string(), id.to_string()))))
+        .or_else(|| CAT.iter().find(|(c, _)| *c == cat).and_then(|(_, pref)| pref.iter().find_map(|p| v1.iter().copied().find(|m| m == p))))
+        .unwrap_or(v1[0])
+}
+
+pub fn card_line_id(l: &str) -> Option<&str> {
+    let rest = l.strip_prefix("- [ ] ").or_else(|| l.strip_prefix("- "))?;
+    let id = rest.split_whitespace().next()?;
+    (!id.is_empty() && id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') && rest[id.len()..].starts_with(" — ")).then_some(id)
 }
 
 pub fn build(root: &Path) -> Result<Outcome, String> {
@@ -264,6 +288,24 @@ pub fn build_opts(root: &Path, rebuild_all: bool) -> Result<Outcome, String> {
             }
         }
     }
+    let mut brief_owner: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for m in MODULES {
+        if let Some(b) = briefs.get(*m) {
+            for d in &b.decisions {
+                for t in &d.techniques {
+                    brief_owner.entry(t.id.as_str()).or_default().push(m);
+                }
+            }
+        }
+    }
+    let mut placed: BTreeSet<(String, String)> = BTreeSet::new();
+    for m in MODULES {
+        for p in load_placement(&out.join(format!("placement/{m}.yaml"))).unwrap_or_default() {
+            if !matches!(p.place, Place::None | Place::V2) {
+                placed.insert((m.to_string(), p.id));
+            }
+        }
+    }
     let ids: Vec<String> = trows.keys().chain(idx.keys()).cloned().collect::<BTreeSet<_>>().into_iter().collect();
     let kw: Vec<(&str, Regex)> = KW.iter().map(|(m, p)| (*m, Regex::new(p).unwrap())).collect();
     let v2 = Regex::new(V2_STRONG).unwrap();
@@ -298,7 +340,7 @@ pub fn build_opts(root: &Path, rebuild_all: bool) -> Result<Outcome, String> {
             let strong = !weaken && (V2_CATS.contains(&cat.as_str()) || v2.is_match(&i.replace('-', " ")));
             let weak = weaken || v2.is_match(&name.to_lowercase());
             for (m, re) in &kw {
-                if (re.is_match(&text) || (*m == "datapath" && has_file_word(&text))) && !mods.contains(m) {
+                if re.is_match(&text) && !mods.contains(m) {
                     mods.push(m);
                 }
             }
@@ -316,6 +358,7 @@ pub fn build_opts(root: &Path, rebuild_all: bool) -> Result<Outcome, String> {
             }
         }
         let mods: Vec<&str> = BUCKETS.iter().copied().filter(|b| mods.contains(b)).collect();
+        let mods = vec![primary(i, &cat, &mods, &brief_owner, &placed)];
         cmap.insert(i, (mods, reason));
         let claim = repos.iter().any(|r| rclaim.get(r).copied().unwrap_or(false));
         let ev = repos.iter().find(|r| rclaim.get(*r).copied().unwrap_or(false)).or(repos.first()).cloned().unwrap_or_else(|| "TECHNIQUES.md seed".into());
@@ -368,7 +411,7 @@ pub fn build_opts(root: &Path, rebuild_all: bool) -> Result<Outcome, String> {
             for i in items {
                 let d = &info[i];
                 let extra = if *b == "none" { format!(" [{}]", cmap[i].1) } else { String::new() };
-                lines.push(format!("- [ ] {i} — {} (repos: {}, evidence: {}){extra}", d.how, d.n, d.ev));
+                lines.push(format!("- {i} — {} (repos: {}, evidence: {}){extra}", d.how, d.n, d.ev));
             }
         }
         lines.push(String::new());
@@ -391,12 +434,22 @@ mod tests {
     use super::*;
     #[test]
     fn python_compat_helpers() {
-        assert!(has_file_word("로그 파일 적재"));
-        assert!(!has_file_word("프로파일 결과"));
-        assert!(has_file_word("프로파일 후 파일"));
         assert_eq!(py_split(" a\u{1f}b  c\n"), vec!["a", "b", "c"]);
         assert_eq!(py_json_str("a\"b\\c\nd—é"), "\"a\\\"b\\\\c\\nd—é\"");
         assert!(truthy(Some(&serde_yaml::from_str::<Y>("[1]").unwrap())));
         assert!(!truthy(Some(&serde_yaml::from_str::<Y>("[]").unwrap())));
+        assert_eq!(card_line_id("- soa-layout — x (repos: 1, evidence: a/b)"), Some("soa-layout"));
+        assert_eq!(card_line_id("- [ ] soa-layout — x"), Some("soa-layout"));
+        assert_eq!(card_line_id("- `soa-layout` — Use when x"), None);
+        assert_eq!(card_line_id("- B1 Memory"), None);
+        let bo: BTreeMap<&str, Vec<&str>> = [("a", vec!["algo"])].into_iter().collect();
+        let pl: BTreeSet<(String, String)> = [("obs".to_string(), "b".to_string())].into_iter().collect();
+        assert_eq!(primary("a", "", &["sim", "algo"], &bo, &pl), "algo");
+        assert_eq!(primary("b", "", &["sim", "obs", "v2"], &bo, &pl), "obs");
+        assert_eq!(primary("c", "", &["policy", "v2"], &bo, &pl), "policy");
+        assert_eq!(primary("d", "", &["v2"], &bo, &pl), "v2");
+        assert_eq!(primary("e", "", &["none"], &bo, &pl), "none");
+        assert_eq!(primary("f", "cpu-parallel", &["sim", "runner"], &bo, &pl), "runner");
+        assert_eq!(primary("g", "unknown-cat", &["sim", "runner"], &bo, &pl), "sim");
     }
 }

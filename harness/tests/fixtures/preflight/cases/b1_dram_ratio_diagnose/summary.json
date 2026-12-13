@@ -1,0 +1,1 @@
+{"kernels_all": [{"name": "sim_step_kernel(float*)", "calls": 100, "total_us": 60000.0, "dram_bytes": 3000000.0}, {"name": "observe_kernel(float*)", "calls": 100, "total_us": 5000.0}], "graphs": {"eager_launches_per_step": 0.0}, "breakdown_pct": {"host_sync_pct": 0.0}}

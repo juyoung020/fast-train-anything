@@ -1,4 +1,3 @@
-//! returns an exit code instead) in its own file. Need another flag? Ask the T0 owner; do not edit.
 use crate::util::Res;
 use clap::Args;
 use std::path::{Path, PathBuf};
@@ -91,7 +90,6 @@ pub fn not_built<T>(name: &str) -> Res<T> {
     Err(format!("not built yet: {name}"))
 }
 
-
 #[derive(Args, Debug, Clone)]
 #[command(about = "`tfa baseline` — the one start measurement: fta-prof runs the reference once under the shim.")]
 pub struct BaselineArgs {
@@ -163,7 +161,6 @@ pub struct SpecAskArgs {
     pub questions: PathBuf,
 }
 
-
 #[derive(Args, Debug, Clone)]
 #[command(about = "`tfa contract check [<contract>]`")]
 pub struct ContractCheckArgs {
@@ -202,18 +199,6 @@ pub struct NativeNewArgs {
     pub worktrees: bool,
 }
 
-
-#[derive(Args, Debug, Clone)]
-#[command(about = "`tfa card coverage --placement` (the plain `tfa card coverage` stays in cards.rs)")]
-pub struct CardCoverageArgs {
-    #[arg(help = "placement dir (default <plugin>/ontology/cards/placement)")]
-    #[arg(long)]
-    pub placement_dir: Option<PathBuf>,
-    #[arg(help = "parts dir for `embeds` cross-check (default <plugin>/native/fta-core/parts)")]
-    #[arg(long)]
-    pub parts_dir: Option<PathBuf>,
-}
-
 #[derive(Args, Debug, Clone)]
 #[command(about = "`tfa hook pre-tool-use|stop` — called by hooks/hooks.json with the hook JSON on stdin.")]
 pub struct HookArgs {
@@ -250,7 +235,6 @@ pub struct NativeLintArgs {
     #[arg(long, default_value = paths::LINT)]
     pub out: PathBuf,
 }
-
 
 #[derive(Args, Debug, Clone)]
 #[command(about = "`tfa verify` — the only process that reads truth. `--stage` writes the inputs-only case set (`verify_in/`) the native binary consumes; a plain run compares `verify_out/` with truth and updates `native/status.json` (the only writer of `pass`).")]
@@ -334,8 +318,8 @@ pub struct BisectArgs {
 #[derive(Args, Debug, Clone)]
 #[command(about = "`tfa train-eq` (L4)")]
 pub struct TrainEqArgs {
-    #[arg(help = "native training command; `{seed}`, `{samples}`, `{log}` are substituted")]
-    #[arg(long, default_value = "native/run --fta-train --seed {seed} --samples {samples} --log-csv {log}")]
+    #[arg(help = "native training command; `{seed}`, `{steps}` (samples / env_per_step), `{log}` are substituted")]
+    #[arg(long, default_value = "native/run --fta-train --seed {seed} --steps {steps} --log-csv {log}")]
     pub native_cmd: String,
     #[arg(help = "reference command (default: spec.yaml `entry` with `--seed {seed}` set); `{seed}`, `{samples}`, `{log}` substituted")]
     #[arg(long, conflicts_with = "reference_logs")]
@@ -366,12 +350,13 @@ pub struct TrainEqArgs {
     pub out: PathBuf,
 }
 
-
 #[derive(Args, Debug, Clone, Default)]
 #[command(about = "`tfa report` inputs (all optional; missing inputs are reported as missing).")]
 pub struct NativeReportArgs {
     #[arg(long, default_value = paths::REPORT_MD)]
     pub out: PathBuf,
+    #[arg(long, help = "open .tfa/final/report.html in the browser")]
+    pub open: bool,
 }
 
 #[derive(Args, Debug, Clone)]
@@ -395,7 +380,6 @@ pub struct GoNativeArgs {
     #[arg(long, default_value_t = 1)]
     pub speed_repairs: usize,
 }
-
 
 #[derive(Args, Debug, Clone)]
 #[command(about = "`tfa eval run|report`")]

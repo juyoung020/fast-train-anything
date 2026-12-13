@@ -103,6 +103,51 @@ fn q4_mcp_registry_sync() {
 }
 
 #[test]
+fn b1_dram_ratio_diagnose() {
+    case("b1_dram_ratio_diagnose");
+}
+
+#[test]
+fn b2_transfer_end_check() {
+    case("b2_transfer_end_check");
+}
+
+#[test]
+fn b2_host_copy_lint() {
+    case("b2_host_copy_lint");
+}
+
+#[test]
+fn b4_shared_barrier_lint() {
+    case("b4_shared_barrier_lint");
+}
+
+#[test]
+fn b6_replan_numbers() {
+    case("b6_replan_numbers");
+}
+
+#[test]
+fn q5_glossary_check() {
+    case("q5_glossary_check");
+}
+
+#[test]
+fn q5_glossary_slice() {
+    case("q5_glossary_slice");
+}
+
+#[test]
+fn q5_glossary_learn() {
+    case("q5_glossary_learn");
+}
+
+#[test]
+fn q5_glossary_coined_planner() {
+    case("q5_glossary_coined_planner");
+}
+
+#[test]
 fn every_case_has_a_test_and_fixtures() {
     let src = std::fs::read_to_string(file!()).unwrap();
     for (id, _, _) in tfa::preflight::CASES {
@@ -112,4 +157,49 @@ fn every_case_has_a_test_and_fixtures() {
     for f in ["contract.yaml", "spec.yaml", "fake_native.py", "fake_prof.py", "fake_build.py", "stub/planner/plan/native/contract.yaml"] {
         assert!(fx.join(f).exists(), "{f}");
     }
+}
+
+#[test]
+fn b8_divergence_diagnose() {
+    case("b8_divergence_diagnose");
+}
+
+#[test]
+fn b9_copy_overlap_diagnose() {
+    case("b9_copy_overlap_diagnose");
+}
+
+#[test]
+fn m1_clock_uncert_remeasure() {
+    case("m1_clock_uncert_remeasure");
+}
+
+#[test]
+fn m1_idle_from_fta_prof() {
+    case("m1_idle_from_fta_prof");
+}
+
+#[test]
+fn m1_phase_times() {
+    case("m1_phase_times");
+}
+
+#[test]
+fn m1_phase_skeleton() {
+    case("m1_phase_skeleton");
+}
+
+#[test]
+fn m1_phase_decision() {
+    case("m1_phase_decision");
+}
+
+#[test]
+fn m2_end_checks_two_launches() {
+    case("m2_end_checks_two_launches");
+}
+
+#[test]
+fn r1_run_report() {
+    case("r1_run_report");
 }

@@ -19,6 +19,15 @@ pub struct GraphCheckArgs {
     pub steps: u64,
     #[arg(long, default_value = ".tfa/graph_check.json")]
     pub out: PathBuf,
+    #[arg(long, help = "end-measurement job directory: read its graph_check_*.txt instead of launching the program")]
+    pub from: Option<PathBuf>,
+}
+
+pub fn job_file(dir: &std::path::Path, prefix: &str) -> Vec<PathBuf> {
+    let mut v: Vec<PathBuf> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path())
+        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(prefix) && n.ends_with(".txt"))).collect();
+    v.sort();
+    v
 }
 
 fn n(j: &J, k: &str) -> u64 {
@@ -58,13 +67,20 @@ pub fn judge(r: &J) -> Vec<String> {
 }
 
 pub fn run(env: &Env, a: &GraphCheckArgs) -> Res<Outcome> {
-    if let Some(why) = gpu_skip_reason() {
-        return Ok(skipped("native graph-check", &why));
-    }
     let bin = native_bin(env, &a.run);
-    let r = run_native(env, &bin, &["--fta-graph-check".to_string(), "--iters".into(), a.steps.to_string()], &[("FTA_GUARD", "0".into())], 600.0)?;
-    let Some(rep) = tagged_json(&r.stdout, "FTA_GRAPH_CHECK") else {
-        return Ok(Outcome::fail(&format!("{} --fta-graph-check gave no FTA_GRAPH_CHECK line: {}", bin.display(), crate::util::clip(r.stderr.trim(), 400)), "regenerate the native program (tfa native new) so its runner has --fta-graph-check"));
+    let from = a.from.as_ref().map(|d| env.path(d)).and_then(|d| job_file(&d, "graph_check_").into_iter().next());
+    let text = match from {
+        Some(f) => std::fs::read_to_string(&f).map_err(|e| format!("{}: {e}", f.display()))?,
+        None => {
+            if let Some(why) = gpu_skip_reason() {
+                return Ok(skipped("native graph-check", &why));
+            }
+            let r = run_native(env, &bin, &["--fta-graph-check".to_string(), "--iters".into(), a.steps.to_string()], &[("FTA_GUARD", "0".into())], 600.0)?;
+            format!("{}\n{}", r.stdout, r.stderr)
+        }
+    };
+    let Some(rep) = tagged_json(&text, "FTA_GRAPH_CHECK") else {
+        return Ok(Outcome::fail(&format!("{} --fta-graph-check gave no FTA_GRAPH_CHECK line: {}", bin.display(), crate::util::clip(text.trim(), 400)), "regenerate the native program (tfa native new) so its runner has --fta-graph-check"));
     };
     let problems = judge(&rep);
     let pass = problems.is_empty();

@@ -162,4 +162,37 @@ mod tests {
         assert_eq!(find("x\n// y\n").first().map(|x| x.0), Some(2));
         assert!(find("let s = \"a//b\";").is_empty());
     }
+
+    fn fta_code(root: &Path) -> Vec<PathBuf> {
+        fn walk(d: &Path, out: &mut Vec<PathBuf>) {
+            let Ok(rd) = std::fs::read_dir(d) else { return };
+            for e in rd.flatten() {
+                let p = e.path();
+                let n = e.file_name().to_string_lossy().to_string();
+                if p.is_dir() {
+                    if !["target", ".git", "fixtures"].contains(&n.as_str()) {
+                        walk(&p, out);
+                    }
+                } else if p.extension().and_then(|x| x.to_str()).is_some_and(|x| CODE_EXTS.contains(&x.to_ascii_lowercase().as_str())) {
+                    out.push(p);
+                }
+            }
+        }
+        let mut v = vec![];
+        for d in ["native", "harness/src", "harness/tests", "tools"] {
+            walk(&root.join(d), &mut v);
+        }
+        v.sort();
+        v
+    }
+
+    #[test]
+    fn fta_code_has_no_comments() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let hits: Vec<String> = fta_code(root).iter().flat_map(|f| {
+            let t = std::fs::read_to_string(f).unwrap_or_default();
+            find(&t).into_iter().map(move |(l, n)| format!("{}:{l}: {n}", f.display()))
+        }).collect();
+        assert!(hits.is_empty(), "{} comments, first: {:?}", hits.len(), hits.iter().take(10).collect::<Vec<_>>());
+    }
 }

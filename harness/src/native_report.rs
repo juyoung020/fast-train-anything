@@ -172,8 +172,14 @@ pub fn run(env: &Env, a: &NativeReportArgs) -> Res<Outcome> {
         "calibration": calibration, "judge": judge,
         "report": out.display().to_string(),
     });
+    let mut data = data;
+    let html = crate::report_html::write(env)?;
+    data["report_html"] = json!(html.display().to_string());
     crate::result_types::save(&env.path(paths::REPORT_JSON), &data)?;
-    let text = lines[2..].join("\n");
+    if a.open {
+        crate::report_html::open(&html)?;
+    }
+    let text = format!("{}\nrun report: {}", lines[2..].join("\n"), html.display());
     Ok(Outcome::new(if verified { "pass" } else { "fail" }, data, text))
 }
 

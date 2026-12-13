@@ -154,6 +154,18 @@ pub fn case_data(c: &Contract, project: &Path, out: &Path) -> Res<(usize, Vec<St
     Ok((n, notes))
 }
 
+pub fn case_problems(c: &Contract, project: &Path) -> Vec<String> {
+    let Ok(truth) = st::load(&project.join(paths::TRUTH).join("seed0.safetensors")) else { return vec![] };
+    let rng = st::load(&project.join(paths::RNG).join("seed0.safetensors")).ok();
+    let mut out = vec![];
+    for cs in &c.l1_cases {
+        if let Err(e) = one_case(c, cs, &truth, None, rng.as_ref(), &mut vec![]) {
+            out.push(e);
+        }
+    }
+    out
+}
+
 type CaseFile = (BTreeMap<String, st::T>, BTreeMap<String, String>);
 
 fn one_case(

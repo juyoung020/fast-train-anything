@@ -1,5 +1,5 @@
 use tfa::native_cli::{self, Env};
-use tfa::{agent, agent_native, aggregate, baseline, bisect, calib, judge, card_audit, card_coverage, cards, contract_check, eval, glossary, hook, jobs, mcp, model, native_lint, native_new, native_report, ptxas, selftest, sol, spec_ask, spec_check, tools, train_eq, util::Outcome, validate, verify};
+use tfa::{agent, agent_native, baseline, bisect, judge, card_audit, contract_check, eval, glossary, hook, jobs, mcp, native_lint, native_new, native_report, ptxas, selftest, sol, spec_ask, spec_check, train_eq, util::Outcome, verify};
 
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
@@ -23,23 +23,9 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
-    #[command(about = "check every ontology/repos/*.yaml against SCHEMA + vocab, and coverage of work/all_repos.txt")]
-    Validate {
-        #[arg(long)]
-        strict: bool,
-    },
-    #[command(about = "aggregate records into ontology/techniques/, ontology/index.json and docs/*.md")]
-    Build,
-    #[command(about = "confirm every evidence path exists at the recorded commit (uses `gh api`, cached)")]
-    CheckEvidence {
-        #[arg(long)]
-        repo: Option<String>,
-        #[arg(long, default_value_t = 8)]
-        jobs: usize,
-    },
     #[command(about = "stdio MCP server listing the core tools of one role (tool_registry.yaml)")]
     Mcp {
-        #[arg(long, default_value = "planner", value_parser = ["planner", "worker", "repair", "spec"])]
+        #[arg(long, default_value = "planner", value_parser = ["planner", "worker", "repair"])]
         role: String,
     },
     #[command(about = "check toolchain, CUDA, driver, GPU counter permission, TdrDelay, binaries, embedding model; prints fixes")]
@@ -67,20 +53,10 @@ enum Cmd {
     #[command(about = "the native rebuild on --project, no questions: doctor, baseline, sol, design, generate, parallel module agents, final measurement, verify, audit, judge, repair, train-eq, report")]
     Go(native_cli::GoNativeArgs),
     #[command(about = "cheap canned-agent and replay cases, one per CR-29 group, on a throwaway project: PASS/FAIL per case")] Preflight(tfa::preflight::PreflightArgs),
-    #[command(about = "print a module card (sim|obs|policy|algo|runner|datapath|verify|v2|none), `coverage` to check every technique id is carded, or `build` to regenerate ontology/cards from the ontology; `card coverage --placement` also checks technique placement; `card audit` turns the end measurement into repair items")]
-    #[command(args_conflicts_with_subcommands = true, subcommand_negates_reqs = true)]
+    #[command(about = "module cards: `audit` turns the end measurement into repair items, `build` regenerates ontology/cards from the ontology")]
     Card {
         #[command(subcommand)]
-        action: Option<CardCmd>,
-        #[arg(required = true)]
-        name: Option<String>,
-        #[arg(help = "with `coverage`: also check ontology/cards/placement/*.yaml")]
-        #[arg(long)]
-        placement: bool,
-        #[arg(long, help = "print the full reference card (default: concise module briefing)")]
-        all: bool,
-        #[command(flatten)]
-        cov: native_cli::CardCoverageArgs,
+        action: CardCmd,
     },
     #[command(about = "one start measurement: fta-prof runs the reference once under the shim (speed, spec, truth, RNG)")]
     Baseline(native_cli::BaselineArgs),
@@ -88,11 +64,6 @@ enum Cmd {
     Sol(native_cli::SolArgs),
     #[command(about = "judge decision from the end measurement (CR-4): replan, repair, return to planner, fix the cost model, diagnose or stop; writes .tfa/judge.json and appends .tfa/candidates.jsonl")]
     Judge(judge::JudgeArgs),
-    #[command(about = "calibration memory per GPU and kernel class: `show`")]
-    Calib {
-        #[command(subcommand)]
-        action: CalibCmd,
-    },
     #[command(about = "computation spec: `ask` a question the analysis role answers in spec.yaml")]
     Spec {
         #[command(subcommand)]
@@ -127,7 +98,7 @@ enum Cmd {
     Bisect(native_cli::BisectArgs),
     #[command(about = "L4 training-outcome equivalence (background)")]
     TrainEq(native_cli::TrainEqArgs),
-    #[command(about = "background jobs for long checks (L4 training-outcome runs, long benches): start / status / stop")]
+    #[command(about = "background jobs started by background=true (tfa go, L4 training-outcome runs): status")]
     Job {
         #[command(subcommand)]
         action: JobCmd,
@@ -138,15 +109,6 @@ enum Cmd {
     Onto {
         #[command(subcommand)]
         action: OntoCmd,
-    },
-}
-
-#[derive(Subcommand)]
-enum CalibCmd {
-    #[command(about = "print calibration factors (measured / raw predicted, geometric mean) per kernel class")]
-    Show {
-        #[arg(long, help = "GPU name (default: .tfa/sol.json device, else every stored GPU)")]
-        gpu: Option<String>,
     },
 }
 
@@ -200,18 +162,14 @@ enum OntoCmd {
         #[arg(long)]
         skip_eval: bool,
     },
-    #[command(about = "reconcile placements with what fta-core parts embed, owner vetoes and the cards (parts_backlog.yaml)")]
-    Place {
-        #[arg(help = "report only")]
-        #[arg(long)]
-        dry_run: bool,
-    },
 }
 
 #[derive(Subcommand)]
 enum CardCmd {
     #[command(about = "end-measurement findings -> repair items per module with technique menus (.tfa/audit.json)")]
     Audit(native_cli::CardAuditArgs),
+    #[command(about = "regenerate ontology/cards from the ontology")]
+    Build,
 }
 
 #[derive(Subcommand)]
@@ -243,10 +201,15 @@ enum ContractCmd {
 
 #[derive(Subcommand)]
 enum GlossaryCmd {
-    #[command(about = "flag Avoid words (FTA GLOSSARY.md + SPEC.md ## Glossary) in the contract, SPEC.md and spec.d/")]
+    #[command(about = "fail on a term outside both doors (a name in code or tool output, ontology/standard_terms.txt), one word with two meanings, or a field name gone from code")]
     Check {
         #[arg(default_value = native_cli::paths::CONTRACT)]
         contract: std::path::PathBuf,
+    },
+    #[command(name = "terms-build", about = "regenerate ontology/standard_terms.txt from the seed, Nsight Compute names in tools/ and the saved research texts")]
+    TermsBuild {
+        #[arg(long)]
+        research: Option<std::path::PathBuf>,
     },
 }
 
@@ -266,19 +229,8 @@ enum NativeCmd {
 
 #[derive(Subcommand)]
 enum JobCmd {
-    #[command(about = "start `<cmd>` detached as job <name>; returns at once (status: .tfa/jobs/<name>/status.json)")]
-    Start {
-        name: String,
-        #[arg(help = "kill the job after this many seconds")]
-        #[arg(long)]
-        timeout: Option<f64>,
-        #[arg(last = true, required = true)]
-        cmd: Vec<String>,
-    },
     #[command(about = "state (starting|running|pass|fail|timeout|stopped|lost), elapsed, exit code, result, log tail; no name = list")]
     Status { name: Option<String> },
-    #[command(about = "kill the job's process tree and mark it stopped")]
-    Stop { name: String },
 }
 
 static OUT_BYTES: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -374,36 +326,6 @@ fn real_main() -> i32 {
     let j = cli.json;
     let env = Env { project: project.clone(), root: cli.root.clone(), json: j };
     match cli.cmd {
-        Cmd::Validate { strict } => {
-            let root = model::root_from(&cli.root);
-            let r = validate::run(&root, strict, false);
-            i32::from(r.errors > 0 || (strict && r.warnings > 0))
-        }
-        Cmd::Build => {
-            let root = model::root_from(&cli.root);
-            let r = validate::run(&root, false, true);
-            if r.errors > 0 {
-                eprintln!("note: {} schema errors — records with parse errors are skipped", r.errors);
-            }
-            match aggregate::run(&root) {
-                Ok(()) => 0,
-                Err(e) => {
-                    eprintln!("build failed: {e}");
-                    1
-                }
-            }
-        }
-        Cmd::CheckEvidence { repo, jobs } => {
-            let root = model::root_from(&cli.root);
-            match tools::check_evidence(&root, repo, jobs) {
-                Ok(0) => 0,
-                Ok(_) => 1,
-                Err(e) => {
-                    eprintln!("{e}");
-                    2
-                }
-            }
-        }
         Cmd::Mcp { role } => {
             mcp::serve(&role);
             0
@@ -429,7 +351,6 @@ fn real_main() -> i32 {
                         m.and_then(|m| os::search_opts(&root, &query, k, kind.as_deref(), m, include_inactive, per_chunk))
                     }
                     OntoCmd::Eval { queries, include_inactive } => os::eval_opts(&root, &queries, include_inactive),
-                    OntoCmd::Place { dry_run } => tfa::onto_place::run(&root, !dry_run),
                     OntoCmd::Update { sources, refresh, queries, skip_eval } => tfa::onto_update::run(&root, &tfa::onto_update::Opts { sources, refresh, queries, skip_eval }),
                 },
                 j,
@@ -440,20 +361,18 @@ fn real_main() -> i32 {
         Cmd::Report(nr) => emit(native_report::run(&env, &nr), j),
         Cmd::Go(a) => emit(agent_native::run(&env, &a), j),
         Cmd::Preflight(a) => emit(tfa::preflight::run(&env, &a), j),
-        Cmd::Card { action: Some(CardCmd::Audit(a)), .. } => emit(card_audit::run(&env, &a), j),
-        Cmd::Card { action: None, name, placement: true, cov, .. } if name.as_deref() == Some("coverage") => emit(card_coverage::run(&env, &cov), j),
-        Cmd::Card { action: None, placement: true, .. } => emit(Err("--placement goes with `tfa card coverage`".into()), j),
-        Cmd::Card { action: None, name, all, .. } => emit(find_root(&cli.root).ok_or("ontology not found (--root)".to_string()).and_then(|r| cards::card_opts(&r, &name.unwrap_or_default(), all)), j),
+        Cmd::Card { action: CardCmd::Audit(a) } => emit(card_audit::run(&env, &a), j),
+        Cmd::Card { action: CardCmd::Build } => emit(find_root(&cli.root).ok_or("ontology not found (--root)".to_string()).and_then(|r| tfa::cardbuild::build(&r)), j),
         Cmd::Baseline(a) => emit(baseline::run(&env, &a), j),
         Cmd::Sol(a) => emit(sol::run(&env, &a), j),
         Cmd::Judge(a) => emit(judge::run(&env, &a), j),
-        Cmd::Calib { action: CalibCmd::Show { gpu } } => emit(calib::show(&env, gpu.as_deref()), j),
         Cmd::Spec { action: SpecCmd::Ask(a) } => emit(spec_ask::run(&env, &a), j),
         Cmd::Spec { action: SpecCmd::Check { only } } => emit(spec_check::run(&env, only.as_deref()), j),
         Cmd::Contract { action: ContractCmd::Check(a) } => emit(contract_check::run(&env, &a), j),
         Cmd::Contract { action: ContractCmd::Request { what, why, module, kernel } } => emit(glossary::run_request(&env, &what, &why, module.as_deref(), kernel.as_deref()), j),
         Cmd::Bootstrap => emit(tfa::bootstrap::run(&env), j),
-        Cmd::Glossary { action: GlossaryCmd::Check { contract } } => emit(glossary::run_check(&env, &contract), j),
+        Cmd::Glossary { action: GlossaryCmd::Check { contract: _ } } => emit(glossary::run_check(&env), j),
+        Cmd::Glossary { action: GlossaryCmd::TermsBuild { research } } => emit(glossary::run_terms_build(&env, research.as_deref()), j),
         Cmd::Native { action: NativeCmd::New(a) } => emit(native_new::run(&env, &a), j),
         Cmd::Native { action: NativeCmd::Lint(a) } => emit(native_lint::run(&env, &a), j),
         Cmd::Native { action: NativeCmd::Resources(a) } => emit(ptxas::run(&env, &a), j),
@@ -466,9 +385,7 @@ fn real_main() -> i32 {
         Cmd::Bisect(a) => emit(bisect::run(&env, &a), j),
         Cmd::TrainEq(a) => emit(train_eq::run(&env, &a), j),
         Cmd::Job { action } => match action {
-            JobCmd::Start { name, timeout, cmd } => emit(jobs::start(&project, &name, &cmd, timeout), j),
             JobCmd::Status { name } => emit(jobs::status(&project, name.as_deref()), j),
-            JobCmd::Stop { name } => emit(jobs::stop(&project, &name), j),
         },
         Cmd::JobRun { name } => match jobs::run(&project, &name) {
             Ok(()) => 0,
@@ -506,15 +423,12 @@ mod tests {
                     &["native", "lint", "--dir", "native", "--only", "sim"],
                     &["native", "new", "--worktrees"],
                     &["card", "audit", "--prof", ".tfa/final/prof", "--out", ".tfa/audit.json"],
-                    &["card", "coverage", "--placement"],
                     &["hook", "pre-tool-use"],
                     &["hook", "stop"],
                     &["eval", "run", "--projects", "evals/projects", "--agents", "claude"],
                     &["eval", "report"],
                     &["baseline", "--entry", "python train.py", "--heldout-seeds", "2", "--lowp", "f32"],
                     &["verify", "--case", "sim_step_t0#3", "--heldout", "h", "--status", "native/status.json"],
-                    &["card", "sim"],
-                    &["card", "coverage"],
                     &["card", "build"],
                     &["verify", "--layers", "L1,L2,L3"],
                     &["verify", "--stage"],
@@ -529,10 +443,11 @@ mod tests {
                     &["go"],
                     &["go", "--cpu", "--agents", "stub:x", "--max-parallel", "10"],
                     &["judge", "--dry-run"],
-                    &["calib", "show"],
+                    &["job", "status"],
+                    &["kbench", "k"],
                     &["spec", "check"],
                     &["contract", "request", "split obs", "--module", "obs"],
-                    &["mcp", "--role", "spec"],
+                    &["mcp", "--role", "repair"],
                     &["mcp"],
                 ] {
                     parses(argv).unwrap();
@@ -541,11 +456,13 @@ mod tests {
                     assert!(parses(&[gone]).is_err(), "{gone}");
                 }
                 assert!(parses(&["mcp", "--role", "patch"]).is_err());
+                for gone in [&["mcp", "--role", "spec"][..], &["card", "sim"], &["card", "coverage"], &["calib", "show"], &["job", "start", "x", "--", "y"], &["job", "stop", "x"], &["glossary", "learn"], &["onto", "place"], &["validate"], &["build"], &["check-evidence"]] {
+                    assert!(parses(gone).is_err(), "{gone:?}");
+                }
                 assert!(parses(&["bisect", "--flags", "all", "--modules", "all"]).is_err());
                 assert!(parses(&["hook", "post"]).is_err());
                 assert!(parses(&["facts"]).is_err(), "facts was removed");
                 assert!(parses(&["card", "init", "sim"]).is_err(), "card init was removed");
-                assert!(cards::card_opts(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap(), "check", true).is_err(), "card check was removed");
                 let routed = |argv: &[&str]| -> Option<String> {
                     let cli = parses(argv).unwrap();
                     let env = Env { project: std::env::temp_dir(), root: None, json: true };
@@ -565,8 +482,8 @@ mod tests {
                     }
                 }
                 let want = [
-                    "tfa_baseline", "tfa_sol", "tfa_spec_ask", "tfa_contract_check", "tfa_native_new", "tfa_native_lint", "tfa_card_audit", "tfa_verify", "tfa_bisect", "tfa_train_eq",
-                    "tfa_report", "tfa_go", "tfa_judge", "tfa_calib", "tfa_spec_check", "tfa_contract_request",
+                    "tfa_go", "tfa_sol", "tfa_onto_search", "tfa_contract_check", "tfa_verify", "tfa_spec_check", "tfa_glossary_check", "tfa_explain", "tfa_job_status",
+                    "tfa_spec_ask", "tfa_contract_request", "tfa_kbench",
                 ];
                 for n in want {
                     assert!(mcp::TOOLS.iter().any(|t| t.name == n), "MCP tool {n} missing");

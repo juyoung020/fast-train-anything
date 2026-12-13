@@ -87,7 +87,7 @@ pub fn start(project: &Path, name: &str, cmd: &[String], timeout_s: Option<f64>)
     let d = job_dir(project, name)?;
     if let Ok(s) = read_json(&d.join("status.json")) {
         if s["state"] == "running" && s["runner_pid"].as_u64().is_some_and(|p| pid_alive(p as u32)) {
-            return Ok(Outcome::fail(&format!("job `{name}` is already running"), &format!("tfa job status {name} / tfa job stop {name}, or use another name")));
+            return Ok(Outcome::fail(&format!("job `{name}` is already running"), &format!("tfa job status {name}, or use another name")));
         }
     }
     let _ = std::fs::remove_dir_all(&d);
@@ -100,8 +100,8 @@ pub fn start(project: &Path, name: &str, cmd: &[String], timeout_s: Option<f64>)
     c.arg("--project").arg(project).arg("__job-run").arg(name).current_dir(project);
     let child = spawn_detached(&mut c).map_err(|e| format!("cannot start the job runner: {e}"))?;
     let data = json!({"job": name, "state": "running", "runner_pid": child.id(), "status_file": d.join("status.json"), "log": d.join("output.log"),
-        "poll": format!("tfa job status {name}  (MCP tfa_job_status {{\"name\": \"{name}\"}})"), "stop": format!("tfa job stop {name}")});
-    let text = format!("started job `{name}` (runner pid {}) — poll: tfa job status {name}; stop: tfa job stop {name}\n  log: {}", child.id(), d.join("output.log").display());
+        "poll": format!("tfa job status {name}  (MCP tfa_job_status {{\"name\": \"{name}\"}})")});
+    let text = format!("started job `{name}` (runner pid {}) — poll: tfa job status {name}\n  log: {}", child.id(), d.join("output.log").display());
     Ok(Outcome::new("info", data, text))
 }
 
@@ -256,34 +256,6 @@ pub fn status(project: &Path, name: Option<&str>) -> Res<Outcome> {
         text = "no jobs".into();
     }
     Ok(Outcome::info(json!({"jobs": rows}), text))
-}
-
-pub fn stop(project: &Path, name: &str) -> Res<Outcome> {
-    let d = job_dir(project, name)?;
-    let mut s = read_json(&d.join("status.json")).map_err(|_| format!("no job `{name}`"))?;
-    if !matches!(s["state"].as_str(), Some("running") | Some("starting")) {
-        return Ok(Outcome::info(json!({"job": name, "state": s["state"]}), format!("job `{name}` is not running ({})", s["state"])));
-    }
-    std::fs::write(d.join("stop"), "").map_err(|e| e.to_string())?;
-    let runner_alive = s["runner_pid"].as_u64().is_some_and(|p| pid_alive(p as u32));
-    if runner_alive {
-        let t = Instant::now();
-        while t.elapsed() < Duration::from_secs(10) {
-            if let Ok(x) = read_json(&d.join("status.json")) {
-                if x["state"] != "running" {
-                    return Ok(Outcome::info(json!({"job": name, "state": x["state"]}), format!("job `{name}`: {}", x["state"].as_str().unwrap_or("?"))));
-                }
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
-    }
-    if let Some(p) = s["child_pid"].as_u64() {
-        crate::util::kill_tree(p as u32);
-    }
-    s["state"] = json!("stopped");
-    s["ended"] = json!(now_f());
-    write_atomic(&d.join("status.json"), &s)?;
-    Ok(Outcome::info(json!({"job": name, "state": "stopped"}), format!("job `{name}`: stopped")))
 }
 
 #[cfg(test)]

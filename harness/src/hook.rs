@@ -120,6 +120,11 @@ fn edit_block(p: &str, project: &str, reference: Option<&str>, role: &str) -> Op
     None
 }
 
+fn answer_key_block(p: &str) -> Option<String> {
+    let p = p.to_ascii_lowercase();
+    (p.contains("harness/tests/fixtures") || p.contains("harness_h1/")).then(|| "blocked: the plugin's test fixtures are answer keys of other projects; design from this project's spec and recorded truth".into())
+}
+
 fn read_block(p: &str, reference: Option<&str>) -> Option<String> {
     if reference.is_some_and(|r| under(p, r)) {
         return Some("blocked: workers never read the reference; use spec.yaml, your L1 cases, or `tfa spec ask \"<question>\"`".into());
@@ -174,7 +179,7 @@ fn prof_block(p: &str) -> Option<String> {
 
 fn prof_cmd_block(cmd: &str) -> Option<String> {
     let c = cmd.replace('\\', "/").to_lowercase();
-    let words: Vec<&str> = c.split(|ch: char| ch.is_whitespace() || ch == '"' || ch == '\'' || ch == ';' || ch == '&' || ch == '|').filter(|w| !w.is_empty()).collect();
+    let words: Vec<&str> = c.split(|ch: char| ch.is_whitespace() || "\"';&|{}[](),".contains(ch)).filter(|w| !w.is_empty()).collect();
     let runs_prof = words.iter().any(|w| {
         let b = w.rsplit('/').next().unwrap_or(w);
         matches!(b, "fta-prof" | "fta-prof.exe" | "nsys" | "nsys.exe" | "ncu" | "ncu.exe")
@@ -206,12 +211,13 @@ pub fn pre_tool_use(input: &Value, role: &str, reference: Option<&Path>) -> Opti
             if let Some(g) = ti["pattern"].as_str().filter(|_| tool == "Glob") {
                 ps.push(norm(Path::new(g), &cwd));
             }
-            if let Some(r) = ps.iter().find_map(|p| prof_block(p)) {
+            if let Some(r) = ps.iter().find_map(|p| prof_block(p).or_else(|| answer_key_block(p))) {
                 return Some(r);
             }
         }
         if tool == "Bash" {
-            if let Some(r) = prof_cmd_block(ti["command"].as_str().unwrap_or("")) {
+            let cmd = ti["command"].as_str().unwrap_or("");
+            if let Some(r) = prof_cmd_block(cmd).or_else(|| answer_key_block(&cmd.replace('\\', "/"))) {
                 return Some(r);
             }
         }

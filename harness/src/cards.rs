@@ -26,7 +26,7 @@ fn index_ids(root: &Path) -> BTreeSet<String> {
 
 fn card_ids(root: &Path, b: &str) -> Result<BTreeSet<String>, String> {
     let s = std::fs::read_to_string(root.join(format!("ontology/cards/{b}.md"))).map_err(|e| format!("cards/{b}.md: {e}"))?;
-    Ok(s.lines().filter_map(|l| l.strip_prefix("- [ ] ")).filter_map(|l| l.split_whitespace().next()).map(String::from).collect())
+    Ok(s.lines().filter_map(crate::cardbuild::card_line_id).map(String::from).collect())
 }
 
 pub fn coverage(root: &Path) -> Result<Outcome, String> {
@@ -73,12 +73,20 @@ pub fn coverage(root: &Path) -> Result<Outcome, String> {
         }
         mod_map.insert(id.clone(), mods);
     }
+    let mut seen: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for (b, ids) in &cards {
+        for i in ids {
+            seen.entry(i.as_str()).or_default().push(b);
+        }
+    }
+    let multi_card: Vec<String> = seen.iter().filter(|(_, v)| v.len() > 1).map(|(i, v)| format!("{i} in {}", v.join(","))).collect();
+    let unlisted: Vec<&String> = known.iter().filter(|i| !seen.contains_key(i.as_str())).collect();
     let brief_errors = validate_briefs(root, &known, &mod_map)?;
     let only_md: Vec<&String> = tech.difference(&idx).collect();
     let only_idx: Vec<&String> = idx.difference(&tech).collect();
-    let ok = missing.is_empty() && unknown.is_empty() && absent.is_empty() && bad_bucket.is_empty() && no_reason.is_empty() && brief_errors.is_empty();
+    let ok = missing.is_empty() && unknown.is_empty() && absent.is_empty() && bad_bucket.is_empty() && no_reason.is_empty() && brief_errors.is_empty() && multi_card.is_empty() && unlisted.is_empty();
     let data = json!({"techniques_md": tech.len(), "index": idx.len(), "card_map": map.len(), "counts": counts, "multi_module": multi,
-        "missing": missing, "unknown": unknown, "absent_from_card": absent, "bad_bucket": bad_bucket, "none_without_reason": no_reason,
+        "missing": missing, "unknown": unknown, "absent_from_card": absent, "bad_bucket": bad_bucket, "none_without_reason": no_reason, "multi_card": multi_card, "unlisted": unlisted,
         "brief_errors": brief_errors, "only_in_techniques_md": only_md, "only_in_index": only_idx});
     let mut text = format!("card coverage: {} ids in card_map (TECHNIQUES.md {}, index.json {}), multi-module {multi}\n", map.len(), tech.len(), idx.len());
     for (b, n) in &counts {
@@ -88,10 +96,10 @@ pub fn coverage(root: &Path) -> Result<Outcome, String> {
         text += &format!("  note: only in TECHNIQUES.md {only_md:?}, only in index.json {only_idx:?}\n");
     }
     if ok {
-        text += "PASS every id is in card_map and in each card it lists";
+        text += "PASS every id is listed on exactly one card (or none with a reason)";
         Ok(Outcome::new("pass", data, text))
     } else {
-        text += &format!("FAIL missing {missing:?} unknown {unknown:?} absent {absent:?} bad {bad_bucket:?} none-without-reason {no_reason:?} briefs {brief_errors:?}\n  fix: tfa card build");
+        text += &format!("FAIL missing {missing:?} unknown {unknown:?} absent {absent:?} bad {bad_bucket:?} none-without-reason {no_reason:?} multi-card {multi_card:?} unlisted {unlisted:?} briefs {brief_errors:?}\n  fix: tfa card build");
         Ok(Outcome::new("fail", data, text))
     }
 }
@@ -142,6 +150,20 @@ mod tests {
         }
         let o = coverage(root).unwrap();
         assert_eq!(o.verdict, "pass", "{}", o.text);
+        assert_eq!(o.data["multi_module"].as_u64(), Some(0), "{}", o.text);
+        let tech = technique_ids(root).unwrap();
+        let idx = index_ids(root);
+        let missing: Vec<&String> = tech.iter().filter(|i| !idx.contains(*i)).collect();
+        assert!(missing.is_empty(), "TECHNIQUES.md ids missing from index.json: {missing:?}");
+        let mut owner: BTreeMap<String, usize> = BTreeMap::new();
+        for b in BUCKETS {
+            for i in card_ids(root, b).unwrap() {
+                *owner.entry(i).or_default() += 1;
+            }
+        }
+        for i in &tech {
+            assert_eq!(owner.get(i).copied(), Some(1), "{i} must be listed on exactly one card");
+        }
         for m in MODULES {
             let full = card_opts(root, m, true).unwrap();
             let short = card_opts(root, m, false).unwrap();

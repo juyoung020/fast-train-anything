@@ -17,6 +17,10 @@ pub const STOP_IDEAL_X: f64 = 1.2;
 pub const SHARE_MIN: f64 = 0.05;
 pub const ROOFLINE_MAX_X: f64 = 2.0;
 pub const IDLE_MAX: f64 = 0.20;
+pub const CLOCK_UNCERT_MAX_PCT: f64 = 5.0;
+pub const BRANCH_EFF_MIN: f64 = 80.0;
+pub const WARP_EXEC_MIN: f64 = 60.0;
+pub const REPLAY_ERROR_MAX_PCT: f64 = 10.0;
 pub const DEFAULT_L1_BYTES: f64 = 128.0 * 1024.0;
 pub const CANDIDATES: &str = ".tfa/candidates.jsonl";
 pub const JUDGE_OUT: &str = ".tfa/judge.json";
@@ -40,6 +44,7 @@ pub enum Decision {
     FixCostModel { kernels: Vec<String>, reason: String },
     Diagnose { kernel: String, hypothesis: String },
     Stop { reason: String },
+    Remeasure { reason: String },
 }
 
 impl Decision {
@@ -51,6 +56,7 @@ impl Decision {
             Decision::FixCostModel { .. } => "fix_cost_model",
             Decision::Diagnose { .. } => "diagnose",
             Decision::Stop { .. } => "stop",
+            Decision::Remeasure { .. } => "remeasure",
         }
     }
     pub fn next(&self) -> Vec<String> {
@@ -60,16 +66,17 @@ impl Decision {
                 "fta-prof check --tool racecheck -- native/run   (memory and race faults)".into(),
                 "tfa native resources   (registers, spills)".into(),
             ],
-            Decision::Repair { kernels, .. } => vec![format!("tfa card audit   (repair items for {})", kernels.join(", ")), "fta-prof whatif   (rank repairs by predicted gain)".into()],
+            Decision::Repair { kernels, .. } => vec![format!("tfa card audit   (repair items for {})", kernels.join(", ")), "read expected_gain_us per kernel in .tfa/gap.json   (rank repairs by fta-prof expected gain)".into()],
             Decision::Replan { .. } => vec!["tfa onto search \"<bottleneck>\"   (fusion, layout or algorithm options)".into(), "tfa contract check".into(), "tfa sol".into()],
             Decision::ReturnToPlanner { kernel, .. } => vec![format!("tfa onto search \"{kernel}\"   (another algorithm from the menu)"), "tfa sol".into()],
-            Decision::FixCostModel { .. } => vec!["tfa calib show".into(), "tfa sol".into()],
+            Decision::FixCostModel { .. } => vec!["tfa sol   (prints calibrated predictions)".into()],
             Decision::Stop { .. } => vec!["tfa report".into()],
+            Decision::Remeasure { .. } => vec!["repeat the end measurement".into()],
         }
     }
     pub fn reason(&self) -> String {
         match self {
-            Decision::Replan { reason, .. } | Decision::Repair { reason, .. } | Decision::ReturnToPlanner { reason, .. } | Decision::FixCostModel { reason, .. } | Decision::Stop { reason } => reason.clone(),
+            Decision::Replan { reason, .. } | Decision::Repair { reason, .. } | Decision::ReturnToPlanner { reason, .. } | Decision::FixCostModel { reason, .. } | Decision::Stop { reason } | Decision::Remeasure { reason } => reason.clone(),
             Decision::Diagnose { kernel, hypothesis } => format!("{kernel}: {hypothesis}"),
         }
     }
@@ -90,6 +97,11 @@ pub struct Kernel {
     pub waves: Option<f64>,
     pub tail_pct: Option<f64>,
     pub blocker: Option<String>,
+    pub dram_ratio: Option<f64>,
+    pub warp_exec_pct: Option<f64>,
+    pub branch_eff_pct: Option<f64>,
+    pub achieved_tflops: Option<f64>,
+    pub slowest_phase: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -101,6 +113,12 @@ pub struct Input {
     pub l1_bytes: f64,
     pub idle_us: f64,
     pub unattributed_us: f64,
+    pub copy_only_pct: f64,
+    pub clock_uncert_pct: Option<f64>,
+    pub replay_error_pct: Option<f64>,
+    pub unexplained_pct: Option<f64>,
+    pub unexplained_where: String,
+    pub largest_idle_gap: String,
     pub kernels: Vec<Kernel>,
     pub history_step_us: Vec<f64>,
     pub model_fixed: bool,
@@ -118,6 +136,14 @@ fn l1_free(k: &Kernel, i: &Input) -> f64 {
     k.l1_free_bytes.unwrap_or(i.l1_bytes)
 }
 
+fn dram_excess(k: &Kernel) -> bool {
+    k.dram_ratio.is_some_and(|r| r > crate::gap::DRAM_EXCESS_X)
+}
+
+fn divergent(k: &Kernel) -> bool {
+    k.branch_eff_pct.is_some_and(|b| b < BRANCH_EFF_MIN) || k.warp_exec_pct.is_some_and(|w| w < WARP_EXEC_MIN)
+}
+
 fn thrashes(k: &Kernel, i: &Input) -> bool {
     k.local_ws_bytes.is_some_and(|ws| ws > l1_free(k, i))
 }
@@ -126,8 +152,29 @@ pub fn roofline(k: &Kernel) -> bool {
     k.class == "roofline" && k.spill_bytes.unwrap_or(0.0) <= 0.0 && fx(k.measured_us, k.bound_us) <= ROOFLINE_MAX_X
 }
 
+fn path_note(i: &Input) -> String {
+    let mut s = String::new();
+    if let Some(u) = i.unexplained_pct.filter(|u| *u > 0.0) {
+        s += &format!("; critical path {u:.0}% unexplained device gap{}", if i.unexplained_where.is_empty() { String::new() } else { format!(" at {}", i.unexplained_where) });
+    }
+    if !i.largest_idle_gap.is_empty() {
+        s += &format!("; largest idle gap {}", i.largest_idle_gap);
+    }
+    if let Some(r) = i.replay_error_pct.filter(|r| *r > REPLAY_ERROR_MAX_PCT) {
+        s += &format!("; graph replay error {r:.0}% (critical path not trusted)");
+    }
+    s
+}
+
+fn phase_note(k: &Kernel) -> String {
+    k.slowest_phase.as_ref().map(|p| format!("; {} slowest phase {p}", k.name)).unwrap_or_default()
+}
+
 pub fn decide(i: &Input) -> Decision {
     let step = i.step_us;
+    if let Some(u) = i.clock_uncert_pct.filter(|u| *u > CLOCK_UNCERT_MAX_PCT) {
+        return Decision::Remeasure { reason: format!("clock-sync uncertainty {u:.1}% of the step is above {CLOCK_UNCERT_MAX_PCT}%: repeat the measurement, do not judge it") };
+    }
     if i.ideal_us > 0.0 && step > 0.0 && step <= STOP_IDEAL_X * i.ideal_us {
         return Decision::Stop { reason: format!("(f) step {step:.1} us <= {STOP_IDEAL_X}x ideal bound {:.1} us", i.ideal_us) };
     }
@@ -143,7 +190,7 @@ pub fn decide(i: &Input) -> Decision {
     let measured: Vec<&Kernel> = i.kernels.iter().filter(|k| k.measured_us > 0.0).collect();
     let total: f64 = if step > 0.0 { step } else { measured.iter().map(|k| k.measured_us).sum() };
     let big: Vec<&Kernel> = measured.iter().copied().filter(|k| fx(k.measured_us, total) > SHARE_MIN).collect();
-    let mut slow: Vec<&Kernel> = measured.iter().copied().filter(|k| k.blocker.is_none() && (fx(k.measured_us, k.bound_us) > SLOWDOWN_X || big.contains(k) && thrashes(k, i))).collect();
+    let mut slow: Vec<&Kernel> = measured.iter().copied().filter(|k| k.blocker.is_none() && (fx(k.measured_us, k.bound_us) > SLOWDOWN_X || big.contains(k) && (thrashes(k, i) || dram_excess(k) || divergent(k)))).collect();
     slow.sort_by(|a, b| gap(b).total_cmp(&gap(a)));
     if let Some(k) = slow.first() {
         let x = fx(k.measured_us, k.bound_us);
@@ -151,9 +198,15 @@ pub fn decide(i: &Input) -> Decision {
             Some(ws) if thrashes(k, i) => format!("(e) local-memory thrashing: measured {:.1} us is {x:.1}x the design bound {:.1} us; local working set {:.0} KiB exceeds free L1 {:.0} KiB{}{}",
                 k.measured_us, k.bound_us, ws / 1024.0, l1_free(k, i) / 1024.0, k.spill_bytes.filter(|b| *b > 0.0).map(|b| format!(", {b:.0} B spilled per thread")).unwrap_or_default(),
                 k.l2_roundtrip_bound_us.map(|b| format!(", L2 round-trip bound {b:.1} us")).unwrap_or_default()),
-            _ => format!("(e) measured {:.1} us is {x:.1}x the design bound {:.1} us (> {SLOWDOWN_X}x){}{}", k.measured_us, k.bound_us,
+            _ if dram_excess(k) => format!("(e) global memory traffic: measured DRAM bytes are {:.1}x the bytes needed (dram_ratio above {}); measured {:.1} us vs design bound {:.1} us: load once into shared memory or registers and reuse (B1, B3)",
+                k.dram_ratio.unwrap_or(0.0), crate::gap::DRAM_EXCESS_X, k.measured_us, k.bound_us),
+            _ if divergent(k) => format!("(e) warp divergence: branch_eff_pct {} and warp_exec_pct {} (below {BRANCH_EFF_MIN}/{WARP_EXEC_MIN}); measured {:.1} us vs design bound {:.1} us: make branches uniform per warp (B8)",
+                k.branch_eff_pct.map(|b| format!("{b:.0}")).unwrap_or("-".into()), k.warp_exec_pct.map(|w| format!("{w:.0}")).unwrap_or("-".into()), k.measured_us, k.bound_us),
+            _ => format!("(e) measured {:.1} us is {x:.1}x the design bound {:.1} us (> {SLOWDOWN_X}x){}{}{}", k.measured_us, k.bound_us,
+                k.achieved_tflops.map(|t| format!(", {t:.2} TFLOPS achieved")).unwrap_or_default(),
                 k.waves.map(|w| format!(", {w:.2} waves")).unwrap_or_default(), k.tail_pct.map(|t| format!(", tail {t:.0}%")).unwrap_or_default()),
         };
+        let hypothesis = hypothesis + &phase_note(k);
         return Decision::Diagnose { kernel: k.name.clone(), hypothesis };
     }
     if !i.model_fixed {
@@ -189,10 +242,14 @@ pub fn decide(i: &Input) -> Decision {
             }
         }
     }
+    if step > 0.0 && i.copy_only_pct > crate::gap::COPY_EXPOSED_PCT {
+        return Decision::Diagnose { kernel: "step".into(), hypothesis: format!("(e) copies not overlapped with kernels take {:.1}% of the step (above {}%): move copies off the step loop or onto a second stream under compute (B2, B9)",
+            i.copy_only_pct, crate::gap::COPY_EXPOSED_PCT) };
+    }
     let lost = i.idle_us + i.unattributed_us;
     if step > 0.0 && lost > IDLE_MAX * step {
         return Decision::Diagnose { kernel: "step".into(), hypothesis: format!("(e) {:.0}% of the {step:.1} us step is GPU idle ({:.1} us) or in kernels outside the contract ({:.1} us), above {:.0}%: host syncs, copies, launch gaps or unnamed kernels",
-            100.0 * lost / step, i.idle_us, i.unattributed_us, IDLE_MAX * 100.0) };
+            100.0 * lost / step, i.idle_us, i.unattributed_us, IDLE_MAX * 100.0) + &path_note(i) };
     }
     if !big.is_empty() && big.iter().all(|k| roofline(k) || k.blocker.is_some()) {
         return Decision::Stop { reason: format!("(f) every kernel above {:.0}% of the step is roofline-bound or has a logged blocker", SHARE_MIN * 100.0) };
@@ -212,7 +269,8 @@ pub fn decide(i: &Input) -> Decision {
     if picked.is_empty() {
         return Decision::Stop { reason: "(f) no implementation gap left a repair can act on".into() };
     }
-    Decision::Repair { reason: format!("(b) implementation gap {total_gap:.1} us; {} kernels ranked by step-time share cover {:.0}%", picked.len(), 100.0 * fx(cov, total_gap)), kernels: picked }
+    let phases: String = ranked.iter().filter(|k| picked.contains(&k.name)).map(|k| phase_note(k)).collect();
+    Decision::Repair { reason: format!("(b) implementation gap {total_gap:.1} us; {} kernels ranked by step-time share cover {:.0}%{phases}", picked.len(), 100.0 * fx(cov, total_gap)), kernels: picked }
 }
 
 fn per_kernel<'a>(v: &'a J, k: &str) -> &'a J {
@@ -246,6 +304,11 @@ pub fn input_from(gap: &J, sol: &J, resources: &J, blockers: &BTreeMap<String, S
             waves: f("waves").or(r["waves"].as_f64()),
             tail_pct: f("tail_pct"),
             blocker: blockers.get(&name).cloned(),
+            dram_ratio: r["dram_ratio"].as_f64(),
+            warp_exec_pct: r["warp_exec_pct"].as_f64(),
+            branch_eff_pct: r["branch_eff_pct"].as_f64(),
+            achieved_tflops: r["achieved_tflops"].as_f64(),
+            slowest_phase: crate::gap::slowest_phase(r),
             name,
         });
     }
@@ -257,6 +320,13 @@ pub fn input_from(gap: &J, sol: &J, resources: &J, blockers: &BTreeMap<String, S
         l1_bytes: l1,
         idle_us: gap["idle_us"].as_f64().unwrap_or(0.0),
         unattributed_us: gap["unattributed_kernel_us"].as_f64().unwrap_or(0.0),
+        copy_only_pct: gap["step"]["copy_only_pct"].as_f64().unwrap_or(0.0),
+        clock_uncert_pct: gap["step"]["clock_uncert_pct"].as_f64(),
+        replay_error_pct: gap["step"]["critical_path"]["replay_error_pct"].as_f64(),
+        unexplained_pct: gap["step"]["critical_path"]["unexplained_pct"].as_f64(),
+        unexplained_where: gap["step"]["critical_path"]["unexplained_where"].as_array().into_iter().flatten().take(2)
+            .map(|p| format!("{} ({:.1} us/step)", p["name"].as_str().unwrap_or(""), p["us_per_step"].as_f64().unwrap_or(0.0))).collect::<Vec<_>>().join(", "),
+        largest_idle_gap: gap["step"]["idle_gaps"].as_array().and_then(|a| a.first()).map(|g| format!("{:.1} us at +{:.1} us after {}", g["dur_us"].as_f64().unwrap_or(0.0), g["start_us"].as_f64().unwrap_or(0.0), g["prev_api"].as_str().unwrap_or("-"))).unwrap_or_default(),
         kernels,
         history_step_us: history.to_vec(),
         model_fixed: false,
@@ -319,6 +389,8 @@ pub fn evaluate(project: &Path, gap_path: &Path, model_fixed: bool, append: bool
     out["step_us"] = json!(input.step_us);
     out["ideal_us"] = json!(input.ideal_us);
     out["design_us"] = json!(input.design_us);
+    out["peak_live_bytes"] = gap["step"]["peak_live_bytes"].clone();
+    out["idle_gaps"] = gap["step"]["idle_gaps"].clone();
     crate::util::write_json(&project.join(JUDGE_OUT), &out)?;
     Ok((d, out))
 }

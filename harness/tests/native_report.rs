@@ -27,7 +27,7 @@ fn setup(d: &Path, end_us: f64, stop: &str) {
 }
 fn report(d: &Path) -> (tfa::util::Outcome, String) {
     let env = Env { project: d.to_path_buf(), root: None, json: false };
-    let o = tfa::native_report::run(&env, &NativeReportArgs { out: PathBuf::from(paths::REPORT_MD) }).unwrap();
+    let o = tfa::native_report::run(&env, &NativeReportArgs { out: PathBuf::from(paths::REPORT_MD), open: false }).unwrap();
     let md = std::fs::read_to_string(d.join(paths::REPORT_MD)).unwrap();
     assert!(d.join(paths::REPORT_JSON).exists());
     assert!(o.text.lines().count() <= 10, "{}", o.text);

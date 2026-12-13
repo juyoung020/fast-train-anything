@@ -39,14 +39,6 @@ pub fn aliases(root: &Path) -> std::collections::BTreeMap<String, String> {
         .collect()
 }
 
-pub fn run(root: &Path, strict: bool, quiet: bool) -> Report {
-    let r = collect(root, strict, quiet);
-    for l in &r.lines {
-        println!("{l}");
-    }
-    r
-}
-
 pub fn collect(root: &Path, strict: bool, quiet: bool) -> Report {
     let mut out: Vec<String> = Vec::new();
     let vocab = load_vocab(root);

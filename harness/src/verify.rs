@@ -618,10 +618,18 @@ fn l2_start(cx: &mut Ctx, hi: &Path, b: &crate::contract_types::Buffer, tn: &str
     let shape: Vec<usize> = b.shape.iter().map(|d| cx.contract.eval(d).map(|x| x as usize)).collect::<Res<_>>()?;
     let numel: usize = shape.iter().product();
     let per = t0.numel().max(1);
-    if numel == per || numel % per != 0 || !tn.contains("/in/") {
+    if numel == per || numel % per != 0 {
         return Ok(Some(cx.unmask(tn, t0)));
     }
     let rows = numel / per;
+    if !tn.contains("/in/") {
+        let mut v = Vec::with_capacity(numel);
+        for r in 0..rows {
+            let Some(t) = cx.tensor(hi, &format!("{tn}@{r}")) else { return Ok(None) };
+            v.extend(cx.unmask(tn, t).to_f64());
+        }
+        return Ok(Some(T::from_f64(t0.dtype, shape, &v)));
+    }
     let f = tn.split('/').next().unwrap_or("");
     let (pre, per_step) = cx
         .spec
@@ -1067,7 +1075,7 @@ fn split_all(cx: &mut Ctx, hi_p: &Path, outs: Tensors) -> Tensors {
     r
 }
 
-fn compare_l2(cx: &mut Ctx, p: &Planned, out_dir: &Path, horizon: u64) -> CaseResult {
+fn compare_l2(cx: &mut Ctx, p: &Planned, out_dir: &Path, horizon: u64, error: Option<&String>) -> CaseResult {
     let held = matches!(p.var, Var::Held(_));
     let hi_p = cx.hi_path(p.staged.seed, held);
     let lo_p = cx.lo_path(p.staged.seed);
@@ -1112,7 +1120,10 @@ fn compare_l2(cx: &mut Ctx, p: &Planned, out_dir: &Path, horizon: u64) -> CaseRe
             let b = compare_buf(tn, got, &hi, &lo, dt, None, None, None, None, mask.as_ref());
             if !b.ok && m.is_none() {
                 let hint = if b.missing {
-                    "step output missing -> the binary did not record this step".into()
+                    match error {
+                        Some(e) => format!("step output missing -> the binary stopped this case: {e}"),
+                        None => "step output missing -> the binary did not record this step".into(),
+                    }
                 } else if b.sentinel > 0 {
                     "sentinel left -> output never written".into()
                 } else {
@@ -1457,7 +1468,7 @@ pub fn verify(env: &Env, a: &VerifyArgs, may_write_status: bool) -> Res<RunResul
                     let refs: Vec<&Planned> = ps.iter().collect();
                     results.push(compare_l1(&mut cx, &l1[&base], &refs, &out_dir, &done, &sel));
                 }
-                "L2" => results.push(compare_l2(&mut cx, &ps[0], &out_dir, horizon)),
+                "L2" => results.push(compare_l2(&mut cx, &ps[0], &out_dir, horizon, done.errors.get(&ps[0].staged.name))),
                 _ => results.push(compare_l3(&mut cx, &ps[0], &out_dir)),
             }
         }

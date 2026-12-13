@@ -1,4 +1,3 @@
-//! `--flags`: delta-debugging over the contract's `FTA_OFF` flags (halves first, then single flags):
 use crate::contract_types::{Contract, FlagClass};
 use crate::native_cli::{paths, BisectArgs, Env, VerifyArgs};
 use crate::result_types::{self as rt, BisectReport, Trial};
@@ -7,7 +6,6 @@ use crate::util::Res;
 use serde_json::Value as J;
 use std::path::PathBuf;
 
-/// Delta debugging (ddmin, complement-only): `fails(active)` runs a trial with exactly `active`
 pub fn ddmin(all: &[String], fails: &mut dyn FnMut(&[String]) -> Res<bool>) -> Res<Vec<String>> {
     let mut active: Vec<String> = all.to_vec();
     let mut chunk = active.len().div_ceil(2).max(1);
@@ -136,13 +134,18 @@ pub fn run(env: &Env, a: &BisectArgs) -> Res<Outcome> {
     };
     let bin = if a.run == std::path::Path::new(paths::RUN) { crate::kbench::native_bin(env, &None) } else { a.run.clone() };
     let mut n = 0usize;
+    let mut base_step: Option<u64> = None;
     let mut trial = |off: &[String], rep: &[String]| -> Res<bool> {
         n += 1;
         let mut va = verify_args(&bin, &a.layers, &a.contract, n);
         va.flags_off = if off.is_empty() { None } else { Some(off.join(",")) };
         va.replay = rep.to_vec();
         let r = crate::verify::verify(env, &va, false)?;
-        Ok(r.report.verdict == "pass")
+        let step = r.report.first_mismatch.as_ref().and_then(|m| m.step);
+        if rep.is_empty() && off.is_empty() {
+            base_step = step;
+        }
+        Ok(r.report.verdict == "pass" || !rep.is_empty() && matches!((base_step, step), (Some(b), Some(s)) if s > b))
     };
     let rep = search(by, &cands, &mut trial)?;
     rt::save(&env.path(&a.out), &rep)?;

@@ -321,3 +321,17 @@ mod tests {
         d
     }
 }
+
+pub const JOB_DIR: &str = ".tfa/final/prof/job";
+
+pub fn from_job(dir: &Path) -> Outcome {
+    let files = crate::graphcheck::job_file(dir, "outputs_");
+    let rows: Vec<(String, String)> = files.iter().filter_map(|f| Some((f.display().to_string(), std::fs::read_to_string(f).ok()?.trim().to_string()))).collect();
+    let data = json!({"dir": dir.display().to_string(), "launches": rows.iter().map(|(f, h)| json!({"file": f, "outputs": h})).collect::<Vec<_>>()});
+    if rows.len() < 2 {
+        return Outcome::new("skip", data, format!("determinism: {} of 2 launches (timeline pass, clean end-check launch) wrote outputs in {}; not measured", rows.len(), dir.display()));
+    }
+    let equal = rows.iter().all(|r| r.1 == rows[0].1);
+    Outcome::new(if equal { "pass" } else { "fail" }, data, format!("determinism: the {} launches (timeline pass, clean end-check launch; same seed) {}", rows.len(),
+        if equal { "wrote equal outputs".to_string() } else { format!("wrote different outputs: {}", rows.iter().map(|r| r.1.clone()).collect::<Vec<_>>().join(" vs ")) }))
+}

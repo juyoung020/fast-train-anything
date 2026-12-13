@@ -34,6 +34,24 @@ pub const CASES: &[(&str, &str, &str)] = &[
     ("q3_replan_then_measure", "Q3", "after a replan the flow measures before any repair"),
     ("q4_kbench_per_launch", "Q4", "kbench compares one launch against per-launch bounds (L=128)"),
     ("q4_mcp_registry_sync", "Q4", "mcp.rs and tool_registry.yaml list the same tools; every MCP parameter is a CLI option"),
+    ("q5_glossary_check", "Q5", "a coined term, one word with two meanings and a field gone from code fail; standard and code names pass"),
+    ("q5_glossary_slice", "Q5", "the role/module glossary slice carries one-line terms with definitions under 2 KB"),
+    ("q5_glossary_learn", "Q5", "glossary learn lists project terms recurring in 2 projects"),
+    ("q5_glossary_coined_planner", "Q5", "a planner-written coined term fails spec check and contract check, so the plan loop gives it back"),
+    ("b1_dram_ratio_diagnose", "B1", "a big kernel moving 3x the DRAM bytes it needs goes to Diagnose naming global memory traffic"),
+    ("b2_transfer_end_check", "B2", "host-device copies inside the measured loop above the declared export fail the end check; setup and result copies do not count"),
+    ("b2_host_copy_lint", "B2", "native lint flags host copies in a step function or slot .cu file and passes the clean module"),
+    ("b4_shared_barrier_lint", "B4", "native lint flags shared memory read after a write without __syncthreads() and passes the barrier version"),
+    ("b6_replan_numbers", "B6", "every agent prompt starts with the GPU basics and the replan item carries the harness's why-slow numbers"),
+    ("b8_divergence_diagnose", "B8", "a big kernel with branch efficiency 40% from the deep pass goes to Diagnose naming warp divergence"),
+    ("b9_copy_overlap_diagnose", "B9", "copies not overlapped with kernels above 5% of the step (fta-prof copy_only_pct) go to Diagnose naming B2/B9"),
+    ("m1_clock_uncert_remeasure", "CR-36", "a measurement whose clock-sync uncertainty is above 5% of the step is repeated, not judged"),
+    ("m1_idle_from_fta_prof", "CR-36", "gap idle time is fta-prof's gpu_idle_pct and the judge names the unexplained critical-path gap and the largest idle gap"),
+    ("m1_phase_times", "CR-38", "two phases timed inside one kernel give two phase times in gap.json"),
+    ("m1_phase_skeleton", "CR-38", "contract phases wrap each phase of the slot skeleton in region macros with a host region hook; bad phase names fail contract check"),
+    ("m1_phase_decision", "CR-38", "the Diagnose decision and the repair item name the slowest phase of the kernel"),
+    ("m2_end_checks_two_launches", "CR-37", "end checks read the end-measurement job (two launches) and launch the program no more; unequal outputs fail determinism"),
+    ("r1_run_report", "CR-40", "a stub run writes .tfa/final/report.html with the speed table, a kernel diff row, a flame section and a judge decision"),
 ];
 
 enum V {
@@ -641,7 +659,7 @@ fn q4_mcp_registry_sync(c: &Ctx) -> Res<V> {
     let mut role = String::new();
     let log = c.base.join("q4_usage");
     std::fs::create_dir_all(log.join(".tfa")).map_err(|e| e.to_string())?;
-    let _ = std::process::Command::new(&exe).args(["calib", "show"]).current_dir(&log).env("FTA_ROLE", "repair").output();
+    let _ = std::process::Command::new(&exe).args(["job", "status"]).current_dir(&log).env("FTA_ROLE", "repair").output();
     for r in crate::util::read_jsonl(&log.join(".tfa/tool_usage.jsonl")).unwrap_or_default() {
         role = r["role"].as_str().unwrap_or("").to_string();
     }
@@ -650,6 +668,259 @@ fn q4_mcp_registry_sync(c: &Ctx) -> Res<V> {
     }
     let msg = format!("{} MCP tools checked against tool_registry.yaml and their CLI options", crate::mcp::TOOLS.len());
     Ok(if bad.is_empty() { V::Pass(msg) } else { V::Fail(format!("{msg}: {}", bad.join("; "))) })
+}
+
+fn b1_dram_ratio_diagnose(c: &Ctx) -> Res<V> {
+    let cd = c.fx.join("cases/b1_dram_ratio_diagnose");
+    let dir = replay_dir(c, "b1_dram_ratio_diagnose", &c.fx.join("contract.yaml"))?;
+    let sol = rd(&cd.join("sol.json"));
+    crate::util::write_json(&dir.join(".tfa/sol.json"), &sol)?;
+    let con = Contract::load(&dir.join("native/contract.yaml"))?;
+    let km = con.kernels.iter().map(|k| (k.name.clone(), k.module.clone())).collect();
+    let mut g = crate::gap::analyze(&rd(&cd.join("summary.json")), &sol, &crate::sol::launches(&con)?, &km, 700.0);
+    g["contract_sha"] = json!(crate::judge::contract_sha(&dir));
+    let gp = dir.join(".tfa/gap.json");
+    crate::util::write_json(&gp, &g)?;
+    let row = g["kernels"].as_array().and_then(|a| a.iter().find(|r| r["kernel"] == "sim_step")).cloned().unwrap_or(J::Null);
+    let ratio = row["dram_ratio"].as_f64().unwrap_or(0.0);
+    let (d, _) = crate::judge::evaluate(&dir, &gp, false, false)?;
+    let ok = (ratio - 3.0).abs() < 1e-6 && matches!(&d, crate::judge::Decision::Diagnose { kernel, hypothesis } if kernel == "sim_step" && hypothesis.contains("dram_ratio"));
+    let msg = format!("sim_step dram_ratio {ratio:.2} (want 3), decision {}: {}", d.name(), crate::util::clip(&d.reason(), 160));
+    Ok(if ok { V::Pass(msg) } else { V::Fail(msg) })
+}
+
+fn b2_transfer_end_check(c: &Ctx) -> Res<V> {
+    let ses = rd(&c.fx.join("cases/b2_transfer_end_check/session.json"));
+    let bytes = crate::gap::loop_transfer_bytes(ses["gpu"].as_array().map(|a| a.as_slice()).unwrap_or(&[])).unwrap_or(0.0);
+    let summary = json!({"kernels_all": ses["kernels"], "transfers": {"bytes_in_loop": bytes}, "graphs": {"eager_launches_per_step": 0.0}, "breakdown_pct": {"host_sync_pct": 0.0}});
+    let sol = json!({"kernels": [{"kernel": "sim_step", "min_time_us": 100.0}]});
+    let l: std::collections::BTreeMap<String, f64> = [("sim_step".to_string(), 1.0)].into();
+    let g = crate::gap::analyze(&summary, &sol, &l, &Default::default(), 700.0);
+    let per = g["step"]["host_transfer_bytes_per_step"].as_f64().unwrap_or(-1.0);
+    let none = crate::gap::transfer_check(&g, None);
+    let declared = crate::gap::transfer_check(&g, Some(1024));
+    let msg = format!("{per:.0} B/step in the loop (want 512: 10 x 4096 B over 100 steps, setup and result copies excluded); export 0 -> {}, export 1024 -> {}",
+        if none.is_some() { "fail" } else { "pass" }, if declared.is_some() { "fail" } else { "pass" });
+    Ok(if (per - 512.0).abs() < 1.0 && none.is_some() && declared.is_none() { V::Pass(msg) } else { V::Fail(msg) })
+}
+
+fn lint_pair(c: &Ctx, case: &str, rule: &str) -> Res<V> {
+    let cd = c.fx.join("cases").join(case);
+    let bad = crate::native_lint::lint(&cd.join("bad"), &[], None);
+    let good = crate::native_lint::lint(&cd.join("good"), &[], None);
+    let hits: Vec<String> = bad.hits.iter().filter(|h| h.rule == rule).map(|h| format!("{}:{}", h.file, h.line)).collect();
+    let false_hits: Vec<String> = good.hits.iter().map(|h| format!("{} {}:{}", h.rule, h.file, h.line)).collect();
+    let msg = format!("{rule} on bad: {hits:?}; findings on good: {false_hits:?}");
+    Ok(if !hits.is_empty() && false_hits.is_empty() { V::Pass(msg) } else { V::Fail(msg) })
+}
+
+fn b2_host_copy_lint(c: &Ctx) -> Res<V> {
+    let v = lint_pair(c, "b2_host_copy_lint", "host-copy-in-step")?;
+    let bad = crate::native_lint::lint(&c.fx.join("cases/b2_host_copy_lint/bad"), &[], None);
+    let files: BTreeSet<String> = bad.hits.iter().filter(|h| h.rule == "host-copy-in-step").map(|h| h.file.clone()).collect();
+    Ok(match v {
+        V::Pass(m) if files.len() == 2 => V::Pass(m),
+        V::Pass(m) | V::Fail(m) | V::Skip(m) => V::Fail(format!("{m} (want one hit in sim/src/lib.rs and one in sim/kernels/sim_step.cu)")),
+    })
+}
+
+fn b4_shared_barrier_lint(c: &Ctx) -> Res<V> {
+    lint_pair(c, "b4_shared_barrier_lint", "shared-no-barrier")
+}
+
+fn b6_replan_numbers(c: &Ctx) -> Res<V> {
+    let p = c.project("b6_replan_numbers")?;
+    let (_, flow) = c.go(&p, true, 1, 1)?;
+    let mut all = vec![];
+    files_text(&p.dir.join(".tfa/agents"), &mut all);
+    let ps: Vec<&String> = all.iter().filter(|t| t.contains("You are the ")).collect();
+    if ps.is_empty() {
+        return Ok(V::Fail(NO_PROMPTS.into()));
+    }
+    let mut bad = vec![];
+    let no_basics = ps.iter().filter(|t| !t.starts_with("GPU basics:\nB1 ")).count();
+    if no_basics > 0 {
+        bad.push(format!("{no_basics} of {} prompts do not start with the GPU basics", ps.len()));
+    }
+    let replans = prompts(&p, &flow, "planner", None).into_iter().filter(|t| t.contains("Re-split the contract")).collect::<Vec<_>>();
+    if replans.is_empty() {
+        bad.push("setup: no replan prompt".into());
+    } else if !replans.iter().any(|t| t.contains("- why `") && t.contains("us/step vs bound")) {
+        bad.push("the replan prompt carries no harness why-slow line (measured us/step vs bound)".into());
+    }
+    Ok(if bad.is_empty() { V::Pass(format!("{} prompts start with the GPU basics; the replan item carries why-slow numbers", ps.len())) } else { V::Fail(bad.join("; ")) })
+}
+
+fn judge_case(c: &Ctx, case: &str, summary: &J, step_us: f64) -> Res<(J, crate::judge::Decision)> {
+    let dir = replay_dir(c, case, &c.fx.join("contract.yaml"))?;
+    let sol = rd(&c.fx.join("cases/b1_dram_ratio_diagnose/sol.json"));
+    crate::util::write_json(&dir.join(".tfa/sol.json"), &sol)?;
+    let con = Contract::load(&dir.join("native/contract.yaml"))?;
+    let km = con.kernels.iter().map(|k| (k.name.clone(), k.module.clone())).collect();
+    let mut g = crate::gap::analyze(summary, &sol, &crate::sol::launches(&con)?, &km, step_us);
+    g["contract_sha"] = json!(crate::judge::contract_sha(&dir));
+    let gp = dir.join(".tfa/gap.json");
+    crate::util::write_json(&gp, &g)?;
+    let (d, _) = crate::judge::evaluate(&dir, &gp, false, false)?;
+    Ok((g, d))
+}
+
+fn b8_divergence_diagnose(c: &Ctx) -> Res<V> {
+    let (_, d) = judge_case(c, "b8_divergence_diagnose", &rd(&c.fx.join("cases/b8_divergence_diagnose/summary.json")), 700.0)?;
+    let ok = matches!(&d, crate::judge::Decision::Diagnose { kernel, hypothesis } if kernel == "sim_step" && hypothesis.contains("B8"));
+    let msg = format!("decision {}: {}", d.name(), crate::util::clip(&d.reason(), 200));
+    Ok(if ok { V::Pass(msg) } else { V::Fail(msg) })
+}
+
+fn b9_copy_overlap_diagnose(c: &Ctx) -> Res<V> {
+    let (g, d) = judge_case(c, "b9_copy_overlap_diagnose", &rd(&c.fx.join("cases/b9_copy_overlap_diagnose/summary.json")), 700.0)?;
+    let ok = g["step"]["copy_only_pct"] == json!(12.0) && matches!(&d, crate::judge::Decision::Diagnose { kernel, hypothesis } if kernel == "step" && hypothesis.contains("B9"));
+    let msg = format!("decision {}: {}", d.name(), crate::util::clip(&d.reason(), 200));
+    Ok(if ok { V::Pass(msg) } else { V::Fail(msg) })
+}
+
+fn m1_clock_uncert_remeasure(c: &Ctx) -> Res<V> {
+    let mut s = rd(&c.fx.join("cases/b8_divergence_diagnose/summary.json"));
+    s["clock"] = json!({"uncert_pct_of_step": 8.0});
+    let (_, d) = judge_case(c, "m1_clock_uncert_remeasure", &s, 700.0)?;
+    let msg = format!("decision {}: {}", d.name(), crate::util::clip(&d.reason(), 200));
+    Ok(if matches!(d, crate::judge::Decision::Remeasure { .. }) { V::Pass(msg) } else { V::Fail(msg) })
+}
+
+fn m1_idle_from_fta_prof(c: &Ctx) -> Res<V> {
+    let mut s = rd(&c.fx.join("cases/b9_copy_overlap_diagnose/summary.json"));
+    s["breakdown_pct"] = json!({"host_sync_pct": 0.0, "gpu_idle_pct": 40.0, "copy_only_pct": 0.0});
+    s["critical_path"] = json!({"replay_error_pct": 2.0, "by_kind_pct": {"gap": 35.0, "kernel": 65.0}, "top": [{"kind": "gap", "name": "unexplained device gap", "us_per_step": 245.0, "pct": 35.0}]});
+    s["idle_gaps"] = json!([{"start_us": 120.0, "dur_us": 250.0, "prev_api": "cudaStreamSynchronize", "apis": []}]);
+    let (g, d) = judge_case(c, "m1_idle_from_fta_prof", &s, 700.0)?;
+    let idle = g["idle_us"].as_f64().unwrap_or(0.0);
+    let ok = (idle - 280.0).abs() < 1e-6 && matches!(&d, crate::judge::Decision::Diagnose { kernel, hypothesis } if kernel == "step" && hypothesis.contains("unexplained device gap") && hypothesis.contains("cudaStreamSynchronize"));
+    let msg = format!("idle {idle:.1} us (want 280 = 40% of 700), decision {}: {}", d.name(), crate::util::clip(&d.reason(), 240));
+    Ok(if ok { V::Pass(msg) } else { V::Fail(msg) })
+}
+
+fn m1_phase_times(c: &Ctx) -> Res<V> {
+    let (g, _) = judge_case(c, "m1_phase_times", &rd(&c.fx.join("cases/m1_phase_times/summary.json")), 700.0)?;
+    let row = g["kernels"].as_array().and_then(|a| a.iter().find(|r| r["kernel"] == "sim_step")).cloned().unwrap_or(J::Null);
+    let ph: Vec<String> = row["phases"].as_array().into_iter().flatten().map(|p| format!("{} {}", p["phase"].as_str().unwrap_or(""), p["mean_us"])).collect();
+    let msg = format!("sim_step phases {ph:?}");
+    Ok(if ph.len() == 2 && crate::gap::why_slow(&row).contains("integrate") { V::Pass(msg) } else { V::Fail(msg) })
+}
+
+fn m1_phase_skeleton(c: &Ctx) -> Res<V> {
+    let mut con = Contract::load(&c.fx.join("contract.yaml"))?;
+    let Some(k) = con.kernels.iter_mut().find(|k| k.launch.kind == crate::contract_types::LaunchKind::Kernel) else { return Ok(V::Skip("fixture contract has no kernel launch".into())) };
+    k.phases = vec!["load".into(), "integrate".into()];
+    let name = k.name.clone();
+    let module = k.module.clone();
+    let menus = crate::codegen::Menus::default();
+    let files = crate::codegen::generate(&con, &crate::codegen::Ctx { menus: &menus, sol: None, env_dim: "n_env" })?;
+    let slot = files.iter().find(|f| f.slot && f.path.ends_with(&format!("kernels/{name}.cu"))).map(|f| f.content.clone()).unwrap_or_default();
+    let lib = files.iter().find(|f| f.path.ends_with("src/lib.rs") && f.content.contains(&format!("fta_launch_{}", crate::codegen::ident(&name)))).map(|f| f.content.clone()).unwrap_or_default();
+    let header = files.iter().any(|f| f.path == "gen/fta_region.cuh" && f.content.contains("#ifdef FTA_REGIONS"));
+    let wrapped = ["load", "integrate"].iter().all(|p| slot.contains(&format!("FTA_REGION_BEGIN({p});")) && slot.contains(&format!("FTA_REGION_END({p}, "))) && slot.contains("FTA_REGION_COMMIT();") && slot.contains("fta_region_init(");
+    let hooked = lib.contains(&format!("fn fta_region_{}(flush: i32)", crate::codegen::ident(&name))) && files.iter().any(|f| f.path == "app/src/slots_gen.rs" && f.content.contains(&format!("fta_{}::region(flush)", crate::codegen::ident(&module))));
+    let mut bad = con.clone();
+    if let Some(k) = bad.kernels.iter_mut().find(|k| k.name == name) {
+        k.phases = vec!["load".into(), "load".into(), "2x".into()];
+    }
+    let vocab = crate::placement_types::Vocab::load(&c.root.join(crate::native_cli::paths::VOCAB))?;
+    let probs = crate::contract_check::check(&bad, None, &vocab, &Default::default());
+    let caught = probs.iter().filter(|p| p.rule == "phase").count();
+    let msg = format!("kernel {name}: header {header}, phases wrapped {wrapped}, region hook {hooked}, bad phases caught {caught} (want 2)");
+    Ok(if header && wrapped && hooked && caught == 2 { V::Pass(msg) } else { V::Fail(msg) })
+}
+
+fn m1_phase_decision(c: &Ctx) -> Res<V> {
+    let mut s = rd(&c.fx.join("cases/b8_divergence_diagnose/summary.json"));
+    s["regions"] = rd(&c.fx.join("cases/m1_phase_times/summary.json"))["regions"].clone();
+    let (g, d) = judge_case(c, "m1_phase_decision", &s, 700.0)?;
+    let items = crate::gap::items(&g).into_values().collect::<Vec<_>>().join("\n");
+    let named = |t: &str| t.contains("slowest phase `integrate`");
+    let ok = matches!(&d, crate::judge::Decision::Diagnose { kernel, hypothesis } if kernel == "sim_step" && named(hypothesis)) && named(&items);
+    let msg = format!("decision {}: {}; repair item names it {}", d.name(), crate::util::clip(&d.reason(), 240), named(&items));
+    Ok(if ok { V::Pass(msg) } else { V::Fail(msg) })
+}
+
+fn m2_end_checks_two_launches(c: &Ctx) -> Res<V> {
+    let dir = replay_dir(c, "m2_end_checks_two_launches", &c.fx.join("contract.yaml"))?;
+    let count = dir.join("launches.txt");
+    w(&dir.join("native/run.cmd"), &format!("@echo launch>> \"{}\"\r\n@exit /b 1\r\n", count.display()))?;
+    w(&dir.join("native/run"), &format!("#!/bin/sh\necho launch >> '{}'\nexit 1\n", count.display()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(dir.join("native/run"), std::fs::Permissions::from_mode(0o755));
+    }
+    let job = dir.join(crate::determinism::JOB_DIR);
+    std::fs::create_dir_all(&job).map_err(|e| e.to_string())?;
+    for e in std::fs::read_dir(c.fx.join("cases/m2_end_checks_two_launches/job")).map_err(|e| e.to_string())?.flatten() {
+        std::fs::copy(e.path(), job.join(e.file_name())).map_err(|e| e.to_string())?;
+    }
+    let env = Env { project: dir.clone(), root: None, json: true };
+    let verdicts = |env: &Env| -> std::collections::BTreeMap<String, String> { crate::agent_native::end_checks(env).into_iter().map(|(n, r)| (n.to_string(), r.map(|o| o.verdict).unwrap_or_else(|e| format!("error {e}")))).collect() };
+    let first = verdicts(&env);
+    w(&job.join("outputs_200.txt"), "seed 0 steps 1000 bytes 4096 fnv1a 00000000cafef00d\n")?;
+    let second = verdicts(&env);
+    let launches = std::fs::read_to_string(&count).unwrap_or_default().lines().count();
+    let ok = launches == 0 && first.get("determinism").map(String::as_str) == Some("pass") && first.get("graph-check").map(String::as_str) == Some("pass") && second.get("determinism").map(String::as_str) == Some("fail");
+    let msg = format!("program launches by end checks {launches} (want 0; the job's 2 launches are the end measurement); equal outputs {first:?}; unequal outputs {second:?}");
+    Ok(if ok { V::Pass(msg) } else { V::Fail(msg) })
+}
+
+fn q5_glossary_check(_c: &Ctx) -> Res<V> {
+    let t = |s: &str| crate::glossary::parse_terms(&[s])[0].clone();
+    let terms: Vec<(String, crate::glossary::Term)> = ["**Warp**: 32 threads.", "**Kernel slot**: a generated file.", "**Gizmo**: coined.", "**Spill**: registers moved (`spill_gone_bytes`).", "**L1 test**: check.", "**L1 cache**: cache."]
+        .iter().map(|s| ("G".to_string(), t(s))).collect();
+    let p = crate::glossary::check_terms(&terms, "kernel_slot l1 test l1 cache", &["warp".to_string(), "spill".to_string()]);
+    let got: Vec<&str> = p.iter().map(|p| p.term.as_str()).collect();
+    Ok(if got == ["Gizmo", "Spill", "L1 cache"] { V::Pass("Gizmo coined, Spill field gone, L1 two meanings; Warp and Kernel slot pass".into()) } else { V::Fail(format!("{got:?}")) })
+}
+
+fn q5_glossary_slice(c: &Ctx) -> Res<V> {
+    let p = c.base.join("q5_glossary_slice");
+    w(&p.join("SPEC.md"), "# S\n\n## Glossary\n\n**Env step**: one physics tick of the sim module.\n")?;
+    let s = crate::glossary::glossary_slice_in(Some(&c.root), Some(&p), "worker", "sim");
+    let ok = s.len() <= crate::glossary::SLICE_MAX && s.contains("- Env step: one physics tick") && s.lines().count() > 3;
+    Ok(if ok { V::Pass(format!("{} bytes, {} terms", s.len(), s.lines().count() - 1)) } else { V::Fail(format!("slice {} bytes: {}", s.len(), crate::util::clip(&s, 200))) })
+}
+
+fn q5_glossary_learn(c: &Ctx) -> Res<V> {
+    let d = c.base.join("q5_glossary_learn");
+    for (n, g) in [("a", "**Lane**: one env.\n**Horizon**: steps."), ("b", "**lane**: one env."), ("c", "**Solo**: x.")] {
+        w(&d.join(n).join("SPEC.md"), &format!("## Glossary\n\n{g}\n"))?;
+    }
+    let r = crate::glossary::recurring(&[d.join("a"), d.join("b"), d.join("c")]);
+    Ok(if r == [("Lane".to_string(), 2)] { V::Pass("Lane recurs in 2 projects".into()) } else { V::Fail(format!("{r:?}")) })
+}
+
+fn q5_glossary_coined_planner(c: &Ctx) -> Res<V> {
+    let p = c.project("q5_glossary_coined_planner")?;
+    let word = format!("{}{}", "Zorb", "quixel");
+    let spec = p.dir.join(crate::native_cli::paths::SPEC_DOC);
+    let md = std::fs::read_to_string(&spec).unwrap_or_else(|_| crate::glossary::SPEC_SKELETON.to_string());
+    std::fs::write(&spec, crate::glossary::append_to_section(&md, "Glossary", &format!("**{word}**: the planner's own word for a batch of envs."))).map_err(|e| e.to_string())?;
+    let sc = crate::spec_check::residue(&p.dir, &std::fs::read_to_string(&spec).unwrap_or_default(), Some(&c.root));
+    let in_spec = sc.iter().any(|l| l.contains(&word));
+    let cc = crate::contract_check::project_glossary_findings(&p.dir, &c.root);
+    let ok = in_spec && cc.iter().any(|l| l.contains(&word));
+    Ok(if ok { V::Pass("a coined word fails spec check and contract check (the plan loop re-dispatches the planner on a failing contract check)".into()) } else { V::Fail(format!("spec check {in_spec}, contract check {cc:?}")) })
+}
+
+fn r1_run_report(c: &Ctx) -> Res<V> {
+    let p = c.project("r1_run_report")?;
+    crate::util::write_json(&p.dir.join(".tfa/baseline/prof/summary.json"), &json!({"steps": {"median_us": 1000.0}, "breakdown_pct": {"gpu_idle_pct": 50.0},
+        "kernels_all": [{"name": "sim_step_kernel(float*)", "calls": 100, "total_us": 80000.0}]}))?;
+    let (_, flow) = c.go(&p, true, 0, 1)?;
+    let html = std::fs::read_to_string(p.dir.join(crate::report_html::REPORT_HTML)).unwrap_or_default();
+    let speed = html.contains("<table class=\"speed\">") && html.contains("<td>start</td><td>8000.0</td>");
+    let kernel = html.contains("<tr class=\"krow\"><td>sim_step_kernel(float*)</td>");
+    let flame = html.contains("id=\"flame\"") && html.contains("<div class=\"flame\"><svg");
+    let judged = !events(&flow, "judge").is_empty();
+    let decision = html.split("<td class=\"decision\">").skip(1).any(|t| !t.starts_with("no judge decision"));
+    let external = html.contains("src=\"http") || html.contains("href=\"http") || html.contains("<link ") || html.contains("<script src");
+    let msg = format!("report.html {} bytes: speed table {speed}, kernel diff row {kernel}, flame {flame}, judge decision {decision} (flow judged {judged}), external assets {external}", html.len());
+    Ok(if speed && kernel && flame && decision && !external { V::Pass(msg) } else { V::Fail(msg) })
 }
 
 fn dispatch(c: &Ctx, id: &str) -> Res<V> {
@@ -671,6 +942,24 @@ fn dispatch(c: &Ctx, id: &str) -> Res<V> {
         "q3_replan_then_measure" => q3_replan_then_measure(c),
         "q4_kbench_per_launch" => q4_kbench_per_launch(c),
         "q4_mcp_registry_sync" => q4_mcp_registry_sync(c),
+        "q5_glossary_check" => q5_glossary_check(c),
+        "q5_glossary_slice" => q5_glossary_slice(c),
+        "q5_glossary_learn" => q5_glossary_learn(c),
+        "q5_glossary_coined_planner" => q5_glossary_coined_planner(c),
+        "b1_dram_ratio_diagnose" => b1_dram_ratio_diagnose(c),
+        "b2_transfer_end_check" => b2_transfer_end_check(c),
+        "b2_host_copy_lint" => b2_host_copy_lint(c),
+        "b4_shared_barrier_lint" => b4_shared_barrier_lint(c),
+        "b6_replan_numbers" => b6_replan_numbers(c),
+        "b8_divergence_diagnose" => b8_divergence_diagnose(c),
+        "b9_copy_overlap_diagnose" => b9_copy_overlap_diagnose(c),
+        "m1_clock_uncert_remeasure" => m1_clock_uncert_remeasure(c),
+        "m1_idle_from_fta_prof" => m1_idle_from_fta_prof(c),
+        "m1_phase_times" => m1_phase_times(c),
+        "m1_phase_skeleton" => m1_phase_skeleton(c),
+        "m1_phase_decision" => m1_phase_decision(c),
+        "m2_end_checks_two_launches" => m2_end_checks_two_launches(c),
+        "r1_run_report" => r1_run_report(c),
         _ => Err(format!("unknown case {id}")),
     }
 }

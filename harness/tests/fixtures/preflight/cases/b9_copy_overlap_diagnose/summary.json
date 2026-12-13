@@ -1,0 +1,1 @@
+{"kernels_all": [{"name": "sim_step_kernel(float*)", "calls": 100, "total_us": 1000.0}, {"name": "observe_kernel(float*)", "calls": 100, "total_us": 500.0}], "graphs": {"eager_launches_per_step": 0.0}, "breakdown_pct": {"host_sync_pct": 0.0, "gpu_idle_pct": 2.0, "copy_only_pct": 12.0, "copy_overlapped_pct": 1.0}, "clock": {"uncert_pct_of_step": 0.1}}

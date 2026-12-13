@@ -1,5 +1,3 @@
-//! fields; readers must not require more than declared here (`#[serde(default)]` everywhere).
-//! |---|---|---|
 use crate::util::Res;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::Value as J;

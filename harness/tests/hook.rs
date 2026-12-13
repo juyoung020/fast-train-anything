@@ -189,3 +189,14 @@ fn stop_blocks_comments_in_code() {
     let (code, out) = stop_hook(&p, "worker", "exit 1", "exit 1");
     assert_eq!((code, out.trim()), (0, ""));
 }
+
+#[test]
+fn blocks_agents_reading_answer_keys() {
+    let (p, r) = project("answers");
+    let key = "C:/plugin/harness/tests/fixtures/cartpole_ppo/contract.yaml";
+    for role in ["planner", "worker", "repair"] {
+        assert!(pre_tool_use(&call(&p, "Read", json!({"file_path": key})), role, Some(&r)).unwrap().contains("answer keys"));
+        assert!(pre_tool_use(&call(&p, "Bash", json!({"command": format!("cat {key}")})), role, Some(&r)).is_some());
+    }
+    assert!(pre_tool_use(&call(&p, "Read", json!({"file_path": "C:/plugin/skills/training-fast-anything/contract.md"})), "planner", Some(&r)).is_none());
+}

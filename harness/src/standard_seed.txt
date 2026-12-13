@@ -1,0 +1,102 @@
+warp
+thread
+thread block
+block
+grid
+wave
+tail effect
+occupancy
+register
+register spill
+spill
+local memory
+shared memory
+bank conflict
+l1 cache
+l2 cache
+global memory
+constant memory
+texture memory
+memory coalescing
+coalescing
+warp divergence
+divergence
+tensor core
+cuda graph
+stream
+event
+kernel
+kernel launch
+launch overhead
+launch latency
+pcie
+pcie transfer
+dram
+hbm
+sm
+streaming multiprocessor
+wddm
+tdr
+roofline
+arithmetic intensity
+memory bandwidth
+latency
+throughput
+ptx
+sass
+nvtx
+nvcc
+cupti
+unified memory
+pinned memory
+atomic
+reduction
+prefix sum
+tiling
+tile
+kernel fusion
+fusion
+environment
+env step
+episode
+return
+reward
+policy
+value function
+advantage
+gae
+ppo
+sac
+rollout
+replay buffer
+minibatch
+epoch
+gradient
+optimizer
+learning rate
+observation
+action
+training step
+baseline
+reference implementation
+reference
+contract
+specification
+spec
+claim
+step
+module
+buffer
+units
+ground truth
+truth
+test oracle
+oracle
+lower bound
+change request
+planner
+worker
+judge
+ledger
+variant
+design

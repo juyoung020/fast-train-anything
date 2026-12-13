@@ -35,6 +35,70 @@ fn is_comment(l: &str) -> bool {
     t.starts_with("//") || t.starts_with("/*") || t.starts_with("* ") || t == "*" || t.starts_with("*/") || (t.starts_with('#') && !t.starts_with("#include") && !t.starts_with("# include") && !t.starts_with("#!") && !t.starts_with("#["))
 }
 
+fn code_only(l: &str) -> &str {
+    l.split("//").next().unwrap_or(l)
+}
+
+pub fn host_copies(rel: &str, text: &str) -> Vec<LintHit> {
+    let cu = Regex::new(r"\b(cudaMemcpy(Async|ToSymbol|FromSymbol|2D)?|cuMemcpy(HtoD|DtoH)\w*)\s*\(").unwrap();
+    let rs = Regex::new(r"(\.download\s*\(|\.upload\s*\(|\bcudaMemcpy\w*\s*\(|\bfta_memcpy_async\s*\()").unwrap();
+    let step_fn = Regex::new(r"\bfn\s+\w*step\w*\s*[<(]").unwrap();
+    let mut out = vec![];
+    let is_rs = rel.ends_with(".rs");
+    let (mut depth, mut in_step): (i64, Option<i64>) = (0, None);
+    for (i, line) in text.lines().enumerate() {
+        let l = code_only(line);
+        if is_rs && in_step.is_none() && step_fn.is_match(l) {
+            in_step = Some(depth);
+        }
+        let hit = if is_rs { in_step.is_some() && rs.is_match(l) } else { cu.is_match(l) && !l.contains("DeviceToDevice") };
+        if hit {
+            out.push(LintHit { file: rel.into(), line: i as u32 + 1, rule: "host-copy-in-step".into(), text: format!("host-device copy inside the step (B2: data crosses PCIe once): {}", l.trim().chars().take(140).collect::<String>()) });
+        }
+        depth += l.matches('{').count() as i64 - l.matches('}').count() as i64;
+        if in_step.is_some_and(|d| depth <= d && l.contains('}')) {
+            in_step = None;
+        }
+    }
+    out
+}
+
+pub fn shared_barriers(rel: &str, text: &str) -> Vec<LintHit> {
+    let decl = Regex::new(r"__shared__[^;\[]*?\b([A-Za-z_]\w*)\s*\[").unwrap();
+    let barrier = Regex::new(r"__syncthreads|__syncwarp|\.sync\s*\(|\bbarrier\b|__barrier_sync|cuda::barrier|\bgrid\.sync").unwrap();
+    let names: Vec<String> = text.lines().filter_map(|l| decl.captures(code_only(l)).map(|c| c[1].to_string())).collect();
+    let mut out = vec![];
+    if names.is_empty() {
+        return out;
+    }
+    let pats: Vec<(String, Regex, Regex)> = names.iter().map(|n| (n.clone(),
+        Regex::new(&format!(r"\b{n}\s*\[[^\]]*\](\s*\[[^\]]*\])*\s*([-+*/|&^]?=)[^=]")).unwrap(),
+        Regex::new(&format!(r"\b{n}\s*\[")).unwrap())).collect();
+    let mut written: Vec<String> = vec![];
+    for (i, line) in text.lines().enumerate() {
+        let l = code_only(line);
+        if l.contains("__global__") {
+            written.clear();
+        }
+        if barrier.is_match(l) {
+            written.clear();
+            continue;
+        }
+        for (n, w, r) in &pats {
+            let writes = w.is_match(l);
+            let reads = r.find_iter(l).count() > usize::from(writes);
+            if reads && written.contains(n) {
+                out.push(LintHit { file: rel.into(), line: i as u32 + 1, rule: "shared-no-barrier".into(), text: format!("shared memory `{n}` is read after a write with no __syncthreads() between (B4: load, synchronise, compute)") });
+                written.retain(|x| x != n);
+            }
+            if writes && !written.contains(n) && !l.contains("__shared__") {
+                written.push(n.clone());
+            }
+        }
+    }
+    out
+}
+
 fn walk(d: &Path, out: &mut Vec<PathBuf>) {
     let Ok(rd) = std::fs::read_dir(d) else { return };
     for e in rd.flatten() {
@@ -84,8 +148,18 @@ pub fn lint(dir: &Path, only: &[PathBuf], reference_root: Option<&Path>) -> Lint
                 hits.push(LintHit { file: rel.clone(), line: l as u32, rule: "comment".into(), text: t });
             }
         }
+        let generated = rel.starts_with("gen/") || rel.contains("/gen/");
+        if !vendored && !generated {
+            let ext = f.extension().and_then(|x| x.to_str()).unwrap_or("").to_ascii_lowercase();
+            if ["rs", "cu", "cuh"].contains(&ext.as_str()) {
+                hits.extend(host_copies(&rel, &text));
+            }
+            if ["cu", "cuh"].contains(&ext.as_str()) {
+                hits.extend(shared_barriers(&rel, &text));
+            }
+        }
         for (i, line) in text.lines().enumerate() {
-            if is_comment(line) {
+            if is_comment(line) || rel == "contract.yaml" {
                 continue;
             }
             let mut rule = None;

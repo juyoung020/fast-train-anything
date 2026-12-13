@@ -105,7 +105,7 @@ us = 100.0 if 'FAST' in src else 400.0 if 'SLOW' in src else 200.0
 fp = os.path.join('.tfa_test', 'findings_%d.json' % n)
 findings = json.load(open(fp)) if os.path.exists(fp) else []
 os.makedirs(out, exist_ok=True)
-json.dump({'steps': {'median_us': us, 'per_s': 1e6 / us, 'measured': 100}, 'measurement': {'confidence': 'ok', 'stop': 'steady'}, 'findings': findings, 'sol_table': [], 'gpu_other_processes': []}, open(os.path.join(out, 'summary.json'), 'w'))
+json.dump({'steps': {'median_us': us, 'per_s': 1e6 / us, 'measured': 100}, 'measurement': {'confidence': 'ok', 'stop': 'steady'}, 'findings': findings, 'sol_table': [], 'gpu_other_processes': [], 'breakdown_pct': {'gpu_idle_pct': 100.0}}, open(os.path.join(out, 'summary.json'), 'w'))
 print(json.dumps({'verdict': 'pass'}))
 "#;
 

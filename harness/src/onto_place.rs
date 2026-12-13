@@ -166,25 +166,3 @@ pub fn reconcile(root: &Path, vocab: &Vocab, placement_dir: &Path, parts_dir: &P
     Ok(r)
 }
 
-pub fn run(root: &Path, write: bool) -> Res<crate::util::Outcome> {
-    let vocab = Vocab::load(&root.join(crate::native_cli::paths::VOCAB))?;
-    let r = reconcile(root, &vocab, &root.join(crate::native_cli::paths::PLACEMENT), &root.join("native/fta-core/parts"), write)?;
-    let mut t = format!(
-        "place{}: repointed {}, part->slot {}, part->none {}, owner veto {}, dropped (card no longer lists) {}, unplaced {}\n",
-        if write { "" } else { " (dry run)" },
-        r.repointed.len(),
-        r.to_slot.len(),
-        r.to_none.len(),
-        r.vetoed.len(),
-        r.dropped_extra.len(),
-        r.unplaced.len()
-    );
-    for l in r.repointed.iter().chain(&r.to_slot).chain(&r.to_none).chain(&r.vetoed).chain(&r.dropped_extra).chain(&r.unplaced).take(12) {
-        t += &format!("  {l}\n");
-    }
-    if !r.files_written.is_empty() {
-        t += &format!("wrote {} and {BACKLOG_REL}\n", r.files_written.join(", "));
-    }
-    let v = if r.unplaced.is_empty() { "pass" } else { "fail" };
-    Ok(crate::util::Outcome::new(v, serde_json::json!(r), t))
-}

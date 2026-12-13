@@ -187,6 +187,8 @@ pub struct Kernel {
     pub rng: Vec<String>,
             #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub parts: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub phases: Vec<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flops: Option<Dim>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -284,6 +286,8 @@ pub struct Contract {
         pub modules: BTreeMap<String, ModuleDecl>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unknowns: Vec<Unknown>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_export_bytes_per_step: Option<u64>,
 }
 
 impl Contract {

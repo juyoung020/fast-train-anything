@@ -176,33 +176,8 @@ pub fn residue(project: &Path, md: &str, root: Option<&Path>) -> Vec<String> {
             v.push(format!("SPEC.md {} [{}]: folded or rejected requests are deleted once the spec says the result", r.id, r.status));
         }
     }
-    let contract_path = project.join(paths::CONTRACT);
-    let contract_text = std::fs::read_to_string(&contract_path).unwrap_or_default();
-    let mut corpus: String = md.lines().scan(true, |on, l| {
-        if let Some(h) = l.strip_prefix("## ") {
-            *on = !h.trim().eq_ignore_ascii_case("glossary");
-        }
-        Some(if *on { l.to_string() } else { String::new() })
-    }).collect::<Vec<_>>().join("\n");
-    corpus.push_str(&contract_text);
-    for f in steps(project) {
-        corpus.push_str(&f.to_string_lossy());
-        if let Ok(t) = std::fs::read_to_string(&f) {
-            corpus.push_str(&t);
-        }
-    }
-    let corpus = corpus.to_lowercase();
-    for t in crate::glossary::project_glossary(project) {
-        let n = t.term.to_lowercase();
-        if !corpus.contains(&n) && !corpus.contains(&n.replace(' ', "_")) {
-            v.push(format!("glossary term `{}` is used nowhere: delete it", t.term));
-        }
-    }
-    if let Some(root) = root {
-        let c = crate::contract_types::Contract::load(&contract_path).unwrap_or_default();
-        for h in crate::glossary::check_contract(&c, &contract_path, project, root) {
-            v.push(format!("{}: Avoid word `{}`: say `{}`", h.file, h.word, h.term));
-        }
+    for p in crate::glossary::project_problems(project, root) {
+        v.push(format!("glossary {}: {}", p.file, p.msg));
     }
     v
 }

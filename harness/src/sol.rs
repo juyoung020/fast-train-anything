@@ -1,5 +1,3 @@
-//!    (persistent env / weight / optimizer state read + written once, experience written once), only the
-//!    necessary FLOPs (2·P per forward sample, 6·P per trained sample, ~10·P per optimizer update), and the
 use crate::contract_types::{Contract, Dim, Step};
 use crate::native_cli::{Env, SolArgs};
 use crate::result_types::{Cost, Device, KernelBound, SolReport, Speed};
@@ -13,7 +11,6 @@ pub const LAUNCH_US: f64 = 2.0;
 pub const STAGE_US: f64 = 0.1;
 pub const BLOCK_STAGE_US: f64 = 0.03;
 pub const L2_OVER_DRAM: f64 = 2.5;
-
 
 pub fn cache_dir() -> std::path::PathBuf {
     use std::path::PathBuf;
@@ -270,7 +267,6 @@ pub fn ceilings(env: &Env, gpu: &str, notes: &mut Vec<String>) -> Ceil {
     notes.push("no measured ceilings (no GPU or fta-prof roofline failed): bounds use the RTX 5070 Ti peak table".into());
     from_table("RTX 5070 Ti", "nominal").unwrap()
 }
-
 
 fn spec_dims(spec: &Spec) -> Contract {
     let mut dims: BTreeMap<String, Dim> = spec.problem_size.iter().map(|(k, v)| (k.clone(), Dim::N(*v))).collect();

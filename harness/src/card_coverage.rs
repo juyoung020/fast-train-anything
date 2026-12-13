@@ -1,8 +1,6 @@
-use crate::native_cli::{paths, CardCoverageArgs, Env, MODULES};
+use crate::native_cli::MODULES;
 use crate::placement_types::{load_placement, Place, Placement, Vocab};
-use crate::util::Outcome;
 use crate::util::Res;
-use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -46,7 +44,7 @@ pub fn fta_prof_mapping() -> BTreeMap<String, Vec<String>> {
 pub fn card_ids(root: &Path, module: &str) -> Res<Vec<String>> {
     let p = root.join(format!("ontology/cards/{module}.md"));
     let s = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
-    Ok(s.lines().filter_map(|l| l.strip_prefix("- [ ] ")).filter_map(|l| l.split_whitespace().next()).map(String::from).collect())
+    Ok(s.lines().filter_map(crate::cardbuild::card_line_id).map(String::from).collect())
 }
 
 pub fn load_all(dir: &Path) -> Res<BTreeMap<String, Vec<Placement>>> {
@@ -166,31 +164,3 @@ pub fn check(root: &Path, vocab: &Vocab, placement_dir: &Path, parts_dir: &Path)
     Ok(r)
 }
 
-pub fn run(env: &Env, a: &CardCoverageArgs) -> Res<Outcome> {
-    let root = env.plugin_root()?;
-    let vocab = Vocab::load(&root.join(paths::VOCAB))?;
-    let pd = a.placement_dir.clone().map(|p| env.path(p)).unwrap_or_else(|| root.join(paths::PLACEMENT));
-    let parts = a.parts_dir.clone().map(|p| env.path(p)).unwrap_or_else(|| root.join("native/fta-core/parts"));
-    let r = check(&root, &vocab, &pd, &parts)?;
-    let ok = r.ok();
-    let total: usize = r.placed.values().sum();
-    let mut t = format!(
-        "placement: {} {total} ids placed over {} cards; unplaced {}, extra {}, dup {}, bad word {}, not embedded {}, cross-card conflicts {} ({} allowed module-local differences)\n",
-        if ok { "PASS" } else { "FAIL" },
-        r.placed.len(),
-        r.unplaced.len(),
-        r.extra.len(),
-        r.duplicate.len(),
-        r.bad_word.len(),
-        r.not_embedded.len(),
-        r.conflicts.len(),
-        r.module_local_differences
-    );
-    if !r.parts_pending.is_empty() {
-        t += &format!("parts yaml pending (embeds not checked): {}\n", r.parts_pending.join(" "));
-    }
-    for l in r.unplaced.iter().chain(&r.extra).chain(&r.duplicate).chain(&r.bad_word).chain(&r.not_embedded).chain(&r.conflicts).take(7) {
-        t += &format!("  {l}\n");
-    }
-    Ok(Outcome::new(if ok { "pass" } else { "fail" }, json!(r), t))
-}

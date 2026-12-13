@@ -383,12 +383,7 @@ pub fn lock_stale(p: &Path, max_s: u64) -> Option<String> {
     match lock_owner(p) {
         Some((pid, _)) if !pid_alive(pid) => Some(format!("holder pid {pid} is dead")),
         Some((pid, t)) if age(t) > max_s => Some(format!("holder pid {pid} has held it {} s (> {max_s} s)", age(t))),
-        Some(_) => None,
-        None => {
-            let m = std::fs::metadata(p).and_then(|m| m.modified()).ok()?;
-            let secs = m.elapsed().map(|d| d.as_secs()).unwrap_or(0);
-            (secs > 10).then(|| format!("no owner recorded for {secs} s"))
-        }
+        _ => None,
     }
 }
 

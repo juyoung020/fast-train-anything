@@ -15,7 +15,7 @@ fn manifests_match_cargo_version() {
     let mcp: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(root.join(".mcp.json")).unwrap()).unwrap();
     assert_eq!(mcp["mcpServers"]["tfa"]["args"][0], "mcp");
     assert!(root.join("commands/tfa.md").exists());
-    let skill = std::fs::read_to_string(root.join("skills/training-fast-anything/SKILL.md")).unwrap();
+    let skill = std::fs::read_to_string(root.join("skills/training-fast-anything/SKILL.md")).unwrap().replace("\r\n", "\n");
     assert!(skill.starts_with("---\nname: training-fast-anything"));
     for step in ["doctor", "baseline", "sol", "contract check", "native new", "verify", "report"] {
         assert!(skill.contains(step), "SKILL.md flow misses {step}");

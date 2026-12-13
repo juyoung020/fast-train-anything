@@ -39,6 +39,8 @@ struct Launch {
     archs: Option<String>,
 }
 
+const MAX_REMEASURES: usize = 2;
+
 pub const UNAVAILABLE: [&str; 5] = ["Claude AI usage limit reached", "You've hit your", "Invalid API key", "Credit balance is too low", "cannot start claude"];
 
 pub fn unavailable(log: &str, is_error: bool) -> Option<String> {
@@ -65,6 +67,15 @@ fn git(dir: &Path, args: &[&str]) -> Res<String> {
         return Err(format!("git {} in {}: {}", args.join(" "), dir.display(), String::from_utf8_lossy(&o.stderr).trim()));
     }
     Ok(String::from_utf8_lossy(&o.stdout).trim().to_string())
+}
+
+pub fn end_checks(env: &Env) -> Vec<(&'static str, Res<Outcome>)> {
+    let job = env.path(std::path::Path::new(crate::determinism::JOB_DIR));
+    vec![
+        ("determinism", Ok(crate::determinism::from_job(&job))),
+        ("graph-check", crate::graphcheck::run(env, &parse::<crate::graphcheck::GraphCheckArgs>(&["--from", crate::determinism::JOB_DIR]))),
+        ("mem-audit", crate::memaudit::run(env, &parse::<crate::memaudit::MemAuditArgs>(&[]))),
+    ]
 }
 
 fn copy_into(from: &Path, to: &Path) -> Res<usize> {
@@ -141,7 +152,7 @@ impl<'a> Flow<'a> {
         if let Ok(rd) = std::fs::read_dir(&self.env.project) {
             for e in rd.flatten() {
                 let n = e.file_name().to_string_lossy().to_string();
-                if [".tfa", "native", ".git", ".gpu-lock"].contains(&n.as_str()) {
+                if [".tfa", "native", ".git", paths::SPEC_DOC, "spec"].contains(&n.as_str()) {
                     continue;
                 }
                 v.push(std::path::absolute(e.path()).unwrap_or(e.path()));
@@ -169,7 +180,8 @@ impl<'a> Flow<'a> {
 
     fn prompt(&self, role: &str, module: Option<&str>, task: &str) -> String {
         let project = std::path::absolute(&self.env.project).unwrap_or(self.env.project.clone());
-        let mut s = format!(
+        let mut s = gpu_basics(&self.root);
+        s += &format!(
             "You are the {role} of a training-fast-anything native rebuild (no human in the loop: never ask questions, decide).\n\
              Read your brief first: {}\nAlso: {}, {} and {}.\n\
              Project (holds .tfa/ and native/): {}\nPlugin root (ontology, fta-core, skills): {}\n\
@@ -181,6 +193,7 @@ impl<'a> Flow<'a> {
             project.display(),
             self.root.display()
         );
+        s.push_str("The code you write and its measured numbers appear in the run report under your role and module, and the report is shown to the user at the end of the run.\n");
         if let Some(m) = module {
             if role != "repair" {
                 s.push_str(&format!("Your module: {m}. Work only in your current directory (your worktree of the native repo); edit only files your module owns.\n\
@@ -392,6 +405,10 @@ impl<'a> Flow<'a> {
         ahead || dirty
     }
 
+    fn agent_wrote(&self, m: &str) -> bool {
+        git(&self.native(), &["log", "--format=%s", "main"]).map(|o| o.lines().any(|l| l.starts_with(&format!("{m}: ")))).unwrap_or(false)
+    }
+
     fn commit_wt(&self, m: &str, msg: &str) -> Res<bool> {
         let wt = self.wt(m);
         if !wt.exists() {
@@ -427,6 +444,10 @@ Your worktree now holds main merged under your version of each conflicting hunk;
     }
 
     fn build(&mut self) -> Res<(bool, String)> {
+        self.build_with(false)
+    }
+
+    fn build_with(&mut self, regions: bool) -> Res<(bool, String)> {
         let cmd = std::env::var("FTA_FLOW_BUILD").unwrap_or_else(|_| "cargo build --release".into());
         if cmd.trim().is_empty() {
             return Ok((true, String::new()));
@@ -436,17 +457,28 @@ Your worktree now holds main merged under your version of each conflicting hunk;
         if self.a.cpu {
             c.env("FTA_NO_CUDA", "1");
         }
+        if regions {
+            c.env("FTA_NVCC_FLAGS", format!("{} -DFTA_REGIONS", std::env::var("FTA_NVCC_FLAGS").unwrap_or_default()).trim());
+        }
         let o = c.output().map_err(|e| format!("{cmd}: {e}"))?;
         let text = format!("{}\n{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
         let errs: Vec<String> = error_lines(&text).into_iter().take(16).collect();
-        self.event(json!({"build": o.status.success()}));
-        if o.status.success() && !self.a.cpu {
-            let root = self.env.plugin_root().ok();
-            let r = crate::ptxas::measure(&self.env.project, root.as_deref(), crate::ptxas::sol_sm(&self.env.project));
-            self.event(json!({"ptxas_resources": r.as_ref().map(|m| m.len()).map_err(|e| e.clone())}));
-            self.sol()?;
-        }
+        self.event(if regions { json!({"build_regions": o.status.success()}) } else { json!({"build": o.status.success()}) });
         Ok((o.status.success(), errs.join("\n")))
+    }
+
+    fn static_work(&mut self) -> Res {
+        if self.a.cpu {
+            return Ok(());
+        }
+        let root = self.env.plugin_root().ok();
+        let r = crate::ptxas::measure(&self.env.project, root.as_deref(), crate::ptxas::sol_sm(&self.env.project));
+        self.event(json!({"ptxas_resources": r.as_ref().map(|m| m.len()).map_err(|e| e.clone())}));
+        self.sol()
+    }
+
+    fn has_phases(&self) -> bool {
+        self.contract().map(|c| c.kernels.iter().any(|k| !k.phases.is_empty())).unwrap_or(false)
     }
 
     fn verify(&mut self) -> Res<Status> {
@@ -488,6 +520,7 @@ Your worktree now holds main merged under your version of each conflicting hunk;
         c.args(["--json", "run", "--out"]).arg(&dir).args(["--budget", "60", "--contract"]).arg(&contract)
             .args(["--mode", if self.a.cpu { "trace" } else { "deep" }, "--top-k", "3", "--env-per-step", &eps.to_string(), "--"]);
         c.args(shell_split(&self.run_cmd())).arg("--fta-final").current_dir(&self.env.project);
+        c.env("FTA_FINAL_OUT", dir.join("job"));
         if self.a.cpu {
             c.env("FTA_DEVICE", "cpu");
         }
@@ -495,11 +528,27 @@ Your worktree now holds main merged under your version of each conflicting hunk;
         let stderr = std::fs::File::create(dir.join("measure.stderr")).map_err(|e| e.to_string())?;
         c.stdout(stdout).stderr(stderr).stdin(std::process::Stdio::null());
         let timeout: f64 = std::env::var("FTA_MEASURE_TIMEOUT").ok().and_then(|v| v.parse().ok()).unwrap_or(1800.0);
+        let regions = !self.a.cpu && self.has_phases();
+        if regions {
+            let (ok, errs) = self.build_with(true)?;
+            if !ok {
+                self.event(json!({"build_regions_error": crate::util::clip(&errs, 600)}));
+            }
+        }
         let status = {
             let _g = crate::util::gpu_lock();
+            let t0 = std::time::Instant::now();
             let mut ch = c.spawn().map_err(|e| format!("{}: {e}", fp.display()))?;
-            crate::util::wait_timeout(&mut ch, timeout)
+            let st = self.static_work();
+            self.event(json!({"static_work_s": t0.elapsed().as_secs_f64(), "static_work_error": st.err()}));
+            crate::util::wait_timeout(&mut ch, (timeout - t0.elapsed().as_secs_f64()).max(1.0))
         };
+        if regions {
+            let (ok, errs) = self.build_with(false)?;
+            if !ok {
+                self.event(json!({"build_error": crate::util::clip(&errs, 600)}));
+            }
+        }
         let err_text = format!("{}\n{}", std::fs::read_to_string(dir.join("measure.stderr")).unwrap_or_default(), std::fs::read_to_string(dir.join("target.log")).unwrap_or_default());
         let summary: J = std::fs::read_to_string(dir.join("summary.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(J::Null);
         let commit = git(&self.native(), &["rev-parse", "HEAD"]).unwrap_or_default();
@@ -661,6 +710,19 @@ Your worktree now holds main merged under your version of each conflicting hunk;
         let dir = self.abs(".tfa/diag");
         let _ = std::fs::create_dir_all(&dir);
         let mut out = BTreeMap::new();
+        let mut disasm: BTreeMap<String, Result<std::process::Child, String>> = BTreeMap::new();
+        if !self.a.cpu {
+            for k in kernels {
+                let file = dir.join(format!("r{round}_{k}.disasm.txt"));
+                let ch = self.fta_prof().and_then(|mut c| {
+                    let f = std::fs::File::create(&file).map_err(|e| e.to_string())?;
+                    let f2 = f.try_clone().map_err(|e| e.to_string())?;
+                    c.args(["disasm", "--from"]).arg(&prof).args(["--kernel", k, "--top", "5"]).current_dir(&self.env.project).stdout(f).stderr(f2).stdin(std::process::Stdio::null());
+                    c.spawn().map_err(|e| e.to_string())
+                });
+                disasm.insert(k.clone(), ch);
+            }
+        }
         for k in kernels {
             let mut lines = vec![];
             let mut evidence = 0;
@@ -675,15 +737,9 @@ Your worktree now holds main merged under your version of each conflicting hunk;
                 evidence += 1;
                 lines.push(format!("deep pass {}: {}", f["id"].as_str().unwrap_or(""), crate::util::clip(f["evidence"].as_str().unwrap_or(""), 240)));
             }
-            if !self.a.cpu {
+            if let Some(ch) = disasm.remove(k) {
                 let file = dir.join(format!("r{round}_{k}.disasm.txt"));
-                let ran = self.fta_prof().and_then(|mut c| {
-                    let f = std::fs::File::create(&file).map_err(|e| e.to_string())?;
-                    let f2 = f.try_clone().map_err(|e| e.to_string())?;
-                    c.args(["disasm", "--from"]).arg(&prof).args(["--kernel", k, "--top", "5"]).current_dir(&self.env.project).stdout(f).stderr(f2).stdin(std::process::Stdio::null());
-                    let mut ch = c.spawn().map_err(|e| e.to_string())?;
-                    crate::util::wait_timeout(&mut ch, 300.0).filter(|s| s.success()).map(|_| ()).ok_or_else(|| "fta-prof disasm failed or timed out".to_string())
-                });
+                let ran = ch.and_then(|mut ch| crate::util::wait_timeout(&mut ch, 300.0).filter(|s| s.success()).map(|_| ()).ok_or_else(|| "fta-prof disasm failed or timed out".to_string()));
                 match ran {
                     Ok(()) => {
                         evidence += 1;
@@ -698,6 +754,30 @@ Your worktree now holds main merged under your version of each conflicting hunk;
         }
         self.event(json!({"diagnosed": {"round": round, "kernels": kernels}}));
         out
+    }
+
+    fn sanitize(&mut self, round: usize, kernel: &str) -> String {
+        if self.a.cpu {
+            return String::new();
+        }
+        let out = self.abs(&format!(".tfa/diag/r{round}_{kernel}.check"));
+        let ran = self.fta_prof().and_then(|mut c| {
+            c.args(["--json", "check", "--tool", "racecheck,nan", "--kernel", kernel, "--max-launches", "4", "--timeout", "600", "--out"]).arg(&out).arg("--");
+            c.args(shell_split(&self.run_cmd())).current_dir(&self.env.project).stdin(std::process::Stdio::null());
+            let _g = crate::util::gpu_lock();
+            c.output().map_err(|e| e.to_string())
+        });
+        let text = match ran {
+            Ok(o) => {
+                let v: J = serde_json::from_slice(&o.stdout).unwrap_or(J::Null);
+                let fs: Vec<String> = v["findings"].as_array().into_iter().flatten().take(5)
+                    .map(|f| format!("- {} at {}: {}", f["id"].as_str().unwrap_or(""), f["where_"].as_str().unwrap_or(""), crate::util::clip(f["evidence"].as_str().unwrap_or(""), 200))).collect();
+                format!("fta-prof check (racecheck, nan) on `{kernel}`: {} error site(s)\n{}", v["errors"], fs.join("\n"))
+            }
+            Err(e) => format!("fta-prof check: {e}"),
+        };
+        self.event(json!({"sanitized": {"round": round, "kernel": kernel}}));
+        text
     }
 
     fn confirm_blockers(&mut self, round: usize) {
@@ -821,7 +901,7 @@ Your worktree now holds main merged under your version of each conflicting hunk;
             let bad = Self::failing_modules(&st);
             self.slot_modules().into_iter().filter(|m| bad.contains_key(m) || !st.modules.contains_key(m)).collect()
         };
-        let todo: Vec<String> = todo.into_iter().filter(|m| !self.wt_has_work(m)).collect();
+        let todo: Vec<String> = todo.into_iter().filter(|m| !self.wt_has_work(m) && !self.agent_wrote(m)).collect();
         self.workers(&todo, 0, "")?;
 
         let mut best: Option<(usize, f64, String)> = self.state["best"]["commit"].as_str().map(|c| {
@@ -830,6 +910,7 @@ Your worktree now holds main merged under your version of each conflicting hunk;
         let mut verified_once = false;
         let mut fix_cycles = 0usize;
         let mut speed_cycles = 0usize;
+        let mut remeasures = 0usize;
         let max = self.a.max_repairs;
         let run_id = self.state["started"].to_string();
         let mut measured_round = if best.is_some() {
@@ -977,6 +1058,10 @@ Your worktree now holds main merged under your version of each conflicting hunk;
                 Some(_) => false,
                 None => au.verdict == AuditVerdict::Clean && gap_items.is_empty(),
             };
+            if matches!(decision, Some(Decision::Remeasure { .. })) && remeasures < MAX_REMEASURES {
+                remeasures += 1;
+                continue;
+            }
             if stop || speed_cycles >= self.a.speed_repairs || !self.state["agents_unavailable"].is_null() {
                 break;
             }
@@ -990,14 +1075,15 @@ Your worktree now holds main merged under your version of each conflicting hunk;
                 .filter_map(|r| Some((r["kernel"].as_str()?.to_string(), r["module"].as_str().unwrap_or("runner").to_string()))).collect();
             let row = |k: &str| gap["kernels"].as_array().and_then(|a| a.iter().find(|r| r["kernel"].as_str() == Some(k))).cloned().unwrap_or(J::Null);
             let (mut structural, focus, diagnose): (Vec<String>, Option<BTreeSet<String>>, Option<(String, String, String)>) = match &decision {
-                Some(Decision::Replan { reason, kernels }) => (vec![format!("judge: {reason}; largest design bounds: {}", kernels.join(", "))], Some(BTreeSet::new()), None),
+                Some(Decision::Replan { reason, kernels }) => (vec![format!("judge: {reason}; largest design bounds: {}\n{}", kernels.join(", "), crate::gap::why_slow_lines(&gap, &[]))], Some(BTreeSet::new()), None),
                 Some(Decision::ReturnToPlanner { kernel, reason }) => {
                     let menu = row(kernel)["techniques"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join("; ")).unwrap_or_default();
-                    (vec![format!("judge: {reason}\nkernel `{kernel}` returns to the planner; algorithm menu: {menu}")], Some(BTreeSet::new()), None)
+                    (vec![format!("judge: {reason}\nkernel `{kernel}` returns to the planner; algorithm menu: {menu}\n{}", crate::gap::why_slow_lines(&gap, std::slice::from_ref(kernel)))], Some(BTreeSet::new()), None)
                 }
                 Some(Decision::Diagnose { kernel, hypothesis }) => {
                     let m = kernel_module.get(kernel).cloned().unwrap_or_else(|| "runner".into());
-                    (structural, Some([m.clone()].into()), Some((m, kernel.clone(), format!("Diagnose `{kernel}` first; judge hypothesis: {hypothesis}"))))
+                    let check = self.sanitize(best_round, kernel);
+                    (structural, Some([m.clone()].into()), Some((m, kernel.clone(), format!("Diagnose `{kernel}` first; judge hypothesis: {hypothesis}\n{check}").trim_end().to_string())))
                 }
                 Some(Decision::Repair { kernels, .. }) => (structural, Some(kernels.iter().filter_map(|k| kernel_module.get(k).cloned()).collect()), None),
                 _ => (structural, None, None),
@@ -1051,6 +1137,10 @@ Your worktree now holds main merged under your version of each conflicting hunk;
             }
             self.event(json!({"route": {"slot": items.keys().collect::<Vec<_>>(), "structural": structural.len()}}));
             if !structural.is_empty() {
+                let why = crate::gap::why_slow_lines(&gap, &[]);
+                if !why.is_empty() && !structural.iter().any(|s| s.contains("- why `")) {
+                    structural.push(format!("Measured by the harness:\n{why}"));
+                }
                 if !self.replan(&structural.join("\n"), cycles)? {
                     self.fail("replan after the end measurement failed");
                     break;
@@ -1073,13 +1163,26 @@ Your worktree now holds main merged under your version of each conflicting hunk;
             }
             self.publish(r)?;
         }
+        if verified_once {
+            let g: J = load(&self.p(".tfa/gap.json")).unwrap_or(J::Null);
+            let export = self.contract().ok().and_then(|c| c.host_export_bytes_per_step);
+            let t = crate::gap::transfer_check(&g, export);
+            self.event(json!({"end_check": "host-transfer", "verdict": if t.is_some() { "fail" } else { "pass" }, "host_transfer_bytes_per_step": g["step"]["host_transfer_bytes_per_step"]}));
+            if let Some(t) = t {
+                self.fail(&format!("end check host-transfer failed: {t}"));
+            }
+        }
         if self.stub.is_none() && !self.a.cpu && verified_once {
             self.stage("end-check")?;
-            let checks: Vec<(&str, Res<Outcome>)> = vec![
-                ("determinism", crate::determinism::run(self.env, &parse::<VerifyArgs>(&["--determinism"]))),
-                ("graph-check", crate::graphcheck::run(self.env, &parse::<crate::graphcheck::GraphCheckArgs>(&[]))),
-                ("mem-audit", crate::memaudit::run(self.env, &parse::<crate::memaudit::MemAuditArgs>(&[]))),
-            ];
+            let job = std::path::absolute(self.p(crate::determinism::JOB_DIR)).map_err(|e| e.to_string())?;
+            let mut c = crate::util::command_from(&format!("{} --fta-final", self.run_cmd()), &self.env.project)?;
+            c.env("FTA_FINAL_OUT", &job).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+            {
+                let _g = crate::util::gpu_lock();
+                c.env("FTA_GPU_LOCK_HELD", "1");
+                let _ = c.status();
+            }
+            let checks = end_checks(self.env);
             for (name, r) in checks {
                 let (verdict, text) = r.map(|o| (o.verdict, o.text)).unwrap_or_else(|e| ("fail".into(), e));
                 self.event(json!({"end_check": name, "verdict": verdict, "text": crate::util::clip(&text, 400)}));
@@ -1095,7 +1198,7 @@ Your worktree now holds main merged under your version of each conflicting hunk;
         }
         if self.stub.is_none() && verified_once {
             self.stage("train-eq")?;
-            let ta: TrainEqArgs = parse(&["--background", "--native-cmd", &format!("{} --fta-train --seed {{seed}} --samples {{samples}} --log-csv {{log}}", self.run_cmd())]);
+            let ta: TrainEqArgs = parse(&["--background", "--native-cmd", &format!("{} --fta-train --seed {{seed}} --steps {{steps}} --log-csv {{log}}", self.run_cmd())]);
             if let Ok(o) = crate::train_eq::run(self.env, &ta) {
                 self.event(json!({"train_eq": o.verdict}));
             }
@@ -1116,6 +1219,17 @@ Your worktree now holds main merged under your version of each conflicting hunk;
         }
         Ok(Outcome::new(&verdict, data, text))
     }
+}
+
+pub fn gpu_basics(root: &Path) -> String {
+    let md = std::fs::read_to_string(root.join("skills/training-fast-anything/GLOSSARY.md")).unwrap_or_default();
+    let lines: Vec<String> = crate::glossary::section(&md, Some("GPU basics")).into_iter()
+        .filter(|l| l.starts_with("- B"))
+        .map(|l| l.split(" Check:").next().unwrap_or(l).trim_start_matches("- ").to_string()).collect();
+    if lines.is_empty() {
+        return String::new();
+    }
+    format!("GPU basics:\n{}\n\n", lines.join("\n"))
 }
 
 pub fn error_lines(text: &str) -> Vec<String> {
@@ -1194,6 +1308,9 @@ fn run_agent(j: &Job, seq: u64, stub: Option<&Path>, l: &Launch) -> J {
     }
     if let Some(m) = l.mcp.get(j.role) {
         c.arg("--mcp-config").arg(m);
+    }
+    if let Some(m) = crate::registry::get().models.get(j.role) {
+        c.arg("--model").arg(m);
     }
     c.arg("--add-dir").arg(root).arg("--add-dir").arg(project);
     c.current_dir(&j.cwd).env("FTA_ROLE", j.role).env("FTA_REFERENCE_ROOT", &l.refs).env("CLAUDE_PLUGIN_ROOT", root).env("PATH", path);

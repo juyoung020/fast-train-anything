@@ -1,4 +1,3 @@
-//! |---|---|
 use crate::contract_types::{Buffer, Contract, DType, Dim, Kernel, Layout, LaunchKind, Step};
 use crate::result_types::SolReport;
 use crate::util::Res;
@@ -268,7 +267,6 @@ pub fn l3_buffers(c: &Contract) -> Vec<(String, String, Option<String>)> {
         .collect()
 }
 
-
 pub fn cuh(c: &Contract, placed: &[Placed], arena: u64) -> Res<String> {
     let mut s = String::new();
     writeln!(s, "// {GENERATED}.").unwrap();
@@ -344,7 +342,6 @@ fn args_struct_c(c: &Contract, k: &Kernel) -> Res<(String, usize)> {
     let size = args_size(k);
     Ok((s, size))
 }
-
 
 pub fn rs(c: &Contract, placed: &[Placed], arena: u64, env_dim: &str) -> Res<String> {
     let mut s = String::new();
@@ -585,7 +582,6 @@ pub struct KernelInfo {
     Ok(s)
 }
 
-
 fn up(dir: &str) -> String {
     let depth = dir.split('/').filter(|p| !p.is_empty() && *p != ".").count() + 1;
     "../".repeat(depth)
@@ -598,6 +594,17 @@ pub fn module_lib(c: &Contract, module: &str) -> String {
     s += "#[cfg(fta_cuda)]\nextern \"C\" {\n";
     for k in &ks {
         writeln!(s, "    fn fta_launch_{}(a: *const fta_gen::{}Args, stream: Stream) -> i32;", ident(&k.name), camel(&k.name)).unwrap();
+    }
+    for k in ks.iter().filter(|k| !k.phases.is_empty()) {
+        writeln!(s, "    fn fta_region_{}(flush: i32);", ident(&k.name)).unwrap();
+    }
+    s += "}\n\n";
+    s += "/// Phase timing of this module's kernels with `phases`: `false` before the first launch, `true` after the last (no-op without `FTA_REGIONS`).\npub fn region(flush: bool) {\n";
+    let rk: Vec<String> = ks.iter().filter(|k| !k.phases.is_empty()).map(|k| format!("fta_region_{}(flush as i32);", ident(&k.name))).collect();
+    if rk.is_empty() {
+        s += "    let _ = flush;\n";
+    } else {
+        writeln!(s, "    #[cfg(fta_cuda)]\n    unsafe {{\n        {}\n    }}\n    #[cfg(not(fta_cuda))]\n    let _ = flush;", rk.join("\n        ")).unwrap();
     }
     s += "}\n\n";
     for k in &ks {
@@ -713,6 +720,9 @@ pub fn slot_file(c: &Contract, k: &Kernel, placed: &[Placed], ctx: &Ctx) -> Res<
         }
     }
     writeln!(s, "\n#include \"{}gen/contract_gen.cuh\"\n", up(dir)).unwrap();
+    if !k.phases.is_empty() {
+        writeln!(s, "#include \"{}gen/fta_region.cuh\"\n", up(dir)).unwrap();
+    }
     let a = format!("{}Args", camel(&k.name));
     let mut ps: Vec<String> = vec![];
     let mut call: Vec<String> = vec![];
@@ -734,14 +744,36 @@ pub fn slot_file(c: &Contract, k: &Kernel, placed: &[Placed], ctx: &Ctx) -> Res<
     }
     let n = ident(&k.name);
     writeln!(s, "__global__ void {n}_kernel(\n    {}) {{", ps.join(",\n    ")).unwrap();
-    s += "    // SLOT BODY: empty - fill it.\n}\n\n";
+    if k.phases.is_empty() {
+        s += "    // SLOT BODY: empty - fill it.\n}\n\n";
+    } else {
+        writeln!(s, "    FTA_REGION_SCOPE({});", k.phases.len()).unwrap();
+        for (i, ph) in k.phases.iter().enumerate() {
+            writeln!(s, "    FTA_REGION_BEGIN({ph});\n    // PHASE {ph}: empty - fill it.\n    FTA_REGION_END({ph}, {});", region_id(c, k, i)).unwrap();
+        }
+        s += "    FTA_REGION_COMMIT();\n}\n\n";
+    }
     let block = k.launch.block.unwrap_or(256);
     writeln!(s, "FTA_EXPORT int fta_launch_{n}(const {a}* a, cudaStream_t stream) {{").unwrap();
     writeln!(s, "    const long long n = FTA_{}_OVER;\n    const int block = fta_gen_block({block}, {});", upper(&k.name), k.launch.block.is_some()).unwrap();
     writeln!(s, "    {n}_kernel<<<(unsigned)fta_gen_cdiv(n, block), block, 0, stream>>>(\n        {});", call.join(", ")).unwrap();
     s += "    FTA_LAUNCH_RETURN();\n}\n";
+    if !k.phases.is_empty() {
+        writeln!(s, "\nFTA_EXPORT void fta_region_{n}(int flush) {{\n#ifdef FTA_REGIONS\n    if (flush) {{ cudaDeviceSynchronize(); fta_region_flush(0, 1); return; }}").unwrap();
+        writeln!(s, "    const long long n = FTA_{}_OVER;\n    const long long grid = fta_gen_cdiv(n, fta_gen_block({block}, {}));\n    unsigned int shift = 0;\n    while ((grid >> shift) > 8) shift++;\n    fta_region_init(1u << 20, shift);", upper(&k.name), k.launch.block.is_some()).unwrap();
+        for (i, ph) in k.phases.iter().enumerate() {
+            writeln!(s, "    fta_region_name({}, \"{ph}\");", region_id(c, k, i)).unwrap();
+        }
+        s += "#else\n    (void)flush;\n#endif\n}\n";
+    }
     Ok(s)
 }
+
+pub fn region_id(c: &Contract, k: &Kernel, phase: usize) -> usize {
+    c.kernels.iter().position(|x| x.name == k.name).unwrap_or(0) * crate::contract_check::MAX_PHASES + phase
+}
+
+pub const REGION_HEADER: &str = include_str!("../../tools/fta-instr/include/fta_region.cuh");
 
 pub fn l1_test(c: &Contract, k: &Kernel) -> String {
     let dir = &c.modules[&k.module].dir;
@@ -854,7 +886,11 @@ pub fn app_slots(c: &Contract) -> String {
     for k in &c.kernels {
         writeln!(s, "    fta_{}::{},", ident(&k.module), ident(&k.name)).unwrap();
     }
-    s += "];\n";
+    s += "];\n\npub fn region(flush: bool) {\n";
+    for m in slot_modules(c) {
+        writeln!(s, "    fta_{}::region(flush);", ident(&m)).unwrap();
+    }
+    s += "    let _ = flush;\n}\n";
     s
 }
 
@@ -868,6 +904,9 @@ pub fn generate(c: &Contract, ctx: &Ctx) -> Res<Vec<GenFile>> {
     v.push(g("gen/src/contract_gen.rs", rs(c, &placed, arena, ctx.env_dim)?));
     v.push(g("app/Cargo.toml", app_cargo(c)));
     v.push(g("app/src/slots_gen.rs", app_slots(c)));
+    if c.kernels.iter().any(|k| !k.phases.is_empty()) {
+        v.push(g("gen/fta_region.cuh", REGION_HEADER.to_string()));
+    }
     for m in slot_modules(c) {
         let d = c.modules[&m].dir.trim_end_matches('/').to_string();
         v.push(g(&format!("{d}/Cargo.toml"), module_cargo(c, &m)));
@@ -880,7 +919,6 @@ pub fn generate(c: &Contract, ctx: &Ctx) -> Res<Vec<GenFile>> {
     }
     Ok(v)
 }
-
 
 pub mod st {
     use crate::contract_types::DType;

@@ -17,36 +17,20 @@ pub struct Tool {
 
 pub const TOOLS: &[Tool] = &[
     Tool { name: "tfa_go", sub: &["go"], read_only: false, destructive: false, params: &[("entry", "string", "reference training command", false, false), ("cpu", "boolean", "CPU path", false, false), ("agents", "string", "claude | stub:<dir>", false, false), ("max_parallel", "integer", "", false, false), ("max_repairs", "integer", "", false, false), ("speed_repairs", "integer", "", false, false)] },
-    Tool { name: "tfa_doctor", sub: &["doctor"], read_only: true, destructive: false, params: &[] },
     Tool { name: "tfa_onto_search", sub: &["onto", "search"], read_only: true, destructive: false, params: &[("query", "string", "what you are looking for, any language, e.g. \"overlap H2D copies with compute\" or a technique id", true, true), ("k", "integer", "hits (default 5)", false, false), ("kind", "string", "technique | evidence | card (default all)", false, false), ("include_inactive", "boolean", "also show none/v2 placements", false, false)] },
     Tool { name: "tfa_explain", sub: &["explain"], read_only: true, destructive: false, params: &[("technique", "string", "technique id", true, true)] },
-    Tool { name: "tfa_card", sub: &["card"], read_only: true, destructive: false, params: &[("name", "string", "module: sim|obs|policy|algo|runner|datapath|verify|v2|none", true, true), ("all", "boolean", "print the whole card", false, false)] },
-    Tool { name: "tfa_job_start", sub: &["job", "start"], read_only: false, destructive: false, params: &[("name", "string", "job name (letters, digits, - _ .), e.g. l4", true, true), ("command", "array", "command and args", true, false), ("timeout", "number", "kill after this many seconds", false, false)] },
     Tool { name: "tfa_job_status", sub: &["job", "status"], read_only: true, destructive: false, params: &[("name", "string", "job name (omit to list)", false, true)] },
-    Tool { name: "tfa_job_stop", sub: &["job", "stop"], read_only: false, destructive: true, params: &[("name", "string", "job name", true, true)] },
-    Tool { name: "tfa_baseline", sub: &["baseline"], read_only: false, destructive: false, params: &[("entry", "string", "reference training command, e.g. \"python train.py\"", true, false), ("k", "integer", "recorded training steps (default 64)", false, false), ("budget", "number", "measurement seconds (default 60)", false, false), ("hold_budget", "number", "max recording seconds (default 120)", false, false), ("env_per_step", "integer", "env steps per training step (default from spec)", false, false), ("heldout_seeds", "integer", "held-out seeds (default 2)", false, false), ("lowp", "string", "f32 | bf16 | f16 (default one step below the reference)", false, false)] },
     Tool { name: "tfa_sol", sub: &["sol"], read_only: false, destructive: false, params: &[("spec", "string", "spec.yaml (default .tfa/baseline/spec.yaml)", false, false), ("contract", "string", "contract.yaml", false, false), ("gpu", "string", "auto or a GPU name", false, false)] },
     Tool { name: "tfa_spec_ask", sub: &["spec", "ask"], read_only: false, destructive: false, params: &[("question", "string", "the question", true, true), ("module", "string", "asking module", false, false), ("wait", "number", "seconds to wait for the answer", false, false)] },
     Tool { name: "tfa_contract_check", sub: &["contract", "check"], read_only: true, destructive: false, params: &[("contract", "string", "contract path (default native/contract.yaml)", false, true)] },
-    Tool { name: "tfa_native_new", sub: &["native", "new"], read_only: false, destructive: false, params: &[("spec", "string", "", false, false), ("contract", "string", "", false, false), ("out", "string", "default native", false, false), ("force", "boolean", "overwrite generated files", false, false), ("worktrees", "boolean", "one worktree per module with slots under .tfa/wt (no reference)", false, false)] },
-    Tool { name: "tfa_native_lint", sub: &["native", "lint"], read_only: true, destructive: false, params: &[("dir", "string", "default native", false, false), ("only", "array", "restrict to these files/dirs", false, false)] },
-    Tool { name: "tfa_card_audit", sub: &["card", "audit"], read_only: false, destructive: false, params: &[("prof", "string", "fta-prof dir (default .tfa/final/prof)", false, false), ("min_severity", "number", "default 0.02", false, false)] },
     Tool { name: "tfa_verify", sub: &["verify"], read_only: false, destructive: false, params: &[("stage", "boolean", "only stage verify_in/", false, false), ("layers", "string", "L1,L2,L3", false, false), ("module", "string", "only this module's L1 cases", false, false), ("case", "string", "only this case", false, false), ("fast", "boolean", "deterministic sample", false, false), ("replay", "string", "modules to replace by recorded tensors (comma list)", false, false), ("run", "string", "native binary to run with --fta-verify first", false, false), ("flags_off", "string", "FTA_OFF for run", false, false), ("determinism", "boolean", "run L1/L2 twice and with a second launch shape; require bitwise-equal outputs", false, false)] },
     Tool { name: "tfa_kbench", sub: &["kbench"], read_only: false, destructive: false, params: &[("kernel", "string", "contract kernel name", true, true), ("cases", "integer", "L1 cases (default 4)", false, false), ("iters", "integer", "timed iterations (default 20)", false, false), ("run", "string", "native binary", false, false)] },
-    Tool { name: "tfa_native_graph_check", sub: &["native", "graph-check"], read_only: false, destructive: false, params: &[("run", "string", "native binary", false, false), ("steps", "integer", "graph replays watched (default 20)", false, false)] },
-    Tool { name: "tfa_native_mem_audit", sub: &["native", "mem-audit"], read_only: false, destructive: false, params: &[("envs", "integer", "target env count (default: the contract's env dim)", false, false), ("env_dim", "string", "env dim name (default n_env)", false, false), ("device_mb", "number", "device memory in MB (default: nvidia-smi)", false, false), ("trace", "string", "fta-prof Chrome trace of the end measurement", false, false)] },
-    Tool { name: "tfa_bisect", sub: &["bisect"], read_only: false, destructive: false, params: &[("run", "string", "native binary (default native/run)", false, false), ("flags", "string", "all or comma list of flags", false, false), ("modules", "string", "all or comma list of modules (oracle mixing)", false, false), ("class", "string", "perf,numerics,algorithm", false, false)] },
-    Tool { name: "tfa_train_eq", sub: &["train-eq"], read_only: false, destructive: false, params: &[("native_cmd", "string", "", false, false), ("reference_cmd", "string", "", false, false), ("reference_logs", "string", "", false, false), ("seeds", "integer", "default 3", false, false), ("metric", "string", "default episodic_return", false, false), ("samples", "integer", "", false, false), ("delta", "number", "default 0.05", false, false), ("background", "boolean", "detach", false, false)] },
-    Tool { name: "tfa_judge", sub: &["judge"], read_only: false, destructive: false, params: &[("gap", "string", "gap analysis (default .tfa/gap.json)", false, false), ("dry_run", "boolean", "do not append .tfa/candidates.jsonl", false, false)] },
-    Tool { name: "tfa_calib", sub: &["calib", "show"], read_only: true, destructive: false, params: &[("gpu", "string", "GPU name (default .tfa/sol.json device)", false, false)] },
     Tool { name: "tfa_spec_check", sub: &["spec", "check"], read_only: true, destructive: false, params: &[("only", "string", "run only steps whose path contains this", false, false)] },
     Tool { name: "tfa_contract_request", sub: &["contract", "request"], read_only: false, destructive: false, params: &[("what", "string", "the contract change needed", true, true), ("why", "string", "", false, false), ("module", "string", "", false, false), ("kernel", "string", "", false, false)] },
     Tool { name: "tfa_glossary_check", sub: &["glossary", "check"], read_only: true, destructive: false, params: &[("contract", "string", "contract path (default native/contract.yaml)", false, true)] },
-    Tool { name: "tfa_native_resources", sub: &["native", "resources"], read_only: false, destructive: false, params: &[("log", "string", "saved nvcc -Xptxas -v output", false, false), ("sm", "integer", "compute capability, e.g. 89", false, false)] },
-    Tool { name: "tfa_report", sub: &["report"], read_only: false, destructive: false, params: &[("out", "string", "default .tfa/REPORT.md", false, false)] },
 ];
 
-pub const LONG: &[&str] = &["tfa_go", "tfa_baseline", "tfa_verify", "tfa_bisect", "tfa_train_eq"];
+pub const LONG: &[&str] = &["tfa_go", "tfa_verify"];
 
 fn schema(t: &Tool) -> J {
     let mut props = serde_json::Map::new();
@@ -267,7 +251,7 @@ pub fn handle(req: &J, role: &str) -> Option<J> {
             "protocolVersion": params["protocolVersion"].as_str().unwrap_or(PROTOCOL),
             "capabilities": {"tools": {"listChanged": false}, "prompts": {"listChanged": false}, "resources": {"listChanged": false}},
             "serverInfo": {"name": "tfa", "version": env!("CARGO_PKG_VERSION")},
-            "instructions": "fast-train-anything: rebuild a training program natively (Rust host + CUDA kernels) and prove it is still correct. tfa_go runs the whole rebuild; tool verdicts carry next pointers to on-demand tools (tfa bisect, fta-prof run --mode deep, fta-prof check) that run from the shell. Look techniques up with tfa_onto_search, then tfa_explain one id. Never edit recordings or loosen tolerance yourself. Long tools take background=true; poll tfa_job_status and keep working meanwhile. Pass trigger (the upstream verdict) when a tool call follows one.",
+            "instructions": "fast-train-anything: rebuild a training program natively (Rust host + CUDA kernels) and prove it is still correct. tfa_go runs the whole rebuild; the flow itself runs measurement, diagnosis (fta-prof run --mode deep, disasm, check), bisect, audit, judge and report. Look techniques up with tfa_onto_search, then tfa_explain one id. Never edit recordings or loosen tolerance yourself. Long tools take background=true; poll tfa_job_status and keep working meanwhile. Pass trigger (the upstream verdict) when a tool call follows one.",
         })),
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({"tools": tools_list(role)})),
@@ -314,8 +298,6 @@ mod tests {
     use super::*;
     #[test]
     fn argv_mapping() {
-        let js = TOOLS.iter().find(|t| t.name == "tfa_job_start").unwrap();
-        assert_eq!(argv(js, &json!({"name": "l4", "command": ["python", "eq.py"], "timeout": 600})).unwrap(), vec!["--json", "job", "start", "l4", "--timeout", "600", "--", "python", "eq.py"]);
         let st = TOOLS.iter().find(|t| t.name == "tfa_job_status").unwrap();
         assert_eq!(argv(st, &json!({})).unwrap(), vec!["--json", "job", "status"]);
         let cr = TOOLS.iter().find(|t| t.name == "tfa_contract_request").unwrap();
@@ -336,7 +318,7 @@ mod tests {
         for t in TOOLS {
             assert!(desc(t.name).starts_with("Use when"), "{}", t.name);
         }
-        for role in ["planner", "spec"] {
+        for role in ["planner", "worker", "repair"] {
             let l = listed(role);
             assert!(!l.is_empty() && l.len() <= 10, "{role}: {}", l.len());
         }
@@ -361,13 +343,16 @@ mod tests {
             l["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect()
         };
         let planner = names("planner");
-        for n in ["tfa_go", "tfa_judge", "tfa_calib", "tfa_verify", "tfa_onto_search", "tfa_result"] {
+        for n in ["tfa_go", "tfa_sol", "tfa_verify", "tfa_onto_search", "tfa_spec_check", "tfa_glossary_check", "tfa_explain", "tfa_job_status", "tfa_result"] {
             assert!(planner.iter().any(|x| x == n), "{n}");
         }
-        assert!(!planner.iter().any(|x| x == "tfa_bisect"), "on-demand tools are reached through next pointers");
-        let spec = names("spec");
-        for n in ["tfa_spec_check", "tfa_spec_ask", "tfa_contract_request", "tfa_glossary_check"] {
-            assert!(spec.iter().any(|x| x == n), "{n}");
+        let worker = names("worker");
+        for n in ["tfa_spec_ask", "tfa_contract_request", "tfa_result"] {
+            assert!(worker.iter().any(|x| x == n), "{n}");
+        }
+        let repair = names("repair");
+        for n in ["tfa_verify", "tfa_kbench", "tfa_contract_request", "tfa_onto_search"] {
+            assert!(repair.iter().any(|x| x == n), "{n}");
         }
         assert!(handle(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}), "planner").is_none());
         let res = handle(&json!({"jsonrpc": "2.0", "id": 3, "method": "resources/read", "params": {"uri": "tfa://skills/training-fast-anything/numerics.md"}}), "planner").unwrap();

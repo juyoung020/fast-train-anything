@@ -1,0 +1,1 @@
+{"device": {"name": "preflight-replay"}, "design": {"launch_us": 1.0}, "design_min_step_s": 3e-05, "ideal": {"min_step_s": 2e-05}, "kernels": [{"kernel": "sim_step", "min_time_us": 100.0, "bytes": 1000000.0}, {"kernel": "observe", "min_time_us": 45.0, "bytes": 100000.0}]}

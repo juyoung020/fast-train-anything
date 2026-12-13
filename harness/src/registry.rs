@@ -7,13 +7,14 @@ use std::sync::OnceLock;
 
 pub const YAML: &str = include_str!("../tool_registry.yaml");
 pub const USAGE: &str = ".tfa/tool_usage.jsonl";
-pub const TIERS: &[&str] = &["core", "on_demand", "cli_only"];
+pub const TIERS: &[&str] = &["core", "flow", "cli_only"];
 
 #[derive(Deserialize, Debug, Clone)]
 pub struct Entry {
     pub tool: String,
     pub cli: String,
     pub tier: String,
+    #[serde(default)]
     pub roles: Vec<String>,
     pub when_to_use: String,
     pub upstream_trigger: String,
@@ -24,6 +25,8 @@ pub struct Entry {
 #[derive(Deserialize, Debug, Clone)]
 pub struct Registry {
     pub roles: Vec<String>,
+    #[serde(default)]
+    pub models: BTreeMap<String, String>,
     pub max_core_per_role: usize,
     pub tools: Vec<Entry>,
 }
@@ -56,10 +59,13 @@ impl Registry {
                 out.push(format!("{}: listed twice", e.tool));
             }
             if !TIERS.contains(&e.tier.as_str()) {
-                out.push(format!("{}: tier {} is not core | on_demand | cli_only", e.tool, e.tier));
+                out.push(format!("{}: tier {} is not core | flow | cli_only", e.tool, e.tier));
             }
-            if e.roles.is_empty() || e.roles.iter().any(|r| !self.roles.contains(r)) {
+            if e.roles.iter().any(|r| !self.roles.contains(r)) {
                 out.push(format!("{}: roles {:?} not in {:?}", e.tool, e.roles, self.roles));
+            }
+            if (e.tier == "core") == e.roles.is_empty() {
+                out.push(format!("{}: a core tool needs roles, a {} tool has none", e.tool, e.tier));
             }
             if !e.when_to_use.starts_with("Use when") {
                 out.push(format!("{}: when_to_use must start with \"Use when\"", e.tool));
@@ -70,14 +76,14 @@ impl Registry {
             if e.upstream_trigger.trim().is_empty() {
                 out.push(format!("{}: upstream_trigger is empty", e.tool));
             }
-            if e.tool.starts_with("tfa_") && e.tier != "cli_only" && !mcp_tools.contains(&e.tool.as_str()) {
+            if e.tool.starts_with("tfa_") && e.tier == "core" && !mcp_tools.contains(&e.tool.as_str()) {
                 out.push(format!("{}: {} but no MCP tool implements it", e.tool, e.tier));
             }
         }
         for t in mcp_tools {
             match self.get(t) {
                 None => out.push(format!("{t}: MCP tool missing from tool_registry.yaml")),
-                Some(e) if e.tier == "cli_only" => out.push(format!("{t}: MCP tool marked cli_only")),
+                Some(e) if e.tier != "core" => out.push(format!("{t}: MCP tool marked {}", e.tier)),
                 _ => {}
             }
         }
@@ -154,6 +160,6 @@ pub fn rollup(rows: &[J]) -> J {
     }
     let mut tools: Vec<J> = per.into_values().collect();
     tools.sort_by(|a, b| b["calls"].as_u64().cmp(&a["calls"].as_u64()));
-    let unused: Vec<&str> = get().tools.iter().filter(|e| e.tier != "cli_only" && !tools.iter().any(|t| t["tool"] == e.tool.as_str())).map(|e| e.tool.as_str()).collect();
+    let unused: Vec<&str> = get().tools.iter().filter(|e| e.tier == "core" && !tools.iter().any(|t| t["tool"] == e.tool.as_str())).map(|e| e.tool.as_str()).collect();
     json!({"calls": rows.len(), "tools": tools, "unused": unused})
 }

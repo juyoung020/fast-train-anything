@@ -48,11 +48,13 @@ pub fn parse_log(text: &str, metric: &str) -> Vec<Row> {
                 }
             }
         } else {
-            let re = regex::Regex::new(&format!(r"{}\s*[=:]\s*(-?[0-9.]+(?:[eE][-+]?[0-9]+)?)", regex::escape(metric))).unwrap();
+            let num_re = |k: &str| regex::Regex::new(&format!(r"(?:^|[\s,;]){}\s*[=:]\s*(-?[0-9.]+(?:[eE][-+]?[0-9]+)?)", regex::escape(k))).unwrap();
+            let (re, sre, wre): (_, Vec<_>, Vec<_>) = (num_re(metric), SAMPLE_COLS.iter().map(|k| num_re(k)).collect(), WALL_COLS.iter().map(|k| num_re(k)).collect());
+            let grab = |res: &[regex::Regex], l: &str| res.iter().find_map(|r| r.captures(l).and_then(|c| c[1].parse::<f64>().ok()));
             for l in &lines {
                 if let Some(c) = re.captures(l) {
                     if let Ok(x) = c[1].parse() {
-                        rows.push(Row { samples: None, wall: None, value: x });
+                        rows.push(Row { samples: grab(&sre, l), wall: grab(&wre, l), value: x });
                     }
                 }
             }
@@ -92,10 +94,13 @@ pub fn metric_at_wall(rows: &[Row], t: f64) -> Option<f64> {
     rows.iter().filter(|r| r.wall.map(|w| w <= t).unwrap_or(false)).last().map(|r| r.value)
 }
 
-fn subst(cmd: &str, seed: u64, samples: u64, log: &Path) -> String {
+fn subst(cmd: &str, seed: u64, samples: u64, env_per_step: u64, log: &Path) -> String {
     let l = log.display().to_string();
     let l = if l.contains(' ') { format!("\"{l}\"") } else { l };
-    cmd.replace("{seed}", &seed.to_string()).replace("{samples}", &samples.to_string()).replace("{log}", &l)
+    cmd.replace("{seed}", &seed.to_string())
+        .replace("{samples}", &samples.to_string())
+        .replace("{steps}", &samples.div_ceil(env_per_step.max(1)).to_string())
+        .replace("{log}", &l)
 }
 
 fn low_priority(c: &mut std::process::Command) {
@@ -157,7 +162,7 @@ fn save(env: &Env, a: &TrainEqArgs, r: &TrainEq) -> Res {
 
 pub fn run(env: &Env, a: &TrainEqArgs) -> Res<Outcome> {
     let spec = Spec::load(&env.path(&a.spec)).ok();
-    let samples = a.samples.or_else(|| spec.as_ref().map(|s| s.k.max(1) * s.env_per_step.max(1))).unwrap_or(0);
+    let mut samples = a.samples.or_else(|| spec.as_ref().map(|s| s.k.max(1) * s.env_per_step.max(1))).unwrap_or(0);
     let mut res = TrainEq { verdict: "pending".into(), metric: a.metric.clone(), delta: a.delta, seeds: a.seeds, samples, ..Default::default() };
     let wait_for = env.path(&a.wait_for);
 
@@ -200,21 +205,16 @@ pub fn run(env: &Env, a: &TrainEqArgs) -> Res<Outcome> {
         return Err("no sample count: pass --samples or record spec.yaml (k, env_per_step)".into());
     }
 
+    let eps = rt::load::<rt::Speed>(&env.path(paths::SPEED)).map(|s| s.env_per_step).ok().or(spec.as_ref().map(|s| s.env_per_step)).unwrap_or(1);
     let dir = env.path(".tfa/train_eq");
-    let mut native_rows = vec![];
     let mut side = EqSide::default();
-    for s in 0..a.seeds as u64 {
-        let log = dir.join(format!("native_seed{s}.csv"));
-        let r = run_one(env, &subst(&a.native_cmd, s, samples, &log), &log, false, &[], &a.metric)?;
-        side.native.push(final_metric(&r.rows).unwrap_or(f64::NAN));
-        side.native_wall_s.push(r.wall);
-        native_rows.push(r.rows);
-    }
+    let mut ref_samples: Vec<f64> = vec![];
     if let Some(rl) = &a.reference_logs {
         let files = reference_files(&env.path(rl))?;
         for f in files.iter().take(a.seeds as usize) {
             let rows = parse_log(&std::fs::read_to_string(f).map_err(|e| e.to_string())?, &a.metric);
             side.reference.push(final_metric(&rows).ok_or(format!("{}: no `{}` column/values", f.display(), a.metric))?);
+            ref_samples.extend(rows.last().and_then(|r| r.samples));
             if let Some(w) = rows.last().and_then(|r| r.wall) {
                 side.reference_wall_s.push(w);
             }
@@ -233,10 +233,25 @@ pub fn run(env: &Env, a: &TrainEqArgs) -> Res<Outcome> {
         };
         for s in 0..a.seeds as u64 {
             let log = dir.join(format!("ref_seed{s}.csv"));
-            let r = run_one(env, &subst(&tmpl, s, samples, &log), &log, true, &[], &a.metric)?;
+            let r = run_one(env, &subst(&tmpl, s, samples, eps, &log), &log, true, &[], &a.metric)?;
             side.reference.push(final_metric(&r.rows).unwrap_or(f64::NAN));
             side.reference_wall_s.push(r.wall);
+            ref_samples.extend(r.rows.last().and_then(|r| r.samples));
         }
+    }
+    if a.samples.is_none() {
+        if let Some(m) = ref_samples.iter().copied().fold(None, |m: Option<f64>, x| Some(m.map_or(x, |m| m.max(x)))) {
+            samples = m.round() as u64;
+            res.samples = samples;
+        }
+    }
+    let mut native_rows = vec![];
+    for s in 0..a.seeds as u64 {
+        let log = dir.join(format!("native_seed{s}.csv"));
+        let r = run_one(env, &subst(&a.native_cmd, s, samples, eps, &log), &log, false, &[], &a.metric)?;
+        side.native.push(final_metric(&r.rows).unwrap_or(f64::NAN));
+        side.native_wall_s.push(r.wall);
+        native_rows.push(r.rows);
     }
     let ok = noninferior(&side.native, &side.reference, a.delta);
     res.noninferior = Some(ok);
@@ -259,7 +274,7 @@ pub fn run(env: &Env, a: &TrainEqArgs) -> Res<Outcome> {
                 let refv = side.reference.clone();
                 let mut trial = |off: &[String], _rep: &[String]| -> Res<bool> {
                     let log = dir.join("bisect_seed0.csv");
-                    let r = run_one(env, &subst(&a.native_cmd, 0, samples, &log), &log, false, &[("FTA_OFF".into(), off.join(","))], &a.metric)?;
+                    let r = run_one(env, &subst(&a.native_cmd, 0, samples, eps, &log), &log, false, &[("FTA_OFF".into(), off.join(","))], &a.metric)?;
                     Ok(noninferior(&[final_metric(&r.rows).unwrap_or(f64::NAN)], &refv, a.delta))
                 };
                 res.bisect = crate::bisect::search("flags", &cands, &mut trial).ok();
