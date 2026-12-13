@@ -17,6 +17,7 @@ Rules and checks: `contract.md`. The example at the end is a small 2D particle s
 | `l1_cases` | no | per-kernel cases checked against recorded truth |
 | `modules` | yes | `<module>: {dir, owns_files, slots}`; module names: sim, obs, policy, algo, runner, datapath, verify |
 | `unknowns` | no | numbers the design depends on, each with its measured value and source |
+| `host_export_bytes_per_step` | no | bytes per training step the step loop may copy between host and device (observation export); default 0. The end measurement fails above it (B2) |
 
 ## Buffer
 
@@ -46,6 +47,7 @@ Rules and checks: `contract.md`. The example at the end is a small 2D particle s
 | `launch` | `{kind: kernel\|library\|copy, over: [dim], block?, captured: true}` |
 | `rng` | RNG sites it draws from (`<calling fn>.<method>`) |
 | `parts` | fta-core parts it uses (`vocab.yaml` `parts`) |
+| `phases` | optional, fused kernels and megakernels: names of the phases inside the kernel in run order (C identifiers, unique, at most 16). `tfa native new` wraps each phase of the slot skeleton in `FTA_REGION_BEGIN/END`; the end measurement's timeline pass builds with `FTA_REGIONS` and reports time per phase (`gap.json` `kernels[].phases`); the judge names the slowest phase |
 | `flops`, `bytes` | work per launch, for `tfa sol` |
 | `bound` | `memory`, `compute` or `latency` |
 | `resources` | `{smem_bytes, regs_per_thread, threads}` for a designed tile; checked against the device |
@@ -81,7 +83,7 @@ kernels:
   - {name: init_box, module: sim, slot: elementwise, writes: [pos, vel], launch: {over: [n_env, n_p]}, rng: [init_box.uniform], parts: [philox, injected_rng]}
   - {name: advance, module: sim, slot: integrator, reads: [pos, vel, tick], writes: [pos, vel, tick, energy],
      launch: {over: [n_env], block: 64}, rng: [step_box.normal], parts: [philox, injected_rng, reduce], bound: latency,
-     resources: {smem_bytes: 1024, regs_per_thread: 48, threads: 64},
+     resources: {smem_bytes: 1024, regs_per_thread: 48, threads: 64}, phases: [load, substeps, energy],
      doc: "design: block per box, particles in smem across substeps; predicted 9 µs/step"}
   - {name: energy_stats, module: datapath, slot: reduction, reads: [energy], writes: [energy_mean, energy_mean_n], launch: {over: [n_env]}, parts: [reduce], bound: memory}
 

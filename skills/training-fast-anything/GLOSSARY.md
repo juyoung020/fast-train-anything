@@ -1,152 +1,111 @@
 # FTA glossary
 
-Every FTA document, contract field, brief and SPEC.md uses these words in exactly these senses. Each term is
-one block: replace or delete a block without touching the others. `_Avoid_` lists words not to use for the
-term; `tfa glossary check` and `tfa spec check` flag them in the contract, SPEC.md and `spec.d/`.
-Domain words (tick, decision, raw value, ...) belong in the project glossary: the `## Glossary` section of
-the project's SPEC.md, same format.
-
+One name per thing: FTA documents, contract fields, tool output and briefs use these words in these senses. A project's own terms go in its SPEC.md `## Glossary`, same format.
 
 ## Core philosophy
 
-Each principle, then how FTA applies it.
+1. Expert domain terms pull the domain knowledge the model already has; the glossary uses the field's own words, one word per thing.
+2. One folder per module; only the contract types cross modules.
+3. Code and runnable steps are the documentation; code has no comments.
+4. Give one safe primitive instead of a rule about a risky pattern.
+5. Enforce in design, types, lints and tests before prose and review.
+6. Show verification artifacts: the speed chart, verify status and kill rate.
+7. The planner owns strategy; workers and repairs do tactics.
+8. Check invariants once at the boundary and trust them inside.
+9. Decide hard-to-change things deeply; slot bodies are cheap to regenerate.
+10. People review the spec and the results; machines check the code.
+11. Each agent owns what it touches and leaves it clean.
+12. Fix the part of the system that let a failure through before patching the output.
+13. Plans, decisions and measurements live next to the code: SPEC.md and the ledger.
+14. When bounds cannot separate two designs, build both and keep the faster.
+15. Many tools behind, few in front: each role sees a small set.
+16. Subtract as often as you add.
+17. Open questions where strategy is decided; numbers close them.
+18. Attack the hardware in a fixed order: GPU basics, GPU optimization order, GPU hardware terms below.
 
-1. Use the right terms. The proper domain words let an agent reach the knowledge in its weights. FTA: canonical terms below and a project glossary in SPEC.md, Avoid lists checked by `tfa glossary check` / `tfa spec check`.
-2. Directory structure is context. One folder per module; nothing crosses modules except the shared contract types. FTA: generated one-crate-per-module layout; `tfa native lint` rule `module-import` bans reaching into another module.
-3. Code and runnable steps are the documentation; comments go stale and are still trusted. FTA: claims live as runnable steps in `spec/steps/`; lint rule `comment` and the stop hook enforce it.
-4. Nuance leads to slop; design better APIs. When something is ambiguous, ban it and give one safe primitive. FTA: workers use fta-core parts and the generated buffer accessors; raw patterns outside fta-core are lint findings.
-5. Trust pyramid, cheapest and strongest first: codebase design (APIs, architecture) > static analysis (types, lints, compilers, tests) > verification (runtime, formal) > prose (rules, skills) > human review. FTA: enforce in the contract, generator, checks and hooks before writing a rule.
-6. Show verification artifacts. FTA: `tfa report` writes `.tfa/report/kernels.svg` (predicted vs measured per kernel) and lists artifacts in `report.json`; SPEC.md `## Measurements` holds the table.
-7. Agents are strong at tactics, weak at strategy. FTA: the planner and spec-keeper own strategy (the living spec); workers and repairs do tactics.
-8. Best practices become defensive coding, and defensive coding makes the system complex. FTA: check invariants once at the boundary, prove them where cheap, trust them inside; fail loudly.
-9. Plan in proportion to the cost of change. Expected pain = chance it changes × cost to change it. FTA: the planner decides hard-to-change things deeply (buffer layout, state structure, interfaces, module split); slot bodies are cheap to regenerate and get one design line.
-10. People review the spec and the results. FTA: the user looks at SPEC.md claims and the report artifacts (speed chart, verify status, mutant kill rate); code is checked by machines.
-11. Agents that own the code base keep it clean. FTA: every brief names what the agent owns (planner: the program's design; spec-keeper: the spec; worker: its module; repair: the code it touches; judge: the strategy).
-12. Fix the system, not the output. A failure first asks which part of the system let it through (spec, contract, harness, lint, part); the slot patch comes after. FTA: CR-20.
-13. One forge. Plans, decisions, measurements and agent sessions of a project live next to its code: SPEC.md for current truth, the ledger for history. FTA: CR-21.
-14. Let measurement pick between close designs. When bounds cannot separate two designs, both are built and the end measurement keeps the faster; the loser is deleted. FTA: CR-19.
-15. Many tools behind, few in front. A wide set of measurement and verification tools is an asset; each agent sees a small, role-scoped set with a clear "use when", and a tool earns its place by evidence: a fault only it catches or a decision it changed. FTA: CR-22, CR-23.
-16. Subtract as often as you add. Slop grows from tools that only add (each workaround leaves code behind), from pressure past what can be checked, and by compounding (the next agent copies what it sees). FTA: workarounds are rejected (CR-17, CR-20); every round reports lines added and removed and deletion is a valid repair (CR-24); code is regenerated from the spec, so only clean patterns are there to copy; comments are absent, so nothing stale protects dead code from deletion.
-17. Ask open questions where strategy is decided; let numbers close them. Open questions draw out breadth (designs nobody named); bounds, measurement and the subtraction rule pick one and delete the rest. FTA, planned (SPEC.md CR-25): planner and replan get the open question from the harness and answer with scored candidate designs; workers and repairs get closed tasks.
+## GPU basics
+
+- B1 Memory access patterns decide speed; the closest memory is the fastest and the smallest.
+- B2 Data crosses PCIe once: inputs up at start, kernels only in the step loop, results down at the end.
+- B3 Load what a block needs once into shared memory or registers and reuse it.
+- B4 Load, `__syncthreads()`, then compute from shared memory.
+- B5 One thread per independent element, bounds-checked, enough threads to fill the GPU.
+- B6 Know why the slow version is slow, with its number, before changing it.
+- B7 A warp reads consecutive addresses (coalesced).
+- B8 Threads of a warp take the same branch; per-element branches become selects or sorted work.
+- B9 Transfers and independent work overlap on streams inside the captured graph.
+
+## GPU optimization order
+
+- P1 Speed counts only on a build that passes verify and determinism.
+- P2 Bound every kernel and work on the kernels that hold most of the gap.
+- P3 Fix algorithm, fusion and layout before launch shape; instructions last.
+- P4 Move bytes once, launch once, keep the host out of the step.
+- P5 Local memory and spills are walls; a spilling kernel is never roofline-bound.
+- P6 Fill the machine with coherent warps: at least one wave, coalesced, no divergence, tensor cores where verify allows.
+- P7 Estimates are hypotheses; the end measurement decides.
+
+## GPU hardware terms
+
+**SM**: streaming multiprocessor, the unit that runs blocks (`sms`).
+**Warp**: 32 threads that issue one instruction together (`warp_exec_pct`).
+**Block**: threads of one launch that share one SM, shared memory and barriers (`threads_per_block`).
+**Grid**: all blocks of one launch (`blocks`).
+**Wave**: the blocks that run on all SMs at once (`waves`).
+**Occupancy**: resident blocks per SM, a means to hide latency (`blocks_per_sm`).
+**Register**: per-thread storage, the fastest memory (`regs`).
+**Spill**: registers the compiler moves to local memory (`spill_bytes`).
+**Local memory**: per-thread memory in DRAM behind L1 (`local_ws_bytes`).
+**Shared memory**: on-chip memory of one block (`smem_bytes`).
+**Bank conflict**: shared-memory accesses of a warp served one after another (`l1tex__data_bank_conflicts_pipe_lsu_mem_shared.sum`).
+**L1 cache**: per-SM cache shared with shared memory (`l1_free_bytes`).
+**L2 cache**: cache shared by all SMs (`l2_roundtrip_bound_us`).
+**Global memory**: device DRAM visible to all threads (`dram_bytes_per_step`).
+**Coalescing**: a warp's loads merged into the fewest 32-byte sectors, 4 per 128-byte load (`sectors_per_request`).
+**Divergence**: threads of one warp taking different branches one after another (`warp_exec_pct`).
+**Tensor core**: the matrix-multiply pipe (`tensor_pct`).
+**CUDA Graph**: the captured step, launched once per step (`launches_in_capture`).
+**Stream**: an ordered queue of GPU work; streams may overlap (`co_resident`).
+**Launch overhead**: fixed time per kernel launch (`launch_us`).
+**PCIe transfer**: a copy between host and device (`host_transfer_bytes_per_step`).
+**WDDM TDR**: the Windows watchdog that resets the driver after a long GPU submission (`TdrDelay`).
 
 ## Terms
 
-**Reference** {#reference}: the user's existing training program. Frozen: read by the planner and the spec-keeper. Its outputs are the truth or, through an external oracle, the judge.
-_Avoid_: original code, legacy code, old version, baseline code
-
-**Rebuild mode** {#rebuild-mode}: the reference uses a framework, so FTA designs a new native program from the spec.
-_Avoid_: rewrite mode
-
-**Evolve mode** {#evolve-mode}: planned (SPEC.md CR-30). The reference is already native (C++, Rust, CUDA), so FTA changes it in place under the same bounds, judge and verify.
-_Avoid_: patch mode, refactor mode
-
-**Native program** {#native-program}: the new program FTA builds from the spec and contract (Rust host + CUDA kernels) under `native/`, designed from the spec.
-_Avoid_: port, rewrite, patched version
-
-**Spec** {#spec}: `.tfa/baseline/spec.yaml`, what the reference computes (step functions, state, RNG sites, sizes), recorded by `tfa baseline`, extended by the planner (and `spec.d/`). Says what is computed.
-_Avoid_: requirements, recording
-
-**Living spec** {#living-spec}: the project's one `SPEC.md`: glossary, blocking unknowns, design, claims, kernel slots, open change requests, latest measurements. States only what is true now, as positive statements: what FTA does is written, what it does not do is left out; superseded text is deleted (git keeps history). Every explanation of the code lives here.
-_Avoid_: design doc, changelog, sidecar
-
-**Claim** {#claim}: one normative bullet of the living spec, `- [claim S-<n>] <statement> (spec/steps/NN_name.ext)`, with a stable id and at least one step that reproduces it.
-_Avoid_: assumption
-
-**Step** {#step}: a numbered, small, runnable program in `spec/steps/` that reproduces one claim; exit 0 means the claim holds. `tfa spec check` runs every step.
-_Avoid_: snippet
-
-**Contract** {#contract}: `native/contract.yaml`, the machine-readable design: dims, buffers, kernels, order, L1 cases, modules, blocking unknowns. Generated code follows it; it follows the living spec.
-_Avoid_: interface doc, design schema
-
-**Module** {#module}: a named part of the native program that owns buffers and kernels (`modules:` in the contract); one worker per module that has kernel slots.
-_Avoid_: component
-
-**Kernel** {#kernel}: one entry of `kernels:` in the contract: a launch with declared reads, writes, launch space and resources.
-_Avoid_: compute pass
-
-**Kernel slot** {#kernel-slot}: the generated `.cu` file whose body a worker fills for one kernel. Its signature is fixed by the contract.
-_Avoid_: hole, stub, placeholder
-
-**Buffer** {#buffer}: one entry of `buffers:`; one owner module (the only writer module), declared readers, units, and for counters `mutated_by`.
-_Avoid_: shared array
-
-**Interface buffer** {#interface-buffer}: a buffer read by a module other than its owner; its `units` must say the scale (raw or scaled) and unit.
-_Avoid_: shared buffer, handoff
-
-**Units** {#units}: what one stored number means: unit and scale (`raw`, `scaled x0.01`, `m/s`, `index`, `count`, `nat`).
-_Avoid_: data format
-
-**Training step** {#training-step}: one iteration of the training loop, one `fta_step` NVTX range; the unit of step time.
-_Avoid_: train tick
-
-**Env step** {#env-step}: one environment transition of one env; a training step holds `env_per_step` of them.
-_Avoid_: env frame
-
-**Baseline** {#baseline}: the one start measurement (`tfa baseline`): speed, start profile, spec, truth, RNG draws.
-_Avoid_: benchmark, warmup run
-
-**Truth** {#truth}: tensors recorded from the reference during the baseline (`truth/`, `truth_lowp/`, `heldout/`). Read-only.
-_Avoid_: golden, expected output, ground truth
-
-**External oracle** {#external-oracle}: an existing program's own check command, registered with `tfa baseline --external-oracle`, used as the truth source when the reference cannot be recorded. Exit 0 = the native program computes the same thing.
-_Avoid_: validator
-
-**L1** {#l1}: per-kernel check against recorded boundary tensors (`l1_cases`).
-_Avoid_: unit test
-
-**L2** {#l2}: one whole training step from recorded state, compared tensor by tensor.
-_Avoid_: integration test
-
-**L3** {#l3}: statistics over many training steps (episode return, length) compared as distributions.
-_Avoid_: smoke test
-
-**L4** {#l4}: training-outcome equivalence over a full run (`tfa train-eq`), in the background.
-_Avoid_: final test, convergence test
-
-**Design lower bound** {#design-lower-bound}: sum over the contract's kernels of launches × max(bytes/BW, FLOPs/peak, launch latency) (`tfa sol`).
-_Avoid_: SOL target, speed goal
-
-**Ideal lower bound** {#ideal-lower-bound}: the whole training step's work on this device at its ceilings, independent of the contract.
-_Avoid_: theoretical max, roofline target
-
-**predicted_us** {#predicted-us}: a kernel's design lower bound × this GPU's calibrated ratio for its slot kind; what the planner designs against.
-_Avoid_: rough estimate, guess
-
-**Blocking unknown** {#blocking-unknown}: a number the design depends on (e.g. the time share of policy vs physics). It needs a measured value and the place it was measured before the contract is generated.
-_Avoid_: assumption, guess
-
-**Change request** {#change-request}: a line `- CR-<n> [open] ...` in the living spec's `## Change requests`, written with `tfa contract request` by an agent that cannot follow the contract. Deleted once the spec and contract state the result.
-_Avoid_: workaround, hack
-
-**End measurement** {#end-measurement}: the one measurement after the build; per-kernel predicted vs measured and the measured bottleneck replace the living spec's `## Measurements`.
-_Avoid_: benchmark run, profiling pass
-
-**Planner** {#planner}: the agent role that reads the reference and writes the living spec, steps and contract.
-_Avoid_: architect, designer
-
-**Spec-keeper** {#spec-keeper}: the role that keeps the living spec true: updates it and its steps first, prunes what became untrue, then has the contract and code regenerated. Today the planner fills it in every plan and replan task; its own agent after every change request, verify failure and end measurement is planned (SPEC.md CR-13). MCP role: `spec`.
-_Avoid_: editor, maintainer
-
-**Worker** {#worker}: one agent per module; fills its kernel slots once; the harness builds, tests and measures.
-_Avoid_: implementer, coder
-
-**Repair** {#repair}: an opt-in agent that resolves one verify failure or speed gap; may build and run its module's L1.
-_Avoid_: fixer, debugger
-
-**Open question** {#open-question}: planned (SPEC.md CR-25). The fixed question the harness puts to the planner at plan, replan and after the end measurement, answered with candidate designs and closed by `tfa sol` and measurement. Distinct from a blocking unknown, which is a number to measure.
-_Avoid_: brainstorm, free-form ideas
-
-**Candidate design** {#candidate-design}: planned (SPEC.md CR-25). One answer to the planner's open question: a contract patch with what it deletes, evidence and risk, scored by `tfa sol`; at most one survives, or two as variants.
-_Avoid_: proposal, option, alternative
-
-**Variant** {#variant}: one of at most two designs of the same kernel, built as sibling symbols and selected by `FTA_VARIANT`; the end measurement keeps one.
-_Avoid_: feature flag, A/B branch
-
-**Ledger** {#ledger}: `.tfa/ledger.jsonl`, the project's append-only history of rounds, decisions, hypotheses and artifacts; SPEC.md holds current truth, the ledger holds how it got there.
-_Avoid_: log file, journal, changelog
-
-**Judge** {#judge}: the role that decides from measurements and the harness whether the build is done and what the next repair is.
-_Avoid_: reviewer, evaluator
-
-**No-comments rule** {#no-comments-rule}: code FTA produces for a project (generated skeleton, slots, repairs, glue) is comment-free; reasons live in the living spec, backed by steps. `tfa native lint` (rule `comment`) and the stop hook enforce it.
-_Avoid_: style preference
+**Reference**: the user's existing training program, frozen; its outputs are the truth.
+**Native rebuild**: the reference uses a framework, so FTA designs a new native program from the spec.
+**Native program**: the Rust host and CUDA kernels FTA builds under `native/` from the spec and contract.
+**Spec**: what the reference computes: step functions, state, RNG sites, sizes (`.tfa/baseline/spec.yaml`).
+**Living spec**: the project's one SPEC.md, stating only what is true now (`SPEC.md`).
+**Claim**: one normative bullet of the living spec with a step that reproduces it (`[claim S-<n>]`).
+**Step**: a small runnable program that reproduces one claim; exit 0 means it holds (`spec/steps/`).
+**Contract**: the machine-readable design: dims, buffers, kernels, order, cases, modules (`native/contract.yaml`).
+**Module**: a part of the native program that owns buffers and kernels, one worker each (`modules`).
+**Kernel**: one launch with declared reads, writes, launch space and resources (`kernels`).
+**Kernel slot**: the generated `.cu` file whose body a worker fills for one kernel (`slots`).
+**Buffer**: device memory with one owner module and declared readers (`buffers`).
+**Interface buffer**: a buffer read by a module other than its `owner_module`; it lists them in `readers` and states its units.
+**Units**: what one stored number means: unit and scale (`units`).
+**Training step**: one iteration of the training loop, the unit of step time (`fta_step`).
+**Env step**: one environment transition of one env (`env_per_step`).
+**Baseline**: the one start measurement of speed, profile, spec, truth and RNG draws (`tfa baseline`).
+**Truth**: tensors recorded from the reference, read-only (`truth/`).
+**External oracle**: an existing program's own check command, used as truth when the reference cannot be recorded (`--external-oracle`).
+**Kernel test (L1)**: per-kernel check against recorded boundary tensors (`l1_cases`).
+**Step test (L2)**: one whole training step from recorded state, compared tensor by tensor (`l2_outputs`).
+**Rollout statistics test (L3)**: statistics over many training steps compared as distributions (`l3_buffers`).
+**Training-outcome test (L4)**: training outcome over a full run at the reference's sample count (`train_eq`).
+**Design lower bound**: the contract's kernels at the device's ceilings (`design_min_step_s`).
+**Ideal lower bound**: the step's work at the device's ceilings, independent of the contract (`min_step_s`).
+**predicted_us**: a kernel's design lower bound times this GPU's calibrated ratio (`predicted_us`).
+**Blocking unknown**: a number the design depends on, measured before the contract is generated (`unknowns`).
+**Change request**: a request in SPEC.md by an agent that cannot follow the contract (`tfa contract request`).
+**End measurement**: the one measurement after the build, per kernel predicted vs measured (`gap.json`).
+**Planner**: the role that reads the reference and writes the living spec, steps and contract (`planner`).
+**Spec-keeper**: the role that keeps the living spec and its steps true (`spec`).
+**Worker**: the role that fills one module's kernel slots once (`worker`).
+**Repair**: the role that resolves one verify failure or speed gap (`repair`).
+**Variant**: one of at most two designs of one kernel; the end measurement keeps one (`FTA_VARIANT`).
+**Ledger**: the project's append-only history of rounds and decisions (`.tfa/ledger.jsonl`).
+**Judge**: the decision from measurements of what to do next (`tfa judge`).
+**No-comments rule**: code FTA produces has no comments; reasons live in the living spec (`no_comments`).

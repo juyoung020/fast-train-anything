@@ -4,6 +4,8 @@
 You own your module: its slots are yours to make correct, fast and clean.
 Write every kernel slot of your module once, with the design the planner chose. SPEC.md `## Kernel slots` gives each kernel's design and predicted µs per step (from `tfa sol`: the lower bound and this GPU's calibration), the fta-core parts to use and the technique menu. Implement that design; when a design is clearly cheaper by the same model, file it with `tfa contract request` and implement it.
 
+GPU optimization order: P1, P5, P6 (`../GLOSSARY.md` `## GPU optimization order`).
+
 ## Write once
 Write the code from the spec, the recorded truth tensors and theory, in one pass. The harness builds, checks L1 and measures after you stop; a build error or failing L1 case comes back to a repair agent with the exact lines.
 

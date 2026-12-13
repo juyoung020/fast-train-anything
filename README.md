@@ -19,7 +19,7 @@ tfa doctor                         # CUDA·드라이버·GPU 카운터 권한·T
 tfa doctor --fix                   # 임베딩 모델(google/embeddinggemma-2) 받기
 ```
 
-`/mcp`에서 다시 연결하면 `tfa_*`와 `fta_prof_*` 도구가 뜹니다. MCP에는 역할별 핵심 도구(최대 10개, `tfa mcp --role planner|spec`)만 보이고, 나머지는 판정 결과의 `next:` 안내를 따라 셸에서 씁니다. 도구 목록과 쓰는 때는 `harness/tool_registry.yaml` 한 곳에 있습니다. 스킬은 `fast-train-anything:training-fast-anything`, 명령은 `/fast-train-anything:tfa`입니다.
+`/mcp`에서 다시 연결하면 `tfa_*` 도구가 뜹니다. MCP에는 역할별 핵심 도구(최대 10개, `tfa mcp --role planner|worker|repair`)만 보이고, 측정·진단·감사·판정·보고는 흐름(`tfa go`)이 스스로 돌립니다. 도구 목록과 쓰는 때는 `harness/tool_registry.yaml` 한 곳에 있습니다. 스킬은 `fast-train-anything:training-fast-anything`, 명령은 `/fast-train-anything:tfa`입니다.
 
 ## 원칙
 
@@ -47,7 +47,7 @@ tfa doctor --fix                   # 임베딩 모델(google/embeddinggemma-2) �
 
 - 프로젝트마다 `SPEC.md` 하나가 지금 참인 것만 담습니다: 용어집, 막힌 미지수, 설계, 커널 칸, 변경 요청, 측정. 바뀐 내용은 고치고 지난 내용은 지웁니다(기록은 git이 가집니다).
 - 코드는 주석 없이 씁니다. 설명은 스펙에, 근거는 `spec/steps/`의 실행 가능한 코드에 둡니다. `tfa spec check`가 step을 모두 돌리고, `tfa native lint`와 stop 훅이 주석을 걸러냅니다.
-- 에이전트는 표준 용어를 씁니다. `tfa glossary check`가 피할 말(`_Avoid_`)을 찾아냅니다.
+- 에이전트와 도구는 표준 용어 하나만 씁니다. GPU 용어는 그 값을 재는 필드 이름(`sol.json`, `gap.json`)과 같습니다.
 - FTA 자신도 같은 방식을 따릅니다. 루트의 `SPEC.md`가 FTA의 살아 있는 스펙이고, 변경 요청 순서가 곧 개발 순서입니다.
 
 ## 구성

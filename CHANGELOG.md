@@ -6,6 +6,37 @@
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-13
+
+### Added
+- 실증: 카트폴 PPO로 계획→작업자→빌드→검증→원인 좁히기→수리→재계획→끝 측정→판정→속도 수리→보고서 전체 흐름이 처음으로 끝까지 이어짐 (초당 31,005 → 685,700 환경 스텝, 22.1배, 검증 L1·L2·L3 통과, 드라이버 오류 0건)
+- L4 학습 결과 비교 동작: 네이티브 프로그램이 스텝마다 끝난 에피소드 평균(`episodic_return`, `episodic_length`)을 비동기로 기록하고, 원본이 실제로 학습한 샘플 수(`global_step`)에 맞춰 학습
+- 역할별 모델 지정 (`tool_registry.yaml`의 `models:`: 계획·수리 opus, 작업자 sonnet)
+- 분석 노트(`analyses/*.md`)를 온톨로지 검색에 포함 (`note` 종류, 2,688개 조각, 검색 정확도 그대로)
+- FTA 코드 전체 주석 0개를 지키는 테스트
+- 에이전트가 플러그인 테스트 정답 파일(`harness/tests/fixtures`)을 읽지 못하게 막음
+
+### Changed
+- 온톨로지·분석 노트·집계 문서를 전부 표준 영어로 (분석 노트 632개 번역)
+- fta-prof는 측정 대상에게 기록 후 스스로 끝내라고 요청하고 3초 뒤에만 강제 종료, 계수기 측정은 `metrics.json`을 쓰고 스스로 종료 (GPU 작업 중 강제 종료가 드라이버 오류의 원인)
+- PM 샘플링 버퍼가 차면 풀고 이어서 수집
+- 결정론 점검은 타임라인 측정 결과와 깨끗한 실행 1회를 비교
+- 원인 좁히기(bisect): 기록값 자료형 변환·버퍼 단위 끼워 넣기, 어긋나는 시점이 뒤로 밀린 모듈을 원인에서 제외
+- 계약서 테스트 케이스 크기가 기록 데이터와 다르면 계획 단계에서 거름
+- 용어집 이름을 코드 이름에 맞춤 (Kernel test (L1)·Step test (L2)·Rollout statistics test (L3)·Training-outcome test (L4), Native rebuild), 끝난 변경 요청을 설계에 흡수
+
+### Removed
+- FTA 코드의 주석 288개, 실행 스크립트·Cargo.toml 주석
+- 네이티브 `--samples` 옵션과 잘못된 환경 샘플 계산 (`--steps`만 사용)
+- 근거 없는 기법 항목 `kernel-attribute-dump`, 삭제된 `whatif` 명령 안내 문구, 쓰이지 않던 PM 타임라인 연결
+
+### Fixed
+- 측정 중 블루스크린·드라이버 오류(nvlddmkm 153): 강제 종료 대신 정상 종료
+- 깊은 측정에서 레지스터 스필 진단이 빠지던 문제
+- 이어 하기 때 끝난 작업을 다시 보내던 문제, 모듈 간 커널 이름 충돌로 링크가 실패하던 문제
+- 계약서의 측정 출처 경로를 정답 파일 읽기로 잘못 잡던 코드 검사
+- doctor가 측정기를 못 찾거나 오래된 측정기를 쓰던 문제
+
 ## [0.8.0] - 2026-12-13
 
 ### Added
@@ -194,7 +225,8 @@
 - 정확성 검사 테스트가 라이브러리 빌드 여부에 따라 흔들리던 문제.
 - 훅 테스트가 임시 폴더에 남은 `.tfa`에 영향받던 문제.
 
-[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/juyoung020/fast-train-anything/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/juyoung020/fast-train-anything/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/juyoung020/fast-train-anything/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/juyoung020/fast-train-anything/compare/v0.5.0...v0.6.0

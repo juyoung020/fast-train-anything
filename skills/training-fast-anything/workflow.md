@@ -6,16 +6,15 @@
 | start measurement (once) | `tfa baseline --entry "<cmd>"` | tfa_baseline |
 | lower bounds (design, ideal) | `tfa sol` | tfa_sol |
 | spec question (worker → planner) | `tfa spec ask "<question>" --module <m>` | tfa_spec_ask |
-| techniques | `tfa onto search "<query>"`, `tfa explain <id>`, `tfa card <module>`, `tfa card coverage --placement` | tfa_onto_search, tfa_explain |
+| techniques | `tfa onto search "<query>"`, `tfa explain <id>` | tfa_onto_search, tfa_explain |
 | contract | `tfa contract check native/contract.yaml`, `tfa contract request "<change>"` | tfa_contract_check, tfa_contract_request |
 | spec | `tfa spec check`, `tfa glossary check` | tfa_spec_check, tfa_glossary_check |
 | generate | `tfa native new [--worktrees]` | tfa_native_new |
 | module check (repair: the exact command in its prompt) | `tfa verify --module <m> --fast` | tfa_verify |
-| end measurement (flow, once per round) | `fta-prof run --contract native/contract.yaml --mode deep --top-k 3 -- native/run --fta-final` (`run.cmd` on Windows) | fta-prof mcp |
+| end measurement (flow, once per round) | `fta-prof run --contract native/contract.yaml --mode deep --top-k 3 -- native/run --fta-final` (`run.cmd` on Windows) | flow |
 | gate | `tfa verify --layers L1,L2,L3` | tfa_verify |
 | next action (flow) | `tfa judge` | tfa_judge |
-| cost-model calibration | `tfa calib show` | tfa_calib |
-| repair items | `tfa card audit` | tfa_card_audit |
+| repair items | `tfa card audit` | flow |
 | dependency check | `tfa native lint` | tfa_native_lint |
 | isolate a failure | `tfa bisect --flags all --modules all` | tfa_bisect |
 | L4 | `tfa train-eq --background` | tfa_train_eq |
@@ -34,4 +33,4 @@
 - Native binary: `--fta-final`, `--fta-verify`, `FTA_VERIFY_IN` (inputs only), `FTA_OFF=<flag>[,…]`, `FTA_REPLAY_MODULES=<m>[,…]`, writes `verify_out/*.safetensors`, NVTX range `fta_step`.
 
 ## Tool registry
-`harness/tool_registry.yaml` is the one list of tools: `tool`, `tier` (core: listed by `tfa mcp --role planner|spec`, at most 10 per role; `spec` is the spec-keeper; on_demand: reached through `next:` pointers in verdicts and run from the shell; cli_only: maintenance), `roles`, `when_to_use` (starts "Use when", names the cheaper tool to try first), `upstream_trigger`. MCP descriptions come from it. Every MCP call and CLI run in a project with `.tfa/` appends `.tfa/tool_usage.jsonl` `{ts, role, tool, tier, ms, out_bytes, trigger, cand_id, unique_kill, decision_changed}`; pass `trigger` (MCP) or `TFA_TRIGGER` (CLI) when a call follows a verdict.
+`harness/tool_registry.yaml` is the one list of tools: `tool`, `tier` (core: listed by `tfa mcp --role planner|worker|repair`, at most 10 per role; flow: run by `tfa go` itself, no role; cli_only: FTA release tools, no role), `roles` (core only), `when_to_use` (starts "Use when", names the cheaper tool to try first), `upstream_trigger`. MCP descriptions come from it. Every MCP call and CLI run in a project with `.tfa/` appends `.tfa/tool_usage.jsonl` `{ts, role, tool, tier, ms, out_bytes, trigger, cand_id, unique_kill, decision_changed}`; pass `trigger` (MCP) or `TFA_TRIGGER` (CLI) when a call follows a verdict.

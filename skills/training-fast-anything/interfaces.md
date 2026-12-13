@@ -22,7 +22,7 @@ Buffers, slots, launches, the native binary, failure output and role setup. Cont
 | `tfa judge` | `.tfa/judge.json` (with `next:`), appends `.tfa/candidates.jsonl` |
 | `tfa report` | `.tfa/REPORT.md`, `.tfa/report.json` |
 | `tfa go` | `.tfa/flow.json` |
-| `tfa mcp --role planner\|spec` | stdio MCP server with that role's core tools from `harness/tool_registry.yaml` |
+| `tfa mcp --role planner\|worker\|repair` | stdio MCP server with that role's core tools from `harness/tool_registry.yaml` |
 
 ## 2. Naming
 

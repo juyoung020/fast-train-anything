@@ -1,16 +1,16 @@
-# 커버리지
+# Coverage
 
-- 저장소 기록: 609개
-- 기법: 1903개 (씨앗 목록 1904개)
-- 속도 주장: 289개
+- Repository records: 609
+- Techniques: 1903 (seed list 1903)
+- Speed claims: 289
 
-## 관련도
+## Relevance
 
 - core: 291
 - none: 56
 - partial: 262
 
-## 분야
+## Domains
 
 - gpu-kernels: 95
 - distributed-training: 90
@@ -72,7 +72,7 @@
 - docs-publishing: 3
 - reverse-engineering: 3
 
-## 씨앗 목록에 없는 기법 (병합 검토 대상)
+## Techniques outside the seed list (merge candidates)
 
-| id | 이름 | 분류 | 저장소 |
+| id | Name | Category | Repositories |
 |---|---|---|---|

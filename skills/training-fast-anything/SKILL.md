@@ -13,7 +13,7 @@ description: Make any training run (RL, simulation-based learning) dramatically 
 
 ## Done
 - `native/status.json` shows every L1–L3 case `pass: true` (only `tfa verify` writes it), and
-- `tfa report` wrote `.tfa/REPORT.md` — a few lines: start speed, end speed, the two lower bounds, verify pass. A slowdown is written as a slowdown.
+- `tfa report` wrote `.tfa/REPORT.md` — a few lines: start speed, end speed, the two lower bounds, verify pass. A slowdown is written as a slowdown. It also writes `.tfa/final/report.html`, one self-contained page for the user: start vs end speed, per-kernel `fta-prof diff`, the end flame graph, findings with expected gain, the judge decision per round and each agent's code diff (`tfa report --open` opens it).
 
 L4 (training-outcome equivalence) runs in the background and joins the report when it finishes.
 
@@ -22,7 +22,7 @@ L4 (training-outcome equivalence) runs in the background and joins the report wh
 ## Living spec (one per project)
 - First use bootstraps SPEC.md, spec/steps, glossary, lint (`tfa baseline`, `tfa go`, `tfa native new` or `tfa bootstrap`; idempotent, never overwrites).
 - `SPEC.md` is the one living spec, in English, for agents: glossary, blocking unknowns, design, claims, kernel slots, open change requests, latest measurements. It states only what is true now; superseded text is deleted, not marked old.
-- Every claim is `- [claim S-<n>] ... (spec/steps/NN_name.ext)`; each step is a small runnable program that reproduces it. `tfa spec check` runs the steps and fails on a claim without a step, a step without a claim, unused glossary terms, Avoid words, folded requests left in place, history words.
+- Every claim is `- [claim S-<n>] ... (spec/steps/NN_name.ext)`; each step is a small runnable program that reproduces it. `tfa spec check` runs the steps and fails on a claim without a step, a step without a claim, unused glossary terms, folded requests left in place, history words.
 - Spec first: the planner writes SPEC.md (glossary, design, claims) with the contract and folds or rejects every open change request in each plan and replan task; then the flow regenerates and verifies. Planned (SPEC.md CR-13): a separate spec-keeper agent (`agents/spec-keeper.md`) in the loop after every change request, verify failure and end measurement.
 - No comments in code FTA produces (generated, slots, repairs, glue): code plus steps is the documentation; `tfa native lint` rule `comment` and the stop hook enforce it.
 - Words: FTA terms in `GLOSSARY.md`, domain terms in SPEC.md `## Glossary`; use only those (`tfa glossary check`).
@@ -46,11 +46,11 @@ L4 (training-outcome equivalence) runs in the background and joins the report wh
 `tfa go --project <dir>` runs the whole table and launches each role as its own agent with `FTA_ROLE`, `FTA_MODULE` set (`interfaces.md` §6) and its brief.
 
 ## Where things are
-- Techniques: most live inside the fta-core parts (`native/fta-core/parts/*.yaml` lists what each embeds) and the generated skeleton; slot-specific choices (integrator, contact handling, …) are a menu at the top of each slot file. Placement of every ontology technique: `ontology/cards/placement/*.yaml` (`tfa card coverage --placement`). Evidence: `tfa onto search "<bottleneck or idea>"`, `tfa explain <id>`; module cards: `tfa card <module>`.
+- Techniques: most live inside the fta-core parts (`native/fta-core/parts/*.yaml` lists what each embeds) and the generated skeleton; slot-specific choices (integrator, contact handling, …) are a menu at the top of each slot file. Placement of every ontology technique: `ontology/cards/placement/*.yaml` (`tfa onto update` gates it). Evidence: `tfa onto search "<bottleneck or idea>"`, `tfa explain <id>`.
 - Measurement: `fta-prof` (`tools/`), 60 s budget, stops at steady state.
 - Formats: `spec.md`, `contract.md`, `contract-shape.md`, `verify.md`, `interfaces.md`, `GLOSSARY.md`. Commands and files: `workflow.md`.
-- Failures print the next action: failing buffer/step/env, owning file, reproduce command, hint, and `next:` pointers (verify fail → `tfa bisect`). On a Diagnose the harness runs `fta-prof run --mode deep`, `fta-prof disasm` and `tfa native resources` itself and hands the numbers to the repair. Details in `.tfa/*.json`.
-- Tools: `harness/tool_registry.yaml` lists every `tfa` and `fta-prof` tool with its tier (core, on demand, CLI only), roles and a "Use when" line; `tfa mcp --role planner|spec` lists at most 10 core tools per role (`spec` is the spec-keeper's role). Every call appends `.tfa/tool_usage.jsonl`; `tfa eval report` rolls it up per tool.
+- Failures print the next action: failing buffer/step/env, owning file, reproduce command, hint, and `next:` pointers (verify fail → `tfa bisect`). On a Diagnose the harness runs `fta-prof run --mode deep`, `fta-prof disasm`, `fta-prof check` (racecheck, nan) and `tfa native resources` itself and hands the numbers to the repair. Details in `.tfa/*.json`.
+- Tools: `harness/tool_registry.yaml` lists every `tfa` and `fta-prof` tool with its tier (core: MCP for a role; flow: run by `tfa go`; CLI only: FTA release tools), roles and a "Use when" line; `tfa mcp --role planner|worker|repair` lists at most 10 core tools per role. fta-prof tools: `run`, `check`, `disasm`, `roofline` (flow, run by the harness); `diff`, `flame`, `findings`, `report` (flow, run by `tfa report` for the run report); `launch`, `attach`, `daemon`, `trigger`, `symbolize` (CLI only, for watching long runs). Every call appends `.tfa/tool_usage.jsonl`; `tfa eval report` rolls it up per tool.
 - Hooks hold the hard invariants: reference, truth, tolerances, `status.json`, generated files and `fta-core` change only through the contract and regeneration; the planner is the one role that reads the reference; a worker's or repair's turn ends with code free of comments; a repair's turn ends when its build and L1 pass.
 - Existing native project that cannot be recorded: the program stays the frozen reference; `tfa baseline --entry "<cmd>" --external-oracle "<its own check>"` registers its check as the truth source (run with `FTA_NATIVE_RUN=native/run` at report time). Changing a native reference in place is planned (SPEC.md CR-30, evolve mode).
 - Domain notes (module split, pitfalls): `domains/rl-env.md`, `domains/sim.md`.

@@ -4,8 +4,10 @@
 You own the item you were given and the code it touches: leave that code simpler and faster than you found it.
 Resolve one repair item: a build error, a verify failure, or a measured gap between the end measurement and the design lower bound. For a gap, take each named kernel to its round target and toward its design bound by redesigning the body.
 
+GPU optimization order: P1, P2, P5, P6, P7 (`../GLOSSARY.md` `## GPU optimization order`).
+
 ## Numbers come in the item
-The harness measures and profiles; your item carries the results: measured µs per step, launches × µs per launch, the design bound, the class, the round target, the technique menu, and from the harness's deep pass the stage share, stall causes, spills, registers and local working set of each named kernel. Read those numbers and act on them. Your one check is correctness: run exactly the verify command given in your prompt (it uses your worktree's binary and status files, with absolute paths). The harness keeps a round only when the next end measurement is faster and verify passes; a reverted round is named in your next item, so choose a different change.
+The harness measures and profiles; your item carries the results: measured µs per step, launches × µs per launch, the design bound, the class, the round target, the technique menu, and from the harness's deep pass the stage share, stall causes, spills, registers and local working set of each named kernel. Read those numbers and act on them. To see one changed kernel's time before you stop, `tfa kbench <kernel>` (MCP `tfa_kbench`) times it on its L1 cases against its design bound. Your one correctness check: run exactly the verify command given in your prompt (it uses your worktree's binary and status files, with absolute paths). The harness keeps a round only when the next end measurement is faster and verify passes; a reverted round is named in your next item, so choose a different change.
 
 ## Classes
 - `under-occupied` (< 0.5 waves; often one block doing everything): put the work on many blocks — thread/warp per param, row or env; block-partial reductions plus a last-block-done step (fixed reduction order, so results stay deterministic); or fuse the tiny kernel into its neighbour.

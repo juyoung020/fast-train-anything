@@ -8,12 +8,6 @@
       "env": {
         "CLAUDE_PLUGIN_ROOT": "${CLAUDE_PLUGIN_ROOT}"
       }
-    },
-    "fta-prof": {
-      "command": "${CLAUDE_PLUGIN_ROOT}/dist/fta-prof",
-      "args": [
-        "mcp"
-      ]
     }
   }
 }

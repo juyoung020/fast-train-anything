@@ -70,3 +70,27 @@ Repair menu (`tfa card audit`) = fta-prof mapping ∪ `repair:<rule>` placements
 - Bisect takes `--flags` or `--modules` (exclusive; default `--flags all`).
 - `tfa` runs on a 64 MB thread (debug builds overflowed the main stack on Windows).
 - Lint scans `--dir` (default `native`).
+
+## 10. Kernel phase timing (fta_region.cuh)
+
+`tools/fta-instr/include/fta_region.cuh` times phases inside a kernel with `%globaltimer`. The macros compile to nothing unless `FTA_REGIONS` is defined.
+
+```
+#define FTA_REGIONS
+#include "fta_region.cuh"
+__global__ void k(...) {
+    FTA_REGION_SCOPE(8);
+    FTA_REGION_BEGIN(load); ... FTA_REGION_END(load, 0);
+    FTA_REGION_BEGIN(math); ... FTA_REGION_END_AFTER(math, 1, value);
+    FTA_REGION_COMMIT();
+}
+host: fta_region_init(cap, shift); fta_region_name(0, "load"); fta_region_name(1, "math"); ... fta_region_flush(stream);
+```
+
+- Thread (0,0,0) of each sampled block (linear block id a multiple of 2^shift) keeps its records `{t0, t1, region, block, smid}` in shared memory (`FTA_REGION_SCOPE(n)`, at most n per block) and `FTA_REGION_COMMIT()` writes them to the device buffer with one atomicAdd per block.
+- `FTA_REGION_END_AFTER(var, id, value)` reads the end time after the float `value` is computed (register-only phases).
+- `fta_region_flush` appends the records to `$FTA_REGION_OUT` (set by `fta-prof run`); without it recording is off. The file also carries GPU-host clock calibrations (tightest of 32 ping-pong rounds through mapped host memory).
+- One translation unit per buffer (the device symbols are static). Each TU appends to `$FTA_REGION_OUT` (one write per frame), so several slot files share one file; region ids are unique across the contract (kernel index x 16 + phase index).
+- Contract `phases:` drive it: `tfa native new` copies the header to `gen/fta_region.cuh`, wraps each phase of the slot skeleton and emits `fta_region_<kernel>(int flush)` (init with at most 8 sampled blocks per launch and phase names, or flush). The runner calls `Slots::region(false)` before building the runner and `region(true)` after `run_final`.
+- The flow's measure job builds with `FTA_NVCC_FLAGS=-DFTA_REGIONS` when any kernel has phases (both launches of the job run that build) and rebuilds without afterwards. Region cost: not measured (the GPU run crashed the system).
+- fta-prof turns the records into `regions` (per-phase mean time and share of the kernel); `tfa` gap analysis copies them to `gap.json` `kernels[].phases`.
