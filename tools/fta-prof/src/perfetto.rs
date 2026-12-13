@@ -1,18 +1,7 @@
-//! Perfetto native trace (`trace.perfetto-trace`), written with our own minimal protobuf encoder.
-//!
-//! One packet sequence; strings (event names, categories, annotation names) are interned
-//! (`InternedData`) and timestamps are delta-encoded on a sequence-scoped incremental clock
-//! (`ClockSnapshot` clock 64, `is_incremental`, anchored to BOOTTIME), so a trace with millions
-//! of kernels stays small. Tracks: one per host thread (CUDA API slices + CPU samples as
-//! instants), one per GPU stream (kernels / copies), device counters, and fta-prof analysis
-//! (steps, GPU idle gaps). API -> device work flows by correlation id.
-//! Field numbers follow perfetto/protos/perfetto/trace (trace_packet.proto, track_event.proto,
-//! track_descriptor.proto, interned_data.proto, clock_snapshot.proto).
 use crate::output::Bundle;
 use fta_prof_model::{CpuState, GpuEventKind};
 use std::collections::HashMap;
 
-/// Protobuf writer.
 #[derive(Default)]
 pub struct Pb(pub Vec<u8>);
 impl Pb {
@@ -29,7 +18,6 @@ impl Pb {
 }
 fn pb() -> Pb { Pb::default() }
 
-// TracePacket
 const P_CLOCK_SNAPSHOT: u32 = 6;
 const P_TIMESTAMP: u32 = 8;
 const P_SEQ_ID: u32 = 10;
@@ -40,7 +28,6 @@ const P_DEFAULTS: u32 = 59;
 const P_TRACK_DESC: u32 = 60;
 const SEQ_CLEARED: u64 = 1;
 const SEQ_NEEDS: u64 = 2;
-// TrackEvent
 const E_CAT_IIDS: u32 = 3;
 const E_DEBUG: u32 = 4;
 const E_TYPE: u32 = 9;
@@ -80,13 +67,11 @@ fn track(uuid: u64, name: &str, parent: Option<u64>) -> Pb {
     t
 }
 
-/// Encode the bundle as a Perfetto protobuf trace.
 pub fn encode(b: &Bundle) -> Vec<u8> {
     let s = &b.session;
     let t0 = s.t0();
     let mut out = pb();
     let packet = |out: &mut Pb, p: Pb| { out.msg(1, p); };
-    // sequence start: clear incremental state, all timestamps on clock 64 (incremental)
     let mut first = pb();
     first.u64(P_SEQ_ID, SEQ).u64(P_SEQ_FLAGS, SEQ_CLEARED).msg(P_DEFAULTS, { let mut d = pb(); d.u64(58, CLOCK_ID); d });
     packet(&mut out, first);
@@ -96,13 +81,11 @@ pub fn encode(b: &Bundle) -> Vec<u8> {
     let mut cs = pb(); cs.msg(1, c_boot).msg(1, c_inc).u64(2, 6);
     snap.u64(P_SEQ_ID, SEQ).u64(P_TIMESTAMP, t0).u64(58, 6).msg(P_CLOCK_SNAPSHOT, cs);
     packet(&mut out, snap);
-    // tracks
     const HOST: u64 = 1; const GPU: u64 = 2; const DEV: u64 = 3; const ANA: u64 = 4;
     let proc_track = |uuid: u64, pid: u64, name: &str| { let mut t = track(uuid, name, None); let mut p = pb(); p.u64(1, pid).str(6, name); t.msg(3, p); t };
     let mut descs = vec![proc_track(HOST, 1, "Host"), proc_track(GPU, 2, &format!("GPU {}", s.meta.gpu_name)), proc_track(DEV, 3, "Device counters"), proc_track(ANA, 4, "fta-prof analysis")];
     let mut threads: Vec<u64> = s.gpu.iter().filter(|e| !e.kind.is_device_work()).map(|e| e.thread.unwrap_or(0)).chain(s.cpu.iter().map(|c| c.thread)).collect();
     threads.sort_unstable(); threads.dedup();
-    // small track uuids keep every event's varint short
     let th_index: HashMap<u64, u64> = threads.iter().enumerate().map(|(i, &t)| (t, 16 + i as u64)).collect();
     let th_uuid = |t: u64| th_index[&t];
     for &t in &threads {
@@ -127,14 +110,12 @@ pub fn encode(b: &Bundle) -> Vec<u8> {
     descs.push(track(steps_t, "steps", Some(ANA)));
     descs.push(track(idle_t, "GPU idle (critical path)", Some(ANA)));
     for d in descs { let mut p = pb(); p.u64(P_SEQ_ID, SEQ).msg(P_TRACK_DESC, d); packet(&mut out, p); }
-    // events
     let mut ev: Vec<Ev> = Vec::with_capacity(s.gpu.len() * 2 + s.cpu.len());
     let slice = |ev: &mut Vec<Ev>, a: u64, z: u64, track: u64, name: String, cat: &'static str, flow: Option<u64>, tflow: Option<u64>, args: Vec<(&'static str, Arg)>| {
         let z = z.max(a + 1);
         ev.push(Ev { ts: a, ty: T_BEGIN, track, name: name.clone(), cat, flow, tflow, value: 0.0, args, other: z });
         ev.push(Ev { ts: z, ty: T_END, track, name, cat, flow: None, tflow: None, value: 0.0, args: vec![], other: a });
     };
-    // device work: clamp overlaps on a stream (clock skew) so slices nest
     let mut dev: Vec<&fta_prof_model::GpuEvent> = s.gpu.iter().filter(|e| e.kind.is_device_work()).collect();
     dev.sort_by_key(|e| (e.stream, e.start_ns));
     for (i, e) in dev.iter().enumerate() {
@@ -167,7 +148,6 @@ pub fn encode(b: &Bundle) -> Vec<u8> {
         let host = g.host.iter().map(|h| format!("t{} {} {}", h.thread, h.state, h.top)).collect::<Vec<_>>().join(" | ");
         slice(&mut ev, g.start_ns, g.start_ns + g.dur_ns, idle_t, "GPU idle".into(), "idle", None, None, vec![("prev_api", Arg::S(g.prev_api.clone().unwrap_or_default())), ("host", Arg::S(host))]);
     }
-    // order: ends before counters before begins at equal times; outer begins first, inner ends first
     ev.sort_by(|a, b| {
         let k = |e: &Ev| match e.ty { T_END => 0u8, T_COUNTER => 1, T_BEGIN => 2, _ => 3 };
         a.ts.cmp(&b.ts).then(k(a).cmp(&k(b))).then_with(|| match a.ty { T_BEGIN => b.other.cmp(&a.other), T_END => b.other.cmp(&a.other), _ => std::cmp::Ordering::Equal })
@@ -207,7 +187,6 @@ pub fn encode(b: &Bundle) -> Vec<u8> {
     out.0
 }
 
-/// Minimal protobuf reader (tests / self-check): (field, wire type, varint-or-fixed value, bytes).
 pub fn fields(mut b: &[u8]) -> Result<Vec<(u32, u8, u64, Vec<u8>)>, String> {
     fn var(b: &mut &[u8]) -> Result<u64, String> {
         let (mut v, mut s) = (0u64, 0);
@@ -257,7 +236,7 @@ mod tests {
         let bytes = encode(&b);
         let pk = fields(&bytes).unwrap();
         assert!(pk.iter().all(|f| f.0 == 1 && f.1 == 2));
-        let mut ts = 1_000_000u64; // BOOTTIME anchor = t0
+        let mut ts = 1_000_000u64;
         let (mut begins, mut ends, mut names, mut flows, mut tflows) = (0, 0, std::collections::HashSet::new(), 0, 0);
         let mut first_flags = None;
         for (_, _, _, body) in &pk {
@@ -279,9 +258,7 @@ mod tests {
         assert!(begins >= 200);
         assert_eq!((flows, tflows), (100, 100));
         assert!(names.contains("cudaLaunchKernel") && names.contains("k") && names.contains("main"));
-        // deltas sum back to the last event time (last kernel end or last step end)
         assert!(ts >= 1_000_000 + 99 * 10_000 + 8_000, "{ts}");
-        // interned names + delta timestamps: several times smaller than the Chrome JSON of the same bundle
         let js = serde_json::to_vec(&crate::output::chrome_trace(&b)).unwrap().len();
         assert!(bytes.len() * 2 < js, "perfetto {} B vs chrome json {js} B", bytes.len());
     }

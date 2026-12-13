@@ -1,30 +1,3 @@
-//! `tfa onto update`: add or refresh ontology sources in one step that cannot leave the ontology
-//! inconsistent.
-//!
-//! ```text
-//! tfa onto update <url|owner/name>[@sha] ...   fetch at a pinned commit, write a work packet per repo
-//! tfa onto update --refresh <owner/name|all>   re-pin an existing record to the repo's HEAD (packet if it moved)
-//! tfa onto update                              resume: apply every packet whose output is ready
-//! ```
-//!
-//! The analysis and technique extraction are LLM work: the command never calls a model. It writes
-//! `work/onto-update/<key>/PACKET.md` for an agent, which leaves its answer in `<key>/out/`
-//! (`<key>.yaml` record, `<key>.md` analysis, `catalog.yaml` rows for new technique ids,
-//! optionally `placement.yaml`). Re-running the command picks the answers up and runs, as one
-//! transaction over a snapshot of `ontology/`:
-//!
-//! 1. evidence check against the pinned checkout: every path exists at the commit, every
-//!    identifier-like symbol occurs in its file, excerpts are found (warning); old ids
-//!    (ALIASES.md) rewritten; new ids need a catalog row; near-duplicates of existing techniques
-//!    (dense cosine >= 0.88) are refused unless the row says why they differ (`similar_ok`)
-//! 2. apply: record + analysis + catalog rows (TECHNIQUES.md)
-//! 3. `tfa validate --strict` · `tfa build` · `tfa card build` (sticky) · placements
-//!    (`out/placement.yaml`, then `tfa onto place`) — ids still unplaced -> PLACE.md packet
-//! 4. `tfa card coverage` + `--placement` · `tfa onto index` (incremental, GPU under .gpu-lock)
-//! 5. `tfa onto eval`: recall@1 and recall@5 (all and technique scope) must not drop
-//!
-//! Any failure restores the snapshot (ontology/, generated docs, written analyses) and keeps the
-//! packet for another try; success marks the job done and logs it to work/onto-update/LOG.md.
 use crate::model::{self, file_key, is_url, RepoRec};
 use crate::unit::Outcome;
 use crate::util::Res;
@@ -44,13 +17,10 @@ pub struct Job {
     pub repo: String,
     pub url: String,
     pub commit: String,
-    /// add | refresh
-    pub kind: String,
-    /// refresh: the commit the record had
-    #[serde(default)]
+        pub kind: String,
+        #[serde(default)]
     pub old_commit: Option<String>,
-    /// packet | place | done
-    pub phase: String,
+        pub phase: String,
     pub checkout: String,
     #[serde(default)]
     pub applied: Option<String>,
@@ -61,8 +31,7 @@ pub struct CatalogRow {
     pub id: String,
     pub category: String,
     pub name: String,
-    /// why this is not the near-duplicate the dedupe gate found
-    #[serde(default)]
+        #[serde(default)]
     pub similar_ok: Option<String>,
 }
 
@@ -98,7 +67,6 @@ fn is_sha(s: &str) -> bool {
     s.len() == 40 && s.chars().all(|c| c.is_ascii_hexdigit()) && !s.chars().all(|c| c == '0')
 }
 
-/// `https://github.com/o/r(.git)(@sha)` | `o/r(@sha)` -> (owner/name, clone url, pinned sha?)
 pub fn parse_source(s: &str) -> Res<(String, String, Option<String>)> {
     let s = s.trim().trim_end_matches('/');
     let (body, pin) = match s.rsplit_once('@') {
@@ -120,7 +88,6 @@ pub fn parse_source(s: &str) -> Res<(String, String, Option<String>)> {
     Ok((repo.clone(), format!("https://github.com/{repo}.git"), pin))
 }
 
-/// Fetch `sha` (default: remote HEAD) shallowly into the cache checkout; returns (sha, checkout dir).
 pub fn fetch(root: &Path, repo: &str, url: &str, pin: Option<&str>, also: Option<&str>) -> Res<(String, PathBuf)> {
     let sha = match pin {
         Some(p) => p.to_string(),
@@ -161,7 +128,6 @@ fn save_job(d: &Path, j: &Job) -> Res {
     std::fs::write(d.join("job.json"), serde_json::to_string_pretty(j).unwrap()).map_err(|e| e.to_string())
 }
 fn today() -> String {
-    // civil date from the system clock (UTC), no extra dependency
     let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
     let z = secs / 86400 + 719468;
     let era = z.div_euclid(146097);
@@ -175,7 +141,6 @@ fn today() -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
-// ---------------------------------------------------------------- packets
 
 fn packet(root: &Path, j: &Job, key: &str) -> String {
     let d = job_dir(root, key);
@@ -259,9 +224,7 @@ fn place_packet(root: &Path, unplaced: &[String]) -> String {
     s
 }
 
-// ---------------------------------------------------------------- checks
 
-/// Identifier-like symbols (no spaces, >= 3 chars) must occur in the file; returns the last part checked.
 fn symbol_key(sym: &str) -> Option<String> {
     let s = sym.trim().trim_end_matches("()");
     if s.len() < 3 || s.chars().any(char::is_whitespace) || !s.chars().all(|c| c.is_ascii_alphanumeric() || "_:.#<>-/$@".contains(c)) {
@@ -291,7 +254,6 @@ fn read_yaml_list<T: for<'de> Deserialize<'de>>(p: &Path) -> Res<Vec<T>> {
     }
 }
 
-/// Check one job's answer against its checkout (nothing written).
 pub fn stage(root: &Path, j: &Job, key: &str, searcher: Option<&crate::onto_search::Searcher>) -> Res<Option<Staged>> {
     let out = job_dir(root, key).join("out");
     let rp = out.join(format!("{key}.yaml"));
@@ -306,7 +268,6 @@ pub fn stage(root: &Path, j: &Job, key: &str, searcher: Option<&crate::onto_sear
         warnings: vec![],
         rewrites: vec![],
     };
-    // old ids -> canonical
     let aliases = crate::validate::aliases(root);
     for (old, new) in &aliases {
         let re = regex::Regex::new(&format!(r"(?m)^(\s*-?\s*id:\s*['\x22]?){}(['\x22]?\s*)$", regex::escape(old))).unwrap();
@@ -315,7 +276,6 @@ pub fn stage(root: &Path, j: &Job, key: &str, searcher: Option<&crate::onto_sear
             st.rewrites.push(format!("{old} -> {new}"));
         }
     }
-    // new ids are promoted into the catalog (TECHNIQUES.md) on apply, so they are no longer `new`
     let re_new = regex::Regex::new(r"(?m)^(\s*)new:\s*true\s*$").unwrap();
     text = re_new.replace_all(&text, "${1}new: false").to_string();
     st.record = text.clone();
@@ -403,14 +363,12 @@ pub fn stage(root: &Path, j: &Job, key: &str, searcher: Option<&crate::onto_sear
     Ok(Some(st))
 }
 
-/// Nearest existing technique (technique-kind chunks) to `text`, by dense cosine.
 fn nearest(s: &crate::onto_search::Searcher, text: &str) -> Option<(String, f32)> {
     let qv = s.embed_query(text)?;
     let r = s.rank(text, Some("technique"), crate::onto_search::Mode::Dense, Some(&qv));
     r.first().map(|(i, sc, _)| (s.cs[*i].tech.clone(), *sc))
 }
 
-// ---------------------------------------------------------------- transaction
 
 fn snapshot(root: &Path, snap: &Path) -> Res {
     let _ = std::fs::remove_dir_all(snap);
@@ -447,7 +405,6 @@ fn restore(root: &Path, snap: &Path, written: &[(PathBuf, Option<Vec<u8>>)]) -> 
     Ok(())
 }
 
-/// recall@1 / recall@5 per (scope) of `tfa onto eval` (auto mode).
 fn recalls(o: &Outcome) -> BTreeMap<String, (f64, f64)> {
     o.data["results"]
         .as_array()
@@ -471,9 +428,8 @@ pub fn run(root: &Path, o: &Opts) -> Res<Outcome> {
     std::fs::create_dir(&lock).map_err(|_| format!("{} exists: another `tfa onto update` is running (remove it if not)", lock.display()))?;
     let _lock = Lock(lock);
     let mut log: Vec<String> = Vec::new();
-    // ---- new packets
     let mut made = Vec::new();
-    let mut targets: Vec<(String, String, Option<String>, String, Option<String>)> = Vec::new(); // repo, url, pin, kind, old
+    let mut targets: Vec<(String, String, Option<String>, String, Option<String>)> = Vec::new();
     for s in &o.sources {
         let (repo, url, pin) = parse_source(s)?;
         let key = file_key(&repo);
@@ -517,7 +473,6 @@ pub fn run(root: &Path, o: &Opts) -> Res<Outcome> {
         let _ = std::fs::remove_dir_all(d.join("out"));
         save_job(&d, &j)?;
         if j.kind == "refresh" {
-            // start the answer from the current record, re-pinned
             let cur = std::fs::read_to_string(root.join("ontology/repos").join(format!("{key}.yaml"))).unwrap_or_default();
             let re = regex::Regex::new(r"(?m)^commit:.*$").unwrap();
             std::fs::write(d.join("out").join(format!("{key}.yaml.draft")), re.replace(&cur, format!("commit: {sha}").as_str()).to_string()).map_err(|e| e.to_string())?;
@@ -526,7 +481,6 @@ pub fn run(root: &Path, o: &Opts) -> Res<Outcome> {
         made.push(d.join("PACKET.md").display().to_string());
         log.push(format!("{repo}: pinned {} -> packet {}", &sha[..12], d.join("PACKET.md").display()));
     }
-    // ---- ready answers
     let mut jobs: Vec<(String, Job)> = std::fs::read_dir(state(root))
         .map(|rd| rd.flatten().filter(|e| e.path().is_dir()).filter_map(|e| load_job(&e.path()).map(|j| (e.file_name().to_string_lossy().to_string(), j))).collect())
         .unwrap_or_default();
@@ -548,7 +502,6 @@ pub fn run(root: &Path, o: &Opts) -> Res<Outcome> {
 
 fn apply(root: &Path, o: &Opts, jobs: Vec<(String, Job)>, mut log: Vec<String>) -> Res<Outcome> {
     let queries = o.queries.clone().unwrap_or_else(|| root.join("evals/onto_search/queries.yaml"));
-    // dedupe gate + baseline search quality on the current ontology
     let searcher = crate::onto_search::Searcher::open(root, true).ok().filter(|s| s.dense_ready());
     if searcher.is_none() {
         log.push("note: embedding model/index unavailable: near-duplicate gate skipped".into());
@@ -618,9 +571,7 @@ fn apply(root: &Path, o: &Opts, jobs: Vec<(String, Job)>, mut log: Vec<String>) 
     }
 }
 
-/// Apply + gates. Ok(Some(eval summary)) committed, Ok(None) waiting for placements, Err -> roll back.
 fn transact(root: &Path, o: &Opts, staged: &[(String, Job, Staged)], queries: &Path, base: Option<&Outcome>, written: &mut Vec<(PathBuf, Option<Vec<u8>>)>, log: &mut Vec<String>) -> Res<Option<String>> {
-    // 2. apply
     let mut catalog = std::fs::read_to_string(root.join("ontology/TECHNIQUES.md")).map_err(|e| e.to_string())?;
     if !catalog.ends_with('\n') {
         catalog.push('\n');
@@ -641,7 +592,6 @@ fn transact(root: &Path, o: &Opts, staged: &[(String, Job, Staged)], queries: &P
         }
     }
     std::fs::write(root.join("ontology/TECHNIQUES.md"), catalog).map_err(|e| e.to_string())?;
-    // 3. validate, build, cards, placements
     let v = crate::validate::collect(root, true, false);
     if v.errors > 0 || v.warnings > 0 {
         let detail: Vec<&String> = v.lines.iter().filter(|l| l.starts_with("  E") || l.starts_with("  W") || l.starts_with("==")).take(12).collect();
@@ -686,7 +636,6 @@ fn transact(root: &Path, o: &Opts, staged: &[(String, Job, Staged)], queries: &P
         log.push(format!("{} (module, id) pairs need a placement: {}", pr.unplaced.len(), job_dir(root, &staged[0].0).join("PLACE.md").display()));
         return Ok(None);
     }
-    // 4. coverage + index
     let cov = crate::cards::coverage(root)?;
     if cov.verdict != "pass" {
         return Err(format!("card coverage: {}", cov.text.lines().last().unwrap_or("")));
@@ -699,7 +648,6 @@ fn transact(root: &Path, o: &Opts, staged: &[(String, Job, Staged)], queries: &P
     log.push("card coverage + placement: PASS".into());
     let ix = crate::onto_search::index(root, None, false)?;
     log.push(ix.text.clone());
-    // 5. search quality must not drop
     let Some(base) = base else { return Ok(Some("eval skipped".into())) };
     let now = crate::onto_search::eval(root, queries)?;
     let (b, n) = (recalls(base), recalls(&now));

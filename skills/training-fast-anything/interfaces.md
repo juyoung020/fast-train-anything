@@ -30,6 +30,10 @@ Lane entry point: `pub fn run(env: &Env, a: &<X>Args) -> Res<Outcome>` in your f
 | `tfa sol` | `SolArgs` | C2 | `.tfa/sol.json` (incl. device info) |
 | `tfa spec ask "<q>" --module m` | `SpecAskArgs` | C2 | append `.tfa/baseline/questions.jsonl` |
 | `tfa contract check [contract]` | `ContractCheckArgs` | D1 | stdout only |
+| `tfa contract request "<change>" --why ".." --module m [--kernel k]` | — | — | appends `- CR-<n> [open]` to SPEC.md `## Change requests` |
+| `tfa spec check [--only s]` | — | — | stdout; runs `spec/steps/*` |
+| `tfa glossary check [contract]` | — | — | stdout |
+| `tfa bootstrap` | — | — | SPEC.md, spec/steps/00_contract_check, `.tfa/no_comments.txt` (idempotent) |
 | `tfa native new [--worktrees --force]` | `NativeNewArgs` | D2 (+`codegen.rs`) | `native/**`, `.tfa/wt/<module>` |
 | `tfa card coverage --placement` | `CardCoverageArgs` | E2 (`card_coverage.rs`; plain `card coverage` stays in `cards.rs`) | stdout |
 | `tfa card audit [--prof --min-severity 0.02]` | `CardAuditArgs` | E3 | `.tfa/audit.json` |
@@ -92,7 +96,7 @@ Hints include "sentinel left -> output never written", "heldout only -> result d
 
 Agents get `FTA_ROLE=planner|worker|repair`, `FTA_MODULE=<m>`, `FTA_REFERENCE_ROOT=<dir>`. Workers run in `.tfa/wt/<module>` (native repo only).
 `hooks/hooks.json`: PreToolUse (Edit|Write|MultiEdit|NotebookEdit|Read|Grep|Glob|Bash) → `tfa hook pre-tool-use`; Stop/SubagentStop → `tfa hook stop`.
-The hook must be a no-op (exit 0, no output) outside a project with `.tfa/` — the plugin is installed for every session. Stop runs `cargo build` + `tfa verify --layers L1 --fast --module $FTA_MODULE` for worker/repair only; after 5 (`FTA_HOOK_MAX_STOPS`) consecutive blocks on the identical failure it lets the agent stop and writes `.tfa/stuck/<module>.json` for the repair role (cleared when L1 goes green).
+The hook must be a no-op (exit 0, no output) outside a project with `.tfa/` — the plugin is installed for every session. Stop blocks worker/repair while code under the agent's cwd has comments (no-comments rule); it runs `cargo build` + `tfa verify --layers L1 --fast --module $FTA_MODULE` for repair only (workers are never made to build or test); after 5 (`FTA_HOOK_MAX_STOPS`) consecutive blocks on the identical failure it lets the agent stop and writes `.tfa/stuck/<module>.json` for the repair role (cleared when L1 goes green).
 
 ## 9. Decisions made in T0 (where the plan was silent)
 

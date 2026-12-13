@@ -1,13 +1,3 @@
-//! `run` / `attach`: spawn (or attach to) the target, run collectors, stop at steady state or budget.
-//!
-//! Collectors:
-//! - GPU trace: CUPTI Activity via the injection library (`CUDA_INJECTION64_PATH` -> fta_gpu_trace
-//!   cdylib next to this exe). The injection writes a binary frame stream we tail live, which
-//!   feeds steady-state detection.
-//! - NVML device sampler (fta-nvml), CPU stack sampler (fta-cpu-prof, attached to the child pid).
-//! - attach: CUPTI cannot attach to a process that did not load our injection at start, so
-//!   `attach` collects CPU + NVML only (GPU trace only if the target was started under
-//!   `fta-prof run`'s injection — then its trace file is reused via --trace-file).
 use crate::analyze::Cfg as ACfg;
 use crate::output::{Bundle, RunInfo};
 use crate::steady::{self, Budget, LiveSteps, SteadyCfg, Stop};
@@ -30,13 +20,13 @@ pub struct Opts {
     pub steady_cfg: SteadyCfg,
     pub cpu_hz: u32,
     pub no_gpu: bool,
-    /// one line per finished step, written by the target (drives steady stop and steps/s)
-    pub steps_file: Option<PathBuf>,
-    /// recording phase: no measurement and no stop until this file exists (or `hold_budget_s`)
-    pub hold_until: Option<PathBuf>,
+        pub steps_file: Option<PathBuf>,
+        pub hold_until: Option<PathBuf>,
     pub hold_budget_s: f64,
-    /// env steps per training step (summary `env_per_s`)
-    pub env_per_step: Option<u64>,
+        pub env_per_step: Option<u64>,
+    pub skip_launches: u32,
+    pub hot_pcs: usize,
+    pub hot_lines: usize,
 }
 
 pub fn default_out() -> PathBuf {
@@ -44,7 +34,6 @@ pub fn default_out() -> PathBuf {
     PathBuf::from(".fta-prof").join(format!("run-{t}"))
 }
 
-/// Locate the injection library next to the executable (or FTA_PROF_INJECTION).
 pub fn injection_lib() -> Option<PathBuf> {
     if let Ok(p) = std::env::var("FTA_PROF_INJECTION") { return Some(PathBuf::from(p)).filter(|p| p.exists()); }
     let exe = std::env::current_exe().ok()?;
@@ -56,7 +45,6 @@ pub fn injection_lib() -> Option<PathBuf> {
     None
 }
 
-/// Live GPU-trace tail + step tracking.
 struct LiveGpu {
     path: PathBuf,
     tail: Option<fta_gpu_trace::format::Tail>,
@@ -73,7 +61,6 @@ impl LiveGpu {
         for r in &d.recs[self.seen..] {
             if r.kind == fta_gpu_trace::format::kind::KERNEL { self.steps.push_kernel(d.str(r.name), r.start); }
             else if r.kind == fta_gpu_trace::format::kind::MARKER {
-                // NVTX start (sub & 2) and end (sub & 4) arrive as separate records keyed by marker id (x)
                 if r.end > r.start { self.steps.push_nvtx(d.str(r.name), r.start, r.end); }
                 else if r.sub & 2 != 0 { self.open_markers.insert(r.x, (d.str(r.name).to_string(), r.start)); }
                 else if r.sub & 4 != 0 { if let Some((n, s0)) = self.open_markers.remove(&r.x) { self.steps.push_nvtx(&n, s0, r.start); } }
@@ -92,9 +79,6 @@ fn spawn(cmd: &[String], env: &[(String, String)], log: &Path) -> Result<Child, 
     c.spawn().map_err(|e| format!("spawn {}: {e}", cmd[0]))
 }
 
-/// Optional recording phase (`--hold-until`), then wait for exit / steady state / budget; returns why we
-/// stopped. The measurement budget starts after the hold. Steps come from `--steps-file` when given, else
-/// from the live GPU trace; steps of the hold phase are not used.
 fn supervise(child: &mut Child, budget_s: f64, live: &mut Option<LiveGpu>, o: &Opts, info: &mut RunInfo) -> Stop {
     let mut sf = o.steps_file.as_deref().map(crate::measure::StepsFile::new);
     if let Some(h) = &o.hold_until {
@@ -123,7 +107,6 @@ fn supervise(child: &mut Child, budget_s: f64, live: &mut Option<LiveGpu>, o: &O
 }
 fn f_path(o: &Opts) -> String { o.steps_file.as_ref().map(|p| p.display().to_string()).unwrap_or_default() }
 
-/// Ask the injection to flush (control file), wait until the trace file stops growing, then kill.
 fn stop_child(child: &mut Child, ctl: Option<&Path>, trace: &Path, grace: Duration) -> Option<i32> {
     if let Ok(Some(s)) = child.try_wait() { return s.code(); }
     if let Some(p) = ctl { let _ = fta_gpu_trace::control::send(p, "flush"); }
@@ -166,10 +149,8 @@ fn merge_cpu(s: &mut Session, info: &mut RunInfo, r: Option<std::thread::Result<
     }
 }
 
-/// One measured execution of the target. `deep` = env for the metrics phase.
 fn one_pass(o: &Opts, budget_s: f64, extra_env: &[(String, String)], counters: bool, info: &mut RunInfo) -> Result<(Session, Stop, Option<i32>), String> {
     std::fs::create_dir_all(&o.out).map_err(|e| e.to_string())?;
-    // keep part of the budget for stop/flush, decode, analysis and writing the outputs
     let reserve = (budget_s * 0.15).clamp(0.5, 8.0);
     let measure_s = (budget_s - reserve).max(budget_s * 0.5);
     let hold_s = if o.hold_until.is_some() { o.hold_budget_s.max(0.0) } else { 0.0 };
@@ -178,7 +159,6 @@ fn one_pass(o: &Opts, budget_s: f64, extra_env: &[(String, String)], counters: b
     let stop_file = o.out.join("gpu.ctl");
     let _ = std::fs::remove_file(&trace_file);
     let _ = std::fs::remove_file(&stop_file);
-    // in-process instrumentation outputs (fta-instr zones, fta_region.cuh kernel regions)
     let out_abs = std::path::absolute(&o.out).unwrap_or(o.out.clone());
     let (zone_file, region_file) = (out_abs.join("zones.fzn"), out_abs.join("regions.frg"));
     let _ = std::fs::remove_file(&zone_file);
@@ -192,7 +172,6 @@ fn one_pass(o: &Opts, budget_s: f64, extra_env: &[(String, String)], counters: b
             Some(lib) => {
                 env.push(("CUDA_INJECTION64_PATH".into(), lib.display().to_string()));
                 env.extend(fta_gpu_trace_env(&trace_file, &stop_file));
-                // in-target PM sampling (device counter time series) chained behind the trace injection
                 let m = if counters { metrics_injection_lib() } else { None };
                 if m.is_none() && counters { info.notes.push(format!("pm sampling off: {METRICS_HOW}")); }
                 if let Some(m) = m {
@@ -200,8 +179,6 @@ fn one_pass(o: &Opts, budget_s: f64, extra_env: &[(String, String)], counters: b
                     let _ = std::fs::remove_file(pm_file.with_extension("stop"));
                     env.push(("FTA_CHAIN_INJECTION".into(), m.display().to_string()));
                     env.push(("FTA_GPU_METRICS_PM_OUT".into(), pm_file.display().to_string()));
-                    // stop + disable PM sampling well before we stop the target: a process killed mid-sampling leaves
-                    // the teardown to the driver
                     env.push(("FTA_GPU_METRICS_PM_S".into(), format!("{:.2}", (hold_s + measure_s - 1.0).max(0.5))));
                 }
                 live = Some(LiveGpu { path: trace_file.clone(), tail: None, steps: LiveSteps::default(), seen: 0, open_markers: Default::default() });
@@ -238,7 +215,6 @@ fn one_pass(o: &Opts, budget_s: f64, extra_env: &[(String, String)], counters: b
     Ok((s, stop, code))
 }
 
-/// Env understood by the injection library (output stream + control file).
 fn fta_gpu_trace_env(trace: &Path, ctl: &Path) -> Vec<(String, String)> {
     vec![("FTA_TRACE_OUT".into(), trace.display().to_string()), ("FTA_TRACE_CTL".into(), ctl.display().to_string())]
 }
@@ -248,8 +224,6 @@ pub fn run(o: &Opts) -> Result<Bundle, String> {
     let t0 = Instant::now();
     let mut info = RunInfo { mode: o.mode.clone(), budget_s: o.budget_s, ..Default::default() };
     let deep = o.mode == "deep";
-    // GPU counters are device-exclusive: hold the machine-wide counter lock while PM sampling / replay run.
-    // Trace, NVML and CPU sampling never need it. Busy -> wait a bounded part of the budget, else go without.
     let mut lock = None;
     if !o.no_gpu {
         let wait = Duration::from_secs_f64((o.budget_s * 0.1).clamp(0.0, 10.0));
@@ -258,21 +232,18 @@ pub fn run(o: &Opts) -> Result<Bundle, String> {
             Err(e) => info.notes.push(crate::safety::skipped_note("pm-sampling", &e)),
         }
     }
-    // deep: the trace pass gets most of the budget, then a short replay pass on top-K kernels
     let trace_budget = if deep { (o.budget_s - o.deep_budget_s).max(o.budget_s * 0.5) } else { o.budget_s };
     let (mut s, stop, code) = one_pass(o, trace_budget, &[], lock.is_some(), &mut info)?;
     info.stop = stop.label();
     info.exit_code = code;
     if deep {
         let picks = pick_deep_kernels(&s, o.kernel.as_deref(), o.top_k);
-        // never replay/instrument a kernel whose launch could be pushed past the GPU timeout (TDR)
         let (picks, refused) = crate::safety::tdr_safe_kernels(&picks, &crate::safety::max_launch_ns(&s), crate::safety::tdr_delay_s());
         info.notes.extend(refused.into_iter().map(|r| format!("deep: {r}")));
         let left = (o.budget_s + info.hold_s - t0.elapsed().as_secs_f64()).min(o.deep_budget_s);
         if picks.is_empty() { info.notes.push("deep: no kernels to replay".into()); }
         else if left < 2.0 { info.notes.push("deep: budget exhausted before replay pass".into()); }
         else if lock.is_none() && { 
-            // still busy: wait for it with at most half of what is left, keep >= 2 s for the replay
             let wait = Duration::from_secs_f64((left * 0.5).min(left - 2.0).max(0.0));
             match crate::safety::CounterLock::acquire_within(wait) {
                 Ok(l) => { lock = Some(l); false }
@@ -286,6 +257,7 @@ pub fn run(o: &Opts) -> Result<Bundle, String> {
                     info.collectors.push(format!("deep ({} kernels, {} replay passes, range {:.0} ms, sass {:.0} ms, pc {:.0} ms / {} samples, {:.1} s wall)",
                         picks.len(), d.passes, d.range_ms, d.out.sass_ms, d.pc_ms, d.pc_samples, d.wall_s));
                     let hot = std::mem::take(&mut d.out.hot);
+                    let lines = std::mem::take(&mut d.out.hot_lines);
                     info.notes.extend(d.out.errors.iter().map(|e| format!("deep: {e}")));
                     for k2 in d.out.kernels.into_iter().filter(|k| !k.metrics.is_empty() || !k.stall.is_empty()) {
                         match s.kernels.iter_mut().find(|k| k.name == k2.name) {
@@ -294,13 +266,14 @@ pub fn run(o: &Opts) -> Result<Bundle, String> {
                         }
                     }
                     hot_findings(&mut s, &hot);
+                    hot_line_findings(&mut s, &lines);
                 }
                 Err(e) => info.notes.push(format!("deep: {e}")),
             }
             deep_static(o, &picks, &mut s, &mut info);
         }
     }
-    drop(lock); // counters done: let the next session have them
+    drop(lock);
     let may_probe = !o.no_gpu && o.budget_s + info.hold_s - t0.elapsed().as_secs_f64() > 4.0;
     attach_ceilings(&mut s, &mut info, may_probe);
     info.wall_s = (t0.elapsed().as_secs_f64() * 100.0).round() / 100.0;
@@ -310,7 +283,6 @@ pub fn run(o: &Opts) -> Result<Bundle, String> {
     Ok(b)
 }
 
-/// steps/s (steps file, else the analyzed steps) and measurement confidence.
 pub fn settle(b: &mut Bundle, c: &SteadyCfg) {
     let a = &b.analysis.steps;
     if b.run.steps_per_s <= 0.0 && a.median_ns > 0 {
@@ -322,8 +294,6 @@ pub fn settle(b: &mut Bundle, c: &SteadyCfg) {
     b.run.confidence = crate::measure::confidence(&b.run.stop, b.run.measured_steps, c.warmup + c.window, crate::measure::has_other_compute(&b.run.gpu_other_processes));
 }
 
-/// Ask the in-target PM sampler to stop and disable before the target is stopped (killing a process with
-/// PM sampling enabled leaves the teardown to the driver). Waits up to 1 s for `done`.
 fn pm_stop(pm_file: &Path, child: &mut Child) {
     let stop = pm_file.with_extension("stop");
     if std::fs::write(&stop, b"stop").is_err() { return; }
@@ -337,8 +307,6 @@ fn pm_stop(pm_file: &Path, child: &mut Child) {
     let _ = std::fs::remove_file(&stop);
 }
 
-/// PM-sampling series written by the chained injection (`pm.json`, kept in the output dir): one collector
-/// line with sample count and max / mean of each metric, or a note on failure.
 fn pm_summary(pm_file: &Path, info: &mut RunInfo) {
     let Ok(b) = std::fs::read(pm_file) else { return };
     let Ok(p) = serde_json::from_slice::<fta_gpu_metrics::pmrun::PmOut>(&b) else { return };
@@ -351,8 +319,6 @@ fn pm_summary(pm_file: &Path, info: &mut RunInfo) {
     info.collectors.push(format!("pm-sampling ({} samples @ {:.0} us{}; {})", p.start_ns.len(), p.interval_us, if p.overflow { ", overflow" } else { "" }, stats.join(", ")));
 }
 
-/// Roofline ceilings for this GPU: cached measurement, or (when `may_probe` and the budget
-/// allows) a one-time ~1 s probe after the target has stopped.
 fn attach_ceilings(s: &mut Session, info: &mut RunInfo, may_probe: bool) {
     if s.meta.gpu_name.is_empty() || !s.meta.ceilings.is_empty() { return; }
     let c = match crate::roofline::Ceilings::cached(&s.meta.gpu_name) {
@@ -366,14 +332,10 @@ fn attach_ceilings(s: &mut Session, info: &mut RunInfo, may_probe: bool) {
     if let Some(c) = c.filter(|c| c.gpu == s.meta.gpu_name) { s.meta.ceilings = c.to_meta(); }
 }
 
-/// Counter set for the deep pass (occupancy, bank conflicts, coalescing, SOL, FLOPs, local-memory traffic).
-/// `launch__*` statistics (waves, theoretical occupancy) are computed by the injection, not replayed.
 pub const DEEP_METRICS: &[&str] = fta_gpu_metrics::sets::DEEP;
 
-/// Error / note when the metrics injection (deep pass, PM sampling) is missing.
 pub const METRICS_HOW: &str = "metrics injection library not built: run `cargo build --release -p fta-gpu-metrics-inject` (tools/) or set FTA_PROF_METRICS_INJECTION";
 
-/// Locate the deep-mode injection library (`FTA_PROF_METRICS_INJECTION`, or next to this exe).
 pub fn metrics_injection_lib() -> Option<PathBuf> {
     if let Ok(p) = std::env::var("FTA_PROF_METRICS_INJECTION") { return Some(PathBuf::from(p)).filter(|p| p.exists()); }
     let exe = std::env::current_exe().ok()?;
@@ -382,11 +344,8 @@ pub fn metrics_injection_lib() -> Option<PathBuf> {
     [dir.to_path_buf(), dir.join(".."), dir.join("deps")].into_iter().map(|d| d.join(n)).find(|p| p.exists())
 }
 
-/// Registers / spills of the picked kernels from the target executable's own cubins (fta-gpu-static, no
-/// disassembly) so `register-spill` can fire in deep mode. Kernels in shared libraries are not covered.
 fn deep_static(o: &Opts, picks: &[String], s: &mut Session, info: &mut RunInfo) {
     let t = Instant::now();
-    // spill bytes come from the SASS (LDL/STL) pass; only the best-matching arch image is disassembled
     let opt = fta_gpu_static::Options { sass: true, target_sm: (s.meta.sm.0 > 0).then(|| s.meta.sm.0 * 10 + s.meta.sm.1), ..Default::default() };
     let Ok(rep) = fta_gpu_static::analyze_path(Path::new(&o.cmd[0]), &opt) else { return };
     let sm = (s.meta.sm.0 > 0).then(|| s.meta.sm.0 * 10 + s.meta.sm.1);
@@ -401,9 +360,6 @@ fn deep_static(o: &Opts, picks: &[String], s: &mut Session, info: &mut RunInfo) 
     if n > 0 { info.collectors.push(format!("static ({n} kernels, {:.0} ms)", t.elapsed().as_secs_f64() * 1e3)); }
 }
 
-/// `hot-instruction` findings: PC → SASS text (nvdisasm on the cubin the injection wrote) → source line,
-/// with the PC's stall reasons and executed-instruction count. Severity = kernel share of GPU time x the
-/// PC's share of the kernel's samples.
 fn hot_findings(s: &mut Session, hot: &[fta_gpu_metrics::deep::HotPc]) {
     let mut dis: std::collections::HashMap<String, std::collections::HashMap<(String, u64), String>> = Default::default();
     let gpu_ns: f64 = s.kernels.iter().map(|k| k.total_ns as f64).sum::<f64>().max(1.0);
@@ -430,7 +386,27 @@ fn hot_findings(s: &mut Session, hot: &[fta_gpu_metrics::deep::HotPc]) {
     }
 }
 
-/// nvdisasm a cubin: (function, pc offset) -> instruction text. Empty when nvdisasm is missing.
+fn hot_line_findings(s: &mut Session, lines: &[fta_gpu_metrics::deep::HotLine]) {
+    let gpu_ns: f64 = s.kernels.iter().map(|k| k.total_ns as f64).sum::<f64>().max(1.0);
+    for h in lines.iter().filter(|h| h.frac >= 0.02 && h.source != "(other lines)") {
+        let share = s.kernels.iter().find(|k| k.name == h.kernel).map(|k| k.total_ns as f64 / gpu_ns).unwrap_or(0.0);
+        let mut st: Vec<_> = h.stall.iter().collect();
+        st.sort_by(|a, b| b.1.cmp(a.1));
+        let tot: u32 = h.stall.values().sum::<u32>().max(1);
+        let stalls = st.iter().take(3).map(|(r, n)| format!("{r} {:.0}%", 100.0 * **n as f64 / tot as f64)).collect::<Vec<_>>().join(", ");
+        let src = if h.source == "?" { "no line info (build with -lineinfo)".to_string() } else { h.source.clone() };
+        s.findings.push(fta_prof_model::Finding {
+            id: "hot-line".into(),
+            severity: share * h.frac,
+            where_: format!("{} @ {src}", h.kernel),
+            evidence: format!("{:.1}% of the kernel's PC samples over {} SASS instructions (stalls: {stalls})", 100.0 * h.frac, h.pcs),
+            confidence: 0.7,
+            action: "this source line is where the kernel spends its time; fix the stall reason shown (per-PC detail: hot-instruction findings)".into(),
+            ..Default::default()
+        });
+    }
+}
+
 fn disassemble(cubin: &Path) -> std::collections::HashMap<(String, u64), String> {
     let mut m = std::collections::HashMap::new();
     let Some(tool) = fta_gpu_static::cuda_tool("nvdisasm") else { return m };
@@ -451,9 +427,6 @@ fn disassemble(cubin: &Path) -> std::collections::HashMap<(String, u64), String>
 
 pub struct DeepResult { pub out: fta_gpu_metrics::deep::DeepOut, pub passes: u32, pub range_ms: f64, pub pc_ms: f64, pub pc_samples: u64, pub wall_s: f64 }
 
-/// Deep pass: re-run the target with the metrics injection only (no trace). The injection range-profiles
-/// one launch of each picked kernel (kernel replay), then PC-samples, writes `deep/metrics.json` and we
-/// stop the target. Bounded by `secs` (the injection gets 85 % of it, the rest is start-up / teardown).
 pub fn deep_pass(o: &Opts, picks: &[String], secs: f64) -> Result<DeepResult, String> {
     let t = Instant::now();
     let lib = metrics_injection_lib().ok_or(METRICS_HOW)?;
@@ -469,6 +442,9 @@ pub fn deep_pass(o: &Opts, picks: &[String], secs: f64) -> Result<DeepResult, St
         ("FTA_GPU_METRICS_NKERNELS".into(), picks.len().to_string()),
         ("FTA_GPU_METRICS_SET".into(), DEEP_METRICS.join(",")),
         ("FTA_GPU_METRICS_BUDGET_S".into(), format!("{:.2}", secs * 0.85)),
+        ("FTA_GPU_METRICS_SKIP".into(), o.skip_launches.to_string()),
+        ("FTA_GPU_METRICS_HOT".into(), o.hot_pcs.to_string()),
+        ("FTA_GPU_METRICS_HOT_LINES".into(), o.hot_lines.to_string()),
     ];
     let mut child = spawn(&o.cmd, &env, &dir.join("target.log"))?;
     while !out.exists() && t.elapsed().as_secs_f64() < secs {
@@ -487,10 +463,44 @@ pub fn pick_deep_kernels(s: &Session, re: Option<&str>, k: usize) -> Vec<String>
     s.kernel_totals().into_iter().filter(|x| re.as_ref().is_none_or(|r| r.is_match(&x.name))).take(k.max(1)).map(|x| x.name).collect()
 }
 
-fn launch_record(pid: u32) -> PathBuf { PathBuf::from(".fta-prof").join("launch").join(format!("{pid}.json")) }
+fn launch_dir() -> PathBuf {
+    let env = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
+    if let Some(d) = env("FTA_PROF_LAUNCH_DIR") { return d; }
+    let base = if cfg!(windows) { env("LOCALAPPDATA") } else { env("XDG_CACHE_HOME").or_else(|| env("HOME").map(|h| h.join(".cache"))) };
+    base.unwrap_or_else(std::env::temp_dir).join("fta-prof").join("launch")
+}
+fn launch_record(pid: u32) -> PathBuf { launch_dir().join(format!("{pid}.json")) }
 
-/// Start a long-running target with the injection loaded but dormant (~zero overhead) so that
-/// `attach --pid` can switch the CUPTI trace on for a window later. Returns the pid.
+pub fn pid_alive(pid: u32) -> bool {
+    #[cfg(windows)]
+    {
+        extern "system" {
+            fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut std::ffi::c_void;
+            fn GetExitCodeProcess(h: *mut std::ffi::c_void, code: *mut u32) -> i32;
+            fn CloseHandle(h: *mut std::ffi::c_void) -> i32;
+        }
+        unsafe {
+            let h = OpenProcess(0x1000, 0, pid);
+            if h.is_null() { return false; }
+            let mut code = 0u32;
+            let ok = GetExitCodeProcess(h, &mut code) != 0;
+            CloseHandle(h);
+            ok && code == 259
+        }
+    }
+    #[cfg(not(windows))]
+    { Path::new(&format!("/proc/{pid}")).exists() || std::process::Command::new("kill").args(["-0", &pid.to_string()]).stderr(Stdio::null()).status().is_ok_and(|s| s.success()) }
+}
+
+fn clean_launch_records() {
+    let Ok(rd) = std::fs::read_dir(launch_dir()) else { return };
+    for e in rd.flatten() {
+        let p = e.path();
+        let Some(pid) = p.file_stem().and_then(|s| s.to_str()).and_then(|s| s.parse::<u32>().ok()) else { continue };
+        if p.extension().is_some_and(|x| x == "json") && !pid_alive(pid) { let _ = std::fs::remove_file(&p); }
+    }
+}
+
 pub fn launch(cmd: &[String], out: &Path) -> Result<u32, String> {
     if cmd.is_empty() { return Err("launch -- <cmd...>".into()); }
     std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
@@ -501,18 +511,14 @@ pub fn launch(cmd: &[String], out: &Path) -> Result<u32, String> {
     no_inherit_std_handles();
     let child = spawn(cmd, &env, &out.join("target.log"))?;
     let pid = child.id();
+    clean_launch_records();
     let rec = launch_record(pid);
     std::fs::create_dir_all(rec.parent().unwrap()).map_err(|e| e.to_string())?;
     std::fs::write(&rec, serde_json::json!({"pid": pid, "trace": trace, "ctl": ctl, "cmd": cmd}).to_string()).map_err(|e| e.to_string())?;
-    std::mem::forget(child); // keeps running after we exit
+    std::mem::forget(child);
     Ok(pid)
 }
 
-/// Profile a running process for `secs`. CUPTI cannot attach to a process that did not load our
-/// injection at start: a process started with `fta-prof launch` gets its dormant trace switched on
-/// for the window; any other process gets CPU sampling + NVML only.
-/// `secs` is the wall-clock budget of the window. With a GPU trace (process started by
-/// `fta-prof launch`) the window also ends at steady state (unless `steady` is false).
 pub fn attach(pid: u32, secs: f64, out: &Path, contract: Option<&Path>, hz: u32) -> Result<Bundle, String> {
     attach_with(pid, secs, out, contract, hz, true, &SteadyCfg::default())
 }
@@ -520,18 +526,23 @@ pub fn attach_with(pid: u32, secs: f64, out: &Path, contract: Option<&Path>, hz:
     std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
     let t0 = Instant::now();
     let mut info = RunInfo { mode: "attach".into(), budget_s: secs, ..Default::default() };
-    let rec: Option<serde_json::Value> = std::fs::read(launch_record(pid)).ok().and_then(|b| serde_json::from_slice(&b).ok());
+    clean_launch_records();
+    let rec: Option<serde_json::Value> = [launch_record(pid), PathBuf::from(".fta-prof").join("launch").join(format!("{pid}.json"))]
+        .iter().find_map(|p| std::fs::read(p).ok().and_then(|b| serde_json::from_slice(&b).ok()));
     let gpu = rec.as_ref().and_then(|r| Some((PathBuf::from(r["trace"].as_str()?), PathBuf::from(r["ctl"].as_str()?))));
-    // attach only switches the CUPTI activity trace on (multi-process safe): no counter lock needed
-    if gpu.is_none() { info.notes.push("attach: process was not started with `fta-prof launch`, so no CUPTI trace (CUPTI cannot attach later); CPU + NVML only".into()); }
+    if gpu.is_none() {
+        let msg = format!("attach: pid {pid} was not started with `fta-prof launch` (no record in {}), so no GPU kernel trace: CUPTI cannot attach to a running process. This window collects CPU + NVML only. For kernels, restart it with `fta-prof launch -- <cmd>` (then attach) or `fta-prof run -- <cmd>`.", launch_dir().display());
+        eprintln!("fta-prof: WARNING {msg}");
+        info.notes.push(msg);
+    }
     let mut s = Session::default();
     s.meta.cmd = rec.as_ref().and_then(|r| serde_json::from_value(r["cmd"].clone()).ok()).unwrap_or_else(|| vec![format!("pid:{pid}")]);
+    let t_on = fta_cpu_prof::now_ns();
     if let Some((_, ctl)) = &gpu { fta_gpu_trace::control::send(ctl, &format!("on {secs}")).map_err(|e| e.to_string())?; }
     let nv = nvml_start(&mut info);
     let budget = Budget::new(secs);
     let stop_h = fta_cpu_prof::StopHandle::new();
     let cpu = cpu_thread_stop(pid, hz, secs, Some(stop_h.clone()));
-    // live steps from the switched-on trace (skip what earlier windows left in the file)
     let mut live = gpu.as_ref().map(|(trace, _)| {
         let mut l = LiveGpu { path: trace.clone(), tail: fta_gpu_trace::format::Tail::open(trace).ok(), steps: LiveSteps::default(), seen: 0, open_markers: Default::default() };
         if let Some(t) = l.tail.as_mut() { let _ = t.poll(); l.seen = t.dec.out.recs.len(); }
@@ -547,7 +558,7 @@ pub fn attach_with(pid: u32, secs: f64, out: &Path, contract: Option<&Path>, hz:
         std::thread::sleep(Duration::from_millis(100));
         let _ = fta_gpu_trace::control::send(ctl, "flush");
         std::thread::sleep(Duration::from_millis(600));
-        let lo = s.cpu.iter().map(|c| c.ts_ns).min().unwrap_or(0);
+        let lo = s.cpu.iter().map(|c| c.ts_ns).min().map_or(t_on, |c| c.min(t_on));
         match fta_gpu_trace::format::read_file(trace) {
             Ok(d) => {
                 let mut g = Session::default();
@@ -573,15 +584,12 @@ pub fn finish(s: Session, contract: Option<&Path>, mut info: RunInfo) -> Result<
     Ok(crate::finalize(s, &cfg, c.as_ref(), info))
 }
 
-/// The long-lived child of `launch` must not inherit our stdout/stderr (a caller that waits for
-/// our output pipe, e.g. the MCP server, would otherwise block until the training ends).
 #[cfg(windows)]
 fn no_inherit_std_handles() {
     extern "system" {
         fn GetStdHandle(n: u32) -> *mut std::ffi::c_void;
         fn SetHandleInformation(h: *mut std::ffi::c_void, mask: u32, flags: u32) -> i32;
     }
-    // STD_OUTPUT_HANDLE = -11, STD_ERROR_HANDLE = -12, HANDLE_FLAG_INHERIT = 1
     for n in [-11i32 as u32, -12i32 as u32] {
         unsafe { let h = GetStdHandle(n); if !h.is_null() { SetHandleInformation(h, 1, 0); } }
     }

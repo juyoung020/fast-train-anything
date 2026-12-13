@@ -1,22 +1,11 @@
-//! Binary on-disk / pipe format written by the collector (hot path) and parsed by the CLI.
-//!
-//! Stream = sequence of frames `[tag: u32 LE][len: u32 LE][payload: len bytes]`.
-//! Frames are self-delimiting so a reader can tail a file that is still being written.
-//! Records are fixed-size [`RawRec`] (88 bytes, little-endian native layout) — no per-record
-//! allocation or text formatting on the hot path; strings are interned once (STR frames always
-//! precede the records that reference them).
-
 pub const MAGIC: &[u8; 8] = b"FTAGT001";
 pub const TAG_HEADER: u32 = 0;
 pub const TAG_STR: u32 = 1;
 pub const TAG_RECS: u32 = 2;
 pub const TAG_STATS: u32 = 3;
 pub const TAG_STATE: u32 = 4;
-/// op: id, start, end, thread (u64 each), name (u32 len + bytes), payload (u32 len + bytes)
 pub const TAG_OP: u32 = 5;
-/// live device segments: ts, requested, live bytes, live count, peak (u64), reason u8, n u32, n x (addr, bytes, alloc ts)
 pub const TAG_MEMSNAP: u32 = 6;
-/// clock pair: tsc, host ns, CUPTI ns
 pub const TAG_CALIB: u32 = 7;
 
 pub mod kind {
@@ -36,21 +25,6 @@ pub mod kind {
     pub const MEM: u8 = 14;
 }
 
-/// Fixed-size record. Field meaning depends on `kind`:
-/// - KERNEL: grid/block/smem_dyn/regs, x = graph node id, y = graph id
-/// - MEMCPY: sub = copy kind, src/dst = memory kinds, x = bytes
-/// - MEMSET: x = bytes, src = memory kind
-/// - SYNC: sub = sync type
-/// - RUNTIME/DRIVER: name = api name id, y = OS thread id, x = return value
-/// - MARKER: sub = flags (1 inst, 2 start, 4 end), x = marker id, y = thread id, start = timestamp
-/// - OVERHEAD: name = overhead kind name id, y = thread id
-/// - DEVICE: device id, name, x = global mem bytes, grid = [cc major, cc minor, SM count]
-/// - CONTEXT: ctx, device
-/// - GRAPH: sub = 1 graph created, 2 node created, 3 edge, 4 exec created, 5 graph cloned, 6 node cloned;
-///   x = node/exec id, y = graph id, end = dependency node / original node / original graph, src = node type, start = ts
-/// - GRAPH_LAUNCH: corr, x = exec id, y = thread, start = API entry ts
-/// - EXTCORR: x = external id (op id), corr = CUPTI correlation id
-/// - MEM: sub = 1 alloc, 2 free, 3 failed alloc; x = address, y = bytes, start = ts, end = thread, corr, name = API
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RawRec {
@@ -79,24 +53,20 @@ const _: () = assert!(REC_SIZE == 88);
 pub struct Header {
     pub version: u32,
     pub pid: u32,
-    /// CUPTI timestamp and Unix-epoch ns captured at the same instant (clock alignment).
-    pub cupti_ts: u64,
+        pub cupti_ts: u64,
     pub unix_ns: u64,
     pub cupti_version: u32,
 }
 
-/// Collector self-measurement (cumulative).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Stats {
     pub ts: u64,
-    /// ns spent inside our buffer-completed callback.
-    pub callback_ns: u64,
+        pub callback_ns: u64,
     pub records: u64,
     pub dropped: u64,
     pub buffers: u64,
 }
 
-/// Trace window state change (dormant ⇄ active), for on-demand sampling.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct StateChange { pub ts: u64, pub active: bool }
 
@@ -118,7 +88,6 @@ pub fn header_frame(out: &mut Vec<u8>, h: &Header) {
     frame(out, TAG_HEADER, &p);
 }
 
-/// Append one interned string to a STR payload buffer.
 pub fn push_str(payload: &mut Vec<u8>, id: u32, s: &[u8]) {
     payload.extend_from_slice(&id.to_le_bytes());
     payload.extend_from_slice(&(s.len() as u32).to_le_bytes());
@@ -128,7 +97,6 @@ pub fn push_str(payload: &mut Vec<u8>, id: u32, s: &[u8]) {
 pub fn recs_frame(out: &mut Vec<u8>, recs: &[RawRec]) {
     out.extend_from_slice(&TAG_RECS.to_le_bytes());
     out.extend_from_slice(&((recs.len() * REC_SIZE) as u32).to_le_bytes());
-    // SAFETY: RawRec is repr(C), Copy, no padding-dependent invariants; bytes are plain data.
     let bytes = unsafe { std::slice::from_raw_parts(recs.as_ptr() as *const u8, recs.len() * REC_SIZE) };
     out.extend_from_slice(bytes);
 }
@@ -149,7 +117,6 @@ pub fn state_frame(out: &mut Vec<u8>, s: &StateChange) {
 fn u32le(b: &[u8], o: usize) -> u32 { u32::from_le_bytes(b[o..o + 4].try_into().unwrap()) }
 fn u64le(b: &[u8], o: usize) -> u64 { u64::from_le_bytes(b[o..o + 8].try_into().unwrap()) }
 
-/// Decoded trace (accumulates across incremental `push` calls).
 #[derive(Debug, Default, Clone)]
 pub struct Decoded {
     pub header: Option<Header>,
@@ -159,8 +126,7 @@ pub struct Decoded {
     pub states: Vec<StateChange>,
     pub ops: Vec<OpRaw>,
     pub memsnaps: Vec<MemSnapRaw>,
-    /// (tsc, host ns, CUPTI ns)
-    pub calib: Vec<(u64, u64, u64)>,
+        pub calib: Vec<(u64, u64, u64)>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -173,7 +139,6 @@ impl Decoded {
     pub fn str(&self, id: u32) -> &str { self.strings.get(id as usize).map(|s| s.as_str()).unwrap_or("") }
 }
 
-/// Streaming decoder: feed arbitrary byte chunks; complete frames are decoded, partial tails kept.
 #[derive(Debug, Default)]
 pub struct Decoder { pending: Vec<u8>, pub out: Decoded }
 
@@ -185,8 +150,7 @@ impl std::error::Error for FormatError {}
 impl Decoder {
     pub fn new() -> Self { Self::default() }
 
-    /// Returns number of records decoded from this chunk.
-    pub fn push(&mut self, chunk: &[u8]) -> Result<usize, FormatError> {
+        pub fn push(&mut self, chunk: &[u8]) -> Result<usize, FormatError> {
         let mut buf = std::mem::take(&mut self.pending);
         let data: &[u8] = if buf.is_empty() { chunk } else { buf.extend_from_slice(chunk); &buf };
         let mut o = 0;
@@ -228,7 +192,6 @@ impl Decoder {
                 let n = p.len() / REC_SIZE;
                 self.out.recs.reserve(n);
                 for i in 0..n {
-                    // SAFETY: bounds checked; read_unaligned handles arbitrary alignment.
                     let r = unsafe { std::ptr::read_unaligned(p.as_ptr().add(i * REC_SIZE) as *const RawRec) };
                     self.out.recs.push(r);
                 }
@@ -252,13 +215,12 @@ impl Decoder {
                 self.out.memsnaps.push(MemSnapRaw { ts: u64le(p, 0), requested: u64le(p, 8), live_bytes: u64le(p, 16), live_count: u64le(p, 24), peak: u64le(p, 32), reason: p[40], segs });
             }
             TAG_CALIB if p.len() >= 24 => self.out.calib.push((u64le(p, 0), u64le(p, 8), u64le(p, 16))),
-            _ => {} // unknown frames are skipped (forward compatible)
+            _ => {}
         }
         Ok(0)
     }
 }
 
-/// Decode a whole file, streaming in 4 MiB chunks.
 pub fn read_file(path: &std::path::Path) -> std::io::Result<Decoded> {
     use std::io::Read;
     let mut f = std::fs::File::open(path)?;
@@ -272,12 +234,10 @@ pub fn read_file(path: &std::path::Path) -> std::io::Result<Decoded> {
     Ok(d.out)
 }
 
-/// Tails a growing trace file (for analyzing while the target runs).
 pub struct Tail { f: std::fs::File, pub dec: Decoder, buf: Vec<u8> }
 impl Tail {
     pub fn open(path: &std::path::Path) -> std::io::Result<Self> { Ok(Tail { f: std::fs::File::open(path)?, dec: Decoder::new(), buf: vec![0u8; 1 << 20] }) }
-    /// Read everything appended since last call. Returns new record count.
-    pub fn poll(&mut self) -> std::io::Result<usize> {
+        pub fn poll(&mut self) -> std::io::Result<usize> {
         use std::io::Read;
         let mut total = 0;
         loop {

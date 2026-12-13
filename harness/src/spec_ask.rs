@@ -1,8 +1,3 @@
-//! `tfa spec ask "<question>" --module m` — Task C2. A worker (who never sees the reference) asks for a
-//! spec detail. The question is appended to `.tfa/baseline/questions.jsonl` as
-//! `{"id","t","module","question","status":"open"}`; the planner answers by adding an entry to
-//! `spec.yaml` and appending `{"answer_to": <id>, "spec_keys": [...], "text": ...}` (never code). H1 relays
-//! the answer. `--wait S` polls up to S seconds for that answer line.
 use crate::native_cli::{Env, SpecAskArgs};
 use crate::unit::Outcome;
 use crate::util::{append_jsonl, now, read_jsonl, Res};

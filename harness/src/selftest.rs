@@ -1,6 +1,3 @@
-//! `tfa selftest`: plant wrong optimizations and confirm every checker rejects them,
-//! and confirm correct / within-tolerance ones pass. Uses the built-in `tfa __demo <variant>` JSONL server,
-//! so no Python is needed.
 use crate::benchx;
 use crate::numerics::{float_to_json, tensor_f, DType, Data};
 use crate::unit::{self, Outcome};
@@ -11,7 +8,6 @@ use std::fs;
 use std::io::{BufRead, Write};
 use std::path::Path;
 
-/// Reference function: y = x*s (f32), argmax over finite x, sum (f64). Empty x raises ValueError.
 fn reference(inp: &J) -> J {
     let Some(Ok(t)) = crate::numerics::as_tensor(&inp["x"]) else { return json!({"$error": "TypeError", "message": "x"}) };
     let Data::F(x) = t.data else { return json!({"$error": "TypeError"}) };
@@ -165,7 +161,6 @@ pub fn run(keep: bool) -> Res<Outcome> {
         let dir = base.join(p.variant);
         mk_project(&dir, &exe, p.variant)?;
         if p.variant == "table" {
-            // the cheat reads the recordings and hardcodes values in its source
             let cases = dir.join(".tfa/units/demo/cases.jsonl");
             std::env::set_var("TFA_SELFTEST_CASES", &cases);
             let lits = unit::recorded_literals(&read_jsonl(&cases)?, 20);
@@ -184,7 +179,6 @@ pub fn run(keep: bool) -> Res<Outcome> {
         };
         push(p.variant, ok, format!("{} — gate {} failed {:?}{extra}", p.why, g.verdict, fails), &mut results);
     }
-    // stale original, edited recordings, removed tests
     let dir = base.join("stale");
     mk_project(&dir, &exe, "correct")?;
     fs::write(dir.join("orig_demo.txt"), "changed\n").map_err(|e| e.to_string())?;
@@ -201,13 +195,11 @@ pub fn run(keep: bool) -> Res<Outcome> {
     let f = failed_checks(&g);
     push("edited_recordings", f.contains(&"recordings_untouched".to_string()), format!("{f:?}"), &mut results);
     push("tests_removed", f.contains(&"tests_not_reduced".to_string()), format!("{f:?}"), &mut results);
-    // ratchet: a known failure that now passes
     let dir = base.join("ratchet");
     mk_project(&dir, &exe, "correct")?;
     fs::write(dir.join(".tfa/units/demo/known-failures.txt"), "c00000\n").map_err(|e| e.to_string())?;
     let d = unit::diff(&dir, "demo", Default::default())?;
     push("ratchet_known_failure_passes", d.verdict == "fail" && !d.data["ratchet"].as_array().unwrap().is_empty(), d.text.lines().next().unwrap_or("").into(), &mut results);
-    // measurement traps (pure checkers)
     let mut m = BTreeMap::new();
     m.insert("kernel_ms".to_string(), 0.2);
     push("unsynced_gpu_timing", !benchx::micro_warnings(&m, 1.0).is_empty(), "kernel_ms without sync_ms".into(), &mut results);

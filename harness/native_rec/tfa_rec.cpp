@@ -1,27 +1,3 @@
-// tfa_rec.cpp - recorder runtime for C/C++ references (`tfa baseline` on a native entry).
-//
-// Linked into both builds that harness/native_rec/tfa_record.cmake makes of the user's sources:
-//   record build (-O0 -g -finstrument-functions): every user function entry/exit reaches
-//     tfa_enter_impl / tfa_exit_impl (via tfa_rec_stubs.S) with the function's CFA. The plan file,
-//     computed by `tfa` from the binary's DWARF, says which functions are step functions and where
-//     each boundary tensor lives (frame slot -> deref -> member offsets -> array / std::vector).
-//   speed build (user's optimisation flags, -fpatchable-function-entry=5,0): only the driver's entry
-//     is patched with `call tfa_tramp`; every driver call appends one line to the steps file.
-// Without TFA_REC_MODE in the environment the runtime does nothing.
-//
-// Environment (set by tfa):
-//   TFA_REC_MODE      discover | record | speed
-//   TFA_REC_PLAN      plan file (discover, record)
-//   TFA_REC_META      meta json written at the end (discover, record)
-//   TFA_REC_TRUTH     truth safetensors (record)          TFA_REC_RNG_OUT  rng safetensors (record)
-//   TFA_REC_K         driver calls to record (record)     TFA_REC_DONE     file written when finished
-//   TFA_REC_INJECT    rng safetensors whose draws replace the live draws
-//   TFA_REC_LOWP_FROM truth safetensors: each recorded call starts from its recorded inputs rounded to
-//                     low precision (TFA_REC_LOWP = auto | f32 | bf16 | f16); outputs rounded the same way
-//   TFA_REC_PERTURB_ULP  move the float inputs of the plan's `P` function by N f32 ulp at its first
-//                     call inside the driver
-//   TFA_REC_DISCOVER_S  discover mode: stop after this many seconds (default 20)
-//   TFA_REC_STEPS     steps file (speed)                  TFA_REC_DRIVER_RVA  hex RVA of the driver (speed)
 #include <cfloat>
 #include <cmath>
 #include <cstdint>
@@ -44,7 +20,7 @@ extern "C" char __executable_start;
 
 #define NI __attribute__((no_instrument_function))
 
-extern "C" void tfa_tramp();  // tfa_rec_stubs.S
+extern "C" void tfa_tramp();
 extern "C" {
 typedef void (*tfa_emit_fn)(void* ctx, const char* name, double v);
 typedef void (*tfa_roots_fn)(void* obj, tfa_emit_fn emit, void* ctx);
@@ -66,11 +42,11 @@ NI int dt_parse(const char* s) {
 struct Op { bool deref; int64_t add; };
 struct Leaf {
     std::string name;
-    std::string kind;  // term N: named-root adapter ("jsbsim")
-    int io = 3;        // 1 in, 2 out, 3 both
+    std::string kind;
+    int io = 3;
     bool writable = true;
     int dt = F64;
-    char term = 'A';   // A fixed array, V std::vector, S scalar, N named roots (adapter reads the object by name)
+    char term = 'A';
     std::vector<int64_t> dims;
     int64_t root = 0;
     std::vector<Op> ops;
@@ -84,7 +60,7 @@ struct Fn {
     std::vector<Leaf> leaves;
     uint64_t calls = 0, calls_recorded = 0, bytes = 0, pre = 0;
     bool capped = false;
-    std::vector<std::vector<int64_t>> shape;  // per leaf, first recorded call
+    std::vector<std::vector<int64_t>> shape;
     std::vector<char> shape_set;
 };
 
@@ -132,7 +108,6 @@ struct Store {
     }
 };
 
-// ---- minimal safetensors reader (inject / lowp)
 struct StRead {
     std::vector<char> buf;
     size_t base = 0;
@@ -151,7 +126,6 @@ struct StRead {
         memcpy(&hl, buf.data(), 8);
         std::string h(buf.data() + 8, hl);
         base = 8 + hl;
-        // parse {"name":{"dtype":"F64","shape":[..],"data_offsets":[a,b]},...}
         size_t i = 0;
         while ((i = h.find('"', i)) != std::string::npos) {
             size_t j = h.find('"', i + 1);
@@ -181,7 +155,6 @@ struct StRead {
     NI const char* ptr(const E* e) const { return buf.data() + base + e->a; }
 };
 
-// ---- low precision
 NI float bf16_round(float x) {
     if (std::isnan(x)) return x;
     uint32_t u;
@@ -190,15 +163,14 @@ NI float bf16_round(float x) {
     memcpy(&x, &u, 4);
     return x;
 }
-NI float f16_round(float x) {  // round to the nearest binary16 value (kept in a float)
+NI float f16_round(float x) {
     if (!std::isfinite(x) || x == 0) return x;
     int e;
     std::frexp(x, &e);
     int sh = e - 11;
-    if (sh < -24) sh = -24;  // subnormals
+    if (sh < -24) sh = -24;
     return (float)(std::nearbyint(std::ldexp((double)x, -sh)) * std::ldexp(1.0, sh));
 }
-// level: 0 none, 1 f32, 2 bf16, 3 f16
 NI void round_buf(void* p, int dt, size_t n, int level) {
     if (!level) return;
     if (dt == F64) {
@@ -207,7 +179,7 @@ NI void round_buf(void* p, int dt, size_t n, int level) {
             float f = (float)d[i];
             if (level == 2) f = bf16_round(f);
             if (level == 3) f = f16_round(f);
-            if (std::isfinite(f) || !std::isfinite(d[i])) d[i] = f;  // out of the low format's range: kept
+            if (std::isfinite(f) || !std::isfinite(d[i])) d[i] = f;
         }
     } else if (dt == F32) {
         float* d = (float*)p;
@@ -215,10 +187,7 @@ NI void round_buf(void* p, int dt, size_t n, int level) {
     }
 }
 
-// ---- named roots: adapters register per kind (static initializers, before init())
 NI std::map<std::string, tfa_roots_fn>& roots_reg() { static std::map<std::string, tfa_roots_fn> m; return m; }
-// one layout per (function, leaf): element i is always the same name; names first seen later are appended,
-// names absent from a call are NaN; finish() pads every recorded vector to the final length
 struct RootLayout { std::unordered_map<std::string, size_t> idx; std::vector<std::string> names; };
 struct RootsOut { std::vector<double> v; RootLayout* lay; };
 NI void roots_emit(void* ctx, const char* name, double v) {
@@ -231,7 +200,6 @@ NI void roots_emit(void* ctx, const char* name, double v) {
     o->v[i] = v;
 }
 
-// ---- state
 struct Frame { int fn; char* cfa; uint64_t call; bool rec; };
 struct RngKey { int caller; int kind; bool operator<(const RngKey& o) const { return caller != o.caller ? caller < o.caller : kind < o.kind; } };
 struct RngSite { uint64_t calls = 0, draws = 0; std::map<uint64_t, std::vector<uint64_t>> per_call; uint64_t last_call = ~0ull; };
@@ -239,7 +207,7 @@ const char* RNG_KIND[] = {"rand", "minstd_rand0", "minstd_rand", "mt19937", "mt1
 const int RNG_DT[] = {I32, U32, U32, U32, U64};
 
 struct Rt {
-    int mode = 0;  // 0 off, 1 discover, 2 record, 3 speed
+    int mode = 0;
     bool ready = false, finished = false;
     uintptr_t base = 0;
     std::vector<Fn> fns;
@@ -256,12 +224,12 @@ struct Rt {
     std::string inject_first_miss;
     StRead lowp_src;
     bool lowp = false;
-    int lowp_kind = 0;  // 0 auto, 1 f32, 2 bf16, 3 f16
+    int lowp_kind = 0;
     int perturb_ulp = 0;
     bool perturbed = false;
     std::map<std::pair<int, int>, uint64_t> edges;
-    std::map<std::string, RootLayout> root_names;  // "<fn>/<leaf>" -> element names
-    std::vector<std::pair<size_t, std::string>> root_tensors;  // truth index -> layout key
+    std::map<std::string, RootLayout> root_names;
+    std::vector<std::pair<size_t, std::string>> root_tensors;
     std::vector<int> first_order;
     std::vector<char> seen;
     double t0 = 0, discover_s = 20;
@@ -269,10 +237,9 @@ struct Rt {
     size_t max_bytes_fn = 64ull << 20, max_bytes = 3ull << 30;
     std::string meta_path, truth_path, rng_path, done_path, note;
     double record_s = 0;
-    // speed
     FILE* steps = nullptr;
     uint64_t steps_n = 0;
-    bool in_rt = false;  // reentrancy guard
+    bool in_rt = false;
 };
 Rt* R = nullptr;
 
@@ -300,7 +267,6 @@ NI bool load_plan(Rt& r, const char* path) {
             uint64_t rva = strtoull(p + 2, nullptr, 16);
             for (size_t i = 0; i < r.fns.size(); i++) if (r.fns[i].rva == rva) r.driver = (int)i;
             r.note += "";
-            // driver may precede its F line; resolve after
             if (r.driver < 0) r.driver = -(int)(rva & 0x7fffffff) - 2;
         } else if (p[0] == 'P' && p[1] == ' ') {
             uint64_t rva = strtoull(p + 2, nullptr, 16);
@@ -358,7 +324,6 @@ NI bool load_plan(Rt& r, const char* path) {
     return true;
 }
 
-// address of a leaf's data and its element count; false if unreachable this call
 NI bool leaf_addr(const Leaf& l, char* cfa, char** out, int64_t* n) {
     char* a = cfa + l.root;
     for (auto& op : l.ops) {
@@ -415,12 +380,12 @@ NI bool capture(Rt& r, Fn& fn, Frame& fr, bool in) {
     const char* io = in ? "in" : "out";
     bool moved = false;
     std::vector<char> tmp;
-    if (in) {  // budget for the whole call (inputs and outputs) checked up front
+    if (in) {
         size_t need = 0;
         for (auto& l : fn.leaves) {
             char* a;
             int64_t n;
-            if (l.term == 'N') continue;  // size known only after reading; capped below by max_bytes
+            if (l.term == 'N') continue;
             if (leaf_addr(l, fr.cfa, &a, &n)) need += (size_t)n * DT_SZ[l.dt] * ((l.io & 1) + ((l.io >> 1) & 1));
         }
         if (fn.bytes + need > r.max_bytes_fn || r.truth.data.size() + need > r.max_bytes) { fn.capped = true; return false; }
@@ -432,8 +397,7 @@ NI bool capture(Rt& r, Fn& fn, Frame& fr, bool in) {
         int64_t n;
         if (!leaf_addr(l, fr.cfa, &a, &n)) continue;
         RootsOut ro;
-        if (l.term == 'N') {  // named roots: the adapter lists the object's values; read-only (not restored)
-            // only once training runs: before that the object may be half-built (getters can assert)
+        if (l.term == 'N') {
             if (r.driver_calls == 0) continue;
             auto it = roots_reg().find(l.kind);
             if (it == roots_reg().end()) continue;
@@ -447,9 +411,6 @@ NI bool capture(Rt& r, Fn& fn, Frame& fr, bool in) {
             if (!n) continue;
         }
         size_t len = (size_t)n * DT_SZ[l.dt];
-        // start this call from its recorded inputs at low precision; not for a function with a named root:
-        // its object cannot be restarted per call, so rounded inputs would accumulate along the run
-        // (its low-precision outputs are its recorded outputs rounded)
         if (in && r.lowp && !fn_named(fn)) {
             const StRead::E* e = r.lowp_src.get(tname(fn, "in", l, fr.call));
             if (e && e->b - e->a == len && l.writable) {
@@ -457,8 +418,6 @@ NI bool capture(Rt& r, Fn& fn, Frame& fr, bool in) {
                 round_buf(a, l.dt, (size_t)n, lowp_level(r, fn, l.dt));
             }
         }
-        // perturbation: nonzero float elements move by N f32 ulp (zeros stay: a step below every scale is
-        // absorbed); the first call of the function that has any nonzero element is the perturbed one
         if (in && r.perturb_ulp && !r.perturbed && fr.fn == r.perturb_fn && r.driver_calls > 0 && l.writable) {
             if (l.dt == F64) for (int64_t j = 0; j < n; j++) { double* d = (double*)a + j; if (*d == 0) continue; float f = (float)std::fabs(*d); double sp = (double)(std::nextafter(f, INFINITY) - f); *d += (*d > 0 ? 1 : -1) * sp * r.perturb_ulp; moved = true; }
             if (l.dt == F32) for (int64_t j = 0; j < n; j++) { float* d = (float*)a + j; if (*d == 0) continue; for (int u = 0; u < r.perturb_ulp; u++) *d = std::nextafter(*d, *d > 0 ? INFINITY : -INFINITY); moved = true; }
@@ -474,8 +433,6 @@ NI bool capture(Rt& r, Fn& fn, Frame& fr, bool in) {
         r.truth.add(tname(fn, io, l, fr.call), l.dt, sh, src, len);
         fn.bytes += len;
         if (!in && r.lowp && l.writable) {
-            // the rest of the run continues from the recorded (full precision) outputs: state that cannot be
-            // restarted per call (named roots, unrecorded members) then follows the reference trajectory
             const StRead::E* e = r.lowp_src.get(tname(fn, "out", l, fr.call));
             if (e && e->b - e->a == len) memcpy(a, r.lowp_src.ptr(e), len);
         }
@@ -550,7 +507,7 @@ NI void finish(Rt& r) {
     r.record_s = now_s() - r.t0;
     if (r.mode == 2) {
         for (auto& f : r.fns) if (f.rec) f.calls_recorded = std::min(f.calls_recorded, f.calls);
-        if (!r.root_tensors.empty()) {  // named-root vectors padded (NaN) to their layout's final length
+        if (!r.root_tensors.empty()) {
             Store s2;
             size_t j = 0;
             for (size_t i = 0; i < r.truth.idx.size(); i++) {
@@ -605,7 +562,7 @@ NI void init() {
     r.t0 = now_s();
     r.mode = !strcmp(m, "discover") ? 1 : !strcmp(m, "record") ? 2 : !strcmp(m, "speed") ? 3 : 0;
     auto env = [](const char* n) { const char* v = getenv(n); return std::string(v ? v : ""); };
-    if (r.mode == 3) return;  // speed: patched lazily by the static initializer below
+    if (r.mode == 3) return;
     if (r.mode == 0) return;
     if (!load_plan(r, env("TFA_REC_PLAN").c_str())) { fprintf(stderr, "tfa_rec: cannot read plan %s\n", env("TFA_REC_PLAN").c_str()); r.mode = 0; return; }
     r.meta_path = env("TFA_REC_META");
@@ -628,7 +585,6 @@ NI void init() {
     r.ready = true;
 }
 
-// ---- speed build: patch the driver's entry
 NI void speed_patch() {
     const char* m = getenv("TFA_REC_MODE");
     if (!m || strcmp(m, "speed")) return;
@@ -662,7 +618,7 @@ NI void speed_patch() {
 
 struct SpeedInit { NI SpeedInit() { speed_patch(); } } speed_init_obj;
 
-}  // namespace
+}
 
 extern "C" {
 
@@ -674,7 +630,7 @@ NI void tfa_step_tick() {
     fflush(R->steps);
 }
 
-NI void tfa_enter_impl(void* fnp, void* /*site*/, char* rsp, char* rbp) {
+NI void tfa_enter_impl(void* fnp, void* , char* rsp, char* rbp) {
     if (!R) { init(); if (!R) return; }
     Rt& r = *R;
     if (!r.ready || r.finished || r.in_rt) return;
@@ -707,14 +663,13 @@ NI void tfa_enter_impl(void* fnp, void* /*site*/, char* rsp, char* rbp) {
     r.in_rt = false;
 }
 
-NI void tfa_exit_impl(void* fnp, void* /*site*/, char* /*rsp*/, char* /*rbp*/) {
+NI void tfa_exit_impl(void* fnp, void* , char* , char* ) {
     if (!R || !R->ready || R->finished || R->in_rt) return;
     Rt& r = *R;
     if (r.stack.empty()) return;
     auto it = r.by_addr.find((uintptr_t)fnp);
     if (it == r.by_addr.end()) return;
     r.in_rt = true;
-    // unwind frames skipped by exceptions / longjmp
     while (!r.stack.empty() && r.stack.back().fn != it->second) r.stack.pop_back();
     if (r.stack.empty()) { r.in_rt = false; return; }
     Frame fr = r.stack.back();
@@ -737,7 +692,6 @@ NI unsigned long long tfa_rng_draw(int kind, unsigned long long value) {
     Rt& r = *R;
     int caller = r.stack.empty() ? -1 : r.stack.back().fn;
     uint64_t c = caller < 0 ? 0 : r.fns[caller].calls - 1;
-    // the caller's current call: the innermost frame of that function
     if (caller >= 0) c = r.stack.back().call;
     RngKey key{caller, kind};
     RngSite& s = r.rng[key];
@@ -766,4 +720,4 @@ NI unsigned long long tfa_rng_draw(int kind, unsigned long long value) {
 #undef rand
 NI int tfa_rand(void) { return (int)tfa_rng_draw(0, (unsigned long long)rand()); }
 
-}  // extern "C"
+}

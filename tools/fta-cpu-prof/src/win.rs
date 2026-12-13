@@ -1,17 +1,3 @@
-//! Windows backend — user-mode sampler (no admin needed).
-//!
-//! Per tick: one `NtQuerySystemInformation(SystemProcessInformation)` snapshot gives every
-//! thread's scheduler state (Running/Ready/Waiting + KWAIT_REASON), context-switch counter and
-//! the process page-fault counter; system-wide Ready threads measure run-queue pressure.
-//! Then each target thread is suspended, its context read, unwound by our own .pdata
-//! unwinder (`unwind.rs`) and — for CPython threads — its Python frames read from the
-//! interpreter (`pyframes.rs`). A waiting thread whose context-switch count did not move since
-//! its last walk has not run, so its previous stack is reused without suspending it.
-//! Names are resolved after the run from the modules' PDBs (`pdb.rs`) or export tables.
-//!
-//! ETW (kernel SampledProfile/CSwitch/ReadyThread) needs an elevated token. Elevation is
-//! detected and reported; v1 always uses this user-mode path.
-
 use crate::classify::{is_interpreter_module, OsWait};
 use crate::pe::{self, RuntimeFunction};
 use crate::pyframes::{Mem, PyReader};
@@ -72,8 +58,7 @@ struct ModInfo { base: *mut c_void, size: u32, entry: *mut c_void }
 pub(crate) const PROCESS_QUERY_INFORMATION: u32 = 0x0400;
 pub(crate) const PROCESS_VM_READ: u32 = 0x0010;
 pub(crate) const SYNCHRONIZE: u32 = 0x0010_0000;
-pub(crate) const THREAD_ACCESS: u32 = 0x0002 | 0x0008 | 0x0800; // SUSPEND_RESUME | GET_CONTEXT | QUERY_LIMITED_INFORMATION
-/// Max stack walks per tick: bounds sampler cost when hundreds of threads are busy.
+pub(crate) const THREAD_ACCESS: u32 = 0x0002 | 0x0008 | 0x0800;
 const WALK_BUDGET: usize = 24;
 const CONTEXT_CONTROL_INTEGER: u32 = 0x0010_0003;
 
@@ -87,7 +72,6 @@ pub fn qpc_ns() -> u64 {
     }
 }
 
-/// CPU time (user + kernel, ns) used so far by this (profiler) process.
 pub fn self_cpu_ns() -> u64 {
     let (mut c, mut e, mut k, mut u) = (0u64, 0u64, 0u64, 0u64);
     unsafe { GetProcessTimes(GetCurrentProcess(), &mut c, &mut e, &mut k, &mut u) };
@@ -169,17 +153,16 @@ struct Thr {
     frames: Vec<u32>,
 }
 
-/// Parsed per-thread row of one snapshot.
 #[derive(Clone, Copy)]
 pub(crate) struct Row { pub(crate) tid: u32, pub(crate) state: u32, pub(crate) wait: u32, pub(crate) cs: u32 }
 
 pub(crate) fn os_wait(kwait: u32) -> OsWait {
     match kwait {
-        4 | 11 => OsWait::Sleep,             // DelayExecution / WrDelayExecution
-        1 | 2 | 8 | 9 => OsWait::PageIn,     // FreePage / PageIn / WrFreePage / WrPageIn
-        5 | 12 => OsWait::Unknown,          // Suspended: almost always our own SuspendThread
-        15 => OsWait::Queue,                 // WrQueue (thread-pool / IOCP idle)
-        0 | 6 | 7 | 13 | 37 => OsWait::Object, // Executive / UserRequest / WrExecutive / WrUserRequest / WrAlertByThreadId
+        4 | 11 => OsWait::Sleep,
+        1 | 2 | 8 | 9 => OsWait::PageIn,
+        5 | 12 => OsWait::Unknown,
+        15 => OsWait::Queue,
+        0 | 6 | 7 | 13 | 37 => OsWait::Object,
         _ => OsWait::Unknown,
     }
 }
@@ -237,7 +220,6 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
     };
     rep.pmu = PmuCounters { available: false, reason: "Windows PMU counters need an elevated ETW kernel session with PMC sources; not collected by the user-mode backend".into(), ..Default::default() };
 
-    // the sampler must not be starved by an oversubscribed target (it sleeps most of each period)
     unsafe { SetThreadPriority(GetCurrentThread(), 15) };
     let t_start = Instant::now();
     let t0_ns = qpc_ns();
@@ -259,14 +241,12 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
         let every = Duration::from_millis(50);
         std::thread::Builder::new().name("fta-cpu-snapshot".into()).spawn(move || snapshot_loop(pid, sh, st, every)).map_err(|e| e.to_string())?
     };
-    // wait for the first snapshot
     while shared.lock().unwrap().seq == 0 && !snap_thread.is_finished() { std::thread::sleep(Duration::from_millis(1)); }
 
     while !exited {
         if should_stop(cfg) { break; }
         if let Some(d) = cfg.duration { if t_start.elapsed() >= d { break; } }
         if unsafe { WaitForSingleObject(hproc, 0) } == 0 { exited = true; }
-        // pace
         next += period_ns;
         let now = qpc_ns();
         if next > now {
@@ -279,11 +259,10 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
                 }
             }
         } else if now - next > 50 * period_ns {
-            next = now; // fell far behind: don't burst
+            next = now;
         }
         let tick_start = qpc_ns();
 
-        // ---- latest scheduler snapshot (background thread, ~20 Hz: a full system snapshot is ms-scale)
         {
             let g = shared.lock().unwrap();
             if let Some(e) = &g.err { return Err(e.clone()); }
@@ -296,14 +275,12 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
                 last_pf = g.pf;
                 sys_ready_sum += g.sys_ready as u64;
                 snaps += 1;
-                // run-queue view of the scheduler itself: Running + Ready target threads
                 let rn = target_runnable(&rows);
                 if rn > cores { rep.oversubscribed_ticks += 1; }
                 rep.max_runnable = rep.max_runnable.max(rn);
                 runnable_sum += rn as u64;
             }
         }
-        // ---- modules / python discovery
         let need_mods = mods.last_refresh.map(|t| t.elapsed() > Duration::from_millis(if py.is_none() { 100 } else { 1000 })).unwrap_or(true);
         if need_mods { mods.refresh(hproc); }
         if cfg.python && py.is_none() && py_tried_at.map(|t| t.elapsed() > Duration::from_millis(100)).unwrap_or(true) {
@@ -316,17 +293,14 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
             if tick % 50 == 0 || rows.iter().any(|row| !threads.contains_key(&row.tid)) { r.refresh_threads(&mem); }
         }
 
-        // ---- per thread: instantaneous state = (cycles consumed since last tick?) + (PC at a syscall?)
         let ts = qpc_ns();
-        // one GIL read per tick: who holds it right now
         let gil_now = py.as_ref().and_then(|r| r.gil_holder(&mem));
         let mut runnable = 0u32;
         let mut walks = 0usize;
         let nrows = rows.len();
         for k in 0..nrows {
-            // rotate the start so a capped walk budget is shared fairly between threads
             let row = rows[(k + tick as usize) % nrows];
-            if matches!(row.state, 4 | 0) { continue; } // terminated / initialized
+            if matches!(row.state, 4 | 0) { continue; }
             let thr = threads.entry(row.tid).or_insert_with(|| {
                 let h = unsafe { OpenThread(THREAD_ACCESS, 0, row.tid) };
                 if !h.is_null() {
@@ -353,10 +327,8 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
             let snap_hint = if row.state == 5 { os_wait(row.wait) } else { OsWait::Object };
             let (state, hint);
             if !ran && thr.has_stack {
-                // did not run since the last tick: same stack, still blocked (or queued)
                 if snap_ready && !thr.last_in_syscall { state = ring::ST_READY; hint = 0; } else { state = ring::ST_WAITING; hint = snap_hint.to_u8(); }
             } else if (walks >= WALK_BUDGET || qpc_ns() - tick_start > 2 * period_ns) && thr.has_stack {
-                // over this tick's walk budget (many busy threads): keep the last stack, state from cycles/snapshot
                 if snap_ready { state = ring::ST_READY; hint = 0; } else if thr.last_in_syscall { state = ring::ST_WAITING; hint = snap_hint.to_u8(); } else { state = ring::ST_RUNNING; hint = 0; }
             } else {
                 walks += 1;
@@ -364,7 +336,6 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
                 thr.last_in_syscall = in_sys;
                 if in_sys { state = ring::ST_WAITING; hint = snap_hint.to_u8(); } else { state = ring::ST_RUNNING; hint = 0; }
                 if let Some(r) = py.as_mut() { r.stack(&mem, row.tid, &mut pyst); } else { pyst.clear(); }
-                // splice: native leaf frames up to the first interpreter frame, then Python frames
                 ids.clear();
                 for (i, &a) in native.iter().enumerate() {
                     ids.push(frames.native_id_deferred(a));
@@ -397,7 +368,6 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
     snap_stop.store(true, Ordering::Relaxed);
     let _ = snap_thread.join();
     let wall_ns = qpc_ns() - t0_ns;
-    // resolve names now that the run is over (module list snapshot + PDBs on disk)
     mods.refresh(hproc);
     frames.resolve_pending(|addr| symbolize(&mem, &mut mods, addr));
     let mut thread_cswitch = HashMap::new();
@@ -405,7 +375,6 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
         rep.context_switches += t.last_cs.wrapping_sub(t.first_cs) as u64;
         thread_cswitch.insert(*tid, t.last_cs.wrapping_sub(t.first_cs) as u64);
         if !t.h.is_null() {
-            // names set after the thread was first seen (e.g. by the thread itself) count too
             if !thread_names.contains_key(tid) {
                 let mut d: *mut u16 = std::ptr::null_mut();
                 unsafe {
@@ -451,7 +420,6 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
 }
 
 /// Locate the CPython runtime in the target: 3.13+ via the `PyRuntime` section (`_Py_DebugOffsets`),
-/// 3.10–3.12 via the exported `_PyRuntime` + per-version offset table.
 pub(crate) fn find_python(mem: &ProcMem, mods: &Modules) -> (Option<PyReader>, PythonInfo) {
     let mut info = PythonInfo { reason: "no CPython interpreter module seen".into(), ..Default::default() };
     for m in mods.list.iter().filter(|m| m.is_interp) {
@@ -460,7 +428,7 @@ pub(crate) fn find_python(mem: &ProcMem, mods: &Modules) -> (Option<PyReader>, P
         if let Some(s) = pe.sections.iter().find(|s| s.name.starts_with(b"PyRuntim")) {
             match PyReader::new(mem, m.base + s.va as u64) {
                 Ok(r) => { info.version = r.version(); info.frames_recovered = true; info.reason = format!("_Py_DebugOffsets found in {}", m.name); return (Some(r), info); }
-                Err(e) => info.reason = format!("{}: {e}", m.name), // < 3.13: fall through to the offset table
+                Err(e) => info.reason = format!("{}: {e}", m.name),
             }
         }
         let lname = m.name.to_ascii_lowercase();
@@ -470,7 +438,6 @@ pub(crate) fn find_python(mem: &ProcMem, mods: &Modules) -> (Option<PyReader>, P
             info.reason = format!("{}: no PyRuntime section and no _PyRuntime export: interpreter/native/CUDA split only", m.name);
             continue;
         };
-        // exact PY_VERSION_HEX when exported (3.11+), else the minor from the DLL name
         let vhex = exports.iter().find(|e| e.1 == "Py_Version").and_then(|e| mem.u32(m.base + e.0 as u64)).map(|v| v as u64)
             .or(minor.map(|mi| 0x0300_0000 | (mi << 16)));
         let Some(vhex) = vhex else { info.reason = format!("{}: CPython version unknown", m.name); continue };
@@ -487,7 +454,6 @@ struct SnapShared { rows: Vec<Row>, sys_ready: u32, pf: u32, found: bool, seq: u
 
 fn target_runnable(rows: &[Row]) -> u32 { rows.iter().filter(|r| matches!(r.state, 1 | 2 | 3 | 7)).count() as u32 }
 
-/// One `NtQuerySystemInformation(SystemProcessInformation)` into `snap` (grown as needed).
 pub(crate) fn query_snapshot(snap: &mut Vec<u8>) -> Result<(), String> {
     let mut ret = 0u32;
     loop {
@@ -497,7 +463,6 @@ pub(crate) fn query_snapshot(snap: &mut Vec<u8>) -> Result<(), String> {
     }
 }
 
-/// Parse a snapshot: target threads into `rows`; returns (system-wide Ready threads, target page faults, target found).
 pub(crate) fn parse_snapshot(snap: &[u8], pid: u32, rows: &mut Vec<Row>) -> (u32, u32, bool) {
     rows.clear();
     let (mut sys_ready, mut pf, mut found) = (0u32, 0u32, false);
@@ -527,8 +492,6 @@ pub(crate) fn parse_snapshot(snap: &[u8], pid: u32, rows: &mut Vec<Row>) -> (u32
     (sys_ready, pf, found)
 }
 
-/// Background scheduler snapshots: thread states/wait reasons/context switches of the target,
-/// system-wide Ready count, process page faults. Buffers are swapped, not reallocated.
 fn snapshot_loop(pid: u32, shared: Arc<Mutex<SnapShared>>, stop: Arc<AtomicBool>, every: Duration) {
     let mut snap: Vec<u8> = vec![0u8; 4 << 20];
     let mut rows: Vec<Row> = Vec::with_capacity(1024);
@@ -551,8 +514,6 @@ fn snapshot_loop(pid: u32, shared: Arc<Mutex<SnapShared>>, stop: Arc<AtomicBool>
     }
 }
 
-/// Suspend → context → unwind → resume. Fills leaf-first addresses (return addresses − 1).
-/// Returns whether the thread is parked at a `syscall` instruction (blocked in the kernel), or None.
 pub(crate) fn walk_thread(h: Handle, mem: &ProcMem, mods: &mut Modules, stack: &mut [u8], out: &mut Vec<u64>, interp: &mut Vec<bool>, max: usize) -> Option<bool> {
     out.clear();
     interp.clear();
@@ -562,7 +523,6 @@ pub(crate) fn walk_thread(h: Handle, mem: &ProcMem, mods: &mut Modules, stack: &
         let mut ctx: CONTEXT = std::mem::zeroed();
         ctx.ContextFlags = CONTEXT_CONTROL_INTEGER;
         if GetThreadContext(h, &mut ctx) != 0 {
-            // one read of the top of the stack while suspended; the unwinder reads from this copy
             let mut got = stack.len();
             while got >= 4096 && !mem.read(ctx.Rsp, &mut stack[..got]) { got /= 2; }
             if got < 4096 { got = 0; }
@@ -602,7 +562,6 @@ pub(crate) fn symbolize(live: &ProcMem, mods: &mut Modules, addr: u64) -> FrameI
     let m = &mut mods.list[i];
     if m.syms.is_none() {
         let mut syms = vec![];
-        // prefer the image file on disk (works after the target exited), else live memory
         let file = pe::FileImage::open(&m.path, m.base);
         let mem: &dyn Mem = match &file { Some(f) => f, None => live };
         if let Some(pe) = pe::read_pe(mem, m.base) {

@@ -1,22 +1,5 @@
-//! `tfa sol` — Task C2: two lower bounds on one training step, from measured device ceilings.
-//!
-//! 1. **design lower bound** (`design_min_step_s`, per kernel `kernels[].min_time_us`): for every contract
-//!    kernel, launches per step × max(bytes / DRAM BW, FLOPs / peak FLOPS, dependent stages × min launch
-//!    latency). Bytes = the kernel's reads + writes (or its `bytes` override), FLOPs = its `flops`.
-//! 2. **ideal lower bound** (`min_step_s`, `max_env_steps_per_s`): only what must leave the chip each step
 //!    (persistent env / weight / optimizer state read + written once, experience written once), only the
 //!    necessary FLOPs (2·P per forward sample, 6·P per trained sample, ~10·P per optimizer update), and the
-//!    latency floor of any implementation: ONE launch (the whole step as one persistent kernel / graph — no
-//!    data dependency forces a second launch) plus the irreducible dependent stages (env-step recurrence ×
-//!    (MLP depth + 1), parallel-scan GAE, the update recurrence × (2·depth + 1)) at the cheapest measured
-//!    on-chip sync (min of block barrier and grid barrier). Never uses the reference's stage/launch count.
-//!
-//! Every contract is one implementation, so `design_min_step_s = max(Σ kernel bounds, min_step_s)`:
-//! design ≥ ideal always (`design.floored_by_ideal` says when the ideal term was the larger one).
-//!
-//! Ceilings: `fta-prof roofline --measure` (measured once per GPU, cached) for `--gpu auto`, else the peak
-//! table. Agents are asked to go below both; correctness is the only gate. Lane G reads
-//! `design_min_step_s`, `min_step_s`, `max_env_steps_per_s`.
 use crate::contract_types::{Contract, Dim, Step};
 use crate::native_cli::{Env, SolArgs};
 use crate::result_types::{Cost, Device, KernelBound, SolReport, Speed};
@@ -26,15 +9,11 @@ use crate::util::{write_json, Res};
 use serde_json::{json, Value as J};
 use std::collections::BTreeMap;
 
-/// Fallback (no GPU to measure): min latency of one dependent kernel launch inside a captured graph (us).
 pub const LAUNCH_US: f64 = 2.0;
-/// Fallback (no GPU to measure): min latency of one dependent on-chip stage (us).
 pub const STAGE_US: f64 = 0.1;
-/// Fallback (no GPU to measure): min latency of one dependent stage inside one block (bar.sync), us.
 pub const BLOCK_STAGE_US: f64 = 0.03;
 
 
-/// fta-prof's cache dir (`$FTA_PROF_CACHE`, else LOCALAPPDATA / XDG_CACHE_HOME / ~/.cache + `fta-prof`).
 pub fn cache_dir() -> std::path::PathBuf {
     use std::path::PathBuf;
     if let Ok(p) = std::env::var("FTA_PROF_CACHE") {
@@ -45,14 +24,11 @@ pub fn cache_dir() -> std::path::PathBuf {
     base.join("fta-prof")
 }
 
-/// `<cache>/latency/<gpu>.json`, next to fta-prof's `<cache>/ceilings/<gpu>.json` (same name rule).
 pub fn latency_file(cache: &std::path::Path, gpu: &str) -> std::path::PathBuf {
     let n: String = gpu.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
     cache.join("latency").join(format!("{n}.json"))
 }
 
-/// Dependent-stage latencies of this GPU: cached, else measured once with the probe and cached.
-/// `force` re-measures. Returns the probe JSON with `source` = cached | measured.
 pub fn latency_with(cache: &std::path::Path, gpu: &str, force: bool) -> Res<J> {
     let f = latency_file(cache, gpu);
     if !force {
@@ -75,8 +51,6 @@ pub fn latency_with(cache: &std::path::Path, gpu: &str, force: bool) -> Res<J> {
     Ok(v)
 }
 
-/// Fill `ce.launch_us` / `ce.stage_us`: env overrides (`FTA_SOL_LAUNCH_US`, `FTA_SOL_STAGE_US`) win, then the
-/// measured/cached probe (`measure` = a real device is selected), else the fallback constants.
 pub fn apply_latency(ce: &mut Ceil, probe: Option<J>, notes: &mut Vec<String>) {
     let (mut l, mut s, mut b, mut src) = (LAUNCH_US, STAGE_US, BLOCK_STAGE_US, "assumed".to_string());
     if let Some(v) = &probe {
@@ -104,7 +78,6 @@ pub fn apply_latency(ce: &mut Ceil, probe: Option<J>, notes: &mut Vec<String>) {
     ce.latency_source = src;
 }
 
-/// name, DRAM GB/s, fp32 TFLOPS, bf16 dense TFLOPS, SM version
 const PEAKS: &[(&str, f64, f64, f64, u32)] = &[
     ("RTX 5090", 1792.0, 104.8, 209.5, 120),
     ("RTX 5080", 960.0, 56.3, 112.6, 120),
@@ -128,25 +101,18 @@ fn peak(name: &str) -> Option<&'static (&'static str, f64, f64, f64, u32)> {
 #[derive(Debug, Clone, Default)]
 pub struct Ceil {
     pub name: String,
-    /// measured | cached | spec | nominal
-    pub source: String,
+        pub source: String,
     pub dram_gbs: f64,
     pub fp32_tflops: f64,
     pub bf16_tflops: f64,
     pub sm: u32,
-    /// min latency of one dependent launch (graph node), us
-    pub launch_us: f64,
-    /// min latency of one dependent on-chip stage (grid barrier in a persistent kernel), us
-    pub stage_us: f64,
-    /// min latency of one dependent stage inside one block (bar.sync + shared memory), us
-    pub block_stage_us: f64,
-    /// measured | cached | env | assumed
-    pub latency_source: String,
-    /// probe values as measured (graph_node_us, eager_launch_us, grid_sync_us, block_stage_us)
-    pub latency: J,
+        pub launch_us: f64,
+        pub stage_us: f64,
+        pub block_stage_us: f64,
+        pub latency_source: String,
+        pub latency: J,
 }
 
-/// Device ceilings: `--gpu auto` asks fta-prof (measured roofline, cached per GPU), else the peak table.
 pub fn ceilings(env: &Env, gpu: &str, notes: &mut Vec<String>) -> Ceil {
     let from_table = |n: &str, src: &str| peak(n).map(|p| Ceil { name: n.to_string(), source: src.into(), dram_gbs: p.1, fp32_tflops: p.2, bf16_tflops: p.3, sm: p.4, ..Default::default() });
     if gpu != "auto" {
@@ -178,7 +144,6 @@ pub fn ceilings(env: &Env, gpu: &str, notes: &mut Vec<String>) -> Ceil {
 }
 
 
-/// Dims of the spec as a contract-style evaluator (`t_len+1`, `n_env*t_len`).
 fn spec_dims(spec: &Spec) -> Contract {
     let mut dims: BTreeMap<String, Dim> = spec.problem_size.iter().map(|(k, v)| (k.clone(), Dim::N(*v))).collect();
     for (k, v) in &spec.dims {
@@ -197,7 +162,6 @@ fn ps(spec: &Spec, k: &str) -> Option<f64> {
     spec.problem_size.get(k).map(|v| *v as f64)
 }
 
-/// Ideal lower bound of one training step.
 pub fn ideal(spec: &Spec, ce: &Ceil, notes: &mut Vec<String>) -> J {
     let d = spec_dims(spec);
     let native_bytes = |dt: crate::contract_types::DType| if dt == crate::contract_types::DType::F64 && spec.fp32_ok { 4.0 } else { dt.bytes() as f64 };
@@ -208,13 +172,12 @@ pub fn ideal(spec: &Spec, ce: &Ceil, notes: &mut Vec<String>) -> J {
             continue;
         }
         let n = numel(&d, &t.shape);
-        state_b += 2.0 * n * native_bytes(t.dtype); // read + write once per step
+        state_b += 2.0 * n * native_bytes(t.dtype);
         if role == "params" {
             params += n;
         }
     }
     let env_per_step = spec.env_per_step.max(1) as f64;
-    // experience written once per env step: obs features + action, reward, logp, value (f32) + done (1 byte)
     let n_env = ps(spec, "n_env").unwrap_or(1.0);
     let obs_feat = spec.step_fns.iter().flat_map(|f| f.outputs.iter()).find(|o| o.role.as_deref() == Some("obs"))
         .map(|o| numel(&d, &o.shape) / n_env).unwrap_or(0.0);
@@ -235,10 +198,9 @@ pub fn ideal(spec: &Spec, ce: &Ceil, notes: &mut Vec<String>) -> J {
             1.0
         }
     };
-    // cheapest sync any implementation can use for a dependent stage (block barrier if the step fits one block)
     let stage_us = [ce.stage_us, ce.block_stage_us].into_iter().filter(|x| *x > 0.0).fold(f64::INFINITY, f64::min);
     let stage_us = if stage_us.is_finite() { stage_us } else { 0.0 };
-    let launches = 1.0; // the whole step as one persistent kernel / one graph launch
+    let launches = 1.0;
     let t_bytes = bytes / (ce.dram_gbs * 1e9);
     let t_flops = flops / (ce.bf16_tflops.max(ce.fp32_tflops) * 1e12);
     let t_stages = (launches * ce.launch_us + stages * stage_us) * 1e-6;
@@ -251,7 +213,6 @@ pub fn ideal(spec: &Spec, ce: &Ceil, notes: &mut Vec<String>) -> J {
         "assumes": "one launch for the whole step; only persistent state (read+written once), experience (written once), necessary FLOPs and irreducible dependent stages at the cheapest on-chip sync; everything else on-chip"})
 }
 
-/// Launches per training step of every kernel (the `order` expanded with its repeat counts).
 pub fn launches(c: &Contract) -> Res<BTreeMap<String, f64>> {
     fn walk(c: &Contract, s: &[Step], mult: f64, out: &mut BTreeMap<String, f64>) -> Res {
         for x in s {
@@ -267,7 +228,6 @@ pub fn launches(c: &Contract) -> Res<BTreeMap<String, f64>> {
     Ok(out)
 }
 
-/// Design lower bound per contract kernel.
 pub fn design(c: &Contract, ce: &Ceil) -> Res<(Vec<KernelBound>, f64, f64)> {
     let launch_us = ce.launch_us;
     let n = launches(c)?;
@@ -276,7 +236,7 @@ pub fn design(c: &Contract, ce: &Ceil) -> Res<(Vec<KernelBound>, f64, f64)> {
     for k in &c.kernels {
         let l = n.get(&k.name).copied().unwrap_or(0.0);
         if l == 0.0 {
-            continue; // setup-only kernel: runs once before training, not part of a step
+            continue;
         }
         let bytes = match &k.bytes {
             Some(b) => c.eval(b)?,
@@ -294,7 +254,7 @@ pub fn design(c: &Contract, ce: &Ceil) -> Res<(Vec<KernelBound>, f64, f64)> {
         let peak = if k.slot == "mlp" { ce.bf16_tflops } else { ce.fp32_tflops };
         let tb = bytes / (ce.dram_gbs * 1e9) * 1e6;
         let tf = flops / (peak * 1e12) * 1e6;
-        let tl = launch_us; // each launch is one dependent stage
+        let tl = launch_us;
         let per = tb.max(tf).max(tl);
         let bound = if per == tl { "latency" } else if per == tf { "compute" } else { "memory" };
         total_launches += l;
@@ -304,8 +264,6 @@ pub fn design(c: &Contract, ce: &Ceil) -> Res<(Vec<KernelBound>, f64, f64)> {
     Ok((ks, sum_us * 1e-6, total_launches))
 }
 
-/// Design bound of one implementation, never below the ideal bound (any implementation obeys it).
-/// Returns (design_s, floored_by_ideal).
 pub fn design_floor(kernel_sum_s: f64, ideal_s: f64) -> (f64, bool) {
     if kernel_sum_s > 0.0 && kernel_sum_s < ideal_s { (ideal_s, true) } else { (kernel_sum_s, false) }
 }
@@ -368,7 +326,6 @@ pub fn run(env: &Env, a: &SolArgs) -> Res<Outcome> {
     v["design"] = json!({"launches_per_step": n_launch, "launch_us": ce.launch_us,
         "kernel_sum_s": design_sum_s, "floored_by_ideal": floored,
         "rule": "max(ideal, sum over kernels of launches x max(bytes/BW, flops/peak, launch latency))", "contract": contract_path.as_ref().map(|p| p.display().to_string())});
-    // calibrated prediction (end measurements of earlier builds on this GPU, see gap::calibrate)
     if let Some(p) = &contract_path {
         let c = Contract::load(p)?;
         let mut pred = 0.0;
@@ -413,13 +370,6 @@ pub fn run(env: &Env, a: &SolArgs) -> Res<Outcome> {
     Ok(Outcome::info(v, text))
 }
 
-/// Dependent-stage latency probe: CUDA driver API loaded at run time (own FFI: LoadLibrary/GetProcAddress or
-/// dlopen/dlsym, so the harness builds and runs without CUDA), hand-written PTX JIT-compiled by the driver
-/// (no nvcc). Measures, on device 0:
-/// - `graph_node_us`: 1000 dependent empty kernels captured into one graph, per node (best of 5)
-/// - `eager_launch_us`: the same launches without a graph, per launch
-/// - `grid_sync_us`: one software grid barrier in a persistent kernel (one block per SM), per barrier
-/// - `block_stage_us`: one `bar.sync` + shared-memory round trip inside one block, per stage
 mod probe {
     use crate::util::Res;
     use serde_json::{json, Value as J};

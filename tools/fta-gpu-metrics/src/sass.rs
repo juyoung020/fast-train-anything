@@ -1,6 +1,3 @@
-//! SASS metrics (cupti_sass_metrics.h): per-instruction counters via binary patching (no replay).
-//! Aggregated per kernel into `KernelStat.metrics["sass__<metric>"]` (sum over instructions / instances).
-
 use crate::ffi::{self, ccall, cstr};
 use fta_prof_model::KernelStat;
 use std::collections::BTreeMap;
@@ -11,7 +8,6 @@ extern "C" { fn free(p: *mut c_void); }
 
 pub const DEFAULT: &[&str] = &["smsp__sass_inst_executed", "smsp__sass_thread_inst_executed"];
 
-/// SASS metrics available for a chip (host only).
 pub fn list(chip: &str) -> Result<Vec<(String, String)>, String> {
     let c = ffi::cupti()?;
     let chip_c = CString::new(chip).unwrap();
@@ -27,12 +23,10 @@ pub fn list(chip: &str) -> Result<Vec<(String, String)>, String> {
     Ok(v.iter().map(|d| (cstr(d.pMetricName), cstr(d.pMetricDescription))).collect())
 }
 
-/// Per-kernel accumulator (pure, unit-tested): (kernel, metric) -> sum.
 #[derive(Default, Debug, Clone)]
 pub struct SassAgg {
     pub sums: BTreeMap<String, BTreeMap<String, u64>>,
-    /// Instruction level: kernel -> (cubin CRC, PC offset) -> metric -> value.
-    pub pcs: BTreeMap<String, BTreeMap<(u32, u32), BTreeMap<String, u64>>>,
+        pub pcs: BTreeMap<String, BTreeMap<(u32, u32), BTreeMap<String, u64>>>,
 }
 impl SassAgg {
     pub fn add(&mut self, kernel: &str, metric: &str, v: u64) {
@@ -55,13 +49,12 @@ impl SassAgg {
 }
 
 pub struct SassCollector { ctx: ffi::CUcontext, device_index: u32, ids: Vec<(u64, String)>, pub agg: SassAgg }
-// The context handle is only used on CUDA threads that have it current (deep mode: launch callbacks).
 unsafe impl Send for SassCollector {}
 
 impl SassCollector {
     pub fn enable(ctx: ffi::CUcontext, device_index: u32, metrics: &[&str]) -> Result<Self, String> {
         let c = ffi::cupti()?;
-        crate::range::profiler_init()?; // SASS metrics API returns NOT_INITIALIZED without it
+        crate::range::profiler_init()?;
         let chip = crate::range::chip_name(device_index as usize)?;
         let chip_c = CString::new(chip).unwrap();
         let mut ids = Vec::new();
@@ -73,7 +66,7 @@ impl SassCollector {
             p.pMetricName = mc.as_ptr();
             ccall!(c, cuptiSassMetricsGetProperties, &mut p).map_err(|e| format!("{m}: {e}"))?;
             ids.push((p.metric.metricId, m.to_string()));
-            cfgs.push(ffi::SassMetricsConfig { metricId: p.metric.metricId, outputGranularity: 0 /* GPU */ });
+            cfgs.push(ffi::SassMetricsConfig { metricId: p.metric.metricId, outputGranularity: 0  });
         }
         let mut sc = ffi::Sass_SetConfig_Params::new();
         sc.numOfMetricConfig = cfgs.len();
@@ -110,8 +103,6 @@ impl SassCollector {
             }
             if !r.functionName.is_null() { names.insert(r.functionName as usize); }
         }
-        // The CUPTI sample frees every record's functionName; free each distinct pointer once (PC sampling
-        // hands out one shared pointer per function, so a per-record free would double-free there).
         for p in names { unsafe { free(p as *mut c_void) }; }
         Ok(())
     }

@@ -1,7 +1,3 @@
-//! fta-core build (T0, frozen): compile kernels/*.cu when there are any, link the CUDA runtime
-//! when a toolkit exists (cfg `fta_cuda`), and export the kernel headers to dependents
-//! (`DEP_FTA_CORE_INCLUDE`, `DEP_FTA_CORE_CUDA`). Without a toolkit (or with FTA_NO_CUDA=1) the
-//! crate builds its CPU path only.
 fn main() {
     println!("cargo::rustc-check-cfg=cfg(fta_cuda)");
     let kernels = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("kernels");

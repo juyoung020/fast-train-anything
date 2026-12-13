@@ -1,10 +1,4 @@
-//! `tfa bisect` — Task F2. Interface: skills/training-fast-anything/interfaces.md.
-//!
 //! `--flags`: delta-debugging over the contract's `FTA_OFF` flags (halves first, then single flags):
-//! the smallest set of flags that, left on, still fails. "Fastest passing" = turn off only those.
-//! `--modules`: oracle mixing — modules not under test replay recorded boundary tensors
-//! (`FTA_REPLAY_MODULES`); the smallest set of modules that, run natively, still fails.
-//! Every trial is a `tfa verify --run` that never writes `native/status.json`.
 use crate::contract_types::{Contract, FlagClass};
 use crate::native_cli::{paths, BisectArgs, Env, VerifyArgs};
 use crate::result_types::{self as rt, BisectReport, Trial};
@@ -14,7 +8,6 @@ use serde_json::Value as J;
 use std::path::PathBuf;
 
 /// Delta debugging (ddmin, complement-only): `fails(active)` runs a trial with exactly `active`
-/// enabled. Precondition: `fails(all)`. Returns a 1-minimal failing subset.
 pub fn ddmin(all: &[String], fails: &mut dyn FnMut(&[String]) -> Res<bool>) -> Res<Vec<String>> {
     let mut active: Vec<String> = all.to_vec();
     let mut chunk = active.len().div_ceil(2).max(1);
@@ -44,12 +37,9 @@ pub fn ddmin(all: &[String], fails: &mut dyn FnMut(&[String]) -> Res<bool>) -> R
     Ok(active)
 }
 
-/// Generic search used by `run` (trial = verify) and by train-eq (trial = training run).
-/// `trial(flags_off, replay) -> pass`.
 pub fn search(by: &str, cands: &[String], trial: &mut dyn FnMut(&[String], &[String]) -> Res<bool>) -> Res<BisectReport> {
     let mut tried: Vec<Trial> = vec![];
     let mut t = |active: &[String], tried: &mut Vec<Trial>| -> Res<bool> {
-        // flags: active = flags on -> off = the rest; modules: active = modules native -> replay = the rest
         let rest: Vec<String> = cands.iter().filter(|c| !active.contains(c)).cloned().collect();
         let (off, rep) = if by == "flags" { (rest, vec![]) } else { (vec![], rest) };
         if let Some(tr) = tried.iter().find(|x| x.flags_off == off && x.replay == rep) {

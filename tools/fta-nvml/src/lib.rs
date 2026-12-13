@@ -1,10 +1,3 @@
-//! fta-nvml — NVML device telemetry, loaded at runtime (nvml.dll / libnvidia-ml.so.1).
-//!
-//! All calls are read-only queries; nothing here launches GPU work. The sampler thread
-//! costs a few NVML ioctls per tick (~tens of µs) — except PCIe throughput, which NVML
-//! measures over a ~20 ms window inside the call; it therefore runs on the sampler thread
-//! only every `pcie_every` ticks (0 = never) and never blocks the profiled process.
-
 mod dl;
 
 use fta_prof_model::{DeviceSample, Meta};
@@ -26,7 +19,6 @@ struct Utilization { gpu: c_uint, memory: c_uint }
 #[repr(C)]
 #[derive(Default, Clone, Copy)]
 struct Memory { total: u64, free: u64, used: u64 }
-/// v2/v3 layout: pid, usedGpuMemory, gpuInstanceId, computeInstanceId
 #[repr(C)]
 #[derive(Default, Clone, Copy)]
 struct ProcInfoV2 { pid: c_uint, used: u64, gi: c_uint, ci: c_uint }
@@ -94,8 +86,7 @@ pub struct DeviceInfo {
     pub uuid: String,
     pub sm: (u32, u32),
     pub driver: String,
-    /// CUDA driver API version, e.g. "13.4"
-    pub cuda: String,
+        pub cuda: String,
     pub max_sm_clock_mhz: u32,
     pub max_mem_clock_mhz: u32,
     pub mem_total_b: u64,
@@ -110,13 +101,10 @@ pub struct DeviceInfo {
 pub struct GpuProcess {
     pub pid: u32,
     pub name: String,
-    /// "compute" | "graphics" | "compute+graphics"
-    pub kind: String,
-    /// None when the driver does not expose it (Windows WDDM)
-    pub used_mem_b: Option<u64>,
+        pub kind: String,
+        pub used_mem_b: Option<u64>,
 }
 
-/// Superset of the model's `DeviceSample` (convert with `to_model`).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Sample {
     pub ts_ns: u64,
@@ -156,7 +144,6 @@ impl Sample {
     }
 }
 
-/// NVML clocks-event (throttle) reason bits.
 pub fn decode_throttle(mask: u64) -> Vec<String> {
     const R: [(u64, &str); 9] = [
         (0x1, "gpu_idle"),
@@ -191,8 +178,7 @@ macro_rules! call {
 }
 
 impl Nvml {
-    /// Load and initialise NVML. Errors if the library or a GPU driver is missing.
-    pub fn load() -> Result<Nvml, String> {
+        pub fn load() -> Result<Nvml, String> {
         let names: &[&str] = if cfg!(windows) {
             &["nvml.dll", "C:\\Windows\\System32\\nvml.dll", "C:\\Program Files\\NVIDIA Corporation\\NVSMI\\nvml.dll"]
         } else {
@@ -244,8 +230,7 @@ impl Nvml {
         Ok(info)
     }
 
-    /// Fill the session `Meta` device fields.
-    pub fn fill_meta(&self, index: u32, meta: &mut Meta) -> Result<DeviceInfo, String> {
+        pub fn fill_meta(&self, index: u32, meta: &mut Meta) -> Result<DeviceInfo, String> {
         let i = self.info(index)?;
         meta.gpu_name = i.name.clone();
         meta.sm = i.sm;
@@ -254,8 +239,7 @@ impl Nvml {
         Ok(i)
     }
 
-    /// One sample. `with_pcie` adds ~20 ms of (sleeping) latency inside NVML.
-    pub fn sample(&self, d: Device, ts_ns: u64, with_pcie: bool) -> Sample {
+        pub fn sample(&self, d: Device, ts_ns: u64, with_pcie: bool) -> Sample {
         let mut s = Sample { ts_ns, ..Default::default() };
         let mut c = 0;
         if call!(self.clock(d.0, 1, &mut c)) == NVML_SUCCESS { s.sm_clock_mhz = c; }
@@ -273,7 +257,6 @@ impl Nvml {
         if call!(self.mem(d.0, &mut m)) == NVML_SUCCESS { s.mem_used_b = m.used; s.mem_total_b = m.total; }
         let mut p: c_int = 0;
         if call!(self.pstate(d.0, &mut p)) == NVML_SUCCESS { s.pstate = Some(p); }
-        // fan speed is ~170 us per query (vs ~0.1 us for others): only via `fan_pct()`
         if with_pcie {
             if call!(self.pcie(d.0, 0, &mut c)) == NVML_SUCCESS { s.pcie_tx_kbs = Some(c as u64); }
             if call!(self.pcie(d.0, 1, &mut c)) == NVML_SUCCESS { s.pcie_rx_kbs = Some(c as u64); }
@@ -305,8 +288,7 @@ impl Nvml {
         Some(buf[..n as usize].iter().map(|p| (p.pid, (p.used != NVML_VALUE_NOT_AVAILABLE).then_some(p.used))).collect())
     }
 
-    /// Processes with a context on the device (compute and graphics), with names.
-    pub fn processes(&self, d: Device) -> Vec<GpuProcess> {
+        pub fn processes(&self, d: Device) -> Vec<GpuProcess> {
         let mut out: Vec<GpuProcess> = Vec::new();
         let lists = [
             ("compute", self.procs_v3(self.f.compute_v3, d).or_else(|| self.procs_v1(self.f.compute_v1, d))),
@@ -325,14 +307,12 @@ impl Nvml {
         out
     }
 
-    /// Fan speed %, slow (~170 us); kept out of the per-tick sample.
-    pub fn fan_pct(&self, d: Device) -> Option<u32> { self.u32q(self.f.fan, d) }
+        pub fn fan_pct(&self, d: Device) -> Option<u32> { self.u32q(self.f.fan, d) }
 
     pub fn process_name(&self, pid: u32) -> String {
         let mut buf = [0 as c_char; 1024];
         let s = if call!(self.proc_name(pid, buf.as_mut_ptr(), 1024)) == NVML_SUCCESS { cbuf_to_string(&buf) } else { String::new() };
         let s = if s.is_empty() { os_process_name(pid).unwrap_or_default() } else { s };
-        // basename
         s.rsplit(['/', '\\']).next().unwrap_or(&s).to_string()
     }
 }
@@ -367,18 +347,14 @@ fn os_process_name(pid: u32) -> Option<String> {
 #[cfg(not(any(windows, target_os = "linux")))]
 fn os_process_name(_pid: u32) -> Option<String> { None }
 
-// ---------------------------------------------------------------- sampler
 
 #[derive(Debug, Clone)]
 pub struct Cfg {
     pub device: u32,
     pub interval: Duration,
-    /// sample PCIe throughput every N ticks (0 = never). Each costs ~20 ms of sampler-thread sleep.
-    pub pcie_every: u32,
-    /// snapshot the process list every N ticks (0 = never)
-    pub procs_every: u32,
-    /// timestamp source; must match the session clock (default: UNIX ns)
-    pub clock: fn() -> u64,
+        pub pcie_every: u32,
+        pub procs_every: u32,
+        pub clock: fn() -> u64,
 }
 impl Default for Cfg {
     fn default() -> Self {
@@ -390,10 +366,8 @@ impl Default for Cfg {
 pub struct Collected {
     pub info: DeviceInfo,
     pub samples: Vec<Sample>,
-    /// (ts_ns, processes)
-    pub processes: Vec<(u64, Vec<GpuProcess>)>,
-    /// time spent inside NVML calls on the sampler thread (excludes PCIe windows)
-    pub sampler_busy_ns: u64,
+        pub processes: Vec<(u64, Vec<GpuProcess>)>,
+        pub sampler_busy_ns: u64,
 }
 
 pub struct Sampler {
@@ -457,8 +431,7 @@ impl Sampler {
         std::mem::take(&mut *self.data.lock().unwrap())
     }
 
-    /// Stop and write into a session (device samples + meta).
-    pub fn finish_into(self, sink: &mut fta_prof_model::Session) -> Collected {
+        pub fn finish_into(self, sink: &mut fta_prof_model::Session) -> Collected {
         let c = self.stop();
         sink.meta.gpu_name = c.info.name.clone();
         sink.meta.sm = c.info.sm;
@@ -493,7 +466,6 @@ mod tests {
     }
 }
 
-/// Per-query latency breakdown (µs) — diagnostic only.
 pub fn debug_call_costs(n: &Nvml, d: Device) {
     macro_rules! t { ($name:literal, $e:expr) => {{
         let t = Instant::now(); for _ in 0..20 { let _ = $e; }

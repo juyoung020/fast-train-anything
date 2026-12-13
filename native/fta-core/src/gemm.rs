@@ -1,10 +1,4 @@
-//! gemm_lt part: cuBLASLt matmul for layers too large for `fused_mlp`, with fused epilogues
-//! (bias, relu/gelu), `beta` accumulation into C (e.g. `grad += ...` straight into the fp32 flat
-//! grad), bf16 inputs with fp32 accumulation (TF32 opt-in for fp32 inputs). The algorithm is
-//! chosen once when the plan is made (heuristic, or timing the top-k candidates), optionally
 //! cached in a file keyed by shape, types, epilogue, device and cuBLASLt version and validated
-//! with `cublasLtMatmulAlgoCheck` on reuse; never inside the step. Row-major semantics:
-//! `D[M][N] = epi(alpha * A[M][K] op(B) + bias[N]) + beta * C`. (A3)
 use crate::stream::{Ctx, Stream};
 use crate::types::*;
 
@@ -43,7 +37,6 @@ fn lt_ck(code: i32, what: &str) -> Res<()> {
     }
 }
 
-/// cuBLASLt handle, created once at setup (outside the measured region).
 pub struct LtHandle {
     raw: *mut std::ffi::c_void,
 }
@@ -81,20 +74,17 @@ pub struct GemmSpec {
     pub m: usize,
     pub n: usize,
     pub k: usize,
-    /// B stored [N][K] (use its transpose)
-    pub trans_b: bool,
+        pub trans_b: bool,
     pub ta: Ty,
     pub tb: Ty,
     pub tc: Ty,
     pub td: Ty,
     pub epi: Epilogue,
-    /// TF32 compute for fp32 inputs
-    pub tf32: bool,
+        pub tf32: bool,
     pub ws_limit: usize,
 }
 impl GemmSpec {
-    /// bf16 A/B, output type `out`, fp32 accumulate.
-    pub fn bf16(m: usize, n: usize, k: usize, trans_b: bool, out: Ty, epi: Epilogue) -> GemmSpec {
+        pub fn bf16(m: usize, n: usize, k: usize, trans_b: bool, out: Ty, epi: Epilogue) -> GemmSpec {
         GemmSpec { m, n, k, trans_b, ta: Ty::Bf16, tb: Ty::Bf16, tc: out, td: out, epi, tf32: false, ws_limit: 32 << 20 }
     }
     pub fn key(&self, ctx: &Ctx) -> String {
@@ -105,7 +95,6 @@ impl GemmSpec {
     }
 }
 
-/// A planned matmul (algorithm fixed at plan time).
 pub struct GemmLt {
     pub spec: GemmSpec,
     plan: *mut std::ffi::c_void,
@@ -115,7 +104,6 @@ pub struct GemmLt {
 unsafe impl Send for GemmLt {}
 unsafe impl Sync for GemmLt {}
 
-/// Buffers for timing the top-k heuristic candidates once at setup.
 pub struct Probe<'a> {
     pub s: &'a Stream,
     pub a: u64,
@@ -127,9 +115,7 @@ pub struct Probe<'a> {
 }
 
 impl GemmLt {
-    /// Plan once: cache hit (validated) or heuristic / timed top-k. `cache` = file of
-    /// `key<TAB>hex` lines, created or extended.
-    pub fn plan(ctx: &Ctx, h: &LtHandle, spec: GemmSpec, probe: Option<Probe>, cache: Option<&std::path::Path>) -> Res<GemmLt> {
+            pub fn plan(ctx: &Ctx, h: &LtHandle, spec: GemmSpec, probe: Option<Probe>, cache: Option<&std::path::Path>) -> Res<GemmLt> {
         if ctx.is_cpu() {
             return Ok(GemmLt { spec, plan: std::ptr::null_mut(), ws_need: 0, from_cache: false });
         }
@@ -171,8 +157,7 @@ impl GemmLt {
         }
     }
 
-    /// Enqueue `D = epi(alpha*A op(B) + bias) + beta*C` (capturable; C may equal D).
-    #[allow(clippy::too_many_arguments)]
+        #[allow(clippy::too_many_arguments)]
     pub fn run(&self, ctx: &Ctx, h: &LtHandle, s: &Stream, alpha: f32, a: u64, b: u64, beta: f32, c: u64, d: u64, bias: Option<Dev<f32>>, ws: Dev<u8>) -> Res<()> {
         if ctx.is_cpu() {
             crate::fta_bail!("gemm_lt::run on CPU: use gemm_cpu (CPU builds compute layers with the reference)");
@@ -196,7 +181,6 @@ impl Drop for GemmLt {
     }
 }
 
-/// CPU reference (row-major; `a`, `b` already rounded to their storage type by the caller).
 #[allow(clippy::too_many_arguments)]
 pub fn gemm_cpu(m: usize, n: usize, k: usize, trans_b: bool, alpha: f32, a: &[f32], b: &[f32], beta: f32, c: &[f32], bias: Option<&[f32]>, epi: Epilogue) -> Vec<f32> {
     let mut d = vec![0f32; m * n];

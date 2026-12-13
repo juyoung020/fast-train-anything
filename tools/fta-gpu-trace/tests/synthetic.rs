@@ -10,8 +10,6 @@ fn api(rt: bool, cbid: u32, corr: u32, s: u64, e: u64, tid: u32) -> CUpti_Activi
     CUpti_ActivityAPI { kind: if rt { CUPTI_ACTIVITY_KIND_RUNTIME } else { CUPTI_ACTIVITY_KIND_DRIVER }, cbid, start: s, end: e, processId: 1, threadId: tid, correlationId: corr, returnValue: 0 }
 }
 
-/// Encode synthetic CUPTI structs exactly as the buffer callback does, write frames, decode in
-/// small chunks (streaming), convert to Session.
 fn build() -> (Session, format::Decoded) {
     let kname = CString::new("_Z6vecAddPKfS0_Pfi").unwrap();
     let nvname = CString::new("step").unwrap();
@@ -31,7 +29,6 @@ fn build() -> (Session, format::Decoded) {
         k.kind = CUPTI_ACTIVITY_KIND_CONCURRENT_KERNEL; k.name = kname.as_ptr(); k.start = 2000; k.end = 5000; k.correlationId = 10; k.streamId = 7; k.contextId = 1;
         k.gridX = 256; k.gridY = 1; k.gridZ = 1; k.blockX = 128; k.blockY = 1; k.blockZ = 1; k.dynamicSharedMemory = 1024; k.registersPerThread = 32; k.graphNodeId = 0;
         recs.push(encode(&k as *const _ as *const CUpti_Activity, &mut it).unwrap());
-        // host sync blocks for a long time -> GPU idle from 5000 to 105000
         let a = api(true, CUPTI_RUNTIME_TRACE_CBID_cudaStreamSynchronize_v3020 as u32, 11, 4000, 100000, 77);
         recs.push(encode(&a as *const _ as *const CUpti_Activity, &mut it).unwrap());
         let mut s = CUpti_ActivitySynchronization2::default();
@@ -59,7 +56,7 @@ fn build() -> (Session, format::Decoded) {
     format::stats_frame(&mut bytes, &format::Stats { ts: 0, callback_ns: 1000, records: recs.len() as u64, dropped: 0, buffers: 1 });
     let mut d = Decoder::new();
     let mut n = 0;
-    for ch in bytes.chunks(13) { n += d.push(ch).unwrap(); } // streaming in odd-sized chunks
+    for ch in bytes.chunks(13) { n += d.push(ch).unwrap(); }
     assert_eq!(n, recs.len());
     assert!(!d.has_partial());
     assert_eq!(d.out.recs, recs);
@@ -89,12 +86,10 @@ fn record_to_model() {
     assert_eq!((n.kind.name(), n.start_ns, n.end_ns, n.thread), ("step".to_string(), 900, 111000, Some(77)));
     assert!(s.gpu.iter().any(|e| e.kind == GpuEventKind::Sync { kind: "StreamSynchronize".into() }));
     assert!(s.gpu.iter().any(|e| e.kind == GpuEventKind::Overhead { kind: "cupti_buffer_flush".into() }));
-    // without a CUPTI library, API names fall back to "runtime:<cbid>"
     assert!(s.gpu.iter().any(|e| matches!(&e.kind, GpuEventKind::Api { name } if name.starts_with("runtime:"))));
     assert_eq!(s.kernels.len(), 1);
     assert_eq!((s.kernels[0].calls, s.kernels[0].total_ns), (1, 3000));
     assert!(s.meta.overhead_pct.unwrap() > 0.0);
-    // chrome trace export works on converted data
     let t = s.to_chrome_trace();
     assert!(t["traceEvents"].as_array().unwrap().len() > 8);
 }
@@ -162,7 +157,6 @@ fn bad_stream_rejected() {
     assert!(d.push(&b).is_err());
 }
 
-/// Large-trace decode/convert throughput (no GPU): 1M records.
 #[test]
 fn throughput_1m() {
     let mut recs = Vec::with_capacity(1_000_000);
@@ -183,9 +177,6 @@ fn throughput_1m() {
     assert_eq!(s.gpu.len(), 1_000_000);
 }
 
-/// Regression (F-16 CUDA bench, CUPTI 13.3 / Windows): memcpy nodes of a CUDA graph launch came back
-/// with start = end ~ 2.1e18 ns while every other record was ~4e13 ns. Such records must not reach the
-/// session (they stretched idle gaps / steps to 2e15 us).
 #[test]
 fn garbage_device_timestamps_dropped() {
     let mut d = format::Decoded::default();

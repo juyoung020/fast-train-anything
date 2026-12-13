@@ -1,8 +1,3 @@
-//! Raw CUPTI FFI bindings (all public CUPTI C headers) + a safe dynamic loader.
-//!
-//! Bindings are produced by bindgen at build time when `$CUDA_PATH/extras/CUPTI/include` and
-//! libclang are available; otherwise `src/pregenerated.rs` (CUDA 13.4) is used.
-//! Every `cupti*` function is a method on [`ffi::CuptiLib`] (runtime-loaded, no link-time dep).
 #![allow(non_upper_case_globals, non_camel_case_types, non_snake_case, dead_code, improper_ctypes, clippy::all)]
 
 pub mod ffi {
@@ -14,7 +9,6 @@ use std::sync::Arc;
 
 pub use ffi::*;
 
-/// NVTX callback IDs (domain CUPTI_CB_DOMAIN_NVTX) — the ones a tracer needs most.
 pub mod nvtx_cbid {
     use super::ffi as f;
     pub const MARK_A: u32 = f::CUPTI_CBID_NVTX_nvtxMarkA as u32;
@@ -48,7 +42,6 @@ impl std::fmt::Display for Error {
 impl std::error::Error for Error {}
 pub type Result<T> = std::result::Result<T, Error>;
 
-/// Loaded CUPTI library. Cheap to clone (Arc).
 #[derive(Clone)]
 pub struct Cupti {
     lib: Arc<CuptiLib>,
@@ -61,9 +54,7 @@ impl std::ops::Deref for Cupti {
 }
 
 impl Cupti {
-    /// Find and load the CUPTI shared library.
-    /// Order: `$CUPTI_LIB` → CUDA toolkit (`$CUDA_PATH`/`$CUDA_HOME`, /usr/local/cuda) → system loader path.
-    pub fn load() -> Result<Cupti> {
+            pub fn load() -> Result<Cupti> {
         let cands = candidates();
         let mut last = None;
         for c in &cands {
@@ -81,8 +72,7 @@ impl Cupti {
     pub fn path(&self) -> &Path { &self.path }
     pub fn raw(&self) -> &CuptiLib { &self.lib }
 
-    /// Convert a CUPTI result into `Result`.
-    pub fn check(&self, call: &'static str, r: CUptiResult) -> Result<()> {
+        pub fn check(&self, call: &'static str, r: CUptiResult) -> Result<()> {
         if r == CUPTI_SUCCESS { Ok(()) } else { Err(Error::Cupti(call, r)) }
     }
 
@@ -103,15 +93,13 @@ impl Cupti {
         format!("CUPTI error {r}")
     }
 
-    /// Timestamp in ns on the same clock as activity records.
-    pub fn timestamp(&self) -> u64 {
+        pub fn timestamp(&self) -> u64 {
         let mut t = 0u64;
         unsafe { self.lib.cuptiGetTimestamp(&mut t) };
         t
     }
 }
 
-/// Library search candidates (exposed for diagnostics/tests).
 pub fn candidates() -> Vec<PathBuf> {
     let mut v = Vec::new();
     if let Some(p) = std::env::var_os("CUPTI_LIB") { v.push(PathBuf::from(p)); }
@@ -126,7 +114,7 @@ pub fn candidates() -> Vec<PathBuf> {
                 if cfg!(windows) { n.starts_with("cupti64_") && n.ends_with(".dll") } else { n == "libcupti.so" || n.starts_with("libcupti.so.") }
             }).collect();
             found.sort();
-            found.reverse(); // newest version first
+            found.reverse();
             v.extend(found);
         }
     }
@@ -148,8 +136,7 @@ mod tests {
     }
     #[test]
     fn candidates_nonempty() { assert!(!candidates().is_empty()); }
-    /// Loading the DLL does not touch the GPU (no cuInit), so this is safe; skips if absent.
-    #[test]
+        #[test]
     fn load_if_present() {
         match Cupti::load() {
             Ok(c) => { let v = c.version().unwrap(); eprintln!("loaded {} version {v}", c.path().display()); assert!(v > 0); }

@@ -1,5 +1,3 @@
-//! Tiny cross-platform dynamic loader (no external crates).
-
 use std::ffi::{c_void, CString};
 
 pub struct Lib(*mut c_void);
@@ -31,7 +29,7 @@ impl Lib {
         #[cfg(windows)]
         let h = unsafe { sys::LoadLibraryA(c.as_ptr()) };
         #[cfg(unix)]
-        let h = unsafe { sys::dlopen(c.as_ptr(), 2 /* RTLD_NOW */) };
+        let h = unsafe { sys::dlopen(c.as_ptr(), 2 ) };
         if h.is_null() { None } else { Some(Lib(h)) }
     }
     pub fn sym(&self, name: &str) -> Option<*mut c_void> {

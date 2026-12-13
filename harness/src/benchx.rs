@@ -1,8 +1,3 @@
-//! Measurement: timed runs with CPU time, A/A rotation rounds with an IQR noise band (paired changes),
-//! `TFA_MICRO` breakdown fields, provenance (git, CPU model, threads, load, GPU name/usage at start).
-//! Speed rules (same as fta-prof): one wall-clock budget bounds the whole bench (warm-up included; a run
-//! still going at the deadline is killed and discarded), warm-up runs are discarded, and measuring stops at
-//! steady state: CV < 2 % over the last >= 20 iterations, or 95 % CI half-width of the mean <= 2 % after >= 100.
 use crate::util::*;
 use serde_json::{json, Value as J};
 use std::collections::BTreeMap;
@@ -16,8 +11,7 @@ pub struct Run {
     pub cpu: Option<f64>,
     pub out: String,
     pub ok: bool,
-    /// killed at the budget deadline (result unusable)
-    pub timed_out: bool,
+        pub timed_out: bool,
 }
 
 #[cfg(windows)]
@@ -41,15 +35,12 @@ mod sys {
     pub fn child_cpu(child: &std::process::Child) -> Option<f64> {
         use std::os::windows::io::AsRawHandle;
         let (mut c, mut e, mut k, mut u) = (Ft::default(), Ft::default(), Ft::default(), Ft::default());
-        // SAFETY: the handle belongs to a live (waited, not yet dropped) Child; out-params are valid stack values.
         let ok = unsafe { GetProcessTimes(child.as_raw_handle() as *mut c_void, &mut c, &mut e, &mut k, &mut u) };
         (ok != 0).then(|| k.secs() + u.secs())
     }
-    /// Whole-machine CPU busy fraction over a short window (Windows has no load average).
-    pub fn cpu_busy(ms: u64) -> Option<f64> {
+        pub fn cpu_busy(ms: u64) -> Option<f64> {
         let snap = || {
             let (mut i, mut k, mut u) = (Ft::default(), Ft::default(), Ft::default());
-            // SAFETY: valid out-params.
             let ok = unsafe { GetSystemTimes(&mut i, &mut k, &mut u) };
             (ok != 0).then(|| (i.secs(), k.secs() + u.secs()))
         };
@@ -68,7 +59,6 @@ mod sys {
     }
     pub fn children_cpu() -> Option<f64> {
         let mut r = [0i64; 18];
-        // SAFETY: rusage is at most 144 bytes on 64-bit Linux/macOS; the buffer is 144 bytes.
         let ok = unsafe { getrusage(-1, &mut r) };
         (ok == 0).then(|| r[0] as f64 + (r[1] & 0xffff_ffff) as f64 * 1e-6 + r[2] as f64 + (r[3] & 0xffff_ffff) as f64 * 1e-6)
     }
@@ -78,7 +68,6 @@ pub fn run_timed(cmd: &[String], dir: &Path) -> Res<Run> {
     run_timed_pad(cmd, dir, 0, None)
 }
 
-/// Kill a process and its children (used at the budget deadline and by `tfa job stop`).
 pub fn kill_tree(pid: u32) {
     #[cfg(windows)]
     let _ = std::process::Command::new("taskkill").args(["/PID", &pid.to_string(), "/T", "/F"]).stdout(Stdio::null()).stderr(Stdio::null()).status();
@@ -89,9 +78,6 @@ pub fn kill_tree(pid: u32) {
     }
 }
 
-/// `pad` bytes of env padding (TFA_PAD) shift the child's stack/env layout so layout bias averages out.
-/// With a `deadline`, a watchdog thread kills the run when it is reached (`timed_out`); timing is unaffected
-/// because the main thread still blocks in `wait()`.
 pub fn run_timed_pad(cmd: &[String], dir: &Path, pad: usize, deadline: Option<Instant>) -> Res<Run> {
     if cmd.is_empty() {
         return err("empty command");
@@ -151,7 +137,6 @@ pub fn run_timed_pad(cmd: &[String], dir: &Path, pad: usize, deadline: Option<In
     Ok(Run { wall, cpu, out, ok: status.success() && !timed_out, timed_out })
 }
 
-/// Last occurrence of `<prefix><number>` in the output.
 pub fn parse_metric(out: &str, prefix: &str) -> Option<f64> {
     let mut found = None;
     for line in out.lines() {
@@ -167,7 +152,6 @@ pub fn parse_metric(out: &str, prefix: &str) -> Option<f64> {
     found
 }
 
-/// Sum of every `TFA_MICRO k=v ...` line per field.
 pub fn parse_micro(out: &str) -> BTreeMap<String, f64> {
     let mut m = BTreeMap::new();
     for line in out.lines() {
@@ -184,7 +168,6 @@ pub fn parse_micro(out: &str) -> BTreeMap<String, f64> {
     m
 }
 
-/// Measurement-trap detector for one run's micro fields (all in ms) vs its wall time.
 pub fn micro_warnings(micro: &BTreeMap<String, f64>, wall_s: f64) -> Vec<String> {
     let mut w = vec![];
     let gpu_keys = ["kernel_ms", "launch_ms", "h2d_ms", "d2h_ms"];
@@ -198,7 +181,6 @@ pub fn micro_warnings(micro: &BTreeMap<String, f64>, wall_s: f64) -> Vec<String>
     w
 }
 
-/// Python `statistics.quantiles(n=4)` (exclusive method) → (q1, median, q3).
 pub fn quartiles(xs: &[f64]) -> (f64, f64, f64) {
     let mut s: Vec<f64> = xs.iter().copied().filter(|x| x.is_finite()).collect();
     s.sort_by(|a, b| a.partial_cmp(b).unwrap());
@@ -218,7 +200,6 @@ pub fn quartiles(xs: &[f64]) -> (f64, f64, f64) {
     (q(0.25), q(0.5), q(0.75))
 }
 
-/// Tukey fences: indices of mild (1.5 IQR) and severe (3 IQR) outliers. Reported, never dropped.
 pub fn tukey(xs: &[f64]) -> (Vec<usize>, Vec<usize>) {
     let (q1, _, q3) = quartiles(xs);
     let iqr = q3 - q1;
@@ -234,8 +215,6 @@ pub fn tukey(xs: &[f64]) -> (Vec<usize>, Vec<usize>) {
     (mild, severe)
 }
 
-/// Bootstrap test on the ratio of medians (b/a - 1). Returns (verdict, ci_low_pct, ci_high_pct).
-/// improved/regressed only if the 95% CI lies entirely beyond +-noise_pct; lower is better.
 pub fn bootstrap_change(a: &[f64], b: &[f64], noise_pct: f64, iters: usize, seed: u64) -> (&'static str, f64, f64) {
     if a.len() < 3 || b.len() < 3 {
         return ("inconclusive", f64::NAN, f64::NAN);
@@ -262,7 +241,6 @@ pub fn bootstrap_change(a: &[f64], b: &[f64], noise_pct: f64, iters: usize, seed
     (v, lo, hi)
 }
 
-/// Harness overhead: median wall time of an empty command, subtracted from reported times.
 pub fn calibrate_overhead(dir: &Path, n: usize) -> f64 {
     let empty: Vec<String> = if cfg!(windows) { vec!["cmd".into(), "/C".into(), "exit".into(), "0".into()] } else { vec!["true".into()] };
     let xs: Vec<f64> = (0..n).filter_map(|_| run_timed(&empty, dir).ok().map(|r| r.wall)).collect();
@@ -283,12 +261,10 @@ pub fn stats(xs: &[f64]) -> J {
            "rel_stdev": if mean != 0.0 { var.sqrt() / mean.abs() } else { 0.0 }, "values": xs})
 }
 
-/// Verdict from paired % changes (candidate vs baseline) and A/A % changes (baseline vs baseline).
-/// For times, negative change = faster. Only outside the A/A IQR band counts.
 pub fn aa_verdict(cand_change: &[f64], aa_change: &[f64], lower_is_better: bool) -> (&'static str, J) {
     let (cq1, cm, cq3) = quartiles(cand_change);
     let (aq1, am, aq3) = quartiles(aa_change);
-    let (aq1, aq3) = (aq1.min(0.0), aq3.max(0.0)); // the band always contains 0
+    let (aq1, aq3) = (aq1.min(0.0), aq3.max(0.0));
     let verdict = if cand_change.len() < 3 {
         "inconclusive"
     } else if lower_is_better {
@@ -329,24 +305,18 @@ pub fn provenance(dir: &Path) -> J {
         "cpu_model": cpu_model,
         "logical_threads": std::thread::available_parallelism().map(|n| n.get()).ok(),
         "load_at_start": load,
-        // query only (no CUDA context is created): shows whether another job holds the GPU
         "gpu": cap("nvidia-smi", &["--query-gpu=name,driver_version,memory.total,clocks.sm,power.draw,clocks_throttle_reasons.active", "--format=csv,noheader"]),
         "gpu_busy_at_start": cap("nvidia-smi", &["--query-gpu=utilization.gpu,memory.used", "--format=csv,noheader"]),
         "tfa_version": env!("CARGO_PKG_VERSION"),
     })
 }
 
-/// Measurement-time control shared by every bench mode.
 #[derive(Clone, Debug)]
 pub struct Speed {
-    /// wall-clock seconds for the whole bench, warm-up and calibration included
-    pub budget_s: f64,
-    /// fixed number of timed iterations/rounds (still bounded by the budget); None = auto stop
-    pub fixed: Option<usize>,
-    /// auto stop at steady state (ignored when `fixed` is set)
-    pub steady: bool,
-    /// CV threshold over the last `STEADY_WINDOW` iterations
-    pub cv: f64,
+        pub budget_s: f64,
+        pub fixed: Option<usize>,
+        pub steady: bool,
+        pub cv: f64,
 }
 impl Default for Speed {
     fn default() -> Self {
@@ -356,11 +326,8 @@ impl Default for Speed {
 pub const STEADY_WINDOW: usize = 20;
 pub const CI_MIN_N: usize = 100;
 pub const CI_HALF_WIDTH: f64 = 0.02;
-/// Hard cap on auto iterations (a trivially fast command could otherwise spin the whole budget).
 pub const AUTO_MAX: usize = 10_000;
 
-/// Steady state of post-warm-up values: CV < `cv` over the last 20, or 95 % CI half-width of the mean
-/// <= 2 % after >= 100. Returns a human-readable reason.
 pub fn steady_reason(xs: &[f64], cv: f64) -> Option<String> {
     let msd = |w: &[f64]| {
         let n = w.len() as f64;
@@ -394,9 +361,6 @@ pub struct AbOpts {
     pub speed: Speed,
 }
 
-/// A/A rotation: each round runs [baseline, baseline(A/A), candidate] rotated left by round%3,
-/// so drift (thermal, caches, other jobs) hits every side equally. Warm-up once per side first (discarded).
-/// Rounds continue until every side is steady (on the judged values), the fixed round count, or the budget.
 pub fn ab_bench(dir: &Path, o: &AbOpts) -> Res<J> {
     let t_start = Instant::now();
     let deadline = t_start + std::time::Duration::from_secs_f64(o.speed.budget_s.max(0.1));
@@ -435,7 +399,6 @@ pub fn ab_bench(dir: &Path, o: &AbOpts) -> Res<J> {
         for &side in &order {
             let r = run_timed_pad(sides[side], dir, rng.below(4096), Some(deadline))?;
             if r.timed_out {
-                // drop the partial round so the sides stay paired
                 for i in 0..3 {
                     wall[i].truncate(lens.0[i]);
                     cpu[i].truncate(lens.1[i]);
@@ -563,11 +526,9 @@ mod tests {
     }
     #[test]
     fn steady_rules() {
-        // warm-up excluded by the caller; 19 values never steady, 20 tight values are
         let tight: Vec<f64> = (0..20).map(|i| 1.0 + (i % 3) as f64 * 0.005).collect();
         assert!(steady_reason(&tight[..19], 0.02).is_none());
         assert!(steady_reason(&tight, 0.02).unwrap().contains("CV"));
-        // CV ~13 %: never window-steady; CI rule needs ~163 values
         let noisy = |n: usize| (0..n).map(|i| if i % 2 == 0 { 1.0 } else { 1.3 }).collect::<Vec<f64>>();
         assert!(steady_reason(&noisy(120), 0.02).is_none());
         assert!(steady_reason(&noisy(250), 0.02).unwrap().contains("CI"));
@@ -583,7 +544,6 @@ mod tests {
     }
     #[test]
     fn quartiles_match_python() {
-        // statistics.quantiles([1,2,3,4,5,6,7,8], n=4) == [2.25, 4.5, 6.75]
         let (a, b, c) = quartiles(&[1., 2., 3., 4., 5., 6., 7., 8.]);
         assert!((a - 2.25).abs() < 1e-12 && (b - 4.5).abs() < 1e-12 && (c - 6.75).abs() < 1e-12);
     }
@@ -594,7 +554,6 @@ mod tests {
         assert_eq!(aa_verdict(&[-2.0, 1.0, -1.5, 0.5, -0.5], &aa, true).0, "noise");
         assert_eq!(aa_verdict(&[15.0, 16.0, 14.0, 17.0, 15.5], &aa, true).0, "slower");
         assert_eq!(aa_verdict(&[-20.0, -21.0], &aa, true).0, "inconclusive");
-        // metric higher-is-better
         assert_eq!(aa_verdict(&[20.0, 22.0, 19.0, 21.0], &aa, false).0, "faster");
     }
     #[test]

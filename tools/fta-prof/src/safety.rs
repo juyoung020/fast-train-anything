@@ -1,26 +1,11 @@
-//! Machine-safety guards for GPU profiling (the profiler runs on the user's display GPU).
-//!
-//! * GPU hardware counters are device-exclusive: PM sampling, range profiler / kernel replay, PC sampling and
-//!   SASS instrumentation take an OS file lock (`%LOCALAPPDATA%\fta-prof\gpu-session.lock`) for as long as they
 //!   run (two counter sessions on one device were present at both 0xA bugchecks and the nvperf_host access
-//!   violation). CUPTI activity tracing, NVML polling and CPU sampling are multi-process safe and never take
-//!   it, so any number of runs can measure at once; a run that cannot get the counter lock within its budget
-//!   runs without counters and says so. The OS releases the lock when the holder dies (even on kill).
-//! * TDR budget: on WDDM a single GPU submission longer than `TdrDelay` (default 2 s) resets the GPU
 //!   (nvlddmkm event 153, LiveKernelEvent 141); repeated resets can escalate to a bugcheck or hard hang.
-//!   Replay / PC sampling / SASS instrumentation multiply a launch's duration, so kernels whose measured
-//!   launch already uses a large part of the budget are never replayed or instrumented.
-
 use fta_prof_model::{GpuEventKind, Session};
 use std::collections::BTreeMap;
 
-/// Default WDDM TDR delay (s) when the registry value is absent.
 pub const TDR_DEFAULT_S: f64 = 2.0;
-/// Fraction of the TDR delay a single *un-instrumented* launch may use before replay/instrumentation is refused.
-/// Kernel replay with cache flush, PC sampling and SASS patching can each slow a launch several-fold.
 pub const SLOWDOWN: f64 = 8.0;
 
-/// Parse the `TdrDelay` line of `reg query HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers`.
 pub fn parse_tdr_delay(reg_output: &str) -> Option<f64> {
     reg_output.lines().find(|l| l.split_whitespace().next() == Some("TdrDelay")).and_then(|l| {
         let v = l.split_whitespace().last()?;
@@ -29,7 +14,6 @@ pub fn parse_tdr_delay(reg_output: &str) -> Option<f64> {
     }).filter(|s| *s > 0.0)
 }
 
-/// Effective TDR delay of this machine (s).
 pub fn tdr_delay_s() -> f64 {
     #[cfg(windows)]
     {
@@ -40,7 +24,6 @@ pub fn tdr_delay_s() -> f64 {
     TDR_DEFAULT_S
 }
 
-/// Longest single launch (ns) of each kernel in the trace.
 pub fn max_launch_ns(s: &Session) -> BTreeMap<String, u64> {
     let mut m = BTreeMap::new();
     for e in &s.gpu {
@@ -52,8 +35,6 @@ pub fn max_launch_ns(s: &Session) -> BTreeMap<String, u64> {
     m
 }
 
-/// Split `picks` into (safe to replay/instrument, refused with reason). A kernel is refused if its longest
-/// measured launch times [`SLOWDOWN`] exceeds `tdr_s`, or if it never appeared in the trace (unknown length).
 pub fn tdr_safe_kernels(picks: &[String], max_ns: &BTreeMap<String, u64>, tdr_s: f64) -> (Vec<String>, Vec<String>) {
     let limit_ns = tdr_s * 1e9 / SLOWDOWN;
     let (mut ok, mut no) = (Vec::new(), Vec::new());
@@ -67,12 +48,9 @@ pub fn tdr_safe_kernels(picks: &[String], max_ns: &BTreeMap<String, u64>, tdr_s:
     (ok, no)
 }
 
-/// Exclusive, machine-wide hold on the GPU hardware counters. Dropped (or process death) releases it.
 pub struct CounterLock { _f: std::fs::File }
-/// Old name.
 pub type SessionLock = CounterLock;
 
-/// Counter-using collectors (skipped together when the lock is not held).
 pub const COUNTER_COLLECTORS: &str = "pm-sampling, range-profiler/kernel-replay, pc-sampling, sass-instrumentation";
 
 pub fn lock_path() -> std::path::PathBuf {
@@ -81,8 +59,7 @@ pub fn lock_path() -> std::path::PathBuf {
 }
 
 impl CounterLock {
-    /// Take the lock if free; else `Err(holder description)` at once.
-    pub fn try_acquire() -> Result<CounterLock, String> {
+        pub fn try_acquire() -> Result<CounterLock, String> {
         let p = lock_path();
         if let Some(d) = p.parent() { let _ = std::fs::create_dir_all(d); }
         let f = std::fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).open(&p).map_err(|e| format!("{}: {e}", p.display()))?;
@@ -99,8 +76,7 @@ impl CounterLock {
             }
         }
     }
-    /// Wait up to `max` for the lock (polling); `Err` says who held it and how long we waited.
-    pub fn acquire_within(max: std::time::Duration) -> Result<CounterLock, String> {
+        pub fn acquire_within(max: std::time::Duration) -> Result<CounterLock, String> {
         let t = std::time::Instant::now();
         loop {
             match Self::try_acquire() {
@@ -110,11 +86,9 @@ impl CounterLock {
             }
         }
     }
-    /// Old API: take the lock or fail at once.
-    pub fn acquire() -> Result<CounterLock, String> { Self::try_acquire() }
+        pub fn acquire() -> Result<CounterLock, String> { Self::try_acquire() }
 }
 
-/// Report note for counter collectors skipped because the lock was busy.
 pub fn skipped_note(which: &str, why: &str) -> String {
     format!("counters skipped ({which}): {why}; trace, NVML and CPU sampling ran normally")
 }

@@ -1,5 +1,3 @@
-//! Parser for `ptxas -v` / `nvcc -Xptxas -v` build logs.
-
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -26,7 +24,6 @@ fn quoted(s: &str) -> Option<&str> {
     Some(&s[a..b])
 }
 
-/// Returns one entry per (kernel, arch). Device (non-entry) functions are included too.
 pub fn parse(log: &str) -> Vec<PtxasEntry> {
     let mut out: Vec<PtxasEntry> = Vec::new();
     let mut cur: Option<usize> = None;

@@ -1,4 +1,3 @@
-//! G1 done-definition: `tfa report --native`.
 use serde_json::json;
 use std::path::{Path, PathBuf};
 use tfa::native_cli::{paths, Env, NativeReportArgs};
@@ -20,7 +19,6 @@ fn status(d: &Path, pass: bool) {
         "policy": {"cases": [{"name": "mlp_fwd_t0", "layer": "L1", "pass": pass}]}},
         "written_by": "tfa verify", "at": 1}));
 }
-/// start 10k env-steps/s, end at `end_us` per step with 64 envs, sol ideal 1M, design 32 us/step.
 fn setup(d: &Path, end_us: f64, stop: &str) {
     put(d, paths::SPEED, json!({"env_steps_per_s": 10000.0, "step_median_us": 6400.0, "env_per_step": 64, "confidence": "ok", "stop": "steady"}));
     put(d, ".tfa/final/prof/summary.json", json!({"steps": {"median_us": end_us}, "measurement": {"stop": stop}}));

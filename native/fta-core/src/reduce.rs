@@ -1,7 +1,3 @@
-//! reduce part: warp-shuffle/block reductions with a deterministic mode (device side
-//! `kernels/reduce.cuh`). Deterministic mode: per-block partials over fixed 2048-element chunks,
-//! then one block combines the partials in a fixed order. The tree is a function of `n` only, and
-//! the device result is bit-identical to [`reduce_cpu`]. Fast mode: one atomic per block. (A2)
 use crate::stream::{Ctx, Stream};
 use crate::types::*;
 
@@ -24,12 +20,10 @@ extern "C" {
     fn fta_moments(x: *const f32, n: usize, out3: *mut f32, partials: *mut f32, s: *mut std::ffi::c_void) -> i32;
 }
 
-/// Workspace floats needed by [`reduce`] / [`moments`] for `n` inputs (allocate once in the arena).
 pub fn workspace_len(n: usize) -> usize {
     3 * n.div_ceil(CHUNK).max(1)
 }
 
-/// `out[0] = op(x[, y])` over n elements. `y` only for `Op::Dot` (else pass `Dev::null()`).
 pub fn reduce(ctx: &Ctx, s: &Stream, op: Op, x: Dev<f32>, y: Dev<f32>, out: Dev<f32>, ws: Dev<f32>, det: bool) -> Res<()> {
     let n = x.len;
     if det {
@@ -47,8 +41,6 @@ pub fn reduce(ctx: &Ctx, s: &Stream, op: Op, x: Dev<f32>, y: Dev<f32>, out: Dev<
     Ok(())
 }
 
-/// `out[r] = op(x[r, :])` for a row-major rows x cols matrix; one block per row, deterministic and
-/// batch-invariant (a row's result does not depend on the number of rows).
 pub fn reduce_rows(ctx: &Ctx, s: &Stream, op: Op, x: Dev<f32>, y: Dev<f32>, rows: usize, cols: usize, out: Dev<f32>) -> Res<()> {
     assert!(x.len >= rows * cols && out.len >= rows);
     if ctx.is_cpu() {
@@ -66,7 +58,6 @@ pub fn reduce_rows(ctx: &Ctx, s: &Stream, op: Op, x: Dev<f32>, y: Dev<f32>, rows
     Ok(())
 }
 
-/// `out = [count, mean, M2]` (variance = M2/count) with Chan's parallel merge; deterministic.
 pub fn moments(ctx: &Ctx, s: &Stream, x: Dev<f32>, out: Dev<f32>, ws: Dev<f32>) -> Res<()> {
     assert!(out.len >= 3 && ws.len >= workspace_len(x.len));
     if ctx.is_cpu() {
@@ -127,7 +118,6 @@ fn block_reduce_cpu(op: Op, vals: &[f32; BLOCK]) -> f32 {
     slots[0]
 }
 fn chunked(op_term: Op, op_comb: Op, x: &[f32], y: Option<&[f32]>) -> f32 {
-    // one block walking the chunks of x in order (stage 2 / row reduce)
     let mut tot = 0f32;
     let mut base = 0;
     while base < x.len() {
@@ -140,7 +130,6 @@ fn chunked(op_term: Op, op_comb: Op, x: &[f32], y: Option<&[f32]>) -> f32 {
     }
     tot
 }
-/// CPU reference, bit-identical to the deterministic device path (same tree, same rounding).
 pub fn reduce_cpu(op: Op, x: &[f32], y: Option<&[f32]>) -> f32 {
     let n = x.len();
     let g = n.div_ceil(CHUNK).max(1);
@@ -155,11 +144,9 @@ pub fn reduce_cpu(op: Op, x: &[f32], y: Option<&[f32]>) -> f32 {
     let op2 = if op == Op::AbsMax { Op::AbsMax } else { Op::Sum };
     chunked(op2, op2, &partials, None)
 }
-/// Row-reduce reference (same tree as the device's block-per-row kernel).
 pub fn reduce_row_cpu(op: Op, x: &[f32], y: Option<&[f32]>) -> f32 {
     chunked(op, if op == Op::AbsMax { Op::AbsMax } else { Op::Sum }, x, y)
 }
-/// [count, mean, M2] in f64 (reference for the device's Chan merge; compare with tolerance).
 pub fn moments_cpu(x: &[f32]) -> [f32; 3] {
     let n = x.len() as f64;
     let mean = x.iter().map(|&v| v as f64).sum::<f64>() / n.max(1.0);

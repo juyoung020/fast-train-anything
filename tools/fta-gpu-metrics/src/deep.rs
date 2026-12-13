@@ -1,28 +1,3 @@
-//! Deep mode, injection side: loaded into the target by `fta-gpu-metrics-inject` (CUDA_INJECTION64_PATH)
-//! during fta-prof's second, short pass (`run --mode deep`).
-//!
-//! 1. Range phase: driver-API launch callbacks; launches of the selected kernels (regex on the demangled
-//!    name) are wrapped in a kernel-replay auto range ([`DeepProfiler`]), `launches` each, with the
-//!    [`sets::DEEP`] metrics. Launch statistics (`launch__waves_per_multiprocessor`, theoretical occupancy,
-//!    registers) come from the occupancy API on the launch config, no replay.
-//! 2. SASS phase (`sass_s`): SASS metrics by binary patching (lazy: only kernels launched in the window),
-//!    instruction-level `smsp__sass_inst_executed` / `smsp__sass_thread_inst_executed` per PC; ends once the
-//!    first two selected kernels have run.
-//! 3. PC-sampling phase (`pc_s` seconds, continuous mode): stall-reason histograms for the same kernels.
-//! 4. Hot instructions: the top PCs of each selected kernel with stalls, SASS counts and source file:line
-//!    (`cuptiGetSassToSourceCorrelation` on cubins captured from MODULE_LOADED; needs `-lineinfo`); their
-//!    cubins are written next to `out` so fta-prof can disassemble the PCs.
-//! 5. Writes [`DeepOut`] JSON to `out` (tmp + rename; fta-prof waits for the file, then stops the target).
-//!
-//! Every phase is bounded: range phase ends when all `expect` kernels are profiled, or at 60 % of
-//! `budget`; PC phase ends after `pc_s`; a watchdog writes whatever exists at `budget`.
-//!
-//! Env: `FTA_GPU_METRICS_OUT` (required), `FTA_GPU_METRICS_KERNELS` (regex, default all),
-//! `FTA_GPU_METRICS_NKERNELS` (expected kernel count, 0 = unknown), `FTA_GPU_METRICS_SET` (comma list,
-//! default [`sets::DEEP`]), `FTA_GPU_METRICS_BUDGET_S` (default 10), `FTA_GPU_METRICS_LAUNCHES` (default 1),
-//! `FTA_GPU_METRICS_PC_S` (default min(1, budget/4); 0 = off), `FTA_GPU_METRICS_SASS_S` (default
-//! min(0.5, budget/8); 0 = off), `FTA_GPU_METRICS_HOT` (hot PCs per kernel, default 8).
-
 use crate::ffi::{self, CallbackData, CUcontext};
 use crate::pcsamp::{PcAgg, PcSampler};
 use crate::sass::{SassAgg, SassCollector};
@@ -49,6 +24,8 @@ pub struct DeepCfg {
     pub pc: Duration,
     pub sass: Duration,
     pub hot: usize,
+    pub lines: usize,
+    pub skip: u32,
 }
 
 impl DeepCfg {
@@ -66,51 +43,54 @@ impl DeepCfg {
             pc: Duration::from_secs_f64(v("FTA_GPU_METRICS_PC_S").and_then(|s| s.parse::<f64>().ok()).unwrap_or((budget / 4.0).min(1.0)).max(0.0)),
             sass: Duration::from_secs_f64(v("FTA_GPU_METRICS_SASS_S").and_then(|s| s.parse::<f64>().ok()).unwrap_or((budget / 8.0).min(0.5)).max(0.0)),
             hot: v("FTA_GPU_METRICS_HOT").and_then(|s| s.parse().ok()).unwrap_or(8),
+            lines: v("FTA_GPU_METRICS_HOT_LINES").and_then(|s| s.parse().ok()).unwrap_or(20),
+            skip: v("FTA_GPU_METRICS_SKIP").and_then(|s| s.parse().ok()).unwrap_or(0),
         }
     }
 }
 
-/// Result file written by the injection and read by fta-prof.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DeepOut {
     pub kernels: Vec<KernelStat>,
     pub errors: Vec<String>,
     pub device: String,
-    /// Replay passes per profiled launch.
-    pub passes: u32,
+        pub passes: u32,
     pub profiler_ms: f64,
     pub range_ms: f64,
     pub pc_ms: f64,
     pub pc_samples: u64,
     pub wall_ms: f64,
     pub sass_ms: f64,
-    /// Hottest instructions (by PC samples) of each selected kernel.
-    pub hot: Vec<HotPc>,
-    /// false when the watchdog / exit wrote partial results.
-    pub complete: bool,
+        pub hot: Vec<HotPc>,
+    pub hot_lines: Vec<HotLine>,
+        pub complete: bool,
 }
 
-/// One hot instruction: PC → SASS (fta-prof disassembles `cubin` at `pc_offset`) → source line.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HotLine {
+    pub kernel: String,
+    pub source: String,
+    pub samples: u64,
+    pub frac: f64,
+    pub pcs: u32,
+    pub stall: BTreeMap<String, u32>,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct HotPc {
-    /// demangled kernel name (as in the trace)
-    pub kernel: String,
-    /// symbol name in the cubin
-    pub function: String,
+        pub kernel: String,
+        pub function: String,
     pub cubin_crc: u64,
     pub pc_offset: u64,
     pub samples: u64,
-    /// share of this kernel's PC samples
-    pub frac: f64,
+        pub frac: f64,
     pub stall: BTreeMap<String, u32>,
-    /// instruction-level SASS metrics at this PC (empty when the SASS phase did not cover the kernel)
-    pub sass: BTreeMap<String, u64>,
-    /// "dir/file:line" from the cubin's line table, if built with -lineinfo / -G
-    pub source: Option<String>,
-    /// the instruction's cubin, written next to the result file
-    pub cubin: Option<String>,
+        pub sass: BTreeMap<String, u64>,
+        pub source: Option<String>,
+        pub cubin: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -144,7 +124,6 @@ struct St {
 const CUBIN_CAP: usize = 512 << 20;
 
 static ST: Mutex<Option<St>> = Mutex::new(None);
-/// cubins from MODULE_LOADED (capped at `CUBIN_CAP` bytes in total)
 static CUBINS: Mutex<Vec<Vec<u8>>> = Mutex::new(Vec::new());
 static DEBUG: AtomicBool = AtomicBool::new(false);
 macro_rules! dlog { ($($a:tt)*) => { if DEBUG.load(Ordering::Relaxed) { eprintln!("fta-gpu-metrics: {}", format!($($a)*)); } } }
@@ -158,7 +137,6 @@ thread_local! {
 #[repr(C)] struct LaunchConfig { grid: [u32; 3], block: [u32; 3], smem: u32 }
 #[repr(C)] struct LaunchExParams { config: *const LaunchConfig, f: *mut c_void }
 
-/// (function, grid, block, dynamic smem) of a driver launch callback, when the cbid has that layout.
 unsafe fn launch_config(cbid: u32, params: *const c_void) -> Option<(*mut c_void, [u32; 3], [u32; 3], u32)> {
     if params.is_null() { return None; }
     match cbid {
@@ -181,16 +159,15 @@ impl St {
             let mut d = 0;
             if (c.cuCtxGetDevice)(&mut d) != 0 { return; }
             let (mut sms, mut thr) = (0, 0);
-            let _ = (c.cuDeviceGetAttribute)(&mut sms, 16, d); // MULTIPROCESSOR_COUNT
-            let _ = (c.cuDeviceGetAttribute)(&mut thr, 39, d); // MAX_THREADS_PER_MULTIPROCESSOR
+            let _ = (c.cuDeviceGetAttribute)(&mut sms, 16, d);
+            let _ = (c.cuDeviceGetAttribute)(&mut thr, 39, d);
             let mut buf = [0 as c_char; 256];
             let _ = (c.cuDeviceGetName)(buf.as_mut_ptr(), 255, d);
             self.dev = Some(Dev { sms: sms.max(0) as u32, max_warps_per_sm: (thr.max(0) / 32) as u32, name: ffi::cstr(buf.as_ptr()) });
         }
     }
 
-    /// Launch statistics from the occupancy API (what ncu's "Launch Statistics"/"Occupancy" compute).
-    fn launch_stats(&mut self, name: &str, cfg: (*mut c_void, [u32; 3], [u32; 3], u32)) {
+        fn launch_stats(&mut self, name: &str, cfg: (*mut c_void, [u32; 3], [u32; 3], u32)) {
         if self.launch.contains_key(name) { return; }
         let (f, g, b, smem) = cfg;
         let (Some(dev), Ok(c)) = (self.dev.as_ref(), ffi::cuda()) else { return };
@@ -202,15 +179,14 @@ impl St {
         m.insert("launch__shared_mem_per_block_dynamic".to_string(), smem as f64);
         unsafe {
             let mut regs = 0;
-            // runtime launches hand the driver a CUkernel (lazy loading); attributes need the CUfunction
             let mut f = f;
-            if (c.cuFuncGetAttribute)(&mut regs, 4 /*NUM_REGS*/, f) == 400 /*INVALID_HANDLE*/ {
+            if (c.cuFuncGetAttribute)(&mut regs, 4 , f) == 400  {
                 let mut g = std::ptr::null_mut();
                 if (c.cuKernelGetFunction)(&mut g, f) == 0 { f = g; }
             }
-            if (c.cuFuncGetAttribute)(&mut regs, 4 /*NUM_REGS*/, f) == 0 { m.insert("launch__registers_per_thread".into(), regs as f64); }
+            if (c.cuFuncGetAttribute)(&mut regs, 4 , f) == 0 { m.insert("launch__registers_per_thread".into(), regs as f64); }
             let mut local = 0;
-            if (c.cuFuncGetAttribute)(&mut local, 3 /*LOCAL_SIZE_BYTES*/, f) == 0 { m.insert("fta__local_bytes_per_thread".into(), local as f64); }
+            if (c.cuFuncGetAttribute)(&mut local, 3 , f) == 0 { m.insert("fta__local_bytes_per_thread".into(), local as f64); }
             let mut bps = 0;
             if (c.cuOccupancyMaxActiveBlocksPerMultiprocessor)(&mut bps, f, threads as i32, smem as usize) == 0 && bps > 0 && dev.sms > 0 {
                 m.insert("launch__occupancy_limit_blocks".into(), bps as f64);
@@ -243,14 +219,12 @@ impl St {
         let d = crate::range::dropped_metrics();
         if !d.is_empty() { self.errors.push(format!("metrics unavailable on this context, dropped: {}", d.join(","))); }
         self.range_end = Some(Instant::now());
-        // PC sampling before SASS patching: patched kernels are sampled as different code (no cubin / line match)
         self.phase = if !self.cfg.pc.is_zero() { Phase::PcPending } else if !self.cfg.sass.is_zero() { Phase::SassPending } else { Phase::Done };
     }
 
     fn after_sass(&self) -> Phase { Phase::Done }
 
-    /// Enable SASS metrics from the PC worker thread (launch callbacks stop arriving once PC sampling ran).
-    fn start_sass(&mut self, ctx: CUcontext) -> bool {
+        fn start_sass(&mut self, ctx: CUcontext) -> bool {
         let dev_idx = unsafe { let mut x = 0; if let Ok(c) = ffi::cuda() { let _ = (c.cuCtxGetDevice)(&mut x); } x.max(0) as u32 };
         match SassCollector::enable(ctx, dev_idx, crate::sass::DEFAULT) {
             Ok(sc) => { dlog!("sass enabled (worker)"); self.sass = Some(sc); self.sass_t0 = Some(Instant::now()); self.phase = Phase::Sass; true }
@@ -285,7 +259,6 @@ impl St {
             }
         }
         if self.phase == Phase::Sass {
-            // up to two selected kernels; the launch that ends the phase is not patched (disable comes first)
             let want_n = if self.cfg.expect > 0 { self.cfg.expect.min(2) } else { 1 };
             let over = self.sass_t0.is_some_and(|t| t.elapsed() >= self.cfg.sass) || self.t0.elapsed() >= self.cfg.budget.mul_f64(0.7);
             if self.sass_seen.len() >= want_n || over { self.end_sass_phase(); }
@@ -307,8 +280,6 @@ impl St {
                     Ok(p) => {
                         dlog!("pc enabled");
                         self.pc = Some(p); self.pc_t0 = Some(Instant::now()); self.phase = Phase::Pc;
-                        // CUPTI stops delivering our launch callbacks once PC sampling is enabled
-                        // (observed with CUPTI 2026.3), so polling and disable run on a timer thread.
                         let left = self.cfg.pc.min(self.cfg.budget.saturating_sub(self.t0.elapsed()));
                         spawn_pc_worker(ctx as usize, left);
                     }
@@ -354,6 +325,7 @@ impl St {
         }
         for (n, m) in &self.launch { entry(&mut ks, n).metrics.extend(m.iter().map(|(k, v)| (k.clone(), *v))); }
         let hot = agg.map(|a| self.hot_pcs(a)).unwrap_or_default();
+        let hot_lines = agg.map(|a| self.hot_lines(a)).unwrap_or_default();
         if let Some(peak) = self.dev.as_ref().and_then(|d| sol::peak_for(&d.name)) {
             for k in ks.iter_mut() {
                 let (Some(&t), Some(&b)) = (k.metrics.get("gpu__time_duration.sum"), k.metrics.get("fta__dram_bytes")) else { continue };
@@ -371,13 +343,11 @@ impl St {
             pc_ms: self.pc_t0.map(|t| t.elapsed().min(self.cfg.pc).as_secs_f64() * 1e3).unwrap_or(0.0),
             pc_samples, wall_ms: self.t0.elapsed().as_secs_f64() * 1e3, complete,
             sass_ms: match (self.sass_t0, self.sass_end) { (Some(a), Some(b)) => b.duration_since(a).as_secs_f64() * 1e3, _ => 0.0 },
-            hot,
+            hot, hot_lines,
         }
     }
 
-    /// Top PCs per selected kernel → source line (CUPTI line table of the captured cubin) + SASS counts;
-    /// writes each referenced cubin next to the result file.
-    fn hot_pcs(&self, a: &PcAgg) -> Vec<HotPc> {
+            fn hot_pcs(&self, a: &PcAgg) -> Vec<HotPc> {
         let cubins = match CUBINS.lock() { Ok(g) => g, Err(p) => p.into_inner() };
         let mut by_crc: HashMap<u64, Option<usize>> = HashMap::new();
         let mut out = Vec::new();
@@ -402,6 +372,39 @@ impl St {
         out
     }
 
+    fn hot_lines(&self, a: &PcAgg) -> Vec<HotLine> {
+        let cubins = match CUBINS.lock() { Ok(g) => g, Err(p) => p.into_inner() };
+        let mut by_crc: HashMap<u64, Option<usize>> = HashMap::new();
+        let mut out = Vec::new();
+        for (ki, func) in a.kernels.iter().enumerate() {
+            let kernel = demangle(func);
+            if !self.filter.is_match(&kernel) { continue; }
+            let nr = a.reasons.len();
+            let total: u64 = a.kernel_counts[ki * nr..(ki + 1) * nr].iter().sum();
+            if total == 0 { continue; }
+            let mut lines: HashMap<String, HotLine> = HashMap::new();
+            for (crc, off, n, h) in a.hot_pcs(func, usize::MAX) {
+                let cb = *by_crc.entry(crc).or_insert_with(|| cubins.iter().position(|c| crate::pcsamp::cubin_crc(c) == Some(crc)));
+                let src = cb.and_then(|i| crate::pcsamp::sass_to_source(&cubins[i], func, off)).filter(|(f, l)| *l > 0 && !f.is_empty()).map(|(f, l)| format!("{f}:{l}")).unwrap_or_else(|| "?".into());
+                let e = lines.entry(src.clone()).or_insert_with(|| HotLine { kernel: kernel.clone(), source: src, ..Default::default() });
+                e.samples += n;
+                e.pcs += 1;
+                for (r, c) in h { *e.stall.entry(r).or_insert(0) += c; }
+            }
+            let mut v: Vec<HotLine> = lines.into_values().collect();
+            v.sort_by(|x, y| y.samples.cmp(&x.samples).then(x.source.cmp(&y.source)));
+            if v.len() > self.cfg.lines {
+                let rest = v.split_off(self.cfg.lines);
+                let mut o = HotLine { kernel: kernel.clone(), source: "(other lines)".into(), ..Default::default() };
+                for r in rest { o.samples += r.samples; o.pcs += r.pcs; for (k, c) in r.stall { *o.stall.entry(k).or_insert(0) += c; } }
+                v.push(o);
+            }
+            for l in &mut v { l.frac = l.samples as f64 / total as f64; }
+            out.extend(v);
+        }
+        out
+    }
+
     fn write(&mut self, complete: bool) {
         if DONE.swap(true, Ordering::SeqCst) { return; }
         dlog!("write complete={complete} -> {}", self.cfg.out.display());
@@ -413,18 +416,13 @@ impl St {
         if let Err(e) = r { eprintln!("fta-gpu-metrics: cannot write {}: {e}", self.cfg.out.display()); }
     }
 
-    /// Exit / context destroy / watchdog: finish whatever phase is running and write.
-    /// `ctx_alive`: called from the context-destroy callback (CUPTI / CUDA still usable, so profiler sessions
-    /// and SASS patching are shut down properly). From atexit the context may already be gone: calling the
-    /// range profiler / SASS disable then is undefined, so only the result file is written.
-    fn finalize(&mut self, ctx_alive: bool) {
+                    fn finalize(&mut self, ctx_alive: bool) {
         if ctx_alive {
             if self.phase == Phase::Range { self.end_range_phase(); }
             if self.phase == Phase::Sass { self.end_sass_phase(); }
         } else if matches!(self.phase, Phase::Range | Phase::Sass) {
             self.errors.push(format!("target exited in phase {:?}; profiler not torn down by us", self.phase));
         }
-        // PC sampling is owned by the timer thread; at exit / context teardown only report what it polled.
         let complete = self.phase != Phase::Pc;
         if !complete { self.errors.push("target exited during PC sampling; partial samples".into()); }
         self.phase = Phase::Done;
@@ -442,8 +440,6 @@ fn entry<'a>(ks: &'a mut Vec<KernelStat>, name: &str) -> &'a mut KernelStat {
 
 unsafe extern "C" fn callback(_u: *mut c_void, domain: u32, cbid: u32, cbdata: *const c_void) {
     if DONE.load(Ordering::Relaxed) || cbdata.is_null() { return; }
-    // Lazy module loading happens inside our own launch handling (occupancy / attribute queries), i.e. while
-    // IN_CB is set and ST is locked: keep cubins in their own lock, ahead of the reentrancy guard.
     if domain == ffi::CB_DOMAIN_RESOURCE && cbid == ffi::CBID_RESOURCE_MODULE_LOADED {
         let rd = &*(cbdata as *const ffi::ResourceData);
         if rd.resourceDescriptor.is_null() { return; }
@@ -456,7 +452,6 @@ unsafe extern "C" fn callback(_u: *mut c_void, domain: u32, cbid: u32, cbdata: *
         }
         return;
     }
-    // CUPTI / CUDA calls made from inside this callback can re-enter it on the same thread.
     if IN_CB.with(|f| f.replace(true)) { return; }
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let mut g = match ST.lock() { Ok(g) => g, Err(p) => p.into_inner() };
@@ -511,7 +506,6 @@ extern "C" fn at_exit() {
 }
 extern "C" { fn atexit(cb: extern "C" fn()) -> std::os::raw::c_int; }
 
-/// Subscribe to launch + context callbacks and arm the budget watchdog. Called by `InitializeInjection`.
 pub fn init(cfg: DeepCfg) -> Result<(), String> {
     DEBUG.store(std::env::var_os("FTA_GPU_METRICS_DEBUG").is_some(), Ordering::Relaxed);
     dlog!("init {cfg:?}");
@@ -521,6 +515,7 @@ pub fn init(cfg: DeepCfg) -> Result<(), String> {
     let m: Vec<&str> = cfg.metrics.iter().map(|s| s.as_str()).collect();
     let mut deep = DeepProfiler::new(&cfg.kernels, &m)?;
     deep.max_launches_per_kernel = cfg.launches;
+    deep.skip_launches = cfg.skip;
     deep.budget = cfg.budget.mul_f64(0.6);
     let budget = cfg.budget;
     let now = Instant::now();
@@ -539,13 +534,11 @@ pub fn init(cfg: DeepCfg) -> Result<(), String> {
         en_cb(1, sub, ffi::CB_DOMAIN_RESOURCE, ffi::CBID_RESOURCE_MODULE_LOADED);
         atexit(at_exit);
     }
-    // Watchdog: the target may stop launching kernels; write whatever exists when the budget ends.
     std::thread::Builder::new().name("fta-metrics-watchdog".into()).spawn(move || {
         std::thread::sleep(budget);
         if DONE.load(Ordering::Relaxed) { return; }
         let mut g = match ST.lock() { Ok(g) => g, Err(p) => p.into_inner() };
         if let Some(st) = g.as_mut() {
-            // Range/PC calls need the target's context current; only flush what was already decoded.
             if st.phase == Phase::Pc { if let Some(p) = st.pc.as_mut() { let _ = p.poll(); } }
             st.errors.push(format!("budget {:.1}s reached in phase {:?}", budget.as_secs_f64(), st.phase));
             st.write(false);

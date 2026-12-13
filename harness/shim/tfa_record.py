@@ -55,13 +55,11 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-# ------------------------------------------------------------------------------------------ safetensors
 _ST = {"float64": "F64", "float32": "F32", "float16": "F16", "int64": "I64", "int32": "I32", "int16": "I16", "int8": "I8",
        "uint64": "U64", "uint32": "U32", "uint16": "U16", "uint8": "U8", "bool": "BOOL"}
 _ST_INV = {v: np.dtype(k) for k, v in _ST.items()}
 SPEC_DT = {"float64": "f64", "float32": "f32", "float16": "f16", "int64": "i64", "int32": "i32", "int16": "i16", "int8": "i8",
            "uint64": "u64", "uint32": "u32", "uint16": "u16", "uint8": "u8", "bool": "bool"}
-# torch dtype -> numpy dtype name of the stored tensor (bf16 is stored as f32: exact)
 _TORCH_NP = {"float64": "float64", "float32": "float32", "float16": "float16", "bfloat16": "float32", "int64": "int64",
              "int32": "int32", "int16": "int16", "int8": "int8", "uint8": "uint8", "bool": "bool"}
 
@@ -88,7 +86,6 @@ def storable(a):
 
 
 def to_np(a):
-    """numpy view/copy of an array or tensor (tensors: detached, on CPU, bf16 -> f32)."""
     if is_tensor(a):
         t = a.detach()
         if str(t.dtype) == "torch.bfloat16":
@@ -117,13 +114,11 @@ def changed(a, cp):
 
 
 def tensor_meta(v):
-    """what a replay needs to rebuild a tensor leaf: (torch dtype, device, requires_grad, is Parameter)"""
     t = _torch()
     return ("torch", str(v.dtype).replace("torch.", ""), str(v.device), bool(v.requires_grad), isinstance(v, t.nn.Parameter))
 
 
 def from_np(a, meta):
-    """numpy array -> the original kind of leaf (meta from tensor_meta, or None for numpy)."""
     if not meta or meta[0] != "torch":
         return a
     t = _torch()
@@ -137,14 +132,13 @@ def from_np(a, meta):
 
 
 def _le(a):
-    a = np.asarray(to_np(a), order="C")  # keeps 0-d (ascontiguousarray would make it 1-d)
+    a = np.asarray(to_np(a), order="C")
     if a.dtype.byteorder == ">":
         a = a.astype(a.dtype.newbyteorder("<"))
     return a
 
 
 class Spill:
-    """Append-only tensor store on disk; `write` assembles a safetensors file from a subset."""
 
     def __init__(self, path):
         self.path = path
@@ -197,7 +191,6 @@ class Spill:
 
 
 def write_st(out, tensors, metadata=None):
-    """tensors: dict name -> ndarray (insertion order kept)."""
     sp = Spill(out + ".spill")
     try:
         for n, a in tensors.items():
@@ -208,7 +201,6 @@ def write_st(out, tensors, metadata=None):
 
 
 class StFile:
-    """Lazy safetensors reader."""
 
     def __init__(self, path):
         self.path = path
@@ -233,7 +225,6 @@ class StFile:
         return a.reshape(h["shape"]).astype(dt.newbyteorder("="))
 
 
-# ------------------------------------------------------------------------------------------ RNG hub
 RNG_PARAMS = {"random": ("size",), "uniform": ("low", "high", "size"), "normal": ("loc", "scale", "size"),
               "standard_normal": ("size",), "integers": ("low", "high", "size"), "permutation": ("x",), "shuffle": ("x",),
               "choice": ("a", "size", "replace", "p"), "exponential": ("scale", "size"), "gamma": ("shape", "scale", "size"),
@@ -242,13 +233,11 @@ RNG_PARAMS = {"random": ("size",), "uniform": ("low", "high", "size"), "normal":
               "multivariate_normal": ("mean", "cov", "size"), "standard_exponential": ("size",),
               "standard_gamma": ("shape", "size"), "random_sample": ("size",), "rand": (), "randn": (),
               "randint": ("low", "high", "size"),
-              # Python random
               "randrange": ("start", "stop", "step"), "gauss": ("mu", "sigma"), "normalvariate": ("mu", "sigma"),
               "expovariate": ("lambd",), "betavariate": ("alpha", "beta"), "gammavariate": ("alpha", "beta"),
               "lognormvariate": ("mu", "sigma"), "triangular": ("low", "high", "mode"), "vonmisesvariate": ("mu", "kappa"),
               "paretovariate": ("alpha",), "weibullvariate": ("alpha", "beta"), "getrandbits": ("k",),
               "binomialvariate": ("n", "p"),
-              # torch
               "uniform_": ("from", "to"), "normal_": ("mean", "std"), "random_": ("from", "to"), "bernoulli_": ("p",),
               "exponential_": ("lambd",), "geometric_": ("p",), "cauchy_": ("median", "sigma"), "log_normal_": ("mean", "std"),
               "randperm": ("n",), "multinomial": ("input", "num_samples", "replacement")}
@@ -265,15 +254,15 @@ TORCH_INPLACE = ["uniform_", "normal_", "random_", "bernoulli_", "exponential_",
 
 class RngHub:
     def __init__(self):
-        self.mode = "off"  # off | record | inject
+        self.mode = "off"
         self.guard = False
-        self.sites = {}  # (fn, method, line) -> info
-        self.data = {}  # (fn, method, line) -> {c: [arrays]}
-        self.inject = None  # StFile
-        self.inject_names = {}  # (fn, method, line) -> site name
+        self.sites = {}
+        self.data = {}
+        self.inject = None
+        self.inject_names = {}
         self.cursor = {}
-        self.context = None  # isolated replay: {fn: c}
-        self.ctx_base = {}  # isolated replay: call counts of the other functions when the call started
+        self.context = None
+        self.ctx_base = {}
         self.ctx_frames = {}
         self.exhausted = set()
         self.seed_override = None
@@ -289,13 +278,13 @@ class RngHub:
         fn = qualname(f.f_code)
         if self.context is not None:
             c = self.context.get(fn)
-            if c is None:  # a function called inside the replayed call: base + its n-th frame seen here
+            if c is None:
                 fr = self.ctx_frames.setdefault(fn, [])
                 if not any(x is f for x in fr):
                     fr.append(f)
                 c = self.ctx_base.get(fn, 0) + next(i for i, x in enumerate(fr) if x is f)
         elif TRACER.is_loop_code(f.f_code):
-            c = TRACER.driver_done  # inline draws of a loop driver: keyed by the iteration
+            c = TRACER.driver_done
         else:
             c = TRACER.active_call(f.f_code)
         return fn, f.f_lineno, c, f.f_code
@@ -378,7 +367,6 @@ class RngHub:
             self.guard = False
 
     def site_names(self):
-        """(fn, method, line) -> `<fn>.<method>` (+ `#2`.. in source-line order)."""
         groups = {}
         for (fn, m, line) in self.sites:
             groups.setdefault((fn, m), []).append(line)
@@ -395,7 +383,6 @@ class RngHub:
         self.mode = "inject"
 
     def seed(self, seed, offset=0):
-        """a seed the reference sets: remembered (first one names the truth file); --seed-override replaces it"""
         sv = _seed_value(seed)
         if self.seed_override is not None and sv is not None:
             seed = sv = self.seed_override + offset
@@ -415,7 +402,7 @@ def _mk_gen(m, base):
 
 
 class TfaGenerator(np.random.Generator):
-    """np.random.Generator whose draws go through the hub (record / inject)."""
+    pass
 
 
 for _m in RNG_PARAMS:
@@ -431,7 +418,6 @@ _orig_Random = random.Random
 
 
 class TfaRandomState(np.random.RandomState):
-    """numpy legacy RandomState whose draws go through the hub."""
 
     def __init__(self, seed=None):
         HUB.n_rng += 1
@@ -448,8 +434,6 @@ for _m in LEGACY:
 
 
 class TfaRandom(random.Random):
-    """Python random.Random whose draws go through the hub. choice/shuffle/sample/choices draw on indices
-    (same generator consumption as on the sequence itself) and record the indices."""
 
     def seed(self, a=None, version=2):
         return super().seed(HUB.seed(a) if isinstance(a, int) else a, version)
@@ -523,7 +507,6 @@ def _legacy_seed(seed=None):
 
 
 def _patch_torch(torch):
-    """torch draws go through the hub: module functions, in-place Tensor methods (nn.init), manual_seed."""
     if getattr(torch, "_tfa_patched", False):
         return
     torch._tfa_patched = True
@@ -562,7 +545,6 @@ def _patch_torch(torch):
 
 
 class _TorchImportHook:
-    """Patches torch right after `import torch` (the reference imports it after the hooks are installed)."""
     busy = False
 
     def find_spec(self, name, path=None, target=None):
@@ -607,7 +589,6 @@ def install_rng_hooks():
             f.__name__ = m
             return f
         setattr(np.random, m, mk(m, base))
-    # Python random: the module functions are bound methods of random._inst
     inst = TfaRandom()
     inst.setstate(random._inst.getstate())
     random._inst = inst
@@ -621,8 +602,7 @@ def install_rng_hooks():
         sys.meta_path.insert(0, _TorchImportHook())
 
 
-# ------------------------------------------------------------------------------------------ values and trees
-CO_SKIP = 0x20 | 0x80 | 0x100 | 0x200  # generator, coroutine, iterable coroutine, async generator
+CO_SKIP = 0x20 | 0x80 | 0x100 | 0x200
 MAX_DEPTH = 4
 
 
@@ -665,7 +645,6 @@ def _opt_params(o):
 
 
 def _user_obj(v):
-    """an instance of a class defined in the user's code"""
     if isinstance(v, (type, types.ModuleType, types.FunctionType, types.MethodType, types.BuiltinFunctionType)):
         return False
     if not hasattr(v, "__dict__"):
@@ -704,7 +683,7 @@ def walk(name, v, depth=0, seen=None, force_obj=False):
     if _is_module(v):
         if id(v) in seen:
             return []
-        if "_parameters" not in vars(v):  # nn.Module whose __init__ has not run yet (Module.__init__ itself)
+        if "_parameters" not in vars(v):
             return [(name, v)]
         seen.add(id(v))
         for pn, p in v.named_parameters():
@@ -757,12 +736,10 @@ def walk(name, v, depth=0, seen=None, force_obj=False):
 
 
 def flatten(name, v, depth=0):
-    """leaves of a return value or argument (kept for tfa_replay.py)"""
     return walk(name, v, depth)
 
 
 def _plain_dict(v, depth=0):
-    """a dict of arrays/scalars/plain values (nested dicts allowed): rebuilt from its leaves in a replay"""
     if not isinstance(v, dict) or not v or not all(isinstance(k, str) for k in v) or depth >= MAX_DEPTH:
         return False
     for x in v.values():
@@ -775,8 +752,6 @@ def _plain_dict(v, depth=0):
 
 
 class SkelPickler(pickle.Pickler):
-    """Pickles the structure of tree arguments; arrays/tensors become references to recorded leaves, rng objects
-    become fresh hooked generators (draws are injected in replays)."""
 
     def __init__(self, f, ids):
         super().__init__(f, protocol=4)
@@ -799,7 +774,6 @@ class SkelPickler(pickle.Pickler):
 
 
 def make_skeleton(objs, leaves):
-    """objs: tuple of argument values; leaves: [(path, value)] of their arrays -> bytes or None"""
     ids = {}
     for path, v in leaves:
         if storable(v) and id(v) not in ids:
@@ -874,7 +848,6 @@ def set_path(root, parts, value):
         setattr(o, last, value)
 
 
-# ------------------------------------------------------------------------------------------ loops
 _LOOPS = {}
 
 
@@ -894,7 +867,6 @@ def _called_names(node):
 
 
 def _source_tree(code):
-    """(ast of the code's own source, line offset) or None"""
     if code.co_name == "<module>":
         src = open(code.co_filename, encoding="utf-8").read()
         return ast.parse(src), 0
@@ -905,8 +877,6 @@ def _source_tree(code):
 
 
 def code_loops(code):
-    """Top-level loops (not nested in another loop or a nested def) of a function or module code object,
-    with their backward-jump destination offset (one iteration ends at each jump there)."""
     r = _LOOPS.get(code)
     if r is not None:
         return r
@@ -952,7 +922,6 @@ def code_loops(code):
 
 
 def training_loop(code):
-    """the top-level loop of `code` that calls the most distinct functions (the training loop) or None"""
     ls = code_loops(code)
     if not ls:
         return None
@@ -964,7 +933,6 @@ def loop_at(code, line):
     return next((x for x in code_loops(code) if x.start == line), None)
 
 
-# ------------------------------------------------------------------------------------------ tracer
 class FnInfo:
     def __init__(self, code, root):
         self.code = code
@@ -981,18 +949,18 @@ class FnInfo:
         self.rec = set()
         self.rec_stopped = False
         self.bytes = 0
-        self.in_spec = {}  # name -> (dtype name, shape)
+        self.in_spec = {}
         self.out_spec = {}
         self.in_order = []
         self.out_order = []
-        self.scalars = {}  # tensor name (in/x or out/0) -> {c: value}
-        self.template = None  # [(argname, kind, payload)]
-        self.skeleton = None  # pickled tree arguments (first recorded call)
-        self.tmeta = {}  # leaf name -> tensor meta (torch leaves)
+        self.scalars = {}
+        self.template = None
+        self.skeleton = None
+        self.tmeta = {}
         self.module = None
         self.file = code.co_filename
         self.ret_kind = None
-        self.site = None  # (caller code, line) of the first call
+        self.site = None
         self.is_loop = False
         self.keep_names = False
 
@@ -1010,10 +978,6 @@ class Entry:
 
 
 class Tracer:
-    """Call tracer. Finds the training step (driver), records the boundary tensors of the step functions,
-    counts primary steps. The recording window ends `k` primary steps after the last primary step in which a
-    function ran for the first time (e.g. SAC's updates after learning_starts), so it always covers real
-    learning steps; `max_steps` caps it. See the module docstring for function and loop drivers."""
 
     def __init__(self):
         self.roots = []
@@ -1021,7 +985,7 @@ class Tracer:
         self.file_cache = {}
         self.fns = {}
         self.stack = []
-        self.driver = None  # primary
+        self.driver = None
         self.drivers = []
         self.driver_name = None
         self.driver_depth = None
@@ -1030,7 +994,7 @@ class Tracer:
         self.last_new = 0
         self.expect = set()
         self.bases = {}
-        self.phase = "off"  # record | measure | off
+        self.phase = "off"
         self.k = 64
         self.max_steps = 100000
         self.stop_at = None
@@ -1040,19 +1004,18 @@ class Tracer:
         self.on_k = None
         self.perturb_ulp = 0
         self.perturbed = False
-        self.pre = {}  # fn -> calls made before the primary driver's first call (init)
+        self.pre = {}
         self.tool = None
         self.root = os.getcwd()
-        self.loop = None  # loop driver: Loop + code/frame/module
+        self.loop = None
         self.loop_code = None
-        self.jumps = {}  # (code, dest) -> backward jumps seen before a driver was found
-        self.calllog = []  # before a driver: (FnInfo, host chain) per call
-        self.loop_names = {}  # loop-local name -> (dtype, shape)
+        self.jumps = {}
+        self.calllog = []
+        self.loop_names = {}
         self.loop_bytes = 0
-        self.loop_rec = 0  # iterations whose locals were recorded
-        self.loop_lists = set()  # loop locals that are Python lists of numbers
+        self.loop_rec = 0
+        self.loop_lists = set()
 
-    # -- user code
     def is_user_file(self, fn):
         r = self.file_cache.get(fn)
         if r is None:
@@ -1071,7 +1034,6 @@ class Tracer:
         return r
 
     def is_host(self, code):
-        """user functions and the user's module-level code (a training loop may sit at module level)"""
         return self.is_user(code) or (code.co_name == "<module>" and self.is_user_file(code.co_filename))
 
     def is_loop_code(self, code):
@@ -1090,7 +1052,6 @@ class Tracer:
         return f
 
     def host_chain(self, frame):
-        """user/module frames below `frame`, outermost first"""
         chain = []
         f = frame.f_back if frame is not None else None
         while f is not None:
@@ -1106,16 +1067,15 @@ class Tracer:
         self.drivers.append(fi)
         self.driver_depth = depth
         self.driver_parent = pname
-        # call counts at the driver's FIRST call (it may be recognised only after c completed calls)
         snap = getattr(fi, "snap", None)
         self.pre = {f.name: (snap.get(f.name, 0) if snap is not None else f.calls - (1 if f is fi else 0)) for f in self.fns.values()}
         self.pre[fi.name] = 0
         self.driver_done = 0
-        for _ in range(c):  # completed calls before it was recognised
+        for _ in range(c):
             self.driver_done += 1
             self.step_line()
         self.last_new = 0
-        cf = frame.f_back if frame is not None else None  # the Python caller (holds the training loop)
+        cf = frame.f_back if frame is not None else None
         g = cf.f_globals if cf is not None else {}
         user = {n for n in _loop_callees(cf.f_code if cf is not None else None, fi.code.co_name)
                 if getattr(g.get(n), "__code__", None) is not None and self.is_user(g[n].__code__)}
@@ -1127,7 +1087,6 @@ class Tracer:
         return f"{qualname(code)}#L{L.start}"
 
     def set_loop_driver(self, hf, L, completed=None):
-        """one iteration of loop L in frame hf is the training step"""
         code = hf.f_code
         fi = FnInfo(code, self.root)
         fi.name = self.loop_name(code, L)
@@ -1146,7 +1105,6 @@ class Tracer:
             if e.fn.code is code:
                 e.loop = True
                 break
-        # calls before the loop started = calls in the log before the first call made from inside the loop
         i0 = next((i for i, (_, ch) in enumerate(self.calllog) if any(cd is code and L.start <= ln <= L.end for cd, ln in ch)),
                   len(self.calllog))
         cnt = {}
@@ -1168,7 +1126,6 @@ class Tracer:
         g = hf.f_globals
         user = {n for n in _called_names(L.node) if getattr(g.get(n), "__code__", None) is not None and self.is_user(g[n].__code__)}
         self.expect = user - {f.code.co_name for f in self.fns.values() if f.calls}
-        # persistent state = the array locals of the loop's frame
         try:
             loc = dict(hf.f_locals)
         except Exception:  # noqa: BLE001
@@ -1186,7 +1143,6 @@ class Tracer:
         self._jump_events(True)
 
     def find_host(self, frame):
-        """(host frame, its training loop, code of the function the host's loop called on the way to `frame`)"""
         chain = self.host_chain(frame)
         for i, hf in enumerate(chain):
             L = training_loop(hf.f_code)
@@ -1196,7 +1152,6 @@ class Tracer:
         return None
 
     def decide(self, fi, c, depth, pname, frame):
-        """an array function runs again and no driver is known yet: pick the training step"""
         h = self.find_host(frame)
         if h is None:
             if c == 1 and fi.has_children and not any(e.arr and e.fn.calls == 1 for e in self.stack):
@@ -1212,10 +1167,9 @@ class Tracer:
         if composite and not leaf_sib and self.driver_name is None:
             if d is fi:
                 self.set_primary(fi, c, depth, pname, frame)
-            return  # wait until the composite function repeats
+            return
         self.set_loop_driver(hf, L)
 
-    # -- events
     def on_start(self, code, frame):
         fi = self.fn(code)
         c = fi.calls
@@ -1278,8 +1232,6 @@ class Tracer:
                     top.kids = True
         fi.parents[pname] = fi.parents.get(pname, 0) + 1
         if self.perturb_ulp and not self.perturbed and (fi is self.driver or (self.loop is not None and lvl == 1)):
-            # perturb the initial state (driver's float arrays) by N ulp of the native precision (f32)
-            # (loop driver: the float arrays of the first step-function call of the loop body)
             for _, v in leaves:
                 if isinstance(v, np.ndarray) and v.dtype.kind == "f" and v.flags.writeable and v.size:
                     for _i in range(self.perturb_ulp):
@@ -1300,11 +1252,10 @@ class Tracer:
             if self.driver is None:
                 rec = depth <= 3
             else:
-                # children of any function on the driver level (a sibling may become a driver at its return)
                 is_step = parent is not None and parent.depth == self.driver_depth and not any(e.step for e in self.stack)
                 rec = is_step
         elif is_driver and c == 0 or (self.driver is None and has_arr and c == 0):
-            rec = True  # its arguments describe the persistent state
+            rec = True
         if rec and fi.rec_stopped:
             rec = False
         e = Entry(fi, c, rec, has_arr, depth, is_step)
@@ -1314,8 +1265,6 @@ class Tracer:
         self.stack.append(e)
 
     def _record_inputs(self, fi, c, e, args, argleaves):
-        # call counts of every function when this call starts: an isolated replay of the call gives the
-        # functions it calls their original call index (RNG draws are keyed by it)
         self.bases.setdefault(fi.name, {})[c] = {f.name: f.calls for f in self.fns.values() if f is not fi}
         e.inputs = []
         e.dicts = []
@@ -1360,10 +1309,9 @@ class Tracer:
             elif is_rng(v):
                 pass
             elif kinds.get(n.split(".", 1)[0]) == "tree":
-                pass  # structure lives in the skeleton
+                pass
             else:
                 fi.scalars.setdefault(f"const/{n}", {})[c] = _picklable(v)
-        # keep copies to detect in-place updates of array arguments
         e.inputs = [(n, v, snap(v)) for n, v, _ in e.inputs] if fi.calls <= 2 or getattr(fi, "inplace", False) else \
             [(n, v, None) for n, v, _ in e.inputs]
         if fi.bytes > self.budget:
@@ -1389,7 +1337,6 @@ class Tracer:
             e = self.stack.pop()
             if e.fn.code is code:
                 break
-            # frames that unwound without an event
         else:
             return
         fi = e.fn
@@ -1410,7 +1357,6 @@ class Tracer:
                     fi.inplace = True
                     self._out(fi, e.c, n, obj)
                     done.add(n)
-            # state dicts / objects updated by rebinding (st["q1"] = ..., self.state = ...): the new leaves are outputs
             for an, d, before, tree in getattr(e, "dicts", ()):
                 for m, x in walk(an, d, 0, None, force_obj=(an == "self")):
                     if m in done:
@@ -1422,10 +1368,10 @@ class Tracer:
             fi.rec.add(e.c)
         if self.loop is not None:
             if e.lvl == 1 and (e.kids or fi.has_children) and fi not in self.drivers and self.phase == "record":
-                self.drivers.append(fi)  # composite function in the loop body: its children are step functions
+                self.drivers.append(fi)
         elif (self.driver is not None and fi not in self.drivers and e.depth == self.driver_depth and fi.has_children
                 and fi.parents.get(self.driver_parent) and self.phase == "record"):
-            self.drivers.append(fi)  # sibling training-step function (e.g. SAC train_step next to env_step)
+            self.drivers.append(fi)
         if fi is self.driver:
             self.driver_step()
 
@@ -1440,13 +1386,11 @@ class Tracer:
                 self.on_k()
 
     def loop_iteration(self):
-        """end of one iteration of the loop driver"""
         if self.phase == "record":
             self.record_loop_locals()
         self.driver_step()
 
     def record_loop_locals(self):
-        """array locals of the loop frame (and lists of numbers, e.g. finished-episode returns) at the iteration end"""
         if self.loop_bytes > self.budget or self.loop is None:
             return
         try:
@@ -1475,7 +1419,6 @@ class Tracer:
                 break
 
     def on_jump(self, code, dest):
-        """backward jump in host code (record phase): loop iterations"""
         if self.loop is not None:
             if code is self.loop_code and dest == self.loop.dest:
                 self.loop_iteration()
@@ -1483,7 +1426,7 @@ class Tracer:
         k = (code, dest)
         self.jumps[k] = self.jumps.get(k, 0) + 1
         dn = self.driver_name
-        if self.driver is None and dn and "#L" in dn:  # explicit --driver <fn>#L<line>
+        if self.driver is None and dn and "#L" in dn:
             fnq, line = dn.rsplit("#L", 1)
             if qualname(code) == fnq and line.isdigit():
                 L = loop_at(code, int(line))
@@ -1501,9 +1444,7 @@ class Tracer:
             with open(self.steps_file, "a") as f:
                 f.write(f"{time.perf_counter():.6f} {tag} step={self.driver_done}\n")
 
-    # -- installation
     def _jump_events(self, loop):
-        """JUMP events: everywhere in host code before a driver is known, only in the loop driver's code after"""
         if self.tool is None:
             return
         M = sys.monitoring
@@ -1573,7 +1514,6 @@ class Tracer:
             sys.setprofile(prof)
 
     def to_measure(self):
-        """Drop every hook except the step counter of the driver."""
         self.phase = "measure"
         HUB.mode = "off" if HUB.mode == "record" else HUB.mode
         if self.tool is not None:
@@ -1583,7 +1523,7 @@ class Tracer:
             M.register_callback(self.tool, M.events.PY_UNWIND, None)
             if self.loop is not None:
                 M.register_callback(self.tool, M.events.PY_RETURN, None)
-                M.set_local_events(self.tool, self.loop_code, M.events.JUMP)  # the jump callback counts in measure phase
+                M.set_local_events(self.tool, self.loop_code, M.events.JUMP)
             elif self.driver is not None:
                 M.register_callback(self.tool, M.events.JUMP, None)
                 M.set_local_events(self.tool, self.driver.code, M.events.PY_RETURN)
@@ -1618,7 +1558,6 @@ def _picklable(v):
         return None
 
 
-# ------------------------------------------------------------------------------------------ spec
 ALIASES = {"batch_size": ("batch_size", "mb_size"), "buffer_size": ("buffer_size", "replay_size", "buffer"),
            "n_env": ("n_env", "n_envs", "num_envs", "envs", "num_env"), "t_len": ("t_len", "num_steps", "n_steps", "rollout_len", "horizon"),
            "hidden": ("hidden", "hidden_size", "hidden_dim", "width"), "n_mb": ("n_mb", "minibatches", "num_minibatches", "n_minibatches"),
@@ -1654,9 +1593,6 @@ def role_for(fn, n, dt, shape, io, ins):
 
 
 def _loop_callees(code, driver):
-    """Names called inside the innermost loop of `code` (the driver's caller) that also calls `driver`:
-    functions the training loop will run (e.g. updates gated behind learning_starts), so the recording
-    window stays open until each has run once."""
     if code is None:
         return set()
     try:
@@ -1673,10 +1609,9 @@ def _loop_callees(code, driver):
 
 
 def state_role(path, dt, shape, n_env):
-    """Role of one persistent tensor from its name path, dtype and shape (no project-specific names)."""
     l = path.lower()
     parts = l.split(".")
-    short = next((x for x in reversed(parts) if not x.isdigit()), parts[-1]).rstrip("_") or parts[-1]  # params.3 -> params
+    short = next((x for x in reversed(parts) if not x.isdigit()), parts[-1]).rstrip("_") or parts[-1]
     is_f = dt.startswith("float")
     if any(w in l.split(".")[:-1] or short.startswith(w) for w in ("buf", "buffer", "replay", "memory", "storage", "rb")) \
             or (len(shape) >= 2 and isinstance(shape[0], int) and shape[0] >= 1000 and shape[0] != n_env):
@@ -1710,7 +1645,6 @@ def build_spec(entry, k, seed, step_fns, hp, consts, cr):
         if v is None or isinstance(v, (list, dict, tuple)):
             continue
         hpar[_canon(k_)] = v
-    # constant scalars and dict-of-scalars passed to step functions are hyperparameters too
     for fi in step_fns:
         for t, vals in fi.scalars.items():
             if not t.startswith("in/"):
@@ -1721,7 +1655,6 @@ def build_spec(entry, k, seed, step_fns, hp, consts, cr):
                 hpar.setdefault(key, vs[0])
     ps = {c: int(hpar[c]) for c in ALIASES if isinstance(hpar.get(c), (int, np.integer)) and not isinstance(hpar.get(c), bool)}
     n_env = ps.get("n_env")
-    # dim names: only shape-like names, unique values
     cand = {}
 
     def add(name, val, prio):
@@ -1763,7 +1696,6 @@ def build_spec(entry, k, seed, step_fns, hp, consts, cr):
             d["role"] = role
         return d
 
-    # per-call output roles first (sim functions identify the env driver)
     roles = {fi.name: {n: role_for(fi.name, n, *fi.out_spec[n], "out", fi.in_spec) for n in fi.out_order} for fi in step_fns}
     by_driver = {}
     for fi in step_fns:
@@ -1785,15 +1717,13 @@ def build_spec(entry, k, seed, step_fns, hp, consts, cr):
     env_fns = []
     for dn, fs in by_driver.items():
         pers = {fi.name: per_step(fi, dn) for fi in fs}
-        # reference rate = per-step calls of the fns that advance the simulation (output sim_state/done);
-        # other fns are env-step only when they run at that same rate (minibatch loops can be close but differ)
         envs = [pers[f.name] for f in fs if any(r in ("sim_state", "done") for r in roles[f.name].values() if r)]
         mx = max(envs or pers.values() or [1.0])
         for fi in fs:
             per = pers[fi.name]
             if dn not in env_drivers:
                 clock = "minibatch"
-            elif mx > 0 and per >= 0.95 * mx and abs(per / mx - round(per / mx)) <= 0.05:  # same rate, or k calls per env step
+            elif mx > 0 and per >= 0.95 * mx and abs(per / mx - round(per / mx)) <= 0.05:
                 clock = "env_step"
             elif per <= 1.0:
                 clock = "iteration"
@@ -1854,13 +1784,11 @@ def build_spec(entry, k, seed, step_fns, hp, consts, cr):
 
 
 def _state_args(fi):
-    """dict/tree arguments that carry arrays (state): their scalars are state, not hyperparameters"""
     dicts = {n for (n, kind, _) in (fi.template or []) if kind in ("dict", "tree")}
     return {d for d in dicts if any(m.startswith(d + ".") and sh for m, (dt, sh) in fi.in_spec.items())}
 
 
 def _keep_in(fi, n):
-    """Constant scalar inputs are hyperparameters, not tensors."""
     vals = fi.scalars.get(f"in/{n}")
     if vals is None:
         return True
@@ -1901,9 +1829,7 @@ def dump_yaml(obj, path):
         f.write("# recorded by harness/shim/tfa_record.py\n" + text)
 
 
-# ------------------------------------------------------------------------------------------ diagnosis
 def diagnose(entry_file):
-    """No training step found: say what was seen and what the recorder needs."""
     arr = [f for f in TRACER.fns.values() if f.is_arr]
     rep = [f"{f.name} ({f.where}, {f.calls} calls)" for f in sorted(arr, key=lambda f: -f.calls)[:6]]
     cands = []
@@ -1940,7 +1866,6 @@ def diagnose(entry_file):
     return msg, "\n".join(text)
 
 
-# ------------------------------------------------------------------------------------------ finalize
 class Recorder:
     def __init__(self, a):
         self.a = a
@@ -1983,7 +1908,7 @@ class Recorder:
         if HUB.seed_override is not None:
             seed = HUB.seed_override
         elif isinstance(hseed, int) and not isinstance(hseed, bool):
-            seed = hseed  # the reference's --seed (generators may be seeded with values derived from it)
+            seed = hseed
         else:
             seed = (HUB.seeds_seen[0] if HUB.seeds_seen else 0) or 0
         cr = {}
@@ -2017,7 +1942,6 @@ class Recorder:
             loop = {"name": TRACER.driver.name, "iters": TRACER.loop_rec, "locals": TRACER.loop_names, "lists": sorted(TRACER.loop_lists)}
         truth = a.truth_out or os.path.join(a.out, "truth", f"seed{seed}.safetensors")
         sp.write(truth, names, {"seed": str(seed), "k": str(TRACER.driver_done)})
-        # rng
         sn = HUB.site_names()
         rt = {}
         for key, per in HUB.data.items():
@@ -2083,7 +2007,6 @@ def _capture_argparse(rec):
 
 
 def split_entry(entry):
-    """[python, -u, x.py, args] -> ('script', 'x.py', args) | ('module', 'pkg.mod', args)."""
     e = list(entry)
     if e and (os.path.basename(e[0]).lower().rstrip(".exe").startswith("python") or os.path.basename(e[0]).lower() in ("py", "py.exe")):
         e = e[1:]

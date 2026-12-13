@@ -1,4 +1,3 @@
-//! `tfa card <module>` / `tfa card coverage`: module cards built by `tfa card build` (cardbuild.rs).
 use crate::unit::Outcome;
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
@@ -24,7 +23,6 @@ fn index_ids(root: &Path) -> BTreeSet<String> {
         .unwrap_or_default()
 }
 
-/// ids appearing as `- [ ] <id> —` lines in a card
 fn card_ids(root: &Path, b: &str) -> Result<BTreeSet<String>, String> {
     let s = std::fs::read_to_string(root.join(format!("ontology/cards/{b}.md"))).map_err(|e| format!("cards/{b}.md: {e}"))?;
     Ok(s.lines().filter_map(|l| l.strip_prefix("- [ ] ")).filter_map(|l| l.split_whitespace().next()).map(String::from).collect())
@@ -94,7 +92,92 @@ pub fn coverage(root: &Path) -> Result<Outcome, String> {
     }
 }
 
+fn placements(root: &Path, module: &str) -> BTreeMap<String, String> {
+    let p = root.join(format!("ontology/cards/placement/{module}.yaml"));
+    let Some(v) = std::fs::read_to_string(p).ok().and_then(|t| serde_yaml::from_str::<serde_yaml::Value>(&t).ok()) else { return BTreeMap::new() };
+    v.as_sequence()
+        .map(|s| s.iter().filter_map(|e| Some((e.get("id")?.as_str()?.to_string(), e.get("place")?.as_str()?.to_string()))).collect())
+        .unwrap_or_default()
+}
+
+fn part_embeds(root: &Path) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    let Ok(rd) = std::fs::read_dir(root.join("native/fta-core/parts")) else { return out };
+    for e in rd.flatten() {
+        let p = e.path();
+        if p.extension().is_none_or(|x| x != "yaml") {
+            continue;
+        }
+        if let Some(v) = std::fs::read_to_string(&p).ok().and_then(|t| serde_yaml::from_str::<serde_yaml::Value>(&t).ok()) {
+            for x in v.get("embeds").and_then(|x| x.as_sequence()).map(|s| s.as_slice()).unwrap_or(&[]) {
+                if let Some(id) = x.as_str() {
+                    out.insert(id.to_string());
+                }
+            }
+        }
+    }
+    out
+}
+
+fn skip_reason(place: Option<&str>, embedded: bool) -> Option<&'static str> {
+    if embedded {
+        return Some("built-in");
+    }
+    match place.map(|p| p.split(':').next().unwrap_or(p)) {
+        Some("none") | Some("v2") => Some("rejected"),
+        Some("part") | Some("generator") | Some("harness") => Some("built-in"),
+        _ => None,
+    }
+}
+
+fn applicable_view(root: &Path, name: &str, text: &str) -> (String, usize, usize, usize) {
+    let place = placements(root, name);
+    let emb = part_embeds(root);
+    let (mut rej, mut built) = (0, 0);
+    let mut kept: Vec<String> = vec![];
+    let mut group: Option<String> = None;
+    let mut group_items: Vec<String> = vec![];
+    let flush = |kept: &mut Vec<String>, group: &Option<String>, items: &mut Vec<String>| {
+        if let Some(g) = group {
+            if !items.is_empty() {
+                let title = g.rsplit_once(" (").map(|x| x.0).unwrap_or(g);
+                kept.push(format!("{title} ({})", items.len()));
+                kept.push(String::new());
+                kept.append(items);
+                kept.push(String::new());
+            }
+        }
+        items.clear();
+    };
+    for l in text.lines() {
+        if l.starts_with("## ") {
+            flush(&mut kept, &group, &mut group_items);
+            group = Some(l.to_string());
+        } else if let Some(rest) = l.strip_prefix("- [ ] ") {
+            let id = rest.split_whitespace().next().unwrap_or("");
+            match skip_reason(place.get(id).map(|s| s.as_str()), emb.contains(id)) {
+                Some("rejected") => rej += 1,
+                Some(_) => built += 1,
+                None => {
+                    let p = place.get(id).map(|p| format!(" [{p}]")).unwrap_or_default();
+                    group_items.push(format!("{l}{p}"));
+                }
+            }
+        }
+    }
+    flush(&mut kept, &group, &mut group_items);
+    let n = kept.iter().filter(|l| l.starts_with("- [ ] ")).count();
+    let head = format!(
+        "# card: {name} — {n} techniques to consider ({built} already built into fta-core parts/generator/harness, {rej} rejected none/v2 hidden; `tfa card {name} --all` for all)\n\n"
+    );
+    (head + &kept.join("\n"), n, built, rej)
+}
+
 pub fn card(root: &Path, name: &str) -> Result<Outcome, String> {
+    card_opts(root, name, false)
+}
+
+pub fn card_opts(root: &Path, name: &str, all: bool) -> Result<Outcome, String> {
     if name == "coverage" {
         return coverage(root);
     }
@@ -110,7 +193,11 @@ pub fn card(root: &Path, name: &str) -> Result<Outcome, String> {
     let p = root.join(format!("ontology/cards/{name}.md"));
     let text = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
     let ids: Vec<String> = card_ids(root, name)?.into_iter().collect();
-    Ok(Outcome::info(json!({"card": name, "path": p, "count": ids.len(), "text": text}), text))
+    if all || name == "v2" || name == "none" {
+        return Ok(Outcome::info(json!({"card": name, "path": p, "count": ids.len(), "all": true, "text": text}), text));
+    }
+    let (view, n, built, rej) = applicable_view(root, name, &text);
+    Ok(Outcome::info(json!({"card": name, "path": p, "count": ids.len(), "shown": n, "built_in": built, "rejected": rej, "text": view}), view))
 }
 
 #[cfg(test)]
@@ -124,5 +211,18 @@ mod tests {
         }
         let o = coverage(root).unwrap();
         assert_eq!(o.verdict, "pass", "{}", o.text);
+        let full = card_opts(root, "sim", true).unwrap();
+        let short = card_opts(root, "sim", false).unwrap();
+        assert!(short.data["shown"].as_u64().unwrap() < full.data["count"].as_u64().unwrap());
+    }
+    #[test]
+    fn skip_rules() {
+        assert_eq!(skip_reason(Some("none"), false), Some("rejected"));
+        assert_eq!(skip_reason(Some("v2"), false), Some("rejected"));
+        assert_eq!(skip_reason(Some("part:tile"), false), Some("built-in"));
+        assert_eq!(skip_reason(Some("slot:mlp"), true), Some("built-in"));
+        assert_eq!(skip_reason(Some("slot:mlp"), false), None);
+        assert_eq!(skip_reason(Some("repair:dram-bound"), false), None);
+        assert_eq!(skip_reason(None, false), None);
     }
 }

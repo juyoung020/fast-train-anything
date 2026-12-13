@@ -1,6 +1,3 @@
-//! Task C2 done-definition: `tfa baseline`, `tfa sol`, `tfa spec ask`.
-//! The baseline tests use a stub fta-prof (a Python script that runs the target once and writes a
-//! summary.json) so they need no GPU; the real fta-prof run is `baseline_real_fta_prof` (FTA_GPU_TESTS=1).
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use tfa::native_cli::{BaselineArgs, Env, SolArgs, SpecAskArgs};
@@ -63,6 +60,7 @@ fn baseline_run() -> &'static Run {
             fta_prof: Some(stub_dir.join("fta_prof_stub.py")),
             heldout_seeds: 1,
             lowp: None,
+            external_oracle: None,
         };
         let o = tfa::baseline::run(&env(&project), &a).unwrap();
         Run { project, verdict: o.verdict, text: o.text, stub_dir }
@@ -77,7 +75,6 @@ fn baseline_spawns_reference_once() {
     assert_eq!(calls.lines().count(), 1, "fta-prof must run exactly once: {calls}");
     let line = calls.lines().next().unwrap();
     assert!(line.contains("tfa_record.py") && line.contains("reference.py"), "{line}");
-    // the measured process recorded k steps, then kept running as the measure phase
     let steps = std::fs::read_to_string(r.project.join(".tfa/baseline/steps.txt")).unwrap();
     let tags: Vec<&str> = steps.lines().map(|l| l.split_whitespace().nth(1).unwrap()).collect();
     assert_eq!(tags, ["record", "record", "record", "measure", "measure", "measure"]);
@@ -118,20 +115,18 @@ fn sol_cartpole_bytes_bound() {
     let o = tfa::sol::run(&env(&project), &sol_args(&project)).unwrap();
     assert!(o.text.lines().count() <= 10, "{}", o.text);
     let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(project.join(".tfa/sol.json")).unwrap()).unwrap();
-    // design bound: sim_step reads state, ep_t, act_buf and writes state, ep_t, rew_buf, done_buf, ep_ret (fixture contract)
     let k = v["kernels"].as_array().unwrap();
     assert_eq!(k.len(), 13);
     let sim = k.iter().find(|x| x["kernel"] == "sim_step").unwrap();
     let per_launch = (128 + 32 + 4096 + 128 + 32 + 4096 + 4096 + 32) as f64;
     assert_eq!(sim["bytes"].as_f64().unwrap(), per_launch * 128.0);
-    assert_eq!(sim["bound"], "latency"); // tiny launches: launch latency dominates
+    assert_eq!(sim["bound"], "latency");
     let adamw = k.iter().find(|x| x["kernel"] == "adamw").unwrap();
     assert!(adamw["bytes"].as_f64().unwrap() > 16.0 * 9155.0 * 4.0 * 6.0);
     let design = v["design_min_step_s"].as_f64().unwrap();
     let sum: f64 = k.iter().map(|x| x["min_time_us"].as_f64().unwrap()).sum();
     assert!((design - sum * 1e-6).abs() < 1e-12 && design > 0.0);
     assert_eq!(v["design"]["launches_per_step"].as_f64().unwrap(), 128.0 * 4.0 + 4.0 + 16.0 * 5.0 + 1.0);
-    // ideal bound: persistent state (state f64 kept f32-sized only when fp32_ok, t, params, adam m/v, opt_step) r+w once, experience written once
     let ideal = &v["ideal"];
     let state = 2.0 * (8.0 * 4.0 * 4.0 + 8.0 * 8.0 + 3.0 * 9155.0 * 4.0 + 8.0);
     assert_eq!(ideal["bytes_detail"]["persistent_state_rw"].as_f64().unwrap(), state);
@@ -157,7 +152,6 @@ fn spec_ask_appends_question() {
     assert_eq!(rows.len(), 2);
     assert_eq!(rows[1]["module"], "sim");
     assert_eq!(rows[1]["status"], "open");
-    // an answer line from the planner is picked up by --wait
     tfa::util::append_jsonl(&project.join(".tfa/baseline/questions.jsonl"), &serde_json::json!({"answer_to": "q3", "spec_keys": ["constants.TAU"], "text": "explicit Euler, tau 0.02"})).unwrap();
     let mut w = a("time step?");
     w.wait = 2.0;
@@ -166,14 +160,13 @@ fn spec_ask_appends_question() {
     assert!(o3.text.contains("Euler"));
 }
 
-/// Real fta-prof (B1 flags) on the fixture: FTA_GPU_TESTS=1 cargo test --test baseline_sol -- --ignored
 #[test]
 #[ignore = "gpu"]
 fn baseline_real_fta_prof() {
     let project = tmp("real");
     std::fs::copy(fixture().join("reference.py"), project.join("reference.py")).unwrap();
     let a = BaselineArgs { entry: "python reference.py --seed 0 --iters 400 --quiet".into(), k: 8, budget: 20.0, hold_budget: 120.0, env_per_step: None,
-        out: ".tfa/baseline".into(), python: None, fta_prof: None, heldout_seeds: 1, lowp: None };
+        out: ".tfa/baseline".into(), python: None, fta_prof: None, heldout_seeds: 1, lowp: None, external_oracle: None };
     let o = tfa::baseline::run(&env(&project), &a).unwrap();
     println!("{}", o.text);
     assert_eq!(o.verdict, "pass", "{}", o.data);
@@ -188,21 +181,18 @@ fn sol_latency_cached_and_overridable() {
     assert!(f.ends_with("latency/NVIDIA_GeForce_RTX_5070_Ti.json"));
     std::fs::create_dir_all(f.parent().unwrap()).unwrap();
     std::fs::write(&f, r#"{"graph_node_us": 0.5, "grid_sync_us": 0.45, "block_stage_us": 0.03, "source": "measured"}"#).unwrap();
-    // cached: the probe does not run
     let v = tfa::sol::latency_with(&cache, "NVIDIA GeForce RTX 5070 Ti", false).unwrap();
     assert_eq!(v["source"], "cached");
     let mut ce = tfa::sol::Ceil::default();
     let mut notes = vec![];
     tfa::sol::apply_latency(&mut ce, Some(v), &mut notes);
     assert_eq!((ce.launch_us, ce.stage_us, ce.latency_source.as_str()), (0.5, 0.45, "cached"));
-    // without a probe: the fallback constants, with a note
     let mut ce2 = tfa::sol::Ceil::default();
     tfa::sol::apply_latency(&mut ce2, None, &mut notes);
     assert_eq!((ce2.launch_us, ce2.stage_us, ce2.latency_source.as_str()), (tfa::sol::LAUNCH_US, tfa::sol::STAGE_US, "assumed"));
     assert!(notes.iter().any(|n| n.contains("not measured")));
 }
 
-/// Real probe on this GPU: FTA_GPU_TESTS=1 cargo test --test baseline_sol -- --ignored
 #[test]
 #[ignore = "gpu"]
 fn sol_latency_measured_on_gpu() {
@@ -218,18 +208,14 @@ fn sol_latency_measured_on_gpu() {
     assert!(blk > 0.0 && blk < grid, "block stage {blk} < grid sync {grid}");
     assert!(eager > node, "eager launch {eager} slower than a graph node {node}");
     assert!(tfa::sol::latency_file(&cache, "probe-gpu").exists());
-    // second call reads the cache
     assert_eq!(tfa::sol::latency_with(&cache, "probe-gpu", false).unwrap()["source"], "cached");
 }
 
-/// design >= ideal for the cartpole fixture and generated variants (problem sizes x device latencies),
-/// and the contract's own kernel sum (not floored) is already >= ideal on the cartpole latencies.
 #[test]
 fn sol_design_never_below_ideal() {
     use tfa::contract_types::{Contract, Dim};
     let spec0 = tfa::spec_types::Spec::load(&fixture().join("spec.yaml")).unwrap();
     let c0 = Contract::load(&fixture().join("contract.yaml")).unwrap();
-    // RTX 5070 Ti as measured for work/h1/cartpole_ppo (cached probe)
     let cart = tfa::sol::Ceil { dram_gbs: 749.5, fp32_tflops: 46.06, bf16_tflops: 92.2, launch_us: 0.639, stage_us: 0.447, block_stage_us: 0.0306, ..Default::default() };
     let mut notes = vec![];
     let ideal = tfa::sol::ideal(&spec0, &cart, &mut notes)["min_step_s"].as_f64().unwrap();

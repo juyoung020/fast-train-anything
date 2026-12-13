@@ -9,5 +9,7 @@ Decide, from measurements and the harness alone, whether the build is done and w
 - `tfa verify` writes `native/status.json`; `tfa card audit` turns the end profile into repair items (kernel, finding, technique menu, SOL); `tfa native lint`; `tfa bisect` isolates a verify failure to flags or modules.
 - Repairs: one fresh agent per item with `agents/repair.md`; keep the fastest build that passes.
 
+- Not done while SPEC.md holds an open change request or `tfa spec check` fails; after the end measurement the spec-keeper prunes and updates SPEC.md.
+
 ## Done
 `native/status.json` all pass, no audit item left that a repair can act on, lint clean, and `tfa report --native` written (start speed, end speed, lower bounds, verify).

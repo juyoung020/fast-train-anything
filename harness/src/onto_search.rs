@@ -1,18 +1,3 @@
-//! `tfa onto index|search|eval`: semantic search over the ontology and its evidence.
-//!
-//! Chunks (deterministic, rebuilt from the ontology files on every call):
-//! * `technique`: one per ontology/techniques/<id>.md (title, category/bottlenecks, uses, pitfalls),
-//!   plus one short name chunk per distinct per-repo name of the technique (`<id>~<n>`)
-//! * `evidence`: one per technique entry of ontology/repos/*.yaml, prefixed with a context line
-//!   `evidence for technique <id> (<name>) from <repo>@<commit>, <path>`; plus one repo-summary chunk
-//! * `card`: one per placement in ontology/cards/placement/*.yaml
-//!
-//! Ranking (default `auto`): exact id / repo / path match first, then EmbeddingGemma 2 dense
-//! cosine. BM25 and BM25+dense RRF were measured on evals/onto_search/queries.yaml, both ranked
-//! below dense alone, and were removed. The dense side needs `ontology/search/embeddings.bin` (built
-//! once by `tfa onto index`, shipped with the plugin, re-embedding only chunks whose content hash
-//! changed) and the model (query embedded on the CPU: no GPU, no lock). Missing model or index ->
-//! exact matches only, with a note saying what to fix (no lexical fallback).
 use crate::unit::Outcome;
 use serde_json::{json, Value as J};
 use std::collections::{HashMap, HashSet};
@@ -26,17 +11,13 @@ const DEPTH: usize = 200;
 pub struct Chunk {
     pub id: String,
     pub kind: &'static str,
-    /// technique id this chunk is about (empty for repo summaries)
-    pub tech: String,
+        pub tech: String,
     pub summary: String,
     pub snippet: String,
     pub source: String,
-    /// text embedded (after the document prompt)
-    pub title: String,
+        pub title: String,
     pub text: String,
-    /// false for placement chunks that reject the technique (`none` / `v2`): kept in the index,
-    /// hidden from search unless asked (`--include-inactive`)
-    pub active: bool,
+            pub active: bool,
 }
 impl Chunk {
     pub fn doc(&self) -> String {
@@ -68,7 +49,6 @@ fn clip(s: &str, n: usize) -> String {
 fn one_line(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
-/// `[text](url)` -> `text`
 fn strip_links(s: &str) -> String {
     let re = regex::Regex::new(r"\]\([^)]*\)").unwrap();
     re.replace_all(s, "]").to_string()
@@ -84,8 +64,42 @@ fn ystr(v: &serde_yaml::Value) -> String {
 }
 
 pub fn chunks(root: &Path) -> Result<Vec<Chunk>, String> {
+    let mut sig = format!("v1|{}", std::fs::canonicalize(root).unwrap_or(root.to_path_buf()).display());
+    for d in ["ontology/techniques", "ontology/repos", "ontology/cards/placement"] {
+        let (mut n, mut bytes, mut mt) = (0u64, 0u64, 0u128);
+        for e in std::fs::read_dir(root.join(d)).into_iter().flatten().flatten() {
+            if let Ok(m) = e.metadata() {
+                n += 1;
+                bytes += m.len();
+                mt = mt.max(m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_nanos()).unwrap_or(0));
+            }
+        }
+        sig += &format!("|{d}:{n}:{bytes}:{mt}");
+    }
+    let file = std::env::temp_dir().join(format!("tfa-onto-chunks-{:016x}.json", fnv(sig.as_bytes())));
+    let kind = |k: &str| -> Option<&'static str> { ["technique", "evidence", "card"].into_iter().find(|x| *x == k) };
+    if let Some(v) = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice::<Vec<J>>(&b).ok()) {
+        let st = |x: &J| x.as_str().unwrap_or("").to_string();
+        let cs: Option<Vec<Chunk>> = v.iter().map(|c| Some(Chunk { id: st(&c[0]), kind: kind(c[1].as_str()?)?, tech: st(&c[2]), summary: st(&c[3]), snippet: st(&c[4]), source: st(&c[5]), title: st(&c[6]), text: st(&c[7]), active: c[8].as_bool()? })).collect();
+        if let Some(cs) = cs.filter(|c| !c.is_empty()) {
+            return Ok(cs);
+        }
+    }
+    let cs = build_chunks(root)?;
+    let v: Vec<J> = cs.iter().map(|c| json!([c.id, c.kind, c.tech, c.summary, c.snippet, c.source, c.title, c.text, c.active])).collect();
+    let tmp = file.with_extension(format!("tmp{}", std::process::id()));
+    if std::fs::write(&tmp, serde_json::to_vec(&v).unwrap_or_default()).is_ok() {
+        let _ = std::fs::rename(&tmp, &file);
+    }
+    Ok(cs)
+}
+
+fn lex_tokens(s: &str) -> Vec<String> {
+    s.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|t| t.chars().count() >= 2).map(String::from).collect()
+}
+
+pub fn build_chunks(root: &Path) -> Result<Vec<Chunk>, String> {
     let mut out = Vec::new();
-    // techniques
     let mut files: Vec<PathBuf> = std::fs::read_dir(root.join("ontology/techniques")).map_err(|e| format!("ontology/techniques: {e}"))?.flatten().map(|e| e.path()).filter(|p| p.extension().map(|x| x == "md").unwrap_or(false)).collect();
     files.sort();
     for f in files {
@@ -115,11 +129,9 @@ pub fn chunks(root: &Path) -> Result<Vec<Chunk>, String> {
             snippet = body.iter().find(|l| l.starts_with("- 효과:")).cloned().unwrap_or_default();
         }
         let text = clip(&format!("{id}\n{}", body.join("\n")), 1600);
-        // embedded title: the canonical name plus the id in words (an id names the mechanism)
         let etitle = format!("{title} ({})", id.replace('-', " "));
         out.push(Chunk { id: id.clone(), kind: "technique", tech: id.clone(), summary: title, snippet: clip(&one_line(&snippet), 220), source: format!("ontology/techniques/{id}.md"), title: etitle, text, active: true });
     }
-    // evidence
     let mut files: Vec<PathBuf> = std::fs::read_dir(root.join("ontology/repos")).map_err(|e| format!("ontology/repos: {e}"))?.flatten().map(|e| e.path()).filter(|p| p.extension().map(|x| x == "yaml").unwrap_or(false)).collect();
     files.sort();
     for f in files {
@@ -168,11 +180,7 @@ pub fn chunks(root: &Path) -> Result<Vec<Chunk>, String> {
             out.push(Chunk { id: format!("{tid}@{repo}"), kind: "evidence", tech: tid.clone(), summary: clip(&one_line(&name), 160), snippet: clip(&snip, 240), source: src, title: if name.trim().is_empty() { repo.clone() } else { clip(&one_line(&name), 200) }, text, active: true });
         }
     }
-    // name chunks: every distinct per-repo name of a technique, short and focused (kind technique,
-    // grouped with its technique). A need phrased like one repo's implementation finds the
-    // technique even when the canonical title words it differently.
     let titles: HashMap<String, String> = out.iter().filter(|c| c.kind == "technique").map(|c| (c.tech.clone(), c.summary.clone())).collect();
-    // category + bottleneck lines of the technique page
     let tags: HashMap<String, String> = out
         .iter()
         .filter(|c| c.kind == "technique")
@@ -201,7 +209,6 @@ pub fn chunks(root: &Path) -> Result<Vec<Chunk>, String> {
             active: true,
         });
     }
-    // placement cards
     if let Ok(rd) = std::fs::read_dir(root.join("ontology/cards/placement")) {
         let mut files: Vec<PathBuf> = rd.flatten().map(|e| e.path()).filter(|p| p.extension().map(|x| x == "yaml").unwrap_or(false)).collect();
         files.sort();
@@ -220,7 +227,6 @@ pub fn chunks(root: &Path) -> Result<Vec<Chunk>, String> {
     Ok(out)
 }
 
-// ---------------------------------------------------------------- index file
 
 fn f32_to_f16(x: f32) -> u16 {
     let b = x.to_bits();
@@ -326,7 +332,6 @@ impl Index {
 
 pub const MODEL_TAG: &str = "google/embeddinggemma-2 text 768 mean+l2 doc='title: {t} | text: {x}' max_len=512";
 
-/// Repo GPU lock: mkdir <root>/.gpu-lock, waiting while another job holds it.
 pub struct GpuLock(PathBuf);
 impl GpuLock {
     pub fn take(root: &Path, wait_s: u64) -> Option<GpuLock> {
@@ -416,27 +421,23 @@ pub fn index(root: &Path, model_dir: Option<PathBuf>, full: bool) -> Result<Outc
     Ok(Outcome::new("pass", data, text))
 }
 
-// ---------------------------------------------------------------- search
 
 pub struct Searcher {
     pub cs: Vec<Chunk>,
-    /// dense vectors aligned with cs (None when the chunk is not in the index)
-    dense: Option<Vec<Option<Vec<f32>>>>,
+        dense: Option<Vec<Option<Vec<f32>>>>,
     stale: usize,
     pub notes: Vec<String>,
     model_dir: PathBuf,
     tk: Option<fta_embed::tok::Tokenizer>,
     weights: Option<fta_embed::model::Weights>,
-    /// also rank inactive chunks (placements that reject the technique)
-    pub include_inactive: bool,
+        pub include_inactive: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Mode {
     Exact,
     Dense,
-    /// default: exact first, then dense (exact only when dense is unavailable).
-    Auto,
+        Auto,
 }
 
 impl Searcher {
@@ -455,8 +456,8 @@ impl Searcher {
                 }
                 s.dense = Some(v);
             }
-            Ok(_) => s.notes.push("index built with another model tag: dense search off, exact matches only (run `tfa onto index --full`)".into()),
-            Err(e) => s.notes.push(format!("no embedding index at {} ({e}): exact matches only; run `tfa onto index`", INDEX_REL)),
+            Ok(_) => s.notes.push("index built with another model tag: dense search off, exact + lexical fallback (run `tfa onto index --full`)".into()),
+            Err(e) => s.notes.push(format!("no embedding index at {} ({e}): exact + lexical fallback; run `tfa onto index`", INDEX_REL)),
         }
         if s.dense.is_some() {
             match fta_embed::tok::Tokenizer::from_file(&s.model_dir.join("tokenizer.json")).and_then(|t| fta_embed::model::Weights::load(&s.model_dir).map(|w| (t, w))) {
@@ -465,7 +466,7 @@ impl Searcher {
                     s.weights = Some(w);
                 }
                 Err(e) => {
-                    s.notes.push(format!("embedding model unavailable ({e}; expected at {} or $TFA_EMBED_MODEL): exact matches only; put the model there, then `tfa onto index`", s.model_dir.display()));
+                    s.notes.push(format!("embedding model unavailable ({e}; expected at {} or $TFA_EMBED_MODEL): exact + lexical fallback; put the model there, then `tfa onto index`", s.model_dir.display()));
                     s.dense = None;
                 }
             }
@@ -508,8 +509,7 @@ impl Searcher {
         hits.into_iter().map(|h| h.1).collect()
     }
 
-    /// Ranked chunk indices with per-chunk match labels.
-    pub fn rank(&self, q: &str, kind: Option<&str>, mode: Mode, qvec: Option<&[f32]>) -> Vec<(usize, f32, Vec<&'static str>)> {
+        pub fn rank(&self, q: &str, kind: Option<&str>, mode: Mode, qvec: Option<&[f32]>) -> Vec<(usize, f32, Vec<&'static str>)> {
         let allowed: Vec<usize> = (0..self.cs.len()).filter(|&i| (self.include_inactive || self.cs[i].active) && kind.map(|k| self.cs[i].kind == k).unwrap_or(true)).collect();
         let exact = if matches!(mode, Mode::Exact | Mode::Auto) { self.exact(q, &allowed) } else { vec![] };
         let mut dense: Vec<(usize, f32)> = Vec::new();
@@ -523,13 +523,52 @@ impl Searcher {
         let mut out: Vec<(usize, f32, Vec<&'static str>)> = exact.iter().map(|&i| (i, f32::INFINITY, vec!["exact"])).collect();
         let ex: HashSet<usize> = exact.into_iter().collect();
         out.extend(dense.into_iter().filter(|(i, _)| !ex.contains(i)).map(|(i, sc)| (i, sc, vec!["dense"])));
+        if mode == Mode::Auto && qvec.is_none() {
+            out.extend(self.lexical(q, &allowed).into_iter().filter(|(i, _)| !ex.contains(i)).map(|(i, sc)| (i, sc, vec!["lexical"])));
+        }
         out
+    }
+
+    fn lexical(&self, q: &str, allowed: &[usize]) -> Vec<(usize, f32)> {
+        let qt: HashSet<String> = lex_tokens(q).into_iter().collect();
+        if qt.is_empty() {
+            return vec![];
+        }
+        let docs: Vec<(usize, Vec<String>)> = allowed.iter().map(|&i| (i, lex_tokens(&format!("{} {} {}", self.cs[i].title, self.cs[i].tech.replace('-', " "), self.cs[i].text)))).collect();
+        let n = docs.len().max(1) as f32;
+        let avg = docs.iter().map(|d| d.1.len()).sum::<usize>() as f32 / n;
+        let mut df: HashMap<&str, f32> = HashMap::new();
+        for (_, d) in &docs {
+            let u: HashSet<&str> = d.iter().map(|s| s.as_str()).filter(|t| qt.contains(*t)).collect();
+            for t in u {
+                *df.entry(t).or_default() += 1.0;
+            }
+        }
+        let (k1, b) = (1.2f32, 0.75f32);
+        let mut sc: Vec<(usize, f32)> = docs
+            .iter()
+            .filter_map(|(i, d)| {
+                let mut tf: HashMap<&str, f32> = HashMap::new();
+                for t in d.iter().filter(|t| qt.contains(*t)) {
+                    *tf.entry(t.as_str()).or_default() += 1.0;
+                }
+                if tf.is_empty() {
+                    return None;
+                }
+                let len = d.len() as f32;
+                let s: f32 = tf.iter().map(|(t, f)| {
+                    let idf = ((n - df[t] + 0.5) / (df[t] + 0.5) + 1.0).ln();
+                    idf * f * (k1 + 1.0) / (f + k1 * (1.0 - b + b * len / avg.max(1.0)))
+                }).sum();
+                Some((*i, s))
+            })
+            .collect();
+        sc.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap().then(a.0.cmp(&b.0)));
+        sc.truncate(DEPTH);
+        sc
     }
 }
 
-/// Group ranked chunks by technique (repo summaries and `per_chunk`: one group each); a group
-/// ranks at its best chunk (adding the second-best score was measured worse on
-/// evals/onto_search/queries.yaml). Returns (best chunk, score, match labels, further chunks).
 pub fn group(cs: &[Chunk], ranked: Vec<(usize, f32, Vec<&'static str>)>, per_chunk: bool) -> Vec<(usize, f32, Vec<&'static str>, usize)> {
     let mut groups: Vec<(usize, f32, Vec<&'static str>, usize)> = Vec::new();
     let mut at: HashMap<String, usize> = HashMap::new();
@@ -546,8 +585,6 @@ pub fn group(cs: &[Chunk], ranked: Vec<(usize, f32, Vec<&'static str>)>, per_chu
     groups
 }
 
-/// One result per technique (its best chunk; `more` = further matching chunks of the same
-/// technique within the ranking depth) unless `per_chunk`; repo summaries are their own group.
 pub fn search(root: &Path, q: &str, k: usize, kind: Option<&str>, mode: Mode) -> Result<Outcome, String> {
     search_opts(root, q, k, kind, mode, false, false)
 }
@@ -566,7 +603,7 @@ pub fn search_opts(root: &Path, q: &str, k: usize, kind: Option<&str>, mode: Mod
     let dense_off = qv.is_none() && mode != Mode::Exact;
     if dense_off {
         notes.push(format!(
-            "dense search unavailable: exact id/path matches only. Run `tfa onto index` (index at {INDEX_REL}); the model is expected at {} (or $TFA_EMBED_MODEL)",
+            "dense search unavailable: exact id/path matches, then lexical (BM25) fallback. For semantic ranking run `tfa onto index` (index at {INDEX_REL}); the model is expected at {} (or $TFA_EMBED_MODEL)",
             s.model_dir.display()
         ));
     }
@@ -584,7 +621,8 @@ pub fn search_opts(root: &Path, q: &str, k: usize, kind: Option<&str>, mode: Mod
         .collect();
     let used = match (mode, dense_off) {
         (Mode::Auto, false) => "exact + dense",
-        (Mode::Auto, true) | (Mode::Exact, _) => "exact",
+        (Mode::Auto, true) => "exact + lexical (no dense model/index)",
+        (Mode::Exact, _) => "exact",
         (Mode::Dense, false) => "dense",
         (Mode::Dense, true) => "dense (unavailable: no hits)",
     };
@@ -608,16 +646,11 @@ pub fn search_opts(root: &Path, q: &str, k: usize, kind: Option<&str>, mode: Mod
     Ok(Outcome::new("pass", json!({"query": q, "mode": used, "hits": hits, "notes": notes, "seconds": t0.elapsed().as_secs_f64()}), text))
 }
 
-// ---------------------------------------------------------------- eval
 
-/// Labeled queries: YAML list of {q, expect: [technique ids]}. Technique-level ranking (each hit
-/// mapped to its technique, first occurrence kept), recall@1/5/10 (any expected id) and MRR@10 per
-/// mode, over all kinds and over --kind technique.
 pub fn eval(root: &Path, queries: &Path) -> Result<Outcome, String> {
     eval_opts(root, queries, false)
 }
 
-/// `include_inactive`: rank rejected placements too (the pre-filter behaviour, for comparison).
 pub fn eval_opts(root: &Path, queries: &Path, include_inactive: bool) -> Result<Outcome, String> {
     let y: serde_yaml::Value = serde_yaml::from_str(&std::fs::read_to_string(queries).map_err(|e| format!("{}: {e}", queries.display()))?).map_err(|e| e.to_string())?;
     let qs: Vec<(String, Vec<String>)> = y.as_sequence().ok_or("expected a list")?.iter().map(|e| (ystr(&e["q"]), e["expect"].as_sequence().map(|s| s.iter().map(ystr).collect()).unwrap_or_default())).collect();

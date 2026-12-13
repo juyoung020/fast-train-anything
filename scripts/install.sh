@@ -1,10 +1,5 @@
 #!/usr/bin/env bash
-# Install fast-train-anything binaries into <plugin>/dist:
-#   tfa (harness + MCP server), fta-prof (profiler), injection libraries (fta_gpu_trace,
-#   fta_gpu_metrics_inject, fta_sanitizer). fta-embed is linked into tfa.
 # 1) prebuilt release asset v<version> from the private GitHub repo (needs `gh auth login`)
-# 2) otherwise build from source with cargo (CUDA toolkit optional; without it GPU kernels build CPU-only)
-# Usage: install.sh [--release-only | --build-only] [--force]
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DIST="$ROOT/dist"
@@ -33,7 +28,6 @@ try_release() {
 
 build() {
   command -v cargo >/dev/null 2>&1 || { echo "cargo not found: install Rust from https://rustup.rs" >&2; return 1; }
-  # build cache outside the versioned plugin dir when Claude Code gives us one
   export CARGO_TARGET_DIR="${CLAUDE_PLUGIN_DATA:-$ROOT}/target"
   echo "building from source (target dir $CARGO_TARGET_DIR) ..."
   cargo build --release --manifest-path "$ROOT/harness/Cargo.toml"

@@ -1,9 +1,3 @@
-//! Continuous PC sampling (cupti_pcsampling.h): no replay; per-kernel and per-PC stall histograms.
-//!
-//! Hot path ([`PcAgg::ingest`]) does no allocation once a kernel / PC has been seen: kernel names are
-//! interned in a hash map looked up by `&str`, stall reasons are mapped to dense slots through a
-//! direct-index table, and per-PC counters live in a flat `Vec<u32>` (row = PC, column = reason).
-
 use crate::ffi::{self, ccall, cstr, CUcontext, Cupti, PCSamplingConfigurationInfo as Cfg};
 use fta_prof_model::KernelStat;
 use std::collections::{BTreeMap, HashMap};
@@ -11,23 +5,21 @@ use std::ffi::{c_char, c_void};
 
 extern "C" { fn free(p: *mut c_void); }
 
-/// Normalise CUPTI stall names (`smsp__pcsamp_warps_issue_stalled_long_scoreboard`) to `long_scoreboard`.
 pub fn short_reason(name: &str) -> &str {
     let n = name.strip_prefix("smsp__pcsamp_warps_issue_stalled_").or_else(|| name.strip_prefix("smsp__pcsamp_")).unwrap_or(name);
     n.strip_suffix("_not_issued").unwrap_or(n)
 }
 
-/// Aggregator. Independent of CUPTI so it can be unit-tested with synthetic records.
 #[derive(Default, Debug, Clone)]
 pub struct PcAgg {
-    pub reasons: Vec<String>,          // dense slot -> short name
-    slot_of: Vec<u32>,                 // CUPTI reason index -> slot (u32::MAX = unknown)
+    pub reasons: Vec<String>,
+    slot_of: Vec<u32>,
     kernel_idx: HashMap<Box<str>, u32>,
     pub kernels: Vec<String>,
-    pub kernel_counts: Vec<u64>,       // kernels.len() * reasons.len()
-    pc_idx: HashMap<(u64, u64, u32), u32>, // (cubinCrc, pcOffset, kernel) -> row
+    pub kernel_counts: Vec<u64>,
+    pc_idx: HashMap<(u64, u64, u32), u32>,
     pub pcs: Vec<(u64, u64, u32)>,
-    pub pc_counts: Vec<u32>,           // pcs.len() * reasons.len()
+    pub pc_counts: Vec<u32>,
     pub total_samples: u64,
     pub dropped_samples: u64,
 }
@@ -37,9 +29,6 @@ impl PcAgg {
         let mut a = PcAgg::default();
         let max = reason_indices.iter().copied().max().unwrap_or(0) as usize;
         a.slot_of = vec![u32::MAX; max + 1];
-        // CUPTI reports every reason twice: `..._stalled_X` (all samples of that warp state) and
-        // `..._stalled_X_not_issued` (the subset where no instruction issued). Counting both doubles the
-        // total, and both map to the same short name; keep only the full counter (ncu's "Warp State").
         for (&i, n) in reason_indices.iter().zip(reason_names) {
             if n.ends_with("_not_issued") { continue; }
             a.slot_of[i as usize] = a.reasons.len() as u32;
@@ -58,8 +47,7 @@ impl PcAgg {
         i
     }
 
-    /// Ingest one PC record: `(reason_index, samples)` pairs.
-    #[inline]
+        #[inline]
     pub fn ingest(&mut self, kernel: &str, cubin_crc: u64, pc_offset: u64, stalls: impl Iterator<Item = (u32, u32)>) {
         let k = self.kernel(kernel);
         let nr = self.reasons.len();
@@ -81,8 +69,7 @@ impl PcAgg {
         }
     }
 
-    /// Per-kernel histogram `reason -> fraction of that kernel's samples`, plus `fta__pc_samples` metric.
-    pub fn fill(&self, kernels: &mut Vec<KernelStat>) {
+        pub fn fill(&self, kernels: &mut Vec<KernelStat>) {
         let nr = self.reasons.len();
         for (ki, name) in self.kernels.iter().enumerate() {
             let row = &self.kernel_counts[ki * nr..(ki + 1) * nr];
@@ -99,8 +86,7 @@ impl PcAgg {
         }
     }
 
-    /// Top-N PCs of a kernel by sample count: (cubinCrc, pcOffset, total, histogram).
-    pub fn hot_pcs(&self, kernel: &str, n: usize) -> Vec<(u64, u64, u64, BTreeMap<String, u32>)> {
+        pub fn hot_pcs(&self, kernel: &str, n: usize) -> Vec<(u64, u64, u64, BTreeMap<String, u32>)> {
         let Some(&k) = self.kernel_idx.get(kernel) else { return Vec::new() };
         let nr = self.reasons.len();
         let mut v: Vec<_> = self.pcs.iter().enumerate().filter(|(_, p)| p.2 == k).map(|(r, p)| {
@@ -116,10 +102,8 @@ impl PcAgg {
 
 #[derive(Debug, Clone)]
 pub struct PcCfg { pub sampling_period: u32, pub max_pcs: usize, pub scratch_buf: usize, pub hw_buf: usize }
-/// period is log2(cycles), valid 5..=31. 2^14 cycles keeps overhead ~1-3 %.
 impl Default for PcCfg { fn default() -> Self { Self { sampling_period: 14, max_pcs: 10_000, scratch_buf: 32 << 20, hw_buf: 64 << 20 } } }
 
-/// Per-context continuous PC sampler. Create from the context-created callback (context current).
 pub struct PcSampler {
     c: &'static Cupti,
     ctx: CUcontext,
@@ -197,23 +181,17 @@ impl PcSampler {
             let name = if pc.functionName.is_null() { "<unknown>" } else { unsafe { std::ffi::CStr::from_ptr(pc.functionName) }.to_str().unwrap_or("<non-utf8>") };
             let sr = unsafe { std::slice::from_raw_parts(pc.stallReason, pc.stallReasonCount.min(self.nreasons)) };
             self.agg.ingest(name, pc.cubinCrc, pc.pcOffset, sr.iter().map(|s| (s.pcSamplingStallReasonIndex, s.samples)));
-            // Not freed: the header says "free()", but with CUPTI 2026.3 on Windows freeing it corrupts the
-            // heap (0xC0000374 after a few polls; CUPTI hands out the same pointer for every record of a
-            // function). A few bytes per distinct name per poll, and PC sampling runs for seconds only.
             pc.functionName = std::ptr::null_mut();
         }
     }
 
-    /// Drain CUPTI's buffers (call periodically, at sync points, and before context destroy).
-    pub fn poll(&mut self) -> Result<(), String> {
-        // Data configured via SAMPLING_DATA_BUFFER is filled on GetData too; also drain the remainder.
+        pub fn poll(&mut self) -> Result<(), String> {
         loop {
             let mut g = ffi::PCS_GetData_Params::new();
             g.ctx = self.ctx;
             g.pcSamplingData = &mut *self.data as *mut _ as *mut c_void;
             let r = ccall!(self.c, cuptiPCSamplingGetData, &mut g);
             if let Err(e) = r {
-                // OUT_OF_MEMORY / no data are normal termination conditions.
                 if self.data.totalNumPcs == 0 { let _ = e; break; }
             }
             self.consume();
@@ -229,14 +207,12 @@ impl PcSampler {
         let mut d = ffi::PCS_Ctx_Params::new();
         d.ctx = self.ctx;
         ccall!(self.c, cuptiPCSamplingDisable, &mut d).map_err(|e| e.to_string())?;
-        // Disable flushes the remaining records into the configured buffer.
         self.consume();
-        self.ctx = std::ptr::null_mut(); // disabled: nothing left for Drop
+        self.ctx = std::ptr::null_mut();
         Ok(std::mem::take(&mut self.agg))
     }
 }
 
-/// Every exit path (error, panic unwind, early return) disables PC sampling on the context.
 impl Drop for PcSampler {
     fn drop(&mut self) {
         if self.ctx.is_null() { return; }
@@ -246,7 +222,6 @@ impl Drop for PcSampler {
     }
 }
 
-/// SASS PC → source file:line via `cuptiGetSassToSourceCorrelation` (needs the cubin; see `CubinStore`).
 pub fn sass_to_source(cubin: &[u8], function: &str, pc_offset: u64) -> Option<(String, u32)> {
     let c = ffi::cupti().ok()?;
     let f = std::ffi::CString::new(function).ok()?;
@@ -270,19 +245,3 @@ pub fn cubin_crc(cubin: &[u8]) -> Option<u64> {
     Some(p.cubinCrc)
 }
 
-/// Cubins captured from MODULE_LOADED callbacks, keyed by CUPTI cubin CRC.
-#[derive(Default)]
-pub struct CubinStore { pub by_crc: HashMap<u64, Vec<u8>> }
-impl CubinStore {
-    pub fn add(&mut self, cubin: &[u8]) { if let Some(crc) = cubin_crc(cubin) { self.by_crc.entry(crc).or_insert_with(|| cubin.to_vec()); } }
-    /// Per-source-line histogram for a kernel: "file:line" -> (reason -> samples).
-    pub fn source_lines(&self, agg: &PcAgg, kernel: &str, top: usize) -> BTreeMap<String, BTreeMap<String, u32>> {
-        let mut out: BTreeMap<String, BTreeMap<String, u32>> = BTreeMap::new();
-        for (crc, off, _, h) in agg.hot_pcs(kernel, top) {
-            let key = self.by_crc.get(&crc).and_then(|cb| sass_to_source(cb, kernel, off)).map(|(f, l)| format!("{f}:{l}")).unwrap_or_else(|| format!("pc+0x{off:x}"));
-            let e = out.entry(key).or_default();
-            for (r, n) in h { *e.entry(r).or_insert(0) += n; }
-        }
-        out
-    }
-}

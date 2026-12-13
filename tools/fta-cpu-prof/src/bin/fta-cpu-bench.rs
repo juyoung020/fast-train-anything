@@ -1,14 +1,3 @@
-//! Overhead benchmark: how much slower does a fixed amount of target work run while profiled?
-//!
-//!   fta-cpu-bench [--reps N] [--hz H] [--modes base,user,etw] [--scenarios busy1,allcores,oversub,lock,python]
-//!                 [--python PATH] [--out FILE.json]
-//!
-//! Each run spawns the fixture gated on stdin, attaches the profiler (mode != base), waits
-//! 300 ms so attach cost is outside the timed region, then releases the work; the fixture
-//! reports its own elapsed seconds. Modes are interleaved in rotating order within every
-//! repetition (drift and thermal effects hit all modes alike). Reported per scenario × mode:
-//! median, min, max work time, overhead = median / median(base) − 1, and the spread of the
-//! paired per-repetition ratios (min / median / max).
 use fta_cpu_prof::{BackendPref, Cfg, Target};
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Stdio};
@@ -24,13 +13,9 @@ fn scenario_cmd(sc: &str, py: &str) -> Vec<String> {
     let f = fixture().to_string_lossy().into_owned();
     let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
     match sc {
-        // ~1.5 s of single-thread work
         "busy1" => s(&[&f, "work", "1", "200000"]),
-        // the same per-core work on every core
         "allcores" => { let mut v = s(&[&f, "work"]); v.push(cores.to_string()); v.push((200_000 * cores).to_string()); v }
-        // 3× more threads than cores, same total work as allcores
         "oversub" => { let mut v = s(&[&f, "work"]); v.push((3 * cores).to_string()); v.push((200_000 * cores).to_string()); v }
-        // 4 threads contending on one mutex, short sleeps
         "lock" => s(&[&f, "worklock", "4", "150000"]),
         "python" => vec![py.to_string(), concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/py_work.py").to_string(), "1800".into()],
         _ => panic!("unknown scenario {sc}"),

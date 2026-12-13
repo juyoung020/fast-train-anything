@@ -1,8 +1,5 @@
-//! Shared types: errors, `bf16`, dtypes, `Pod`, device slices `Dev<T>`, the raw CUDA runtime FFI
-//! (C wrappers in `kernels/foundation.cu`). (Task A1)
 use std::fmt;
 
-/// Error with a one-line message that says what to do next (R8).
 #[derive(Clone, PartialEq)]
 pub struct Error(pub String);
 impl fmt::Display for Error {
@@ -33,13 +30,11 @@ impl From<std::io::Error> for Error {
 }
 pub type Res<T> = Result<T, Error>;
 
-/// `Err(Error(format!(..)))`
 #[macro_export]
 macro_rules! fta_bail {
     ($($t:tt)*) => { return Err($crate::types::Error(format!($($t)*))) };
 }
 
-/// bfloat16 stored as raw bits; conversions round-to-nearest-even exactly like `__float2bfloat16_rn`.
 #[allow(non_camel_case_types)]
 #[derive(Clone, Copy, Default, PartialEq, Eq, Hash)]
 #[repr(transparent)]
@@ -57,7 +52,6 @@ impl bf16 {
         f32::from_bits((self.0 as u32) << 16)
     }
 }
-/// Round an f32 through bf16 (CPU references use this to mirror the device's bf16 operands).
 pub fn rbf(x: f32) -> f32 {
     bf16::from_f32(x).to_f32()
 }
@@ -92,8 +86,7 @@ impl DType {
             DType::U8 | DType::I8 | DType::Bool => 1,
         }
     }
-    /// safetensors dtype string
-    pub fn st_name(self) -> &'static str {
+        pub fn st_name(self) -> &'static str {
         match self {
             DType::F64 => "F64",
             DType::F32 => "F32",
@@ -133,10 +126,6 @@ impl DType {
     }
 }
 
-/// Plain-old-data element types that may live in the arena.
-///
-/// # Safety
-/// Implementors must be valid for every bit pattern and have no padding.
 pub unsafe trait Pod: Copy + Default + Send + Sync + 'static {
     const DTYPE: DType;
 }
@@ -165,14 +154,12 @@ unsafe impl Pod for u8 {
     const DTYPE: DType = DType::U8;
 }
 
-/// Byte view of a Pod slice.
 pub fn as_bytes<T: Pod>(v: &[T]) -> &[u8] {
     unsafe { std::slice::from_raw_parts(v.as_ptr() as *const u8, std::mem::size_of_val(v)) }
 }
 pub fn as_bytes_mut<T: Pod>(v: &mut [T]) -> &mut [u8] {
     unsafe { std::slice::from_raw_parts_mut(v.as_mut_ptr() as *mut u8, std::mem::size_of_val(v)) }
 }
-/// Pod vector from little-endian bytes (length must divide).
 pub fn from_bytes<T: Pod>(b: &[u8]) -> Vec<T> {
     let n = b.len() / std::mem::size_of::<T>();
     let mut v = vec![T::default(); n];
@@ -180,8 +167,6 @@ pub fn from_bytes<T: Pod>(b: &[u8]) -> Vec<T> {
     v
 }
 
-/// A typed view of device memory (or host memory in CPU mode): pointer + element count. `Copy`, so
-/// it can be captured into launch closures; validity is tied to the arena that produced it.
 #[derive(Debug)]
 pub struct Dev<T> {
     pub ptr: u64,
@@ -197,9 +182,7 @@ impl<T> Copy for Dev<T> {}
 unsafe impl<T> Send for Dev<T> {}
 unsafe impl<T> Sync for Dev<T> {}
 impl<T: Pod> Dev<T> {
-    /// # Safety
-    /// `ptr` must point to `len` valid elements for as long as the view is used.
-    pub unsafe fn from_raw(ptr: u64, len: usize) -> Self {
+            pub unsafe fn from_raw(ptr: u64, len: usize) -> Self {
         Dev { ptr, len, _p: std::marker::PhantomData }
     }
     pub fn null() -> Self {
@@ -211,13 +194,11 @@ impl<T: Pod> Dev<T> {
     pub fn bytes(&self) -> usize {
         self.len * std::mem::size_of::<T>()
     }
-    /// Sub-view `[start, start+len)` of the same memory (zero-copy, hierarchical-state-views).
-    pub fn slice(&self, start: usize, len: usize) -> Dev<T> {
+        pub fn slice(&self, start: usize, len: usize) -> Dev<T> {
         assert!(start + len <= self.len, "Dev::slice {start}+{len} > {}", self.len);
         Dev { ptr: self.ptr + (start * std::mem::size_of::<T>()) as u64, len, _p: std::marker::PhantomData }
     }
-    /// Reinterpret as another Pod type (length in bytes must divide).
-    pub fn cast<U: Pod>(&self) -> Dev<U> {
+        pub fn cast<U: Pod>(&self) -> Dev<U> {
         let b = self.bytes();
         assert_eq!(b % std::mem::size_of::<U>(), 0);
         Dev { ptr: self.ptr, len: b / std::mem::size_of::<U>(), _p: std::marker::PhantomData }
@@ -225,19 +206,13 @@ impl<T: Pod> Dev<T> {
     pub fn raw(&self) -> *mut std::ffi::c_void {
         self.ptr as *mut std::ffi::c_void
     }
-    /// Host slice (CPU mode only: the arena is host memory).
-    ///
-    /// # Safety
-    /// Only valid in CPU mode; caller must avoid aliasing mutable views.
-    pub unsafe fn host<'a>(self) -> &'a [T] {
+                    pub unsafe fn host<'a>(self) -> &'a [T] {
         if self.len == 0 {
             return &[];
         }
         std::slice::from_raw_parts(self.ptr as *const T, self.len)
     }
-    /// # Safety
-    /// See [`Dev::host`].
-    #[allow(clippy::mut_from_ref)]
+            #[allow(clippy::mut_from_ref)]
     pub unsafe fn host_mut<'a>(self) -> &'a mut [T] {
         if self.len == 0 {
             return &mut [];
@@ -246,7 +221,6 @@ impl<T: Pod> Dev<T> {
     }
 }
 
-/// Raw CUDA runtime wrappers (kernels/foundation.cu). Only present in CUDA builds.
 #[cfg(fta_cuda)]
 pub mod sys {
     use std::ffi::{c_char, c_int, c_void};
@@ -301,7 +275,6 @@ pub mod sys {
     }
 }
 
-/// Turn a CUDA error code into an [`Error`] naming the call.
 #[cfg(fta_cuda)]
 pub fn ck(code: i32, what: &str) -> Res<()> {
     if code == 0 {
@@ -311,7 +284,6 @@ pub fn ck(code: i32, what: &str) -> Res<()> {
     Err(Error(format!("{what}: CUDA error {code} ({s})")))
 }
 
-/// Device control block shared with kernels (`FtaStepCtl` in common.cuh).
 #[repr(C)]
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub struct StepCtl {

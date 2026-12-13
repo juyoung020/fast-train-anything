@@ -1,24 +1,3 @@
-//! fta-sanitizer: correctness checks for CUDA kernels built on NVIDIA's public Compute Sanitizer API
-//! (`sanitizer-public` library: callback, patching and memory APIs). The compute-sanitizer tool itself is
-//! not used. Loaded with `CUDA_INJECTION64_PATH`; `fta-prof check` sets it up and reads the report.
-//!
-//! * memcheck  — global accesses outside every live allocation (incl. freed memory), misaligned global
-//!   accesses. The faulting thread is stopped
-//!   (`SANITIZER_PATCH_ERROR`) like compute-sanitizer's memcheck.
-//! * initcheck — global loads of bytes never written by a kernel, memcpy or memset (1 shadow byte per
-//!   device byte, budgeted).
-//! * racecheck — shared-memory RAW / WAR / WAW hazards between threads of one block that are not ordered by a
-//!   barrier (`__syncthreads`) or, inside a warp, by `__syncwarp`.
-//!
-//! Device-side checking runs in our patches (`patch.cu`, compiled at runtime by NVRTC + `ptxas
-//! --compile-as-tools-patch`, cached per GPU arch). One error record per (kind, pc) goes to host-mapped
-//! memory so it survives a dead context; hit counts live in a device hash table.
-//!
-//! Budget: `FTA_SAN_KERNEL` regex, `FTA_SAN_MAX_LAUNCHES` checked launches per kernel name,
-//! `FTA_SAN_BUDGET_S` seconds after the first checked launch; afterwards kernels run unchecked (null userdata).
-//! Env: `FTA_SAN_TOOL` (memcheck,initcheck,racecheck), `FTA_SAN_OUT` (report JSON), `FTA_SAN_MAX_ERRORS`,
-//! `FTA_SAN_INIT_MB` (initcheck shadow budget), `FTA_SAN_RACE_MB` (racecheck shadow budget),
-//! `FTA_SAN_ARCH` (e.g. sm_120; default: the device's), `FTA_SAN_CACHE` (patch cubin cache dir).
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
@@ -31,7 +10,6 @@ mod nvrtc;
 type P = *mut c_void;
 type SanResult = c_int;
 
-// ---- Compute Sanitizer ABI (sanitizer_callbacks.h / sanitizer_patching.h, CUDA 13.x) ----
 const DOM_DRIVER: u32 = 1;
 const DOM_RESOURCE: u32 = 3;
 const DOM_SYNC: u32 = 4;
@@ -95,7 +73,6 @@ struct MemcpyData {
 #[repr(C)]
 struct MemsetData { ctx: P, stream: P, h_stream: P, address: u64, width: u64, height: u64, pitch: u64, element_size: u32, value: u32, is_async: u32 }
 
-// device-side structures (must match patch.cu)
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 struct DevAlloc { start: u64, end: u64, shadow: u64 }
@@ -232,12 +209,11 @@ impl Cfg {
 #[derive(Clone)]
 struct AllocInfo { end: u64, shadow: u64, flags: u32, ctx: usize, kind: &'static str }
 
-/// Per-context device resources.
 struct Ctx {
-    view_ring: u64,          // device: RING Views (one per checked launch, round robin)
-    errs_host: *mut DevErr,  // host-mapped error records
-    err_count: u64,          // device: [count, dropped]
-    seen: u64,               // device hash table
+    view_ring: u64,
+    errs_host: *mut DevErr,
+    err_count: u64,
+    seen: u64,
     seen_mask: u32,
     race_shadow: u64, race_epoch: u64, race_owner: u64, race_slots_max: u32, race_bytes: u64,
     table: u64, table_n: u32, table_cap: u32, table_ver: u64,
@@ -259,9 +235,9 @@ struct State {
     allocs: BTreeMap<u64, AllocInfo>,
     alloc_ver: u64,
     retired: Vec<(usize, u64)>,
-    modules: HashMap<usize, (usize, Vec<u8>)>, // module handle -> (index, cubin)
+    modules: HashMap<usize, (usize, Vec<u8>)>,
     module_count: usize,
-    funcs: HashMap<usize, FuncInfo>,           // CUfunction -> info
+    funcs: HashMap<usize, FuncInfo>,
     launches: HashMap<String, u64>,
     launch_seq: u32,
     first_check: Option<Instant>,
@@ -312,7 +288,6 @@ impl State {
         let img = self.patch_image.as_ref().unwrap().as_ptr();
         let r = (self.api.add_patches)(img as *const c_void, ctx);
         if !self.ok(r, "sanitizerAddPatches") { return; }
-        // per-context device state
         let max_errs = self.cfg.max_errors as usize;
         let mut eh: P = std::ptr::null_mut();
         let r = (self.api.alloc_host)(ctx, &mut eh, max_errs * std::mem::size_of::<DevErr>());
@@ -326,7 +301,6 @@ impl State {
         self.dset(seen, 0, SEEN as usize * std::mem::size_of::<Seen>(), null);
         let (mut race_shadow, mut race_epoch, mut race_owner, mut race_slots_max, mut race_bytes) = (0, 0, 0, 0, 0);
         if self.cfg.mode & 4 != 0 {
-            // slots are sized per launch from this pool: shadow (16 B per shared word per slot) + epochs (8 KB per slot)
             race_bytes = self.cfg.race_budget.max(1 << 20);
             race_slots_max = 8192;
             race_shadow = self.dalloc(ctx, race_bytes as usize);
@@ -367,7 +341,6 @@ impl State {
             if self.stats.init_shadow_bytes + d.size <= self.cfg.init_budget && self.ctxs.contains_key(&(d.ctx as usize)) {
                 unsafe {
                     shadow = self.dalloc(d.ctx, d.size as usize);
-                    // module globals start initialized from the cubin image
                     let v = if d.flags & MEM_FLAG_MODULE != 0 { 1 } else { 0 };
                     if shadow != 0 { self.dset(shadow, v, d.size as usize, d.h_stream); self.stats.init_shadow_bytes += d.size; }
                 }
@@ -383,8 +356,7 @@ impl State {
             self.alloc_ver += 1;
         }
     }
-    /// Mark [addr, addr+len) of a tracked allocation as initialized (memcpy/memset into device memory).
-    unsafe fn mark_init(&mut self, addr: u64, len: u64, stream: P) {
+        unsafe fn mark_init(&mut self, addr: u64, len: u64, stream: P) {
         if self.cfg.mode & 2 == 0 || len == 0 { return; }
         let Some((&start, a)) = self.allocs.range(..=addr).next_back() else { return };
         if a.shadow == 0 || addr >= a.end { return; }
@@ -420,8 +392,6 @@ impl State {
             let module = self.modules.get(&(d.module as usize)).map(|m| m.0).unwrap_or(usize::MAX);
             self.funcs.insert(d.function as usize, FuncInfo { name: name.clone(), module, pc, size });
         }
-        // allocation table (sorted by start), re-uploaded into a fresh buffer when allocations changed;
-        // old buffers are freed at the next synchronization (kernels in flight may still read them)
         let ver = self.alloc_ver;
         if self.ctxs[&ctx_key].table_ver != ver {
             let rows: Vec<DevAlloc> = self.allocs.iter().map(|(s, a)| DevAlloc { start: *s, end: a.end, shadow: a.shadow }).collect();
@@ -432,7 +402,6 @@ impl State {
                 let cap = need.next_power_of_two().max(256);
                 (self.dalloc(d.ctx, cap as usize * std::mem::size_of::<DevAlloc>()), cap)
             };
-            // in-place rewrite is only safe for a fresh buffer: swap when kernels may be reading the old table
             let buf = if buf == old && old != 0 {
                 self.retired.push((ctx_key, old));
                 self.dalloc(d.ctx, cap as usize * std::mem::size_of::<DevAlloc>())
@@ -441,7 +410,6 @@ impl State {
             let c = self.ctxs.get_mut(&ctx_key).unwrap();
             c.table = buf; c.table_n = rows.len() as u32; c.table_cap = cap; c.table_ver = ver;
         }
-        // racecheck: shadow words per slot from this launch's shared memory size; slots = blocks, capped by the pool
         let c = &self.ctxs[&ctx_key];
         let (mut race_slots, mut race_words) = (0u32, 0u32);
         if self.cfg.mode & 4 != 0 && c.race_shadow != 0 {
@@ -476,10 +444,8 @@ impl State {
         self.write_report();
     }
 
-    /// Report JSON (rewritten at every synchronization and at exit).
-    fn write_report(&mut self) { self.write_report_ex(true) }
-    /// `device`: false at process exit, when the CUDA driver may already be torn down (host-mapped records only).
-    fn write_report_ex(&mut self, device: bool) {
+        fn write_report(&mut self) { self.write_report_ex(true) }
+        fn write_report_ex(&mut self, device: bool) {
         self.unreported = false;
         let mut errs: Vec<Value> = vec![];
         let (mut total, mut dropped) = (0u64, 0u64);
@@ -513,7 +479,6 @@ impl State {
                 }));
             }
         }
-        // cubins of modules that have errors, for post-hoc source lines (`fta-prof check` symbolizes them)
         let dir = self.cfg.out.with_extension("modules");
         let mut mods = vec![];
         for (idx, bytes) in self.modules.values() {
@@ -538,7 +503,6 @@ impl State {
     }
 }
 
-/// Static shared memory of `kernel` from its cubin (`.nv.shared.<kernel>` section size).
 fn static_smem(cubin: &[u8], kernel: &str) -> u64 {
     let want = format!(".nv.shared.{kernel}");
     let mut found = None;
@@ -564,7 +528,6 @@ fn elf_sections(d: &[u8], mut f: impl FnMut(&str, u64)) {
 
 unsafe extern "system" fn callback(_ud: P, domain: u32, cbid: u32, data: *const c_void) {
     if domain == DOM_DRIVER {
-        // dynamic shared memory of the next launch on this thread (racecheck shadow sizing)
         let cb = &*(data as *const CallbackData);
         if cb.site != 0 || cb.params.is_null() { return; }
         let (f, smem) = match cbid {
@@ -590,7 +553,6 @@ unsafe extern "system" fn callback(_ud: P, domain: u32, cbid: u32, data: *const 
         (DOM_RESOURCE, CB_HOST_ALLOC) => s.mem_alloc(&*(data as *const MemoryData), true),
         (DOM_RESOURCE, CB_DEV_FREE) | (DOM_RESOURCE, CB_HOST_FREE) | (DOM_RESOURCE, CB_FREE_ASYNC) => { let d = &*(data as *const MemoryData); s.mem_free(d.address); }
         (DOM_RESOURCE, CB_VIRT_RESERVE) => {
-            // reserved VA ranges (cuMemAddressReserve, e.g. expandable segments): valid for memcheck, not initcheck
             let d = &*(data as *const VirtualRange);
             if d.size > 0 { s.allocs.insert(d.address, AllocInfo { end: d.address + d.size, shadow: 0, flags: 0, ctx: 0, kind: "virtual" }); s.alloc_ver += 1; }
         }
@@ -617,8 +579,6 @@ unsafe extern "system" fn callback(_ud: P, domain: u32, cbid: u32, data: *const 
     }
 }
 
-// At exit the runtime may already have released the host-mapped error buffer: only touch it when a checked
-// launch happened after the last report (no synchronization since), which the report would otherwise miss.
 extern "C" fn at_exit() { if let Some(mut s) = st() { if s.unreported { s.write_report_ex(false); } } }
 extern "C" { fn atexit(cb: extern "C" fn()) -> c_int; }
 
@@ -649,7 +609,6 @@ fn init() -> Result<(), String> {
     Ok(())
 }
 
-/// Entry point called by the CUDA driver when loaded through `CUDA_INJECTION64_PATH`.
 #[no_mangle]
 pub extern "C" fn InitializeInjection() -> c_int {
     match init() {

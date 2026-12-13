@@ -1,6 +1,3 @@
-//! Host-only (no GPU, no counter permission): replay passes per metric on GB203.
-//!   pass_cost              -> every metric of `sets::full()`, one per line
-//!   pass_cost m1,m2,...    -> validity of each metric + passes for the whole list together
 fn main() {
     let chip = std::env::var("FTA_CHIP").unwrap_or_else(|_| "GB203".into());
     match std::env::args().nth(1) {

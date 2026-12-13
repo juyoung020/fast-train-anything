@@ -1,23 +1,4 @@
-//! `tfa baseline` for C/C++ references (entry = a native program, not python).
-//!
-//! The user's sources are built twice with `harness/native_rec/tfa_record.cmake` (a CMake toolchain
 //! file: compiler flags + linking the runtime, no source edits):
-//!   record build (-O0 -g -finstrument-functions, every draw of rand()/<random> engines routed
-//!     through the runtime by a force-included header): every user function entry/exit calls the
-//!     runtime with the function's frame (CFA). Boundary tensors are found from DWARF here:
-//!     `this` members (`self.<member>`), reference/pointer parameters (`<param>.<member>`), arrays,
-//!     std::vector of numbers. The plan file tells the runtime where each tensor lives.
-//!   speed build (the user's optimisation, -g1, -fpatchable-function-entry=5,0): measured once by
-//!     fta-prof; the runtime patches only the driver's entry to append one steps-file line per call.
-//! Order: discover (call graph -> driver and step functions) -> record (truth, rng, spec) -> speed
-//! (fta-prof, the one measurement) -> replays of the record build: recorded draws injected (must be
-//! bit-identical), low precision (each call restarted from its recorded inputs rounded to f32/bf16),
-//! held-out seeds (`--seed` replaced), horizon (1 f32 ulp perturbation), L3 statistics.
-//!
-//! What it cannot infer, it asks for in `.tfa/native.yaml` (all optional):
-//!   source: <dir with CMakeLists.txt>    target: <cmake target>     cmake_args: [-DFOO=ON]
-//!   driver: <qualified fn name>          step_fns: [<name or regex>]  n_env: 64
-//!   counts: {"<fn>.<param>": n}  (element count of a raw pointer parameter)   build_type: Release
 use crate::native_cli::{BaselineArgs, Env};
 use crate::result_types::save;
 use crate::spec_types::{Invariant, RngSite, Spec, StepFn, TensorSpec};
@@ -34,9 +15,6 @@ use std::process::Command;
 
 type R<'a> = EndianSlice<'a, LittleEndian>;
 
-// =====================================================================================
-// configuration
-// =====================================================================================
 
 #[derive(Deserialize, Default, Debug, Clone)]
 #[serde(default)]
@@ -49,22 +27,17 @@ pub struct NativeCfg {
     pub step_fns: Vec<String>,
     pub n_env: Option<u64>,
     pub counts: BTreeMap<String, i64>,
-    /// seconds of the discovery run (default 15)
-    pub discover_s: Option<f64>,
+        pub discover_s: Option<f64>,
     pub cxx: Option<String>,
     pub cc: Option<String>,
 }
 
-/// An entry is native unless it runs python (or a .py file).
 pub fn is_native(entry: &[String]) -> bool {
     let Some(p) = entry.first() else { return false };
     let stem = Path::new(p).file_stem().and_then(|s| s.to_str()).unwrap_or("").to_lowercase();
     !(stem.starts_with("python") || stem == "py" || p.ends_with(".py") || stem == "uv" || stem == "conda")
 }
 
-// =====================================================================================
-// DWARF analysis
-// =====================================================================================
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Op {
@@ -75,17 +48,14 @@ pub enum Op {
 #[derive(Clone, Debug)]
 pub struct Leaf {
     pub name: String,
-    /// 1 in, 2 out, 3 both
-    pub io: u8,
+        pub io: u8,
     pub writable: bool,
     pub dtype: &'static str,
     pub dims: Vec<i64>,
-    /// A fixed array, V std::vector, S scalar
-    pub term: char,
+        pub term: char,
     pub root: i64,
     pub ops: Vec<Op>,
-    /// term N: named-root adapter kind
-    pub kind: &'static str,
+        pub kind: &'static str,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -98,8 +68,7 @@ pub struct FnInfo {
     pub cfa_off: i64,
     pub leaves: Vec<Leaf>,
     pub ctor_dtor: bool,
-    /// what could not be located (e.g. raw pointer without a count)
-    pub needs: Vec<String>,
+        pub needs: Vec<String>,
 }
 
 #[derive(Default, Debug)]
@@ -109,7 +78,6 @@ pub struct Binary {
     pub image_base: u64,
 }
 
-/// `gimli::DwTag` (0.32) has no `Default`; compares and matches like the tag it wraps.
 #[derive(Clone, Copy, Debug)]
 struct DwTagD(gimli::DwTag);
 impl Default for DwTagD {
@@ -168,7 +136,6 @@ fn sleb(b: &[u8], i: &mut usize) -> i64 {
     }
 }
 
-/// `DW_OP_fbreg off [DW_OP_deref]` -> (off, deref)
 fn parse_fbreg(e: &[u8]) -> Option<(i64, bool)> {
     if e.first() != Some(&0x91) {
         return None;
@@ -190,7 +157,7 @@ struct UnitNodes {
 fn load_unit<'a>(dwarf: &gimli::Dwarf<R<'a>>, unit: &gimli::Unit<R<'a>>) -> Res<UnitNodes> {
     let mut nodes: Vec<Node> = vec![];
     let mut by_off: HashMap<usize, usize> = HashMap::new();
-    let mut refs: Vec<(usize, u8, usize)> = vec![]; // (node, which: 0 ty 1 spec 2 origin, unit offset)
+    let mut refs: Vec<(usize, u8, usize)> = vec![];
     let ge = |e: gimli::Error| e.to_string();
     let mut cur = unit.entries();
     let mut stack: Vec<usize> = vec![];
@@ -330,7 +297,7 @@ impl<'u> TypeWalk<'u> {
                 (7 | 8, 4) => Some("u32"),
                 (7 | 8, 2) => Some("u16"),
                 (7 | 8, 1) => Some("u8"),
-                (0x10, 4) => Some("u32"), // UTF char
+                (0x10, 4) => Some("u32"),
                 _ => None,
             },
             gimli::DW_TAG_enumeration_type => match sz {
@@ -361,8 +328,7 @@ impl<'u> TypeWalk<'u> {
             self.leaves.push(l);
         }
     }
-    /// leaves of an object of type `t` located at `root` + `ops`
-    fn walk(&mut self, t: usize, name: &str, root: i64, ops: &[Op], io: u8, writable: bool, depth: u32) {
+        fn walk(&mut self, t: usize, name: &str, root: i64, ops: &[Op], io: u8, writable: bool, depth: u32) {
         if depth > 8 || self.leaves.len() >= self.max_leaves {
             return;
         }
@@ -416,7 +382,7 @@ impl<'u> TypeWalk<'u> {
                         return;
                     }
                     if !(tn.starts_with("array<") || tn.starts_with("pair<") || tn.starts_with("complex<")) {
-                        return; // other library types (strings, maps, engines, distributions, ...)
+                        return;
                     }
                 }
                 for &c in &n.children {
@@ -441,13 +407,11 @@ impl<'u> TypeWalk<'u> {
                     }
                 }
             }
-            _ => {} // pointers, references, unions, functions: not followed
+            _ => {}
         }
     }
 }
 
-/// Classes whose state is read by name (adapter in harness/native_rec, linked into the record build):
-/// JSBSim::FGFDMExec -> every numeric node of its property tree (`tfa_roots_jsbsim.cpp`).
 pub fn named_root_kind(class: &str) -> Option<&'static str> {
     match class {
         "JSBSim::FGFDMExec" => Some("jsbsim"),
@@ -469,8 +433,6 @@ fn qualify(nodes: &[Node], i: usize) -> String {
     parts.join("::")
 }
 
-/// CFA rule (register, offset) of the function body: the row of the function's FDE that covers the
-/// most bytes (at -O0 that is everything after the prologue, where the hook is called).
 fn cfa_rules(file: &object::File) -> HashMap<u64, (u16, i64)> {
     let mut out = HashMap::new();
     let Some(sec) = file.section_by_name(".debug_frame") else { return out };
@@ -500,7 +462,6 @@ fn cfa_rules(file: &object::File) -> HashMap<u64, (u16, i64)> {
     out
 }
 
-/// Read every user function of a record-build binary: name, frame rule, boundary leaves.
 pub fn analyze(exe: &Path, counts: &BTreeMap<String, i64>, with_leaves: bool) -> Res<Binary> {
     let data = std::fs::read(exe).map_err(|e| format!("{}: {e}", exe.display()))?;
     let file = object::File::parse(&*data).map_err(|e| format!("{}: {e}", exe.display()))?;
@@ -533,7 +494,6 @@ pub fn analyze(exe: &Path, counts: &BTreeMap<String, i64>, with_leaves: bool) ->
             if !seen.insert(pc) {
                 continue;
             }
-            // declaration DIE (class member or abstract origin) carries name, scope, file
             let mut decl = i;
             for _ in 0..4 {
                 match un.nodes[decl].spec.or(un.nodes[decl].origin) {
@@ -609,8 +569,6 @@ pub fn analyze(exe: &Path, counts: &BTreeMap<String, i64>, with_leaves: bool) ->
                                 let it = w.strip(inner, &mut kc);
                                 let (io, wr) = if kc { (1u8, false) } else { (3u8, true) };
                                 ops.push(Op::Deref);
-                                // named roots: objects whose state is read by name through an adapter
-                                // (its members are not walked: paths, file times and caches are not simulation state)
                                 if let Some(kind) = named_root_kind(&qualify(&un.nodes, it)) {
                                     w.push(Leaf { name: format!("{label}.props"), io: 3, writable: false, dtype: "f64", dims: vec![], term: 'N', root: off, ops: ops.clone(), kind });
                                 } else if let Some(dt) = w.arith(it) {
@@ -636,7 +594,6 @@ pub fn analyze(exe: &Path, counts: &BTreeMap<String, i64>, with_leaves: bool) ->
             bin.fns.push(f);
         }
     }
-    // overloaded / duplicate names get #2, #3 in address order
     let mut cnt: HashMap<String, usize> = HashMap::new();
     bin.fns.sort_by_key(|f| f.rva);
     for f in bin.fns.iter_mut() {
@@ -649,7 +606,6 @@ pub fn analyze(exe: &Path, counts: &BTreeMap<String, i64>, with_leaves: bool) ->
     Ok(bin)
 }
 
-/// Symbol RVA by mangled name (speed build).
 pub fn symbol_rva(exe: &Path, linkage: &str, name: &str) -> Res<u64> {
     let data = std::fs::read(exe).map_err(|e| format!("{}: {e}", exe.display()))?;
     let file = object::File::parse(&*data).map_err(|e| e.to_string())?;
@@ -661,15 +617,11 @@ pub fn symbol_rva(exe: &Path, linkage: &str, name: &str) -> Res<u64> {
             }
         }
     }
-    // fall back to DWARF names (-g1)
     let b = analyze(exe, &BTreeMap::new(), false)?;
     b.fns.iter().find(|f| f.name == name || (!linkage.is_empty() && f.linkage == linkage)).map(|f| f.rva)
         .ok_or(format!("driver {name} ({linkage}) not found in the speed build {} (inlined there?)", exe.display()))
 }
 
-// =====================================================================================
-// plan / runtime io
-// =====================================================================================
 
 pub fn write_plan(path: &Path, bin: &Binary, rec: &BTreeSet<usize>, driver: Option<usize>, perturb: Option<usize>) -> Res {
     let mut s = String::from("TFA_PLAN 1\n");
@@ -701,9 +653,6 @@ fn hex(v: &J) -> u64 {
     v.as_str().and_then(|s| u64::from_str_radix(s, 16).ok()).unwrap_or(0)
 }
 
-// =====================================================================================
-// toolchain and builds
-// =====================================================================================
 
 pub struct Toolchain {
     pub cxx: PathBuf,
@@ -731,7 +680,6 @@ fn run_cmd(c: &mut Command, what: &str) -> Res<String> {
     let o = c.output().map_err(|e| format!("{what}: {e}"))?;
     let out = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
     if !o.status.success() {
-        // compiler/linker errors first (a parallel build's tail is mostly other jobs' progress lines)
         let errs: Vec<&str> = out.lines().filter(|l| l.contains("error") || l.contains("FAILED") || l.contains("undefined reference")).take(12).collect();
         let tail: Vec<&str> = out.lines().rev().take(12).collect();
         return Err(format!("{what} failed:\n{}\n...\n{}", errs.join("\n"), tail.into_iter().rev().collect::<Vec<_>>().join("\n")));
@@ -747,8 +695,6 @@ pub fn toolchain(cfg: &NativeCfg, work: &Path) -> Res<Toolchain> {
     let cc = find(&cfg.cc, "TFA_REC_CC", "gcc").unwrap_or_else(|| cxx.clone());
     let cmake = which("cmake").ok_or("cmake not on PATH")?;
     let ninja = which("ninja");
-    // MinGW gcc cannot find default-manifest.o when its install path has a space: a specs file
-    // without it (the manifest only embeds a default application manifest)
     let mut specs = None;
     if cfg!(windows) && cxx.display().to_string().contains(' ') {
         let o = Command::new(&cxx).arg("-dumpspecs").output().map_err(|e| e.to_string())?;
@@ -798,7 +744,6 @@ fn find_exe(dir: &Path, target: &str, depth: u32) -> Option<PathBuf> {
     subdirs.iter().find_map(|d| find_exe(d, target, depth - 1))
 }
 
-/// Configure and build one mode; returns the target executable.
 pub fn cmake_build(tc: &Toolchain, src: &Path, build: &Path, mode: &str, target: &str, rt: &[PathBuf], recdir: &Path, cfg: &NativeCfg) -> Res<PathBuf> {
     let mut c = Command::new(&tc.cmake);
     c.arg("-S").arg(src).arg("-B").arg(build);
@@ -818,7 +763,6 @@ pub fn cmake_build(tc: &Toolchain, src: &Path, build: &Path, mode: &str, target:
     }
     c.args(&cfg.cmake_args);
     run_cmd(&mut c, &format!("cmake configure ({mode})"))?;
-    // the runtime objects are link inputs CMake does not track: relink every time
     if let Some(old) = find_exe(build, target, 4) {
         let _ = std::fs::remove_file(old);
     }
@@ -827,9 +771,6 @@ pub fn cmake_build(tc: &Toolchain, src: &Path, build: &Path, mode: &str, target:
     find_exe(build, target, 4).ok_or(format!("built target {target}, but no executable named {target} under {}", build.display()))
 }
 
-// =====================================================================================
-// runs of the record build
-// =====================================================================================
 
 pub fn replace_seed(args: &[String], s: u64) -> Option<Vec<String>> {
     let mut out = args.to_vec();
@@ -889,15 +830,11 @@ pub fn run_rec(exe: &Path, args: &[String], cwd: &Path, envs: &[(&str, String)])
     Ok(RunOut { meta: meta_j, stderr })
 }
 
-// =====================================================================================
-// driver and step-function selection
-// =====================================================================================
 
 pub struct Selection {
     pub driver: usize,
     pub steps: Vec<usize>,
-    /// fn index -> calls per driver call
-    pub per_driver: HashMap<usize, f64>,
+        pub per_driver: HashMap<usize, f64>,
     pub why: String,
 }
 
@@ -918,7 +855,6 @@ pub fn select(bin: &Binary, meta: &J, cfg: &NativeCfg) -> Res<Selection> {
         }
     }
     let has_out = |i: usize| bin.fns[i].leaves.iter().any(|l| l.io & 2 != 0) && !bin.fns[i].ctor_dtor;
-    // depth from the roots (BFS)
     let mut depth: HashMap<usize, u32> = HashMap::new();
     let mut q: std::collections::VecDeque<(usize, u32)> = children.get(&None).map(|m| m.keys().map(|&c| (c, 0)).collect()).unwrap_or_default();
     while let Some((i, d)) = q.pop_front() {
@@ -938,7 +874,6 @@ pub fn select(bin: &Binary, meta: &J, cfg: &NativeCfg) -> Res<Selection> {
             bin.fns.iter().position(|f| re.is_match(&f.name))
         })
     };
-    // does a function (transitively, 3 levels) reach a function with output leaves?
     fn reaches(i: usize, ch: &HashMap<Option<usize>, BTreeMap<usize, u64>>, has: &dyn Fn(usize) -> bool, d: u32) -> bool {
         if has(i) {
             return true;
@@ -966,8 +901,6 @@ pub fn select(bin: &Binary, meta: &J, cfg: &NativeCfg) -> Res<Selection> {
             steps.extend(bin.fns.iter().enumerate().filter(|(i, f)| re.is_match(&f.name) && calls.contains_key(i)).map(|(i, _)| i));
         }
     } else {
-        // direct callees of the driver with output state; wrappers without state are looked through;
-        // a callee that itself calls >= 3 stateful functions also contributes those (one level)
         let mut todo: Vec<(usize, u32)> = children.get(&Some(driver)).map(|m| m.keys().map(|&c| (c, 0)).collect()).unwrap_or_default();
         let mut seen = BTreeSet::new();
         while let Some((c, lvl)) = todo.pop() {
@@ -977,7 +910,6 @@ pub fn select(bin: &Binary, meta: &J, cfg: &NativeCfg) -> Res<Selection> {
             let kids: Vec<usize> = children.get(&Some(c)).map(|m| m.keys().copied().filter(|&k| has_out(k)).collect()).unwrap_or_default();
             if has_out(c) {
                 steps.push(c);
-                // a named root (e.g. a JSBSim FGFDMExec's property tree) already holds its callees' state
                 let named = bin.fns[c].leaves.iter().any(|l| l.term == 'N');
                 if kids.len() >= 3 && lvl < 2 && !named {
                     todo.extend(kids.iter().map(|&k| (k, lvl + 1)));
@@ -988,8 +920,6 @@ pub fn select(bin: &Binary, meta: &J, cfg: &NativeCfg) -> Res<Selection> {
         }
     }
     steps.dedup();
-    // per class with a named root, one function is enough (the most frequent, e.g. FGFDMExec::Run over its
-    // Get/SetPropertyValue accessors): the root already holds the whole object's state
     {
         let cls = |i: usize| bin.fns[i].name.rsplit_once("::").map(|x| x.0.to_string()).unwrap_or_default();
         let named: Vec<usize> = steps.iter().copied().filter(|&i| bin.fns[i].leaves.iter().any(|l| l.term == 'N')).collect();
@@ -1012,12 +942,9 @@ pub fn select(bin: &Binary, meta: &J, cfg: &NativeCfg) -> Res<Selection> {
         return Err(format!("driver {} calls no function with recordable output state (this members, reference/pointer parameters of numbers, \
                             arrays, std::vector). Name them with `step_fns:` in .tfa/native.yaml", bin.fns[driver].name));
     }
-    // calls per driver call, from calls made after the driver started (pre-driver calls excluded)
     let mut per = HashMap::new();
     for f in meta["fns"].as_array().into_iter().flatten() {
         if let Some(&i) = by_rva.get(&hex(&f["rva"])) {
-            // `pre` (calls before the driver's first call) is only meaningful once a driver is known;
-            // the discovery run has none (driver_calls 0) and counts everything as pre
             let pre = if meta["driver_calls"].as_u64().unwrap_or(0) > 0 { f["pre"].as_u64().unwrap_or(0) } else { 0 };
             let c = f["calls"].as_u64().unwrap_or(0).saturating_sub(pre);
             per.insert(i, c as f64 / dcalls);
@@ -1026,9 +953,6 @@ pub fn select(bin: &Binary, meta: &J, cfg: &NativeCfg) -> Res<Selection> {
     Ok(Selection { driver, steps, per_driver: per, why })
 }
 
-// =====================================================================================
-// comparisons
-// =====================================================================================
 
 fn identical(a: &st::Tensors, b: &st::Tensors) -> (bool, usize, Option<J>) {
     let mut first = None;
@@ -1046,7 +970,6 @@ fn identical(a: &st::Tensors, b: &st::Tensors) -> (bool, usize, Option<J>) {
     (first.is_none(), a.len(), first)
 }
 
-/// `<fn>/<io>/<leaf>@<call>` -> (`<fn>/<leaf>`) for named-root vectors (`*.props`)
 fn root_key(name: &str) -> Option<String> {
     let base = name.rsplit_once('@').map(|x| x.0).unwrap_or(name);
     if !base.ends_with(".props") {
@@ -1060,7 +983,6 @@ fn root_key(name: &str) -> Option<String> {
     None
 }
 
-/// Elements of named-root vectors that differ between two runs given the same draws.
 fn nondeterministic(a: &st::Tensors, b: &st::Tensors) -> BTreeMap<String, BTreeSet<usize>> {
     let mut out: BTreeMap<String, BTreeSet<usize>> = BTreeMap::new();
     for (k, t) in a {
@@ -1098,9 +1020,6 @@ fn call_of(name: &str) -> Option<(String, u64)> {
     Some((n.to_string(), c.parse().ok()?))
 }
 
-// =====================================================================================
-// the command
-// =====================================================================================
 
 fn fail(what: &str, hint: &str, data: J) -> Outcome {
     Outcome::new("fail", json!({"error": what, "hint": hint, "detail": data}), format!("FAIL baseline (native) {what}\nhint: {hint}"))
@@ -1161,7 +1080,6 @@ pub fn run(env: &Env, a: &BaselineArgs) -> Res<Outcome> {
     let t_all = std::time::Instant::now();
     let rel = |p: &Path| p.strip_prefix(&project).unwrap_or(p).display().to_string().replace('\\', "/");
 
-    // ---- builds
     let tc = match toolchain(&cfg, &work) {
         Ok(t) => t,
         Err(e) => return Ok(fail(&e, "install GCC (MinGW-w64 on Windows) and CMake", J::Null)),
@@ -1177,9 +1095,7 @@ pub fn run(env: &Env, a: &BaselineArgs) -> Res<Outcome> {
     };
     let t_build = t_all.elapsed().as_secs_f64();
 
-    // ---- analysis of the record build
     let bin = analyze(&rec_exe, &cfg.counts, true)?;
-    // only units compiled with our record flags (libgcc/libstdc++/the runtime carry their own -O2)
     let not_o0: Vec<&String> = bin.producers.iter().filter(|p| p.contains("-finstrument-functions")).filter(|p| {
         let last = p.split_whitespace().filter(|w| w.starts_with("-O")).last();
         last.is_some_and(|o| o != "-O0")
@@ -1195,7 +1111,6 @@ pub fn run(env: &Env, a: &BaselineArgs) -> Res<Outcome> {
     }
     let _ = std::fs::remove_file(out.join("truth").join("DONE"));
 
-    // ---- discovery: every user function, call graph only
     let plan_d = tmp.join("plan_discover.txt");
     let all: BTreeSet<usize> = BTreeSet::new();
     write_plan(&plan_d, &bin, &all, None, None)?;
@@ -1210,13 +1125,10 @@ pub fn run(env: &Env, a: &BaselineArgs) -> Res<Outcome> {
         if p >= 1.5 { "env_step" } else if p >= 0.5 { "iteration" } else { "once" }
     };
     let env_fns: Vec<usize> = sel.steps.iter().copied().filter(|&i| clock(i) == "env_step").collect();
-    // perturbed: the first env-step function with writable float state arrays, else any step function with
-    // them (e.g. the policy's commands when the simulator's state is a read-only named root), else the first
     let state_arr = |i: usize| bin.fns[i].leaves.iter().any(|l| l.writable && l.io & 1 != 0 && matches!(l.dtype, "f64" | "f32") && l.term != 'S' && l.term != 'N');
     let perturb = env_fns.iter().copied().find(|&i| state_arr(i)).or(sel.steps.iter().copied().find(|&i| state_arr(i)))
         .or(env_fns.first().copied()).or(sel.steps.first().copied());
 
-    // ---- record
     let rec_set: BTreeSet<usize> = sel.steps.iter().copied().collect();
     let plan = tmp.join("plan.txt");
     write_plan(&plan, &bin, &rec_set, Some(sel.driver), perturb)?;
@@ -1236,14 +1148,12 @@ pub fn run(env: &Env, a: &BaselineArgs) -> Res<Outcome> {
             "run it longer (more iterations in --entry) or lower --k", json!({"stderr": rec.stderr.lines().rev().take(8).collect::<Vec<_>>()})));
     }
     let mut truth = st::read(&truth_p)?;
-    // named roots (e.g. JSBSim property trees): element names of every `<obj>.props` vector
     if rec.meta["root_names"].as_object().is_some_and(|m| !m.is_empty()) {
         let roots: serde_json::Map<String, J> = rec.meta["root_names"].as_object().unwrap().iter()
             .map(|(k, v)| (k.clone(), json!({"names": v, "nondeterministic": []}))).collect();
         crate::util::write_json(&out.join("truth").join("roots.json"), &J::Object(roots))?;
     }
 
-    // ---- the one measurement: speed build under fta-prof
     let steps_txt = out.join("steps.txt");
     let _ = std::fs::remove_file(&steps_txt);
     let prof = out.join("prof");
@@ -1253,8 +1163,6 @@ pub fn run(env: &Env, a: &BaselineArgs) -> Res<Outcome> {
     };
     let drv = &bin.fns[sel.driver];
     let drv_rva = symbol_rva(&speed_exe, &drv.linkage, &drv.name)?;
-    // problem size: n_env = config, else a hyperparameter, else the common std::vector length of the
-    // env-step state, else env-step calls per driver call (one object per env, e.g. one FDM per aircraft)
     let hp = hyper(&args);
     let vec_len = |i: usize| -> Option<u64> {
         let f = rec.meta["fns"].as_array()?.iter().find(|f| hex(&f["rva"]) == bin.fns[i].rva)?;
@@ -1288,18 +1196,13 @@ pub fn run(env: &Env, a: &BaselineArgs) -> Res<Outcome> {
     let speed = crate::baseline::speed_from(&summary, eps, &rel(&prof));
     save(&out.join("speed.json"), &speed)?;
 
-    // ---- replays (unmeasured)
     let mut errors: BTreeMap<String, String> = BTreeMap::new();
-    // (a) recorded draws injected: must be bit-identical
     let mut e = base_env("replay_rng");
     let rt_p = tmp.join("replay_rng.safetensors");
     e.push(("TFA_REC_TRUTH", rt_p.display().to_string()));
     e.push(("TFA_REC_INJECT", rng_p.display().to_string()));
     let rep = run_rec(&rec_exe, &args, &project, &e)?;
     let mut got = st::read(&rt_p)?;
-    // named-root elements that differ although every draw was replayed: memory the reference reads before
-    // writing it (e.g. JSBSim gear/orbital properties before their first update). Not state: masked (NaN)
-    // in every truth file, listed in truth/roots.json
     let nd = nondeterministic(&truth, &got);
     if !nd.is_empty() {
         mask(&mut truth, &nd);
@@ -1319,7 +1222,6 @@ pub fn run(env: &Env, a: &BaselineArgs) -> Res<Outcome> {
     let replay = json!({"identical": ident, "compared": compared, "first_diff": first, "inject_hits": rep.meta["inject_hits"], "inject_miss": rep.meta["inject_miss"],
         "inject_first_miss": rep.meta["inject_first_miss"]});
     crate::util::write_json(&out.join("truth").join("replay.json"), &replay)?;
-    // (b) low precision
     let lowp = a.lowp.clone().unwrap_or_else(|| "auto".into());
     let lp_p = out.join("truth_lowp").join(format!("seed{seed}.safetensors"));
     let mut e = base_env("lowp");
@@ -1342,9 +1244,6 @@ pub fn run(env: &Env, a: &BaselineArgs) -> Res<Outcome> {
                 }
                 let Some(l) = lo.get(k).filter(|l| l.shape == t.shape) else { continue };
                 let (h, lv) = (t.to_f64(), l.to_f64());
-                // non-finite elements (e.g. unset properties) are compared for equality elsewhere, not scaled here
-                // non-finite elements (e.g. unset properties) are compared for equality elsewhere, not scaled here;
-                // a named root mixes unrelated quantities (angles, feet, pounds): relative per element
                 let named = k.ends_with(".props") || k.contains(".props@");
                 let scale = h.iter().filter(|x| x.is_finite()).fold(0f64, |m, x| m.max(x.abs())).max(1e-30);
                 let d = h.iter().zip(&lv).filter(|(a, b)| a.is_finite() && b.is_finite())
@@ -1368,7 +1267,6 @@ pub fn run(env: &Env, a: &BaselineArgs) -> Res<Outcome> {
             errors.insert("lowp".into(), e);
         }
     }
-    // (c) held-out seeds
     let mut heldout = vec![];
     for s in 1..=a.heldout_seeds as u64 {
         let hs = seed + s;
@@ -1382,7 +1280,6 @@ pub fn run(env: &Env, a: &BaselineArgs) -> Res<Outcome> {
         e.push(("TFA_REC_RNG_OUT", out.join("rng").join(format!("seed{hs}.safetensors")).display().to_string()));
         match run_rec(&rec_exe, &hargs, &project, &e) {
             Ok(_) => {
-                // a held-out run identical to the visible one means --seed does not reach the RNG
                 if let Ok(h) = st::read(&hp_) {
                     if identical(&truth, &h).0 {
                         errors.insert("heldout".into(), format!("seed {hs} recorded the same truth as seed {seed}: --seed does not change the run"));
@@ -1401,7 +1298,6 @@ pub fn run(env: &Env, a: &BaselineArgs) -> Res<Outcome> {
             }
         }
     }
-    // (d) horizon
     let mut e = base_env("horizon");
     let hz_p = tmp.join("horizon.safetensors");
     e.push(("TFA_REC_TRUTH", hz_p.display().to_string()));
@@ -1428,7 +1324,6 @@ pub fn run(env: &Env, a: &BaselineArgs) -> Res<Outcome> {
                             let (tv, gv) = (t.to_f64(), g.to_f64());
                             let lv = lo.as_ref().and_then(|lo| lo.get(&n)).filter(|x| x.shape == t.shape).map(|x| x.to_f64());
                             let sc = 4.0 * eps32 * tv.iter().filter(|x| x.is_finite()).fold(0f64, |m, x| m.max(x.abs()));
-                            // named roots mix units: per-element scale
                             let named = l.term == 'N';
                             tv.iter().zip(&gv).enumerate().any(|(j, (a, b))| if !(a.is_finite() && b.is_finite()) { a.to_bits() != b.to_bits() && !(a.is_nan() && b.is_nan()) }
                                 else { (a - b).abs() > if named { 4.0 * eps32 * a.abs() } else { sc } + lv.as_ref().map(|l| 2.0 * (l[j] - a).abs()).filter(|x| x.is_finite()).unwrap_or(0.0) })
@@ -1450,7 +1345,6 @@ pub fn run(env: &Env, a: &BaselineArgs) -> Res<Outcome> {
             errors.insert("horizon".into(), e);
         }
     }
-    // (e) L3: episodes from an env-step function with reward and done outputs, else per-step state statistics
     let mut l3: st::Tensors = BTreeMap::new();
     let mut invariants = vec![];
     let mut l3_source = String::new();
@@ -1489,7 +1383,6 @@ pub fn run(env: &Env, a: &BaselineArgs) -> Res<Outcome> {
         }
     }
     if l3.is_empty() {
-        // no episodes: per-step distributions of the first float outputs of the env-step functions
         for &i in env_fns.iter().chain(sel.steps.iter()) {
             let f = &bin.fns[i];
             for l in f.leaves.iter().filter(|l| l.io & 2 != 0 && matches!(l.dtype, "f64" | "f32")) {
@@ -1521,7 +1414,6 @@ pub fn run(env: &Env, a: &BaselineArgs) -> Res<Outcome> {
         st::write(&out.join("truth").join("l3.safetensors"), &l3)?;
     }
 
-    // ---- spec.yaml
     let meta_fn = |i: usize| rec.meta["fns"].as_array().and_then(|v| v.iter().find(|x| hex(&x["rva"]) == bin.fns[i].rva)).cloned().unwrap_or(J::Null);
     let mut step_fns = vec![];
     let mut state: Vec<TensorSpec> = vec![];
@@ -1597,7 +1489,6 @@ pub fn run(env: &Env, a: &BaselineArgs) -> Res<Outcome> {
     crate::util::write_json(&out.join("native.json"), &native)?;
     std::fs::write(out.join("truth").join("DONE"), json!({"seed": seed, "k": k_done, "driver": drv.name, "native": true}).to_string()).map_err(|e| e.to_string())?;
 
-    // ---- verdict
     let mut need: Vec<PathBuf> = vec![out.join("spec.yaml"), truth_p.clone(), lp_p.clone(), rng_p.clone(), out.join("speed.json"), out.join("horizon.json"), prof.join("summary.json"), out.join("truth").join("l3.safetensors")];
     for s in 1..=a.heldout_seeds as u64 {
         need.push(out.join("heldout").join(format!("seed{}.safetensors", seed + s)));

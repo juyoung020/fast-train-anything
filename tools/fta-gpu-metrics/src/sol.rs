@@ -1,5 +1,3 @@
-//! Analytic speed-of-light: contract bytes/FLOPs ÷ measured time vs device peaks (no counters, no replay).
-
 use fta_prof_model::Sol;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -7,34 +5,21 @@ pub struct DevicePeak {
     pub name: String,
     pub sms: u32,
     pub boost_mhz: u32,
-    /// DRAM bandwidth, bytes/s
-    pub dram_bw: f64,
-    /// FP32 non-tensor FLOP/s (FMA = 2)
-    pub fp32_flops: f64,
-    /// Dense FP16 tensor FLOP/s (FP32 accumulate)
-    pub tensor_fp16_flops: f64,
+        pub dram_bw: f64,
+        pub fp32_flops: f64,
+        pub tensor_fp16_flops: f64,
 }
 
 impl DevicePeak {
-    /// Ridge point (FLOP/byte) of the FP32 roofline.
-    pub fn ridge(&self) -> f64 { self.fp32_flops / self.dram_bw }
+        pub fn ridge(&self) -> f64 { self.fp32_flops / self.dram_bw }
 }
 
 fn mk(name: &str, sms: u32, mhz: u32, bw_gbs: f64, fp32_tf: f64, tc_tf: f64) -> DevicePeak {
     DevicePeak { name: name.into(), sms, boost_mhz: mhz, dram_bw: bw_gbs * 1e9, fp32_flops: fp32_tf * 1e12, tensor_fp16_flops: tc_tf * 1e12 }
 }
 
-/// Spec-sheet peaks. FP32 = 2 * SMs * 128 lanes * boost clock.
-/// `tensor_fp16_flops` = "Peak FP16 Tensor TFLOPS with FP32 Accumulate", dense (no sparsity).
-/// Sources (checked 2026-12-12):
-///  * RTX 50xx / 4090: NVIDIA RTX Blackwell GPU Architecture whitepaper
-///    (images.nvidia.com/aem-dam/Solutions/geforce/blackwell/nvidia-rtx-blackwell-gpu-architecture.pdf),
-///    Appendix tables: 5090 209.5, 4090 165.2, 5080 112.6, 5070 Ti 87.9 (dense / sparse 419 / 330.4 / 225.1 / 175.8).
-///    SMs, boost clock and memory bandwidth in the same tables.
-///  * H100 SXM5 (FP16 Tensor 1,979 TFLOPS with sparsity -> 989.4 dense) and A100 (312 dense): NVIDIA datasheets.
 pub fn peak_table() -> Vec<DevicePeak> {
     vec![
-        // GB203, 70 SMs, 2452 MHz boost, 256-bit GDDR7 @ 28 Gbps.
         mk("NVIDIA GeForce RTX 5070 Ti", 70, 2452, 896.0, 2.0 * 70.0 * 128.0 * 2.452e-3, 87.9),
         mk("NVIDIA GeForce RTX 5080", 84, 2617, 960.0, 2.0 * 84.0 * 128.0 * 2.617e-3, 112.6),
         mk("NVIDIA GeForce RTX 5090", 170, 2407, 1792.0, 2.0 * 170.0 * 128.0 * 2.407e-3, 209.5),
@@ -44,13 +29,11 @@ pub fn peak_table() -> Vec<DevicePeak> {
     ]
 }
 
-/// Lookup by (case-insensitive) substring of the CUDA device name.
 pub fn peak_for(device_name: &str) -> Option<DevicePeak> {
     let d = device_name.to_ascii_lowercase();
     peak_table().into_iter().find(|p| { let n = p.name.to_ascii_lowercase(); d.contains(&n) || n.contains(&d) || d.contains(n.trim_start_matches("nvidia ").trim_start_matches("geforce ")) })
 }
 
-/// Classify: `memory` / `compute` when the dominant utilisation ≥ `LATENCY_PCT`; otherwise `latency`.
 pub const LATENCY_PCT: f64 = 40.0;
 
 pub fn sol(bytes: f64, flops: f64, dur_ns: u64, dev: &DevicePeak) -> Sol {
@@ -61,7 +44,6 @@ pub fn sol(bytes: f64, flops: f64, dur_ns: u64, dev: &DevicePeak) -> Sol {
     Sol { bytes, flops, achieved_bw_pct: bw, achieved_flops_pct: fl, bound: bound.into() }
 }
 
-/// Measured peaks via tiny PTX probes (copy bandwidth + FFMA throughput). Touches the GPU.
 pub mod probe {
     use super::DevicePeak;
     use crate::ffi::{cu, cuda};
@@ -148,7 +130,7 @@ END: ret;
             cu((c.cuModuleGetFunction)(&mut f2, m, c"fta_fma".as_ptr()), "fta_fma")?;
             let mut f3 = std::ptr::null_mut();
             cu((c.cuModuleGetFunction)(&mut f3, m, c"fta_l1".as_ptr()), "fta_l1")?;
-            let mut sms = 0; cu((c.cuDeviceGetAttribute)(&mut sms, 16 /*MULTIPROCESSOR_COUNT*/, dev), "attr")?;
+            let mut sms = 0; cu((c.cuDeviceGetAttribute)(&mut sms, 16 , dev), "attr")?;
             Ok(Probe { module: m, copy: f1, fma: f2, l1: f3, sms: sms as u32 })
         }
     }
@@ -157,7 +139,7 @@ END: ret;
         let c = cuda()?;
         let (mut e0, mut e1) = (std::ptr::null_mut(), std::ptr::null_mut());
         cu((c.cuEventCreate)(&mut e0, 0), "ev")?; cu((c.cuEventCreate)(&mut e1, 0), "ev")?;
-        f()?; // warm-up
+        f()?;
         cu((c.cuEventRecord)(e0, std::ptr::null_mut()), "rec")?;
         f()?;
         cu((c.cuEventRecord)(e1, std::ptr::null_mut()), "rec")?;
@@ -166,8 +148,7 @@ END: ret;
         Ok(ms as f64 * 1e-3)
     }
 
-    /// Launch copy kernel over `bytes` (read+write). Returns seconds.
-    pub fn run_copy(p: &Probe, src: u64, dst: u64, bytes: usize) -> Result<f64, String> {
+        pub fn run_copy(p: &Probe, src: u64, dst: u64, bytes: usize) -> Result<f64, String> {
         let c = cuda()?;
         unsafe {
             time(|| {
@@ -192,10 +173,7 @@ END: ret;
         Ok((s, flops))
     }
 
-    /// L1 load bandwidth: every block re-reads the same 4 KiB with 128-bit `ld.global.ca`, so all loads
-    /// after the first hit L1. Returns (seconds, bytes loaded). Measures the L1 roofline ceiling instead
-    /// of the spec estimate (SMs x 128 B/clk x boost).
-    pub fn run_l1(p: &Probe, src: u64, out: u64, iters: u32) -> Result<(f64, f64), String> {
+                pub fn run_l1(p: &Probe, src: u64, out: u64, iters: u32) -> Result<(f64, f64), String> {
         let c = cuda()?;
         let (blocks, threads) = (p.sms * 8, 256u32);
         let s = unsafe {
@@ -208,8 +186,7 @@ END: ret;
         Ok((s, blocks as f64 * threads as f64 * iters as f64 * 64.0))
     }
 
-    /// Measure DRAM copy bandwidth and FP32 FMA throughput (~100 ms of GPU time).
-    pub fn measure(name: &str) -> Result<DevicePeak, String> {
+        pub fn measure(name: &str) -> Result<DevicePeak, String> {
         let c = cuda()?;
         let p = load()?;
         let bytes = 512usize << 20;

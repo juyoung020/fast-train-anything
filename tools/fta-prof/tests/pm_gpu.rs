@@ -1,9 +1,3 @@
-//! PM sampling on the default `fta-prof run` path (only with FTA_GPU_TESTS=1):
-//!   FTA_GPU_TESTS=1 cargo test -p fta-prof --test pm_gpu -- --nocapture
-//! The trace injection chains `fta_gpu_metrics_inject` (FTA_CHAIN_INJECTION), which PM-samples inside the
-//! target. Checks: a series was written next to the trace, it is on the CUPTI trace clock, and it shows the
-//! fixture's kernels for what they are (DRAM-saturating copy vs register-only FFMA loop).
-//! Fixture: FTA_PROF_GPU_FIXTURE or `fixtures/gpu_deep.cu` built by the deep_gpu test.
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -13,7 +7,6 @@ fn fixture() -> Option<PathBuf> {
     p.exists().then_some(p)
 }
 
-/// Build a cdylib that `cargo test -p fta-prof` does not build (release, respecting CARGO_TARGET_DIR) and return its path.
 fn release_lib(krate: &str, file: &str) -> PathBuf {
     let ws = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
@@ -53,7 +46,6 @@ fn default_run_collects_pm_series_inside_target() {
     assert!(pm.start_ns.windows(2).all(|w| w[0] <= w[1]) && pm.start_ns.iter().zip(&pm.end_ns).all(|(a, b)| a <= b), "monotonic timestamps");
     assert!(run["measurement"]["collectors"].as_array().unwrap().iter().any(|c| c.as_str().unwrap().starts_with("pm-sampling (")), "collector line");
 
-    // same clock as the trace: mean DRAM throughput over dram_copy's spans vs over fma_loop's spans
     let sess: serde_json::Value = serde_json::from_slice(&std::fs::read(out.join("session.json")).unwrap()).unwrap();
     let col = |m: &str| pm.values[pm.metrics.iter().position(|x| x == m).unwrap_or_else(|| panic!("no {m}"))].clone();
     let dram = col("dram__throughput.avg.pct_of_peak_sustained_elapsed");
@@ -80,7 +72,6 @@ fn default_run_collects_pm_series_inside_target() {
     let _ = std::fs::remove_dir_all(out);
 }
 
-/// Missing metrics injection: the run still works and says how to build it.
 #[test]
 fn missing_metrics_injection_says_how_to_build() {
     let Some(exe) = fixture() else { eprintln!("SKIP: no gpu_deep fixture"); return };

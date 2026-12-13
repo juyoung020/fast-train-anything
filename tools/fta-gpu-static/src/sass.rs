@@ -1,27 +1,18 @@
-//! SASS instruction-mix analysis on `nvdisasm -c` text.
-//! (SASS encodings are undocumented and change per arch, so instruction decoding is
-//! delegated to nvdisasm; all resource metadata is parsed directly from the ELF.)
-
 use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Mix {
-    /// base opcode (e.g. "LDG", "FFMA", "HMMA") -> static count
-    pub hist: BTreeMap<String, u64>,
-    /// full memory-op variants (e.g. "LDG.E.128") -> count
-    pub mem_variants: BTreeMap<String, u64>,
+        pub hist: BTreeMap<String, u64>,
+        pub mem_variants: BTreeMap<String, u64>,
     pub total: u64,
-    /// all local-memory traffic per static site, bytes (spills + local arrays)
-    pub ldl_bytes: u64,
+        pub ldl_bytes: u64,
     pub stl_bytes: u64,
-    /// subset of LDL/STL bytes at compiler-annotated spill/refill sites (EIATTR 0x55)
-    pub spill_ld_bytes: u64,
+        pub spill_ld_bytes: u64,
     pub spill_st_bytes: u64,
     pub uncached_global_loads: u64,
     pub vector_global_ops: u64,
 }
 
-/// Split nvdisasm output into per-function (offset, instruction) lists.
 pub fn split_functions(text: &str) -> BTreeMap<String, Vec<(u32, String)>> {
     let mut out: BTreeMap<String, Vec<(u32, String)>> = BTreeMap::new();
     let mut cur: Option<String> = None;
@@ -33,7 +24,6 @@ pub fn split_functions(text: &str) -> BTreeMap<String, Vec<(u32, String)>> {
             continue;
         }
         let Some(c) = &cur else { continue };
-        // "/*0040*/   @!P0 LDG.E R2, desc[UR4][R2.64] ;"
         let Some(rest) = t.strip_prefix("/*") else { continue };
         let Some(close) = rest.find("*/") else { continue };
         let ins = rest[close + 2..].trim().trim_end_matches(';').trim().trim_start_matches('{').trim();
@@ -57,7 +47,6 @@ fn width_bytes(op: &str) -> u64 {
     else if op.contains(".U8") || op.contains(".S8") { 1 } else { 4 }
 }
 
-/// `spill_sites`: sorted code offsets of spill/refill instructions, if known.
 pub fn mix(instrs: &[(u32, String)], spill_sites: Option<&[u32]>) -> Mix {
     let mut m = Mix::default();
     let is_spill = |off: &u32| spill_sites.map_or(false, |s| s.binary_search(off).is_ok());

@@ -1,14 +1,3 @@
-//! `tfa card audit` — Task E3. Interface: skills/training-fast-anything/interfaces.md.
-//!
-//! End measurement (fta-prof `summary.json`) -> repair items per owning module (`.tfa/audit.json`).
-//! - each finding with severity >= `--min-severity` becomes one item
-//! - kernel = the contract kernel named in the finding's `where`/`evidence` (longest name wins);
-//!   module/slot from the contract (or the `sol_table` row). A finding naming no kernel (gpu-idle,
-//!   host-sync-in-loop, ...) is about the step loop and goes to `runner`.
-//! - menu = (fta-prof mapping for the rule ∪ ids any card placed `repair:<rule>`) — a union, so neither
-//!   side's knowledge is lost — then restricted to what can apply to this kernel: drop ids that no card
-//!   applies in v1 (only `v2`/`none`), and ids that are only slot-menu techniques of *other* slot kinds.
-//!   Ids placed `slot:<this kind>` that fta-prof maps to the rule come first.
 use crate::audit_types::{Audit, AuditItem, AuditVerdict, SolCell};
 use crate::card_coverage::{fta_prof_mapping, load_all};
 use crate::native_cli::{paths, CardAuditArgs, Env};
@@ -39,7 +28,6 @@ fn contract_kernels(p: &Path) -> Vec<Kernel> {
         .unwrap_or_default()
 }
 
-/// The repair menu for `rule` on a kernel of slot kind `slot`.
 pub fn menu(rule: &str, slot: Option<&str>, mapping: &BTreeMap<String, Vec<String>>, placements: &BTreeMap<String, Vec<Placement>>) -> Vec<String> {
     let mut by_id: BTreeMap<&str, Vec<&Place>> = BTreeMap::new();
     for p in placements.values().flatten() {
@@ -48,7 +36,7 @@ pub fn menu(rule: &str, slot: Option<&str>, mapping: &BTreeMap<String, Vec<Strin
     let mapped: Vec<&str> = mapping.get(rule).map(|v| v.iter().map(String::as_str).collect()).unwrap_or_default();
     let repair: Vec<&str> = by_id.iter().filter(|(_, ps)| ps.iter().any(|p| matches!(p, Place::Repair(r) if r == rule))).map(|(i, _)| *i).collect();
     let keep = |id: &str| -> bool {
-        let Some(ps) = by_id.get(id) else { return true }; // unplaced mapping id: fta-prof's word stands
+        let Some(ps) = by_id.get(id) else { return true };
         let active: Vec<&&Place> = ps.iter().filter(|p| !matches!(p, Place::V2 | Place::None)).collect();
         if active.is_empty() {
             return false;
@@ -73,7 +61,6 @@ fn clip(s: &str, n: usize) -> String {
     if s.chars().count() <= n { s.into() } else { s.chars().take(n).collect::<String>() + "…" }
 }
 
-/// Pure core: summary.json value + contract kernels + placements -> Audit.
 fn build(summary: &Value, kernels: &[Kernel], placements: &BTreeMap<String, Vec<Placement>>, min_severity: f64) -> Audit {
     let sol_table: Vec<Value> = summary["sol_table"].as_array().cloned().unwrap_or_default();
     let mut ks: Vec<Kernel> = kernels.to_vec();
@@ -101,7 +88,6 @@ fn build(summary: &Value, kernels: &[Kernel], placements: &BTreeMap<String, Vec<
         let slot = k.and_then(|k| k.slot.clone());
         let module = k.map(|k| k.module.clone()).unwrap_or_else(|| "runner".into());
         let mut techniques = menu(&rule, slot.as_deref(), &mapping, placements);
-        // fta-prof's own list for this finding (already from the same mapping) adds nothing new but keep any extra it carries
         for t in f["techniques"].as_array().into_iter().flatten().filter_map(Value::as_str) {
             if !techniques.iter().any(|x| x == t) && menu_keeps(t, slot.as_deref(), placements) {
                 techniques.push(t.into());
@@ -122,7 +108,6 @@ fn menu_keeps(id: &str, slot: Option<&str>, placements: &BTreeMap<String, Vec<Pl
     !menu("_", slot, &one, placements).is_empty()
 }
 
-/// Audit from explicit inputs (tests and the flow).
 pub fn audit(prof: &Path, contract: &Path, placement_dir: &Path, min_severity: f64) -> Res<Audit> {
     let sp = prof.join("summary.json");
     let s = std::fs::read_to_string(&sp).map_err(|e| format!("{}: {e} (run the end measurement first)", sp.display()))?;

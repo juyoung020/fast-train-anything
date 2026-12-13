@@ -1,4 +1,3 @@
-//! Each Finding rule: one positive and one negative synthetic session.
 use fta_prof::analyze::{analyze, detect_steps, Cfg};
 use fta_prof::output::{self, Bundle, RunInfo};
 use fta_prof_model::*;
@@ -24,7 +23,6 @@ fn ids(s: &Session) -> Vec<String> { analyze(s, &cfg()).findings.into_iter().map
 fn has(s: &Session, id: &str) -> bool { ids(s).iter().any(|x| x == id) }
 fn get(s: &Session, id: &str) -> Finding { analyze(s, &cfg()).findings.into_iter().find(|f| f.id == id).unwrap_or_else(|| panic!("no {id}")) }
 
-/// 10 NVTX steps of 1 ms; one kernel per step covering `busy` of the step.
 fn stepped(busy: u64) -> Session {
     let mut s = Session::default();
     for i in 0..10 {
@@ -141,7 +139,6 @@ fn dram_compute_latency_bound() {
     assert_eq!(bound(&m(10.0, 15.0)), vec!["latency-bound"]);
     let mid = m(50.0, 50.0);
     assert!(!has(&mid, "dram-bound") && !has(&mid, "compute-bound") && !has(&mid, "latency-bound"));
-    // contract SOL path (no counters)
     let mut s = stepped(800 * US);
     s.kernels.push(KernelStat { name: "gemm".into(), sol: Some(Sol { achieved_bw_pct: 90.0, achieved_flops_pct: 5.0, bound: "memory".into(), ..Default::default() }), ..Default::default() });
     assert!(get(&s, "dram-bound").evidence.contains("contract SOL"));
@@ -149,7 +146,6 @@ fn dram_compute_latency_bound() {
 
 #[test]
 fn tail_effect() {
-    // 70 SMs, 256 threads/block -> 8 blocks/SM -> 560 blocks/wave. 600 blocks = 1.07 waves.
     let mut s = Session::default();
     for i in 0..10 { let t = i * MS; s.gpu.push(nvtx("step", t, t + MS)); s.gpu.push(kg("reduce", t, t + 900 * US, 600, 256)); }
     assert!(has(&s, "tail-effect"));
@@ -276,7 +272,6 @@ fn big_session_analysis_is_fast() {
     assert!(t.elapsed().as_secs_f64() < 5.0);
 }
 
-/// `page-faults` is a collector finding (fta-cpu-prof): finalize keeps it and maps its techniques; it is never invented.
 #[test]
 fn page_faults_from_collector() {
     let mut s = stepped(300 * US);
@@ -287,26 +282,22 @@ fn page_faults_from_collector() {
     assert!(!bundle(stepped(300 * US)).session.findings.iter().any(|f| f.id == "page-faults"));
 }
 
-// ---- comm / graph / memory / multi-rank rules
 
 fn kc(name: &str, s: u64, e: u64, stream: u32) -> GpuEvent { GpuEvent { stream, ..k(name, s, e) } }
 
 #[test]
 fn comm_exposed() {
-    // compute 0..400 us, all-reduce 200..800 us on another stream: 200 us hidden, 400 us exposed per step
     let mut s = Session::default();
     for i in 0..10 { let t = i * MS; s.gpu.push(nvtx("train_step", t, t + MS)); s.gpu.push(k("gemm", t, t + 400 * US)); s.gpu.push(kc("ncclDevKernel_AllReduce_Sum_f32_RING_LL", t + 200 * US, t + 800 * US, 9)); }
     let f = get(&s, "comm-exposed");
     assert!((f.severity - 0.4).abs() < 0.02, "{f:?}");
     let b = analyze(&s, &cfg()).breakdown;
     assert!((b.comm_pct - 60.0).abs() < 1.0 && (b.comm_overlapped_pct - 20.0).abs() < 1.0 && (b.compute_pct - 40.0).abs() < 1.0, "{b:?}");
-    // fully hidden communication: no finding
     let mut s = Session::default();
     for i in 0..10 { let t = i * MS; s.gpu.push(nvtx("train_step", t, t + MS)); s.gpu.push(k("gemm", t, t + 900 * US)); s.gpu.push(kc("ncclDevKernel_AllReduce", t + 100 * US, t + 800 * US, 9)); }
     assert!(!has(&s, "comm-exposed"));
 }
 
-/// Step with `n` launches of `api_us` each and `n` kernels of `k_us` each, back to back on the host.
 fn launchy(n: u64, api_us: u64, k_us: u64, graph: bool) -> Session {
     let mut s = Session::default();
     for i in 0..10 {

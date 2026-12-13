@@ -8,7 +8,6 @@ use std::process::Command;
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-// ---------------------------------------------------------------- query
 pub fn query(root: &Path, bottleneck: Option<String>, category: Option<String>, technique: Option<String>, domain: Option<String>, text: Option<String>) {
     let recs: Vec<RepoRec> = load_records(root).into_iter().filter_map(|l| l.rec.ok()).collect();
     if let Some(d) = &domain {
@@ -57,7 +56,6 @@ pub fn query(root: &Path, bottleneck: Option<String>, category: Option<String>, 
     }
 }
 
-// ---------------------------------------------------------------- evidence
 pub fn check_evidence(root: &Path, only: Option<String>, jobs: usize) -> Result<usize> {
     let recs: Vec<RepoRec> = load_records(root).into_iter().filter_map(|l| l.rec.ok()).collect();
     let cache_path = root.join("work").join("evidence_cache.json");
@@ -65,7 +63,7 @@ pub fn check_evidence(root: &Path, only: Option<String>, jobs: usize) -> Result<
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default();
-    let mut todo: Vec<(String, String, String)> = vec![]; // key, repo@ref, path
+    let mut todo: Vec<(String, String, String)> = vec![];
     for r in recs.iter().filter(|r| !r.is_doc() && only.as_ref().map_or(true, |o| &r.repo == o)) {
         let rf = r.commit.clone().unwrap_or_else(|| "HEAD".into());
         for t in &r.techniques {
@@ -130,7 +128,6 @@ fn encode_path(p: &str) -> String {
         .collect()
 }
 
-// ---------------------------------------------------------------- bench
 pub struct BenchOpts {
     pub name: String,
     pub warmup: usize,
@@ -147,7 +144,6 @@ fn capture(cmd: &str, args: &[&str]) -> Option<String> {
     o.status.success().then(|| String::from_utf8_lossy(&o.stdout).trim().to_string())
 }
 
-/// Last occurrence of `<prefix><number>` in the output.
 fn parse_metric(out: &str, prefix: &str) -> Option<f64> {
     let mut found = None;
     for line in out.lines() {
@@ -190,7 +186,6 @@ pub fn bench(o: BenchOpts) -> Result<PathBuf> {
     let dir = std::env::current_dir()?;
     let t_start = std::time::Instant::now();
     let deadline = t_start + std::time::Duration::from_secs_f64(o.speed.budget_s.max(0.1));
-    // Ok(None) = killed at the budget deadline
     let run = |i: usize, warm: bool| -> Result<Option<crate::benchx::Run>> {
         let r = run_timed_pad(&o.cmd, &dir, 0, Some(deadline))?;
         if r.timed_out {

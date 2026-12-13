@@ -1,15 +1,3 @@
-//! `tfa onto place`: keep `ontology/cards/placement/*.yaml` honest against what is actually built.
-//!
-//! * `part:<p>` whose id is not in `native/fta-core/parts/<p>.yaml` `embeds`: re-pointed to the part
-//!   that does embed it; else moved to the part's fallback slot kind (vocab `parts[].slot`, the worker
-//!   implements it there); else (host-side parts) `none`. Every such move is recorded in
-//!   `ontology/cards/parts_backlog.yaml` so a part that later embeds it can take it back.
-//! * owner veto: a technique placed on `slot:<kind>` by a card that does not own the kind, while the
-//!   owning card (vocab `slot_kinds[].module`) places it `none`, becomes `none` there as well.
-//! * ids a card no longer lists (`tfa card build` moved them) are dropped from that card's placement;
-//!   ids a card lists without a placement are returned as `unplaced` (the update packet asks for them).
-//!
-//! Deterministic; `write=false` only reports.
 use crate::native_cli::MODULES;
 use crate::placement_types::{load_placement, Place, Placement, Vocab};
 use crate::util::Res;
@@ -24,15 +12,13 @@ pub struct BacklogItem {
     pub part: String,
     pub id: String,
     pub module: String,
-    /// where it is placed meanwhile
-    pub now: String,
+        pub now: String,
 }
 
 #[derive(Debug, Default, Serialize)]
 pub struct PlaceReport {
     pub repointed: Vec<String>,
-    /// to the part's slot kind, or to the technique-wide harness tool
-    pub to_slot: Vec<String>,
+        pub to_slot: Vec<String>,
     pub to_none: Vec<String>,
     pub vetoed: Vec<String>,
     pub dropped_extra: Vec<String>,
@@ -61,7 +47,6 @@ pub fn all_embeds(parts_dir: &Path) -> BTreeMap<String, BTreeSet<String>> {
     m
 }
 
-/// Leading `#` comment lines of a placement file (kept when it is rewritten).
 fn header(p: &Path) -> String {
     std::fs::read_to_string(p).unwrap_or_default().lines().take_while(|l| l.starts_with('#')).map(|l| format!("{l}\n")).collect()
 }
@@ -80,7 +65,6 @@ fn prefix_note(n: &Option<String>, pre: &str) -> Option<String> {
     })
 }
 
-/// `card_ids(module)` -> ids the card lists (None: do not touch unplaced/extra).
 pub fn reconcile(root: &Path, vocab: &Vocab, placement_dir: &Path, parts_dir: &Path, write: bool) -> Res<PlaceReport> {
     let emb = all_embeds(parts_dir);
     let mut all: BTreeMap<String, Vec<Placement>> = BTreeMap::new();
@@ -93,17 +77,15 @@ pub fn reconcile(root: &Path, vocab: &Vocab, placement_dir: &Path, parts_dir: &P
     let before = all.clone();
     let mut r = PlaceReport::default();
     let mut backlog: BTreeSet<BacklogItem> = std::fs::read_to_string(root.join(BACKLOG_REL)).ok().and_then(|t| serde_yaml::from_str::<Vec<BacklogItem>>(&t).ok()).unwrap_or_default().into_iter().collect();
-    // technique-wide harness tool of an id, if any card applies it through our tooling
     let harness: BTreeMap<String, String> = before
         .values()
         .flat_map(|pl| pl.iter().filter_map(|p| if let Place::Harness(t) = &p.place { Some((p.id.clone(), t.clone())) } else { None }))
         .collect();
-    // 1. parts that do not embed what is placed on them
     for (md, pl) in all.iter_mut() {
         for p in pl.iter_mut() {
             let Place::Part(n) = &p.place else { continue };
             let n = n.clone();
-            let Some(e) = emb.get(&n) else { continue }; // part yaml missing: coverage lists it as pending
+            let Some(e) = emb.get(&n) else { continue };
             if e.contains(&p.id) {
                 continue;
             }
@@ -135,9 +117,7 @@ pub fn reconcile(root: &Path, vocab: &Vocab, placement_dir: &Path, parts_dir: &P
             backlog.insert(BacklogItem { part: n, id: p.id.clone(), module: md.clone(), now });
         }
     }
-    // backlog items whose part now embeds the id are done
     backlog.retain(|b| !emb.get(&b.part).map(|e| e.contains(&b.id)).unwrap_or(false));
-    // 2. owner veto (the owner's own decision, not a backlog move made above)
     let owner_none: BTreeMap<(String, String), Option<String>> = before
         .iter()
         .flat_map(|(md, pl)| pl.iter().filter(|p| p.place == Place::None && !p.note.as_deref().unwrap_or("").starts_with("[backlog:")).map(move |p| ((md.clone(), p.id.clone()), p.note.clone())))
@@ -157,7 +137,6 @@ pub fn reconcile(root: &Path, vocab: &Vocab, placement_dir: &Path, parts_dir: &P
             }
         }
     }
-    // 3. card lists vs placements
     for md in MODULES {
         let Ok(card) = crate::card_coverage::card_ids(root, md) else { continue };
         let cs: BTreeSet<&String> = card.iter().collect();

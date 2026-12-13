@@ -1,7 +1,3 @@
-//! Contract-aware speed-of-light: expected bytes/FLOPs per kernel from native/contract.yaml
-//! (plan Task 6 format) divided by measured time -> % of peak, without counter replay.
-//! Kernel fields used: name, reads, writes, optional `flops` (number or expression over dims)
-//! and optional `bytes` override. Buffer fields used: name, shape ([sym|int]), dtype.
 use fta_prof_model::{KernelStat, Sol};
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -28,14 +24,11 @@ pub struct Kernel {
     pub writes: Vec<String>,
     pub flops: Option<serde_yaml::Value>,
     pub bytes: Option<serde_yaml::Value>,
-    /// owning module and slot kind (end-measurement attribution)
-    pub module: String,
+        pub module: String,
     pub slot: String,
-    /// declared bound: memory | compute | latency
-    pub bound: Option<String>,
+        pub bound: Option<String>,
 }
 
-/// `needle` occurs in `hay` as a whole identifier (not `sim_step` inside `sim_step_x`).
 fn ident_in(hay: &str, needle: &str) -> bool {
     if needle.is_empty() { return false; }
     let id = |c: char| c.is_alphanumeric() || c == '_';
@@ -68,8 +61,7 @@ impl Contract {
             _ => Err(format!("bad dim {v:?}")),
         }
     }
-    /// Evaluate `a*b+c` style expressions over dims (+ - * / and parentheses).
-    pub fn eval(&self, e: &str) -> Result<f64, String> {
+        pub fn eval(&self, e: &str) -> Result<f64, String> {
         let toks: Vec<String> = {
             let mut v = vec![]; let mut cur = String::new();
             for ch in e.chars() {
@@ -108,38 +100,29 @@ impl Contract {
         for s in &b.shape { n *= self.dim(s)?; }
         Ok(n * dtype_bytes(&b.dtype))
     }
-    /// (bytes, flops) per launch for a contract kernel.
-    pub fn expected(&self, k: &Kernel) -> Result<(f64, f64), String> {
+        pub fn expected(&self, k: &Kernel) -> Result<(f64, f64), String> {
         let bytes = match &k.bytes { Some(b) => self.dim(b)?, None => k.reads.iter().chain(&k.writes).map(|b| self.buffer_bytes(b)).sum::<Result<f64, _>>()? };
         let flops = match &k.flops { Some(f) => self.dim(f)?, None => 0.0 };
         Ok((bytes, flops))
     }
-    /// The contract kernel a measured kernel name (or a finding's `where`) refers to: the longest contract
-    /// name found in it as a whole identifier.
-    pub fn kernel_for(&self, name: &str) -> Option<&Kernel> {
+            pub fn kernel_for(&self, name: &str) -> Option<&Kernel> {
         let best = |f: &dyn Fn(&Kernel) -> bool| self.kernels.iter().filter(|k| !k.name.is_empty() && f(k)).max_by_key(|k| k.name.len());
-        // mangled names (`_Z10policy_fwdPf`): the identifier follows its length
         best(&|k| ident_in(name, &k.name))
             .or_else(|| best(&|k| name.contains(&format!("{}{}", k.name.len(), k.name))))
-            // launcher naming: `<name>_kernel`, `k_<name>`, and sub-kernels of one contract launch
-            // (`policy_bwd_dz_kernel` belongs to `policy_bwd`)
             .or_else(|| best(&|k| idents(name).any(|id| {
                 let id = id.strip_prefix("k_").unwrap_or(id);
                 let (id, decorated) = match id.strip_suffix("_kernel").or_else(|| id.strip_suffix("Kernel")).or_else(|| id.strip_suffix("_k")) { Some(x) => (x, true), None => (id, false) };
                 id == k.name || decorated && id.strip_prefix(k.name.as_str()).is_some_and(|r| r.starts_with('_'))
             })))
     }
-    /// Append `module=<m> slot=<s>` to the evidence of every finding about a contract kernel.
-    pub fn attribute(&self, findings: &mut [fta_prof_model::Finding]) {
+        pub fn attribute(&self, findings: &mut [fta_prof_model::Finding]) {
         for f in findings.iter_mut() {
             let Some(k) = self.kernel_for(&f.where_) else { continue };
             if k.module.is_empty() || f.evidence.contains(" module=") { continue; }
             f.evidence = format!("{} module={} slot={} kernel={}", f.evidence, k.module, k.slot, k.name);
         }
     }
-    /// One row per contract kernel (contract order), launched or not. `bound` is the measured bound when
-    /// launched with a SOL, else the declared one; `time_pct` = share of all measured kernel time.
-    pub fn sol_table(&self, kernels: &[KernelStat]) -> Vec<serde_json::Value> {
+            pub fn sol_table(&self, kernels: &[KernelStat]) -> Vec<serde_json::Value> {
         let total: f64 = kernels.iter().map(|k| k.total_ns as f64).sum::<f64>().max(1.0);
         let r1 = |x: f64| (x * 10.0).round() / 10.0;
         self.kernels.iter().map(|ck| {
@@ -153,8 +136,7 @@ impl Contract {
                 "launched": !ms.is_empty(), "calls": ms.iter().map(|k| k.calls).sum::<u64>()})
         }).collect()
     }
-    /// Attach `Sol` to measured kernels that refer to the contract kernel (see `kernel_for`).
-    pub fn apply(&self, kernels: &mut [KernelStat], peak_bw_gbs: f64, peak_tflops: f64) -> Vec<String> {
+        pub fn apply(&self, kernels: &mut [KernelStat], peak_bw_gbs: f64, peak_tflops: f64) -> Vec<String> {
         let mut notes = vec![];
         for ck in &self.kernels {
             let (bytes, flops) = match self.expected(ck) { Ok(x) => x, Err(e) => { notes.push(format!("{}: {e}", ck.name)); continue; } };
@@ -164,7 +146,6 @@ impl Contract {
                 let t = k.total_ns as f64 / k.calls as f64 * 1e-9;
                 let bw = bytes / t / (peak_bw_gbs * 1e9) * 100.0;
                 let fl = flops / t / (peak_tflops * 1e12) * 100.0;
-                // roofline: which ceiling is closer to being the limit
                 let bound = if bw.max(fl) < 40.0 { "latency" } else if bw >= fl { "memory" } else { "compute" };
                 k.sol = Some(Sol { bytes, flops, achieved_bw_pct: (bw * 10.0).round() / 10.0, achieved_flops_pct: (fl * 10.0).round() / 10.0, bound: bound.into() });
             }
@@ -202,7 +183,6 @@ kernels:
         let notes = c.apply(&mut ks, 1000.0, 10.0);
         assert!(notes.is_empty());
         let s = ks[0].sol.as_ref().unwrap();
-        // 1080 KB in 1 us = 1.08 TB/s of 1 TB/s peak
         assert!((s.achieved_bw_pct - 108.1).abs() < 0.2, "{}", s.achieved_bw_pct);
         assert_eq!(s.bound, "memory");
     }

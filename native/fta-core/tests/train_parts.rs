@@ -1,5 +1,3 @@
-//! A3 training parts: fused MLP, gemm_lt, fused AdamW, Muon, PPO loss, GAE. CPU parity always;
-//! GPU parity and microbenchmarks with FTA_GPU_TESTS=1.
 mod common;
 use common::*;
 use fta_core::arena::{Arena, Buf};
@@ -13,7 +11,6 @@ use fta_core::types::*;
 
 const PEAK_GBS: f64 = 896.0;
 
-/// Tiny arena builder: declare, freeze, then fetch views by handle.
 struct A {
     a: Arena,
     s: Stream,
@@ -80,7 +77,7 @@ fn fused_mlp_matches_cpu() {
         let mean: Vec<f32> = randv(dims[0], 9).iter().map(|v| v * 0.5).collect();
         let inv: Vec<f32> = randv(dims[0], 10).iter().map(|v| 0.7 + 0.3 * v).collect();
         let nout = *dims.last().unwrap();
-        let ld = nout + 1; // e.g. [logits | value] with an extra column
+        let ld = nout + 1;
         let dout = randv(batch * nout, 11);
         let (mut bp, mut bq, mut bx, mut bo, mut bs, mut bd, mut bg, mut bw, mut bm, mut bi, mut bdx) = (None, None, None, None, None, None, None, None, None, None, None);
         let t = build(&ctx, |a| {
@@ -113,11 +110,9 @@ fn fused_mlp_matches_cpu() {
         let want = m.forward_cpu(&p, &x, batch, Some((&mean, &inv)), true);
         let e = rel_err(&got, &want);
         assert!(e < 3e-3, "{dims:?} forward rel err {e}");
-        // batch invariance: rows of a 37-row inference call are bitwise equal to the same rows of the full call
         m.forward(&ctx, s, dq, dp, dx_, 37.min(batch), norm, dov, ld, None).unwrap();
         let small = ctx.download(s, dov.slice(0, 37.min(batch) * ld)).unwrap();
         assert!(small.iter().zip(&out).all(|(a, b)| a.to_bits() == b.to_bits()), "rollout vs update rows differ");
-        // backward (accumulates into grad: start from 1.0 to check `+=`)
         ctx.fill_u32(s, dg, 1.0f32.to_bits()).unwrap();
         m.backward(&ctx, s, dq, dp, dx_, norm, dsave, ddout, ld, batch, dg, dws, Some(ddx)).unwrap();
         let gg: Vec<f32> = ctx.download(s, dg).unwrap().iter().map(|v| v - 1.0).collect();
@@ -129,7 +124,6 @@ fn fused_mlp_matches_cpu() {
         }
         let e = rel_err(&ctx.download(s, ddx).unwrap(), &dxw);
         assert!(e < 2e-2, "{dims:?} dx rel err {e}");
-        // determinism: repeat backward, bitwise
         ctx.memset(s, dg, 0).unwrap();
         m.backward(&ctx, s, dq, dp, dx_, norm, dsave, ddout, ld, batch, dg, dws, None).unwrap();
         let g1 = ctx.download(s, dg).unwrap();
@@ -144,7 +138,6 @@ fn fused_mlp_matches_cpu() {
 fn fused_mlp_bench() {
     let Some(ctx) = gpu() else { return };
     let h = LtHandle::new(&ctx).unwrap();
-    // achievable bf16 tensor throughput on this device: large cuBLASLt GEMM
     let n = 8192;
     let (mut ba, mut bb, mut bc, mut bw) = (None, None, None, None);
     let t = build(&ctx, |a| {
@@ -179,7 +172,6 @@ fn fused_mlp_bench() {
         let fi = time_ms(&ctx, &t.s, 50, || m.forward(&ctx, &t.s, dq, dp, dx_, batch, None, dov, nout, None).unwrap());
         let ft = time_ms(&ctx, &t.s, 50, || m.forward(&ctx, &t.s, dq, dp, dx_, batch, None, dov, nout, Some(dsave)).unwrap());
         let bt = time_ms(&ctx, &t.s, 50, || m.backward(&ctx, &t.s, dq, dp, dx_, None, dsave, dov, nout, batch, dg, dws, None).unwrap());
-        // the same step captured in a graph (what the runner does): launch overhead removed
         let g = Graph::capture(&ctx, &t.s, &t.a, |s| {
             m.forward(&ctx, s, dq, dp, dx_, batch, None, dov, nout, Some(dsave))?;
             m.backward(&ctx, s, dq, dp, dx_, None, dsave, dov, nout, batch, dg, dws, None)
@@ -234,14 +226,12 @@ fn gemm_lt_matches_cpu() {
         assert!(!p1.from_cache);
         let p2 = GemmLt::plan(&ctx, &h, spec, None, Some(&cache)).unwrap();
         assert!(p2.from_cache, "second plan must come from the cache file");
-        // D = epi(A B + bias)
         ctx.upload(s, dc, &c).unwrap();
         p2.run(&ctx, &h, s, 1.0, da.ptr, db.ptr, 0.0, dc.ptr, dc.ptr, if has_bias { Some(dbias) } else { None }, dw).unwrap();
         let want = gemm::gemm_cpu(m, n, k, tb, 1.0, &a, &b, 0.0, &c, if has_bias { Some(&bias) } else { None }, epi);
         let e = rel_err(&ctx.download(s, dc).unwrap(), &want);
         assert!(e < 2e-3, "{m}x{n}x{k} {epi:?} rel err {e}");
         if epi == Epilogue::Default {
-            // grad += A B (beta = 1 accumulate in place)
             ctx.upload(s, dc, &c).unwrap();
             p2.run(&ctx, &h, s, 1.0, da.ptr, db.ptr, 1.0, dc.ptr, dc.ptr, None, dw).unwrap();
             let want = gemm::gemm_cpu(m, n, k, tb, 1.0, &a, &b, 1.0, &c, None, epi);
@@ -293,14 +283,12 @@ fn adamw_matches_cpu_formula() {
             ctx.upload(s, d, x).unwrap();
         }
         ctx.upload(s, dh, &[hh]).unwrap();
-        // two steps inside one captured graph replayed twice: lr schedule and bias correction must
-        // advance from the device step counter
         let graph = Graph::capture(&ctx, s, &t.a, |s| opt.step(&ctx, s, dp, dg, dm, dv, Some(dq), dh, dw, Some(dc))).unwrap();
         let (mut cp, mut cg, mut cm, mut cv) = (p.clone(), g.clone(), m.clone(), v.clone());
         let mut cq = vec![bf16::default(); n];
         for it in 0..2 {
             if it == 1 {
-                ctx.upload(s, dg, &g).unwrap(); // fresh grads (step zeroed them)
+                ctx.upload(s, dg, &g).unwrap();
                 cg = g.clone();
             }
             graph.launch(s).unwrap();
@@ -315,14 +303,12 @@ fn adamw_matches_cpu_formula() {
         assert!(ctx.download(s, dg).unwrap().iter().all(|&x| x == 0.0), "grad zeroed");
         let q = ctx.download(s, dq).unwrap();
         assert!(q.iter().zip(&gp).all(|(a, b)| *a == bf16::from_f32(*b)), "bf16 copy = cast of new params");
-        // determinism of the grid-barrier norm
         ctx.upload(s, dg, &g).unwrap();
         graph.launch(s).unwrap();
         let n1 = ctx.download(s, dh).unwrap()[0].last_norm;
         ctx.upload(s, dg, &g).unwrap();
         graph.launch(s).unwrap();
         assert_eq!(n1.to_bits(), ctx.download(s, dh).unwrap()[0].last_norm.to_bits());
-        // non-finite: skipped on device, flagged in ctl
         let mut g2 = g.clone();
         g2[n / 2] = f32::INFINITY;
         ctx.upload(s, dg, &g2).unwrap();
@@ -380,13 +366,11 @@ fn muon_matches_cpu() {
         let r = m.offset..m.offset + m.rows * m.cols;
         optim::muon_cpu(&mut cp[r.clone()], &mut cg[r.clone()], &mut cm[r.clone()], m.rows, m.cols, &muon.coeffs, 0.95, true, 0.02, 0.01, muon.lr_scale(m));
     }
-    // compare the update direction (bf16 NS iterations: few-% agreement is the expected precision)
     let du: Vec<f32> = gp.iter().zip(&p).map(|(a, b)| a - b).collect();
     let dc: Vec<f32> = cp.iter().zip(&p).map(|(a, b)| a - b).collect();
     let e = rel_err(&du, &dc);
     assert!(e < 5e-2, "muon update rel err {e}");
     assert!(rel_err(&ctx.download(s, v(2)).unwrap(), &cm) < 1e-6, "momentum");
-    // orthogonality: NS output has singular values near 1 -> update rows have similar norms
     let ms = time_ms(&ctx, s, 10, || muon.step(&ctx, &h, s, v(0), v(1), v(2), Some(t2.get(bq)), &sc).unwrap());
     bench_out("muon", &format!("2 matrices (64x128, 96x32), 5 NS iterations: {:.1} us per step (launch-bound at this size)", ms * 1e3));
 }
@@ -459,7 +443,6 @@ fn ppo_loss_matches_cpu() {
             bench_out("ppo_loss", &format!("B=1000 A=2 (CartPole minibatch): {:.1} us incl. stats reduce (2 launches, launch-bound)", ms * 1e3));
         }
     }
-    // bandwidth case
     let (b, a) = (1 << 20, 18);
     let ld = a + 1;
     let mut bufs = vec![];

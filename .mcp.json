@@ -2,8 +2,18 @@
   "mcpServers": {
     "tfa": {
       "command": "${CLAUDE_PLUGIN_ROOT}/dist/tfa",
-      "args": ["mcp"],
-      "env": { "CLAUDE_PLUGIN_ROOT": "${CLAUDE_PLUGIN_ROOT}" }
+      "args": [
+        "mcp"
+      ],
+      "env": {
+        "CLAUDE_PLUGIN_ROOT": "${CLAUDE_PLUGIN_ROOT}"
+      }
+    },
+    "fta-prof": {
+      "command": "${CLAUDE_PLUGIN_ROOT}/dist/fta-prof",
+      "args": [
+        "mcp"
+      ]
     }
   }
 }

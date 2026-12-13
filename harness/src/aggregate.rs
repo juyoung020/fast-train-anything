@@ -17,20 +17,17 @@ pub struct TechAgg<'a> {
     pub bottlenecks: BTreeSet<String>,
     pub uses: Vec<Use<'a>>,
     pub any_new: bool,
-    /// canonical (category, name) from ontology/TECHNIQUES.md — wins over the per-repo fields
-    pub canon: Option<(String, String)>,
+        pub canon: Option<(String, String)>,
 }
 
 impl<'a> TechAgg<'a> {
-    /// Canonical one-line name (TECHNIQUES.md); else the most used per-repo name.
-    pub fn name(&self) -> String {
+        pub fn name(&self) -> String {
         if let Some((_, n)) = self.canon.as_ref().filter(|c| !c.1.is_empty()) {
             return n.clone();
         }
         top(&self.names).unwrap_or_else(|| self.id.clone())
     }
-    /// Canonical category (TECHNIQUES.md); else the most used per-repo category.
-    pub fn category(&self) -> String {
+        pub fn category(&self) -> String {
         if let Some((c, _)) = self.canon.as_ref().filter(|c| !c.0.is_empty()) {
             return c.clone();
         }
@@ -41,8 +38,6 @@ impl<'a> TechAgg<'a> {
     }
 }
 
-/// Most frequent key; ties go to the shortest, then the lexicographically first — never to the
-/// iteration order (`max_by_key` returns the *last* maximum, i.e. the alphabetically last sentence).
 pub fn top(m: &BTreeMap<String, usize>) -> Option<String> {
     m.iter()
         .min_by(|a, b| b.1.cmp(a.1).then(a.0.chars().count().cmp(&b.0.chars().count())).then(a.0.cmp(b.0)))
@@ -90,7 +85,6 @@ pub fn run(root: &Path) -> anyhow_lite::Result {
     Ok(())
 }
 
-/// `run` without printing: returns the summary (and notes) as text.
 pub fn run_quiet(root: &Path) -> anyhow_lite::Result<String> {
     let mut notes: Vec<String> = Vec::new();
     let recs: Vec<RepoRec> = load_records(root).into_iter().filter_map(|l| l.rec.ok()).collect();
@@ -104,7 +98,6 @@ pub fn run_quiet(root: &Path) -> anyhow_lite::Result<String> {
     fs::create_dir_all(&tdir)?;
     fs::create_dir_all(&ddir)?;
 
-    // ---- per-technique pages
     for a in aggs.values() {
         let mut s = String::new();
         writeln!(s, "# {} (`{}`)\n", a.name(), a.id)?;
@@ -159,7 +152,6 @@ pub fn run_quiet(root: &Path) -> anyhow_lite::Result<String> {
         fs::write(tdir.join(format!("{}.md", a.id)), s)?;
     }
 
-    // ---- catalog by category
     let vocab = load_vocab(root);
     write_schema_vocab(root, &vocab)?;
     let mut by_cat: BTreeMap<String, Vec<&TechAgg>> = BTreeMap::new();
@@ -192,7 +184,6 @@ pub fn run_quiet(root: &Path) -> anyhow_lite::Result<String> {
     }
     fs::write(ddir.join("CATALOG.md"), s)?;
 
-    // ---- bottleneck index
     let mut by_b: BTreeMap<String, Vec<&TechAgg>> = BTreeMap::new();
     for a in aggs.values() {
         for b in &a.bottlenecks {
@@ -211,7 +202,6 @@ pub fn run_quiet(root: &Path) -> anyhow_lite::Result<String> {
     }
     fs::write(ddir.join("BOTTLENECKS.md"), s)?;
 
-    // ---- pillars (시뮬 · 학습 · GPU · 전처리/후처리 · 바닥)
     if let Ok(txt) = fs::read_to_string(root.join("ontology").join("PILLARS.yaml")) {
         let p: Pillars = serde_yaml::from_str(&txt)?;
         let mut s = String::from("# 큰 갈래별 기법\n\n`ontology/PILLARS.yaml` 기준으로 `tfa build`가 생성. 기법 하나가 여러 절에 나올 수 있다. 저장소 수가 많은 순.\n\n");
@@ -247,7 +237,6 @@ pub fn run_quiet(root: &Path) -> anyhow_lite::Result<String> {
         }
     }
 
-    // ---- speed claims
     let mut s = String::from("# 속도 주장 모음\n\n저장소가 스스로 발표한 수치. 재현하지 않음.\n\n| 저장소 | 원문 | 장비 | 정밀도 | 규모 | 한 스텝 | 환산 | 주의 |\n|---|---|---|---|---|---|---|---|\n");
     for r in &recs {
         for c in &r.speed_claims {
@@ -268,7 +257,6 @@ pub fn run_quiet(root: &Path) -> anyhow_lite::Result<String> {
     }
     fs::write(ddir.join("SPEED_CLAIMS.md"), s)?;
 
-    // ---- anti-patterns
     let mut s = String::from("# 반면교사 모음\n\n| 저장소 | 내용 | 근거 |\n|---|---|---|\n");
     for r in &recs {
         for a in &r.anti_patterns {
@@ -323,7 +311,6 @@ pub fn run_quiet(root: &Path) -> anyhow_lite::Result<String> {
     }
     fs::write(ddir.join("COVERAGE.md"), s)?;
 
-    // ---- machine-readable graph
     let techs: serde_json::Map<String, serde_json::Value> = aggs
         .values()
         .map(|a| {
@@ -364,8 +351,6 @@ pub fn run_quiet(root: &Path) -> anyhow_lite::Result<String> {
 
 const SCHEMA_MARK: &str = "<!-- 아래는 `tfa build` 가 ontology/vocab.yaml 에서 생성한다. 손으로 고치지 말고 vocab.yaml 을 고칠 것. -->";
 
-/// The vocabulary lists of ontology/SCHEMA.md are generated from ontology/vocab.yaml (the single
-/// source); category descriptions already written in SCHEMA.md are kept.
 fn write_schema_vocab(root: &Path, v: &Vocab) -> anyhow_lite::Result {
     let p = root.join("ontology").join("SCHEMA.md");
     let Ok(old) = fs::read_to_string(&p) else { return Ok(()) };
@@ -392,9 +377,6 @@ fn write_schema_vocab(root: &Path, v: &Vocab) -> anyhow_lite::Result {
     Ok(())
 }
 
-/// TECHNIQUES.md is the catalog (single source of truth for id, category, one-line name). Ids that
-/// appear in records but not in it are appended with the deterministic per-repo fallback, so the
-/// catalog never lags the records. Returns the number of rows appended.
 fn append_catalog(root: &Path, aggs: &BTreeMap<String, TechAgg>, canon: &BTreeMap<String, (String, String)>) -> anyhow_lite::Result<usize> {
     let missing: Vec<&TechAgg> = aggs.values().filter(|a| !canon.contains_key(&a.id)).collect();
     if missing.is_empty() {

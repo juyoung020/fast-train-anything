@@ -1,23 +1,4 @@
 #!/usr/bin/env python3
-"""tfa_replay.py - post-measurement replays of a recorded reference (native-rebuild Task C1).
-
-    python tfa_replay.py --base .tfa/baseline [--check-rng] [--lowp auto|f32|bf16|f16] [--seed S ...]
-                         [--perturb-ulp 1] [--insensitive] [--all] [--heldout-seeds 2]
-
-Never measured (runs after fta-prof). Uses what tfa_record.py wrote under --base:
-  (a) --check-rng     re-run the entry with the recorded draws injected; must reproduce truth bit for bit
-                      -> truth/replay.json
-  (b) --lowp D        every recorded step-function call re-run on the same inputs at lower precision
-                      (auto: f64->f32, f32->bf16) -> truth_lowp/seed<S>.safetensors (output names as truth);
-                      updates spec.yaml fp32_ok
-  (c) --seed S        held-out seed: full re-run recording the same names -> heldout/seed<S>.safetensors,
-                      rng/seed<S>.safetensors
-  (d) --perturb-ulp N recorded draws injected, initial state moved N ulp -> horizon.json (calls of the env-step
-                      functions until the run leaves tolerance)
-  (e) --insensitive   inputs shaken (rel 1e-3), outputs compared: calls whose outputs do not move are listed
-                      in truth/insensitive.json and must not be L1 cases
-The last stdout line is a JSON summary.
-"""
 import argparse
 import importlib
 import json
@@ -36,7 +17,6 @@ import tfa_record as R  # noqa: E402
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
-# ------------------------------------------------------------------------------------------ precision
 def bf16_round(a):
     a32 = np.asarray(a, dtype=np.float32)
     u = a32.view(np.uint32).astype(np.uint64)
@@ -49,8 +29,6 @@ ORDER = {"float64": 3, "float32": 2, "bf16": 1, "float16": 1}
 
 
 def target_for(dt, lowp, has_f64=False):
-    """auto: a function with f64 inputs (simulation) runs at f32 (its f32 inputs unchanged); a function with
-    only f32 inputs (networks) runs at bf16."""
     if dt not in ("float64", "float32", "float16"):
         return None
     if lowp == "auto":
@@ -69,7 +47,6 @@ def to_lowp(a, t):
     return np.asarray(a).astype(t)
 
 
-# ------------------------------------------------------------------------------------------ isolated calls
 class Base:
     def __init__(self, base):
         self.base = base
@@ -111,7 +88,6 @@ class Base:
         return self.truth.get(t) if t in self.truth else None
 
     def build_args(self, fname, info, c, cast=None):
-        """Recorded call -> (args list, arrays by leaf name). cast(leafname, array) may change float inputs."""
         _, g = self.func(info)
         tmeta = info.get("tmeta") or {}
         leaves = {}
@@ -123,7 +99,7 @@ class Base:
                 if n in info["const_in"]:
                     a = info["const_in"][n]
                 elif c in ccalls.get(n, {}):
-                    a = ccalls[n][c]  # an argument that is an array in some calls and a constant (None) in others
+                    a = ccalls[n][c]
                 elif top.get(n) == "const":
                     continue
                 else:
@@ -142,7 +118,7 @@ class Base:
         if info.get("skeleton") is not None:
             main = g if info["module"] in (None, "__main__") else None
             trees = R.load_skeleton(info["skeleton"], leaves, main)
-            for n, v in leaves.items():  # scalars inside objects: set by path
+            for n, v in leaves.items():
                 if R.is_scalar(v) and n not in tmeta:
                     for i, (an, kind, payload) in enumerate(info["template"]):
                         if kind == "tree" and (n.startswith(an + ".")):
@@ -180,7 +156,7 @@ class Base:
                     if n.startswith("self."):
                         setattr(o, n[5:], v)
                 args.append(o)
-            elif an in leaves and f"{fname}/in/{an}@{c}" in self.truth:  # const in the first call, an array in this one
+            elif an in leaves and f"{fname}/in/{an}@{c}" in self.truth:
                 v = leaves[an]
                 args.append(R.from_np(v, tmeta.get(an)) if isinstance(v, np.ndarray) else v)
             elif c in ccalls.get(an, {}):
@@ -220,8 +196,6 @@ class Base:
 
 
 def defs_only(src, path):
-    """module source without what would start training when it is loaded for a replay: top-level loops and bare
-    calls of the module's own functions (scripts that train at module level or call main() unguarded)"""
     import ast
     tree = ast.parse(src, path)
     own = {n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))}
@@ -231,12 +205,11 @@ def defs_only(src, path):
     return tree
 
 
-# ------------------------------------------------------------------------------------------ (b) lowp
 def do_lowp(b, lowp):
     out = {}
     worst = {}
     skipped = {}
-    demoted = set()  # functions whose f64 array inputs were run at f32 (and every call replayed)
+    demoted = set()
     for fname, info in b.calls["fns"].items():
         has_f64 = any(dt == "float64" and sh != [] for dt, sh in info["in_spec"].values())
         levels = [target_for(dt, lowp, has_f64) for dt, _ in info["in_spec"].values()]
@@ -249,7 +222,7 @@ def do_lowp(b, lowp):
         def cast(n, a, info=info, has_f64=has_f64, fname=fname):
             r = to_lowp(a, target_for(a.dtype.name, lowp, has_f64))
             if a.dtype == np.float64 and a.ndim and getattr(r, "dtype", None) == np.float32:
-                demoted.add(fname)  # this call really ran with f64 state at f32
+                demoted.add(fname)
             return r
         for c in range(info["calls_recorded"]):
             try:
@@ -270,12 +243,6 @@ def do_lowp(b, lowp):
                     worst.setdefault(f"{fname}/out/{n}", []).append(d)
     path = os.path.join(b.base, "truth_lowp", f"seed{b.seed}.safetensors")
     R.write_st(path, out, {"lowp": lowp, "seed": str(b.seed)})
-    # fp32_ok: one f32 step of the f64 state stays within fp32 tolerance
-    # fp32_ok: one f32 step of every f64-producing function stays within 1e-4 of the tensor scale (p99 over calls;
-    # rare branch flips such as contact on/off are not a precision problem)
-    # (only functions with f64 array inputs ran at f32; f64 outputs of f32 networks are upcasts, not f64 state)
-    # only functions that actually ran at f32 count: an f64 output of a function that got no f64 array input
-    # (an f32 network upcasting, a python-float loss) or whose replay was skipped says nothing about fp32
     f64_out = {k for k in demoted for n, (dt, _) in b.calls["fns"][k]["out_spec"].items() if dt == "float64"}
     p99 = {k: float(np.percentile(v, 99)) for k, v in worst.items()}
     rel = max([v for k, v in p99.items() if k.split("/")[0] in f64_out] or [0.0])
@@ -289,7 +256,6 @@ def do_lowp(b, lowp):
             "f64_p99_by_output": {k: v for k, v in p99.items() if k.split("/")[0] in f64_out}, "ran_f32": sorted(f64_out)}
 
 
-# ------------------------------------------------------------------------------------------ (e) insensitive
 def do_insensitive(b, per_fn=8, rel=1e-3):
     rs = np.random.default_rng(1234)
     checked, insens = {}, {}
@@ -337,7 +303,6 @@ def do_insensitive(b, per_fn=8, rel=1e-3):
     return {"insensitive_calls": len(cases), "fns": sorted(insens)}
 
 
-# ------------------------------------------------------------------------------------------ (f) L3 truth
 def load_spec(b):
     try:
         import yaml
@@ -347,10 +312,6 @@ def load_spec(b):
 
 
 def do_l3(b, out=None):
-    """Per-episode return and length -> truth/l3.safetensors {ep_return, ep_len}; spec invariants.
-    Preferred source: per env step, a float [n_env] reward output of a simulation function (one that outputs
-    sim state, or is named *reward*) paired with the `done` input of the reset function; else a recorded
-    [T, n_env] reward/done pair (e.g. GAE inputs); else episode lengths only."""
     spec = load_spec(b)
     fns = b.calls["fns"]
     pre = b.calls.get("pre", {})
@@ -386,7 +347,6 @@ def do_l3(b, out=None):
     rets, lens, source = [], [], None
 
     def episodes(pairs):
-        """pairs: per env step (reward [n] or None, done [n]) -> finished episodes' returns and lengths"""
         acc_r = acc_l = None
         r_out, l_out = [], []
         for rw, dn_ in pairs:
@@ -418,7 +378,6 @@ def do_l3(b, out=None):
         rets, lens = episodes(gen())
         source = f"{rfn}/out/{rn} + {dfn}/in/{dn} (offset {off})"
     if not rets:
-        # one env-step function returning both the reward [n] and the done flags [n] (env.step())
         for fn in env:
             outs = {o["name"]: o for o in sf[fn].get("outputs", [])}
             info = fns[fn]
@@ -431,7 +390,6 @@ def do_l3(b, out=None):
                 source = f"{fn}/out/{r},{d}"
                 break
     if not rets:
-        # a recorded [T, n] reward/done pair (e.g. GAE inputs)
         for fname, info in fns.items():
             ins = {n: sh for n, (dt, sh) in info["in_spec"].items()}
             r = next((n for n in info["in_order"] if last(n).startswith("rew") and len(ins[n]) == 2), None)
@@ -449,7 +407,6 @@ def do_l3(b, out=None):
             break
     loop = b.calls.get("loop")
     if not lens and loop:
-        # loop driver: the loop's locals at every iteration end ([T, n] done flags, lists of finished-episode returns)
         locs = loop["locals"]
         it = range(loop["iters"])
         name = loop["name"]
@@ -472,7 +429,7 @@ def do_l3(b, out=None):
                 for i in it:
                     x = get(lst, i)
                     if prev is not None and x.size >= prev.size and np.array_equal(x[:prev.size], prev):
-                        rets += x[prev.size:].tolist()  # accumulated over iterations: only the new tail
+                        rets += x[prev.size:].tolist()
                     else:
                         rets += x.tolist()
                     prev = x
@@ -499,18 +456,14 @@ def do_l3(b, out=None):
     return {"episodes": len(lens), "source": source}
 
 
-# ------------------------------------------------------------------------------------------ subprocess runs
 def rerun(b, extra, tag):
     tmp = os.path.join(b.base, ".replay", tag)
     os.makedirs(tmp, exist_ok=True)
     driver = b.done.get("driver")
     cmd = [sys.executable, os.path.join(HERE, "tfa_record.py"), "--out", tmp, "--k", str(b.done["k"]), "--stop-at-steps", str(b.done["k"]),
            "--no-spec", "--stop-after-k"]
-    if b.done.get("max_mb_per_fn"):  # same per-function byte budget -> the same calls recorded
+    if b.done.get("max_mb_per_fn"):
         cmd += ["--max-mb-per-fn", str(b.done["max_mb_per_fn"])]
-    # the replay must record the same calls as the original: name the driver only when the original was told it
-    # (an auto-detected driver is found again by the same detection; naming it changes which calls are recorded
-    # before detection, so per-function byte budgets run out at other call indices)
     given = b.done.get("driver_given", True)
     if driver and "#L" not in driver and given:
         cmd += ["--driver", driver]
@@ -540,8 +493,6 @@ def do_check_rng(b):
 
 
 def do_l3_heldout(b):
-    """L3 statistics of every held-out recording -> heldout/l3_seed<S>.safetensors: the reference's own
-    seed-to-seed spread, which L3 needs to tell a different RNG stream from a different algorithm."""
     d = os.path.join(b.base, "heldout")
     res = {}
     keep = b.truth
@@ -565,18 +516,12 @@ def do_heldout(b, s):
 
 
 def do_horizon(b, ulp):
-    """Recorded draws injected, the primary driver's float state moved `ulp` ulp of f32 (the native precision) at its
-    first call. h = env-step calls after that point until an env-step output leaves
-    2*|lowp - hi| + 4 * eps_f32 * max|hi| (tensor scale, so near-zero elements do not count); integer and bool
-    outputs must match exactly. Calls made before training (initial reset) are not counted."""
     tmp = rerun(b, ["--inject-rng", b.rngfile, "--perturb-ulp", str(ulp),
                     "--truth-out", os.path.join(b.base, ".replay", "horizon", "truth.safetensors")], "horizon")
     got = R.StFile(os.path.join(tmp, "truth.safetensors"))
     lp = os.path.join(b.base, "truth_lowp", f"seed{b.seed}.safetensors")
     low = R.StFile(lp) if os.path.exists(lp) else None
     spec = load_spec(b)
-    # the simulation core: env-step functions that output simulation state or done flags (policy networks
-    # shared between acting and learning are not trajectory state)
     clocks = {f["name"]: f["clock"] for f in spec.get("step_fns", [])
               if any(o.get("role") in ("sim_state", "done") for o in f.get("outputs", []))}
     pre = b.calls.get("pre", {})
@@ -614,10 +559,6 @@ def do_horizon(b, ulp):
 
 
 def horizon_lowp(b, rep):
-    """A one-off perturbation of the initial state underestimates how fast rounding that differs in every op
-    (a native build at the low precision) leaves the trajectory: the reference's own low-precision re-run
-    (truth_lowp) is that case. h_lowp = first env-step call where an integer/bool output of an env-clock
-    function (actions, done flags, counters) differs between truth and truth_lowp; h = min(h_perturb, h_lowp)."""
     lp = os.path.join(b.base, "truth_lowp", f"seed{b.seed}.safetensors")
     rep.setdefault("h_perturb", rep.get("h", 0))
     if os.path.exists(lp):

@@ -1,11 +1,3 @@
-//! Multi-rank aggregation. Each run writes a small `rank.json` (per-step durations split into
-//! compute / communication / other — no raw trace); `fta-prof merge <dir...>` aligns steps by
-//! index and finds stragglers.
-//!
-//! Straggler model (synchronous data parallel): collectives make every rank wait for the
-//! slowest one, so step times equalise and the slow rank shows up as *more non-communication
-//! time* (compute + host) and *less time inside collectives* than its peers. Without
-//! communication kernels the ranks are independent and the slowest step time is used.
 use crate::analyze::{intersect, is_comm, union};
 use crate::output::Bundle;
 use fta_prof_model::{Finding, GpuEventKind};
@@ -41,13 +33,11 @@ pub fn rank_summary(b: &Bundle) -> RankSummary {
 
 fn median(v: &mut [f64]) -> f64 { if v.is_empty() { return 0.0; } v.sort_by(|a, b| a.partial_cmp(b).unwrap()); v[v.len() / 2] }
 
-/// Merge rank summaries. `warmup` leading steps are skipped.
 pub fn merge(ranks: &[RankSummary], warmup: usize) -> Value {
     let n = ranks.iter().map(|r| r.steps.len()).min().unwrap_or(0);
     if ranks.len() < 2 || n <= warmup + 2 { return json!({"verdict": "insufficient-data", "ranks": ranks.len(), "aligned_steps": n}); }
     let idx = warmup..n;
     let has_comm = ranks.iter().any(|r| r.steps.iter().any(|s| s.comm_ns > 0));
-    // per rank per step: the quantity that makes a rank slow
     let load = |s: &RankStep| if has_comm { s.dur_ns.saturating_sub(s.comm_ns) as f64 } else { s.dur_ns as f64 };
     let mut slowest_count = vec![0usize; ranks.len()];
     let mut excess: Vec<Vec<f64>> = vec![vec![]; ranks.len()];
@@ -70,7 +60,6 @@ pub fn merge(ranks: &[RankSummary], warmup: usize) -> Value {
         json!({"rank": r.rank, "host": r.host, "step_median_us": median(&mut d) / 1e3, "comm_median_us": median(&mut c) / 1e3, "load_median_us": median(&mut l) / 1e3,
             "excess_median_us": median(&mut e) / 1e3, "slowest_in_pct": 100.0 * slowest_count[j] as f64 / steps as f64})
     }).collect();
-    // straggler: slowest in most steps and its median excess is a real share of the step
     let mut findings: Vec<Finding> = vec![];
     for (j, r) in ranks.iter().enumerate() {
         let mut e = excess[j].clone();
@@ -102,7 +91,6 @@ pub fn load(dir: &Path) -> Result<RankSummary, String> {
 mod tests {
     use super::*;
     fn rank(r: u32, extra: u64, comm: bool) -> RankSummary {
-        // synchronous DP: every rank's step = 10 ms + max extra; slow rank computes longer, others wait in comm
         let steps = (0..60).map(|i| {
             let jitter = (i * 37 % 11) as u64 * 20_000;
             let compute = 8_000_000 + extra + jitter;

@@ -1,18 +1,12 @@
-//! Frame categories (python / interpreter / cuda-api / native) and wait-reason attribution.
-
 use crate::symbols::FrameTable;
 use fta_prof_model as model;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Category {
-    /// A recovered Python frame.
-    Python,
-    /// Native frame inside the CPython interpreter (python3xx.dll / libpython).
-    Interpreter,
-    /// CUDA driver/runtime/library API (nvcuda, cudart, cublas, cudnn, …).
-    CudaApi,
-    /// OS plumbing (ntdll, kernel32, libc …) — transparent for categorisation.
-    System,
+        Python,
+        Interpreter,
+        CudaApi,
+        System,
     Native,
 }
 
@@ -35,7 +29,7 @@ fn lower_base(module: &str) -> String {
 pub fn is_interpreter_module(module: &str) -> bool {
     let m = lower_base(module);
     (m.starts_with("python3") && (m.ends_with(".dll") || m.len() <= 10)) || m.starts_with("libpython3") || m == "python" || m == "python.exe" || m == "pythonw.exe"
-        || m.starts_with("python3.") // linux exe "python3.12"
+        || m.starts_with("python3.")
 }
 
 pub fn is_cuda_module(module: &str) -> bool {
@@ -62,7 +56,6 @@ fn is_cuda_api_name(f: &str) -> bool {
     f.starts_with("cuda") || f.starts_with("cuStream") || f.starts_with("cuCtx") || f.starts_with("cuEvent") || f.starts_with("cuMem") || f.starts_with("cuLaunch")
 }
 
-/// Category of a running sample: the first non-system frame from the leaf decides.
 pub fn sample_category(frames_leaf_first: &[u32], t: &FrameTable) -> Category {
     for &id in frames_leaf_first {
         match t.info(id).cat {
@@ -143,7 +136,6 @@ fn any_match(labels: &[&str], pats: &[&str], whole_func: bool) -> bool {
     })
 }
 
-/// OS-level hint about why a thread is blocked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum OsWait {
@@ -152,8 +144,7 @@ pub enum OsWait {
     PageIn,
     Suspended,
     Queue,
-    /// generic object wait (event / mutex / futex)
-    Object,
+        Object,
     Io,
 }
 
@@ -164,9 +155,7 @@ impl OsWait {
     }
 }
 
-/// Attribute a wait: stack evidence first (gpu-sync > gil > lock > io > sleep), then OS hint.
 pub fn classify_wait(os: OsWait, frames_leaf_first: &[u32], t: &FrameTable) -> WaitReason {
-    // only look at the top ~24 frames (closest to the block point) for lock/io/sleep, whole stack for gpu-sync
     let labels: Vec<&str> = frames_leaf_first.iter().map(|&i| t.label_ref(i)).collect();
     if any_match(&labels, GPU_SYNC, false) { return WaitReason::GpuSync; }
     let top = &labels[..labels.len().min(24)];

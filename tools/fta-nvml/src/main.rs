@@ -1,5 +1,3 @@
-//! fta-nvml [--json] [--watch SECONDS] [--interval MS] [--device N]
-//! Read-only: prints device info, one sample, and the processes using the GPU.
 use fta_nvml::{Cfg, Nvml, Sampler};
 use std::time::Duration;
 

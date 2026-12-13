@@ -1,6 +1,3 @@
-//! CUPTI profiler *host* API: metric enumeration, config images, pass counts, evaluation.
-//! Host-only (no GPU needed) when constructed from a chip name without a counter-availability image.
-
 use crate::ffi::{self, ccall, cstr, Cupti, CuptiError};
 use std::ffi::{c_char, CString};
 
@@ -20,8 +17,7 @@ pub struct Host { c: &'static Cupti, obj: *mut std::ffi::c_void, _chip: CString,
 unsafe impl Send for Host {}
 
 impl Host {
-    /// `avail` = counter availability image (empty for pure host-side use).
-    pub fn new(chip: &str, kind: ProfilerKind, avail: Vec<u8>) -> Result<Self, String> {
+        pub fn new(chip: &str, kind: ProfilerKind, avail: Vec<u8>) -> Result<Self, String> {
         let c = ffi::cupti()?;
         let chip_c = CString::new(chip).map_err(|e| e.to_string())?;
         let mut p = ffi::Host_Initialize_Params::new();
@@ -60,8 +56,7 @@ impl Host {
         Ok(MetricInfo { name: base.into(), kind, description: cstr(p.pDescription), hw_unit: cstr(p.pHwUnit), dim_unit: cstr(p.pDimUnit) })
     }
 
-    /// Add metrics and produce a config image. A host object accumulates metrics; use a fresh Host per config.
-    pub fn config_image(&self, metrics: &[CString]) -> Result<Vec<u8>, CuptiError> {
+        pub fn config_image(&self, metrics: &[CString]) -> Result<Vec<u8>, CuptiError> {
         let ptrs: Vec<*const c_char> = metrics.iter().map(|m| m.as_ptr()).collect();
         let mut a = ffi::Host_ConfigAddMetrics_Params::new();
         a.pHostObject = self.obj;
@@ -88,8 +83,7 @@ impl Host {
         Ok(p.numOfPasses as u32)
     }
 
-    /// Evaluate `metrics` for one range/sample of a counter-data image into `out` (no allocation).
-    pub fn evaluate(&self, counter_data: &[u8], range: usize, metric_ptrs: &[*const c_char], out: &mut [f64]) -> Result<(), CuptiError> {
+        pub fn evaluate(&self, counter_data: &[u8], range: usize, metric_ptrs: &[*const c_char], out: &mut [f64]) -> Result<(), CuptiError> {
         debug_assert_eq!(metric_ptrs.len(), out.len());
         let mut p = ffi::Host_EvaluateToGpuValues_Params::new();
         p.pHostObject = self.obj;
@@ -111,7 +105,6 @@ impl Drop for Host {
     }
 }
 
-/// Chips the installed CUPTI can evaluate metrics for (host only).
 pub fn supported_chips() -> Result<Vec<String>, String> {
     let c = ffi::cupti()?;
     let mut p = ffi::Host_GetSupportedChips_Params::new();
@@ -119,7 +112,6 @@ pub fn supported_chips() -> Result<Vec<String>, String> {
     Ok((0..p.numChips).map(|i| cstr(unsafe { *p.ppChipNames.add(i) })).collect())
 }
 
-/// All base metrics CUPTI enumerates for `chip` (host only, no GPU), sorted, with type.
 pub fn list_metrics(chip: &str) -> Result<Vec<(String, MetricType)>, String> {
     let h = Host::new(chip, ProfilerKind::Range, Vec::new())?;
     let mut v = Vec::new();
@@ -130,7 +122,6 @@ pub fn list_metrics(chip: &str) -> Result<Vec<(String, MetricType)>, String> {
     Ok(v)
 }
 
-/// Split metrics into (accepted, rejected) by trying each on a scratch host object (host only).
 pub fn validate_metrics(chip: &str, kind: ProfilerKind, metrics: &[&str]) -> Result<(Vec<String>, Vec<String>), String> {
     let (mut ok, mut bad) = (Vec::new(), Vec::new());
     for m in metrics {
@@ -141,7 +132,6 @@ pub fn validate_metrics(chip: &str, kind: ProfilerKind, metrics: &[&str]) -> Res
     Ok((ok, bad))
 }
 
-/// Number of replay passes the range profiler needs for `metrics` on `chip` (host only).
 pub fn estimate_passes(chip: &str, metrics: &[&str]) -> Result<u32, String> {
     let h = Host::new(chip, ProfilerKind::Range, Vec::new())?;
     let cs: Vec<CString> = metrics.iter().map(|m| CString::new(*m).unwrap()).collect();

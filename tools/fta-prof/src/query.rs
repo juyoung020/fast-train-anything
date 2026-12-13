@@ -1,16 +1,4 @@
 //! Programmatic query over a profile: a columnar event store + a small SQL-like language / typed API.
-//!
-//! Store: tables `gpu`, `cpu`, `kernels`, `device`, `findings`, one column per field (numbers as f64,
-//! strings dictionary-encoded as u32 codes). Built once from the session and cached next to it as
-//! `events.fcol` (own binary format, keyed by the session file's size + mtime), so later queries skip
-//! parsing the session.
-//!
-//! Language (`fta-prof query <dir> "<sql>"`, MCP `fta_prof_query`):
-//! `SELECT <col | agg(col) | count(*) | *> [AS name], ... FROM <table> [WHERE <cond>] [GROUP BY col, ...]
-//!  [ORDER BY <output column> [ASC|DESC]] [LIMIT n]`
-//! cond: `col <op> literal` with `= != < <= > >= ~` (regex) and `LIKE` (`%` wildcard), `AND`, `OR`, `NOT`, `( )`.
-//! aggs: count sum avg min max p50 p90 p99. Typed API: [`Query`] / [`run`].
-//! Filters run column-at-a-time over a selection vector; grouping hashes dictionary codes.
 use fta_prof_model::{CpuState, GpuEventKind, Session};
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -43,7 +31,6 @@ impl Store {
     pub fn from_session(s: &Session) -> Store {
         let t0 = s.t0();
         let us = |ns: u64| ns.saturating_sub(t0) as f64 / 1000.0;
-        // gpu
         let n = s.gpu.len();
         let (mut kind, mut name) = (StrCol::new(), StrCol::new());
         let mut c: Vec<Vec<f64>> = vec![Vec::with_capacity(n); 12];
@@ -62,7 +49,6 @@ impl Store {
         let mut cols = vec![kind.col("kind"), name.col("name")];
         cols.extend(names.iter().zip(c).map(|(n, v)| num(n, v)));
         let gpu = Table { name: "gpu".into(), rows: n, cols };
-        // cpu samples
         let (mut state, mut reason, mut leaf, mut module, mut stack, mut lang) = (StrCol::new(), StrCol::new(), StrCol::new(), StrCol::new(), StrCol::new(), StrCol::new());
         let (mut ts, mut th, mut depth) = (vec![], vec![], vec![]);
         for x in &s.cpu {
@@ -75,7 +61,6 @@ impl Store {
             stack.push(&x.stack.iter().map(|f| f.func.as_str()).collect::<Vec<_>>().join(";"));
         }
         let cpu = Table { name: "cpu".into(), rows: s.cpu.len(), cols: vec![num("ts_us", ts), num("thread", th), state.col("state"), reason.col("reason"), leaf.col("leaf"), module.col("module"), lang.col("lang"), stack.col("stack"), num("depth", depth)] };
-        // kernels
         let ks = if s.kernels.is_empty() { s.kernel_totals() } else { s.kernels.clone() };
         let (mut kn, mut bound) = (StrCol::new(), StrCol::new());
         let mut kc: Vec<Vec<f64>> = vec![vec![]; 7];
@@ -89,7 +74,6 @@ impl Store {
         let mut cols = vec![kn.col("name"), bound.col("bound")];
         cols.extend(["calls", "total_us", "avg_us", "bw_pct", "flops_pct", "regs", "spill_b"].iter().zip(kc).map(|(n, v)| num(n, v)));
         let kernels = Table { name: "kernels".into(), rows: ks.len(), cols };
-        // device counters
         let mut thr = StrCol::new();
         let mut dc: Vec<Vec<f64>> = vec![vec![]; 7];
         for d in &s.device {
@@ -99,7 +83,6 @@ impl Store {
         let mut cols: Vec<Col> = ["ts_us", "sm_mhz", "mem_mhz", "power_w", "temp_c", "util_gpu", "util_mem"].iter().zip(dc).map(|(n, v)| num(n, v)).collect();
         cols.push(thr.col("throttle"));
         let device = Table { name: "device".into(), rows: s.device.len(), cols };
-        // findings
         let (mut id, mut wh, mut ev, mut act) = (StrCol::new(), StrCol::new(), StrCol::new(), StrCol::new());
         let (mut sev, mut conf, mut gain) = (vec![], vec![], vec![]);
         for f in &s.findings { id.push(&f.id); wh.push(&f.where_); ev.push(&f.evidence); act.push(&f.action); sev.push(f.severity); conf.push(f.confidence); gain.push(f.expected_gain); }
@@ -107,7 +90,6 @@ impl Store {
         Store { tables: vec![gpu, cpu, kernels, device, findings] }
     }
 
-    // ---- binary file: "FTACOL01" key:u64 ntables { name rows ncols { name type(0 num,1 str) data } }
     pub fn write(&self, key: u64, w: &mut impl Write) -> std::io::Result<()> {
         let s = |w: &mut dyn Write, x: &str| -> std::io::Result<()> { w.write_all(&(x.len() as u32).to_le_bytes())?; w.write_all(x.as_bytes()) };
         w.write_all(b"FTACOL01")?; w.write_all(&key.to_le_bytes())?; w.write_all(&(self.tables.len() as u32).to_le_bytes())?;
@@ -170,7 +152,6 @@ fn session_key(dir: &Path) -> u64 {
     h
 }
 
-/// Open (or build and cache) the columnar store of a profile directory. Returns (store, cache_hit).
 pub fn open(dir: &Path) -> Result<(Store, bool), String> {
     let key = session_key(dir);
     let p = dir.join("events.fcol");
@@ -184,7 +165,6 @@ pub fn open(dir: &Path) -> Result<(Store, bool), String> {
     Ok((s, false))
 }
 
-// ------------------------------------------------------------------ typed query
 #[derive(Debug, Clone, PartialEq)]
 pub enum Lit { Num(f64), Str(String) }
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -198,14 +178,13 @@ pub enum Item { All, Col(String), Agg(Agg, Option<String>) }
 #[derive(Debug, Clone, PartialEq)]
 pub struct Query {
     pub table: String,
-    pub items: Vec<(Item, String)>, // (item, output name)
+    pub items: Vec<(Item, String)>,
     pub filter: Option<Cond>,
     pub group_by: Vec<String>,
-    pub order_by: Option<(String, bool)>, // (output column, descending)
+    pub order_by: Option<(String, bool)>,
     pub limit: usize,
 }
 
-// ------------------------------------------------------------------ parser
 #[derive(Debug, Clone, PartialEq)]
 enum Tok { Id(String), Num(f64), Str(String), Sym(String) }
 
@@ -315,14 +294,12 @@ impl Query {
     }
 }
 
-// ------------------------------------------------------------------ execution
 fn col<'a>(t: &'a Table, n: &str) -> Result<&'a Col, String> {
     t.cols.iter().find(|c| c.name.eq_ignore_ascii_case(n)).ok_or_else(|| format!("table {} has no column {n} (columns: {})", t.name, t.cols.iter().map(|c| c.name.as_str()).collect::<Vec<_>>().join(", ")))
 }
 
 fn like_re(p: &str) -> String { format!("(?s)^{}$", regex::escape(p).replace('%', ".*").replace('_', ".")) }
 
-/// Filter column-at-a-time over the selection vector.
 fn filter(t: &Table, c: &Cond, sel: Vec<u32>) -> Result<Vec<u32>, String> {
     Ok(match c {
         Cond::And(a, b) => { let s = filter(t, a, sel)?; filter(t, b, s)? }
@@ -342,7 +319,6 @@ fn filter(t: &Table, c: &Cond, sel: Vec<u32>) -> Result<Vec<u32>, String> {
                 (ColData::Num(_), Lit::Str(s)) => return Err(format!("{cn} is numeric, got '{s}'")),
                 (ColData::Str { codes, dict }, lit) => {
                     let s = match lit { Lit::Str(s) => s.clone(), Lit::Num(n) => n.to_string() };
-                    // evaluate the predicate once per dictionary entry, then scan codes
                     let ok: Vec<bool> = match op {
                         Op::Re | Op::Like => { let re = regex::Regex::new(&if *op == Op::Like { like_re(&s) } else { s.clone() }).map_err(|e| e.to_string())?; dict.iter().map(|d| re.is_match(d)).collect() }
                         Op::Eq => dict.iter().map(|d| *d == s).collect(), Op::Ne => dict.iter().map(|d| *d != s).collect(),
@@ -380,7 +356,6 @@ fn aggregate(a: Agg, c: Option<&Col>, rows: &[u32]) -> Result<Value, String> {
     }))
 }
 
-/// Run a typed query. Result: {columns, rows, scanned, matched, groups?, truncated}.
 pub fn run(store: &Store, q: &Query) -> Result<Value, String> {
     let t = store.table(&q.table).ok_or_else(|| format!("unknown table {} (tables: {})", q.table, store.tables.iter().map(|t| t.name.as_str()).collect::<Vec<_>>().join(", ")))?;
     let mut sel: Vec<u32> = (0..t.rows as u32).collect();
@@ -417,7 +392,6 @@ pub fn run(store: &Store, q: &Query) -> Result<Value, String> {
         }
     } else {
         let cs: Vec<&Col> = items.iter().map(|i| match &i.0 { Item::Col(c) => col(t, c), _ => unreachable!() }).collect::<Result<_, _>>()?;
-        // ORDER BY on raw rows: sort the selection vector before materializing
         if let Some((oc, desc)) = &q.order_by {
             let c = col(t, oc)?;
             match &c.data {
@@ -441,7 +415,6 @@ pub fn run(store: &Store, q: &Query) -> Result<Value, String> {
     Ok(json!({"table": t.name, "columns": columns, "rows": out, "scanned": t.rows, "matched": matched, "groups": groups, "truncated": total > q.limit}))
 }
 
-/// `fta-prof query <dir> "<sql>"` / MCP: open (cached) store, parse, run, add timing.
 pub fn query_dir(dir: &Path, sql: &str) -> Result<Value, String> {
     let t0 = std::time::Instant::now();
     let (store, hit) = open(dir)?;
@@ -454,7 +427,6 @@ pub fn query_dir(dir: &Path, sql: &str) -> Result<Value, String> {
     Ok(v)
 }
 
-/// Table and column list (for `fta-prof query <dir>` without SQL).
 pub fn schema(store: &Store) -> Value {
     json!(store.tables.iter().map(|t| json!({"table": t.name, "rows": t.rows, "columns": t.cols.iter().map(|c| format!("{}:{}", c.name, if matches!(c.data, ColData::Num(_)) { "num" } else { "str" })).collect::<Vec<_>>()})).collect::<Vec<_>>())
 }
@@ -481,7 +453,7 @@ mod tests {
         let v = run(&st, &q).unwrap();
         assert_eq!(v["rows"][0][0], "gemm_big");
         assert_eq!(v["rows"][0][1], 250);
-        assert_eq!(v["rows"][0][2], 20);      // 250 * 0.08 us
+        assert_eq!(v["rows"][0][2], 20);
         assert_eq!(v["rows"][1][1], 750);
         assert_eq!(v["rows"][0][3], 0.08);
         assert_eq!(v["columns"][3], "p50(dur_us)");
@@ -490,7 +462,6 @@ mod tests {
     fn filters_and_raw_rows() {
         let st = Store::from_session(&sess());
         let v = run(&st, &Query::parse("select name, start_us from gpu where name ~ '^gemm' and (grid >= 6 or start_us < 1) order by start_us desc limit 3").unwrap()).unwrap();
-        // oracle: the same predicate evaluated row by row on the session
         let s = sess(); let t0 = s.t0();
         let want = s.gpu.iter().filter(|e| matches!(&e.kind, GpuEventKind::Kernel { name, grid, .. } if name.starts_with("gemm") && (grid[0] >= 6 || (e.start_ns - t0) as f64 / 1000.0 < 1.0))).count();
         assert_eq!(v["matched"], want);

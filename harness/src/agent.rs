@@ -1,4 +1,3 @@
-//! Agent-facing commands: doctor, setup, profile, plan, explain, check, go, port (delegation).
 use crate::benchx;
 use crate::unit::{self, Outcome};
 use crate::util::*;
@@ -23,7 +22,7 @@ pub fn doctor(project: &Path, fix: bool) -> Outcome {
     add("python", ver(py, &["--version"]), false, "needed only for Python units (the shim)");
     add("numpy", ver(py, &["-c", "import numpy;print('numpy',numpy.__version__)"]), false, "pip install numpy (shim tensor encoding)");
     add("torch", ver(py, &["-c", "import torch;print('torch',torch.__version__)"]), false, "only for torch units");
-    add("nvcc", ver("nvcc", &["--version"]).map(|_| ver("nvcc", &["--version"]).unwrap_or_default()), false, "CUDA toolkit, only for CUDA kernels");
+    add("nvcc", ver("nvcc", &["--version"]), false, "CUDA toolkit, only for CUDA kernels");
     add("nsys", ver("nsys", &["--version"]), false, "Nsight Systems, for GPU timelines");
     add("ncu", ver("ncu", &["--version"]), false, "Nsight Compute, for kernel metrics");
     add("nvidia-smi", ver("nvidia-smi", &["--query-gpu=name,driver_version", "--format=csv,noheader"]), false, "NVIDIA driver");
@@ -31,10 +30,8 @@ pub fn doctor(project: &Path, fix: bool) -> Outcome {
     add("codex", ver("codex", &["--version"]), false, "for `tfa go --agent codex`");
     add("rust-anything", ver("rust-anything", &["--version"]), false, "cargo install rust-anything (only for `tfa port --backend rust-anything`)");
     add("fast-anything", ver("fast-anything", &["--version"]), false, "npm i -g @el4cteo/fast-anything (only for `tfa port --backend fast-anything`)");
-    // GPU occupancy by other jobs (query only)
     let busy = which("nvidia-smi").and_then(|_| {
         let o = std::process::Command::new("nvidia-smi").args(["--query-compute-apps=pid,process_name,used_memory", "--format=csv,noheader"]).output().ok()?;
-        // WDDM lists every desktop app; keep only processes outside Windows/system app folders
         let keep: Vec<&str> = String::from_utf8_lossy(&o.stdout).lines().map(str::trim).filter(|l| !l.is_empty() && !l.contains("\\Windows\\") && !l.contains("WindowsApps") && !l.contains("Insufficient Permissions") && !l.contains("Program Files")).collect::<Vec<_>>().into_iter().map(|s| Box::leak(s.to_string().into_boxed_str()) as &str).collect();
         Some(keep.join("\n"))
     });
@@ -56,7 +53,6 @@ pub fn doctor(project: &Path, fix: bool) -> Outcome {
     Outcome::new(if ok { "pass" } else { "fail" }, json!({"tools": items, "gpu_processes": busy, "claude_mcp_registered": registered, "units": unit::list_units(project)}), text)
 }
 
-/// Read a REG_DWORD (Windows only).
 fn reg_dword(key: &str, value: &str) -> Option<u32> {
     if !cfg!(windows) {
         return None;
@@ -67,17 +63,14 @@ fn reg_dword(key: &str, value: &str) -> Option<u32> {
     u32::from_str_radix(&hex, 16).ok()
 }
 
-/// CUDA toolkit, GPU counter permission, TdrDelay, plugin binaries, embedding model:
-/// (name, Some(detail) when ok, required, fix).
 fn system_checks(fix: bool) -> Vec<(&'static str, Option<String>, bool, String)> {
     let mut out = vec![];
-    // CUDA toolkit root
     let cuda = std::env::var_os("CUDA_PATH").map(PathBuf::from).filter(|p| p.join("include").join("cuda.h").exists());
     out.push(("CUDA_PATH", cuda.map(|p| p.display().to_string()), false, "install the CUDA toolkit (https://developer.nvidia.com/cuda-downloads) and set CUDA_PATH; without it kernels and fta-embed build CPU-only".to_string()));
     // GPU performance counters (CUPTI range profiler / fta-prof deep mode)
     let counters = if cfg!(windows) {
         match reg_dword(r"HKLM\SYSTEM\CurrentControlSet\Services\nvlddmkm\Global\NVTweak", "RmProfilingAdminOnly") {
-            Some(0) => Some("all users (RmProfilingAdminOnly=0)".to_string()),
+            Some(0) => Some("RmProfilingAdminOnly=0 (on R610+ drivers also allow it in the NVIDIA App; deep mode reports ERR_NVGPUCTRPERM if not)".to_string()),
             _ => None,
         }
     } else {
@@ -85,18 +78,16 @@ fn system_checks(fix: bool) -> Vec<(&'static str, Option<String>, bool, String)>
         p.lines().find(|l| l.starts_with("RmProfilingAdminOnly")).filter(|l| l.trim_end().ends_with(": 0")).map(|_| "all users (RmProfilingAdminOnly: 0)".to_string())
     };
     let counters_fix = if cfg!(windows) {
-        r#"NVIDIA Control Panel > Desktop > Enable Developer Settings, then Developer > Manage GPU Performance Counters > "Allow access to all users"; or (admin) reg add "HKLM\SYSTEM\CurrentControlSet\Services\nvlddmkm\Global\NVTweak" /v RmProfilingAdminOnly /t REG_DWORD /d 0 /f, then reboot"#
+        r#"driver R610+: NVIDIA App (as admin) > System > Advanced > Developer > Manage GPU Performance Counters > allow all users (the Control Panel page is gone from R610, and RmProfilingAdminOnly=0 alone no longer grants access there); older drivers: NVIDIA Control Panel > Desktop > Enable Developer Settings > Manage GPU Performance Counters > "Allow access to all users", or (admin) reg add "HKLM\SYSTEM\CurrentControlSet\Services\nvlddmkm\Global\NVTweak" /v RmProfilingAdminOnly /t REG_DWORD /d 0 /f, then reboot. Real check: `fta-prof run --mode deep` reports ERR_NVGPUCTRPERM when still blocked"#
     } else {
         "echo 'options nvidia NVreg_RestrictProfilingToAdminUsers=0' | sudo tee /etc/modprobe.d/nvidia-prof.conf, rebuild initramfs, reboot"
     };
     out.push(("gpu-counters", counters, false, format!("{counters_fix} (needed for fta-prof deep/metrics mode; trace mode works without)")));
-    // TDR delay: long kernels during deep replay
     if cfg!(windows) {
         let key = r"HKLM\SYSTEM\CurrentControlSet\Control\GraphicsDrivers";
         let v = reg_dword(key, "TdrDelay");
         out.push(("TdrDelay", v.filter(|&d| d >= 10).map(|d| format!("{d} s")), false, format!(r#"currently {} — (admin) reg add "{key}" /v TdrDelay /t REG_DWORD /d 60 /f, then reboot; the 2 s default can reset the driver during kernel replay"#, v.map(|d| format!("{d} s")).unwrap_or_else(|| "unset (2 s default)".into()))));
     }
-    // plugin binaries next to tfa: fta-prof + injection libraries
     let dir = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)).unwrap_or_default();
     let lib = |n: &str| if cfg!(windows) { format!("{n}.dll") } else { format!("lib{n}.so") };
     let prof = which("fta-prof").or_else(|| Some(dir.join(if cfg!(windows) { "fta-prof.exe" } else { "fta-prof" })).filter(|p| p.exists()));
@@ -107,17 +98,26 @@ fn system_checks(fix: bool) -> Vec<(&'static str, Option<String>, bool, String)>
         let name: &'static str = Box::leak(lib(n).into_boxed_str());
         out.push((name, Some(f.display().to_string()).filter(|_| f.exists()), false, "bash <plugin>/scripts/install.sh (GPU timeline / metrics / sanitizer injection)".to_string()));
     }
-    // embedding model for dense ontology search
     let mdir = fta_embed::default_model_dir();
     let have = |d: &Path| d.join("model.safetensors").exists() && d.join("tokenizer.json").exists();
     let dl = format!("hf download google/embeddinggemma-2 --local-dir \"{}\" (accept the Gemma license on huggingface.co and `hf auth login` first; or set TFA_EMBED_MODEL)", mdir.display());
+    let mut fail = String::new();
     if fix && !have(&mdir) {
         let hf = ["hf", "huggingface-cli"].into_iter().find(|p| which(p).is_some());
-        if let Some(hf) = hf {
-            let _ = std::process::Command::new(resolve_prog(hf)).args(["download", "google/embeddinggemma-2", "--local-dir"]).arg(&mdir).status();
+        match hf {
+            Some(hf) => match std::process::Command::new(resolve_prog(hf)).args(["download", "google/embeddinggemma-2", "--local-dir"]).arg(&mdir).output() {
+                Ok(o) if !o.status.success() => {
+                    let e = String::from_utf8_lossy(&o.stderr);
+                    let tail: Vec<&str> = e.lines().filter(|l| !l.trim().is_empty()).rev().take(3).collect();
+                    fail = format!(" [--fix: `{hf} download` failed ({}): {}]", o.status, tail.into_iter().rev().collect::<Vec<_>>().join(" | "));
+                }
+                Err(e) => fail = format!(" [--fix: cannot run {hf}: {e}]"),
+                _ => {}
+            },
+            None => fail = " [--fix: neither `hf` nor `huggingface-cli` on PATH: pip install -U huggingface_hub]".into(),
         }
     }
-    out.push(("embed-model", Some(mdir.display().to_string()).filter(|_| have(&mdir)), false, format!("{dl}; only dense `tfa onto search` needs it (exact search works without)")));
+    out.push(("embed-model", Some(mdir.display().to_string()).filter(|_| have(&mdir)), false, format!("{dl}; only dense `tfa onto search` needs it (without it search falls back to lexical){fail}")));
     out
 }
 
@@ -125,12 +125,10 @@ fn dirs_home() -> Option<PathBuf> {
     std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).map(PathBuf::from)
 }
 
-// ------------------------------------------------------------------ setup
 pub fn setup(remove: bool, dry_run: bool) -> Res<Outcome> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let exe_s = exe.display().to_string();
     let mut actions = vec![];
-    // Claude Code
     if which("claude").is_some() {
         let args: Vec<String> = if remove { vec!["mcp".into(), "remove".into(), "--scope".into(), "user".into(), "tfa".into()] } else { vec!["mcp".into(), "add".into(), "--scope".into(), "user".into(), "tfa".into(), "--".into(), exe_s.clone(), "mcp".into()] };
         let mut done = None;
@@ -142,7 +140,6 @@ pub fn setup(remove: bool, dry_run: bool) -> Res<Outcome> {
     } else {
         actions.push(json!({"agent": "claude-code", "skipped": "claude not on PATH"}));
     }
-    // Codex: ~/.codex/config.toml
     if let Some(h) = dirs_home() {
         let cfg = h.join(".codex").join("config.toml");
         let cur = fs::read_to_string(&cfg).unwrap_or_default();
@@ -184,7 +181,6 @@ pub fn setup(remove: bool, dry_run: bool) -> Res<Outcome> {
     Ok(Outcome::info(json!({"actions": actions, "dry_run": dry_run, "remove": remove}), text))
 }
 
-// ------------------------------------------------------------------ profile / plan / explain
 const HINTS: &[(&[&str], &str)] = &[
     (&["synchronize", ".item", "cpu()", "tolist", "numpy()", "cudaStreamSynchronize", "cudaMemcpy"], "host-sync"),
     (&["DataLoader", "__next__", "collate", "decode", "imread", "_worker", "queue.get"], "dataloader-stall"),
@@ -333,7 +329,6 @@ pub fn explain(root: &Path, id: &str) -> Res<Outcome> {
     Ok(Outcome::info(data, text))
 }
 
-// ------------------------------------------------------------------ check (CI)
 pub fn check(project: &Path, units: Vec<String>, no_bench: bool, max_slowdown: f64) -> Res<Outcome> {
     let units = if units.is_empty() { unit::list_units(project) } else { units };
     let mut res = vec![];
@@ -368,7 +363,6 @@ pub fn check(project: &Path, units: Vec<String>, no_bench: bool, max_slowdown: f
     Ok(Outcome::new(if bad { "fail" } else { "pass" }, data, text))
 }
 
-// ------------------------------------------------------------------ go (agent loop)
 pub struct GoOpts {
     pub unit: String,
     pub agent: String,
@@ -459,7 +453,6 @@ pub fn save_unit_bench(project: &Path, u: &unit::Unit, r: &J) -> Res {
     write_json(&unit::paths(project, &u.name).dir.join("bench.json"), &json!({"ts": now(), "candidate_sha": sha, "result": r, "provenance": benchx::provenance(project)}))
 }
 
-// ------------------------------------------------------------------ port (delegation)
 pub fn port(project: &Path, backend: &str, args: &[String]) -> Res<Outcome> {
     let prog = match backend {
         "rust-anything" | "fast-anything" => backend,

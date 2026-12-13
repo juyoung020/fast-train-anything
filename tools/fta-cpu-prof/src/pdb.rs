@@ -1,6 +1,3 @@
-//! Minimal PDB (MSF 7.0) reader: function symbols (S_GPROC32/S_LPROC32 in module streams and
-//! S_PUB32 publics) → (rva, size, name). Enough to name native frames; no line tables.
-
 pub struct FuncSym {
     pub rva: u32,
     pub size: u32,
@@ -58,7 +55,6 @@ fn cstr(d: &[u8], o: usize) -> String {
     String::from_utf8_lossy(&s[..n]).into_owned()
 }
 
-/// `sections`: virtual addresses of the image's sections (segment k → sections[k-1]).
 pub fn load_functions(data: &[u8], sections: &[u32]) -> Option<Vec<FuncSym>> {
     let msf = Msf::open(data)?;
     let dbi = msf.stream(3)?;
@@ -66,7 +62,6 @@ pub fn load_functions(data: &[u8], sections: &[u32]) -> Option<Vec<FuncSym>> {
     let modinfo_size = u32_at(&dbi, 24)? as usize;
     let seg_rva = |seg: u16, off: u32| -> Option<u32> { sections.get((seg as usize).checked_sub(1)?).map(|va| va + off) };
     let mut out: Vec<FuncSym> = Vec::new();
-    // module streams
     let mut o = 64;
     let end = 64 + modinfo_size;
     while o + 64 <= end && o + 64 <= dbi.len() {
@@ -94,7 +89,6 @@ pub fn load_functions(data: &[u8], sections: &[u32]) -> Option<Vec<FuncSym>> {
             q += len + 2;
         }
     }
-    // publics (fallback for code without proc records)
     if let Some(sr) = msf.stream(sym_rec_stream) {
         let mut q = 0;
         while q + 4 <= sr.len() {
@@ -118,7 +112,6 @@ pub fn load_functions(data: &[u8], sections: &[u32]) -> Option<Vec<FuncSym>> {
     Some(out)
 }
 
-/// Rust legacy mangling `_ZN3foo3bar17h0123456789abcdefE` → `foo::bar`; others unchanged.
 pub fn demangle(s: &str) -> String {
     if let Some(v0) = s.strip_prefix("_R") { return demangle_v0(v0).unwrap_or_else(|| s.to_string()); }
     let Some(rest) = s.strip_prefix("_ZN").or_else(|| s.strip_prefix("__ZN")) else { return s.to_string() };
@@ -137,9 +130,6 @@ pub fn demangle(s: &str) -> String {
     parts.join("::").replace("$LT$", "<").replace("$GT$", ">").replace("$u20$", " ").replace("..", "::")
 }
 
-/// Approximate Rust v0 demangling: keep the identifiers of the path (and generic args), drop
-/// crate disambiguators / back-references. `_RNvCs..._15fta_cpu_fixture16contended_worker` →
-/// `fta_cpu_fixture::contended_worker`.
 fn demangle_v0(s: &str) -> Option<String> {
     let b = s.as_bytes();
     let mut i = 0;
@@ -157,7 +147,7 @@ fn demangle_v0(s: &str) -> Option<String> {
             while i < b.len() && b[i] != b'_' { i += 1; }
             i += 1;
         } else if c == b'.' {
-            break; // ".llvm.123" suffix
+            break;
         } else {
             i += 1;
         }

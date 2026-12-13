@@ -1,4 +1,3 @@
-//! Task B2 (end measurement): module attribution of findings and the per-kernel SOL table.
 use fta_prof::output::{summary, RunInfo};
 use fta_prof_model::*;
 
@@ -10,7 +9,6 @@ fn contract() -> (std::path::PathBuf, fta_prof::contract::Contract) {
 fn k(name: &str, s: u64, e: u64) -> GpuEvent {
     GpuEvent { kind: GpuEventKind::Kernel { name: name.into(), grid: [64, 1, 1], block: [128, 1, 1], smem_dyn: 0, regs: 32, graph_node: None }, start_ns: s, end_ns: e, stream: 7, ..Default::default() }
 }
-/// 50 steps (NVTX `fta_step`) launching `void sim_step<float>(...)` and `policy_fwd(...)` only.
 fn session() -> Session {
     let mut s = Session::default();
     for i in 0..50u64 {
@@ -35,10 +33,8 @@ fn findings_carry_module_and_slot() {
     assert!(f.evidence.contains("module=sim") && f.evidence.contains("slot=integrator") && f.evidence.contains("kernel=sim_step"), "{}", f.evidence);
     let pf = b.session.findings.iter().find(|f| f.id == "page-faults").unwrap();
     assert!(!pf.evidence.contains("module="), "not about a contract kernel: {}", pf.evidence);
-    // also in the agent summary
     let v = summary(&b);
     assert!(v["findings"].as_array().unwrap().iter().any(|f| f["evidence"].as_str().unwrap_or("").contains("module=sim")), "{v}");
-    // longest whole-identifier match: `policy_fwd` is not `policy_value`, `sim_step` not `sim_step_x`
     let (_, c) = contract();
     assert_eq!(c.kernel_for("policy_fwd(float const*)").unwrap().name, "policy_fwd");
     assert!(c.kernel_for("sim_step_x(float*)").is_none_or(|k| k.name != "sim_step"));

@@ -1,6 +1,3 @@
-//! Frame interning: every unique native address / Python (code, line) is resolved once and
-//! referred to by a `u32` id in the sample ring.
-
 use crate::classify::{frame_category, Category};
 use fta_prof_model as model;
 use std::collections::HashMap;
@@ -13,9 +10,7 @@ pub struct FrameInfo {
     pub line: Option<u32>,
     pub lang: model::Lang,
     pub cat: Category,
-    /// native frames: image on disk and the address relative to it (PE: RVA; ELF: link-time
-    /// virtual address) — input for offline file:line symbolization (fta-prof `symbolize.rs`)
-    pub module_path: Option<String>,
+            pub module_path: Option<String>,
     pub rva: Option<u64>,
     label: String,
 }
@@ -53,8 +48,7 @@ impl FrameTable {
         self.by_addr.insert(addr, id);
         id
     }
-    /// Intern a native address now, name it later (`resolve_pending`) — keeps the sampler hot path cheap.
-    #[inline]
+        #[inline]
     pub fn native_id_deferred(&mut self, addr: u64) -> u32 {
         if let Some(&id) = self.by_addr.get(&addr) { return id; }
         let id = self.infos.len() as u32;

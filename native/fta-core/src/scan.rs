@@ -1,8 +1,3 @@
-//! scan part: backward discounted linear recurrence `y[t] = x[t] + a[t] * y[t+1]`,
-//! `y[T] = init[e]`, time-major `[T][B]` (device side `kernels/scan.cuh`). Two device paths:
-//! sequential thread-per-env (bit-identical to [`scan_discounted_cpu`]) and a chunked parallel
-//! scan with one block per env (log-depth affine composition; for few envs and long horizons).
-//! GAE (`loss::gae`) is built on the same row recurrence. (A2)
 use crate::stream::{Ctx, Stream};
 use crate::types::*;
 
@@ -13,8 +8,7 @@ extern "C" {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScanPath {
-    /// choose from the shape: chunked when the envs cannot fill the GPU and T is long
-    Auto,
+        Auto,
     Sequential,
     Chunked,
 }
@@ -43,7 +37,6 @@ pub fn scan_discounted(ctx: &Ctx, s: &Stream, x: Dev<f32>, a: Dev<f32>, init: De
     Ok(())
 }
 
-/// CPU reference (non-fused mul then add, like the device's `__fmul_rn`/`__fadd_rn`).
 pub fn scan_discounted_cpu(x: &[f32], a: &[f32], init: Option<&[f32]>, y: &mut [f32], t: usize, b: usize) {
     for e in 0..b {
         let mut c = init.map(|v| v[e]).unwrap_or(0.0);
@@ -54,11 +47,6 @@ pub fn scan_discounted_cpu(x: &[f32], a: &[f32], init: Option<&[f32]>, y: &mut [
     }
 }
 
-/// compact part (vocab `compact`; nested here because `lib.rs` is frozen): stream compaction of a
-/// flag array into the list of set indices. [`compact::compact`] is deterministic (count -> scan ->
-/// write, stable order, bit-identical to [`compact::compact_cpu`]); [`compact::append`] is the
-/// warp-aggregated atomic append (one atomic per warp; order not deterministic). Device helper
-/// `warp_append` in `kernels/compact.cuh` for use inside slot kernels.
 pub mod compact {
     use crate::stream::{Ctx, Stream};
     use crate::types::*;
@@ -71,8 +59,7 @@ pub mod compact {
     pub fn workspace_len(n: usize) -> usize {
         n.div_ceil(CHUNK).max(1)
     }
-    /// `out[..count] = indices i with flags[i] != 0`, ascending.
-    pub fn compact(ctx: &Ctx, s: &Stream, flags: Dev<u8>, out: Dev<u32>, count: Dev<u32>, ws: Dev<u32>) -> Res<()> {
+        pub fn compact(ctx: &Ctx, s: &Stream, flags: Dev<u8>, out: Dev<u32>, count: Dev<u32>, ws: Dev<u32>) -> Res<()> {
         assert!(out.len >= flags.len && ws.len >= workspace_len(flags.len));
         if ctx.is_cpu() {
             let v = compact_cpu(unsafe { flags.host() });
@@ -88,9 +75,7 @@ pub mod compact {
         let _ = s;
         Ok(())
     }
-    /// Unordered append of set indices, at most `out.len`; `count` gets the number of set flags
-    /// (may exceed capacity: overflow is visible to the caller).
-    pub fn append(ctx: &Ctx, s: &Stream, flags: Dev<u8>, out: Dev<u32>, count: Dev<u32>) -> Res<()> {
+            pub fn append(ctx: &Ctx, s: &Stream, flags: Dev<u8>, out: Dev<u32>, count: Dev<u32>) -> Res<()> {
         if ctx.is_cpu() {
             let v = compact_cpu(unsafe { flags.host() });
             let o = unsafe { out.host_mut() };

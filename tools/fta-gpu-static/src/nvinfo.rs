@@ -1,11 +1,3 @@
-//! `.nv.info` / `.nv.info.<kernel>` attribute stream decoder.
-//!
-//! Each record: u8 format, u8 attribute, then
-//!   EIFMT_NVAL (1): u16 pad                (4 bytes total)
-//!   EIFMT_BVAL (2): u8 value, u8 pad        (4 bytes total)
-//!   EIFMT_HVAL (3): u16 value              (4 bytes total)
-//!   EIFMT_SVAL (4): u16 size, `size` bytes
-
 use crate::elf::{u16le, u32le};
 
 pub const EIFMT_NVAL: u8 = 1;
@@ -13,7 +5,6 @@ pub const EIFMT_BVAL: u8 = 2;
 pub const EIFMT_HVAL: u8 = 3;
 pub const EIFMT_SVAL: u8 = 4;
 
-// Attribute ids (EIATTR_*), as numbered by cuobjdump.
 pub const MAX_THREADS: u8 = 0x05;
 pub const PARAM_CBANK: u8 = 0x0a;
 pub const REQNTID: u8 = 0x10;
@@ -34,16 +25,13 @@ pub const NUM_BARRIERS: u8 = 0x4c;
 pub struct Attr {
     pub fmt: u8,
     pub id: u8,
-    /// BVAL/HVAL value (0 for NVAL/SVAL)
-    pub val: u32,
-    /// SVAL payload
-    pub data: Vec<u8>,
+        pub val: u32,
+        pub data: Vec<u8>,
 }
 
 impl Attr {
     pub fn u32_at(&self, i: usize) -> Option<u32> { u32le(&self.data, i * 4) }
-    /// SVAL of shape (u32 symbol index, u32 value)
-    pub fn sym_val(&self) -> Option<(u32, u32)> {
+        pub fn sym_val(&self) -> Option<(u32, u32)> {
         if self.fmt == EIFMT_SVAL && self.data.len() == 8 { Some((self.u32_at(0)?, self.u32_at(1)?)) } else { None }
     }
     pub fn scalar(&self) -> u32 {
@@ -70,14 +58,12 @@ pub fn parse(d: &[u8]) -> Result<Vec<Attr>, String> {
                 out.push(Attr { fmt, id, val: 0, data });
                 p += 4 + n;
             }
-            0 => { p += 4; } // padding
+            0 => { p += 4; }
             _ => return Err(format!("bad nv.info format byte {fmt:#x} at {p:#x}")),
         }
     }
     Ok(out)
 }
 
-/// Per-kernel annotation list: records of (u32 kind, u32 code offset).
 pub const ANNOTATIONS: u8 = 0x55;
-/// Annotation kind printed by cuobjdump as "SpillRefill".
 pub const ANNOT_SPILL_REFILL: u32 = 1;

@@ -1,4 +1,3 @@
-//! A1 foundation tests: arena, stream/event, graph, guard.
 mod common;
 use common::*;
 use fta_core::arena::Arena;
@@ -21,7 +20,6 @@ fn arena_offsets_aligned_and_named() {
     for e in &lay.entries {
         assert_eq!(e.offset % 256, 0, "{} not 256-aligned", e.name);
     }
-    // no overlap between whole-run buffers
     for (i, e) in lay.entries.iter().enumerate() {
         for f in &lay.entries[i + 1..] {
             assert!(e.offset + e.bytes <= f.offset || f.offset + f.bytes <= e.offset);
@@ -30,7 +28,6 @@ fn arena_offsets_aligned_and_named() {
     assert_eq!(a.get(x).len, 1000);
     assert_eq!(a.get(y).ptr % 256, 0);
     assert_eq!(a.name_of(z), "params");
-    // views alias the same memory
     let v = a.get(x).slice(10, 5);
     assert_eq!(v.ptr, a.get(x).ptr + 40);
 }
@@ -67,13 +64,13 @@ fn arena_redzone_detects_overrun() {
     let s = ctx.stream("main").unwrap();
     let mut a = Arena::new(&ctx);
     a.set_redzones(true);
-    let x = a.alloc::<f32>("x", 64).unwrap(); // 256 B exactly
+    let x = a.alloc::<f32>("x", 64).unwrap();
     let _y = a.alloc::<f32>("y", 64).unwrap();
     a.freeze(&ctx, &s).unwrap();
     assert!(a.check_redzones(&ctx, &s).unwrap().is_empty());
     unsafe {
         let p = a.get(x).ptr as *mut f32;
-        *p.add(64) = 1.0; // one past the end
+        *p.add(64) = 1.0;
     }
     assert_eq!(a.check_redzones(&ctx, &s).unwrap(), vec!["x".to_string()]);
 }
@@ -86,7 +83,7 @@ fn guard_panics_on_sync_in_step() {
     }
     let ctx = cpu();
     let s = ctx.stream("main").unwrap();
-    s.sync().unwrap(); // outside: fine
+    s.sync().unwrap();
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let _g = guard::step_scope();
         s.sync().unwrap();
@@ -94,7 +91,6 @@ fn guard_panics_on_sync_in_step() {
     let msg = r.unwrap_err();
     let m = msg.downcast_ref::<String>().cloned().unwrap_or_default();
     assert!(m.contains("Sync inside step_scope") && m.contains("foundation.rs"), "{m}");
-    // allocation and blocking D2H also trap
     let mut a = Arena::new(&ctx);
     let b = a.alloc::<f32>("b", 4).unwrap();
     a.freeze(&ctx, &s).unwrap();
@@ -137,7 +133,6 @@ fn graph_replays_kernel() {
     })
     .unwrap();
     assert!(g.nodes >= 2);
-    // capture enqueues nothing: x still zero
     s.sync().unwrap();
     assert_eq!(ctx.download(&s, xd.slice(0, 4)).unwrap(), vec![0; 4]);
     guard::reset();
@@ -150,7 +145,6 @@ fn graph_replays_kernel() {
     s.sync().unwrap();
     assert_eq!(ctx.download(&s, xd.slice((1 << 20) - 4, 4)).unwrap(), vec![7; 4]);
     assert_eq!(ctx.download(&s, cd).unwrap()[0].step, 10);
-    // bench: replay overhead of a 2-node graph
     let ms = time_ms(&ctx, &s, 1000, || g.launch(&s).unwrap());
     bench_out("graph", &format!("replay 2-node graph (4 MiB fill + step counter): {:.2} us/launch", ms * 1e3));
 }
@@ -168,7 +162,6 @@ fn arena_gpu_redzone_and_census() {
     let over = unsafe { fta_core::types::Dev::<u32>::from_raw(a.get(x).ptr, 65) };
     ctx.fill_u32(&s, over, 1).unwrap();
     assert_eq!(a.check_redzones(&ctx, &s).unwrap(), vec!["x".to_string()]);
-    // cross-stream ordering via event
     let s2 = ctx.stream("side").unwrap();
     ctx.fill_u32(&s, a.get(x), 3).unwrap();
     let e = s.record().unwrap();

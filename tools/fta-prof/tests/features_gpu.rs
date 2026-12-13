@@ -1,7 +1,3 @@
-//! GPU end-to-end for graphs, op linking, kernel regions, memory/OOM, comm overlap, zones,
-//! clock alignment, change points and the multi-rank merge, on `fixtures/prof_features.cu`.
-//! Runs only with FTA_GPU_TESTS=1 (needs an idle CUDA GPU + nvcc + Visual Studio on Windows):
-//!   FTA_GPU_TESTS=1 cargo test -p fta-prof --test features_gpu -- --nocapture --test-threads=1
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -27,7 +23,6 @@ fn fixture() -> PathBuf {
     exe
 }
 
-/// fta_gpu_trace.dll (injection) and fta_instr.dll (zones) next to the fta-prof binary.
 fn libs() -> PathBuf {
     let st = Command::new(env!("CARGO")).args(["build", "-q", "-p", "fta-gpu-trace", "-p", "fta-instr"]).status().unwrap();
     assert!(st.success());
@@ -57,13 +52,11 @@ fn graph_ops_regions_oom_zones_comm() {
     let _a = analysis(&out);
     let f = ids(&v);
     eprintln!("findings {f:?}");
-    // CUDA graph: one captured graph (1 work + 30 tiny kernel nodes), every step launches the same exec
     let g = &v["graphs"];
     eprintln!("graphs {g}");
     assert!(g["captured"].as_u64() >= Some(1) && g["launches"].as_u64() >= Some(1500), "{g}");
     assert!((g["avg_kernels_per_launch"].as_f64().unwrap() - 31.0).abs() < 0.5, "{g}");
     assert!(!f.contains(&"cuda-graph-candidate".to_string()) && !f.contains(&"graph-reinstantiate".to_string()), "{f:?}");
-    // ops <-> kernels with Python stack + shapes
     let ops = v["ops"].as_array().unwrap();
     eprintln!("ops {}", serde_json::to_string(ops).unwrap());
     let lin = ops.iter().find(|o| o["name"] == "aten::linear").expect("aten::linear op");
@@ -72,19 +65,15 @@ fn graph_ops_regions_oom_zones_comm() {
     assert!(lin["calls"].as_u64() >= Some(1500) && lin["top_kernel"].as_str().unwrap().starts_with("work"), "{lin}");
     let ar = ops.iter().find(|o| o["name"] == "c10d::allreduce_").expect("allreduce op");
     assert!(ar["top_kernel"].as_str().unwrap().starts_with("ncclDevKernel"), "{ar}");
-    // memory: OOM snapshot with the live segments at the time
     let m = &v["memory"];
     eprintln!("memory {m}");
     assert!(m["failed"].as_u64() >= Some(1) && m["peak_live_bytes"].as_u64() >= Some(8 << 20), "{m}");
     assert!(f.contains(&"gpu-oom".to_string()), "{f:?}");
-    // live at OOM: two 4 MiB fixture buffers + the 32 MiB region buffer
     let snap = m["snapshots"].as_array().unwrap();
     assert!(snap.iter().any(|s| s.as_str().unwrap() == "oom: 40.0 MiB live in 3 segments, request 1048576.0 MiB"), "{snap:?}");
-    // comm: the stand-in all-reduce is partly hidden behind compute
     let b = &v["breakdown_pct"];
     eprintln!("breakdown {b}");
     assert!(b["comm_pct"].as_f64() > Some(1.0) && b["comm_overlapped_pct"].as_f64() > Some(0.1), "{b}");
-    // kernel regions: inside their kernel, attributed to `work`, both phases present
     let rg = v["regions"].as_array().unwrap();
     eprintln!("regions {}", serde_json::to_string(rg).unwrap());
     for name in ["phase_a", "phase_b"] {
@@ -93,13 +82,11 @@ fn graph_ops_regions_oom_zones_comm() {
         assert!(r["inside_kernel_pct"].as_f64() >= Some(99.0), "{r}");
         assert!(r["mean_us"].as_f64() > Some(0.2), "{r}");
     }
-    // clocks: GPU globaltimer <-> host within a few us, TSC fit
     let clock = &v["clock"];
     eprintln!("clock {clock}");
     assert!(clock["gpu_pairs"].as_u64() >= Some(2) && clock["gpu_uncert_ns"].as_f64().is_some_and(|u| u < 5_000.0), "{clock}");
     assert!(clock["cupti_minus_host_ns"].as_f64().is_some_and(|d| d.abs() < 1e6), "CUPTI and host clocks should agree: {clock}");
     assert!(clock["tsc_mhz"].as_f64() > Some(500.0) && clock["tsc_resid_ns"].as_f64() < Some(1_000.0), "{clock}");
-    // zones: nested host zones with self time
     let z = v["zones"].as_array().unwrap();
     eprintln!("zones {}", serde_json::to_string(z).unwrap());
     let step = z.iter().find(|z| z["name"] == "host_step").unwrap();

@@ -1,8 +1,3 @@
-//! H1: `tfa go --flow native` with stub agents on a tiny synthetic project (CPU, no CUDA build).
-//! The fake native binary computes a slot only when the agent's stub output marked it FILLED, so
-//! progress really goes through `tfa verify` → `native/status.json`. The fake fta-prof counts its
-//! runs and reports findings from `.tfa_test/findings_<n>.json`; step time depends on FAST/SLOW
-//! markers in the sim slot.
 use serde_json::{json, Value as J};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -16,7 +11,7 @@ static SERIAL: Mutex<()> = Mutex::new(());
 const CONTRACT: &str = r#"
 dims: {n_env: 8, obs: 4}
 buffers:
-  - {name: state,   shape: [n_env, obs], dtype: f32, owner_module: sim, readers: [obs], lifetime: persistent, truth: physics_step/in/state}
+  - {name: state,   shape: [n_env, obs], dtype: f32, owner_module: sim, readers: [obs], lifetime: persistent, truth: physics_step/in/state, units: raw}
   - {name: obs_buf, shape: [1, n_env, obs], dtype: f32, owner_module: obs, lifetime: iteration}
 kernels:
   - {name: observe,  module: obs, slot: observe, reads: [state], writes: [obs_buf], launch: {over: [n_env]}}
@@ -162,7 +157,6 @@ fn project(name: &str) -> P {
     w(&b.join("truth/DONE"), "");
     rt::save(&b.join("horizon.json"), &rt::Horizon { seed: 0, perturb_ulp: 1, h: 5, per_name: Default::default() }).unwrap();
     rt::save(&b.join("speed.json"), &rt::Speed { steps_per_s: 1000.0, env_steps_per_s: 8000.0, step_median_us: 1000.0, env_per_step: 8, confidence: "ok".into(), ..Default::default() }).unwrap();
-    // stub agents
     w(&stub.join("planner/plan/native/contract.yaml"), CONTRACT);
     w(&stub.join("planner/replan/native/contract.yaml"), CONTRACT);
     w(&stub.join("worker/obs/obs/kernels/observe.cu"), "// FILLED observe\n");
@@ -235,7 +229,6 @@ fn workers_launched_only_for_modules_with_slots() {
 fn flow_progress_from_status_json_only() {
     let _g = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let p = project("status");
-    // the sim worker's first attempt claims nothing useful (empty r0); only status.json shows it
     std::fs::create_dir_all(p.stub.join("worker/sim/r0")).unwrap();
     w(&p.stub.join("repair/sim/sim/kernels/sim_step.cu"), "// FILLED by repair\n");
     let (o, flow) = p.go(3);

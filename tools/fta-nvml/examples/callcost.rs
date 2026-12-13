@@ -1,4 +1,3 @@
-//! Measures the cost of one full sample (read-only NVML).
 fn main() {
     let n = fta_nvml::Nvml::load().unwrap();
     let d = n.device(0).unwrap();

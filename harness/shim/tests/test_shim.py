@@ -1,4 +1,3 @@
-"""Task C1 done-definition: python -m pytest harness/shim/tests -q  (records the cartpole_ppo fixture once, ~40 s)."""
 import json
 import os
 import subprocess
@@ -20,7 +19,6 @@ K = 4
 def base(tmp_path_factory):
     out = str(tmp_path_factory.mktemp("baseline"))
     steps = os.path.join(out, "steps.txt")
-    # no --stop-after-k: the reference keeps running after truth/DONE (measure phase), 8 iterations in all
     subprocess.run([sys.executable, os.path.join(SHIM, "tfa_record.py"), "--out", out, "--k", str(K), "--steps-file", steps,
                     "--", sys.executable, "reference.py", "--seed", "0", "--iters", "8", "--quiet"], cwd=FIX, check=True)
     r = subprocess.run([sys.executable, os.path.join(SHIM, "tfa_replay.py"), "--base", out, "--all"], cwd=FIX,
@@ -61,7 +59,6 @@ def test_boundary_tensors_recorded_per_step_fn(base):
             for x in fn[key]:
                 for c in (0, fn["calls_recorded"] - 1):
                     assert f"{fn['name']}/{io}/{x['name']}@{c}" in t, (fn["name"], io, x["name"], c)
-    # the fixture contract's L1 case names resolve
     for n in ["reset_done/in/state@10", "policy_forward/in/obs@128", "adamw_update/in/step@0", "clip_grad_norm/in/grad@0",
               "gae/out/1@0", "mlp_forward_train/out/5@0", "terminal/out/0@0"]:
         assert n in t, n
@@ -93,7 +90,6 @@ def test_lowp_differs_but_close(base):
         assert a.dtype == b.dtype and a.shape == b.shape, n
         assert not np.array_equal(a, b), f"{n}: low precision identical"
         assert np.max(np.abs(a - b)) <= 2e-2 * max(np.max(np.abs(a)), 1e-6), n
-    # exact (integer) outputs stay exact
     assert np.array_equal(hi.get("terminal/out/1@3"), lo.get("terminal/out/1@3"))
     assert not base[1]["lowp"]["skipped"], base[1]["lowp"]["skipped"]
     assert spec(out)["fp32_ok"] is True
@@ -114,7 +110,7 @@ def test_heldout_uses_other_seed(base):
 
 def test_insensitive_case_flagged(base):
     rep = json.load(open(os.path.join(base[0], "truth", "insensitive.json")))
-    assert "terminal" in rep["insensitive"], rep["by_fn"]  # bool outputs do not move under small input noise
+    assert "terminal" in rep["insensitive"], rep["by_fn"]
     assert "physics_step" not in rep["insensitive"] and "mlp_forward_train" not in rep["insensitive"]
     assert all("@" in c for c in rep["cases"])
 
@@ -122,5 +118,5 @@ def test_insensitive_case_flagged(base):
 def test_l3_truth_from_episodes(base):
     l3 = R.StFile(os.path.join(base[0], "truth", "l3.safetensors"))
     r, n = l3.get("ep_return"), l3.get("ep_len")
-    assert r.size > 0 and np.array_equal(r, n)  # CartPole: return = length
+    assert r.size > 0 and np.array_equal(r, n)
     assert {i["name"] for i in spec(base[0])["invariants"]} == {"ep_return", "ep_len"}

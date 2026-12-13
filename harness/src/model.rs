@@ -9,9 +9,7 @@ use std::path::{Path, PathBuf};
 pub struct RepoRec {
     pub repo: String,
     pub url: Option<String>,
-    /// `repo` (default: a git repository pinned at `commit`) | `doc` (paper/blog/manual: no commit,
-    /// evidence paths are URLs, `url` is the main document)
-    pub source_kind: Option<String>,
+            pub source_kind: Option<String>,
     pub commit: Option<String>,
     pub analyzed: Option<Value>,
     pub domains: Vec<String>,
@@ -89,7 +87,6 @@ pub struct Vocab {
     pub bottlenecks: Vec<String>,
 }
 
-/// Render any YAML value as a short single-line string.
 pub fn vs(v: &Value) -> String {
     match v {
         Value::Null => String::new(),
@@ -116,7 +113,6 @@ pub fn root_from(arg: &Option<PathBuf>) -> PathBuf {
     if let Some(p) = arg {
         return p.clone();
     }
-    // walk up from cwd until ontology/vocab.yaml is found
     let mut d = std::env::current_dir().expect("cwd");
     loop {
         if d.join("ontology").join("vocab.yaml").exists() {
@@ -156,7 +152,6 @@ pub fn load_records(root: &Path) -> Vec<Loaded> {
         .collect()
 }
 
-/// Technique ids declared in ontology/TECHNIQUES.md (first column of the table).
 pub fn known_ids(root: &Path) -> BTreeSet<String> {
     let s = fs::read_to_string(root.join("ontology").join("TECHNIQUES.md")).unwrap_or_default();
     s.lines()
@@ -179,8 +174,6 @@ pub fn file_key(repo: &str) -> String {
     repo.replace('/', "__")
 }
 
-/// Link for one evidence path. A path that already is a URL (document evidence) is returned as is,
-/// never glued under `github.com/<repo>/blob/<commit>/`.
 pub fn blob_url(repo: &str, commit: &Option<String>, path: &str) -> String {
     if is_url(path) {
         return path.trim().to_string();
@@ -195,14 +188,11 @@ pub fn is_url(p: &str) -> bool {
 }
 
 impl RepoRec {
-    /// Document source (paper, blog, manual): no commit, URL evidence.
-    pub fn is_doc(&self) -> bool {
+        pub fn is_doc(&self) -> bool {
         self.source_kind.as_deref() == Some("doc")
     }
 }
 
-/// `analyses/<key>.md`, or for a document source split into several analyses the first
-/// `analyses/<key>-*.md` (sorted). Relative to the plugin root.
 pub fn analysis_rel(root: &Path, key: &str) -> Option<String> {
     if root.join("analyses").join(format!("{key}.md")).exists() {
         return Some(format!("analyses/{key}.md"));
@@ -217,8 +207,6 @@ pub fn analysis_rel(root: &Path, key: &str) -> Option<String> {
     v.into_iter().next().map(|n| format!("analyses/{n}"))
 }
 
-/// Canonical technique rows of ontology/TECHNIQUES.md: id -> (category, one-line name).
-/// The single source of truth for a technique's title and category.
 pub fn canonical(root: &Path) -> std::collections::BTreeMap<String, (String, String)> {
     let s = fs::read_to_string(root.join("ontology").join("TECHNIQUES.md")).unwrap_or_default();
     s.lines()

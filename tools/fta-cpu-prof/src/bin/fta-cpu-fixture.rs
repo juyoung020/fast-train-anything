@@ -1,9 +1,3 @@
-//! Test fixture target: `fta-cpu-fixture <busy|lock|sleep|mixed|oversub> <seconds>`.
-//! Fixed-work modes for overhead benchmarks (print the work's own elapsed seconds on stdout):
-//!   `fta-cpu-fixture work <threads> <units>`     — `units` blocks of 10k LCG steps split over threads
-//!   `fta-cpu-fixture worklock <threads> <units>` — the same work, each block under one shared mutex
-//!     plus a short sleep every 64 blocks (context switches, lock waits)
-//!   With `FTA_FIXTURE_GATE=1` the work starts after one line on stdin (used by `fta-cpu-bench`).
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -21,7 +15,6 @@ fn hot_busy_loop(until: Instant) -> u64 {
 fn contended_worker(m: Arc<Mutex<u64>>, until: Instant) {
     while Instant::now() < until {
         let mut g = m.lock().unwrap();
-        // hold the lock while working: other threads block in lock_contended
         let t = Instant::now() + Duration::from_micros(800);
         let mut x = *g;
         while Instant::now() < t { x = x.wrapping_mul(31).wrapping_add(7); }
@@ -56,7 +49,6 @@ fn work_locked(m: Arc<Mutex<u64>>, units: u64) {
 
 fn fixed_work(locked: bool, threads: usize, units: u64) {
     if std::env::var_os("FTA_FIXTURE_GATE").is_some() {
-        // benchmark gate: start the timed work only when the harness says so (profiler attached)
         let mut l = String::new();
         let _ = std::io::stdin().read_line(&mut l);
     }
@@ -71,8 +63,6 @@ fn fixed_work(locked: bool, threads: usize, units: u64) {
     println!("{:.6}", t.elapsed().as_secs_f64());
 }
 
-/// Allocates and frees 40 MiB buffers: above the Windows heap's VirtualAlloc threshold and above
-/// glibc's maximum dynamic mmap threshold (32 MiB), so each one is a fresh OS mapping; prints bytes.
 #[inline(never)]
 fn alloc_big_buffers(until: Instant) -> u64 {
     let mut total = 0u64;

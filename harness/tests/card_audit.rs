@@ -1,4 +1,3 @@
-//! E3: `tfa card audit`.
 use serde_json::json;
 use std::path::{Path, PathBuf};
 use tfa::audit_types::AuditVerdict;
@@ -41,7 +40,6 @@ fn finding_becomes_item_for_owner_module() {
     assert_eq!(it.slot.as_deref(), Some("mlp"));
     assert_eq!(it.sol.as_ref().unwrap().bound, "latency");
     assert!(it.evidence.contains("policy_fwd"));
-    // no kernel named -> the step loop owner
     assert_eq!(a.items["runner"][0].finding, "host-sync-in-loop");
     assert_eq!(a.sol_table.len(), 2);
 }
@@ -52,9 +50,7 @@ fn menu_restricted_to_slot_kind() {
     let a = audit(&d.join("prof"), &contract(), &d.join("placement"), 0.02).unwrap();
     let m = &a.items["policy"][0].techniques;
     assert!(m.contains(&"smem-swizzle-bank-conflict".to_string()), "{m:?}");
-    // union: the placement repair entry is on the menu though fta-prof does not map it
     assert!(m.contains(&"padded-smem-rows".to_string()), "{m:?}");
-    // a contact-slot technique is not on an mlp kernel's menu
     assert!(!m.contains(&"replicated-smem-table-bank-conflict".to_string()), "{m:?}");
 }
 

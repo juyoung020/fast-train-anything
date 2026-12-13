@@ -1,28 +1,15 @@
-//! Step guard: inside [`step_scope`], every host synchronisation, blocking D2H copy and allocation
 //! that goes through fta-core panics with the caller's location (debug builds, or any build with
-//! `FTA_GUARD=1`). Counters (launches, syncs, copies, allocations) are kept in every build so
-//! exact-count tests can pin "0 syncs and 1 graph launch per step". (Task A1)
-//!
-//! Scope of the trap: calls made through fta-core (`Stream::sync`, `Event::sync`, `Ctx::download`,
-//! `Arena::alloc/freeze`, pinned allocations, `Graph::capture`). Raw CUDA calls made outside
-//! fta-core and plain host `Vec` allocations are not seen.
 use std::cell::Cell;
 use std::panic::Location;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
-    /// kernel launch or graph launch (counted, allowed)
-    Launch,
-    /// host waits for the device (trapped)
-    Sync,
-    /// blocking device->host copy (trapped)
-    D2h,
-    /// async device->host copy into pinned staging (counted, allowed: async_io's sanctioned path)
-    D2hAsync,
-    /// host->device copy (counted, allowed)
-    H2d,
-    /// device or pinned allocation (trapped)
-    Alloc,
+        Launch,
+        Sync,
+        D2h,
+        D2hAsync,
+        H2d,
+        Alloc,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -58,7 +45,6 @@ fn bump(c: &mut Counters, k: Kind) {
     }
 }
 
-/// Record an event; panics inside a step scope for trapped kinds. Called by fta-core wrappers.
 #[track_caller]
 pub fn note(k: Kind) {
     note_at(k, Location::caller())
@@ -86,7 +72,6 @@ pub fn in_step() -> bool {
     DEPTH.with(|d| d.get() > 0)
 }
 
-/// RAII scope marking "inside one training step".
 pub struct StepScope {
     _p: std::marker::PhantomData<*const ()>,
 }
@@ -96,17 +81,14 @@ impl Drop for StepScope {
     }
 }
 
-/// Enter a step scope (nestable). Drop the returned value to leave it.
 pub fn step_scope() -> StepScope {
     DEPTH.with(|d| d.set(d.get() + 1));
     StepScope { _p: std::marker::PhantomData }
 }
 
-/// Totals for this thread since the last [`reset`].
 pub fn counters() -> Counters {
     C.with(|c| c.get())
 }
-/// Events that happened inside step scopes since the last [`reset`].
 pub fn step_counters() -> Counters {
     IN_STEP.with(|c| c.get())
 }

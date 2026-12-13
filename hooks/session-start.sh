@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
-# SessionStart: if the binaries are missing, try the prebuilt release (fast); otherwise tell Claude how to build.
 ROOT="${CLAUDE_PLUGIN_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
-if [ -f "$ROOT/dist/tfa.exe" ] || [ -f "$ROOT/dist/tfa" ]; then exit 0; fi
+TFA=""
+for c in "$ROOT/dist/tfa.exe" "$ROOT/dist/tfa"; do [ -f "$c" ] && TFA="$c" && break; done
+if [ -n "$TFA" ]; then
+  [ -d "$PWD/.tfa" ] && "$TFA" --root "$ROOT" --project "$PWD" bootstrap >/dev/null 2>&1
+  exit 0
+fi
 if bash "$ROOT/scripts/install.sh" --release-only >/dev/null 2>&1; then
   echo "fast-train-anything: installed prebuilt binaries into $ROOT/dist. Restart the session (or /mcp reconnect) to load the tfa MCP tools."
 else

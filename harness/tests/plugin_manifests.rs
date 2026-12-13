@@ -29,7 +29,6 @@ fn read(p: &Path) -> String {
     std::fs::read_to_string(p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
 }
 
-/// Section heading `## Done` (or `**Done**`) present.
 fn has_done(s: &str) -> bool {
     s.lines().any(|l| l.trim_start_matches('#').trim().starts_with("Done") && l.starts_with('#')) || s.contains("**Done**")
 }
@@ -38,7 +37,7 @@ fn has_done(s: &str) -> bool {
 fn skill_is_map_with_done_definition_and_example() {
     let s = read(&skill_dir().join("SKILL.md"));
     assert!(s.lines().count() <= 120, "SKILL.md has {} lines (map: <= 120)", s.lines().count());
-    assert!(s.contains("examples/cartpole-native"), "SKILL.md must point at the worked example");
+    assert!(s.contains("harness/tests/fixtures/cartpole_ppo"), "SKILL.md must point at the worked example");
     assert!(has_done(&s), "SKILL.md needs a Done section");
     for f in ["spec.md", "verify.md", "contract.md", "interfaces.md", "workflow.md", "agents/planner.md", "agents/worker.md", "agents/judge.md", "agents/repair.md"] {
         assert!(s.contains(f.rsplit('/').next().unwrap()), "SKILL.md does not point at {f}");
@@ -58,7 +57,6 @@ fn briefs_have_goal_context_done() {
     }
 }
 
-/// Every `tfa <cmd> [<sub>]` written in the skill, its briefs and the slash command is a real command.
 #[test]
 fn skill_references_only_existing_tools() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
@@ -89,7 +87,6 @@ fn skill_references_only_existing_tools() {
         let out = std::process::Command::new(env!("CARGO_BIN_EXE_tfa")).args(cmd).arg("--help").output().unwrap();
         assert!(out.status.success(), "{f}: `tfa {}` is not a command", cmd.join(" "));
         if cmd.len() == 2 {
-            // the second word must be a listed subcommand, unless the command takes a free positional argument
             let parent = std::process::Command::new(env!("CARGO_BIN_EXE_tfa")).arg(&cmd[0]).arg("--help").output().unwrap();
             let ph = String::from_utf8_lossy(&parent.stdout);
             let listed = ph.lines().any(|l| l.trim_start().split_whitespace().next() == Some(cmd[1].as_str()));

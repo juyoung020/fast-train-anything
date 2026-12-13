@@ -1,19 +1,3 @@
-//! Always-on daemon: duty-cycled CUPTI trace windows over a long training run, a ring buffer of
-//! recent step times and trace windows, a step-time regression trigger that saves the windows
-//! around the anomaly as a full profile, remote triggers, and an overhead control loop.
-//!
-//! - The target runs with the injection loaded but dormant (no activity kinds enabled = ~0 cost).
-//! - Every cycle the trace is switched on for `window_s`, decoded, and switched off. Steps of the
-//!   window go into the step ring; the window's raw records into the window ring (bounded).
-//! - Overhead control: the target-side cost while tracing (CUPTI overhead records + callback time
-//!   / window wall time, EWMA) sets the off-time so that on-cost x duty <= `overhead_pct` budget.
-//! - Anomaly: median step time of the window > `threshold` x the ring baseline median, and the
-//!   difference is significant (Mann-Whitney p < 0.01) -> the last `keep` windows are analysed and
-//!   written to `<out>/anomaly-<n>/` (same files as `fta-prof run`); the new level then becomes the
-//!   baseline, so a persistent slowdown is reported once.
-//! - Remote trigger: `fta-prof trigger <out> capture` (or `stop`) writes `<out>/daemon.req`;
-//!   a capture saves the next window as `<out>/capture-<n>/`.
-//! - Status: `<out>/daemon.json` is rewritten every cycle.
 use crate::steady::{Budget, LiveSteps};
 use crate::stats;
 use fta_gpu_trace::format::{kind, Decoded, RawRec, Tail};
@@ -25,14 +9,11 @@ use std::time::{Duration, Instant};
 #[derive(Debug, Clone)]
 pub struct Opts {
     pub cmd: Vec<String>,
-    /// attach to a process started with `fta-prof launch` instead of spawning `cmd`
-    pub pid: Option<u32>,
+        pub pid: Option<u32>,
     pub out: PathBuf,
-    /// wall-clock budget for the daemon (0 = until the target exits or `stop`)
-    pub budget_s: f64,
+        pub budget_s: f64,
     pub window_s: f64,
-    /// target-side profiler overhead budget, % of wall time (averaged over on + off time)
-    pub overhead_pct: f64,
+        pub overhead_pct: f64,
     pub ring_steps: usize,
     pub keep_windows: usize,
     pub threshold: f64,
@@ -44,7 +25,6 @@ impl Default for Opts {
     }
 }
 
-/// Step-time ring + regression detector.
 #[derive(Debug, Default)]
 pub struct Detector {
     pub ring: VecDeque<u64>,
@@ -54,8 +34,7 @@ pub struct Detector {
 }
 impl Detector {
     pub fn new(cap: usize, threshold: f64) -> Self { Detector { ring: VecDeque::with_capacity(cap), cap: cap.max(16), threshold, min_baseline: 20 } }
-    /// Judge a new window against the ring (before adding it). Returns (anomalous, baseline median, window median, p).
-    pub fn judge(&self, window: &[u64]) -> (bool, f64, f64, f64) {
+        pub fn judge(&self, window: &[u64]) -> (bool, f64, f64, f64) {
         if window.len() < 3 || self.ring.len() < self.min_baseline { return (false, 0.0, 0.0, 1.0); }
         let base: Vec<f64> = self.ring.iter().map(|&x| x as f64).collect();
         let w: Vec<f64> = window.iter().map(|&x| x as f64).collect();
@@ -68,21 +47,18 @@ impl Detector {
     }
 }
 
-/// Duty-cycle controller: off-time after a window so that the average overhead stays in budget.
 #[derive(Debug, Clone)]
 pub struct Duty { pub ewma_on_pct: Option<f64>, pub budget_pct: f64, pub max_off_s: f64 }
 impl Duty {
     pub fn new(budget_pct: f64) -> Self { Duty { ewma_on_pct: None, budget_pct: budget_pct.max(0.01), max_off_s: 120.0 } }
     pub fn observe(&mut self, on_pct: f64) { self.ewma_on_pct = Some(match self.ewma_on_pct { Some(e) => 0.7 * e + 0.3 * on_pct, None => on_pct }); }
-    /// off seconds after a window of `window_s`: on x w / (w + off) <= budget
-    pub fn off_s(&self, window_s: f64) -> f64 {
-        let on = self.ewma_on_pct.unwrap_or(self.budget_pct * 4.0); // unknown: assume costly, be conservative
+        pub fn off_s(&self, window_s: f64) -> f64 {
+        let on = self.ewma_on_pct.unwrap_or(self.budget_pct * 4.0);
         (window_s * (on / self.budget_pct - 1.0)).clamp(0.0, self.max_off_s)
     }
     pub fn duty(&self, window_s: f64) -> f64 { window_s / (window_s + self.off_s(window_s)) }
 }
 
-/// Steps of one window of raw records (NVTX ranges if present, else the kernel period).
 pub fn window_steps(d: &Decoded, recs: &[RawRec]) -> Vec<u64> {
     let mut l = LiveSteps::default();
     let mut open: std::collections::HashMap<u64, (String, u64)> = Default::default();
@@ -97,7 +73,6 @@ pub fn window_steps(d: &Decoded, recs: &[RawRec]) -> Vec<u64> {
     l.steps()
 }
 
-/// Target-side profiler cost of a window, % of its wall time.
 fn window_overhead_pct(recs: &[RawRec], callback_ns: u64, wall_ns: u64) -> f64 {
     let ov: u64 = recs.iter().filter(|r| r.kind == kind::OVERHEAD).map(|r| r.end.saturating_sub(r.start)).sum();
     100.0 * (ov + callback_ns) as f64 / wall_ns.max(1) as f64
@@ -115,13 +90,11 @@ fn save_windows(dir: &Path, d: &Decoded, wins: &VecDeque<Window>, what: &str, in
     crate::output::save(dir, &b)
 }
 
-/// Run the daemon until budget / target exit / `stop` request. Returns the final status JSON.
 pub fn run(o: &Opts) -> Result<serde_json::Value, String> {
     std::fs::create_dir_all(&o.out).map_err(|e| e.to_string())?;
     let out = std::fs::canonicalize(&o.out).unwrap_or(o.out.clone());
     let t0 = Instant::now();
     let budget = (o.budget_s > 0.0).then(|| Budget::new(o.budget_s));
-    // target: spawn with dormant injection, or reuse a `fta-prof launch` record
     let (pid, trace, ctl, mut child) = match o.pid {
         Some(pid) => {
             let rec: serde_json::Value = std::fs::read(PathBuf::from(".fta-prof").join("launch").join(format!("{pid}.json"))).ok().and_then(|b| serde_json::from_slice(&b).ok())
@@ -157,7 +130,6 @@ pub fn run(o: &Opts) -> Result<serde_json::Value, String> {
     let stop_reason;
     let left = |b: &Option<Budget>| b.map(|b| b.remaining().as_secs_f64()).unwrap_or(f64::MAX);
     let sleep_until = |secs: f64, budget: &Option<Budget>, child: &mut Option<std::process::Child>| -> bool {
-        // returns false when the budget ran out or the target exited while waiting
         let end = Instant::now() + Duration::from_secs_f64(secs.max(0.0));
         loop {
             if budget.is_some_and(|b| b.expired()) { return false; }
@@ -175,19 +147,16 @@ pub fn run(o: &Opts) -> Result<serde_json::Value, String> {
         "anomalies": anomalies, "captures": captures, "last_window": last_window, "events": events.iter().rev().take(20).collect::<Vec<_>>(),
     });
     loop {
-        // remote requests
         if let Ok(t) = std::fs::read_to_string(&req) {
             let _ = std::fs::remove_file(&req);
             match t.trim() { "stop" => { stop_reason = "stop requested".to_string(); break; } "capture" => capture_next = true, _ => {} }
         }
         if left(&budget) < o.window_s + 0.5 { stop_reason = "budget".into(); break; }
-        // one traced window
         let w0 = Instant::now();
         fta_gpu_trace::control::send(&ctl, &format!("on {}", o.window_s)).map_err(|e| e.to_string())?;
         if !sleep_until(o.window_s + 0.1, &budget, &mut child) { stop_reason = if budget.is_some_and(|b| b.expired()) { "budget".into() } else { "target exited".into() }; break; }
         let _ = fta_gpu_trace::control::send(&ctl, "off");
         let _ = fta_gpu_trace::control::send(&ctl, "flush");
-        // wait for the flush to land (no growth for 200 ms, max 2 s)
         let (mut len, mut since) = (u64::MAX, Instant::now());
         let fl = Instant::now();
         while fl.elapsed() < Duration::from_secs(2) {
@@ -200,7 +169,7 @@ pub fn run(o: &Opts) -> Result<serde_json::Value, String> {
         if tail.is_none() && trace.exists() { tail = Tail::open(&trace).ok(); }
         let Some(t) = tail.as_mut() else { windows += 1; continue };
         let _ = t.poll();
-        let recs: Vec<RawRec> = std::mem::take(&mut t.dec.out.recs); // bounded memory: the decoder keeps strings only
+        let recs: Vec<RawRec> = std::mem::take(&mut t.dec.out.recs);
         let steps = window_steps(&t.dec.out, &recs);
         let cb = t.dec.out.stats.callback_ns;
         let ov = window_overhead_pct(&recs, cb.saturating_sub(last_cb), (o.window_s * 1e9) as u64);
@@ -231,12 +200,9 @@ pub fn run(o: &Opts) -> Result<serde_json::Value, String> {
             let r = save_windows(&dir, &t.dec.out, &last, "capture", "remote capture request".into());
             events.push(json!({"t_s": (t0.elapsed().as_secs_f64() * 10.0).round() / 10.0, "event": "capture", "dir": dir.display().to_string(), "error": r.err()}));
         }
-        // a reported regression becomes the new baseline (a persistent slowdown is reported once);
-        // anomalous windows inside the cooldown do not move the baseline
         if anom && cooldown == o.cooldown_windows { det.ring.clear(); det.push(&steps); } else if !anom { det.push(&steps); }
         let _ = std::fs::write(out.join("daemon.json"), status(windows, steps_total, anomalies, captures, &det, &duty, "running", on_wall, &events, &last_window).to_string());
         let _ = wall_ns;
-        // overhead control: stay dormant long enough to meet the budget
         let off = duty.off_s(o.window_s).min(left(&budget));
         if !sleep_until(off, &budget, &mut child) { stop_reason = if budget.is_some_and(|b| b.expired()) { "budget".into() } else { "target exited".into() }; break; }
     }
@@ -247,7 +213,6 @@ pub fn run(o: &Opts) -> Result<serde_json::Value, String> {
     Ok(v)
 }
 
-/// Send a request to a running daemon (`capture` | `stop`).
 pub fn trigger(out: &Path, what: &str) -> Result<serde_json::Value, String> {
     if !["capture", "stop"].contains(&what) { return Err("trigger <dir> capture|stop".into()); }
     let tmp = out.join("daemon.req.tmp");
@@ -278,7 +243,6 @@ mod tests {
         let mut d = Duty::new(1.0);
         assert!(d.off_s(1.0) > 0.0, "unknown cost: conservative");
         d.observe(5.0);
-        // 5 % while on, 1 % budget -> on 1 s, off 4 s
         assert!((d.off_s(1.0) - 4.0).abs() < 1e-9);
         assert!((5.0 * d.duty(1.0) - 1.0).abs() < 1e-9);
         for _ in 0..20 { d.observe(0.5); }

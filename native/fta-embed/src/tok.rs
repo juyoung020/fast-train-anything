@@ -1,14 +1,8 @@
-//! Gemma BPE tokenizer read from `tokenizer.json` (HF `tokenizers` semantics for this model):
-//! special added tokens split out of the raw text first; the rest normalized with
-//! `' ' -> '▁'`; no effective pre-split (the Split-on-' ' pre-tokenizer never matches after the
-//! normalizer); BPE over Unicode chars with merge ranks, `<0xHH>` byte fallback for chars not in the
-//! vocab; `<bos> ... <eos>` template.
 use std::collections::{BinaryHeap, HashMap};
 
 pub struct Tokenizer {
     vocab: HashMap<String, u32>,
-    /// (left id, right id) -> (rank, merged id)
-    merges: HashMap<(u32, u32), (u32, u32)>,
+        merges: HashMap<(u32, u32), (u32, u32)>,
     specials: Vec<(String, u32)>,
     byte_ids: [u32; 256],
     unk: u32,
@@ -50,12 +44,10 @@ impl Tokenizer {
         Ok(Tokenizer { vocab, merges, specials, byte_ids, unk, bos, eos })
     }
 
-    /// `<bos>` + tokens + `<eos>`, truncated to `max_len` total (keeps bos and eos).
-    pub fn encode(&self, text: &str, max_len: usize) -> Vec<u32> {
+        pub fn encode(&self, text: &str, max_len: usize) -> Vec<u32> {
         let mut out = vec![self.bos];
         let mut rest = text;
         while !rest.is_empty() {
-            // earliest special occurrence (longest first on ties)
             let mut hit: Option<(usize, usize, u32)> = None;
             for (s, id) in &self.specials {
                 if let Some(p) = rest.find(s.as_str()) {
@@ -102,7 +94,6 @@ impl Tokenizer {
                 }
             }
         }
-        // linked-list symbols + min-heap of (rank, position) like tokenizers' Word::merge_all
         let n = ids.len();
         let mut prev: Vec<isize> = (0..n as isize).map(|i| i - 1).collect();
         let mut next: Vec<isize> = (0..n as isize).map(|i| if i + 1 < n as isize { i + 1 } else { -1 }).collect();

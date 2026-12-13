@@ -1,16 +1,3 @@
-//! Technique placement (`ontology/cards/placement/<module>.yaml`) and the vocabulary it uses
-//! (`ontology/cards/vocab.yaml`) (T0, frozen; R3, R6).
-//!
-//! Placement decides once, at plugin-build time, where each card technique is applied:
-//! - `part:<p>` — built into fta-core part `<p>` (must be in that part's `parts/<p>.yaml` `embeds`)
-//! - `generator:<f>` — the skeleton generator builds it in (feature `<f>`)
-//! - `slot:<kind>` — on the menu at the top of every kernel slot of that kind
-//! - `repair:<rule>` — on the repair menu when the end measurement reports fta-prof rule `<rule>`
-//! - `harness:<tool>` — applied by our own tooling (fta-prof, tfa verify/baseline/bisect/report/lint/audit),
-//!   not by native code; technique-wide (one tool for every card that places it)
-//! - `v2` — LLM-domain (out of v1)  · `none` — no training-speed effect (note says why)
-//!
-//! File format: a YAML list `[{id, place, note?}, ...]`.
 use crate::util::Res;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::path::Path;
@@ -79,8 +66,7 @@ impl<'de> Deserialize<'de> for Place {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Placement {
-    /// technique id (ontology/index.json / the module card)
-    pub id: String,
+        pub id: String,
     pub place: Place,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
@@ -97,35 +83,26 @@ pub fn save_placement(p: &Path, v: &[Placement]) -> Res {
     std::fs::write(p, serde_yaml::to_string(v).map_err(|e| e.to_string())?).map_err(|e| format!("{}: {e}", p.display()))
 }
 
-/// One vocabulary word with a one-line meaning.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Word {
     pub name: String,
     pub text: String,
-    /// parts: the fta-core task that builds it (A1..A4)
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner: Option<String>,
-    /// slot kinds: the module card that owns the kind
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
     pub module: Option<String>,
-    /// parts: the slot kind where a worker implements a technique the part does not embed (yet)
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slot: Option<String>,
 }
 
-/// `ontology/cards/vocab.yaml`
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Vocab {
-    /// fta-core part names
-    pub parts: Vec<Word>,
-    /// skeleton generator features
-    pub generator: Vec<Word>,
-    /// kernel slot kinds (contract `kernels[].slot`)
-    pub slot_kinds: Vec<Word>,
-    /// our tools that apply `harness:<tool>` techniques
-    #[serde(default)]
+        pub parts: Vec<Word>,
+        pub generator: Vec<Word>,
+        pub slot_kinds: Vec<Word>,
+        #[serde(default)]
     pub harness: Vec<Word>,
 }
 
@@ -143,12 +120,10 @@ impl Vocab {
     pub fn has_slot(&self, n: &str) -> bool {
         self.slot_kinds.iter().any(|w| w.name == n)
     }
-    /// owning module card of a slot kind
-    pub fn slot_owner(&self, kind: &str) -> Option<&str> {
+        pub fn slot_owner(&self, kind: &str) -> Option<&str> {
         self.slot_kinds.iter().find(|w| w.name == kind).and_then(|w| w.module.as_deref())
     }
-    /// fallback slot kind of a part
-    pub fn part_slot(&self, part: &str) -> Option<&str> {
+        pub fn part_slot(&self, part: &str) -> Option<&str> {
         self.parts.iter().find(|w| w.name == part).and_then(|w| w.slot.as_deref())
     }
     pub fn has_harness(&self, n: &str) -> bool {

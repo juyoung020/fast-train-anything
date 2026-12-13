@@ -1,4 +1,3 @@
-//! Config, safetensors reader and the text-tower weights (bf16 bits as stored).
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
@@ -14,8 +13,7 @@ pub struct Config {
     pub vocab: usize,
     pub eps: f32,
     pub sliding_window: i32,
-    /// per layer: (is_full, head_dim, kv_heads, rope_theta)
-    pub layer: Vec<(bool, usize, usize, f32)>,
+        pub layer: Vec<(bool, usize, usize, f32)>,
 }
 
 impl Config {
@@ -51,7 +49,6 @@ impl Config {
     }
 }
 
-/// Minimal safetensors reader: header parsed once, tensors read by seeking.
 pub struct SafeTensors {
     path: PathBuf,
     base: u64,
@@ -81,8 +78,7 @@ impl SafeTensors {
     fn file(&self) -> Result<std::fs::File, String> {
         std::fs::File::open(&self.path).map_err(|e| e.to_string())
     }
-    /// Whole bf16 tensor as raw u16 bits, with its shape.
-    pub fn bf16(&self, name: &str) -> Result<(Vec<u16>, Vec<usize>), String> {
+        pub fn bf16(&self, name: &str) -> Result<(Vec<u16>, Vec<usize>), String> {
         let (dt, shape, a, b) = self.meta.get(name).ok_or(format!("tensor {name} not in safetensors"))?;
         if dt != "BF16" {
             return Err(format!("{name}: dtype {dt}, expected BF16"));
@@ -93,8 +89,7 @@ impl SafeTensors {
         f.read_exact(&mut raw).map_err(|e| e.to_string())?;
         Ok((raw.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect(), shape.clone()))
     }
-    /// Selected rows of a 2-D bf16 tensor.
-    pub fn bf16_rows(&self, name: &str, rows: &[u32]) -> Result<Vec<u16>, String> {
+        pub fn bf16_rows(&self, name: &str, rows: &[u32]) -> Result<Vec<u16>, String> {
         let (_, shape, a, _) = self.meta.get(name).ok_or(format!("tensor {name} missing"))?;
         let w = shape[1];
         let mut f = self.file()?;
@@ -113,7 +108,6 @@ pub fn bf(x: u16) -> f32 {
     f32::from_bits((x as u32) << 16)
 }
 
-/// One encoder layer's weights (bf16 bits). Projections fused: qkv = [q; k; v], gu = [gate; up].
 pub struct Layer {
     pub full: bool,
     pub hd: usize,
@@ -135,7 +129,6 @@ pub struct Layer {
     pub scalar: f32,
 }
 
-/// Text tower without the token table (read separately: whole on GPU, rows on CPU).
 pub struct Weights {
     pub cfg: Config,
     pub layers: Vec<Layer>,

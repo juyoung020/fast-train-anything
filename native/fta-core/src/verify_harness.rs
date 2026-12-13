@@ -1,19 +1,3 @@
-//! `--fta-verify` (part `verify_harness`): run the staged cases, write outputs, never read truth.
-//!
-//! - Reads only `$FTA_VERIFY_IN` (default `verify_in/`): `cases.json` + staged inputs + recorded RNG
-//!   (+ `replay/` for oracle mixing). Every file read goes through [`io::read_file`], which refuses
-//!   paths outside that directory and logs every access.
-//! - Before every case the **whole arena** is filled with sentinels (floats NaN payload 0xA5A5,
-//!   integers 0xA5 bytes); a slot that skips an output leaves the sentinel, which `tfa verify`
-//!   reports as "output never written".
-//! - L1 cases run twice; any bit difference clears `deterministic` in `DONE`. Red zones around the
-//!   arena are checked after every case (overrun -> case error).
-//! - L2 (`l2/seed<s>`): `iters` eager training iterations from the staged state with injected RNG;
-//!   boundary tensors of each env-step slot recorded as `<fn>/out/<arg>@<call>`. L3 (`l3`): the
-//!   slots' invariants.
-//! - `FTA_OFF` flags go to every slot; `FTA_REPLAY_MODULES` / `cases.json.replay` modules are
-//!   replaced by their recorded boundary tensors ([`crate::replay`]).
-//! - `DONE` (`VerifyDone` JSON) is written after all outputs.
 use crate::arena::Arena;
 use crate::io::{self, Json, Tensor, Tensors};
 use crate::replay;
@@ -23,7 +7,6 @@ use crate::types::*;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-/// One staged case (`StagedCase`).
 #[derive(Clone, Debug, Default)]
 pub struct Case {
     pub name: String,
@@ -34,8 +17,7 @@ pub struct Case {
     pub outputs: Vec<String>,
     pub iters: u64,
     pub seed: u64,
-    /// optional (forward compatible): L1 index / rng calls staged by the harness
-    pub index: Option<i64>,
+        pub index: Option<i64>,
     pub rng_calls: Vec<(String, u64)>,
 }
 
@@ -74,7 +56,6 @@ pub fn parse_cases(j: &Json) -> Res<Staged> {
     Ok(Staged { cases, replay: j.get("replay").map(|r| r.str_list()).unwrap_or_default(), rng_dir: j.get("rng_dir").and_then(|v| v.as_str()).unwrap_or("rng").to_string() })
 }
 
-/// Stateless helpers + per-run state of the harness.
 pub struct VerifyHarness<'r, 'a, S: Slots> {
     pub r: &'r mut Runner<'a, S>,
     pub in_dir: PathBuf,
@@ -109,8 +90,7 @@ impl<'r, 'a, S: Slots> VerifyHarness<'r, 'a, S> {
         self.r.s()
     }
 
-    /// Sentinel image + staged inputs.
-    pub fn input_image(&mut self, case: &Case) -> Res<Vec<u8>> {
+        pub fn input_image(&mut self, case: &Case) -> Res<Vec<u8>> {
         let mut img = sentinel_image(self.bufs(), self.r.slots.arena_bytes());
         for (k, spec) in case.inputs.clone() {
             let t = self.tensor(&spec)?;
@@ -128,8 +108,7 @@ impl<'r, 'a, S: Slots> VerifyHarness<'r, 'a, S> {
         self.ctx().download(self.s(), self.r.arena.get(self.r.main).slice(0, n))
     }
 
-    /// Recorded draws `<site>@<call>` uploaded to device; returns RNG args per kernel site.
-    fn injected(&mut self, seed: u64, kernel: usize, calls: &[(String, u64)], scratch: &mut Vec<Arena>) -> Res<Vec<RngArg>> {
+        fn injected(&mut self, seed: u64, kernel: usize, calls: &[(String, u64)], scratch: &mut Vec<Arena>) -> Res<Vec<RngArg>> {
         let sites = self.r.slots.kernels()[kernel].rng;
         let mut out = vec![];
         for site in sites {
@@ -156,8 +135,7 @@ impl<'r, 'a, S: Slots> VerifyHarness<'r, 'a, S> {
         Ok(out)
     }
 
-    /// Run an L1 case once; returns the output tensors.
-    pub fn run_l1(&mut self, case: &Case) -> Res<Tensors> {
+        pub fn run_l1(&mut self, case: &Case) -> Res<Tensors> {
         let base = case.name.split('~').next().unwrap_or(&case.name).to_string();
         let mut img = self.input_image(case)?;
         let replayed = self.replay.iter().any(|m| m == &case.module);
@@ -186,9 +164,7 @@ impl<'r, 'a, S: Slots> VerifyHarness<'r, 'a, S> {
         Ok(ts)
     }
 
-    /// Batch independence (binary-side, bitwise): perturb env `e` of every staged input with an
-    /// env axis, rerun, and return the output keys whose other-env elements changed.
-    pub fn batch_independence(&mut self, case: &Case, e: usize) -> Res<Vec<String>> {
+            pub fn batch_independence(&mut self, case: &Case, e: usize) -> Res<Vec<String>> {
         let a = self.run_l1(case)?;
         let mut img = self.input_image(case)?;
         for (k, _) in case.inputs.clone() {
@@ -200,7 +176,7 @@ impl<'r, 'a, S: Slots> VerifyHarness<'r, 'a, S> {
             for i in 0..n {
                 if (i / inner) % shape[ax] == e {
                     let p = b.offset + b.phys(i) * w;
-                    img[p] ^= 0x01; // flip the lowest bit: a different, finite value
+                    img[p] ^= 0x01;
                 }
             }
         }
@@ -229,11 +205,9 @@ impl<'r, 'a, S: Slots> VerifyHarness<'r, 'a, S> {
         Ok(bad)
     }
 
-    /// L2: `iters` eager iterations, record boundary tensors listed in `case.outputs`.
-    pub fn run_l2(&mut self, case: &Case) -> Res<Tensors> {
+        pub fn run_l2(&mut self, case: &Case) -> Res<Tensors> {
         let img = self.input_image(case)?;
         self.upload_image(&img)?;
-        // replay truth for replayed modules (oracle mixing)
         let mut rtruth: Option<Tensors> = None;
         if !self.replay.is_empty() {
             for d in ["truth", "heldout"] {
@@ -247,7 +221,6 @@ impl<'r, 'a, S: Slots> VerifyHarness<'r, 'a, S> {
         let want: std::collections::BTreeSet<&str> = case.outputs.iter().map(|s| s.as_str()).collect();
         let mut rec = Tensors::new();
         let mut calls: BTreeMap<String, u64> = BTreeMap::new();
-        // the staged state is the state after `setup:` (truth @0): setup kernels already drew their calls
         let mut site_calls: BTreeMap<String, u64> = BTreeMap::new();
         for &k in self.r.slots.setup() {
             for s in self.r.slots.kernels()[k].rng {
@@ -277,7 +250,6 @@ impl<'r, 'a, S: Slots> VerifyHarness<'r, 'a, S> {
                 Step::Kernel(k) => {
                     let (k, idx) = (*k, cur);
                     let kd = self.r.slots.kernels()[k].clone();
-                    // `buf[idx]` keys address the row of the current repeat index
                     let outs: Vec<(String, String)> = self.r.slots.l2_outputs(k).into_iter().map(|(n, key)| (n, key.replace("[idx]", &format!("[{idx}]")))).collect();
                     let replayed = self.replay.iter().any(|m| m == kd.module);
                     if replayed {
@@ -305,7 +277,6 @@ impl<'r, 'a, S: Slots> VerifyHarness<'r, 'a, S> {
                         for (name, key) in &outs {
                             let c = calls.entry(name.clone()).or_default();
                             if let Some(b) = key.strip_suffix("[*]") {
-                                // several reference calls in one buffer: recorded whole, split by verify
                                 let pre = format!("{name}@");
                                 if want.iter().any(|w| w.starts_with(pre.as_str())) {
                                     rec.insert(format!("{name}/all@{c}"), replay::get(&img, self.r.slots.buffers(), b)?);
@@ -339,7 +310,6 @@ fn done_json(cases_run: &[String], flags_off: &[String], replay: &[String], dete
     .dump()
 }
 
-/// `--fta-verify` main.
 pub fn run_verify<S: Slots>(ctx: Ctx, slots: &S, o: &Opts) -> Res<String> {
     let in_dir = PathBuf::from(std::env::var("FTA_VERIFY_IN").unwrap_or_else(|_| "verify_in".into()));
     let out_dir = PathBuf::from(std::env::var("FTA_VERIFY_OUT").unwrap_or_else(|_| "verify_out".into()));

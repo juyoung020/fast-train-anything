@@ -1,6 +1,6 @@
 # card: runner (549 techniques)
 
-Review EVERY line. Apply all that fit; for skipped ones note why in the design contract.
+Full card. `tfa card <module>` shows only what is left to apply (hides none/v2 and techniques fta-core parts already embed).
 
 ## thread-sync-reduction (80)
 

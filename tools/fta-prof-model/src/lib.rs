@@ -1,5 +1,3 @@
-//! fta-prof common data model (contract between collector crates).
-//! See docs/superpowers/specs/2026-12-12-fta-prof-design.md.
 pub mod demangle;
 
 use serde::{Deserialize, Serialize};
@@ -15,21 +13,14 @@ pub struct Session {
     pub kernels: Vec<KernelStat>,
     pub device: Vec<DeviceSample>,
     pub findings: Vec<Finding>,
-    /// Host instrumentation zones (fta-instr zone API), session timebase.
-    pub zones: Vec<Zone>,
-    /// Timed regions inside GPU kernels (fta_region.cuh, %globaltimer), session timebase.
-    pub regions: Vec<RegionEvent>,
-    /// Framework ops (fta_op_begin/end) linked to CUDA work through CUPTI external correlation.
-    pub ops: Vec<OpEvent>,
-    /// CUDA graph topology (resource callbacks) and graph launches.
-    pub graphs: CudaGraphs,
-    /// Device memory allocator events and live-segment snapshots (OOM, window end).
-    pub memory: MemTrace,
-    /// Clock calibration between TSC, host (CUPTI) time and GPU %globaltimer.
-    pub clock: ClockSync,
+        pub zones: Vec<Zone>,
+        pub regions: Vec<RegionEvent>,
+        pub ops: Vec<OpEvent>,
+        pub graphs: CudaGraphs,
+        pub memory: MemTrace,
+        pub clock: ClockSync,
 }
 
-/// One instrumented host zone (begin/end on one thread).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Zone {
@@ -39,11 +30,9 @@ pub struct Zone {
     pub thread: u64,
     pub start_ns: u64,
     pub end_ns: u64,
-    /// Nesting depth on its thread (0 = outermost).
-    pub depth: u16,
+        pub depth: u16,
 }
 
-/// One timed region inside a GPU kernel, recorded by thread 0 of a (sampled) block.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RegionEvent {
@@ -62,9 +51,6 @@ pub struct TensorShape {
     pub dims: Vec<i64>,
 }
 
-/// A framework op (e.g. one PyTorch operator call) with its caller stack and input shapes.
-/// `corr_ids` are the CUPTI correlation ids of the CUDA API calls made inside the op, which link
-/// the op to its kernels/memcpys (`GpuEvent.corr_id`).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct OpEvent {
@@ -73,8 +59,7 @@ pub struct OpEvent {
     pub thread: u64,
     pub start_ns: u64,
     pub end_ns: u64,
-    /// root .. leaf (caller frames, e.g. Python file:line)
-    pub stack: Vec<Frame>,
+        pub stack: Vec<Frame>,
     pub shapes: Vec<TensorShape>,
     pub corr_ids: Vec<u32>,
 }
@@ -91,28 +76,21 @@ pub struct CudaGraphs {
 pub struct GraphInfo {
     pub id: u32,
     pub created_ns: u64,
-    /// Created by stream capture (cudaStreamBeginCapture .. EndCapture) rather than explicit node APIs.
-    pub captured: bool,
-    /// Graph this one was cloned from (cudaGraphClone / instantiation clone), if any.
-    pub cloned_from: Option<u32>,
+        pub captured: bool,
+        pub cloned_from: Option<u32>,
     pub nodes: Vec<GraphNode>,
-    /// Dependency edges (from node id, to node id).
-    pub edges: Vec<(u64, u64)>,
-    /// Executable graphs instantiated from this graph.
-    pub execs: Vec<u32>,
+        pub edges: Vec<(u64, u64)>,
+        pub execs: Vec<u32>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GraphNode {
     pub id: u64,
-    /// kernel, memcpy, memset, host, graph, empty, wait_event, record_event, mem_alloc, mem_free, ...
-    pub kind: String,
-    /// Original node when this node is a clone (instantiation clones every node).
-    pub original: Option<u64>,
+        pub kind: String,
+        pub original: Option<u64>,
 }
 
-/// One cudaGraphLaunch: host API call plus the span of the device work it produced.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GraphLaunch {
@@ -122,8 +100,7 @@ pub struct GraphLaunch {
     pub thread: u64,
     pub api_start_ns: u64,
     pub api_end_ns: u64,
-    /// First device op start .. last device op end (0 when the device work was not traced).
-    pub start_ns: u64,
+        pub start_ns: u64,
     pub end_ns: u64,
     pub stream: u32,
     pub kernels: u32,
@@ -135,8 +112,7 @@ pub enum MemOp {
     #[default]
     Alloc,
     Free,
-    /// Allocation request that failed (out of memory).
-    Failed,
+        Failed,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -159,19 +135,16 @@ pub struct MemSegment {
     pub alloc_ns: u64,
 }
 
-/// Live device allocations at one instant (segment map). `reason`: `oom`, `window-end`, `request`.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct MemSnapshot {
     pub ts_ns: u64,
     pub reason: String,
-    /// Bytes of the failed request (oom), else 0.
-    pub requested: u64,
+        pub requested: u64,
     pub live_bytes: u64,
     pub live_count: u64,
     pub peak_bytes: u64,
-    /// Largest live segments first (capped).
-    pub segments: Vec<MemSegment>,
+        pub segments: Vec<MemSegment>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -181,24 +154,17 @@ pub struct MemTrace {
     pub snapshots: Vec<MemSnapshot>,
 }
 
-/// Clock calibration. Session timestamps are host ns (the CUPTI clock).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ClockSync {
-    /// TSC ticks per second fitted against the host clock (0 = no TSC calibration).
-    pub tsc_hz: f64,
-    /// Max residual of the TSC -> host fit over the calibration pairs (ns).
-    pub tsc_resid_ns: f64,
+        pub tsc_hz: f64,
+        pub tsc_resid_ns: f64,
     pub tsc_pairs: u32,
-    /// CUPTI timestamp minus host clock (ns), measured in the traced process.
-    pub cupti_minus_host_ns: Option<f64>,
-    /// host ns = %globaltimer + gpu_offset_ns
-    pub gpu_offset_ns: Option<f64>,
-    /// Half-width of the GPU offset bracket (ns).
-    pub gpu_uncert_ns: Option<f64>,
+        pub cupti_minus_host_ns: Option<f64>,
+        pub gpu_offset_ns: Option<f64>,
+        pub gpu_uncert_ns: Option<f64>,
     pub gpu_pairs: u32,
-    /// Wall time spent calibrating at start (us).
-    pub calib_us: f64,
+        pub calib_us: f64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -212,13 +178,9 @@ pub struct Meta {
     pub driver: String,
     pub cuda: String,
     pub overhead_pct: Option<f64>,
-    /// Number of SMs (0 = unknown). Filled from the CUPTI DEVICE record or NVML.
-    pub sm_count: u32,
-    /// Measured roofline ceilings for this device (name -> value), e.g. `dram_gbs`, `l2_gbs`,
-    /// `fp32_tflops`; empty when not measured. Units are in the key suffix.
-    pub ceilings: BTreeMap<String, f64>,
-    /// Distributed rank of this process (RANK / OMPI_COMM_WORLD_RANK / --rank) and world size.
-    pub rank: Option<u32>,
+        pub sm_count: u32,
+            pub ceilings: BTreeMap<String, f64>,
+        pub rank: Option<u32>,
     pub world_size: Option<u32>,
 }
 
@@ -258,8 +220,7 @@ impl GpuEventKind {
             GpuEventKind::Overhead { .. } => "overhead",
         }
     }
-    /// Events that execute on the GPU (as opposed to host-side API/NVTX/overhead records).
-    pub fn is_device_work(&self) -> bool {
+        pub fn is_device_work(&self) -> bool {
         matches!(self, GpuEventKind::Kernel { .. } | GpuEventKind::Memcpy { .. } | GpuEventKind::Memset { .. })
     }
 }
@@ -370,24 +331,19 @@ pub struct Finding {
     pub where_: String,
     pub evidence: String,
     pub techniques: Vec<String>,
-    /// 0..1: how sure the diagnosis is (counter/trace based > sampled > heuristic). 0 = not rated.
-    pub confidence: f64,
-    /// Upper-bound fraction of step time removable by fixing it (0..1).
-    pub expected_gain: f64,
-    /// What to change.
-    pub action: String,
+        pub confidence: f64,
+        pub expected_gain: f64,
+        pub action: String,
 }
 
 impl Finding {
-    /// Step-time speedup if `expected_gain` is fully realised.
-    pub fn expected_speedup(&self) -> f64 { 1.0 / (1.0 - self.expected_gain.clamp(0.0, 0.99)) }
+        pub fn expected_speedup(&self) -> f64 { 1.0 / (1.0 - self.expected_gain.clamp(0.0, 0.99)) }
 }
 
 fn us(ns: u64, base: u64) -> f64 { ns.saturating_sub(base) as f64 / 1000.0 }
 
 impl Session {
-    /// Earliest timestamp across all events (used as trace origin).
-    pub fn t0(&self) -> u64 {
+        pub fn t0(&self) -> u64 {
         let mut t = u64::MAX;
         for e in &self.gpu { t = t.min(e.start_ns); }
         for c in &self.cpu { t = t.min(c.ts_ns); }
@@ -395,8 +351,7 @@ impl Session {
         if t == u64::MAX { self.meta.start_ns } else { t.min(if self.meta.start_ns == 0 { t } else { self.meta.start_ns }) }
     }
 
-    /// Aggregate kernel events into KernelStat (name, calls, total_ns), sorted by total time desc.
-    pub fn kernel_totals(&self) -> Vec<KernelStat> {
+        pub fn kernel_totals(&self) -> Vec<KernelStat> {
         let mut m: BTreeMap<String, (u64, u64)> = BTreeMap::new();
         for e in &self.gpu {
             if let GpuEventKind::Kernel { name, .. } = &e.kind {
@@ -410,9 +365,7 @@ impl Session {
         v
     }
 
-    /// Chrome trace-event JSON (Perfetto-compatible). pid 1 = host threads (API/NVTX/CPU samples),
-    /// pid 2 = GPU (tid = stream), pid 3 = device counters.
-    pub fn to_chrome_trace(&self) -> Value {
+            pub fn to_chrome_trace(&self) -> Value {
         let t0 = self.t0();
         let mut ev: Vec<Value> = Vec::new();
         ev.push(json!({"ph":"M","pid":1,"name":"process_name","args":{"name":"Host"}}));
@@ -440,7 +393,6 @@ impl Session {
             }
             ev.push(json!({"ph":"X","name":e.kind.name(),"cat":cat,"pid":pid,"tid":tid,
                 "ts":us(e.start_ns,t0),"dur":e.dur_ns() as f64/1000.0,"args":args}));
-            // flow arrow API -> GPU work, keyed by correlation id
             if e.corr_id != 0 {
                 if matches!(e.kind, GpuEventKind::Api { .. }) {
                     ev.push(json!({"ph":"s","id":e.corr_id,"name":"launch","cat":"flow","pid":pid,"tid":tid,"ts":us(e.start_ns,t0)}));
@@ -453,7 +405,6 @@ impl Session {
             ev.push(json!({"ph":"M","pid":2,"tid":s,"name":"thread_name","args":{"name":format!("Stream {s}")}}));
         }
         for c in &self.cpu {
-            // stacks are root .. leaf: name the sample by its leaf frame
             let name = c.stack.last().map(|f| f.func.clone()).unwrap_or_else(|| "sample".into());
             let state = match &c.state { CpuState::Running => "Running".to_string(), CpuState::Ready => "Ready".into(), CpuState::Waiting { reason } => format!("Waiting:{reason}") };
             let stack: Vec<String> = c.stack.iter().map(|f| format!("{}!{}", f.module, f.func)).collect();
@@ -483,8 +434,7 @@ impl Session {
         json!({"traceEvents": ev, "displayTimeUnit": "ns", "otherData": {"cmd": self.meta.cmd, "host": self.meta.host, "gpu": self.meta.gpu_name}})
     }
 
-    /// Compact JSON summary for agents; guaranteed (best effort, shrinking lists) to serialize to <= max_bytes.
-    pub fn summary(&self, max_bytes: usize) -> Value {
+        pub fn summary(&self, max_bytes: usize) -> Value {
         let mut kernels = if self.kernels.is_empty() { self.kernel_totals() } else { let mut k = self.kernels.clone(); k.sort_by(|a,b| b.total_ns.cmp(&a.total_ns)); k };
         let mut findings = self.findings.clone();
         findings.sort_by(|a, b| b.severity.partial_cmp(&a.severity).unwrap_or(std::cmp::Ordering::Equal));
@@ -585,7 +535,6 @@ mod tests {
         assert_eq!(k["pid"], 2); assert_eq!(k["tid"], 7); assert_eq!(k["ts"], 2.0); assert_eq!(k["dur"], 2.0);
         assert!(evs.iter().any(|e| e["ph"] == "s" && e["id"] == 7));
         assert!(evs.iter().any(|e| e["ph"] == "f" && e["id"] == 7));
-        // CPU samples are named by their leaf frame (stack is root .. leaf)
         assert!(evs.iter().any(|e| e["cat"] == "cpu" && e["name"] == "leaf_fn"));
         assert!(!evs.iter().any(|e| e["cat"] == "cpu" && e["name"] == "RtlUserThreadStart"));
     }

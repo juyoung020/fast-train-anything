@@ -17,6 +17,11 @@ turned into code by `tfa native new` (generated files are never edited by hand: 
 | `flags` | `{name, module, technique_ids, class: perf\|numerics\|algorithm, doc?}` — each can be turned off with `FTA_OFF=<name,...>` |
 | `l1_cases` | `{name, module, run: [kernel], index: 0, rng_calls: {site: call}, inputs: {key: truth}, expect: {key: truth}}` |
 | `modules` | `<module>: {dir, owns_files: [glob], slots: [kernel]}` — a module without slots gets no worker |
+| `unknowns` | `{name, decides, value, measured_at}` — blocking unknowns: numbers the design depends on; check fails while one has no measured value or its `measured_at` file is missing |
+
+New buffer fields: `units` (required on interface buffers: raw or scaled, unit), `mutated_by: [kernel]` (required on persistent integer counters; must equal the kernels that write it — a missing write-back shows here).
+New kernel field: `resources: {smem_bytes, regs_per_thread, threads}` — checked against the device in `.tfa/sol.json` (`device.sm`; sm_86/89/120: 99 KB smem per block, sm_80: 163 KB, sm_90: 227 KB; 255 regs/thread, 1024 threads, 64K regs/block).
+`tfa contract check` also fails on Avoid words (`GLOSSARY.md`, SPEC.md `## Glossary`) and on open change requests in SPEC.md. The contract is the machine-readable part of the living spec (`SPEC.md`); its `doc:` fields stay short, the reasons live in SPEC.md.
 
 - `slot`: one of `ontology/cards/vocab.yaml` `slot_kinds`. The kernel file opens with that kind's technique menu.
 - `parts`: names from `vocab.yaml` `parts` (fta-core).

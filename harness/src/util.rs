@@ -1,5 +1,3 @@
-//! Small self-contained helpers: sha256, base64, rng, shell-word split, process batch runner,
-//! project-dir (.tfa) layout and the audit log. No extra crates.
 use serde_json::{json, Value as J};
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
@@ -17,7 +15,6 @@ pub fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
-// ------------------------------------------------------------------ sha256
 pub fn sha256(data: &[u8]) -> String {
     const K: [u32; 64] = [
         0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be,
@@ -66,7 +63,6 @@ pub fn sha256_file(p: &Path) -> Option<String> {
     fs::read(p).ok().map(|b| sha256(&b))
 }
 
-// ------------------------------------------------------------------ base64
 const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
 pub fn b64_encode(data: &[u8]) -> String {
@@ -105,7 +101,6 @@ pub fn b64_decode(s: &str) -> Res<Vec<u8>> {
     Ok(out)
 }
 
-// ------------------------------------------------------------------ rng (splitmix64)
 pub struct Rng(pub u64);
 impl Rng {
     pub fn next_u64(&mut self) -> u64 {
@@ -127,8 +122,6 @@ impl Rng {
     }
 }
 
-// ------------------------------------------------------------------ shell words
-/// Split a command string on whitespace, honouring '…' and "…" quotes.
 pub fn shell_split(s: &str) -> Vec<String> {
     let mut out = vec![];
     let mut cur = String::new();
@@ -175,7 +168,6 @@ pub fn which(name: &str) -> Option<PathBuf> {
     None
 }
 
-/// Build a Command from a shell-ish string. On Windows, `.cmd`/`.bat` shims (npm) need cmd /C.
 pub fn command_from(s: &str, dir: &Path) -> Res<Command> {
     let w = shell_split(s);
     if w.is_empty() {
@@ -198,9 +190,6 @@ pub fn run_shell(s: &str, dir: &Path) -> Res<(bool, String)> {
     Ok((o.status.success(), format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr))))
 }
 
-/// JSONL batch protocol: the command reads one JSON input per line on stdin and writes one JSON
-/// output per line on stdout. If it dies mid-batch, the input it died on is reported as `None`
-/// (dropped) and a fresh process continues with the rest.
 pub fn run_batch(cmd: &str, dir: &Path, inputs: &[J], env: &[(String, String)]) -> Res<Vec<Option<J>>> {
     let mut out: Vec<Option<J>> = Vec::with_capacity(inputs.len());
     let mut restarts = 0;
@@ -228,7 +217,7 @@ pub fn run_batch(cmd: &str, dir: &Path, inputs: &[J], env: &[(String, String)]) 
             let Ok(line) = line else { break };
             let t = line.trim();
             if t.is_empty() || !(t.starts_with('{') || t.starts_with('[') || t.starts_with('"') || t == "null" || t.parse::<f64>().is_ok() || t == "true" || t == "false") {
-                continue; // stray prints are ignored, only JSON lines count
+                continue;
             }
             match serde_json::from_str::<J>(t) {
                 Ok(v) => out.push(Some(v)),
@@ -243,7 +232,6 @@ pub fn run_batch(cmd: &str, dir: &Path, inputs: &[J], env: &[(String, String)]) 
         let stderr_text = errt.join().unwrap_or_default();
         if out.len() < inputs.len() {
             if out.len() == start {
-                // died on this input without answering
                 out.push(None);
                 restarts += 1;
                 if restarts > 20 && out.iter().all(|o| o.is_none()) {
@@ -258,7 +246,6 @@ pub fn run_batch(cmd: &str, dir: &Path, inputs: &[J], env: &[(String, String)]) 
     Ok(out)
 }
 
-// ------------------------------------------------------------------ project layout
 pub fn tfa_dir(project: &Path) -> PathBuf {
     project.join(".tfa")
 }
@@ -300,13 +287,11 @@ pub fn append_jsonl(p: &Path, row: &J) -> Res {
     writeln!(f, "{row}").map_err(|e| e.to_string())
 }
 
-/// Append to .tfa/audit.jsonl. Every state-changing command calls this.
 pub fn audit(project: &Path, cmd: &str, unit: Option<&str>, verdict: &str, details: J) {
     let row = json!({"ts": now(), "cmd": cmd, "unit": unit, "verdict": verdict, "tfa_version": env!("CARGO_PKG_VERSION"), "details": details});
     let _ = append_jsonl(&tfa_dir(project).join("audit.jsonl"), &row);
 }
 
-/// Truncate a string to n chars for display.
 pub fn clip(s: &str, n: usize) -> String {
     if s.chars().count() <= n {
         s.to_string()
@@ -339,15 +324,12 @@ mod tests {
     }
 }
 
-/// Machine-wide GPU serialization: when `$FTA_GPU_LOCK` names a directory, every GPU run
-/// (native `--fta-verify`, end measurement) creates it first (waiting while it exists) and removes
-/// it when done. Parallel agents then never time each other's kernels or share the device mid-run.
 pub struct GpuLock(Option<std::path::PathBuf>);
 
 pub fn gpu_lock() -> GpuLock {
     let Some(p) = std::env::var_os("FTA_GPU_LOCK").filter(|v| !v.is_empty()).map(std::path::PathBuf::from) else { return GpuLock(None) };
     if std::env::var_os("FTA_GPU_LOCK_HELD").is_some() {
-        return GpuLock(None); // a parent tfa process holds it already
+        return GpuLock(None);
     }
     loop {
         if std::fs::create_dir(&p).is_ok() {

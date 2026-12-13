@@ -1,8 +1,3 @@
-/* fta_zone.h — host zone API of fta-instr (link fta_instr.dll / libfta_instr.so).
- *   FTA_ZONE_BEGIN(my_zone, "name");  ...  FTA_ZONE_END();
- * C++: { FTA_ZONE("name"); ... }   (RAII)
- * Recording starts when $FTA_ZONE_OUT is set (fta-prof run sets it) or after fta_zone_start(path).
- */
 #pragma once
 #include <stdint.h>
 #ifdef __cplusplus

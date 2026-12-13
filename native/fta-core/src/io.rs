@@ -1,16 +1,4 @@
-//! async_io part + file IO of the runner template (A4).
-//!
-//! - safetensors read/write (binary, 8-byte aligned header so data starts aligned), JSON (minimal
-//!   parser/writer, no dependency), atomic writes (tmp file, fsync, rename).
-//! - File-access log: every file the runner opens goes through [`read_file`]; in verify mode reads
-//!   outside the verify input dir are refused (the binary never reads truth) and every path is
-//!   logged so tests can prove it.
-//! - [`AsyncLog`]: device metrics -> one async D2H per cadence step into a pinned ring slot (one
-//!   event per slot), drained by one background thread (blocks on a channel, never spins), host
-//!   formatting off the step thread; ring full -> drop and count, never grow.
 //! - [`AsyncCkpt`]: snapshot arena ranges (params, optimizer state, step counters, sim state) to
-//!   a pinned staging buffer with async D2H, background thread writes safetensors atomically and
-//!   keeps the last N; [`load_ckpt`] restores before graph capture.
 use crate::stream::{Ctx, Event, Pinned, Stream};
 use crate::types::*;
 use std::collections::BTreeMap;
@@ -18,23 +6,19 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 
-// ------------------------------------------------------------------ access log / guarded reads
 
 static ACCESS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 static ALLOWED_ROOT: Mutex<Option<PathBuf>> = Mutex::new(None);
 
-/// Restrict reads to `root` (verify mode). `None` lifts the restriction.
 pub fn restrict_reads(root: Option<&Path>) {
     *ALLOWED_ROOT.lock().unwrap() = root.map(|r| std::fs::canonicalize(r).unwrap_or_else(|_| r.to_path_buf()));
 }
-/// Every path read through [`read_file`] in this process.
 pub fn access_log() -> Vec<PathBuf> {
     ACCESS.lock().unwrap().clone()
 }
 pub fn clear_access_log() {
     ACCESS.lock().unwrap().clear();
 }
-/// Read a whole file (logged; refused outside the allowed root in verify mode).
 pub fn read_file(p: &Path) -> Res<Vec<u8>> {
     let canon = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
     ACCESS.lock().unwrap().push(canon.clone());
@@ -46,7 +30,6 @@ pub fn read_file(p: &Path) -> Res<Vec<u8>> {
     std::fs::read(p).map_err(|e| Error(format!("{}: {e}", p.display())))
 }
 
-/// Write via tmp + fsync + rename (readers never see a partial file).
 pub fn write_atomic(p: &Path, bytes: &[u8]) -> Res<()> {
     use std::io::Write;
     if let Some(d) = p.parent() {
@@ -61,7 +44,6 @@ pub fn write_atomic(p: &Path, bytes: &[u8]) -> Res<()> {
     std::fs::rename(&tmp, p).map_err(|e| Error(format!("rename {}: {e}", p.display())))
 }
 
-// ------------------------------------------------------------------ JSON (minimal)
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Json {
@@ -257,7 +239,6 @@ fn parse_v(b: &[u8], i: &mut usize) -> Res<Json> {
     }
 }
 
-// ------------------------------------------------------------------ safetensors
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tensor {
@@ -272,8 +253,7 @@ impl Tensor {
     pub fn numel(&self) -> usize {
         self.shape.iter().product()
     }
-    /// Values as f64 (any dtype).
-    pub fn f64s(&self) -> Vec<f64> {
+        pub fn f64s(&self) -> Vec<f64> {
         let w = self.dtype.size();
         self.data
             .chunks_exact(w)
@@ -352,7 +332,6 @@ pub fn st_parse(b: &[u8]) -> Res<(Tensors, BTreeMap<String, String>)> {
 pub fn st_read(p: &Path) -> Res<Tensors> {
     st_parse(&read_file(p)?).map(|x| x.0).map_err(|e| Error(format!("{}: {e}", p.display())))
 }
-/// Serialize; data offsets padded so every tensor starts 64-byte aligned in the file body.
 pub fn st_bytes(ts: &Tensors, meta: &BTreeMap<String, String>) -> Vec<u8> {
     let mut h = BTreeMap::new();
     let mut off = 0usize;
@@ -381,9 +360,7 @@ pub fn st_write(p: &Path, ts: &Tensors) -> Res<()> {
     write_atomic(p, &st_bytes(ts, &BTreeMap::new()))
 }
 
-// ------------------------------------------------------------------ async log
 
-/// One metric field: name + device scalar range (fp32) copied each cadence step.
 pub struct LogField {
     pub name: String,
     pub src: Dev<f32>,
@@ -395,7 +372,6 @@ enum Msg {
     Stop,
 }
 
-/// Lagged, decimated metric logging through a pinned ring (`slots` slots, one event each).
 pub struct AsyncLog {
     fields: Vec<LogField>,
     width: usize,
@@ -412,8 +388,7 @@ pub struct AsyncLog {
 }
 
 impl AsyncLog {
-    /// `out` = CSV file (header = step + field names); `every` = cadence in steps; `slots` = ring depth.
-    pub fn new(ctx: &Ctx, fields: Vec<LogField>, out: Option<PathBuf>, every: u64, slots: usize) -> Res<AsyncLog> {
+        pub fn new(ctx: &Ctx, fields: Vec<LogField>, out: Option<PathBuf>, every: u64, slots: usize) -> Res<AsyncLog> {
         let width: usize = fields.iter().map(|f| f.src.len).sum();
         let slots = slots.max(2);
         let ring = Arc::new(Pinned::new(ctx, slots * width * 4)?);
@@ -457,10 +432,7 @@ impl AsyncLog {
             .map_err(|e| Error(e.to_string()))?;
         Ok(AsyncLog { fields, width, ring, events, slots, next: 0, inflight, every: every.max(1), dropped: Arc::new(Mutex::new(0)), tx, th: Some(th), latest })
     }
-    /// Call once per step from the step thread (outside graph capture). Off-cadence: nothing.
-    /// On cadence: enqueue async D2H of all fields into the next ring slot + its event; if the
-    /// writer has not drained that slot yet the record is dropped and counted (never grows).
-    pub fn tick(&mut self, s: &Stream, step: u64) -> Res<()> {
+                pub fn tick(&mut self, s: &Stream, step: u64) -> Res<()> {
         if step % self.every != 0 {
             return Ok(());
         }
@@ -480,16 +452,13 @@ impl AsyncLog {
         let _ = self.tx.send(Msg::Slot(k, step));
         Ok(())
     }
-    /// Values of the last drained record (host side; lagged).
-    pub fn latest(&self) -> Vec<f32> {
+        pub fn latest(&self) -> Vec<f32> {
         self.latest.lock().unwrap().clone()
     }
-    /// Queue a checkpoint job on the same writer thread.
-    pub(crate) fn send_ckpt(&self, j: CkptJob) {
+        pub(crate) fn send_ckpt(&self, j: CkptJob) {
         let _ = self.tx.send(Msg::Ckpt(Box::new(j)));
     }
-    /// Drain and stop the writer.
-    pub fn finish(mut self) -> u64 {
+        pub fn finish(mut self) -> u64 {
         let _ = self.tx.send(Msg::Stop);
         if let Some(t) = self.th.take() {
             let _ = t.join();
@@ -506,10 +475,8 @@ impl Drop for AsyncLog {
     }
 }
 
-// ------------------------------------------------------------------ async checkpoint
 
 /// Named device ranges that make up a checkpoint (flat params, optimizer moments, AdamHyper,
-/// StepCtl, sim state, normaliser stats...).
 pub struct CkptPart {
     pub name: String,
     pub dtype: DType,
@@ -536,7 +503,6 @@ impl CkptJob {
         if let Err(e) = write_atomic(&self.path, &st_bytes(&ts, &BTreeMap::new())) {
             self.errors.lock().unwrap().push(e.0);
         }
-        // keep last N
         if let Some(dir) = self.path.parent() {
             let mut v: Vec<PathBuf> = std::fs::read_dir(dir).map(|r| r.flatten().map(|e| e.path()).filter(|p| p.file_name().map(|f| f.to_string_lossy().starts_with("ckpt_") && f.to_string_lossy().ends_with(".safetensors")).unwrap_or(false)).collect()).unwrap_or_default();
             v.sort();
@@ -548,9 +514,6 @@ impl CkptJob {
     }
 }
 
-/// Asynchronous checkpointing: one pinned staging buffer sized once for all parts, async D2H on
-/// the step stream, file writing on the async_io thread. A save while the previous one is still
-/// being written is skipped (counted), never queued unboundedly.
 pub struct AsyncCkpt {
     parts: Vec<CkptPart>,
     staging: Arc<Pinned>,
@@ -566,8 +529,7 @@ impl AsyncCkpt {
         let total: usize = parts.iter().map(|p| p.src.len).sum();
         Ok(AsyncCkpt { parts, staging: Arc::new(Pinned::new(ctx, total)?), ev: Arc::new(Event::new(false, ctx.is_cpu())?), dir, keep: keep.max(1), busy: Arc::new(Mutex::new(false)), skipped: 0, errors: Arc::new(Mutex::new(vec![])) })
     }
-    /// Enqueue a snapshot of every part (async D2H) and hand the file write to `log`'s thread.
-    pub fn save(&mut self, s: &Stream, log: &AsyncLog, step: u64) -> Res<()> {
+        pub fn save(&mut self, s: &Stream, log: &AsyncLog, step: u64) -> Res<()> {
         if *self.busy.lock().unwrap() {
             self.skipped += 1;
             return Ok(());
@@ -584,15 +546,13 @@ impl AsyncCkpt {
         log.send_ckpt(CkptJob { staging: self.staging.clone(), ev: self.ev.clone(), parts: meta, path: self.dir.join(format!("ckpt_{step:012}.safetensors")), keep: self.keep, busy: self.busy.clone(), errors: self.errors.clone() });
         Ok(())
     }
-    /// Newest checkpoint file in `dir`.
-    pub fn latest(dir: &Path) -> Option<PathBuf> {
+        pub fn latest(dir: &Path) -> Option<PathBuf> {
         let mut v: Vec<PathBuf> = std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).filter(|p| p.extension().map(|x| x == "safetensors").unwrap_or(false)).collect();
         v.sort();
         v.pop()
     }
 }
 
-/// Restore checkpoint parts into device ranges (setup time, before graph capture).
 pub fn load_ckpt(ctx: &Ctx, s: &Stream, path: &Path, parts: &[CkptPart]) -> Res<()> {
     let ts = st_read(path)?;
     for p in parts {

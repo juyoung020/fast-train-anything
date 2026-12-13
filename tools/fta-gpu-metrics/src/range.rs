@@ -1,12 +1,3 @@
-//! CUPTI Range Profiler (cupti_range_profiler.h): per-kernel metrics with multi-pass replay.
-//!
-//! * Kernel replay + auto range: wrap a launch with [`RangeProfiler::start`]/[`RangeProfiler::stop`];
-//!   CUPTI replays the kernel internally for every pass. Used by [`DeepProfiler`] from launch callbacks.
-//! * User replay + user range: [`RangeProfiler::profile_user`] runs a closure once per pass (in-process
-//!   "application replay" of a code region; the closure must be idempotent).
-//! * Application replay (whole process re-run per pass) maps to CUPTI_ApplicationReplay; the
-//!   driver (fta-prof CLI) re-launches the target with `pass_index` and the saved counter data.
-
 use crate::ffi::{self, ccall, cstr, CUcontext, Cupti};
 use crate::host::{Host, ProfilerKind};
 use fta_prof_model::KernelStat;
@@ -20,13 +11,10 @@ pub enum Replay { Kernel, User, Application }
 #[derive(Debug, Clone)]
 pub struct RangeCfg {
     pub replay: Replay, pub max_ranges: usize, pub pass_index: usize, pub target_nesting_level: u16,
-    /// Flush all GPU caches before every replay pass (= ncu's default `--cache-control all`), so
-    /// DRAM/L2 counters of later passes are not served from a cache warmed by the previous pass.
-    pub flush_caches: bool,
+            pub flush_caches: bool,
 }
 impl Default for RangeCfg { fn default() -> Self { Self { replay: Replay::Kernel, max_ranges: 64, pass_index: 0, target_nesting_level: 1, flush_caches: true } } }
 
-/// One profiled range (= one kernel launch in auto-range mode).
 #[derive(Debug, Clone, PartialEq)]
 pub struct RangeResult { pub name: String, pub values: BTreeMap<String, f64> }
 
@@ -49,7 +37,6 @@ pub fn counter_availability(ctx: CUcontext) -> Result<Vec<u8>, String> {
     Ok(img)
 }
 
-/// Metrics a fresh host object built with `avail` accepts one at a time: (accepted, rejected).
 pub(crate) fn split_available(chip: &str, avail: &[u8], metrics: &[CString]) -> Result<(Vec<CString>, Vec<String>), String> {
     let (mut ok, mut bad) = (Vec::new(), Vec::new());
     for m in metrics {
@@ -61,7 +48,6 @@ pub(crate) fn split_available(chip: &str, avail: &[u8], metrics: &[CString]) -> 
 
 static DROPPED: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 fn dropped_note(bad: &[String]) { if let Ok(mut d) = DROPPED.lock() { d.extend(bad.iter().cloned()); } }
-/// Metrics dropped because this context's counter availability rejected them (reported as a note).
 pub fn dropped_metrics() -> Vec<String> { DROPPED.lock().map(|d| d.clone()).unwrap_or_default() }
 
 pub(crate) fn profiler_init() -> Result<(), String> {
@@ -85,14 +71,12 @@ pub struct RangeProfiler {
     pub time_in_profiler: Duration,
     pub ranges_dropped: usize,
     eval_buf: Vec<f64>,
-    /// Names for auto ranges, in launch order (CUPTI names auto ranges by index only).
-    names: Vec<String>,
+        names: Vec<String>,
 }
 unsafe impl Send for RangeProfiler {}
 
 impl RangeProfiler {
-    /// `ctx` must be current on the calling thread. `device_index` is the CUDA ordinal of `ctx`.
-    pub fn new(ctx: CUcontext, device_index: usize, metrics: &[&str], cfg: RangeCfg) -> Result<Self, String> {
+        pub fn new(ctx: CUcontext, device_index: usize, metrics: &[&str], cfg: RangeCfg) -> Result<Self, String> {
         let c = ffi::cupti()?;
         profiler_init()?;
         let chip = chip_name(device_index)?;
@@ -102,8 +86,6 @@ impl RangeProfiler {
         let (host, mut config) = match host.config_image(&metrics) {
             Ok(img) => (host, img),
             Err(e) => {
-                // One metric the counter-availability image of this context rejects fails the whole set
-                // (CUPTI_ERROR_INVALID_PARAMETER). Keep the ones that are accepted on their own.
                 drop(host);
                 let (keep, bad) = split_available(&chip, &avail, &metrics)?;
                 if keep.is_empty() { return Err(format!("{e} (no metric available: {bad:?})")); }
@@ -119,7 +101,7 @@ impl RangeProfiler {
 
         let mut en = ffi::RP_Enable_Params::new();
         en.ctx = ctx;
-        en.cacheControlMode = if cfg.flush_caches { 1 /*CUPTI_CACHE_CONTROL_MODE_ALL*/ } else { 0 };
+        en.cacheControlMode = if cfg.flush_caches { 1  } else { 0 };
         ccall!(c, cuptiRangeProfilerEnable, &mut en).map_err(|e| e.to_string())?;
         let n = metrics.len();
         let mut rp = RangeProfiler {
@@ -185,15 +167,13 @@ impl RangeProfiler {
         r
     }
 
-    /// Start an auto range (kernel replay) for a launch of kernel `name`; `decode` reports it under that name.
-    pub fn start_named(&mut self, name: &str) -> Result<(), String> {
+        pub fn start_named(&mut self, name: &str) -> Result<(), String> {
         self.start()?;
         self.names.push(name.to_string());
         Ok(())
     }
 
-    /// Returns true when all passes of the current range set were submitted.
-    #[inline]
+        #[inline]
     pub fn stop(&mut self) -> Result<bool, String> {
         let t = Instant::now();
         let mut p = ffi::RP_Stop_Params::new();
@@ -221,8 +201,7 @@ impl RangeProfiler {
         ccall!(self.c, cuptiRangeProfilerPopRange, &mut p).map_err(|e| e.to_string())
     }
 
-    /// User replay: run `f` once per pass inside a named user range. Returns passes executed.
-    pub fn profile_user(&mut self, name: &str, mut f: impl FnMut()) -> Result<u32, String> {
+        pub fn profile_user(&mut self, name: &str, mut f: impl FnMut()) -> Result<u32, String> {
         let mut n = 0;
         loop {
             self.start()?;
@@ -237,8 +216,7 @@ impl RangeProfiler {
         Ok(n)
     }
 
-    /// Decode collected ranges, evaluate all metrics, re-arm for more ranges.
-    pub fn decode(&mut self) -> Result<Vec<RangeResult>, String> {
+        pub fn decode(&mut self) -> Result<Vec<RangeResult>, String> {
         let t = Instant::now();
         let mut d = ffi::RP_DecodeData_Params::new();
         d.pRangeProfilerObject = self.obj;
@@ -285,8 +263,6 @@ impl Drop for RangeProfiler {
     }
 }
 
-/// Merge range results into per-kernel stats. Metric value = mean over profiled launches of that kernel
-/// (`fta__profiled_launches` records how many). Pure; unit-tested.
 pub fn aggregate(results: &[RangeResult], kernels: &mut Vec<KernelStat>) {
     let mut acc: BTreeMap<&str, (u64, BTreeMap<&str, f64>)> = BTreeMap::new();
     for r in results {
@@ -306,13 +282,12 @@ pub fn aggregate(results: &[RangeResult], kernels: &mut Vec<KernelStat>) {
     }
 }
 
-/// Deep mode driver: profiles only launches whose kernel name matches `filter` (and optionally only
-/// a top-K allow-list), at most `max_launches_per_kernel` each, within `budget` total profiler time.
-/// Call [`DeepProfiler::on_launch_enter`] / [`on_launch_exit`] from driver-API launch callbacks.
 pub struct DeepProfiler {
     pub filter: regex::Regex,
     pub allow: Option<Vec<String>>,
     pub max_launches_per_kernel: u32,
+    pub skip_launches: u32,
+    skipped: BTreeMap<String, u32>,
     pub budget: Duration,
     pub metrics: Vec<String>,
     pub cfg: RangeCfg,
@@ -326,7 +301,7 @@ pub struct DeepProfiler {
 impl DeepProfiler {
     pub fn new(filter: &str, metrics: &[&str]) -> Result<Self, String> {
         Ok(Self {
-            filter: regex::Regex::new(filter).map_err(|e| e.to_string())?, allow: None, max_launches_per_kernel: 1,
+            filter: regex::Regex::new(filter).map_err(|e| e.to_string())?, allow: None, max_launches_per_kernel: 1, skip_launches: 0, skipped: BTreeMap::new(),
             budget: Duration::from_secs(10), metrics: metrics.iter().map(|s| s.to_string()).collect(),
             cfg: RangeCfg::default(), seen: BTreeMap::new(), rp: None, active: false, results: Vec::new(), errors: Vec::new(),
         })
@@ -339,9 +314,10 @@ impl DeepProfiler {
         self.seen.get(name).copied().unwrap_or(0) < self.max_launches_per_kernel
     }
 
-    /// Returns true if profiling was started for this launch.
-    pub fn on_launch_enter(&mut self, ctx: CUcontext, device_index: usize, name: &str) -> bool {
+        pub fn on_launch_enter(&mut self, ctx: CUcontext, device_index: usize, name: &str) -> bool {
         if self.active || !self.wants(name) { return false; }
+        let sk = self.skipped.entry(name.to_string()).or_default();
+        if *sk < self.skip_launches { *sk += 1; return false; }
         if self.rp.is_none() {
             let m: Vec<&str> = self.metrics.iter().map(|s| s.as_str()).collect();
             match RangeProfiler::new(ctx, device_index, &m, self.cfg.clone()) {
@@ -367,19 +343,15 @@ impl DeepProfiler {
         }
     }
 
-    /// Disable the range profiler (after `finish`), e.g. before switching to PC sampling.
-    pub fn close(&mut self) { self.rp = None; self.filter = regex::Regex::new("$^").unwrap(); }
+        pub fn close(&mut self) { self.rp = None; self.filter = regex::Regex::new("$^").unwrap(); }
 
-    /// Distinct kernels that reached `max_launches_per_kernel` profiled launches.
-    pub fn kernels_done(&self) -> usize { self.seen.values().filter(|&&n| n >= self.max_launches_per_kernel).count() }
-    /// Profiler could not be created (e.g. no counter permission); no launch will be profiled.
-    pub fn failed(&self) -> bool { self.rp.is_none() && !self.errors.is_empty() }
+        pub fn kernels_done(&self) -> usize { self.seen.values().filter(|&&n| n >= self.max_launches_per_kernel).count() }
+        pub fn failed(&self) -> bool { self.rp.is_none() && !self.errors.is_empty() }
 
     pub fn passes(&self) -> Option<u32> { self.rp.as_ref().map(|r| r.passes) }
     pub fn time_spent(&self) -> Duration { self.rp.as_ref().map(|r| r.time_in_profiler).unwrap_or_default() }
 
-    /// Flush and write per-kernel metrics into `kernels`.
-    pub fn finish(&mut self, kernels: &mut Vec<KernelStat>) {
+        pub fn finish(&mut self, kernels: &mut Vec<KernelStat>) {
         self.flush();
         aggregate(&self.results, kernels);
         let (p, t) = (self.passes().unwrap_or(0) as f64, self.time_spent().as_secs_f64() * 1e3);

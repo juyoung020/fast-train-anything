@@ -1,16 +1,3 @@
-//! Implementation-overhead gap: end measurement (fta-prof `summary.json`) vs the design lower bound
-//! of every contract kernel (`.tfa/sol.json`), classified per kernel and for the step, with a measured
-//! target and the technique menu that closes that class of gap. Written to `.tfa/gap.json`; the flow
-//! hands each module its rows as repair items.
-//!
-//! Per kernel (µs per training step): measured = Σ time of device kernels that belong to the contract
-//! kernel (`<name>`, `<name>_kernel`, `k_<name>`, `<name>_<part>_kernel`), bound = sol `min_time_us`.
-//! Class (first that applies):
-//! - `roofline`        achieved DRAM or FLOP ≥ 60 % of peak: only fewer bytes/FLOPs help
-//! - `under-occupied`  < 0.5 waves (fta-prof tail-effect) or one block: most SMs idle
-//! - `launch-latency`  per-launch time ≤ 4× graph-node latency and ≥ 8 launches/step: launch count dominates
-//! - `serial-latency`  otherwise: a long dependent chain inside the kernel (serial loops, block-wide syncs)
-//! Step: idle = step − Σ kernel time (host gaps, syncs, graph boundaries), eager launches, host sync %.
 use crate::contract_types::Contract;
 use crate::util::Res;
 use serde_json::{json, Value as J};
@@ -21,7 +8,6 @@ fn idents(h: &str) -> impl Iterator<Item = &str> {
     h.split(|c: char| !(c.is_alphanumeric() || c == '_')).filter(|t| !t.is_empty())
 }
 
-/// The contract kernel a measured device-kernel name belongs to (longest name wins).
 pub fn owner<'a>(names: &'a [String], measured: &str) -> Option<&'a String> {
     let head = measured.split('(').next().unwrap_or(measured);
     names.iter().filter(|n| idents(head).any(|id| {
@@ -67,14 +53,11 @@ fn step_menu() -> Vec<&'static str> {
     ]
 }
 
-/// Pure core.
 pub fn analyze(summary: &J, sol: &J, launches: &BTreeMap<String, f64>, kernel_module: &BTreeMap<String, String>, step_us: f64) -> J {
     let names: Vec<String> = launches.keys().cloned().collect();
     let launch_us = sol["design"]["launch_us"].as_f64().or_else(|| sol["latency"]["launch_us"].as_f64()).unwrap_or(1.0);
-    // device kernels -> contract kernels
-    let mut meas: BTreeMap<String, (f64, f64, Vec<String>)> = BTreeMap::new(); // total_us, calls, device names
+    let mut meas: BTreeMap<String, (f64, f64, Vec<String>)> = BTreeMap::new();
     let mut unowned_us = 0.0;
-    // every kernel (session.json) when the flow attached it, else the summary's top list
     let all = summary["kernels_all"].as_array().or(summary["top_kernels"].as_array());
     for k in all.into_iter().flatten() {
         let n = k["name"].as_str().unwrap_or("");
@@ -84,17 +67,15 @@ pub fn analyze(summary: &J, sol: &J, launches: &BTreeMap<String, f64>, kernel_mo
             Some(o) => {
                 let e = meas.entry(o.clone()).or_default();
                 e.0 += t;
-                if c > e.1 { e.1 = c; } // sub-kernels of one launch share the call count
+                if c > e.1 { e.1 = c; }
                 e.2.push(n.split('(').next().unwrap_or(n).to_string());
             }
             None => unowned_us += t,
         }
     }
-    // steps in the trace: calls / contract launches per step, median over measured kernels
     let mut ns: Vec<f64> = meas.iter().filter_map(|(k, v)| launches.get(k).filter(|l| **l > 0.0).map(|l| v.1 / l)).collect();
     ns.sort_by(|a, b| a.partial_cmp(b).unwrap());
     let n_steps = ns.get(ns.len() / 2).copied().unwrap_or(1.0).max(1.0);
-    // waves / spills from fta-prof findings
     let mut waves: BTreeMap<String, f64> = BTreeMap::new();
     let mut spill: BTreeMap<String, String> = BTreeMap::new();
     for f in summary["findings_all"].as_array().or(summary["findings"].as_array()).into_iter().flatten() {
@@ -158,7 +139,7 @@ pub fn analyze(summary: &J, sol: &J, launches: &BTreeMap<String, f64>, kernel_mo
     let eager = g["eager_launches_per_step"].as_f64().unwrap_or(0.0);
     let host_sync = summary["breakdown_pct"]["host_sync_pct"].as_f64().unwrap_or(0.0);
     let mut step_class = vec![];
-    if eager > 1.5 { step_class.push("graph-incomplete"); } // one eager step-control launch is fine
+    if eager > 1.5 { step_class.push("graph-incomplete"); }
     if host_sync > 5.0 { step_class.push("host-sync"); }
     if idle > 0.1 * step_us { step_class.push("gpu-idle"); }
     let memcpy_us = summary["gpu"]["by_kind"]["memcpy"]["total_us"].as_f64().unwrap_or(0.0) / n_steps;
@@ -175,11 +156,9 @@ pub fn analyze(summary: &J, sol: &J, launches: &BTreeMap<String, f64>, kernel_mo
     })
 }
 
-/// `.tfa/gap.json` from a prof dir, `.tfa/sol.json`, the contract and the runner's step time.
 pub fn write(project: &Path, prof: &Path, step_us: f64, out: &Path) -> Res<J> {
     let mut summary: J = serde_json::from_str(&std::fs::read_to_string(prof.join("summary.json")).map_err(|e| format!("{}: {e}", prof.display()))?).map_err(|e| e.to_string())?;
     let rd = |f: &str| std::fs::read_to_string(prof.join(f)).ok().and_then(|t| serde_json::from_str::<J>(&t).ok()).unwrap_or(J::Null);
-    // summary.json keeps the top 3 kernels/findings; the full lists live in session.json / analysis.json
     let ses = rd("session.json");
     if let Some(k) = ses["kernels"].as_array() {
         summary["kernels_all"] = J::Array(k.iter().map(|k| json!({"name": k["name"], "calls": k["calls"], "total_ns": k["total_ns"]})).collect());
@@ -197,7 +176,6 @@ pub fn write(project: &Path, prof: &Path, step_us: f64, out: &Path) -> Res<J> {
     Ok(g)
 }
 
-/// Repair items per module from a gap analysis (only kernels whose gap is >= 3 % of the step).
 pub fn items(g: &J) -> BTreeMap<String, String> {
     let step = g["step_us"].as_f64().unwrap_or(1.0);
     let mut out: BTreeMap<String, Vec<String>> = BTreeMap::new();
@@ -246,15 +224,14 @@ mod tests {
         assert_eq!(g["steps_in_trace"], 10.0);
         let r: BTreeMap<String, String> = g["kernels"].as_array().unwrap().iter().map(|r| (r["kernel"].as_str().unwrap().into(), r["class"].as_str().unwrap().into())).collect();
         assert_eq!(r["adamw"], "under-occupied");
-        assert_eq!(r["sim_step"], "serial-latency"); // 6 us per launch >> 4 x 0.64
+        assert_eq!(r["sim_step"], "serial-latency");
         assert!(items(&g).contains_key("algo"));
     }
 }
 
 #[cfg(test)]
 mod real {
-    /// `TFA_GAP_PROJECT=<project> cargo test --lib gap::real -- --ignored --nocapture`
-    #[test]
+        #[test]
     #[ignore]
     fn on_project() {
         let p = std::path::PathBuf::from(std::env::var("TFA_GAP_PROJECT").unwrap());
@@ -267,8 +244,6 @@ mod real {
     }
 }
 
-/// `<fta-prof cache>/calib/<gpu>.json`: measured / design-bound ratios per slot kind on this GPU,
-/// accumulated over end measurements of every project (last 32 samples per kind).
 pub fn calib_file(gpu: &str) -> std::path::PathBuf {
     let n: String = gpu.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect();
     crate::sol::cache_dir().join("calib").join(format!("{n}.json"))
@@ -280,7 +255,6 @@ fn median(v: &[f64]) -> f64 {
     if s.is_empty() { 1.0 } else { s[s.len() / 2] }
 }
 
-/// Fold one round's gap (predicted bound vs measured per kernel) into the GPU's calibration.
 pub fn calibrate(project: &Path, gap_path: &Path) -> Res<J> {
     let g: J = serde_json::from_str(&std::fs::read_to_string(gap_path).map_err(|e| format!("{}: {e}", gap_path.display()))?).map_err(|e| e.to_string())?;
     let sol: J = serde_json::from_str(&std::fs::read_to_string(project.join(".tfa/sol.json")).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
@@ -316,7 +290,6 @@ pub fn calibrate(project: &Path, gap_path: &Path) -> Res<J> {
         "by_slot": cal["by_slot"].as_object().map(|o| o.iter().map(|(k, v)| (k.clone(), v["ratio"].clone())).collect::<serde_json::Map<_, _>>())}}))
 }
 
-/// Predicted µs per kernel = design bound × calibrated ratio of its slot kind (1.0 with no calibration).
 pub fn predict(gpu: &str, slot: Option<&str>, bound_us: f64) -> (f64, f64) {
     let cal: J = std::fs::read_to_string(calib_file(gpu)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(J::Null);
     let r = slot.and_then(|s| cal["by_slot"][s]["ratio"].as_f64()).or(cal["ratio_all"].as_f64()).unwrap_or(1.0);

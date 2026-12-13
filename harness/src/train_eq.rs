@@ -1,13 +1,3 @@
-//! `tfa train-eq` — Task F3 (L4, runs in the background). Interface: skills/training-fast-anything/interfaces.md.
-//!
-//! Same-samples non-inferiority: per seed, native and reference train for the same number of env
-//! samples; the final metric (mean of the last 10 % of logged rows) must satisfy
-//! `mean(native) ≥ mean(ref) − delta·|mean(ref)|`. Same wall-clock: the native metric reached within
-//! each reference run's wall time is reported next to it.
-//! Logs: CSV/TSV with a header (`<metric>` or TensorBoard's `Value`; samples `samples|env_steps|
-//! global_step|step`; time `wall_s|wall|time|Wall time`), JSONL rows, or `<metric>=<x>` lines on stdout.
-//! Nothing runs before the end measurement exists (`--wait-for`); the reference runs at low priority.
-//! On failure the numerics/algorithm flags are bisected with training runs as the trial.
 use crate::contract_types::{Contract, FlagClass};
 use crate::native_cli::{paths, Env, TrainEqArgs};
 use crate::result_types::{self as rt, EqSide, TrainEq};
@@ -32,7 +22,6 @@ fn find_col(h: &[String], names: &[&str]) -> Option<usize> {
     names.iter().find_map(|n| h.iter().position(|c| c.trim().eq_ignore_ascii_case(n)))
 }
 
-/// Parse a log (CSV/TSV with header, JSONL, or `metric=value` text) into rows of `metric`.
 pub fn parse_log(text: &str, metric: &str) -> Vec<Row> {
     let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
     let mut rows = vec![];
@@ -69,7 +58,6 @@ pub fn parse_log(text: &str, metric: &str) -> Vec<Row> {
             }
         }
     }
-    // absolute wall times (TensorBoard) -> relative
     if let Some(w0) = rows.first().and_then(|r| r.wall) {
         if w0 > 1e8 {
             for r in &mut rows {
@@ -80,7 +68,6 @@ pub fn parse_log(text: &str, metric: &str) -> Vec<Row> {
     rows
 }
 
-/// Final metric of a run: mean of the last 10 % of rows (at least one).
 pub fn final_metric(rows: &[Row]) -> Option<f64> {
     if rows.is_empty() {
         return None;
@@ -93,7 +80,6 @@ fn mean(v: &[f64]) -> f64 {
     v.iter().sum::<f64>() / v.len().max(1) as f64
 }
 
-/// Same-samples non-inferiority.
 pub fn noninferior(native: &[f64], reference: &[f64], delta: f64) -> bool {
     if native.is_empty() || reference.is_empty() {
         return false;
@@ -102,7 +88,6 @@ pub fn noninferior(native: &[f64], reference: &[f64], delta: f64) -> bool {
     mean(native) >= r - delta * r.abs()
 }
 
-/// Native metric reached within `t` seconds of its own run (last row with wall ≤ t).
 pub fn metric_at_wall(rows: &[Row], t: f64) -> Option<f64> {
     rows.iter().filter(|r| r.wall.map(|w| w <= t).unwrap_or(false)).last().map(|r| r.value)
 }
@@ -117,7 +102,7 @@ fn low_priority(c: &mut std::process::Command) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        c.creation_flags(0x0000_4000); // BELOW_NORMAL_PRIORITY_CLASS
+        c.creation_flags(0x0000_4000);
     }
     #[cfg(not(windows))]
     {
@@ -225,7 +210,6 @@ pub fn run(env: &Env, a: &TrainEqArgs) -> Res<Outcome> {
         side.native_wall_s.push(r.wall);
         native_rows.push(r.rows);
     }
-    // reference: existing logs, or runs at low priority after the native ones
     if let Some(rl) = &a.reference_logs {
         let files = reference_files(&env.path(rl))?;
         for f in files.iter().take(a.seeds as usize) {
@@ -269,7 +253,6 @@ pub fn run(env: &Env, a: &TrainEqArgs) -> Res<Outcome> {
     res.verdict = if ok { "pass" } else { "fail" }.into();
 
     if !ok {
-        // restricted bisect: numerics / algorithm flags, trial = native training on seed 0
         if let Ok(c) = Contract::load(&env.path(paths::CONTRACT)) {
             let cands: Vec<String> = c.flags.iter().filter(|f| matches!(f.class, FlagClass::Numerics | FlagClass::Algorithm)).map(|f| f.name.clone()).collect();
             if !cands.is_empty() {

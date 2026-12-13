@@ -1,7 +1,3 @@
-//! Fixtures (tests/fixtures) were built by nvcc 13.4 from kernels.cu, never executed:
-//!   nvcc -arch=sm_120 -cubin -Xptxas -v -o kernels.sm_120.cubin kernels.cu 2> ptxas_v.log
-//!   nvcc -gencode arch=compute_120,code=sm_120 -gencode arch=compute_89,code=sm_89 -fatbin -o kernels.fatbin kernels.cu
-//!   nvcc -arch=sm_120 -o kernels_exe.exe main_fixture.cu
 use fta_gpu_static::*;
 use std::path::PathBuf;
 
@@ -28,8 +24,8 @@ fn cubin_resources_match_ptxas() {
     assert_eq!(sr.max_threads, Some([256, 1, 1]));
     let sp = c.kernels.iter().find(|k| k.name.contains("spill_heavy")).unwrap();
     assert_eq!(sp.max_threads, Some([1024, 1, 1]));
-    assert_eq!(sp.cmem_b, 920); // cuobjdump -res-usage CONSTANT[0]:920
-    assert_eq!(sp.user_cmem_b, 2048); // __constant__ float[512]
+    assert_eq!(sp.cmem_b, 920);
+    assert_eq!(sp.user_cmem_b, 2048);
     assert_eq!(sp.spill_sites.as_ref().map(|v| v.len()), Some(180));
 }
 

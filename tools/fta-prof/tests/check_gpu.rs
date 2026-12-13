@@ -1,5 +1,4 @@
 //! `fta-prof check` end to end on tests/fixtures/san_bugs.cu (needs a GPU, nvcc + Visual Studio on Windows,
-//! and the fta-sanitizer library built: `cargo build --release -p fta-sanitizer`). Runs only with FTA_GPU_TESTS=1.
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -20,7 +19,6 @@ fn build_fixture() -> Option<PathBuf> {
     Some(exe)
 }
 
-/// Build the fta-sanitizer cdylib (a separate crate that `cargo test -p fta-prof` does not build) and return its path.
 fn sanitizer_lib() -> PathBuf {
     let ws = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".into());
@@ -52,7 +50,6 @@ fn memcheck_initcheck_racecheck_on_fixture() {
         assert!(!fs.is_empty() && fs.iter().all(|f| f["id"] == id), "{mode}: {fs:?}");
         assert!(fs.iter().any(|f| f["where_"].as_str().unwrap().ends_with(&format!("san_bugs.cu:{line}"))), "{mode}: {fs:?}");
     }
-    // without the library: a clear error, not a silent empty report
     let o = Command::new(env!("CARGO_BIN_EXE_fta-prof")).env("FTA_SANITIZER_LIB", "C:/nonexistent/fta_sanitizer.dll").args(["--json", "check", "--"]).arg(&exe).arg("clean").output().unwrap();
     let v: serde_json::Value = serde_json::from_str(String::from_utf8_lossy(&o.stdout).trim()).unwrap();
     assert_eq!(v["verdict"], "fail");
@@ -60,7 +57,6 @@ fn memcheck_initcheck_racecheck_on_fixture() {
     let v = check(&exe, "clean", "all");
     assert_eq!(v["verdict"], "clean", "{}", v["findings"]);
     assert_eq!(v["launches_checked"], 3);
-    // budget: one checked launch per kernel name
     let v = check(&exe, "race", "racecheck,memcheck");
     assert!(v["errors"].as_u64().unwrap() > 0);
 }

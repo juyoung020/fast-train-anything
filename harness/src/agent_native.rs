@@ -1,22 +1,3 @@
-//! `tfa go --flow native` — Task H1: the whole native rebuild without a human.
-//!
-//! 0 doctor → 1 baseline (the one start measurement; reused when `.tfa/baseline` is complete) →
-//! 2 sol → 3 planner writes `native/contract.yaml` → `tfa contract check` (planner retries on failure) →
-//! sol again (design bound) → 4 `tfa native new --worktrees` → 5 workers fill slots in parallel (one per
-//! module with slots, cwd = its worktree; spec questions go to the planner and the answer back to the
-//! asker) → 6 merge + `cargo build --release` → 7 `tfa verify` (gate; progress read from
-//! `native/status.json` only) → repair loop (failing modules → repair agents; failures outside slot
-//! modules → `tfa bisect --modules all`, then repair or planner) → end measurement (fta-prof, once per
-//! passing build) → `tfa card audit` (`slot` items → repair agent of the owning module, `structural`
-//! items → planner re-splits the contract, `tfa native new --force` keeps surviving slot bodies) →
-//! re-verify, re-measure; the fastest passing build is kept → lint → train-eq (background) → report.
-//!
-//! Decisions use only `native/status.json` and `.tfa/audit.json` (R11). State: `.tfa/flow.json`.
-//! Agents: `--agents claude` runs `claude -p` per role (brief = `agents/<role>.md`, env `FTA_ROLE`,
-//! `FTA_MODULE`, `FTA_REFERENCE_ROOT`, hooks from `.tfa/agents/settings.json`); `--agents stub:<dir>`
-//! copies `<dir>/<role>/<key>[/r<round>]/**` into the agent's cwd instead (a file `ASK` in it is asked
-//! with `tfa spec ask`). Test/CI overrides: `FTA_FLOW_RUN` (native command line), `FTA_FLOW_BUILD`
-//! (build command, empty = skip), `FTA_FLOW_LAYERS` (verify layers), `FTA_AGENT_TIMEOUT` (s).
 use crate::audit_types::{Audit, AuditVerdict};
 use crate::native_cli::{paths, BisectArgs, CardAuditArgs, ContractCheckArgs, Env, GoNativeArgs, NativeLintArgs, NativeNewArgs, NativeReportArgs, SolArgs, SpecAskArgs, TrainEqArgs, VerifyArgs, BaselineArgs};
 use crate::result_types::{load, save, Speed};
@@ -41,7 +22,6 @@ fn parse<T: clap::Args>(argv: &[&str]) -> T {
 #[derive(Debug, Clone)]
 struct Job {
     role: &'static str,
-    /// module (worker/repair) or task name (planner: plan | answer | replan)
     key: String,
     cwd: PathBuf,
     prompt: String,
@@ -121,7 +101,6 @@ impl<'a> Flow<'a> {
         self.contract().map(|c| crate::codegen::slot_modules(&c)).unwrap_or_default()
     }
 
-    /// Native command line (verify, measurement): override, else the built binary, else the wrapper.
     fn run_cmd(&self) -> String {
         if let Ok(r) = std::env::var("FTA_FLOW_RUN") {
             if !r.trim().is_empty() {
@@ -135,9 +114,7 @@ impl<'a> Flow<'a> {
         format!("\"{}\"", self.native().join(if cfg!(windows) { "run.cmd" } else { "run" }).display())
     }
 
-    // ------------------------------------------------------------------ agents
     fn reference_roots(&self) -> String {
-        // in-place reference: every top-level entry of the project except our own outputs
         let mut v = vec![];
         if let Ok(rd) = std::fs::read_dir(&self.env.project) {
             for e in rd.flatten() {
@@ -181,11 +158,8 @@ impl<'a> Flow<'a> {
             project.display(),
             self.root.display()
         );
-        if !self.root.join("examples/cartpole-native").exists() {
-            s.push_str("Note: examples/cartpole-native/ does not exist yet; skip references to it.\n");
-        }
         if let Some(m) = module {
-            if self.a.max_repairs == 0 {
+            if role != "repair" {
                 s.push_str(&format!("Your module: {m}. Work only in your current directory (your worktree of the native repo); edit only files your module owns.\n\
                     Design once: write the code from the spec, the recorded truth and the bounds; do not build, run tests, run `tfa verify`, time or profile anything. \
                     The harness builds, verifies and measures once at the end.\n"));
@@ -226,7 +200,6 @@ impl<'a> Flow<'a> {
                 results.push(r);
             }
         }
-        // agent service unavailable (usage limit, auth): stop dispatching, finish with what exists
         for r in &results {
             let log = r["log"].as_str().and_then(|l| std::fs::read_to_string(l).ok()).unwrap_or_default();
             if r["exit"] != json!(0) && r["stub"].is_null() && (log.contains("hit your") || log.contains("limit") && log.len() < 400 || log.contains("Invalid API key") || log.contains("cannot start claude")) {
@@ -241,7 +214,6 @@ impl<'a> Flow<'a> {
         Ok(results)
     }
 
-    // ------------------------------------------------------------------ steps
     fn baseline(&mut self) -> Res<Option<Outcome>> {
         self.stage("baseline")?;
         let b = self.p(paths::BASELINE);
@@ -285,7 +257,6 @@ impl<'a> Flow<'a> {
         Ok((o.verdict == "pass", o.text))
     }
 
-    /// Planner until `tfa contract check` passes (3 tries).
     fn plan(&mut self, task_key: &str, task: String) -> Res<bool> {
         let mut extra = String::new();
         for round in 0..3 {
@@ -316,7 +287,6 @@ impl<'a> Flow<'a> {
         self.p(paths::WORKTREES).join(m)
     }
 
-    /// Bring a module's worktree up to the merged native main (fast-forward or merge).
     fn sync_wt(&self, m: &str) -> Res {
         let wt = self.wt(m);
         if !wt.exists() {
@@ -344,7 +314,6 @@ impl<'a> Flow<'a> {
         }
         let _ = git(&wt, &["checkout", "-q", "--", "status.json"]);
         git(&wt, &["add", "-A", "--", "."])?;
-        // tfa verify's own outputs never travel with the module's work
         let _ = git(&wt, &["reset", "-q", "--", "status.json", "verify.json", "verify_in", "verify_out", "Cargo.lock"]);
         if git(&wt, &["diff", "--cached", "--quiet"]).is_ok() {
             return Ok(false);
@@ -371,7 +340,6 @@ impl<'a> Flow<'a> {
             return Ok((true, String::new()));
         }
         let mut c = crate::util::command_from(&cmd, &self.native())?;
-        // run_cmd looks for native/target/release: an inherited CARGO_TARGET_DIR must not move it
         c.env("CARGO_TARGET_DIR", self.native().join("target"));
         if self.a.cpu {
             c.env("FTA_NO_CUDA", "1");
@@ -396,7 +364,6 @@ impl<'a> Flow<'a> {
             Ok(o) => self.event(json!({"verify": o.verdict, "text": crate::util::clip(&o.text, 600)})),
             Err(e) => self.event(json!({"verify_error": e})),
         }
-        // R11: the decision is status.json's
         let st = self.status().unwrap_or(Status { modules: Default::default(), written_by: String::new(), at: 0 });
         self.event(json!({"status_failing": Self::failing_modules(&st)}));
         self.save()?;
@@ -445,9 +412,6 @@ impl<'a> Flow<'a> {
             return Ok(None);
         }
         let mut speed = crate::baseline::speed_from(&summary, eps, &rel);
-        // the native runner times its own measured phase (graph launches of whole training steps, synced):
-        // `fta-final: N steps in X ms`. fta-prof infers the step from a kernel period when it finds no
-        // `fta_step` range, which can pick a sub-loop of the step; the runner's count is the step.
         let log = std::fs::read_to_string(dir.join("target.log")).unwrap_or_default();
         if let Some((n, ms)) = log.lines().filter_map(|l| {
             let r = l.strip_prefix("fta-final: ")?;
@@ -470,7 +434,6 @@ impl<'a> Flow<'a> {
         Ok(Some(speed))
     }
 
-    /// Publish round `r`'s measurement as the end measurement (`.tfa/final/{prof,speed.json}`).
     fn publish(&self, r: usize) -> Res {
         let src = self.p(&format!(".tfa/final/rounds/r{r}"));
         let dst = self.p(paths::FINAL_PROF);
@@ -489,7 +452,6 @@ impl<'a> Flow<'a> {
         load(&self.p(paths::AUDIT))
     }
 
-    // ------------------------------------------------------------------ fill + questions
     fn workers(&mut self, modules: &[String], round: usize, why: &str) -> Res {
         let mut jobs = vec![];
         for m in modules {
@@ -501,7 +463,6 @@ impl<'a> Flow<'a> {
         self.questions(round)
     }
 
-    /// Open questions → planner (answers in spec.yaml + questions.jsonl) → re-dispatch the asking workers.
     fn questions(&mut self, round: usize) -> Res {
         for qround in 0..3 {
             let qp = self.p(paths::QUESTIONS);
@@ -572,25 +533,20 @@ impl<'a> Flow<'a> {
     }
 
     fn go(&mut self) -> Res<Outcome> {
-        // 0 doctor
         self.stage("doctor")?;
         if self.stub.is_none() && crate::util::which("claude").is_none() {
             return Ok(Outcome::fail("claude not on PATH", "install Claude Code, or --agents stub:<dir>"));
         }
-        // 1 baseline, 2 sol
         if let Some(o) = self.baseline()? {
             self.save()?;
             return Ok(o);
         }
         self.stage("sol")?;
         self.sol()?;
-        // 3 plan
         self.stage("plan")?;
         let generated = self.native().join("Cargo.toml").exists();
         let (cok, ctext) = if self.p(paths::CONTRACT).exists() { self.check_contract()? } else { (false, String::new()) };
         if generated && !cok {
-            // resume after the contract rules grew: fix the existing contract, regenerate (--force keeps
-            // slot bodies of surviving kernels), workers fill what changed
             if !self.replan(&format!("`tfa contract check` fails on the existing native/contract.yaml:\n{ctext}"), 0)? {
                 self.save()?;
                 return Ok(Outcome::fail("planner: contract check never passed", "see .tfa/flow.json and tfa contract check"));
@@ -606,7 +562,6 @@ impl<'a> Flow<'a> {
             }
         }
         self.sol()?;
-        // 4 generate
         self.stage("generate")?;
         if !self.native().join("Cargo.toml").exists() {
             let o = self.native_new(false)?;
@@ -615,26 +570,21 @@ impl<'a> Flow<'a> {
                 return Ok(o);
             }
         }
-        // 5 fill
         self.stage("fill")?;
         let todo: Vec<String> = {
             let st = self.status().unwrap_or(Status { modules: Default::default(), written_by: String::new(), at: 0 });
             let bad = Self::failing_modules(&st);
             self.slot_modules().into_iter().filter(|m| bad.contains_key(m) || !st.modules.contains_key(m)).collect()
         };
-        // resume: a module whose worktree already carries agent work (committed or not) goes
-        // straight to merge/verify; the repair loop sends it back if it still fails
         let todo: Vec<String> = todo.into_iter().filter(|m| !self.wt_has_work(m)).collect();
         self.workers(&todo, 0, "")?;
 
-        // 6–8 merge, build, verify, measure, audit, repair
         let mut best: Option<(usize, f64, String)> = self.state["best"]["commit"].as_str().map(|c| {
             (self.state["best"]["round"].as_u64().unwrap_or(0) as usize, self.state["best"]["env_steps_per_s"].as_f64().unwrap_or(0.0), c.to_string())
-        }); // round, env-steps/s, commit
+        });
         let mut verified_once = false;
         let mut cycles = 0usize;
         let max = self.a.max_repairs;
-        // round numbers continue after earlier runs' (their measurements stay comparable)
         let mut measured_round = if best.is_some() {
             std::fs::read_dir(self.p(".tfa/final/rounds")).into_iter().flatten().flatten()
                 .filter_map(|e| e.file_name().to_str()?.strip_prefix('r')?.parse::<usize>().ok()).max().map(|n| n + 1).unwrap_or(0)
@@ -645,7 +595,6 @@ impl<'a> Flow<'a> {
             self.stage("build")?;
             let (built, errs) = self.build()?;
             if !built {
-                // one compile-fix pass even in design-once mode (only the compiler's first error lines)
                 if cycles >= max.max(1) || !self.state["agents_unavailable"].is_null() {
                     break;
                 }
@@ -671,7 +620,6 @@ impl<'a> Flow<'a> {
                 let mut items: BTreeMap<String, String> = bad.iter().filter(|(m, _)| slots.contains(m)).map(|(m, v)| (m.clone(), format!("tfa verify failures:\n{}", v.join("\n")))).collect();
                 let outside: Vec<String> = bad.keys().filter(|m| !slots.contains(m)).cloned().collect();
                 if !outside.is_empty() {
-                    // L2/L3 or runner failures: localize by oracle mixing
                     let mut ba: BisectArgs = parse(&["--modules", "all"]);
                     ba.run = PathBuf::from(self.run_cmd());
                     let b = crate::bisect::run(self.env, &ba);
@@ -697,7 +645,6 @@ impl<'a> Flow<'a> {
                 continue;
             }
             verified_once = true;
-            // commit the verified build (status.json included) so it can be restored
             let native = self.native();
             let _ = git(&native, &["add", "-A", "--", "."]);
             let _ = git(&native, &["-c", "user.name=tfa", "-c", "user.email=tfa@local", "commit", "-q", "-m", &format!("verified build, round {measured_round}")]);
@@ -712,7 +659,6 @@ impl<'a> Flow<'a> {
                     Ok(g) => self.event(json!({"gap": {"round": round, "step_us": g["step_us"], "design_us": g["design_us"], "x_over_design": g["x_over_design"], "kernel_sum_us": g["kernel_sum_us"], "idle_us": g["idle_us"]}})),
                     Err(e) => self.event(json!({"gap_error": e})),
                 }
-                // keep only verified improvements: a round must beat the best by more than noise (2 %)
                 if best.as_ref().map(|b| s.env_steps_per_s > b.1 * 1.02).unwrap_or(true) {
                     best = Some((round, s.env_steps_per_s, commit.clone()));
                     self.publish(round)?;
@@ -726,17 +672,14 @@ impl<'a> Flow<'a> {
                     self.event(json!({"reverted_round": round, "to_round": b.0, "commit": b.2}));
                 }
             }
-            // the gap the next repair works on is the best verified build's
             if let Some(b) = &best {
                 let _ = std::fs::copy(self.p(&format!(".tfa/final/rounds/r{}/gap.json", b.0)), self.p(".tfa/gap.json"));
             }
             self.state["best"] = json!(best.as_ref().map(|b| json!({"round": b.0, "env_steps_per_s": b.1, "commit": b.2})));
             self.save()?;
-            // audit the measurement just taken
             let au = if sp.is_some() {
                 let keep = self.p(paths::FINAL_PROF);
                 let tmp_best = best.clone();
-                // audit reads .tfa/final/prof: point it at this round
                 let _ = std::fs::remove_dir_all(&keep);
                 std::fs::create_dir_all(&keep).map_err(|e| e.to_string())?;
                 copy_into(&self.p(&format!(".tfa/final/rounds/r{round}/prof")), &keep)?;
@@ -751,8 +694,6 @@ impl<'a> Flow<'a> {
             };
             let gap: J = load(&self.p(".tfa/gap.json")).unwrap_or(J::Null);
             let gap_items = crate::gap::items(&gap);
-            // verified and measured: speed repairs only when asked for (--speed-repairs)
-            // calibrate the cost model from predicted vs measured (machine only, no agent reads it)
             if let Some(b) = &best {
                 match crate::gap::calibrate(&self.env.project, &self.p(&format!(".tfa/final/rounds/r{}/gap.json", b.0))) {
                     Ok(c) => self.event(json!({"calibration": c["summary"]})),
@@ -764,8 +705,6 @@ impl<'a> Flow<'a> {
             }
             cycles += 1;
             self.stage("repair")?;
-            // profiler step findings (gpu-idle, lock waits) go to the planner only when the measured gap
-            // confirms step-level overhead; otherwise they are profiler noise and the kernels are the gap
             let step_overhead = gap.is_null() || gap["step"]["classes"].as_array().is_some_and(|a| !a.is_empty());
             let structural: Vec<String> = au.structural().iter().filter(|_| step_overhead).map(|i| format!("{} {} {:.1}% {}: {}", i.module, i.finding, i.severity * 100.0, i.kernel.as_deref().unwrap_or("-"), i.evidence)).collect();
             let slots = self.slot_modules();
@@ -776,7 +715,6 @@ impl<'a> Flow<'a> {
                     items.insert(m.clone(), format!("audit items (bottlenecks of the end measurement; take the kernel below its lower bounds):\n{}", s.join("\n")));
                 }
             }
-            // measured gap vs the design bound, per kernel: the primary repair target
             let mut structural = structural;
             for (m, g) in &gap_items {
                 if slots.contains(m) {
@@ -802,13 +740,11 @@ impl<'a> Flow<'a> {
                 self.replan(&why, cycles)?;
             }
         }
-        // keep the fastest passing build
         if let Some((r, _, commit)) = &best {
             let native = self.native();
             let head = git(&native, &["rev-parse", "HEAD"]).unwrap_or_default();
             if &head != commit {
                 let _ = git(&native, &["reset", "-q", "--hard", commit]);
-                // worktrees too, or the next run merges the slower work straight back
                 for m in self.slot_modules() {
                     let wt = self.wt(&m);
                     if wt.exists() { let _ = git(&wt, &["reset", "-q", "--hard", commit]); }
@@ -843,7 +779,6 @@ impl<'a> Flow<'a> {
     }
 }
 
-/// One agent run (thread body): stub copy or `claude -p`.
 fn run_agent(j: &Job, stub: Option<&Path>, settings: Option<&Path>, refs: &str, root: &Path, project: &Path) -> J {
     let t0 = std::time::Instant::now();
     let module = if j.role == "planner" { None } else { Some(j.key.clone()) };
@@ -861,7 +796,6 @@ fn run_agent(j: &Job, stub: Option<&Path>, settings: Option<&Path>, refs: &str, 
             sa.module = module.clone();
             let _ = crate::spec_ask::run(&env, &sa);
         }
-        // planner stub: answer every open question with the text in ANSWER
         if let Ok(ans) = std::fs::read_to_string(src.join("ANSWER")) {
             let qp = project.join(paths::QUESTIONS);
             let rows = read_jsonl(&qp).unwrap_or_default();
@@ -918,7 +852,6 @@ fn run_agent(j: &Job, stub: Option<&Path>, settings: Option<&Path>, refs: &str, 
             None
         }
     };
-    // `--output-format json`: keep the agent's final text as the log, its token usage in the record
     let raw = std::fs::read_to_string(&log).unwrap_or_default();
     let mut usage = J::Null;
     if let Some(v) = raw.lines().rev().find_map(|l| serde_json::from_str::<J>(l.trim()).ok().filter(|v| v["type"] == "result")) {
@@ -937,17 +870,13 @@ pub fn run(env: &Env, a: &GoNativeArgs) -> Res<Outcome> {
     if stub.is_none() && a.agents != "claude" {
         return Ok(Outcome::fail(&format!("--agents {}: expected claude or stub:<dir>", a.agents), "tfa go --flow native --agents claude"));
     }
+    let _ = crate::bootstrap::bootstrap(&env.project);
     let prev: J = load(&env.path(paths::FLOW)).unwrap_or(J::Null);
     let state = json!({
         "flow": "native", "started": crate::util::now(), "agents_mode": a.agents, "entry": a.entry.clone().or_else(|| prev["entry"].as_str().map(String::from)),
         "stage": "start", "measurements": [], "agents": [], "events": [], "questions_routed": prev["questions_routed"].clone().as_array().cloned().unwrap_or_default(),
-        // a resumed run must beat the best verified build of the last run, not just its own first round
         "best": if prev["best"]["commit"].is_string() && env.path(&format!(".tfa/final/rounds/r{}/speed.json", prev["best"]["round"].as_u64().unwrap_or(0))).exists() { prev["best"].clone() } else { J::Null },
     });
-    if a.max_repairs == 0 {
-        // design once: the agents' stop hook must not build and verify behind their back
-        std::env::set_var("FTA_NO_STOP_CHECK", "1");
-    }
     let mut f = Flow { env, a, root, state, stub };
     f.save()?;
     f.go()

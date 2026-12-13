@@ -1,4 +1,3 @@
-//! A4 runner template: graph capture, sentinel verify harness, batch independence, replay, read guard.
 mod common;
 use common::*;
 use fta_core::io::{self, Json, Tensor, Tensors};
@@ -21,7 +20,6 @@ enum SimMode {
     Leaky,
 }
 
-/// Toy program: `sim_step` (module sim) writes y from x, `noise` (module policy) fills z.
 struct Toy {
     ctx: Ctx,
     mode: SimMode,
@@ -70,7 +68,6 @@ impl Slots for Toy {
         let r = match (k, self.mode) {
             (0, SimMode::Good) => tile::copy(&self.ctx, &s, y, x, Policy::Default),
             (0, SimMode::Empty) => Ok(()),
-            // env e's output lands in env e+1's row: cross-env write
             (0, SimMode::Leaky) => tile::copy(&self.ctx, &s, y.slice(4, (E - 1) * 4), x.slice(0, (E - 1) * 4), Policy::Default).and_then(|_| tile::copy(&self.ctx, &s, y.slice(0, 4), x.slice(0, 4), Policy::Default)),
             (1, _) => philox_fill(&self.ctx, &s, z, E, 1, rng[0].seed, rng[0].site, StepSrc::Host(0), Dist::Uniform),
             _ => Ok(()),
@@ -93,7 +90,6 @@ fn tmpdir(tag: &str) -> PathBuf {
     d
 }
 
-/// verify_in with one L1 case `sim_step_t0` (x staged, y output) + a truth dir next to it.
 fn stage(root: &Path, x: &[f32], replay: Option<&[f32]>) -> PathBuf {
     let vin = root.join("verify_in");
     let mut ins = Tensors::new();
@@ -109,7 +105,6 @@ fn stage(root: &Path, x: &[f32], replay: Option<&[f32]>) -> PathBuf {
         if replay.is_some() { "\"sim\"" } else { "" }
     );
     std::fs::write(vin.join("cases.json"), cases).unwrap();
-    // truth the binary must never open
     let mut t = Tensors::new();
     t.insert("sim_step/out/y@0".into(), Tensor::from_slice(vec![E, 4], x));
     io::st_write(&root.join("truth/seed0.safetensors"), &t).unwrap();
@@ -168,7 +163,6 @@ fn runner_captures_single_graph() {
     assert_eq!(r.device_step().unwrap(), 10);
     let y = r.ctx.download(r.s(), r.arena.get(r.main).slice(E * 16, E * 16).cast::<f32>()).unwrap();
     assert_eq!(y, x);
-    // full --fta-final path: verify phase (graph == eager bitwise, red zones) then measured phase
     let toy2 = Toy::new(SimMode::Good);
     let mut r2 = Runner::new(Ctx::new(Device::Cuda(0)).unwrap(), &toy2, u64::MAX, 7).unwrap();
     let st = r2.run_final(2000, 10).unwrap();
@@ -190,7 +184,6 @@ fn sentinel_left_untouched_fails() {
     assert!(y.iter().all(|&b| b == 0x7FC0_A5A5), "empty slot must leave the sentinel in every output element");
     let done = Json::parse(&std::fs::read_to_string(out.join("DONE")).unwrap()).unwrap();
     assert_eq!(done.get("cases_run").unwrap().str_list(), vec!["sim_step_t0"]);
-    // and the good slot overwrites every sentinel
     let toy = Toy::new(SimMode::Good);
     run_verify_dirs(Ctx::new(Device::Cuda(0)).unwrap(), &toy, &verify_opts(), &vin, &out).unwrap();
     assert!(read_y(&out).iter().all(|&b| b != 0x7FC0_A5A5));
@@ -218,7 +211,6 @@ fn batch_independence_detects_cross_env_write() {
 fn replay_module_substitutes_boundary_tensors() {
     let _serial = serial();
     let Some(ctx) = gpu() else { return };
-    // L1: the sim slot is empty, yet with sim replayed the output is the recorded boundary tensor
     let root = tmpdir("replay");
     let rec = randv(E * 4, 4);
     let vin = stage(&root, &randv(E * 4, 5), Some(&rec));
@@ -228,7 +220,6 @@ fn replay_module_substitutes_boundary_tensors() {
     assert_eq!(read_y(&out), rec.iter().map(|v| v.to_bits()).collect::<Vec<_>>());
     let done = Json::parse(&std::fs::read_to_string(out.join("DONE")).unwrap()).unwrap();
     assert_eq!(done.get("replay").unwrap().str_list(), vec!["sim"]);
-    // graph mode: the replayed slot becomes a copy_indexed node serving record `step`
     let mut truth = Tensors::new();
     let recs: Vec<Vec<f32>> = (0..3).map(|c| randv(E * 4, 10 + c)).collect();
     for (c, v) in recs.iter().enumerate() {
@@ -263,7 +254,6 @@ fn verify_mode_never_opens_truth() {
         assert!(p.starts_with(&canon), "verify mode read {} outside verify_in", p.display());
     }
     assert!(!log.iter().any(|p| p.to_string_lossy().contains("truth")));
-    // the read guard itself refuses truth while verify mode is active
     io::restrict_reads(Some(&vin));
     assert!(io::read_file(&root.join("truth/seed0.safetensors")).is_err());
     io::restrict_reads(None);

@@ -1,7 +1,3 @@
-//! philox part: counter-based Philox4x32-10 (device side `kernels/philox.cuh`) and
-//! [`InjectedRng`], which serves recorded random numbers behind the same call surface for
-//! verification. Counter convention: `ctr = {env, draw_block, step, site}`, `key = seed`; a value
-//! depends only on (seed, site, step, env, draw index), never on grid size or n_env. (A2)
 use crate::stream::{Ctx, Stream};
 use crate::types::*;
 
@@ -16,7 +12,6 @@ const M1: u32 = 0xCD9E8D57;
 const W0: u32 = 0x9E3779B9;
 const W1: u32 = 0xBB67AE85;
 
-/// Philox4x32-10, host version (bit-identical to the device).
 pub fn philox4x32(mut c: [u32; 4], mut k: [u32; 2]) -> [u32; 4] {
     for _ in 0..10 {
         let p0 = M0 as u64 * c[0] as u64;
@@ -35,7 +30,6 @@ fn u01_open0(x: u32) -> f32 {
     ((x >> 8) + 1) as f32 * 5.960_464_5e-8
 }
 
-/// Stable 32-bit id of an RNG site name (`reset_done.uniform`, `#2` suffixes included).
 pub fn site_id(name: &str) -> u32 {
     let mut h: u32 = 0x811c9dc5;
     for b in name.bytes() {
@@ -50,15 +44,12 @@ pub enum Dist {
     Normal = 1,
 }
 
-/// Where the step number comes from: a host constant, or the runner's device step counter plus an
-/// offset (graph replays then draw fresh, reproducible numbers each step).
 #[derive(Clone, Copy, Debug)]
 pub enum StepSrc {
     Host(u64),
     Device(Dev<StepCtl>, u64),
 }
 
-/// `out[env*k + i]` for env < n_env, i < k.
 pub fn philox_fill(ctx: &Ctx, s: &Stream, out: Dev<f32>, n_env: usize, k: usize, seed: u64, site: u32, step: StepSrc, dist: Dist) -> Res<()> {
     assert!(out.len >= n_env * k);
     if ctx.is_cpu() {
@@ -105,13 +96,9 @@ pub fn philox_fill_cpu(out: &mut [f32], n_env: usize, k: usize, seed: u64, site:
     }
 }
 
-/// Copy record `min(step, nrec-1)` of a device table `[nrec][dst.len]` into `dst`, where step comes
-/// from the device counter (capturable; shared by injected RNG and module replay).
 pub fn copy_indexed<T: Pod>(ctx: &Ctx, s: &Stream, dst: Dev<T>, table: Dev<T>, nrec: usize, step: StepSrc) -> Res<()> {
     copy_indexed_strided(ctx, s, dst, table, nrec, step, 1)
 }
-/// Like [`copy_indexed`] with record = step * `mul` + add (a kernel launched `mul` times per
-/// step, launch `add`, serves its own record each call).
 pub fn copy_indexed_strided<T: Pod>(ctx: &Ctx, s: &Stream, dst: Dev<T>, table: Dev<T>, nrec: usize, step: StepSrc, mul: u64) -> Res<()> {
     assert!(table.len >= nrec * dst.len && nrec > 0);
     assert_eq!(dst.bytes() % 4, 0, "copy_indexed: record size must be a multiple of 4 bytes");
@@ -137,21 +124,17 @@ pub fn copy_indexed_strided<T: Pod>(ctx: &Ctx, s: &Stream, dst: Dev<T>, table: D
     Ok(())
 }
 
-/// One RNG call surface for slot code: `Philox` generates, `Injected` serves recorded draws.
 pub enum Rng {
     Philox { seed: u64 },
     Injected(InjectedRng),
 }
 
-/// Recorded draws per site: a device table `[calls][n]` (uploaded once at setup from
-/// `rng/seed<s>.safetensors`, tensors `<site>@<call>`), served by the device step counter.
 pub struct InjectedRng {
-    pub sites: Vec<(u32, String, Dev<f32>, usize)>, // (site id, name, table, calls)
+    pub sites: Vec<(u32, String, Dev<f32>, usize)>,
 }
 
 impl Rng {
-    /// Fill `out[n_env*k]` for `site` at `step`.
-    pub fn fill(&self, ctx: &Ctx, s: &Stream, out: Dev<f32>, n_env: usize, k: usize, site: u32, step: StepSrc, dist: Dist) -> Res<()> {
+        pub fn fill(&self, ctx: &Ctx, s: &Stream, out: Dev<f32>, n_env: usize, k: usize, site: u32, step: StepSrc, dist: Dist) -> Res<()> {
         match self {
             Rng::Philox { seed } => philox_fill(ctx, s, out, n_env, k, *seed, site, step, dist),
             Rng::Injected(inj) => {

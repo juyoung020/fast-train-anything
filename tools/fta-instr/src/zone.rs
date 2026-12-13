@@ -1,16 +1,3 @@
-//! Zone API: `zone_begin(&LOC)` / `zone_end()` record `(rdtsc, static location)` into a
-//! per-thread single-producer/single-consumer ring. A collector thread drains all rings every
-//! 5 ms into a binary file (`FTA_ZONE_OUT`), converts nothing on the hot path, and writes
-//! location strings once per location (Tracy-style static source locations).
-//!
-//! Hot path (enabled): one relaxed load of the global state, one TLS load, `rdtsc`, a 16-byte
-//! store and a release store of the ring head. When the ring is full the event is dropped and
-//! counted; the collector then writes a RESET marker so the reader closes that thread's open
-//! zones instead of mismatching begin/end pairs.
-//!
-//! Disabled (no `FTA_ZONE_OUT` and no [`start`]): one relaxed load and a branch.
-//!
-//! File: frames `[tag u32][len u32][payload]`, see the `TAG_*` constants and [`read`].
 use crate::clock::{self, Pair, TscCal};
 use fta_prof_model::Zone;
 use std::cell::{Cell, UnsafeCell};
@@ -21,7 +8,6 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicU8, AtomicUsize, Ordering::*};
 use std::sync::{Mutex, OnceLock};
 
-/// Static source location of a zone (one per call site; its address is the location id).
 #[repr(C)]
 pub struct Loc {
     pub name: *const c_char,
@@ -38,7 +24,7 @@ pub const TAG_CAL: u32 = 3;
 pub const TAG_RESET: u32 = 4;
 const END: u64 = 1 << 63;
 
-const CAP: usize = 1 << 17; // events per thread (16 B each, 2 MiB); drained every 5 ms
+const CAP: usize = 1 << 17;
 const MASK: usize = CAP - 1;
 
 #[derive(Clone, Copy, Default)]
@@ -60,9 +46,6 @@ const OFF: u8 = 0;
 const ON: u8 = 1;
 const UNINIT: u8 = 2;
 static STATE: AtomicU8 = AtomicU8::new(UNINIT);
-/// Coarse clock mode (`FTA_ZONE_CLOCK=coarse`): a ticker thread publishes the TSC every
-/// ~`FTA_ZONE_TICK_NS` (default 1000) and zones read that shared word instead of executing
-/// `rdtsc` (microcoded, ~6.7 ns on Zen 5). Cheaper per zone, at tick resolution and one busy core.
 static COARSE: AtomicU8 = AtomicU8::new(0);
 #[repr(align(128))]
 struct Tick(AtomicU64);
@@ -71,7 +54,6 @@ static TICK: Tick = Tick(AtomicU64::new(0));
 #[inline(always)]
 fn now() -> u64 { if COARSE.load(Relaxed) != 0 { TICK.0.load(Relaxed) } else { clock::rdtsc() } }
 
-/// Switch to the coarse clock (spawns the ticker once). Returns the tick period in TSC ticks.
 pub fn use_coarse_clock(tick_ns: u64) -> u64 {
     static STARTED: OnceLock<u64> = OnceLock::new();
     let period = *STARTED.get_or_init(|| {
@@ -89,7 +71,6 @@ pub fn use_coarse_clock(tick_ns: u64) -> u64 {
     COARSE.store(1, Relaxed);
     period
 }
-/// Back to exact per-event `rdtsc`.
 pub fn use_exact_clock() { COARSE.store(0, Relaxed); }
 static RINGS: Mutex<Vec<&'static Ring>> = Mutex::new(Vec::new());
 static COLLECTOR: OnceLock<Collector> = OnceLock::new();
@@ -137,26 +118,22 @@ fn enabled() -> bool {
 fn push(a: u64, b: u64) {
     let mut r = TL.with(|c| c.get());
     if r.is_null() { r = register(); }
-    // SAFETY: rings are leaked ('static) and only this thread produces into its ring.
     let r = unsafe { &*r };
     let h = r.head.load(Relaxed);
-    if h.wrapping_sub(r.tail.load(Acquire)) >= CAP { r.dropped.store(r.dropped.load(Relaxed) + 1, Relaxed); return; } // single producer: no locked RMW
+    if h.wrapping_sub(r.tail.load(Acquire)) >= CAP { r.dropped.store(r.dropped.load(Relaxed) + 1, Relaxed); return; }
     unsafe { *r.buf.get_unchecked(h & MASK).get() = Ev { a, b }; }
     r.head.store(h.wrapping_add(1), Release);
 }
 
-/// Begin a zone at a static location.
 #[inline(always)]
 pub fn zone_begin(loc: &'static Loc) {
     if enabled() { push(now(), loc as *const Loc as u64); }
 }
-/// End the innermost open zone of this thread.
 #[inline(always)]
 pub fn zone_end() {
     if enabled() { push(now() | END, 0); }
 }
 
-/// RAII guard returned by [`zone!`](crate::zone).
 pub struct ZoneGuard(());
 impl ZoneGuard {
     #[inline(always)]
@@ -164,7 +141,6 @@ impl ZoneGuard {
 }
 impl Drop for ZoneGuard { #[inline(always)] fn drop(&mut self) { zone_end(); } }
 
-/// `let _z = fta_instr::zone!("name");` — zone until end of scope.
 #[macro_export]
 macro_rules! zone {
     ($name:literal) => {{
@@ -176,7 +152,6 @@ macro_rules! zone {
 fn frame(v: &mut Vec<u8>, tag: u32, p: &[u8]) { v.extend_from_slice(&tag.to_le_bytes()); v.extend_from_slice(&(p.len() as u32).to_le_bytes()); v.extend_from_slice(p); }
 fn cal_payload(p: &Pair) -> Vec<u8> { let mut v = Vec::with_capacity(24); for x in [p.tsc, p.ns, p.width] { v.extend_from_slice(&x.to_le_bytes()); } v }
 
-/// Start recording into `path` (also done lazily from `FTA_ZONE_OUT`). Spawns the collector.
 pub fn start(path: &Path) -> std::io::Result<()> {
     if COLLECTOR.get().is_some() { STATE.store(ON, Release); return Ok(()); }
     let f = std::fs::File::create(path)?;
@@ -207,10 +182,8 @@ pub fn start(path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Stop recording new zones (rings keep their contents until the next drain).
 pub fn stop() { STATE.store(OFF, Release); }
 
-/// Drain all rings to the file now.
 pub fn flush() { drain(false); }
 
 unsafe fn cstr(p: *const c_char) -> String { if p.is_null() { String::new() } else { std::ffi::CStr::from_ptr(p).to_string_lossy().into_owned() } }
@@ -227,7 +200,6 @@ fn drain(exiting: bool) {
         let t = r.tail.load(Relaxed);
         let n = h.wrapping_sub(t);
         if n > 0 && !full {
-            // new locations first (their strings precede the events that reference them)
             for i in 0..n {
                 let e = unsafe { *r.buf[(t.wrapping_add(i)) & MASK].get() };
                 if e.a & END == 0 && o.seen.insert(e.b) {
@@ -278,9 +250,7 @@ fn drain(exiting: bool) {
     let _ = o.w.flush();
 }
 
-// ---------------------------------------------------------------- C ABI
 
-/// C: `void fta_zone_begin(const fta_zone_loc*)` (see include/fta_zone.h).
 #[no_mangle]
 pub extern "C" fn fta_zone_begin(loc: *const Loc) {
     if enabled() && !loc.is_null() { push(clock::rdtsc(), loc as u64); }
@@ -289,23 +259,19 @@ pub extern "C" fn fta_zone_begin(loc: *const Loc) {
 pub extern "C" fn fta_zone_end() { zone_end(); }
 #[no_mangle]
 pub extern "C" fn fta_zone_flush() { flush(); }
-/// Start recording into `path` (UTF-8). Returns 0 on success.
 #[no_mangle]
 pub unsafe extern "C" fn fta_zone_start(path: *const c_char) -> i32 {
     if path.is_null() { return -1; }
     match start(Path::new(&cstr(path))) { Ok(()) => 0, Err(_) => -1 }
 }
 
-// ---------------------------------------------------------------- reader
 
 #[derive(Debug, Default, Clone)]
 pub struct ZoneFile {
     pub pid: u32,
     pub start_calib_us: u64,
-    /// loc id -> (name, file, line)
-    pub locs: HashMap<u64, (String, String, u32)>,
-    /// per thread: (tsc|END, loc) in order, with RESET markers as (u64::MAX, dropped)
-    pub threads: HashMap<u64, Vec<(u64, u64)>>,
+        pub locs: HashMap<u64, (String, String, u32)>,
+        pub threads: HashMap<u64, Vec<(u64, u64)>>,
     pub cal: Vec<Pair>,
     pub dropped: u64,
 }
@@ -325,7 +291,7 @@ pub fn parse(b: &[u8]) -> Result<ZoneFile, String> {
     while b.len() - o >= 8 {
         let tag = u32le(b, o);
         let len = u32le(b, o + 4) as usize;
-        if b.len() - o - 8 < len { break; } // truncated tail (process killed mid-write)
+        if b.len() - o - 8 < len { break; }
         let p = &b[o + 8..o + 8 + len];
         o += 8 + len;
         match tag {
@@ -354,8 +320,7 @@ pub fn parse(b: &[u8]) -> Result<ZoneFile, String> {
 impl ZoneFile {
     pub fn calibration(&self) -> TscCal { TscCal::fit(&self.cal) }
 
-    /// Match begin/end per thread into zones (host ns via the file's TSC calibration).
-    pub fn zones(&self, cal: &TscCal) -> Vec<Zone> {
+        pub fn zones(&self, cal: &TscCal) -> Vec<Zone> {
         let mut out = Vec::new();
         let mut tids: Vec<_> = self.threads.keys().copied().collect();
         tids.sort_unstable();
@@ -374,13 +339,11 @@ impl ZoneFile {
     }
 }
 
-/// Default output path helper for tools: `<dir>/zones.fzn`.
 pub fn default_path(dir: &Path) -> PathBuf { dir.join("zones.fzn") }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    // One process-wide collector: a single test exercises start/record/read and the cost bound.
     #[test]
     fn zones_roundtrip_and_cost() {
         let dir = std::env::temp_dir().join(format!("fta-zone-test-{}", std::process::id()));
@@ -393,14 +356,12 @@ mod tests {
         }
         let h = std::thread::spawn(|| { let _t = crate::zone!("other-thread"); std::thread::sleep(std::time::Duration::from_millis(2)); });
         h.join().unwrap();
-        // cost 1: tight loop of empty zones (fits in the ring: nothing dropped)
         flush();
         let n_tight = 40_000u64;
         let t = std::time::Instant::now();
         for _ in 0..n_tight { let _z = crate::zone!("empty"); }
         let tight = t.elapsed().as_nanos() as f64 / n_tight as f64;
         flush();
-        // cost 2: incremental cost around ~100 ns of real work (rate below the drain capacity)
         let n = 1_000_000u64;
         let work = |x: u64| { let mut v = x; for _ in 0..60 { v = std::hint::black_box(v.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)); } v };
         let mut s = 0u64;
@@ -418,7 +379,6 @@ mod tests {
         std::hint::black_box(s);
         eprintln!("zone cost: tight loop {tight:.2} ns/zone (begin+end), incremental {best:.2} ns/zone");
         flush();
-        // coarse clock: shared ticker word instead of rdtsc
         let period = use_coarse_clock(1000);
         let t = std::time::Instant::now();
         for _ in 0..n_tight { let _z = crate::zone!("empty-coarse"); }
@@ -447,12 +407,7 @@ mod tests {
         eprintln!("recorded {} zones (empty {tight_n}, work {work_n}), dropped {} events, calibration {} pairs resid {:.0} ns", zs.len(), z.dropped, z.cal.len(), cal.resid_ns);
         assert_eq!(tight_n, n_tight);
         assert!(work_n * 2 + z.dropped + 64 >= 3 * 2 * n, "every zone recorded or counted as dropped");
-        // Target: < 10 ns/zone. Exact mode reads rdtsc twice per zone; on Zen 5 one rdtsc costs
-        // 6.7 ns, so exact zones cannot reach 10 ns here (measured 13-18 ns back to back, bounded
-        // to catch regressions). The coarse clock meets the target at ~1 us resolution.
         assert!(tight < 30.0, "tight-loop zone cost {tight:.2} ns");
-        // (the incremental cost next to real work is mostly hidden by out-of-order execution;
-        // the back-to-back tight loop is the honest per-zone cost)
         assert!(best < 16.0, "incremental zone cost {best:.2} ns");
         assert!(tight_c < 10.0, "coarse-clock zone cost {tight_c:.2} ns (target < 10 ns)");
         let c20 = zs.iter().find(|x| x.name == "coarse-20us").unwrap();

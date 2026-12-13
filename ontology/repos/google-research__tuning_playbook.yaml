@@ -72,7 +72,7 @@ techniques:
     pitfalls:
       - "짧은 지평 편향(short-horizon bias) — lr·decay 류는 짧은 시도 결과가 긴 시도로 잘 안 옮겨짐"
       - "라운드 사이 lr 스케줄을 늘릴 때 스케줄 모양 그대로 늘리는 실수 주의"
-    training_use: 공중전·카트 RL 처럼 한 시도가 몇 시간이면, 짧은 시도로 구조·보상 후보를 거르고 최종 2~3개만 길게.
+    training_use: 한 시도가 몇 시간 걸리는 학습이면, 짧은 시도로 구조·보상 후보를 거르고 최종 2~3개만 길게.
   - id: sampled-periodic-eval-set
     new: false
     name: 주기 평가는 시간 간격 아닌 스텝 간격, 전체 평가셋 대신 편향 없는 표본 — 평가 배치는 학습 배치 이상(활성값 저장 불필요)

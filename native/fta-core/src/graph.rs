@@ -1,10 +1,4 @@
-//! CUDA Graph capture of the whole training iteration and replay. (Task A1)
-//!
-//! `Graph::capture(ctx, stream, arena, |s| enqueue one step)` records everything the closure
-//! enqueues (on `stream` and on side streams joined by events) into one executable graph and
-//! stores the arena census (base pointer + offsets). `launch` replays it with one API call;
 //! debug builds assert the arena census is unchanged before each launch. Capture refuses an
-//! unfrozen arena. CPU contexts have no graphs: the runner calls the step directly.
 use crate::arena::Arena;
 use crate::guard::{self, Kind};
 use crate::stream::{Ctx, Stream};
@@ -19,8 +13,7 @@ unsafe impl Send for Graph {}
 unsafe impl Sync for Graph {}
 
 impl Graph {
-    /// Capture one step. The closure must only enqueue work (no sync, no allocation, no host read).
-    #[track_caller]
+        #[track_caller]
     pub fn capture(ctx: &Ctx, s: &Stream, arena: &Arena, f: impl FnOnce(&Stream) -> Res<()>) -> Res<Graph> {
         if ctx.is_cpu() {
             crate::fta_bail!("graph: CPU context has no CUDA graphs (call the step directly)");
@@ -51,8 +44,7 @@ impl Graph {
         }
     }
 
-    /// Replay the captured step (one API call, counted as one launch).
-    pub fn launch(&self, s: &Stream) -> Res<()> {
+        pub fn launch(&self, s: &Stream) -> Res<()> {
         guard::note(Kind::Launch);
         #[cfg(fta_cuda)]
         ck(unsafe { sys::fta_graph_launch(self.exec, s.raw()) }, "cudaGraphLaunch")?;
@@ -61,8 +53,7 @@ impl Graph {
     }
 
     /// Launch after asserting the arena did not move since capture (debug builds check; release
-    /// builds skip the hash).
-    pub fn launch_checked(&self, s: &Stream, arena: &Arena) -> Res<()> {
+        pub fn launch_checked(&self, s: &Stream, arena: &Arena) -> Res<()> {
         if cfg!(debug_assertions) && arena.census() != self.census {
             crate::fta_bail!("graph: arena base/layout changed since capture (re-capture or keep buffers fixed)");
         }

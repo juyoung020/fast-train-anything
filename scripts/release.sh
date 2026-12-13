@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 # Maintainer: build this platform's binaries and attach them to GitHub release v<version>
-# (private repo juyoung020/fast-train-anything; creates the release if missing). Run once per OS.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 bash "$ROOT/scripts/install.sh" --build-only --force

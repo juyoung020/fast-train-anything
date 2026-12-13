@@ -1,4 +1,3 @@
-//! T0: fta-prof reads the harness fixture contract (shared field names).
 #[test]
 fn fta_prof_reads_fixture_contract() {
     let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../harness/tests/fixtures/cartpole_ppo/contract.yaml");

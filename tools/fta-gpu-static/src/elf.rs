@@ -1,5 +1,3 @@
-//! Minimal little-endian ELF64 reader, enough for CUDA cubins.
-
 pub const EM_CUDA: u16 = 190;
 pub const SHT_SYMTAB: u32 = 2;
 
@@ -46,7 +44,6 @@ fn cstr(d: &[u8], off: usize) -> String {
     String::from_utf8_lossy(&s[..end]).into_owned()
 }
 
-/// Total size of an ELF image starting at `d[0]` (max of section/header table ends).
 pub fn image_len(d: &[u8]) -> Option<usize> {
     if d.len() < 64 || &d[..4] != b"\x7fELF" || d[4] != 2 || d[5] != 1 { return None; }
     let shoff = u64le(d, 0x28)? as usize;
@@ -60,7 +57,7 @@ pub fn image_len(d: &[u8]) -> Option<usize> {
     for i in 0..shnum {
         let b = shoff + i * shentsize;
         let ty = u32le(d, b + 4)?;
-        if ty == 8 { continue; } // NOBITS
+        if ty == 8 { continue; }
         let off = u64le(d, b + 0x18)? as usize;
         let sz = u64le(d, b + 0x20)? as usize;
         end = end.max(off + sz);
@@ -129,9 +126,7 @@ impl<'a> Elf<'a> {
         self.data.get(a..a.saturating_add(s.size as usize)).unwrap_or(&[])
     }
 
-    /// SM version (e.g. 120) encoded in e_flags. Newer ABI (CUDA 12.x+) keeps it in
-    /// bits 8..16, older ABI in bits 0..8.
-    pub fn sm_arch(&self) -> u32 {
+            pub fn sm_arch(&self) -> u32 {
         let new = (self.e_flags >> 8) & 0xff;
         let old = self.e_flags & 0xff;
         if (20..=200).contains(&new) && !(20..=200).contains(&old) { new }

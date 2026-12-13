@@ -1,34 +1,3 @@
-//! `tfa verify` — Task F1: the adversarial gate. Interface: skills/training-fast-anything/interfaces.md.
-//!
-//! This process is the only one that reads truth. It stages inputs only (`verify_in/`), lets the
-//! native binary (a separate process, `--fta-verify`) write `verify_out/`, and compares.
-//!
-//! Defences against a fast-but-wrong kernel:
-//! - outputs are prefilled with sentinels by the binary; a sentinel left (NaN where truth is finite,
-//!   or 0xA5 bytes) is reported as "output never written" — skipped compute cannot pass;
-//! - every L1 case also runs as `<case>~env<e>`: env `e`'s inputs are replaced by another env's
-//!   inputs; every other env must still match its own truth (cross-batch leakage) and env `e` must
-//!   follow its new inputs (cached output) unless the case injects RNG;
-//! - every L1 case also runs as `<case>~h<s>` on each held-out seed (`heldout/`, never staged into a
-//!   worker's view with expected values) — memorised / seed-overfit outputs fail there;
-//! - the problem size is the spec's (`problem_size` must equal the contract dims);
-//! - tolerance per element: `|native − ref_hi| ≤ k·|ref_lowp − ref_hi| + 4 ULP(dtype, |ref_hi|)`,
-//!   `k = 2`; integer / bool buffers match exactly; only without any low-precision record the fixed
-//!   table in `numerics.rs` applies;
-//! - `native/status.json` is written only here and only by an authoritative run (full case set, no
-//!   flags off, no replay). `--fast` / `--case` runs may only clear `pass`, never set it. A status file
-//!   changed by anyone else since the last write (sha in `.tfa/status.sha256`) is reset to all-fail.
-//!
-//! L2 (`l2/seed<s>`): the binary runs `iters` training iterations from seed `s` with injected RNG and
-//! writes the env-step functions' outputs (truth names) to `verify_out/l2/seed<s>.safetensors`.
-//! Calls `< horizon.h` are compared element-wise like L1, later calls pooled per tensor and compared as
-//! distributions (two-sample KS, p ≥ 0.01). L3 (`l3`): the binary writes the spec invariants
-//! (`ep_return`, `ep_len`, `inv/*`) to `verify_out/l3.safetensors`; each is KS-compared with
-//! `truth/l3.safetensors`.
-//!
-//! Oracle mixing (`--replay m,..`): for a case of a replayed module the expected outputs of that
-//! case are staged as `verify_in/replay/<case>.safetensors` (keys = output buffer keys); L2/L3 get the
-//! truth files under `verify_in/replay/`. Replay and flags-off runs never touch status.
 use crate::contract_types::{Contract, DType, Dim, L1Case};
 use crate::native_cli::{paths, Env, VerifyArgs};
 use crate::result_types::{self as rt, LayerResult, Mismatch, StagedCase, StagedCases, VerifyDone, VerifyReport};
@@ -40,16 +9,10 @@ use serde_json::{json, Value as J};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
-/// tolerance multiplier on the reference's own low-precision error
 pub const K: f64 = 2.0;
-/// ULPs added to every float limit
 pub const ATOL_ULP: f64 = 4.0;
-/// KS acceptance level (L2 after the horizon, L3)
 pub const KS_P: f64 = 0.01;
 
-// =====================================================================================
-// safetensors (minimal reader / writer; no extra dependency)
-// =====================================================================================
 pub mod st {
     use super::*;
 
@@ -143,13 +106,11 @@ pub mod st {
             }
             T { dtype, shape, data }
         }
-        /// element `i` is the sentinel byte pattern (0xA5 in every byte)
-        pub fn a5(&self, i: usize) -> bool {
+                pub fn a5(&self, i: usize) -> bool {
             let w = self.dtype.bytes();
             self.data[i * w..(i + 1) * w].iter().all(|&b| b == 0xA5)
         }
-        /// row `i` of the first dimension
-        pub fn row(&self, i: usize) -> Res<T> {
+                pub fn row(&self, i: usize) -> Res<T> {
             if self.shape.is_empty() || i >= self.shape[0] {
                 return Err(format!("row {i} out of range for shape {:?}", self.shape));
             }
@@ -157,8 +118,7 @@ pub mod st {
             let w = self.dtype.bytes();
             Ok(T { dtype: self.dtype, shape: self.shape[1..].to_vec(), data: self.data[i * rest * w..(i + 1) * rest * w].to_vec() })
         }
-        /// copy every element whose index along `axis` is `src` onto index `dst`
-        pub fn copy_slice(&mut self, axis: usize, src: usize, dst: usize) {
+                pub fn copy_slice(&mut self, axis: usize, src: usize, dst: usize) {
             let w = self.dtype.bytes();
             let inner: usize = self.shape[axis + 1..].iter().product::<usize>() * w;
             let outer: usize = self.shape[..axis].iter().product();
@@ -170,8 +130,7 @@ pub mod st {
                 self.data[d..d + inner].copy_from_slice(&tmp);
             }
         }
-        /// index along `axis` of flat element `i`
-        pub fn axis_index(&self, axis: usize, i: usize) -> usize {
+                pub fn axis_index(&self, axis: usize, i: usize) -> usize {
             let inner: usize = self.shape[axis + 1..].iter().product();
             (i / inner.max(1)) % self.shape[axis].max(1)
         }
@@ -240,10 +199,6 @@ pub mod st {
 }
 use st::{Tensors, T};
 
-// =====================================================================================
-// statistics
-// =====================================================================================
-/// Two-sample Kolmogorov–Smirnov: (D, asymptotic p-value).
 pub fn ks_2samp(a: &[f64], b: &[f64]) -> (f64, f64) {
     if a.is_empty() || b.is_empty() {
         return (1.0, 0.0);
@@ -280,7 +235,6 @@ pub fn ks_2samp(a: &[f64], b: &[f64]) -> (f64, f64) {
     (d, p.clamp(0.0, 1.0))
 }
 
-/// Size of one unit in the last place of `|x|` in dtype `d` (0 for integer types).
 pub fn ulp_of(x: f64, d: DType) -> f64 {
     let a = x.abs();
     if !a.is_finite() {
@@ -301,14 +255,10 @@ pub fn ulp_of(x: f64, d: DType) -> f64 {
     }
 }
 
-// =====================================================================================
-// plan
-// =====================================================================================
 #[derive(Debug, Clone, PartialEq)]
 enum Var {
     Visible,
-    /// env `e` takes env `src`'s inputs
-    Env { e: usize, src: usize },
+        Env { e: usize, src: usize },
     Held(u64),
 }
 
@@ -330,12 +280,9 @@ struct Ctx {
     visible_seed: u64,
     heldout_seeds: Vec<u64>,
     files: HashMap<PathBuf, Option<Tensors>>,
-    /// truth elements the reference itself cannot reproduce (read before written; `truth/roots.json`
-    /// `nondeterministic`), keyed `<fn>/<var>`: masked NaN in every truth file, never compared, staged as 0
-    masks: HashMap<String, BTreeSet<usize>>,
+            masks: HashMap<String, BTreeSet<usize>>,
 }
 
-/// `truth/roots.json`: `{"<fn>/<var>": {"names": [..], "nondeterministic": [..]}}` -> element indices to skip.
 fn load_masks(truth_dir: &Path) -> HashMap<String, BTreeSet<usize>> {
     let mut m = HashMap::new();
     let Ok(j) = crate::util::read_json(&truth_dir.join("roots.json")) else { return m };
@@ -397,14 +344,12 @@ impl Ctx {
     fn tensor(&mut self, p: &Path, name: &str) -> Option<T> {
         self.file(p).and_then(|f| f.get(name).cloned())
     }
-    /// masked element indices of truth tensor `<fn>/in|out/<var>@<call>`
-    fn mask(&self, tn: &str) -> Option<&BTreeSet<usize>> {
+        fn mask(&self, tn: &str) -> Option<&BTreeSet<usize>> {
         let b = tn.split('@').next().unwrap_or(tn);
         let key = b.replacen("/in/", "/", 1).replacen("/out/", "/", 1);
         self.masks.get(&key)
     }
-    /// a staged input: masked (unreproducible, NaN in truth) elements become 0 so they cannot poison the native
-    fn unmask(&self, tn: &str, mut t: T) -> T {
+        fn unmask(&self, tn: &str, mut t: T) -> T {
         if let Some(m) = self.mask(tn) {
             if t.dtype.is_float() {
                 let mut v = t.to_f64();
@@ -418,8 +363,7 @@ impl Ctx {
         }
         t
     }
-    /// axis of the env dimension of buffer key `k` (logical shape; a `[i]` key drops the first dim)
-    fn env_axis(&self, k: &str) -> Option<usize> {
+        fn env_axis(&self, k: &str) -> Option<usize> {
         let (b, row) = split_key(k);
         let buf = self.contract.buffer(&b)?;
         let shape: &[Dim] = if row.is_some() { buf.shape.get(1..)? } else { &buf.shape };
@@ -449,8 +393,6 @@ fn var_suffix(v: &Var) -> String {
     }
 }
 
-/// Staged inputs carry the contract buffer's dtype (the reference may record f64 / i64 / bool where the
-/// contract chose f32 / i32): the native binary uploads bytes as they are. A 0-d truth becomes `[1]`.
 fn to_buffer_dtype(cx: &Ctx, k: &str, t: T) -> T {
     let Some(dt) = cx.dtype(k) else { return t };
     if t.dtype == dt && !t.shape.is_empty() {
@@ -460,7 +402,6 @@ fn to_buffer_dtype(cx: &Ctx, k: &str, t: T) -> T {
     T::from_f64(dt, shape, &t.to_f64())
 }
 
-/// logical shape of buffer key `k` (a `[i]` key drops the first dim)
 fn logical_shape(cx: &Ctx, k: &str) -> Option<Vec<usize>> {
     let (b, row) = split_key(k);
     let buf = cx.contract.buffer(&b)?;
@@ -468,8 +409,6 @@ fn logical_shape(cx: &Ctx, k: &str) -> Option<Vec<usize>> {
     dims.iter().map(|d| cx.contract.eval(d).ok().map(|x| x as usize)).collect()
 }
 
-/// Truth recorded flat (e.g. `[n*4]`) for a buffer the contract shapes `[n_env, n]`: same elements,
-/// row-major, so view the truth in the buffer's logical shape before env swaps and comparison.
 fn to_logical_shape(cx: &Ctx, k: &str, mut t: T) -> T {
     if let Some(ls) = logical_shape(cx, k) {
         if !ls.is_empty() && ls != t.shape && ls.iter().product::<usize>() == t.numel() {
@@ -479,8 +418,6 @@ fn to_logical_shape(cx: &Ctx, k: &str, mut t: T) -> T {
     t
 }
 
-/// Truth name for key `k` under variant `v`: a per-env row key `b[e]` (buffer whose first dim is
-/// n_env, split into one key per env) takes env `src`'s truth (`b[src]`) when the case maps it.
 fn var_tn<'a>(cx: &Ctx, v: &Var, k: &str, map: &'a BTreeMap<String, String>, tn: &'a str) -> &'a str {
     if let Var::Env { e, src } = v {
         let (b, row) = split_key(k);
@@ -496,7 +433,6 @@ fn var_tn<'a>(cx: &Ctx, v: &Var, k: &str, map: &'a BTreeMap<String, String>, tn:
     tn
 }
 
-/// Apply a variant's env swap to tensor `t` stored under buffer key `k`.
 fn apply_var(cx: &Ctx, v: &Var, k: &str, t: T) -> T {
     let mut t = to_logical_shape(cx, k, t);
     if let Var::Env { e, src } = v {
@@ -523,7 +459,6 @@ fn load_ctx(env: &Env, a: &VerifyArgs) -> Res<Ctx> {
     Ok(Ctx { contract, spec, n_env, truth_dir, lowp_dir: env.path(&a.truth_lowp), heldout_dir, rng_dir: env.path(&a.rng), visible_seed, heldout_seeds, files: HashMap::new(), masks })
 }
 
-/// Problem size fixed by the spec: every `problem_size` entry that is a contract dim must match.
 fn check_problem_size(cx: &Ctx) -> Vec<String> {
     let mut bad = vec![];
     if let Some(s) = &cx.spec {
@@ -571,7 +506,6 @@ fn plan(cx: &mut Ctx, sel: &Sel) -> Res<Vec<Planned>> {
     if sel.layers.iter().any(|l| l == "L1") {
         let mut cases: Vec<L1Case> = cx.contract.l1_cases.iter().filter(|c| sel.module.as_ref().map(|m| &c.module == m).unwrap_or(true)).cloned().collect();
         if sel.fast {
-            // deterministic per-agent sample: half of each module's cases (at least one)
             let agent = std::env::var("FTA_MODULE").unwrap_or_default();
             let mut by: BTreeMap<String, Vec<L1Case>> = BTreeMap::new();
             for c in cases {
@@ -635,15 +569,11 @@ fn plan(cx: &mut Ctx, sel: &Sel) -> Res<Vec<Planned>> {
     Ok(out)
 }
 
-/// Truth names L2 compares: outputs of the spec's env-step functions present in that seed's file.
-/// Reference calls made before training for the function of truth name `tn` (`<fn>/out/<x>@<c>`).
 fn pre_calls(cx: &Ctx, tn: &str) -> u64 {
     let f = tn.split('/').next().unwrap_or("");
     cx.spec.as_ref().and_then(|s| s.step_fns.iter().find(|x| x.name == f)).map(|x| x.calls_before_training).unwrap_or(0)
 }
 
-/// Reference tensor recorded by native L2 call `tn`: setup kernels made the pre-training calls, so the
-/// binary's call `c` (counted from the first training step) is the reference's `c + calls_before_training`.
 fn ref_name(cx: &Ctx, tn: &str) -> String {
     let (b, c) = tn.rsplit_once('@').unwrap_or((tn, "0"));
     format!("{b}@{}", c.parse::<u64>().unwrap_or(0) + pre_calls(cx, tn))
@@ -651,14 +581,12 @@ fn ref_name(cx: &Ctx, tn: &str) -> String {
 
 fn l2_names(cx: &mut Ctx, seed: u64, held: bool) -> Vec<String> {
     let fns: Vec<String> = cx.spec.as_ref().map(|s| s.step_fns.iter().filter(|f| f.clock == "env_step").map(|f| format!("{}/out/", f.name)).collect()).unwrap_or_default();
-    // only tensors some contract buffer holds (the binary records exactly those)
     let mapped: BTreeSet<String> = crate::codegen::l2_outputs(&cx.contract).into_values().flatten().map(|(t, _)| t).collect();
     let p = cx.hi_path(seed, held);
     let mut v: Vec<String> = cx
         .file(&p)
         .map(|f| f.keys().filter(|k| fns.iter().any(|p| k.starts_with(p.as_str())) && (mapped.is_empty() || mapped.contains(k.split('@').next().unwrap_or("")))).cloned().collect())
         .unwrap_or_default();
-    // native names: call numbers counted from the first training step
     let v0 = std::mem::take(&mut v);
     v = v0
         .into_iter()
@@ -685,13 +613,6 @@ fn call_of(name: &str) -> u64 {
     name.rsplit_once('@').and_then(|(_, c)| c.parse().ok()).unwrap_or(0)
 }
 
-// =====================================================================================
-// stage
-// =====================================================================================
-/// Starting value of an L2 buffer with `truth: <fn>/in|out/<x>`. One call's tensor is the whole buffer
-/// (`@0`, the state setup produced), unless the buffer holds R > 1 such tensors (one per env, the reference
-/// stepping its envs one call at a time): then row r is the input of the first training call of env r,
-/// `in@(pre + r*stride)` with `stride` = training calls per step / R (envs stepped in order within a step).
 fn l2_start(cx: &mut Ctx, hi: &Path, b: &crate::contract_types::Buffer, tn: &str) -> Res<Option<T>> {
     let Some(t0) = cx.tensor(hi, &format!("{tn}@0")) else { return Ok(None) };
     let shape: Vec<usize> = b.shape.iter().map(|d| cx.contract.eval(d).map(|x| x as usize)).collect::<Res<_>>()?;
@@ -779,7 +700,6 @@ fn stage(cx: &mut Ctx, plan: &mut [Planned], in_dir: &Path, replay: &[String]) -
         }
     }
     if !replay.is_empty() {
-        // L2/L3 oracle: the recorded runs themselves
         let d = in_dir.join("replay");
         std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
         for (src, dst) in [(cx.truth_dir.clone(), "truth"), (cx.heldout_dir.clone(), "heldout")] {
@@ -792,8 +712,6 @@ fn stage(cx: &mut Ctx, plan: &mut [Planned], in_dir: &Path, replay: &[String]) -
         }
     }
     let cases = StagedCases { cases: plan.iter().map(|p| p.staged.clone()).collect(), replay: replay.to_vec(), rng_dir: "rng".into() };
-    // writers may add fields: L1 cases also carry the contract's `index` (enclosing repeat index) and
-    // `rng_calls` (every RNG site of the case's kernels -> call whose draws to inject; unlisted = 0)
     let mut v = serde_json::to_value(&cases).map_err(|e| e.to_string())?;
     if let Some(arr) = v["cases"].as_array_mut() {
         for (c, p) in arr.iter_mut().zip(plan.iter()) {
@@ -817,14 +735,10 @@ fn stage(cx: &mut Ctx, plan: &mut [Planned], in_dir: &Path, replay: &[String]) -
     crate::util::write_json(&in_dir.join("cases.json"), &v)
 }
 
-// =====================================================================================
-// run the native binary (separate process)
-// =====================================================================================
 fn run_native(env: &Env, bin: &Path, in_dir: &Path, out_dir: &Path, flags_off: &str, replay: &[String]) -> Res<String> {
     if out_dir.exists() {
         std::fs::remove_dir_all(out_dir).map_err(|e| format!("{}: {e}", out_dir.display()))?;
     }
-    // a path (relative to the project) or a command line such as `python fake_native.py`
     let p = env.path(bin);
     let s = if p.is_file() { format!("\"{}\"", p.display()) } else { bin.to_string_lossy().to_string() };
     let mut c = crate::util::command_from(&s, &env.project)?;
@@ -858,9 +772,6 @@ fn run_native(env: &Env, bin: &Path, in_dir: &Path, out_dir: &Path, flags_off: &
     Ok(tail)
 }
 
-// =====================================================================================
-// compare
-// =====================================================================================
 #[derive(Debug, Clone, Default)]
 struct BufCmp {
     key: String,
@@ -871,7 +782,7 @@ struct BufCmp {
     total: usize,
     unchanged_from_input: bool,
     bad_envs: BTreeSet<usize>,
-    first: Option<(usize, Vec<u64>, f64, f64, f64, f64)>, // flat, index, got, want, err, limit
+    first: Option<(usize, Vec<u64>, f64, f64, f64, f64)>,
     max_ratio: f64,
     env_axis: Option<usize>,
 }
@@ -1026,7 +937,6 @@ fn compare_l1(cx: &mut Ctx, case: &L1Case, vars: &[&Planned], out_dir: &Path, do
                     _ => Lo::None,
                 },
             };
-            // in-place buffer: the input staged under the same key
             let input = case.inputs.get(k).map(|itn| var_tn(cx, &p.var, k, &case.inputs, itn)).and_then(|itn| cx.tensor(&hi_p, itn)).map(|t| apply_var(cx, &p.var, k, t));
             let skip = match p.var {
                 Var::Env { e, .. } if uses_rng => ax.map(|a| (a, e)),
@@ -1055,7 +965,6 @@ fn compare_l1(cx: &mut Ctx, case: &L1Case, vars: &[&Planned], out_dir: &Path, do
 fn l1_mismatch(cx: &Ctx, case: &L1Case, vr: &[VarResult], uses_rng: bool) -> Mismatch {
     let vis_ok = vr.iter().filter(|v| v.var == Var::Visible).all(|v| v.pass);
     let env_ok = vr.iter().filter(|v| matches!(v.var, Var::Env { .. })).all(|v| v.pass);
-    // priority: errors/missing/sentinel anywhere, then visible, env, held-out
     let pick = vr
         .iter()
         .find(|v| !v.pass && (v.error.is_some() || v.bufs.iter().any(|b| b.missing || b.sentinel > 0 || b.shape_bad.is_some())))
@@ -1135,8 +1044,6 @@ fn l1_mismatch(cx: &Ctx, case: &L1Case, vr: &[VarResult], uses_rng: bool) -> Mis
     m
 }
 
-/// `<fn>/out/<x>/all@<launch>`: a buffer holding R consecutive reference calls, recorded whole after each
-/// launch (codegen `<buf>[*]`) -> `<fn>/out/<x>@<launch*R + j>`, one tensor per call, in buffer row-major order.
 fn split_all(cx: &mut Ctx, hi_p: &Path, outs: Tensors) -> Tensors {
     let mut r = Tensors::new();
     for (k, t) in outs {
@@ -1199,7 +1106,6 @@ fn compare_l2(cx: &mut Ctx, p: &Planned, out_dir: &Path, horizon: u64) -> CaseRe
                     _ => Lo::None,
                 },
             };
-            // precision of the comparison = what the native computes in (its output dtype)
             let dt = got.map(|g| g.dtype).filter(|d| d.is_float()).unwrap_or(hi.dtype);
             let mask = cx.mask(&rn).cloned();
             let b = compare_buf(tn, got, &hi, &lo, dt, None, None, None, None, mask.as_ref());
@@ -1226,7 +1132,6 @@ fn compare_l2(cx: &mut Ctx, p: &Planned, out_dir: &Path, horizon: u64) -> CaseRe
             let base = tn.split('@').next().unwrap_or(tn).to_string();
             let mask = cx.mask(&rn).cloned().unwrap_or_default();
             let keep = |v: Vec<f64>| -> Vec<f64> { v.into_iter().enumerate().filter(|(i, _)| !mask.contains(i)).map(|(_, x)| x).collect() };
-            // the reference's own spread after the horizon: its recorded seeds over the same calls
             let mut seeds: Vec<(u64, bool)> = vec![(cx.visible_seed, false)];
             seeds.extend(cx.heldout_seeds.iter().map(|x| (*x, true)));
             for (i, (sd, held)) in seeds.into_iter().enumerate() {
@@ -1254,8 +1159,6 @@ fn compare_l2(cx: &mut Ctx, p: &Planned, out_dir: &Path, horizon: u64) -> CaseRe
     let mut ks = serde_json::Map::new();
     for (base, (a, b)) in &pools {
         let (d, pv) = ks_2samp(a, b);
-        // steps of one trajectory are not iid: a bare KS p-value rejects the reference against its own
-        // other seeds. With >= 2 recorded seeds the bound is the largest KS distance between them.
         let rp: Vec<&Vec<f64>> = ref_pools.get(base).map(|v| v.iter().filter(|x| !x.is_empty()).collect()).unwrap_or_default();
         let d_ref = if rp.len() >= 2 {
             let mut mx = 0.0f64;
@@ -1268,8 +1171,6 @@ fn compare_l2(cx: &mut Ctx, p: &Planned, out_dir: &Path, horizon: u64) -> CaseRe
         } else {
             None
         };
-        // native = one more exchangeable run: its median distance to the reference seeds (as in L3), not
-        // its distance to one seed (that alone exceeds the max of 3 reference pairs ~1 time in 4 by chance)
         let d_med = if rp.len() >= 2 {
             let mut v: Vec<f64> = rp.iter().map(|r| ks_2samp(a, r).0).collect();
             v.sort_by(|x, y| x.total_cmp(y));
@@ -1321,9 +1222,6 @@ fn compare_l3(cx: &mut Ctx, p: &Planned, out_dir: &Path) -> CaseResult {
         let (a, b) = (g.to_f64(), t.to_f64());
         let (d, pv) = ks_2samp(&a, &b);
         let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len().max(1) as f64;
-        // the reference's own seed-to-seed spread (heldout/l3_seed<S>): episodes of one run are not iid,
-        // so a KS p-value alone rejects the reference against itself. With >= 2 reference seeds the native
-        // run passes when its median KS distance to them is within the largest distance between them.
         let mut refs: Vec<Vec<f64>> = vec![b.clone()];
         for s in cx.heldout_seeds.clone() {
             if let Some(v) = cx.file(&cx.heldout_dir.join(format!("l3_seed{s}.safetensors"))).and_then(|f| f.get(n)).map(|t| t.to_f64()) {
@@ -1356,9 +1254,6 @@ fn compare_l3(cx: &mut Ctx, p: &Planned, out_dir: &Path) -> CaseResult {
     CaseResult { base: "l3".into(), layer: "L3".into(), module: "runner".into(), pass: m.is_none(), mismatch: m, vars: vec![], details: json!({"ks": ks}) }
 }
 
-// =====================================================================================
-// output
-// =====================================================================================
 fn g(x: f64) -> String {
     if x == 0.0 {
         "0".into()
@@ -1369,7 +1264,6 @@ fn g(x: f64) -> String {
     }
 }
 
-/// The R8 FAIL line of a mismatch.
 pub fn fail_line(m: &Mismatch) -> String {
     let mut s = format!("FAIL {} {}.{}", m.layer, m.module, m.case);
     if let Some(b) = &m.buffer {
@@ -1412,7 +1306,6 @@ fn write_status(env: &Env, a: &VerifyArgs, cx: &Ctx, results: &[CaseResult], aut
                     s
                 }
                 Ok(mut s) => {
-                    // not our last write (generated by `native new`, or edited): keep the case list, drop every pass
                     let edited = shap.exists();
                     for m in s.modules.values_mut() {
                         for c in &mut m.cases {
@@ -1474,13 +1367,11 @@ fn write_status(env: &Env, a: &VerifyArgs, cx: &Ctx, results: &[CaseResult], aut
     Ok(note)
 }
 
-/// Result of one verification run (also used by bisect / flow).
 pub struct RunResult {
     pub report: VerifyReport,
     pub text: String,
 }
 
-/// Everything `tfa verify` does; `write_status = false` for bisect trials.
 pub fn verify(env: &Env, a: &VerifyArgs, may_write_status: bool) -> Res<RunResult> {
     let mut cx = load_ctx(env, a)?;
     let sel = sel_from(a);
@@ -1497,8 +1388,6 @@ pub fn verify(env: &Env, a: &VerifyArgs, may_write_status: bool) -> Res<RunResul
     }
     let mut plan = plan(&mut cx, &sel)?;
     if plan.is_empty() && sel.module.is_some() && sel.case.is_none() {
-        // a module whose kernels have no L1 case (e.g. logging copies): nothing to check in isolation;
-        // L2/L3 of the whole step cover it
         let rep = VerifyReport { verdict: "pass".into(), flags_off, replay, ..Default::default() };
         rt::save(&env.path(&a.out), &rep)?;
         return Ok(RunResult { text: format!("verify: PASS  module {} has no L1 case; it is checked by L2/L3 of the full step", sel.module.clone().unwrap_or_default()), report: rep });
@@ -1520,7 +1409,6 @@ pub fn verify(env: &Env, a: &VerifyArgs, may_write_status: bool) -> Res<RunResul
     if let Some(bin) = &a.run {
         native_note = run_native(env, bin, &in_dir, &out_dir, &flags_off.join(","), &replay)?;
     }
-    // freshness and completeness of what the binary wrote
     let staged: StagedCases = rt::load(&in_dir.join("cases.json")).map_err(|e| format!("{e}\nhint: tfa verify --stage, run native/run --fta-verify, then tfa verify (or pass --run native/run)"))?;
     let staged_names: BTreeSet<String> = staged.cases.iter().map(|c| c.name.clone()).collect();
     let done_p = out_dir.join("DONE");
@@ -1567,7 +1455,6 @@ pub fn verify(env: &Env, a: &VerifyArgs, may_write_status: bool) -> Res<RunResul
                 _ => results.push(compare_l3(&mut cx, &ps[0], &out_dir)),
             }
         }
-        // an L1 case passes only with its held-out variants, when held-out truth exists at all
         if cx.heldout_seeds.is_empty() && !sel.fast {
             for r in results.iter_mut().filter(|r| r.layer == "L1" && r.pass) {
                 r.pass = false;
@@ -1592,7 +1479,6 @@ pub fn verify(env: &Env, a: &VerifyArgs, may_write_status: bool) -> Res<RunResul
     let pass = setup_fail.is_none() && !results.is_empty() && results.iter().all(|r| r.pass);
     let rng_site = first.as_ref().filter(|m| m.hint.contains("injects RNG")).and_then(|m| cx.contract.l1_cases.iter().find(|c| m.case.starts_with(&c.name)).and_then(|c| c.rng_calls.keys().next().cloned()));
     let rep = VerifyReport { verdict: if pass { "pass" } else { "fail" }.into(), layers, first_mismatch: first.clone(), rng_site, flags_off: flags_off.clone(), replay: replay.clone() };
-    // JSON has no NaN/inf: saved mismatch numbers are clamped (the FAIL line keeps the real values)
     let mut saved = rep.clone();
     if let Some(m) = saved.first_mismatch.as_mut() {
         let fin = |x: f64| if x.is_nan() { f64::MAX } else { x.clamp(f64::MIN, f64::MAX) };
@@ -1607,7 +1493,6 @@ pub fn verify(env: &Env, a: &VerifyArgs, may_write_status: bool) -> Res<RunResul
     let wrote = may_write_status && flags_off.is_empty() && replay.is_empty() && (setup_fail.is_none() || authoritative);
     if wrote {
         if setup_fail.is_some() {
-            // nothing compared: the binary did not produce fresh output -> nothing may stay passed
             let fake: Vec<CaseResult> = plan
                 .iter()
                 .map(|p| CaseResult { base: p.base.clone(), layer: p.staged.layer.clone(), module: p.staged.module.clone(), pass: false, mismatch: None, vars: vec![], details: J::Null })
@@ -1618,7 +1503,6 @@ pub fn verify(env: &Env, a: &VerifyArgs, may_write_status: bool) -> Res<RunResul
         }
     }
 
-    // ---- text (≤ 10 lines)
     let mut t = vec![];
     let lsum = |l: &str| rep.layers.get(l).map(|r| if r.summary.is_empty() { r.verdict.clone() } else { format!("{} {}", r.verdict, r.summary) }).unwrap_or_default();
     let mode = if !authoritative { " (partial: status pass not raised)" } else { "" };

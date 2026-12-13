@@ -1,17 +1,4 @@
-//! Clocks and calibration.
-//!
 //! Session timestamps are *host ns*: on Windows QueryPerformanceCounter scaled to ns (the clock
-//! CUPTI and the ETW/CPU sampler use), elsewhere CLOCK_MONOTONIC_RAW. Two other clocks are
-//! mapped onto it:
-//! - **TSC** (`rdtsc`, used by the zone API because it costs a few ns): linear fit
-//!   `host = a + (tsc - tsc0) * ns_per_tick` over (tsc, host) pairs. Each pair is the tightest of
-//!   several `rdtsc; host; rdtsc` brackets. [`TscCal::quick`] takes two pairs 4 ms apart (< 10 ms
-//!   total) at start; pairs added later (e.g. at flush) refine the slope and show drift.
-//! - **GPU %globaltimer** (ns, used by kernel regions): offset measured by the region runtime
-//!   (`include/fta_region.cuh`) with a host/GPU ping-pong through mapped memory, kept as
-//!   `host = globaltimer + offset ± uncert`.
-
-/// Raw TSC (x86_64) or the virtual counter (aarch64). Not serializing: ~6 ns on current x86.
 #[inline(always)]
 pub fn rdtsc() -> u64 {
     #[cfg(target_arch = "x86_64")]
@@ -35,7 +22,6 @@ mod sys {
     }
 }
 
-/// Host clock in ns (QPC on Windows, CLOCK_MONOTONIC_RAW elsewhere).
 #[inline]
 pub fn host_ns() -> u64 {
     #[cfg(windows)]
@@ -49,16 +35,14 @@ pub fn host_ns() -> u64 {
         struct Ts { s: i64, ns: i64 }
         extern "C" { fn clock_gettime(id: i32, ts: *mut Ts) -> i32; }
         let mut t = Ts { s: 0, ns: 0 };
-        unsafe { clock_gettime(4 /* CLOCK_MONOTONIC_RAW */, &mut t) };
+        unsafe { clock_gettime(4 , &mut t) };
         t.s as u64 * 1_000_000_000 + t.ns as u64
     }
 }
 
-/// One TSC/host pair: `tsc` is the midpoint of the bracket, `width` its size in ticks.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Pair { pub tsc: u64, pub ns: u64, pub width: u64 }
 
-/// Tightest of `tries` brackets `rdtsc; host_ns; rdtsc`.
 pub fn pair(tries: usize) -> Pair {
     let mut best = Pair { width: u64::MAX, ..Default::default() };
     for _ in 0..tries.max(1) {
@@ -71,22 +55,18 @@ pub fn pair(tries: usize) -> Pair {
     best
 }
 
-/// TSC -> host ns linear model.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct TscCal {
     pub tsc0: u64,
     pub ns0: f64,
     pub ns_per_tick: f64,
-    /// max |fit - pair| over the pairs (ns)
-    pub resid_ns: f64,
+        pub resid_ns: f64,
     pub pairs: Vec<Pair>,
-    /// Wall time spent in [`TscCal::quick`] (us).
-    pub calib_us: f64,
+        pub calib_us: f64,
 }
 
 impl TscCal {
-    /// Start-up calibration: two tight pairs `gap_ms` apart (default use: 4 ms, < 10 ms total).
-    pub fn quick(gap_ms: f64) -> TscCal {
+        pub fn quick(gap_ms: f64) -> TscCal {
         let t = std::time::Instant::now();
         let p0 = pair(32);
         let until = std::time::Instant::now() + std::time::Duration::from_secs_f64(gap_ms / 1e3);
@@ -97,8 +77,7 @@ impl TscCal {
         c
     }
 
-    /// Least-squares fit over all pairs (needs >= 2 with distinct TSC).
-    pub fn fit(pairs: &[Pair]) -> TscCal {
+        pub fn fit(pairs: &[Pair]) -> TscCal {
         let n = pairs.len();
         if n < 2 { return TscCal { tsc0: pairs.first().map(|p| p.tsc).unwrap_or(0), ns0: pairs.first().map(|p| p.ns as f64).unwrap_or(0.0), ns_per_tick: 1.0, resid_ns: 0.0, pairs: pairs.to_vec(), calib_us: 0.0 }; }
         let tsc0 = pairs[0].tsc;
@@ -121,12 +100,9 @@ impl TscCal {
     pub fn tsc_hz(&self) -> f64 { if self.ns_per_tick > 0.0 { 1e9 / self.ns_per_tick } else { 0.0 } }
 }
 
-/// GPU %globaltimer -> host ns: `host = gt + offset`, with the half-width of the best bracket.
-/// Several samples over time are linearly interpolated (drift between GPU and host clocks).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct GpuCal {
-    /// (host ns at sample, offset ns, half-width ns)
-    pub samples: Vec<(u64, f64, f64)>,
+        pub samples: Vec<(u64, f64, f64)>,
 }
 
 impl GpuCal {
@@ -160,7 +136,6 @@ mod tests {
         eprintln!("tsc {:.1} MHz, calib {:.0} us, resid {:.1} ns", c.tsc_hz() / 1e6, c.calib_us, c.resid_ns);
         assert!(c.calib_us < 10_000.0, "start-up calibration must take < 10 ms: {} us", c.calib_us);
         assert!(c.tsc_hz() > 1e8);
-        // predict a host timestamp 50 ms later from the 4 ms calibration
         std::thread::sleep(std::time::Duration::from_millis(50));
         let p = pair(32);
         let err = c.to_ns(p.tsc) as f64 - p.ns as f64;

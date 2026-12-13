@@ -1,23 +1,3 @@
-//! CPU+GPU dependency DAG over the measured steps, critical path, and Daydream-style what-if replay.
-//!
-//! Nodes (all from the trace, restricted to the step window):
-//! - host CPU segment: time on a thread between two CUDA API calls (what the host computed)
-//! - host API call (`cudaLaunchKernel`, `cudaMemcpy`, `cudaStreamSynchronize`, ...)
-//! - device op on a stream (kernel / memcpy / memset)
-//!
-//! Edges:
-//! - thread order: CPU segment -> API -> next CPU segment (end -> start)
-//! - stream order: previous op on the same stream -> op (end -> start)
-//! - launch: API -> device op with the same correlation id (start -> start + launch latency)
-//! - wait: device op -> blocking API (end -> end): a sync API cannot return before the work it
-//!   waits on has finished (sync memcpy: its own copy; *Synchronize: everything this thread
-//!   launched before it)
-//! - device ops without a launching API keep their measured gap to the previous op on the stream.
-//!
-//! Replay = longest-path evaluation in topological order (Kahn). With no change the replay
-//! reproduces the measured window (the error is reported); a change (kernel x0.5, no syncs, ...)
-//! is applied to node durations / edges and the window is replayed again (Daydream, ATC'20).
-//! The critical path is walked back from the last node through the binding constraints.
 use fta_prof_model::{CpuSample, GpuEventKind, Session};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
@@ -32,18 +12,13 @@ struct Edge { from: usize, from_start: bool, lag: f64, launch: bool }
 pub struct Node {
     pub kind: Kind,
     pub name: String,
-    /// thread (host nodes) or stream (device nodes)
-    pub lane: u64,
+        pub lane: u64,
     pub ms: f64,
     pub me: f64,
-    /// duration not explained by a wait (for a blocking API: the part after the waited work ended)
-    dur: f64,
-    /// constraints on the start (end->start or start->start + lag)
-    spreds: Vec<Edge>,
-    /// constraints on the end (waited work end + post)
-    epreds: Vec<usize>,
-    /// fixed earliest start (offset from the window start) for chain heads / unlinked ops
-    anchor: f64,
+        dur: f64,
+        spreds: Vec<Edge>,
+        epreds: Vec<usize>,
+        anchor: f64,
 }
 
 pub struct Dag {
@@ -55,17 +30,14 @@ pub struct Dag {
     pub unlinked_ops: usize,
 }
 
-/// A change to replay.
 #[derive(Debug, Clone, Default)]
 pub struct Change {
     pub kernel: Option<(regex::Regex, f64)>,
     pub api: Option<(regex::Regex, f64)>,
     pub cpu_scale: Option<f64>,
     pub memcpy_scale: Option<f64>,
-    /// device never waits for the host (perfectly fed GPU)
-    pub no_launch_wait: bool,
-    /// blocking APIs do not wait for device work
-    pub no_sync: bool,
+        pub no_launch_wait: bool,
+        pub no_sync: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -80,15 +52,12 @@ pub struct PathSeg {
 pub struct CriticalPath {
     pub window_us: f64,
     pub replay_us: f64,
-    /// |replay - measured| / measured of the unchanged replay (model fidelity)
-    pub replay_error_pct: f64,
+        pub replay_error_pct: f64,
     pub nodes: usize,
     pub linked_ops: usize,
     pub unlinked_ops: usize,
-    /// share of the critical path by category (cpu / api / kernel / memcpy / memset / launch-latency / gap)
-    pub by_kind_pct: BTreeMap<String, f64>,
-    /// largest contributors, per step
-    pub top: Vec<PathSeg>,
+        pub by_kind_pct: BTreeMap<String, f64>,
+        pub top: Vec<PathSeg>,
 }
 
 fn is_blocking(name: &str) -> bool {
@@ -102,7 +71,6 @@ impl Dag {
         if w1 <= w0 { return None; }
         let rel = |t: u64| t.saturating_sub(w0) as f64;
         let inw = |t: u64| t >= w0 && t < w1;
-        // host APIs per thread, outermost only (nested driver calls fold their corr ids into the outer call)
         let mut apis: Vec<(u64, u64, u64, &str, u32)> = s.gpu.iter().filter_map(|e| match &e.kind {
             GpuEventKind::Api { name } if inw(e.start_ns) => Some((e.thread.unwrap_or(0), e.start_ns, e.end_ns.max(e.start_ns), name.as_str(), e.corr_id)),
             _ => None,
@@ -119,7 +87,6 @@ impl Dag {
             while j < apis.len() && apis[j].0 == th && apis[j].1 < z { corrs.push(apis[j].4); j += 1; }
             let list = thread_apis.entry(th).or_default();
             let prev = list.last().copied();
-            // CPU segment before this call
             let cpu = nodes.len();
             let (cs, anchor) = match prev { Some(p) => (nodes[p].me, 0.0), None => (0.0, 0.0) };
             nodes.push(Node { kind: Kind::Cpu, name: String::new(), lane: th, ms: cs, me: rel(a), dur: (rel(a) - cs).max(0.0), spreds: prev.map(|p| vec![Edge { from: p, from_start: false, lag: 0.0, launch: false }]).unwrap_or_default(), epreds: vec![], anchor });
@@ -129,13 +96,11 @@ impl Dag {
             list.push(api);
             i = j;
         }
-        // device ops per stream
         let mut ops: Vec<(u32, u64, u64, Kind, String, u32)> = s.gpu.iter().filter(|e| e.kind.is_device_work() && inw(e.start_ns)).map(|e| {
             let k = match &e.kind { GpuEventKind::Kernel { .. } => Kind::Kernel, GpuEventKind::Memcpy { .. } => Kind::Memcpy, _ => Kind::Memset };
             (e.stream, e.start_ns, e.end_ns.max(e.start_ns), k, e.kind.name(), e.corr_id)
         }).collect();
         ops.sort_unstable_by_key(|o| (o.0, o.1));
-        // launch latency when the op waited for its launch (not for the stream): median of those
         let mut lats: Vec<f64> = vec![];
         let mut prev_end: HashMap<u32, u64> = HashMap::new();
         for o in &ops {
@@ -176,10 +141,8 @@ impl Dag {
             nodes.push(Node { kind: k, name, lane: stream as u64, ms: rel(a), me: rel(z), dur: rel(z) - rel(a), spreds: sp, epreds: vec![], anchor });
             prev = Some((stream, id));
         }
-        // wait edges for blocking APIs
         let dev_sorted: Vec<usize> = { let mut v: Vec<usize> = (0..nodes.len()).filter(|&n| !matches!(nodes[n].kind, Kind::Cpu | Kind::Api)).collect(); v.sort_by(|a, b| nodes[*a].me.partial_cmp(&nodes[*b].me).unwrap()); v };
         for (_, list) in thread_apis.iter() {
-            // latest op launched by this thread so far, per stream
             let mut last: BTreeMap<u64, usize> = BTreeMap::new();
             for &ap in list {
                 let name = nodes[ap].name.clone();
@@ -188,7 +151,6 @@ impl Dag {
                     if waits_all(&name) {
                         w.extend(last.values().copied());
                         if last.is_empty() && linked == 0 {
-                            // no correlation available: wait for device work that finished inside the call, per stream
                             let (a, z) = (nodes[ap].ms, nodes[ap].me);
                             let mut per: BTreeMap<u64, usize> = BTreeMap::new();
                             let hi = dev_sorted.partition_point(|&n| nodes[n].me <= z + 1.0);
@@ -222,9 +184,7 @@ impl Dag {
         d
     }
 
-    /// Replay with a change; returns (start, end, start-binding, end-binding) per node.
-    /// Binding: Some(edge index) into spreds / epreds, None = own duration / anchor.
-    fn replay(&self, c: &Change) -> (Vec<f64>, Vec<f64>, Vec<Option<usize>>, Vec<Option<usize>>) {
+            fn replay(&self, c: &Change) -> (Vec<f64>, Vec<f64>, Vec<Option<usize>>, Vec<Option<usize>>) {
         let n = self.nodes.len();
         let mut succ: Vec<Vec<usize>> = vec![vec![]; n];
         let mut indeg = vec![0u32; n];
@@ -249,7 +209,6 @@ impl Dag {
                     let base = if e.from_start { st[e.from] } else { en[e.from] };
                     if base.is_nan() { continue; }
                     let lag = if e.launch && c.no_launch_wait { 0.0 } else { e.lag };
-                    // with a perfectly fed GPU the launch edge no longer constrains the op
                     if e.launch && c.no_launch_wait && e.from_start { continue; }
                     if base + lag > s0 || b.is_none() && base + lag >= s0 { s0 = base + lag; b = Some(k); }
                 }
@@ -267,7 +226,6 @@ impl Dag {
                 for &j in &succ[i] { if indeg[j] > 0 { indeg[j] -= 1; if indeg[j] == 0 { q.push(j); } } }
             }
             if done >= n { break; }
-            // cycle (inconsistent timestamps): release the earliest unfinished node
             while cursor < n && !st[by_start[cursor]].is_nan() { cursor += 1; }
             if cursor >= n { break; }
             let i = by_start[cursor];
@@ -277,8 +235,7 @@ impl Dag {
         (st, en, sb, eb)
     }
 
-    /// Replayed window length (ns) under a change.
-    pub fn span(&self, c: &Change) -> f64 {
+        pub fn span(&self, c: &Change) -> f64 {
         let (_, en, _, _) = self.replay(c);
         en.iter().copied().filter(|x| !x.is_nan()).fold(0.0, f64::max)
     }
@@ -339,7 +296,6 @@ fn kind_str(k: Kind) -> &'static str {
     match k { Kind::Cpu => "cpu", Kind::Api => "api", Kind::Kernel => "kernel", Kind::Memcpy => "memcpy", Kind::Memset => "memset" }
 }
 
-/// Name a host CPU segment by what the thread was doing (most frequent leaf / Python frame of its samples).
 fn cpu_label(s: &Session, nd: &Node, w0: u64) -> String {
     let (a, z) = (w0 + nd.ms as u64, w0 + nd.me as u64);
     let mut m: HashMap<String, usize> = HashMap::new();
@@ -361,8 +317,7 @@ mod tests {
     use fta_prof_model::*;
     fn k(name: &str, a: u64, z: u64, corr: u32) -> GpuEvent { GpuEvent { kind: GpuEventKind::Kernel { name: name.into(), grid: [1; 3], block: [1; 3], smem_dyn: 0, regs: 0, graph_node: None }, start_ns: a, end_ns: z, stream: 7, corr_id: corr, ..Default::default() } }
     fn api(name: &str, a: u64, z: u64, corr: u32) -> GpuEvent { GpuEvent { kind: GpuEventKind::Api { name: name.into() }, start_ns: a, end_ns: z, corr_id: corr, thread: Some(1), ..Default::default() } }
-    /// step (1000 us): launch gemm, sync (waits gemm 10..400), host work 400..790, launch relu, relu 800..1000
-    pub fn session() -> (Session, Vec<(u64, u64)>) {
+        pub fn session() -> (Session, Vec<(u64, u64)>) {
         let mut s = Session::default();
         let mut steps = vec![];
         for i in 0..10u64 {
@@ -384,25 +339,17 @@ mod tests {
         assert_eq!(d.linked_ops, 20);
         let base = d.span(&Change::default());
         assert!((base - 10_000_000.0).abs() < 1.0, "{base}");
-        // gemm x0.5: sync returns 195 us earlier, everything after shifts left
         let c = Change { kernel: Some((regex::Regex::new("gemm").unwrap(), 0.5)), ..Default::default() };
         assert!((d.span(&c) - 10.0 * (1_000_000.0 - 195_000.0)).abs() < 10.0, "{}", d.span(&c));
-        // relu x0.5: relu is the tail of each step and the next step's host work waits on nothing -> -100 us/step
-        // (the next launch is not blocked by relu, so only the very last relu matters)
         let c = Change { kernel: Some((regex::Regex::new("relu").unwrap(), 0.5)), ..Default::default() };
         assert!((d.span(&c) - (10_000_000.0 - 100_000.0)).abs() < 10.0, "{}", d.span(&c));
-        // no syncs: the host does not wait for gemm -> each step shrinks by the 397 us wait
         let c = Change { no_sync: true, ..Default::default() };
         assert!(d.span(&c) < 10.0 * 700_000.0, "{}", d.span(&c));
-        // halve host work: per step gemm 390 + sync tail 2 + host 194 + launch->relu 10 + relu 200 = 796 us
-        // (the inter-step host work now overlaps relu)
         let c = Change { cpu_scale: Some(0.5), ..Default::default() };
         let sp = d.span(&c);
         assert!(sp > 7_900_000.0 && sp < 8_100_000.0, "{sp}");
     }
-    /// Inconsistent timestamps (kernels that "start" before their launch call, overlapping syncs) make the
-    /// dependency graph cyclic; the scheduler then releases nodes early and later decrements their in-degree
-    /// again. That used to underflow (`dag.rs:267`, debug builds panicked on real CUPTI traces).
+            /// again. That used to underflow (`dag.rs:267`, debug builds panicked on real CUPTI traces).
     #[test]
     fn cyclic_timestamps_do_not_underflow() {
         let mut s = Session::default();
@@ -411,8 +358,8 @@ mod tests {
             let t = i * 1_000_000;
             let c = (i * 10) as u32 + 1;
             s.gpu.push(api("cudaLaunchKernel", t + 50_000, t + 60_000, c));
-            s.gpu.push(k("early", t + 10_000, t + 400_000, c)); // starts before its launch
-            s.gpu.push(api("cudaDeviceSynchronize", t, t + 900_000, c + 1)); // wraps the launch
+            s.gpu.push(k("early", t + 10_000, t + 400_000, c));
+            s.gpu.push(api("cudaDeviceSynchronize", t, t + 900_000, c + 1));
             s.gpu.push(api("cudaLaunchKernel", t + 300_000, t + 310_000, c + 2));
             s.gpu.push(k("late", t + 200_000, t + 950_000, c + 2));
             steps.push((t, t + 1_000_000));
@@ -429,7 +376,6 @@ mod tests {
         let d = Dag::build(&s, &steps).unwrap();
         let cp = d.critical_path(&s, 10);
         assert!(cp.replay_error_pct < 0.1);
-        // per step: gemm 390, host work 388 + launches, relu 200 on the last step only
         let gemm = cp.top.iter().find(|x| x.name == "gemm").unwrap();
         assert!((gemm.us_per_step - 390.0).abs() < 1.0, "{:?}", cp.top);
         assert!(cp.by_kind_pct["cpu"] > 30.0 && cp.by_kind_pct["kernel"] > 30.0, "{:?}", cp.by_kind_pct);

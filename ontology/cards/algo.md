@@ -1,6 +1,6 @@
 # card: algo (510 techniques)
 
-Review EVERY line. Apply all that fit; for skipped ones note why in the design contract.
+Full card. `tfa card <module>` shows only what is left to apply (hides none/v2 and techniques fta-core parts already embed).
 
 ## convergence-control (61)
 
@@ -429,7 +429,7 @@ Review EVERY line. Apply all that fit; for skipped ones note why in the design c
 - [ ] log-reparam-search-space — 1 근처에서 민감한 할인율·λ 는 1-x 로그 척도로, 배치 크기는 지수로 탐색해 TPE 효율을 높인다. (repos: 1, evidence: DLR-RM/rl-baselines3-zoo)
 - [ ] median-stopping-pruner — 여러 시드·여러 시나리오 평균이 목표인 RL 평가를, 통계적으로 이미 지는 설정이면 도중에 끊는다. (repos: 1, evidence: optuna/optuna)
 - [ ] multi-fidelity-successive-halving — RL/ML 하이퍼파라미터 탐색에서 budget=학습 스텝 수로 두고 eta=3 이면 매 단계 1/3만 다음 예산으로 올려 전체 학습량을 크게 줄인다. (repos: 1, evidence: automl/SMAC3)
-- [ ] multi-round-increasing-step-tuning — 공중전·카트 RL 처럼 한 시도가 몇 시간이면, 짧은 시도로 구조·보상 후보를 거르고 최종 2~3개만 길게. (repos: 1, evidence: google-research/tuning_playbook)
+- [ ] multi-round-increasing-step-tuning — 한 시도가 몇 시간 걸리는 학습이면, 짧은 시도로 구조·보상 후보를 거르고 최종 2~3개만 길게. (repos: 1, evidence: google-research/tuning_playbook)
 - [ ] mup-width-hparam-transfer — 정책망·월드모델 크기를 키울 때 큰 모델로 HPO 를 반복하지 않고 작은 폭에서 찾은 lr·초기화 배수를 그대로 쓴다. (repos: 1, evidence: microsoft/mup)
 - [ ] optuna-pruned-hpo — RL 하이퍼파라미터 탐색에서 학습 곡선 중간 평가로 하위 시도를 끊어 같은 예산에 더 많은 설정을 본다. (repos: 1, evidence: DLR-RM/rl-baselines3-zoo)
 - [ ] population-based-training — 여러 학습을 동시에 돌리며 성적 나쁜 trial 을 좋은 trial 의 가중치·설정 변형으로 교체한다. (repos: 1, evidence: nzolman/sindy-rl)

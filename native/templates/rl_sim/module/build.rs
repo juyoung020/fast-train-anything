@@ -1,12 +1,7 @@
-// Module crate build (generated project; template native/templates/rl_sim): compiles this
-// module's slot kernels (kernels/*.cu, which include ../../gen/contract_gen.cuh) into a static
-// library when fta-core was built with CUDA. The CUDA runtime itself is linked by fta-core.
 fn main() {
     println!("cargo::rustc-check-cfg=cfg(fta_cuda)");
     println!("cargo:rerun-if-env-changed=DEP_FTA_CORE_CUDA");
     println!("cargo:rerun-if-changed={{gen_header}}");
-    // slot headers carry UTF-8 text (technique menus); MSVC would read it in the ANSI codepage and
-    // can swallow the line after a comment, so tell the host compiler the source is UTF-8
     if cfg!(windows) {
         let f = std::env::var("FTA_NVCC_FLAGS").unwrap_or_default();
         if !f.contains("/utf-8") {

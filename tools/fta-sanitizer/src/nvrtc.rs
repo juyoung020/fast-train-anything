@@ -1,5 +1,3 @@
-//! Patch compilation: NVRTC (-rdc, keeps extern device functions) -> PTX -> `ptxas --compile-as-tools-patch`
-//! -> cubin, cached on disk by (source hash, arch). Same pipeline nvcc uses for `--compile-as-tools-patch`.
 use std::ffi::{c_char, c_int, c_void, CString};
 use std::path::{Path, PathBuf};
 

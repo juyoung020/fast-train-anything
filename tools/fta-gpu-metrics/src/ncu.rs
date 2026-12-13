@@ -1,8 +1,5 @@
-//! Parser for `ncu --csv --page raw|details` output (accuracy cross-checks only).
-
 use std::collections::BTreeMap;
 
-/// Minimal RFC-4180 line splitter (quoted fields, doubled quotes).
 pub fn split_csv(line: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = String::new();
@@ -22,8 +19,6 @@ pub fn split_csv(line: &str) -> Vec<String> {
 
 pub fn parse_num(s: &str) -> Option<f64> { s.replace(',', "").trim().parse().ok() }
 
-/// Returns per-launch rows: (kernel name, metric -> value). Handles both
-/// `--page details` (one row per metric) and `--page raw` (one row per launch, metric columns).
 pub fn parse(csv: &str) -> Vec<(String, BTreeMap<String, f64>)> {
     let lines: Vec<&str> = csv.lines().filter(|l| l.starts_with('"')).collect();
     let Some(h) = lines.first() else { return Vec::new() };
@@ -42,7 +37,7 @@ pub fn parse(csv: &str) -> Vec<(String, BTreeMap<String, f64>)> {
     } else {
         for l in &lines[1..] {
             let r = split_csv(l);
-            if r.get(kn).map(|s| s.is_empty()).unwrap_or(true) { continue; } // units row
+            if r.get(kn).map(|s| s.is_empty()).unwrap_or(true) { continue; }
             let mut m = BTreeMap::new();
             for (i, h) in hdr.iter().enumerate() { if h.contains("__") { if let Some(v) = r.get(i).and_then(|v| parse_num(v)) { m.insert(h.clone(), v); } } }
             out.push((r[kn].clone(), m));

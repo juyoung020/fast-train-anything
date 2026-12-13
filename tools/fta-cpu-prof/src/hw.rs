@@ -1,7 +1,3 @@
-//! CPU feature probes (x86_64 CPUID): Intel Processor Trace availability.
-
-/// Human-readable Intel PT status. PT needs an Intel CPU with CPUID.(EAX=7,ECX=0):EBX[25] and an
-/// OS trace path (Linux `intel_pt` PMU, Windows `ipt.sys`); fta-cpu-prof does not drive PT yet.
 pub fn intel_pt_status() -> String {
     #[cfg(target_arch = "x86_64")]
     {
@@ -34,8 +30,6 @@ pub fn cpu_vendor() -> String {
     { String::new() }
 }
 
-/// Per-instruction metrics from whatever counters were read, plus top-down (TMA) when the PMU
-/// exposes the slot events. `events` = names the OS offers (ETW profile sources / perf events).
 pub fn fill_derived(p: &mut crate::PmuCounters, events: &[String]) {
     if let Some(ins) = p.instructions.filter(|&i| i > 0) {
         let k = 1000.0 / ins as f64;

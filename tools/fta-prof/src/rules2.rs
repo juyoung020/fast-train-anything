@@ -1,6 +1,3 @@
-//! Rules and tables over the newer session data: communication overlap, CUDA graphs and
-//! launch-bound steps, device memory (OOM, allocations in the step loop), ops linked to kernels,
-//! kernel-internal regions and host zones.
 use crate::analyze::{finding, in_steps, intersect, is_comm, step_index, union, Ctx, IdleGap};
 use fta_prof_model::*;
 use serde::{Deserialize, Serialize};
@@ -28,7 +25,6 @@ pub fn r_comm(cx: &Ctx, _: &[IdleGap]) -> Vec<Finding> {
     vec![finding("comm-exposed", sev, format!("communication {top}"), format!("communication {:.1}% of step time, {:.1}% overlapped with compute, {:.1}% exposed", 100.0 * total as f64 / cx.w(), 100.0 * hidden as f64 / cx.w(), sev * 100.0))]
 }
 
-/// Launch-bound steps that do not use CUDA graphs.
 pub fn r_graph(cx: &Ctx, _: &[IdleGap]) -> Vec<Finding> {
     if cx.steps.count < 2 { return vec![]; }
     let (mut launches, mut launch_ns, mut graph_launches) = (0u64, 0u64, 0u64);
@@ -44,7 +40,6 @@ pub fn r_graph(cx: &Ctx, _: &[IdleGap]) -> Vec<Finding> {
     let kern_ns: u64 = kern.iter().map(|e| e.dur_ns()).sum();
     let avg_k = kern_ns as f64 / kern.len().max(1) as f64;
     let avg_l = launch_ns as f64 / launches.max(1) as f64;
-    // launch-bound when launching a kernel takes about as long as running it, and the GPU idles
     let busy: u64 = cx.busy.iter().map(|b| in_steps(&cx.steps, b.0, b.1)).sum();
     let idle = (1.0 - busy as f64 / cx.w()).max(0.0);
     if avg_l < 0.5 * avg_k || idle < 0.05 { return vec![]; }
@@ -54,7 +49,6 @@ pub fn r_graph(cx: &Ctx, _: &[IdleGap]) -> Vec<Finding> {
         format!("avg launch API {:.2} us vs avg kernel {:.2} us; launch API {:.1}% of step time, GPU idle {:.1}%", avg_l / 1e3, avg_k / 1e3, 100.0 * launch_ns as f64 / cx.w(), idle * 100.0))]
 }
 
-/// Graph capture / instantiation repeated inside the step loop.
 pub fn r_reinst(cx: &Ctx, _: &[IdleGap]) -> Vec<Finding> {
     if cx.steps.count < 3 { return vec![]; }
     let mut per = vec![0u32; cx.steps.count];
@@ -88,13 +82,11 @@ pub fn r_alloc(cx: &Ctx, _: &[IdleGap]) -> Vec<Finding> {
     }
     let hit = per.iter().filter(|&&c| c > 0).count();
     if hit * 2 < cx.steps.count { return vec![]; }
-    // time in the allocation APIs themselves (they synchronize the device for cudaMalloc/cudaFree)
     let ns: u64 = cx.s.gpu.iter().filter(|e| api_name(e).is_some_and(|n| n.contains("Malloc") || n.contains("Free") || n.starts_with("cuMemAlloc") || n.starts_with("cuMemFree")) && step_index(&cx.steps, e.start_ns).is_some()).map(|e| e.dur_ns()).sum();
     vec![finding("alloc-in-step", (ns as f64 / cx.w()).max(0.005), format!("device alloc/free in {hit}/{} steps", cx.steps.count),
         format!("{} alloc/free events inside steps, {:.1} us in allocation APIs ({:.1}% of step time)", per.iter().sum::<u32>(), ns as f64 / 1e3, 100.0 * ns as f64 / cx.w()))]
 }
 
-// ------------------------------------------------------------------ tables
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -107,8 +99,7 @@ pub struct GraphSummary {
     pub avg_launch_api_us: f64,
     pub avg_span_us: f64,
     pub avg_kernels_per_launch: f64,
-    /// kernel launches made outside graphs (per step)
-    pub eager_launches_per_step: f64,
+        pub eager_launches_per_step: f64,
 }
 
 pub fn graph_summary(s: &Session, steps: usize) -> Option<GraphSummary> {
@@ -134,15 +125,13 @@ pub struct OpRow {
     pub name: String,
     pub calls: u64,
     pub host_us: f64,
-    /// device time of kernels/memcpys launched inside the op (external correlation)
-    pub gpu_us: f64,
+        pub gpu_us: f64,
     pub kernels: u64,
     pub top_kernel: String,
     pub shapes: String,
     pub at: String,
 }
 
-/// Ops joined to their device work through CUPTI correlation ids.
 pub fn op_table(s: &Session, max: usize) -> Vec<OpRow> {
     if s.ops.is_empty() { return vec![]; }
     let mut dev: HashMap<u32, Vec<&GpuEvent>> = HashMap::new();
@@ -176,12 +165,9 @@ pub struct RegionRow {
     pub mean_us: f64,
     pub p50_us: f64,
     pub p99_us: f64,
-    /// mean region time / mean duration of the kernel it ran in
-    pub pct_of_kernel: f64,
-    /// max/min of per-SM summed region time (1 = balanced)
-    pub sm_imbalance: f64,
-    /// events whose time falls inside a traced launch of their kernel (clock alignment check)
-    pub inside_kernel_pct: f64,
+        pub pct_of_kernel: f64,
+        pub sm_imbalance: f64,
+        pub inside_kernel_pct: f64,
 }
 
 pub fn region_table(s: &Session) -> Vec<RegionRow> {
@@ -189,8 +175,6 @@ pub fn region_table(s: &Session) -> Vec<RegionRow> {
     let mut ks: Vec<(u64, u64, &str)> = s.gpu.iter().filter_map(|e| match &e.kind { GpuEventKind::Kernel { name, .. } => Some((e.start_ns, e.end_ns, name.as_str())), _ => None }).collect();
     ks.sort_unstable();
     let slack = s.clock.gpu_uncert_ns.unwrap_or(0.0) as u64 + 1_000;
-    // Kernels can run concurrently, so a record may lie inside several. A region belongs to one
-    // kernel: the kernel name that contains the most of the region's records wins.
     let containing = |r: &RegionEvent| -> Vec<(&str, u64)> {
         let i = ks.partition_point(|k| k.0 <= r.start_ns + slack);
         ks[..i].iter().rev().take(256).filter(|k| r.start_ns + slack >= k.0 && r.end_ns <= k.1 + slack).map(|k| (k.2, k.1 - k.0)).collect()
@@ -234,7 +218,6 @@ pub fn zone_table(s: &Session, max: usize) -> Vec<ZoneRow> {
         let r = m.entry(&z.name).or_insert_with(|| ZoneRow { name: z.name.clone(), ..Default::default() });
         r.calls += 1; r.total_us += d as f64 / 1e3; r.self_us += d as f64 / 1e3;
     }
-    // self time: subtract direct children (same thread, depth + 1, inside)
     let mut by_t: HashMap<u64, Vec<&Zone>> = HashMap::new();
     for z in &s.zones { by_t.entry(z.thread).or_default().push(z); }
     for v in by_t.values_mut() {

@@ -1,4 +1,3 @@
-//! Slot menus built from the shipped ontology stay short and respect owner vetoes.
 use std::path::PathBuf;
 
 fn root() -> PathBuf {
@@ -16,7 +15,6 @@ fn slot_menus_are_capped_and_vetoed() {
         }
         eprintln!("{kind}: {}", menu.len());
     }
-    // sim rejects differentiable-simulation techniques; algo must not bring them back on slot:integrator
     let integ = &m.menu["integrator"];
     assert!(!integ.iter().any(|(i, _)| i == "implicit-function-ad"), "owner veto leaked");
 }

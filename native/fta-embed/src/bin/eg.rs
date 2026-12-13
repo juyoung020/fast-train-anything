@@ -1,6 +1,3 @@
-//! Check tool: `eg tok <texts.json>` -> token ids; `eg embed cpu|gpu <texts.json>` -> embeddings.
-//! texts.json = JSON array of already-prompted strings. Output JSON on stdout. GPU callers must
-//! hold the repo .gpu-lock.
 fn main() {
     let a: Vec<String> = std::env::args().collect();
     let dir = fta_embed::default_model_dir();

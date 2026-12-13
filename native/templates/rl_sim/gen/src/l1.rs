@@ -1,21 +1,8 @@
-//! L1 slot check (generated project; template native/templates/rl_sim).
-//!
-//! One case = load `inputs` into buffers, run the case's kernels, compare `expect`. Before every
-//! run **all** buffers are prefilled with sentinels (floats: NaN with payload 0xA5A5, integers:
-//! 0xA5 bytes), so an output the slot never writes fails with "sentinel left". Then the batch
-//! independence check perturbs one env's inputs and requires every other env's outputs to stay
-//! bit-identical. Case data: `<module>/tests/cases/<case>.safetensors` (written by
-//! `tfa native new` from the visible seed-0 truth): `in/<key>` (buffer dtype), `expect/<key>`,
-//! `lowp/<key>` (f64), `rng/<site>` (recorded draws), metadata `index`.
-//!
-//! Tolerance: `|native - ref_hi| <= 2*|ref_lowp - ref_hi| + 4 ULP` (no lowp: 1e-5 relative + 4 ULP).
-//! The final judgement is `tfa verify` (held-out seeds, whole program); passing here is necessary.
 use crate::contract_gen::{self as cg, BufInfo, Buffers, DType, Layout, Rng};
 use crate::cuda::{self, DevMem};
 use crate::st;
 use std::path::Path;
 
-/// One kernel of the case, bound to its launch wrapper.
 pub struct Launch<'a> {
     pub kernel: &'a str,
     pub f: &'a dyn Fn(&Buffers, i64, &[Rng], u64, *const u8) -> Result<(), String>,
@@ -48,7 +35,6 @@ fn decode(d: DType, b: &[u8]) -> f64 {
     }
 }
 
-/// One unit in the last place of `x` at dtype `d` (ints: 0).
 fn ulp(d: DType, x: f64) -> f64 {
     let x = x.abs().max(f64::MIN_POSITIVE);
     match d {
@@ -60,12 +46,10 @@ fn ulp(d: DType, x: f64) -> f64 {
     }
 }
 
-/// Storage index of logical (row-major) element `i` of a buffer.
 fn phys(b: &BufInfo, i: usize) -> usize {
     match b.layout {
         Layout::RowMajor | Layout::Opaque => i,
         Layout::Soa | Layout::ColMajor => {
-            // logical row-major coordinates -> first-dim-fastest storage
             let mut rem = i;
             let mut coord = vec![0; b.shape.len()];
             for k in (0..b.shape.len()).rev() {
@@ -81,7 +65,6 @@ fn phys(b: &BufInfo, i: usize) -> usize {
     }
 }
 
-/// `buf` or `buf[i]` -> (buffer, row or None)
 fn key(k: &str) -> (&'static BufInfo, Option<usize>) {
     let (name, row) = match k.split_once('[') {
         Some((n, r)) => (n, Some(r.trim_end_matches(']').parse::<usize>().expect("row index"))),
@@ -90,7 +73,6 @@ fn key(k: &str) -> (&'static BufInfo, Option<usize>) {
     (cg::buffer_info(name).unwrap_or_else(|| panic!("case key {k}: unknown buffer {name}")), row)
 }
 
-/// Logical element range of a key (row = row of the first dim).
 fn span(b: &BufInfo, row: Option<usize>) -> (usize, usize) {
     let n = b.shape.iter().product::<usize>();
     match row {
@@ -102,7 +84,6 @@ fn span(b: &BufInfo, row: Option<usize>) -> (usize, usize) {
     }
 }
 
-/// Env axis of a key's data (None when the key has no env axis or is one env's row).
 fn env_axis(b: &BufInfo, row: Option<usize>) -> Option<usize> {
     let a = b.env_axis?;
     match row {
@@ -141,7 +122,6 @@ struct Out {
 }
 
 fn run_once(case: &st::File, launches: &[Launch], index: i64, perturb_env: Option<usize>) -> Result<Vec<Out>, String> {
-    // arena + a zeroed FtaStepCtl (device step 0) after it
     let mem = DevMem::new(cg::ARENA_BYTES + 256)?;
     mem.upload(cg::ARENA_BYTES, &[0u8; 16])?;
     let ctl = unsafe { mem.ptr.add(cg::ARENA_BYTES) } as *const u8;
@@ -173,7 +153,6 @@ fn run_once(case: &st::File, launches: &[Launch], index: i64, perturb_env: Optio
         }
         mem.upload(b.offset, &img)?;
     }
-    // recorded draws for the case's rng sites
     let mut keep = vec![];
     let flags = u64::MAX;
     for l in launches {
@@ -223,7 +202,6 @@ fn perturb(d: DType, b: &[u8]) -> Vec<u8> {
     match d {
         DType::F64 => (f64::from_le_bytes(b.try_into().unwrap()) * 1.001 + 1e-3).to_le_bytes().to_vec(),
         DType::F32 => (f32::from_le_bytes(b.try_into().unwrap()) * 1.001 + 1e-3).to_le_bytes().to_vec(),
-        // integers (actions, counters): flip to a different valid-looking value
         DType::I32 => {
             let x = i32::from_le_bytes(b.try_into().unwrap());
             (if x == 0 { 1i32 } else { 0 }).to_le_bytes().to_vec()
@@ -236,8 +214,6 @@ fn perturb(d: DType, b: &[u8]) -> Vec<u8> {
     }
 }
 
-/// Run one L1 case of `module` (called from `native/<module>/tests/<kernel>.rs`). Panics with
-/// R8 FAIL lines on any mismatch.
 pub fn run_case(manifest_dir: &str, module: &str, slot_file: &str, case: &str, launches: &[Launch]) {
     let path = Path::new(manifest_dir).join("tests/cases").join(format!("{case}.safetensors"));
     let head = format!("FAIL L1 {module}.{case}");
@@ -306,7 +282,6 @@ pub fn run_case(manifest_dir: &str, module: &str, slot_file: &str, case: &str, l
     if !fails.is_empty() {
         panic!("\n{}", fails.join("\n"));
     }
-    // batch independence (R5-3): perturb the last env's inputs; other envs' outputs must not move
     let n_env = cg::N_ENV_FOR_L1;
     if n_env > 1 {
         let e = n_env - 1;
@@ -329,8 +304,6 @@ pub fn run_case(manifest_dir: &str, module: &str, slot_file: &str, case: &str, l
     }
 }
 
-/// A slot no L1 case covers: launch it once on zeroed inputs and require no launch/kernel error.
-/// Correctness of such slots is judged only by `tfa verify` (L2/L3).
 pub fn smoke(kernel: &str, f: &dyn Fn(&Buffers, i64, &[Rng], u64, *const u8) -> Result<(), String>) {
     let mem = DevMem::new(cg::ARENA_BYTES + 256).unwrap_or_else(|e| panic!("FAIL L1 {kernel}  {e}"));
     mem.upload(0, &vec![0u8; cg::ARENA_BYTES + 256]).unwrap();

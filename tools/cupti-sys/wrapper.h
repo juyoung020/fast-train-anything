@@ -1,4 +1,3 @@
-/* All CUPTI C headers bound by cupti-sys. */
 #include <cupti.h>
 #include <cupti_result.h>
 #include <cupti_version.h>

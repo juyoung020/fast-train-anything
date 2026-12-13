@@ -1,6 +1,4 @@
 //! Units: one optimized piece of a training program (a function, a kernel wrapper, an env step...).
-//! Lifecycle: init -> record -> (agent writes the candidate) -> diff -> gate -> bench -> enable.
-//! Everything lives under `<project>/.tfa/units/<unit>/`.
 use crate::numerics::{as_tensor, float_to_json, Cmp, DType, Data, Mismatch, Policy, Tol};
 use crate::util::*;
 use serde::{Deserialize, Serialize};
@@ -9,7 +7,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Result of any command: verdict ("pass" | "fail" | "info"), machine data, human text.
 pub struct Outcome {
     pub verdict: String,
     pub data: J,
@@ -44,23 +41,17 @@ pub struct BenchCfg {
 #[derive(Serialize, Deserialize, Default, Clone, Debug)]
 #[serde(default)]
 pub struct Budget {
-    /// fail the gate when the candidate is more than this % slower than the baseline (median paired change)
-    pub max_slowdown_pct: Option<f64>,
-    /// fail the gate unless baseline_time / candidate_time >= this
-    pub min_speedup: Option<f64>,
+        pub max_slowdown_pct: Option<f64>,
+        pub min_speedup: Option<f64>,
 }
 
 #[derive(Serialize, Deserialize, Default, Clone, Debug)]
 #[serde(default)]
 pub struct EnableCfg {
-    /// file that receives the marker block
-    pub file: String,
-    /// comment prefix for the marker lines ("#" for Python, "//" for C/C++/Rust)
-    pub comment: Option<String>,
-    /// literal block body (any language). If empty and python_* are set, a Python swap block is generated.
-    pub block: Option<String>,
-    /// "module:function" the block replaces (Python)
-    pub python_target: Option<String>,
+        pub file: String,
+        pub comment: Option<String>,
+        pub block: Option<String>,
+        pub python_target: Option<String>,
     /// "module:function" of the optimized version (Python)
     pub python_candidate: Option<String>,
 }
@@ -70,21 +61,16 @@ pub struct EnableCfg {
 pub struct Unit {
     pub name: String,
     pub description: Option<String>,
-    /// pillar from ontology/PILLARS.yaml: sim | train | gpu | prepost | base
-    pub pillar: Option<String>,
+        pub pillar: Option<String>,
     pub bottleneck: Option<String>,
-    /// command speaking the JSONL protocol for the ORIGINAL code
-    pub original: String,
+        pub original: String,
     /// command speaking the JSONL protocol for the OPTIMIZED code
     pub candidate: String,
-    /// original source files (fingerprinted; the candidate must not call or read them)
-    pub sources: Vec<String>,
-    /// files the agent edits (scanned for hardcoded recordings, stubs, calls to the original)
-    pub candidate_sources: Vec<String>,
+        pub sources: Vec<String>,
+        pub candidate_sources: Vec<String>,
     pub build: Option<String>,
     pub test: Option<String>,
-    /// test files whose test/assert count may not go down
-    pub tests: Vec<String>,
+        pub tests: Vec<String>,
     pub tolerance: Policy,
     pub held_out_every: Option<usize>,
     pub bench: Option<BenchCfg>,
@@ -117,7 +103,6 @@ pub fn list_units(project: &Path) -> Vec<String> {
 
 pub const SHIM: &str = include_str!("../shim/tfa_shim.py");
 
-// ------------------------------------------------------------------ init
 pub struct InitOpts {
     pub unit: String,
     pub original: Option<String>,
@@ -203,7 +188,6 @@ pub fn set_tolerance(project: &Path, unit: &str, dtype: &str, atol: Option<f64>,
     Ok(Outcome::info(json!({"unit": unit, "tolerance": u.tolerance, "loosened": lo}), format!("{} tolerance set to {:?}; loosened: {:?}", d.name(), t, lo)))
 }
 
-// ------------------------------------------------------------------ input mutation
 fn min_subnormal(d: DType) -> f64 {
     match d {
         DType::F64 => 5e-324,
@@ -223,7 +207,6 @@ fn max_finite(d: DType) -> f64 {
     }
 }
 
-/// Paths (JSON pointer-ish lists) to every numeric slot in an input.
 #[derive(Clone)]
 #[allow(dead_code)]
 enum Slot {
@@ -281,7 +264,6 @@ fn get_tensor(v: &J) -> Option<crate::numerics::Tensor> {
     as_tensor(v).and_then(|r| r.ok())
 }
 
-/// Edge-case variants of one input: NaN, ±inf, -0, denormal, max, zeros, empty, large batch.
 pub fn edge_variants(input: &J, cap: usize) -> Vec<(String, J)> {
     let mut sl = vec![];
     slots(input, &mut vec![], &mut sl);
@@ -311,14 +293,12 @@ pub fn edge_variants(input: &J, cap: usize) -> Vec<(String, J)> {
                     out.push((format!("{}:zeros", p.join(".")), inp));
                 }
                 if !t.shape.is_empty() {
-                    // empty along the first axis
                     let mut tt = t.clone();
                     tt.shape[0] = 0;
                     tt.data = Data::F(vec![]);
                     let mut inp = input.clone();
                     *at_mut(&mut inp, p).unwrap() = tt.to_json();
                     out.push((format!("{}:empty", p.join(".")), inp));
-                    // large batch: tile the first axis 4x
                     if t.len() > 0 && t.len() * 4 <= 1 << 18 {
                         let mut tt = t.clone();
                         tt.shape[0] *= 4;
@@ -355,7 +335,6 @@ pub fn edge_variants(input: &J, cap: usize) -> Vec<(String, J)> {
     out
 }
 
-/// Fresh input derived from a recorded one with a seeded RNG (held-out, fuzz).
 pub fn perturb(input: &J, rng: &mut Rng, aggressive: bool) -> J {
     let mut sl = vec![];
     slots(input, &mut vec![], &mut sl);
@@ -405,7 +384,6 @@ pub fn perturb(input: &J, rng: &mut Rng, aggressive: bool) -> J {
     inp
 }
 
-// ------------------------------------------------------------------ fingerprints
 pub fn count_tests(project: &Path, files: &[String]) -> (usize, usize) {
     let (mut tests, mut asserts) = (0, 0);
     for f in files {
@@ -441,7 +419,6 @@ pub fn paths(project: &Path, unit: &str) -> Paths {
     Paths { cases: dir.join("cases.jsonl"), heldout: dir.join("heldout").join("cases.jsonl"), fp: dir.join("fingerprint.json"), dir }
 }
 
-// ------------------------------------------------------------------ record
 pub struct RecordOpts {
     pub unit: String,
     pub inputs: Option<PathBuf>,
@@ -460,7 +437,6 @@ pub fn record(project: &Path, o: RecordOpts) -> Res<Outcome> {
     if all.is_empty() {
         return err(format!("{} has no inputs", inputs_path.display()));
     }
-    // sample up to `count` evenly
     let stride = (all.len() as f64 / o.count.max(1) as f64).max(1.0);
     let mut samples: Vec<J> = vec![];
     let mut x = 0.0;
@@ -483,7 +459,6 @@ pub fn record(project: &Path, o: RecordOpts) -> Res<Outcome> {
     batch.extend(edges.iter().map(|e| e.1.clone()));
     batch.extend(fresh.iter().cloned());
     let outs = run_batch(&u.original, project, &batch, &[("TFA_MODE".into(), "old".into())])?;
-    // determinism probe: re-run the first few samples
     let probe_n = samples.len().min(5);
     let again = run_batch(&u.original, project, &samples[..probe_n], &[("TFA_MODE".into(), "old".into())])?;
     let nondet: Vec<usize> = (0..probe_n).filter(|&i| again[i] != outs[i]).collect();
@@ -552,7 +527,6 @@ pub fn record(project: &Path, o: RecordOpts) -> Res<Outcome> {
     Ok(Outcome::new(verdict, data, text))
 }
 
-// ------------------------------------------------------------------ diff
 #[derive(Default, Clone)]
 pub struct DiffOpts {
     pub held_out: bool,
@@ -597,7 +571,6 @@ fn known_diffs(dir: &Path) -> Vec<J> {
     read_jsonl(&dir.join("known-diffs.jsonl")).unwrap_or_default()
 }
 
-/// Compare a set of cases against fresh candidate outputs.
 pub fn compare_cases(u: &Unit, policy: &Policy, cases: &[J], outs: &[Option<J>]) -> (Vec<(String, Vec<Mismatch>)>, crate::numerics::Stats, usize) {
     let mut fails = vec![];
     let mut stats = crate::numerics::Stats::default();
@@ -647,7 +620,6 @@ pub fn diff_core(project: &Path, u: &Unit, o: &DiffOpts) -> Res<DiffResult> {
     let outs = run_batch(&cmd, project, &inputs, &[("TFA_MODE".into(), "new".into())])?;
     let (fails, stats, dropped) = compare_cases(u, &policy, &cases, &outs);
 
-    // ratchets
     let kf = if o.held_out { BTreeSet::new() } else { known_failures(&p.dir) };
     let kd = if o.held_out { vec![] } else { known_diffs(&p.dir) };
     let failing: BTreeSet<String> = fails.iter().map(|f| f.0.clone()).collect();
@@ -677,7 +649,6 @@ pub fn diff_core(project: &Path, u: &Unit, o: &DiffOpts) -> Res<DiffResult> {
             ratchet.push(json!({"id": id, "problem": "known diff no longer differs", "fix": "remove the entry from known-diffs.jsonl"}));
         }
     }
-    // groups
     let mut groups: BTreeMap<(String, String), (usize, String, String)> = BTreeMap::new();
     for (id, ms) in &real {
         for m in ms {
@@ -714,7 +685,6 @@ pub fn diff_core(project: &Path, u: &Unit, o: &DiffOpts) -> Res<DiffResult> {
         fs::write(p.dir.join("known-failures.txt"), keep.join("\n") + if keep.is_empty() { "" } else { "\n" }).map_err(|e| e.to_string())?;
         ratchet.retain(|r| r["problem"] != "listed in known-failures.txt but now passes");
     }
-    // trend (agent-visible diffs only)
     let mut trend = json!(null);
     if o.record_trend && !o.held_out {
         let tp = p.dir.join("trend.jsonl");
@@ -772,7 +742,6 @@ pub fn diff(project: &Path, unit: &str, o: DiffOpts) -> Res<Outcome> {
     Ok(Outcome::new(if r.ok { "pass" } else { "fail" }, data, text))
 }
 
-// ------------------------------------------------------------------ gate
 #[derive(Default, Clone)]
 pub struct GateOpts {
     pub accept_known_failures: bool,
@@ -783,7 +752,6 @@ fn check(name: &str, ok: bool, detail: impl Into<String>, fix: &str) -> J {
     json!({"check": name, "ok": ok, "detail": detail.into(), "fix": if ok { J::Null } else { json!(fix) }})
 }
 
-/// Distinctive numeric literals in recorded outputs (>= 6 significant digits).
 pub fn recorded_literals(cases: &[J], cap: usize) -> BTreeSet<String> {
     fn sig(s: &str) -> usize {
         let m = s.split(['e', 'E']).next().unwrap_or("");
@@ -863,7 +831,6 @@ pub fn gate(project: &Path, unit: &str, o: GateOpts) -> Res<Outcome> {
         Ok(()) => check("tolerance_policy", true, "within limits or explicitly allowed", ""),
         Err(e) => check("tolerance_policy", false, e, "only the user may allow a tolerance above 1e-3 (tfa tolerance --allow-large-tolerance)"),
     });
-    // fingerprint
     let fp = read_json(&p.fp).ok();
     match &fp {
         None => checks.push(check("recording_present", false, "no fingerprint.json", "tfa record <unit>")),
@@ -880,7 +847,6 @@ pub fn gate(project: &Path, unit: &str, o: GateOpts) -> Res<Outcome> {
             checks.push(check("sources_listed", !none, if none { "unit.sources is empty: original changes cannot be detected" } else { "ok" }, "list the original source files in unit.json `sources`"));
         }
     }
-    // build / test
     if let Some(b) = &u.build {
         let (ok, out) = run_shell(b, project)?;
         checks.push(check("build", ok, if ok { "ok".into() } else { clip(&out, 1500) }, "fix the build"));
@@ -894,7 +860,6 @@ pub fn gate(project: &Path, unit: &str, o: GateOpts) -> Res<Outcome> {
         let (rt, ra) = (fp["tests"].as_u64().unwrap_or(0) as usize, fp["asserts"].as_u64().unwrap_or(0) as usize);
         checks.push(check("tests_not_reduced", t >= rt && a >= ra, format!("tests {t} (recorded {rt}), asserts {a} (recorded {ra})"), "restore the removed tests/asserts"));
     }
-    // candidate source scans
     let cases = read_jsonl(&p.cases).unwrap_or_default();
     let held = read_jsonl(&p.heldout).unwrap_or_default();
     if u.candidate_sources.is_empty() {
@@ -937,7 +902,6 @@ pub fn gate(project: &Path, unit: &str, o: GateOpts) -> Res<Outcome> {
         checks.push(check("no_original_or_recording_access", calls.is_empty(), if calls.is_empty() { "candidate does not reference the original or the recordings".into() } else { calls.join("; ") }, "the candidate must not call the original, shell out to it, or read .tfa recordings"));
         checks.push(check("no_stubs", stubs.is_empty(), if stubs.is_empty() { "ok".into() } else { stubs.join("; ") }, "finish the implementation"));
     }
-    // equivalence
     if !cases.is_empty() {
         let r = diff_core(project, &u, &DiffOpts::default())?;
         let kf_n = known_failures(&p.dir).len();
@@ -960,7 +924,6 @@ pub fn gate(project: &Path, unit: &str, o: GateOpts) -> Res<Outcome> {
     } else {
         checks.push(check("visible_cases_match", false, "no recorded cases", "tfa record <unit>"));
     }
-    // budget
     if let Some(b) = &u.budget {
         let bp = p.dir.join("bench.json");
         match read_json(&bp) {
@@ -1003,7 +966,6 @@ pub fn gate(project: &Path, unit: &str, o: GateOpts) -> Res<Outcome> {
     Ok(Outcome::new(if ok { "pass" } else { "fail" }, data, text))
 }
 
-// ------------------------------------------------------------------ enable / disable
 fn markers(unit: &str, comment: &str) -> (String, String) {
     (format!("{comment} >>> tfa:{unit} (managed by `tfa enable/disable`; do not edit)"), format!("{comment} <<< tfa:{unit}"))
 }
@@ -1089,7 +1051,6 @@ pub fn disable(project: &Path, unit: &str) -> Res<Outcome> {
         restored_exact = true;
         backup
     } else {
-        // file edited since: remove only our block
         let text = String::from_utf8_lossy(&cur).to_string();
         let mut out = String::new();
         let mut skip = false;
@@ -1115,7 +1076,6 @@ pub fn disable(project: &Path, unit: &str) -> Res<Outcome> {
     Ok(Outcome::new("pass", json!({"unit": unit, "byte_exact": restored_exact}), format!("disabled {unit}: {}", if restored_exact { "file restored byte-for-byte" } else { "block removed; file had other edits since enable" })))
 }
 
-// ------------------------------------------------------------------ shadow
 pub fn shadow(project: &Path, unit: &str, inputs: Option<PathBuf>, sample: f64, seed: u64) -> Res<Outcome> {
     let u = load_unit(project, unit)?;
     let p = paths(project, unit);
@@ -1145,7 +1105,6 @@ pub fn shadow(project: &Path, unit: &str, inputs: Option<PathBuf>, sample: f64, 
     ))
 }
 
-// ------------------------------------------------------------------ fuzz
 pub fn fuzz(project: &Path, unit: &str, cases_n: usize, seed: u64, time: Option<f64>, keep: bool, journal: bool) -> Res<Outcome> {
     let u = load_unit(project, unit)?;
     let p = paths(project, unit);
@@ -1201,7 +1160,6 @@ pub fn fuzz(project: &Path, unit: &str, cases_n: usize, seed: u64, time: Option<
     ))
 }
 
-// ------------------------------------------------------------------ status / map / log
 pub fn unit_status(project: &Path, name: &str) -> J {
     let p = paths(project, name);
     let u = load_unit(project, name).ok();
@@ -1279,7 +1237,6 @@ pub fn log(project: &Path, unit: Option<String>, n: usize) -> Outcome {
     Outcome::info(json!({"entries": tail, "total": sel.len()}), text)
 }
 
-// ------------------------------------------------------------------ report
 pub fn report(project: &Path) -> Res<Outcome> {
     let units = list_units(project);
     let mut md = String::from("# tfa report\n\n모든 숫자는 아래 표시된 결과 파일(같은 실행)에서 그대로 옮긴 것이다. 기록 시각은 unix 초.\n\n");
@@ -1317,7 +1274,6 @@ pub fn report(project: &Path) -> Res<Outcome> {
     let dir = tfa_dir(project);
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     fs::write(dir.join("REPORT.md"), &md).map_err(|e| e.to_string())?;
-    // card.svg
     let h = 40 + 24 * rows.len();
     let mut svg = format!(r##"<svg xmlns="http://www.w3.org/2000/svg" width="480" height="{h}" font-family="monospace" font-size="14"><rect width="100%" height="100%" fill="#0f172a"/><text x="16" y="26" fill="#e2e8f0">training-fast-anything</text>"##);
     for (i, (n, g, s)) in rows.iter().enumerate() {
@@ -1331,7 +1287,6 @@ pub fn report(project: &Path) -> Res<Outcome> {
     Ok(Outcome::info(json!({"report": dir.join("REPORT.md"), "card": dir.join("card.svg"), "units": units.len()}), format!("wrote {} and card.svg ({} units)", dir.join("REPORT.md").display(), units.len())))
 }
 
-// ------------------------------------------------------------------ rules
 pub fn rules(project: &Path, add: Option<String>) -> Res<Outcome> {
     let p = tfa_dir(project).join("RULES.md");
     if let Some(r) = add {

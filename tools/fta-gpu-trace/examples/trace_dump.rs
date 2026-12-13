@@ -1,4 +1,3 @@
-//! Decode a trace file and print per-kernel totals as JSON lines: `trace_dump <trace.bin>`.
 fn main() {
     let p = std::env::args().nth(1).expect("usage: trace_dump <trace.bin>");
     let cfg = fta_gpu_trace::Cfg { trace_file: Some(p.into()), ..Default::default() };

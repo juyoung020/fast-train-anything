@@ -1,22 +1,3 @@
-//! Windows ETW kernel backend (needs an elevated token). Written directly against the Win32
-//! ETW API — `StartTraceW` / `TraceSetInformation` / `OpenTraceW` / `ProcessTrace` /
-//! `ControlTraceW` — with our own FFI declarations and fixed-layout parsing of the classic
-//! kernel events (no TDH, no ETW crates).
-//!
-//! Session: a private *system logger* (`EVENT_TRACE_SYSTEM_LOGGER_MODE`, Windows 8+, so it does
-//! not collide with WPR's "NT Kernel Logger"), real-time, QPC clock, raw timestamps.
-//! Kernel flags: THREAD (start/end → which threads belong to the target), CSWITCH, DISPATCHER
-//! (ReadyThread), PROFILE (SampledProfile at `hz`). Kernel stack walks are requested for
-//! SampledProfile and CSwitch. PMC counters (cycles / instructions / LLC misses / branch
-//! mispredicts, whatever the CPU's profile sources offer) are attached to CSwitch events and
-//! the per-CPU deltas are charged to the thread being switched out.
-//!
-//! The target is never suspended: running samples come from the kernel's own profile
-//! interrupt, wait/ready time from exact CSwitch/ReadyThread transitions (synthesised into
-//! samples on the `hz` grid so the report has the same shape as the user-mode backend), and
-//! CPython frames from a separate memory-only poller (`ReadProcessMemory`) merged by
-//! (thread, nearest timestamp).
-
 use crate::classify::OsWait;
 use crate::pyframes::PyReader;
 use crate::ring::{self, SampleRing};
@@ -31,10 +12,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// Error prefix for "the session could not be started" (the caller may fall back to user mode).
 pub const START_ERR: &str = "ETW session start failed";
 
-// ---------------------------------------------------------------- FFI
 
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -71,7 +50,6 @@ struct EventTraceProperties {
     logger_name_offset: u32,
 }
 
-/// Properties + room for the logger name and log file name that ETW writes back.
 #[repr(C)]
 struct PropsBuf { p: EventTraceProperties, names: [u16; 1024] }
 
@@ -121,8 +99,8 @@ struct EventTraceLogfileW {
     current_time: i64,
     buffers_read: u32,
     process_trace_mode: u32,
-    current_event: [u64; 11],   // EVENT_TRACE (88 bytes)
-    logfile_header: [u64; 35],  // TRACE_LOGFILE_HEADER (280 bytes)
+    current_event: [u64; 11],
+    logfile_header: [u64; 35],
     buffer_callback: *mut c_void,
     buffer_size: u32,
     filled: u32,
@@ -174,7 +152,6 @@ const FLAG_CSWITCH: u32 = 0x10;
 const FLAG_DISPATCHER: u32 = 0x800;
 const FLAG_PROFILE: u32 = 0x0100_0000;
 const FLAG_VIRTUAL_ALLOC: u32 = 0x0000_4000;
-/// mean of the exponential byte interval between allocation samples
 pub const ALLOC_MEAN_BYTES: u64 = 256 * 1024;
 const INFO_STACK_TRACING: u32 = 3;
 const INFO_SAMPLED_PROFILE_INTERVAL: u32 = 5;
@@ -210,10 +187,10 @@ fn new_props(flags: u32, ncpu: u32) -> Box<PropsBuf> {
     let mut b: Box<PropsBuf> = Box::new(unsafe { std::mem::zeroed() });
     b.p.wnode.buffer_size = std::mem::size_of::<PropsBuf>() as u32;
     b.p.wnode.flags = WNODE_FLAG_TRACED_GUID;
-    b.p.wnode.client_context = 1; // QPC timestamps (same clock as `qpc_ns`)
+    b.p.wnode.client_context = 1;
     let pid = unsafe { win::GetCurrentProcessId() };
     b.p.wnode.guid = guid(0x6674_6170 ^ pid, 0x7072, 0x6f66, [0x63, 0x70, 0x75, 0x2d, (pid >> 24) as u8, (pid >> 16) as u8, (pid >> 8) as u8, pid as u8]);
-    b.p.buffer_size = 256; // KB
+    b.p.buffer_size = 256;
     b.p.minimum_buffers = (2 * ncpu).max(16);
     b.p.maximum_buffers = (6 * ncpu).max(64);
     b.p.log_file_mode = EVENT_TRACE_REAL_TIME_MODE | EVENT_TRACE_SYSTEM_LOGGER_MODE;
@@ -223,12 +200,10 @@ fn new_props(flags: u32, ncpu: u32) -> Box<PropsBuf> {
     b
 }
 
-/// A started kernel session; stopped on drop.
 struct Session { handle: u64, name: Vec<u16>, ncpu: u32, stopped: bool, lost: u32, rt_lost: u32, interval_restore: Option<u32> }
 
 impl Session {
-    /// `ControlTraceW(QUERY)`: (buffers written, events lost, real-time buffers lost, enable flags).
-    fn query(&self) -> (u32, u32, u32, u32) {
+        fn query(&self) -> (u32, u32, u32, u32) {
         let mut p = new_props(0, self.ncpu);
         let st = unsafe { ControlTraceW(0, self.name.as_ptr(), &mut p.p, 0) };
         if st != 0 { return (u32::MAX, st, 0, 0); }
@@ -249,7 +224,6 @@ impl Session {
 }
 impl Drop for Session { fn drop(&mut self) { self.stop(); } }
 
-/// PMC profile sources the CPU offers (name → source id).
 fn profile_sources() -> Vec<(String, u32)> {
     let mut buf = vec![0u8; 64 * 1024];
     let mut ret = 0u32;
@@ -275,7 +249,6 @@ fn profile_sources() -> Vec<(String, u32)> {
     out
 }
 
-/// Which PMC slot is which counter.
 #[derive(Default, Clone)]
 struct PmcSel { names: Vec<String>, cycles: Option<usize>, instr: Option<usize>, cache: Option<usize>, branch: Option<usize> }
 
@@ -283,7 +256,6 @@ fn start_session(hz: u32, pmu: bool, notes: &mut Vec<String>) -> Result<(Session
     let ncpu = std::thread::available_parallelism().map(|n| n.get() as u32).unwrap_or(1);
     enable_privilege("SeSystemProfilePrivilege");
     let name = wide(&format!("fta-cpu-prof-{}", unsafe { win::GetCurrentProcessId() }));
-    // a stale session with our name (crashed earlier run): stop it
     let mut p0 = new_props(0, ncpu);
     unsafe { ControlTraceW(0, name.as_ptr(), &mut p0.p, EVENT_TRACE_CONTROL_STOP) };
     let flags = FLAG_PROCESS | FLAG_THREAD | FLAG_CSWITCH | FLAG_DISPATCHER | FLAG_PROFILE | FLAG_VIRTUAL_ALLOC;
@@ -293,10 +265,6 @@ fn start_session(hz: u32, pmu: bool, notes: &mut Vec<String>) -> Result<(Session
     if st != 0 { return Err(format!("{START_ERR}: StartTraceW = {st} (5 = access denied: not elevated)")); }
     let mut sess = Session { handle: h, name, ncpu, stopped: false, lost: 0, rt_lost: 0, interval_restore: None };
 
-    // kernel stack walks on SampledProfile, CSwitch (switched-in stack) and VirtualAlloc
-    // (allocating stack). ReadyThread is NOT stack-walked: a walk per wake-up cost the lock
-    // fixture +10 % (measured A/B, 15 reps: +9.7 % with, −3.9 % without) and carried only kernel
-    // frames; the readying thread is the one running on that CPU (tracked from CSwitch).
     let ids = [
         ClassicEventId { guid: PERFINFO_GUID, ty: 46, reserved: [0; 7] },
         ClassicEventId { guid: THREAD_GUID, ty: 36, reserved: [0; 7] },
@@ -305,7 +273,6 @@ fn start_session(hz: u32, pmu: bool, notes: &mut Vec<String>) -> Result<(Session
     let st = unsafe { TraceSetInformation(sess.handle, INFO_STACK_TRACING, ids.as_ptr() as *const c_void, std::mem::size_of_val(&ids) as u32) };
     if st != 0 { notes.push(format!("ETW: stack tracing not enabled (TraceSetInformation = {st}); samples have no stacks")); }
 
-    // sampling interval (global; restored on stop)
     let want = (10_000_000 / hz.max(1)).max(1221);
     let mut cur = TraceProfileInterval { source: 0, interval: 0 };
     let mut ret = 0u32;
@@ -316,11 +283,9 @@ fn start_session(hz: u32, pmu: bool, notes: &mut Vec<String>) -> Result<(Session
         if st == 0 { if q == 0 { sess.interval_restore = Some(cur.interval); } } else { notes.push(format!("ETW: could not set the sampling interval (error {st}); kernel default used")); }
     }
 
-    // PMC counters on CSwitch
     let mut sel = PmcSel::default();
     if pmu {
         let srcs = profile_sources();
-        // candidates in preference order (Intel names first, then AMD's)
         let pick = |cands: &[&str]| cands.iter().find_map(|c| srcs.iter().find(|(n, _)| n.eq_ignore_ascii_case(c)).cloned());
         let mut chosen: Vec<(String, u32)> = vec![];
         for (slot, cands) in [(0, &["TotalCycles", "UnhaltedCoreCycles"][..]), (1, &["InstructionRetired", "FRRetiredx86Instructions"][..]), (2, &["LLCMisses", "CacheMisses", "DcacheMisses"][..]), (3, &["BranchMispredictions", "FRRetiredBranchesMispredicted"][..])] {
@@ -349,24 +314,19 @@ fn start_session(hz: u32, pmu: bool, notes: &mut Vec<String>) -> Result<(Session
     Ok((sess, sel))
 }
 
-// ---------------------------------------------------------------- consumer state
 
-/// One target-thread state change seen by the kernel.
 #[derive(Clone, Copy)]
 struct Tr { ts: u64, tid: u32, kind: u8, wait: u8, stack: u32, wk_pid: u32, wk_tid: u32 }
 impl Tr {
     fn new(ts: u64, tid: u32, kind: u8, wait: u8) -> Self { Tr { ts, tid, kind, wait, stack: NO_STACK, wk_pid: 0, wk_tid: 0 } }
 }
-/// awaiting-stack kinds
 const AW_SAMPLE: u8 = 0;
 const AW_TRANS: u8 = 1;
 const AW_ALLOC: u8 = 2;
 
-/// One sampled allocation: `weight` exponential-interval crossings (× mean bytes ≈ bytes).
 #[derive(Clone, Copy)]
 struct Alloc { ts: u64, tid: u32, stack: u32, weight: u32 }
 
-/// xorshift64* → exponential variate with the given mean
 fn exp_draw(state: &mut u64, mean: f64) -> f64 {
     *state ^= *state >> 12; *state ^= *state << 25; *state ^= *state >> 27;
     let u = ((state.wrapping_mul(0x2545F4914F6CDD1D) >> 11) as f64 + 0.5) / (1u64 << 53) as f64;
@@ -385,19 +345,15 @@ const NO_STACK: u32 = u32::MAX;
 struct Consumer {
     pid: u32,
     tids: HashSet<u32>,
-    /// tids found by the controller's snapshots, merged in periodically
-    extra: Arc<Mutex<Vec<u32>>>,
+        extra: Arc<Mutex<Vec<u32>>>,
     extra_seen: usize,
     samples: Vec<Smp>,
     trans: Vec<Tr>,
-    /// user-mode part of each unique stack (leaf first), interned
-    stacks: Vec<Box<[u64]>>,
+        stacks: Vec<Box<[u64]>>,
     stack_ids: HashMap<Box<[u64]>, u32>,
-    /// per tid: recent events waiting for their StackWalk (ts, AW_* kind, index)
-    awaiting: HashMap<u32, [(u64, u8, u32); 3]>,
+        awaiting: HashMap<u32, [(u64, u8, u32); 3]>,
     allocs: Vec<Alloc>,
-    /// thread running on each CPU (from CSwitch) and tid → pid of every thread (Thread start/rundown)
-    cpu_cur: Vec<u32>,
+        cpu_cur: Vec<u32>,
     tid_pid: HashMap<u32, u32>,
     alloc_events: u64,
     alloc_bytes: u64,
@@ -448,7 +404,6 @@ impl Consumer {
             self.stack_events += 1;
             let Some(aw) = self.awaiting.get(&tid).copied() else { return };
             let Some(&(_, kind, idx)) = aw.iter().find(|a| a.0 == ets && a.2 != u32::MAX) else { return };
-            // user frames only, leaf first
             self.scratch.clear();
             let mut i = 16;
             while i + 8 <= d.len() {
@@ -476,9 +431,7 @@ impl Consumer {
             self.samples.push(Smp { ts, tid, stack: NO_STACK, in_kernel: ip >= KERNEL_MIN });
             self.expect_stack(tid, ts, AW_SAMPLE, idx);
         } else if g == PAGEFAULT_GUID {
-            // VirtualAlloc: BaseAddress, RegionSize, ProcessId, Flags; logged on the allocating thread
             if op != 98 || u32a(16) != self.pid { return; }
-            // committed memory only (MEM_COMMIT); address-space reservations are not allocations
             if u32a(20) & 0x1000 == 0 { return; }
             let bytes = u64a(8);
             self.alloc_events += 1;
@@ -528,8 +481,6 @@ impl Consumer {
                 50 => {
                     let t = u32a(0);
                     if self.is_target(t) {
-                        // logged on the readying CPU: the waker is the thread running there
-                        // (idle 0 = interrupt/DPC → kernel; timer waits are relabelled later)
                         let mut tr = Tr::new(ts, t, TR_READIED, 0);
                         let w = self.cpu_cur.get(r.processor_number as usize).copied().unwrap_or(0);
                         if w != 0 {
@@ -543,7 +494,6 @@ impl Consumer {
                     self.tid_pid.insert(u32a(4), u32a(0));
                     if u32a(0) == self.pid { self.tids.insert(u32a(4)); }
                 }
-                // thread end: keep the tid — its final CSwitch (PMC delta, last transition) may still follow
                 _ => {}
             }
         }
@@ -569,16 +519,12 @@ unsafe extern "system" fn on_record(rec: *mut EventRecord) {
     c.on_event(r);
 }
 
-// ---------------------------------------------------------------- python poller
 
 struct PyPoll {
-    /// (ts_ns, tid, py stack id)
-    snaps: Vec<(u64, u32, u32)>,
+        snaps: Vec<(u64, u32, u32)>,
     stacks: Vec<Box<[(u64, u32)]>>,
-    /// (code, line) → (qualname, filename)
-    names: HashMap<(u64, u32), (String, String)>,
-    /// (ts_ns, GIL holder tid; 0 = unlocked) once per poll, when the GIL state is readable
-    gil: Vec<(u64, u32)>,
+        names: HashMap<(u64, u32), (String, String)>,
+        gil: Vec<(u64, u32)>,
     gil_supported: bool,
 }
 
@@ -618,7 +564,6 @@ fn py_poller(reader: PyReader, h: usize, hz: u32, stop: Arc<AtomicBool>) -> PyPo
     out
 }
 
-// ---------------------------------------------------------------- collect
 
 pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
     if !win::is_admin() { return Err(format!("{START_ERR}: not elevated (ETW kernel sessions need administrator)")); }
@@ -627,7 +572,6 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
     let mut notes = vec![];
     let (mut sess, pmc) = start_session(hz, cfg.pmu, &mut notes)?;
 
-    // target: spawn suspended so no thread is missed, or attach
     let mut child = None;
     let spawned = matches!(cfg.target, Target::Spawn(_));
     let pid = match &cfg.target {
@@ -644,14 +588,13 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
             p
         }
     };
-    let hproc = unsafe { win::OpenProcess(win::PROCESS_QUERY_INFORMATION | win::PROCESS_VM_READ | win::SYNCHRONIZE | 0x0800 /* SUSPEND_RESUME */, 0, pid) };
+    let hproc = unsafe { win::OpenProcess(win::PROCESS_QUERY_INFORMATION | win::PROCESS_VM_READ | win::SYNCHRONIZE | 0x0800 , 0, pid) };
     if hproc.is_null() {
         if let Some(mut ch) = child { let _ = ch.kill(); }
         return Err(format!("OpenProcess({pid}) failed"));
     }
     let mem = ProcMem(hproc);
 
-    // initial thread set + states
     let mut snap = vec![0u8; 4 << 20];
     let mut rows: Vec<Row> = vec![];
     win::query_snapshot(&mut snap)?;
@@ -697,14 +640,12 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
         lf.context = cptr as *mut c_void;
         let h = unsafe { OpenTraceW(&mut lf) };
         if h == u64::MAX { return Err(format!("OpenTraceW failed ({})", std::io::Error::last_os_error())); }
-        // above normal: keep up with the event stream when the target saturates every core
         unsafe { win::SetThreadPriority(win::GetCurrentThread(), 2) };
         let st = unsafe { ProcessTrace(&h, 1, std::ptr::null(), std::ptr::null()) };
         unsafe { CloseTrace(h) };
         Ok(st)
     }).map_err(|e| e.to_string())?;
 
-    // let the consumer attach before the target starts running
     std::thread::sleep(Duration::from_millis(30));
     let t_start = Instant::now();
     let t0_ns = win::qpc_ns();
@@ -713,8 +654,6 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
 
     let mut mods = Modules { list: vec![], last_refresh: None };
     mods.refresh(hproc);
-    // attach: threads already blocked at t0 produce no event until they wake (maybe never during
-    // the run); walk each once in user mode — they are not running, so this costs them nothing
     let mut initial_stacks: HashMap<u32, Vec<u64>> = HashMap::new();
     if !spawned {
         let mut buf = vec![0u8; 64 * 1024];
@@ -723,7 +662,6 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
             let h = unsafe { win::OpenThread(win::THREAD_ACCESS, 0, r.tid) };
             if h.is_null() { continue; }
             if win::walk_thread(h, &mem, &mut mods, &mut buf, &mut out, &mut interp, cfg.max_frames).is_some() && !out.is_empty() {
-                // stored like ETW stacks: return addresses (the builder subtracts 1 again; same function)
                 initial_stacks.insert(r.tid, out.clone());
             }
             unsafe { win::CloseHandle(h) };
@@ -772,7 +710,6 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
     let cpu_run = win::self_cpu_ns().saturating_sub(cpu0);
     py_stop.store(true, Ordering::Relaxed);
     let py = py_thread.map(|t| t.join().ok()).flatten();
-    // final page-fault count (process may be gone)
     if !exited && win::query_snapshot(&mut snap).is_ok() {
         let (_, pf, found) = win::parse_snapshot(&snap, pid, &mut rows);
         if found { last_pf = pf; }
@@ -799,7 +736,6 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
         let _ = ch.wait();
     }
 
-    // ---------------------------------------------------------- build the report
     let freq = qpc_freq();
     let to_ns = |raw: u64| -> u64 { (raw as u128 * 1_000_000_000 / freq as u128) as u64 };
     let t_end_ns = t0_ns + wall_ns;
@@ -807,7 +743,6 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
     let mut frames = FrameTable::new();
     let kernel_frame = frames.py_id(u64::MAX, 0, || FrameInfo::new("[kernel]".into(), "kernel".into(), None, None, model::Lang::Native));
 
-    // native stack id → leaf-first frame ids, plus index of the first interpreter frame
     let mut native: Vec<Option<(Vec<u32>, Option<usize>)>> = vec![None; c.stacks.len()];
     let mut native_of = |sid: u32, frames: &mut FrameTable| -> (Vec<u32>, Option<usize>) {
         if sid == NO_STACK { return (vec![], None); }
@@ -823,7 +758,6 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
         native[sid as usize] = Some((ids.clone(), first_interp));
         (ids, first_interp)
     };
-    // python snapshots per tid, sorted by ts
     let mut py_by_tid: HashMap<u32, Vec<(u64, u32)>> = HashMap::new();
     if let Some(p) = &py { for &(ts, tid, id) in &p.snaps { py_by_tid.entry(tid).or_default().push((ts, id)); } }
     let period_ns = 1_000_000_000u64 / hz as u64;
@@ -870,7 +804,6 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
         }
     };
 
-    // running samples (kernel profile interrupt)
     let mut last_stack: HashMap<u32, u32> = HashMap::new();
     for s in &c.samples {
         let ts = to_ns(s.ts);
@@ -881,10 +814,8 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
         if s.stack != NO_STACK { last_stack.insert(s.tid, s.stack); }
     }
 
-    // wait / ready intervals → samples on the hz grid
     let mut by_tid: HashMap<u32, Vec<Tr>> = HashMap::new();
     for t in &c.trans { by_tid.entry(t.tid).or_default().push(*t); }
-    // real-time buffers arrive per CPU: restore time order per thread (stable: Out before In at equal ts)
     for v in by_tid.values_mut() { v.sort_by_key(|t| t.ts); }
     if std::env::var_os("FTA_ETW_DEBUG").is_some() {
         for (tid, v) in &by_tid {
@@ -898,9 +829,7 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
         let rd: Vec<&Tr> = c.trans.iter().filter(|t| t.kind == TR_READIED).collect();
         notes.push(format!("debug readied {}: with waker pid {}, same pid {}, with stack {}, sample {:?}", rd.len(), rd.iter().filter(|t| t.wk_pid != 0).count(), rd.iter().filter(|t| t.wk_pid == pid).count(), rd.iter().filter(|t| t.stack != NO_STACK && !c.stacks[t.stack as usize].is_empty()).count(), rd.iter().filter(|t| t.wk_pid == pid).take(5).map(|t| (t.wk_pid, t.wk_tid, t.stack, t.stack != NO_STACK && !c.stacks[t.stack as usize].is_empty())).collect::<Vec<_>>()));
     }
-    // a spawned target was created suspended: its first state comes from its first transition
     let init_state: HashMap<u32, (u32, u32)> = initial.iter().map(|r| (r.tid, if spawned { (2, 0) } else { (r.state, r.wait) })).collect();
-    // runnable-count sweep on the grid: +1/-1 deltas
     let ngrid = (wall_ns / period_ns + 1) as usize;
     let mut runnable_delta = vec![0i32; ngrid + 1];
     let grid_idx = |ts: u64| -> usize { (ts.saturating_sub(t0_ns) / period_ns) as usize };
@@ -914,9 +843,6 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
     let mut wakers: Vec<WakerInfo> = vec![];
     let mut waker_ids: HashMap<(u32, u32, u32), u32> = HashMap::new();
     let mut waker_sids: Vec<u32> = vec![];
-    // ReadyThread stack walks carry only kernel frames (readying happens under the dispatcher
-    // lock), so the waker's user stack is its latest running-sample stack before the wake,
-    // at most two sampling periods old
     let mut run_stacks: HashMap<u32, Vec<(u64, u32)>> = HashMap::new();
     for sm in &c.samples { if sm.stack != NO_STACK && !c.stacks[sm.stack as usize].is_empty() { run_stacks.entry(sm.tid).or_default().push((sm.ts, sm.stack)); } }
     let raw_period = freq / hz as u64;
@@ -928,23 +854,19 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
     let mut runq_ns: Vec<u64> = vec![];
     for tid in tids_all {
         let trs = by_tid.remove(&tid).unwrap_or_default();
-        // state at t0 from the initial snapshot (threads that never switch keep it all run long)
         let (mut state, mut wait, mut since) = match init_state.get(&tid) {
             Some(&(5, w)) => (ring::ST_WAITING, w as u8, t0_ns),
             Some(&(1 | 3 | 7, _)) => (ring::ST_READY, 0, t0_ns),
             Some(&(2, _)) => (ring::ST_RUNNING, 0, t0_ns),
-            _ => (u8::MAX, 0, t0_ns), // unknown until the first transition
+            _ => (u8::MAX, 0, t0_ns),
         };
         let mut i = 0;
-        // ready since (woken or preempted) → run-queue latency at the next switch-in
         let mut ready_at: Option<u64> = None;
         loop {
             let (end, next) = if i < trs.len() { (to_ns(trs[i].ts), Some(trs[i])) } else { (t_end_ns, None) };
             if state != u8::MAX && end > since {
                 if state != ring::ST_WAITING { add_runnable(since, end); }
                 if state != ring::ST_RUNNING {
-                    // stack: the switch-in that ends this interval carries the waiting stack
-                    // waiting: the stack is the one the thread resumes with (first switch-in after the wake)
                     let resume = if state == ring::ST_WAITING { trs[i..].iter().find(|t| t.kind == TR_IN).copied() } else { next };
                     let sid = match resume {
                         Some(n) if n.kind == TR_IN && n.stack != NO_STACK => n.stack,
@@ -954,10 +876,8 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
                         },
                     };
                     let hint = if state == ring::ST_WAITING { os_hint(wait as u32) } else { 0 };
-                    // who ended the wait: the ReadyThread that closes this interval
                     let waker = match next {
                         Some(n) if state == ring::ST_WAITING && n.kind == TR_READIED => {
-                            // timed waits (Sleep / WrDelayExecution) are readied by the timer DPC
                             let timer = matches!(wait, 4 | 11);
                             let key = if timer { (0, 0, NO_STACK) } else { (n.wk_pid, n.wk_tid, if n.wk_pid == pid { waker_stack(n.wk_tid, n.ts) } else { NO_STACK }) };
                             *waker_ids.entry(key).or_insert_with(|| {
@@ -995,7 +915,6 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
             i += 1;
         }
     }
-    // sampled allocations: stacks (native + Python), folded after symbolization
     let mut alloc_stacks: HashMap<Vec<u32>, u64> = HashMap::new();
     for a in &c.allocs {
         let ts = to_ns(a.ts);
@@ -1005,7 +924,6 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
     }
     drop(build);
     for (w, &sid) in wakers.iter_mut().zip(&waker_sids) { if sid != NO_STACK { w.frames = native_of(sid, &mut frames).0; } }
-    // samples were appended per thread; order them by time like the user-mode ring
     let ring = sort_ring(ring, cfg.max_frames);
 
     frames.resolve_pending(|addr| win::symbolize(&mem, &mut mods, addr));
@@ -1043,13 +961,11 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
     rep.page_faults = last_pf.wrapping_sub(pf0) as u64;
     rep.page_fault_rate_hz = rep.page_faults as f64 / secs.max(1e-9);
     rep.python = pyinfo;
-    // GIL
     match &py {
         Some(p) if p.gil_supported && !p.gil.is_empty() => rep.gil.reason = format!("GIL lock word + last_holder read {} times by the Python poller ({} Hz), matched to samples by nearest time", p.gil.len(), hz),
         Some(_) => rep.gil.reason = "GIL state not readable for this CPython build".into(),
         None => rep.gil.reason = "no CPython interpreter".into(),
     }
-    // off-CPU: run-queue latency + wakers
     rep.offcpu.available = true;
     rep.offcpu.reason = "ETW CSwitch + ReadyThread; the readying thread is the one running on the readying CPU (CSwitch-tracked), its user stack is its latest running sample at most 2 sampling periods before the wake; run-queue latency = ready (woken or preempted) → next switch-in".into();
     if !runq_ns.is_empty() {
@@ -1065,7 +981,6 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
         for &v in &runq_ns { let us = (v / 1000).max(1); *h.entry(us.next_power_of_two()).or_default() += 1; }
         rep.offcpu.runq_latency_us = h.into_iter().collect();
     }
-    // allocations
     rep.alloc = AllocInfo {
         available: true,
         reason: format!("ETW VirtualAlloc(MEM_COMMIT) events of the target (page-granular: large buffers, heap segments, Python arenas; small malloc/HeapAlloc served from existing segments is not seen) sampled at exponential byte intervals, mean {} KiB", ALLOC_MEAN_BYTES / 1024),
@@ -1111,12 +1026,10 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
 }
 
 fn os_hint(kwait: u32) -> u8 {
-    // our own SuspendThread is not involved here, so Suspended is genuine
     match kwait { 5 | 12 => OsWait::Suspended.to_u8(), w => win::os_wait(w).to_u8() }
 }
 
 fn name_thread(tid: u32, names: &mut HashMap<u32, String>) {
-    // re-ask until the thread has a description (threads often name themselves after start)
     if names.get(&tid).map_or(false, |n| !n.is_empty()) { return; }
     unsafe {
         let h = win::OpenThread(0x0800, 0, tid);
@@ -1133,7 +1046,6 @@ fn name_thread(tid: u32, names: &mut HashMap<u32, String>) {
     }
 }
 
-/// Rebuild a ring in timestamp order (exactly sized).
 fn sort_ring(r: SampleRing, max_frames: usize) -> SampleRing {
     let mut idx: Vec<&ring::RawSample> = r.iter().collect();
     idx.sort_by_key(|s| (s.ts_ns, s.tid));

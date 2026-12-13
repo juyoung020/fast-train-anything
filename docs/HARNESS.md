@@ -1,8 +1,9 @@
 # tfa 하네스 사용서
 
-`tfa` 는 Rust 단일 바이너리다(파이썬 없음). 두 가지 일을 한다.
-1. 온톨로지(저장소 기록 → 기법 그래프) 검사·집계·질의.
-2. 학습 코드 최적화의 검증 루프: 원본 기록 → 후보 대조(dtype 별 수치 동등성) → 완료 게이트 → A/A 벤치 → 가역 교체. rust-anything·fast-anything 의 기능을 포함하고 학습·GPU 쪽을 얹는다.
+`tfa` 는 Rust 단일 바이너리다(파이썬 없음). 세 가지 일을 한다.
+1. 온톨로지(저장소 기록 → 기법 그래프) 검사·집계·질의·검색·갱신.
+2. **네이티브 재구축 흐름**(v0.3, 기본 흐름): 처음 측정 → 하한 → 계약서 → 골격 생성 → 모듈 병렬 작성 → 적대적 검증 → 끝 측정 → 보고. 아래 "네이티브 재구축 명령" 절.
+3. 단위(unit) 검증 루프(v0.2부터): 원본 기록 → 후보 대조(dtype 별 수치 동등성) → 완료 게이트 → A/A 벤치 → 가역 교체. 함수 하나를 바꾸는 작은 작업용.
 
 ## 빌드·설치·멈추기
 ```bash
@@ -15,7 +16,7 @@ tfa setup [--dry-run] [--remove]             # Claude Code(claude mcp add --scop
 - 종료 코드: 0 통과/정보, 1 판정 실패(fail), 2 사용 오류.
 
 ## 플러그인 배치 (루트 = 플러그인)
-`.claude-plugin/{plugin.json, marketplace.json}`, `.codex-plugin/plugin.json`, `.agents/plugins/marketplace.json`, `.mcp.json`(`tfa mcp`), `commands/tfa.md`(슬래시 `/tfa <학습 명령>`), `skills/training-fast-anything/{SKILL.md, workflow.md, numerics.md, domains/*.md}`, `action.yml`(GitHub Action). 버전은 `harness/Cargo.toml` 과 매니페스트 4개가 같아야 하며 `tests/plugin_manifests.rs` 가 검사한다.
+`.claude-plugin/{plugin.json, marketplace.json}`, `.codex-plugin/plugin.json`, `.agents/plugins/marketplace.json`, `.mcp.json`(`tfa mcp`, `fta-prof mcp` 두 서버), `commands/tfa.md`(슬래시 `/tfa <학습 명령>`), `skills/training-fast-anything/{SKILL.md, workflow.md, numerics.md, domains/*.md}`, `action.yml`(GitHub Action). 버전은 `harness/Cargo.toml` 과 매니페스트 4개가 같아야 하며 `tests/plugin_manifests.rs` 가 검사한다.
 
 ## 온톨로지 명령
 | 명령 | 하는 일 | 출력 |
@@ -26,8 +27,31 @@ tfa setup [--dry-run] [--remove]             # Claude Code(claude mcp add --scop
 | `tfa plan [--bottleneck b ...] [--limit 8]` | 병목 → 큰 갈래(PILLARS.yaml: sim/train/gpu/prepost/base) → 기법 후보. 병목을 안 주면 `.tfa/profile.json` 의 2 % 넘는 핫스팟 추정 병목 사용 | 갈래·기법 목록 |
 | `tfa explain <기법 id>` | 4 KB 이하 요약(효과·학습 적용·함정·근거 링크) | JSON |
 | `tfa check-evidence` | 근거 경로가 커밋에 있는지 `gh api` 로 확인 | 없는 경로 |
+| `tfa onto index [--full]` | 온톨로지 조각(기법·근거·배치)을 EmbeddingGemma 2 로 임베딩, 내용이 바뀐 조각만 다시 | `ontology/search/embeddings.bin` |
+| `tfa onto search "<질의>" [--k 5] [--kind technique\|evidence\|card] [--mode auto\|dense\|exact] [--include-inactive] [--per-chunk]` | 정확한 id·경로 일치 → 벡터 검색. 모델·색인이 없으면 정확 일치 → BM25 단어 검색으로 대신하고 안내. 조각은 파일이 바뀔 때만 다시 읽음(임시 폴더 캐시) | 기법당 한 줄(요약·조각·출처) |
+| `tfa onto eval <queries.yaml>` | 검색 품질(recall@k, MRR) | 모드별 점수 |
+| `tfa onto update <url>[@sha]` / `--refresh <repo>\|all` | 저장소 추가·갱신 한 단계(고정 커밋 → 작업 꾸러미 → 근거 검사·중복 거부 → 빌드·배치·색인 → 게이트, 실패 시 되돌림) | 온톨로지 갱신 |
+| `tfa onto place` | 부품이 실제로 품지 않은 `part:` 배치를 칸 등으로 옮김 | `ontology/cards/parts_backlog.yaml` |
 
-## 검증 루프
+## 네이티브 재구축 명령
+`tfa go --flow native --project <폴더> [--entry "<학습 명령>"] [--agents claude|stub:<dir>]` 가 아래를 순서대로 부른다. 에이전트는 설계·코드를 한 번 쓰고, 빌드·검증·측정은 하네스가 끝에 한 번 한다(`--max-repairs` 기본 0).
+
+| 명령 | 하는 일 | 출력 |
+|---|---|---|
+| `tfa baseline --entry "<cmd>"` | 처음 측정 한 번: fta-prof 가 레퍼런스를 기록기 아래에서 한 번 돌림(속도·명세·정답·난수·저정밀·보류 시드·L3 정답) | `.tfa/baseline/`(정답·난수는 safetensors) |
+| `tfa sol` | 스텝·환경 스텝당 하한(이 GPU에서 잰 대역폭·연산·그래프 노드·grid sync 지연) | `.tfa/sol.json` |
+| `tfa spec ask` / `tfa spec check` | 명세 질문을 spec.yaml 항목으로 / `spec/steps` 프로그램 실행·주장 검사 | |
+| `tfa contract check [contract]` / `tfa contract request` | 계약서 버퍼·순서·이벤트·플래그·모듈 소유 검사 / 변경 요청 기록 | |
+| `tfa native new` / `tfa native lint` | 계약서에서 `native/` 골격 생성(아레나·SoA·플래그·모듈 크레이트·L1 테스트, 칸 머리에 기법 메뉴·하한) / 레퍼런스·프레임워크 의존 검사 | `native/` |
+| `tfa verify` | L1~L3 적대적 검증(출력 센티넬, 문제 크기 고정, 보류 시드, 환경 사이 누수, 저정밀 허용오차) | 판정 |
+| `tfa bisect` | 검증 실패 원인 좁히기(FTA_OFF 플래그 이분 / 모듈 오라클 섞기) | |
+| `tfa train-eq` | L4 학습 결과 동등성(백그라운드 작업) | |
+| `tfa card audit [--prof .tfa/final/prof]` | 끝 측정의 fta-prof 결과 → 모듈별 수리 항목 + 기법 메뉴 | `.tfa/audit.json` |
+| `tfa report --native` | 처음 대비 끝 환경 스텝/초, 하한 대비 %, 커널별 표, 검증 상태 | `.tfa/REPORT.md`, `report.json` |
+| `tfa eval run\|report` | 참조 과제(`evals/projects/`)로 스킬 평가 | |
+| `tfa hook pre-tool-use\|stop` | 플러그인 훅 진입점(`hooks/hooks.json`) | |
+
+## 단위 검증 루프
 단위(unit) = 최적화 대상 하나(함수·커널 래퍼·env step…). 파일은 `.tfa/units/<unit>/`.
 
 ### 실행 규약 (JSONL)
@@ -79,7 +103,7 @@ tolerance_policy, recording_present / original_unchanged(원본 소스 sha), rec
 - 출처: git rev·dirty, OS·arch, CPU 모델, 논리 스레드, 시작 시 부하(Windows: 250 ms CPU 사용률, Linux: loadavg), GPU 이름·드라이버·클럭·전력·throttle 사유, 시작 시 GPU 사용률, CPU 시간(Windows GetProcessTimes, 유닉스 자식 rusage; 손자 프로세스는 미포함).
 
 ## 백그라운드 작업 (L4 · 긴 검사)
-L4(같은 샘플 수·같은 벽시계 학습 후 최종 지표 비교)처럼 몇 분~몇 시간 걸리는 검사는 에이전트가 기다리지 않도록 백그라운드 작업으로 돌린다. `tfa train-eq` 는 아직 없으므로 L4 훅은 이 작업 기능이다: L4 명령(학습 + 평가 스크립트)을 `l4` 라는 이름으로 띄우고 상태를 조회한다. 나중에 `train-eq` 가 생기면 같은 작업 기능 위에서 돈다.
+L4(같은 샘플 수·같은 벽시계 학습 후 최종 지표 비교)처럼 몇 분~몇 시간 걸리는 검사는 에이전트가 기다리지 않도록 백그라운드 작업으로 돌린다. `tfa train-eq` 가 이 작업 기능 위에서 돈다. 임의의 L4 명령(학습 + 평가 스크립트)도 `l4` 같은 이름으로 직접 띄우고 상태를 조회할 수 있다.
 - 시작: `tfa job start l4 [--timeout 86400] -- <L4 명령...>` → 바로 돌아온다(러너 pid, 상태 파일 경로). 러너 `tfa __job-run` 이 분리 프로세스(Windows: 콘솔 창 없음·새 프로세스 그룹·가능하면 호출자 job object 밖, 유닉스: 새 프로세스 그룹)로 명령을 실행한다. 명령은 프로젝트 폴더에서 `TFA_JOB=<이름>` 환경변수와 함께 돈다.
 - 조회: `tfa job status l4` → `state`(starting / running / pass / fail / timeout / stopped / lost), 경과 초, 종료 코드, 출력 끝 15줄. 명령이 `tfa --json ...` 이면 마지막 줄 JSON 을 `result` 로 붙이고, 그 `verdict` 가 fail 이면 상태도 fail. 이름 없이 `tfa job status` 는 전체 목록. 종료 코드: pass/info 0, fail·timeout·lost 1.
 - 멈추기: `tfa job stop l4` → 프로세스 트리를 죽이고 stopped 로 기록(최대 10 초 대기).
@@ -89,13 +113,14 @@ L4(같은 샘플 수·같은 벽시계 학습 후 최종 지표 비교)처럼 �
 
 ## 모듈 카드
 - `tfa card build`(MCP `tfa_card_build`): `ontology/TECHNIQUES.md`·`index.json`·`repos/*.yaml` → `ontology/cards/card_map.yaml` 과 카드 9개(sim obs policy algo runner datapath verify v2 none). 결정적(두 번 돌려도 같은 바이트). 규칙(CAT·KW·OVERRIDE·NONE·WEAKEN)은 `harness/src/cardbuild.rs` 에 있고, 고친 뒤 `cargo build --release` → `tfa card build` → `tfa card coverage`. 자세한 규칙은 `ontology/cards/README.md`.
-- `tfa card <module>` 카드 출력, `tfa card coverage` 빠짐 검사(실패 시 1).
+- `tfa card <module>`: 기본은 아직 적용할 기법만(칸 `slot:`·수리 `repair:`·미배치). `none`/`v2` 로 뺀 기법과 fta-core 부품·생성기·하네스가 이미 품은 기법(`native/fta-core/parts/*.yaml` 의 `embeds`, `part:`/`generator:`/`harness:` 배치)은 개수만 한 줄로. `--all` 은 카드 전체. `v2`·`none` 카드는 항상 전체.
+- `tfa card coverage [--placement]` 빠짐 검사(실패 시 1), `tfa card rebuild` 는 모든 id 를 규칙으로 다시 배정.
 
 ## MCP 서버
-`tfa mcp`(stdio, 줄 단위 JSON-RPC 2.0). 도구 `tfa_doctor, tfa_profile, tfa_plan, tfa_query, tfa_explain, tfa_card, tfa_card_coverage, tfa_card_build, tfa_job_start, tfa_job_status, tfa_job_stop, tfa_init, tfa_record, tfa_diff, tfa_gate, tfa_bench, tfa_compare, tfa_check, tfa_enable, tfa_disable, tfa_shadow, tfa_fuzz, tfa_report, tfa_status, tfa_map, tfa_rules, tfa_log, tfa_selftest, tfa_go, tfa_port, tfa_result`. 각 도구는 같은 바이너리를 `--json` 으로 실행해 CLI 와 결과가 같다. 결과는 `structuredContent`(항상 `verdict`), 실패면 `isError: true` + `error`/`fix`. 32 KB 넘으면 `.tfa/results/<id>.json` 에 저장하고 요약 + `delivery.result_id` 를 주며 `tfa_result{result_id, pointer, offset, limit}` 로 페이지 조회. annotations(readOnly/destructive), prompts `speed_up_training`·`port_kernel`(SKILL.md + RULES.md 포함), resources `tfa://skills/training-fast-anything/*`(바이너리에 내장). 공통 인자 `path` = 프로젝트 폴더.
+`tfa mcp`(stdio, 줄 단위 JSON-RPC 2.0). 도구 `tfa_doctor, tfa_profile, tfa_plan, tfa_query, tfa_onto_search, tfa_explain, tfa_card, tfa_card_coverage, tfa_card_build, tfa_card_audit, tfa_job_start, tfa_job_status, tfa_job_stop, tfa_init, tfa_record, tfa_diff, tfa_gate, tfa_bench, tfa_compare, tfa_check, tfa_enable, tfa_disable, tfa_shadow, tfa_fuzz, tfa_report, tfa_status, tfa_map, tfa_rules, tfa_log, tfa_selftest, tfa_go, tfa_go_native, tfa_port, tfa_baseline, tfa_sol, tfa_spec_ask, tfa_contract_check, tfa_native_new, tfa_native_lint, tfa_verify, tfa_bisect, tfa_train_eq, tfa_eval, tfa_result`. 측정 도구는 별도 서버 `fta-prof mcp`(`fta_prof_*`). 각 도구는 같은 바이너리를 `--json` 으로 실행해 CLI 와 결과가 같다. 결과는 `structuredContent`(항상 `verdict`), 실패면 `isError: true` + `error`/`fix`. 32 KB 넘으면 `.tfa/results/<id>.json` 에 저장하고 요약 + `delivery.result_id` 를 주며 `tfa_result{result_id, pointer, offset, limit}` 로 페이지 조회. annotations(readOnly/destructive), prompts `speed_up_training`·`port_kernel`(SKILL.md + RULES.md 포함), resources `tfa://skills/training-fast-anything/*`(바이너리에 내장). 공통 인자 `path` = 프로젝트 폴더.
 
 ## 주의
 - 다른 학습이 GPU 를 쓰는 중이면 `tfa doctor`·`provenance.gpu_busy_at_start` 에 드러난다. 그때의 GPU 수치는 비교에 쓰지 않는다.
 - 기록(`cases.jsonl`, `heldout/`, `fingerprint.json`)과 허용오차는 에이전트가 고치지 않는다. 고치면 gate 가 잡는다.
-- 텐서 저장은 JSON+base64 이다(npz·safetensors 직접 읽기는 아직 없음).
+- 단위 루프의 텐서 저장은 JSON+base64 다. 네이티브 흐름의 정답·난수·보류 시드 기록은 safetensors 다.
 - `check-evidence` 는 GitHub API 한도를 쓴다(캐시 있음).

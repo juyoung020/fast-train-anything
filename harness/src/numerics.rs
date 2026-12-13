@@ -1,15 +1,3 @@
-//! Numeric equivalence: dtype-aware comparison of recorded vs candidate outputs.
-//!
-//! Value encoding inside JSON (written by the Python shim or any recorder):
-//! - tensor: `{"$tensor": {"dtype": "f32", "shape": [2,3], "b64": "<raw little-endian bytes>"}}`
-//!   or `{"$tensor": {"dtype": "f32", "shape": [3], "data": [1.0, "nan", "-inf"]}}`
-//! - special scalar float: `{"$float": "nan" | "inf" | "-inf" | "-0"}`
-//! - exception: `{"$error": "ValueError", "message": "..."}`
-//! - tuple: `{"$tuple": [...]}`, bytes: `{"$bytes": "<b64>"}`
-//!
-//! Policy: floats are compared by `|e-a| <= atol + rtol*scale` OR ULP distance <= ulp, where scale is
-//! `|e|` (elementwise) or `max|e|` over the tensor (peak-relative). NaN positions must match, ±inf exact,
-//! ints/bools/strings/shape/dtype exact, `3` vs `3.0` is a type mismatch.
 use crate::util::{b64_decode, b64_encode, Res};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as J};
@@ -81,7 +69,6 @@ impl DType {
     }
 }
 
-// ------------------------------------------------------------------ half floats
 pub fn bf16_to_f32(b: u16) -> f32 {
     f32::from_bits((b as u32) << 16)
 }
@@ -101,7 +88,6 @@ pub fn f16_to_f32(h: u16) -> f32 {
         if m == 0 {
             s
         } else {
-            // subnormal
             let mut e2 = 127 - 15 + 1;
             let mut m2 = m;
             while m2 & 0x400 == 0 {
@@ -151,7 +137,6 @@ pub fn f32_to_f16(f: f32) -> u16 {
     sign | r as u16
 }
 
-// ------------------------------------------------------------------ tensor
 #[derive(Clone, Debug)]
 pub enum Data {
     F(Vec<f64>),
@@ -279,7 +264,6 @@ fn scalar_float(v: &J) -> Option<f64> {
     None
 }
 
-// ------------------------------------------------------------------ policy
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq)]
 pub struct Tol {
     pub atol: f64,
@@ -296,22 +280,15 @@ pub fn default_tol(d: DType) -> Tol {
     }
 }
 
-/// Stored per unit (unit.json "tolerance"). Anything looser than the dtype default is reported as loosened.
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct Policy {
-    /// per-dtype overrides, key = dtype name ("f32", ...)
-    pub per_dtype: BTreeMap<String, Tol>,
-    /// scale = max|expected| over the tensor instead of |expected| per element
-    pub peak_relative: bool,
-    /// dtype used for plain JSON floats (default f64)
-    pub json_float_dtype: Option<String>,
-    /// treat -0.0 and 0.0 as different
-    pub strict_zero_sign: bool,
-    /// compare exception messages, not only the exception type
-    pub messages: bool,
-    /// required for any tolerance above 1e-3
-    pub allow_large_tolerance: bool,
+        pub per_dtype: BTreeMap<String, Tol>,
+        pub peak_relative: bool,
+        pub json_float_dtype: Option<String>,
+        pub strict_zero_sign: bool,
+        pub messages: bool,
+        pub allow_large_tolerance: bool,
 }
 
 pub const LARGE_TOL: f64 = 1e-3;
@@ -323,8 +300,7 @@ impl Policy {
     pub fn json_dtype(&self) -> DType {
         self.json_float_dtype.as_deref().and_then(DType::parse).unwrap_or(DType::F64)
     }
-    /// Human-readable list of every setting looser than the defaults.
-    pub fn loosened(&self) -> Vec<String> {
+        pub fn loosened(&self) -> Vec<String> {
         let mut v = vec![];
         for (k, t) in &self.per_dtype {
             if let Some(d) = DType::parse(k) {
@@ -355,7 +331,6 @@ impl Policy {
     }
 }
 
-// ------------------------------------------------------------------ comparison
 #[derive(Clone, Debug, Serialize)]
 pub struct Mismatch {
     pub path: String,
@@ -422,8 +397,7 @@ impl<'a> Cmp<'a> {
         self.out.push(Mismatch { path: path.to_string(), cause: cause.to_string(), detail, index });
     }
 
-    /// Compare one float pair. Returns Err(cause) on mismatch.
-    fn float_ok(&mut self, e: f64, a: f64, d: DType, scale: f64) -> Result<(), &'static str> {
+        fn float_ok(&mut self, e: f64, a: f64, d: DType, scale: f64) -> Result<(), &'static str> {
         if e.is_nan() || a.is_nan() {
             return if e.is_nan() && a.is_nan() {
                 Ok(())
@@ -467,7 +441,6 @@ impl<'a> Cmp<'a> {
     }
 
     pub fn compare(&mut self, e: &J, a: &J, path: &str) {
-        // tensors
         if let Some(te) = as_tensor(e) {
             match (te, as_tensor(a)) {
                 (Ok(te), Some(Ok(ta))) => self.tensor(&te, &ta, path),
@@ -477,7 +450,6 @@ impl<'a> Cmp<'a> {
             }
             return;
         }
-        // errors
         if let Some(et) = e.get("$error") {
             match a.get("$error") {
                 Some(at) if at == et => {
@@ -494,7 +466,6 @@ impl<'a> Cmp<'a> {
             self.push(path, "unexpected_error", format!("got exception {}", a["$error"]), None);
             return;
         }
-        // floats incl. special markers
         let ef = scalar_float(e).or_else(|| if e.is_f64() { e.as_f64() } else { None });
         let af = scalar_float(a).or_else(|| if a.is_f64() { a.as_f64() } else { None });
         if let (Some(x), Some(y)) = (ef, af) {
@@ -577,7 +548,6 @@ impl<'a> Cmp<'a> {
                     }
                 }
                 if let Some((i, _)) = first {
-                    // most severe cause wins the label
                     let order = ["nan_swallowed", "nan_mismatch", "nan_introduced", "inf_mismatch", "sign_flip", "large_error", "zero_sign", "small_float_drift"];
                     let cause = order.iter().find(|c| causes.contains_key(*c)).copied().unwrap_or("value");
                     let t = self.policy.tol(e.dtype);
@@ -618,7 +588,6 @@ fn kind(v: &J) -> &'static str {
     }
 }
 
-/// Explanation for each cause label (shown by diff).
 pub fn cause_hint(c: &str) -> &'static str {
     match c {
         "small_float_drift" => "within 100x of tolerance: FMA contraction, reduction order, TF32/fast-math, or a different summation tree. Fix the order or ask the user for a wider tolerance — never widen it yourself",
@@ -641,7 +610,6 @@ pub fn cause_hint(c: &str) -> &'static str {
     }
 }
 
-/// Encode a whole JSON tree's floats (f64) into tensor form helper: used by the demo/selftest.
 pub fn tensor_f(dtype: DType, shape: Vec<usize>, v: Vec<f64>) -> J {
     Tensor { dtype, shape, data: Data::F(v) }.to_json()
 }
@@ -675,11 +643,9 @@ mod tests {
         let m = cmp(&e, &bad, &p);
         assert_eq!(m.len(), 1);
         assert_eq!(m[0].cause, "large_error");
-        // bf16 tolerates 1e-2
         let eb = tensor_f(DType::BF16, vec![1], vec![1.0]);
         let ab = tensor_f(DType::BF16, vec![1], vec![1.0078125]);
         assert!(cmp(&eb, &ab, &p).is_empty());
-        // f64 is strict
         assert!(!cmp(&json!(1.0), &json!(1.0 + 1e-9), &p).is_empty());
         assert!(cmp(&json!(1.0), &json!(1.0 + 1e-15), &p).is_empty());
     }

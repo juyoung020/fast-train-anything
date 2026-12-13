@@ -1,21 +1,3 @@
-//! Runner template (A4): the fixed, verified part of every generated native project.
-//!
-//! The generated crate (`fta_gen` + `app/src/slots_gen.rs`) describes the program as data — buffers
-//! with arena offsets, kernels with their stream and RNG sites, the step order, cross-stream
-//! events and one launch wrapper per kernel — and hands it to [`Runner`] through [`Slots`].
-//! The runner then owns everything that makes the program fast and checkable:
-//!
-//! - **one arena** (one allocation, contract offsets, optional red zones) + a device [`StepCtl`];
-//! - **one CUDA graph per training step**: every slot launch of `ORDER` (repeats unrolled, `idx`
-//!   = repeat index), fork/join over the contract streams with the contract events, then
-//!   `step_advance` as last node. Lazy library init happens in an eager warm-up step whose effect
-//!   is undone with an arena snapshot/restore before capture;
-//! - **zero host syncs per step**: the step loop only launches the graph (guard counters prove it);
-//!   NVTX range `fta_step` around every step in `--fta-final`;
-//! - `--fta-final`: verify phase (graph replay vs eager step bitwise, red zones, census) then the
-//!   measured phase; `--fta-verify`: [`crate::verify_harness`]; `--fta-train`: plain run with
-//!   async CSV logging;
-//! - `FTA_OFF` (flags word passed to every slot), `FTA_REPLAY_MODULES` ([`crate::replay`]).
 use crate::arena::{Arena, Buf};
 use crate::graph::Graph;
 use crate::io;
@@ -24,7 +6,6 @@ use crate::stream::{nvtx_pop, nvtx_push, Ctx, Device, Event, Stream};
 use crate::types::*;
 use std::ffi::c_void;
 
-/// Advance the device step counter (capturable; last node of every step).
 pub fn step_advance(ctx: &Ctx, s: &Stream, ctl: Dev<StepCtl>) -> Res<()> {
     if ctx.is_cpu() {
         unsafe { ctl.host_mut()[0].step += 1 };
@@ -37,9 +18,7 @@ pub fn step_advance(ctx: &Ctx, s: &Stream, ctl: Dev<StepCtl>) -> Res<()> {
     Ok(())
 }
 
-// ------------------------------------------------------------------ program description
 
-/// `Soa`/`ColMajor`: first dim fastest in memory. `RowMajor`/`Opaque`: last dim fastest.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Layout {
     RowMajor,
@@ -48,26 +27,22 @@ pub enum Layout {
     Opaque,
 }
 
-/// One contract buffer (mirror of the generated `BufInfo`).
 #[derive(Clone, Debug)]
 pub struct BufDesc {
     pub name: &'static str,
     pub dtype: DType,
     pub layout: Layout,
     pub shape: &'static [usize],
-    /// byte offset in the arena
-    pub offset: usize,
+        pub offset: usize,
     pub bytes: usize,
     pub env_axis: Option<usize>,
-    /// owning module
-    pub owner: &'static str,
+        pub owner: &'static str,
 }
 impl BufDesc {
     pub fn numel(&self) -> usize {
         self.shape.iter().product()
     }
-    /// Storage element index of logical (row-major) element `i`.
-    pub fn phys(&self, i: usize) -> usize {
+        pub fn phys(&self, i: usize) -> usize {
         match self.layout {
             Layout::RowMajor | Layout::Opaque => i,
             Layout::Soa | Layout::ColMajor => {
@@ -88,25 +63,21 @@ impl BufDesc {
     }
 }
 
-/// One kernel (mirror of the generated `KernelInfo`).
 #[derive(Clone, Debug)]
 pub struct KernelDesc {
     pub name: &'static str,
     pub module: &'static str,
-    /// index into [`Slots::streams`]
-    pub stream: usize,
+        pub stream: usize,
     pub rng: &'static [&'static str],
     pub captured: bool,
 }
 
-/// One entry of the training step (mirror of the generated `OrderStep`).
 #[derive(Clone, Debug)]
 pub enum Step {
     Kernel(usize),
     Repeat { name: String, count: usize, body: Vec<Step> },
 }
 
-/// RNG argument; layout = generated `Rng` / `FtaRng` (40 bytes). `injected` non-null = recorded draws.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct RngArg {
@@ -119,63 +90,46 @@ pub struct RngArg {
 }
 const _: () = assert!(std::mem::size_of::<RngArg>() == 40);
 
-/// Per-case L1 metadata the binary cannot derive from `cases.json` alone.
 #[derive(Clone, Debug, Default)]
 pub struct L1Meta {
     pub index: i64,
-    /// rng site -> call index of the recorded draws
-    pub rng_calls: Vec<(String, u64)>,
+        pub rng_calls: Vec<(String, u64)>,
 }
 
-/// The program, implemented by generated code (`app/src/main.rs` adapts `fta_gen` + `slots_gen`).
 pub trait Slots {
     fn arena_bytes(&self) -> usize;
     fn buffers(&self) -> &[BufDesc];
     fn kernels(&self) -> &[KernelDesc];
     fn order(&self) -> &[Step];
-    /// (after kernel, before kernel)
-    fn events(&self) -> &[(usize, usize)];
-    /// stream names; 0 = main
-    fn streams(&self) -> &[&'static str];
-    /// Launch kernel `k` (index into [`Slots::kernels`]) on `stream` with the arena at `base`.
-    fn launch(&self, k: usize, base: u64, idx: i64, rng: &[RngArg], flags: u64, stream: *mut c_void) -> Result<(), String>;
-    /// L1 metadata of base case `name` (index, rng calls). Default: index 0, no injection.
-    fn l1_meta(&self, _name: &str) -> L1Meta {
+        fn events(&self) -> &[(usize, usize)];
+        fn streams(&self) -> &[&'static str];
+        fn launch(&self, k: usize, base: u64, idx: i64, rng: &[RngArg], flags: u64, stream: *mut c_void) -> Result<(), String>;
+        fn l1_meta(&self, _name: &str) -> L1Meta {
         L1Meta::default()
     }
-    /// L2: truth names (`<fn>/out/<arg>`, without `@call`) and buffer keys written by kernel `k`.
-    fn l2_outputs(&self, _k: usize) -> Vec<(String, String)> {
+        fn l2_outputs(&self, _k: usize) -> Vec<(String, String)> {
         vec![]
     }
-    /// L3 invariants after `iters` training iterations (statistics tensors by spec name).
-    fn l3(&self, _r: &mut Runner<'_, Self>, _iters: u64) -> Option<Res<io::Tensors>>
+        fn l3(&self, _r: &mut Runner<'_, Self>, _iters: u64) -> Option<Res<io::Tensors>>
     where
         Self: Sized,
     {
         None
     }
-    /// Device address of the runner's [`StepCtl`] (set once by [`Runner::new`], before any launch).
-    /// Generated slots pass it to every kernel so RNG draws advance with the device step counter
-    /// inside the captured graph (a host-side call number would freeze at capture time).
-    fn set_step_ctl(&self, _ptr: u64) {}
-    /// Device setup before the first step (parameter init etc.); default: nothing.
-    fn init(&self, _ctx: &Ctx, _s: &Stream, _base: u64, _seed: u64) -> Res<()> {
+                fn set_step_ctl(&self, _ptr: u64) {}
+        fn init(&self, _ctx: &Ctx, _s: &Stream, _base: u64, _seed: u64) -> Res<()> {
         Ok(())
     }
-    /// Contract `setup:` kernels (indices into [`Slots::kernels`]), launched once before training.
-    fn setup(&self) -> &[usize] {
+        fn setup(&self) -> &[usize] {
         &[]
     }
-    /// Contract `init:` values: (buffer, value of every element), written before the setup kernels.
-    fn inits(&self) -> &[(&'static str, f64)] {
+        fn inits(&self) -> &[(&'static str, f64)] {
         &[]
     }
-    /// Metrics for `--fta-train` CSV: (name, buffer name), fp32 buffers.
-    fn metrics(&self) -> Vec<(&'static str, &'static str)> {
+        fn metrics(&self) -> Vec<(&'static str, &'static str)> {
         vec![]
     }
-    /// Env samples produced by one training step (for `--samples`).
-    fn samples_per_step(&self) -> u64 {
+        fn samples_per_step(&self) -> u64 {
         1
     }
     fn kernel_index(&self, name: &str) -> Option<usize> {
@@ -186,7 +140,6 @@ pub trait Slots {
     }
 }
 
-// ------------------------------------------------------------------ options
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -207,8 +160,7 @@ pub struct Opts {
     pub warm: u64,
 }
 impl Opts {
-    /// `args` without argv[0]; `flags` = contract flags word after `FTA_OFF`.
-    pub fn parse(args: &[String], flags: u64) -> Res<Opts> {
+        pub fn parse(args: &[String], flags: u64) -> Res<Opts> {
         let mut o = Opts { mode: Mode::Train, seed: 0, steps: 0, samples: None, log_csv: None, flags, replay: replay_modules(), warm: 20 };
         let mut mode = None;
         let mut i = 0;
@@ -249,21 +201,17 @@ impl Opts {
         Ok(o)
     }
 }
-/// `FTA_REPLAY_MODULES=m,..`
 pub fn replay_modules() -> Vec<String> {
     std::env::var("FTA_REPLAY_MODULES").unwrap_or_default().split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect()
 }
 
-// ------------------------------------------------------------------ runner
 
-/// Run statistics (host side).
 #[derive(Clone, Debug, Default)]
 pub struct RunStats {
     pub steps: u64,
     pub graph_nodes: usize,
     pub graph_launches: u64,
-    /// host syncs / D2H / allocations seen inside step scopes (must be 0)
-    pub step_syncs: u64,
+        pub step_syncs: u64,
     pub ms: f64,
 }
 
@@ -274,8 +222,7 @@ pub struct Runner<'a, S: Slots> {
     pub main: Buf<u8>,
     pub ctl: Buf<StepCtl>,
     pub streams: Vec<Stream>,
-    /// one event per contract event + fork/join events per side stream
-    events: Vec<Event>,
+        events: Vec<Event>,
     fork: Vec<Event>,
     join: Vec<Event>,
     pub flags: u64,
@@ -286,8 +233,7 @@ pub struct Runner<'a, S: Slots> {
 }
 
 impl<'a, S: Slots> Runner<'a, S> {
-    /// Allocate the arena once (contract layout + step control) and the streams/events.
-    pub fn new(ctx: Ctx, slots: &'a S, flags: u64, seed: u64) -> Res<Runner<'a, S>> {
+        pub fn new(ctx: Ctx, slots: &'a S, flags: u64, seed: u64) -> Res<Runner<'a, S>> {
         if ctx.is_cpu() {
             crate::fta_bail!("the generated slots are CUDA kernels: the runner needs a GPU (FTA_DEVICE=cuda:N); CPU references live in the parts' *_cpu functions");
         }
@@ -321,23 +267,19 @@ impl<'a, S: Slots> Runner<'a, S> {
     pub fn ctl_dev(&self) -> Dev<StepCtl> {
         self.arena.get(self.ctl)
     }
-    /// Device view of a contract buffer's bytes.
-    pub fn buf_bytes(&self, b: &BufDesc) -> Dev<u8> {
+        pub fn buf_bytes(&self, b: &BufDesc) -> Dev<u8> {
         self.arena.get(self.main).slice(b.offset, b.bytes)
     }
     pub fn s(&self) -> &Stream {
         &self.streams[0]
     }
 
-    /// Enqueue one kernel launch.
-    pub fn launch(&self, k: usize, idx: i64, rng: &[RngArg], s: &Stream) -> Res<()> {
+        pub fn launch(&self, k: usize, idx: i64, rng: &[RngArg], s: &Stream) -> Res<()> {
         crate::guard::note(crate::guard::Kind::Launch);
         self.slots.launch(k, self.base(), idx, rng, self.flags, s.raw()).map_err(|e| Error(format!("slot {}: {e}", self.slots.kernels()[k].name)))
     }
 
-    /// Starting state of a training run: `Slots::init`, contract `init:` values, then the `setup:`
-    /// kernels (eager, RNG call 0), then a sync.
-    pub fn init_state(&mut self) -> Res<()> {
+            pub fn init_state(&mut self) -> Res<()> {
         self.slots.init(&self.ctx, self.s(), self.base(), self.seed)?;
         for (name, v) in self.slots.inits() {
             let b = self.slots.buffers().iter().find(|b| b.name == *name).ok_or(Error(format!("init: no buffer {name}")))?;
@@ -357,16 +299,13 @@ impl<'a, S: Slots> Runner<'a, S> {
         kd.rng.iter().map(|site| RngArg { seed: self.seed, call: 0, injected: std::ptr::null(), injected_n: 0, site: crate::philox::site_id(site), _pad: 0 }).collect()
     }
 
-    /// Enqueue one full training step (no host sync; capturable).
-    pub fn enqueue_step(&self) -> Res<()> {
+        pub fn enqueue_step(&self) -> Res<()> {
         let main = &self.streams[0];
-        // fork: every side stream starts after main's position
         for (i, st) in self.streams.iter().enumerate().skip(1) {
             main.record_into(&self.fork[i])?;
             st.wait(&self.fork[i])?;
         }
         self.walk(self.slots.order(), 0)?;
-        // join
         for (i, st) in self.streams.iter().enumerate().skip(1) {
             st.record_into(&self.join[i])?;
             main.wait(&self.join[i])?;
@@ -374,10 +313,7 @@ impl<'a, S: Slots> Runner<'a, S> {
         step_advance(&self.ctx, main, self.ctl_dev())
     }
 
-    /// Index rule (contract.md): kernels inside a repeat get the repeat index; a kernel after a
-    /// repeat at the same level gets that repeat's count ("the next index", e.g. the bootstrap
-    /// observation at t = t_len); before any repeat it inherits the enclosing index.
-    fn walk(&self, steps: &[Step], idx: i64) -> Res<()> {
+                fn walk(&self, steps: &[Step], idx: i64) -> Res<()> {
         let mut cur = idx;
         for st in steps {
             match st {
@@ -413,9 +349,7 @@ impl<'a, S: Slots> Runner<'a, S> {
         Ok(())
     }
 
-    /// Warm-up (eager step: lazy init, smem attributes, library handles) undone by snapshot/restore,
-    /// then capture the step as one graph.
-    pub fn capture(&mut self) -> Res<()> {
+            pub fn capture(&mut self) -> Res<()> {
         let snap = self.arena.snapshot(&self.ctx, self.s())?;
         self.enqueue_step()?;
         self.ctx.sync()?;
@@ -430,8 +364,7 @@ impl<'a, S: Slots> Runner<'a, S> {
         Ok(())
     }
 
-    /// One captured step: exactly one graph launch, no host sync.
-    pub fn step(&mut self) -> Res<()> {
+        pub fn step(&mut self) -> Res<()> {
         let _sc = crate::guard::step_scope();
         let g = self.graph.as_ref().ok_or(Error("step before capture".into()))?;
         g.launch(&self.streams[0])?;
@@ -442,23 +375,18 @@ impl<'a, S: Slots> Runner<'a, S> {
         Ok(())
     }
 
-    /// Device step counter (host read; outside steps).
-    pub fn device_step(&self) -> Res<u64> {
+        pub fn device_step(&self) -> Res<u64> {
         Ok(self.ctx.download(self.s(), self.ctl_dev())?[0].step)
     }
 
-    /// Prefill every contract buffer with its dtype sentinel.
-    pub fn prefill_sentinels(&self) -> Res<()> {
+        pub fn prefill_sentinels(&self) -> Res<()> {
         let img = sentinel_image(self.slots.buffers(), self.slots.arena_bytes());
         self.ctx.upload(self.s(), self.arena.get(self.main).slice(0, img.len()), &img)
     }
 
-    /// `--fta-final`: verify phase (graph replay == eager step bitwise, red zones, census, zero host
-    /// syncs) then the measured phase with NVTX `fta_step` per step.
-    pub fn run_final(&mut self, steps: u64, warm: u64) -> Res<RunStats> {
+            pub fn run_final(&mut self, steps: u64, warm: u64) -> Res<RunStats> {
         self.init_state()?;
         self.capture()?;
-        // verify phase: one eager step vs one graph step from the same state must agree bitwise
         let snap = self.arena.snapshot(&self.ctx, self.s())?;
         self.enqueue_step()?;
         let eager = self.arena.snapshot(&self.ctx, self.s())?;
@@ -480,7 +408,6 @@ impl<'a, S: Slots> Runner<'a, S> {
         if self.stats.step_syncs != 0 {
             crate::fta_bail!("verify phase: {} host syncs inside steps", self.stats.step_syncs);
         }
-        // measured phase
         let t0 = std::time::Instant::now();
         for _ in 0..steps {
             nvtx_push("fta_step");
@@ -496,8 +423,7 @@ impl<'a, S: Slots> Runner<'a, S> {
         Ok(self.stats.clone())
     }
 
-    /// `--fta-train`: plain training run, metrics to CSV through the async log.
-    pub fn run_train(&mut self, steps: u64, log_csv: Option<std::path::PathBuf>) -> Res<RunStats> {
+        pub fn run_train(&mut self, steps: u64, log_csv: Option<std::path::PathBuf>) -> Res<RunStats> {
         self.init_state()?;
         self.capture()?;
         let fields: Vec<io::LogField> = self
@@ -528,15 +454,13 @@ impl<'a, S: Slots> Runner<'a, S> {
         Ok(self.stats.clone())
     }
 
-    /// Buffer that owns arena byte `at`.
-    pub fn owner_of(&self, at: usize) -> String {
+        pub fn owner_of(&self, at: usize) -> String {
         let main = self.arena.entry("contract").map(|e| e.offset).unwrap_or(0);
         let rel = at.wrapping_sub(main);
         self.slots.buffers().iter().find(|b| rel >= b.offset && rel < b.offset + b.bytes).map(|b| b.name.to_string()).unwrap_or_else(|| "runner state".into())
     }
 }
 
-/// Sentinel bytes of one element (floats: NaN with payload 0xA5; integers: 0xA5 bytes).
 pub fn sentinel(d: DType) -> Vec<u8> {
     match d {
         DType::F64 => 0x7FF8_A5A5_A5A5_A5A5u64.to_le_bytes().to_vec(),
@@ -546,8 +470,6 @@ pub fn sentinel(d: DType) -> Vec<u8> {
         _ => vec![0xA5; d.size()],
     }
 }
-/// Whole-arena host image with every buffer sentinel-filled.
-/// One element of `dtype` holding `v` (little-endian bytes).
 pub fn encode_value(dtype: DType, v: f64) -> Res<Vec<u8>> {
     Ok(match dtype {
         DType::F64 => v.to_le_bytes().to_vec(),
@@ -576,7 +498,6 @@ pub fn sentinel_image(bufs: &[BufDesc], arena_bytes: usize) -> Vec<u8> {
     img
 }
 
-/// Entry point of the generated binary: parse args, pick the mode, run, exit code.
 pub fn main_with<S: Slots>(slots: &S, args: &[String], flags: u64) -> i32 {
     let o = match Opts::parse(args, flags) {
         Ok(o) => o,

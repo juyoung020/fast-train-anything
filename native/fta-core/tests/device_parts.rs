@@ -1,5 +1,3 @@
-//! A2 device parts: tile, reduce, scan, philox (+ injected rng). CPU parity always; GPU parity and
-//! microbenchmarks with FTA_GPU_TESTS=1.
 mod common;
 use common::*;
 use fta_core::arena::Arena;
@@ -10,7 +8,6 @@ use fta_core::stream::Ctx;
 use fta_core::tile::{self, Policy};
 use fta_core::types::*;
 
-/// Datasheet DRAM bandwidth of the target (RTX 5070 Ti: 256-bit GDDR7 @ 28 Gbps).
 const PEAK_GBS: f64 = 896.0;
 
 fn arena_with<F: FnOnce(&mut Arena)>(ctx: &Ctx, f: F) -> (Arena, fta_core::stream::Stream) {
@@ -24,7 +21,6 @@ fn arena_with<F: FnOnce(&mut Arena)>(ctx: &Ctx, f: F) -> (Arena, fta_core::strea
 
 #[test]
 fn philox_kat() {
-    // Random123 kat_vectors, philox4x32_10
     assert_eq!(philox4x32([0, 0, 0, 0], [0, 0]), [0x6627e8d5, 0xe169c58d, 0xbc57ac4c, 0x9b00dbd8]);
     assert_eq!(philox4x32([0xffffffff; 4], [0xffffffff; 2]), [0x408f276d, 0x41c83b0e, 0xa20bc7c6, 0x6d5451fd]);
     assert_eq!(philox4x32([0x243f6a88, 0x85a308d3, 0x13198a2e, 0x03707344], [0xa4093822, 0x299f31d0]), [0xd16cfe09, 0x94fdcceb, 0x5001e420, 0x24126ea1]);
@@ -68,7 +64,6 @@ fn philox_gpu_matches_cpu() {
     let mean = gn.iter().sum::<f32>() / gn.len() as f32;
     let var = gn.iter().map(|x| (x - mean).powi(2)).sum::<f32>() / gn.len() as f32;
     assert!(mean.abs() < 0.05 && (var - 1.0).abs() < 0.05, "N(0,1)? mean {mean} var {var}");
-    // bench
     let n = 1 << 24;
     let (b2, s2) = arena_with(&ctx, |a| {
         bu = Some(a.alloc::<f32>("big", n).unwrap());
@@ -105,7 +100,6 @@ fn injected_rng_serves_records_by_device_step() {
 
 #[test]
 fn deterministic_reduce_cpu_tree_is_order_sensitive() {
-    // the CPU reference must follow the tree, not a naive sum: check a case where they differ
     let x: Vec<f32> = (0..50_000).map(|i| ((i * 7919) % 1000) as f32 * 1e-3 + 1e4 * ((i % 3 == 0) as i32 as f32)).collect();
     let naive: f32 = x.iter().sum();
     let tree = reduce::reduce_cpu(Op::Sum, &x, None);
@@ -140,19 +134,16 @@ fn deterministic_reduce_bitwise_repeatable() {
             let cpu = reduce::reduce_cpu(op, &x, if op == Op::Dot { Some(&y) } else { None });
             assert!(seen.iter().all(|&b| b == seen[0]), "{op:?} n={n} not repeatable");
             assert_eq!(f32::from_bits(seen[0]).to_bits(), cpu.to_bits(), "{op:?} n={n} gpu {} cpu {cpu}", f32::from_bits(seen[0]));
-            // fast mode within tolerance
             reduce::reduce(&ctx, &s, op, dx, yy, o, ws, false).unwrap();
             let f = ctx.download(&s, o).unwrap()[0];
             assert!((f - cpu).abs() <= 1e-4 * (1.0 + cpu.abs()), "{op:?} fast {f} vs {cpu}");
         }
-        // moments
         reduce::moments(&ctx, &s, dx, o, ws).unwrap();
         let m = ctx.download(&s, o).unwrap();
         let r = reduce::moments_cpu(&x);
         assert_eq!(m[0], r[0]);
         assert!((m[1] - r[1]).abs() < 1e-5 && (m[2] - r[2]).abs() <= 1e-4 * r[2].abs().max(1.0), "moments {m:?} vs {r:?}");
     }
-    // rows: batch invariance (row result independent of row count)
     let (rows, cols) = (37, 5000);
     let x = randv(rows * cols, 3);
     let (mut bx, mut bo) = (None, None);
@@ -170,7 +161,6 @@ fn deterministic_reduce_bitwise_repeatable() {
     for r in 0..rows {
         assert_eq!(all[r].to_bits(), reduce::reduce_row_cpu(Op::SumSq, &x[r * cols..(r + 1) * cols], None).to_bits());
     }
-    // bench: 64M floats
     let n = 1 << 26;
     let (mut bx, mut bo, mut bw) = (None, None, None);
     let (a, s) = arena_with(&ctx, |a| {
@@ -235,7 +225,6 @@ fn tile_roundtrip_any_alignment() {
             }
         }
     }
-    // transpose (swizzled smem tile)
     let (r, c) = (333, 517);
     let m = randv(r * c, 9);
     let (mut bi, mut bo) = (None, None);
@@ -249,13 +238,11 @@ fn tile_roundtrip_any_alignment() {
     let mut want = vec![0f32; r * c];
     tile::transpose_cpu(&mut want, &m, r, c);
     assert_eq!(ctx.download(&s2, dout).unwrap(), want);
-    // swizzle is a permutation of each row's 16-byte chunks
     for row in 0..16 {
         let mut seen: Vec<usize> = (0..8).map(|ch| tile::swz_offset(128, row, ch * 16) / 16).collect();
         seen.sort();
         assert_eq!(seen, (row * 8..row * 8 + 8).collect::<Vec<_>>());
     }
-    // bench: 256 MiB copy, aligned and word-misaligned, vs cudaMemcpyAsync D2D
     let n = 256usize << 20;
     let (mut bs, mut bd) = (None, None);
     let (a3, s3) = arena_with(&ctx, |a| {
@@ -286,7 +273,6 @@ fn tile_roundtrip_any_alignment() {
 fn gae_like(t: usize, b: usize) -> (Vec<f32>, Vec<f32>, Vec<f32>) {
     let x = randv(t * b, 11);
     let done = randv(t * b, 12);
-    // a = gamma*lambda*(1-done), done ~ 2%
     let a: Vec<f32> = done.iter().map(|&d| if d > 0.96 { 0.0 } else { 0.99 * 0.95 }).collect();
     let init = randv(b, 13);
     (x, a, init)
@@ -309,7 +295,6 @@ fn gae_scan_matches_cpu_cpu_mode() {
     ctx.upload(&s, da, &a).unwrap();
     ctx.upload(&s, di, &init).unwrap();
     scan::scan_discounted(&ctx, &s, dx, da, di, dy, t, b, ScanPath::Auto).unwrap();
-    // hand check one env
     let e = 5;
     let mut c = init[e];
     for tt in (0..t).rev() {
@@ -344,7 +329,6 @@ fn gae_scan_matches_cpu() {
         let worst = got.iter().zip(&want).map(|(g, w)| (g - w).abs() / (1.0 + w.abs())).fold(0f32, f32::max);
         assert!(worst < 1e-5, "chunked T={t} B={b} rel err {worst}");
     }
-    // bench: rollout-shaped (T=128, B=16384) and long-horizon few-env (T=65536, B=16)
     for &(t, b) in &[(128usize, 16384usize), (65536, 16)] {
         let (mut bx, mut ba, mut by) = (None, None, None);
         let (ar, s) = arena_with(&ctx, |m| {
@@ -403,7 +387,6 @@ fn smallmat_solves_match_cpu() {
     let Some(ctx) = gpu() else { return };
     let batch = 4096;
     for n in [3usize, 6] {
-        // SPD: M M^T + n I
         let r = randv(batch * n * n, 21);
         let mut a = vec![0f32; batch * n * n];
         for b in 0..batch {
@@ -438,13 +421,12 @@ fn smallmat_solves_match_cpu() {
                 }
             }
         }
-        // general (non-symmetric) matrix through LU with pivoting: permute rows so pivoting matters
         let mut g = a.clone();
         for b in 0..batch {
             for j in 0..n {
                 g.swap(b * n * n + j, b * n * n + (n - 1) * n + j);
             }
-            g[b * n * n] = 0.0; // zero leading pivot forces a swap
+            g[b * n * n] = 0.0;
         }
         ctx.upload(&s, da, &g).unwrap();
         smallmat::solve(&ctx, &s, n, da, dr, dx, batch, Method::Lu).unwrap();
@@ -476,7 +458,6 @@ fn smallmat_solves_match_cpu() {
             assert!((o[3 * i + k] - w[k]).abs() < 1e-5, "qrotate {i}");
         }
     }
-    // bench: 1M 6x6 SPD solves
     let batch = 1 << 20;
     let (mut ba, mut br, mut bx) = (None, None, None);
     let (ar, s) = arena_with(&ctx, |m| {

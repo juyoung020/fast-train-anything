@@ -20,7 +20,7 @@ tfa doctor                            # CUDA·드라이버·GPU 카운터 권한
 tfa doctor --fix                      # 임베딩 모델이 없으면 google/embeddinggemma-2 를 ~/models/embeddinggemma-2 로 받음 (hf CLI, Gemma 라이선스 동의 필요)
 ```
 
-설치 후 `/mcp`에서 tfa 서버를 다시 연결하면 `tfa_*` 도구가 뜹니다. 스킬은 `fast-train-anything:training-fast-anything`, 명령은 `/fast-train-anything:tfa`.
+설치 후 `/mcp`에서 다시 연결하면 `tfa` 서버의 `tfa_*` 도구와 `fta-prof` 서버의 `fta_prof_*` 도구가 뜹니다(`.mcp.json`에 둘 다 등록). 스킬은 `fast-train-anything:training-fast-anything`, 명령은 `/fast-train-anything:tfa`.
 릴리스 올리기(관리자, OS마다 한 번): `bash scripts/release.sh`.
 
 ## 우리가 만드는 것
@@ -50,6 +50,9 @@ tfa doctor --fix                      # 임베딩 모델이 없으면 google/emb
   5. 에이전트가 바로 부를 수 있는 MCP 도구와 작은 요약을 제공합니다.
 - **정확성 검사도 합니다.** 메모리 범위 초과, 미초기화 읽기, 경쟁 상태를 소스 줄까지 짚습니다. 측정 결과는 SQL 비슷한 질의로 바로 꺼내 볼 수 있고, Perfetto·OpenTelemetry 형식으로도 내보냅니다.
 - **전부 우리가 새로 만듭니다.** 기존 도구나 라이브러리는 가져다 쓰지 않고, 무엇을 어떻게 재는지만 배워서 Rust·C·C++·CUDA로 새로 설계합니다. NVIDIA·OS의 공식 API(CUPTI, NVML, ETW, perf_event)만 직접 호출합니다.
+- **자주 쓰는 명령.**
+  - `fta-prof run -- <cmd>`: 타임라인 측정(기본 60초 상한, 안정되면 멈춤). `--mode deep`은 시간 상위 커널 몇 개만 카운터 재실행 + PC 샘플링: `--skip-launches N`으로 초기화·찬 캐시 실행을 건너뛰고, 결과(`deep/metrics.json`)에 핫 명령(`hot`, `--hot-pcs`, 기본 32)과 소스 줄 합계(`hot_lines`, `--hot-lines`, 기본 20)가 들어가며 보고서에 `hot-line`·`hot-instruction` 항목으로 나옵니다. 루프라인은 FP32 연산과 텐서 파이프 사용률을 함께 봐서 텐서 코어 커널을 `compute(tensor)`로 분류합니다.
+  - 오래 도는 학습: `fta-prof launch -- <cmd>`로 GPU 추적을 꺼 둔 채 시작하고, 아무 폴더에서나 `fta-prof attach --pid <pid> --secs 10`으로 창 하나를 켭니다(기록은 사용자별 `%LOCALAPPDATA%\fta-prof\launch` 또는 `~/.cache/fta-prof/launch`). CUPTI는 이미 도는 프로세스에 붙을 수 없어서, `launch`로 띄우지 않은 프로세스에 `attach`하면 시작하자마자 경고하고 CPU + NVML만 잽니다.
 - 레퍼런스 조사: `docs/PROFILER_REFERENCES.md`, 기능 체크리스트: `docs/FTA_PROF_CAPABILITIES.md`, 설계: `docs/superpowers/specs/2026-12-12-fta-prof-design.md`
 
 ## 플러그인 내부 구성
@@ -60,13 +63,13 @@ tfa doctor --fix                      # 임베딩 모델이 없으면 google/emb
 | 카드 배치 (`ontology/cards/placement/`) | 7개 모듈 카드의 기법 4,050건마다 들어갈 자리를 정함: 부품 안, 골격 생성기, 칸 메뉴, 수리 메뉴, 측정·검증 도구, LLM용(v2), 해당 없음(이유 기재) | 완료. `tfa card coverage --placement` PASS: 부품이 실제로 품지 않은 기법은 칸(`slot:`)으로 옮기고 `ontology/cards/parts_backlog.yaml` 에 기록(279건), 칸 종류의 주인 카드가 `none` 으로 뺀 기법은 다른 카드가 그 칸 메뉴에 넣지 못함. 칸 메뉴는 칸당 20개까지(나머지는 검색) |
 | 하네스 (`tfa`) | 기록(`baseline`), 하한 계산(`sol`), 계약서 검사, 골격 생성(`native new`), 적대적 검증(`verify`), 이분 탐색(`bisect`), 학습 동등성(`train-eq`), 수리 감사, 린트, 훅, 보고 | 명령별 테스트 통과. 기록기를 PPO 밖(SAC 등)으로 넓히는 중 |
 | 네이티브 기반 부품 (`native/fta-core`) | 아레나, 스트림, CUDA Graph, 타일·리덕션·스캔, 난수, 융합 MLP, 융합 AdamW/Muon, PPO 손실, GAE, 작은 행렬, 압축 등과 러너 템플릿(그래프 하나로 스텝 실행, 검증 하니스, replay) | 완료. GPU 테스트 36개 통과. 생성된 골격에 연결됨 |
-| 온톨로지 검색 (`tfa onto search`) | 에이전트가 부르는 검색 도구. 기법 id·경로 정확 조회 → EmbeddingGemma 2 벡터 검색. 모델·색인이 없으면 정확 조회 결과만 + `tfa onto index` 안내. 근거를 통째로 주지 않고 짧은 조각 + 출처만 돌려줌. 결과는 기법당 한 줄이고, 기법을 뺀 배치(`none`/`v2`)는 `--include-inactive` 를 줄 때만 나옴. 모델은 로컬 GPU에서 직접 짠 Rust/CUDA로 실행 | 완료 |
+| 온톨로지 검색 (`tfa onto search`) | 에이전트가 부르는 검색 도구. 기법 id·경로 정확 조회 → EmbeddingGemma 2 벡터 검색. 모델·색인이 없으면 정확 조회 → BM25 단어 검색으로 대신하고 `tfa onto index` 안내. 온톨로지 조각은 파일이 바뀔 때만 다시 읽음(임시 폴더 캐시). 근거를 통째로 주지 않고 짧은 조각 + 출처만 돌려줌. 결과는 기법당 한 줄이고, 기법을 뺀 배치(`none`/`v2`)는 `--include-inactive` 를 줄 때만 나옴. 모델은 로컬 GPU에서 직접 짠 Rust/CUDA로 실행 | 완료 |
 | 온톨로지 갱신 (`tfa onto update`) | 저장소 추가·갱신 한 단계: 커밋 고정 fetch → 에이전트용 작업 꾸러미(분석·기법 추출은 에이전트가, 명령은 모델을 부르지 않음) → 근거 검사(경로·심볼이 그 커밋에 실제로 있는지), 옛 id 치환, 새 id 중복(코사인 ≥ 0.88) 거부 → 카탈로그·빌드·카드·배치 → 증분 임베딩 → `validate --strict`·coverage·검색 평가가 안 나빠질 때만 반영, 아니면 통째로 되돌림 | 완료 |
 | 스킬 (`skills/training-fast-anything/`) | 44줄 지도 + 완료 정의 + 역할별 브리프(계획·작업·판정·수리) | 완료. 실제 에이전트로 시험 전 |
 | 평가 세트 (`evals/projects/`) | 카트폴 PPO, 2D 접촉 PPO, 진자 SAC | 완료 |
-| 측정 도구 `fta-prof` | 모든 CPU·GPU 병목을 몇 초 안에 측정하는 통합 도구 | 50개 기능 대부분 완료. CPU Linux·Top-down 등 마무리 중 |
+| 측정 도구 `fta-prof` | 모든 CPU·GPU 병목을 몇 초 안에 측정하는 통합 도구 | 대부분 완료(체크리스트 `docs/FTA_PROF_CAPABILITIES.md`). CLI와 MCP 서버(`fta-prof mcp`) |
 
-**아직 처음부터 끝까지 한 번도 돌려 보지 않았습니다.** 남은 연결(L2·L3 정답 연결, 그래프 안 난수, 기록기의 SAC 지원)이 끝나면 카트폴로 전체 흐름을 처음 돌립니다. 실측 배수는 그때부터 보고합니다.
+**전체 흐름 실측(v0.3.0):** 카트폴 PPO에서 `tfa go --flow native`가 처음부터 끝까지 동작했고, 검증 L1·L2·L3 통과, 초당 환경 스텝 19.5k → 335k(17.2배). 다른 평가 과제(2D 접촉 PPO, 진자 SAC 등)의 전체 흐름 실측은 아직입니다.
 
 ## 지금까지 실측한 것 (RTX 5070 Ti)
 - `fta-prof` 깊은 측정: 같은 대상에서 `ncu --set full` 17.7~23.5초 → 우리 5.9~9.5초. 커널 시간은 ncu와 1.8~2.5% 차이, 명령어 수와 SASS 지표는 완전 일치.
@@ -106,7 +109,6 @@ RAG(정해진 파이프라인이 한 번 검색해 붙여 주는 방식)만 쓰�
 
 ## 범위
 - v1: 강화학습 + 시뮬레이션, 단일 GPU. 카트폴 PPO로 먼저 검증합니다. v2: LLM.
-- 다 만든 뒤 첫 실제 사용 사례로 사용자의 카트 PPO 학습 환경에 적용해 볼 예정입니다.
 
 ## 온톨로지 갱신
 ```

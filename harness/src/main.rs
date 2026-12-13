@@ -1,21 +1,21 @@
 use tfa::native_cli::{self, Env};
-use tfa::{agent, agent_native, aggregate, baseline, benchx, bisect, card_audit, card_coverage, cards, contract_check, eval, hook, jobs, mcp, model, native_lint, native_new, native_report, selftest, sol, spec_ask, tools, train_eq, unit, util, validate, verify};
+use tfa::{agent, agent_native, aggregate, baseline, benchx, bisect, card_audit, card_coverage, cards, contract_check, eval, glossary, hook, jobs, mcp, model, native_lint, native_new, native_report, selftest, sol, spec_ask, spec_check, tools, train_eq, unit, util, validate, verify};
 
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 use unit::Outcome;
 
-/// fast-train-anything harness (tfa)
 #[derive(Parser)]
+#[command(about = "fast-train-anything harness (tfa)")]
 #[command(name = "tfa", version, about)]
 struct Cli {
-    /// ontology root (default: nearest parent containing ontology/vocab.yaml)
+    #[arg(help = "ontology root (default: nearest parent containing ontology/vocab.yaml)")]
     #[arg(long, global = true)]
     root: Option<PathBuf>,
-    /// project directory holding .tfa/ (default: current directory)
+    #[arg(help = "project directory holding .tfa/ (default: current directory)")]
     #[arg(long, global = true)]
     project: Option<PathBuf>,
-    /// print machine-readable JSON instead of text
+    #[arg(help = "print machine-readable JSON instead of text")]
     #[arg(long, global = true)]
     json: bool,
     #[command(subcommand)]
@@ -24,14 +24,14 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// check every ontology/repos/*.yaml against SCHEMA + vocab, and coverage of work/all_repos.txt
+    #[command(about = "check every ontology/repos/*.yaml against SCHEMA + vocab, and coverage of work/all_repos.txt")]
     Validate {
         #[arg(long)]
         strict: bool,
     },
-    /// aggregate records into ontology/techniques/, ontology/index.json and docs/*.md
+    #[command(about = "aggregate records into ontology/techniques/, ontology/index.json and docs/*.md")]
     Build,
-    /// look up techniques by bottleneck, category, id, domain or free text
+    #[command(about = "look up techniques by bottleneck, category, id, domain or free text")]
     Query {
         #[arg(long)]
         bottleneck: Option<String>,
@@ -44,87 +44,86 @@ enum Cmd {
         #[arg(long)]
         text: Option<String>,
     },
-    /// confirm every evidence path exists at the recorded commit (uses `gh api`, cached)
+    #[command(about = "confirm every evidence path exists at the recorded commit (uses `gh api`, cached)")]
     CheckEvidence {
         #[arg(long)]
         repo: Option<String>,
         #[arg(long, default_value_t = 8)]
         jobs: usize,
     },
-    /// time a command; with --baseline or --unit: A/A rotation rounds with an IQR noise band.
-    /// Bounded by --budget (whole bench), warm-up discarded, auto stop at steady state.
+    #[command(about = "time a command; with --baseline or --unit: A/A rotation rounds with an IQR noise band. Bounded by --budget (whole bench), warm-up discarded, auto stop at steady state.")]
     Bench {
         #[arg(long)]
         name: Option<String>,
-        /// discarded warm-up runs (per side in A/A mode)
+        #[arg(help = "discarded warm-up runs (per side in A/A mode)")]
         #[arg(long, default_value_t = 1)]
         warmup: usize,
-        /// fixed number of timed runs (single-command mode); default: auto stop at steady state
+        #[arg(help = "fixed number of timed runs (single-command mode); default: auto stop at steady state")]
         #[arg(long)]
         repeat: Option<usize>,
         #[arg(long)]
         metric_prefix: Option<String>,
-        /// metric is lower-is-better (default higher, e.g. SPS)
+        #[arg(help = "metric is lower-is-better (default higher, e.g. SPS)")]
         #[arg(long)]
         lower_is_better: bool,
         #[arg(long, default_value = "bench")]
         out_dir: PathBuf,
-        /// baseline command (string) for A/A rotation against the command after --
+        #[arg(help = "baseline command (string) for A/A rotation against the command after --")]
         #[arg(long)]
         baseline: Option<String>,
-        /// use the unit's bench section and store .tfa/units/<unit>/bench.json
+        #[arg(help = "use the unit's bench section and store .tfa/units/<unit>/bench.json")]
         #[arg(long)]
         unit: Option<String>,
-        /// fixed number of A/A rounds; default: unit.json bench.rounds, else auto stop at steady state
+        #[arg(help = "fixed number of A/A rounds; default: unit.json bench.rounds, else auto stop at steady state")]
         #[arg(long)]
         rounds: Option<usize>,
-        /// parse `TFA_MICRO k=v` breakdown lines (kernel/launch/sync/h2d/d2h ms)
+        #[arg(help = "parse `TFA_MICRO k=v` breakdown lines (kernel/launch/sync/h2d/d2h ms)")]
         #[arg(long)]
         micro: bool,
-        /// wall-clock seconds for the whole bench, warm-up included (a run still going is killed)
+        #[arg(help = "wall-clock seconds for the whole bench, warm-up included (a run still going is killed)")]
         #[arg(long, alias = "max-time", default_value_t = 60.0)]
         budget: f64,
-        /// do not stop at steady state (run to --repeat/--rounds or the budget)
+        #[arg(help = "do not stop at steady state (run to --repeat/--rounds or the budget)")]
         #[arg(long)]
         no_steady: bool,
-        /// steady-state CV threshold over the last 20 iterations
+        #[arg(help = "steady-state CV threshold over the last 20 iterations")]
         #[arg(long, alias = "until-stable", default_value_t = 0.02)]
         cv: f64,
         #[arg(last = true)]
         cmd: Vec<String>,
     },
-    /// compare two bench JSON files (speedup, bootstrap change test, measurement warnings)
+    #[command(about = "compare two bench JSON files (speedup, bootstrap change test, measurement warnings)")]
     Compare { a: PathBuf, b: PathBuf },
-    /// stdio MCP server exposing every command as a tfa_* tool
+    #[command(about = "stdio MCP server exposing every command as a tfa_* tool")]
     Mcp,
-    /// check toolchain, CUDA, driver, GPU counter permission, TdrDelay, binaries, embedding model; prints fixes
+    #[command(about = "check toolchain, CUDA, driver, GPU counter permission, TdrDelay, binaries, embedding model; prints fixes")]
     Doctor {
-        /// download the embedding model if missing (needs the `hf` CLI)
+        #[arg(help = "download the embedding model if missing (needs the `hf` CLI)")]
         #[arg(long)]
         fix: bool,
     },
-    /// register the MCP server with Claude Code and Codex
+    #[command(about = "register the MCP server with Claude Code and Codex")]
     Setup {
         #[arg(long)]
         remove: bool,
         #[arg(long)]
         dry_run: bool,
     },
-    /// profile a training command (cProfile for Python), rank hotspots, guess bottlenecks
+    #[command(about = "profile a training command (cProfile for Python), rank hotspots, guess bottlenecks")]
     Profile {
         #[arg(last = true, required = true)]
         cmd: Vec<String>,
     },
-    /// bottleneck -> pillar -> ontology techniques
+    #[command(about = "bottleneck -> pillar -> ontology techniques")]
     Plan {
         #[arg(long)]
         bottleneck: Vec<String>,
         #[arg(long, default_value_t = 8)]
         limit: usize,
     },
-    /// compact explanation of one technique
+    #[command(about = "compact explanation of one technique")]
     Explain { technique: String },
-    /// create a unit
+    #[command(about = "create a unit")]
     Init {
         unit: String,
         #[arg(long)]
@@ -156,7 +155,7 @@ enum Cmd {
         #[arg(long)]
         force: bool,
     },
-    /// set a stored tolerance (user decision; > 1e-3 needs --allow-large-tolerance)
+    #[command(about = "set a stored tolerance (user decision; > 1e-3 needs --allow-large-tolerance)")]
     Tolerance {
         unit: String,
         #[arg(long)]
@@ -172,7 +171,7 @@ enum Cmd {
         #[arg(long)]
         allow_large_tolerance: bool,
     },
-    /// record the original's behaviour (visible + held-out cases, fingerprints)
+    #[command(about = "record the original's behaviour (visible + held-out cases, fingerprints)")]
     Record {
         unit: String,
         #[arg(long)]
@@ -188,7 +187,7 @@ enum Cmd {
         #[arg(long, default_value_t = 1)]
         seed: u64,
     },
-    /// replay visible cases through the candidate, dtype-aware comparison
+    #[command(about = "replay visible cases through the candidate, dtype-aware comparison")]
     Diff {
         unit: String,
         #[arg(long)]
@@ -206,7 +205,7 @@ enum Cmd {
         #[arg(long)]
         prune_known_failures: bool,
     },
-    /// definition of done
+    #[command(about = "definition of done")]
     Gate {
         unit: String,
         #[arg(long)]
@@ -214,7 +213,7 @@ enum Cmd {
         #[arg(long)]
         accept_missing_baseline: bool,
     },
-    /// CI: replay + bench every unit
+    #[command(about = "CI: replay + bench every unit")]
     Check {
         units: Vec<String>,
         #[arg(long)]
@@ -222,16 +221,16 @@ enum Cmd {
         #[arg(long, default_value_t = 5.0)]
         max_slowdown: f64,
     },
-    /// swap the candidate in (marker block)
+    #[command(about = "swap the candidate in (marker block)")]
     Enable {
         unit: String,
-        /// user only: skip the gate/bench requirement
+        #[arg(help = "user only: skip the gate/bench requirement")]
         #[arg(long)]
         force: bool,
     },
-    /// remove the marker block
+    #[command(about = "remove the marker block")]
     Disable { unit: String },
-    /// replay shadow-sampled inputs through both sides
+    #[command(about = "replay shadow-sampled inputs through both sides")]
     Shadow {
         unit: String,
         #[arg(long)]
@@ -241,7 +240,7 @@ enum Cmd {
         #[arg(long, default_value_t = 1)]
         seed: u64,
     },
-    /// differential fuzzing
+    #[command(about = "differential fuzzing")]
     Fuzz {
         unit: String,
         #[arg(long, default_value_t = 200)]
@@ -255,45 +254,45 @@ enum Cmd {
         #[arg(long)]
         journal: bool,
     },
-    /// units overview
+    #[command(about = "units overview")]
     Status,
-    /// write .tfa/MAP.md; --check fails on stale units
+    #[command(about = "write .tfa/MAP.md; --check fails on stale units")]
     Map {
         #[arg(long)]
         check: bool,
     },
-    /// audit log tail
+    #[command(about = "audit log tail")]
     Log {
         #[arg(long)]
         unit: Option<String>,
         #[arg(long, default_value_t = 30)]
         n: usize,
     },
-    /// .tfa/RULES.md
+    #[command(about = ".tfa/RULES.md")]
     Rules {
         #[arg(long)]
         add: Option<String>,
     },
-    /// plant wrong optimizations and confirm the checkers catch them
+    #[command(about = "plant wrong optimizations and confirm the checkers catch them")]
     Selftest {
         #[arg(long)]
         keep: bool,
     },
-    /// write .tfa/REPORT.md + card.svg (units); `--native`: the native-rebuild report (.tfa/REPORT.md + report.json)
+    #[command(about = "write .tfa/REPORT.md + card.svg (units); `--native`: the native-rebuild report (.tfa/REPORT.md + report.json)")]
     Report {
         #[arg(long)]
         native: bool,
         #[command(flatten)]
         nr: native_cli::NativeReportArgs,
     },
-    /// agent loop with attempt limit (unit flow); `--flow native`: the whole native rebuild, no questions
+    #[command(about = "agent loop with attempt limit (unit flow); `--flow native`: the whole native rebuild, no questions")]
     Go {
-        /// unit (unit flow)
+        #[arg(help = "unit (unit flow)")]
         #[arg(required_unless_present = "flow")]
         unit: Option<String>,
         #[arg(long, required_unless_present = "flow")]
         agent: Option<String>,
-        /// `native`: run the native-rebuild flow (doctor .. report) on --project
+        #[arg(help = "`native`: run the native-rebuild flow (doctor .. report) on --project")]
         #[arg(long, value_parser = ["native"], conflicts_with_all = ["unit", "agent"])]
         flow: Option<String>,
         #[command(flatten)]
@@ -305,63 +304,72 @@ enum Cmd {
         #[arg(long)]
         enable: bool,
     },
-    /// delegate to rust-anything / fast-anything
+    #[command(about = "delegate to rust-anything / fast-anything")]
     Port {
         #[arg(long)]
         backend: String,
         #[arg(last = true)]
         args: Vec<String>,
     },
-    /// print a module card (sim|obs|policy|algo|runner|datapath|verify|v2|none), `coverage` to check every technique id is carded, or `build` to regenerate ontology/cards from the ontology; `card coverage --placement` also checks technique placement; `card audit` turns the end measurement into repair items
+    #[command(about = "print a module card (sim|obs|policy|algo|runner|datapath|verify|v2|none), `coverage` to check every technique id is carded, or `build` to regenerate ontology/cards from the ontology; `card coverage --placement` also checks technique placement; `card audit` turns the end measurement into repair items")]
     #[command(args_conflicts_with_subcommands = true, subcommand_negates_reqs = true)]
     Card {
         #[command(subcommand)]
         action: Option<CardCmd>,
         #[arg(required = true)]
         name: Option<String>,
-        /// with `coverage`: also check ontology/cards/placement/*.yaml
+        #[arg(help = "with `coverage`: also check ontology/cards/placement/*.yaml")]
         #[arg(long)]
         placement: bool,
+        #[arg(long, help = "print the whole card (default: only techniques still to apply; none/v2 and part-embedded ones hidden)")]
+        all: bool,
         #[command(flatten)]
         cov: native_cli::CardCoverageArgs,
     },
-    /// one start measurement: fta-prof runs the reference once under the shim (speed, spec, truth, RNG)
+    #[command(about = "one start measurement: fta-prof runs the reference once under the shim (speed, spec, truth, RNG)")]
     Baseline(native_cli::BaselineArgs),
-    /// speed-of-light bound per step / env step (.tfa/sol.json)
+    #[command(about = "speed-of-light bound per step / env step (.tfa/sol.json)")]
     Sol(native_cli::SolArgs),
-    /// computation spec: `ask` a question the analysis role answers in spec.yaml
+    #[command(about = "computation spec: `ask` a question the analysis role answers in spec.yaml")]
     Spec {
         #[command(subcommand)]
         action: SpecCmd,
     },
-    /// design contract: `check`
+    #[command(about = "design contract: `check`")]
     Contract {
         #[command(subcommand)]
         action: ContractCmd,
     },
-    /// generated native project: `new` (skeleton from the contract), `lint`
+    #[command(about = "first use in a repository: SPEC.md, spec/steps, project glossary, no-comments lint (idempotent)")]
+    Bootstrap,
+    #[command(about = "glossaries: check")]
+    Glossary {
+        #[command(subcommand)]
+        action: GlossaryCmd,
+    },
+    #[command(about = "generated native project: `new` (skeleton from the contract), `lint`")]
     Native {
         #[command(subcommand)]
         action: NativeCmd,
     },
-    /// plugin hook entry (hooks/hooks.json): `pre-tool-use` | `stop`, hook JSON on stdin
+    #[command(about = "plugin hook entry (hooks/hooks.json): `pre-tool-use` | `stop`, hook JSON on stdin")]
     Hook(native_cli::HookArgs),
-    /// skill evaluation over reference projects: `run` | `report`
+    #[command(about = "skill evaluation over reference projects: `run` | `report`")]
     Eval(native_cli::EvalArgs),
-    /// L1-L3 verification of the native build against the recorded truth (the gate)
+    #[command(about = "L1-L3 verification of the native build against the recorded truth (the gate)")]
     Verify(native_cli::VerifyArgs),
-    /// isolate a verification failure: FTA_OFF flag bisection or module oracle mixing
+    #[command(about = "isolate a verification failure: FTA_OFF flag bisection or module oracle mixing")]
     Bisect(native_cli::BisectArgs),
-    /// L4 training-outcome equivalence (background)
+    #[command(about = "L4 training-outcome equivalence (background)")]
     TrainEq(native_cli::TrainEqArgs),
-    /// background jobs for long checks (L4 training-outcome runs, long benches): start / status / stop
+    #[command(about = "background jobs for long checks (L4 training-outcome runs, long benches): start / status / stop")]
     Job {
         #[command(subcommand)]
         action: JobCmd,
     },
     #[command(hide = true, name = "__job-run")]
     JobRun { name: String },
-    /// semantic + lexical ontology search (index once, search many)
+    #[command(about = "semantic + lexical ontology search (index once, search many)")]
     Onto {
         #[command(subcommand)]
         action: OntoCmd,
@@ -372,60 +380,57 @@ enum Cmd {
 
 #[derive(Subcommand)]
 enum OntoCmd {
-    /// embed every ontology chunk (techniques, evidence, placement cards) into ontology/search/embeddings.bin;
-    /// only chunks whose content hash changed are re-embedded (GPU with .gpu-lock, else CPU)
+    #[command(about = "embed every ontology chunk (techniques, evidence, placement cards) into ontology/search/embeddings.bin; only chunks whose content hash changed are re-embedded (GPU with .gpu-lock, else CPU)")]
     Index {
-        /// EmbeddingGemma 2 directory (default $TFA_EMBED_MODEL or ~/models/embeddinggemma-2)
+        #[arg(help = "EmbeddingGemma 2 directory (default $TFA_EMBED_MODEL or ~/models/embeddinggemma-2)")]
         #[arg(long)]
         model: Option<PathBuf>,
-        /// re-embed everything
+        #[arg(help = "re-embed everything")]
         #[arg(long)]
         full: bool,
     },
-    /// ranked short hits (id, summary, snippet, source) for a free-text query: exact id/path first, then EmbeddingGemma 2 dense
+    #[command(about = "ranked short hits (id, summary, snippet, source) for a free-text query: exact id/path first, then EmbeddingGemma 2 dense")]
     Search {
         query: String,
         #[arg(long, default_value_t = 5)]
         k: usize,
-        /// technique | evidence | card
+        #[arg(help = "technique | evidence | card")]
         #[arg(long)]
         kind: Option<String>,
-        /// auto (exact, then dense) | dense | exact
+        #[arg(help = "auto (exact, then dense) | dense | exact")]
         #[arg(long, default_value = "auto")]
         mode: String,
-        /// also rank placements that reject the technique (none / v2)
+        #[arg(help = "also rank placements that reject the technique (none / v2)")]
         #[arg(long)]
         include_inactive: bool,
-        /// one row per chunk instead of one per technique
+        #[arg(help = "one row per chunk instead of one per technique")]
         #[arg(long)]
         per_chunk: bool,
     },
-    /// search quality on a labeled query set (YAML list of {q, expect: [technique ids]})
+    #[command(about = "search quality on a labeled query set (YAML list of {q, expect: [technique ids]})")]
     Eval {
         queries: PathBuf,
-        /// also rank rejected placements (none / v2)
+        #[arg(help = "also rank rejected placements (none / v2)")]
         #[arg(long)]
         include_inactive: bool,
     },
-    /// add/refresh sources in one step: fetch at a pinned commit, write an agent work packet, then
-    /// (re-run without arguments) check evidence, merge, build, place, re-index and gate on
-    /// validate --strict + coverage + search eval; any failure rolls the ontology back
+    #[command(about = "add/refresh sources in one step: fetch at a pinned commit, write an agent work packet, then (re-run without arguments) check evidence, merge, build, place, re-index and gate on validate --strict + coverage + search eval; any failure rolls the ontology back")]
     Update {
-        /// https://github.com/<owner>/<name>[@sha] or <owner>/<name>[@sha]
+        #[arg(help = "https://github.com/<owner>/<name>[@sha] or <owner>/<name>[@sha]")]
         sources: Vec<String>,
-        /// re-pin an existing record to its repo's HEAD (`all`: every repo record)
+        #[arg(help = "re-pin an existing record to its repo's HEAD (`all`: every repo record)")]
         #[arg(long)]
         refresh: Vec<String>,
-        /// labeled queries for the search gate (default evals/onto_search/queries.yaml)
+        #[arg(help = "labeled queries for the search gate (default evals/onto_search/queries.yaml)")]
         #[arg(long)]
         queries: Option<PathBuf>,
-        /// skip the search-quality gate (index is still rebuilt)
+        #[arg(help = "skip the search-quality gate (index is still rebuilt)")]
         #[arg(long)]
         skip_eval: bool,
     },
-    /// reconcile placements with what fta-core parts embed, owner vetoes and the cards (parts_backlog.yaml)
+    #[command(about = "reconcile placements with what fta-core parts embed, owner vetoes and the cards (parts_backlog.yaml)")]
     Place {
-        /// report only
+        #[arg(help = "report only")]
         #[arg(long)]
         dry_run: bool,
     },
@@ -433,44 +438,68 @@ enum OntoCmd {
 
 #[derive(Subcommand)]
 enum CardCmd {
-    /// end-measurement findings -> repair items per module with technique menus (.tfa/audit.json)
+    #[command(about = "end-measurement findings -> repair items per module with technique menus (.tfa/audit.json)")]
     Audit(native_cli::CardAuditArgs),
 }
 
 #[derive(Subcommand)]
 enum SpecCmd {
-    /// ask for a spec detail (answered as a spec.yaml entry, never as reference code)
+    #[command(about = "ask for a spec detail (answered as a spec.yaml entry, never as reference code)")]
     Ask(native_cli::SpecAskArgs),
+    #[command(about = "run every spec/steps/ program and check that each [claim] in SPEC.md names an existing step")]
+    Check {
+        #[arg(long, help = "run only steps whose path contains this")]
+        only: Option<String>,
+    },
 }
 
 #[derive(Subcommand)]
 enum ContractCmd {
-    /// check buffers, order, events, flags and module ownership of a contract
+    #[command(about = "check buffers, order, events, flags and module ownership of a contract")]
     Check(native_cli::ContractCheckArgs),
+    #[command(about = "record a contract change you need in SPEC.md (- CR-<n> [open] ...) instead of deviating")]
+    Request {
+        what: String,
+        #[arg(long, default_value = "")]
+        why: String,
+        #[arg(long)]
+        module: Option<String>,
+        #[arg(long)]
+        kernel: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
+enum GlossaryCmd {
+    #[command(about = "flag Avoid words (FTA GLOSSARY.md + SPEC.md ## Glossary) in the contract, SPEC.md and spec.d/")]
+    Check {
+        #[arg(default_value = native_cli::paths::CONTRACT)]
+        contract: std::path::PathBuf,
+    },
 }
 
 #[derive(Subcommand)]
 enum NativeCmd {
-    /// generate native/ (skeleton with the fast structure built in) from spec + contract
+    #[command(about = "generate native/ (skeleton with the fast structure built in) from spec + contract")]
     New(native_cli::NativeNewArgs),
-    /// reference/framework dependence check of native/
+    #[command(about = "reference/framework dependence check of native/")]
     Lint(native_cli::NativeLintArgs),
 }
 
 #[derive(Subcommand)]
 enum JobCmd {
-    /// start `<cmd>` detached as job <name>; returns at once (status: .tfa/jobs/<name>/status.json)
+    #[command(about = "start `<cmd>` detached as job <name>; returns at once (status: .tfa/jobs/<name>/status.json)")]
     Start {
         name: String,
-        /// kill the job after this many seconds
+        #[arg(help = "kill the job after this many seconds")]
         #[arg(long)]
         timeout: Option<f64>,
         #[arg(last = true, required = true)]
         cmd: Vec<String>,
     },
-    /// state (starting|running|pass|fail|timeout|stopped|lost), elapsed, exit code, result, log tail; no name = list
+    #[command(about = "state (starting|running|pass|fail|timeout|stopped|lost), elapsed, exit code, result, log tail; no name = list")]
     Status { name: Option<String> },
-    /// kill the job's process tree and mark it stopped
+    #[command(about = "kill the job's process tree and mark it stopped")]
     Stop { name: String },
 }
 
@@ -511,7 +540,6 @@ fn find_root(arg: &Option<PathBuf>) -> Option<PathBuf> {
 }
 
 fn main() {
-    // clap's derived parser for this many subcommands needs more than the 1 MB main-thread stack of
     // Windows debug builds; run everything on a thread with a larger stack.
     let code = std::thread::Builder::new().stack_size(64 << 20).spawn(real_main).expect("spawn main thread").join().unwrap_or(101);
     std::process::exit(code);
@@ -520,7 +548,6 @@ fn main() {
 fn real_main() -> i32 {
     let cli = Cli::parse();
     let project = cli.project.clone().unwrap_or_else(|| std::env::current_dir().expect("cwd"));
-    // absolute: child processes (native binary, agents) run in other directories
     let project = if project.is_absolute() { project } else { std::env::current_dir().expect("cwd").join(project) };
     let j = cli.json;
     let env = Env { project: project.clone(), root: cli.root.clone(), json: j };
@@ -685,13 +712,17 @@ fn real_main() -> i32 {
         },
         Cmd::Port { backend, args } => emit(agent::port(&project, &backend, &args), j),
         Cmd::Card { action: Some(CardCmd::Audit(a)), .. } => emit(card_audit::run(&env, &a), j),
-        Cmd::Card { action: None, name, placement: true, cov } if name.as_deref() == Some("coverage") => emit(card_coverage::run(&env, &cov), j),
+        Cmd::Card { action: None, name, placement: true, cov, .. } if name.as_deref() == Some("coverage") => emit(card_coverage::run(&env, &cov), j),
         Cmd::Card { action: None, placement: true, .. } => emit(Err("--placement goes with `tfa card coverage`".into()), j),
-        Cmd::Card { action: None, name, .. } => emit(find_root(&cli.root).ok_or("ontology not found (--root)".to_string()).and_then(|r| cards::card(&r, &name.unwrap_or_default())), j),
+        Cmd::Card { action: None, name, all, .. } => emit(find_root(&cli.root).ok_or("ontology not found (--root)".to_string()).and_then(|r| cards::card_opts(&r, &name.unwrap_or_default(), all)), j),
         Cmd::Baseline(a) => emit(baseline::run(&env, &a), j),
         Cmd::Sol(a) => emit(sol::run(&env, &a), j),
         Cmd::Spec { action: SpecCmd::Ask(a) } => emit(spec_ask::run(&env, &a), j),
+        Cmd::Spec { action: SpecCmd::Check { only } } => emit(spec_check::run(&env, only.as_deref()), j),
         Cmd::Contract { action: ContractCmd::Check(a) } => emit(contract_check::run(&env, &a), j),
+        Cmd::Contract { action: ContractCmd::Request { what, why, module, kernel } } => emit(glossary::run_request(&env, &what, &why, module.as_deref(), kernel.as_deref()), j),
+        Cmd::Bootstrap => emit(tfa::bootstrap::run(&env), j),
+        Cmd::Glossary { action: GlossaryCmd::Check { contract } } => emit(glossary::run_check(&env, &contract), j),
         Cmd::Native { action: NativeCmd::New(a) } => emit(native_new::run(&env, &a), j),
         Cmd::Native { action: NativeCmd::Lint(a) } => emit(native_lint::run(&env, &a), j),
         Cmd::Hook(a) => hook::run(&env, &a),
@@ -727,13 +758,11 @@ mod tests {
         Cli::try_parse_from(std::iter::once("tfa").chain(argv.iter().copied())).map_err(|e| format!("{argv:?}: {e}"))
     }
 
-    /// Every native-rebuild subcommand and MCP tool is registered and routes to the right command.
     #[test]
     fn new_subcommands_registered() {
         std::thread::Builder::new()
             .stack_size(64 << 20)
             .spawn(|| {
-                // CLI forms from the plan / SKILL.md
                 for argv in [
                     &["baseline", "--entry", "python train.py"][..],
                     &["sol"],
@@ -777,8 +806,7 @@ mod tests {
                 assert!(parses(&["hook", "post"]).is_err());
                 assert!(parses(&["facts"]).is_err(), "facts was removed");
                 assert!(parses(&["card", "init", "sim"]).is_err(), "card init was removed");
-                assert!(parses(&["card", "check", "--all"]).is_err(), "card check was removed");
-                // routing: each new command reaches its module (stubs answer `not built yet: <name>`)
+                assert!(cards::card_opts(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap(), "check", true).is_err(), "card check was removed");
                 let routed = |argv: &[&str]| -> Option<String> {
                     let cli = parses(argv).unwrap();
                     let env = Env { project: std::env::temp_dir(), root: None, json: true };
@@ -797,7 +825,6 @@ mod tests {
                         }
                     }
                 }
-                // every MCP tool maps to argv the CLI accepts
                 let want = [
                     "tfa_baseline", "tfa_sol", "tfa_spec_ask", "tfa_contract_check", "tfa_native_new", "tfa_native_lint", "tfa_card_coverage", "tfa_card_audit", "tfa_verify", "tfa_bisect", "tfa_train_eq",
                     "tfa_report", "tfa_go_native", "tfa_eval",

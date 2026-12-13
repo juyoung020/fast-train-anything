@@ -1,14 +1,3 @@
-//! Live CUPTI collector (Activity API). Used both in-process ([`InProcess`]) and from the
-//! injection library (`InitializeInjection`, loaded by CUDA via `CUDA_INJECTION64_PATH`).
-//!
-//! Low-overhead design:
-//! - Activity API only on the hot path (CUPTI writes records into our buffers on the GPU/driver
-//!   side; application threads never call into our code per API call).
-//! - Large reusable buffers from a pool (no allocation per buffer after warm-up).
-//! - Records are converted into fixed 88-byte [`RawRec`]s in a reused Vec and written as one
-//!   binary frame per CUPTI buffer; strings are interned by pointer once.
-//! - Dormant mode: no activity kinds enabled (only one-shot DEVICE/CONTEXT) → ~zero overhead
-//!   until switched on via the control file for N seconds.
 use crate::format::{self, kind, RawRec, Stats, StateChange};
 use crate::Cfg;
 use cupti_sys::*;
@@ -20,21 +9,18 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
-/// Interns CUPTI-owned C strings (by pointer) and API callback names (by domain/cbid).
 pub struct Interner {
     by_ptr: HashMap<usize, u32>,
     by_key: HashMap<u64, u32>,
     next: u32,
-    /// Pending STR payload (written before the records that reference it).
-    pub pending: Vec<u8>,
+        pub pending: Vec<u8>,
     cupti: Option<Cupti>,
 }
 
 impl Interner {
     pub fn new(cupti: Option<Cupti>) -> Self { Interner { by_ptr: HashMap::new(), by_key: HashMap::new(), next: 1, pending: Vec::new(), cupti } }
     fn add(&mut self, bytes: &[u8]) -> u32 { let id = self.next; self.next += 1; format::push_str(&mut self.pending, id, bytes); id }
-    /// # Safety: `p` must be null or a valid NUL-terminated string.
-    pub unsafe fn cstr(&mut self, p: *const c_char) -> u32 {
+        pub unsafe fn cstr(&mut self, p: *const c_char) -> u32 {
         if p.is_null() { return 0; }
         if let Some(&id) = self.by_ptr.get(&(p as usize)) { return id; }
         let id = self.add(std::ffi::CStr::from_ptr(p).to_bytes());
@@ -77,9 +63,6 @@ pub fn overhead_name(k: u32) -> &'static str {
     }
 }
 
-/// Convert one CUPTI activity record (current CUDA 13.x struct versions) to a RawRec.
-/// # Safety
-/// `rec` must point to a valid CUPTI activity record of the kind in its header.
 pub unsafe fn encode(rec: *const CUpti_Activity, it: &mut Interner) -> Option<RawRec> {
     let k = (*rec).kind;
     let mut r = RawRec::default();
@@ -237,7 +220,7 @@ unsafe extern "C" fn buf_completed(ctx: CUcontext, stream: u32, buffer: *mut u8,
         format::stats_frame(&mut w.frame, &st);
         let Writer { out, frame, .. } = w;
         out.write(frame);
-        out.flush(); // streaming: frame visible to a tailing reader immediately
+        out.flush();
     }
     if !buffer.is_null() { e.pool.lock().unwrap().push(buffer as usize); }
 }
@@ -252,8 +235,6 @@ unsafe extern "C" fn resource_cb(_u: *mut std::os::raw::c_void, domain: CUpti_Ca
     }
 }
 
-/// Move queued hook records/frames into the writer (resolving API names); returns raw frames
-/// to append after the records frame.
 fn take_side(w: &mut Writer) -> Vec<u8> {
     let side = std::mem::take(&mut *crate::hooks::SIDE.lock().unwrap());
     for mut r in side.recs {
@@ -279,14 +260,10 @@ pub(crate) fn init(cfg: &Cfg, out: Out) -> Result<&'static Engine, String> {
         let c = &e.cupti;
         c.check("cuptiActivityRegisterCallbacks", c.cuptiActivityRegisterCallbacks(Some(buf_requested), Some(buf_completed))).map_err(|e| e.to_string())?;
         c.cuptiSetThreadIdType(CUPTI_ACTIVITY_THREAD_ID_TYPE_SYSTEM);
-        // Hardware event-system (HES) kernel timestamps on Blackwell+: lower overhead and the
-        // same timing source Nsight Systems uses. Must precede context creation; ignored if unsupported.
         if cfg.hw_trace {
             let r = c.cuptiActivityEnableHWTrace(1);
             if debug() { eprintln!("fta-gpu-trace: HW trace -> {}", c.error_string(r)); }
         }
-        // Callback API: flush on context teardown (runs from cudart's exit handler, before DLL
-        // unload / loader lock, so CUPTI can still deliver buffers).
         let mut sub: CUpti_SubscriberHandle = std::ptr::null_mut();
         if c.cuptiSubscribe(&mut sub, Some(resource_cb), std::ptr::null_mut()) == CUPTI_SUCCESS {
             c.cuptiEnableCallback(1, sub, CUPTI_CB_DOMAIN_RESOURCE, CUPTI_CBID_RESOURCE_CONTEXT_DESTROY_STARTING as u32);
@@ -311,7 +288,6 @@ impl Engine {
     }
     pub fn enable(&self) -> Result<(), String> {
         if self.active.swap(true, Relaxed) { return Ok(()); }
-        // window starts before the first kind is enabled (records may appear from that point)
         let ts = self.cupti.timestamp();
         for &k in &self.kinds {
             let r = unsafe { self.cupti.cuptiActivityEnable(k) };
@@ -334,8 +310,7 @@ impl Engine {
         unsafe { self.cupti.cuptiActivityFlushAll(if forced { CUPTI_ACTIVITY_FLAG_FLUSH_FORCED as u32 } else { 0 }) };
         self.drain_side();
     }
-    /// Write queued hook records (graphs, allocations, ops, snapshots, calibration) now.
-    pub fn drain_side(&self) {
+        pub fn drain_side(&self) {
         let mut w = self.w.lock().unwrap();
         let w = &mut *w;
         w.recs.clear();
@@ -350,8 +325,7 @@ impl Engine {
         }
         w.out.flush();
     }
-    /// Process-exit path: never block (other threads may be gone, loader lock may be held).
-    pub(crate) fn exit_flush(&self) {
+        pub(crate) fn exit_flush(&self) {
         if let Ok(mut w) = self.w.try_lock() { w.out.flush(); }
     }
     pub(crate) fn take_mem(&self) -> Vec<u8> {

@@ -1,5 +1,3 @@
-//! Analyzer: step detection, Finding rules, CPU+GPU critical path (idle gaps with host activity).
-//! severity = fraction of step (iteration) time the problem costs or covers.
 use crate::techniques;
 use fta_prof_model::*;
 use rayon::prelude::*;
@@ -8,7 +6,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::OnceLock;
 
-/// All finding rule ids; the one list lives in `techniques::RULES` (add new ids there).
 pub const RULE_IDS: &[&str] = &techniques::RULE_IDS;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -16,22 +13,18 @@ pub struct Cfg {
     pub sm_count: u32,
     pub peak_bw_gbs: f64,
     pub peak_tflops: f64,
-    /// minimum GPU gap counted as idle
-    pub min_gap_ns: u64,
+        pub min_gap_ns: u64,
 }
 
-/// Below this % of every ceiling a kernel is latency-bound.
 pub const LATENCY_PCT: f64 = 40.0;
 
 impl Cfg {
-    /// Table defaults for the GPU, with the SM count from the trace when known.
-    pub fn for_session(s: &Session) -> Cfg {
+        pub fn for_session(s: &Session) -> Cfg {
         let mut c = Cfg::for_gpu(&s.meta.gpu_name);
         if s.meta.sm_count > 0 { c.sm_count = s.meta.sm_count; }
         c
     }
     pub fn for_gpu(name: &str) -> Cfg {
-        // (substring, SMs, DRAM GB/s, fp32 TFLOP/s). Override with CLI flags.
         const T: &[(&str, u32, f64, f64)] = &[
             ("5090", 170, 1792.0, 104.8), ("5080", 84, 960.0, 56.3), ("5070 Ti", 70, 896.0, 43.9), ("5070", 48, 672.0, 30.9),
             ("4090", 128, 1008.0, 82.6), ("4080", 76, 717.0, 48.7), ("3090", 82, 936.0, 35.6), ("H100", 132, 3350.0, 67.0), ("A100", 108, 2039.0, 19.5),
@@ -58,12 +51,9 @@ pub struct HostActivity {
 pub struct IdleGap {
     pub start_ns: u64,
     pub dur_ns: u64,
-    /// last host API call that ended before the gap began (what released / preceded it)
-    pub prev_api: Option<String>,
-    /// host API calls overlapping the gap (longest first)
-    pub apis_in_gap: Vec<String>,
-    /// what host threads were doing during the gap (most samples first)
-    pub host: Vec<HostActivity>,
+        pub prev_api: Option<String>,
+        pub apis_in_gap: Vec<String>,
+        pub host: Vec<HostActivity>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -74,22 +64,16 @@ pub struct Steps {
     pub median_ns: u64,
     pub window_ns: u64,
     pub ranges: Vec<(u64, u64)>,
-    /// Indices of steps where the step time changes level (see `steady::change_points`).
-    pub change_points: Vec<usize>,
+        pub change_points: Vec<usize>,
 }
 
-/// Step-time breakdown (fractions of step time, summed over all steps).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Breakdown {
-    /// non-communication kernels
-    pub compute_pct: f64,
-    /// communication (NCCL/RCCL collectives, P2P copies)
-    pub comm_pct: f64,
-    /// communication hidden under compute
-    pub comm_overlapped_pct: f64,
-    /// communication with no compute running at the same time
-    pub comm_exposed_pct: f64,
+        pub compute_pct: f64,
+        pub comm_pct: f64,
+        pub comm_overlapped_pct: f64,
+        pub comm_exposed_pct: f64,
     pub copy_only_pct: f64,
     pub copy_overlapped_pct: f64,
     pub gpu_idle_pct: f64,
@@ -104,10 +88,8 @@ pub struct Analysis {
     pub gpu_busy_ns: u64,
     pub idle_gaps: Vec<IdleGap>,
     pub findings: Vec<Finding>,
-    /// CPU+GPU dependency-DAG critical path over the measured steps (see `dag`).
-    pub critical_path: Option<crate::dag::CriticalPath>,
-    /// Hierarchical roofline points per kernel (see `roofline`).
-    pub roofline: Vec<crate::roofline::RoofPoint>,
+        pub critical_path: Option<crate::dag::CriticalPath>,
+        pub roofline: Vec<crate::roofline::RoofPoint>,
     pub graphs: Option<crate::rules2::GraphSummary>,
     pub ops: Vec<crate::rules2::OpRow>,
     pub regions: Vec<crate::rules2::RegionRow>,
@@ -143,7 +125,6 @@ fn state_str(s: &CpuState) -> String {
     }
 }
 fn top_str(c: &CpuSample) -> String {
-    // model stack order is root .. leaf (fta-cpu-prof). Show the leaf plus the innermost Python frame.
     let leaf = c.stack.last();
     let py = c.stack.iter().rev().find(|f| f.lang == Lang::Python);
     match (leaf, py) {
@@ -171,7 +152,6 @@ fn is_h2d(kind: &str) -> bool {
     k.contains("htod") || k.contains("h2d") || k.contains("hosttodevice")
 }
 
-/// Merge device-work intervals.
 fn busy_intervals(s: &Session) -> Vec<(u64, u64)> {
     let mut v: Vec<(u64, u64)> = s.gpu.iter().filter(|e| e.kind.is_device_work() && e.end_ns > e.start_ns).map(|e| (e.start_ns, e.end_ns)).collect();
     v.par_sort_unstable();
@@ -188,7 +168,6 @@ fn busy_intervals(s: &Session) -> Vec<(u64, u64)> {
 pub fn detect_steps(s: &Session) -> Steps {
     let mut ranges: Vec<(u64, u64)> = vec![];
     let mut source = String::new();
-    // 1) NVTX ranges
     let mut by: HashMap<&str, Vec<(u64, u64)>> = HashMap::new();
     for e in &s.gpu {
         if let GpuEventKind::Nvtx { name } = &e.kind {
@@ -197,16 +176,12 @@ pub fn detect_steps(s: &Session) -> Steps {
             }
         }
     }
-    let pri = |n: &str| {
-        let l = n.to_ascii_lowercase();
-        (l.contains("step") || l.contains("iter") || l.contains("train") || l.contains("epoch")) as u8
-    };
+    let pri = step_name_priority;
     if let Some((name, v)) = by.iter().filter(|(_, v)| v.len() >= 2).max_by_key(|(n, v)| (pri(n), v.len())) {
         ranges = v.clone();
         ranges.sort();
         source = format!("nvtx:{name}");
     }
-    // 2) periodicity of the kernel sequence
     if ranges.is_empty() {
         let mut ks: Vec<(u64, u64, &str)> = s.gpu.iter().filter_map(|e| match &e.kind { GpuEventKind::Kernel { name, .. } => Some((e.start_ns, e.end_ns, name.as_str())), _ => None }).collect();
         ks.sort_unstable_by_key(|k| k.0);
@@ -215,13 +190,7 @@ pub fn detect_steps(s: &Session) -> Steps {
         let n = seq.len().min(20_000);
         if n >= 4 {
             let maxp = (n / 2).min(4096);
-            // a step's kernel sequence repeats exactly; inner loops (a rollout body repeated t_len times)
-            // also repeat at their own short period, but break at every step boundary. 0.9 picked the
-            // inner loop (a fraction of the step); demand a near-exact repeat so the whole step wins.
-            let period = (1..=maxp).find(|&p| {
-                let m = (0..n - p).filter(|&i| seq[i] == seq[i + p]).count();
-                m as f64 >= 0.995 * (n - p) as f64
-            });
+            let period = kernel_period(&seq[..n], maxp);
             if let Some(p) = period {
                 let mut i = 0;
                 while i + p <= ks.len() {
@@ -233,7 +202,6 @@ pub fn detect_steps(s: &Session) -> Steps {
             }
         }
     }
-    // 3) whole run
     if ranges.is_empty() {
         let lo = s.gpu.iter().map(|e| e.start_ns).chain(s.cpu.iter().map(|c| c.ts_ns)).min().unwrap_or(0);
         let hi = s.gpu.iter().map(|e| e.end_ns).chain(s.cpu.iter().map(|c| c.ts_ns)).max().unwrap_or(0);
@@ -248,7 +216,6 @@ pub fn detect_steps(s: &Session) -> Steps {
 }
 
 pub(crate) fn in_steps(steps: &Steps, a: u64, b: u64) -> u64 {
-    // overlap of [a,b) with step ranges (ranges sorted, non-overlapping in practice)
     let r = &steps.ranges;
     let i = r.partition_point(|x| x.1 <= a);
     let mut t = 0;
@@ -280,8 +247,7 @@ pub struct Ctx<'a> {
     pub cpu_sorted: Vec<usize>,
     pub apis: Vec<(u64, u64, &'a str, Option<u64>)>,
     pub kernels: Vec<KernelStat>,
-    /// threads that run (>= 5% Running samples or any CUDA API call): idle pool threads are excluded from gap attribution
-    pub active: std::collections::HashSet<u64>,
+        pub active: std::collections::HashSet<u64>,
 }
 
 impl<'a> Ctx<'a> {
@@ -319,13 +285,11 @@ impl<'a> Ctx<'a> {
     }
 }
 
-/// Idle gaps inside steps, longest first, with what the host was doing.
 pub fn idle_gaps(cx: &Ctx) -> Vec<IdleGap> {
     let (lo, hi) = (cx.steps.ranges.first().map(|r| r.0).unwrap_or(0), cx.steps.ranges.last().map(|r| r.1).unwrap_or(0));
     let mut gaps: Vec<(u64, u64)> = vec![];
     let b = &cx.busy;
     if b.is_empty() { return vec![]; }
-    // leading gap within window, inner gaps, trailing gap
     let mut prev_end = lo.max(b[0].0.min(lo));
     for &(s0, e0) in b {
         if s0 > prev_end { gaps.push((prev_end, s0)); }
@@ -368,7 +332,6 @@ fn r_gpu_idle(cx: &Ctx, gaps: &[IdleGap]) -> Vec<Finding> {
     let idle: u64 = gaps.iter().map(|g| in_steps(&cx.steps, g.start_ns, g.start_ns + g.dur_ns)).sum();
     let sev = idle as f64 / cx.w();
     if sev < 0.05 { return vec![]; }
-    // dominant host cause across gaps, weighted by gap time
     let mut cause: HashMap<String, u64> = HashMap::new();
     for g in gaps {
         let key = g.host.first().map(|h| format!("{} {}", h.state, h.top)).or_else(|| g.apis_in_gap.first().cloned()).or_else(|| g.prev_api.clone()).unwrap_or_else(|| "no host samples".into());
@@ -407,7 +370,6 @@ fn r_small_kernels(cx: &Ctx, _: &[IdleGap]) -> Vec<Finding> {
     let frac = small as f64 / ks.len() as f64;
     let busy: u64 = cx.busy.iter().map(|b| in_steps(&cx.steps, b.0, b.1)).sum();
     let idle = 1.0 - busy as f64 / cx.w();
-    // gaps between consecutive kernels shorter than 100 us = launch overhead
     let launch_gap: u64 = ks.windows(2).map(|w| w[1].0.saturating_sub(w[0].1)).filter(|&g| g < 100_000).sum();
     let sev = (launch_gap as f64 / cx.w()).min(idle.max(0.0)) * frac;
     if frac < 0.5 || sev < 0.02 { return vec![]; }
@@ -479,11 +441,13 @@ fn r_uncoal(cx: &Ctx, _: &[IdleGap]) -> Vec<Finding> {
 fn r_bound(cx: &Ctx, _: &[IdleGap]) -> Vec<Finding> {
     per_kernel(cx, |k, sh| {
         if sh < 0.02 { return None; }
+        let tensor = metric(k, &[crate::roofline::TENSOR_PCT]).unwrap_or(0.0);
         let (mem, comp, src) = match (&k.sol, metric(k, MEM_PCT), metric(k, SM_PCT)) {
-            (_, Some(m), Some(c)) => (m, c, "counters"),
-            (Some(s), _, _) => (s.achieved_bw_pct, s.achieved_flops_pct, "contract SOL"),
+            (_, Some(m), Some(c)) => (m, c.max(tensor), "counters"),
+            (Some(s), _, _) => (s.achieved_bw_pct, s.achieved_flops_pct.max(tensor), "contract SOL"),
             _ => return None,
         };
+        let src = if tensor > 0.0 && tensor >= comp { format!("{src} (tensor pipe {tensor:.0}%)") } else { src.to_string() };
         let (id, sev) = if mem >= 60.0 && mem >= comp { ("dram-bound", sh) } else if comp >= 60.0 { ("compute-bound", sh) } else if mem < 40.0 && comp < 40.0 { ("latency-bound", sh * (1.0 - mem.max(comp) / 100.0)) } else { return None };
         Some(finding(id, sev, k.name.clone(), format!("{src}: memory {mem:.0}% / compute {comp:.0}% of peak, kernel {:.1}% of step time", sh * 100.0)))
     })
@@ -534,13 +498,10 @@ fn frac_of(cx: &Ctx, thread: Option<u64>, pred: &dyn Fn(&CpuSample) -> bool) -> 
     }
     (if n > 0 { hit as f64 / n as f64 } else { 0.0 }, hit, tops)
 }
-/// `thread = None`: whole process. `Some(_)`: evaluate every thread with >= 20 samples and
-/// return the worst one (severity = fraction of that thread's time).
 fn cpu_frac(cx: &Ctx, thread: Option<u64>, pred: impl Fn(&CpuSample) -> bool + Sync) -> (f64, usize, BTreeMap<String, usize>, u64) {
     if thread.is_none() { let (f, n, t) = frac_of(cx, None, &pred); return (f, n, t, 0); }
     let mut cnt: HashMap<u64, usize> = HashMap::new();
     for c in &cx.s.cpu { *cnt.entry(c.thread).or_default() += 1; }
-    // only threads that actually run (parked pool / driver threads are not contention or stalls)
     cnt.into_iter().filter(|x| x.1 >= 20 && cx.active.contains(&x.0)).map(|(t, _)| { let (f, n, tops) = frac_of(cx, Some(t), &pred); (f, n, tops, t) })
         .max_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal).then(b.3.cmp(&a.3))).unwrap_or((0.0, 0, BTreeMap::new(), 0))
 }
@@ -614,7 +575,6 @@ pub(crate) fn union(mut v: Vec<(u64, u64)>) -> Vec<(u64, u64)> {
 }
 fn len_in(cx: &Ctx, v: &[(u64, u64)]) -> u64 { v.iter().map(|x| in_steps(&cx.steps, x.0, x.1)).sum() }
 
-/// NCCL/RCCL/collective kernels (device names as CUPTI reports them).
 pub fn is_comm_kernel(name: &str) -> bool {
     static R: OnceLock<Regex> = OnceLock::new();
     re(&R, r"(?i)^(nccl|rccl)|ncclDevKernel|ncclKernel|all_?reduce|all_?gather|reduce_?scatter|all_?to_?all|sendrecv|broadcast_kernel").is_match(name)
@@ -622,7 +582,6 @@ pub fn is_comm_kernel(name: &str) -> bool {
 pub fn is_comm(e: &GpuEvent) -> bool {
     match &e.kind { GpuEventKind::Kernel { name, .. } => is_comm_kernel(name), GpuEventKind::Memcpy { kind, .. } => kind.starts_with("PtoP"), _ => false }
 }
-/// Intersection of two sorted, merged interval lists.
 pub fn intersect(a: &[(u64, u64)], b: &[(u64, u64)]) -> Vec<(u64, u64)> {
     let (mut i, mut j, mut out) = (0, 0, vec![]);
     while i < a.len() && j < b.len() {
@@ -648,7 +607,6 @@ pub fn breakdown(cx: &Ctx) -> Breakdown {
     Breakdown { comm_pct: pct(comm_t), comm_overlapped_pct: pct(comm_hidden), comm_exposed_pct: pct(comm_t - comm_hidden), compute_pct: pct(kt), copy_only_pct: pct(ct - overlap.min(ct)), copy_overlapped_pct: pct(overlap), gpu_idle_pct: if cx.busy.is_empty() { 0.0 } else { pct((w as u64).saturating_sub(all)) }, host_sync_pct: pct(len_in(cx, &sync)) }
 }
 
-/// (recoverable fraction of the finding's severity, base confidence, action)
 pub fn rule_meta(id: &str) -> (f64, f64, &'static str) {
     match id {
         "gpu-idle" => (0.8, 0.9, "keep the GPU fed: remove the host work/sync shown in idle gaps from the step, capture the step in a CUDA Graph, overlap host work with GPU work"),
@@ -678,7 +636,6 @@ pub fn rule_meta(id: &str) -> (f64, f64, &'static str) {
     }
 }
 
-/// Fill `confidence`, `expected_gain` (upper bound, fraction of step time) and `action` of a finding.
 pub fn annotate(f: &mut Finding, cpu_samples: usize) {
     let (rec, mut conf, action) = rule_meta(&f.id);
     let sampled = matches!(f.id.as_str(), "cpu-oversubscription" | "lock-contention" | "python-overhead" | "data-loader-stall");
@@ -687,4 +644,17 @@ pub fn annotate(f: &mut Finding, cpu_samples: usize) {
     f.confidence = (conf * 100.0).round() / 100.0;
     f.expected_gain = (gain * 1e4).round() / 1e4;
     if f.action.is_empty() { f.action = action.into(); }
+}
+
+pub fn step_name_priority(n: &str) -> u8 {
+    let l = n.to_ascii_lowercase();
+    (l.contains("step") || l.contains("iter") || l.contains("train") || l.contains("epoch")) as u8
+}
+
+pub fn kernel_period(seq: &[u32], maxp: usize) -> Option<usize> {
+    let n = seq.len();
+    (1..=maxp.min(n.saturating_sub(1))).find(|&p| {
+        let m = (0..n - p).filter(|&i| seq[i] == seq[i + p]).count();
+        m as f64 >= 0.995 * (n - p) as f64
+    })
 }

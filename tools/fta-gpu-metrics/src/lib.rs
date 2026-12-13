@@ -1,20 +1,3 @@
-//! fta-gpu-metrics: hardware GPU metrics for fta-prof (fills `KernelStat.metrics`, `.stall`, `.sol`).
-//!
-//! Fast by default (seconds, no replay):
-//!  * [`pcsamp`]  continuous PC sampling → per-kernel / per-PC / per-source-line stall histograms.
-//!  * [`pmsamp`]  PM sampling → device-wide counter time series.
-//!  * [`sol`]     analytic speed-of-light from contract bytes/FLOPs and measured time.
-//!
-//! Opt-in, budgeted:
-//!  * [`range`]   Range Profiler with kernel/user/application replay, only for the top-K kernels
-//!                ([`top_k_kernels`]) using [`sets::MINIMAL`]; [`estimate_passes`] lets the CLI budget it.
-//!  * [`sass`]    SASS instruction-level metrics (binary patching).
-//!
-//! Deep mode (fta-prof `run --mode deep`): [`deep`] runs inside the target, loaded by the
-//! `fta-gpu-metrics-inject` cdylib (`inject/`), and writes [`deep::DeepOut`] JSON.
-//!
-//! CUPTI is loaded at runtime (see [`ffi`]); nothing here links CUDA at build time.
-
 pub mod deep;
 pub mod pmrun;
 pub mod ffi;
@@ -32,16 +15,12 @@ pub use sol::{peak_for, peak_table, sol, DevicePeak};
 
 use fta_prof_model::{KernelStat, Session};
 
-/// Pick the K kernels with the largest total time (candidates for replay-based deep profiling).
 pub fn top_k_kernels(kernels: &[KernelStat], k: usize) -> Vec<String> {
     let mut v: Vec<&KernelStat> = kernels.iter().collect();
     v.sort_by(|a, b| b.total_ns.cmp(&a.total_ns).then_with(|| a.name.cmp(&b.name)));
     v.into_iter().take(k).map(|k| k.name.clone()).collect()
 }
 
-/// Fill `KernelStat.sol` for every kernel whose contract (bytes, FLOPs per call) is known.
-/// Uses mean duration per call. Falls back to measured `dram` bytes / derived FLOPs when the
-/// contract is unknown but range-profiler metrics exist.
 pub fn apply_sol(kernels: &mut [KernelStat], dev: &DevicePeak, contract: impl Fn(&str) -> Option<(f64, f64)>) {
     for k in kernels.iter_mut() {
         if k.calls == 0 || k.total_ns == 0 { continue; }
@@ -54,7 +33,6 @@ pub fn apply_sol(kernels: &mut [KernelStat], dev: &DevicePeak, contract: impl Fn
     }
 }
 
-/// Convenience: merge everything collected into the session's kernel table.
 pub fn fill_session(s: &mut Session, pc: Option<&pcsamp::PcAgg>, deep: Option<&mut range::DeepProfiler>, sass: Option<&sass::SassAgg>) {
     if s.kernels.is_empty() { s.kernels = s.kernel_totals(); }
     if let Some(p) = pc { p.fill(&mut s.kernels); }
@@ -110,9 +88,9 @@ mod tests {
         names.push("smsp__pcsamp_warps_issue_stalled_long_scoreboard_not_issued".into());
         let mut a = pcsamp::PcAgg::new(&[3, 7, 12, 4], &names);
         assert_eq!(a.reasons, vec!["long_scoreboard", "barrier", "selected"]);
-        a.ingest("kA", 1, 0x10, [(4, 1000)].into_iter()); // _not_issued duplicate: ignored
+        a.ingest("kA", 1, 0x10, [(4, 1000)].into_iter());
         a.ingest("kA", 1, 0x10, [(3, 6), (12, 2)].into_iter());
-        a.ingest("kA", 1, 0x20, [(7, 2), (99, 50)].into_iter()); // unknown reason ignored
+        a.ingest("kA", 1, 0x20, [(7, 2), (99, 50)].into_iter());
         a.ingest("kA", 1, 0x10, [(3, 2)].into_iter());
         a.ingest("kB", 2, 0x10, [(12, 4)].into_iter());
         let mut ks = Vec::new();
@@ -130,7 +108,6 @@ mod tests {
     fn sol_classification() {
         let d = peak_for("NVIDIA GeForce RTX 5070 Ti").expect("peak");
         assert!((d.fp32_flops / 1e12 - 43.94).abs() < 0.1);
-        // 896 MB in 1 ms = 896 GB/s -> 100 % BW
         let s = sol(896e6, 1e6, 1_000_000, &d);
         assert!((s.achieved_bw_pct - 100.0).abs() < 1e-9);
         assert_eq!(s.bound, "memory");
@@ -184,9 +161,7 @@ mod tests {
         for m in sets::MINIMAL { assert!(m.contains("__") && m.contains('.')); }
     }
 
-    /// Host-only CUPTI (no GPU work): metric enumeration and validation for GB203 (RTX 5070 Ti).
-    /// Skips silently when CUPTI is not installed.
-    #[test]
+            #[test]
     fn host_metric_names_valid_for_gb203() {
         if ffi::cupti().is_err() { eprintln!("CUPTI not found; skipping"); return; }
         let all = list_metrics("GB203").unwrap();
@@ -218,9 +193,7 @@ mod tests {
         assert_eq!(m["fta__dram_bytes"], 138e6);
     }
 
-    /// Regression: one metric the context rejects made cuptiProfilerHostConfigAddMetrics fail the whole
-    /// deep set (INVALID_PARAMETER, 0 replay passes). The split keeps the accepted ones.
-    #[test]
+            #[test]
     fn split_keeps_accepted_metrics() {
         if ffi::cupti().is_err() { eprintln!("CUPTI not found; skipping"); return; }
         let ms: Vec<std::ffi::CString> = ["dram__bytes.sum", "no__such_metric.sum", "gpu__time_duration.sum"].iter().map(|m| std::ffi::CString::new(*m).unwrap()).collect();

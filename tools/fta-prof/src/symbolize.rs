@@ -1,15 +1,6 @@
-//! Post-hoc batch symbolization: address -> (function, file, line), off the target's critical path.
-//!
-//! Own readers: ELF64 (sections, .symtab/.dynsym, RELA for relocatable objects such as CUDA cubins),
 //! DWARF `.debug_line` (v2..v5), PE + PDB. PDB function names come from fta-cpu-prof's reader
 //! (`fta_cpu_prof::pdb`, also used by its sampler); PDB *line* tables (C13 `DEBUG_S_LINES` +
 //! `DEBUG_S_FILECHKSMS` + `/names`) are read here. Requests are sorted and deduplicated per module and
-//! resolved by binary search; parsed tables are cached on disk keyed by (path, size, mtime), so a repeat
-//! symbolization of the same binaries skips parsing.
-//!
-//! Address spaces: ELF executables/shared objects use the link-time virtual address; PE files use the RVA;
-//! cubins (relocatable, one `.text.<kernel>` section per function) use `(function, offset)` — see
-//! [`Symbolizer::resolve_in_function`].
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -26,11 +17,10 @@ struct FuncEnt { addr: u64, size: u64, name: String, section: u32 }
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 struct Row { section: u32, addr: u64, file: u32, line: u32, end_seq: bool }
 
-/// Parsed, cacheable tables of one binary.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Tables {
-    funcs: Vec<FuncEnt>,   // sorted by (section, addr)
-    rows: Vec<Row>,        // sorted by (section, addr)
+    funcs: Vec<FuncEnt>,
+    rows: Vec<Row>,
     files: Vec<String>,
     pub format: String,
 }
@@ -63,7 +53,6 @@ impl Tables {
     }
 }
 
-/// Batch symbolizer with an in-memory and on-disk table cache.
 pub struct Symbolizer {
     mem: HashMap<PathBuf, Option<Tables>>,
     cache_dir: Option<PathBuf>,
@@ -114,8 +103,7 @@ impl Symbolizer {
         self.mem.get(path).and_then(|t| t.as_ref())
     }
 
-    /// Resolve many addresses of one module (ELF vaddr / PE RVA). Output order = input order.
-    pub fn resolve(&mut self, path: &Path, addrs: &[u64]) -> Vec<Sym> {
+        pub fn resolve(&mut self, path: &Path, addrs: &[u64]) -> Vec<Sym> {
         self.stats.addresses += addrs.len() as u64;
         let mut order: Vec<usize> = (0..addrs.len()).collect();
         order.sort_unstable_by_key(|&i| addrs[i]);
@@ -137,8 +125,7 @@ impl Symbolizer {
         out
     }
 
-    /// Relocatable objects (CUDA cubins): resolve `offset` bytes into function `func`.
-    pub fn resolve_in_function(&mut self, path: &Path, func: &str, offset: u64) -> Sym {
+        pub fn resolve_in_function(&mut self, path: &Path, func: &str, offset: u64) -> Sym {
         let Some(t) = self.tables(path) else { return Sym { func: func.into(), ..Default::default() } };
         let Some(f) = t.funcs.iter().find(|f| f.name == func) else { return Sym { func: func.into(), ..Default::default() } };
         let mut s = t.lookup(f.section, f.addr + offset);
@@ -147,7 +134,6 @@ impl Symbolizer {
     }
 }
 
-// ---------------------------------------------------------------- ELF + DWARF
 struct Rd<'a> { d: &'a [u8], p: usize }
 impl<'a> Rd<'a> {
     fn new(d: &'a [u8], p: usize) -> Self { Rd { d, p } }
@@ -171,7 +157,7 @@ fn cstr_at(d: &[u8], o: usize) -> &str { Rd::new(d, o).cstr().unwrap_or("") }
 struct Sec { name: String, ty: u32, off: usize, size: usize, link: u32, info: u32, addr: u64, flags: u64 }
 
 fn elf_sections(d: &[u8]) -> Option<Vec<Sec>> {
-    if d.len() < 64 || d[4] != 2 || d[5] != 1 { return None; } // ELF64 little-endian
+    if d.len() < 64 || d[4] != 2 || d[5] != 1 { return None; }
     let mut r = Rd::new(d, 0x28);
     let shoff = r.n(8)? as usize;
     let mut r = Rd::new(d, 0x3a);
@@ -215,7 +201,6 @@ fn elf_tables(d: &[u8]) -> Result<Tables, String> {
             t.funcs.push(FuncEnt { addr: s.value, size: s.size, name: fta_prof_model::demangle::demangle(&s.name), section });
         }
     }
-    // cubin kernels are STT_FUNC with their own `.text.<name>` section; keep the mangled name too for lookup
     if relocatable {
         for s in &syms {
             if s.ty == 2 && s.shndx != 0 && s.shndx < 0xff00 && !s.name.is_empty() {
@@ -250,18 +235,16 @@ fn elf_tables(d: &[u8]) -> Result<Tables, String> {
 fn read_form(r: &mut Rd, form: u64, off64: bool, line_str: &[u8], strs: &[u8]) -> Option<(Option<String>, u64)> {
     let ofs = |r: &mut Rd| r.n(if off64 { 8 } else { 4 });
     Some(match form {
-        0x08 => (Some(r.cstr()?.to_string()), 0),                                 // string
-        0x1f => { let o = ofs(r)? as usize; (Some(cstr_at(line_str, o).to_string()), 0) } // line_strp
-        0x0e => { let o = ofs(r)? as usize; (Some(cstr_at(strs, o).to_string()), 0) }     // strp
+        0x08 => (Some(r.cstr()?.to_string()), 0),
+        0x1f => { let o = ofs(r)? as usize; (Some(cstr_at(line_str, o).to_string()), 0) }
+        0x0e => { let o = ofs(r)? as usize; (Some(cstr_at(strs, o).to_string()), 0) }
         0x0f => (None, r.uleb()?), 0x0b => (None, r.n(1)?), 0x05 => (None, r.n(2)?), 0x06 => (None, r.n(4)?), 0x07 => (None, r.n(8)?),
-        0x1e => { r.p += 16; (None, 0) }                                          // data16 (MD5)
-        0x09 => { let n = r.uleb()? as usize; r.p += n; (None, 0) }               // block
+        0x1e => { r.p += 16; (None, 0) }
+        0x09 => { let n = r.uleb()? as usize; r.p += n; (None, 0) }
         _ => return None,
     })
 }
 
-/// DWARF line programs v2..v5 -> rows. `rel`: relocations (relocatable objects) mapping the offset of a
-/// DW_LNE_set_address operand to (section, value); without it addresses are absolute.
 fn parse_debug_line(d: &[u8], line_str: &[u8], strs: &[u8], rel: Option<&HashMap<usize, (u32, i64)>>, t: &mut Tables) {
     let mut p = 0usize;
     while p + 4 <= d.len() {
@@ -318,7 +301,6 @@ fn parse_debug_line(d: &[u8], line_str: &[u8], strs: &[u8], rel: Option<&HashMap
             };
             t.files.push(full.replace("\\\\", "\\"));
         }
-        // state machine
         let mut r = Rd::new(&d[..unit_end], prog);
         let (mut addr, mut file, mut line, sec0) = (0u64, 1u64, 1i64, NO_SEC);
         let reset_sec = if rel.is_some() { 0 } else { NO_SEC };
@@ -364,10 +346,8 @@ fn parse_debug_line(d: &[u8], line_str: &[u8], strs: &[u8], rel: Option<&HashMap
         p = unit_end;
     }
 }
-/// Offsets inside the line program are already section offsets (we slice from the section start).
 fn p_abs(_d: &[u8], at: usize) -> usize { at }
 
-// ---------------------------------------------------------------- PE + PDB
 fn pe_tables(path: &Path, d: &[u8]) -> Result<Tables, String> {
     use fta_cpu_prof::pe;
     let img = pe::FileImage::open(&path.to_string_lossy(), 0).ok_or("bad PE")?;
@@ -428,7 +408,6 @@ impl<'a> Msf<'a> {
 /// C13 line tables of every module stream (DEBUG_S_LINES 0xF2, file checksums 0xF4, `/names`).
 fn pdb_lines(pdb: &[u8], secs: &[u32], t: &mut Tables) -> Option<()> {
     let msf = Msf::open(pdb)?;
-    // /names stream index from the PDB info stream's named-stream map
     let info = msf.stream(1)?;
     let names_idx = (|| {
         let slen = le32(&info, 28)? as usize; let sbuf = info.get(32..32 + slen)?;
@@ -454,7 +433,6 @@ fn pdb_lines(pdb: &[u8], secs: &[u32], t: &mut Tables) -> Option<()> {
         if stream == u16::MAX || c13 == 0 { continue; }
         let Some(ms) = msf.stream(stream as usize) else { continue };
         let Some(c) = ms.get(sym + c11..sym + c11 + c13) else { continue };
-        // pass 1: checksums (file id = offset in this subsection) -> name
         let mut chk: HashMap<u32, String> = HashMap::new();
         let mut q = 0;
         while q + 8 <= c.len() {
@@ -481,7 +459,7 @@ fn pdb_lines(pdb: &[u8], secs: &[u32], t: &mut Tables) -> Option<()> {
                     for j in 0..n {
                         let (lo, lf) = (le32(b, k + 12 + j * 8)?, le32(b, k + 16 + j * 8)?);
                         let line = lf & 0xFFFFFF;
-                        if line == 0xFEEFEE || line == 0xF00F00 { continue; } // hidden lines
+                        if line == 0xFEEFEE || line == 0xF00F00 { continue; }
                         t.rows.push(Row { section: NO_SEC, addr: (base + lo) as u64, file: fi, line, end_seq: false });
                     }
                     t.rows.push(Row { section: NO_SEC, addr: (base + cb) as u64, file: fi, line: 0, end_seq: true });
@@ -525,7 +503,6 @@ mod tests {
         let want = 1 + include_str!("symbolize.rs").lines().position(|l| l.contains("fn marker_fn(x: u64)")).unwrap() as u32;
         assert!(line >= want && line <= want + 1, "line {line} want {want}");
         assert_eq!(s.stats.parsed, 1);
-        // second symbolizer: served from the disk cache
         let mut s2 = Symbolizer::with_cache_dir(Some(dir.clone()));
         let t1 = std::time::Instant::now();
         let r2 = s2.resolve(&exe, &[f - base]);
@@ -537,14 +514,13 @@ mod tests {
 
     #[test]
     fn dwarf_v2_line_program() {
-        // header (v2) + one sequence: set_address 0x1000, line 10 copy, special +0x10 line 11, end at 0x40
         let mut prog: Vec<u8> = vec![];
-        prog.extend([0, 9, 2]); prog.extend(0x1000u64.to_le_bytes()); // DW_LNE_set_address
-        prog.extend([3, 9, 1]);                                        // advance_line +9 -> 10, copy
-        let special = 13 + ((11 - 10) - (-5)) as u8 + 14 * 0x10;       // addr += 0x10, line += 1 (opcode_base 13, base -5, range 14)
+        prog.extend([0, 9, 2]); prog.extend(0x1000u64.to_le_bytes());
+        prog.extend([3, 9, 1]);
+        let special = 13 + ((11 - 10) - (-5)) as u8 + 14 * 0x10;
         let _ = special;
-        prog.extend([2, 0x10, 3, 1, 1]);                               // advance_pc 0x10, advance_line 1, copy
-        prog.extend([2, 0x30, 0, 1, 1]);                               // advance_pc 0x30, end_sequence
+        prog.extend([2, 0x10, 3, 1, 1]);
+        prog.extend([2, 0x30, 0, 1, 1]);
         let mut hdr: Vec<u8> = vec![1, 1, 0xfb_u8, 14, 13, 0, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1];
         hdr.extend(b"/src\0\0"); hdr.extend(b"a.c\0\x01\0\0\0");
         let mut unit: Vec<u8> = vec![];

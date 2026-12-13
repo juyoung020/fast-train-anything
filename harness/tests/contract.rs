@@ -1,4 +1,3 @@
-//! D1 done-definition: `tfa contract check`.
 use std::path::{Path, PathBuf};
 use tfa::contract_check::{check, render, technique_ids, Problem};
 use tfa::contract_types::{Contract, Event};
@@ -37,10 +36,8 @@ fn accepts_cartpole_fixture() {
 #[test]
 fn rejects_two_owners() {
     let (mut c, s) = load();
-    // sim kernel also writes the policy-owned action buffer
     c.kernels.iter_mut().find(|k| k.name == "sim_step").unwrap().writes.push("act_buf".into());
     has(&run(&c, &s), "owner", &["buffer=act_buf", "kernel=sim_step", "policy_fwd"]);
-    // a second declaration of the same buffer
     let (mut c, s) = load();
     let mut b = c.buffer("state").unwrap().clone();
     b.owner_module = "obs".into();
@@ -54,7 +51,6 @@ fn rejects_missing_event() {
     c.events.clear();
     let ps = run(&c, &s);
     has(&ps, "event", &["kernel=log_copy", "buffer=loss_stats", "kernel=ppo_loss"]);
-    // an event recorded before the last writer does not cover it
     let (mut c, s) = load();
     c.events = vec![Event { after: "gae".into(), before: "log_copy".into() }];
     has(&run(&c, &s), "event", &["buffer=loss_stats"]);
@@ -93,7 +89,6 @@ fn rejects_problem_size_mismatch() {
     c.dims.remove("epochs");
     c.dims.insert("n_updates".into(), "4*n_mb".into());
     has(&run(&c, &s), "problem-size", &["epochs", "missing"]);
-    // no spec at all is a failure, not a silent pass
     let (c, _) = load();
     let v = Vocab::load(&root().join("ontology/cards/vocab.yaml")).unwrap();
     let ps = check(&c, None, &v, &Default::default());
@@ -103,7 +98,6 @@ fn rejects_problem_size_mismatch() {
 #[test]
 fn rejects_read_before_write_and_undeclared_reader() {
     let (mut c, s) = load();
-    // gae before the rollout: rew_buf (iteration) not yet written
     let g = c.order.iter().position(|x| matches!(x, tfa::contract_types::Step::Kernel(k) if k == "gae")).unwrap();
     let st = c.order.remove(g);
     c.order.insert(0, st);
@@ -138,10 +132,8 @@ fn cli_output_is_r8() {
 #[test]
 fn rejects_rng_kernel_that_runs_twice_and_accepts_l3_truth() {
     let (mut c, s) = load();
-    // reset_done also at top level: two call numberings for one site
     c.order.push(tfa::contract_types::Step::Kernel("reset_done".into()));
     has(&run(&c, &s), "rng-order", &["kernel=reset_done", "2 times"]);
-    // an L3 statistics buffer names a spec invariant
     let (mut c, s) = load();
     c.buffers.iter_mut().find(|b| b.name == "ep_stats").unwrap().truth = Some("l3/ep_return".into());
     assert!(run(&c, &s).is_empty());

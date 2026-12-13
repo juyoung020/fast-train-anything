@@ -1,21 +1,3 @@
-//! `tfa contract check` — Task D1. Interface: skills/training-fast-anything/interfaces.md.
-//!
-//! Checks the planner's `native/contract.yaml` before anything is generated from it:
-//! - `dims`: every dim and buffer shape evaluates to a positive integer
-//! - `owner`: one declaration per buffer; only kernels of the owner module write it; every reading
-//!   module is the owner or listed in `readers` (both sides declare the boundary)
-//! - `read-before-write`: in `order`, a non-persistent buffer is written before it is read
-//! - `initial-state`: every persistent buffer a kernel reads names where its starting value comes
-//!   from: for L2 `truth: <fn>/in|out/<x>` (staged at call 0) or `init: <number>`; for training a
-//!   `setup:` kernel that writes it or `init`
-//! - `event`: a read whose last writer runs on another stream waits on an event recorded at/after it
-//! - `technique`: flag technique ids exist in the ontology (`index.json` ∪ `TECHNIQUES.md`)
-//! - `module-files`: `owns_files` globs of two modules never overlap
-//! - `slot` / `part`: kernel slot kinds and parts are vocabulary words (`ontology/cards/vocab.yaml`)
-//! - `problem-size`: dims equal `spec.yaml` `problem_size` (verification at the real size, R5-1)
-//! - references: kernels, buffers, modules, rng sites, truth functions and L1 cases resolve.
-//!
-//! Output (R8): ≤ 10 lines; each failure names the kernels and the buffer involved plus a fix.
 use crate::contract_types::{Contract, Dim, Lifetime, Step};
 use crate::native_cli::{paths, ContractCheckArgs, Env};
 use crate::placement_types::Vocab;
@@ -27,7 +9,6 @@ use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
-/// One finding. `rule` is stable (tests and agents key on it).
 #[derive(Serialize, Debug, Clone, PartialEq)]
 pub struct Problem {
     pub rule: String,
@@ -39,7 +20,6 @@ fn p(rule: &str, msg: String, fix: impl Into<String>) -> Problem {
     Problem { rule: rule.into(), msg, fix: fix.into() }
 }
 
-/// Technique ids known to the ontology: keys of `index.json` `techniques` ∪ ids of `TECHNIQUES.md`.
 pub fn technique_ids(index: &Path, techniques_md: Option<&Path>) -> Res<BTreeSet<String>> {
     let t = std::fs::read_to_string(index).map_err(|e| format!("{}: {e}", index.display()))?;
     let v: serde_json::Value = serde_json::from_str(&t).map_err(|e| format!("{}: {e}", index.display()))?;
@@ -56,7 +36,6 @@ pub fn technique_ids(index: &Path, techniques_md: Option<&Path>) -> Res<BTreeSet
     Ok(ids)
 }
 
-/// Flatten `order` into launch sequence (each repeat body once), kernel names only.
 pub fn flat_order(order: &[Step]) -> Vec<String> {
     fn go(s: &[Step], out: &mut Vec<String>) {
         for x in s {
@@ -71,13 +50,11 @@ pub fn flat_order(order: &[Step]) -> Vec<String> {
     v
 }
 
-/// All checks. `spec = None` reports the missing spec as a `problem-size` failure.
 pub fn check(c: &Contract, spec: Option<&Spec>, vocab: &Vocab, techniques: &BTreeSet<String>) -> Vec<Problem> {
     let mut out = vec![];
     let modules: BTreeSet<&str> = c.modules.keys().map(String::as_str).collect();
     let module_ok = |m: &str| modules.contains(m);
 
-    // ---- dims and shapes
     for (k, d) in &c.dims {
         match c.eval(d) {
             Ok(v) if v >= 1.0 && v.fract() == 0.0 => {}
@@ -107,7 +84,6 @@ pub fn check(c: &Contract, spec: Option<&Spec>, vocab: &Vocab, techniques: &BTre
         }
     }
 
-    // ---- kernels: slot, parts, module, buffers, rng
     let mut kseen = BTreeSet::new();
     for k in &c.kernels {
         if !kseen.insert(k.name.as_str()) {
@@ -139,7 +115,6 @@ pub fn check(c: &Contract, spec: Option<&Spec>, vocab: &Vocab, techniques: &BTre
         }
     }
 
-    // ---- ownership: writers are the owner module, readers declared
     for k in &c.kernels {
         for b in &k.writes {
             if let Some(buf) = c.buffer(b) {
@@ -167,7 +142,6 @@ pub fn check(c: &Contract, spec: Option<&Spec>, vocab: &Vocab, techniques: &BTre
         }
     }
 
-    // ---- order: every kernel present, read before write, cross-stream events
     let ord = flat_order(&c.order);
     for n in &ord {
         if c.kernel(n).is_none() {
@@ -199,8 +173,6 @@ pub fn check(c: &Contract, spec: Option<&Spec>, vocab: &Vocab, techniques: &BTre
             out.push(p("order", format!("repeat {}: {e}", show(&d)), "repeat counts are dims"));
         }
     }
-    // rng kernels: one occurrence, at most one repeat level, so the device call number
-    // (ctl->step * calls_per_step + idx) follows the reference's call order
     fn occ(s: &[Step], name: &str, depth: usize, out: &mut Vec<usize>) {
         for x in s {
             match x {
@@ -295,7 +267,6 @@ pub fn check(c: &Contract, spec: Option<&Spec>, vocab: &Vocab, techniques: &BTre
         }
     }
 
-    // ---- flags
     for f in &c.flags {
         if !module_ok(&f.module) {
             out.push(p("module", format!("flag={} module={} not in modules", f.name, f.module), "declare the module under modules:"));
@@ -316,7 +287,6 @@ pub fn check(c: &Contract, spec: Option<&Spec>, vocab: &Vocab, techniques: &BTre
         }
     }
 
-    // ---- modules: slots consistent, owned files disjoint
     for (m, d) in &c.modules {
         for s in &d.slots {
             match c.kernel(s) {
@@ -350,7 +320,6 @@ pub fn check(c: &Contract, spec: Option<&Spec>, vocab: &Vocab, techniques: &BTre
         }
     }
 
-    // ---- L1 cases
     let mut cseen = BTreeSet::new();
     for case in &c.l1_cases {
         if !cseen.insert(&case.name) {
@@ -396,7 +365,8 @@ pub fn check(c: &Contract, spec: Option<&Spec>, vocab: &Vocab, techniques: &BTre
         }
     }
 
-    // ---- problem size (R5-1): verification runs at the real size
+    out.extend(semantics(c));
+
     match spec {
         None => out.push(p("problem-size", "no spec.yaml: problem size not checked".into(), "run tfa baseline first (writes .tfa/baseline/spec.yaml)")),
         Some(s) => {
@@ -409,6 +379,103 @@ pub fn check(c: &Contract, spec: Option<&Spec>, vocab: &Vocab, techniques: &BTre
                 }
             }
         }
+    }
+    out
+}
+
+pub fn semantics(c: &Contract) -> Vec<Problem> {
+    let mut out = vec![];
+    for b in &c.buffers {
+        if !b.readers.is_empty() && b.units.as_deref().map_or(true, |u| u.trim().is_empty()) {
+            out.push(p("semantics", format!("buffer={} crosses modules ({} -> {}) but states no units", b.name, b.owner_module, b.readers.join(",")),
+                format!("add units: to buffers.{} (raw or scaled, unit, index/count; project glossary terms)", b.name)));
+        }
+        let writers: BTreeSet<&str> = c.kernels.iter().filter(|k| k.writes.contains(&b.name)).map(|k| k.name.as_str()).collect();
+        let counter = b.lifetime == Lifetime::Persistent && !b.dtype.is_float() && !writers.is_empty();
+        match &b.mutated_by {
+            None if counter => out.push(p("semantics", format!("buffer={} is a persistent {} counter written by {} with no mutated_by", b.name, b.dtype.name(), writers.iter().cloned().collect::<Vec<_>>().join(",")),
+                format!("add mutated_by: [kernels] to buffers.{} (who increments it)", b.name))),
+            None => {}
+            Some(m) => {
+                let decl: BTreeSet<&str> = m.iter().map(String::as_str).collect();
+                for k in decl.difference(&writers) {
+                    out.push(p("semantics", format!("buffer={} mutated_by names kernel={k}, which does not write it", b.name), format!("add {} to kernel {k}'s writes (missing write-back) or drop it from mutated_by", b.name)));
+                }
+                for k in writers.difference(&decl) {
+                    out.push(p("semantics", format!("buffer={} written by kernel={k}, not listed in mutated_by", b.name), "list every kernel that changes it, or stop writing it there"));
+                }
+            }
+        }
+    }
+    for u in &c.unknowns {
+        let miss: Vec<&str> = [("value", &u.value), ("measured_at", &u.measured_at)].iter().filter(|(_, v)| v.as_deref().map_or(true, |s| s.trim().is_empty())).map(|(n, _)| *n).collect();
+        if !miss.is_empty() {
+            out.push(p("blocking-unknown", format!("unknown {} (decides: {}) has no {}", u.name, u.decides, miss.join(", ")),
+                "measure it once (start profile, a probe run) and record value: and measured_at: before designing on it"));
+        }
+    }
+    out
+}
+
+pub fn device_limits(sm: u32) -> (u64, u32, u32, u32) {
+    let smem = match sm {
+        80 | 87 => 163 * 1024,
+        90 | 100 | 103 => 227 * 1024,
+        70 | 72 => 96 * 1024,
+        75 => 64 * 1024,
+        0 => 99 * 1024,
+        _ => 99 * 1024,
+    };
+    (smem, 255, 1024, 65536)
+}
+
+pub fn resources(c: &Contract, sm: u32) -> Vec<Problem> {
+    let (smem, rpt, tpb, rpb) = device_limits(sm);
+    let mut out = vec![];
+    for k in &c.kernels {
+        let Some(r) = &k.resources else { continue };
+        let threads = r.threads.or(k.launch.block);
+        if let Some(s) = r.smem_bytes.filter(|s| *s > smem) {
+            out.push(p("resources", format!("kernel={} needs {} KB shared memory per block > {} KB on sm_{sm}", k.name, s / 1024, smem / 1024), "smaller tile, fewer stages, or split the kernel"));
+        }
+        if let Some(x) = r.regs_per_thread.filter(|x| *x > rpt) {
+            out.push(p("resources", format!("kernel={} needs {x} registers per thread > {rpt}", k.name), "spill-free design: smaller per-thread tile"));
+        }
+        if let Some(t) = threads.filter(|t| *t > tpb) {
+            out.push(p("resources", format!("kernel={} block of {t} threads > {tpb}", k.name), "at most 1024 threads per block"));
+        }
+        if let (Some(x), Some(t)) = (r.regs_per_thread, threads) {
+            if x as u64 * t as u64 > rpb as u64 {
+                out.push(p("resources", format!("kernel={} needs {} registers per block > {rpb} ({x} x {t})", k.name, x as u64 * t as u64), "fewer threads or registers per thread"));
+            }
+        }
+    }
+    out
+}
+
+pub fn open_requests(project: &Path) -> Vec<(String, String)> {
+    crate::glossary::change_requests(&std::fs::read_to_string(project.join(paths::SPEC_DOC)).unwrap_or_default())
+        .into_iter().filter(|r| r.status == "open").map(|r| (r.id, r.text)).collect()
+}
+
+pub fn project_checks(c: &Contract, project: &Path, root: &Path, cpath: &Path) -> Vec<Problem> {
+    let sol: serde_json::Value = std::fs::read_to_string(project.join(paths::SOL)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let sm = sol["device"]["sm"].as_u64().unwrap_or(0) as u32;
+    let mut out = resources(c, sm);
+    for u in &c.unknowns {
+        if let Some(m) = u.measured_at.as_deref().filter(|m| !m.trim().is_empty()) {
+            let file = m.split('#').next().unwrap_or(m).trim();
+            let looks_path = file.contains('/') || file.contains('\\') || file.contains('.');
+            if looks_path && !project.join(file).exists() && !Path::new(file).exists() {
+                out.push(p("blocking-unknown", format!("unknown {}: measured_at {file} does not exist", u.name), "point at the file that holds the measurement"));
+            }
+        }
+    }
+    for (f, what) in open_requests(project) {
+        out.push(p("change-request", format!("open change request {f} in SPEC.md: {}", crate::util::clip(&what, 80)), "fold it into the contract and the spec (or reject it); mark the line [folded] or [rejected] with the resolution"));
+    }
+    for h in crate::glossary::check_contract(c, cpath, project, root) {
+        out.push(p("glossary", format!("{}: `{}` is an Avoid word of **{}**", h.file, h.word, h.term), format!("say `{}`", h.term)));
     }
     out
 }
@@ -445,7 +512,6 @@ fn gtok(s: &str) -> Vec<G> {
             '*' if cs.get(i + 1) == Some(&'*') => {
                 v.push(G::DStar);
                 i += 2;
-                // `**/` also matches nothing
                 if cs.get(i) == Some(&'/') {
                     i += 1;
                     v.push(G::C('\u{1}'));
@@ -462,7 +528,6 @@ fn gtok(s: &str) -> Vec<G> {
     v
 }
 
-/// True when some path matches both globs (`*`, `**`, `?`; `a/**` also matches `a/x/y`).
 pub fn globs_overlap(a: &str, b: &str) -> bool {
     let (x, y) = (gtok(a), gtok(b));
     let mut memo = HashMap::new();
@@ -474,7 +539,6 @@ fn inter(x: &[G], y: &[G], i: usize, j: usize, memo: &mut HashMap<(usize, usize)
         return r;
     }
     memo.insert((i, j), false);
-    // \u{1} marks an optional `/` after `**`
     let r = if i < x.len() && x[i] == G::C('\u{1}') {
         inter(x, y, i + 1, j, memo) || (j < y.len() && matches!(y[j], G::C('/') | G::DStar) && inter(x, y, i + 1, j + 1, memo)) || (j < y.len() && y[j] == G::DStar && inter(x, y, i + 1, j, memo))
     } else if j < y.len() && y[j] == G::C('\u{1}') {
@@ -507,7 +571,6 @@ fn inter(x: &[G], y: &[G], i: usize, j: usize, memo: &mut HashMap<(usize, usize)
     r
 }
 
-/// R8 rendering: ≤ 10 lines.
 pub fn render(problems: &[Problem], contract: &Path) -> String {
     if problems.is_empty() {
         return String::new();
@@ -531,7 +594,11 @@ pub fn run(env: &Env, a: &ContractCheckArgs) -> Res<Outcome> {
     let tech = technique_ids(&index, Some(&root.join("ontology/TECHNIQUES.md")))?;
     let spath = env.path(paths::SPEC);
     let spec = if spath.exists() { Some(Spec::load(&spath)?) } else { None };
-    let probs = check(&c, spec.as_ref(), &vocab, &tech);
+    let mut probs = check(&c, spec.as_ref(), &vocab, &tech);
+    if spec.is_none() && env.path(paths::ORACLE).exists() {
+        probs.retain(|q| q.rule != "problem-size");
+    }
+    probs.extend(project_checks(&c, &env.project, &root, &cpath));
     let mut by_rule: BTreeMap<&str, usize> = BTreeMap::new();
     for q in &probs {
         *by_rule.entry(q.rule.as_str()).or_default() += 1;

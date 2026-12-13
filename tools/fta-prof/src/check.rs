@@ -1,7 +1,4 @@
-//! `fta-prof check`: correctness checking (memcheck / initcheck / racecheck) of a CUDA program through our
-//! own Compute Sanitizer API library (`fta_sanitizer` — tools/fta-sanitizer), then post-hoc source lines
 //! for every error site from the kernels' cubins (`symbolize`, DWARF `.debug_line`; build with `-lineinfo`).
-//! Writes `<out>/check.json` and returns findings (`check-<kind>`).
 use crate::symbolize::Symbolizer;
 use fta_prof_model::Finding;
 use serde_json::{json, Value};
@@ -40,7 +37,6 @@ const KIND_HELP: &[(&str, &str, &str)] = &[
     ("race-waw", "shared-memory write-after-write hazard", "make one thread write, or order the writes with __syncthreads()"),
 ];
 
-/// Add `file:line` / `function` to each error from the saved cubins.
 pub fn symbolize_report(rep: &mut Value, sym: &mut Symbolizer) {
     let mods: Vec<(u64, String)> = rep["modules"].as_array().map(|a| a.iter().filter_map(|m| Some((m["module"].as_u64()?, m["cubin"].as_str()?.to_string()))).collect()).unwrap_or_default();
     if let Some(errs) = rep["errors"].as_array_mut() {

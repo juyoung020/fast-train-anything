@@ -1,15 +1,9 @@
-//! Our own x64 Windows unwinder: interprets UNWIND_INFO from the target module's .pdata
-//! (read once per module, cached), so a stack walk is a few remote reads per frame and no
-//! DbgHelp call. Handles push/alloc/set-fpreg/save-nonvol/machframe codes and chained info.
-
 use crate::pe::{lookup_pdata, RuntimeFunction};
 use crate::pyframes::Mem;
 use std::collections::HashMap;
 
-/// UNWIND_INFO bytes per unwind-info RVA (header + codes + chained RUNTIME_FUNCTION), read once.
 pub type UiCache = HashMap<u32, Box<[u8]>>;
 
-/// Stack memory captured in one read while the thread is suspended; other reads fall back to `proc`.
 pub struct StackSnap<'a> {
     pub lo: u64,
     pub buf: &'a [u8],
@@ -50,12 +44,9 @@ pub struct Regs {
     pub r: [u64; 16],
 }
 
-/// Unwind one frame. `pdata` is the containing module's table, `base` its load address.
-/// Returns false when the walk must stop.
 pub fn step(mem: &dyn Mem, proc: &dyn Mem, base: u64, pdata: &[RuntimeFunction], ui_cache: &mut UiCache, regs: &mut Regs) -> bool {
     let rva = (regs.rip - base) as u32;
     let Some(mut rf) = lookup_pdata(pdata, rva) else {
-        // leaf function without unwind data: return address at [rsp]
         let Some(ra) = mem.u64(regs.r[RSP]) else { return false };
         regs.rip = ra;
         regs.r[RSP] += 8;
@@ -96,18 +87,18 @@ pub fn step(mem: &dyn Mem, proc: &dyn Mem, base: u64, pdata: &[RuntimeFunction],
             };
             if applies {
                 match op {
-                    0 => { // PUSH_NONVOL
+                    0 => {
                         let Some(v) = mem.u64(regs.r[RSP]) else { return false };
                         regs.r[info as usize] = v;
                         regs.r[RSP] += 8;
                     }
-                    1 => { // ALLOC_LARGE
+                    1 => {
                         let sz = if info == 0 { slot(i + 1) as u64 * 8 } else { slot(i + 1) as u64 | (slot(i + 2) as u64) << 16 };
                         regs.r[RSP] += sz;
                     }
-                    2 => regs.r[RSP] += info as u64 * 8 + 8, // ALLOC_SMALL
-                    3 => regs.r[RSP] = regs.r[frame_reg].wrapping_sub(frame_off * 16), // SET_FPREG
-                    4 => { // SAVE_NONVOL
+                    2 => regs.r[RSP] += info as u64 * 8 + 8,
+                    3 => regs.r[RSP] = regs.r[frame_reg].wrapping_sub(frame_off * 16),
+                    4 => {
                         let a = regs.r[RSP] + slot(i + 1) as u64 * 8;
                         let Some(v) = mem.u64(a) else { return false };
                         regs.r[info as usize] = v;
@@ -117,7 +108,7 @@ pub fn step(mem: &dyn Mem, proc: &dyn Mem, base: u64, pdata: &[RuntimeFunction],
                         let Some(v) = mem.u64(a) else { return false };
                         regs.r[info as usize] = v;
                     }
-                    10 => { // PUSH_MACHFRAME
+                    10 => {
                         let sp = regs.r[RSP] + if info != 0 { 8 } else { 0 };
                         let (Some(rip), Some(rsp)) = (mem.u64(sp), mem.u64(sp + 24)) else { return false };
                         regs.rip = rip;
@@ -136,7 +127,7 @@ pub fn step(mem: &dyn Mem, proc: &dyn Mem, base: u64, pdata: &[RuntimeFunction],
                 end: u32::from_le_bytes(ub[o + 4..o + 8].try_into().unwrap()),
                 unwind: u32::from_le_bytes(ub[o + 8..o + 12].try_into().unwrap()),
             };
-            prolog_off = u32::MAX; // chained parent: its prolog fully executed
+            prolog_off = u32::MAX;
             chain_guard += 1;
             continue;
         }

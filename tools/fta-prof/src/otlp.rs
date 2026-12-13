@@ -1,17 +1,5 @@
-//! OpenTelemetry Profiles output (OTLP, `opentelemetry.proto.profiles.v1development`, proto v1.12.0),
-//! written with our own protobuf encoder (`perfetto::Pb`).
-//!
-//! `profiles.otlp.pb` is an `ExportProfilesServiceRequest` (= `ProfilesData` wire layout): one resource
-//! (service.name = target executable, host.name, process.command_line), scope `fta-prof`, and two profiles:
 //! * CPU samples: sample_type (samples, count), period (cpu, nanoseconds); stacks leaf first; attributes
-//!   `thread.id` and `thread.state` (running / ready / waiting:<reason>); per-sample timestamps.
 //! * GPU time: sample_type (gpu_time, nanoseconds); stack = [kernel/copy name, kind, stream]; one value and
-//!   timestamp per device operation.
-//!
-//! Dictionary rules from the spec: every table has its zero value at index 0, no duplicates (interned).
-//! Session timestamps are monotonic; they are anchored to wall clock at `wall_end_unix_ns` (time the
-//! profile was written) minus the profile span. `post` sends the payload to an OTLP/HTTP endpoint
-//! (`http://host:4318/v1development/profiles`, `application/x-protobuf`).
 use crate::output::Bundle;
 use crate::perfetto::Pb;
 use fta_prof_model::{CpuState, Frame, Lang};
@@ -45,7 +33,7 @@ impl Dict {
     fn mapping(&mut self, module: &str) -> u64 {
         if module.is_empty() { return 0; }
         if let Some(&i) = self.m_ix.get(module) { return i; }
-        let mut m = pb(); let s = self.str(module); m.u64(4, s);   // filename_strindex
+        let mut m = pb(); let s = self.str(module); m.u64(4, s);
         let i = self.mappings.len() as u64; self.mappings.push(m.0); self.m_ix.insert(module.into(), i); i
     }
     fn function(&mut self, name: &str, file: &str) -> u64 {
@@ -81,7 +69,7 @@ impl Dict {
         for m in self.mappings { d.bytes(1, &m); }
         for m in self.locations { d.bytes(2, &m); }
         for m in self.functions { d.bytes(3, &m); }
-        d.bytes(4, &[]); // link_table[0] = Link{}
+        d.bytes(4, &[]);
         for s in &self.strings { d.str(5, s); }
         for m in self.attrs { d.bytes(6, &m); }
         for m in self.stacks { d.bytes(7, &m); }
@@ -106,7 +94,6 @@ pub struct Encoded { pub bytes: Vec<u8>, pub cpu_samples: usize, pub gpu_samples
 
 pub fn encode(b: &Bundle, wall_end_unix_ns: u64) -> Encoded {
     let s = &b.session;
-    // span of the exported events only (device counters may be on another clock)
     let t0 = s.gpu.iter().filter(|e| e.kind.is_device_work()).map(|e| e.start_ns).chain(s.cpu.iter().map(|c| c.ts_ns)).min().unwrap_or(0);
     let tend = s.gpu.iter().filter(|e| e.kind.is_device_work()).map(|e| e.end_ns).chain(s.cpu.iter().map(|c| c.ts_ns)).max().unwrap_or(t0).max(t0);
     let unix0 = wall_end_unix_ns.saturating_sub(tend - t0);
@@ -116,14 +103,13 @@ pub fn encode(b: &Bundle, wall_end_unix_ns: u64) -> Encoded {
     let pid_seed = (wall_end_unix_ns ^ (s.cpu.len() as u64) << 20 ^ s.gpu.len() as u64).to_le_bytes();
     let profile_id = |k: u8| -> Vec<u8> { let mut v = pid_seed.to_vec(); v.extend_from_slice(&(k as u64 + 1).wrapping_mul(0x9e3779b97f4a7c15).to_le_bytes()); v };
 
-    // CPU samples
     let mut cpu_n = 0;
     if !s.cpu.is_empty() {
         let mut groups: Vec<Group> = vec![];
         let mut gix: HashMap<(u64, Vec<u64>), usize> = HashMap::new();
         let mut per_thread: HashMap<u64, Vec<u64>> = HashMap::new();
         for c in &s.cpu {
-            let locs: Vec<u64> = c.stack.iter().rev().map(|f| d.location(f)).collect(); // leaf first
+            let locs: Vec<u64> = c.stack.iter().rev().map(|f| d.location(f)).collect();
             let st = d.stack(locs);
             let state = match &c.state { CpuState::Running => "running".to_string(), CpuState::Ready => "ready".into(), CpuState::Waiting { reason } => format!("waiting:{reason}") };
             let attrs = vec![d.attr("thread.id", AttrVal::I(c.thread as i64)), d.attr("thread.state", AttrVal::S(state))];
@@ -133,7 +119,6 @@ pub fn encode(b: &Bundle, wall_end_unix_ns: u64) -> Encoded {
             per_thread.entry(c.thread).or_default().push(c.ts_ns);
             cpu_n += 1;
         }
-        // sampling period: median interval between consecutive samples of a thread
         let mut gaps: Vec<u64> = per_thread.values_mut().flat_map(|v| { v.sort_unstable(); v.windows(2).map(|w| w[1] - w[0]).filter(|&g| g > 0).collect::<Vec<_>>() }).collect();
         gaps.sort_unstable();
         let period = gaps.get(gaps.len() / 2).copied().unwrap_or(0);
@@ -148,7 +133,6 @@ pub fn encode(b: &Bundle, wall_end_unix_ns: u64) -> Encoded {
         p.bytes(7, &profile_id(0));
         profiles.push(p);
     }
-    // GPU device work
     let mut gpu_n = 0;
     if s.gpu.iter().any(|e| e.kind.is_device_work()) {
         let mut groups: Vec<Group> = vec![];
@@ -171,7 +155,6 @@ pub fn encode(b: &Bundle, wall_end_unix_ns: u64) -> Encoded {
         profiles.push(p);
     }
     let (stacks, locations, strings) = (d.stacks.len() - 1, d.locations.len() - 1, d.strings.len());
-    // resource + scope
     let exe = s.meta.cmd.first().map(|c| c.rsplit(['/', '\\']).next().unwrap_or(c).to_string()).unwrap_or_else(|| "unknown".into());
     let mut res = pb();
     res.msg(1, kv("service.name", &exe));
@@ -188,7 +171,6 @@ pub fn encode(b: &Bundle, wall_end_unix_ns: u64) -> Encoded {
 
 pub fn unix_now_ns() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0) }
 
-/// POST the payload to an OTLP/HTTP profiles endpoint (plain http). Returns the HTTP status line.
 pub fn post(url: &str, body: &[u8]) -> Result<String, String> {
     use std::io::{Read, Write};
     let rest = url.strip_prefix("http://").ok_or("only http:// endpoints are supported")?;
@@ -209,8 +191,7 @@ pub(crate) mod tests {
     use super::*;
     use fta_prof_model::*;
 
-    /// Minimal protobuf reader for the tests: field -> list of raw values.
-    pub fn fields(b: &[u8]) -> Vec<(u32, u8, Vec<u8>, u64)> {
+        pub fn fields(b: &[u8]) -> Vec<(u32, u8, Vec<u8>, u64)> {
         let mut v = vec![]; let mut p = 0;
         let rd = |p: &mut usize| -> u64 { let (mut r, mut s) = (0u64, 0); loop { let x = b[*p]; *p += 1; r |= ((x & 0x7f) as u64) << s; s += 7; if x & 0x80 == 0 { return r; } } };
         while p < b.len() {
@@ -235,9 +216,8 @@ pub(crate) mod tests {
         assert_eq!(top.iter().map(|x| x.0).collect::<Vec<_>>(), vec![1, 2]);
         let dict = &get(&e.bytes, 2)[0];
         let strings: Vec<String> = get(dict, 5).into_iter().map(|x| String::from_utf8(x).unwrap()).collect();
-        assert_eq!(strings[0], "");                    // string_table[0] = ""
+        assert_eq!(strings[0], "");
         for f in [1u32, 2, 3, 6, 7] { assert!(get(dict, f)[0].is_empty(), "table {f}[0] must be the zero value"); }
-        // stacks are leaf first: the first location of a CPU stack names gemm/relu
         let locs = get(dict, 2);
         let funcs = get(dict, 3);
         let name_of_loc = |li: usize| { let line = &get(&locs[li], 3)[0]; let fi = fields(line).iter().find(|x| x.0 == 1).unwrap().3 as usize; let ni = fields(&funcs[fi]).iter().find(|x| x.0 == 1).unwrap().3 as usize; strings[ni].clone() };
@@ -253,12 +233,12 @@ pub(crate) mod tests {
         let period = fields(cpu).iter().find(|x| x.0 == 6).unwrap().3;
         assert_eq!(period, 4_000_000);
         let samples = get(cpu, 2);
-        assert_eq!(samples.len(), 2); // gemm and relu stacks, one thread/state
+        assert_eq!(samples.len(), 2);
         let ts = &get(&samples[0], 5)[0];
         assert_eq!(ts.len(), 5 * 8);
         let t_first = u64::from_le_bytes(ts[..8].try_into().unwrap());
         let start = u64::from_le_bytes(fields(cpu).iter().find(|x| x.0 == 3).unwrap().2.clone().try_into().unwrap());
-        assert_eq!(t_first - start, 0); // first sample is the profile start (t0)
+        assert_eq!(t_first - start, 0);
     }
 
     #[test]

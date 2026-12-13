@@ -1,11 +1,9 @@
-//! E5: `tfa hook pre-tool-use|stop`.
 use serde_json::{json, Value};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use tfa::hook::pre_tool_use;
 
-/// project with .tfa/, native/, a worker worktree, and a reference dir outside it
 fn project(name: &str) -> (PathBuf, PathBuf) {
     let base = std::env::temp_dir().join(format!("tfa-hook-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
@@ -30,7 +28,6 @@ fn blocks_reference_edit() {
         let why = pre_tool_use(&call(&p, "Edit", json!({"file_path": f.to_string_lossy()})), role, Some(&r));
         assert!(why.unwrap().contains("reference"));
     }
-    // the planner owns the computation spec (spec.yaml, spec.d/, questions.jsonl), never the recorded truth
     assert!(pre_tool_use(&call(&p, "Write", json!({"file_path": ".tfa/baseline/spec.yaml"})), "planner", Some(&r)).is_none());
     assert!(pre_tool_use(&call(&p, "Write", json!({"file_path": ".tfa/baseline/spec.d/aero.yaml"})), "planner", Some(&r)).is_none());
     assert!(pre_tool_use(&call(&p, "Write", json!({"file_path": ".tfa/baseline/spec.yaml"})), "worker", Some(&r)).is_some());
@@ -69,8 +66,6 @@ fn planner_not_blocked_reading_reference() {
     assert!(pre_tool_use(&call(&p, "Read", json!({"file_path": f})), "planner", Some(&r)).is_none());
     assert!(pre_tool_use(&call(&p, "Bash", json!({"command": format!("cat {f}")})), "planner", Some(&r)).is_none());
     assert!(pre_tool_use(&call(&p, "Edit", json!({"file_path": "native/contract.yaml"})), "planner", Some(&r)).is_none());
-    // outside a project nothing is checked. A directory that does not exist under the filesystem root
-    // has no `.tfa` ancestor (temp dirs may: other tests leave `%TEMP%/.tfa` behind).
     let outside = PathBuf::from(format!("/tfa-hook-no-project-{}/x", std::process::id()));
     assert!(tfa::hook::project_of(&outside).is_none());
     assert!(pre_tool_use(&call(&outside, "Edit", json!({"file_path": "native/status.json"})), "worker", Some(&r)).is_none());
@@ -108,13 +103,12 @@ fn stop_blocks_on_failing_l1() {
     let (p, _) = project("stopfail");
     let fail = "echo FAIL L1 sim.sim_step  buffer=state env=5&& echo owner: native/sim/kernels/sim_step.cu&& echo hint: only env 5 differs&& echo extra&& exit 1";
     let fail = if cfg!(windows) { fail.to_string() } else { fail.replace("&&", " &&") };
-    let (code, out) = stop_hook(&p, "worker", "echo ok", &fail);
+    let (code, out) = stop_hook(&p, "repair", "echo ok", &fail);
     assert_eq!(code, 0);
     let v: Value = serde_json::from_str(out.trim()).unwrap();
     assert_eq!(v["decision"], "block");
     let reason = v["reason"].as_str().unwrap();
     assert!(reason.starts_with("FAIL L1 sim.sim_step") && reason.lines().count() == 4, "{reason}");
-    // a failing build blocks too
     let (_, out) = stop_hook(&p, "repair", "echo error[E0308]: mismatched types&& exit 1", "echo ok");
     assert!(out.contains("BUILD FAIL"));
 }
@@ -122,35 +116,32 @@ fn stop_blocks_on_failing_l1() {
 #[test]
 fn stop_passes_when_l1_green() {
     let (p, _) = project("stopok");
-    let (code, out) = stop_hook(&p, "worker", "echo ok", "echo PASS L1 sim");
+    let (code, out) = stop_hook(&p, "repair", "echo ok", "echo PASS L1 sim");
     assert_eq!((code, out.trim()), (0, ""));
-    // other roles are never held
-    let (code, out) = stop_hook(&p, "planner", "exit 1", "exit 1");
-    assert_eq!((code, out.trim()), (0, ""));
+    for role in ["worker", "planner"] {
+        let (code, out) = stop_hook(&p, role, "exit 1", "exit 1");
+        assert_eq!((code, out.trim()), (0, ""), "{role}");
+    }
 }
 
 #[test]
 fn stop_is_bounded_without_progress() {
     let (p, _) = project("stopbound");
     let fail = if cfg!(windows) { "echo FAIL L1 sim.sim_step env=5&& exit 1" } else { "echo FAIL L1 sim.sim_step env=5 && exit 1" };
-    // 5 blocks on the identical failure ...
     for i in 1..=5 {
-        let (_, out) = stop_hook(&p, "worker", "echo ok", fail);
+        let (_, out) = stop_hook(&p, "repair", "echo ok", fail);
         assert!(out.contains("block") && out.contains(&format!("{i}/5")), "{i}: {out}");
     }
-    // ... then the stop is allowed and the failure recorded for repair
-    let (code, out) = stop_hook(&p, "worker", "echo ok", fail);
+    let (code, out) = stop_hook(&p, "repair", "echo ok", fail);
     assert_eq!((code, out.trim()), (0, ""));
     let stuck: Value = serde_json::from_str(&std::fs::read_to_string(p.join(".tfa/stuck/sim.json")).unwrap()).unwrap();
     assert!(stuck["failure"].as_str().unwrap().contains("FAIL L1 sim.sim_step"));
-    // progress (a different failure) resets the count; green clears the record
-    let (_, out) = stop_hook(&p, "worker", "echo ok", if cfg!(windows) { "echo FAIL L1 sim.reset_done&& exit 1" } else { "echo FAIL L1 sim.reset_done && exit 1" });
+    let (_, out) = stop_hook(&p, "repair", "echo ok", if cfg!(windows) { "echo FAIL L1 sim.reset_done&& exit 1" } else { "echo FAIL L1 sim.reset_done && exit 1" });
     assert!(out.contains("1/5"));
-    stop_hook(&p, "worker", "echo ok", "echo PASS");
+    stop_hook(&p, "repair", "echo ok", "echo PASS");
     assert!(!p.join(".tfa/stuck/sim.json").exists());
 }
 
-/// `.tfa/reference_roots.txt` adds roots outside the project (a vendored engine, another implementation)
 #[test]
 fn extra_reference_roots_block_worker_reads() {
     let (p, r) = project("xroots");
@@ -176,7 +167,6 @@ fn extra_reference_roots_block_worker_reads() {
     assert_eq!(run("worker", &p.join(".tfa/baseline/spec.yaml")), 0);
 }
 
-/// agents never measure on their own nor read raw profiler output; the numeric summary stays readable
 #[test]
 fn agents_do_not_measure() {
     let (p, r) = project("prof");
@@ -187,4 +177,15 @@ fn agents_do_not_measure() {
         assert!(pre_tool_use(&call(&p, "Bash", json!({"command": "cat .tfa/final/prof/trace.json | head"})), role, Some(&r)).is_some());
     }
     assert!(pre_tool_use(&call(&p, "Bash", json!({"command": "cargo build --release"})), "worker", Some(&r)).is_none());
+}
+
+#[test]
+fn stop_blocks_comments_in_code() {
+    let (p, _) = project("stopcomments");
+    std::fs::write(p.join("x.cu"), "__global__ void k() {} // why\n").unwrap();
+    let (_, out) = stop_hook(&p, "worker", "exit 1", "exit 1");
+    assert!(out.contains("COMMENTS") && out.contains("SPEC.md"), "{out}");
+    std::fs::write(p.join("x.cu"), "__global__ void k() {}\n").unwrap();
+    let (code, out) = stop_hook(&p, "worker", "exit 1", "exit 1");
+    assert_eq!((code, out.trim()), (0, ""));
 }

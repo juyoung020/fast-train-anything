@@ -1,8 +1,3 @@
-//! Background jobs: long checks (L4 training-outcome runs, long benches, fuzz, check, go) run detached so no
-//! agent blocks on them. `tfa job start <name> -- <cmd>` returns at once; a detached runner
-//! (`tfa __job-run`) executes the command, streams its output to `.tfa/jobs/<name>/output.log` and keeps
-//! `.tfa/jobs/<name>/status.json` current (atomic rename). Poll with `tfa job status <name>` (MCP
-//! `tfa_job_status`), stop with `tfa job stop <name>`.
 use crate::unit::Outcome;
 use crate::util::*;
 use serde_json::{json, Value as J};
@@ -21,7 +16,6 @@ fn job_dir(project: &Path, name: &str) -> Res<PathBuf> {
     Ok(jobs_dir(project).join(name))
 }
 
-/// Write via a temp file + rename so a poller never reads a half-written status.
 fn write_atomic(p: &Path, v: &J) -> Res {
     let tmp = p.with_extension("json.tmp");
     write_json(&tmp, v)?;
@@ -40,16 +34,15 @@ pub fn pid_alive(pid: u32) -> bool {
         fn GetExitCodeProcess(h: *mut c_void, code: *mut u32) -> i32;
         fn CloseHandle(h: *mut c_void) -> i32;
     }
-    // SAFETY: plain Win32 calls with valid out-params; the handle is closed before returning.
     unsafe {
-        let h = OpenProcess(0x1000, 0, pid); // PROCESS_QUERY_LIMITED_INFORMATION
+        let h = OpenProcess(0x1000, 0, pid);
         if h.is_null() {
             return false;
         }
         let mut code = 0u32;
         let ok = GetExitCodeProcess(h, &mut code);
         CloseHandle(h);
-        ok != 0 && code == 259 // STILL_ACTIVE
+        ok != 0 && code == 259
     }
 }
 
@@ -58,11 +51,9 @@ pub fn pid_alive(pid: u32) -> bool {
     extern "C" {
         fn kill(pid: i32, sig: i32) -> i32;
     }
-    // SAFETY: signal 0 only checks existence/permission.
     unsafe { kill(pid as i32, 0) == 0 }
 }
 
-/// Spawn detached from the caller (own process group, no console window; on Windows also out of the caller's job object when allowed).
 fn spawn_detached(cmd: &mut Command) -> std::io::Result<std::process::Child> {
     cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     #[cfg(windows)]
@@ -88,7 +79,6 @@ fn spawn_detached(cmd: &mut Command) -> std::io::Result<std::process::Child> {
     }
 }
 
-/// Start `cmd` as background job `name` in `project`.
 pub fn start(project: &Path, name: &str, cmd: &[String], timeout_s: Option<f64>) -> Res<Outcome> {
     if cmd.is_empty() {
         return err("give the command after --");
@@ -115,7 +105,6 @@ pub fn start(project: &Path, name: &str, cmd: &[String], timeout_s: Option<f64>)
     Ok(Outcome::new("info", data, text))
 }
 
-/// Background job running this same binary with `args` (plus `--json` so the final line is the result).
 pub fn start_self(project: &Path, name: &str, args: &[String], timeout_s: Option<f64>) -> Res<Outcome> {
     let exe = std::env::current_exe().map_err(|e| e.to_string())?.display().to_string();
     let mut cmd = vec![exe];
@@ -126,7 +115,6 @@ pub fn start_self(project: &Path, name: &str, args: &[String], timeout_s: Option
     start(project, name, &cmd, timeout_s)
 }
 
-/// The detached runner (`tfa __job-run <name>`).
 pub fn run(project: &Path, name: &str) -> Res<()> {
     let d = job_dir(project, name)?;
     let spec = read_json(&d.join("job.json"))?;
@@ -177,7 +165,6 @@ pub fn run(project: &Path, name: &str) -> Res<()> {
     base["exit_code"] = json!(code);
     base["ended"] = json!(now_f());
     base["elapsed_s"] = json!(t0.elapsed().as_secs_f64());
-    // a `tfa --json` job ends with its JSON result on the last line
     let out = std::fs::read_to_string(d.join("output.log")).unwrap_or_default();
     if let Some(r) = out.lines().rev().find(|l| !l.trim().is_empty()).and_then(|l| serde_json::from_str::<J>(l.trim()).ok()).filter(|v| v.is_object()) {
         if state == "pass" && r["verdict"] == "fail" {
@@ -203,7 +190,6 @@ fn tail(p: &Path, lines: usize, bytes: usize) -> String {
     }
 }
 
-/// Status of one job, with liveness check and log tail.
 fn one(project: &Path, name: &str) -> Res<J> {
     let d = job_dir(project, name)?;
     let mut s = read_json(&d.join("status.json")).map_err(|_| format!("no job `{name}` (see tfa job status)"))?;
@@ -281,7 +267,6 @@ pub fn stop(project: &Path, name: &str) -> Res<Outcome> {
     std::fs::write(d.join("stop"), "").map_err(|e| e.to_string())?;
     let runner_alive = s["runner_pid"].as_u64().is_some_and(|p| pid_alive(p as u32));
     if runner_alive {
-        // the runner kills the command tree and writes the final status
         let t = Instant::now();
         while t.elapsed() < Duration::from_secs(10) {
             if let Ok(x) = read_json(&d.join("status.json")) {

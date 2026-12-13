@@ -1,10 +1,4 @@
-//! fused_mlp part (+ smem_pages budget check): small MLP forward/backward with all layers in one
-//! kernel (device side `kernels/fused_mlp.cuh`, `kernels/mlp.cu`). bf16 tensor-core MMA (WMMA)
-//! with fp32 accumulation, fp32 bias and fp32 output head, optional fused observation
-//! normalisation, packed weight layout shared with `optim::FusedAdamW` (which writes the bf16 copy
 //! once per optimizer step). Backward: per-block partials + fixed-order column sum into the fp32
-//! flat grad (`grad +=`, deterministic). Shapes beyond the smem budget are refused by
-//! [`FusedMlp::new`] with the reason (use `gemm::GemmLt` per layer then). (A3)
 use crate::stream::{Ctx, Stream};
 use crate::types::*;
 
@@ -41,7 +35,6 @@ extern "C" {
     fn fta_mlp_backward(d: *const MlpDesc, wq: *const u16, save: *const u16, dout: *const f32, ld_dout: i32, b: i32, ws: *mut f32, grad: *mut f32, dx: *mut f32, ninv: *const f32, s: *mut std::ffi::c_void) -> i32;
 }
 
-/// Shared-memory bytes the fused kernel needs for padded width `maxw` (smem_pages budget).
 pub fn smem_bytes(maxw: usize) -> usize {
     2 * BM * (maxw + PAD_H) * 2 + BM * (maxw + PAD_Z) * 4
 }
@@ -59,9 +52,7 @@ fn p16(n: usize) -> usize {
 }
 
 impl FusedMlp {
-    /// `dims = [in, h1, .., out]`. Policy and value heads concatenated into one output layer is
-    /// the intended use (out = n_actions + 1, one GEMM). `batch_cap` = largest batch.
-    pub fn new(ctx: &Ctx, dims: &[usize], act: Act, batch_cap: usize) -> Res<FusedMlp> {
+            pub fn new(ctx: &Ctx, dims: &[usize], act: Act, batch_cap: usize) -> Res<FusedMlp> {
         let nl = dims.len().saturating_sub(1);
         if nl == 0 || nl > MAXL {
             crate::fta_bail!("fused_mlp: {nl} layers (1..={MAXL} supported)");
@@ -92,16 +83,13 @@ impl FusedMlp {
     pub fn param_len(&self) -> usize {
         self.desc.param_len as usize
     }
-    /// bf16 elements of saved activations at `batch_cap`.
-    pub fn saved_len(&self) -> usize {
+        pub fn saved_len(&self) -> usize {
         (0..self.dims.len() - 1).map(|l| self.batch_cap * self.desc.pdim[l] as usize).sum()
     }
-    /// fp32 workspace for backward at batch `b`.
-    pub fn ws_len(&self, b: usize) -> usize {
+        pub fn ws_len(&self, b: usize) -> usize {
         b.div_ceil(BM).max(1) * self.param_len()
     }
-    /// Pack per-layer `(W[out][in] row-major, b[out])` into the padded flat layout.
-    pub fn pack(&self, layers: &[(Vec<f32>, Vec<f32>)]) -> Vec<f32> {
+        pub fn pack(&self, layers: &[(Vec<f32>, Vec<f32>)]) -> Vec<f32> {
         let mut p = vec![0f32; self.param_len()];
         for (l, (w, b)) in layers.iter().enumerate() {
             let (i, o) = (self.dims[l], self.dims[l + 1]);
@@ -115,8 +103,7 @@ impl FusedMlp {
         }
         p
     }
-    /// Inverse of [`FusedMlp::pack`] (also unpacks gradients).
-    pub fn unpack(&self, p: &[f32]) -> Vec<(Vec<f32>, Vec<f32>)> {
+        pub fn unpack(&self, p: &[f32]) -> Vec<(Vec<f32>, Vec<f32>)> {
         (0..self.dims.len() - 1)
             .map(|l| {
                 let (i, o, k) = (self.dims[l], self.dims[l + 1], self.desc.pdim[l] as usize);
@@ -127,9 +114,7 @@ impl FusedMlp {
             .collect()
     }
 
-    /// `out[b][..out_dim]` (row stride `ld_out`) for `batch` rows of `x[b][in]`. `save = None`:
-    /// inference (nothing saved); `Some`: training forward saving each layer's bf16 input.
-    #[allow(clippy::too_many_arguments)]
+            #[allow(clippy::too_many_arguments)]
     pub fn forward(&self, ctx: &Ctx, s: &Stream, wq: Dev<bf16>, p32: Dev<f32>, x: Dev<f32>, batch: usize, norm: Option<(Dev<f32>, Dev<f32>)>, out: Dev<f32>, ld_out: usize, save: Option<Dev<bf16>>) -> Res<()> {
         assert!(batch <= self.batch_cap || save.is_none(), "fused_mlp: batch {batch} > batch_cap {}", self.batch_cap);
         let nout = self.dims[self.dims.len() - 1];
@@ -163,9 +148,7 @@ impl FusedMlp {
         Ok(())
     }
 
-    /// `grad += dL/dparams` for `dout[b][..out_dim]` (stride `ld_dout`); optional `dx` = dL/dx_raw.
-    /// `x`/`p32`/`norm` are used by the CPU path only (the device reads the saved activations).
-    #[allow(clippy::too_many_arguments)]
+            #[allow(clippy::too_many_arguments)]
     pub fn backward(&self, ctx: &Ctx, s: &Stream, wq: Dev<bf16>, p32: Dev<f32>, x: Dev<f32>, norm: Option<(Dev<f32>, Dev<f32>)>, save: Dev<bf16>, dout: Dev<f32>, ld_dout: usize, batch: usize, grad: Dev<f32>, ws: Dev<f32>, dx: Option<Dev<f32>>) -> Res<()> {
         assert!(batch <= self.batch_cap && ws.len >= self.ws_len(batch) && grad.len >= self.param_len());
         if ctx.is_cpu() {
@@ -210,9 +193,7 @@ impl FusedMlp {
         }
     }
 
-    /// CPU reference forward. `round = true` mirrors the device numerics (bf16 operands and
-    /// activations, fp32 accumulate, fp32 head); `false` is plain fp32 (finite differences).
-    pub fn forward_cpu(&self, p: &[f32], x: &[f32], batch: usize, norm: Option<(&[f32], &[f32])>, round: bool) -> Vec<f32> {
+            pub fn forward_cpu(&self, p: &[f32], x: &[f32], batch: usize, norm: Option<(&[f32], &[f32])>, round: bool) -> Vec<f32> {
         self.forward_cpu_full(p, x, batch, norm, round).0
     }
     #[allow(clippy::type_complexity)]
@@ -252,8 +233,7 @@ impl FusedMlp {
         (out, saved)
     }
 
-    /// CPU reference backward: (grad [param_len], dx [batch][in]).
-    pub fn backward_cpu(&self, p: &[f32], x: &[f32], batch: usize, norm: Option<(&[f32], &[f32])>, dout: &[f32], round: bool) -> (Vec<f32>, Vec<f32>) {
+        pub fn backward_cpu(&self, p: &[f32], x: &[f32], batch: usize, norm: Option<(&[f32], &[f32])>, dout: &[f32], round: bool) -> (Vec<f32>, Vec<f32>) {
         let r = |v: f32| if round { rbf(v) } else { v };
         let nl = self.dims.len() - 1;
         let pd: Vec<usize> = self.desc.pdim[..=nl].iter().map(|&v| v as usize).collect();

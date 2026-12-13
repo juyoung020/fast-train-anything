@@ -1,5 +1,3 @@
-//! Generates CUPTI bindings with bindgen when CUDA headers + libclang are available,
-//! otherwise falls back to the checked-in `src/pregenerated.rs`.
 use std::path::{Path, PathBuf};
 
 fn cuda_root() -> Option<PathBuf> {

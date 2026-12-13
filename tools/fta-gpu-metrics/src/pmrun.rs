@@ -1,14 +1,3 @@
-//! PM sampling inside the target (injection side) for fta-prof's default trace pass. PM sampling only sees
-//! the GPU work of the process that runs it (from another process the target's load is invisible), so
-//! `fta_gpu_trace` chains `fta_gpu_metrics_inject` (`FTA_CHAIN_INJECTION`) and this module samples from a
-//! thread of the target on the primary context.
-//!
-//! Env: `FTA_GPU_METRICS_PM_OUT` (result JSON, enables this mode), `FTA_GPU_METRICS_PM_S` (max seconds,
-//! default 30), `FTA_GPU_METRICS_PM_INTERVAL_US` (default 100), `FTA_GPU_METRICS_PM_SET` (comma list,
-//! default [`crate::sets::PM_DEFAULT`]). Rewrites [`PmOut`] every 250 ms while sampling and once more at the
-//! deadline, when `<out>.stop` appears (fta-prof, before stopping the target) or at process exit; `done`
-//! marks a clean Stop + Disable.
-
 use crate::ffi;
 use crate::pmsamp::{PmCfg, PmSampler};
 use serde::{Deserialize, Serialize};
@@ -18,7 +7,6 @@ use std::sync::mpsc;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-/// Result file: one row per sample, GPU timestamps (same clock as the CUPTI trace).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PmOut {
@@ -29,8 +17,7 @@ pub struct PmOut {
     pub overflow: bool,
     pub interval_us: f64,
     pub error: Option<String>,
-    /// true once sampling was stopped and disabled by us (not cut off by process exit)
-    pub done: bool,
+        pub done: bool,
 }
 
 static STOP: AtomicBool = AtomicBool::new(false);
@@ -43,16 +30,13 @@ fn write(out: &PathBuf, o: &PmOut) {
 
 extern "C" fn at_exit() {
     STOP.store(true, Ordering::SeqCst);
-    // let the sampler thread drain and write (bounded: the target must still exit promptly)
     if let Some(rx) = DONE.lock().ok().and_then(|mut g| g.take()) { let _ = rx.recv_timeout(Duration::from_secs(2)); }
 }
 extern "C" { fn atexit(cb: extern "C" fn()) -> std::os::raw::c_int; }
 
-/// Start the sampler thread when `FTA_GPU_METRICS_PM_OUT` is set. Returns false when not configured.
 pub fn init_from_env() -> bool {
     let v = |k: &str| std::env::var(k).ok().filter(|s| !s.is_empty());
     let Some(out) = v("FTA_GPU_METRICS_PM_OUT").map(PathBuf::from) else { return false };
-    // fta-prof creates this file before it stops the target, so sampling is stopped and disabled cleanly
     let stop_file = out.with_extension("stop");
     let secs = v("FTA_GPU_METRICS_PM_S").and_then(|s| s.parse::<f64>().ok()).unwrap_or(30.0).max(0.1);
     let interval_us = v("FTA_GPU_METRICS_PM_INTERVAL_US").and_then(|s| s.parse::<f64>().ok()).unwrap_or(100.0).max(1.0);
@@ -78,7 +62,6 @@ pub fn init_from_env() -> bool {
         match run() {
             Err(e) => o.error = Some(e),
             Ok(pm) => {
-                // Windows ends this thread before DLL atexit handlers run, so keep the file current while sampling
                 let mut last = Instant::now();
                 while !STOP.load(Ordering::Relaxed) && Instant::now() < deadline && !stop_file.exists() {
                     std::thread::sleep(Duration::from_millis(20));

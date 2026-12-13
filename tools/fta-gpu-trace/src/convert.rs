@@ -13,19 +13,14 @@ pub fn sync_kind(k: u8) -> &'static str {
     match k { 1 => "EventSynchronize", 2 => "StreamWaitEvent", 3 => "StreamSynchronize", 4 => "ContextSynchronize", _ => "Unknown" }
 }
 
-/// Memcpy kind label: e.g. "HtoD pageable", "DtoH pinned", "DtoD".
 pub fn memcpy_label(r: &RawRec) -> String {
     let base = memcpy_kind(r.sub);
     let host = match r.sub { 1 | 3 => Some(r.src), 2 | 4 => Some(r.dst), 9 => Some(r.src), _ => None };
     match host { Some(h) if h == 1 || h == 2 => format!("{base} {}", mem_kind(h)), _ => base.to_string() }
 }
 
-/// Demangle Itanium C++ names (CUDA kernels) in cu++filt style; input returned unchanged on failure.
 pub fn demangle(name: &str) -> String { fta_prof_model::demangle::demangle(name) }
 
-/// Plausible time range for device activity: the host API records' range (host clock, always valid)
-/// widened by a slack. GPU work cannot start before the first API call that enqueued it and finishes
-/// well before the trace is flushed.
 #[derive(Debug, Clone, Copy)]
 pub struct TsWindow { lo: u64, hi: u64 }
 impl TsWindow {
@@ -35,7 +30,7 @@ impl TsWindow {
         for r in recs.iter().filter(|r| matches!(r.kind, kind::RUNTIME | kind::DRIVER) && r.start != 0 && r.end >= r.start) {
             lo = lo.min(r.start); hi = hi.max(r.end);
         }
-        if lo > hi { return TsWindow { lo: 0, hi: u64::MAX }; } // no API records: nothing to check against
+        if lo > hi { return TsWindow { lo: 0, hi: u64::MAX }; }
         let span = hi - lo;
         let slack = Self::SLACK_NS.max(span);
         TsWindow { lo: lo.saturating_sub(slack), hi: hi.saturating_add(slack) }
@@ -43,11 +38,8 @@ impl TsWindow {
     pub fn contains(&self, r: &RawRec) -> bool { r.start >= self.lo && r.end <= self.hi }
 }
 
-/// Convert decoded records into the session. Kernels/memcpy are linked to the launching host
-/// thread through the CUPTI correlation id of the runtime (preferred) or driver API record.
 pub fn into_session(d: &Decoded, sink: &mut Session) {
     let recs = &d.recs;
-    // correlation id -> host thread (runtime API wins over driver API)
     let mut corr_thread: HashMap<u32, u64> = HashMap::with_capacity(recs.len() / 2);
     for r in recs.iter().filter(|r| r.kind == kind::DRIVER) { corr_thread.insert(r.corr, r.y); }
     for r in recs.iter().filter(|r| r.kind == kind::RUNTIME) { corr_thread.insert(r.corr, r.y); }
@@ -61,12 +53,7 @@ pub fn into_session(d: &Decoded, sink: &mut Session) {
     for r in recs {
         let thread_of = |c: u32| if c != 0 { corr_thread.get(&c).copied() } else { None };
         let ev = |k: GpuEventKind, thread: Option<u64>| GpuEvent { kind: k, start_ns: r.start, end_ns: r.end.max(r.start), stream: r.stream, ctx: r.ctx, corr_id: r.corr, thread };
-        // CUPTI reports start=0 for work whose timestamps were not captured (e.g. still in
-        // flight when tracing was switched off); such records carry no timing information.
         if matches!(r.kind, kind::KERNEL | kind::MEMCPY | kind::MEMSET) && (r.start == 0 || r.end < r.start) { continue; }
-        // Some device records carry a timestamp that is not a timestamp at all (observed: memcpy nodes
-        // of CUDA graph launches, CUPTI 13.3 / Windows, start = end ~ 2.1e18 ns while the clock reads
-        // ~4e13). One such record stretches every span/gap/step to 1e15 us, so drop them here.
         if matches!(r.kind, kind::KERNEL | kind::MEMCPY | kind::MEMSET | kind::SYNC) && !win.contains(r) { bad_ts += 1; continue; }
         let e = match r.kind {
             kind::KERNEL => {
@@ -98,7 +85,6 @@ pub fn into_session(d: &Decoded, sink: &mut Session) {
         tmax = tmax.max(e.end_ns);
         sink.gpu.push(e);
     }
-    // unterminated NVTX ranges: close at end of trace
     for (_, s) in open_markers {
         sink.gpu.push(GpuEvent { kind: GpuEventKind::Nvtx { name: d.str(s.name).to_string() }, start_ns: s.start, end_ns: tmax.max(s.start), stream: 0, ctx: 0, corr_id: 0, thread: Some(s.y) });
     }
@@ -112,7 +98,6 @@ pub fn into_session(d: &Decoded, sink: &mut Session) {
         sink.meta.overhead_pct = Some(100.0 * (ov_ns + d.stats.callback_ns) as f64 / (tmax - tmin) as f64);
     }
     extras_into_session(d, sink);
-    // merge kernel totals into KernelStat (other collectors may already have entries with metrics)
     for t in sink.kernel_totals() {
         match sink.kernels.iter_mut().find(|k| k.name == t.name) {
             Some(k) => { k.calls = t.calls; k.total_ns = t.total_ns; }
@@ -121,7 +106,6 @@ pub fn into_session(d: &Decoded, sink: &mut Session) {
     }
 }
 
-/// Decode the op payload (see include/fta_ops.h): frames then tensor shapes. Lenient on truncation.
 pub fn decode_op_payload(p: &[u8]) -> (Vec<Frame>, Vec<TensorShape>) {
     let mut o = 0usize;
     let rd = |o: &mut usize, n: usize| -> Option<&[u8]> { let s = p.get(*o..*o + n)?; *o += n; Some(s) };
@@ -148,7 +132,6 @@ pub fn decode_op_payload(p: &[u8]) -> (Vec<Frame>, Vec<TensorShape>) {
     (frames, shapes)
 }
 
-/// Encoder matching [`decode_op_payload`] (for Rust callers and tests).
 pub fn encode_op_payload(frames: &[(&str, &str, u32)], shapes: &[(&str, &[i64])]) -> Vec<u8> {
     let mut v = Vec::new();
     v.extend_from_slice(&(frames.len() as u16).to_le_bytes());
@@ -168,7 +151,6 @@ pub fn encode_op_payload(frames: &[(&str, &str, u32)], shapes: &[(&str, &[i64])]
 
 fn extras_into_session(d: &Decoded, sink: &mut Session) {
     let recs = &d.recs;
-    // ops <- external correlation
     let mut ext: HashMap<u64, Vec<u32>> = HashMap::new();
     for r in recs.iter().filter(|r| r.kind == kind::EXTCORR) { ext.entry(r.x).or_default().push(r.corr); }
     for o in &d.ops {
@@ -178,7 +160,6 @@ fn extras_into_session(d: &Decoded, sink: &mut Session) {
         sink.ops.push(OpEvent { id: o.id, name: o.name.clone(), thread: o.thread, start_ns: o.start, end_ns: o.end, stack, shapes, corr_ids });
     }
     sink.ops.sort_by_key(|o| o.start_ns);
-    // graphs
     let captures: Vec<(u64, u64)> = sink.gpu.iter().filter_map(|e| match &e.kind { GpuEventKind::Api { name } if name.contains("BeginCapture") || name.contains("EndCapture") => Some((e.start_ns, e.end_ns)), _ => None }).collect();
     let mut cap_spans = vec![];
     { let mut it = captures.iter(); while let (Some(b), Some(e)) = (it.next(), it.next()) { cap_spans.push((b.0, e.1)); } }
@@ -197,7 +178,6 @@ fn extras_into_session(d: &Decoded, sink: &mut Session) {
             _ => {}
         }
     }
-    // a graph whose creation fell before the trace window: captured if any of its nodes was cloned from a captured graph is unknowable; keep flag as is
     sink.graphs.graphs = graphs.into_values().collect();
     let mut dev_by_corr: HashMap<u32, Vec<usize>> = HashMap::new();
     for (i, e) in sink.gpu.iter().enumerate() { if e.kind.is_device_work() && e.corr_id != 0 { dev_by_corr.entry(e.corr_id).or_default().push(i); } }
@@ -213,7 +193,6 @@ fn extras_into_session(d: &Decoded, sink: &mut Session) {
         if hi > 0 { l.start_ns = lo; l.end_ns = hi; }
         sink.graphs.launches.push(l);
     }
-    // memory
     for r in recs.iter().filter(|r| r.kind == kind::MEM) {
         let op = match r.sub { 1 => MemOp::Alloc, 2 => MemOp::Free, _ => MemOp::Failed };
         sink.memory.events.push(MemEvent { ts_ns: r.start, op, addr: r.x, bytes: r.y, api: d.str(r.name).to_string(), corr_id: r.corr, thread: r.end });
@@ -223,7 +202,6 @@ fn extras_into_session(d: &Decoded, sink: &mut Session) {
         sink.memory.snapshots.push(MemSnapshot { ts_ns: m.ts, reason, requested: m.requested, live_bytes: m.live_bytes, live_count: m.live_count, peak_bytes: m.peak,
             segments: m.segs.iter().take(64).map(|&(addr, bytes, alloc_ns)| MemSegment { addr, bytes, alloc_ns }).collect() });
     }
-    // clocks: CUPTI vs host, TSC fit
     if !d.calib.is_empty() {
         let mut diff: Vec<f64> = d.calib.iter().map(|c| c.2 as f64 - c.1 as f64).collect();
         diff.sort_by(|a, b| a.partial_cmp(b).unwrap());

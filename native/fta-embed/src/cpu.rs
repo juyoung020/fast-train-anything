@@ -1,13 +1,8 @@
-//! fp32 CPU forward of one sequence (query path: no GPU, no lock). Mirrors the reference
-//! `EmbeddingGemma2TextModel` + mean pooling + L2 normalize; weights stay bf16 and are widened on
-//! the fly; matmuls are parallel over output features.
 use crate::model::{bf, Weights};
 use rayon::prelude::*;
 
-/// y[t][n] = sum_k x[t][k] * w[n][k]
 fn matmul(x: &[f32], t: usize, k: usize, w: &[u16], n: usize) -> Vec<f32> {
     let mut y = vec![0f32; t * n];
-    // columns of y in parallel chunks: each worker reads its weight rows once for all tokens
     let chunk = 64;
     let cols: Vec<Vec<f32>> = (0..n.div_ceil(chunk))
         .into_par_iter()
@@ -68,14 +63,12 @@ fn gelu(x: f32) -> f32 {
     0.5 * x * (1.0 + (0.797_884_6_f32 * (x + 0.044715 * x * x * x)).tanh())
 }
 
-/// Embed one tokenized sequence; `emb` = its token-table rows (bf16 bits, [t, hidden]).
 pub fn embed_one(w: &Weights, emb: &[u16]) -> Vec<f32> {
     let c = &w.cfg;
     let (d, p, nl) = (c.hidden, c.ple_dim, c.layers);
     let t = emb.len() / d;
     let scale = (d as f32).sqrt();
     let mut x: Vec<f32> = emb.iter().map(|&v| bf(v) * scale).collect();
-    // per-layer inputs [t, nl, p]
     let mut ple = matmul(&x, t, d, &w.ple_w, nl * p);
     let ps = (d as f32).powf(-0.5);
     ple.iter_mut().for_each(|v| *v *= ps);
@@ -83,7 +76,6 @@ pub fn embed_one(w: &Weights, emb: &[u16]) -> Vec<f32> {
     let h = c.heads;
     for (li, l) in w.layers.iter().enumerate() {
         let (hd, kv) = (l.hd, l.kv);
-        // attention
         let mut xn = x.clone();
         rmsnorm(&mut xn, d, Some(&l.n_in), c.eps);
         let qkv = matmul(&xn, t, d, &l.wqkv, (h + 2 * kv) * hd);
@@ -140,7 +132,6 @@ pub fn embed_one(w: &Weights, emb: &[u16]) -> Vec<f32> {
         let mut o = matmul(&att, t, h * hd, &l.wo, d);
         rmsnorm(&mut o, d, Some(&l.n_post_attn), c.eps);
         x.iter_mut().zip(&o).for_each(|(a, b)| *a += b);
-        // mlp
         let mut xn = x.clone();
         rmsnorm(&mut xn, d, Some(&l.n_pre_ff), c.eps);
         let gu = matmul(&xn, t, d, &l.wgu, 2 * c.inter);
@@ -153,7 +144,6 @@ pub fn embed_one(w: &Weights, emb: &[u16]) -> Vec<f32> {
         let mut m = matmul(&a, t, c.inter, &l.wdown, d);
         rmsnorm(&mut m, d, Some(&l.n_post_ff), c.eps);
         x.iter_mut().zip(&m).for_each(|(a, b)| *a += b);
-        // per-layer-input block
         let g = matmul(&x, t, d, &l.wpg, p);
         let mut gp = vec![0f32; t * p];
         for ti in 0..t {

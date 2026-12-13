@@ -1,4 +1,3 @@
-//! Minimal safetensors reader (no external crates).
 use std::collections::BTreeMap;
 
 pub struct Tensor {
@@ -11,8 +10,7 @@ impl Tensor {
     pub fn numel(&self) -> usize {
         self.shape.iter().product()
     }
-    /// Values as f64 (F64 F32 F16 BF16 I64 I32 I16 I8 U8 BOOL U16 U32 U64).
-    pub fn f64s(&self) -> Vec<f64> {
+        pub fn f64s(&self) -> Vec<f64> {
         let d = &self.data;
         let n = self.numel();
         let at = |i: usize, w: usize| &d[i * w..i * w + w];
@@ -58,7 +56,6 @@ pub struct File {
     pub meta: BTreeMap<String, String>,
 }
 
-/// Parse a safetensors file. Header values are read with a tiny JSON scanner (strings, ints, arrays).
 pub fn load(path: &std::path::Path) -> Result<File, String> {
     let b = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
     if b.len() < 8 {
@@ -144,7 +141,7 @@ impl Json {
                         _ => return Err("json: key".into()),
                     };
                     Self::ws(c, i);
-                    *i += 1; // :
+                    *i += 1;
                     let v = Self::val(c, i)?;
                     o.push((k, v));
                     Self::ws(c, i);

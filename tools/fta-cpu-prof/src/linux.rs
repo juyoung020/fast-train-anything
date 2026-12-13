@@ -1,16 +1,3 @@
-//! Linux backend.
-//!
-//! * On-CPU stacks: `perf_event_open(PERF_COUNT_SW_CPU_CLOCK, freq=hz, PERF_SAMPLE_TID|TIME|CALLCHAIN,
-//!   exclude_kernel)` per thread, read from our own mmap ring parser (works at perf_event_paranoid ≤ 2
-//!   for our own children / same-uid processes).
-//! * Off-CPU stacks: `PERF_COUNT_SW_CONTEXT_SWITCHES` (period 1) per thread — the user callchain at the
-//!   moment the thread blocked, reused for every tick it stays blocked.
-//! * Thread states each tick from `/proc/<pid>/task/<tid>/stat` (+ `syscall` number → wait hint);
-//!   page faults from minflt/majflt; voluntary/involuntary switches from `status`.
-//! * PMU: counting perf events (cycles, instructions, cache-misses, branch-misses) → IPC.
-//! * Fallback without perf: /proc states + Python frames only (stacks of native code unavailable).
-//! * Symbols: our own ELF .symtab/.dynsym reader; CPython runtime via the `_PyRuntime` symbol.
-
 use crate::classify::{is_interpreter_module, OsWait};
 use crate::pyframes::{Mem, PyReader};
 use crate::ring::{self, SampleRing};
@@ -31,7 +18,6 @@ impl Mem for ProcMem {
     }
 }
 
-// ---------------- perf_event_open ----------------
 #[repr(C)]
 #[derive(Default)]
 pub(crate) struct PerfAttr {
@@ -67,19 +53,18 @@ pub(crate) const SAMPLE_TIME: u64 = 1 << 2;
 pub(crate) const SAMPLE_CALLCHAIN: u64 = 1 << 5;
 pub(crate) const SAMPLE_REGS_USER: u64 = 1 << 12;
 pub(crate) const SAMPLE_STACK_USER: u64 = 1 << 13;
-/// bytes of user stack copied per on-CPU sample (for frame-pointer-less code)
 const STACK_COPY: usize = 8192;
 
 pub(crate) fn perf_open(a: &PerfAttr, tid: i32) -> i32 {
-    unsafe { libc::syscall(libc::SYS_perf_event_open, a as *const PerfAttr, tid, -1i32, -1i32, 8u64 /* PERF_FLAG_FD_CLOEXEC */) as i32 }
+    unsafe { libc::syscall(libc::SYS_perf_event_open, a as *const PerfAttr, tid, -1i32, -1i32, 8u64 ) as i32 }
 }
 
 struct PerfRing { fd: i32, base: *mut u8, size: usize, data_size: u64 }
 impl PerfRing {
     fn open(tid: i32, cfg_sw: u64, freq: Option<u64>, pages: usize) -> Option<Self> {
-        let mut a = PerfAttr { type_: 1 /*SOFTWARE*/, size: std::mem::size_of::<PerfAttr>() as u32, config: cfg_sw, ..Default::default() };
+        let mut a = PerfAttr { type_: 1 , size: std::mem::size_of::<PerfAttr>() as u32, config: cfg_sw, ..Default::default() };
         a.sample_type = SAMPLE_TID | SAMPLE_TIME | SAMPLE_CALLCHAIN | SAMPLE_REGS_USER | SAMPLE_STACK_USER;
-        a.sample_regs_user = (1 << 7) | (1 << 8); // x86-64 SP, IP
+        a.sample_regs_user = (1 << 7) | (1 << 8);
         a.sample_stack_user = STACK_COPY as u32;
         a.flags = F_EXCL_KERNEL | F_EXCL_HV | F_EXCL_CALLCHAIN_KERNEL | F_USE_CLOCKID;
         a.clockid = libc::CLOCK_MONOTONIC;
@@ -93,9 +78,7 @@ impl PerfRing {
         if base == libc::MAP_FAILED { unsafe { libc::close(fd) }; return None; }
         Some(PerfRing { fd, base: base as *mut u8, size, data_size: (page * pages) as u64 })
     }
-    /// Visit every SAMPLE record: (tid, time, user ips leaf-first).
-    /// Visit every SAMPLE record: (tid, time, user ips leaf-first, copied user stack, user sp).
-    fn drain(&mut self, scratch: &mut Vec<u64>, stack: &mut Vec<u8>, mut f: impl FnMut(u32, u64, &[u64], &[u8], u64)) {
+            fn drain(&mut self, scratch: &mut Vec<u64>, stack: &mut Vec<u8>, mut f: impl FnMut(u32, u64, &[u64], &[u8], u64)) {
         unsafe {
             let head_p = self.base.add(1024) as *const u64;
             let tail_p = self.base.add(1032) as *mut u64;
@@ -123,10 +106,9 @@ impl PerfRing {
                     for i in 0..nr {
                         rd(tail + 32 + i as u64 * 8, &mut w);
                         let ip = u64::from_le_bytes(w);
-                        if ip >= (-4095i64) as u64 || ip == 0 { continue; } // PERF_CONTEXT_* markers
+                        if ip >= (-4095i64) as u64 || ip == 0 { continue; }
                         scratch.push(if scratch.is_empty() { ip } else { ip - 1 });
                     }
-                    // REGS_USER: abi, sp, ip (mask bit order) ; STACK_USER: size, data[size], dyn_size
                     let mut o = tail + 32 + nr as u64 * 8;
                     let mut r = [0u8; 24];
                     rd(o, &mut r);
@@ -163,8 +145,7 @@ fn pmu_counter(tid: i32, ty: u32, config: u64) -> i32 {
     perf_open(&a, tid)
 }
 
-// ---------------- ELF symbols ----------------
-struct ElfSyms { loads: Vec<(u64, u64, u64)>, syms: Vec<(u64, u64, String)> } // (p_offset, p_vaddr, p_filesz)
+struct ElfSyms { loads: Vec<(u64, u64, u64)>, syms: Vec<(u64, u64, String)> }
 
 fn elf_load(path: &str) -> Option<ElfSyms> {
     let d = std::fs::read(path).ok()?;
@@ -185,7 +166,7 @@ fn elf_load(path: &str) -> Option<ElfSyms> {
         let o = shoff + i * shentsize;
         if o + 64 > d.len() { break; }
         let ty = u32a(o + 4);
-        if ty != 2 && ty != 11 { continue; } // SYMTAB / DYNSYM
+        if ty != 2 && ty != 11 { continue; }
         let (off, size, link, ent) = (u64a(o + 24) as usize, u64a(o + 32) as usize, u32a(o + 40) as usize, u64a(o + 56) as usize);
         let so = shoff + link * shentsize;
         if so + 64 > d.len() || ent == 0 { continue; }
@@ -197,7 +178,7 @@ fn elf_load(path: &str) -> Option<ElfSyms> {
             let info = d[e + 4];
             let value = u64a(e + 8);
             let sz = u64a(e + 16);
-            if info & 0xf != 2 && !(info & 0xf == 1 && sz > 0) || value == 0 { continue; } // FUNC (or sized OBJECT, e.g. _PyRuntime)
+            if info & 0xf != 2 && !(info & 0xf == 1 && sz > 0) || value == 0 { continue; }
             let s = &d[(stroff + name_off).min(d.len())..];
             let n = s.iter().position(|&b| b == 0).unwrap_or(0);
             syms.push((value, sz, crate::pdb::demangle(&String::from_utf8_lossy(&s[..n]))));
@@ -213,7 +194,6 @@ struct Modules { maps: Vec<Map>, elf: HashMap<String, Option<ElfSyms>> }
 
 impl Modules {
     fn refresh(&mut self, pid: u32) {
-        // keep the previous snapshot if the process is gone (symbolisation after exit)
         let Ok(s) = std::fs::read_to_string(format!("/proc/{pid}/maps")) else { return };
         if s.is_empty() { return; }
         self.maps.clear();
@@ -250,13 +230,9 @@ impl Modules {
         let lang = if func.contains("::") { model::Lang::Rust } else { model::Lang::Native };
         FrameInfo::new(short, func, None, None, lang).with_image(path, vaddr.unwrap_or(file_off))
     }
-    /// Runtime address of an ELF symbol in a mapped module.
-    fn symbol_addr(&mut self, path: &str, name: &str) -> Option<u64> {
+        fn symbol_addr(&mut self, path: &str, name: &str) -> Option<u64> {
         let e = self.elf.entry(path.to_string()).or_insert_with(|| elf_load(path)).as_ref()?;
         let v = e.syms.iter().find(|s| s.2 == name)?.0;
-        // load bias from any executable mapping of the file: its file offset lies in one PT_LOAD
-        // whose p_vaddr↔p_offset delta gives the bias (p_vaddr - p_offset differs between segments
-        // with -z separate-code / static binaries)
         let m = self.maps.iter().filter(|m| m.path == path).min_by_key(|m| m.start)?;
         let (po, pv, _) = *e.loads.iter().find(|(po, _, fs)| m.off >= *po && m.off < po + fs.max(&1))?;
         let bias = m.start.wrapping_sub(m.off - po + pv);
@@ -267,9 +243,9 @@ impl Modules {
 fn wait_hint(state: u8, syscall_nr: i64) -> OsWait {
     if state == b'D' { return OsWait::Io; }
     match syscall_nr {
-        35 | 230 => OsWait::Sleep,               // nanosleep / clock_nanosleep
-        202 => OsWait::Object,                   // futex
-        0 | 7 | 17 | 19 | 23 | 45 | 47 | 232 | 270 | 271 | 281 | 288 | 43 => OsWait::Io, // read/poll/pread/readv/select/recv*/epoll/pselect/ppoll/accept
+        35 | 230 => OsWait::Sleep,
+        202 => OsWait::Object,
+        0 | 7 | 17 | 19 | 23 | 45 | 47 | 232 | 270 | 271 | 281 | 288 | 43 => OsWait::Io,
         _ => OsWait::Unknown,
     }
 }
@@ -316,7 +292,6 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
     let mut pyst = Vec::with_capacity(cfg.max_frames);
     let mut tids: Vec<u32> = Vec::with_capacity(256);
     let mut statbuf = String::with_capacity(1024);
-    // best effort: keep the sampler ahead of an oversubscribed target (needs CAP_SYS_NICE / root)
     unsafe { libc::setpriority(libc::PRIO_PROCESS, libc::gettid() as u32, -10) };
     let t0 = Instant::now();
     let t0_ns = crate::now_ns();
@@ -325,7 +300,6 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
     let mut sampler_ns = 0u64;
     let mut next = Instant::now();
     let mut last_maps = Instant::now() - Duration::from_secs(1);
-    // scheduler / allocation tracepoints (system-wide per CPU; root)
     let mut sched = match Sched::open(cores as usize) { Ok(s) => Some(s), Err(e) => { rep.offcpu.reason = format!("sched tracepoints unavailable: {e}"); None } };
     let mut topdown = match (cfg.pmu, crate::linux_sched::zen_width()) {
         (true, Some((w, _))) => Some(TopDown::new(w)),
@@ -344,7 +318,6 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
         let now = Instant::now();
         if next > now { std::thread::sleep(next - now); } else if now - next > period * 50 { next = now; }
         let ts_start = Instant::now();
-        // threads
         tids.clear();
         let Ok(rd) = std::fs::read_dir(format!("/proc/{pid}/task")) else { break };
         for e in rd.flatten() { if let Ok(t) = e.file_name().to_string_lossy().parse::<u32>() { tids.push(t); } }
@@ -370,7 +343,6 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
                 py_tids = r.thread_ids().into_iter().collect();
             }
         }
-        // GIL owner at this tick (one read)
         let gil_now = py.as_ref().and_then(|r| r.gil_holder(&mem));
         let gil_of = |tid: u32| -> u8 { match gil_now { Some(h) if py_tids.contains(&tid) => if h == tid { ring::GIL_HELD } else { ring::GIL_NOT_HELD }, _ => ring::GIL_UNKNOWN } };
         tidset.extend(tids.iter().copied());
@@ -386,7 +358,7 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
         let mut runnable = 0u32;
         for &tid in tids.iter() {
             let thr = threads.entry(tid).or_insert_with(|| {
-                let cpu_ring = PerfRing::open(tid as i32, 0 /*CPU_CLOCK*/, Some(hz as u64), 256);
+                let cpu_ring = PerfRing::open(tid as i32, 0 , Some(hz as u64), 256);
                 if perf_ok.is_none() { perf_ok = Some(cpu_ring.is_some()); }
                 if cfg.pmu {
                     for (ty, c) in [(0u32, 0u64), (0, 1), (0, 3), (0, 5)] { pmu_fds.push(((c as u32), pmu_counter(tid as i32, ty, c))); }
@@ -395,15 +367,10 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
                 let name = std::fs::read_to_string(format!("/proc/{pid}/task/{tid}/comm")).unwrap_or_default().trim().to_string();
                 Thr { cpu_ring, last_sc: (i64::MIN, 0), cs: 0, blocked: Vec::with_capacity(cfg.max_frames), last_ran_tick: u64::MAX, name }
             });
-            // on-CPU samples since last tick
             let mut ran = false;
             if let Some(r) = thr.cpu_ring.as_mut() {
                 r.drain(&mut scratch, &mut stackbuf, |t, time, ips, stk, _sp| {
                     ran = true;
-                    // frame-pointer chain broken (no FPs)? → call-site-validated scan of the copied stack
-                    // Frame-pointer chain vs. call-site-validated scan of the copied stack: the first return
-                    // address above sp is the leaf's true caller; if the FP chain disagrees, the leaf (or a
-                    // caller) has no frame pointer and the chain skipped frames → use the scan.
                     let ips: &[u64] = if !stk.is_empty() {
                         scanned.clear();
                         if let Some(&leaf) = ips.first() { scanned.push(leaf); }
@@ -417,7 +384,6 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
                 });
             }
             if ran { thr.last_ran_tick = tick; runnable += 1; }
-            // scheduler state
             statbuf.clear();
             if let Ok(mut f) = std::fs::File::open(format!("/proc/{pid}/task/{tid}/stat")) { use std::io::Read; let _ = f.read_to_string(&mut statbuf); }
             let Some(rp) = statbuf.rfind(')') else { continue };
@@ -427,7 +393,6 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
             first_flt.entry(tid).or_insert(flt);
             last_flt.insert(tid, flt);
             if tick % 64 == 3 {
-                // names set by the thread after we first saw it
                 if let Ok(n) = std::fs::read_to_string(format!("/proc/{pid}/task/{tid}/comm")) { let n = n.trim(); if !n.is_empty() { thr.name = n.to_string(); } }
             }
             if tick % 64 == 0 {
@@ -437,7 +402,7 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
             }
             if st == b'R' {
                 if !ran {
-                    if thr.last_ran_tick != u64::MAX && tick - thr.last_ran_tick <= 2 { continue; } // on-CPU, perf sample just jittered
+                    if thr.last_ran_tick != u64::MAX && tick - thr.last_ran_tick <= 2 { continue; }
                     runnable += 1;
                     if perf_ok == Some(true) {
                         ring.push(crate::now_ns(), tid, ring::ST_READY, 0, &thr.blocked);
@@ -449,7 +414,6 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
                     }
                 }
             } else if !ran {
-                // blocked: /proc/<tid>/syscall = "nr a0..a5 sp pc" → leaf pc + call-site-validated stack scan from sp
                 let sc = std::fs::read_to_string(format!("/proc/{pid}/task/{tid}/syscall")).unwrap_or_default();
                 let f: Vec<&str> = sc.split_whitespace().collect();
                 let nr = f.first().and_then(|x| x.parse::<i64>().ok()).unwrap_or(-1);
@@ -475,7 +439,6 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
     let wall_ns = crate::now_ns() - t0_ns;
     let t_end_ns = t0_ns + wall_ns;
     mods.refresh(pid);
-    // ---- scheduler events: run-queue latency + wakers
     let mut wakers: Vec<WakerInfo> = vec![];
     if let Some(sc) = sched.as_mut() {
         sc.drain(pid, &|t| tidset.contains(&t), &mut |ips, stk| unwind_copy(&mem, &mods, ips, stk, &mut call_cache, cfg.max_frames));
@@ -483,7 +446,6 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
             build_stack(&mut frames, &mut mods, &mem, None, a.tid, &a.ips, &mut pyst, &mut ids, cfg.max_frames);
             *alloc_stacks.entry(ids.clone()).or_default() += a.weight as u64;
         }
-        // per target thread, time-ordered
         let mut per: HashMap<u32, Vec<Ev>> = HashMap::new();
         for e in &sc.events {
             match *e {
@@ -496,7 +458,6 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
         }
         let ts_of = |e: &Ev| match *e { Ev::Switch(t, ..) | Ev::Waking(t, ..) => t };
         let mut runq: Vec<u64> = vec![];
-        // wake-ups per thread for waker attribution: (ts, waker index)
         let mut wake_at: HashMap<u32, Vec<(u64, u32)>> = HashMap::new();
         let mut waker_ids: HashMap<(u32, u32, u32), u32> = HashMap::new();
         for (tid, v) in per.iter_mut() {
@@ -518,14 +479,12 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
                         if n == *tid {
                             if let Some(a) = ready_at.take() { if ts >= t0_ns && ts <= t_end_ns { runq.push(ts - a); } }
                         } else if p == *tid {
-                            // preempted (still runnable): waits in the run queue from now
                             ready_at = if st == 0 { Some(ts) } else { None };
                         }
                     }
                 }
             }
         }
-        // the wake-up that ends a waiting sample is the first one after it
         ring.for_each_mut(|s, _| {
             if s.state != ring::ST_WAITING { return; }
             if let Some(v) = wake_at.get(&s.tid) {
@@ -572,15 +531,12 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
         rep.alloc.folded = v;
     }
     rep.gil.reason = if py.as_ref().map(|r| r.gil_supported()).unwrap_or(false) { "GIL lock word + last_holder read once per tick".into() } else { "no readable CPython GIL state (no Python, or unsupported build)".into() };
-    // context switches from /proc status (voluntary + nonvoluntary), last value seen while alive
     for (tid, t) in &threads {
-        // names set after the thread was first seen count too
         let now = std::fs::read_to_string(format!("/proc/{pid}/task/{tid}/comm")).map(|s| s.trim().to_string()).unwrap_or_default();
         thread_names.insert(*tid, if now.is_empty() { t.name.clone() } else { now });
         thread_cswitch.insert(*tid, t.cs);
         rep.context_switches += t.cs;
     }
-    // PMU
     let mut pmu = PmuCounters::default();
     let mut tot = [0u64; 6];
     let mut any = false;
@@ -643,7 +599,6 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
     Ok(Collected { ring, frames, thread_names, thread_cswitch, report: rep, t0_ns, wakers })
 }
 
-/// Frame-pointer chain vs. call-site-validated scan of a copied user stack (same rule as on-CPU samples).
 fn unwind_copy(mem: &ProcMem, mods: &Modules, ips: &[u64], stk: &[u8], cache: &mut HashMap<u64, bool>, max: usize) -> Vec<u64> {
     if stk.is_empty() { return ips.to_vec(); }
     let mut scanned = Vec::with_capacity(64);
@@ -653,8 +608,6 @@ fn unwind_copy(mem: &ProcMem, mods: &Modules, ips: &[u64], stk: &[u8], cache: &m
     if fp_ok || scanned.len() < 2 { ips.to_vec() } else { scanned }
 }
 
-/// Off-CPU native stack without ptrace: leaf `pc`, then every word on the stack (from `sp`, 16 KiB)
-/// that points into an executable mapping right after a call instruction (E8 rel32 / FF /2).
 fn scan_stack(mem: &ProcMem, mods: &Modules, pc: u64, sp: u64, out: &mut Vec<u64>, cache: &mut HashMap<u64, bool>, max: usize) {
     out.clear();
     if pc != 0 { out.push(pc); }
@@ -666,8 +619,6 @@ fn scan_stack(mem: &ProcMem, mods: &Modules, pc: u64, sp: u64, out: &mut Vec<u64
     scan_words(mem, mods, &buf[..n], out, cache, max);
 }
 
-/// Append every stack word that is a return address: points into an executable mapping and is
-/// preceded by a call instruction (E8 rel32, FF /2 with 2/3/6-byte encodings). Results cached per address.
 #[inline]
 fn is_ret_site(mem: &ProcMem, mods: &Modules, ra: u64, cache: &mut HashMap<u64, bool>) -> bool {
     if ra < 0x10000 || mods.find(ra).is_none() { return false; }

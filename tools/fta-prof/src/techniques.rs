@@ -1,8 +1,4 @@
-//! Finding rule id -> ontology technique ids (ontology/cards/card_map.yaml).
-//! Every id here is checked against card_map.yaml by a unit test.
 //! `RULES` is the one authoritative list of finding ids (analyzer rules and collector findings alike);
-//! `RULE_IDS` (also `analyze::RULE_IDS`) is derived from it. Add a new rule id here, nowhere else.
-
 pub const RULES: &[(&str, &[&str])] = &[
     ("gpu-idle", &["cuda-graph-capture", "async-dispatch-no-sync", "gpu-resident-rollout", "copy-compute-stream-overlap", "cpu-gpu-correlation-linking"]),
     ("host-sync-in-loop", &["async-dispatch-no-sync", "async-metrics-bookkeeping", "cuda-graph-capture", "gpu-resident-rollout"]),
@@ -31,7 +27,6 @@ pub const RULES: &[(&str, &[&str])] = &[
     ("alloc-in-step", &["arena-allocator-no-malloc-hotpath", "binned-memory-pool", "persistent-output-buffers"]),
 ];
 
-/// Every finding rule id, in `RULES` order.
 pub const RULE_IDS: [&str; RULES.len()] = {
     let mut o = [""; RULES.len()];
     let mut i = 0;

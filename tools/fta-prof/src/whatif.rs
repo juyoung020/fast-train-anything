@@ -1,17 +1,3 @@
-//! What-if estimates (Daydream-style): replay the CPU+GPU dependency DAG of the measured steps
-//! (`dag`) with a change applied and scale the measured median step time by
-//! replayed(changed) / replayed(unchanged). Runs in milliseconds.
-//!
-//! Scenarios:
-//! - `kernel:<regex>:<scale>` — matching kernels take `scale` x their time
-//! - `api:<regex>:<scale>` — matching CUDA API calls take `scale` x their own (non-waiting) time
-//! - `cpu:<scale>` — host work between CUDA calls takes `scale` x its time
-//! - `memcpy:<scale>` — copies take `scale` x their time
-//! - `remove:gpu-idle` — device work never waits for its launch and the host never waits for the
-//!   device (perfectly fed GPU): the step becomes max(host-only time, device-only time); lower bound
-//! - `remove:sync` — blocking API calls do not wait for device work
-//! - `remove:memcpy` — copies take no time
-//! - `finding:<id>` — the scenario that removes that finding (falls back to its expected gain)
 use crate::dag::{Change, Dag};
 use crate::output::Bundle;
 use fta_prof_model::GpuEventKind;
@@ -22,7 +8,6 @@ const HELP: &str = "scenario: kernel:<regex>:<scale> | api:<regex>:<scale> | cpu
 fn rx(r: &str) -> Result<regex::Regex, String> { regex::Regex::new(r).map_err(|e| e.to_string()) }
 fn num(x: &str) -> Result<f64, String> { x.parse::<f64>().ok().filter(|v| *v >= 0.0).ok_or(format!("bad scale `{x}`")) }
 
-/// Parse a scenario into a DAG change (finding scenarios are resolved by the caller).
 pub fn parse(sc: &str) -> Result<Change, String> {
     let (head, rest) = sc.split_once(':').ok_or(HELP)?;
     let mut c = Change::default();
@@ -35,7 +20,6 @@ pub fn parse(sc: &str) -> Result<Change, String> {
         "cpu" => c.cpu_scale = Some(num(rest)?),
         "memcpy" => c.memcpy_scale = Some(num(rest)?),
         "remove" => match rest {
-            // the GPU never waits for the host and the host never waits for the GPU: step = max(host-only, device-only)
             "gpu-idle" => { c.no_launch_wait = true; c.no_sync = true; }
             "sync" => c.no_sync = true,
             "memcpy" => c.memcpy_scale = Some(0.0),
@@ -46,7 +30,6 @@ pub fn parse(sc: &str) -> Result<Change, String> {
     Ok(c)
 }
 
-/// The scenario that removes a finding, when one can be expressed on the DAG.
 pub fn scenario_for(b: &Bundle, id: &str, where_: &str) -> Option<String> {
     let kernel = |scale: f64| b.session.gpu.iter().any(|e| matches!(&e.kind, GpuEventKind::Kernel { name, .. } if name == where_)).then(|| format!("kernel:^{}$:{scale}", regex::escape(where_)));
     let rec = crate::analyze::rule_meta(id).0;

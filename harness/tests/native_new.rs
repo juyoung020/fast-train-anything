@@ -1,8 +1,3 @@
-//! D2 done-definition: `tfa native new` generates a skeleton with the fast structure built in.
-//!
-//! One generated project is shared (built once); tests that build or edit it hold `LOCK`.
-//! GPU tests (`empty_slot_fails_its_l1_with_sentinel`) need CUDA + a device; without them they
-//! report and return.
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -25,7 +20,6 @@ fn tfa(project: &Path, args: &[&str]) -> (i32, String) {
     (o.status.code().unwrap_or(-1), format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)))
 }
 
-/// Seed-0 truth for the observe_t0 case: obs = f32(state) with state [8,4] f64.
 fn write_truth(project: &Path) {
     let mut ts = BTreeMap::new();
     let state: Vec<f64> = (0..32).map(|i| ((i * 37 % 11) as f64 - 5.0) * 0.0123 + i as f64 * 1e-3).collect();
@@ -41,7 +35,6 @@ fn project() -> &'static PathBuf {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("native")).unwrap();
         std::fs::create_dir_all(dir.join(".tfa/baseline")).unwrap();
-        // the reference lives in the project, next to native/ — worktrees must not see it
         std::fs::copy(fixture("reference.py"), dir.join("reference.py")).unwrap();
         std::fs::copy(fixture("contract.yaml"), dir.join("native/contract.yaml")).unwrap();
         std::fs::copy(fixture("spec.yaml"), dir.join(".tfa/baseline/spec.yaml")).unwrap();
@@ -82,10 +75,11 @@ fn files(dir: &Path, base: &Path, out: &mut Vec<PathBuf>) {
 #[test]
 fn slot_file_has_menu_and_parts() {
     let n = project().join("native");
-    let s = std::fs::read_to_string(n.join("obs/kernels/observe.cu")).unwrap();
+    let code = std::fs::read_to_string(n.join("obs/kernels/observe.cu")).unwrap();
+    assert!(tfa::comments::find(&code).is_empty(), "generated slot has comments:\n{code}");
+    let s = std::fs::read_to_string(project().join("SPEC.md")).unwrap();
     assert!(s.contains("SLOT obs.observe - kind `observe`"), "{s}");
     assert!(s.contains("Menu - techniques placed on `observe` slots"), "{s}");
-    // a technique the obs placement puts on observe slots
     let placed: Vec<String> = tfa::placement_types::load_placement(&root().join("ontology/cards/placement/obs.yaml"))
         .unwrap()
         .into_iter()
@@ -93,7 +87,6 @@ fn slot_file_has_menu_and_parts() {
         .map(|p| p.id)
         .collect();
     assert!(!placed.is_empty());
-    // the menu is capped (native_new::MENU_CAP, ranked); the rest is pointed to `tfa onto search`
     let shown = placed.iter().filter(|id| s.contains(&format!("  - {id} - "))).count();
     assert!(shown >= placed.len().min(tfa::native_new::MENU_CAP / 2), "menu shows {shown} of {} obs observe placements", placed.len());
     let menu_lines = s.lines().skip_while(|l| !l.contains("Menu - techniques placed on")).skip(1).take_while(|l| l.contains("  - ")).count();
@@ -101,12 +94,10 @@ fn slot_file_has_menu_and_parts() {
     assert!(s.contains("Parts (fta-core") && s.contains("  tile - 128-bit coalesced"), "{s}");
     assert!(s.contains("Design lower bound") && s.contains("Brief: go below"), "{s}");
     assert!(s.contains("in     state") && s.contains("out    obs_buf"), "{s}");
-    assert!(s.contains("__global__ void observe_kernel(\n    const float* __restrict__ state_in,\n    float* __restrict__ obs_buf_out,\n    long long idx"), "{s}");
-    assert!(s.contains("// SLOT BODY: empty"), "{s}");
-    // in-place buffers get one `_inout` pointer, rng sites one FtaRng each
+    assert!(code.contains("__global__ void observe_kernel(\n    const float* __restrict__ state_in,\n    float* __restrict__ obs_buf_out,\n    long long idx"), "{code}");
+    assert!(s.contains("SLOT BODY: empty"), "{s}");
     let r = std::fs::read_to_string(n.join("sim/kernels/reset_done.cu")).unwrap();
     assert!(r.contains("float* __restrict__ state_inout") && r.contains("FtaRng rng_reset_done_uniform"), "{r}");
-    // the generated header has the SoA index helper
     let h = std::fs::read_to_string(n.join("gen/contract_gen.cuh")).unwrap();
     assert!(h.contains("static FTA_HD long long state_at(long long i0, long long i1) { return (i1) * FTA_STATE_D0 + i0; }"), "{h}");
 }
@@ -170,7 +161,6 @@ fn worktree_has_no_reference() {
             assert!(!s.ends_with(".py") && !s.starts_with(".tfa") && !s.contains("truth") && !s.contains("heldout"), "{m}: {s} visible to the worker");
         }
     }
-    // modules without kernels get no worker
     assert!(!p.join(".tfa/wt/verify").exists() && !p.join(".tfa/wt/runner").exists());
 }
 
@@ -180,12 +170,12 @@ fn regenerate_keeps_slot_files() {
     let p = project();
     let f = p.join("native/algo/kernels/gae.cu");
     let orig = std::fs::read_to_string(&f).unwrap();
-    std::fs::write(&f, orig.replace("// SLOT BODY: empty - fill it.", "// worker code")).unwrap();
+    std::fs::write(&f, orig.clone() + "\nint worker_code;\n").unwrap();
     let (code, out) = tfa(p, &["native", "new"]);
     assert_eq!(code, 1, "second run without --force must refuse: {out}");
     let (code, out) = tfa(p, &["native", "new", "--force"]);
     assert_eq!(code, 0, "{out}");
-    assert!(std::fs::read_to_string(&f).unwrap().contains("// worker code"), "slot overwritten");
+    assert!(std::fs::read_to_string(&f).unwrap().contains("int worker_code;"), "slot overwritten");
     std::fs::write(&f, orig).unwrap();
 }
 
@@ -230,7 +220,6 @@ fn wrong_dtype_fails_to_compile() {
     std::fs::write(&f, &orig).unwrap();
     assert!(!ok, "a slot with the wrong dtype must not compile");
     assert!(out.contains("sim_step") && (out.contains("incompatible") || out.contains("cannot be used")), "{out}");
-    // the Rust side is typed as well: an f32 view cannot feed an i32 argument
     let lib = std::fs::read_to_string(n.join("gen/src/contract_gen.rs")).unwrap();
     assert!(lib.contains("pub state_inout: *mut f32,") && lib.contains("pub act_buf_in: *const i32,"));
 }
@@ -248,15 +237,13 @@ fn empty_slot_fails_its_l1_with_sentinel() {
     assert!(!ok, "empty slot passed its L1:\n{out}");
     assert!(out.contains("FAIL L1 obs.observe_t0  buffer=obs_buf[0]") && out.contains("hint: sentinel left -> output never written"), "{out}");
     assert!(out.contains("owner: native/obs/kernels/observe.cu"), "{out}");
-    // a correct body passes (sentinels gone, values match, batch independence holds)
     let f = n.join("obs/kernels/observe.cu");
     let orig = std::fs::read_to_string(&f).unwrap();
     let body = "    long long e = (long long)blockIdx.x * blockDim.x + threadIdx.x;\n    if (e >= FTA_N_ENV) return;\n    for (int j = 0; j < FTA_OBS; j++) obs_buf_out[obs_buf_at(idx, e, j)] = state_in[state_at(e, j)];\n";
-    std::fs::write(&f, orig.replace("    // SLOT BODY: empty - fill it.\n", body)).unwrap();
+    std::fs::write(&f, orig.replacen(") {\n\n}", &format!(") {{\n{body}}}"), 1)).unwrap();
     let (ok, out2) = cargo(&n, &["test", "-p", "fta-obs", "--test", "observe"]);
-    // a body that writes env e into env 0's row too breaks batch independence
     let cross = body.replace("state_in[state_at(e, j)];", "state_in[state_at(e, j)] + (e == 0 ? state_in[state_at(FTA_N_ENV - 1, j)] * 1e-3f : 0.f);");
-    std::fs::write(&f, orig.replace("    // SLOT BODY: empty - fill it.\n", &cross)).unwrap();
+    std::fs::write(&f, orig.replacen(") {\n\n}", &format!(") {{\n{cross}}}"), 1)).unwrap();
     let (ok3, out3) = cargo(&n, &["test", "-p", "fta-obs", "--test", "observe"]);
     std::fs::write(&f, &orig).unwrap();
     assert!(ok, "correct body failed:\n{out2}");
@@ -267,7 +254,6 @@ fn empty_slot_fails_its_l1_with_sentinel() {
 fn generated_l2_outputs_l3_and_rng_call_plan() {
     let n = project().join("native");
     let rs = std::fs::read_to_string(n.join("gen/src/contract_gen.rs")).unwrap();
-    // single-kernel L1 cases give L2 its boundary outputs; the case's row becomes the run-time row
     assert!(rs.contains(r#"("sim_step", &[("physics_step/out/0", "state")]),"#), "{rs}");
     assert!(rs.contains(r#"("observe", &[("observe/out/0", "obs_buf[idx]")]),"#), "{rs}");
     assert!(rs.contains(r#"("policy_value", &[("policy_forward/out/1", "val_buf[idx]")]),"#), "{rs}");
@@ -278,11 +264,10 @@ fn generated_l2_outputs_l3_and_rng_call_plan() {
     assert!(h.contains("constexpr unsigned long long FTA_ITER_SETUP_CALLS_PER_STEP = 1ull;\nconstexpr bool FTA_ITER_SETUP_RNG_IN_REPEAT = false;"), "{h}");
     assert!(h.contains("return (ctl ? ctl->step : 0ull) * calls_per_step"), "{h}");
     let k = std::fs::read_to_string(n.join("sim/kernels/reset_done.cu")).unwrap();
-    assert!(k.contains("const FtaStepCtl* __restrict__ ctl") && k.contains("fta_rng_call(rng_<site>, ctl, idx, FTA_RESET_DONE_CALLS_PER_STEP"), "{k}");
+    let sp = std::fs::read_to_string(project().join("SPEC.md")).unwrap();
+    assert!(k.contains("const FtaStepCtl* __restrict__ ctl") && sp.contains("fta_rng_call(rng_<site>, ctl, idx, FTA_RESET_DONE_CALLS_PER_STEP"), "{k}");
 }
 
-/// A probe slot writes its RNG call number and index; three replays of the captured graph must
-/// see calls 0, 1, 2 (the device step), and the generated `Slots::l3` returns them.
 #[test]
 fn rng_call_advances_with_device_step_in_graph() {
     if Command::new("nvidia-smi").arg("-L").output().map(|o| !o.status.success()).unwrap_or(true) {
@@ -308,7 +293,7 @@ fn rng_call_advances_with_device_step_in_graph() {
     let n = dir.join("native");
     let f = n.join("algo/kernels/iter_setup.cu");
     let body = "    if (blockIdx.x == 0 && threadIdx.x == 0) {\n        rng_probe_out[0] = (float)fta_rng_call(rng_train_iteration_permutation, ctl, idx, FTA_ITER_SETUP_CALLS_PER_STEP, FTA_ITER_SETUP_RNG_IN_REPEAT);\n        rng_probe_out[1] = (float)idx;\n    }\n";
-    let src = std::fs::read_to_string(&f).unwrap().replace("    // SLOT BODY: empty - fill it.\n", body);
+    let src = std::fs::read_to_string(&f).unwrap().replacen(") {\n\n}", &format!(") {{\n{body}}}"), 1);
     std::fs::write(&f, src).unwrap();
     let vin = dir.join("verify_in");
     std::fs::create_dir_all(&vin).unwrap();
@@ -327,8 +312,6 @@ fn rng_call_advances_with_device_step_in_graph() {
     assert!(done.contains("\"errors\":{}"), "{done}\n{log}");
     let t = st::load(&dir.join("verify_out/l3.safetensors")).unwrap();
     let v = t["inv/rng_call"].f64s().unwrap();
-    // [call, idx] per iteration: fresh call number each graph replay; top-level kernel after the
-    // rollout repeat runs with idx = t_len
     assert_eq!(v, vec![0.0, 128.0, 1.0, 128.0, 2.0, 128.0], "{log}");
     let _ = std::fs::remove_dir_all(&dir);
 }

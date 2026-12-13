@@ -1,8 +1,3 @@
-//! fta-app — the native training binary (generated project; template native/templates/rl_sim).
-//! Fixed part: workers never edit it. The step structure comes from `fta_gen::ORDER` (contract),
-//! the slot launches from `slots_gen::LAUNCH`, the loop/graph/verify machinery from fta-core's
-//! runner template (`fta_core::runner`, A4): one arena, one CUDA graph per step, NVTX `fta_step`,
-//! `--fta-final` / `--fta-verify` / `--fta-train`, `FTA_OFF`, `FTA_REPLAY_MODULES`.
 mod slots_gen;
 
 use fta_core::runner::{self, BufDesc, KernelDesc, Layout, RngArg, Slots, Step};
@@ -45,13 +40,11 @@ fn order(o: &[fta_gen::OrderStep]) -> Vec<Step> {
         .collect()
 }
 
-/// The contract as the runner sees it.
 struct Program {
     bufs: Vec<BufDesc>,
     kernels: Vec<KernelDesc>,
     order: Vec<Step>,
-    /// device address of the runner's FtaStepCtl (set by Runner::new)
-    ctl: std::sync::atomic::AtomicU64,
+        ctl: std::sync::atomic::AtomicU64,
 }
 
 impl Program {
@@ -90,7 +83,6 @@ impl Slots for Program {
     }
     fn launch(&self, k: usize, base: u64, idx: i64, rng: &[RngArg], flags: u64, stream: *mut std::ffi::c_void) -> Result<(), String> {
         let b = unsafe { fta_gen::Buffers::from_base(base as *mut u8) };
-        // RngArg and fta_gen::Rng share the FtaRng layout (asserted above)
         let rng: &[fta_gen::Rng] = unsafe { std::slice::from_raw_parts(rng.as_ptr() as *const fta_gen::Rng, rng.len()) };
         let ctl = self.ctl.load(std::sync::atomic::Ordering::Relaxed) as *const u8;
         (slots_gen::LAUNCH[k])(&b, idx, rng, flags, ctl, stream)
@@ -104,14 +96,11 @@ impl Slots for Program {
     fn set_step_ctl(&self, ptr: u64) {
         self.ctl.store(ptr, std::sync::atomic::Ordering::Relaxed);
     }
-    /// L2: (truth name, buffer key) written by kernel `k` (from the contract's single-kernel L1 cases).
-    fn l2_outputs(&self, k: usize) -> Vec<(String, String)> {
+        fn l2_outputs(&self, k: usize) -> Vec<(String, String)> {
         let name = fta_gen::KERNELS[k].name;
         fta_gen::L2_OUTPUTS.iter().filter(|(n, _)| *n == name).flat_map(|(_, v)| v.iter().map(|(t, key)| (t.to_string(), key.to_string()))).collect()
     }
-    /// L3: run `iters` captured training steps and append every iteration's values of the
-    /// contract's `truth: l3/<name>` buffers (first `<buffer>_n` values when that buffer exists).
-    fn l3(&self, r: &mut runner::Runner<'_, Self>, iters: u64) -> Option<fta_core::types::Res<fta_core::io::Tensors>> {
+            fn l3(&self, r: &mut runner::Runner<'_, Self>, iters: u64) -> Option<fta_core::types::Res<fta_core::io::Tensors>> {
         if fta_gen::L3_BUFFERS.is_empty() {
             return Some(Err(fta_core::types::Error("contract declares no L3 statistics: give a buffer `truth: l3/<name>` (ep_return, ep_len, inv/<x>), optional count buffer `<buffer>_n`".into())));
         }
@@ -138,7 +127,6 @@ impl Slots for Program {
     }
 }
 
-/// Tensor values as f64 (float and integer dtypes).
 fn values(t: &fta_core::io::Tensor) -> Vec<f64> {
     let w = t.dtype.size();
     t.data

@@ -1,10 +1,3 @@
-//! Context (CUDA or CPU), named streams, events. (Task A1)
-//!
-//! `Ctx::new(Device::Auto)` picks `cuda:0` when the build has CUDA and a GPU is present, else the
-//! CPU context in which every part runs its `*_cpu` path on host memory. `FTA_DEVICE=cpu|cuda:N`
-//! overrides via [`Device::from_env`]. Streams are non-blocking; events are blocking-sync (a host
-//! wait sleeps instead of spinning) and timing-free unless asked. Cross-stream reads wait on an
-//! event (`Stream::wait`), never on the host.
 use crate::guard::{self, Kind};
 use crate::types::*;
 
@@ -15,8 +8,7 @@ pub enum Device {
     Cuda(i32),
 }
 impl Device {
-    /// `FTA_DEVICE=cpu|cuda|cuda:N`, default Auto.
-    pub fn from_env() -> Device {
+        pub fn from_env() -> Device {
         match std::env::var("FTA_DEVICE").unwrap_or_default().trim() {
             "cpu" => Device::Cpu,
             "cuda" => Device::Cuda(0),
@@ -62,8 +54,7 @@ impl Ctx {
         }
     }
 
-    /// GPUs visible to this build (0 in a CPU-only build).
-    pub fn gpu_count() -> i32 {
+        pub fn gpu_count() -> i32 {
         #[cfg(fta_cuda)]
         {
             let mut n = 0;
@@ -109,16 +100,14 @@ impl Ctx {
     pub fn is_cuda(&self) -> bool {
         !self.is_cpu()
     }
-    /// "cpu" or "cuda:N <name>"
-    pub fn describe(&self) -> String {
+        pub fn describe(&self) -> String {
         match self.device {
             Device::Cuda(i) => format!("cuda:{i} {} sm_{}{}", self.info.name, self.info.cc.0, self.info.cc.1),
             _ => "cpu".into(),
         }
     }
 
-    /// A new named stream (non-blocking w.r.t. the legacy default stream).
-    pub fn stream(&self, name: &str) -> Res<Stream> {
+        pub fn stream(&self, name: &str) -> Res<Stream> {
         let mut raw = std::ptr::null_mut();
         #[cfg(fta_cuda)]
         if self.is_cuda() {
@@ -127,8 +116,7 @@ impl Ctx {
         Ok(Stream { raw, cpu: self.is_cpu(), name: name.to_string(), borrowed: false })
     }
 
-    /// Free and total device memory in bytes (CPU: 0, 0).
-    pub fn mem_info(&self) -> Res<(usize, usize)> {
+        pub fn mem_info(&self) -> Res<(usize, usize)> {
         #[cfg(fta_cuda)]
         if self.is_cuda() {
             let (mut f, mut t) = (0usize, 0usize);
@@ -138,8 +126,7 @@ impl Ctx {
         Ok((0, 0))
     }
 
-    /// Async H2D copy of `src` into `dst` (pageable source: CUDA stages it, so this is setup-time API).
-    #[track_caller]
+        #[track_caller]
     pub fn upload<T: Pod>(&self, s: &Stream, dst: Dev<T>, src: &[T]) -> Res<()> {
         if src.len() > dst.len {
             crate::fta_bail!("upload: {} elements into a view of {}", src.len(), dst.len);
@@ -155,8 +142,7 @@ impl Ctx {
         Ok(())
     }
 
-    /// Blocking D2H copy (trapped inside a step scope).
-    #[track_caller]
+        #[track_caller]
     pub fn download<T: Pod>(&self, s: &Stream, src: Dev<T>) -> Res<Vec<T>> {
         guard::note(Kind::D2h);
         let mut out = vec![T::default(); src.len];
@@ -173,8 +159,7 @@ impl Ctx {
         Ok(out)
     }
 
-    /// Device-to-device async copy (capturable).
-    pub fn copy<T: Pod>(&self, s: &Stream, dst: Dev<T>, src: Dev<T>) -> Res<()> {
+        pub fn copy<T: Pod>(&self, s: &Stream, dst: Dev<T>, src: Dev<T>) -> Res<()> {
         assert!(src.len <= dst.len, "copy: src {} > dst {}", src.len, dst.len);
         if self.is_cpu() {
             unsafe { std::ptr::copy(src.ptr as *const T, dst.ptr as *mut T, src.len) };
@@ -186,8 +171,7 @@ impl Ctx {
         Ok(())
     }
 
-    /// Fill bytes (capturable).
-    pub fn memset<T: Pod>(&self, s: &Stream, dst: Dev<T>, byte: u8) -> Res<()> {
+        pub fn memset<T: Pod>(&self, s: &Stream, dst: Dev<T>, byte: u8) -> Res<()> {
         if self.is_cpu() {
             unsafe { std::ptr::write_bytes(dst.ptr as *mut u8, byte, dst.bytes()) };
             return Ok(());
@@ -198,8 +182,7 @@ impl Ctx {
         Ok(())
     }
 
-    /// Fill 32-bit words with `v` (capturable; used for NaN sentinels).
-    pub fn fill_u32<T: Pod>(&self, s: &Stream, dst: Dev<T>, v: u32) -> Res<()> {
+        pub fn fill_u32<T: Pod>(&self, s: &Stream, dst: Dev<T>, v: u32) -> Res<()> {
         let w = dst.bytes() / 4;
         if self.is_cpu() {
             let p = unsafe { std::slice::from_raw_parts_mut(dst.ptr as *mut u32, w) };
@@ -212,8 +195,7 @@ impl Ctx {
         Ok(())
     }
 
-    /// Whole-device sync (setup/teardown only; trapped inside a step).
-    #[track_caller]
+        #[track_caller]
     pub fn sync(&self) -> Res<()> {
         guard::note(Kind::Sync);
         #[cfg(fta_cuda)]
@@ -234,12 +216,7 @@ unsafe impl Send for Stream {}
 unsafe impl Sync for Stream {}
 
 impl Stream {
-    /// Non-owning view of a stream handle (slot launch wrappers receive the raw `cudaStream_t`;
-    /// this lets them call fta-core parts on it). Never destroys the handle.
-    ///
-    /// # Safety
-    /// `raw` must be a live stream (or null = legacy default) for the view's lifetime.
-    pub unsafe fn borrow_raw(raw: *mut std::ffi::c_void) -> Stream {
+                        pub unsafe fn borrow_raw(raw: *mut std::ffi::c_void) -> Stream {
         Stream { raw, cpu: false, name: "borrowed".into(), borrowed: true }
     }
     pub fn raw(&self) -> *mut std::ffi::c_void {
@@ -248,14 +225,12 @@ impl Stream {
     pub fn is_cpu(&self) -> bool {
         self.cpu
     }
-    /// Record a new event on this stream.
-    pub fn record(&self) -> Res<Event> {
+        pub fn record(&self) -> Res<Event> {
         let e = Event::new(false, self.cpu)?;
         self.record_into(&e)?;
         Ok(e)
     }
-    /// Re-record an existing event (no allocation; capturable).
-    pub fn record_into(&self, e: &Event) -> Res<()> {
+        pub fn record_into(&self, e: &Event) -> Res<()> {
         #[cfg(fta_cuda)]
         if !self.cpu {
             ck(unsafe { sys::fta_event_record(e.raw, self.raw) }, "cudaEventRecord")?;
@@ -263,8 +238,7 @@ impl Stream {
         let _ = e;
         Ok(())
     }
-    /// Make this stream wait for `e` on the device (no host wait).
-    pub fn wait(&self, e: &Event) -> Res<()> {
+        pub fn wait(&self, e: &Event) -> Res<()> {
         #[cfg(fta_cuda)]
         if !self.cpu {
             ck(unsafe { sys::fta_stream_wait_event(self.raw, e.raw) }, "cudaStreamWaitEvent")?;
@@ -272,8 +246,7 @@ impl Stream {
         let _ = e;
         Ok(())
     }
-    /// Host waits for all work on this stream (trapped inside a step scope).
-    #[track_caller]
+        #[track_caller]
     pub fn sync(&self) -> Res<()> {
         guard::note(Kind::Sync);
         #[cfg(fta_cuda)]
@@ -307,8 +280,7 @@ pub struct Event {
 unsafe impl Send for Event {}
 unsafe impl Sync for Event {}
 impl Event {
-    /// `timing` = usable with [`Event::elapsed_ms`].
-    pub fn new(timing: bool, cpu: bool) -> Res<Event> {
+        pub fn new(timing: bool, cpu: bool) -> Res<Event> {
         let mut raw = std::ptr::null_mut();
         #[cfg(fta_cuda)]
         if !cpu {
@@ -317,8 +289,7 @@ impl Event {
         let _ = (timing, cpu);
         Ok(Event { raw })
     }
-    /// Host waits for the event (blocking-sync: sleeps; trapped inside a step scope).
-    #[track_caller]
+        #[track_caller]
     pub fn sync(&self) -> Res<()> {
         guard::note(Kind::Sync);
         #[cfg(fta_cuda)]
@@ -327,8 +298,7 @@ impl Event {
         }
         Ok(())
     }
-    /// Non-blocking completion check.
-    pub fn done(&self) -> bool {
+        pub fn done(&self) -> bool {
         #[cfg(fta_cuda)]
         if !self.raw.is_null() {
             return unsafe { sys::fta_event_query(self.raw) } == 0;
@@ -354,7 +324,6 @@ impl Drop for Event {
     }
 }
 
-/// NVTX range push/pop (no-op on CPU builds).
 pub fn nvtx_push(name: &str) {
     #[cfg(fta_cuda)]
     {
@@ -370,8 +339,6 @@ pub fn nvtx_pop() {
     };
 }
 
-/// Pinned (page-locked) host buffer, allocated once (async_io staging, checkpoints). CPU mode:
-/// ordinary host memory.
 pub struct Pinned {
     ptr: *mut u8,
     len: usize,
@@ -410,8 +377,7 @@ impl Pinned {
     pub fn ptr(&self) -> *mut u8 {
         self.ptr
     }
-    /// Async D2H of `src` into this buffer at byte offset `at` (sanctioned in-step path).
-    pub fn d2h_async<T: Pod>(&self, s: &Stream, at: usize, src: Dev<T>) -> Res<()> {
+        pub fn d2h_async<T: Pod>(&self, s: &Stream, at: usize, src: Dev<T>) -> Res<()> {
         assert!(at + src.bytes() <= self.len, "pinned d2h overflow");
         guard::note(Kind::D2hAsync);
         if !self.cuda {
@@ -423,8 +389,7 @@ impl Pinned {
         let _ = s;
         Ok(())
     }
-    /// Async H2D from this buffer.
-    pub fn h2d_async<T: Pod>(&self, s: &Stream, at: usize, dst: Dev<T>) -> Res<()> {
+        pub fn h2d_async<T: Pod>(&self, s: &Stream, at: usize, dst: Dev<T>) -> Res<()> {
         assert!(at + dst.bytes() <= self.len, "pinned h2d overflow");
         guard::note(Kind::H2d);
         if !self.cuda {

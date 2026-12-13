@@ -1,29 +1,7 @@
-//! Build-script helper for CUDA crates (fta-core and generated module crates).
-//!
-//! ```ignore
-//! // build.rs
-//! fn main() {
-//!     let files = fta_core_build::cu_files("kernels");
-//!     match fta_core_build::toolkit() {
-//!         Some(tk) => {
-//!             fta_core_build::compile_cuda(&files, &fta_core_build::archs()).unwrap();
-//!             fta_core_build::link_runtime(&tk, &[]);
-//!             println!("cargo:rustc-cfg=fta_cuda");
-//!         }
-//!         None => println!("cargo:warning=CUDA toolkit not found: CPU-only build"),
-//!     }
-//! }
-//! ```
-//!
-//! Environment: `FTA_NO_CUDA=1` (behave as if no toolkit), `FTA_CUDA_ARCHS` (e.g. `sm_120` or
-//! `native`; default `sm_80;sm_89;sm_90;sm_120`), `CUDA_PATH` (toolkit root; else `nvcc` on PATH),
-//! `FTA_NVCC_FLAGS` (extra flags, space-separated). On Windows without `cl.exe` on PATH the MSVC
-//! environment is taken from `vcvars64.bat` (found with vswhere) once and cached in OUT_DIR.
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// Default targets: Ampere, Ada, Hopper, Blackwell consumer (the plan's first target is sm_120).
 pub const DEFAULT_ARCHS: &[&str] = &["sm_80", "sm_89", "sm_90", "sm_120"];
 
 #[derive(Debug, Clone)]
@@ -47,7 +25,6 @@ fn which(name: &str) -> Option<PathBuf> {
     std::env::split_paths(&path).map(|d| d.join(exe(name))).find(|p| p.is_file())
 }
 
-/// The CUDA toolkit, or None when absent or `FTA_NO_CUDA` is set.
 pub fn toolkit() -> Option<Toolkit> {
     println!("cargo:rerun-if-env-changed=FTA_NO_CUDA");
     println!("cargo:rerun-if-env-changed=FTA_FMAD");
@@ -64,7 +41,6 @@ pub fn toolkit() -> Option<Toolkit> {
     Some(Toolkit { include_dir: root.join("include"), nvcc, lib_dir, root })
 }
 
-/// Target archs: `FTA_CUDA_ARCHS` (`;` or `,` separated) or [`DEFAULT_ARCHS`].
 pub fn archs() -> Vec<String> {
     println!("cargo:rerun-if-env-changed=FTA_CUDA_ARCHS");
     match std::env::var("FTA_CUDA_ARCHS") {
@@ -73,7 +49,6 @@ pub fn archs() -> Vec<String> {
     }
 }
 
-/// Sorted `*.cu` files directly in `dir` (empty when the dir is missing).
 pub fn cu_files(dir: impl AsRef<Path>) -> Vec<PathBuf> {
     let dir = dir.as_ref();
     println!("cargo:rerun-if-changed={}", dir.display());
@@ -91,7 +66,6 @@ fn gencode(archs: &[impl AsRef<str>]) -> Vec<String> {
             continue;
         }
         let n = a.trim_start_matches("sm_").trim_start_matches("compute_");
-        // SASS for every arch; PTX of the newest so newer GPUs can JIT
         let code = if i + 1 == archs.len() { format!("[sm_{n},compute_{n}]") } else { format!("sm_{n}") };
         v.push("-gencode".into());
         v.push(format!("arch=compute_{n},code={code}"));
@@ -99,7 +73,6 @@ fn gencode(archs: &[impl AsRef<str>]) -> Vec<String> {
     v
 }
 
-/// MSVC environment for nvcc on Windows (empty map when cl.exe is already on PATH or off Windows).
 fn msvc_env() -> Result<BTreeMap<String, String>, String> {
     if !cfg!(windows) || which("cl").is_some() {
         return Ok(BTreeMap::new());
@@ -133,10 +106,6 @@ fn msvc_env() -> Result<BTreeMap<String, String>, String> {
     Ok(text.lines().filter_map(|l| l.split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())).collect())
 }
 
-/// Compile `files` for `archs` into the static library `<crate name>_cuda` in OUT_DIR and emit the
-/// cargo link lines for it. Include path: each file's directory, `DEP_FTA_CORE_INCLUDE` (fta-core
-/// headers, when the calling crate depends on fta-core) and the toolkit. Returns Ok(false) without
-/// a toolkit (the caller builds its CPU path). Compiles files in parallel.
 pub fn compile_cuda(files: &[PathBuf], archs: &[impl AsRef<str>]) -> Result<bool, String> {
     let Some(tk) = toolkit() else { return Ok(false) };
     if files.is_empty() {
@@ -153,7 +122,6 @@ pub fn compile_cuda(files: &[PathBuf], archs: &[impl AsRef<str>]) -> Result<bool
     inc.sort();
     inc.dedup();
     for d in &inc {
-        // headers too
         if let Ok(rd) = std::fs::read_dir(d) {
             for e in rd.flatten() {
                 if e.path().extension().map(|x| x == "cuh" || x == "h").unwrap_or(false) {
@@ -182,9 +150,6 @@ pub fn compile_cuda(files: &[PathBuf], archs: &[impl AsRef<str>]) -> Result<bool
                 s.spawn(move || -> Result<(), String> {
                     let mut c = Command::new(&tk.nvcc);
                     c.envs(env).args(["-c", "-std=c++17", "--expt-relaxed-constexpr", "-lineinfo"]).arg(if debug { "-O1" } else { "-O3" });
-                    // no implicit a*b+c contraction: the reference (numpy/torch CPU) rounds every op, and L2
-                    // must follow its trajectory bit-for-bit up to the horizon. Slots call fma() explicitly
-                    // where it is wanted. FTA_FMAD=1 restores nvcc's default.
                     if std::env::var("FTA_FMAD").map(|v| v != "1").unwrap_or(true) {
                         c.arg("--fmad=false");
                     }
@@ -222,7 +187,6 @@ pub fn compile_cuda(files: &[PathBuf], archs: &[impl AsRef<str>]) -> Result<bool
     Ok(true)
 }
 
-/// Link the CUDA runtime (static), the driver API and `extra` toolkit libraries (e.g. `cublasLt`).
 pub fn link_runtime(tk: &Toolkit, extra: &[&str]) {
     println!("cargo:rustc-link-search=native={}", tk.lib_dir.display());
     println!("cargo:rustc-link-lib=static=cudart_static");

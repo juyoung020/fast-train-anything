@@ -1,7 +1,3 @@
-//! PM sampling (cupti_pmsampling.h): device-wide hardware counters as a time series, no replay.
-//! A background thread decodes the hardware buffer every `decode_period` and evaluates samples into a
-//! flat, column-per-metric [`PmSeries`] (one `Vec<f64>` push per metric per sample, no maps).
-
 use crate::ffi::{self, ccall, Cupti};
 use crate::host::{Host, ProfilerKind};
 use std::ffi::{c_char, CString};
@@ -15,8 +11,7 @@ pub struct PmSeries {
     pub metrics: Vec<String>,
     pub start_ns: Vec<u64>,
     pub end_ns: Vec<u64>,
-    /// values[m][i] = metric m at sample i
-    pub values: Vec<Vec<f64>>,
+        pub values: Vec<Vec<f64>>,
     pub overflow: bool,
 }
 
@@ -24,8 +19,7 @@ impl PmSeries {
     pub fn len(&self) -> usize { self.start_ns.len() }
     pub fn is_empty(&self) -> bool { self.start_ns.is_empty() }
     pub fn column(&self, metric: &str) -> Option<&[f64]> { self.metrics.iter().position(|m| m == metric).map(|i| self.values[i].as_slice()) }
-    /// Time-weighted mean of `metric` over samples overlapping [t0, t1) (e.g. a kernel's span).
-    pub fn mean_over(&self, metric: &str, t0: u64, t1: u64) -> Option<f64> {
+        pub fn mean_over(&self, metric: &str, t0: u64, t1: u64) -> Option<f64> {
         let col = self.column(metric)?;
         let (mut wsum, mut w) = (0.0, 0.0);
         for i in 0..self.len() {
@@ -49,8 +43,7 @@ struct Inner {
     metric_ptrs: Vec<*const c_char>,
     _metrics: Vec<CString>,
     counter_data: Vec<u8>,
-    /// CUPTI keeps pointing at the config image after SetConfig; it must outlive sampling.
-    _config: Vec<u8>,
+        _config: Vec<u8>,
     series: Arc<Mutex<PmSeries>>,
     buf: Vec<f64>,
 }
@@ -85,7 +78,6 @@ impl Inner {
             si.sampleIndex = s;
             ccall!(self.c, cuptiPmSamplingCounterDataGetSampleInfo, &mut si).map_err(|e| e.to_string())?;
             self.host.evaluate(&self.counter_data, s, &self.metric_ptrs, &mut self.buf).map_err(|e| e.to_string())?;
-            // the first sample after start can carry an uninitialised start timestamp (seen: 2.1e18 > end)
             if si.startTimestamp > si.endTimestamp { continue; }
             series.start_ns.push(si.startTimestamp);
             series.end_ns.push(si.endTimestamp);
@@ -100,8 +92,7 @@ impl Inner {
 pub struct PmSampler { inner: Option<Inner>, stop: Arc<AtomicBool>, thread: Option<JoinHandle<(Inner, Option<String>)>>, series: Arc<Mutex<PmSeries>> }
 
 impl PmSampler {
-    /// Enable + configure + start sampling on `cfg.device_index`. A CUDA context must exist on the device.
-    pub fn start(metrics: &[&str], cfg: &PmCfg) -> Result<Self, String> {
+        pub fn start(metrics: &[&str], cfg: &PmCfg) -> Result<Self, String> {
         let c = ffi::cupti()?;
         crate::range::profiler_init()?;
         let chip = crate::range::chip_name(cfg.device_index)?;
@@ -127,7 +118,6 @@ impl PmSampler {
         sc.samplingInterval = cfg.interval_ns;
         sc.triggerMode = ffi::PM_TRIGGER_GPU_TIME_INTERVAL;
         if ccall!(c, cuptiPmSamplingSetConfig, &mut sc).is_err() {
-            // Some GPUs only support sysclk-interval triggering: convert ns -> cycles at ~2 GHz.
             sc.triggerMode = ffi::PM_TRIGGER_GPU_SYSCLK_INTERVAL;
             sc.samplingInterval = cfg.interval_ns * 2;
             ccall!(c, cuptiPmSamplingSetConfig, &mut sc).map_err(|e| e.to_string())?;
@@ -165,11 +155,9 @@ impl PmSampler {
         Ok(PmSampler { inner: None, stop, thread: Some(thread), series })
     }
 
-    /// Samples decoded so far (the decode thread appends every `decode_period`).
-    pub fn snapshot(&self) -> PmSeries { self.series.lock().unwrap_or_else(|p| p.into_inner()).clone() }
+        pub fn snapshot(&self) -> PmSeries { self.series.lock().unwrap_or_else(|p| p.into_inner()).clone() }
 
-    /// Stop, drain, disable; returns the series.
-    pub fn stop(mut self) -> Result<PmSeries, String> {
+        pub fn stop(mut self) -> Result<PmSeries, String> {
         self.stop.store(true, Ordering::Relaxed);
         let (mut inner, err) = self.thread.take().unwrap().join().map_err(|_| "pm decode thread panicked".to_string())?;
         let c = inner.c;
@@ -188,8 +176,6 @@ impl PmSampler {
     }
 }
 
-/// Every exit path that did not call `stop` (error, panic unwind) still stops and disables PM sampling,
-/// so device-wide sampling is never left running for the driver to clean up.
 impl Drop for PmSampler {
     fn drop(&mut self) {
         let Some(t) = self.thread.take() else { return };

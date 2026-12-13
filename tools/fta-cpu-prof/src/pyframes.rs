@@ -1,17 +1,7 @@
-//! Out-of-process CPython frame recovery (py-spy style), pure Rust.
-//!
 //! CPython 3.13+ places `_Py_DebugOffsets` at the start of `_PyRuntime` (in the `PyRuntime`
-//! section — `PyRuntim` on Windows PE, `.PyRuntime` on ELF). It gives the offsets of every field
 //! we need, so one reader handles 3.13 and 3.14 without version-specific struct copies.
 //! 3.10–3.12 have no debug offsets: like py-spy we carry per-version struct offset tables
-//! (`static_offsets`, Windows x64 / LLP64 layouts, measured against the official CPython
-//! 3.10/3.11/3.12 builds) and locate `_PyRuntime` through the DLL's export table.
 //! Frame chains differ per version: 3.10 walks `PyFrameObject.f_back`, 3.11/3.12 go through
-//! `tstate->cframe->current_frame` to `_PyInterpreterFrame`, 3.13+ use `tstate->current_frame`.
-//!
-//! Hot path: `stack()` does a handful of `read()`s per frame into fixed buffers; code objects
-//! are resolved once and cached by address.
-
 use std::collections::HashMap;
 
 pub trait Mem {
@@ -30,40 +20,29 @@ pub trait Mem {
     }
 }
 
-/// Where the GIL state struct is.
 #[derive(Default, Debug, Clone, Copy, PartialEq)]
 enum Gil {
     #[default]
     Unknown,
-    /// embedded in `_PyRuntime` at this offset (3.10/3.11: `_PyRuntime.ceval.gil`)
-    Runtime(u64),
-    /// pointer at this offset of `PyInterpreterState` (3.12+: `interp->ceval.gil`)
-    InterpPtr(u64),
+        Runtime(u64),
+        InterpPtr(u64),
     /// `_Py_DebugOffsets` (3.13+): `gil_holder`/`gil_locked` are offsets within `PyInterpreterState`
-    /// (`offsetof(PyInterpreterState, _gil.last_holder)` …) of the main interpreter
-    InterpRel,
+        InterpRel,
 }
 
-/// How `PyThreadState` reaches the innermost frame.
 #[derive(Default, Debug, Clone, Copy, PartialEq)]
 enum Chain {
-    /// 3.13+: `tstate->current_frame` is a `_PyInterpreterFrame*`.
-    #[default]
+        #[default]
     Direct,
-    /// 3.11/3.12: `tstate->cframe` (at `ts_current_frame`) → `_PyCFrame.current_frame` (at `cur`).
-    CFrame { cur: u64 },
-    /// 3.10: `tstate->frame` is a `PyFrameObject*` chained by `f_back`; `f_lasti` is an int
-    /// instruction index at `lasti`.
-    FrameObject { lasti: u64 },
+        CFrame { cur: u64 },
+            FrameObject { lasti: u64 },
 }
 
 #[derive(Default, Debug, Clone, Copy)]
 struct Off {
     chain: Chain,
-    /// `fr_owner` is meaningful (3.11+)
-    has_owner: bool,
-    /// extra bytes between `PyASCIIObject` and the data of a non-ASCII compact str
-    uni_compact_extra: u64,
+        has_owner: bool,
+        uni_compact_extra: u64,
     rt_interp_head: u64,
     interp_threads_head: u64,
     ts_next: u64,
@@ -85,11 +64,8 @@ struct Off {
     uni_state: u64,
     uni_length: u64,
     uni_ascii_size: u64,
-    /// 3.14+ free-threaded: `interned` is its own byte and the kind/compact/ascii bitfield is the
-    /// next 32-bit word (kind bits 0-2, compact 3, ascii 4) instead of bits 2-4/5/6
-    uni_state_split: bool,
-    /// where `struct _gil_runtime_state` lives
-    gil: Gil,
+            uni_state_split: bool,
+        gil: Gil,
     gil_holder: u64,
     gil_locked: u64,
 }
@@ -132,8 +108,7 @@ pub struct PyReader {
     o: Off,
     code_type: u64,
     codes: HashMap<u64, Option<CodeInfo>>,
-    /// (native tid, PyThreadState*)
-    tstates: Vec<(u32, u64)>,
+        tstates: Vec<(u32, u64)>,
 }
 
 impl PyReader {
@@ -176,12 +151,10 @@ impl PyReader {
             uni_length: g("un.length"),
             uni_ascii_size: g("un.asciiobject_size"),
             uni_state_split: free_threaded && minor >= 14,
-            // free-threaded builds have no GIL to hold
             gil: if free_threaded { Gil::Unknown } else { Gil::InterpRel },
             gil_holder: g("is.gil_holder"),
             gil_locked: g("is.gil_locked"),
         };
-        // sanity: offsets must be small
         for v in [o.ts_current_frame, o.co_code_adaptive, o.uni_ascii_size, o.fr_instr_ptr] {
             if v == 0 || v > 0x4000 { return Err(format!("implausible debug offsets (version {version_hex:#x})")); }
         }
@@ -189,10 +162,7 @@ impl PyReader {
     }
 
     /// CPython 3.10–3.12 (no `_Py_DebugOffsets`): `runtime` = address of the exported
-    /// `_PyRuntime`, `version_hex` = `PY_VERSION_HEX` (or `0x030X0000` if only the minor is known).
-    /// Fails (retry later) while the runtime has no interpreter yet, or if the layout does not
-    /// check out (interpreter ↔ thread-state back pointer).
-    pub fn from_table(mem: &dyn Mem, runtime: u64, version_hex: u64) -> Result<Self, String> {
+                pub fn from_table(mem: &dyn Mem, runtime: u64, version_hex: u64) -> Result<Self, String> {
         let minor = (version_hex >> 16) & 0xff;
         let o = static_offsets(minor).ok_or_else(|| format!("CPython 3.{minor}: no offset table (3.10–3.12 tables; 3.13+ use _Py_DebugOffsets)"))?;
         let interp = mem.u64(runtime + o.rt_interp_head).ok_or("cannot read _PyRuntime")?;
@@ -211,8 +181,7 @@ impl PyReader {
         format!("{}.{}.{}", (self.version_hex >> 24) & 0xff, (self.version_hex >> 16) & 0xff, (self.version_hex >> 8) & 0xff)
     }
 
-    /// Re-read the interpreter thread list (main interpreter + subinterpreters).
-    pub fn refresh_threads(&mut self, mem: &dyn Mem) -> usize {
+        pub fn refresh_threads(&mut self, mem: &dyn Mem) -> usize {
         self.tstates.clear();
         let mut interp = mem.u64(self.runtime + self.o.rt_interp_head).unwrap_or(0);
         let mut ni = 0;
@@ -225,17 +194,13 @@ impl PyReader {
                 ts = mem.u64(ts + self.o.ts_next).unwrap_or(0);
                 n += 1;
             }
-            // PyInterpreterState.next is the first field in every supported version
             interp = mem.u64(interp).unwrap_or(0);
             ni += 1;
         }
         self.tstates.len()
     }
 
-    /// GIL state now: `Some(0)` = unlocked, `Some(tid)` = held by that OS thread (a known
-    /// Python thread), `None` = GIL state not readable for this version/build.
-    /// (`last_holder` is written by `take_gil`, so while `locked` it is the current holder.)
-    pub fn gil_holder(&self, mem: &dyn Mem) -> Option<u32> {
+                pub fn gil_holder(&self, mem: &dyn Mem) -> Option<u32> {
         let base = match self.o.gil {
             Gil::Unknown => return None,
             Gil::Runtime(o) => self.runtime + o,
@@ -255,13 +220,11 @@ impl PyReader {
 
     pub fn gil_supported(&self) -> bool { self.o.gil != Gil::Unknown }
 
-    /// OS thread ids with a Python thread state (as of the last `refresh_threads`).
-    pub fn thread_ids(&self) -> Vec<u32> { self.tstates.iter().map(|t| t.0).collect() }
+        pub fn thread_ids(&self) -> Vec<u32> { self.tstates.iter().map(|t| t.0).collect() }
 
     pub fn has_thread(&self, tid: u32) -> bool { self.tstates.iter().any(|t| t.0 == tid) }
 
-    /// Python frames of OS thread `tid`, leaf first, as (code address, line).
-    pub fn stack(&mut self, mem: &dyn Mem, tid: u32, out: &mut Vec<(u64, u32)>) {
+        pub fn stack(&mut self, mem: &dyn Mem, tid: u32, out: &mut Vec<(u64, u32)>) {
         out.clear();
         let Some(&(_, ts)) = self.tstates.iter().find(|t| t.0 == tid) else { return };
         let mut frame = mem.u64(ts + self.o.ts_current_frame).unwrap_or(0);
@@ -345,9 +308,6 @@ impl PyReader {
     fn read_str(&self, mem: &dyn Mem, obj: u64) -> Option<String> {
         let len = mem.u64(obj + self.o.uni_length)?.min(4096) as usize;
         let (kind, compact, ascii) = if self.o.uni_state_split {
-            // `unsigned char interned;` then `unsigned int kind:3, compact:1, ascii:1 ...`: MSVC
-            // starts a new 4-byte unit for the bitfields, GCC/Clang pack them into the same unit
-            // right after the byte (bit 8)
             #[cfg(windows)]
             let st = mem.u32(obj + self.o.uni_state + 4)?;
             #[cfg(not(windows))]
@@ -370,13 +330,9 @@ impl PyReader {
     }
 }
 
-/// `PyThreadState.interp` (3rd pointer after prev/next) — same in 3.10–3.12.
 const TS_INTERP: u64 = 16;
 
 /// Per-version offsets for CPython without `_Py_DebugOffsets` (Windows x64 release builds,
-/// LLP64: `unsigned long thread_id` is 4 bytes). Values come from the 3.10/3.11/3.12 headers
-/// and were checked against the running interpreters (`tests/fixtures/py_offsets_probe.py`).
-/// Internal layouts are stable within a minor release (CPython ABI policy).
 fn static_offsets(minor: u64) -> Option<Off> {
     if !cfg!(windows) { return None; }
     let common = Off {
@@ -401,12 +357,12 @@ fn static_offsets(minor: u64) -> Option<Off> {
             gil_locked: 16,
             rt_interp_head: 32,
             interp_threads_head: 8,
-            ts_current_frame: 24, // PyThreadState.frame
-            ts_native_tid: 176,   // thread_id (== GetCurrentThreadId on Windows)
-            fr_previous: 24,      // f_back
-            fr_executable: 32,    // f_code
+            ts_current_frame: 24,
+            ts_native_tid: 176,
+            fr_previous: 24,
+            fr_executable: 32,
             co_filename: 104,
-            co_qualname: 112,     // co_name (no co_qualname before 3.11)
+            co_qualname: 112,
             co_linetable: 120,
             co_firstlineno: 40,
             ..common
@@ -422,11 +378,11 @@ fn static_offsets(minor: u64) -> Option<Off> {
             uni_state_split: false,
             rt_interp_head: 40,
             interp_threads_head: 16,
-            ts_current_frame: 56, // cframe
+            ts_current_frame: 56,
             ts_native_tid: 152,
-            fr_executable: 32,    // f_code
+            fr_executable: 32,
             fr_previous: 48,
-            fr_instr_ptr: 56,     // prev_instr
+            fr_instr_ptr: 56,
             fr_owner: 69,
             co_filename: 112,
             co_qualname: 128,
@@ -446,11 +402,11 @@ fn static_offsets(minor: u64) -> Option<Off> {
             uni_state_split: false,
             rt_interp_head: 40,
             interp_threads_head: 72,
-            ts_current_frame: 56, // cframe
+            ts_current_frame: 56,
             ts_native_tid: 136,
-            fr_executable: 0,     // f_code
+            fr_executable: 0,
             fr_previous: 8,
-            fr_instr_ptr: 56,     // prev_instr
+            fr_instr_ptr: 56,
             fr_owner: 70,
             co_filename: 112,
             co_qualname: 128,
@@ -463,8 +419,6 @@ fn static_offsets(minor: u64) -> Option<Off> {
     })
 }
 
-/// CPython 3.10 `co_linetable` (PEP 626): (byte-offset delta, signed line delta) pairs, line
-/// delta -128 = no line. `addr` is a byte offset into `co_code`.
 pub fn line_from_table_310(t: &[u8], first: i64, addr: i64) -> Option<i64> {
     let mut line = first;
     let mut start = 0i64;
@@ -479,7 +433,6 @@ pub fn line_from_table_310(t: &[u8], first: i64, addr: i64) -> Option<i64> {
     None
 }
 
-/// PEP 626 / 3.11+ location table → line number for code-unit offset `addrq`.
 pub fn line_from_table(t: &[u8], first: i64, addrq: i64) -> Option<i64> {
     let mut i = 0usize;
     let mut line = first;
@@ -523,7 +476,6 @@ mod tests {
     use super::*;
     #[test]
     fn linetable_310_pairs() {
-        // [0,6): +1 → first+1 ; [6,8): no line ; [8,12): +2 (relative to last real line)
         let t = [6u8, 1, 2, 0x80, 4, 2];
         assert_eq!(line_from_table_310(&t, 10, 0), Some(11));
         assert_eq!(line_from_table_310(&t, 10, 5), Some(11));
@@ -532,7 +484,6 @@ mod tests {
     }
     #[test]
     fn linetable_short_forms() {
-        // entry1: code 13 (no-column), len 2, delta +1 (svarint 2) ; entry2: code 11 (one-line, +1), len 3, 2 col bytes
         let t = [(1 << 7) | (13 << 3) | 1, 2, (1 << 7) | (11 << 3) | 2, 0, 0];
         assert_eq!(line_from_table(&t, 10, 0), Some(11));
         assert_eq!(line_from_table(&t, 10, 1), Some(11));

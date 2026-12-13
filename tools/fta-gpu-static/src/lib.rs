@@ -1,14 +1,3 @@
-//! fta-gpu-static — static CUDA kernel analysis without running anything.
-//!
-//! Input: cubin, fatbin, or a host binary (exe/dll/so) with embedded fatbins.
-//! * Resource usage (registers, stack/local, static smem, cmem, max threads, barriers)
-//!   is decoded directly from the cubin ELF (`.text.*` sh_info, `.nv.info*`,
-//!   `.nv.shared.*`, `.nv.constant*`). `cuobjdump` is used only when an image is
-//!   compressed or ELF parsing fails.
-//! * Instruction mix / spill bytes come from SASS via `nvdisasm` (optional; skipped
-//!   if the tool is missing — `ptxas -v` logs can supply spill bytes instead).
-//! * Results are cached by content hash, so repeat runs are ~free.
-
 pub mod elf;
 pub mod fatbin;
 pub mod nvinfo;
@@ -32,24 +21,18 @@ pub struct KernelStatic {
     pub reqntid: Option<[u32; 3]>,
     pub maxreg: Option<u32>,
     pub barriers: u32,
-    /// per-thread stack frame (local memory) bytes
-    pub stack_frame_b: u32,
+        pub stack_frame_b: u32,
     pub spill_load_b: u32,
     pub spill_store_b: u32,
-    /// where spill numbers come from: "sass" (static LDL/STL bytes), "ptxas", or "none"
-    pub spill_source: String,
+        pub spill_source: String,
     pub smem_static_b: u32,
-    /// driver-reserved shared memory included in the ELF section (sm_90+: 1 KiB)
-    pub smem_reserved_b: u32,
-    /// constant bank 0 (params + driver) bytes
-    pub cmem_b: u32,
+        pub smem_reserved_b: u32,
+        pub cmem_b: u32,
     pub param_b: u32,
-    /// module-level __constant__ bytes (bank 3) shared by all kernels in the cubin
-    pub user_cmem_b: u32,
+        pub user_cmem_b: u32,
     pub code_b: u64,
     pub mix: Option<sass::Mix>,
-    /// code offsets of spill/refill instructions (EIATTR 0x55 annotations), if emitted
-    #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(skip_serializing_if = "Option::is_none")]
     pub spill_sites: Option<Vec<u32>>,
     pub flags: Vec<String>,
     pub source: String,
@@ -84,8 +67,7 @@ pub struct Report {
 }
 
 impl Report {
-    /// All kernels, best (highest arch <= `prefer_sm` if given) image first per name.
-    pub fn kernels_for(&self, prefer_sm: Option<u32>) -> BTreeMap<String, &KernelStatic> {
+        pub fn kernels_for(&self, prefer_sm: Option<u32>) -> BTreeMap<String, &KernelStatic> {
         let mut m: BTreeMap<String, &KernelStatic> = BTreeMap::new();
         for c in &self.cubins {
             for k in &c.kernels {
@@ -110,16 +92,13 @@ pub struct Options {
     pub use_cache: bool,
     pub cache_dir: Option<PathBuf>,
     pub ptxas_log: Option<PathBuf>,
-    /// disassemble every image (slow on big libraries); default: only the best arch
-    pub sass_all: bool,
-    /// device SM (e.g. 120) used to pick the image to disassemble (highest arch <= target)
-    pub target_sm: Option<u32>,
+        pub sass_all: bool,
+        pub target_sm: Option<u32>,
 }
 impl Default for Options {
     fn default() -> Self { Options { sass: true, use_cache: true, cache_dir: None, ptxas_log: None, sass_all: false, target_sm: None } }
 }
 
-// ---------------------------------------------------------------- tools
 
 pub fn cuda_tool(name: &str) -> Option<PathBuf> {
     let exe = if cfg!(windows) { format!("{name}.exe") } else { name.to_string() };
@@ -158,7 +137,6 @@ fn nvdisasm(cubin: &[u8]) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&o.stdout).into_owned())
 }
 
-/// Fallback: let cuobjdump extract (and decompress) all cubins.
 fn cuobjdump_extract(path: &Path) -> Result<Vec<fatbin::Image>, String> {
     let tool = cuda_tool("cuobjdump").ok_or("cuobjdump not found")?;
     let d = tmp_dir("x");
@@ -182,7 +160,6 @@ fn cuobjdump_extract(path: &Path) -> Result<Vec<fatbin::Image>, String> {
     if out.is_empty() { Err(format!("cuobjdump -xelf failed: {}", String::from_utf8_lossy(&o.stderr))) } else { Ok(out) }
 }
 
-/// Fallback resource usage from `cuobjdump -res-usage` text.
 pub fn parse_res_usage(text: &str) -> Vec<KernelStatic> {
     let mut out = Vec::new();
     let mut arch = 0;
@@ -206,20 +183,17 @@ pub fn parse_res_usage(text: &str) -> Vec<KernelStatic> {
     out
 }
 
-// ---------------------------------------------------------------- core
 
 fn triple(a: &nvinfo::Attr) -> Option<[u32; 3]> {
     Some([a.u32_at(0)?, a.u32_at(1).unwrap_or(1), a.u32_at(2).unwrap_or(1)])
 }
 
-/// Decode one cubin image (direct ELF parse).
 pub fn analyze_cubin(data: &[u8], arch_hint: u32, want_sass: bool) -> Result<CubinReport, String> {
     let e = elf::Elf::parse(data)?;
     if e.machine != elf::EM_CUDA { return Err(format!("ELF machine {} is not EM_CUDA", e.machine)); }
     let arch = if arch_hint != 0 { arch_hint } else { e.sm_arch() };
     let mut rep = CubinReport { arch, ..Default::default() };
 
-    // global .nv.info: per-symbol FRAME_SIZE / MAX_STACK_SIZE / REGCOUNT
     let mut frame: BTreeMap<String, u32> = BTreeMap::new();
     let mut regcount: BTreeMap<String, u32> = BTreeMap::new();
     if let Some(s) = e.section(".nv.info") {
@@ -243,7 +217,6 @@ pub fn analyze_cubin(data: &[u8], arch_hint: u32, want_sass: bool) -> Result<Cub
     let mut kernels = Vec::new();
     for s in &e.sections {
         let Some(name) = s.name.strip_prefix(".text.") else { continue };
-        // only entry kernels have a .nv.info.<name> section with EIATTR records
         let info = e.section(&format!(".nv.info.{name}"));
         let Some(info) = info else { continue };
         let mut k = KernelStatic { name: name.to_string(), arch, source: "elf".into(), spill_source: "none".into(), ..Default::default() };
@@ -295,7 +268,6 @@ pub fn analyze_cubin(data: &[u8], arch_hint: u32, want_sass: bool) -> Result<Cub
                             k.spill_store_b = m.spill_st_bytes as u32;
                             k.spill_source = "elf-annotations+sass".into();
                         } else {
-                            // no annotations: all local traffic is an upper bound on spills
                             k.spill_load_b = m.ldl_bytes as u32;
                             k.spill_store_b = m.stl_bytes as u32;
                             k.spill_source = "sass-upper-bound".into();
@@ -311,7 +283,6 @@ pub fn analyze_cubin(data: &[u8], arch_hint: u32, want_sass: bool) -> Result<Cub
     Ok(rep)
 }
 
-/// Heuristic flags; call after spill numbers are final.
 pub fn flag(k: &mut KernelStatic) {
     let mut f = Vec::new();
     if k.spill_load_b > 0 || k.spill_store_b > 0 {
@@ -341,7 +312,6 @@ pub fn flag(k: &mut KernelStatic) {
     k.flags = f;
 }
 
-/// Overlay authoritative spill/stack numbers from a ptxas -v log.
 pub fn apply_ptxas(rep: &mut Report, entries: &[ptxas::PtxasEntry]) {
     for c in &mut rep.cubins {
         for k in &mut c.kernels {
@@ -359,9 +329,7 @@ pub fn apply_ptxas(rep: &mut Report, entries: &[ptxas::PtxasEntry]) {
     }
 }
 
-// ---------------------------------------------------------------- cache
 
-/// FNV-1a 64 over 8-byte words (fast enough: ~GB/s) + length.
 pub fn content_hash(b: &[u8]) -> String {
     let mut h: u64 = 0xcbf29ce484222325;
     let mut ch = b.chunks_exact(8);
@@ -382,7 +350,6 @@ pub fn default_cache_dir() -> PathBuf {
     base.join("fta-prof").join("static")
 }
 
-// ---------------------------------------------------------------- entry points
 
 pub fn analyze_path(path: &Path, opt: &Options) -> Result<Report, String> {
     let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -416,12 +383,10 @@ fn analyze_bytes(bytes: &[u8], path: &Path, opt: &Options) -> Result<Report, Str
     if images.iter().any(|i| i.compressed) || images.is_empty() {
         match cuobjdump_extract(path) {
             Ok(x) => { images.retain(|i| !i.compressed); if images.is_empty() { images = x; } else {
-                // keep direct images, add decompressed ones not already present
                 for i in x { if !images.iter().any(|j| j.data == i.data) { images.push(i); } } } }
             Err(e) => { warnings.push(format!("compressed/absent cubins and fallback failed: {e}")); images.retain(|i| !i.compressed); }
         }
     }
-    // analyze images in parallel (nvdisasm is the slow part)
     let archs: Vec<u32> = images.iter().map(|i| i.arch).collect();
     let sass_arch = opt.target_sm
         .and_then(|t| archs.iter().copied().filter(|&a| a <= t).max())
@@ -438,7 +403,6 @@ fn analyze_bytes(bytes: &[u8], path: &Path, opt: &Options) -> Result<Report, Str
         match r {
             Ok(mut c) => { for k in &mut c.kernels { flag(k); } cubins.push(c) }
             Err(err) => {
-                // last resort: cuobjdump -res-usage on this image
                 let mut c = CubinReport { arch: img.arch, origin: img.origin.clone(), warnings: vec![format!("elf parse failed: {err}")], ..Default::default() };
                 if let Some(t) = cuda_tool("cuobjdump") {
                     let d = tmp_dir("ru"); let f = d.join("k.cubin");
@@ -458,8 +422,6 @@ fn analyze_bytes(bytes: &[u8], path: &Path, opt: &Options) -> Result<Report, Str
     Ok(Report { path: path.display().to_string(), hash: String::new(), cubins, cached: false })
 }
 
-/// Attach static info to the session's kernels (by mangled name; also matches demangled
-/// names that contain the mangled identifier's base name) and emit findings.
 pub fn collect(paths: &[PathBuf], opt: &Options, sink: &mut Session) -> Result<(), String> {
     let sm = if sink.meta.sm.0 > 0 { Some(sink.meta.sm.0 * 10 + sink.meta.sm.1) } else { None };
     let mut opt = opt.clone();

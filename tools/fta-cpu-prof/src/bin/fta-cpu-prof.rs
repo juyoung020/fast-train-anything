@@ -1,7 +1,3 @@
-//! fta-cpu-prof CLI.
-//!   fta-cpu-prof run [--hz N] [--secs S] [--out DIR] [--backend auto|user|etw] -- <cmd...>
-//!   fta-cpu-prof attach --pid P [--secs S] [--hz N] [--out DIR]     (Enter or Ctrl-C-free stop: type "stop")
-//! Writes DIR/cpu_report.json, DIR/cpu.folded, DIR/cpu_wait.folded, DIR/session.json; prints a short summary.
 use fta_cpu_prof::{BackendPref, Cfg, Target};
 use std::time::Duration;
 

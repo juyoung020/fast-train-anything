@@ -6,17 +6,34 @@
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-13
+
 ### Added
+- 살아 있는 스펙: 프로젝트마다 영어 `SPEC.md` 하나(지금 사실만, 이력은 git)와 재현 가능한 코드 `spec/steps/`. `tfa spec check` 가 step 을 모두 실행하고 step 없는 주장·고아 step·안 쓰는 용어·피할 말·과거형 잔재·처리된 변경 요청을 실패로 잡음. `tfa contract request` 로 계약 이탈을 변경 요청으로 남김, spec-keeper 역할.
+- 용어집: FTA 용어집 `GLOSSARY.md`(핵심 철학 8개, 용어마다 고정 id·정의·피할 말)와 과제별 용어집(`SPEC.md` `## Glossary`), `tfa glossary check`.
+- 첫 사용 자동 구성(`tfa bootstrap`, baseline·go·native new·세션 시작 훅에서 호출): 저장소 언어·빌드에 맞춘 SPEC.md·spec/steps·용어집·주석 금지 설정, 덮어쓰지 않고 여러 번 실행해도 같음.
+- `tfa contract check`: 설계를 좌우하는 미지수(`unknowns:`)의 측정값·위치, 다른 모듈이 읽는 버퍼의 `units:`(raw/scaled), 카운터의 `mutated_by:`, 커널 `resources:` 대 장치 한도(sm_120 블록당 99 KB)를 검사.
+- `tfa baseline --external-oracle "<cmd>"`: 기존 프로그램의 자체 검사 명령을 정답 출처로 등록(제자리 수정 모드 없음).
+- `tfa report --native`: 커널별 예측 대 실측을 SPEC.md `## Measurements` 에 되쓰고 `kernels.svg` 그림을 만듦, 열린 변경 요청이 있으면 끝나지 않음으로 보고.
+- `tfa native lint` 규칙 `comment`(프로젝트 코드 주석 금지)와 `module-import`(모듈 사이 임포트 금지).
+- FTA 자체 `SPEC.md`: 다음 작업을 변경 요청 21개로(검증 도구 포트폴리오와 증명 단계, 변이 검사, 하한 차이 전략, 방어 코드 금지 등).
 - 이론 우선 설계: 계획 단계에서 `tfa sol`의 하한과 GPU별 보정 예측값(`predicted_us`)으로 커널마다 설계를 골라 계약서와 칸 머리에 적음. 끝 측정의 예측 대비 실측으로 모델 상수를 자동 보정(`calib/<gpu>.json`).
 - `tfa onto update <url>[@sha]` / `--refresh`: 저장소 추가·갱신을 한 명령으로(고정 커밋 → 에이전트용 꾸러미 → 근거 검사·중복 거부 → 카드 배치 → 메뉴·증분 색인 → `validate --strict`·coverage·검색 평가가 나빠지면 통째로 되돌림). `tfa onto place`.
 - 에이전트별 토큰·비용을 `flow.json`에 기록.
 - C/C++ 레퍼런스 기록기: 빌드 플래그 훅(`-finstrument-functions`)과 작은 런타임으로 사용자 소스를 고치지 않고 정답·난수·저정밀·보류 시드·지평·측정을 남김. JSBSim은 속성 트리를 상태로 기록. JSBSim 1.3.0 F-16 4대와 C++ 진자 평가 과제로 확인(기록한 난수로 재실행 시 비트 단위 동일).
 - 기록기가 실제 사용자 코드 형태를 받음: PyTorch PPO(`nn.Module`·optim·torch 난수), 클래스형 환경·에이전트, numpy 전역 난수와 Python `random`, 큰 함수 하나로 된 학습 루프. 평가 과제 4개(`torch_ppo`, `class_ppo`, `legacy_rng_ppo`, `bigloop_ppo`) 추가, 7개 모두 `tfa baseline` 통과.
-- `tfa onto update`: 저장소 추가·갱신을 한 명령으로. 커밋 고정 fetch → 에이전트 작업 꾸러미 → 근거(경로·심볼) 검사·옛 id 치환·새 id 중복 거부 → 카탈로그·빌드·카드·배치·증분 임베딩 → `validate --strict`·coverage·검색 평가 게이트, 실패 시 통째로 되돌림. `--refresh <repo>|all` 로 기존 기록 재고정.
 - `tfa onto place`: 부품이 품지 않은 `part:` 배치를 칸/도구/`none` 으로 옮기고 `ontology/cards/parts_backlog.yaml` 에 기록, 칸 종류 주인 카드의 `none` 거부를 다른 카드에도 적용.
 - `tfa onto search --include-inactive`, `--per-chunk`; `tfa onto eval --include-inactive`.
+- `fta-prof run --mode deep`: 소스 줄 합계(`metrics.json` 의 `hot_lines`, 보고서 `hot-line` 항목; 커널의 모든 PC 표본을 `file:line` 으로 합침), `--skip-launches N`(초기화·찬 캐시 실행을 건너뛰고 측정), `--hot-pcs`(기본 8 → 32), `--hot-lines`(기본 20). MCP `fta_prof_run` 에도 같은 인자.
+- `tfa card <module> --all`: 기본 출력은 아직 적용할 기법만(`none`/`v2` 와 fta-core 부품·생성기·하네스가 이미 품은 기법은 개수만).
+- `tfa onto search`: 임베딩 모델·색인이 없으면 BM25 단어 검색으로 대신함. 온톨로지 조각을 임시 폴더에 캐시(파일이 바뀔 때만 다시 읽음, 호출당 약 1.2초 → 0.03초).
+- `.mcp.json` 에 `fta-prof mcp` 서버 등록.
 
 ### Fixed
+- `fta-prof` 루프라인이 텐서 코어 커널을 FP32 FLOP 만 보고 `latency` 로 오분류하던 문제: 텐서 파이프 사용률로 `compute(tensor)` 판정, 보고서에 `tensor %` 열. `compute-bound` 규칙도 텐서 파이프를 봄.
+- `fta-prof` 실시간 스텝 감지가 사후 분석과 다른 주기 문턱(0.9)과 NVTX 규칙을 쓰고 처음 8개 커널에서 주기를 영구 고정해 안쪽 루프를 한 스텝으로 잡던 문제: 사후 분석과 같은 함수(0.995, `step|iter|train|epoch`)를 쓰고 커널이 두 배로 쌓일 때마다 다시 판정.
+- `fta-prof launch`/`attach`: 실행 기록을 현재 폴더 대신 사용자별 폴더(`%LOCALAPPDATA%\fta-prof\launch`, `~/.cache/fta-prof/launch`)에 두고 끝난 프로세스 기록은 청소, 기록이 없으면 시작하자마자 경고, CPU 표본이 없을 때 이전 창의 GPU 이벤트가 섞이던 창 시작 시각을 추적을 켠 시각으로.
+- `tfa doctor`: R610+ 드라이버의 GPU 카운터 권한 안내를 NVIDIA App 경로로, `--fix` 의 모델 받기 실패 이유를 보여 줌, `nvcc --version` 중복 호출.
 - 온톨로지: 배치 검사(`card coverage --placement`) 실패 291건, 가짜 커밋 17건과 깨진 이중 URL, 칸 메뉴로 새던 기법 70쌍, 생성기 허위 배치(`validate --strict`가 이제 잡음).
 - `fta-prof`: RTX 50 계열에서 깊은 측정 카운터 세트가 통째로 거부되던 문제(거부 시 지표별로 골라 남김), CUDA graph 안 복사 레코드의 엉터리 타임스탬프로 스텝·임계 경로가 깨지던 문제, 계약 커널 이름 매칭.
 - 가장 빠른 빌드로 되돌릴 때 작업트리가 남아 느린 작업이 다시 합쳐지던 문제.
@@ -31,6 +48,8 @@
 - `__init__` 전의 `nn.Module`을 읽다 멈추던 문제, 호출마다 인자 형태가 다른 함수의 저정밀 재실행.
 
 ### Changed
+- FTA 코드의 주석을 모두 지움(uncomment, 약 4,600개). 명령줄 도움말은 `help`/`about` 속성으로.
+- 작업자는 빌드·테스트를 강제받지 않음(수리만), 생성 코드에 주석 없음; 칸의 설계·예측·기법 목록은 SPEC.md `## Kernel slots` 로. 없는 예제 경로를 테스트 픽스처로 바로잡음.
 - 기본 흐름에서 에이전트는 설계를 한 번만 씀: 빌드·테스트·검증·시간 측정·프로파일 금지. 끝 점검(빌드 → verify → 측정)은 하네스가 기계로 한 번. 수리는 기본으로 끔(`--max-repairs`, `--speed-repairs`로 켬), 에이전트는 프로파일러 출력을 읽지 않음.
 - 온톨로지: 대표 제목을 `TECHNIQUES.md` 정본에서 가져옴, 칸 메뉴 칸당 20개, 검색은 기법당 한 줄이고 `none`/`v2` 배치는 기본 제외, 어휘는 `vocab.yaml` 하나에서 생성.
 
@@ -82,7 +101,6 @@
 - README: 제품 목표, 원칙, 흐름, 현재 상태와 실측값, 범위.
 
 ### Removed
-- 범위에서 사용자의 카트 RL 학습을 뺌(평가 세트에도 넣지 않음).
 - 카드 체크리스트 명령(`card init/check`, `facts`)과 Python 카드 생성 스크립트.
 - 하한 지연 측정기의 Python 판(Rust로 옮김).
 - 저장소에서 빌드 산출물(`target/`)과 Python 캐시 추적을 뺌.
@@ -98,5 +116,6 @@
 - 정확성 검사 테스트가 라이브러리 빌드 여부에 따라 흔들리던 문제.
 - 훅 테스트가 임시 폴더에 남은 `.tfa`에 영향받던 문제.
 
-[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/juyoung020/fast-train-anything/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/juyoung020/fast-train-anything/releases/tag/v0.3.0

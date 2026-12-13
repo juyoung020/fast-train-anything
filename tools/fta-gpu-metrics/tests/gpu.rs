@@ -1,11 +1,5 @@
-//! GPU tests. Run only with FTA_GPU_TESTS=1:
-//!   FTA_GPU_TESTS=1 cargo test -p fta-gpu-metrics --test gpu -- --nocapture --test-threads=1
 //! Counter-based tests need GPU performance-counter permission (admin, or on Windows the NVIDIA App
 //! "Manage GPU Performance Counters" = all users; on Linux `NVreg_RestrictProfilingToAdminUsers=0`).
-//! Whether permission exists is decided once by asking `ncu` (the reference tool). Only when ncu is
-//! also denied do counter tests print SKIP; if ncu has access, any permission error or wrong value of
-//! ours FAILS the test.
-
 use std::collections::BTreeMap;
 use std::process::Command;
 use std::sync::OnceLock;
@@ -30,7 +24,6 @@ fn ncu() -> &'static str { if cfg!(windows) { "ncu.bat" } else { "ncu" } }
 
 fn out_text(o: &std::process::Output) -> String { format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)) }
 
-/// Some(true) = counters accessible (ncu profiled a kernel), Some(false) = ERR_NVGPUCTRPERM, None = no ncu.
 fn counters_allowed() -> Option<bool> {
     static A: OnceLock<Option<bool>> = OnceLock::new();
     *A.get_or_init(|| {
@@ -41,7 +34,6 @@ fn counters_allowed() -> Option<bool> {
     })
 }
 
-/// Fixture output: `key=value` lines -> map.
 fn kv(t: &str) -> BTreeMap<String, f64> {
     t.lines().filter_map(|l| l.split_once('=')).filter_map(|(k, v)| Some((k.trim().to_string(), v.split_whitespace().next()?.parse().ok()?))).collect()
 }
@@ -57,11 +49,6 @@ fn probe_measures_peaks() {
     assert!(d.fp32_flops > 0.4 * spec.fp32_flops && d.fp32_flops < 1.15 * spec.fp32_flops);
 }
 
-/// Compare 5 key metrics of the fixture kernel with `ncu --csv` within ±5 %. Both sides flush caches
-/// between replay passes and run at the GPU's own clocks (`--clock-control none`).
-/// The fixture copies 1 GiB so the part of the writes still dirty in L2 at range end (up to one L2) is a
-/// small share of DRAM write bytes; single runs still jitter (ncu's first run is often an outlier), so the check uses
-/// the median of per-pair ours/ncu ratios over `RUNS` alternating runs.
 #[test]
 fn range_profiler_matches_ncu() {
     if !gpu() { eprintln!("FTA_GPU_TESTS!=1; skipping"); return; }
@@ -69,9 +56,6 @@ fn range_profiler_matches_ncu() {
         "gpu__time_duration.sum", "dram__bytes_op_read.sum", "dram__bytes_op_write.sum",
         "smsp__inst_executed.sum", "l1tex__t_sectors_pipe_lsu_mem_global_op_ld.sum",
     ];
-    // Ours and ncu alternate so both see the same GPU state (clock / memory P-state, other GPU users on
-    // this machine): run-to-run kernel time was bimodal (2.83 vs 3.26 ms for the same launch). Each metric is
-    // judged on the median of the per-pair ratios.
     const RUNS: usize = 7;
     let allowed = counters_allowed();
     let fx = fixture();
@@ -109,8 +93,6 @@ fn range_profiler_matches_ncu() {
     assert!(bad.is_empty(), "outside ±5 %: {bad:?}");
 }
 
-/// SASS metrics (binary patching, instruction level): per-kernel sums of the per-PC records equal ncu's
-/// instruction counters exactly, and every PC of the kernel has a record.
 #[test]
 fn sass_metrics_match_ncu() {
     if !gpu() { eprintln!("FTA_GPU_TESTS!=1; skipping"); return; }
@@ -157,7 +139,6 @@ fn pc_sampling_produces_stalls() {
     assert!(total > 100.0, "too few PC samples: {total}");
     let line = t.lines().find(|l| l.starts_with("kernel=fta_copy")).expect("fta_copy kernel in PC samples");
     assert!(!line.contains("None"), "{line}");
-    // stall histogram lines "  reason=fraction" follow the kernel line and sum to 1
     let fr: f64 = t.lines().skip_while(|l| !l.starts_with("kernel=fta_copy")).skip(1).take_while(|l| l.starts_with("  ")).filter_map(|l| l.trim().split_once('=')?.1.parse::<f64>().ok()).sum();
     assert!((fr - 1.0).abs() < 0.02, "stall fractions sum to {fr}");
 }
@@ -176,7 +157,6 @@ fn pm_sampling_produces_series() {
     assert!(o.status.success(), "{t}");
     let n = kv(&t).get("samples").copied().unwrap_or(0.0);
     assert!(n >= 20.0, "too few PM samples: {n}");
-    // 200 launches of a 128 MiB copy keep DRAM busy: the peak sample must show real DRAM traffic
     let dram = t.lines().find(|l| l.starts_with("dram__throughput")).expect("dram series");
     let mx: f64 = dram.split("max=").nth(1).and_then(|s| s.split_whitespace().next()).and_then(|s| s.parse().ok()).unwrap();
     assert!(mx > 30.0 && mx <= 100.5, "dram throughput max {mx}%");

@@ -1,11 +1,3 @@
-//! fused_adamw + muon parts (device side `kernels/optim.cu`). (A3)
-//!
-//! [`FusedAdamW::step`] is one kernel over the flat fp32 buffers: global grad norm (deterministic
-//! per-block partials, software grid barrier), clip, non-finite skip, AdamW with decoupled weight
-//! decay and bias correction, the bf16 weight copy the next forward reads, and grad zeroing. lr,
-//! step, schedule and the last norm live in a device struct ([`AdamHyper`]) in the arena, so the
-//! captured graph always reads current values. [`Muon`] orthogonalises 2-D matrices with
-//! Newton-Schulz on bf16 tensor cores (gemm_lt).
 use crate::gemm::{Epilogue, GemmLt, GemmSpec, LtHandle, Ty};
 use crate::reduce;
 use crate::stream::{Ctx, Stream};
@@ -19,16 +11,11 @@ pub struct AdamHyper {
     pub beta2: f32,
     pub eps: f32,
     pub wd: f32,
-    /// <= 0: no clipping
-    pub max_norm: f32,
-    /// gradient unscale factor (1 = none)
-    pub grad_scale: f32,
-    /// out: pre-clip global grad norm of the last step
-    pub last_norm: f32,
-    /// completed steps
-    pub step: u64,
-    /// > 0: lr_t = lr * max(0, 1 - step/anneal)
-    pub anneal: u64,
+        pub max_norm: f32,
+        pub grad_scale: f32,
+        pub last_norm: f32,
+        pub step: u64,
+        pub anneal: u64,
     pub skip_nonfinite: u32,
     pub skipped: u32,
     pub bar_count: u32,
@@ -73,8 +60,7 @@ pub struct FusedAdamW {
     pub grid: usize,
 }
 impl FusedAdamW {
-    /// `n` = flat parameter count. Grid = co-resident blocks (required by the grid barrier).
-    pub fn new(ctx: &Ctx, n: usize) -> FusedAdamW {
+        pub fn new(ctx: &Ctx, n: usize) -> FusedAdamW {
         #[cfg(fta_cuda)]
         if ctx.is_cuda() {
             let g = unsafe { fta_adamw_grid(ctx.info.sm_count) } as usize;
@@ -83,12 +69,10 @@ impl FusedAdamW {
         let _ = ctx;
         FusedAdamW { n, grid: 1 }
     }
-    /// fp32 partials needed (arena slot).
-    pub fn ws_len(&self) -> usize {
+        pub fn ws_len(&self) -> usize {
         self.grid.max(1)
     }
-    /// One update. `pq` (bf16 copy) optional; `ctl` gets the non-finite flag.
-    #[allow(clippy::too_many_arguments)]
+        #[allow(clippy::too_many_arguments)]
     pub fn step(&self, ctx: &Ctx, s: &Stream, p: Dev<f32>, g: Dev<f32>, m: Dev<f32>, v: Dev<f32>, pq: Option<Dev<bf16>>, hyper: Dev<AdamHyper>, ws: Dev<f32>, ctl: Option<Dev<StepCtl>>) -> Res<()> {
         assert!(p.len >= self.n && g.len >= self.n && m.len >= self.n && v.len >= self.n && ws.len >= self.ws_len());
         if ctx.is_cpu() {
@@ -111,7 +95,6 @@ impl FusedAdamW {
     }
 }
 
-/// CPU reference (same formula and operation order; f64 norm). Returns true when skipped.
 pub fn adamw_cpu(p: &mut [f32], g: &mut [f32], m: &mut [f32], v: &mut [f32], mut pq: Option<&mut [bf16]>, h: &mut AdamHyper) -> bool {
     let gs = h.grad_scale;
     let norm = (g.iter().map(|&x| ((x * gs) as f64).powi(2)).sum::<f64>()).sqrt() as f32;
@@ -144,26 +127,20 @@ pub fn adamw_cpu(p: &mut [f32], g: &mut [f32], m: &mut [f32], v: &mut [f32], mut
     false
 }
 
-/// Newton-Schulz coefficient sets (planner copies the reference's set).
 pub mod ns {
-    /// Keller Jordan's quintic (a, b, c), the same for every iteration.
-    pub const QUINTIC: (f32, f32, f32) = (3.4445, -4.7750, 2.0315);
+        pub const QUINTIC: (f32, f32, f32) = (3.4445, -4.7750, 2.0315);
     pub fn quintic(iters: usize) -> Vec<(f32, f32, f32)> {
         vec![QUINTIC; iters]
     }
 }
 
-/// Per-matrix lr scaling (match the reference).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum MuonScale {
     None,
-    /// max(1, rows/cols)^0.5
-    Keller,
-    /// 0.2 * sqrt(max(rows, cols))
-    Moonlight,
+        Keller,
+        Moonlight,
 }
 
-/// One 2-D parameter matrix inside the flat buffer (row-major).
 #[derive(Clone, Copy, Debug)]
 pub struct MuonMat {
     pub offset: usize,
@@ -171,17 +148,12 @@ pub struct MuonMat {
     pub cols: usize,
 }
 
-/// Scratch for Muon (arena slots; sizes from [`Muon::scratch_len`]).
 #[derive(Clone, Copy)]
 pub struct MuonScratch {
-    /// fp32, max matrix elements
-    pub u: Dev<f32>,
-    /// fp32 [1]
-    pub sumsq: Dev<f32>,
-    /// fp32, reduce::workspace_len(max elements)
-    pub red_ws: Dev<f32>,
-    /// bf16, max matrix elements (x, x2); max s*s (a, b)
-    pub x: Dev<bf16>,
+        pub u: Dev<f32>,
+        pub sumsq: Dev<f32>,
+        pub red_ws: Dev<f32>,
+        pub x: Dev<bf16>,
     pub x2: Dev<bf16>,
     pub a: Dev<bf16>,
     pub b: Dev<bf16>,
@@ -205,7 +177,6 @@ impl Muon {
         let mut plans = vec![];
         for mm in &mats {
             let (s, l) = (mm.rows.min(mm.cols), mm.rows.max(mm.cols));
-            // X: s x l. A = X X^T (s x s); B = c*A*A + b*A; X' = B X + a X  (Gram side = min dim)
             plans.push([
                 GemmLt::plan(ctx, h, GemmSpec::bf16(s, s, l, true, Ty::Bf16, Epilogue::Default), None, None)?,
                 GemmLt::plan(ctx, h, GemmSpec::bf16(s, s, s, false, Ty::Bf16, Epilogue::Default), None, None)?,
@@ -214,8 +185,7 @@ impl Muon {
         }
         Ok(Muon { mats, coeffs, mu, nesterov, lr, wd, scale, plans })
     }
-    /// (max matrix elements, max s*s)
-    pub fn scratch_len(&self) -> (usize, usize) {
+        pub fn scratch_len(&self) -> (usize, usize) {
         let e = self.mats.iter().map(|m| m.rows * m.cols).max().unwrap_or(0);
         let s = self.mats.iter().map(|m| m.rows.min(m.cols).pow(2)).max().unwrap_or(0);
         (e, s)
@@ -227,9 +197,7 @@ impl Muon {
             MuonScale::Moonlight => 0.2 * (m.rows.max(m.cols) as f32).sqrt(),
         }
     }
-    /// Momentum (+nesterov), Frobenius normalise, NS iterations on tensor cores, decoupled weight
-    /// decay and the scaled update; grads zeroed; bf16 copy written.
-    #[allow(clippy::too_many_arguments)]
+            #[allow(clippy::too_many_arguments)]
     pub fn step(&self, ctx: &Ctx, h: &LtHandle, s: &Stream, p: Dev<f32>, g: Dev<f32>, mom: Dev<f32>, pq: Option<Dev<bf16>>, sc: &MuonScratch) -> Res<()> {
         if ctx.is_cpu() {
             let (pv, gv, mv) = unsafe { (p.host_mut(), g.host_mut(), mom.host_mut()) };
@@ -270,7 +238,6 @@ impl Muon {
     }
 }
 
-/// CPU reference for one matrix (bf16 rounding at the same points as the device).
 #[allow(clippy::too_many_arguments)]
 pub fn muon_cpu(p: &mut [f32], g: &mut [f32], buf: &mut [f32], rows: usize, cols: usize, coeffs: &[(f32, f32, f32)], mu: f32, nesterov: bool, lr: f32, wd: f32, scale: f32) {
     let n = rows * cols;

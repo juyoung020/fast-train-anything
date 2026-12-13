@@ -1,14 +1,3 @@
-//! `tfa card coverage --placement` — Task E2. Interface: skills/training-fast-anything/interfaces.md §6.
-//!
-//! Checks `ontology/cards/placement/<module>.yaml` against the v1 cards and `vocab.yaml`:
-//! - every id of `cards/<module>.md` is placed exactly once in `placement/<module>.yaml`, no extra ids
-//! - `part:` / `generator:` / `slot:` / `harness:` names are vocab words, `repair:` is an fta-prof rule id
-//! - `part:<p>` ids are in `parts/<p>.yaml` `embeds` (once that part yaml exists; missing yamls are listed as pending)
-//! - cross-card consistency: `v2` (LLM-only) must not be applied in v1 by another card, and a
-//!   `harness:<tool>` technique is technique-wide (same tool, never `none`, in every card placing it),
-//!   and a slot kind's owner card (vocab `slot_kinds[].module`) vetoes: what it places `none` may not
-//!   reach that kind's menu through another card.
-//!   Other differences (e.g. `slot:integrator` in sim, `none` in policy) are module-local and allowed.
 use crate::native_cli::{paths, CardCoverageArgs, Env, MODULES};
 use crate::placement_types::{load_placement, Place, Placement, Vocab};
 use crate::unit::Outcome;
@@ -31,7 +20,6 @@ fn quoted(s: &str) -> Vec<String> {
     v
 }
 
-/// fta-prof finding rule ids (`analyze::RULE_IDS` ∪ keys of `techniques::RULES`), read from its source at build time.
 pub fn fta_prof_rules() -> BTreeSet<String> {
     let mut r: BTreeSet<String> = FTA_PROF_ANALYZE
         .split("pub const RULE_IDS")
@@ -45,7 +33,6 @@ pub fn fta_prof_rules() -> BTreeSet<String> {
     r
 }
 
-/// fta-prof `techniques::RULES`: rule id -> technique ids.
 pub fn fta_prof_mapping() -> BTreeMap<String, Vec<String>> {
     let body = FTA_PROF_TECHNIQUES.split("pub const RULES").nth(1).and_then(|t| t.split("\n];").next()).unwrap_or("");
     body.lines()
@@ -56,14 +43,12 @@ pub fn fta_prof_mapping() -> BTreeMap<String, Vec<String>> {
         .collect()
 }
 
-/// ids listed as `- [ ] <id>` in `ontology/cards/<module>.md`
 pub fn card_ids(root: &Path, module: &str) -> Res<Vec<String>> {
     let p = root.join(format!("ontology/cards/{module}.md"));
     let s = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
     Ok(s.lines().filter_map(|l| l.strip_prefix("- [ ] ")).filter_map(|l| l.split_whitespace().next()).map(String::from).collect())
 }
 
-/// All `placement/<module>.yaml` that exist, by module.
 pub fn load_all(dir: &Path) -> Res<BTreeMap<String, Vec<Placement>>> {
     let mut m = BTreeMap::new();
     for md in MODULES {
@@ -91,8 +76,7 @@ pub struct Report {
     pub not_embedded: Vec<String>,
     pub parts_pending: Vec<String>,
     pub conflicts: Vec<String>,
-    /// ids placed differently across cards in an allowed (module-local) way
-    pub module_local_differences: usize,
+        pub module_local_differences: usize,
 }
 impl Report {
     pub fn ok(&self) -> bool {
@@ -100,7 +84,6 @@ impl Report {
     }
 }
 
-/// `root`: holds `ontology/cards/<module>.md`; `vocab`: vocabulary.
 pub fn check(root: &Path, vocab: &Vocab, placement_dir: &Path, parts_dir: &Path) -> Res<Report> {
     let rules = fta_prof_rules();
     let all = load_all(placement_dir)?;
@@ -146,7 +129,6 @@ pub fn check(root: &Path, vocab: &Vocab, placement_dir: &Path, parts_dir: &Path)
         r.placed.insert(md.to_string(), seen.len());
     }
     r.parts_pending = pending.into_iter().collect();
-    // `none` placements that only wait for a part (ontology/cards/parts_backlog.yaml) are no owner veto
     let backlog: BTreeSet<(String, String)> = all
         .iter()
         .flat_map(|(m, pl)| pl.iter().filter(|p| p.place == Place::None && p.note.as_deref().unwrap_or("").starts_with("[backlog:")).map(move |p| (m.clone(), p.id.clone())))

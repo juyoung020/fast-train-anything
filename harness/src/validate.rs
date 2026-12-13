@@ -6,18 +6,15 @@ use std::path::Path;
 pub struct Report {
     pub errors: usize,
     pub warnings: usize,
-    /// the report, line by line
-    pub lines: Vec<String>,
+        pub lines: Vec<String>,
 }
 
-/// Why an evidence path is malformed, if it is. Repo records: a path inside the repo (no URL, no
-/// `..`, no `#L` anchor). Document records: an http(s) URL.
 pub fn bad_path(p: &str, doc: bool) -> Option<&'static str> {
     if doc {
         return (!is_url(p)).then_some("a document source's evidence must be a URL");
     }
     if is_url(p) {
-        return None; // external document cited from a repo record: linked as is
+        return None;
     }
     if p.contains("://") {
         return Some("URL glued into a path");
@@ -31,7 +28,6 @@ pub fn bad_path(p: &str, doc: bool) -> Option<&'static str> {
     None
 }
 
-/// ontology/ALIASES.md: old id -> canonical id.
 pub fn aliases(root: &Path) -> std::collections::BTreeMap<String, String> {
     fs::read_to_string(root.join("ontology").join("ALIASES.md"))
         .unwrap_or_default()
@@ -51,7 +47,6 @@ pub fn run(root: &Path, strict: bool, quiet: bool) -> Report {
     r
 }
 
-/// Same checks as `run`, output collected instead of printed.
 pub fn collect(root: &Path, strict: bool, quiet: bool) -> Report {
     let mut out: Vec<String> = Vec::new();
     let vocab = load_vocab(root);
@@ -211,7 +206,6 @@ pub fn collect(root: &Path, strict: bool, quiet: bool) -> Report {
         }
     }
 
-    // coverage against the target list
     let mut lists = vec![root.join("work").join("all_repos.txt")];
     if let Ok(it) = fs::read_dir(root.join("work").join("expand")) {
         let mut v: Vec<_> = it.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.extension().map_or(false, |x| x == "txt")).collect();

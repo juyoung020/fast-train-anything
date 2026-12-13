@@ -1,12 +1,9 @@
-//! Merge in-process instrumentation (fta-instr zones, fta_region.cuh kernel regions) into the
-//! session, mapped onto the session clock (CUPTI ns = host ns + `clock.cupti_minus_host_ns`).
 use crate::output::RunInfo;
 use fta_prof_model::Session;
 use std::path::Path;
 
 pub const MAX_REGION_EVENTS: usize = 200_000;
 
-/// Distributed rank from the usual launcher variables.
 pub fn rank_from_env() -> (Option<u32>, Option<u32>) {
     let get = |ks: &[&str]| ks.iter().find_map(|k| std::env::var(k).ok().and_then(|v| v.parse().ok()));
     (get(&["FTA_RANK", "RANK", "OMPI_COMM_WORLD_RANK", "PMI_RANK", "SLURM_PROCID"]), get(&["FTA_WORLD_SIZE", "WORLD_SIZE", "OMPI_COMM_WORLD_SIZE", "PMI_SIZE", "SLURM_NTASKS"]))

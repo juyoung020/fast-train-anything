@@ -1,21 +1,11 @@
-//! GPU fixture: launches the PTX `fta_copy` kernel over 1 GiB once.
-//!   fixture            -> plain run (profile it with `ncu --csv ...`)
-//!   fixture --self M,M -> profile the launch with our Range Profiler (kernel replay), print `metric=value`
-//!   fixture --pc       -> PC-sample a few launches, print stall histogram
-//!   fixture --sass     -> SASS metrics (binary patching) on one launch, per-kernel sums + per-PC values
-//!   fixture --pm [M,M] -> PM-sample while launching (default sets::PM_DEFAULT), print sample count / max / mean
 use fta_gpu_metrics::{ffi, range, sol::probe};
 
-/// Warm-up launches before the measured one (plain and `--self` runs).
 pub const WARM: usize = 10;
 
 fn main() -> Result<(), String> {
     let args: Vec<String> = std::env::args().collect();
     let c = ffi::cuda()?;
     let p = probe::load()?;
-    // 1 GiB: the copy's last ~L2-size of writes may still be dirty in L2 when the range ends, so DRAM write
-    // bytes vary by up to an L2 (~24 MB measured with 64 MiB, 12 % of ncu's own runs); at 1 GiB that tail is
-    // ~2 % of the total and ours/ncu agree within ±5 % like the other metrics.
     let bytes = 1usize << 30;
     let (mut a, mut b) = (0u64, 0u64);
     unsafe {
@@ -31,8 +21,6 @@ fn main() -> Result<(), String> {
         let mut args = [&mut s as *mut _ as *mut std::ffi::c_void, &mut d as *mut _ as *mut _, &mut n4 as *mut _ as *mut _];
         unsafe { ffi::cu((c.cuLaunchKernel)(p.copy, p.sms * 8, 1, 1, 256, 1, 1, 0, std::ptr::null_mut(), args.as_mut_ptr(), std::ptr::null_mut()), "launch") }
     };
-    // Warm-up: the memory clock idles low between runs (kernel time was bimodal, 2.83 vs 3.26 ms); WARM copies
-    // bring it up before the measured launch. ncu is told to skip them (`--launch-skip WARM`).
     if matches!(args.get(1).map(|s| s.as_str()), Some("--self") | None) {
         for _ in 0..WARM { launch()?; }
         unsafe { ffi::cu((c.cuCtxSynchronize)(), "sync")?; }

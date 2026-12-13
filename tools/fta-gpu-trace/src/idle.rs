@@ -1,5 +1,3 @@
-//! GPU idle-interval detection per context (≈ device; CUDA uses one primary context per device)
-//! and attribution of each gap to the host API call / thread that was running during it.
 use fta_prof_model::{Finding, GpuEvent, GpuEventKind, Session};
 use std::collections::BTreeMap;
 
@@ -11,10 +9,8 @@ pub struct IdleGap {
     pub ctx: u32,
     pub start_ns: u64,
     pub end_ns: u64,
-    /// Host API (or sync) call overlapping the gap the most; if none, the last API that ended before the gap ended.
-    pub blame: Option<HostCause>,
-    /// API call that launched the work ending the gap.
-    pub next_launch: Option<HostCause>,
+        pub blame: Option<HostCause>,
+        pub next_launch: Option<HostCause>,
 }
 impl IdleGap { pub fn dur_ns(&self) -> u64 { self.end_ns - self.start_ns } }
 
@@ -22,8 +18,6 @@ fn cause(e: &GpuEvent, ov: u64) -> HostCause {
     HostCause { name: e.kind.name(), thread: e.thread, start_ns: e.start_ns, end_ns: e.end_ns, overlap_ns: ov, corr_id: e.corr_id }
 }
 
-/// Idle gaps ≥ `min_gap_ns` between device work (kernel/memcpy/memset) on each context,
-/// restricted to the span between the first and last device activity of that context.
 pub fn idle_gaps(s: &Session, min_gap_ns: u64) -> Vec<IdleGap> {
     let mut per: BTreeMap<u32, Vec<(u64, u64, u32)>> = BTreeMap::new();
     for e in s.gpu.iter().filter(|e| e.kind.is_device_work()) { per.entry(e.ctx).or_default().push((e.start_ns, e.end_ns, e.corr_id)); }
@@ -38,7 +32,6 @@ pub fn idle_gaps(s: &Session, min_gap_ns: u64) -> Vec<IdleGap> {
         for &(s0, e0, corr) in &iv[1..] {
             if s0 > end && s0 - end >= min_gap_ns {
                 let (gs, ge) = (end, s0);
-                // APIs with start in [gs - max_api, ge) may overlap the gap
                 let lo = apis.partition_point(|a| a.start_ns + max_api < gs);
                 let hi = apis.partition_point(|a| a.start_ns < ge);
                 let mut best: Option<(&GpuEvent, u64)> = None;
@@ -59,7 +52,6 @@ pub fn idle_gaps(s: &Session, min_gap_ns: u64) -> Vec<IdleGap> {
     out
 }
 
-/// Aggregate gaps into `gpu-idle` findings grouped by blamed host call (severity = idle / GPU span).
 pub fn idle_findings(s: &Session, gaps: &[IdleGap]) -> Vec<Finding> {
     let (mut lo, mut hi) = (u64::MAX, 0);
     for e in s.gpu.iter().filter(|e| e.kind.is_device_work()) { lo = lo.min(e.start_ns); hi = hi.max(e.end_ns); }

@@ -1,8 +1,3 @@
-//! Local CUPTI / CUDA-driver FFI (stopgap until `cupti-sys` exposes the profiler APIs; see NEEDS.md).
-//!
-//! Everything is loaded at runtime with `libloading`, so the crate builds on machines without CUDA.
-//! Every CUPTI profiler entry point takes a single `*mut Params` whose first field is `structSize`;
-//! we type them all as `unsafe extern "C" fn(*mut c_void) -> u32` and wrap calls in [`Cupti::call`].
 #![allow(non_snake_case, non_camel_case_types, dead_code)]
 
 use std::ffi::{c_char, c_void, CStr};
@@ -16,14 +11,11 @@ pub const CUPTI_SUCCESS: CUptiResult = 0;
 
 pub type ParamFn = unsafe extern "C" fn(*mut c_void) -> CUptiResult;
 
-/// Build `new()` that zeroes the struct and sets `struct_size` = offsetof(last)+sizeof(last),
-/// exactly like CUPTI's `*_STRUCT_SIZE` macros.
 macro_rules! params {
     ($t:ident, $last:ident) => {
         impl $t {
             #[inline]
             pub fn new() -> Self {
-                // SAFETY: plain-old-data FFI struct; all-zero is a valid (null) state.
                 let mut s: Self = unsafe { zeroed() };
                 s.struct_size = offset_of!($t, $last) + size_of_val(&s.$last);
                 s
@@ -32,7 +24,6 @@ macro_rules! params {
     };
 }
 
-// ---------------- profiler target / host ----------------
 pub const CUPTI_PROFILER_TYPE_RANGE_PROFILER: u32 = 0;
 pub const CUPTI_PROFILER_TYPE_PM_SAMPLING: u32 = 1;
 pub const CUPTI_METRIC_TYPE_COUNTER: u32 = 0;
@@ -113,7 +104,6 @@ params!(Host_GetNumOfPasses_Params, numOfPasses);
 }
 params!(Host_GetRangeName_Params, pRangeName);
 
-// ---------------- range profiler ----------------
 #[repr(C)] pub struct RP_Enable_Params { pub struct_size: usize, pub pPriv: *mut c_void, pub ctx: CUcontext, pub pRangeProfilerObject: *mut c_void, pub cacheControlMode: u32 }
 params!(RP_Enable_Params, cacheControlMode);
 #[repr(C)] pub struct RP_Obj_Params { pub struct_size: usize, pub pPriv: *mut c_void, pub pRangeProfilerObject: *mut c_void }
@@ -149,7 +139,6 @@ params!(RP_GetCounterDataInfo_Params, numTotalRanges);
 }
 params!(RP_GetRangeInfo_Params, rangeName);
 
-// ---------------- PM sampling ----------------
 pub const PM_TRIGGER_GPU_SYSCLK_INTERVAL: u32 = 0;
 pub const PM_TRIGGER_GPU_TIME_INTERVAL: u32 = 1;
 #[repr(C)] pub struct PM_SetConfig_Params {
@@ -186,8 +175,6 @@ params!(PM_GetCounterDataInfo_Params, numCompletedSamples);
 }
 params!(PM_GetSampleInfo_Params, endTimestamp);
 
-// ---------------- PC sampling ----------------
-// Windows: pack(1)+align(8); all fields are naturally aligned so repr(C) matches byte-for-byte.
 #[repr(C)] #[derive(Clone, Copy)] pub struct PCSamplingStallReason { pub pcSamplingStallReasonIndex: u32, pub samples: u32 }
 #[repr(C)] pub struct PCSamplingPCData {
     pub struct_size: usize, pub cubinCrc: u64, pub pcOffset: u64, pub functionIndex: u32, pub pad: u32,
@@ -234,10 +221,8 @@ params!(PCS_GetStallReasons_Params, stallReasons);
 params!(SassToSource_Params, dirName);
 #[repr(C)] pub struct GetCubinCrc_Params { pub struct_size: usize, pub cubinSize: usize, pub cubin: *const c_void, pub cubinCrc: u64 }
 params!(GetCubinCrc_Params, cubinCrc);
-/// Max string length CUPTI writes for a stall reason name.
 pub const CUPTI_STALL_REASON_STRING_SIZE: usize = 128;
 
-// ---------------- SASS metrics ----------------
 #[repr(C)] #[derive(Clone, Copy)] pub struct SassMetricDetails { pub metricId: u64, pub pMetricName: *const c_char, pub pMetricDescription: *const c_char }
 #[repr(C)] pub struct Sass_GetNumOfMetrics_Params { pub struct_size: usize, pub pPriv: *mut c_void, pub pChipName: *const c_char, pub numOfMetrics: usize }
 params!(Sass_GetNumOfMetrics_Params, numOfMetrics);
@@ -266,11 +251,8 @@ params!(SassMetricsData, pInstanceValues);
     pub struct_size: usize, pub pPriv: *mut c_void, pub ctx: CUcontext, pub numOfPatchedInstructionRecords: usize,
     pub numOfInstances: usize, pub pMetricsData: *mut SassMetricsData,
 }
-// cupti_sass_metrics.h defines the STRUCT_SIZE up to numOfInstances (pMetricsData is not counted); CUPTI
-// rejects the full size with INVALID_PARAMETER.
 params!(Sass_FlushData_Params, numOfInstances);
 
-// ---------------- callbacks ----------------
 pub const CB_DOMAIN_DRIVER_API: u32 = 1;
 pub const CB_DOMAIN_RUNTIME_API: u32 = 2;
 pub const CB_DOMAIN_RESOURCE: u32 = 3;
@@ -279,7 +261,6 @@ pub const CBID_RESOURCE_CONTEXT_CREATED: u32 = 1;
 pub const CBID_RESOURCE_CONTEXT_DESTROY_STARTING: u32 = 2;
 pub const CBID_RESOURCE_MODULE_LOADED: u32 = 6;
 pub const CBID_RESOURCE_MODULE_UNLOAD_STARTING: u32 = 7;
-/// Driver-API kernel launch callback ids (cupti_driver_cbid.h).
 pub const DRIVER_LAUNCH_CBIDS: [u32; 7] = [307, 442, 477, 478, 652, 653, 115];
 pub const API_ENTER: u32 = 0;
 pub const API_EXIT: u32 = 1;
@@ -291,10 +272,8 @@ pub const API_EXIT: u32 = 1;
 #[repr(C)] pub struct ModuleResourceData { pub moduleId: u32, pub cubinSize: usize, pub pCubin: *const c_char }
 pub type CallbackFunc = unsafe extern "C" fn(userdata: *mut c_void, domain: u32, cbid: u32, cbdata: *const c_void);
 
-// ---------------- loader ----------------
 macro_rules! cupti_table {
     ($($f:ident),* $(,)?) => {
-        /// Resolved CUPTI entry points; any may be `None` on older CUPTI builds.
         pub struct Cupti {
             _lib: libloading::Library,
             pub path: PathBuf,
@@ -356,8 +335,7 @@ impl std::fmt::Display for CuptiError {
 impl std::error::Error for CuptiError {}
 
 impl Cupti {
-    /// Call a single-params CUPTI entry point.
-    #[inline]
+        #[inline]
     pub fn call<P>(&self, f: Option<ParamFn>, api: &'static str, p: &mut P) -> Result<(), CuptiError> {
         let f = f.ok_or_else(|| CuptiError { api, code: u32::MAX, msg: "symbol not found in CUPTI library".into() })?;
         let r = unsafe { f(p as *mut P as *mut c_void) };
@@ -374,7 +352,6 @@ impl Cupti {
     }
 }
 
-/// `cupti.call(cupti.f, &mut p)` shorthand that records the API name.
 macro_rules! ccall {
     ($c:expr, $f:ident, $p:expr) => { $c.call($c.$f, stringify!($f), $p) };
 }
@@ -407,7 +384,6 @@ fn candidate_paths() -> Vec<PathBuf> {
 fn open(path: &PathBuf) -> Result<libloading::Library, libloading::Error> {
     #[cfg(windows)]
     unsafe {
-        // LOAD_WITH_ALTERED_SEARCH_PATH so nvperf_host.dll / pcsamplingutil.dll next to CUPTI are found.
         libloading::os::windows::Library::load_with_flags(path, 0x0000_0008).map(Into::into)
     }
     #[cfg(not(windows))]
@@ -416,7 +392,6 @@ fn open(path: &PathBuf) -> Result<libloading::Library, libloading::Error> {
 
 static CUPTI: OnceLock<Result<Cupti, String>> = OnceLock::new();
 
-/// Load CUPTI once per process.
 pub fn cupti() -> Result<&'static Cupti, String> {
     CUPTI.get_or_init(|| {
         let mut errs = Vec::new();
@@ -434,7 +409,6 @@ pub(crate) fn cstr(p: *const c_char) -> String {
     if p.is_null() { String::new() } else { unsafe { CStr::from_ptr(p).to_string_lossy().into_owned() } }
 }
 
-// ---------------- minimal CUDA driver (for chip/context discovery, probe and GPU fixtures) ----------------
 pub type CUresult = i32;
 pub type CUdeviceptr = u64;
 pub struct Cuda {
@@ -460,8 +434,7 @@ pub struct Cuda {
     pub cuDeviceGetName: unsafe extern "C" fn(*mut c_char, i32, i32) -> CUresult,
     pub cuFuncGetAttribute: unsafe extern "C" fn(*mut i32, i32, *mut c_void) -> CUresult,
     pub cuOccupancyMaxActiveBlocksPerMultiprocessor: unsafe extern "C" fn(*mut i32, *mut c_void, i32, usize) -> CUresult,
-    /// CUkernel -> CUfunction of the current context (runtime launches pass CUkernel handles).
-    pub cuKernelGetFunction: unsafe extern "C" fn(*mut *mut c_void, *mut c_void) -> CUresult,
+        pub cuKernelGetFunction: unsafe extern "C" fn(*mut *mut c_void, *mut c_void) -> CUresult,
 }
 static CUDA: OnceLock<Result<Cuda, String>> = OnceLock::new();
 pub fn cuda() -> Result<&'static Cuda, String> {

@@ -114,7 +114,7 @@ def _call(fn, line):
         args, kwargs = [req], {}
     try:
         return encode(fn(*args, **kwargs))
-    except Exception as e:  # recorded behaviour, compared by type
+    except Exception as e:
         return {"$error": type(e).__name__, "message": str(e)}
 
 
@@ -129,7 +129,7 @@ def serve(spec):
             pass
     fn = _load(spec)
     out = sys.stdout
-    sys.stdout = sys.stderr  # stray prints must not corrupt the protocol
+    sys.stdout = sys.stderr
     for line in sys.stdin:
         if not line.strip():
             continue
@@ -142,7 +142,6 @@ def _encode_call(args, kwargs):
 
 
 def sampled(unit, n=500, every=1, path=None):
-    """Decorator: record the inputs of up to n real calls (every k-th) into .tfa/units/<unit>/inputs.jsonl."""
     path = path or os.path.join(".tfa", "units", unit, "inputs.jsonl")
     state = {"seen": 0, "kept": 0}
 
@@ -162,7 +161,6 @@ def sampled(unit, n=500, every=1, path=None):
 
 
 def shadowed(old, new, journal, sample=0.01):
-    """TFA_MODE=shadow: answer with the ORIGINAL, also run the new one on a sample and journal the inputs."""
     def inner(*args, **kwargs):
         res = old(*args, **kwargs)
         if random.random() < sample:
@@ -178,8 +176,6 @@ def shadowed(old, new, journal, sample=0.01):
 
 
 def micro(**ms):
-    """Print one TFA_MICRO line, e.g. micro(kernel_ms=1.2, launch_ms=0.1, sync_ms=0.05, h2d_ms=0.3).
-    Measure GPU parts with CUDA events and synchronize before reading them."""
     print("TFA_MICRO " + " ".join(f"{k}={float(v)}" for k, v in ms.items()), flush=True)
 
 

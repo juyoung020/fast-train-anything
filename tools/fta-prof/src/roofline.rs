@@ -1,15 +1,3 @@
-//! Hierarchical roofline with measured ceilings.
-//!
-//! Ceilings (per device, measured once and cached on disk, ~1 s of GPU time):
-//! - DRAM bandwidth: `fta_gpu_metrics::sol::probe` copy kernel over 2 x 512 MiB
-//! - L2 bandwidth: the same copy kernel over a buffer pair that fits in L2 (L2 size / 4 each), best of 20
-//! - FP32 FMA throughput: `fta_gpu_metrics::sol::probe` FFMA kernel
-//! - L1 bandwidth: `probe::run_l1` (every block re-reads 4 KiB with 128-bit loads); spec estimate SMs x 128 B/clk x boost only without a GPU
-//!
-//! Kernel points: FLOPs and bytes per call from (in order) range-profiler metrics, contract SOL,
-//! divided by the measured mean time per call; for every memory level with known bytes:
-//! arithmetic intensity, achieved bandwidth and % of that level's ceiling. The bound is the
-//! level (or FP32) with the highest % of ceiling; below 40 % everywhere = latency-bound.
 use fta_prof_model::{KernelStat, Session};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -18,8 +6,7 @@ use std::path::PathBuf;
 #[serde(default)]
 pub struct Ceilings {
     pub gpu: String,
-    /// measured | spec | cached
-    pub source: String,
+        pub source: String,
     pub dram_gbs: Option<f64>,
     pub l2_gbs: Option<f64>,
     pub l1_gbs: Option<f64>,
@@ -51,8 +38,7 @@ impl Ceilings {
         let c: Ceilings = serde_json::from_slice(&std::fs::read(cache_file(gpu)).ok()?).ok()?;
         (c.dram_gbs.is_some() && c.fp32_tflops.is_some()).then_some(c)
     }
-    /// Session's stored ceilings, else the on-disk cache, else the spec table.
-    pub fn for_session(s: &Session) -> Ceilings {
+        pub fn for_session(s: &Session) -> Ceilings {
         let m = &s.meta.ceilings;
         if m.contains_key("dram_gbs") {
             return Ceilings { gpu: s.meta.gpu_name.clone(), source: "measured".into(), dram_gbs: m.get("dram_gbs").copied(), l2_gbs: m.get("l2_gbs").copied(), l1_gbs: m.get("l1_gbs").copied(), fp32_tflops: m.get("fp32_tflops").copied(), ..Default::default() };
@@ -66,8 +52,6 @@ impl Ceilings {
 
 fn l1_spec(sms: u32, mhz: u32) -> f64 { sms as f64 * 128.0 * mhz as f64 * 1e6 / 1e9 }
 
-/// Measured ceilings of device 0, from the cache when present (`force` re-measures).
-/// Touches the GPU (CUDA context + ~1 s of probe kernels) only on a cache miss.
 pub fn ensure(force: bool) -> Result<Ceilings, String> {
     let name = device_name()?;
     if !force { if let Some(c) = Ceilings::cached(&name) { return Ok(Ceilings { source: "cached".into(), ..c }); } }
@@ -98,7 +82,7 @@ fn measure(name: &str) -> Result<Ceilings, String> {
     let p = probe::load()?;
     let l2 = unsafe {
         let mut l2b = 0i32;
-        cu((c.cuDeviceGetAttribute)(&mut l2b, 38 /* L2_CACHE_SIZE */, 0), "L2 size")?;
+        cu((c.cuDeviceGetAttribute)(&mut l2b, 38 , 0), "L2 size")?;
         let bytes = ((l2b.max(4 << 20) as usize) / 4) & !0xFFF;
         let (mut a, mut b) = (0u64, 0u64);
         cu((c.cuMemAlloc)(&mut a, bytes), "alloc")?;
@@ -131,8 +115,7 @@ fn measure(name: &str) -> Result<Ceilings, String> {
 pub struct Level {
     pub level: String,
     pub bytes: f64,
-    /// FLOP / byte at this level
-    pub ai: f64,
+        pub ai: f64,
     pub achieved_gbs: f64,
     pub ceiling_gbs: f64,
     pub pct: f64,
@@ -145,19 +128,20 @@ pub struct RoofPoint {
     pub flops: f64,
     pub achieved_tflops: f64,
     pub fp32_pct: f64,
+    #[serde(default)]
+    pub tensor_pct: f64,
     pub levels: Vec<Level>,
-    /// dram | l2 | l1 | compute | latency
     pub bound: String,
-    /// how far the binding ceiling is (x faster possible at 100 % of it)
-    pub headroom_x: f64,
+        pub headroom_x: f64,
     pub source: String,
     pub ceilings: String,
 }
 
 fn m(k: &KernelStat, keys: &[&str]) -> Option<f64> { keys.iter().find_map(|x| k.metrics.get(*x).copied()) }
 
-/// Metrics the roofline reads when present (request them in deep mode).
 pub const ROOFLINE_METRICS: &[&str] = &["dram__bytes.sum", "lts__t_bytes.sum", "l1tex__t_bytes.sum", "smsp__sass_thread_inst_executed_op_ffma_pred_on.sum", "smsp__sass_thread_inst_executed_op_fadd_pred_on.sum", "smsp__sass_thread_inst_executed_op_fmul_pred_on.sum"];
+
+pub const TENSOR_PCT: &str = "sm__pipe_tensor_cycles_active.avg.pct_of_peak_sustained_active";
 
 pub fn point(k: &KernelStat, c: &Ceilings) -> Option<RoofPoint> {
     if k.calls == 0 || k.total_ns == 0 { return None; }
@@ -172,7 +156,8 @@ pub fn point(k: &KernelStat, c: &Ceilings) -> Option<RoofPoint> {
         let f = m(k, &["smsp__sass_thread_inst_executed_op_ffma_pred_on.sum"])? * 2.0;
         Some(f + m(k, &["smsp__sass_thread_inst_executed_op_fadd_pred_on.sum"]).unwrap_or(0.0) + m(k, &["smsp__sass_thread_inst_executed_op_fmul_pred_on.sum"]).unwrap_or(0.0))
     }).or_else(|| k.sol.as_ref().map(|s| s.flops)).unwrap_or(0.0);
-    if dram.is_none() && l2.is_none() && l1.is_none() && flops == 0.0 { return None; }
+    let tensor_pct = r1(m(k, &[TENSOR_PCT]).unwrap_or(0.0));
+    if dram.is_none() && l2.is_none() && l1.is_none() && flops == 0.0 && tensor_pct == 0.0 { return None; }
     let mut levels = vec![];
     for (name, bytes, ceil) in [("l1", l1, c.l1_gbs), ("l2", l2, c.l2_gbs), ("dram", dram, c.dram_gbs)] {
         let (Some(b), Some(cg)) = (bytes, ceil) else { continue };
@@ -182,11 +167,12 @@ pub fn point(k: &KernelStat, c: &Ceilings) -> Option<RoofPoint> {
     let tflops = flops / secs / 1e12;
     let fp32_pct = c.fp32_tflops.map(|p| r1(100.0 * tflops / p)).unwrap_or(0.0);
     let (mut bound, mut best) = ("compute".to_string(), fp32_pct);
+    if tensor_pct > best { best = tensor_pct; bound = "compute(tensor)".into(); }
     for l in &levels { if l.pct > best { best = l.pct; bound = l.level.clone(); } }
     if best < crate::analyze::LATENCY_PCT { bound = "latency".into(); }
     src.dedup();
     Some(RoofPoint {
-        kernel: k.name.clone(), us_per_call: r1(secs * 1e6), flops, achieved_tflops: (tflops * 1e3).round() / 1e3, fp32_pct, levels, bound,
+        kernel: k.name.clone(), us_per_call: r1(secs * 1e6), flops, achieved_tflops: (tflops * 1e3).round() / 1e3, fp32_pct, tensor_pct, levels, bound,
         headroom_x: if best > 0.0 { r1(100.0 / best) } else { 0.0 }, source: src.join("+"), ceilings: c.source.clone(),
     })
 }
@@ -203,11 +189,11 @@ mod tests {
     #[test]
     fn deep_set_collects_roofline_counters() {
         for m in ROOFLINE_METRICS { assert!(fta_gpu_metrics::sets::DEEP.contains(m), "deep set lacks {m}"); }
+        assert!(fta_gpu_metrics::sets::DEEP.contains(&TENSOR_PCT));
     }
     #[test]
     fn hierarchical_point() {
         let c = Ceilings { gpu: "x".into(), source: "measured".into(), dram_gbs: Some(800.0), l2_gbs: Some(3000.0), l1_gbs: Some(20000.0), fp32_tflops: Some(40.0), ..Default::default() };
-        // 1 us per call; 0.4 MB DRAM (400 GB/s = 50 %), 2.7 MB L2 (2700 GB/s = 90 %), 2 GFLOP/s... = 0.002 TFLOP
         let mut k = KernelStat { name: "k".into(), calls: 10, total_ns: 10_000, ..Default::default() };
         k.metrics.insert("dram__bytes.sum".into(), 400_000.0);
         k.metrics.insert("lts__t_bytes.sum".into(), 2_700_000.0);
@@ -216,12 +202,16 @@ mod tests {
         assert_eq!(p.bound, "l2", "{p:?}");
         assert_eq!(p.levels.iter().find(|l| l.level == "dram").unwrap().pct, 50.0);
         assert!((p.headroom_x - 1.1).abs() < 0.05);
-        // nothing known -> no point
         assert!(point(&KernelStat { name: "z".into(), calls: 1, total_ns: 5, ..Default::default() }, &c).is_none());
-        // low everywhere -> latency
         let mut k2 = KernelStat { name: "k2".into(), calls: 1, total_ns: 1_000_000, ..Default::default() };
         k2.metrics.insert("dram__bytes.sum".into(), 1000.0);
         assert_eq!(point(&k2, &c).unwrap().bound, "latency");
+        let mut k3 = KernelStat { name: "gemm".into(), calls: 1, total_ns: 1_000_000, ..Default::default() };
+        k3.metrics.insert("dram__bytes.sum".into(), 1000.0);
+        k3.metrics.insert(TENSOR_PCT.into(), 96.0);
+        let p3 = point(&k3, &c).unwrap();
+        assert_eq!(p3.bound, "compute(tensor)", "{p3:?}");
+        assert!((p3.headroom_x - 1.0).abs() < 0.1);
     }
     #[test]
     fn cache_roundtrip_and_session_priority() {
@@ -241,8 +231,7 @@ mod tests {
         assert_eq!(Ceilings::for_session(&s).source, "spec");
         let _ = std::fs::remove_dir_all(dir);
     }
-    /// Real probe on the GPU (FTA_GPU_TESTS=1): ceilings are plausible and cached.
-    #[test]
+        #[test]
     fn gpu_measured_ceilings() {
         if std::env::var("FTA_GPU_TESTS").as_deref() != Ok("1") { return; }
         let c = ensure(true).unwrap();
@@ -252,9 +241,6 @@ mod tests {
         let spec = fta_gpu_metrics::sol::peak_for(&c.gpu).map(|s| l1_spec(s.sms, s.boost_mhz));
         eprintln!("l1 measured {l1:.0} GB/s, spec estimate {spec:?}");
         assert!(d > 100.0 && l2 > d && l1 > l2 && f > 1.0, "{c:?}");
-        // The probe was checked under ncu: l1tex__t_bytes equals the computed bytes, 100 % hit rate, 96.6 %
-        // of L1 peak. Without ncu's clock lock the card boosts past its rated clock (5070 Ti: ~25 TB/s
-        // measured vs 22 TB/s spec at 2452 MHz), so allow up to 1.4x the spec estimate.
         if let Some(sp) = spec { assert!(l1 > 0.6 * sp && l1 < 1.4 * sp, "L1 {l1:.0} GB/s vs spec {sp:.0}"); }
         assert_eq!(ensure(false).unwrap().source, "cached");
     }

@@ -1,5 +1,3 @@
-//! Folded stacks (Brendan Gregg format: `root;child;leaf <count>`), our own flamegraph SVG
-//! writer, a hierarchical call tree and the top stack paths as text.
 use fta_prof_model::{CpuState, Frame, GpuEventKind, Lang, Session};
 use std::collections::BTreeMap;
 use std::fmt::Write;
@@ -14,8 +12,6 @@ fn frame_name(f: &Frame) -> String {
     n.replace(';', ":")
 }
 
-/// CPU samples as folded stacks (root .. leaf), weight = samples. Waiting / ready samples get a
-/// final `[wait: reason]` / `[ready]` frame so on- and off-CPU time are separable.
 pub fn folded_cpu(s: &Session) -> BTreeMap<String, u64> {
     let mut m = BTreeMap::new();
     for c in &s.cpu {
@@ -27,7 +23,6 @@ pub fn folded_cpu(s: &Session) -> BTreeMap<String, u64> {
     m
 }
 
-/// GPU device work as folded stacks `GPU;stream N;<kind>;<name>`, weight = microseconds.
 pub fn folded_gpu(s: &Session) -> BTreeMap<String, u64> {
     let mut m = BTreeMap::new();
     for e in s.gpu.iter().filter(|e| e.kind.is_device_work()) {
@@ -67,7 +62,6 @@ fn color(name: &str) -> String {
     format!("rgb({},{},{})", 205 + v(0) % 50, 80 + v(8) % 120, v(16) % 55)
 }
 
-/// Flamegraph SVG (root at the bottom, width proportional to weight, hover = tooltip).
 pub fn svg(m: &BTreeMap<String, u64>, title: &str, unit: &str) -> String {
     const W: f64 = 1200.0;
     const H: f64 = 16.0;
@@ -102,14 +96,12 @@ pub fn svg(m: &BTreeMap<String, u64>, title: &str, unit: &str) -> String {
         let mut cx = x;
         for (cn, c) in &n.children { draw(o, cn, c, cx, level + 1, scale, total, height, unit); cx += c.value as f64 * scale; }
     }
-    // level 0 = synthetic "all" bar
     let _ = write!(o, "<g><title>all ({} {unit})</title><rect x=\"{PAD}\" y=\"{:.1}\" width=\"{:.2}\" height=\"15\" fill=\"rgb(220,220,220)\" rx=\"2\"/><text x=\"{}\" y=\"{:.1}\">all</text></g>\n", root.value, height - 26.0, W - 2.0 * PAD, PAD + 3.0, height - 14.5);
     draw(&mut o, "all", &root, PAD, 0, scale, total, height - 16.0, unit);
     o.push_str("</svg>\n");
     o
 }
 
-/// The heaviest full stacks.
 pub fn top_paths(m: &BTreeMap<String, u64>, n: usize) -> Vec<(String, u64, f64)> {
     let total = m.values().sum::<u64>().max(1) as f64;
     let mut v: Vec<(&String, &u64)> = m.iter().collect();
@@ -117,7 +109,6 @@ pub fn top_paths(m: &BTreeMap<String, u64>, n: usize) -> Vec<(String, u64, f64)>
     v.into_iter().take(n).map(|(k, c)| (k.clone(), *c, (1000.0 * *c as f64 / total).round() / 10.0)).collect()
 }
 
-/// Indented call tree (inclusive %), children below `min_pct` folded away.
 pub fn tree_text(m: &BTreeMap<String, u64>, max_depth: usize, min_pct: f64) -> String {
     let root = tree(m);
     let total = root.value.max(1) as f64;
@@ -158,7 +149,7 @@ mod tests {
         let svg = svg(&m, "CPU <flame>", "samples");
         assert!(svg.starts_with("<?xml") && svg.trim_end().ends_with("</svg>"));
         assert!(svg.contains("app!hot (20 samples, 66.67%)") && svg.contains("CPU &lt;flame&gt;"));
-        assert_eq!(svg.matches("<rect").count(), 1 + 1 + 6); // background + all + 6 frames
+        assert_eq!(svg.matches("<rect").count(), 1 + 1 + 6);
         let t = tree_text(&m, 10, 1.0);
         assert!(t.starts_with("100.0%  thread 1"), "{t}");
         assert!(t.contains(" 66.7%  app!hot"));

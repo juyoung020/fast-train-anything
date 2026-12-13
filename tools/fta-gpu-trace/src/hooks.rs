@@ -1,14 +1,3 @@
-//! Callback-API hooks of the injection library (rare events only, never per kernel launch):
-//! - CUDA graph topology (resource domain: graph / node / edge / exec created, clones) — always on,
-//!   so graphs captured before a trace window are still known;
-//! - `cudaGraphLaunch` (runtime): exec id + correlation id of every graph launch (window only);
-//! - device allocations (runtime cudaMalloc/cudaFree/Async/Managed, driver cuMemAlloc/cuMemFree):
-//!   a live-segment map that is always on, events in the window, and a segment snapshot written the
-//!   moment an allocation fails (OOM), at window end and on the `memsnap` control command;
-//! - ops (`fta_op_begin` / `fta_op_end`, exported C ABI): CUPTI external correlation push/pop, so
-//!   every CUDA API call inside an op is linked to it, plus a caller stack / shape payload.
-//!
-//! Records go into a side buffer that the engine writes with the next frame (`engine::drain_side`).
 use crate::format::{self, kind, RawRec};
 use cupti_sys::*;
 use std::cell::{Cell, RefCell};
@@ -36,7 +25,6 @@ pub const SNAP_WINDOW_END: u8 = 2;
 pub const SNAP_REQUEST: u8 = 3;
 const SNAP_MAX_SEGMENTS: usize = 4096;
 
-// runtime / driver parameter structs (generated_cuda_runtime_api_meta.h / generated_cuda_meta.h)
 #[repr(C)] struct RtMalloc { dev_ptr: *mut *mut c_void, size: usize }
 #[repr(C)] struct RtFree { dev_ptr: *mut c_void }
 #[repr(C)] struct RtGraphLaunch { exec: CUgraphExec, _stream: *mut c_void }
@@ -57,7 +45,6 @@ mod drv {
 
 pub(crate) fn thread_id() -> u64 { fta_instr::zone::thread_id() }
 
-/// Enable the callback ids on the engine's subscriber.
 pub(crate) unsafe fn enable(c: &Cupti, sub: CUpti_SubscriberHandle) {
     for cb in [CUPTI_CBID_RESOURCE_GRAPH_CREATED, CUPTI_CBID_RESOURCE_GRAPH_CLONED, CUPTI_CBID_RESOURCE_GRAPHNODE_CREATED, CUPTI_CBID_RESOURCE_GRAPHNODE_CLONED,
         CUPTI_CBID_RESOURCE_GRAPHNODE_DEPENDENCY_CREATED, CUPTI_CBID_RESOURCE_GRAPHEXEC_CREATED] {
@@ -128,7 +115,6 @@ fn snapshot_frame(m: &MemState, ts: u64, reason: u8, requested: u64) -> Vec<u8> 
     f
 }
 
-/// Queue a live-segment snapshot (window end / on request).
 pub(crate) fn snapshot(c: &Cupti, reason: u8) {
     let ts = c.timestamp();
     let guard = MEM.lock().unwrap();
@@ -138,7 +124,6 @@ pub(crate) fn snapshot(c: &Cupti, reason: u8) {
     SIDE.lock().unwrap().frames.extend_from_slice(&f);
 }
 
-/// Queue a clock calibration frame: (tsc, host ns, CUPTI ns), tightest of a few brackets.
 pub(crate) fn calib(c: &Cupti) {
     let mut best = (u64::MAX, 0u64, 0u64, 0u64);
     for _ in 0..8 {
@@ -170,7 +155,6 @@ pub(crate) unsafe fn api(c: &Cupti, active: bool, domain: CUpti_CallbackDomain, 
             }
             return;
         }
-        // allocation APIs: the runtime calls the driver internally; count the runtime call only
         if enter { RT_DEPTH.with(|x| x.set(x.get() + 1)); return; }
         RT_DEPTH.with(|x| x.set(x.get().saturating_sub(1)));
         match cbid {
@@ -182,7 +166,7 @@ pub(crate) unsafe fn api(c: &Cupti, active: bool, domain: CUpti_CallbackDomain, 
                 let p = &*(d.functionParams as *const RtMalloc);
                 let size = if cbid == rt::MALLOC_PITCH { 0 } else { p.size };
                 if ret == 0 { let a = if p.dev_ptr.is_null() { 0 } else { *p.dev_ptr as u64 }; if a != 0 { mem_event(c, active, 1, a, size as u64, 2, cbid, d.correlationId); } }
-                else if ret == 2 /* cudaErrorMemoryAllocation */ { mem_event(c, active, 3, 0, size as u64, 2, cbid, d.correlationId); }
+                else if ret == 2  { mem_event(c, active, 3, 0, size as u64, 2, cbid, d.correlationId); }
             }
         }
     } else if domain == CUPTI_CB_DOMAIN_DRIVER_API {
@@ -195,18 +179,13 @@ pub(crate) unsafe fn api(c: &Cupti, active: bool, domain: CUpti_CallbackDomain, 
             _ => {
                 let p = &*(d.functionParams as *const DrvAlloc);
                 if ret == 0 { let a = if p.dptr.is_null() { 0 } else { *p.dptr }; if a != 0 { mem_event(c, active, 1, a, p.size as u64, 1, cbid, d.correlationId); } }
-                else if ret == 2 /* CUDA_ERROR_OUT_OF_MEMORY */ { mem_event(c, active, 3, 0, p.size as u64, 1, cbid, d.correlationId); }
+                else if ret == 2  { mem_event(c, active, 3, 0, p.size as u64, 1, cbid, d.correlationId); }
             }
         }
     }
 }
 
-// ------------------------------------------------------------------ op C ABI
 
-/// Begin an op on this thread. `payload` (may be null) is the caller-stack/shape blob described
-/// in `include/fta_ops.h`. Returns the op id (0 when no trace window is active: nothing recorded).
-/// # Safety
-/// `name` must be null or NUL-terminated; `payload` must be null or point to `len` bytes.
 #[no_mangle]
 pub unsafe extern "C" fn fta_op_begin(name: *const c_char, payload: *const u8, len: u32) -> u64 {
     let Some(e) = crate::engine::engine() else { return 0 };
@@ -220,7 +199,6 @@ pub unsafe extern "C" fn fta_op_begin(name: *const c_char, payload: *const u8, l
     id
 }
 
-/// End the op `id` (ops nest per thread; ending an outer op also ends the ones inside it).
 #[no_mangle]
 pub extern "C" fn fta_op_end(id: u64) {
     if id == 0 { return; }

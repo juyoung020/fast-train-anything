@@ -1,24 +1,11 @@
-/* tfa_rng.h - force-included into every translation unit of a recorded C/C++ reference
- * (`-include tfa_rng.h`, set by tfa_record.cmake). Routes every random draw through the recorder
- * runtime, which records it (record mode) or replaces it with a recorded draw (inject mode).
- *
- * Covered: C `rand()`, and the raw output of the standard <random> engines minstd_rand0
- * (= libstdc++ std::default_random_engine), minstd_rand, mt19937, mt19937_64. Distributions are
- * deterministic functions of engine outputs, so injecting engine outputs reproduces every
- * distribution draw (normal_distribution's cached second value included).
- * Not covered (the recorder reports them when the replay differs): std::random_device, ranlux,
- * knuth_b, custom engines, rand_r/drand48, reading /dev/urandom.
- */
 #ifndef TFA_RNG_H
 #define TFA_RNG_H
-/* sources that define _CRT_RAND_S before <stdlib.h> (expat) still get rand_s although we include it first */
 #if defined(_WIN32) && !defined(_CRT_RAND_S)
 #define _CRT_RAND_S
 #endif
 #ifdef __cplusplus
 extern "C" {
 #endif
-/* kind: 0 rand, 1 minstd_rand0, 2 minstd_rand, 3 mt19937, 4 mt19937_64 */
 unsigned long long tfa_rng_draw(int kind, unsigned long long value) __attribute__((no_instrument_function));
 int tfa_rand(void) __attribute__((no_instrument_function));
 #ifdef __cplusplus

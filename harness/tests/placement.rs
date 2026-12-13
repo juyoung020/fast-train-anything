@@ -1,4 +1,3 @@
-//! E2: `tfa card coverage --placement`.
 use std::path::{Path, PathBuf};
 use tfa::card_coverage::{check, fta_prof_mapping, fta_prof_rules};
 use tfa::placement_types::Vocab;
@@ -7,7 +6,6 @@ fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
 }
 
-/// A tiny plugin root: every card has the given ids; placements written per module.
 fn fixture(name: &str, cards: &[(&str, &[&str])], placements: &[(&str, &str)], parts: &[(&str, &str)]) -> PathBuf {
     let d = std::env::temp_dir().join(format!("tfa-placement-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
@@ -36,12 +34,10 @@ fn run(d: &Path) -> tfa::card_coverage::Report {
 
 #[test]
 fn every_v1_id_placed() {
-    // the real cards: all seven placed, no vocabulary or cross-card problem
     let r = repo();
     let rep = check(&r, &vocab(), &r.join("ontology/cards/placement"), &r.join("native/fta-core/parts")).unwrap();
     assert_eq!(rep.placed.len(), 7, "{rep:?}");
     assert!(rep.ok(), "unplaced {:?}\nextra {:?}\nbad {:?}\nconflicts {:?}", &rep.unplaced[..rep.unplaced.len().min(5)], rep.extra, rep.bad_word, rep.conflicts);
-    // and a missing id is caught
     let d = fixture("missing", &[("sim", &["a", "b"])], &[("sim", "- {id: a, place: none, note: x}\n")], &[]);
     let rep = run(&d);
     assert_eq!(rep.unplaced, vec!["sim: b".to_string()]);
@@ -59,7 +55,6 @@ fn part_placement_matches_embeds() {
     let rep = run(&d);
     assert_eq!(rep.not_embedded.len(), 1, "{rep:?}");
     assert!(rep.not_embedded[0].contains("loose-y"));
-    // an unknown part is a vocabulary error
     let d = fixture("badpart", &[("policy", &["z"])], &[("policy", "- {id: z, place: 'part:nope'}\n")], &[]);
     assert_eq!(run(&d).bad_word.len(), 1);
 }

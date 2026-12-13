@@ -1,4 +1,3 @@
-//! E4: `tfa native lint`.
 use std::path::{Path, PathBuf};
 use tfa::audit_types::PassFail;
 use tfa::native_lint::lint;
@@ -21,7 +20,7 @@ fn rules(d: &Path, rr: Option<&Path>) -> Vec<String> {
 #[test]
 fn flags_python_spawn() {
     let d = tree("py", &[("sim/src/lib.rs", "fn f() {\n    let _ = std::process::Command::new(\"python\").arg(\"ref.py\").status();\n}\n// Command::new(\"python\") in a comment is fine\n")]);
-    assert_eq!(rules(&d, None), vec!["spawns-python:sim/src/lib.rs:2"]);
+    assert_eq!(rules(&d, None), vec!["comment:sim/src/lib.rs:4", "spawns-python:sim/src/lib.rs:2"]);
 }
 
 #[test]
@@ -55,11 +54,9 @@ fn flags_truth_read() {
 
 #[test]
 fn clean_on_fixture() {
-    // the shipped native tree (fta-core, build crate, workspace) is clean
     let native = Path::new(env!("CARGO_MANIFEST_DIR")).join("../native");
     let l = lint(&native, &[], None);
     assert_eq!(l.verdict, PassFail::Pass, "{:?}", l.hits);
-    // --only restricts to a module's files
     let d = tree("only", &[("sim/a.rs", "fn a() {}\n"), ("policy/b.rs", "use tch::Tensor;\n")]);
     assert!(lint(&d, &[PathBuf::from("sim")], None).hits.is_empty());
     assert_eq!(lint(&d, &[], None).hits.len(), 1);

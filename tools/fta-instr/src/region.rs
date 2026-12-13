@@ -1,11 +1,3 @@
-//! Reader for GPU kernel region files written by `include/fta_region.cuh` (`FTA_REGION_OUT`).
-//!
-//! Frames `[tag u32][len u32][payload]`:
-//! - HDR  0: magic `FTARG001`, pid u32, record size u32 (32)
-//! - NAME 1: region id u32, name (rest of payload)
-//! - CAL  2: host ns u64, offset ns i64 (host = globaltimer + offset), half-width ns u64
-//! - RECS 3: records `{t0 u64, t1 u64, region u32, block u32, smid u32, warp u32}` (%globaltimer ns)
-//! - INFO 4: dropped records u64, capacity u32, block sampling shift u32
 use crate::clock::GpuCal;
 use fta_prof_model::RegionEvent;
 use std::collections::HashMap;
@@ -65,9 +57,7 @@ pub fn parse(b: &[u8]) -> Result<RegionFile, String> {
 }
 
 impl RegionFile {
-    /// Region events in host ns (session timebase), sorted by start. `max` caps the count
-    /// (evenly strided) so huge launches stay bounded.
-    pub fn events(&self, max: usize) -> Vec<RegionEvent> {
+            pub fn events(&self, max: usize) -> Vec<RegionEvent> {
         let step = (self.recs.len() / max.max(1)).max(1);
         let mut v: Vec<RegionEvent> = self.recs.iter().step_by(step).filter(|r| r.t1 >= r.t0 && r.t0 != 0).map(|r| RegionEvent {
             region: self.names.get(&r.region).cloned().unwrap_or_else(|| format!("region{}", r.region)),

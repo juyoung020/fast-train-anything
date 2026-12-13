@@ -1,4 +1,3 @@
-//! Live, read-only NVML queries (no GPU work is launched). Skips when no NVML/driver.
 use fta_nvml::*;
 use std::time::Duration;
 
@@ -17,7 +16,6 @@ fn live_info_sample_processes() {
     println!("{s:?}");
     assert!(s.sm_clock_mhz > 0 && s.max_sm_clock_mhz >= s.sm_clock_mhz);
     assert!(s.temp_c > 0 && s.temp_c < 120 && s.power_w > 0.0 && s.mem_total_b > 0);
-    // process list must not depend on any specific process being present
     let p = n.processes(d);
     println!("{} processes: {:?}", p.len(), p.iter().map(|x| &x.name).collect::<Vec<_>>());
     for x in &p { assert!(x.pid > 0 || x.name.is_empty()); }

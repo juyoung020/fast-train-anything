@@ -1,5 +1,3 @@
-//! The few CUDA runtime calls the L1 slot tests need (cudart is linked by fta-core).
-//! Not used on the training path: the runner allocates through the fta-core arena.
 #[cfg(fta_cuda)]
 mod ffi {
     use std::ffi::{c_char, c_void};
@@ -31,7 +29,6 @@ fn ck(e: i32, what: &str) -> Result<(), String> {
     }
 }
 
-/// One device allocation, freed on drop.
 pub struct DevMem {
     pub ptr: *mut u8,
     pub len: usize,
@@ -85,7 +82,6 @@ impl Drop for DevMem {
     }
 }
 
-/// Wait for the device and surface any launch or kernel error.
 pub fn sync() -> Result<(), String> {
     #[cfg(fta_cuda)]
     unsafe {

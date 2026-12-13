@@ -1,4 +1,3 @@
-//! T0 done-definition tests for the frozen formats.
 use std::path::{Path, PathBuf};
 use tfa::contract_types::{Contract, Step};
 use tfa::placement_types::{load_placement, save_placement, Place, Placement, Vocab};
@@ -58,7 +57,6 @@ fn contract_fixture_roundtrip() {
         }
     }
     assert!(c.modules["verify"].slots.is_empty() && c.modules["runner"].slots.is_empty());
-    // spec example agrees with the contract's problem size
     let spec = Spec::load(&fixture("spec.yaml")).unwrap();
     for (k, v) in &spec.problem_size {
         assert_eq!(c.eval(&c.dims[k]).unwrap(), *v as f64, "problem_size {k}");
@@ -88,7 +86,6 @@ fn status_and_placement_roundtrip() {
     std::fs::write(dir.join("bad.yaml"), "- {id: a, place: lane:x}\n").unwrap();
     assert!(load_placement(&dir.join("bad.yaml")).is_err());
     let v = Vocab::load(&root().join("ontology/cards/vocab.yaml")).unwrap();
-    // E2 added parts smallmat/compact, generator release_build, slot solve and the harness list
     assert_eq!(v.parts.len(), 22);
     assert_eq!(v.generator.len(), 8);
     assert_eq!(v.slot_kinds.len(), 12);

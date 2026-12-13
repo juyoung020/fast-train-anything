@@ -1,11 +1,8 @@
-//! End-to-end: profile real fixture processes and check the profiler finds what they do.
 use fta_cpu_prof::{Cfg, CpuReport, Target};
 use std::time::{Duration, Instant};
 
 const FIX: &str = env!("CARGO_BIN_EXE_fta-cpu-fixture");
 
-/// Fixture runs measure scheduling and sampling rates: run them one at a time (the oversub
-/// fixture alone saturates every core).
 static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 fn serial() -> std::sync::MutexGuard<'static, ()> { SERIAL.lock().unwrap_or_else(|e| e.into_inner()) }
 
@@ -101,7 +98,6 @@ fn attach_with_budget_and_session_contract() {
     let _ = child.wait();
     assert!(el < Duration::from_secs(3), "budget run took {el:?}");
     assert_eq!(sess.cpu.len() as u64, rep.samples);
-    // model stacks are root-first: the leaf of a busy sample is the last element
     let busy = sess.cpu.iter().find(|s| matches!(s.state, fta_prof_model::CpuState::Running) && s.stack.iter().any(|f| f.func.contains("hot_busy_loop"))).expect("running sample in hot_busy_loop");
     let pos = busy.stack.iter().position(|f| f.func.contains("hot_busy_loop")).unwrap();
     assert!(pos > 0, "hot_busy_loop should not be the root frame");
@@ -112,7 +108,6 @@ fn attach_with_budget_and_session_contract() {
 }
 
 fn python() -> Option<String> {
-    // explicit list first (Linux: the system python may be a version without frame support)
     if let Some(p) = std::env::var("FTA_TEST_PYTHONS").ok().and_then(|s| s.split(';').next().map(String::from)).filter(|s| !s.is_empty()) { return Some(p); }
     for p in ["python", "python3"] {
         if std::process::Command::new(p).arg("-c").arg("import sys; assert sys.version_info >= (3, 8)").status().map(|s| s.success()).unwrap_or(false) { return Some(p.into()); }
@@ -135,7 +130,6 @@ fn python_hot_function_and_waits() {
     if r.python.frames_recovered {
         assert!(r.hot_python_functions[0].0.starts_with("hot_python_function"), "{:?}", r.hot_python_functions);
         assert!(r.folded_cpu.iter().any(|(k, _)| k.contains("py:outer_step (py_hot.py);py:hot_python_function (py_hot.py)")));
-        // the sleeping Python thread: blocked in sleep (with GIL re-acquire waits allowed)
         let sleeper_sleep: u64 = r.threads.iter().map(|t| *t.waiting.get("sleep").unwrap_or(&0)).sum();
         assert!(sleeper_sleep > 100, "sleep waits {sleeper_sleep}");
     } else {
@@ -156,7 +150,6 @@ fn stop_handle_from_another_thread() {
     let (rep, samples) = running.join().expect("join");
     let stopped_at = stopper.join().unwrap();
     let lag = stopped_at.elapsed();
-    // the attached target keeps running after an early stop
     assert!(child.try_wait().unwrap().is_none(), "attached target must survive the stop");
     let _ = child.kill();
     let _ = child.wait();
@@ -166,11 +159,8 @@ fn stop_handle_from_another_thread() {
     assert!(rep.wall_ns < 2_000_000_000 && !samples.is_empty());
 }
 
-/// CPython interpreters on this machine, by minor version (3.10..=3.14), from the `py` launcher,
-/// uv's managed installs and `FTA_TEST_PYTHONS` (`;`-separated paths).
 fn pythons_by_minor() -> std::collections::BTreeMap<u32, String> { pythons(true) }
 
-/// free-threaded (GIL disabled) interpreters, by minor
 fn pythons_free_threaded() -> std::collections::BTreeMap<u32, String> { pythons(false) }
 
 fn pythons(gil: bool) -> std::collections::BTreeMap<u32, String> {
@@ -216,7 +206,6 @@ fn python_frames_every_installed_version() {
         let top = r.hot_python_functions.first().map(|h| h.0.clone()).unwrap_or_default();
         let chain = r.folded_cpu.iter().any(|(k, _)| k.contains("py:outer_step (py_hot.py);py:hot_python_function (py_hot.py)"));
         eprintln!("3.{minor}: {:?} top {top:?} chain {chain}", r.python);
-        // line 8 is the loop body of hot_python_function
         if !(r.python.frames_recovered && top.starts_with("hot_python_function") && top.ends_with("py_hot.py:8)") && chain) {
             failed.push(format!("3.{minor} ({py}): {:?} top {top:?} chain {chain}", r.python));
         }
@@ -224,7 +213,6 @@ fn python_frames_every_installed_version() {
     assert!(failed.is_empty(), "{failed:#?}");
 }
 
-// ---- ETW backend (only when the test process is elevated)
 
 #[cfg(windows)]
 fn etw(args: &[&str]) -> Option<CpuReport> {
@@ -321,7 +309,6 @@ fn share(r: &CpuReport, name: &str) -> f64 {
 fn check_gil(tag: &str, r: &CpuReport, nb: &CpuReport) -> Result<(), String> {
     eprintln!("{tag}: gil {:?}\n{tag} noblock: gil {:?}", r.gil, nb.gil);
     if !r.gil.available { return Err(format!("{tag}: GIL not read: {}", r.gil.reason)); }
-    // the blocker holds the GIL ~20 of every ~25 ms it owns it, sleeping
     let blocked = r.gil.held_waiting as f64 / r.gil.held.max(1) as f64;
     if blocked < 0.25 { return Err(format!("{tag}: held while blocked {:.3}", blocked)); }
     if share(r, "py-gil-blocker") < 0.25 { return Err(format!("{tag}: blocker share {:.2}", share(r, "py-gil-blocker"))); }
@@ -359,7 +346,6 @@ fn etw_wakers_and_run_queue_latency() {
     eprintln!("wakers {:#?}", &r.offcpu.wakers[..r.offcpu.wakers.len().min(6)]);
     let lockw: Vec<_> = r.offcpu.wakers.iter().filter(|w| w.0.starts_with("[wait:lock]")).collect();
     assert!(!lockw.is_empty(), "no lock waker");
-    // the lock is released by another locker thread: its stack is in the fixture
     let in_fixture: u64 = lockw.iter().filter(|w| w.0.split(" <- ").nth(1).unwrap_or("").contains("fta-cpu-fixture")).map(|w| w.1).sum();
     let all: u64 = lockw.iter().map(|w| w.1).sum();
     assert!(in_fixture as f64 > 0.8 * all as f64, "lock wakers in fixture {in_fixture}/{all}");
@@ -379,7 +365,6 @@ fn etw_wakers_and_run_queue_latency() {
     assert!(q.runq_p99_us > 1000.0, "3x oversubscribed: p99 {}", q.runq_p99_us);
     assert!(q.runq_p50_us <= q.runq_p99_us && q.runq_p99_us <= q.runq_max_us);
     assert!(o.findings().iter().any(|f| f.id == "run-queue-latency"));
-    // a single busy thread on an idle machine waits little
     let Some(b) = etw(&["busy", "1.5"]) else { return };
     assert!(b.offcpu.runq_p50_us < o.offcpu.runq_p50_us, "busy p50 {} vs oversub {}", b.offcpu.runq_p50_us, o.offcpu.runq_p50_us);
 }
@@ -416,7 +401,6 @@ fn python_frames_free_threaded() {
     }
 }
 
-// ---------------- Linux parity (needs root: tracepoints + raw PMCs) ----------------
 
 #[cfg(target_os = "linux")]
 fn root() -> bool { unsafe { libc_geteuid() == 0 } }
@@ -480,7 +464,6 @@ fn linux_topdown_zen() {
         let p = g(&format!("l1.{}", if k == "frontend" { "frontend_bound" } else if k == "backend" { "backend_bound" } else { "bad_speculation" }));
         assert!((l2 - p).abs() < 1e-9, "{k}: L2 {l2} vs L1 {p}");
     }
-    // retiring = retired ops / (width × cycles): at IPC ≈ 1.7 on an 8-wide core ≈ 0.2
     let ipc = r.pmu.ipc.unwrap_or(0.0);
     assert!(g("l1.retiring") > 0.5 * ipc / 8.0 && g("l1.retiring") < 2.0 * ipc / 6.0, "retiring {} vs ipc {ipc}", g("l1.retiring"));
 }

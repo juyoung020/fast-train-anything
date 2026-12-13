@@ -1,17 +1,3 @@
-//! `tfa hook pre-tool-use|stop` — Task E5. Interface: skills/training-fast-anything/interfaces.md §8.
-//!
-//! Reads the Claude Code hook JSON on stdin and returns the process exit code itself
-//! (0 = allow; 2 = block, one-line reason on stderr; Stop blocks with `{"decision":"block","reason":..}` on stdout).
-//! Outside a project with `.tfa/` (searched upward from the hook's `cwd`) every hook is a no-op.
-//!
-//! pre-tool-use, every role: edit tools (and Bash `>`/`>>`/`tee`/`rm`/`mv`/`cp`/`sed -i` targets) may not touch
-//! the reference (`FTA_REFERENCE_ROOT`), `.tfa/baseline/**`, `status.json`, `fta-core/**`, generated
-//! files (`contract_gen.*`, the `run` launch wrapper) or tolerance settings. The planner may edit the
-//! contract; workers/repairers may not.
-//! `FTA_ROLE=worker|repair`: reading the reference or `heldout/` is blocked too (Read/Grep/Glob/Bash).
-//!
-//! stop, `FTA_ROLE=worker|repair`: `cargo build` + `tfa verify --module $FTA_MODULE --fast`; a failure blocks
-//! with the first 3 lines (R8). Tests override the two commands with `FTA_HOOK_BUILD` / `FTA_HOOK_VERIFY`.
 use crate::native_cli::{Env, HookArgs};
 use serde_json::{json, Value};
 use std::io::Read;
@@ -27,8 +13,6 @@ pub fn run(_env: &Env, a: &HookArgs) -> i32 {
     let input: Value = serde_json::from_str(&s).unwrap_or(Value::Null);
     let role = std::env::var("FTA_ROLE").unwrap_or_default();
     match a.event.as_str() {
-        // FTA_REFERENCE_ROOT may list several paths (OS path-list separator): an in-place reference
-        // (project = reference repo holding .tfa/ and native/) is named by its top-level entries
         "pre-tool-use" => match reference_roots(&cwd_of(&input)).iter().map(|r| r.as_deref()).find_map(|r| pre_tool_use(&input, &role, r)) {
             Some(reason) => {
                 eprintln!("{reason}");
@@ -46,9 +30,6 @@ pub fn run(_env: &Env, a: &HookArgs) -> i32 {
     }
 }
 
-/// `FTA_REFERENCE_ROOT` plus `<project>/.tfa/reference_roots.txt` (one path per line, relative to the project):
-/// what the reference pulls from outside the project (a vendored engine's source tree, its data files) and
-/// any other implementation of the same thing. Workers may read none of it.
 fn reference_roots(cwd: &Path) -> Vec<Option<PathBuf>> {
     let mut v: Vec<Option<PathBuf>> = std::env::var_os("FTA_REFERENCE_ROOT").map(|v| std::env::split_paths(&v).filter(|p| !p.as_os_str().is_empty()).map(Some).collect()).unwrap_or_default();
     if let Some(pr) = project_of(cwd) {
@@ -66,7 +47,6 @@ fn cwd_of(input: &Value) -> PathBuf {
     input["cwd"].as_str().map(PathBuf::from).or_else(|| std::env::current_dir().ok()).unwrap_or_default()
 }
 
-/// Nearest ancestor (incl. itself) holding `.tfa/`; a worker worktree `.tfa/wt/<m>` resolves to its project.
 pub fn project_of(cwd: &Path) -> Option<PathBuf> {
     let mut d = cwd.to_path_buf();
     loop {
@@ -79,7 +59,6 @@ pub fn project_of(cwd: &Path) -> Option<PathBuf> {
     }
 }
 
-/// Lexically normalised, `/`-separated, lowercase on Windows.
 fn norm(p: &Path, cwd: &Path) -> String {
     let abs = if p.is_absolute() { p.to_path_buf() } else { cwd.join(p) };
     let mut out: Vec<String> = vec![];
@@ -104,15 +83,12 @@ fn under(p: &str, root: &str) -> bool {
     p == r || p.starts_with(&format!("{r}/"))
 }
 
-/// Why editing `p` is forbidden, if it is.
 fn edit_block(p: &str, project: &str, reference: Option<&str>, role: &str) -> Option<String> {
     let comps: Vec<&str> = p.split('/').collect();
     let name = *comps.last().unwrap_or(&"");
     if reference.is_some_and(|r| under(p, r)) {
         return Some("blocked: the reference is read-only for everyone; record what you need with `tfa baseline`".into());
     }
-    // the planner owns the computation spec: spec.yaml items, the spec data dir (tables, model constants it
-    // transcribes from the reference for the workers) and answers in questions.jsonl; recorded truth stays locked
     let bl = format!("{project}/.tfa/baseline");
     let spec_file = p == format!("{bl}/spec.yaml") || p == format!("{bl}/questions.jsonl") || under(p, &format!("{bl}/spec.d"));
     if under(p, &bl) && !(role == "planner" && spec_file) {
@@ -147,7 +123,6 @@ fn read_block(p: &str, reference: Option<&str>) -> Option<String> {
     None
 }
 
-/// Paths a Bash command writes/removes (redirection, tee, rm, mv, cp, sed -i, touch, truncate).
 fn bash_targets(cmd: &str) -> Vec<String> {
     let mut out = vec![];
     for seg in cmd.split(['|', ';', '&', '\n']) {
@@ -180,7 +155,6 @@ fn bash_targets(cmd: &str) -> Vec<String> {
 
 const PROF_MSG: &str = "blocked: measuring is the flow's job (one start and one end measurement); read the numeric summaries (.tfa/sol.json, .tfa/baseline/speed.json, prof/summary.json, .tfa/audit.json), not raw profiler output";
 
-/// Raw profiler output under a `prof/` dir (session.json, traces, folded stacks); `summary.json` stays readable.
 fn prof_block(p: &str) -> Option<String> {
     let comps: Vec<&str> = p.split('/').collect();
     let i = comps.iter().position(|c| *c == "prof")?;
@@ -191,7 +165,6 @@ fn prof_block(p: &str) -> Option<String> {
     Some(PROF_MSG.into())
 }
 
-/// An agent starting its own profiler run or reading raw profiler files from the shell.
 fn prof_cmd_block(cmd: &str) -> Option<String> {
     let c = cmd.replace('\\', "/").to_lowercase();
     let words: Vec<&str> = c.split(|ch: char| ch.is_whitespace() || ch == '"' || ch == '\'' || ch == ';' || ch == '&' || ch == '|').filter(|w| !w.is_empty()).collect();
@@ -205,7 +178,6 @@ fn prof_cmd_block(cmd: &str) -> Option<String> {
     None
 }
 
-/// None = allow, Some(reason) = block.
 pub fn pre_tool_use(input: &Value, role: &str, reference: Option<&Path>) -> Option<String> {
     let cwd = cwd_of(input);
     let project = project_of(&cwd)?;
@@ -221,7 +193,6 @@ pub fn pre_tool_use(input: &Value, role: &str, reference: Option<&Path>) -> Opti
     if EDIT_TOOLS.contains(&tool) {
         return paths().iter().find_map(|p| edit_block(p, &project, reference, role));
     }
-    // measurement belongs to the flow (start and end, once each); agents get small numeric summaries
     if !role.is_empty() {
         if READ_TOOLS.contains(&tool) {
             let mut ps = paths();
@@ -268,7 +239,6 @@ pub fn pre_tool_use(input: &Value, role: &str, reference: Option<&Path>) -> Opti
 
 fn shell(cmd: &str, cwd: &Path) -> std::io::Result<std::process::Output> {
     if cfg!(windows) {
-        // raw: Rust's quoting would turn the command's own "..." into \"...\" and cmd cannot run it
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -294,12 +264,8 @@ fn three_lines(o: &std::process::Output, prefer_errors: bool) -> String {
     pick.into_iter().take(3).collect::<Vec<_>>().join("\n")
 }
 
-/// Consecutive blocked stops allowed on the same failure before the agent may stop (`FTA_HOOK_MAX_STOPS`, default 5).
 pub const MAX_STOPS: u32 = 5;
 
-/// None = let the agent stop; Some(reason) = keep working. Bounded: after `FTA_HOOK_MAX_STOPS`
-/// consecutive blocks with the identical failure (no progress), the stop is allowed and the failure is
-/// recorded in `.tfa/stuck/<module>.json` for the repair role. Any change in the failure resets the count.
 pub fn stop(input: &Value, role: &str) -> Option<String> {
     let reason = stop_check(input, role)?;
     let project = project_of(&cwd_of(input))?;
@@ -326,8 +292,15 @@ fn stop_check(input: &Value, role: &str) -> Option<String> {
     }
     let cwd = cwd_of(input);
     let project = project_of(&cwd)?;
+    let hits = crate::comments::scan_dir(&cwd);
+    if !hits.is_empty() {
+        let first: Vec<String> = hits.iter().take(3).map(|(f, l, t)| format!("{}:{l}: {t}", f.strip_prefix(&cwd).unwrap_or(f).display())).collect();
+        return Some(format!("COMMENTS: {} comment(s) in code; remove them and put the reason in SPEC.md (with a step if it is a claim)\n{}", hits.len(), first.join("\n")));
+    }
+    if role != "repair" {
+        return None;
+    }
     let module = std::env::var("FTA_MODULE").unwrap_or_default();
-    // build where the agent works: its worktree / native dir
     let build_dir = [cwd.clone(), project.join("native")].into_iter().find(|d| d.join("Cargo.toml").exists()).unwrap_or(cwd.clone());
     let build = std::env::var("FTA_HOOK_BUILD").unwrap_or_else(|_| "cargo build --release --quiet".into());
     match shell(&build, &build_dir) {
@@ -337,8 +310,6 @@ fn stop_check(input: &Value, role: &str) -> Option<String> {
     }
     let verify = std::env::var("FTA_HOOK_VERIFY").unwrap_or_else(|_| {
         let exe = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "tfa".into());
-        // run the binary built where the agent works, with staging/output/status inside that tree, so
-        // parallel workers never share verify_in/, verify_out/ or status.json
         let run = build_dir.join(if cfg!(windows) { "run.cmd" } else { "run" });
         let own = |n: &str| format!("\"{}\"", build_dir.join(n).display());
         let io = if build_dir != project.join("native") {

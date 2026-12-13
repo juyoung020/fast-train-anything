@@ -1,15 +1,5 @@
-//! Itanium C++ ABI demangler (own implementation, no external crates), output formatted like
-//! NVIDIA `cu++filt` (EDG style): `const float *`, template parameters as `T1`/`T2`, literals as
-//! `(int)2`, lambdas as `[lambda(float) (instance 1)]`, anonymous namespaces as `<unnamed>`.
-//!
-//! Covers what CUDA kernel names use: nested/local names, templates, function params, builtin
-//! types, pointers/refs/cv, substitutions, template params, packs, lambdas, ctor/dtor/operators,
-//! function/array types. Anything unsupported returns `None` ([`demangle`] then returns the input).
-
-/// Demangle `s`; returns the input unchanged if it is not a (supported) Itanium name.
 pub fn demangle(s: &str) -> String { try_demangle(s).unwrap_or_else(|| s.to_string()) }
 
-/// Demangle `s`, `None` on anything not understood.
 pub fn try_demangle(s: &str) -> Option<String> {
     let b = s.as_bytes();
     if !s.starts_with("_Z") { return None; }
@@ -46,7 +36,6 @@ fn cv_str(cv: u8) -> String {
 fn join(base: &str, decl: &str) -> String { if decl.is_empty() { base.to_string() } else { format!("{base} {decl}") } }
 fn pre(p: &str, inner: &str) -> String { if inner.is_empty() { p.to_string() } else { format!("{p} {inner}") } }
 
-/// C declarator printing: `combine(t, inner)` renders type `t` around declarator `inner`.
 fn combine(t: &T, inner: &str) -> String {
     match t {
         T::Raw(s) => join(s, inner),
@@ -120,8 +109,7 @@ impl<'a> P<'a> {
         std::str::from_utf8(&self.s[st..self.i]).ok()?.parse().ok()
     }
 
-    /// `_` → 0, `<n>_` → n+1 (seq-id base 36 for substitutions, decimal for others).
-    fn seq_id(&mut self, base36: bool) -> Option<usize> {
+        fn seq_id(&mut self, base36: bool) -> Option<usize> {
         if self.eat(b'_') { return Some(0); }
         let mut v: usize = 0;
         loop {
@@ -140,7 +128,7 @@ impl<'a> P<'a> {
         if self.depth > 64 { return None; }
         let n = self.name()?;
         let r = if matches!(self.peek(), None | Some(b'E') | Some(b'.')) {
-            n.s // data name
+            n.s
         } else {
             let ret = if n.template && !n.ctor { Some(self.ty()?) } else { None };
             let params = self.params_until_end()?;
@@ -157,8 +145,7 @@ impl<'a> P<'a> {
         Some(r)
     }
 
-    /// Parameter types until end of input / 'E' / '.'; a lone `v` means no parameters.
-    fn params_until_end(&mut self) -> Option<Vec<T>> {
+        fn params_until_end(&mut self) -> Option<Vec<T>> {
         let mut v = vec![];
         while !matches!(self.peek(), None | Some(b'E') | Some(b'.')) { v.push(self.ty()?); }
         if v.len() == 1 && matches!(&v[0], T::Raw(s) if s == "void") { v.clear(); }
@@ -192,7 +179,7 @@ impl<'a> P<'a> {
     }
 
     fn local(&mut self) -> Option<Name> {
-        self.i += 1; // Z
+        self.i += 1;
         let enc = self.encoding()?;
         if !self.eat(b'E') { return None; }
         if self.eat(b's') {
@@ -214,7 +201,7 @@ impl<'a> P<'a> {
     }
 
     fn nested(&mut self) -> Option<Name> {
-        self.i += 1; // N
+        self.i += 1;
         let mut cv = 0;
         loop {
             match self.peek()? { b'r' => cv |= RESTRICT, b'V' => cv |= VOLATILE, b'K' => cv |= CONST, _ => break }
@@ -230,7 +217,6 @@ impl<'a> P<'a> {
             if c == b'E' { self.i += 1; break; }
             match c {
                 b'S' if self.peek2() == Some(b't') => { self.i += 2; cur = Some("std".into()); continue; }
-                // a substitution is already in the table: not re-added
                 b'S' => { let t = self.substitution()?; cur = Some(show(&t)); template = false; continue; }
                 b'T' => { let t = self.template_param()?; cur = Some(show(&t)); template = false; }
                 b'I' => {
@@ -239,7 +225,7 @@ impl<'a> P<'a> {
                     cur = Some(format!("{base}<{args}>"));
                     template = true;
                 }
-                b'M' => { self.i += 1; continue; } // data-member-prefix marker
+                b'M' => { self.i += 1; continue; }
                 _ => {
                     let (u, is_ctor) = self.unqualified(last_simple.as_deref())?;
                     if !is_ctor { last_simple = Some(u.clone()); }
@@ -253,8 +239,7 @@ impl<'a> P<'a> {
         Some(Name { s: cur?, template, cv, ctor })
     }
 
-    /// Returns (name, is_ctor_or_dtor).
-    fn unqualified(&mut self, enclosing: Option<&str>) -> Option<(String, bool)> {
+        fn unqualified(&mut self, enclosing: Option<&str>) -> Option<(String, bool)> {
         let c = self.peek()?;
         let r = match c {
             b'0'..=b'9' => (self.source_name()?, false),
@@ -289,7 +274,6 @@ impl<'a> P<'a> {
             }
             _ => return None,
         };
-        // ABI tags
         let mut s = r.0;
         while self.peek() == Some(b'B') { self.i += 1; let t = self.source_name()?; s = format!("{s}[abi:{t}]"); }
         Some((s, r.1))
@@ -305,7 +289,7 @@ impl<'a> P<'a> {
     }
 
     fn substitution(&mut self) -> Option<T> {
-        self.i += 1; // S
+        self.i += 1;
         let std = |s: &str| Some(T::Raw(s.into()));
         let r = match self.peek()? {
             b'a' => std("std::allocator"),
@@ -322,13 +306,13 @@ impl<'a> P<'a> {
     }
 
     fn template_param(&mut self) -> Option<T> {
-        self.i += 1; // T
+        self.i += 1;
         let n = self.seq_id(false)?;
         Some(T::Raw(format!("T{}", n + 1)))
     }
 
     fn template_args(&mut self) -> Option<String> {
-        self.i += 1; // I
+        self.i += 1;
         let mut out: Vec<String> = vec![];
         while self.peek()? != b'E' {
             match self.template_arg()? {
@@ -350,13 +334,13 @@ impl<'a> P<'a> {
                 self.i += 1;
                 Some(T::Pack(v))
             }
-            b'X' => None, // expressions: unsupported → fall back
+            b'X' => None,
             _ => self.ty(),
         }
     }
 
     fn literal(&mut self) -> Option<T> {
-        self.i += 1; // L
+        self.i += 1;
         if self.peek() == Some(b'_') && self.peek2() == Some(b'Z') {
             self.i += 2;
             let e = self.encoding()?;
@@ -435,7 +419,7 @@ impl<'a> P<'a> {
                     let args = self.template_args()?;
                     T::Raw(format!("{}<{args}>", show(&t)))
                 } else {
-                    return Some(t); // substitutions are not re-added
+                    return Some(t);
                 }
             }
             b'D' => {
@@ -471,7 +455,6 @@ impl<'a> P<'a> {
 }
 
 fn base_name(s: &str) -> String {
-    // last component without template args: "ns::Foo<int>" -> "Foo"
     let mut depth = 0;
     let mut start = 0;
     let b = s.as_bytes();
@@ -493,9 +476,7 @@ fn base_name(s: &str) -> String {
 mod tests {
     use super::*;
 
-    /// Expected strings produced by NVIDIA cu++filt (CUDA 13.4) for names emitted by nvcc
-    /// (sm_120 cubins of fta-gpu-trace/fta-gpu-static fixtures + a template/lambda stress file).
-    const CASES: &[(&str, &str)] = &[
+            const CASES: &[(&str, &str)] = &[
         ("_Z11copy_scalarPKfPfi", "copy_scalar(const float *, float *, int)"),
         ("_Z11nested_tmplIiN2ns5inner3VecIcLi2EEEEvNS2_INS2_IT_Li2EEELi3EEET0_PNS2_IS7_Li1EEE", "void nested_tmpl<int, ns::inner::Vec<char, (int)2>>(ns::inner::Vec<ns::inner::Vec<T1, (int)2>, (int)3>, T2, ns::inner::Vec<T2, (int)1> *)"),
         ("_Z11smem_reducePKfPfi", "smem_reduce(const float *, float *, int)"),
@@ -523,8 +504,7 @@ mod tests {
         ("_ZN38_GLOBAL__N__47f63dbf_8_names_cu__Z2h2v11anon_kernelEPViPKPKc", "<unnamed>::anon_kernel(volatile int *, const char *const *)"),
     ];
 
-    /// Additional cu++filt-verified cases.
-    const EXTRA: &[(&str, &str)] = &[
+        const EXTRA: &[(&str, &str)] = &[
         ("_ZN3FooC1Ev", "Foo::Foo()"),
         ("_ZN3FooD1Ev", "Foo::~Foo()"),
         ("_ZNSt6vectorIiSaIiEE9push_backERKi", "std::vector<int, std::allocator<int>>::push_back(const int &)"),

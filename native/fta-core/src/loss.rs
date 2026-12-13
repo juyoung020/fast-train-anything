@@ -1,29 +1,17 @@
-//! ppo_loss + gae parts (device side `kernels/loss.cu`). (A3)
-//!
-//! [`ppo_loss`]: one warp per row; logits in registers, logsumexp via exp2 with max subtraction,
-//! taken-action log-prob, entropy, ratio in the log domain, clipped surrogate (standard or
-//! log-symmetric lower bound), optionally clipped value loss, optional advantage normalisation from
-//! `reduce::moments`; writes dL/dlogits and dL/dvalue in the same pass into the row layout the MLP
-//! backward reads (value at column A); per-block stat partials reduced in a fixed order.
-//! [`gae`]: one kernel, thread per env walking T backward, terminated/truncated masks, explicit
-//! autoreset convention; bit-identical to [`gae_cpu`].
 use crate::stream::{Ctx, Stream};
 use crate::types::*;
 
 pub const STATS: usize = 6;
 pub const ROWS_PER_BLOCK: usize = 8;
 
-/// Config. Output `stats = [loss, pg_loss, v_loss, entropy, approx_kl, clipfrac]` (batch means).
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
 pub struct PpoCfg {
     pub b: i32,
     pub a: i32,
-    /// row stride of logits/value/dout (value at column `a`)
-    pub ld: i32,
+        pub ld: i32,
     pub clip: f32,
-    /// <= 0: unclipped value loss
-    pub vclip: f32,
+        pub vclip: f32,
     pub vf_coef: f32,
     pub ent_coef: f32,
     pub symmetric_clip: i32,
@@ -41,16 +29,13 @@ pub fn ppo_ws_len(b: usize) -> usize {
 }
 
 pub struct PpoIn {
-    /// [B][ld]: logits at 0..A, value at A
-    pub out: Dev<f32>,
+        pub out: Dev<f32>,
     pub act: Dev<i32>,
     pub old_logp: Dev<f32>,
     pub adv: Dev<f32>,
     pub ret: Dev<f32>,
-    /// needed when vclip > 0 (else null)
-    pub old_v: Dev<f32>,
-    /// [count, mean, M2] from reduce::moments when norm_adv (else null)
-    pub adv_stats: Dev<f32>,
+        pub old_v: Dev<f32>,
+        pub adv_stats: Dev<f32>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -84,7 +69,6 @@ pub fn ppo_loss(ctx: &Ctx, s: &Stream, c: &PpoCfg, i: &PpoIn, dout: Dev<f32>, ws
     Ok(())
 }
 
-/// CPU reference in f64 (returns stats and dout with stride `ld`).
 #[allow(clippy::too_many_arguments)]
 pub fn ppo_loss_cpu(c: &PpoCfg, out: &[f32], act: &[i32], old_logp: &[f32], adv: &[f32], ret: &[f32], old_v: Option<&[f32]>, adv_stats: Option<&[f32]>) -> ([f32; STATS], Vec<f32>) {
     let (b, a, ld) = (c.b as usize, c.a as usize, c.ld as usize);
@@ -138,29 +122,20 @@ pub fn ppo_loss_cpu(c: &PpoCfg, out: &[f32], act: &[i32], old_logp: &[f32], adv:
     (st.map(|x| (x * inv_b) as f32), d)
 }
 
-/// Autoreset convention (from spec.yaml) so episode boundaries line up with the env.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Autoreset {
-    /// term[t]/trunc[t] mark transition t as the episode's last (gymnasium flags)
-    SameStep = 0,
-    /// done[t] marks obs[t] as a new episode's first; mask for t uses done[t+1] / next_done
-    NextStep = 1,
+        SameStep = 0,
+        NextStep = 1,
 }
 
 pub struct GaeIn {
-    /// [T][B]
-    pub rewards: Dev<f32>,
+        pub rewards: Dev<f32>,
     pub values: Dev<f32>,
-    /// [B]
-    pub last_value: Dev<f32>,
-    /// SameStep: terminated; NextStep: dones
-    pub term: Dev<u8>,
-    /// SameStep only (null = none)
-    pub trunc: Dev<u8>,
-    /// SameStep: V(final obs) where truncated (null = truncation treated as terminal)
-    pub trunc_value: Dev<f32>,
-    /// NextStep: next_done [B]
-    pub next_done: Dev<u8>,
+        pub last_value: Dev<f32>,
+        pub term: Dev<u8>,
+        pub trunc: Dev<u8>,
+        pub trunc_value: Dev<f32>,
+        pub next_done: Dev<u8>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -183,7 +158,6 @@ pub fn gae(ctx: &Ctx, s: &Stream, i: &GaeIn, adv: Dev<f32>, ret: Dev<f32>, t: us
     Ok(())
 }
 
-/// CPU reference, bit-identical to the device (same non-fused operation order).
 #[allow(clippy::too_many_arguments)]
 pub fn gae_cpu(r: &[f32], v: &[f32], last_v: &[f32], term: &[u8], trunc: Option<&[u8]>, trunc_value: Option<&[f32]>, next_done: Option<&[u8]>, adv: &mut [f32], ret: &mut [f32], t: usize, b: usize, gamma: f32, lam: f32, mode: Autoreset) {
     for e in 0..b {

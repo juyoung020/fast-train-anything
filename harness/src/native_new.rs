@@ -1,14 +1,3 @@
-//! `tfa native new` — Task D2. Interface: skills/training-fast-anything/interfaces.md.
-//!
-//! Generates `native/` (its own git repository) from `native/contract.yaml` + `.tfa/baseline/spec.yaml`:
-//! the vendored fta-core, the contract as code (`gen/`), one crate per module with kernels — slot
-//! files with an empty body under a header (kind, technique menu, parts, buffers, design lower
-//! bound from `tfa sol`), launch wrappers, L1 tests and their visible case data — the app binary,
-//! `run`, and `status.json` (every case `pass: false`). The fast structure (one arena, SoA typed
-//! buffers, streams/events, one graph per step, flags) is generated, so a worker only writes slot
-//! bodies. `--worktrees` adds one git worktree per module under `.tfa/wt/<module>` (native/ only).
-//!
-//! Slot files are never overwritten once they exist (worker code); `--force` regenerates all else.
 use crate::codegen::{self, st, Ctx, Menus};
 use crate::contract_check;
 use crate::contract_types::Contract;
@@ -24,10 +13,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-/// Template set under `<plugin>/native/templates/`.
 pub const TEMPLATE: &str = "rl_sim";
 
-/// Copy a directory tree, skipping `target/` and `.git`.
 pub fn copy_tree(from: &Path, to: &Path) -> Res<usize> {
     let mut n = 0;
     std::fs::create_dir_all(to).map_err(|e| format!("{}: {e}", to.display()))?;
@@ -49,16 +36,22 @@ pub fn copy_tree(from: &Path, to: &Path) -> Res<usize> {
 }
 
 fn write(p: &Path, s: &str) -> Res {
+    let code = p.extension().and_then(|x| x.to_str()).is_some_and(|x| crate::comments::CODE_EXTS.contains(&x));
+    let stripped;
+    let s = if code {
+        stripped = crate::comments::strip(s).0;
+        stripped.as_str()
+    } else {
+        s
+    };
     if let Some(d) = p.parent() {
         std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
     }
     std::fs::write(p, s).map_err(|e| format!("{}: {e}", p.display()))
 }
 
-/// Most techniques printed in one slot file's header menu; the rest are found with `tfa onto search`.
 pub const MENU_CAP: usize = 20;
 
-/// Slot menus and part descriptions from the plugin's ontology.
 pub fn menus(root: &Path) -> Res<(Menus, Vec<String>)> {
     let mut notes = vec![];
     let vocab = Vocab::load(&root.join(paths::VOCAB))?;
@@ -83,12 +76,10 @@ pub fn menus(root: &Path) -> Res<(Menus, Vec<String>)> {
             Err(e) => notes.push(format!("placement skipped: {e}")),
         }
     }
-    // kind -> id -> (cards placing it on this kind, first non-empty note)
     let mut cand: BTreeMap<String, BTreeMap<String, (usize, String)>> = BTreeMap::new();
     for (card, v) in &by_card {
         for p in v {
             let Place::Slot(kind) = &p.place else { continue };
-            // owner veto: the card that owns this kind rejected the technique
             if let Some(o) = vocab.slot_owner(kind).filter(|o| *o != card) {
                 if by_card.get(o).and_then(|ov| ov.iter().find(|q| q.id == p.id)).map(|q| matches!(q.place, Place::None | Place::V2) && !q.note.as_deref().unwrap_or("").starts_with("[backlog:")).unwrap_or(false) {
                     continue;
@@ -101,7 +92,6 @@ pub fn menus(root: &Path) -> Res<(Menus, Vec<String>)> {
             }
         }
     }
-    // rank: placed by more cards, then has a note, then more evidence repos; keep MENU_CAP, point to search for the rest
     for (kind, ids) in cand {
         let mut v: Vec<(String, usize, String, usize)> = ids.into_iter().map(|(id, (n, note))| {
             let (name, repos) = tech(&id);
@@ -130,7 +120,6 @@ pub fn menus(root: &Path) -> Res<(Menus, Vec<String>)> {
     Ok((m, notes))
 }
 
-/// `<buffer>` / `<buffer>[i]` -> element count of the key.
 fn key_numel(c: &Contract, key: &str) -> Res<(crate::contract_types::Buffer, usize, Vec<usize>)> {
     let name = key.split('[').next().unwrap_or(key);
     let b = c.buffer(name).ok_or(format!("key {key}: unknown buffer"))?.clone();
@@ -139,7 +128,6 @@ fn key_numel(c: &Contract, key: &str) -> Res<(crate::contract_types::Buffer, usi
     Ok((b, shape.iter().product(), shape))
 }
 
-/// Visible case data for one module: `<dir>/tests/cases/<case>.safetensors` from seed-0 truth.
 pub fn case_data(c: &Contract, project: &Path, out: &Path) -> Res<(usize, Vec<String>)> {
     let truth_p = project.join(paths::TRUTH).join("seed0.safetensors");
     if !truth_p.exists() {
@@ -243,7 +231,6 @@ fn git(dir: &Path, args: &[&str]) -> Res<String> {
     Ok(String::from_utf8_lossy(&o.stdout).to_string())
 }
 
-/// Commit everything in the native repo (init on first use). Returns true when a commit was made.
 pub fn commit_all(native: &Path, msg: &str) -> Res<bool> {
     if !native.join(".git").exists() {
         git(native, &["init", "-q", "-b", "main"])?;
@@ -263,7 +250,6 @@ pub fn run(env: &Env, a: &NativeNewArgs) -> Res<Outcome> {
     let c = Contract::load(&cpath)?;
     let spath = env.path(&a.spec);
     let spec = if spath.exists() { Some(Spec::load(&spath)?) } else { None };
-    // the contract must pass D1 first
     let vocab = Vocab::load(&root.join(paths::VOCAB))?;
     let tech = contract_check::technique_ids(&root.join("ontology/index.json"), Some(&root.join("ontology/TECHNIQUES.md")))?;
     let probs = contract_check::check(&c, spec.as_ref(), &vocab, &tech);
@@ -281,8 +267,21 @@ pub fn run(env: &Env, a: &NativeNewArgs) -> Res<Outcome> {
     }
     let ctx = Ctx { menus: &menus, sol: sol.as_ref(), env_dim: "n_env" };
     let files = codegen::generate(&c, &ctx)?;
+    let mut slot_notes = String::new();
+    for f in files.iter().filter(|f| f.slot) {
+        let (_, n) = crate::comments::strip(&f.content);
+        let text: Vec<String> = n.iter().flat_map(|c| c.lines().map(|l| l.trim().trim_start_matches("/*").trim_end_matches("*/").trim_start_matches("//").trim_start_matches(['/', '!', '*']).to_string()).collect::<Vec<_>>()).collect();
+        slot_notes += &format!("### {}\n\n```text\n{}\n```\n\n", f.path, text.join("\n").trim());
+    }
+    crate::bootstrap::bootstrap(&env.project)?;
+    let spec_doc = env.path(paths::SPEC_DOC);
+    let md = std::fs::read_to_string(&spec_doc).unwrap_or_else(|_| crate::glossary::SPEC_SKELETON.to_string());
+    let md = crate::glossary::replace_section(&md, "Kernel slots", &format!("Generated by `tfa native new` from the contract (design, predicted us, buffers, technique menu per slot).\n\n{slot_notes}"));
+    if let Some(d) = spec_doc.parent() {
+        std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(&spec_doc, md).map_err(|e| format!("{}: {e}", spec_doc.display()))?;
 
-    // vendored fta-core (+ its build helper): replaced wholesale
     let src_native = root.join("native");
     for d in ["fta-core", "fta-core-build"] {
         let dst = out.join(d);
@@ -291,7 +290,6 @@ pub fn run(env: &Env, a: &NativeNewArgs) -> Res<Outcome> {
         }
         copy_tree(&src_native.join(d), &dst)?;
     }
-    // fixed template files
     let tpl = src_native.join("templates").join(TEMPLATE);
     for f in ["gen/build.rs", "gen/src/lib.rs", "gen/src/cuda.rs", "gen/src/st.rs", "gen/src/l1.rs", "app/src/main.rs", ".gitignore", "run", "run.cmd"] {
         let t = std::fs::read_to_string(tpl.join(f)).map_err(|e| format!("template {f}: {e}"))?;

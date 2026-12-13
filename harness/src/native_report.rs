@@ -1,8 +1,3 @@
-//! `tfa report --native` — Task G1. Interface: skills/training-fast-anything/interfaces.md.
-//!
-//! The end report is a few lines (Korean): start speed, end speed, the two lower bounds from
-//! `tfa sol` (design = sum of the contract kernels' bounds, ideal = whole-step bound on this device)
-//! and whether verification passes. A slowdown is stated as a slowdown. Details go to `report.json`.
 use crate::native_cli::{paths, Env, NativeReportArgs};
 use crate::result_types::{load, SolReport, Speed, TrainEq};
 use crate::status_types::Status;
@@ -10,7 +5,6 @@ use crate::unit::Outcome;
 use crate::util::Res;
 use serde_json::{json, Value as J};
 
-/// Speed of one measurement in env-steps/s, with its confidence.
 #[derive(Debug, Clone, Default)]
 struct Meas {
     env_steps_per_s: f64,
@@ -40,7 +34,6 @@ fn conf(c: &str, stop: &str) -> String {
     }
 }
 
-/// End measurement: `.tfa/final/speed.json` if a tool wrote one, else fta-prof `summary.json`.
 fn end(env: &Env, env_per_step: u64) -> Option<Meas> {
     let dir = env.path(paths::FINAL_PROF);
     if let Ok(s) = load::<Speed>(&dir.parent()?.join("speed.json")) {
@@ -77,7 +70,6 @@ pub fn run(env: &Env, a: &NativeReportArgs) -> Res<Outcome> {
     let status = Status::load(&env.path(paths::STATUS)).ok();
     let l4: Option<TrainEq> = load(&env.path(paths::TRAIN_EQ)).ok();
 
-    // lower bounds on step time -> upper bounds on env-steps/s
     let eps_of = |step_s: f64| if step_s > 0.0 { Some(env_per_step.max(1) as f64 / step_s) } else { None };
     let ideal = sol.as_ref().and_then(|s| if s.max_env_steps_per_s > 0.0 { Some(s.max_env_steps_per_s) } else { eps_of(s.min_step_s) });
     let design = sol_raw["design_min_step_s"].as_f64().and_then(eps_of).or_else(|| {
@@ -124,6 +116,25 @@ pub fn run(env: &Env, a: &NativeReportArgs) -> Res<Outcome> {
         None => (false, "- 검증: 미검증 — native/status.json 없음".to_string(), vec![]),
     };
     lines.push(vline);
+    let oracle: J = load(&env.path(paths::ORACLE)).unwrap_or(J::Null);
+    let mut oracle_pass: Option<bool> = None;
+    if let Some(cmd) = oracle["cmd"].as_str() {
+        let run = std::path::absolute(env.path(paths::RUN)).unwrap_or(env.path(paths::RUN));
+        let ok = crate::baseline::sh(cmd, &env.project, &[("FTA_NATIVE_RUN", run.display().to_string())]).map(|o| o.status.success()).unwrap_or(false);
+        oracle_pass = Some(ok);
+        lines.push(format!("- 외부 오라클 `{cmd}`: {}", if ok { "통과" } else { "실패" }));
+    }
+    let verified = match (oracle_pass, &status) {
+        (Some(o), None) => o,
+        (Some(o), Some(_)) => o && verified,
+        (None, _) => verified,
+    };
+    let open_cr = crate::contract_check::open_requests(&env.project);
+    if !open_cr.is_empty() {
+        lines.push(format!("- 미해결 계약 변경 요청 {}건 ({}) — 끝나지 않음: planner 가 계약·spec 에 반영해야 함",
+            open_cr.len(), open_cr.iter().map(|r| r.0.as_str()).collect::<Vec<_>>().join(", ")));
+    }
+    let verified = verified && open_cr.is_empty();
     if let Some(t) = &l4 {
         let v = if t.verdict.is_empty() { "pending" } else { &t.verdict };
         lines.push(format!("- L4 학습 결과 동등성: {v}"));
@@ -142,15 +153,82 @@ pub fn run(env: &Env, a: &NativeReportArgs) -> Res<Outcome> {
     }
     std::fs::write(&out, &md).map_err(|e| format!("{}: {e}", out.display()))?;
 
+    let wrote_back = write_back(env, &en, &sol_raw).unwrap_or(false);
+    let artifacts: Vec<String> = kernels_svg(env, &sol_raw).into_iter().collect();
+
     let m = |x: &Option<Meas>| x.as_ref().map(|m| json!({"env_steps_per_s": m.env_steps_per_s, "step_us": m.step_us, "confidence": m.confidence}));
     let data = json!({
         "start": m(&st), "end": m(&en), "speedup_x": ratio, "slowdown": ratio.map(|r| r < 1.0),
         "lower_bounds": {"design_env_steps_per_s": design, "ideal_env_steps_per_s": ideal},
         "verified": verified, "unverified": unverified,
         "l4": l4.as_ref().map(|t| t.verdict.clone()),
+        "oracle_pass": oracle_pass, "open_change_requests": open_cr.iter().map(|r| r.0.clone()).collect::<Vec<_>>(),
+        "spec_measurements_written": wrote_back, "artifacts": artifacts,
         "report": out.display().to_string(),
     });
     crate::result_types::save(&env.path(paths::REPORT_JSON), &data)?;
     let text = lines[2..].join("\n");
     Ok(Outcome::new(if verified { "pass" } else { "fail" }, data, text))
+}
+
+fn write_back(env: &Env, en: &Option<Meas>, sol: &J) -> Res<bool> {
+    let gap: J = load(&env.path(".tfa/gap.json")).unwrap_or(J::Null);
+    let rows = gap["kernels"].as_array().cloned().unwrap_or_default();
+    if en.is_none() && rows.is_empty() {
+        return Ok(false);
+    }
+    let pred = |k: &str| sol["kernels"].as_array().and_then(|a| a.iter().find(|x| x["kernel"].as_str() == Some(k))).and_then(|x| x["predicted_us"].as_f64());
+    let mut body = String::from("Latest end measurement (replaced on every end measurement).\n\n");
+    if let Some(e) = en {
+        body += &format!("step {:.1} us ({} env-steps/s, confidence {}); predicted step {} us\n\n", e.step_us, fmt(e.env_steps_per_s), e.confidence,
+            sol["predicted_step_us"].as_f64().map(|p| format!("{p:.1}")).unwrap_or("-".into()));
+    }
+    let measured = |r: &J| r["measured_us_per_step"].as_f64().unwrap_or(0.0);
+    if let Some(b) = rows.iter().max_by(|a, b| measured(a).partial_cmp(&measured(b)).unwrap_or(std::cmp::Ordering::Equal)) {
+        body += &format!("bottleneck: {} ({:.1} us/step, class {})\n\n", b["kernel"].as_str().unwrap_or("-"), measured(b), b["class"].as_str().unwrap_or("-"));
+    }
+    if !rows.is_empty() {
+        body += "| kernel | predicted us | bound us | measured us | class |\n|---|---|---|---|---|\n";
+        for r in &rows {
+            let k = r["kernel"].as_str().unwrap_or("-");
+            body += &format!("| {k} | {} | {:.2} | {:.2} | {} |\n", pred(k).map(|p| format!("{p:.2}")).unwrap_or("-".into()),
+                r["bound_us"].as_f64().unwrap_or(0.0), measured(r), r["class"].as_str().unwrap_or("-"));
+        }
+    }
+    let path = env.path(paths::SPEC_DOC);
+    let md = std::fs::read_to_string(&path).unwrap_or_default();
+    if let Some(d) = path.parent() {
+        std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(&path, crate::glossary::replace_section(&md, "Measurements", &body)).map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
+fn kernels_svg(env: &Env, sol: &J) -> Option<String> {
+    let gap: J = load(&env.path(".tfa/gap.json")).ok()?;
+    let rows = gap["kernels"].as_array()?.clone();
+    if rows.is_empty() {
+        return None;
+    }
+    let pred = |k: &str| sol["kernels"].as_array().and_then(|a| a.iter().find(|x| x["kernel"].as_str() == Some(k))).and_then(|x| x["predicted_us"].as_f64()).unwrap_or(0.0);
+    let vals: Vec<(String, f64, f64)> = rows.iter().map(|r| {
+        let k = r["kernel"].as_str().unwrap_or("-").to_string();
+        let p = pred(&k);
+        (k, p, r["measured_us_per_step"].as_f64().unwrap_or(0.0))
+    }).collect();
+    let max = vals.iter().map(|v| v.1.max(v.2)).fold(0.0, f64::max).max(1e-9);
+    let (w, row) = (640.0, 28.0);
+    let h = 40.0 + row * vals.len() as f64;
+    let mut svg = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" font-family=\"sans-serif\" font-size=\"11\">\n<text x=\"8\" y=\"16\">predicted (grey) vs measured (blue) us per training step</text>\n");
+    for (i, (k, p, m)) in vals.iter().enumerate() {
+        let y = 28.0 + row * i as f64;
+        let sc = |x: f64| 380.0 * x / max;
+        svg += &format!("<text x=\"8\" y=\"{:.0}\">{k}</text><rect x=\"200\" y=\"{:.0}\" width=\"{:.1}\" height=\"9\" fill=\"#999\"/><rect x=\"200\" y=\"{:.0}\" width=\"{:.1}\" height=\"9\" fill=\"#2a6fdb\"/><text x=\"{:.0}\" y=\"{:.0}\">{p:.1} / {m:.1}</text>\n",
+            y + 12.0, y, sc(*p), y + 10.0, sc(*m), 205.0 + sc(p.max(*m)), y + 12.0);
+    }
+    svg += "</svg>\n";
+    let out = env.path(".tfa/report/kernels.svg");
+    std::fs::create_dir_all(out.parent()?).ok()?;
+    std::fs::write(&out, svg).ok()?;
+    Some(".tfa/report/kernels.svg".into())
 }

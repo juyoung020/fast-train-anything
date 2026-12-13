@@ -1,6 +1,6 @@
 # card: obs (540 techniques)
 
-Review EVERY line. Apply all that fit; for skipped ones note why in the design contract.
+Full card. `tfa card <module>` shows only what is left to apply (hides none/v2 and techniques fta-core parts already embed).
 
 ## memory-layout (115)
 
@@ -608,7 +608,7 @@ Review EVERY line. Apply all that fit; for skipped ones note why in the design c
 ## hyperparameter-optimization (3)
 
 - [ ] learning-curve-percentile-early-stopping — RL 평가 곡선을 주기적으로 보고해 같은 스텝 기준 하위 절반 설정을 끊어 남는 GPU 를 새 시행에 준다. (repos: 1, evidence: facebook/Ax)
-- [ ] multi-round-increasing-step-tuning — 공중전·카트 RL 처럼 한 시도가 몇 시간이면, 짧은 시도로 구조·보상 후보를 거르고 최종 2~3개만 길게. (repos: 1, evidence: google-research/tuning_playbook)
+- [ ] multi-round-increasing-step-tuning — 한 시도가 몇 시간 걸리는 학습이면, 짧은 시도로 구조·보상 후보를 거르고 최종 2~3개만 길게. (repos: 1, evidence: google-research/tuning_playbook)
 - [ ] quasi-random-exploration-search — 보상 계수·lr 묶음을 GPU 여러 대에 한 번에 뿌릴 때 순서 의존이 없어 전부 동시에 던질 수 있다. (repos: 1, evidence: google-research/tuning_playbook)
 
 ## linear-algebra (3)

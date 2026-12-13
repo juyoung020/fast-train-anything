@@ -1,5 +1,3 @@
-//! CUDA forward: whole text tower resident on the device (bf16), batches of packed sequences,
-//! all projections on cuBLASLt (bf16 x bf16 -> fp32, fp32 accumulate), residual stream fp32.
 #![cfg(fta_cuda)]
 use crate::model::{Weights, EMBED};
 use fta_core::gemm::{Epilogue, GemmLt, GemmSpec, LtHandle, Ty};
@@ -28,7 +26,6 @@ fn ck(code: i32, what: &str) -> Result<(), String> {
     }
 }
 
-/// Owned device allocation.
 struct Buf {
     ptr: u64,
     bytes: usize,
@@ -62,7 +59,7 @@ struct GLayer {
     wdown: Buf,
     wpg: Buf,
     wpp: Buf,
-    n: [Buf; 7], // in, post_attn, pre_ff, post_ff, post_ple, q, k
+    n: [Buf; 7],
 }
 
 pub struct GpuEncoder {
@@ -79,8 +76,7 @@ pub struct GpuEncoder {
     final_norm: Buf,
     proj: Buf,
     ws: Buf,
-    /// activation buffers sized for `cap` tokens
-    cap: usize,
+        cap: usize,
     act: Vec<Buf>,
 }
 
@@ -94,7 +90,6 @@ impl GpuEncoder {
         let up = |v: &[u16]| -> Result<Buf, String> {
             let b = Buf::new(v.len() * 2)?;
             let d: Dev<bf16> = unsafe { Dev::from_raw(b.ptr, v.len()) };
-            // bf16 is repr(transparent) over u16
             let vb: &[bf16] = unsafe { std::slice::from_raw_parts(v.as_ptr() as *const bf16, v.len()) };
             ctx.upload(&s, d, vb).map_err(|e| e.0)?;
             ctx.sync().map_err(|e| e.0)?;
@@ -138,8 +133,7 @@ impl GpuEncoder {
         self.ctx.describe()
     }
 
-    /// D[m][n] = A[m][k] . W[n][k]^T  (bf16 in, f32 out)
-    fn gemm(&mut self, m: usize, n: usize, k: usize, a: P, w: P, d: *mut f32) -> Result<(), String> {
+        fn gemm(&mut self, m: usize, n: usize, k: usize, a: P, w: P, d: *mut f32) -> Result<(), String> {
         if !self.plans.contains_key(&(m, n, k)) {
             let spec = GemmSpec::bf16(m, n, k, true, Ty::F32, Epilogue::Default);
             let plan = GemmLt::plan(&self.ctx, &self.lt, spec, None, None).map_err(|e| e.0)?;
@@ -159,15 +153,15 @@ impl GpuEncoder {
         let maxqkv = c.layer.iter().map(|l| (c.heads + 2 * l.2) * l.1).max().unwrap();
         let maxkv = c.layer.iter().map(|l| l.2 * l.1).max().unwrap();
         let sizes = [
-            tp * c.hidden * 4,                  // 0 x f32
-            tp * c.hidden * 2,                  // 1 xb bf16
-            tp * c.layers * c.ple_dim * 4,      // 2 ple f32
-            tp * maxqkv.max(2 * c.inter) * 4,   // 3 big f32 scratch (qkv / gate-up / proj out)
-            tp * maxq * 2,                      // 4 q bf16
-            tp * maxkv * 2,                     // 5 k bf16
-            tp * maxkv * 2,                     // 6 v bf16
-            tp * maxq.max(c.inter) * 2,         // 7 att / act bf16
-            tp * c.hidden.max(c.out_dim) * 4,   // 8 small f32 scratch
+            tp * c.hidden * 4,
+            tp * c.hidden * 2,
+            tp * c.layers * c.ple_dim * 4,
+            tp * maxqkv.max(2 * c.inter) * 4,
+            tp * maxq * 2,
+            tp * maxkv * 2,
+            tp * maxkv * 2,
+            tp * maxq.max(c.inter) * 2,
+            tp * c.hidden.max(c.out_dim) * 4,
         ];
         self.act.clear();
         for s in sizes {
@@ -177,8 +171,7 @@ impl GpuEncoder {
         Ok(())
     }
 
-    /// Embed tokenized sequences (each <= 512 tokens incl. bos/eos), batched by token budget.
-    pub fn embed(&mut self, seqs: &[Vec<u32>]) -> Result<Vec<Vec<f32>>, String> {
+        pub fn embed(&mut self, seqs: &[Vec<u32>]) -> Result<Vec<Vec<f32>>, String> {
         let mut order: Vec<usize> = (0..seqs.len()).collect();
         order.sort_by_key(|&i| std::cmp::Reverse(seqs[i].len()));
         let mut out = vec![Vec::new(); seqs.len()];
@@ -206,7 +199,6 @@ impl GpuEncoder {
         let tp = t.div_ceil(256) * 256;
         self.ensure(tp)?;
         let (d, p, nl, h) = (c.hidden, c.ple_dim, c.layers, c.heads);
-        // host-side index data
         let mut ids = vec![0i32; tp];
         let mut pos = vec![0i32; tp];
         let mut sq: Vec<i32> = Vec::new();
@@ -242,7 +234,6 @@ impl GpuEncoder {
         unsafe {
             ck(eg_embed(ib.p() as *const i32, tpi, self.table.p(), di, (d as f32).sqrt(), x, xb, st), "embed")?;
         }
-        // per-layer inputs: [tp, nl*p] -> scale, rmsnorm per p-slice
         let plew = self.ple_w.p();
         self.gemm(tp, nl * p, d, xb, plew, ple)?;
         unsafe { ck(eg_rmsnorm(ple, (tp * nl) as i32, p as i32, self.ple_norm.p(), c.eps, (d as f32).powf(-0.5), std::ptr::null(), 1.0, ple, std::ptr::null_mut(), st), "ple norm")? };
@@ -255,7 +246,6 @@ impl GpuEncoder {
             let n: Vec<P> = self.layers[li].n.iter().map(|b| b.p()).collect();
             let null_f = std::ptr::null::<f32>();
             let null_m = std::ptr::null_mut::<c_void>();
-            // attention block
             unsafe { ck(eg_rmsnorm(x, tpi, di, n[0], c.eps, 1.0, null_f, 1.0, std::ptr::null_mut(), xb, st), "in norm")? };
             self.gemm(tp, (h + 2 * kv) * hd, d, xb, wqkv, big)?;
             unsafe {
@@ -265,13 +255,11 @@ impl GpuEncoder {
             }
             self.gemm(tp, d, h * hd, att, wo, small)?;
             unsafe { ck(eg_rmsnorm(small, tpi, di, n[1], c.eps, 1.0, x, 1.0, x, null_m, st), "post attn")? };
-            // mlp
             unsafe { ck(eg_rmsnorm(x, tpi, di, n[2], c.eps, 1.0, null_f, 1.0, std::ptr::null_mut(), xb, st), "pre ff")? };
             self.gemm(tp, 2 * c.inter, d, xb, wgu, big)?;
             unsafe { ck(eg_geglu(big, tpi, c.inter as i32, att, st), "geglu")? };
             self.gemm(tp, d, c.inter, att, wdown, small)?;
             unsafe { ck(eg_rmsnorm(small, tpi, di, n[3], c.eps, 1.0, x, 1.0, x, xb, st), "post ff")? };
-            // per-layer-input block (xb = bf16(x) from the previous kernel)
             self.gemm(tp, p, d, xb, wpg, big)?;
             unsafe { ck(eg_ple_gate(big, ple, tpi, p as i32, nl as i32, li as i32, att, st), "ple gate")? };
             self.gemm(tp, d, p, att, wpp, small)?;

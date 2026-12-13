@@ -1,4 +1,3 @@
-//! Task B1 (start measurement): steps file, hold-until, confidence, summary fields.
 use std::path::PathBuf;
 use std::process::Command;
 
@@ -43,7 +42,6 @@ fn hold_until_prevents_early_kill() {
     let Some(py) = python() else { eprintln!("python not found, skipping"); return };
     let d = tmp("hold");
     let (sf, done) = (d.join("steps.txt"), d.join("DONE"));
-    // steady steps from the start (would stop in < 1 s), DONE only after 4 s, measure budget 3 s
     let v = run(&["--budget", "3", "--steps-file", sf.to_str().unwrap(), "--hold-until", done.to_str().unwrap(), "--hold-budget", "20", "--out", d.join("prof").to_str().unwrap()],
         &[py, FX.into(), sf.display().to_string(), "steady".into(), "20".into(), "60".into(), done.display().to_string(), "4".into()]);
     eprintln!("{}", v["measurement"]);
@@ -51,7 +49,6 @@ fn hold_until_prevents_early_kill() {
     let h = v["measurement"]["hold_s"].as_f64().unwrap();
     assert!(h >= 3.5, "{h}");
     assert!(v["measurement"]["stop"].as_str().unwrap().starts_with("steady-state"));
-    // only post-hold steps are measured: 4 s of 20 ms steps would be ~200
     assert!(v["steps"]["measured"].as_u64().unwrap() < 150, "{}", v["steps"]);
     let _ = std::fs::remove_dir_all(d);
 }

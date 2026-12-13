@@ -1,10 +1,3 @@
-//! `tfa baseline --entry "<cmd>"` — Task C2: the one start measurement.
-//!
-//! fta-prof runs the reference **once**, under the recording shim (`harness/shim/tfa_record.py`):
-//! recording phase (spec, truth, RNG, boundary tensors; fta-prof holds until `truth/DONE`), then the
-//! measured phase on the same process (steps from `steps.txt`). Afterwards, unmeasured replays
-//! (`tfa_replay.py`): recorded-RNG check, low-precision truth, held-out seeds, divergence horizon,
-//! insensitive cases. Writes `.tfa/baseline/{prof, spec.yaml, truth, truth_lowp, heldout, rng, speed.json, horizon.json}`.
 use crate::native_cli::{BaselineArgs, Env};
 use crate::result_types::{save, Speed};
 use crate::spec_types::Spec;
@@ -18,7 +11,6 @@ fn exe(name: &str) -> String {
     if cfg!(windows) { format!("{name}.exe") } else { name.to_string() }
 }
 
-/// fta-prof binary: explicit path, `$FTA_PROF`, PATH, `<plugin>/tools/target/release`, the source tree's tools build.
 pub fn fta_prof_path(env: &Env, explicit: Option<&Path>) -> Res<PathBuf> {
     if let Some(p) = explicit {
         let p = env.path(p);
@@ -48,7 +40,6 @@ pub fn fta_prof_path(env: &Env, explicit: Option<&Path>) -> Res<PathBuf> {
     Err("fta-prof not found (PATH, $FTA_PROF, <plugin>/tools/target/release)".into())
 }
 
-/// Directory with tfa_record.py / tfa_replay.py.
 pub fn shim_dir(env: &Env) -> PathBuf {
     if let Ok(r) = env.plugin_root() {
         let d = r.join("harness").join("shim");
@@ -66,7 +57,6 @@ pub fn python(explicit: Option<&str>) -> String {
     if which("python").is_some() { "python".into() } else { "python3".into() }
 }
 
-/// A `.py` "binary" (test stub) runs under python.
 fn command(prog: &Path, py: &str) -> Command {
     if prog.extension().is_some_and(|e| e == "py") {
         let mut c = Command::new(crate::util::resolve_prog(py));
@@ -83,7 +73,6 @@ fn tail(s: &[u8], n: usize) -> String {
     lines[lines.len().saturating_sub(n)..].join("\n")
 }
 
-/// `.tfa/baseline/speed.json` from fta-prof's summary.json and the recorded spec.
 pub fn speed_from(summary: &J, env_per_step: u64, prof_dir: &str) -> Speed {
     let st = &summary["steps"];
     let m = &summary["measurement"];
@@ -114,11 +103,14 @@ pub fn run(env: &Env, a: &BaselineArgs) -> Res<Outcome> {
     if entry.is_empty() {
         return Ok(Outcome::fail("empty --entry", "tfa baseline --entry \"python train.py ...\""));
     }
+    if let Some(cmd) = a.external_oracle.as_deref() {
+        let o = external(env, a, cmd, &entry);
+        let _ = crate::bootstrap::bootstrap(&env.project);
+        return o;
+    }
     if crate::native_rec::is_native(&entry) {
-        // C/C++ reference: two CMake builds (record / speed) instead of the Python shim
         return crate::native_rec::run(env, a);
     }
-    // absolute: fta-prof and the shim run with the project as cwd
     let out = std::path::absolute(env.path(&a.out)).map_err(|e| e.to_string())?;
     let project = std::path::absolute(&env.project).map_err(|e| e.to_string())?;
     let truth = out.join("truth");
@@ -135,7 +127,6 @@ pub fn run(env: &Env, a: &BaselineArgs) -> Res<Outcome> {
     let steps = out.join("steps.txt");
     let done = truth.join("DONE");
     let prof = out.join("prof");
-    // ---- the one measured run
     let mut c = command(&fp, &py);
     c.args(["--json", "run", "--out"]).arg(&prof).args(["--budget", &a.budget.to_string(), "--steps-file"]).arg(&steps)
         .arg("--hold-until").arg(&done).args(["--hold-budget", &a.hold_budget.to_string()]);
@@ -160,13 +151,11 @@ pub fn run(env: &Env, a: &BaselineArgs) -> Res<Outcome> {
     let eps = a.env_per_step.unwrap_or(spec.env_per_step);
     let speed = speed_from(&summary, eps, &rel(&prof));
     save(&out.join("speed.json"), &speed)?;
-    // ---- unmeasured replays
     let lowp = a.lowp.clone().unwrap_or_else(|| "auto".into());
     let r = Command::new(crate::util::resolve_prog(&py)).arg(shim.join("tfa_replay.py")).arg("--base").arg(&out)
         .args(["--check-rng", "--insensitive", "--lowp", &lowp, "--heldout-seeds", &a.heldout_seeds.to_string(), "--perturb-ulp", "1"])
         .current_dir(&project).output().map_err(|e| format!("tfa_replay.py: {e}"))?;
     let rep: J = String::from_utf8_lossy(&r.stdout).lines().rev().find_map(|l| serde_json::from_str(l).ok()).unwrap_or(J::Null);
-    // ---- completeness
     let seed = spec.seeds.first().copied().unwrap_or(0);
     let mut need: Vec<PathBuf> = vec![out.join("spec.yaml"), truth.join(format!("seed{seed}.safetensors")), out.join("truth_lowp").join(format!("seed{seed}.safetensors")),
         out.join("rng").join(format!("seed{seed}.safetensors")), out.join("speed.json"), out.join("horizon.json"), prof.join("summary.json"), truth.join("l3.safetensors")];
@@ -187,6 +176,7 @@ pub fn run(env: &Env, a: &BaselineArgs) -> Res<Outcome> {
         f.data["replay_stderr"] = json!(tail(&r.stderr, 12));
         return Ok(f);
     }
+    let _ = crate::bootstrap::bootstrap(&env.project);
     let insens = rep["insensitive"]["insensitive_calls"].as_u64().unwrap_or(0);
     let text = format!(
         "baseline: {} env-steps/s ({:.1} steps/s x {} env/step), confidence {}, stop: {}\n\
@@ -200,4 +190,49 @@ pub fn run(env: &Env, a: &BaselineArgs) -> Res<Outcome> {
 
 fn format_num(v: f64) -> String {
     if v >= 1e6 { format!("{:.2}M", v / 1e6) } else if v >= 1e3 { format!("{:.1}k", v / 1e3) } else { format!("{v:.1}") }
+}
+
+pub fn sh(cmd: &str, dir: &Path, envs: &[(&str, String)]) -> std::io::Result<std::process::Output> {
+    let mut c = if cfg!(windows) { let mut c = Command::new("cmd"); c.arg("/C").arg(cmd); c } else { let mut c = Command::new("sh"); c.arg("-c").arg(cmd); c };
+    for (k, v) in envs {
+        c.env(k, v);
+    }
+    c.current_dir(dir).output()
+}
+
+fn external(env: &Env, a: &BaselineArgs, cmd: &str, entry: &[String]) -> Res<Outcome> {
+    let out = std::path::absolute(env.path(&a.out)).map_err(|e| e.to_string())?;
+    let project = std::path::absolute(&env.project).map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&out).map_err(|e| e.to_string())?;
+    let reproduce = format!("tfa baseline --entry \"{}\" --external-oracle \"{cmd}\"", a.entry);
+    let o = sh(cmd, &project, &[]).map_err(|e| format!("oracle `{cmd}`: {e}"))?;
+    let code = o.status.code();
+    let oracle = json!({"cmd": cmd, "kind": "external", "registered": crate::util::now(), "reference_exit": code,
+        "reference_tail": tail(&o.stdout, 5), "env": "FTA_NATIVE_RUN=<project>/native/run", "pass": "exit 0"});
+    crate::util::write_json(&out.join("oracle.json"), &oracle)?;
+    if code != Some(0) {
+        return Ok(fail("external oracle fails on the reference itself", cmd, &reproduce, "the check must pass on the unmodified program before it can judge the new one", oracle));
+    }
+    let py = python(a.python.as_deref());
+    let fp = match fta_prof_path(env, a.fta_prof.as_deref()) {
+        Ok(p) => std::path::absolute(&p).unwrap_or(p),
+        Err(e) => return Ok(Outcome::fail(&e, "cargo build --release --manifest-path tools/Cargo.toml -p fta-prof, or pass --fta-prof")),
+    };
+    let prof = out.join("prof");
+    let mut c = command(&fp, &py);
+    c.args(["--json", "run", "--out"]).arg(&prof).args(["--budget", &a.budget.to_string()]);
+    if let Some(n) = a.env_per_step {
+        c.args(["--env-per-step", &n.to_string()]);
+    }
+    c.arg("--").args(entry).current_dir(&project);
+    let o = c.output().map_err(|e| format!("{}: {e}", fp.display()))?;
+    let summary: J = std::fs::read_to_string(prof.join("summary.json")).ok().and_then(|t| serde_json::from_str(&t).ok())
+        .or_else(|| String::from_utf8_lossy(&o.stdout).lines().rev().find_map(|l| serde_json::from_str(l).ok()))
+        .unwrap_or(J::Null);
+    let rel = |p: &Path| p.strip_prefix(&project).unwrap_or(p).display().to_string().replace('\\', "/");
+    let speed = speed_from(&summary, a.env_per_step.unwrap_or(1), &rel(&prof));
+    save(&out.join("speed.json"), &speed)?;
+    let text = format!("baseline (external oracle): {} env-steps/s, confidence {}\noracle `{cmd}` passes on the reference -> {}/oracle.json\nnext: the planner writes native/SPEC.md and the contract from the reference (no spec.yaml recording)",
+        format_num(speed.env_steps_per_s), speed.confidence, rel(&out));
+    Ok(Outcome::new("pass", json!({"oracle": oracle, "speed": speed}), text))
 }

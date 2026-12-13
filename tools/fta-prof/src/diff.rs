@@ -1,4 +1,3 @@
-//! Diff two sessions: per kernel, per NVTX range, step time, findings added/removed.
 use crate::output::Bundle;
 use crate::stats;
 use fta_prof_model::*;
@@ -17,7 +16,6 @@ fn agg(s: &Session) -> (BTreeMap<String, (u64, u64)>, BTreeMap<String, (u64, u64
 }
 
 fn rows(a: &BTreeMap<String, (u64, u64)>, b: &BTreeMap<String, (u64, u64)>, sa: f64, sb: f64) -> Vec<Value> {
-    // per-step normalisation (sa/sb = step counts) so runs of different length compare
     let names: BTreeSet<&String> = a.keys().chain(b.keys()).collect();
     let mut v: Vec<(f64, Value)> = names.into_iter().map(|n| {
         let (ca, ta) = a.get(n).copied().unwrap_or_default();
@@ -34,7 +32,6 @@ fn rows(a: &BTreeMap<String, (u64, u64)>, b: &BTreeMap<String, (u64, u64)>, sa: 
 
 fn step_durs(b: &Bundle) -> Vec<f64> { b.analysis.steps.ranges.iter().map(|r| (r.1 - r.0) as f64).collect() }
 
-/// Per-call durations of one kernel (evenly subsampled to <= 5000).
 fn kernel_durs(s: &Session, name: &str) -> Vec<f64> {
     let v: Vec<f64> = s.gpu.iter().filter_map(|e| match &e.kind { GpuEventKind::Kernel { name: n, .. } if n == name => Some(e.dur_ns() as f64), _ => None }).collect();
     if v.len() <= 5000 { return v; }
@@ -42,7 +39,6 @@ fn kernel_durs(s: &Session, name: &str) -> Vec<f64> {
     (0..5000).map(|i| v[(i as f64 * st) as usize]).collect()
 }
 
-/// Significance of b vs a for two samples of durations (lower is better).
 pub fn compare(a: &[f64], b: &[f64]) -> Value {
     let (u, z, p) = stats::mann_whitney(a, b);
     let ci = stats::bootstrap_ratio_ci(a, b, 1000);
@@ -60,7 +56,6 @@ pub fn diff(a: &Bundle, b: &Bundle, limit: usize) -> Value {
     let sb = b.analysis.steps.count.max(1) as f64;
     let ma = a.analysis.steps.median_ns as f64 / 1e3;
     let mb = b.analysis.steps.median_ns as f64 / 1e3;
-    // findings compared by rule id (+ kernel name for per-kernel rules); `where` text of trace-wide rules contains counts
     let key = |f: &Finding| -> (String, f64) { (if f.where_.starts_with("thread ") || f.where_.contains(" in ") || f.where_.contains(" gaps ") || f.where_.contains('%') || f.where_.contains("memcpys") { f.id.clone() } else { format!("{} @ {}", f.id, crate::output::clip(&f.where_, 80)) }, f.severity) };
     let ma_f: BTreeMap<String, f64> = a.session.findings.iter().map(key).collect();
     let mb_f: BTreeMap<String, f64> = b.session.findings.iter().map(key).collect();
@@ -70,7 +65,6 @@ pub fn diff(a: &Bundle, b: &Bundle, limit: usize) -> Value {
     for r in ranges.iter_mut() { if let Some(o) = r.as_object_mut() { o.remove("name_full"); } }
     let speedup = if mb > 0.0 { ma / mb } else { 0.0 };
     let step_stats = compare(&step_durs(a), &step_durs(b));
-    // statistical verdict on step times; fall back to a 2 % threshold when there are < 2 steps per side
     let verdict = match step_stats["verdict"].as_str().unwrap_or("") {
         "insufficient-data" => if mb == 0.0 || ma == 0.0 { "info" } else if mb < ma * 0.98 { "faster" } else if mb > ma * 1.02 { "slower" } else { "same" },
         v => v,
@@ -121,7 +115,6 @@ mod tests {
         assert_eq!(g["stats"]["verdict"], "faster");
         let r = v["kernels"].as_array().unwrap().iter().find(|k| k["name"] == "relu").unwrap();
         assert_eq!(r["stats"]["verdict"], "indistinguishable");
-        // same distribution -> indistinguishable
         let v = diff(&a, &bundle(1_000_000, 100_000), 10);
         assert_eq!(v["verdict"], "indistinguishable");
         assert!(v["kernels"][0].get("name_full").is_none());

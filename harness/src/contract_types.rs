@@ -1,17 +1,8 @@
-//! `native/contract.yaml` — the design contract every module agent builds against (T0, frozen).
-//!
-//! Load/save plus dim evaluation only; the checks are `contract_check.rs` (D1), the generated Rust
-//! structs are `native_new.rs` (D2). Field names shared with `tools/fta-prof/src/contract.rs`
-//! (`dims`, `buffers[].{name,shape,dtype}`, `kernels[].{name,reads,writes,flops,bytes}`) keep the
-//! same meaning there: fta-prof computes per-kernel bytes from `reads`+`writes` buffer sizes
-//! unless `bytes` overrides it, and FLOPs from `flops`. Unknown fields are rejected (typos fail).
-//! Format reference: `skills/training-fast-anything/contract.md`.
 use crate::util::Res;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
 
-/// A size: an integer or an expression over `dims` (`+ - * /`, parentheses), e.g. `n_env*t_len`.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(untagged)]
 pub enum Dim {
@@ -57,8 +48,7 @@ impl DType {
             DType::I8 | DType::U8 | DType::Bool => 1,
         }
     }
-    /// Name as written in YAML and in safetensors headers' lower-case form (`f32`, `bf16`, ...).
-    pub fn name(self) -> &'static str {
+        pub fn name(self) -> &'static str {
         match self {
             DType::F64 => "f64",
             DType::F32 => "f32",
@@ -80,68 +70,77 @@ impl DType {
     }
 }
 
-/// Physical layout of a buffer whose `shape` is the logical shape.
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum Layout {
-    /// last dim contiguous (C order)
-    #[default]
+        #[default]
     RowMajor,
-    /// first dim contiguous (structure of arrays: `[n_env, 4]` is stored as 4 arrays of `n_env`)
-    Soa,
-    /// first dim contiguous for 2-D matrices (BLAS column-major)
-    ColMajor,
-    /// packed blob whose internal layout the owner module documents (e.g. flat parameters)
-    Opaque,
+        Soa,
+        ColMajor,
+        Opaque,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Lifetime {
-    /// lives across training iterations (params, optimizer state, env state); readable any time
     Persistent,
-    /// written and consumed inside one training iteration (rollout storage, advantages)
-    Iteration,
-    /// written and consumed inside one env step / one minibatch step
-    Step,
+        Iteration,
+        Step,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Buffer {
     pub name: String,
-    /// logical shape
-    pub shape: Vec<Dim>,
+        pub shape: Vec<Dim>,
     pub dtype: DType,
     #[serde(default)]
     pub layout: Layout,
-    /// the one module that allocates it and defines its layout (others may write it if listed as a kernel write)
-    pub owner_module: String,
-    /// modules that read it (besides the owner)
-    #[serde(default)]
+        pub owner_module: String,
+        #[serde(default)]
     pub readers: Vec<String>,
     pub lifetime: Lifetime,
-    /// spec.yaml tensor name this buffer must match in verification (`verify_out` uses the same name)
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
     pub truth: Option<String>,
-    /// persistent buffers with no recorded tensor: the value every element holds at the start
-    /// (e.g. episode counters 0, iteration counter 1); L2 stages it like a truth tensor
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+            #[serde(default, skip_serializing_if = "Option::is_none")]
     pub init: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub units: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mutated_by: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub doc: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
+#[serde(deny_unknown_fields)]
+pub struct Resources {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub smem_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub regs_per_thread: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub threads: Option<u32>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Unknown {
+    pub name: String,
+    pub decides: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub measured_at: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum LaunchKind {
-    /// our CUDA kernel
-    #[default]
+        #[default]
     Kernel,
-    /// a vendor library call (cuBLASLt, CUB)
-    Library,
-    /// an async copy (e.g. device -> pinned host for logging)
-    Copy,
+        Library,
+        Copy,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -149,13 +148,10 @@ pub enum LaunchKind {
 pub struct Launch {
     #[serde(default)]
     pub kind: LaunchKind,
-    /// logical index space the launch parallelizes over, e.g. `[n_env]` or `[mb, hidden]`
-    pub over: Vec<Dim>,
-    /// threads per block when the design fixes it (else the module decides)
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub over: Vec<Dim>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
     pub block: Option<u32>,
-    /// part of the captured per-iteration CUDA Graph (default true)
-    #[serde(default = "yes")]
+        #[serde(default = "yes")]
     pub captured: bool,
 }
 
@@ -177,13 +173,9 @@ pub enum Bound {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Kernel {
-    /// also the substring fta-prof matches against measured (demangled) kernel names
-    pub name: String,
+        pub name: String,
     pub module: String,
-    /// slot kind (`ontology/cards/vocab.yaml` `slot_kinds`): integrator, contact, elementwise,
-    /// reduction, mlp, scan, optimizer, loss, reset, observe, io. The generator puts that
-    /// kind's technique menu at the top of the kernel file.
-    pub slot: String,
+        pub slot: String,
     #[serde(default = "main_stream")]
     pub stream: String,
     #[serde(default)]
@@ -191,27 +183,22 @@ pub struct Kernel {
     #[serde(default)]
     pub writes: Vec<String>,
     pub launch: Launch,
-    /// spec.yaml RNG sites this kernel draws from (injected in verify mode)
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rng: Vec<String>,
-    /// fta-core parts the kernel is built from (vocab `parts`: `tile`, `reduce`, `philox`,
-    /// `fused_mlp`, ...); the generator puts their API and technique menu next to the empty body
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+            #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub parts: Vec<String>,
-    /// FLOPs per launch (number or dims expression); absent = 0
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flops: Option<Dim>,
-    /// bytes per launch override (default: size of reads + writes)
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bytes: Option<Dim>,
-    /// expected roofline bound (fta-prof SOL table)
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bound: Option<Bound>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resources: Option<Resources>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub doc: Option<String>,
 }
 
-/// Cross-stream dependency: `before` (on its stream) waits on an event recorded after `after`.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Event {
@@ -222,48 +209,33 @@ pub struct Event {
 #[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum FlagClass {
-    /// changes speed only; results identical within dtype tolerance
-    #[default]
+        #[default]
     Perf,
-    /// changes numerics (lower precision, approximations, non-deterministic reduction order)
-    Numerics,
-    /// changes the algorithm's sample path (e.g. larger batch profile); judged by L4 only
-    Algorithm,
+        Numerics,
+        Algorithm,
 }
 
-/// An optimization that `FTA_OFF=<name>` turns off at run time.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Flag {
     pub name: String,
     pub module: String,
-    /// ontology technique ids (ontology/index.json) this flag implements
-    pub technique_ids: Vec<String>,
+        pub technique_ids: Vec<String>,
     #[serde(default)]
     pub class: FlagClass,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub doc: Option<String>,
 }
 
-/// One slot-level check: load `inputs` into buffers, run `run` kernels in order, compare `expect`.
-///
-/// Keys are `<buffer>` or `<buffer>[<i>]` (row i of the buffer's first dimension). Values are
-/// truth tensor names without a file (`physics_step/in/state@0`): `tfa verify` reads them from
-/// `truth/seed0.safetensors` for the visible case and from `heldout/seed<s>.safetensors` for the
-/// held-out variants, so one case declaration serves every seed. Inputs are staged into
-/// `verify_in/`; the native binary never sees `expect`.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct L1Case {
     pub name: String,
     pub module: String,
     pub run: Vec<String>,
-    /// value of the enclosing `repeat` index the kernels run with (e.g. rollout step t)
-    #[serde(default)]
+        #[serde(default)]
     pub index: i64,
-    /// rng site -> call number of its calling function whose recorded draws are injected
-    /// (`rng/seed<s>.safetensors` tensor `<site>@<call>`); sites not listed use call 0
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+            #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub rng_calls: BTreeMap<String, u32>,
     pub inputs: BTreeMap<String, String>,
     pub expect: BTreeMap<String, String>,
@@ -272,17 +244,12 @@ pub struct L1Case {
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct ModuleDecl {
-    /// crate directory relative to native/
-    pub dir: String,
-    /// globs relative to native/ that only this module's agent edits
-    pub owns_files: Vec<String>,
-    /// kernel slots of this module (filled by the generator from `kernels[].module`); a module
-    /// with no slots gets no worker
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        pub dir: String,
+        pub owns_files: Vec<String>,
+            #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub slots: Vec<String>,
 }
 
-/// `{repeat: <dim>, name?: <label>, body: [...]}` inside `order`.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Repeat {
@@ -292,7 +259,6 @@ pub struct Repeat {
     pub body: Vec<Step>,
 }
 
-/// One entry of `order` (one training iteration): a kernel name or a repeated block.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
 #[serde(untagged)]
 pub enum Step {
@@ -306,20 +272,18 @@ pub struct Contract {
     pub dims: BTreeMap<String, Dim>,
     pub buffers: Vec<Buffer>,
     pub kernels: Vec<Kernel>,
-    /// kernels launched once, eagerly, in this order before the first training step (parameter
-    /// init, initial env reset); not captured. A kernel may also appear in `order`.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+            #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub setup: Vec<String>,
-    /// one training iteration, in launch order
-    pub order: Vec<Step>,
+        pub order: Vec<Step>,
     #[serde(default)]
     pub events: Vec<Event>,
     #[serde(default)]
     pub flags: Vec<Flag>,
     #[serde(default)]
     pub l1_cases: Vec<L1Case>,
-    /// module name -> crate dir and owned files
-    pub modules: BTreeMap<String, ModuleDecl>,
+        pub modules: BTreeMap<String, ModuleDecl>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unknowns: Vec<Unknown>,
 }
 
 impl Contract {
@@ -345,8 +309,7 @@ impl Contract {
     pub fn kernel(&self, name: &str) -> Option<&Kernel> {
         self.kernels.iter().find(|k| k.name == name)
     }
-    /// Value of a dim (integer, or expression over `dims`; same grammar as fta-prof).
-    pub fn eval(&self, d: &Dim) -> Res<f64> {
+        pub fn eval(&self, d: &Dim) -> Res<f64> {
         self.eval_depth(d, 0)
     }
     fn eval_depth(&self, d: &Dim, depth: usize) -> Res<f64> {
@@ -403,8 +366,7 @@ impl Contract {
         let d = self.dims.get(&tok).ok_or(format!("dims: unknown dim `{tok}`"))?;
         self.eval_depth(d, dp + 1)
     }
-    /// Element count of a buffer.
-    pub fn numel(&self, b: &Buffer) -> Res<u64> {
+        pub fn numel(&self, b: &Buffer) -> Res<u64> {
         let mut n = 1.0;
         for s in &b.shape {
             n *= self.eval(s)?;

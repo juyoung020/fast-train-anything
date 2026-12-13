@@ -1,4 +1,3 @@
-//! F3: `tfa train-eq` (L4). Native training is a fake process writing a CSV learning curve.
 use std::path::PathBuf;
 use tfa::native_cli::{Env, TrainEqArgs};
 use tfa::result_types::{self as rt, TrainEq};
@@ -23,7 +22,6 @@ fn project(name: &str, final_profile: bool) -> (PathBuf, Env) {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("ref")).unwrap();
     std::fs::write(dir.join("train.py"), TRAIN).unwrap();
-    // reference learning curves (one file per seed), ending near 100
     for s in 0..3 {
         let mut t = String::from("samples,wall_s,episodic_return\n");
         for i in 1..=20 {
@@ -51,18 +49,14 @@ fn args(dir: &PathBuf, level: f64) -> TrainEqArgs {
 
 #[test]
 fn reference_logs_csv_parsed() {
-    // plain CSV with a metric column
     let r = parse_log("samples,wall_s,episodic_return\n10,0.5,1.0\n20,1.0,3.0\n", "episodic_return");
     assert_eq!(r.len(), 2);
     assert_eq!((r[1].samples, r[1].wall, r[1].value), (Some(20.0), Some(1.0), 3.0));
-    // TensorBoard scalar export: absolute wall time, Step, Value
     let r = parse_log("Wall time,Step,Value\n1700000000.0,100,5.0\n1700000010.0,200,7.0\n", "episodic_return");
     assert_eq!(r.len(), 2);
     assert_eq!((r[1].wall, r[1].samples, r[1].value), (Some(10.0), Some(200.0), 7.0));
-    // JSONL and plain text lines
     assert_eq!(parse_log("{\"episodic_return\": 4, \"step\": 1}\n{\"episodic_return\": 6}\n", "episodic_return").len(), 2);
     assert_eq!(parse_log("iter 1 episodic_return=12.5 loss=0.1\niter 2 episodic_return: 13\n", "episodic_return").iter().map(|r| r.value).collect::<Vec<_>>(), vec![12.5, 13.0]);
-    // final metric = mean of the last 10 %
     let rows = parse_log(&(0..20).map(|i| format!("{{\"episodic_return\": {i}}}")).collect::<Vec<_>>().join("\n"), "episodic_return");
     assert_eq!(final_metric(&rows), Some(18.5));
     assert!(noninferior(&[96.0], &[100.0], 0.05) && !noninferior(&[94.0], &[100.0], 0.05));

@@ -1,4 +1,3 @@
-//! Output files: session.json (+ session.bin fast binary copy), summary.json (<= 8 KB), report.md, trace.json.
 use crate::analyze::{Analysis, IdleGap};
 use fta_prof_model::*;
 use serde::{Deserialize, Serialize};
@@ -7,10 +6,8 @@ use std::io::{BufReader, BufWriter, Write};
 use std::path::Path;
 
 pub const SUMMARY_MAX: usize = 8 * 1024;
-/// session.bin header: bincode is not self-describing, so files from an older model are rejected and re-read from JSON.
 const BIN_MAGIC: &[u8; 8] = b"FTAPRF03";
 
-/// Measurement facts recorded by `run`/`attach`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct RunInfo {
     pub mode: String,
@@ -20,11 +17,9 @@ pub struct RunInfo {
     pub exit_code: Option<i32>,
     pub collectors: Vec<String>,
     pub notes: Vec<String>,
-    /// seconds in the recording phase (`--hold-until`), not part of the measurement
-    #[serde(default)]
+        #[serde(default)]
     pub hold_s: f64,
-    /// ok | low | shared-gpu
-    #[serde(default)]
+        #[serde(default)]
     pub confidence: String,
     #[serde(default)]
     pub steps_per_s: f64,
@@ -34,11 +29,9 @@ pub struct RunInfo {
     pub measured_steps: usize,
     #[serde(default)]
     pub env_per_step: Option<u64>,
-    /// other processes on the GPU during the run (NVML)
-    #[serde(default)]
+        #[serde(default)]
     pub gpu_other_processes: Vec<Value>,
-    /// per contract kernel: {kernel, module, slot, bound, bound_expected, bw_pct, flops_pct, time_pct, launched}
-    #[serde(default)]
+        #[serde(default)]
     pub sol_table: Vec<Value>,
 }
 
@@ -76,7 +69,6 @@ pub fn save(dir: &Path, b: &Bundle) -> Result<(), String> {
     std::fs::write(dir.join("report.md"), report_md(b)).map_err(|e| e.to_string())
 }
 
-/// Load a session: binary copy when present and newer, else streaming JSON.
 pub fn load_session(dir: &Path) -> Result<Session, String> {
     let bin = dir.join("session.bin");
     let js = dir.join("session.json");
@@ -96,7 +88,6 @@ pub fn load_run(dir: &Path) -> RunInfo {
     std::fs::read(dir.join("analysis.json")).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).and_then(|v| serde_json::from_value(v["run"].clone()).ok()).unwrap_or_default()
 }
 
-/// Chrome trace: the model's writer + our idle-gap overlay (critical path) + step markers.
 pub fn chrome_trace(b: &Bundle) -> Value {
     let mut t = b.session.to_chrome_trace();
     let t0 = b.session.t0();
@@ -135,7 +126,6 @@ pub fn verdict(b: &Bundle) -> &'static str {
     }
 }
 
-/// Agent-facing summary, guaranteed <= 8 KB.
 pub fn summary(b: &Bundle) -> Value {
     let a = &b.analysis;
     let c = &b.session.clock;
@@ -158,7 +148,7 @@ pub fn summary(b: &Bundle) -> Value {
         "ops": a.ops.iter().take(gaps + 1).map(|o| json!({"name": clip(&o.name, 60), "calls": o.calls, "gpu_us": o.gpu_us, "host_us": o.host_us, "top_kernel": clip(&o.top_kernel, 60), "shapes": clip(&o.shapes, 80), "at": clip(&o.at, 80)})).collect::<Vec<_>>(),
         "regions": a.regions.iter().take(gaps + 1).map(|r| json!({"kernel": clip(&r.kernel, 50), "region": r.region, "mean_us": r.mean_us, "pct_of_kernel": r.pct_of_kernel, "inside_kernel_pct": r.inside_kernel_pct})).collect::<Vec<_>>(),
         "zones": a.zones.iter().take(gaps + 1).map(|z| json!({"name": clip(&z.name, 60), "calls": z.calls, "total_us": z.total_us, "self_us": z.self_us})).collect::<Vec<_>>(),
-        "roofline": a.roofline.iter().take(gaps).map(|r| json!({"kernel": clip(&r.kernel, 80), "bound": r.bound, "headroom_x": r.headroom_x, "fp32_pct": r.fp32_pct,
+        "roofline": a.roofline.iter().take(gaps).map(|r| json!({"kernel": clip(&r.kernel, 80), "bound": r.bound, "headroom_x": r.headroom_x, "fp32_pct": r.fp32_pct, "tensor_pct": r.tensor_pct,
             "levels": r.levels.iter().map(|l| json!([l.level, l.pct])).collect::<Vec<_>>(), "ceilings": r.ceilings})).collect::<Vec<_>>(),
     });
     for gaps in [3usize, 1, 0] {
@@ -233,9 +223,9 @@ pub fn report_md(b: &Bundle) -> String {
         o += "\n(what-if on this DAG: `fta-prof whatif <dir> kernel:<regex>:0.5 | cpu:0.5 | remove:sync | remove:gpu-idle | ...`)\n";
     }
     if !a.roofline.is_empty() {
-        o += &format!("\n## Hierarchical roofline (ceilings: {})\n\n| kernel | us/call | bound | headroom | FP32 % | levels (% of ceiling) |\n|---|---|---|---|---|---|\n", a.roofline[0].ceilings);
+        o += &format!("\n## Hierarchical roofline (ceilings: {})\n\n| kernel | us/call | bound | headroom | FP32 % | tensor % | levels (% of ceiling) |\n|---|---|---|---|---|---|---|\n", a.roofline[0].ceilings);
         for r in a.roofline.iter().take(15) {
-            o += &format!("| {} | {:.2} | {} | x{:.1} | {:.1} | {} |\n", clip(&r.kernel, 70).replace('|', "\\|"), r.us_per_call, r.bound, r.headroom_x, r.fp32_pct,
+            o += &format!("| {} | {:.2} | {} | x{:.1} | {:.1} | {:.1} | {} |\n", clip(&r.kernel, 70).replace('|', "\\|"), r.us_per_call, r.bound, r.headroom_x, r.fp32_pct, r.tensor_pct,
                 r.levels.iter().map(|l| format!("{} {:.1}% (AI {:.2})", l.level, l.pct, l.ai)).collect::<Vec<_>>().join(", "));
         }
     }

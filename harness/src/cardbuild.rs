@@ -1,8 +1,3 @@
-//! `tfa card build`: build ontology/cards/* from ontology/index.json + TECHNIQUES.md + repos/*.yaml.
-//! Rule-based, multi-assignment by design: category default modules + keyword additions.
-//! Nothing is dropped: every id in TECHNIQUES.md ∪ index.json gets >= 1 bucket.
-//! Manual placements live in OVERRIDE (id -> buckets), NONE (id -> reason) and WEAKEN (generic despite LLM words).
-//! Output is deterministic (sorted inputs, no hashing order); run `tfa card coverage` afterwards.
 use crate::cards::BUCKETS;
 use crate::unit::Outcome;
 use regex::Regex;
@@ -39,11 +34,8 @@ const CAT: &[(&str, &[&str])] = &[
     ("integrator-solver", &["sim"]), ("contact-collision", &["sim"]), ("sim-porting", &["sim"]),
     ("env-vectorization", &["sim", "obs", "runner"]), ("differentiation", &["sim", "algo"]),
 ];
-/// Default for a category missing from CAT.
 const CAT_DEFAULT: &[&str] = &["sim", "runner"];
 
-/// Keyword additions per module, matched against the lowercased "id words + id + name + training_use".
-/// `datapath` also matches "파일" unless preceded by "프로" (프로파일 = profile), see `has_file_word`.
 const KW: &[(&str, &str)] = &[
     ("obs", r"reward|observ|terminat|auto-?reset|\breset|episode|관측|보상|종료|리셋|에피소드"),
     ("sim", r"physics|contact|collision|integrat|rigid|solver|aero|dynamics|substep|물리|적분|접촉|충돌|공력|동역학|시뮬"),
@@ -56,33 +48,27 @@ const KW: &[(&str, &str)] = &[
 const V2_STRONG: &str = r"\bkv\b|kv-|attention|\battn|token|\bmoe\b|mixture.of.expert|speculative|decod|prefill|\blora|transformer|\bllm|prompt|vocab|\brope\b|paged|beam.search|serving|inference.server|어텐션|토큰|프롬프트|디코딩|프리필|서빙|언어 ?모델";
 const V2_CATS: &[&str] = &["attention-kernels", "kv-cache", "speculative-decoding"];
 const LLM_DOMAINS: &[&str] = &["llm-training", "llm-inference", "llm-finetuning"];
-/// id -> buckets (replaces the rule result)
 const OVERRIDE: &[(&str, &[&str])] = &[];
-/// id -> reason (truly not about training speed in any domain)
 const NONE: &[(&str, &str)] = &[
     ("formal-verification-cdc", "FPGA RTL clock-domain-crossing formal proof; no software training path"),
     ("iterative-butterfly-twiddle-rom", "FPGA FFT hardware ROM/shift design; not a CPU/GPU training technique"),
     ("immediate-mesh-batching", "UI text glyph draw-call batching for rendering; no training-loop effect"),
     ("recoverable-hot-reload-loop", "interactive visualization hot-reload dev loop; not a training speed lever"),
 ];
-/// ids that matched the LLM regex but whose mechanism is generic: keep v1 modules + v2 tag
 const WEAKEN: &[&str] = &[
     "computed-codebook-decode", "learned-cost-model-beam-search", "measured-beam-search-early-stop",
     "speculative-parallel-eval-cancel", "encode-once-decode-many", "batched-paged-ingestion",
     "expiring-token-cache", "paged-optimizer-unified-memory",
 ];
 
-/// "파일" (file) not preceded by "프로" (the Python rule was `(?<!프로)파일`; Rust regex has no look-behind).
 fn has_file_word(text: &str) -> bool {
     text.match_indices("파일").any(|(i, _)| !text[..i].ends_with("프로"))
 }
 
-/// Python `str.split()` whitespace (Unicode White_Space plus U+001C..U+001F).
 fn py_split(s: &str) -> Vec<&str> {
     s.split(|c: char| c.is_whitespace() || ('\u{1c}'..='\u{1f}').contains(&c)).filter(|w| !w.is_empty()).collect()
 }
 
-/// Python truthiness of a YAML value.
 fn truthy(v: Option<&Y>) -> bool {
     match v {
         None | Some(Y::Null) => false,
@@ -102,7 +88,6 @@ fn ystr(v: Option<&Y>) -> String {
     }
 }
 
-/// Python `json.dumps(s, ensure_ascii=False)`.
 fn py_json_str(s: &str) -> String {
     serde_json::to_string(s).unwrap()
 }
@@ -115,13 +100,10 @@ struct Info {
     how: String,
 }
 
-/// Sticky: ids already in `card_map.yaml` keep their buckets (curated placements depend on them,
-/// and a catalog title edit must not reshuffle cards); only new ids go through the rules.
 pub fn build(root: &Path) -> Result<Outcome, String> {
     build_opts(root, false)
 }
 
-/// existing `card_map.yaml`: id -> (buckets, reason)
 fn load_map(p: &Path) -> BTreeMap<String, (Vec<String>, String)> {
     let Some(v) = std::fs::read_to_string(p).ok().and_then(|t| serde_yaml::from_str::<Y>(&t).ok()) else { return BTreeMap::new() };
     v.as_mapping()
@@ -136,7 +118,6 @@ fn load_map(p: &Path) -> BTreeMap<String, (Vec<String>, String)> {
         .unwrap_or_default()
 }
 
-/// `rebuild_all`: recompute every id from the rules (reshuffles cards; then fix placements).
 pub fn build_opts(root: &Path, rebuild_all: bool) -> Result<Outcome, String> {
     let o = root.join("ontology");
     let out = o.join("cards");
@@ -152,7 +133,6 @@ pub fn build_opts(root: &Path, rebuild_all: bool) -> Result<Outcome, String> {
             trows.insert(c[1].to_string(), (c[2].to_string(), c[3].to_string()));
         }
     }
-    // repo records, file names sorted
     let mut files: Vec<_> = std::fs::read_dir(o.join("repos")).map_err(|e| format!("repos/: {e}"))?.filter_map(|e| e.ok().map(|e| e.path())).filter(|p| p.extension().is_some_and(|x| x == "yaml")).collect();
     files.sort();
     let mut uses: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
@@ -239,7 +219,6 @@ pub fn build_opts(root: &Path, rebuild_all: bool) -> Result<Outcome, String> {
         let how = w.iter().take(20).copied().collect::<Vec<_>>().join(" ") + if w.len() > 20 { " …" } else { "" };
         info.insert(i, Info { cat: if cat.is_empty() { "uncategorized".into() } else { cat }, n: repos.len(), claim, ev, how: how.replace('\n', " ") });
     }
-    // card_map.yaml
     let mut cm = String::from(HEADER);
     for i in &ids {
         let (m, r) = &cmap[i.as_str()];
@@ -254,7 +233,7 @@ pub fn build_opts(root: &Path, rebuild_all: bool) -> Result<Outcome, String> {
         for i in &mem {
             groups.entry(info[i].cat.as_str()).or_default().push(i);
         }
-        let mut lines = vec![format!("# card: {b} ({} techniques)", mem.len()), String::new(), "Review EVERY line. Apply all that fit; for skipped ones note why in the design contract.".into(), String::new()];
+        let mut lines = vec![format!("# card: {b} ({} techniques)", mem.len()), String::new(), "Full card. `tfa card <module>` shows only what is left to apply (hides none/v2 and techniques fta-core parts already embed).".into(), String::new()];
         let mut gs: Vec<(&str, Vec<&str>)> = groups.into_iter().collect();
         gs.sort_by(|a, b| b.1.len().cmp(&a.1.len()).then(a.0.cmp(b.0)));
         for (g, mut items) in gs {

@@ -19,7 +19,8 @@ If the gap needs something outside your module's slots (fusion across modules, a
 
 ## Context
 - The item text (it carries the numbers), the slot file it names, `.tfa/verify.json` / `.tfa/bisect.json` for verify failures.
-- `.tfa/baseline/spec.yaml`, `../verify.md`, the same slot in `examples/cartpole-native/`.
+- `.tfa/baseline/spec.yaml`, `../verify.md`, SPEC.md (design, claims, latest measurements), `harness/tests/fixtures/cartpole_ppo/contract.yaml`.
+- No comments in code; a design change goes to SPEC.md via `tfa contract request` (the spec-keeper updates spec and steps first). Use glossary terms only.
 
 ## Done
 Your module's L1 passes (`tfa verify --module <m> --fast`) and the change addresses the item's cause. Stop there; the harness measures.

@@ -12,7 +12,6 @@ pub fn gpu() -> Option<Ctx> {
 pub fn cpu() -> Ctx {
     Ctx::new(Device::Cpu).unwrap()
 }
-/// Deterministic pseudo-random f32s in [-1, 1).
 pub fn randv(n: usize, seed: u64) -> Vec<f32> {
     let mut x = seed.wrapping_mul(0x9E3779B97F4A7C15) | 1;
     (0..n)
@@ -24,7 +23,6 @@ pub fn randv(n: usize, seed: u64) -> Vec<f32> {
         })
         .collect()
 }
-/// Median wall time (ms) of `f` measured with CUDA events over `iters` repetitions.
 pub fn time_ms(ctx: &Ctx, s: &fta_core::stream::Stream, iters: usize, mut f: impl FnMut()) -> f64 {
     use fta_core::stream::Event;
     for _ in 0..3 {
@@ -45,7 +43,6 @@ pub fn time_ms(ctx: &Ctx, s: &fta_core::stream::Stream, iters: usize, mut f: imp
     v.sort_by(|a, b| a.partial_cmp(b).unwrap());
     v[2]
 }
-/// Append one bench line to target/bench/<part>.txt (the parts/*.yaml numbers come from here).
 pub fn bench_out(part: &str, line: &str) {
     println!("BENCH {part}: {line}");
     let d = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("parts").join("bench");
@@ -54,8 +51,6 @@ pub fn bench_out(part: &str, line: &str) {
     let mut f = std::fs::OpenOptions::new().create(true).append(true).open(d.join(format!("{part}.txt"))).unwrap();
     writeln!(f, "{line}").unwrap();
 }
-/// Tests that touch process-global state (the verify-mode read guard and access log in `io`, the
-/// CUDA device, guard counters) hold this lock so `cargo test` can run them on parallel threads.
 pub fn serial() -> std::sync::MutexGuard<'static, ()> {
     static L: std::sync::Mutex<()> = std::sync::Mutex::new(());
     L.lock().unwrap_or_else(|p| p.into_inner())

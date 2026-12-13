@@ -4,7 +4,8 @@ use std::path::{Path, PathBuf};
 
 const USAGE: &str = "fta-prof — CPU+GPU profiler
 usage:
-  fta-prof [--json] run [--mode trace|deep] [--kernel <regex>] [--top-k 3] [--deep-budget 20] [--contract contract.yaml]
+  fta-prof [--json] run [--mode trace|deep] [--kernel <regex>] [--top-k 3] [--deep-budget 20] [--skip-launches 0]
+                        [--hot-pcs 32] [--hot-lines 20] [--contract contract.yaml]
                         [--out <dir>] [--budget 60] [--no-steady] [--hz 250] [--no-gpu]
                         [--steps-file f] [--hold-until f --hold-budget 120] [--env-per-step N] -- <cmd...>
   fta-prof [--json] launch [--out <dir>] -- <cmd...>        (start with dormant GPU trace; attach later)
@@ -88,6 +89,9 @@ fn real_main(a: &Args, js: bool) -> Result<(), String> {
                 kernel: a.get("kernel").map(String::from),
                 top_k: a.num("top-k", 3.0)? as usize,
                 deep_budget_s: a.num("deep-budget", 20.0)?,
+                skip_launches: a.num("skip-launches", 0.0)? as u32,
+                hot_pcs: a.num("hot-pcs", 32.0)? as usize,
+                hot_lines: a.num("hot-lines", 20.0)? as usize,
                 contract,
                 out: a.get("out").map(PathBuf::from).unwrap_or_else(run::default_out),
                 budget_s: a.num("budget", 60.0)?,

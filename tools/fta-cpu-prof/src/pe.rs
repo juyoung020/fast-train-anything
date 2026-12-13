@@ -1,5 +1,3 @@
-//! Minimal PE32+ reader over target memory (`Mem`): sections, exports, .pdata, CodeView path.
-
 use crate::pyframes::Mem;
 
 #[derive(Debug, Clone, Default)]
@@ -50,7 +48,6 @@ pub fn read_pe(mem: &dyn Mem, base: u64) -> Option<PeInfo> {
     Some(PeInfo { sections, export_dir: dd(0), exception_dir: dd(3), debug_dir: dd(6) })
 }
 
-/// Sorted .pdata table.
 pub fn read_pdata(mem: &dyn Mem, base: u64, pe: &PeInfo) -> Vec<RuntimeFunction> {
     let (rva, size) = pe.exception_dir;
     if rva == 0 || size == 0 || size > 64 << 20 { return vec![]; }
@@ -72,7 +69,6 @@ pub fn lookup_pdata(t: &[RuntimeFunction], rva: u32) -> Option<RuntimeFunction> 
     if rva < r.end { Some(r) } else { None }
 }
 
-/// Exported functions as (rva, name), sorted by rva.
 pub fn read_exports(mem: &dyn Mem, base: u64, pe: &PeInfo) -> Vec<(u32, String)> {
     let (rva, size) = pe.export_dir;
     if rva == 0 || size < 40 { return vec![]; }
@@ -92,9 +88,8 @@ pub fn read_exports(mem: &dyn Mem, base: u64, pe: &PeInfo) -> Vec<(u32, String)>
         let ord = u16::from_le_bytes([ords[i * 2], ords[i * 2 + 1]]) as usize;
         if ord >= nfunc { continue; }
         let frva = u32::from_le_bytes(funcs[ord * 4..ord * 4 + 4].try_into().unwrap());
-        if frva >= rva && frva < rva + size { continue; } // forwarder
+        if frva >= rva && frva < rva + size { continue; }
         if !mem.read(base + nrva as u64, &mut sbuf) {
-            // name near the end of the mapping: retry shorter
             let mut small = [0u8; 32];
             if !mem.read(base + nrva as u64, &mut small) { continue; }
             sbuf[..32].copy_from_slice(&small);
@@ -128,12 +123,10 @@ pub fn read_pdb_path(mem: &dyn Mem, base: u64, pe: &PeInfo) -> Option<String> {
     None
 }
 
-/// A PE file on disk viewed as if mapped at `base` (RVA → file offset via the section table),
-/// so symbols can be read after the target exited.
 pub struct FileImage {
     pub base: u64,
     data: Vec<u8>,
-    secs: Vec<(u32, u32, u32, u32)>, // va, vsize, raw_ptr, raw_size
+    secs: Vec<(u32, u32, u32, u32)>,
     hdr_size: u32,
 }
 
@@ -170,7 +163,6 @@ impl Mem for FileImage {
         match self.data.get(off..off + buf.len()) {
             Some(src) => { buf.copy_from_slice(src); true }
             None => {
-                // allow short reads at the end of a section (names near the end)
                 let Some(src) = self.data.get(off..) else { return false };
                 let n = src.len().min(buf.len());
                 buf[..n].copy_from_slice(&src[..n]);

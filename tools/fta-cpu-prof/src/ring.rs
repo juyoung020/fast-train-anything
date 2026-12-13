@@ -1,15 +1,10 @@
-//! Preallocated sample ring: no allocation per sample. Frames live in one flat `u32` arena
-//! (`max_frames` slots per sample); oldest samples are overwritten when full.
-
 pub const ST_RUNNING: u8 = 0;
 pub const ST_READY: u8 = 1;
 pub const ST_WAITING: u8 = 2;
 
-/// `RawSample::gil`
 pub const GIL_UNKNOWN: u8 = 0;
 pub const GIL_HELD: u8 = 1;
 pub const GIL_NOT_HELD: u8 = 2;
-/// `RawSample::waker` when no waker is known
 pub const NO_WAKER: u32 = u32::MAX;
 
 #[derive(Clone, Copy, Default, Debug)]
@@ -17,13 +12,10 @@ pub struct RawSample {
     pub ts_ns: u64,
     pub tid: u32,
     pub state: u8,
-    /// `WaitReason as u8` when waiting
-    pub wait: u8,
+        pub wait: u8,
     pub nframes: u16,
-    /// GIL state of this thread at the sample (`GIL_*`), Python threads only
-    pub gil: u8,
-    /// index into `Collected::wakers` for waiting samples whose wake-up was observed (ETW)
-    pub waker: u32,
+        pub gil: u8,
+        pub waker: u32,
     slot: u32,
 }
 
@@ -46,8 +38,7 @@ impl SampleRing {
     pub fn is_empty(&self) -> bool { self.len == 0 }
     pub fn dropped(&self) -> u64 { self.dropped }
 
-    /// Push a sample; `frames` is leaf-first (frame ids). Truncated to `max_frames`.
-    #[inline]
+        #[inline]
     pub fn push(&mut self, ts_ns: u64, tid: u32, state: u8, wait: u8, frames: &[u32]) {
         let cap = self.samples.len();
         let idx = (self.head + self.len) % cap;
@@ -63,8 +54,7 @@ impl SampleRing {
         self.samples[idx] = RawSample { ts_ns, tid, state, wait, nframes: n as u16, gil: GIL_UNKNOWN, waker: NO_WAKER, slot: idx as u32 };
     }
 
-    /// Annotate the most recently pushed sample.
-    #[inline]
+        #[inline]
     pub fn annotate_last(&mut self, gil: u8, waker: u32) {
         if self.len == 0 { return; }
         let cap = self.samples.len();
@@ -78,8 +68,7 @@ impl SampleRing {
         (0..self.len).map(move |i| &self.samples[(self.head + i) % cap])
     }
 
-    /// Visit every sample mutably with its frames (post-processing, e.g. wait attribution).
-    pub fn for_each_mut(&mut self, mut f: impl FnMut(&mut RawSample, &[u32])) {
+        pub fn for_each_mut(&mut self, mut f: impl FnMut(&mut RawSample, &[u32])) {
         let cap = self.samples.len();
         for i in 0..self.len {
             let s = &mut self.samples[(self.head + i) % cap];
@@ -88,8 +77,7 @@ impl SampleRing {
         }
     }
 
-    /// Leaf-first frame ids of a sample.
-    pub fn frames(&self, s: &RawSample) -> &[u32] {
+        pub fn frames(&self, s: &RawSample) -> &[u32] {
         let base = s.slot as usize * self.max_frames;
         &self.frames[base..base + s.nframes as usize]
     }
