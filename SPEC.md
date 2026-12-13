@@ -36,6 +36,9 @@ FTA's own terms are in `skills/training-fast-anything/GLOSSARY.md`.
 - `tfa go` runs up to 3 correctness repair rounds and 3 speed rounds by default; a speed candidate that fails verify gets correctness repairs before the best verified build is restored.
 - L4 times only training: the native wall time is the program's own `fta-train` time, and its log carries `wall_s` per step for the same-wall-clock comparison.
 - Worker helper functions are `static __device__` and start with the module name.
+- A kernel may carry `loop: <dim>`: one launch runs the iterations a `repeat` would have launched, its RNG sites draw call `c + it` per iteration (`fta_rng_at`), calls per step count the loop and L1 injects the recorded draws of every iteration in one launch. `tfa sol` lists each repeat whose kernels each fit one block as a `P4:` note (`design.loop_candidates`).
+- The judge replans a kernel above 5 % of the step that launches at least 8 times per step below one wave and runs above 2x its design bound (rule (g), P4, B3, P6): the planner folds its repeat into `loop:`.
+- Every plan and replan task carries the 12 ontology techniques closest to the problem: `tfa go` embeds the reference's algorithm, step functions and problem size, a persistent-rollout query, a small-problem query, an update-fusion query and the judge's reason, and lists the best-scoring techniques by their closest chunk.
 - Each kernel slot header lists the 6 ontology techniques closest to that kernel: `tfa native new` embeds the kernel's name, slot kind, doc, reads and writes with the reference's algorithm and ranks every technique by its closest chunk. Without the embedding index the header lists the techniques placed on the slot kind.
 - Agents never read the plugin's test fixtures (`harness/tests/fixtures`); they are answer keys of other projects.
 - Each agent role runs on the model `harness/tool_registry.yaml` maps it to (`models:`).

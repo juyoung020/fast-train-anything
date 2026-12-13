@@ -35,8 +35,8 @@ impl Toy {
             BufDesc { name: "z", dtype: DType::F32, layout: Layout::RowMajor, shape: &[E], offset: E * 32, bytes: E * 4, env_axis: Some(0), owner: "policy" },
         ];
         let kernels = vec![
-            KernelDesc { name: "sim_step", module: "sim", stream: 0, rng: &[], captured: true },
-            KernelDesc { name: "noise", module: "policy", stream: 0, rng: &["noise.uniform"], captured: true },
+            KernelDesc { name: "sim_step", module: "sim", stream: 0, rng: &[], captured: true, loop_n: 1 },
+            KernelDesc { name: "noise", module: "policy", stream: 0, rng: &["noise.uniform"], captured: true, loop_n: 1 },
         ];
         Toy { ctx: Ctx::new(Device::Cuda(0)).unwrap(), mode, bufs, kernels, order: vec![Step::Kernel(0), Step::Kernel(1)] }
     }

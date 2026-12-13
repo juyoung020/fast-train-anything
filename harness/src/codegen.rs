@@ -151,6 +151,10 @@ pub fn params(k: &Kernel) -> Vec<(String, &'static str)> {
     v
 }
 
+pub fn loop_n(c: &Contract, k: &Kernel) -> Res<u64> {
+    Ok(k.loop_dim.as_ref().map(|d| dimv(c, d)).transpose()?.unwrap_or(1).max(1))
+}
+
 fn over(c: &Contract, k: &Kernel) -> Res<u64> {
     let mut n = 1;
     for d in &k.launch.over {
@@ -192,7 +196,7 @@ pub fn calls_per_step(c: &Contract, name: &str) -> Res<(u64, bool)> {
         for x in s {
             match x {
                 Step::Kernel(k) if k == name => {
-                    acc.0 += mult;
+                    acc.0 += mult * c.kernel(k).and_then(|kd| kd.loop_dim.as_ref()).map(|d| dimv(c, d)).transpose()?.unwrap_or(1).max(1);
                     acc.1 |= depth > 0;
                 }
                 Step::Kernel(_) => {}
@@ -315,6 +319,7 @@ pub fn cuh(c: &Contract, placed: &[Placed], arena: u64) -> Res<String> {
           // kernel's calls per step, plus the repeat index for kernels inside a repeat - so each replay of\n\
           // the captured graph draws fresh numbers in the reference's call order. Never use a host value.\n";
     s += "static __device__ __forceinline__ unsigned long long fta_rng_call(const FtaRng& r, const FtaStepCtl* ctl, long long idx,\n    unsigned long long calls_per_step, bool in_repeat) {\n    if (r.injected) return r.call;\n    return (ctl ? ctl->step : 0ull) * calls_per_step + (in_repeat ? (unsigned long long)idx : 0ull);\n}\n\n";
+    s += "static __device__ __forceinline__ FtaRng fta_rng_at(const FtaRng& r, long long loop, long long it) {\n    FtaRng o = r;\n    if (r.injected) {\n        const unsigned long long per = r.injected_n / (unsigned long long)loop;\n        o.injected = r.injected + (unsigned long long)it * per;\n        o.injected_n = per;\n        o.call = r.call + (unsigned long long)it;\n    }\n    return o;\n}\n\n";
     s += "// ---- one argument struct and launcher per kernel (fields: buffers in contract order, then idx, flags, rng)\n";
     for k in &c.kernels {
         let (st, sz) = args_struct_c(c, k)?;
@@ -322,7 +327,7 @@ pub fn cuh(c: &Contract, placed: &[Placed], arena: u64) -> Res<String> {
         writeln!(s, "static_assert(sizeof({}Args) == {sz}, \"{}Args layout (mirrored in contract_gen.rs)\");", camel(&k.name), camel(&k.name)).unwrap();
         writeln!(s, "constexpr long long FTA_{}_OVER = {};  // launch over [{}]", upper(&k.name), over(c, k)?, k.launch.over.iter().map(dim_str).collect::<Vec<_>>().join(", ")).unwrap();
         let (cps, inrep) = calls_per_step(c, &k.name)?;
-        writeln!(s, "constexpr unsigned long long FTA_{}_CALLS_PER_STEP = {cps}ull;\nconstexpr bool FTA_{}_RNG_IN_REPEAT = {inrep};", upper(&k.name), upper(&k.name)).unwrap();
+        writeln!(s, "constexpr unsigned long long FTA_{}_CALLS_PER_STEP = {cps}ull;\nconstexpr bool FTA_{}_RNG_IN_REPEAT = {inrep};\nconstexpr long long FTA_{}_LOOP = {};", upper(&k.name), upper(&k.name), upper(&k.name), loop_n(c, k)?).unwrap();
         writeln!(s, "FTA_EXPORT int fta_launch_{}(const {}Args* a, cudaStream_t stream);\n", ident(&k.name), camel(&k.name)).unwrap();
     }
     Ok(s)
@@ -510,6 +515,7 @@ pub struct KernelInfo {
     pub rng: &'static [&'static str],
     pub captured: bool,
     pub kind: &'static str,
+    pub loop_n: usize,
 }
 
 "#;
@@ -529,14 +535,15 @@ pub struct KernelInfo {
         };
         writeln!(
             s,
-            "    KernelInfo {{ name: \"{}\", module: \"{}\", slot: \"{}\", stream: {}, over: {}, rng: &{:?}, captured: {}, kind: \"{kind}\" }},",
+            "    KernelInfo {{ name: \"{}\", module: \"{}\", slot: \"{}\", stream: {}, over: {}, rng: &{:?}, captured: {}, kind: \"{kind}\", loop_n: {} }},",
             k.name,
             k.module,
             k.slot,
             streams.iter().position(|x| x == &k.stream).unwrap(),
             over(c, k)?,
             k.rng,
-            k.launch.captured
+            k.launch.captured,
+            loop_n(c, k)?
         )
         .unwrap();
     }
@@ -689,8 +696,15 @@ pub fn slot_file(c: &Contract, k: &Kernel, placed: &[Placed], ctx: &Ctx) -> Res<
     for ctxs in repeat_ctx(c).get(&k.name).into_iter().flatten() {
         h.push(format!("Runs in: {ctxs}"));
     }
+    if let Some(d) = &k.loop_dim {
+        h.push(format!("Loop inside the kernel: `for (long long it = 0; it < FTA_{u}_LOOP; ++it)` over `{}` ({} iterations, one launch); state and read-only weights stay in shared memory or registers across iterations, `__syncthreads()` between dependent phases.", dim_str(d), loop_n(c, k)?, u = upper(&k.name)));
+    }
     if !k.rng.is_empty() {
-        h.push(format!("RNG sites: {}. Call number: fta_rng_call(rng_<site>, ctl, idx, FTA_{u}_CALLS_PER_STEP, FTA_{u}_RNG_IN_REPEAT)", k.rng.join(", "), u = upper(&k.name)));
+        if k.loop_dim.is_some() {
+            h.push(format!("RNG sites: {}. Iteration `it`: FtaRng ri = fta_rng_at(rng_<site>, FTA_{u}_LOOP, it); call number fta_rng_call(ri, ctl, idx * FTA_{u}_LOOP + it, FTA_{u}_CALLS_PER_STEP, true)", k.rng.join(", "), u = upper(&k.name)));
+        } else {
+            h.push(format!("RNG sites: {}. Call number: fta_rng_call(rng_<site>, ctl, idx, FTA_{u}_CALLS_PER_STEP, FTA_{u}_RNG_IN_REPEAT)", k.rng.join(", "), u = upper(&k.name)));
+        }
         h.push("  (injected != nullptr -> recorded draws of that call; else Philox keyed (seed, site, call) - never a host counter).".into());
     }
     h.push(String::new());

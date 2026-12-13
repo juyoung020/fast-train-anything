@@ -352,6 +352,33 @@ pub fn launches(c: &Contract) -> Res<BTreeMap<String, f64>> {
     Ok(out)
 }
 
+pub const DEFAULT_BLOCK: f64 = 256.0;
+
+pub fn loop_candidates(c: &Contract) -> Vec<String> {
+    fn walk(c: &Contract, s: &[Step], mult: f64, out: &mut Vec<String>) {
+        for x in s {
+            if let Step::Repeat(r) = x {
+                let n = c.eval(&r.repeat).unwrap_or(1.0);
+                let ks: Vec<&crate::contract_types::Kernel> = r.body.iter().filter_map(|b| if let Step::Kernel(k) = b { c.kernel(k) } else { None }).collect();
+                let nested = r.body.iter().any(|b| matches!(b, Step::Repeat(_)));
+                let one_block = |k: &&crate::contract_types::Kernel| {
+                    let over: f64 = k.launch.over.iter().map(|d| c.eval(d).unwrap_or(f64::INFINITY)).product();
+                    k.launch.kind == crate::contract_types::LaunchKind::Kernel && over <= k.launch.block.map(|b| b as f64).unwrap_or(DEFAULT_BLOCK)
+                };
+                if !nested && !ks.is_empty() && n > 1.0 && ks.iter().all(one_block) {
+                    let name = r.name.clone().unwrap_or_else(|| format!("{:?}", r.repeat));
+                    out.push(format!("P4: repeat `{name}` launches {} {} times per step ({:.0} launches) and each fits one block: fuse the body into one kernel with `loop: <the repeat dim>` and drop the repeat, so state and read-only weights stay in shared memory or registers across iterations",
+                        ks.iter().map(|k| k.name.as_str()).collect::<Vec<_>>().join(", "), n, n * mult * ks.len() as f64));
+                }
+                walk(c, &r.body, mult * n, out);
+            }
+        }
+    }
+    let mut out = vec![];
+    walk(c, &c.order, 1.0, &mut out);
+    out
+}
+
 pub fn design(c: &Contract, ce: &Ceil) -> Res<(Vec<KernelBound>, f64, f64)> {
     let launch_us = ce.launch_us;
     let n = launches(c)?;
@@ -452,6 +479,9 @@ pub fn run(env: &Env, a: &SolArgs) -> Res<Outcome> {
         "rule": "max(ideal, sum over kernels of launches x max(bytes/BW, flops/peak, launch latency))", "contract": contract_path.as_ref().map(|p| p.display().to_string())});
     if let Some(p) = &contract_path {
         let c = Contract::load(p)?;
+        let lc = loop_candidates(&c);
+        v["design"]["loop_candidates"] = json!(lc);
+        notes.splice(0..0, lc);
         let mut pred = 0.0;
         for k in v["kernels"].as_array_mut().into_iter().flatten() {
             let name = k["kernel"].as_str().unwrap_or("").to_string();

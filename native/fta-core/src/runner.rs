@@ -72,6 +72,7 @@ pub struct KernelDesc {
         pub stream: usize,
     pub rng: &'static [&'static str],
     pub captured: bool,
+    pub loop_n: usize,
 }
 
 #[derive(Clone, Debug)]

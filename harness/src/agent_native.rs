@@ -346,10 +346,27 @@ impl<'a> Flow<'a> {
             `tfa spec check` now: {spec}\nKeep SPEC.md current (glossary, claims with steps, design) so `tfa spec check` passes.", self.abs(paths::SPEC_DOC).display())
     }
 
+    fn design_context(&mut self, why: &str) -> String {
+        let spec = crate::spec_types::Spec::load(&self.p(paths::SPEC)).ok();
+        match crate::native_new::design_menu(&self.root, spec.as_ref(), why) {
+            Ok(v) if !v.is_empty() => {
+                self.event(json!({"design_menu": v.iter().map(|x| x.0.clone()).collect::<Vec<_>>()}));
+                format!("\n\nTechniques from the ontology closest to this problem (analyses of 291 GPU training and simulation repos; `tfa explain <id>` gives one in full, `tfa onto search \"<need>\"` finds more). Weigh each against the GPU basics and the bounds from `tfa sol` before you write the contract, and name the ones you use in technique_ids:\n{}",
+                    v.iter().map(|(id, d)| format!("- {id} - {d}")).collect::<Vec<_>>().join("\n"))
+            }
+            Ok(_) => String::new(),
+            Err(e) => {
+                self.event(json!({"design_menu_unavailable": e}));
+                String::new()
+            }
+        }
+    }
+
     fn plan(&mut self, task_key: &str, task: String) -> Res<bool> {
         let mut extra = String::new();
+        let menu = self.design_context(&task);
         for round in 0..3 {
-            let t = format!("{task}{}{extra}", self.spec_context());
+            let t = format!("{task}{menu}{}{extra}", self.spec_context());
             let job = Job { role: "planner", key: task_key.into(), cwd: self.env.project.clone(), prompt: self.prompt("planner", None, &t), round };
             let r = self.dispatch(vec![job])?;
             let (ok, text) = self.check_contract()?;

@@ -15,7 +15,7 @@ You write two things: `native/contract.yaml` and the project's `SPEC.md` (glossa
 ## Choose each kernel's design by model
 Speed comes from the design. Run `tfa sol` on your contract: it gives every kernel its design bound (`min_time_us`: launches × max(bytes/BW, FLOPs/peak, launch latency)) and `predicted_us` (the bound × this GPU's calibrated ratio for that slot kind). Change the contract until the predicted step time is as low as the structure allows, then write the chosen design into each kernel's `doc:` as `design: <choice>; predicted <µs>/step` so the worker implements it once. Rules of thumb the model encodes:
 - the whole iteration is one CUDA Graph with host syncs and pageable copies outside the step;
-- where launches dominate, fold the repeat loop into one kernel (persistent / block-local loop) or fuse neighbours;
+- where launches dominate, fold the repeat loop into one kernel: `loop: <dim>` on the kernel and the repeat dropped (one launch, state and weights resident across iterations; `tfa sol` lists such repeats as `P4:` notes and the judge replans a kernel launched many times below one wave), or fuse neighbours;
 - where the ideal bound says the step is a few dependent stages, one persistent kernel is the design;
 - every kernel fills the GPU (≥ 1 wave) or is fused away; reductions are block-partial + fixed-order combine;
 - intermediates stay on-chip; each persistent byte moves once.

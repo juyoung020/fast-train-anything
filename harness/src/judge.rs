@@ -21,6 +21,7 @@ pub const CLOCK_UNCERT_MAX_PCT: f64 = 5.0;
 pub const BRANCH_EFF_MIN: f64 = 80.0;
 pub const WARP_EXEC_MIN: f64 = 60.0;
 pub const REPLAY_ERROR_MAX_PCT: f64 = 10.0;
+pub const LOOP_LAUNCHES_MIN: f64 = 8.0;
 pub const DEFAULT_L1_BYTES: f64 = 128.0 * 1024.0;
 pub const CANDIDATES: &str = ".tfa/candidates.jsonl";
 pub const JUDGE_OUT: &str = ".tfa/judge.json";
@@ -102,6 +103,7 @@ pub struct Kernel {
     pub branch_eff_pct: Option<f64>,
     pub achieved_tflops: Option<f64>,
     pub slowest_phase: Option<String>,
+    pub launches_per_step: Option<f64>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -190,6 +192,15 @@ pub fn decide(i: &Input) -> Decision {
     let measured: Vec<&Kernel> = i.kernels.iter().filter(|k| k.measured_us > 0.0).collect();
     let total: f64 = if step > 0.0 { step } else { measured.iter().map(|k| k.measured_us).sum() };
     let big: Vec<&Kernel> = measured.iter().copied().filter(|k| fx(k.measured_us, total) > SHARE_MIN).collect();
+    let mut looped: Vec<&Kernel> = big.iter().copied().filter(|k| k.blocker.is_none() && k.launches_per_step.is_some_and(|l| l >= LOOP_LAUNCHES_MIN) && k.waves.is_some_and(|w| w < 1.0) && fx(k.measured_us, k.bound_us) > DESIGN_GAP_X).collect();
+    looped.sort_by(|a, b| gap(b).total_cmp(&gap(a)));
+    if let Some(k) = looped.first() {
+        return Decision::Replan {
+            reason: format!("(g) {} launches {:.0} times per step at {:.2} waves and takes {:.1} us ({:.1}x its design bound {:.1} us): the launches, not the work, set its time. Fuse the repeat into one launch (`loop: <dim>` on the kernel, the repeat dropped) so state and read-only weights stay in shared memory or registers across iterations (P4, B3, P6)",
+                k.name, k.launches_per_step.unwrap_or(0.0), k.waves.unwrap_or(0.0), k.measured_us, fx(k.measured_us, k.bound_us), k.bound_us),
+            kernels: vec![k.name.clone()],
+        };
+    }
     let mut slow: Vec<&Kernel> = measured.iter().copied().filter(|k| k.blocker.is_none() && (fx(k.measured_us, k.bound_us) > SLOWDOWN_X || big.contains(k) && (thrashes(k, i) || dram_excess(k) || divergent(k)))).collect();
     slow.sort_by(|a, b| gap(b).total_cmp(&gap(a)));
     if let Some(k) = slow.first() {
@@ -309,6 +320,7 @@ pub fn input_from(gap: &J, sol: &J, resources: &J, blockers: &BTreeMap<String, S
             branch_eff_pct: r["branch_eff_pct"].as_f64(),
             achieved_tflops: r["achieved_tflops"].as_f64(),
             slowest_phase: crate::gap::slowest_phase(r),
+            launches_per_step: r["launches_per_step"].as_f64().or(s["launches_per_step"].as_f64()),
             name,
         });
     }
@@ -514,6 +526,19 @@ mod tests {
         assert_eq!(i.l1_bytes, 1024.0);
         assert_eq!(history(&d).len(), 2);
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn many_small_launches_replan_into_a_loop() {
+        let mut env = k("env_step", 844.5, 68.0);
+        env.launches_per_step = Some(128.0);
+        env.waves = Some(0.014);
+        let mut i = base(vec![env, k("ppo_grad", 300.0, 100.0)]);
+        i.step_us = 1493.4;
+        i.design_us = 104.2;
+        i.ideal_us = 19.8;
+        let d = decide(&i);
+        assert!(matches!(&d, Decision::Replan { kernels, reason } if kernels == &vec!["env_step".to_string()] && reason.contains("loop:")), "{d:?}");
     }
 
     #[test]

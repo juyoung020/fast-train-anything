@@ -189,6 +189,8 @@ pub struct Kernel {
     pub parts: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub phases: Vec<String>,
+    #[serde(default, rename = "loop", skip_serializing_if = "Option::is_none")]
+    pub loop_dim: Option<Dim>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
     pub flops: Option<Dim>,
         #[serde(default, skip_serializing_if = "Option::is_none")]

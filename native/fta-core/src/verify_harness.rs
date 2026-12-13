@@ -110,15 +110,24 @@ impl<'r, 'a, S: Slots> VerifyHarness<'r, 'a, S> {
 
         fn injected(&mut self, seed: u64, kernel: usize, calls: &[(String, u64)], scratch: &mut Vec<Arena>) -> Res<Vec<RngArg>> {
         let sites = self.r.slots.kernels()[kernel].rng;
+        let loop_n = self.r.slots.kernels()[kernel].loop_n.max(1) as u64;
         let mut out = vec![];
         for site in sites {
             let mut a = RngArg { seed, call: 0, injected: std::ptr::null(), injected_n: 0, site: crate::philox::site_id(site), _pad: 0 };
             if let Some((_, c)) = calls.iter().find(|(s, _)| s == site) {
                 a.call = *c;
                 let rel = Path::new(&self.rng_dir).join(format!("seed{seed}.safetensors"));
-                let t = self.file(&rel).ok().and_then(|f| f.get(&format!("{site}@{c}")).cloned());
-                if let Some(t) = t {
-                    let v = t.f64s();
+                let f = self.file(&rel).ok();
+                let first = f.as_ref().and_then(|f| f.get(&format!("{site}@{c}")).cloned());
+                if let Some(t) = first {
+                    let mut v = t.f64s();
+                    let per = v.len();
+                    for i in 1..loop_n {
+                        match f.as_ref().and_then(|f| f.get(&format!("{site}@{}", c + i))) {
+                            Some(t) => v.extend(t.f64s()),
+                            None => v.extend(std::iter::repeat(f64::NAN).take(per)),
+                        }
+                    }
                     let mut ar = Arena::new(self.ctx());
                     ar.set_redzones(false);
                     let b = ar.alloc::<f64>("rng", v.len().max(1))?;

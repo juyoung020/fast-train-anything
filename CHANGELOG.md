@@ -6,6 +6,14 @@
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-14
+
+### Added
+- 계약서 커널 필드 `loop: <dim>`: 반복을 커널 한 번 실행 안의 루프로 (상태·가중치를 공유 메모리·레지스터에 둔 채), 난수 호출 번호(`fta_rng_at`)·스텝당 호출 수·L1 난수 주입(회차별)까지 맞춤
+- `tfa sol` P4 메모: 블록 하나짜리 커널만 도는 반복을 찾아 `loop:` 로 합치라고 알림 (`design.loop_candidates`)
+- judge 규칙 (g): 스텝당 8번 이상·1 웨이브 미만·설계 하한 2배 초과로 도는 커널은 수리가 아니라 planner 재설계로
+- planner 설계·재설계 과제마다 온톨로지에서 문제에 가장 가까운 기법 12개를 넣음 (알고리즘·스텝 함수·문제 크기·퍼시스턴트 롤아웃·작은 문제·업데이트 융합·judge 이유로 검색)
+
 ## [0.11.0] - 2026-12-13
 
 ### Changed
@@ -244,7 +252,8 @@
 - 정확성 검사 테스트가 라이브러리 빌드 여부에 따라 흔들리던 문제.
 - 훅 테스트가 임시 폴더에 남은 `.tfa`에 영향받던 문제.
 
-[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/juyoung020/fast-train-anything/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/juyoung020/fast-train-anything/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/juyoung020/fast-train-anything/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/juyoung020/fast-train-anything/compare/v0.8.0...v0.9.0

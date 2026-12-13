@@ -121,6 +121,39 @@ pub fn menus(root: &Path) -> Res<(Menus, Vec<String>)> {
 }
 
 pub const RELEVANT_CAP: usize = 6;
+pub const DESIGN_CAP: usize = 12;
+
+pub fn design_menu(root: &Path, spec: Option<&crate::spec_types::Spec>, why: &str) -> Res<Vec<(String, String)>> {
+    let s = crate::onto_search::Searcher::open(root, true)?;
+    if !s.dense_ready() {
+        return Err("dense search unavailable (run `tfa onto index`)".into());
+    }
+    let algo = spec.map(|s| s.algo_guess.clone()).unwrap_or_default();
+    let fns = spec.map(|s| s.step_fns.iter().map(|f| f.name.clone()).collect::<Vec<_>>().join(", ")).unwrap_or_default();
+    let size = spec.map(|s| s.problem_size.iter().map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join(", ")).unwrap_or_default();
+    let mut qs = vec![
+        format!("{algo} training on one GPU: step functions {fns}; problem size {size}"),
+        format!("fuse the whole {algo} rollout into one persistent kernel launch, state and weights resident in shared memory"),
+        format!("small {algo} problem that does not fill the GPU: batch envs per block, fewer launches"),
+        format!("{algo} update: fused gradient, reduction and optimizer kernels"),
+    ];
+    if !why.trim().is_empty() {
+        qs.push(crate::util::clip(why, 400));
+    }
+    let mut best: BTreeMap<String, (f32, String)> = BTreeMap::new();
+    for q in &qs {
+        let Some(qv) = s.embed_query(q) else { continue };
+        for (id, sc, d) in s.closest_techniques(&qv, DESIGN_CAP / 2) {
+            let e = best.entry(id).or_insert((f32::MIN, String::new()));
+            if sc > e.0 {
+                *e = (sc, crate::util::clip(&d.replace('\n', " "), 220));
+            }
+        }
+    }
+    let mut v: Vec<(String, f32, String)> = best.into_iter().map(|(id, (sc, d))| (id, sc, d)).collect();
+    v.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+    Ok(v.into_iter().take(DESIGN_CAP).map(|(id, _, d)| (id, d)).collect())
+}
 
 pub fn relevant_menus(root: &Path, c: &Contract, spec: Option<&crate::spec_types::Spec>) -> Res<BTreeMap<String, Vec<(String, String)>>> {
     let s = crate::onto_search::Searcher::open(root, true)?;

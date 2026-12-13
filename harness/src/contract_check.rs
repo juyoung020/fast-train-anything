@@ -110,6 +110,15 @@ pub fn check(c: &Contract, spec: Option<&Spec>, vocab: &Vocab, techniques: &BTre
                 out.push(p("phase", format!("kernel={} phase={ph} listed twice", k.name), "phase names are unique within a kernel"));
             }
         }
+        if let Some(d) = &k.loop_dim {
+            match c.eval(d) {
+                Ok(v) if v >= 1.0 && v.fract() == 0.0 => {}
+                _ => out.push(p("loop", format!("kernel={} loop {d:?} is not a positive integer dim", k.name), "loop names a dim (or expression) the kernel iterates inside one launch, e.g. loop: t_len")),
+            }
+            if k.launch.kind != crate::contract_types::LaunchKind::Kernel {
+                out.push(p("loop", format!("kernel={} has loop but launch kind is not kernel", k.name), "an in-kernel loop belongs to a CUDA kernel launch"));
+            }
+        }
         if k.phases.len() > MAX_PHASES {
             out.push(p("phase", format!("kernel={} has {} phases (max {MAX_PHASES})", k.name, k.phases.len()), format!("time at most {MAX_PHASES} phases per kernel; merge small ones")));
         }

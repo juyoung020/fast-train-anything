@@ -10,7 +10,7 @@ turned into code by `tfa native new` (generated files change through the contrac
 |---|---|
 | `dims` | name -> integer or expression (`+ - * / ( )` over other dims). Verification dims must equal `spec.yaml` `problem_size` |
 | `buffers` | `{name, shape: [dim], dtype, layout: row_major\|soa\|col_major\|opaque, owner_module, readers: [module], lifetime: persistent\|iteration\|step, truth?, init?, doc?}` — one owner (the only writer module) |
-| `kernels` | `{name, module, slot, stream: main, reads, writes, launch: {kind: kernel\|library\|copy, over: [dim], block?, captured: true}, rng: [site], parts: [part], flops?, bytes?, bound?: memory\|compute\|latency, doc?}` |
+| `kernels` | `{name, module, slot, stream: main, reads, writes, launch: {kind: kernel\|library\|copy, over: [dim], block?, captured: true}, rng: [site], parts: [part], loop?: dim, flops?, bytes?, bound?: memory\|compute\|latency, doc?}` |
 | `setup` | kernels launched once, eagerly, before the first step (parameter init, initial env reset); RNG call 0 of their sites |
 | `order` | one training step: kernel names and `{repeat: <dim>, name?, body: [...]}`; the repeat index is passed to the kernels |
 | `events` | `{after: kernel, before: kernel}` for every read across streams |

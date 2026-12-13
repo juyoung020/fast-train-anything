@@ -47,6 +47,7 @@ Rules and checks: `contract.md`. The example at the end is a small 2D particle s
 | `launch` | `{kind: kernel\|library\|copy, over: [dim], block?, captured: true}` |
 | `rng` | RNG sites it draws from (`<calling fn>.<method>`) |
 | `parts` | fta-core parts it uses (`vocab.yaml` `parts`) |
+| `loop` | optional: a dim the kernel iterates inside one launch (`loop: t_len`), replacing a `repeat` around it. Iteration `it` of an RNG site uses `fta_rng_at(rng_<site>, FTA_<K>_LOOP, it)`; calls per step count the loop; L1 injects calls `c .. c+loop-1` of each site in one launch, so a case lists the rows of every iteration it checks (`obs_buf[9]: observe/out/0@9`) |
 | `phases` | optional, fused kernels and megakernels: names of the phases inside the kernel in run order (C identifiers, unique, at most 16). `tfa native new` wraps each phase of the slot skeleton in `FTA_REGION_BEGIN/END`; the end measurement's timeline pass builds with `FTA_REGIONS` and reports time per phase (`gap.json` `kernels[].phases`); the judge names the slowest phase |
 | `flops`, `bytes` | work per launch, for `tfa sol` |
 | `bound` | `memory`, `compute` or `latency` |
