@@ -1,14 +1,16 @@
-# 노드·엣지 국소 물리 함수를 순방향 AD(작은 Dual)로 미분해 전역 희소 Jacobian에 덧셈 조립 (`local-ad-sparse-assembly`)
+# Differentiate local node/edge physics with forward AD (small Dual) and assemble additively into the global sparse Jacobian (`local-ad-sparse-assembly`)
 
-- 분류: `differentiation`
-- 병목: `algorithmic-complexity`, `developer-time`
-- 사용 저장소: 1개
+- Category: `differentiation`
+- Bottleneck: `algorithmic-complexity`, `developer-time`
+- Repositories: 1
 
-## 사례
+Also known as: Differentiate node and edge local physics functions with forward AD (small Dual) and assemble additively into the global sparse Jacobian
+
+## Cases
 
 ### [WIAS-PDELib/VoronoiFVM.jl](../../analyses/WIAS-PDELib__VoronoiFVM.jl.md)
 
-- 근거: [src/vfvm_assembly.jl · ResJacEvaluator (rea_evaluator, stor_evaluator), asm_jac / _addnz](https://github.com/WIAS-PDELib/VoronoiFVM.jl/blob/0e89c506fe5e16a9313599b26735a85ffc9e140e/src/vfvm_assembly.jl), [src/vfvm_system.jl · AutoSparse(AutoForwardDiff(); sparsity_detector = ..., coloring_algorithm = GreedyColoringAlgorithm())](https://github.com/WIAS-PDELib/VoronoiFVM.jl/blob/0e89c506fe5e16a9313599b26735a85ffc9e140e/src/vfvm_system.jl)
-- 학습에 쓰는 법: 미분 가능한 시뮬레이터에서 전역 AD 대신 국소 커널 단위 순방향 AD + 희소 조립으로 Jacobian 비용을 국소 크기에 묶는다.
-- 함정: 전역 generic operator 는 희소성 탐지(Tracer 또는 사용자 제공) + 그리디 색칠이 필요.
+- Evidence: [src/vfvm_assembly.jl · ResJacEvaluator (rea_evaluator, stor_evaluator), asm_jac / _addnz](https://github.com/WIAS-PDELib/VoronoiFVM.jl/blob/0e89c506fe5e16a9313599b26735a85ffc9e140e/src/vfvm_assembly.jl), [src/vfvm_system.jl · AutoSparse(AutoForwardDiff(); sparsity_detector = ..., coloring_algorithm = GreedyColoringAlgorithm())](https://github.com/WIAS-PDELib/VoronoiFVM.jl/blob/0e89c506fe5e16a9313599b26735a85ffc9e140e/src/vfvm_system.jl)
+- Use in training: In differentiable simulators, instead of global AD, use local kernel-level forward AD + sparse assembly to tie Jacobian cost to the local size.
+- Pitfalls: A global generic operator needs sparsity detection (Tracer or user-supplied) + greedy coloring.
 

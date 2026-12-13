@@ -4,12 +4,12 @@ commit: 4d794abed02292081500ebf4b1e35cd5fc5fb019
 analyzed: 2026-12-12
 domains: [education-reference, gpu-kernels]
 relevance: partial
-summary: 'Triton 퍼즐 12개(상수 더하기 → 외적 융합 → 융합 역전파 → Long Sum → Long Softmax → Simple FlashAttention → 2D Conv → Matmul → 양자화 Matmul)를 Triton 인터프리터(Triton-Viz)로 GPU 없이 풀며 블록 적재/저장 마스크를 시각화.'
+summary: 'Solves 12 Triton puzzles (add a constant -> outer product fusion -> fused backward -> Long Sum -> Long Softmax -> Simple FlashAttention -> 2D Conv -> Matmul -> quantized Matmul) without a GPU using the Triton interpreter (Triton-Viz), visualizing block load/store masks.'
 speed_claims: []
 techniques:
   - id: online-softmax-flash-tiling
     new: false
-    name: Long Softmax·Simple FlashAttention 퍼즐 — 블록 단위 온라인 max/합
+    name: Long Softmax and Simple FlashAttention puzzles - block-wise online max/sum
     category: attention-kernels
     bottlenecks: [memory-roundtrip]
     evidence:
@@ -18,10 +18,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 긴 행 softmax를 한 번의 읽기로
+    training_use: Long-row softmax in a single read
   - id: fused-dequant-mma-gemm
     new: false
-    name: 양자화 Matmul 퍼즐 — 적재 직후 블록 안에서 역양자화하고 곱하기
+    name: Quantized Matmul puzzle - dequantize inside the block right after loading and multiply
     category: quantization
     bottlenecks: [memory-bandwidth]
     evidence:
@@ -30,12 +30,12 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 저비트 가중치 정책 추론에서 HBM 트래픽 감소
+    training_use: Reduce HBM traffic in low-bit-weight policy inference
 verification:
   - kind: unit
     path: Triton-Puzzles.ipynb
-    desc: 퍼즐마다 참조 함수와 비교(인터프리터)
+    desc: Compare against a reference function per puzzle (interpreter)
 benchmark_method: []
 anti_patterns: []
 notes:
-  - GPU 없이 Triton 인터프리터로 마스크·포인터 산술 검증 — 커널 설계 단계의 CPU 검증 방법
+  - Verify masks and pointer arithmetic without a GPU via the Triton interpreter - a CPU verification method at the kernel design stage

@@ -1,22 +1,22 @@
 # SciML/FiniteVolumeMethod1D.jl
 
-## 개요
-1D 반응-확산 FVM → ODEProblem. relevance: partial(작지만 JIT 사전컴파일·희소 패턴 예시).
+## Overview
+1D reaction-diffusion FVM → ODEProblem. relevance: partial (small, but an example of JIT precompilation and sparse patterns).
 
-## 기법
-1. **3중대각 패턴 사전 할당** (`src/equations.jl::jacobian_sparsity`, nnz=3(n-2)+4) → `jac_prototype`.
-2. **PrecompileTools 워크로드** (`src/precompilation.jl`): 대표 생성자·문제를 미리 컴파일해 첫 호출 지연 감소.
-3. **in-place + @inbounds 우변** (`pde_odes!`).
-4. Dirichlet 경계는 DiscreteCallback 으로 매 스텝 덮어쓰기.
+## Techniques
+1. **Preallocated tridiagonal pattern** (`src/equations.jl::jacobian_sparsity`, nnz=3(n-2)+4) → `jac_prototype`.
+2. **PrecompileTools workload** (`src/precompilation.jl`): precompile representative constructors and problems to reduce first-call latency.
+3. **in-place + @inbounds right-hand side** (`pde_odes!`).
+4. The Dirichlet boundary is overwritten every step with a DiscreteCallback.
 
-## 반면교사
-- 노드 루프라 D 를 노드당 3회 평가(면 기준이면 1회, 추정).
-- `update_rhs!`가 `rhs(u[begin], t)` 사용 — `u[end]` 여야 할 것으로 보임(추정).
+## Anti-patterns
+- It is a node loop, so D is evaluated 3 times per node (once if face-based, estimated).
+- `update_rhs!` uses `rhs(u[begin], t)`; it seems it should be `u[end]` (estimated).
 
-## 검증
-heat/porous_medium/robin/fisher 테스트, AirspeedVelocity PR 벤치.
+## Verification
+heat/porous_medium/robin/fisher tests, AirspeedVelocity PR benchmark.
 
-## 출처
+## Sources
 - https://github.com/SciML/FiniteVolumeMethod1D.jl/blob/a6e46229a6f9263e4bb2fe26836c2d5106d45ec3/src/equations.jl
 - https://github.com/SciML/FiniteVolumeMethod1D.jl/blob/a6e46229a6f9263e4bb2fe26836c2d5106d45ec3/src/solve.jl
 - https://github.com/SciML/FiniteVolumeMethod1D.jl/blob/a6e46229a6f9263e4bb2fe26836c2d5106d45ec3/src/precompilation.jl

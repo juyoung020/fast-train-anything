@@ -1,16 +1,18 @@
-# 롤아웃 엔진과 학습 엔진의 로그확률 차이를 절단·마스크 중요도 비율로 보정(TIS/MIS) (`train-inference-mismatch-is-correction`)
+# Correct rollout-engine vs training-engine log-prob mismatch with truncated or masked importance ratios (TIS/MIS) (`train-inference-mismatch-is-correction`)
 
-- 분류: `training-loop`
-- 병목: `correctness-risk`, `numerical-drift`
-- 사용 저장소: 1개
+- Category: `training-loop`
+- Bottleneck: `correctness-risk`, `numerical-drift`
+- Repositories: 1
 
-## 사례
+Also known as: Correct log-prob mismatch between rollout and training engines with truncated/masked importance ratios (TIS/MIS)
+
+## Cases
 
 ### [huggingface/trl](../../analyses/huggingface__trl.md)
 
-- 근거: [trl/trainer/grpo_trainer.py · vllm_importance_sampling_mode (token_truncate, token_mask, sequence_truncate, sequence_mask)](https://github.com/huggingface/trl/blob/ac4d8de895a5435b3ca39c9a4850bf518d1d3eae/trl/trainer/grpo_trainer.py)
-- 학습에 쓰는 법: 롤아웃을 빠른 엔진(양자화·다른 커널)으로 돌려도 편향을 억제한다
-- 함정: 빠른 추론 커널(다른 정밀도·배치 불변성 없음)을 쓰면 같은 가중치라도 로그확률이 달라 사실상 오프폴리시
+- Evidence: [trl/trainer/grpo_trainer.py · vllm_importance_sampling_mode (token_truncate, token_mask, sequence_truncate, sequence_mask)](https://github.com/huggingface/trl/blob/ac4d8de895a5435b3ca39c9a4850bf518d1d3eae/trl/trainer/grpo_trainer.py)
+- Use in training: Suppress bias even when rollouts run on a fast engine (quantized, different kernels)
+- Pitfalls: Fast inference kernels (different precision, not batch-invariant) give different log-probs even with the same weights, effectively off-policy
 
 ```
 invalid_mis_mask = (raw_vllm_importance_sampling_ratio < min_val) | (raw_vllm_importance_sampling_ratio > max_val)

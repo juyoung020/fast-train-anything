@@ -4,12 +4,12 @@ commit: 177ad09eb23c84f166f8621e855e5dee20ee510b
 analyzed: 2026-12-12
 domains: [sciml-pinn, fem-structures, ml-framework]
 relevance: partial
-summary: JAX/equinox PINN·딥 에너지법 도구(유한요소 형상함수·적분점 재사용). 속도 관련은 (1) 손실·기울기 계산을 eqx.filter_jit, (2) 앙상블 학습을 filter_vmap(value_and_grad) 한 번으로 — 모델 N 개를 한 커널에, (3) 요소×적분점 이중 vmap 약형 적분, (4) 경로 의존 하중 단계를 lax.scan/fori_loop 로 커널 안에, (5) 이력·로그·체크포인트·Exodus 출력을 log_every/output_every/serialise_every 로 띄엄띄엄. 에폭 루프는 파이썬. 속도 주장·벤치 없음.
+summary: A JAX/equinox PINN and deep energy method tool (finite-element shape functions and quadrature-point reuse). The speed-relevant parts are (1) loss and gradient computation under eqx.filter_jit, (2) ensemble training with a single filter_vmap(value_and_grad) - N models in one kernel, (3) weak-form integration by a double vmap over elements x quadrature points, (4) path-dependent load steps inside the kernel via lax.scan/fori_loop, (5) history, logs, checkpoints and Exodus output spaced out with log_every/output_every/serialise_every. The epoch loop is Python. No speed claims or benchmarks.
 speed_claims: []
 techniques:
   - id: ensemble-vmap-training
     new: false
-    name: 모델 앙상블 N 개의 손실·기울기를 filter_vmap 한 번으로 동시 계산
+    name: Compute loss and gradients for N ensemble models at once with a single filter_vmap
     category: parallelism-data
     bottlenecks: [launch-overhead, gpu-idle]
     evidence:
@@ -22,11 +22,11 @@ techniques:
           in_axes=(eqx.if_array(0), eqx.if_array(0), None)
     effect: null
     pitfalls:
-      - 앙상블 축이 매개변수·옵티마이저 상태 모두에 붙어 메모리 N 배
-    training_use: 작은 네트워크 여러 개(시드 다른 정책·가치망)를 따로 돌리지 말고 vmap 으로 묶어 GPU 를 채운다.
+      - The ensemble axis is attached to both parameters and optimizer state, so memory is Nx
+    training_use: Do not run several small networks (policy and value networks with different seeds) separately - bundle them with vmap to fill the GPU.
   - id: jit-whole-step
     new: false
-    name: 옵티마이저 한 스텝(손실·기울기·업데이트)을 eqx.filter_jit
+    name: eqx.filter_jit on one optimizer step (loss, gradient, update)
     category: jit-compilation
     bottlenecks: [python-overhead, launch-overhead]
     evidence:
@@ -34,11 +34,11 @@ techniques:
         symbol: AbstractOptimizer.__init__ (self.single_step = eqx.filter_jit(self._single_step))
     effect: null
     pitfalls:
-      - 에폭 루프는 파이썬 for(Trainer.train) — 스텝마다 디스패치 1회
-    training_use: 학습 스텝 전체를 한 jit 으로.
+      - The epoch loop is a Python for (Trainer.train) - one dispatch per step
+    training_use: Make the whole training step one jit.
   - id: vmap-batching
     new: false
-    name: 요소 × 적분점 이중 vmap 으로 약형 적분·구성식 평가
+    name: Evaluate weak-form integrals and constitutive laws with a double vmap over elements x quadrature points
     category: vectorization
     bottlenecks: [python-overhead]
     evidence:
@@ -46,24 +46,24 @@ techniques:
         symbol: element_pp.constitutive_method (vmap(vmap(func, ...), ...))
     effect: null
     pitfalls: []
-    training_use: 격자·입자 단위 물리량을 vmap 두 겹으로 표현해 루프 없이.
+    training_use: Express per-grid and per-particle physical quantities with two layers of vmap, with no loops.
   - id: substeps-in-kernel
     new: false
-    name: 경로 의존(점탄성) 하중 단계를 lax.scan 또는 fori_loop 로 손실 함수 안에서 반복
+    name: Iterate path-dependent (viscoelastic) load steps inside the loss function with lax.scan or fori_loop
     category: kernel-structure
     bottlenecks: [launch-overhead]
     evidence:
       - path: pancax/loss_functions/base_loss_function.py
-        symbol: PhysicsLossFunction.path_dependent_loop (use_fori_loop → jax.lax.fori_loop, 아니면 jax.lax.scan)
+        symbol: PhysicsLossFunction.path_dependent_loop (use_fori_loop -> jax.lax.fori_loop, otherwise jax.lax.scan)
       - path: pancax/loss_functions/weak_form_loss_functions.py
         symbol: EnergyLoss.path_dependent_call
     effect: null
     pitfalls:
-      - fori_loop 는 역전파 시 길이가 정적이어야 함 — 옵션으로 두 방식 비교용(주석 "for testing other looping")
-    training_use: 시간 단계 상태 전달을 scan 으로 커널 안에 둔다.
+      - fori_loop requires a static length for backprop - an option for comparing the two approaches (comment "for testing other looping")
+    training_use: Keep time-step state passing inside the kernel with scan.
   - id: throttled-host-logging
     new: false
-    name: 이력·로그·체크포인트·결과 파일 쓰기를 log_every/output_every/serialise_every 로 띄엄띄엄 — 그 외 스텝은 손실을 호스트로 안 가져옴
+    name: Write history, logs, checkpoints and result files only sparsely via log_every/output_every/serialise_every - other steps do not fetch the loss to the host
     category: postprocessing-reduction
     bottlenecks: [host-sync, postprocessing-cost]
     evidence:
@@ -73,15 +73,15 @@ techniques:
         symbol: HistoryWriter.write_history (if epoch % self.log_every == 0)
     effect: null
     pitfalls:
-      - Trainer.step 은 매 스텝 write_history 를 호출 — 조건 검사만 하므로 손실 배열이 장치에 남지만, 조건문 안에서 float 변환 시 그 스텝은 동기화
-    training_use: 학습 루프 로깅·저장은 N 스텝마다만 하고, 나머지 스텝은 장치 배열을 건드리지 않아 비동기 디스패치가 이어지게 한다.
+      - Trainer.step calls write_history every step - only a condition check so the loss array stays on the device, but a float conversion inside the condition synchronizes that step
+    training_use: Do training-loop logging and saving only every N steps and leave device arrays untouched on the other steps so asynchronous dispatch continues.
 verification:
   - kind: unit
     path: test
-    desc: 요소·적분·구성식·손실 단위 테스트(pytest, CI)
+    desc: Unit tests of elements, integration, constitutive laws and loss (pytest, CI)
 benchmark_method: []
 anti_patterns:
-  - desc: 에폭 루프가 파이썬 for 이고 스텝마다 jit 함수 1회 호출 — scan 으로 에폭 묶기 없음
+  - desc: The epoch loop is a Python for with one jit-function call per step - no bundling of epochs with scan
     evidence: pancax/trainer.py (Trainer.train)
 notes:
-  - 추정 - 약형 손실은 FEM 형상함수 기울기를 매 호출 다시 계산(fspace.shape_function_gradients) — 고정 격자라면 미리 계산해 둘 여지.
+  - Inferred - the weak-form loss recomputes the FEM shape-function gradients every call (fspace.shape_function_gradients) - room to precompute them for a fixed mesh.

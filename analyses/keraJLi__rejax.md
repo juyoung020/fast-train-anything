@@ -1,20 +1,20 @@
-# keraJLi/rejax — vmap 가능한 JAX RL 알고리즘 라이브러리
+# keraJLi/rejax — vmappable JAX RL algorithm library
 
-## 개요
-PPO/SAC/DQN/TD3/PQN/IQN. 알고리즘 객체가 flax struct이며 하이퍼파라미터가 pytree 리프라 vmap 대상이 된다.
+## Overview
+PPO/SAC/DQN/TD3/PQN/IQN. The algorithm object is a flax struct and hyperparameters are pytree leaves, so they can be vmapped.
 
-## 속도 주장
-README: A100에서 cleanRL 대비 가속 그림(Hopper, Breakout). 버퍼를 줄이면 캐시 효율로 추가 가속.
+## Speed claims
+README: acceleration plots over cleanRL on an A100 (Hopper, Breakout). Reducing buffers gives additional acceleration through cache efficiency.
 
-## 기법
-1. **vmap-over-seeds-hparams** — [algorithm.py](https://github.com/keraJLi/rejax/blob/d7510951b7a89ca8463cb2a6d18e21750ec454ff/src/rejax/algos/algorithm.py): `learning_rate`, `gamma`는 `pytree_node=True`, `total_timesteps`·`eval_freq`는 정적. [evo_hyperopt.py](https://github.com/keraJLi/rejax/blob/d7510951b7a89ca8463cb2a6d18e21750ec454ff/examples/evo_hyperopt.py)는 파라미터×seed 이중 vmap.
+## Techniques
+1. **vmap-over-seeds-hparams**: [algorithm.py](https://github.com/keraJLi/rejax/blob/d7510951b7a89ca8463cb2a6d18e21750ec454ff/src/rejax/algos/algorithm.py): `learning_rate`, `gamma` is `pytree_node=True`, `total_timesteps` and `eval_freq` are static. [evo_hyperopt.py](https://github.com/keraJLi/rejax/blob/d7510951b7a89ca8463cb2a6d18e21750ec454ff/examples/evo_hyperopt.py) does a double vmap over parameters × seeds.
 2. **jax-ring-replay-buffer** — [buffers.py](https://github.com/keraJLi/rejax/blob/d7510951b7a89ca8463cb2a6d18e21750ec454ff/src/rejax/buffers.py) `.at[idx % size].set`.
-3. **jit-whole-step** — 평가 콜백까지 학습 루프 안.
+3. **jit-whole-step**: even the evaluation callback is inside the training loop.
 
-## 함정
-형상을 정하는 값은 정적 → 바꾸면 재컴파일. 버퍼 크기 × vmap 개체 수 = 메모리.
+## Pitfalls
+Values that determine shapes are static → changing them recompiles. Buffer size × number of vmapped instances = memory.
 
-## 출처
+## Sources
 - https://github.com/keraJLi/rejax/blob/d7510951b7a89ca8463cb2a6d18e21750ec454ff/src/rejax/algos/algorithm.py
 - https://github.com/keraJLi/rejax/blob/d7510951b7a89ca8463cb2a6d18e21750ec454ff/src/rejax/buffers.py
 - https://github.com/keraJLi/rejax/blob/d7510951b7a89ca8463cb2a6d18e21750ec454ff/examples/evo_hyperopt.py

@@ -1,13 +1,15 @@
-# MPI 마스터가 ready 신호를 보낸 워커에 다음 하중 케이스를 보내는 동적 분배(ready/start/done/exit 태그), 결과는 케이스별 HDF5 (`mpi-dynamic-task-farm`)
+# MPI master sends the next load case to workers signaling ready (ready/start/done/exit tags), results as per-case HDF5 (`mpi-dynamic-task-farm`)
 
-- 분류: `cpu-parallel`
-- 병목: `load-imbalance`
-- 사용 저장소: 1개
+- Category: `cpu-parallel`
+- Bottleneck: `load-imbalance`
+- Repositories: 1
 
-## 사례
+Also known as: Dynamic distribution where the MPI master sends the next load case to whichever worker signals ready (ready/start/done/exit tags); results per case in HDF5
+
+## Cases
 
 ### [DLR-AE/LoadsKernel](../../analyses/DLR-AE__LoadsKernel.md)
 
-- 근거: [loadskernel/program_flow.py · ProgramFlow.run_main_multiprocessing](https://github.com/DLR-AE/LoadsKernel/blob/f7d90f147bce2492683b00fdadc3c007f15f09bd/loadskernel/program_flow.py)
-- 학습에 쓰는 법: 길이가 제각각인 평가(시나리오·상대별 판)는 정적 분할 대신 ready 기반 작업 분배로 꼬리 대기를 줄인다.
+- Evidence: [loadskernel/program_flow.py · ProgramFlow.run_main_multiprocessing](https://github.com/DLR-AE/LoadsKernel/blob/f7d90f147bce2492683b00fdadc3c007f15f09bd/loadskernel/program_flow.py)
+- Use in training: For evaluations of varying length (per scenario/opponent episodes), ready-based work distribution instead of static splits reduces tail waiting.
 

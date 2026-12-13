@@ -4,12 +4,12 @@ commit: 923a31719a34c70b41a6ccb8a941c8846cc8c856
 analyzed: 2026-12-12
 domains: [llm-training, distributed-training, ml-compiler]
 relevance: core
-summary: Google의 JAX/XLA 기반 TPU·GPU LLM 학습 레퍼런스. 층 간 FSDP 가중치 프리페치를 custom_vjp 파이프라인으로 명시, MoE 전문가 통신을 두 마이크로배치 8단계 인터리브로 숨기는 batch-split, 메모리 맞춤 remat 정책 자동 탐색, 지난 스텝 지표만 출력하는 동기화 회피, 데이터 파이프라인 분리 측정, goodput/badput 계측 문서가 강점.
+summary: Google's JAX/XLA-based TPU/GPU LLM training reference. Strengths - explicit cross-layer FSDP weight prefetch via a custom_vjp pipeline, batch-split hiding MoE expert communication by interleaving two microbatches over 8 stages, automatic search for memory-fitting remat policies, sync avoidance by printing only last-step metrics, separate data-pipeline measurement, goodput/badput instrumentation docs.
 speed_claims: []
 techniques:
   - id: cross-layer-fsdp-prefetch
     new: false
-    name: scan 층 루프를 jax.custom_vjp 파이프라인으로 바꿔 정방향은 W(k+1) all-gather ‖ 층 k 계산, 역방향은 W(k-1) all-gather ‖ 층 k 재계산+vjp, 선택적으로 dW(k+1) reduce-scatter 지연 겹침
+    name: Replace the scan layer loop with a jax.custom_vjp pipeline - forward overlaps W(k+1) all-gather with layer k compute, backward overlaps W(k-1) all-gather with layer k recompute+vjp, optionally deferring dW(k+1) reduce-scatter for overlap
     category: communication-overlap
     bottlenecks: [communication, gpu-idle]
     evidence:
@@ -22,11 +22,11 @@ techniques:
       Backward: all-gather W(k−1) ‖ (recompute + vjp of layer k), then reduce-scatter dW(k)
       Backward (defer): reduce-scatter dW(k+1) ‖ all-gather W(k−1) ‖ (recompute + vjp of layer k)
     effect: null
-    pitfalls: ["기본 XLA 스케줄은 집합통신을 각 층 while 본문 안에 둬 임계 경로에 노출될 수 있다(문서)."]
-    training_use: "컴파일러 자동 스케줄을 믿지 말고 층 경계에서 다음 층 통신을 명시적으로 미리."
+    pitfalls: ["The default XLA schedule keeps collectives inside each layer's while body and can expose them on the critical path (docs)."]
+    training_use: "Don't trust the compiler's automatic schedule; explicitly prefetch the next layer's communication at layer boundaries."
   - id: dual-microbatch-comm-overlap
     new: false
-    name: 장치 배치를 mb0/mb1로 나눠 한 마이크로배치의 EP 토큰 dispatch/combine을 다른 마이크로배치의 어텐션·전문가 계산과 8단계로 인터리브, 단계 영역은 jaxpr 추적으로 자동 분할
+    name: Split the device batch into mb0/mb1 and interleave one microbatch's EP token dispatch/combine with the other's attention/expert compute over 8 stages; stage regions auto-partitioned via jaxpr tracing
     category: communication-overlap
     bottlenecks: [communication, gpu-idle]
     evidence:
@@ -36,11 +36,11 @@ techniques:
         symbol: batch-split custom_vjp scan
     excerpt: null
     effect: null
-    pitfalls: ["배치 축만 분할(시퀀스 축 아님), 기본 꺼짐.", "작은 per-device 배치(1~2)에서 이득이 큰 설정."]
-    training_use: "통신 의존이 있는 단계는 배치를 둘로 쪼개 핑퐁으로 통신·계산 겹침(DualPipe의 단일 장치판)."
+    pitfalls: ["Splits only the batch axis (not sequence); off by default.", "Pays off most with small per-device batch (1-2)."]
+    training_use: "For stages with communication dependencies, split the batch in two and ping-pong to overlap comm and compute (single-device DualPipe)."
   - id: remat-policy-autosearch
     new: false
-    name: 텐서별 remat/offload/device 설정을 바꿔 가며 컴파일 메모리 추정으로 '맞는 최대 배치 + 최소 재계산' 정책을 이분 탐색
+    name: Binary-search a 'largest batch that fits + minimal recompute' policy by varying per-tensor remat/offload/device settings and estimating compiled memory
     category: memory-saving
     bottlenecks: [activation-memory, memory-capacity, developer-time]
     evidence:
@@ -48,11 +48,11 @@ techniques:
         symbol: "remat_policy=custom <tensor>=remat|offload|device"
     excerpt: null
     effect: null
-    pitfalls: ["탐침마다 전체 컴파일 — 큰 모델은 오래 걸림."]
-    training_use: "메모리 한계에서 재계산·호스트 오프로드 조합을 손으로 고르지 말고 컴파일 메모리로 탐색."
+    pitfalls: ["Full compile per probe - slow for large models."]
+    training_use: "At the memory limit, search remat/host-offload combinations via compiled memory instead of hand-picking."
   - id: lagged-metric-logging
     new: false
-    name: 현재 스텝 손실을 출력하지 않고 지표 캐시에 넣어 지난 스텝 값만 출력 — 호스트가 장치를 기다리지 않아 다음 스텝 데이터 로딩과 겹침
+    name: Do not print the current step loss; put it in a metrics cache and print only the previous step's value - the host never waits on the device, overlapping next-step data loading
     category: thread-sync-reduction
     bottlenecks: [host-sync, gpu-idle, postprocessing-cost]
     evidence:
@@ -62,11 +62,11 @@ techniques:
         symbol: buffer_and_write_train_metrics
     excerpt: null
     effect: null
-    pitfalls: ["print(loss)나 block_until_ready()는 비동기 디스패치를 깬다(문서)."]
-    training_use: "JAX·PyTorch 모두 로깅은 한 스텝 늦게 — 장치가 앞서 달리게."
+    pitfalls: ["print(loss) or block_until_ready() breaks async dispatch (docs)."]
+    training_use: "In both JAX and PyTorch, log one step late so the device runs ahead."
   - id: isolated-pipeline-benchmark
     new: false
-    name: 합성 데이터로 목표 스텝 시간을 재고 standalone_dataloader로 데이터 적재만 따로 재서 데이터가 병목인지 판정
+    name: Measure target step time with synthetic data and data loading alone with standalone_dataloader to decide whether data is the bottleneck
     category: diagnose
     bottlenecks: [dataloader-stall, measurement-error]
     evidence:
@@ -76,11 +76,11 @@ techniques:
         symbol: main
     excerpt: null
     effect: null
-    pitfalls: ["데이터가 계산보다 이미 빠르면 더 최적화해도 학습 속도는 안 빨라진다(문서)."]
-    training_use: "RL 환경·데이터 쪽을 분리 측정해 Amdahl 상한부터 확인."
+    pitfalls: ["If data is already faster than compute, further optimizing it does not speed up training (docs)."]
+    training_use: "Measure the RL environment/data side separately and check the Amdahl bound first."
   - id: goodput-badput-accounting
     new: false
-    name: 총 시간 중 생산적 학습 비율(goodput)과 초기화·데이터·체크포인트·중단 손실(badput) 분해, 이상 스텝 시간 편차 기록
+    name: Decompose total time into productive training fraction (goodput) and init/data/checkpoint/interruption losses (badput); log anomalous step-time deviations
     category: measurement
     bottlenecks: [measurement-error, postprocessing-cost]
     evidence:
@@ -89,10 +89,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: "스텝 시간만 보지 말고 컴파일·평가·저장 포함 벽시계 대비 학습 비율을 보고."
+    training_use: "Look beyond step time at training fraction of wall clock including compile, eval and checkpointing."
   - id: pretokenized-memmap-dataset
     new: false
-    name: "오프라인 전처리 권장 + Grain 워커 수 튜닝, Megatron mmap 입력 지원"
+    name: "Recommends offline preprocessing + Grain worker count tuning, supports Megatron mmap inputs"
     category: preprocessing-reduction
     bottlenecks: [preprocessing-cost, dataloader-stall]
     evidence:
@@ -101,16 +101,16 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: "학습 중엔 가벼운 전처리만."
+    training_use: "Keep only lightweight preprocessing during training."
 verification:
   - kind: unit
     path: tests/unit/
-    desc: 단위 테스트(지표 로거 중단 등)
+    desc: Unit tests (metric logger shutdown etc.)
 benchmark_method:
-  - "합성 데이터 스텝 시간 vs 독립 데이터로더 시간 비교, 프로파일에서 가속기 트레이스 빈틈 확인(data_pipeline_perf.md)."
-  - "goodput 라이브러리로 badput 분해 업로드."
+  - "Compare synthetic-data step time vs standalone dataloader time; check accelerator trace gaps in the profile (data_pipeline_perf.md)."
+  - "Upload badput breakdown with the goodput library."
 anti_patterns:
-  - desc: "학습 루프 안 print(loss)·block_until_ready — 비동기 디스패치 깨짐"
+  - desc: "print(loss)/block_until_ready inside the training loop - breaks async dispatch"
     evidence: docs/guides/data_input_pipeline/data_pipeline_perf.md
 notes:
-  - ".agents/ 폴더에 성능 리뷰·remat 추정 등 에이전트용 스킬 문서가 있다(이 플러그인 설계 참고 가치)."
+  - "The .agents/ folder has agent skill docs for performance review, remat estimation etc. (useful reference for this plugin's design)."

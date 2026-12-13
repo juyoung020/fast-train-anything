@@ -4,22 +4,22 @@ commit: f590637b947711f203b6eb99a0a417cd2c73ebe8
 analyzed: 2026-12-12
 domains: [edge-deploy, quantization, dataset]
 relevance: partial
-summary: Qualcomm AI Hub 클라우드 장치에서 컴파일·양자화·프로파일하는 모델 모음(수백 개). 모델마다 실제 장치·런타임(TFLite/QNN/ONNX)·정밀도별 지연·NPU 층 수를 perf.yaml에, 정확도를 numerics.yaml에 기록한다. 박스 디코드·클래스 argmax 같은 후처리를 그래프 안에 넣어 NPU에서 돌리고, 일부 층만 int16/fp16로 남기는 Lite-MP 혼합 정밀 양자화를 쓴다.
+summary: A collection (hundreds) of models compiled, quantized and profiled on Qualcomm AI Hub cloud devices. Per model, records latency and NPU layer count by real device, runtime (TFLite/QNN/ONNX) and precision in perf.yaml, and accuracy in numerics.yaml. Puts postprocessing such as box decoding and class argmax inside the graph to run on the NPU, and uses Lite-MP mixed-precision quantization that leaves only some layers at int16/fp16.
 speed_claims:
   - quote: "inference_time_milliseconds: 4.428 ... primary_compute_unit: NPU ... precision: PRECISION_FLOAT ... runtime: RUNTIME_TFLITE"
     source: src/qai_hub_models/models/yolov11_det/perf.yaml
     hardware: Arduino VENTUNO Q (Qualcomm NPU)
     precision: unknown
-    scale: YOLOv11-Detection, 배치 1
-    step_definition: 이미지 1장 추론
+    scale: YOLOv11-Detection, batch 1
+    step_definition: One image inference
     value: 4.428
     unit: ms
     normalized: null
-    caveats: ["AI Hub 프로파일 작업 결과, 349/349 층 NPU", "PRECISION_FLOAT 가 fp16인지 fp32인지 파일에 명시 없음"]
+    caveats: ["Result of an AI Hub profile job, 349/349 layers on NPU", "The file does not state whether PRECISION_FLOAT is fp16 or fp32"]
 techniques:
   - id: postprocess-in-graph
     new: false
-    name: 박스 xywh→xyxy 변환·클래스 최대값(argmax)·점수 곱을 모델 그래프 안에 넣어 가속기에서 실행, 출력 텐서를 작게
+    name: Put box xywh->xyxy conversion, class max (argmax) and score multiplication inside the model graph to run on the accelerator, making the output tensors small
     category: postprocessing-reduction
     bottlenecks: [postprocessing-cost, pcie-transfer]
     evidence:
@@ -35,12 +35,12 @@ techniques:
       boxes, scores, classes = yolo_detect_postprocess(boxes, scores)   # [B,N,4],[B,N],[B,N]
     effect: null
     pitfalls:
-      - NMS 는 그래프 밖(평가기 nms_iou_threshold=0.7) — 동적 개수 출력은 NPU에 부적합
-      - 양자화 시 점수 텐서 범위가 박스와 크게 달라 split_output 으로 분리해야 정확도 유지(추정)
-    training_use: 비전 정책 관측 전처리·보상 계산의 축소 단계(argmax, 디코드)를 모델 그래프에 넣어 가속기→호스트 전송량을 줄인다
+      - NMS is outside the graph (evaluator nms_iou_threshold=0.7) - dynamic-count output is unsuited to the NPU
+      - When quantizing, the score tensor range differs greatly from the boxes so they must be separated with split_output to keep accuracy (inferred)
+    training_use: Put the reducing steps (argmax, decode) of vision-policy observation preprocessing and reward computation into the model graph to cut accelerator-to-host transfer
   - id: partial-high-precision-layers
     new: false
-    name: 대부분 int8, 민감한 일부 층(기본 10%)만 int16/fp16으로 남기는 Lite-MP 혼합 정밀
+    name: Lite-MP mixed precision - mostly int8, leaving only a few sensitive layers (default 10%) at int16/fp16
     category: quantization
     bottlenecks: [correctness-risk, memory-bandwidth]
     evidence:
@@ -52,11 +52,11 @@ techniques:
       def get_hub_litemp_percentage(self, precision): return 10
     effect: null
     pitfalls:
-      - w8a8 정확도 하락이 큼(COCO 46.1 -> 37.2, numerics.yaml) — 혼합 정밀이 필요한 이유
-    training_use: 정책 양자화 시 민감한 소수 층만 고정밀로 남기는 비율을 하이퍼파라미터로 둔다
+      - The w8a8 accuracy drop is large (COCO 46.1 -> 37.2, numerics.yaml) - the reason mixed precision is needed
+    training_use: When quantizing a policy, make the fraction of sensitive layers left at high precision a hyperparameter
   - id: result-changing-opt-gate
     new: false
-    name: 장치·런타임·정밀도별 정확도(numerics.yaml)와 지연(perf.yaml)을 함께 기록
+    name: Record accuracy (numerics.yaml) and latency (perf.yaml) together per device, runtime and precision
     category: measurement
     bottlenecks: [correctness-risk, measurement-error]
     evidence:
@@ -69,10 +69,10 @@ techniques:
       - device: Samsung Galaxy S25  partial_metric: 37.2  precision: PRECISION_W8A8   runtime: RUNTIME_TFLITE
     effect: null
     pitfalls: []
-    training_use: 양자화·저정밀 같은 결과 변경형 최적화는 속도와 정확도를 같은 표에 남긴다
+    training_use: Leave results-altering optimizations such as quantization and low precision with speed and accuracy in the same table
   - id: bench-record-provenance
     new: false
-    name: 프로파일 작업 id·도구 버전(litert, qairt)·NPU 층 수·피크 메모리 범위를 결과와 함께 저장
+    name: Store the profile job id, tool versions (litert, qairt), NPU layer count and peak-memory range along with results
     category: measurement
     bottlenecks: [measurement-error]
     evidence:
@@ -84,14 +84,14 @@ techniques:
       tool_versions: {litert: 1.4.2, qairt: 2.51.0.260929181845}
     effect: null
     pitfalls:
-      - NPU 층 수 < total 이면 CPU 폴백 층이 있다는 뜻 — 지연 원인 1순위
-    training_use: 측정 기록에 도구 버전·가속기 배치 층 수를 함께 남겨 회귀 원인 추적
+      - NPU layer count < total means there are CPU-fallback layers - the number one latency cause
+    training_use: Leave tool versions and the number of layers placed on the accelerator in measurement records to trace regression causes
 verification:
   - kind: reference-parity
     path: src/qai_hub_models/models/yolov11_det/test.py
-    desc: 모델별 test.py 가 원본 구현 대비 출력·데모 결과를 검사, numerics.yaml 로 장치 정확도 추적
+    desc: Per-model test.py checks output and demo results against the original implementation, with device accuracy tracked in numerics.yaml
 benchmark_method:
-  - AI Hub 실제 장치 프로파일 작업으로 지연·피크 메모리·컴퓨트 유닛별 층 수 측정
+  - Measure latency, peak memory and per-compute-unit layer counts with AI Hub real-device profile jobs
 anti_patterns: []
 notes:
-  - .agents/ 폴더에 리뷰 에이전트(데이터 경로·가변 형상 등) 정의가 있음 — 모델 추가 시 자동 리뷰
+  - The .agents/ folder defines review agents (data path, variable shapes, etc.) - automatic review when a model is added

@@ -1,16 +1,18 @@
-# 정확한 분석기와 빠른 근사 분석기 두 가지(크기에 따라 선택) (`fast-vs-complete-analyzer`)
+# Exact analyzer and fast approximate analyzer, chosen by size (`fast-vs-complete-analyzer`)
 
-- 분류: `algo-selection`
-- 병목: `algorithmic-complexity`
-- 사용 저장소: 1개
+- Category: `algo-selection`
+- Bottleneck: `algorithmic-complexity`
+- Repositories: 1
 
-## 사례
+Also known as: Two analyzers, exact and fast approximate (chosen by size)
+
+## Cases
 
 ### [jbussemaker/adsg-core](../../analyses/jbussemaker__adsg-core.md)
 
-- 근거: [adsg_core/optimization/hierarchy/fast.py · FastHierarchyAnalyzer](https://github.com/jbussemaker/adsg-core/blob/c8e01c2782c7f5cba8c622432f56c6019bab7474/adsg_core/optimization/hierarchy/fast.py), [adsg_core/optimization/hierarchy/complete.py · SelChoiceEncHierarchyAnalyzer](https://github.com/jbussemaker/adsg-core/blob/c8e01c2782c7f5cba8c622432f56c6019bab7474/adsg_core/optimization/hierarchy/complete.py)
-- 학습에 쓰는 법: 환경 분석(유효 행동 수 계산 등)도 작은 문제는 정확판, 큰 문제는 상한 근사판으로 나눈다.
-- 함정: 빠른 판은 조합 수를 데카르트 곱 상한으로만 주고 일부 정보를 못 준다
+- Evidence: [adsg_core/optimization/hierarchy/fast.py · FastHierarchyAnalyzer](https://github.com/jbussemaker/adsg-core/blob/c8e01c2782c7f5cba8c622432f56c6019bab7474/adsg_core/optimization/hierarchy/fast.py), [adsg_core/optimization/hierarchy/complete.py · SelChoiceEncHierarchyAnalyzer](https://github.com/jbussemaker/adsg-core/blob/c8e01c2782c7f5cba8c622432f56c6019bab7474/adsg_core/optimization/hierarchy/complete.py)
+- Use in training: For env analysis (e.g. counting valid actions) also split into an exact version for small problems and an upper-bound approximation for large ones.
+- Pitfalls: The fast version only gives combination counts as a Cartesian product upper bound and omits some info
 
 ```
 Hierarchy analyzer that ignores most of the choice interactions and thereby

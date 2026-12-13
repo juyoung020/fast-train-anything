@@ -4,12 +4,12 @@ commit: d56aefb3fe260230a6b14ef57f0c4849db6e1126
 analyzed: 2026-12-12
 domains: [gnc-autopilot, drone]
 relevance: partial
-summary: PX4 비행 제어 스택(EKF2·commander·navigator·제어 할당·MAVLink·uORB)을 RT-Thread 위로 이식한 C/C++ 비행 제어기. 속도 관점 핵심은 모듈마다 스레드를 두지 않고 버스·우선순위별 공유 작업 큐에 WorkItem 으로 올리는 구조, 발행 시 콜백으로 소비자를 깨우는 uORB(세대 번호 링 버퍼), symforce 로 생성한 EKF 야코비안·칼만 이득 코드다.
+summary: A C/C++ flight controller porting the PX4 flight-control stack (EKF2, commander, navigator, control allocation, MAVLink, uORB) onto RT-Thread. The speed-relevant core is a structure that puts WorkItems on shared work queues per bus and priority instead of a thread per module, uORB waking consumers by callback on publish (generation-numbered ring buffer), and EKF Jacobian and Kalman-gain code generated with symforce.
 speed_claims: []
 techniques:
   - id: shared-work-queue-threads
     new: false
-    name: 모듈별 스레드 대신 버스(SPI·I2C·UART)·역할(rate_ctrl·INS·nav_and_controllers·hp/lp_default)별 공유 작업 큐 스레드 몇 개에 WorkItem 을 올려 실행 - 스레드 수·스택·문맥 전환 축소
+    name: Instead of a thread per module, run WorkItems on a few shared work-queue threads per bus (SPI, I2C, UART) and role (rate_ctrl, INS, nav_and_controllers, hp/lp_default) - fewer threads, stacks and context switches
     category: thread-sync-reduction
     bottlenecks: [thread-oversubscription, latency-bound]
     evidence:
@@ -23,12 +23,12 @@ techniques:
       static constexpr wq_config_t lp_default{"wq:lp_default", 1920, -50};
     effect: null
     pitfalls:
-      - 같은 큐의 WorkItem 은 직렬 실행 - 오래 걸리는 항목이 같은 큐의 다른 항목을 지연시킴
-      - 이 이식판은 rate_ctrl 스택을 4096 에서 4096*5 로 키움(TODO 주석)
-    training_use: 시뮬·학습 파이프라인의 소규모 주기 작업(로그·평가·통계)을 작업마다 스레드로 띄우지 말고 우선순위별 공유 작업 큐 몇 개에 올려 과다 구독 방지
+      - WorkItems in the same queue run serially - a long item delays other items in the same queue
+      - This port enlarged the rate_ctrl stack from 4096 to 4096*5 (TODO comment)
+    training_use: Do not spawn a thread per task for small periodic jobs in sim and training pipelines (logging, evaluation, statistics) - put them on a few shared priority work queues to prevent oversubscription
   - id: publish-triggered-callback-scheduling
     new: false
-    name: 소비자가 토픽을 폴링하지 않고 registerCallback 으로 등록 - 새 IMU 샘플이 발행되면 그때 EKF WorkItem 이 큐에 올라 실행(데이터 도착 = 실행 시점)
+    name: Consumers register with registerCallback instead of polling topics - when a new IMU sample is published the EKF WorkItem is queued and runs (data arrival = execution time)
     category: thread-sync-reduction
     bottlenecks: [latency-bound, host-sync]
     evidence:
@@ -42,53 +42,53 @@ techniques:
       _callback_registered = _sensor_combined_sub.registerCallback();
     effect: null
     pitfalls:
-      - 콜백 등록 실패 시 대체 스케줄 필요(_callback_registered 확인)
-    training_use: 생산자-소비자 파이프라인(시뮬 → 학습기)에서 소비자 폴링·sleep 대신 생산 완료 이벤트로 소비자 스케줄 → 빈 대기 시간·지연 제거
+      - A fallback schedule is needed if callback registration fails (check _callback_registered)
+    training_use: In producer-consumer pipelines (sim -> learner), schedule the consumer by a produced-complete event instead of consumer polling or sleep - removing idle waiting and latency
   - id: generation-ring-buffer-pubsub
     new: false
-    name: 토픽 데이터를 2의 거듭제곱 크기 링 버퍼에 두고 원자적 세대 번호(fetch_add)로 쓰기 위치 결정, 구독자는 마지막 세대와 비교해 새 데이터·누락을 판단, 뒤처지면 가장 오래된 유효 세대로 건너뜀
+    name: Keep topic data in a power-of-two ring buffer, decide the write position with an atomic generation number (fetch_add), subscribers compare against the last generation to detect new data or misses, and skip to the oldest valid generation if they fall behind
     category: thread-sync-reduction
     bottlenecks: [lock-contention, memory-roundtrip]
     evidence:
       - path: pkgs/lib/uORB/DeviceNode.cpp
         symbol: DeviceNode::write (_generation.fetch_add) / DeviceNode::copy / update_queue_size (round_pow_of_two_8)
       - path: apps/estimator/ekf2/EKF2.cpp
-        symbol: get_last_generation 비교 -> perf_count(_msg_missed_imu_perf)
+        symbol: get_last_generation comparison -> perf_count(_msg_missed_imu_perf)
     excerpt: |
       unsigned generation = _generation.fetch_add(1);
       rt_enter_critical();
       rt_memcpy(_data + (_meta->o_size * (generation % _queue_size)), data, _meta->o_size);
     effect: null
     pitfalls:
-      - 쓰기는 rt_enter_critical(스케줄러 잠금)로 보호하지만 읽기 쪽 ATOMIC_ENTER/LEAVE 는 주석 처리 - 큰 메시지는 읽는 중 덮어쓰기(찢어진 읽기) 가능(추정)
-      - 큐 크기 255 상한, 2의 거듭제곱으로 올림
-    training_use: 롤아웃 → 학습기 전달 버퍼를 세대 번호 링 버퍼로 만들어 소비자가 누락(드롭) 수를 계측하고 뒤처지면 최신으로 건너뛰기
+      - Writes are protected with rt_enter_critical (scheduler lock) but the reader-side ATOMIC_ENTER/LEAVE is commented out - large messages can be overwritten mid-read (torn read) (inferred)
+      - Queue size capped at 255, rounded up to a power of two
+    training_use: Make the rollout -> learner handoff buffer a generation-numbered ring buffer so the consumer can count misses (drops) and skip to the latest when it falls behind
   - id: model-codegen-compiled-solver
     new: false
-    name: EKF 관측 야코비안·혁신 분산·칼만 이득을 symforce 기호식에서 C++ 템플릿 함수로 생성(공통 부분식 제거, 연산 수 주석) - 24 상태 행렬 연산을 손코딩 대신 스칼라 전개
+    name: Generate EKF observation Jacobians, innovation variances and Kalman gains as C++ template functions from symforce symbolic expressions (common-subexpression elimination, op counts in comments) - scalar expansion of 24-state matrix ops instead of hand coding
     category: codegen
     bottlenecks: [instruction-throughput, correctness-risk]
     evidence:
       - path: apps/estimator/ekf2/EKF/python/ekf_derivation/generated/compute_airspeed_h_and_k.h
         symbol: sym::ComputeAirspeedHAndK ("Total ops - 256", _tmp0.._tmp6)
       - path: apps/estimator/ekf2/EKF/python/ekf_derivation/derivation.py
-        symbol: symforce 유도 스크립트(derivation.py, derivation_utils.py)
+        symbol: symforce derivation scripts (derivation.py, derivation_utils.py)
     excerpt: |
       // This file was autogenerated by symforce from template:
       // Total ops: 256
       const Scalar _tmp2 = std::pow(Scalar(std::pow(_tmp0, Scalar(2)) + ...
     effect: null
     pitfalls:
-      - 생성 파일 손수정 금지 - 유도식을 바꾸고 재생성해야 함
-    training_use: 시뮬 보상·관측·동역학 야코비안을 기호식에서 생성(CSE)해 손 포팅 오류와 연산 수를 함께 줄이기
+      - Do not hand-edit generated files - change the derivation and regenerate
+    training_use: Generate sim reward, observation and dynamics Jacobians from symbolic expressions (CSE) to reduce both hand-porting errors and operation counts
 verification:
   - kind: unit
     path: apps/estimator/ekf2/test
-    desc: EKF2 단위 테스트 + sensor_simulator 로 센서 입력 재현
+    desc: EKF2 unit tests + sensor input reproduced with sensor_simulator
 benchmark_method:
-  - perf_count/perf 카운터로 IMU 누락 등 런타임 이벤트 계측(_msg_missed_imu_perf)
+  - Runtime events such as IMU misses instrumented with perf_count/perf counters (_msg_missed_imu_perf)
 anti_patterns:
-  - desc: uORB 읽기 경로의 원자 구간(ATOMIC_ENTER/LEAVE)이 주석 처리돼 큐 크기 1 토픽은 쓰기와 읽기가 겹치면 찢어진 복사 가능(추정)
+  - desc: The atomic section of the uORB read path (ATOMIC_ENTER/LEAVE) is commented out, so for size-1 queue topics a torn copy is possible when write and read overlap (inferred)
     evidence: pkgs/lib/uORB/DeviceNode.cpp DeviceNode::copy
 notes:
-  - 문서 대부분 중국어, PX4 원본 구조를 거의 그대로 이식
+  - Most docs are in Chinese, with the PX4 original structure ported almost as is

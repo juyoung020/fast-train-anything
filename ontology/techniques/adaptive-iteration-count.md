@@ -1,17 +1,19 @@
-# 직전 실행 시간으로 min_time×1.4를 채울 반복 수를 예측, 짧으면 10배씩 키움 (`adaptive-iteration-count`)
+# Predict iteration count to fill min_time×1.4 from the previous run time; grow 10x when too short (`adaptive-iteration-count`)
 
-- 분류: `measurement`
-- 병목: `measurement-error`, `wallclock-eval-cost`
-- 사용 저장소: 1개
+- Category: `measurement`
+- Bottleneck: `measurement-error`, `wallclock-eval-cost`
+- Repositories: 1
 
-## 사례
+Also known as: Predict iterations to fill min_time x 1.4 from the last run time, growing 10x when too short
+
+## Cases
 
 ### [google/benchmark](../../analyses/google__benchmark.md)
 
-- 근거: [src/benchmark_runner.cc · BenchmarkRunner::PredictNumItersNeeded, ShouldReportIterationResults](https://github.com/google/benchmark/blob/7440d55e581abea0a69bc29967df8b0dd9a66b97/src/benchmark_runner.cc)
-- 학습에 쓰는 법: 학습 스텝·커널 벤치도 고정 횟수 대신 목표 시간까지 반복 수를 자동 결정
-- 함정: 워밍업 단계는 min_warmup_time으로 별도 적용 후 반복 수 다시 예측
-- 함정: 반복 상한 1e12
+- Evidence: [src/benchmark_runner.cc · BenchmarkRunner::PredictNumItersNeeded, ShouldReportIterationResults](https://github.com/google/benchmark/blob/7440d55e581abea0a69bc29967df8b0dd9a66b97/src/benchmark_runner.cc)
+- Use in training: Training step and kernel benches also auto-pick iteration counts to a target time instead of fixed counts
+- Pitfalls: Warmup applied separately via min_warmup_time, then iterations re-predicted
+- Pitfalls: Iteration cap 1e12
 
 ```
 double multiplier = GetMinTimeToApply() * 1.4 / std::max(i.seconds, 1e-9);

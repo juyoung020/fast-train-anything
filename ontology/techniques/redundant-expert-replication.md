@@ -1,17 +1,19 @@
-# 부하 통계로 가장 무거운 논리 전문가를 반복 복제(최대 부하/복제수 최소화)해 물리 전문가 슬롯을 채운다 (`redundant-expert-replication`)
+# Repeatedly replicate the heaviest logical experts by load stats (minimize max load per replica) to fill physical expert slots (`redundant-expert-replication`)
 
-- 분류: `parallelism-model`
-- 병목: `load-imbalance`, `straggler`
-- 사용 저장소: 1개
+- Category: `parallelism-model`
+- Bottleneck: `load-imbalance`, `straggler`
+- Repositories: 1
 
-## 사례
+Also known as: Using load statistics, repeatedly replicate the heaviest logical expert (minimizing max load/replica count) to fill physical expert slots
+
+## Cases
 
 ### [deepseek-ai/EPLB](../../analyses/deepseek-ai__EPLB.md)
 
-- 근거: [eplb.py · replicate_experts](https://github.com/deepseek-ai/EPLB/blob/d52c72d5b2f2fb4c41afbf8eb21366820239913d/eplb.py)
-- 학습에 쓰는 법: MoE 학습·추론에서 핫 전문가가 있는 GPU가 전체 스텝을 붙잡는 꼬리 지연을 줄인다. 여러 개체를 GPU에 나눌 때(시뮬 환경 샤딩 등)도 같은 복제+포장 구조가 쓰인다.
-- 함정: 부하 예측(이동평균 등)은 범위 밖 — 통계가 틀리면 복제가 오히려 낭비.
-- 함정: 복제본은 가중치 메모리를 추가로 쓴다(V3 추론은 GPU당 1~4개 수준).
+- Evidence: [eplb.py · replicate_experts](https://github.com/deepseek-ai/EPLB/blob/d52c72d5b2f2fb4c41afbf8eb21366820239913d/eplb.py)
+- Use in training: In MoE training and inference, reduce tail latency where the GPU holding a hot expert stalls the whole step. The same replicate+pack structure applies when sharding many objects across GPUs (e.g. sim environment sharding).
+- Pitfalls: Load prediction (moving average etc.) is out of scope; if the statistics are wrong, replication is wasted.
+- Pitfalls: Replicas use extra weight memory (V3 inference uses about 1-4 per GPU).
 
 ```
 for i in range(num_log, num_phy):

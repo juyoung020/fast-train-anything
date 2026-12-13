@@ -1,17 +1,19 @@
-# 자동 튜닝 설정별 컴파일 커널을 모두 한 사용자 정의 호출에 넣고 첫 실행 때 장치에서 측정해 선택, 입력-출력 별칭 버퍼는 크기를 넘겨 측정 중 덮어쓰기 복원 (`runtime-autotune-in-custom-call`)
+# Put compiled kernels for all autotune configs in one custom call, measure on device at first run and pick; pass sizes for input-output aliased buffers to restore overwrites during measurement (`runtime-autotune-in-custom-call`)
 
-- 분류: `autotuning`
-- 병목: `correctness-risk`, `recompilation`
-- 사용 저장소: 1개
+- Category: `autotuning`
+- Bottleneck: `correctness-risk`, `recompilation`
+- Repositories: 1
 
-## 사례
+Also known as: Put compiled kernels for every autotune config in one custom call, measure on device at first execution to choose; input-output aliased buffers passed with sizes and restored from overwrites during measurement
+
+## Cases
 
 ### [jax-ml/jax-triton](../../analyses/jax-ml__jax-triton.md)
 
-- 근거: [jax_triton/triton_lib.py · triton_kernel_call_lowering (TritonAutotunedKernelCall, input_output_aliases_with_sizes)](https://github.com/jax-ml/jax-triton/blob/7ce90968589e0a6ff0ce1dfe6a760299704cf262/jax_triton/triton_lib.py), [jax_triton/triton_lib.py · TritonFunction.make_configs (prune_configs)](https://github.com/jax-ml/jax-triton/blob/7ce90968589e0a6ff0ce1dfe6a760299704cf262/jax_triton/triton_lib.py)
-- 학습에 쓰는 법: JAX 학습 스텝에 직접 짠 Triton 커널을 넣을 때 jit 재컴파일 없이 런타임 튜닝, 제자리 옵티마이저 커널은 별칭 복원 필수
-- 함정: 사용자 metaparams 와 충돌하는 설정은 내리기 시점에 제거(Triton 은 오류) — pre_hook 은 미지원
-- 함정: 제자리 갱신 커널을 측정할 때 별칭 버퍼를 복원하지 않으면 여러 번 갱신되어 결과가 틀림
+- Evidence: [jax_triton/triton_lib.py · triton_kernel_call_lowering (TritonAutotunedKernelCall, input_output_aliases_with_sizes)](https://github.com/jax-ml/jax-triton/blob/7ce90968589e0a6ff0ce1dfe6a760299704cf262/jax_triton/triton_lib.py), [jax_triton/triton_lib.py · TritonFunction.make_configs (prune_configs)](https://github.com/jax-ml/jax-triton/blob/7ce90968589e0a6ff0ce1dfe6a760299704cf262/jax_triton/triton_lib.py)
+- Use in training: When adding hand-written Triton kernels to a JAX training step, tune at runtime without jit recompiles; in-place optimizer kernels require alias restoration
+- Pitfalls: Configs conflicting with user metaparams are dropped at lowering (Triton errors) — pre_hook unsupported
+- Pitfalls: When measuring in-place update kernels, not restoring aliased buffers applies updates multiple times, giving wrong results
 
 ```
 input_output_aliases_with_sizes = tuple(

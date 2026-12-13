@@ -1,16 +1,16 @@
-# 선형 어텐션 시퀀스 병렬의 직렬 send-recv 사슬을 로컬 KV 상태 계산 + AllGather 로 교체 (`lasp-plus-allgather-kv-state`)
+# Replace the serial send-recv chain of linear-attention sequence parallelism with local KV state computation + AllGather (`lasp-plus-allgather-kv-state`)
 
-- 분류: `parallelism-model`
-- 병목: `communication`, `load-imbalance`
-- 사용 저장소: 1개
+- Category: `parallelism-model`
+- Bottleneck: `communication`, `load-imbalance`
+- Repositories: 1
 
-다른 이름: 선형 어텐션 시퀀스 병렬의 직렬 send-recv 사슬을 로컬 KV 상태 계산 + AllGather 로 교체, varlen ring attention 으로 패딩 제거
+Also known as: Replace the serial send-recv chain of linear-attention sequence parallelism with local KV-state computation + AllGather, removing padding with varlen ring attention
 
-## 사례
+## Cases
 
 ### [ref/minimax](../../analyses/ref__minimax.md)
 
-- 근거: [https://arxiv.org/abs/2501.08313 · LASP+ / Varlen Ring Attention](https://arxiv.org/abs/2501.08313)
-- 학습에 쓰는 법: 1M 문맥 학습.
-- 함정: varlen LASP+ 는 입력을 256 블록에 패딩
+- Evidence: [https://arxiv.org/abs/2501.08313 · LASP+ / Varlen Ring Attention](https://arxiv.org/abs/2501.08313)
+- Use in training: 1M-context training.
+- Pitfalls: varlen LASP+ pads input to 256 blocks
 

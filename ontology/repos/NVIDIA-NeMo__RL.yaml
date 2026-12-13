@@ -4,22 +4,22 @@ commit: 8f1d9b8179da91c51474bf3703279e8e7821e5eb
 analyzed: 2026-12-12
 domains: [rl-system, llm-finetuning, distributed-training]
 relevance: core
-summary: NVIDIA NeMo RL. Megatron Core/Automodel 학습과 vLLM·Megatron·TRT-LLM 생성을 묶는 RL 툴킷으로, 학습 샤드→생성 샤드 직접 리샤드 refit(전체 텐서 미생성), 완료된 롤아웃 청크부터 가치·정책 순역전파를 흘리는 PPO 스트리밍(꼬리 인지 청크 선택), 컨텍스트 병렬 인과 마스크 부하 균형 패딩, 정렬 후 DP 스트라이드 동적 배치, 단계별 tokens/s/GPU·MFU 성능표를 제공한다.
+summary: NVIDIA NeMo RL. An RL toolkit combining Megatron Core/Automodel training with vLLM, Megatron and TRT-LLM generation. Provides direct reshard refit from training shards to generation shards (no full-tensor materialization), PPO streaming that starts value and policy forward/backward on completed rollout chunks (tail-aware chunk selection), load-balanced padding for context-parallel causal masks, sort-then-DP-stride dynamic batching, and per-stage tokens/s/GPU and MFU performance tables.
 speed_claims:
   - quote: "GRPO | DeepSeek V3 | On policy | 1,536 | 712 | 256 | 512 | 512 | [32,1] | [1,1,16,16,n/a] | 21.6 | 75.6"
     source: docs/about/performance-summary.md
     hardware: DGX-H100 x256
     precision: bf16
-    scale: "DeepSeek V3, G-GBS 512, T-GBS 512, 평균 생성 길이 712"
-    step_definition: "GRPO 1 스텝(학습+생성+로그확률+refit)"
+    scale: "DeepSeek V3, G-GBS 512, T-GBS 512, mean generation length 712"
+    step_definition: "1 GRPO step (training + generation + log-prob + refit)"
     value: 21.6
     unit: tokens/s/GPU
     normalized: null
-    caveats: ["스텝 시간 75.6 s", "v0.8 표의 한 행만 인용"]
+    caveats: ["Step time 75.6 s", "Only one row of the v0.8 table is cited"]
 techniques:
   - id: shard-to-shard-reshard-refit
     new: false
-    name: 학습 랭크는 자기 샤드만 보내고 생성 랭크는 (다르게 병렬화된) 자기 샤드 바이트만 받는 M-to-N 리샤드 refit
+    name: M-to-N reshard refit where each training rank sends only its own shard and each generation rank receives only the bytes of its own (differently parallelized) shard
     category: communication-overlap
     bottlenecks: [communication, memory-capacity]
     evidence:
@@ -28,14 +28,14 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - 기본 비코로케이트 전송은 모든 전체 텐서를 모든 생성 랭크에 브로드캐스트 — 느리고 메모리 큼
-      - 양자화 소스는 논리 BF16 로 전송 후 수신측이 로컬 FP8 로 양자화
-      - refit 전 명시적 파라미터 동기화로 다음 겹친 all-gather 를 기다리던 옵티마이저 갱신을 반영
-      - 생성측 PP 별 벌크 리샤드를 CUDA 스트림 2개(기본)로 겹침
-    training_use: 학습·생성 병렬화가 다른 분리형 RL 에서 가중치 동기화 바이트와 피크 메모리를 줄인다
+      - The default non-colocated transfer broadcasts every full tensor to every generation rank - slow and memory-heavy
+      - Quantized sources are sent as logical BF16 and the receiver quantizes to local FP8
+      - Explicit parameter sync before refit picks up optimizer updates that were waiting on the next overlapped all-gather
+      - Per-generation-PP bulk reshards are overlapped with 2 CUDA streams (default)
+    training_use: In disaggregated RL where training and generation parallelism differ, reduces weight-sync bytes and peak memory
   - id: streaming-ppo-chunks
     new: false
-    name: 완료된 롤아웃 그룹 청크부터 가치 순전파·정책 순전파·GAE·정책 역전파를 진행하고 마지막에 한 번만 옵티마이저 스텝
+    name: Run value forward, policy forward, GAE and policy backward starting from completed rollout group chunks, with a single optimizer step at the end
     category: async-pipelining
     bottlenecks: [gpu-idle, tail-latency]
     evidence:
@@ -48,14 +48,14 @@ techniques:
       producing 88 + 40 instead of 88 + 32 + 8.
     effect: null
     pitfalls:
-      - 청크별 어드밴티지 정규화는 청크 경계에 따라 값이 바뀌므로 normalize_advantages=false 필요
-      - 정책 기울기는 GPU 에 남기고 파라미터·옵티마이저 상태만 오프로드 → 가치 추론 배치 메모리 감소
-      - 기울기 정규화 분모는 전체 스텝의 유효 토큰 수
-      - 실제 청크 수는 로그(train_pump ... chunk)로 확인 — 정상 종료만으로 스트리밍 여부를 알 수 없음
-    training_use: 롤아웃 꼬리를 기다리는 동안 이미 끝난 샘플로 순·역전파를 미리 해 학습 GPU 공백을 줄인다
+      - Per-chunk advantage normalization changes values depending on chunk boundaries, so normalize_advantages=false is required
+      - Keep policy gradients on the GPU and offload only parameters and optimizer state -> lower value-inference batch memory
+      - The gradient-normalization denominator is the valid token count of the whole step
+      - Check the actual chunk count in the log (train_pump ... chunk) - clean exit alone does not show whether streaming happened
+    training_use: While waiting for the rollout tail, run forward/backward early on finished samples to reduce training-GPU idle time
   - id: tail-aware-chunk-gating
     new: false
-    name: 남은 꼬리가 최소 청크의 절반보다 작아질 선택은 미뤄 작은 마지막 청크(모델 전환 비용) 방지
+    name: Defer selections that would leave a remaining tail smaller than half the minimum chunk, avoiding a small last chunk (model-switch cost)
     category: scheduling-batching
     bottlenecks: [launch-overhead, gpu-idle]
     evidence:
@@ -64,11 +64,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - 최소값이 배치의 약 2/3 를 넘으면 사실상 항상 한 청크
-    training_use: 스트리밍 처리에서 청크 수를 줄여 정책·가치 모델 교대 오버헤드를 아낀다
+      - If the minimum exceeds about 2/3 of the batch, it is effectively always one chunk
+    training_use: Reduce the chunk count in streaming to save policy/value model alternation overhead
   - id: cp-causal-load-balance-pad
     new: false
-    name: 컨텍스트 병렬 시 시퀀스를 cp·2·tp 배수로 패딩하고 앞뒤 조각을 짝지어 인과 어텐션 작업량 균등화
+    name: With context parallelism, pad sequences to multiples of cp·2·tp and pair front and back pieces to equalize causal-attention work
     category: parallelism-model
     bottlenecks: [load-imbalance]
     evidence:
@@ -77,11 +77,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - 단순히 앞뒤로 자르면 뒤쪽 랭크가 인과 마스크 아래 삼각형 대부분을 계산
-    training_use: 긴 시퀀스를 여러 GPU 로 나눌 때 인과 마스크 때문에 생기는 랭크 간 불균형을 없앤다
+      - A naive front/back split makes later ranks compute most of the lower triangle of the causal mask
+    training_use: Removes the rank imbalance caused by the causal mask when splitting long sequences across GPUs
   - id: sort-stride-dynamic-batch
     new: false
-    name: 청크 안에서 길이로 정렬 후 DP 랭크에 스트라이드 분배, 마이크로배치는 그 안의 최대 길이까지만 패딩
+    name: Sort by length within a chunk and stride-distribute to DP ranks, padding each microbatch only to the max length inside it
     category: scheduling-batching
     bottlenecks: [load-imbalance, compute-bound]
     evidence:
@@ -93,13 +93,13 @@ techniques:
       chunk_idx_indices = [chunk_idx_indices[i::shards] for i in range(shards)]
     effect: null
     pitfalls: []
-    training_use: 패킹을 못 쓰는 모델에서도 비슷한 길이끼리 묶어 패딩을 줄이고 랭크 간 균형을 맞춘다
+    training_use: Even for models that cannot use packing, group similar lengths to reduce padding and balance ranks
 verification: []
 benchmark_method:
-  - 단계별(학습·생성·refit) tokens/s/GPU = 처리 토큰/(단계 시간×GPU 수), 스텝 시간은 학습+생성+로그확률+refit 합, 학습 MFU 따로
-  - 성능 레시피 YAML 을 저장소에 고정해 재현(examples/configs/recipes/llm/performance)
+  - Per-stage (training, generation, refit) tokens/s/GPU = processed tokens/(stage time x GPU count), step time is the sum of training+generation+log-prob+refit, training MFU separate
+  - Performance recipe YAMLs are pinned in the repo for reproduction (examples/configs/recipes/llm/performance)
 anti_patterns:
-  - desc: 비코로케이트 refit 에서 전체 텐서를 모든 생성 랭크로 브로드캐스트
+  - desc: Non-colocated refit broadcasts full tensors to every generation rank
     evidence: docs/design-docs/nccl-reshard-refit.md
 notes:
-  - sparse-delta-refit, checkpoint-engines, pd-disaggregation-rollout 설계 문서도 있음(미정독)
+  - Design docs for sparse-delta-refit, checkpoint-engines and pd-disaggregation-rollout also exist (not read closely)

@@ -4,12 +4,12 @@ commit: 1c2c43af5d2363b8e85628a0681d2598ee00dd00
 analyzed: 2026-12-12
 domains: [ode-dae, gnc-autopilot, compiler-dsl]
 relevance: partial
-summary: 파이썬 블록 다이어그램 동역학 시뮬 프레임워크(Simulink 대안). SymPy 기호식을 CSE 후 numpy 코드로 생성하고, scipy ode(dopri5)로 적분하며 brentq 로 이벤트(불연속) 시점을 찾는다.
+summary: A Python block-diagram dynamics simulation framework (a Simulink alternative). Generates numpy code from SymPy symbolic expressions after CSE, integrates with scipy ode (dopri5), and finds event (discontinuity) times with brentq.
 speed_claims: []
 techniques:
   - id: codegen-from-model
     new: false
-    name: SymPy 기호식 → CSE → numpy 함수 코드 생성
+    name: SymPy symbolic expressions -> CSE -> numpy function code generation
     category: codegen
     bottlenecks: [python-overhead, algorithmic-complexity]
     evidence:
@@ -23,11 +23,11 @@ techniques:
       funcs_to_print_dict['extra_assignments'].update(cse_subs)
     effect: null
     pitfalls:
-      - 생성 코드도 스칼라 파이썬 함수 — 호출당 파이썬 오버헤드는 남음(배치·jit 아님)
-    training_use: 운동방정식·보상 식을 기호로 정의하고 공통부분식 제거한 코드를 생성해 손 포팅 오류와 중복 계산 제거
+      - The generated code is also a scalar Python function - per-call Python overhead remains (not batched or jit)
+    training_use: Define equations of motion and reward expressions symbolically and generate common-subexpression-eliminated code to remove hand-porting errors and duplicate computation
   - id: symbolic-jacobian-codegen
     new: false
-    name: 상태·입력 Jacobian 을 기호 미분 후 코드 생성
+    name: Generate code after symbolically differentiating the state and input Jacobians
     category: differentiation
     bottlenecks: [correctness-risk, wallclock-eval-cost]
     evidence:
@@ -35,10 +35,10 @@ techniques:
         symbol: update_state_jacobian_function / update_input_jacobian_function
     effect: null
     pitfalls: []
-    training_use: 선형화(LQR·평형점)·암시적 적분에 필요한 Jacobian 을 수치 차분 대신 생성 코드로
+    training_use: Get the Jacobians needed for linearization (LQR, equilibrium points) and implicit integration from generated code instead of numerical differences
   - id: event-root-finding
     new: false
-    name: 이벤트 함수 부호 변화 감지 후 brentq 로 정확한 불연속 시점 탐색
+    name: Detect an event-function sign change and find the exact discontinuity time with brentq
     category: convergence-control
     bottlenecks: [correctness-risk]
     evidence:
@@ -48,11 +48,11 @@ techniques:
       if np.any(np.sign(prev_events) != np.sign(events)) & (...):
     effect: null
     pitfalls:
-      - xtol 2e-12 기본 — 이벤트가 잦은 시스템(접촉)은 근 탐색 비용이 지배(추정)
-    training_use: 정확도가 필요한 검증용 시뮬(충돌 시점)에서만 사용, 학습용 대량 시뮬은 고정 스텝+마스크가 유리
+      - xtol 2e-12 by default - in systems with frequent events (contact) the root-finding cost dominates (inferred)
+    training_use: Use only in verification sims needing accuracy (collision times); for large training sims, fixed steps + masks are better
   - id: geometric-result-buffer-growth
     new: false
-    name: 결과 버퍼를 남은 시간 비율로 추정해 덩어리로 늘림
+    name: Grow the result buffer in chunks, estimated from the remaining-time ratio
     category: memory-layout
     bottlenecks: [memory-bandwidth]
     evidence:
@@ -63,11 +63,11 @@ techniques:
       more_rows = max(min(more_rows, self.max_allocation), 1)
     effect: null
     pitfalls:
-      - np.r_ 로 연결해 매번 전체 복사
-    training_use: 길이 모르는 궤적 기록 시 매 스텝 append 대신 예상 길이만큼 사전 할당
+      - Concatenating with np.r_ copies everything every time
+    training_use: When recording trajectories of unknown length, preallocate the expected length instead of appending every step
   - id: min-discrete-dt-as-max-step
     new: false
-    name: 이산 하위시스템 최소 dt 를 연속 적분기의 max_step 으로
+    name: Use the minimum dt of discrete subsystems as the continuous integrator's max_step
     category: problem-structure
     bottlenecks: [correctness-risk]
     evidence:
@@ -75,14 +75,14 @@ techniques:
         symbol: "self.dt = np.min(self.dts[self.dts != 0.0]); integrator_options['max_step'] = self.dt"
     effect: null
     pitfalls: []
-    training_use: 제어 주기와 물리 적분을 섞을 때 적응 스텝이 제어 갱신을 건너뛰지 않도록
+    training_use: When mixing control period and physics integration, so adaptive steps do not skip control updates
 verification:
   - kind: unit
     path: tests/
-    desc: pytest — LTI 해석해 대조, 스위치드 시스템, 기호 시스템
+    desc: pytest - comparison against LTI analytical solutions, switched systems, symbolic systems
 benchmark_method: []
 anti_patterns:
-  - desc: 결과 버퍼 확장 시 np.r_ 전체 복사
+  - desc: np.r_ full copy on result-buffer growth
     evidence: simupy/block_diagram.py
 notes:
-  - 기본 적분기 scipy ode dopri5 rtol 1e-6 atol 1e-12 nsteps 500
+  - Default integrator scipy ode dopri5 rtol 1e-6 atol 1e-12 nsteps 500

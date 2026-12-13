@@ -4,12 +4,12 @@ commit: 6d00a271db151abe465a7f121c61ee997e4fc350
 analyzed: 2026-12-12
 domains: [aircraft-design, trajectory-optimization, math-optimization, propulsion-thermo]
 relevance: partial
-summary: NASA 항공기 개념설계·임무 최적화 도구(OpenMDAO + dymos). 노드 축 벡터화 컴포넌트에 대각 희소 부분미분을 선언하고, 드라이버 전체 야코비안 색칠, 엔진 덱 메타모델 보간, 재시작 파일 웜 스타트로 기울기 기반 최적화(IPOPT/SNOPT)를 빠르게 한다.
+summary: NASA aircraft conceptual design and mission optimization tool (OpenMDAO + dymos). Speeds up gradient-based optimization (IPOPT/SNOPT) with node-axis vectorized components declaring diagonal sparse partial derivatives, driver-wide Jacobian coloring, engine-deck metamodel interpolation and restart-file warm starts.
 speed_claims: []
 techniques:
   - id: num-nodes-diagonal-partials
     new: false
-    name: ODE 컴포넌트를 num_nodes 축으로 벡터화하고 부분미분을 rows=cols=arange(nn) 대각 희소로 선언
+    name: Vectorize the ODE component along the num_nodes axis and declare partial derivatives as diagonal sparse with rows=cols=arange(nn)
     category: problem-structure
     bottlenecks: [algorithmic-complexity, python-overhead]
     evidence:
@@ -22,25 +22,25 @@ techniques:
       self.declare_partials(..., rows=arange, cols=arange)
     effect: null
     pitfalls:
-      - 대각 선언을 빼먹으면 OpenMDAO 가 밀집 야코비안을 할당(노드 수 제곱)
-    training_use: 궤적 최적화로 교사 궤적을 만들 때 노드 독립 연산은 대각 희소 미분으로 선언
+      - If the diagonal declaration is omitted, OpenMDAO allocates a dense Jacobian (node count squared)
+    training_use: When producing teacher trajectories with trajectory optimization, declare node-independent ops with diagonal sparse derivatives
   - id: jacobian-coloring
     new: false
-    name: 드라이버 수준 전체 야코비안 희소 색칠(declare_coloring)을 기본 켬
+    name: Driver-level full-Jacobian sparsity coloring (declare_coloring) enabled by default
     category: differentiation
     bottlenecks: [algorithmic-complexity]
     evidence:
       - path: aviary/core/aviary_problem.py
-        symbol: AviaryProblem.add_driver (use_coloring=True 기본, driver.declare_coloring)
+        symbol: AviaryProblem.add_driver (use_coloring=True default, driver.declare_coloring)
     excerpt: |
       if use_coloring:
           driver.declare_coloring(show_summary=False)
     effect: null
     pitfalls: []
-    training_use: 설계변수·제약이 많은 최적화에서 선형 해 횟수를 색 수로 줄임
+    training_use: In optimizations with many design variables and constraints, cut the number of linear solves down to the number of colors
   - id: table-interp-search
     new: false
-    name: 엔진 덱(마하·고도·스로틀) 표를 구조/반구조 격자 메타모델로 보간, 스로틀 정규화·아이들 외삽 전처리
+    name: Interpolate engine-deck (Mach, altitude, throttle) tables with a structured/semi-structured grid metamodel, with throttle normalization and idle extrapolation preprocessing
     category: memory-layout
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -53,11 +53,11 @@ techniques:
       # otherwise a semistructured grid is assumed.
     effect: null
     pitfalls:
-      - slinear 는 미분이 불연속 — 기울기 기반 최적화 수렴에 영향(추정)
-    training_use: 추진·공력 테이블을 정규화·패킹해 격자 보간으로(RL 시뮬 테이블 보간과 동일)
+      - slinear has discontinuous derivatives - affects convergence of gradient-based optimization (inferred)
+    training_use: Normalize and pack propulsion/aerodynamics tables for grid interpolation (same as table interpolation in RL sims)
   - id: shifted-warm-start-mpc
     new: false
-    name: 이전 해(restart_filename 케이스 파일)를 최적화 초기값으로 재사용
+    name: Reuse the previous solution (restart_filename case file) as the optimization initial value
     category: warm-start-continuation
     bottlenecks: [iteration-count]
     evidence:
@@ -66,17 +66,17 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 비슷한 설정 반복 최적화는 직전 해로 시작
+    training_use: Start repeated optimizations with similar settings from the previous solution
 verification:
   - kind: golden-trajectory
     path: aviary/validation_cases/benchmark_tests/test_bench_GwGm.py
-    desc: FLOPS/GASP 기준 항공기 임무 최적화 결과를 SNOPT 기준값과 rtol 2e-3 비교(IPOPT 는 약 1e-3 차이 주석)
+    desc: Compare FLOPS/GASP-based aircraft mission optimization results against SNOPT reference values at rtol 2e-3 (comment says IPOPT differs by about 1e-3)
   - kind: ci-perf-gate
     path: .github/workflows/test_benchmarks.yml
-    desc: bench_test* 를 testflo 로 실행(정확도 회귀, 시간 게이트는 아님)
+    desc: Run bench_test* with testflo (accuracy regression, not a time gate)
 benchmark_method:
-  - aviary/run_all_benchmarks.py - testflo --testmatch=bench_test* 출력에서 BENCH 줄을 모아 이름별 결과 표
+  - aviary/run_all_benchmarks.py - collect BENCH lines from testflo --testmatch=bench_test* output into a per-name result table
 anti_patterns: []
 notes:
-  - 속도 수치 발표 없음
-  - 실제 동역학 풀이와 collocation 은 dymos/OpenMDAO 쪽 — 이 저장소는 모델 조립·설정 계층
+  - No speed figures published
+  - The actual dynamics solving and collocation live in dymos/OpenMDAO - this repo is the model assembly and configuration layer

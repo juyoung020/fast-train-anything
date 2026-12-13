@@ -4,31 +4,31 @@
 - commit: `0`
 - relevance: partial
 
-## 개요
+## Overview
 
-Character.AI 추론 최적화 글(원문 기술 글 주소 이동됨, 2차 요약으로 보완) — MQA, 지역/전역 어텐션 교차, 층간 KV 공유, 대화 턴 간 KV 호스트 캐시 95%, int8 네이티브 학습.
+Character.AI's inference-optimization post (the original technical post's address moved, supplemented with secondary summaries): MQA, interleaving local/global attention, cross-layer KV sharing, a host KV cache across conversation turns at 95%, int8 native training.
 
-## 속도 주장
+## Speed claims
 
-| 인용 | 하드웨어 | 규모 | 값 |
+| Citation | Hardware | Scale | Value |
 |---|---|---|---|
 | serving costs have dropped by at least 33X since the 2022 launch | unknown | ~20,000 QPS | 33 x |
 
-## 기법
+## Techniques
 
-### kv-cache-architecture-reduction — MQA(GQA 대비 KV 8배↓) + 지역/전역 어텐션 교차 + 이웃 2-3층 KV 공유 → KV 캐시 20배 이상↓
+### kv-cache-architecture-reduction — MQA (KV 8x smaller than GQA) + interleaved local/global attention + KV sharing across 2-3 neighboring layers → KV cache reduced by over 20x
 
-- 분류 `kv-cache`, 병목 kv-cache-memory
-- 근거: [https://dsdanielpark.github.io/llm/2024-06-25-CharacterAIOptimizing.html · 2차 요약](https://dsdanielpark.github.io/llm/2024-06-25-CharacterAIOptimizing.html)
-- 함정: 수치는 2차 요약 출처 — 원문 미확인
-- 학습에 쓰는 법: 모델 설계 단계에서 추론 메모리 결정.
+- Category `kv-cache`, Bottleneck kv-cache-memory
+- Evidence: [https://dsdanielpark.github.io/llm/2024-06-25-CharacterAIOptimizing.html · secondary summary](https://dsdanielpark.github.io/llm/2024-06-25-CharacterAIOptimizing.html)
+- Pitfalls: the numbers come from a secondary summary; the original was not checked
+- Use in training: decide inference memory at the model-design stage.
 
-### native-int8-train-serve — 가중치·활성·KV 를 int8 로 처음부터 학습해 학습-서빙 정밀도 일치
+### native-int8-train-serve — train weights, activations and KV in int8 from the start so training and serving precision match
 
-- 분류 `quantization`, 병목 memory-bandwidth, correctness-risk
-- 근거: [https://dsdanielpark.github.io/llm/2024-06-25-CharacterAIOptimizing.html · int8](https://dsdanielpark.github.io/llm/2024-06-25-CharacterAIOptimizing.html)
-- 학습에 쓰는 법: 사후 양자화 손실 없이.
+- Category `quantization`, Bottleneck memory-bandwidth, correctness-risk
+- Evidence: [https://dsdanielpark.github.io/llm/2024-06-25-CharacterAIOptimizing.html · int8](https://dsdanielpark.github.io/llm/2024-06-25-CharacterAIOptimizing.html)
+- Use in training: without post-training quantization loss.
 
-## 메모
+## Notes
 
-- 턴 간 KV 호스트 메모리 캐시 적중 95%(2차 요약).
+- Cross-turn KV host-memory cache hit rate 95% (secondary summary).

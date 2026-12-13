@@ -1,20 +1,20 @@
-# SciML/ModelingToolkitCourse 분석
+# SciML/ModelingToolkitCourse analysis
 
-- 커밋 caf41b7ca6ed2c5a3ee2c97be511d690709adc9e / 별 52 / MIT / relevance: partial
+- Commit caf41b7ca6ed2c5a3ee2c97be511d690709adc9e / 52 stars / MIT / relevance: partial
 
-## 개요
-강의 8개(lecture1~8): 비인과 모델링, 유압(강성), 비강성 RK 이론, 강성/DAE 해법, 디버깅, 희소행렬·구조 특이성, 지표 축소·tearing. 코드는 강의 예제.
+## Overview
+Eight lectures (lecture1~8): acausal modeling, hydraulics (stiffness), nonstiff RK theory, stiff/DAE methods, debugging, sparse matrices and structural singularity, index reduction and tearing. The code is lecture examples.
 
-## 기법(원리)
-1. **차수·스텝 균형** (lecture3): 작업량=f 평가 수, LTE≈TOL 이 되도록 h 최대화, 최적 차수 실무 3~9.
-2. **제자리 RHS + remake** (lecture1).
-3. **컴플라이언스 정규화** (lecture6): 질량 없는 강체 줄 → 강성 줄로 바꿔 해 유일성 확보.
-4. 구조적 비특이성·Pantelides·TearingState(lecture7·8) — MTK 본체 분석 참조.
+## Techniques (principles)
+1. **Order and step balance** (lecture3): work = number of f evaluations, maximize h so that LTE≈TOL, practical optimal order 3~9.
+2. **In-place RHS + remake** (lecture1).
+3. **Compliance regularization** (lecture6): turn a massless rigid rod into a stiff rod to secure uniqueness of the solution.
+4. Structural nonsingularity, Pantelides, TearingState (lecture7, 8): see the MTK core analysis.
 
-## 학습에 쓰는 법
-학습 시뮬 적분기 선택 시 "같은 오차에서 f 평가 수"로 비교(matched-accuracy), 구속 특이성은 컴플라이언스로.
+## Use in training
+When choosing an integrator for training simulations, compare by "number of f evaluations at the same error" (matched-accuracy), and handle constraint singularities with compliance.
 
-## 출처
+## Sources
 - https://github.com/SciML/ModelingToolkitCourse/blob/caf41b7ca6ed2c5a3ee2c97be511d690709adc9e/docs/src/lectures/lecture3.md
 - https://github.com/SciML/ModelingToolkitCourse/blob/caf41b7ca6ed2c5a3ee2c97be511d690709adc9e/docs/src/lectures/lecture6.md
 - https://github.com/SciML/ModelingToolkitCourse/blob/caf41b7ca6ed2c5a3ee2c97be511d690709adc9e/docs/src/lectures/lecture1.md

@@ -1,16 +1,16 @@
-# 시계열을 (batch, seq, window, dim) 창으로 미리 펼치고 녹화 경계를 넘지 않게 (`sliding-window-dataset`)
+# Pre-unfold time series into (batch, seq, window, dim) windows without crossing recording boundaries (`sliding-window-dataset`)
 
-- 분류: `data-pipeline`
-- 병목: `dataloader-stall`
-- 사용 저장소: 1개
+- Category: `data-pipeline`
+- Bottleneck: `dataloader-stall`
+- Repositories: 1
 
-## 사례
+## Cases
 
 ### [tonegas/nnodely](../../analyses/tonegas__nnodely.md)
 
-- 근거: [src/nnodely/core/dataloader.py · DataLoader](https://github.com/tonegas/nnodely/blob/9237c71efdb09b38e86632056ea9438960437519/src/nnodely/core/dataloader.py)
-- 학습에 쓰는 법: 시스템 식별용 시퀀스 데이터를 학습 전에 창으로 펼쳐 학습 중 인덱싱 비용을 없앤다.
-- 함정: 짧은 녹화는 on_short='skip' 아니면 예외
+- Evidence: [src/nnodely/core/dataloader.py · DataLoader](https://github.com/tonegas/nnodely/blob/9237c71efdb09b38e86632056ea9438960437519/src/nnodely/core/dataloader.py)
+- Use in training: Unfold sequence data for system identification into windows before training to remove indexing cost during training.
+- Pitfalls: Short recordings are skipped with on_short='skip' or raise an exception
 
 ```
 No window spans two recordings

@@ -1,16 +1,18 @@
-# 한 번만 읽는 가중치는 L2 evict_first 캐시 힌트로 읽어 재사용 데이터(활성·출력) 자리를 지킴 (`l2-evict-first-streaming-loads`)
+# Read-once weights with L2 evict_first hint to keep reused data (activations, outputs) resident (`l2-evict-first-streaming-loads`)
 
-- 분류: `memory-layout`
-- 병목: `cache-miss`, `memory-bandwidth`
-- 사용 저장소: 1개
+- Category: `memory-layout`
+- Bottleneck: `cache-miss`, `memory-bandwidth`
+- Repositories: 1
 
-## 사례
+Also known as: Read read-once weights with the L2 evict_first cache hint to protect room for reused data (activations, outputs)
+
+## Cases
 
 ### [IST-DASLab/marlin](../../analyses/IST-DASLab__marlin.md)
 
-- 근거: [marlin/marlin_cuda_kernel.cu · cp_async4_stream](https://github.com/IST-DASLab/marlin/blob/1f25790bdd49fba53106164a24666dade68d7c90/marlin/marlin_cuda_kernel.cu)
-- 학습에 쓰는 법: 큰 가중치 스트리밍 + 작은 활성 재사용 구조(배치 작은 추론·롤아웃)에서 L2를 활성용으로 남긴다
-- 함정: sm80 이상 PTX 필요
+- Evidence: [marlin/marlin_cuda_kernel.cu · cp_async4_stream](https://github.com/IST-DASLab/marlin/blob/1f25790bdd49fba53106164a24666dade68d7c90/marlin/marlin_cuda_kernel.cu)
+- Use in training: In large-weight streaming + small-activation reuse setups (small-batch inference, rollouts), keep L2 for activations
+- Pitfalls: needs sm80+ PTX
 
 ```
 "   createpolicy.fractional.L2::evict_first.b64 p, 1.0;"

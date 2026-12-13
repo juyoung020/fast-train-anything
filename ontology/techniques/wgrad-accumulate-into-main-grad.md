@@ -1,16 +1,18 @@
-# 기울기 누적 융합 — wgrad GEMM이 FP32 main_grad 버퍼에 바로 누적(beta=1), 별도 grad 텐서·덧셈 커널 없음 (`wgrad-accumulate-into-main-grad`)
+# Fused gradient accumulation: wgrad GEMM accumulates directly into the FP32 main_grad buffer (beta=1), no separate grad tensor or add kernel (`wgrad-accumulate-into-main-grad`)
 
-- 분류: `kernel-fusion`
-- 병목: `memory-capacity`, `memory-roundtrip`
-- 사용 저장소: 1개
+- Category: `kernel-fusion`
+- Bottleneck: `memory-capacity`, `memory-roundtrip`
+- Repositories: 1
 
-## 사례
+Also known as: Fused gradient accumulation - the wgrad GEMM accumulates directly into the FP32 main_grad buffer (beta=1), with no separate grad tensor or add kernel
+
+## Cases
 
 ### [NVIDIA/Megatron-LM](../../analyses/NVIDIA__Megatron-LM.md)
 
-- 근거: [megatron/core/tensor_parallel/layers.py · fused_weight_gradient_mlp_cuda.wgrad_gemm_accum_fp32 / wgrad_gemm_accum_fp16](https://github.com/NVIDIA/Megatron-LM/blob/5dc6e1b14c65841679e3553ae4342781d56a219d/megatron/core/tensor_parallel/layers.py)
-- 학습에 쓰는 법: 마이크로배치 누적이 많은 학습에서 BF16 파라미터 + FP32 기울기 누적을 GEMM 에필로그로.
-- 함정: grad_added_to_main_grad 플래그로 autograd에 None 반환 — 프레임워크 기본 grad 경로와 섞이면 이중 누적.
+- Evidence: [megatron/core/tensor_parallel/layers.py · fused_weight_gradient_mlp_cuda.wgrad_gemm_accum_fp32 / wgrad_gemm_accum_fp16](https://github.com/NVIDIA/Megatron-LM/blob/5dc6e1b14c65841679e3553ae4342781d56a219d/megatron/core/tensor_parallel/layers.py)
+- Use in training: For training with many microbatch accumulations, do BF16 parameters + FP32 gradient accumulation in the GEMM epilogue.
+- Pitfalls: Returns None to autograd via the grad_added_to_main_grad flag - mixing with the framework's default grad path double-accumulates.
 
 ```
 if weight.main_grad.dtype == torch.float32:

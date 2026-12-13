@@ -4,12 +4,12 @@ commit: 6060ef0ad493b55d028ef1ccb8054dbdb6c9e6b6
 analyzed: 2026-12-12
 domains: [cpu-simd, education-reference]
 relevance: partial
-summary: 'Arm C Language Extensions(ACLE) 명세 원본 저장소. Neon(Advanced SIMD) 인트린식 표(advsimd.md, intrinsic_db CSV), SVE/SVE2 길이 무관 벡터·프레디케이트 인트린식, SME 스트리밍 모드·ZA 행렬 타일, 프리페치(__pldx, 범위 프리페치), 내적·INT8 행렬곱(i8mm) 기능 매크로, 함수 다중 버전(target_version/target_clones) 규칙을 정의. 코드가 아니라 ARM SIMD 최적화의 정답표.'
+summary: 'Source repository of the Arm C Language Extensions (ACLE) spec. Defines Neon (Advanced SIMD) intrinsic tables (advsimd.md, intrinsic_db CSV), SVE/SVE2 length-agnostic vector and predicate intrinsics, SME streaming mode and ZA matrix tiles, prefetch (__pldx, range prefetch), dot product and INT8 matmul (i8mm) feature macros, and function multiversioning (target_version/target_clones) rules. Not code, but the answer key for ARM SIMD optimization.'
 speed_claims: []
 techniques:
   - id: software-prefetch-distance
     new: false
-    name: __pldx(읽기/쓰기, 캐시 단계 L1~SLC, KEEP/STRM) 명시 프리페치와 범위 프리페치
+    name: Explicit prefetch via __pldx (read/write, cache level L1-SLC, KEEP/STRM) and range prefetch
     category: memory-layout
     bottlenecks: [cache-miss, latency-bound]
     evidence:
@@ -21,11 +21,11 @@ techniques:
                   /*constant*/ unsigned int /*retention_policy*/,
                   void const volatile *addr);
     effect: null
-    pitfalls: ["명세상 no-op로 구현될 수 있음 — 효과는 실측", "STRM(한 번 쓰고 버림)은 큰 스트리밍 버퍼가 캐시를 오염시키지 않게"]
-    training_use: CPU 시뮬에서 다음 개체 상태·간접 참조 테이블을 몇 반복 앞서 당겨오기
+    pitfalls: ["May be implemented as a no-op per spec - measure the effect", "STRM (use once, discard) keeps large streaming buffers from polluting the cache"]
+    training_use: In CPU sims, pull the next entity state or indirection table a few iterations ahead
   - id: sve-predicated-vla-loop
     new: false
-    name: SVE 길이 무관(VLA) 루프 — svwhilelt 프레디케이트로 꼬리 없이, 고정 길이 타입은 선택
+    name: SVE vector-length-agnostic (VLA) loops - no tail thanks to svwhilelt predicates; fixed-length types optional
     category: simd-intrinsics
     bottlenecks: [branch-divergence, developer-time]
     evidence:
@@ -34,26 +34,26 @@ techniques:
     excerpt: |
       svfloat32_t data = svld1(svptrue_pat_b32(SV_VL16), ptr);
     effect: null
-    pitfalls: ["SME 스트리밍 모드에서는 벡터 길이(SVL)가 달라짐 — VL에 의존한 버퍼 크기 계산 주의", "고정 길이 타입(-msve-vector-bits)은 이식성 포기 대신 구조체·배열에 넣을 수 있음"]
-    training_use: Graviton/Grace(Neoverse V1/V2) CPU 시뮬 루프를 꼬리 처리 없이 벡터화
+    pitfalls: ["Vector length (SVL) differs in SME streaming mode - careful with VL-dependent buffer sizing", "Fixed-length types (-msve-vector-bits) give up portability but can live in structs/arrays"]
+    training_use: Vectorize Graviton/Grace (Neoverse V1/V2) CPU sim loops without tail handling
   - id: isa-feature-tiered-kernels
     new: false
-    name: 함수 다중 버전(target_version/target_clones) + __ARM_FEATURE_* 매크로로 기능별 커널 자동 선택
+    name: Function multiversioning (target_version/target_clones) + __ARM_FEATURE_* macros for automatic per-feature kernel selection
     category: simd-intrinsics
     bottlenecks: [developer-time]
     evidence:
       - path: main/acle.md
         symbol: "Function Multi Versioning: __attribute__((target_version(...))) / target_clones"
       - path: main/design_documents/function-multi-versioning.md
-        symbol: 설계 문서
+        symbol: Design document
     excerpt: |
       int __attribute__((target_version("simd"))) f (int c = 1);
     effect: null
-    pitfalls: ["default 판이 반드시 있어야 함"]
-    training_use: dotprod/i8mm/SVE 유무가 다른 ARM 보드에 한 바이너리로 배포
+    pitfalls: ["A default variant is mandatory"]
+    training_use: Ship one binary to ARM boards that differ in dotprod/i8mm/SVE support
   - id: int8-dot-instructions
     new: false
-    name: 내적(vdot, __ARM_FEATURE_DOTPROD)·INT8 행렬곱(i8mm, __ARM_FEATURE_MATMUL_INT8) 인트린식
+    name: Dot product (vdot, __ARM_FEATURE_DOTPROD) and INT8 matmul (i8mm, __ARM_FEATURE_MATMUL_INT8) intrinsics
     category: quantization
     bottlenecks: [instruction-throughput]
     evidence:
@@ -63,11 +63,11 @@ techniques:
         symbol: vdotq / vmmlaq
     excerpt: null
     effect: null
-    pitfalls: ["Armv8.2~8.5에선 선택 기능 — 반드시 기능 매크로로 분기"]
-    training_use: 엣지 ARM에서 INT8 정책 추론 내적
+    pitfalls: ["Optional in Armv8.2-8.5 - always branch on feature macros"]
+    training_use: INT8 policy inference dot products on edge ARM
   - id: fma-latency-multi-accumulator
     new: false
-    name: FMA 지연을 숨기려면 독립 누산기 수 ≥ 지연 x 파이프 수(Neoverse V2 FMLA 4사이클, V 파이프 4개)
+    name: To hide FMA latency, independent accumulators >= latency x pipe count (Neoverse V2 FMLA 4 cycles, 4 V pipes)
     category: simd-intrinsics
     bottlenecks: [latency-bound, instruction-throughput]
     evidence:
@@ -80,14 +80,14 @@ techniques:
       def V2Wr_VFMA : SchedWriteRes<[V2UnitV]> { let Latency = 4; }
       def V2Rd_VFMA : SchedReadAdvance<2, [V2Wr_VFM, V2Wr_VFMA]>;
     effect: null
-    pitfalls: ["추정: 누산기 포워딩(ReadAdvance 2)으로 같은 누산기 사슬 지연이 2 → 파이프 4개 포화에 독립 누산기 8개 이상", "누산기 하나로 내적하면 최대 처리량의 1/8 이하(추정)"]
-    training_use: ARM CPU에서 내적·GEMV 루프를 언롤해 vfmaq 누산기 8개 이상으로
+    pitfalls: ["Estimate: with accumulator forwarding (ReadAdvance 2) the same-accumulator chain latency is 2 -> 8+ independent accumulators to saturate 4 pipes", "A single-accumulator dot product gets at most 1/8 of peak throughput (estimate)"]
+    training_use: Unroll dot-product/GEMV loops on ARM CPUs to 8+ vfmaq accumulators
 verification:
   - kind: static-analysis
     path: .github/workflows/ci.yml
-    desc: 명세 문서 링크·형식 검사, 인트린식 표는 intrinsic_db CSV에서 생성
+    desc: Spec document link and format checks; intrinsic tables generated from intrinsic_db CSV
 benchmark_method: []
 anti_patterns: []
 notes:
-  - 명세 저장소라 relevance partial. ARM 최적화 요약은 analyses/ref__arm-neon-sve.md
-  - "Neoverse V2 소프트웨어 최적화 가이드: https://developer.arm.com/documentation/109898/latest (LLVM 스케줄 모델이 이 문서 기반)"
+  - Spec repository, so relevance partial. ARM optimization summary in analyses/ref__arm-neon-sve.md
+  - "Neoverse V2 Software Optimization Guide: https://developer.arm.com/documentation/109898/latest (LLVM scheduling model is based on it)"

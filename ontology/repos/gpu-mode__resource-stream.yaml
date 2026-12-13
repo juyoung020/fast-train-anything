@@ -4,12 +4,12 @@ commit: 5c0efa14c48f4f53c6c204380dc4bb5a386dae3e
 analyzed: 2026-12-12
 domains: [awesome-list, education-reference]
 relevance: partial
-summary: 'GPU MODE 커뮤니티의 CUDA·Triton·PyTorch 성능 자료 목록(README 하나). 입문 문서, Hazy Research, 논문(FA2 on Hopper with CUTLASS, siboehm SGEMM worklog, Anatomy of high-performance matmul), 책(PMPP, CUDA Handbook), 강좌, "CUDA Grandmasters"(Tri Dao, Tim Dettmers, Sasha Rush), PyTorch 성능 블로그(GPT Fast, CUDA Graphs, 메모리 스냅샷, HTA)로 구성.'
+summary: 'List of CUDA, Triton and PyTorch performance resources from the GPU MODE community (a single README). Consists of intro docs, Hazy Research, papers (FA2 on Hopper with CUTLASS, siboehm SGEMM worklog, Anatomy of high-performance matmul), books (PMPP, CUDA Handbook), courses, "CUDA Grandmasters" (Tri Dao, Tim Dettmers, Sasha Rush), and PyTorch performance blogs (GPT Fast, CUDA Graphs, memory snapshots, HTA).'
 speed_claims: []
 techniques: []
 verification: []
 benchmark_method: []
 anti_patterns: []
 notes:
-  - 코드 없음. 이 영역의 문서 선택 출처로 사용(siboehm, Horace He, PyTorch 메모리 스냅샷·캐싱 할당자, HTA 링크)
-  - "PyTorch 성능 링크: Accelerating Generative AI I/II(SAM·GPT fast), Speed Python Pick Two(CUDA Graphs), Performance Debugging at Meta, Understanding GPU memory 1·2, zdevito 메모리 스냅샷·캐싱 할당자"
+  - No code. Used as the source for selecting docs in this area (siboehm, Horace He, PyTorch memory snapshot and caching allocator, HTA links)
+  - "PyTorch performance links: Accelerating Generative AI I/II (SAM, GPT fast), Speed Python Pick Two (CUDA Graphs), Performance Debugging at Meta, Understanding GPU memory 1 and 2, zdevito memory snapshot and caching allocator"

@@ -1,18 +1,20 @@
-# 비싼 해석을 격자에서 미리 돌려 보간 대리모델로 대체 (`offline-grid-surrogate`)
+# Precompute expensive analyses on a grid and replace them with an interpolating surrogate (`offline-grid-surrogate`)
 
-- 분류: `model-reduction`
-- 병목: `wallclock-eval-cost`
-- 사용 저장소: 1개
+- Category: `model-reduction`
+- Bottleneck: `wallclock-eval-cost`
+- Repositories: 1
 
-## 사례
+Also known as: Run expensive analysis on a grid ahead of time and replace it with an interpolation surrogate
+
+## Cases
 
 ### [leadsgroup/RCAIDE_LEADS](../../analyses/leadsgroup__RCAIDE_LEADS.md)
 
-- 근거: [RCAIDE/Library/Methods/Aerodynamics/Vortex_Lattice_Method/train_VLM_surrogates.py · train_model](https://github.com/leadsgroup/RCAIDE_LEADS/blob/5d80bd5006828c967cc8d3425e29a9b3a3385608/RCAIDE/Library/Methods/Aerodynamics/Vortex_Lattice_Method/train_VLM_surrogates.py), [RCAIDE/Library/Methods/Aerodynamics/Vortex_Lattice_Method/build_VLM_surrogates.py · build_surrogate](https://github.com/leadsgroup/RCAIDE_LEADS/blob/5d80bd5006828c967cc8d3425e29a9b3a3385608/RCAIDE/Library/Methods/Aerodynamics/Vortex_Lattice_Method/build_VLM_surrogates.py), [RCAIDE/Library/Mission/Common/Pre_Process/aerodynamics.py · aerodynamics](https://github.com/leadsgroup/RCAIDE_LEADS/blob/5d80bd5006828c967cc8d3425e29a9b3a3385608/RCAIDE/Library/Mission/Common/Pre_Process/aerodynamics.py)
-- 학습에 쓰는 법: 공력·추진 같은 비싼 하위 모델을 학습 전 한 번 격자로 표로 만들어 환경 스텝에서는 조회만 한다
-- 함정: 격자가 받음각 7개 x 마하 11개로 성김, 아음속·초음속을 따로 학습하고 천음속은 따로 이어 붙임
-- 함정: fill_value=None 이라 격자 밖은 선형 외삽
-- 함정: 대리모델·와류 분포를 이전 구간 것과 공유해 구간마다 재학습하지 않음
+- Evidence: [RCAIDE/Library/Methods/Aerodynamics/Vortex_Lattice_Method/train_VLM_surrogates.py · train_model](https://github.com/leadsgroup/RCAIDE_LEADS/blob/5d80bd5006828c967cc8d3425e29a9b3a3385608/RCAIDE/Library/Methods/Aerodynamics/Vortex_Lattice_Method/train_VLM_surrogates.py), [RCAIDE/Library/Methods/Aerodynamics/Vortex_Lattice_Method/build_VLM_surrogates.py · build_surrogate](https://github.com/leadsgroup/RCAIDE_LEADS/blob/5d80bd5006828c967cc8d3425e29a9b3a3385608/RCAIDE/Library/Methods/Aerodynamics/Vortex_Lattice_Method/build_VLM_surrogates.py), [RCAIDE/Library/Mission/Common/Pre_Process/aerodynamics.py · aerodynamics](https://github.com/leadsgroup/RCAIDE_LEADS/blob/5d80bd5006828c967cc8d3425e29a9b3a3385608/RCAIDE/Library/Mission/Common/Pre_Process/aerodynamics.py)
+- Use in training: Tabulate expensive submodels such as aerodynamics/propulsion on a grid once before training, so env steps only do lookups
+- Pitfalls: Grid is coarse at 7 AoA x 11 Mach; subsonic and supersonic are fitted separately and transonic is stitched separately
+- Pitfalls: fill_value=None, so linear extrapolation outside the grid
+- Pitfalls: Surrogate and vortex distribution are shared with the previous segment instead of retraining per segment
 
 ```
 AoAs  = np.atleast_2d(np.tile(AoA,len_Mach).T.flatten()).T

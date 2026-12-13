@@ -1,20 +1,20 @@
-# 분할 루프를 num_unroll 개 벡터 단위로 언롤(양 끝에서 num_unroll 벡터씩 미리 적재해 저장 공간 확보) (`multi-accumulator-unroll`)
+# Unroll the partition loop by num_unroll vectors (preload num_unroll vectors from both ends to free space) (`multi-accumulator-unroll`)
 
-- 분류: `simd-intrinsics`
-- 병목: `instruction-throughput`, `latency-bound`
-- 사용 저장소: 2개
+- Category: `simd-intrinsics`
+- Bottleneck: `instruction-throughput`, `latency-bound`
+- Repositories: 2
 
-다른 이름: 독립 누산기 4개로 4배 언롤해 FMA 지연(포트 2 × 지연 4) 을 숨김
+Also known as: Unroll 4x with 4 independent accumulators to hide FMA latency (2 ports x latency 4) / Unroll the partition loop by num_unroll vectors (preload num_unroll vectors from both ends to free store space)
 
-## 사례
+## Cases
 
 ### [google/highway](../../analyses/google__highway.md)
 
-- 근거: [hwy/contrib/dot/dot-inl.h · Dot::Compute](https://github.com/google/highway/blob/0726824ed51f0703729a438b56a4d58a0337be3c/hwy/contrib/dot/dot-inl.h)
-- 학습에 쓰는 법: 보상·관측 정규화의 내적·합 리덕션은 누산기 4개 언롤로 지연 대기 제거
-- 함정: 비정렬 포인터는 L1 로드 포트 2개를 한 사이클 점유 — 누산기를 8개로 늘려도 이득 없음
-- 함정: SVE/RVV 는 크기 없는 벡터 타입이라 벡터 배열 불가 → 이름 붙인 변수로 언롤
-- 함정: 누산 순서가 바뀌어 스칼라와 비트 단위 결과 다름
+- Evidence: [hwy/contrib/dot/dot-inl.h · Dot::Compute](https://github.com/google/highway/blob/0726824ed51f0703729a438b56a4d58a0337be3c/hwy/contrib/dot/dot-inl.h)
+- Use in training: Remove latency stalls in dot/sum reductions for reward/observation normalization with 4-accumulator unrolling
+- Pitfalls: Unaligned pointers occupy both L1 load ports for a cycle; 8 accumulators bring no gain
+- Pitfalls: SVE/RVV vector types are sizeless so vector arrays are impossible → unroll with named variables
+- Pitfalls: Accumulation order changes, so results differ bitwise from scalar
 
 ```
 // Compiler doesn't make independent sum* accumulators, so unroll manually.
@@ -27,7 +27,7 @@ sum0 = MulAdd(a0, b0, sum0); ... sum3 = MulAdd(a3, b3, sum3);
 
 ### [intel/x86-simd-sort](../../analyses/intel__x86-simd-sort.md)
 
-- 근거: [src/xss-common-qsort.h · partition_unrolled (num_unroll, vec_left/vec_right)](https://github.com/intel/x86-simd-sort/blob/a96a61d788a4cfacb50d182052186a8c36da5269/src/xss-common-qsort.h)
-- 학습에 쓰는 법: 메모리 내 제자리 분할에서 독립 벡터 여러 개를 동시에 처리
-- 함정: right - left < 3*num_unroll*numlanes 이면 언롤 안 한 판으로
+- Evidence: [src/xss-common-qsort.h · partition_unrolled (num_unroll, vec_left/vec_right)](https://github.com/intel/x86-simd-sort/blob/a96a61d788a4cfacb50d182052186a8c36da5269/src/xss-common-qsort.h)
+- Use in training: Process several independent vectors at once in in-memory in-place partitioning
+- Pitfalls: If right - left < 3*num_unroll*numlanes, use the non-unrolled version
 

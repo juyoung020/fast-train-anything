@@ -1,16 +1,18 @@
-# softmax를 max 감산 → x/ln2 → exp2 → 합 역수 곱으로 분해(가속기 기본 연산에 맞춤) (`exp2-softmax-decomposition`)
+# Decompose softmax into max subtract, x/ln2, exp2, multiply by reciprocal sum (matching accelerator primitives) (`exp2-softmax-decomposition`)
 
-- 분류: `precision`
-- 병목: `instruction-throughput`, `numerical-drift`
-- 사용 저장소: 1개
+- Category: `precision`
+- Bottleneck: `instruction-throughput`, `numerical-drift`
+- Repositories: 1
 
-## 사례
+Also known as: Decompose softmax into max subtraction -> x/ln2 -> exp2 -> multiply by reciprocal of sum (matching accelerator primitive ops)
+
+## Cases
 
 ### [apple-aiml-research/ml-stable-diffusion](../../analyses/apple-aiml-research__ml-stable-diffusion.md)
 
-- 근거: [python_coreml_stable_diffusion/attention.py · softmax (SPLIT_SOFTMAX)](https://github.com/apple-aiml-research/ml-stable-diffusion/blob/ea2805dc1945be20561c77e5f6d1d9a5a637cda2/python_coreml_stable_diffusion/attention.py)
-- 학습에 쓰는 법: 커스텀 커널의 softmax는 exp2 + 역수 곱(나눗셈 대신)으로 쓰고 max 감산으로 FP16 오버플로 방지
-- 함정: 기본값 SPLIT_SOFTMAX=False — 장치에서 이득을 확인한 뒤 켬
+- Evidence: [python_coreml_stable_diffusion/attention.py · softmax (SPLIT_SOFTMAX)](https://github.com/apple-aiml-research/ml-stable-diffusion/blob/ea2805dc1945be20561c77e5f6d1d9a5a637cda2/python_coreml_stable_diffusion/attention.py)
+- Use in training: In custom kernels write softmax as exp2 + reciprocal multiply (instead of division) and prevent FP16 overflow with max subtraction
+- Pitfalls: Default SPLIT_SOFTMAX=False; enable after confirming gain on device
 
 ```
 max_x = x.max(dim=dim, keepdim=True).values

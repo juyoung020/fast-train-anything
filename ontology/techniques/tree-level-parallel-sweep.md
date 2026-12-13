@@ -1,14 +1,16 @@
-# 운동학 트리를 레벨별로 훑어 env당 레인 8개가 한 레벨의 링크를 병렬 처리 (`tree-level-parallel-sweep`)
+# Sweep the kinematic tree level by level with 8 lanes per env processing one level's links in parallel (`tree-level-parallel-sweep`)
 
-- 분류: `kernel-structure`
-- 병목: `latency-bound`, `load-imbalance`
-- 사용 저장소: 1개
+- Category: `kernel-structure`
+- Bottleneck: `latency-bound`, `load-imbalance`
+- Repositories: 1
 
-## 사례
+Also known as: Sweep the kinematic tree level by level, with 8 lanes per env processing one level's links in parallel
+
+## Cases
 
 ### [Genesis-Embodied-AI/Genesis](../../analyses/Genesis-Embodied-AI__Genesis.md)
 
-- 근거: [genesis/engine/solvers/rigid/data.py · RigidConfig.level_sweep_n_lanes = 8](https://github.com/Genesis-Embodied-AI/Genesis/blob/3b9ed9e6de41490a876c88776989b355aa645c10/genesis/engine/solvers/rigid/data.py), [genesis/engine/solvers/rigid/rigid_solver.py · enable_level_sweep](https://github.com/Genesis-Embodied-AI/Genesis/blob/3b9ed9e6de41490a876c88776989b355aa645c10/genesis/engine/solvers/rigid/rigid_solver.py)
-- 학습에 쓰는 법: FK/역동역학의 부모→자식 순차 의존을 레벨 단위 병렬로
-- 함정: 좁은 레벨은 레인이 놀고 넓은 레벨은 직렬화 — 블록당 4 env 로 절충(주석)
+- Evidence: [genesis/engine/solvers/rigid/data.py · RigidConfig.level_sweep_n_lanes = 8](https://github.com/Genesis-Embodied-AI/Genesis/blob/3b9ed9e6de41490a876c88776989b355aa645c10/genesis/engine/solvers/rigid/data.py), [genesis/engine/solvers/rigid/rigid_solver.py · enable_level_sweep](https://github.com/Genesis-Embodied-AI/Genesis/blob/3b9ed9e6de41490a876c88776989b355aa645c10/genesis/engine/solvers/rigid/rigid_solver.py)
+- Use in training: Turn the parent→child sequential dependency of FK/inverse dynamics into level-wise parallelism
+- Pitfalls: narrow levels idle lanes and wide levels serialize — compromise of 4 envs per block (comment)
 

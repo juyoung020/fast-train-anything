@@ -1,16 +1,18 @@
-# CppAD 다중 방향 단일 스윕 Forward(1, n, I)로 n번 반복 대신 1회 테이프 순회로 밀집 야코비안 계산 (`single-sweep-vector-forward-jacobian`)
+# Dense Jacobian in one tape pass via CppAD multi-direction single sweep Forward(1, n, I) instead of n repeats (`single-sweep-vector-forward-jacobian`)
 
-- 분류: `differentiation`
-- 병목: `memory-bandwidth`, `wallclock-eval-cost`
-- 사용 저장소: 1개
+- Category: `differentiation`
+- Bottleneck: `memory-bandwidth`, `wallclock-eval-cost`
+- Repositories: 1
 
-## 사례
+Also known as: Compute the dense Jacobian with one tape traversal using CppAD multi-direction single-sweep Forward(1, n, I) instead of n repetitions
+
+## Cases
 
 ### [onurtuncer/Aetherion](../../analyses/onurtuncer__Aetherion.md)
 
-- 근거: [Aetherion/ODE/RKMK/Core/Newton.h · tape_jacobian](https://github.com/onurtuncer/Aetherion/blob/50611b6fa2c8e54343a89fd62c512cf1867628ee/Aetherion/ODE/RKMK/Core/Newton.h), [Aetherion/ODE/RKMK/Core/NewtonOptions.h · NewtonOptions](https://github.com/onurtuncer/Aetherion/blob/50611b6fa2c8e54343a89fd62c512cf1867628ee/Aetherion/ODE/RKMK/Core/NewtonOptions.h)
-- 학습에 쓰는 법: 소·중규모 상태(예: 3-스테이지 Radau IIA 39x39)의 AD 야코비안 계산 시 테이프 메모리 트래픽을 n배 줄여 암시적 스텝과 선형화를 가속한다.
-- 함정: 입력 차원 n이 비상수 출력 차원보다 크면 역방향 모드가 유리하므로 조건부로 기본 드라이버로 폴백해야 함
+- Evidence: [Aetherion/ODE/RKMK/Core/Newton.h · tape_jacobian](https://github.com/onurtuncer/Aetherion/blob/50611b6fa2c8e54343a89fd62c512cf1867628ee/Aetherion/ODE/RKMK/Core/Newton.h), [Aetherion/ODE/RKMK/Core/NewtonOptions.h · NewtonOptions](https://github.com/onurtuncer/Aetherion/blob/50611b6fa2c8e54343a89fd62c512cf1867628ee/Aetherion/ODE/RKMK/Core/NewtonOptions.h)
+- Use in training: For AD Jacobians of small and medium states (e.g., 3-stage Radau IIA 39x39), cut tape memory traffic by n-fold to speed up implicit steps and linearization.
+- Pitfalls: If the input dimension n exceeds the non-constant output dimension, reverse mode is better, so it must conditionally fall back to the default driver
 
 ```
 std::vector<double> directions(n * n, 0.0);

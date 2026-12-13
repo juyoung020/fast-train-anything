@@ -1,25 +1,25 @@
-# simupy/simupy 분석
+# simupy/simupy analysis
 
-## 개요
-파이썬 블록 다이어그램 동역학 시뮬 프레임워크. 시스템은 상태식/출력식/이벤트식, `BlockDiagram.simulate` 가 scipy `ode`(dopri5)로 적분. commit 1c2c43a.
+## Overview
+A Python block-diagram dynamics simulation framework. A system has state equations, output equations and event equations, and `BlockDiagram.simulate` integrates with scipy `ode` (dopri5). commit 1c2c43a.
 
-## 속도 주장
-없음.
+## Speed claims
+None.
 
-## 기법
-1. **기호 → CSE → numpy 코드** — `simupy/codegen.py` `process_funcs_to_print`: `sp.cse(expr, order='none')` 결과를 추가 대입문으로 출력, `ModuleNumPyPrinter` 로 모듈 파일 생성. simupy-flight 의 `kinematics.py` 가 이 생성물.
-2. **기호 Jacobian** — `systems/symbolic.py` `update_state_jacobian_function`.
-3. **이벤트 근 탐색** — `block_diagram.py`: 이벤트 부호 변화 감지 → `brentq`(xtol 2e-12) → 상태 갱신 후 재시작.
-4. **결과 버퍼 예측 확장** — `SimulationResult.allocate_space`.
-5. **이산 dt → max_step** — 이산 블록 최소 dt 를 연속 적분 최대 스텝으로.
+## Techniques
+1. **Symbolic → CSE → numpy code**: `simupy/codegen.py` `process_funcs_to_print`: the `sp.cse(expr, order='none')` result is output as extra assignment statements, and a module file is generated with `ModuleNumPyPrinter`. simupy-flight's `kinematics.py` is a product of this.
+2. **Symbolic Jacobian**: `systems/symbolic.py` `update_state_jacobian_function`.
+3. **Event root finding**: `block_diagram.py`: detect an event sign change → `brentq` (xtol 2e-12) → restart after the state update.
+4. **Predictive growth of the result buffer**: `SimulationResult.allocate_space`.
+5. **Discrete dt → max_step**: the minimum dt of discrete blocks becomes the maximum step of the continuous integration.
 
-## 학습에 쓰는 법
-식 정의를 기호로 한 곳에 두고 CSE 코드 생성(손 포팅 금지) — CUDA 프린터로 바꾸면 커널 생성에도 같은 흐름.
+## Use in training
+Keep the equation definitions in one place as symbols and do CSE code generation (no hand porting): switching to a CUDA printer gives the same flow for kernel generation.
 
-## 반면교사
-생성 코드가 스칼라 파이썬 함수 + scipy ode 스텝마다 콜백 → 대량 시뮬엔 부적합.
+## Anti-patterns
+The generated code is a scalar Python function + a scipy ode callback at every step → unsuitable for large-scale simulation.
 
-## 출처
+## Sources
 - https://github.com/simupy/simupy/blob/1c2c43af5d2363b8e85628a0681d2598ee00dd00/simupy/codegen.py
 - https://github.com/simupy/simupy/blob/1c2c43af5d2363b8e85628a0681d2598ee00dd00/simupy/block_diagram.py
 - https://github.com/simupy/simupy/blob/1c2c43af5d2363b8e85628a0681d2598ee00dd00/simupy/systems/symbolic.py

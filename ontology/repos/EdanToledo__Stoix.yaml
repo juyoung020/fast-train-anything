@@ -4,12 +4,12 @@ commit: 8fff19c94a478c1e1ff75fbf10396d488aa25d70
 analyzed: 2026-12-12
 domains: [rl-algorithm, rl-system]
 relevance: core
-summary: DeepMind Podracer 의 두 구조를 구현한 JAX RL 모음. Anakin(환경까지 JAX, 학습 전체 pmap+scan)과 Sebulba(CPU 환경 + 장치 분리 — 액터 스레드가 액터 GPU 에서 추론·CPU env 스텝, 궤적을 학습 장치로 device_put_sharded 해 크기 1 큐로 넘기고 학습자 스레드가 pmap 업데이트)를 제공한다.
+summary: JAX RL collection implementing DeepMind Podracer's two architectures. Anakin (env in JAX too, whole training as pmap+scan) and Sebulba (CPU envs + split devices — actor threads run inference on actor GPUs and step CPU envs, device_put_sharded trajectories to learner devices via size-1 queues, learner thread does pmap updates).
 speed_claims: []
 techniques:
   - id: actor-learner-device-split
     new: false
-    name: 장치를 액터용·학습자용으로 나누고 스레드로 동시 실행(Sebulba) — 수집과 업데이트를 겹쳐 GPU 유휴 제거
+    name: Split devices into actor and learner sets and run them concurrently in threads (Sebulba) — overlaps collection and update to remove GPU idle
     category: async-pipelining
     bottlenecks: [gpu-idle, host-sync]
     evidence:
@@ -23,11 +23,11 @@ techniques:
       success = rollout_pipeline.send_rollout(thread_lifetime.id, payload)
     effect: null
     pitfalls:
-      - 액터마다 정책 버전이 학습자보다 1 늦음(policy lag) — on-policy 라도 버전 기록
-    training_use: CPU 시뮬 + 다중 GPU 면 GPU 하나는 추론 전용, 나머지는 학습 전용으로 파이프라인
+      - each actor's policy version lags the learner by 1 (policy lag) — record versions even for on-policy
+    training_use: With CPU sim + multiple GPUs, pipeline one GPU for inference only and the rest for training
   - id: bounded-queue-backpressure
     new: false
-    name: 액터별 maxsize=1 큐(궤적·파라미터)로 생산자-소비자 동기화를 최소화하고 지연 상한 고정
+    name: Per-actor maxsize=1 queues (trajectories, params) minimize producer-consumer sync and cap the lag
     category: thread-sync-reduction
     bottlenecks: [lock-contention, memory-capacity, sample-efficiency]
     evidence:
@@ -38,11 +38,11 @@ techniques:
           self.rollout_queues.append(queue.Queue(maxsize=queue_maxsize))
     effect: null
     pitfalls:
-      - 액터마다 별도 큐라 하나의 공유 큐 락 경합이 없음; 큐 크기 1 이 정책 지연을 1 로 제한
-    training_use: 비동기 수집에서 큐를 깊게 두지 말고 크기 1~2 로 두어 오래된 데이터·메모리 폭주 방지
+      - separate queue per actor avoids lock contention on one shared queue; queue size 1 limits policy lag to 1
+    training_use: In async collection keep queues shallow (size 1-2) to avoid stale data and memory blowup
   - id: shard-to-learner-in-actor
     new: false
-    name: 액터 스레드가 궤적을 학습 장치 수로 split 해 device_put_sharded 까지 끝낸 뒤 넘김(학습자 전처리 0)
+    name: Actor thread splits trajectories by learner device count and finishes device_put_sharded before handoff (zero learner preprocessing)
     category: preprocessing-reduction
     bottlenecks: [preprocessing-cost, pcie-transfer, gpu-idle]
     evidence:
@@ -52,15 +52,15 @@ techniques:
       split_data = jax.tree.map(lambda *xs: jnp.split(jnp.stack(xs), len(learner_devices), axis=1), *storage)
     effect: null
     pitfalls: []
-    training_use: 학습 장치로의 전송·배치 구성을 수집 스레드가 미리 해 학습 GPU 가 데이터 대기로 놀지 않게
+    training_use: Let the collection thread do transfer and batch assembly to learner devices so the learner GPU never idles waiting for data
   - id: layered-profiling
     new: false
-    name: 액터 루프 구간별 타이머(inference, device_to_host, env_step, storage, prepare_data, queue_put)
+    name: Per-section timers in the actor loop (inference, device_to_host, env_step, storage, prepare_data, queue_put)
     category: diagnose
     bottlenecks: [measurement-error]
     evidence:
       - path: stoix/systems/ppo/sebulba/ff_ppo.py
-        symbol: timer.time("inference_time") 등
+        symbol: timer.time("inference_time") etc.
     excerpt: |
       with timer.time("device_to_host_time"):
           cpu_action = np.asarray(a_tm1)
@@ -68,26 +68,26 @@ techniques:
           timestep = envs.step(cpu_action)
     effect: null
     pitfalls:
-      - np.asarray 가 비동기 추론 완료를 기다리므로 inference_time 이 아니라 device_to_host_time 에 추론 시간이 잡힐 수 있음(추정)
-    training_use: 비동기 파이프라인에서는 어느 단계가 병목인지 구간 타이머로 먼저 확인
+      - np.asarray waits for async inference, so inference time may show up in device_to_host_time rather than inference_time (inferred)
+    training_use: In async pipelines, first find the bottleneck stage with section timers
   - id: jit-whole-step
     new: false
-    name: Anakin — 환경이 JAX 면 롤아웃·업데이트 전체를 pmap+scan
+    name: Anakin — if the env is JAX, the whole rollout+update is pmap+scan
     category: jit-compilation
     bottlenecks: [python-overhead, host-sync]
     evidence:
       - path: stoix/configs/arch/anakin.yaml
-        symbol: anakin 아키텍처 설정
+        symbol: anakin architecture config
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 환경을 JAX 로 옮길 수 있으면 Sebulba 대신 Anakin
+    training_use: Use Anakin instead of Sebulba if the env can be moved to JAX
 verification:
   - kind: unit
     path: tests/
-    desc: 시스템별 짧은 학습 실행 테스트
+    desc: short training run test per system
 benchmark_method:
-  - "타이머 지표(단계별 시간)를 로거로 함께 출력"
+  - "timer metrics (per-stage time) are output via the logger"
 anti_patterns: []
 notes:
-  - "Podracer(Hessel et al. 2021) 의 Anakin/Sebulba 구조를 공개 코드로 볼 수 있는 대표 저장소."
+  - "Representative repo showing the Anakin/Sebulba architectures of Podracer (Hessel et al. 2021) in public code."

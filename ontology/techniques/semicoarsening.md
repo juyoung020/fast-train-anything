@@ -1,15 +1,17 @@
-# 축마다 따로 반감하는 다중격자 조대화. 얇은 판도 면내 계층을 유지하고 벽돌 셀의 KE 를 다시 적분 (`semicoarsening`)
+# Multigrid coarsening halving each axis separately; thin plates keep in-plane levels and brick cells re-integrate KE (`semicoarsening`)
 
-- 분류: `algo-selection`
-- 병목: `ill-conditioning`, `iteration-count`
-- 사용 저장소: 1개
+- Category: `algo-selection`
+- Bottleneck: `ill-conditioning`, `iteration-count`
+- Repositories: 1
 
-## 사례
+Also known as: Multigrid coarsening that halves each axis independently. Thin plates keep in-plane hierarchy and brick-cell KE is re-integrated
+
+## Cases
 
 ### [CNCKitchen/smartInfillGenerator](../../analyses/CNCKitchen__smartInfillGenerator.md)
 
-- 근거: [crates/filasim-core/src/mg.rs · Level::splittable / Level::coarsen](https://github.com/CNCKitchen/smartInfillGenerator/blob/32e368c853caebdc530e6e50fc63ed5afdca7778/crates/filasim-core/src/mg.rs), [CHANGELOG.md · Semicoarsening ... 1 level / 2.74 s to 5 levels / 1.93 s](https://github.com/CNCKitchen/smartInfillGenerator/blob/32e368c853caebdc530e6e50fc63ed5afdca7778/CHANGELOG.md)
-- 효과: 1 M 셀 판 2.74 s → 1.93 s, 빔 묶음 2.5–6×
-- 학습에 쓰는 법: 비등방 격자에서 다중격자 단계가 무너지지 않게 한다.
-- 함정: 벽돌형 셀의 KE 는 정육면체 KE 의 배수가 아니므로 다시 적분해야 한다
+- Evidence: [crates/filasim-core/src/mg.rs · Level::splittable / Level::coarsen](https://github.com/CNCKitchen/smartInfillGenerator/blob/32e368c853caebdc530e6e50fc63ed5afdca7778/crates/filasim-core/src/mg.rs), [CHANGELOG.md · Semicoarsening ... 1 level / 2.74 s to 5 levels / 1.93 s](https://github.com/CNCKitchen/smartInfillGenerator/blob/32e368c853caebdc530e6e50fc63ed5afdca7778/CHANGELOG.md)
+- Effect: 1 M-cell plate 2.74 s -> 1.93 s, beam bundle 2.5-6x
+- Use in training: Keeps multigrid levels from collapsing on anisotropic grids.
+- Pitfalls: Brick-cell KE is not a multiple of cube KE and must be re-integrated
 

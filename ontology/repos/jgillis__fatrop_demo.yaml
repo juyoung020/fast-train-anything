@@ -4,19 +4,19 @@ commit: 30a3bbb78bc451bc54b70c2b10a9917cf93afc50
 analyzed: 2026-12-12
 domains: [optimal-control, trajectory-optimization, math-optimization]
 relevance: partial
-summary: CasADi 3.6.7 에 들어간 FATROP(구조 활용 내부점 OCP 솔버) 인터페이스 데모. 같은 시간최적 자전거 모델 문제를 Ipopt 판과 FATROP 판으로 나란히 보여 주며, FATROP 가 단계별 블록 구조를 자동 감지하도록 변수 순서·시간 변수 복제·등식 표시를 바꾸는 법이 핵심.
+summary: Demo of the FATROP (structure-exploiting interior-point OCP solver) interface shipped in CasADi 3.6.7. Shows the same time-optimal bicycle-model problem side by side in Ipopt and FATROP versions; the key is how to change variable ordering, duplicate the time variable, and mark equalities so FATROP auto-detects the stage-wise block structure.
 speed_claims: []
 techniques:
   - id: stagewise-variable-ordering-for-structure-detection
     new: false
-    name: 결정변수를 단계 순서(X_k, T_k, U_k)로 끼워 넣어 OCP 블록 구조를 자동 감지시키기
+    name: Interleave decision variables in stage order (X_k, T_k, U_k) so the OCP block structure is auto-detected
     category: problem-structure
     bottlenecks: [algorithmic-complexity]
     evidence:
       - path: fatrop_nlpsol.py
         symbol: "for k in range(N+1): x.append(X); x.append(T); x.append(U)"
       - path: ipopt_nlpsol.py
-        symbol: "x = [T] + X + U (Ipopt 판은 구조 무관 순서)"
+        symbol: "x = [T] + X + U (Ipopt version uses a structure-agnostic order)"
     excerpt: |
       for k in range(N+1):
           sym = ca.MX.sym("X",nx); x.append(sym)
@@ -27,12 +27,12 @@ techniques:
       options["structure_detection"] = "auto"
     effect: null
     pitfalls:
-      - "Ipopt 판처럼 [T, X0..XN, U0..UN-1] 로 묶어 두면 FATROP 의 Riccati 재귀가 쓸 단계 구조가 드러나지 않는다"
-      - "debug=True 로 감지 실패 행을 파일로 떨궈 debug_fatrop.py 로 기대 블록(A,B,C,D,I)과 실제 희소 패턴을 겹쳐 봐야 원인을 찾는다"
-    training_use: 정책 학습 중 MPC 교사·궤적 최적화로 데이터를 만들 때 변수를 단계 순서로 배치해 구조 활용 솔버(FATROP/acados)를 쓰면 지평선 길이에 선형인 풀이가 된다.
+      - "Grouping as [T, X0..XN, U0..UN-1] like the Ipopt version hides the stage structure FATROP's Riccati recursion needs"
+      - "Use debug=True to dump detection-failure rows to a file, and overlay expected blocks (A,B,C,D,I) with the actual sparsity pattern via debug_fatrop.py to find the cause"
+    training_use: When generating data with an MPC teacher or trajectory optimization during policy learning, order variables by stage and use a structure-exploiting solver (FATROP/acados) for solves linear in horizon length.
   - id: replicate-global-parameter-per-stage
     new: false
-    name: 전역 변수(최종 시간 T)를 단계마다 복제하고 T_{k+1}=T_k 등식으로 묶기
+    name: Duplicate the global variable (final time T) per stage and tie with T_{k+1}=T_k equalities
     category: problem-structure
     bottlenecks: [algorithmic-complexity]
     evidence:
@@ -41,16 +41,16 @@ techniques:
       - path: fatrop_opti.py
         symbol: "opti.subject_to(T[k+1]==T[k])"
     excerpt: |
-      g.append(X[k+1]-F(X[k],U[k],T[k]/N))   # 다중 사격 연결
-      g.append(T[k+1]-T[k])                  # 시간 변수 복제
+      g.append(X[k+1]-F(X[k],U[k],T[k]/N))   # multiple-shooting continuity
+      g.append(T[k+1]-T[k])                  # time-variable duplication
       equality += [True]
     effect: null
     pitfalls:
-      - "전역 변수 하나가 모든 단계에 결합되면 KKT 행렬이 띠 구조를 잃어 단계별 분해가 안 된다"
-    training_use: 시간최적 기동·전역 파라미터(질량, 공력 배율)가 있는 궤적 최적화를 구조 솔버에 넣을 때 상태로 승격·복제해 블록 띠 구조를 지킨다.
+      - "If one global variable couples to all stages, the KKT matrix loses its banded structure and stage-wise factorization fails"
+    training_use: When feeding trajectory optimization with time-optimal maneuvers or global parameters (mass, aero scale) to a structured solver, promote them to states and duplicate them to keep the block-banded structure.
   - id: explicit-equality-flags
     new: false
-    name: 제약마다 등식 여부 리스트를 솔버에 넘겨 구조 감지 돕기
+    name: Pass a per-constraint equality flag list to the solver to aid structure detection
     category: problem-structure
     bottlenecks: [developer-time]
     evidence:
@@ -59,11 +59,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "Opti 인터페이스는 자동 추론하지만 nlpsol 저수준 경로에선 직접 넘겨야 한다"
-    training_use: 저수준 NLP 를 직접 조립할 때 등식/부등식 구분을 넘겨 솔버가 동역학 연결 제약을 단계 경계로 인식하게 한다.
+      - "The Opti interface infers it automatically, but the low-level nlpsol path must pass it explicitly"
+    training_use: When assembling a low-level NLP directly, pass the equality/inequality split so the solver recognizes dynamics continuity constraints as stage boundaries.
   - id: solver-warm-start
     new: false
-    name: 장벽 초기값 mu_init 을 낮춰 좋은 초기 추정에서 출발
+    name: Lower the initial barrier mu_init to start from a good initial guess
     category: warm-start-continuation
     bottlenecks: [iteration-count]
     evidence:
@@ -72,11 +72,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "초기 추정이 나쁠 때 mu_init 을 낮추면 오히려 경계에 붙어 수렴이 느려질 수 있다(추정)"
-    training_use: 연속된 MPC/궤적 풀이에서 이전 해를 초기값으로 줄 때 내부점 장벽도 작게 시작해 반복 수를 줄인다.
+      - "With a poor initial guess, lowering mu_init can instead stick to bounds and slow convergence (estimate)"
+    training_use: In consecutive MPC/trajectory solves warm-started from the previous solution, also start the interior-point barrier small to cut iterations.
   - id: casadi-jit-helper-functions
     new: false
-    name: CasADi 도우미 함수 JIT(-O3, ccache gcc)
+    name: JIT CasADi helper functions (-O3, ccache gcc)
     category: jit-compilation
     bottlenecks: [python-overhead, recompilation]
     evidence:
@@ -88,16 +88,16 @@ techniques:
       #options["jit_options"] = {"flags": ["-O3"],"compiler": "ccache gcc"}
     effect: null
     pitfalls:
-      - "데모에선 주석 처리. jit_temp_suffix=False 로 파일명이 고정돼야 ccache 가 재사용한다"
-    training_use: 같은 OCP 를 수천 번 푸는 데이터 생성 루프에서 CasADi 함수(동역학·Jacobian·Hessian)를 C 로 JIT 해 해석 오버헤드를 없애고, ccache 로 재시작 때 재컴파일을 피한다.
+      - "Commented out in the demo. jit_temp_suffix=False is needed so filenames are fixed and ccache can reuse them"
+    training_use: In data-generation loops solving the same OCP thousands of times, JIT CasADi functions (dynamics, Jacobian, Hessian) to C to remove interpretation overhead, and use ccache to avoid recompiling on restart.
 verification:
   - kind: other
     path: debug_fatrop.py
-    desc: 구조 감지 디버그 출력(.mtx)으로 기대 블록과 실제 희소 패턴을 겹쳐 그려 감지 실패 행을 표시
+    desc: Structure-detection debug output (.mtx) overlays expected blocks with the actual sparsity pattern and marks failing rows
 benchmark_method: []
 anti_patterns:
-  - desc: 시간 변수 하나를 모든 단계가 공유하는 Ipopt 식 정식화를 그대로 구조 솔버에 넘기면 구조 감지가 실패한다
+  - desc: Passing an Ipopt-style formulation where all stages share one time variable straight to a structured solver makes structure detection fail
     evidence: ipopt_nlpsol.py
 notes:
-  - "데모 자체에 속도 수치는 없다. 영상(YouTube)에서 설명"
-  - "같은 문제를 Opti(고수준)와 nlpsol(저수준) 두 경로로 보여 준다. MATLAB 판(.m)도 동일"
+  - "The demo itself has no speed numbers; explained in a video (YouTube)"
+  - "Shows the same problem via both Opti (high-level) and nlpsol (low-level) paths. MATLAB version (.m) is the same"

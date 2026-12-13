@@ -1,17 +1,19 @@
-# 큰 전송을 slice_size 조각으로 잘라 토폴로지 선호 HCA 여러 개에 분산, 장치별 버킷에 모아 QP 워터마크(max_wr*num_qp)마다 일괄 post (`multi-nic-slice-striping`)
+# Split large transfers into slice_size pieces across multiple topology-preferred HCAs, bucket per device and batch-post per QP watermark (max_wr*num_qp) (`multi-nic-slice-striping`)
 
-- 분류: `multi-device`
-- 병목: `communication`, `launch-overhead`, `network-bandwidth`
-- 사용 저장소: 1개
+- Category: `multi-device`
+- Bottleneck: `communication`, `launch-overhead`, `network-bandwidth`
+- Repositories: 1
 
-## 사례
+Also known as: Cut large transfers into slice_size pieces spread over several topology-preferred HCAs, bucket per device, and batch-post at each QP watermark (max_wr*num_qp)
+
+## Cases
 
 ### [kvcache-ai/Mooncake](../../analyses/kvcache-ai__Mooncake.md)
 
-- 근거: [mooncake-transfer-engine/src/transport/rdma_transport/rdma_transport.cpp · RdmaTransport::submitTransferTask (flush_pending_slices, kSubmitWatermark)](https://github.com/kvcache-ai/Mooncake/blob/b5e7c879815b694bc5862431e23d895c112516e0/mooncake-transfer-engine/src/transport/rdma_transport/rdma_transport.cpp), [mooncake-transfer-engine/src/topology.cpp · preferred_hca](https://github.com/kvcache-ai/Mooncake/blob/b5e7c879815b694bc5862431e23d895c112516e0/mooncake-transfer-engine/src/topology.cpp)
-- 학습에 쓰는 법: 노드 간 가중치 배포(학습기→롤아웃 서버)·KV 이동을 NIC 여러 장에 나눠 대역폭을 합친다
-- 함정: GPU 와 같은 PCIe 스위치·NUMA 에 붙은 NIC 을 골라야 P2P DMA 가 빠르다(topology-preferred HCA)
-- 함정: slice 하나 실패 시 전체 범위를 재시도하는 단위 설계 필요
+- Evidence: [mooncake-transfer-engine/src/transport/rdma_transport/rdma_transport.cpp · RdmaTransport::submitTransferTask (flush_pending_slices, kSubmitWatermark)](https://github.com/kvcache-ai/Mooncake/blob/b5e7c879815b694bc5862431e23d895c112516e0/mooncake-transfer-engine/src/transport/rdma_transport/rdma_transport.cpp), [mooncake-transfer-engine/src/topology.cpp · preferred_hca](https://github.com/kvcache-ai/Mooncake/blob/b5e7c879815b694bc5862431e23d895c112516e0/mooncake-transfer-engine/src/topology.cpp)
+- Use in training: Spread cross-node weight distribution (trainer->rollout servers) and KV movement across multiple NICs to aggregate bandwidth
+- Pitfalls: Pick NICs on the same PCIe switch/NUMA node as the GPU for fast P2P DMA (topology-preferred HCA)
+- Pitfalls: Need a unit design that retries the whole range when one slice fails
 
 ```
 const size_t kBlockSize = globalConfig().slice_size;

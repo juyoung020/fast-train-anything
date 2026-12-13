@@ -1,15 +1,17 @@
-# 어휘 차원을 TP 랭크로 나눈 로짓에서 최대·합·정답 로짓만 all-reduce해 전체 로짓 gather 없이 CE 계산 (`vocab-parallel-cross-entropy`)
+# CE on vocab-sharded TP logits: all-reduce only max, sum and target logit, no full logit gather (`vocab-parallel-cross-entropy`)
 
-- 분류: `parallelism-model`
-- 병목: `activation-memory`, `communication`
-- 사용 저장소: 1개
+- Category: `parallelism-model`
+- Bottleneck: `activation-memory`, `communication`
+- Repositories: 1
 
-## 사례
+Also known as: Compute CE from logits split along the vocabulary dimension across TP ranks by all-reducing only the max, sum and target logit, without gathering the full logits
+
+## Cases
 
 ### [NVIDIA/Megatron-LM](../../analyses/NVIDIA__Megatron-LM.md)
 
-- 근거: [megatron/core/ops/loss/cross_entropy.py · VocabParallelCrossEntropy (calculate_logits_max, exp_logits_inplace)](https://github.com/NVIDIA/Megatron-LM/blob/5dc6e1b14c65841679e3553ae4342781d56a219d/megatron/core/ops/loss/cross_entropy.py)
-- 학습에 쓰는 법: 큰 출력층을 여러 GPU에 나눌 때 통신량을 행당 스칼라 몇 개로.
+- Evidence: [megatron/core/ops/loss/cross_entropy.py · VocabParallelCrossEntropy (calculate_logits_max, exp_logits_inplace)](https://github.com/NVIDIA/Megatron-LM/blob/5dc6e1b14c65841679e3553ae4342781d56a219d/megatron/core/ops/loss/cross_entropy.py)
+- Use in training: When splitting a large output layer across GPUs, reduce communication to a few scalars per row.
 
 ```
 target_mask = (target < vocab_start_index) | (target >= vocab_end_index)

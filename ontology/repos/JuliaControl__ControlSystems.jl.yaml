@@ -4,12 +4,12 @@ commit: ed87b31bf2e7cccdf66f6ba2054e574ccc0405a8
 analyzed: 2026-12-12
 domains: [gnc-autopilot, optimal-control, ode-dae]
 relevance: partial
-summary: 줄리아 제어 툴박스(LTI 해석·설계·시뮬). 주파수 응답을 Hessenberg 분해 1회 + 주파수마다 O(n²) 시프트 풀이로, 선형 시뮬은 B·u 를 한 번의 GEMM 으로 묶고 작업공간을 재사용한다.
+summary: Julia control toolbox (LTI analysis, design, simulation). Frequency response via one Hessenberg decomposition + O(n²) shifted solves per frequency; linear simulation batches B·u into one GEMM and reuses workspaces.
 speed_claims: []
 techniques:
   - id: hessenberg-shifted-solve
     new: false
-    name: A 를 Hessenberg 로 한 번 분해, 주파수마다 (A-wI)\B 를 Givens 로 O(n²) 풀이
+    name: Decompose A to Hessenberg once, solve (A-wI)\B per frequency in O(n²) with Givens
     category: linear-algebra
     bottlenecks: [algorithmic-complexity]
     evidence:
@@ -24,12 +24,12 @@ techniques:
           mul!(Ri, C, Bc, -1, 1)
     effect: null
     pitfalls:
-      - "hessenberg 미지원 행렬 타입은 freqresp_nohess 로 대체(예외 타입이 줄리아 버전마다 다름)"
-      - "C 를 미리 complex 로 바꿔 mul! 할당을 없앰"
-    training_use: 같은 행렬에 여러 시프트·파라미터로 반복 풀이(주파수 스윕, 다중 dt 이산화)할 때 분해를 한 번만 하고 시프트 풀이만 반복.
+      - "matrix types without hessenberg support fall back to freqresp_nohess (exception type differs across Julia versions)"
+      - "convert C to complex beforehand to remove mul! allocations"
+    training_use: When repeatedly solving the same matrix with many shifts/parameters (frequency sweeps, multi-dt discretization), decompose once and repeat only shifted solves.
   - id: batched-input-gemm-recurrence
     new: false
-    name: 선형 재귀 x[k+1]=A x[k]+B u[k] 에서 B·u 전체를 GEMM 한 번으로 먼저 계산
+    name: In the linear recurrence x[k+1]=A x[k]+B u[k], compute all of B·u first with one GEMM
     category: linear-algebra
     bottlenecks: [launch-overhead, memory-roundtrip]
     evidence:
@@ -42,11 +42,11 @@ techniques:
       end
     effect: null
     pitfalls:
-      - "입력이 상태 피드백 함수 u(x,t) 면 미리 묶을 수 없음(별도 경로)"
-    training_use: 개방루프 입력이 정해진 선형 모델 롤아웃(대리모델·MPC 예측)은 입력항을 한 번의 행렬곱으로, 상태 재귀만 순차로.
+      - "if input is a state-feedback function u(x,t) it can't be prebatched (separate path)"
+    training_use: For linear model rollouts with fixed open-loop inputs (surrogates, MPC prediction), do the input term as one matmul and only the state recurrence sequentially.
   - id: reusable-workspace-inplace
     new: false
-    name: lsim!/bodemag! 용 작업공간 객체를 미리 만들어 재사용(스레드당 하나)
+    name: Prebuild and reuse workspace objects for lsim!/bodemag! (one per thread)
     category: memory-layout
     bottlenecks: [memory-capacity, wallclock-eval-cost]
     evidence:
@@ -58,11 +58,11 @@ techniques:
       Note: for threaded applications, create one workspace object per thread.
     effect: null
     pitfalls:
-      - "스레드 간 공유 금지"
-    training_use: 반복 평가(최적화 내부 시뮬)에서 출력 버퍼를 사전 할당해 GC 를 없앤다.
+      - "do not share across threads"
+    training_use: Preallocate output buffers in repeated evaluations (sims inside optimization) to eliminate GC.
   - id: precompile-workload
     new: false
-    name: PrecompileTools 로 bode/step/feedback/minreal 등 대표 호출 사전 컴파일
+    name: Precompile representative calls like bode/step/feedback/minreal via PrecompileTools
     category: jit-compilation
     bottlenecks: [recompilation]
     evidence:
@@ -71,12 +71,12 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 첫 호출 컴파일 지연 제거.
+    training_use: Removes first-call compile latency.
 verification:
   - kind: unit
     path: lib/ControlSystemsBase/test
-    desc: 해석·설계 함수 단위 테스트
+    desc: unit tests of analysis and design functions
 benchmark_method: []
 anti_patterns: []
 notes:
-  - "ltitr 는 similar 로 버퍼를 만들어 CuArray 도 받도록 함(주석)"
+  - "ltitr builds buffers with similar so it also accepts CuArray (comment)"

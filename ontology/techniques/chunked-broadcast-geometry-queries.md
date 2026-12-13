@@ -1,16 +1,18 @@
-# 점×면 브로드캐스트 계산을 메모리 상한(약 5e5 원소) 크기 덩어리로 나눠 처리 (`chunked-broadcast-geometry-queries`)
+# Split point x face broadcast computation into chunks under a memory cap (~5e5 elements) (`chunked-broadcast-geometry-queries`)
 
-- 분류: `memory-layout`
-- 병목: `memory-capacity`, `python-overhead`
-- 사용 저장소: 1개
+- Category: `memory-layout`
+- Bottleneck: `memory-capacity`, `python-overhead`
+- Repositories: 1
 
-## 사례
+Also known as: Point x face broadcast computation split into chunks sized by a memory cap (~5e5 elements)
+
+## Cases
 
 ### [LSDOlab/lsdo_geo](../../analyses/LSDOlab__lsdo_geo.md)
 
-- 근거: [lsdo_geo/core/geometry/signed_distance.py · compute_solid_angles_3d](https://github.com/LSDOlab/lsdo_geo/blob/a52d21599ddf41c970a4df10caaa28ed4f27bd85/lsdo_geo/core/geometry/signed_distance.py)
-- 학습에 쓰는 법: 대형 배치 브로드캐스트 연산은 중간 텐서 크기로 덩어리 크기를 정해 메모리 폭발 없이 벡터화 유지.
-- 함정: 공간 자료구조(BVH 등) 없이 O(점×면) 전수 계산
+- Evidence: [lsdo_geo/core/geometry/signed_distance.py · compute_solid_angles_3d](https://github.com/LSDOlab/lsdo_geo/blob/a52d21599ddf41c970a4df10caaa28ed4f27bd85/lsdo_geo/core/geometry/signed_distance.py)
+- Use in training: For large batched broadcast ops, size chunks by intermediate tensor size to stay vectorized without memory blowup.
+- Pitfalls: Brute-force O(points x faces) without spatial data structures (BVH etc.)
 
 ```
 chunk_size = max(1, min(100, int(5e5 // max(len(faces), 1))))

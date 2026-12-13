@@ -4,12 +4,12 @@ commit: 33b6435578e7f2fc4e2cc49c186ccf19a3a9616d
 analyzed: 2026-12-12
 domains: [surrogate-uq, aircraft-design, math-optimization]
 relevance: partial
-summary: 비침투 다항식 혼돈 전개(PCE) 대리모델로 불확실성(평균·분산·Sobol·CVaR)을 추정하는 NASA 연구 코드. OpenMDAO 컴포넌트로 감싸 최적화 루프 안에서 UQ 통계를 미분 가능하게 쓰며, 계수가 응답에 선형이라 야코비안을 셋업 때 상수로 선언한다.
+summary: NASA research code that estimates uncertainty (mean, variance, Sobol, CVaR) with non-intrusive polynomial chaos expansion (PCE) surrogates. Wrapped as OpenMDAO components so UQ statistics are used differentiably inside an optimization loop, and since the coefficients are linear in the response the Jacobian is declared as a constant at setup.
 speed_claims: []
 techniques:
   - id: polynomial-chaos-surrogate
     new: false
-    name: 고비용 해석 대신 PCE 대리모델 - 샘플 응답에 직교 다항식 기저를 최소제곱으로 맞춰 평균(0차 계수)·분산·Sobol 지수를 계수에서 바로 계산
+    name: A PCE surrogate instead of costly analysis - fit an orthogonal polynomial basis to sample responses by least squares and compute the mean (0th coefficient), variance and Sobol indices directly from the coefficients
     category: model-reduction
     bottlenecks: [wallclock-eval-cost, sample-efficiency]
     evidence:
@@ -22,11 +22,11 @@ techniques:
       matrix_coeffs = solve(basis_transform, np.dot(var_basis_T, responses))
     effect: null
     pitfalls:
-      - 정규방정식(XᵀX) 풀이는 조건수를 제곱 — 코드가 조건수 20 초과 시 경고만 냄
-    training_use: 도메인 무작위화 파라미터에 대한 성능 통계를 몬테카를로 대신 소수 샘플 + PCE 로 추정(정책 강건성 평가 비용 절감)
+      - Solving the normal equations (XᵀX) squares the condition number - the code only warns above condition number 20
+    training_use: Estimate performance statistics over domain-randomization parameters with a few samples + PCE instead of Monte Carlo (cutting policy-robustness evaluation cost)
   - id: constant-linear-jacobian-declare
     new: false
-    name: 출력이 입력에 선형인 컴포넌트는 야코비안 (XᵀX)⁻¹Xᵀ 를 setup 때 상수 val 로 한 번 선언, compute_partials 생략
+    name: For components whose output is linear in the input, declare the Jacobian (XᵀX)⁻¹Xᵀ once as a constant val at setup and skip compute_partials
     category: differentiation
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -37,11 +37,11 @@ techniques:
           val=np.dot(np.linalg.inv(self._basis_transform), self._var_basis_T))
     effect: null
     pitfalls:
-      - 명시적 inv 사용(수치적으로는 분해 재사용이 안전)
-    training_use: 선형 후처리(정규화·평균·통계)의 미분은 상수로 미리 계산해 매 반복 재계산 제거
+      - Uses an explicit inv (reusing a factorization is numerically safer)
+    training_use: Precompute derivatives of linear post-processing (normalization, mean, statistics) as constants to remove per-iteration recomputation
   - id: stepwise-term-selection
     new: false
-    name: 단계적 회귀·후진 제거(alpha_out 0.15)·최적 부분집합으로 PCE 항 수를 줄여 과적합·샘플 수 감소
+    name: Reduce the number of PCE terms with stepwise regression, backward elimination (alpha_out 0.15) and best subset to cut overfitting and sample count
     category: model-reduction
     bottlenecks: [sample-efficiency]
     evidence:
@@ -50,18 +50,18 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - 매 후보마다 solve_coeffs 재호출(정규방정식 반복)
-    training_use: 대리모델 특징·기저 선택을 통계 검정으로 줄여 필요한 시뮬 샘플 수를 낮춤
+      - Calls solve_coeffs again for every candidate (repeated normal equations)
+    training_use: Reduce surrogate feature and basis selection by statistical tests to lower the number of sim samples needed
 verification:
   - kind: unit
     path: uqpce/pce/tests
-    desc: PCE 통계·변수 분포 단위 테스트, examples/GMM/sample_verify.py 표본 검증
+    desc: Unit tests of PCE statistics and variable distributions, sample verification with examples/GMM/sample_verify.py
 benchmark_method: []
 anti_patterns:
-  - desc: evaluate_points 가 샘플마다 파이썬 루프로 lambdify 함수 호출, 크기 판정을 위해 첫 샘플을 3번 평가
+  - desc: evaluate_points calls the lambdify function in a Python loop per sample and evaluates the first sample 3 times to decide the size
     evidence: uqpce/pce/_helpers.py evaluate_points
-  - desc: 정규방정식 + 명시적 역행렬로 계수·야코비안 계산(QR/lstsq 대비 조건수 제곱)
+  - desc: Coefficients and Jacobian computed with normal equations + an explicit inverse (squared condition number versus QR/lstsq)
     evidence: uqpce/pce/_helpers.py solve_coeffs, uqpce/mdao/coeffcomp.py
 notes:
-  - mpi4py 가 있으면 rank·size 를 잡아 관리자/작업자 구분(is_manager) — 분산 사용 범위는 파일별
-  - 속도 수치 발표 없음
+  - If mpi4py is present it gets rank and size and distinguishes manager/worker (is_manager) - the scope of distributed use varies by file
+  - No speed figures published

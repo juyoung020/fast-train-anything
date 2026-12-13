@@ -4,12 +4,12 @@ commit: 58fb4d5d6c4247c0a41ebe2b40e347c798af519e
 analyzed: 2026-12-12
 domains: [radar-sensing]
 relevance: partial
-summary: 오픈소스 10.5 GHz PLFM 위상배열 레이더(AERIS-10) 하드웨어·펌웨어. 학습과 직접 관련은 없으나 FPGA 신호처리 체인의 비트 정확 파이썬 공동 시뮬레이션·형식 검증·고정소수점 FFT 설계가 검증 방법 참고가 된다.
+summary: Open-source 10.5 GHz PLFM phased-array radar (AERIS-10) hardware and firmware. Not directly related to training, but the bit-accurate Python co-simulation of the FPGA signal-processing chain, formal verification and fixed-point FFT design are useful references for verification methods.
 speed_claims: []
 techniques:
   - id: bit-accurate-python-golden-model
     new: false
-    name: RTL 고정소수점 연산을 파이썬 정수로 그대로 흉내 낸 비트 정확 참조 모델로 공동 시뮬레이션
+    name: Co-simulation with a bit-accurate reference model that mimics the RTL fixed-point arithmetic exactly in Python integers
     category: verification
     bottlenecks: [correctness-risk]
     evidence:
@@ -23,11 +23,11 @@ techniques:
       All operations use Python integers to match Verilog's exact bit-level behavior.
     effect: null
     pitfalls:
-      - "NCO의 LFSR 위상 디더링·CDC 지연 때문에 DDC는 비트 일치가 아니라 상관·RMS 임계값 + 교차상관 자동 정렬로 비교"
-    training_use: GPU 포팅 커널의 정답 모델을 원본 연산 순서·정밀도 그대로 재현해 두고, 비결정 요소(난수·지연)는 통계 지표로 별도 비교.
+      - "Because of the NCO's LFSR phase dithering and CDC delay, the DDC is compared not bit-exactly but with correlation/RMS thresholds + automatic cross-correlation alignment"
+    training_use: Reproduce the golden model of a GPU-ported kernel with the original operation order and precision, and compare non-deterministic elements (random numbers, delays) separately with statistical metrics.
   - id: iterative-butterfly-twiddle-rom
     new: false
-    name: 단일 나비 반복 FFT + 1/4파 트위들 ROM + 2의 거듭제곱 보폭을 시프트로
+    name: Single-butterfly iterative FFT + quarter-wave twiddle ROM + power-of-two strides as shifts
     category: memory-layout
     bottlenecks: [memory-capacity, instruction-throughput]
     evidence:
@@ -39,10 +39,10 @@ techniques:
       of general multiply, since the stride is always a power of 2.
     effect: null
     pitfalls: []
-    training_use: 대칭성으로 테이블 크기를 1/4로 줄이고 2의 거듭제곱 인덱싱은 곱 대신 시프트 — GPU 테이블 보간·상수 메모리 절약에도 같은 원리.
+    training_use: Symmetry cuts the table size to 1/4 and power-of-two indexing uses shifts instead of multiplies - the same principle saves GPU table interpolation and constant memory.
   - id: formal-verification-cdc
     new: false
-    name: SymbiYosys 형식 검증으로 클록 도메인 교차·제어 FSM 속성 증명
+    name: Prove clock-domain-crossing and control-FSM properties with SymbiYosys formal verification
     category: verification
     bottlenecks: [correctness-risk]
     evidence:
@@ -52,18 +52,18 @@ techniques:
         symbol: fv_doppler_processor
     effect: null
     pitfalls: []
-    training_use: 비동기 파이프라인(수집·학습 스레드 핸드셰이크) 같은 동시성 로직은 테스트보다 속성 검증이 효과적이라는 참고.
+    training_use: A reference that concurrency logic such as asynchronous pipelines (collector/learner thread handshakes) is better covered by property verification than by tests.
 verification:
   - kind: reference-parity
     path: 9_Firmware/9_2_FPGA/tb/cosim/compare.py
-    desc: RTL 시뮬 CSV vs 비트 정확 파이썬 모델(정합 필터·도플러는 compare_mf.py·compare_doppler.py), 골든 생성기 gen_*_golden.py
+    desc: RTL sim CSV vs bit-accurate Python model (matched filter and Doppler via compare_mf.py and compare_doppler.py), golden generators gen_*_golden.py
   - kind: static-analysis
     path: 9_Firmware/9_2_FPGA/formal
-    desc: SymbiYosys(.sby) 형식 검증
+    desc: SymbiYosys (.sby) formal verification
   - kind: unit
     path: 9_Firmware/9_1_Microcontroller/tests
-    desc: 마이크로컨트롤러 펌웨어 호스트 테스트(shims), cross_layer 계약 검사
+    desc: Microcontroller firmware host tests (shims), cross_layer contract checks
 benchmark_method: []
 anti_patterns: []
 notes:
-  - 별 27,643개지만 대부분 하드웨어(회로도·안테나 openEMS 시뮬). 학습 고속화 기법은 없음, 검증 방법만 partial.
+  - 27,643 stars, but mostly hardware (schematics, antenna openEMS simulation). No training-speedup techniques, only the verification method is partial.

@@ -1,18 +1,20 @@
-# 추론 전 어댑터를 기반 가중치에 병합해 추가 지연 0 (`merge-adapter-for-inference`)
+# Merge adapters into base weights before inference: zero extra latency (`merge-adapter-for-inference`)
 
-- 분류: `memory-saving`
-- 병목: `latency-bound`, `launch-overhead`
-- 사용 저장소: 1개
+- Category: `memory-saving`
+- Bottleneck: `latency-bound`, `launch-overhead`
+- Repositories: 1
 
-## 사례
+Also known as: Merge adapters into base weights before inference for zero added latency
+
+## Cases
 
 ### [huggingface/peft](../../analyses/huggingface__peft.md)
 
-- 근거: [src/peft/tuners/lora/layer.py · Linear.merge](https://github.com/huggingface/peft/blob/4461435226634ddd12b788d5a28cad6cb0f9c412/src/peft/tuners/lora/layer.py), [src/peft/tuners/lora/layer.py · Linear.get_delta_weight](https://github.com/huggingface/peft/blob/4461435226634ddd12b788d5a28cad6cb0f9c412/src/peft/tuners/lora/layer.py)
-- 학습에 쓰는 법: 학습 끝난 정책을 배포·평가 롤아웃에 쓸 때 병합본으로 돌린다
-- 함정: CPU 의 bf16/fp16 matmul 이 느려 병합 때만 fp32 로 올렸다 내림
-- 함정: safe_merge=True 는 새 텐서에 병합 후 NaN 검사 — 느리지만 기반 가중치 보호
-- 함정: 4비트 기반은 역양자화→병합→재양자화로 반올림 오차가 생김
+- Evidence: [src/peft/tuners/lora/layer.py · Linear.merge](https://github.com/huggingface/peft/blob/4461435226634ddd12b788d5a28cad6cb0f9c412/src/peft/tuners/lora/layer.py), [src/peft/tuners/lora/layer.py · Linear.get_delta_weight](https://github.com/huggingface/peft/blob/4461435226634ddd12b788d5a28cad6cb0f9c412/src/peft/tuners/lora/layer.py)
+- Use in training: Run the merged model when using a trained policy for deployment/eval rollouts
+- Pitfalls: CPU bf16/fp16 matmul is slow, so upcast to fp32 only during merge and downcast back
+- Pitfalls: safe_merge=True merges into a new tensor then checks for NaN — slower but protects base weights
+- Pitfalls: 4-bit bases go dequantize→merge→requantize, introducing rounding error
 
 ```
 cast_to_fp32 = device.type == "cpu" and (dtype == torch.float16 or dtype == torch.bfloat16)

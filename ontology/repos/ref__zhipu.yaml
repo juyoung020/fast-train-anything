@@ -4,39 +4,39 @@ source_kind: doc
 analyzed: 2026-12-12
 domains: [llm-training, distributed-training]
 relevance: core
-summary: Zhipu(Z.ai) GLM-4.5 보고서 학습·RL 인프라 문서 전용 기법(slime 코드는 THUDM/slime 별도 영역).
+summary: Document-only techniques of training and RL infrastructure from the Zhipu (Z.ai) GLM-4.5 report (the slime code is a separate area, THUDM/slime).
 speed_claims: []
 techniques:
   - id: batch-size-token-warmup
     new: false
-    name: 배치를 첫 500B 토큰 동안 16M→64M 토큰으로 증가
+    name: Increase the batch from 16M to 64M tokens over the first 500B tokens
     category: hyperparameter-optimization
     bottlenecks: [sample-efficiency]
     evidence: [{path: "https://arxiv.org/abs/2508.06471", symbol: "batch size warmup"}]
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: Muon(업데이트 RMS 0.2) 사전학습과 함께.
+    training_use: Together with Muon (update RMS 0.2) pretraining.
   - id: fp8-rollout-bf16-train
     new: false
-    name: 학습은 BF16, 롤아웃은 매 정책 갱신 때 블록 FP8 양자화한 가중치로
+    name: Train in BF16, with rollouts using weights block-FP8-quantized at every policy update
     category: low-precision-training
     bottlenecks: [tail-latency, memory-bandwidth]
     evidence: [{path: "https://arxiv.org/abs/2508.06471", symbol: "slime mixed precision"}]
     excerpt: null
     effect: null
-    pitfalls: ["학습-추론 확률 불일치 증가 — IS 보정 필요"]
-    training_use: 롤아웃 처리량 상승.
+    pitfalls: ["Training-inference probability mismatch grows - IS correction needed"]
+    training_use: Raise rollout throughput.
   - id: colocated-sync-vs-disaggregated-async
     new: false
-    name: 수학·코드 RL 은 공존 동기, agentic(SWE) RL 은 분리 비동기로 과제별 배치 모드 선택
+    name: Choose a placement mode per task - colocated synchronous for math and code RL, separated asynchronous for agentic (SWE) RL
     category: scheduling-batching
     bottlenecks: [gpu-idle, tail-latency]
     evidence: [{path: "https://arxiv.org/abs/2508.06471", symbol: slime}]
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 환경 지연이 긴 과제만 비동기로.
+    training_use: Make only tasks with long environment latency asynchronous.
 verification: []
 benchmark_method: []
 anti_patterns: []

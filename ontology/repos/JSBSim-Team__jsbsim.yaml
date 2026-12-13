@@ -4,12 +4,12 @@ commit: 7a99f438711842fc86231ab6e3be37e184359b73
 analyzed: 2026-12-12
 domains: [flight-dynamics, gnc-autopilot]
 relevance: core
-summary: XML 데이터 구동 6자유도 비행 동역학 C++ 라이브러리(파이썬 바인딩). 단일 기체 CPU 스칼라 실행이 기본이며, GPU 이식(우리 jsbsim-f16-cuda)의 정답 기준. 모델별 실행 주기, 함수 상수 접기·값 캐시, 선형 탐색 표 보간, AB2/AB3 적분을 쓴다.
+summary: XML data-driven 6-DOF flight dynamics C++ library (Python bindings). Defaults to single-aircraft scalar CPU execution and is the ground truth for GPU ports (our jsbsim-f16-cuda). Uses per-model execution rates, function constant folding and value caching, linear-search table interpolation and AB2/AB3 integration.
 speed_claims: []
 techniques:
   - id: multirate-model-scheduling
     new: false
-    name: 모델·FCS 채널별 실행 주기(rate, execrate)로 N 프레임마다만 실행
+    name: Run each model/FCS channel only every N frames via its execution rate (rate, execrate)
     category: divergence
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -24,11 +24,11 @@ techniques:
       return true;
     effect: null
     pitfalls:
-      - GPU 이식 시 개체마다 위상이 같아야 분기 발산이 없음(전체 같은 프레임 카운터 쓰면 균일)
-    training_use: 느린 하위시스템(엔진 열역학·대기)을 낮은 주기로 — 배치 GPU 에선 프레임 번호 기반 마스크로 워프 균일 유지
+      - in a GPU port all instances need the same phase to avoid branch divergence (a shared frame counter keeps it uniform)
+    training_use: Run slow subsystems (engine thermodynamics, atmosphere) at lower rates — on batched GPU keep warps uniform with frame-number-based masks
   - id: constant-folding-functions
     new: false
-    name: XML 함수 트리에서 상수 인자 연산을 로드 시 상수로 치환 + 값 캐시
+    name: Replace constant-argument ops in the XML function tree with constants at load time + value caching
     category: codegen
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -36,10 +36,10 @@ techniques:
         symbol: "Optimize functions applied on constant parameters ... replacing them by their constant result / cacheValue"
     effect: null
     pitfalls: []
-    training_use: 데이터 구동 모델(표·식 트리)을 GPU 코드로 생성할 때 상수 부분식을 미리 접어 커널 연산 감소
+    training_use: When generating GPU code from data-driven models (tables, expression trees), pre-fold constant subexpressions to cut kernel ops
   - id: table-interp-search
     new: false
-    name: 표 보간은 선형 탐색(O(n)) + 끝점 클램프(외삽 없음)
+    name: Table interpolation by linear search (O(n)) + endpoint clamping (no extrapolation)
     category: memory-layout
     bottlenecks: [algorithmic-complexity, branch-divergence]
     evidence:
@@ -52,12 +52,12 @@ techniques:
       while (Data[2*r] < key) r++;
     effect: null
     pitfalls:
-      - GPU 에서 선형 탐색은 개체마다 반복 수가 달라 분기 발산 — 이분/균등격자 인덱스로 교체 필요(추정, 우리 이식판 기법 참조)
-      - 끝점 클램프 동작을 이식판에서도 똑같이 지켜야 비트 대조 통과
-    training_use: 표 기반 공력 이식 시 탐색 방식은 바꾸되 클램프·보간 공식은 그대로
+      - on GPU linear search diverges as iteration counts differ per instance — replace with binary/uniform-grid indexing (inferred, see our port's technique)
+      - the port must keep identical endpoint clamping to pass bitwise comparison
+    training_use: When porting table-based aero, change the search method but keep clamp and interpolation formulas
   - id: fixed-step-integration
     new: false
-    name: 고정 dt 다단계 적분(속도 AB2, 위치 AB3, 회전 Euler/Buss/국소 선형화)
+    name: Fixed-dt multistep integration (velocity AB2, position AB3, rotation Euler/Buss/local linearization)
     category: divergence
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -68,19 +68,19 @@ techniques:
       case eAdamsBashforth3: Integrand += (1/12.0)*dt*(23.0*ValDot[0] - 16.0*ValDot[1] + 5.0*ValDot[2]);
     effect: null
     pitfalls:
-      - 다단계법은 미분값 이력(dqPQRidot 등 5칸)을 상태로 들고 다녀야 하고 리셋 시 이력도 초기화해야 함
-    training_use: 다단계 AB 는 스텝당 미분 평가 1회 — RK4 대비 RHS 비용 1/4, 대신 이력 버퍼를 개체 상태에 포함
+      - multistep methods carry derivative history (5 slots like dqPQRidot) as state, and the history must be reset on reset
+    training_use: Multistep AB is one derivative evaluation per step — 1/4 the RHS cost of RK4, but the history buffer joins per-instance state
 verification:
   - kind: golden-trajectory
     path: check_cases/NASA_EOM_2015
-    desc: NASA EOM 2015(NESC) 검증 사례 스크립트
+    desc: NASA EOM 2015 (NESC) verification case scripts
   - kind: unit
     path: tests/
-    desc: 파이썬 unittest(CheckScripts·CheckTrim·TestChannelRate 등) + CTest, CI cpp-python-build·coverage
+    desc: Python unittest (CheckScripts, CheckTrim, TestChannelRate, etc.) + CTest, CI cpp-python-build and coverage
 benchmark_method: []
 anti_patterns:
-  - desc: 표 탐색이 선형 O(n) — 큰 표·대량 개체에 비효율
+  - desc: table search is linear O(n) — inefficient for large tables and many instances
     evidence: src/math/FGTable.cpp
 notes:
-  - 같은 배치에 없는 우리 저장소 juyoung020/jsbsim-f16-cuda 가 이 코드의 f16.xml 을 CUDA 로 옮긴 판(seed 메모 — JSBSim 1프로세스 122k frames/s 대비 GPU 2.95G frames/s)
-  - 저장소 자체 속도 수치 발표 없음
+  - our repo juyoung020/jsbsim-f16-cuda (not in this batch) ports this code's f16.xml to CUDA (seed note — JSBSim 122k frames/s per process vs GPU 2.95G frames/s)
+  - no speed numbers published by the repo itself

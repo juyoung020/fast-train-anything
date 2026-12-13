@@ -1,4 +1,4 @@
 # M-BSquared/CorvusGCS — relevance: none
-commit `cf47c0a9765796e4c0fe3f8f8395fed2eec50f08`. Rust(egui) 오프라인 지상국: 지도·HUD·센서 보정·파라미터·ULog/tlog 리뷰.
-학습·시뮬 계산 없음. 참고 기법: `src/tools/src/soak.rs` 소크 실행(10초마다 RSS·스레드·FD CSV, `--max-mb` 초과 시 종료코드 2, soak-memory-cap-test 새 기법), `.opencode/agents/perf.md` 의 "측정 먼저 → 원인 → 최소 수정 → 같은 측정으로 증명, 고정 가능한 수치는 테스트로" 규칙(pin-gain-with-test 새 기법), 배포 프로파일로만 측정.
-출처: https://github.com/M-BSquared/CorvusGCS/blob/cf47c0a9765796e4c0fe3f8f8395fed2eec50f08/.opencode/agents/perf.md , https://github.com/M-BSquared/CorvusGCS/blob/cf47c0a9765796e4c0fe3f8f8395fed2eec50f08/src/tools/src/soak.rs
+commit `cf47c0a9765796e4c0fe3f8f8395fed2eec50f08`. Rust (egui) offline ground station: map, HUD, sensor calibration, parameters, ULog/tlog review.
+No training or simulation computation. Techniques for reference: `src/tools/src/soak.rs` soak run (CSV of RSS, threads and FDs every 10 s, exit code 2 if `--max-mb` is exceeded, soak-memory-cap-test new technique), the rule in `.opencode/agents/perf.md` "measure first → cause → minimal fix → prove with the same measurement, pin fixable numbers with a test" (pin-gain-with-test new technique), measured only with the release profile.
+Source: https://github.com/M-BSquared/CorvusGCS/blob/cf47c0a9765796e4c0fe3f8f8395fed2eec50f08/.opencode/agents/perf.md , https://github.com/M-BSquared/CorvusGCS/blob/cf47c0a9765796e4c0fe3f8f8395fed2eec50f08/src/tools/src/soak.rs

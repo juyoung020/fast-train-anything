@@ -4,12 +4,12 @@ commit: 8c07d68f8508b722b903f366dc6a84efb2e086ef
 analyzed: 2026-12-12
 domains: [edge-deploy, cpu-simd]
 relevance: partial
-summary: Baidu 경량 추론 엔진(ARM·OpenCL·여러 NPU). 2026-04 이후 활동이 거의 없다. ARM GEMM은 실행 시 감지한 코어 종류(A53/A35/A73)별로 다른 마이크로커널(8x12, 6x8, 4x8)과 패킹을 고르고, prfm 프리페치·LLC 크기 기반 N 블록·활성 함수 에필로그 융합을 쓴다.
+summary: Baidu lightweight inference engine (ARM, OpenCL, several NPUs). Almost no activity since 2026-04. The ARM GEMM picks different microkernels (8x12, 6x8, 4x8) and packing per core type (A53/A35/A73) detected at runtime, and uses prfm prefetch, LLC-size-based N blocking and activation-function epilogue fusion.
 speed_claims: []
 techniques:
   - id: core-type-kernel-dispatch
     new: false
-    name: 실행 시 감지한 ARM 코어 종류(A53·A35·A73)마다 다른 GEMM 마이크로커널·패킹 선택
+    name: Choose a different GEMM microkernel and packing per ARM core type (A53, A35, A73) detected at runtime
     category: simd-intrinsics
     bottlenecks: [instruction-throughput, register-pressure]
     evidence:
@@ -24,12 +24,12 @@ techniques:
           sgemm_prepacked_6x8_a53(...);
     effect: null
     pitfalls:
-      - 코어 감지가 틀리면 장시간 실행에서 충돌한 사례 주석(has_a53_valid) — 감지 실패 시 안전한 기본 커널로
-      - big.LITTLE 에서 스레드가 다른 코어로 옮겨지면 선택한 커널이 그 코어에 최적이 아님(추정)
-    training_use: CPU 커널을 코어 마이크로아키텍처별로 나누고 감지 실패 시 보수적 판으로 폴백
+      - Comment on a case where wrong core detection crashed in long runs (has_a53_valid) - fall back to a safe default kernel when detection fails
+      - On big.LITTLE, if a thread migrates to another core the selected kernel is not optimal for that core (inferred)
+    training_use: Split CPU kernels by core microarchitecture and fall back to a conservative version when detection fails
   - id: software-prefetch-distance
     new: false
-    name: 패킹 루프에서 다음 8행의 두 캐시라인을 prfm pldl1keep으로 미리 당김
+    name: In the packing loop, prefetch two cache lines of the next 8 rows with prfm pldl1keep
     category: cache-blocking
     bottlenecks: [cache-miss, memory-bandwidth]
     evidence:
@@ -42,11 +42,11 @@ techniques:
       ...
     effect: null
     pitfalls:
-      - 하드웨어 프리페처가 잘 잡는 순차 접근에선 이득 작음 — 여러 행을 동시에 걸을 때 유효
-    training_use: 여러 개체 상태 배열을 동시에 훑는 CPU 루프에서 다음 캐시라인을 명시적으로 프리페치
+      - Little gain on sequential access that the hardware prefetcher handles well - effective when walking several rows at once
+    training_use: Explicitly prefetch the next cache line in CPU loops that sweep several entity-state arrays at once
   - id: cache-size-tile-selection
     new: false
-    name: LLC 크기(감지 실패 시 512KB)로 N 방향 블록(x_block) 결정
+    name: Decide the N-direction block (x_block) from the LLC size (512KB if detection fails)
     category: cache-blocking
     bottlenecks: [cache-miss]
     evidence:
@@ -57,10 +57,10 @@ techniques:
       for (unsigned int x0 = 0; x0 < N; x0 += x_block) {
     effect: null
     pitfalls: []
-    training_use: 캐시 크기를 못 읽는 장비용 기본값을 둔다
+    training_use: Provide defaults for devices where the cache size cannot be read
   - id: epilogue-fusion
     new: false
-    name: GEMM 출력 단계에서 relu/relu6/leaky relu 플래그로 활성 적용
+    name: Apply activation in the GEMM output stage with relu/relu6/leaky relu flags
     category: kernel-fusion
     bottlenecks: [memory-roundtrip]
     evidence:
@@ -70,14 +70,14 @@ techniques:
       int flag_act = 0x00;  // relu: 1, relu6: 2, leakey: 3
     effect: null
     pitfalls: []
-    training_use: Linear+활성을 한 커널로
+    training_use: Linear+activation in one kernel
 verification:
   - kind: unit
     path: lite/tests/math/
-    desc: sgemm 등 수학 커널 단위 테스트가 기준 구현과 비교
+    desc: Unit tests of math kernels such as sgemm compare against a reference implementation
 benchmark_method: []
 anti_patterns:
-  - desc: 커널 선택 분기에 특정 고객 충돌 회피 주석("fix xiaodu run crash") — 근본 원인 대신 분기 추가
+  - desc: A comment avoiding a specific customer crash in the kernel-selection branch ("fix xiaodu run crash") - added a branch instead of fixing the root cause
     evidence: lite/backends/arm/math/packed_sgemm.cc
 notes:
-  - 2026-04 이후 커밋 거의 없음 — 참고용
+  - Almost no commits since 2026-04 - for reference only

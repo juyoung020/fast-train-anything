@@ -1,14 +1,16 @@
-# Domino — 배치를 독립 조각으로 나눠 한 조각의 TP 통신을 다른 조각 계산과 겹침 (`tp-batch-split-overlap`)
+# Domino: split the batch into independent pieces, overlapping one piece's TP communication with another's compute (`tp-batch-split-overlap`)
 
-- 분류: `communication-overlap`
-- 병목: `communication`
-- 사용 저장소: 1개
+- Category: `communication-overlap`
+- Bottleneck: `communication`
+- Repositories: 1
 
-## 사례
+Also known as: Domino - split the batch into independent pieces and overlap one piece's TP communication with another's compute
+
+## Cases
 
 ### [ref/microsoft](../../analyses/ref__microsoft-zeropp-ulysses-domino.md)
 
-- 근거: [https://arxiv.org/abs/2409.15241 · Domino](https://arxiv.org/abs/2409.15241)
-- 효과: claim: Megatron-LM 대비 최대 1.3x; source: https://arxiv.org/abs/2409.15241; conditions: DGX-H100
-- 학습에 쓰는 법: TP 통신 숨기기.
+- Evidence: [https://arxiv.org/abs/2409.15241 · Domino](https://arxiv.org/abs/2409.15241)
+- Effect: claim: Up to 1.3x vs Megatron-LM; source: https://arxiv.org/abs/2409.15241; conditions: DGX-H100
+- Use in training: Hide TP communication.
 

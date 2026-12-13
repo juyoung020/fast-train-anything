@@ -4,29 +4,29 @@ source_kind: doc
 analyzed: 2026-12-12
 domains: [llm-training, distributed-training]
 relevance: core
-summary: Xiaomi MiMo 보고서의 RL 인프라(Seamless Rollout Engine)·MTP.
+summary: RL infrastructure (Seamless Rollout Engine) and MTP from the Xiaomi MiMo report.
 speed_claims: []
 techniques:
   - id: seamless-rollout-continuous-async-reward
     new: false
-    name: 연속 롤아웃 + 비동기 보상 계산 + 조기 종료로 동적 샘플링 GPU 유휴 제거
+    name: Continuous rollout + asynchronous reward computation + early termination to remove GPU idle in dynamic sampling
     category: async-pipelining
     bottlenecks: [gpu-idle, tail-latency]
     evidence: [{path: "https://arxiv.org/abs/2505.07608", symbol: "Seamless Rollout Engine"}]
     excerpt: null
-    effect: {claim: "학습 2.29배, 롤아웃 2.61배, 검증 1.96배, GPU 유휴 69.3%→27.7%", source: "https://arxiv.org/abs/2505.07608", conditions: "256 H20"}
+    effect: {claim: "Training 2.29x, rollout 2.61x, validation 1.96x, GPU idle 69.3% -> 27.7%", source: "https://arxiv.org/abs/2505.07608", conditions: "256 H20"}
     pitfalls: []
-    training_use: GRPO 동적 샘플링 시 유휴 감소.
+    training_use: Reduce idle in GRPO dynamic sampling.
   - id: mtp-speculative-rollout
     new: false
-    name: 사전학습 MTP 층을 롤아웃 추측 디코딩 초안으로(1층 수락률 약 90%)
+    name: Use the pretraining MTP layer as the rollout speculative-decoding draft (layer-1 acceptance rate about 90%)
     category: speculative-decoding
     bottlenecks: [latency-bound]
     evidence: [{path: "https://arxiv.org/abs/2505.07608", symbol: MTP}]
     excerpt: null
-    effect: {claim: "AIME24 수락률 1층 약 90%, 3층 75% 초과", source: "https://arxiv.org/abs/2505.07608", conditions: "MiMo-7B"}
+    effect: {claim: "AIME24 acceptance rate about 90% at layer 1, above 75% at layer 3", source: "https://arxiv.org/abs/2505.07608", conditions: "MiMo-7B"}
     pitfalls: []
-    training_use: RL 롤아웃 디코드 가속.
+    training_use: Speed up RL rollout decode.
 verification: []
 benchmark_method: []
 anti_patterns: []

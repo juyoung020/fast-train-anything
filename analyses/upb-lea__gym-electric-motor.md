@@ -1,25 +1,25 @@
 # upb-lea/gym-electric-motor
 
-## 개요
-전기 구동계(전원 → 컨버터 → 모터 → 기계 부하)를 ODE로 묶은 Gymnasium RL 환경. 연속(cont)·스위칭(finite) 제어, 전류·속도·토크 제어 과제. 단일 환경 numpy.
+## Overview
+A Gymnasium RL environment that ties an electric drive train (power source → converter → motor → mechanical load) into an ODE. Continuous (cont) and switching (finite) control, with current, speed and torque control tasks. Single environment, numpy.
 
-## 속도 주장
-없음.
+## Speed claims
+None.
 
-## 기법
-1. **상수 행렬 × 특징 벡터** (`permanent_magnet_synchronous_motor.py::_update_model`, `synchronous_motor.py::electrical_ode`): 파라미터 바뀔 때 행렬 1회 구성, 평가는 `np.matmul` 하나. 배치·GPU 포팅에 유리한 형태.
-2. **해석 야코비안 자동 전달** (`physical_systems.py::SCMLSystem.__init__`): `HAS_JACOBIAN`이면 LSODA/Radau/BDF에 jac.
-3. **Euler 하위 스텝 + nsteps==1 전용 경로** (`solvers.py::EulerSolver`).
-4. **미분 버퍼 재사용** (`_system_eq_placeholder`).
-5. **기준 신호 일괄 생성** (`subepisoded_reference_generator.py`).
+## Techniques
+1. **Constant matrix × feature vector** (`permanent_magnet_synchronous_motor.py::_update_model`, `synchronous_motor.py::electrical_ode`): build the matrix once when parameters change, and evaluation is a single `np.matmul`. A form that suits batch and GPU porting.
+2. **Automatic passing of the analytic Jacobian** (`physical_systems.py::SCMLSystem.__init__`): if `HAS_JACOBIAN`, jac is given to LSODA/Radau/BDF.
+3. **Euler substeps + a dedicated nsteps==1 path** (`solvers.py::EulerSolver`).
+4. **Reusing the derivative buffer** (`_system_eq_placeholder`).
+5. **Batch generation of reference signals** (`subepisoded_reference_generator.py`).
 
-## 검증·측정
-모듈별 pytest. 벤치 없음.
+## Verification and measurement
+Per-module pytest. No benchmark.
 
-## 반면교사
-스위칭 시점마다 파이썬 리스트 컴프리헨션 + integrate 호출.
+## Anti-patterns
+A Python list comprehension + an integrate call at every switching instant.
 
-## 출처
+## Sources
 - https://github.com/upb-lea/gym-electric-motor/blob/b474daf9cf1ef55e9161009cb06bb996072d0df0/src/gym_electric_motor/physical_systems/physical_systems.py
 - https://github.com/upb-lea/gym-electric-motor/blob/b474daf9cf1ef55e9161009cb06bb996072d0df0/src/gym_electric_motor/physical_systems/solvers.py
 - https://github.com/upb-lea/gym-electric-motor/blob/b474daf9cf1ef55e9161009cb06bb996072d0df0/src/gym_electric_motor/physical_systems/electric_motors/permanent_magnet_synchronous_motor.py

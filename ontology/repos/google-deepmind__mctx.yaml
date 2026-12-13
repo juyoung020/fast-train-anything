@@ -6,12 +6,12 @@ domains:
 - rl-algorithm
 - rl-system
 relevance: core
-summary: JAX 배치 MCTS(MuZero/Gumbel MuZero). 트리를 [B, num_simulations+1, A] 고정 배열로 미리 할당, 시뮬레이션 루프 fori_loop, 하강은 vmap 된 while_loop, Gumbel+sequential halving 으로 적은 시뮬레이션에서 정책 개선 보장.
+summary: JAX batched MCTS (MuZero/Gumbel MuZero). Tree preallocated as fixed [B, num_simulations+1, A] arrays, simulation loop as fori_loop, descent as vmapped while_loop, Gumbel + sequential halving guarantees policy improvement with few simulations.
 speed_claims: []
 techniques:
 - id: batched-preallocated-search-tree
   new: false
-  name: 노드 수 = num_simulations+1 로 트리 배열 사전 할당, UNVISITED 인덱스 마스크, batch_update 로 배치별 노드 쓰기
+  name: Preallocate tree arrays with nodes = num_simulations+1, UNVISITED index mask, per-batch node writes via batch_update
   category: memory-layout
   bottlenecks:
   - branch-divergence
@@ -23,10 +23,10 @@ techniques:
     symbol: search (fori_loop), simulate (vmap+while_loop), expand batch_update
   effect: null
   pitfalls: []
-  training_use: 탐색 기반 RL(AlphaZero류)을 가속기 배치로
+  training_use: Search-based RL (AlphaZero-style) batched on accelerators
 - id: gumbel-sequential-halving-search
   new: false
-  name: 루트에서 Gumbel-top-k 후보를 뽑고 sequential halving 으로 시뮬레이션 배분 → 시뮬레이션 수가 적어도 정책 개선
+  name: Sample Gumbel-top-k candidates at root and allocate simulations by sequential halving, improving policy even with few simulations
   category: algo-selection
   bottlenecks:
   - sample-efficiency
@@ -38,7 +38,7 @@ techniques:
     symbol: score_considered
   effect: null
   pitfalls: []
-  training_use: 시뮬레이션 예산을 크게 줄인 탐색 학습
+  training_use: Search-based training with a much smaller simulation budget
 verification: []
 benchmark_method: []
 anti_patterns: []

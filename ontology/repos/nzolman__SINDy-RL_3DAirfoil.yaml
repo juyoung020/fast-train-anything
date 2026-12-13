@@ -4,12 +4,12 @@ commit: 6fddeab44072468b50f42614a1515b6185317efb
 analyzed: 2026-12-12
 domains: [rl-algorithm, cfd, system-identification, reduced-order-model]
 relevance: core
-summary: SINDy-RL 을 3D NACA0012 돌풍 완화(m-AIA GPU CFD, 비공개)에 적용한 동반 코드. RLlib 없이 자체 PPO(PyTorch), 센서 POD 로 2모드 축소 후 SINDy 대리, 실제 에피소드 1회당 대리 단계 5회.
+summary: Companion code applying SINDy-RL to 3D NACA0012 gust alleviation (m-AIA GPU CFD, private). Its own PPO (PyTorch) without RLlib, a SINDy surrogate after reducing sensors to 2 modes by POD, and 5 surrogate steps per real episode.
 speed_claims: []
 techniques:
   - id: dyna-sparse-surrogate-env
     new: false
-    name: "실제 CFD 에피소드와 SINDy 대리 시뮬 단계를 번갈아(실제 1 대 대리 5)"
+    name: "Alternate real CFD episodes and SINDy surrogate sim steps (1 real to 5 surrogate)"
     category: model-reduction
     bottlenecks: [sample-efficiency, wallclock-eval-cost]
     evidence:
@@ -22,11 +22,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "제어 1회당 CFD 640 하위 스텝 — 실제 단계가 극히 비쌈"
-    training_use: 실제 시뮬 한 에피소드마다 대리 모델로 여러 번 정책을 갱신하고 새 데이터로 대리 모델을 재적합한다.
+      - "640 CFD substeps per control step - a real step is extremely expensive"
+    training_use: Update the policy many times on the surrogate model per real sim episode and refit the surrogate with the new data.
   - id: pod-observation-compression
     new: false
-    name: 고차원 센서 관측을 POD(SVD) 몇 모드(설정 2개)로 투영해 대리 동역학·정책 입력으로
+    name: Project high-dimensional sensor observations onto a few POD (SVD) modes (2 in the config) for the surrogate dynamics and policy input
     category: model-reduction
     bottlenecks: [algorithmic-complexity, sample-efficiency]
     evidence:
@@ -37,11 +37,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "모드 수가 너무 적으면 제어에 필요한 정보 손실"
-    training_use: 유동장·이미지 같은 고차원 관측을 선형 POD 계수로 줄여 대리 모델 식별을 가능하게 하고 정책 입력을 작게 만든다.
+      - "Too few modes lose information needed for control"
+    training_use: Reduce high-dimensional observations such as flow fields and images to linear POD coefficients to make surrogate identification possible and keep the policy input small.
   - id: bagged-ensemble-validation
     new: false
-    name: bagging SINDy 앙상블 20개(동역학·보상)
+    name: Bagging SINDy ensemble of 20 (dynamics and reward)
     category: verification
     bottlenecks: [correctness-risk]
     evidence:
@@ -52,14 +52,14 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 대리 모델 불확실성을 앙상블로 다룬다.
+    training_use: Handle surrogate-model uncertainty with an ensemble.
 verification:
   - kind: unit
     path: sindy/test_sindy.py
-    desc: SINDy 모델 테스트
+    desc: SINDy model tests
 benchmark_method: []
 anti_patterns:
-  - desc: "PPO 가 단일 환경 버퍼 기반(벡터화 없음) — CFD 가 병목이라 문제 안 되지만 대리 단계도 직렬(추정)"
+  - desc: "PPO is based on a single-environment buffer (no vectorization) - not a problem as CFD is the bottleneck, but surrogate steps are serial too (inferred)"
     evidence: ppo.py
 notes:
-  - "m-AIA 환경은 저장소에 없음"
+  - "The m-AIA environment is not in the repo"

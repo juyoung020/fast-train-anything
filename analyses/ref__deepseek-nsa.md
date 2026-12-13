@@ -1,5 +1,5 @@
 # Native Sparse Attention (arXiv 2502.11089)
-출처: https://arxiv.org/abs/2502.11089
-- 세 갈래: 압축(l=32, stride 16), 선택(블록 64, 16개 = 초기 1 + 지역 2 포함), 슬라이딩 창 512. 처음부터 학습 가능.
-- Triton 커널: GQA 그룹의 모든 쿼리 헤드를 SRAM 에 같이 로드(선택 KV 블록 공유), 그리드는 쿼리 위치, 내부 루프는 선택 블록.
-- 64k: forward 9.0배, backward 6.0배(FA2 대비, 실측). 디코드 11.6배는 메모리 접근량(65,536→5,632 토큰) 기반 기대치.
+Source: https://arxiv.org/abs/2502.11089
+- Three branches: compression (l=32, stride 16), selection (blocks of 64, 16 of them = 1 initial + 2 local included), and a sliding window of 512. Trainable from scratch.
+- Triton kernel: loads all query heads of a GQA group into SRAM together (sharing the selected KV blocks), the grid is the query position, and the inner loop is over selected blocks.
+- 64k: forward 9.0x, backward 6.0x (versus FA2, measured). The 11.6x for decode is an expectation based on memory access volume (65,536→5,632 tokens).

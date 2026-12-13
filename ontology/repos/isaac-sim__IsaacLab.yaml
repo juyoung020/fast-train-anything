@@ -4,32 +4,32 @@ commit: fc1f5ea4b6066913c85529761e748186f255189b
 analyzed: 2026-12-12
 domains: [rl-env, rl-system, robotics, gpu-simulation]
 relevance: core
-summary: NVIDIA 의 GPU 병렬 로봇 학습 프레임워크. 물리 백엔드(PhysX·Newton MJWarp·Kamino)를 바꿔 끼우고, env 스텝은 decimation 하위 스텝 루프 + 텐서 단위 매니저(보상·관측·종료)로 구성된다. 동기화 지점(nonzero, mask 인덱싱)을 주석으로 명시하고 우회 훅을 제공하며, 백엔드·작업별 FPS 를 CSV 로 기록·공개한다.
+summary: NVIDIA GPU-parallel robot learning framework. Physics backends (PhysX·Newton MJWarp·Kamino) are swappable, and env step consists of a decimation substep loop + tensor-level managers (reward·observation·termination). Sync points (nonzero, mask indexing) are documented in comments with bypass hooks, and per-backend/task FPS is recorded and published as CSV.
 speed_claims:
   - quote: "Isaac-Ant,runtime,,newton_mjwarp,none,4096,42,1000,843440.62"
     source: docs/source/_static/benchmarks/environment-performance.csv
     hardware: NVIDIA RTX PRO 6000 Blackwell Workstation Edition
     precision: unknown
     scale: "4096 envs, 1000 iterations"
-    step_definition: "env 스텝(정책 없음, runtime 워크로드) total_fps_mean"
+    step_definition: "env step (no policy, runtime workload) total_fps_mean"
     value: 843440.62
     unit: env-steps/s
     normalized: null
-    caveats: ["std 245,552, peak 1,439,267 — 변동 큼"]
+    caveats: ["std 245,552, peak 1,439,267 — high variance"]
   - quote: "Isaac-Ant,training,rsl_rl,newton_mjwarp,none,4096,42,50,548561.14"
     source: docs/source/_static/benchmarks/environment-performance.csv
     hardware: NVIDIA RTX PRO 6000 Blackwell Workstation Edition
     precision: unknown
-    scale: "4096 envs, rsl_rl 학습"
-    step_definition: "학습 포함 env 스텝"
+    scale: "4096 envs, rsl_rl training"
+    step_definition: "env step including training"
     value: 548561.14
     unit: env-steps/s
     normalized: null
-    caveats: ["같은 작업 isaacsim_physx 학습 304,265, newton_kamino 111,770"]
+    caveats: ["Same task training isaacsim_physx 304,265, newton_kamino 111,770"]
 techniques:
   - id: substeps-in-kernel
     new: false
-    name: decimation 하위 스텝을 물리 백엔드가 한 번의 호출로 처리할 수 있으면 위임
+    name: Delegate decimation substeps to the physics backend when it can handle them in one call
     category: kernel-structure
     bottlenecks: [launch-overhead, python-overhead]
     evidence:
@@ -41,11 +41,11 @@ techniques:
           self._apply_action(); self.scene.write_data_to_sim(); self.sim.step(render=False)
     effect: null
     pitfalls:
-      - render_interval < decimation 이면 env 스텝당 렌더가 여러 번 — 경고 출력
-    training_use: 정책 주기와 물리 주기를 분리하고 하위 스텝 루프를 파이썬 밖(백엔드)으로
+      - If render_interval < decimation, multiple renders per env step — prints a warning
+    training_use: Decouple policy rate from physics rate and move the substep loop out of Python (into the backend)
   - id: no-host-sync
     new: false
-    name: 리셋 마스크→인덱스의 nonzero 동기화를 명시하고 마스크 기반 리셋 훅(None 반환)으로 우회
+    name: Document the nonzero sync in reset mask→indices and bypass it via a mask-based reset hook (returning None)
     category: launch-sync
     bottlenecks: [host-sync]
     evidence:
@@ -56,11 +56,11 @@ techniques:
       # Tasks with backend-native mask reset support may override this hook and return None
     effect: null
     pitfalls:
-      - final_obs 캡처·RTX 리셋 재렌더가 켜져 있으면 인덱스가 필요해 우회 불가
-    training_use: 리셋을 마스크(where) 로 처리하면 매 스텝 GPU→CPU 동기화 1회를 없앤다
+      - If final_obs capture or RTX reset re-render is enabled, indices are needed and bypass is impossible
+    training_use: Handling resets via masks (where) removes one GPU→CPU sync per step
   - id: mask-instead-of-branch
     new: false
-    name: 히스토리 버퍼 첫 푸시 채움을 boolean 인덱싱 대신 torch.where(out=) 로 장치에서
+    name: Fill history buffer on first push on device with torch.where(out=) instead of boolean indexing
     category: divergence
     bottlenecks: [host-sync]
     evidence:
@@ -72,10 +72,10 @@ techniques:
       torch.where(mask, data.unsqueeze(0), self._buffer, out=self._buffer)
     effect: null
     pitfalls: []
-    training_use: 관측 히스토리·지연 버퍼에서 any()/불리언 인덱싱을 쓰지 않는다
+    training_use: Avoid any()/boolean indexing in observation history and delay buffers
   - id: size-adaptive-shift-strategy
     new: false
-    name: 링 버퍼 이동을 프레임 크기로 분기 — 작으면 cat 2커널(지연 지배), 크면 슬롯별 복사(대역폭 지배)
+    name: Branch ring buffer shifts on frame size — small uses 2-kernel cat (latency-bound), large uses per-slot copy (bandwidth-bound)
     category: memory-layout
     bottlenecks: [launch-overhead, memory-bandwidth]
     evidence:
@@ -89,11 +89,11 @@ techniques:
           # large frames are bandwidth bound: front-to-back slot copies move the least data
     effect: null
     pitfalls:
-      - 읽기 API 는 LIFO 이지만 내부 저장은 오래된 것이 index 0 — stacked 뷰가 무복사
-    training_use: 같은 연산도 크기에 따라 '실행 수 최소'와 '바이트 최소' 중 지배 병목에 맞춰 구현을 고른다
+      - Read API is LIFO but internal storage has the oldest at index 0 — stacked view is zero-copy
+    training_use: For the same op, pick fewest launches or fewest bytes depending on which bottleneck dominates at that size
   - id: preallocated-out-reductions
     new: false
-    name: 보상 항을 사전 할당 [N, terms] 버퍼에 out= 로 쓰고 sum(out=)·add_(alpha=dt) 로 할당 없는 합산, 가중치 0 항은 건너뜀
+    name: Write reward terms into a preallocated [N, terms] buffer with out= and sum allocation-free via sum(out=)·add_(alpha=dt); skip zero-weight terms
     category: memory-layout
     bottlenecks: [launch-overhead, memory-capacity]
     evidence:
@@ -106,34 +106,34 @@ techniques:
       self._episode_sum_buf.add_(self._step_reward, alpha=dt)
     effect: null
     pitfalls:
-      - 항마다 작은 커널이 여럿 — 항이 많으면 융합(jit/compile)이 더 이득(추정)
-    training_use: 보상·관측 매니저가 매 스텝 새 텐서를 만들지 않게 out= 와 in-place 를 쓴다
+      - Several small kernels per term — with many terms fusion (jit/compile) pays off more (estimated)
+    training_use: Use out= and in-place ops so reward/observation managers do not create new tensors each step
   - id: bench-record-provenance
     new: false
-    name: 작업×백엔드×워크로드별 FPS·VRAM·GPU 사용률·드라이버·git 커밋을 CSV 로 기록
+    name: Record FPS·VRAM·GPU utilization·driver·git commit per task×backend×workload to CSV
     category: measurement
     bottlenecks: [measurement-error]
     evidence:
       - path: docs/source/_static/benchmarks/environment-performance.csv
-        symbol: 헤더 total_fps_mean,total_fps_std,total_fps_peak,vram_*,gpu_util_*,git_commit
+        symbol: header total_fps_mean,total_fps_std,total_fps_peak,vram_*,gpu_util_*,git_commit
     excerpt: |
       benchmark_date_utc,...,num_envs,seed,measured_iterations,total_fps_mean,total_fps_std,total_fps_peak,vram_mean_gb,...,nvidia_driver_version,git_commit
     effect: null
     pitfalls:
-      - runtime(정책 없음)과 training 을 분리해 보고 — 섞으면 비교 불가
-    training_use: 시뮬 처리량과 학습 처리량을 따로, 평균·표준편차·최대와 장비 정보를 함께 남긴다
+      - Report runtime (no policy) and training separately — mixing makes comparison impossible
+    training_use: Record sim throughput and training throughput separately, with mean·std·max and hardware info
 verification:
   - kind: ci-perf-gate
     path: docs/source/developer-tools/benchmarking/run_benchmarks.rst
-    desc: 벤치마크 스크립트·마이크로 벤치 문서와 develop/release 성능 CSV 분리 기록
+    desc: Benchmark scripts, microbenchmark docs, and develop/release performance CSVs recorded separately
   - kind: unit
     path: source/isaaclab/test/
-    desc: 매니저·버퍼 단위 테스트
+    desc: Manager and buffer unit tests
 benchmark_method:
-  - "scripts/benchmarks/ 의 스크립트로 runtime(정책 없음)·training 워크로드를 같은 seed·num_envs 로 측정, 평균·표준편차·최대 FPS 와 VRAM·GPU 사용률 기록"
+  - "Scripts in scripts/benchmarks/ measure runtime (no policy) and training workloads with the same seed·num_envs, recording mean·std·max FPS plus VRAM and GPU utilization"
 anti_patterns:
-  - desc: render_interval 이 decimation 보다 작으면 스텝마다 렌더 반복 — 경고로 알림
+  - desc: When render_interval is smaller than decimation, renders repeat every step — flagged by a warning
     evidence: source/isaaclab/isaaclab/envs/direct_rl_env.py
 notes:
-  - "TiledCamera 는 Camera 로 통합(벡터화 렌더 최적화를 같은 렌더러 인터페이스로) — 4.6.0 부터 폐기 별칭."
-  - "같은 작업(Isaac-Ant)에서 물리 백엔드만 바꿔 runtime FPS 가 111K~843K 로 7배 넘게 차이 — 백엔드 선택이 가장 큰 레버."
+  - "TiledCamera merged into Camera (vectorized render optimization behind the same renderer interface) — deprecated alias since 4.6.0."
+  - "On the same task (Isaac-Ant), swapping only the physics backend changes runtime FPS from 111K to 843K, over 7x — backend choice is the biggest lever."

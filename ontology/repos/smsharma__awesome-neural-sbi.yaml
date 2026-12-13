@@ -4,11 +4,11 @@ commit: bf90d55fae83baebca78f214900b02380a8e4dab
 analyzed: 2026-12-12
 domains: [awesome-list, surrogate-uq]
 relevance: none
-summary: 신경망 시뮬레이션 기반 추론(SBI) 논문·패키지 목록. 상각 추론 패키지(BayesFlow, sbijax, lampe)와 빠른 SBI 용 consistency model 항목이 있다.
+summary: A list of neural simulation-based inference (SBI) papers and packages. Has amortized-inference packages (BayesFlow, sbijax, lampe) and a consistency-model entry for fast SBI.
 speed_claims: []
 techniques: []
 verification: []
 benchmark_method: []
 anti_patterns: []
 notes:
-  - "none 이유: 링크 목록이라 코드가 없음. 추정: 시뮬 호출 수를 줄이는 상각 추론 아이디어의 색인으로만 쓸모"
+  - "Reason for none - a link list so there is no code. Inferred - useful only as an index of amortized-inference ideas that cut the number of sim calls"

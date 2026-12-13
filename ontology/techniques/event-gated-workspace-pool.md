@@ -1,19 +1,19 @@
-# 장치·dtype 별 작업공간 버퍼 풀 — 반납 시 CUDA 이벤트 기록 (`event-gated-workspace-pool`)
+# Workspace buffer pool per device and dtype; record a CUDA event on release (`event-gated-workspace-pool`)
 
-- 분류: `memory-layout`
-- 병목: `host-sync`, `lock-contention`, `memory-capacity`
-- 사용 저장소: 1개
+- Category: `memory-layout`
+- Bottleneck: `host-sync`, `lock-contention`, `memory-capacity`
+- Repositories: 1
 
-다른 이름: 장치·dtype 별 작업공간 버퍼 풀 — 반납 시 CUDA 이벤트 기록, 다른 스트림이 재사용 전 wait_event(record_stream 은 수명 연장용일 뿐)
+Also known as: Per-device/dtype workspace buffer pool - record a CUDA event on release, other streams wait_event before reuse (record_stream only extends lifetime)
 
-## 사례
+## Cases
 
 ### [ModelCloud/GPTQModel](../../analyses/ModelCloud__GPTQModel.md)
 
-- 근거: [gptqmodel/quantization/gptq.py · _lease_workspace](https://github.com/ModelCloud/GPTQModel/blob/1165802e35751d3914929233385057207e74079a/gptqmodel/quantization/gptq.py)
-- 학습에 쓰는 법: 여러 스트림·스레드가 큰 임시 버퍼를 돌려 쓸 때 할당 대신 이벤트 기반 풀로 동기화 없이 재사용
-- 함정: 장치별 락은 짧게(슬롯 고르기·반납만), 계산은 락 밖
-- 함정: torch.cuda.empty_cache 로는 풀이 쥔 버퍼가 안 풀림 — release_workspace_cache 별도
+- Evidence: [gptqmodel/quantization/gptq.py · _lease_workspace](https://github.com/ModelCloud/GPTQModel/blob/1165802e35751d3914929233385057207e74079a/gptqmodel/quantization/gptq.py)
+- Use in training: When several streams/threads recycle large temp buffers, reuse them through an event-based pool instead of allocating, with no extra synchronization
+- Pitfalls: Per-device lock held briefly (slot pick and release only), compute runs outside the lock
+- Pitfalls: torch.cuda.empty_cache does not free buffers held by the pool - separate release_workspace_cache
 
 ```
 torch.cuda.current_stream(device).wait_event(slot.ready_event)

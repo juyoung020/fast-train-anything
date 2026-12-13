@@ -4,12 +4,12 @@ commit: 7440d55e581abea0a69bc29967df8b0dd9a66b97
 analyzed: 2026-12-12
 domains: [profiling, dev-tooling, cpu-simd]
 relevance: core
-summary: Google의 C++ 마이크로벤치 라이브러리. 최소 시간(min_time)에 맞춰 반복 수를 1.4배 여유로 예측·확대하고, 인라인 asm 장벽(DoNotOptimize/ClobberMemory)으로 죽은 코드 제거를 막으며, 반복 실행 통계·복잡도(BigO) 최소제곱 맞춤·perf_event 하드웨어 카운터 그룹·CPU 주파수 스케일링/ASLR 경고를 제공한다.
+summary: Google's C++ microbenchmark library. Predicts and scales iteration counts to fill min_time with 1.4x margin, prevents dead code elimination with inline asm barriers (DoNotOptimize/ClobberMemory), and provides repetition statistics, complexity (BigO) least-squares fitting, perf_event hardware counter groups, and CPU frequency scaling/ASLR warnings.
 speed_claims: []
 techniques:
   - id: optimization-barrier-asm
     new: false
-    name: 빈 인라인 asm에 값을 입력/입출력 피연산자로 걸어 컴파일러의 결과 제거·상수 전파를 막음
+    name: Bind values as input/in-out operands of empty inline asm to block compiler result elimination and constant propagation
     category: measurement
     bottlenecks: [measurement-error]
     evidence:
@@ -24,13 +24,13 @@ techniques:
       #endif }
     effect: null
     pitfalls:
-      - "\"memory\" 클로버는 모든 메모리를 다시 읽게 해 측정 대상 자체를 느리게 할 수 있음"
-      - const 참조판은 폐기 예정(값을 레지스터에 고정 못 함)
-      - 생성 어셈블리가 의도대로인지 FileCheck 기반 어셈블리 테스트로 검증(docs/AssemblyTests.md)
-    training_use: SIMD 보상·관측 함수 벤치에서 결과를 버리면 통째로 사라지므로 반드시 장벽을 건다
+      - "\"memory\" clobber forces all memory reloads and can slow the measured code itself"
+      - const-reference variant deprecated (cannot pin value in a register)
+      - Verify generated assembly is as intended via FileCheck-based assembly tests (docs/AssemblyTests.md)
+    training_use: In SIMD reward/observation function benches, discarded results vanish entirely, so always add barriers
   - id: adaptive-iteration-count
     new: false
-    name: 직전 실행 시간으로 min_time×1.4를 채울 반복 수를 예측, 짧으면 10배씩 키움
+    name: Predict iterations to fill min_time x 1.4 from the last run time, growing 10x when too short
     category: measurement
     bottlenecks: [measurement-error, wallclock-eval-cost]
     evidence:
@@ -43,12 +43,12 @@ techniques:
       ... i.seconds >= GetMinTimeToApply() || (real_time_used >= 5 * GetMinTimeToApply())
     effect: null
     pitfalls:
-      - 워밍업 단계는 min_warmup_time으로 별도 적용 후 반복 수 다시 예측
-      - 반복 상한 1e12
-    training_use: 학습 스텝·커널 벤치도 고정 횟수 대신 목표 시간까지 반복 수를 자동 결정
+      - Warmup applied separately via min_warmup_time, then iterations re-predicted
+      - Iteration cap 1e12
+    training_use: Training step and kernel benches also auto-pick iteration counts to a target time instead of fixed counts
   - id: complexity-fit-bigo
     new: false
-    name: 여러 입력 크기 결과를 O(1)/O(N)/O(NlogN)/O(N^2)/O(N^3)에 최소제곱 맞춤하고 RMS 보고
+    name: Least-squares fit results over multiple input sizes to O(1)/O(N)/O(NlogN)/O(N^2)/O(N^3) and report RMS
     category: diagnose
     bottlenecks: [algorithmic-complexity]
     evidence:
@@ -56,11 +56,11 @@ techniques:
         symbol: MinimalLeastSq, FittingCurve
     effect: null
     pitfalls:
-      - 캐시 계층 경계(L1→L2→DRAM)에서 기울기가 바뀌어 단일 BigO 맞춤이 어긋남
-    training_use: 개체 수·지평선 길이에 따라 환경 스텝 시간이 몇 차로 늘어나는지 확인(N^2 충돌 검사 등 발견)
+      - Slopes change at cache hierarchy boundaries (L1→L2→DRAM), skewing a single BigO fit
+    training_use: Check the polynomial order of env step time growth with entity count or horizon length (finds e.g. N^2 collision checks)
   - id: perf-event-counter-groups
     new: false
-    name: perf_event_open 카운터를 PMU·CPU별 그룹 리더로 묶어 한 번에 읽고 반복 수로 정규화
+    name: Group perf_event_open counters under per-PMU/per-CPU group leaders, read at once, normalize by iteration count
     category: diagnose
     bottlenecks: [cache-miss, instruction-throughput]
     evidence:
@@ -70,11 +70,11 @@ techniques:
         symbol: --benchmark_perf_counters
     effect: null
     pitfalls:
-      - 그룹이 하드웨어 카운터 수를 넘으면 새 그룹 리더 생성(다중화 오차)
-    training_use: 마이크로벤치에 CYCLES·INSTRUCTIONS·캐시 미스를 붙여 IPC로 병목 종류 판정
+      - If a group exceeds hardware counter count a new group leader is created (multiplexing error)
+    training_use: Attach CYCLES, INSTRUCTIONS and cache misses to microbenches to classify bottlenecks via IPC
   - id: noise-source-warnings
     new: false
-    name: CPU 주파수 거버너·ASLR·SMT 상태를 검사해 잡음 경고, ASLR 끄고 재실행 보조
+    name: Inspect CPU frequency governor, ASLR and SMT state to warn about noise, helper to rerun with ASLR off
     category: measurement
     bottlenecks: [measurement-error]
     evidence:
@@ -87,11 +87,11 @@ techniques:
       sudo cpupower frequency-set --governor performance
     effect: null
     pitfalls:
-      - 터보·SMT 형제 스레드가 같은 코어를 쓰면 결과가 흔들림(문서)
-    training_use: CPU 환경 시뮬 벤치 전 performance 거버너·코어 고정, 결과 JSON에 상태 기록
+      - Turbo and SMT sibling threads sharing a core make results jitter (docs)
+    training_use: Before CPU env sim benches use the performance governor and core pinning, record state in result JSON
   - id: repetition-aggregate-stats
     new: false
-    name: 반복 실행(repetitions)의 평균·중앙값·표준편차·변동계수를 집계하고 집계값만 보고 옵션
+    name: Aggregate mean, median, stddev and coefficient of variation over repetitions, option to report aggregates only
     category: measurement
     bottlenecks: [measurement-error]
     evidence:
@@ -99,18 +99,18 @@ techniques:
         symbol: StatisticsMean, StatisticsMedian, StatisticsStdDev, StatisticsCV
     effect: null
     pitfalls: []
-    training_use: 학습 처리량 비교는 중앙값과 CV를 같이 보고, CV가 크면 결론 보류
+    training_use: Compare training throughput with median plus CV; withhold conclusions if CV is large
 verification:
   - kind: static-analysis
     path: test/
-    desc: FileCheck로 DoNotOptimize·KeepRunning이 만든 어셈블리 검사(AssemblyTests)
+    desc: FileCheck checks assembly generated by DoNotOptimize and KeepRunning (AssemblyTests)
   - kind: unit
     path: test/
-    desc: gtest 단위 테스트
+    desc: gtest unit tests
 benchmark_method:
-  - min_time 기반 자동 반복, repetitions 집계, compare.py(tools/)로 두 결과의 U 검정 비교
+  - min_time-based auto iterations, repetitions aggregation, compare.py (tools/) compares two results via U test
 anti_patterns:
-  - desc: 결과를 쓰지 않는 벤치(컴파일러가 루프 전체 제거)
+  - desc: Benches that do not use their results (compiler removes the whole loop)
     evidence: include/benchmark/utils.h
 notes:
-  - tools/compare.py가 Mann-Whitney U 검정으로 두 실행 차이의 유의성을 판정(추정 - 경로만 확인하지 않음)
+  - tools/compare.py judges significance of differences between two runs via Mann-Whitney U test (inferred; only path checked)

@@ -1,14 +1,16 @@
-# CasADi Callback 안에서 Warp GPU 커널로 비용·야코비안을 계산해 CPU NLP 해법(IPOPT)에 연결 (`gpu-kernel-in-solver-callback`)
+# Compute cost and Jacobian with Warp GPU kernels inside a CasADi Callback wired to a CPU NLP solver (IPOPT) (`gpu-kernel-in-solver-callback`)
 
-- 분류: `sim-porting`
-- 병목: `algorithmic-complexity`
-- 사용 저장소: 1개
+- Category: `sim-porting`
+- Bottleneck: `algorithmic-complexity`
+- Repositories: 1
 
-## 사례
+Also known as: Compute cost and Jacobian with Warp GPU kernels inside a CasADi Callback and connect to a CPU NLP solver (IPOPT)
+
+## Cases
 
 ### [leggedrobotics/foci](../../analyses/leggedrobotics__foci.md)
 
-- 근거: [src/environment/convolution.py · BaseConvolutionFunctor](https://github.com/leggedrobotics/foci/blob/0e38d7e253fd93650307457ca50270d76b497340/src/environment/convolution.py)
-- 학습에 쓰는 법: 비싼 항 하나(충돌·접촉)만 GPU 로 빼고 나머지 최적화 구조는 기존 CPU 해법을 유지하는 점진적 포팅.
-- 함정: 콜백마다 호스트↔장치 왕복 — 결정 변수가 작을 때만 유리(추정:)
+- Evidence: [src/environment/convolution.py · BaseConvolutionFunctor](https://github.com/leggedrobotics/foci/blob/0e38d7e253fd93650307457ca50270d76b497340/src/environment/convolution.py)
+- Use in training: Incremental porting - move only one expensive term (collision, contact) to GPU and keep the rest of the existing CPU optimizer structure.
+- Pitfalls: Host<->device round trip per callback — only favorable with few decision variables (estimate)
 

@@ -1,16 +1,18 @@
-# 작업집합이 로컬 캐시를 넘으면 블록 순회를 fractal Z/U 순서, 마지막 레벨 캐시까지 넘으면 Hilbert 곡선 순서 (`fractal-block-traversal`)
+# Fractal Z/U block traversal when the working set exceeds local cache, Hilbert curve order when it exceeds last-level cache (`fractal-block-traversal`)
 
-- 분류: `cache-blocking`
-- 병목: `cache-miss`
-- 사용 저장소: 1개
+- Category: `cache-blocking`
+- Bottleneck: `cache-miss`
+- Repositories: 1
 
-## 사례
+Also known as: When the working set exceeds local cache, traverse blocks in fractal Z/U order; beyond last-level cache, in Hilbert curve order
+
+## Cases
 
 ### [google/ruy](../../analyses/google__ruy.md)
 
-- 근거: [ruy/block_map.cc · GetTraversalOrder / DecodeTraversalFractalHilbert](https://github.com/google/ruy/blob/922de128296c181e812eba5a1038898e04b51253/ruy/block_map.cc)
-- 학습에 쓰는 법: 2D 타일 순회(격자 시뮬, 큰 행렬) 를 공간 채움 곡선으로 해 이웃 블록이 캐시를 공유
-- 함정: 작은 문제는 선형 순서가 더 단순하고 빠름
+- Evidence: [ruy/block_map.cc · GetTraversalOrder / DecodeTraversalFractalHilbert](https://github.com/google/ruy/blob/922de128296c181e812eba5a1038898e04b51253/ruy/block_map.cc)
+- Use in training: Traverse 2D tiles (grid sims, large matrices) along space-filling curves so neighboring blocks share cache
+- Pitfalls: Linear order is simpler and faster for small problems
 
 ```
 if (kAnyFractal && (working_set_size > cpu_cache_params.local_cache_size)) {

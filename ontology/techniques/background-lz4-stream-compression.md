@@ -1,16 +1,18 @@
-# 수집 스레드가 고정 프레임 단위로 LZ4 스트림 압축해 전송(호출 스레드와 분리) (`background-lz4-stream-compression`)
+# Collector thread LZ4-stream-compresses fixed frames and sends them (decoupled from calling thread) (`background-lz4-stream-compression`)
 
-- 분류: `postprocessing-reduction`
-- 병목: `network-bandwidth`, `postprocessing-cost`, `serialization`
-- 사용 저장소: 1개
+- Category: `postprocessing-reduction`
+- Bottleneck: `network-bandwidth`, `postprocessing-cost`, `serialization`
+- Repositories: 1
 
-## 사례
+Also known as: The collector thread compresses to an LZ4 stream in fixed frame units and sends (separate from the calling thread)
+
+## Cases
 
 ### [wolfpld/tracy](../../analyses/wolfpld__tracy.md)
 
-- 근거: [public/client/TracyProfiler.cpp · Profiler::CommitData (LZ4_compress_fast_continue, TargetFrameSize)](https://github.com/wolfpld/tracy/blob/74af82a55a5a51318b57f5bc7cf32716311029c7/public/client/TracyProfiler.cpp)
-- 학습에 쓰는 법: 학습 로그·롤아웃 스트리밍을 별도 스레드에서 LZ4 압축해 PCIe·네트워크·디스크 부담을 줄인다
-- 함정: 3배 크기 링 버퍼로 이전 프레임을 사전(dictionary)으로 재사용
+- Evidence: [public/client/TracyProfiler.cpp · Profiler::CommitData (LZ4_compress_fast_continue, TargetFrameSize)](https://github.com/wolfpld/tracy/blob/74af82a55a5a51318b57f5bc7cf32716311029c7/public/client/TracyProfiler.cpp)
+- Use in training: Compress training logs and rollout streams with LZ4 in a separate thread to reduce PCIe, network and disk load
+- Pitfalls: Reuses previous frames as a dictionary with a 3x-size ring buffer
 
 ```
 if( m_bufferOffset > TargetFrameSize * 2 ) m_bufferOffset = 0;

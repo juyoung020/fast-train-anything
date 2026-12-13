@@ -4,23 +4,23 @@ commit: 12b0502caffe35a97fbb54616843bc1b644a7aff
 analyzed: 2026-12-12
 domains: [ml-compiler, llm-inference, gpu-kernels]
 relevance: core
-summary: 텐서 프로그램 초최적화기(Mirage) + LLM 추론 전체를 메가커널 하나로 컴파일하는 MPK. MPK 는 SM 마다 지속 블록을 띄워 일부는 작업자, 일부는 스케줄러로 쓰고, 작업 그래프의 의존을 장치 메모리 이벤트 카운터(release/acquire 원자연산)로 처리해 커널 경계 동기화·발사를 없앤다.
+summary: "Tensor-program superoptimizer (Mirage) + MPK, which compiles a whole LLM inference into one megakernel. MPK launches persistent blocks per SM, some as workers and some as schedulers, and handles task-graph dependencies with device-memory event counters (release/acquire atomics) to eliminate kernel-boundary synchronization and launches."
 speed_claims:
   - quote: "This end-to-end GPU fusion approach reduces LLM inference latency by 1.2× to 6.7×, all while requiring minimal developer effort."
     source: README.md
     hardware: unknown
     precision: unknown
     scale: unknown
-    step_definition: LLM 추론 지연
+    step_definition: LLM inference latency
     value: 6.7
     unit: x
     normalized: null
     caveats:
-      - 범위 수치이며 비교 기준·모델·하드웨어 조건은 README 에 없음(논문 참조)
+      - This is a range figure, and the comparison baseline, model and hardware conditions are not in the README (see the paper)
 techniques:
   - id: persistent-megakernel-taskgraph
     new: false
-    name: SM 당 지속 블록 1개(__launch_bounds__(WORKER_NUM_THREADS,1)) — blockIdx 로 작업자/스케줄러 역할 분리, 작업 그래프 전체를 커널 한 번에 실행
+    name: One persistent block per SM (__launch_bounds__(WORKER_NUM_THREADS,1)) - roles of worker/scheduler split by blockIdx, running the whole task graph in a single kernel launch
     category: kernel-structure
     bottlenecks: [launch-overhead, gpu-idle, host-sync]
     evidence:
@@ -35,16 +35,16 @@ techniques:
         }
       }
     effect:
-      claim: "LLM 추론 지연 1.2×~6.7× 감소"
+      claim: "LLM inference latency reduced 1.2x-6.7x"
       source: README.md
-      conditions: 조건 미기재
+      conditions: not stated
     pitfalls:
-      - 블록 수를 작업자 수의 배수로 맞추지 않으면 꼬리 지연(README 권고)
-      - sm90 에서 printf 초기화 전에 작업자를 띄우면 멈춤 — init_kernel 에서 먼저 설정
-    training_use: 작은 정책망 추론·환경 스텝처럼 커널이 많고 짧은 경우 발사·경계 동기화를 없애는 최종 형태
+      - Unless the block count is a multiple of the worker count there is tail latency (README recommendation)
+      - On sm90, launching workers before printf initialization hangs - set it up first in init_kernel
+    training_use: The ultimate form for cases with many short kernels, like small policy-network inference and environment steps, removing launch and boundary synchronization
   - id: monotonic-event-counter-deps
     new: false
-    name: 작업 완료 시 이벤트 카운터를 atom.add.release 로 올리고 '카운터+1 == 트리거 수 × 반복 번호'일 때만 다음 작업을 큐에 넣음 — 카운터를 리셋하지 않아 반복 간 리셋 동기화 불필요
+    name: On task completion raise an event counter with atom.add.release and enqueue the next task only when 'counter+1 == trigger count x iteration number' - counters are never reset, so no reset synchronization between iterations
     category: thread-sync-reduction
     bottlenecks: [host-sync, lock-contention, launch-overhead]
     evidence:
@@ -55,15 +55,15 @@ techniques:
       int num_triggers = config.all_event_num_triggers[event_index];
       if ((count + 1) == static_cast<EventCounter>(num_triggers) *
                          get_task_iteration_num(task_ids[queue_pos])) {
-        // Refresh the event counter  (리셋 코드는 주석 처리됨)
+        // Refresh the event counter  (the reset code is commented out)
     effect: null
     pitfalls:
-      - 카운터는 64비트 — 반복 수 × 트리거 수가 넘치지 않게
-      - 소비 측은 ld.acquire 로 읽어야 생산자 쓰기가 보임
-    training_use: GPU 상주 루프(여러 스텝)를 지속 커널로 만들 때 단계 간 장벽을 반복 번호 기반 단조 카운터로 대체
+      - The counter is 64-bit - make sure iterations x triggers do not overflow
+      - The consumer side must read with ld.acquire for the producer's writes to be visible
+    training_use: When turning a GPU-resident multi-step loop into a persistent kernel, replace inter-stage barriers with a monotonic counter based on the iteration number
   - id: device-work-queue-polling
     new: false
-    name: 작업자·스케줄러가 장치 메모리 큐 끝 인덱스를 ld.acquire 로 폴링, 비었으면 __nanosleep(10) 으로 메모리 시스템 부하를 줄임, 대량 작업 이벤트는 방송 큐로
+    name: Workers and schedulers poll device-memory queue end indices with ld.acquire, reduce memory-system load with __nanosleep(10) when empty, and use a broadcast queue for bulk task events
     category: thread-sync-reduction
     bottlenecks: [lock-contention, memory-bandwidth, load-imbalance]
     evidence:
@@ -76,12 +76,12 @@ techniques:
       use_bcast_queue = (event_desc.event_type == EVENT_LAUNCH_MASSIVE_TASKS || ...);
     effect: null
     pitfalls:
-      - 작업자마다 로컬·원격 큐 2개(다중 GPU nvshmem 이벤트 분리)
-      - 일반 이벤트는 무작위 스케줄러에 분산해 한 스케줄러 경합 방지
-    training_use: 지속 커널 안 작업 분배는 전역 락 대신 작업자별 큐 + acquire 폴링 + 짧은 nanosleep
+      - Two queues (local and remote, separating multi-GPU nvshmem events) per worker
+      - Ordinary events are spread across random schedulers to prevent contention on one scheduler
+    training_use: For task distribution inside a persistent kernel, use per-worker queues + acquire polling + a short nanosleep instead of a global lock
   - id: fusion-superoptimizer-search
     new: false
-    name: 커널·블록·스레드 3단계 그래프(μGraph)를 열거해 수학적으로 동등한 융합 커널을 탐색, 확률적 등가 검사로 검증
+    name: Enumerate three-level (kernel, block, thread) graphs (muGraph) to search for mathematically equivalent fused kernels, verified by probabilistic equivalence checking
     category: codegen
     bottlenecks: [memory-roundtrip, developer-time]
     evidence:
@@ -90,15 +90,15 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - 탐색 공간이 커서 작은 부분 그래프(attention·norm+linear)에 적용
-    training_use: 사람이 생각 못한 융합(예 RMSNorm+Linear)을 자동으로 찾아 학습 핫스팟에 적용
+      - The search space is large, so it is applied to small subgraphs (attention, norm+linear)
+    training_use: Automatically find fusions humans would not think of (e.g., RMSNorm+Linear) and apply them to training hotspots
 verification:
   - kind: other
     path: src/search/
-    desc: μGraph 후보를 무작위 입력(유한체)으로 등가 검사(논문 설명, 코드 경로 일부만 확인)
+    desc: Equivalence-check muGraph candidates with random inputs (finite field) (per the paper, only part of the code path was checked)
 benchmark_method: []
 anti_patterns:
-  - desc: 지속 커널 블록 수가 작업자 수 배수가 아니면 꼬리 지연
+  - desc: Tail latency if the persistent-kernel block count is not a multiple of the worker count
     evidence: README.md
 notes:
-  - 기본 브랜치는 mpk. 추정 - 등가 검사 세부는 논문(OSDI 25) 기준이며 코드에선 search 디렉터리 존재만 확인
+  - The default branch is mpk. Inferred - equivalence-check details follow the paper (OSDI 25), and in code only the existence of the search directory was confirmed

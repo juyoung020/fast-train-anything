@@ -1,14 +1,16 @@
-# GPU-NIC 쌍마다 독립 네트워크 평면을 둔 2층 팻트리(MPFT)로 3층 대비 저비용 확장 (`multi-plane-fat-tree`)
+# Two-layer multi-plane fat tree (MPFT) with an independent network plane per GPU-NIC pair: cheaper scaling than three layers (`multi-plane-fat-tree`)
 
-- 분류: `multi-device`
-- 병목: `network-bandwidth`
-- 사용 저장소: 1개
+- Category: `multi-device`
+- Bottleneck: `network-bandwidth`
+- Repositories: 1
 
-## 사례
+Also known as: A two-layer fat-tree (MPFT) with an independent network plane per GPU-NIC pair, scaling at lower cost than three layers
+
+## Cases
 
 ### [ref/deepseek](../../analyses/ref__deepseek.md)
 
-- 근거: [https://arxiv.org/abs/2505.09343 · Multi-Plane Fat-Tree](https://arxiv.org/abs/2505.09343)
-- 효과: claim: 엔드포인트당 $4.39k vs FT3 $7.5k, 최대 16,384 GPU; source: https://arxiv.org/abs/2505.09343; conditions: 이론
-- 학습에 쓰는 법: 클러스터 설계 참고(직접 구현 대상 아님).
+- Evidence: [https://arxiv.org/abs/2505.09343 · Multi-Plane Fat-Tree](https://arxiv.org/abs/2505.09343)
+- Effect: claim: $4.39k per endpoint vs FT3 $7.5k, up to 16,384 GPUs; source: https://arxiv.org/abs/2505.09343; conditions: theory
+- Use in training: A reference for cluster design (not something to implement directly).
 

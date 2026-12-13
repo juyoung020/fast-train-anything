@@ -4,12 +4,12 @@ commit: b78705044ad45653e5e77d2f0e1dda67581d6096
 analyzed: 2026-12-12
 domains: [black-box-optimization, surrogate-uq, aircraft-design, math-optimization]
 relevance: partial
-summary: DLR의 계층·혼합 이산 시스템 아키텍처 대리모델 최적화 툴박스(pymoo 기반). 숨은 제약(실패 평가) 예측, 계층 설계벡터 보정·대체(imputation), KPLS 차원 축소 크리깅, 앙상블 획득함수로 배치 제안, 중간 결과 저장·재시작.
+summary: DLR surrogate-based optimization toolbox for hierarchical mixed-discrete system architectures (pymoo-based). Predicts hidden constraints (failed evals), corrects/imputes hierarchical design vectors, KPLS dimension-reduced kriging, batch proposals via ensemble acquisition functions, saving intermediate results and restart.
 speed_claims: []
 techniques:
   - id: hidden-constraint-pov
     new: false
-    name: 실패 평가(숨은 제약)를 분류기로 예측해 유효 확률로 획득 제약
+    name: Predict failed evals (hidden constraints) with a classifier and constrain acquisition by probability of viability
     category: surrogate-optimization
     bottlenecks: [wallclock-eval-cost, sample-efficiency]
     evidence:
@@ -18,17 +18,17 @@ techniques:
     excerpt: |
       pov = self.predictor.evaluate_probability_of_validity(x)
       pov = np.clip(pov, 0, 1)
-      return self.min_pov-pov            # 획득 문제의 부등식 제약
+      return self.min_pov-pov            # inequality constraint of the acquisition problem
       ...
-      return 1-((1-f_infill).T*pov).T     # 또는 목적을 PoV 로 가중
+      return 1-((1-f_infill).T*pov).T     # or weight the objective by PoV
     effect: null
     pitfalls:
-      - 클래스가 하나뿐이면 분류기 학습 불가 — 코드가 별도 처리
-      - 대안 RejectionHCStrategy(실패점 버림)·GlobalWorstReplacement(최악값 대입)는 정보 손실/대리모델 왜곡
-    training_use: 발산·NaN으로 끝나는 학습 설정(HPO)을 분류기로 미리 걸러 GPU 시간을 아낀다.
+      - Classifier cannot train with a single class — handled separately in code
+      - Alternatives RejectionHCStrategy (drop failed points) and GlobalWorstReplacement (substitute worst value) lose information / distort the surrogate
+    training_use: Pre-filter training configs (HPO) that end in divergence/NaN with a classifier to save GPU time.
   - id: hierarchical-x-correction-imputation
     new: false
-    name: 계층 설계벡터를 유효값으로 보정하고 비활성 변수 대체해 중복 평가 제거
+    name: Correct hierarchical design vectors to valid values and impute inactive variables to remove duplicate evals
     category: problem-structure
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -38,23 +38,23 @@ techniques:
         symbol: EagerCorrectorBase / ClosestEagerCorrector
     effect: null
     pitfalls:
-      - eager 보정은 유효 설계벡터 전체 열거가 필요 — 조합 폭발 시 lazy 보정 사용
-    training_use: 조건부 하이퍼파라미터(예 옵티마이저=Adam 일 때만 beta)는 비활성 값을 고정 대체해 같은 설정을 두 번 돌리지 않는다.
+      - Eager correction needs enumeration of all valid design vectors — use lazy correction on combinatorial explosion
+    training_use: For conditional hyperparameters (e.g. beta only when optimizer=Adam), impute inactive values to fixed ones so the same config is not run twice.
   - id: kpls-reduced-kriging
     new: false
-    name: KPLS(부분최소제곱)로 크리깅 하이퍼파라미터 차원 축소
+    name: Reduce kriging hyperparameter dimension with KPLS (partial least squares)
     category: model-reduction
     bottlenecks: [algorithmic-complexity]
     evidence:
       - path: sb_arch_opt/algo/arch_sbo/models.py
-        symbol: ModelFactory.get_kriging_model / get_md_kriging_model (kpls_n_comp, 차원 부족 시 비활성)
+        symbol: ModelFactory.get_kriging_model / get_md_kriging_model (kpls_n_comp, disabled when dims are few)
     effect: null
     pitfalls:
-      - KPLS 는 계층 정보를 지원하지 않아 ignore_hierarchy=True, 범주형은 CONT_RELAX 로 바뀜
-    training_use: 고차원 HPO 에서 GP 학습 시간(우도 최적화 차원)을 줄인다.
+      - KPLS does not support hierarchy info, so ignore_hierarchy=True and categoricals become CONT_RELAX
+    training_use: Cut GP training time (likelihood optimization dimension) in high-dimensional HPO.
   - id: ensemble-acq-pareto-batch
     new: false
-    name: 여러 획득함수를 다목적으로 두고 파레토에서 배치 제안
+    name: Treat several acquisition functions as multi-objective and propose a batch from the Pareto set
     category: multi-objective
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -62,10 +62,10 @@ techniques:
         symbol: get_default_infill (EnsembleInfill([EI, LCB, PoI]), n_parallel) / SurrogateInfill.select_infill_solutions
     effect: null
     pitfalls: []
-    training_use: 학습 실행 n 개를 동시에 돌릴 때 EI·LCB·PoI 파레토 해에서 n 개를 골라 탐색·활용을 섞는다.
+    training_use: When running n training jobs concurrently, pick n from the EI·LCB·PoI Pareto set to mix exploration and exploitation.
   - id: checkpoint-restart-optimizer
     new: false
-    name: 매 배치 평가 결과 pickle 저장 → 이전 결과로 재시작
+    name: Pickle evaluation results each batch → restart from previous results
     category: data-pipeline
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -73,11 +73,11 @@ techniques:
         symbol: ArchOptEvaluator(n_batch) / _store_intermediate / initialize_from_previous_results
     effect: null
     pitfalls:
-      - pickle 은 코드 버전이 바뀌면 깨질 수 있음
-    training_use: 긴 HPO 캠페인은 배치마다 누적 개체군을 저장해 중단 후 평가 낭비 없이 이어간다.
+      - pickle may break when the code version changes
+    training_use: Long HPO campaigns save the cumulative population each batch to resume after interruption without wasted evals.
   - id: failed-eval-penalty-value
     new: false
-    name: 실패 평가에 극단값 장벽 대입
+    name: Substitute extreme barrier values for failed evals
     category: convergence-control
     bottlenecks: [correctness-risk]
     evidence:
@@ -85,15 +85,15 @@ techniques:
         symbol: ArchOptEvaluator._apply_extreme_barrier
     effect: null
     pitfalls: []
-    training_use: NaN 으로 끝난 학습 결과를 진화 알고리즘이 확실히 버리게 한다.
+    training_use: Ensures evolutionary algorithms reliably discard training runs that ended in NaN.
 verification:
   - kind: unit
     path: sb_arch_opt/tests
-    desc: 문제·설계공간·알고리즘 인터페이스 단위 테스트(tests 디렉터리)
+    desc: Unit tests of problem, design space and algorithm interfaces (tests directory)
 benchmark_method: []
 anti_patterns:
-  - desc: 숨은 제약을 단순 거부(RejectionHCStrategy)하면 실패 영역 정보가 사라져 같은 영역을 반복 제안할 수 있음 — 저장소가 예측 전략을 기본으로 둔 이유
+  - desc: Simply rejecting hidden constraints (RejectionHCStrategy) loses failed-region info and may repeatedly propose the same region — why the repo defaults to the predictive strategy
     evidence: sb_arch_opt/algo/arch_sbo/hc_strategy.py
 notes:
-  - 기본 숨은 제약 전략은 get_hc_strategy 에서 min_pov=0.25 인 예측형.
-  - 로켓·터보팬·GNC 아키텍처 예제 문제 포함(sb_arch_opt/problems).
+  - Default hidden constraint strategy is the predictive one with min_pov=0.25 in get_hc_strategy.
+  - Includes rocket, turbofan and GNC architecture example problems (sb_arch_opt/problems).

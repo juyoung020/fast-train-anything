@@ -1,26 +1,26 @@
-# djl11/ivy 분석
+# djl11/ivy analysis
 
-- 커밋 82b4d67c8d8af9af7ace1d7a02bac9770b50628e / 별 14k / relevance: partial
+- Commit 82b4d67c8d8af9af7ace1d7a02bac9770b50628e / 14k stars / relevance: partial
 
-## 개요
-프레임워크 변환기 Ivy. `ivy/tracer` 는 대상 프레임워크 함수를 몽키패치해 호출 기록 → 출력에서 역방향으로 연결 → 필요한 연산만 남긴 그래프와 파이썬 소스 생성. `ivy/transpiler` 는 소스 대 소스 변환.
+## Overview
+The framework converter Ivy. `ivy/tracer` monkey-patches the target framework's functions to record calls → connects backward from the output → generates a graph and Python source keeping only the necessary operations. `ivy/transpiler` is a source-to-source transformation.
 
-## 속도 주장
-| 출처 | 원본 | 트레이스 | 조건 |
+## Speed claims
+| Source | Original | Trace | Condition |
 |---|---|---|---|
-| tracer/README.md | ~0.57 ms | ~0.22 ms | 단발 time.time() |
-| tracer/README.md | ~0.4957 s | ~0.0006 s | 원본은 첫 호출 |
+| tracer/README.md | ~0.57 ms | ~0.22 ms | Single-shot time.time() |
+| tracer/README.md | ~0.4957 s | ~0.0006 s | The original is the first call |
 
-## 기법
-1. **트레이스·가지치기** (`wrapping.py`, `graph.py` `connect`, `source_gen.py`): 래퍼 로직·미사용 함수 제거.
-2. **데이터 포맷 전치 끌어올리기** (`graph_optimizer.py` `DataFormatCheck/Apply`): TF data_format 인자를 가진 conv 블록을 찾아 블록 앞뒤에만 transpose.
+## Techniques
+1. **Tracing and pruning** (`wrapping.py`, `graph.py` `connect`, `source_gen.py`): removes wrapper logic and unused functions.
+2. **Hoisting data-format transposes** (`graph_optimizer.py` `DataFormatCheck/Apply`): finds conv blocks that take a TF data_format argument and transposes only before and after the block.
 
-## 반면교사
-- 성능 표가 워밍업 없는 단발 측정 + 첫 호출 포함 비교 → 수백 배처럼 보이는 착시.
+## Anti-patterns
+- The performance table compares single-shot measurements with no warm-up and includes the first call → an illusion that looks hundreds of times faster.
 
-## 학습에 쓰는 법
-추상화 계층이 깊은 환경 코드를 트레이스로 평탄화하는 아이디어. 측정은 반드시 워밍업 후 반복 중앙값.
+## Use in training
+An idea of flattening environment code with deep abstraction layers by tracing. Measurement must always be the median of repetitions after warm-up.
 
-## 출처
+## Sources
 - https://github.com/djl11/ivy/blob/82b4d67c8d8af9af7ace1d7a02bac9770b50628e/ivy/tracer/README.md
 - https://github.com/djl11/ivy/blob/82b4d67c8d8af9af7ace1d7a02bac9770b50628e/ivy/tracer/graph_optimizer.py

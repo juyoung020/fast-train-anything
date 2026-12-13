@@ -1,14 +1,16 @@
-# 모델 부분집합 전수 탐색으로 최소 분산 조합 선택 (`model-subset-selection`)
+# Exhaustive search over model subsets to pick the minimum-variance combination (`model-subset-selection`)
 
-- 분류: `algo-selection`
-- 병목: `sample-efficiency`
-- 사용 저장소: 1개
+- Category: `algo-selection`
+- Bottleneck: `sample-efficiency`
+- Repositories: 1
 
-## 사례
+Also known as: Choose the minimum-variance combination by exhaustive search over model subsets
+
+## Cases
 
 ### [nasa/MXMCPy](../../analyses/nasa__MXMCPy.md)
 
-- 근거: [mxmc/optimizers/model_selection.py · AutoModelSelection.optimize](https://github.com/nasa/MXMCPy/blob/5b5d0d74106f8701d951d00aa64a8b06d0dc8666/mxmc/optimizers/model_selection.py)
-- 학습에 쓰는 법: 근사 시뮬이 여러 개면 어떤 조합이 실제로 분산을 줄이는지 비용 포함해 고른다.
-- 함정: 모델 수가 늘면 조합 폭발
+- Evidence: [mxmc/optimizers/model_selection.py · AutoModelSelection.optimize](https://github.com/nasa/MXMCPy/blob/5b5d0d74106f8701d951d00aa64a8b06d0dc8666/mxmc/optimizers/model_selection.py)
+- Use in training: With several approximate sims, choose which combination really reduces variance, including cost.
+- Pitfalls: Combinatorial explosion as the model count grows
 

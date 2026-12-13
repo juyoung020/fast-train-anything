@@ -1,16 +1,18 @@
-# 꼬리 바이트를 앞·뒤에서 겹치는 두 번의 넓은 적재·저장으로 처리(바이트 루프 제거) (`overlapping-tail-copy`)
+# Handle tail bytes with two overlapping wide loads/stores from front and back (no byte loop) (`overlapping-tail-copy`)
 
-- 분류: `simd-intrinsics`
-- 병목: `branch-divergence`, `instruction-throughput`
-- 사용 저장소: 1개
+- Category: `simd-intrinsics`
+- Bottleneck: `branch-divergence`, `instruction-throughput`
+- Repositories: 1
 
-## 사례
+Also known as: Handle tail bytes with two overlapping wide loads and stores from the front and back (removing the byte loop)
+
+## Cases
 
 ### [openucx/ucx](../../analyses/openucx__ucx.md)
 
-- 근거: [src/ucs/arch/x86_64/cpu_nt_avx2.inl · ucs_x86_avx2_nt_tail_copy](https://github.com/openucx/ucx/blob/b8816ba31116e947681a2259fb3398b00e59d4a9/src/ucs/arch/x86_64/cpu_nt_avx2.inl)
-- 학습에 쓰는 법: SIMD 커널의 나머지 원소 처리를 스칼라 루프 대신 마지막 벡터를 겹쳐 처리
-- 함정: 겹치는 저장이라 dst·src 가 겹치는 memmove 상황에는 쓰면 안 됨
+- Evidence: [src/ucs/arch/x86_64/cpu_nt_avx2.inl · ucs_x86_avx2_nt_tail_copy](https://github.com/openucx/ucx/blob/b8816ba31116e947681a2259fb3398b00e59d4a9/src/ucs/arch/x86_64/cpu_nt_avx2.inl)
+- Use in training: Handle leftover elements of a SIMD kernel by overlapping the last vector instead of a scalar loop
+- Pitfalls: Being overlapping stores, it must not be used in memmove situations where dst and src overlap
 
 ```
 if (len >= 32) {

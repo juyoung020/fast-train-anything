@@ -1,25 +1,25 @@
 # pnkraemer/probdiffeq
 
-## 개요
-JAX 확률적 ODE 솔버(가우스 필터·스무더). 속도 자체보다 불확실성 추정이 목적이지만, 고차원 구조 분해와 측정 방법이 참고할 만하다.
+## Overview
+A JAX probabilistic ODE solver (Gaussian filters and smoothers). The goal is uncertainty estimation rather than speed itself, but the high-dimensional structure decomposition and the measurement method are worth consulting.
 
-## 속도 주장
-없음.
+## Speed claims
+None.
 
-## 기법
-1. **상태공간 분해** (`ssm_impl_isotropic.py`, `ssm_impl_blockdiag.py`, `ssm_impl_matfree.py`): isotropic(공유 공분산), blockdiag(차원별 블록 `vmap`), matfree.
-2. **제곱근 QR 공분산** (`util/cholesky_util.py::revert_conditional`): 수치 안정. 오른쪽/왼쪽 제곱근 혼용 주의.
-3. **scan 저장점 + while_loop 거절 루프** (`solvers_via_adaptive_steps.py`): while_loop를 주입 가능(equinox 역미분판).
-4. **PI 제어기** (`controllers.py`): safety 0.95, factor [0.2,10], 지수 0.3/0.4.
-5. **work-precision 측정** (`util/benchmark_util.py`): 첫 실행(컴파일) 분리, `block_until_ready`, `assert_finite`(jax_debug_nans가 jit 반복 호출을 못 봄), 시간 상한.
+## Techniques
+1. **State-space decomposition** (`ssm_impl_isotropic.py`, `ssm_impl_blockdiag.py`, `ssm_impl_matfree.py`): isotropic (shared covariance), blockdiag (per-dimension blocks `vmap`), matfree.
+2. **Square-root QR covariance** (`util/cholesky_util.py::revert_conditional`): numerically stable. Beware of mixing right and left square roots.
+3. **scan save points + while_loop rejection loop** (`solvers_via_adaptive_steps.py`): while_loop can be injected (an equinox reverse-differentiation version).
+4. **PI controller** (`controllers.py`): safety 0.95, factor [0.2,10], exponents 0.3/0.4.
+5. **work-precision measurement** (`util/benchmark_util.py`): separate the first run (compilation), `block_until_ready`, `assert_finite` (jax_debug_nans cannot see repeated jit calls), time upper bound.
 
-## 검증·측정
-`benchmarks/A0~A5,B0`(LSODA 참조 RMSE), `D0` 수렴 차수, CI pytest.
+## Verification and measurement
+`benchmarks/A0~A5,B0` (LSODA reference RMSE), `D0` convergence order, CI pytest.
 
-## 반면교사
-특별히 없음.
+## Anti-patterns
+Nothing in particular.
 
-## 출처
+## Sources
 - https://github.com/pnkraemer/probdiffeq/blob/95113e29514a430c53dbb4c7dd66633b1fcaef66/probdiffeq/util/benchmark_util.py
 - https://github.com/pnkraemer/probdiffeq/blob/95113e29514a430c53dbb4c7dd66633b1fcaef66/probdiffeq/util/cholesky_util.py
 - https://github.com/pnkraemer/probdiffeq/blob/95113e29514a430c53dbb4c7dd66633b1fcaef66/probdiffeq/_ivpsolve/solvers_via_adaptive_steps.py

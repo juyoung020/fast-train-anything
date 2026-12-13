@@ -1,14 +1,16 @@
-# 4D 병렬 순서 [TP, CP, PP, DP(FSDP)] — 대역폭이 가장 필요한 축을 가장 안쪽(서버 안 NVLink)에 (`parallelism-dim-ordering-bandwidth`)
+# 4D parallel order [TP, CP, PP, DP(FSDP)]: most bandwidth-hungry axis innermost (intra-server NVLink) (`parallelism-dim-ordering-bandwidth`)
 
-- 분류: `parallelism-model`
-- 병목: `communication`, `network-bandwidth`
-- 사용 저장소: 1개
+- Category: `parallelism-model`
+- Bottleneck: `communication`, `network-bandwidth`
+- Repositories: 1
 
-## 사례
+Also known as: 4D parallelism order [TP, CP, PP, DP(FSDP)] - the axis needing the most bandwidth innermost (NVLink within a server)
+
+## Cases
 
 ### [ref/meta](../../analyses/ref__meta-llama3-llama4-pytorch-blogs.md)
 
-- 근거: [https://arxiv.org/abs/2407.21783 · 3.3.2 Parallelism for Model Scaling, Table 4](https://arxiv.org/abs/2407.21783)
-- 효과: claim: 16K H100 에서 BF16 MFU 38-43%; source: https://arxiv.org/abs/2407.21783; conditions: Table 4
-- 학습에 쓰는 법: 병렬 축 배치는 통신량 큰 순서대로 안쪽 링크에.
+- Evidence: [https://arxiv.org/abs/2407.21783 · 3.3.2 Parallelism for Model Scaling, Table 4](https://arxiv.org/abs/2407.21783)
+- Effect: claim: BF16 MFU 38-43% on 16K H100; source: https://arxiv.org/abs/2407.21783; conditions: Table 4
+- Use in training: Place parallel axes on inner links in order of communication volume.
 

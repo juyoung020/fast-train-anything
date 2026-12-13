@@ -4,12 +4,12 @@ commit: 69d625fff76f554f83b43f4f3cc55d6b59eb0f0f
 analyzed: 2026-12-12
 domains: [battery, surrogate-uq, system-identification, ode-dae]
 relevance: partial
-summary: NASA 예지(잔여수명) 파이썬 프레임워크. 물리 모델(배터리·펌프 등)을 이벤트 임계까지 시뮬하고 칼만·입자 필터 상태추정, 몬테카를로·무향 변환 예측, DMD·LSTM·PCE 데이터 대리모델 제공.
+summary: NASA prognostics (remaining useful life) Python framework. Simulates physics models (batteries, pumps, etc.) to an event threshold and provides Kalman and particle-filter state estimation, Monte Carlo and unscented-transform prediction, and DMD, LSTM and PCE data surrogates.
 speed_claims: []
 techniques:
   - id: lazy-postprocessing-results
     new: false
-    name: 출력·이벤트 상태를 시뮬 중 계산하지 않고 상태만 저장, 접근할 때 계산·캐시(LazySimResult)
+    name: Do not compute outputs and event states during simulation but store only states, computing and caching on access (LazySimResult)
     category: postprocessing-reduction
     bottlenecks: [postprocessing-cost, python-overhead]
     evidence:
@@ -24,11 +24,11 @@ techniques:
       event_states = LazySimResult(fcn=es_eqn, _copy=False)
     effect: null
     pitfalls:
-      - "나중에 접근 시 계산되므로 상태가 바뀌면 clear 로 캐시를 지워야 한다."
-    training_use: "롤아웃 중 로그·지표용 관측 변환은 버퍼에 원시 상태만 쌓고 로그 시점에 계산(또는 아예 계산 안 함)."
+      - "Because it is computed on later access, the cache must be cleared with clear when the state changes."
+    training_use: "For logging and metric observation transforms during rollouts, accumulate only raw states in the buffer and compute at log time (or not at all)."
   - id: decimated-output-io
     new: false
-    name: 저장 주기(save_freq)·저장 시점(save_pts)만 기록, 적분 dt 와 분리
+    name: Record only at the save period (save_freq) and save points (save_pts), decoupled from the integration dt
     category: postprocessing-reduction
     bottlenecks: [postprocessing-cost, memory-capacity]
     evidence:
@@ -36,11 +36,11 @@ techniques:
         symbol: "simulate_to_threshold (next_save, save_pts, save_pt_index)"
     effect: null
     pitfalls:
-      - "save_pt 과 save_freq 가 겹칠 때 이중 저장 방지 처리(코드 주석)."
-    training_use: "궤적 기록은 시뮬 dt 가 아닌 학습에 필요한 주기로만 — 메모리·직렬화 비용 감소."
+      - "Double saving is prevented when save_pt and save_freq overlap (code comment)."
+    training_use: "Record trajectories only at the period training needs, not the sim dt - lowering memory and serialization cost."
   - id: no-copy-result-containers
     new: false
-    name: 결과 컨테이너에 _copy=False 로 복사 없이 extend
+    name: Extend result containers without copying using _copy=False
     category: memory-layout
     bottlenecks: [memory-roundtrip]
     evidence:
@@ -48,10 +48,10 @@ techniques:
         symbol: "outputs.extend(z, _copy=False)"
     effect: null
     pitfalls: []
-    training_use: "롤아웃 버퍼 누적 시 방어적 복사 제거."
+    training_use: "Remove defensive copies when accumulating rollout buffers."
   - id: dict-api-over-array
     new: false
-    name: dict 처럼 키로 접근하지만 numpy 배열이 원본인 상태 컨테이너 — 잡음·갱신은 .matrix 로 벡터 연산
+    name: A state container accessed by key like a dict but backed by a numpy array - noise and updates as vector operations via .matrix
     category: memory-layout
     bottlenecks: [python-overhead]
     evidence:
@@ -61,25 +61,25 @@ techniques:
         symbol: "apply_process_noise (x.matrix += dt * np.random.normal(...))"
     effect: null
     pitfalls:
-      - "모델 next_state 가 dict 를 반환하면 매 스텝 래핑 비용 — 코드가 첫 호출로 검사해 감싸는 함수를 만든다."
-    training_use: "가독성용 이름 접근과 배치 연산용 배열을 같은 메모리로."
+      - "If the model's next_state returns a dict, there is a wrapping cost every step - the code checks with the first call and builds a wrapping function."
+    training_use: "Name access for readability and arrays for batch operations in the same memory."
   - id: vmap-batching
     new: false
-    name: is_vectorized 모델은 여러 샘플을 열로 묶어 한 번에 next_state
+    name: is_vectorized models bundle several samples as columns and call next_state once
     category: vectorization
     bottlenecks: [python-overhead]
     evidence:
       - path: src/progpy/prognostics_model.py
         symbol: "is_vectorized"
       - path: src/progpy/predictors/monte_carlo.py
-        symbol: "# Non-vectorized prediction (샘플마다 while 루프)"
+        symbol: "# Non-vectorized prediction (while loop per sample)"
     effect: null
     pitfalls:
-      - "MonteCarlo 예측기 기본 경로는 샘플별 파이썬 루프(비벡터화) — 대량 샘플에서 병목(추정)."
-    training_use: "MC 롤아웃은 샘플 축 벡터화 모델로."
+      - "The default path of the MonteCarlo predictor is a per-sample Python loop (non-vectorized) - a bottleneck at large sample counts (inferred)."
+    training_use: "Do MC rollouts with a model vectorized over the sample axis."
   - id: dmd-linear-surrogate
     new: false
-    name: 시뮬 데이터에서 DMD 행렬(x' ≈ A[x;u]) 을 의사역행렬로 적합해 선형 대리모델로 대체
+    name: Fit a DMD matrix (x' ≈ A[x;u]) from sim data with a pseudo-inverse and replace the model with a linear surrogate
     category: model-reduction
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -87,15 +87,15 @@ techniques:
         symbol: "from_data (dmd_matrix = np.dot(xprime_mat, np.linalg.pinv(x_mat))), from_model"
     effect: null
     pitfalls:
-      - "비선형 이벤트 근처에서 정확도 저하 가능(추정)."
-    training_use: "비싼 물리 모델을 선형 대리모델로 바꿔 대량 MC·RL 롤아웃."
+      - "Accuracy may drop near nonlinear events (inferred)."
+    training_use: "Replace an expensive physics model with a linear surrogate for large MC and RL rollouts."
 verification:
   - kind: unit
     path: tests
-    desc: 모델·예측기·상태추정기·데이터 모델 단위 테스트(저장소 tests/)
+    desc: Unit tests of models, predictors, state estimators and data models (repo tests/)
 benchmark_method: []
 anti_patterns:
-  - desc: "몬테카를로 예측의 기본 경로가 샘플마다 파이썬 while 루프와 deepcopy(params)."
+  - desc: "The default path of Monte Carlo prediction is a per-sample Python while loop with deepcopy(params)."
     evidence: src/progpy/predictors/monte_carlo.py
 notes:
-  - "속도 수치 주장 없음."
+  - "No speed claims."

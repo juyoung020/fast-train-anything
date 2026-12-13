@@ -1,16 +1,18 @@
-# 운동학 트리 희소성(부모 배열·서브트리 크기)으로 관성행렬 분해·곱 비용 축소 (`kinematic-tree-sparsity`)
+# Exploit kinematic tree sparsity (parent array, subtree sizes) to cut inertia matrix factorization and product cost (`kinematic-tree-sparsity`)
 
-- 분류: `problem-structure`
-- 병목: `algorithmic-complexity`
-- 사용 저장소: 1개
+- Category: `problem-structure`
+- Bottleneck: `algorithmic-complexity`
+- Repositories: 1
 
-## 사례
+Also known as: Reduce inertia-matrix factorization and product cost with kinematic-tree sparsity (parent array, subtree sizes)
+
+## Cases
 
 ### [stack-of-tasks/pinocchio](../../analyses/stack-of-tasks__pinocchio.md)
 
-- 근거: [include/pinocchio/src/algorithm/cholesky.hxx · cholesky::decompose (nvSubtree_fromRow, parents_fromRow)](https://github.com/stack-of-tasks/pinocchio/blob/eed988227087a876e9c4a1af008e0fd5720a1093/include/pinocchio/src/algorithm/cholesky.hxx)
-- 학습에 쓰는 법: 다관절 로봇 시뮬에서 밀집 nv×nv 분해 대신 조상 사슬만 도는 분해를 쓰면 O(nv^3)이 트리 깊이 의존 비용으로 준다
-- 함정: 트리 구조가 아닌 폐루프는 별도 알고리즘(loop-constrained-aba) 필요
+- Evidence: [include/pinocchio/src/algorithm/cholesky.hxx · cholesky::decompose (nvSubtree_fromRow, parents_fromRow)](https://github.com/stack-of-tasks/pinocchio/blob/eed988227087a876e9c4a1af008e0fd5720a1093/include/pinocchio/src/algorithm/cholesky.hxx)
+- Use in training: In multi-joint robot sims, using a factorization that walks only ancestor chains instead of a dense nv x nv factorization turns O(nv^3) into a cost depending on tree depth
+- Pitfalls: Closed loops that are not trees need a separate algorithm (loop-constrained-aba)
 
 ```
 for (int j = model.nv - 1; j >= 0; --j) {

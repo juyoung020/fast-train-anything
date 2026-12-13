@@ -1,53 +1,53 @@
-# sail-sg/envpool — C++ 스레드풀 배치 환경 풀
+# sail-sg/envpool — a C++ thread-pool batched environment pool
 
-## 개요
-gym 스타일 환경을 C++로 다시 구현하고, 하나의 프로세스 안에서 스레드풀로 수천 개를 돌리는 환경 실행 엔진. 파이프라인은
-"배치 행동 → 락프리 행동 큐 → 워커 스레드 → 상태 버퍼 큐(사전 할당 배치 배열)". 파이썬과는 pybind11, JAX와는 XLA 커스텀 콜로 연결된다.
+## Overview
+An environment execution engine that reimplements gym-style environments in C++ and runs thousands of them with a thread pool inside one process. The pipeline is
+"batched actions → lock-free action queue → worker threads → state buffer queue (preallocated batch arrays)". It connects to Python through pybind11 and to JAX through an XLA custom call.
 
-## 속도 주장
-| 출처 | 장비 | 값 | 비고 |
+## Speed claims
+| Source | Device | Value | Note |
 |---|---|---|---|
-| README | DGX-A100 256코어 | Atari 1,069,922 FPS (numa+async) | gym.vector_env 의 14.9배 |
-| README | DGX-A100 256코어 | MuJoCo 약 3M steps/s | 19.6배 |
-| README | 노트북 12코어 | Atari async 49,439 FPS | 3.1배 |
-| README 표 | 256코어 | sync 427,851 → async 891,286 FPS | 비동기 부분 배치의 효과 |
+| README | DGX-A100 256 cores | Atari 1,069,922 FPS (numa+async) | 14.9x gym.vector_env |
+| README | DGX-A100 256 cores | MuJoCo about 3M steps/s | 19.6x |
+| README | Laptop 12 cores | Atari async 49,439 FPS | 3.1x |
+| README table | 256 cores | sync 427,851 → async 891,286 FPS | Effect of asynchronous partial batches |
 
-## 기법
-### 1. 비동기 부분 배치 (async-partial-batch-recv)
-- 병목: 에피소드·스텝 시간이 env마다 달라 가장 느린 env(straggler)를 기다림.
-- 구현: `num_envs > batch_size` 이면 `is_sync_=false`. 상태 버퍼 큐가 `alloc_count_.fetch_add(1)/batch_`로 "먼저 끝난 순서대로" 슬롯을 배정해, batch_size 개가 차면 바로 반환([async_envpool.h](https://github.com/sail-sg/envpool/blob/078521c4500ba85ea0c46e85e4e0eab6a803823e/envpool/core/async_envpool.h), [state_buffer_queue.h](https://github.com/sail-sg/envpool/blob/078521c4500ba85ea0c46e85e4e0eab6a803823e/envpool/core/state_buffer_queue.h)).
-- 효과: 256코어에서 sync 대비 약 2.1배(README 표).
-- 함정: 반환 env_id가 섞이므로 롤아웃 버퍼를 env_id로 인덱싱해야 한다.
-- 학습에 쓰는 법: num_envs = 2×batch, 정책 추론과 환경 스텝을 겹친다(더블 버퍼링).
+## Techniques
+### 1. Asynchronous partial batch (async-partial-batch-recv)
+- Bottleneck: episode and step times differ per env, so you wait for the slowest env (straggler).
+- Implementation: if `num_envs > batch_size`, `is_sync_=false`. The state buffer queue assigns slots "in order of completion" with `alloc_count_.fetch_add(1)/batch_`, returning as soon as batch_size are filled ([async_envpool.h](https://github.com/sail-sg/envpool/blob/078521c4500ba85ea0c46e85e4e0eab6a803823e/envpool/core/async_envpool.h), [state_buffer_queue.h](https://github.com/sail-sg/envpool/blob/078521c4500ba85ea0c46e85e4e0eab6a803823e/envpool/core/state_buffer_queue.h)).
+- Effect: about 2.1x over sync at 256 cores (README table).
+- Pitfall: the returned env_ids are shuffled, so the rollout buffer must be indexed by env_id.
+- Use in training: num_envs = 2×batch, overlapping policy inference with environment steps (double buffering).
 
-### 2. 락프리 큐 (lockfree-action-state-queues)
+### 2. Lock-free queues (lockfree-action-state-queues)
 ```cpp
 uint64_t pos = alloc_ptr_.fetch_add(action.size());
 for (i...) queue_[(pos + i) % queue_size_] = action[i];
 sem_.signal(action.size());
 ```
-상태 버퍼는 64비트 원자 변수 하나에 (player 오프셋<<32 | 공유 오프셋)을 담아 `fetch_add(num_players<<32|1)` 한 번으로 두 오프셋을 동시 예약한다([state_buffer.h](https://github.com/sail-sg/envpool/blob/078521c4500ba85ea0c46e85e4e0eab6a803823e/envpool/core/state_buffer.h)). 마지막 Done 이 세마포어를 올려 Wait 를 깨운다.
+The state buffer holds (player offset<<32 | shared offset) in a single 64-bit atomic variable and reserves both offsets at once with a single `fetch_add(num_players<<32|1)` ([state_buffer.h](https://github.com/sail-sg/envpool/blob/078521c4500ba85ea0c46e85e4e0eab6a803823e/envpool/core/state_buffer.h)). The last Done raises a semaphore to wake the Wait.
 
-### 3. 배치 슬롯 직접 쓰기 (write-into-batch-slot)
-워커는 `WritableSlice`(배치 배열 한 행의 뷰)에 바로 쓰므로 stack/concat 복사가 없다. 완성된 버퍼는 통째로 넘기고, 백그라운드 스레드가 미리 만든 새 버퍼와 swap 하여 할당을 핫패스 밖으로 뺀다.
+### 3. Writing directly into batch slots (write-into-batch-slot)
+Workers write directly into `WritableSlice` (a view of one row of the batch array), so there is no stack/concat copy. A completed buffer is handed over whole and swapped with a new buffer prepared in advance by a background thread, taking allocation off the hot path.
 
-### 4. 코어 고정·NUMA (thread-affinity-pinning)
-`pthread_setaffinity_np`로 워커를 코어에 고정, `benchmark/numa_test.sh`는 `numactl --cpunodebind --membind`로 노드마다 프로세스. 256코어 891K → 1.07M FPS.
+### 4. Core pinning and NUMA (thread-affinity-pinning)
+`pthread_setaffinity_np` pins workers to cores, and `benchmark/numa_test.sh` runs one process per node with `numactl --cpunodebind --membind`. 256 cores 891K → 1.07M FPS.
 
-### 5. XLA 커스텀 콜 (xla-custom-call-env)
-[xla.h](https://github.com/sail-sg/envpool/blob/078521c4500ba85ea0c46e85e4e0eab6a803823e/envpool/core/xla.h)의 `XlaSend/XlaRecv`가 send/recv를 XLA 연산으로 등록 → `jax.jit`된 롤아웃 루프 안에서 호출. GPU 버퍼면 `CopyDeviceToHostAsync` 사용.
+### 5. XLA custom call (xla-custom-call-env)
+`XlaSend/XlaRecv` in [xla.h](https://github.com/sail-sg/envpool/blob/078521c4500ba85ea0c46e85e4e0eab6a803823e/envpool/core/xla.h) registers send/recv as XLA operations → called inside a `jax.jit` rollout loop. For GPU buffers use `CopyDeviceToHostAsync`.
 
-### 6. 워커 내 자동 리셋 (auto-reset-in-worker)
-`reset = force_reset || env->IsDone()` — done 처리 분기를 학습 코드에서 제거.
+### 6. Auto-reset inside the worker (auto-reset-in-worker)
+`reset = force_reset || env->IsDone()`: removes the done-handling branch from the training code.
 
-## 검증·측정
-- googletest 단위 테스트(큐·버퍼), 환경별 원본 대조 테스트(`*_env_test.cc`).
-- benchmark/ 스크립트로 같은 장비에서 for-loop·subprocess·Sample-Factory와 비교.
+## Verification and measurement
+- googletest unit tests (queues, buffers), per-environment comparison tests against the original (`*_env_test.cc`).
+- Compared with for-loop, subprocess and Sample-Factory on the same machine with scripts under benchmark/.
 
-## 반면교사
-- 범용 ThreadPool이 느려 전용 워커 루프로 교체(주석). 일반 스레드풀의 future/작업 객체 할당이 스텝당 비용이 된다.
+## Anti-patterns
+- The generic ThreadPool was slow, so it was replaced with a dedicated worker loop (comment). The allocation of future and task objects in a general thread pool becomes a per-step cost.
 
-## 출처
+## Sources
 - https://github.com/sail-sg/envpool/blob/078521c4500ba85ea0c46e85e4e0eab6a803823e/envpool/core/async_envpool.h
 - https://github.com/sail-sg/envpool/blob/078521c4500ba85ea0c46e85e4e0eab6a803823e/envpool/core/action_buffer_queue.h
 - https://github.com/sail-sg/envpool/blob/078521c4500ba85ea0c46e85e4e0eab6a803823e/envpool/core/state_buffer.h

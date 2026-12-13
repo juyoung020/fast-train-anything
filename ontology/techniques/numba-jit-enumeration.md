@@ -1,16 +1,18 @@
-# 조합 열거·검증 루프를 numba njit(parallel)로 컴파일하고 사전 워밍업 (`numba-jit-enumeration`)
+# Compile combination enumeration/validation loops with numba njit(parallel) and warm up in advance (`numba-jit-enumeration`)
 
-- 분류: `jit-compilation`
-- 병목: `python-overhead`, `recompilation`
-- 사용 저장소: 1개
+- Category: `jit-compilation`
+- Bottleneck: `python-overhead`, `recompilation`
+- Repositories: 1
 
-## 사례
+Also known as: Compile combination enumeration/validation loops with numba njit(parallel) and warm up beforehand
+
+## Cases
 
 ### [jbussemaker/adsg-core](../../analyses/jbussemaker__adsg-core.md)
 
-- 근거: [adsg_core/optimization/assign_enc/matrix.py · _branch_matrices](https://github.com/jbussemaker/adsg-core/blob/c8e01c2782c7f5cba8c622432f56c6019bab7474/adsg_core/optimization/assign_enc/matrix.py), [adsg_core/optimization/assign_enc/selector.py · EncoderSelector.initialize_numba](https://github.com/jbussemaker/adsg-core/blob/c8e01c2782c7f5cba8c622432f56c6019bab7474/adsg_core/optimization/assign_enc/selector.py)
-- 학습에 쓰는 법: 시간 상한으로 판정하는 자동 선택·벤치마크 앞에는 반드시 JIT 워밍업을 둔다.
-- 함정: JIT 컴파일 시간이 시간 상한(0.25 s)을 잡아먹지 않게 작은 문제로 먼저 한 번 돌려 컴파일한다
+- Evidence: [adsg_core/optimization/assign_enc/matrix.py · _branch_matrices](https://github.com/jbussemaker/adsg-core/blob/c8e01c2782c7f5cba8c622432f56c6019bab7474/adsg_core/optimization/assign_enc/matrix.py), [adsg_core/optimization/assign_enc/selector.py · EncoderSelector.initialize_numba](https://github.com/jbussemaker/adsg-core/blob/c8e01c2782c7f5cba8c622432f56c6019bab7474/adsg_core/optimization/assign_enc/selector.py)
+- Use in training: Always put JIT warmup before auto-selection/benchmarks judged by a time limit.
+- Pitfalls: Compile once on a small problem first so JIT time does not eat the time limit (0.25 s)
 
 ```
 @numba.njit(parallel=True)

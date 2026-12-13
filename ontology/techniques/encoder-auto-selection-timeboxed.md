@@ -1,17 +1,19 @@
-# 후보 인코딩을 시간 상한 안에서 시험해 최적 인코더 자동 선택 (`encoder-auto-selection-timeboxed`)
+# Try candidate encodings within a time cap and auto-select the best encoder (`encoder-auto-selection-timeboxed`)
 
-- 분류: `algo-selection`
-- 병목: `algorithmic-complexity`, `wallclock-eval-cost`
-- 사용 저장소: 1개
+- Category: `algo-selection`
+- Bottleneck: `algorithmic-complexity`, `wallclock-eval-cost`
+- Repositories: 1
 
-## 사례
+Also known as: Trial candidate encodings within a time limit and auto-select the best encoder
+
+## Cases
 
 ### [jbussemaker/adsg-core](../../analyses/jbussemaker__adsg-core.md)
 
-- 근거: [adsg_core/optimization/assign_enc/selector.py · EncoderSelector._get_best_assignment_manager](https://github.com/jbussemaker/adsg-core/blob/c8e01c2782c7f5cba8c622432f56c6019bab7474/adsg_core/optimization/assign_enc/selector.py), [adsg_core/optimization/assign_enc/time_limiter.py · run_timeout](https://github.com/jbussemaker/adsg-core/blob/c8e01c2782c7f5cba8c622432f56c6019bab7474/adsg_core/optimization/assign_enc/time_limiter.py)
-- 학습에 쓰는 법: 관측·행동 인코딩 후보(이산 행동 분해, 계층 행동)를 짧은 시간 상한 안에서 imputation 비율·정보 지수로 채점해 자동 선택하는 식으로 RL 설계 선택 비용을 줄인다.
-- 함정: 스레드에 PyThreadState_SetAsyncExc로 KeyboardInterrupt를 주입해 죽이는 방식이라 C 확장 안에서는 즉시 멈추지 않는다
-- 함정: gevent 몽키패치 환경과 비호환(코드가 명시적으로 RuntimeError)
+- Evidence: [adsg_core/optimization/assign_enc/selector.py · EncoderSelector._get_best_assignment_manager](https://github.com/jbussemaker/adsg-core/blob/c8e01c2782c7f5cba8c622432f56c6019bab7474/adsg_core/optimization/assign_enc/selector.py), [adsg_core/optimization/assign_enc/time_limiter.py · run_timeout](https://github.com/jbussemaker/adsg-core/blob/c8e01c2782c7f5cba8c622432f56c6019bab7474/adsg_core/optimization/assign_enc/time_limiter.py)
+- Use in training: Cut RL design-choice cost by scoring observation/action encoding candidates (discrete action factorization, hierarchical actions) by imputation ratio and information index within a short time limit and auto-selecting.
+- Pitfalls: Kills threads by injecting KeyboardInterrupt via PyThreadState_SetAsyncExc, so it does not stop immediately inside C extensions
+- Pitfalls: Incompatible with gevent monkeypatched environments (code raises RuntimeError explicitly)
 
 ```
 encoding_timeout = .25  # sec

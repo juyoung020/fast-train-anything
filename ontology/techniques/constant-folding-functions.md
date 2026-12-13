@@ -1,13 +1,15 @@
-# XML 함수 트리에서 상수 인자 연산을 로드 시 상수로 치환 + 값 캐시 (`constant-folding-functions`)
+# Replace constant-argument ops in XML function trees with constants at load time + value cache (`constant-folding-functions`)
 
-- 분류: `codegen`
-- 병목: `wallclock-eval-cost`
-- 사용 저장소: 1개
+- Category: `codegen`
+- Bottleneck: `wallclock-eval-cost`
+- Repositories: 1
 
-## 사례
+Also known as: Replace constant-argument ops in the XML function tree with constants at load time + value caching
+
+## Cases
 
 ### [JSBSim-Team/jsbsim](../../analyses/JSBSim-Team__jsbsim.md)
 
-- 근거: [src/math/FGFunction.cpp · Optimize functions applied on constant parameters ... replacing them by their constant result / cacheValue](https://github.com/JSBSim-Team/jsbsim/blob/7a99f438711842fc86231ab6e3be37e184359b73/src/math/FGFunction.cpp)
-- 학습에 쓰는 법: 데이터 구동 모델(표·식 트리)을 GPU 코드로 생성할 때 상수 부분식을 미리 접어 커널 연산 감소
+- Evidence: [src/math/FGFunction.cpp · Optimize functions applied on constant parameters ... replacing them by their constant result / cacheValue](https://github.com/JSBSim-Team/jsbsim/blob/7a99f438711842fc86231ab6e3be37e184359b73/src/math/FGFunction.cpp)
+- Use in training: When generating GPU code from data-driven models (tables, expression trees), pre-fold constant subexpressions to cut kernel ops
 

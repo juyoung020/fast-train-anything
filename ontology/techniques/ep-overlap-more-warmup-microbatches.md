@@ -1,14 +1,16 @@
-# interleaved 1F1B 의 warm-up 마이크로배치 수를 늘려 EP all-to-all 을 계산과 겹치고 wgrad 분리로 PP 통신 겹침 (`ep-overlap-more-warmup-microbatches`)
+# More warm-up microbatches in interleaved 1F1B to overlap EP all-to-all with compute, and wgrad split to overlap PP communication (`ep-overlap-more-warmup-microbatches`)
 
-- 분류: `communication-overlap`
-- 병목: `communication`
-- 사용 저장소: 1개
+- Category: `communication-overlap`
+- Bottleneck: `communication`
+- Repositories: 1
 
-## 사례
+Also known as: Increase the warm-up microbatch count of interleaved 1F1B to overlap EP all-to-all with compute, and split wgrad to overlap PP communication
+
+## Cases
 
 ### [ref/moonshot](../../analyses/ref__moonshot.md)
 
-- 근거: [https://arxiv.org/abs/2507.20534 · EP overlap](https://arxiv.org/abs/2507.20534)
-- 학습에 쓰는 법: DualPipe 없이 기존 1F1B 를 고쳐 EP 통신을 숨긴다.
-- 함정: warm-up 증가는 활성 메모리 증가 — 위 FP8 저장과 짝
+- Evidence: [https://arxiv.org/abs/2507.20534 · EP overlap](https://arxiv.org/abs/2507.20534)
+- Use in training: Fix existing 1F1B to hide EP communication without DualPipe.
+- Pitfalls: More warm-up means more activation memory - paired with the FP8 storage above
 

@@ -6,12 +6,12 @@ domains:
 - data-loading
 - llm-training
 relevance: core
-summary: Task 기반 데이터셋·전처리·평가. CacheDatasetPlaceholder 앞 결정적 전처리는 Beam 으로 오프라인 캐시, 뒤쪽 확률적 단계만 실시간; 결정적 셔플·샤드, feature converter 로 trim_and_pack.
+summary: Task-based datasets, preprocessing and evaluation. Deterministic preprocessing before CacheDatasetPlaceholder is cached offline with Beam, only later stochastic stages run live; deterministic shuffle/shard, trim_and_pack via feature converters.
 speed_claims: []
 techniques:
 - id: cache-deterministic-prefix-offline
   new: false
-  name: 전처리 파이프라인에 placeholder 를 두고 그 앞(결정적) 단계 결과를 오프라인 캐시, 뒤(확률적 증강)는 학습 중
+  name: Place a placeholder in the preprocessing pipeline and cache results of earlier (deterministic) stages offline; later (stochastic augmentation) stages run during training
   category: preprocessing-reduction
   bottlenecks:
   - preprocessing-cost
@@ -20,13 +20,13 @@ techniques:
   - path: README.md
     symbol: CacheDatasetPlaceholder, use_cached
   - path: seqio/scripts/cache_tasks_main.py
-    symbol: Beam 캐시 작업
+    symbol: Beam cache job
   effect: null
   pitfalls: []
-  training_use: 토큰화 등 고정 전처리를 학습 밖으로
+  training_use: Move fixed preprocessing like tokenization out of training
 - id: offline-sequence-packing
   new: false
-  name: feature converter 에서 trim_and_pack 으로 패딩 없는 시퀀스 패킹
+  name: Pack sequences without padding via trim_and_pack in feature converters
   category: data-pipeline
   bottlenecks:
   - tensor-core-underuse
@@ -35,7 +35,7 @@ techniques:
     symbol: trim_and_pack
   effect: null
   pitfalls: []
-  training_use: 패딩 낭비 제거
+  training_use: Remove padding waste
 verification: []
 benchmark_method: []
 anti_patterns: []

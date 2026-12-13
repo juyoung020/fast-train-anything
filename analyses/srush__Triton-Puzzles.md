@@ -1,22 +1,22 @@
-# srush/Triton-Puzzles — Triton 퍼즐 12개(인터프리터로 GPU 없이)
+# srush/Triton-Puzzles — 12 Triton puzzles (no GPU, via the interpreter)
 
-## 개요
-GPU-Puzzles의 Triton판. 순서는 상수 더하기 → 외적 → 융합 외적 → 융합 역전파 → Long Sum → Long Softmax → Simple FlashAttention → 2D Conv → Matmul → 양자화 Matmul이다. Triton 인터프리터 모드(Triton-Viz)로 CPU에서 돌리며, 블록 적재/저장 마스크와 포인터 산술을 그림으로 보여 준다.
+## Overview
+The Triton version of GPU-Puzzles. The order is constant add → outer product → fused outer product → fused backward → Long Sum → Long Softmax → Simple FlashAttention → 2D Conv → Matmul → quantized Matmul. Run on the CPU with Triton's interpreter mode (Triton-Viz), which shows block load/store masks and pointer arithmetic as pictures.
 
-## 속도 주장
-없음.
+## Speed claims
+None.
 
-## 기법
-### 1. 블록 온라인 softmax / FlashAttention (online-softmax-flash-tiling)
-Long Softmax 퍼즐은 행을 블록으로 나눠 max와 합을 한 번의 읽기로 갱신한다(지수 재스케일). Simple FlashAttention 퍼즐은 이 요령을 QK^T·V에 그대로 쓴다.
+## Techniques
+### 1. Block online softmax / FlashAttention (online-softmax-flash-tiling)
+The Long Softmax puzzle splits a row into blocks and updates max and sum with a single read (exponent rescaling). The Simple FlashAttention puzzle applies this trick to QK^T·V as is.
 
-### 2. 적재 직후 역양자화 matmul (fused-dequant-mma-gemm)
-양자화 Matmul 퍼즐은 4비트 묶음 가중치와 scale·shift를 블록으로 적재하고, 블록 안에서 풀어 바로 `tl.dot` 에 넣는다. 역양자화한 가중치를 HBM에 다시 쓰지 않는다.
+### 2. Dequantize-matmul right after load (fused-dequant-mma-gemm)
+The quantized Matmul puzzle loads 4-bit packed weights and scale·shift as blocks, unpacks them inside the block, and feeds them straight into `tl.dot`. The dequantized weights are not written back to HBM.
 
-## 검증·측정
-퍼즐마다 참조 함수와 비교한다(인터프리터).
+## Verification and measurement
+Compared with a reference function per puzzle (interpreter).
 
-## 학습 고속화 적용
-- Triton 커널의 마스크·경계 버그는 인터프리터로 CPU에서 먼저 잡는다(GPU 공유 환경에서 유용).
+## Training speedup application
+- Catch mask and boundary bugs in Triton kernels on the CPU first with the interpreter (useful in a shared-GPU environment).
 
-근거: https://github.com/srush/Triton-Puzzles/blob/4d794abed02292081500ebf4b1e35cd5fc5fb019/Triton-Puzzles.ipynb
+Evidence: https://github.com/srush/Triton-Puzzles/blob/4d794abed02292081500ebf4b1e35cd5fc5fb019/Triton-Puzzles.ipynb

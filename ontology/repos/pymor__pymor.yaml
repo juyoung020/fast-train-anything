@@ -4,12 +4,12 @@ commit: f2318bdb0a050ff69b9283ff6daa5d98949887aa
 analyzed: 2026-12-12
 domains: [reduced-order-model, surrogate-uq, linear-algebra-lib]
 relevance: core
-summary: 파이썬 모델 차수 축소 라이브러리. POD/HAPOD, 축소기저 약한 그리디, 경험적 보간(EI/DEIM)+제한 연산자, 오프라인/온라인 분리 투영, 잔차 기반 오차추정, 무작위 범위 탐색, 균형절단/IRKA, 메모리/디스크 캐시와 워커 풀 병렬을 제공.
+summary: A Python model-order-reduction library. Provides POD/HAPOD, weak greedy reduced bases, empirical interpolation (EI/DEIM) + restricted operators, offline/online-separated projection, residual-based error estimation, randomized range finding, balanced truncation/IRKA, and memory/disk caches and worker-pool parallelism.
 speed_claims: []
 techniques:
   - id: offline-online-projection
     new: false
-    name: 파라미터 아핀 분해 연산자를 기저에 미리 투영(오프라인)해 온라인은 작은 밀집 계산만
+    name: Project parameter-affine-decomposed operators onto the basis in advance (offline) so online is only small dense computation
     category: model-reduction
     bottlenecks: [algorithmic-complexity, wallclock-eval-cost]
     evidence:
@@ -23,11 +23,11 @@ techniques:
           If `obj` is a non-parametric |Operator|, return `obj.assemble()` ..."""
     effect: null
     pitfalls:
-      - "비아핀 비선형 연산자는 투영해도 온라인에 전체 차원 평가가 남음 -> EI 필요"
-    training_use: 고충실 PDE/구조 시뮬을 RL 환경에 넣을 때 파라미터 아핀 항을 오프라인 투영해 스텝당 비용을 축소 차원으로 만든다.
+      - "Non-affine nonlinear operators still need a full-dimension evaluation online even after projection -> EI is needed"
+    training_use: When putting a high-fidelity PDE/structural sim into an RL environment, project the parameter-affine terms offline to make per-step cost the reduced dimension.
   - id: empirical-interpolation-restricted-op
     new: false
-    name: EI-Greedy/DEIM 보간점에서만 비선형 연산자를 제한 평가
+    name: Evaluate nonlinear operators in restricted form only at EI-Greedy/DEIM interpolation points
     category: model-reduction
     bottlenecks: [algorithmic-complexity]
     evidence:
@@ -44,12 +44,12 @@ techniques:
       AU = self.restricted_operator.apply(U_dofs, mu=mu)
     effect: null
     pitfalls:
-      - "연산자에 restricted 가 없으면 경고 후 전체 연산자 평가(속도 이득 없음)"
-      - "보간 DOF 중복 선택 시 중단(new_dof in interpolation_dofs)"
-    training_use: 비선형 물리 항(공력·접촉)을 소수 샘플 점에서만 평가하는 대리 환경을 만든다.
+      - "If an operator has no restricted, it warns and evaluates the full operator (no speed gain)"
+      - "Stops if an interpolation DOF is chosen twice (new_dof in interpolation_dofs)"
+    training_use: Build a surrogate environment that evaluates nonlinear physical terms (aerodynamics, contact) only at a few sample points.
   - id: weak-greedy-error-estimator
     new: false
-    name: 값싼 오차추정기로 훈련 집합 최대 오차 파라미터를 골라 기저 확장
+    name: Extend the basis by picking the training-set parameter with the max error from a cheap error estimator
     category: surrogate-optimization
     bottlenecks: [wallclock-eval-cost, sample-efficiency]
     evidence:
@@ -62,11 +62,11 @@ techniques:
       if rtol is not None and max_err / max_errs[0] <= rtol: ...
     effect: null
     pitfalls:
-      - "오차추정기 없이(use_error_estimator=False) 쓰면 매 반복 전체 모델 해가 필요"
-    training_use: 대리모델 학습 데이터(고충실 해)를 오차가 가장 큰 파라미터에만 생성해 샘플 수를 줄인다.
+      - "Without an error estimator (use_error_estimator=False) a full-model solution is needed every iteration"
+    training_use: Cut the sample count by generating surrogate training data (high-fidelity solutions) only at the parameters with the largest error.
   - id: residual-riesz-error-estimate
     new: false
-    name: 잔차를 축소 공간에 투영한 오프라인 오차추정(ResidualReductor)
+    name: Offline error estimation by projecting the residual onto the reduced space (ResidualReductor)
     category: model-reduction
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -75,11 +75,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "riesz_representatives 는 내적 연산자 역행렬 적용이 필요"
-    training_use: 대리모델 신뢰구간을 전체 해 없이 계산해 RL 중 대리모델 사용 여부를 판정한다.
+      - "riesz_representatives needs application of the inverse inner-product operator"
+    training_use: Compute surrogate confidence bounds without full solutions to decide whether to use the surrogate during RL.
   - id: hierarchical-approximate-pod
     new: false
-    name: HAPOD - 트리 구조로 스냅샷을 나눠 POD 를 병렬·점진 압축
+    name: HAPOD - split snapshots in a tree structure and compress POD in parallel and incrementally
     category: model-reduction
     bottlenecks: [memory-capacity, algorithmic-complexity]
     evidence:
@@ -88,11 +88,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "각 노드 허용오차를 트리 깊이에 맞춰 배분해야 전체 오차 보장"
-    training_use: 메모리에 다 안 들어가는 롤아웃 스냅샷에서 분산·스트리밍 POD 로 기저를 만든다.
+      - "The tolerance of each node must be allocated by tree depth to guarantee the overall error"
+    training_use: Build the basis by distributed and streaming POD from rollout snapshots that do not fit in memory.
   - id: randomized-svd-subspace-iteration
     new: false
-    name: 무작위 범위 탐색(멱반복 옵션)으로 저랭크 기저
+    name: A low-rank basis by randomized range finding (power-iteration option)
     category: linear-algebra
     bottlenecks: [algorithmic-complexity]
     evidence:
@@ -101,11 +101,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "특이값 감쇠가 느리면 power_iterations 필요(수반 연산자 요구)"
-    training_use: 큰 스냅샷 행렬의 기저를 O(mnk) 로 근사해 ROM·정책 압축 전처리 비용을 줄인다.
+      - "If singular values decay slowly power_iterations is needed (requires an adjoint operator)"
+    training_use: Approximate the basis of a large snapshot matrix at O(mnk) to cut the preprocessing cost of ROM and policy compression.
   - id: persistent-disk-result-cache
     new: false
-    name: 불변 객체 메서드 결과를 메모리/디스크 캐시(인자 해시 키)
+    name: Memory/disk cache (keyed by argument hash) of immutable-object method results
     category: data-pipeline
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -114,11 +114,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "반환값이 인자와 불변 상태에만 의존해야 함(ImmutableObject 전제) - 내부 가변 상태가 있으면 잘못된 캐시"
-    training_use: 같은 파라미터의 고충실 해를 디스크에 캐시해 재학습·재실험 때 재계산을 없앤다.
+      - "The return value must depend only on the arguments and immutable state (ImmutableObject assumption) - internal mutable state gives a wrong cache"
+    training_use: Cache high-fidelity solutions for the same parameters on disk to remove recomputation on retraining and re-experiments.
   - id: worker-pool-scatter
     new: false
-    name: 워커 풀에 모델 push·훈련집합 scatter 후 병렬 평가
+    name: Push the model to the worker pool, scatter the training set, then evaluate in parallel
     category: cpu-parallel
     bottlenecks: [wallclock-eval-cost, communication]
     evidence:
@@ -131,13 +131,13 @@ techniques:
           training_set = pool.scatter_list(training_set)
     effect: null
     pitfalls:
-      - "큰 객체는 한 번만 push(RemoteObject)하고 반복마다 보내지 않는다"
-    training_use: 오차추정·고충실 해 계산을 MPI/ipyparallel 풀로 나눈다.
+      - "Push a large object only once (RemoteObject) and do not send it every iteration"
+    training_use: Split error estimation and high-fidelity solves across an MPI/ipyparallel pool.
 verification:
   - kind: unit
     path: src/pymortests
-    desc: 알고리즘·연산자별 pytest(가설 기반 포함), 데모 실행 시험
+    desc: Per-algorithm and per-operator pytest (including hypothesis-based), demo-run tests
 benchmark_method: []
 anti_patterns: []
 notes:
-  - 추정 - GPU 경로는 없고 NumPy/SciPy·외부 솔버(FEniCS·NGSolve 등) 위의 연산자 추상화가 중심
+  - Inferred - there is no GPU path and the focus is an operator abstraction on top of NumPy/SciPy and external solvers (FEniCS, NGSolve, etc.)

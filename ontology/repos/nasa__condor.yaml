@@ -4,12 +4,12 @@ commit: 272b8d5c86e49f8fa5682433fca2d3ea6a3b3808
 analyzed: 2026-12-12
 domains: [math-optimization, ode-dae, trajectory-optimization, compiler-dsl]
 relevance: partial
-summary: NASA Ames 의 수학 모델링 프레임워크. 수식처럼 쓴 모델을 CasADi 심볼로 만들어 nlpsol/rootfinder 에 넘기고, 반복 풀이 웜스타트·이벤트 있는 ODE 의 스위핑 기울기법(adjoint)을 제공한다.
+summary: NASA Ames mathematical modeling framework. Turns models written like equations into CasADi symbols passed to nlpsol/rootfinder, and provides iterative-solve warm starts and a sweeping adjoint gradient method for ODEs with events.
 speed_claims: []
 techniques:
   - id: solver-warm-start
     new: false
-    name: 이전 호출의 해를 다음 nlpsol/rootfinder 초기값으로(변수별 on/off)
+    name: Use the previous call's solution as the next nlpsol/rootfinder initial value (per-variable on/off)
     category: warm-start-continuation
     bottlenecks: [iteration-count]
     evidence:
@@ -25,11 +25,11 @@ techniques:
           return x0
     effect: null
     pitfalls:
-      - "변수별 플래그라 일부 변수만 웜스타트 가능. 파라미터가 크게 바뀌면 이전 해가 오히려 나쁜 초기값"
-    training_use: 바깥 최적화(설계·정책)가 안쪽 풀이(트림·평형)를 반복 호출할 때 이전 해를 초기값으로 넣어 안쪽 반복 수를 줄인다.
+      - "Because the flag is per variable, only some variables can be warm-started. If parameters change a lot, the previous solution is actually a bad initial value"
+    training_use: When an outer optimization (design, policy) repeatedly calls an inner solve (trim, equilibrium), feed the previous solution as the initial value to cut inner iterations.
   - id: implicit-function-ad
     new: false
-    name: 안쪽 풀이를 미분 가능한 연산자(Callback)로 감싸 해 위치에서 야코비안·헤시안 제공
+    name: Wrap the inner solve as a differentiable operator (Callback) providing the Jacobian and Hessian at the solution point
     category: differentiation
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -41,11 +41,11 @@ techniques:
               jac_x, jac_p = self.placeholder_jacobian(self.last_x, run_p, [])
     effect: null
     pitfalls:
-      - "last_p 와 같을 때만 저장된 해를 쓰고, 다르면 추정 초기값에서 야코비안을 계산 — 해가 아닌 점의 민감도일 수 있음(코드 주석: 'try to update guess?')"
-    training_use: 중첩 최적화에서 안쪽 해를 다시 풀지 않고 마지막 해에서 민감도를 계산해 바깥 기울기 비용을 줄인다.
+      - "Uses the stored solution only when equal to last_p, otherwise computes the Jacobian from the estimated initial guess - may be the sensitivity at a non-solution point (code comment 'try to update guess?')"
+    training_use: In nested optimization, cut the outer gradient cost by computing sensitivities at the last solution instead of re-solving the inner problem.
   - id: event-root-spline-localization
     new: false
-    name: 이벤트 함수 영점을 최근 스텝 점들로 만든 스플라인 위에서 brentq 로 찾음
+    name: Find event-function zeros with brentq on a spline built from recent step points
     category: divergence
     bottlenecks: [wallclock-eval-cost, correctness-risk]
     evidence:
@@ -58,11 +58,11 @@ techniques:
       set_t = self.rootfinder(find_function, ...)
     effect: null
     pitfalls:
-      - "이벤트 직후 점이 적으면 스플라인 차수를 낮춤(k<=3). 동시 이벤트는 separate_events 로 따로 저장"
-    training_use: 충돌·접지 같은 이벤트가 있는 시뮬에서 적분기를 되돌리지 않고 보간 위에서 이벤트 시각을 찾아 비용을 줄인다.
+      - "Lowers the spline degree when there are few points right after an event (k<=3). Simultaneous events are stored separately with separate_events"
+    training_use: In sims with events such as collision and touchdown, find event times on the interpolation without rewinding the integrator to cut cost.
   - id: sweeping-gradient-adjoint
     new: false
-    name: 이벤트 있는 ODE 의 스위핑 기울기법(역방향 adjoint 를 순방향 해 보간으로)
+    name: Sweeping gradient method for ODEs with events (reverse adjoint using forward-solution interpolation)
     category: differentiation
     bottlenecks: [memory-capacity, wallclock-eval-cost]
     evidence:
@@ -73,16 +73,16 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "순방향 해를 구간별 스플라인으로 보관해 역방향 적분 때 평가 — 보간 오차가 기울기 오차로"
-    training_use: 궤적 최적화·미분 가능 시뮬에서 이벤트(단계 전환)가 있어도 adjoint 기울기를 얻는 방법.
+      - "The forward solution is kept as piecewise splines and evaluated during reverse integration - interpolation error becomes gradient error"
+    training_use: A way to get adjoint gradients in trajectory optimization and differentiable sims even when there are events (phase transitions).
 verification:
   - kind: unit
     path: tests/test_trajectory_analysis.py
-    desc: 궤적·이벤트·adjoint 결과 테스트
+    desc: Trajectory, event and adjoint result tests
   - kind: unit
     path: tests/test_optimization.py
-    desc: 최적화 래퍼 테스트
+    desc: Optimization wrapper tests
 benchmark_method: []
 anti_patterns: []
 notes:
-  - "CVODE(scikits.odes) 가 있으면 SolverCVODE, 없으면 scipy ode(dopri5/dop853) 사용"
+  - "Uses SolverCVODE if CVODE (scikits.odes) is present, otherwise scipy ode (dopri5/dop853)"

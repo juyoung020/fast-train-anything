@@ -1,13 +1,15 @@
-# 링크가 밀리면 상태 메시지는 최신 사본만 먼저 보내고 오래된 것은 버림(+mavlinkX 압축, RADIO_STATUS 흐름제어) (`freshest-state-first`)
+# When the link backs up, send only the newest copy of state messages and drop stale ones (+mavlinkX compression, RADIO_STATUS flow control) (`freshest-state-first`)
 
-- 분류: `data-pipeline`
-- 병목: `network-bandwidth`, `tail-latency`
-- 사용 저장소: 1개
+- Category: `data-pipeline`
+- Bottleneck: `network-bandwidth`, `tail-latency`
+- Repositories: 1
 
-## 사례
+Also known as: When the link backs up, send only the latest copy of status messages first and drop older ones (+ mavlinkX compression, RADIO_STATUS flow control)
+
+## Cases
 
 ### [TetherLRS/TetherLRS](../../analyses/TetherLRS__TetherLRS.md)
 
-- 근거: [README.md · optionally the freshest copy of state messages first when the link falls behind](https://github.com/TetherLRS/TetherLRS/blob/329048bf2b9ab6716df661a1686e5668e90d39dc/README.md)
-- 학습에 쓰는 법: 비동기 액터-학습기 사이 대역폭이 모자랄 때 가중치·상태는 최신 사본만 덮어쓰기 전송해 지연을 묶는다
+- Evidence: [README.md · optionally the freshest copy of state messages first when the link falls behind](https://github.com/TetherLRS/TetherLRS/blob/329048bf2b9ab6716df661a1686e5668e90d39dc/README.md)
+- Use in training: When bandwidth between asynchronous actor and learner runs short, send weights and state as overwrite-latest-only copies to bound latency
 

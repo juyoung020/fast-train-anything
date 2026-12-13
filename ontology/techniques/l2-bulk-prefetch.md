@@ -1,16 +1,18 @@
-# 곧 읽을 가중치·KV 구간을 cp.async.bulk.prefetch.L2 로 L2 에 미리 올림 (`l2-bulk-prefetch`)
+# Prefetch soon-needed weight and KV ranges into L2 with cp.async.bulk.prefetch.L2 (`l2-bulk-prefetch`)
 
-- 분류: `async-pipelining`
-- 병목: `latency-bound`, `memory-bandwidth`
-- 사용 저장소: 1개
+- Category: `async-pipelining`
+- Bottleneck: `latency-bound`, `memory-bandwidth`
+- Repositories: 1
 
-## 사례
+Also known as: Prefetch soon-to-be-read weight and KV ranges into L2 with cp.async.bulk.prefetch.L2
+
+## Cases
 
 ### [sgl-project/sglang](../../analyses/sgl-project__sglang.md)
 
-- 근거: [python/sglang/kernels/jit/csrc/speculative/l2_prefetch.cuh · l2_prefetch_kernel](https://github.com/sgl-project/sglang/blob/01efe0f4da6e3bfeb8fc8506fb03e974dc8e1271/python/sglang/kernels/jit/csrc/speculative/l2_prefetch.cuh)
-- 학습에 쓰는 법: 다음 커널이 읽을 작은 가중치(초안 모델 등)를 앞 커널이 도는 동안 L2 에 올려 둔다(sm90+)
-- 함정: 힌트일 뿐 완료를 기다릴 수 없음 — L2 용량을 넘기면 다른 데이터가 밀려난다
+- Evidence: [python/sglang/kernels/jit/csrc/speculative/l2_prefetch.cuh · l2_prefetch_kernel](https://github.com/sgl-project/sglang/blob/01efe0f4da6e3bfeb8fc8506fb03e974dc8e1271/python/sglang/kernels/jit/csrc/speculative/l2_prefetch.cuh)
+- Use in training: Load small weights the next kernel will read (e.g., a draft model) into L2 while the previous kernel runs (sm90+)
+- Pitfalls: It is only a hint and completion cannot be awaited - exceeding L2 capacity evicts other data
 
 ```
 // A prefetch is a hint: it returns no data and has no completion to wait on

@@ -1,22 +1,22 @@
 # DLR-RM/CAPOF
 
-## 개요
-GP 모방학습 정책 + GP 예측 분산 기울기로 시연 데이터 근처로 끌어오는 안정화 정책 + 목표 끌개를 상태 의존 가중으로 섞는 MoE 정책(RAS 2026 논문 코드). 순수 파이썬/NumPy.
+## Overview
+A GP imitation-learning policy + a stabilizing policy that pulls toward demonstration data using the gradient of the GP prediction variance + a MoE policy that mixes in a goal attractor with state-dependent weights (code for a RAS 2026 paper). Pure Python/NumPy.
 
-## 속도 주장
-없음.
+## Speed claims
+None.
 
-## 기법
-1. **분해/적용 분리** — `capof/gp_scikit.py::fit` 에서 `cholesky(K+σ²I)` 1회, `epistemic_gradient`·`epistemic_uncertainty` 는 `cho_solve` 만. `check_finite=False`.
-2. **해석 기울기 일괄 계산** — RBF 공분산 기울기를 einsum 으로 질의점 n 개 동시.
-3. **HPO 재개** — `bbo/run_bbo.py::_cmaes_optimize` 가 이전 trial 을 `CmaEsSampler(source_trials=...)` 에 넣어 warm start, skopt `gp_minimize` BO 도 선택 가능.
+## Techniques
+1. **Separating decomposition and application**: `capof/gp_scikit.py::fit` runs `cholesky(K+σ²I)` once, `epistemic_gradient` and `epistemic_uncertainty` only `cho_solve`. `check_finite=False`.
+2. **Batched analytic gradient computation**: RBF covariance gradients via einsum for n query points at once.
+3. **HPO resume**: `bbo/run_bbo.py::_cmaes_optimize` puts previous trials into `CmaEsSampler(source_trials=...)` to warm start; skopt `gp_minimize` BO can also be selected.
 
-## 검증·측정
-- `tests/` 단위 테스트, `examples/robomim/evaluate.sh` 성공률 통계.
+## Verification and measurement
+- `tests/` unit tests, `examples/robomim/evaluate.sh` success-rate statistics.
 
-## 반면교사
-- 특이 사항 없음(`check_finite=False` 는 NaN 조용히 전파 가능).
+## Anti-patterns
+- Nothing special (`check_finite=False` can propagate NaN silently).
 
-## 출처
+## Sources
 - https://github.com/DLR-RM/CAPOF/blob/ed0df49f32c5d6494a8a5a886d652e7f86844be7/capof/gp_scikit.py
 - https://github.com/DLR-RM/CAPOF/blob/ed0df49f32c5d6494a8a5a886d652e7f86844be7/bbo/run_bbo.py

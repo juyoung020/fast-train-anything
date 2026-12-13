@@ -4,12 +4,12 @@ commit: 982cef7f1d8d1a642b825fcd30ab1b44a912f478
 analyzed: 2026-12-12
 domains: [llm-training, distributed-training, data-loading]
 relevance: core
-summary: JAX/Equinox/Haliax 기반 Stanford CRFM(현 marin) LLM 학습기. 클러스터 크기와 무관한 결정적 배치, 캐시 구축 중 학습 시작(quick start), TensorStore 열 저장소 JaggedArray 캐시, asyncio 백그라운드 배치 프리페치, scan 기반 마이크로배치 누적, 시간·스텝 이중 체크포인트 정책, 다양한 옵티마이저(Muon·SOAP·Kron·Sophia) 구현.
+summary: JAX/Equinox/Haliax-based LLM trainer from Stanford CRFM (now marin). Implements cluster-size-independent deterministic batching, starting training while the cache is still being built (quick start), a TensorStore columnar-store JaggedArray cache, asyncio background batch prefetch, scan-based microbatch accumulation, a dual time/step checkpoint policy, and various optimizers (Muon, SOAP, Kron, Sophia).
 speed_claims: []
 techniques:
   - id: streaming-cache-quick-start
     new: false
-    name: 토큰화 결과를 TensorStore(Zarr) 열 저장 캐시(data+offsets JaggedArray)로 쓰면서 동시에 읽어 캐시 구축 중에도 학습 시작, 원장(ledger)으로 재사용 오류 방지
+    name: Write tokenization results to a TensorStore (Zarr) columnar cache (data+offsets JaggedArray) while reading it at the same time so training starts even during cache construction, with a ledger to prevent reuse errors
     category: preprocessing-reduction
     bottlenecks: [preprocessing-cost, dataloader-stall, gpu-idle]
     evidence:
@@ -21,11 +21,11 @@ techniques:
         symbol: build_or_load_cache
     excerpt: null
     effect: null
-    pitfalls: ["셔플은 전체 길이를 알아야 해서 quick start와 양립 불가(문서: logically impossible)."]
-    training_use: "전처리를 별도 단계로 기다리지 말고 백그라운드 생산 + 앞부분부터 학습 소비."
+    pitfalls: ["Shuffling needs the total length, so it is incompatible with quick start (docs: logically impossible)."]
+    training_use: "Do not wait for preprocessing as a separate stage - produce in the background and consume for training from the front."
   - id: async-prefetch-overlap
     new: false
-    name: asyncio 생산자가 prefetch_size(32)개씩 배치를 미리 꺼내 max_buffered_batches(64)까지 버퍼, BackgroundIterator로 학습 스레드와 분리, jax.make_array_from_callback으로 장치 샤드 직접 생성, 느리면 watchdog 경고
+    name: An asyncio producer pulls batches prefetch_size (32) at a time and buffers up to max_buffered_batches (64), separated from the training thread by BackgroundIterator, device shards created directly with jax.make_array_from_callback, watchdog warning if slow
     category: data-pipeline
     bottlenecks: [dataloader-stall, gpu-idle, host-sync]
     evidence:
@@ -34,10 +34,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: "호스트 데이터 준비를 비동기 생산자로 떼고, 장치 배열은 샤드별 콜백으로 바로 만든다."
+    training_use: "Split host data preparation into an async producer and build device arrays directly through per-shard callbacks."
   - id: deterministic-shuffle-permutation
     new: false
-    name: 의사난수 순열(_prp, Feistel류)로 인덱스→샘플을 계산해 셔플 버퍼 없이 결정적·즉시 재개 가능한 랜덤 접근
+    name: Compute index -> sample with a pseudo-random permutation (_prp, Feistel-like) for deterministic random access that resumes instantly without a shuffle buffer
     category: data-pipeline
     bottlenecks: [memory-capacity, correctness-risk]
     evidence:
@@ -48,10 +48,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: "재개 시 데이터 위치 복원이 O(1) — 셔플 상태를 저장할 필요 없음."
+    training_use: "Restoring the data position on resume is O(1) - no need to save shuffle state."
   - id: scan-microbatch-accumulation
     new: false
-    name: 배치를 (AccumStep, Microbatch)로 reshape하고 jax.lax.scan(fold)으로 누적 — 마이크로배치 루프를 컴파일된 하나의 그래프로, 누적 dtype·샤딩 지정
+    name: Reshape the batch to (AccumStep, Microbatch) and accumulate with jax.lax.scan (fold) - the microbatch loop becomes one compiled graph, with accumulation dtype and sharding specified
     category: memory-saving
     bottlenecks: [activation-memory, recompilation]
     evidence:
@@ -63,11 +63,11 @@ techniques:
       acc = zeros_like_tree(r_shape, accum_axis_mapping, accum_dtype)
       args = _reshape_for_microbatch(Batch, Microbatch, AccumStep, args, compute_axis_mapping)
     effect: null
-    pitfalls: ["배치가 마이크로배치의 정수배여야 한다.", "PRNG 키는 마이크로배치별로 split."]
-    training_use: "JAX에서 큰 배치를 메모리 내로 — 파이썬 루프 대신 scan으로 컴파일 1회."
+    pitfalls: ["The batch must be an integer multiple of the microbatch.", "Split the PRNG key per microbatch."]
+    training_use: "Fit large batches in memory in JAX - one compile with scan instead of a Python loop."
   - id: time-and-step-checkpoint-policy
     new: false
-    name: 최소 시간 간격(save_interval) 임시 체크포인트 + 스텝 정책 영구 체크포인트를 함께, 오래된 임시본 삭제
+    name: Temporary checkpoints at a minimum time interval (save_interval) together with permanent step-policy checkpoints, deleting old temporary ones
     category: postprocessing-reduction
     bottlenecks: [postprocessing-cost, serialization]
     evidence:
@@ -76,10 +76,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: "체크포인트 빈도를 벽시계 기준으로 제한해 저장 비용 비율을 고정."
+    training_use: "Limit checkpoint frequency by wall clock to fix the save-cost fraction."
   - id: newton-schulz-orthogonalized-update
     new: false
-    name: optax 기반 Muon/MuonH/Scion/SOAP/Kron/Sophia 등 옵티마이저 모음
+    name: Collection of optax-based optimizers such as Muon/MuonH/Scion/SOAP/Kron/Sophia
     category: optimizer-design
     bottlenecks: [sample-efficiency]
     evidence:
@@ -88,13 +88,13 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: "JAX 학습에서 옵티마이저 비교 실험."
+    training_use: "Optimizer comparison experiments in JAX training."
 verification:
   - kind: bit-determinism
     path: docs/design/Data-Loader-Design.md
-    desc: 클러스터 크기가 달라도 같은 배치 순서를 목표로 하는 결정적 데이터 파이프라인
+    desc: Deterministic data pipeline aiming at the same batch order regardless of cluster size
 benchmark_method:
-  - "--trainer.profiler 로 profiler_start_step(5)부터 num_steps(100) 구간 JAX 프로파일, Perfetto 트레이스를 트래커에 업로드(docs/Performance-Guide.md)."
+  - "With --trainer.profiler, JAX-profile the num_steps (100) interval from profiler_start_step (5) and upload the Perfetto trace to the tracker (docs/Performance-Guide.md)."
 anti_patterns: []
 notes:
-  - "원래 stanford-crfm/levanter, 현재 marin-community/levanter 로 이전."
+  - "Originally stanford-crfm/levanter, now moved to marin-community/levanter."

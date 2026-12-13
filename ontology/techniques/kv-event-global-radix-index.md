@@ -1,18 +1,18 @@
-# 워커들이 보내는 KV 블록 저장·삭제 이벤트로 라우터가 전역 radix 트리(블록 해시 체인)를 유지해 요청마다 워커별 접두사 겹침 블록 수를 계산 (`kv-event-global-radix-index`)
+# Router maintains a global radix tree (block hash chains) from worker KV store/evict events and computes per-worker prefix-overlap blocks per request (`kv-event-global-radix-index`)
 
-- 분류: `scheduling-batching`
-- 병목: `algorithmic-complexity`, `kv-cache-memory`, `preprocessing-cost`
-- 사용 저장소: 1개
+- Category: `scheduling-batching`
+- Bottleneck: `algorithmic-complexity`, `kv-cache-memory`, `preprocessing-cost`
+- Repositories: 1
 
-다른 이름: 워커들이 보내는 KV 블록 저장·삭제 이벤트로 라우터가 전역 radix 트리(블록 해시 체인)를 유지해 요청마다 워커별 접두사 겹침 블록 수를 계산, 한 워커만 남으면 조기 종료
+Also known as: Router maintains a global radix tree (block-hash chains) from KV block store/remove events sent by workers, computes per-worker prefix-overlap block count per request, exits early when only one worker remains
 
-## 사례
+## Cases
 
 ### [ai-dynamo/dynamo](../../analyses/ai-dynamo__dynamo.md)
 
-- 근거: [lib/router/kv-indexer/src/radix_tree.rs · RadixTree::find_match_details_observing](https://github.com/ai-dynamo/dynamo/blob/b10c3e55026c7ca0e0246884ca2b64573fae161c/lib/router/kv-indexer/src/radix_tree.rs)
-- 학습에 쓰는 법: 여러 롤아웃 워커에 같은 프롬프트 접두사를 가진 요청을 몰아 주어 프리필 재계산을 줄인다(GRPO 그룹 샘플링 라우팅)
-- 함정: 노드는 Rc<RefCell> 단일 스레드 소유 — 병렬화는 트리를 샤드로 쪼개서 한다(아래)
+- Evidence: [lib/router/kv-indexer/src/radix_tree.rs · RadixTree::find_match_details_observing](https://github.com/ai-dynamo/dynamo/blob/b10c3e55026c7ca0e0246884ca2b64573fae161c/lib/router/kv-indexer/src/radix_tree.rs)
+- Use in training: Route requests sharing a prompt prefix to the same rollout worker to cut prefill recomputation (GRPO group-sampling routing)
+- Pitfalls: Nodes are single-thread-owned Rc<RefCell>; parallelism comes from splitting the tree into shards (below)
 
 ```
 if active.is_empty()

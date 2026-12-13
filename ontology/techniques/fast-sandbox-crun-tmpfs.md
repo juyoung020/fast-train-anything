@@ -1,14 +1,16 @@
-# 코드 보상 샌드박스를 crun·미리 만든 cgroup·tmpfs 오버레이로 기동 0.04s (`fast-sandbox-crun-tmpfs`)
+# Start code-reward sandboxes in 0.04s with crun, precreated cgroups, and tmpfs overlays (`fast-sandbox-crun-tmpfs`)
 
-- 분류: `data-pipeline`
-- 병목: `wallclock-eval-cost`
-- 사용 저장소: 1개
+- Category: `data-pipeline`
+- Bottleneck: `wallclock-eval-cost`
+- Repositories: 1
 
-## 사례
+Also known as: Start a code-reward sandbox in 0.04s with crun, pre-created cgroups and a tmpfs overlay
+
+## Cases
 
 ### [ref/moonshot](../../analyses/ref__moonshot.md)
 
-- 근거: [https://arxiv.org/abs/2501.12599 · Code Sandbox](https://arxiv.org/abs/2501.12599)
-- 효과: claim: 기동 0.12→0.04s, 초당 컨테이너 27→120(16코어); source: https://arxiv.org/abs/2501.12599; conditions: Docker 대비
-- 학습에 쓰는 법: 코드 RL 보상 계산이 롤아웃을 막지 않게.
+- Evidence: [https://arxiv.org/abs/2501.12599 · Code Sandbox](https://arxiv.org/abs/2501.12599)
+- Effect: claim: Startup 0.12 -> 0.04s, containers per second 27 -> 120 (16 cores); source: https://arxiv.org/abs/2501.12599; conditions: vs Docker
+- Use in training: Keep code-RL reward computation from blocking rollouts.
 

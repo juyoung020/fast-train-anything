@@ -4,19 +4,19 @@ commit: 5a5b82dc3ee82547c58667f68179136a9d0e2914
 analyzed: 2026-12-12
 domains: [compiler-dsl, optimal-control, system-identification, gnc-autopilot, flight-dynamics, ode-dae, edge-deploy]
 relevance: core
-summary: NumPy 코드를 CasADi 기호 그래프로 추적해 C++ 그래프로 실행하고, 자동미분·ODE·최적화를 같은 그래프에 넣은 뒤 malloc 없는 C 코드로 생성하는 제어·시스템 식별 프레임워크.
+summary: Control and system-identification framework that traces NumPy code into a CasADi symbolic graph and runs it as a C++ graph, puts automatic differentiation, ODEs and optimization into the same graph, then generates malloc-free C code.
 speed_claims: []
 techniques:
   - id: jit-whole-step
     new: false
-    name: 함수 전체를 기호 추적해 C++ 계산 그래프로 실행
+    name: Trace the whole function symbolically and run it as a C++ computation graph
     category: jit-compilation
     bottlenecks: [python-overhead]
     evidence:
       - path: src/archimedes/_core/_function/_compile.py
         symbol: FunctionCache._compile
       - path: docs/source/under-the-hood.md
-        symbol: "Static arguments and caching 절"
+        symbol: "Static arguments and caching section"
     excerpt: |
       # under-the-hood.md
       # There is some overhead involved in transferring data back and forth between NumPy and CasADi,
@@ -24,12 +24,12 @@ techniques:
       # beneficial to embed as much of your program as possible into a single `compile`
     effect: null
     pitfalls:
-      - 작은 함수는 NumPy↔CasADi 변환 오버헤드 때문에 이득이 없을 수 있음(문서 명시)
-      - 순수 함수만 가능, 비정적 인자에 대한 파이썬 if 는 예측 불가 결과
-    training_use: 환경 스텝·보상·관측을 하나의 compile 로 묶어 파이썬 왕복을 줄인다
+      - Small functions may gain nothing because of NumPy<->CasADi conversion overhead (stated in docs)
+      - Pure functions only, and a Python if on a non-static argument gives unpredictable results
+    training_use: Bundle environment step, reward and observation into one compile to reduce Python round-trips
   - id: static-args-recompile-guard
     new: false
-    name: 모양·dtype·정적 인자 값으로 그래프 캐시
+    name: Graph cache keyed by shape, dtype and static-argument values
     category: jit-compilation
     bottlenecks: [recompilation]
     evidence:
@@ -42,12 +42,12 @@ techniques:
           arg if isinstance(arg, Hashable) else str(arg) for arg in static_args
     effect: null
     pitfalls:
-      - 해시 불가 정적 인자는 str() 로 키를 만듦 — 큰 배열이면 키 생성이 느리고 충돌 위험(추정)
-      - 모양이 계속 바뀌면 재추적과 메모리 증가(docs/source/gotchas.md)
-    training_use: 배치 크기·지평선 길이를 고정해 재추적을 막는다
+      - Unhashable static arguments build the key with str() - for large arrays key generation is slow with collision risk (inferred)
+      - If shapes keep changing, re-tracing and memory grow (docs/source/gotchas.md)
+    training_use: Fix batch size and horizon length to prevent re-tracing
   - id: scalar-expression-graph-sx
     new: false
-    name: 스칼라 기호(SX) 그래프로 스칼라 위주 연산 가속
+    name: Speed up scalar-heavy operations with scalar symbolic (SX) graphs
     category: jit-compilation
     bottlenecks: [python-overhead, algorithmic-complexity]
     evidence:
@@ -62,11 +62,11 @@ techniques:
       @arc.compile(kind="SX")
     effect: null
     pitfalls:
-      - SX 는 보간·ODE·최적화 노드 불가, SX/MX 섞기는 오류가 잦음
-    training_use: 동역학 RHS 처럼 스칼라 연산 위주인 함수는 SX 로, 그것을 부르는 바깥(적분·추정)은 MX 로 나눈다
+      - SX cannot hold interpolation, ODE or optimization nodes, and mixing SX/MX often errors
+    training_use: Use SX for scalar-op-heavy functions such as the dynamics RHS, and MX for the outer layer that calls them (integration, estimation)
   - id: scan-fold-constant-graph
     new: false
-    name: 루프를 fold 노드 하나로 — 길이와 무관한 고정 크기 그래프
+    name: Loop as a single fold node - fixed-size graph independent of length
     category: jit-compilation
     bottlenecks: [recompilation, memory-capacity]
     evidence:
@@ -79,11 +79,11 @@ techniques:
       scan_func = specialized_func.func.fold(length)
     effect: null
     pitfalls:
-      - 파이썬 for 로 펼치면 그래프 크기가 지평선에 비례
-    training_use: 롤아웃·칼만 필터·다단 적분을 scan 으로 써서 추적·미분 그래프 크기를 지평선과 무관하게 유지
+      - Unrolling with a Python for makes graph size proportional to the horizon
+    training_use: Use scan for rollouts, Kalman filters and multi-step integration to keep the trace and derivative graph size independent of the horizon
   - id: vmap-batching
     new: false
-    name: vmap (내부는 scan 으로 직렬 구현)
+    name: vmap (implemented serially with scan internally)
     category: vectorization
     bottlenecks: [python-overhead]
     evidence:
@@ -95,11 +95,11 @@ techniques:
       # This way we don't have to scan over the fixed data, only the mapped args
     effect: null
     pitfalls:
-      - vmap 이 병렬 SIMD/스레드가 아니라 scan(fold) 위의 직렬 반복 — 배치 처리량 이득을 기대하면 안 됨
-    training_use: API 편의용. 대량 병렬 환경에는 JAX/GPU 백엔드가 따로 필요
+      - vmap is a serial iteration over scan (fold), not parallel SIMD/threads - do not expect batch-throughput gains
+    training_use: For API convenience. Massively parallel environments need a separate JAX/GPU backend
   - id: embed-solver-in-graph
     new: false
-    name: ODE·근 찾기·보간을 계산 그래프 노드로 내장
+    name: Built-in ODE, root-finding and interpolation as computation-graph nodes
     category: kernel-structure
     bottlenecks: [python-overhead, launch-overhead]
     evidence:
@@ -112,11 +112,11 @@ techniques:
       # interpolant(..., method="linear" | "bspline"), AD only w.r.t. inputs
     effect: null
     pitfalls:
-      - 보간표는 입력에 대해서만 미분 가능(데이터 값에 대해서는 아님)
-    training_use: 시뮬 전체(적분+조회표)를 하나의 컴파일 함수로 만들어 파라미터 기울기를 SUNDIALS 민감도/AD 로 얻는다
+      - Interpolation tables are differentiable only with respect to inputs (not data values)
+    training_use: Make the whole simulation (integration + lookup tables) one compiled function and get parameter gradients with SUNDIALS sensitivities/AD
   - id: sparse-ad-mode-selection
     new: false
-    name: 희소 자동미분 + 전진/역방향 자동 선택
+    name: Sparse automatic differentiation + automatic forward/reverse selection
     category: differentiation
     bottlenecks: [algorithmic-complexity]
     evidence:
@@ -129,10 +129,10 @@ techniques:
       # differentiation ... few inputs and many outputs, forward mode is typically preferred.
     effect: null
     pitfalls: []
-    training_use: 동역학 야코비안(선형화·EKF)과 손실 기울기에 맞는 AD 방향을 프레임워크에 맡기고, 대형은 jvp/vjp 로 행렬 없이 쓴다
+    training_use: Leave the AD direction for dynamics Jacobians (linearization, EKF) and loss gradients to the framework, and use jvp/vjp without matrices for large ones
   - id: graph-to-c-static-workspace
     new: false
-    name: 그래프에서 C 생성 — arg/res/work 구조체 사전 할당, malloc 없음
+    name: Generate C from the graph - arg/res/work structs preallocated, no malloc
     category: codegen
     bottlenecks: [memory-capacity, python-overhead]
     evidence:
@@ -147,12 +147,12 @@ techniques:
       return func(kernel_arg, kernel_res, work->iw, work->w, 0);
     effect: null
     pitfalls:
-      - 상태 갱신은 arg.state = res.state_new 처럼 수동 복사
-      - float_type 로 float32 생성 가능하나 정확도 검증은 사용자 몫
-    training_use: 학습한 정책·필터·플랜트 모델을 MCU/HIL 용 할당 없는 C 로 내보내 실시간 스텝을 보장
+      - State update is a manual copy such as arg.state = res.state_new
+      - float32 can be generated with float_type but accuracy validation is up to the user
+    training_use: Export trained policies, filters and plant models as allocation-free C for MCU/HIL to guarantee real-time steps
   - id: lm-unconstrained-first-qp-fallback
     new: false
-    name: LM 스텝은 촐레스키 무제약 먼저, 경계 위반 때만 웜스타트 QP
+    name: LM step does unconstrained Cholesky first and a warm-started QP only on bound violation
     category: gradient-based
     bottlenecks: [iteration-count, wallclock-eval-cost]
     evidence:
@@ -166,11 +166,11 @@ techniques:
       qp_solver.warm_start(x=np.clip(step, l_qp, u_qp))
     effect: null
     pitfalls:
-      - QP 실패 시 단순 clip 으로 후퇴
-    training_use: 경계 있는 시뮬 파라미터 추정(sim-to-real 보정)에 쓰는 LM 구현 패턴
+      - Fall back to a simple clip if the QP fails
+    training_use: LM implementation pattern for bounded sim-parameter estimation (sim-to-real calibration)
   - id: pem-kalman-residual-sysid
     new: false
-    name: 칼만 필터 혁신을 잔차로 쓰는 예측오차법(PEM)
+    name: Prediction-error method (PEM) using the Kalman filter innovation as the residual
     category: problem-structure
     bottlenecks: [sample-efficiency, numerical-drift]
     evidence:
@@ -185,11 +185,11 @@ techniques:
       x_hat, e = scan_output[:nx], scan_output[nx:]
     effect: null
     pitfalls:
-      - 기본 lm, 대안 BFGS/L-BFGS-B·IPOPT(limited-memory)
-    training_use: 시뮬레이터 파라미터를 실측 로그에 맞출 때 순수 시뮬레이션 오차 대신 필터 혁신을 잔차로 쓰면 긴 궤적에서도 발산 없이 맞춰진다
+      - Default lm, alternatives BFGS/L-BFGS-B and IPOPT (limited-memory)
+    training_use: When fitting simulator parameters to measured logs, using the filter innovation as the residual instead of pure simulation error fits without divergence even on long trajectories
   - id: hp-mesh-refinement
     new: false
-    name: 구간 중점 잔차 기반 hp 적응 격자 세분 (직교 배치)
+    name: hp adaptive mesh refinement from interval-midpoint residuals (orthogonal collocation)
     category: convergence-control
     bottlenecks: [iteration-count]
     evidence:
@@ -200,28 +200,28 @@ techniques:
       def midpoint_residuals(ocp, domain, sol): ...
     effect: null
     pitfalls:
-      - experimental 모듈
-    training_use: 궤적 최적화 기준해(전문가 시연 생성)를 거친 격자로 먼저 풀고 오차 큰 구간만 쪼갠다
+      - experimental module
+    training_use: Solve trajectory-optimization reference solutions (expert-demo generation) on a coarse mesh first and split only high-error intervals
 verification:
   - kind: reference-parity
     path: docs/source/tutorials/f16/test_f16.py
-    desc: Stevens & Lewis 교과서 F-16 검증값(test_352/test_362), 트림 케이스, 선형화 A/B 행렬을 허용오차와 비교
+    desc: Compare Stevens & Lewis textbook F-16 validation values (test_352/test_362), trim cases and linearized A/B matrices within tolerance
   - kind: golden-trajectory
     path: test/codegen/test_codegen.py
-    desc: 생성 C/H 파일을 test/codegen/fixtures 의 기대 파일과 비교
+    desc: Compare generated C/H files with the expected files in test/codegen/fixtures
   - kind: unit
     path: test/observers/_test_benchmark.py
-    desc: 등속·반데르폴·선회·진자 표준 문제로 칼만 필터 정확도 검사
+    desc: Kalman filter accuracy checks on constant-velocity, Van der Pol, turn and pendulum standard problems
   - kind: static-analysis
     path: .github/workflows/ci.yaml
     desc: pytest+coverage, mypy src/, ruff check/format
 benchmark_method: []
 anti_patterns:
-  - desc: vmap 이 직렬 scan 위에 구현돼 이름과 달리 병렬 처리가 아님
+  - desc: vmap is implemented on a serial scan, so despite the name it is not parallel
     evidence: src/archimedes/_core/_function/_control_flow.py vmap
-  - desc: 해시 불가 정적 인자를 str() 로 캐시 키화
+  - desc: Making unhashable static arguments into cache keys with str()
     evidence: src/archimedes/_core/_function/_compile.py _specialize
 notes:
-  - README 는 "Efficient execution of computational graphs in compiled C++" 를 내세우지만 수치 벤치마크는 없음
-  - IMU 블로그는 손으로 쓴 C(hand_cfilter.h)와 생성 C 를 나란히 두고 사이클 카운터로 프로파일한다고만 적음(수치 없음)
-  - 추정: GPU/대량 병렬 RL 에는 맞지 않고, 모델 기반 제어·시스템 식별·임베디드 배포 쪽 기법 원천
+  - The README touts "Efficient execution of computational graphs in compiled C++" but has no numerical benchmark
+  - The IMU blog only says it places hand-written C (hand_cfilter.h) and generated C side by side and profiles with cycle counters (no figures)
+  - Inferred - not suited to GPU/massively parallel RL, a source of techniques for model-based control, system identification and embedded deployment

@@ -1,17 +1,19 @@
-# 메모리 많이 쓰는 앞 단계를 공간 패치 단위로 실행(수용 영역만큼 겹쳐 재계산) (`patch-based-inference`)
+# Run memory-heavy early stages per spatial patch (overlap by receptive field, recompute) (`patch-based-inference`)
 
-- 분류: `memory-saving`
-- 병목: `activation-memory`, `memory-capacity`
-- 사용 저장소: 1개
+- Category: `memory-saving`
+- Bottleneck: `activation-memory`, `memory-capacity`
+- Repositories: 1
 
-## 사례
+Also known as: Run the memory-hungry early stages per spatial patch (recomputing the overlap of the receptive field)
+
+## Cases
 
 ### [mit-han-lab/tinyengine](../../analyses/mit-han-lab__tinyengine.md)
 
-- 근거: [code_generator/PatchBasedUtil.py · getPatchParams / get_recompute_layer](https://github.com/mit-han-lab/tinyengine/blob/47bb283ce9d7e33c6fea623b3792726046dc9cfa/code_generator/PatchBasedUtil.py)
-- 효과: claim: MobileNetV2 피크 메모리 8배 감소; source: README.md; conditions: patch-based 단계를 분할 지점(split_idx)까지 적용
-- 학습에 쓰는 법: 고해상도 관측 인코더 앞단 활성 메모리가 병목이면 공간 타일 단위로 끝까지 흘려보낸다
-- 함정: 패치 경계의 수용 영역 겹침만큼 계산이 중복됨 — 분할 지점·패치 수를 피크 메모리와 계산량으로 함께 고름
+- Evidence: [code_generator/PatchBasedUtil.py · getPatchParams / get_recompute_layer](https://github.com/mit-han-lab/tinyengine/blob/47bb283ce9d7e33c6fea623b3792726046dc9cfa/code_generator/PatchBasedUtil.py)
+- Effect: claim: MobileNetV2 peak memory reduced 8x; source: README.md; conditions: patch-based stage applied up to the split point (split_idx)
+- Use in training: If activation memory in the front of a high-resolution observation encoder is the bottleneck, stream spatial tiles all the way through
+- Pitfalls: Computation is duplicated by the receptive-field overlap at patch boundaries - choose the split point and patch count by peak memory and compute together
 
 ```
 grain_size = out_shape // n_patch

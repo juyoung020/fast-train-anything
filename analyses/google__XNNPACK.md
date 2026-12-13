@@ -1,27 +1,27 @@
 # google/XNNPACK
 
-## 개요
-모바일·서버 CPU 추론 백엔드(TFLite, ExecuTorch, MediaPipe). 마이크로커널 대량 생성 + 코어별 손 스케줄 어셈블리 + 간접 버퍼 합성곱.
+## Overview
+A mobile and server CPU inference backend (TFLite, ExecuTorch, MediaPipe). Mass-generated microkernels + per-core hand-scheduled assembly + indirect-buffer convolution.
 
-## 기법
-### A53 인오더 스케줄 (`microarch-tuned-kernel-variants`)
+## Techniques
+### A53 in-order scheduling (`microarch-tuned-kernel-variants`)
 `src/f32-gemm/4x8-aarch64-neonfma-cortex-a53.S.in`:
 ```asm
-LDR   d3, [x3], 8          // a0 (64비트)
-INS   v19.d[1], x4         // b 상위 절반을 정수 레지스터에서 끼움
+LDR   d3, [x3], 8          // a0 (64-bit)
+INS   v19.d[1], x4         // insert the upper half of b from an integer register
 FMLA  v20.4s, v16.4s, v0.s[0]
 LDR   x4, [x9], 8
 ```
-128비트 로드를 64비트 LDR + INS 로 쪼개 FMLA 와 짝지어 이중 발행. mr<4 는 CSEL 로 행 포인터를 겹쳐 분기 없이.
+A 128-bit load is split into a 64-bit LDR + INS and paired with FMLA for dual issue. For mr<4, row pointers are overlapped with CSEL, with no branches.
 
-### HMP 커널 선택 (`isa-feature-tiered-kernels`) — `src/configs/gemm-config.c`, big/little 코어별 표.
-### 간접 버퍼 합성곱 (`indirection-buffer-conv`) — `src/indirection.c`, 패딩은 zero 버퍼 포인터.
-### 가중치 사전 패킹 (`offline-weight-repack`), 템플릿 생성 (`generated-simd-kernel`), PRFM prefetch.
+### HMP kernel selection (`isa-feature-tiered-kernels`): `src/configs/gemm-config.c`, per-core tables for big/little cores.
+### Indirect-buffer convolution (`indirection-buffer-conv`): `src/indirection.c`, padding via a zero-buffer pointer.
+### Weight prepacking (`offline-weight-repack`), template generation (`generated-simd-kernel`), PRFM prefetch.
 
-## 학습에 쓰는 법
-롤아웃 정책 사본은 동기화 때 한 번만 패킹; CPU 이미지 인코더는 im2col 대신 간접 버퍼; 엣지 보드는 코어 종류별 측정.
+## Use in training
+Pack the rollout policy copy only once at synchronization; use indirect buffers instead of im2col for CPU image encoders; measure per core type on edge boards.
 
-## 출처
+## Sources
 - https://github.com/google/XNNPACK/blob/02219f6ad576c6f923871d1b9195f2c5fa006cac/src/f32-gemm/4x8-aarch64-neonfma-cortex-a53.S.in
 - https://github.com/google/XNNPACK/blob/02219f6ad576c6f923871d1b9195f2c5fa006cac/src/configs/gemm-config.c
 - https://github.com/google/XNNPACK/blob/02219f6ad576c6f923871d1b9195f2c5fa006cac/src/indirection.c

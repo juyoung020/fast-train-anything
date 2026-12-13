@@ -1,23 +1,23 @@
-# EKF 관측 야코비안·혁신 분산·칼만 이득을 symforce 기호식에서 C++ 템플릿 함수로 생성(공통 부분식 제거, 연산 수 주석) (`model-codegen-compiled-solver`)
+# Generate EKF observation Jacobians, innovation variance, and Kalman gain as C++ template functions from symforce expressions (CSE, op-count comments) (`model-codegen-compiled-solver`)
 
-- 분류: `codegen`
-- 병목: `correctness-risk`, `instruction-throughput`, `python-overhead`, `wallclock-eval-cost`
-- 사용 저장소: 4개
+- Category: `codegen`
+- Bottleneck: `correctness-risk`, `instruction-throughput`, `python-overhead`, `wallclock-eval-cost`
+- Repositories: 4
 
-다른 이름: CasADi OCP 기술에서 C/C++ 를 생성·컴파일해 OcpAbstract 직접 구현 .so 로 로드 / EKF 관측 야코비안·혁신 분산·칼만 이득을 symforce 기호식에서 C++ 템플릿 함수로 생성(공통 부분식 제거, 연산 수 주석) - 24 상태 행렬 연산을 손코딩 대신 스칼라 전개 / OCP 전체(솔버 포함)를 CasADi CodeGenerator 로 C 생성 후 공유 라이브러리로 컴파일 / acados 생성 C 솔버로 MPC 실행
+Also known as: Generate C for the whole OCP (solver included) with the CasADi CodeGenerator and compile it into a shared library / Generate EKF observation Jacobians, innovation variances and Kalman gains as C++ template functions from symforce symbolic expressions (common-subexpression elimination, op counts in comments) - scalar expansion of 24-state matrix ops instead of hand coding / Generate and compile C/C++ from a CasADi OCP description and load it as a .so that directly implements OcpAbstract / Run MPC with an acados-generated C solver
 
-## 사례
+## Cases
 
 ### [learnsyslab/safe-control-gym](../../analyses/learnsyslab__safe-control-gym.md)
 
-- 근거: [safe_control_gym/controllers/mpc/mpc_acados.py · MPC_ACADOS](https://github.com/learnsyslab/safe-control-gym/blob/6b5391d014f36fdfa0f9d22d92c77387e5274308/safe_control_gym/controllers/mpc/mpc_acados.py)
-- 학습에 쓰는 법: 학습 중 반복 호출되는 MPC 를 코드 생성 솔버로 바꿔 파이썬 IPOPT 대비 호출 비용을 줄인다.
+- Evidence: [safe_control_gym/controllers/mpc/mpc_acados.py · MPC_ACADOS](https://github.com/learnsyslab/safe-control-gym/blob/6b5391d014f36fdfa0f9d22d92c77387e5274308/safe_control_gym/controllers/mpc/mpc_acados.py)
+- Use in training: Replace MPC called repeatedly during training with a code-generated solver to cut call cost vs Python IPOPT.
 
 ### [meco-group/fatrop](../../analyses/meco-group__fatrop.md)
 
-- 근거: [fatropgen/fatropgen/ocp_codegen.py · ocp_codegen](https://github.com/meco-group/fatrop/blob/cdc9ee048d08fb7a3a9eb993b0dad1e595df7373/fatropgen/fatropgen/ocp_codegen.py), [fatropgen/README.md · fatropgen](https://github.com/meco-group/fatrop/blob/cdc9ee048d08fb7a3a9eb993b0dad1e595df7373/fatropgen/README.md)
-- 학습에 쓰는 법: 기호 모델에서 함수·도함수 C 코드를 생성해 인터프리터 계층 없이 솔버 루프에 연결
-- 함정: 빌드 때 Fatrop+BLASFEO 링크, 런타임 dlopen — 배포 환경 경로 설정 필요
+- Evidence: [fatropgen/fatropgen/ocp_codegen.py · ocp_codegen](https://github.com/meco-group/fatrop/blob/cdc9ee048d08fb7a3a9eb993b0dad1e595df7373/fatropgen/fatropgen/ocp_codegen.py), [fatropgen/README.md · fatropgen](https://github.com/meco-group/fatrop/blob/cdc9ee048d08fb7a3a9eb993b0dad1e595df7373/fatropgen/README.md)
+- Use in training: Generate function and derivative C code from a symbolic model and connect it to the solver loop without an interpreter layer
+- Pitfalls: Fatrop+BLASFEO linked at build time, dlopen at runtime - deployment environment paths need configuration
 
 ```
 # turns a CasADi-described OCP into a compiled Fatrop solver implementing
@@ -26,9 +26,9 @@
 
 ### [meco-group/impact](../../analyses/meco-group__impact.md)
 
-- 근거: [impact/mpc.py · MPC.export](https://github.com/meco-group/impact/blob/f658034303766f73b92fe3517a38b0f7e50bb945/impact/mpc.py)
-- 학습에 쓰는 법: MPC 교사·전문가 정책을 학습 파이프라인에 붙일 때 파이썬 CasADi 호출 대신 생성 C 라이브러리를 ctypes 로 불러 호출 오버헤드를 없앤다.
-- 함정: 코드 생성이 안 되는 부품이 있으면 조용히 casadi 직렬화(.casadi)+런타임 로더로 폴백한다(use_codegen=None 일 때)
+- Evidence: [impact/mpc.py · MPC.export](https://github.com/meco-group/impact/blob/f658034303766f73b92fe3517a38b0f7e50bb945/impact/mpc.py)
+- Use in training: When attaching an MPC teacher or expert policy to a training pipeline, load the generated C library via ctypes instead of Python CasADi calls to remove call overhead.
+- Pitfalls: If some part cannot be code-generated, it silently falls back to casadi serialization (.casadi) + a runtime loader (when use_codegen=None)
 
 ```
 cg = CodeGenerator(name+"_codegen", options)
@@ -36,14 +36,14 @@ cg.add(ocpfun)
 cg.generate(build_dir_abs+os.sep)
 ...
 if "cannot be code generated" in f.read() or "#error" in data:
-    use_codegen = False      # 직렬화된 .casadi 로 폴백
+    use_codegen = False      # fall back to serialized .casadi
 ```
 
 ### [nextpilot/nextpilot-flight-control](../../analyses/nextpilot__nextpilot-flight-control.md)
 
-- 근거: [apps/estimator/ekf2/EKF/python/ekf_derivation/generated/compute_airspeed_h_and_k.h · sym::ComputeAirspeedHAndK ("Total ops - 256", _tmp0.._tmp6)](https://github.com/nextpilot/nextpilot-flight-control/blob/d56aefb3fe260230a6b14ef57f0c4849db6e1126/apps/estimator/ekf2/EKF/python/ekf_derivation/generated/compute_airspeed_h_and_k.h), [apps/estimator/ekf2/EKF/python/ekf_derivation/derivation.py · symforce 유도 스크립트(derivation.py, derivation_utils.py)](https://github.com/nextpilot/nextpilot-flight-control/blob/d56aefb3fe260230a6b14ef57f0c4849db6e1126/apps/estimator/ekf2/EKF/python/ekf_derivation/derivation.py)
-- 학습에 쓰는 법: 시뮬 보상·관측·동역학 야코비안을 기호식에서 생성(CSE)해 손 포팅 오류와 연산 수를 함께 줄이기
-- 함정: 생성 파일 손수정 금지 - 유도식을 바꾸고 재생성해야 함
+- Evidence: [apps/estimator/ekf2/EKF/python/ekf_derivation/generated/compute_airspeed_h_and_k.h · sym::ComputeAirspeedHAndK ("Total ops - 256", _tmp0.._tmp6)](https://github.com/nextpilot/nextpilot-flight-control/blob/d56aefb3fe260230a6b14ef57f0c4849db6e1126/apps/estimator/ekf2/EKF/python/ekf_derivation/generated/compute_airspeed_h_and_k.h), [apps/estimator/ekf2/EKF/python/ekf_derivation/derivation.py · symforce derivation scripts (derivation.py, derivation_utils.py)](https://github.com/nextpilot/nextpilot-flight-control/blob/d56aefb3fe260230a6b14ef57f0c4849db6e1126/apps/estimator/ekf2/EKF/python/ekf_derivation/derivation.py)
+- Use in training: Generate sim reward, observation and dynamics Jacobians from symbolic expressions (CSE) to reduce both hand-porting errors and operation counts
+- Pitfalls: Do not hand-edit generated files - change the derivation and regenerate
 
 ```
 // This file was autogenerated by symforce from template:

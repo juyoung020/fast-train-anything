@@ -1,19 +1,19 @@
-# mit-han-lab/llm-awq — AWQ 원구현 + TinyChat
+# mit-han-lab/llm-awq — the original AWQ implementation + TinyChat
 
-## 속도 주장
-| 주장 | 장비 |
+## Speed claims
+| Claim | Device |
 |---|---|
-| W4A16 이 FP16 보다 2.7배 | RTX 4090, LLaMA-3-8B |
-| 2.9배 | Jetson Orin |
+| W4A16 is 2.7x faster than FP16 | RTX 4090, LLaMA-3-8B |
+| 2.9x | Jetson Orin |
 
-## 기법
-1. **활성 인지 스케일 탐색** (`awq/quantize/auto_scale.py`): s = x_max^α, α∈{0, 0.05, …, 0.95}, 정규화 s/sqrt(max·min), 블록 출력 MSE 최소. 스케일은 앞 LayerNorm/fc 에 흡수(추론 비용 0).
-2. **W4A16 GEMV** (`quantization_new/gemv/gemv_cuda.cu`): kInterleave=4 행 인터리브, float4 로 int4 32개 적재, scale·scaled_zero 로 역양자화, `__shfl_xor_sync` 16·8·1 단계만 써서 같은 출력행 부분합 축약 후 공유메모리 마무리.
+## Techniques
+1. **Activation-aware scale search** (`awq/quantize/auto_scale.py`): s = x_max^α, α∈{0, 0.05, …, 0.95}, normalization s/sqrt(max·min), minimizing block-output MSE. The scale is absorbed into the preceding LayerNorm/fc (zero inference cost).
+2. **W4A16 GEMV** (`quantization_new/gemv/gemv_cuda.cu`): kInterleave=4 row interleave, 32 int4 loaded with a float4, dequantized with scale·scaled_zero, only the 16·8·1 stages of `__shfl_xor_sync` are used to reduce partial sums of the same output row, and finished in shared memory.
 
-## 학습에 쓰는 법
-- 정책 저비트 배포: 롤아웃 관측으로 보정.
+## Use in training
+- Low-bit policy deployment: calibrate with rollout observations.
 
-## 출처
+## Sources
 - https://github.com/mit-han-lab/llm-awq/blob/d6e797a42b9ef7778de8ee2352116e0f48a78d61/awq/quantize/auto_scale.py
 - https://github.com/mit-han-lab/llm-awq/blob/d6e797a42b9ef7778de8ee2352116e0f48a78d61/awq/kernels/csrc/quantization_new/gemv/gemv_cuda.cu
 - https://github.com/mit-han-lab/llm-awq/blob/d6e797a42b9ef7778de8ee2352116e0f48a78d61/README.md

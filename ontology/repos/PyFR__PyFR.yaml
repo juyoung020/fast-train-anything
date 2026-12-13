@@ -4,12 +4,12 @@ commit: 6c98fd739dbd1e275484343b9a81891952abaa96
 analyzed: 2026-12-12
 domains: [cfd, pde, gpu-programming, compiler-dsl]
 relevance: core
-summary: 고차 Flux Reconstruction 비정상 유동 솔버. Mako 템플릿 DSL 한 소스에서 CUDA·HIP·Metal·OpenCL·OpenMP 커널을 생성하고, 상수 연산자 행렬은 GiMMiK로 값 박은 matmul 후보를 실측 자동 튜닝, 스텝은 CUDA Graph로 재생한다.
+summary: High-order Flux Reconstruction unsteady flow solver. Generates CUDA, HIP, Metal, OpenCL and OpenMP kernels from one Mako-template DSL source, auto-tunes matmul candidates with constant operator-matrix values baked in (GiMMiK) by measurement, and replays steps with CUDA Graph.
 speed_claims: []
 techniques:
   - id: template-dsl-backends
     new: false
-    name: 템플릿 DSL 한 소스에서 백엔드별 커널 생성
+    name: Generate per-backend kernels from one template-DSL source
     category: codegen
     bottlenecks: [developer-time, register-pressure]
     evidence:
@@ -24,11 +24,11 @@ techniques:
           _ptr_arg = '{c}{t}* __restrict__ {n}'
     effect: null
     pitfalls:
-      - 백엔드마다 SoA 폭·정렬(alignb=128, soasz=32)이 달라 저장 배치 가정을 커널 밖으로 새면 안 됨
-    training_use: 보상·관측·동역학을 한 DSL로 쓰고 CPU 검증판과 GPU 판을 같은 소스에서 뽑는다
+      - SoA width and alignment (alignb=128, soasz=32) differ per backend, so storage-layout assumptions must not leak outside the kernel
+    training_use: Write reward, observation and dynamics in one DSL and produce the CPU verification version and the GPU version from the same source
   - id: constant-matrix-autotune
     new: false
-    name: 상수 연산자 행렬을 코드에 박은 matmul 후보 실측 자동 튜닝(피드백형)
+    name: Measured auto-tuning (feedback type) of matmul candidates with constant operator matrices baked into the code
     category: codegen
     bottlenecks: [memory-bandwidth, register-pressure]
     evidence:
@@ -42,13 +42,13 @@ techniques:
                'local_mem': kern.local_mem, 'shared_mem': kern.shared_mem}
     effect: null
     pitfalls:
-      - "'const' 태그 없는 행렬은 NotSuitableError → cuBLASLt로 폴백"
-      - 튜닝 중 출력 버퍼는 save, 입력은 rand로 채워 결과를 오염시키지 않게 _bench_data로 감쌈
-      - 새 후보는 기존 최고보다 ifac배 이상 빨라야 교체(측정 잡음 방지)
-    training_use: 정책 MLP 첫 층·관측 정규화처럼 고정 행렬은 값 박은 커널 후보를 실측해 고른다
+      - "Matrices without a 'const' tag raise NotSuitableError -> fall back to cuBLASLt"
+      - During tuning, output buffers are saved and inputs filled with rand, wrapped in _bench_data so results are not contaminated
+      - A new candidate replaces the current best only if it is at least ifac times faster (prevents measurement noise)
+    training_use: For fixed matrices such as the first layer of a policy MLP and observation normalization, pick among value-baked kernel candidates by measurement
   - id: autotune-runtime-feedback
     new: false
-    name: 자동 튜닝 후보 생성기에 직전 후보의 실측 시간·레지스터·스필을 되먹임
+    name: Feed the previous candidate's measured time, registers and spills back into the auto-tuning candidate generator
     category: codegen
     bottlenecks: [register-pressure, low-occupancy]
     evidence:
@@ -61,11 +61,11 @@ techniques:
           kern.set_shared_size(carveout=0)
     effect: null
     pitfalls:
-      - 후보 수 상한(gimmik-nkerns 기본 10)과 반복(gimmik-nbench 기본 5)으로 튜닝 시간 제한
-    training_use: 커널 자동 튜닝을 무작위 격자 대신 측정 결과를 받아 다음 후보를 고르는 생성기로 만든다
+      - Tuning time is limited by the candidate cap (gimmik-nkerns default 10) and repeats (gimmik-nbench default 5)
+    training_use: Make kernel auto-tuning a generator that takes measurement results to pick the next candidate instead of a random grid
   - id: nvrtc-runtime-cache
     new: false
-    name: NVRTC 런타임 컴파일 + 드라이버 버전 포함 해시 디스크 캐시
+    name: NVRTC runtime compilation + hash-keyed disk cache including driver version
     category: codegen
     bottlenecks: [recompilation]
     evidence:
@@ -81,12 +81,12 @@ techniques:
           self.cache.set_with_bytes(ckey, code)
     effect: null
     pitfalls:
-      - 캐시 쓰기는 uuid 임시 파일 후 rename(원자적) — 다중 랭크 동시 쓰기 안전
-      - 캐시 128MB 초과 시 atime 오래된 순 삭제
-    training_use: 보상 식을 바꿀 때마다 재컴파일 비용을 캐시로 없애 학습 재시작을 빠르게
+      - Cache writes go to a uuid temp file then rename (atomic) - safe for concurrent writes from multiple ranks
+      - When the cache exceeds 128MB, delete oldest by atime first
+    training_use: Eliminate recompile cost every time the reward expression changes via the cache, so training restarts are fast
   - id: cuda-graph-capture
     new: false
-    name: 스텝 커널 묶음을 CUDA Graph로 녹화·재생, 바뀐 파라미터만 갱신
+    name: Record and replay the group of step kernels as a CUDA Graph, updating only changed parameters
     category: launch-sync
     bottlenecks: [launch-overhead, python-overhead]
     evidence:
@@ -98,12 +98,12 @@ techniques:
       self.exc_graph.launch(stream)
     effect: null
     pitfalls:
-      - dt 같은 스칼라 인자가 바뀌면 stale_kparams로 노드 파라미터만 교체(재녹화 X)
-      - MPI 요청은 그래프 안 이벤트 기록 노드로 의존성을 표현
-    training_use: 학습 스텝의 커널 수십 개를 한 번 녹화하고 dt·시드만 노드 파라미터로 바꿔 재생
+      - When a scalar argument such as dt changes, only the node parameters are replaced via stale_kparams (no re-recording)
+      - MPI requests express dependencies with event-record nodes inside the graph
+    training_use: Record dozens of training-step kernels once and replay them, changing only dt and seed as node parameters
   - id: compensated-state-accumulation
     new: false
-    name: 시간 적분 상태 갱신을 TwoSum 보상 합(하이·로 레지스터)으로
+    name: Time-integration state update via TwoSum compensated summation (hi/lo registers)
     category: precision
     bottlenecks: [numerical-drift]
     evidence:
@@ -117,15 +117,15 @@ techniques:
       def twosum(context, a, b, s, e):
           return (f'{s} = {a} + {b};\n'
                   f'{e} = ({a} - ({s} - ({s} - {a}))) + ({b} - ({s} - {a}));')
-      # 생성 코드는 '#pragma pyfr fp-precise' 블록으로 감싸 재결합 최적화 차단
+      # Generated code is wrapped in a '#pragma pyfr fp-precise' block to block reassociation optimization
     effect: null
     pitfalls:
-      - --fmad=true·fast-math가 TwoSum을 망가뜨리므로 fp-precise 영역 표시 필수
-      - 보상 항 레지스터만큼 메모리·대역폭 증가
-    training_use: FP32 GPU 시뮬에서 긴 에피소드 동안 위치·시간 누적 오차를 보상 합으로 줄여 FP64 없이 버틴다
+      - --fmad=true and fast-math break TwoSum, so marking the fp-precise region is mandatory
+      - Memory and bandwidth grow by the compensation-term registers
+    training_use: In FP32 GPU sims, reduce position/time accumulation error over long episodes with compensated sums so FP64 is not needed
   - id: pi-step-controller-learned-dtmax
     new: false
-    name: PI 오차 제어 + 거부 이력으로 안정 dt 상한을 학습(탐침·후퇴)
+    name: PI error control + rejection history to learn a stable dt ceiling (probe and back off)
     category: convergence-control
     bottlenecks: [iteration-count, wallclock-eval-cost]
     evidence:
@@ -141,11 +141,11 @@ techniques:
       else: self._dtlim = self._dtmax_backoff*dt
     effect: null
     pitfalls:
-      - 오차 추정 시 run_kernels(wait=True)와 MPI Allreduce로 호스트 동기화가 매 스텝 발생
-    training_use: 적응 스텝 시뮬에서 반복 거부를 줄이려 안정 한계를 온라인으로 추정한다
+      - Error estimation causes a host sync every step through run_kernels(wait=True) and MPI Allreduce
+    training_use: In adaptive-step sims, estimate the stability limit online to reduce repeated rejections
   - id: locality-renumbering
     new: false
-    name: 요소를 Morton 순서 등으로 재번호해 메모리 지역성 확보, 기존보다 margin 이상 좋을 때만 채택
+    name: Renumber elements in Morton order etc. for memory locality, adopted only when better than the existing order by at least a margin
     category: memory-layout
     bottlenecks: [uncoalesced-access, memory-bandwidth]
     evidence:
@@ -156,10 +156,10 @@ techniques:
           # Fraction by which a new ordering must beat the native ordering
     effect: null
     pitfalls: []
-    training_use: 여러 개체가 이웃을 참조하는 다중 에이전트·격자 시뮬은 공간 순서로 정렬해 coalescing을 높인다
+    training_use: In multi-agent and grid sims where many entities reference neighbors, sort by spatial order to improve coalescing
   - id: compile-time-dims
     new: false
-    name: 차원·변수 수·정밀도를 템플릿 상수로 박아 완전 언롤
+    name: Bake dimensions, variable counts and precision in as template constants for full unrolling
     category: registers-occupancy
     bottlenecks: [register-pressure]
     evidence:
@@ -168,10 +168,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 관측 차원·에이전트 수를 상수로 넣어 루프를 풀고 레지스터에 상주
+    training_use: Put observation dimension and agent count in as constants to unroll loops and keep them in registers
   - id: polyfit-approx-function
     new: false
-    name: 비싼 함수를 구간 다항식 근사로 코드 생성
+    name: Code-generate expensive functions as piecewise polynomial approximations
     category: precision
     bottlenecks: [fp64-throughput]
     evidence:
@@ -182,16 +182,16 @@ techniques:
       pfexpr = f' + {var}*('.join(str(c) for c in coeffs) + ')'*n
     effect: null
     pitfalls:
-      - 구간 밖 입력에서 오차 폭증, 구간 보장 필요
-    training_use: 대기 밀도·추력 곡선 같은 1차원 함수를 Horner 다항식으로 박아 표 조회·초월함수 대체
+      - Error blows up for inputs outside the interval, so interval guarantees are needed
+    training_use: Bake 1D functions such as atmospheric density and thrust curves as Horner polynomials to replace table lookups and transcendental functions
 verification:
   - kind: other
-    path: (별도 저장소 PyFR-Test-Cases)
-    desc: 저장소 안 테스트는 얇고 예제 케이스는 별도 저장소로 관리(seed 메모)
+    path: (separate repo PyFR-Test-Cases)
+    desc: Tests in the repo are thin and example cases are managed in a separate repo (seed memo)
 benchmark_method:
-  - GiMMiK 후보 커널을 같은 크기 무작위 입력으로 nbench회 실행해 최소 시간 선택, 결과 버퍼는 저장 후 복원
-  - backend.annotate=true 시 NVTX 구간 표시로 Nsight 분석
+  - Run GiMMiK candidate kernels nbench times on same-size random input and pick the minimum time, restoring the result buffer after saving
+  - With backend.annotate=true, NVTX ranges are marked for Nsight analysis
 anti_patterns: []
 notes:
-  - "추정: 공개 성능 수치는 논문(Gordon Bell 후보 등)에 있고 저장소 안에는 없음"
-  - ftz=true, fmad=true가 기본 NVRTC 플래그 — 결과 비트 재현이 필요하면 cflags로 바꿔야 함
+  - "Inferred: public performance figures are in papers (Gordon Bell candidate etc.) and not in the repo"
+  - ftz=true and fmad=true are the default NVRTC flags - change with cflags if bitwise reproducibility is needed

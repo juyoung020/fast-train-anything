@@ -1,16 +1,18 @@
-# 탐색 중 측정은 빠르게 하고, 상위 후보(기본 8개)만 별도 작업자 프로세스에서 표준 반복으로 다시 재서 우연히 빠르게 찍힌 설정을 걸러냄 (`rebenchmark-suspicious-finalists`)
+# Measure quickly during search, then re-measure only the top candidates (default 8) with standard repetitions in a separate worker process to filter lucky configs (`rebenchmark-suspicious-finalists`)
 
-- 분류: `autotuning`
-- 병목: `developer-time`
-- 사용 저장소: 1개
+- Category: `autotuning`
+- Bottleneck: `developer-time`
+- Repositories: 1
 
-## 사례
+Also known as: Measure fast during the search and re-measure only the top candidates (default 8) with the standard repeat count in separate worker processes to filter out settings that happened to be timed fast
+
+## Cases
 
 ### [pytorch/helion](../../analyses/pytorch__helion.md)
 
-- 근거: [helion/autotuner/base_search.py · _FINAL_REBENCHMARK_TOP_K_DEFAULT](https://github.com/pytorch/helion/blob/17a8d6d2ddd6f2b34f2a4e3b7de4f5734609cad1/helion/autotuner/base_search.py)
-- 학습에 쓰는 법: 자체 튜너에서도 최종 상위 몇 개만 격리 재측정해 측정 잡음에 속지 않기
-- 함정: 재측정은 후보마다 새 프로세스를 띄워 비쌈
+- Evidence: [helion/autotuner/base_search.py · _FINAL_REBENCHMARK_TOP_K_DEFAULT](https://github.com/pytorch/helion/blob/17a8d6d2ddd6f2b34f2a4e3b7de4f5734609cad1/helion/autotuner/base_search.py)
+- Use in training: In your own tuner too, re-measure only the final top few in isolation so as not to be fooled by measurement noise
+- Pitfalls: Re-measurement launches a new process per candidate and is expensive
 
 ```
 # Use the standard do_bench effort for confirmation instead of the adaptive

@@ -1,16 +1,18 @@
-# SMBO 획득함수는 전체 격자 대신 표본 후보(기본 random 1,000,000, max_sample_size)에서만 최대화 (`candidate-subsampling-acquisition`)
+# Maximize the SMBO acquisition only over sampled candidates (default random 1,000,000, max_sample_size) instead of the full grid (`candidate-subsampling-acquisition`)
 
-- 분류: `surrogate-optimization`
-- 병목: `algorithmic-complexity`
-- 사용 저장소: 1개
+- Category: `surrogate-optimization`
+- Bottleneck: `algorithmic-complexity`
+- Repositories: 1
 
-## 사례
+Also known as: Maximize the SMBO acquisition function only over sampled candidates (default random 1,000,000, max_sample_size) instead of the full grid
+
+## Cases
 
 ### [gfo-project/Gradient-Free-Optimizers](../../analyses/gfo-project__Gradient-Free-Optimizers.md)
 
-- 근거: [src/gradient_free_optimizers/optimizers/smb_opt/smbo.py · SMBO.__init__ (sampling, max_sample_size)](https://github.com/gfo-project/Gradient-Free-Optimizers/blob/a34e2f106f1a1709652951c9b3a55af3d7b880cc/src/gradient_free_optimizers/optimizers/smb_opt/smbo.py)
-- 학습에 쓰는 법: 고차원 HPO 에서 획득함수 최대화를 후보 부분표본으로 제한해 제안 비용을 고정한다.
-- 함정: 후보 수가 크면 대리모델 예측 비용이 반복마다 지배(추정)
+- Evidence: [src/gradient_free_optimizers/optimizers/smb_opt/smbo.py · SMBO.__init__ (sampling, max_sample_size)](https://github.com/gfo-project/Gradient-Free-Optimizers/blob/a34e2f106f1a1709652951c9b3a55af3d7b880cc/src/gradient_free_optimizers/optimizers/smb_opt/smbo.py)
+- Use in training: In high-dimensional HPO, cap proposal cost by restricting acquisition maximization to a candidate subsample.
+- Pitfalls: With many candidates, surrogate prediction cost dominates each iteration (inferred)
 
 ```
 max_sample_size : int, default=10000000

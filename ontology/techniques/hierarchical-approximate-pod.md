@@ -1,14 +1,16 @@
-# HAPOD - 트리 구조로 스냅샷을 나눠 POD 를 병렬·점진 압축 (`hierarchical-approximate-pod`)
+# HAPOD: tree-partitioned snapshots for parallel, incremental POD compression (`hierarchical-approximate-pod`)
 
-- 분류: `model-reduction`
-- 병목: `algorithmic-complexity`, `memory-capacity`
-- 사용 저장소: 1개
+- Category: `model-reduction`
+- Bottleneck: `algorithmic-complexity`, `memory-capacity`
+- Repositories: 1
 
-## 사례
+Also known as: HAPOD - split snapshots in a tree structure and compress POD in parallel and incrementally
+
+## Cases
 
 ### [pymor/pymor](../../analyses/pymor__pymor.md)
 
-- 근거: [src/pymor/algorithms/hapod.py · Node / hapod](https://github.com/pymor/pymor/blob/f2318bdb0a050ff69b9283ff6daa5d98949887aa/src/pymor/algorithms/hapod.py)
-- 학습에 쓰는 법: 메모리에 다 안 들어가는 롤아웃 스냅샷에서 분산·스트리밍 POD 로 기저를 만든다.
-- 함정: 각 노드 허용오차를 트리 깊이에 맞춰 배분해야 전체 오차 보장
+- Evidence: [src/pymor/algorithms/hapod.py · Node / hapod](https://github.com/pymor/pymor/blob/f2318bdb0a050ff69b9283ff6daa5d98949887aa/src/pymor/algorithms/hapod.py)
+- Use in training: Build the basis by distributed and streaming POD from rollout snapshots that do not fit in memory.
+- Pitfalls: The tolerance of each node must be allocated by tree depth to guarantee the overall error
 

@@ -1,21 +1,21 @@
-# 이산 adjoint 로 형상·운용 변수 기울기, 복소 단계 결과와 대조 (`adjoint-gradient`)
+# Shape/operating-variable gradients via discrete adjoint, checked against complex-step (`adjoint-gradient`)
 
-- 분류: `differentiation`
-- 병목: `algorithmic-complexity`, `wallclock-eval-cost`
-- 사용 저장소: 2개
+- Category: `differentiation`
+- Bottleneck: `algorithmic-complexity`, `wallclock-eval-cost`
+- Repositories: 2
 
-다른 이름: 설계 변수 수와 무관한 비용의 이산 수반 기울기
+Also known as: Discrete adjoint gradients at a cost independent of the number of design variables / Gradients for geometry and operating variables via discrete adjoint, checked against complex-step results
 
-## 사례
+## Cases
 
 ### [OpenVSP/OpenVSP](../../analyses/OpenVSP__OpenVSP.md)
 
-- 근거: [src/vsp_aero/Solver/AdjointGradient.C · ADJOINT_GRADIENT](https://github.com/OpenVSP/OpenVSP/blob/db456f703b28991c9fe269a393a297ef12c030aa/src/vsp_aero/Solver/AdjointGradient.C), [src/vsp_aero/TestCases/Rotor/TestResults/compare.complex.gnuplot · prop.gradient vs prop.complex.gradient](https://github.com/OpenVSP/OpenVSP/blob/db456f703b28991c9fe269a393a297ef12c030aa/src/vsp_aero/TestCases/Rotor/TestResults/compare.complex.gnuplot)
-- 학습에 쓰는 법: 설계 변수 많은 공력 최적화에서 변수 수와 무관한 비용으로 기울기를 얻는다.
-- 함정: adjoint GMRES 도 별도 수렴 계수(AdjointGMRESConvergenceFactor_)
+- Evidence: [src/vsp_aero/Solver/AdjointGradient.C · ADJOINT_GRADIENT](https://github.com/OpenVSP/OpenVSP/blob/db456f703b28991c9fe269a393a297ef12c030aa/src/vsp_aero/Solver/AdjointGradient.C), [src/vsp_aero/TestCases/Rotor/TestResults/compare.complex.gnuplot · prop.gradient vs prop.complex.gradient](https://github.com/OpenVSP/OpenVSP/blob/db456f703b28991c9fe269a393a297ef12c030aa/src/vsp_aero/TestCases/Rotor/TestResults/compare.complex.gnuplot)
+- Use in training: In aerodynamic optimization with many design variables, get gradients at a cost independent of the variable count.
+- Pitfalls: The adjoint GMRES also has its own convergence factor (AdjointGMRESConvergenceFactor_)
 
 ### [mdolab/dafoam](../../analyses/mdolab__dafoam.md)
 
-- 근거: [src/adjoint/DASolver/DASolver.C · calcdRdWT, adjoint KSP solve](https://github.com/mdolab/dafoam/blob/0f9cd395cf822b5b2f03de26f21fbb488d1aea18/src/adjoint/DASolver/DASolver.C)
-- 학습에 쓰는 법: 형상·제어 파라미터가 수천 개인 설계 최적화는 유한차분 대신 수반 1회로 전체 기울기를 얻어 SNOPT/IPOPT 류에 넘긴다.
+- Evidence: [src/adjoint/DASolver/DASolver.C · calcdRdWT, adjoint KSP solve](https://github.com/mdolab/dafoam/blob/0f9cd395cf822b5b2f03de26f21fbb488d1aea18/src/adjoint/DASolver/DASolver.C)
+- Use in training: For design optimization with thousands of shape/control parameters, get the full gradient with one adjoint instead of finite differences and pass it to SNOPT/IPOPT-type optimizers.
 

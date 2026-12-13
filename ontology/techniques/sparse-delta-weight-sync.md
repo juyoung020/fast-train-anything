@@ -1,16 +1,18 @@
-# 이전 동기화 대비 바뀐 원소의 위치(int32)+값만 전송하고 해시 체크섬 (`sparse-delta-weight-sync`)
+# Send only positions (int32) + values of elements changed since the last sync, with a hash checksum (`sparse-delta-weight-sync`)
 
-- 분류: `communication-overlap`
-- 병목: `communication`, `network-bandwidth`
-- 사용 저장소: 1개
+- Category: `communication-overlap`
+- Bottleneck: `communication`, `network-bandwidth`
+- Repositories: 1
 
-## 사례
+Also known as: Send only the positions (int32) + values of elements changed since the previous synchronization, with a hash checksum
+
+## Cases
 
 ### [verl-project/verl](../../analyses/verl-project__verl.md)
 
-- 근거: [verl/checkpoint_engine/delta_sync/encode.py · DeltaFlush / checksum](https://github.com/verl-project/verl/blob/bb7ae42ac4a935d43973ac60b1470db97e08dc49/verl/checkpoint_engine/delta_sync/encode.py)
-- 학습에 쓰는 법: bf16 업데이트로 실제 바뀐 원소가 적을 때 가중치 전송량을 nnz 비례로 줄인다
-- 함정: 위치 blob 도 GPU 에 둠(호스트 왕복은 순수 오버헤드)
+- Evidence: [verl/checkpoint_engine/delta_sync/encode.py · DeltaFlush / checksum](https://github.com/verl-project/verl/blob/bb7ae42ac4a935d43973ac60b1470db97e08dc49/verl/checkpoint_engine/delta_sync/encode.py)
+- Use in training: When few elements actually change in a bf16 update, cut weight-transfer volume in proportion to nnz
+- Pitfalls: The position blob also stays on the GPU (a host round trip is pure overhead)
 
 ```
 One layout: a uint8 positions blob (``indices`` encoding -- int32 absolute

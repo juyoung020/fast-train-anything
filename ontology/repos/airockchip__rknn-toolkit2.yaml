@@ -4,12 +4,12 @@ commit: 2c723177a94fac65cbc036d722907ddbc91980cf
 analyzed: 2026-12-12
 domains: [edge-deploy, quantization]
 relevance: partial
-summary: Rockchip NPU(RK3566/3588 등)용 변환·양자화 도구. 핵심 변환기는 바이너리 휠(소스 비공개)이라 예제·문서만 읽을 수 있다. 입력 정규화(mean/std)·RGB↔BGR을 모델 첫 층에 넣어 NPU에서 처리, 층별 코사인·유클리드 오차 분석 후 특정 층만 고정밀로 바꾸는 2단계 혼합 양자화, 학습 중 희소화(AutoSparsity)가 보인다.
+summary: Conversion and quantization toolkit for Rockchip NPUs (RK3566/3588 etc.). The core converter is a closed-source binary wheel, so only examples and docs are readable. Visible features - input normalization (mean/std) and RGB<->BGR folded into the model's first layer for NPU execution, two-stage mixed quantization that analyzes per-layer cosine/Euclidean error then switches specific layers to higher precision, and sparsity during training (AutoSparsity).
 speed_claims: []
 techniques:
   - id: preprocess-normalize-in-model
     new: false
-    name: 입력 정규화(mean/std)·채널 순서 변환을 모델 첫 연산에 넣어 NPU가 uint8 원본 이미지를 바로 받게
+    name: Fold input normalization (mean/std) and channel-order conversion into the model's first op so the NPU takes raw uint8 images directly
     category: preprocessing-reduction
     bottlenecks: [preprocessing-cost, memory-bandwidth]
     evidence:
@@ -23,11 +23,11 @@ techniques:
       rknn.config(mean_values=[103.94, 116.78, 123.68], std_values=[58.82, 58.82, 58.82], quant_img_RGB2BGR=True, ...)
     effect: null
     pitfalls:
-      - 앱 쪽에서 또 정규화하면 이중 정규화 — 런타임 입력은 원본 uint8 이어야 함
-    training_use: 카메라 관측 정규화를 정책 그래프 첫 층(또는 양자화 스케일)에 접어 CPU 전처리 제거
+      - Normalizing again in the app causes double normalization; runtime input must be raw uint8
+    training_use: Fold camera observation normalization into the policy graph's first layer (or quantization scale) to remove CPU preprocessing
   - id: layerwise-error-hybrid-quant
     new: false
-    name: 층별 전체/단독 양자화 오차(코사인·유클리드)를 출력하고 오차 큰 층만 고정밀로 지정하는 2단계 혼합 양자화
+    name: Two-stage mixed quantization that outputs per-layer entire/single quantization error (cosine, Euclidean) and sets only high-error layers to higher precision
     category: quantization
     bottlenecks: [correctness-risk]
     evidence:
@@ -42,11 +42,11 @@ techniques:
       [Clip] .../expanded_conv/depthwise/Relu6:0   0.99951 | 65.269    0.99957 | 61.673
     effect: null
     pitfalls:
-      - entire(누적)와 single(단독) 오차가 다름 — 단독 오차가 작아도 누적이 크면 앞 층이 원인
-    training_use: 정책 양자화 시 층별 누적·단독 코사인 오차표로 고정밀 유지 층을 고른다
+      - entire (cumulative) and single errors differ; if single error is small but cumulative is large, an earlier layer is the cause
+    training_use: When quantizing a policy, pick layers to keep in high precision from a per-layer cumulative/single cosine error table
   - id: sparsity-aware-training-hook
     new: false
-    name: 학습 루프 앞에 sparsity_model(model, optimizer, mode) 한 줄로 NPU 희소 추론용 희소 학습
+    name: Sparse training for NPU sparse inference with one line sparsity_model(model, optimizer, mode) before the training loop
     category: sparsity
     bottlenecks: [compute-bound, memory-bandwidth]
     evidence:
@@ -58,16 +58,16 @@ techniques:
       # normal training
     effect: null
     pitfalls:
-      - 휠 바이너리(cp38 전용) — 내부 희소 패턴은 공개 안 됨
-    training_use: 배포 NPU가 희소 가속을 지원하면 학습 단계에서 희소 패턴을 같이 학습
+      - Binary wheel (cp38 only); internal sparsity pattern not disclosed
+    training_use: If the deployment NPU supports sparse acceleration, learn the sparsity pattern during training
 verification:
   - kind: other
     path: rknn-toolkit2/examples/functions/accuracy_analysis/README.md
-    desc: 시뮬레이터·실기 층별 출력 오차(코사인·유클리드) 분석 기능
+    desc: Per-layer output error (cosine, Euclidean) analysis on simulator and real hardware
 benchmark_method:
-  - init_runtime(target=..., perf_debug) 로 실기 층별 시간 측정(예제 기준)
+  - Per-layer timing on real hardware via init_runtime(target=..., perf_debug) (per examples)
 anti_patterns:
-  - desc: 핵심 변환기·런타임이 바이너리 휠/so 로만 배포되어 동작을 코드로 검증할 수 없음
+  - desc: Core converter and runtime ship only as binary wheels/.so, so behavior cannot be verified from code
     evidence: README.md
 notes:
-  - relevance partial — 공개 소스가 예제 수준
+  - relevance partial; public source is example-level

@@ -1,17 +1,19 @@
-# RDB 저장소 래퍼가 '마지막 완료 id 이후 + 미완료 id 집합'만 증분 조회해 캐시 (`incremental-remote-cache`)
+# RDB storage wrapper caches by incrementally querying only ids after the last completed id + the set of unfinished ids (`incremental-remote-cache`)
 
-- 분류: `data-pipeline`
-- 병목: `lock-contention`, `python-overhead`, `serialization`
-- 사용 저장소: 1개
+- Category: `data-pipeline`
+- Bottleneck: `lock-contention`, `python-overhead`, `serialization`
+- Repositories: 1
 
-## 사례
+Also known as: The RDB storage wrapper caches by incrementally fetching only 'after the last finished id + the set of unfinished ids'
+
+## Cases
 
 ### [optuna/optuna](../../analyses/optuna__optuna.md)
 
-- 근거: [optuna/storages/_cached_storage.py · _CachedStorage._read_trials_from_remote_storage](https://github.com/optuna/optuna/blob/9fa7c90e431008144a828c90b4e09c5a347df06e/optuna/storages/_cached_storage.py)
-- 학습에 쓰는 법: 많은 시행이 쌓인 HPO 에서 매 제안마다 DB 전체를 다시 읽지 않는다.
-- 함정: last_finished_trial_id 는 모든 시행을 본 뒤에만 갱신(주석) — 순서 어기면 누락
-- 함정: get_all_trials 는 기본 deepcopy — 샘플러 내부는 deepcopy=False 로 지연시간 절감
+- Evidence: [optuna/storages/_cached_storage.py · _CachedStorage._read_trials_from_remote_storage](https://github.com/optuna/optuna/blob/9fa7c90e431008144a828c90b4e09c5a347df06e/optuna/storages/_cached_storage.py)
+- Use in training: In HPO with many accumulated trials, do not re-read the whole DB on every proposal.
+- Pitfalls: last_finished_trial_id is updated only after seeing all trials (comment) - breaking the order drops some
+- Pitfalls: get_all_trials deep-copies by default - inside samplers use deepcopy=False to cut latency
 
 ```
 trials = self._backend._get_trials(study_id, states=None,

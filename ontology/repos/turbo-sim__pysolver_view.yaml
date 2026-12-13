@@ -4,12 +4,12 @@ commit: 6826078ae0901e24782a804d05c90a993bec476c
 analyzed: 2026-12-12
 domains: [math-optimization, profiling]
 relevance: partial
-summary: 비선형 방정식·제약 최적화 래퍼(SciPy·Pounce·pygmo)에 수렴 기록·KKT 진단을 붙인 파이썬 패키지. 같은 점 재평가 캐시, 야코비안 열 평형화, 엄격한 타이밍 실험 설계가 볼거리.
+summary: A Python package that adds convergence logging and KKT diagnostics to nonlinear-equation and constrained-optimization wrappers (SciPy, Pounce, pygmo). Highlights are a same-point re-evaluation cache, Jacobian column equilibration and a strict timing-experiment design.
 speed_claims: []
 techniques:
   - id: objective-memo-cache
     new: false
-    name: 같은 점 재평가를 정확 키 캐시로 제거
+    name: Remove same-point re-evaluation with an exact-key cache
     category: problem-structure
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -21,12 +21,12 @@ techniques:
           return self.cache["fitness"].copy()
     effect: null
     pitfalls:
-      - "허용오차 비교가 아니라 np.array_equal 정확 비교. 아주 작은 FD 스텝·complex-step 탐침이 다른 점으로 취급되도록 일부러 그렇게 함(주석)"
-      - "목적과 제약을 한 fitness 벡터로 같이 계산해야 효과가 있다"
-    training_use: 비싼 시뮬레이션을 목적·제약·기울기 콜백이 따로 부르는 최적화(보상 설계·파라미터 추정)에서 같은 x 호출을 한 번으로 줄인다.
+      - "Uses np.array_equal exact comparison, not a tolerance comparison. Deliberately so that very small FD steps and complex-step probes are treated as different points (comment)"
+      - "Objective and constraints must be computed together as one fitness vector for this to pay off"
+    training_use: In optimizations (reward design, parameter estimation) where objective, constraint and gradient callbacks call an expensive simulation separately, cut calls with the same x to one.
   - id: jacobian-column-equilibration
     new: false
-    name: 야코비안 열 노름으로 수치 좌표 평형화(단조 감소 계수)
+    name: Equilibrate numerical coordinates by Jacobian column norms (monotonically decreasing coefficients)
     category: convergence-control
     bottlenecks: [ill-conditioning, iteration-count]
     evidence:
@@ -39,12 +39,12 @@ techniques:
           -log_limit, log_limit))
     effect: null
     pitfalls:
-      - "로그 공간에서 열 노름 계산(오버/언더플로 방지), 계수는 [sqrt(eps), 1/sqrt(eps)] 로 제한"
-      - "기준은 첫 야코비안의 열 노름 중앙값, 이후 최대값만 갱신해 계수가 다시 커지지 않음(진동 방지)"
-    training_use: 물리 단위가 크게 다른 변수(온도 K·압력 Pa)를 같이 푸는 내부 뉴턴/LM 풀이(트림, 암시적 적분)의 반복 수를 줄인다.
+      - "Compute column norms in log space (prevents overflow/underflow), coefficients clamped to [sqrt(eps), 1/sqrt(eps)]"
+      - "The reference is the median of the first Jacobian's column norms, and afterwards only the maximum is updated so coefficients do not grow again (prevents oscillation)"
+    training_use: Cuts iteration counts of inner Newton/LM solves (trim, implicit integration) that solve variables with very different physical units (temperature K, pressure Pa) together.
   - id: interleaved-ab-measurement
     new: false
-    name: 무작위·교차 라운드, BLAS 1스레드, 깨끗한/계측 실행 분리 타이밍
+    name: Timing with random and crossed rounds, 1 BLAS thread, and separate clean/instrumented runs
     category: measurement
     bottlenecks: [measurement-error]
     evidence:
@@ -58,13 +58,13 @@ techniques:
       total-time measurements and separate instrumented measurements.
     effect: null
     pitfalls:
-      - "BLAS/OpenMP 스레드 수는 NumPy import 전에 정해야 해서 python -m 대신 파일 직접 실행"
-      - "계측 타이머는 측정 대상 함수를 임시 교체하고 예외에서도 복구. 계측 실행 시간을 깨끗한 총시간으로 쓰지 않음"
-      - "네이티브(MINPACK) 내부 커널 시간은 0 이 아니라 '없음'으로 보고"
-    training_use: 학습 스텝 최적화 전후 비교 때 무작위 교차 실행·워밍업 제외·계측/무계측 분리로 측정 오차를 없앤다.
+      - "BLAS/OpenMP thread counts must be set before NumPy import, so run the file directly instead of python -m"
+      - "The instrumentation timer temporarily replaces the measured function and restores it even on exceptions. The instrumented run time is not used as clean total time"
+      - "For native (MINPACK) internal kernel time, report 'none' rather than 0"
+    training_use: When comparing before and after a training-step optimization, remove measurement error with randomly crossed runs, warmup exclusion and instrumented/uninstrumented separation.
   - id: amdahl-split-timing
     new: false
-    name: 잔차·야코비안·솔버 오버헤드 시간 분리
+    name: Separate residual, Jacobian and solver-overhead times
     category: diagnose
     bottlenecks: [measurement-error]
     evidence:
@@ -73,11 +73,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "솔버 오버헤드에는 선형대수 외 파이썬 관리·이력 저장이 섞임. 이력 전체/요약 비교 실험을 따로 둔다"
-    training_use: 모델 평가 비용과 알고리즘 오버헤드 중 어디를 줄여야 하는지 먼저 가른다.
+      - "Solver overhead mixes Python management and history storage beyond linear algebra. Keep a separate experiment comparing full/summary history"
+    training_use: First split model-evaluation cost from algorithm overhead to decide which to cut.
   - id: eval-budget-domain-error
     new: false
-    name: 평가 예산·정의역 오류를 명시적 예외로 처리
+    name: Handle evaluation budget and domain errors as explicit exceptions
     category: convergence-control
     bottlenecks: [correctness-risk, wallclock-eval-cost]
     evidence:
@@ -90,20 +90,20 @@ techniques:
           raise DomainError("Nonfinite residual at model evaluation.")
     effect: null
     pitfalls:
-      - "비유한 잔차와 명시 DomainError 만 정의역 실패로 취급, 프로그래밍 오류는 그대로 전파"
-    training_use: 시뮬레이터가 NaN 을 내는 파라미터 영역을 탐색할 때 조용한 발산 대신 예산 소진·정의역 실패로 구분해 빨리 끊는다.
+      - "Only non-finite residuals and an explicit DomainError are treated as domain failures, with programming errors propagated as is"
+    training_use: When exploring parameter regions where a simulator gives NaN, cut off quickly by distinguishing budget exhaustion and domain failure instead of silent divergence.
 verification:
   - kind: reference-parity
     path: development/pounce_solvers/run_native_solver_comparison.py
-    desc: 네이티브/래퍼 해의 실현 가능성·KKT 를 독립 감사로 대조
+    desc: Compare feasibility and KKT of native/wrapper solutions with an independent audit
   - kind: unit
     path: tests/run_tests.py
-    desc: 패키지·스터디 스위트를 같은 스크립트로 CI 실행, 해석 야코비안은 중심차분과 대조
+    desc: Run package and study suites in CI with the same script, comparing analytical Jacobians against central differences
 benchmark_method:
-  - 56 개 구성 x 21 라운드 x 배치 5, 무작위 교차 순서, 워밍업 3회 제외, 깨끗한 총시간과 계측 실행을 분리(docs/development/timing.md)
-  - 실제 CoolProp 물성 호출 열유동 덕트(20·100 변수)와 저렴한 Broyden·이산적분방정식을 섞어 솔버 오버헤드를 드러냄
+  - 56 configurations x 21 rounds x batch 5, random crossed order, 3 warmups excluded, clean total time separated from instrumented runs (docs/development/timing.md)
+  - Mixes real CoolProp property-call heat-flow ducts (20 and 100 variables) with cheap Broyden and discrete integral equations to expose solver overhead
 anti_patterns:
-  - desc: 계측(콜백 타이머)이 켜진 실행 시간을 총 실행시간으로 보고하는 것. 저장소는 이를 피하려고 두 모드를 분리
+  - desc: Reporting the run time with instrumentation (callback timer) on as the total run time. The repo separates the two modes to avoid this
     evidence: docs/development/timing.md
 notes:
-  - 성능 수치 자체는 생성 결과(RESULTS.md)에 있고 저장소 트리에는 포함되지 않아 speed_claims 는 비움
+  - The performance figures themselves are in the generated results (RESULTS.md), not included in the repo tree, so speed_claims is left empty

@@ -1,14 +1,16 @@
-# 지연·잡음·드롭아웃을 하위 스텝 주파수의 명령/측정 처리기로 배치 텐서에서 적용(도메인 랜덤화를 GPU 에서) (`substep-processor-pipeline`)
+# Apply latency, noise and dropout as substep-rate command/measurement processors on batched tensors (domain randomization on GPU) (`substep-processor-pipeline`)
 
-- 분류: `training-loop`
-- 병목: `preprocessing-cost`, `python-overhead`
-- 사용 저장소: 1개
+- Category: `training-loop`
+- Bottleneck: `preprocessing-cost`, `python-overhead`
+- Repositories: 1
 
-## 사례
+Also known as: Apply latency, noise and dropout on batched tensors via substep-rate command/measurement processors (domain randomization on GPU)
+
+## Cases
 
 ### [google-deepmind/mujoco_playground](../../analyses/google-deepmind__mujoco_playground.md)
 
-- 근거: [third_party/reaf_sim/docs/user_guide/device_layer.rst · Substep loop (StochasticSubstepCommands / StochasticSubstepMeasurements)](https://github.com/google-deepmind/mujoco_playground/blob/6f0fd184bcc6e14d2cc30cb14a64b3fb0a16c918/third_party/reaf_sim/docs/user_guide/device_layer.rst)
-- 학습에 쓰는 법: sim2real 잡음 주입을 CPU 래퍼가 아니라 배치 텐서 연산으로
-- 함정: 처리기 상태는 on_substep 에서만 진행(측정 읽기 함수는 상태를 바꾸지 않는 규약)
+- Evidence: [third_party/reaf_sim/docs/user_guide/device_layer.rst · Substep loop (StochasticSubstepCommands / StochasticSubstepMeasurements)](https://github.com/google-deepmind/mujoco_playground/blob/6f0fd184bcc6e14d2cc30cb14a64b3fb0a16c918/third_party/reaf_sim/docs/user_guide/device_layer.rst)
+- Use in training: Inject sim2real noise as batched tensor ops, not CPU wrappers
+- Pitfalls: Processor state advances only in on_substep (convention that measurement read functions do not mutate state)
 

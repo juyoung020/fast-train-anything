@@ -1,9 +1,9 @@
 # learnsyslab/crazyflow
 
-- 커밋 `e9d5f322`, Python/JAX, MIT, 별 218. 배치·미분 가능 쿼드로터 시뮬.
+- Commit `e9d5f322`, Python/JAX, MIT, 218 stars. A batched, differentiable quadrotor simulation.
 - relevance: core.
 
-## 속도 주장
+## Speed claims
 | n_worlds | CPU(7950X) | GPU(RTX 4090) |
 |---|---|---|
 | 64 | 3.3 M | 1.2 M |
@@ -11,10 +11,10 @@
 | 16 384 | 11.9 M | 257 M |
 | 65 536 | 15.6 M | 678 M |
 | 262 144 | 12.6 M | 914 M |
-- 한 스텝 = 500 Hz Euler 물리 + 자세 제어 + 로터 1차, fp32. 914M/500 = 1.83M 기·초/s.
-- 주의: 반복마다 `block_until_ready`(디스패치 지연 포함).
+- One step = 500 Hz Euler physics + attitude control + first-order rotor, fp32. 914M/500 = 1.83M aircraft-seconds/s.
+- Caution: `block_until_ready` at every iteration (including dispatch latency).
 
-## 기법
+## Techniques
 ### 1. jit + scan (`jit-whole-step`, `substeps-in-kernel`)
 ```python
 pipeline = tuple(self.step_pipeline.values())
@@ -22,21 +22,21 @@ pipeline = tuple(self.step_pipeline.values())
 def step(data, n_steps=1):
     data, _ = jax.lax.scan(single_step, data, length=n_steps, unroll=1)
 ```
-### 2. 분기 제거 (`compile-time-branching`, `mask-instead-of-branch`)
-- 파이프라인 튜플 스냅샷, `pytree_replace`의 `jnp.where`, `controllable` 제어 주기 마스크.
-### 3. 리셋 파이프라인 jit (`ic-pool-masked-reset`)
-- `DroneEnv`: 랜덤화 함수를 `reset_pipeline`에 넣고 NEXT_STEP 자동 리셋, `_marked_for_reset` 장치 배열.
-### 4. 지연 동기화 (`lazy-auxiliary-compute`), 샤딩 (`world-axis-sharding`), 정밀도 (`fp32-default`)
-### 5. 식별 동역학 (`system-id-from-flight-logs`)
+### 2. Branch removal (`compile-time-branching`, `mask-instead-of-branch`)
+- Pipeline tuple snapshot, `jnp.where` of `pytree_replace`, `controllable` control-period mask.
+### 3. Reset pipeline jit (`ic-pool-masked-reset`)
+- `DroneEnv`: the randomization function goes in `reset_pipeline` with NEXT_STEP auto-reset, `_marked_for_reset` device arrays.
+### 4. Lazy synchronization (`lazy-auxiliary-compute`), sharding (`world-axis-sharding`), precision (`fp32-default`)
+### 5. Identified dynamics (`system-id-from-flight-logs`)
 
-## 검증·측정
-- hypothesis 퍼징으로 펌웨어 Mellinger 대조, 기울기 테스트.
-- `benchmark/main.py::analyze_timings`: max/min > 10이면 JIT 혼입 경고.
+## Verification and measurement
+- Firmware Mellinger comparison with hypothesis fuzzing, gradient tests.
+- `benchmark/main.py::analyze_timings`: a JIT-contamination warning if max/min > 10.
 
-## 반면교사
-- 작은 배치에선 GPU가 CPU보다 느림(64 worlds), 반복마다 동기화한 측정.
+## Anti-patterns
+- On small batches the GPU is slower than the CPU (64 worlds), with measurements synchronized every iteration.
 
-## 출처
+## Sources
 - https://github.com/learnsyslab/crazyflow/blob/e9d5f32243830e0c4d779fca11ee0e3051765486/crazyflow/sim/sim.py
 - https://github.com/learnsyslab/crazyflow/blob/e9d5f32243830e0c4d779fca11ee0e3051765486/crazyflow/utils.py
 - https://github.com/learnsyslab/crazyflow/blob/e9d5f32243830e0c4d779fca11ee0e3051765486/crazyflow/envs/drone_env.py

@@ -4,35 +4,35 @@ commit: c06da65a374a8cc6b849f06b3fca685d23d50ee2
 analyzed: 2026-12-12
 domains: [physics-engine, robotics, gpu-simulation, cpu-simd]
 relevance: core
-summary: 범용 접촉 물리엔진 MuJoCo(CPU, float64)와 JAX 포트 MJX. CPU 엔진은 락 없는 스핀·원자 신호 스레드풀(캐시 줄 정렬 작업 슬롯 + 링 스틸링)로 섬 단위 병렬을 돌리고, MJX 는 바디를 관절 유형·트리 순서로 묶어 그룹별 vmap 하고 충돌을 (geom 유형 쌍) 함수별로 묶어 고정 개수 접촉을 낸다.
+summary: General contact physics engine MuJoCo (CPU, float64) and JAX port MJX. The CPU engine runs island-level parallelism on a lock-free spin/atomic-signal thread pool (cache-line-aligned task slots + ring stealing); MJX groups bodies by joint type and tree order for per-group vmap and groups collisions by (geom type pair) function to emit a fixed number of contacts.
 speed_claims:
   - quote: "The values for a single humanoid (leftmost datapoints) for the four timed architectures are **650K**, **1.8M**, **950K** and **2.7M** steps per second, respectively."
     source: doc/mjx.rst
     hardware: A100
     precision: fp32
     scale: "batch 8192"
-    step_definition: "humanoid 1개 물리 스텝"
+    step_definition: "one humanoid physics step"
     value: 950000
     unit: steps/s
     normalized: null
     caveats:
-      - 세 번째 값(950K)이 A100 MJX-JAX
-      - 단일 장면은 MJX 가 CPU MuJoCo 보다 10배 느림(문서 명시)
+      - Third value (950K) is A100 MJX-JAX
+      - For a single scene MJX is 10x slower than CPU MuJoCo (stated in docs)
   - quote: "The values for a single humanoid (leftmost datapoints) for the four timed architectures are **650K**, **1.8M**, **950K** and **2.7M** steps per second, respectively."
     source: doc/mjx.rst
-    hardware: AMD Threadripper 3995WX 64코어
+    hardware: AMD Threadripper 3995WX 64 cores
     precision: fp64
-    scale: "스레드 2×코어"
-    step_definition: "humanoid 1개 물리 스텝"
+    scale: "threads = 2x cores"
+    step_definition: "one humanoid physics step"
     value: 1800000
     unit: steps/s
     normalized: null
     caveats:
-      - 두 번째 값(1.8M)이 3995WX CPU
+      - Second value (1.8M) is 3995WX CPU
 techniques:
   - id: spin-atomic-threadpool
     new: false
-    name: 작업 배치마다 원자 부호 신호(signal ±1) 하나로 깨우고, 메인 스레드도 일하다가 PAUSE 스핀으로 완료 대기 — 뮤텍스·조건변수 없음
+    name: Wake per task batch with one atomic signed signal (signal ±1); main thread also works, then waits for completion with PAUSE spin; no mutex or condvar
     category: thread-sync-reduction
     bottlenecks: [lock-contention, host-sync, tail-latency]
     evidence:
@@ -42,17 +42,17 @@ techniques:
         symbol: ThreadPoolContext::Worker
     excerpt: |
       signal_.store(-signal_.load(relaxed), release); signal_.notify_all();
-      RunTasks(0);                                  // 메인 스레드도 작업
+      RunTasks(0);                                  // main thread also works
       while (ndone_.load(acquire) < nthread) CpuPause();   // _mm_pause / yield
       // worker: signal_.wait(status, acquire); RunTasks(id); ndone_.fetch_add(1, release);
     effect: null
     pitfalls:
-      - 스핀 대기는 코어를 점유 — 스레드 수 > 물리 코어면 역효과(PAUSE 로 하이퍼스레드 양보)
-      - 예전 user_threadpool.cc 는 mutex+condition_variable 큐 방식(사용자용), 엔진 내부는 이 방식
-    training_use: 스텝마다 짧은 병렬 구간이 반복되는 CPU 시뮬에서 깨우기·대기 비용을 μs 아래로
+      - Spin-waiting occupies cores; counterproductive if threads > physical cores (PAUSE yields to hyperthread)
+      - Old user_threadpool.cc used a mutex+condition_variable queue (user-facing); engine internals use this scheme
+    training_use: Bring wake/wait cost below μs in CPU sims with short repeated parallel sections each step
   - id: cacheline-aligned-work-slots
     new: false
-    name: 작업을 워커별 연속 구간으로 나누고(L2 친화), 슬롯을 64바이트 정렬해 거짓 공유 제거, 끝나면 링 순서로 남의 구간 훔치기
+    name: Split work into contiguous ranges per worker (L2-friendly), 64-byte-align slots to remove false sharing, then steal others' ranges in ring order when done
     category: cpu-parallel
     bottlenecks: [cache-miss, load-imbalance, lock-contention]
     evidence:
@@ -65,11 +65,11 @@ techniques:
       int taskId = slot.cursor.fetch_add(1, std::memory_order_relaxed);
     effect: null
     pitfalls:
-      - ndone_·signal_ 도 각각 alignas(64) — 빠뜨리면 카운터끼리 거짓 공유
-    training_use: CPU 벡터 환경 워커 풀을 락 없는 구간 분배 + 스틸링으로
+      - ndone_ and signal_ each alignas(64) too; omitting it causes false sharing between counters
+    training_use: CPU vector-env worker pool with lock-free range distribution plus stealing
   - id: group-by-type-vmap
     new: false
-    name: 바디·액추에이터를 (관절 유형, 트리 레벨) 키로 묶어 그룹마다 vmap — 순차 트리 순회를 균질 배치로
+    name: Group bodies/actuators by (joint type, tree level) key and vmap per group, turning sequential tree traversal into homogeneous batches
     category: vectorization
     bottlenecks: [branch-divergence, python-overhead]
     evidence:
@@ -83,11 +83,11 @@ techniques:
           y = _nvmap(f, *[_take(arg, typ_ids[typ]) ...])
     effect: null
     pitfalls:
-      - 그룹 수만큼 연산이 커지고 XLA 그래프가 커짐(컴파일 시간)
-    training_use: 이질적 개체(관절 종류·형상 종류)는 종류별로 묶어 분기 없는 배치 연산
+      - Compute grows with group count and the XLA graph grows (compile time)
+    training_use: Group heterogeneous entities (joint types, shape types) by kind for branch-free batched ops
   - id: collision-function-grouping
     new: false
-    name: geom 쌍을 (유형1, 유형2, 메시 크기 등) 키로 묶어 충돌 함수별로 vmap, 함수별 접촉 수 상한(max_contact_points·max_geom_pairs)
+    name: Group geom pairs by (type1, type2, mesh size etc.) and vmap per collision function, per-function contact caps (max_contact_points, max_geom_pairs)
     category: contact-collision
     bottlenecks: [branch-divergence, recompilation, memory-capacity]
     evidence:
@@ -98,41 +98,41 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - 상한을 넘는 쌍·접촉은 잘림, 큰 메시 SAT 은 느림(볼록 메시 약 32점 이하 권장, 씨앗 메모)
-    training_use: 충돌 쌍 종류가 섞인 장면에서 분기 없이 종류별 배치, 상한으로 정적 shape
+      - Pairs/contacts beyond the cap are truncated, SAT on large meshes is slow (convex meshes of about 32 or fewer points recommended, seed note)
+    training_use: Branch-free per-type batching in scenes with mixed collision pair types, static shapes via caps
   - id: per-island-parallel-solve
     new: false
-    name: 접촉으로 연결된 섬(island)을 찾아 섬별로 제약 풀이를 스레드풀에 분배
+    name: Find contact-connected islands and distribute per-island constraint solves to the thread pool
     category: problem-structure
     bottlenecks: [algorithmic-complexity, load-imbalance]
     evidence:
       - path: src/engine/engine_island.c
-        symbol: mj_island (mj_dsuMerge 유니온-파인드, mj_floodFill)
+        symbol: mj_island (mj_dsuMerge union-find, mj_floodFill)
     excerpt: null
     effect: null
     pitfalls:
-      - 큰 섬 하나가 있으면 병렬 이득 없음
-    training_use: 독립 물체 그룹을 따로 풀어 행렬 크기·반복을 줄이고 병렬화
+      - No parallel gain if there is one large island
+    training_use: Solve independent object groups separately to shrink matrix size/iterations and parallelize
   - id: per-thread-model-data-pool
     new: false
-    name: 시간에 따라 바뀌는 모든 것을 mjData 하나에 — 스레드당 mjData 1개, mjModel 은 읽기전용 공유, 동기화 없음, 스레드 수=코어 수·작업 수동 분배
+    name: Everything time-varying lives in one mjData; one mjData per thread, mjModel shared read-only, no sync, threads = cores with manual work split
     category: thread-sync-reduction
     bottlenecks: [lock-contention, cache-miss]
     evidence:
       - path: doc/programming/simulation.rst
         symbol: "Multi-threading (siMultithread)"
       - path: sample/testspeed.cc
-        symbol: "스레드별 mjData, 스레드별 통계"
+        symbol: "per-thread mjData, per-thread stats"
     excerpt: |
       Each thread only writes to its own mjData. Therefore no further synchronization among threads is needed.
       ... we create as many threads as there are processors, and then within the worker function we distribute the
       work explicitly among threads. This approach is more efficient because the thread-specific mjData is large compared to the processor cache.
     effect: null
-    pitfalls: ["작업 항목마다 스레드를 만들지 말 것", "mj_copyData 보다 상태만 복사 후 계산이 빠를 수 있음(문서)"]
-    training_use: "CPU 벡터 환경은 코어 수만큼 워커, 워커당 시뮬 상태 1개 재사용, 모델은 공유."
+    pitfalls: ["do not create a thread per work item", "copying only state then computing may be faster than mj_copyData (docs)"]
+    training_use: "CPU vector envs use one worker per core, reuse one sim state per worker, share the model."
   - id: atomic-chunk-work-stealing
     new: false
-    name: mjBatch 전용 풀 — 호출자 포함 nthread, 슬라이스별 alignas(64) 원자 카운터 + 다른 슬라이스 훔치기, 50µs 스핀 후 파킹, 필요한 워커만 깨움(시뮬 수 < 스레드면 나머지는 계속 파킹)
+    name: Dedicated mjBatch pool; nthread includes the caller, per-slice alignas(64) atomic counters plus stealing other slices, park after 50µs spin, wake only needed workers (if sims < threads the rest stay parked)
     category: thread-sync-reduction
     bottlenecks: [lock-contention, load-imbalance, thread-oversubscription]
     evidence:
@@ -144,11 +144,11 @@ techniques:
       // simulations than threads leaves the others parked
       static constexpr std::chrono::microseconds kSpin{50};  // spin this long before parking
     effect: null
-    pitfalls: ["스핀이 길면 다른 작업과 CPU 경쟁 — 50µs 로 짧게"]
-    training_use: "연속 스텝 호출 사이 깨우기 지연을 짧은 스핀으로 숨기고, 작은 배치는 필요한 스레드만 깨운다."
+    pitfalls: ["long spins compete for CPU with other work; keep it short at 50µs"]
+    training_use: "Hide wake latency between consecutive step calls with short spins; small batches wake only the threads they need."
   - id: batch-state-rows-memory-by-threads
     new: false
-    name: mjBatch — 시뮬 상태는 nsim×nstate 행 표, mjData 는 스레드당(메모리∝스레드), 결과는 스레드 수와 무관하게 직렬 루프와 비트 동일
+    name: mjBatch keeps sim state as an nsim x nstate row table, mjData per thread (memory ∝ threads), results bit-identical to the serial loop regardless of thread count
     category: memory-layout
     bottlenecks: [memory-capacity, correctness-risk]
     evidence:
@@ -161,11 +161,11 @@ techniques:
       simulations it runs, so memory scales with threads rather than simulations.
       Results are bit-identical to a serial loop over one mjData per simulation, at any thread count.
     effect: null
-    pitfalls: ["sleep·IPC 모델은 persistent batch(시뮬당 mjData) 필요"]
-    training_use: "CPU 환경 수천 개를 상태 행렬로 두고 워커가 행 로드·저장 — 정책 입력은 연속 배열 그대로."
+    pitfalls: ["sleep/IPC models need persistent batch (mjData per sim)"]
+    training_use: "Keep thousands of CPU envs as a state matrix; workers load/store rows and the policy input stays a contiguous array."
   - id: step-continuation-skip-stage
     new: false
-    name: persistent batch 에서 관측용 mjSTAGE_VEL 계산을 다음 스텝 전반부로 재사용(mj_step2 로 이어하기) — 결과가 전체 스텝과 같을 때만
+    name: In persistent batch, reuse the mjSTAGE_VEL computation for observations as the first half of the next step (continue via mj_step2), only when results equal a full step
     category: postprocessing-reduction
     bottlenecks: [postprocessing-cost]
     evidence:
@@ -177,11 +177,11 @@ techniques:
       Observing the new state with mjSTAGE_VEL is therefore the same
       work as the first half of the next step. In a persistent batch ... the next step skips them and continues with mj_step2
     effect: null
-    pitfalls: ["ctrl·qfrc_applied·xfrc_applied 외 입력이 바뀌면 이어하기 불가"]
-    training_use: "RL 관측용 순운동학·센서 계산을 다음 스텝과 공유해 중복 제거."
+    pitfalls: ["cannot continue if inputs other than ctrl, qfrc_applied, xfrc_applied change"]
+    training_use: "Share forward kinematics/sensor computation for RL observations with the next step to remove duplication."
   - id: per-sim-error-isolation
     new: false
-    name: 배치에서 한 시뮬 오류는 그 시뮬만 이전 상태 유지·상태 플래그, 나머지는 계속(오류 trap)
+    name: On error in one sim of a batch, only that sim keeps its previous state with a status flag; others continue (error trap)
     category: training-loop
     bottlenecks: [correctness-risk, tail-latency]
     evidence:
@@ -192,10 +192,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: "발산한 환경 하나로 배치 전체를 멈추지 말고 플래그 후 리셋."
+    training_use: "Do not halt the whole batch for one diverged env; flag it and reset."
   - id: expand-field-domain-randomization
     new: false
-    name: mjb_expand 로 필요한 모델 필드만 시뮬별 배열로 확장(나머지 공유), mjb_setConst 로 파생 상수 갱신
+    name: mjb_expand expands only needed model fields to per-sim arrays (rest shared), mjb_setConst updates derived constants
     category: memory-layout
     bottlenecks: [memory-capacity, preprocessing-cost]
     evidence:
@@ -203,11 +203,11 @@ techniques:
         symbol: "Per-simulation models"
     excerpt: null
     effect: null
-    pitfalls: ["확장 필드를 바꿔도 파생값은 자동 갱신 안 됨"]
-    training_use: "도메인 랜덤화는 바뀌는 필드만 환경별 배열로."
+    pitfalls: ["changing expanded fields does not auto-update derived values"]
+    training_use: "Domain randomization keeps only the varying fields as per-env arrays."
   - id: warm-start-center-sample
     new: false
-    name: 근접 샘플 병렬 평가 시 중심 샘플 해로 나머지 웜스타트, skip 메커니즘으로 공통 계산 재사용
+    name: When evaluating nearby samples in parallel, warm-start the rest from the center sample's solution and reuse shared compute via the skip mechanism
     category: warm-start-continuation
     bottlenecks: [iteration-count]
     evidence:
@@ -215,11 +215,11 @@ techniques:
         symbol: "Multi-threading (warm-start, skip)"
     excerpt: null
     effect: null
-    pitfalls: ["유한차분처럼 근접 샘플 차이를 쓸 땐 웜스타트 차이가 결과에 섞이지 않게"]
-    training_use: "샘플링 MPC·유한차분에서 공통 웜스타트로 반복 수 감소."
+    pitfalls: ["when using differences between nearby samples (e.g. finite differences), keep warm-start differences out of results"]
+    training_use: "Common warm starts in sampling MPC and finite differences to cut iteration counts."
   - id: rl-solver-settings-reduction
     new: false
-    name: RL 용 MJX 설정 축소 — 솔버 반복 최소(Newton 은 흔히 1회), contact pair 명시, maxhullvert≤64, eulerdamp 끄기, XLA triton GEMM 플래그
+    name: Trimmed MJX settings for RL; minimal solver iterations (Newton often 1), explicit contact pairs, maxhullvert≤64, eulerdamp off, XLA triton GEMM flag
     category: integrator-solver
     bottlenecks: [iteration-count, algorithmic-complexity]
     evidence:
@@ -228,19 +228,19 @@ techniques:
     excerpt: |
       The NEWTON Solver delivers excellent convergence with very few (often just one) solver iterations
       XLA_FLAGS=--xla_gpu_triton_gemm_any=true ... This can yield a 30% speedup on NVIDIA GPUs.
-    effect: {claim: "triton GEMM 최대 30%, TPU sparse+Newton 2~3배, GPU dense 10~20%", source: doc/mjx.rst, conditions: "MJX-JAX"}
-    pitfalls: ["결과 변경형 — 안정 한계까지만"]
-    training_use: "RL 시뮬은 솔버 반복을 안정 한계까지 줄이고 필요한 접촉 쌍만."
+    effect: {claim: "triton GEMM up to 30%, TPU sparse+Newton 2-3x, GPU dense 10-20%", source: doc/mjx.rst, conditions: "MJX-JAX"}
+    pitfalls: ["result-changing; only down to the stability limit"]
+    training_use: "RL sims cut solver iterations to the stability limit and keep only needed contact pairs."
 verification:
   - kind: reference-parity
     path: mjx/mujoco/mjx/_src/forward_test.py
-    desc: MJX 결과를 CPU MuJoCo(mj_step) 와 필드별 대조
+    desc: Field-by-field comparison of MJX results against CPU MuJoCo (mj_step)
   - kind: bit-determinism
     path: include/mujoco/mjbatch.h
-    desc: "mjBatch 결과가 스레드 수와 무관하게 직렬 루프와 비트 동일(API 보장)"
+    desc: "mjBatch results bit-identical to the serial loop regardless of thread count (API guarantee)"
 benchmark_method:
-  - "testspeed 도구로 CPU 처리량, MJX 는 배치 크기별(doc/mjx.rst)"
+  - "testspeed tool for CPU throughput, MJX by batch size (doc/mjx.rst)"
 anti_patterns:
-  - desc: 접촉 많은 장면에서 XLA(정적 shape·분기 없음)가 손 커널보다 느려 MJX-Warp 로 이동 중
+  - desc: In contact-heavy scenes XLA (static shapes, no branches) is slower than hand kernels, so moving to MJX-Warp
     evidence: mjx/mujoco/mjx/warp
 notes: []

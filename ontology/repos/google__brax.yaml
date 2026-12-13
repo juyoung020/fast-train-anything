@@ -4,22 +4,22 @@ commit: e92ec419b7c03679733dd6d4f0a62ce9caa41125
 analyzed: 2026-12-12
 domains: [physics-engine, rl-system, rl-algorithm, gpu-simulation]
 relevance: core
-summary: JAX 로 쓴 미분 가능 물리 엔진 + 학습 알고리즘. 이 기록은 학습 쪽(brax/training) 중심 — 롤아웃·SGD·에폭을 전부 lax.scan 으로 감싸 pmap 하나에 넣고, 상태 버퍼를 donate 하며, 자동 리셋은 저장해 둔 첫 상태로 where 교체, 도메인 랜덤화는 System 파라미터 vmap 으로 한다.
+summary: Differentiable physics engine plus training algorithms in JAX. This record focuses on training (brax/training); rollouts, SGD and epochs all wrapped in lax.scan inside one pmap, state buffers donated, auto-reset replaces with a stored first state via where, domain randomization via vmap over System parameters.
 speed_claims:
   - quote: "Brax simulates environments at millions of physics steps per second on TPU, and includes a suite of learning algorithms that train agents in seconds to minutes"
     source: README.md
     hardware: TPU
     precision: unknown
     scale: unknown
-    step_definition: "물리 스텝"
+    step_definition: "physics step"
     value: null
-    unit: "millions steps/s (정성)"
+    unit: "millions steps/s (qualitative)"
     normalized: null
-    caveats: ["구체 수치·장비는 README 에 없음"]
+    caveats: ["no concrete numbers or hardware in README"]
 techniques:
   - id: jit-whole-step
     new: false
-    name: 롤아웃(generate_unroll)·미니배치 SGD·에폭을 중첩 lax.scan 으로 묶어 training_epoch 하나를 pmap
+    name: Wrap rollout (generate_unroll), minibatch SGD and epochs in nested lax.scan and pmap a single training_epoch
     category: jit-compilation
     bottlenecks: [python-overhead, launch-overhead, host-sync]
     evidence:
@@ -33,11 +33,11 @@ techniques:
       training_epoch = jax.pmap(training_epoch, axis_name=_PMAP_AXIS_NAME, donate_argnums=(0, 1))
     effect: null
     pitfalls:
-      - 파이썬 쪽 시간 측정은 metrics block_until_ready 뒤에만 의미 있음
-    training_use: 에폭 1회 = 장치 호출 1회. 호스트는 평가·로그 때만 개입
+      - Python-side timing is meaningful only after metrics block_until_ready
+    training_use: One epoch = one device call. Host intervenes only for eval and logging
   - id: buffer-donation
     new: false
-    name: donate_argnums 로 학습 상태·env 상태 버퍼를 출력에 재사용(복사·이중 메모리 제거)
+    name: Reuse training state and env state buffers as outputs via donate_argnums (removes copies and double memory)
     category: memory-saving
     bottlenecks: [memory-capacity, memory-roundtrip]
     evidence:
@@ -47,11 +47,11 @@ techniques:
       reset_fn = jax.jit(reset_fn_donated_env_state, donate_argnums=(0,), keep_unused=True)
     effect: null
     pitfalls:
-      - 기부한 입력은 호출 뒤 쓰면 오류 — 반환값으로만 이어 쓴다
-    training_use: 수만 env 상태처럼 큰 carry 는 매 호출 donate 해서 VRAM 두 배 사용을 막는다
+      - Using a donated input after the call errors; continue only via return values
+    training_use: Donate large carries like tens of thousands of env states every call to avoid doubling VRAM
   - id: static-args-recompile-guard
     new: false
-    name: 사용자 입력의 weak_type 을 벗겨 jit 재컴파일 방지
+    name: Strip weak_type from user inputs to avoid jit recompilation
     category: jit-compilation
     bottlenecks: [recompilation]
     evidence:
@@ -62,11 +62,11 @@ techniques:
       leaf = jnp.asarray(leaf); return jnp.astype(leaf, leaf.dtype)
     effect: null
     pitfalls:
-      - 파이썬 float 와 jnp 스칼라가 섞이면 weak_type 차이로 같은 형상에서도 재컴파일
-    training_use: jit 함수 경계에 들어가는 pytree 의 dtype·weak_type 을 고정
+      - Mixing Python floats and jnp scalars recompiles on identical shapes due to weak_type differences
+    training_use: Fix dtype and weak_type of pytrees crossing jit function boundaries
   - id: cached-first-state-autoreset
     new: false
-    name: 리셋 때 새 초기화 대신 저장된 첫 상태·첫 관측으로 jnp.where 교체, 진짜 리셋은 평가 주기마다 num_resets_per_eval 회
+    name: On reset, swap in the stored first state/observation via jnp.where instead of re-initializing; true resets happen num_resets_per_eval times per eval period
     category: training-loop
     bottlenecks: [wallclock-eval-cost, branch-divergence]
     evidence:
@@ -79,11 +79,11 @@ techniques:
       obs = jax.tree.map(where_done, state.info['first_obs'], state.obs)
     effect: null
     pitfalls:
-      - 같은 env 는 매번 같은 초기 상태로 돌아가 초기조건 다양성이 줄어듦 — num_resets_per_eval 로 주기적 재샘플
-    training_use: 리셋 비용이 큰 시뮬에서 리셋을 where 한 번으로; 다양성은 주기적 재리셋·초기조건 풀로 보완
+      - The same env always returns to the same initial state, reducing initial-condition diversity; periodically resample via num_resets_per_eval
+    training_use: In sims with costly resets, reset with one where; restore diversity via periodic re-resets and initial-condition pools
   - id: substeps-in-kernel
     new: false
-    name: action_repeat 를 EpisodeWrapper 안의 lax.scan 으로
+    name: action_repeat as lax.scan inside EpisodeWrapper
     category: kernel-structure
     bottlenecks: [python-overhead]
     evidence:
@@ -93,10 +93,10 @@ techniques:
       state, rewards = jax.lax.scan(f, state, (), self.action_repeat)
     effect: null
     pitfalls: []
-    training_use: 정책 1스텝당 물리 여러 스텝을 scan 으로 한 그래프에
+    training_use: Several physics steps per policy step in one graph via scan
   - id: vmap-domain-randomization
     new: false
-    name: 물리 파라미터(System)를 env 축으로 배치해 in_axes 로 vmap — env 마다 다른 질량·마찰을 한 커널에
+    name: Batch physics parameters (System) along the env axis and vmap via in_axes; per-env mass/friction in one kernel
     category: env-vectorization
     bottlenecks: [python-overhead]
     evidence:
@@ -106,11 +106,11 @@ techniques:
       res = jax.vmap(step, in_axes=[self._in_axes, 0, 0])(self._sys_v, state, action)
     effect: null
     pitfalls:
-      - 랜덤화 축이 있는 필드만 in_axes=0, 나머지 None 으로 두어 메모리 절약
-    training_use: 시뮬 파라미터를 상태처럼 배치 차원으로 들고 다니면 도메인 랜덤화 비용이 0 에 가깝다
+      - Set in_axes=0 only for fields with a randomization axis and None for the rest to save memory
+    training_use: Carrying sim parameters as a batch dimension like state makes domain randomization nearly free
   - id: pmap-pmean-data-parallel
     new: false
-    name: 장치마다 env·배치를 나누고 기울기·KL 은 lax.pmean 으로 평균
+    name: Split envs/batches per device and average gradients and KL via lax.pmean
     category: parallelism-data
     bottlenecks: [communication]
     evidence:
@@ -123,16 +123,16 @@ techniques:
       return value, jax.lax.pmean(grad, axis_name=pmap_axis_name)
     effect: null
     pitfalls:
-      - _unpmap 주석 "Avoid degraded performance under the new jax.pmap" — addressable_shards[0] 로 꺼냄
-    training_use: 다중 GPU/TPU 에서 env 도 장치별로 상주시키고 기울기만 평균
+      - _unpmap comment "Avoid degraded performance under the new jax.pmap"; extract via addressable_shards[0]
+    training_use: On multi-GPU/TPU keep envs resident per device and average only gradients
 verification:
   - kind: unit
     path: brax/envs/wrappers/training_test.py
-    desc: 래퍼(자동 리셋·에피소드·도메인 랜덤화) 단위 테스트
+    desc: Wrapper (auto-reset, episode, domain randomization) unit tests
 benchmark_method:
-  - "training_epoch_with_timing: metrics 에 block_until_ready 후 벽시계로 sps = 스텝 수 / 에폭 시간"
+  - "training_epoch_with_timing: after block_until_ready on metrics, wall-clock sps = steps / epoch time"
 anti_patterns:
-  - desc: 새 jax.pmap 에서 x[0] 식 인덱싱은 성능 저하 — addressable_shards 로 꺼내도록 수정
+  - desc: Under new jax.pmap, x[0]-style indexing degrades performance; fixed to extract via addressable_shards
     evidence: brax/training/agents/ppo/train.py
 notes:
-  - "물리 파이프라인(generalized/positional/spring, MJX)은 area_06 에서 다룰 수 있음."
+  - "Physics pipelines (generalized/positional/spring, MJX) may be covered in area_06."

@@ -1,16 +1,18 @@
-# 반복 횟수 알려진 루프를 2배 언롤(홀수면 첫 반복 peel)해 반복 간 입력·출력 이중 버퍼링 (`loop-unroll-double-buffer`)
+# Unroll known-trip-count loops 2x (peel the first iteration if odd) to double-buffer inputs and outputs across iterations (`loop-unroll-double-buffer`)
 
-- 분류: `async-pipelining`
-- 병목: `communication`, `memory-roundtrip`
-- 사용 저장소: 1개
+- Category: `async-pipelining`
+- Bottleneck: `communication`, `memory-roundtrip`
+- Repositories: 1
 
-## 사례
+Also known as: Unroll a loop with a known trip count 2x (peeling the first iteration if odd) to double-buffer inputs and outputs across iterations
+
+## Cases
 
 ### [openxla/xla](../../analyses/openxla__xla.md)
 
-- 근거: [xla/backends/gpu/hlo/transforms/double_buffer_loop_unrolling.h · DoubleBufferLoopUnrolling (kDoubleBuffer / kFullUnroll)](https://github.com/openxla/xla/blob/24504bfad0744d7f5f016ff038c5ba0ce31a0c60/xla/backends/gpu/hlo/transforms/double_buffer_loop_unrolling.h)
-- 학습에 쓰는 법: lax.scan 롤아웃·층 루프에서 unroll=2 로 다음 반복 데이터 준비를 현재 계산과 겹친다
-- 함정: 반복 횟수를 컴파일 시간에 알아야 함, 언롤하면 호출 그래프가 평탄화되어 컴파일 시간 증가
+- Evidence: [xla/backends/gpu/hlo/transforms/double_buffer_loop_unrolling.h · DoubleBufferLoopUnrolling (kDoubleBuffer / kFullUnroll)](https://github.com/openxla/xla/blob/24504bfad0744d7f5f016ff038c5ba0ce31a0c60/xla/backends/gpu/hlo/transforms/double_buffer_loop_unrolling.h)
+- Use in training: In lax.scan rollouts and layer loops, use unroll=2 to overlap next-iteration data preparation with current compute
+- Pitfalls: The trip count must be known at compile time, and unrolling flattens the call graph and increases compile time
 
 ```
 //   This pass performs the unrolling-by-2 loop transformation

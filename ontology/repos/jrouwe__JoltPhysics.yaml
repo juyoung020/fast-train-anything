@@ -4,12 +4,12 @@ commit: 6c9f691d604c3395d2da896122f03f0b195684dd
 analyzed: 2026-12-12
 domains: [physics-engine, cpu-simd, robotics]
 relevance: core
-summary: 게임(Horizon Forbidden West, Death Stranding 2)용 멀티코어 강체 물리 라이브러리(C++). 락 없는 Michael-Scott 큐 + 고정 크기 프리리스트 잡 시스템, 큰 섬을 색칠식 분할(split)로 나눠 원자 상태 단어 하나(split·iteration·item 비트 묶음)로 배치를 가져가는 병렬 솔버, SSE/AVX/NEON/RVV 공용 Vec4 수학과 결정성(상태 해시) 검증을 갖췄다.
+summary: Multi-core rigid-body physics library (C++) for games (Horizon Forbidden West, Death Stranding 2). Has a job system with a lock-free Michael-Scott queue over a fixed-size free list, a parallel solver that splits large islands via coloring (splits) and hands out batches through one atomic status word (split/iteration/item bitfields), shared Vec4 math for SSE/AVX/NEON/RVV, and determinism (state hash) validation.
 speed_claims: []
 techniques:
   - id: lockfree-job-queue
     new: false
-    name: 고정 크기 프리리스트 위 락 없는 큐(카운터 붙인 64비트 포인터로 ABA 방지), 대기는 세마포어, 작업 수만큼만 깨우기
+    name: Lock-free queue over a fixed-size free list (64-bit pointer with counter to prevent ABA), semaphore for waiting, wake only as many threads as jobs
     category: thread-sync-reduction
     bottlenecks: [lock-contention, thread-oversubscription]
     evidence:
@@ -19,14 +19,14 @@ techniques:
       if (tail_node.mNext.compare_exchange_weak(next, sMakePointer(node_index, sGetCount(next) + 1), release, relaxed))
           mTail.compare_exchange_strong(tail, sMakePointer(node_index, sGetCount(tail) + 1), release, relaxed);
       // "Node could be deleted but since we used a fixed freelist, the memory is still accessible"
-      mSemaphore.Release(min(inNumJobs, (uint)mThreads.size()));   // 필요한 만큼만 깨움
+      mSemaphore.Release(min(inNumJobs, (uint)mThreads.size()));   // wake only as many as needed
     effect: null
     pitfalls:
-      - 프리리스트 크기(cMaxJobs) 초과 시 실패 — 상한 설계
-    training_use: CPU 병렬 시뮬·롤아웃 워커에서 mutex 큐 대신 락 없는 큐와 필요한 수만큼만 깨우기
+      - Fails when exceeding the free-list size (cMaxJobs); designed upper bound
+    training_use: In CPU parallel sim and rollout workers, use a lock-free queue instead of a mutex queue and wake only as many threads as needed
   - id: large-island-split-batching
     new: false
-    name: 큰 섬의 제약을 물체를 공유하지 않는 split(색)들로 나누고, 원자 64비트 상태(split|iteration|item)를 fetch_add(배치 크기)로 받아 여러 스레드가 같은 섬을 반복
+    name: Split a large island's constraints into splits (colors) that share no bodies; threads grab an atomic 64-bit status (split|iteration|item) via fetch_add(batch size) so many threads iterate the same island
     category: problem-structure
     bottlenecks: [load-imbalance, lock-contention, algorithmic-complexity]
     evidence:
@@ -35,17 +35,17 @@ techniques:
       - path: Jolt/Physics/LargeIslandSplitter.h
         symbol: "atomic<uint64> mStatus"
     excerpt: |
-      uint64 status = mStatus.load(memory_order_acquire);   // 먼저 읽기만 — 원자 연산 남발 방지
+      uint64 status = mStatus.load(memory_order_acquire);   // read first only, avoid excessive atomic ops
       if (item >= split.GetNumItems()) return EStatus::WaitingForBatch;
       uint64 status = mStatus.fetch_add(cBatchSize, memory_order_acquire);
     effect: null
     pitfalls:
-      - 남은 제약은 비병렬 split(cNonParallelSplitIdx) 하나로 한 스레드가 처리
-      - 마지막 배치를 끝낸 스레드가 다음 split/iteration 으로 상태를 넘김(처리 수 누적이 상태 읽기 뒤여야 함)
-    training_use: CPU 에서 하나의 큰 접촉 섬(더미·피라미드)도 여러 코어가 Gauss-Seidel 반복
+      - Remaining constraints go to one non-parallel split (cNonParallelSplitIdx) handled by a single thread
+      - The thread finishing the last batch advances the status to the next split/iteration (processed-count accumulation must come after the status read)
+    training_use: On CPU, even one large contact island (piles, pyramids) gets Gauss-Seidel iterations across many cores
   - id: read-before-atomic
     new: false
-    name: 원자 RMW 전에 일반 load 로 조건을 먼저 확인해 캐시 줄 핑퐁·카운터 넘침 방지
+    name: Check the condition with a plain load before atomic RMW to avoid cache-line ping-pong and counter overflow
     category: thread-sync-reduction
     bottlenecks: [lock-contention, cache-miss]
     evidence:
@@ -54,10 +54,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 많은 스레드가 같은 카운터를 폴링할 때 읽기 전용 확인을 앞에
+    training_use: When many threads poll the same counter, put a read-only check first
   - id: simd-intrinsics
     new: false
-    name: Vec4/Mat44 를 SSE4.1·AVX·NEON·RVV 인트린식으로 한 소스에 구현, FMA 사용 시 정확한 차곱(Kahan식 오차 보정)
+    name: Vec4/Mat44 implemented in one source with SSE4.1/AVX/NEON/RVV intrinsics; exact difference of products with FMA (Kahan-style error compensation)
     category: simd-intrinsics
     bottlenecks: [instruction-throughput, numerical-drift]
     evidence:
@@ -71,11 +71,11 @@ techniques:
       Vec4 err = Vec4::sFusedMultiplyAdd(-inC, inD, cd); Vec4 dop = Vec4::sFusedMultiplyAdd(inA, inB, -cd); return dop + err;
     effect: null
     pitfalls:
-      - FMA 켜고 끄면 결과 비트가 달라져 플랫폼 간 결정성에 영향 — 결정성 모드에선 플랫폼 플래그를 맞춰야 함(추정)
-    training_use: CPU 시뮬의 3D 수학을 4-wide SIMD 로, ARM(NEON)에서도 같은 코드
+      - Toggling FMA changes result bits, affecting cross-platform determinism; in determinism mode platform flags must match (estimate)
+    training_use: CPU sim 3D math as 4-wide SIMD, same code on ARM (NEON)
   - id: bit-determinism-test
     new: false
-    name: PerformanceTest 가 끝 상태 위치·회전 해시를 출력, -validate_hash 로 일치 검사, -rs/-vs 로 매 스텝 상태 기록·대조(플랫폼 간)
+    name: PerformanceTest prints a hash of final positions/rotations, checks match with -validate_hash, records/compares per-step state with -rs/-vs (cross-platform)
     category: verification
     bottlenecks: [correctness-risk]
     evidence:
@@ -84,10 +84,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 멀티스레드 시뮬의 결정성을 해시로 CI 검증
+    training_use: CI-verify multithreaded sim determinism via hashes
   - id: thread-count-scaling-sweep
     new: false
-    name: 성능 테스트가 스레드 1..가상 코어 수 전부를 자동으로 돌려 steps/s 를 CSV 로 — 확장성 곡선
+    name: Performance test automatically runs threads 1..virtual core count and writes steps/s to CSV; scalability curve
     category: measurement
     bottlenecks: [thread-oversubscription, measurement-error]
     evidence:
@@ -96,13 +96,13 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: CPU 환경 워커 수를 감이 아니라 확장성 곡선으로 정함
+    training_use: Choose CPU env worker count from a scalability curve, not by guess
 verification:
   - kind: bit-determinism
     path: Docs/PerformanceTest.md
-    desc: 상태 해시·스텝별 상태 기록 대조
+    desc: State hash and per-step state record comparison
 benchmark_method:
-  - "Ragdoll(3680 bodies), ConvexVsMesh, Pyramid(1240 boxes, 큰 섬 분할), LargeMesh 장면, 스레드 수별 steps/s CSV"
+  - "Ragdoll(3680 bodies), ConvexVsMesh, Pyramid(1240 boxes, large-island splitting), LargeMesh scenes, steps/s CSV per thread count"
 anti_patterns: []
 notes:
-  - "멀티코어 확장 결과는 외부 PDF(JoltPhysicsMulticoreScaling.pdf)로, 저장소 안 수치 없음"
+  - "Multi-core scaling results are in an external PDF (JoltPhysicsMulticoreScaling.pdf); no numbers in the repo"

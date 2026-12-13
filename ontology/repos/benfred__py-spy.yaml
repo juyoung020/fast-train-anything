@@ -4,19 +4,19 @@ commit: dd52a68d37ffc8eb7a2b6da02f3c9c21dec0a043
 analyzed: 2026-12-12
 domains: [profiling, dev-tooling]
 relevance: core
-summary: Rust로 쓴 프로세스 외부 파이썬 샘플링 프로파일러. 대상 프로세스 메모리에서 CPython 인터프리터 구조체(버전별 바인딩)를 직접 읽어 스택을 얻으므로 코드 수정·재시작 없이 학습 중인 프로세스에 붙인다. 지수 분포 샘플 간격으로 에일리어싱을 피하고, GIL 보유·유휴 스레드를 구분한다.
+summary: Out-of-process Python sampling profiler written in Rust. Reads CPython interpreter structs (per-version bindings) directly from target process memory to get stacks, so it attaches to running training processes without code changes or restarts. Exponentially distributed sample intervals avoid aliasing; distinguishes GIL-holding and idle threads.
 speed_claims: []
 techniques:
   - id: out-of-process-sampling
     new: false
-    name: 대상 프로세스 메모리를 외부에서 읽어 스택 샘플링(계측 코드 없이)
+    name: Sample stacks by reading target process memory externally (no instrumentation code)
     category: diagnose
     bottlenecks: [python-overhead, measurement-error]
     evidence:
       - path: src/python_spy.rs
         symbol: PythonSpy::_get_stack_traces
       - path: src/python_bindings/v3_12_0.rs
-        symbol: bindgen 생성 인터프리터 구조체
+        symbol: bindgen-generated interpreter structs
     excerpt: |
       let _lock = if self.config.blocking == LockingStrategy::Lock {
           Some(self.process.lock().context("Failed to suspend process")?)
@@ -24,12 +24,12 @@ techniques:
       .copy_struct(self.layout.threads_head_address)
     effect: null
     pitfalls:
-      - "--nonblocking은 대상을 멈추지 않지만 읽기가 원자적이지 않아 가끔 부분 스택·오류 샘플"
-      - Linux에서 ptrace 권한 필요(컨테이너는 SYS_PTRACE)
-    training_use: 장시간 RL 학습 프로세스에 py-spy record/dump로 붙여 파이썬 쪽 병목(환경 스텝·로깅·데이터로더)을 바로 확인
+      - "--nonblocking does not pause the target, but reads are not atomic, occasionally yielding partial stacks or error samples"
+      - Requires ptrace permission on Linux (SYS_PTRACE in containers)
+    training_use: Attach py-spy record/dump to long-running RL training processes to immediately find Python-side bottlenecks (env step, logging, dataloader)
   - id: jittered-sampling-interval
     new: false
-    name: 샘플 간격을 지수 분포로 흔들어 주기적 작업과의 에일리어싱 방지, 목표 시각 누적으로 드리프트 보정
+    name: Jitter sample intervals with an exponential distribution to avoid aliasing with periodic work, correct drift by accumulating target times
     category: measurement
     bottlenecks: [measurement-error]
     evidence:
@@ -39,15 +39,15 @@ techniques:
       let nanos = 1_000_000_000.0 * rand::rng().sample(self.exp);
       self.desired += Duration::from_nanos(nanos as u64);
       if self.desired > elapsed { std::thread::sleep(self.desired - elapsed); ... }
-      else { Some(Err(elapsed - self.desired)) }   // 샘플링이 밀림 경고
-      timeapi::timeBeginPeriod(1);   // Windows 15.6ms 타이머 해상도 → 1ms
+      else { Some(Err(elapsed - self.desired)) }   // warn that sampling is lagging
+      timeapi::timeBeginPeriod(1);   // Windows 15.6ms timer resolution -> 1ms
     effect: null
     pitfalls:
-      - 고정 주기 샘플링은 학습 루프처럼 주기적인 코드와 위상이 맞으면 특정 함수만 계속 잡거나 놓침
-    training_use: 직접 샘플러·주기적 성능 로거를 만들 때 간격에 지터를 넣고 '얼마나 밀렸나'를 함께 기록
+      - Fixed-period sampling that phase-locks with periodic code like training loops keeps catching or missing specific functions
+    training_use: When building your own sampler or periodic perf logger, jitter the interval and also record how far it lagged
   - id: gil-idle-aware-sampling
     new: false
-    name: OS 스레드 상태와 GIL 보유 스레드를 함께 읽어 유휴·GIL 대기 샘플을 분리
+    name: Read OS thread state together with the GIL-holding thread to separate idle and GIL-wait samples
     category: diagnose
     bottlenecks: [python-overhead, dataloader-stall]
     evidence:
@@ -55,17 +55,17 @@ techniques:
         symbol: thread_activity, get_gil_threadid, gil_only
     effect: null
     pitfalls:
-      - 확장 모듈이 GIL을 풀고 일하면 --gil 모드에서 안 보임
-      - IO 블록 호출은 유휴로 안 잡힐 수 있음(README)
-    training_use: "%GIL이 100%에 가까우면 파이썬 스레드 병렬화는 무의미 → 멀티프로세스·네이티브·GPU 이전"
+      - Work done by extension modules after releasing the GIL is invisible in --gil mode
+      - IO-blocking calls may not register as idle (README)
+    training_use: "If %GIL is near 100%, Python thread parallelism is pointless -> move to multiprocessing, native code, or GPU"
 verification:
   - kind: unit
     path: tests/
-    desc: 여러 CPython 버전의 실제 스크립트에 붙여 스택 결과 검사(CI 매트릭스)
+    desc: Attach to real scripts across multiple CPython versions and check stack results (CI matrix)
 benchmark_method: []
 anti_patterns:
-  - desc: 고정 주기 샘플링(에일리어싱 — issue 94)
+  - desc: Fixed-period sampling (aliasing - issue 94)
     evidence: src/timer.rs
 notes:
-  - "README: 'extremely low overhead ... doesn't run in the same process' — 수치 없음"
-  - "--native로 C/C++/Cython 프레임까지 합침, 출력은 flamegraph·speedscope·chrome trace"
+  - "README: 'extremely low overhead ... doesn't run in the same process' - no numbers"
+  - "--native merges C/C++/Cython frames; output as flamegraph, speedscope, chrome trace"

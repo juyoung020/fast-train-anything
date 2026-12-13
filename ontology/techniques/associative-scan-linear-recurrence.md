@@ -1,17 +1,19 @@
-# 선형 순환을 (a,b)∘(a',b') = (a'a, a'b + b') 결합 연산의 블록 병렬 스캔으로(cub::BlockScan WARP_SCANS) (`associative-scan-linear-recurrence`)
+# Linear recurrence as a block-parallel scan over the associative op (a,b)∘(a',b') = (a'a, a'b + b') (cub::BlockScan WARP_SCANS) (`associative-scan-linear-recurrence`)
 
-- 분류: `algo-selection`
-- 병목: `iteration-count`, `latency-bound`
-- 사용 저장소: 1개
+- Category: `algo-selection`
+- Bottleneck: `iteration-count`, `latency-bound`
+- Repositories: 1
 
-## 사례
+Also known as: Turn the linear recurrence into a block-parallel scan of the combine operation (a,b)∘(a',b') = (a'a, a'b + b') (cub::BlockScan WARP_SCANS)
+
+## Cases
 
 ### [state-spaces/mamba](../../analyses/state-spaces__mamba.md)
 
-- 근거: [csrc/selective_scan/selective_scan_common.h · SSMScanOp<float>](https://github.com/state-spaces/mamba/blob/e9594ce1c732d97440f0332fdc43170a2294dbfa/csrc/selective_scan/selective_scan_common.h), [csrc/selective_scan/selective_scan_fwd_kernel.cuh · selective_scan_fwd_kernel (BlockScanT ... InclusiveScan)](https://github.com/state-spaces/mamba/blob/e9594ce1c732d97440f0332fdc43170a2294dbfa/csrc/selective_scan/selective_scan_fwd_kernel.cuh)
-- 학습에 쓰는 법: GAE·할인 리턴·선형 동역학 롤아웃 같은 시간축 순환을 순차 루프 대신 병렬 스캔으로(시간 길이 T 에 대해 깊이 log T)
-- 함정: 결합 순서가 바뀌어 순차 계산과 비트 동일하지 않음 — 허용오차 비교
-- 함정: a 가 매우 작거나 큰 곱이 누적되면 언더/오버플로 → exp 지수 영역에서 처리
+- Evidence: [csrc/selective_scan/selective_scan_common.h · SSMScanOp<float>](https://github.com/state-spaces/mamba/blob/e9594ce1c732d97440f0332fdc43170a2294dbfa/csrc/selective_scan/selective_scan_common.h), [csrc/selective_scan/selective_scan_fwd_kernel.cuh · selective_scan_fwd_kernel (BlockScanT ... InclusiveScan)](https://github.com/state-spaces/mamba/blob/e9594ce1c732d97440f0332fdc43170a2294dbfa/csrc/selective_scan/selective_scan_fwd_kernel.cuh)
+- Use in training: Turn time-axis recurrences such as GAE, discounted returns and linear-dynamics rollouts into a parallel scan instead of a sequential loop (depth log T for time length T)
+- Pitfalls: The combine order changes so results are not bit-identical to sequential computation - compare with a tolerance
+- Pitfalls: If very small or large a products accumulate, underflow/overflow - handle in the exp exponent domain
 
 ```
 __device__ float2 operator()(const float2 &ab0, const float2 &ab1) const {

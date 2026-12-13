@@ -1,15 +1,15 @@
 # bayesian-optimization/BayesianOptimization
 
-- 커밋 `ec451235`, Python, MIT, 별 8.7k. sklearn GP 기반 베이지안 최적화.
-- relevance: partial — 시뮬·학습 자체 가속은 아니지만 비싼 학습 실행의 HPO·설계 탐색에서 평가 수를 줄이는 수학적 최적화 재료.
+- Commit `ec451235`, Python, MIT, 8.7k stars. Bayesian optimization based on sklearn GP.
+- relevance: partial: not a speedup of simulation or training itself, but mathematical optimization material that reduces the number of evaluations in HPO and design search for expensive training runs.
 
-## 속도 주장
-| 주장 | 출처 |
+## Speed claims
+| Claim | Source |
 |---|---|
-| 없음 | — |
+| None | — |
 
-## 기법
-### 1. 획득함수 최적화: 무작위 스캔 → 다중 시작 L-BFGS-B (`multistart-acq-optimization`)
+## Techniques
+### 1. Acquisition-function optimization: random scan → multi-start L-BFGS-B (`multistart-acq-optimization`)
 ```python
 x_tries = space.random_sample(n_random)   # 10_000
 ys = acq(x_tries)
@@ -17,32 +17,32 @@ idxs = np.argsort(ys)[:n_x_seeds]         # n_smart=10
 for x_try in x_seeds:
     res = minimize(acq, x_try, bounds=continuous_bounds, method="L-BFGS-B")
 ```
-- 위치: `bayes_opt/acquisition.py::_acq_min/_random_sample_minimize/_smart_minimize`.
-- 혼합 정수면 `DifferentialEvolutionSolver(polish=False, init=xinit)`(15×차원, 앞쪽을 스캔 상위로 교체) 뒤 연속 변수만 `minimize`로 다듬음 (`mixed-integer-de-then-polish`).
+- Location: `bayes_opt/acquisition.py::_acq_min/_random_sample_minimize/_smart_minimize`.
+- For mixed integers, `DifferentialEvolutionSolver(polish=False, init=xinit)` (15×dimension, the front part replaced by the top of the scan), then only continuous variables are polished with `minimize` (`mixed-integer-de-then-polish`).
 
-### 2. 정수·범주 커널 변환 (`discrete-kernel-transform`)
-- `IntParameter.kernel_transform = np.round`, `wrap_kernel(Matern(2.5), transform=...)` — GP가 계단 함수를 봄.
+### 2. Integer and categorical kernel transformation (`discrete-kernel-transform`)
+- `IntParameter.kernel_transform = np.round`, `wrap_kernel(Matern(2.5), transform=...)`: the GP sees a step function.
 
-### 3. Constant Liar 비동기 병렬 (`constant-liar-batch`)
-- 진행 중 점(dummies)에 max/mean/min/상수 목표를 넣은 복사 공간에 GP를 맞춰 제안. 평가 완료 점은 `np.isclose`로 제거. 예제는 tornado 서버 + 작업자 스레드.
+### 3. Constant Liar asynchronous parallelism (`constant-liar-batch`)
+- Proposals fit the GP on a copied space where in-progress points (dummies) are given a max/mean/min/constant target. Completed points are removed with `np.isclose`. The example uses a tornado server + worker threads.
 
-### 4. 순차 영역 축소 SDR (`sequential-domain-reduction`)
-- Stander & Craig 방식: 진동(gamma_osc 0.7)/이동(gamma_pan 1.0)/eta 0.9로 수축률, `minimum_window` 하한.
+### 4. Sequential domain reduction SDR (`sequential-domain-reduction`)
+- Stander & Craig method: shrink rate from oscillation (gamma_osc 0.7), panning (gamma_pan 1.0) and eta 0.9, with a `minimum_window` lower bound.
 
-### 5. GP-Hedge, 탐색 계수 감쇠, 평가 캐시
-- `GPHedge` softmax 이득 선택, UCB `kappa=2.576` + `exploration_decay`, `TargetSpace._cache`(점 튜플 키).
+### 5. GP-Hedge, exploration-coefficient decay, evaluation cache
+- `GPHedge` softmax gain selection, UCB `kappa=2.576` + `exploration_decay`, `TargetSpace._cache` (point-tuple key).
 
-## 검증·측정
-- `tests/` 단위 테스트(획득함수, SDR, 제약, 로거), 노트북 실행 테스트. 성능 벤치 없음.
+## Verification and measurement
+- `tests/` unit tests (acquisition functions, SDR, constraints, logger), notebook execution tests. No performance benchmark.
 
-## 반면교사
-- `register`마다 `np.concatenate` 전체 복사(O(n²)).
-- 매 제안 GP 처음부터 재학습 + 재시작 5회 → 관측 수천 개 이상이면 비현실적.
+## Anti-patterns
+- Full copy of `np.concatenate` every `register` (O(n²)).
+- Retraining the GP from scratch on every proposal + 5 restarts → impractical beyond several thousand observations.
 
-## 학습 가속에 쓰는 법
-- 학습 HPO: 병렬 GPU면 Constant Liar, 정수 하이퍼파라미터는 IntParameter, 예산 후반 SDR.
+## Use in training
+- Training HPO: with parallel GPUs use Constant Liar, use IntParameter for integer hyperparameters, and SDR in the later part of the budget.
 
-## 출처
+## Sources
 - https://github.com/bayesian-optimization/BayesianOptimization/blob/ec451235ec4c4c8782d7d10a83a59311c1937aa9/bayes_opt/acquisition.py
 - https://github.com/bayesian-optimization/BayesianOptimization/blob/ec451235ec4c4c8782d7d10a83a59311c1937aa9/bayes_opt/target_space.py
 - https://github.com/bayesian-optimization/BayesianOptimization/blob/ec451235ec4c4c8782d7d10a83a59311c1937aa9/bayes_opt/domain_reduction.py

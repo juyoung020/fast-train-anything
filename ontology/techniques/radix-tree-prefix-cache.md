@@ -1,24 +1,24 @@
-# 토큰 열을 기수 트리 키로 KV 페이지를 공유, 노드 분할·lock_ref·정책별 퇴출(LRU/LFU/FIFO) (`radix-tree-prefix-cache`)
+# Share KV pages keyed by token sequences in a radix tree with node splitting, lock_ref, and per-policy eviction (LRU/LFU/FIFO) (`radix-tree-prefix-cache`)
 
-- 분류: `kv-cache`
-- 병목: `algorithmic-complexity`, `kv-cache-memory`
-- 사용 저장소: 2개
+- Category: `kv-cache`
+- Bottleneck: `algorithmic-complexity`, `kv-cache-memory`
+- Repositories: 2
 
-다른 이름: 라우터의 dynamic_prompt radix 캐시
+Also known as: Router dynamic_prompt radix cache / Share KV pages by using the token sequence as a radix-tree key, with node splitting, lock_ref and per-policy eviction (LRU/LFU/FIFO)
 
-## 사례
+## Cases
 
 ### [ModelTC/LightLLM](../../analyses/ModelTC__LightLLM.md)
 
-- 근거: [lightllm/server/router/dynamic_prompt/radix_cache.py · RadixCache](https://github.com/ModelTC/LightLLM/blob/9689562ef3489972ccc941f5aae38c241b546d07/lightllm/server/router/dynamic_prompt/radix_cache.py)
-- 학습에 쓰는 법: GRPO 공통 프롬프트 공유
+- Evidence: [lightllm/server/router/dynamic_prompt/radix_cache.py · RadixCache](https://github.com/ModelTC/LightLLM/blob/9689562ef3489972ccc941f5aae38c241b546d07/lightllm/server/router/dynamic_prompt/radix_cache.py)
+- Use in training: Share common prompts in GRPO
 
 ### [sgl-project/sglang](../../analyses/sgl-project__sglang.md)
 
-- 근거: [python/sglang/srt/mem_cache/radix_cache.py · RadixCache.match_prefix, TreeNode](https://github.com/sgl-project/sglang/blob/01efe0f4da6e3bfeb8fc8506fb03e974dc8e1271/python/sglang/srt/mem_cache/radix_cache.py), [python/sglang/srt/mem_cache/evict_policy.py · LRUStrategy, LFUStrategy](https://github.com/sgl-project/sglang/blob/01efe0f4da6e3bfeb8fc8506fb03e974dc8e1271/python/sglang/srt/mem_cache/evict_policy.py)
-- 학습에 쓰는 법: 다회차 대화·에이전트 RL 롤아웃처럼 접두사가 가지처럼 갈라지는 경우 트리로 공통 KV 를 공유한다
-- 함정: page_size>1 이면 일치 길이를 페이지 경계로 내림 — 부분 페이지는 재사용 못 함
-- 함정: 실행 중 요청이 쓰는 노드는 lock_ref 로 퇴출에서 보호해야 한다
+- Evidence: [python/sglang/srt/mem_cache/radix_cache.py · RadixCache.match_prefix, TreeNode](https://github.com/sgl-project/sglang/blob/01efe0f4da6e3bfeb8fc8506fb03e974dc8e1271/python/sglang/srt/mem_cache/radix_cache.py), [python/sglang/srt/mem_cache/evict_policy.py · LRUStrategy, LFUStrategy](https://github.com/sgl-project/sglang/blob/01efe0f4da6e3bfeb8fc8506fb03e974dc8e1271/python/sglang/srt/mem_cache/evict_policy.py)
+- Use in training: In cases where prefixes branch like a tree, such as multi-turn conversations and agent RL rollouts, share the common KV with a tree
+- Pitfalls: If page_size>1 the match length is rounded down to a page boundary - partial pages cannot be reused
+- Pitfalls: Nodes used by running requests must be protected from eviction with lock_ref
 
 ```
 def match(self, other: RadixKey, page_size: int = 1) -> int:

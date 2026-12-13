@@ -4,12 +4,12 @@ commit: 0d32db035f6f35d10030299379259d4316644d04
 analyzed: 2026-12-12
 domains: [ml-framework]
 relevance: partial
-summary: NumPy 코드를 Box 로 추적해 VJP/JVP 를 계산하는 고전 자동미분 라이브러리(JAX 의 전신). 체크포인트, HVP, 고정점 암시 미분, odeint adjoint 같은 기울기 비용 절감 원형이 있다.
+summary: Classic autodiff library that traces NumPy code with Box to compute VJP/JVP (predecessor of JAX). Has prototypes for cutting gradient cost such as checkpointing, HVP, implicit fixed-point differentiation and odeint adjoint.
 speed_claims: []
 techniques:
   - id: activation-checkpoint-primitive
     new: false
-    name: checkpoint — 순방향 중간값을 버리고 역방향에서 재계산(메모리↔시간 교환)
+    name: checkpoint — drop forward intermediates and recompute in backward (memory↔time tradeoff)
     category: memory-saving
     bottlenecks: [activation-memory]
     evidence:
@@ -24,11 +24,11 @@ techniques:
           return wrapped
     effect: null
     pitfalls:
-      - "역방향에서 순방향을 한 번 더 실행 — 계산량 약 1회 순방향 추가"
-    training_use: 긴 롤아웃을 통째로 미분(BPTT·미분 가능 시뮬)할 때 구간별 checkpoint 로 메모리를 지평선 길이에 덜 비례하게.
+      - "runs forward once more in backward — about one extra forward of compute"
+    training_use: When differentiating long rollouts end to end (BPTT, differentiable sim), segment checkpoints make memory scale less with horizon length.
   - id: hvp-forward-cache
     new: false
-    name: make_hvp — 같은 점에서 여러 헤시안-벡터곱을 순방향 추적 1회로 재사용
+    name: make_hvp — reuse one forward trace for multiple Hessian-vector products at the same point
     category: differentiation
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -39,13 +39,13 @@ techniques:
       which may be useful when evaluating many Hessian-vector products at the same
       point while caching the results of the forward pass."""
       return _make_vjp(grad(fun), x)
-    effect: {claim: "벡터에 대해 원 함수의 약 4배 시간", source: autograd/differential_operators.py, conditions: "hessian_tensor_product 독스트링"}
+    effect: {claim: "about 4x the time of the original function per vector", source: autograd/differential_operators.py, conditions: "hessian_tensor_product docstring"}
     pitfalls:
-      - "hessian(fun) 은 jacobian(jacobian) 으로 전체 행렬 — 큰 차원에선 HVP 만 써야 함"
-    training_use: CG·뉴턴형 최적화기(TRPO 자연 기울기 등)에서 같은 점의 HVP 를 여러 번 부를 때 순방향 추적을 한 번만.
+      - "hessian(fun) builds the full matrix via jacobian(jacobian) — use only HVP at large dimension"
+    training_use: In CG/Newton-type optimizers (TRPO natural gradient etc.) that call HVP many times at the same point, trace forward only once.
   - id: implicit-fixed-point-vjp
     new: false
-    name: 고정점 반복을 원시연산으로 등록, 역방향은 adjoint 고정점 반복(전개 저장 없음)
+    name: Register fixed-point iteration as a primitive; backward is an adjoint fixed-point iteration (no unrolled storage)
     category: differentiation
     bottlenecks: [activation-memory, iteration-count]
     evidence:
@@ -59,11 +59,11 @@ techniques:
               return lambda g: vs.add(vjp_x(g), x_star_bar)
     effect: null
     pitfalls:
-      - "역방향 고정점도 수렴해야 함(같은 tol 사용)"
-    training_use: 안쪽 반복 풀이(평형·트림·DEQ)를 미분할 때 반복 전개를 테이프에 저장하지 않고 해에서 adjoint 를 푼다.
+      - "backward fixed point must also converge (same tol)"
+    training_use: When differentiating inner iterative solves (equilibrium, trim, DEQ), solve the adjoint at the solution instead of storing the unrolled iterations on the tape.
   - id: odeint-adjoint-augmented
     new: false
-    name: odeint 를 원시연산으로, 기울기는 [y, vjp_y, vjp_t, vjp_args] 확장 상태를 역방향 적분
+    name: odeint as a primitive; gradient integrates the augmented state [y, vjp_y, vjp_t, vjp_args] backward
     category: differentiation
     bottlenecks: [activation-memory]
     evidence:
@@ -72,11 +72,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "역방향에서 y 를 다시 적분 — 강성·혼돈계에서 순방향 궤적과 어긋날 수 있음"
-    training_use: 연속시간 동역학 파라미터를 학습할 때 메모리 O(1) adjoint.
+      - "re-integrates y backward — can diverge from the forward trajectory in stiff/chaotic systems"
+    training_use: O(1)-memory adjoint when learning continuous-time dynamics parameters.
   - id: measure-warmup-batch-sync
     new: false
-    name: asv 벤치(짧은 함수·순방향·역방향·RNN·메모리 분리)
+    name: asv bench (separates short functions, forward, backward, RNN and memory)
     category: measurement
     bottlenecks: [measurement-error]
     evidence:
@@ -87,16 +87,16 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "MASTER_BRANCH 분기로 옛 API 와 새 API 둘 다 잰다"
-    training_use: 추적(순방향)과 역전파 오버헤드를 따로 측정해 어디가 느린지 본다.
+      - "measures both old and new APIs via a MASTER_BRANCH switch"
+    training_use: Measure tracing (forward) and backprop overhead separately to see what is slow.
 verification:
   - kind: reference-parity
     path: autograd/test_util.py
-    desc: check_grads — 유한차분과 VJP/JVP 비교
+    desc: check_grads — compares VJP/JVP against finite differences
 benchmark_method:
-  - "asv(airspeed velocity) 구성(benchmarks/asv.conf.json.sample), 추적·역전파·numpy VJP·RNN·메모리 벤치 분리"
+  - "asv (airspeed velocity) setup (benchmarks/asv.conf.json.sample), separate tracing, backprop, numpy VJP, RNN and memory benches"
 anti_patterns:
-  - desc: 연산마다 Box 생성·딕셔너리 VJP 조회·토폴로지 정렬을 파이썬으로 수행 — 작은 연산이 많은 루프에서 파이썬 오버헤드 지배(추정)
+  - desc: builds a Box, looks up VJPs in a dict and topologically sorts in Python per op — Python overhead dominates loops with many small ops (inferred)
     evidence: autograd/tracer.py
 notes:
-  - "jit 없음. README 는 JAX 로의 이행을 안내(유지보수 모드)"
+  - "no jit. README points to migrating to JAX (maintenance mode)"

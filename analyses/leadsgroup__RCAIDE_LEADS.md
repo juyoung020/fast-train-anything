@@ -1,37 +1,37 @@
-# leadsgroup/RCAIDE_LEADS 분석
+# leadsgroup/RCAIDE_LEADS analysis
 
-- 저장소: https://github.com/leadsgroup/RCAIDE_LEADS (AGPL-3.0, 40★), 읽은 커밋 `5d80bd50`
-- 관련도: partial. 파일이 3,200개가 넘어서 임무 풀이기, VLM, 대리모델, 최적화 Nexus만 골라 읽었다.
+- Repository: https://github.com/leadsgroup/RCAIDE_LEADS (AGPL-3.0, 40 stars), commit read `5d80bd50`
+- Relevance: partial. With over 3,200 files, only the mission solver, VLM, surrogates and the optimization Nexus were read.
 
-## 개요
-SUAVE의 후속 항공기 설계 코드다. 임무를 구간 단위로 나누고, 각 구간의 상태를 체비쇼프 제어점(기본 16개)에서 미지수로 둔 뒤 잔차(힘 평형 등)를 SLSQP 또는 fsolve로 한 번에 푼다. 공력은 VLM을 직접 돌리지 않고 받음각×마하 격자에서 미리 계산한 선형 보간 대리모델로 조회한다.
+## Overview
+The successor aircraft design code to SUAVE. The mission is divided into segments, each segment's state is treated as unknowns at Chebyshev control points (16 by default), and residuals (force balance, etc.) are solved at once with SLSQP or fsolve. For aerodynamics, instead of running VLM directly, it looks up a linearly interpolated surrogate precomputed on an angle-of-attack × Mach grid.
 
-## 속도 주장
-README·문서에서 수치로 된 속도 주장은 찾지 못했다.
+## Speed claims
+No numeric speed claims were found in the README and documentation.
 
-## 기법
-1. **체비쇼프 의사스펙트럼 이산화** (`pseudospectral-mission-discretization`): `chebyshev_data` 가 코사인 간격 점 x, 미분행렬 D, 적분행렬 I = inv(D[1:,1:])를 만든다. 시간 적분 루프 없이 행렬곱으로 도함수와 적분을 구한다.
-2. **문제 구조에 따라 풀이기 선택** (`algo-selection-optimize-vs-rootfind`): 정방계는 fsolve, 아니면 SLSQP(+energy 목적)를 쓴다.
-3. **초기값 자릿수로 스케일** (`decision-variable-scaling`): `10**ceil(log10|x0|)`.
-4. **같은 입력이면 재평가 생략** (`objective-memo-cache`): `Nexus.evaluate`.
-5. **오프라인 격자 대리모델** (`offline-grid-surrogate`): 받음각 7개×마하 11개를 한 번 계산해 `RegularGridInterpolator(linear)` 로 만든다. 아음속·초음속을 따로 학습하고 천음속은 블렌딩으로 잇는다. 대리모델은 구간끼리 공유한다(`Pre_Process/aerodynamics.py`).
-6. **격자 조건을 한 번에 평가** (`batched-sweep-single-call`): 조건을 tile/repeat로 쌓아 VLM을 한 번만 호출한다. 유도속도 배열은 (n_mach, 패널, 패널) 모양이다.
-7. **FP32 VLM** (`fp32-default`): 패널 좌표와 영향계수를 float32로 둔다. 문서에 "float64는 메모리를 많이 쓴다"고 적혀 있다.
-8. **pickle 디스크 캐시** (`offline-artifact-disk-cache`): 학습 데이터를 `<vehicle>_<aero>_aero_training_data.pkl` 로 저장한다.
+## Techniques
+1. **Chebyshev pseudospectral discretization** (`pseudospectral-mission-discretization`): `chebyshev_data` builds cosine-spaced points x, differentiation matrix D, and integration matrix I = inv(D[1:,1:]). Derivatives and integrals are obtained by matrix products with no time-integration loop.
+2. **Choosing the solver by problem structure** (`algo-selection-optimize-vs-rootfind`): square systems use fsolve, otherwise SLSQP (+ energy objective).
+3. **Scaling by the magnitude of the initial value** (`decision-variable-scaling`): `10**ceil(log10|x0|)`.
+4. **Skipping re-evaluation for the same input** (`objective-memo-cache`): `Nexus.evaluate`.
+5. **Offline grid surrogate** (`offline-grid-surrogate`): 7 angles of attack × 11 Mach numbers are computed once to build `RegularGridInterpolator(linear)`. Subsonic and supersonic are trained separately and transonic is bridged by blending. The surrogate is shared between segments (`Pre_Process/aerodynamics.py`).
+6. **Evaluating grid conditions at once** (`batched-sweep-single-call`): conditions are stacked with tile/repeat and VLM is called only once. The induced-velocity array has shape (n_mach, panels, panels).
+7. **FP32 VLM** (`fp32-default`): panel coordinates and influence coefficients are kept as float32. The documentation notes "float64 uses a lot of memory".
+8. **pickle disk cache** (`offline-artifact-disk-cache`): training data is saved with `<vehicle>_<aero>_aero_training_data.pkl`.
 
-학습에 쓰는 법: 비싼 하위 모델은 학습 전에 격자 표로 만들어 환경 스텝에서는 조회만 한다. 캐시 키는 입력 해시로 잡는다.
+Use in training: build expensive submodels into grid tables before training and only look them up in the environment step. Take the cache key from an input hash.
 
-## 검증·측정
-- `VnV/test_automatic_regression.py` 가 Verification 스크립트 수십 개를 실행한다.
-- `VnV/Validation` 에서 CRM 공력, Navion 안정성, B787 탑재량-항속을 공개 데이터와 비교한다.
-- 성능 벤치마크는 없다.
+## Verification and measurement
+- `VnV/test_automatic_regression.py` runs dozens of Verification scripts.
+- In `VnV/Validation`, CRM aerodynamics, Navion stability, and B787 payload-range are compared with public data.
+- There is no performance benchmark.
 
-## 반면교사
-- 캐시 파일 이름이 기체 tag뿐이라 형상을 바꿔도 낡은 데이터를 쓴다("파일을 지우고 다시 돌리라"는 안내만 출력한다).
-- 풀이 중에 stdout을 devnull로 바꿨다가 예외가 나면 되돌리지 않는다.
-- 대리모델 격자가 성기고(7×11) 격자 밖은 선형 외삽한다.
+## Anti-patterns
+- The cache file name is only the aircraft tag, so stale data is used even after the geometry changes (it only prints guidance to "delete the file and rerun").
+- stdout is redirected to devnull during the solve and is not restored if an exception occurs.
+- The surrogate grid is sparse (7×11) and extrapolates linearly outside the grid.
 
-## 출처
+## Sources
 - https://github.com/leadsgroup/RCAIDE_LEADS/blob/5d80bd5006828c967cc8d3425e29a9b3a3385608/RCAIDE/Library/Mission/Solver/converge.py
 - https://github.com/leadsgroup/RCAIDE_LEADS/blob/5d80bd5006828c967cc8d3425e29a9b3a3385608/RCAIDE/Library/Methods/Utilities/Chebyshev/chebyshev_data.py
 - https://github.com/leadsgroup/RCAIDE_LEADS/blob/5d80bd5006828c967cc8d3425e29a9b3a3385608/RCAIDE/Library/Methods/Aerodynamics/Vortex_Lattice_Method/train_VLM_surrogates.py

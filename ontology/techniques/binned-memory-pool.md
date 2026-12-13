@@ -1,16 +1,18 @@
-# 크기를 지수+상위 비트(가수) 빈으로 나눠 해제 블록을 재사용하는 장치 메모리 풀 (`binned-memory-pool`)
+# Device memory pool reusing freed blocks binned by exponent + top mantissa bits of size (`binned-memory-pool`)
 
-- 분류: `memory-layout`
-- 병목: `host-sync`, `memory-capacity`
-- 사용 저장소: 1개
+- Category: `memory-layout`
+- Bottleneck: `host-sync`, `memory-capacity`
+- Repositories: 1
 
-## 사례
+Also known as: Device memory pool reusing freed blocks binned by exponent + top bits (mantissa) of size
+
+## Cases
 
 ### [inducer/pyopencl](../../analyses/inducer__pyopencl.md)
 
-- 근거: [src/mempool.hpp · memory_pool::bin_number, alloc_size](https://github.com/inducer/pyopencl/blob/2a79474f598139298ddc29d08af71e86e8a62f34/src/mempool.hpp), [pyopencl/tools.py · MemoryPool, ImmediateAllocator](https://github.com/inducer/pyopencl/blob/2a79474f598139298ddc29d08af71e86e8a62f34/pyopencl/tools.py)
-- 학습에 쓰는 법: 크기가 매번 바뀌는 임시 버퍼(가변 길이 에피소드)도 할당 API 호출 없이 재사용
-- 함정: 빈 경계로 올림해 내부 단편화(최대 1/2^leading_bits)
+- Evidence: [src/mempool.hpp · memory_pool::bin_number, alloc_size](https://github.com/inducer/pyopencl/blob/2a79474f598139298ddc29d08af71e86e8a62f34/src/mempool.hpp), [pyopencl/tools.py · MemoryPool, ImmediateAllocator](https://github.com/inducer/pyopencl/blob/2a79474f598139298ddc29d08af71e86e8a62f34/pyopencl/tools.py)
+- Use in training: Reuse temp buffers whose size changes each time (variable-length episodes) without allocation API calls
+- Pitfalls: Rounding up to bin boundaries causes internal fragmentation (up to 1/2^leading_bits)
 
 ```
 signed l = static_cast<signed>(bitlog2(size));

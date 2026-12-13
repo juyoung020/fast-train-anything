@@ -4,25 +4,25 @@ commit: bc1c2c6063d7cd82c0c46147f15e9424ee846cb8
 analyzed: 2026-12-12
 domains: [edge-deploy, ml-compiler, compiler-dsl]
 relevance: partial
-summary: 안전필수 시스템용 예측 가능한 신경망 C 코드 생성기(ONERA, ECRTS'22). Keras/ONNX/NNet 모델을 mustache 템플릿으로 정적 C 코드로 바꾸며, 층 융합 패턴, 생존 구간 기반 버퍼 재사용, 합성곱 알고리즘 변형(6중 루프·im2col GEMM·채널 블록·Winograd), 원본 프레임워크 출력과의 부동소수 대조를 갖는다.
+summary: Predictable neural-network C code generator for safety-critical systems (ONERA, ECRTS'22). Turns Keras/ONNX/NNet models into static C code with mustache templates, with layer-fusion patterns, lifetime-based buffer reuse, convolution algorithm variants (6-fold loop, im2col GEMM, channel blocking, Winograd), and floating-point comparison against the original framework outputs.
 speed_claims: []
 techniques:
   - id: template-dsl-backends
     new: false
-    name: 층별 mustache C 템플릿 + 대상별(AVX512VNNI) 템플릿으로 정적 C 생성, 차원은 템플릿에 상수로 박음
+    name: Per-layer mustache C templates + per-target (AVX512VNNI) templates generate static C, with dimensions baked into the templates as constants
     category: codegen
     bottlenecks: [algorithmic-complexity, developer-time]
     evidence:
       - path: src/acetone_nnet/generator/neural_network.py
         symbol: CodeGenerator (pystache.render, generate_makefile)
       - path: src/acetone_nnet/templates/AVX512VNNI/template_target_file.c.tpl
-        symbol: 대상 HW 템플릿
+        symbol: target HW templates
     effect: null
     pitfalls: []
-    training_use: 학습한 소형 정책 MLP를 배포·고속 추론용으로 차원 상수 박힌 C 코드로 생성하면 동적 할당·분기 없는 예측 가능한 추론이 된다
+    training_use: Generating a trained small policy MLP as C code with dimension constants baked in for deployment and fast inference gives predictable inference with no dynamic allocation or branching
   - id: conv-algorithm-variants
     new: false
-    name: 같은 층에 여러 구현(6중 루프, im2col+GEMM nn/nt/tn/tt, 채널 블록 직접, 간접 GEMM, Winograd F(2,2,3,3))을 두고 versions로 선택
+    name: Keep several implementations per layer (6-fold loop, im2col+GEMM nn/nt/tn/tt, direct channel blocking, indirect GEMM, Winograd F(2,2,3,3)) and select via versions
     category: algo-selection
     bottlenecks: [compute-bound, cache-miss]
     evidence:
@@ -36,11 +36,11 @@ techniques:
       Shall be evaluated on target HW with smaller caches.
     effect: null
     pitfalls:
-      - 블록 크기 최적값은 캐시 크기에 따라 다르므로 대상 HW에서 다시 재야 한다(문서 명시)
-    training_use: 추론 커널 후보 여럿을 같은 인터페이스로 두고 대상 HW에서 골라 쓰는 구조를 정책 추론 배포에 적용
+      - The optimal block size depends on cache size, so it must be re-measured on the target HW (stated in the docs)
+    training_use: Apply a structure that keeps several inference-kernel candidates behind the same interface and picks one on the target HW to policy-inference deployment
   - id: pattern-match-subgraph-fusion
     new: false
-    name: 그래프 패턴 매칭으로 Conv+BatchNorm 가중치 접기, 활성화·MatMul+Add·Sigmoid*Mul 융합
+    name: Fold Conv+BatchNorm weights by graph pattern matching, and fuse activation, MatMul+Add and Sigmoid*Mul
     category: kernel-fusion
     bottlenecks: [memory-roundtrip]
     evidence:
@@ -54,11 +54,11 @@ techniques:
       biases[z] = alpha * biases[z] + B
     effect: null
     pitfalls:
-      - BN 접기는 부동소수 연산 순서를 바꿔 원본과 비트 일치가 깨질 수 있음(그래서 optimization 플래그로 선택)
-    training_use: 정규화 층을 가중치에 접어 넣고 활성화를 앞 층에 합쳐 추론 시 중간 텐서 왕복을 줄인다
+      - BN folding changes the floating-point operation order and can break bit-identity with the original (so it is selected via an optimization flag)
+    training_use: Fold normalization layers into the weights and merge activations into the preceding layer to cut intermediate-tensor round trips at inference
   - id: liveness-buffer-reuse
     new: false
-    name: 위상 정렬 실행 순서에서 텐서 생존 구간으로 버퍼 인덱스를 재사용(최소 버퍼 수)
+    name: Reuse buffer indices from tensor lifetimes in the topologically sorted execution order (minimum buffer count)
     category: memory-saving
     bottlenecks: [memory-capacity]
     evidence:
@@ -73,11 +73,11 @@ techniques:
       indexes[n.idx] = available_indexes.popleft()
     effect: null
     pitfalls:
-      - 코드 주석 TODO 대로 선행 출력 해제 전에 할당해야 하는 경우를 아직 처리하지 않음
-    training_use: 고정 그래프(관측 전처리·정책망)의 중간 버퍼를 생존 구간으로 재사용하면 정적 메모리 사용량이 최소화된다
+      - Per the code-comment TODO, the case that needs allocation before freeing the preceding output is not yet handled
+    training_use: Reusing the intermediate buffers of a fixed graph (observation preprocessing, policy network) by lifetime minimizes static memory use
   - id: reference-parity-test
     new: false
-    name: 생성 C 출력과 Keras/ONNX 출력을 16진 부동소수로 저장해 상대오차(128 eps) 대조
+    name: Save generated-C output and Keras/ONNX output as hex floats and compare relative error (128 eps)
     category: verification
     bottlenecks: [correctness-risk]
     evidence:
@@ -85,13 +85,13 @@ techniques:
         symbol: compare_floats (epsilon=128*sys.float_info.epsilon, float.fromhex)
     effect: null
     pitfalls:
-      - 10진 출력은 반올림 오차가 섞이므로 float.hex로 저장(코드가 그렇게 함)
-    training_use: 포팅·생성한 추론/시뮬 코드를 원본과 hex 부동소수로 대조하면 출력 형식 오차 없이 ulp 수준 비교가 된다
+      - Decimal output mixes in rounding error, so save with float.hex (the code does so)
+    training_use: Comparing ported and generated inference/sim code against the original with hex floats allows ulp-level comparison without output-format error
 verification:
   - kind: reference-parity
     path: src/acetone_nnet/cli/compare.py
-    desc: acetone_compare 로 Keras 출력과 생성 C 출력을 상대오차 기준 비교(README의 lenet5, ACAS 예)
+    desc: Compare Keras output and generated C output by relative error with acetone_compare (README's lenet5 and ACAS examples)
 benchmark_method: []
 anti_patterns: []
 notes:
-  - 목표는 속도보다 예측 가능성(WCET 분석 가능) — 동적 할당 없는 정적 코드
+  - The goal is predictability (WCET analysis possible) rather than speed - static code with no dynamic allocation

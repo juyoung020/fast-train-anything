@@ -4,12 +4,12 @@ commit: 19814971934ef91dd546f88e913fc963e096d11c
 analyzed: 2026-12-12
 domains: [dl-optimizer, llm-training]
 relevance: core
-summary: μP(최대 업데이트 매개변수화)와 μTransfer의 공식 구현(보관 처리됨). 작은 폭 모델에서 찾은 최적 하이퍼파라미터를 큰 모델에 그대로 옮기도록 초기화·출력 승수·층별 학습률을 폭 배수로 보정하고, coord check 로 구현 정확성을 검사한다.
+summary: "Official implementation of muP (maximal update parametrization) and muTransfer (archived). Corrects initialization, output multipliers and per-layer learning rates by width multipliers so optimal hyperparameters found on a small-width model transfer unchanged to large models, and checks implementation correctness with coord check."
 speed_claims: []
 techniques:
   - id: mup-width-hparam-transfer
     new: false
-    name: μP — 폭 배수(width_mult)로 행렬 lr 을 1/폭, 출력층 입력을 1/폭, 어텐션 1/d 로 보정해 작은 모델 HPO 결과를 큰 모델에 이식
+    name: muP - correct matrix lr by 1/width, output-layer input by 1/width and attention by 1/d with the width multiplier (width_mult) to transplant small-model HPO results to large models
     category: hyperparameter-optimization
     bottlenecks: [wallclock-eval-cost, developer-time]
     evidence:
@@ -28,15 +28,15 @@ techniques:
       # MuReadout: super().forward(self.output_mult * x / self.width_mult())
     effect: null
     pitfalls:
-      - "set_base_shapes(model, base, delta=delta) 필수 — delta 모델은 바꿀 모든 폭 차원(d_ffn, nhead, dhead 등)을 base 와 다르게 해야 '무한' 차원을 인식"
-      - "Adam 계열은 행렬 lr /= width_mult, SGD 계열은 벡터 lr *= width_mult·행렬 lr /= fan_in/fan_out 비 — 옵티마이저 계열에 따라 규칙이 다름"
-      - "decoupled wd 옵티마이저는 decoupled_wd=True 로 wd 스케일 생략"
-      - "_rescale_parameters 는 멱등이 아님 — 체크포인트에서 불러온 모델에 다시 set_base_shapes 할 때 rescale_params=False"
-      - "어텐션 1/d (8/d 는 d=64 에서 1/sqrt(d) 와 호환)"
-    training_use: 정책망·월드모델 크기를 키울 때 큰 모델로 HPO 를 반복하지 않고 작은 폭에서 찾은 lr·초기화 배수를 그대로 쓴다.
+      - "set_base_shapes(model, base, delta=delta) is mandatory - the delta model must differ from base in every width dimension to be changed (d_ffn, nhead, dhead, etc.) so the 'infinite' dimensions are recognized"
+      - "For Adam-family, matrix lr /= width_mult; for SGD-family, vector lr *= width_mult and matrix lr /= the fan_in/fan_out ratio - the rule differs by optimizer family"
+      - "Decoupled-wd optimizers skip the wd scaling with decoupled_wd=True"
+      - "_rescale_parameters is not idempotent - use rescale_params=False when calling set_base_shapes again on a model loaded from a checkpoint"
+      - "Attention 1/d (8/d is compatible with 1/sqrt(d) at d=64)"
+    training_use: When scaling up policy-network and world-model size, do not repeat HPO on the large model - reuse the lr and initialization multipliers found at small width.
   - id: coord-check-verification
     new: false
-    name: coord check — 폭을 바꿔가며 몇 스텝 학습 후 층별 활성값 평균 크기(l1)가 폭에 무관한지 그려 매개변수화 버그 검출
+    name: coord check - train a few steps while varying width and plot whether the mean activation magnitude (l1) per layer is width-independent to detect parametrization bugs
     category: verification
     bottlenecks: [correctness-risk]
     evidence:
@@ -47,12 +47,12 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "실제보다 큰 lr 로 검사해야 폭발 문제가 드러남(README)"
-      - "같은 모듈을 forward 에서 여러 번 쓰면 마지막 호출만 기록 — nn.Identity 로 구분"
-    training_use: 폭 확장 실험 전에 수 분 만에 스케일링 버그를 잡는 '기울기 검사' 같은 사전 점검.
+      - "The check must use a larger lr than the real one for blow-up problems to show (README)"
+      - "If the same module is used several times in forward only the last call is recorded - distinguish with nn.Identity"
+    training_use: A pre-flight check like a 'gradient check' that catches scaling bugs in minutes before width-scaling experiments.
   - id: zero-init-readout
     new: false
-    name: 출력(readout)층과 query 를 0 으로 초기화
+    name: Initialize the readout layer and query to zero
     category: optimizer-design
     bottlenecks: [sample-efficiency]
     evidence:
@@ -61,17 +61,17 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "README: 어텐션 대칭성 깨기가 필요하면 상대 위치 바이어스를 0 이 아닌 분산으로 초기화"
-    training_use: 폭이 커질수록 초기 출력이 0 에 가까워야 μP 극한과 맞는다 — 정책 헤드 0 초기화와도 일맥.
+      - "README - if breaking attention symmetry is needed, initialize the relative position bias with nonzero variance"
+    training_use: As width grows the initial output must approach 0 to match the muP limit - consistent with zero-initializing the policy head.
 verification:
   - kind: other
     path: mup/coord_check.py
-    desc: coord check 그래프로 폭 무관성 확인
+    desc: Check width independence with coord check plots
   - kind: unit
     path: mup/test/__main__.py
-    desc: 모델 형상 추론·옵티마이저 그룹 테스트
+    desc: Model shape inference and optimizer group tests
 benchmark_method:
-  - "폭별 lr 스윕 곡선이 같은 최적점에 겹치는지(README 그림) — 논문 Tensor Programs V"
+  - "Whether lr sweep curves per width overlap at the same optimum (README figure) - paper Tensor Programs V"
 anti_patterns: []
 notes:
-  - "저장소는 2024-07 이후 archived(읽기 전용). 개념은 Muon·Dion 의 형상별 lr 보정으로 이어짐"
+  - "The repo has been archived (read-only) since 2024-07. The concept continued in the per-shape lr corrections of Muon and Dion"

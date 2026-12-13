@@ -4,12 +4,12 @@ commit: cf47c0a9765796e4c0fe3f8f8395fed2eec50f08
 analyzed: 2026-12-12
 domains: [ground-station, drone, visualization]
 relevance: none
-summary: PX4/ArduPilot용 Rust 오프라인 지상국(지도, HUD, 보정, 파라미터, 비행 로그 리뷰). 학습·시뮬 계산 없음. 장시간 소크(soak) 메모리 상한 테스트와 "측정 먼저, 수치로 증명, 이득을 테스트로 고정" 성능 작업 규칙이 참고할 만하다.
+summary: Rust offline ground station for PX4/ArduPilot (map, HUD, calibration, parameters, flight-log review). No training or sim compute. The long-duration soak memory-cap test and the performance rules "measure first, prove with numbers, lock gains in tests" are worth borrowing.
 speed_claims: []
 techniques:
   - id: soak-memory-cap-test
     new: false
-    name: 장시간 소크 실행에서 10초마다 RSS·스레드·FD를 CSV 기록, 상한 초과 시 종료코드 2
+    name: In long soak runs, log RSS, threads and FDs to CSV every 10 s, exit code 2 when a cap is exceeded
     category: measurement
     bottlenecks: [memory-capacity]
     evidence:
@@ -19,11 +19,11 @@ techniques:
         symbol: "## The soak run"
     effect: null
     pitfalls:
-      - 개발 프로파일이 아니라 배포 빌드(--release)로 재야 한다(문서 명시)
-    training_use: 장시간 RL 학습·리플레이 버퍼의 메모리 누수를 짧은 소크 실행 + 상한 종료코드로 CI에서 잡는다
+      - Must be measured with a release build (--release), not the dev profile (stated in docs)
+    training_use: Catch memory leaks in long RL training and replay buffers in CI with a short soak run plus a cap exit code
   - id: pin-gain-with-test
     new: false
-    name: 성능 개선은 전후 수치로 증명하고 고정 가능한 수치(상한·인코딩 횟수·캡)는 코드 옆 테스트로 박기
+    name: Prove performance gains with before/after numbers and pin lockable figures (caps, encode counts, limits) with tests next to the code
     category: measurement
     bottlenecks: [measurement-error]
     evidence:
@@ -31,15 +31,15 @@ techniques:
         symbol: "## How you work (Measure first / Prove it)"
     effect: null
     pitfalls: []
-    training_use: 핫루프 최적화(호출 횟수·할당 수·동기화 횟수)를 카운터 테스트로 고정해 회귀를 막는다
+    training_use: Pin hot-loop optimizations (call counts, allocation counts, sync counts) with counter tests to prevent regressions
 verification:
   - kind: unit
     path: src/core/tests/ulog_cases.rs
-    desc: ULog·tlog 파서 사례 테스트
+    desc: ULog and tlog parser case tests
 benchmark_method:
-  - 소크 실행 CSV(메모리·스레드·FD 10초 간격), 50 Hz 텔레메트리 하 프레임 시간, 시동~첫 프레임 시간
+  - Soak-run CSV (memory, threads, FDs at 10 s intervals), frame time under 50 Hz telemetry, startup-to-first-frame time
 anti_patterns:
-  - desc: 개발(dev) 프로파일로 성능 측정
+  - desc: Performance measured with the dev profile
     evidence: .opencode/agents/perf.md
 notes:
-  - 학습 고속화와 무관한 지상국 앱이라 none
+  - Ground-station app unrelated to training speedup, so none

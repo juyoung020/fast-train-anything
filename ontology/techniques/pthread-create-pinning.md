@@ -1,16 +1,18 @@
-# LD_PRELOAD로 pthread_create를 가로채 새 스레드를 지정 코어에 고정, 관리 스레드는 스킵 마스크로 제외 (`pthread-create-pinning`)
+# Intercept pthread_create via LD_PRELOAD to pin new threads to chosen cores, excluding management threads by skip mask (`pthread-create-pinning`)
 
-- 분류: `thread-sync-reduction`
-- 병목: `cache-miss`, `load-imbalance`, `thread-oversubscription`
-- 사용 저장소: 1개
+- Category: `thread-sync-reduction`
+- Bottleneck: `cache-miss`, `load-imbalance`, `thread-oversubscription`
+- Repositories: 1
 
-## 사례
+Also known as: Intercept pthread_create via LD_PRELOAD to pin new threads to given cores, excluding management threads with a skip mask
+
+## Cases
 
 ### [RRZE-HPC/likwid](../../analyses/RRZE-HPC__likwid.md)
 
-- 근거: [src/pthread-overload/pthread-overload.c · pthread_create, pin_skip_mask (LIKWID_SKIP)](https://github.com/RRZE-HPC/likwid/blob/f63f217d1ddcebfe23fb0586df1495bee69fc940/src/pthread-overload/pthread-overload.c)
-- 학습에 쓰는 법: 다중 프로세스·스레드 환경 수집기에서 스레드를 물리 코어에 하나씩 고정해 과다 구독·캐시 이동을 없앤다
-- 함정: OpenMP·MPI 런타임이 만드는 관리(shepherd) 스레드까지 고정하면 계산 스레드와 겹침 → 스킵 마스크
+- Evidence: [src/pthread-overload/pthread-overload.c · pthread_create, pin_skip_mask (LIKWID_SKIP)](https://github.com/RRZE-HPC/likwid/blob/f63f217d1ddcebfe23fb0586df1495bee69fc940/src/pthread-overload/pthread-overload.c)
+- Use in training: In multi-process/thread env collectors, pin threads one per physical core to remove oversubscription and cache migration
+- Pitfalls: Pinning even the management (shepherd) threads created by OpenMP/MPI runtimes overlaps them with compute threads -> skip mask
 
 ```
 pthread_create_orig = dlsym(RTLD_NEXT, "pthread_create");

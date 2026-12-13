@@ -4,12 +4,12 @@ commit: 01efe0f4da6e3bfeb8fc8506fb03e974dc8e1271
 analyzed: 2026-12-12
 domains: [llm-inference, gpu-kernels, rl-system]
 relevance: core
-summary: RadixAttention(기수 트리 접두사 캐시)와 접두사 길이 우선 스케줄링, CPU 스케줄링을 GPU 순전파 뒤에 숨기는 오버랩 이벤트 루프(FutureMap), GPU→호스트→저장소 계층 KV(HiCache, L1 비할당 스트리밍 적재), MoE 토큰 정렬 단일 CTA 커널, L2 벌크 프리페치를 갖춘 LLM 서빙 엔진. verl·OpenRLHF 등 RL 학습의 롤아웃 엔진으로 널리 쓰인다.
+summary: An LLM serving engine with RadixAttention (radix-tree prefix cache) and prefix-length-first scheduling, an overlapped event loop that hides CPU scheduling behind the GPU forward pass (FutureMap), tiered GPU->host->storage KV (HiCache, L1 no-allocate streaming loads), a single-CTA MoE token-sorting kernel, and L2 bulk prefetch. Widely used as the rollout engine of RL training such as verl and OpenRLHF.
 speed_claims: []
 techniques:
   - id: radix-tree-prefix-cache
     new: false
-    name: 토큰 열을 기수 트리 키로 KV 페이지를 공유, 노드 분할·lock_ref·정책별 퇴출(LRU/LFU/FIFO)
+    name: Share KV pages by using the token sequence as a radix-tree key, with node splitting, lock_ref and per-policy eviction (LRU/LFU/FIFO)
     category: kv-cache
     bottlenecks: [algorithmic-complexity, kv-cache-memory]
     evidence:
@@ -25,12 +25,12 @@ techniques:
           self.lock_ref = 0
     effect: null
     pitfalls:
-      - page_size>1 이면 일치 길이를 페이지 경계로 내림 — 부분 페이지는 재사용 못 함
-      - 실행 중 요청이 쓰는 노드는 lock_ref 로 퇴출에서 보호해야 한다
-    training_use: 다회차 대화·에이전트 RL 롤아웃처럼 접두사가 가지처럼 갈라지는 경우 트리로 공통 KV 를 공유한다
+      - If page_size>1 the match length is rounded down to a page boundary - partial pages cannot be reused
+      - Nodes used by running requests must be protected from eviction with lock_ref
+    training_use: In cases where prefixes branch like a tree, such as multi-turn conversations and agent RL rollouts, share the common KV with a tree
   - id: cache-aware-scheduling
     new: false
-    name: 대기열을 캐시 접두사 일치 길이 순(LPM)·DFS 가중치로 정렬해 캐시 적중을 최대화
+    name: Sort the queue by cache-prefix match length (LPM) and DFS weight to maximize cache hits
     category: scheduling-batching
     bottlenecks: [algorithmic-complexity, kv-cache-memory]
     evidence:
@@ -42,11 +42,11 @@ techniques:
           DFS_WEIGHT = "dfs-weight"  # depth-first search weighting
     effect: null
     pitfalls:
-      - 접두사 우선은 공정성(FCFS)을 깨서 꼬리 지연이 생길 수 있다
-    training_use: 같은 프롬프트의 n 개 샘플을 연달아 스케줄해 퇴출 전에 접두사를 재사용하게 한다
+      - Prefix-first breaks fairness (FCFS) and can create tail latency
+    training_use: Schedule the n samples of the same prompt back to back so the prefix is reused before eviction
   - id: overlap-cpu-schedule-gpu-forward
     new: false
-    name: GPU 가 배치 N 을 도는 동안 CPU 가 배치 N+1 을 스케줄, 다음 입력 토큰은 GPU 버퍼(FutureMap)에서 직접 가져옴
+    name: While the GPU runs batch N, the CPU schedules batch N+1, with next input tokens taken directly from a GPU buffer (FutureMap)
     category: async-pipelining
     bottlenecks: [host-sync, python-overhead, gpu-idle]
     evidence:
@@ -61,12 +61,12 @@ techniques:
       batch.input_ids = future_map.output_tokens_buf[batch.req_pool_indices]
     effect: null
     pitfalls:
-      - 이전 배치 결과를 CPU 가 아직 모르는 상태에서 다음 배치를 만들므로 종료 판정이 한 스텝 늦다(enable_skip_finishing_decode)
-      - 표본 토큰을 CPU 로 가져와 다시 올리는 왕복을 없애려면 다음 입력을 GPU 인덱스 gather 로 만들어야 한다
-    training_use: RL 롤아웃·환경 스텝 루프에서 다음 스텝 준비(파이썬)를 현재 GPU 계산 뒤로 숨기고, 행동은 GPU 버퍼에서 바로 다음 입력으로 쓴다
+      - The next batch is built before the CPU knows the previous batch's result, so termination judgment is one step late (enable_skip_finishing_decode)
+      - To remove the round trip of fetching sampled tokens to the CPU and uploading again, the next input must be made by a GPU index gather
+    training_use: In RL rollout and environment-step loops, hide next-step preparation (Python) behind the current GPU compute, and use actions from the GPU buffer directly as the next input
   - id: hierarchical-kv-offload
     new: false
-    name: GPU KV 를 호스트 메모리·외부 저장소로 계층 확장(HiCache), 다시 쓰일 때 비동기 적재
+    name: Extend GPU KV in tiers to host memory and external storage (HiCache), with asynchronous load when reused
     category: kv-cache
     bottlenecks: [kv-cache-memory, pcie-transfer]
     evidence:
@@ -76,11 +76,11 @@ techniques:
         symbol: load_nc
     effect: null
     pitfalls:
-      - 전송 단위(그룹 바이트)가 128B 정렬이어야 CUDA 경로가 벡터화된다(pick_group_bytes)
-    training_use: 긴 문맥 RL 에서 GPU 에 다 안 들어가는 접두사 KV 를 호스트로 내렸다가 재사용한다
+      - The transfer unit (group bytes) must be 128B-aligned for the CUDA path to vectorize (pick_group_bytes)
+    training_use: In long-context RL, move prefix KV that does not fit on the GPU down to the host and reuse it
   - id: streaming-no-allocate-access
     new: false
-    name: 한 번만 지나가는 데이터는 ld.global.L1::no_allocate(비시간적) 적재로 캐시 오염 방지
+    name: Prevent cache pollution for once-through data with ld.global.L1::no_allocate (non-temporal) loads
     category: memory-layout
     bottlenecks: [cache-miss, memory-bandwidth]
     evidence:
@@ -92,11 +92,11 @@ techniques:
         asm volatile("ld.global.L1::no_allocate.v2.b32 {%0,%1},[%2];" : "=r"(tmp0), "=r"(tmp1) : "l"(src));
     effect: null
     pitfalls:
-      - ROCm 은 PTX 가 없어 __builtin_nontemporal_load 로, 32비트 여러 개로 쪼개면 벡터화·힌트가 사라질 수 있음(주석)
-    training_use: 리플레이 버퍼 복사·체크포인트 쓰기처럼 재사용 없는 대량 복사 커널은 비시간적 적재·저장으로 계산 커널의 캐시를 지킨다
+      - ROCm has no PTX so it uses __builtin_nontemporal_load, and splitting into several 32-bit loads can lose vectorization and the hint (comment)
+    training_use: For mass-copy kernels without reuse, such as replay-buffer copies and checkpoint writes, use non-temporal loads and stores to protect compute kernels' caches
   - id: l2-bulk-prefetch
     new: false
-    name: 곧 읽을 가중치·KV 구간을 cp.async.bulk.prefetch.L2 로 L2 에 미리 올림
+    name: Prefetch soon-to-be-read weight and KV ranges into L2 with cp.async.bulk.prefetch.L2
     category: async-pipelining
     bottlenecks: [memory-bandwidth, latency-bound]
     evidence:
@@ -107,11 +107,11 @@ techniques:
       asm volatile("cp.async.bulk.prefetch.L2.global [%0], %1;" ::"l"(addr), "r"(bytes) : "memory");
     effect: null
     pitfalls:
-      - 힌트일 뿐 완료를 기다릴 수 없음 — L2 용량을 넘기면 다른 데이터가 밀려난다
-    training_use: 다음 커널이 읽을 작은 가중치(초안 모델 등)를 앞 커널이 도는 동안 L2 에 올려 둔다(sm90+)
+      - It is only a hint and completion cannot be awaited - exceeding L2 capacity evicts other data
+    training_use: Load small weights the next kernel will read (e.g., a draft model) into L2 while the previous kernel runs (sm90+)
   - id: moe-token-align-sort
     new: false
-    name: MoE 토큰을 전문가별로 히스토그램·워프 스캔으로 정렬하고 블록 크기로 패딩(단일 CTA, 랭크는 레지스터 보관)
+    name: Sort MoE tokens per expert with a histogram and warp scan and pad to the block size (single CTA, ranks held in registers)
     category: kernel-structure
     bottlenecks: [load-imbalance, launch-overhead]
     evidence:
@@ -125,11 +125,11 @@ techniques:
       const int inclusive = device::warp::inclusive_sum(blocks, lane, mask);
     effect: null
     pitfalls:
-      - 토큰 수가 블록 스레드 수보다 크면 다중 CTA 경로로 가야 한다
-    training_use: MoE 정책·가치망 학습·추론에서 전문가별 grouped GEMM 앞 단계를 커널 하나로 끝낸다
+      - If the token count exceeds the block thread count, the multi-CTA path must be used
+    training_use: Finish the stage before per-expert grouped GEMM in MoE policy and value-network training and inference in one kernel
   - id: continuous-batching
     new: false
-    name: 스텝 단위 연속 배칭
+    name: Step-level continuous batching
     category: scheduling-batching
     bottlenecks: [low-occupancy, tail-latency]
     evidence:
@@ -137,10 +137,10 @@ techniques:
         symbol: Scheduler.get_next_batch_to_run
     effect: null
     pitfalls: []
-    training_use: 길이 다른 롤아웃을 꼬리 없이 생성
+    training_use: Generate rollouts of different lengths without a tail
   - id: padded-shape-bucket-cudagraph
     new: false
-    name: 디코드 배치 크기 버킷별 CUDA Graph
+    name: CUDA Graph per decode batch-size bucket
     category: launch-sync
     bottlenecks: [launch-overhead]
     evidence:
@@ -148,10 +148,10 @@ techniques:
         symbol: DecodeCudaGraphRunner
     effect: null
     pitfalls: []
-    training_use: 디코드 루프 런치 비용 제거
+    training_use: Remove decode-loop launch cost
   - id: jit-kernel-compile-cache
     new: false
-    name: CUDA 커널을 첫 사용 때 형태·dtype 별로 JIT 컴파일하고 디스크 캐시(tvm-ffi)
+    name: JIT-compile CUDA kernels on first use per shape and dtype with a disk cache (tvm-ffi)
     category: jit-compilation
     bottlenecks: [developer-time, recompilation]
     evidence:
@@ -161,16 +161,16 @@ techniques:
         symbol: L2PrefetchKernel::run
     effect: null
     pitfalls:
-      - 첫 호출 지연 — 서버 기동 시 예열 필요
-    training_use: 템플릿 상수(헤드 수·차원)를 JIT 로 박아 특수화된 커널을 만들고 캐시한다(nvrtc-runtime-cache 와 같은 계열)
+      - First-call latency - warmup needed at server startup
+    training_use: Bake template constants (head count, dimensions) in by JIT to make and cache specialized kernels (the same family as nvrtc-runtime-cache)
 verification:
   - kind: unit
     path: test/registered/unit/managers/test_schedule_policy.py
-    desc: 스케줄 정책(LPM 등) 단위 테스트
+    desc: Unit tests of scheduling policies (LPM, etc.)
 benchmark_method:
-  - python -m sglang.bench_serving / bench_one_batch 로 처리량·지연 측정(저장소 벤치 스크립트)
+  - Measure throughput and latency with python -m sglang.bench_serving / bench_one_batch (repo benchmark scripts)
 anti_patterns:
-  - desc: 32비트 비시간적 적재를 여러 개로 쪼개면 컴파일러가 벡터 병합을 못 하고 힌트가 사라져 HiCache 대역폭이 떨어진다(코드 주석)
+  - desc: Splitting 32-bit non-temporal loads into several makes the compiler unable to merge them into a vector and the hint is lost, lowering HiCache bandwidth (code comment)
     evidence: python/sglang/kernels/jit/csrc/kvcacheio/hicache.cuh
 notes:
-  - 추정 아님: 이 커밋은 sgl-kernel 디렉터리가 python/sglang/kernels(jit/aot)로 옮겨져 있다.
+  - Not an estimate - in this commit the sgl-kernel directory has been moved to python/sglang/kernels (jit/aot).

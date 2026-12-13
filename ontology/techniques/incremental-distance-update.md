@@ -1,17 +1,19 @@
-# 지역 탐색에서 바뀐 좌표만으로 거리 행렬 증분 갱신 (`incremental-distance-update`)
+# Incrementally update the distance matrix from changed coordinates only in local search (`incremental-distance-update`)
 
-- 분류: `problem-structure`
-- 병목: `algorithmic-complexity`
-- 사용 저장소: 1개
+- Category: `problem-structure`
+- Bottleneck: `algorithmic-complexity`
+- Repositories: 1
 
-## 사례
+Also known as: Incrementally update the distance matrix using only the coordinates changed in local search
+
+## Cases
 
 ### [the-dual-space/pysampling](../../analyses/the-dual-space__pysampling.md)
 
-- 근거: [src/pysampling/algorithms/lhs.py · maximin_swap](https://github.com/the-dual-space/pysampling/blob/e509d965bc01fdca76443475c8c714e09ee55817/src/pysampling/algorithms/lhs.py)
-- 효과: claim: 스왑 1회 O(n_points·n_dim) → O(n_points), 차원과 무관; source: src/pysampling/algorithms/lhs.py; conditions: Morris-Mitchell 열 내 스왑
-- 학습에 쓰는 법: 보상·관측에 쌍거리(다중 에이전트 근접 등)가 있으면 움직인 개체의 행만 갱신하는 증분 방식으로 O(N²) 재계산을 피한다.
-- 함정: 채택될 때만 캐시를 커밋해야 함(after<=before 일 때 D2 행·열 동시 갱신)
+- Evidence: [src/pysampling/algorithms/lhs.py · maximin_swap](https://github.com/the-dual-space/pysampling/blob/e509d965bc01fdca76443475c8c714e09ee55817/src/pysampling/algorithms/lhs.py)
+- Effect: claim: One swap O(n_points·n_dim) -> O(n_points), independent of dimension; source: src/pysampling/algorithms/lhs.py; conditions: Morris-Mitchell in-column swap
+- Use in training: If rewards and observations have pairwise distances (multi-agent proximity, etc.), avoid O(N^2) recomputation with an incremental method that updates only the rows of moved entities.
+- Pitfalls: Commit the cache only when accepted (update the D2 row and column together when after<=before)
 
 ```
 # Only coordinate j of a and b changes, so each squared distance

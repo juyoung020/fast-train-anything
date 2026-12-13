@@ -1,6 +1,6 @@
 # deepseek-ai/DeepSeek-V3.2-Exp — DeepSeek Sparse Attention
-- **라이트닝 인덱서(dsa-lightning-indexer-topk)**: q·k 를 하다마드 회전(`rotate_activation`) 후 FP8 양자화, k 는 FP8 캐시+스케일 캐시. TileLang `fp8_index_kernel`: 블록(512)을 128씩 2단 파이프라인으로 k 를 공유메모리에 올려 GEMM → ReLU × 헤드 가중치(q_s) → 헤드 합 × k_s. 쿼리마다 `topk(2048)` 를 마스크(-inf scatter)로 MLA 에 적용.
-- **2의 거듭제곱 스케일 비트 트릭(power-of-two-scale-bit-trick)**: `fast_log2_ceil`(지수 비트 + 가수≠0), `fast_pow2`((x+127)<<23).
-- 논문(arXiv 2512.02556): 밀집 워밍업(인덱서만, lr 1e-3, 1,000 스텝, 2.1B 토큰, KL 로 어텐션 분포 정렬) → 희소 학습(lr 7.3e-6, 15,000 스텝, 943.7B 토큰). 코어 어텐션 O(L²)→O(Lk). 요약 [ref__deepseek-v32-dsa](ref__deepseek-v32-dsa.md).
-- 벤치: V3.1-Terminus 와 동등(MMLU-Pro 85.0/85.0, AIME 2025 88.4→89.3).
-출처: https://github.com/deepseek-ai/DeepSeek-V3.2-Exp/blob/87e509a2e5a100d221c97df52c6e8be7835f0057/inference/kernel.py , https://github.com/deepseek-ai/DeepSeek-V3.2-Exp/blob/87e509a2e5a100d221c97df52c6e8be7835f0057/inference/model.py
+- **Lightning indexer (dsa-lightning-indexer-topk)**: q·k go through a Hadamard rotation (`rotate_activation`) then FP8 quantization, with k in an FP8 cache + scale cache. TileLang `fp8_index_kernel`: the block (512) is split into 128-element two-stage pipelines, k is put in shared memory for GEMM → ReLU × head weights (q_s) → head sum × k_s. For each query, `topk(2048)` is applied to MLA as a mask (-inf scatter).
+- **Power-of-two scale bit trick (power-of-two-scale-bit-trick)**: `fast_log2_ceil` (exponent bits + mantissa≠0), `fast_pow2` ((x+127)<<23).
+- Paper (arXiv 2512.02556): dense warm-up (indexer only, lr 1e-3, 1,000 steps, 2.1B tokens, aligning the attention distribution with KL) → sparse training (lr 7.3e-6, 15,000 steps, 943.7B tokens). Core attention O(L²)→O(Lk). Summary: [ref__deepseek-v32-dsa](ref__deepseek-v32-dsa.md).
+- Benchmarks: on par with V3.1-Terminus (MMLU-Pro 85.0/85.0, AIME 2025 88.4→89.3).
+Source: https://github.com/deepseek-ai/DeepSeek-V3.2-Exp/blob/87e509a2e5a100d221c97df52c6e8be7835f0057/inference/kernel.py , https://github.com/deepseek-ai/DeepSeek-V3.2-Exp/blob/87e509a2e5a100d221c97df52c6e8be7835f0057/inference/model.py

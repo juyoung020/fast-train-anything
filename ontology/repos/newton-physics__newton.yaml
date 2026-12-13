@@ -4,12 +4,12 @@ commit: 97fed3200ac90944a790de47b5daa90cb8c784bc
 analyzed: 2026-12-12
 domains: [physics-engine, gpu-simulation, robotics]
 relevance: core
-summary: Warp 기반 GPU 물리엔진 모음(Linux Foundation, Disney·DeepMind·NVIDIA). MuJoCo Warp·XPBD·VBD·MPM·Featherstone 등 솔버를 공통 Model/State로 묶고, 메시 접촉을 법선 구간·공간 극점·복셀 깊이 슬롯으로 줄이는 접촉 축약(부호 뒤집은 float 비트의 atomic_max), 그리고 결과 보존/결과 변경 최적화를 나누는 성능 측정 가이드를 제공한다.
+summary: A family of Warp-based GPU physics engines (Linux Foundation, Disney, DeepMind, NVIDIA). Bundles solvers such as MuJoCo Warp, XPBD, VBD, MPM and Featherstone under a common Model/State, and provides contact reduction that shrinks mesh contacts into normal-bin, spatial-extreme and voxel-depth slots (atomic_max on sign-flipped float bits), plus a performance-measurement guide separating result-preserving from result-changing optimizations.
 speed_claims: []
 techniques:
   - id: contact-reduction-slots
     new: false
-    name: 메시 쌍의 수천 접촉을 (법선 구간×2D 극점 방향) + 구간별 최대 깊이 + 복셀별 최대 깊이 슬롯으로 대표 부분집합만 남김
+    name: Keep only a representative subset of the thousands of contacts of a mesh pair as (normal bin x 2D extreme direction) + per-bin max depth + per-voxel max depth slots
     category: contact-collision
     bottlenecks: [memory-capacity, algorithmic-complexity]
     evidence:
@@ -20,15 +20,15 @@ techniques:
     excerpt: |
       NORMAL_BINNING_POLYHEDRON = "dodecahedron"
       NUM_SPATIAL_DIRECTIONS = 6
-      # 상수는 wp.static() 으로 커널에 박힘 — 런타임 오버헤드 0, 바꾸면 재시작
+      # constants are baked into the kernel with wp.static() - zero runtime overhead, changing them needs a restart
     effect: null
     pitfalls:
-      - CI 는 dodecahedron 만 검증, 다른 다면체는 실험적
-      - 구간 경계 근처 접촉은 법선이 움직이면 그룹이 바뀜(기억 없음)
-    training_use: 메시 접촉이 많은 조작 과제에서 솔버 행 수·메모리를 상한으로 묶음
+      - CI verifies only the dodecahedron, other polyhedra are experimental
+      - Contacts near bin boundaries change group when the normal moves (no memory)
+    training_use: In manipulation tasks with many mesh contacts, bound solver row count and memory by an upper limit
   - id: float-flip-atomic-max
     new: false
-    name: float 비트를 부호 뒤집기로 uint 순서 보존 키로 바꾸고 (깊이|인덱스) 를 uint64 하나로 묶어 atomic_max 한 번에 argmax, 비교 후에만 원자 연산
+    name: Turn float bits into an order-preserving uint key by sign flipping, pack (depth|index) into one uint64 and argmax with a single atomic_max, using the atomic only after a comparison
     category: thread-sync-reduction
     bottlenecks: [lock-contention, instruction-throughput]
     evidence:
@@ -42,11 +42,11 @@ techniques:
           wp.atomic_max(values, value_idx, value)
     effect: null
     pitfalls:
-      - 비원자 선읽기 후 비교는 낡은 값일 수 있으나 atomic_max 가 최종 정확성 보장
-    training_use: GPU 에서 "최댓값을 가진 원소" 를 락 없이 원자 1번으로 뽑는 표준 기법
+      - A non-atomic pre-read then compare may be stale, but atomic_max guarantees final correctness
+    training_use: A standard technique on GPU to pick the 'element with the maximum' with one atomic and no lock
   - id: result-changing-opt-gate
     new: false
-    name: 최적화를 결과 보존형(graph·sync 제거·디버그 끔)과 결과 변경형(하위스텝·반복·충돌 빈도·형상 단순화)으로 나누고 후자는 수렴시킨 기준 run 과 지표로 검사
+    name: Split optimizations into result-preserving (graph, sync removal, debug off) and result-changing (substeps, iterations, collision frequency, shape simplification), checking the latter against a converged reference run and metrics
     category: measurement
     bottlenecks: [correctness-risk, measurement-error]
     evidence:
@@ -55,10 +55,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 하위 스텝·반복 줄이기 전에 기준 run 을 만들어 두기
+    training_use: Build a reference run before cutting substeps and iterations
   - id: report-health-with-speed
     new: false
-    name: 터지거나 접촉을 버린 run 은 빨라 보인다 — NaN·inf 0, 버퍼 넘침 0, 정확도 허용범위를 함께 확인
+    name: A run that blows up or drops contacts looks faster - also check NaN and inf 0, buffer overflow 0 and an accuracy tolerance
     category: measurement
     bottlenecks: [measurement-error, correctness-risk]
     evidence:
@@ -67,10 +67,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 학습 처리량 보고에 발산·overflow 카운터 동봉
+    training_use: Attach divergence and overflow counters to training-throughput reports
   - id: measure-warmup-batch-sync
     new: false
-    name: 워밍업+그래프 1회 재생 → sync → 배치 → sync, 내부 호스트 타이머 금지, 시작/정상 상태 분리, frames×worlds/s
+    name: Warmup + replay the graph once -> sync -> batch -> sync, no internal host timers, separate startup/steady state, frames x worlds/s
     category: measurement
     bottlenecks: [measurement-error, host-sync]
     evidence:
@@ -79,11 +79,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - 예제의 --benchmark 는 매 프레임 sync 라 직접 비교 불가(문서 명시)
-    training_use: 처리량 측정 표준 절차
+      - The example's --benchmark syncs every frame so it cannot be compared directly (stated in the docs)
+    training_use: Standard procedure for throughput measurement
   - id: layered-profiling
     new: false
-    name: 벽시계 → Nsight Systems(GPU 빈틈) → Nsight Compute(--graph-profiling node), 그래프 전체 추적과 노드 추적을 분리
+    name: Wall clock -> Nsight Systems (GPU gaps) -> Nsight Compute (--graph-profiling node), separating whole-graph tracing from node tracing
     category: diagnose
     bottlenecks: [gpu-idle, measurement-error]
     evidence:
@@ -92,11 +92,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - 노드 단위 추적은 노드마다 오버헤드 — 전체 시간용 추적과 섞지 말 것
-    training_use: GPU 유휴 구간부터 찾고 비싼 커널만 깊게
+      - Per-node tracing has overhead per node - do not mix with tracing for total time
+    training_use: Find GPU idle intervals first and dig deep only into expensive kernels
   - id: ci-perf-gate
     new: false
-    name: AWS GPU 러너에서 PR마다 ASV asv compare, 솔버 반복 횟수 평균·최대도 지표
+    name: ASV asv compare on every PR on an AWS GPU runner, with mean and max solver iteration counts also as metrics
     category: measurement
     bottlenecks: [measurement-error]
     evidence:
@@ -105,17 +105,17 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 성능 회귀를 PR 단계에서 차단
+    training_use: Block performance regressions at the PR stage
 verification:
   - kind: unit
     path: newton/tests/test_contact_reduction_overflow.py
-    desc: 접촉 축약 넘침 경로 테스트
+    desc: Contact-reduction overflow-path tests
   - kind: ci-perf-gate
     path: asv/benchmarks/simulation/bench_mujoco.py
-    desc: ASV 비교
+    desc: ASV comparison
 benchmark_method:
-  - "docs/guide/performance.rst: 지연(ms/frame)·처리량(world-frames/s)·world-steps/s·실시간 배율 구분"
+  - "docs/guide/performance.rst - distinguishes latency (ms/frame), throughput (world-frames/s), world-steps/s and real-time factor"
 anti_patterns:
-  - desc: 짝수 버퍼 교대(double buffer)를 홀수 하위 스텝으로 그래프 캡처하면 교대가 꼬임(씨앗 메모)
+  - desc: Capturing a double buffer (even/odd alternation) in a graph with an odd number of substeps scrambles the alternation (seed memo)
     evidence: docs/guide/performance.rst
 notes: []

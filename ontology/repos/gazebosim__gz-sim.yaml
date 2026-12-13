@@ -4,12 +4,12 @@ commit: b24cfeade5084df4712d5e232678784c17a39706
 analyzed: 2026-12-12
 domains: [robotics, physics-engine]
 relevance: partial
-summary: 최신 Gazebo 로봇 시뮬레이터(C++). EnTT 기반 엔티티-컴포넌트 관리(ECM), 시스템 플러그인(PreUpdate/Update/PostUpdate), 물리 시스템이 바뀐 링크 포즈만 갱신하고 정적 엔티티·버퍼 캐시를 쓴다. RTF 0 이면 대기 없이 최대 속도.
+summary: Modern Gazebo robot simulator (C++). EnTT-based entity-component manager (ECM), system plugins (PreUpdate/Update/PostUpdate); the physics system updates only changed link poses and uses static-entity and buffer caches. RTF 0 runs at max speed with no waiting.
 speed_claims: []
 techniques:
   - id: changed-only-sync
     new: false
-    name: 물리 엔진이 보고한 변경 링크만 ECM 에 반영(없으면 전수 비교)
+    name: Apply only links reported as changed by the physics engine to the ECM (full comparison otherwise)
     category: data-pipeline
     bottlenecks: [memory-bandwidth, algorithmic-complexity]
     evidence:
@@ -19,11 +19,11 @@ techniques:
         symbol: "linkWorldPoses — skipping pose updates if a link's pose didn't change"
     effect: null
     pitfalls:
-      - 엔진이 ChangedWorldPoses 를 지원하지 않으면 모든 링크 순회 폴백
-    training_use: 시뮬→관측 버퍼 동기화를 변경된 개체만(dirty set) 하도록 — 정지 물체 많은 장면에서 이득
+      - If the engine does not support ChangedWorldPoses, falls back to iterating all links
+    training_use: Sync sim→observation buffers only for changed entities (dirty set) — wins in scenes with many static objects
   - id: static-entity-skip
     new: false
-    name: 정적 모델·하위 링크 집합을 유지해 갱신 제외
+    name: Maintain sets of static models and child links to exclude from updates
     category: divergence
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -31,10 +31,10 @@ techniques:
         symbol: "staticEntities (std::unordered_set<Entity>)"
     effect: null
     pitfalls: []
-    training_use: 움직이지 않는 장애물·지형은 스텝 갱신 경로에서 빼기
+    training_use: Remove non-moving obstacles and terrain from the step update path
   - id: fixed-capacity-buffers
     new: false
-    name: 스텝 출력·배치 광선 질의 버퍼를 개체별로 캐시해 매 스텝 힙 할당 제거
+    name: Cache step output and batched ray query buffers per entity to remove per-step heap allocation
     category: memory-layout
     bottlenecks: [memory-bandwidth]
     evidence:
@@ -46,23 +46,23 @@ techniques:
       /// its allocated capacity so the physics engine can reuse it.
     effect: null
     pitfalls: []
-    training_use: 레이캐스트 센서 질의·출력 벡터를 재사용(clear 후 refill, capacity 유지)
+    training_use: Reuse raycast sensor queries and output vectors (clear then refill, keep capacity)
   - id: barrier-parallel-postupdate
     new: false
-    name: PostUpdate 시스템별 상주 스레드 + 시작/종료 배리어
+    name: Resident thread per PostUpdate system + start/stop barriers
     category: cpu-parallel
     bottlenecks: [launch-overhead]
     evidence:
       - path: src/SimulationRunner.cc
-        symbol: "postUpdateStartBarrier / postUpdateStopBarrier, parallel_postupdates 정책"
+        symbol: "postUpdateStartBarrier / postUpdateStopBarrier, parallel_postupdates policy"
     effect: null
     pitfalls:
-      - 읽기 전용 단계(PostUpdate)에만 병렬 — 쓰기 단계는 직렬(주석 \todo 로 과거 병렬 업데이트 중단 언급)
-      - 파이썬 시스템은 GIL 해제 필요
-    training_use: 로깅·센서 후처리 같은 읽기 전용 단계를 상주 스레드로 병렬화, 매 스텝 스레드 생성 금지
+      - Parallel only for the read-only stage (PostUpdate) — write stages stay serial (a \todo comment mentions past parallel updates were dropped)
+      - Python systems must release the GIL
+    training_use: Parallelize read-only stages such as logging and sensor post-processing on resident threads; never spawn threads per step
   - id: rtf-zero-unthrottled
     new: false
-    name: 실시간 배수 0 이면 스텝 간 대기 없이 최대 속도
+    name: With real-time factor 0, run at max speed with no waiting between steps
     category: training-loop
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -70,11 +70,11 @@ techniques:
         symbol: "if (this->desiredRtf < 1e-9) this->updatePeriod = 0ms; period = step_size / RTF"
     effect: null
     pitfalls:
-      - 기본은 RTF 1(실시간) — 학습용으로 쓰면 반드시 0 으로
-    training_use: 학습 시 실시간 동기화(sleep) 끄기 확인
+      - Default is RTF 1 (real time) — must set to 0 for training
+    training_use: Make sure real-time sync (sleep) is off during training
   - id: ic-pool-masked-reset
     new: false
-    name: 초기 ECM 복사본으로 리셋(ResetTo)
+    name: Reset from an initial ECM copy (ResetTo)
     category: training-loop
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -82,16 +82,16 @@ techniques:
         symbol: "entityCompMgr.ResetTo(this->initialEntityCompMgr)"
     effect: null
     pitfalls: []
-    training_use: 월드 재로딩 대신 초기 상태 스냅샷 복원
+    training_use: Restore an initial-state snapshot instead of reloading the world
 verification:
   - kind: unit
     path: src/
-    desc: gtest 단위(*_TEST.cc)와 test/integration 통합 테스트
+    desc: gtest unit tests (*_TEST.cc) and test/integration integration tests
 benchmark_method:
-  - "test/benchmark/*.cc — Google Benchmark(ECM Each 캐시, 직렬화, 서버 실행), JSON 출력 후 compare.py baseline vs contender"
-  - "CPU 거버너를 performance 로 고정하라는 안내(README)"
-  - "docker/scripts/upload_json_benchmark.sh 로 결과를 서버 DB 에 업로드"
+  - "test/benchmark/*.cc — Google Benchmark (ECM Each cache, serialization, server run), JSON output then compare.py baseline vs contender"
+  - "README advises pinning the CPU governor to performance"
+  - "Upload results to the server DB via docker/scripts/upload_json_benchmark.sh"
 anti_patterns: []
 notes:
-  - GZ_PROFILE 매크로로 구간 프로파일(Remotery 계열)
-  - 대량 병렬 RL 용 배치 환경 구조는 아님(월드 1개/프로세스)
+  - Section profiling via the GZ_PROFILE macro (Remotery family)
+  - Not a batched-environment design for massively parallel RL (one world per process)

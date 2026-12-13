@@ -1,10 +1,10 @@
 # jump-dev/MultiObjectiveAlgorithms.jl (MOA)
 
-## 개요
-JuMP/MathOptInterface 래퍼 Optimizer. 다목적 문제를 단일목적 부분문제 열로 바꿔 내부 솔버(HiGHS, Gurobi 등)를 반복 호출한다. 알고리즘: Lexicographic(기본), Dichotomy, Chalmet, ε-Constraint, Tamby-Vanderpooten(TV), Kirlik-Sayin, Dominguez-Rios, Sandwiching 등. relevance: partial (다목적 HPO·보상 가중치 탐색의 정확 방법).
+## Overview
+A JuMP/MathOptInterface wrapper Optimizer. It turns a multi-objective problem into a sequence of single-objective subproblems and calls an inner solver (HiGHS, Gurobi, etc.) repeatedly. Algorithms: Lexicographic (default), Dichotomy, Chalmet, ε-Constraint, Tamby-Vanderpooten (TV), Kirlik-Sayin, Dominguez-Rios, Sandwiching, etc. relevance: partial (an exact method for multi-objective HPO and reward-weight search).
 
-## 속도 주장 (papers/Dowson_et_al_2026/final_results.out, 열 = 점 수 / 부분문제 수 / 초 / 내부 솔버 %)
-| 목적 | n | 알고리즘 | 솔버 | 점 | 부분문제 | 초 | 내부% |
+## Speed claims (papers/Dowson_et_al_2026/final_results.out, columns = points / subproblems / seconds / inner solver %)
+| Objectives | n | Algorithm | Solver | Points | Subproblems | Seconds | Inner % |
 |---|---|---|---|---|---|---|---|
 | 2 | 200 | Dichotomy | Gurobi | 34.7 | 68.9 | 1 | 88 |
 | 2 | 200 | EpsilonConstraint | HiGHS | 405.4 | 813.8 | 351 | 100 |
@@ -12,27 +12,27 @@ JuMP/MathOptInterface 래퍼 Optimizer. 다목적 문제를 단일목적 부분�
 | 2 | 200 | TV | HiGHS | 405.4 | 818.6 | 366 | 100 |
 | 4 | 50 | TV | Gurobi | 2240.1 | 20570.2 | 1042 | 68 |
 
-핵심: 2목적은 시간의 99%가 내부 솔버. 바깥 알고리즘보다 솔버 선택이 12배를 좌우. 목적이 늘면 탐색 영역 관리(바깥) 비율이 32%까지 커진다.
+Key point: for 2 objectives, 99% of the time is in the inner solver. The choice of solver determines a 12x difference more than the outer algorithm. As objectives increase, the share of search-region management (outer) grows to 32%.
 
-## 기법
-1. **제약 한 번 추가 + 우변만 수정** (`src/algorithms/TambyVanderpooten.jl::_minimize_multiobjective!`): ε 제약을 처음에 전부 추가하고 루프에선 `MOI.set(inner, ConstraintSet(), ci, LessThan(u_i-1))`만. 모델 재구성 비용과 솔버 내부 상태 손실을 피한다. 학습: MPC/HPO 내부 문제를 파라미터 갱신형으로.
-2. **이웃 해 웜스타트**: `VariablePrimalStart`로 부모 탐색영역의 해를 넘김(지원 여부 확인 후).
-3. **선택적 부가 계산 끄기**: `ComputeIdealPoint=false`로 목적 차원 수만큼의 풀이 절약.
-4. **내부/전체 시간 분리**: `optimize_inner!`가 `solve_time_inner`, `subproblem_count` 누적 → 논문 표의 "내부%" 열. 병목 위치를 숫자로.
-5. **시간 예산 전파**: `_check_premature_termination`이 남은 시간을 내부 솔버 `TimeLimitSec`로 설정.
-6. **atol 지배 판정·반올림 정렬**: `filter_nondominated`, `_sort!`. HiGHS 마이너 버전 차이로 리눅스에서만 실패한 정렬 문제(#181)를 반올림 키로 해결.
-7. **정수 목적 구조**: 강부등식 y<u 를 `u-1`로, nadir 상한을 `yN+1`로.
-8. **함수 장벽**: 타입 안정성을 위해 `minimize_multiobjective!` → `_minimize_multiobjective!` 분리.
-9. **알고리즘 적용표**: README 의 문제 유형별 표. Dichotomy 는 지지해만(68.9 부분문제), TV/ε 는 전체 전선(~818).
+## Techniques
+1. **Add constraints once + modify only the right-hand side** (`src/algorithms/TambyVanderpooten.jl::_minimize_multiobjective!`): all ε constraints are added at the start and the loop does only `MOI.set(inner, ConstraintSet(), ci, LessThan(u_i-1))`. Avoids model reconstruction cost and loss of the solver's internal state. Training: make MPC/HPO inner problems parameter-update style.
+2. **Warm start from neighboring solutions**: pass the parent search region's solution with `VariablePrimalStart` (after checking support).
+3. **Turning off optional extra computation**: `ComputeIdealPoint=false` saves as many solves as the number of objective dimensions.
+4. **Separating inner and total time**: `optimize_inner!` accumulates `solve_time_inner` and `subproblem_count` → the "Inner %" column of the paper's table. Bottleneck location in numbers.
+5. **Time-budget propagation**: `_check_premature_termination` sets the remaining time on the inner solver's `TimeLimitSec`.
+6. **atol-dominated judgment and rounded sorting**: `filter_nondominated`, `_sort!`. A sorting problem (#181) that failed only on Linux because of a HiGHS minor-version difference was solved with a rounding key.
+7. **Integer-objective structure**: the strict inequality y<u with `u-1`, and the nadir upper bound with `yN+1`.
+8. **Function barrier**: separation of `minimize_multiobjective!` → `_minimize_multiobjective!` for type stability.
+9. **Algorithm applicability table**: the README's table by problem type. Dichotomy gives only supported solutions (68.9 subproblems), TV/ε the full front (~818).
 
-## 검증·측정
-- `test/vOptLib.jl`: 알려진 비지배 집합 JSON 과 대조(reference parity).
-- `papers/.../main.jl`: 인스턴스 10개 반복, 줄 단위 로그 append(중단 내성) 후 평균.
+## Verification and measurement
+- `test/vOptLib.jl`: compared against a known nondominated-set JSON (reference parity).
+- `papers/.../main.jl`: 10 instances repeated, per-line log append (interruption tolerant), then averaged.
 
-## 반면교사
-- 부동소수 목적값 정렬을 그대로 두면 플랫폼별로 순서가 달라짐.
+## Anti-patterns
+- Leaving floating-point objective-value sorting as is makes the order differ per platform.
 
-## 출처
+## Sources
 - https://github.com/jump-dev/MultiObjectiveAlgorithms.jl/blob/5a03dbf8605614efca19a9cd63b02132b06523d1/src/algorithms/TambyVanderpooten.jl
 - https://github.com/jump-dev/MultiObjectiveAlgorithms.jl/blob/5a03dbf8605614efca19a9cd63b02132b06523d1/src/MultiObjectiveAlgorithms.jl
 - https://github.com/jump-dev/MultiObjectiveAlgorithms.jl/blob/5a03dbf8605614efca19a9cd63b02132b06523d1/papers/Dowson_et_al_2026/final_results.out

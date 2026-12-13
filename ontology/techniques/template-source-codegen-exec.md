@@ -1,16 +1,18 @@
-# 인덱스 템플릿 제약을 한 번 파이썬 소스(for 루프 + linear_indices.append)로 생성·exec 해 모든 인덱스에 재사용 (`template-source-codegen-exec`)
+# Generate Python source (for loop + linear_indices.append) for index template constraints once, exec it, reuse for all indices (`template-source-codegen-exec`)
 
-- 분류: `codegen`
-- 병목: `algorithmic-complexity`, `python-overhead`
-- 사용 저장소: 1개
+- Category: `codegen`
+- Bottleneck: `algorithmic-complexity`, `python-overhead`
+- Repositories: 1
 
-## 사례
+Also known as: Generate and exec Python source once for an indexed template constraint (for loop + linear_indices.append) and reuse it for all indices
+
+## Cases
 
 ### [Pyomo/pyomo](../../analyses/Pyomo__pyomo.md)
 
-- 근거: [pyomo/repn/linear_template.py · LinearTemplateRepn._build_evaluator / _build_evaluator_fcn / compile](https://github.com/Pyomo/pyomo/blob/f5a9400141d36269810ce104f17e89fb9c95a912/pyomo/repn/linear_template.py), [pyomo/core/expr/template_expr.py · 템플릿 식](https://github.com/Pyomo/pyomo/blob/f5a9400141d36269810ce104f17e89fb9c95a912/pyomo/core/expr/template_expr.py)
-- 학습에 쓰는 법: 반복 구조(개체마다 같은 식)를 개체별 트리 순회 대신 한 번 생성한 코드로 일괄 평가(원본→생성 커널의 파이썬판)
-- 함정: 계수가 상수면 repr 로 박고 아니면 to_string — 생성 코드와 원식 동치 검사가 필요
+- Evidence: [pyomo/repn/linear_template.py · LinearTemplateRepn._build_evaluator / _build_evaluator_fcn / compile](https://github.com/Pyomo/pyomo/blob/f5a9400141d36269810ce104f17e89fb9c95a912/pyomo/repn/linear_template.py), [pyomo/core/expr/template_expr.py · template expression](https://github.com/Pyomo/pyomo/blob/f5a9400141d36269810ce104f17e89fb9c95a912/pyomo/core/expr/template_expr.py)
+- Use in training: Evaluate repeated structure (the same expression per entity) in bulk with once-generated code instead of per-entity tree traversal (the Python version of original -> generated kernel)
+- Pitfalls: Bake coefficients in with repr if constant, otherwise to_string - an equivalence check between generated code and the original expression is needed
 
 ```
 ans.append(indent + f'linear_indices.append({k})')

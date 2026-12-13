@@ -1,18 +1,18 @@
-# madder — Kahan 보상 곱셈-덧셈(오차 항 e 를 따로 누적), NEON badder 변형 (`compensated-state-accumulation`)
+# madder: Kahan-compensated multiply-add (error term e accumulated separately), NEON badder variant (`compensated-state-accumulation`)
 
-- 분류: `precision`
-- 병목: `numerical-drift`
-- 사용 저장소: 2개
+- Category: `precision`
+- Bottleneck: `numerical-drift`
+- Repositories: 2
 
-다른 이름: 시간 적분 상태 갱신을 TwoSum 보상 합(하이·로 레지스터)으로
+Also known as: Time-integration state update via TwoSum compensated summation (hi/lo registers) / madder - Kahan compensated multiply-add (error term e accumulated separately), NEON badder variant
 
-## 사례
+## Cases
 
 ### [Mozilla-Ocho/llamafile](../../analyses/Mozilla-Ocho__llamafile.md)
 
-- 근거: [llamafile/tinyblas_cpu.h · madder / badder](https://github.com/Mozilla-Ocho/llamafile/blob/389ca81d4bdd5bfe0f2be86dfae3a05cb7606cff/llamafile/tinyblas_cpu.h)
-- 학습에 쓰는 법: 저정밀 누적의 오차 보정
-- 함정: -ffast-math 는 보상 항을 대수적으로 지워 버림
+- Evidence: [llamafile/tinyblas_cpu.h · madder / badder](https://github.com/Mozilla-Ocho/llamafile/blob/389ca81d4bdd5bfe0f2be86dfae3a05cb7606cff/llamafile/tinyblas_cpu.h)
+- Use in training: Error compensation for low-precision accumulation
+- Pitfalls: -ffast-math algebraically cancels the compensation term
 
 ```
 U y = sub(mul(a, b), *e);
@@ -22,15 +22,15 @@ U t = add(c, y);
 
 ### [PyFR/PyFR](../../analyses/PyFR__PyFR.md)
 
-- 근거: [pyfr/integrators/kernels/add_with_comp.mako · add_with_comp](https://github.com/PyFR/PyFR/blob/6c98fd739dbd1e275484343b9a81891952abaa96/pyfr/integrators/kernels/add_with_comp.mako), [pyfr/backends/base/makoutil.py · compadd, twosum, fasttwosum](https://github.com/PyFR/PyFR/blob/6c98fd739dbd1e275484343b9a81891952abaa96/pyfr/backends/base/makoutil.py), [pyfr/integrators/explicit/steppers.py · TVDRK3Stepper.step (comp_accum)](https://github.com/PyFR/PyFR/blob/6c98fd739dbd1e275484343b9a81891952abaa96/pyfr/integrators/explicit/steppers.py)
-- 학습에 쓰는 법: FP32 GPU 시뮬에서 긴 에피소드 동안 위치·시간 누적 오차를 보상 합으로 줄여 FP64 없이 버틴다
-- 함정: --fmad=true·fast-math가 TwoSum을 망가뜨리므로 fp-precise 영역 표시 필수
-- 함정: 보상 항 레지스터만큼 메모리·대역폭 증가
+- Evidence: [pyfr/integrators/kernels/add_with_comp.mako · add_with_comp](https://github.com/PyFR/PyFR/blob/6c98fd739dbd1e275484343b9a81891952abaa96/pyfr/integrators/kernels/add_with_comp.mako), [pyfr/backends/base/makoutil.py · compadd, twosum, fasttwosum](https://github.com/PyFR/PyFR/blob/6c98fd739dbd1e275484343b9a81891952abaa96/pyfr/backends/base/makoutil.py), [pyfr/integrators/explicit/steppers.py · TVDRK3Stepper.step (comp_accum)](https://github.com/PyFR/PyFR/blob/6c98fd739dbd1e275484343b9a81891952abaa96/pyfr/integrators/explicit/steppers.py)
+- Use in training: In FP32 GPU sims, reduce position/time accumulation error over long episodes with compensated sums so FP64 is not needed
+- Pitfalls: --fmad=true and fast-math break TwoSum, so marking the fp-precise region is mandatory
+- Pitfalls: Memory and bandwidth grow by the compensation-term registers
 
 ```
 def twosum(context, a, b, s, e):
     return (f'{s} = {a} + {b};\n'
             f'{e} = ({a} - ({s} - ({s} - {a}))) + ({b} - ({s} - {a}));')
-# 생성 코드는 '#pragma pyfr fp-precise' 블록으로 감싸 재결합 최적화 차단
+# Generated code is wrapped in a '#pragma pyfr fp-precise' block to block reassociation optimization
 ```
 

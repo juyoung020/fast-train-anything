@@ -1,26 +1,26 @@
-# microsoft/AirSim 분석
+# microsoft/AirSim analysis
 
-- 커밋 1ca93f6f77e4e8a39b2b241c1fe2764da4d7dd41 / 별 18.7k / C++ / relevance: partial
+- Commit 1ca93f6f77e4e8a39b2b241c1fe2764da4d7dd41 / 18.7k stars / C++ / relevance: partial
 
-## 개요
-언리얼 엔진 플러그인 + AirLib(C++ 헤더 라이브러리). 멀티로터 물리는 자체 `FastPhysicsEngine`, PhysicsWorld 가 3 ms 주기 비동기 스레드로 갱신. RL 학습용 고속화는 GPU 병렬이 아니라 시계 배율·렌더 끄기 수준.
+## Overview
+An Unreal Engine plugin + AirLib (C++ header library). Multirotor physics is its own `FastPhysicsEngine`, and PhysicsWorld updates on an asynchronous thread at a 3 ms period. Speed-up for RL training is at the level of clock scaling and turning off rendering, not GPU parallelism.
 
-## 속도 주장
-수치 없음. ClockSpeed 설명만.
+## Speed claims
+No numbers. Only the ClockSpeed description.
 
-## 기법
-1. **시계 배율/스텝 시계**: `ScalableClock`(scale=1 이면 빠른 경로), `SteppableClock`(고정 step). 문서는 빠르게 할수록 충돌 누락 경고.
-2. **속도 Verlet + 쿼터니언 재정규화** (`FastPhysicsEngine.hpp`).
-3. **NoDisplay**: 메인 화면 렌더 정지.
-4. **충돌 시에만 응답 계산**, 접지 잠금.
+## Techniques
+1. **Clock scale / step clock**: `ScalableClock` (fast path if scale=1), `SteppableClock` (fixed step). The documentation warns that the faster it goes, the more collisions are missed.
+2. **Velocity Verlet + quaternion renormalization** (`FastPhysicsEngine.hpp`).
+3. **NoDisplay**: stops main-screen rendering.
+4. **Collision response computed only on collision**, ground-contact lock.
 
-## 반면교사
-- `dt = clock()->updateSince(body.last_kinematics_time)` — 벽시계 경과로 dt 결정 → 부하 따라 dt 변동, 재현 불가.
+## Anti-patterns
+- `dt = clock()->updateSince(body.last_kinematics_time)`: dt is decided by wall-clock elapsed time → dt varies with load, not reproducible.
 
-## 학습에 쓰는 법
-게임엔진 결합 시뮬로 RL 을 할 때: 고정 dt 락스텝, 렌더 최소화, 시계 배율은 물리 품질 확인 후. 대량 병렬이 필요하면 엔진 밖 경량 동역학으로 분리.
+## Use in training
+When doing RL with a game-engine-coupled simulation: fixed-dt lockstep, minimal rendering, and clock scaling only after checking physics quality. If massive parallelism is needed, split it out into lightweight dynamics outside the engine.
 
-## 출처
+## Sources
 - https://github.com/microsoft/AirSim/blob/1ca93f6f77e4e8a39b2b241c1fe2764da4d7dd41/AirLib/include/physics/FastPhysicsEngine.hpp
 - https://github.com/microsoft/AirSim/blob/1ca93f6f77e4e8a39b2b241c1fe2764da4d7dd41/AirLib/include/common/ScalableClock.hpp
 - https://github.com/microsoft/AirSim/blob/1ca93f6f77e4e8a39b2b241c1fe2764da4d7dd41/AirLib/include/physics/PhysicsWorld.hpp

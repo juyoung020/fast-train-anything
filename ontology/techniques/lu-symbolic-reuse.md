@@ -1,16 +1,18 @@
-# 희소 LU의 기호 분석을 재사용(lu! reuse_symbolic=true), 구조가 바뀌면 처음부터 재분해 (`lu-symbolic-reuse`)
+# Reuse symbolic analysis of sparse LU (lu! reuse_symbolic=true); refactor from scratch when structure changes (`lu-symbolic-reuse`)
 
-- 분류: `linear-algebra`
-- 병목: `algorithmic-complexity`
-- 사용 저장소: 1개
+- Category: `linear-algebra`
+- Bottleneck: `algorithmic-complexity`
+- Repositories: 1
 
-## 사례
+Also known as: Reuse symbolic analysis of sparse LU (lu! reuse_symbolic=true), refactor from scratch when structure changes
+
+## Cases
 
 ### [luizpancini/AeroBeams.jl](../../analyses/luizpancini__AeroBeams.jl.md)
 
-- 근거: [src/SystemSolver.jl · factorize_jacobian!](https://github.com/luizpancini/AeroBeams.jl/blob/285efa818b70a610ab5d2fcfbece14340ec4bb72/src/SystemSolver.jl)
-- 학습에 쓰는 법: 시뮬 스텝마다 같은 구조의 희소 시스템을 풀면 기호 분해(순서화)를 캐시해 수치 분해만 반복한다
-- 함정: 희소 구조가 바뀌면 ArgumentError → 전체 재분해로 대체해야 한다
+- Evidence: [src/SystemSolver.jl · factorize_jacobian!](https://github.com/luizpancini/AeroBeams.jl/blob/285efa818b70a610ab5d2fcfbece14340ec4bb72/src/SystemSolver.jl)
+- Use in training: When solving sparse systems of the same structure every sim step, cache the symbolic factorization (ordering) and repeat only the numeric factorization
+- Pitfalls: Structure changes raise ArgumentError -> must fall back to full refactorization
 
 ```
 lu!(luCache, J; check=check, reuse_symbolic=true)

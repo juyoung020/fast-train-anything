@@ -1,15 +1,17 @@
-# init으로 만든 솔버 캐시를 reinit!(u0, p, 경계)로 재사용해 반복 풀이·웜스타트 (`solver-cache-reinit`)
+# Reuse a solver cache built by init via reinit!(u0, p, bounds) for repeated solves and warm starts (`solver-cache-reinit`)
 
-- 분류: `warm-start-continuation`
-- 병목: `iteration-count`, `python-overhead`
-- 사용 저장소: 1개
+- Category: `warm-start-continuation`
+- Bottleneck: `iteration-count`, `python-overhead`
+- Repositories: 1
 
-## 사례
+Also known as: Reuse the solver cache built by init via reinit!(u0, p, bounds) for repeated solves and warm starts
+
+## Cases
 
 ### [SciML/Optimization.jl](../../analyses/SciML__Optimization.jl.md)
 
-- 근거: [lib/OptimizationBase/src/cache.jl · OptimizationCache](https://github.com/SciML/Optimization.jl/blob/cd8bddaba55893b48c13eef799ff6ae89c23fc61/lib/OptimizationBase/src/cache.jl), [docs/src/tutorials/reusage_interface.md · reinit!](https://github.com/SciML/Optimization.jl/blob/cd8bddaba55893b48c13eef799ff6ae89c23fc61/docs/src/tutorials/reusage_interface.md)
-- 학습에 쓰는 법: 파라미터 스윕·온라인 MPC에서 매번 문제·AD 준비를 새로 만들지 말고 캐시를 재초기화해 이전 해에서 시작.
+- Evidence: [lib/OptimizationBase/src/cache.jl · OptimizationCache](https://github.com/SciML/Optimization.jl/blob/cd8bddaba55893b48c13eef799ff6ae89c23fc61/lib/OptimizationBase/src/cache.jl), [docs/src/tutorials/reusage_interface.md · reinit!](https://github.com/SciML/Optimization.jl/blob/cd8bddaba55893b48c13eef799ff6ae89c23fc61/docs/src/tutorials/reusage_interface.md)
+- Use in training: In parameter sweeps and online MPC, do not rebuild the problem and AD preparation each time - reinitialize the cache and start from the previous solution.
 
 ```
 cache = OptimizationBase.init(prob, Optim.BFGS())

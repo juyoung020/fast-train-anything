@@ -1,28 +1,28 @@
-# 텐서 사용 구간 기록을 크기 내림차순으로 정렬해 겹치지 않는 가장 낮은 오프셋에 배정(greedy-by-size (`liveness-buffer-reuse`)
+# Sort tensor live intervals by size descending, assign each the lowest non-overlapping offset (greedy-by-size) (`liveness-buffer-reuse`)
 
-- 분류: `memory-saving`
-- 병목: `cache-miss`, `gpu-idle`, `host-sync`, `launch-overhead`, `memory-bandwidth`, `memory-capacity`
-- 사용 저장소: 8개
+- Category: `memory-saving`
+- Bottleneck: `cache-miss`, `gpu-idle`, `host-sync`, `launch-overhead`, `memory-bandwidth`, `memory-capacity`
+- Repositories: 8
 
-다른 이름: trace 에 마지막 사용 직후 del 문을 삽입해 텐서를 즉시 해제(최대 메모리 감소) / 그래프 수준 정적 메모리 계획 — 생존 구간이 겹치지 않는 텐서가 저장소를 공유 / 내부 버퍼 생존 구간 → TLSF 할당기로 장치별 아레나 하나에 하위 할당, 복사 버퍼와 계산 버퍼는 다른 레인(아레나)으로 분리해 거짓 의존 방지 / 버퍼 생존 구간 분석으로 죽은 중간 버퍼를 같은 크기 새 버퍼에 재사용, 가능하면 제자리 연산 / 식 그래프 노드별 참조 카운트로 수명 끝난 작업 배열 칸을 스택(LIFO)에서 재사용 / 위상 정렬 실행 순서에서 텐서 생존 구간으로 버퍼 인덱스를 재사용(최소 버퍼 수) / 텐서 사용 구간 기록을 크기 내림차순으로 정렬해 겹치지 않는 가장 낮은 오프셋에 배정(greedy-by-size, Pisarchyk 2020), 뷰는 원본 오프셋 공유 / 할당 계획기가 텐서 생존 구간으로 버퍼 재사용 인덱스를 만들고, 반복 실행의 메모리 패턴을 기록해 한 번에 큰 블록 할당
+Also known as: Analyze buffer lifetimes to reuse dead intermediate buffers for new same-size buffers, with in-place ops when possible / Graph-level static memory planning - tensors with non-overlapping lifetimes share storage / Insert del statements into the trace right after last use to free tensors immediately (lower peak memory) / Internal-buffer lifetimes -> sub-allocate in one arena per device with a TLSF allocator, separating copy buffers and compute buffers into different lanes (arenas) to prevent false dependencies / Reuse buffer indices from tensor lifetimes in the topologically sorted execution order (minimum buffer count) / Reuse dead work-array slots from a LIFO stack via per-node reference counts in the expression graph / Sort tensor live-range records by size descending and assign the lowest non-overlapping offset (greedy-by-size, Pisarchyk 2020); views share the source offset / The allocation planner builds buffer-reuse indices from tensor lifetimes, and records the memory pattern of repeated runs to allocate one large block at once
 
-## 사례
+## Cases
 
 ### [Lightning-AI/lightning-thunder](../../analyses/Lightning-AI__lightning-thunder.md)
 
-- 근거: [thunder/executors/passes.py · del_last_used / _del_last_used](https://github.com/Lightning-AI/lightning-thunder/blob/697b83fe17b1843f0136f25a266bf9ebe0b09640/thunder/executors/passes.py)
-- 학습에 쓰는 법: 파이썬 학습 루프에서 큰 중간 텐서 참조를 마지막 사용 직후 끊는다
+- Evidence: [thunder/executors/passes.py · del_last_used / _del_last_used](https://github.com/Lightning-AI/lightning-thunder/blob/697b83fe17b1843f0136f25a266bf9ebe0b09640/thunder/executors/passes.py)
+- Use in training: In Python training loops, drop references to large intermediate tensors right after last use
 
 ### [apache/tvm](../../analyses/apache__tvm.md)
 
-- 근거: [src/relax/transform/static_plan_block_memory.cc · StaticPlanBlockMemory](https://github.com/apache/tvm/blob/77f5bb6f91353a417178941c3e2569cf8d26f722/src/relax/transform/static_plan_block_memory.cc)
-- 학습에 쓰는 법: CUDA Graph 와 함께 쓰면 주소가 고정되어 재캡처가 필요 없다
-- 함정: 동적 모양은 상한(upper bound) 주석이 있어야 정적 계획 가능
+- Evidence: [src/relax/transform/static_plan_block_memory.cc · StaticPlanBlockMemory](https://github.com/apache/tvm/blob/77f5bb6f91353a417178941c3e2569cf8d26f722/src/relax/transform/static_plan_block_memory.cc)
+- Use in training: Combined with CUDA Graphs, addresses stay fixed so no recapture is needed
+- Pitfalls: Dynamic shapes need upper-bound annotations for static planning
 
 ### [casadi/casadi](../../analyses/casadi__casadi.md)
 
-- 근거: [casadi/core/sx_function.cpp · SXFunction::init (refcount, std::stack<int> unused, live_variables_, worksize_)](https://github.com/casadi/casadi/blob/5bc2c4b99eb5253c74c45b10a0943359143ab867/casadi/core/sx_function.cpp)
-- 학습에 쓰는 법: 추정: 생성 커널에서 중간값 수를 노드 수가 아니라 동시 생존 수로 줄여 레지스터·캐시에 들게 한다.
+- Evidence: [casadi/core/sx_function.cpp · SXFunction::init (refcount, std::stack<int> unused, live_variables_, worksize_)](https://github.com/casadi/casadi/blob/5bc2c4b99eb5253c74c45b10a0943359143ab867/casadi/core/sx_function.cpp)
+- Use in training: Estimate - in generated kernels, reduce intermediate count to simultaneously live values rather than node count so they fit in registers/cache.
 
 ```
 casadi_int remaining = --refcount.at(ch_ind);
@@ -34,9 +34,9 @@ if (live_variables_ && !unused.empty()) {
 
 ### [facebookincubator/AITemplate](../../analyses/facebookincubator__AITemplate.md)
 
-- 근거: [python/aitemplate/compiler/transform/memory_planning.py · _greedy_by_size_memory_planning](https://github.com/facebookincubator/AITemplate/blob/42a765e0b530230bd9e2cd37c03200ac4aace2e8/python/aitemplate/compiler/transform/memory_planning.py)
-- 학습에 쓰는 법: 정적 그래프 활성값을 하나의 블롭에 오프셋 배정
-- 함정: 정적 모양 전제 — 동적 모양은 최대 크기로 잡힘
+- Evidence: [python/aitemplate/compiler/transform/memory_planning.py · _greedy_by_size_memory_planning](https://github.com/facebookincubator/AITemplate/blob/42a765e0b530230bd9e2cd37c03200ac4aace2e8/python/aitemplate/compiler/transform/memory_planning.py)
+- Use in training: Assign offsets for static-graph activations within one blob
+- Pitfalls: Assumes static shapes — dynamic shapes are sized at maximum
 
 ```
 # sort tensor usage records in non-increasing order by their sizes
@@ -47,15 +47,15 @@ sorted_tensor_usage_records = sorted(
 
 ### [microsoft/onnxruntime](../../analyses/microsoft__onnxruntime.md)
 
-- 근거: [onnxruntime/core/framework/allocation_planner.cc · PlannerImpl](https://github.com/microsoft/onnxruntime/blob/f10bb94f27576067e79483470d63ffd8eaabc1df/onnxruntime/core/framework/allocation_planner.cc), [onnxruntime/core/framework/allocation_planner_reuse_index.h · reuse index](https://github.com/microsoft/onnxruntime/blob/f10bb94f27576067e79483470d63ffd8eaabc1df/onnxruntime/core/framework/allocation_planner_reuse_index.h)
-- 학습에 쓰는 법: 고정 모양 추론은 메모리 패턴으로 매 호출 할당 제거
-- 함정: 입력 모양이 바뀌면 메모리 패턴 재계산
+- Evidence: [onnxruntime/core/framework/allocation_planner.cc · PlannerImpl](https://github.com/microsoft/onnxruntime/blob/f10bb94f27576067e79483470d63ffd8eaabc1df/onnxruntime/core/framework/allocation_planner.cc), [onnxruntime/core/framework/allocation_planner_reuse_index.h · reuse index](https://github.com/microsoft/onnxruntime/blob/f10bb94f27576067e79483470d63ffd8eaabc1df/onnxruntime/core/framework/allocation_planner_reuse_index.h)
+- Use in training: Fixed-shape inference removes per-call allocation with the memory pattern
+- Pitfalls: If input shapes change, the memory pattern is recomputed
 
 ### [onera/acetone](../../analyses/onera__acetone.md)
 
-- 근거: [src/acetone_nnet/graph/graph_interpretor.py · assign_liveliness_index / tri_topo (max_path)](https://github.com/onera/acetone/blob/bc1c2c6063d7cd82c0c46147f15e9424ee846cb8/src/acetone_nnet/graph/graph_interpretor.py)
-- 학습에 쓰는 법: 고정 그래프(관측 전처리·정책망)의 중간 버퍼를 생존 구간으로 재사용하면 정적 메모리 사용량이 최소화된다
-- 함정: 코드 주석 TODO 대로 선행 출력 해제 전에 할당해야 하는 경우를 아직 처리하지 않음
+- Evidence: [src/acetone_nnet/graph/graph_interpretor.py · assign_liveliness_index / tri_topo (max_path)](https://github.com/onera/acetone/blob/bc1c2c6063d7cd82c0c46147f15e9424ee846cb8/src/acetone_nnet/graph/graph_interpretor.py)
+- Use in training: Reusing the intermediate buffers of a fixed graph (observation preprocessing, policy network) by lifetime minimizes static memory use
+- Pitfalls: Per the code-comment TODO, the case that needs allocation before freeing the preceding output is not yet handled
 
 ```
 for p in n.previous_layer:
@@ -68,9 +68,9 @@ indexes[n.idx] = available_indexes.popleft()
 
 ### [pytorch/pytorch](../../analyses/pytorch__pytorch.md)
 
-- 근거: [torch/_inductor/codegen/memory_planning.py · LiveRange / MemoryPlanner](https://github.com/pytorch/pytorch/blob/b78a024aa67e23c629197d2981bc4aa0121da583/torch/_inductor/codegen/memory_planning.py), [torch/_inductor/config.py · allow_buffer_reuse / inplace_buffers / memory_planning](https://github.com/pytorch/pytorch/blob/b78a024aa67e23c629197d2981bc4aa0121da583/torch/_inductor/config.py)
-- 학습에 쓰는 법: 롤아웃 버퍼·중간 활성값을 사전 계획된 풀에 두면 할당기 호출과 단편화가 사라진다
-- 함정: 전역 풀 계획(memory_planning)은 기본 꺼짐 — 동적 모양에서 크기 식이 복잡해짐
+- Evidence: [torch/_inductor/codegen/memory_planning.py · LiveRange / MemoryPlanner](https://github.com/pytorch/pytorch/blob/b78a024aa67e23c629197d2981bc4aa0121da583/torch/_inductor/codegen/memory_planning.py), [torch/_inductor/config.py · allow_buffer_reuse / inplace_buffers / memory_planning](https://github.com/pytorch/pytorch/blob/b78a024aa67e23c629197d2981bc4aa0121da583/torch/_inductor/config.py)
+- Use in training: Putting rollout buffers and intermediate activations in a pre-planned pool removes allocator calls and fragmentation
+- Pitfalls: Global pool planning (memory_planning) is off by default - size expressions get complicated with dynamic shapes
 
 ```
 class LiveRange:
@@ -80,9 +80,9 @@ class LiveRange:
 
 ### [tinygrad/tinygrad](../../analyses/tinygrad__tinygrad.md)
 
-- 근거: [tinygrad/codegen/memory.py · memory_plan_rewrite](https://github.com/tinygrad/tinygrad/blob/2fd7d3f80f6e58c9a7c04510e8c499c2cb12305d/tinygrad/codegen/memory.py)
-- 학습에 쓰는 법: 비동기 H2D 복사 버퍼를 계산 버퍼와 같은 풀에서 재사용하면 복사-계산이 직렬화됨 — 풀을 분리
-- 함정: 복사 버퍼는 생존 구간을 늘려(buf_hold) 비동기 복사가 끝나기 전 재사용 방지
+- Evidence: [tinygrad/codegen/memory.py · memory_plan_rewrite](https://github.com/tinygrad/tinygrad/blob/2fd7d3f80f6e58c9a7c04510e8c499c2cb12305d/tinygrad/codegen/memory.py)
+- Use in training: Reusing asynchronous H2D copy buffers in the same pool as compute buffers serializes copy and compute - separate the pools
+- Pitfalls: Copy buffers extend their lifetime (buf_hold) to prevent reuse before the asynchronous copy ends
 
 ```
 # separate copy and compute buffers into different lanes to avoid introducing dependencies (copy->compute->copy)

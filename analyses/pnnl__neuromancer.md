@@ -1,30 +1,30 @@
 # pnnl/neuromancer
 
-## 개요
-학습형 최적화(L2O), 미분가능 예측제어(DPC), 신경 ODE/Koopman/SINDy 시스템 식별을 PyTorch 로 묶은 PNNL 프레임워크. relevance: core (MPC 를 학습 정책으로 대체 = 학습 루프 고속화).
+## Overview
+A PNNL framework tying together learning to optimize (L2O), differentiable predictive control (DPC), and neural ODE/Koopman/SINDy system identification in PyTorch. relevance: core (replacing MPC with a learned policy = speeding up the training loop).
 
-## 속도 주장
-없음.
+## Speed claims
+None.
 
-## 기법
-### 1. 리스트 append + 최종 stack (list-append-then-stack-rollout, 신규)
+## Techniques
+### 1. List append + final stack (list-append-then-stack-rollout, new)
 `src/neuromancer/system.py` `RolloutBuffers`:
 > appending to a list is O(1), while concatenating onto a 3-d tensor reallocates and copies every step accumulated so far.
-- 오프셋으로 기존 cat 방식과 읽기 의미 동일 유지.
+- Keeps the same read semantics as the old cat approach using offsets.
 
-### 2. DPC (differentiable-predictive-control, 신규)
-정책 노드 + 모델 노드 롤아웃(`System.forward`) + `PenaltyLoss`.
+### 2. DPC (differentiable-predictive-control, new)
+Policy node + model node rollout (`System.forward`) + `PenaltyLoss`.
 
-### 3. 벌점/장벽 손실 (adaptive-penalty-update)
-`loss.py` `PenaltyLoss`, `BarrierLoss`(log10·inverse·softexp 등).
+### 3. Penalty/barrier loss (adaptive-penalty-update)
+`loss.py` `PenaltyLoss`, `BarrierLoss` (log10, inverse, softexp, etc.).
 
-### 4. 투영 보정 (gradient-projection-correction, 신규)
+### 4. Projection correction (gradient-projection-correction, new)
 `modules/solvers.py` `GradientProjection`.
 
-## 반면교사
-- 매 스텝 torch.cat 누적(구 구현).
+## Anti-patterns
+- torch.cat accumulation at every step (old implementation).
 
-## 출처
+## Sources
 - https://github.com/pnnl/neuromancer/blob/3f71d76088711e181624d01d3063af38c5565260/src/neuromancer/system.py
 - https://github.com/pnnl/neuromancer/blob/3f71d76088711e181624d01d3063af38c5565260/src/neuromancer/loss.py
 - https://github.com/pnnl/neuromancer/blob/3f71d76088711e181624d01d3063af38c5565260/src/neuromancer/modules/solvers.py

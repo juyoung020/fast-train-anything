@@ -4,12 +4,12 @@ commit: 04c0c16f55253485b3f3575e642e73387a9f6d73
 analyzed: 2026-12-12
 domains: [gpu-kernels, ml-compiler, compiler-dsl, gpu-programming]
 relevance: core
-summary: 블록 단위 Python DSL 로 GPU 커널을 쓰면 MLIR 컴파일러가 coalescing·공유메모리 배치·소프트웨어 파이프라인·텐서코어 선택·워프 특화를 자동으로 해 주는 언어/컴파일러. 튜토리얼(행렬곱·융합 softmax·layernorm·FlashAttention)과 자동 튜너·벤치 유틸이 학습 커널 작성의 사실상 표준.
+summary: A language/compiler where, if you write GPU kernels in a block-level Python DSL, the MLIR compiler automatically does coalescing, shared-memory placement, software pipelining, tensor-core selection and warp specialization. The tutorials (matmul, fused softmax, layernorm, FlashAttention) and the auto-tuner and benchmark utilities are the de facto standard for writing training kernels.
 speed_claims: []
 techniques:
   - id: l2-tile-rasterization-swizzle
     new: false
-    name: GROUP_SIZE_M 묶음 프로그램 순서(그룹 래스터)로 L2 적중률 향상
+    name: Raise L2 hit rate with a GROUP_SIZE_M bundled program order (group raster)
     category: cache-blocking
     bottlenecks: [cache-miss, memory-bandwidth]
     evidence:
@@ -24,30 +24,30 @@ techniques:
       pid_n = (pid % num_pid_in_group) // group_size_m
     effect: null
     pitfalls:
-      - 마지막 그룹은 작을 수 있음(min 처리 필수)
-    training_use: Triton 으로 쓴 학습 GEMM·융합 커널에 그룹 래스터를 넣어 L2 재사용
+      - The last group may be small (min handling is mandatory)
+    training_use: Put group raster into training GEMMs and fused kernels written in Triton for L2 reuse
   - id: autotune-config-sweep
     new: false
-    name: "@triton.autotune — 문제 키별 Config(블록 크기·num_warps·num_stages) 측정·캐시, 가지치기 훅"
+    name: "@triton.autotune - measure and cache a Config (block size, num_warps, num_stages) per problem key, with a pruning hook"
     category: autotuning
     bottlenecks: [developer-time, low-occupancy]
     evidence:
       - path: python/triton/runtime/autotuner.py
         symbol: Autotuner.__init__ (prune_configs_by, perf_model, top_k, restore_value, reset_to_zero, cache_results)
       - path: python/tutorials/06-fused-attention.py
-        symbol: keep (causal 이면 BLOCK_M >= BLOCK_N 만)
+        symbol: keep (only BLOCK_M >= BLOCK_N if causal)
     excerpt: |
       @triton.autotune(configs=list(filter(keep, configs)),
                        key=["N_CTX", "HEAD_DIM", "FP8_OUTPUT", "warp_specialize"], ...)
       # prune_configs_by = {'perf_model': ..., 'top_k': ..., 'early_config_prune': ...}
     effect: null
     pitfalls:
-      - 제자리 갱신 커널은 restore_value/reset_to_zero 를 지정하지 않으면 튜닝 반복이 결과를 오염
-      - key 에 형상 인자를 너무 많이 넣으면 형상이 바뀔 때마다 재튜닝(학습 중 가변 길이 주의)
-    training_use: 가변 배치·시퀀스 길이를 버킷으로 묶어 key 로 쓰고 cache_results 로 재실행 시 재튜닝 제거
+      - In-place-update kernels have tuning iterations contaminate the result unless restore_value/reset_to_zero is specified
+      - Putting too many shape arguments in key means retuning whenever shapes change (beware of variable lengths during training)
+    training_use: Bucket variable batch and sequence lengths and use them as the key, and remove retuning on rerun with cache_results
   - id: online-softmax-flash-tiling
     new: false
-    name: 온라인 softmax(행 최대·합 누적 재스케일) 로 QK^T 를 HBM 에 쓰지 않는 타일 어텐션, exp2+log2e 스케일
+    name: Tiled attention that never writes QK^T to HBM using online softmax (row max and sum accumulation rescaling), exp2 + log2e scaling
     category: attention-kernels
     bottlenecks: [memory-bandwidth, activation-memory, memory-roundtrip]
     evidence:
@@ -63,27 +63,27 @@ techniques:
       acc = tl.dot(p.to(dtype), v, acc)
     effect: null
     pitfalls:
-      - exp 대신 exp2 를 쓰려면 스케일에 log2(e) 를 미리 곱해 FMA 한 번으로 합침
-      - 역전파는 logsumexp(M) 를 저장해 P 를 재계산해야 함
-    training_use: 긴 시퀀스·큰 관측 토큰의 트랜스포머 정책 학습에서 어텐션 메모리 O(N^2)→O(N)
+      - To use exp2 instead of exp, pre-multiply the scale by log2(e) to merge it into one FMA
+      - Backward must store logsumexp (M) and recompute P
+    training_use: In transformer-policy training with long sequences and large observation tokens, attention memory O(N^2) -> O(N)
   - id: mask-only-boundary-tiles
     new: false
-    name: 인과 마스크를 대각선 블록에만 적용(STAGE 분리) — 비대각 블록은 마스크 없는 빠른 경로
+    name: Apply the causal mask only to diagonal blocks (STAGE separation) - off-diagonal blocks take a fast path with no mask
     category: divergence
     bottlenecks: [instruction-throughput, branch-divergence]
     evidence:
       - path: python/tutorials/06-fused-attention.py
         symbol: _attn_fwd (STAGE & 1 / STAGE & 2)
     excerpt: |
-      if STAGE == 1:   lo, hi = 0, start_m * BLOCK_M                 # 완전 아래쪽 블록: 마스크 없음
-      elif STAGE == 2: lo, hi = start_m * BLOCK_M, (start_m + 1) * BLOCK_M   # 대각 블록만 tl.where 마스크
+      if STAGE == 1:   lo, hi = 0, start_m * BLOCK_M                 # fully lower block - no mask
+      elif STAGE == 2: lo, hi = start_m * BLOCK_M, (start_m + 1) * BLOCK_M   # diagonal block only - tl.where mask
     effect: null
     pitfalls:
-      - 대각 블록 처리에 BLOCK_M >= BLOCK_N 가정(keep 필터)
-    training_use: 패딩·종료 마스크가 있는 배치 커널도 경계 블록만 마스크 경로로 분리
+      - Assumes BLOCK_M >= BLOCK_N for diagonal-block handling (keep filter)
+    training_use: Even for batch kernels with padding and termination masks, separate only the boundary blocks into the mask path
   - id: occupancy-sized-persistent-grid
     new: false
-    name: 사전 컴파일로 레지스터·공유메모리 사용량을 읽어 occupancy 를 계산하고 그리드를 SM×occupancy 로 고정
+    name: Read register and shared-memory usage from a pre-compile to compute occupancy and fix the grid to SM x occupancy
     category: registers-occupancy
     bottlenecks: [low-occupancy, launch-overhead]
     evidence:
@@ -98,26 +98,26 @@ techniques:
       for row_idx in tl.range(row_start, n_rows, row_step, num_stages=num_stages): ...
     effect: null
     pitfalls:
-      - 장치별 레지스터 수(NUM_REGS)·공유메모리 한도를 런타임에 읽어야 이식 가능
-    training_use: 행 단위 커널(정규화·softmax·보상 계산)을 SM 수에 맞춘 지속 그리드로 돌려 launch·꼬리 비용 감소
+      - Per-device register count (NUM_REGS) and shared-memory limits must be read at run time to be portable
+    training_use: Run row-wise kernels (normalization, softmax, reward computation) on a persistent grid fitted to the SM count to cut launch and tail cost
   - id: multistage-async-copy-pipeline
     new: false
-    name: num_stages 로 컴파일러 소프트웨어 파이프라이너가 cp.async/TMA 다단 버퍼 생성
+    name: The compiler software pipeliner builds cp.async/TMA multi-stage buffers from num_stages
     category: async-pipelining
     bottlenecks: [memory-bandwidth, latency-bound]
     evidence:
       - path: lib/Dialect/TritonGPU/Transforms/Pipeliner/SoftwarePipeliner.cpp
         symbol: SoftwarePipeliner
       - path: lib/Dialect/TritonGPU/Transforms/Pipeliner/WGMMAPipeline.cpp
-        symbol: WGMMA 파이프라인
+        symbol: WGMMA pipeline
     excerpt: null
     effect: null
     pitfalls:
-      - stage 수를 늘리면 공유메모리가 늘어 동시 블록 수가 준다 — 튜너로 탐색
-    training_use: Triton 커널은 num_stages 를 튜닝 축에 넣어 메모리 지연 숨김을 컴파일러에 맡긴다
+      - Raising the stage count increases shared memory and reduces concurrent blocks - search with the tuner
+    training_use: Put num_stages on the tuning axis of Triton kernels and leave memory-latency hiding to the compiler
   - id: warp-specialized-pingpong
     new: false
-    name: tl.range(..., warp_specialize=True) — 컴파일러 자동 워프 특화(로드/MMA/softmax 분할)
+    name: tl.range(..., warp_specialize=True) - compiler automatic warp specialization (split into load/MMA/softmax)
     category: async-pipelining
     bottlenecks: [tensor-core-underuse, latency-bound]
     evidence:
@@ -126,16 +126,16 @@ techniques:
       - path: python/tutorials/06-fused-attention.py
         symbol: tl.range(lo, hi, BLOCK_N, warp_specialize=warp_specialize)
       - path: python/tutorials/gluon/08-warp-specialization.py
-        symbol: Gluon 수동 워프 특화
+        symbol: Gluon manual warp specialization
     excerpt: |
       for start_n in tl.range(lo, hi, BLOCK_N, warp_specialize=warp_specialize):
     effect: null
     pitfalls:
-      - Blackwell 에서 acc 재스케일을 두 절반으로 나눠야(split/join) 레지스터 압박 완화 — 튜토리얼 분기 참고
-    training_use: Hopper/Blackwell 에서 Triton 커널 루프에 warp_specialize 를 켜 보고 측정
+      - On Blackwell the acc rescale must be split into two halves (split/join) to ease register pressure - see the tutorial branch
+    training_use: On Hopper/Blackwell, try turning on warp_specialize in Triton kernel loops and measure
   - id: vectorized-128bit-loads
     new: false
-    name: Coalesce 패스가 축 정보(contiguity·divisibility)로 스레드당 128비트 벡터화 자동 선택
+    name: The Coalesce pass automatically picks 128-bit-per-thread vectorization from axis information (contiguity, divisibility)
     category: memory-layout
     bottlenecks: [uncoalesced-access, memory-bandwidth]
     evidence:
@@ -147,11 +147,11 @@ techniques:
       int maxVectorSize = 128 / getIntOrFloatOrPtrBitWidth(type.getElementType());
     effect: null
     pitfalls:
-      - 포인터 정렬·stride 가 16 배수임을 컴파일러가 모르면 스칼라 로드로 떨어짐 — tl.multiple_of 힌트나 정수 인자 16배수 특수화에 의존
-    training_use: 텐서 크기를 16 배수로 패딩해 Triton 이 벡터 로드를 고르게 한다
+      - If the compiler does not know pointer alignment and strides are multiples of 16, it falls back to scalar loads - depends on tl.multiple_of hints or specialization of integer arguments to multiples of 16
+    training_use: Pad tensor sizes to multiples of 16 so Triton picks vector loads
   - id: split-reduction-two-stage
     new: false
-    name: 기울기 열 합을 GROUP_SIZE_M 개 부분 버퍼에 잠금(atomic_cas)으로 누적 후 2단계 커널로 최종 합
+    name: Accumulate gradient column sums into GROUP_SIZE_M partial buffers under a lock (atomic_cas), then a final sum with a 2-stage kernel
     category: kernel-structure
     bottlenecks: [communication, memory-bandwidth]
     evidence:
@@ -164,11 +164,11 @@ techniques:
       tl.atomic_xchg(Lock, 0)
     effect: null
     pitfalls:
-      - 잠금 순서가 비결정적이라 FP 합 순서가 실행마다 달라짐(비트 재현성 깨짐)
-    training_use: 배치 축으로 파라미터 기울기를 모을 때 전역 atomic 경합 대신 그룹 부분합 + 최종 리덕션
+      - Lock order is nondeterministic so the FP sum order differs between runs (breaks bit reproducibility)
+    training_use: When gathering parameter gradients along the batch axis, use group partial sums + a final reduction instead of global atomic contention
   - id: l2-flush-before-timing
     new: false
-    name: 반복마다 L2 캐시 비우기 + 추정 시간 기반 warmup/반복 횟수 결정 + 분위수 보고
+    name: Flush the L2 cache every iteration + decide warmup/repeat counts from an estimated time + report quantiles
     category: measurement
     bottlenecks: [measurement-error]
     evidence:
@@ -182,12 +182,12 @@ techniques:
           start_event[i].record(); fn(); end_event[i].record()
     effect: null
     pitfalls:
-      - L2 를 비우지 않으면 작은 입력에서 HBM 대역폭을 넘는 가짜 속도가 나옴
-      - 짧은 커널은 launch 비용이 섞이므로 do_bench_cudagraph(그래프에 n_repeat 회 펼침) 사용
-    training_use: 커널 A/B 비교는 L2 flush + 분위수(0.2,0.5,0.8)로, 짧은 커널은 CUDA Graph 반복으로 잰다
+      - Without flushing L2, small inputs give fake speeds beyond HBM bandwidth
+      - Short kernels mix in launch cost so use do_bench_cudagraph (unrolled n_repeat times into a graph)
+    training_use: Do kernel A/B comparison with L2 flush + quantiles (0.2, 0.5, 0.8), and measure short kernels with CUDA Graph repetition
   - id: roofline-analysis
     new: false
-    name: 프로파일의 유용 FLOP·바이트 합으로 커널별 루프라인 위치 계산
+    name: Compute per-kernel roofline position from the profile's useful FLOP and byte sums
     category: diagnose
     bottlenecks: [measurement-error, compute-bound, memory-bandwidth]
     evidence:
@@ -196,14 +196,14 @@ techniques:
     excerpt: |
       bytes = int(useful["bytes"].sum())
       flops = int(sum(useful[[c for c in ["flops8", "flops16"] if c in useful.columns]].sum()))
-      time_ns = allops["time (ns)"].sum()      # 시간은 '유용하지 않은' 연산까지 포함
+      time_ns = allops["time (ns)"].sum()      # time includes even 'non-useful' operations
     effect: null
     pitfalls:
-      - 분모 시간에 부수 커널을 포함해야 실제 달성률이 과대평가되지 않음
-    training_use: 학습 스텝 커널마다 산술 강도와 달성 FLOP/s·GB/s 를 찍어 메모리형/계산형 병목을 분류
+      - The denominator time must include auxiliary kernels so achieved rate is not overestimated
+    training_use: Print arithmetic intensity and achieved FLOP/s and GB/s per training-step kernel to classify memory-bound versus compute-bound bottlenecks
   - id: split-k-stream-k
     new: false
-    name: SM 수 / 그리드 크기로 split_k 자동 결정(작은 K 는 회피)
+    name: Decide split_k automatically from the SM count / grid size (avoid for small K)
     category: kernel-structure
     bottlenecks: [low-occupancy, load-imbalance]
     evidence:
@@ -216,21 +216,21 @@ techniques:
       split_k = max(split_k, 1)
     effect: null
     pitfalls: []
-    training_use: 작은 배치 GEMM 은 그리드가 SM 보다 작을 때만 K 를 쪼갠다
+    training_use: For small-batch GEMMs, split K only when the grid is smaller than the SMs
 verification:
   - kind: unit
     path: python/test/unit
-    desc: 언어·컴파일러 단위 테스트, 튜토리얼은 torch 참조와 allclose 비교
+    desc: Language and compiler unit tests, tutorials compared with torch references by allclose
   - kind: other
     path: test/
-    desc: MLIR lit 테스트로 각 컴파일 패스 출력 IR 고정
+    desc: Pin the output IR of each compiler pass with MLIR lit tests
 benchmark_method:
-  - "triton.testing.do_bench: 5회로 시간 추정 → warmup 25ms/rep 100ms 분량 반복, 반복마다 L2 비움, 분위수 보고"
-  - "do_bench_cudagraph: n_repeat 회를 CUDA Graph 하나로 펼쳐 launch 비용 제거"
-  - "triton.testing.perf_report / Benchmark 로 형상 스윕 그래프"
+  - "triton.testing.do_bench - estimate time from 5 runs -> repeat for warmup 25ms/rep 100ms worth, flush L2 every iteration, report quantiles"
+  - "do_bench_cudagraph - unroll n_repeat runs into one CUDA Graph to remove launch cost"
+  - "Shape-sweep graphs with triton.testing.perf_report / Benchmark"
 anti_patterns:
-  - desc: 제자리 갱신 커널을 restore_value 없이 자동 튜닝하면 튜닝 반복이 결과를 망침
-    evidence: python/triton/runtime/autotuner.py (restore_value 문서)
+  - desc: Auto-tuning an in-place-update kernel without restore_value ruins results through tuning iterations
+    evidence: python/triton/runtime/autotuner.py (restore_value docs)
 notes:
-  - Gluon(python/tutorials/gluon) 은 레이아웃·TMA·wgmma·tcgen05·워프 특화를 수동으로 제어하는 저수준 Triton 방언
-  - triton_kernels 는 MoE matmul_ogs·mxfp 변환·swiglu·roofline 도구를 담은 실제 운용 커널 모음
+  - Gluon (python/tutorials/gluon) is a low-level Triton dialect that manually controls layout, TMA, wgmma, tcgen05 and warp specialization
+  - triton_kernels is a collection of production kernels with MoE matmul_ogs, mxfp conversion, swiglu and roofline tools

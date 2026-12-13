@@ -1,14 +1,16 @@
-# 남은 꼬리가 최소 청크의 절반보다 작아질 선택은 미뤄 작은 마지막 청크(모델 전환 비용) 방지 (`tail-aware-chunk-gating`)
+# Defer choices that would leave a tail under half the minimum chunk, avoiding a tiny last chunk (model switch cost) (`tail-aware-chunk-gating`)
 
-- 분류: `scheduling-batching`
-- 병목: `gpu-idle`, `launch-overhead`
-- 사용 저장소: 1개
+- Category: `scheduling-batching`
+- Bottleneck: `gpu-idle`, `launch-overhead`
+- Repositories: 1
 
-## 사례
+Also known as: Defer selections that would leave a remaining tail smaller than half the minimum chunk, avoiding a small last chunk (model-switch cost)
+
+## Cases
 
 ### [NVIDIA-NeMo/RL](../../analyses/NVIDIA-NeMo__RL.md)
 
-- 근거: [docs/design-docs/ppo-colocated-streaming.md · Tail-aware selection](https://github.com/NVIDIA-NeMo/RL/blob/8f1d9b8179da91c51474bf3703279e8e7821e5eb/docs/design-docs/ppo-colocated-streaming.md)
-- 학습에 쓰는 법: 스트리밍 처리에서 청크 수를 줄여 정책·가치 모델 교대 오버헤드를 아낀다
-- 함정: 최소값이 배치의 약 2/3 를 넘으면 사실상 항상 한 청크
+- Evidence: [docs/design-docs/ppo-colocated-streaming.md · Tail-aware selection](https://github.com/NVIDIA-NeMo/RL/blob/8f1d9b8179da91c51474bf3703279e8e7821e5eb/docs/design-docs/ppo-colocated-streaming.md)
+- Use in training: Reduce the chunk count in streaming to save policy/value model alternation overhead
+- Pitfalls: If the minimum exceeds about 2/3 of the batch, it is effectively always one chunk
 

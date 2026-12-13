@@ -1,19 +1,19 @@
-# AWQ — 채널 스케일 s = x_mean^r / w_mean^(1-r) 를 r 격자(기본 20점)로 탐색 (`awq-activation-aware-scale-search`)
+# AWQ: grid-search channel scale s = x_mean^r / w_mean^(1-r) over r (default 20 points) (`awq-activation-aware-scale-search`)
 
-- 분류: `quantization`
-- 병목: `memory-bandwidth`, `numerical-drift`, `wallclock-eval-cost`
-- 사용 저장소: 2개
+- Category: `quantization`
+- Bottleneck: `memory-bandwidth`, `numerical-drift`, `wallclock-eval-cost`
+- Repositories: 2
 
-다른 이름: AWQ — 채널 스케일 s = x_mean^r / w_mean^(1-r) 를 r 격자(기본 20점)로 탐색, 각 후보마다 Q(W·s)/s 로 부모 모듈 출력을 재계산해 FP16 출력과의 MSE 최소 선택 / 입력 채널 스케일 s = (평균 활성 크기)^α 를 α 20단계 격자로 탐색해 양자화 전후 블록 출력 MSE 최소 선택, 스케일은 앞 LayerNorm·선형층에 흡수
+Also known as: AWQ - search the channel scale s = x_mean^r / w_mean^(1-r) over an r grid (default 20 points), recomputing the parent module output as Q(W·s)/s for each candidate and choosing the minimum MSE against the FP16 output / Search the input-channel scale s = (mean activation magnitude)^alpha over a 20-step alpha grid, choosing the one that minimizes block-output MSE before/after quantization, and absorb the scale into the preceding LayerNorm/linear layer
 
-## 사례
+## Cases
 
 ### [mit-han-lab/llm-awq](../../analyses/mit-han-lab__llm-awq.md)
 
-- 근거: [awq/quantize/auto_scale.py · auto_scale_block._search_module_scale](https://github.com/mit-han-lab/llm-awq/blob/d6e797a42b9ef7778de8ee2352116e0f48a78d61/awq/quantize/auto_scale.py)
-- 학습에 쓰는 법: 정책을 저비트로 배포할 때 롤아웃 관측 분포로 보정한 활성 인지 스케일을 쓴다(역전파 없이 수 분)
-- 함정: 스케일을 앞 층(LayerNorm 가중치·이전 fc)에 흡수할 수 있는 구조에서만 추론 비용 0
-- 함정: 보정 데이터 분포가 실제와 다르면 스케일이 어긋난다
+- Evidence: [awq/quantize/auto_scale.py · auto_scale_block._search_module_scale](https://github.com/mit-han-lab/llm-awq/blob/d6e797a42b9ef7778de8ee2352116e0f48a78d61/awq/quantize/auto_scale.py)
+- Use in training: When deploying a policy at low bit width, use activation-aware scales calibrated on the rollout observation distribution (minutes, no backprop)
+- Pitfalls: Inference cost is 0 only in structures where the scale can be absorbed into the preceding layer (LayerNorm weight, previous fc)
+- Pitfalls: If the calibration data distribution differs from the real one, the scale is off
 
 ```
 x_max = get_act_scale(x)
@@ -28,11 +28,11 @@ for ratio in range(n_grid):
 
 ### [vllm-project/llm-compressor](../../analyses/vllm-project__llm-compressor.md)
 
-- 근거: [src/llmcompressor/modifiers/transform/awq/base.py · AWQModifier._compute_best_scale](https://github.com/vllm-project/llm-compressor/blob/3c8eed95b637159aa93d716eb859b8fb763c95b2/src/llmcompressor/modifiers/transform/awq/base.py)
-- 학습에 쓰는 법: 저비트 가중치 배포 전, 활성 크기에 비례한 채널 보호 스케일을 실제 출력 오차로 고른다
-- 함정: duo_scaling 은 채널별 양자화일 때만, 'both' 는 격자 절반씩
-- 함정: GQA 는 k/v 차원에 맞게 스케일 압축·확장 필요(_expand_scales_for_gqa)
-- 함정: 후보마다 관측기 통계를 지워야 이전 후보 범위가 섞이지 않음(delete_statistics)
+- Evidence: [src/llmcompressor/modifiers/transform/awq/base.py · AWQModifier._compute_best_scale](https://github.com/vllm-project/llm-compressor/blob/3c8eed95b637159aa93d716eb859b8fb763c95b2/src/llmcompressor/modifiers/transform/awq/base.py)
+- Use in training: Before deploying low-bit weights, choose channel-protecting scales proportional to activation magnitude by actual output error
+- Pitfalls: duo_scaling only for per-channel quantization, 'both' splits the grid in half each
+- Pitfalls: GQA needs scale compression and expansion to fit the k/v dimension (_expand_scales_for_gqa)
+- Pitfalls: Observer statistics must be cleared per candidate so earlier candidates' ranges do not mix (delete_statistics)
 
 ```
 if use_duo_scaling:

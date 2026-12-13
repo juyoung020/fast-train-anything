@@ -4,12 +4,12 @@ commit: 08d5f342b44e6d1f874a81ad51d34ee349633da4
 analyzed: 2026-12-12
 domains: [distributed-training, data-loading]
 relevance: partial
-summary: JAX 체크포인트·저장 라이브러리. 비동기 체크포인터는 장치→호스트 전송만 끝나면 학습을 돌려주고 커밋(파일 쓰기)은 백그라운드 스레드에서 기다리며, 복제된 샤드는 replica-parallel 로 복제본들이 축을 나눠 각자 일부만 쓰고, TensorStore OCDBT 로 작은 파일 수를 줄이며, 다계층(로컬 RAM/디스크 + 영구 저장) 긴급 체크포인트를 실험 기능으로 둔다.
+summary: JAX checkpointing/storage library. The async checkpointer returns control to training once device-to-host transfer finishes while a background thread awaits the commit (file writes); replicated shards use replica-parallel saving where replicas split an axis and each writes a part; TensorStore OCDBT reduces small file counts; multi-tier (local RAM/disk + persistent storage) emergency checkpoints are experimental.
 speed_claims: []
 techniques:
   - id: async-checkpoint-writer
     new: false
-    name: 저장 호출은 호스트 복사 후 즉시 반환, 커밋 future 는 백그라운드 스레드가 기다리고 장벽·원자적 이름 변경으로 완료
+    name: Save call returns right after host copy; a background thread waits on the commit future, finishing with a barrier and atomic rename
     category: postprocessing-reduction
     bottlenecks: [postprocessing-cost, gpu-idle]
     evidence:
@@ -21,11 +21,11 @@ techniques:
       commit_duration_secs = time.time() - thread_start_time
     effect: null
     pitfalls:
-      - 다음 저장 전에 이전 커밋이 끝나야 함(동시 두 개 금지), 완료 전 프로세스 종료 시 미완 체크포인트는 원자적 커밋 덕에 무시됨
-    training_use: JAX/Flax RL 학습에서 체크포인트를 학습 스텝과 겹친다
+      - The previous commit must finish before the next save (no two concurrent); if the process exits before completion, the incomplete checkpoint is ignored thanks to atomic commit
+    training_use: Overlap checkpoints with training steps in JAX/Flax RL training
   - id: replica-parallel-save
     new: false
-    name: 여러 장치에 복제된 샤드를 나눌 수 있는 축으로 복제본 수만큼 잘라 각 복제본이 조각 하나만 호스트로 옮겨 저장
+    name: Slice shards replicated across devices along a divisible axis by replica count so each replica moves only one piece to host and saves it
     category: postprocessing-reduction
     bottlenecks: [postprocessing-cost, pcie-transfer, load-imbalance]
     evidence:
@@ -38,12 +38,12 @@ techniques:
                           for axis_index, axis_size in enumerate(shard_shape))
     effect: null
     pitfalls:
-      - min_slice_bytes 보다 작은 조각이면 단일 복제본 저장으로 폴백(작은 I/O 다수 방지)
-      - pinned_host 메모리의 작은 배열은 슬라이스 시 멈춤 가능 — 1024 원소 배수·마지막 축 128 배수일 때만(임시 우회)
-    training_use: 데이터 병렬로 복제된 가중치 저장을 모든 GPU 가 1/N 씩 나눠 D2H·쓰기 시간을 1/N 로
+      - Falls back to single-replica saving if pieces are smaller than min_slice_bytes (avoids many small I/Os)
+      - Slicing small arrays in pinned_host memory may hang; only when multiple of 1024 elements and last axis multiple of 128 (temporary workaround)
+    training_use: Every GPU saves 1/N of data-parallel replicated weights, cutting D2H and write time to 1/N
   - id: multi-tier-emergency-checkpoint
     new: false
-    name: 자주 저장하는 로컬(호스트 RAM·로컬 디스크) 체크포인트와 드문 영구 저장 체크포인트를 분리, 장애 시 다른 슬라이스 복제본에서 복구
+    name: Separate frequent local (host RAM, local disk) checkpoints from rare persistent ones; on failure recover from another slice's replica
     category: postprocessing-reduction
     bottlenecks: [postprocessing-cost, straggler]
     evidence:
@@ -53,12 +53,12 @@ techniques:
         symbol: ReplicatorCheckpointManager
     effect: null
     pitfalls:
-      - 실험 기능(문서에 승인 없이 사용 금지 경고)
-    training_use: 긴 학습은 로컬 고빈도 + 원격 저빈도 2단 체크포인트로 저장 비용과 손실 시간을 함께 줄인다
+      - Experimental (docs warn against use without approval)
+    training_use: Long training uses two-tier checkpoints (frequent local + infrequent remote) to reduce both save cost and lost time
 verification:
   - kind: unit
     path: checkpoint/orbax/checkpoint
-    desc: 모듈별 *_test.py(추정)
+    desc: Per-module *_test.py (inferred)
 benchmark_method: []
 anti_patterns: []
 notes: []

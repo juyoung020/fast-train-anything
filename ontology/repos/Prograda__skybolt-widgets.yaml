@@ -4,11 +4,11 @@ commit: 5be89e3a384debb4787f43de8a7d1ba23b0d60dd
 analyzed: 2026-12-12
 domains: [visualization, dev-tooling]
 relevance: none
-summary: Skybolt 시뮬레이터용 Qt 위젯 모음(접이식 패널, 오류 로그, 리스트·속성 편집기, 타임라인·시간 제어). 수치·성능 코드 없음.
+summary: Collection of Qt widgets for the Skybolt simulator (collapsible panel, error log, list and property editors, timeline and time control). No numerical or performance code.
 speed_claims: []
 techniques: []
 verification: []
 benchmark_method: []
 anti_patterns: []
 notes:
-  - "none 사유: GUI 위젯 라이브러리, 시뮬·학습 고속화와 무관."
+  - "none reason: GUI widget library, unrelated to simulation/training speedup."

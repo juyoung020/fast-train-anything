@@ -1,19 +1,19 @@
-# bench 가 함수별로 원본 ns, 이식본 단독(port_ns) (`crossing-cost-split`)
+# bench reports per-function original ns and port-only (port_ns) (`crossing-cost-split`)
 
-- 분류: `measurement`
-- 병목: `launch-overhead`, `measurement-error`
-- 사용 저장소: 1개
+- Category: `measurement`
+- Bottleneck: `launch-overhead`, `measurement-error`
+- Repositories: 1
 
-다른 이름: bench 가 함수별로 원본 ns, 이식본 단독(port_ns), 경계 횡단(crossing_ns)을 나눠 '느린 이식 vs 비싼 횡단'을 구분하고 판정(ship/keep/speed up/port bigger)
+Also known as: bench splits per-function original ns, port alone (port_ns) and boundary crossing (crossing_ns) to distinguish 'slow port vs costly crossing' and gives a verdict (ship/keep/speed up/port bigger)
 
-## 사례
+## Cases
 
 ### [erkamyaman/rust-anything](../../analyses/erkamyaman__rust-anything.md)
 
-- 근거: [src/bench.rs · per_call / measure / explain_lines](https://github.com/erkamyaman/rust-anything/blob/3bccc0f4bd2af69c12e742b23e511aded533cb47/src/bench.rs), [src/harness.rs · BenchRow.port_ns / crossing_ns](https://github.com/erkamyaman/rust-anything/blob/3bccc0f4bd2af69c12e742b23e511aded533cb47/src/harness.rs)
-- 학습에 쓰는 법: 커널 시간과 호스트↔장치 동기화·런치 비용을 따로 재서 '커널을 더 빠르게'인지 '더 크게 묶기'인지 정한다
-- 함정: min_ms(기본 200ms) 동안 반복해 호출당 시간을 냄
-- 함정: load average 로 바쁜 기계면 경고, Node 버전이 engines 와 다르면 경고
+- Evidence: [src/bench.rs · per_call / measure / explain_lines](https://github.com/erkamyaman/rust-anything/blob/3bccc0f4bd2af69c12e742b23e511aded533cb47/src/bench.rs), [src/harness.rs · BenchRow.port_ns / crossing_ns](https://github.com/erkamyaman/rust-anything/blob/3bccc0f4bd2af69c12e742b23e511aded533cb47/src/harness.rs)
+- Use in training: Measure kernel time separately from host↔device sync and launch cost to decide between 'make the kernel faster' and 'batch larger'
+- Pitfalls: Repeats for min_ms (default 200ms) to get per-call time
+- Pitfalls: Warns if the machine is busy by load average, or if Node version differs from engines
 
 ```
 let with = per_call(cases, min, &call);

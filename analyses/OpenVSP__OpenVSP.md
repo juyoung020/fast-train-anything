@@ -1,27 +1,27 @@
 # OpenVSP/OpenVSP
 
-## 개요
-NASA 출신 파라메트릭 항공기 형상 도구(별 900, C++). 학습 고속화 관련 가치는 내장 공력 솔버 VSPAERO의 상호작용 계산 가속에 있다. 형상·GUI는 무관.
+## Overview
+A parametric aircraft geometry tool from NASA (900 stars, C++). Its value for training speedup lies in accelerating the interaction computation of the built-in aerodynamic solver VSPAERO. Geometry and GUI are irrelevant.
 
-## 속도 주장
-| 주장 | 출처 | 비고 |
+## Speed claims
+| Claim | Source | Notes |
 |---|---|---|
-| 없음 | - | - |
+| None | - | - |
 
-## 기법
-1. **응집 다중극(AGMP)** — `vsp_aero/Solver/VSP_Solver.C::CreateSurfaceVorticesInteractionList`: 거친 응집 레벨부터 스택 탐색, `FarAway_*(길이+중심오프셋) <= 거리`면 그 레벨 루프로 대표, 아니면 자식으로. 초음속은 FarAway 4배.
-2. **목록 고정** — `FreezeMultiPoleAtIteration_`.
-3. **행렬 없는 전처리 GMRES** — `GMRES_Solver(…, 3 outer, 500 restart …)`, 잔차 감소 0.1(후류 반복마다), MATCON 블록 전처리(`MatPrecon.C`) 또는 Jacobi.
-4. **OpenMP dynamic** — 상호작용 루프 전부 `schedule(dynamic)`, adjoint 누적은 배열 reduction.
-5. **adjoint 기울기** — `AdjointGradient.C`, TestCases에서 복소 단계와 대조.
+## Techniques
+1. **Agglomerated multipole (AGMP)**: `vsp_aero/Solver/VSP_Solver.C::CreateSurfaceVorticesInteractionList`: stack traversal from coarse agglomeration levels; if `FarAway_*(length + center offset) <= distance`, the level's loop represents it, otherwise go to children. Supersonic uses 4x FarAway.
+2. **List freezing**: `FreezeMultiPoleAtIteration_`.
+3. **Matrix-free preconditioned GMRES**: `GMRES_Solver(…, 3 outer, 500 restart …)`, residual reduction 0.1 (per wake iteration), MATCON block preconditioner (`MatPrecon.C`) or Jacobi.
+4. **OpenMP dynamic**: `schedule(dynamic)` on all interaction loops, array reduction for adjoint accumulation.
+5. **Adjoint gradient**: `AdjointGradient.C`, compared with complex step in TestCases.
 
-## 검증·측정
-- `src/vsp_aero/TestCases/*/TestIt`, 복소 단계 기울기 비교.
+## Verification and measurement
+- `src/vsp_aero/TestCases/*/TestIt`, complex-step gradient comparison.
 
-## 반면교사
-- 3.6만 줄 단일 파일.
+## Anti-patterns
+- Single file of 36 thousand lines.
 
-## 출처
+## Sources
 - https://github.com/OpenVSP/OpenVSP/blob/db456f703b28991c9fe269a393a297ef12c030aa/src/vsp_aero/Solver/VSP_Solver.C
 - https://github.com/OpenVSP/OpenVSP/blob/db456f703b28991c9fe269a393a297ef12c030aa/src/vsp_aero/Solver/MatPrecon.C
 - https://github.com/OpenVSP/OpenVSP/tree/db456f703b28991c9fe269a393a297ef12c030aa/src/vsp_aero/TestCases

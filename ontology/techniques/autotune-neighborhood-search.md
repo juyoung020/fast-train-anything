@@ -1,16 +1,18 @@
-# 새 크기 버킷의 autotune 은 이미 측정한 이웃 버킷 승자에서 파라미터 1~2개만 바꾼 후보만 측정 (`autotune-neighborhood-search`)
+# Autotune a new size bucket by measuring only candidates that change 1-2 parameters from measured neighbor-bucket winners (`autotune-neighborhood-search`)
 
-- 분류: `autotuning`
-- 병목: `developer-time`, `gpu-idle`, `straggler`
-- 사용 저장소: 1개
+- Category: `autotuning`
+- Bottleneck: `developer-time`, `gpu-idle`, `straggler`
+- Repositories: 1
 
-## 사례
+Also known as: Autotune for a new size bucket measures only candidates changing 1-2 parameters from already-measured neighbor bucket winners
+
+## Cases
 
 ### [axolotl-ai-cloud/axolotl](../../analyses/axolotl-ai-cloud__axolotl.md)
 
-- 근거: [src/axolotl/integrations/kernels/autotune_neighborhood.py · nearest_winner / _distance](https://github.com/axolotl-ai-cloud/axolotl/blob/7ac782c813ce9c17f1e30ed8bf9a4864ebbf1ee7/src/axolotl/integrations/kernels/autotune_neighborhood.py)
-- 학습에 쓰는 법: 입력 크기가 계속 바뀌는 커널(라우팅 행 수 등)의 런타임 튜닝 비용을 줄인다
-- 함정: NVFP4 변형은 전체 격자가 100개 넘는 후보 — 전부 재면 한 랭크씩 벤치마크하는 동안 EP 동료가 대기
+- Evidence: [src/axolotl/integrations/kernels/autotune_neighborhood.py · nearest_winner / _distance](https://github.com/axolotl-ai-cloud/axolotl/blob/7ac782c813ce9c17f1e30ed8bf9a4864ebbf1ee7/src/axolotl/integrations/kernels/autotune_neighborhood.py)
+- Use in training: Cut runtime tuning cost of kernels whose input sizes keep changing (routing row counts, etc.)
+- Pitfalls: NVFP4 variants have over 100 candidates in the full grid; measuring all makes EP peers wait while each rank benchmarks
 
 ```
 Winners barely move between buckets of the same (N, K) ... once an autotuner holds a winner

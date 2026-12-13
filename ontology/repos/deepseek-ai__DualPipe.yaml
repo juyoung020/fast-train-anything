@@ -4,12 +4,12 @@ commit: 030ce4325f4ebeb437da4ebc6d00a70469dd58ae
 analyzed: 2026-12-12
 domains: [distributed-training, llm-training]
 relevance: core
-summary: DeepSeek-V3의 양방향 파이프라인 병렬 스케줄 DualPipe와 V자형 DualPipeV 참조 구현(약 400줄). 정방향·역방향 청크를 서로 겹치고 가중치 기울기(W)를 지연 실행하는 제로버블 기법으로 버블을 (PP/2-1)(F&B+B-3W)로 줄인다.
+summary: Reference implementation (~400 lines) of DeepSeek-V3's bidirectional pipeline-parallel schedule DualPipe and V-shaped DualPipeV. Reduces bubbles to (PP/2-1)(F&B+B-3W) via zero-bubble techniques overlapping forward and backward chunks and deferring weight-gradient (W) computation.
 speed_claims: []
 techniques:
   - id: bidirectional-pipeline-overlap
     new: false
-    name: 양 끝에서 마이크로배치를 흘려 보내 한 랭크가 정방향 청크와 역방향 청크를 동시에 실행(overlapped_forward_backward)해 계산·통신 겹침
+    name: Feed microbatches from both ends so one rank runs a forward chunk and a backward chunk simultaneously (overlapped_forward_backward), overlapping compute and communication
     category: parallelism-model
     bottlenecks: [load-imbalance, communication]
     evidence:
@@ -23,14 +23,14 @@ techniques:
       # Step 3: nB1W1F1 (Use zero bubble)
       # Step 4 (Main step): nF0B1F1B0
       step_4 = num_chunks - num_ranks * 2 + rank + 1
-    effect: {claim: "버블 1F1B (PP-1)(F+B) → DualPipe (PP/2-1)(F&B+B-3W), 파라미터 2배, 활성 PP+1", source: README.md, conditions: "같은 PP 단계 수"}
+    effect: {claim: "Bubble 1F1B (PP-1)(F+B) → DualPipe (PP/2-1)(F&B+B-3W), 2x params, PP+1 activations", source: README.md, conditions: "Same PP stage count"}
     pitfalls:
-      - "실제 겹침 이득은 모듈별 overlapped_forward_backward 를 직접 구현해야 생긴다(README 주의)."
-      - "DualPipe는 파라미터 2배 — DualPipeV는 장치 수를 PP/2로 줄여 해결."
-    training_use: "MoE처럼 all-to-all 통신이 큰 모델에서 한 청크의 통신을 다른 청크의 계산 뒤에 숨긴다."
+      - "Real overlap gains require implementing per-module overlapped_forward_backward yourself (README note)."
+      - "DualPipe doubles parameters; DualPipeV fixes this by halving device count to PP/2."
+    training_use: "In models with heavy all-to-all like MoE, hide one chunk's communication behind another chunk's compute."
   - id: deferred-weight-grad
     new: false
-    name: 역전파를 입력 기울기(B)와 가중치 기울기(W)로 나누고 W 계산을 큐에 넣어 버블 자리에서 실행(제로버블)
+    name: Split backward into input grad (B) and weight grad (W), queue W and run it in bubble slots (zero bubble)
     category: async-pipelining
     bottlenecks: [load-imbalance]
     evidence:
@@ -43,13 +43,13 @@ techniques:
           cache: List[Callable] = []
           funcs_queue = queue.Queue()
     effect: null
-    pitfalls: ["W 지연 동안 활성·입력이 살아 있어야 해 메모리 증가."]
-    training_use: "파이프라인·다단 모델에서 다음 단계가 기다리는 dgrad만 먼저 보내고 wgrad는 빈 시간에."
+    pitfalls: ["Activations and inputs must stay alive during the W delay, increasing memory."]
+    training_use: "In pipelined or multi-stage models, send the dgrad the next stage waits on first, and do wgrad in idle time."
 verification:
   - kind: reference-parity
     path: examples/example_dualpipev.py
-    desc: 파이프라인 없이 계산한 손실·기울기와 DualPipeV 결과 비교 예제
+    desc: Example comparing loss and grads computed without pipelining against DualPipeV results
 benchmark_method: []
 anti_patterns: []
 notes:
-  - "DeepSpeed(deepspeed/runtime/pipe/dualpipev.py)에도 이식되어 있다."
+  - "Also ported to DeepSpeed (deepspeed/runtime/pipe/dualpipev.py)."

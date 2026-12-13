@@ -1,29 +1,29 @@
-# 가중치를 k-means 팔레트(LUT) + nbit 인덱스로 압축, 그룹별 팔레트 지원 (`weight-palettization-lut`)
+# Compress weights to k-means palette (LUT) + nbit indices, with per-group palettes (`weight-palettization-lut`)
 
-- 분류: `quantization`
-- 병목: `memory-bandwidth`, `memory-capacity`
-- 사용 저장소: 2개
+- Category: `quantization`
+- Bottleneck: `memory-bandwidth`, `memory-capacity`
+- Repositories: 2
 
-다른 이름: 학습 중(DKM)·학습 후 팔레트화 둘 다 제공, 그룹별 LUT
+Also known as: Compress weights to a k-means palette (LUT) + nbit indices, with per-group palettes / Provides both in-training (DKM) and post-training palettization, per-group LUTs
 
-## 사례
+## Cases
 
 ### [apple-aiml-research/ml-stable-diffusion](../../analyses/apple-aiml-research__ml-stable-diffusion.md)
 
-- 근거: [python_coreml_stable_diffusion/mixed_bit_compression_pre_analysis.py · fake_palettize](https://github.com/apple-aiml-research/ml-stable-diffusion/blob/ea2805dc1945be20561c77e5f6d1d9a5a637cda2/python_coreml_stable_diffusion/mixed_bit_compression_pre_analysis.py)
-- 효과: claim: 압축 가중치는 메모리에서 더 빨리 읽혀 대역폭 병목 층의 지연을 줄인다(iOS 17 JIT 해제); source: README.md; conditions: ANE, iOS 17/macOS 14, 런타임 just-in-time 해제
-- 학습에 쓰는 법: 배포 정책 가중치를 팔레트로 압축해 메모리 대역폭 병목 층을 빠르게
-- 함정: 6비트 미만은 미세조정 또는 MBP 필요(README 권고 최소 6비트)
+- Evidence: [python_coreml_stable_diffusion/mixed_bit_compression_pre_analysis.py · fake_palettize](https://github.com/apple-aiml-research/ml-stable-diffusion/blob/ea2805dc1945be20561c77e5f6d1d9a5a637cda2/python_coreml_stable_diffusion/mixed_bit_compression_pre_analysis.py)
+- Effect: claim: Compressed weights are read faster from memory, cutting latency of bandwidth-bound layers (iOS 17 JIT decompression); source: README.md; conditions: ANE, iOS 17/macOS 14, runtime just-in-time decompression
+- Use in training: Palettize deployed policy weights to speed up memory-bandwidth-bound layers
+- Pitfalls: Below 6 bits needs fine-tuning or MBP (README recommends at least 6 bits)
 
 ```
 lut, indices = _get_kmeans_lookup_table_and_weight(nbits, val)
 module.weight.data = torch.from_numpy(lut[indices]).reshape(val.shape).to(dtype)
-# out_ngroups > 1 이면 출력 채널 그룹마다 별도 LUT
+# if out_ngroups > 1, separate LUT per output-channel group
 ```
 
 ### [apple/coremltools](../../analyses/apple__coremltools.md)
 
-- 근거: [coremltools/optimize/torch/palettization/palettizer.py · DKMPalettizer](https://github.com/apple/coremltools/blob/a207b1a3452eafe02f2d870f486287834af2c82d/coremltools/optimize/torch/palettization/palettizer.py), [coremltools/optimize/torch/palettization/post_training_palettization.py · PostTrainingPalettizer](https://github.com/apple/coremltools/blob/a207b1a3452eafe02f2d870f486287834af2c82d/coremltools/optimize/torch/palettization/post_training_palettization.py)
-- 학습에 쓰는 법: 정책 학습 막바지에 미분 가능 k-means로 팔레트 압축을 함께 학습
-- 함정: 저비트(<4)는 학습 중 팔레트화(DKM)가 필요(ml-stable-diffusion README 권고와 같음)
+- Evidence: [coremltools/optimize/torch/palettization/palettizer.py · DKMPalettizer](https://github.com/apple/coremltools/blob/a207b1a3452eafe02f2d870f486287834af2c82d/coremltools/optimize/torch/palettization/palettizer.py), [coremltools/optimize/torch/palettization/post_training_palettization.py · PostTrainingPalettizer](https://github.com/apple/coremltools/blob/a207b1a3452eafe02f2d870f486287834af2c82d/coremltools/optimize/torch/palettization/post_training_palettization.py)
+- Use in training: Learn palette compression jointly with differentiable k-means at the end of policy training
+- Pitfalls: Low bits (<4) need in-training palettization (DKM) (same as ml-stable-diffusion README recommendation)
 

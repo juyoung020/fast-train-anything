@@ -1,54 +1,54 @@
-# deepseek-ai/DeepEP 분석
+# deepseek-ai/DeepEP analysis
 
-커밋 091d508330867de3e77c00c2c1afda14bb6e1219 (V2.6)
+Commit 091d508330867de3e77c00c2c1afda14bb6e1219 (V2.6)
 
-## 개요
-MoE 전문가 병렬 all-to-all(dispatch: 토큰을 전문가 GPU 로, combine: 결과를 원래 GPU 로 모아 가중합). V2 에서 NVSHMEM 백엔드를 버리고 **NCCL Gin**(장치측 통신 API)으로 갈아탔고, 커널은 **DeepJIT** 로 런타임 컴파일한다. 요구: Hopper 이상, NVLink(노드 내), RDMA(노드 간).
+## Overview
+MoE expert-parallel all-to-all (dispatch: tokens to the expert GPUs, combine: results gathered back to the original GPU with a weighted sum). V2 dropped the NVSHMEM backend and moved to **NCCL Gin** (a device-side communication API), and kernels are compiled at run time with **DeepJIT**. Requirements: Hopper or later, NVLink (intra-node), RDMA (inter-node).
 
-## 속도 주장
-현재 README 에 고정 수치 표 없음(V1 표는 V2.5 에서 문서와 함께 제거).
+## Speed claims
+The current README has no fixed numeric table (the V1 table was removed with its documentation in V2.5).
 
-## 기법
-### 1. GPU 가 직접 RDMA 발행 (gpu-initiated-rdma)
-`impls/ep/dispatch.cuh`: 워프 하나를 채널로 보고 `get_qp_mode` 로 QP 를 배정, `comm::NCCLGin` 객체로 `put`(데이터)·`put_value`(카운터)를 커널에서 바로 낸다. 호스트 프록시 스레드·커널 경계가 없어 지연이 작다.
+## Techniques
+### 1. GPU-initiated RDMA (gpu-initiated-rdma)
+`impls/ep/dispatch.cuh`: one warp is treated as a channel and assigned a QP with `get_qp_mode`; using the `comm::NCCLGin` object, `put` (data) and `put_value` (counters) are issued directly from the kernel. With no host proxy thread or kernel boundary, latency is small.
 
-### 2. TMA 대량 복사 + 캐시 힌트 (tma-cache-hint-evict-first)
+### 2. TMA bulk copy + cache hint (tma-cache-hint-evict-first)
 `common/ptx.cuh`:
 ```cpp
-// 적재: 곧 버려질 데이터 → L2 evict_first
+// load: data to be discarded soon → L2 evict_first
 cp.async.bulk.shared::cluster.global.mbarrier::complete_tx::bytes.L2::cache_hint
-// 저장: 곧 쓰일 데이터 → evict_normal
+// store: data to be used soon → evict_normal
 cp.async.bulk.global.shared::cta.bulk_group.L2::cache_hint
-// combine 감산은 TMA 감산 저장
+// combine subtraction uses TMA reduce-store
 cp.reduce.async.bulk.global.shared::cta.bulk_group.add.f32
 ```
-토큰 하나(hidden 바이트)를 공유메모리로 한 명령에 올리고 mbarrier 로 완료를 기다린다.
+One token (hidden bytes) is loaded into shared memory with a single instruction, and completion is awaited with an mbarrier.
 
-### 3. L1 미할당 비일관 적재 (l1-no-allocate-streaming-load)
-`ld.L1::no_allocate.L2::cache_hint.global.nc.v4.s32` — 한 번 읽는 데이터가 L1 을 오염시키지 않게. 신호는 `ld.acquire.sys` / `st.release.sys` / `red.release.sys.global.add` 로 메모리 순서를 최소 비용으로 보장.
+### 3. L1 no-allocate non-coherent load (l1-no-allocate-streaming-load)
+`ld.L1::no_allocate.L2::cache_hint.global.nc.v4.s32`: so that data read only once does not pollute L1. Signals use `ld.acquire.sys` / `st.release.sys` / `red.release.sys.global.add` to guarantee memory ordering at minimal cost.
 
-### 4. 워프 역할 분담 (warp-role-specialization)
-notify 워프는 토큰별 목적지 랭크 수를 세고 `warp_inclusive_sum` 으로 prefix sum 후 카운터를 원격에 쓴다. dispatch 워프는 동시에 토큰을 TMA 로 적재·전송.
+### 4. Warp role specialization (warp-role-specialization)
+The notify warp counts the number of destination ranks per token, does a prefix sum with `warp_inclusive_sum`, then writes the counters remotely. The dispatch warps load and send tokens with TMA at the same time.
 
-### 5. 해석적 SM·QP 수 (analytic-sm-qp-count)
-자동 튜닝 대신 토폴로지와 통신량으로 SM·QP 수를 계산(`get_theoretical_num_sms`). 통신이 SM 을 먹으므로 계산 커널 몫을 보장하려는 것.
+### 5. Analytic SM and QP counts (analytic-sm-qp-count)
+Instead of autotuning, the number of SMs and QPs is computed from topology and communication volume (`get_theoretical_num_sms`). Since communication consumes SMs, this is to guarantee the compute kernels their share.
 
-### 6. 지연 에필로그 겹치기 (deferred-epilogue-overlap) / FP8 dispatch (low-precision-communication)
-`defer_epilogue=True` + `async_with_compute_stream=True` → `EventOverlap` 반환, `.wait()` 에서 에필로그 실행. dispatch 는 FP8+스케일 튜플 입력 지원.
+### 6. Deferred epilogue overlap (deferred-epilogue-overlap) / FP8 dispatch (low-precision-communication)
+`defer_epilogue=True` + `async_with_compute_stream=True` → returns `EventOverlap`, and the epilogue runs in `.wait()`. dispatch supports FP8 + scale tuple input.
 
-### 7. JIT + 스필 거부 (nvrtc-runtime-cache)
-`EP_JIT_CHECK_NO_SPILLS`, `EP_JIT_CHECK_NO_LOCAL_MEMORY` 로 스필 있는 커널 자체를 거부할 수 있다 — 레지스터 수준 품질을 빌드 조건으로 만드는 좋은 예.
+### 7. JIT + spill rejection (nvrtc-runtime-cache)
+With `EP_JIT_CHECK_NO_SPILLS` and `EP_JIT_CHECK_NO_LOCAL_MEMORY`, a kernel with spills can itself be rejected: a good example of making register-level quality a build condition.
 
-## 검증
-tests/ep, tests/bucket 등 기능별 스크립트.
+## Verification
+Per-feature scripts such as tests/ep and tests/bucket.
 
-## 반면교사
-PyTorch 텐서 ↔ 통신 버퍼 복사(SM 낭비) — V2 에서 제거.
+## Anti-patterns
+Copies between PyTorch tensors and communication buffers (wasting SMs): removed in V2.
 
-## 학습에 쓰는 법
-소비자 GPU 단일 노드에서는 직접 못 쓰지만, (1) 크기가 데이터 의존인 통신은 장치측에서, (2) 큰 연속 이동은 TMA, (3) 일회성 적재는 L1 미할당, (4) 스필 0 을 빌드 게이트로 — 네 원리는 시뮬 커널에도 그대로 적용된다.
+## Use in training
+It cannot be used directly on a consumer-GPU single node, but four principles apply to simulation kernels as is: (1) communication whose size is data-dependent is done device-side, (2) large contiguous movement uses TMA, (3) one-time loads are L1 no-allocate, (4) zero spills as a build gate.
 
-## 출처
+## Sources
 - https://github.com/deepseek-ai/DeepEP/blob/091d508330867de3e77c00c2c1afda14bb6e1219/README.md
 - https://github.com/deepseek-ai/DeepEP/blob/091d508330867de3e77c00c2c1afda14bb6e1219/deep_ep/include/deep_ep/common/ptx.cuh
 - https://github.com/deepseek-ai/DeepEP/blob/091d508330867de3e77c00c2c1afda14bb6e1219/deep_ep/include/deep_ep/impls/ep/dispatch.cuh

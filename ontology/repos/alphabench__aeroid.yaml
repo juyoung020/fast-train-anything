@@ -4,12 +4,12 @@ commit: 3c876ee2068a672536b16abb009cce8c2c55052f
 analyzed: 2026-12-12
 domains: [system-identification, flight-dynamics, surrogate-uq]
 relevance: partial
-summary: 항공우주 시스템 식별·UQ 파이썬 패키지. 출력오차 최소제곱(scaled 파라미터, trf), EKF/UKF 필터오차 식별, Fisher 정보·Cramér–Rao, 앙상블 MCMC, D/A-최적 실험설계, JSBSim 등 어댑터. 선택적 JAX 경로는 제어 입력을 호스트에서 미리 보간한 고정 스텝 RK4 를 lax.scan+jit 하고 jacfwd 로 정확한 Jacobian 을 준다. 모든 알고리즘을 해석해에 고정한 검증표가 CI 게이트.
+summary: Python package for aerospace system identification and UQ. Output-error least squares (scaled parameters, trf), EKF/UKF filter-error identification, Fisher information and Cramer-Rao, ensemble MCMC, D/A-optimal experiment design, adapters such as JSBSim. Optional JAX path jits a fixed-step RK4 with lax.scan using control inputs pre-interpolated on the host and gives exact Jacobians via jacfwd. Validation table pinning every algorithm to analytical solutions is a CI gate.
 speed_claims: []
 techniques:
   - id: jit-whole-step
     new: false
-    name: 고정 스텝 RK4 롤아웃 전체를 lax.scan + jit, 스케일된 파라미터 벡터만 추적 인자
+    name: Entire fixed-step RK4 rollout under lax.scan + jit, with only the scaled parameter vector as traced argument
     category: jit-compilation
     bottlenecks: [python-overhead, recompilation]
     evidence:
@@ -23,12 +23,12 @@ techniques:
       self._jacobian = jax.jit(jax.jacfwd(outputs_fn))
     effect: null
     pitfalls:
-      - "(격자, x0, 출력) 조합마다 인스턴스를 새로 만들므로 그 조합이 바뀌면 재컴파일"
-      - "jax_enable_x64 를 켜지 않으면 jax.numpy 동역학이 numpy 경로에서 조용히 float32 로 계산된다(모듈 docstring 경고)"
-    training_use: 파라미터 식별·도메인 랜덤화 보정에서 시뮬 롤아웃을 파라미터 하나만 추적하는 jit 함수로 만들어 최적화기·샘플러 스텝마다 재사용한다.
+      - "A new instance is built per (grid, x0, output) combination, so changing that combination recompiles"
+      - "Without jax_enable_x64, jax.numpy dynamics silently compute in float32 on the numpy path (module docstring warning)"
+    training_use: In parameter identification and domain-randomization calibration, make the sim rollout a jit function tracing only parameters and reuse it every optimizer/sampler step.
   - id: host-precompute-stage-inputs
     new: false
-    name: RK4 각 단계의 시각·제어 입력을 호스트에서 미리 보간해 배열로 전달(jit 안 데이터 의존 분기 제거)
+    name: Pre-interpolate time and control inputs for each RK4 stage on the host and pass as arrays (removes data-dependent branches inside jit)
     category: divergence
     bottlenecks: [branch-divergence, recompilation]
     evidence:
@@ -40,10 +40,10 @@ techniques:
       stage_controls[k, i, stage] = interpolant(float(t_stage))
     effect: null
     pitfalls: []
-    training_use: 녹화된 조종 입력·바람 시계열을 쓰는 시뮬은 하위 스텝별 입력을 미리 펼쳐 커널/jit 안에서 탐색·보간 분기를 없앤다.
+    training_use: Sims using recorded pilot inputs or wind time series should pre-expand per-substep inputs to remove search/interpolation branches inside kernels/jit.
   - id: forward-mode-jacobian-few-params
     new: false
-    name: 파라미터 수가 적고 출력이 많은 잔차는 jacfwd(순방향)로 정확한 Jacobian
+    name: Exact Jacobian via jacfwd (forward mode) for residuals with few parameters and many outputs
     category: differentiation
     bottlenecks: [wallclock-eval-cost, numerical-drift]
     evidence:
@@ -54,11 +54,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "적응 적분기(solve_ivp) 결과와는 1e-4 상대 수준 차이(README). 거친 샘플링이면 substeps 를 올림"
-    training_use: 시뮬 파라미터 몇 개를 데이터에 맞출 때 유한차분 대신 순방향 AD Jacobian 으로 함수 평가 수와 잡음을 줄인다.
+      - "Differs from adaptive integrator (solve_ivp) results at ~1e-4 relative (README). Raise substeps for coarse sampling"
+    training_use: When fitting a few sim parameters to data, use forward-mode AD Jacobians instead of finite differences to cut function evaluations and noise.
   - id: decision-variable-scaling
     new: false
-    name: 파라미터를 초기값 크기로 나눈 무차원 공간에서 최적화(diff_step·경계도 같은 공간)
+    name: Optimize in a dimensionless space with parameters divided by initial magnitudes (diff_step and bounds in the same space)
     category: convergence-control
     bottlenecks: [ill-conditioning, iteration-count]
     evidence:
@@ -69,13 +69,13 @@ techniques:
       lower, upper = _scaled_bounds(names, bounds, reference)
       s0 = np.clip(theta0 / reference, lower, upper)
       options = {"method": "trf", "diff_step": 1e-4, "x_scale": 1.0}
-    effect: {claim: "×1000 크기 재매개변수화에도 결과 rel 1e-4 일치(스케일 불변 검사)", source: README.md, conditions: "Validated Accuracy 표"}
+    effect: {claim: "results match to rel 1e-4 even under x1000 reparameterization (scale-invariance check)", source: README.md, conditions: "Validated Accuracy table"}
     pitfalls:
-      - "초기값이 0 근처면 reference 가 1e-8 로 떨어져 스케일이 망가질 수 있다"
-    training_use: 시뮬 보정·시스템 식별에서 크기가 수십 배 다른 파라미터를 같은 스케일로 맞춰 최소제곱 수렴을 안정시킨다.
+      - "If an initial value is near 0, the reference drops to 1e-8 and can break scaling"
+    training_use: In sim calibration and system identification, bring parameters differing by orders of magnitude to the same scale to stabilize least-squares convergence.
   - id: svd-identifiability-truncation
     new: false
-    name: Jacobian SVD 로 조건수·약식별 방향을 찾아 공분산을 잘라내고 경고
+    name: Use Jacobian SVD to find condition number and weakly identifiable directions, truncate covariance, and warn
     category: problem-structure
     bottlenecks: [ill-conditioning, correctness-risk]
     evidence:
@@ -86,10 +86,10 @@ techniques:
       condition = float(singular_values[0] / smallest) if smallest > 0 else np.inf
     effect: null
     pitfalls: []
-    training_use: 도메인 랜덤화 범위를 데이터로 정할 때 데이터가 구분 못 하는 파라미터 조합을 먼저 찾아 고정하거나 묶는다.
+    training_use: When setting domain-randomization ranges from data, first find parameter combinations the data cannot distinguish and fix or tie them.
   - id: fisher-information-experiment-design
     new: false
-    name: Fisher 정보 log det(D-최적)·trace(A-최적)를 차분진화로 최대화해 다음 시험 기동 설계
+    name: Design the next test maneuver by maximizing Fisher information log det (D-optimal) / trace (A-optimal) with differential evolution
     category: gradient-free
     bottlenecks: [sample-efficiency, wallclock-eval-cost]
     evidence:
@@ -98,11 +98,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "후보 설계마다 민감도 롤아웃이 필요해 평가가 비싸다. seed 로 재현성 확보"
-    training_use: 실기·고비용 시뮬 데이터 수집에서 어떤 기동을 날릴지 정보량으로 골라 적은 시험으로 파라미터를 식별한다.
+      - "Each candidate design needs a sensitivity rollout, so evaluation is expensive. seed ensures reproducibility"
+    training_use: When collecting real-hardware or costly sim data, choose maneuvers by information content to identify parameters with fewer tests.
   - id: seeded-bit-reproducible-stochastic
     new: false
-    name: 모든 확률적 진입점에 seed, 고정 seed 면 비트 재현
+    name: seed on every stochastic entry point; fixed seed gives bitwise reproducibility
     category: verification
     bottlenecks: [correctness-risk, measurement-error]
     evidence:
@@ -111,20 +111,20 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 몬테카를로·MCMC·설계 최적화·합성 데이터에 seed 를 강제해 회귀 비교가 가능하게 한다.
+    training_use: Force seeds in Monte Carlo, MCMC, design optimization, and synthetic data so regression comparisons are possible.
 verification:
   - kind: reference-parity
     path: tests/test_autodiff.py
-    desc: JAX RK4 롤아웃을 solve_ivp 와 1e-7, JAX Jacobian 을 e^(-kt) 해석 민감도와 rel 1e-6 으로 대조
+    desc: Compare JAX RK4 rollout with solve_ivp at 1e-7, and JAX Jacobian with analytical e^(-kt) sensitivity at rel 1e-6
   - kind: unit
     path: tests/test_estimation.py
-    desc: 잡음 없는 데이터 진값 복원 rel 1e-4, 잡음 데이터 ±3σ 및 5%, 스케일 불변성
+    desc: True-value recovery from noise-free data at rel 1e-4, noisy data within +-3 sigma and 5%, scale invariance
   - kind: other
     path: README.md
-    desc: README 워크플로를 그대로 통합 테스트로 실행(문서-코드 불일치 방지), Validated Accuracy 표가 CI 게이트
+    desc: README workflows run verbatim as integration tests (prevents doc-code drift); Validated Accuracy table is a CI gate
 benchmark_method: []
 anti_patterns:
-  - desc: 앙상블 MCMC(Goodman–Weare)가 워커를 직렬 평가 — 반쪽 앙상블은 서로 독립이라 배치/vmap 가능한데 루프로 돈다
+  - desc: Ensemble MCMC (Goodman-Weare) evaluates walkers serially; half-ensembles are independent and could be batched/vmapped but run in a loop
     evidence: src/aeroid/inference.py
 notes:
-  - "JSBSim 어댑터는 reset_to_initial_conditions(0)+run_ic 로 상태와 시각을 완전 리셋해 '비트 동일 리셋'을 검증"
+  - "JSBSim adapter fully resets state and time with reset_to_initial_conditions(0)+run_ic, verifying a 'bitwise-identical reset'"

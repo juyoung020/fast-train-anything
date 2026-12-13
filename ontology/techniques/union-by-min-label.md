@@ -1,15 +1,17 @@
-# 돌을 놓을 때 인접 아군 체인 id 들을 최소 id 로 한 번에 재라벨(증분 union) — 매 스텝 연결 성분 재계산 없음 (`union-by-min-label`)
+# On stone placement relabel adjacent friendly chain ids to the min id at once (incremental union), no per-step connected-component recompute (`union-by-min-label`)
 
-- 분류: `problem-structure`
-- 병목: `algorithmic-complexity`, `branch-divergence`
-- 사용 저장소: 1개
+- Category: `problem-structure`
+- Bottleneck: `algorithmic-complexity`, `branch-divergence`
+- Repositories: 1
 
-## 사례
+Also known as: When placing a stone, relabel the adjacent friendly chain ids to the minimum id in one go (incremental union) - no recomputation of connected components every step
+
+## Cases
 
 ### [sotetsuk/pgx](../../analyses/sotetsuk__pgx.md)
 
-- 근거: [pgx/_src/games/go.py · _apply_action ("merge adjacent chains", smallest_id, jnp.where(mask, smallest_id, state.board))](https://github.com/sotetsuk/pgx/blob/87278d2d6e677fd87248c457207b59cfa42e578d/pgx/_src/games/go.py)
-- 학습에 쓰는 법: 연결 구조를 상태에 라벨로 저장해 두고 변경 지점 주변만 브로드캐스트 비교로 갱신
+- Evidence: [pgx/_src/games/go.py · _apply_action ("merge adjacent chains", smallest_id, jnp.where(mask, smallest_id, state.board))](https://github.com/sotetsuk/pgx/blob/87278d2d6e677fd87248c457207b59cfa42e578d/pgx/_src/games/go.py)
+- Use in training: Store connectivity as labels in the state and update by broadcast comparison only around the changed point
 
 ```
 smallest_id = jnp.min(jnp.where(should_merge, jnp.abs(tgt_ids), 9999))

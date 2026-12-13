@@ -1,14 +1,16 @@
-# 높은 우선순위 작업의 예약 시작을 늦추지 않는 범위에서 짧은 작업을 빈칸에 채우기 (`backfill-scheduling`)
+# Backfill short jobs into gaps without delaying reserved starts of higher-priority jobs (`backfill-scheduling`)
 
-- 분류: `scheduling-batching`
-- 병목: `load-imbalance`, `straggler`
-- 사용 저장소: 1개
+- Category: `scheduling-batching`
+- Bottleneck: `load-imbalance`, `straggler`
+- Repositories: 1
 
-## 사례
+Also known as: Fill gaps with short jobs without delaying the reserved start of high-priority jobs
+
+## Cases
 
 ### [SchedMD/slurm](../../analyses/SchedMD__slurm.md)
 
-- 근거: [src/plugins/sched/backfill/backfill.c · _add_reservation, node_space_map_t, _try_sched](https://github.com/SchedMD/slurm/blob/bcacf8794e2ac4e7d6219ba15550d08f8c017e26/src/plugins/sched/backfill/backfill.c)
-- 학습에 쓰는 법: GPU 클러스터에서 HPO·시드 스윕을 돌릴 때 짧은 시험 학습에 정확한 --time 을 주면 큰 학습 사이 빈 노드를 채워 대기 시간이 준다.
-- 함정: 작업 시간 제한(time limit)이 정확할수록 백필이 잘 된다 — 과대 신고하면 빈칸에 못 들어감(추정)
+- Evidence: [src/plugins/sched/backfill/backfill.c · _add_reservation, node_space_map_t, _try_sched](https://github.com/SchedMD/slurm/blob/bcacf8794e2ac4e7d6219ba15550d08f8c017e26/src/plugins/sched/backfill/backfill.c)
+- Use in training: When running HPO and seed sweeps on a GPU cluster, giving accurate --time to short trial runs fills idle nodes between large training jobs and cuts wait time.
+- Pitfalls: The more accurate the job time limit, the better the backfill works - over-stating prevents fitting into gaps (inferred)
 

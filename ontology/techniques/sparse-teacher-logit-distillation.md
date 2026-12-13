@@ -1,13 +1,15 @@
-# 증류 시 토큰당 교사 로짓 256개만 교사 확률로 샘플 (`sparse-teacher-logit-distillation`)
+# In distillation sample only 256 teacher logits per token by teacher probability (`sparse-teacher-logit-distillation`)
 
-- 분류: `training-loop`
-- 병목: `communication`, `memory-capacity`
-- 사용 저장소: 1개
+- Category: `training-loop`
+- Bottleneck: `communication`, `memory-capacity`
+- Repositories: 1
 
-## 사례
+Also known as: In distillation, sample only 256 teacher logits per token by teacher probability
+
+## Cases
 
 ### [ref/google](../../analyses/ref__google.md)
 
-- 근거: [https://arxiv.org/abs/2503.19786 · Section 2.2 Distillation](https://arxiv.org/abs/2503.19786)
-- 학습에 쓰는 법: 어휘가 큰 모델 증류 저장·전송 비용 절감
+- Evidence: [https://arxiv.org/abs/2503.19786 · Section 2.2 Distillation](https://arxiv.org/abs/2503.19786)
+- Use in training: Cut distillation storage and transfer cost for large-vocabulary models
 

@@ -1,15 +1,17 @@
-# 파라미터 시작은 64원소 정렬, 버킷 끝은 lcm(DP, 128[, 2^16])로 패딩해 DP 균등 분할과 NCCL 대역폭 확보 (`nccl-aligned-bucket-padding`)
+# Align parameter starts to 64 elements, pad bucket ends to lcm(DP, 128[, 2^16]) for even DP split and NCCL bandwidth (`nccl-aligned-bucket-padding`)
 
-- 분류: `memory-layout`
-- 병목: `communication`, `uncoalesced-access`
-- 사용 저장소: 1개
+- Category: `memory-layout`
+- Bottleneck: `communication`, `uncoalesced-access`
+- Repositories: 1
 
-## 사례
+Also known as: Align parameter starts to 64 elements and pad bucket ends to lcm(DP, 128[, 2^16]) to get an even DP split and NCCL bandwidth
+
+## Cases
 
 ### [NVIDIA/Megatron-LM](../../analyses/NVIDIA__Megatron-LM.md)
 
-- 근거: [megatron/core/optimizer/param_layout.py · pad_param_start / bucket_end_divisor](https://github.com/NVIDIA/Megatron-LM/blob/5dc6e1b14c65841679e3553ae4342781d56a219d/megatron/core/optimizer/param_layout.py)
-- 학습에 쓰는 법: 직접 짠 통신 버퍼도 정렬·DP 배수 패딩부터.
+- Evidence: [megatron/core/optimizer/param_layout.py · pad_param_start / bucket_end_divisor](https://github.com/NVIDIA/Megatron-LM/blob/5dc6e1b14c65841679e3553ae4342781d56a219d/megatron/core/optimizer/param_layout.py)
+- Use in training: Even hand-written communication buffers should start with alignment and DP-multiple padding.
 
 ```
 def bucket_end_divisor(data_parallel_world_size, pad_for_high_nccl_busbw):

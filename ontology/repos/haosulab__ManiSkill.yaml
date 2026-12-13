@@ -4,34 +4,34 @@ commit: 62ff3a5896b4d5b4cf0ac4c8d79afe600c9404a3
 analyzed: 2026-12-12
 domains: [rl-env, gpu-simulation, robotics]
 relevance: core
-summary: SAPIEN(PhysX GPU) 위의 조작 과제 벤치마크·프레임워크(ManiSkill3). 물리 상태를 PhysX CUDA 버퍼의 torch 뷰로 직접 읽고 쓰며, 스텝당 일괄 apply/fetch 한 번, 마스크 부분 리셋, GPU 병렬 렌더링으로 관측까지 GPU 에서 만든다.
+summary: Manipulation task benchmark/framework on SAPIEN (PhysX GPU) (ManiSkill3). Reads/writes physics state directly as torch views of PhysX CUDA buffers, one batched apply/fetch per step, masked partial resets, and GPU parallel rendering so observations are produced on GPU too.
 speed_claims:
   - quote: "On the high end you can collect RGBD + Segmentation data at 30,000+ FPS on a 4090 GPU"
     source: README.md
     hardware: RTX 4090
     precision: unknown
     scale: unknown
-    step_definition: "환경 스텝 + RGBD·분할 렌더(조건 미기재)"
+    step_definition: "env step + RGBD/segmentation render (conditions unspecified)"
     value: 30000
     unit: frames/s
     normalized: null
     caveats:
-      - 장면·해상도·env 수 미기재, 그림(benchmarking_results/rtx_4090)으로만 상세
+      - Scene, resolution and env count unspecified; details only in figures (benchmarking_results/rtx_4090)
   - quote: "Real2sim environments for scalably evaluating real-world policies 100x faster via GPU simulation."
     source: README.md
     hardware: unknown
     precision: unknown
     scale: unknown
-    step_definition: "정책 평가"
+    step_definition: "policy evaluation"
     value: 100
-    unit: x (실세계 평가 대비)
+    unit: x (vs real-world evaluation)
     normalized: null
     caveats:
-      - 비교 기준(실로봇 평가) 정의 모호
+      - Baseline (real-robot evaluation) definition is vague
 techniques:
   - id: zero-copy-sim-tensor-views
     new: false
-    name: PhysX GPU 버퍼(cuda_rigid_body_data 등)를 torch 텐서 뷰로 노출해 복사 없이 읽기·쓰기
+    name: Expose PhysX GPU buffers (cuda_rigid_body_data etc.) as torch tensor views for zero-copy read/write
     category: gpu-residency
     bottlenecks: [pcie-transfer, host-sync, memory-roundtrip]
     evidence:
@@ -44,11 +44,11 @@ techniques:
       pairwise_contact_impulses = query.cuda_impulses.torch().clone()
     effect: null
     pitfalls:
-      - 뷰는 다음 fetch 에서 덮어써지므로 보관하려면 clone
-    training_use: 관측·보상을 시뮬 메모리에서 바로 torch 연산으로, CPU 경유 없음
+      - Views are overwritten on the next fetch, so clone to keep
+    training_use: Compute observations/rewards with torch ops directly on sim memory, no CPU round trip
   - id: batched-apply-fetch-once
     new: false
-    name: 모든 물체·관절 상태를 스텝당 한 번 gpu_apply_* 묶음, 한 번 gpu_fetch_* 묶음으로 동기화하고 순서 위반은 assert
+    name: Sync all object/joint state with one gpu_apply_* batch and one gpu_fetch_* batch per step, asserting on order violations
     category: launch-sync
     bottlenecks: [launch-overhead, host-sync, correctness-risk]
     evidence:
@@ -61,12 +61,12 @@ techniques:
       # fetch: "Should only be called at most once per simulation step"
     effect: null
     pitfalls:
-      - apply 후 fetch 없이 다시 apply 하면 "디버그 불가능한 정의되지 않은 동작"(주석)
-      - 정적 물체가 없을 때만 해당 fetch 생략
-    training_use: 개체별 setter 대신 스텝 경계에서 일괄 동기화
+      - apply again after apply without fetch is "undebuggable undefined behavior" (comment)
+      - That fetch is skipped only when there are no static objects
+    training_use: Batch sync at step boundaries instead of per-object setters
   - id: mask-instead-of-branch
     new: false
-    name: env_idx 로 _reset_mask 를 세워 해당 env 만 재초기화(부분 리셋), 시드도 env 별 배치 RNG
+    name: Set _reset_mask from env_idx to reinitialize only those envs (partial reset), with per-env batched RNG seeds
     category: training-loop
     bottlenecks: [host-sync, tail-latency]
     evidence:
@@ -77,24 +77,24 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - numpy 기반 배치 RNG 는 GPU/CPU 시뮬 결과를 같게 하려는 것 — 대신 호스트 난수 생성 비용
-    training_use: 끝난 env 만 리셋하고 나머지는 계속 진행
+      - numpy-based batched RNG keeps GPU/CPU sim results identical, at the cost of host RNG generation
+    training_use: Reset only finished envs while the rest keep running
   - id: gpu-batched-rendering
     new: false
-    name: 모든 env 의 카메라를 GPU 배치 렌더(SAPIEN 래스터)로 한 번에, 포즈는 GPU 인덱스로 연결
+    name: Render all envs' cameras at once via GPU batch rendering (SAPIEN raster), poses linked by GPU index
     category: postprocessing-reduction
     bottlenecks: [gpu-idle, pcie-transfer, postprocessing-cost]
     evidence:
       - path: mani_skill/envs/scene.py
         symbol: _sapien_update_render (_setup_gpu_rendering, set_gpu_pose_batch_index)
     excerpt: null
-    effect: {claim: "RGBD+분할 30,000+ FPS", source: README.md, conditions: "RTX 4090, 조건 미기재"}
+    effect: {claim: "RGBD+segmentation 30,000+ FPS", source: README.md, conditions: "RTX 4090, conditions unspecified"}
     pitfalls:
-      - 레이트레이싱 병렬 모드 없음(래스터만) — Isaac Lab 과 비교 시 품질 차이 문서화
-    training_use: 픽셀 관측 RL 에서 렌더→관측 텐서를 GPU 에서 끝냄
+      - No ray-tracing parallel mode (raster only); quality difference vs Isaac Lab documented
+    training_use: In pixel-observation RL, finish render→observation tensors on GPU
   - id: gpu-memory-presizing
     new: false
-    name: PhysX GPU 메모리 설정(접촉·쌍 버퍼 용량)을 과제별 sim_config 로 미리 지정
+    name: Preset PhysX GPU memory config (contact/pair buffer capacity) per task via sim_config
     category: memory-layout
     bottlenecks: [memory-capacity, correctness-risk]
     evidence:
@@ -103,11 +103,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - 너무 작으면 접촉이 버려짐(PhysX 경고), 너무 크면 메모리 낭비
-    training_use: env 수를 늘릴 때 접촉 버퍼를 과제에 맞춰 늘림
+      - Too small drops contacts (PhysX warning), too large wastes memory
+    training_use: Grow contact buffers per task when scaling env count
   - id: measure-warmup-batch-sync
     new: false
-    name: Profiler 가 torch 동기화 후 시간·NVML GPU 메모리를 함께 기록하고 CSV 행을 갱신
+    name: Profiler records time after torch sync together with NVML GPU memory and updates CSV rows
     category: measurement
     bottlenecks: [measurement-error]
     evidence:
@@ -116,12 +116,12 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 처리량과 GPU 메모리를 같이 보고(리플레이 버퍼 여유 판단)
+    training_use: Report throughput and GPU memory together (to judge replay buffer headroom)
 verification: []
 benchmark_method:
-  - "CartPole Balance 로 Isaac Lab 과 FPS-env수 곡선 비교, GPU 메모리 표기(docs performance_benchmarking.md), 스크립트 mani_skill/examples/benchmarking"
+  - "CartPole Balance FPS-vs-env-count curves compared with Isaac Lab, GPU memory noted (docs performance_benchmarking.md), scripts in mani_skill/examples/benchmarking"
 anti_patterns:
-  - desc: apply/fetch 순서를 어기면 디버그 불가능한 상태 손상 — assert 로 막음
+  - desc: Violating apply/fetch order causes undebuggable state corruption; prevented by assert
     evidence: mani_skill/envs/scene.py
 notes:
-  - "비교가 래스터(ManiSkill) vs 레이트레이싱(Isaac Lab)이라 공정하지 않다고 문서가 스스로 밝힘"
+  - "docs themselves state the comparison is unfair since it is raster (ManiSkill) vs ray tracing (Isaac Lab)"

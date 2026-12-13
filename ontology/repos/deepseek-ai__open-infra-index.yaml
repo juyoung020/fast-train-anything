@@ -4,22 +4,22 @@ commit: 56d86855fcf6e08fdfd45ce6280bd24322c93351
 analyzed: 2026-12-12
 domains: [education-reference, llm-inference, distributed-training]
 relevance: partial
-summary: 2025-02 오픈소스 주간 목차와 Day 6 V3/R1 추론 시스템 개요(교차 노드 EP, 이중 마이크로배치 겹침, 3종 부하 분산, 운영 통계). Fire-Flyer(SC24)·ISCA25 논문 링크.
+summary: Index of the 2025-02 open-source week and the Day 6 V3/R1 inference system overview (cross-node EP, dual micro-batch overlap, 3 load balancers, production stats). Links to Fire-Flyer (SC24) and ISCA25 papers.
 speed_claims:
   - quote: "Each H800 node delivers an average throughput of ~73.7k tokens/s input (including cache hits) during prefilling or ~14.8k tokens/s output during decoding."
     source: 202502OpenSourceWeek/day_6_one_more_thing_deepseekV3R1_inference_system_overview.md
-    hardware: H800 x8 노드
+    hardware: H800 x8 nodes
     precision: mixed
-    scale: "운영 24시간 평균 226.75 노드"
-    step_definition: "운영 서비스"
+    scale: "Production 24-hour average of 226.75 nodes"
+    step_definition: "Production service"
     value: 14800
     unit: tokens/s/node
     normalized: null
-    caveats: ["입력 608B 중 342B(56.3%) 디스크 KV 캐시 적중"]
+    caveats: ["342B of 608B input tokens (56.3%) hit the on-disk KV cache"]
 techniques:
   - id: attention-dp-moe-ep
     new: false
-    name: 어텐션·공유 전문가는 DP, 라우팅 전문가는 교차 노드 EP(프리필 EP32, 디코드 EP144)로 나눠 전문가당 배치를 키움
+    name: DP for attention and shared experts, cross-node EP for routed experts (prefill EP32, decode EP144) to increase per-expert batch size
     category: parallelism-model
     bottlenecks: [memory-bandwidth, communication]
     evidence:
@@ -27,11 +27,11 @@ techniques:
         symbol: "Large-scale Cross-node Expert Parallelism"
     excerpt: null
     effect: null
-    pitfalls: ["DP 인스턴스 간 부하 분산이 필수(프리필·디코드·EP 분산기 3종)."]
-    training_use: "희소 MoE는 EP를 넓혀 전문가당 배치를 늘려야 GEMM 효율이 난다."
+    pitfalls: ["Load balancing across DP instances is required (3 balancers for prefill, decode, EP)."]
+    training_use: "Sparse MoE needs wider EP to grow per-expert batch for GEMM efficiency."
   - id: dual-microbatch-comm-overlap
     new: false
-    name: 프리필은 마이크로배치 2개 교대, 디코드는 어텐션을 두 단계로 쪼갠 5단 파이프라인으로 통신을 숨김
+    name: Prefill alternates two micro-batches; decode splits attention into two stages for a 5-stage pipeline that hides communication
     category: communication-overlap
     bottlenecks: [communication]
     evidence:
@@ -40,10 +40,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: "단계 길이가 불균형하면 단계를 더 쪼개 파이프라인을 맞춘다."
+    training_use: "If stage lengths are unbalanced, split stages further to balance the pipeline."
   - id: prefill-decode-disaggregation
     new: false
-    name: 프리필과 디코드를 다른 인스턴스·다른 병렬도로 분리
+    name: Separate prefill and decode into different instances with different parallelism
     category: scheduling-batching
     bottlenecks: [tail-latency, load-imbalance]
     evidence:
@@ -52,9 +52,9 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: "RL 롤아웃 생성 서버에서도 TTFT·TBT 를 따로 최적화."
+    training_use: "Optimize TTFT and TBT separately in RL rollout generation servers too."
 verification: []
 benchmark_method: []
 anti_patterns: []
 notes:
-  - "주간 하드웨어 재배치: 낮에는 추론 전 노드, 밤에는 추론 노드를 줄여 연구·학습에 배정."
+  - "Daily hardware reallocation: all nodes serve inference by day; at night inference nodes are reduced and assigned to research/training."

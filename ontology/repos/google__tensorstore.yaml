@@ -6,12 +6,12 @@ domains:
 - data-loading
 - dev-tooling
 relevance: partial
-summary: C++ 다차원 배열 저장 라이브러리(zarr/N5, GCS/S3). 비동기 API, 청크 캐시 풀, 동시성 한도 컨텍스트, OCDBT(여러 쓰기를 소수 파일로 묶는 B+트리 KV) — Orbax 체크포인트 백엔드.
+summary: C++ multidimensional array storage library (zarr/N5, GCS/S3). Async API, chunk cache pool, concurrency-limit contexts, OCDBT (B+tree KV bundling many writes into few files); Orbax checkpoint backend.
 speed_claims: []
 techniques:
 - id: ocdbt-aggregated-checkpoint-files
   new: false
-  name: 배치 쓰기를 하나의 버전으로 묶어 작은 객체 수천 개 대신 큰 데이터 파일+B+트리 인덱스로
+  name: Group batched writes into one version as large data files + B+tree index instead of thousands of small objects
   category: data-pipeline
   bottlenecks:
   - serialization
@@ -23,10 +23,10 @@ techniques:
     symbol: BtreeWriter
   effect: null
   pitfalls: []
-  training_use: 체크포인트 저장 QPS·지연 감소
+  training_use: Lower checkpoint save QPS and latency
 - id: async-checkpoint-writer
   new: false
-  name: 비동기 읽기/쓰기 + cache_pool·data_copy_concurrency 컨텍스트로 동시성 제한
+  name: Async read/write + concurrency limits via cache_pool and data_copy_concurrency contexts
   category: data-pipeline
   bottlenecks:
   - serialization
@@ -37,7 +37,7 @@ techniques:
     symbol: AsyncCache
   effect: null
   pitfalls: []
-  training_use: 체크포인트 I/O 를 학습과 겹침
+  training_use: Overlap checkpoint I/O with training
 verification: []
 benchmark_method: []
 anti_patterns: []

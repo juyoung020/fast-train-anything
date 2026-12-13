@@ -1,23 +1,23 @@
-# 원본(CSV·엑셀 등)을 한 번 Parquet 로 변환, 있으면 건너뜀, 압축은 lz4(속도)/zstd(크기) 선택 (`convert-once-columnar-cache`)
+# Convert sources (CSV, Excel) to Parquet once, skip if present, compress with lz4 (speed) or zstd (size) (`convert-once-columnar-cache`)
 
-- 분류: `preprocessing-reduction`
-- 병목: `dataloader-stall`, `preprocessing-cost`, `serialization`
-- 사용 저장소: 2개
+- Category: `preprocessing-reduction`
+- Bottleneck: `dataloader-stall`, `preprocessing-cost`, `serialization`
+- Repositories: 2
 
-다른 이름: VAE latent·텍스트 임베딩을 미리 계산해 tfrecord 로 캐시(load_tfrecord_cached)
+Also known as: Convert raw data (CSV, Excel, etc.) to Parquet once, skip if present; compression lz4 (speed) or zstd (size) / Precompute VAE latents and text embeddings and cache them as tfrecord (load_tfrecord_cached)
 
-## 사례
+## Cases
 
 ### [AI-Hypercomputer/maxdiffusion](../../analyses/AI-Hypercomputer__maxdiffusion.md)
 
-- 근거: [README.md · load_tfrecord_cached=True](https://github.com/AI-Hypercomputer/maxdiffusion/blob/b77ecf7db673a09846ea05dbfe033bfb412e6f64/README.md), [src/maxdiffusion/pedagogical_examples/dataset_tf_cache_to_tfrecord.py · cache to tfrecord](https://github.com/AI-Hypercomputer/maxdiffusion/blob/b77ecf7db673a09846ea05dbfe033bfb412e6f64/src/maxdiffusion/pedagogical_examples/dataset_tf_cache_to_tfrecord.py)
-- 학습에 쓰는 법: 고정 인코더 출력은 한 번만 계산해 저장
+- Evidence: [README.md · load_tfrecord_cached=True](https://github.com/AI-Hypercomputer/maxdiffusion/blob/b77ecf7db673a09846ea05dbfe033bfb412e6f64/README.md), [src/maxdiffusion/pedagogical_examples/dataset_tf_cache_to_tfrecord.py · cache to tfrecord](https://github.com/AI-Hypercomputer/maxdiffusion/blob/b77ecf7db673a09846ea05dbfe033bfb412e6f64/src/maxdiffusion/pedagogical_examples/dataset_tf_cache_to_tfrecord.py)
+- Use in training: Compute frozen-encoder outputs once and store them
 
 ### [ImperialCollegeLondon/PyProBE](../../analyses/ImperialCollegeLondon__PyProBE.md)
 
-- 근거: [pyprobe/cyclers/basecycler.py · BaseCycler.process](https://github.com/ImperialCollegeLondon/PyProBE/blob/755bb00aa883f3b0cbaf3c225a975701fdcb08ca/pyprobe/cyclers/basecycler.py)
-- 학습에 쓰는 법: 롤아웃·로그 데이터를 열 지향 Parquet 캐시로 한 번 바꿔 두고 학습 때 scan 으로 읽는다.
-- 함정: 원본이 바뀌어도 출력 파일이 있으면 건너뜀(overwrite_existing 필요)
+- Evidence: [pyprobe/cyclers/basecycler.py · BaseCycler.process](https://github.com/ImperialCollegeLondon/PyProBE/blob/755bb00aa883f3b0cbaf3c225a975701fdcb08ca/pyprobe/cyclers/basecycler.py)
+- Use in training: Convert rollout/log data once into a columnar Parquet cache and read it with scan during training.
+- Pitfalls: skips if the output exists even when the source changed (needs overwrite_existing)
 
 ```
 compression_dict = {"uncompressed": "uncompressed", "performance": "lz4", "file size": "zstd"}

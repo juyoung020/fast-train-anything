@@ -1,24 +1,24 @@
-# thu-ml/SageAttention 분석
+# thu-ml/SageAttention analysis
 
-## 개요
-INT8/FP8 양자화 어텐션(SageAttention 1/2/2++). 추론용이지만 저정밀 행렬곱의 정확도 보정(평활화, 2단 누산, 조각 단위 스케일)이 학습 커널에도 쓰인다. 읽은 커밋 `eed55af`.
+## Overview
+INT8/FP8 quantized attention (SageAttention 1/2/2++). It is for inference, but the accuracy corrections for low-precision matrix multiplication (smoothing, two-stage accumulation, per-fragment scales) are also useful for training kernels. Commit read `eed55af`.
 
-## 속도 주장
-| 주장 | 출처 |
+## Speed claims
+| Claim | Source |
 |---|---|
-| RTX5090 560T, FA2 의 2.7배 | README.md |
-| Hopper 에서 FA3-FP8 과 같은 속도, 더 나은 정확도 | README.md |
+| RTX5090 560T, 2.7x FA2 | README.md |
+| Same speed as FA3-FP8 on Hopper, with better accuracy | README.md |
 
-## 기법
-1. **smooth-K** (`sageattention/core.py`) — `km = k.mean(seq)` 를 빼고 INT8. softmax 행 이동 불변 → 출력 동일, LSE 만 보정.
-2. **2단 누산** — FP8 PV MMA 누산기가 부정확한 sm89 는 `fp32+fp16`, sm90 은 `fp32+fp32`, sm120 은 정확해서 단순.
-3. **워프/스레드 단위 스케일** — 역양자화를 레지스터에서.
-4. **아키텍처별 경로** 자동 선택.
+## Techniques
+1. **smooth-K** (`sageattention/core.py`): subtract `km = k.mean(seq)` and then INT8. The softmax is invariant to a row shift → the output is identical, and only the LSE is corrected.
+2. **Two-stage accumulation**: on sm89, where the FP8 PV MMA accumulator is inaccurate, `fp32+fp16`; on sm90, `fp32+fp32`; sm120 is accurate so it is simple.
+3. **Warp/thread-level scales**: dequantization in registers.
+4. **Automatic selection of the architecture-specific path**.
 
-## 학습에 쓰는 법
-FP8/INT8 학습 GEMM 에 결과 불변 이동(평균 빼기) 으로 범위 축소, 하드웨어 누산 정밀도 확인 후 승격.
+## Use in training
+For FP8/INT8 training GEMMs, reduce the range with a result-preserving shift (subtracting the mean), and promote after checking the hardware accumulation precision.
 
-## 출처
+## Sources
 - https://github.com/thu-ml/SageAttention/blob/eed55afe8c3213a2e32a7d6aec150fd79d6e49f5/sageattention/core.py
 - https://github.com/thu-ml/SageAttention/blob/eed55afe8c3213a2e32a7d6aec150fd79d6e49f5/csrc/qattn/qk_int_sv_f8_cuda_sm89.cuh
 - https://github.com/thu-ml/SageAttention/blob/eed55afe8c3213a2e32a7d6aec150fd79d6e49f5/README.md

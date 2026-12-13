@@ -4,51 +4,51 @@
 - commit: `437d680e521873bb5971067148a69587790da853`
 - relevance: core
 
-## 개요
+## Overview
 
-Meta 연구용 최소 LLM 학습 코드. FSDP2+compile+Float8+연산 단위 선택적 재계산, 다중 프로세스 데이터 선읽기, 커스텀 CUDA 스캔을 torch.compile 친화적으로 감싸는 법, MFU/HFU 자동 프로파일.
+Meta's minimal LLM training code for research. FSDP2 + compile + Float8 + per-operation selective recomputation, multi-process data prefetching, how to wrap custom CUDA scans in a torch.compile-friendly way, and automatic MFU/HFU profiling.
 
-## 기법
+## Techniques
 
-### selective-activation-recompute — 연산 단위 SAC 정책 — mm·_scaled_mm·플래시 어텐션·reduce_scatter 출력만 저장(MUST_SAVE), 나머지는 재계산
+### selective-activation-recompute — per-operation SAC policy: save only mm, _scaled_mm, flash attention and reduce_scatter outputs (MUST_SAVE) and recompute the rest
 
-- 분류 `memory-saving`, 병목 activation-memory
-- 근거: [lingua/distributed.py · default_no_recompute_ops / get_default_policy](https://github.com/facebookresearch/lingua/blob/437d680e521873bb5971067148a69587790da853/lingua/distributed.py)
+- Category `memory-saving`, Bottleneck activation-memory
+- Evidence: [lingua/distributed.py · default_no_recompute_ops / get_default_policy](https://github.com/facebookresearch/lingua/blob/437d680e521873bb5971067148a69587790da853/lingua/distributed.py)
 
 ```
 return (CheckpointPolicy.MUST_SAVE if func in no_recompute_ops
         else CheckpointPolicy.PREFER_RECOMPUTE)
 ```
-- 학습에 쓰는 법: 비싼 GEMM·어텐션·통신 결과만 남기고 원소별 연산은 다시 계산해 메모리를 줄인다.
+- Use in training: keep only the expensive GEMM, attention and communication results and recompute elementwise operations to reduce memory.
 
-### custom-op-fake-for-compile — 외부 CUDA 커널을 torch.library.custom_op + register_fake 로 감싸 torch.compile 그래프 끊김 없이 사용
+### custom-op-fake-for-compile — wrap an external CUDA kernel with torch.library.custom_op + register_fake and use it with no torch.compile graph breaks
 
-- 분류 `jit-compilation`, 병목 python-overhead, recompilation
-- 근거: [apps/fastRNN/component/compilable_scan.py · scan_fwd / _scan_fwd_fake](https://github.com/facebookresearch/lingua/blob/437d680e521873bb5971067148a69587790da853/apps/fastRNN/component/compilable_scan.py)
+- Category `jit-compilation`, Bottleneck python-overhead, recompilation
+- Evidence: [apps/fastRNN/component/compilable_scan.py · scan_fwd / _scan_fwd_fake](https://github.com/facebookresearch/lingua/blob/437d680e521873bb5971067148a69587790da853/apps/fastRNN/component/compilable_scan.py)
 
 ```
 @torch.library.custom_op("scan::scan_fwd", mutates_args=(), device_types="cuda")
 @scan_fwd.register_fake
 ```
-- 함정: fake 함수의 출력 모양·dtype이 실제와 다르면 컴파일 결과가 틀린다
-- 학습에 쓰는 법: 직접 짠 커널(스캔·충돌 등)을 compile 된 학습 스텝에 넣을 때.
+- Pitfalls: if the output shape or dtype of the fake function differs from the real one, the compiled result is wrong
+- Use in training: when putting a hand-written kernel (scan, collision, etc.) into a compiled training step.
 
-### zero-redundancy-optimizer — 층마다 fully_shard, 마지막 층만 reshard_after_forward=False
+### zero-redundancy-optimizer — fully_shard per layer, with reshard_after_forward=False only on the last layer
 
-- 분류 `parallelism-data`, 병목 memory-capacity, communication
-- 근거: [lingua/distributed.py · default_fsdp_grouping_plan](https://github.com/facebookresearch/lingua/blob/437d680e521873bb5971067148a69587790da853/lingua/distributed.py)
-- 학습에 쓰는 법: 마지막 층은 역전파 첫 단계에서 바로 다시 쓰므로 다시 모으지 않는다.
+- Category `parallelism-data`, Bottleneck memory-capacity, communication
+- Evidence: [lingua/distributed.py · default_fsdp_grouping_plan](https://github.com/facebookresearch/lingua/blob/437d680e521873bb5971067148a69587790da853/lingua/distributed.py)
+- Use in training: the last layer is reused right away at the first step of backward, so it is not gathered again.
 
-### async-prefetch-overlap — 읽기→소스 샘플→토큰화→고정 길이 패킹→배치 선읽기를 별도 프로세스(Queue)로, 재개 가능한 상태 저장
+### async-prefetch-overlap — read → source sampling → tokenization → fixed-length packing → batch prefetching in a separate process (Queue), with resumable state saving
 
-- 분류 `data-pipeline`, 병목 dataloader-stall, preprocessing-cost
-- 근거: [lingua/data.py · pack_tokens / prefetch_data_loader (multiprocessing Process, Queue)](https://github.com/facebookresearch/lingua/blob/437d680e521873bb5971067148a69587790da853/lingua/data.py)
-- 학습에 쓰는 법: 토큰화를 학습 프로세스 밖으로 빼서 GPU 가 데이터 기다리지 않게.
+- Category `data-pipeline`, Bottleneck dataloader-stall, preprocessing-cost
+- Evidence: [lingua/data.py · pack_tokens / prefetch_data_loader (multiprocessing Process, Queue)](https://github.com/facebookresearch/lingua/blob/437d680e521873bb5971067148a69587790da853/lingua/data.py)
+- Use in training: take tokenization out of the training process so the GPU does not wait for data.
 
-## 측정 방법
+## Measurement method
 
-- lingua/profiling.py 가 xformers 프로파일러로 MFU·HFU 를 자동 계산
+- lingua/profiling.py computes MFU and HFU automatically with the xformers profiler
 
-## 메모
+## Notes
 
-- 2025-07 이후 갱신 없음(연구용 스냅샷).
+- No updates since 2025-07 (a research snapshot).

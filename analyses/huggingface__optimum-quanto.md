@@ -1,22 +1,22 @@
 # huggingface/optimum-quanto
 
-## 개요
-텐서 서브클래스 양자화 백엔드(int2/4/8·float8). 장치별 확장(CUDA·MPS·XPU·HIP)을 JIT 빌드. 유지보수 모드 — README 가 torchao·bitsandbytes 권장. relevance partial.
+## Overview
+A tensor-subclass quantization backend (int2/4/8, float8). Device-specific extensions (CUDA, MPS, XPU, HIP) are JIT-built. Maintenance mode: the README recommends torchao and bitsandbytes. relevance partial.
 
-## 속도 주장
-없음.
+## Speed claims
+None.
 
-## 기법
-- HQQ(`tensor/optimizers/hqq_optimizer.py`): 데이터 없이 영점을 lp(p=0.7) 축소 연산자로 20회 교대 갱신, β 를 1.01배씩. 매 반복 `float(mean)` 호스트 동기화는 반면교사.
-- JIT 확장 캐시(`library/extensions/extension.py`): 빌드 디렉터리에 torch 버전 기록, 다를 때만 재빌드.
-- Marlin·AWQ 커널 사본 + GPU 재배열(`gptq_marlin_repack.cu`).
+## Techniques
+- HQQ (`tensor/optimizers/hqq_optimizer.py`): without data, the zero point is updated alternately 20 times with an lp (p=0.7) shrinkage operator, with β multiplied by 1.01 each time. The `float(mean)` host synchronization at every iteration is an anti-pattern.
+- JIT extension cache (`library/extensions/extension.py`): the torch version is recorded in the build directory and rebuilt only when it differs.
+- Copies of the Marlin and AWQ kernels + GPU repacking (`gptq_marlin_repack.cu`).
 
-## 학습에 쓰는 법
-커스텀 커널은 버전 키 디스크 캐시로 재컴파일 회피. 보정 데이터 없는 빠른 저비트화가 필요하면 HQQ.
+## Use in training
+Custom kernels avoid recompilation with a version-keyed disk cache. If fast low-bit quantization without calibration data is needed, use HQQ.
 
-## 반면교사
-반복 루프 안 `float(tensor.mean())`, 바이트당 스레드 1개 unpack 커널.
+## Anti-patterns
+`float(tensor.mean())` inside the iteration loop, a one-thread-per-byte unpack kernel.
 
-## 출처
+## Sources
 - https://github.com/huggingface/optimum-quanto/blob/d0b252b64a93df68594cf8674818df509737c77b/optimum/quanto/tensor/optimizers/hqq_optimizer.py
 - https://github.com/huggingface/optimum-quanto/blob/d0b252b64a93df68594cf8674818df509737c77b/optimum/quanto/library/extensions/extension.py

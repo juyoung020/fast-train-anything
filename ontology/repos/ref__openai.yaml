@@ -4,12 +4,12 @@ source_kind: doc
 analyzed: 2026-12-12
 domains: [distributed-training, education-reference]
 relevance: partial
-summary: "OpenAI 'Techniques for training large neural networks' — 병렬화·메모리 기법 개관(수치 거의 없음). 코드 쪽 기여는 triton·tiktoken 기록."
+summary: "OpenAI 'Techniques for training large neural networks' - an overview of parallelism and memory techniques (almost no figures). The code-side contributions are in the triton and tiktoken records."
 speed_claims: []
 techniques:
   - id: activation-compression
     new: false
-    name: 저장 활성 압축(Gist), 동기화 전 기울기 압축(DALL·E)
+    name: Compress stored activations (Gist), compress gradients before synchronization (DALL-E)
     category: memory-saving
     bottlenecks: [activation-memory, communication]
     evidence:
@@ -18,7 +18,7 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: "메모리·통신이 병목일 때 압축 후보."
+    training_use: "Compression candidates when memory and communication are the bottleneck."
 verification: []
 benchmark_method: []
 anti_patterns: []

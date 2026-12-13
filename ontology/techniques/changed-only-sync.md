@@ -1,14 +1,16 @@
-# 물리 엔진이 보고한 변경 링크만 ECM 에 반영(없으면 전수 비교) (`changed-only-sync`)
+# Apply only links the physics engine reports as changed to the ECM (full comparison otherwise) (`changed-only-sync`)
 
-- 분류: `data-pipeline`
-- 병목: `algorithmic-complexity`, `memory-bandwidth`
-- 사용 저장소: 1개
+- Category: `data-pipeline`
+- Bottleneck: `algorithmic-complexity`, `memory-bandwidth`
+- Repositories: 1
 
-## 사례
+Also known as: Apply only links reported as changed by the physics engine to the ECM (full comparison otherwise)
+
+## Cases
 
 ### [gazebosim/gz-sim](../../analyses/gazebosim__gz-sim.md)
 
-- 근거: [src/systems/physics/Physics.cc · PhysicsPrivate::ChangedLinks (ChangedWorldPoses)](https://github.com/gazebosim/gz-sim/blob/b24cfeade5084df4712d5e232678784c17a39706/src/systems/physics/Physics.cc), [src/systems/physics/Physics.cc · linkWorldPoses — skipping pose updates if a link's pose didn't change](https://github.com/gazebosim/gz-sim/blob/b24cfeade5084df4712d5e232678784c17a39706/src/systems/physics/Physics.cc)
-- 학습에 쓰는 법: 시뮬→관측 버퍼 동기화를 변경된 개체만(dirty set) 하도록 — 정지 물체 많은 장면에서 이득
-- 함정: 엔진이 ChangedWorldPoses 를 지원하지 않으면 모든 링크 순회 폴백
+- Evidence: [src/systems/physics/Physics.cc · PhysicsPrivate::ChangedLinks (ChangedWorldPoses)](https://github.com/gazebosim/gz-sim/blob/b24cfeade5084df4712d5e232678784c17a39706/src/systems/physics/Physics.cc), [src/systems/physics/Physics.cc · linkWorldPoses — skipping pose updates if a link's pose didn't change](https://github.com/gazebosim/gz-sim/blob/b24cfeade5084df4712d5e232678784c17a39706/src/systems/physics/Physics.cc)
+- Use in training: Sync sim→observation buffers only for changed entities (dirty set) — wins in scenes with many static objects
+- Pitfalls: If the engine does not support ChangedWorldPoses, falls back to iterating all links
 

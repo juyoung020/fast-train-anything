@@ -4,17 +4,17 @@ commit: cd4b28be47ede0922389490ee755e9b26c9fb964
 analyzed: 2026-12-12
 domains: [propulsion-thermo, math-optimization, aircraft-design]
 relevance: partial
-summary: 축류 터빈 평균선 모델을 방정식 지향(동시 풀이)으로 세워 기울기 기반 근 찾기·최적화로 푸는 파이썬 패키지. 속도는 GPU가 아니라 반복 횟수 줄이기(초기값 재사용, 변수 정규화, 캐시, 다중 풀이기 재시도)에서 나온다.
+summary: A Python package that builds an axial-turbine mean-line model equation-oriented (solved simultaneously) and solves it by gradient-based root finding and optimization. Speed comes not from the GPU but from reducing iteration counts (initial-value reuse, variable normalization, caching, multi-solver retries).
 speed_claims: []
 techniques:
   - id: equation-oriented-simultaneous-solve
     new: false
-    name: 중첩 반복 대신 방정식 전체 동시 풀이
+    name: Solve the whole set of equations simultaneously instead of nested iterations
     category: problem-structure
     bottlenecks: [iteration-count, wallclock-eval-cost]
     evidence:
       - path: paper/paper.md
-        symbol: "sequential vs equation-oriented 비교 문단"
+        symbol: "sequential vs equation-oriented comparison paragraph"
       - path: turboflow/axial_turbine/performance_analysis.py
         symbol: compute_single_operation_point
       - path: turboflow/axial_turbine/choking_criterion.py
@@ -25,12 +25,12 @@ techniques:
       # equation-oriented formulation solves a larger set of equations simultaneously
     effect: null
     pitfalls:
-      - 초기값이 나쁘면 큰 연립계가 통째로 실패하므로 초기값 전략(재사용·LHS)이 짝으로 필요
-      - 초크(choking) 조건도 잔차 방정식으로 넣어야 하며 모델마다 독립변수 집합이 달라짐
-    training_use: 시뮬 안의 내부 반복(평형·트림·초크)을 바깥 반복으로 감싸지 말고 잔차로 합쳐 한 번의 뉴턴 계열 풀이로 처리하면 스텝당 함수 평가 수가 준다
+      - With bad initial values the large coupled system fails as a whole, so an initial-value strategy (reuse, LHS) is needed as a pair
+      - The choking condition must also be put in as a residual equation, and the set of independent variables differs per model
+    training_use: Do not wrap the internal iterations of a sim (equilibrium, trim, choking) in outer iterations - merge them as residuals into one Newton-family solve to cut function evaluations per step
   - id: solver-warm-start
     new: false
-    name: 가장 가까운 이미 푼 운전점의 해를 초기값으로
+    name: Use the solution of the nearest already-solved operating point as the initial value
     category: warm-start-continuation
     bottlenecks: [iteration-count]
     evidence:
@@ -47,12 +47,12 @@ techniques:
       return np.linalg.norm(deviation_array)
     effect: null
     pitfalls:
-      - 거리 계산이 이전 모든 점을 선형 탐색(O(n^2) 누적) — 수천 점 맵이면 KD-tree가 필요(추정)
-      - 각도는 90도로 나누는 등 단위별 정규화가 하드코딩
-    training_use: 연속법처럼 설정 공간을 훑는 배치(트림 테이블, 커리큘럼 초기조건 풀)에서 최근접 해를 초기값으로 쓰면 뉴턴 반복이 크게 준다
+      - Distance computation does a linear search over all previous points (O(n^2) cumulative) - a KD-tree is needed for maps of thousands of points (inferred)
+      - Normalization per unit is hard-coded, such as dividing angles by 90 degrees
+    training_use: In batches that sweep the configuration space like continuation (trim tables, curriculum initial-condition pools), using the nearest solution as the initial value greatly cuts Newton iterations
   - id: multi-solver-multi-guess-fallback
     new: false
-    name: 초기값 여러 개 x 풀이기 여러 개 순차 재시도
+    name: Sequential retry over several initial values x several solvers
     category: convergence-control
     bottlenecks: [iteration-count, correctness-risk]
     evidence:
@@ -69,11 +69,11 @@ techniques:
                   break
     effect: null
     pitfalls:
-      - 실패한 시도가 많으면 벽시계 시간이 크게 늘어남(실패 비용이 숨음)
-    training_use: 시뮬 초기화·트림이 가끔 실패할 때 hybr→lm 같은 대체 풀이기와 대체 초기값을 정해진 순서로 돌려 학습 루프가 멈추지 않게 한다
+      - With many failed attempts wall-clock time grows a lot (failure cost is hidden)
+    training_use: When sim initialization and trim occasionally fail, run alternative solvers such as hybr->lm and alternative initial values in a fixed order so the training loop does not stop
   - id: lhs-initial-guess-screening
     new: false
-    name: 라틴 하이퍼큐브 표본 중 잔차가 가장 작은 것을 초기값으로
+    name: Use the Latin-hypercube sample with the smallest residual as the initial value
     category: warm-start-continuation
     bottlenecks: [iteration-count, correctness-risk]
     evidence:
@@ -90,12 +90,12 @@ techniques:
       heuristic_input = heuristic_inputs[np.nanargmin(norm_residuals)]
     effect: null
     pitfalls:
-      - 잔차 평가 한 번은 싸지만 표본 수만큼 물성(CoolProp) 호출이 늘어남
-      - 설계 최적화는 같은 LHS를 다중 시작점(multistart)으로 씀
-    training_use: 풀이기 실행 전 잔차 노름만 싸게 평가해 시작점을 고르는 2단계 전략. 시뮬 초기조건·파라미터 추정 시작점 고르기에 그대로 쓸 수 있다
+      - One residual evaluation is cheap but property (CoolProp) calls grow with the sample count
+      - Design optimization uses the same LHS as multistart points
+    training_use: A two-stage strategy of cheaply evaluating only the residual norm before running the solver to pick a start point. Directly usable for choosing sim initial conditions and parameter-estimation start points
   - id: decision-variable-scaling
     new: false
-    name: 기준값으로 미지수 정규화
+    name: Normalize unknowns by reference values
     category: problem-structure
     bottlenecks: [ill-conditioning, iteration-count]
     evidence:
@@ -107,11 +107,11 @@ techniques:
       (val - s_min) / s_range
     effect: null
     pitfalls:
-      - 기준값이 경계조건마다 바뀌므로 운전점마다 다시 계산해야 함
-    training_use: 속도는 분출속도, 엔트로피는 범위로 나누듯 물리 기준값으로 상태·파라미터를 O(1)로 맞추면 유한차분 스텝과 뉴턴 수렴이 안정된다
+      - Reference values change per boundary condition so they must be recomputed per operating point
+    training_use: Scaling states and parameters to O(1) with physical reference values - dividing velocity by the spouting velocity and entropy by a range - stabilizes finite-difference steps and Newton convergence
   - id: objective-memo-cache
     new: false
-    name: 같은 x면 목적·제약·기울기 재계산 생략
+    name: Skip recomputing objective, constraints and gradient for the same x
     category: memory-layout
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -127,11 +127,11 @@ techniques:
           return self.cache["gradient"]
     effect: null
     pitfalls:
-      - 유한차분 중 호출(called_from_grad)은 캐시를 갱신하지 않게 분리해야 캐시가 깨지지 않음
-    training_use: scipy처럼 목적·제약·기울기를 따로 묻는 최적화기에 모델 한 번 평가 결과를 나눠 주면 평가 횟수가 1/3 수준으로 준다(추정)
+      - Calls during finite differencing (called_from_grad) must be separated so they do not update the cache, or the cache breaks
+    training_use: Handing one model-evaluation result to optimizers such as scipy that ask for objective, constraints and gradient separately cuts evaluations to about 1/3 (inferred)
   - id: complex-step-derivative
     new: false
-    name: 복소수 스텝 미분
+    name: Complex-step differentiation
     category: differentiation
     bottlenecks: [numerical-drift]
     evidence:
@@ -144,12 +144,12 @@ techniques:
       df[:, i] = np.imag(np.atleast_1d(function_handle(x_step))) / abs_step[i]
     effect: null
     pitfalls:
-      - 함수 안에 abs·비교·CoolProp 같은 실수 전용 호출이 있으면 쓸 수 없음
-      - 전진차분 기본 스텝 sqrt(eps), 중앙차분 eps^(1/3)로 구분해 둠
-    training_use: 자동미분이 없는 레거시 모델에서 절단오차 없는 기울기를 얻는 방법. 시스템 식별 기울기 검증용
+      - Cannot be used if the function contains real-only calls such as abs, comparisons or CoolProp
+      - Forward-difference default step sqrt(eps) and central-difference eps^(1/3) are distinguished
+    training_use: A way to get truncation-error-free gradients in legacy models without automatic differentiation. For system-identification gradient verification
   - id: smooth-max-min-approximation
     new: false
-    name: max/min을 매끄러운 근사로 바꿔 기울기 연속
+    name: Replace max/min with smooth approximations so gradients are continuous
     category: gradient-based
     bottlenecks: [iteration-count]
     evidence:
@@ -161,25 +161,25 @@ techniques:
       elif method == "p-norm": return _smooth_max_pnorm(x, np.abs(alpha), axis=0)
     effect: null
     pitfalls:
-      - alpha가 작으면 원래 max와 값이 달라짐(정확도-매끄러움 절충)
-    training_use: 보상·제약·물리 모델의 max/min/clip을 미분 가능 시뮬이나 기울기 기반 최적화에 넣을 때 쓴다
+      - If alpha is small the value differs from the original max (accuracy-smoothness trade-off)
+    training_use: Use when putting max/min/clip of rewards, constraints and physics models into differentiable sims or gradient-based optimization
 verification:
   - kind: golden-trajectory
     path: tests/test_performance_analysis.py
-    desc: OS별(linux/windows) 저장 회귀 데이터와 유효숫자 10자리(DIGIT_TOLERANCE=10)로 비교, generate_regression_data.py로 재생성
+    desc: Compare against per-OS (linux/windows) stored regression data with 10 significant digits (DIGIT_TOLERANCE=10), regenerated with generate_regression_data.py
   - kind: golden-trajectory
     path: tests/test_design_optimization.py
-    desc: 설계 최적화 결과를 OS별 회귀 데이터와 비교
+    desc: Compare design-optimization results with per-OS regression data
 benchmark_method:
-  - 풀이기마다 grad_count·func_count·func_count_total(유한차분 포함)·norm_residual을 수렴 이력으로 기록하고 time.perf_counter로 경과 시간을 잼 (pysolver_view/optimization.py)
+  - Each solver records grad_count, func_count, func_count_total (including finite differences) and norm_residual as convergence history and times elapsed with time.perf_counter (pysolver_view/optimization.py)
 anti_patterns:
-  - desc: 회귀 기준 데이터를 OS별로 따로 둠 — 플랫폼 간 부동소수점 차이를 허용 오차 대신 데이터 복제로 흡수
+  - desc: Regression reference data kept separately per OS - absorbs cross-platform floating-point differences by data duplication instead of tolerance
     evidence: tests/regression_data_linux, tests/regression_data_windows
-  - desc: 최근접 운전점 탐색이 전체 이력 선형 탐색
+  - desc: Nearest-operating-point search is a linear search over the whole history
     evidence: turboflow/axial_turbine/performance_analysis.py find_closest_operation_point
-  - desc: LHS 표본 평가 중 예외를 bare except로 삼켜 실패 원인을 숨김
+  - desc: Exceptions during LHS sample evaluation are swallowed with a bare except, hiding the failure cause
     evidence: turboflow/axial_turbine/performance_analysis.py get_initial_guess
 notes:
-  - 물성은 CoolProp AbstractState(HEOS 기본)를 직접 호출. 테이블 백엔드(BICUBIC/TTSE) 사용 흔적은 없음
-  - IPOPT(limited-memory 헤시안)·SNOPT은 pygmo 경유, scipy SLSQP 등도 지원 (optimization_wrappers.py)
-  - 추정: 학습 고속화와 직접 관련은 낮지만, 트림·평형 초기화와 파라미터 추정 루프의 반복 수 줄이기 패턴 모음으로 가치가 있음
+  - Property calls go directly to CoolProp AbstractState (HEOS by default). No sign of using table backends (BICUBIC/TTSE)
+  - IPOPT (limited-memory Hessian) and SNOPT go through pygmo, and scipy SLSQP etc. are also supported (optimization_wrappers.py)
+  - Inferred: the direct relevance to training speedup is low, but it is valuable as a collection of iteration-count-reduction patterns for trim/equilibrium initialization and parameter-estimation loops

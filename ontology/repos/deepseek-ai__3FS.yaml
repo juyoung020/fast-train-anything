@@ -4,34 +4,34 @@ commit: e23f2af4a0c39a4270888737a35a7327a5e59a5d
 analyzed: 2026-12-12
 domains: [data-loading, hpc-scheduling, llm-training, llm-inference]
 relevance: core
-summary: Fire-Flyer File System. SSD+RDMA 분산 파일시스템으로 학습 데이터 로딩(셔플·프리페치 불필요한 임의 접근), 체크포인트, 추론 KV 캐시를 맡는다. CRAQ 체인 복제(읽기는 아무 복제본), FoundationDB 위 무상태 메타, FUSE 안 네이티브 클라이언트의 io_uring 식 공유 링(USRBIO) 제로카피 I/O.
+summary: Fire-Flyer File System. SSD+RDMA distributed filesystem handling training data loading (random access without shuffle/prefetch), checkpoints, and inference KV cache. CRAQ chain replication (reads from any replica), stateless metadata on FoundationDB, and zero-copy I/O via io_uring-style shared rings (USRBIO) in a native client alongside FUSE.
 speed_claims:
   - quote: "The final aggregate read throughput reached approximately 6.6 TiB/s with background traffic from training jobs."
     source: README.md
-    hardware: "180 스토리지 노드(2x200Gbps IB, 14TiB NVMe x16), 500+ 클라이언트"
+    hardware: "180 storage nodes (2x200Gbps IB, 14TiB NVMe x16), 500+ clients"
     precision: unknown
     scale: "180 nodes"
-    step_definition: "대블록 읽기 스트레스"
+    step_definition: "Large-block read stress"
     value: 6.6
     unit: TiB/s
     normalized: null
     caveats: []
   - quote: "Sorting 110.5 TiB of data across 8,192 partitions completed in 30 minutes and 14 seconds, achieving an average throughput of 3.66 TiB/min."
     source: README.md
-    hardware: "25 스토리지 + 50 계산 노드"
+    hardware: "25 storage + 50 compute nodes"
     precision: unknown
     scale: "110.5 TiB GraySort"
-    step_definition: "smallpond 2단계 정렬"
+    step_definition: "smallpond two-phase sort"
     value: 3.66
     unit: TiB/min
     normalized: null
     caveats: []
   - quote: "peak throughput reaching up to 40 GiB/s"
     source: README.md
-    hardware: "KVCache 클라이언트 1x400Gbps"
+    hardware: "KVCache client 1x400Gbps"
     precision: unknown
-    scale: "클라이언트 노드 1개"
-    step_definition: "KV 캐시 읽기"
+    scale: "1 client node"
+    step_definition: "KV cache reads"
     value: 40
     unit: GiB/s
     normalized: null
@@ -39,7 +39,7 @@ speed_claims:
 techniques:
   - id: usrbio-shared-ring-zero-copy-io
     new: false
-    name: FUSE 경로는 메타 연산만, 데이터는 사용자-데몬 공유 메모리 Iov(IB 등록) + 공유 링 Ior 로 io_uring 처럼 일괄 제출(io_depth)하는 제로카피 비동기 I/O
+    name: FUSE path handles metadata ops only; data uses user-daemon shared memory Iov (IB-registered) + shared ring Ior for io_uring-like batched submission (io_depth) zero-copy async I/O
     category: data-pipeline
     bottlenecks: [dataloader-stall, lock-contention, memory-roundtrip]
     evidence:
@@ -51,14 +51,14 @@ techniques:
       int hf3fs_iorcreate4(struct hf3fs_ior *ior, const char *hf3fs_mount_point,
                            int entries, bool for_read, int io_depth,
                            int timeout, int numa, uint64_t flags);
-    effect: {claim: "FUSE 는 4KiB 읽기 약 400K/s 에서 커널 스핀락 경합으로 포화", source: docs/design_notes.md, conditions: "Linux 5.x FUSE"}
+    effect: {claim: "FUSE saturates at ~400K/s 4KiB reads due to kernel spinlock contention", source: docs/design_notes.md, conditions: "Linux 5.x FUSE"}
     pitfalls:
-      - "링은 스레드마다 따로 — 링 공유는 동기화 비용(설계 노트)."
-      - "fd 를 등록해야 USRBIO 사용 가능."
-    training_use: "작은 임의 샘플 읽기가 많은 데이터로더는 POSIX read 대신 공유 링 일괄 제출로 SSD·RDMA 대역을 채운다. 셔플·프리페치 계층이 필요 없어진다."
+      - "One ring per thread — sharing rings costs synchronization (design notes)."
+      - "fd must be registered to use USRBIO."
+    training_use: "Dataloaders with many small random sample reads fill SSD/RDMA bandwidth via shared-ring batched submission instead of POSIX read. Shuffle/prefetch layers become unnecessary."
   - id: craq-read-any-replication
     new: false
-    name: 체인 복제(CRAQ) — 쓰기는 머리에서 꼬리로, 읽기는 체인의 모든 복제본에 분산해 읽기 대역을 복제 수만큼 쓴다
+    name: Chain replication (CRAQ) — writes go head to tail; reads spread across all replicas in the chain, using read bandwidth times replica count
     category: data-pipeline
     bottlenecks: [network-bandwidth, load-imbalance]
     evidence:
@@ -68,11 +68,11 @@ techniques:
         symbol: ReliableForwarding
     excerpt: null
     effect: null
-    pitfalls: ["pending 버전이 있으면 특수 상태를 돌려주고 클라이언트가 재시도 또는 relaxed read — 꼬리에 버전 질의하지 않음."]
-    training_use: "읽기 위주(학습 데이터·체크포인트 로드)는 모든 복제본을 읽기에 쓰도록 배치."
+    pitfalls: ["If a pending version exists, returns a special status and the client retries or does a relaxed read — no version query to the tail."]
+    training_use: "For read-heavy workloads (training data, checkpoint loads), place data so all replicas serve reads."
   - id: recovery-traffic-spread-chain-placement
     new: false
-    name: 체인 테이블을 균형 불완전 블록 설계(BIBD)로 짜 SSD 하나가 죽어도 그 읽기 트래픽이 나머지 모든 SSD에 1/(n-1)씩 퍼지게(정수계획으로 풂)
+    name: Build chain tables as a balanced incomplete block design (BIBD) so if one SSD dies its read traffic spreads 1/(n-1) to all other SSDs (solved by integer programming)
     category: problem-structure
     bottlenecks: [straggler, load-imbalance]
     evidence:
@@ -81,10 +81,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: "장애 중에도 데이터로더 처리량이 꺾이지 않게 복제 배치를 설계."
+    training_use: "Design replica placement so dataloader throughput does not drop during failures."
   - id: async-checkpoint-writer
     new: false
-    name: 3FS 일괄 쓰기 API로 대규모 병렬 체크포인트(Fire-Flyer 논문 노드당 10 GiB/s 이상, 약 5분 주기)
+    name: Massively parallel checkpointing via 3FS batched write API (Fire-Flyer paper - 10+ GiB/s per node, ~5-minute interval)
     category: data-pipeline
     bottlenecks: [postprocessing-cost]
     evidence:
@@ -93,17 +93,17 @@ techniques:
       - path: https://arxiv.org/abs/2408.14158
         symbol: "Checkpointing"
     excerpt: null
-    effect: {claim: "노드당 10 GiB/s 이상, 저장 수 초, 5분 주기", source: "https://arxiv.org/abs/2408.14158", conditions: "Fire-Flyer 2"}
+    effect: {claim: "10+ GiB/s per node, saves in seconds, 5-minute interval", source: "https://arxiv.org/abs/2408.14158", conditions: "Fire-Flyer 2"}
     pitfalls: []
-    training_use: "체크포인트를 자주(분 단위) 저장해 장애 손실을 줄인다."
+    training_use: "Checkpoint frequently (minute scale) to reduce failure losses."
 verification:
   - kind: other
     path: specs/README.md
-    desc: P 언어 명세로 프로토콜 모델 검사
+    desc: Protocol model checking with P language specs
 benchmark_method:
-  - "fio USRBIO 엔진(benchmarks/fio_usrbio)으로 측정"
+  - "Measured with the fio USRBIO engine (benchmarks/fio_usrbio)"
 anti_patterns:
-  - desc: "FUSE read 경로로 작은 임의 읽기 — 커널 스핀락 경합으로 약 400K IOPS 에서 멈춤"
+  - desc: "Small random reads via the FUSE read path — stall at ~400K IOPS due to kernel spinlock contention"
     evidence: docs/design_notes.md
 notes:
-  - "DeepInfer QA: KV 캐시 저장은 10+2 이레이저 코딩, 11개 노드에 동시 요청해 아무 10개 응답으로 복원(꼬리 지연 회피), LRU GC, 약 100 PiB."
+  - "DeepInfer QA - KV cache storage uses 10+2 erasure coding, requests 11 nodes concurrently and reconstructs from any 10 responses (tail-latency avoidance), LRU GC, ~100 PiB."

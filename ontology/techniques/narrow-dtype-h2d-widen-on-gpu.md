@@ -1,13 +1,15 @@
-# input_ids 를 좁은 정수형으로 보내고 GPU 에서 int64 로 변환 — PCIe 전송량 축소 (`narrow-dtype-h2d-widen-on-gpu`)
+# Send input_ids as a narrow integer type and widen to int64 on GPU: less PCIe traffic (`narrow-dtype-h2d-widen-on-gpu`)
 
-- 분류: `preprocessing-reduction`
-- 병목: `pcie-transfer`
-- 사용 저장소: 1개
+- Category: `preprocessing-reduction`
+- Bottleneck: `pcie-transfer`
+- Repositories: 1
 
-## 사례
+Also known as: Send input_ids as a narrow integer type and convert to int64 on GPU — reduces PCIe transfer volume
+
+## Cases
 
 ### [deepseek-ai/DeepSpec](../../analyses/deepseek-ai__DeepSpec.md)
 
-- 근거: [deepspec/data/cuda_prefetcher.py · move_batch_to_device](https://github.com/deepseek-ai/DeepSpec/blob/005e03b81cec38b7da6399833d609ee89a2587f2/deepspec/data/cuda_prefetcher.py)
-- 학습에 쓰는 법: 관측·인덱스는 최소 정밀도로 전송하고 장치에서 넓힌다.
+- Evidence: [deepspec/data/cuda_prefetcher.py · move_batch_to_device](https://github.com/deepseek-ai/DeepSpec/blob/005e03b81cec38b7da6399833d609ee89a2587f2/deepspec/data/cuda_prefetcher.py)
+- Use in training: Transfer observations/indices at minimal precision and widen on device.
 

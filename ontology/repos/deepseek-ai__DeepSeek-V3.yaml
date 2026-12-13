@@ -4,14 +4,14 @@ commit: 9b4e9788e4a3a731f7567338ed15d3ec549ce03b
 analyzed: 2026-12-12
 domains: [llm-training, llm-inference]
 relevance: core
-summary: V3 가중치 저장소 + 경량 추론 데모(inference/). Triton FP8 블록 양자화(1x128 활성, 128x128 가중치) GEMM, MLA 가중치 흡수(absorb) 추론, 그룹 제한 라우팅+편향(무보조손실 균형) 게이트. 기술 보고서(arXiv 2412.19437)는 analyses/ref__deepseek-v3-report.md.
+summary: V3 weights repo + lightweight inference demo (inference/). Triton FP8 block-quantized (1x128 activations, 128x128 weights) GEMM, MLA weight absorption inference, group-limited routing + bias (auxiliary-loss-free balancing) gate. Technical report (arXiv 2412.19437) in analyses/ref__deepseek-v3-report.md.
 speed_claims:
   - quote: "DeepSeek-V3 requires only 2.788M H800 GPU hours for its full training."
     source: README.md
     hardware: H800 2048
     precision: mixed
-    scale: "671B MoE, 14.8T 토큰"
-    step_definition: "사전학습+확장+사후학습 전체"
+    scale: "671B MoE, 14.8T tokens"
+    step_definition: "Whole pretraining + extension + post-training"
     value: 2788000
     unit: GPU-hours
     normalized: null
@@ -19,7 +19,7 @@ speed_claims:
 techniques:
   - id: fp8-fine-grained-block-scaling
     new: false
-    name: 활성은 토큰당 128채널 그룹 스케일(amax/448), 가중치는 128x128 블록 스케일로 FP8 E4M3 GEMM, K 루프마다 a_s*b_s 를 곱해 FP32 누적(Triton)
+    name: FP8 E4M3 GEMM with per-token 128-channel group scales for activations (amax/448) and 128x128 block scales for weights, multiplying a_s*b_s per K loop into FP32 accumulation (Triton)
     category: low-precision-training
     bottlenecks: [compute-bound, memory-bandwidth]
     evidence:
@@ -31,11 +31,11 @@ techniques:
       ...
       accumulator += tl.dot(a, b) * a_s[:, None] * b_s[None, :]
     effect: null
-    pitfalls: ["scale_fmt=ue8m0 이면 스케일을 2의 거듭제곱으로 올림(ceil(log2))."]
-    training_use: "FP8 학습·추론의 정답 기준 구현(짧은 Triton)."
+    pitfalls: ["With scale_fmt=ue8m0, scales are rounded up to powers of two (ceil(log2))."]
+    training_use: "Ground-truth reference implementation for FP8 training/inference (short Triton)."
   - id: mla-weight-absorption
     new: false
-    name: MLA 추론에서 wkv_b 를 쿼리 쪽(q_nope)과 출력 쪽에 흡수해 KV 캐시는 압축 잠재(kv_lora_rank)+RoPE 부분만 저장하고 어텐션을 잠재 공간에서 계산
+    name: In MLA inference, absorb wkv_b into the query side (q_nope) and the output side so the KV cache stores only the compressed latent (kv_lora_rank) + RoPE part and attention is computed in latent space
     category: kv-cache
     bottlenecks: [kv-cache-memory, memory-bandwidth]
     evidence:
@@ -45,12 +45,12 @@ techniques:
       q_nope = torch.einsum("bshd,hdc->bshc", q_nope, wkv_b[:, :self.qk_nope_head_dim])
       scores = (torch.einsum("bshc,btc->bsht", q_nope, self.kv_cache[:bsz, :end_pos]) +
                 torch.einsum("bshr,btr->bsht", q_pe, self.pe_cache[:bsz, :end_pos])) * self.softmax_scale
-    effect: {claim: "KV 캐시 토큰당 70.272 KB (Qwen-2.5 72B 의 1/4.66)", source: "https://arxiv.org/abs/2505.09343", conditions: BF16}
-    pitfalls: ["디코드엔 이득, 긴 프리필엔 naive 가 FLOP 이 적을 수 있다."]
-    training_use: "추론(롤아웃) 메모리 대역이 병목일 때 저랭크 KV 를 캐시하고 업프로젝션을 쿼리에 흡수."
+    effect: {claim: "KV cache 70.272 KB per token (1/4.66 of Qwen-2.5 72B)", source: "https://arxiv.org/abs/2505.09343", conditions: BF16}
+    pitfalls: ["Wins for decode; for long prefill naive may use fewer FLOPs."]
+    training_use: "When inference (rollout) memory bandwidth is the bottleneck, cache low-rank KV and absorb the up-projection into the query."
   - id: node-limited-group-routing
     new: false
-    name: 전문가를 그룹(노드)으로 묶어 그룹 점수(상위2 합)로 상위 topk_groups 그룹만 남기고 그 안에서 top-k — 토큰이 가는 노드 수 상한(V3 학습 M=4)
+    name: Group experts by node, keep only the top topk_groups groups by group score (sum of top 2), then top-k within — caps nodes per token (V3 training M=4)
     category: parallelism-model
     bottlenecks: [communication, network-bandwidth]
     evidence:
@@ -60,12 +60,12 @@ techniques:
       group_scores = scores.topk(2, dim=-1)[0].sum(dim=-1)
       indices = group_scores.topk(self.topk_groups, dim=-1)[1]
       mask = scores.new_ones(x.size(0), self.n_groups, dtype=bool).scatter_(1, indices, False)
-    effect: {claim: "토큰당 최대 4노드, 노드당 평균 3.2 전문가 → 같은 통신비로 13 전문가까지", source: "https://arxiv.org/abs/2412.19437", conditions: "IB 50GB/s vs NVLink 160GB/s"}
+    effect: {claim: "Max 4 nodes per token, avg 3.2 experts per node → up to 13 experts at the same comm cost", source: "https://arxiv.org/abs/2412.19437", conditions: "IB 50GB/s vs NVLink 160GB/s"}
     pitfalls: []
-    training_use: "느린 링크(IB) 트래픽을 라우팅 단계에서 상한."
+    training_use: "Cap slow-link (IB) traffic at the routing stage."
   - id: aux-loss-free-bias-balancing
     new: false
-    name: 게이트 점수에 전문가별 편향을 더해 선택(top-k)에만 쓰고 가중치는 원래 점수로 — 편향은 과부하면 -γ, 저부하면 +γ 갱신
+    name: Add per-expert bias to gate scores used only for selection (top-k), with weights from the original scores — bias updated -gamma if overloaded, +gamma if underloaded
     category: optimizer-design
     bottlenecks: [load-imbalance]
     evidence:
@@ -79,12 +79,12 @@ techniques:
           scores = scores + self.bias
       ...
       weights = original_scores.gather(1, indices)
-    effect: {claim: "보조손실 대비 HumanEval 40.2→46.3, GSM8K 70.7→74.5 (228.7B MoE)", source: "https://arxiv.org/abs/2412.19437", conditions: "γ=0.001(14.3T 토큰), 이후 0"}
+    effect: {claim: "vs aux loss HumanEval 40.2→46.3, GSM8K 70.7→74.5 (228.7B MoE)", source: "https://arxiv.org/abs/2412.19437", conditions: "gamma=0.001 (14.3T tokens), then 0"}
     pitfalls: []
-    training_use: "보조손실이 성능을 깎지 않게 부하 균형을 손실 밖(편향 갱신)으로 뺀다."
+    training_use: "Move load balancing out of the loss (bias updates) so an auxiliary loss does not hurt performance."
 verification: []
 benchmark_method: []
 anti_patterns:
-  - desc: "데모 MoE.forward 는 전문가마다 파이썬 루프+bincount().tolist() 호스트 동기화 — 성능 경로 아님"
+  - desc: "Demo MoE.forward loops over experts in Python with bincount().tolist() host syncs — not a performance path"
     evidence: inference/model.py
 notes: []

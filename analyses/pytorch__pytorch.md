@@ -1,26 +1,26 @@
 # pytorch/pytorch — torch.compile (Dynamo + Inductor)
 
-커밋 `b78a024aa67e23c629197d2981bc4aa0121da583` 기준. 저장소 전체가 아니라 `torch/_inductor`, `torch/_dynamo` 핫패스만 읽었다.
+Based on commit `b78a024aa67e23c629197d2981bc4aa0121da583`. Not the whole repository: only the hot paths of `torch/_inductor` and `torch/_dynamo` were read.
 
-## 개요
-- Dynamo가 파이썬 바이트코드를 가로채 FX 그래프를 만들고(가드로 재사용 조건 기록), AOTAutograd가 순·역방향을 함께 추적, Inductor가 루프 IR로 낮춰 Triton(GPU)·C++ 벡터화(CPU)·템플릿(GEMM/attention) 커널을 생성한다.
-- 학습 고속화 관점의 핵심은 (1) 원소별·축소 연산 자동 융합, (2) 커널 설정 자동 튜닝, (3) CUDA Graph 로 발사 오버헤드 제거, (4) 재컴파일 제어.
+## Overview
+- Dynamo intercepts Python bytecode to build an FX graph (guards record the reuse conditions), AOTAutograd traces forward and backward together, and Inductor lowers to a loop IR and generates Triton (GPU), C++ vectorized (CPU) and template (GEMM/attention) kernels.
+- The key points for training speedup are (1) automatic fusion of elementwise and reduction operations, (2) automatic tuning of kernel configurations, (3) removing launch overhead with CUDA Graphs, (4) recompilation control.
 
-## 속도 주장
-저장소 코드 안에 공식 수치 주장은 없다(벤치마크는 별도 대시보드).
+## Speed claims
+No official numeric claims in the repository code (benchmarks are on a separate dashboard).
 
-## 기법
+## Techniques
 
-### 1. 절약 바이트 점수 융합 (`fusion-by-saved-bytes`)
-- 병목: 원소별 연산마다 HBM 왕복 + 커널 발사.
-- 구현: `Scheduler.fuse_nodes_once` 가 `can_fuse`(합법성)와 `score_fusion_memory`(공유 의존 버퍼 크기 합, 같은 버퍼 다른 인덱싱이면 겹침 비율 보너스)로 후보를 정렬해 탐욕 결합.
-- 제한: `max_fusion_size=64`, `score_fusion_memory_threshold=10`, 융합 후 고유 입출력 버퍼 수 상한(`fusion_prevent_too_many_reads_and_writes`).
-- 학습에 쓰는 법: 관측 정규화·보상 계산·GAE 같은 원소별 사슬을 `torch.compile` 로 감싼다. 직접 짤 때도 "어떤 두 단계가 같은 버퍼를 몇 바이트 공유하나"로 융합 순서를 정한다.
+### 1. Saved-bytes score fusion (`fusion-by-saved-bytes`)
+- Bottleneck: an HBM round trip + kernel launch for every elementwise operation.
+- Implementation: `Scheduler.fuse_nodes_once` sorts candidates by `can_fuse` (legality) and `score_fusion_memory` (sum of the sizes of shared dependent buffers, with an overlap-ratio bonus if the same buffer is indexed differently) and combines greedily.
+- Limits: `max_fusion_size=64`, `score_fusion_memory_threshold=10`, an upper bound on the number of unique input/output buffers after fusion (`fusion_prevent_too_many_reads_and_writes`).
+- Use in training: wrap elementwise chains like observation normalization, reward computation and GAE with `torch.compile`. Even when writing by hand, decide the fusion order by "how many bytes do two stages share in the same buffer".
 
-### 2. 측정으로 융합 결정 (`benchmark-gated-fusion`)
-`speedup_by_fusion` — `benchmark_fusion` 이 켜지면 융합/비융합 커널을 비동기 컴파일·측정해 빠를 때만 융합. 템플릿 에필로그에 축소를 붙이는 경우는 측정 없이는 거부.
+### 2. Deciding fusion by measurement (`benchmark-gated-fusion`)
+`speedup_by_fusion`: when `benchmark_fusion` is on, fused and unfused kernels are compiled and measured asynchronously, and fused only if faster. Attaching a reduction to a template epilogue is rejected without measurement.
 
-### 3. GEMM 템플릿 에필로그 융합 + L2 스위즐 (`epilogue-fusion`, `l2-tile-rasterization-swizzle`)
+### 3. GEMM template epilogue fusion + L2 swizzle (`epilogue-fusion`, `l2-tile-rasterization-swizzle`)
 `kernel/templates/triton_mm.py.jinja`:
 ```python
 width = GROUP_M * grid_n
@@ -31,46 +31,46 @@ pid_n = (pid % width) // (group_size)
 ...
 # rematerialize rm and rn to save registers
 ```
-- GROUP_M 개의 행 블록을 묶어 같은 B 열 타일을 연속 프로그램이 공유 → L2 적중.
-- 누산 루프가 끝난 뒤 인덱스를 다시 계산해 루프 동안 레지스터를 아낀다.
-- 스트라이드가 연속일 때만 `tl.max_contiguous(tl.multiple_of(...))` 힌트로 벡터 로드.
+- GROUP_M row blocks are bundled so consecutive programs share the same B column tile → L2 hits.
+- After the accumulation loop ends, indices are recomputed to save registers during the loop.
+- Vector loads with the `tl.max_contiguous(tl.multiple_of(...))` hint only when the stride is contiguous.
 
-### 4. 축소 커널 구조 (`persistent-reduction`, `split-reduction-two-stage`, `reduction-launch-heuristics`)
-- 짧은 축소: 행 전체를 한 블록 레지스터에(persistent). `multi_kernel` 로 persistent/루프형을 둘 다 생성해 실측 선택.
-- 출력이 적은 긴 축소: 두 단계 분할 또는 협력(블록 간 동기화) 축소.
-- 워프 수 공식: INNER 축소면 `r // 128`(스레드당 ≥8원소), 최대 16워프(r≤8192) / 32워프.
-- 함정: 분할 축소는 비트 결과가 달라짐. half/bf16 분산은 크기별로 two-step 과 Welford 를 나눔(학습 기울기가 누산 순서에 민감).
+### 4. Reduction kernel structure (`persistent-reduction`, `split-reduction-two-stage`, `reduction-launch-heuristics`)
+- Short reductions: a whole row in the registers of one block (persistent). `multi_kernel` generates both persistent and looped forms and picks by measurement.
+- Long reductions with few outputs: two-stage split or cooperative (inter-block synchronization) reduction.
+- Warp-count formula: `r // 128` for an INNER reduction (≥8 elements per thread), at most 16 warps (r≤8192) / 32 warps.
+- Pitfall: split reductions change the bit result. For half/bf16 variance, two-step and Welford are chosen by size (training gradients are sensitive to the accumulation order).
 
-### 5. 좌표 하강 자동 튜닝 (`coordinate-descent-autotune`)
-휴리스틱 최선 설정에서 한 축씩 이웃값(radius)을 시험, 0.1% 이상 개선만 채택. 결과는 소스 해시+크기 힌트 키로 캐시.
+### 5. Coordinate-descent autotuning (`coordinate-descent-autotune`)
+From the best heuristic configuration, try neighboring values (radius) one axis at a time, adopting only improvements of 0.1% or more. Results are cached with a key of source hash + size hint.
 
-### 6. 패딩 (`pad-strides-to-alignment`)
-matmul 차원 패딩(텐서코어), 원소별/축소 텐서 스트라이드를 128바이트로 패딩(워프 최대 트랜잭션). CPU 에선 끔.
+### 6. Padding (`pad-strides-to-alignment`)
+Padding of matmul dimensions (tensor cores), and padding of elementwise/reduction tensor strides to 128 bytes (maximum warp transaction). Off on CPU.
 
-### 7. CUDA Graph 트리 (`cuda-graph-capture`)
-여러 그래프가 메모리 풀 하나를 공유하고, 그래프 A 다음 B 또는 B' 어느 쪽이든 녹화·재생하며 필요한 메모리는 max(A+B, A+B'). 살아 있는 출력은 추적해 덮어쓰지 않음. 함정: 출력 텐서를 다음 반복까지 붙잡으면 덮어씀.
+### 7. CUDA Graph tree (`cuda-graph-capture`)
+Several graphs share one memory pool, recording and replaying either B or B' after graph A, and the memory required is max(A+B, A+B'). Live outputs are tracked and not overwritten. Pitfall: holding on to an output tensor until the next iteration overwrites it.
 
-### 8. 재컴파일 제어 (`static-then-dynamic-recompile`)
-처음은 완전 정적, 모양이 흔들려 가드가 실패하면 흔들린 차원만 동적으로 표시해 재컴파일. `recompile_limit=8` 초과 시 조용히 eager.
+### 8. Recompilation control (`static-then-dynamic-recompile`)
+Fully static at first; when the shape wobbles and a guard fails, only the wobbling dimensions are marked dynamic and recompiled. Beyond `recompile_limit=8`, it silently falls back to eager.
 
-### 9. 통신-계산 재배치 (`comm-compute-reorder`)
-`comms.py` — 집합통신을 앞당기고(raise_comms) wait 를 늦춰(sink_waits) 독립 계산과 겹침, 최대 메모리를 늘리는 순간 이동 중단.
+### 9. Communication-compute reordering (`comm-compute-reorder`)
+`comms.py`: pull collective communication earlier (raise_comms) and push waits later (sink_waits) to overlap with independent computation, stopping the movement that would increase peak memory.
 
-### 10. 버퍼 재사용 (`liveness-buffer-reuse`)
-생존 구간(LiveRange)으로 죽은 버퍼 재사용 + 제자리 연산.
+### 10. Buffer reuse (`liveness-buffer-reuse`)
+Reuse of dead buffers via live ranges (LiveRange) + in-place operations.
 
-### 11. CPU 마이크로커널 (`register-blocked-microkernel`)
-`codegen/cpp_micro_gemm.py`: `VectorizedN<ROWS*COLS>` 누산기, A 원소 브로드캐스트 × B 벡터 FMA, k+block_k 앞 B 프리패치. AVX2 블록 후보 (4,24)/(4,16)/(8,8), AVX512·VNNI(`_mm512_dpbusd_epi32`, k 2회 언롤)·AMX(타일 16×32 BF16, int8 역양자화 B 를 L1 버퍼에 캐시).
+### 11. CPU microkernel (`register-blocked-microkernel`)
+`codegen/cpp_micro_gemm.py`: `VectorizedN<ROWS*COLS>` accumulators, A-element broadcast × B-vector FMA, B prefetch k+block_k ahead. AVX2 block candidates (4,24)/(4,16)/(8,8), AVX512 and VNNI (`_mm512_dpbusd_epi32`, k unrolled twice), AMX (16×32 BF16 tiles, caching the int8-dequantized B in an L1 buffer).
 
-## 검증·측정
-- `test/inductor/` eager 대조, `compiler_bisector.py`(틀린 패스 이분 탐색), `fuzzer.py`(설정 퍼징).
-- 자동 튜닝 결과 디스크·원격 캐시.
+## Verification and measurement
+- `test/inductor/` eager comparison, `compiler_bisector.py` (bisecting the wrong pass), `fuzzer.py` (configuration fuzzing).
+- Autotuning results are cached on disk and remotely.
 
-## 반면교사
-- 재컴파일 한도 초과 → 조용한 eager 폴백. `TORCH_LOGS=recompiles,graph_breaks` 로 확인.
-- 동률을 개선으로 판정하면 튜너가 순환.
+## Anti-patterns
+- Exceeding the recompilation limit → a silent eager fallback. Check with `TORCH_LOGS=recompiles,graph_breaks`.
+- If ties are judged as improvements, the tuner cycles.
 
-## 출처
+## Sources
 - https://github.com/pytorch/pytorch/blob/b78a024aa67e23c629197d2981bc4aa0121da583/torch/_inductor/scheduler.py
 - https://github.com/pytorch/pytorch/blob/b78a024aa67e23c629197d2981bc4aa0121da583/torch/_inductor/config.py
 - https://github.com/pytorch/pytorch/blob/b78a024aa67e23c629197d2981bc4aa0121da583/torch/_inductor/runtime/triton_heuristics.py

@@ -1,14 +1,16 @@
-# RDMA PostSend 를 CPU 스레드가 발행해 통신에 GPU SM 0개 사용 (`cpu-issued-rdma-zero-sm-comm`)
+# CPU thread issues RDMA PostSend so communication uses zero GPU SMs (`cpu-issued-rdma-zero-sm-comm`)
 
-- 분류: `communication-overlap`
-- 병목: `communication`, `compute-bound`
-- 사용 저장소: 1개
+- Category: `communication-overlap`
+- Bottleneck: `communication`, `compute-bound`
+- Repositories: 1
 
-## 사례
+Also known as: CPU threads issue RDMA PostSend so communication uses 0 GPU SMs
+
+## Cases
 
 ### [stepfun-ai/StepMesh](../../analyses/stepfun-ai__StepMesh.md)
 
-- 근거: [README.md · NetSend/NetRecv Threads, RDMATransport](https://github.com/stepfun-ai/StepMesh/blob/1a668434ee7494138ac67e48981fb700e6548305/README.md)
-- 학습에 쓰는 법: 통신 커널이 GEMM SM 을 뺏지 않게 한다.
-- 함정: CPU 가 경로에 들어가므로 CPU-free 는 아님
+- Evidence: [README.md · NetSend/NetRecv Threads, RDMATransport](https://github.com/stepfun-ai/StepMesh/blob/1a668434ee7494138ac67e48981fb700e6548305/README.md)
+- Use in training: Keep communication kernels from taking GEMM SMs.
+- Pitfalls: The CPU is in the path so it is not CPU-free
 

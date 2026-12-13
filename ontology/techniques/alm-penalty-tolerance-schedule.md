@@ -1,14 +1,16 @@
-# 증강 라그랑지안/페널티 외부 루프 — 페널티 ×5 증가, 내부 허용오차 ε←max(ε, βε) 점진 강화 (`alm-penalty-tolerance-schedule`)
+# Augmented Lagrangian/penalty outer loop: penalty ×5, inner tolerance tightened gradually ε←max(ε, βε) (`alm-penalty-tolerance-schedule`)
 
-- 분류: `convergence-control`
-- 병목: `iteration-count`
-- 사용 저장소: 1개
+- Category: `convergence-control`
+- Bottleneck: `iteration-count`
+- Repositories: 1
 
-## 사례
+Also known as: Augmented Lagrangian / penalty outer loop - penalty x5 increase, inner tolerance eps <- max(eps, beta*eps) gradually tightened
+
+## Cases
 
 ### [alphaville/optimization-engine](../../analyses/alphaville__optimization-engine.md)
 
-- 근거: [rust/src/alm/alm_optimizer.rs · AlmOptimizer (penalty_update_factor 5.0, epsilon_tolerance 1e-6, with_inner_tolerance_update_factor)](https://github.com/alphaville/optimization-engine/blob/e243d0992ba0b091287199ed8b4d3bc9a63fcf35/rust/src/alm/alm_optimizer.rs)
-- 학습에 쓰는 법: 제약 RL(라그랑지안 승수)에서 승수 갱신과 내부 정확도를 함께 스케줄.
-- 함정: 제약 위반이 θ 비율만큼 줄지 않을 때만 페널티를 올린다(불필요한 악조건 방지).
+- Evidence: [rust/src/alm/alm_optimizer.rs · AlmOptimizer (penalty_update_factor 5.0, epsilon_tolerance 1e-6, with_inner_tolerance_update_factor)](https://github.com/alphaville/optimization-engine/blob/e243d0992ba0b091287199ed8b4d3bc9a63fcf35/rust/src/alm/alm_optimizer.rs)
+- Use in training: In constrained RL (Lagrange multipliers), schedule multiplier updates together with inner accuracy.
+- Pitfalls: Raise the penalty only when constraint violation does not drop by ratio theta (avoids needless ill-conditioning).
 

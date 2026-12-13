@@ -1,16 +1,18 @@
-# 모델·FCS 채널별 실행 주기(rate, execrate)로 N 프레임마다만 실행 (`multirate-model-scheduling`)
+# Run each model/FCS channel only every N frames by its rate (rate, execrate) (`multirate-model-scheduling`)
 
-- 분류: `divergence`
-- 병목: `wallclock-eval-cost`
-- 사용 저장소: 1개
+- Category: `divergence`
+- Bottleneck: `wallclock-eval-cost`
+- Repositories: 1
 
-## 사례
+Also known as: Run each model/FCS channel only every N frames via its execution rate (rate, execrate)
+
+## Cases
 
 ### [JSBSim-Team/jsbsim](../../analyses/JSBSim-Team__jsbsim.md)
 
-- 근거: [src/models/FGModel.cpp · FGModel::Run (rate, exe_ctr)](https://github.com/JSBSim-Team/jsbsim/blob/7a99f438711842fc86231ab6e3be37e184359b73/src/models/FGModel.cpp), [src/models/FGFCS.cpp · channel execrate / ChannelRate](https://github.com/JSBSim-Team/jsbsim/blob/7a99f438711842fc86231ab6e3be37e184359b73/src/models/FGFCS.cpp)
-- 학습에 쓰는 법: 느린 하위시스템(엔진 열역학·대기)을 낮은 주기로 — 배치 GPU 에선 프레임 번호 기반 마스크로 워프 균일 유지
-- 함정: GPU 이식 시 개체마다 위상이 같아야 분기 발산이 없음(전체 같은 프레임 카운터 쓰면 균일)
+- Evidence: [src/models/FGModel.cpp · FGModel::Run (rate, exe_ctr)](https://github.com/JSBSim-Team/jsbsim/blob/7a99f438711842fc86231ab6e3be37e184359b73/src/models/FGModel.cpp), [src/models/FGFCS.cpp · channel execrate / ChannelRate](https://github.com/JSBSim-Team/jsbsim/blob/7a99f438711842fc86231ab6e3be37e184359b73/src/models/FGFCS.cpp)
+- Use in training: Run slow subsystems (engine thermodynamics, atmosphere) at lower rates — on batched GPU keep warps uniform with frame-number-based masks
+- Pitfalls: in a GPU port all instances need the same phase to avoid branch divergence (a shared frame counter keeps it uniform)
 
 ```
 if (rate == 1) return !enabled; // Fast exit if nothing to do

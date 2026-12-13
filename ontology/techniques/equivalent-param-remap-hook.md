@@ -1,16 +1,18 @@
-# 최적화 모듈이 원본 가중치를 그대로 받도록 state_dict 로드 훅으로 파라미터 변환 (`equivalent-param-remap-hook`)
+# Remap parameters via a state_dict load hook so optimized modules accept original weights unchanged (`equivalent-param-remap-hook`)
 
-- 분류: `verification`
-- 병목: `correctness-risk`
-- 사용 저장소: 1개
+- Category: `verification`
+- Bottleneck: `correctness-risk`
+- Repositories: 1
 
-## 사례
+Also known as: Convert parameters via a state_dict load hook so the optimized module accepts the original weights unchanged
+
+## Cases
 
 ### [apple-aiml-research/ml-ane-transformers](../../analyses/apple-aiml-research__ml-ane-transformers.md)
 
-- 근거: [ane_transformers/huggingface/distilbert.py · correct_for_bias_scale_order_inversion](https://github.com/apple-aiml-research/ml-ane-transformers/blob/590eb35913622cdef217ebc5329047aab389ac98/ane_transformers/huggingface/distilbert.py)
-- 학습에 쓰는 법: 학습된 정책을 배포용 재구성 모듈로 옮길 때 로드 훅으로 파라미터를 변환하고 출력 PSNR로 동치 확인
-- 함정: weight 가 0에 가까우면 나눗셈이 불안정
+- Evidence: [ane_transformers/huggingface/distilbert.py · correct_for_bias_scale_order_inversion](https://github.com/apple-aiml-research/ml-ane-transformers/blob/590eb35913622cdef217ebc5329047aab389ac98/ane_transformers/huggingface/distilbert.py)
+- Use in training: When moving a trained policy into a restructured deployment module, convert parameters with a load hook and verify equivalence by output PSNR
+- Pitfalls: Division is unstable when weight is near 0
 
 ```
 # torch.nn.LayerNorm and LayerNormANE apply scale and bias terms in opposite orders.

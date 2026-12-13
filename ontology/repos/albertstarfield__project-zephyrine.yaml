@@ -4,16 +4,16 @@ commit: 939b18da4b5fb36af59e34b7f8ef4fba95d86d98
 analyzed: 2026-12-12
 domains: [agent-skills, gnc-autopilot, ground-station]
 relevance: none
-summary: 실험기용 "에이전트형 비서 + GNC" 프레임워크(Ada·Python·C++·Coq 혼합). 파일마다 par2 패리티·메타데이터가 붙은 거대 저장소로, 학습·시뮬 고속화 핫루프는 없다.
+summary: Experimental "agentic assistant + GNC" framework (mix of Ada, Python, C++, Coq). Huge repo with par2 parity and metadata attached to every file; no training/sim acceleration hot loops.
 speed_claims: []
 techniques: []
 verification:
   - kind: other
     path: AdelaideZephyrineSystem/proofs
-    desc: Coq .v 증명 파일과 파일별 .parity(par2) 무결성 메타데이터
+    desc: Coq .v proof files and per-file .parity (par2) integrity metadata
 benchmark_method: []
 anti_patterns:
-  - desc: "volatile 곱셈 루프 하나를 high_resolution_clock으로 재고 반복당 피코초로 보고하는 마이크로벤치(워밍업·반복 통계 없음, 측정 오차가 신호보다 큼)"
+  - desc: "Microbench timing one volatile multiply loop with high_resolution_clock and reporting picoseconds per iteration (no warmup or repetition stats; measurement error exceeds signal)"
     evidence: AdelaideZephyrineSystem/src/ModuleSensorActuator_ELP2/trickshot_bench_core.cpp
 notes:
-  - 소스 2,000여 경로 중 대부분이 메타데이터·패리티 파일. 수치·학습 성능 기법 없음 → relevance none
+  - Most of the ~2,000 source paths are metadata/parity files. No numeric or training-performance techniques -> relevance none

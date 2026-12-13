@@ -4,12 +4,12 @@ commit: a34e2f106f1a1709652951c9b3a55af3d7b880cc
 analyzed: 2026-12-12
 domains: [black-box-optimization, math-optimization]
 relevance: partial
-summary: 이산화된 탐색 공간 위의 기울기 없는 최적화(언덕 오르기, SA, PSO, 진화, 그리드, 베이지안·숲·TPE SMBO) 파이썬 라이브러리. 평가 캐시(메모리/SQLite), 웜스타트, 분산 평가 백엔드 제공.
+summary: Python library for gradient-free optimization over discretized search spaces (hill climbing, SA, PSO, evolution, grid, Bayesian/forest/TPE SMBO). Provides evaluation caching (memory/SQLite), warm start and distributed evaluation backends.
 speed_claims: []
 techniques:
   - id: objective-memo-cache
     new: false
-    name: 탐색 위치(정수 인덱스 튜플) 키로 목적값을 캐시해 재평가 생략
+    name: Cache objective values keyed by search position (tuple of integer indices) to skip re-evaluation
     category: data-pipeline
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -23,11 +23,11 @@ techniques:
           result, params = self._call_objective(pos)
           self._storage.put(pos_t, result)
     effect: null
-    pitfalls: ["탐색 공간을 격자로 이산화했기에 키가 정확히 일치 — 연속 공간이면 적중률 0", "잡음 있는 목적(RL 평가)은 캐시가 첫 표본에 고정됨"]
-    training_use: "HPO 에서 같은 설정 재시도를 캐시로 막고, 설정을 격자로 이산화해 적중률을 높인다."
+    pitfalls: ["Keys match exactly because the search space is discretized onto a grid — hit rate is 0 in continuous spaces", "For noisy objectives (RL evaluation) the cache locks in the first sample"]
+    training_use: "Use the cache to prevent retrying the same config in HPO, and discretize configs onto a grid to raise the hit rate."
   - id: persistent-shared-eval-store
     new: false
-    name: SQLite(WAL) 영속 캐시로 프로세스 간 공유·재시작 이어하기, Manager DictProxy 공유
+    name: SQLite (WAL) persistent cache for cross-process sharing and resume after restart; Manager DictProxy sharing
     category: data-pipeline
     bottlenecks: [wallclock-eval-cost, communication]
     evidence:
@@ -41,11 +41,11 @@ techniques:
       multi-process sharing
       Not recommended for network filesystems (NFS, SMB).
     effect: null
-    pitfalls: ["NFS/SMB 에서는 파일 잠금이 불안정해 조용한 손상(문서 명시)"]
-    training_use: "여러 HPO 워커가 같은 호스트에서 평가 결과를 SQLite 로 공유하고 중단 후 재개한다."
+    pitfalls: ["File locking is unreliable on NFS/SMB, causing silent corruption (stated in docs)"]
+    training_use: "Multiple HPO workers on the same host share evaluation results via SQLite and resume after interruption."
   - id: neighbor-solution-warm-start
     new: false
-    name: 이전 탐색 데이터(DataFrame)로 캐시·SMBO 학습 데이터를 웜스타트
+    name: Warm-start the cache and SMBO training data from prior search data (DataFrame)
     category: warm-start-continuation
     bottlenecks: [sample-efficiency]
     evidence:
@@ -57,11 +57,11 @@ techniques:
       warm_dict = self._conv.dataframe2memory_dict(warm_start)
       if warm_dict: self._storage.update(warm_dict)
     effect: null
-    pitfalls: ["현재 탐색 공간 밖 값은 버려짐(경고만)", "nan/inf 행은 걸러냄"]
-    training_use: "이전 HPO 실행의 결과를 다음 실행의 대리모델 초기 데이터로 넣는다."
+    pitfalls: ["Values outside the current search space are dropped (warning only)", "nan/inf rows are filtered out"]
+    training_use: "Feed results from a previous HPO run as initial surrogate model data for the next run."
   - id: async-distributed-evaluation
     new: false
-    name: 평가 분산 백엔드(multiprocessing/joblib/dask/ray), 비동기형은 끝나는 대로 처리
+    name: Distributed evaluation backends (multiprocessing/joblib/dask/ray); async variants process results as they finish
     category: cpu-parallel
     bottlenecks: [load-imbalance, wallclock-eval-cost]
     evidence:
@@ -72,11 +72,11 @@ techniques:
       evaluation where results are processed as they arrive, keeping all
       workers busy at all times.
     effect: null
-    pitfalls: ["동기 배치는 가장 느린 평가를 기다림(꼬리 지연)"]
-    training_use: "평가 시간이 들쭉날쭉한 HPO 시도(학습 길이 상이)는 비동기 제출·완료 순 처리로 워커 유휴를 없앤다."
+    pitfalls: ["Synchronous batches wait for the slowest evaluation (tail latency)"]
+    training_use: "For HPO trials with uneven evaluation time (different training lengths), use async submission and completion-order processing to eliminate idle workers."
   - id: cheap-model-budget-matching
     new: false
-    name: 목적 비용에 맞춘 알고리즘 선택(싼 목적=랜덤/언덕, 비싼 목적=SMBO, 반복 많으면 숲)
+    name: Choose the algorithm by objective cost (cheap objective = random/hill climbing, expensive = SMBO, many iterations = forest)
     category: algo-selection
     bottlenecks: [wallclock-eval-cost, algorithmic-complexity]
     evidence:
@@ -88,24 +88,24 @@ techniques:
       For 100+ iterations ... ForestOptimizer ... Scales better than Bayesian
     effect: null
     pitfalls: []
-    training_use: "HPO 에서 시도 1회 비용 < 최적화기 오버헤드면 단순 탐색, 반대면 SMBO; 시도 수 100+ 면 GP 대신 트리 대리모델."
+    training_use: "In HPO, use simple search when per-trial cost < optimizer overhead, otherwise SMBO; with 100+ trials use a tree surrogate instead of a GP."
   - id: amdahl-split-timing
     new: false
-    name: 목적함수 시간과 반복당 전체 시간을 비교해 병목 위치 판정
+    name: Locate the bottleneck by comparing objective time to total time per iteration
     category: diagnose
     bottlenecks: [measurement-error]
     evidence:
       - path: docs/source/troubleshooting/performance.rst
         symbol: "Profile the Objective Function"
       - path: src/gradient_free_optimizers/_times_tracker.py
-        symbol: "(평가/반복 시간 추적)"
+        symbol: "(evaluation/iteration time tracking)"
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: "HPO 오버헤드(제안 계산)와 평가(학습) 시간을 따로 기록한다."
+    training_use: "Record HPO overhead (proposal computation) and evaluation (training) time separately."
   - id: candidate-subsampling-acquisition
     new: false
-    name: SMBO 획득함수는 전체 격자 대신 표본 후보(기본 random 1,000,000, max_sample_size)에서만 최대화
+    name: Maximize the SMBO acquisition function only over sampled candidates (default random 1,000,000, max_sample_size) instead of the full grid
     category: surrogate-optimization
     bottlenecks: [algorithmic-complexity]
     evidence:
@@ -116,11 +116,11 @@ techniques:
           Maximum number of positions to consider for sampling.
       self.sampling = sampling if sampling is not None else {"random": 1000000}
     effect: null
-    pitfalls: ["후보 수가 크면 대리모델 예측 비용이 반복마다 지배(추정)"]
-    training_use: "고차원 HPO 에서 획득함수 최대화를 후보 부분표본으로 제한해 제안 비용을 고정한다."
+    pitfalls: ["With many candidates, surrogate prediction cost dominates each iteration (inferred)"]
+    training_use: "In high-dimensional HPO, cap proposal cost by restricting acquisition maximization to a candidate subsample."
   - id: dual-backend-env-switch
     new: false
-    name: numpy/순수 파이썬 배열 백엔드를 환경변수로 강제 선택해 양쪽 모두 테스트
+    name: Force numpy or pure-Python array backend via env var to test both
     category: verification
     bottlenecks: [correctness-risk]
     evidence:
@@ -131,19 +131,19 @@ techniques:
       NumPy is installed. ... ``GFO_ARRAY_BACKEND=numpy`` pins the NumPy backend and turns a missing NumPy
       into an error instead of a silent downgrade.
     effect: null
-    pitfalls: ["조용한 다운그레이드(빠른 백엔드 없을 때 느린 경로로) 를 오류로 바꾸는 고정 옵션 필요"]
-    training_use: "빠른 경로(GPU/네이티브)와 참조 경로를 환경변수로 강제 선택할 수 있게 해 CI 에서 둘 다 돌리고, 운영에서는 다운그레이드를 오류로."
+    pitfalls: ["Needs a pinning option that turns silent downgrades (falling back to the slow path when the fast backend is missing) into errors"]
+    training_use: "Allow forcing the fast path (GPU/native) and the reference path via env var so CI runs both, and make downgrades an error in production."
 verification:
   - kind: other
     path: tests/local_test_performance/local_test_local_opt.py
-    desc: "최적화 품질 회귀: 33 시드×100 반복 평균 최고점이 임계값(-5) 이상이어야 통과"
+    desc: "Optimization quality regression: mean best score over 33 seeds × 100 iterations must be at or above threshold (-5) to pass"
   - kind: unit
     path: tests/_test_memory.py
-    desc: "메모리 캐시 동작 검사"
+    desc: "Memory cache behavior check"
 benchmark_method:
-  - "local_test_performance: 알고리즘 계열별(local/global/pop/smb/grid) 다중 시드 평균 점수 임계값"
+  - "local_test_performance: multi-seed mean score thresholds per algorithm family (local/global/pop/smb/grid)"
 anti_patterns:
-  - desc: "진행 막대 렌더링이 싼 목적에서 오버헤드 → verbosity=[] 권장, 대량 반복은 memory=False 로 search_data 성장 억제"
+  - desc: "Progress bar rendering is overhead on cheap objectives → verbosity=[] recommended; for many iterations use memory=False to curb search_data growth"
     evidence: docs/source/troubleshooting/performance.rst
 notes:
-  - "속도 수치 발표 없음."
+  - "No published speed numbers."

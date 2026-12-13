@@ -1,16 +1,18 @@
-# 초기·경계조건을 출력 재매개화(u0 + (1-e^{-(t-t0)})·N)로 정확히 만족시켜 조건 손실 제거 (`hard-constraint-reparam`)
+# Satisfy initial/boundary conditions exactly by output reparameterization (u0 + (1-e^{-(t-t0)})·N), removing condition losses (`hard-constraint-reparam`)
 
-- 분류: `problem-structure`
-- 병목: `ill-conditioning`, `sample-efficiency`
-- 사용 저장소: 1개
+- Category: `problem-structure`
+- Bottleneck: `ill-conditioning`, `sample-efficiency`
+- Repositories: 1
 
-## 사례
+Also known as: Satisfy initial and boundary conditions exactly via output reparameterization (u0 + (1-e^{-(t-t0)})·N) to remove condition losses
+
+## Cases
 
 ### [NeuroDiffGym/neurodiffeq](../../analyses/NeuroDiffGym__neurodiffeq.md)
 
-- 근거: [neurodiffeq/conditions.py · IVP.enforce, DirichletBVP.enforce, IBVP1D.enforce](https://github.com/NeuroDiffGym/neurodiffeq/blob/df47923878f39377bd45922a0654f79849488452/neurodiffeq/conditions.py)
-- 학습에 쓰는 법: 정책·가치 출력에 물리 제약(작동기 한계, 종단 조건)을 구조로 박아 벌점 항·튜닝을 없앤다
-- 함정: 복잡한 형상·불규칙 경계는 재매개화 설계가 어렵다(IrregularBoundaryCondition 별도)
+- Evidence: [neurodiffeq/conditions.py · IVP.enforce, DirichletBVP.enforce, IBVP1D.enforce](https://github.com/NeuroDiffGym/neurodiffeq/blob/df47923878f39377bd45922a0654f79849488452/neurodiffeq/conditions.py)
+- Use in training: Build physical constraints (actuator limits, terminal conditions) into policy/value outputs structurally to remove penalty terms and tuning
+- Pitfalls: Reparameterization is hard to design for complex shapes and irregular boundaries (IrregularBoundaryCondition is separate)
 
 ```
 return u_0 + (1 - torch.exp(-t + self.t_0)) * output_tensor

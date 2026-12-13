@@ -4,27 +4,27 @@ commit: a098ca5acbdeaf7172ce0393fa309b39a77506db
 analyzed: 2026-12-12
 domains: [llm-training, distributed-training]
 relevance: partial
-summary: Alibaba Cloud PAI 의 Megatron-Core 학습 레시피 모음(Qwen2/2.5/3/Next/VL, DeepSeek-V3, Moonlight 등). 자체 커널보다는 Megatron 설정 노출(TP/PP/EP/ETP, 분산 옵티마이저, 활성 체크포인트 sel/full/offload, 옵티마이저 비율 offload, FP8, 시퀀스 패킹)과 이론 메모리 추정기·분산 체크포인트 변환기를 제공.
+summary: Alibaba Cloud PAI's collection of Megatron-Core training recipes (Qwen2/2.5/3/Next/VL, DeepSeek-V3, Moonlight, etc.). Rather than custom kernels, exposes Megatron settings (TP/PP/EP/ETP, distributed optimizer, activation checkpointing sel/full/offload, ratio-based optimizer offload, FP8, sequence packing) plus a theoretical memory estimator and distributed checkpoint converter.
 speed_claims: []
 techniques:
   - id: cpu-offload-optimizer
     new: false
-    name: 옵티마이저 상태를 0~1 비율만큼만 CPU 로 offload(HybridDeviceOptimizer)
+    name: Offload only a 0-1 fraction of optimizer state to CPU (HybridDeviceOptimizer)
     category: memory-saving
     bottlenecks: [optimizer-state-memory, memory-capacity]
     evidence:
       - path: examples/deepseek_v3/README.md
         symbol: "OPTIMIZER_OFFLOAD=${20} # false, 或输入0～1的小数作为参数offload比例"
       - path: megatron_patch/fixes/optimizer_offloading/README.md
-        symbol: DistributedOptimizer._copy_model_params_to_main_params 수정
+        symbol: modified DistributedOptimizer._copy_model_params_to_main_params
     excerpt: null
     effect: null
     pitfalls:
-      - "Megatron-LM-250328 의 offload 경로는 패치 없이 쓰면 수렴하지 않음(README 경고: '请务必执行如下链接的修复，否则会出现不收敛')"
-    training_use: GPU 메모리가 조금 모자랄 때 전부 offload 하지 말고 필요한 비율만 내려 CPU 단계 시간을 최소화.
+      - "Megatron-LM-250328 offload path does not converge without the patch (README warning: '请务必执行如下链接的修复，否则会出现不收敛')"
+    training_use: When GPU memory is slightly short, offload only the needed fraction instead of everything to minimize CPU step time.
   - id: activation-checkpoint-cpu-offload
     new: false
-    name: 활성 체크포인트 모드 sel/full/offload 와 적용 층 수(MP_AC_LAYERS) 선택
+    name: Choose activation checkpointing mode sel/full/offload and number of layers it applies to (MP_AC_LAYERS)
     category: memory-saving
     bottlenecks: [activation-memory]
     evidence:
@@ -33,10 +33,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 선택적 재계산을 기본으로, 부족하면 일부 층만 full 또는 CPU offload.
+    training_use: Selective recomputation by default; if short, full or CPU offload for only some layers.
   - id: preflight-memory-budget
     new: false
-    name: 설정(TP/PP/EP·GQA·SwiGLU·MoE)으로 가장 많이 실린 샤드의 파라미터·옵티마이저·활성 메모리를 이론 계산
+    name: Theoretically compute parameter, optimizer, and activation memory of the most loaded shard from config (TP/PP/EP, GQA, SwiGLU, MoE)
     category: diagnose
     bottlenecks: [memory-capacity, developer-time]
     evidence:
@@ -47,11 +47,11 @@ techniques:
           (num_parameters_in_transformer_layers / args.pipeline_model_parallel_size) + embedding_size
       ) / args.tensor_model_parallel_size
     effect: null
-    pitfalls: ["첫/마지막 PP 단계는 임베딩·출력층을 더 가짐 — 평균이 아닌 최대 샤드 기준으로"]
-    training_use: 병렬 설정을 실행 전에 걸러 OOM 시도·재시작 시간을 아낀다.
+    pitfalls: ["First/last PP stages hold extra embedding/output layers; size by the max shard, not the average"]
+    training_use: Filter parallel configs before running to save OOM attempts and restart time.
   - id: expert-tensor-parallel-decoupled
     new: false
-    name: MoE 전문가에 별도 TP 차수(ETP)를 둬 어텐션 TP 와 전문가 병렬을 분리
+    name: Give MoE experts a separate TP degree (ETP) to decouple attention TP from expert parallelism
     category: parallelism-model
     bottlenecks: [communication, memory-capacity]
     evidence:
@@ -59,12 +59,12 @@ techniques:
         symbol: "DeepSeek-V3-to-mcore-tp8-pp8-etp1-ep16"
     excerpt: null
     effect: null
-    pitfalls: ["체크포인트 변환 시 ETP 도 맞춰야 함(변환기 인자)"]
-    training_use: 어텐션은 TP8 로 나누되 전문가는 ETP1·EP16 으로 전문가 GEMM 을 쪼개지 않아 효율 유지.
+    pitfalls: ["ETP must also match when converting checkpoints (converter argument)"]
+    training_use: Split attention with TP8 while experts use ETP1/EP16 so expert GEMMs are not split, keeping efficiency.
 verification: []
 benchmark_method: []
 anti_patterns:
-  - desc: "업스트림 Megatron 특정 커밋의 optimizer offload 버그 — 레시피가 패치 파일로 우회"
+  - desc: "Optimizer offload bug in a specific upstream Megatron commit; recipes work around it with a patch file"
     evidence: megatron_patch/fixes/optimizer_offloading/fix_optimizer_offloading.patch
 notes:
-  - "RL 은 ChatLearn/verl 연동 레시피(README_chatlearn.md, README_verl.md)"
+  - "RL via ChatLearn/verl integration recipes (README_chatlearn.md, README_verl.md)"

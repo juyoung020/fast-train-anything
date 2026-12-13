@@ -1,19 +1,19 @@
-# 유휴 작업 스레드가 조건변수로 바로 잠들지 않고 원자 카운터를 40회(유지 요청 시 최대 4096회) 폴링 후 잠듦 — 병렬 for 사이 깨우기 비용 제거 (`spin-then-sleep-worker-wait`)
+# Idle workers poll an atomic counter 40 times (up to 4096 on keep-alive) before sleeping on a condvar, removing wakeup cost between parallel fors (`spin-then-sleep-worker-wait`)
 
-- 분류: `thread-sync-reduction`
-- 병목: `latency-bound`, `launch-overhead`, `lock-contention`, `thread-oversubscription`
-- 사용 저장소: 4개
+- Category: `thread-sync-reduction`
+- Bottleneck: `latency-bound`, `launch-overhead`, `lock-contention`, `thread-oversubscription`
+- Repositories: 4
 
-다른 이름: 공유메모리 버스 폴링을 yield 256회 후에만 50us sleep 으로 전환 / 유휴 작업자가 마이크로초 단위로 보정된 횟수만큼 SpinPause 후 훔치기 시도, 그래도 없으면 OS 블록(스핀 끄기·백오프 상한 옵션) / 작업 없는 스레드는 50ms 동안 상태 원자 변수를 폴링하다가 그 뒤에만 조건변수로 잠듦
+Also known as: An idle worker does SpinPause a microsecond-calibrated number of times and then tries to steal, and blocks in the OS if nothing is found (options to turn off spinning and cap backoff) / Idle threads poll an atomic state variable for 50ms and only then sleep on a condition variable / Idle workers poll an atomic counter 40 times (up to 4096 when keep-awake is requested) before sleeping on a condvar, removing wake cost between parallel-fors / Switch shared-memory bus polling to a 50us sleep only after 256 yields
 
-## 사례
+## Cases
 
 ### [halide/Halide](../../analyses/halide__Halide.md)
 
-- 근거: [src/runtime/thread_pool_common.h · halide_cond_with_spinning::wait / keep_awake_max_spins](https://github.com/halide/Halide/blob/5d95a5ab2fbb8187f44f2dc6d1a1a6b1a417d466/src/runtime/thread_pool_common.h)
-- 학습에 쓰는 법: CPU 환경 워커 풀에서 스텝마다 parallel-for 를 열 때 짧은 스핀 대기로 깨우기 지연을 없애고, 다른 풀과 코어 경쟁 시 스핀 상한을 낮춘다
-- 함정: 무한 스핀은 다른 스레드풀(PyTorch·OpenMP)의 코어를 빼앗음 — 상한을 둬야 함
-- 함정: 스핀 중에는 뮤텍스를 풀어 둠(unlock → 폴링 → lock)
+- Evidence: [src/runtime/thread_pool_common.h · halide_cond_with_spinning::wait / keep_awake_max_spins](https://github.com/halide/Halide/blob/5d95a5ab2fbb8187f44f2dc6d1a1a6b1a417d466/src/runtime/thread_pool_common.h)
+- Use in training: When a CPU env worker pool opens a parallel-for every step, short spin-waits remove wake latency; lower the spin cap when competing for cores with other pools
+- Pitfalls: Unbounded spinning steals cores from other thread pools (PyTorch, OpenMP); a cap is needed
+- Pitfalls: Mutex is released while spinning (unlock → poll → lock)
 
 ```
 // Waking a thread costs tens of microseconds, so
@@ -27,9 +27,9 @@ for (int spin = 0;
 
 ### [kvcache-ai/ktransformers](../../analyses/kvcache-ai__ktransformers.md)
 
-- 근거: [kt-kernel/cpu_backend/worker_pool.cpp · InNumaPool::worker_thread](https://github.com/kvcache-ai/ktransformers/blob/48c983a37f7896a4f1956c0f6a2bc5963b32232f/kt-kernel/cpu_backend/worker_pool.cpp)
-- 학습에 쓰는 법: 레이어마다 짧은 CPU 작업을 반복하는 루프는 스레드를 재우지 말고 잠깐 스핀해 깨우기 지연(수십 us)을 없앤다
-- 함정: 스핀 동안 코어를 태우므로 하이퍼스레드 이웃·다른 프로세스와 경합
+- Evidence: [kt-kernel/cpu_backend/worker_pool.cpp · InNumaPool::worker_thread](https://github.com/kvcache-ai/ktransformers/blob/48c983a37f7896a4f1956c0f6a2bc5963b32232f/kt-kernel/cpu_backend/worker_pool.cpp)
+- Use in training: Loops that repeat short per-layer CPU tasks should spin briefly instead of sleeping threads to remove wakeup latency (tens of us)
+- Pitfalls: Spinning burns a core, contending with hyperthread siblings and other processes
 
 ```
 } else if (status == ThreadStatus::WAITING) {
@@ -41,9 +41,9 @@ for (int spin = 0;
 
 ### [microsoft/onnxruntime](../../analyses/microsoft__onnxruntime.md)
 
-- 근거: [include/onnxruntime/core/platform/EigenNonBlockingThreadPool.h · ThreadPoolTempl::ComputeSpinCount / ScaleSpinCountForBackoff / EnableSpinning / DisableSpinning](https://github.com/microsoft/onnxruntime/blob/f10bb94f27576067e79483470d63ffd8eaabc1df/include/onnxruntime/core/platform/EigenNonBlockingThreadPool.h)
-- 학습에 쓰는 법: PyTorch 학습 프로세스 안에서 ORT 추론을 쓰면 ORT 스핀을 끄고 intra-op 스레드 수를 줄여 과다구독을 막는다
-- 함정: 기본 스핀이 길어(약 1M 회) 다른 프레임워크와 같은 프로세스에서 쓰면 코어를 빼앗음 — 세션 옵션으로 스핀 끄기(allow_spinning=0)
+- Evidence: [include/onnxruntime/core/platform/EigenNonBlockingThreadPool.h · ThreadPoolTempl::ComputeSpinCount / ScaleSpinCountForBackoff / EnableSpinning / DisableSpinning](https://github.com/microsoft/onnxruntime/blob/f10bb94f27576067e79483470d63ffd8eaabc1df/include/onnxruntime/core/platform/EigenNonBlockingThreadPool.h)
+- Use in training: When using ORT inference inside a PyTorch training process, turn off ORT spinning and reduce the intra-op thread count to prevent oversubscription
+- Pitfalls: The default spin is long (about 1M iterations), stealing cores when used in the same process as other frameworks - turn spinning off with a session option (allow_spinning=0)
 
 ```
 if (spin_duration_us < 0) return 1 << 20;  // ~1M iterations (original default)
@@ -54,10 +54,10 @@ steal_interval_(std::max(spin_count_ / 100, 1)),
 
 ### [onurtuncer/Hemerion](../../analyses/onurtuncer__Hemerion.md)
 
-- 근거: [sim/i2c_shm/src/i2c_shm_link.cpp · backoff (kSpinsBeforeSleep = 256, kBackoff = 50us)](https://github.com/onurtuncer/Hemerion/blob/685657d1e344ad1faaec7d096f73c2005fb40961/sim/i2c_shm/src/i2c_shm_link.cpp)
-- 학습에 쓰는 법: CPU 환경 워커와 학습기 사이 공유메모리 핸드오프에서 응답이 us 단위일 때 짧게 스핀 후 sleep — 락·조건변수 왕복 지연 제거, 유휴 시 코어 낭비 방지.
-- 함정: Windows 에선 sleep 이 스케줄러 틱(15.6 ms) 단위라 50us 백오프가 틱 하나로 늘어남(pacing.hpp 주석).
-- 함정: 추정: 코어 수보다 많은 프로세스가 스핀하면 yield 구간이 서로 CPU 를 빼앗는다.
+- Evidence: [sim/i2c_shm/src/i2c_shm_link.cpp · backoff (kSpinsBeforeSleep = 256, kBackoff = 50us)](https://github.com/onurtuncer/Hemerion/blob/685657d1e344ad1faaec7d096f73c2005fb40961/sim/i2c_shm/src/i2c_shm_link.cpp)
+- Use in training: In shared-memory handoffs between CPU environment workers and the learner where responses take microseconds, spin briefly and then sleep - removing lock and condition-variable round-trip latency and avoiding wasted cores when idle.
+- Pitfalls: On Windows sleep is in scheduler-tick (15.6 ms) units, so the 50us backoff stretches to one tick (pacing.hpp comment).
+- Pitfalls: Inferred - if more processes than cores spin, the yield sections steal CPU from each other.
 
 ```
 if (spins < kSpinsBeforeSleep) { ++spins; std::this_thread::yield(); return; }

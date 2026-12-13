@@ -4,12 +4,12 @@ commit: d7527a5cff72bee3e268349bf6a2d6a28a01e428
 analyzed: 2026-12-12
 domains: [ml-compiler, cpu-simd, gpu-kernels, edge-deploy]
 relevance: core
-summary: MLIR 기반 종단 간 ML 컴파일러·런타임. 디스패치 영역 형성(융합) → 스트림 스케줄(비동기 동시 실행 구간) → 코드 생성(GPU 벡터 분배·MMA 스케줄 휴리스틱, CPU 데이터 타일링 + 손으로 짠 mmt4d 마이크로커널)을 하고, 런타임 태스크 실행기는 공유 캐시 라인 원자연산을 상태 전환 때만 건드리고 깨우기를 나무 모양으로 전파한다.
+summary: MLIR-based end-to-end ML compiler and runtime. Does dispatch region formation (fusion) → stream scheduling (async concurrent execution regions) → codegen (GPU vector distribution and MMA schedule heuristics, CPU data tiling + hand-written mmt4d microkernels); the runtime task executor touches shared cache-line atomics only on state transitions and propagates wakeups in a tree.
 speed_claims: []
 techniques:
   - id: data-tiling-packed-layout
     new: false
-    name: matmul 피연산자를 M0×K0 / N0×K0 타일 연속 배치(pack)로 바꿔(mmt4d) 마이크로커널이 순차 vld1q 만 하도록, 레이아웃을 그래프 전체에 전파해 재포장 제거
+    name: Repack matmul operands into contiguous M0×K0 / N0×K0 tiles (mmt4d) so the microkernel only does sequential vld1q, propagating layout across the graph to remove repacks
     category: memory-layout
     bottlenecks: [cache-miss, memory-bandwidth, preprocessing-cost]
     evidence:
@@ -17,17 +17,17 @@ techniques:
         symbol: iree_uk_mmt4d_tile_f32f32f32_1x8x1_to_8x8x1_arm_64
     excerpt: |
       IREE_UK_UNROLL for (int i = 0; i < 2; ++i) {
-        rhs[i] = vld1q_f32(rhs_ptr + 4 * i);   // N0=8 연속
+        rhs[i] = vld1q_f32(rhs_ptr + 4 * i);   // N0=8 contiguous
       }
-      lhs[i] = vld1q_f32(lhs_ptr + 4 * i);     // M0 연속
+      lhs[i] = vld1q_f32(lhs_ptr + 4 * i);     // M0 contiguous
       lhs_ptr += M0;
     effect: null
     pitfalls:
-      - 가중치는 컴파일 시간 상수면 한 번만 pack(전처리 비용 0), 활성값은 pack/unpack 비용이 붙으므로 연속 matmul 사이에선 레이아웃을 유지해야 이득
-    training_use: CPU 추론 워커의 정책 가중치는 시작할 때 한 번 타일 배치로 재배열해 두고 매 스텝 재배열하지 않는다
+      - Weights that are compile-time constants pack once (zero preprocessing cost); activations pay pack/unpack, so layout must be kept between consecutive matmuls to win
+    training_use: Relayout policy weights of CPU inference workers into tiles once at startup, not every step
   - id: register-blocked-microkernel
     new: false
-    name: NEON mmt4d 마이크로커널 — float32x4 누산기 최대 16개(M0≤8 × N0=8), vfmaq_lane_f32 로 lhs 레인 브로드캐스트 FMA, 완전 언롤
+    name: NEON mmt4d microkernel — up to 16 float32x4 accumulators (M0≤8 × N0=8), lhs lane-broadcast FMA via vfmaq_lane_f32, fully unrolled
     category: simd-intrinsics
     bottlenecks: [compute-bound, register-pressure]
     evidence:
@@ -41,12 +41,12 @@ techniques:
       acc[3] = vfmaq_lane_f32(acc[3], rhs[1], vget_low_f32(lhs[0]), 1);
     effect: null
     pitfalls:
-      - M0 는 1~8 의 2의 거듭제곱만 — 32개 NEON 레지스터 중 누산 16 + rhs 2 + lhs 2
-      - bf16·i8mm·dotprod·fp16fml 별 파일로 CPU 기능마다 다른 커널 분기
-    training_use: ARM(맥·젯슨·Pi) CPU 정책 추론을 직접 짤 때 8×8 누산 + lane FMA 를 기본 형태로
+      - M0 only powers of two in 1–8 — of 32 NEON registers, 16 accumulators + 2 rhs + 2 lhs
+      - Separate files for bf16·i8mm·dotprod·fp16fml branch kernels per CPU feature
+    training_use: Use 8×8 accumulation + lane FMA as the base form when hand-writing ARM (Mac·Jetson·Pi) CPU policy inference
   - id: smem-row-padding
     new: false
-    name: 공유메모리 alloc 의 가장 안쪽 차원을 paddingBits 만큼 늘려 2D 읽기 뱅크 충돌 감소
+    name: Extend the innermost dim of shared-memory allocs by paddingBits to reduce 2D read bank conflicts
     category: memory-layout
     bottlenecks: [memory-bandwidth]
     evidence:
@@ -59,11 +59,11 @@ techniques:
       shape.back() = shape.back() + paddingSize;
     effect: null
     pitfalls:
-      - collapse_shape 사용자가 있으면 패딩 불가(연속성 깨짐)
-    training_use: 직접 커널의 공유메모리 타일 행 길이에 4~8원소 패딩
+      - Cannot pad if there are collapse_shape users (breaks contiguity)
+    training_use: Pad shared-memory tile rows by 4–8 elements in hand-written kernels
   - id: analytic-search-space-pruning
     new: false
-    name: MMA 스케줄 후보를 정렬 조건·스레드 분배 가능성·공유메모리 사용량(다중 버퍼 포함)으로 걸러 선택
+    name: Filter MMA schedule candidates by alignment, thread distributability and shared-memory usage (incl. multi-buffering) before selecting
     category: autotuning
     bottlenecks: [register-pressure, low-occupancy]
     evidence:
@@ -75,11 +75,11 @@ techniques:
       // In direct load mode, ROCDLPrefetchSharedMemoryPass multi-buffers shared
     effect: null
     pitfalls:
-      - 다중 버퍼링하면 공유메모리 사용량이 단계 수 배 — 계산에 반영해야 점유율 예측이 맞음
-    training_use: 커널 타일을 고를 때 공유메모리 = (BM·BK + BN·BK)·바이트·단계 수 로 먼저 상한 확인
+      - Multi-buffering multiplies shared-memory usage by stage count — must be included for occupancy predictions to hold
+    training_use: When choosing kernel tiles, first bound shared memory = (BM·BK + BN·BK)·bytes·stages
   - id: async-stream-partitioning
     new: false
-    name: 그래프를 장치 실행 구간(partition)으로 묶고 서로 독립인 구간을 동시 실행(타임라인 펜스로만 동기화)하도록 스트림 스케줄
+    name: Stream-schedule the graph into device execution partitions so independent partitions run concurrently (synced only by timeline fences)
     category: launch-sync
     bottlenecks: [gpu-idle, host-sync, launch-overhead]
     evidence:
@@ -92,10 +92,10 @@ techniques:
       // Must be constructed in a topological order of all partitions.
     effect: null
     pitfalls: []
-    training_use: 학습 스텝의 독립 단계(환경 스텝·리플레이 샘플·로깅 축소)를 별도 스트림/큐에 올리고 이벤트로만 묶어 GPU 유휴를 없앤다
+    training_use: Put independent training-step stages (env step, replay sampling, logging reductions) on separate streams/queues tied only by events to remove GPU idle
   - id: avoid-shared-atomic-on-hot-path
     new: false
-    name: 작업자 유휴 마스크(공유 캐시 라인)는 유휴↔활성 전환 때만 원자 갱신, 일하는 동안은 건드리지 않음(펌프당 2N 원자 RMW 제거)
+    name: Worker idle mask (shared cache line) atomically updated only on idle↔active transitions, untouched while working (removes 2N atomic RMWs per pump)
     category: thread-sync-reduction
     bottlenecks: [lock-contention, cache-miss]
     evidence:
@@ -109,11 +109,11 @@ techniques:
       // The idle mask is accessed with 'relaxed' order because it's just a hint.
     effect: null
     pitfalls:
-      - 힌트로만 쓰는 값이라 relaxed 순서 — 정확성에 필요한 값엔 쓰면 안 됨
-    training_use: CPU 롤아웃 워커들이 공유 카운터·플래그를 스텝마다 원자 갱신하지 않게 하고, 상태가 바뀔 때만 쓴다
+      - Hint-only values use relaxed ordering — must not be used for correctness-critical values
+    training_use: Keep CPU rollout workers from atomically updating shared counters/flags every step; write only on state changes
   - id: wake-tree-relay
     new: false
-    name: 깨어난 작업자가 원하는 깨우기 수(desired_wake)의 일부를 가져가 다른 유휴 작업자를 연쇄로 깨움(한 스레드가 N개를 깨우는 직렬 지연 제거)
+    name: A woken worker takes part of the desired wake count (desired_wake) and chain-wakes other idle workers (removes the serial latency of one thread waking N)
     category: thread-sync-reduction
     bottlenecks: [latency-bound, thread-oversubscription]
     evidence:
@@ -125,11 +125,11 @@ techniques:
       // iteration (not just on wake) since new work may arrive while draining.
     effect: null
     pitfalls:
-      - 대기 토큰(prepare_wait)으로 확인-잠듦 사이 경쟁을 막아야 작업 유실이 없다
-    training_use: 많은 CPU 워커를 동시에 깨워야 하는 동기 롤아웃에서 깨우기를 나무 모양으로 분산
+      - A wait token (prepare_wait) must prevent the check-then-sleep race to avoid lost work
+    training_use: Spread wakeups in a tree for synchronous rollouts that must wake many CPU workers at once
   - id: thread-affinity-pinning
     new: false
-    name: CPU 토폴로지(캐시 공유 그룹)를 읽어 작업자를 그룹에 배치하고 constructive_sharing_mask 로 캐시 공유 이웃끼리 일을 나눔
+    name: Read CPU topology (cache-sharing groups), place workers in groups and split work among cache-sharing neighbors via constructive_sharing_mask
     category: cpu-parallel
     bottlenecks: [cache-miss, thread-oversubscription]
     evidence:
@@ -140,13 +140,13 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 환경 워커를 L2/L3 공유 그룹 단위로 배치해 같은 데이터를 보는 스레드가 캐시를 공유하게
+    training_use: Place env workers per L2/L3 sharing group so threads touching the same data share cache
 verification:
   - kind: unit
     path: runtime/src/iree/builtins/ukernel/tools/
-    desc: 마이크로커널을 참조 구현과 대조하는 테스트·벤치 도구
+    desc: Test/bench tools checking microkernels against reference implementations
 benchmark_method:
-  - 마이크로커널 벤치(ukernel/tools)로 타일 함수 단위 측정
+  - Microkernel bench (ukernel/tools) measures per tile function
 anti_patterns: []
 notes:
-  - 컴파일러(GPU 휴리스틱·스트림 스케줄)와 런타임(태스크 실행기·마이크로커널) 일부만 읽었다
+  - Only parts of the compiler (GPU heuristics, stream scheduling) and runtime (task executor, microkernels) were read

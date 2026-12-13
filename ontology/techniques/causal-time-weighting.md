@@ -1,13 +1,15 @@
-# 앞선 시간 구간 누적 잔차로 뒷구간 가중 exp(-ε ΣL_j) (인과 학습) (`causal-time-weighting`)
+# Weight later time windows by exp(-ε ΣL_j) of cumulative earlier residuals (causal training) (`causal-time-weighting`)
 
-- 분류: `training-loop`
-- 병목: `iteration-count`, `sample-efficiency`
-- 사용 저장소: 1개
+- Category: `training-loop`
+- Bottleneck: `iteration-count`, `sample-efficiency`
+- Repositories: 1
 
-## 사례
+Also known as: Weight later segments by exp(-ε ΣL_j) from the cumulative residual of earlier time segments (causal training)
+
+## Cases
 
 ### [PINNeAPPle-Labs/PINNeAPPle](../../analyses/PINNeAPPle-Labs__PINNeAPPle.md)
 
-- 근거: [pinneapple_neural/trainer/causal.py · CausalWeightScheduler](https://github.com/PINNeAPPle-Labs/PINNeAPPle/blob/78ab9dd54942c4f0fb6f090b25f0947aaf487681/pinneapple_neural/trainer/causal.py)
-- 학습에 쓰는 법: 장기 지평 예측(월드모델·롤아웃 손실)에서 앞 시점을 먼저 맞추게 가중.
+- Evidence: [pinneapple_neural/trainer/causal.py · CausalWeightScheduler](https://github.com/PINNeAPPle-Labs/PINNeAPPle/blob/78ab9dd54942c4f0fb6f090b25f0947aaf487681/pinneapple_neural/trainer/causal.py)
+- Use in training: In long-horizon prediction (world model, rollout loss), weight so earlier time steps are fit first.
 

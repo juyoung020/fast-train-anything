@@ -1,27 +1,27 @@
 # microsoft/T-MAC
 
-## 개요
-저비트 가중치 LLM CPU 커널. 곱셈 대신 표 조회.
+## Overview
+CPU kernels for low-bit-weight LLMs. Table lookup instead of multiplication.
 
-## 속도 주장
-| 주장 | 출처 | 조건 |
+## Speed claims
+| Claim | Source | Condition |
 |---|---|---|
-| 3B BitNet 1코어 20, 4코어 48 tokens/s, llama.cpp 대비 4~5배 | README.md | Surface Laptop 7 |
-| fast-aggregation 추가 10~20 % | README.md | 정확도 손실 |
+| 3B BitNet 20 tokens/s on 1 core, 48 on 4 cores, 4~5x over llama.cpp | README.md | Surface Laptop 7 |
+| fast-aggregation extra 10~20 % | README.md | accuracy loss |
 
-## 기법
+## Techniques
 1. **LUT GEMM** (`lut-based-lowbit-gemv`) — `python/t_mac/intrins/lut_ctor.cc`, `tbl.cc`:
-   활성 4개 묶음의 ±조합 합 16개를 표로(대칭 `lut[g] = -lut[15-g]` 로 절반만 계산), 가중치 니블 = 인덱스, `vqtbl1q_u8` 로 16레인 동시 조회.
-2. **반값 덧셈 합산** (`halving-add-fast-aggregation`) — `vrhaddq_s8`, 기본 꺼짐.
-3. **장비별 튜닝 커널 배포** (`autotuning-codegen-per-device`) — `deploy/tuned/*/kcfg.ini`.
+   The 16 ± combination sums of a group of 4 activations go into a table (only half computed using symmetry `lut[g] = -lut[15-g]`), the weight nibble = index, and 16 lanes are looked up at once with `vqtbl1q_u8`.
+2. **Half-value addition summation** (`halving-add-fast-aggregation`): `vrhaddq_s8`, off by default.
+3. **Shipping device-tuned kernels** (`autotuning-codegen-per-device`): `deploy/tuned/*/kcfg.ini`.
 
-## 검증·측정
-`tests/test_acc.py` 정확도, 스레드별 토큰/s, 전원 모드 고정(열 제한 시 기준선 불안정).
+## Verification and measurement
+`tests/test_acc.py` accuracy, tokens/s per thread, power mode fixed (the baseline is unstable under thermal throttling).
 
-## 학습에 쓰는 법
-1~2비트 양자화 정책의 엣지 추론. fast-aggregation 은 평가 점수로 판정.
+## Use in training
+Edge inference of 1~2-bit quantized policies. fast-aggregation is judged by the evaluation score.
 
-## 출처
+## Sources
 - https://github.com/microsoft/T-MAC/blob/b7dd3dc51e69f7ebf25d6c1176f8824b2266eced/python/t_mac/intrins/tbl.cc
 - https://github.com/microsoft/T-MAC/blob/b7dd3dc51e69f7ebf25d6c1176f8824b2266eced/python/t_mac/intrins/lut_ctor.cc
 - https://github.com/microsoft/T-MAC/blob/b7dd3dc51e69f7ebf25d6c1176f8824b2266eced/README.md

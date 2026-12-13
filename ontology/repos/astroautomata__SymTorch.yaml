@@ -4,12 +4,12 @@ commit: c0a7477cdfb01056fa8833bdf2b04c4ecf7ab1c8
 analyzed: 2026-12-12
 domains: [symbolic-regression, sciml-pinn, ml-framework]
 relevance: partial
-summary: PyTorch 모듈(또는 함수) 일부를 PySR 기호 회귀 수식으로 증류해 같은 자리에서 교체하는 라이브러리(SymbolicModel). 해석성이 주목적이며, 작은 MLP 블록을 수식으로 바꿨을 때의 추론 가속을 재는 벤치 스크립트를 동봉. 저장소에 수치 결과는 없음.
+summary: Library that distills part of a PyTorch module (or function) into PySR symbolic-regression expressions and swaps it in place (SymbolicModel). Interpretability is the main goal; ships a bench script measuring inference speedup when small MLP blocks are replaced by expressions. No numeric results in the repo.
 speed_claims: []
 techniques:
   - id: symbolic-distillation-layer-replacement
     new: false
-    name: 학습된 블록의 입출력을 forward hook 으로 잡아 PySR 로 출력 차원별 수식을 찾고, sympy lambdify("torch") 함수로 블록 forward 를 교체
+    name: Capture a trained block's inputs/outputs with a forward hook, find per-output-dimension expressions with PySR, replace the block forward with a sympy lambdify("torch") function
     category: model-reduction
     bottlenecks: [compute-bound, launch-overhead]
     evidence:
@@ -25,12 +25,12 @@ techniques:
       result = equation_func(*selected_inputs)   # torch backend, stays on device
     effect: null
     pitfalls:
-      - "출력 차원마다 파이썬 루프로 수식을 호출하고 torch.stack — 차원이 많으면 런치가 늘어난다."
-      - "수식 근사 오차만큼 정확도가 바뀐다. PINN 사례 MSE 는 mse_losses.json 에만 기록."
-    training_use: "추정: 환경 안의 작은 학습된 대리모델(예: 공력 계수 MLP)을 닫힌 수식으로 바꾸면 커널 생성·CUDA 이식이 쉬워지고 롤아웃이 가벼워진다."
+      - "Calls an expression per output dimension in a Python loop and torch.stack; many dimensions mean more launches."
+      - "Accuracy changes by the expression approximation error. PINN case MSE is recorded only in mse_losses.json."
+    training_use: "Estimated: replacing small learned surrogates inside an env (e.g. aero coefficient MLP) with closed-form expressions eases kernel generation and CUDA porting and lightens rollouts."
   - id: auto-compile-reduce-overhead
     new: false
-    name: 수식 모드 전환 시 CUDA 가 있으면 forward 를 torch.compile(mode="reduce-overhead") 로 자동 감쌈, 실패하면 원래 forward 유지
+    name: On switching to expression mode, forward is automatically wrapped in torch.compile(mode="reduce-overhead") when CUDA is available; keeps original forward on failure
     category: jit-compilation
     bottlenecks: [launch-overhead, python-overhead]
     evidence:
@@ -38,12 +38,12 @@ techniques:
         symbol: "switch_to_symbolic (self.forward = torch.compile(self.forward, mode=\"reduce-overhead\", fullgraph=False))"
     effect: null
     pitfalls:
-      - "CUDA 가 있을 때만 켜지고 끄는 옵션이 없다(코드 TODO). CPU 와 GPU 의 성능 비교가 서로 다른 경로를 잰다."
-      - "reduce-overhead 는 CUDA graph 를 쓰므로 입력 shape 이 바뀌면 재캡처된다."
-    training_use: "작은 원소별 연산이 줄줄이 이어진 수식 forward 는 컴파일과 CUDA graph 로 런치 비용을 없앤다."
+      - "Only enabled with CUDA and no option to disable it (code TODO). CPU vs GPU performance comparisons measure different paths."
+      - "reduce-overhead uses CUDA graphs, so changing input shapes triggers recapture."
+    training_use: "For expression forwards made of chains of small elementwise ops, remove launch cost via compilation and CUDA graphs."
   - id: distill-io-cache
     new: false
-    name: 같은 입력·파라미터로 distill 을 다시 부르면 저장해 둔 입출력 numpy 를 재사용해 블록 재실행을 생략
+    name: Calling distill again with the same inputs and parameters reuses stored input/output numpy arrays, skipping block re-execution
     category: preprocessing-reduction
     bottlenecks: [preprocessing-cost, pcie-transfer]
     evidence:
@@ -51,11 +51,11 @@ techniques:
         symbol: "SymbolicModel._check_cache_hit / distill_data"
     effect: null
     pitfalls:
-      - "캐시 판정 자체가 입력 전체를 cpu().numpy() 로 옮겨 비교한다."
-    training_use: "반복 평가·증류에서 같은 데이터에 대한 교사 출력은 한 번만 계산해 캐시."
+      - "The cache check itself moves the full input via cpu().numpy() to compare."
+    training_use: "In repeated evaluation/distillation, compute teacher outputs on the same data once and cache them."
   - id: measure-warmup-batch-sync
     new: false
-    name: warm-up 10회 후 100회 묶음 앞뒤에만 synchronize
+    name: After 10 warmup runs, synchronize only before and after a batch of 100
     category: measurement
     bottlenecks: [measurement-error]
     evidence:
@@ -63,21 +63,21 @@ techniques:
         symbol: time_forward_pass
     effect: null
     pitfalls:
-      - "benchmarking/benchmark_symbolicmodel.py 는 반대로 매 반복마다 cuda.synchronize 를 부른다."
-    training_use: "추론 경로 비교 시 동일 방식."
+      - "benchmarking/benchmark_symbolicmodel.py conversely calls cuda.synchronize every iteration."
+    training_use: "Use the same method when comparing inference paths."
 verification:
   - kind: unit
     path: tests/SymbolicModel_tests.py
-    desc: SymbolicModel 증류·전환·저장/불러오기 단위 테스트(테스트 함수 다수)
+    desc: Unit tests for SymbolicModel distill, switch, save/load (many test functions)
 benchmark_method:
-  - "benchmarking/benchmark_symbolicmodel.py: 은닉층 3개·폭 4 MLP 의 hidden_layers 를 수식으로 교체한 뒤 MLP 모드와 수식 모드를 각각 num_runs=100 회 forward 해 평균 시간 비, SLURM ampere GPU 1장(submit_benchmark.sh)"
+  - "benchmarking/benchmark_symbolicmodel.py: replaces hidden_layers of a 3-hidden-layer width-4 MLP with expressions, runs num_runs=100 forwards each in MLP and expression mode, mean time ratio, one SLURM ampere GPU (submit_benchmark.sh)"
 anti_patterns:
-  - desc: "benchmark_symbolicmodel.py 가 반복마다 torch.cuda.synchronize 를 호출해 동기화 비용이 측정에 섞인다(pinn_timing.py 는 묶음 앞뒤만)."
+  - desc: "benchmark_symbolicmodel.py calls torch.cuda.synchronize every iteration, mixing sync cost into the measurement (pinn_timing.py only before/after the batch)."
     evidence: benchmarking/benchmark_symbolicmodel.py
-  - desc: "pinn_timing.py 가 존재하지 않는 SymbolicMLP 를 import 하고 정의되지 않은 MLP_SR 을 사용 — 낡은 API 로 남아 실행 불가(추정: 이름 변경 전 스크립트)."
+  - desc: "pinn_timing.py imports a nonexistent SymbolicMLP and uses undefined MLP_SR; left on an old API and cannot run (estimated: script predating a rename)."
     evidence: case_studies/pinn_demo/pinn_timing.py
-  - desc: "수식 모드 forward 가 출력 차원별 파이썬 루프 + torch.stack, 폭 4 같은 작은 블록에서도 차원 수만큼 런치."
+  - desc: "Expression-mode forward is a per-output-dimension Python loop + torch.stack; even small blocks like width 4 launch once per dimension."
     evidence: src/symtorch/SymbolicModel.py
 notes:
-  - "저장소에 가속 수치 결과는 없음(벤치 스크립트만). 논문 arXiv 2602.21307 은 이번 분석 범위 밖."
-  - "docs/_build 와 dist/ 빌드 산출물이 저장소에 커밋되어 있다."
+  - "No speedup numbers in the repo (bench scripts only). Paper arXiv 2602.21307 is outside this analysis."
+  - "docs/_build and dist/ build artifacts are committed to the repo."

@@ -1,19 +1,19 @@
-# W4A16 GEMV — 출력 4행을 인터리브 저장해 스레드가 float4(int4 32개)로 읽고 레지스터에서 역양자화 (`weight-only-gemv-interleaved`)
+# W4A16 GEMV: store 4 output rows interleaved so threads read float4 (32 int4) and dequantize in registers (`weight-only-gemv-interleaved`)
 
-- 분류: `kernel-structure`
-- 병목: `latency-bound`, `memory-bandwidth`
-- 사용 저장소: 1개
+- Category: `kernel-structure`
+- Bottleneck: `latency-bound`, `memory-bandwidth`
+- Repositories: 1
 
-다른 이름: W4A16 GEMV — 출력 4행을 인터리브 저장해 스레드가 float4(int4 32개)로 읽고 레지스터에서 역양자화, shfl_xor 16·8·1 로 인터리브된 부분합만 축약
+Also known as: W4A16 GEMV - store 4 output rows interleaved so a thread reads them as float4 (32 int4), dequantizes in registers, and reduces only the interleaved partial sums with shfl_xor 16, 8, 1
 
-## 사례
+## Cases
 
 ### [mit-han-lab/llm-awq](../../analyses/mit-han-lab__llm-awq.md)
 
-- 근거: [awq/kernels/csrc/quantization_new/gemv/gemv_cuda.cu · gemv_kernel, warp_reduce](https://github.com/mit-han-lab/llm-awq/blob/d6e797a42b9ef7778de8ee2352116e0f48a78d61/awq/kernels/csrc/quantization_new/gemv/gemv_cuda.cu)
-- 학습에 쓰는 법: 배치 1~4 의 저비트 정책 추론은 GEMM 대신 128비트 적재 GEMV + 부분 워프 셔플 축약
-- 함정: 인터리브 저장 형식이 커널에 묶여 가중치 재배치가 필요(offline-weight-repack)
-- 함정: TRT-LLM weightOnlyBatchedGemv 에서 가져온 구조(파일 머리 주석)
+- Evidence: [awq/kernels/csrc/quantization_new/gemv/gemv_cuda.cu · gemv_kernel, warp_reduce](https://github.com/mit-han-lab/llm-awq/blob/d6e797a42b9ef7778de8ee2352116e0f48a78d61/awq/kernels/csrc/quantization_new/gemv/gemv_cuda.cu)
+- Use in training: For batch 1-4 low-bit policy inference, use a 128-bit-load GEMV + partial-warp shuffle reduction instead of GEMM
+- Pitfalls: The interleaved storage format is tied to the kernel and needs weight repacking (offline-weight-repack)
+- Pitfalls: Structure taken from TRT-LLM weightOnlyBatchedGemv (file header comment)
 
 ```
 // use float4 to load weights, each thread load 32 int4 numbers (1 x float4, 128 bit)

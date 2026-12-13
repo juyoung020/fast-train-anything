@@ -1,19 +1,19 @@
-# 시뮬 스텝 루프 리뷰 체크리스트 — 충돌 포함 프레임 통째 그래프·캡처 전 워밍업 (`sim-step-graph-review-checklist`)
+# Sim step loop review checklist: whole-frame graph including collision, warm up before capture (`sim-step-graph-review-checklist`)
 
-- 분류: `gpu-residency`
-- 병목: `gpu-idle`, `host-sync`, `launch-overhead`, `postprocessing-cost`
-- 사용 저장소: 1개
+- Category: `gpu-residency`
+- Bottleneck: `gpu-idle`, `host-sync`, `launch-overhead`, `postprocessing-cost`
+- Repositories: 1
 
-다른 이름: 시뮬 스텝 루프 리뷰 체크리스트 — 충돌 포함 프레임 통째 그래프·캡처 전 워밍업, 홀수 서브스텝 상태 스왑, 캡처 후 배열 교체, 프레임 안 호스트 읽기, 기본값 용량·오버플로 미검사, 서브스텝 루프 안 렌더·로그
+Also known as: Sim step-loop review checklist - whole frame including collisions as a graph, warmup before capture, state swap on odd substeps, array replacement after capture, host reads inside the frame, unchecked default capacity/overflow, rendering/logging inside the substep loop
 
-## 사례
+## Cases
 
 ### [NVIDIA/skills](../../analyses/NVIDIA__skills.md)
 
-- 근거: [skills/newton-performance/SKILL.md · ## 5. Review checks](https://github.com/NVIDIA/skills/blob/77df7e6e2c3d0183984e589eec71739a415a0f66/skills/newton-performance/SKILL.md)
-- 학습에 쓰는 법: GPU 시뮬+RL 루프를 CUDA 그래프로 묶기 전 이 6 항목을 점검하면 GPU 유휴·숨은 동기화·잘못된 리플레이를 막는다.
-- 함정: 홀수 서브스텝에서 단순 스왑하면 캡처된 그래프가 잘못된 버퍼를 가리킴 — State.assign 사용
-- 함정: 캡처 후 배열을 새로 할당하면 그래프는 옛 포인터를 계속 씀
+- Evidence: [skills/newton-performance/SKILL.md · ## 5. Review checks](https://github.com/NVIDIA/skills/blob/77df7e6e2c3d0183984e589eec71739a415a0f66/skills/newton-performance/SKILL.md)
+- Use in training: Checking these 6 items before wrapping a GPU sim+RL loop in a CUDA graph prevents GPU idle, hidden synchronization and wrong replays.
+- Pitfalls: A plain swap on odd substeps makes the captured graph point to the wrong buffer - use State.assign
+- Pitfalls: If arrays are newly allocated after capture, the graph keeps using the old pointers
 
 ```
 - the whole frame, including collision, is captured in one graph and warmed up

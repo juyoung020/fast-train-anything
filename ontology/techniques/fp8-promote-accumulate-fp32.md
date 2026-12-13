@@ -1,19 +1,19 @@
-# FP8 PV MMA 의 부정확 누산기(Ada/Hopper)를 짧게 쓰고 FP32 레지스터로 옮기는 2단 누산 (`fp8-promote-accumulate-fp32`)
+# Two-level accumulation: briefly use the imprecise FP8 PV MMA accumulator (Ada/Hopper), then move to FP32 registers (`fp8-promote-accumulate-fp32`)
 
-- 분류: `low-precision-training`
-- 병목: `numerical-drift`
-- 사용 저장소: 2개
+- Category: `low-precision-training`
+- Bottleneck: `numerical-drift`
+- Repositories: 2
 
-다른 이름: FP8 PV MMA 의 부정확 누산기(Ada/Hopper)를 짧게 쓰고 FP32 레지스터로 옮기는 2단 누산(pv_accum_dtype='fp32+fp16'/'fp32+fp32') / wgmma FP8 누산(정밀 제한)을 K 블록마다 CUDA 코어 FP32 레지스터로 승격하며 스케일 곱해 누적
+Also known as: Promote wgmma FP8 accumulation (limited precision) to CUDA-core FP32 registers every K block, multiplying scales while accumulating / Use the inaccurate accumulator of the FP8 PV MMA (Ada/Hopper) only briefly and move to an FP32 register - 2-stage accumulation (pv_accum_dtype='fp32+fp16'/'fp32+fp32')
 
-## 사례
+## Cases
 
 ### [deepseek-ai/DeepGEMM](../../analyses/deepseek-ai__DeepGEMM.md)
 
-- 근거: [deep_gemm/include/deep_gemm/impls/sm90_fp8_gemm_1d2d.cuh · final_accum / shifted_accum](https://github.com/deepseek-ai/DeepGEMM/blob/09e7d8e7edfb12b84042526bff814844b2c1dbbf/deep_gemm/include/deep_gemm/impls/sm90_fp8_gemm_1d2d.cuh)
-- 학습에 쓰는 법: 저정밀 행렬곱의 누산 정밀도 부족은 짧은 구간 누산 후 고정밀 레지스터로 옮겨 해결
-- 함정: 승격 단계가 wgmma 와 겹치지 않으면 텐서코어가 논다 — 두 소비자 워프그룹이 번갈아 승격하도록 설계(추정:)
-- 함정: 누산 레지스터가 2배(accum + final_accum) 필요 → 소비자 레지스터 232/248 로 재할당
+- Evidence: [deep_gemm/include/deep_gemm/impls/sm90_fp8_gemm_1d2d.cuh · final_accum / shifted_accum](https://github.com/deepseek-ai/DeepGEMM/blob/09e7d8e7edfb12b84042526bff814844b2c1dbbf/deep_gemm/include/deep_gemm/impls/sm90_fp8_gemm_1d2d.cuh)
+- Use in training: Fix insufficient accumulation precision in low-precision matmul by accumulating short spans then moving to high-precision registers
+- Pitfalls: If the promotion step does not overlap wgmma, tensor cores idle — designed so two consumer warpgroups alternate promotion (estimate)
+- Pitfalls: Needs 2x accumulator registers (accum + final_accum) → reallocate consumer registers to 232/248
 
 ```
 float accum[WGMMA::kNumAccum], final_accum[WGMMA::kNumAccum * (BLOCK_M / WAVE_BLOCK_M)] = {0};
@@ -24,12 +24,12 @@ shifted_accum[i * 4 + 0] += (predicate ? scale_0_0 : scale_0_1) * accum[i * 4 + 
 
 ### [thu-ml/SageAttention](../../analyses/thu-ml__SageAttention.md)
 
-- 근거: [sageattention/core.py · sageattn (pv_accum_dtype 분기)](https://github.com/thu-ml/SageAttention/blob/eed55afe8c3213a2e32a7d6aec150fd79d6e49f5/sageattention/core.py), [csrc/qattn/qk_int_sv_f8_cuda_sm89.cuh · qk_int_sv_f8_attn_kernel (use_inst_buffer, RO)](https://github.com/thu-ml/SageAttention/blob/eed55afe8c3213a2e32a7d6aec150fd79d6e49f5/csrc/qattn/qk_int_sv_f8_cuda_sm89.cuh)
-- 학습에 쓰는 법: FP8 학습 GEMM 에서 하드웨어 누산 정밀도를 확인하고 부족하면 주기적 FP32 승격
-- 함정: 아키텍처마다 FP8 MMA 누산기 정밀도가 달라(sm120 은 정확) 분기 필요
+- Evidence: [sageattention/core.py · sageattn (pv_accum_dtype branch)](https://github.com/thu-ml/SageAttention/blob/eed55afe8c3213a2e32a7d6aec150fd79d6e49f5/sageattention/core.py), [csrc/qattn/qk_int_sv_f8_cuda_sm89.cuh · qk_int_sv_f8_attn_kernel (use_inst_buffer, RO)](https://github.com/thu-ml/SageAttention/blob/eed55afe8c3213a2e32a7d6aec150fd79d6e49f5/csrc/qattn/qk_int_sv_f8_cuda_sm89.cuh)
+- Use in training: In FP8 training GEMMs, check the hardware accumulation precision and promote to FP32 periodically if insufficient
+- Pitfalls: FP8 MMA accumulator precision differs by architecture (sm120 is exact) so a branch is needed
 
 ```
 # sm120 has accurate fp32 accumulator for fp8 mma
-pv_accum_dtype="fp32+fp16"   # sm89: 짧은 구간 누산 후 FP32 로
+pv_accum_dtype="fp32+fp16"   # sm89 - accumulate over a short span, then to FP32
 ```
 

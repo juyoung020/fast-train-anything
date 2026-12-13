@@ -4,22 +4,22 @@ commit: 00f8f46712d493665c900c32fa3a261c8ef3e20c
 analyzed: 2026-12-12
 domains: [education-reference, gpu-kernels]
 relevance: partial
-summary: 'Flash Attention 순전파를 CUDA ~100줄(flash.cu)로 쓴 교육용 최소 구현. 논문 표기 그대로(Br=Bc=32, Q/K/V/S 타일 smem, m·l 온라인 갱신). FP32, 스레드 1개 = 출력 행 1개, 역전파 없음. T4에서 수동 어텐션 대비 CUDA 시간 52.5ms → 3.9ms 주장.'
+summary: 'An educational minimal implementation of the Flash Attention forward in about 100 lines of CUDA (flash.cu). Paper notation as is (Br=Bc=32, Q/K/V/S tiles in smem, online m·l update). FP32, 1 thread = 1 output row, no backward. Claims CUDA time 52.5ms -> 3.9ms versus manual attention on a T4.'
 speed_claims:
   - quote: "Self CUDA time total: 3.908ms"
     source: README.md
     hardware: T4
     precision: fp32
-    scale: "bench.py 기본 크기"
-    step_definition: "어텐션 순전파(수동 구현 52.545ms 대비)"
+    scale: "bench.py default size"
+    step_definition: "Attention forward (vs manual implementation 52.545ms)"
     value: 3.908
     unit: ms
     normalized: null
-    caveats: ["README: 긴 시퀀스·큰 블록에서는 수동 구현보다 느려짐(행당 스레드 matmul이 느림)"]
+    caveats: ["README - slower than the manual implementation for long sequences and large blocks (per-row-thread matmul is slow)"]
 techniques:
   - id: online-softmax-flash-tiling
     new: false
-    name: FA1 순서(바깥 K/V 타일, 안쪽 Q 타일) + m·l 온라인 재스케일
+    name: FA1 order (outer K/V tiles, inner Q tiles) + m·l online rescaling
     category: attention-kernels
     bottlenecks: [memory-roundtrip, memory-capacity]
     evidence:
@@ -32,16 +32,16 @@ techniques:
                                   + (__expf(row_m - row_m_new) * pv));
     effect: null
     pitfalls:
-      - "FA1 루프 순서라 바깥 반복마다 O·m·l을 HBM에서 읽고 씀 — FA2는 Q를 바깥으로 돌려 O를 레지스터에 둔다"
-      - "스레드 1개가 행 하나의 d차원 내적을 전부 → 텐서코어 미사용(tensorcore 브랜치 별도)"
-    training_use: 어텐션 정책의 메모리 절약 원리를 가장 짧게 이해하는 출발점
+      - "With the FA1 loop order, O, m and l are read and written in HBM at every outer iteration - FA2 loops Q outermost and keeps O in registers"
+      - "One thread does the whole d-dimensional dot product of a row -> no tensor cores (separate tensorcore branch)"
+    training_use: The shortest starting point for understanding the memory-saving principle of attention policies
 verification:
   - kind: reference-parity
     path: bench.py
-    desc: 수동 어텐션과 결과 allclose 비교 후 torch.profiler로 시간 비교
+    desc: Compare results with manual attention by allclose, then compare time with torch.profiler
 benchmark_method:
-  - torch.autograd.profiler로 Self CUDA time 비교
+  - Compare Self CUDA time with torch.autograd.profiler
 anti_patterns:
-  - desc: 바깥 K/V·안쪽 Q 순서로 출력 누산기를 매 반복 HBM 왕복 — FA2 순서가 정답
-    evidence: flash.cu (O[qkv_offset + ...] 읽기·쓰기)
+  - desc: With the outer-K/V, inner-Q order the output accumulator round-trips HBM every iteration - the FA2 order is the right one
+    evidence: flash.cu (O[qkv_offset + ...] reads and writes)
 notes: []

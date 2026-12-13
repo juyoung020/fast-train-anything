@@ -1,17 +1,17 @@
-# airockchip/rknn-toolkit2 분석
+# airockchip/rknn-toolkit2 analysis
 
-## 개요
-Rockchip NPU 변환·양자화 도구. 핵심은 바이너리 휠, 공개는 예제·문서. 커밋 `2c72317`.
+## Overview
+Rockchip NPU conversion and quantization tools. The core is a binary wheel, and the public parts are examples and documentation. Commit `2c72317`.
 
-## 기법
-1. **정규화를 모델에** — `rknn.config(mean_values, std_values, quant_img_RGB2BGR)` 로 NPU가 uint8 원본 입력.
-2. **2단계 혼합 양자화** — step1이 층별 entire/single 코사인·유클리드 오차와 cfg 생성, 사용자가 층 지정, step2 빌드.
-3. **AutoSparsity** — 학습 루프에 한 줄.
+## Techniques
+1. **Normalization in the model**: with `rknn.config(mean_values, std_values, quant_img_RGB2BGR)` the NPU takes the original uint8 input.
+2. **Two-stage mixed quantization**: step1 produces per-layer entire/single cosine and Euclidean errors and a cfg, the user designates layers, and step2 builds.
+3. **AutoSparsity**: one line in the training loop.
 
-## 반면교사
-- 소스 비공개라 검증 불가.
+## Anti-patterns
+- Source is closed, so verification is impossible.
 
-## 출처
+## Sources
 - https://github.com/airockchip/rknn-toolkit2/blob/2c723177a94fac65cbc036d722907ddbc91980cf/rknn-toolkit2/examples/functions/hybrid_quant/step1.py
 - https://github.com/airockchip/rknn-toolkit2/blob/2c723177a94fac65cbc036d722907ddbc91980cf/rknn-toolkit2/examples/functions/hybrid_quant/README.md
 - https://github.com/airockchip/rknn-toolkit2/blob/2c723177a94fac65cbc036d722907ddbc91980cf/rknn-toolkit2/examples/functions/multi_batch/test.py

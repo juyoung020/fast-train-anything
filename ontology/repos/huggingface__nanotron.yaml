@@ -4,12 +4,12 @@ commit: a1d47c7ef0f2442a25871e9d5aa4105313d1c37a
 analyzed: 2026-12-12
 domains: [llm-training, distributed-training, data-loading]
 relevance: core
-summary: Hugging Face의 3D 병렬(DP·TP·PP) + ZeRO-1 사전학습 라이브러리(SmolLM 학습에 사용). all-gather와 자기 샤드 matmul을 겹치는 TP 선형층, FP32 기울기 누적 단일 연속 버퍼, 사전 토큰화 memmap 데이터셋(Nanoset)과 캐시된 혼합 인덱스로 전처리를 학습 밖으로 뺀다.
+summary: Hugging Face 3D-parallel (DP·TP·PP) + ZeRO-1 pretraining library (used to train SmolLM). TP linear layers that overlap all-gather with local-shard matmul, a single contiguous buffer for FP32 gradient accumulation, and a pre-tokenized memmap dataset (Nanoset) with cached blend indices move preprocessing out of training.
 speed_claims: []
 techniques:
   - id: tp-comm-wgrad-overlap
     new: false
-    name: TP column_linear 정방향에서 all-gather를 async로 띄우고 그동안 이미 가진 자기 샤드 입력×자기 가중치 부분을 먼저 matmul
+    name: In TP column_linear forward, launch all-gather async and meanwhile matmul the local-shard input × local weight first
     category: communication-overlap
     bottlenecks: [communication, gpu-idle]
     evidence:
@@ -20,11 +20,11 @@ techniques:
       # Compute a shard of column_linear in the same time of AllGather
       # We could compute the matmul of current holding shard and the current rank's weight
     effect: null
-    pitfalls: ["역방향도 all-gather/reduce-scatter 핸들 2개를 wgrad 계산 뒤에 wait 하도록 순서를 짜야 한다."]
-    training_use: "통신을 기다리는 동안 이미 도착한 데이터로 할 수 있는 계산을 먼저(GPU 유휴 제거)."
+    pitfalls: ["Backward must also be ordered so the two all-gather/reduce-scatter handles are waited on after the wgrad computation."]
+    training_use: "While waiting on communication, compute what is possible with data already arrived first (removes GPU idle)."
   - id: fp32-master-weights
     new: false
-    name: FP32GradientAccumulator — FP32 가중치 사본과 FP32 기울기를 하나의 큰 평탄 버퍼 view로 두고, 누적 스텝엔 reduce 없이 FP32로 더함
+    name: FP32GradientAccumulator — FP32 weight copies and FP32 grads live as views of one large flat buffer; accumulation steps add in FP32 without reduce
     category: low-precision-training
     bottlenecks: [numerical-drift, communication]
     evidence:
@@ -32,11 +32,11 @@ techniques:
         symbol: "FP32GradientAccumulator (build_grad_buffers, _contiguous_fp32_grad_buffer, big_flat_buffer)"
     excerpt: null
     effect: null
-    pitfalls: ["FP32 사본을 생성자에서 만들므로 파라미터 로드 후 생성해야 한다(주석)."]
-    training_use: "BF16 모델 + 긴 기울기 누적에서 정밀도 손실 없이, 통신은 마지막 누적에만."
+    pitfalls: ["FP32 copies are created in the constructor, so it must be built after parameters are loaded (comment)."]
+    training_use: "BF16 model + long gradient accumulation without precision loss; communicate only on the last accumulation step."
   - id: zero-redundancy-optimizer
     new: false
-    name: ZeRO-1 — 옵티마이저 상태를 DP 랭크로 샤드(optim/zero.py)
+    name: ZeRO-1 — shard optimizer state across DP ranks (optim/zero.py)
     category: parallelism-data
     bottlenecks: [optimizer-state-memory]
     evidence:
@@ -45,28 +45,28 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: "Adam 메모리 절약."
+    training_use: "Saves Adam memory."
   - id: pretokenized-memmap-dataset
     new: false
-    name: 토큰화를 학습 전에 끝내 uint16/32 토큰 파일로 저장하고 memmap으로 seq+1 토큰을 순차 읽기, 데이터셋 혼합 인덱스는 시드·가중치 키로 캐시
+    name: Tokenize before training into uint16/32 token files, read seq+1 tokens sequentially via memmap; cache dataset blend indices keyed by seed and weights
     category: preprocessing-reduction
     bottlenecks: [preprocessing-cost, dataloader-stall]
     evidence:
       - path: src/nanotron/data/nanoset.py
         symbol: "Nanoset.__getitem__ / build_nanoset_index (cached_data)"
       - path: src/nanotron/data/tokenized_bytes.py
-        symbol: DatatroveFolderDataset 사용
+        symbol: uses DatatroveFolderDataset
     excerpt: |
       dataset = self.dataset_index[idx]
       sample_idx = self.dataset_sample_index[idx]
       actual_sample = sample_idx % self.dataset_lengths[dataset]
       return self.datatrove_datasets[dataset][actual_sample]
     effect: null
-    pitfalls: ["인덱스 캐시 키에 폴더·가중치·시드가 다 들어가야 잘못된 캐시 재사용을 피한다."]
-    training_use: "학습 루프 안 토큰화·디코딩을 없애고 바이트 슬라이스만 남긴다 — 데이터로더 워커 수도 줄어든다."
+    pitfalls: ["The index cache key must include folders, weights and seed to avoid reusing a wrong cache."]
+    training_use: "Removes tokenization/decoding from the training loop, leaving only byte slices — also reduces dataloader worker count."
   - id: interleaved-1f1b-pipeline
     new: false
-    name: PipelineEngine의 AllForwardAllBackward / OneForwardOneBackward 엔진, TensorPointer로 다른 랭크 텐서 표시
+    name: PipelineEngine AllForwardAllBackward / OneForwardOneBackward engines; TensorPointer marks tensors on other ranks
     category: parallelism-model
     bottlenecks: [load-imbalance]
     evidence:
@@ -75,11 +75,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: "파이프라인 필요 시."
+    training_use: "When pipelining is needed."
 verification:
   - kind: unit
     path: tests/
-    desc: TP·PP·ZeRO 단위 테스트(분산)
+    desc: TP·PP·ZeRO unit tests (distributed)
 benchmark_method: []
 anti_patterns: []
 notes: []

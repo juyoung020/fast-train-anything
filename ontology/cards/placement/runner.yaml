@@ -9,8 +9,6 @@
   place: none
 - id: spin-then-sleep-worker-wait
   place: none
-- id: graph-coloring-partitions
-  place: slot:contact
 - id: per-thread-model-data-pool
   place: none
 - id: atomic-chunk-work-stealing
@@ -41,25 +39,15 @@
   place: none
 - id: hierarchical-reduction-cluster-dsmem
   place: slot:reduction
-- id: materialize-then-reduce-over-atomics
-  place: part:reduce
-  note: 'few outputs with many contributors (reward/loss totals, grad norm): per-block partials to an arena scratch then tree reduce; no global atomicAdd (this is also the deterministic mode)'
-- id: monotonic-event-counter-deps
-  place: repair:small-kernel-launch-bound
-  note: only when the repair moves to a persistent megakernel
 - id: per-thread-clone-shared-state
   place: none
 - id: spin-atomic-threadpool
   place: none
 - id: spinlock-blocked-accumulate
   place: slot:reduction
-- id: thread-ceiling-below-cores
-  place: repair:cpu-oversubscription
 - id: tma-reduce-atomic-grad-accum
   place: slot:mlp
 - id: two-phase-slab-scatter
-  place: slot:integrator
-- id: values-only-fixed-pattern-assembly
   place: slot:integrator
 - id: windows-timer-resolution-1ms
   place: none
@@ -73,8 +61,6 @@
   place: none
 - id: atomic-compare-minmax
   place: slot:reduction
-- id: atomic-scatter-residual-assembly
-  place: slot:contact
 - id: avoid-shared-atomic-on-hot-path
   place: none
 - id: batch-outer-parallel-inner-serial
@@ -93,11 +79,6 @@
   note: '[not in part:async_io yet — implement in the slot] at most 2 staged copies in flight'
 - id: branch-sharded-prefix-index
   place: v2
-- id: cub-block-primitives
-  place: slot:reduction
-- id: decoupled-lookback-scan
-  place: slot:scan
-  note: '[not in part:scan yet — implement in the slot] horizons longer than one block: single-pass scan with decoupled look-back across blocks (read n, write n), instead of a two-pass block-sums scan'
 - id: device-side-signal-sync
   place: none
 - id: float-flip-atomic-max
@@ -105,9 +86,6 @@
 - id: generation-ring-buffer-pubsub
   place: slot:io
   note: '[not in part:async_io yet — implement in the slot] records carry the iteration number; the writer counts drops and skips to latest when behind'
-- id: lagged-metric-logging
-  place: part:async_io
-  note: step k metrics copied async and consumed at step k+1 or later
 - id: lazy-cooperative-packing
   place: none
 - id: lock-free-shm-broadcast-ring
@@ -126,16 +104,11 @@
   place: none
 - id: per-job-event-instead-of-polling
   place: none
-- id: per-thread-lockfree-event-queue
-  place: harness:fta_prof
-  note: measurement method already done by tools/fta-prof / harness on the end measurement, not code in the generated program
 - id: periodic-lock-yield
   place: none
 - id: pin-memory-single-thread
   place: part:async_io
   note: one staging thread, pinned buffers, copies issued non-blocking on the io stream
-- id: pthread-create-pinning
-  place: repair:cpu-oversubscription
 - id: publish-triggered-callback-scheduling
   place: slot:io
   note: '[not in part:async_io yet — implement in the slot] writer woken by event/cudaLaunchHostFunc after the D2H copy completes, not by polling'
@@ -147,18 +120,12 @@
   place: none
 - id: sharded-atomic-loop-counter
   place: none
-- id: shared-work-queue-threads
-  place: slot:io
-  note: '[not in part:async_io yet — implement in the slot] all periodic host work (logs, checkpoints, eval stats) shares the one async_io queue; no thread per task'
 - id: shm-cross-rank-state
   place: none
 - id: shm-flag-spin-wait
   place: none
 - id: shm-struct-ipc-no-serialization
   place: none
-- id: single-pass-grid-reduction-ticket
-  place: slot:reduction
-  note: '[not in part:reduce yet — implement in the slot] grid-wide reduce in one kernel: blocks write partials, last block (atomic ticket) sums them in index order; ticket reset in-kernel so graph replay works'
 - id: snapshot-run-diff-merge
   place: harness:fta_prof
   note: measurement method already done by tools/fta-prof / harness on the end measurement, not code in the generated program
@@ -174,8 +141,6 @@
   place: none
 - id: thread-or-process-mapper
   place: none
-- id: tile-atomics-to-local-accumulator
-  place: slot:reduction
 - id: torch-num-threads-control
   place: none
 - id: wake-tree-relay
@@ -207,8 +172,6 @@
   place: none
 - id: nogil-dynamic-part-scheduling
   place: none
-- id: numa-first-touch
-  place: none
 - id: parallelism-mode-switch
   place: none
 - id: shard-data-generation
@@ -218,18 +181,12 @@
 - id: task-graph-executor
   place: generator:stream_plan
   note: graph nodes follow contract dependency edges, not one serial chain
-- id: thread-count-invariant-parallelism
-  place: part:reduce
-  note: 'deterministic mode: fixed reduction tree independent of grid size / block count, so changing launch shape keeps bitwise results'
 - id: thread-count-sweep-for-packing
   place: none
 - id: unified-par-layer
   place: none
 - id: worker-initializer-state-ship
   place: none
-- id: access-conflict-parallel-scheduler
-  place: generator:stream_plan
-  note: 'derive concurrency from kernel read/write buffer sets in the contract: disjoint writes and no RAW edge -> may run on separate streams; events only on real edges'
 - id: async-distributed-evaluation
   place: none
 - id: async-multirate-worker-queue
@@ -239,16 +196,12 @@
   place: none
 - id: batch-fitness-evaluator
   place: none
-- id: block-thread-split
-  place: slot:reduction
 - id: chunked-static-schedule
   place: none
 - id: cooperative-time-slicing
   place: none
 - id: future-pool-throttled-montecarlo
   place: none
-- id: low-overhead-thread-pool
-  place: repair:lock-contention
 - id: map-replica-workspace-partition
   place: generator:arena_once
   note: per-env scratch is a named arena region indexed by env id, sized at start
@@ -260,8 +213,6 @@
   place: none
 - id: native-kernel-ctypes-offload
   place: none
-- id: numa-irq-pinning
-  place: none
 - id: omp-schedule-hybrid-cores
   place: none
 - id: openmp-matrix-free-stencil
@@ -272,9 +223,6 @@
   place: none
 - id: parallel-chunked-pread
   place: none
-- id: parallel-input-sets-bit-identical
-  place: part:verify_harness
-  note: 'batch-independence case: env i alone vs inside the full batch must give bitwise-equal outputs for env i'
 - id: parallel-mode-availability-check
   place: none
 - id: parallel-tree-predict
@@ -304,113 +252,8 @@
   place: none
 - id: worker-pool-scatter
   place: none
-- id: gpu-resident-rollout
-  place: generator:arena_once
-  note: env state, obs, actions, rollout and params all in the device arena; sim and policy exchange only device buffers
-- id: ic-pool-masked-reset
-  place: slot:reset
-- id: multirate-subsampled-update
-  place: slot:observe
-- id: residual-adaptive-resampling
-  place: none
 - id: actor-learner-device-split
   place: none
-- id: batch-seqlen-schedule
-  place: none
-- id: cached-first-state-autoreset
-  place: slot:reset
-- id: loss-spike-skip-update
-  place: slot:optimizer
-- id: auto-reset-in-worker
-  place: slot:reset
-- id: causal-time-weighting
-  place: none
-- id: decoupled-ppo-objective
-  place: none
-- id: in-process-elastic-retry
-  place: none
-- id: loss-based-selective-backprop
-  place: none
-- id: per-sim-error-isolation
-  place: slot:reset
-- id: policy-lag-mask
-  place: none
-- id: proximal-logp-version-interpolation
-  place: none
-- id: relative-loss-balancing
-  place: none
-- id: restart-before-spike-skip-batches
-  place: none
-- id: reuse-linesearch-evaluation
-  place: none
-- id: rollout-length-curriculum
-  place: none
-- id: sparse-teacher-logit-distillation
-  place: v2
-- id: staggered-episode-start
-  place: slot:reset
-- id: timeout-bootstrap
-  place: part:gae
-  note: separate terminated and truncated masks; on truncation bootstrap with V(final obs) instead of zeroing
-- id: autoreset-mode-contract
-  place: none
-- id: branchless-emit-mask-accumulation
-  place: slot:optimizer
-- id: chunked-cosim-steps
-  place: none
-- id: decimated-rendering
-  place: slot:io
-  note: '[not in part:async_io yet — implement in the slot] copy node enabled only every N iterations (conditional node or device period flag)'
-- id: frameskip-substeps
-  place: slot:integrator
-- id: generation-reuse-steps-per-generation
-  place: none
-- id: gradient-norm-loss-balancing
-  place: none
-- id: jittered-collocation-sampling
-  place: none
-- id: paused-lockstep-multistep
-  place: none
-- id: per-observable-update-interval
-  place: slot:observe
-- id: prepare-feedback-split
-  place: none
-- id: privileged-clean-measurements
-  place: slot:observe
-- id: reset-from-buffer
-  place: none
-- id: retrospective-best-checkpoint
-  place: none
-- id: rl-generation-pause-weight-sync
-  place: v2
-- id: rtf-zero-unthrottled
-  place: none
-- id: sim-clock-scaling
-  place: none
-- id: skip-already-evaluated
-  place: none
-- id: skip-recompile-when-unchanged
-  place: slot:reset
-- id: skip-trivial-hooks
-  place: none
-- id: steppable-clock-lockstep
-  place: none
-- id: streaming-minibatch-rl-train
-  place: v2
-- id: subepisode-reference-precompute
-  place: slot:reset
-- id: substep-processor-pipeline
-  place: slot:observe
-- id: train-inference-mismatch-is-correction
-  place: v2
-- id: unchecked-fast-path-ops
-  place: none
-  note: '[backlog: part:guard does not embed it yet] validation (shape, NaN, capacity) compiled only in debug/verify builds; release step has no check branches'
-- id: vecnormalize-stats-persist
-  place: slot:io
-  note: '[not in part:async_io yet — implement in the slot] checkpoint writes every persistent contract buffer (incl. normaliser stats), not only weights'
-- id: vectorized-goal-reward-relabel
-  place: slot:observe
 - id: ddp-no-sync-grad-accumulation
   place: none
 - id: bucketed-grad-reduce-overlap
@@ -503,107 +346,12 @@
   place: none
 - id: streaming-diloco-fragment-sync
   place: none
-- id: jit-whole-step
-  place: generator:single_graph
-  note: 'Anakin-style: env step, policy, GAE and update captured in one graph'
-- id: static-args-recompile-guard
-  place: none
 - id: precompile-workload
   place: part:runner
   note: module load and first launches happen before capture and before measurement
-- id: jit-kernel-compile-cache
-  place: none
-- id: runtime-jit-shape-specialized-kernel
-  place: generator:soa_buffers
-  note: problem sizes (n_env, hidden, horizon) emitted as constexpr in contract_gen.cuh so kernels are specialised at build time
-- id: torch-compile-fullgraph
-  place: none
-- id: scan-rollout-compile-time
-  place: none
-- id: xla-custom-call-env
-  place: none
-- id: atomic-publish-cache
-  place: none
-- id: optional-jit-backend
-  place: none
-- id: type-erasure-despecialize
-  place: none
-- id: cache-key-quantization
-  place: none
-- id: chunked-unrolled-tuple-walk
-  place: none
-- id: compile-step-not-loop
-  place: generator:single_graph
-  note: graph = one iteration; the iteration count is the host replay count, so changing it never re-captures
 - id: compile-time-constant-precompute
   place: generator:arena_once
   note: constant tables computed once at init into a read-only arena region
-- id: dependency-slimming-load-time
-  place: none
-- id: escape-analysis-noinline-barrier
-  place: none
-- id: function-barrier-type-stability
-  place: none
-- id: ptx-once-driver-jit-regcap
-  place: repair:register-spill
-- id: serialized-executable-cache
-  place: none
-- id: trace-prune-wrapper-ops
-  place: none
-- id: adaptive-loop-scan-saveat
-  place: none
-- id: aot-export-structural-hash-cache
-  place: none
-- id: auto-compile-reduce-overhead
-  place: none
-- id: cached-partial-graph-traversal
-  place: none
-- id: casadi-jit-helper-functions
-  place: none
-- id: compile-ocp-once-to-function
-  place: none
-- id: compiled-objective-reactant
-  place: none
-- id: custom-op-fake-for-compile
-  place: none
-- id: device-lto-link
-  place: none
-- id: fixed-shape-projection
-  place: none
-- id: gpu-pipeline-binary-cache
-  place: none
-- id: jit-dummy-warmup
-  place: part:runner
-  note: warm-up iterations with the real shapes run before capture
-- id: jit-extension-version-cache
-  place: none
-- id: numba-jit-enumeration
-  place: none
-- id: numba-njit-hot-helpers
-  place: none
-- id: per-layer-compile
-  place: none
-- id: persistent-compilation-cache
-  place: none
-- id: scalar-expression-graph-sx
-  place: none
-- id: scan-fold-constant-graph
-  place: none
-- id: self-registering-type-dispatch
-  place: none
-- id: shape-bucket-padding
-  place: none
-- id: skip-backward-codegen
-  place: slot:mlp
-  note: '[not in part:fused_mlp yet — implement in the slot] forward-only entry for rollout inference that saves no activations; the training forward is a separate entry'
-- id: static-then-dynamic-recompile
-  place: none
-- id: xla-jit-default-on-gpu
-  place: generator:single_graph
-  note: graph capture is the default, not an option
-- id: multistage-async-copy-pipeline
-  place: slot:mlp
-  note: '[not in part:fused_mlp yet — implement in the slot] weight/activation tiles loaded with cp.async in a 2-3 stage pipeline, next K tile in flight during the current mma'
 - id: async-prefetch-overlap
   place: repair:data-loader-stall
 - id: async-rollout-off-policy
@@ -612,8 +360,6 @@
   place: repair:compute-bound
 - id: warp-specialized-producer-consumer
   place: slot:mlp
-- id: tma-multicast-cluster
-  place: none
 - id: double-buffered-sampling
   place: none
 - id: epilogue-pipelining
@@ -623,9 +369,6 @@
 - id: smem-double-buffering
   place: slot:mlp
   note: '[not in part:smem_pages yet — implement in the slot] pages double-buffered: load page i+1 while computing on page i'
-- id: overlap-cpu-schedule-gpu-forward
-  place: none
-  note: '[backlog: part:runner does not embed it yet] host enqueues launch k+1 before consuming step k outputs; never waits between launches'
 - id: fine-grained-tma-gemm-pipelining
   place: repair:latency-bound
 - id: intra-warpgroup-softmax-gemm-overlap
@@ -647,10 +390,6 @@
   place: none
 - id: async-prefetch-offloaded-activations
   place: none
-- id: async-producer-semaphore-pipeline
-  place: none
-- id: async-submit-callback-ring
-  place: none
 - id: async-tile-generation-cache
   place: none
 - id: deferred-weight-grad
@@ -660,14 +399,6 @@
 - id: event-fence-async-chaining
   place: part:stream
   note: cross-stream reads wait on a recorded event; no host synchronisation between stages
-- id: l2-bulk-prefetch
-  place: repair:latency-bound
-- id: loop-unroll-double-buffer
-  place: none
-- id: modulo-scheduled-loop-pipelining
-  place: slot:integrator
-- id: parallel-collect-train-threads
-  place: none
 - id: seamless-rollout-continuous-async-reward
   place: v2
 - id: trace-based-param-prefetch
@@ -736,9 +467,6 @@
   place: v2
 - id: unordered-output-option
   place: none
-- id: cuda-graph-capture
-  place: part:graph
-  note: Graph::capture records one iteration on the capture stream after a warm-up run, instantiates once; launch = one cudaGraphLaunch
 - id: no-host-sync
   place: part:guard
   note: same trap; divergence/overflow checks write a device flag read every N steps by async_io
@@ -755,9 +483,6 @@
 - id: async-dispatch-no-sync
   place: part:guard
   note: no host read (.item-like D2H, sync) inside step_scope; debug build traps with location
-- id: device-tensor-hyperparams
-  place: part:fused_adamw
-  note: lr, betas-correction step counter and schedule live in device scalars updated in-kernel; replay reads the current value
 - id: async-output-copy-stream
   place: slot:io
   note: '[not in part:async_io yet — implement in the slot] D2H on the io stream after an event; consumption in a later iteration'
@@ -785,9 +510,6 @@
 - id: cuda-graph-node-param-patch
   place: none
   note: '[backlog: part:graph does not embed it yet] Graph::patch_kernel_args (cudaGraphExecKernelNodeSetParams) to swap pointers instead of re-capturing'
-- id: cuda-graph-scope-selection
-  place: generator:single_graph
-  note: the PPO update is in the graph too; data-dependent branches use conditional nodes, never host checks
 - id: epoch-flag-double-buffer
   place: none
 - id: fast-collective-init-redis
@@ -798,11 +520,6 @@
   place: none
 - id: hybrid-sleep-spin-timer
   place: none
-- id: lazy-graph-eval-batching
-  place: none
-- id: multi-tensor-apply
-  place: part:fused_adamw
-  note: all parameters in one flat buffer, one launch for the whole update
 - id: response-cache-bitvector
   place: none
 - id: sitl-lockstep
@@ -828,8 +545,6 @@
   place: none
 - id: multipath-packet-spraying
   place: none
-- id: running-stats-delta-merge
-  place: slot:reduction
 - id: shared-memory-offset-array
   place: none
 - id: single-controller-async-dataflow
@@ -903,9 +618,6 @@
 - id: measure-warmup-batch-sync
   place: part:runner
   note: '--fta-final: warm-up and capture excluded; measured range synchronises once at its end'
-- id: result-changing-opt-gate
-  place: harness:tfa_report
-  note: measurement method already done by tools/fta-prof / harness on the end measurement, not code in the generated program
 - id: background-telemetry-sampler
   place: harness:fta_prof
   note: measurement method already done by tools/fta-prof / harness on the end measurement, not code in the generated program
@@ -921,8 +633,6 @@
 - id: blocking-kernel-launch-queue
   place: harness:fta_prof
   note: measurement method already done by tools/fta-prof / harness on the end measurement, not code in the generated program
-- id: bus-bandwidth-metric
-  place: none
 - id: clear-memory-between-benchmarks
   place: harness:fta_prof
   note: measurement method already done by tools/fta-prof / harness on the end measurement, not code in the generated program
@@ -932,110 +642,30 @@
 - id: linear-sampling-slope-estimate
   place: harness:fta_prof
   note: measurement method already done by tools/fta-prof / harness on the end measurement, not code in the generated program
-- id: pin-gain-with-test
-  place: none
-  note: '[backlog: part:guard does not embed it yet] those counters are a regression test in every generated skeleton'
 - id: structured-run-event-log
   place: slot:io
   note: '[not in part:async_io yet — implement in the slot] typed JSONL events (init/train/eval with timestamps)'
-- id: sustained-bandwidth-ceiling
-  place: harness:tfa_baseline
-  note: measurement method already done by tools/fta-prof / harness on the end measurement, not code in the generated program
 - id: sync-wallclock-latency
   place: harness:fta_prof
   note: measurement method already done by tools/fta-prof / harness on the end measurement, not code in the generated program
 - id: time-to-target-untimed-eval
   place: harness:tfa_verify
   note: measurement method already done by tools/fta-prof / harness on the end measurement, not code in the generated program
-- id: in-memory-replica-recovery
-  place: none
 - id: pinned-ring-async-h2d
   place: repair:h2d-in-step
-- id: shm-checkpoint-async-persist
-  place: none
-- id: usrbio-shared-ring-zero-copy-io
-  place: none
-- id: async-retry-exponential-backoff
-  place: none
-- id: changed-only-sync
-  place: none
-- id: freshest-state-first
-  place: none
-- id: hash-delta-sync
-  place: none
-- id: hostmem-ckpt-then-hdfs-broadcast-restore
-  place: none
 - id: lookahead-batch-nonblocking-h2d
   place: repair:h2d-in-step
-- id: sqlite-wal-incremental-vacuum
-  place: none
-- id: streaming-shuffle-buffer
-  place: none
 - id: streaming-trace-parse
   place: harness:fta_prof
   note: measurement method already done by tools/fta-prof / harness on the end measurement, not code in the generated program
-- id: array-api-backend-dispatch
-  place: none
-- id: reloadable-nccl-group
-  place: v2
-- id: vmm-ldpreload-gpu-offload
-  place: v2
-- id: zero-copy-sim-tensor-views
-  place: generator:soa_buffers
-  note: the policy reads the obs/reward buffer the sim wrote (same offset); no copy kernel between modules
 - id: buffer-requirements-zero-copy
   place: generator:soa_buffers
   note: buffers laid out as the consumer kernel needs (contract layout), so no repack kernels
 - id: copy-compute-stream-overlap
   place: repair:h2d-in-step
-- id: double-buffer-group-activation-offload
-  place: v2
 - id: gpu-capability-type-gate
   place: generator:soa_buffers
   note: 'typed kernel signatures: a wrong dtype fails to compile'
-- id: gpu-residency-tracking
-  place: part:guard
-  note: H2D/D2H inside a step is trapped; host transfers only through async_io and verify_harness
-- id: graph-capturable-optimizer
-  place: part:fused_adamw
-  note: 'no host scalar in the step: lr/step on device, global-norm clip computed and applied in the same kernel chain, so the update is captured in the graph'
-- id: input-memory-import-zero-copy
-  place: none
-- id: sim-step-graph-review-checklist
-  place: part:guard
-  note: 'automate the checklist: alloc/rebind after capture errors (arena), host reads in step trapped, capacity counters with overflow flag checked every N steps, no log/render inside substeps'
-- id: switchable-array-backend
-  place: none
-- id: tma-cache-hint-evict-first
-  place: slot:elementwise
-  note: '[not in part:tile yet — implement in the slot] tile_load takes a cache-policy argument: evict_first for data read once (rollout batches), evict_last for reused weights'
-- id: stream-aware-memory-pool
-  place: none
-  note: '[backlog: part:arena does not embed it yet] one device allocation at start sized from the contract; nothing allocated after freeze'
-- id: aa-inplace-streaming
-  place: slot:integrator
-- id: l2-evict-first-streaming-loads
-  place: part:tile
-  note: 'same cache-policy argument used by fused_mlp: weights streamed with evict_first when the activations must stay in L2'
-- id: nccl-aligned-bucket-padding
-  place: none
-- id: preallocated-batch-slots
-  place: part:async_io
-  note: pinned staging ring slots preallocated at start, each with its own event
-- id: compact-solver-body-array
-  place: slot:integrator
-- id: event-gated-workspace-pool
-  place: none
-  note: '[backlog: part:arena does not embed it yet] scratch regions are aliased between kernels only when contract order or stream events prove the lifetimes do not overlap'
-- id: grow-only-buffer-reuse
-  place: part:arena
-  note: every buffer sized to its maximum once; no cudaMalloc/cudaFree in the loop (alloc after freeze errors)
-- id: l1-no-allocate-streaming-load
-  place: part:tile
-  note: 'read-once variant: ld.global.nc.L1::no_allocate 16-byte vector loads'
-- id: streaming-no-allocate-access
-  place: part:tile
-  note: 'write-once variant: st.global.cs (streaming / non-temporal) stores for buffer copies and staging writes'
 - id: zero-redundancy-optimizer
   place: none
 - id: round-robin-param-compute-allgather
@@ -1052,8 +682,6 @@
   place: none
 - id: zeropp-quantized-hierarchical
   place: none
-- id: ensemble-vmap-training
-  place: none
 - id: ragged-block-sharding
   place: none
 - id: tsqr-tree-reduction
@@ -1064,74 +692,19 @@
 - id: counter-based-rng
   place: part:philox
   note: stateless philox4x32(key=seed, counter=(site, env, step, call)); graph replay advances the device step counter, so each replay differs yet is reproducible
-- id: bitwise-deterministic-rl
-  place: part:verify_harness
-  note: verify mode uses deterministic parts; a repeated case must be bitwise identical or the slot fails
-- id: graph-address-census
-  place: part:arena
-  note: freeze() pins the base pointer and layout; debug Graph::launch asserts the arena base/layout is unchanged since capture
-- id: unpaced-lockstep-seed-batch
-  place: none
-- id: weekly-validator-node-quarantine
-  place: none
-- id: file-end-marker-sync
-  place: part:verify_harness
-  note: verify_out/ files written first, DONE marker last; readers wait for DONE
 - id: forbid-cuda-sync-guard
   place: part:guard
   note: 'guard_panics_on_sync_in_step: cudaStreamSynchronize / blocking memcpy inside step_scope panics in debug builds'
 - id: local-rng-streams
   place: part:philox
   note: stream identity includes env index, so each env has an independent stream unaffected by batch size or other envs
-- id: async-subprocess-vecenv-shared-memory
-  place: none
-- id: vmap-domain-randomization
-  place: slot:reset
-- id: async-partial-batch-recv
-  place: none
-- id: mpmd-multi-sim-vecenv
-  place: none
-- id: batched-agent-calls
-  place: none
-- id: env-native-vectorization
-  place: generator:soa_buffers
-  note: all envs live in one SoA buffer set stepped by one kernel per slot
-- id: torch-batched-linear-env
-  place: none
-- id: vecenv-choice-dummy-default
-  place: none
 - id: async-checkpoint-writer
   place: part:async_io
   note: checkpoint = D2H to pinned staging in the graph's shadow, safetensors write on the background thread
 - id: async-metrics-bookkeeping
   place: part:async_io
   note: metrics accumulate on device; batch D2H every N iterations, formatted on the background thread
-- id: throttled-host-logging
-  place: part:async_io
-  note: host reads losses every N iterations only
-- id: device-callback-logging
-  place: none
-- id: background-lz4-stream-compression
-  place: none
-- id: compute-io-overlap-async
-  place: part:async_io
-  note: log/checkpoint file writes overlap the next iterations' GPU work
-- id: incremental-kmp-stream-parse
-  place: v2
-- id: persistent-output-buffers
-  place: generator:arena_once
-  note: every output has a fixed arena offset for the whole run, so the graph and readers bind once
 - id: perf-event-counter-groups
-  place: harness:fta_prof
-  note: measurement method already done by tools/fta-prof / harness on the end measurement, not code in the generated program
-- id: collective-flight-recorder
-  place: none
-- id: async-activity-buffer-tracing
-  place: harness:fta_prof
-  note: measurement method already done by tools/fta-prof / harness on the end measurement, not code in the generated program
-- id: comm-comp-overlap-ratio
-  place: none
-- id: framework-overhead-pct
   place: harness:fta_prof
   note: measurement method already done by tools/fta-prof / harness on the end measurement, not code in the generated program
 - id: gpu-idle-time-taxonomy
@@ -1140,77 +713,10 @@
 - id: kernel-sequence-mining
   place: harness:fta_prof
   note: measurement method already done by tools/fta-prof / harness on the end measurement, not code in the generated program
-- id: activation-offload-saved-tensor-hooks
-  place: v2
-- id: deterministic-address-host-offload
-  place: v2
-- id: offline-memory-plan
-  place: part:arena
-  note: layout computed at start from contract buffer lifetimes; intermediates with disjoint lifetimes may share offsets
-- id: ema-on-cpu-async
-  place: none
-- id: oom-adaptive-microbatch
-  place: none
-- id: activation-compression
-  place: none
-- id: chunk-based-heterogeneous-placement
-  place: none
-- id: event-overshoot-dense-interp
-  place: none
-- id: fixed-iteration-scan-solver
-  place: slot:integrator
-- id: act-halting-early-exit
-  place: slot:integrator
-- id: event-aligned-step-clamp
-  place: none
-- id: event-root-spline-localization
-  place: none
-- id: per-stage-concurrency-pipeline
-  place: none
-- id: shared-prep-once-broadcast
-  place: generator:arena_once
-  note: shared env assets built once into a read-only arena region read by all envs
-- id: input-pipeline-profile-checklist
-  place: harness:fta_prof
-  note: measurement method already done by tools/fta-prof / harness on the end measurement, not code in the generated program
-- id: streaming-cache-quick-start
-  place: none
-- id: device-side-channel-primitives
-  place: none
-- id: fused-allreduce-norm-quant
-  place: none
-- id: fused-residual-layernorm-single-pass
-  place: slot:mlp
-  note: '[not in part:fused_mlp yet — implement in the slot] optional epilogue: residual add + LayerNorm with one (sum, sumsq) reduction per row'
-- id: bitmask-ffs-compaction
-  place: slot:elementwise
-- id: hand-asm-bandwidth-kernels
-  place: none
 - id: overlapping-tail-copy
   place: slot:elementwise
   note: '[not in part:tile yet — implement in the slot] any length/alignment: handle the tail by re-issuing the last full vector overlapped, not a scalar loop'
-- id: event-root-finding
-  place: none
-- id: two-tier-event-dt
-  place: none
-- id: tensor-core-mma-fragments
-  place: part:fused_mlp
-  note: bf16 mma.sync with explicit fragment layout (not WMMA) so fragments are reused across layers kept on chip
 - id: wgmma-async-warpgroup-mma
   place: repair:compute-bound
-- id: halving-doubling-allreduce
-  place: none
-- id: shared-kernels-capture-and-ad
-  place: none
 - id: island-model-parallel-evolution
-  place: none
-- id: async-successive-halving-pruning
-  place: none
-- id: split-k-stream-k
-  place: repair:tail-effect
-- id: single-block-lp-solver-in-smem
-  place: slot:contact
-- id: grad-scaler-skip-detect-no-sync
-  place: none
-- id: calibration-absmax-hooks
   place: none

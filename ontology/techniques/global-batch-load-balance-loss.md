@@ -1,14 +1,16 @@
-# MoE 부하 균형 손실을 마이크로배치가 아닌 전역 배치 통계로 (`global-batch-load-balance-loss`)
+# MoE load-balance loss from global-batch statistics instead of micro-batch (`global-batch-load-balance-loss`)
 
-- 분류: `optimizer-design`
-- 병목: `load-imbalance`
-- 사용 저장소: 1개
+- Category: `optimizer-design`
+- Bottleneck: `load-imbalance`
+- Repositories: 1
 
-## 사례
+Also known as: MoE load-balancing loss using global-batch statistics instead of micro-batch
+
+## Cases
 
 ### [ref/alibaba](../../analyses/ref__alibaba.md)
 
-- 근거: [https://arxiv.org/abs/2505.09388 · global-batch load balancing](https://arxiv.org/abs/2505.09388)
-- 학습에 쓰는 법: 전문가 특화를 막지 않으면서 균형.
-- 함정: 전역 통계 all-reduce 필요
+- Evidence: [https://arxiv.org/abs/2505.09388 · global-batch load balancing](https://arxiv.org/abs/2505.09388)
+- Use in training: Balance without preventing expert specialization.
+- Pitfalls: Needs an all-reduce of the global statistics
 

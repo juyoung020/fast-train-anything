@@ -4,42 +4,42 @@ commit: 912875425e277750b42ccba992d4561e8d4a0da2
 analyzed: 2026-12-12
 domains: [math-optimization, trajectory-optimization, optimal-control]
 relevance: core
-summary: Rust SQP 해법이다. 변수 256개 이하에는 dense BFGS 를, 5천 개까지의 구조적 문제에는 분할 BFGS+Clarabel 을 쓰고, active-set/Clarabel QP 를 자동 선택한다. 독립 KKT 검사와 다중 시작점 일괄 풀이도 있다. 핵심 볼거리는 30회 성능 반복 기록이다. 반복마다 계획과 체크포인트를 두고 짝지은 측정을 했으며, 보류 크기는 튜닝 전에 고정했다. 17,372쌍 감사로 결과가 바뀌지 않음을 확인했고, 비트 단위 헤시안 키로 분해를 재사용한다. 남은 회귀도 공개한다.
+summary: Rust SQP solver. Uses dense BFGS for up to 256 variables and partitioned BFGS+Clarabel for structured problems up to 5k, auto-selecting active-set/Clarabel QP. Also has an independent KKT checker and batched multi-start solving. Main highlight is a 30-round performance iteration log, each round with a plan, checkpoints and paired measurements, with held-out sizes fixed before tuning. A 17,372-pair audit confirmed results unchanged; factorizations are reused via bitwise Hessian keys. Remaining regressions are disclosed.
 speed_claims:
   - quote: "The four-fixture geometric speedup is 1.247×"
     source: docs/performance-30/RESULTS.md
-    hardware: "단일 고정 CPU 스레드"
+    hardware: "Single pinned CPU thread"
     precision: fp64
-    scale: "orbit20/orbit40/separable128/restoration64 (변수 84~)"
-    step_definition: "전체 SQP 풀이(픽스처 생성·프로세스 시작 제외)"
+    scale: "orbit20/orbit40/separable128/restoration64 (84+ variables)"
+    step_definition: "Full SQP solve (excluding fixture generation and process start)"
     value: 1.247
     unit: x
     normalized: null
-    caveats: ["기본 Clarabel 백엔드는 혼재(orbit-20 230.13→244.24 ms 느려짐)", "CSR 마이크로 커널 약 4% 느림"]
+    caveats: ["Default Clarabel backend is mixed (orbit-20 slowed 230.13->244.24 ms)", "CSR micro-kernel about 4% slower"]
   - quote: "qp-box 128 | 6.693 | 0.196 | 34.223×"
     source: docs/performance-30/RESULTS.md
-    hardware: "단일 고정 CPU 스레드"
+    hardware: "Single pinned CPU thread"
     precision: fp64
-    scale: "같은 헤시안 반복 QP 배치, n=128"
-    step_definition: "QP 배치 풀이"
+    scale: "Batch of QPs with the same repeated Hessian, n=128"
+    step_definition: "QP batch solve"
     value: 34.2
     unit: x
     normalized: null
-    caveats: ["헤시안이 호출 간 동일할 때만 — 분해·역행렬 재사용 효과"]
+    caveats: ["Only when the Hessian is identical across calls; effect of factorization/inverse reuse"]
   - quote: "Active-set speedups in the three-repeat campaign are 1.171× / 1.150× / 1.196× / 1.187× / 1.452× / 1.308×"
     source: docs/performance-30/RESULTS.md
-    hardware: "단일 고정 CPU 스레드"
+    hardware: "Single pinned CPU thread"
     precision: fp64
-    scale: "튜닝 전 고정한 보류 크기 6개"
-    step_definition: "전체 SQP 풀이"
+    scale: "6 held-out sizes fixed before tuning"
+    step_definition: "Full SQP solve"
     value: 1.15
     unit: x
     normalized: null
-    caveats: ["최솟값 1.15, 최댓값 1.452"]
+    caveats: ["Min 1.15, max 1.452"]
 techniques:
   - id: bitwise-key-factor-reuse
     new: false
-    name: QP 헤시안의 패턴과 값을 to_bits 로 완전 비교해 같으면 Cholesky 분해를 재사용하고, 회전 전 역행렬은 호출 간 재사용이 확인된 뒤에만 캐시로 승격
+    name: Fully compare QP Hessian pattern and values via to_bits and reuse the Cholesky factorization if identical; promote the pre-rotation inverse to cache only after cross-call reuse is confirmed
     category: warm-start-continuation
     bottlenecks: [algorithmic-complexity, wallclock-eval-cost]
     evidence:
@@ -55,14 +55,14 @@ techniques:
           });
       if !self.factor_reused {
           // Invalidate before loading any changed or unverified Hessian.
-    effect: {claim: "qp-box 34.2x, qp-zero 13.3x, qp-free-dense 5.9x", source: docs/performance-30/RESULTS.md, conditions: "반복 헤시안 QP 배치"}
+    effect: {claim: "qp-box 34.2x, qp-zero 13.3x, qp-free-dense 5.9x", source: docs/performance-30/RESULTS.md, conditions: "Repeated-Hessian QP batch"}
     pitfalls:
-      - "근사 비교 대신 비트 비교를 써야 결과가 그대로 유지된다"
-      - "역행렬 캐시는 재사용이 확인되기 전에는 만들지 않는다. 한 번 쓰고 버리는 경우의 비용을 피하기 위해서다"
-    training_use: 같은 행렬로 되풀이 풀이하는 경우(고정 질량행렬, 선형 MPC 의 헤시안)에는 입력 비트 키로 분해를 재사용하고, 키가 다르면 즉시 무효화한다.
+      - "Bitwise comparison, not approximate comparison, is required to keep results unchanged"
+      - "The inverse cache is not built until reuse is confirmed, to avoid the cost in use-once cases"
+    training_use: For repeated solves with the same matrix (fixed mass matrix, linear MPC Hessian), reuse the factorization keyed on input bits and invalidate immediately when the key differs.
   - id: interleaved-ab-measurement
     new: false
-    name: CPU 스레드 1개 고정, 워밍업 1회 후 새 프로세스로 7회 반복한 중앙값 측정. 원본과 최종판을 같은 하네스로 비교하고 동시 실행 프로세스를 금지
+    name: Pin to 1 CPU thread, 1 warmup then median of 7 runs in fresh processes. Compare original and final with the same harness and forbid concurrent processes
     category: measurement
     bottlenecks: [measurement-error, thread-oversubscription]
     evidence:
@@ -70,11 +70,11 @@ techniques:
         symbol: "One pinned numerical thread, one warmup plus seven measured fresh-process repetitions"
     excerpt: null
     effect: null
-    pitfalls: ["12% 회귀처럼 보였던 측정을 9회 반복으로 재확인하니 1% 미만이었다. 느린 표본도 지우지 않고 남겼다"]
-    training_use: 속도 개선 판정은 고정 스레드, 새 프로세스, 중앙값으로 하고, 잡음이 의심되면 반복 수를 늘려 다시 잰다.
+    pitfalls: ["A measurement that looked like a 12% regression was under 1% when rechecked with 9 runs. Slow samples were kept, not deleted"]
+    training_use: Judge speedups with pinned threads, fresh processes and medians; if noise is suspected, increase run count and remeasure.
   - id: frozen-holdout-sizes
     new: false
-    name: 튜닝 전에 보류 문제 크기 6개를 고정하고, 튜닝이 끝난 뒤에만 측정해 과적합 여부를 확인
+    name: Fix 6 held-out problem sizes before tuning and measure them only after tuning to check for overfitting
     category: measurement
     bottlenecks: [measurement-error]
     evidence:
@@ -83,10 +83,10 @@ techniques:
     excerpt: null
     effect: {claim: "held-out 1.15x-1.45x", source: docs/performance-30/RESULTS.md, conditions: "orbit 30/48, separable 96/192, restoration 48/96"}
     pitfalls: []
-    training_use: 학습 속도 최적화도 튜닝에 쓰지 않은 env 수와 모델 크기로 다시 재서, 특정 설정에만 맞춘 것이 아닌지 확인한다.
+    training_use: Remeasure training speed optimizations with env counts and model sizes not used in tuning to confirm they are not fitted to one config.
   - id: large-paired-result-audit
     new: false
-    name: 최적화 전후 결과를 17,372쌍(34,744회 호출) 독립 감사로 확인. 수렴 손실 없음, 외부 반복 수 변화 없음, 목적값 최대 차이 0.0
+    name: Verify before/after results with an independent audit of 17,372 pairs (34,744 calls). No convergence loss, no change in outer iteration count, max objective difference 0.0
     category: verification
     bottlenecks: [correctness-risk]
     evidence:
@@ -94,11 +94,11 @@ techniques:
         symbol: Paired independent NLP audit
     excerpt: null
     effect: null
-    pitfalls: ["직접 QP 경로가 CUTEst 1,036개 문제에서 마지막 비트를 바꿔 검토 표시가 붙었다"]
-    training_use: 속도를 바꾼 뒤에는 대량의 짝지은 입력으로 결과 동일성(반복 수 포함)을 감사한다.
+    pitfalls: ["The direct QP path changed the last bit on 1,036 CUTEst problems and was flagged for review"]
+    training_use: After speed changes, audit result identity (including iteration counts) on a large set of paired inputs.
   - id: thread-oversubscription-guard
     new: false
-    name: 일괄 풀이에서 외부 워커 수 × 내부 스레드 수를 8 이하로 제한. 작은 NLP 는 8 워커 × 1 스레드로 돌리고, 스레드 풀 대신 전용 스레드를 쓴다
+    name: In batched solves cap outer workers x inner threads at 8. Small NLPs run as 8 workers x 1 thread, using dedicated threads instead of a thread pool
     category: thread-sync-reduction
     bottlenecks: [thread-oversubscription]
     evidence:
@@ -109,11 +109,11 @@ techniques:
       // Dedicated threads, not a pool: a solve's inner kernels then block
       // instead of starting another task on the same stack.
     effect: null
-    pitfalls: ["모델과 백엔드는 각 워커에서 생성하므로 Send/Sync 가 필요 없다"]
-    training_use: 병렬 평가 안에서 다시 병렬화하면 코어를 과다 구독한다. 외부 × 내부 예산을 명시적으로 제한하고, 작은 작업은 바깥에서만 병렬화한다.
+    pitfalls: ["Models and backends are created in each worker, so Send/Sync is not needed"]
+    training_use: Parallelizing again inside parallel evaluation oversubscribes cores. Explicitly cap the outer x inner budget and parallelize small jobs only at the outer level.
   - id: tiled-inverse-bit-identical
     new: false
-    name: 캐시 친화적인 패널(tiled) 역행렬이 원래 내적과 열 의존 순서를 유지해 비트 동일한 결과를 낸다
+    name: Cache-friendly panel (tiled) inverse preserves the original dot-product and column-dependency order, producing bit-identical results
     category: cache-blocking
     bottlenecks: [cache-miss]
     evidence:
@@ -122,10 +122,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 블로킹으로 캐시 효율을 높이면서도 연산 순서를 지켜 기존 결과와 비트 대조할 수 있게 한다.
+    training_use: Improve cache efficiency with blocking while preserving operation order so results can be bit-compared with the existing ones.
   - id: preflight-memory-budget
     new: false
-    name: 풀이 전에 메모리와 fill 예산을 검사해 너무 큰 문제를 일찍 거절
+    name: Check memory and fill budgets before solving and reject oversized problems early
     category: problem-structure
     bottlenecks: [memory-capacity]
     evidence:
@@ -134,19 +134,19 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 대형 배치나 모델을 실행하기 전에 메모리를 미리 계산해, 중간에 OOM 이 나지 않게 한다.
+    training_use: Precompute memory before running large batches or models so OOM does not happen midway.
 verification:
   - kind: reference-parity
     path: crates/core/src/kkt.rs
-    desc: 해법과 독립된 1차 KKT 잔차 검사
+    desc: Solver-independent first-order KKT residual check
   - kind: bit-determinism
     path: crates/activeset/src/dense.rs
-    desc: tiled 역행렬이 각 열을 비트 단위로 보존하는지 테스트
+    desc: Test that the tiled inverse preserves every column bitwise
 benchmark_method:
-  - "CPU 스레드 1개 고정, 워밍업 1회 + 새 프로세스 7회 중앙값, 원본과 최종판에 같은 하네스"
-  - "튜닝 전에 고정한 보류 크기 6개, 원시 표본과 해시 보관"
+  - "Pinned to 1 CPU thread, 1 warmup + median of 7 fresh-process runs, same harness for original and final"
+  - "6 held-out sizes fixed before tuning, raw samples and hashes archived"
 anti_patterns:
-  - desc: "남은 회귀(Clarabel orbit-20 230→244 ms, CSR 커널 4% 느림)를 숨기지 않고 공개. 회귀를 감추지 않는 방식의 모범"
+  - desc: "Remaining regressions (Clarabel orbit-20 230->244 ms, CSR kernel 4% slower) are disclosed, not hidden. A model of not concealing regressions"
     evidence: docs/performance-30/RESULTS.md
 notes:
-  - "preflight: partitioned.rs 가 fill 예산(limit - fixed)으로 기호 분해 nnz 를 먼저 계산"
+  - "preflight: partitioned.rs computes symbolic factorization nnz against the fill budget (limit - fixed) first"

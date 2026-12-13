@@ -4,12 +4,12 @@ commit: c3dc89f78add0aa040e6647512a164c0c91076c3
 analyzed: 2026-12-12
 domains: [cad-geometry, aircraft-design, math-optimization]
 relevance: partial
-summary: FFD·CST·ESP·VSP 기반 기하 설계변수와 기하 제약을 제공하는 기울기 기반 형상 최적화 도구. 점 집합별 희소 전체 Jacobian(JT)을 캐시하고 설계변수 변경 시에만 무효화, 여러 함수의 감도를 행렬곱 한 번으로 계산한다.
+summary: Gradient-based shape optimization tool providing geometric design variables and geometric constraints based on FFD, CST, ESP and VSP. Caches the sparse full Jacobian (JT) per point set and invalidates it only when design variables change, computing sensitivities of several functions with one matrix product.
 speed_claims: []
 techniques:
   - id: cached-sparse-total-jacobian
     new: false
-    name: 점 집합별 희소 Jacobian(JT)을 캐시하고 설계변수 바뀔 때만 무효화, 여러 목적의 역전파를 행렬곱 한 번에
+    name: Cache the sparse Jacobian (JT) per point set, invalidate only when design variables change, and do backprop for several objectives with one matrix product
     category: differentiation
     bottlenecks: [algorithmic-complexity, wallclock-eval-cost]
     evidence:
@@ -21,12 +21,12 @@ techniques:
       if comm: dIdx = comm.allreduce(dIdx_local, op=MPI.SUM)
     effect: null
     pitfalls:
-      - "docstring: 함수가 많으면 한 번에 묶어 넘기는 것이 빠르다(N개 일괄)"
-      - 설계변수 설정 시 JT를 None으로 만들어야 하며 빠뜨리면 낡은 감도
-    training_use: 형상·파라미터 최적화 루프에서 변하지 않는 연쇄 Jacobian을 캐시하고 목적별 VJP를 배치로
+      - "docstring: with many functions, passing them bundled at once is faster (N in bulk)"
+      - JT must be set to None when design variables are set - forgetting gives stale sensitivities
+    training_use: Cache the unchanging chained Jacobian in shape/parameter optimization loops and batch per-objective VJPs
   - id: complex-step-derivative-check
     new: false
-    name: 객체 전체를 복소화해 도구 연쇄 전체를 복소 스텝으로 검증
+    name: Complexify the whole object and verify the entire tool chain with complex step
     category: verification
     bottlenecks: [correctness-risk]
     evidence:
@@ -35,14 +35,14 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - 디버깅 전용 — 운영 실행에선 복소 연산 비용 2~4배(추정)
-    training_use: 미분 가능 파이프라인 전체를 복소 스텝으로 한 번에 대조
+      - Debugging only - in production runs complex arithmetic costs 2-4x (inferred)
+    training_use: Compare the entire differentiable pipeline against complex step in one pass
 verification:
   - kind: unit
     path: tests
-    desc: 회귀 테스트(참조값 파일 비교 추정) + 복소 스텝 감도 검사
+    desc: Regression tests (presumably reference-value file comparison) + complex-step sensitivity checks
 benchmark_method: []
 anti_patterns:
-  - desc: 디버그용 J_full = JT.toarray() 같은 희소→밀집 변환
+  - desc: Sparse-to-dense conversion such as the debug J_full = JT.toarray()
     evidence: pygeo/parameterization/DVGeo.py
 notes: []

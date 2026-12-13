@@ -4,12 +4,12 @@ commit: b78a024aa67e23c629197d2981bc4aa0121da583
 analyzed: 2026-12-12
 domains: [ml-framework, ml-compiler, gpu-kernels, cpu-simd]
 relevance: core
-summary: PyTorch 본체 중 torch.compile 경로(Dynamo 바이트코드 캡처 → AOTAutograd → Inductor)를 읽었다. Inductor는 그래프를 루프 IR로 낮춘 뒤 절약 바이트 점수로 융합하고, Triton(GPU)·C++ 벡터화(CPU) 커널을 생성하며, 블록 크기·워프 수를 좌표 하강으로 자동 튜닝하고 CUDA Graph 트리로 실행 오버헤드를 지운다.
+summary: Read the torch.compile path of PyTorch core (Dynamo bytecode capture -> AOTAutograd -> Inductor). Inductor lowers the graph to a loop IR, fuses by a saved-bytes score, generates Triton (GPU) and C++ vectorized (CPU) kernels, auto-tunes block size and warp count by coordinate descent, and removes launch overhead with CUDA Graph trees.
 speed_claims: []
 techniques:
   - id: fusion-by-saved-bytes
     new: false
-    name: 생산자-소비자·형제 노드 융합을 절약되는 메모리 접근 바이트 점수 순으로 탐욕 결합
+    name: Greedily combine producer-consumer and sibling-node fusions in order of saved memory-access bytes score
     category: kernel-fusion
     bottlenecks: [memory-bandwidth, memory-roundtrip, launch-overhead]
     evidence:
@@ -26,12 +26,12 @@ techniques:
          High overlap (>50%) suggests good cache locality benefit from fusion
     effect: null
     pitfalls:
-      - max_fusion_size=64 노드 상한, 공유 데이터 점수가 score_fusion_memory_threshold(10) 미만이면 형제 융합을 막음 — 무조건 융합은 레지스터 압력·재계산을 늘린다
-      - fusion_prevent_too_many_reads_and_writes 로 융합 뒤 고유 입출력 버퍼 수가 임계를 넘으면 거부(커널 인자·레지스터 폭증 방지)
-    training_use: 보상·관측·정규화 같은 원소별 연산 사슬은 torch.compile 에 맡기면 한 커널로 묶여 HBM 왕복이 줄어든다. 직접 짤 때도 '공유 버퍼 바이트'로 융합 우선순위를 정한다
+      - max_fusion_size=64 node cap, and sibling fusion is blocked if the shared-data score is below score_fusion_memory_threshold (10) - unconditional fusion raises register pressure and recomputation
+      - fusion_prevent_too_many_reads_and_writes rejects a fusion if the number of unique input/output buffers after fusion exceeds a threshold (prevents explosion of kernel arguments and registers)
+    training_use: Leave chains of elementwise ops such as rewards, observations and normalization to torch.compile and they fuse into one kernel, cutting HBM round trips. When writing by hand, also set fusion priority by 'shared buffer bytes'
   - id: benchmark-gated-fusion
     new: false
-    name: 융합 후보를 실제로 컴파일·측정해 빨라질 때만 융합(템플릿 에필로그 포함)
+    name: Actually compile and measure fusion candidates and fuse only when faster (including template epilogues)
     category: autotuning
     bottlenecks: [register-pressure, correctness-risk]
     evidence:
@@ -47,12 +47,12 @@ techniques:
       # reduction kernel.
     effect: null
     pitfalls:
-      - 기본 꺼짐(TORCHINDUCTOR_BENCHMARK_FUSION) — 컴파일 시간이 크게 는다
-      - 원자적 add 에필로그는 config.epilogue_fusion_with_atomic_add 없으면 융합 금지
-    training_use: 정적 모양 학습 루프는 한 번 컴파일 후 오래 쓰므로 max-autotune·benchmark_fusion 의 긴 컴파일을 감수할 가치가 있다
+      - Off by default (TORCHINDUCTOR_BENCHMARK_FUSION) - compile time grows greatly
+      - Atomic-add epilogues are not fused unless config.epilogue_fusion_with_atomic_add is set
+    training_use: A static-shape training loop is compiled once and used long, so the long compile of max-autotune and benchmark_fusion is worth accepting
   - id: epilogue-fusion
     new: false
-    name: GEMM 템플릿 뒤 원소별 연산을 템플릿 store 단계에 붙여 생성
+    name: Generate by attaching elementwise ops after a GEMM template to the template's store stage
     category: kernel-fusion
     bottlenecks: [memory-roundtrip, memory-bandwidth]
     evidence:
@@ -69,11 +69,11 @@ techniques:
       {{store_output(("idx_m", "idx_n"), "acc", "mask", val_shape=("BLOCK_M", "BLOCK_N"))}}
     effect: null
     pitfalls:
-      - 에필로그 앞에서 인덱스(rm, rn)를 재계산해 누산기 루프 동안 레지스터를 비운다 — 에필로그가 길면 다시 스필 위험
-    training_use: 정책망 Linear+활성화+잔차를 한 GEMM 커널로 — max-autotune 모드에서 Triton 템플릿이 선택될 때 자동
+      - Recomputes indices (rm, rn) before the epilogue to free registers during the accumulator loop - risk of spills again if the epilogue is long
+    training_use: Policy-network Linear+activation+residual as one GEMM kernel - automatic when a Triton template is chosen in max-autotune mode
   - id: l2-tile-rasterization-swizzle
     new: false
-    name: GEMM 프로그램 id를 GROUP_M 행 묶음 순서로 재배열해 L2 재사용 증가
+    name: Rearrange GEMM program ids in GROUP_M row-bundle order to raise L2 reuse
     category: cache-blocking
     bottlenecks: [memory-bandwidth, cache-miss]
     evidence:
@@ -87,11 +87,11 @@ techniques:
       pid_n = (pid % width) // (group_size)
     effect: null
     pitfalls:
-      - tl.max_contiguous/tl.multiple_of 힌트는 스트라이드가 연속일 때만 붙임(틀리면 잘못된 벡터 로드)
-    training_use: 큰 배치 정책·가치망 GEMM을 직접 Triton으로 짤 때 기본으로 넣는다
+      - tl.max_contiguous/tl.multiple_of hints are attached only when strides are contiguous (wrong hints give wrong vector loads)
+    training_use: Include by default when hand-writing large-batch policy and value-network GEMM in Triton
   - id: persistent-reduction
     new: false
-    name: 짧은 축소는 한 블록이 축소 축 전체를 레지스터에 올려 루프 없이 한 번에(다중 변형 런타임 선택)
+    name: For short reductions, one block loads the entire reduction axis into registers and finishes in one pass without a loop (multi-variant runtime selection)
     category: kernel-structure
     bottlenecks: [memory-roundtrip, launch-overhead]
     evidence:
@@ -107,11 +107,11 @@ techniques:
       # 2: enable, force using persistent reduction (for debugging)
     effect: null
     pitfalls:
-      - 축소 길이가 크면 레지스터 스필 — multi_kernel 로 persistent/루프형 둘 다 만들어 실측 선택
-    training_use: LayerNorm·softmax·관측 정규화처럼 행 길이가 수백~수천인 축소는 행 하나를 한 블록 레지스터에 올린다
+      - If the reduction length is large, registers spill - multi_kernel builds both persistent and looped versions and picks by measurement
+    training_use: For reductions with row lengths of hundreds to thousands such as LayerNorm, softmax and observation normalization, load one row into one block's registers
   - id: split-reduction-two-stage
     new: false
-    name: 출력이 적은 긴 축소를 두 단계(부분합 → 최종합)로 쪼개 SM을 채움
+    name: Split a long reduction with few outputs into two stages (partial sums -> final sum) to fill the SMs
     category: kernel-structure
     bottlenecks: [low-occupancy, load-imbalance]
     evidence:
@@ -123,12 +123,12 @@ techniques:
       cooperative_reductions = (...)
     effect: null
     pitfalls:
-      - 축소 순서가 바뀌어 결과가 비트 단위로 달라진다(분산·기울기 노름 재현성)
-      - half/bf16 분산은 크기에 따라 two-step 과 Welford 를 나눠 씀(use_two_step_variance_threshold 32768) — 학습 기울기가 누산 순서에 민감
-    training_use: 전체 배치 손실 합·기울기 노름처럼 출력 1개 축소는 2단계 또는 협력 축소로
+      - The reduction order changes so results differ bitwise (variance and gradient-norm reproducibility)
+      - Half/bf16 variance uses two-step or Welford depending on size (use_two_step_variance_threshold 32768) - training gradients are sensitive to accumulation order
+    training_use: Do single-output reductions such as the full-batch loss sum and gradient norm with two stages or cooperative reduction
   - id: coordinate-descent-autotune
     new: false
-    name: 휴리스틱 최선 설정에서 출발해 블록 크기·워프·단계를 한 축씩 이웃값으로 바꿔 0.1% 이상 빨라질 때만 이동
+    name: Start from the best heuristic configuration and move to a neighbor value one axis at a time (block size, warps, stages), moving only when at least 0.1% faster
     category: autotuning
     bottlenecks: [developer-time, low-occupancy]
     evidence:
@@ -142,12 +142,12 @@ techniques:
           factor = (1 - threshold) if baseline >= 0 else (1 + threshold)
     effect: null
     pitfalls:
-      - 지역 최적에 갇힘 — search_radius 로 넓힘
-      - 동률이 개선으로 계산되면 캐시된 설정 사이를 무한 순환(음수 baseline 처리 주석)
-    training_use: 직접 짠 커널 튜닝 시 전수 격자 대신 휴리스틱 시작점 + 좌표 하강으로 측정 횟수를 줄인다
+      - Gets stuck in local optima - widen with search_radius
+      - If ties count as improvements it cycles endlessly among cached configs (negative-baseline handling comment)
+    training_use: When tuning hand-written kernels, cut measurement count with a heuristic start point + coordinate descent instead of an exhaustive grid
   - id: reduction-launch-heuristics
     new: false
-    name: 축소 블록·워프 수를 크기 힌트에서 계산(스레드당 최소 8원소, r>8192면 최대 32워프)
+    name: Compute reduction block and warp counts from size hints (at least 8 elements per thread, up to 32 warps if r>8192)
     category: registers-occupancy
     bottlenecks: [low-occupancy, register-pressure]
     evidence:
@@ -162,11 +162,11 @@ techniques:
       max_num_warps = 16 if r <= 8192 else 32
     effect: null
     pitfalls:
-      - register_intensive 커널은 워프 상한을 절반으로
-    training_use: 직접 짠 축소 커널의 시작 설정 공식으로 그대로 쓴다
+      - register_intensive kernels halve the warp cap
+    training_use: Use directly as the starting-configuration formula for hand-written reduction kernels
   - id: pad-strides-to-alignment
     new: false
-    name: 텐서 스트라이드·matmul 차원을 128바이트·텐서코어 배수로 패딩
+    name: Pad tensor strides and matmul dimensions to multiples of 128 bytes and tensor-core sizes
     category: memory-layout
     bottlenecks: [uncoalesced-access, tensor-core-underuse]
     evidence:
@@ -179,11 +179,11 @@ techniques:
       padding_alignment_bytes = 128
     effect: null
     pitfalls:
-      - CPU 에서는 기본 꺼짐(disable_padding_cpu) — 캐시 용량만 낭비
-    training_use: 관측 차원·은닉 폭을 8/16/64 배수로 맞추면 패딩 복사 없이 텐서코어 경로를 탄다
+      - Off by default on CPU (disable_padding_cpu) - only wastes cache capacity
+    training_use: Aligning observation dims and hidden widths to multiples of 8/16/64 takes the tensor-core path without padding copies
   - id: cuda-graph-capture
     new: false
-    name: CUDA Graph 트리 — 그래프 여러 개가 메모리 풀 하나를 공유, 그래프 브레이크 사이에도 재생
+    name: CUDA Graph trees - several graphs share one memory pool and replay even across graph breaks
     category: launch-sync
     bottlenecks: [launch-overhead, python-overhead]
     evidence:
@@ -195,12 +195,12 @@ techniques:
       and make sure graph B doesn't clobber there memory when reusing the CUDA graphs pool.
     effect: null
     pitfalls:
-      - 재생 중엔 CPU 쪽 할당기 상태가 갱신되지 않음 — 새 그래프 녹화 전 풀 상태 체크포인트 복원 필요
-      - 그래프 출력 텐서를 다음 반복까지 붙잡으면 덮어쓰기 — clone 하거나 mark_step 필요
-    training_use: mode="reduce-overhead" 로 작은 정책망 추론·환경 스텝의 커널 발사 오버헤드를 지운다
+      - The CPU-side allocator state is not updated during replay - the pool-state checkpoint must be restored before recording a new graph
+      - Holding a graph output tensor until the next iteration gets it overwritten - clone it or use mark_step
+    training_use: With mode="reduce-overhead", remove kernel-launch overhead for small policy-network inference and environment steps
   - id: static-then-dynamic-recompile
     new: false
-    name: 처음엔 모든 모양을 정적으로 컴파일, 가드 실패로 흔들린 차원만 동적으로 표시해 한 번 재컴파일
+    name: Compile every shape statically at first, mark only the dimensions shaken by a guard failure as dynamic, and recompile once
     category: jit-compilation
     bottlenecks: [recompilation]
     evidence:
@@ -213,12 +213,12 @@ techniques:
       accumulated_recompile_limit = 256
     effect: null
     pitfalls:
-      - recompile_limit(8) 초과 시 조용히 eager 로 떨어짐 — fail_on_recompile_limit_hit 로 잡는다
-      - .item() 은 capture_scalar_outputs 없으면 그래프 브레이크
-    training_use: 마지막 미니배치 크기·가변 에피소드 길이는 처음부터 mark_dynamic 하거나 패딩해 재컴파일 폭주를 막는다
+      - Exceeding recompile_limit (8) silently falls back to eager - catch it with fail_on_recompile_limit_hit
+      - .item() is a graph break unless capture_scalar_outputs
+    training_use: Mark the last minibatch size and variable episode lengths with mark_dynamic from the start or pad them to prevent recompilation storms
   - id: comm-compute-reorder
     new: false
-    name: 컴파일러 스케줄러가 집합통신을 앞당기고 wait 를 늦춰 독립 계산과 겹침(최대 메모리 증가 시 중단)
+    name: The compiler scheduler moves collectives earlier and waits later to overlap with independent compute (stops if peak memory grows)
     category: communication-overlap
     bottlenecks: [communication, memory-capacity]
     evidence:
@@ -230,11 +230,11 @@ techniques:
       ... Stops moving a particular op if it reaches a point that would have increased the peak memory footprint.
     effect: null
     pitfalls:
-      - 기본 꺼짐(reorder_for_compute_comm_overlap=False), 랭크마다 실행시간 추정이 다르면 순서가 달라져 교착 — align_runtime_estimations_across_all_distributed_ranks
-    training_use: FSDP/DDP 학습에서 all-gather·reduce-scatter 를 계산 뒤로 숨긴다
+      - Off by default (reorder_for_compute_comm_overlap=False), and if runtime estimates differ per rank the order differs and deadlocks - align_runtime_estimations_across_all_distributed_ranks
+    training_use: Hide all-gather and reduce-scatter behind compute in FSDP/DDP training
   - id: liveness-buffer-reuse
     new: false
-    name: 버퍼 생존 구간 분석으로 죽은 중간 버퍼를 같은 크기 새 버퍼에 재사용, 가능하면 제자리 연산
+    name: Analyze buffer lifetimes to reuse dead intermediate buffers for new same-size buffers, with in-place ops when possible
     category: memory-saving
     bottlenecks: [memory-capacity, memory-bandwidth]
     evidence:
@@ -248,11 +248,11 @@ techniques:
           representing points in the program of grouped memory operations.
     effect: null
     pitfalls:
-      - 전역 풀 계획(memory_planning)은 기본 꺼짐 — 동적 모양에서 크기 식이 복잡해짐
-    training_use: 롤아웃 버퍼·중간 활성값을 사전 계획된 풀에 두면 할당기 호출과 단편화가 사라진다
+      - Global pool planning (memory_planning) is off by default - size expressions get complicated with dynamic shapes
+    training_use: Putting rollout buffers and intermediate activations in a pre-planned pool removes allocator calls and fragmentation
   - id: register-blocked-microkernel
     new: false
-    name: CPU GEMM 마이크로커널 — A 원소 브로드캐스트 × B 벡터, ROWS×COLS 벡터 누산기(AVX2/AVX512/AMX/VNNI 템플릿)
+    name: CPU GEMM micro-kernel - A-element broadcast x B vector, ROWS x COLS vector accumulators (AVX2/AVX512/AMX/VNNI templates)
     category: simd-intrinsics
     bottlenecks: [compute-bound, cache-miss]
     evidence:
@@ -268,27 +268,27 @@ techniques:
       _mm_prefetch(B + (k + {{block_k}}) * ldb + col * VLEN, _MM_HINT_T0);
     effect: null
     pitfalls:
-      - AVX2 레지스터 블록 후보 (4,24),(4,16),(8,8) — 16개 ymm 안에 누산기+B+A가 들어가야 함
-      - AMX는 N%block_n==0, K%2==0 강제(VNNI 패킹)
-    training_use: CPU 롤아웃 워커의 작은 MLP 추론을 max-autotune CPU 템플릿으로 컴파일하거나 같은 레지스터 블록 규칙으로 직접 작성
+      - AVX2 register-block candidates (4,24),(4,16),(8,8) - accumulators+B+A must fit within 16 ymm
+      - AMX forces N%block_n==0 and K%2==0 (VNNI packing)
+    training_use: Compile small MLP inference of CPU rollout workers with the max-autotune CPU template or write it directly with the same register-block rule
 verification:
   - kind: unit
     path: test/inductor/
-    desc: Inductor 생성 커널을 eager 결과와 대조하는 대규모 테스트 묶음
+    desc: A large test suite comparing Inductor-generated kernels with eager results
   - kind: other
     path: torch/_inductor/compiler_bisector.py
-    desc: 컴파일 결과가 틀릴 때 어떤 패스·융합이 원인인지 이분 탐색으로 찾는 도구
+    desc: A tool that finds by bisection which pass or fusion is the cause when compiled results are wrong
   - kind: fuzzing
     path: torch/_inductor/fuzzer.py
-    desc: Inductor 설정 조합을 퍼징해 오류 조합 탐색
+    desc: Fuzzes Inductor config combinations to find failing combinations
 benchmark_method:
-  - 자동 튜닝은 캐시 키(소스 해시+크기 힌트)로 결과를 디스크·원격 캐시에 저장해 재측정 생략(lookup_autotune_config, remote_cache.py)
-  - 좌표 하강은 0.1% 이상 개선만 채택해 측정 잡음으로 흔들리지 않게 함
+  - Autotuning stores results in disk and remote caches under a cache key (source hash + size hints) to skip re-measurement (lookup_autotune_config, remote_cache.py)
+  - Coordinate descent adopts only improvements of 0.1% or more so measurement noise does not sway it
 anti_patterns:
-  - desc: 재컴파일 한도(recompile_limit=8) 초과 후 조용히 eager 로 떨어져 '컴파일했는데 느림' — 로그(TORCH_LOGS=recompiles)로 확인해야 함
+  - desc: After exceeding the recompile limit (recompile_limit=8) it silently falls back to eager, giving 'compiled but slow' - must be checked in the log (TORCH_LOGS=recompiles)
     evidence: torch/_dynamo/config.py
-  - desc: 동률을 개선으로 판정하면 자동 튜너가 설정 사이를 순환
+  - desc: Judging ties as improvements makes the autotuner cycle among configurations
     evidence: torch/_inductor/runtime/coordinate_descent_tuner.py
 notes:
-  - 저장소 전체가 아니라 torch/_inductor·torch/_dynamo 핫패스만 읽었다
-  - 추정 - 학습 코드에선 mode="max-autotune" 이 GEMM 템플릿·에필로그 융합·CUDA Graph 를 함께 켜는 가장 짧은 경로
+  - Read only the hot paths of torch/_inductor and torch/_dynamo, not the whole repo
+  - Inferred - in training code, mode="max-autotune" is the shortest path that turns on GEMM templates, epilogue fusion and CUDA Graph together

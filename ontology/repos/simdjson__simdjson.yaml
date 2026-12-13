@@ -4,24 +4,24 @@ commit: 0fd234a586ab04fd64b4e3e275503268df5dd194
 analyzed: 2026-12-12
 domains: [data-loading, cpu-simd]
 relevance: partial
-summary: 초당 GB 단위 JSON 파서(Velox·Node.js·ClickHouse 사용). 64바이트 블록을 SIMD 비교로 비트마스크화하고, 4비트 표 조회(pshufb/tbl) 로 문자 분류, 캐리리스 곱셈(clmul) prefix-xor 로 '문자열 안' 영역을 분기 없이 계산한다. 학습 데이터 전처리(JSON/NDJSON 로그·데이터셋 로딩) 병목 제거 사례.
+summary: A JSON parser at GB per second (used by Velox, Node.js and ClickHouse). Turns 64-byte blocks into bitmasks by SIMD comparison, classifies characters by 4-bit table lookup (pshufb/tbl), and computes the 'inside a string' region without branches using carry-less multiplication (clmul) prefix-xor. A case of removing the training-data preprocessing bottleneck (JSON/NDJSON log and dataset loading).
 speed_claims:
   - quote: "Parsing twitter.json into native structs: simdjson 5.11 GB/s, Serde 1.85 GB/s, Glaze 1.67 GB/s, yyjson 1.18 GB/s, RapidJSON 0.85 GB/s, nlohmann::json 0.15 GB/s"
     source: README.md
     hardware: unknown
     precision: unknown
     scale: "twitter.json"
-    step_definition: "JSON → 네이티브 구조체 파싱"
+    step_definition: "JSON -> native struct parsing"
     value: 5.11
     unit: GB/s
     normalized: null
-    caveats: ["README 그림 alt 텍스트의 수치, 장비 미기재"]
+    caveats: ["Figures from the README image alt text, machine not stated"]
   - quote: "Minify JSON at up to 20 GB/s, validate UTF-8 at 14 to 45 GB/s, NDJSON at 6 GB/s."
     source: README.md
     hardware: unknown
     precision: unknown
     scale: unknown
-    step_definition: "NDJSON 파싱"
+    step_definition: "NDJSON parsing"
     value: 6
     unit: GB/s
     normalized: null
@@ -29,7 +29,7 @@ speed_claims:
 techniques:
   - id: simd-bitmask-classification
     new: false
-    name: 64바이트를 벡터 비교로 64비트 마스크화(eq('"'), eq('\\')), 구조 문자·공백은 하위 니블 16항 표 조회(| 0x20 트릭) 로 분류
+    name: Turn 64 bytes into 64-bit masks by vector comparison (eq('"'), eq('\\')), and classify structural characters and whitespace by a lower-nibble 16-entry table lookup (| 0x20 trick)
     category: simd-intrinsics
     bottlenecks: [branch-divergence, preprocessing-cost]
     evidence:
@@ -42,11 +42,11 @@ techniques:
       // We exploit this, using a simd 4-bit lookup to tell us which character match against
       const auto whitespace_table = simd8<uint8_t>::repeat_16(' ', 100, 100, 100, 17, 100, 113, 2, 100, '\t', '\n', 112, 100, '\r', 100, 100);
     effect: null
-    pitfalls: ["| 0x20 때문에 제어문자 0C/1A 도 , : 로 오인 → 2단계에서 재검사(주석)"]
-    training_use: 텍스트·로그·CSV 전처리에서 바이트별 분기를 마스크 연산으로 대체
+    pitfalls: ["Because of | 0x20, control characters 0C/1A are also mistaken for , and : -> rechecked in stage 2 (comment)"]
+    training_use: In text, log and CSV preprocessing, replace per-byte branches with mask operations
   - id: carryless-prefix-xor
     new: false
-    name: 따옴표 마스크에 clmul(전부 1 과 캐리리스 곱) = prefix-xor 로 '문자열 내부' 비트를 한 명령에, 블록 간 상태는 산술 시프트로 전달
+    name: Set the 'inside a string' bits in one instruction with clmul (carry-less multiplication of the quote mask by all ones) = prefix-xor, passing state between blocks by arithmetic shift
     category: divergence
     bottlenecks: [branch-divergence]
     evidence:
@@ -62,10 +62,10 @@ techniques:
       prev_in_string = uint64_t(static_cast<int64_t>(in_string) >> 63);
     effect: null
     pitfalls: []
-    training_use: 구간 표시(괄호·따옴표 내부 등) 를 비트마스크 누적 xor 로 분기 없이
+    training_use: Mark regions (inside brackets, quotes, etc.) with cumulative xor of bitmasks, branch-free
   - id: preprocess-two-stage-index
     new: false
-    name: 1단계(SIMD) 에서 구조 문자 위치 색인만 만들고 2단계에서 색인을 따라 해석, ondemand 는 필요한 필드만 지연 파싱
+    name: Stage 1 (SIMD) builds only an index of structural-character positions and stage 2 interprets along the index, with ondemand lazily parsing only the needed fields
     category: preprocessing-reduction
     bottlenecks: [preprocessing-cost, dataloader-stall]
     evidence:
@@ -74,25 +74,25 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 데이터셋 레코드에서 쓰는 필드만 지연 파싱해 데이터로더 CPU 시간 축소
+    training_use: Lazily parse only the fields used from dataset records to cut data-loader CPU time
   - id: isa-feature-tiered-kernels
     new: false
-    name: haswell·icelake·westmere·arm64 등 구현을 런타임 CPU 감지로 선택(implementation.cpp)
+    name: Select the haswell, icelake, westmere and arm64 implementations by runtime CPU detection (implementation.cpp)
     category: simd-intrinsics
     bottlenecks: [instruction-throughput]
     evidence:
       - path: src/implementation.cpp
-        symbol: 구현 선택
+        symbol: implementation selection
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 배포 바이너리 하나
+    training_use: One deployed binary
 verification:
   - kind: fuzzing
     path: fuzz
-    desc: OSS-Fuzz 퍼저로 파서 검증
+    desc: Parser validation with OSS-Fuzz fuzzers
 benchmark_method:
-  - "benchmark/ 의 GB/s 측정, 문서 그림(doc/perf_parsing_twitter.png)"
+  - "GB/s measurements in benchmark/, doc figure (doc/perf_parsing_twitter.png)"
 anti_patterns: []
 notes:
-  - "학습 루프와는 데이터 로딩 단계에서만 관련 — relevance partial"
+  - "Related to the training loop only at the data-loading stage - relevance partial"

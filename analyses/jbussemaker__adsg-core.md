@@ -1,39 +1,39 @@
-# jbussemaker/adsg-core 분석
+# jbussemaker/adsg-core analysis
 
-## 개요
-DLR의 Design Space Graph(DSG) 라이브러리. 선택·연결·추가 설계변수로 이루어진 계층적 아키텍처 설계공간을 방향 그래프로 모델링하고, 이를 최적화 문제(설계벡터 → 아키텍처 → 평가)로 바꾼다. 최적화 알고리즘 자체는 SBArchOpt에 맡긴다. relevance: partial (수학적 최적화의 "문제 인코딩" 쪽).
+## Overview
+DLR's Design Space Graph (DSG) library. Models a hierarchical architecture design space made of choice, connection and additional design variables as a directed graph and turns it into an optimization problem (design vector → architecture → evaluation). The optimization algorithm itself is left to SBArchOpt. relevance: partial (the "problem encoding" side of mathematical optimization).
 
-## 속도 주장
-| 주장 | 출처 |
+## Speed claims
+| Claim | Source |
 |---|---|
-| 발표 수치 없음 | - |
+| No published numbers | - |
 
-## 기법
-### 1. 시간 상한 안에서 인코더 자동 선택 (encoder-auto-selection-timeboxed)
-- 병목: 연결 선택(할당 문제)의 인코딩 방식에 따라 설계벡터 크기·낭비율이 크게 달라지고, 일부 인코딩은 만드는 것 자체가 지수적으로 비싸다.
-- 구현: `selector.py` `EncoderSelector._get_best_assignment_manager` — 패턴 인코더 → (행렬 수 ≤ 1e3이면) eager 전부 + lazy → 아니면 lazy만. 후보마다 `run_timeout(0.25 s)`, Timeout/MemoryError면 버림. imputation 비율 1, 거리 상관 ≥ 0.95면 즉시 종료.
-- 함정: 스레드 강제 종료가 비동기 예외 주입이라 C 코드 안에서는 늦게 멈춤.
-- 학습에 쓰는 법: 행동공간 인코딩 후보를 시간 상한 안에서 자동 채점·선택.
+## Techniques
+### 1. Automatic encoder selection within a time limit (encoder-auto-selection-timeboxed)
+- Bottleneck: depending on the encoding of connection choices (an assignment problem), the design-vector size and waste ratio differ greatly, and some encodings are exponentially expensive just to build.
+- Implementation: `selector.py` `EncoderSelector._get_best_assignment_manager`: pattern encoder → (if the number of matrices ≤ 1e3) all eager + lazy → otherwise lazy only. For each candidate `run_timeout(0.25 s)`, discarded on Timeout/MemoryError. Terminates immediately if the imputation ratio is 1 and distance correlation ≥ 0.95.
+- Pitfalls: thread termination is asynchronous exception injection, so it stops late inside C code.
+- Use in training: automatically score and select action-space encoding candidates within a time limit.
 
-### 2. imputation 비율로 인코딩 채점 (imputation-ratio-encoding-metric)
-- 설계벡터 조합 수 / 실제 유효 아키텍처 수. 크면 최적화기가 같은 것을 반복 평가. `Encoder.with_early_detect_high_imp_ratio`로 큰 값은 조기 중단.
+### 2. Scoring encodings by imputation ratio (imputation-ratio-encoding-metric)
+- Number of design-vector combinations / number of actual valid architectures. If large, the optimizer evaluates the same thing repeatedly. Large values are stopped early with `Encoder.with_early_detect_high_imp_ratio`.
 
-### 3. numba njit(parallel) + 워밍업 (numba-jit-enumeration)
-- `matrix.py` `_validate_matrix`, `yield_matrices`, `_branch_matrices`(parallel=True). `initialize_numba`가 2×2 문제로 먼저 컴파일해 시간 상한 판정에 컴파일 시간이 섞이지 않게 함.
+### 3. numba njit (parallel) + warm-up (numba-jit-enumeration)
+- `matrix.py` `_validate_matrix`, `yield_matrices`, `_branch_matrices` (parallel=True). `initialize_numba` compiles first with a 2×2 problem so that compilation time does not mix into the time-limit judgment.
 
-### 4. 설정 해시 디스크 캐시 (persistent-disk-result-cache)
-- `MatrixGenSettings.get_cache_key`: src/tgt/제외/존재 패턴 + cache_version → md5. `user_cache_dir('ADSG')`에 pickle. `func_cache.cached_function`은 객체 __dict__에 pickle+md5 키로 저장(직렬화 가능) + lru_cache.
+### 4. Configuration-hash disk cache (persistent-disk-result-cache)
+- `MatrixGenSettings.get_cache_key`: src/tgt/exclusion/existence pattern + cache_version → md5. Pickle to `user_cache_dir('ADSG')`. `func_cache.cached_function` stores in the object's __dict__ with a pickle+md5 key (serializable) + lru_cache.
 
-### 5. 빠른/완전 분석기 분리 (fast-vs-complete-analyzer)
-- `FastHierarchyAnalyzer`는 상호작용 대부분 무시, 조합 수는 데카르트 곱 상한.
+### 5. Separate fast and complete analyzers (fast-vs-complete-analyzer)
+- `FastHierarchyAnalyzer` ignores most interactions, and the combination count is the upper bound of the Cartesian product.
 
-## 검증·측정
-- pytest, GitHub Actions(ubuntu/windows, 3.10/3.12), 느린 테스트 별도 워크플로. 성능 벤치마크 없음.
+## Verification and measurement
+- pytest, GitHub Actions (ubuntu/windows, 3.10/3.12), slow tests in a separate workflow. No performance benchmarks.
 
-## 반면교사
-- 시간 기반 선택에 JIT 시간이 섞이는 문제 → 워밍업으로 해결한 사례.
+## Anti-patterns
+- A case where JIT time mixing into time-based selection was solved with a warm-up.
 
-## 출처
+## Sources
 - https://github.com/jbussemaker/adsg-core/blob/c8e01c2782c7f5cba8c622432f56c6019bab7474/adsg_core/optimization/assign_enc/selector.py
 - https://github.com/jbussemaker/adsg-core/blob/c8e01c2782c7f5cba8c622432f56c6019bab7474/adsg_core/optimization/assign_enc/time_limiter.py
 - https://github.com/jbussemaker/adsg-core/blob/c8e01c2782c7f5cba8c622432f56c6019bab7474/adsg_core/optimization/assign_enc/matrix.py

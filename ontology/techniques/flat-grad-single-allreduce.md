@@ -1,17 +1,17 @@
-# multi_gpu_grad_sync='flat_allreduce' 로 DDP 대신 평탄 기울기 all_reduce 선택 (`flat-grad-single-allreduce`)
+# multi_gpu_grad_sync='flat_allreduce' selects a flat-gradient all_reduce instead of DDP (`flat-grad-single-allreduce`)
 
-- 분류: `communication-overlap`
-- 병목: `communication`, `launch-overhead`
-- 사용 저장소: 2개
+- Category: `communication-overlap`
+- Bottleneck: `communication`, `launch-overhead`
+- Repositories: 2
 
-다른 이름: 모든 파라미터 기울기를 하나의 평탄 버퍼로 cat 해 all_reduce 1회
+Also known as: cat all parameter gradients into one flat buffer for a single all_reduce / multi_gpu_grad_sync='flat_allreduce' selects flat gradient all_reduce instead of DDP
 
-## 사례
+## Cases
 
 ### [Denys88/rl_games](../../analyses/Denys88__rl_games.md)
 
-- 근거: [rl_games/common/a2c_common.py · multi_gpu_grad_sync ('ddp' | 'flat_allreduce'), setup_multi_gpu](https://github.com/Denys88/rl_games/blob/06188df27f4f292cff168f5d863a2f8283c95360/rl_games/common/a2c_common.py)
-- 학습에 쓰는 법: 작은 정책망은 평탄 all_reduce 가 단순하고 빠를 수 있음
+- Evidence: [rl_games/common/a2c_common.py · multi_gpu_grad_sync ('ddp' | 'flat_allreduce'), setup_multi_gpu](https://github.com/Denys88/rl_games/blob/06188df27f4f292cff168f5d863a2f8283c95360/rl_games/common/a2c_common.py)
+- Use in training: For small policy nets, flat all_reduce can be simpler and faster
 
 ```
 self.multi_gpu_grad_sync = config.get('multi_gpu_grad_sync', 'ddp')
@@ -19,10 +19,10 @@ self.multi_gpu_grad_sync = config.get('multi_gpu_grad_sync', 'ddp')
 
 ### [vwxyzjn/cleanrl](../../analyses/vwxyzjn__cleanrl.md)
 
-- 근거: [cleanrl/ppo_atari_multigpu.py · batch allreduce ops 블록 (torch.cat 후 dist.all_reduce)](https://github.com/vwxyzjn/cleanrl/blob/fe8d8a03c41a7ef5b523e2e354bd01c363e786bb/cleanrl/ppo_atari_multigpu.py)
-- 효과: claim: ppo_atari.py 대비 약 30% 빠름(샘플 효율 동일); source: docs/rl-algorithms/ppo.md; conditions: 같은 장비
-- 학습에 쓰는 법: 작은 정책 네트워크 다중 GPU 학습에서 DDP 버킷 대신 직접 평탄화
-- 함정: 작은 RL 모델은 파라미터별 all_reduce 수십 번이면 지연이 지배 — 묶어야 함
+- Evidence: [cleanrl/ppo_atari_multigpu.py · batch allreduce ops block (torch.cat then dist.all_reduce)](https://github.com/vwxyzjn/cleanrl/blob/fe8d8a03c41a7ef5b523e2e354bd01c363e786bb/cleanrl/ppo_atari_multigpu.py)
+- Effect: claim: About 30% faster than ppo_atari.py (same sample efficiency); source: docs/rl-algorithms/ppo.md; conditions: same hardware
+- Use in training: In multi-GPU training of small policy networks, flatten directly instead of using DDP buckets
+- Pitfalls: For small RL models, dozens of per-parameter all_reduces make latency dominate - they must be bundled
 
 ```
 all_grads = torch.cat(all_grads_list)

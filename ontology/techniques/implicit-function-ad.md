@@ -1,18 +1,18 @@
-# 근찾기 반복을 AD로 추적하지 않고 음함수 정리(ImplicitAD.implicit)로 해의 도함수 계산 (`implicit-function-ad`)
+# Compute solution derivatives of root-finding via implicit function theorem (ImplicitAD.implicit) instead of tracing iterations with AD (`implicit-function-ad`)
 
-- 분류: `differentiation`
-- 병목: `memory-capacity`, `wallclock-eval-cost`
-- 사용 저장소: 2개
+- Category: `differentiation`
+- Bottleneck: `memory-capacity`, `wallclock-eval-cost`
+- Repositories: 2
 
-다른 이름: 안쪽 풀이를 미분 가능한 연산자(Callback)로 감싸 해 위치에서 야코비안·헤시안 제공
+Also known as: Compute solution derivatives via the implicit function theorem (ImplicitAD.implicit) instead of tracing root-finding iterations with AD / Wrap the inner solve as a differentiable operator (Callback) providing the Jacobian and Hessian at the solution point
 
-## 사례
+## Cases
 
 ### [byuflowlab/CCBlade.jl](../../analyses/byuflowlab__CCBlade.jl.md)
 
-- 근거: [src/CCBlade.jl · phistar = implicit(solve, residual, xv, pv)](https://github.com/byuflowlab/CCBlade.jl/blob/2a3838d10703d805d5b864de95165a57a09b6bbb/src/CCBlade.jl)
-- 학습에 쓰는 법: 미분 가능 시뮬 안에 반복 풀이(근찾기·암시적 적분)가 있으면 반복을 펼쳐 역전파하지 말고 수렴해에서 음함수 정리로 기울기를 구해 메모리·시간을 아낀다
-- 함정: 잔차의 φ 편미분이 0에 가까우면 도함수가 나빠진다(추정)
+- Evidence: [src/CCBlade.jl · phistar = implicit(solve, residual, xv, pv)](https://github.com/byuflowlab/CCBlade.jl/blob/2a3838d10703d805d5b864de95165a57a09b6bbb/src/CCBlade.jl)
+- Use in training: When a differentiable sim contains iterative solves (root finding, implicit integration), get gradients at the converged solution via the implicit function theorem instead of backpropagating through unrolled iterations, saving memory and time
+- Pitfalls: Derivatives degrade when the residual's partial w.r.t. phi is near 0 (estimate)
 
 ```
 if implicitad_option
@@ -23,9 +23,9 @@ else
 
 ### [nasa/condor](../../analyses/nasa__condor.md)
 
-- 근거: [src/condor/solvers/casadi_warmstart_wrapper.py · construct_jacobian_and_callback / eval_jacobian / eval_hessian](https://github.com/nasa/condor/blob/272b8d5c86e49f8fa5682433fca2d3ea6a3b3808/src/condor/solvers/casadi_warmstart_wrapper.py)
-- 학습에 쓰는 법: 중첩 최적화에서 안쪽 해를 다시 풀지 않고 마지막 해에서 민감도를 계산해 바깥 기울기 비용을 줄인다.
-- 함정: last_p 와 같을 때만 저장된 해를 쓰고, 다르면 추정 초기값에서 야코비안을 계산 — 해가 아닌 점의 민감도일 수 있음(코드 주석: 'try to update guess?')
+- Evidence: [src/condor/solvers/casadi_warmstart_wrapper.py · construct_jacobian_and_callback / eval_jacobian / eval_hessian](https://github.com/nasa/condor/blob/272b8d5c86e49f8fa5682433fca2d3ea6a3b3808/src/condor/solvers/casadi_warmstart_wrapper.py)
+- Use in training: In nested optimization, cut the outer gradient cost by computing sensitivities at the last solution instead of re-solving the inner problem.
+- Pitfalls: Uses the stored solution only when equal to last_p, otherwise computes the Jacobian from the estimated initial guess - may be the sensitivity at a non-solution point (code comment 'try to update guess?')
 
 ```
 def eval_jacobian(self, run_p):

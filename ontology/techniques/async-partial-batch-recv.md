@@ -1,18 +1,20 @@
-# num_envs 중 먼저 끝난 batch_size 개만 모아 반환(비동기 배치) (`async-partial-batch-recv`)
+# Return only the first batch_size of num_envs to finish (async batching) (`async-partial-batch-recv`)
 
-- 분류: `env-vectorization`
-- 병목: `load-imbalance`, `straggler`, `tail-latency`
-- 사용 저장소: 1개
+- Category: `env-vectorization`
+- Bottleneck: `load-imbalance`, `straggler`, `tail-latency`
+- Repositories: 1
 
-## 사례
+Also known as: Collect and return only the first batch_size of num_envs to finish (asynchronous batching)
+
+## Cases
 
 ### [sail-sg/envpool](../../analyses/sail-sg__envpool.md)
 
-- 근거: [envpool/core/async_envpool.h · AsyncEnvPool::Recv / is_sync_ (batch_ == num_envs_)](https://github.com/sail-sg/envpool/blob/078521c4500ba85ea0c46e85e4e0eab6a803823e/envpool/core/async_envpool.h), [envpool/core/state_buffer_queue.h · StateBufferQueue::Allocate (pos / batch_) % queue_size_](https://github.com/sail-sg/envpool/blob/078521c4500ba85ea0c46e85e4e0eab6a803823e/envpool/core/state_buffer_queue.h)
-- 효과: claim: Atari 256코어 async 891,286 FPS vs sync 427,851 FPS; source: README.md; conditions: DGX-A100 256 cores, historical ALE 벤치
-- 학습에 쓰는 법: num_envs=2×batch_size 로 두고 정책 추론 중에도 나머지 절반이 스텝하도록 겹쳐 CPU 환경 대기 시간을 숨긴다
-- 함정: 반환된 env_id 순서가 매번 달라 버퍼에 env_id 로 다시 정렬해야 함
-- 함정: 에피소드 길이 차이가 큰 환경에서만 이득이 큼
+- Evidence: [envpool/core/async_envpool.h · AsyncEnvPool::Recv / is_sync_ (batch_ == num_envs_)](https://github.com/sail-sg/envpool/blob/078521c4500ba85ea0c46e85e4e0eab6a803823e/envpool/core/async_envpool.h), [envpool/core/state_buffer_queue.h · StateBufferQueue::Allocate (pos / batch_) % queue_size_](https://github.com/sail-sg/envpool/blob/078521c4500ba85ea0c46e85e4e0eab6a803823e/envpool/core/state_buffer_queue.h)
+- Effect: claim: Atari 256 cores async 891,286 FPS vs sync 427,851 FPS; source: README.md; conditions: DGX-A100 256 cores, historical ALE benchmark
+- Use in training: Set num_envs=2 x batch_size and overlap so the other half steps during policy inference, hiding CPU environment wait time
+- Pitfalls: The returned env_id order differs each time, so it must be re-sorted into the buffer by env_id
+- Pitfalls: The gain is large only in environments with big differences in episode length
 
 ```
 is_sync_(batch_ == num_envs_ && ...)

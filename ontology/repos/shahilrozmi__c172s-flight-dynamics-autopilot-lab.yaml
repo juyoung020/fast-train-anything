@@ -4,23 +4,23 @@ commit: e4a6152847aec23a392f9c68ade67b36b33a40ce
 analyzed: 2026-12-12
 domains: [flight-dynamics, gnc-autopilot, ode-dae]
 relevance: partial
-summary: 비선형 13상태 쿼터니언 6DOF C172S 항공기와 13상태 자동조종장치 폐루프를 MATLAB 참조 구현과 독립 Simulink 모델로 병행 구축하고 58개 신호 동등성 검증을 수행하는 연구용 랩.
+summary: A research lab that builds a nonlinear 13-state quaternion 6DOF C172S aircraft and a 13-state autopilot closed loop in parallel as a MATLAB reference implementation and an independent Simulink model, and performs 58-signal equivalence verification.
 speed_claims:
   - quote: "The quick-demo maximum difference was 5.00222086e-12; recorded wall times were 33.37 s MATLAB and 2.13 s Simulink."
     source: README.md
     hardware: unknown
     precision: fp64
     scale: "26 states (13 plant + 13 controller), fixed-step RK4 dt=0.010 s"
-    step_definition: "quick-demo 시나리오 전체 벽시계 시간 (58개 신호 기록)"
+    step_definition: "Whole quick-demo scenario wall-clock time (58 signals recorded)"
     value: 2.13
     unit: s
-    normalized: {value: 15.67, unit: "speedup_ratio", note: "33.37 s MATLAB 대비 2.13 s Simulink (최대 절대오차 5.00e-12)"}
+    normalized: {value: 15.67, unit: "speedup_ratio", note: "33.37 s MATLAB vs 2.13 s Simulink (max absolute error 5.00e-12)"}
     caveats:
-      - 하드웨어 사양과 quick-demo 총 시뮬레이션 스텝 수가 README 요약에 미기재
+      - Hardware specs and the total number of quick-demo simulation steps are not stated in the README summary
 techniques:
   - id: reference-parity-test
     new: false
-    name: 참조 백엔드(MATLAB)와 고속 실행 백엔드(Simulink) 간 58개 연속·이산 신호 전체 동등성 검증
+    name: Full equivalence verification of 58 continuous and discrete signals between the reference backend (MATLAB) and the fast execution backend (Simulink)
     category: verification
     bottlenecks: [correctness-risk]
     evidence:
@@ -33,13 +33,13 @@ techniques:
           executable(:,55:56));
       comparison.pass = comparison.maximumAbsoluteError <= tolerance && ...
           comparison.discreteSignalsExact;
-    effect: {claim: "58개 신호 최대 절대오차 4.55e-13~5.00e-12(허용오차 3.0e-7), 이산 신호 100% 일치 확인과 함께 Simulink 15.7배 가속 검증", source: README.md, conditions: "MATLAB vs Simulink fixed-step RK4 (dt=0.010 s)"}
+    effect: {claim: "58-signal max absolute error 4.55e-13 to 5.00e-12 (tolerance 3.0e-7), Simulink 15.7x speedup verified together with 100% match of discrete signals", source: README.md, conditions: "MATLAB vs Simulink fixed-step RK4 (dt=0.010 s)"}
     pitfalls:
-      - 두 백엔드의 시간 격자·이산 상태 전이 순서·지연 버퍼 초기화가 조금만 어긋나도 이산 신호 정확 일치 조건이 즉시 실패함
-    training_use: 느린 참조 물리 모델에서 빠른 C++/GPU/컴파일 백엔드로 이식할 때 연속 상태 허용오차와 이산 모드·이벤트의 비트/정확 일치를 동시에 게이트로 삼는다.
+      - If the two backends' time grids, discrete-state transition order or delay-buffer initialization are off even slightly, the exact-match condition of discrete signals fails immediately
+    training_use: When porting from a slow reference physics model to a fast C++/GPU/compiled backend, gate on both continuous-state tolerance and bit/exact match of discrete modes and events.
   - id: reuse-diagnostic-as-rk-stage
     new: false
-    name: 스텝 진단 출력 계산 시 반환된 미분값을 RK4 첫 스테이지(k1)로 재사용해 RHS 중복 평가 제거
+    name: Reuse the derivative returned during step-diagnostic output computation as the first RK4 stage (k1) to remove duplicate RHS evaluation
     category: kernel-structure
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -52,11 +52,11 @@ techniques:
       [k1,diagnostic] = closedLoopDerivative(z,supervisor,delay,wind,gust,model);
     effect: null
     pitfalls:
-      - 진단 계산과 k1 평가 시점 사이에 제어기 상태나 환경 입력이 바뀌면 k1이 무효화됨
-    training_use: RL 환경에서 관측·보상·진단에 쓰이는 공력·가속도 평가와 적분기 첫 스테이지(k1)를 한 번의 RHS 호출로 합쳐 스텝당 물리 호출 수를 20% 줄인다(추정).
+      - If controller state or environment input changes between the diagnostic computation and the k1 evaluation, k1 is invalidated
+    training_use: Merge the aerodynamic and acceleration evaluation used for observations, rewards and diagnostics in RL environments with the integrator's first stage (k1) into one RHS call, cutting physics calls per step by 20% (inferred).
   - id: lazy-auxiliary-compute
     new: false
-    name: nargout 검사로 에너지·각운동량·중력벡터 등 보조 출력 계산을 요청 시에만 수행
+    name: Compute auxiliary outputs such as energy, angular momentum and the gravity vector only on request via an nargout check
     category: kernel-structure
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -69,10 +69,10 @@ techniques:
       end
     effect: null
     pitfalls: []
-    training_use: 적분기 내부 스테이지(k2~k4)와 롤아웃 핫패스에서는 미분값만 요청해 보조 물리량 계산을 건너뛴다.
+    training_use: In integrator inner stages (k2-k4) and rollout hot paths, request only derivatives to skip auxiliary physical-quantity computation.
   - id: scaled-bounded-newton-linesearch
     new: false
-    name: 잔차 스케일링·조건수(rcond) 검사·경계 클램핑 백트래킹 선탐색을 결합한 트림 뉴턴 풀이기
+    name: A trim Newton solver combining residual scaling, a condition-number (rcond) check and boundary-clamped backtracking line search
     category: gradient-based
     bottlenecks: [ill-conditioning, iteration-count]
     evidence:
@@ -85,21 +85,21 @@ techniques:
       candidate = min(model.solver.upper,max(model.solver.lower,z+factor*step));
     effect: null
     pitfalls:
-      - 경계에 닿아 클램핑된 방향에서는 중앙차분 폭이 0이 될 수 있어 별도 퇴화 검사가 필요함
-    training_use: 초기 에피소드 트림이나 평형점 계산에서 힘/모멘트 단위 차이로 인한 조건수 악화를 잔차 스케일링으로 완화해 수렴 반복 횟수를 줄인다.
+      - In directions clamped at a bound the central-difference width can become 0, so a separate degeneracy check is needed
+    training_use: In initial-episode trim and equilibrium computation, ease condition-number worsening from force/moment unit differences with residual scaling to reduce convergence iterations.
 verification:
   - kind: reference-parity
     path: compareC172sNonlinearAutopilotBackends.m
-    desc: MATLAB 참조 실행기와 독립 Simulink 모델 간 58개 출력(26 상태 + 32 진단) 최대 절대오차(<=3.0e-7) 및 이산 신호 정확 일치 검증
+    desc: Verify max absolute error (<=3.0e-7) of 58 outputs (26 states + 32 diagnostics) and exact match of discrete signals between the MATLAB reference runner and the independent Simulink model
   - kind: unit
     path: runAllNonlinearAutopilotChecks.m
-    desc: 28개 회귀 게이트, 57개 랩 감사, 8개 백엔드 감사 및 SHA-256 매니페스트 설치 검증
+    desc: 28 regression gates, 57 lab audits, 8 backend audits and SHA-256 manifest installation verification
 benchmark_method:
-  - 동일 시나리오(quick-demo)를 MATLAB 참조 백엔드와 Simulink 백엔드로 실행해 벽시계 시간(33.37 s vs 2.13 s)과 58신호 최대 오차(5.00e-12)를 함께 기록
+  - Run the same scenario (quick-demo) on the MATLAB reference backend and the Simulink backend, recording wall-clock time (33.37 s vs 2.13 s) and the 58-signal max error (5.00e-12) together
 anti_patterns:
-  - desc: 매 RK4 스테이지마다 호출되는 6DOF 핫함수(c172sRigidBody6DofEom) 안에서 validateattributes 6회, isfield 루프, 프로베니우스 노름 대칭성 검사, chol(inertia) 양의정부호 검사, inertia\ 일반 선형풀이를 매번 반복함(MATLAB 33.37 s 병목의 핵심 원인으로 추정)
+  - desc: The 6DOF hot function (c172sRigidBody6DofEom), called at every RK4 stage, repeats validateattributes 6 times, an isfield loop, a Frobenius-norm symmetry check, a chol(inertia) positive-definiteness check and a generic inertia\ linear solve every time (inferred as the main cause of the MATLAB 33.37 s bottleneck)
     evidence: c172sRigidBody6DofEom.m
-  - desc: 관성 행렬이 상수인데 역행렬을 사전 계산하지 않고 매 호출 백슬래시(\) 분해를 수행하며, 스텝 루프 안에서 26개 출력 배열을 행 방향(result.plantState(k,:))으로 채워 컬럼-메이저 MATLAB에서 비연속 쓰기를 발생시킴
+  - desc: The inertia matrix is constant yet the inverse is not precomputed and a backslash (\) factorization is done on every call, and inside the step loop 26 output arrays are filled row-wise (result.plantState(k,:)), causing non-contiguous writes in column-major MATLAB
     evidence: simulateC172sNonlinearAutopilot.m
 notes:
-  - "추정: c172sRigidBody6DofEom.m의 매 스텝 chol/validateattributes 검사를 초기화 1회로 올리고 inv(inertia)를 사전 계산하면 MATLAB 참조 백엔드도 수 배 이상 빨라질 여지가 크다."
+  - "Inferred: hoisting the per-step chol/validateattributes checks of c172sRigidBody6DofEom.m to a single initialization and precomputing inv(inertia) would likely make the MATLAB reference backend several times faster too."

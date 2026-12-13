@@ -1,16 +1,18 @@
-# 가변 개수 객체·도로점을 최대 크기 배열 + valid 마스크로 표현(MaskedArray), 연산은 where 로 (`masked-fixed-shape-state`)
+# Variable object/road-point counts as max-size arrays + valid mask (MaskedArray), ops via where (`masked-fixed-shape-state`)
 
-- 분류: `memory-layout`
-- 병목: `branch-divergence`, `recompilation`
-- 사용 저장소: 1개
+- Category: `memory-layout`
+- Bottleneck: `branch-divergence`, `recompilation`
+- Repositories: 1
 
-## 사례
+Also known as: Represent a variable number of objects and road points as a max-size array + valid mask (MaskedArray), with operations via where
+
+## Cases
 
 ### [waymo-research/waymax](../../analyses/waymo-research__waymax.md)
 
-- 근거: [waymax/datatypes/array.py · MaskedArray](https://github.com/waymo-research/waymax/blob/a64dfec9be8576b60d9cecc94f406d9812d4a7d0/waymax/datatypes/array.py)
-- 학습에 쓰는 법: 시나리오마다 개체 수가 달라도 shape 고정 → 재컴파일 없음, vmap 가능
-- 함정: 패딩 비율이 크면 계산 낭비(최대 객체 수 기준)
+- Evidence: [waymax/datatypes/array.py · MaskedArray](https://github.com/waymo-research/waymax/blob/a64dfec9be8576b60d9cecc94f406d9812d4a7d0/waymax/datatypes/array.py)
+- Use in training: Fixed shapes even when entity counts differ per scenario -> no recompilation, vmap possible
+- Pitfalls: A large padding ratio wastes compute (based on max object count)
 
 ```
 class MaskedArray:  value: jax.Array; valid: jax.Array

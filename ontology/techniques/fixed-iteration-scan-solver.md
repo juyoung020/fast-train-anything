@@ -1,17 +1,17 @@
-# 반복 솔버(Jacobi·다중격자 V-cycle·smoother)를 lax.scan 고정 횟수로, 수렴하면 cond로 건너뜀 (`fixed-iteration-scan-solver`)
+# Iterative solvers (Jacobi, multigrid V-cycle, smoother) as fixed-count lax.scan, skipped via cond once converged (`fixed-iteration-scan-solver`)
 
-- 분류: `divergence`
-- 병목: `branch-divergence`, `host-sync`
-- 사용 저장소: 1개
+- Category: `divergence`
+- Bottleneck: `branch-divergence`, `host-sync`
+- Repositories: 1
 
-## 사례
+## Cases
 
 ### [arriemeijer-creator/AeroJAX](../../analyses/arriemeijer-creator__AeroJAX.md)
 
-- 근거: [pressure_solvers/multigrid_solver.py · poisson_multigrid](https://github.com/arriemeijer-creator/AeroJAX/blob/9e4fa16d5faa7b711ed546be19afad5806562430/pressure_solvers/multigrid_solver.py), [pressure_solvers/multigrid_solver.py · poisson_jacobi](https://github.com/arriemeijer-creator/AeroJAX/blob/9e4fa16d5faa7b711ed546be19afad5806562430/pressure_solvers/multigrid_solver.py)
-- 학습에 쓰는 법: 환경 내부 반복 풀이를 고정 횟수 scan으로 두면 호스트 동기화 없이 jit·역전파 가능.
-- 함정: 추정: vmap으로 배치하면 lax.cond가 select로 바뀌어 수렴해도 V-cycle을 계속 계산
-- 함정: 기본 v_cycles=1(step_pure) — 정확도보다 실시간성 우선
+- Evidence: [pressure_solvers/multigrid_solver.py · poisson_multigrid](https://github.com/arriemeijer-creator/AeroJAX/blob/9e4fa16d5faa7b711ed546be19afad5806562430/pressure_solvers/multigrid_solver.py), [pressure_solvers/multigrid_solver.py · poisson_jacobi](https://github.com/arriemeijer-creator/AeroJAX/blob/9e4fa16d5faa7b711ed546be19afad5806562430/pressure_solvers/multigrid_solver.py)
+- Use in training: Fixed-count scan for inner iterative solves in envs enables jit and backprop without host sync.
+- Pitfalls: Estimated: under vmap batching lax.cond becomes select, so V-cycles keep computing even after convergence
+- Pitfalls: Default v_cycles=1 (step_pure); real-time over accuracy
 
 ```
 def v_cycle_step(carry, i):

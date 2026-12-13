@@ -1,16 +1,16 @@
-# 질문마다 G 개(64) 답을 샘플해 보상을 (r-mean)/std 로 정규화한 상대 이점을 쓰고 가치망(critic)을 없앰 (`grpo-group-baseline`)
+# Sample G (64) answers per question, use group-normalized advantage (r-mean)/std, drop the critic (`grpo-group-baseline`)
 
-- 분류: `optimizer-design`
-- 병목: `memory-capacity`, `sample-efficiency`
-- 사용 저장소: 1개
+- Category: `optimizer-design`
+- Bottleneck: `memory-capacity`, `sample-efficiency`
+- Repositories: 1
 
-다른 이름: 질문마다 G 개(64) 답을 샘플해 보상을 (r-mean)/std 로 정규화한 상대 이점을 쓰고 가치망(critic)을 없앰; KL 은 보상이 아니라 손실에 비편향 추정기로
+Also known as: Sample G (64) answers per question and use a relative advantage with rewards normalized by (r-mean)/std, removing the value network (critic); KL goes in the loss with an unbiased estimator, not in the reward
 
-## 사례
+## Cases
 
 ### [ref/deepseek](../../analyses/ref__deepseek.md)
 
-- 근거: [https://arxiv.org/abs/2402.03300 · 4.1 Group Relative Policy Optimization](https://arxiv.org/abs/2402.03300)
-- 학습에 쓰는 법: LLM·다중 샘플 가능한 RL 에서 critic 메모리·학습을 제거.
-- 함정: β=0.04, lr 1e-6, 최대 1024 토큰, 배치 1024 — 탐색마다 업데이트 1회.
+- Evidence: [https://arxiv.org/abs/2402.03300 · 4.1 Group Relative Policy Optimization](https://arxiv.org/abs/2402.03300)
+- Use in training: Remove critic memory and training in LLM and other multi-sample-capable RL.
+- Pitfalls: beta=0.04, lr 1e-6, max 1024 tokens, batch 1024 - one update per exploration.
 

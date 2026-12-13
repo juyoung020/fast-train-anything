@@ -4,12 +4,12 @@ commit: dfa2fe57c3cb6bb3460dac5e3d001176349ae8f1
 analyzed: 2026-12-12
 domains: [edge-deploy, quantization]
 relevance: partial
-summary: 마이크로컨트롤러용 TFLite 인터프리터. malloc 없이 하나의 tensor arena를 head(공유 활성)·temporary·tail(영구)로 나누고, head 는 크기 내림차순 greedy 간격 채우기 플래너 또는 오프라인 계획 오프셋으로 배치한다. 참조 커널은 일부러 단순하게 두고 하드웨어별 최적화 커널(CMSIS-NN 등)로 교체하는 구조.
+summary: A TFLite interpreter for microcontrollers. Without malloc, splits one tensor arena into head (shared activations), temporary and tail (persistent), and places the head with a descending-size greedy gap-filling planner or offline-planned offsets. Reference kernels are deliberately kept simple and replaced by hardware-specific optimized kernels (CMSIS-NN, etc.).
 speed_claims: []
 techniques:
   - id: static-memory-arena-planning
     new: false
-    name: 버퍼 수명 구간 + 크기 내림차순 greedy first-fit 간격 배치로 arena 크기 최소화
+    name: Minimize arena size with buffer lifetime intervals + descending-size greedy first-fit gap placement
     category: memory-saving
     bottlenecks: [memory-capacity]
     evidence:
@@ -26,12 +26,12 @@ techniques:
       //  - If no large-enough gap is found, place after the last simultaneously active buffer.
     effect: null
     pitfalls:
-      - 정렬이 naive라 버퍼 수백 개면 계획 시간이 길어짐(주석)
-      - 최적 배치는 NP-완전 — greedy는 근사
-    training_use: GPU 학습 스텝의 임시 버퍼 수명을 한 번 분석해 하나의 큰 버퍼 안 오프셋으로 고정, 매 스텝 할당 0
+      - The sort is naive so planning time grows with hundreds of buffers (comment)
+      - Optimal placement is NP-complete - greedy is an approximation
+    training_use: Analyze the lifetimes of a GPU training step's temporary buffers once and fix them as offsets inside one big buffer, with 0 allocation every step
   - id: offline-memory-plan
     new: false
-    name: 호스트에서 계산한 텐서 오프셋을 모델 메타데이터·C 구조체로 넣어 런타임 플래너 제거
+    name: Put tensor offsets computed on the host into model metadata or a C struct to remove the runtime planner
     category: memory-saving
     bottlenecks: [memory-capacity, developer-time]
     evidence:
@@ -45,11 +45,11 @@ techniques:
       runtime by the GreedyMemoryPlanner. The offline plan is permitted to overlap buffers
     effect: null
     pitfalls:
-      - 실험 기능 — 모델 그래프가 바뀌면 계획을 다시 만들어야 함
-    training_use: 고정 형상 롤아웃 버퍼 배치를 빌드 시 계산해 바이너리에 박는다
+      - Experimental feature - the plan must be rebuilt if the model graph changes
+    training_use: Compute the fixed-shape rollout buffer layout at build time and bake it into the binary
   - id: arena-allocator-no-malloc-hotpath
     new: false
-    name: 단일 arena를 head(비영구)·temporary(범위)·tail(영구) 세 구역으로 — 런타임 malloc 없음
+    name: A single arena in three regions - head (non-persistent), temporary (scoped) and tail (persistent) - with no runtime malloc
     category: memory-layout
     bottlenecks: [memory-capacity, tail-latency]
     evidence:
@@ -62,11 +62,11 @@ techniques:
       * Lowest Address                                               Highest Address *
     effect: null
     pitfalls:
-      - RecordingMicroAllocator로 구역별 실제 사용량을 기록해 arena 크기를 맞춰야 낭비가 없음
-    training_use: 학습 버퍼를 수명별 세 구역으로 나눠 단편화 없이 재사용
+      - Per-region actual usage must be recorded with RecordingMicroAllocator to fit the arena size without waste
+    training_use: Split training buffers into three regions by lifetime and reuse them without fragmentation
   - id: opt-merge-requires-benchmark
     new: false
-    name: 최적화 커널은 측정 가능한 벤치 개선을 문서로 보여야 병합, 참조 커널은 일부러 단순 유지
+    name: Optimized kernels merge only if the docs show a measurable benchmark gain, while reference kernels are deliberately kept simple
     category: measurement
     bottlenecks: [correctness-risk, developer-time]
     evidence:
@@ -78,13 +78,13 @@ techniques:
       the reference kernel implementations are not performant ... This is by design
     effect: null
     pitfalls: []
-    training_use: 학습 커널 최적화는 고정 벤치로 이득을 보인 것만 남기고 단순 참조판은 정답 기준으로 보존
+    training_use: Keep training-kernel optimizations only when they show a gain on a fixed benchmark, and keep the simple reference version as the correctness baseline
 verification:
   - kind: reference-parity
     path: tensorflow/lite/micro/kernels/
-    desc: 최적화 커널(cmsis_nn, xtensa 등)이 같은 커널 테스트를 참조 커널과 공유
+    desc: Optimized kernels (cmsis_nn, xtensa, etc.) share the same kernel tests with the reference kernels
 benchmark_method:
-  - tensorflow/lite/micro/benchmarks 의 고정 모델 벤치로 최적화 효과 문서화
+  - Document optimization effects with fixed-model benchmarks in tensorflow/lite/micro/benchmarks
 anti_patterns: []
 notes:
-  - relevance partial — MCU 추론 런타임이지만 arena 계획·참조/최적화 분리 규칙은 학습 시스템에 그대로 적용 가능
+  - relevance partial - an MCU inference runtime, but the arena-planning and reference/optimized separation rules apply directly to training systems

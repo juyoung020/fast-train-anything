@@ -4,12 +4,12 @@ commit: 3ce1cb114fb24ba0c591fc8264f6d3e66c50f3f2
 analyzed: 2026-12-12
 domains: [llm-inference, gpu-kernels, quantization]
 relevance: core
-summary: C++/CUDA TurboMind 엔진과 PyTorch 엔진을 가진 서빙 프레임워크. 어텐션 안에서 KV 를 워프 min/max 로 즉석 int8/int4 비대칭 양자화하고 PRMT 매직 넘버로 역양자화하며, 디코드는 split 수를 CTA 맵 z 축에 넣어 시퀀스 분할, 자체 GEMM 은 형태별 실측 설정을 디스패치 캐시 파일로 내보내고 들여온다. 파이썬 콜백은 전용 신호 스레드가 묶어서 처리한다.
+summary: Serving framework with a C++/CUDA TurboMind engine and a PyTorch engine. Inside attention it quantizes KV on the fly to asymmetric int8/int4 using warp min/max and dequantizes with PRMT magic numbers; decode splits sequences by putting the split count on the CTA map z axis; its own GEMM exports/imports per-shape measured configs as a dispatch cache file. Python callbacks are batched by a dedicated signal thread.
 speed_claims: []
 techniques:
   - id: kv-cache-lowbit-quant
     new: false
-    name: KV 를 쓸 때 헤드·토큰 단위로 워프 min/max 통계를 내 int8/int4 비대칭 양자화(영점 정수 반올림 선택), 읽을 때 PRMT 로 역양자화
+    name: On KV write, compute warp min/max stats per head and token for asymmetric int8/int4 quantization (optional integer-rounded zero point); dequantize with PRMT on read
     category: kv-cache
     bottlenecks: [kv-cache-memory, memory-bandwidth]
     evidence:
@@ -24,11 +24,11 @@ techniques:
           param[s][1] = (P)(rintf((float)stats[0] / scale) * scale);
     effect: null
     pitfalls:
-      - rintf(cvt.rni) 와 roundf(cvt.rzi(x+0.5)) 는 반올림 결과가 달라 참조와 비트 비교 시 맞춰야 한다(TM_ROUND_USE_CVT_RNI)
-    training_use: 롤아웃 KV 를 저비트로 저장해 동시 샘플 수를 늘린다(보정 데이터 불필요한 온라인 방식)
+      - rintf (cvt.rni) and roundf (cvt.rzi(x+0.5)) round differently, so match them for bitwise comparison with the reference (TM_ROUND_USE_CVT_RNI)
+    training_use: Store rollout KV in low bit to raise concurrent sample count (online method needing no calibration data)
   - id: lop3-magic-number-dequant
     new: false
-    name: uint8→fp16 은 __byte_perm 으로 0x64 지수 바이트를 붙이고 1024 빼기, uint8→fp32 는 0x47(32768) 매직, int4 는 lop3
+    name: uint8→fp16 attaches the 0x64 exponent byte via __byte_perm and subtracts 1024; uint8→fp32 uses the 0x47 (32768) magic; int4 uses lop3
     category: quantization
     bottlenecks: [instruction-throughput]
     evidence:
@@ -41,10 +41,10 @@ techniques:
       dst[1] = __byte_perm((uint32_t&)src, f16_magic, 0x7372);
     effect: null
     pitfalls: []
-    training_use: 정수→부동 변환을 PRMT 한 번 + 빼기 한 번으로
+    training_use: Integer→float conversion with one PRMT + one subtract
   - id: split-kv-flash-decoding
     new: false
-    name: 디코드 어텐션 split 수를 CTA 격자 z 축(split_cnt*헤드 CTA)에 넣고 reduce 커널로 병합
+    name: Put the decode attention split count on the CTA grid z axis (split_cnt*head CTAs) and merge with a reduce kernel
     category: attention-kernels
     bottlenecks: [low-occupancy]
     evidence:
@@ -56,10 +56,10 @@ techniques:
       return dim3(q_cta_cnt_, batch_size_, split_cnt_ * h_cta_cnt_);
     effect: null
     pitfalls: []
-    training_use: 배치가 작은 긴 문맥 디코드에서 SM 채우기
+    training_use: Fill SMs in small-batch long-context decode
   - id: autotune-dispatch-cache-file
     new: false
-    name: GEMM 형태(GemmDesc)별 실측 최적 커널·설정을 캐시에 모아 파일로 내보내고 다음 실행 때 들여와 튜닝 생략
+    name: Collect measured best kernel/config per GEMM shape (GemmDesc) in a cache, export to file, import on the next run to skip tuning
     category: autotuning
     bottlenecks: [developer-time, wallclock-eval-cost]
     evidence:
@@ -72,11 +72,11 @@ techniques:
       int DispatchCache::Import(std::istream& is)
     effect: null
     pitfalls:
-      - 형식 헤더·크기 검사로 다른 버전 캐시를 거부(Unsupported dispatch cache format)
-    training_use: 학습 시작 때마다 하는 커널 자동 튜닝 결과를 파일로 저장해 재시작 비용을 없앤다
+      - format header and size checks reject caches from other versions (Unsupported dispatch cache format)
+    training_use: Save kernel autotuning results done at each training start to a file to remove restart cost
   - id: batched-signal-thread
     new: false
-    name: 엔진→파이썬 콜백을 전용 신호 스레드가 버퍼에서 한꺼번에 꺼내(take_all) 실행 — 엔진 스레드는 락·GIL 대기 없이 계속
+    name: A dedicated signal thread drains engine→Python callbacks from a buffer at once (take_all) and runs them — engine thread continues without lock/GIL waits
     category: thread-sync-reduction
     bottlenecks: [lock-contention, python-overhead, gpu-idle]
     evidence:
@@ -89,16 +89,16 @@ techniques:
       for (const auto& s : signals) { s(); }
     effect: null
     pitfalls:
-      - 콜백 순서는 유지되지만 지연이 한 묶음만큼 늘 수 있다
-    training_use: 학습 루프에서 로그·메트릭·체크포인트 알림을 별도 스레드로 묶어 처리해 GPU 루프가 파이썬 콜백을 기다리지 않게 한다
+      - callback order is kept but latency can grow by one batch
+    training_use: Batch log, metric and checkpoint notifications on a separate thread in the training loop so the GPU loop never waits on Python callbacks
 verification:
   - kind: reference-parity
     path: src/turbomind/kernels/attention/reference.cu
-    desc: 어텐션 커널을 참조 구현과 대조(test_attention.cu, test_quant.cu)
+    desc: attention kernels compared with reference implementation (test_attention.cu, test_quant.cu)
   - kind: unit
     path: src/turbomind/engine/test_prefix_trie.cc
-    desc: 접두사 트라이(prefix caching) 단위 테스트
+    desc: prefix trie (prefix caching) unit tests
 benchmark_method: []
 anti_patterns: []
 notes:
-  - 접두사 캐시는 engine/prefix_trie.h(트라이)로 구현 — radix-tree-prefix-cache 와 같은 계열.
+  - prefix cache implemented in engine/prefix_trie.h (trie) — same family as radix-tree-prefix-cache.

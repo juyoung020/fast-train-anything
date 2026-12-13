@@ -1,16 +1,18 @@
-# 호출마다 깃발 값을 1 씩 올리고(세대) 스크래치를 flag%N 으로 번갈아 써 버퍼 초기화·정리 단계 제거 (`epoch-flag-double-buffer`)
+# Increment a flag value per call (generation) and alternate scratch by flag%N, removing buffer init/cleanup phases (`epoch-flag-double-buffer`)
 
-- 분류: `launch-sync`
-- 병목: `latency-bound`, `launch-overhead`
-- 사용 저장소: 1개
+- Category: `launch-sync`
+- Bottleneck: `latency-bound`, `launch-overhead`
+- Repositories: 1
 
-## 사례
+Also known as: Raise the flag value by 1 per call (generation) and alternate scratch with flag%N to remove buffer init/cleanup steps
+
+## Cases
 
 ### [microsoft/mscclpp](../../analyses/microsoft__mscclpp.md)
 
-- 근거: [src/ext/collectives/allreduce/allreduce_allpair_packet.cu · allreduceAllPairs](https://github.com/microsoft/mscclpp/blob/800fd558a18ad3229493366be5edf5509806f098/src/ext/collectives/allreduce/allreduce_allpair_packet.cu)
-- 학습에 쓰는 법: 반복 호출되는 GPU 간 교환 버퍼는 세대 번호를 데이터와 함께 써서 매 스텝 memset 을 없앤다
-- 함정: 깃발 상태가 장치 메모리에 있어야 CUDA Graph 재생에서도 세대가 이어짐
+- Evidence: [src/ext/collectives/allreduce/allreduce_allpair_packet.cu · allreduceAllPairs](https://github.com/microsoft/mscclpp/blob/800fd558a18ad3229493366be5edf5509806f098/src/ext/collectives/allreduce/allreduce_allpair_packet.cu)
+- Use in training: For GPU-to-GPU exchange buffers called repeatedly, write a generation number along with the data to remove a memset every step
+- Pitfalls: Flag state must live in device memory so the generation carries on under CUDA Graph replay too
 
 ```
 uint32_t flag = ((uint32_t*)flags)[blockIdx.x];

@@ -1,15 +1,17 @@
-# 관측별 update_interval·delay·buffer_size 로 하위 스텝 중 필요한 시점에만 관측 계산 (`per-observable-update-interval`)
+# Compute observations only when needed within substeps via per-observable update_interval, delay, buffer_size (`per-observable-update-interval`)
 
-- 분류: `training-loop`
-- 병목: `wallclock-eval-cost`
-- 사용 저장소: 1개
+- Category: `training-loop`
+- Bottleneck: `wallclock-eval-cost`
+- Repositories: 1
 
-## 사례
+Also known as: Per-observation update_interval, delay, buffer_size compute observations only at needed substeps
+
+## Cases
 
 ### [google-deepmind/dm_control](../../analyses/google-deepmind__dm_control.md)
 
-- 근거: [dm_control/composer/observation/updater.py · _EnabledObservable / Updater (update_schedule deque)](https://github.com/google-deepmind/dm_control/blob/21a9dec6f27944d357ac10dd67188de049e6ac70/dm_control/composer/observation/updater.py), [dm_control/composer/environment.py · Environment.step (_observation_updater.update)](https://github.com/google-deepmind/dm_control/blob/21a9dec6f27944d357ac10dd67188de049e6ac70/dm_control/composer/environment.py)
-- 학습에 쓰는 법: 센서 지연·저주기 센서 모사와 동시에 불필요한 관측 계산 생략
+- Evidence: [dm_control/composer/observation/updater.py · _EnabledObservable / Updater (update_schedule deque)](https://github.com/google-deepmind/dm_control/blob/21a9dec6f27944d357ac10dd67188de049e6ac70/dm_control/composer/observation/updater.py), [dm_control/composer/environment.py · Environment.step (_observation_updater.update)](https://github.com/google-deepmind/dm_control/blob/21a9dec6f27944d357ac10dd67188de049e6ac70/dm_control/composer/environment.py)
+- Use in training: Emulate sensor latency/low-rate sensors while skipping unneeded observation compute
 
 ```
 DEFAULT_BUFFER_SIZE = 1

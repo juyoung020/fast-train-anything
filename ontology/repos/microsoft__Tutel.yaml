@@ -4,14 +4,14 @@ commit: f6610fd55b6b694ad9f033306b87cf37468f87c3
 analyzed: 2026-12-12
 domains: [distributed-training, llm-inference]
 relevance: core
-summary: "Microsoft MoE 라이브러리. 실행 중 병렬화(DP/EP/MP) 무비용 전환(adaptive_r), all-to-all 과 전문가 FFN 을 쪼개 겹치기(a2a_ffn_overlap_degree), 노드 내→노드 간 2단계(2DH) all-to-all, 희소 dispatch JIT 커널."
+summary: "Microsoft MoE library. Zero-cost switching of parallelism (DP/EP/MP) at run time (adaptive_r), splitting and overlapping all-to-all with the expert FFN (a2a_ffn_overlap_degree), two-stage (2DH) intra-node then inter-node all-to-all, and sparse-dispatch JIT kernels."
 speed_claims:
   - quote: "4.96x and 5.75x speedup of a single MoE layer over 16 and 2,048 A100 GPUs"
     source: https://arxiv.org/abs/2206.03382
     hardware: A100
     precision: unknown
     scale: "16 / 2048 GPU"
-    step_definition: "MoE 층 1개, 기존 최고 대비"
+    step_definition: "One MoE layer, versus the previous best"
     value: 5.75
     unit: x speedup
     normalized: null
@@ -19,7 +19,7 @@ speed_claims:
 techniques:
   - id: adaptive-moe-parallelism-switch
     new: false
-    name: 매 반복 adaptive_r 로 DP/EP/MP 조합을 바꿔도 가중치 재배치 비용이 없게 배치
+    name: Lay out weights so that changing the DP/EP/MP combination every iteration via adaptive_r has no weight-relayout cost
     category: parallelism-model
     bottlenecks: [load-imbalance, communication]
     evidence:
@@ -28,10 +28,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: "라우팅 부하가 바뀌는 MoE 에서 단계별로 통신이 적은 병렬화 선택."
+    training_use: "In MoE where routing load changes, pick the parallelism with the least communication per step."
   - id: hierarchical-2d-all-to-all
     new: false
-    name: 2DH all-to-all — 노드 안(NVLink)에서 먼저 모으고 노드 간은 큰 메시지로 한 번
+    name: 2DH all-to-all - gather first within a node (NVLink) and then send inter-node as one large message
     category: communication-overlap
     bottlenecks: [communication, network-bandwidth]
     evidence:
@@ -39,11 +39,11 @@ techniques:
         symbol: "use_2dh / local_size"
     excerpt: null
     effect: null
-    pitfalls: ["nproc_per_node 가 노드의 실제 GPU 수와 같아야 함, 규모 클 때만 이득"]
-    training_use: "수백 GPU 이상 EP 에서 작은 메시지 다수를 줄임."
+    pitfalls: ["nproc_per_node must equal the node's actual GPU count, and it only pays off at large scale"]
+    training_use: "Reduces many small messages in EP at hundreds of GPUs or more."
   - id: expert-parallel-all-to-all
     new: false
-    name: all-to-all 과 전문가 FFN 을 용량 축으로 degree 조각 나눠 파이프라인 겹침
+    name: Split all-to-all and the expert FFN into degree pieces along the capacity axis and overlap them in a pipeline
     category: communication-overlap
     bottlenecks: [communication, gpu-idle]
     evidence:
@@ -54,8 +54,8 @@ techniques:
       input_split = input.split(split_size, dim=split_dim)
     effect: null
     pitfalls: []
-    training_use: "EP 통신을 전문가 계산 뒤에 숨긴다."
+    training_use: "Hide EP communication behind expert compute."
 verification: []
 benchmark_method: []
 anti_patterns: []
-notes: ["최근 README 는 추론 서빙 위주로 바뀜."]
+notes: ["The recent README has shifted toward inference serving."]

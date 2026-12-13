@@ -1,14 +1,16 @@
-# all-reduce + 잔차 더하기 + RMSNorm + FP8/FP4 양자화를 한 커널로 (`fused-allreduce-norm-quant`)
+# all-reduce + residual add + RMSNorm + FP8/FP4 quantization in one kernel (`fused-allreduce-norm-quant`)
 
-- 분류: `kernel-fusion`
-- 병목: `launch-overhead`, `memory-roundtrip`
-- 사용 저장소: 1개
+- Category: `kernel-fusion`
+- Bottleneck: `launch-overhead`, `memory-roundtrip`
+- Repositories: 1
 
-## 사례
+Also known as: All-reduce + residual add + RMSNorm + FP8/FP4 quantization in one kernel
+
+## Cases
 
 ### [NVIDIA/TensorRT-LLM](../../analyses/NVIDIA__TensorRT-LLM.md)
 
-- 근거: [cpp/tensorrt_llm/kernels/communicationKernels/allReduceFusionKernels.cu · HasRMSNorm<Pattern>, allreduce_fusion_kernel_twoshot_sync](https://github.com/NVIDIA/TensorRT-LLM/blob/3429d018f7e6bd4f2c0935984b2e85dc238a7133/cpp/tensorrt_llm/kernels/communicationKernels/allReduceFusionKernels.cu)
-- 학습에 쓰는 법: 텐서 병렬 학습·추론에서 통신 뒤 곧바로 오는 원소별 연산을 통신 커널 에필로그에 붙여 메모리 왕복을 없앤다
-- 함정: 토큰 수가 kOneShotMaxToken 이하면 one-shot, 넘으면 two-shot 으로 경로가 갈림
+- Evidence: [cpp/tensorrt_llm/kernels/communicationKernels/allReduceFusionKernels.cu · HasRMSNorm<Pattern>, allreduce_fusion_kernel_twoshot_sync](https://github.com/NVIDIA/TensorRT-LLM/blob/3429d018f7e6bd4f2c0935984b2e85dc238a7133/cpp/tensorrt_llm/kernels/communicationKernels/allReduceFusionKernels.cu)
+- Use in training: In tensor-parallel training/inference, attach the elementwise ops right after communication to the communication kernel epilogue to eliminate memory round-trips
+- Pitfalls: If the token count is at most kOneShotMaxToken use one-shot, otherwise two-shot, so the path splits
 

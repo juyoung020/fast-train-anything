@@ -1,18 +1,18 @@
-# 긴 KV 를 여러 CTA 가 나눠 부분 softmax(max, sum)를 만들고 마지막에 병합(멀티블록·flash-decoding) (`split-kv-flash-decoding`)
+# Split long KV across CTAs producing partial softmax (max, sum), merged at the end (multi-block, flash-decoding) (`split-kv-flash-decoding`)
 
-- 분류: `attention-kernels`
-- 병목: `latency-bound`, `load-imbalance`, `low-occupancy`, `tail-latency`
-- 사용 저장소: 6개
+- Category: `attention-kernels`
+- Bottleneck: `latency-bound`, `load-imbalance`, `low-occupancy`, `tail-latency`
+- Repositories: 6
 
-다른 이름: KV 축 분할 수를 SM 효율 85% 기준 휴리스틱으로 고르고 부분 결과를 LSE 로 결합(combine 커널) / Triton split-K 디코딩 어텐션 + 부분 결과 병합(merge_attentions) / 디코드 어텐션 split 수를 CTA 격자 z 축(split_cnt*헤드 CTA)에 넣고 reduce 커널로 병합 / 분할 후 작업 수가 상한(max_batch_size_if_split)을 넘지 않는 최소 KV 청크 크기를 이분 탐색 / 요청·블록 단위 타일 스케줄러로 SM 균형 + split-KV 후 combine
+Also known as: Binary-search the smallest KV chunk size such that the post-split task count stays under the cap (max_batch_size_if_split) / Choose the number of KV-axis splits with a heuristic targeting 85% SM efficiency, combining partial results via LSE (combine kernel) / Multiple CTAs split a long KV to produce partial softmax (max, sum) and merge at the end (multi-block, flash-decoding) / Per-request/per-block tile scheduler for SM balance + split-KV then combine / Put the decode attention split count on the CTA grid z axis (split_cnt*head CTAs) and merge with a reduce kernel / Triton split-K decoding attention + partial result merge (merge_attentions)
 
-## 사례
+## Cases
 
 ### [Dao-AILab/flash-attention](../../analyses/Dao-AILab__flash-attention.md)
 
-- 근거: [hopper/heuristics.h · num_splits_heuristic](https://github.com/Dao-AILab/flash-attention/blob/b4a674a0405241d66756abe10d9e1f455145ae8c/hopper/heuristics.h), [hopper/flash_fwd_combine_kernel.h · FlashAttnFwdCombine](https://github.com/Dao-AILab/flash-attention/blob/b4a674a0405241d66756abe10d9e1f455145ae8c/hopper/flash_fwd_combine_kernel.h)
-- 학습에 쓰는 법: 배치·헤드 수가 작은 롤아웃 추론(정책 디코딩)에서 KV 축을 쪼개 SM 을 채운다
-- 함정: 분할이 많으면 부분 결과 HBM 왕복이 늘어남
+- Evidence: [hopper/heuristics.h · num_splits_heuristic](https://github.com/Dao-AILab/flash-attention/blob/b4a674a0405241d66756abe10d9e1f455145ae8c/hopper/heuristics.h), [hopper/flash_fwd_combine_kernel.h · FlashAttnFwdCombine](https://github.com/Dao-AILab/flash-attention/blob/b4a674a0405241d66756abe10d9e1f455145ae8c/hopper/flash_fwd_combine_kernel.h)
+- Use in training: In rollout inference with small batch/head counts (policy decoding), split the KV axis to fill SMs
+- Pitfalls: More splits mean more HBM round trips for partial results
 
 ```
 // batch * n_heads = 48 and 108 SMs: 2 splits (efficiency = 0.89) better than 3 (0.67)
@@ -23,8 +23,8 @@ if (num_n_blocks <= 4) { return 1; }
 
 ### [InternLM/lmdeploy](../../analyses/InternLM__lmdeploy.md)
 
-- 근거: [src/turbomind/kernels/attention/cta_map.h · AttentionCtaMap (split_cnt_)](https://github.com/InternLM/lmdeploy/blob/3ce1cb114fb24ba0c591fc8264f6d3e66c50f3f2/src/turbomind/kernels/attention/cta_map.h), [src/turbomind/kernels/attention/reduce.h · invokeReduceV3](https://github.com/InternLM/lmdeploy/blob/3ce1cb114fb24ba0c591fc8264f6d3e66c50f3f2/src/turbomind/kernels/attention/reduce.h)
-- 학습에 쓰는 법: 배치가 작은 긴 문맥 디코드에서 SM 채우기
+- Evidence: [src/turbomind/kernels/attention/cta_map.h · AttentionCtaMap (split_cnt_)](https://github.com/InternLM/lmdeploy/blob/3ce1cb114fb24ba0c591fc8264f6d3e66c50f3f2/src/turbomind/kernels/attention/cta_map.h), [src/turbomind/kernels/attention/reduce.h · invokeReduceV3](https://github.com/InternLM/lmdeploy/blob/3ce1cb114fb24ba0c591fc8264f6d3e66c50f3f2/src/turbomind/kernels/attention/reduce.h)
+- Use in training: Fill SMs in small-batch long-context decode
 
 ```
 return dim3(q_cta_cnt_, batch_size_, split_cnt_ * h_cta_cnt_);
@@ -32,9 +32,9 @@ return dim3(q_cta_cnt_, batch_size_, split_cnt_ * h_cta_cnt_);
 
 ### [NVIDIA/TensorRT-LLM](../../analyses/NVIDIA__TensorRT-LLM.md)
 
-- 근거: [cpp/kernels/xqa/mha_sm90.cu · kernel_mha (isMultiBlockMode, nbSubSeq)](https://github.com/NVIDIA/TensorRT-LLM/blob/3429d018f7e6bd4f2c0935984b2e85dc238a7133/cpp/kernels/xqa/mha_sm90.cu)
-- 학습에 쓰는 법: 배치가 작고 문맥이 긴 평가·롤아웃에서 SM 을 채우려면 시퀀스 축을 쪼갠다
-- 함정: 짧은 시퀀스에서는 병합 비용이 이득보다 커서 최소 타일 수 문턱을 둔다(multiBlockMinNbTiles, 코드에 튜닝 필요 표시)
+- Evidence: [cpp/kernels/xqa/mha_sm90.cu · kernel_mha (isMultiBlockMode, nbSubSeq)](https://github.com/NVIDIA/TensorRT-LLM/blob/3429d018f7e6bd4f2c0935984b2e85dc238a7133/cpp/kernels/xqa/mha_sm90.cu)
+- Use in training: To fill the SMs in evaluation/rollout with small batches and long context, split along the sequence axis
+- Pitfalls: For short sequences the merge cost outweighs the gain, so a minimum tile-count threshold is set (multiBlockMinNbTiles, marked in code as needing tuning)
 
 ```
 bool const isMultiBlockMode = (maxNbSubSeq > 1 && nbTilesInUse >= multiBlockMinNbTiles);
@@ -43,18 +43,18 @@ uint32_t const nbSubSeq = isMultiBlockMode ? mha::min(nbTilesInUse / multiBlockM
 
 ### [deepseek-ai/FlashMLA](../../analyses/deepseek-ai__FlashMLA.md)
 
-- 근거: [docs/20250422-new-kernel-deep-dive.md · Tile Scheduler](https://github.com/deepseek-ai/FlashMLA/blob/98cea9223f942d0dac14e19a7151da860207d169/docs/20250422-new-kernel-deep-dive.md)
-- 학습에 쓰는 법: 길이가 다른 요청 배치에서 SM 별 작업량 균형
+- Evidence: [docs/20250422-new-kernel-deep-dive.md · Tile Scheduler](https://github.com/deepseek-ai/FlashMLA/blob/98cea9223f942d0dac14e19a7151da860207d169/docs/20250422-new-kernel-deep-dive.md)
+- Use in training: Balance per-SM work across batches of requests with different lengths
 
 ### [facebookresearch/xformers](../../analyses/facebookresearch__xformers.md)
 
-- 근거: [xformers/ops/fmha/_triton/splitk_kernels.py · splitK 커널](https://github.com/facebookresearch/xformers/blob/25217ff933c4d6d29dcc4e26d487ab8e1c327fc1/xformers/ops/fmha/_triton/splitk_kernels.py), [xformers/ops/fmha/merge_training.py · merge (학습용 병합)](https://github.com/facebookresearch/xformers/blob/25217ff933c4d6d29dcc4e26d487ab8e1c327fc1/xformers/ops/fmha/merge_training.py)
-- 학습에 쓰는 법: 짧은 쿼리 배치에서 KV 축 분할
+- Evidence: [xformers/ops/fmha/_triton/splitk_kernels.py · splitK kernel](https://github.com/facebookresearch/xformers/blob/25217ff933c4d6d29dcc4e26d487ab8e1c327fc1/xformers/ops/fmha/_triton/splitk_kernels.py), [xformers/ops/fmha/merge_training.py · merge (training merge)](https://github.com/facebookresearch/xformers/blob/25217ff933c4d6d29dcc4e26d487ab8e1c327fc1/xformers/ops/fmha/merge_training.py)
+- Use in training: Split along the KV axis for short-query batches
 
 ### [flashinfer-ai/flashinfer](../../analyses/flashinfer-ai__flashinfer.md)
 
-- 근거: [include/flashinfer/attention/scheduler.cuh · PrefillBinarySearchKVChunkSize / PartitionPagedKVCacheBinarySearchMinNumPagePerBatch](https://github.com/flashinfer-ai/flashinfer/blob/a27e4bdf46a97cbcb71cadc738245ab9041f8166/include/flashinfer/attention/scheduler.cuh)
-- 학습에 쓰는 법: 길이가 제각각인 작업을 "그리드 상한 이내" 조건으로 균등 조각 크기를 찾는 일반 요령
+- Evidence: [include/flashinfer/attention/scheduler.cuh · PrefillBinarySearchKVChunkSize / PartitionPagedKVCacheBinarySearchMinNumPagePerBatch](https://github.com/flashinfer-ai/flashinfer/blob/a27e4bdf46a97cbcb71cadc738245ab9041f8166/include/flashinfer/attention/scheduler.cuh)
+- Use in training: General recipe for finding a uniform chunk size for uneven-length tasks under a "within grid cap" constraint
 
 ```
 while (low < high) {

@@ -1,16 +1,18 @@
-# 결과 버퍼를 남은 시간 비율로 추정해 덩어리로 늘림 (`geometric-result-buffer-growth`)
+# Grow the result buffer in chunks estimated from remaining time fraction (`geometric-result-buffer-growth`)
 
-- 분류: `memory-layout`
-- 병목: `memory-bandwidth`
-- 사용 저장소: 1개
+- Category: `memory-layout`
+- Bottleneck: `memory-bandwidth`
+- Repositories: 1
 
-## 사례
+Also known as: Grow the result buffer in chunks, estimated from the remaining-time ratio
+
+## Cases
 
 ### [simupy/simupy](../../analyses/simupy__simupy.md)
 
-- 근거: [simupy/block_diagram.py · SimulationResult.allocate_space](https://github.com/simupy/simupy/blob/1c2c43af5d2363b8e85628a0681d2598ee00dd00/simupy/block_diagram.py)
-- 학습에 쓰는 법: 길이 모르는 궤적 기록 시 매 스텝 append 대신 예상 길이만큼 사전 할당
-- 함정: np.r_ 로 연결해 매번 전체 복사
+- Evidence: [simupy/block_diagram.py · SimulationResult.allocate_space](https://github.com/simupy/simupy/blob/1c2c43af5d2363b8e85628a0681d2598ee00dd00/simupy/block_diagram.py)
+- Use in training: When recording trajectories of unknown length, preallocate the expected length instead of appending every step
+- Pitfalls: Concatenating with np.r_ copies everything every time
 
 ```
 more_rows = int((self.tF - t) * self.t.size / (t - self.t0)) + 1

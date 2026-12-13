@@ -4,32 +4,32 @@ commit: e22f1a32f6fcf8812041c7fd0b5d740a855e6c45
 analyzed: 2026-12-12
 domains: [cfd, pde, mesh, gpu-programming]
 relevance: core
-summary: Julia 비구조 유한체적 CFD(비압축·압축, RANS/LES). KernelAbstractions 로 CPU·GPU 같은 커널. CSR+행 기준 커널, 혼합 정밀도 반복 개선(F32/F16), 항 튜플 생성 함수 융합, 행렬 없는 AMG 전이, RCM/Morton 메시 재정렬, 지연(lagged) 항 외삽.
+summary: Julia unstructured finite-volume CFD (incompressible and compressible, RANS/LES). The same kernels on CPU and GPU via KernelAbstractions. CSR + row-based kernels, mixed-precision iterative refinement (F32/F16), fusion of term-tuple generated functions, matrix-free AMG transfer, RCM/Morton mesh reordering, and lagged-term extrapolation.
 speed_claims:
   - quote: "XCALibre.jl GPU performance is significantly faster that both OpenFOAM and XCALibre.jl (on CPU) with a speed up of approximately 17x"
     source: docs/src/benchmarks.md
-    hardware: "NVIDIA RTX 2060 6GB (노트북), 기준은 AMD Ryzen 7 4800H 단일 코어 v0.3.2"
+    hardware: "NVIDIA RTX 2060 6GB (laptop), baseline AMD Ryzen 7 4800H single core v0.3.2"
     precision: fp64
-    scale: "3D 후향 계단 층류, 약 500,000 셀, 500 반복"
-    step_definition: "SIMPLE 반복 1회(속도 BiCGStab·압력 CG, 대각 전처리), 할당·파일 쓰기 1회 포함 총 시간"
+    scale: "3D backward-facing-step laminar flow, about 500,000 cells, 500 iterations"
+    step_definition: "1 SIMPLE iteration (velocity BiCGStab, pressure CG, diagonal preconditioner), total time including allocation and 1 file write"
     value: 17
     unit: x
     normalized: null
-    caveats: ["기준이 v0.3.2 단일 코어", "CSC→CSR 전환과 행 기준 커널이 주원인(문서)", "정밀도는 추정: 당시 혼합정밀도 이전이라 fp64"]
+    caveats: ["Baseline is v0.3.2 single core", "CSC->CSR switch and row-based kernels are the main cause (docs)", "Precision is inferred: fp64 as it predates mixed precision at the time"]
   - quote: "v0.3.3 achieves performance gains in the range of 2-5x"
     source: docs/src/benchmarks.md
-    hardware: AMD Ryzen 7 4800H 1–8 코어
+    hardware: AMD Ryzen 7 4800H 1-8 cores
     precision: fp64
-    scale: "500k 셀 3D BFS"
-    step_definition: "500 반복 총 시간"
+    scale: "500k-cell 3D BFS"
+    step_definition: "Total time of 500 iterations"
     value: 5
     unit: x
     normalized: null
-    caveats: ["v0.3.2 단일 코어 대비, 범위 2–5배의 상한"]
+    caveats: ["Relative to v0.3.2 single core, upper bound of the 2-5x range"]
 techniques:
   - id: mixed-precision-refinement
     new: false
-    name: 잔차·갱신은 FP64, 행렬·전처리·Krylov 는 FP32(MixedF32) 또는 비대각 FP16(MixedF16) + 반복 개선
+    name: Residual and update in FP64, matrix, preconditioner and Krylov in FP32 (MixedF32) or off-diagonal FP16 (MixedF16) + iterative refinement
     category: precision
     bottlenecks: [memory-bandwidth]
     evidence:
@@ -41,26 +41,26 @@ techniques:
       # residual r = b - Ax and update x += d in mesh float type; Krylov/matrix/preconditioner Float32
     effect: null
     pitfalls:
-      - "FP32 한 번은 잔차를 1e-5 이상 못 줄임 → rtol 까지 보정 반복"
-      - "F16 은 단위 대각 대칭 스케일링 필요, 대각은 F32 로 보상. 네이티브 F16 없는 CPU 는 F32 보다 느림"
-    training_use: GPU 시뮬의 내부 선형풀이를 FP32/FP16 저장으로 돌리고 잔차만 FP64 로 확인해 메모리 트래픽을 절반 이하로 줄인다.
+      - "A single FP32 pass cannot reduce the residual below 1e-5 -> correction iterations up to rtol"
+      - "F16 needs symmetric scaling to a unit diagonal, with the diagonal compensated in F32. On CPUs without native F16 it is slower than F32"
+    training_use: Run the GPU sim's inner linear solve with FP32/FP16 storage and check only the residual in FP64 to cut memory traffic to half or less.
   - id: csr-row-kernels
     new: false
-    name: 희소행렬 CSC→CSR 전환 + 행(셀) 기준 커널
+    name: Sparse-matrix CSC->CSR switch + row (cell)-based kernels
     category: memory-layout
     bottlenecks: [uncoalesced-access, memory-bandwidth]
     evidence:
       - path: docs/src/benchmarks.md
         symbol: "change of the sparse matrix storage format from CSC to CSR"
       - path: src/Multithread/spmvm.jl
-        symbol: CPU 다중 스레드 SpMV
+        symbol: CPU multithreaded SpMV
     excerpt: null
-    effect: {claim: "GPU 약 17배(v0.3.2 단일 코어 대비)의 주원인", source: docs/src/benchmarks.md, conditions: "RTX 2060, 500k 셀"}
+    effect: {claim: "The main cause of the GPU's ~17x (vs v0.3.2 single core)", source: docs/src/benchmarks.md, conditions: "RTX 2060, 500k cells"}
     pitfalls: []
-    training_use: 셀/개체당 스레드 1개가 자기 행만 쓰도록 행 지향 저장을 택해 원자 연산·흩어진 쓰기를 없앤다.
+    training_use: Choose row-oriented storage so one thread per cell/entity writes only its own row, eliminating atomics and scattered writes.
   - id: generated-term-fusion
     new: false
-    name: 방정식 항 튜플(시간+대류+확산…)을 생성 함수로 컴파일 타임에 펼쳐 셀당 커널 하나로 조립
+    name: Unroll the equation-term tuple (time + convection + diffusion ...) at compile time with generated functions and assemble with one kernel per cell
     category: kernel-fusion
     bottlenecks: [launch-overhead, memory-roundtrip]
     evidence:
@@ -72,29 +72,29 @@ techniques:
       ac, an = _scheme!(terms, nzval0, cells, faces, nID, ns, cIndex, nIndex, fID, prev, runtime)
     effect: null
     pitfalls:
-      - "커널 인자는 값 복사 — 메시 전체가 아니라 필요한 열(face_gDiff)만 넘기도록 경량 사본(_kernel_field)"
-    training_use: 보상·관측·물리 항을 항 목록으로 받아 컴파일 타임에 펼친 커널 하나로 계산해 항마다 커널을 띄우지 않는다.
+      - "Kernel arguments are copied by value - a lightweight copy (_kernel_field) passes only the needed columns (face_gDiff) rather than the whole mesh"
+    training_use: Take reward, observation and physics terms as a term list and compute them in one kernel unrolled at compile time instead of launching a kernel per term.
   - id: matrix-free-amg-transfer
     new: false
-    name: AMG V-cycle 에서 전이 연산자 P/R 을 만들지 않고 응집별 축소/방송(1/sqrt(w)), 거친 A 만 Int32 CSR 로
+    name: In the AMG V-cycle, do per-aggregate restriction/broadcast (1/sqrt(w)) without forming the transfer operators P/R, with only the coarse A as Int32 CSR
     category: linear-algebra
     bottlenecks: [memory-capacity, memory-bandwidth]
     evidence:
       - path: src/Solve/AMG/7_AMG_matrix_free_hierarchy.jl
         symbol: "aggregate_permutation, _amg_index_type"
       - path: src/Solve/AMG/8_AMG_matrix_free_refresh.jl
-        symbol: 계층 갱신
+        symbol: hierarchy update
     excerpt: |
       # Full-hierarchy matrix-free V-cycle: P_l/R_l never materialized (per-aggregate reduce/broadcast with
       # 1/sqrt(w)); only coarse operators A_l stay materialized (Galerkin RAP, permuted, Int32 indices).
       _amg_index_type(n::Integer) = n <= typemax(Int32) ? Int32 : Int64
     effect: null
     pitfalls:
-      - "응집 셀을 연속 블록으로 순열(counting sort)해야 축소가 연속 메모리"
-    training_use: 압력 포아송 같은 반복 풀이에 행렬 없는 AMG 를 써서 GPU 메모리와 대역폭을 아낀다.
+      - "Aggregated cells must be permuted into contiguous blocks (counting sort) so the restriction uses contiguous memory"
+    training_use: Use matrix-free AMG for iterative solves such as the pressure Poisson equation to save GPU memory and bandwidth.
   - id: locality-renumbering
     new: false
-    name: 셀 번호를 RCM 또는 Morton 순으로 재정렬, 이웃 평균 인덱스 거리 10 % 이상 줄 때만 적용
+    name: Reorder cell numbers by RCM or Morton order, applied only if the mean neighbor index distance drops by at least 10 %
     category: cache-blocking
     bottlenecks: [cache-miss, uncoalesced-access]
     evidence:
@@ -105,24 +105,24 @@ techniques:
       # between neighbouring cells by at least 10%.
     effect: null
     pitfalls:
-      - "직렬 메시만, adapt·distribute 전에 호출. 출력 필드도 새 순서"
-    training_use: 개체(입자·셀·에이전트) 배열을 공간 이웃이 메모리에서도 가깝도록 정렬해 캐시·병합 접근을 높인다.
+      - "Serial meshes only, call before adapt/distribute. Output fields also follow the new order"
+    training_use: Sort entity (particle, cell, agent) arrays so spatial neighbors are also close in memory to improve cache and coalesced access.
   - id: numa-first-touch
     new: false
-    name: CPU 다중 스레드에서 배열을 쓸 스레드가 먼저 초기화(first-touch)
+    name: On CPU multithreading, the thread that will write the array initializes it first (first-touch)
     category: cpu-parallel
     bottlenecks: [memory-bandwidth]
     evidence:
       - path: src/Multithread/firsttouch.jl
-        symbol: first-touch 초기화
+        symbol: first-touch initialization
     excerpt: null
     effect: null
     pitfalls:
-      - "CPU 전용, 단일 소켓에서는 효과 작음(추정)"
-    training_use: 다중 소켓 CPU 에서 환경 버퍼를 작업 스레드가 직접 초기화해 원격 메모리 접근을 줄인다.
+      - "CPU only, small effect on a single socket (inferred)"
+    training_use: On multi-socket CPUs, have worker threads initialize environment buffers themselves to reduce remote memory access.
   - id: lagged-term-extrapolation
     new: false
-    name: 과도 해석에서 플럭스·점성 등 지연 항을 CN 이면 이전 두 스텝에서 외삽해 비선형 반복 대신 사용
+    name: In transient analysis, extrapolate lagged terms such as flux and viscosity from the previous two steps (for CN) and use them instead of nonlinear iteration
     category: warm-start-continuation
     bottlenecks: [iteration-count]
     evidence:
@@ -131,20 +131,20 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "Euler 는 이전 스텝 값 유지, CN 은 dt 이력 가중 외삽 — 첫 스텝은 evaluate() 로 초기화"
-    training_use: 암시적 적분의 비선형 계수를 이전 스텝에서 외삽해 스텝당 비선형 반복을 줄인다.
+      - "Euler keeps the previous-step value, CN uses dt-history-weighted extrapolation - the first step is initialized with evaluate()"
+    training_use: Extrapolate nonlinear coefficients of implicit integration from previous steps to cut nonlinear iterations per step.
 verification:
   - kind: convergence-order
     path: examples/transient_verification/
-    desc: "Δt 를 절반씩 줄이며 관측 시간 차수(Euler 1.0, CN 2.0) 표(씨앗 메모)"
+    desc: "Table of observed time orders (Euler 1.0, CN 2.0) while halving Δt (seed memo)"
   - kind: other
     path: src/Solve/AMG/10_AMG_validation.jl
-    desc: AMG 계층 검증
+    desc: AMG hierarchy verification
 benchmark_method:
-  - "docs/src/benchmarks.md: 500 반복 총 시간(할당·쓰기 1회 포함), 1–8 코어, OpenFOAM 11 Similar/Best 와 같은 이산화·허용오차, 노트북 performance 모드, 설정은 별도 XCALibre_benchmarks 저장소 공개"
-  - "examples/benchmark/divergence_assembly.jl: 조립 커널 미세 벤치"
+  - "docs/src/benchmarks.md: total time of 500 iterations (including allocation and 1 write), 1-8 cores, same discretization and tolerances as OpenFOAM 11 Similar/Best, laptop performance mode, settings published in the separate XCALibre_benchmarks repo"
+  - "examples/benchmark/divergence_assembly.jl: assembly-kernel micro-benchmark"
 anti_patterns:
-  - desc: "속도 향상 기준을 구버전 단일 코어로 잡아 배수가 커 보임(문서도 상대 비교임을 명시)"
+  - desc: "The speedup baseline is an old-version single core so the multiple looks larger (the docs also state it is a relative comparison)"
     evidence: docs/src/benchmarks.md
 notes:
-  - "Distribute/Distribute_5_mixed_precision.jl: 분산 실행에서 PETSc Float32 라이브러리로 보정 풀이"
+  - "Distribute/Distribute_5_mixed_precision.jl: corrective solve with the PETSc Float32 library in distributed execution"

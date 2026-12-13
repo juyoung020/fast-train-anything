@@ -7,12 +7,12 @@ domains:
 - llm-finetuning
 - quantization
 relevance: partial
-summary: Gemma JAX 라이브러리. 샘플러는 고정 길이 캐시 + lax.while_loop 하나로 생성, 길이 값은 배열로 넘겨 재컴파일 방지, int4/SFP8 양자화·LoRA(peft).
+summary: Gemma JAX library. Sampler generates with a fixed-length cache plus a single lax.while_loop, passes lengths as arrays to avoid recompilation, int4/SFP8 quantization, LoRA (peft).
 speed_claims: []
 techniques:
 - id: static-args-recompile-guard
   new: false
-  name: init_cache_length 등을 파이썬 int 대신 배열로 상태에 넣어 프롬프트 길이마다 재컴파일 방지
+  name: Put init_cache_length etc. into state as arrays instead of Python ints to avoid recompiling per prompt length
   category: jit-compilation
   bottlenecks:
   - recompilation
@@ -22,10 +22,10 @@ techniques:
   excerpt: '# Are converted to array to avoid re-compilation when `init_cache_length`'
   effect: null
   pitfalls: []
-  training_use: 가변 길이 롤아웃 생성기
+  training_use: Variable-length rollout generator
 - id: jit-whole-step
   new: false
-  name: 생성 전체를 jit 된 lax.while_loop 한 번으로(스텝마다 파이썬 왕복 없음), 스트림 모드만 스텝 jit
+  name: Whole generation as one jitted lax.while_loop (no Python round trip per step); only stream mode jits per step
   category: jit-compilation
   bottlenecks:
   - python-overhead
@@ -35,10 +35,10 @@ techniques:
     symbol: '_sample_loop: jax.lax.while_loop(cond_fn, step_fn, state)'
   effect: null
   pitfalls: []
-  training_use: LLM 롤아웃 생성을 장치 루프로
+  training_use: LLM rollout generation as an on-device loop
 - id: lora-low-rank-adapter
   new: false
-  name: peft 인터셉터로 기존 모듈에 LoRA/양자화 주입
+  name: Inject LoRA/quantization into existing modules via peft interceptors
   category: memory-saving
   bottlenecks:
   - optimizer-state-memory
@@ -49,7 +49,7 @@ techniques:
     symbol: IntDense int4, SimulateQuantizedDense SFP8
   effect: null
   pitfalls: []
-  training_use: 파인튜닝 메모리 절감
+  training_use: Fine-tuning memory savings
 verification: []
 benchmark_method: []
 anti_patterns: []

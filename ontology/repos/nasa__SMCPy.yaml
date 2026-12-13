@@ -4,12 +4,12 @@ commit: 0dac0a73e678a6a106950d7344b79bac07ce01ea
 analyzed: 2026-12-12
 domains: [surrogate-uq, black-box-optimization]
 relevance: partial
-summary: 베이지안 보정용 순차 몬테카를로(SMC) 샘플러. 입자 전체를 numpy 행렬로 한 번에 평가(벡터화)하거나 mpi4py로 모델 평가를 나누고, ESS 목표로 템퍼링 단계를 이분법 자동 선택한다.
+summary: Sequential Monte Carlo (SMC) sampler for Bayesian calibration. Evaluates all particles at once as numpy matrices (vectorized) or splits model evaluations with mpi4py, and automatically picks tempering steps by bisection to hit an ESS target.
 speed_claims: []
 techniques:
   - id: vmap-batching
     new: false
-    name: 입자 전체를 한 번의 모델 호출로 평가
+    name: Evaluate all particles in one model call
     category: vectorization
     bottlenecks: [python-overhead]
     evidence:
@@ -25,11 +25,11 @@ techniques:
       inputs = np.where(rejected, inputs, new_inputs)
     effect: null
     pitfalls:
-      - 사용자 모델이 (입자 수, 파라미터) 배열을 받아 (입자 수, 출력) 배열을 내야 함 — 루프형 모델이면 이득 없음
-    training_use: 정책·보상 파라미터 후보를 개체 축으로 묶어 시뮬 한 번에 평가하고 수락/거절은 np.where 마스크로 처리
+      - The user model must accept a (particle count, parameters) array and return a (particle count, outputs) array - no gain for loop-style models
+    training_use: Bundle policy and reward parameter candidates along the entity axis to evaluate in one sim call and handle accept/reject with np.where masks
   - id: mask-instead-of-branch
     new: false
-    name: Metropolis 수락/거절을 마스크로
+    name: Metropolis accept/reject with masks
     category: divergence
     bottlenecks: [python-overhead, branch-divergence]
     evidence:
@@ -37,10 +37,10 @@ techniques:
         symbol: VectorMCMC._perform_mcmc_step
     effect: null
     pitfalls: []
-    training_use: 개체별 분기(리셋·수락)를 where 로 바꿔 배치 전체를 같은 경로로 진행
+    training_use: Replace per-entity branches (reset, accept) with where so the whole batch follows the same path
   - id: skip-eval-zero-prior
     new: false
-    name: 사전확률 0 인 후보는 모델 평가 생략
+    name: Skip model evaluation for candidates with prior probability 0
     category: divergence
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -53,11 +53,11 @@ techniques:
           log_likes[pos_rows] = self.evaluate_log_likelihood(inputs[pos_rows])
     effect: null
     pitfalls:
-      - 남은 행만 압축해 평가하므로 배치 크기가 매번 바뀜 — jit 백엔드라면 재컴파일 유발(추정)
-    training_use: 비싼 시뮬 평가 전에 값싼 타당성 검사(경계·제약)로 후보를 걸러 평가 횟수 절감
+      - Only the remaining rows are compressed for evaluation, so the batch size changes every time - could trigger recompilation on a jit backend (inferred)
+    training_use: Before expensive sim evaluation, filter candidates with cheap validity checks (bounds, constraints) to cut evaluation count
   - id: mpi-scatter-model-eval
     new: false
-    name: 모델 평가만 MPI scatter/allgather
+    name: MPI scatter/allgather for model evaluation only
     category: cpu-parallel
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -70,11 +70,11 @@ techniques:
       gathered_outputs = self._comm.allgather(scattered_outputs)
     effect: null
     pitfalls:
-      - 난수·제안은 rank 0만(rank_zero_output_only) — 나머지 rank는 결과를 브로드캐스트로 받음, 매 스텝 통신
-    training_use: 샘플러 로직은 단일 프로세스로 두고 비싼 시뮬 호출만 rank 로 나누는 최소 침습 병렬화
+      - Random numbers and proposals only on rank 0 (rank_zero_output_only) - other ranks receive results by broadcast, with communication every step
+    training_use: A minimally invasive parallelization that keeps the sampler logic in a single process and splits only the expensive sim calls across ranks
   - id: adaptive-tempering-ess-bisection
     new: false
-    name: ESS 목표로 다음 템퍼링 지수를 이분법 선택
+    name: Choose the next tempering exponent by bisection to an ESS target
     category: convergence-control
     bottlenecks: [iteration-count, sample-efficiency]
     evidence:
@@ -86,11 +86,11 @@ techniques:
                        args=(phi_old, particles, target_ess))
     effect: null
     pitfalls:
-      - min_dphi 로 하한을 두지 않으면 사후분포가 뾰족할 때 단계 수 폭증
-    training_use: 커리큘럼·난이도 스케줄을 고정 대신 "다음 단계의 유효 표본 수가 목표 비율 이상"이 되도록 자동 결정
+      - Without a lower bound via min_dphi, the number of steps explodes when the posterior is peaked
+    training_use: Decide curriculum and difficulty schedules automatically instead of fixing them so that the effective sample count of the next stage is at least the target ratio
   - id: wallclock-budget-schedule
     new: false
-    name: 남은 시간 예산에 맞춰 단계 크기 키우기
+    name: Grow the step size to fit the remaining time budget
     category: convergence-control
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -104,11 +104,11 @@ techniques:
           return 1
     effect: null
     pitfalls:
-      - 직전 단계 시간으로 다음 단계 시간을 외삽 — 단계별 비용이 크게 변하면 예산 초과
-    training_use: 정해진 학습 시간 안에 끝나야 하는 스윕·보정에서 남은 시간으로 스케줄을 압축
+      - Extrapolates the next step's time from the previous step's time - exceeds the budget if per-step cost changes a lot
+    training_use: In sweeps and calibrations that must finish within a fixed training time, compress the schedule using the remaining time
   - id: log-sum-exp-weights
     new: false
-    name: 로그 영역 가중치와 log-sum-exp
+    name: Log-domain weights and log-sum-exp
     category: precision
     bottlenecks: [numerical-drift]
     evidence:
@@ -116,11 +116,11 @@ techniques:
         symbol: Particles._logsum
     effect: null
     pitfalls:
-      - 정렬을 매번 수행(O(N log N)) — max 만 필요하므로 불필요한 비용(추정)
-    training_use: 중요도 가중치·소프트맥스 정규화를 로그 영역에서 계산해 언더플로 방지
+      - Sorts every time (O(N log N)) - unnecessary cost since only the max is needed (inferred)
+    training_use: Compute importance weights and softmax normalization in the log domain to prevent underflow
   - id: stratified-resampling
     new: false
-    name: 층화 재표집
+    name: Stratified resampling
     category: algo-selection
     bottlenecks: [sample-efficiency]
     evidence:
@@ -131,27 +131,27 @@ techniques:
           return 1 / N * (np.arange(N) + mcmc_kernel.rng.uniform(0, 1, N))
     effect: null
     pitfalls: []
-    training_use: 우선순위 리플레이·PBT 선택에서 분산이 작은 재표집
+    training_use: Low-variance resampling in prioritized replay and PBT selection
   - id: adaptive-proposal-scaling
     new: false
-    name: 수락률에 따라 제안 공분산 자동 조정
+    name: Automatically tune the proposal covariance by acceptance rate
     category: convergence-control
     bottlenecks: [sample-efficiency]
     evidence:
       - path: smcpy/mcmc/vector_mcmc.py
         symbol: VectorMCMC.smc_metropolis
       - path: smcpy/smc/mutator.py
-        symbol: Mutator.mutate (입자 가중 공분산으로 제안)
+        symbol: Mutator.mutate (proposal from the particle-weighted covariance)
     excerpt: |
       if num_accepted < inputs.shape[0] * 0.3: cov = cov * 1 / 5
       if num_accepted > inputs.shape[0] * 0.7: cov = cov * 2
     effect: null
     pitfalls:
-      - 공분산이 PSD 가 아니면 고유값 0 으로 잘라 재구성(_ensure_psd_cov_and_do_chol_decomp)
-    training_use: 진화 전략·탐색 노이즈 폭을 수락/개선 비율로 자동 조정(1/5 규칙과 같은 계열)
+      - If the covariance is not PSD, eigenvalues are clipped to 0 and it is rebuilt (_ensure_psd_cov_and_do_chol_decomp)
+    training_use: Automatically adjust evolution-strategy and exploration-noise width by accept/improve ratio (same family as the 1/5 rule)
   - id: step-checkpoint-restart
     new: false
-    name: 단계별 HDF5 체크포인트와 재시작
+    name: Per-stage HDF5 checkpoints and restart
     category: data-pipeline
     bottlenecks: [developer-time]
     evidence:
@@ -161,22 +161,22 @@ techniques:
         symbol: SamplerBase._initialize (is_restart)
     effect: null
     pitfalls:
-      - 매 단계 파일을 열고 닫음 — 단계가 짧으면 입출력 비중 커짐(추정)
-    training_use: 긴 보정·학습을 단계 경계에서 저장, 재시작 시 마지막 단계와 스케줄부터 이어감
+      - Opens and closes the file every stage - I/O share grows if stages are short (inferred)
+    training_use: Save long calibration and training at stage boundaries and resume from the last stage and schedule on restart
 verification:
   - kind: unit
     path: tests/unit
-    desc: pytest 단위 테스트(샘플러·업데이터·MPI 유틸·체크포인트 재시작)
+    desc: pytest unit tests (sampler, updater, MPI utilities, checkpoint restart)
   - kind: other
     path: smcpy/utils/geweke.py
-    desc: Geweke 수렴 진단 유틸 제공
+    desc: Provides a Geweke convergence-diagnostic utility
   - kind: unit
     path: tests/integration/test_parallel_evaluate.py
-    desc: 병렬 평가 결과가 직렬과 같은지 통합 테스트
+    desc: Integration test that parallel evaluation results equal serial
 benchmark_method: []
 anti_patterns:
-  - desc: log-sum-exp 를 위해 매번 전체 정렬 — 최댓값만 있으면 됨
+  - desc: Sorts everything every time for log-sum-exp - only the maximum is needed
     evidence: smcpy/smc/particles.py
 notes:
-  - 성능 수치 발표 없음. 가속 수단은 사용자 모델 벡터화와 MPI 두 가지
-  - 학습 고속화 관점의 가치는 계산량보다 "적응 스케줄(ESS·시간 예산)" 설계
+  - No performance figures published. The acceleration means are only two - user-model vectorization and MPI
+  - The value from a training-speedup viewpoint lies in the design of the 'adaptive schedule (ESS, time budget)' rather than the compute volume

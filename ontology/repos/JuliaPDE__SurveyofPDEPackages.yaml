@@ -4,11 +4,11 @@ commit: 419973b65a078db2707fe8f90187eb2fa754fe17
 analyzed: 2026-12-12
 domains: [awesome-list, pde]
 relevance: none
-summary: Julia 생태계 PDE 패키지(스펙트럴·유한차분·FEM·FVM·메시프리 등)를 방법별로 나열한 README 한 장짜리 조사 목록. 코드 없음.
+summary: Single-README survey listing Julia ecosystem PDE packages (spectral, finite difference, FEM, FVM, meshfree, etc.) by method. No code.
 speed_claims: []
 techniques: []
 verification: []
 benchmark_method: []
 anti_patterns: []
 notes:
-  - "코드가 없어 기법 없음. 고속화 관점에서 따라갈 만한 링크: ParallelStencil.jl(GPU/CPU 스텐실 코드 생성), ImplicitGlobalGrid.jl(분산 스텐실 헤일로), PencilFFTs.jl(MPI 분산 FFT), julia-pde-benchmark(언어 간 PDE 적분 비교)."
+  - "no code, so no techniques. Links worth following for speed: ParallelStencil.jl (GPU/CPU stencil codegen), ImplicitGlobalGrid.jl (distributed stencil halos), PencilFFTs.jl (MPI distributed FFT), julia-pde-benchmark (cross-language PDE integration comparison)."

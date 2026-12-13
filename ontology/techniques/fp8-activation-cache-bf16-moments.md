@@ -1,18 +1,18 @@
-# FP8 학습에서 역전파용 활성은 FP8(어텐션 뒤 Linear 입력은 E5M6 (`fp8-activation-cache-bf16-moments`)
+# In FP8 training, activations saved for backward are FP8 (Linear input after attention is E5M6 (`fp8-activation-cache-bf16-moments`)
 
-- 분류: `low-precision-training`
-- 병목: `activation-memory`, `optimizer-state-memory`
-- 사용 저장소: 1개
+- Category: `low-precision-training`
+- Bottleneck: `activation-memory`, `optimizer-state-memory`
+- Repositories: 1
 
-다른 이름: FP8 학습에서 역전파용 활성은 FP8(어텐션 뒤 Linear 입력은 E5M6, 2의 거듭제곱 스케일)로 캐시하고 Adam 모멘트는 BF16, 마스터 가중치·기울기는 FP32; 임베딩·출력헤드·게이트·정규화·어텐션은 원래 정밀도
+Also known as: In FP8 training, cache activations for backward in FP8 (the Linear input after attention in E5M6 with power-of-2 scales), Adam moments in BF16, master weights and gradients in FP32; embeddings, output head, gating, normalization and attention keep their original precision
 
-## 사례
+## Cases
 
 ### [ref/deepseek](../../analyses/ref__deepseek.md)
 
-- 근거: [https://arxiv.org/abs/2412.19437 · 3.3 FP8 Training (Low-Precision Storage and Communication)](https://arxiv.org/abs/2412.19437)
-- 효과: claim: BF16 대비 상대 손실 오차 0.25% 미만; source: https://arxiv.org/abs/2412.19437; conditions: 16B·230B 검증
-- 학습에 쓰는 법: FP8 도입 시 어디를 낮추고 어디를 남길지의 기준표.
-- 함정: 활성 기울기를 128x128 블록 양자화하면 16B MoE 300B 토큰에서 발산 — 1x128/128x1 타일 사용.
-- 함정: H800 FP8 누적은 약 14비트 — K=4096 에서 상대 오차 약 2%, N_C=128 마다 FP32 승격 필요.
+- Evidence: [https://arxiv.org/abs/2412.19437 · 3.3 FP8 Training (Low-Precision Storage and Communication)](https://arxiv.org/abs/2412.19437)
+- Effect: claim: Relative loss error under 0.25% versus BF16; source: https://arxiv.org/abs/2412.19437; conditions: 16B and 230B validation
+- Use in training: A reference table of where to lower precision and where to leave it when adopting FP8.
+- Pitfalls: Quantizing activation gradients in 128x128 blocks diverges on a 16B MoE at 300B tokens - use 1x128/128x1 tiles.
+- Pitfalls: H800 FP8 accumulation is about 14 bits - about 2% relative error at K=4096, so promotion to FP32 is needed every N_C=128.
 

@@ -4,27 +4,27 @@ commit: a518baff554958327f05a3b633f538789bea13fc
 analyzed: 2026-12-12
 domains: [flight-dynamics, gnc-autopilot, aircraft-design]
 relevance: partial
-summary: 유연 항공기 해석기 ASWING을 subprocess 표준입출력으로 몰아 Python·MATLAB·Simulink(FMU) 제어 법칙과 폐루프 시뮬하는 도구. 외부 프로그램 연동의 IPC 비용과 동기화 함정이 핵심.
+summary: Tool that drives the flexible-aircraft analyzer ASWING via subprocess stdio for closed-loop simulation with Python, MATLAB, and Simulink (FMU) control laws. Key issues are IPC cost and synchronization pitfalls of external-program coupling.
 speed_claims: []
 techniques:
   - id: chunked-cosim-steps
     new: false
-    name: 외부 시뮬과의 왕복을 K 스텝 묶음으로 줄여 IPC 비용 분할 상환
+    name: Amortize IPC cost by batching round trips with the external sim into K-step bundles
     category: training-loop
     bottlenecks: [serialization, host-sync]
     evidence:
       - path: README.md
         symbol: "either step by step or in chunks of K timesteps"
       - path: WingLoop_Library/WingLoop.py
-        symbol: (시간 진행 루프)
+        symbol: (time-stepping loop)
     excerpt: null
     effect: null
     pitfalls:
-      - K를 키우면 제어 주기가 길어져 제어 품질과 맞교환(액션 반복과 같음)
-    training_use: 외부 바이너리 시뮬 RL에서 action repeat·K스텝 묶음으로 프로세스 왕복 횟수를 줄인다
+      - Larger K lengthens the control period, trading off control quality (same as action repeat)
+    training_use: In RL with an external binary sim, reduce process round trips via action repeat / K-step bundles
   - id: file-end-marker-sync
     new: false
-    name: 외부 프로그램이 쓴 파일을 크기 안정 + 끝 표식 둘 다로 완료 판정
+    name: Decide completion of files written by an external program by both stable size and an end marker
     category: verification
     bottlenecks: [correctness-risk]
     evidence:
@@ -36,18 +36,18 @@ techniques:
       # steps and lost/duplicated samples after WingLoop's retry).
     effect: null
     pitfalls:
-      - 크기 안정만 보면 병렬 부하 때 잘린 파일을 읽어 표본 손실·중복
-    training_use: 외부 시뮬 병렬 수집 시 출력 완료를 명시 표식으로 확인해 조용한 데이터 오염 방지
+      - Checking only stable size reads truncated files under parallel load, causing sample loss and duplication
+    training_use: When collecting from external sims in parallel, confirm output completion with an explicit marker to prevent silent data corruption
 verification:
   - kind: other
     path: WingLoop_Library/Aswing_Director.py
-    desc: 파일 끝 표식 검사로 잘린 출력 검출
+    desc: Detect truncated output by checking the end-of-file marker
 benchmark_method: []
 anti_patterns:
-  - desc: 명령 응답을 고정 wait_time 동안 busy-wait로 큐를 폴링(응답이 빨라도 항상 timer만큼 대기)
+  - desc: Busy-waits polling a queue for a fixed wait_time per command response (always waits the full timer even if the response is fast)
     evidence: WingLoop_Library/Aswing_Director.py
-  - desc: 파일 존재를 time.sleep(1e-8) 루프로 폴링(사실상 스핀)
+  - desc: Polls for file existence in a time.sleep(1e-8) loop (effectively spinning)
     evidence: WingLoop_Library/Aswing_Director.py
-  - desc: __pycache__·Simulink slprj 빌드 산출물(.so)을 저장소에 커밋
+  - desc: __pycache__ and Simulink slprj build artifacts (.so) committed to the repo
     evidence: WingLoop_Library/slprj
 notes: []

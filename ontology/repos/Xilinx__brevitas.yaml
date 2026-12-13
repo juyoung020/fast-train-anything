@@ -4,12 +4,12 @@ commit: 47d3b31ccdc23d6e0af8c6ddb31efd3abb5b9344
 analyzed: 2026-12-12
 domains: [quantization]
 relevance: partial
-summary: AMD/Xilinx 의 PyTorch 양자화 연구 라이브러리. 임의 비트폭 정수·소수점(minifloat) 양자화를 조립형 TorchScript 모듈(스케일·영점·반올림·클램프)로 구성하고 QAT, PTQ(GPTQ/GPFQ·AdaRound·학습 반올림, 등화·회전), FINN/ONNX 내보내기를 지원. 속도보다 정확도 탐색용이며 커널은 없음.
+summary: AMD/Xilinx PyTorch quantization research library. Composes arbitrary-bit-width integer and minifloat quantization from assemblable TorchScript modules (scale, zero point, rounding, clamp) and supports QAT, PTQ (GPTQ/GPFQ, AdaRound, learned rounding, equalization, rotation) and FINN/ONNX export. For accuracy exploration rather than speed, with no kernels.
 speed_claims: []
 techniques:
   - id: learned-rounding-hard-sigmoid
     new: false
-    name: 반올림 방향(floor+p)을 학습 가능한 p=clamp(sigmoid(v)(ζ-γ)+γ,0,1) 로 두고 평가 때 p>0.5 로 굳힘(AdaRound)
+    name: Make the rounding direction (floor+p) a learnable p=clamp(sigmoid(v)(ζ-γ)+γ,0,1) and harden it to p>0.5 at evaluation (AdaRound)
     category: quantization
     bottlenecks: [correctness-risk]
     evidence:
@@ -25,12 +25,12 @@ techniques:
       def round_forward(self, x, p): return floor_ste(x) + p
     effect: null
     pitfalls:
-      - "ζ=1.1, γ=-0.1 로 늘린 뒤 클램프해야 p 가 0/1 에 실제로 도달(기울기 0 지점 생김)"
-      - "정규화 항으로 p 를 0/1 쪽으로 밀어야 평가 때 굳힘 오차가 작음"
-    training_use: 학습 끝난 정책망을 저비트로 내릴 때 층별 출력 재구성 손실로 반올림 방향만 짧게 학습
+      - "Stretch with ζ=1.1, γ=-0.1 then clamp so that p actually reaches 0/1 (a zero-gradient point appears)"
+      - "A regularization term must push p toward 0/1 so the hardening error at evaluation is small"
+    training_use: When lowering a trained policy network to low bits, train only the rounding direction briefly with a per-layer output-reconstruction loss
   - id: runtime-stats-to-parameter-scale
     new: false
-    name: QAT 첫 N 스텝은 활성값 통계를 모멘텀 이동평균 버퍼에 모으고 N 스텝 뒤 학습 가능한 스케일 파라미터로 제자리 초기화
+    name: For the first N QAT steps collect activation statistics in a momentum moving-average buffer and, after N steps, initialize in place into the learnable scale parameter
     category: quantization
     bottlenecks: [correctness-risk, numerical-drift]
     evidence:
@@ -42,16 +42,16 @@ techniques:
           if self.counter == 0: inplace_tensor_mul(self.buffer, clamped_stats.detach())
           else: inplace_momentum_update(self.buffer, clamped_stats.detach(), self.momentum, ...)
       elif self.counter == self.collect_stats_steps:
-          self.init_scale()   # 내부에서 inplace_tensor_mul(self.value.detach(), self.buffer)
+          self.init_scale()   # internally inplace_tensor_mul(self.value.detach(), self.buffer)
     effect: null
     pitfalls:
-      - "카운터가 파이썬 int 속성이라 TorchScript/컴파일 그래프에서 분기가 재컴파일을 유발할 수 있음(추정)"
-      - "통계 수집 중 스케일은 학습되지 않음 — 수집 스텝 수를 너무 길게 잡지 말 것"
-      - "stats = stats + 0. * self.value 로 수집 중에도 파라미터 기울기를 0 으로 만들어 DDP find_unused_parameters=True(매 스텝 그래프 순회 비용)를 피함"
-    training_use: QAT 시작 시 스케일 초기값을 데이터로 잡아 초기 발산을 막는 요령, 학습 스케일(LSQ) 과 함께
+      - "The counter is a Python int attribute, so the branch in a TorchScript/compiled graph may cause recompilation (inferred)"
+      - "The scale is not learned during statistics collection - do not make the collection step count too long"
+      - "stats = stats + 0. * self.value makes the parameter gradient 0 even during collection, avoiding DDP find_unused_parameters=True (graph traversal cost every step)"
+    training_use: A technique to prevent initial divergence by setting the initial scale from data at QAT start, together with a learned scale (LSQ)
   - id: quantization-aware-training-fake-quant
     new: false
-    name: quant_delay_steps 동안은 원본값을 통과시키고 그 뒤 양자화값으로 전환(지연 양자화)
+    name: Pass the original value through during quant_delay_steps and switch to the quantized value afterward (delayed quantization)
     category: quantization
     bottlenecks: [correctness-risk]
     evidence:
@@ -60,18 +60,18 @@ techniques:
     excerpt: |
       if self.quant_delay_steps > 0:
           self.quant_delay_steps = self.quant_delay_steps - 1
-          return x          # 아직 양자화 안 함
+          return x          # not quantized yet
       else:
           return y
     effect: null
     pitfalls:
-      - "카운터가 상태 사전(state_dict)에 저장되지 않으면 재개 시 지연이 다시 시작 — _load_from_state_dict 처리 확인"
-    training_use: 부동소수 학습으로 먼저 수렴시킨 뒤 양자화를 켜는 QAT 일정
+      - "If the counter is not saved in the state_dict, the delay restarts on resume - check _load_from_state_dict handling"
+    training_use: A QAT schedule that converges first with floating-point training and then turns quantization on
 verification:
   - kind: other
     path: tests
-    desc: 양자화 모듈 단위 테스트(hypothesis 기반 속성 테스트 포함)
+    desc: Quantization-module unit tests (including hypothesis-based property tests)
 benchmark_method: []
 anti_patterns: []
 notes:
-  - "속도용 커널이 없고 정확도 탐색·FPGA(FINN) 내보내기 중심이라 relevance partial"
+  - "No speed kernels and the focus is accuracy exploration and FPGA (FINN) export, so relevance partial"

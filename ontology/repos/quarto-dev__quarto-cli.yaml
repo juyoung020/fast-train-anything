@@ -4,12 +4,12 @@ commit: 3884a5a2af5e4e485c86ae6536ea93ac3cd06246
 analyzed: 2026-12-12
 domains: [docs-publishing, dev-tooling]
 relevance: partial
-summary: Pandoc 기반 과학·기술 문서 출판 CLI(Deno/TypeScript). 코드 셀 실행 결과를 입력 해시와 함께 _freeze 에 얼려 원본이 바뀌지 않으면 재실행을 건너뛰고, Sass 컴파일·필터 적용 노트북도 해시 키 캐시로 재사용한다. 환경변수로 켜는 함수 단위 계측과 Perfetto 추적 변환을 갖췄다.
+summary: A Pandoc-based CLI for publishing scientific and technical documents (Deno/TypeScript). Freezes code-cell execution results into _freeze with an input hash and skips re-execution if the source is unchanged, and also reuses Sass compilation and filter-applied notebooks through hash-keyed caches. Has environment-variable-enabled function-level instrumentation and Perfetto trace conversion.
 speed_claims: []
 techniques:
   - id: content-hash-solve-cache
     new: false
-    name: 비싼 계산(코드 셀 실행·Sass 컴파일·노트북 필터) 결과를 입력 내용 해시와 함께 저장하고, 해시가 같으면 재계산 없이 저장본 사용 - 해시 전 줄끝을 LF 로 정규화해 OS 간 일치
+    name: Store the results of expensive computation (code-cell execution, Sass compilation, notebook filters) with an input-content hash and use the stored copy without recomputation if the hash is equal - line endings normalized to LF before hashing to match across OSes
     category: preprocessing-reduction
     bottlenecks: [preprocessing-cost, wallclock-eval-cost]
     evidence:
@@ -26,12 +26,12 @@ techniques:
       return md5HashSync(format(readTextFileSync(input), LF));
     effect: null
     pitfalls:
-      - 해시는 입력 파일 내용만 봄 - 외부 데이터·패키지 버전이 바뀌어도 동결 결과를 그대로 씀(추정 - 코드상 입력 파일만 해시)
-      - SassCache 는 키·해시 형식(32자 md5) 검증 후 불일치면 무효화
-    training_use: 데이터 전처리 산출물(토큰화·정규화·특징 추출)을 원본·설정 해시로 키잉해 같은 입력이면 재사용 - 줄끝·직렬화 정규화 후 해시
+      - The hash looks only at input file contents - frozen results are used as is even if external data or package versions change (inferred - the code hashes only input files)
+      - SassCache validates the key and hash format (32-char md5) and invalidates on mismatch
+    training_use: Key data-preprocessing outputs (tokenization, normalization, feature extraction) by a hash of source and settings and reuse them for the same input - hash after normalizing line endings and serialization
   - id: zero-cost-opt-in-timing-wrapper
     new: false
-    name: 함수 계측 래퍼가 환경변수(QUARTO_REPORT_PERFORMANCE_METRICS) 없으면 원래 함수를 그대로 반환 - 계측 꺼짐 시 오버헤드 0, 켜면 함수별 Stats 누적
+    name: The function-instrumentation wrapper returns the original function as is if the environment variable (QUARTO_REPORT_PERFORMANCE_METRICS) is absent - zero overhead when instrumentation is off, per-function Stats accumulate when on
     category: measurement
     bottlenecks: [measurement-error, python-overhead]
     evidence:
@@ -45,11 +45,11 @@ techniques:
       }
     effect: null
     pitfalls:
-      - 래핑 여부가 모듈 로드 시점 환경변수로 결정됨(실행 중 토글 불가)
-    training_use: 학습 루프 계측 훅은 꺼짐 시 원 함수를 그대로 반환하게 해 측정 코드가 기본 경로 속도를 깎지 않게
+      - Whether to wrap is decided by the environment variable at module load (cannot be toggled while running)
+    training_use: Make training-loop instrumentation hooks return the original function when off so measurement code does not cut default-path speed
 verification: []
 benchmark_method:
-  - 함수별 누적 시간 Stats + 캐시 적중/실패/무효화 카운터, Lua 필터 프로파일을 Perfetto 추적·CSV 로 변환(src/core/performance/perfetto-utils.ts)
+  - Per-function cumulative-time Stats + cache hit/miss/invalidation counters, with Lua filter profiles converted to Perfetto traces and CSV (src/core/performance/perfetto-utils.ts)
 anti_patterns: []
 notes:
-  - 속도 수치 발표 없음. 계산 핵심은 외부 엔진(Jupyter·knitr·Pandoc)
+  - No speed figures published. The core computation is in external engines (Jupyter, knitr, Pandoc)

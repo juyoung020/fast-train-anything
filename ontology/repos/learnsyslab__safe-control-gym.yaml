@@ -4,24 +4,24 @@ commit: 6b5391d014f36fdfa0f9d22d92c77387e5274308
 analyzed: 2026-12-12
 domains: [rl-env, mpc, drone, optimal-control]
 relevance: partial
-summary: PyBullet CartPole·쿼드로터 안전제어 벤치마크(CPU). CasADi 기호 사전모델(연속·이산·선형화·비용 2차 미분)을 함께 제공해 MPC·GP-MPC·안전 RL 을 같은 환경에서 비교. 처리량은 CPU 파이썬 루프 수준.
+summary: PyBullet CartPole and quadrotor safe-control benchmark (CPU). Ships CasADi symbolic prior models (continuous, discrete, linearized, cost Hessians) so MPC, GP-MPC, and safe RL can be compared in the same env. Throughput is at CPU Python-loop level.
 speed_claims:
   - quote: "| [quadrotor][005]           | False  | 50Hz           | 1000Hz          | No                                | 9.28x           |"
     source: README.md
     hardware: "2.30GHz Quad-Core i7-1068NG7, 32GB, no GPU"
     precision: fp64
-    scale: "드론 1대, GUI 끔"
-    step_definition: "50 Hz 제어 1회 = 1000 Hz PyBullet 20회"
+    scale: "1 drone, GUI off"
+    step_definition: "One 50 Hz control step = 20 x 1000 Hz PyBullet steps"
     value: 9.28
     unit: x-realtime
     normalized: {value: 9280, unit: "physics-steps/s", note: "9.28 x 1000 Hz"}
-    caveats: ["제약·외란 켜면 7.62x"]
+    caveats: ["7.62x with constraints and disturbances on"]
   - quote: "| [cartpole][004]            | False  | 50Hz           | 1000Hz          | No                                | 24.73x          |"
     source: README.md
     hardware: "2.30GHz Quad-Core i7-1068NG7, 32GB, no GPU"
     precision: fp64
-    scale: "카트폴 1개"
-    step_definition: "50 Hz 제어 = 1000 Hz PyBullet 20회"
+    scale: "1 cartpole"
+    step_definition: "50 Hz control = 20 x 1000 Hz PyBullet steps"
     value: 24.73
     unit: x-realtime
     normalized: {value: 24730, unit: "physics-steps/s", note: "24.73 x 1000 Hz"}
@@ -30,16 +30,16 @@ speed_claims:
     source: README.md
     hardware: "2.30GHz Quad-Core i7-1068NG7, 32GB, no GPU"
     precision: fp64
-    scale: "드론 1대"
+    scale: "1 drone"
     step_definition: "1000 Hz PyBullet"
     value: 21.5
     unit: x-realtime
     normalized: {value: 21500, unit: "physics-steps/s", note: "21.5 x 1000 Hz"}
-    caveats: ["다른 저장소(gym-pybullet-drones) 수치를 비교용으로 게재"]
+    caveats: ["Numbers from another repo (gym-pybullet-drones) shown for comparison"]
 techniques:
   - id: symbolic-prior-model-casadi
     new: false
-    name: CasADi 기호 모델에서 연속·이산 동역학, 야코비안, 비용 헤시안을 함수로 생성
+    name: Generate continuous/discrete dynamics, Jacobians, and cost Hessians as functions from a CasADi symbolic model
     category: codegen
     bottlenecks: [developer-time, wallclock-eval-cost]
     evidence:
@@ -52,11 +52,11 @@ techniques:
       self.l_xx = cs.jacobian(self.l_x, self.x_sym)
     effect: null
     pitfalls:
-      - "PyBullet 실제 물리와 기호 모델이 다름(모델 오차가 벤치마크 의도의 일부)"
-    training_use: 환경 동역학의 기호 사본으로 MPC 교사·안전 필터·모델기반 RL 의 기울기를 정확·저렴하게 얻는다.
+      - "PyBullet physics differs from the symbolic model (model error is part of the benchmark's intent)"
+    training_use: Use a symbolic copy of env dynamics to get exact, cheap gradients for MPC teachers, safety filters, and model-based RL.
   - id: model-codegen-compiled-solver
     new: false
-    name: acados 생성 C 솔버로 MPC 실행
+    name: Run MPC with an acados-generated C solver
     category: codegen
     bottlenecks: [python-overhead, wallclock-eval-cost]
     evidence:
@@ -65,10 +65,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 학습 중 반복 호출되는 MPC 를 코드 생성 솔버로 바꿔 파이썬 IPOPT 대비 호출 비용을 줄인다.
+    training_use: Replace MPC called repeatedly during training with a code-generated solver to cut call cost vs Python IPOPT.
   - id: substeps-in-kernel
     new: false
-    name: 제어 1스텝당 PyBullet 여러 스텝(PYB_STEPS_PER_CTRL) 반복
+    name: Repeat several PyBullet steps per control step (PYB_STEPS_PER_CTRL)
     category: kernel-structure
     bottlenecks: [python-overhead]
     evidence:
@@ -81,11 +81,11 @@ techniques:
               p.stepSimulation(physicsClientId=self.PYB_CLIENT)
     effect: null
     pitfalls:
-      - "하위 스텝 루프가 파이썬 + 매 스텝 분기라 GPU 커널 내 하위 스텝 융합과는 성격이 다름"
-    training_use: 제어 주기와 물리 주기를 분리하되, 고속화하려면 하위 스텝을 컴파일 코드 안으로 넣어야 한다.
+      - "Substep loop is Python with per-step branches, unlike substep fusion inside a GPU kernel"
+    training_use: Separate control and physics rates, but for speed move substeps into compiled code.
   - id: async-subprocess-vecenv-shared-memory
     new: false
-    name: SubprocVecEnv 다중 프로세스 병렬 환경
+    name: Multi-process parallel envs with SubprocVecEnv
     category: cpu-parallel
     bottlenecks: [python-overhead, wallclock-eval-cost]
     evidence:
@@ -94,16 +94,16 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "파이프 직렬화 비용 - 관측이 크면 공유메모리 필요"
-    training_use: CPU 물리 환경은 코어 수만큼 프로세스로 나눠 처리량을 선형에 가깝게 늘린다.
+      - "Pipe serialization cost - large observations need shared memory"
+    training_use: Split CPU physics envs into as many processes as cores for near-linear throughput scaling.
 verification:
   - kind: unit
     path: tests
-    desc: 환경·컨트롤러 실행 시험
+    desc: Env and controller run tests
 benchmark_method:
-  - "Speed-up = Elapsed Simulation Time / Elapsed Wall Clock Time 를 GUI·주파수·제약 유무별로 표 보고(README)"
+  - "Reports Speed-up = Elapsed Simulation Time / Elapsed Wall Clock Time in tables by GUI, frequency, and constraints (README)"
 anti_patterns:
-  - desc: 파이썬 루프에서 개체·하위스텝마다 PyBullet API 호출 - 수 만 물리스텝/s 상한
+  - desc: PyBullet API called per entity per substep in a Python loop - caps at tens of thousands of physics steps/s
     evidence: safe_control_gym/envs/gym_pybullet_drones/base_aviary.py
 notes:
-  - seed 메모(work/seed_repo_notes/learnsyslab__safe-control-gym.md) 기반 보강
+  - Supplemented from seed notes (work/seed_repo_notes/learnsyslab__safe-control-gym.md)

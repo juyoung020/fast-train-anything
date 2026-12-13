@@ -1,14 +1,16 @@
-# 시간 영역을 창으로 나눠 순차 학습, 앞 창 끝 예측을 다음 창 초기조건으로 (`time-window-marching`)
+# Split the time domain into windows trained sequentially, using the previous window's end prediction as the next initial condition (`time-window-marching`)
 
-- 분류: `warm-start-continuation`
-- 병목: `ill-conditioning`, `iteration-count`
-- 사용 저장소: 1개
+- Category: `warm-start-continuation`
+- Bottleneck: `ill-conditioning`, `iteration-count`
+- Repositories: 1
 
-## 사례
+Also known as: Split the time domain into windows trained sequentially, using the previous window's final prediction as the next window's initial condition
+
+## Cases
 
 ### [PINNeAPPle-Labs/PINNeAPPle](../../analyses/PINNeAPPle-Labs__PINNeAPPle.md)
 
-- 근거: [pinneapple_neural/trainer/time_marching.py · TimeMarchingTrainer.march](https://github.com/PINNeAPPle-Labs/PINNeAPPle/blob/78ab9dd54942c4f0fb6f090b25f0947aaf487681/pinneapple_neural/trainer/time_marching.py)
-- 학습에 쓰는 법: 긴 지평 문제를 짧은 창 커리큘럼으로 나눔.
-- 함정: 창마다 새 네트워크(model_factory) → 창 경계 오차 누적
+- Evidence: [pinneapple_neural/trainer/time_marching.py · TimeMarchingTrainer.march](https://github.com/PINNeAPPle-Labs/PINNeAPPle/blob/78ab9dd54942c4f0fb6f090b25f0947aaf487681/pinneapple_neural/trainer/time_marching.py)
+- Use in training: Split long-horizon problems into a curriculum of short windows.
+- Pitfalls: A new network per window (model_factory) -> error accumulates at window boundaries
 

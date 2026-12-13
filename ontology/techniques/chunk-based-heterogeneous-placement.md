@@ -1,19 +1,19 @@
-# 파라미터를 고정 크기 청크로 묶어 통신·이동 단위로 쓰고 (`chunk-based-heterogeneous-placement`)
+# Group parameters into fixed-size chunks used as the unit of communication and movement (`chunk-based-heterogeneous-placement`)
 
-- 분류: `memory-saving`
-- 병목: `memory-capacity`, `pcie-transfer`
-- 사용 저장소: 1개
+- Category: `memory-saving`
+- Bottleneck: `memory-capacity`, `pcie-transfer`
+- Repositories: 1
 
-다른 이름: 파라미터를 고정 크기 청크로 묶어 통신·이동 단위로 쓰고, 워밍업 스텝 메모리 추적 → 다음 구간 비모델 메모리 예측으로 GPU 여유를 계산해 '가장 늦게 다시 쓰일 청크'부터 CPU로 축출, 다음 청크는 max_prefetch만큼 비동기 프리페치
+Also known as: Group parameters into fixed-size chunks as communication/movement units; track memory in warmup steps → predict non-model memory for the next interval to compute GPU headroom, evict to CPU the 'chunk reused furthest in the future' first, async-prefetch the next chunks up to max_prefetch
 
-## 사례
+## Cases
 
 ### [hpcaitech/ColossalAI](../../analyses/hpcaitech__ColossalAI.md)
 
-- 근거: [colossalai/zero/gemini/placement_policy.py · AutoPlacementPolicy.evict_tensors / _sort_can_evict_chunks / StaticPlacementPolicy.get_prefetch_chunks](https://github.com/hpcaitech/ColossalAI/blob/5c50b03a0f770adb0accb193d1e44ba3f82bd0b4/colossalai/zero/gemini/placement_policy.py), [colossalai/zero/gemini/chunk/chunk.py · Chunk](https://github.com/hpcaitech/ColossalAI/blob/5c50b03a0f770adb0accb193d1e44ba3f82bd0b4/colossalai/zero/gemini/chunk/chunk.py)
-- 학습에 쓰는 법: GPU 메모리가 빠듯한 단일 GPU 학습에서 '다음 사용 시점' 기준 축출(벨라디 근사)로 오프로드 비용 최소화.
-- 함정: 워밍업 중엔 compute_list가 없어 프리페치 불가.
-- 함정: 실행 순서가 스텝마다 다르면 예측이 틀린다.
+- Evidence: [colossalai/zero/gemini/placement_policy.py · AutoPlacementPolicy.evict_tensors / _sort_can_evict_chunks / StaticPlacementPolicy.get_prefetch_chunks](https://github.com/hpcaitech/ColossalAI/blob/5c50b03a0f770adb0accb193d1e44ba3f82bd0b4/colossalai/zero/gemini/placement_policy.py), [colossalai/zero/gemini/chunk/chunk.py · Chunk](https://github.com/hpcaitech/ColossalAI/blob/5c50b03a0f770adb0accb193d1e44ba3f82bd0b4/colossalai/zero/gemini/chunk/chunk.py)
+- Use in training: In single-GPU training with tight GPU memory, evict by 'next use time' (Belady approximation) to minimize offload cost.
+- Pitfalls: no compute_list during warmup so no prefetching.
+- Pitfalls: predictions fail if execution order differs per step.
 
 ```
 max_cuda_non_model_data_per_period = self.mem_stats_collector.next_period_non_model_data_usage("cuda")

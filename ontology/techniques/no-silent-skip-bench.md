@@ -1,16 +1,18 @@
-# 필요한 장치가 없거나 설정 실패 시 벤치·테스트가 통과로 둔갑하지 않게 (`no-silent-skip-bench`)
+# Benchmarks and tests must not pass silently when the required device is missing or setup fails (`no-silent-skip-bench`)
 
-- 분류: `verification`
-- 병목: `measurement-error`
-- 사용 저장소: 1개
+- Category: `verification`
+- Bottleneck: `measurement-error`
+- Repositories: 1
 
-## 사례
+Also known as: Keep benchmarks and tests from passing falsely when the needed device is absent or setup fails
+
+## Cases
 
 ### [tangency-labs/fieldcraft](../../analyses/tangency-labs__fieldcraft.md)
 
-- 근거: [crates/lbm-gpu/tests/throughput.rs · admit_gpu](https://github.com/tangency-labs/fieldcraft/blob/dbb53a530d0bc577d89ce1a2c39973b3c30b9151/crates/lbm-gpu/tests/throughput.rs)
-- 학습에 쓰는 법: GPU 학습 벤치·CI에서 CUDA 미검출 시 CPU로 조용히 돌아 통과하는 일을 막는다.
-- 함정: 오류 문구('no GPU device')만으로 건너뛰기를 허용하면 안 된다(테스트가 명시).
+- Evidence: [crates/lbm-gpu/tests/throughput.rs · admit_gpu](https://github.com/tangency-labs/fieldcraft/blob/dbb53a530d0bc577d89ce1a2c39973b3c30b9151/crates/lbm-gpu/tests/throughput.rs)
+- Use in training: In GPU training benchmarks and CI, prevent silently falling back to the CPU and passing when CUDA is not detected.
+- Pitfalls: Allowing a skip on the error text ('no GPU device') alone is not acceptable (the test states this).
 
 ```
 /// A required device or a failed setup must never turn a benchmark into a passing no-op.

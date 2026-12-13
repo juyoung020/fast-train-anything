@@ -1,16 +1,18 @@
-# in_order=False 면 먼저 끝난 결과를 바로 내보내 느린 표본(꼬리)이 뒤 표본을 막지 않게, True 면 정렬 스레드가 사전 버퍼로 순서 복원 (`unordered-output-option`)
+# in_order=False emits finished results immediately so slow tail samples do not block later ones; True restores order via a sorting thread with a prebuffer (`unordered-output-option`)
 
-- 분류: `scheduling-batching`
-- 병목: `straggler`, `tail-latency`
-- 사용 저장소: 1개
+- Category: `scheduling-batching`
+- Bottleneck: `straggler`, `tail-latency`
+- Repositories: 1
 
-## 사례
+Also known as: With in_order=False emit finished results immediately so slow samples (the tail) do not block later ones; with True a sorting thread restores order through a pre-buffer
+
+## Cases
 
 ### [meta-pytorch/data](../../analyses/meta-pytorch__data.md)
 
-- 근거: [torchdata/nodes/map.py · _sort_worker](https://github.com/meta-pytorch/data/blob/a0266d0646083cad2a2e7ed101f3a0ec4d4c53a9/torchdata/nodes/map.py)
-- 학습에 쓰는 법: 비동기 액터에서 먼저 끝난 env 결과부터 처리(꼬리 지연 제거)
-- 함정: 순서 무관 모드는 재현성이 깨짐(재개 시 정확히 같은 순서 아님)
+- Evidence: [torchdata/nodes/map.py · _sort_worker](https://github.com/meta-pytorch/data/blob/a0266d0646083cad2a2e7ed101f3a0ec4d4c53a9/torchdata/nodes/map.py)
+- Use in training: In async actors, process env results in the order they finish (removes tail latency)
+- Pitfalls: Order-agnostic mode breaks reproducibility (resume does not give exactly the same order)
 
 ```
 if idx == cur_idx:

@@ -1,15 +1,17 @@
-# 리플레이 버퍼·타깃망 없이 LayerNorm + Q(λ) + 다수 병렬 env 로 안정화한 PQN (`layernorm-pqn-no-replay`)
+# PQN stabilized by LayerNorm + Q(λ) + many parallel envs, no replay buffer or target network (`layernorm-pqn-no-replay`)
 
-- 분류: `algo-selection`
-- 병목: `memory-capacity`, `sample-efficiency`
-- 사용 저장소: 1개
+- Category: `algo-selection`
+- Bottleneck: `memory-capacity`, `sample-efficiency`
+- Repositories: 1
 
-## 사례
+Also known as: PQN stabilized with LayerNorm + Q(lambda) + many parallel envs, with no replay buffer or target network
+
+## Cases
 
 ### [vwxyzjn/cleanrl](../../analyses/vwxyzjn__cleanrl.md)
 
-- 근거: [cleanrl/pqn.py · QNetwork (nn.LayerNorm), Q(lambda) targets (q_lambda=0.65)](https://github.com/vwxyzjn/cleanrl/blob/fe8d8a03c41a7ef5b523e2e354bd01c363e786bb/cleanrl/pqn.py)
-- 학습에 쓰는 법: 벡터화 GPU env 에서 리플레이 버퍼 메모리·샘플링 비용을 없애고 on-policy 처럼 배치 학습하는 DQN 계열
+- Evidence: [cleanrl/pqn.py · QNetwork (nn.LayerNorm), Q(lambda) targets (q_lambda=0.65)](https://github.com/vwxyzjn/cleanrl/blob/fe8d8a03c41a7ef5b523e2e354bd01c363e786bb/cleanrl/pqn.py)
+- Use in training: A DQN family that removes replay-buffer memory and sampling cost on vectorized GPU envs and trains in batches like on-policy
 
 ```
 + args.gamma * (args.q_lambda * returns[t + 1] + (1 - args.q_lambda) * next_value) * nextnonterminal

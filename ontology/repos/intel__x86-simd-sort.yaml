@@ -4,29 +4,29 @@ commit: a96a61d788a4cfacb50d182052186a8c36da5269
 analyzed: 2026-12-12
 domains: [cpu-simd]
 relevance: partial
-summary: 인텔의 AVX-512/AVX2 정렬 템플릿 라이브러리(NumPy np.sort·argsort·partition 이 사용). 퀵정렬 분할을 compressstore 두 번(피벗 미만은 왼쪽, 이상은 오른쪽 끝) 으로 분기 없이 하고, 128 미만은 512비트 레지스터 bitonic 정렬망. 런타임 CPUID 디스패치, 큰 배열은 선택적 OpenMP 병렬.
+summary: Intel AVX-512/AVX2 sorting template library (used by NumPy np.sort·argsort·partition). Quicksort partitioning is branch-free via two compressstores (below pivot to the left end, at/above to the right end), and under 128 elements a 512-bit register bitonic network. Runtime CPUID dispatch, optional OpenMP parallelism for large arrays.
 speed_claims:
   - quote: "(up-to 3x speedup) through parallelization with [OpenMP]"
     source: README.md
     hardware: unknown
     precision: unknown
-    scale: "임계 이상 큰 배열"
-    step_definition: "정렬 1회, OpenMP 켬 vs 끔"
+    scale: "Arrays above the size threshold"
+    step_definition: "One sort, OpenMP on vs off"
     value: 3
     unit: x-speedup-max
     normalized: null
-    caveats: ["기본 꺼짐, -Duse_openmp=true 로 빌드해야 함"]
+    caveats: ["Off by default, must build with -Duse_openmp=true"]
 techniques:
   - id: simd-sorting-network
     new: false
-    name: "분할: 비교 마스크 k 로 mask_compressstoreu 두 번 — ~k 레인은 왼쪽 저장 위치, k 레인은 오른쪽 저장 위치(right + numlanes - popcnt(k)) 에 압축 저장, 128 미만은 레지스터 bitonic 망"
+    name: "Partition: two mask_compressstoreu with compare mask k — ~k lanes compress-stored at the left store position, k lanes at the right store position (right + numlanes - popcnt(k)); under 128 elements a register bitonic network"
     category: simd-intrinsics
     bottlenecks: [branch-divergence]
     evidence:
       - path: src/xss-common-qsort.h
         symbol: "avx512_double_compressstore / partition_vec"
       - path: src/xss-reg-networks.hpp
-        symbol: 레지스터 정렬망
+        symbol: register sorting network
     excerpt: |
       int amount_ge_pivot = _mm_popcnt_u32((int)k);
       vtype::mask_compressstoreu(left_addr, vtype::knot_opmask(k), reg);
@@ -34,12 +34,12 @@ techniques:
       return amount_ge_pivot;
     effect: null
     pitfalls:
-      - "AVX2 에는 compressstore 가 없어 avx2-emu-funcs.hpp 로 에뮬레이션(표 기반 permute)"
-      - 분할 중 최소·최대 벡터를 같이 갱신해 다음 재귀의 피벗·종료 판단에 사용
-    training_use: 우선순위 리플레이·top-k·백분위 계산 정렬을 분기 없는 SIMD 분할로
+      - "AVX2 lacks compressstore, so it is emulated in avx2-emu-funcs.hpp (table-based permute)"
+      - Min/max vectors updated during partitioning are used for the next recursion pivot and termination
+    training_use: Sorting for prioritized replay, top-k and percentiles via branch-free SIMD partitioning
   - id: multi-accumulator-unroll
     new: false
-    name: 분할 루프를 num_unroll 개 벡터 단위로 언롤(양 끝에서 num_unroll 벡터씩 미리 적재해 저장 공간 확보)
+    name: Unroll the partition loop by num_unroll vectors (preload num_unroll vectors from both ends to free store space)
     category: simd-intrinsics
     bottlenecks: [latency-bound]
     evidence:
@@ -47,11 +47,11 @@ techniques:
         symbol: "partition_unrolled (num_unroll, vec_left/vec_right)"
     excerpt: null
     effect: null
-    pitfalls: ["right - left < 3*num_unroll*numlanes 이면 언롤 안 한 판으로"]
-    training_use: 메모리 내 제자리 분할에서 독립 벡터 여러 개를 동시에 처리
+    pitfalls: ["If right - left < 3*num_unroll*numlanes, use the non-unrolled version"]
+    training_use: Process several independent vectors at once in in-memory in-place partitioning
   - id: isa-feature-tiered-kernels
     new: false
-    name: lib 의 DISPATCH 매크로 + constructor 속성으로 시작 시 CPUID 판별(SPR/ICL/SKX/AVX2), XSS_DISABLE_AVX512 환경변수로 끌 수 있음
+    name: lib DISPATCH macro + constructor attribute detects CPUID at startup (SPR/ICL/SKX/AVX2); disable via XSS_DISABLE_AVX512 env var
     category: simd-intrinsics
     bottlenecks: [instruction-throughput]
     evidence:
@@ -60,10 +60,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 배포 바이너리 하나
+    training_use: A single deployment binary
   - id: thread-oversubscription-guard
     new: false
-    name: OpenMP 병렬 정렬은 기본 꺼짐, 켜도 임계 크기 이상 배열에서만 사용
+    name: OpenMP parallel sort off by default; even when on, only used for arrays above a size threshold
     category: thread-sync-reduction
     bottlenecks: [thread-oversubscription]
     evidence:
@@ -73,12 +73,12 @@ techniques:
       OpenMP-based parallel sorting routines are used for arrays larger than a
     effect: null
     pitfalls: []
-    training_use: 작은 배열에 스레드를 쓰지 않도록 크기 임계로 병렬 여부 결정
+    training_use: Decide parallelism by size threshold so small arrays do not use threads
 verification:
   - kind: unit
     path: tests
-    desc: 타입·크기별 정렬 결과를 std::sort 와 비교하는 gtest
+    desc: gtest comparing sort results per type/size with std::sort
 benchmark_method:
-  - "benchmarks/ 의 google benchmark"
+  - "google benchmark in benchmarks/"
 anti_patterns: []
 notes: []

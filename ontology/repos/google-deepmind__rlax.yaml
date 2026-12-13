@@ -5,12 +5,12 @@ analyzed: '2026-12-12'
 domains:
 - rl-algorithm
 relevance: partial
-summary: JAX RL 손실·리턴 연산 모음. V-trace·λ-리턴 등을 lax.scan 역방향 누적으로 구현해 jit/vmap 친화적.
+summary: JAX RL loss and return ops. V-trace, λ-returns etc. implemented as reverse lax.scan accumulation, jit/vmap friendly.
 speed_claims: []
 techniques:
 - id: jit-whole-step
   new: false
-  name: 다단계 리턴·V-trace 오차를 lax.scan(reverse) 로 계산, 배치는 vmap
+  name: Compute multi-step returns and V-trace errors via lax.scan(reverse), batch via vmap
   category: vectorization
   bottlenecks:
   - python-overhead
@@ -21,7 +21,7 @@ techniques:
     symbol: lambda_returns
   effect: null
   pitfalls: []
-  training_use: GAE/V-trace 를 학습 스텝 jit 안에
+  training_use: GAE/V-trace inside the jitted training step
 verification: []
 benchmark_method: []
 anti_patterns: []

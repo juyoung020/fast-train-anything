@@ -1,14 +1,16 @@
-# 7개 lightning(선형) 어텐션 층마다 softmax 1층(1/8), 블록 내 left-product·블록 간 KV 상태 right-product (`hybrid-linear-softmax-attention`)
+# One softmax layer per 7 lightning (linear) attention layers (1/8), intra-block left-product and inter-block KV-state right-product (`hybrid-linear-softmax-attention`)
 
-- 분류: `attention-kernels`
-- 병목: `algorithmic-complexity`, `kv-cache-memory`
-- 사용 저장소: 1개
+- Category: `attention-kernels`
+- Bottleneck: `algorithmic-complexity`, `kv-cache-memory`
+- Repositories: 1
 
-## 사례
+Also known as: One softmax layer per 7 lightning (linear) attention layers (1/8), left-product within blocks and right-product of the KV state across blocks
+
+## Cases
 
 ### [ref/minimax](../../analyses/ref__minimax.md)
 
-- 근거: [https://arxiv.org/abs/2501.08313 · Lightning Attention](https://arxiv.org/abs/2501.08313)
-- 효과: claim: 100K 생성에서 DeepSeek-R1 FLOPs 의 약 25%, 64K 50% 미만; source: https://arxiv.org/abs/2506.13585; conditions: M1
-- 학습에 쓰는 법: 장문 RL 롤아웃·학습 비용 감소(M1 RL 512 H800 3주, 53.47만 달러).
+- Evidence: [https://arxiv.org/abs/2501.08313 · Lightning Attention](https://arxiv.org/abs/2501.08313)
+- Effect: claim: At 100K generation about 25% of DeepSeek-R1 FLOPs, under 50% at 64K; source: https://arxiv.org/abs/2506.13585; conditions: M1
+- Use in training: Reduces long-context RL rollout and training cost (M1 RL 512 H800 3 weeks, $535k).
 

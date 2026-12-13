@@ -1,15 +1,17 @@
-# FP8 스케일을 2의 거듭제곱(UE8M0)으로 — log2 올림을 지수 비트 추출+가수 비영 검사, 2^n 을 (n+127)<<23 재해석으로 계산 (`power-of-two-scale-bit-trick`)
+# FP8 scales as powers of two (UE8M0): ceil log2 via exponent-bit extraction + nonzero mantissa check, 2^n via reinterpreting (n+127)<<23 (`power-of-two-scale-bit-trick`)
 
-- 분류: `precision`
-- 병목: `instruction-throughput`, `numerical-drift`
-- 사용 저장소: 1개
+- Category: `precision`
+- Bottleneck: `instruction-throughput`, `numerical-drift`
+- Repositories: 1
 
-## 사례
+Also known as: FP8 scales as powers of two (UE8M0) — log2 ceil via exponent-bit extraction + nonzero-mantissa check; 2^n computed by reinterpreting (n+127)<<23
+
+## Cases
 
 ### [deepseek-ai/DeepSeek-V3.2-Exp](../../analyses/deepseek-ai__DeepSeek-V3.2-Exp.md)
 
-- 근거: [inference/kernel.py · fast_log2_ceil, fast_pow2, fast_round_scale](https://github.com/deepseek-ai/DeepSeek-V3.2-Exp/blob/87e509a2e5a100d221c97df52c6e8be7835f0057/inference/kernel.py)
-- 학습에 쓰는 법: 2의 거듭제곱 스케일은 곱셈이 지수 덧셈이라 역양자화 오차가 없고 하드웨어 MX 형식과 호환.
+- Evidence: [inference/kernel.py · fast_log2_ceil, fast_pow2, fast_round_scale](https://github.com/deepseek-ai/DeepSeek-V3.2-Exp/blob/87e509a2e5a100d221c97df52c6e8be7835f0057/inference/kernel.py)
+- Use in training: Power-of-two scales make multiplication an exponent add, so no dequantization error, and compatible with hardware MX formats.
 
 ```
 bits_x = T.reinterpret("uint32", x)

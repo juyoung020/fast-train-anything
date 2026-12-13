@@ -1,28 +1,28 @@
-# shahilrozmi/c172s-flight-dynamics-autopilot-lab 분석
+# shahilrozmi/c172s-flight-dynamics-autopilot-lab analysis
 
-## 개요
-13상태 쿼터니언 비선형 C172S 항공기 모델과 13상태 자동조종장치(총 26상태, 58개 공개 신호)를 MATLAB 참조 구현과 독립 Simulink 모델로 병행 운영하며 백엔드 동등성·회귀 검증에 집중한 연구용 랩. 수치 최적화·병렬화보다는 이중 백엔드 검증 체계와 핫루프 방어 코드의 성능 대가가 두드러진다. relevance: partial.
+## Overview
+A research lab that runs a 13-state quaternion nonlinear C172S aircraft model and a 13-state autopilot (26 states in total, 58 public signals) in parallel as a MATLAB reference implementation and an independent Simulink model, focusing on backend equivalence and regression verification. Rather than numerical optimization or parallelization, what stands out is the dual-backend verification system and the performance cost of defensive code in the hot loop. relevance: partial.
 
-## 속도 주장
-| 백엔드 | quick-demo 벽시계 시간 | 최대 절대오차 (58신호) | 출처 |
+## Speed claims
+| Backend | quick-demo wall-clock time | Max absolute error (58 signals) | Source |
 |---|---:|---:|---|
-| MATLAB 참조 | 33.37 s | 기준 | `README.md` |
-| Simulink 독립 모델 | 2.13 s (15.7x) | 5.00e-12 | `README.md` |
+| MATLAB reference | 33.37 s | Baseline | `README.md` |
+| Simulink independent model | 2.13 s (15.7x) | 5.00e-12 | `README.md` |
 
-## 기법
-- **이중 백엔드 58신호 동등성 검증 (`reference-parity-test`)**: `compareC172sNonlinearAutopilotBackends.m`이 26개 상태·7개 제어·25개 진단 신호의 최대 절대오차(`<= 3.0e-7`)뿐 아니라 모드·포화 같은 이산 신호의 정확 일치(`isequal`)까지 동시에 검증한다.
-- **진단 계산과 RK4 `k1` 공유 (`reuse-diagnostic-as-rk-stage`)**: `simulateC172sNonlinearAutopilot.m`이 스텝 진단 기록에 필요한 `closedLoopDerivative` 호출에서 미분값 `k1`을 함께 받아 RK4 첫 스테이지로 재사용함으로써 스텝당 RHS 호출을 5회에서 4회로 줄인다.
-- **지연 보조 계산 (`lazy-auxiliary-compute`)**: `c172sRigidBody6DofEom.m`이 `if nargout > 1`일 때만 에너지·각운동량 등 보조 구조체를 계산한다.
-- **스케일된 경계 뉴턴 트림 (`scaled-bounded-newton-linesearch`)**: `solveC172sNonlinearTrim.m`이 잔차 스케일링, `rcond < 1e-12` 조건수 검사, 경계 클램핑 백트래킹 선탐색(`0.5^k`)으로 비선형 트림을 안정적으로 푼다.
+## Techniques
+- **Dual-backend 58-signal equivalence verification (`reference-parity-test`)**: `compareC172sNonlinearAutopilotBackends.m` verifies not only the maximum absolute error (`<= 3.0e-7`) of 26 state, 7 control and 25 diagnostic signals but also the exact match of discrete signals such as mode and saturation (`isequal`).
+- **Sharing the diagnostic computation and the RK4 `k1` (`reuse-diagnostic-as-rk-stage`)**: `simulateC172sNonlinearAutopilot.m` receives the derivative `k1` together from the `closedLoopDerivative` call needed to record step diagnostics and reuses it as the first RK4 stage, cutting RHS calls per step from 5 to 4.
+- **Lazy auxiliary computation (`lazy-auxiliary-compute`)**: `c172sRigidBody6DofEom.m` computes auxiliary structures such as energy and angular momentum only when `if nargout > 1`.
+- **Scaled bounded Newton trim (`scaled-bounded-newton-linesearch`)**: `solveC172sNonlinearTrim.m` solves the nonlinear trim stably with residual scaling, a `rcond < 1e-12` condition-number check, and a bounded-clamping backtracking line search (`0.5^k`).
 
-## 검증·측정 방법
-28개 회귀 게이트(`runAllNonlinearAutopilotChecks.m`), 57개 랩 감사, 8개 백엔드 감사, SHA-256 파일 무결성 매니페스트, MATLAB-Simulink 58신호 교차 검증(`4.55e-13`~`5.00e-12`).
+## Verification and measurement method
+28 regression gates (`runAllNonlinearAutopilotChecks.m`), 57 lab audits, 8 backend audits, a SHA-256 file-integrity manifest, and a MATLAB-Simulink 58-signal cross verification (`4.55e-13`~`5.00e-12`).
 
-## 반면교사
-- **핫루프 내부 방어 검증 남용 (`c172sRigidBody6DofEom.m`)**: 매 RK4 스테이지마다 `validateattributes` 6회, `isfield` 루프, `norm(I-I.','fro')`, `chol(I)` 양의정부호 검사, `I \ (...)` 선형풀이를 반복한다. 상수 모델 검증과 `inv(I)` 계산을 초기화 1회로 올리지 않은 것이 MATLAB 33.37 s 지연의 큰 원인이다(추정).
-- **컬럼-메이저 배열의 행 방향 쓰기 (`simulateC172sNonlinearAutopilot.m`)**: `result.plantState(k,:) = ...`처럼 시간 축을 첫 차원으로 두어 매 스텝 비연속 메모리 쓰기를 수행한다.
+## Anti-patterns
+- **Overuse of defensive verification inside the hot loop (`c172sRigidBody6DofEom.m`)**: at every RK4 stage it repeats `validateattributes` 6 times, the `isfield` loop, `norm(I-I.','fro')`, the `chol(I)` positive-definiteness check, and the `I \ (...)` linear solve. Not hoisting the constant-model verification and the `inv(I)` computation into a single initialization is a large cause of the MATLAB 33.37 s latency (estimated).
+- **Row-direction writes to a column-major array (`simulateC172sNonlinearAutopilot.m`)**: like `result.plantState(k,:) = ...`, putting the time axis as the first dimension does a non-contiguous memory write every step.
 
-## 출처
+## Sources
 - https://github.com/shahilrozmi/c172s-flight-dynamics-autopilot-lab/blob/e4a6152847aec23a392f9c68ade67b36b33a40ce/README.md
 - https://github.com/shahilrozmi/c172s-flight-dynamics-autopilot-lab/blob/e4a6152847aec23a392f9c68ade67b36b33a40ce/c172sRigidBody6DofEom.m
 - https://github.com/shahilrozmi/c172s-flight-dynamics-autopilot-lab/blob/e4a6152847aec23a392f9c68ade67b36b33a40ce/simulateC172sNonlinearAutopilot.m

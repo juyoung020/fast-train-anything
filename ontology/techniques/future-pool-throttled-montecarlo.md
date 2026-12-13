@@ -1,15 +1,17 @@
-# 몬테카를로 샘플을 std::async future 목록으로 num_threads 개까지만 띄우고 완료된 것만 회수 (`future-pool-throttled-montecarlo`)
+# Launch Monte Carlo samples as a std::async future list capped at num_threads, collecting only finished ones (`future-pool-throttled-montecarlo`)
 
-- 분류: `cpu-parallel`
-- 병목: `load-imbalance`, `thread-oversubscription`
-- 사용 저장소: 1개
+- Category: `cpu-parallel`
+- Bottleneck: `load-imbalance`, `thread-oversubscription`
+- Repositories: 1
 
-## 사례
+Also known as: Launch Monte Carlo samples as a std::async future list up to num_threads and collect only the finished ones
+
+## Cases
 
 ### [RobotLocomotion/drake](../../analyses/RobotLocomotion__drake.md)
 
-- 근거: [systems/analysis/monte_carlo.cc · MonteCarloSimulationParallel (std::list<std::future<int>> active_operations, IsFutureReady wait_for(1ms), while size < num_threads)](https://github.com/RobotLocomotion/drake/blob/b7e435642eec13fdfa17b15b1c892ede74df4c6b/systems/analysis/monte_carlo.cc)
-- 학습에 쓰는 법: 길이가 제각각인 에피소드 평가를 동시 실행 수 상한으로 굴리면 과다 구독 없이 부하 균형.
-- 함정: wait_for(1ms) 폴링 — 샘플이 아주 짧으면 폴링 지연이 지배
-- 함정: 생성기 시드는 메인 스레드에서 순서대로 뽑아 재현성 유지(직렬판과 같은 결과)
+- Evidence: [systems/analysis/monte_carlo.cc · MonteCarloSimulationParallel (std::list<std::future<int>> active_operations, IsFutureReady wait_for(1ms), while size < num_threads)](https://github.com/RobotLocomotion/drake/blob/b7e435642eec13fdfa17b15b1c892ede74df4c6b/systems/analysis/monte_carlo.cc)
+- Use in training: Running episode evaluations of uneven length under a concurrency cap balances load without oversubscription.
+- Pitfalls: wait_for(1ms) polling - if samples are very short, polling latency dominates
+- Pitfalls: Generator seeds are drawn in order on the main thread to keep reproducibility (same result as the serial version)
 

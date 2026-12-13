@@ -4,12 +4,12 @@ commit: 369fe98d228e40c374e21a65fb2028e2a78bd0dc
 analyzed: 2026-12-12
 domains: [distributed-training, ml-framework]
 relevance: partial
-summary: TF·PyTorch·MXNet 데이터 병렬 학습 프레임워크(2026-09 보관 처리, 원리는 DDP 등에 계승). 백그라운드 스레드가 주기(cycle_time)마다 준비된 텐서를 협상하고, 같은 종류 텐서를 퓨전 임계값까지 합쳐 한 번에 all-reduce, 반복되는 협상은 비트벡터 응답 캐시로 생략, 퓨전 임계값·주기는 베이지안 최적화로 자동 튜닝한다.
+summary: Data-parallel training framework for TF, PyTorch and MXNet (archived 2026-09; principles inherited by DDP etc.). A background thread negotiates ready tensors every cycle (cycle_time), fuses same-kind tensors up to the fusion threshold for one all-reduce, skips repeated negotiation via a bit-vector response cache, and autotunes fusion threshold and cycle via Bayesian optimization.
 speed_claims: []
 techniques:
   - id: bucketed-grad-reduce-overlap
     new: false
-    name: 작은 그래디언트 텐서를 임계 바이트까지 퓨전 버퍼에 이어 붙여 집합 통신 한 번으로
+    name: Concatenate small gradient tensors into a fusion buffer up to a byte threshold for a single collective
     category: communication-overlap
     bottlenecks: [latency-bound, launch-overhead, communication]
     evidence:
@@ -27,12 +27,12 @@ techniques:
         tensor_size += new_tensor_size;
     effect: null
     pitfalls:
-      - 배치 D2D memcpy 를 쓰면 텐서마다 16B 패딩(BATCHED_D2D_PADDING) 정렬
-      - dtype·장치·스케일·감산 연산이 다르면 합칠 수 없음 — 혼합 정밀도 모델은 버킷이 쪼개짐
-    training_use: RL 정책·가치망의 작은 파라미터 그래디언트를 하나의 평탄 버퍼로 합쳐 all-reduce 한 번
+      - With batched D2D memcpy each tensor is aligned with 16B padding (BATCHED_D2D_PADDING)
+      - Tensors with different dtype, device, scale or reduce op cannot be fused; mixed-precision models split buckets
+    training_use: Merge small parameter gradients of RL policy/value nets into one flat buffer for a single all-reduce
   - id: response-cache-bitvector
     new: false
-    name: 매 스텝 반복되는 텐서 협상 결과를 캐시하고 랭크 간에는 캐시 비트만 비트 AND 로 합의
+    name: Cache negotiation results for tensors repeated every step; ranks agree via bitwise AND of cache bits only
     category: launch-sync
     bottlenecks: [host-sync, latency-bound]
     evidence:
@@ -49,11 +49,11 @@ techniques:
       CoordinateCacheAndState(cache_coordinator);
     effect: null
     pitfalls:
-      - barrier 요청은 절대 캐시하지 않음, 정체(stall)된 캐시 텐서는 무효화
-    training_use: 매 스텝 같은 모양의 통신이면 메타데이터 협상을 한 번만 하고 이후 재사용(그래프 캡처와 같은 발상)
+      - Barrier requests are never cached; stalled cached tensors are invalidated
+    training_use: If communication has the same shapes every step, negotiate metadata once and reuse (same idea as graph capture)
   - id: bayesian-autotune-comm-params
     new: false
-    name: 퓨전 임계값(0~64MB)·주기(1~100ms)를 처리량(바이트/초) 중앙값 점수로 베이지안 최적화
+    name: Bayesian optimization of fusion threshold (0-64MB) and cycle (1-100ms) scored by median throughput (bytes/s)
     category: hyperparameter-optimization
     bottlenecks: [communication, developer-time]
     evidence:
@@ -69,25 +69,25 @@ techniques:
       double med_score = scores_[SAMPLES / 2];
     effect: null
     pitfalls:
-      - warm-up 표본은 버림(HOROVOD_AUTOTUNE_WARMUP_SAMPLES), 표본당 여러 스텝 평균 후 중앙값으로 잡음 억제
-    training_use: 버킷 크기 같은 통신 설정은 학습 초반 몇 스텝 처리량을 재서 자동으로 고른다
+      - Warmup samples discarded (HOROVOD_AUTOTUNE_WARMUP_SAMPLES); several steps averaged per sample then median to suppress noise
+    training_use: Auto-pick communication settings like bucket size by measuring throughput over the first few training steps
   - id: hierarchical-allreduce
     new: false
-    name: 노드 내 감산(NVLink/공유메모리) → 노드 간 all-reduce → 노드 내 브로드캐스트의 계층 all-reduce
+    name: Hierarchical all-reduce; intra-node reduce (NVLink/shared memory) → inter-node all-reduce → intra-node broadcast
     category: multi-device
     bottlenecks: [network-bandwidth, communication]
     evidence:
       - path: horovod/common/parameter_manager.cc
-        symbol: hierarchical_allreduce 튜닝 항목
+        symbol: hierarchical_allreduce tuning item
     effect: null
     pitfalls: []
-    training_use: 노드 내 대역폭이 노드 간보다 훨씬 클 때 노드 간 전송 바이트를 줄인다
+    training_use: Cut inter-node bytes when intra-node bandwidth far exceeds inter-node
 verification:
   - kind: unit
     path: test
-    desc: 프레임워크별 단위·통합 시험
+    desc: Per-framework unit and integration tests
 benchmark_method:
-  - 자동 튜닝 로그 CSV(파라미터 조합, score=바이트/초)
+  - Autotune log CSV (parameter combos, score=bytes/s)
 anti_patterns: []
 notes:
-  - 저장소 보관(archived) 상태 — 새 프로젝트에는 PyTorch DDP·FSDP 사용, 퓨전·캐시 원리 참고용으로만 포함
+  - Repo archived; use PyTorch DDP/FSDP for new projects, included only as a reference for fusion/cache principles

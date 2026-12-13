@@ -1,16 +1,18 @@
-# 원격 환경을 비차단으로 폴링해 준비된 환경만 처리, 모두 미준비면 짧게 sleep (`async-nonblocking-env-polling`)
+# Poll remote envs non-blocking, process only ready ones, short sleep when none are ready (`async-nonblocking-env-polling`)
 
-- 분류: `async-pipelining`
-- 병목: `load-imbalance`, `straggler`
-- 사용 저장소: 1개
+- Category: `async-pipelining`
+- Bottleneck: `load-imbalance`, `straggler`
+- Repositories: 1
 
-## 사례
+Also known as: Poll remote environments non-blockingly and process only the ready ones, sleeping briefly if none are ready
+
+## Cases
 
 ### [tensorforce/tensorforce](../../analyses/tensorforce__tensorforce.md)
 
-- 근거: [tensorforce/execution/runner.py · receive_execute() 가 None 이면 continue; no_environment_ready 시 time.sleep(num_sleep_secs=0.001)](https://github.com/tensorforce/tensorforce/blob/b05defa283d8054d3165740c74c6604aa38c81d4/tensorforce/execution/runner.py)
-- 학습에 쓰는 법: 스텝 시간이 다른 원격 시뮬(CFD 등)에서 느린 환경을 기다리지 않고 준비된 것부터 진행한다.
-- 함정: sleep 폴링은 지연 1 ms 단위 — 매우 빠른 환경에서는 오버헤드
+- Evidence: [tensorforce/execution/runner.py · continue if receive_execute() is None; time.sleep(num_sleep_secs=0.001) when no_environment_ready](https://github.com/tensorforce/tensorforce/blob/b05defa283d8054d3165740c74c6604aa38c81d4/tensorforce/execution/runner.py)
+- Use in training: For remote sims with differing step times (CFD, etc.), proceed with the ready ones without waiting for slow environments.
+- Pitfalls: Sleep polling has 1 ms granularity of latency - overhead for very fast environments
 
 ```
 observation = self.environments[n].receive_execute()

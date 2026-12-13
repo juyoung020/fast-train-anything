@@ -4,12 +4,12 @@ commit: cd5143bcc93e36525a7393e7bc64daedcddf8787
 analyzed: 2026-12-12
 domains: [sciml-pinn, ml-framework, reduced-order-model]
 relevance: partial
-summary: PyTorch Lightning 기반 PINN·신경 연산자(FNO·DeepONet·GNO·POD) 프레임워크. 잔차 기반 적응 표본(R3), 손실 가중(NTK·자기적응·RBA), 검사 없는 fast_* 미분 연산자, 미니배치 없는 단일 배치 로더를 제공한다.
+summary: PyTorch Lightning-based PINN and neural-operator (FNO, DeepONet, GNO, POD) framework. Provides residual-based adaptive sampling (R3), loss weighting (NTK, self-adaptive, RBA), unchecked fast_* differential operators, and a single-batch loader without mini-batching.
 speed_claims: []
 techniques:
   - id: residual-adaptive-resampling
     new: false
-    name: 잔차 큰 점은 남기고 나머지는 새로 뽑는 R3 콜로케이션 재표본(개수 고정)
+    name: R3 collocation resampling that keeps high-residual points and redraws the rest (count fixed)
     category: training-loop
     bottlenecks: [sample-efficiency]
     evidence:
@@ -22,12 +22,12 @@ techniques:
       samples = domain.sample(num_new_pts, "random").to(device)
     effect: null
     pitfalls:
-      - 점 개수를 초기 개체 수로 고정해 메모리·배치 모양 유지(재컴파일·재할당 방지)
-      - sample_every 에폭마다 잔차 전체 평가 비용
-    training_use: 학습 초기조건·시나리오 풀을 손실(실패율) 큰 것은 유지하고 나머지는 새로 뽑는 커리큘럼에 그대로
+      - Fixing the point count at the initial number keeps memory and batch shape (prevents recompilation and reallocation)
+      - Full residual evaluation cost every sample_every epochs
+    training_use: Applies as is to curricula that keep high-loss (failure-rate) initial conditions and scenarios in the training pool and redraw the rest
   - id: gradient-norm-loss-balancing
     new: false
-    name: 조건별 손실의 파라미터 기울기 노름 비율로 손실 가중을 지수 이동 평균 갱신(NTK식)
+    name: Update loss weights as an exponential moving average of the ratio of per-condition-loss parameter-gradient norms (NTK style)
     category: training-loop
     bottlenecks: [sample-efficiency, ill-conditioning]
     evidence:
@@ -39,11 +39,11 @@ techniques:
       w = alpha * last + (1 - alpha) * norms[condition] / sum(norms.values())
     effect: null
     pitfalls:
-      - 조건마다 역전파 1회 추가 → update_every_n_epochs로 빈도 제한
-    training_use: RL 보조 손실·다중 목적 손실의 스케일 불균형을 기울기 노름으로 자동 조정
+      - One extra backward pass per condition - limit the frequency with update_every_n_epochs
+    training_use: Automatically balance the scale imbalance of RL auxiliary and multi-objective losses by gradient norm
   - id: unchecked-fast-path-ops
     new: false
-    name: 검사 있는 공개 API와 검사 없는 fast_* 핫패스 함수를 분리
+    name: Separate the checked public API from the unchecked fast_* hot-path functions
     category: training-loop
     bottlenecks: [python-overhead]
     evidence:
@@ -54,11 +54,11 @@ techniques:
       output tensors. ... It is designed to enhance computation speed.
     effect: null
     pitfalls:
-      - 벡터 출력은 성분마다 autograd.grad를 반복(create_graph=True) — 성분 수에 비례하는 역전파
-    training_use: 학습 루프 안 손실 계산은 검증 끝난 fast 경로만 호출
+      - Vector outputs repeat autograd.grad per component (create_graph=True) - backward passes proportional to the component count
+    training_use: Call only the verified fast path for loss computation inside the training loop
   - id: full-batch-no-dataloader
     new: false
-    name: 미니배치 없을 때 데이터 전체를 한 배치로 미리 만들어 매 에폭 재사용(분산 시 랭크별 분할)
+    name: With no mini-batching, build the whole data as one batch in advance and reuse it every epoch (split per rank when distributed)
     category: preprocessing-reduction
     bottlenecks: [dataloader-stall, python-overhead, preprocessing-cost]
     evidence:
@@ -67,13 +67,13 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - 데이터셋 크기가 프로세스 수보다 작으면 RuntimeError
-    training_use: 작은 데이터·콜로케이션 학습에서 DataLoader 오버헤드 제거
+      - RuntimeError if the dataset size is smaller than the process count
+    training_use: Remove DataLoader overhead in small-data and collocation training
 verification:
   - kind: unit
     path: tests
-    desc: pytest 단위 테스트(추정)
+    desc: pytest unit tests (inferred)
 benchmark_method: []
 anti_patterns: []
 notes:
-  - 라플라시안은 std(헤시안 대각)와 divgrad 두 방식 선택 가능
+  - The Laplacian can be chosen between std (Hessian diagonal) and divgrad

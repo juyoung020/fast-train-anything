@@ -4,12 +4,12 @@ commit: 6fb2fc66ba03c791b3aae12076f4a7efcd087a46
 analyzed: 2026-12-12
 domains: [symbolic-regression, surrogate-uq]
 relevance: partial
-summary: 베이지안 기호 회귀. 식(AGraph)의 사후분포를 SMC(smcpy)+Metropolis 로 샘플링하고, Laplace 근사 정규화 주변우도로 식을 평가한다. 메모리·평가 예산 관리 기법이 있다.
+summary: Bayesian symbolic regression. Samples the posterior of expressions (AGraph) with SMC (smcpy) + Metropolis and scores expressions by a Laplace-approximation normalized marginal likelihood. Has techniques for managing memory and evaluation budget.
 speed_claims: []
 techniques:
   - id: single-step-history-storage
     new: false
-    name: SMC 중간 세대 기록을 버리고 마지막 세대만 메모리에 유지
+    name: Discard SMC intermediate-generation records and keep only the last generation in memory
     category: postprocessing-reduction
     bottlenecks: [memory-capacity, postprocessing-cost]
     evidence:
@@ -21,11 +21,11 @@ techniques:
           self._phi_sequence.append(step.attrs["phi"])
     effect: null
     pitfalls:
-      - "중간 개체군을 버리므로 진단·재개가 필요하면 PickleStorage 체크포인트 경로를 써야 한다"
-    training_use: 진화·SMC·리플레이 같은 개체군 기반 학습에서 필요한 마지막 상태만 들고 가고 이력은 스칼라(phi 등)만 남겨 메모리 증가를 막는다.
+      - "Intermediate populations are discarded, so use the PickleStorage checkpoint path if diagnostics or resume are needed"
+    training_use: In population-based training such as evolution, SMC and replay, carry only the last needed state and keep only scalars (phi, etc.) in the history to prevent memory growth.
   - id: eval-budget-sampler-selection
     new: false
-    name: 시간 예산·평가 횟수 예산에 따라 샘플러 종류를 바꿈
+    name: Switch the sampler type according to a time budget or evaluation-count budget
     category: convergence-control
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -41,11 +41,11 @@ techniques:
           smc = AdaptiveSampler(kernel, ...)
     effect: null
     pitfalls:
-      - "max_time 이 max_equation_evals 보다 우선한다 — 둘 다 주면 평가 예산은 무시됨"
-    training_use: 하이퍼파라미터 탐색·정책 탐색을 벽시계 예산 또는 환경 스텝 예산으로 끊는 두 모드를 명시적으로 제공한다.
+      - "max_time takes priority over max_equation_evals - if both are given the evaluation budget is ignored"
+    training_use: Explicitly provide two modes that cut hyperparameter and policy search by a wall-clock budget or an environment-step budget.
   - id: multistart-constant-fit
     new: false
-    name: 상수 최적화를 원래 값 1회 + 무작위 재시작 여러 번, 최고 점수 채택
+    name: Constant optimization with the original value once + several random restarts, adopting the best score
     category: gradient-based
     bottlenecks: [ill-conditioning, iteration-count]
     evidence:
@@ -59,11 +59,11 @@ techniques:
           expr.fit(...)
     effect: null
     pitfalls:
-      - "첫 시도는 현재 상수(웜스타트)라서 재시작 1이면 순수 웜스타트, 재시작 비용은 선형 증가"
-    training_use: 비볼록 파라미터 적합(시스템 식별·보상 모델)에서 웜스타트 1회 + 소수 무작위 재시작으로 국소해 위험을 낮춘다.
+      - "The first attempt is the current constants (warm start), so with restarts 1 it is a pure warm start, and restart cost grows linearly"
+    training_use: In non-convex parameter fitting (system identification, reward models), lower local-minimum risk with one warm start + a few random restarts.
   - id: tempered-smc-annealing
     new: false
-    name: 적응 템퍼링(phi 0→1) SMC 로 우도를 점진 투입
+    name: Introduce the likelihood gradually with adaptive-tempering (phi 0 to 1) SMC
     category: gradient-free
     bottlenecks: [sample-efficiency]
     evidence:
@@ -74,18 +74,18 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "공분산 계산을 객체 파라미터 때문에 끔(smc._mutator._compute_cov = False 해킹) — 라이브러리 내부 속성 의존"
-    training_use: 다봉 탐색 공간(식 구조·정책 구조)에서 우도 가중을 서서히 올려 초기 붕괴 없이 개체군을 이동시키는 방법.
+      - "Covariance computation is turned off because of object parameters (hack smc._mutator._compute_cov = False) - depends on library internal attributes"
+    training_use: A way to move the population without early collapse by raising the likelihood weight slowly in multimodal search spaces (expression structure, policy structure).
 verification:
   - kind: unit
     path: tests/unit/test_sampler.py
-    desc: 샘플러·Metropolis·Laplace NMLL 단위 테스트
+    desc: Unit tests of the sampler, Metropolis and Laplace NMLL
   - kind: golden-trajectory
     path: tests/regression/test_regressor_end_to_end.py
-    desc: 종단 회귀 테스트(고정 시드)
+    desc: End-to-end regression test (fixed seed)
 benchmark_method: []
 anti_patterns:
-  - desc: smcpy 내부 속성(_mutator._compute_cov)을 직접 덮어씀 — 의존 라이브러리 버전 변경에 취약
+  - desc: Directly overwrites a smcpy internal attribute (_mutator._compute_cov) - fragile to dependency version changes
     evidence: pysips/sampler.py
 notes:
-  - "적합도 값을 AGraph 객체에 캐시해 중복 평가를 피한다고 metropolis.py 모듈 문서에 적혀 있음(캐시 자체는 bingo 쪽)"
+  - "The metropolis.py module docs say fitness values are cached on the AGraph object to avoid duplicate evaluation (the cache itself is on the bingo side)"

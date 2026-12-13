@@ -7,12 +7,12 @@ domains:
 - distributed-training
 - ml-framework
 relevance: core
-summary: 'Pax: JAX/Fiddle 기반 대규모 학습 프레임워크(PaLM 계열). README 에 TPU v4 MFU 벤치(그림), 멀티슬라이스 설정, ghost norm 으로 per-example 기울기를 만들지 않는 DP-SGD 클리핑.'
+summary: 'Pax: JAX/Fiddle-based large-scale training framework (PaLM family). README has TPU v4 MFU benchmarks (figure), multislice configs, and DP-SGD clipping via ghost norm without materializing per-example gradients.'
 speed_claims: []
 techniques:
 - id: ghost-norm-per-example-clipping
   new: false
-  name: custom_vjp 로 역전파 중 per-example 기울기 노름만 계산(per-example 기울기 미생성), 2패스 DP-SGD
+  name: custom_vjp computes only per-example gradient norms during backprop (no per-example gradients materialized), two-pass DP-SGD
   category: memory-saving
   bottlenecks:
   - memory-capacity
@@ -24,10 +24,10 @@ techniques:
     symbol: generic_wrapper.WrappedGhostNorm
   effect: null
   pitfalls: []
-  training_use: 예제별 기울기 노름이 필요한 학습(DP, 예제 가중치)에서 B배 메모리 없이
+  training_use: Training needing per-example gradient norms (DP, example weighting) without Bx memory
 - id: mfu-accounting
   new: false
-  name: PaLM 정의 MFU(관측 처리량/이론 최대)로 TPU v4 GPT 구성 벤치
+  name: Benchmark TPU v4 GPT configs by PaLM-defined MFU (observed throughput / theoretical peak)
   category: measurement
   bottlenecks:
   - measurement-error
@@ -36,9 +36,9 @@ techniques:
     symbol: Benchmark on Cloud TPU v4
   effect: null
   pitfalls: []
-  training_use: 튜닝 효과를 MFU 로 비교
+  training_use: Compare tuning effects by MFU
 verification: []
 benchmark_method: []
 anti_patterns: []
 notes:
-- MFU 수치 표는 README 이미지라 인용하지 않음
+- MFU number tables are README images, so not quoted

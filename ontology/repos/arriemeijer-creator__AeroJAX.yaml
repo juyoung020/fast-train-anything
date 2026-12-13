@@ -4,33 +4,33 @@ commit: 9e4fa16d5faa7b711ed546be19afad5806562430
 analyzed: 2026-12-12
 domains: [cfd, sciml-pinn, gpu-simulation]
 relevance: core
-summary: JAX 기반 실시간 대화형 2D 비압축 CFD(+LBM). 스텝 전체 jit(static 인자), 고정 횟수 scan 다중격자, PID 적응 dt, Brinkman 장애물, 신경 연산자 압력 솔버, 솔버·렌더 스레드 분리.
+summary: JAX-based real-time interactive 2D incompressible CFD (+LBM). Whole-step jit (static args), fixed-iteration scan multigrid, PID adaptive dt, Brinkman obstacles, neural-operator pressure solver, separate solver and render threads.
 speed_claims:
   - quote: "~297 FPS at 512×96 on a laptop CPU"
     source: README.md
-    hardware: laptop CPU (모델 미기재)
+    hardware: laptop CPU (model not stated)
     precision: unknown
-    scale: "512×96 격자"
-    step_definition: 솔버 스텝 + 렌더링 1프레임
+    scale: "512x96 grid"
+    step_definition: one solver step + one rendered frame
     value: 297
     unit: FPS
-    normalized: {value: 1.46e7, unit: "cell-updates/s", note: "512*96*297, 프레임당 스텝 1회 가정(추정)"}
+    normalized: {value: 1.46e7, unit: "cell-updates/s", note: "512*96*297, assuming one step per frame (estimated)"}
     caveats:
-      - 렌더 포함, 전체 진단 켜면 ~170 FPS
+      - Including render; ~170 FPS with all diagnostics on
   - quote: "2048 × 384 | ~37 FPS | ~31 FPS"
     source: README.md
     hardware: laptop CPU
     precision: unknown
-    scale: "2048×384 격자"
-    step_definition: 솔버 스텝 + 렌더링 1프레임
+    scale: "2048x384 grid"
+    step_definition: one solver step + one rendered frame
     value: 37
     unit: FPS
-    normalized: {value: 2.91e7, unit: "cell-updates/s", note: "2048*384*37, 프레임당 1스텝 가정(추정)"}
+    normalized: {value: 2.91e7, unit: "cell-updates/s", note: "2048*384*37, assuming one step per frame (estimated)"}
     caveats: []
 techniques:
   - id: jit-whole-step
     new: false
-    name: 스텝 전체 jit
+    name: Whole-step jit
     category: jit-compilation
     bottlenecks: [python-overhead, launch-overhead]
     evidence:
@@ -42,11 +42,11 @@ techniques:
       def step_pure(state: SimState, mask, sdf, dx, dy, nu, U_inf, ...) -> SimState:
     effect: null
     pitfalls:
-      - verbose=True면 jit 안 print가 추적 시점에만 찍힘
-    training_use: 환경 스텝을 상태→상태 순수 함수로 만들어 통째로 jit.
+      - With verbose=True, print inside jit only fires at trace time
+    training_use: Make the env step a pure state->state function and jit it whole.
   - id: static-args-recompile-guard
     new: false
-    name: static 인자·캐시로 재컴파일 방지
+    name: Avoid recompilation via static args and caching
     category: jit-compilation
     bottlenecks: [recompilation]
     evidence:
@@ -58,11 +58,11 @@ techniques:
       The solver checks for changes each timestep and only re-compiles when necessary.
     effect: null
     pitfalls:
-      - 스킴·솔버 선택처럼 드물게 바뀌는 것만 static, nu·dt 등 연속값은 동적 인자로
-    training_use: 커리큘럼·도메인 랜덤화 값은 동적 인자로, 구조 선택만 static으로 두어 재컴파일 없이 바꿈.
+      - Only rarely changing things like scheme/solver choice are static; continuous values like nu and dt are dynamic args
+    training_use: Keep curriculum and domain-randomization values as dynamic args and only structural choices static, so they change without recompilation.
   - id: fixed-iteration-scan-solver
     new: false
-    name: 반복 솔버(Jacobi·다중격자 V-cycle·smoother)를 lax.scan 고정 횟수로, 수렴하면 cond로 건너뜀
+    name: Iterative solvers (Jacobi, multigrid V-cycle, smoother) as fixed-count lax.scan, skipped via cond once converged
     category: divergence
     bottlenecks: [host-sync, branch-divergence]
     evidence:
@@ -79,12 +79,12 @@ techniques:
       p_final, _ = jax.lax.scan(v_cycle_step, (p, False), jnp.arange(v_cycles))[0]
     effect: null
     pitfalls:
-      - "추정: vmap으로 배치하면 lax.cond가 select로 바뀌어 수렴해도 V-cycle을 계속 계산"
-      - 기본 v_cycles=1(step_pure) — 정확도보다 실시간성 우선
-    training_use: 환경 내부 반복 풀이를 고정 횟수 scan으로 두면 호스트 동기화 없이 jit·역전파 가능.
+      - "Estimated: under vmap batching lax.cond becomes select, so V-cycles keep computing even after convergence"
+      - Default v_cycles=1 (step_pure); real-time over accuracy
+    training_use: Fixed-count scan for inner iterative solves in envs enables jit and backprop without host sync.
   - id: pid-adaptive-dt
     new: false
-    name: 발산 오차 기반 PID 시간 간격 제어 + 비유한 시 dt 절반(lax.cond)
+    name: PID time-step control based on divergence error + halve dt on non-finite values (lax.cond)
     category: convergence-control
     bottlenecks: [numerical-drift, iteration-count]
     evidence:
@@ -97,11 +97,11 @@ techniques:
       return jnp.lax.cond(div_is_valid, handle_valid_div, handle_invalid_div)
     effect: null
     pitfalls:
-      - 배치 RL에서는 개체마다 dt가 달라져 동기 스텝이 깨짐 → 고정 dt가 유리
-    training_use: 단일 시뮬 데이터 생성 시 발산 직전 dt 자동 축소로 재시작 비용 감소.
+      - In batched RL each instance gets a different dt, breaking synchronous stepping -> fixed dt is preferable
+    training_use: In single-sim data generation, automatically shrink dt before blowup to cut restart cost.
   - id: spectral-poisson-fft
     new: false
-    name: 주기/디리클레/노이만 경계에 FFT·DCT·DST로 포아송 직접 풀이
+    name: Direct Poisson solve via FFT/DCT/DST for periodic/Dirichlet/Neumann boundaries
     category: algo-selection
     bottlenecks: [iteration-count, algorithmic-complexity]
     evidence:
@@ -109,11 +109,11 @@ techniques:
         symbol: poisson_fft_dirichlet_neumann
     effect: null
     pitfalls:
-      - 장애물(마스크) 있는 영역에서는 정확하지 않음(Brinkman과 조합)
-    training_use: 단순 경계 영역은 반복 솔버 대신 O(N log N) 스펙트럴 풀이.
+      - Not exact in regions with obstacles (masks); combined with Brinkman
+    training_use: For simple-boundary domains, O(N log N) spectral solve instead of iterative solvers.
   - id: learned-pressure-operator
     new: false
-    name: 압력 포아송 풀이를 신경 연산자로 대체(실행 중 솔버 교체 가능)
+    name: Replace the pressure Poisson solve with a neural operator (solver swappable at runtime)
     category: model-reduction
     bottlenecks: [iteration-count, wallclock-eval-cost]
     evidence:
@@ -123,11 +123,11 @@ techniques:
         symbol: step_pure
     effect: null
     pitfalls:
-      - 학습 데이터는 같은 솔버로 생성(generate_training_data), 분포 밖 형상에서 오차
-    training_use: 환경 내부 가장 비싼 선형 풀이를 학습된 근사로 대체하고 정답 솔버로 주기 검증.
+      - Training data generated with the same solver (generate_training_data); errors on out-of-distribution geometries
+    training_use: Replace the most expensive linear solve inside the env with a learned approximation, periodically validated against the exact solver.
   - id: render-thread-decoupling
     new: false
-    name: 솔버·렌더·지표를 별도 스레드로, 공유메모리 제로카피 버퍼
+    name: Solver, render, and metrics on separate threads, zero-copy shared-memory buffers
     category: async-pipelining
     bottlenecks: [host-sync, python-overhead]
     evidence:
@@ -135,18 +135,18 @@ techniques:
         symbol: Performance
       - path: main.py
         symbol: main
-    effect: {claim: "512×96 렌더 포함 ~297 FPS, 전체 진단 시 ~170 FPS", source: README.md, conditions: laptop CPU}
+    effect: {claim: "512x96 ~297 FPS including render, ~170 FPS with all diagnostics", source: README.md, conditions: laptop CPU}
     pitfalls:
-      - 진단(지표) 계산이 FPS를 40 % 가까이 깎음
-    training_use: 학습 중 시각화·지표 계산을 학습 스레드와 분리하고 목표 FPS로 렌더 빈도 제한.
+      - Diagnostics (metrics) computation cuts FPS by nearly 40%
+    training_use: Separate visualization and metric computation from the training thread and cap render frequency at a target FPS.
 verification:
   - kind: reference-parity
     path: validation/ldc_validator.py
-    desc: Ghia 덮개 구동 공동 와류 중심 비교
+    desc: Compare vortex centers of the Ghia lid-driven cavity
 benchmark_method:
-  - README 표의 FPS는 솔버 스텝+렌더링 포함, 진단 포함 여부를 따로 표기
+  - FPS in README table includes solver step + render; whether diagnostics are included is noted separately
 anti_patterns:
-  - desc: README가 Brinkman 벌칙법 때문에 CL/CD는 경향만 맞고 정량적으로 믿을 수 없다고 명시 — 속도 위해 정확도 포기 지점을 문서화한 예
+  - desc: README states CL/CD only match trends and are not quantitatively reliable due to Brinkman penalization; example of documenting where accuracy is traded for speed
     evidence: README.md
 notes:
-  - 기존 조사 메모(work/seed_repo_notes/arriemeijer-creator__AeroJAX.md) 기반으로 보강.
+  - Supplemented based on prior survey notes (work/seed_repo_notes/arriemeijer-creator__AeroJAX.md).

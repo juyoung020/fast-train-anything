@@ -1,19 +1,19 @@
-# wesfly/kestrel 분석
+# wesfly/kestrel analysis
 
-- 커밋 86cba907d341b50336ea6e04e205edf29f24d021 / 별 87 / Rust / relevance: partial
+- Commit 86cba907d341b50336ea6e04e205edf29f24d021 / 87 stars / Rust / relevance: partial
 
-## 개요
-Bevy 게임 엔진 비행 시뮬. 물리는 avian3d, 비행 모델은 avian_fdm 크레이트(외부). 학습 고속화와는 거리가 있으나 큰 월드 좌표 정밀도, 비동기 자산 생성, 빌드 프로필이 참고할 만하다.
+## Overview
+A Bevy game-engine flight simulation. Physics is avian3d and the flight model is the avian_fdm crate (external). It is far from training speedups, but large-world coordinate precision, asynchronous asset generation and build profiles are worth a look.
 
-## 기법
-1. **격자 상대 좌표** (`big_space_compatibility.rs`): 100 m 셀 + 국소 좌표, 물리와 양방향 동기화.
-2. **비동기 지형 타일** (`scenery/terrain.rs`): AsyncComputeTaskPool 태스크로 메시·충돌체, Arc<DashMap> 타일 캐시.
-3. **빌드 프로필** (`Cargo.toml`): release fat LTO, codegen-units 1; dev 는 의존성만 opt-level 3 + dynamic_linking.
+## Techniques
+1. **Grid-relative coordinates** (`big_space_compatibility.rs`): 100 m cells + local coordinates, synchronized in both directions with physics.
+2. **Asynchronous terrain tiles** (`scenery/terrain.rs`): meshes and colliders via AsyncComputeTaskPool tasks, an Arc<DashMap> tile cache.
+3. **Build profile** (`Cargo.toml`): release with fat LTO, codegen-units 1; dev with opt-level 3 for dependencies only + dynamic_linking.
 
-## 학습에 쓰는 법
-넓은 공역 공중전 시뮬 fp32 구현 시 상대 좌표, 학습용 바이너리는 LTO 빌드.
+## Use in training
+When implementing a large-airspace air-combat simulation in fp32, use relative coordinates, and build training binaries with LTO.
 
-## 출처
+## Sources
 - https://github.com/wesfly/kestrel/blob/86cba907d341b50336ea6e04e205edf29f24d021/src/big_space_compatibility.rs
 - https://github.com/wesfly/kestrel/blob/86cba907d341b50336ea6e04e205edf29f24d021/src/scenery/terrain.rs
 - https://github.com/wesfly/kestrel/blob/86cba907d341b50336ea6e04e205edf29f24d021/Cargo.toml

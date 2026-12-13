@@ -4,12 +4,12 @@ commit: 25217ff933c4d6d29dcc4e26d487ab8e1c327fc1
 analyzed: 2026-12-12
 domains: [gpu-kernels, llm-training, distributed-training]
 relevance: partial
-summary: Meta 의 트랜스포머 빌딩 블록. 메모리 효율 어텐션(fmha) 은 입력 조건별로 FA3·FA2·CUTLASS·CK·Triton split-K 백엔드를 우선순위 목록으로 자동 선택, 시퀀스 병렬 융합 연산은 대칭 메모리 위 장치 측 신호(put/wait signal)로 all-gather 복사와 matmul 을 다중 스트림에서 겹침, Triton RMSNorm·RoPE·tiled matmul 커널.
+summary: Meta's transformer building blocks. Memory-efficient attention (fmha) auto-selects among FA3, FA2, CUTLASS, CK and Triton split-K backends from a priority list per input conditions; sequence-parallel fused ops overlap all-gather copies with matmul across multiple streams using device-side signals (put/wait signal) on symmetric memory; Triton RMSNorm, RoPE and tiled matmul kernels.
 speed_claims: []
 techniques:
   - id: backend-priority-dispatch
     new: false
-    name: 입력 조건(dtype·헤드 차원·바이어스·장치)을 각 백엔드가 not_supported_reasons 로 검사하고 우선순위 목록 첫 통과 백엔드 선택
+    name: Each backend checks input conditions (dtype, head dim, bias, device) via not_supported_reasons; pick the first passing backend from the priority list
     category: algo-selection
     bottlenecks: [developer-time, tensor-core-underuse]
     evidence:
@@ -20,11 +20,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - 조용히 느린 백엔드로 떨어질 수 있음 — 선택된 백엔드를 로그로 확인
-    training_use: 학습 코드에 커널 여러 개를 두고 조건 검사 + 우선순위로 자동 선택, 탈락 사유를 남겨 진단
+      - May silently fall back to a slow backend — check the selected backend in logs
+    training_use: Keep multiple kernels in training code, auto-select by condition checks + priority, and record rejection reasons for diagnosis
   - id: device-side-signal-sync
     new: false
-    name: 프로세스 간 동기화를 IPC 이벤트(launch 시 호스트 장벽) 대신 대칭 메모리 카운터를 증가/바쁜 대기하는 장치 측 신호로
+    name: Inter-process sync via device-side signals that increment/busy-wait on symmetric memory counters instead of IPC events (host barrier at launch)
     category: thread-sync-reduction
     bottlenecks: [host-sync, launch-overhead, communication]
     evidence:
@@ -39,12 +39,12 @@ techniques:
           for bs, si in zip(buffers[dst_rank], scattered_inputs): bs[self.my_rank].copy_(si)
     effect: null
     pitfalls:
-      - 대기 커널을 별도 고우선순위 스트림(priority=-1)에서 돌려 계산 스트림을 막지 않게 함
-      - 바쁜 대기 커널은 SM 하나를 점유 — 타임아웃 필수
-    training_use: 다중 GPU 학습에서 통신 동기화를 장치 안으로 옮겨 launch 가 비동기로 남게 한다
+      - Run wait kernels on a separate high-priority stream (priority=-1) so they do not block the compute stream
+      - A busy-wait kernel occupies one SM — timeout required
+    training_use: In multi-GPU training, move communication sync onto the device so launches stay asynchronous
   - id: communication-overlap-streams
     new: false
-    name: all-gather 복사(전용 memcpy 스트림)와 순위별 matmul(두 계산 스트림 번갈아)을 겹침
+    name: Overlap all-gather copies (dedicated memcpy stream) with per-rank matmuls (alternating between two compute streams)
     category: communication-overlap
     bottlenecks: [communication, gpu-idle]
     evidence:
@@ -53,46 +53,46 @@ techniques:
     excerpt: |
       self.second_stream = torch.cuda.Stream()
       self.memcpy_stream = torch.cuda.Stream(priority=-1)
-      stream = [current_stream, self.second_stream][self.next_stream_idx]   # matmul 을 두 스트림에 번갈아
+      stream = [current_stream, self.second_stream][self.next_stream_idx]   # alternate matmul across two streams
     effect: null
     pitfalls: []
-    training_use: 받은 조각부터 바로 계산(조각별 matmul)해 통신 대기 동안 GPU 를 놀리지 않는다
+    training_use: Compute on each received shard immediately (per-shard matmul) so the GPU is not idle while waiting on communication
   - id: fused-norm-and-activation
     new: false
-    name: Triton RMSNorm·RoPE(패딩)·SwiGLU 융합
+    name: Triton RMSNorm, RoPE (padded) and SwiGLU fusion
     category: kernel-fusion
     bottlenecks: [memory-bandwidth]
     evidence:
       - path: xformers/ops/_triton/rmsnorm_kernels.py
-        symbol: rmsnorm 커널
+        symbol: rmsnorm kernel
       - path: xformers/ops/_triton/rope_padded_kernels.py
         symbol: rope_padded
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 정규화·위치 인코딩 융합
+    training_use: Fuse normalization and positional encoding
   - id: split-kv-flash-decoding
     new: false
-    name: Triton split-K 디코딩 어텐션 + 부분 결과 병합(merge_attentions)
+    name: Triton split-K decoding attention + partial result merge (merge_attentions)
     category: attention-kernels
     bottlenecks: [low-occupancy]
     evidence:
       - path: xformers/ops/fmha/_triton/splitk_kernels.py
-        symbol: splitK 커널
+        symbol: splitK kernel
       - path: xformers/ops/fmha/merge_training.py
-        symbol: merge (학습용 병합)
+        symbol: merge (training merge)
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 짧은 쿼리 배치에서 KV 축 분할
+    training_use: Split along the KV axis for short-query batches
 verification:
   - kind: reference-parity
     path: tests/
-    desc: 참조 어텐션과 백엔드별 비교
+    desc: Compare each backend against reference attention
 benchmark_method:
-  - "xformers/benchmarks/benchmark_mem_eff_attention.py 등 torch.utils.benchmark 기반 비교"
+  - "torch.utils.benchmark-based comparisons such as xformers/benchmarks/benchmark_mem_eff_attention.py"
 anti_patterns:
-  - desc: IPC 이벤트 기반 구버전은 launch 자체가 동기화 장벽이 되어 launch 오버헤드 증가(문서화된 교체 이유)
+  - desc: The old IPC-event version made each launch a sync barrier, increasing launch overhead (documented reason for replacement)
     evidence: xformers/ops/sequence_parallel_fused_ops.py (docstring)
 notes:
-  - 메모리 효율 어텐션의 다수 백엔드는 FlashAttention/CUTLASS 를 감싼 것
+  - Many memory-efficient attention backends wrap FlashAttention/CUTLASS

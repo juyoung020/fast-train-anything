@@ -1,15 +1,17 @@
-# 어휘를 사전순 정렬해 이전 토큰과의 최장 공통 접두사(LCP)만큼 파서 상태를 유지하고 다른 부분만 롤백·재매칭 (`sorted-vocab-prefix-sharing`)
+# Sort vocabulary lexicographically; keep parser state for the longest common prefix (LCP) with the previous token and only roll back and rematch the rest (`sorted-vocab-prefix-sharing`)
 
-- 분류: `algo-selection`
-- 병목: `algorithmic-complexity`, `preprocessing-cost`
-- 사용 저장소: 1개
+- Category: `algo-selection`
+- Bottleneck: `algorithmic-complexity`, `preprocessing-cost`
+- Repositories: 1
 
-## 사례
+Also known as: Sort the vocabulary lexicographically, keep the parser state up to the longest common prefix (LCP) with the previous token, and roll back and re-match only the differing part
+
+## Cases
 
 ### [mlc-ai/xgrammar](../../analyses/mlc-ai__xgrammar.md)
 
-- 근거: [cpp/grammar_compiler.cc · uncertain token loop (lcp_len, PopLastStates)](https://github.com/mlc-ai/xgrammar/blob/e9413e1acf88f24c28e11cc9f31862b8411ae19f/cpp/grammar_compiler.cc)
-- 학습에 쓰는 법: 많은 문자열 후보를 같은 오토마톤으로 검사할 때 정렬 + LCP 재사용으로 비용을 공통 접두사만큼 줄인다
+- Evidence: [cpp/grammar_compiler.cc · uncertain token loop (lcp_len, PopLastStates)](https://github.com/mlc-ai/xgrammar/blob/e9413e1acf88f24c28e11cc9f31862b8411ae19f/cpp/grammar_compiler.cc)
+- Use in training: When checking many string candidates with the same automaton, cut cost by the common prefix through sorting + LCP reuse
 
 ```
 // Many tokens may contain the same prefix, so we will avoid unnecessary matching

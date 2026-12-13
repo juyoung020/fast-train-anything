@@ -1,41 +1,41 @@
-# ai-dynamo/dynamo — 분산 추론 오케스트레이션(라우터·인덱서)
+# ai-dynamo/dynamo — distributed inference orchestration (router and indexer)
 
-기준 커밋은 b10c3e55026c7ca0e0246884ca2b64573fae161c, 관련도는 partial이다. Rust 코어 위에 vLLM, SGLang, TRT-LLM 엔진이 올라간다. 이 분석은 학습 속도로 옮길 수 있는 **라우팅과 동기화를 줄이는 구조**만 다뤘다.
+The reference commit is b10c3e55026c7ca0e0246884ca2b64573fae161c, relevance is partial. vLLM, SGLang and TRT-LLM engines sit on a Rust core. This analysis covered only the **structures that reduce routing and synchronization** that can carry over to training speed.
 
-## 구조 (읽은 범위)
+## Structure (range read)
 - `lib/router/kv-indexer/src/radix_tree.rs`
-  - 전역 KV 블록 radix 트리. 노드 타입은 `Rc<RefCell>`이고, 해시는 FxHashMap을 쓴다.
-  - 워커별로 `ExternalSequenceBlockHash`에서 노드로 바로 가는 lookup을 두어, 이벤트를 O(1)에 반영한다.
+  - Global KV-block radix tree. The node type is `Rc<RefCell>`, and hashes use FxHashMap.
+  - A per-worker lookup from `ExternalSequenceBlockHash` straight to the node is kept, so events are applied in O(1).
 - `lib/router/kv-indexer/src/branch_sharded.rs`
-  - 얕은 라우팅 트리만 공유하고, 깊은 가지는 앵커를 통해 `ThreadPoolIndexer` 샤드로 넘긴다.
-  - 같은 인터페이스로 원격 샤드인 `VeloShardClient`도 붙일 수 있다.
-- `lib/router/slot-tracker/src/sharded_lock.rs`: 리더 샤딩 RwLock.
-- `lib/router/plugins/builtin/src/two_tier_cost_fn.rs`: 부하와 캐시를 두 단계로 보는 워커 선택. sgl-router의 `cache_aware` 정책을 이식한 것이다.
+  - Only a shallow routing tree is shared, and deep branches are handed to `ThreadPoolIndexer` shards through anchors.
+  - A remote shard `VeloShardClient` can be attached through the same interface.
+- `lib/router/slot-tracker/src/sharded_lock.rs`: leader-sharded RwLock.
+- `lib/router/plugins/builtin/src/two_tier_cost_fn.rs`: worker selection that looks at load and cache in two stages. A port of the `cache_aware` policy of sgl-router.
 
-## 핵심 기법
-1. **KV 이벤트 기반 전역 접두사 인덱스**
-   - 워커가 블록을 저장하거나 삭제할 때마다 이벤트를 보내고, 라우터는 이를 트리에 반영한다.
-   - 요청이 들어오면 블록 해시 시퀀스로 트리를 내려가며 워커별 겹침 블록 수를 센다.
-   - 후보 워커가 하나만 남으면 조기 종료(`early_exit && active.len()==1`)해 탐색을 끊는다.
-2. **가지 샤딩**
-   - 노드가 단일 스레드 소유(`Rc`)이므로, 병렬화는 락이 아니라 트리를 샤드로 쪼개는 방식으로 한다.
-   - 샤드마다 한 스레드가 맡는 액터 구조라서 락 경합이 없다.
-3. **리더 샤딩 RwLock**
-   - 일반 RwLock은 읽을 때마다 리더 카운트 캐시 라인 하나에 모든 코어가 쓴다.
-   - 이를 피하려고 리더를 스레드 인덱스별 8개 샤드로 분산한다.
-   - 쓰기는 토폴로지가 바뀔 때만 일어나며, 이때는 모든 샤드를 잠근다.
-4. **2단 선택 규칙**
-   - 부하 불균형이 절대 임계와 상대 임계를 **둘 다** 넘을 때만 부하를 우선한다.
-   - 그렇지 않으면 유효 겹침(장치 블록 + 호스트 블록×가중치)이 임계를 넘는 워커 중 부하가 가장 낮은 곳으로 보낸다.
-   - 캐시 친화만 따르면 한 GPU에 요청이 몰려 나머지 GPU가 노는데, 이 규칙이 그것을 막는다.
-5. **프리필·디코드 분리**: 기존 id를 재사용했다. KV는 NIXL로 전송한다.
+## Key techniques
+1. **Global prefix index based on KV events**
+   - Each time a worker stores or deletes a block it sends an event, and the router applies it to the tree.
+   - When a request arrives, the router descends the tree along the block-hash sequence and counts overlapping blocks per worker.
+   - When only one candidate worker remains, it exits early (`early_exit && active.len()==1`) and stops the search.
+2. **Branch sharding**
+   - Nodes are owned by a single thread (`Rc`), so parallelism is achieved by splitting the tree into shards rather than with locks.
+   - One thread handles each shard in an actor structure, so there is no lock contention.
+3. **Leader-sharded RwLock**
+   - A normal RwLock makes all cores write to one reader-count cache line on every read.
+   - To avoid this, readers are spread over 8 shards by thread index.
+   - Writes occur only when the topology changes, and then all shards are locked.
+4. **Two-stage selection rule**
+   - Load takes priority only when the load imbalance exceeds **both** the absolute and relative thresholds.
+   - Otherwise, the request goes to the least-loaded worker among those whose effective overlap (device blocks + host blocks × weight) exceeds the threshold.
+   - Following cache affinity alone piles requests onto one GPU while the other GPUs idle; this rule prevents that.
+5. **Prefill/decode separation**: reuses the existing id. KV is transferred with NIXL.
 
-## 학습 적용
-- 대규모 RL 롤아웃(GRPO 그룹 샘플링)에서는 같은 프롬프트 접두사를 가진 요청을 같은 추론 워커로 보내면 프리필 재사용률이 올라간다. 이때 부하 게이트로 GPU 유휴를 막는다.
-- 액터 수십 개가 매 스텝 읽는 공유 상태(정책 버전, 워커 목록)에는 리더 샤딩 락을 쓰면 캐시 라인 핑퐁이 사라진다.
-- 공유 인덱스는 큰 락 하나 대신 키 공간을 샤드로 나눠 단일 소유로 처리하는 편이 낫다.
+## Training application
+- In large-scale RL rollouts (GRPO group sampling), sending requests with the same prompt prefix to the same inference worker raises the prefill reuse rate. A load gate prevents GPU idle in this case.
+- For shared state read by dozens of actors every step (policy version, worker list), a leader-sharded lock removes cache-line ping-pong.
+- For a shared index, it is better to split the key space into shards handled by single owners than to use one big lock.
 
-## 검증과 측정
-- `lib/bench/kv_router`에 라우터 마이크로벤치(open-loop 재생, 고정 레인 클럭)가 있다.
-- 효과 수치는 직접 확인하지 않았다(effect: null).
-- KVBM과 NIXL 커널은 읽지 않았다.
+## Verification and measurement
+- `lib/bench/kv_router` has a router microbenchmark (open-loop replay, fixed lane clock).
+- Effect numbers were not checked directly (effect: null).
+- KVBM and the NIXL kernels were not read.

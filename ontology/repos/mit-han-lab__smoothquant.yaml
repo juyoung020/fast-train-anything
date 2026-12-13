@@ -4,23 +4,23 @@ commit: c61476d728e42ae0d8a35e7e78494edcac3237b5
 analyzed: 2026-12-12
 domains: [quantization, llm-inference]
 relevance: core
-summary: SmoothQuant(W8A8) 참조 구현. 활성의 채널별 이상치를 수학적으로 동등한 채널 스케일 s=max|X|^α/max|W|^(1-α) 로 가중치 쪽에 옮겨(LayerNorm 가중치를 나누고 다음 Linear 가중치를 곱함) 가중치·활성을 모두 INT8 로 만들 수 있게 한다. 실측 가속은 FasterTransformer·TensorRT-LLM 통합판에서. 2024-07 이후 갱신 없음(참조용 연구 코드).
+summary: Reference implementation of SmoothQuant (W8A8). Moves per-channel activation outliers to the weights with a mathematically equivalent channel scale s=max|X|^α/max|W|^(1-α) (dividing the LayerNorm weight and multiplying the next Linear weight), so both weights and activations can be INT8. Measured speedups come from the FasterTransformer and TensorRT-LLM integrations. No updates since 2024-07 (reference research code).
 speed_claims:
   - quote: "We demonstrate up to 1.56x speedup and 2x memory reduction for LLMs with negligible loss in accuracy."
     source: README.md
     hardware: unknown
     precision: int8
-    scale: "OPT·BLOOM 등 LLM"
-    step_definition: "FP16 대비 추론 지연"
+    scale: "LLMs such as OPT and BLOOM"
+    step_definition: "Inference latency vs FP16"
     value: 1.56
     unit: x
     normalized: null
     caveats:
-      - "README 는 실측 가속은 TensorRT-LLM 구현으로 재라고 권함, 이 저장소의 fake_quant 는 정확도 시뮬용"
+      - "The README recommends measuring real speedups with the TensorRT-LLM implementation - this repo's fake_quant is for accuracy simulation"
 techniques:
   - id: smoothquant-outlier-migration
     new: false
-    name: 활성 이상치를 채널 스케일로 가중치에 옮기는 동등 변환(앞 LayerNorm 에 접어 넣어 실행 비용 0)
+    name: Equivalent transform moving activation outliers to the weights via a channel scale (folded into the preceding LayerNorm for zero runtime cost)
     category: quantization
     bottlenecks: [numerical-drift, compute-bound]
     evidence:
@@ -32,15 +32,15 @@ techniques:
       scales = (act_scales.pow(alpha) / weight_scales.pow(1 - alpha)).clamp(min=1e-5)
       ln.weight.div_(scales); ln.bias.div_(scales)
       for fc in fcs: fc.weight.mul_(scales.view(1, -1))
-    effect: {claim: "최대 1.56배 가속·메모리 2배 절감", source: README.md, conditions: "FasterTransformer 통합, OPT 계열"}
+    effect: {claim: "Up to 1.56x speedup and 2x memory saving", source: README.md, conditions: "FasterTransformer integration, OPT family"}
     pitfalls:
-      - "같은 LN 을 공유하는 q/k/v 는 가중치 스케일의 최대를 함께 써야 함(fcs 리스트)"
-      - "α 는 모델마다 다름(README 표에 모델별 α 기재), 이상치가 심할수록 크게"
-      - "LN 뒤에 오지 않는 Linear(o_proj, down_proj)는 이 방법으로 접을 곳이 없음"
-    training_use: 정책·가치망 INT8 추론 전에 보정 롤아웃으로 채널별 max|X| 를 모아 앞 정규화층에 접어 넣는다
+      - "q/k/v sharing the same LN must use the maximum of the weight scales together (fcs list)"
+      - "alpha differs per model (per-model alpha in the README table) - larger for heavier outliers"
+      - "Linear layers that do not follow an LN (o_proj, down_proj) have nowhere to fold with this method"
+    training_use: Before INT8 inference of policy and value networks, collect per-channel max|X| with calibration rollouts and fold it into the preceding normalization layer
   - id: per-token-per-channel-absmax-scaling
     new: false
-    name: 활성은 토큰별(행), 가중치는 출력 채널별 absmax 대칭 스케일 — INT8 GEMM 바깥에서 행·열 스케일로 복원
+    name: Symmetric absmax scale per token (row) for activations and per output channel for weights - restored with row and column scales outside the INT8 GEMM
     category: quantization
     bottlenecks: [numerical-drift]
     evidence:
@@ -53,11 +53,11 @@ techniques:
       t.div_(scales).round_().mul_(scales)
     effect: null
     pitfalls:
-      - "per-tensor 정적 스케일은 속도가 가장 좋지만 정확도 손실이 큼(W8A8Linear 의 act_quant 옵션으로 비교)"
-    training_use: GEMM 출력에 행 스케일 x 열 스케일만 곱하면 되므로 에필로그 융합이 쉬운 양자화 입도
+      - "Per-tensor static scale is fastest but loses much accuracy (compare via the act_quant option of W8A8Linear)"
+    training_use: A quantization granularity that is easy to fuse into the epilogue, since only a row scale x column scale multiplies the GEMM output
   - id: calibration-absmax-hooks
     new: false
-    name: forward hook 으로 모든 Linear 입력의 채널별 max|X| 를 보정 데이터 512개에 걸쳐 누적
+    name: Accumulate the per-channel max|X| of every Linear input over 512 calibration samples with forward hooks
     category: diagnose
     bottlenecks: [correctness-risk]
     evidence:
@@ -68,16 +68,16 @@ techniques:
       act_scales[name] = torch.max(act_scales[name], comming_max)
     effect: null
     pitfalls:
-      - "보정 데이터가 실제 입력 분포와 다르면 스케일이 틀어짐(기본 pile 검증셋 512개·길이 512)"
-    training_use: 롤아웃 관측 분포로 보정해야 RL 정책의 저정밀 추론이 안정
+      - "If the calibration data differs from the real input distribution the scale goes wrong (default 512 samples of the pile validation set, length 512)"
+    training_use: Calibrate on the rollout observation distribution to keep low-precision inference of an RL policy stable
 verification:
   - kind: other
     path: smoothquant/ppl_eval.py
-    desc: WikiText2 혼잡도로 FP16 대비 W8A8 정확도 비교(README 표에 모델별 PPL·α)
+    desc: Compare W8A8 accuracy against FP16 by WikiText2 perplexity (per-model PPL and alpha in the README table)
 benchmark_method:
-  - "examples/smoothquant_opt_real_int8_demo.ipynb: 단일 A100 에서 OPT-30B FP16 vs INT8 지연·메모리 비교"
+  - "examples/smoothquant_opt_real_int8_demo.ipynb - OPT-30B FP16 vs INT8 latency and memory comparison on a single A100"
 anti_patterns:
-  - desc: "LLM.int8() 는 혼합 분해 때문에 FP16 보다 대개 느림 — 정확도만 맞추고 속도를 잃는 양자화의 예"
+  - desc: "LLM.int8() is usually slower than FP16 because of mixed decomposition - an example of quantization that matches accuracy but loses speed"
     evidence: README.md
 notes:
-  - "실제 INT8 커널은 torch-int(별도 저장소)·FasterTransformer·TensorRT-LLM 에 있고 이 저장소는 변환과 시뮬레이션만 담당"
+  - "Real INT8 kernels are in torch-int (separate repo), FasterTransformer and TensorRT-LLM, and this repo handles only conversion and simulation"

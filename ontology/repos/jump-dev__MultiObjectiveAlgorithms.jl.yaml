@@ -4,32 +4,32 @@ commit: 5a03dbf8605614efca19a9cd63b02132b06523d1
 analyzed: 2026-12-12
 domains: [math-optimization]
 relevance: partial
-summary: JuMP/MOI 위에서 단일목적 솔버를 반복 호출해 파레토 전선을 구하는 다목적 최적화 알고리즘 모음(Dichotomy, ε-constraint, Tamby-Vanderpooten 등).
+summary: Collection of multi-objective optimization algorithms on JuMP/MOI that repeatedly call single-objective solvers to compute the Pareto front (Dichotomy, epsilon-constraint, Tamby-Vanderpooten, etc.).
 speed_claims:
   - quote: "2 & 200 & \\texttt{TambyVanderpooten} & Gurobi & 405.4 & 818.2 & 31 & 99"
     source: papers/Dowson_et_al_2026/final_results.out
     hardware: unknown
     precision: fp64
-    scale: "2목적 0-1 배낭 n=200, 인스턴스 10개 평균"
-    step_definition: "파레토 전선 전체 풀이(평균 405.4점, 부분문제 818.2회), 31초, 그중 99%가 내부 솔버 시간"
+    scale: "Bi-objective 0-1 knapsack n=200, mean over 10 instances"
+    step_definition: "Full Pareto front solve (mean 405.4 points, 818.2 subproblems), 31 s, 99% of it inner solver time"
     value: 31
     unit: s
     normalized: null
-    caveats: ["같은 조건 HiGHS 는 366초(final_results.out) — 바깥 알고리즘이 아니라 내부 MIP 솔버가 시간 대부분"]
+    caveats: ["HiGHS under the same conditions takes 366 s (final_results.out); most time is the inner MIP solver, not the outer algorithm"]
   - quote: "4 & 50 & \\texttt{TambyVanderpooten} & Gurobi & 2240.1 & 20570.2 & 1042 & 68"
     source: papers/Dowson_et_al_2026/final_results.out
     hardware: unknown
     precision: fp64
-    scale: "4목적 배낭 n=50"
-    step_definition: "전선 2240점, 부분문제 20570회, 1042초, 내부 솔버 비율 68%"
+    scale: "4-objective knapsack n=50"
+    step_definition: "2240 front points, 20570 subproblems, 1042 s, inner solver share 68%"
     value: 1042
     unit: s
     normalized: null
-    caveats: ["목적 수가 늘면 바깥(탐색 영역 관리) 비율이 32%까지 커짐"]
+    caveats: ["As objective count grows, the outer (search-region management) share rises to 32%"]
 techniques:
   - id: persistent-subproblem-modify-rhs
     new: false
-    name: 부분문제 제약을 한 번만 추가하고 우변만 바꿔 재사용
+    name: Add subproblem constraints once and reuse them by changing only the RHS
     category: warm-start-continuation
     bottlenecks: [wallclock-eval-cost, iteration-count]
     evidence:
@@ -42,11 +42,11 @@ techniques:
       ...
       MOI.set(inner, MOI.ConstraintSet(), ε_constraints[i], set)
     effect: null
-    pitfalls: ["끝에 MOI.delete.(model, ε_constraints) 로 원상복구해야 모델 재사용 가능"]
-    training_use: "반복적으로 비슷한 최적화(예: MPC·HPO 내부 문제)를 풀 때 모델을 다시 만들지 말고 파라미터(우변)만 바꿔 솔버 내부 상태를 유지한다."
+    pitfalls: ["Must restore with MOI.delete.(model, ε_constraints) at the end to reuse the model"]
+    training_use: "When repeatedly solving similar optimizations (e.g. MPC/HPO inner problems), do not rebuild the model; change only parameters (RHS) to keep solver internal state."
   - id: neighbor-solution-warm-start
     new: false
-    name: 이웃 부분문제 해를 다음 풀이의 초기값으로
+    name: Use a neighboring subproblem's solution as the next solve's initial value
     category: warm-start-continuation
     bottlenecks: [iteration-count]
     evidence:
@@ -57,11 +57,11 @@ techniques:
           for (x_i, start_i) in solutions[last(U_N[u][k])].x
               MOI.set(inner, MOI.VariablePrimalStart(), x_i, start_i)
     effect: null
-    pitfalls: ["솔버가 VariablePrimalStart 를 지원하는지 MOI.supports 로 먼저 확인"]
-    training_use: "연속된 하위 문제(지평선 이동 MPC, 파라미터 스윕)는 직전 해를 초기값으로 넘긴다."
+    pitfalls: ["First check with MOI.supports whether the solver supports VariablePrimalStart"]
+    training_use: "For consecutive subproblems (receding-horizon MPC, parameter sweeps), pass the previous solution as the initial value."
   - id: lazy-auxiliary-compute
     new: false
-    name: 필요 없으면 이상점(ideal point) 계산을 끈다
+    name: Disable ideal-point computation when not needed
     category: kernel-structure
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -71,12 +71,12 @@ techniques:
       Computing the ideal point requires as many solves as the dimension of the
       objective function. Thus, if you do not need the ideal point information, you
       can improve the performance of MOA by setting the `MOA.ComputeIdealPoint()`
-    effect: {claim: "목적 차원 수만큼의 단일목적 풀이 절약", source: README.md, conditions: "이상점 불필요할 때"}
+    effect: {claim: "Saves as many single-objective solves as there are objectives", source: README.md, conditions: "when the ideal point is not needed"}
     pitfalls: []
-    training_use: "보고용 부가 지표는 기본값 끄기 옵션을 둔다."
+    training_use: "Provide default-off options for auxiliary reporting metrics."
   - id: amdahl-split-timing
     new: false
-    name: 내부 솔버 시간과 전체 시간을 분리 집계
+    name: Track inner solver time separately from total time
     category: diagnose
     bottlenecks: [measurement-error]
     evidence:
@@ -90,12 +90,12 @@ techniques:
           ...
           model.solve_time_inner += time() - start_time
           model.subproblem_count += 1
-    effect: {claim: "2목적은 내부 99%, 4목적은 68%", source: papers/Dowson_et_al_2026/final_results.out, conditions: "Gurobi, MOKP"}
+    effect: {claim: "Inner 99% for bi-objective, 68% for 4-objective", source: papers/Dowson_et_al_2026/final_results.out, conditions: "Gurobi, MOKP"}
     pitfalls: []
-    training_use: "학습 루프도 물리/추론/업데이트 시간을 래퍼에서 누적해 어디를 줄일지 먼저 정한다."
+    training_use: "In training loops too, accumulate physics/inference/update time in a wrapper to decide first what to cut."
   - id: time-budget-propagation
     new: false
-    name: 남은 시간 예산을 내부 솔버에 전달
+    name: Pass the remaining time budget to the inner solver
     category: convergence-control
     bottlenecks: [tail-latency, wallclock-eval-cost]
     evidence:
@@ -106,11 +106,11 @@ techniques:
       if time_remaining <= 0 ... return MOI.TIME_LIMIT
       MOI.set(model.inner, MOI.TimeLimitSec(), time_remaining)
     effect: null
-    pitfalls: ["부분 결과만 반환되므로 상태 코드를 반드시 확인"]
-    training_use: "HPO·평가 루프에서 전체 예산을 하위 작업에 남은 만큼만 넘겨 마지막 작업이 예산을 넘지 않게 한다."
+    pitfalls: ["Only partial results are returned, so always check the status code"]
+    training_use: "In HPO/eval loops, pass only the remaining budget to subtasks so the last task does not exceed the overall budget."
   - id: tolerance-dominance-filter
     new: false
-    name: atol 기반 지배 판정·정렬로 사실상 같은 해 제거
+    name: Remove effectively identical solutions via atol-based dominance checks and sorting
     category: multi-objective
     bottlenecks: [numerical-drift, correctness-risk]
     evidence:
@@ -123,11 +123,11 @@ techniques:
       # At least one element must be strictly better => l < -atol
       return l < -atol && u <= atol
     effect: null
-    pitfalls: ["HiGHS 마이너 버전 차이로 22+eps 정렬이 뒤집혀 리눅스에서만 테스트 실패(#181) → atol 자리수로 반올림 후 정렬"]
-    training_use: "다목적 HPO 결과(파레토 집합)를 저장·비교할 때 허용오차 안의 중복을 제거하고 반올림 키로 정렬한다."
+    pitfalls: ["A HiGHS minor-version difference flipped a 22+eps sort and tests failed only on Linux (#181); round to atol digits before sorting"]
+    training_use: "When storing/comparing multi-objective HPO results (Pareto sets), drop duplicates within tolerance and sort by rounded keys."
   - id: integer-epsilon-strict-bound
     new: false
-    name: 정수 목적의 강부등식을 ε=1 로 바꾸고 nadir+1 로 상한
+    name: Turn strict inequalities on integer objectives into epsilon=1 and cap at nadir+1
     category: problem-structure
     bottlenecks: [correctness-risk]
     evidence:
@@ -138,23 +138,23 @@ techniques:
       # equality. We use an ε of 1.0. This is also why we use yN+1 when
       set = MOI.LessThan(Float64(u_i - 1))
     effect: null
-    pitfalls: ["정수 목적에서만 성립, 연속 목적에는 쓰면 해를 놓침"]
-    training_use: "이산 목표(정수 점수)를 다룰 때 구조를 이용해 수치 ε 튜닝을 없앤다."
+    pitfalls: ["Holds only for integer objectives; using it on continuous objectives misses solutions"]
+    training_use: "For discrete targets (integer scores), exploit the structure to eliminate numeric epsilon tuning."
   - id: problem-class-algorithm-dispatch
     new: false
-    name: 문제 유형(목적 수, 이산/연속)별 알고리즘 적용표
+    name: Algorithm applicability table by problem type (objective count, discrete/continuous)
     category: algo-selection
     bottlenecks: [algorithmic-complexity]
     evidence:
       - path: README.md
-        symbol: "## Algorithm 표"
+        symbol: "## Algorithm table"
     excerpt: null
-    effect: {claim: "2목적에서 Dichotomy 는 부분문제 68.9회로 지지해만, ε-constraint/TV 는 813~818회로 전체 전선", source: papers/Dowson_et_al_2026/final_results.out, conditions: "MOKP n=200"}
-    pitfalls: ["Dichotomy 는 지지(supported) 해만 찾음 — 빠르지만 전선 일부"]
-    training_use: "다목적 튜닝에서 필요한 해 집합(지지해/전체)에 맞춰 가중합 vs ε-제약을 고른다."
+    effect: {claim: "For bi-objective, Dichotomy finds only supported solutions in 68.9 subproblems, while epsilon-constraint/TV find the full front in 813-818", source: papers/Dowson_et_al_2026/final_results.out, conditions: "MOKP n=200"}
+    pitfalls: ["Dichotomy finds only supported solutions; fast but only part of the front"]
+    training_use: "In multi-objective tuning, pick weighted sum vs epsilon-constraint by the solution set needed (supported vs full)."
   - id: function-barrier-type-stability
     new: false
-    name: Julia 함수 장벽으로 타입 안정성 확보
+    name: Ensure type stability with Julia function barriers
     category: jit-compilation
     bottlenecks: [python-overhead]
     evidence:
@@ -164,19 +164,19 @@ techniques:
       # To ensure the type stability of `.inner` and `.f`, we use a function barrier.
     effect: null
     pitfalls: []
-    training_use: "Julia 로 쓴 시뮬·학습 코드에서 추상 타입 필드를 인자로 넘겨 내부 함수가 구체 타입으로 특수화되게 한다."
+    training_use: "In Julia sim/training code, pass abstract-typed fields as arguments so inner functions specialize on concrete types."
 verification:
   - kind: reference-parity
     path: test/vOptLib.jl
-    desc: vOptLib 배낭 인스턴스(instances/models/*.mof.json)의 알려진 비지배 집합(instances/solutions/*.json)과 결과 Y 벡터를 대조
+    desc: Compares result Y vectors against known nondominated sets (instances/solutions/*.json) for vOptLib knapsack instances (instances/models/*.mof.json)
   - kind: unit
     path: test/algorithms/
-    desc: 알고리즘별 테스트 + mock_optimizer 로 내부 솔버 실패·중단 경로 검사
+    desc: Per-algorithm tests plus mock_optimizer to check inner-solver failure/interrupt paths
 benchmark_method:
-  - "papers/Dowson_et_al_2026/main.jl: 인스턴스 10개×알고리즘×솔버, result_count·solve_time·SolveTimeSecInner·SubproblemCount 를 로그에 한 줄씩 append 후 평균표 생성"
+  - "papers/Dowson_et_al_2026/main.jl: 10 instances x algorithms x solvers, appends result_count, solve_time, SolveTimeSecInner, SubproblemCount one line each to a log, then builds a mean table"
 anti_patterns:
-  - desc: "부동소수 목적값을 그대로 정렬해 플랫폼·솔버 버전에 따라 순서가 뒤바뀜(#181) → atol 반올림 키로 해결"
+  - desc: "Sorting raw floating-point objective values flips order across platforms/solver versions (#181); fixed with atol-rounded keys"
     evidence: src/MultiObjectiveAlgorithms.jl
 notes:
-  - "속도 병목은 거의 전부 내부 MIP 솔버(99%) — 바깥 알고리즘 최적화보다 솔버 선택(Gurobi 31초 vs HiGHS 366초)이 12배 차이."
-  - "학습 고속화와의 관련: 다목적 HPO·보상 가중치 탐색에 쓰는 정확 다목적 방법의 구조적 요령(제약 재사용, 웜스타트)."
+  - "The speed bottleneck is almost entirely the inner MIP solver (99%); solver choice (Gurobi 31 s vs HiGHS 366 s) makes a 12x difference, more than outer-algorithm optimization."
+  - "Relevance to training speedup: structural tricks (constraint reuse, warm start) of exact multi-objective methods used for multi-objective HPO and reward-weight search."

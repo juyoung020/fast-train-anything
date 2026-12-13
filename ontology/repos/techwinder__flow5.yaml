@@ -4,29 +4,29 @@ commit: 66031cf70c57454f56dd2be7add6d682f87eedd1
 analyzed: 2026-12-12
 domains: [aerodynamics, aircraft-design, cfd]
 relevance: partial
-summary: xflr5 후속(Qt C++) 3D 패널법·VLM·LLT 해석기. 조밀 영향행렬 LU 를 한 번 하고 단위 우변 6개(u,v,w,p,q,r)를 풀어 받음각·각속도마다 선형 결합, 행렬 정밀도 FP64/FP32 전환(sgetrf 로 메모리 절반), 블록별 std::thread 로 우변·속도장 계산.
+summary: A successor to xflr5 (Qt C++), a 3D panel-method, VLM and LLT analyzer. Does one dense influence-matrix LU, solves 6 unit right-hand sides (u,v,w,p,q,r) and linearly combines them per angle of attack and angular rate, switches matrix precision FP64/FP32 (sgetrf halves memory), and computes right-hand sides and velocity fields with per-block std::thread.
 speed_claims: []
 techniques:
   - id: unit-rhs-superposition
     new: false
-    name: 단위 우변 6개만 풀고 비행 조건마다 선형 결합
+    name: Solve only the 6 unit right-hand sides and linearly combine per flight condition
     category: problem-structure
     bottlenecks: [algorithmic-complexity, wallclock-eval-cost]
     evidence:
       - path: flow5-lib/analysis3d/panelanalysis.cpp
         symbol: PanelAnalysis::combineUnitRHS / makeUnitRHSVectors / backSubUnitRHS
       - path: flow5-lib/analysis3d/planetask.cpp
-        symbol: PlaneTask::loop (LUfactorize 한 번 후 받음각 루프)
+        symbol: PlaneTask::loop (angle-of-attack loop after one LUfactorize)
     excerpt: |
       RHS[i]  = VInf.x  * m_uRHS[i] + VInf.y *m_vRHS[i] + VInf.z *m_wRHS[i];
       RHS[i] += Omega.x * m_pRHS[i] + Omega.y*m_qRHS[i] + Omega.z*m_rRHS[i];
     effect: null
     pitfalls:
-      - 선형 포텐셜 문제에서만 성립 — 점성 루프(비선형)가 켜지면 반복 재풀이
-    training_use: 선형 공력 모델을 RL 환경 계수표로 쓸 때 단위해 6개를 미리 저장하면 스텝마다 내적 6번으로 하중을 얻는다.
+      - Holds only for linear potential problems - when the viscous loop (nonlinear) is on, re-solves iteratively
+    training_use: When using a linear aerodynamic model as an RL-environment coefficient table, storing the 6 unit solutions in advance yields loads with 6 dot products per step.
   - id: factor-apply-split
     new: false
-    name: LU(dgetrf/sgetrf) 한 번, 여러 우변 back-substitution
+    name: One LU (dgetrf/sgetrf), back-substitution for several right-hand sides
     category: linear-algebra
     bottlenecks: [algorithmic-complexity]
     evidence:
@@ -34,10 +34,10 @@ techniques:
         symbol: PanelAnalysis::LUfactorize / backSubUnitRHS
     effect: null
     pitfalls: []
-    training_use: 같은 행렬로 여러 조건을 풀 때 분해는 한 번.
+    training_use: Factorize once when solving several conditions with the same matrix.
   - id: switchable-matrix-precision
     new: false
-    name: 조밀 행렬 정밀도 FP64/FP32 전역 전환(sgetrf 로 메모리·시간 절감)
+    name: Global FP64/FP32 switch of dense-matrix precision (sgetrf saves memory and time)
     category: precision
     bottlenecks: [memory-capacity, fp64-throughput]
     evidence:
@@ -45,44 +45,44 @@ techniques:
         symbol: s_bDoublePrecision / allocateMatrix (m_aijd vs m_aijf) / LUfactorize (dgetrf_ vs sgetrf_)
     effect: null
     pitfalls:
-      - FP32 경로는 우변을 float 로 복사했다가 다시 double 로 — 반복 개선 없이 정확도 손실을 그대로 받음
-    training_use: 큰 조밀계는 FP32 분해로 메모리를 절반으로; 정확도가 부족하면 mixed-precision-refinement 로 보완.
+      - The FP32 path copies the right-hand side to float and back to double - takes the accuracy loss as is, without iterative refinement
+    training_use: Halve memory for large dense systems with an FP32 factorization, and supplement with mixed-precision-refinement if accuracy is insufficient.
   - id: block-thread-split
     new: false
-    name: 패널을 블록으로 나눠 블록당 std::thread, join 후 부분합
+    name: Split panels into blocks with one std::thread per block and sum partials after join
     category: cpu-parallel
     bottlenecks: [wallclock-eval-cost]
     evidence:
       - path: flow5-lib/analysis3d/panelanalysis.cpp
-        symbol: makeUnitRHSVectors / makeRHS / makeWakeContribution / makeRHSVWVelocities (hardware_concurrency 분할)
+        symbol: makeUnitRHSVectors / makeRHS / makeWakeContribution / makeRHSVWVelocities (hardware_concurrency split)
       - path: flow5-lib/analysis3d/p3analysis.cpp
-        symbol: P3Analysis::getVelocityVector (블록별 VBlock 후 합)
+        symbol: P3Analysis::getVelocityVector (per-block VBlock then sum)
     effect: null
     pitfalls:
-      - 호출마다 스레드를 새로 만들고 join — 작은 작업엔 생성 비용이 이득을 잡아먹음(스레드 풀 아님)
-      - BLAS 스레드 수(openblas_set_num_threads/mkl_set_num_threads)를 따로 맞춤 — 중첩 과다 구독 주의
-    training_use: 부분합을 블록별 버퍼에 쓰고 마지막에 합치면 잠금 없이 병렬 누적.
+      - Creates and joins threads on every call - for small jobs the creation cost eats the gain (not a thread pool)
+      - The BLAS thread count (openblas_set_num_threads/mkl_set_num_threads) is set separately - beware of nested oversubscription
+    training_use: Writing partial sums to per-block buffers and merging at the end gives lock-free parallel accumulation.
   - id: symmetry-in-kernel
     new: false
-    name: 지면 효과·대칭을 거울 위치 평가로 처리(대칭 패널을 만들지 않음)
+    name: Handle ground effect and symmetry by mirror-position evaluation (no symmetric panels created)
     category: problem-structure
     bottlenecks: [memory-capacity]
     evidence:
       - path: flow5-lib/analysis3d/p3analysis.cpp
-        symbol: "주석 To avoid building a symmetric panel, calculate the influence of this panel at a symmetric point below the surface"
+        symbol: "Comment - To avoid building a symmetric panel, calculate the influence of this panel at a symmetric point below the surface"
     effect: null
     pitfalls: []
-    training_use: 거울 대칭은 데이터 복제 대신 평가점 반전으로.
+    training_use: Handle mirror symmetry by inverting the evaluation point instead of duplicating data.
 verification:
   - kind: unit
     path: flow5-app/test/tests/panelanalysistest.cpp
-    desc: 패널 해석 테스트 대화상자(GUI 수동 테스트)
+    desc: Panel-analysis test dialog (manual GUI test)
   - kind: unit
     path: flow5-app/test/tests/testmatrix.cpp
-    desc: 행렬 루틴 테스트
+    desc: Matrix-routine tests
 benchmark_method: []
 anti_patterns:
-  - desc: 호출마다 std::thread 생성·join (주석 처리된 QtConcurrent 흔적) — 풀 재사용 없음
+  - desc: Creates and joins std::thread on every call (traces of a commented-out QtConcurrent) - no pool reuse
     evidence: flow5-lib/analysis3d/panelanalysis.cpp
 notes:
-  - symmetry-in-kernel 은 이번 배치(tinyvlm)에서 새로 만든 id.
+  - symmetry-in-kernel is a newly created id in this batch (tinyvlm).

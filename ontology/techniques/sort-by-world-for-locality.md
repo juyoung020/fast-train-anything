@@ -1,36 +1,36 @@
-# 셀 정렬 순서대로 위치·속도·밀도 등 SoA 배열을 재배치(reorderDataD)해 이웃 루프의 읽기를 연속으로 (`sort-by-world-for-locality`)
+# Reorder SoA position/velocity/density arrays in cell-sorted order (reorderDataD) so neighbor loops read contiguously (`sort-by-world-for-locality`)
 
-- 분류: `memory-layout`
-- 병목: `cache-miss`, `uncoalesced-access`
-- 사용 저장소: 3개
+- Category: `memory-layout`
+- Bottleneck: `cache-miss`, `uncoalesced-access`
+- Repositories: 3
 
-다른 이름: 리셋 그래프에서 아키타입을 WorldID 로 정렬하는 노드(queueSortByWorld) / 메가커널 안에서 CUB 원스위프 기수 정렬로 행을 world id 순으로 재배치
+Also known as: Node in the reset graph that sorts archetypes by WorldID (queueSortByWorld) / Rearrange rows in world-id order with CUB onesweep radix sort inside the megakernel / Reorder SoA arrays of position, velocity, density and so on in cell-sorted order (reorderDataD) so neighbor-loop reads are contiguous
 
-## 사례
+## Cases
 
 ### [Emerge-Lab/gpudrive](../../analyses/Emerge-Lab__gpudrive.md)
 
-- 근거: [src/sim.cpp · queueSortByWorld](https://github.com/Emerge-Lab/gpudrive/blob/aa48a431ed127a37610cc2176db30ec73d0c55df/src/sim.cpp)
-- 학습에 쓰는 법: 리셋으로 개체가 생성·삭제된 뒤 world 단위 지역성 복원
+- Evidence: [src/sim.cpp · queueSortByWorld](https://github.com/Emerge-Lab/gpudrive/blob/aa48a431ed127a37610cc2176db30ec73d0c55df/src/sim.cpp)
+- Use in training: Restore per-world locality after resets create/delete entities
 
 ### [projectchrono/chrono](../../analyses/projectchrono__chrono.md)
 
-- 근거: [src/chrono_fsi/sph/physics/SphCollisionSystem.cu · reorderDataD](https://github.com/projectchrono/chrono/blob/795dff3cc702996b03ac7bac1fa8042d1eb2c81f/src/chrono_fsi/sph/physics/SphCollisionSystem.cu)
-- 학습에 쓰는 법: 공간적으로 가까운 개체를 메모리상 인접하게 두어 이웃 계산 캐시 적중
-- 함정: 재배치 비용 매 스텝 — 원래 순서 맵(OriginalToSortedD)으로 결과 되돌리기 필요
+- Evidence: [src/chrono_fsi/sph/physics/SphCollisionSystem.cu · reorderDataD](https://github.com/projectchrono/chrono/blob/795dff3cc702996b03ac7bac1fa8042d1eb2c81f/src/chrono_fsi/sph/physics/SphCollisionSystem.cu)
+- Use in training: Keep spatially close entities adjacent in memory for cache hits in neighbor computation
+- Pitfalls: Reordering costs every step - results must be mapped back via the original-order map (OriginalToSortedD)
 
 ```
-sortedPosRadD[tid] = posRadVal; sortedVelMasD[tid] = velMasVal;   // __restrict__ 입력·출력
+sortedPosRadD[tid] = posRadVal; sortedVelMasD[tid] = velMasVal;   // __restrict__ inputs and outputs
 ```
 
 ### [shacklettbp/madrona](../../analyses/shacklettbp__madrona.md)
 
-- 근거: [src/mw/device/sort_archetype.cpp · BlockRadixRankMatchEarlyCountsCustom](https://github.com/shacklettbp/madrona/blob/86457089d677d94e2826613c8ba62d180b50ab41/src/mw/device/sort_archetype.cpp)
-- 학습에 쓰는 법: 같은 환경의 개체를 인접 행에 모아 world 단위 루프의 캐시 적중률 확보
-- 함정: 정렬 자체 비용 — 생성·삭제가 많은 스텝 뒤에만
+- Evidence: [src/mw/device/sort_archetype.cpp · BlockRadixRankMatchEarlyCountsCustom](https://github.com/shacklettbp/madrona/blob/86457089d677d94e2826613c8ba62d180b50ab41/src/mw/device/sort_archetype.cpp)
+- Use in training: Gather entities of the same environment into adjacent rows to secure cache hit rate for world-level loops
+- Pitfalls: The sort itself costs - only after steps with many creations and deletions
 
 ```
-inline constexpr int RADIX_BITS = 8;   // 4패스로 32비트 키
+inline constexpr int RADIX_BITS = 8;   // 32-bit key in 4 passes
 // Copied and modified from AgentRadixSortOnesweep in CUB to support megakernel
 ```
 

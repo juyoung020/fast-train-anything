@@ -4,12 +4,12 @@ commit: 896a4f1213ce48138cc5837a6417d41cf5d4bf33
 analyzed: 2026-12-12
 domains: [llm-inference, quantization, gpu-kernels]
 relevance: core
-summary: 소비자 GPU 용 추론 라이브러리(exllamav2 후속). QTIP 기반 EXL3 트렐리스 양자화를 표(LUT) 없이 곱셈·LOP3·dp4a 3명령으로 코드북 값을 계산해 역양자화하고, 워프 안 아다마르 회전 KV 캐시 양자화, softmax 를 만들지 않는 Gumbel-max 융합 샘플링, 바뀐 포인터만 패치하는 CUDA Graph 재생을 쓴다.
+summary: An inference library for consumer GPUs (successor to exllamav2). Dequantizes QTIP-based EXL3 trellis quantization by computing codebook values with 3 instructions (multiply, LOP3, dp4a) with no table (LUT), plus in-warp Hadamard-rotation KV-cache quantization, Gumbel-max fused sampling that never builds a softmax, and CUDA Graph replay that patches only the changed pointers.
 speed_claims: []
 techniques:
   - id: computed-codebook-decode
     new: false
-    name: 트렐리스 양자화 코드북 값을 메모리 표 대신 정수 곱셈 해시 + LOP3(fp16 비트 패턴) 또는 dp4a 바이트합으로 3명령 안에 계산
+    name: Compute trellis-quantization codebook values within 3 instructions using an integer-multiply hash + LOP3 (fp16 bit pattern) or a dp4a byte sum instead of a memory table
     category: quantization
     bottlenecks: [memory-bandwidth, instruction-throughput, cache-miss]
     evidence:
@@ -23,12 +23,12 @@ techniques:
       return __hfma(h.as_half, k_inv_h, k_bias_h);
     effect: null
     pitfalls:
-      - 컴파일러·세대에 따라 최적 명령이 뒤집힌다 — sm_86 에서 강제 MAD 가 예전엔 빨랐지만 CUDA 13.2 에선 일반 곱셈이 약 4% 빠르다는 주석(훅으로 남겨 둠)
-      - vabsdiff4 는 Blackwell 에서 에뮬레이션이라 dp4a 로 바꿈(비트 동일 확인)
-    training_use: 표 조회가 많은 커널(코드북·보간 표)은 표를 공식으로 바꿀 수 있는지 본다 — 메모리 대신 ALU 를 쓴다
+      - The best instruction flips with compiler and generation - a comment says forced MAD was faster on sm_86 before but a plain multiply is about 4% faster on CUDA 13.2 (left as a hook)
+      - vabsdiff4 is emulated on Blackwell so it was replaced with dp4a (bit-identity confirmed)
+    training_use: For kernels with many table lookups (codebooks, interpolation tables), check whether the table can be replaced by a formula - use ALU instead of memory
   - id: kv-cache-lowbit-quant
     new: false
-    name: KV 를 32개 그룹마다 아다마르 회전(H4 레지스터 안 + H8 워프 셔플) 후 2~8비트 양자화, 비트 평면으로 패킹
+    name: Rotate KV by Hadamard per 32-element group (H4 in registers + H8 by warp shuffle) then quantize to 2-8 bits, packed in bit planes
     category: kv-cache
     bottlenecks: [kv-cache-memory, memory-bandwidth]
     evidence:
@@ -40,12 +40,12 @@ techniques:
       constexpr float r32 = 0.17677669529663688110f;  // 1/sqrt(32)
     effect: null
     pitfalls:
-      - 중점 격자((2q+1)/2^bits - 1)가 반올림 격자보다 MSE 약 5% 낮다는 주석
-      - 5비트처럼 2의 거듭제곱이 아닌 폭은 4비트+1비트 평면으로 나눠 워드 경계를 넘지 않게
-    training_use: 긴 롤아웃의 KV·리플레이 상태 저장은 회전 후 저비트로 — 회전은 레지스터·셔플만으로
+      - A comment says the midpoint grid ((2q+1)/2^bits - 1) has about 5% lower MSE than the rounding grid
+      - Widths that are not powers of 2, such as 5 bits, are split into 4-bit + 1-bit planes so they do not cross word boundaries
+    training_use: Store KV and replay state of long rollouts as low-bit after rotation - the rotation uses only registers and shuffles
   - id: gumbel-max-fused-sampling
     new: false
-    name: temperature·min-P·범주 표본을 softmax 없이 로짓 한 번 훑기로 — argmax(l/T + Gumbel), min-P 는 l >= max + ln(min_p)
+    name: Do temperature, min-P and categorical sampling in one pass over the logits with no softmax - argmax(l/T + Gumbel), min-P is l >= max + ln(min_p)
     category: postprocessing-reduction
     bottlenecks: [postprocessing-cost, memory-roundtrip, launch-overhead]
     evidence:
@@ -59,12 +59,12 @@ techniques:
       //   categorical sample from softmax(l / T)  ==   argmax(l_i / T + g_i), g_i ~ Gumbel(0, 1)
     effect: null
     pitfalls:
-      - 동점은 가장 낮은 인덱스를 고르게 해야 블록 분할과 무관하게 같은 토큰(결정성)
-      - 노이즈를 (시드, 인덱스) Philox 로 만들면 융합판과 비융합 참조가 같은 토큰을 고른다
-    training_use: RL 롤아웃의 행동 샘플링(이산 행동·토큰)을 softmax·정렬 없이 Gumbel-max 한 커널로 끝내 후처리를 줄인다
+      - Ties must pick the lowest index so the same token comes out regardless of block partitioning (determinism)
+      - If noise is made by (seed, index) Philox, the fused version and the unfused reference choose the same token
+    training_use: Finish RL-rollout action sampling (discrete actions, tokens) in a single Gumbel-max kernel without softmax or sorting to cut post-processing
   - id: cuda-graph-node-param-patch
     new: false
-    name: 녹화한 그래프의 커널 노드 인자 중 바뀐 포인터만 비교해 노드 파라미터를 갱신하고 재생(재캡처 없음)
+    name: Compare only the changed pointers among the kernel-node arguments of the recorded graph, update node parameters and replay (no recapture)
     category: launch-sync
     bottlenecks: [launch-overhead, recompilation, python-overhead]
     evidence:
@@ -78,17 +78,17 @@ techniques:
       }
     effect: null
     pitfalls:
-      - ROCm 은 그래프 재생 이득이 잡음 수준이고 인스턴스마다 2 MB 인자 풀이 갱신마다 커져서 기본 끔(주석)
-      - 캡처 전에 cuBLAS 핸들을 만들어 두어야 함 — 스레드 로컬 캡처 중 할당 금지
-    training_use: 버퍼 주소만 바뀌는 스텝 루프(이중 버퍼 등)는 그래프를 다시 녹화하지 말고 노드 인자만 패치
+      - On ROCm graph-replay gain is at noise level and the 2 MB argument pool per instance grows with every update, so it is off by default (comment)
+      - The cuBLAS handle must be created before capture - no allocation during thread-local capture
+    training_use: For step loops where only buffer addresses change (double buffering, etc.), do not re-record the graph - patch only node arguments
 verification:
   - kind: reference-parity
     path: exllamav3/exllamav3_ext/generator/sampling_fused.cu
-    desc: 융합 샘플러가 같은 rand_u32 에서 비융합 참조와 같은 토큰을 고르도록 노이즈 스트림을 맞춤(주석 명시)
+    desc: The fused sampler's noise stream is matched so it picks the same token as the unfused reference from the same rand_u32 (stated in a comment)
 benchmark_method:
-  - README 의 bpw 대비 KL 발산·VRAM 그래프(doc/*.png)로 양자화 품질·메모리 비교
+  - Compare quantization quality and memory with the README's KL-divergence versus bpw and VRAM graphs (doc/*.png)
 anti_patterns:
-  - desc: 예전 컴파일러용 인라인 asm 우회(강제 MAD)가 새 nvcc 에서는 오히려 느려짐 — asm 최적화는 컴파일러 버전마다 다시 측정
+  - desc: An inline-asm workaround for an old compiler (forced MAD) became slower on the new nvcc - re-measure asm optimizations for every compiler version
     evidence: exllamav3/exllamav3_ext/quant/codebook.cuh
 notes:
-  - exllamav2 는 2026-03 이후 갱신이 없어 후속작 exllamav3 로 대체해 분석했다.
+  - exllamav2 has had no updates since 2026-03 so the successor exllamav3 was analyzed instead.

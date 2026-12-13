@@ -1,16 +1,18 @@
-# 정적 장애물 기하를 한 번 텐서화해 장치에 상주, 매 스텝 충돌 검사를 장치에서 (`device-resident-static-geometry`)
+# Tensorize static obstacle geometry once, keep it device-resident, run per-step collision checks on device (`device-resident-static-geometry`)
 
-- 분류: `memory-layout`
-- 병목: `host-sync`, `pcie-transfer`
-- 사용 저장소: 1개
+- Category: `memory-layout`
+- Bottleneck: `host-sync`, `pcie-transfer`
+- Repositories: 1
 
-## 사례
+Also known as: Tensorize static-obstacle geometry once and keep it resident on the device, doing collision checks on the device every step
+
+## Cases
 
 ### [spencerfolk/rotorpy](../../analyses/spencerfolk__rotorpy.md)
 
-- 근거: [rotorpy/simulate.py · world_collision_tensors / simulate_batch](https://github.com/spencerfolk/rotorpy/blob/40b09697a6a1596d404a67f459941d46a39eedd3/rotorpy/simulate.py)
-- 학습에 쓰는 법: 장애물·맵 같은 불변 데이터는 리셋/초기화 때 GPU 텐서로 만들어 두고 스텝 루프에선 읽기만
-- 함정: 같은 루프의 done 판정은 여전히 numpy 로 내려와 동기화가 남음
+- Evidence: [rotorpy/simulate.py · world_collision_tensors / simulate_batch](https://github.com/spencerfolk/rotorpy/blob/40b09697a6a1596d404a67f459941d46a39eedd3/rotorpy/simulate.py)
+- Use in training: Make immutable data such as obstacles and maps into GPU tensors at reset/initialization and only read them in the step loop
+- Pitfalls: The done judgment in the same loop still comes down to numpy, leaving synchronization
 
 ```
 # Precompute the collision geometry on the vehicle's device so the per-step

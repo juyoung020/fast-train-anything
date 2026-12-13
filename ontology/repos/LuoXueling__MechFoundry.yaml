@@ -4,44 +4,44 @@ commit: 5eced5ab9c72b147e44f35c471da7c54415e564e
 analyzed: 2026-12-12
 domains: [fem-structures, mesh, gpu-programming, math-optimization, agent-skills]
 relevance: core
-summary: 에이전트가 형상 생성→하중 설정→비선형 FEM(diffuse Nitsche, 비정합 옥트리)→형상·위상 최적화를 돌리는 시스템. NVIDIA Warp 커널 조립, 옥트리 기하 멀티그리드, AMGX/JAX-AMG 로 GPU 풀이를 고속화.
+summary: System where an agent runs geometry generation, load setup, nonlinear FEM (diffuse Nitsche, nonconforming octree), and shape/topology optimization. GPU solves accelerated with NVIDIA Warp kernel assembly, octree geometric multigrid, and AMGX/JAX-AMG.
 speed_claims:
   - quote: "Forward solves are about 9× faster and preparation about 3.6× faster on a subset of the paper's benchmark, and the shape and topology optimizations of the paper's figures run about 2.5× faster, with unchanged accuracy."
     source: README.md (PR #4)
     hardware: RTX A6000
     precision: mixed
-    scale: "논문 벤치마크 부분집합"
-    step_definition: "전방 비선형 풀이 전체(뉴턴 반복 포함)"
+    scale: "paper benchmark subset"
+    step_definition: "full forward nonlinear solve (including Newton iterations)"
     value: 9
     unit: x
     normalized: null
-    caveats: ["main(4210f78) 대비, 두 트리를 같은 GPU에서 번갈아 실행한 측정(PR #4 본문)", "112 → 12.7 s 합계"]
+    caveats: ["vs main(4210f78), measured by alternating both trees on the same GPU (PR #4 body)", "112 -> 12.7 s total"]
   - quote: "The tangent at depth 8 goes from 1.35 s to 0.03 s."
     source: https://github.com/LuoXueling/MechFoundry/pull/4
     hardware: RTX A6000
     precision: mixed
-    scale: "옥트리 깊이 8"
-    step_definition: "접선 강성행렬 조립 1회"
+    scale: "octree depth 8"
+    step_definition: "one tangent stiffness matrix assembly"
     value: 45
     unit: x
     normalized: null
-    caveats: ["값은 1.35/0.03 으로 계산한 배수"]
+    caveats: ["ratio computed from 1.35/0.03"]
   - quote: "It is 2–10× faster per Newton iteration than AMGX"
     source: https://github.com/LuoXueling/MechFoundry/pull/4
     hardware: RTX A6000
     precision: mixed
     scale: unknown
-    step_definition: "뉴턴 반복 1회의 선형 풀이"
+    step_definition: "linear solve of one Newton iteration"
     value: null
     unit: x
     normalized: null
-    caveats: ["범위 수치"]
+    caveats: ["range figure"]
   - quote: "Peak GPU memory 11.9 → 4.1 GB in the figure runs; 32.8 → 14.4 GB on the largest benchmark object"
     source: https://github.com/LuoXueling/MechFoundry/pull/4
     hardware: RTX A6000
     precision: mixed
-    scale: "논문 그림 실행 / 최대 벤치 물체"
-    step_definition: "최대 GPU 메모리"
+    scale: "paper figure runs / largest bench object"
+    step_definition: "peak GPU memory"
     value: null
     unit: GB
     normalized: null
@@ -49,7 +49,7 @@ speed_claims:
 techniques:
   - id: values-only-fixed-pattern-assembly
     new: false
-    name: 희소 패턴은 메쉬당 1회, 뉴턴 반복마다 값만 쓰는 무원자 조립
+    name: Atomic-free assembly with sparsity pattern built once per mesh and only values written per Newton iteration
     category: thread-sync-reduction
     bottlenecks: [algorithmic-complexity, memory-roundtrip, correctness-risk, lock-contention]
     evidence:
@@ -63,16 +63,16 @@ techniques:
                      in a fixed order, written to (r, c) and, transposed, to (c, r).
       No atomics are used, so K is reproducible bit for bit from run to run and exactly symmetric.
     effect:
-      claim: "깊이 8 접선 조립 1.35 s → 0.03 s"
+      claim: "depth-8 tangent assembly 1.35 s -> 0.03 s"
       source: https://github.com/LuoXueling/MechFoundry/pull/4
       conditions: "RTX A6000"
     pitfalls:
-      - "값 기반 0 블록 가지치기(prune)는 패턴을 바꿔 이전 scatter 맵을 깨뜨린다 — 패턴은 연결성에서만 만들 것"
-      - "지원 안 되는 설정은 fem.integrate 로 자동 후퇴하고 이유를 한 줄 로그"
-    training_use: 미분 가능 시뮬·FEM 기반 학습 환경에서 매 스텝 행렬 조립이 병목이면 구조(패턴)와 값을 분리해 COO·정렬·원자 연산을 없애고 결과를 비트 재현 가능하게 만든다.
+      - "Value-based zero-block pruning changes the pattern and breaks the previous scatter map; build the pattern only from connectivity"
+      - "Unsupported configs automatically fall back to fem.integrate and log the reason in one line"
+    training_use: In differentiable-sim or FEM-based training envs where per-step matrix assembly is the bottleneck, separate structure (pattern) from values to eliminate COO, sorting, and atomics and make results bitwise reproducible.
   - id: geometric-multigrid-preconditioner
     new: false
-    name: 옥트리 기하 멀티그리드(Chebyshev-블록 Jacobi 평활) PCG
+    name: Octree geometric multigrid (Chebyshev / block-Jacobi smoothing) PCG
     category: linear-algebra
     bottlenecks: [iteration-count, algorithmic-complexity]
     evidence:
@@ -83,16 +83,16 @@ techniques:
       phase); every later update_values reruns them in "masked" mode on the stored patterns,
       which is a pure gather with no sort and no atomics.
     effect:
-      claim: "AMGX 대비 뉴턴 반복당 2–10배"
+      claim: "2-10x per Newton iteration vs AMGX"
       source: https://github.com/LuoXueling/MechFoundry/pull/4
-      conditions: "RTX A6000, 옥트리 메쉬"
+      conditions: "RTX A6000, octree mesh"
     pitfalls:
-      - "약한 레벨 건너뛰기는 경계가 등급화된 상자에서 반복 수가 깊이에 따라 늘어 기본 꺼짐"
-      - "float32 에서는 미세 행렬이 반올림 수준에서만 대칭이라 flexible CG(fcg) 안전장치 제공"
-    training_use: PDE 기반 환경(유체·구조) 스텝 안 선형 풀이는 문제 기하를 아는 멀티그리드로 반복 수를 메쉬 크기와 무관하게 만든다.
+      - "Weak-level skipping is off by default because iteration count grows with depth on boxes with graded boundaries"
+      - "In float32 the fine matrix is symmetric only to rounding level, so a flexible CG (fcg) safeguard is provided"
+    training_use: For linear solves inside PDE-based env steps (fluid, structure), use geometry-aware multigrid so iteration count is independent of mesh size.
   - id: symbolic-numeric-split
     new: false
-    name: 희소 곱·분해의 기호 단계(패턴) 1회, 수치 단계만 반복
+    name: Symbolic phase (pattern) of sparse products and factorizations once, repeat only the numeric phase
     category: linear-algebra
     bottlenecks: [algorithmic-complexity, memory-roundtrip]
     evidence:
@@ -103,10 +103,10 @@ techniques:
       - path: src/warp_wrapper/core/jax_amg_solver.py
         symbol: "module docstring: expands the sparse pattern once per structure"
     pitfalls: []
-    training_use: 위상이 고정된 시뮬에서 희소 패턴·코어스 연산자 구조를 캐시하고 값만 갱신한다.
+    training_use: In sims with fixed topology, cache sparsity patterns and coarse-operator structure and update values only.
   - id: preconditioner-reuse-rebuild-threshold
     new: false
-    name: AMG 계층을 재사용하다 반복 수가 문턱을 넘으면 재구축
+    name: Reuse the AMG hierarchy and rebuild when iteration count exceeds a threshold
     category: warm-start-continuation
     bottlenecks: [algorithmic-complexity, iteration-count]
     evidence:
@@ -119,10 +119,10 @@ techniques:
       # from the current tangent.  Rebuild before the following solve.
       REBUILD_THRESHOLD = 500
     pitfalls: []
-    training_use: 뉴턴/시간 스텝마다 행렬이 조금씩 바뀌는 시뮬에서 전처리기 셋업을 매번 하지 말고, 반복 수로 노후도를 재서 필요할 때만 다시 만든다.
+    training_use: In sims where the matrix changes slightly per Newton/time step, don't redo preconditioner setup every time; measure staleness by iteration count and rebuild only when needed.
   - id: cache-key-quantization
     new: false
-    name: 캐시 키(허용오차)를 10의 거듭제곱으로 내림해 콜드 셋업 방지
+    name: Round cache key (tolerance) down to a power of 10 to avoid cold setup
     category: jit-compilation
     bottlenecks: [recompilation]
     evidence:
@@ -133,10 +133,10 @@ techniques:
       solver and its hierarchy per config string, so a tolerance for every solve
       would pay a cold setup on each.
     pitfalls: []
-    training_use: jit/솔버 캐시 키에 연속값이 섞이면 매 호출 재컴파일된다 — 값을 몇 단계로 양자화해 캐시 적중을 유지한다.
+    training_use: Continuous values in jit/solver cache keys trigger recompilation every call; quantize them into a few levels to keep cache hits.
   - id: precision-aware-tolerance
     new: false
-    name: float32 반복해의 잔차 바닥을 고려한 허용오차·정체 판정
+    name: Tolerance and stagnation checks that account for the residual floor of float32 iterative solves
     category: convergence-control
     bottlenecks: [numerical-drift, iteration-count]
     evidence:
@@ -146,97 +146,97 @@ techniques:
       # How far above the tolerance a stalled residual sits.  A Krylov method in
       # float32 cannot push the residual below roughly the condition number times the ...
     pitfalls:
-      - "f32 에서 f64 허용오차를 요구하면 반복 한도까지 헛돈다(코멘트: 깊이 6 큐브가 1000회에서 11배 모자람)"
-    training_use: 혼합 정밀도 시뮬 내부 풀이는 정밀도별 도달 가능한 잔차 바닥에 맞춰 허용오차를 정하고, 축별 하중 비중으로 성분별 판정한다.
+      - "Demanding f64 tolerance in f32 spins until the iteration limit (comment: depth-6 cube 11x short at 1000 iterations)"
+    training_use: For inner solves in mixed-precision sims, set tolerance to the achievable residual floor per precision and judge per component by per-axis load share.
   - id: zero-copy-framework-interop
     new: false
-    name: DLPack 으로 Warp↔JAX↔Torch 를 호스트 경유 없이 연결
+    name: Connect Warp <-> JAX <-> Torch via DLPack without host round trips
     category: data-pipeline
     bottlenecks: [pcie-transfer, memory-roundtrip]
     evidence:
       - path: src/warp_wrapper/core/jax_amg_solver.py
         symbol: "module docstring (via DLPack ... never stage through host memory)"
     pitfalls:
-      - "JAX 가 GPU 메모리를 선점하지 않도록 XLA_PYTHON_CLIENT_PREALLOCATE 류 설정 필요(README)"
-    training_use: 시뮬(Warp)·학습(Torch/JAX) 프레임워크를 섞을 때 텐서를 DLPack 으로 넘겨 GPU 상주를 유지한다.
+      - "Need XLA_PYTHON_CLIENT_PREALLOCATE-style settings so JAX does not preallocate GPU memory (README)"
+    training_use: When mixing sim (Warp) and training (Torch/JAX) frameworks, pass tensors via DLPack to stay GPU-resident.
   - id: gauss-newton-forward-exact-adjoint
     new: false
-    name: 전방 뉴턴은 Gauss-Newton 접선, 수반(adjoint)은 정확 접선
+    name: Gauss-Newton tangent for forward Newton, exact tangent for adjoint
     category: differentiation
     bottlenecks: [algorithmic-complexity]
     evidence:
       - path: src/warp_wrapper/core/fast_assembly.py
         symbol: "skip_d2P / hessian kernel (Dirichlet-active point only)"
     pitfalls:
-      - "근사 접선은 뉴턴 수렴 속도만 바꾸지만 수반 기울기는 정확 접선이어야 기울기 오차가 없다"
-    training_use: 미분 가능 시뮬로 정책/설계를 학습할 때 전방 풀이엔 싼 근사 야코비안, 역전파엔 정확 야코비안을 쓴다.
+      - "An approximate tangent only changes Newton convergence speed, but adjoint gradients need the exact tangent to be error-free"
+    training_use: When learning policies/designs through differentiable sims, use a cheap approximate Jacobian for the forward solve and the exact Jacobian for backprop.
   - id: skip-rebuild-when-unchanged
     new: false
-    name: 메쉬 불변·위상 유지 스텝은 재구축 생략, 셋업 재사용
+    name: Skip rebuild and reuse setup for mesh-invariant, topology-preserving steps
     category: warm-start-continuation
     bottlenecks: [algorithmic-complexity]
     evidence:
       - path: src/warp_wrapper/core/shape_opt.py
-        symbol: "추정: shape-optimization fast paths (PR #4 설명)"
+        symbol: "estimated: shape-optimization fast paths (PR #4 description)"
     effect:
-      claim: "형상 최적화 236 → 89 s, 위상 최적화 239 → 92 s(다른 변경과 합산)"
+      claim: "shape optimization 236 -> 89 s, topology optimization 239 -> 92 s (combined with other changes)"
       source: https://github.com/LuoXueling/MechFoundry/pull/4
       conditions: "RTX A6000"
     pitfalls: []
-    training_use: 설계 루프·커리큘럼에서 환경 기하가 안 바뀌면 메쉬·전처리기·적분점 캐시를 그대로 쓴다.
+    training_use: In design loops or curricula where env geometry does not change, reuse mesh, preconditioner, and quadrature-point caches.
   - id: sparse-key-search-over-dense-table
     new: false
-    name: 조밀 (2^D+1)^3 룩업 대신 정렬 키 탐색
+    name: Sorted-key search instead of dense (2^D+1)^3 lookup
     category: memory-layout
     bottlenecks: [memory-capacity]
     evidence:
       - path: src/warp_wrapper/core/octree_hierarchy.py
-        symbol: "추정: sparse hierarchical octree (PR #4)"
+        symbol: "estimated: sparse hierarchical octree (PR #4)"
       - path: src/warp_wrapper/core/condensation.py
         symbol: _bsr_find_col
     effect:
-      claim: "깊이 8 메쉬 생성 4–5배"
+      claim: "depth-8 mesh generation 4-5x"
       source: https://github.com/LuoXueling/MechFoundry/pull/4
-      conditions: "비트 동일 메쉬"
+      conditions: "bitwise-identical mesh"
     pitfalls: []
-    training_use: 깊은 격자·옥트리에서 조밀 표를 이분 탐색 가능한 정렬 키 배열로 바꿔 메모리를 줄인다.
+    training_use: For deep grids/octrees, replace dense tables with binary-searchable sorted key arrays to cut memory.
   - id: amdahl-split-timing
     new: false
-    name: 단계별 타이머(profile_phases)
+    name: Per-phase timers (profile_phases)
     category: diagnose
     bottlenecks: [measurement-error]
     evidence:
       - path: src/warp_wrapper/core/diagnostics.py
-        symbol: "추정: profile_phases"
+        symbol: "estimated: profile_phases"
     pitfalls: []
-    training_use: 준비·조립·풀이 단계 시간을 분리해 다음 최적화 대상을 고른다.
+    training_use: Separate setup, assembly, and solve phase times to choose the next optimization target.
   - id: interleaved-ab-measurement
     new: false
-    name: 두 트리를 새로 export 해 같은 GPU에서 번갈아 측정
+    name: Freshly export both trees and measure alternately on the same GPU
     category: measurement
     bottlenecks: [measurement-error]
     evidence:
       - path: examples/benchmarks/overview_performance/run.py
         symbol: benchmark script
     pitfalls: []
-    training_use: 학습 속도 개선 전후 비교는 같은 장비에서 번갈아 돌려 온도·부하 드리프트를 상쇄한다.
+    training_use: For before/after training-speed comparisons, alternate runs on the same machine to cancel thermal and load drift.
 verification:
   - kind: reference-parity
     path: src/warp_wrapper/core/fast_assembly.py
-    desc: "fem.integrate 경로와 대조(투영은 비트 동일, 잔차는 반올림 수준)"
+    desc: "Compared against fem.integrate path (projection bitwise identical, residual at rounding level)"
   - kind: golden-trajectory
     path: experiments/bodyfitted_vs_nitsche
-    desc: "참조 사례 8개(전방·최적화)가 main 과 실행 간 잡음 이내 일치(PR #4)"
+    desc: "8 reference cases (forward, optimization) match main within run-to-run noise (PR #4)"
   - kind: unit
     path: src/warp_wrapper/tests
-    desc: "warp_wrapper 884 통과(PR #4)"
+    desc: "warp_wrapper 884 passed (PR #4)"
 benchmark_method:
-  - "main 과 브랜치를 새로 export 해 같은 RTX A6000에서 번갈아 실행, 합계 시간·최대 메모리 비교"
-  - "AMGX 설정은 400×100 2D 탄성 문제에서 selector·smoother·이완계수·sweep 수를 스윕해 벽시계로 선택(amgx_solver.py 주석)"
+  - "Freshly export main and branch, run alternately on the same RTX A6000, compare total time and peak memory"
+  - "AMGX config chosen by wall clock after sweeping selector, smoother, relaxation factor, sweep count on a 400x100 2D elasticity problem (amgx_solver.py comment)"
 anti_patterns:
-  - desc: "AMG selector SIZE_2 는 CG 반복은 줄지만 V-사이클이 비싸 벽시계 32% 증가 — 반복 수 말고 벽시계로 판단"
+  - desc: "AMG selector SIZE_2 reduces CG iterations but V-cycles are costly, +32% wall clock; judge by wall clock, not iteration count"
     evidence: src/warp_wrapper/core/amgx_solver.py
-  - desc: "float16 SDF 질의가 위치 오차 4.6% 를 냈다 — 저정밀 입력은 정확도 회귀로 검증"
+  - desc: "float16 SDF queries produced 4.6% position error; validate low-precision inputs with accuracy regression tests"
     evidence: https://github.com/LuoXueling/MechFoundry/pull/4
 notes:
-  - "AMGX 는 determinism_flag 를 끄고 병렬 원자 연산을 허용(속도 우선), 반면 자체 조립은 무원자로 비트 재현"
+  - "AMGX disables determinism_flag and allows parallel atomics (speed first), whereas the custom assembly is atomic-free and bitwise reproducible"

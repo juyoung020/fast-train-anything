@@ -1,40 +1,40 @@
 # NVIDIA/skills
 
-## 개요
-NVIDIA 제품별 에이전트 스킬 모음이다(SKILL.md 724개). 코드는 없고 절차와 체크리스트로 되어 있다. 이 프로젝트의 스킬 재료로 바로 쓸 수 있다.
+## Overview
+A collection of agent skills per NVIDIA product (724 SKILL.md files). No code, only procedures and checklists. It can be used directly as skill material for this project.
 
-## 속도 주장
-없다.
+## Speed claims
+None.
 
-## 기법
-- **sim-step-graph-review-checklist** (`skills/newton-performance/SKILL.md` 5절). 시뮬 스텝 루프를 검토할 때 보는 6가지다.
-  1. 충돌까지 포함한 프레임 전체를 그래프 하나로 캡처했는지, 캡처 전에 워밍업했는지
-  2. 서브스텝 수가 홀수인데 캡처된 프레임 안에서 상태를 단순 스왑하고 있는지
-  3. 캡처 후 배열을 제자리 쓰기 대신 새 배열로 바꿔 치우는지
-  4. 프레임 안에서 호스트로 읽는 곳이 있는지(`.numpy()`, 접촉 수, print)
-  5. 용량을 측정한 최댓값이 아니라 기본값으로 잡았는지, 오버플로를 검사하는지
-  6. 서브스텝 루프 안에서 렌더나 로그를 하는지
-- **scoped-timing-profile-first** (같은 파일 4절)
-  - 시간 범위를 나눠서 잰다.
-  - 워밍업, 컴파일, 첫 그래프 실행은 측정에서 뺀다.
-  - 프로파일로 근거를 확인한 뒤에만 무엇을 바꿀지 정한다.
-  - 한 번에 하나만 바꾼다. 서로 얽힌 설정은 범위를 정한 작은 스윕으로 본다.
-  - 바꾸기 전후를 반복 측정하고 정확도 검사를 다시 돌린다. 둘 다 통과할 때만 유지한다.
+## Techniques
+- **sim-step-graph-review-checklist** (`skills/newton-performance/SKILL.md` section 5). Six things to check when reviewing a simulation step loop.
+  1. Whether the whole frame including collisions is captured as one graph, and whether warmup is done before capture
+  2. Whether the number of substeps is odd while state is simply swapped within the captured frame
+  3. Whether, after capture, arrays are replaced with new arrays instead of being written in place
+  4. Whether there is any host read inside the frame (`.numpy()`, contact count, print)
+  5. Whether capacities are set to defaults rather than measured maxima, and whether overflow is checked
+  6. Whether rendering or logging happens inside the substep loop
+- **scoped-timing-profile-first** (section 4 of the same file)
+  - Measure time in separate ranges.
+  - Exclude warmup, compilation and the first graph execution from the measurement.
+  - Decide what to change only after confirming evidence with a profile.
+  - Change only one thing at a time. Look at interlocked settings with a small bounded sweep.
+  - Measure repeatedly before and after the change and rerun the accuracy check. Keep the change only if both pass.
 - **frozen-reference-copy-port-loop** (`nsight-port-cpu-to-gpu`)
-  - 원본은 `{fn}_reference` 로 동결해 둔다.
-  - 정확도 스크립트와 성능 스크립트를 따로 둔다.
-  - 단계마다 3번 실패하면 멈춘다. 롤백 절차가 있다.
+  - Freeze the original with `{fn}_reference`.
+  - Keep accuracy scripts and performance scripts separate.
+  - Stop after 3 failures per stage. A rollback procedure exists.
 - **cuda-graph-scope-selection** (`nemo-mbridge-perf-cuda-graphs`)
-  - 그래프 범위는 반복 전체 또는 TE 층별 중에서 고른다.
-  - 제약: NaN 검사와 CPU 오프로딩과는 함께 쓸 수 없다. 정적 모양이 필요하다.
+  - The graph scope is chosen between the whole iteration and per TE layer.
+  - Constraint: cannot be combined with NaN checks or CPU offloading. A static shape is required.
 
-## 검증·측정
-문서로 된 절차만 있다. 원문 결론: CPU 측정은 GPU 가속을 증명하지 못한다.
+## Verification and measurement
+Only documented procedures exist. Conclusion of the original text: CPU measurements do not prove GPU acceleration.
 
-## 학습에 쓰는 법
-GPU 시뮬과 학습 루프를 그래프로 묶을 때 리뷰 체크리스트로 쓴다. 특히 4번(호스트 읽기)과 6번(렌더·로그)이 GPU 유휴의 주범이다.
+## Use in training
+Use it as a review checklist when tying GPU simulation and training loops into graphs. In particular, item 4 (host reads) and item 6 (rendering and logging) are the main causes of GPU idle.
 
-## 출처
+## Sources
 - https://github.com/NVIDIA/skills/blob/77df7e6e2c3d0183984e589eec71739a415a0f66/skills/newton-performance/SKILL.md
 - https://github.com/NVIDIA/skills/blob/77df7e6e2c3d0183984e589eec71739a415a0f66/skills/nsight-port-cpu-to-gpu/SKILL.md
 - https://github.com/NVIDIA/skills/blob/77df7e6e2c3d0183984e589eec71739a415a0f66/skills/nemo-mbridge-perf-cuda-graphs/SKILL.md

@@ -1,13 +1,15 @@
-# 배치를 첫 500B 토큰 동안 16M→64M 토큰으로 증가 (`batch-size-token-warmup`)
+# Ramp batch size from 16M to 64M tokens over the first 500B tokens (`batch-size-token-warmup`)
 
-- 분류: `hyperparameter-optimization`
-- 병목: `sample-efficiency`
-- 사용 저장소: 1개
+- Category: `hyperparameter-optimization`
+- Bottleneck: `sample-efficiency`
+- Repositories: 1
 
-## 사례
+Also known as: Increase the batch from 16M to 64M tokens over the first 500B tokens
+
+## Cases
 
 ### [ref/zhipu](../../analyses/ref__zhipu.md)
 
-- 근거: [https://arxiv.org/abs/2508.06471 · batch size warmup](https://arxiv.org/abs/2508.06471)
-- 학습에 쓰는 법: Muon(업데이트 RMS 0.2) 사전학습과 함께.
+- Evidence: [https://arxiv.org/abs/2508.06471 · batch size warmup](https://arxiv.org/abs/2508.06471)
+- Use in training: Together with Muon (update RMS 0.2) pretraining.
 

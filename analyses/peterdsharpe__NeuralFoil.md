@@ -1,42 +1,42 @@
 # peterdsharpe/NeuralFoil
 
-- 커밋 `98779410`, Python/NumPy, MIT, 별 520. XFoil 대체 MLP 익형 대리모델.
-- relevance: core — "반복 풀이를 학습 근사로 대체" 교본, 같은 정확도 속도 비교의 모범.
+- Commit `98779410`, Python/NumPy, MIT, 520 stars. An MLP airfoil surrogate replacing XFoil.
+- relevance: core: a textbook of "replacing an iterative solve with a learned approximation", and a model of same-accuracy speed comparison.
 
-## 속도 주장
-| 주장 | 출처 | 조건 |
+## Speed claims
+| Claim | Source | Condition |
 |---|---|---|
-| ~30x(단일), ~1000x(다점) vs XFoil, 같은 정확도 | README | CPU 미기재 |
-| large: 1.3 ms/1회, 2.34 s/100k회; XFoil 73 ms, 42 min | README 표 | 100k 받음각 벡터화 |
-| 정규화 | — | large 약 42.7k cases/s vs XFoil 약 40 cases/s (≈1077배) |
+| ~30x (single), ~1000x (multi-point) vs XFoil, same accuracy | README | CPU not stated |
+| large: 1.3 ms per run, 2.34 s per 100k runs; XFoil 73 ms, 42 min | README table | 100k angles of attack vectorized |
+| Normalized | — | large about 42.7k cases/s vs XFoil about 40 cases/s (≈1077x) |
 
-## 기법
-### 1. 학습 대리모델 대체 (`neural-surrogate-solver-replacement`, `numpy-inference-no-framework`)
+## Techniques
+### 1. Replacing with a learned surrogate (`neural-surrogate-solver-replacement`, `numpy-inference-no-framework`)
 ```python
 x = nn_params[f"net.{i}.weight"] @ x + np.reshape(nn_params[f"net.{i}.bias"], (-1, 1))
-x = np.swish(x)   # 마지막 층 제외
+x = np.swish(x)   # except the last layer
 ```
-- 비수렴 없음, C∞ 연속, (입력×케이스) 행렬곱으로 배치.
+- No non-convergence, C∞ continuous, batched as an (input × case) matrix multiplication.
 
-### 2. 대칭 평균 추론 (`symmetry-averaged-inference`)
-- 위아래 CST 교환·부호 반전 입력을 한 번 더 넣고 출력을 되돌려 `(y + y_unflipped)/2`. 추론 2배 대신 대칭 정확.
+### 2. Symmetry-averaged inference (`symmetry-averaged-inference`)
+- Feed in the input with upper and lower CST swapped and signs flipped once more, and map the output back to `(y + y_unflipped)/2`. Symmetric accuracy instead of 2x inference.
 
-### 3. 분포 밖 신뢰도 (`ood-confidence-mahalanobis`)
-- 신뢰도 로짓에서 마할라노비스 거리 보정 후 sigmoid → `analysis_confidence`.
+### 3. Out-of-distribution confidence (`ood-confidence-mahalanobis`)
+- After a Mahalanobis-distance correction of the confidence logit, apply a sigmoid → `analysis_confidence`.
 
-### 4. 모델 크기 사다리 + 같은 정확도 벤치 (`model-size-ladder`, `matched-accuracy-benchmark`)
-- 8단계(xxsmall~xxxlarge). `studies/speed_vs_xfoil_at_constant_accuracy/`가 XFoil 해상도와 함께 스윕.
+### 4. Model-size ladder + same-accuracy benchmark (`model-size-ladder`, `matched-accuracy-benchmark`)
+- 8 sizes (xxsmall~xxxlarge). `studies/speed_vs_xfoil_at_constant_accuracy/` sweeps together with the XFoil resolution.
 
-## 검증
-- `tests/test_invariants.py`: 대칭 익형 0°에서 CL·CM < 1e-14, 거울 항등식. 골든 값, 견고성.
+## Verification
+- `tests/test_invariants.py`: CL and CM < 1e-14 for a symmetric airfoil at 0°, the mirror identity. Golden values, robustness.
 
-## 반면교사
-- README 스스로: 정확도 무시하면 속도 향상은 거저(거친 격자).
+## Anti-patterns
+- The README itself: if accuracy is ignored, the speedup is free (coarse grid).
 
-## 학습에 쓰는 법
-- 공력 계수 계산이 병목인 비행 RL 환경: 대리 MLP를 GPU 배치 행렬곱으로, 신뢰도로 분포 밖 상태 감시, 대칭 평균으로 물리 불변량 보장.
+## Use in training
+- Flight RL environments where aerodynamic-coefficient computation is the bottleneck: run the surrogate MLP as a GPU batched matrix multiplication, monitor out-of-distribution states with the confidence, and guarantee physical invariants with symmetry averaging.
 
-## 출처
+## Sources
 - https://github.com/peterdsharpe/NeuralFoil/blob/987794104fd07fc279971451ce642e9b92b93b08/neuralfoil/main.py
 - https://github.com/peterdsharpe/NeuralFoil/blob/987794104fd07fc279971451ce642e9b92b93b08/README.md
 - https://github.com/peterdsharpe/NeuralFoil/blob/987794104fd07fc279971451ce642e9b92b93b08/benchmarking/speed_benchmark.py

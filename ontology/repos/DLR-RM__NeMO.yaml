@@ -4,12 +4,12 @@ commit: 76478815baf2c99002cccbee98426773fa4e59cd
 analyzed: 2026-12-12
 domains: [robotics, other]
 relevance: none
-summary: 소수 템플릿 뷰로 물체의 신경 물체 모델(NeMO)을 만들어 검출·분할·자세 추정(PnP)에 쓰는 퓨샷 인식 연구 코드. 학습·시뮬 고속화 기법은 거의 없다.
+summary: Few-shot recognition research code that builds a neural object model (NeMO) from a few template views for detection, segmentation and pose estimation (PnP). Almost no training/sim speedup techniques.
 speed_claims: []
 techniques:
   - id: encode-once-decode-many
     new: false
-    name: 템플릿 이미지를 한 번 인코딩해 물체 모델을 만들고 이후 질의마다 디코더만 실행
+    name: Encode template images once to build the object model; afterwards run only the decoder per query
     category: model-reduction
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -18,11 +18,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 고정 조건(지도·물체·목표)을 한 번 임베딩해 캐시하고 매 스텝은 가벼운 디코더만 돌린다.
+    training_use: Embed fixed conditions (map, object, goal) once and cache; run only a light decoder each step.
 verification: []
 benchmark_method: []
 anti_patterns:
-  - desc: 배치 이미지마다 파이썬 루프로 OpenCV PnP-RANSAC(최대 100,000 반복) 실행
+  - desc: Runs OpenCV PnP-RANSAC (up to 100,000 iterations) in a Python loop per batch image
     evidence: src/nemolib/model.py
 notes:
-  - "체크포인트를 git 에 part_aa~ap 조각으로 저장"
+  - "Checkpoints stored in git as part_aa-ap chunks"

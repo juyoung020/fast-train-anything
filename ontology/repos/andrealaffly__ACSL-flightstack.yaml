@@ -4,12 +4,12 @@ commit: 8e90bea79aaec3d81aa659b01833116d90f6193d
 analyzed: 2026-12-12
 domains: [drone, gnc-autopilot, robotics]
 relevance: partial
-summary: PX4 호환 오프보드 멀티로터 비행 스택(ROS 2, C++/Eigen). PID·MRAC 계열 적응 제어기를 컴파일 시간에 골라 boost odeint RK4 한 스텝으로 제어기 내부 상태를 적분하고, 매 주기 알고리즘 실행 시간을 측정·기록한다.
+summary: PX4-compatible offboard multirotor flight stack (ROS 2, C++/Eigen). PID and MRAC-family adaptive controllers selected at compile time, controller internal state integrated with one boost odeint RK4 step, and per-cycle algorithm execution time measured and logged.
 speed_claims: []
 techniques:
   - id: compile-time-branching
     new: false
-    name: 제어기 종류를 SELECTED_CONTROLLER 매크로로 컴파일 시간에 선택
+    name: Select controller type at compile time via the SELECTED_CONTROLLER macro
     category: divergence
     bottlenecks: [branch-divergence, developer-time]
     evidence:
@@ -23,11 +23,11 @@ techniques:
       #endif
     effect: null
     pitfalls:
-      - "if constexpr 대안이 주석 처리돼 있음 — 매크로라 제어기 바꿀 때 재빌드"
-    training_use: 실시간 루프에서 설정 분기를 템플릿/매크로로 없애 런타임 분기·가상 호출을 제거.
+      - "An if constexpr alternative is commented out; since it is a macro, changing controllers requires a rebuild"
+    training_use: Remove runtime branches and virtual calls in real-time loops by resolving config branches with templates/macros.
   - id: flat-state-eigen-map
     new: false
-    name: 제어기 내부 상태(필터·적응 이득 행렬)를 하나의 평탄 벡터로 두고 Eigen::Map 으로 행렬처럼 참조해 odeint 에 한 번에 넘김
+    name: Keep controller internal state (filters, adaptive gain matrices) in one flat vector, view as matrices via Eigen::Map, pass to odeint at once
     category: memory-layout
     bottlenecks: [memory-roundtrip]
     evidence:
@@ -38,11 +38,11 @@ techniques:
       this->assignElementsToDxdt(this->csim_.K_hat_x_dot_translational, dxdt, current_index);
     effect: null
     pitfalls:
-      - "인덱스 오프셋을 수동 관리 — 상태 추가 시 오류 위험"
-    training_use: 여러 행렬·벡터 상태를 연속 버퍼 하나로 묶어 적분기·직렬화·GPU 전송을 한 번에 처리.
+      - "Index offsets managed manually; risk of errors when adding state"
+    training_use: Pack multiple matrix/vector states into one contiguous buffer to handle integration, serialization, and GPU transfer in one go.
   - id: per-step-exec-time-logging
     new: false
-    name: 매 제어 주기 RK4+제어 알고리즘 실행 시간(µs)을 측정해 로그
+    name: Measure and log RK4 + control algorithm execution time (us) every control cycle
     category: diagnose
     bottlenecks: [tail-latency]
     evidence:
@@ -54,13 +54,13 @@ techniques:
       control_->setAlgorithmExecutionTimeMicroseconds(duration_time_rk4_integration);
     effect: null
     pitfalls: []
-    training_use: 실시간 정책 추론·제어 루프의 주기별 지연을 상시 기록해 꼬리 지연을 본다.
+    training_use: Continuously record per-cycle latency of real-time policy inference/control loops to watch tail latency.
 verification:
   - kind: other
     path: include/flightstack/sil/sil_interface.hpp
-    desc: SIL(software-in-the-loop) 인터페이스로 시뮬 검증
+    desc: Sim validation via SIL (software-in-the-loop) interface
 benchmark_method: []
 anti_patterns: []
 notes:
-  - "연속 Lyapunov 방정식 AᵀX+XA+Q=0 를 Eigen 으로 직접 풂(utils/continuous_lyapunov_equation.hpp) — MRAC 이득 설계용"
-  - "ROS 2 MultiThreadedNode 로 오도메트리 구독·모터 발행·제어 콜백 분리, 시간은 std::atomic"
+  - "Solves the continuous Lyapunov equation A^T X + X A + Q = 0 directly with Eigen (utils/continuous_lyapunov_equation.hpp) for MRAC gain design"
+  - "ROS 2 MultiThreadedNode separates odometry subscription, motor publishing, and control callbacks; time via std::atomic"

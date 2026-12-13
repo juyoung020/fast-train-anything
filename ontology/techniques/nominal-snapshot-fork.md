@@ -1,20 +1,20 @@
-# 단계형 실행 - 공칭 시나리오를 한 번 돌리며 고장 주입 시각(ctimes)마다 모델 사본을 저장하고 (`nominal-snapshot-fork`)
+# Staged runs: run the nominal scenario once, saving model copies at each fault injection time (ctimes) (`nominal-snapshot-fork`)
 
-- 분류: `warm-start-continuation`
-- 병목: `algorithmic-complexity`, `wallclock-eval-cost`
-- 사용 저장소: 1개
+- Category: `warm-start-continuation`
+- Bottleneck: `algorithmic-complexity`, `wallclock-eval-cost`
+- Repositories: 1
 
-다른 이름: 단계형 실행 - 공칭 시나리오를 한 번 돌리며 고장 주입 시각(ctimes)마다 모델 사본을 저장하고, 각 고장 시나리오는 t=0 이 아니라 해당 시각 사본에서 시작
+Also known as: Staged execution - run the nominal scenario once while saving a model copy at each fault-injection time (ctimes), and start each fault scenario from the copy at its time instead of t=0
 
-## 사례
+## Cases
 
 ### [nasa/fmdtools](../../analyses/nasa__fmdtools.md)
 
-- 근거: [src/fmdtools/sim/propagate.py · MultiEventSimulation.run_nom (ctimes = samp.get_times()) / MultiEventSimulation.gen_inputs (self.mdls[scen.time].copy())](https://github.com/nasa/fmdtools/blob/ffe664030e724d3cf5f7da6effb9c3659e2a9b49/src/fmdtools/sim/propagate.py), [src/fmdtools/sim/propagate.py · Simulation (SimEvent(copy=True))](https://github.com/nasa/fmdtools/blob/ffe664030e724d3cf5f7da6effb9c3659e2a9b49/src/fmdtools/sim/propagate.py)
-- 학습에 쓰는 법: RL 환경에서 공통 접두 구간(예 - 이륙·초기 기동)을 한 번 돌리고 그 시점 상태를 스냅샷해 여러 분기 에피소드를 거기서 시작 — 같은 접두 반복 시뮬 제거
-- 함정: 사본 저장 시각 수 x 모델 크기만큼 메모리 사용 (check_mdl_memory 로 사전 점검)
-- 함정: 무작위 상태(Rand)가 있는 모델은 사본 시점 상태가 공칭과 같아야 의미가 같음(추정)
-- 함정: 풀 사용 시 사본을 피클로 작업자에 보내므로 직렬화 비용 발생(copy=not bool(self.pool))
+- Evidence: [src/fmdtools/sim/propagate.py · MultiEventSimulation.run_nom (ctimes = samp.get_times()) / MultiEventSimulation.gen_inputs (self.mdls[scen.time].copy())](https://github.com/nasa/fmdtools/blob/ffe664030e724d3cf5f7da6effb9c3659e2a9b49/src/fmdtools/sim/propagate.py), [src/fmdtools/sim/propagate.py · Simulation (SimEvent(copy=True))](https://github.com/nasa/fmdtools/blob/ffe664030e724d3cf5f7da6effb9c3659e2a9b49/src/fmdtools/sim/propagate.py)
+- Use in training: In RL environments, run a common prefix segment (e.g., takeoff and initial maneuvers) once, snapshot the state at that point and start several branch episodes from there - removing repeated prefix simulation
+- Pitfalls: Memory use is saved-copy count x model size (pre-checked with check_mdl_memory)
+- Pitfalls: For models with random state (Rand), the copy-time state must equal the nominal for the same meaning (inferred)
+- Pitfalls: With a pool, copies are pickled to workers, incurring serialization cost (copy=not bool(self.pool))
 
 ```
 if with_copy:

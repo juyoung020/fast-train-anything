@@ -4,44 +4,44 @@
 - commit: `d7bf98fe0f02aa17ff2fb7cb248a623f8c6c3ca3`
 - relevance: core
 
-## 개요
+## Overview
 
-cuDNN 그래프 API 프런트엔드 + 오픈소스 CuTe DSL 커널(GEMM+SwiGLU/Amax 융합, MoE grouped GEMM+GLU/양자화/wgrad, SDPA fp8/mxfp8, 블록 스케일 양자화 MXFP8·NVFP4). 실행 계획에서 CUDA 그래프를 직접 만드는 API, 결정적 역전파 모드 포함.
+cuDNN graph API frontend + open-source CuTe DSL kernels (GEMM+SwiGLU/Amax fusion, MoE grouped GEMM+GLU/quantization/wgrad, SDPA fp8/mxfp8, block-scaled quantization MXFP8 and NVFP4). Includes an API that builds a CUDA graph directly from an execution plan and a deterministic backward mode.
 
-## 기법
+## Techniques
 
-### epilogue-fusion — GEMM 에필로그에 SwiGLU/sReLU/Amax/양자화를 융합(FP8 다음 층 스케일용 amax 를 GEMM 안에서)
+### epilogue-fusion — fuses SwiGLU/sReLU/Amax/quantization into the GEMM epilogue (amax for the next layer's FP8 scale is computed inside the GEMM)
 
-- 분류 `kernel-fusion`, 병목 memory-roundtrip, memory-bandwidth
-- 근거: [python/cudnn/gemm/cutedsl/dense/swiglu · GEMM + SwiGLU](https://github.com/NVIDIA/cudnn-frontend/blob/d7bf98fe0f02aa17ff2fb7cb248a623f8c6c3ca3/python/cudnn/gemm/cutedsl/dense/swiglu)
-- 근거: [python/cudnn/gemm/cutedsl/dense/amax · GEMM + Amax](https://github.com/NVIDIA/cudnn-frontend/blob/d7bf98fe0f02aa17ff2fb7cb248a623f8c6c3ca3/python/cudnn/gemm/cutedsl/dense/amax)
-- 학습에 쓰는 법: FP8 학습에서 amax 를 따로 읽는 패스를 없앤다.
+- Category `kernel-fusion`, Bottleneck memory-roundtrip, memory-bandwidth
+- Evidence: [python/cudnn/gemm/cutedsl/dense/swiglu · GEMM + SwiGLU](https://github.com/NVIDIA/cudnn-frontend/blob/d7bf98fe0f02aa17ff2fb7cb248a623f8c6c3ca3/python/cudnn/gemm/cutedsl/dense/swiglu)
+- Evidence: [python/cudnn/gemm/cutedsl/dense/amax · GEMM + Amax](https://github.com/NVIDIA/cudnn-frontend/blob/d7bf98fe0f02aa17ff2fb7cb248a623f8c6c3ca3/python/cudnn/gemm/cutedsl/dense/amax)
+- Use in training: removes the separate pass that reads amax in FP8 training.
 
-### mxfp8-block-scaled-training — 블록 스케일 양자화 — MXFP8 은 32개마다 E8M0 스케일, NVFP4 는 16개마다 E4M3 스케일 + FP32 전역 스케일; scale=round_up(amax/vmax)
+### mxfp8-block-scaled-training — block-scaled quantization: MXFP8 uses an E8M0 scale per 32 elements, NVFP4 uses an E4M3 scale per 16 elements + an FP32 global scale; scale=round_up(amax/vmax)
 
-- 분류 `low-precision-training`, 병목 compute-bound, memory-bandwidth
-- 근거: [docs/operations/BlockScaling.md · block_scale_quantize](https://github.com/NVIDIA/cudnn-frontend/blob/d7bf98fe0f02aa17ff2fb7cb248a623f8c6c3ca3/docs/operations/BlockScaling.md)
+- Category `low-precision-training`, Bottleneck compute-bound, memory-bandwidth
+- Evidence: [docs/operations/BlockScaling.md · block_scale_quantize](https://github.com/NVIDIA/cudnn-frontend/blob/d7bf98fe0f02aa17ff2fb7cb248a623f8c6c3ca3/docs/operations/BlockScaling.md)
 
 ```
 scale = quantize_round_up(amax(vals) / vmax_otype)
 output = quantize_round_to_even(vals / scale)
 ```
-- 함정: 블록 스케일 텐서와 그 전치는 수치가 달라 둘 다 고정밀에서 다시 양자화해야 한다
-- 학습에 쓰는 법: Blackwell 에서 FP8/FP4 학습 GEMM 입력 준비.
+- Pitfalls: a block-scale tensor and its transpose have different values, so both must be requantized from high precision
+- Use in training: preparing FP8/FP4 training GEMM inputs on Blackwell.
 
-### cuda-graph-capture — 실행 계획에서 CUDA 그래프를 직접 생성하고 포인터만 update_cuda_graph 로 바꿔 재사용
+### cuda-graph-capture — builds a CUDA graph directly from an execution plan and reuses it by changing only the pointers with update_cuda_graph
 
-- 분류 `launch-sync`, 병목 launch-overhead
-- 근거: [docs/developer/misc.mdx · Native CUDA Graph API (populate_cuda_graph / update_cuda_graph)](https://github.com/NVIDIA/cudnn-frontend/blob/d7bf98fe0f02aa17ff2fb7cb248a623f8c6c3ca3/docs/developer/misc.mdx)
-- 효과: user object 가 붙은 그래프는 작은 그래프에서 재생당 약 1-2 us 추가 (H100, CUDA 13)
-- 함정: CUDNN_CUDA_GRAPH_RETENTION=none 이면 계획 수명을 앱이 관리해야 — 아니면 낡은 코드 재생
-- 학습에 쓰는 법: 주소만 바뀌는 반복 스텝을 재캡처 없이 그래프로.
+- Category `launch-sync`, Bottleneck launch-overhead
+- Evidence: [docs/developer/misc.mdx · Native CUDA Graph API (populate_cuda_graph / update_cuda_graph)](https://github.com/NVIDIA/cudnn-frontend/blob/d7bf98fe0f02aa17ff2fb7cb248a623f8c6c3ca3/docs/developer/misc.mdx)
+- Effect: a graph with a user object attached adds about 1-2 us per replay for small graphs (H100, CUDA 13)
+- Pitfalls: with CUDNN_CUDA_GRAPH_RETENTION=none, the app must manage the plan lifetime, otherwise stale code is replayed
+- Use in training: turns repeated steps in which only addresses change into a graph without recapture.
 
-## 검증
+## Verification
 
-- bit-determinism: test/python/determinism_goldens — 결정적 역전파 결과를 골든 파일과 비트 대조
+- bit-determinism: test/python/determinism_goldens compares deterministic backward results bit by bit against golden files
 
-## 측정 방법
+## Measurement method
 
-- benchmark/attention_training: 반복 20회, 앞 5회 버린 중앙값, deterministic_bwd 켜고 끈 오버헤드 차트 별도
+- benchmark/attention_training: 20 iterations, median after discarding the first 5, with a separate chart of the overhead with deterministic_bwd on and off
 

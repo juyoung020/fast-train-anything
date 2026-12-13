@@ -1,17 +1,17 @@
-# coalesced_threads() 로 활성 스레드를 모아 대표 하나만 atomicAdd(size) 후 shfl 로 기준값 배포 — 원자연산 수를 워프당 1회로 (`warp-aggregated-atomics`)
+# Gather active threads via coalesced_threads(), one leader does atomicAdd(size) and broadcasts the base via shfl: one atomic per warp (`warp-aggregated-atomics`)
 
-- 분류: `thread-sync-reduction`
-- 병목: `instruction-throughput`, `load-imbalance`, `lock-contention`
-- 사용 저장소: 2개
+- Category: `thread-sync-reduction`
+- Bottleneck: `instruction-throughput`, `load-imbalance`, `lock-contention`
+- Repositories: 2
 
-다른 이름: 워프 대표 1스레드가 atomic으로 작업 묶음을 받고 shfl로 나눔
+Also known as: One warp-representative thread takes a work bundle with an atomic and splits it by shfl / coalesced_threads() gathers active threads so only a leader does atomicAdd(size) and broadcasts the base with shfl - one atomic per warp
 
-## 사례
+## Cases
 
 ### [NVIDIA/cuda-samples](../../analyses/NVIDIA__cuda-samples.md)
 
-- 근거: [cpp/3_CUDA_Features/warpAggregatedAtomicsCG/warpAggregatedAtomicsCG.cu · atomicAggInc](https://github.com/NVIDIA/cuda-samples/blob/0ec046d5e99d7214cc8e9fbac2cc1e66f3019878/cpp/3_CUDA_Features/warpAggregatedAtomicsCG/warpAggregatedAtomicsCG.cu)
-- 학습에 쓰는 법: 스트림 압축·가변 길이 출력 버퍼 인덱스 할당(리플레이 버퍼·희소 수집)에서 경합 감소
+- Evidence: [cpp/3_CUDA_Features/warpAggregatedAtomicsCG/warpAggregatedAtomicsCG.cu · atomicAggInc](https://github.com/NVIDIA/cuda-samples/blob/0ec046d5e99d7214cc8e9fbac2cc1e66f3019878/cpp/3_CUDA_Features/warpAggregatedAtomicsCG/warpAggregatedAtomicsCG.cu)
+- Use in training: Less contention in stream compaction and variable-length output-buffer index allocation (replay buffers, sparse gather)
 
 ```
 cg::coalesced_group active = cg::coalesced_threads();
@@ -22,9 +22,9 @@ return res + active.thread_rank();
 
 ### [shacklettbp/madrona](../../analyses/shacklettbp__madrona.md)
 
-- 근거: [src/mw/device/taskgraph.cpp · TaskGraph::getWork](https://github.com/shacklettbp/madrona/blob/86457089d677d94e2826613c8ba62d180b50ab41/src/mw/device/taskgraph.cpp)
-- 학습에 쓰는 법: 동적 개수 작업(살아있는 에이전트, 접촉 쌍)을 원자 연산 32배 적게 분배
-- 함정: 호출당 스레드 수가 32보다 크면 블록 단위로 바꿔 __syncthreads 두 번이 필요
+- Evidence: [src/mw/device/taskgraph.cpp · TaskGraph::getWork](https://github.com/shacklettbp/madrona/blob/86457089d677d94e2826613c8ba62d180b50ab41/src/mw/device/taskgraph.cpp)
+- Use in training: Distribute dynamic-count work (live agents, contact pairs) with 32x fewer atomic operations
+- Pitfalls: If threads per call exceed 32, switch to block level, needing two __syncthreads
 
 ```
 if (lane_idx == 0)

@@ -1,14 +1,16 @@
-# 핫 측정은 목표 시간에 맞게 배치 반복 수를 예측·증가시켜 타이머 해상도 문제 제거 (`hot-batch-size-prediction`)
+# For hot measurements, predict and grow batch repeat count to the target time, removing timer resolution issues (`hot-batch-size-prediction`)
 
-- 분류: `measurement`
-- 병목: `launch-overhead`, `measurement-error`
-- 사용 저장소: 1개
+- Category: `measurement`
+- Bottleneck: `launch-overhead`, `measurement-error`
+- Repositories: 1
 
-## 사례
+Also known as: Hot measurement predicts and increases the batch iteration count to fit the target time, removing timer-resolution problems
+
+## Cases
 
 ### [NVIDIA/nvbench](../../analyses/NVIDIA__nvbench.md)
 
-- 근거: [nvbench/detail/measure_hot.cu · predict_batch_size, grow_batch_size](https://github.com/NVIDIA/nvbench/blob/7ec2272b9199647f82f5021d74d545b2244678b9/nvbench/detail/measure_hot.cu)
-- 학습에 쓰는 법: 아주 짧은 커널은 여러 번 묶어 재고 반복 수로 나눈다
-- 함정: 콜드 샘플 수만큼 핫 최소 샘플 수를 올림(콜드가 이미 수렴한 경우)
+- Evidence: [nvbench/detail/measure_hot.cu · predict_batch_size, grow_batch_size](https://github.com/NVIDIA/nvbench/blob/7ec2272b9199647f82f5021d74d545b2244678b9/nvbench/detail/measure_hot.cu)
+- Use in training: Time very short kernels bundled several times and divide by the iteration count
+- Pitfalls: Raise the hot minimum sample count to the cold sample count (when cold has already converged)
 

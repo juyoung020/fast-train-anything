@@ -5,6 +5,7 @@ sim:
   decisions:
     - topic: Fusion and substepping
       rule: Keep per-env state in registers across substeps and fuse adjacent physics, contact, and reset stages into one kernel launch.
+      basic: B3
       techniques:
         - id: substeps-in-kernel
           when: step_fns runs multiple physics substeps per env step and intermediate state fits in registers.
@@ -14,6 +15,7 @@ sim:
           when: tfa sol shows launch latency dominating a chain of small sim kernels.
     - topic: Layout and table lookup
       rule: Align thread mapping with warp-coalesced state loads and stage hot tables in conflict-free shared memory.
+      basic: B7
       techniques:
         - id: table-interp-search
           when: dynamics evaluate aero, propulsion, or material tables that admit precomputed cell coefficients.
@@ -32,6 +34,7 @@ sim:
           when: an iterative linear or nonlinear solver reaches tolerance faster by refining a low-precision solve.
     - topic: Contact and constraint solvers
       rule: Keep contact and constraint work branchless, warm-started, and race-free across environments.
+      basic: B8
       techniques:
         - id: solver-warm-start
           when: iterative constraint or implicit solvers converge in fewer iterations from the prior step solution.
@@ -41,6 +44,7 @@ sim:
           when: a sparse subset of environments enters contact or active constraint solving.
     - topic: Launch shape and RNG
       rule: Fill at least one full GPU wave per kernel and key every reset or noise draw through fta_rng_call.
+      basic: B5
       techniques:
         - id: thread-per-entity
           when: each env state fits in registers and n_env fills the GPU on its own.
@@ -67,6 +71,7 @@ obs:
           when: slow sensors or derived observables update on a coarser cadence than physics.
     - topic: Layout and bandwidth
       rule: Write directly into [T, feature, env] rollout slots and cache block-shared constants in shared memory.
+      basic: B3
       techniques:
         - id: shared-memory-stencil-cache
           when: every thread in a block reads shared normalization stats, lookup tables, or static geometry.
@@ -76,6 +81,7 @@ obs:
           when: rollout obs_buf traffic dominates DRAM bandwidth and policy inputs accept bf16 within L1/L2 tolerance.
     - topic: Branchless resets and RNG
       rule: Select between stepped and reset state with masks driven by contract RNG draws inside the captured graph.
+      basic: B8
       techniques:
         - id: mask-instead-of-branch
           when: done flags select between stepped state and reset state on the GPU.
@@ -92,6 +98,7 @@ obs:
           when: observation builders apply fixed-size 3D rotations, quaternions, or frame transforms per env.
     - topic: Launch shape
       rule: Map one thread per environment for compact observations and hoist episode-constant setup out of the rollout loop.
+      basic: B5
       techniques:
         - id: thread-per-entity
           when: each env observation and reward computation stays register-resident.
@@ -134,6 +141,7 @@ policy:
           when: large fp32 layers run through gemm_lt and TF32 stays inside recorded low-precision tolerance.
     - topic: Tiling and launch shape
       rule: Specialize layer dimensions at compile time and choose tile shapes that fill full SM waves.
+      basic: B5
       techniques:
         - id: compile-time-dims
           when: network widths are fixed by the contract and template constants enable full loop unrolling.
@@ -143,6 +151,7 @@ policy:
           when: minibatch GEMMs leave partial last waves on the GPU.
     - topic: Register budget and async staging
       rule: Pipeline global-to-smem weight loads and cap register usage when occupancy falls.
+      basic: B3
       techniques:
         - id: multistage-async-copy-pipeline
           when: large-layer GEMMs overlap async global-to-smem copies with tensor-core math.
@@ -192,6 +201,7 @@ algo:
           when: prioritized or particle-based sampling runs on GPU using injected or Philox draws.
     - topic: Launch shape
       rule: Keep minibatch updates wide enough to fill full waves and reuse low-precision parameter copies across microbatches.
+      basic: B5
       techniques:
         - id: split-k-stream-k
           when: small minibatch reductions or updates leave SM wave tails idle.
@@ -216,6 +226,7 @@ runner:
           when: variable-sized batches map onto fixed-shape graph buckets with padded capacities.
     - topic: Stream overlap and transfers
       rule: Run periodic H2D and D2H transfers on side streams fenced by CUDA events so the compute stream stays continuous.
+      basic: B9
       techniques:
         - id: copy-compute-stream-overlap
           when: periodic metrics D2H or host input H2D runs on a dedicated stream guarded by events.
@@ -234,6 +245,7 @@ runner:
           when: irregular block workloads pull tiles dynamically from a persistent device grid.
     - topic: Wave balance and concurrency
       rule: Match launch grids to SM count so co-resident streams and wave tails keep SMs busy.
+      basic: B5
       techniques:
         - id: split-k-stream-k
           when: tfa sol reports high tail_pct on a dominant kernel.
@@ -256,6 +268,7 @@ datapath:
   decisions:
     - topic: Device-side aggregation
       rule: Reduce episode and step metrics on device inside the graph and copy compact summaries at the logging cadence.
+      basic: B2
       techniques:
         - id: postprocess-in-graph
           when: episode returns, lengths, and loss averages reduce on GPU before D2H staging.
@@ -265,6 +278,7 @@ datapath:
           when: the spec tracks only a subset of state fields, cutting D2H payload size.
     - topic: Pinned staging and async overlap
       rule: Transfer through a bounded ring of pinned host slots on a side stream and drain on a background thread.
+      basic: B9
       techniques:
         - id: pinned-host-staging
           when: staging metrics or checkpoints for asynchronous DMA at full PCIe bandwidth.
@@ -341,6 +355,7 @@ verify:
           when: iterative solves verify cleanly with a cheap fp64 residual correction pass.
     - topic: Measurement hygiene
       rule: Verify before timing, separate setup from steady state, and prune tuning spaces analytically.
+      basic: B6
       techniques:
         - id: wave-quantization-tile-select
           when: scoring tile shapes against SM count before trusting isolated kernel timings.

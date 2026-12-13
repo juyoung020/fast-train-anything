@@ -4,14 +4,14 @@ commit: 402b80e2fa2935f92b51e45e6b013360e280d62b
 analyzed: 2026-12-12
 domains: [aerodynamics, dataset]
 relevance: none
-summary: 풍동 공력 데이터를 단위·입출력 정의·설명이 붙은 CSV 확장 형식(AeroX)으로 교환하는 형식 정의와 파이썬 처리 클래스(aerox.py).
+summary: Format definition and Python handler class (aerox.py) for exchanging wind-tunnel aero data in an extended CSV format (AeroX) with units, I/O definitions and descriptions.
 speed_claims: []
 techniques: []
 verification:
   - kind: unit
     path: test_examples/test_polar.py
-    desc: 읽기·쓰기·단위·polar 예제 테스트
+    desc: Read/write/units/polar example tests
 benchmark_method: []
 anti_patterns: []
 notes:
-  - "성능 기법 없음. 공력 테이블을 학습 환경(비행 동역학)에 넣을 때 단위·입출력 열이 명시된 입력 형식으로만 의미"
+  - "No performance techniques. Only relevant as an input format with explicit units and I/O columns when feeding aero tables into a training environment (flight dynamics)"

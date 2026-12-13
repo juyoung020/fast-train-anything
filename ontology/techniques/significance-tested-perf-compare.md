@@ -1,15 +1,17 @@
-# 성능 비교에서 두 표본 평균 차를 z 검정(95%, 1.645)으로 유의성 판정, 실행 전 gc.collect 2회, git sha·diff·플랫폼 기록 (`significance-tested-perf-compare`)
+# Judge significance of the two-sample mean difference with a z-test (95%, 1.645) in perf comparisons; gc.collect twice before running; record git sha, diff, platform (`significance-tested-perf-compare`)
 
-- 분류: `measurement`
-- 병목: `measurement-error`
-- 사용 저장소: 1개
+- Category: `measurement`
+- Bottleneck: `measurement-error`
+- Repositories: 1
 
-## 사례
+Also known as: In performance comparison, judge the two-sample mean difference by a z-test (95%, 1.645), gc.collect twice before running, and record git sha, diff and platform
+
+## Cases
 
 ### [Pyomo/pyomo](../../analyses/Pyomo__pyomo.md)
 
-- 근거: [scripts/performance/compare.py · Result (z_threshold = 1.6448536269514722)](https://github.com/Pyomo/pyomo/blob/f5a9400141d36269810ce104f17e89fb9c95a912/scripts/performance/compare.py), [scripts/performance/main.py · getProjectInfo / getRunInfo / pytest_runtest_call (gc.collect)](https://github.com/Pyomo/pyomo/blob/f5a9400141d36269810ce104f17e89fb9c95a912/scripts/performance/main.py)
-- 학습에 쓰는 법: 학습 스텝 속도 개선 판정을 단일 측정이 아니라 반복 표본의 유의성으로
+- Evidence: [scripts/performance/compare.py · Result (z_threshold = 1.6448536269514722)](https://github.com/Pyomo/pyomo/blob/f5a9400141d36269810ce104f17e89fb9c95a912/scripts/performance/compare.py), [scripts/performance/main.py · getProjectInfo / getRunInfo / pytest_runtest_call (gc.collect)](https://github.com/Pyomo/pyomo/blob/f5a9400141d36269810ce104f17e89fb9c95a912/scripts/performance/main.py)
+- Use in training: Judge training-step speed improvements by the significance of repeated samples, not a single measurement
 
 ```
 #      stdev(x)**2 / card(x)  +  stdev(y)**2 / card(y) )

@@ -4,22 +4,22 @@ commit: 0d26c2e4415ab0d0af5a6bfae301275c608d46b4
 analyzed: 2026-12-12
 domains: [gpu-kernels, gpu-programming]
 relevance: core
-summary: 'Ampere 텐서코어 HGEMM을 WMMA API와 mma.sync PTX 두 갈래로 단계별 구현(naive→base→padding/permuted→async→pg2s→ps2r→stage2/3/4). 256x128 블록, 64x64 워프 타일, cp.async.cg 16B, 순열(XOR) smem 배치, ldmatrix x4, 레지스터 이중 버퍼, 3단 파이프라인, 블록 지그재그(swizzle) 그리드, 워프 안 지그재그 mma 순서.'
+summary: 'Ampere tensor-core HGEMM implemented step by step in two tracks, WMMA API and mma.sync PTX (naive->base->padding/permuted->async->pg2s->ps2r->stage2/3/4). 256x128 blocks, 64x64 warp tiles, cp.async.cg 16B, permuted (XOR) smem layout, ldmatrix x4, register double buffering, 3-stage pipeline, block zigzag (swizzle) grid, zigzag mma order within a warp.'
 speed_claims:
   - quote: "the current performance between 256 to 16384 dimensions is not less than 95% of the performance of cublas"
     source: README.md
     hardware: RTX 3090 / A100 / RTX A6000
     precision: fp16
     scale: "M=N=K 256~16384"
-    step_definition: "HGEMM 1회"
+    step_definition: "One HGEMM"
     value: 0.95
-    unit: "cuBLAS 대비 비율(하한)"
+    unit: "Ratio vs cuBLAS (lower bound)"
     normalized: null
-    caveats: ["FP16 누산(mma ...f16.f16.f16.f16) — fp32 누산 cuBLAS와 정밀도 조건 다름"]
+    caveats: ["FP16 accumulation (mma ...f16.f16.f16.f16) - different precision conditions from fp32-accumulating cuBLAS"]
 techniques:
   - id: multistage-async-copy-pipeline
     new: false
-    name: cp.async.cg 16B 전역→smem 비동기 복사 + K_STAGE(2~4)단 링 + commit/wait_group
+    name: cp.async.cg 16B global->smem async copy + K_STAGE (2-4) stage ring + commit/wait_group
     category: async-pipelining
     bottlenecks: [latency-bound, memory-bandwidth]
     evidence:
@@ -36,29 +36,29 @@ techniques:
       CP_ASYNC_COMMIT_GROUP();
       smem_store_idx = (smem_store_idx + 1) % K_STAGE;
     effect: null
-    pitfalls: [".cg는 L1 우회(스트리밍), .ca는 L1 캐시 — 재사용 없는 GEMM 타일은 .cg", "L2::128B 프리페치 힌트는 CUDA 11.4+ 매크로 분기"]
-    training_use: 큰 배치 정책 GEMM·관측 인코더에서 다음 K 타일 적재를 계산과 겹친다
+    pitfalls: [".cg bypasses L1 (streaming), .ca caches in L1 - use .cg for GEMM tiles with no reuse", "L2::128B prefetch hint is behind a CUDA 11.4+ macro branch"]
+    training_use: Overlap loading the next K tile with compute in large-batch policy GEMMs and observation encoders
   - id: smem-swizzle-bank-conflict
     new: false
-    name: smem 행마다 16B 청크 위치를 순열(XOR식)로 바꿔 ldmatrix 뱅크 충돌 제거(WMMA는 패딩)
+    name: Permute (XOR) the 16B chunk position per smem row to eliminate ldmatrix bank conflicts (WMMA uses padding)
     category: memory-layout
     bottlenecks: [instruction-throughput, latency-bound]
     evidence:
       - path: src/mma/mma_async_stage3.cu
-        symbol: "A_smem_lane_addr (CHUNK_COPY_LINE_LANES, SMEM_BANK_ROWS 순열)"
+        symbol: "A_smem_lane_addr (CHUNK_COPY_LINE_LANES, SMEM_BANK_ROWS permutation)"
       - path: src/wmma/wmma_padding.cu
-        symbol: padding 변형
+        symbol: padding variant
     excerpt: |
       uint32_t A_smem_lane_addr = __cvta_generic_to_shared(&smem[A_smem_idx][0]) +
           ((lane_id % CHUNK_COPY_LINE_LANES +
             (A_smem_idx % (CHUNK_COPY_LINE_LANES * SMEM_BANK_ROWS)) / SMEM_BANK_ROWS) %
            CHUNK_COPY_LINE_LANES) * THREAD_COPY_BYTES;
     effect: null
-    pitfalls: ["패딩은 smem 낭비·정렬 깨짐, 순열은 smem 그대로 — mma PTX 쪽은 순열 채택", "적재(cp.async)와 읽기(ldmatrix)가 같은 순열식을 써야 함"]
-    training_use: smem에 올린 상태·가중치 타일을 워프가 열 방향으로 읽을 때 뱅크 충돌 없는 배치
+    pitfalls: ["Padding wastes smem and breaks alignment, permutation keeps smem size - the mma PTX track uses permutation", "Loads (cp.async) and reads (ldmatrix) must use the same permutation formula"]
+    training_use: Bank-conflict-free layout when warps read smem-resident state/weight tiles column-wise
   - id: tensor-core-mma-fragments
     new: false
-    name: ldmatrix.x4로 smem→레지스터 fragment, mma.sync.m16n8k16 직접 발행
+    name: ldmatrix.x4 for smem->register fragments, issue mma.sync.m16n8k16 directly
     category: tensor-cores
     bottlenecks: [tensor-core-underuse, instruction-throughput]
     evidence:
@@ -68,25 +68,25 @@ techniques:
       asm volatile("ldmatrix.sync.aligned.x4.m8n8.shared.b16 {%0, %1, %2, %3}, [%4];\n" ...);
       asm volatile("mma.sync.aligned.m16n8k16.row.col.f16.f16.f16.f16 {%0, %1}, {%2, %3, %4, %5}, {%6, %7}, {%8, %9};\n" ...);
     effect: null
-    pitfalls: ["f16 누산은 큰 K에서 정밀도 손실 — 학습에는 f32 누산(.f32.f16.f16.f32) 사용"]
-    training_use: WMMA보다 fragment 배치를 직접 통제해 레지스터 재사용·이중 버퍼를 가능하게
+    pitfalls: ["f16 accumulation loses precision at large K - use f32 accumulation (.f32.f16.f16.f32) for training"]
+    training_use: Control fragment layout directly (vs WMMA) to enable register reuse and double buffering
   - id: register-double-buffer-ps2r
     new: false
-    name: smem→레지스터 적재도 2단(RA/RB[reg_load_idx]) 이중 버퍼로 mma와 겹치기
+    name: Double-buffer smem->register loads in 2 stages (RA/RB[reg_load_idx]) to overlap with mma
     category: async-pipelining
     bottlenecks: [latency-bound, register-pressure]
     evidence:
       - path: src/mma/mma_async_pg2s_ps2r.cu
-        symbol: ps2r 변형
+        symbol: ps2r variant
       - path: src/mma/mma_async_stage3.cu
         symbol: "RA[reg_load_idx][i] / RB[reg_load_idx][j_s]"
     excerpt: null
     effect: null
-    pitfalls: ["레지스터 2배 — 워프 타일 64x64 기준 누산기 RC[4][8][2]와 합쳐 상한 확인"]
-    training_use: 커널 안 내부 k 루프에서 다음 fragment 적재를 현재 mma와 겹침
+    pitfalls: ["Doubles registers - check the limit together with accumulators RC[4][8][2] for a 64x64 warp tile"]
+    training_use: Overlap loading the next fragment with the current mma in the inner k loop of a kernel
   - id: serpentine-mma-order
     new: false
-    name: 워프 안 mma 타일 순회를 행마다 좌우 지그재그로(레지스터 B fragment 재사용)
+    name: Traverse mma tiles within a warp in a left-right zigzag per row (reuses register B fragments)
     category: registers-occupancy
     bottlenecks: [register-pressure, instruction-throughput]
     evidence:
@@ -98,11 +98,11 @@ techniques:
           HMMA16816(RC[i][j_s][0], RC[i][j_s][1], RA[..][i][0], ..., RB[..][j_s][0], RB[..][j_s][1], ...);
       }
     effect: null
-    pitfalls: ["효과 수치 미발표 — 추정: 행 경계에서 같은 B fragment를 연달아 써 레지스터 뱅크·재적재를 줄임"]
-    training_use: 레지스터 타일 외적 루프 순서를 지그재그로 바꾸는 무비용 요령
+    pitfalls: ["No published effect numbers - estimate: reusing the same B fragment back to back at row boundaries reduces register bank pressure and reloads"]
+    training_use: Zero-cost trick of zigzagging the outer-product loop order of register tiles
   - id: l2-tile-rasterization-swizzle
     new: false
-    name: 그리드 z축으로 열 띠를 나누고 짝수/홀수 띠 행 방향을 뒤집는 블록 스위즐(L2 적중)
+    name: Block swizzle that splits column strips along grid z and flips row direction on even/odd strips (L2 hits)
     category: cache-blocking
     bottlenecks: [cache-miss]
     evidence:
@@ -113,16 +113,16 @@ techniques:
           (blockIdx.z % 2) ? ((gridDim.y - blockIdx.y - 1) * BLOCK_COL_TILES) : (blockIdx.y * BLOCK_COL_TILES);
       dim3 grid(BLOCK_STRIDE, div_ceil(M, BLOCK_ROWS), div_ceil(N, BLOCK_COLS * BLOCK_STRIDE));
     effect: null
-    pitfalls: ["BLOCK_STRIDE=16 고정 — GPU·크기별 튜닝 필요"]
-    training_use: 큰 GEMM 블록 발사 순서를 띠 단위로 묶어 동시 실행 블록이 같은 A행을 공유
+    pitfalls: ["BLOCK_STRIDE=16 is fixed - needs tuning per GPU and size"]
+    training_use: Group large-GEMM block launch order into strips so concurrently running blocks share the same A rows
 verification:
   - kind: reference-parity
     path: src/common/tester.h
-    desc: cuBLAS tensor op 결과(cublas_tensor_op.cu)와 비교하는 테스터
+    desc: Tester comparing against cuBLAS tensor op results (cublas_tensor_op.cu)
 benchmark_method:
-  - cuda_timer.h(cudaEvent)로 반복 측정, tools/performance로 크기별 처리량 그래프
+  - Repeated timing with cuda_timer.h (cudaEvent), per-size throughput plots via tools/performance
 anti_patterns:
-  - desc: FP16 누산 결과를 fp32 누산 cuBLAS와 "95% 이상"으로 비교 — 정밀도 조건이 다른 비교
-    evidence: src/common/ptx.h (HMMA16816 f16 누산)
+  - desc: Compares FP16-accumulated results with fp32-accumulating cuBLAS at "95% or better" - comparison under different precision conditions
+    evidence: src/common/ptx.h (HMMA16816 f16 accumulation)
 notes:
-  - "README 최적화 목록: Tiling 256x128/64x64, Coalescing, Data Reuse, Async Copy, Bank Conflict(padding/permuted), L2 swizzle, Register Reuse(Right Left Right Left), Pg2s, Ps2r, Stage"
+  - "README optimization list: Tiling 256x128/64x64, Coalescing, Data Reuse, Async Copy, Bank Conflict(padding/permuted), L2 swizzle, Register Reuse(Right Left Right Left), Pg2s, Ps2r, Stage"

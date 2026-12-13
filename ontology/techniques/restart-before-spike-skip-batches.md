@@ -1,13 +1,15 @@
-# 손실 급등 시 약 100 스텝 전 체크포인트로 돌아가 200~500 배치 건너뜀(비트 결정성 전제) (`restart-before-spike-skip-batches`)
+# On a loss spike roll back to a checkpoint about 100 steps earlier and skip 200-500 batches (assumes bitwise determinism) (`restart-before-spike-skip-batches`)
 
-- 분류: `training-loop`
-- 병목: `correctness-risk`
-- 사용 저장소: 1개
+- Category: `training-loop`
+- Bottleneck: `correctness-risk`
+- Repositories: 1
 
-## 사례
+Also known as: On a loss spike, return to a checkpoint about 100 steps earlier and skip 200-500 batches (assuming bitwise determinism)
+
+## Cases
 
 ### [ref/google](../../analyses/ref__google.md)
 
-- 근거: [https://arxiv.org/abs/2204.02311 · Section 5 Training Instability](https://arxiv.org/abs/2204.02311)
-- 학습에 쓰는 법: 불안정 대응
+- Evidence: [https://arxiv.org/abs/2204.02311 · Section 5 Training Instability](https://arxiv.org/abs/2204.02311)
+- Use in training: Response to instability
 

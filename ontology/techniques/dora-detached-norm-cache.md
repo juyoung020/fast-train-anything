@@ -1,17 +1,19 @@
-# DoRA 가중치 열 노름을 기울기 그래프에서 떼고 캐시 (`dora-detached-norm-cache`)
+# Detach DoRA weight column norms from the gradient graph and cache them (`dora-detached-norm-cache`)
 
-- 분류: `memory-saving`
-- 병목: `activation-memory`, `compute-bound`
-- 사용 저장소: 1개
+- Category: `memory-saving`
+- Bottleneck: `activation-memory`, `compute-bound`
+- Repositories: 1
 
-## 사례
+Also known as: Detach DoRA weight column norm from the gradient graph and cache it
+
+## Cases
 
 ### [huggingface/peft](../../analyses/huggingface__peft.md)
 
-- 근거: [src/peft/tuners/lora/dora.py · DoraLinearLayer.forward](https://github.com/huggingface/peft/blob/4461435226634ddd12b788d5a28cad6cb0f9c412/src/peft/tuners/lora/dora.py), [src/peft/tuners/lora/dora.py · cache_decorator](https://github.com/huggingface/peft/blob/4461435226634ddd12b788d5a28cad6cb0f9c412/src/peft/tuners/lora/dora.py)
-- 학습에 쓰는 법: 크기·방향 분해 어댑터에서 노름을 상수 취급해 역전파 비용과 메모리를 줄인다(DoRA 논문 4.3절)
-- 함정: lora_B.weight @ lora_A.weight 는 FSDP 에서 오류 → 단위행렬을 모듈에 통과시켜 가중치 곱을 얻음
-- 함정: base_result 를 재사용하려면 bias 를 빼고 다시 써야 함
+- Evidence: [src/peft/tuners/lora/dora.py · DoraLinearLayer.forward](https://github.com/huggingface/peft/blob/4461435226634ddd12b788d5a28cad6cb0f9c412/src/peft/tuners/lora/dora.py), [src/peft/tuners/lora/dora.py · cache_decorator](https://github.com/huggingface/peft/blob/4461435226634ddd12b788d5a28cad6cb0f9c412/src/peft/tuners/lora/dora.py)
+- Use in training: Treat the norm as a constant in magnitude/direction-decomposed adapters to cut backward cost and memory (DoRA paper sec. 4.3)
+- Pitfalls: lora_B.weight @ lora_A.weight errors under FSDP → pass an identity matrix through the module to get the weight product
+- Pitfalls: To reuse base_result, bias must be subtracted and re-added
 
 ```
 weight_norm = weight_norm.detach()

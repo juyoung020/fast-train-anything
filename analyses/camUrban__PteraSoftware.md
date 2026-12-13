@@ -1,30 +1,30 @@
 # camUrban/PteraSoftware
 
-## 개요
-날갯짓 비행용 VLM/UVLM 파이썬 패키지. 핵심은 Numba `@njit(cache=True, parallel=True)` Biot-Savart 커널과 **커널 호출 단위 스레드 수 관리**. relevance: partial (CPU 스레드 동기화 비용 관리 사례로 가치).
+## Overview
+A VLM/UVLM Python package for flapping flight. The core is the Numba `@njit(cache=True, parallel=True)` Biot-Savart kernel and **thread-count management per kernel call**. relevance: partial (valuable as an example of managing CPU thread synchronization cost).
 
-## 속도 주장
-| 출처 | 내용 |
+## Speed claims
+| Source | Content |
 |---|---|
-| README | 정상 대부분 1초 미만, 비정상 1분 미만 |
-| solver_run_time.csv (Ryzen 9 9950X) | 5.2.0 vs 5.1.0: 4E12 평가 UVLM 1,614 s(1.11배), 작은 정상 2E05 평가 0.0054 s(0.80배, 회귀) |
+| README | Most steady runs under 1 second, unsteady under 1 minute |
+| solver_run_time.csv (Ryzen 9 9950X) | 5.2.0 vs 5.1.0: 4E12-evaluation UVLM 1,614 s (1.11x), small steady 2E05 evaluations 0.0054 s (0.80x, regression) |
 
-## 기법
-1. **GRAIN=10,000 평가/스레드** — `threads_for_launch`: 작은 호출은 단일 스레드, 점 개수 상한. 호출 전후 `numba.set_num_threads` 설정·복원.
-2. **풀 폭 3/4 상한** — 전 코어 사용 시 배경 작업 하나가 closing barrier 를 지연(주석: 비유휴 조건 전부 최속).
-3. **workqueue 레이어 경고** — TBB/OpenMP 없으면 모든 호출에 큰 고정 비용.
-4. **점별 카운터 후 직렬 합산** — prange 안 경합 제거.
-5. **불변량 직렬 사전 패스** — 와류별 c1, c2 를 병렬 루프 밖으로; free-flight sub-iteration 은 wake 유도속도를 스텝당 1회 계산 후 재사용.
-6. **스텝별 wake 배열 사전 할당**, 7. **내용 해시 JSON 풀이 캐시**(스키마 버전 10).
-8. **벤치 출처 기록**: 출시일 스택 재구성, 동일 호스트만, headline 평균 금지.
+## Techniques
+1. **GRAIN=10,000 evaluations/thread**: `threads_for_launch`: small calls are single-threaded, with a cap on the number of points. `numba.set_num_threads` is set and restored around the call.
+2. **Pool width capped at 3/4**: using all cores lets one background task delay the closing barrier (comment: fastest under all non-idle conditions).
+3. **workqueue layer warning**: without TBB/OpenMP every call carries a large fixed cost.
+4. **Per-point counters then serial summation**: removes contention inside prange.
+5. **Invariant serial pre-pass**: per-vortex c1 and c2 moved outside the parallel loop; free-flight sub-iterations compute wake induced velocities once per step and reuse them.
+6. **Preallocate wake arrays per step**, 7. **content-hash JSON solution cache** (schema version 10).
+8. **Benchmark provenance recorded**: stack reconstructed at release date, same host only, no headline averages.
 
-## 검증
-CI 단위 테스트 + NUMBA_JIT_COVERAGE, Katz-Plotkin 교재 재현, Yeo 2011 실험 대조.
+## Verification
+CI unit tests + NUMBA_JIT_COVERAGE, reproduction of the Katz-Plotkin textbook, comparison with Yeo 2011 experiments.
 
-## 반면교사
-작은 구성 회귀(0.80배)는 평균만 보면 묻힘 — 구성별 차트로 드러남. 추정: 매 스텝 조밀 `np.linalg.solve`.
+## Anti-patterns
+The small-configuration regression (0.80x) would be buried by looking only at the mean; it is revealed by per-configuration charts. Estimated: dense `np.linalg.solve` every step.
 
-## 출처
+## Sources
 - https://github.com/camUrban/PteraSoftware/blob/1c7b09f84910baf851b4d4d471c71c6f7be6f5e0/pterasoftware/_aerodynamics_functions.py
 - https://github.com/camUrban/PteraSoftware/blob/1c7b09f84910baf851b4d4d471c71c6f7be6f5e0/pterasoftware/_unsteady_ring_vortex_lattice_method.py
 - https://github.com/camUrban/PteraSoftware/blob/1c7b09f84910baf851b4d4d471c71c6f7be6f5e0/pterasoftware/_convergence_cache.py

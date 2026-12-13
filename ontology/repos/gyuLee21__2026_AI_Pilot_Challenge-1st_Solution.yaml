@@ -4,24 +4,24 @@ commit: 6c315a2e54b51b20bebc4f6ef5f8dd2199d063ac
 analyzed: 2026-12-12
 domains: [flight-dynamics, rl-env, gpu-simulation, rl-algorithm, mpc]
 relevance: core
-summary: 2026 AI Pilot Challenge 1위 해법. JSBSim F-16 을 C 로 코드 생성해 CUDA 로 포팅(FP64, 스레드=기체), 관측·보상 융합 커널, IC 풀 리셋, 레지스터 상한 스윕으로 RTX 3070 Ti 에서 4,800만 env-step/s. PPO+PFSP 리그 학습과 C++ 축소 예측기 기반 CEM MPC 하이브리드, MLP 크기는 지연 p99 게이트를 둔 제한 탐색으로 고름.
+summary: 1st-place solution of the 2026 AI Pilot Challenge. Code-generates the JSBSim F-16 to C and ports it to CUDA (FP64, thread = aircraft), with fused observation/reward kernels, IC-pool resets and register-cap sweeps reaching 48M env-steps/s on an RTX 3070 Ti. PPO+PFSP league training plus a CEM MPC hybrid on a reduced C++ predictor; MLP size chosen via constrained search with a p99 latency gate.
 speed_claims:
   - quote: "48M env-steps/s (262,144 envs, FP64, RTX 3070 Ti)"
     source: work/seed_repo_notes/gyuLee21__2026_AI_Pilot_Challenge-1st_Solution.md
     hardware: RTX 3070 Ti
     precision: fp64
     scale: "262,144 env"
-    step_definition: "60 Hz 한 스텝(물리 서브스텝 포함) × env 수"
+    step_definition: "one 60 Hz step (incl. physics substeps) x env count"
     value: 48000000
     unit: env-steps/s
-    normalized: "0.8 M 기체-초/s"
-    caveats: ["벤치 루프 안에 states.copy_ 가 들어 있음", "관측·보상 제외 순수 FDM"]
+    normalized: "0.8 M aircraft-seconds/s"
+    caveats: ["states.copy_ is inside the bench loop", "pure FDM excluding observation and reward"]
   - quote: "register cap 255 -> 96: occupancy 17% -> 42%, +24% throughput"
     source: cuda_fdm/tests/profile_regcap.py
     hardware: RTX 3070 Ti
     precision: fp64
     scale: "262,144 env"
-    step_definition: "FDM 커널 처리량"
+    step_definition: "FDM kernel throughput"
     value: 1.24
     unit: x
     normalized: null
@@ -31,37 +31,37 @@ speed_claims:
     hardware: RTX 3070 Ti
     precision: fp64
     scale: "4096 env"
-    step_definition: "env.step 한 번(물리+관측+보상)"
+    step_definition: "one env.step (physics+observation+reward)"
     value: 13.6
     unit: x
     normalized: null
-    caveats: ["비교 기준은 텐서 연산 여러 개로 된 이전 파이썬 관측 경로"]
+    caveats: ["baseline is the previous Python observation path made of many tensor ops"]
   - quote: "FP32 option 7.3x faster than FP64, 43 ft drift over 6 s"
     source: cuda_fdm/tests/cuda_rt.py
     hardware: RTX 3070 Ti
     precision: fp32
     scale: "262,144 env"
-    step_definition: "FDM 커널"
+    step_definition: "FDM kernel"
     value: 7.3
     unit: x
     normalized: null
-    caveats: ["절대 ECI 좌표라 FP32 에서 6 s 에 43 ft 표류 — 제출은 FP64"]
+    caveats: ["absolute ECI coordinates drift 43 ft in 6 s under FP32; submission uses FP64"]
 techniques:
   - id: codegen-from-model
     new: false
-    name: JSBSim XML 기체 모델을 C 헤더(__constant__ double 표)로 생성해 CUDA 커널에 포함
+    name: Generate C headers (__constant__ double tables) from the JSBSim XML aircraft model and include them in the CUDA kernel
     category: codegen
     bottlenecks: [developer-time, correctness-risk]
     evidence:
       - path: cuda_fdm/gen/gen_c_fdm.py
-        symbol: f16_gen.cuh 생성
+        symbol: f16_gen.cuh generation
     excerpt: null
     effect: null
-    pitfalls: ["생성 결과는 호스트 C 와 비교해 0 ft 일치 확인"]
-    training_use: 비행 모델이 바뀌어도 생성기를 다시 돌려 GPU 시뮬을 손 포팅 없이 갱신.
+    pitfalls: ["generated output verified against host C with 0 ft difference"]
+    training_use: When the flight model changes, rerun the generator to update the GPU sim without hand porting.
   - id: thread-per-entity
     new: false
-    name: CUDA 스레드 하나가 기체 하나의 6 자유도 스텝 전체를 계산
+    name: One CUDA thread computes an entire 6-DoF step for one aircraft
     category: kernel-structure
     bottlenecks: [launch-overhead]
     evidence:
@@ -69,11 +69,11 @@ techniques:
         symbol: fdm_step_batch
     excerpt: null
     effect: null
-    pitfalls: ["FdmState 가 808 B AoS 라 비병합 접근 — SoA 로 바꾸지 않음"]
-    training_use: 수십만 env 를 한 커널로 돌리는 기본 구조.
+    pitfalls: ["FdmState is 808 B AoS so access is uncoalesced; not converted to SoA"]
+    training_use: Base structure for running hundreds of thousands of envs in one kernel.
   - id: register-cap-sweep
     new: false
-    name: 최대 레지스터 수 255→96 스윕으로 점유율 17→42 %, 처리량 +24 %
+    name: Sweep max registers 255→96, occupancy 17→42 %, throughput +24 %
     category: registers-occupancy
     bottlenecks: [register-pressure, low-occupancy]
     evidence:
@@ -83,11 +83,11 @@ techniques:
         symbol: CU_JIT_MAX_REGISTERS
     excerpt: null
     effect: {claim: "+24% throughput, occupancy 17% -> 42%", source: cuda_fdm/tests/profile_regcap.py, conditions: "RTX 3070 Ti, FP64"}
-    pitfalls: ["너무 낮추면 스필로 다시 느려짐 — 스윕으로 정점 찾기"]
-    training_use: 큰 물리 커널은 레지스터 상한을 스윕해 점유율·스필 균형점을 찾는다.
+    pitfalls: ["going too low slows down again from spills; find the peak by sweeping"]
+    training_use: For large physics kernels sweep the register cap to find the occupancy/spill balance.
   - id: ptx-once-driver-jit-regcap
     new: false
-    name: PTX 는 한 번만 만들고 드라이버 JIT 옵션(CU_JIT_MAX_REGISTERS)만 바꿔 레지스터 상한별 모듈 로드
+    name: Build PTX once and only change the driver JIT option (CU_JIT_MAX_REGISTERS) to load modules per register cap
     category: jit-compilation
     bottlenecks: [recompilation, developer-time]
     evidence:
@@ -95,25 +95,25 @@ techniques:
         symbol: "cuModuleLoadDataEx + CU_JIT_MAX_REGISTERS"
     excerpt: null
     effect: null
-    pitfalls: ["추정: 드라이버 JIT 결과는 PTX→SASS 단계라 NVRTC 재컴파일보다 짧다"]
-    training_use: 레지스터 상한·점유율 스윕을 매 값마다 NVRTC 재컴파일 없이 빠르게 돌린다.
+    pitfalls: ["inferred: driver JIT is only the PTX→SASS stage, so shorter than NVRTC recompilation"]
+    training_use: Run register-cap/occupancy sweeps quickly without NVRTC recompiling for each value.
   - id: fused-obs-reward-reset
     new: false
-    name: 관측·보상·종료 판정을 커널 하나로 융합(텐서 연산 수십 개 대체)
+    name: Fuse observation, reward and termination into one kernel (replacing dozens of tensor ops)
     category: kernel-fusion
     bottlenecks: [launch-overhead, memory-roundtrip, python-overhead]
     evidence:
       - path: cuda_fdm/gen/obs_kernel.cu
         symbol: obs_reward kernel
       - path: cuda_fdm/tests/obs_reward_val.py
-        symbol: CPU 대조 1e-13
+        symbol: CPU match 1e-13
     excerpt: null
     effect: {claim: "RL step 3.68 ms vs ~50 ms (13.6x)", source: cuda_fdm/gen/obs_kernel.cu, conditions: "4096 env"}
-    pitfalls: ["CPU 참조 구현과 1e-13 대조를 테스트로 유지"]
-    training_use: 시뮬보다 관측·보상 계산이 더 오래 걸리는 경우가 많다 — 함께 커널로 융합.
+    pitfalls: ["keep the 1e-13 comparison against the CPU reference as a test"]
+    training_use: Observation/reward computation often takes longer than the sim; fuse them into kernels together.
   - id: ic-pool-masked-reset
     new: false
-    name: 초기조건 풀을 미리 만들어 두고 끝난 env 만 인덱스 gather 로 리셋
+    name: Prebuild an initial-condition pool and reset only finished envs via index gather
     category: gpu-residency
     bottlenecks: [host-sync, python-overhead]
     evidence:
@@ -121,11 +121,11 @@ techniques:
         symbol: _ensure_ic_pool
     excerpt: null
     effect: null
-    pitfalls: ["첫 리셋은 아직 nonzero().tolist() 호스트 동기화가 남아 있음"]
-    training_use: 리셋을 GPU 안에서 gather 로 처리해 rollout 중 호스트 왕복 제거.
+    pitfalls: ["first reset still has a nonzero().tolist() host sync"]
+    training_use: Handle resets via gather on GPU to remove host round trips during rollout.
   - id: staggered-episode-start
     new: false
-    name: 에피소드 시작 시각을 최대 256 스텝 엇갈려 리셋이 한꺼번에 몰리지 않게
+    name: Stagger episode start times by up to 256 steps so resets do not bunch up
     category: training-loop
     bottlenecks: [load-imbalance, sample-efficiency]
     evidence:
@@ -134,10 +134,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 동시 리셋 몰림과 배치 내 상관을 줄인다.
+    training_use: Reduce simultaneous reset spikes and within-batch correlation.
   - id: hotloop-dead-compute-removal
     new: false
-    name: 핫 루프에서 쓰이지 않는 계산을 지우고 결과가 바뀌지 않는지 계약 테스트
+    name: Remove computations unused in the hot loop, with contract tests ensuring results do not change
     category: verification
     bottlenecks: [correctness-risk]
     evidence:
@@ -146,10 +146,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 속도 정리 후에도 관측·보상이 같은지 고정 테스트로 지킨다.
+    training_use: Guard with fixed tests that observations/rewards stay the same after speed cleanups.
   - id: fma-control
     new: false
-    name: --fmad=false 로 GPU 결과를 호스트 C 와 비트 수준 일치
+    name: --fmad=false for bit-level match of GPU results with host C
     category: precision
     bottlenecks: [correctness-risk]
     evidence:
@@ -157,11 +157,11 @@ techniques:
         symbol: "--fmad=false"
     excerpt: null
     effect: null
-    pitfalls: ["FMA 를 끄면 약간 느려짐"]
-    training_use: 포팅 검증 단계에선 FMA 를 꺼 호스트와 0 오차 대조, 이후 켜서 비교.
+    pitfalls: ["disabling FMA is slightly slower"]
+    training_use: During port validation disable FMA for zero-error comparison with host, then enable and compare.
   - id: gpu-resident-rollout
     new: false
-    name: PPO rollout 버퍼를 GPU 에 미리 할당해 env 와 학습 사이 복사 없음
+    name: Preallocate the PPO rollout buffer on GPU, no copies between env and training
     category: gpu-residency
     bottlenecks: [pcie-transfer, host-sync]
     evidence:
@@ -170,10 +170,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 4096 env × 64 스텝 rollout 을 GPU 상주 버퍼로.
+    training_use: 4096 envs x 64-step rollouts in a GPU-resident buffer.
   - id: shifted-warm-start-mpc
     new: false
-    name: 10 Hz 재계획 CEM MPC — 이전 분포를 0.1 s 밀어 시작, 기동 라이브러리 시드, 엘리트 평균·분산 2회 갱신, C++ 축소 예측기
+    name: 10 Hz replanning CEM MPC; start from the previous distribution shifted by 0.1 s, seed with a maneuver library, update elite mean/variance twice, reduced C++ predictor
     category: warm-start-continuation
     bottlenecks: [iteration-count, wallclock-eval-cost, tail-latency]
     evidence:
@@ -183,11 +183,11 @@ techniques:
         symbol: reduced predictor
     excerpt: null
     effect: null
-    pitfalls: ["상대기 외삽은 지수 감쇠 — 먼 미래 예측은 믿지 않음"]
-    training_use: 정책과 함께 쓰는 샘플링 MPC 는 분포 이동 warm start 와 네이티브 축소 모델로 실시간(16.67 ms) 안에 맞춘다.
+    pitfalls: ["opponent extrapolation decays exponentially; far-future predictions are not trusted"]
+    training_use: Sampling MPC used alongside the policy fits real time (16.67 ms) via shifted-distribution warm start and a native reduced model.
   - id: latency-gated-model-size-search
     new: false
-    name: MLP 깊이 먼저·너비 나중 제한 탐색, 1 CPU 스레드 p99<50 ms·max<100 ms 를 통과한 크기만 후보, 보류 시드로 평가
+    name: Constrained search of MLP depth first then width; only sizes passing 1 CPU thread p99<50 ms and max<100 ms are candidates, evaluated on held-out seeds
     category: hyperparameter-optimization
     bottlenecks: [tail-latency, wallclock-eval-cost]
     evidence:
@@ -195,11 +195,11 @@ techniques:
         symbol: bounded depth-then-width search
     excerpt: null
     effect: null
-    pitfalls: ["시드 0/1/2 × 800 이터 — 조건부로만 384 너비 추가"]
-    training_use: 추론 시간 제한이 있는 대회·실시간 제어는 지연 게이트를 먼저 걸고 그 안에서 크기 탐색.
+    pitfalls: ["seeds 0/1/2 x 800 iterations; 384 width added only conditionally"]
+    training_use: For competitions/real-time control with inference time limits, apply a latency gate first and search sizes within it.
   - id: compute-budget-profile-ladder
     new: false
-    name: 계획 시간이 예산을 넘으면 더 가벼운 후보 수 프로필로 내리고, 예산 45 % 미만이면 다시 올리는 적응형 MPC 부하 조절
+    name: Adaptive MPC load control; drop to a lighter candidate-count profile when planning time exceeds budget, raise again when under 45 % of budget
     category: convergence-control
     bottlenecks: [tail-latency]
     evidence:
@@ -212,28 +212,28 @@ techniques:
       elif elapsed_ms < 0.45 * budget and self._profile_index > 0:
           self._profile_index -= 1
     effect: null
-    pitfalls: ["올림·내림 문턱을 비대칭(100 %·45 %)으로 두어 진동 방지"]
-    training_use: 고정 제어 주기(예 16.67 ms) 안에 넣어야 하는 온라인 계획·탐색은 측정 시간으로 샘플 수를 자동 조절한다.
+    pitfalls: ["asymmetric up/down thresholds (100 %, 45 %) prevent oscillation"]
+    training_use: Online planning/search that must fit a fixed control period (e.g. 16.67 ms) auto-adjusts sample count from measured time.
 verification:
   - kind: golden-trajectory
     path: cuda_fdm/tests/regression_test.py
-    desc: JSBSim 원본과 6 s 기동 0.036 ft, GPU 대 호스트 C 0 ft
+    desc: 0.036 ft vs original JSBSim over a 6 s maneuver, 0 ft GPU vs host C
   - kind: reference-parity
     path: cuda_fdm/tests/obs_reward_val.py
-    desc: 융합 관측·보상 커널을 CPU 구현과 1e-13 대조
+    desc: Fused observation/reward kernel compared with CPU implementation at 1e-13
   - kind: unit
     path: cuda_fdm/tests/val_aero.py
-    desc: 공력·FCS·가속도·유한성(val_fcs, val_accel, finite_checks) 검사
+    desc: Aero, FCS, acceleration and finiteness checks (val_fcs, val_accel, finite_checks)
 benchmark_method:
-  - "profile_kernel.py 로 점유율·레지스터 측정, profile_regcap.py 로 상한별 처리량"
-  - "262,144 env 고정 스텝 수 처리량(벤치 루프에 states.copy_ 포함)"
+  - "profile_kernel.py measures occupancy and registers, profile_regcap.py throughput per cap"
+  - "fixed-step-count throughput at 262,144 envs (bench loop includes states.copy_)"
 anti_patterns:
-  - desc: "FdmState 808 B AoS — 비병합 메모리 접근을 그대로 둠"
+  - desc: "FdmState 808 B AoS; uncoalesced memory access left as is"
     evidence: cuda_fdm/gen/fdm.cuh
-  - desc: "벤치 루프 안 states.copy_ 가 측정에 섞임"
+  - desc: "states.copy_ inside the bench loop pollutes measurement"
     evidence: cuda_fdm/tests/profile_regcap.py
-  - desc: "IC 풀 첫 리셋의 nonzero().tolist() 호스트 동기화"
+  - desc: "nonzero().tolist() host sync on first IC-pool reset"
     evidence: cuda_fdm/rl_env.py
 notes:
-  - "PPO: 4096 env, rollout 64, 4 epoch, 8 분할, lr 3e-4, gamma 0.997, PFSP 리그(게이트된 EMA-softmax)"
-  - "FP32 는 7.3× 빠르지만 절대 ECI 좌표 표류로 채택 안 함 — relative-coordinates 로 풀 수 있는 문제(추정:)"
+  - "PPO: 4096 envs, rollout 64, 4 epochs, 8 minibatches, lr 3e-4, gamma 0.997, PFSP league (gated EMA-softmax)"
+  - "FP32 is 7.3x faster but not adopted due to absolute ECI coordinate drift; a problem solvable with relative coordinates (inferred)"

@@ -1,60 +1,60 @@
-# shacklettbp/madrona — GPU 배치 시뮬레이션 ECS 엔진
+# shacklettbp/madrona — a GPU batch-simulation ECS engine
 
-## 개요
-Stanford(Shacklett 등, SIGGRAPH 2023)의 연구용 게임 엔진. 환경 개발자가 ECS 시스템(C++)을 쓰면, 엔진이 그 소스를 **NVRTC로 런타임 컴파일해 지속형 메가커널 하나**로 만들고, 장치 쪽 태스크 그래프 스케줄러가 노드(시스템) 단위로 작업을 워프·블록에 분배한다. 같은 소스가 CPU 스레드풀 백엔드로도 돈다. Escape Room, Overcooked, Hide-and-Seek, MJX 배치 렌더러 등이 이 위에서 돈다.
+## Overview
+A research game engine from Stanford (Shacklett et al., SIGGRAPH 2023). When an environment developer writes ECS systems (C++), the engine **compiles that source at run time with NVRTC into a single persistent megakernel**, and a device-side task-graph scheduler distributes work to warps and blocks per node (system). The same source also runs on a CPU thread-pool backend. Escape Room, Overcooked, Hide-and-Seek, the MJX batched renderer and more run on top of it.
 
-## 속도 주장
-| 출처 | 내용 |
+## Speed claims
+| Source | Content |
 |---|---|
-| README | "millions of aggregate simulation steps per second" — 수치·조건은 논문으로 넘김(저장소 안 수치 없음) |
+| README | "millions of aggregate simulation steps per second": numbers and conditions deferred to the paper (no numbers in the repository) |
 
-## 기법
-### 1. 지속형 메가커널 + 장치 태스크 그래프 (persistent-megakernel-taskgraph)
-- 병목: 스텝당 수십 개의 작은 시스템을 커널로 각각 띄우면 launch·동기화 비용이 지배.
-- 구현: `megakernelImpl`이 `while(true)` 루프에서 `TaskGraph::getWork`로 (노드, 오프셋)을 받아 `dispatch(func_id)`(생성된 switch)로 실행. 노드 끝은 `finishWork`의 원자 카운터 감소로 판정, 다음 노드로 전역 `cur_node_idx_` 이동. 할 일이 없으면 `__nanosleep(0)` 스핀.
-- 노드마다 호출 개수가 고정(fixedCount) 또는 동적(numDynamicInvocations, 앞 노드가 계산) — 살아있는 개체 수만큼만 실행.
-- 함정: 모든 시스템이 한 커널 → 최대 레지스터 사용 시스템이 occupancy 결정.
+## Techniques
+### 1. Persistent megakernel + device task graph (persistent-megakernel-taskgraph)
+- Bottleneck: launching dozens of small systems per step as separate kernels makes launch and synchronization cost dominate.
+- Implementation: `megakernelImpl` receives (node, offset) with `TaskGraph::getWork` in the `while(true)` loop and executes it with `dispatch(func_id)` (a generated switch). A node's end is decided by an atomic counter decrement of `finishWork`, moving on to the next node with a global `cur_node_idx_`. When there is nothing to do, `__nanosleep(0)` spins.
+- The number of invocations per node is fixed (fixedCount) or dynamic (numDynamicInvocations, computed by the preceding node): it runs only as many as there are live entities.
+- Pitfall: all systems are in one kernel → the system with the largest register use determines occupancy.
 
-### 2. 워프 대표 원자 연산 (warp-aggregated-atomics)
+### 2. Warp-aggregated atomics (warp-aggregated-atomics)
 ```cpp
 if (lane_idx == 0)
     base_offset = cur_node->curOffset.fetch_add_relaxed(32 / num_threads_per_invocation);
 base_offset = __shfl_sync(mwGPU::allActive, base_offset, 0);
 ```
-호출당 스레드 수 ≤ 32 이면 워프 하나가 원자 연산 1번으로 32/k개 호출을 받음. 32 초과면 블록 단위(thread 0이 받아 shared memory로 공유).
+If threads per invocation ≤ 32, one warp receives 32/k invocations with a single atomic operation. Above 32, at block level (thread 0 receives and shares via shared memory).
 
-### 3. 레지스터 상한을 occupancy 목표에서 계산 (regcap-from-target-occupancy)
+### 3. Deriving the register cap from the occupancy target (regcap-from-target-occupancy)
 ```cpp
 uint32_t max_registers = 65536 / cfg.numThreads / cfg.numBlocksPerSM;
-max_registers -= max_registers % 8;   // 레지스터 할당 단위 8
+max_registers -= max_registers % 8;   // register allocation granularity 8
 ```
-+ `__launch_bounds__(numThreads, numBlocksPerSM)`. 기본 256 스레드(`megakernel_consts.hpp`). 여러 (threads, blocks/SM) 조합을 미리 컴파일해 두고 JSON(`MADRONA_MWGPU_EXEC_CONFIG_FILE`)으로 **노드별로 다른 메가커널**을 고른다 → 무거운 노드는 낮은 occupancy, 가벼운 노드는 높은 occupancy. SM 수도 `-DMADRONA_MWGPU_NUM_SMS` 컴파일 상수.
++ `__launch_bounds__(numThreads, numBlocksPerSM)`. Default 256 threads (`megakernel_consts.hpp`). Several (threads, blocks/SM) combinations are precompiled, and a **different megakernel per node** is chosen with JSON (`MADRONA_MWGPU_EXEC_CONFIG_FILE`) → heavy nodes get low occupancy and light nodes high occupancy. The SM count is also a `-DMADRONA_MWGPU_NUM_SMS` compile-time constant.
 
-### 4. NVRTC + 캐시 + LTO
-- `MADRONA_MWGPU_KERNEL_CACHE` 경로에 init 문자열 + CUBIN 저장, 다음 실행은 컴파일 건너뜀.
-- `-dlto` → nvJitLink `-lto`로 전 번역 단위 장치 코드 인라인. 최적화 옵션 `-dopt=on --extra-device-vectorization`. BVH 레이캐스트 모듈은 `-maxrregcount=96` 고정.
+### 4. NVRTC + cache + LTO
+- The `MADRONA_MWGPU_KERNEL_CACHE` path stores the init string + CUBIN, and the next run skips compilation.
+- `-dlto` → nvJitLink `-lto` inlines device code of all translation units. Optimization options `-dopt=on --extra-device-vectorization`. The BVH raycast module is pinned with `-maxrregcount=96`.
 
-### 5. 메모리
-- 아키타입 테이블 = 컴포넌트별 열(SoA). 텐서로 직접 export.
-- 큰 가상주소 예약 후 `mapMemory`로 물리 페이지만 추가(virtual-memory-reserve-grow) → realloc·복사 없음, 포인터 안정.
-- 청크 할당기는 lock-free 스택 + 스레드 로컬 1칸 캐시(`ChunkAllocator::allocChunk`).
-- CUB OneSweep 기수 정렬(8비트 4패스)을 메가커널 안에서 쓰도록 개조해 행을 world 순으로 정렬(sort-by-world-for-locality).
+### 5. Memory
+- Archetype tables = per-component columns (SoA). Exported directly as tensors.
+- Reserve a large virtual address range and add only physical pages with `mapMemory` (virtual-memory-reserve-grow) → no realloc or copy, stable pointers.
+- The chunk allocator is a lock-free stack + a one-slot thread-local cache (`ChunkAllocator::allocChunk`).
+- CUB OneSweep radix sort (8-bit, 4 passes) is adapted to run inside the megakernel and sort rows in world order (sort-by-world-for-locality).
 
 ### 6. CUDA graph
-메가커널 런치 노드들을 `cuGraphAddKernelNode`로 만든 뒤 instantiate, 스텝마다 재생.
+After building the megakernel launch nodes with `cuGraphAddKernelNode`, instantiate and replay every step.
 
-## 학습에 쓰는 법
-- 작은 단계가 많은 환경 스텝은 "launch 여러 번"보다 "지속형 커널 + 장치 큐"가 이득. 단, 레지스터 예산을 occupancy 목표로부터 역산해 지정.
-- 동적 개체 수 작업은 워프 대표 원자 연산 + shfl로 분배.
+## Use in training
+- For environment steps with many small stages, "a persistent kernel + a device queue" beats "multiple launches". However, specify the register budget by working backward from the occupancy target.
+- Distribute work for a dynamic number of entities with warp-aggregated atomics + shfl.
 
-## 검증·측정
-- 장치 트레이싱(`MADRONA_TRACING`)으로 노드별 블록 시작/대기 이벤트 기록.
-- CPU 백엔드로 같은 코드 디버그.
+## Verification and measurement
+- Device tracing (`MADRONA_TRACING`) records per-node block start and wait events.
+- Debug the same code with the CPU backend.
 
-## 반면교사
-- 메가커널 단일 설정은 무거운 시스템이 전체를 끌어내림 → 노드별 설정 선택으로 보완.
+## Anti-patterns
+- A single megakernel configuration lets the heavy systems drag everything down → compensated by selecting a configuration per node.
 
-## 출처
+## Sources
 - https://github.com/shacklettbp/madrona/blob/86457089d677d94e2826613c8ba62d180b50ab41/src/mw/device/megakernel_impl.inl
 - https://github.com/shacklettbp/madrona/blob/86457089d677d94e2826613c8ba62d180b50ab41/src/mw/device/taskgraph.cpp
 - https://github.com/shacklettbp/madrona/blob/86457089d677d94e2826613c8ba62d180b50ab41/src/mw/cuda_exec.cpp

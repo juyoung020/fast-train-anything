@@ -1,16 +1,18 @@
-# 남은 시간 예산을 내부 솔버에 전달 (`time-budget-propagation`)
+# Pass the remaining time budget to inner solvers (`time-budget-propagation`)
 
-- 분류: `convergence-control`
-- 병목: `tail-latency`, `wallclock-eval-cost`
-- 사용 저장소: 1개
+- Category: `convergence-control`
+- Bottleneck: `tail-latency`, `wallclock-eval-cost`
+- Repositories: 1
 
-## 사례
+Also known as: Pass the remaining time budget to the inner solver
+
+## Cases
 
 ### [jump-dev/MultiObjectiveAlgorithms.jl](../../analyses/jump-dev__MultiObjectiveAlgorithms.jl.md)
 
-- 근거: [src/MultiObjectiveAlgorithms.jl · _check_premature_termination](https://github.com/jump-dev/MultiObjectiveAlgorithms.jl/blob/5a03dbf8605614efca19a9cd63b02132b06523d1/src/MultiObjectiveAlgorithms.jl)
-- 학습에 쓰는 법: HPO·평가 루프에서 전체 예산을 하위 작업에 남은 만큼만 넘겨 마지막 작업이 예산을 넘지 않게 한다.
-- 함정: 부분 결과만 반환되므로 상태 코드를 반드시 확인
+- Evidence: [src/MultiObjectiveAlgorithms.jl · _check_premature_termination](https://github.com/jump-dev/MultiObjectiveAlgorithms.jl/blob/5a03dbf8605614efca19a9cd63b02132b06523d1/src/MultiObjectiveAlgorithms.jl)
+- Use in training: In HPO/eval loops, pass only the remaining budget to subtasks so the last task does not exceed the overall budget.
+- Pitfalls: Only partial results are returned, so always check the status code
 
 ```
 time_remaining = time_limit - (time() - model.start_time)

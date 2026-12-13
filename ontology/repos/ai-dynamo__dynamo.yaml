@@ -4,12 +4,12 @@ commit: b10c3e55026c7ca0e0246884ca2b64573fae161c
 analyzed: 2026-12-12
 domains: [llm-inference, hpc-scheduling]
 relevance: partial
-summary: NVIDIA 의 데이터센터 규모 분산 추론 프레임워크(Rust 코어). 엔진(vLLM·SGLang·TRT-LLM) 위에서 KV 캐시 인지 라우팅, 프리필·디코드 분리, KV 블록 전송을 맡는다. 라우터는 워커들이 보내는 KV 블록 이벤트로 전역 radix 트리를 유지하고, 트리를 가지(branch) 단위로 스레드 풀 샤드에 나눠 잠금 없이 병렬 조회하며, 매 요청이 읽는 워커 테이블은 리더 샤딩 RwLock 으로 캐시 라인 경합을 없앤다.
+summary: NVIDIA's datacenter-scale distributed inference framework (Rust core). On top of engines (vLLM, SGLang, TRT-LLM) it handles KV-cache-aware routing, prefill/decode disaggregation, and KV block transfer. The router maintains a global radix tree from KV block events sent by workers, splits the tree by branch into thread-pool shards for lock-free parallel lookups, and uses a reader-sharded RwLock for the per-request worker table to eliminate cache-line contention.
 speed_claims: []
 techniques:
   - id: kv-event-global-radix-index
     new: false
-    name: 워커들이 보내는 KV 블록 저장·삭제 이벤트로 라우터가 전역 radix 트리(블록 해시 체인)를 유지해 요청마다 워커별 접두사 겹침 블록 수를 계산, 한 워커만 남으면 조기 종료
+    name: Router maintains a global radix tree (block-hash chains) from KV block store/remove events sent by workers, computes per-worker prefix-overlap block count per request, exits early when only one worker remains
     category: scheduling-batching
     bottlenecks: [preprocessing-cost, algorithmic-complexity, kv-cache-memory]
     evidence:
@@ -25,11 +25,11 @@ techniques:
       }
     effect: null
     pitfalls:
-      - 노드는 Rc<RefCell> 단일 스레드 소유 — 병렬화는 트리를 샤드로 쪼개서 한다(아래)
-    training_use: 여러 롤아웃 워커에 같은 프롬프트 접두사를 가진 요청을 몰아 주어 프리필 재계산을 줄인다(GRPO 그룹 샘플링 라우팅)
+      - Nodes are single-thread-owned Rc<RefCell>; parallelism comes from splitting the tree into shards (below)
+    training_use: Route requests sharing a prompt prefix to the same rollout worker to cut prefill recomputation (GRPO group-sampling routing)
   - id: branch-sharded-prefix-index
     new: false
-    name: 얕은 라우팅 접두사 트리만 공유하고 깊은 가지는 앵커로 스레드 풀(또는 원격) 샤드에 나눠 각 샤드가 단일 소유로 잠금 없이 갱신·조회
+    name: Share only a shallow routing prefix tree; deep branches are anchored into thread-pool (or remote) shards, each single-owned and updated/queried lock-free
     category: thread-sync-reduction
     bottlenecks: [lock-contention, thread-oversubscription, preprocessing-cost]
     evidence:
@@ -41,11 +41,11 @@ techniques:
       //! backend anchors, while keeping the public branch-sharded indexer API.
     effect: null
     pitfalls:
-      - 앵커 중복 제거 맵(worker_anchor_index, DashMap)이 단일 진실 원천 — 워커 제거 시 정리 누락 주의
-    training_use: 공유 자료구조를 큰 락 하나로 보호하는 대신 키 공간을 샤드로 나눠 샤드당 한 스레드가 소유(액터 모델)
+      - Anchor dedup map (worker_anchor_index, DashMap) is the single source of truth; beware missed cleanup on worker removal
+    training_use: Instead of guarding a shared structure with one big lock, shard the key space and let one thread own each shard (actor model)
   - id: reader-sharded-rwlock
     new: false
-    name: 매 요청 읽기·드문 쓰기 테이블은 리더 카운트를 스레드 인덱스별 8개 샤드로 분산한 RwLock — 읽기 때 모든 코어가 같은 캐시 라인을 쓰는 경합 제거, 쓰기는 전 샤드 잠금
+    name: For read-every-request, rarely-written tables, RwLock with reader counts spread across 8 shards by thread index; removes all-cores-same-cache-line contention on reads, writes lock all shards
     category: thread-sync-reduction
     bottlenecks: [lock-contention, cache-miss]
     evidence:
@@ -58,11 +58,11 @@ techniques:
       /// thread index rather than CPU, which reduces reader contention;
     effect: null
     pitfalls:
-      - 쓰기 비용이 샤드 수만큼 커진다 — 쓰기가 드문(토폴로지 변경) 경우에만
-    training_use: 정책 버전·워커 목록처럼 모든 액터가 매 스텝 읽고 학습기만 가끔 쓰는 공유 상태에 적용
+      - Write cost grows with shard count; only for rarely-written (topology change) cases
+    training_use: Apply to shared state such as policy version and worker list that every actor reads each step and only the learner occasionally writes
   - id: two-tier-load-cache-routing
     new: false
-    name: 부하 불균형이 절대·상대 임계를 둘 다 넘으면 최소 부하 워커, 아니면 KV 겹침(장치 + 가중 호스트 블록)이 임계 이상인 최소 부하 워커, 둘 다 아니면 최소 부하
+    name: If load imbalance exceeds both absolute and relative thresholds pick least-loaded worker; else least-loaded worker with KV overlap (device + weighted host blocks) above threshold; else least-loaded
     category: scheduling-batching
     bottlenecks: [load-imbalance, tail-latency, gpu-idle]
     evidence:
@@ -75,11 +75,11 @@ techniques:
       //!    `cache_threshold` of the request's block count, select the least-loaded worker holding that
     effect: null
     pitfalls:
-      - 캐시 친화만 따르면 한 워커에 쏠려 나머지 GPU 가 논다 — 부하 게이트가 그걸 막는다
-    training_use: 롤아웃 워커 배정에서 캐시 재사용과 GPU 유휴 방지를 같이 노릴 때의 규칙
+      - Following only cache affinity piles load onto one worker and idles other GPUs; the load gate prevents that
+    training_use: Rule for rollout worker assignment that targets both cache reuse and avoiding GPU idle
   - id: prefill-decode-disaggregation
     new: false
-    name: 프리필 워커와 디코드 워커를 분리하고 KV 를 NIXL 로 전송
+    name: Separate prefill and decode workers and transfer KV via NIXL
     category: scheduling-batching
     bottlenecks: [tail-latency, gpu-idle]
     evidence:
@@ -87,13 +87,13 @@ techniques:
         symbol: disagg picker
     effect: null
     pitfalls: []
-    training_use: 긴 프롬프트 RL 롤아웃에서 프리필이 디코드 배치를 막지 않게 분리
+    training_use: Separate so prefill does not block decode batches in long-prompt RL rollouts
 verification:
   - kind: ci-perf-gate
     path: lib/bench/kv_router
-    desc: active_sequences·approximate_lru 등 라우터 마이크로벤치
+    desc: Router microbenchmarks such as active_sequences and approximate_lru
 benchmark_method:
-  - lib/bench/kv_router 의 open-loop 재생 벤치(고정 레인·리플레이 클럭)
+  - Open-loop replay bench in lib/bench/kv_router (fixed lanes, replay clock)
 anti_patterns: []
 notes:
-  - 이 분석은 라우터·인덱서 경로만 읽었다. KVBM(블록 매니저)·NIXL 전송 커널은 범위 밖.
+  - This analysis read only the router/indexer paths. KVBM (block manager) and NIXL transfer kernels are out of scope.

@@ -7,12 +7,12 @@ domains:
 - distributed-training
 - quantization
 relevance: core
-summary: Pax 레이어 라이브러리. LayerwiseShardablePipelined(시프트 버퍼 파이프라인, 순환 반복, 버블 기울기 생략), AQT int8 einsum(int32 누산), 레이어 단위 샤딩 주석.
+summary: Pax layer library. LayerwiseShardablePipelined (shift-buffer pipeline, circular repeats, skipping bubble gradients), AQT int8 einsum (int32 accumulation), per-layer sharding annotations.
 speed_claims: []
 techniques:
 - id: shift-buffer-spmd-pipeline
   new: false
-  name: 파이프라인 단계 차원을 메시 축에 샤딩한 상태 버퍼를 매 반복 오른쪽 1칸 시프트(jnp.pad)+where 로 입력 주입 → 하나의 SPMD 루프로 PP, 반복수 = M+S-1
+  name: Shift a state buffer sharded on the pipeline-stage mesh axis right by one each iteration (jnp.pad) + where to inject inputs → PP as one SPMD loop, iterations = M+S-1
   category: parallelism-model
   bottlenecks:
   - communication
@@ -25,12 +25,12 @@ techniques:
     stages_in = jnp.where(in_mask, padded_input[i],  shifted_state)'
   effect: null
   pitfalls:
-  - polluting_bubbles_with_nan 로 버블 입력 오염 검증 가능
-  - stream_io 로 입력도 단계에 샤딩해 메모리 절약
-  training_use: JAX 에서 PP 를 별도 런타임 없이 scan 한 개로
+  - polluting_bubbles_with_nan can verify bubble input contamination
+  - stream_io also shards inputs across stages to save memory
+  training_use: PP in JAX with a single scan and no separate runtime
 - id: int8-matmul-training-aqt
   new: false
-  name: '양자화 einsum: 피연산자 int8 로 lax.dot_general(preferred_element_type=int32), 서로 다른 int dtype 은 최소 공통형으로 맞춤(자동 int32 승격 방지), 그래디언트도 int8 옵션'
+  name: 'Quantized einsum: lax.dot_general on int8 operands (preferred_element_type=int32), mismatched int dtypes unified to the least common type (prevents auto int32 promotion), optional int8 gradients'
   category: low-precision-training
   bottlenecks:
   - compute-bound
@@ -43,7 +43,7 @@ techniques:
     # int32, which is often suboptimal.'
   effect: null
   pitfalls: []
-  training_use: int8 MXU 2배 처리량(v5e/v6e)을 학습에 사용
+  training_use: Use int8 MXU 2x throughput (v5e/v6e) for training
 verification: []
 benchmark_method: []
 anti_patterns: []

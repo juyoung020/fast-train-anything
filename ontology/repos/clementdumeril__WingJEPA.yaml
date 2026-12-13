@@ -4,22 +4,22 @@ commit: 7a9cce253e5ba1fa8e6eb792a4878aa6e285c7b1
 analyzed: 2026-12-12
 domains: [flight-dynamics, drone, sciml-pinn, system-identification]
 relevance: partial
-summary: 고정익 드론의 학습된 세계모델(TCN 인코더+GRU 예측기, 약 11k 파라미터, JEPA/직접/물리 헤드 비교). 물리 헤드의 RK4 한 스텝만 torch.compile 해 커리큘럼(지평선 증가)에도 재컴파일이 없게 하고, 스레드·장치·컴파일 벤치를 정확도 검사와 함께 돌려 클러스터 자원 배정을 정한다. 학습 롤아웃 길이 T 가 목적함수보다 중요하다는 결과.
+summary: Learned world model of a fixed-wing drone (TCN encoder + GRU predictor, ~11k params, comparing JEPA/direct/physics heads). torch.compiles only one RK4 step of the physics head so curricula (growing horizon) cause no recompiles, and runs thread/device/compile benches with accuracy checks to decide cluster resource allocation. Finding - training rollout length T matters more than the objective.
 speed_claims:
   - quote: "A0 trains in 1.7 h on 4 CPU threads, C-direct in 7.7 h on 2 threads with --compile 1 (the RK4 is inside the training loop)"
     source: docs/IMPLEMENTATION.md
-    hardware: Savio savio4_htc CPU 노드
+    hardware: Savio savio4_htc CPU node
     precision: fp32
-    scale: "배치 1024 (추정), 40,000 스텝"
-    step_definition: "전체 학습 런"
+    scale: "Batch 1024 (estimate), 40,000 steps"
+    step_definition: "Full training run"
     value: 7.7
     unit: h
     normalized: null
-    caveats: ["벽시계 학습 시간이며 비교 기준선 없음"]
+    caveats: ["Wall-clock training time with no comparison baseline"]
 techniques:
   - id: compile-step-not-loop
     new: false
-    name: 적분 한 스텝만 torch.compile(dynamic=False), 지평선 루프는 파이썬에 두어 커리큘럼에도 재컴파일 없음
+    name: torch.compile(dynamic=False) only one integration step; keep the horizon loop in Python so curricula cause no recompiles
     category: jit-compilation
     bottlenecks: [launch-overhead, python-overhead, recompilation]
     evidence:
@@ -34,12 +34,12 @@ techniques:
           self._step = torch.compile(self.step, dynamic=False)
     effect: null
     pitfalls:
-      - "첫 스텝에 컴파일 시간이 들어가므로 측정에서 따로 보고(bench_compile)"
-      - "GPU 에서 torch.compile 이 실패할 수 있어 벤치가 실패를 허용하고 일반 GPU 속도를 남김"
-    training_use: 지평선·롤아웃 길이를 키우는 커리큘럼 학습에서 미분 가능한 시뮬 스텝만 컴파일하면 모양이 고정돼 재컴파일 없이 수백 개 작은 연산을 융합한다.
+      - "The first step includes compile time, so it is reported separately (bench_compile)"
+      - "torch.compile may fail on GPU, so the bench tolerates failure and keeps plain GPU speed"
+    training_use: In curriculum training that grows horizon/rollout length, compiling only the differentiable sim step keeps shapes fixed and fuses hundreds of small ops without recompiles.
   - id: parity-assert-before-bench
     new: false
-    name: 속도 비교 전 컴파일판·GPU판이 일반판과 출력·기울기가 같은지 assert
+    name: Before speed comparison, assert compiled and GPU versions match the plain version in outputs and gradients
     category: verification
     bottlenecks: [correctness-risk]
     evidence:
@@ -53,11 +53,11 @@ techniques:
       assert dy < 1e-4 and dg < 1e-3, "compiled step differs from the plain step"
     effect: null
     pitfalls:
-      - "GPU 는 합성곱 TF32 반올림으로 상대 1e-2 까지 허용"
-    training_use: torch.compile·GPU 이전·커널 교체 전에 출력과 기울기를 같은 입력으로 대조하고 통과해야만 속도를 잰다.
+      - "GPU allows up to 1e-2 relative due to convolution TF32 rounding"
+    training_use: Before torch.compile, GPU migration or kernel swaps, check outputs and gradients on identical inputs and only measure speed if they pass.
   - id: thread-count-sweep-for-packing
     new: false
-    name: 작은 모델은 스레드 1–32 스윕으로 스텝 시간을 재 노드당 여러 런을 채우는 CPU 수 결정
+    name: For small models, sweep threads 1-32 to measure step time and choose CPU count to pack multiple runs per node
     category: cpu-parallel
     bottlenecks: [load-imbalance, wallclock-eval-cost]
     evidence:
@@ -69,11 +69,11 @@ techniques:
       # idling on many cores.
     effect: null
     pitfalls:
-      - "OMP_NUM_THREADS 와 torch.set_num_threads 를 함께 맞춰야 함"
-    training_use: 작은 정책망·세계모델은 스레드를 늘리기보다 실험 여러 개를 노드에 나눠 넣는 편이 처리량이 높은지 먼저 잰다.
+      - "OMP_NUM_THREADS and torch.set_num_threads must be set together"
+    training_use: For small policy nets/world models, first measure whether packing several experiments per node beats adding threads for throughput.
   - id: device-choice-benchmark
     new: false
-    name: CPU 8코어 대 GPU(A40/A5000) 스텝 시간을 재 전체 런 시간을 환산해 장치 선택
+    name: Measure CPU 8-core vs GPU (A40/A5000) step time and convert to full-run time to choose the device
     category: diagnose
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -82,11 +82,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "커리큘럼이 1 s 에서 시작하므로 5 s 지평선 기준 환산은 상한"
-    training_use: 11k 파라미터급 모델은 GPU 가 꼭 빠르지 않다 — 스텝 시간을 재서 전체 런 시간으로 환산해 고른다.
+      - "The curriculum starts at 1 s, so conversion at a 5 s horizon is an upper bound"
+    training_use: GPUs are not necessarily faster for ~11k-param models — measure step time, convert to full-run time, and choose.
   - id: rollout-length-curriculum
     new: false
-    name: 학습 롤아웃 길이 T 를 선형으로 늘리는 커리큘럼(T → T-max, curriculum-frac 지점에 도달)
+    name: Curriculum that linearly increases training rollout length T (T → T-max, reached at curriculum-frac)
     category: training-loop
     bottlenecks: [sample-efficiency, numerical-drift]
     evidence:
@@ -95,13 +95,13 @@ techniques:
     excerpt: |
       x = min(1.0, step / max(1, a.curriculum_frac * steps))
       return int(round(a.T + (T_max - a.T) * x))
-    effect: {claim: "3 s 위치 오차 15.5 m → 3.6 m (잠재 모델, T=1 → T=20)", source: README.md, conditions: "범위 밖 기체 200 비행, 3 시드 평균"}
+    effect: {claim: "3 s position error 15.5 m → 3.6 m (latent model, T=1 → T=20)", source: README.md, conditions: "200 flights of out-of-range airframes, mean of 3 seeds"}
     pitfalls:
-      - "한 스텝 오차는 T 와 거의 무관 — 롤아웃 학습은 자기 예측 위에서의 안정성을 가르친다"
-    training_use: 학습된 시뮬·세계모델로 RL 을 할 땐 다단계 롤아웃 손실로 학습해야 모델 누적 오차가 줄어든다.
+      - "One-step error is nearly independent of T — rollout training teaches stability on its own predictions"
+    training_use: When doing RL with a learned sim/world model, train with multi-step rollout losses to reduce compounding model error.
   - id: step-checkpoint-restart
     new: false
-    name: N 분마다 resume.pt(가중치·옵티마이저·단계 위치·RNG) 저장, 중단 후 같은 지점부터
+    name: Save resume.pt (weights, optimizer, stage position, RNG) every N minutes; resume from the same point after interruption
     category: data-pipeline
     bottlenecks: [developer-time]
     evidence:
@@ -110,11 +110,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "기계 관련 인자(threads, device, compile, checkpoint_min)는 재개 키에서 제외해 다른 장치로 이어 학습 가능"
-    training_use: 선점형 클러스터 학습은 시간 기준 체크포인트와 RNG 상태 저장으로 결과 동일성을 유지하며 재개한다.
+      - "Machine-specific args (threads, device, compile, checkpoint_min) are excluded from the resume key so training can continue on another device"
+    training_use: On preemptible clusters, resume with time-based checkpoints and saved RNG state to keep results identical.
   - id: shard-data-generation
     new: false
-    name: 비행 데이터 생성을 --shard i --n-shards N 으로 배열 작업 분할
+    name: Split flight data generation into array jobs via --shard i --n-shards N
     category: cpu-parallel
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -125,18 +125,18 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 오프라인 데이터셋(전문가 궤적·시뮬 비행)은 샤드 단위 독립 작업으로 나눠 클러스터 배열 잡으로 생성한다.
+    training_use: Generate offline datasets (expert trajectories, simulated flights) as independent shard jobs via cluster array jobs.
 verification:
   - kind: reference-parity
     path: tools/compare_advanced_cpp/compare.py
-    desc: 파이썬 advanced_plane 포트를 C++ 전사본과 대조
+    desc: Cross-checks the Python advanced_plane port against the C++ transcription
   - kind: unit
     path: tests/test_advanced_plane.py
-    desc: 시뮬·모델·레시피 단위 테스트(pytest)
+    desc: Sim, model and recipe unit tests (pytest)
 benchmark_method:
-  - "train_a.py 의 JSON 로그 첫·끝 레코드로 (sec 차)/(step 차) = s/step, 첫 스텝(컴파일 포함)은 따로 보고"
-  - "스레드 1/2/4/8/16/32, compile 0/1, CPU/GPU 를 같은 스텝 수(41)·워밍업(5)으로 비교"
+  - "s/step = (sec diff)/(step diff) from first and last records of train_a.py JSON logs; first step (incl. compile) reported separately"
+  - "Compare threads 1/2/4/8/16/32, compile 0/1, CPU/GPU at the same step count (41) and warmup (5)"
 anti_patterns: []
 notes:
-  - "MLP(상태 입력)가 모든 T 에서 가장 좋다(2.8 m at T=40). 큰 잠재 모델이 항상 이기지 않음"
-  - "추정: 커리큘럼 중 T 가 바뀌어도 compile 대상이 한 스텝이라 모양 고정"
+  - "MLP (state input) is best at all T (2.8 m at T=40). Bigger latent models do not always win"
+  - "Estimate - even when T changes during the curriculum, the compile target is one step so shapes stay fixed"

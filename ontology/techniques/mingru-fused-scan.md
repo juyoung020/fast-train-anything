@@ -1,21 +1,23 @@
-# minGRU 게이트·하이웨이·리셋을 융합한 순방향/역방향 스캔 커널(타일 공유메모리 변형 포함) (`mingru-fused-scan`)
+# Forward/backward scan kernels fusing minGRU gate, highway, and reset (including tiled shared-memory variant) (`mingru-fused-scan`)
 
-- 분류: `kernel-fusion`
-- 병목: `launch-overhead`, `memory-roundtrip`
-- 사용 저장소: 1개
+- Category: `kernel-fusion`
+- Bottleneck: `launch-overhead`, `memory-roundtrip`
+- Repositories: 1
 
-## 사례
+Also known as: Fused forward/backward scan kernels for minGRU gate, highway and reset (including a tiled shared-memory variant)
+
+## Cases
 
 ### [PufferAI/PufferLib](../../analyses/PufferAI__PufferLib.md)
 
-- 근거: [src/algo.cu · mingru_gate, mingru_scan_forward, mingru_scan_forward_row (MINGRU_TILE __shared__)](https://github.com/PufferAI/PufferLib/blob/64e45702080a4fd60873ba0fbd0de6f08a16520b/src/algo.cu)
-- 학습에 쓰는 법: 순환 정책에서 LSTM 대신 게이트가 입력에만 의존하는 minGRU 를 써 스캔 1커널로 학습
-- 함정: 학습 스캔이 롤아웃과 같은 저장 정밀도로 상태를 반올림해야 old logprob 과 일치
+- Evidence: [src/algo.cu · mingru_gate, mingru_scan_forward, mingru_scan_forward_row (MINGRU_TILE __shared__)](https://github.com/PufferAI/PufferLib/blob/64e45702080a4fd60873ba0fbd0de6f08a16520b/src/algo.cu)
+- Use in training: In recurrent policies, use minGRU, whose gates depend only on the input, instead of LSTM, and train with a single scan kernel
+- Pitfalls: The training scan must round the state to the same storage precision as the rollout to match the old logprob
 
 ```
 float h_tilde = (hv >= 0.0f) ? hv + 0.5f : sigmoid(hv);
 ht = lerp(ht, h_tilde, sigmoid(gv));
 out[cur] = from_float(lerp(xv, ht, sigmoid(pv)));
-ht = to_float(from_float(ht));   // 롤아웃 정밀도와 일치
+ht = to_float(from_float(ht));   // matches rollout precision
 ```
 

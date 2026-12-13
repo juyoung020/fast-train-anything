@@ -4,12 +4,12 @@ commit: 922de128296c181e812eba5a1038898e04b51253
 analyzed: 2026-12-12
 domains: [linear-algebra-lib, cpu-simd, quantization, edge-deploy]
 relevance: core
-summary: TFLite 의 기본 CPU 행렬곱 라이브러리(gemmlowp 후속). 작은~중간 행렬과 int8 양자화에 맞춰 설계 — 블록을 원자적 카운터로 스레드가 가져가고, 각 블록이 필요로 하는 패킹을 처음 만난 스레드가 락 없이(CAS) 수행. 블록 순회는 작업집합이 캐시를 넘으면 Z/U/Hilbert 프랙털 순서, 어셈블리 튜닝은 '인오더(A55류) vs 아웃오브오더' 1비트만.
+summary: TFLite's default CPU matmul library (successor to gemmlowp). Designed for small-to-medium matrices and int8 quantization; threads grab blocks via an atomic counter, and the first thread to need a block's packing does it lock-free (CAS). Block traversal uses Z/U/Hilbert fractal order when the working set exceeds cache; assembly tuning is a single bit, 'in-order (A55-like) vs out-of-order'.
 speed_claims: []
 techniques:
   - id: dynamic-work-queue-threads
     new: false
-    name: 블록 id 를 atomic fetch_add(relaxed) 로 가져가되 '다음 블록 예약을 현재 블록 계산 전에' 해서 원자 연산 지연을 숨김, 첫 블록은 스레드 id
+    name: Grab block ids via atomic fetch_add (relaxed), reserving 'the next block before computing the current one' to hide atomic latency; first block is the thread id
     category: thread-sync-reduction
     bottlenecks: [lock-contention, load-imbalance]
     evidence:
@@ -27,10 +27,10 @@ techniques:
       }
     effect: null
     pitfalls: []
-    training_use: 환경 워커·리플레이 처리 스레드의 작업 분배를 뮤텍스 큐 대신 원자 카운터 + 선예약으로
+    training_use: Distribute env worker and replay processing thread work via atomic counter + pre-reservation instead of a mutex queue
   - id: lazy-cooperative-packing
     new: false
-    name: 패킹 상태 배열(kNotStarted/kInProgress/kFinished) 에 compare_exchange_strong — 블록을 처음 쓰는 스레드가 그 행/열 패널을 패킹, 다른 스레드는 기다리지 않고 다음 작업
+    name: compare_exchange_strong on a packing state array (kNotStarted/kInProgress/kFinished); the first thread using a block packs that row/column panel, others move on without waiting
     category: thread-sync-reduction
     bottlenecks: [lock-contention, memory-roundtrip]
     evidence:
@@ -45,12 +45,12 @@ techniques:
         params_->RunPack(side, tuning, start, end);
     effect: null
     pitfalls:
-      - 상태 바이트가 연속이라 Arm 배타 예약 단위(64B) 에서 거짓 공유 → weak CAS 는 거짓 실패가 잦아 strong 사용
-      - 스레드별 local_already_packed 로 원자 연산 자체를 대부분 건너뜀
-    training_use: 별도 '패킹 단계 → 배리어 → 계산 단계' 대신 계산 중 필요 시 패킹해 배리어 제거
+      - State bytes are contiguous so false sharing within the Arm exclusive reservation granule (64B) → weak CAS fails spuriously often, so strong is used
+      - Per-thread local_already_packed skips most atomic ops entirely
+    training_use: Pack on demand during compute instead of a separate 'pack phase → barrier → compute phase', removing barriers
   - id: fractal-block-traversal
     new: false
-    name: 작업집합이 로컬 캐시를 넘으면 블록 순회를 fractal Z/U 순서, 마지막 레벨 캐시까지 넘으면 Hilbert 곡선 순서
+    name: When the working set exceeds local cache, traverse blocks in fractal Z/U order; beyond last-level cache, in Hilbert curve order
     category: cache-blocking
     bottlenecks: [cache-miss]
     evidence:
@@ -62,11 +62,11 @@ techniques:
           return BlockMapTraversalOrder::kFractalHilbert;
         } else if (RUY_OPT(FRACTAL_U)) { return BlockMapTraversalOrder::kFractalU; }
     effect: null
-    pitfalls: [작은 문제는 선형 순서가 더 단순하고 빠름]
-    training_use: 2D 타일 순회(격자 시뮬, 큰 행렬) 를 공간 채움 곡선으로 해 이웃 블록이 캐시를 공유
+    pitfalls: [Linear order is simpler and faster for small problems]
+    training_use: Traverse 2D tiles (grid sims, large matrices) along space-filling curves so neighboring blocks share cache
   - id: microarch-tuned-kernel-variants
     new: false
-    name: 튜닝은 1비트(Generic / A55ish) — 아웃오브오더 코어는 미세 스케줄에 둔감하므로 인오더 대표 코어 하나만 별도 튜닝
+    name: Tuning is one bit (Generic / A55ish); out-of-order cores are insensitive to fine scheduling, so only one representative in-order core is tuned separately
     category: autotuning
     bottlenecks: [developer-time, instruction-throughput]
     evidence:
@@ -77,10 +77,10 @@ techniques:
       // decide on tuning: whether the CPU is out-of-order or in-order.
     effect: null
     pitfalls: []
-    training_use: 튜닝 변형 수를 최소로 — 인오더 코어만 따로
+    training_use: Minimize tuning variants; tune only in-order cores separately
   - id: offline-weight-repack
     new: false
-    name: PrepackedCache — 같은 행렬(RNN 가중치 등) 의 패킹 결과를 LRU 로 보관해 반복 GEMV 에서 패킹 생략
+    name: PrepackedCache keeps packing results for the same matrix (RNN weights etc.) in an LRU to skip packing in repeated GEMV
     category: memory-layout
     bottlenecks: [memory-roundtrip, preprocessing-cost]
     evidence:
@@ -90,15 +90,15 @@ techniques:
       // Current use cases (RNNs with GEMV operations) indicate that ejection is rare
       // and memory constraints are tight, so we devote no additional storage to the LRU mechanism
     effect: null
-    pitfalls: [가중치가 바뀌면 캐시 무효화 필요]
-    training_use: 순환 정책(LSTM) 롤아웃에서 가중치 패킹을 스텝마다 반복하지 않음
+    pitfalls: [Cache must be invalidated when weights change]
+    training_use: Do not repeat weight packing every step in recurrent policy (LSTM) rollouts
 verification:
   - kind: reference-parity
     path: ruy/test.h
-    desc: 모든 Path(커널 경로) 결과를 참조(Eigen/스칼라) 와 대조하는 테스트 하네스
+    desc: Test harness comparing every Path (kernel path) result against references (Eigen/scalar)
 benchmark_method:
-  - "ruy/benchmark.cc: 여러 Path 를 같은 형태로 측정"
+  - "ruy/benchmark.cc: measures multiple Paths on the same shapes"
 anti_patterns:
-  - desc: compare_exchange_weak 는 64B 예약 단위 거짓 공유로 거짓 실패가 많아 부적합
+  - desc: compare_exchange_weak unsuitable due to frequent spurious failures from false sharing in the 64B reservation granule
     evidence: ruy/trmul.cc
 notes: []

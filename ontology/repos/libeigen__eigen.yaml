@@ -4,12 +4,12 @@ commit: 4ac692e5408be98af64a5944f2ef45ad60d421f3
 analyzed: 2026-12-12
 domains: [linear-algebra-lib, cpu-simd]
 relevance: core
-summary: 헤더 전용 C++ 선형대수(TensorFlow·MuJoCo·Pinocchio·ROS 생태계 기반). GotoBLAS 식 GEBP(general block-panel) 커널을 C++ 템플릿 패킷 연산으로 구현하고, 런타임에 읽은 L1/L2/L3 크기로 kc/mc/nc 를 정하며, 컴파일러 레지스터 spill 을 빈 inline asm 제약으로 막는다. 식 템플릿으로 원소별 연산을 임시 행렬 없이 융합한다. (GitHub 미러가 아닌 gitlab 원본을 raw 로 읽음)
+summary: Header-only C++ linear algebra (foundation of the TensorFlow, MuJoCo, Pinocchio, ROS ecosystems). Implements the GotoBLAS-style GEBP (general block-panel) kernel with C++ template packet ops, sets kc/mc/nc from L1/L2/L3 sizes read at runtime, and prevents compiler register spills with empty inline asm constraints. Expression templates fuse elementwise ops without temporaries. (Read raw from the gitlab original, not the GitHub mirror)
 speed_claims: []
 techniques:
   - id: cache-size-tile-selection
     new: false
-    name: queryCacheSizes 로 L1/L2/L3·코어당 L3 몫을 읽어 kc(L1 에 mr×kc lhs + kc×nr rhs + 결과 블록), nc(L2 절반 또는 L3 몫), mc 를 계산
+    name: queryCacheSizes reads L1/L2/L3 and per-core L3 share to compute kc (mr x kc lhs + kc x nr rhs + result block in L1), nc (half of L2 or the L3 share), and mc
     category: cache-blocking
     bottlenecks: [cache-miss, memory-bandwidth]
     evidence:
@@ -23,13 +23,13 @@ techniques:
       k = (k % max_kc) == 0 ? max_kc : max_kc - k_peeling * ((max_kc - 1 - (k % max_kc)) / (k_peeling * (k / max_kc + 1)));
     effect: null
     pitfalls:
-      - "AVX-512 에선 l1*=4 부풀림이 실제 L1 을 넘쳐 85 % 로 다시 제한(주석)"
-      - 서버 L3 전체에 맞추면 다른 코어 작업집합을 밀어냄 → 코어당 L3 몫(l3_per_cpu) 사용
-      - 마지막 k 블록이 작게 남지 않도록 sweep 수는 유지한 채 블록을 균등화
-    training_use: CPU 에서 MLP 정책 추론·작은 배치 학습 GEMM 블록 크기를 장비 캐시에서 계산
+      - "On AVX-512 the l1*=4 inflation overflows the real L1, so it is capped back to 85 % (comment)"
+      - Fitting the whole server L3 evicts other cores' working sets -> use per-core L3 share (l3_per_cpu)
+      - Equalize blocks while keeping the sweep count so the last k block is not left small
+    training_use: Compute GEMM block sizes for CPU MLP policy inference and small-batch training from the machine's caches
   - id: register-blocked-microkernel
     new: false
-    name: GEBP 마이크로 스텝 — MrPackets×NrCols 누산기 배열에 packet FMA, k 를 8 단계 펼치고 짝/홀 단계를 두 누산기 세트(C/D) 에 번갈아 누적
+    name: GEBP micro step — packet FMA into an MrPackets x NrCols accumulator array, unroll k 8 times and alternate even/odd stages between two accumulator sets (C/D)
     category: simd-intrinsics
     bottlenecks: [latency-bound, register-pressure]
     evidence:
@@ -42,11 +42,11 @@ techniques:
       EIGEN_GEBP_DO_STEP(2, C);
       EIGEN_GEBP_DO_STEP(3, odd_acc);
     effect: null
-    pitfalls: [이중 누산기는 레지스터가 남을 때만(gebp_use_double_accum 조건)]
-    training_use: 작은 행렬 곱 핫루프에서 FMA 지연 사슬을 두 갈래로 나눔
+    pitfalls: [Double accumulators only when registers are spare (gebp_use_double_accum condition)]
+    training_use: Split the FMA latency chain into two in small matmul hot loops
   - id: inline-asm-register-pin
     new: false
-    name: 빈 inline asm 제약("+x", "+w,m") 으로 누산기·lhs 패킷을 레지스터에 고정해 GCC/clang 의 불필요한 spill 방지
+    name: Pin accumulators and lhs packets in registers with empty inline asm constraints ("+x", "+w,m") to prevent needless GCC/clang spills
     category: registers-occupancy
     bottlenecks: [register-pressure]
     evidence:
@@ -59,12 +59,12 @@ techniques:
       __asm__("" : "+w,m"(A[0]), "+w,m"(A[1]), "+w,m"(A[2]));   // NEON 3p
     effect: null
     pitfalls:
-      - 컴파일러·버전별로 필요 여부가 다름(EIGEN_GNUC_STRICT_AT_LEAST 조건) — 생성 어셈블리 확인 필수
-      - 제약을 너무 강하게 걸면 레지스터 부족 시 컴파일 실패 → 메모리 대안(",m") 허용
-    training_use: 인트린식 커널이 objdump 에 스택 load/store 가 보이면 빈 asm 으로 값 고정
+      - Whether needed differs by compiler and version (EIGEN_GNUC_STRICT_AT_LEAST condition) — inspect the generated assembly
+      - Constraints too strict fail to compile when registers run out -> allow a memory alternative (",m")
+    training_use: If objdump of an intrinsics kernel shows stack load/store, pin values with empty asm
   - id: software-prefetch-distance
     new: false
-    name: 패킹된 blA/blB 를 고정 거리(+48, +16*LhsProgress) 앞서 prefetch, Arm/MIPS 에서만 rhs prefetch 추가
+    name: Prefetch packed blA/blB a fixed distance ahead (+48, +16*LhsProgress); add rhs prefetch only on Arm/MIPS
     category: memory-layout
     bottlenecks: [cache-miss]
     evidence:
@@ -75,11 +75,11 @@ techniques:
       if (EIGEN_ARCH_ARM || EIGEN_ARCH_MIPS) {
         internal::prefetch(blB + (NrCols * (KVAL) + 16) * GEBPTraits::RhsProgress);
     effect: null
-    pitfalls: [아키텍처별로 유효한 prefetch 대상이 다름]
-    training_use: 패킹된 연속 버퍼는 prefetch 거리를 상수로 고정해 분기 없이
+    pitfalls: [Valid prefetch targets differ by architecture]
+    training_use: For packed contiguous buffers, fix prefetch distance as a constant with no branches
   - id: expression-template-lazy-eval
     new: false
-    name: 식 템플릿(CwiseBinaryOp 등) + evaluator 로 a+b*c 같은 원소별 식을 한 루프·한 패킷 연산으로 융합, 곱셈만 noalias 없으면 임시 생성
+    name: Expression templates (CwiseBinaryOp etc.) + evaluators fuse elementwise expressions like a+b*c into one loop of packet ops; only products create temporaries without noalias
     category: kernel-fusion
     bottlenecks: [memory-roundtrip, memory-bandwidth]
     evidence:
@@ -90,17 +90,17 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - auto 로 식을 받으면 지연 평가가 댕글링 참조가 됨
-      - 행렬 곱은 별칭 가정으로 임시를 만듦 → C.noalias() += A*B
-    training_use: CPU 쪽 보상·관측 계산에서 중간 배열 없이 한 번 순회
+      - Capturing an expression with auto turns lazy evaluation into a dangling reference
+      - Matrix products assume aliasing and create a temporary -> C.noalias() += A*B
+    training_use: Single pass without intermediate arrays for CPU-side reward/observation computation
 verification:
   - kind: unit
     path: test/product_large.cpp
-    desc: 큰 행렬 곱을 참조 구현과 대조(블록 크기 경계 포함)
+    desc: Compares large matmuls against a reference implementation (including block-size boundaries)
 benchmark_method:
-  - "bench/ 디렉터리의 btl·벤치 프로그램(저장소 내)"
+  - "btl and benchmark programs in the bench/ directory (in repo)"
 anti_patterns:
-  - desc: 물리 L1 을 무시한 블록 부풀림이 L1 을 넘침 — 85 % 로 재보정한 이력
+  - desc: Block inflation ignoring physical L1 overflowed L1 — history of recalibrating to 85 %
     evidence: Eigen/src/Core/products/GeneralBlockPanelKernel.h
 notes:
-  - "gitlab 원본(raw) 에서 읽음. 커밋은 gitlab API master HEAD"
+  - "Read from gitlab original (raw). Commit is gitlab API master HEAD"

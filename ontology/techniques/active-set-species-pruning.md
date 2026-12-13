@@ -1,16 +1,18 @@
-# 몰분율이 임계(-log tolMoles) 아래인 미량종을 반복 중 계에서 제거해 행렬 축소 (`active-set-species-pruning`)
+# Remove trace species with mole fraction below threshold (-log tolMoles) during iteration to shrink the matrix (`active-set-species-pruning`)
 
-- 분류: `problem-structure`
-- 병목: `algorithmic-complexity`, `ill-conditioning`
-- 사용 저장소: 1개
+- Category: `problem-structure`
+- Bottleneck: `algorithmic-complexity`, `ill-conditioning`
+- Repositories: 1
 
-## 사례
+Also known as: Remove trace species whose mole fraction falls below a threshold (-log tolMoles) from the system during iteration to shrink the matrix
+
+## Cases
 
 ### [CombustionToolbox/combustion_toolbox](../../analyses/CombustionToolbox__combustion_toolbox.md)
 
-- 근거: [+combustiontoolbox/+equilibrium/@EquilibriumSolver/equilibriumGibbs.m · obj.updateTemp, removeElements, filterSpeciesTemperatureRange](https://github.com/CombustionToolbox/combustion_toolbox/blob/fe1c1c68db50fbd5788c0d860366ce9357889685/+combustiontoolbox/+equilibrium/@EquilibriumSolver/equilibriumGibbs.m)
-- 학습에 쓰는 법: 활성 접촉·제약만 남기는 활성 집합 방식으로 내부 풀이 크기 축소
-- 함정: 제거된 종이 다시 필요해질 수 있어 응축상·이온 확인 단계 별도
+- Evidence: [+combustiontoolbox/+equilibrium/@EquilibriumSolver/equilibriumGibbs.m · obj.updateTemp, removeElements, filterSpeciesTemperatureRange](https://github.com/CombustionToolbox/combustion_toolbox/blob/fe1c1c68db50fbd5788c0d860366ce9357889685/+combustiontoolbox/+equilibrium/@EquilibriumSolver/equilibriumGibbs.m)
+- Use in training: Shrink inner solves with an active-set approach keeping only active contacts/constraints
+- Pitfalls: Removed species may be needed again, so condensed-phase and ion checks are separate steps
 
 ```
 SIZE = -log(obj.tolMoles);

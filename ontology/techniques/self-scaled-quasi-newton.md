@@ -1,18 +1,20 @@
-# 자가 스케일 BFGS/Broyden(SSBFGS·SSBroyden) 밀집 역헤시안 + strong-Wolfe (`self-scaled-quasi-newton`)
+# Self-scaling BFGS/Broyden (SSBFGS, SSBroyden) dense inverse Hessian + strong Wolfe (`self-scaled-quasi-newton`)
 
-- 분류: `gradient-based`
-- 병목: `ill-conditioning`, `iteration-count`
-- 사용 저장소: 1개
+- Category: `gradient-based`
+- Bottleneck: `ill-conditioning`, `iteration-count`
+- Repositories: 1
 
-## 사례
+Also known as: Self-scaled BFGS/Broyden (SSBFGS, SSBroyden) dense inverse Hessian + strong-Wolfe
+
+## Cases
 
 ### [PINNeAPPle-Labs/PINNeAPPle](../../analyses/PINNeAPPle-Labs__PINNeAPPle.md)
 
-- 근거: [pinneapple_neural/trainer/self_scaled_qn.py · self_scaled_parameters](https://github.com/PINNeAPPle-Labs/PINNeAPPle/blob/78ab9dd54942c4f0fb6f090b25f0947aaf487681/pinneapple_neural/trainer/self_scaled_qn.py), [pinneapple_neural/trainer/self_scaled_qn.py · SelfScaledQuasiNewton](https://github.com/PINNeAPPle-Labs/PINNeAPPle/blob/78ab9dd54942c4f0fb6f090b25f0947aaf487681/pinneapple_neural/trainer/self_scaled_qn.py)
-- 효과: claim: burgers 최종 손실 BFGS 4.25e-05 → SSBroyden 2.76e-06, 시간 22621.9 s → 543.1 s; source: benchmarks/_out/ssqn_paper_benchmarks.json; conditions: 5081 파라미터 MLP, 축소 예산
-- 학습에 쓰는 법: 소형 PINN·시스템 식별·정책 증류 마무리 단계에서 Adam 후 SSBroyden으로 손실을 몇 자릿수 더 낮춤.
-- 함정: H가 n×n 밀집이라 수천 파라미터 소형망 전용(메모리 n^2)
-- 함정: 손실 감소가 오차(rel_l2) 감소로 이어지지 않은 결과가 같은 파일에 있음
+- Evidence: [pinneapple_neural/trainer/self_scaled_qn.py · self_scaled_parameters](https://github.com/PINNeAPPle-Labs/PINNeAPPle/blob/78ab9dd54942c4f0fb6f090b25f0947aaf487681/pinneapple_neural/trainer/self_scaled_qn.py), [pinneapple_neural/trainer/self_scaled_qn.py · SelfScaledQuasiNewton](https://github.com/PINNeAPPle-Labs/PINNeAPPle/blob/78ab9dd54942c4f0fb6f090b25f0947aaf487681/pinneapple_neural/trainer/self_scaled_qn.py)
+- Effect: claim: burgers final loss BFGS 4.25e-05 -> SSBroyden 2.76e-06, time 22621.9 s -> 543.1 s; source: benchmarks/_out/ssqn_paper_benchmarks.json; conditions: 5081-parameter MLP, reduced budget
+- Use in training: In the finishing stage of small PINNs, system identification and policy distillation, lower the loss by several more orders of magnitude with SSBroyden after Adam.
+- Pitfalls: H is a dense n×n, so only for small networks of a few thousand parameters (memory n^2)
+- Pitfalls: The same file contains results where the loss reduction did not translate into an error (rel_l2) reduction
 
 ```
 H_{k+1} = (1/tau) * (H - (H y)(H y)^T / (y.H y) + phi * v v^T) + s s^T / (y.s)

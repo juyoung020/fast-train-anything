@@ -1,18 +1,18 @@
-# 카운터 기반 Philox/Threefry 난수(키+카운터, 상태 저장 없음) (`counter-based-rng`)
+# Counter-based Philox/Threefry RNG (key + counter, no stored state) (`counter-based-rng`)
 
-- 분류: `verification`
-- 병목: `correctness-risk`, `memory-bandwidth`
-- 사용 저장소: 2개
+- Category: `verification`
+- Bottleneck: `correctness-risk`, `memory-bandwidth`
+- Repositories: 2
 
-다른 이름: 이름별 결정적 시드(sha256) + 장치 틱 카운터로 그래프 안전 난수
+Also known as: Graph-safe RNG from per-name deterministic seeds (sha256) + device tick counter
 
-## 사례
+## Cases
 
 ### [breuerpeter/nexus](../../analyses/breuerpeter__nexus.md)
 
-- 근거: [nexus_uav/_src/core/seedtree.py · SeedTree.seed_for](https://github.com/breuerpeter/nexus/blob/69cfbf86b6f87bffa21ecb9f3b1a4f5ace5a091e/nexus_uav/_src/core/seedtree.py), [docs/design/execution.md · sensor noise must dither per replay](https://github.com/breuerpeter/nexus/blob/69cfbf86b6f87bffa21ecb9f3b1a4f5ace5a091e/docs/design/execution.md)
-- 학습에 쓰는 법: 그래프 캡처된 환경에서 도메인 랜덤화·센서 노이즈를 시드+장치 카운터 기반으로 만들면 재생마다 다르면서도 재현 가능하다
-- 함정: 파이썬 hash()는 솔트가 있어 실행마다 달라지므로 hashlib 사용
+- Evidence: [nexus_uav/_src/core/seedtree.py · SeedTree.seed_for](https://github.com/breuerpeter/nexus/blob/69cfbf86b6f87bffa21ecb9f3b1a4f5ace5a091e/nexus_uav/_src/core/seedtree.py), [docs/design/execution.md · sensor noise must dither per replay](https://github.com/breuerpeter/nexus/blob/69cfbf86b6f87bffa21ecb9f3b1a4f5ace5a091e/docs/design/execution.md)
+- Use in training: In graph-captured envs, base domain randomization and sensor noise on seed + device counter so each replay differs yet is reproducible
+- Pitfalls: Python hash() is salted and differs per run, so use hashlib
 
 ```
 def seed_for(self, name: str) -> int:
@@ -22,7 +22,7 @@ def seed_for(self, name: str) -> int:
 
 ### [inducer/pyopencl](../../analyses/inducer__pyopencl.md)
 
-- 근거: [pyopencl/clrandom.py · PhiloxGenerator, Random123GeneratorBase](https://github.com/inducer/pyopencl/blob/2a79474f598139298ddc29d08af71e86e8a62f34/pyopencl/clrandom.py), [pyopencl/cl/pyopencl-random123/philox.cl · (Philox)](https://github.com/inducer/pyopencl/blob/2a79474f598139298ddc29d08af71e86e8a62f34/pyopencl/cl/pyopencl-random123/philox.cl)
-- 학습에 쓰는 법: 개체별 (시드, 스텝) 카운터로 난수를 만들어 RNG 상태 버퍼 없이 재현 가능한 병렬 리셋·잡음
-- 함정: 카운터 관리(counter_max 넘김)를 호출자가 책임
+- Evidence: [pyopencl/clrandom.py · PhiloxGenerator, Random123GeneratorBase](https://github.com/inducer/pyopencl/blob/2a79474f598139298ddc29d08af71e86e8a62f34/pyopencl/clrandom.py), [pyopencl/cl/pyopencl-random123/philox.cl · (Philox)](https://github.com/inducer/pyopencl/blob/2a79474f598139298ddc29d08af71e86e8a62f34/pyopencl/cl/pyopencl-random123/philox.cl)
+- Use in training: Generate randoms from per-entity (seed, step) counters for reproducible parallel resets/noise without RNG state buffers
+- Pitfalls: Caller is responsible for counter management (exceeding counter_max)
 

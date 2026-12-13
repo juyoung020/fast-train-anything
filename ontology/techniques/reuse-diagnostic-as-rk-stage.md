@@ -1,16 +1,18 @@
-# 스텝 진단 출력 계산 시 반환된 미분값을 RK4 첫 스테이지(k1)로 재사용해 RHS 중복 평가 제거 (`reuse-diagnostic-as-rk-stage`)
+# Reuse the derivative returned for step diagnostics as the RK4 first stage (k1), removing a duplicate RHS evaluation (`reuse-diagnostic-as-rk-stage`)
 
-- 분류: `kernel-structure`
-- 병목: `wallclock-eval-cost`
-- 사용 저장소: 1개
+- Category: `kernel-structure`
+- Bottleneck: `wallclock-eval-cost`
+- Repositories: 1
 
-## 사례
+Also known as: Reuse the derivative returned during step-diagnostic output computation as the first RK4 stage (k1) to remove duplicate RHS evaluation
+
+## Cases
 
 ### [shahilrozmi/c172s-flight-dynamics-autopilot-lab](../../analyses/shahilrozmi__c172s-flight-dynamics-autopilot-lab.md)
 
-- 근거: [simulateC172sNonlinearAutopilot.m · simulateC172sNonlinearAutopilot](https://github.com/shahilrozmi/c172s-flight-dynamics-autopilot-lab/blob/e4a6152847aec23a392f9c68ade67b36b33a40ce/simulateC172sNonlinearAutopilot.m)
-- 학습에 쓰는 법: RL 환경에서 관측·보상·진단에 쓰이는 공력·가속도 평가와 적분기 첫 스테이지(k1)를 한 번의 RHS 호출로 합쳐 스텝당 물리 호출 수를 20% 줄인다(추정).
-- 함정: 진단 계산과 k1 평가 시점 사이에 제어기 상태나 환경 입력이 바뀌면 k1이 무효화됨
+- Evidence: [simulateC172sNonlinearAutopilot.m · simulateC172sNonlinearAutopilot](https://github.com/shahilrozmi/c172s-flight-dynamics-autopilot-lab/blob/e4a6152847aec23a392f9c68ade67b36b33a40ce/simulateC172sNonlinearAutopilot.m)
+- Use in training: Merge the aerodynamic and acceleration evaluation used for observations, rewards and diagnostics in RL environments with the integrator's first stage (k1) into one RHS call, cutting physics calls per step by 20% (inferred).
+- Pitfalls: If controller state or environment input changes between the diagnostic computation and the k1 evaluation, k1 is invalidated
 
 ```
 % Retain the derivative returned with the diagnostic calculation. This

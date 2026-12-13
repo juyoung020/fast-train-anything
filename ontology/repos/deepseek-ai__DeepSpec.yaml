@@ -4,12 +4,12 @@ commit: 005e03b81cec38b7da6399833d609ee89a2587f2
 analyzed: 2026-12-12
 domains: [llm-training, llm-inference]
 relevance: partial
-summary: 추측 디코딩 초안 모델(DSpark, DFlash, Eagle3) 학습·평가 코드. 타깃 모델 출력을 미리 캐시(Qwen3-4B 기본 약 38TB)해 학습 중 타깃 forward 를 없애고, 별도 스레드+CUDA 스트림 프리페처로 H2D 를 겹친다.
+summary: Training/evaluation code for speculative decoding draft models (DSpark, DFlash, Eagle3). Precaches target model outputs (~38TB by default for Qwen3-4B) to remove target forwards during training, and overlaps H2D with a separate-thread + CUDA stream prefetcher.
 speed_claims: []
 techniques:
   - id: precomputed-teacher-cache
     new: false
-    name: 초안(학생) 학습에 필요한 타깃(교사) 은닉상태·출력을 오프라인으로 한 번 계산해 샤드+인덱스(mmap) 로 저장 — 학습 스텝에서 교사 forward 제거
+    name: Compute target (teacher) hidden states/outputs needed for draft (student) training once offline and store as shards + index (mmap) — removes teacher forward from training steps
     category: preprocessing-reduction
     bottlenecks: [compute-bound, preprocessing-cost]
     evidence:
@@ -19,11 +19,11 @@ techniques:
         symbol: prepare_target_cache
     excerpt: null
     effect: null
-    pitfalls: ["저장 용량이 매우 큼(약 38TB)."]
-    training_use: "증류·초안 학습에서 교사가 고정이면 교사 출력을 캐시."
+    pitfalls: ["Storage is very large (~38TB)."]
+    training_use: "In distillation/draft training with a frozen teacher, cache teacher outputs."
   - id: async-prefetch-overlap
     new: false
-    name: 배경 스레드가 next(dataloader)+전용 스트림 non_blocking H2D, 계산 스트림 wait_stream + record_stream 으로 수명 보장
+    name: Background thread does next(dataloader) + non_blocking H2D on a dedicated stream; compute stream wait_stream + record_stream guarantee lifetimes
     category: data-pipeline
     bottlenecks: [dataloader-stall, pcie-transfer]
     evidence:
@@ -35,11 +35,11 @@ techniques:
           value.record_stream(current)
       self._thread = Thread(target=self._fetch_and_transfer, daemon=True)
     effect: null
-    pitfalls: ["record_stream 없으면 캐싱 할당기가 텐서를 재활용해 오염."]
-    training_use: "어떤 학습 루프든 데이터 로딩·전송을 계산과 겹치는 최소 구현."
+    pitfalls: ["Without record_stream the caching allocator reuses tensors and corrupts data."]
+    training_use: "Minimal implementation to overlap data loading/transfer with compute in any training loop."
   - id: narrow-dtype-h2d-widen-on-gpu
     new: false
-    name: input_ids 를 좁은 정수형으로 보내고 GPU 에서 int64 로 변환 — PCIe 전송량 축소
+    name: Send input_ids as a narrow integer type and convert to int64 on GPU — reduces PCIe transfer volume
     category: preprocessing-reduction
     bottlenecks: [pcie-transfer]
     evidence:
@@ -48,7 +48,7 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: "관측·인덱스는 최소 정밀도로 전송하고 장치에서 넓힌다."
+    training_use: "Transfer observations/indices at minimal precision and widen on device."
 verification: []
 benchmark_method: []
 anti_patterns: []

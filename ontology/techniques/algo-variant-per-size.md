@@ -1,13 +1,15 @@
-# 메시지 크기·토폴로지별로 all-pair 패킷 / NVLS / rsag 파이프라인 / zero-copy 변형 커널을 따로 둠 (`algo-variant-per-size`)
+# Separate kernel variants per message size and topology: all-pair packet / NVLS / rsag pipeline / zero-copy (`algo-variant-per-size`)
 
-- 분류: `algo-selection`
-- 병목: `communication`, `latency-bound`
-- 사용 저장소: 1개
+- Category: `algo-selection`
+- Bottleneck: `communication`, `latency-bound`
+- Repositories: 1
 
-## 사례
+Also known as: Separate kernel variants per message size and topology - all-pair packet / NVLS / rsag pipeline / zero-copy
+
+## Cases
 
 ### [microsoft/mscclpp](../../analyses/microsoft__mscclpp.md)
 
-- 근거: [src/ext/collectives/allreduce/allreduce_allpair_packet.cu · AllreduceAllpairPacket](https://github.com/microsoft/mscclpp/blob/800fd558a18ad3229493366be5edf5509806f098/src/ext/collectives/allreduce/allreduce_allpair_packet.cu), [src/ext/collectives/allreduce/allreduce_rsag_pipeline.cu · rsag pipeline](https://github.com/microsoft/mscclpp/blob/800fd558a18ad3229493366be5edf5509806f098/src/ext/collectives/allreduce/allreduce_rsag_pipeline.cu), [src/ext/collectives/allreduce/allreduce_nvls_zero_copy.cu · nvls zero copy](https://github.com/microsoft/mscclpp/blob/800fd558a18ad3229493366be5edf5509806f098/src/ext/collectives/allreduce/allreduce_nvls_zero_copy.cu)
-- 학습에 쓰는 법: 작은 메시지는 all-pair 직접 쓰기(1 단계), 큰 메시지는 reduce-scatter+all-gather 파이프라인으로
+- Evidence: [src/ext/collectives/allreduce/allreduce_allpair_packet.cu · AllreduceAllpairPacket](https://github.com/microsoft/mscclpp/blob/800fd558a18ad3229493366be5edf5509806f098/src/ext/collectives/allreduce/allreduce_allpair_packet.cu), [src/ext/collectives/allreduce/allreduce_rsag_pipeline.cu · rsag pipeline](https://github.com/microsoft/mscclpp/blob/800fd558a18ad3229493366be5edf5509806f098/src/ext/collectives/allreduce/allreduce_rsag_pipeline.cu), [src/ext/collectives/allreduce/allreduce_nvls_zero_copy.cu · nvls zero copy](https://github.com/microsoft/mscclpp/blob/800fd558a18ad3229493366be5edf5509806f098/src/ext/collectives/allreduce/allreduce_nvls_zero_copy.cu)
+- Use in training: Small messages by direct all-pair writes (1 stage), large messages by a reduce-scatter+all-gather pipeline
 

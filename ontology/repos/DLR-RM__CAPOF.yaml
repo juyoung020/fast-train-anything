@@ -4,12 +4,12 @@ commit: ed0df49f32c5d6494a8a5a886d652e7f86844be7
 analyzed: 2026-12-12
 domains: [robotics, surrogate-uq, black-box-optimization]
 relevance: partial
-summary: GP 기반 모방학습 정책 + 인식론적 불확실성 기울기(안정화 정책) + 목표 끌개를 상태 의존 MoE 로 섞는 로봇 조작 프레임워크. 하이퍼파라미터는 Optuna CMA-ES/skopt BO 로 탐색.
+summary: Robot manipulation framework mixing a GP-based imitation-learning policy, an epistemic uncertainty gradient (stabilizing policy) and a goal attractor via a state-dependent MoE. Hyperparameters searched with Optuna CMA-ES / skopt BO.
 speed_claims: []
 techniques:
   - id: factor-apply-split
     new: false
-    name: GP 커널 행렬 Cholesky 를 fit 때 1회, 질의마다 cho_solve 만
+    name: Cholesky of the GP kernel matrix once at fit, only cho_solve per query
     category: linear-algebra
     bottlenecks: [algorithmic-complexity]
     evidence:
@@ -22,11 +22,11 @@ techniques:
       ...
       beta = cho_solve((self.K_, GPR_CHOLESKY_LOWER), K_trans.T, check_finite=False)
     pitfalls:
-      - "check_finite=False 로 검사 비용을 줄이지만 NaN 입력은 조용히 전파"
-    training_use: 제어 루프 안에서 매 스텝 GP 를 질의하는 정책은 분해를 학습 시 1회로 고정하고 적용만 반복한다.
+      - "check_finite=False cuts check cost but silently propagates NaN inputs"
+    training_use: For policies querying a GP every step inside a control loop, fix the decomposition once at training and repeat only the application.
   - id: analytic-gradient-vectorized
     new: false
-    name: 불확실성 기울기를 해석식 + einsum 으로 질의점 일괄 계산
+    name: Compute uncertainty gradients for all query points at once with closed form + einsum
     category: vectorization
     bottlenecks: [python-overhead]
     evidence:
@@ -37,28 +37,28 @@ techniques:
       K_grad = -np.einsum("ij,njt->nit", np.diag(length_scale ** (-2)), weighted_diff.transpose(0, 2, 1))
       epistemic_grad = -2 * K_grad @ beta
     pitfalls:
-      - "RBF 커널만 구현"
-    training_use: 정책의 보조 항(불확실성 회피 등) 기울기는 자동미분 대신 해석식을 배치로 계산해 실시간 제어 주기를 맞춘다.
+      - "Only the RBF kernel is implemented"
+    training_use: Compute gradients of auxiliary policy terms (uncertainty avoidance etc.) in closed form in batch instead of autodiff to meet real-time control rates.
   - id: warm-start-hpo-from-previous-trials
     new: false
-    name: 이전 시도들을 CMA-ES 표본기에 넣어 HPO 재개(warm start)
+    name: Resume HPO by feeding previous trials into the CMA-ES sampler (warm start)
     category: hyperparameter-optimization
     bottlenecks: [wallclock-eval-cost, sample-efficiency]
     evidence:
       - path: bbo/run_bbo.py
         symbol: "_cmaes_optimize (CmaEsSampler(source_trials=prev_trials))"
     pitfalls:
-      - "재개 전에 task·방법·경계 호환성 검사(validate_resume_compatibility)"
-      - "source_trials 는 Optuna 실험 기능"
-    training_use: 학습 기반 HPO 가 중단되면 이전 평가를 버리지 말고 표본기 초기화에 재사용한다.
+      - "Checks task, method and bounds compatibility before resuming (validate_resume_compatibility)"
+      - "source_trials is an experimental Optuna feature"
+    training_use: When training-based HPO is interrupted, reuse previous evaluations to initialize the sampler instead of discarding them.
 verification:
   - kind: unit
     path: tests/test_gp_scikit.py
-    desc: GP 불확실성·기울기 단위 테스트
+    desc: GP uncertainty/gradient unit tests
   - kind: other
     path: examples/robomim/evaluate.sh
-    desc: 성공률 통계 일괄 평가
+    desc: Batch evaluation of success-rate statistics
 benchmark_method: []
 anti_patterns: []
 notes:
-  - "속도 주장 없음. 학습 고속화보다 모방학습 정책 구조 연구"
+  - "No speed claims. Research on imitation-learning policy structure rather than training speedup"

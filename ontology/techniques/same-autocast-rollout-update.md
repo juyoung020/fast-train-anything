@@ -1,16 +1,18 @@
-# 롤아웃 추론과 업데이트에 같은 autocast 를 써 PPO 비율 잡음 방지, 기본은 TF32 (`same-autocast-rollout-update`)
+# Use the same autocast for rollout inference and updates to avoid PPO ratio noise; TF32 by default (`same-autocast-rollout-update`)
 
-- 분류: `low-precision-training`
-- 병목: `correctness-risk`, `numerical-drift`
-- 사용 저장소: 1개
+- Category: `low-precision-training`
+- Bottleneck: `correctness-risk`, `numerical-drift`
+- Repositories: 1
 
-## 사례
+Also known as: Use the same autocast for rollout inference and update to avoid PPO ratio noise; default is TF32
+
+## Cases
 
 ### [Denys88/rl_games](../../analyses/Denys88__rl_games.md)
 
-- 근거: [rl_games/common/a2c_common.py · A2CBase.__init__ (amp_dtype = resolve_mixed_precision, 주석 "bf16 rounds the policy mean by up to 0.4 %")](https://github.com/Denys88/rl_games/blob/06188df27f4f292cff168f5d863a2f8283c95360/rl_games/common/a2c_common.py)
-- 학습에 쓰는 법: 혼합 정밀도 PPO 에서는 old logprob 를 계산한 정밀도와 새 logprob 정밀도를 반드시 맞춘다
-- 함정: bf16 은 작은 σ 연속 정책에서 업데이트당 KL 0.01-0.03 잡음 — 기본 off, fp16 이 8배 정밀
+- Evidence: [rl_games/common/a2c_common.py · A2CBase.__init__ (amp_dtype = resolve_mixed_precision, comment "bf16 rounds the policy mean by up to 0.4 %")](https://github.com/Denys88/rl_games/blob/06188df27f4f292cff168f5d863a2f8283c95360/rl_games/common/a2c_common.py)
+- Use in training: In mixed-precision PPO, always match the precision used for old logprobs with that for new logprobs
+- Pitfalls: bf16 gives KL noise of 0.01-0.03 per update for small-σ continuous policies - off by default; fp16 is 8x more precise
 
 ```
 # bf16 rounds the policy mean by up to 0.4 %, which at small sigma is a

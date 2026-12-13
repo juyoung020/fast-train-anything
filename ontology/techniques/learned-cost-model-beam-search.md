@@ -1,16 +1,18 @@
-# 스케줄 결정을 하나씩 내리는 거친→고운 빔 탐색, 각 부분 상태를 작은 신경망 비용 모델(특징 = 루프 중첩 통계)로 평가, 무작위 드롭아웃으로 다양화 (`learned-cost-model-beam-search`)
+# Coarse-to-fine beam search making one schedule decision at a time, partial states scored by a small neural cost model (loop-nest stats as features), random dropout for diversity (`learned-cost-model-beam-search`)
 
-- 분류: `autotuning`
-- 병목: `developer-time`, `wallclock-eval-cost`
-- 사용 저장소: 1개
+- Category: `autotuning`
+- Bottleneck: `developer-time`, `wallclock-eval-cost`
+- Repositories: 1
 
-## 사례
+Also known as: Coarse-to-fine beam search making schedule decisions one at a time, scoring each partial state with a small neural cost model (features = loop nest stats), diversified via random dropout
+
+## Cases
 
 ### [halide/Halide](../../analyses/halide__Halide.md)
 
-- 근거: [src/autoschedulers/adams2019/AutoSchedule.cpp · optimal_schedule_pass / random_dropout](https://github.com/halide/Halide/blob/5d95a5ab2fbb8187f44f2dc6d1a1a6b1a417d466/src/autoschedulers/adams2019/AutoSchedule.cpp), [src/autoschedulers/adams2019/DefaultCostModel.cpp · DefaultCostModel](https://github.com/halide/Halide/blob/5d95a5ab2fbb8187f44f2dc6d1a1a6b1a417d466/src/autoschedulers/adams2019/DefaultCostModel.cpp), [src/autoschedulers/adams2019/retrain_cost_model.cpp · main](https://github.com/halide/Halide/blob/5d95a5ab2fbb8187f44f2dc6d1a1a6b1a417d466/src/autoschedulers/adams2019/retrain_cost_model.cpp)
-- 학습에 쓰는 법: 측정 없이 예측만으로 스케줄 후보를 걸러야 할 때(컴파일 시간 제한) 쓰는 틀
-- 함정: 비용 모델은 대상 장비 측정으로 재학습(retrain_cost_model) 해야 정확
+- Evidence: [src/autoschedulers/adams2019/AutoSchedule.cpp · optimal_schedule_pass / random_dropout](https://github.com/halide/Halide/blob/5d95a5ab2fbb8187f44f2dc6d1a1a6b1a417d466/src/autoschedulers/adams2019/AutoSchedule.cpp), [src/autoschedulers/adams2019/DefaultCostModel.cpp · DefaultCostModel](https://github.com/halide/Halide/blob/5d95a5ab2fbb8187f44f2dc6d1a1a6b1a417d466/src/autoschedulers/adams2019/DefaultCostModel.cpp), [src/autoschedulers/adams2019/retrain_cost_model.cpp · main](https://github.com/halide/Halide/blob/5d95a5ab2fbb8187f44f2dc6d1a1a6b1a417d466/src/autoschedulers/adams2019/retrain_cost_model.cpp)
+- Use in training: Framework for filtering schedule candidates by prediction alone without measurement (compile time limits)
+- Pitfalls: Cost model must be retrained on target hardware measurements (retrain_cost_model) to be accurate
 
 ```
 // A single pass of coarse-to-fine beam search.

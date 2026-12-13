@@ -4,12 +4,12 @@ commit: a279379b55110a9a9cb29957b9775ad7da8dbe90
 analyzed: 2026-12-12
 domains: [gpu-simulation, physics-engine, sciml-pinn]
 relevance: core
-summary: JAX로 쓴 미분 가능 분자동역학. 정적 크기가 필요한 XLA 위에서 동적 이웃 탐색을 하기 위해 용량 배수를 둔 고정 크기 셀 리스트·이웃 리스트, 넘침 플래그, 스킨(dr_threshold) 기반 lax.cond 재구성을 쓰고, TPU용으로 입자를 복셀 격자에 넣어 이웃 변위를 합성곱으로 계산한다.
+summary: Differentiable molecular dynamics in JAX. To do dynamic neighbor search on XLA, which needs static sizes, uses fixed-size cell lists/neighbor lists with a capacity multiplier, an overflow flag, and skin (dr_threshold)-based lax.cond rebuilds; for TPU, places particles in a voxel grid and computes neighbor displacements via convolution.
 speed_claims: []
 techniques:
   - id: fixed-capacity-buffers
     new: false
-    name: 셀 리스트·이웃 리스트를 최대 점유×capacity_multiplier(기본 1.25)로 할당, 넘침은 did_buffer_overflow 비트로 알리고 호스트가 재할당
+    name: Allocate cell/neighbor lists at max occupancy×capacity_multiplier (default 1.25); overflow signaled by did_buffer_overflow bit and the host reallocates
     category: memory-layout
     bottlenecks: [recompilation, memory-capacity]
     evidence:
@@ -20,15 +20,15 @@ techniques:
     excerpt: |
       max_occupancy = int(occupancy * capacity_multiplier + _extra_capacity)
       err = err.update(PEC.CELL_LIST_OVERFLOW, cl.did_buffer_overflow)
-      # 사용자 루프: if nbrs.did_buffer_overflow: nbrs = neighbor_fn.allocate(R)  (재컴파일)
+      # user loop: if nbrs.did_buffer_overflow: nbrs = neighbor_fn.allocate(R)  (recompile)
     effect: null
     pitfalls:
-      - 넘침 확인은 호스트에서 해야 하므로 lax.scan 바깥 청크 단위로 검사(문서 예제 패턴)
-      - 재할당하면 shape 가 바뀌어 jit 재컴파일
-    training_use: 개체 수가 변하는 상호작용(접촉·이웃)을 jit 안에서 정적 크기로 다루는 표준 패턴
+      - Overflow must be checked on host, so check per chunk outside lax.scan (doc example pattern)
+      - Reallocation changes shape, triggering jit recompile
+    training_use: Standard pattern for handling interactions with varying counts (contacts·neighbors) at static size inside jit
   - id: verlet-skin-lazy-rebuild
     new: false
-    name: 컷오프에 스킨(dr_threshold)을 더해 이웃을 만들고, 최대 이동이 스킨/2 를 넘을 때만 lax.cond 로 재구성
+    name: Build neighbors with cutoff plus skin (dr_threshold), rebuild via lax.cond only when max displacement exceeds skin/2
     category: divergence
     bottlenecks: [algorithmic-complexity]
     evidence:
@@ -41,12 +41,12 @@ techniques:
       return lax.cond(rebuild, (position, nbrs.error), partial(neighbor_fn, ...), nbrs, lambda x: x)
     effect: null
     pitfalls:
-      - vmap 아래에선 lax.cond 가 양쪽을 다 계산(select)해 이득이 사라짐(추정)
-      - 상자 변형 시 SVD 최소 신장률로 문턱 보정
-    training_use: 비싼 탐색(근접 쌍·충돌 후보)을 매 스텝이 아니라 필요할 때만
+      - Under vmap lax.cond computes both branches (select), losing the gain (estimated)
+      - On box deformation, threshold corrected by SVD minimum stretch
+    training_use: Run expensive searches (near pairs, collision candidates) only when needed, not every step
   - id: cell-list-binning
     new: false
-    name: 셀 크기 ≥ 컷오프인 균일 격자에 입자를 해시해 이웃 후보를 27칸으로 제한, 셀이 상자/3 보다 작을 때만 사용
+    name: Hash particles into a uniform grid with cell size ≥ cutoff to limit neighbor candidates to 27 cells; used only when cells are smaller than box/3
     category: algo-selection
     bottlenecks: [algorithmic-complexity]
     evidence:
@@ -58,11 +58,11 @@ techniques:
       indices = jnp.array(jnp.floor(position / cell_size), dtype=i32)
     effect: null
     pitfalls:
-      - 작은 상자에서는 셀 리스트보다 O(N^2) 전체 후보가 나음 — 자동 판단
-    training_use: 다수 에이전트·입자의 근접 질의를 O(N^2) 에서 O(N)으로
+      - In small boxes O(N^2) all-candidates beats cell lists — chosen automatically
+    training_use: Proximity queries for many agents/particles from O(N^2) to O(N)
   - id: neighbor-format-dense-sparse
     new: false
-    name: 이웃 리스트 형식을 Dense([N,max]) / Sparse(쌍 목록) / OrderedSparse(i<j 절반)로 선택
+    name: Choose neighbor list format among Dense ([N,max]) / Sparse (pair list) / OrderedSparse (i<j half)
     category: memory-layout
     bottlenecks: [memory-capacity, memory-bandwidth]
     evidence:
@@ -71,11 +71,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - Sparse 는 segment_sum 산포가 필요(가속기에서 원자 연산·정렬 비용)
-    training_use: 쌍 상호작용이 대칭이면 OrderedSparse 로 계산·메모리 절반
+      - Sparse needs segment_sum scatter (atomics/sorting cost on accelerators)
+    training_use: If pair interactions are symmetric, OrderedSparse halves compute and memory
   - id: grid-conv-for-irregular-tpu
     new: false
-    name: TPU에서는 입자를 복셀 칸(칸당 1개, 중심 오프셋 저장)에 넣고 이웃 변위를 (분리) 합성곱으로 계산
+    name: On TPU, place particles in voxel cells (one per cell, storing center offset) and compute neighbor displacements via (separable) convolution
     category: algo-selection
     bottlenecks: [tensor-core-underuse, uncoalesced-access]
     evidence:
@@ -86,11 +86,11 @@ techniques:
       # 2) Displacements ... computed using either convolutions or separable convolutions
     effect: null
     pitfalls:
-      - 입자가 칸 밖으로 못 따라가면(frustrated) 이웃을 잃을 수 있음
-    training_use: gather/scatter 가 느린 가속기(TPU)에선 불규칙 계산을 밀집 합성곱으로 바꿔 행렬 유닛 사용
+      - Neighbors may be lost if a particle cannot follow outside its cell (frustrated)
+    training_use: On accelerators with slow gather/scatter (TPU), turn irregular compute into dense convolutions to use the matrix units
   - id: differentiable-energy-to-force
     new: false
-    name: 에너지 함수만 쓰고 힘은 jax.grad 로 자동 생성
+    name: Write only the energy function; forces auto-generated via jax.grad
     category: differentiation
     bottlenecks: [developer-time, correctness-risk]
     evidence:
@@ -99,14 +99,14 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - 손으로 짠 힘 커널보다 메모리·연산 더 씀(역방향 그래프)
-    training_use: 대리 퍼텐셜·보상 기울기를 손 미분 없이
+      - Uses more memory and compute than hand-written force kernels (backward graph)
+    training_use: Surrogate potential and reward gradients without manual differentiation
 verification:
   - kind: unit
     path: tests/custom_partition_test.py
-    desc: 사용자 정의 분할·이웃 리스트 테스트(파일명 기준, 내용 미확인)
+    desc: Custom partition and neighbor list tests (by filename, contents unverified)
 benchmark_method: []
 anti_patterns:
-  - desc: 넘침 비트를 확인하지 않고 계속 시뮬하면 이웃이 조용히 빠짐
+  - desc: Continuing simulation without checking the overflow bit silently drops neighbors
     evidence: jax_md/partition.py
 notes: []

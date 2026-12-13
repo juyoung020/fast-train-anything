@@ -1,34 +1,34 @@
 # spencerfolk/rotorpy
 
-## 개요
-공력 효과(로터 항력, 플래핑 모멘트, H-force, 유도 양력)를 넣은 멀티로터 시뮬레이터. 순차판 `Multirotor`(numpy + `scipy.integrate.solve_ivp`)와 배치판 `BatchedMultirotor`(PyTorch + `torchdiffeq.odeint`)가 같은 API로 공존. RL용 `QuadrotorEnv`는 SB3 `VecEnv`를 상속하고 배치판을 RK4로 돌린다.
+## Overview
+A multirotor simulator with aerodynamic effects (rotor drag, flapping moment, H-force, induced lift). The sequential version `Multirotor` (numpy + `scipy.integrate.solve_ivp`) and the batched version `BatchedMultirotor` (PyTorch + `torchdiffeq.odeint`) coexist with the same API. The RL-oriented `QuadrotorEnv` inherits SB3 `VecEnv` and runs the batched version with RK4.
 
-## 속도 주장
-| 주장 | 출처 | 조건 |
+## Speed claims
+| Claim | Source | Condition |
 |---|---|---|
-| >1000대에서 CPU만으로 순차 대비 25배 | README.md | 절대값 없음, 같은 궤적, dopri5 |
+| >1000 vehicles 25x over sequential on CPU alone | README.md | No absolute value, same trajectory, dopri5 |
 
-## 기법
-1. **배치 축 텐서화** (`rotorpy/vehicles/multirotor.py::BatchedMultirotor._s_dot_fn`). 회전행렬(roma), 로터 추력·항력, `einsum('bijk,bik->bj')` 모멘트를 (N,…) 텐서로. 병목: 파이썬 루프. 함정: 순차판과 코드 이중화.
-2. **남은 드론만 적분** (`rotorpy/simulate.py::simulate_batch`): `running_idxs = np.nonzero(~done)`로 부분집합만 `step`. 끝난 드론 기록은 NaN. 함정: 팬시 인덱싱 + numpy 판정이 매 스텝 호스트 동기화.
-3. **고정 스텝 RK4**: 학습 환경은 `integrator="rk4"`, 벤치 주석에도 "rk4 for fixed step size (faster)". 기본은 dopri5.
-4. **정적 충돌 기하 장치 상주** (`world_collision_tensors`): 블록 기하를 한 번 텐서화해 매 스텝 충돌 검사를 장치에서.
-5. **프로세스 풀 데이터 수집** (`examples/parallel_data_collection.py`): `multiprocessing.Pool(min(cpu,40))`, `torch.set_num_threads(1)`.
+## Techniques
+1. **Tensorizing along the batch axis** (`rotorpy/vehicles/multirotor.py::BatchedMultirotor._s_dot_fn`). Rotation matrices (roma), rotor thrust and drag, and `einsum('bijk,bik->bj')` moments as (N,…) tensors. Bottleneck: the Python loop. Pitfall: code duplicated with the sequential version.
+2. **Integrate only the remaining drones** (`rotorpy/simulate.py::simulate_batch`): only the subset is `step` with `running_idxs = np.nonzero(~done)`. Records of finished drones are NaN. Pitfall: fancy indexing + numpy decisions synchronize the host every step.
+3. **Fixed-step RK4**: the training environment uses `integrator="rk4"`, and the benchmark comment also says "rk4 for fixed step size (faster)". The default is dopri5.
+4. **Static collision geometry resident on the device** (`world_collision_tensors`): block geometry is tensorized once and collision checks every step run on the device.
+5. **Process-pool data collection** (`examples/parallel_data_collection.py`): `multiprocessing.Pool(min(cpu,40))`, `torch.set_num_threads(1)`.
 
-학습에 쓰는 법: RL 환경은 고정 dt, 배치 텐서, 장치 상주 정적 데이터. 단, 아래 반면교사를 피해야 GPU 이득이 난다.
+Use in training: for RL environments, fixed dt, batched tensors, and device-resident static data. However, the anti-patterns below must be avoided to get a GPU gain.
 
-## 검증·측정
-- `tests/test_batched_sims.py::test_batched_operators`: 배치판 대 순차판 원소별 대조(제어 추상화 7종, 허용오차 5e-2).
-- `examples/benchmark_batched_simulation.py`: 배치 크기 2~20000 스윕, FPS = 종료 스텝 합/벽시계, ru_maxrss.
+## Verification and measurement
+- `tests/test_batched_sims.py::test_batched_operators`: element-wise comparison of the batched versus sequential version (7 control abstractions, tolerance 5e-2).
+- `examples/benchmark_batched_simulation.py`: batch-size sweep 2~20000, FPS = sum of terminated steps / wall clock, ru_maxrss.
 
-## 반면교사
-- 배치판 전부 `.double()` — GPU FP64 손해(추정).
-- 매 스텝 numpy↔torch 왕복, 환경별 파이썬 for 루프로 info·reset.
-- IMU용 `statedot` 재평가(스텝당 동역학 1회 추가).
-- GPU 측정에 `cuda.synchronize` 없음.
-- 순차판 `solve_ivp` 적응형을 1스텝마다 호출.
+## Anti-patterns
+- The whole batched version `.double()`: a GPU FP64 penalty (estimated).
+- A numpy↔torch round trip every step, and Python for loops per environment for info and reset.
+- Re-evaluating `statedot` for the IMU (one extra dynamics evaluation per step).
+- No `cuda.synchronize` in GPU measurements.
+- The sequential version calls the `solve_ivp` adaptive solver once per step.
 
-## 출처
+## Sources
 - https://github.com/spencerfolk/rotorpy/blob/40b09697a6a1596d404a67f459941d46a39eedd3/rotorpy/vehicles/multirotor.py
 - https://github.com/spencerfolk/rotorpy/blob/40b09697a6a1596d404a67f459941d46a39eedd3/rotorpy/simulate.py
 - https://github.com/spencerfolk/rotorpy/blob/40b09697a6a1596d404a67f459941d46a39eedd3/rotorpy/learning/quadrotor_environments.py

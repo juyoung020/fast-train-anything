@@ -1,18 +1,18 @@
-# 초안 토큰을 목표 모델 한 번으로 검증하고 확률비 u<p/q 로 수락, 거절 시 잔여 분포에서 재표본 (`speculative-rejection-sampling`)
+# Verify draft tokens in one target-model pass, accept with u<p/q, resample from the residual distribution on rejection (`speculative-rejection-sampling`)
 
-- 분류: `speculative-decoding`
-- 병목: `latency-bound`, `memory-bandwidth`, `postprocessing-cost`
-- 사용 저장소: 2개
+- Category: `speculative-decoding`
+- Bottleneck: `latency-bound`, `memory-bandwidth`, `postprocessing-cost`
+- Repositories: 2
 
-다른 이름: 초안 샘플러를 목표 온도·시드로 맞춰 거절 표본(p 대 q 비교)
+Also known as: Match the draft sampler to the target temperature/seed for rejection sampling (p vs q comparison) / Verify draft tokens with one target-model pass and accept by probability ratio u<p/q, resampling from the residual distribution on rejection
 
-## 사례
+## Cases
 
 ### [ggml-org/llama.cpp](../../analyses/ggml-org__llama.cpp.md)
 
-- 근거: [common/speculative.cpp · draft sampler rebuild (sparams.seed, samplers)](https://github.com/ggml-org/llama.cpp/blob/2ce91a907516f72be176f3bd9eb39a578b033060/common/speculative.cpp)
-- 학습에 쓰는 법: 초안·목표 분포를 같은 온도로 맞춰야 수락 확률식이 맞다
-- 함정: 초안·목표 어휘(vocab)·BOS/EOS 가 다르면 투기 디코딩을 끈다(경고)
+- Evidence: [common/speculative.cpp · draft sampler rebuild (sparams.seed, samplers)](https://github.com/ggml-org/llama.cpp/blob/2ce91a907516f72be176f3bd9eb39a578b033060/common/speculative.cpp)
+- Use in training: Draft and target distributions must use the same temperature for the acceptance probability formula to hold
+- Pitfalls: Speculative decoding is disabled (warning) if draft and target vocab or BOS/EOS differ
 
 ```
 // Rebuild seq_id's draft sampler at the target's temperature: rejection weighs q against p, so
@@ -21,9 +21,9 @@
 
 ### [vllm-project/vllm](../../analyses/vllm-project__vllm.md)
 
-- 근거: [vllm/v1/worker/gpu/spec_decode/rejection_sampler_utils.py · _rejection_kernel](https://github.com/vllm-project/vllm/blob/fde35c4632bbf8695f9cd8f784ad97155ff75bae/vllm/v1/worker/gpu/spec_decode/rejection_sampler_utils.py)
-- 학습에 쓰는 법: 롤아웃 생성 지연이 학습 병목이면 작은 초안 모델로 여러 토큰을 미리 뽑고 정책으로 한 번에 검증한다(분포 보존)
-- 함정: 탐욕(greedy) 모드는 argmax 일치로, 표본 모드는 확률비로 판정해야 출력 분포가 목표 모델과 같다
+- Evidence: [vllm/v1/worker/gpu/spec_decode/rejection_sampler_utils.py · _rejection_kernel](https://github.com/vllm-project/vllm/blob/fde35c4632bbf8695f9cd8f784ad97155ff75bae/vllm/v1/worker/gpu/spec_decode/rejection_sampler_utils.py)
+- Use in training: If rollout-generation latency is the training bottleneck, draw several tokens ahead with a small draft model and verify them with the policy at once (distribution preserved)
+- Pitfalls: Greedy mode must judge by argmax match and sampling mode by probability ratio for the output distribution to equal the target model's
 
 ```
 u = tl_rand32(step_seed, pos, includes_zero=False)

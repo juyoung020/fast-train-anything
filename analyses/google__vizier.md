@@ -1,20 +1,20 @@
 # google/vizier
 
-## 개요
-Google Vizier 의 오픈소스판. 기본 설계자 VizierGPBandit 은 JAX GP(ARD 다중 재시작·앙상블) + Eagle(반딧불이) 벡터화 획득 최적화. 성능 장치: 형상 버킷 패딩으로 jit 재컴파일 억제, 획득 최적화 루프 전체를 lax.fori_loop 로 jit, GP 예측 사전계산, 사전 GP 전이학습.
+## Overview
+The open-source version of Google Vizier. The default designer VizierGPBandit uses a JAX GP (ARD multiple restarts, ensemble) + vectorized Eagle (firefly) acquisition optimization. Performance devices: shape-bucket padding to suppress jit recompilation, jitting the whole acquisition optimization loop with lax.fori_loop, GP prediction precomputation, and prior-GP transfer learning.
 
-## 기법
-1. **형상 버킷 패딩 (shape-bucket-padding)**: 시행 수·특징 차원을 2^k 또는 10의 배수로 패딩 + 마스크. 시행이 하나 늘 때마다 재컴파일하지 않음.
-2. **벡터화 획득 최적화 (vectorized-acquisition-local-search)**: suggest(배치 25)→score→update 를 fori_loop 안에서 최대 75,000 평가. 패딩 차원은 매 단계 0 으로 마스크.
-3. **ARD 다중 재시작+앙상블 (multistart-lhs-hyperparam)**.
-4. **예측 사전계산 (gp-predictive-precompute)**: `eqx.filter_jit(model.precompute_predictive)`.
-5. **전이학습 (warm-start-hpo-from-previous-trials)**: 사전 GP + 잔차 GP, combine_predictions_with_aux.
-6. **시드 시행 (space-filling-initial-design)**: 중심점 → 준무작위.
+## Techniques
+1. **Shape-bucket padding (shape-bucket-padding)**: the number of trials and feature dimensions are padded to 2^k or multiples of 10 + mask. No recompilation each time one trial is added.
+2. **Vectorized acquisition optimization (vectorized-acquisition-local-search)**: suggest (batch 25) → score → update inside a fori_loop, up to 75,000 evaluations. Padded dimensions are masked to 0 at every step.
+3. **ARD multiple restarts + ensemble (multistart-lhs-hyperparam)**.
+4. **Prediction precomputation (gp-predictive-precompute)**: `eqx.filter_jit(model.precompute_predictive)`.
+5. **Transfer learning (warm-start-hpo-from-previous-trials)**: prior GP + residual GP, combine_predictions_with_aux.
+6. **Seed trials (space-filling-initial-design)**: center point → quasi-random.
 
-## 학습에 쓰는 법
-자라는 배열을 jit 하는 모든 코드(리플레이 버퍼 크기, 가변 개체 수)에 버킷 패딩 + 마스크 패턴을 그대로 적용.
+## Use in training
+Apply the bucket padding + mask pattern as is to all code that jits growing arrays (replay buffer size, variable number of entities).
 
-## 출처
+## Sources
 - https://github.com/google/vizier/blob/e2831ef6b072508e2943fee447198cc7dc7b57a9/vizier/pyvizier/converters/padding.py
 - https://github.com/google/vizier/blob/e2831ef6b072508e2943fee447198cc7dc7b57a9/vizier/_src/algorithms/optimizers/vectorized_base.py
 - https://github.com/google/vizier/blob/e2831ef6b072508e2943fee447198cc7dc7b57a9/vizier/_src/algorithms/designers/gp_bandit.py

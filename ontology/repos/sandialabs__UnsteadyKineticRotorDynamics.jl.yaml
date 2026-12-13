@@ -4,12 +4,12 @@ commit: 73faed7239206b012e98d62e2f5787abe978d0b8
 analyzed: 2026-12-12
 domains: [aerodynamics, reduced-order-model, ode-dae]
 relevance: partial
-summary: 풍력·조류 로터의 비정상 응답을 "매 스텝 정상 CCBlade 해 + 1차 저역통과 필터"로 근사하는 작은 Julia 패키지(소스 1파일). 동적 유입(dynamic inflow) 상미분방정식 대신 지수 가중 w=exp(-dt/τ) 로 단면 출력 15개를 제자리 브로드캐스트 갱신, τ 는 Rtip/V_wake 로 무차원화. ForwardDiff↔FiniteDiff 자코비안 대조 테스트. 속도 주장·벤치 없음.
+summary: A small Julia package (one source file) approximating the unsteady response of wind and tidal rotors as "a steady CCBlade solution at every step + a first-order low-pass filter". Instead of a dynamic-inflow ODE it uses exponential weighting w=exp(-dt/tau) to update 15 section outputs in place by broadcast, with tau nondimensionalized by Rtip/V_wake. Has a ForwardDiff vs FiniteDiff Jacobian comparison test. No speed claims or benchmarks.
 speed_claims: []
 techniques:
   - id: quasi-steady-lowpass-rom
     new: false
-    name: 비정상 동역학을 정상 해 + 1차 저역통과(지수 가중)로 대체
+    name: Replace unsteady dynamics with a steady solution + a first-order low-pass (exponential weighting)
     category: model-reduction
     bottlenecks: [compute-bound, iteration-count]
     evidence:
@@ -21,12 +21,12 @@ techniques:
       prev_Np .= prev_Np .* w .+ cur_Np .* wp
     effect: null
     pitfalls:
-      - 시간 상수 2개(tau_near, tau_far)는 보정해야 하는 경험 파라미터 — 물리 검증 데이터 대조는 저장소에 없음
-      - w=exp(-dt/τ) 형이라 dt 가 커도 안정(무조건 안정한 지수 적분) — 대신 정확도는 정상 해의 품질에 묶임
-    training_use: 비싼 비정상 공력 모델 대신 정상 룩업/해 + 1차 지연으로 학습용 시뮬 스텝을 싸게 만든다.
+      - The two time constants (tau_near, tau_far) are empirical parameters that need calibration - comparison against physical validation data is not in the repo
+      - Being of the form w=exp(-dt/tau) it is stable even for large dt (an unconditionally stable exponential integration) - in exchange accuracy is tied to the quality of the steady solution
+    training_use: Make training sim steps cheap with a steady lookup/solution + first-order lag instead of an expensive unsteady aerodynamic model.
   - id: inplace-broadcast-update
     new: false
-    name: 출력 구조체 필드를 제자리 융합 브로드캐스트(.=)로 갱신해 스텝당 할당 없음
+    name: Update output-struct fields with in-place fused broadcast (.=) so there is no allocation per step
     category: memory-saving
     bottlenecks: [memory-roundtrip]
     evidence:
@@ -34,16 +34,16 @@ techniques:
         symbol: _filter_outputs! / unsteady_step!
     effect: null
     pitfalls:
-      - _ifw_ops 경로는 similar(Vx_base) 로 매 호출 할당
-    training_use: Julia 시뮬 스텝 상태 갱신은 .= 로 써서 GC 를 피한다.
+      - The _ifw_ops path allocates every call with similar(Vx_base)
+    training_use: Write Julia sim-step state updates with .= to avoid GC.
 verification:
   - kind: reference-parity
     path: test/windturbine_time_gradients.jl
-    desc: 시간 평균 응답의 ForwardDiff 자코비안을 FiniteDiff 중앙차분과 rtol 1e-2 로 대조
+    desc: Compare the ForwardDiff Jacobian of the time-averaged response against a FiniteDiff central difference at rtol 1e-2
   - kind: unit
     path: test/unsteady.jl
-    desc: 비정상 스텝 단위 테스트(사인 입력·기둥 운동 포함)
+    desc: Unsteady step unit tests (including sine input and pole motion)
 benchmark_method: []
 anti_patterns: []
 notes:
-  - 속도 저장소가 아니라 모델 축약 사례 하나로만 의미. ifw=true(OpenFAST 유입) 경로는 AD 불가(README).
+  - Meaningful only as a single model-reduction example, not a speed repo. The ifw=true (OpenFAST inflow) path is not AD-capable (README).

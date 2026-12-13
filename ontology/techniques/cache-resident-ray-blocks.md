@@ -1,16 +1,18 @@
-# 광선을 256개 블록으로 나눠 블록이 모든 면을 통과하는 동안 버퍼를 L1/L2 에 상주, 최종 전파도 16384 묶음 직후 수행 (`cache-resident-ray-blocks`)
+# Split rays into 256-ray blocks, keep buffers in L1/L2 while a block passes all faces, final propagation right after each 16384 batch (`cache-resident-ray-blocks`)
 
-- 분류: `cache-blocking`
-- 병목: `cache-miss`, `memory-bandwidth`
-- 사용 저장소: 1개
+- Category: `cache-blocking`
+- Bottleneck: `cache-miss`, `memory-bandwidth`
+- Repositories: 1
 
-## 사례
+Also known as: Split rays into blocks of 256 so buffers stay resident in L1/L2 while a block passes through all surfaces, with the final propagation also done right after 16384-ray groups
+
+## Cases
 
 ### [optiland/optiland](../../analyses/optiland__optiland.md)
 
-- 근거: [optiland/backend/numpy_backend/_trace_kernel.py · _trace_blocks / _propagate_past_last_surface](https://github.com/optiland/optiland/blob/0143aa7a5bbf36581db7af23af17006c96a4e812/optiland/backend/numpy_backend/_trace_kernel.py)
-- 학습에 쓰는 법: 개체 배치를 캐시 크기 블록으로 나눠 블록 단위로 스텝 전체(여러 단계)를 처리 — CPU 시뮬의 연산자별 전체 배열 왕복 제거
-- 함정: _FINAL_PART 는 블록 크기의 배수여야 함
+- Evidence: [optiland/backend/numpy_backend/_trace_kernel.py · _trace_blocks / _propagate_past_last_surface](https://github.com/optiland/optiland/blob/0143aa7a5bbf36581db7af23af17006c96a4e812/optiland/backend/numpy_backend/_trace_kernel.py)
+- Use in training: Split the entity batch into cache-sized blocks and process whole steps (several stages) per block - removing per-operator full-array round trips in CPU sims
+- Pitfalls: _FINAL_PART must be a multiple of the block size
 
 ```
 # For each block, each surface runs short loops over the rays of the block ...

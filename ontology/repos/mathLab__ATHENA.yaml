@@ -4,12 +4,12 @@ commit: bfd14a1bdad66bfac8b34164ee5603bdbf74bdad
 analyzed: 2026-12-12
 domains: [surrogate-uq, reduced-order-model]
 relevance: partial
-summary: 고차원 파라미터 공간 차원 축소(능동 부분공간 AS, 커널 AS, 비선형 레벨셋 NLL, 국소 AS) 파이썬 라이브러리. 파라미터 수를 줄여 대리모델·최적화 비용을 낮춘다.
+summary: Python library for dimensionality reduction of high-dimensional parameter spaces (active subspaces AS, kernel AS, nonlinear level-set NLL, local AS). Lowers surrogate and optimization cost by reducing the parameter count.
 speed_claims: []
 techniques:
   - id: active-subspace-reduction
     new: false
-    name: 기울기 공분산 고유분해로 능동 부분공간을 찾아 입력 차원 축소
+    name: Find the active subspace by eigendecomposition of the gradient covariance to reduce input dimension
     category: model-reduction
     bottlenecks: [algorithmic-complexity, sample-efficiency]
     evidence:
@@ -18,11 +18,11 @@ techniques:
       - path: athena/active.py
         symbol: ActiveSubspaces.fit
     pitfalls:
-      - "기울기가 없으면 'local' 국소 선형 회귀 기울기를 써 정확도가 떨어짐"
-    training_use: 보상·설계 함수 입력이 수십 차원이면 기울기 표본으로 중요한 몇 방향만 찾고 그 부분공간에서 HPO·대리모델을 돌린다.
+      - "Without gradients it uses 'local' local linear-regression gradients, which lowers accuracy"
+    training_use: When reward/design function inputs have tens of dimensions, find only the few important directions from gradient samples and run HPO and surrogates in that subspace.
   - id: randomized-svd-auto-switch
     new: false
-    name: 복잡도 추정으로 무작위 SVD 를 자동 선택
+    name: Automatically choose randomized SVD by a complexity estimate
     category: linear-algebra
     bottlenecks: [algorithmic-complexity]
     evidence:
@@ -33,11 +33,11 @@ techniques:
       rsvd_complexity = n_samples * n_pars * np.log(dim) + (n_samples + n_pars) * dim**2
       return svd_complexity > rsvd_complexity and (n_samples > 10000 or n_pars > 10000)
     pitfalls:
-      - "벡터값 출력(3차원 기울기 텐서)엔 rsvd 미구현"
-    training_use: 큰 스냅숏·기울기 행렬은 크기 문턱을 넘을 때만 무작위 SVD 로 바꾼다.
+      - "rsvd is not implemented for vector-valued outputs (3D gradient tensors)"
+    training_use: Switch large snapshot and gradient matrices to randomized SVD only when they exceed a size threshold.
   - id: frequent-directions-sketch
     new: false
-    name: 기울기를 스트리밍으로 받아 frequent directions 스케치(메모리 dim 열)
+    name: Receive gradients as a stream and sketch with frequent directions (memory dim columns)
     category: memory-layout
     bottlenecks: [memory-capacity]
     evidence:
@@ -50,24 +50,24 @@ techniques:
           s = np.dot(evects, np.sqrt(np.diag(sigma**2) - (sigma[-1]**2) * np.eye(self.dim)))
           s[:, -1] = grad
     pitfalls:
-      - "기울기마다 SVD 를 해서 연산량은 줄지 않음 — 메모리 절약용"
-    training_use: 롤아웃마다 나오는 기울기·특징을 저장하지 않고 주성분 방향만 온라인으로 추적한다.
+      - "An SVD is done per gradient so compute does not drop - it is for memory savings"
+    training_use: Track only the principal directions online without storing the gradients and features produced by each rollout.
   - id: bootstrap-uncertainty-ranges
     new: false
-    name: 부트스트랩으로 고유값·부분공간 거리 신뢰 구간
+    name: Eigenvalue and subspace-distance confidence intervals by bootstrap
     category: verification
     bottlenecks: [correctness-risk]
     evidence:
       - path: athena/subspaces.py
         symbol: Subspaces._compute_bootstrap_ranges
     pitfalls:
-      - "n_boot(기본 100) 배 비용"
-    training_use: 표본 수가 충분한지 차원 축소 결과의 흔들림으로 판단한다.
+      - "n_boot (default 100) times the cost"
+    training_use: Judge whether the sample count is enough by the wobble of the dimension-reduction result.
 verification:
   - kind: unit
     path: tests
-    desc: "추정: unittest 모음(tests 디렉터리)"
+    desc: "Inferred: unittest collection (tests directory)"
 benchmark_method: []
 anti_patterns: []
 notes:
-  - "KAS(athena/kas.py)는 feature_map 으로 무작위 특징 사상 후 AS — 비선형 축소"
+  - "KAS (athena/kas.py) maps with a random feature map via feature_map and then does AS - nonlinear reduction"

@@ -4,12 +4,12 @@ commit: 77df7e6e2c3d0183984e589eec71739a415a0f66
 analyzed: 2026-12-12
 domains: [agent-skills, gpu-programming, profiling, gpu-simulation, llm-training]
 relevance: partial
-summary: NVIDIA 제품별 에이전트 스킬(SKILL.md 724개). 코드는 거의 없고 절차 문서다. 쓸모 있는 것은 Newton(Warp) 시뮬 성능 스킬의 측정 절차·리뷰 체크리스트(그래프 캡처 실수·호스트 동기화), CPU→GPU 포팅 루프(Nsight, 동결 참조 사본, 3회 시도 제한), Megatron Bridge CUDA 그래프 범위 선택 스킬.
+summary: Per-product agent skills for NVIDIA (724 SKILL.md files). Almost no code - these are procedure documents. The useful ones are the measurement procedure and review checklist of the Newton (Warp) simulation performance skill (graph-capture mistakes, host sync), the CPU->GPU porting loop (Nsight, frozen reference copy, 3-attempt limit), and the Megatron Bridge CUDA-graph scope selection skill.
 speed_claims: []
 techniques:
   - id: sim-step-graph-review-checklist
     new: false
-    name: 시뮬 스텝 루프 리뷰 체크리스트 — 충돌 포함 프레임 통째 그래프·캡처 전 워밍업, 홀수 서브스텝 상태 스왑, 캡처 후 배열 교체, 프레임 안 호스트 읽기, 기본값 용량·오버플로 미검사, 서브스텝 루프 안 렌더·로그
+    name: Sim step-loop review checklist - whole frame including collisions as a graph, warmup before capture, state swap on odd substeps, array replacement after capture, host reads inside the frame, unchecked default capacity/overflow, rendering/logging inside the substep loop
     category: gpu-residency
     bottlenecks: [host-sync, gpu-idle, launch-overhead, postprocessing-cost]
     evidence:
@@ -28,12 +28,12 @@ techniques:
         timings.
     effect: null
     pitfalls:
-      - "홀수 서브스텝에서 단순 스왑하면 캡처된 그래프가 잘못된 버퍼를 가리킴 — State.assign 사용"
-      - "캡처 후 배열을 새로 할당하면 그래프는 옛 포인터를 계속 씀"
-    training_use: GPU 시뮬+RL 루프를 CUDA 그래프로 묶기 전 이 6 항목을 점검하면 GPU 유휴·숨은 동기화·잘못된 리플레이를 막는다.
+      - "A plain swap on odd substeps makes the captured graph point to the wrong buffer - use State.assign"
+      - "If arrays are newly allocated after capture, the graph keeps using the old pointers"
+    training_use: Checking these 6 items before wrapping a GPU sim+RL loop in a CUDA graph prevents GPU idle, hidden synchronization and wrong replays.
   - id: scoped-timing-profile-first
     new: false
-    name: 시간 범위를 시작(임포트·빌드·컴파일)·워밍 스텝·그래프 리플레이·렌더·전송·메모리로 나누고, 프로파일로 근거를 본 뒤에만 변경을 고르며, 한 번에 하나(결합 설정은 제한 스윕), 전후 반복으로 분산 추정
+    name: Split time scopes into startup (import, build, compile), warm-up steps, graph replay, rendering, transfer and memory; choose changes only after seeing evidence in a profile, one at a time (limited sweep for coupled settings), and estimate variance with before/after repeats
     category: measurement
     bottlenecks: [measurement-error, developer-time]
     evidence:
@@ -44,11 +44,11 @@ techniques:
       timing, synchronize at the timing boundaries, and add only the
       instrumentation the question needs.
     effect: null
-    pitfalls: ["CPU 측정이나 소스 검토로 GPU 가속을 주장하지 말 것"]
-    training_use: 학습 처리량 개선은 먼저 범위별로 재고, 프로파일 근거 → 단일 변수 변경 → 반복 측정 → 정확도 검사 통과 시만 유지.
+    pitfalls: ["Do not claim GPU speedup from CPU measurement or source review"]
+    training_use: Measure training-throughput improvements per scope first; keep a change only if it passes profile evidence -> single-variable change -> repeated measurement -> accuracy check.
   - id: frozen-reference-copy-port-loop
     new: false
-    name: CPU→GPU 포팅을 계획→리팩터→번역→평가 라운드로 돌리며, 원본을 {fn}_reference 로 동결해 두고 정확도·성능 스크립트 분리, 마지막 정상 커밋 기록, 단계당 3회 실패 시 중단
+    name: Run CPU->GPU porting in plan -> refactor -> translate -> evaluate rounds, freezing the original as {fn}_reference, separating accuracy and performance scripts, recording the last working commit, and stopping after 3 failures per stage
     category: sim-porting
     bottlenecks: [correctness-risk, developer-time]
     evidence:
@@ -56,11 +56,11 @@ techniques:
         symbol: "{fn}_reference / Stop after 3 attempts per step"
     excerpt: null
     effect: null
-    pitfalls: ["롤백 절차(last_working_commit)를 정해 두지 않으면 망가진 상태 위에 계속 쌓음"]
-    training_use: 시뮬 함수를 GPU 로 옮길 때 같은 바이너리 안에 동결 참조판을 두고 매 라운드 대조한다.
+    pitfalls: ["Without a defined rollback procedure (last_working_commit), you keep stacking on a broken state"]
+    training_use: When moving a sim function to the GPU, keep a frozen reference version in the same binary and compare against it every round.
   - id: cuda-graph-scope-selection
     new: false
-    name: 전체 반복(fwd+bwd) 그래프와 층별(TE attn·mlp·moe_router) 범위 그래프 중 선택 — 정적 모양, 워밍업 3, RNG 추적기 필수, NaN 검사·CPU 오프로딩과 비호환
+    name: Choose between a whole-iteration (fwd+bwd) graph and per-layer (TE attn, mlp, moe_router) scope graphs - static shapes, 3 warmups, RNG tracker required, incompatible with NaN checks and CPU offloading
     category: launch-sync
     bottlenecks: [launch-overhead, python-overhead, gpu-idle]
     evidence:
@@ -69,14 +69,14 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "full_iteration 은 NaN 검사를 꺼야 함"
-      - "expandable_segments 와 함께 쓰면 NCCL_GRAPH_REGISTER=0 필요"
-    training_use: PPO 업데이트 등 학습 스텝도 정적 모양이면 그래프로 묶어 호스트 발사 오버헤드를 없애되, 데이터 의존 분기·검사는 그래프 밖에 둔다.
+      - "full_iteration requires NaN checks to be off"
+      - "When used with expandable_segments, NCCL_GRAPH_REGISTER=0 is needed"
+    training_use: Wrap training steps such as PPO updates in a graph if shapes are static to remove host launch overhead, but keep data-dependent branches and checks outside the graph.
 verification: []
 benchmark_method:
-  - "정상 상태 측정에서 워밍업·컴파일·첫 그래프 발사 제외, 경계에서 동기화, 전후 반복으로 분산"
+  - "In steady-state measurement, exclude warmup, compilation and first graph launch, sync at boundaries, and estimate variance with before/after repeats"
 anti_patterns:
-  - desc: "CPU 측정이나 소스 검토만으로 GPU 가속을 주장"
+  - desc: "Claiming GPU speedup from CPU measurement or source review alone"
     evidence: skills/newton-performance/SKILL.md
 notes:
-  - "그 밖에 compute-sanitizer-diagnose-cuda-bugs, nemo-mbridge-perf-*(activation recompute, FSDP, comm overlap) 스킬이 있음"
+  - "There are also the compute-sanitizer-diagnose-cuda-bugs and nemo-mbridge-perf-* (activation recompute, FSDP, comm overlap) skills"

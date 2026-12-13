@@ -4,12 +4,12 @@ commit: 70785b53e778d0e872c0bbb75ff4ee54ee10c291
 analyzed: 2026-12-12
 domains: [dl-optimizer]
 relevance: core
-summary: Meta의 Schedule-Free SGD/AdamW/RAdam — 모멘텀을 보간(y)+평균(x)으로 대체해 학습률 스케줄과 총 스텝 수 사전 지정 없이 코사인 수준 이상을 내는 옵티마이저. 메모리는 기본 옵티마이저와 같고(x 는 y·z 로 즉석 복원), foreach 다중 텐서 경로 제공. AlgoPerf 자가 튜닝 부문 우승 제출물 포함.
+summary: Meta's Schedule-Free SGD/AdamW/RAdam — optimizers replacing momentum with interpolation (y) + averaging (x), matching or beating cosine without a learning-rate schedule or preset total steps. Memory equals the base optimizer (x reconstructed on the fly from y and z), with a foreach multi-tensor path. Includes the AlgoPerf self-tuning track winning submission.
 speed_claims: []
 techniques:
   - id: schedule-free-averaging
     new: false
-    name: 학습률 스케줄 대신 보간·가중 평균 반복(Schedule-Free) — 끝나는 스텝을 몰라도 됨
+    name: Interpolation + weighted iterate averaging instead of an LR schedule (Schedule-Free) — no need to know the final step
     category: optimizer-design
     bottlenecks: [developer-time, wallclock-eval-cost]
     evidence:
@@ -24,13 +24,13 @@ techniques:
       torch._foreach_sub_(z, grad_normalized, alpha=lr)
     effect: null
     pitfalls:
-      - "optimizer.train()/eval() 를 model.train()/eval() 과 같이 호출해야 함 — 평가는 x 에서, 기울기는 y 에서. 체크포인트도 eval 모드로 저장"
-      - "BatchNorm 통계가 y 에서 쌓임 — 평가 전 eval 모드로 훈련 배치 수십 개 forward 해 재계산"
-      - "beta 민감 — 긴 학습은 0.95~0.98. 워밍업 권장. lr 은 SGD 10~50배, AdamW 1~10배"
-    training_use: 총 학습 길이를 정하기 어려운 RL·연속 학습에서 스케줄 없이 언제 멈춰도 좋은 x 를 얻고, 스케줄 탐색(HPO 차원)을 하나 없앤다.
+      - "optimizer.train()/eval() must be called alongside model.train()/eval() — evaluate at x, gradients at y. Save checkpoints in eval mode too"
+      - "BatchNorm stats accumulate at y — recompute before eval by forwarding dozens of training batches in eval mode"
+      - "Sensitive to beta — 0.95-0.98 for long runs. Warmup recommended. lr is 10-50x SGD, 1-10x AdamW"
+    training_use: In RL/continual learning where total length is hard to fix, get an x that is good whenever you stop, removing schedule search (one HPO dimension).
   - id: interpolate-instead-of-store
     new: false
-    name: 세 번째 수열(x)을 저장하지 않고 y·z 의 lerp 로 왕복 복원해 메모리를 기본 옵티마이저와 같게
+    name: Don't store the third sequence (x); reconstruct it round-trip via lerp of y and z so memory matches the base optimizer
     category: memory-saving
     bottlenecks: [optimizer-state-memory]
     evidence:
@@ -43,12 +43,12 @@ techniques:
       # train: p.lerp_(end=state['z'], weight=1-beta1)
     effect: null
     pitfalls:
-      - "부동소수 왕복 오차 — Reference 판은 메모리를 더 쓰는 대신 수치적으로 안정(연구용 권장)"
-      - "fp16 캐시 파라미터를 쓰는 코드(GradScaler 일부)는 캐시를 수동 갱신해야 함"
-    training_use: 평균 가중치를 별도 버퍼 없이 파라미터 버퍼 하나를 모드 전환으로 재해석.
+      - "Floating-point round-trip error — the Reference version uses more memory but is numerically stable (recommended for research)"
+      - "Code using fp16 cached parameters (part of GradScaler) must refresh the cache manually"
+    training_use: Reinterpret a single parameter buffer via mode switch to hold averaged weights without an extra buffer.
   - id: multi-tensor-fused-optimizer-step
     new: false
-    name: torch._foreach_* 로 파라미터 리스트 전체를 한 번에 갱신(foreach 경로)
+    name: Update the whole parameter list at once with torch._foreach_* (foreach path)
     category: kernel-fusion
     bottlenecks: [launch-overhead, python-overhead]
     evidence:
@@ -57,11 +57,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "foreach 는 텐서 수만큼의 개별 커널 대신 묶음 커널이지만 연산마다 한 번씩 메모리를 읽고 쓴다 — 완전 융합(_fused_*)보다는 느림"
-    training_use: 파라미터 텐서가 많은 모델에서 옵티마이저 launch 수를 줄인다.
+      - "foreach uses grouped kernels instead of one kernel per tensor but still reads/writes memory once per op — slower than full fusion (_fused_*)"
+    training_use: Reduce optimizer kernel launches for models with many parameter tensors.
   - id: lr-warmup-weighted-averaging
     new: false
-    name: 평균 가중치를 (k+1)^r · lr_max^p 로 — 워밍업 초기 반복의 평균 기여를 줄임
+    name: Weight the average by (k+1)^r · lr_max^p — lowers the contribution of early warmup iterates
     category: convergence-control
     bottlenecks: [sample-efficiency]
     evidence:
@@ -70,17 +70,17 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "v1.3 에서 워밍업 중 weight decay 동작 변경 — 옛 동작은 AdamWScheduleFreePaper"
-    training_use: 워밍업과 반복 평균을 같이 쓸 때 초기의 나쁜 반복이 최종 평균을 끌어내리지 않게.
+      - "v1.3 changed weight decay behavior during warmup — old behavior is AdamWScheduleFreePaper"
+    training_use: When combining warmup with iterate averaging, keep bad early iterates from dragging down the final average.
 verification:
   - kind: reference-parity
     path: schedulefree/test_schedulefree.py
-    desc: 메모리 절약판과 Reference(명시적 x 저장)판의 결과 일치 비교
+    desc: Compare results between the memory-saving version and the Reference version (explicit x storage)
 benchmark_method:
-  - "AlgoPerf 제출(schedulefree/algoperf/) — 목표 지표 도달 시간"
+  - "AlgoPerf submission (schedulefree/algoperf/) — time to reach target metric"
 anti_patterns:
-  - desc: "optimizer.eval() 없이 평가·체크포인트 저장하면 y 지점 가중치가 저장됨"
+  - desc: "Evaluating or checkpointing without optimizer.eval() saves the y-point weights"
     evidence: README.md
 notes:
-  - "ScheduleFreeWrapper 로 임의 기본 옵티마이저 감싸기(실험적), weight_decay_at_y 권장"
-  - "Optax contrib 에 JAX 구현"
+  - "Wrap any base optimizer with ScheduleFreeWrapper (experimental); weight_decay_at_y recommended"
+  - "JAX implementation in Optax contrib"

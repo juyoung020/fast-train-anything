@@ -4,12 +4,12 @@ commit: 249202464db09fcc17661af1c51a7f9c282e94cd
 analyzed: 2026-12-12
 domains: [llm-inference, ml-compiler, gpu-kernels, profiling]
 relevance: partial
-summary: TensorRT 의 공개 부분(플러그인 커널·샘플·trtexec·파서). 엔진 빌더 본체는 비공개라 읽을 수 없고, 공개 코드에서는 융합 플러그인(잔차+편향+LayerNorm 한 번 통과, 아키텍처·시퀀스 길이별 사전 컴파일 MHA)과 trtexec 의 측정 기본값(CUDA Graph·스핀 대기·전송 제외·입력/계산/출력 3스트림 깊이 2 겹치기)을 얻는다.
+summary: The public part of TensorRT (plugin kernels, samples, trtexec, parsers). The engine builder core is closed and unreadable; from the public code we get fused plugins (residual+bias+LayerNorm in one pass, precompiled MHA per architecture and sequence length) and trtexec's measurement defaults (CUDA Graph, spin wait, transfers excluded, 3-stream input/compute/output overlap at depth 2).
 speed_claims: []
 techniques:
   - id: fused-residual-layernorm-single-pass
     new: false
-    name: 잔차 더하기+편향+LayerNorm 을 한 커널로, 스레드당 VPT 원소를 벡터 복사로 레지스터에 올리고 (합, 제곱합) 쌍을 BlockReduce 한 번으로 평균·분산 계산
+    name: Residual add + bias + LayerNorm in one kernel - each thread loads VPT elements into registers with vector copies, and one BlockReduce of the (sum, sum of squares) pair gives mean and variance
     category: kernel-fusion
     bottlenecks: [memory-roundtrip, memory-bandwidth, launch-overhead]
     evidence:
@@ -25,13 +25,13 @@ techniques:
       rsigma = rsqrt(sumKV.value - mu * mu + epsilon);
     effect: null
     pitfalls:
-      - E[x²]-E[x]² 단일 통과는 fp16 에서 상쇄 오차 위험 — 1/ld 를 먼저 곱해 범위를 줄임
-      - 행 길이 = TPB×VPT 로 고정(컴파일 상수) — 다른 은닉 크기는 별도 인스턴스
-      - int8 판은 half2 로 합산(skiplnDQQ) — 정밀도 손실 감수
-    training_use: 정책망 잔차 블록의 Add+LayerNorm 을 한 커널로 — 직접 짤 때 (합, 제곱합) 한 번 축소로 동기화 1회
+      - Single-pass E[x²]-E[x]² risks cancellation error in fp16 - multiply by 1/ld first to reduce the range
+      - Row length = TPB×VPT fixed (compile-time constant) - other hidden sizes need separate instances
+      - The int8 version sums in half2 (skiplnDQQ) - accepts precision loss
+    training_use: Fuse the policy-network residual-block Add+LayerNorm into one kernel - when hand-writing, one (sum, sum of squares) reduction needs a single sync
   - id: copy-compute-stream-overlap
     new: false
-    name: 입력 복사·계산·출력 복사를 별도 스트림 3개 + 이벤트로 묶고 반복 깊이 2로 다음 반복 H2D 를 현재 계산과 겹침
+    name: Tie input copy, compute and output copy together with 3 separate streams + events, and with iteration depth 2 overlap the next iteration's H2D with the current compute
     category: gpu-residency
     bottlenecks: [pcie-transfer, gpu-idle, host-sync]
     evidence:
@@ -46,11 +46,11 @@ techniques:
       wait(EventType::kINPUT_E, StreamType::kCOMPUTE); // Wait for input DMA before compute
     effect: null
     pitfalls:
-      - 겹치려면 호스트 버퍼가 고정(pinned) 메모리여야 함
-    training_use: CPU 시뮬→GPU 학습 구조에서 관측 H2D·정책 계산·행동 D2H 를 3스트림 이중 버퍼로 겹친다
+      - Host buffers must be pinned memory to overlap
+    training_use: In a CPU-sim -> GPU-training setup, overlap observation H2D, policy compute and action D2H with 3 streams and double buffering
   - id: spin-wait-event-sync
     new: false
-    name: GPU 완료 대기를 블로킹 동기(cudaEventBlockingSync, 스레드 잠듦) 대신 스핀 대기로 — 짧은 커널에서 깨우기 지연 제거(측정 기본값)
+    name: Wait for GPU completion with a spin wait instead of a blocking sync (cudaEventBlockingSync, thread sleeps) - removes wake-up latency for short kernels (measurement default)
     category: thread-sync-reduction
     bottlenecks: [host-sync, latency-bound, measurement-error]
     evidence:
@@ -64,11 +64,11 @@ techniques:
       std::ranges::generate(eventsAtDepth, [&] { return std::make_unique<TrtCudaEvent>(!inference.spin); });
     effect: null
     pitfalls:
-      - 스핀은 CPU 코어 하나를 100% 점유 — CPU 환경 워커와 코어 경쟁하면 오히려 느려짐
-    training_use: 지연 민감한 작은 정책 추론 루프는 스핀 동기, CPU 가 바쁜 롤아웃이면 블로킹 동기
+      - Spinning occupies one CPU core at 100% - competing for cores with CPU env workers can make it slower
+    training_use: Use spin sync for latency-sensitive small policy-inference loops and blocking sync when rollouts keep the CPU busy
   - id: cuda-graph-capture
     new: false
-    name: 엔진 실행(enqueueV3)을 CUDA Graph 로 캡처해 재생(trtexec 기본 켜짐)
+    name: Capture engine execution (enqueueV3) as a CUDA Graph and replay it (trtexec default on)
     category: launch-sync
     bottlenecks: [launch-overhead]
     evidence:
@@ -77,11 +77,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - 그래프 재생 중엔 층별 타이밍 수집이 안 됨(경고 출력)
-    training_use: 고정 모양 추론은 그래프 캡처
+      - Per-layer timing collection is not possible during graph replay (warning printed)
+    training_use: Capture a graph for fixed-shape inference
   - id: measure-warmup-batch-sync
     new: false
-    name: 측정 기본값 — 워밍업 시간·최소 지속시간·전송 제외·프로파일 실행 분리(층별 프로파일링이 본 측정을 오염하지 않게)
+    name: Measurement defaults - warmup time, minimum duration, transfers excluded and separate profile run (so per-layer profiling does not contaminate the main measurement)
     category: measurement
     bottlenecks: [measurement-error]
     evidence:
@@ -92,11 +92,11 @@ techniques:
       sample::gLogWarning << "--separateProfileRun is deprecated. Separate profile run is now always enabled. "
     effect: null
     pitfalls:
-      - 전송 제외 수치는 실제 파이프라인 지연보다 작다 — 종단 간 지연은 --includeDataTransfers 로 따로
-    training_use: 커널·모델 속도는 전송 제외·그래프·워밍업 후로, 학습 처리량은 별도로 종단 간 측정
+      - Figures excluding transfers are smaller than real pipeline latency - get end-to-end latency separately with --includeDataTransfers
+    training_use: Measure kernel/model speed after excluding transfers, with graph and warmup, and measure training throughput end-to-end separately
   - id: persistent-disk-result-cache
     new: false
-    name: 빌더 전술(tactic) 측정 결과 타이밍 캐시 파일로 재빌드 시간 단축
+    name: Shorten rebuild time with a timing cache file of builder tactic measurements
     category: data-pipeline
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -105,16 +105,16 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - 다른 GPU·TensorRT 버전 캐시는 무효
-    training_use: 학습 중 주기적 엔진 재빌드(평가용)에서 타이밍 캐시를 재사용
+      - Caches from a different GPU or TensorRT version are invalid
+    training_use: Reuse the timing cache when periodically rebuilding engines during training (for evaluation)
 verification:
   - kind: unit
     path: samples/common/sampleUtils.test.cpp
-    desc: 샘플 유틸 단위 테스트
+    desc: Unit tests for sample utilities
 benchmark_method:
-  - trtexec - 워밍업 후 지속시간 동안 반복, 처리량·지연 분위수 보고, 프로파일 실행은 별도
+  - trtexec - iterate for a duration after warmup, report throughput and latency percentiles, profile run separate
 anti_patterns:
-  - desc: 층별 프로파일링을 켠 채 처리량을 재면 동기화 때문에 느리게 나옴 — 프로파일 실행을 분리
+  - desc: Measuring throughput with per-layer profiling on gives slower results because of synchronization - separate the profile run
     evidence: samples/trtexecCommon/sampleOptions.cpp
 notes:
-  - 엔진 빌더(층 융합·전술 선택) 본체는 비공개라 relevance partial
+  - The engine builder core (layer fusion, tactic selection) is closed, so relevance partial

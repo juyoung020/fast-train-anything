@@ -4,14 +4,14 @@ commit: e240e175232fa2de660a02bc0d7bf5f655b159bb
 analyzed: 2026-12-12
 domains: [docs-publishing]
 relevance: none
-summary: HTML 발표 슬라이드 프레임워크(TypeScript/JS, SCSS). 학습·시뮬 고속화와 무관.
+summary: HTML presentation slide framework (TypeScript/JS, SCSS). Unrelated to training/sim speedups.
 speed_claims: []
 techniques: []
 verification:
   - kind: unit
     path: test/
-    desc: QUnit 브라우저 테스트(.github/workflows/test.yml)
+    desc: QUnit browser tests (.github/workflows/test.yml)
 benchmark_method: []
 anti_patterns: []
 notes:
-  - relevance none — 참고할 점은 viewDistance 안의 슬라이드만 data-src 미디어·iframe 을 지연 로드하는 구조(js/controllers/slidecontent.js load/unload, js/config.ts viewDistance·preloadIframes) 정도
+  - relevance none; only notable point is lazy-loading data-src media and iframes for slides within viewDistance (js/controllers/slidecontent.js load/unload, js/config.ts viewDistance and preloadIframes)

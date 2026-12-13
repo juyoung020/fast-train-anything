@@ -1,19 +1,19 @@
-# 모듈별 스레드 대신 버스(SPI·I2C·UART)·역할 (`shared-work-queue-threads`)
+# Threads per bus (SPI, I2C, UART) and role instead of per module (`shared-work-queue-threads`)
 
-- 분류: `thread-sync-reduction`
-- 병목: `latency-bound`, `thread-oversubscription`
-- 사용 저장소: 1개
+- Category: `thread-sync-reduction`
+- Bottleneck: `latency-bound`, `thread-oversubscription`
+- Repositories: 1
 
-다른 이름: 모듈별 스레드 대신 버스(SPI·I2C·UART)·역할(rate_ctrl·INS·nav_and_controllers·hp/lp_default)별 공유 작업 큐 스레드 몇 개에 WorkItem 을 올려 실행 - 스레드 수·스택·문맥 전환 축소
+Also known as: Instead of a thread per module, run WorkItems on a few shared work-queue threads per bus (SPI, I2C, UART) and role (rate_ctrl, INS, nav_and_controllers, hp/lp_default) - fewer threads, stacks and context switches
 
-## 사례
+## Cases
 
 ### [nextpilot/nextpilot-flight-control](../../analyses/nextpilot__nextpilot-flight-control.md)
 
-- 근거: [pkgs/lib/work_queue_manager/WorkQueueManager.hpp · wq_config_t rate_ctrl / SPI0..6 / I2C0..4 / INS0..3 / hp_default / lp_default, WorkQueueFindOrCreate, device_bus_to_wq](https://github.com/nextpilot/nextpilot-flight-control/blob/d56aefb3fe260230a6b14ef57f0c4849db6e1126/pkgs/lib/work_queue_manager/WorkQueueManager.hpp), [pkgs/include/px4_platform_common/px4_work_queue/ScheduledWorkItem.hpp · ScheduledWorkItem](https://github.com/nextpilot/nextpilot-flight-control/blob/d56aefb3fe260230a6b14ef57f0c4849db6e1126/pkgs/include/px4_platform_common/px4_work_queue/ScheduledWorkItem.hpp)
-- 학습에 쓰는 법: 시뮬·학습 파이프라인의 소규모 주기 작업(로그·평가·통계)을 작업마다 스레드로 띄우지 말고 우선순위별 공유 작업 큐 몇 개에 올려 과다 구독 방지
-- 함정: 같은 큐의 WorkItem 은 직렬 실행 - 오래 걸리는 항목이 같은 큐의 다른 항목을 지연시킴
-- 함정: 이 이식판은 rate_ctrl 스택을 4096 에서 4096*5 로 키움(TODO 주석)
+- Evidence: [pkgs/lib/work_queue_manager/WorkQueueManager.hpp · wq_config_t rate_ctrl / SPI0..6 / I2C0..4 / INS0..3 / hp_default / lp_default, WorkQueueFindOrCreate, device_bus_to_wq](https://github.com/nextpilot/nextpilot-flight-control/blob/d56aefb3fe260230a6b14ef57f0c4849db6e1126/pkgs/lib/work_queue_manager/WorkQueueManager.hpp), [pkgs/include/px4_platform_common/px4_work_queue/ScheduledWorkItem.hpp · ScheduledWorkItem](https://github.com/nextpilot/nextpilot-flight-control/blob/d56aefb3fe260230a6b14ef57f0c4849db6e1126/pkgs/include/px4_platform_common/px4_work_queue/ScheduledWorkItem.hpp)
+- Use in training: Do not spawn a thread per task for small periodic jobs in sim and training pipelines (logging, evaluation, statistics) - put them on a few shared priority work queues to prevent oversubscription
+- Pitfalls: WorkItems in the same queue run serially - a long item delays other items in the same queue
+- Pitfalls: This port enlarged the rate_ctrl stack from 4096 to 4096*5 (TODO comment)
 
 ```
 static constexpr wq_config_t rate_ctrl{"wq:rate_ctrl", 4096 * 5, 0}; // PX4 inner loop highest priority

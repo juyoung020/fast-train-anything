@@ -1,18 +1,20 @@
-# 2목적은 사전식 정렬 후 두 번째 목적 최소값 스윕으로 전선 배정 (`biobjective-sorted-sweep`)
+# Two objectives: lexicographic sort, then sweep the running min of the second objective to assign fronts (`biobjective-sorted-sweep`)
 
-- 분류: `problem-structure`
-- 병목: `algorithmic-complexity`
-- 사용 저장소: 1개
+- Category: `problem-structure`
+- Bottleneck: `algorithmic-complexity`
+- Repositories: 1
 
-## 사례
+Also known as: For 2 objectives, assign fronts by lexicographic sorting followed by a sweep of the second objective's minimum
+
+## Cases
 
 ### [the-dual-space/pymoo](../../analyses/the-dual-space__pymoo.md)
 
-- 근거: [pymoo/functions/standard/non_dominated_sorting.py · _fast_biobjective_nondominated_sort](https://github.com/the-dual-space/pymoo/blob/e0c04bd5ba420111d31662e624f2f43c53f10425/pymoo/functions/standard/non_dominated_sorting.py)
-- 학습에 쓰는 법: 목적이 2개뿐이면 일반 O(MN²) 정렬 대신 정렬 기반 스윕을 쓴다.
-- 함정: 첫 목적 동률은 두 번째 목적 오름차순이어야 함(주석)
-- 함정: 추정: 문서는 O(N log N) 이라 하나 전선마다 전체를 다시 훑어 전선 수 K 에 대해 O(N·K)
-- 함정: 추정: 완전히 같은 점 둘은 >= 비교로 서로 다른 전선에 배정됨
+- Evidence: [pymoo/functions/standard/non_dominated_sorting.py · _fast_biobjective_nondominated_sort](https://github.com/the-dual-space/pymoo/blob/e0c04bd5ba420111d31662e624f2f43c53f10425/pymoo/functions/standard/non_dominated_sorting.py)
+- Use in training: With only 2 objectives, use a sort-based sweep instead of the general O(MN^2) sort.
+- Pitfalls: Ties in the first objective must be in ascending order of the second (comment)
+- Pitfalls: Inferred: the docs say O(N log N) but it rescans everything per front, giving O(N·K) in the front count K
+- Pitfalls: Inferred: two exactly identical points are assigned to different fronts by the >= comparison
 
 ```
 sorted_indices = np.lexsort((F[:, 1], F[:, 0]))

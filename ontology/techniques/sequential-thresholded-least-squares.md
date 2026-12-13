@@ -1,17 +1,19 @@
-# 릿지 회귀 → 작은 계수 0 → 남은 열만 재회귀, 지지집합이 안 바뀌면 종료 (`sequential-thresholded-least-squares`)
+# Ridge regression → zero small coefficients → refit remaining columns, stop when the support set is stable (`sequential-thresholded-least-squares`)
 
-- 분류: `algo-selection`
-- 병목: `algorithmic-complexity`, `iteration-count`
-- 사용 저장소: 1개
+- Category: `algo-selection`
+- Bottleneck: `algorithmic-complexity`, `iteration-count`
+- Repositories: 1
 
-## 사례
+Also known as: Ridge regression → zero small coefficients → refit on remaining columns; stop when support is unchanged
+
+## Cases
 
 ### [dynamicslab/pysindy](../../analyses/dynamicslab__pysindy.md)
 
-- 근거: [pysindy/optimizers/stlsq.py · STLSQ._regress / STLSQ._no_change](https://github.com/dynamicslab/pysindy/blob/c4421fcec275c8f4cc5c1e93bebb961b212067ae/pysindy/optimizers/stlsq.py)
-- 학습에 쓰는 법: 학습 중 동역학 모델을 희소 기호식으로 식별하면 대리 환경 스텝이 몇 개 항 계산으로 끝난다.
-- 함정: LinAlgWarning 이 나면 alpha 를 2배씩 키우는 자동 정칙화(조용히 모델이 바뀜)
-- 함정: 임계값은 열 스케일에 민감 - normalize_columns 권장
+- Evidence: [pysindy/optimizers/stlsq.py · STLSQ._regress / STLSQ._no_change](https://github.com/dynamicslab/pysindy/blob/c4421fcec275c8f4cc5c1e93bebb961b212067ae/pysindy/optimizers/stlsq.py)
+- Use in training: Identifying dynamics as sparse symbolic expressions makes surrogate env steps cost only a few terms.
+- Pitfalls: On LinAlgWarning, alpha is auto-doubled for regularization (model changes silently)
+- Pitfalls: Threshold is sensitive to column scale - normalize_columns recommended
 
 ```
 coef = ridge_regression(x, y, self.alpha, **kw)

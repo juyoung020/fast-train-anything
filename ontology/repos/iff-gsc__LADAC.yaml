@@ -4,12 +4,12 @@ commit: 1a295a82ecdf70acfc296e959cc011cf12eedbf4
 analyzed: 2026-12-12
 domains: [flight-dynamics, aerodynamics, gnc-autopilot, drone]
 relevance: partial
-summary: MATLAB/Simulink 항공기 동역학·제어 라이브러리(고정익·멀티콥터·eVTOL, NDI/INDI, ArduPilot 코드 생성). 실시간 비행 시뮬용 중간 충실도 VLM 날개 모델에서 영향계수(AIC)와 옆미끄럼 선형 보정량을 미리 계산하는 기법이 핵심.
+summary: MATLAB/Simulink aircraft dynamics and control library (fixed-wing·multicopter·eVTOL, NDI/INDI, ArduPilot code generation). Key technique is precomputing aerodynamic influence coefficients (AIC) and a linear sideslip correction in a mid-fidelity VLM wing model for real-time flight sim.
 speed_claims: []
 techniques:
   - id: precomputed-aic-linear-correction
     new: false
-    name: VLM 영향계수 행렬(AIC)을 초기화 때 한 번 계산하고 옆미끄럼은 ±1° 차분 보정량을 선형 가산
+    name: Compute the VLM influence coefficient matrix (AIC) once at init and add sideslip as a linear ±1° finite-difference correction
     category: model-reduction
     bottlenecks: [algorithmic-complexity, wallclock-eval-cost]
     evidence:
@@ -23,13 +23,13 @@ techniques:
       Delta_AIC_b_pos = AIC_b_beta - AIC_b;
     effect: null
     pitfalls:
-      - "'Online update of AIC currently not supported' — 형상 변화(공탄성 대변형) 시 AIC 재계산 불가"
-      - "옆미끄럼 의존을 1차 선형으로 근사 — 큰 beta 에서 오차(추정)"
-      - "후류는 n_trail=1, 날개 길이 8배 고정 직선"
-    training_use: 비행 RL 환경의 공력 모델에서 무거운 영향계수를 미리 계산하고 상태 의존은 저차 보정으로 더해 스텝 비용을 행렬-벡터 곱 수준으로 만든다.
+      - "'Online update of AIC currently not supported' — AIC cannot be recomputed on shape change (large aeroelastic deformation)"
+      - "Sideslip dependence approximated as first-order linear — error at large beta (estimated)"
+      - "Wake fixed at n_trail=1, straight line 8× wingspan"
+    training_use: In flight RL env aero models, precompute heavy influence coefficients and add state dependence as low-order corrections so step cost is a matrix-vector product.
   - id: precomputed-airfoil-maps
     new: false
-    name: 2D 익형 공력을 사전 계산 맵에서 보간(점성 결합)
+    name: Interpolate 2D airfoil aerodynamics from a precomputed map (viscous coupling)
     category: memory-layout
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -38,25 +38,25 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "정상 해석은 수렴까지 반복(README)"
-    training_use: 단면 공력을 표로 두고 보간해 시뮬 스텝마다 패널법을 돌리지 않는다.
+      - "Steady analysis iterates until convergence (README)"
+    training_use: Tabulate sectional aero and interpolate instead of running a panel method every sim step.
   - id: codegen-from-model
     new: false
-    name: Simulink 모델에서 ArduPilot 커스텀 컨트롤러 코드 생성
+    name: Generate ArduPilot custom controller code from Simulink models
     category: codegen
     bottlenecks: [developer-time]
     evidence:
       - path: interfaces/ArduPilot_custom_controller
-        symbol: ArduPilot 코드 생성 인터페이스
+        symbol: ArduPilot code generation interface
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 시뮬에서 개발한 제어기를 코드 생성으로 실기 펌웨어에 옮겨 sim-to-real 이식 시간을 줄인다.
+    training_use: Port controllers developed in sim to real firmware via codegen, cutting sim-to-real transfer time.
 verification:
   - kind: reference-parity
     path: aerodynamics/vlm_wing/verification/
-    desc: "wing_verify_theory.m·wing_verify_downwash.m·wing_verify_sweep.m 이론값 대조"
+    desc: "wing_verify_theory.m·wing_verify_downwash.m·wing_verify_sweep.m check against theory"
 benchmark_method: []
 anti_patterns: []
 notes:
-  - "MATLAB 라 이 프로젝트의 C++/CUDA 이식 대상으로는 알고리즘 참고만"
+  - "MATLAB, so only an algorithm reference for this project's C++/CUDA ports"

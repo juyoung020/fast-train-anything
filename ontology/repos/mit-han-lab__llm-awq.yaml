@@ -4,24 +4,24 @@ commit: d6e797a42b9ef7778de8ee2352116e0f48a78d61
 analyzed: 2026-12-12
 domains: [quantization, llm-inference, edge-deploy]
 relevance: core
-summary: AWQ(활성 인지 가중치 양자화) 원저자 구현과 TinyChat 추론 엔진. 보정 활성 크기의 거듭제곱으로 채널 스케일을 격자 탐색해 W4 오차를 줄이고, 4행 인터리브 가중치를 128비트로 읽어 역양자화하는 W4A16 GEMV(배치 1~4 디코드) 와 GEMM 커널을 제공한다.
+summary: "Original-author implementation of AWQ (activation-aware weight quantization) and the TinyChat inference engine. Grid-searches channel scales as a power of the calibration activation magnitude to reduce W4 error, and provides a W4A16 GEMV (batch 1-4 decode) that dequantizes 4-row interleaved weights read as 128 bits, and a GEMM kernel."
 speed_claims:
   - quote: "TinyChat with LLaMA-3-8b on RTX 4090: W4A16 is 2.7x faster than FP16"
     source: README.md
     hardware: RTX 4090
     precision: mixed
-    scale: "LLaMA-3-8B, 채팅 생성"
-    step_definition: "생성 속도 FP16 대비"
+    scale: "LLaMA-3-8B, chat generation"
+    step_definition: "Generation speed vs FP16"
     value: 2.7
     unit: x
     normalized: null
-    caveats: ["GIF 데모 기준"]
+    caveats: ["Based on a GIF demo"]
   - quote: "TinyChat with LLaMA-3-8b on Jetson Orin: W4A16 is 2.9x faster than FP16"
     source: README.md
     hardware: Jetson Orin
     precision: mixed
     scale: "LLaMA-3-8B"
-    step_definition: "생성 속도 FP16 대비"
+    step_definition: "Generation speed vs FP16"
     value: 2.9
     unit: x
     normalized: null
@@ -29,7 +29,7 @@ speed_claims:
 techniques:
   - id: awq-activation-aware-scale-search
     new: false
-    name: 입력 채널 스케일 s = (평균 활성 크기)^α 를 α 20단계 격자로 탐색해 양자화 전후 블록 출력 MSE 최소 선택, 스케일은 앞 LayerNorm·선형층에 흡수
+    name: Search the input-channel scale s = (mean activation magnitude)^alpha over a 20-step alpha grid, choosing the one that minimizes block-output MSE before/after quantization, and absorb the scale into the preceding LayerNorm/linear layer
     category: quantization
     bottlenecks: [numerical-drift, memory-bandwidth]
     evidence:
@@ -46,12 +46,12 @@ techniques:
           loss = (org_out - out).float().pow(2).mean().item()
     effect: null
     pitfalls:
-      - 스케일을 앞 층(LayerNorm 가중치·이전 fc)에 흡수할 수 있는 구조에서만 추론 비용 0
-      - 보정 데이터 분포가 실제와 다르면 스케일이 어긋난다
-    training_use: 정책을 저비트로 배포할 때 롤아웃 관측 분포로 보정한 활성 인지 스케일을 쓴다(역전파 없이 수 분)
+      - Inference cost is 0 only in structures where the scale can be absorbed into the preceding layer (LayerNorm weight, previous fc)
+      - If the calibration data distribution differs from the real one, the scale is off
+    training_use: When deploying a policy at low bit width, use activation-aware scales calibrated on the rollout observation distribution (minutes, no backprop)
   - id: weight-only-gemv-interleaved
     new: false
-    name: W4A16 GEMV — 출력 4행을 인터리브 저장해 스레드가 float4(int4 32개)로 읽고 레지스터에서 역양자화, shfl_xor 16·8·1 로 인터리브된 부분합만 축약
+    name: W4A16 GEMV - store 4 output rows interleaved so a thread reads them as float4 (32 int4), dequantizes in registers, and reduces only the interleaved partial sums with shfl_xor 16, 8, 1
     category: kernel-structure
     bottlenecks: [memory-bandwidth, latency-bound]
     evidence:
@@ -66,12 +66,12 @@ techniques:
       fpsum[i] += __shfl_xor_sync(~0, fpsum[i], 1);
     effect: null
     pitfalls:
-      - 인터리브 저장 형식이 커널에 묶여 가중치 재배치가 필요(offline-weight-repack)
-      - TRT-LLM weightOnlyBatchedGemv 에서 가져온 구조(파일 머리 주석)
-    training_use: 배치 1~4 의 저비트 정책 추론은 GEMM 대신 128비트 적재 GEMV + 부분 워프 셔플 축약
+      - The interleaved storage format is tied to the kernel and needs weight repacking (offline-weight-repack)
+      - Structure taken from TRT-LLM weightOnlyBatchedGemv (file header comment)
+    training_use: For batch 1-4 low-bit policy inference, use a 128-bit-load GEMV + partial-warp shuffle reduction instead of GEMM
   - id: zero-point-folding-into-bias
     new: false
-    name: 영점을 scale*zero 로 미리 곱한 scaled_zeros 로 저장해 역양자화를 w*s - sz 한 번의 FMA 로
+    name: Store the zero point premultiplied as scaled_zeros = scale*zero so dequantization is a single FMA of w*s - sz
     category: quantization
     bottlenecks: [instruction-throughput]
     evidence:
@@ -79,12 +79,12 @@ techniques:
         symbol: gemv_kernel (local_scaled_zeros)
     effect: null
     pitfalls: []
-    training_use: 역양자화식을 FMA 하나로 만들 수 있게 상수를 미리 접는다
+    training_use: Fold constants in advance so the dequantization formula becomes one FMA
 verification:
   - kind: other
     path: awq/entry.py
-    desc: 양자화 전후 perplexity(wikitext) 비교로 정확도 확인
+    desc: Check accuracy by comparing perplexity (wikitext) before and after quantization
 benchmark_method: []
 anti_patterns: []
 notes:
-  - 2025-07 이후 갱신이 적다. 커널은 vLLM·TRT-LLM 이 이어받았다.
+  - Few updates since 2025-07. The kernels were taken over by vLLM and TRT-LLM.

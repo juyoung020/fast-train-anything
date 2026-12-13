@@ -1,15 +1,17 @@
-# 문서를 이어 붙여 고정 길이 청크로 잘라 매 스텝 같은 형상(패딩 마스크 불필요) (`sequence-packing-fixed-shape`)
+# Concatenate documents and cut into fixed-length chunks: same shape every step (no padding mask) (`sequence-packing-fixed-shape`)
 
-- 분류: `preprocessing-reduction`
-- 병목: `dataloader-stall`, `preprocessing-cost`, `recompilation`
-- 사용 저장소: 1개
+- Category: `preprocessing-reduction`
+- Bottleneck: `dataloader-stall`, `preprocessing-cost`, `recompilation`
+- Repositories: 1
 
-## 사례
+Also known as: Concatenate documents and cut into fixed-length chunks so every step has the same shape (no padding mask needed)
+
+## Cases
 
 ### [kyegomez/OpenMythos](../../analyses/kyegomez__OpenMythos.md)
 
-- 근거: [training/3b_fine_web_edu.py · dataset __iter__ (rolling buffer)](https://github.com/kyegomez/OpenMythos/blob/155430a88d2a98322fc4c79b2a067792c3c9579a/training/3b_fine_web_edu.py)
-- 학습에 쓰는 법: 가변 길이 에피소드·시퀀스를 고정 길이 청크로 묶어 형상 고정(재컴파일·패딩 낭비 제거).
+- Evidence: [training/3b_fine_web_edu.py · dataset __iter__ (rolling buffer)](https://github.com/kyegomez/OpenMythos/blob/155430a88d2a98322fc4c79b2a067792c3c9579a/training/3b_fine_web_edu.py)
+- Use in training: Pack variable-length episodes/sequences into fixed-length chunks to fix shapes (removes recompiles and padding waste).
 
 ```
 Documents are concatenated into a rolling buffer and sliced into fixed-length chunks ...

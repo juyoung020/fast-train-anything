@@ -1,14 +1,16 @@
-# Fisher 정보 log det(D-최적)·trace(A-최적)를 차분진화로 최대화해 다음 시험 기동 설계 (`fisher-information-experiment-design`)
+# Maximize Fisher information log det (D-optimal)/trace (A-optimal) via differential evolution to design the next test maneuver (`fisher-information-experiment-design`)
 
-- 분류: `gradient-free`
-- 병목: `sample-efficiency`, `wallclock-eval-cost`
-- 사용 저장소: 1개
+- Category: `gradient-free`
+- Bottleneck: `sample-efficiency`, `wallclock-eval-cost`
+- Repositories: 1
 
-## 사례
+Also known as: Design the next test maneuver by maximizing Fisher information log det (D-optimal) / trace (A-optimal) with differential evolution
+
+## Cases
 
 ### [alphabench/aeroid](../../analyses/alphabench__aeroid.md)
 
-- 근거: [src/aeroid/experiments.py · design_experiment / _criterion_value (np.linalg.slogdet(fim_scaled))](https://github.com/alphabench/aeroid/blob/3c876ee2068a672536b16abb009cce8c2c55052f/src/aeroid/experiments.py)
-- 학습에 쓰는 법: 실기·고비용 시뮬 데이터 수집에서 어떤 기동을 날릴지 정보량으로 골라 적은 시험으로 파라미터를 식별한다.
-- 함정: 후보 설계마다 민감도 롤아웃이 필요해 평가가 비싸다. seed 로 재현성 확보
+- Evidence: [src/aeroid/experiments.py · design_experiment / _criterion_value (np.linalg.slogdet(fim_scaled))](https://github.com/alphabench/aeroid/blob/3c876ee2068a672536b16abb009cce8c2c55052f/src/aeroid/experiments.py)
+- Use in training: When collecting real-hardware or costly sim data, choose maneuvers by information content to identify parameters with fewer tests.
+- Pitfalls: Each candidate design needs a sensitivity rollout, so evaluation is expensive. seed ensures reproducibility
 

@@ -1,14 +1,16 @@
-# 측정 루프와 별도 스레드에서 전력·클록을 20ms마다 샘플해 각 반복을 클록에 귀속(반복별 동기화 없이) (`background-telemetry-sampler`)
+# Sample power and clocks every 20ms on a thread separate from the measurement loop and attribute each iteration to clocks (no per-iteration sync) (`background-telemetry-sampler`)
 
-- 분류: `measurement`
-- 병목: `gpu-idle`, `measurement-error`
-- 사용 저장소: 1개
+- Category: `measurement`
+- Bottleneck: `gpu-idle`, `measurement-error`
+- Repositories: 1
 
-## 사례
+Also known as: Sample power and clocks every 20ms in a thread separate from the measurement loop and attribute each iteration to a clock (without per-iteration synchronization)
+
+## Cases
 
 ### [stas00/ml-engineering](../../analyses/stas00__ml-engineering.md)
 
-- 근거: [compute/accelerator/benchmarks/mamf-finder.py · benchmark_mm._sample_loop, measure_boost_burst](https://github.com/stas00/ml-engineering/blob/7b17635e552bbdb6625509951bd1f8afc9900676/compute/accelerator/benchmarks/mamf-finder.py)
-- 학습에 쓰는 법: 학습 처리량 로그에 GPU 전력·클록을 같이 남겨 전력 제한으로 인한 감속을 구분
-- 함정: GPU 이벤트 시간창을 호스트 타임라인에 투영할 때 마지막 end 이벤트를 동기화 시각에 고정
+- Evidence: [compute/accelerator/benchmarks/mamf-finder.py · benchmark_mm._sample_loop, measure_boost_burst](https://github.com/stas00/ml-engineering/blob/7b17635e552bbdb6625509951bd1f8afc9900676/compute/accelerator/benchmarks/mamf-finder.py)
+- Use in training: Keep GPU power and clock alongside training-throughput logs to separate slowdowns from power limits
+- Pitfalls: When projecting GPU event time windows onto the host timeline, pin the last end event to the synchronization time
 

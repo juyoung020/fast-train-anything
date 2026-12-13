@@ -1,13 +1,15 @@
-# 문맥 병렬은 링 대신 K/V all-gather, 시퀀스를 2×CP 조각으로 나눠 인과 마스크 부하 균형(GQA라 K/V 작음) (`cp-allgather-kv`)
+# Context parallelism via K/V all-gather instead of ring, sequence split into 2xCP chunks for causal mask load balance (small K/V under GQA) (`cp-allgather-kv`)
 
-- 분류: `parallelism-model`
-- 병목: `communication`, `load-imbalance`
-- 사용 저장소: 1개
+- Category: `parallelism-model`
+- Bottleneck: `communication`, `load-imbalance`
+- Repositories: 1
 
-## 사례
+Also known as: Context parallelism uses K/V all-gather instead of a ring, splitting the sequence into 2xCP pieces to balance causal-mask load (K/V is small thanks to GQA)
+
+## Cases
 
 ### [ref/meta](../../analyses/ref__meta-llama3-llama4-pytorch-blogs.md)
 
-- 근거: [https://arxiv.org/abs/2407.21783 · 3.3.2 Context parallelism](https://arxiv.org/abs/2407.21783)
-- 학습에 쓰는 법: 128K 문맥 학습.
+- Evidence: [https://arxiv.org/abs/2407.21783 · 3.3.2 Context parallelism](https://arxiv.org/abs/2407.21783)
+- Use in training: 128K-context training.
 

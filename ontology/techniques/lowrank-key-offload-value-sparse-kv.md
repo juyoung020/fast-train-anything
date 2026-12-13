@@ -1,15 +1,17 @@
-# 키 캐시 저랭크 압축 + 값 캐시 CPU offload + 스텝별 희소 KV 선택·즉석 복원 (`lowrank-key-offload-value-sparse-kv`)
+# Low-rank key-cache compression + value-cache CPU offload + per-step sparse KV selection and on-the-fly restore (`lowrank-key-offload-value-sparse-kv`)
 
-- 분류: `kv-cache`
-- 병목: `kv-cache-memory`, `memory-capacity`
-- 사용 저장소: 1개
+- Category: `kv-cache`
+- Bottleneck: `kv-cache-memory`, `memory-capacity`
+- Repositories: 1
 
-## 사례
+Also known as: Low-rank key cache compression + CPU offload of value cache + per-step sparse KV selection and on-the-fly reconstruction
+
+## Cases
 
 ### [ByteDance-Seed/ShadowKV](../../analyses/ByteDance-Seed__ShadowKV.md)
 
-- 근거: [https://arxiv.org/abs/2410.21465 · ShadowKV](https://arxiv.org/abs/2410.21465), [README.md · test/eval_acc.py --method shadowkv](https://github.com/ByteDance-Seed/ShadowKV/blob/e51904cdeab7d4d34013370f09f2cf5fcd655e15/README.md)
-- 효과: claim: 배치 최대 6배, 처리량 최대 3.04배; source: https://arxiv.org/abs/2410.21465; conditions: A100
-- 학습에 쓰는 법: RL 장문 롤아웃에서 배치를 키워 생성 처리량을 올린다.
-- 함정: 값 offload 는 PCIe 대역폭에 의존 — 선택 KV 수가 커지면 이득 감소
+- Evidence: [https://arxiv.org/abs/2410.21465 · ShadowKV](https://arxiv.org/abs/2410.21465), [README.md · test/eval_acc.py --method shadowkv](https://github.com/ByteDance-Seed/ShadowKV/blob/e51904cdeab7d4d34013370f09f2cf5fcd655e15/README.md)
+- Effect: claim: Up to 6x batch, up to 3.04x throughput; source: https://arxiv.org/abs/2410.21465; conditions: A100
+- Use in training: Raise generation throughput in RL long rollouts by growing the batch.
+- Pitfalls: Value offload depends on PCIe bandwidth - gains shrink as the number of selected KV grows
 

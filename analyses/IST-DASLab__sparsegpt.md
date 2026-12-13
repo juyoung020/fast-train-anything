@@ -1,39 +1,39 @@
 # IST-DASLab/sparsegpt
 
-## 개요
-SparseGPT(재학습 없는 one-shot 가지치기) 논문 재현 코드. 핵심은 `sparsegpt.py` 150줄: 층 입력 X 로 H=2XXᵀ/n 을 모으고, 역 Hessian 의 상삼각 Cholesky 인자를 써서 열을 왼쪽부터 하나씩 가지치기(+양자화)하며 오차를 오른쪽 열로 밀어낸다. GPTQ 와 같은 뼈대.
+## Overview
+Reproduction code for the SparseGPT paper (one-shot pruning without retraining). The core is `sparsegpt.py`, 150 lines: collect H=2XXᵀ/n from the layer input X, use the upper-triangular Cholesky factor of the inverse Hessian to prune (+quantize) columns one by one from the left, pushing the error onto the right columns. Same skeleton as GPTQ.
 
-## 속도 주장
-저장소가 속도 수치를 내지 않음(정확도 중심).
+## Speed claims
+The repository publishes no speed figures (accuracy-focused).
 
-## 기법
-### 1. OBS 오차 보정 + 블록 지연 갱신 (`fasterprune`)
+## Techniques
+### 1. OBS error compensation + blockwise lazy update (`fasterprune`)
 ```python
 H = cholesky(H); H = cholesky_inverse(H); H = cholesky(H, upper=True)
 err1 = (w - q) / d
-W1[:, i:] -= err1[:,None] @ Hinv1[i, i:][None]   # 블록 안: rank-1
-W[:, i2:] -= Err1 @ Hinv[i1:i2, i2:]              # 블록 끝: GEMM 한 번
+W1[:, i:] -= err1[:,None] @ Hinv1[i, i:][None]   # within a block: rank-1
+W[:, i2:] -= Err1 @ Hinv[i1:i2, i2:]              # at block end: one GEMM
 ```
-- 128열 블록 안에서는 rank-1 갱신, 블록 밖 열은 블록 끝에 GEMM 한 번 — 메모리 대역 병목인 rank-1 갱신을 연산 밀도 높은 GEMM 으로 바꾸는 요령.
-- 감쇠: 평균 대각의 1%를 더함. 죽은 입력(대각 0) 처리. TF32 끔.
+- Inside a 128-column block, rank-1 updates; for columns outside the block, one GEMM at the end of the block. A trick that turns the memory-bandwidth-bound rank-1 update into a GEMM with high arithmetic intensity.
+- Damping: add 1% of the mean diagonal. Dead inputs (diagonal 0) are handled. TF32 is off.
 
-### 2. 마스크 선택
-- 비구조: 블록마다 점수 w²/[H⁻¹]²ᵢᵢ 정렬 후 하위 비율.
-- n:m: m열마다 topk(작은 쪽 n개) → 2:4 희소 텐서코어용.
+### 2. Mask selection
+- Unstructured: per block, sort the scores w²/[H⁻¹]²ᵢᵢ and take the lowest fraction.
+- n:m: top-k (the smaller n) per m columns → for 2:4 sparse tensor cores.
 
-### 3. 층 단위 순차 보정 (`opt_sequential`)
-Catcher 로 첫 층 입력을 GPU 버퍼에 받고, 층 하나만 GPU 로 올려 hook 으로 H 를 모은 뒤 압축 → 압축된 층으로 다시 순전파해 다음 층 입력 생성 → 층은 CPU 로. `inps, outs = outs, inps` 로 버퍼 2개만 재사용.
+### 3. Layer-wise sequential calibration (`opt_sequential`)
+A Catcher receives the first layer's inputs into a GPU buffer; only one layer is moved to the GPU, a hook collects H, and it is compressed → forward again through the compressed layer to produce the next layer's input → the layer goes back to the CPU. Only 2 buffers are reused, via `inps, outs = outs, inps`.
 
-## 학습에 쓰는 법
-- 학습 끝난 정책망을 배포용으로 희소·저비트화할 때 보정 샘플(롤아웃 관측 몇 백 개)만으로 층별 최소제곱 오차 최소화.
-- 2:4 를 고르면 Ampere+ 희소 텐서코어 가속(별도 커널 필요).
+## Use in training
+- When sparsifying or low-bit-quantizing a trained policy network for deployment, minimize the layer-wise least-squares error using only calibration samples (a few hundred rollout observations).
+- Choosing 2:4 enables Ampere+ sparse tensor-core acceleration (a separate kernel is needed).
 
-## 검증·측정
-- 혼잡도(WikiText2·PTB·C4) 비교, DEBUG 모드 층 출력 오차 출력.
+## Verification and measurement
+- Perplexity comparison (WikiText2, PTB, C4), DEBUG mode prints layer output error.
 
-## 반면교사
-- 크기 기준 가지치기(GMP)는 기준선으로만. 압축 전 출력으로 다음 층을 보정하면 오차가 누적된다.
+## Anti-patterns
+- Magnitude pruning (GMP) is only a baseline. Calibrating the next layer with the pre-compression outputs accumulates error.
 
-## 출처
+## Sources
 - https://github.com/IST-DASLab/sparsegpt/blob/147d2159dc4f3e9f73e47b32c04d7b3708f44436/sparsegpt.py
 - https://github.com/IST-DASLab/sparsegpt/blob/147d2159dc4f3e9f73e47b32c04d7b3708f44436/opt.py

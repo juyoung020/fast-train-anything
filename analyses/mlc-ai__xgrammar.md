@@ -1,46 +1,46 @@
-# mlc-ai/xgrammar — 구조화 생성 엔진
+# mlc-ai/xgrammar — structured generation engine
 
-커밋 e9413e1acf88f24c28e11cc9f31862b8411ae19f 기준. 관련도는 partial. LLM 서빙에 들어가는 제약 디코딩(JSON 스키마, EBNF, 정규식)을 다루는 저장소로, 학습 속도와 직접 이어지는 지점은 "스텝마다 하는 CPU 전처리와 후처리를 줄여 GPU가 기다리지 않게 하는 방법"이다.
+Based on commit e9413e1acf88f24c28e11cc9f31862b8411ae19f. Relevance is partial. A repository for constrained decoding (JSON schema, EBNF, regex) used in LLM serving; the point that connects directly to training speed is "how to cut the per-step CPU preprocessing and postprocessing so the GPU does not wait".
 
-## 구조
-- `cpp/grammar_compiler.cc`: 문법을 푸시다운 오토마톤으로 컴파일하고 파서 상태별 토큰 마스크를 미리 계산한다.
-- `cpp/compiled_grammar_impl.h`: `AdaptiveTokenMask` 구조체.
-- `cpp/grammar_matcher.cc`: 디코드할 때 상태를 전진시키고 비트마스크를 채운다.
-- `python/xgrammar/kernels/apply_token_bitmask_inplace_cuda.cu`: 비트마스크를 로짓에 제자리 적용하는 CUDA 커널.
+## Structure
+- `cpp/grammar_compiler.cc`: compiles a grammar into a pushdown automaton and precomputes token masks per parser state.
+- `cpp/compiled_grammar_impl.h`: `AdaptiveTokenMask` structure.
+- `cpp/grammar_matcher.cc`: advances the state at decode time and fills the bitmask.
+- `python/xgrammar/kernels/apply_token_bitmask_inplace_cuda.cu`: a CUDA kernel that applies the bitmask to the logits in place.
 
-## 핵심 기법
-1. **적응형 토큰 마스크 캐시**
-   - 각 파서 상태에서 어휘를 셋으로 나눈다.
-     - 수락: 그 상태만 보고 허용이 확정되는 토큰.
-     - 거부: 그 상태만 보고 금지가 확정되는 토큰.
-     - 불확실: 스택 위쪽 상태를 봐야 판단할 수 있는 토큰.
-   - 저장 형식은 셋 중 메모리가 가장 작은 것을 고른다.
-     - kAccepted: 수락 목록만 저장.
-     - kRejected: 거부 목록만 저장.
-     - kAcceptedBitset: 수락 집합을 비트셋으로 저장.
-   - 실행 중에는 불확실 토큰만 실제로 매칭하므로, 스텝마다 드는 CPU 비용이 어휘 크기가 아니라 불확실 토큰 수에 비례한다.
-2. **정렬 어휘 + LCP 재사용**
-   - 어휘를 사전순으로 정렬해 두고, 직전 토큰과의 최장 공통 접두사(LCP)만큼은 매칭 결과를 그대로 쓴다.
-   - 접두사가 다르면 그 길이만큼만 `PopLastStates`로 되돌린다.
-   - 직전 토큰이 LCP보다 짧은 위치에서 이미 거부됐다면, 지금 토큰도 매칭 없이 바로 거부한다.
-3. **팩 비트마스크 GPU 적용 커널**
-   - 마스크를 토큰당 1비트로 팩해서 보내고, 각 스레드가 128비트 단위로 로짓을 처리한다.
-   - 묶음 안이 전부 허용이면 로짓을 읽지도 쓰지도 않는다.
-   - 묶음 안이 전부 금지면 로짓을 읽지 않고 -inf 묶음을 한 번에 쓴다.
-   - 섞여 있을 때만 레지스터로 로드해 원소별로 처리한다.
-   - `indices` 인자로 마스크가 필요한 배치 행만 골라 처리한다.
-4. 엔진에 통합할 때는 마스크 생성(CPU)을 GPU 순전파와 겹쳐 실행한다. 적응형 캐시 덕분에 마스크 생성이 순전파보다 짧게 끝나는 것이 전제다.
+## Key techniques
+1. **Adaptive token mask cache**
+   - The vocabulary is split into three sets at each parser state.
+     - Accepted: tokens whose permission is decided from that state alone.
+     - Rejected: tokens whose prohibition is decided from that state alone.
+     - Uncertain: tokens that can be judged only by looking at states higher on the stack.
+   - The storage format picks whichever of the three uses the least memory.
+     - kAccepted: store only the accepted list.
+     - kRejected: store only the rejected list.
+     - kAcceptedBitset: store the accepted set as a bitset.
+   - At run time only uncertain tokens are actually matched, so the per-step CPU cost is proportional to the number of uncertain tokens, not the vocabulary size.
+2. **Sorted vocabulary + LCP reuse**
+   - The vocabulary is sorted lexicographically, and the longest common prefix (LCP) with the previous token reuses the match result as is.
+   - If the prefix differs, only that length is rolled back with `PopLastStates`.
+   - If the previous token was already rejected at a position shorter than the LCP, the current token is also rejected right away without matching.
+3. **Packed-bitmask GPU application kernel**
+   - The mask is sent packed at 1 bit per token, and each thread processes the logits in 128-bit units.
+   - If a whole group is allowed, the logits are neither read nor written.
+   - If a whole group is forbidden, the logits are not read and a group of -inf is written at once.
+   - Only when mixed are they loaded into registers and handled element by element.
+   - An argument `indices` selects only the batch rows that need a mask.
+4. When integrated into an engine, mask generation (CPU) runs overlapped with the GPU forward pass. The premise is that thanks to the adaptive cache, mask generation finishes sooner than the forward pass.
 
-## 스레드와 동기화
-문법 컴파일러는 `max_threads>1`일 때만 ThreadPool과 mutex를 만든다. 단일 스레드 경로에는 동기화 비용이 전혀 없다(WebAssembly 호환을 위한 설계).
+## Threads and synchronization
+The grammar compiler creates a ThreadPool and mutex only when `max_threads>1`. The single-thread path has no synchronization cost at all (designed for WebAssembly compatibility).
 
-## 학습 적용
-- 이산 행동 RL에서 상태마다 유효한 행동이 정해지는 경우(게임, 도구 호출)에 그대로 쓸 수 있다.
-  - 상태별 유효 행동 집합을 미리 계산한다.
-  - 마스크를 비트로 팩해 H2D 전송량을 줄인다(bool 텐서 대비 1/8, int32 대비 1/32).
-  - GPU에서 제자리로 마스킹한다.
-- 형식이 정해진 출력을 내는 LLM 에이전트의 RL 롤아웃에서는, 제약 디코딩 비용이 GPU 유휴 시간으로 번지지 않도록 막는 핵심 경로가 된다.
+## Training application
+- Directly usable in discrete-action RL where valid actions are determined per state (games, tool calls).
+  - Precompute the set of valid actions per state.
+  - Pack the mask into bits to reduce H2D transfer (1/8 of a bool tensor, 1/32 of int32).
+  - Mask in place on the GPU.
+- In RL rollouts of LLM agents that produce formatted output, it is the key path that stops constrained-decoding cost from spilling into GPU idle time.
 
-## 검증과 측정
-- 저장소 `tests/python`에 마스크 정확성 테스트(43개 파일)가 있다.
-- 속도 수치는 이 분석에서 직접 확인하지 않았다(effect: null).
+## Verification and measurement
+- The repository has mask-correctness tests in `tests/python` (43 files).
+- No speed numbers were checked directly in this analysis (effect: null).

@@ -1,14 +1,16 @@
-# 로그 영역 가중치와 log-sum-exp (`log-sum-exp-weights`)
+# Log-domain weights with log-sum-exp (`log-sum-exp-weights`)
 
-- 분류: `precision`
-- 병목: `numerical-drift`
-- 사용 저장소: 1개
+- Category: `precision`
+- Bottleneck: `numerical-drift`
+- Repositories: 1
 
-## 사례
+Also known as: Log-domain weights and log-sum-exp
+
+## Cases
 
 ### [nasa/SMCPy](../../analyses/nasa__SMCPy.md)
 
-- 근거: [smcpy/smc/particles.py · Particles._logsum](https://github.com/nasa/SMCPy/blob/0dac0a73e678a6a106950d7344b79bac07ce01ea/smcpy/smc/particles.py)
-- 학습에 쓰는 법: 중요도 가중치·소프트맥스 정규화를 로그 영역에서 계산해 언더플로 방지
-- 함정: 정렬을 매번 수행(O(N log N)) — max 만 필요하므로 불필요한 비용(추정)
+- Evidence: [smcpy/smc/particles.py · Particles._logsum](https://github.com/nasa/SMCPy/blob/0dac0a73e678a6a106950d7344b79bac07ce01ea/smcpy/smc/particles.py)
+- Use in training: Compute importance weights and softmax normalization in the log domain to prevent underflow
+- Pitfalls: Sorts every time (O(N log N)) - unnecessary cost since only the max is needed (inferred)
 

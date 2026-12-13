@@ -6,12 +6,12 @@ domains:
 - rl-system
 - rl-algorithm
 relevance: core
-summary: SEED RL(보관됨). 액터는 환경만 돌리고 추론·학습 모두 학습자 가속기에서, gRPC 스트리밍으로 관측 전송, inference_batch_size 고정 배치, 환경별 상태·unroll 을 학습자 메모리에 Aggregator 로 보관.
+summary: SEED RL (archived). Actors only run envs; inference and training both on the learner accelerator, observations streamed via gRPC, fixed inference_batch_size batches, per-env state/unroll kept in learner memory via Aggregator.
 speed_claims: []
 techniques:
 - id: central-batched-inference
   new: false
-  name: 모든 액터의 관측을 학습자 TPU/GPU 에서 inference_batch_size 고정 배치로 추론(tf.function input_signature 고정)
+  name: Infer all actors' observations on the learner TPU/GPU in fixed inference_batch_size batches (fixed tf.function input_signature)
   category: scheduling-batching
   bottlenecks:
   - gpu-idle
@@ -22,12 +22,12 @@ techniques:
   effect:
     claim: 40% to 80% cost reduction; millions of frames per second
     source: https://arxiv.org/abs/1910.06591
-    conditions: 논문 실험
+    conditions: paper experiments
   pitfalls: []
-  training_use: CPU 환경 + 단일 가속기 학습자 구조
+  training_use: CPU envs + single accelerator learner architecture
 - id: fixed-capacity-buffers
   new: false
-  name: 환경별 에이전트 상태·unroll 을 학습자 쪽 고정 크기 Aggregator/UnrollStore 에 보관, 리셋은 인덱스 where
+  name: Keep per-env agent state/unroll in learner-side fixed-size Aggregator/UnrollStore, reset via index where
   category: training-loop
   bottlenecks:
   - memory-roundtrip
@@ -37,9 +37,9 @@ techniques:
     symbol: UnrollStore, Aggregator.reset(envs_needing_reset)
   effect: null
   pitfalls: []
-  training_use: RNN 상태를 액터에 왕복 전송하지 않음
+  training_use: No round-tripping RNN state to actors
 verification: []
 benchmark_method: []
 anti_patterns: []
 notes:
-- archived 저장소
+- archived repo

@@ -1,19 +1,19 @@
-# DataLoaderDispatcher — rank0 만 데이터셋을 읽고 num_processes 배치를 이어붙여 구조를 broadcast_object_list… (`rank0-dispatch-broadcast-batch`)
+# DataLoaderDispatcher: only rank0 reads the dataset, concatenates num_processes batches, broadcasts the structure with broadcast_object_list… (`rank0-dispatch-broadcast-batch`)
 
-- 분류: `data-pipeline`
-- 병목: `dataloader-stall`, `preprocessing-cost`
-- 사용 저장소: 1개
+- Category: `data-pipeline`
+- Bottleneck: `dataloader-stall`, `preprocessing-cost`
+- Repositories: 1
 
-다른 이름: DataLoaderDispatcher — rank0 만 데이터셋을 읽고 num_processes 배치를 이어붙여 구조를 broadcast_object_list 로 알린 뒤 텐서를 broadcast·분할
+Also known as: DataLoaderDispatcher; only rank0 reads the dataset, concatenates num_processes batches, announces structure via broadcast_object_list, then broadcasts and splits tensors
 
-## 사례
+## Cases
 
 ### [huggingface/accelerate](../../analyses/huggingface__accelerate.md)
 
-- 근거: [src/accelerate/data_loader.py · DataLoaderDispatcher._fetch_batches / __iter__](https://github.com/huggingface/accelerate/blob/bcc1fe6c8a53945effd3987caf6ee2069148ae84/src/accelerate/data_loader.py)
-- 학습에 쓰는 법: 샤딩 못 하는 스트리밍 데이터셋에서 중복 읽기를 피할 때
-- 함정: rank0 이 전처리 병목이 되고 매 배치 pickle 브로드캐스트(호스트 동기화)가 생김 — 반복 가능 데이터셋·스트리밍처럼 샤딩 불가할 때만
-- 함정: TP 는 같은 배치를 복제해 보냄
+- Evidence: [src/accelerate/data_loader.py · DataLoaderDispatcher._fetch_batches / __iter__](https://github.com/huggingface/accelerate/blob/bcc1fe6c8a53945effd3987caf6ee2069148ae84/src/accelerate/data_loader.py)
+- Use in training: Avoid duplicate reads for unshardable streaming datasets
+- Pitfalls: rank0 becomes a preprocessing bottleneck and every batch incurs a pickle broadcast (host sync); only when sharding is impossible, like iterable/streaming datasets
+- Pitfalls: TP sends replicated copies of the same batch
 
 ```
 if self.state.process_index == 0:

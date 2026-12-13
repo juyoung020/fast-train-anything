@@ -4,12 +4,12 @@ commit: b8816ba31116e947681a2259fb3398b00e59d4a9
 analyzed: 2026-12-12
 domains: [distributed-training, hpc-scheduling, cpu-simd]
 relevance: partial
-summary: HPC·AI 통신 프레임워크(UCP/UCT/UCS). 메시지 크기별로 eager/rendezvous(GET·PUT·파이프라인·직접 포인터) 프로토콜을 성능 추정으로 고르고, 메모리 등록은 LRU 등록 캐시로 재사용, 큰 공유메모리 복사는 크기·힌트에 따라 memcpy / ERMS rep movsb / AVX2·AVX512 비시간(NT) 저장으로 갈라 캐시 오염을 피한다.
+summary: HPC and AI communication framework (UCP/UCT/UCS). Chooses eager/rendezvous (GET, PUT, pipeline, direct pointer) protocols per message size by performance estimates, reuses memory registration with an LRU registration cache, and splits large shared-memory copies by size and hint into memcpy / ERMS rep movsb / AVX2 and AVX512 non-temporal (NT) stores to avoid cache pollution.
 speed_claims: []
 techniques:
   - id: size-threshold-memcpy-dispatch
     new: false
-    name: 복사 크기별로 memcpy(작음) / rep movsb(ERMS) / 비시간 저장(큰 전송) 경로를 고르는 디스패치
+    name: Dispatch that picks the memcpy (small) / rep movsb (ERMS) / non-temporal store (large transfers) path by copy size
     category: simd-intrinsics
     bottlenecks: [memory-bandwidth, cache-miss]
     evidence:
@@ -26,13 +26,13 @@ techniques:
       if (len > ucs_global_opts.arch.builtin_memcpy_min) { ucs_x86_memcpy_erms(dst, src, len); return; }
     effect: null
     pitfalls:
-      - 원본 쪽 NT 프리페치는 하지 않음 — Modified 상태 줄을 NT 프리페치하면 쓰기 되돌림이 생겨 쓰기 압력이 두 배(주석)
-      - 3072B 미만은 벡터·NT 준비 비용이 더 커서 memcpy
-      - 임계값은 CPU 벤더별 표(ucs_cpu_builtin_memcpy)로 다름
-    training_use: 큰 관측·리플레이 버퍼를 CPU 에서 공유메모리로 넘길 때 다시 안 읽을 목적지는 NT 저장, 작은 건 memcpy
+      - No NT prefetch on the source side - NT-prefetching a Modified line causes a write-back, doubling write pressure (comment)
+      - Below 3072B, memcpy is used because vector and NT setup cost more
+      - The threshold differs by CPU vendor table (ucs_cpu_builtin_memcpy)
+    training_use: When passing large observation and replay buffers from CPU to shared memory, use NT stores for destinations that will not be read again and memcpy for small ones
   - id: overlapping-tail-copy
     new: false
-    name: 꼬리 바이트를 앞·뒤에서 겹치는 두 번의 넓은 적재·저장으로 처리(바이트 루프 제거)
+    name: Handle tail bytes with two overlapping wide loads and stores from the front and back (removing the byte loop)
     category: simd-intrinsics
     bottlenecks: [branch-divergence, instruction-throughput]
     evidence:
@@ -46,11 +46,11 @@ techniques:
           _mm256_storeu_si256((__m256i *)UCS_PTR_BYTE_OFFSET(dst, len - 32), y1);
     effect: null
     pitfalls:
-      - 겹치는 저장이라 dst·src 가 겹치는 memmove 상황에는 쓰면 안 됨
-    training_use: SIMD 커널의 나머지 원소 처리를 스칼라 루프 대신 마지막 벡터를 겹쳐 처리
+      - Being overlapping stores, it must not be used in memmove situations where dst and src overlap
+    training_use: Handle leftover elements of a SIMD kernel by overlapping the last vector instead of a scalar loop
   - id: registration-cache-lru
     new: false
-    name: RDMA 메모리 등록(핀·키 발급)을 구간 트리 + LRU 등록 캐시로 재사용
+    name: Reuse RDMA memory registration (pinning, key issuing) with an interval tree + LRU registration cache
     category: memory-layout
     bottlenecks: [latency-bound, pcie-transfer]
     evidence:
@@ -60,11 +60,11 @@ techniques:
         symbol: ucs_rcache_t
     effect: null
     pitfalls:
-      - 사용자가 free 후 재할당한 구간을 무효화하려면 메모리 이벤트 훅 필요
-    training_use: 핀 메모리·cudaHostRegister 도 매 스텝 하지 말고 한 번 등록해 재사용(버퍼 풀)
+      - Invalidating ranges the user freed and reallocated needs a memory-event hook
+    training_use: Do not do pinned-memory and cudaHostRegister every step - register once and reuse (buffer pool)
   - id: alpha-beta-cost-model-select
     new: false
-    name: 프로토콜 후보마다 성능 함수(지연+크기/대역폭)를 추정해 크기 구간별로 최적 프로토콜 선택
+    name: Estimate a performance function (latency + size/bandwidth) per protocol candidate and pick the best protocol per size range
     category: algo-selection
     bottlenecks: [latency-bound, communication]
     evidence:
@@ -74,29 +74,29 @@ techniques:
         symbol: ucp_proto_perf
     effect: null
     pitfalls: []
-    training_use: 데이터 전송 경로(복사/공유/제로카피)를 크기 구간별로 미리 계산한 표로 고른다
+    training_use: Choose the data-transfer path (copy/shared/zero-copy) from a table precomputed per size range
   - id: rendezvous-zero-copy
     new: false
-    name: eager 임계값 위로는 RTS/RTR 핸드셰이크 후 원격 GET/PUT 제로카피, 같은 주소 공간이면 직접 포인터 복사
+    name: Above the eager threshold, do an RTS/RTR handshake then remote GET/PUT zero-copy, or a direct pointer copy within the same address space
     category: data-pipeline
     bottlenecks: [memory-roundtrip, memory-bandwidth]
     evidence:
       - path: src/ucp/rndv/AGENTS.md
         symbol: Algorithm Map (rndv_get / rndv_put / rndv_ppln / rndv_rkey_ptr)
       - path: src/ucp/rndv/rndv_ppln.c
-        symbol: pipelined rndv (GPU 스테이징 복사와 네트워크 전송을 조각 단위로 겹침)
+        symbol: pipelined rndv (overlapping GPU staging copies and network transfer in pieces)
     effect: null
     pitfalls:
-      - 직접 포인터(rkey_ptr)가 가장 싸다는 문서 설명 — 공유메모리·CUDA IPC 가능 시 우선
-      - GPU 스테이징 조각을 mpool_put 으로 직접 반납하면 흐름 제어 깨움이 빠져 요청이 영원히 대기(문서 경고)
-    training_use: 프로세스 간 큰 텐서는 복사 대신 공유메모리/IPC 핸들로 넘기고, GPU↔NIC 는 조각 파이프라인으로 겹친다
+      - The docs say the direct pointer (rkey_ptr) is cheapest - preferred when shared memory and CUDA IPC are possible
+      - Returning a GPU staging piece directly with mpool_put skips the flow-control wake-up, so the request waits forever (docs warning)
+    training_use: Pass large tensors between processes via shared memory/IPC handles instead of copies, and overlap GPU<->NIC with a piece pipeline
 verification:
   - kind: unit
     path: test/gtest/ucp
-    desc: test_ucp_tag_xfer, test_ucp_tag_mem_type, test_ucp_proto 등 gtest
+    desc: gtests such as test_ucp_tag_xfer, test_ucp_tag_mem_type and test_ucp_proto
 benchmark_method:
-  - ucx_perftest 로 지연·대역폭 측정(추정:저장소 src/tools/perf)
+  - Measure latency and bandwidth with ucx_perftest (inferred - repo src/tools/perf)
 anti_patterns:
-  - desc: 원본 줄에 NT 프리페치 — Modified 상태면 되돌림 쓰기로 메모리 쓰기 두 배
+  - desc: NT prefetch on the source line - if Modified, write-back doubles memory writes
     evidence: src/ucs/arch/x86_64/cpu.c
 notes: []

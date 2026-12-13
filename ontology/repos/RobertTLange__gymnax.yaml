@@ -4,24 +4,24 @@ commit: 031fcdc2d4eec0601318973014e7660b3ad739de
 analyzed: 2026-12-12
 domains: [rl-env, gpu-simulation]
 relevance: core
-summary: 고전 제어·MinAtar·bsuite 를 순수 JAX 함수형 환경으로 재구현. step 안에서 리셋 상태를 항상 계산해 lax.select 로 고르는 분기 없는 자동 리셋, env 파라미터를 인자로 받아 vmap 으로 seed·파라미터 축 동시 배치, lax.scan 롤아웃을 제공한다.
+summary: Reimplements classic control, MinAtar and bsuite as pure-JAX functional environments. Provides branch-free auto-reset that always computes the reset state inside step and picks with lax.select, simultaneous seed and parameter axis batching with vmap by taking env parameters as arguments, and lax.scan rollouts.
 speed_claims:
   - quote: "CartPole-v1 ... 0.05 (Secs/1M steps, A100, 2k envs)"
     source: README.md
     hardware: NVIDIA A100
     precision: unknown
     scale: "2000 env workers, random policy, jit episode rollouts"
-    step_definition: "1M 스텝 전이에 걸린 초"
+    step_definition: "Seconds for 1M step transitions"
     value: 0.05
     unit: s/1M-steps
     normalized: {value: 20000000, unit: "steps/s", note: "1e6/0.05"}
-    caveats: ["무작위 정책, 정책망 추론 없음"]
+    caveats: ["Random policy, no policy-network inference"]
   - quote: "Breakout-MinAtar ... 0.19 (Secs/1M steps, A100, 2k envs)"
     source: README.md
     hardware: NVIDIA A100
     precision: unknown
     scale: "2000 envs"
-    step_definition: "1M 스텝 전이에 걸린 초"
+    step_definition: "Seconds for 1M step transitions"
     value: 0.19
     unit: s/1M-steps
     normalized: {value: 5260000, unit: "steps/s", note: "1e6/0.19"}
@@ -29,7 +29,7 @@ speed_claims:
 techniques:
   - id: mask-instead-of-branch
     new: false
-    name: step 마다 reset_env 를 함께 계산하고 done 으로 lax.select — 분기 없는 자동 리셋
+    name: Compute reset_env together at every step and lax.select by done - branch-free auto-reset
     category: divergence
     bottlenecks: [branch-divergence, host-sync]
     evidence:
@@ -41,12 +41,12 @@ techniques:
       info = {**info, "final_observation": obs_st}
     effect: null
     pitfalls:
-      - 리셋이 비싼 환경이면 매 스텝 리셋 계산이 낭비 — brax 식 첫 상태 캐시나 리셋 빈도 조절 고려
-      - 부트스트랩에는 info["final_observation"] 을 써야 함
-    training_use: vmap 된 env 에서 done 분기를 없애 모든 env 가 같은 명령 흐름으로 진행
+      - If resets are expensive, computing the reset every step is wasteful - consider a brax-style first-state cache or throttling reset frequency
+      - info["final_observation"] must be used for bootstrapping
+    training_use: Remove the done branch in vmapped envs so all envs follow the same instruction flow
   - id: vmap-domain-randomization
     new: false
-    name: env 파라미터를 상태와 분리된 인자로 받아 seed 축·파라미터 축 vmap(메타 RL·랜덤화)
+    name: Take env parameters as an argument separate from state and vmap over the seed axis and parameter axis (meta-RL, randomization)
     category: env-vectorization
     bottlenecks: [python-overhead]
     evidence:
@@ -58,10 +58,10 @@ techniques:
       step_params = jax.vmap(env.step, in_axes=(None, 0, 0, 0))
     effect: null
     pitfalls: []
-    training_use: 물리 상수를 params pytree 로 만들어 env 축과 함께 배치
+    training_use: Make physical constants a params pytree and batch them together with the env axis
   - id: jit-whole-step
     new: false
-    name: 정책 포함 에피소드 롤아웃을 lax.scan 으로, 다시 MC 반복·개체군 축 vmap
+    name: Episode rollouts including the policy with lax.scan, then vmap over the MC-repeat and population axes
     category: jit-compilation
     bottlenecks: [python-overhead, launch-overhead]
     evidence:
@@ -72,13 +72,13 @@ techniques:
       batch_rollout = jax.vmap(self.single_rollout, in_axes=(0, None))
     effect: null
     pitfalls: []
-    training_use: ES·진화 전략 적합도 평가를 개체군×반복×스텝 한 번의 jit 호출로
+    training_use: Evaluate ES/evolution-strategy fitness in a single jit call over population x repeats x steps
 verification:
   - kind: reference-parity
     path: tests/
-    desc: 원본 gym·MinAtar 구현과 전이 대조 테스트(minatar helpers 포함)
+    desc: Transition comparison tests against the original gym and MinAtar implementations (including minatar helpers)
 benchmark_method:
-  - "무작위 정책, 2000 env, jit 에피소드 롤아웃으로 1M 스텝 소요 초를 A100 에서 측정"
+  - "Measured seconds for 1M steps on an A100 with a random policy, 2000 envs and jit episode rollouts"
 anti_patterns: []
 notes:
-  - "Gymnax 1.0 에서 step 반환이 (obs, state, reward, terminated, truncated, info) 로 바뀜."
+  - "In Gymnax 1.0 the step return changed to (obs, state, reward, terminated, truncated, info)."

@@ -1,17 +1,19 @@
-# 항 계산은 float32, 원자 누적기만 float64 — 실행 간 기울기 퍼짐 5.1e-6 → 1.5e-14 로 IPOPT 선탐색 정체 제거 (`fp64-accumulator-fp32-terms`)
+# Terms in float32, only atomic accumulators in float64: run-to-run gradient spread 5.1e-6 to 1.5e-14, removing IPOPT line-search stalls (`fp64-accumulator-fp32-terms`)
 
-- 분류: `precision`
-- 병목: `iteration-count`, `numerical-drift`
-- 사용 저장소: 1개
+- Category: `precision`
+- Bottleneck: `iteration-count`, `numerical-drift`
+- Repositories: 1
 
-## 사례
+Also known as: Terms in float32, only the atomic accumulator in float64 — run-to-run gradient spread 5.1e-6 -> 1.5e-14, removing IPOPT line-search stalls
+
+## Cases
 
 ### [leggedrobotics/foci](../../analyses/leggedrobotics__foci.md)
 
-- 근거: [src/environment/convolution.py · kernel_forward_static (intermediate float64)](https://github.com/leggedrobotics/foci/blob/0e38d7e253fd93650307457ca50270d76b497340/src/environment/convolution.py)
-- 효과: claim: gradient run-to-run spread 5.1e-6 -> 1.5e-14; source: src/environment/convolution.py; conditions: 2e5 장애물, 7 몸체 점
-- 학습에 쓰는 법: GPU 원자 합으로 만든 손실·기울기를 결정적 최적화기(선탐색·BFGS)에 넣을 땐 누적기만 FP64 로 올려 지터를 없앤다.
-- 함정: 원자 누적 순서는 비결정적 — 누적기 정밀도로 흔들림 크기를 줄일 뿐 비트 결정성은 아님
+- Evidence: [src/environment/convolution.py · kernel_forward_static (intermediate float64)](https://github.com/leggedrobotics/foci/blob/0e38d7e253fd93650307457ca50270d76b497340/src/environment/convolution.py)
+- Effect: claim: gradient run-to-run spread 5.1e-6 -> 1.5e-14; source: src/environment/convolution.py; conditions: 2e5 obstacles, 7 body points
+- Use in training: When feeding losses/gradients built from GPU atomic sums into deterministic optimizers (line search, BFGS), promote only the accumulator to FP64 to remove jitter.
+- Pitfalls: Atomic accumulation order is nondeterministic — accumulator precision only reduces jitter, it is not bitwise determinism
 
 ```
 # stays in float32 (that is the precision of the uploaded splat data), but the

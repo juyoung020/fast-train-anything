@@ -4,12 +4,12 @@ commit: defe17283d15553ca9d6ad70b2e9f4c22ff36ce2
 analyzed: 2026-12-12
 domains: [compiler-dsl, cpu-simd]
 relevance: partial
-summary: 사용자가 스케줄 변환(분할·재배열·스테이징·명령어 치환)을 직접 적용해 C 코드를 만드는 '사용자 스케줄' 언어. 하드웨어 명령어와 메모리를 사용자 라이브러리로 정의하고, 코드 블록을 그 명령어 호출로 검증된 치환을 함.
+summary: A 'user-scheduled' language where users directly apply schedule transforms (split, reorder, staging, instruction substitution) to generate C code. Hardware instructions and memories are defined as user libraries, and code blocks are verifiably replaced with calls to those instructions.
 speed_claims: []
 techniques:
   - id: algorithm-schedule-separation
     new: false
-    name: 알고리즘(proc)과 스케줄 변환을 분리해 변환 함수를 차례로 적용(repeat, sched_seq)
+    name: Separate the algorithm (proc) from schedule transforms and apply transform functions in sequence (repeat, sched_seq)
     category: codegen
     bottlenecks: [developer-time, compute-bound]
     evidence:
@@ -20,11 +20,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - 변환은 사용자가 직접 골라야 함 — 자동 탐색 없음
-    training_use: 마이크로 커널(GEMM 내부 루프)을 손으로 스케줄링해 C 로 뽑음
+      - Users must pick transforms themselves — no automatic search
+    training_use: Hand-schedule microkernels (GEMM inner loops) and emit C
   - id: user-defined-instruction-replace
     new: false
-    name: 하드웨어 명령어(SIMD·가속기)를 의미가 같은 작은 프로시저로 정의하고, 코드 블록을 메모리 종류까지 맞춰 그 명령어 호출로 치환(replace_all, mem_aware)
+    name: Define hardware instructions (SIMD, accelerators) as small semantically equivalent procedures and replace code blocks with calls to them, matching memory kinds (replace_all, mem_aware)
     category: simd-intrinsics
     bottlenecks: [compute-bound, developer-time]
     evidence:
@@ -33,5 +33,5 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - 치환 대상 블록 모양이 명령어 정의와 정확히 일치해야 함
-    training_use: 새 SIMD 확장·가속기 명령어를 컴파일러 수정 없이 커널에 쓰기
+      - Target block shape must exactly match the instruction definition
+    training_use: Use new SIMD extensions/accelerator instructions in kernels without modifying the compiler

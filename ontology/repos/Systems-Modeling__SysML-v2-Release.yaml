@@ -4,11 +4,11 @@ commit: 15e8a465123a86a928d0021febdcaddcd8294679
 analyzed: 2026-12-12
 domains: [compiler-dsl, docs-publishing]
 relevance: none
-summary: OMG SysML v2 / KerML 언어의 증분 릴리스 배포 저장소(명세 PDF, 표준 라이브러리 .sysml, 예제, 설치 파일). 수치 계산·학습 코드 없음.
+summary: Distribution repo of incremental releases of the OMG SysML v2 / KerML languages (spec PDFs, standard-library .sysml, examples, installers). No numerical or training code.
 speed_claims: []
 techniques: []
 verification: []
 benchmark_method: []
 anti_patterns: []
 notes:
-  - 모델링 언어 명세·라이브러리 배포 저장소라 학습 고속화와 무관(none)
+  - A modeling-language spec and library distribution repo, so unrelated to training speedup (none)

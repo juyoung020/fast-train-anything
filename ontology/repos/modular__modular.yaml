@@ -4,12 +4,12 @@ commit: f15175c6a84bc36b2b1946131084757be87c7980
 analyzed: 2026-12-12
 domains: [ml-compiler, gpu-kernels, cpu-simd, llm-inference]
 relevance: core
-summary: Mojo 언어와 MAX 추론 엔진. 커널(max/kernels)이 Mojo 소스로 공개되어 있어, comptime 언롤 레지스터 블록 CPU 마이크로커널(NEON·VNNI·i8mm·Apple AMX), cp.async 다단 + ldmatrix 스위즐 GPU GEMM(누산기 조각을 다음 MMA 의 A 피연산자로 재포장), Apple M5 의 FP4 가중치 전용 양자화 설계(소비 시점 역양자화, 밀집 경로와 비트 동일)를 읽었다.
+summary: The Mojo language and the MAX inference engine. Because the kernels (max/kernels) are published as Mojo source, we read the comptime-unrolled register-block CPU microkernels (NEON, VNNI, i8mm, Apple AMX), the cp.async multi-stage + ldmatrix-swizzle GPU GEMM (repacking accumulator fragments as the A operand of the next MMA), and Apple M5's FP4 weight-only quantization design (dequantize at consumption, bit-identical to the dense path).
 speed_claims: []
 techniques:
   - id: register-blocked-microkernel
     new: false
-    name: comptime 루프로 완전 언롤된 kernel_rows × (kernel_cols/simd) 누산기 — A 는 행별 벡터 적재 후 레인 인덱스로 FMA, B 는 포장 버퍼에서 simd 폭 적재
+    name: kernel_rows x (kernel_cols/simd) accumulators fully unrolled by a comptime loop - A loaded as per-row vectors and FMA'd by lane index, B loaded at simd width from the packed buffer
     category: simd-intrinsics
     bottlenecks: [compute-bound, register-pressure]
     evidence:
@@ -24,11 +24,11 @@ techniques:
           b_ptr = b_ptr.unsafe_offset(kernel_cols)
     effect: null
     pitfalls:
-      - kernel_rows/cols 는 컴파일 상수여야 레지스터에 남음 — 런타임 값이면 스택으로 떨어짐
-    training_use: 고급 언어(Mojo·C++ 템플릿)에서도 compile-time 언롤로 intrinsics 와 같은 레지스터 블록을 만든다
+      - kernel_rows/cols must be compile-time constants to stay in registers - runtime values spill to the stack
+    training_use: Even in high-level languages (Mojo, C++ templates), build the same register blocks as intrinsics through compile-time unrolling
   - id: compile-time-dims
     new: false
-    name: 타일·스테이지·MMA 모양·스위즐 여부를 comptime 매개변수로 두고 assert 로 레이아웃(레지스터 주소공간·정적 stride) 검증
+    name: Tile, stage, MMA shape and swizzle choice as comptime parameters, with asserts validating the layout (register address space, static stride)
     category: registers-occupancy
     bottlenecks: [register-pressure, correctness-risk]
     evidence:
@@ -40,10 +40,10 @@ techniques:
       comptime assert dst.static_stride[1] == 1 and src.static_stride[1] == 1
     effect: null
     pitfalls: []
-    training_use: 커널 레지스터 상주 가정을 컴파일 시간 assert 로 박아 리팩터링 중 스필 회귀를 막는다
+    training_use: Bake the kernel's register-residency assumptions into compile-time asserts to prevent spill regressions during refactoring
   - id: multistage-async-copy-pipeline
     new: false
-    name: num_pipeline_stages-1 개 타일을 cp.async 로 미리 적재(commit/wait_group), A 는 ldmatrix 스위즐 패턴, 마지막 k 이후 단계는 마스크로 처리
+    name: Preload num_pipeline_stages-1 tiles with cp.async (commit/wait_group), A with an ldmatrix swizzle pattern, and handle stages after the last k with masks
     category: async-pipelining
     bottlenecks: [memory-bandwidth, latency-bound]
     evidence:
@@ -56,11 +56,11 @@ techniques:
       comptime swizzle_a_pattern = make_ldmatrix_swizzle[...]
     effect: null
     pitfalls:
-      - FP8 + transpose_b=False 에선 B 스위즐 미지원(TODO KERN-1337)
-    training_use: Ampere 급 GPU 직접 GEMM 의 기본 파이프라인 형태
+      - B swizzle is unsupported for FP8 + transpose_b=False (TODO KERN-1337)
+    training_use: The basic pipeline form for direct GEMM on Ampere-class GPUs
   - id: accumulator-as-next-mma-operand
     new: false
-    name: 16x8 MMA 의 fp32 누산 조각을 레지스터 안에서 half 로 변환·재배치해 다음 16x16 MMA 의 A 피연산자로 바로 사용(공유메모리 왕복 없음, 연속 GEMM)
+    name: Convert the fp32 accumulator fragment of a 16x8 MMA to half and rearrange it in registers to use directly as the A operand of the next 16x16 MMA (no shared-memory round trip, back-to-back GEMM)
     category: tensor-cores
     bottlenecks: [memory-roundtrip, register-pressure]
     evidence:
@@ -73,11 +73,11 @@ techniques:
       its A operand."""
     effect: null
     pitfalls:
-      - fp32→half 다운캐스트로 정밀도 손실 — attention P·V 처럼 범위가 정규화된 경우에 적합
-    training_use: 2층 MLP(Linear→활성화→Linear)를 한 커널로 짤 때 첫 GEMM 결과를 레지스터에서 두 번째 GEMM 입력으로
+      - The fp32->half downcast loses precision - suited to cases whose range is normalized, like attention P·V
+    training_use: When writing a 2-layer MLP (Linear -> activation -> Linear) as one kernel, feed the first GEMM result from registers into the second GEMM
   - id: weight-only-dequant-on-load
     new: false
-    name: 하드웨어 MMA 가 FP4 를 못 받으면 가중치만 4비트로 DRAM 에 두고 B 조각을 소비 직전 레지스터(또는 K-strip 단위 공유메모리)에서 bf16 으로 풀어 기존 밀집 MMA 에 공급 — 처리량이 아니라 상주(메모리) 이득
+    name: If the hardware MMA cannot take FP4, keep only the weights at 4 bits in DRAM and unpack the B fragment to bf16 in registers (or per K-strip in shared memory) just before consumption to feed the existing dense MMA - a residency (memory) gain, not throughput
     category: quantization
     bottlenecks: [memory-capacity, memory-bandwidth]
     evidence:
@@ -92,12 +92,12 @@ techniques:
       the fused dequant-matmul is **bit-for-bit identical** to "materialize the weight to bfloat16, then run the dense GEMM."
     effect: null
     pitfalls:
-      - 역양자화 조각을 밀집 경로와 같은 레인→원소 순서로 내야 비트 동일 — 새 레이아웃을 만들면 검증 부담
-      - 텐서 단위 스케일은 커널 밖 matmul 후 곱셈(float32)으로 접음
-    training_use: 메모리가 빠듯한 장치에서 큰 정책·월드 모델을 올릴 때 가중치만 저비트로, 정답은 '풀어서 밀집 GEMM'과 비트 대조
+      - The dequantized fragment must be emitted in the same lane->element order as the dense path to be bit-identical - a new layout adds verification burden
+      - The tensor-level scale is folded in as a float32 multiply after the matmul outside the kernel
+    training_use: When fitting large policy and world models on memory-tight devices, keep only the weights low-bit and check correctness bit-for-bit against 'unpack and dense GEMM'
   - id: reference-parity-test
     new: false
-    name: 융합 역양자화 GEMM 을 '가중치를 bf16 으로 실체화 후 밀집 GEMM'과 비트 단위 대조하는 테스트를 정답 기준으로
+    name: Use a test that bit-compares the fused dequantization GEMM against 'materialize weights as bf16 and then dense GEMM' as the ground-truth criterion
     category: verification
     bottlenecks: [correctness-risk]
     evidence:
@@ -106,12 +106,12 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 커널 최적화판은 기존 검증된 경로와 비트 동일을 목표로 하면 별도 허용오차 논쟁이 없다
+    training_use: If an optimized kernel aims for bit-identity with the existing verified path, there is no separate tolerance debate
 verification:
   - kind: reference-parity
     path: max/kernels/src/linalg/matmul/gpu/apple/FP4_DESIGN.md
-    desc: FP4 융합 경로가 밀집 경로와 비트 동일함을 테스트로 고정
+    desc: A test pins that the FP4 fused path is bit-identical to the dense path
 benchmark_method: []
 anti_patterns: []
 notes:
-  - 거대 저장소라 max/kernels 의 matmul CPU/GPU 일부만 읽었다
+  - It is a huge repo, so only part of the max/kernels matmul CPU/GPU code was read

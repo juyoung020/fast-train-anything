@@ -1,17 +1,19 @@
-# 샤딩된 행렬 묶음을 all-to-all 한 번으로 '모으기+분배' 하고 랭크마다 다른 행렬 전체를 계산 (`all-to-all-megabatch-unshard`)
+# Gather and distribute sharded matrix batches with one all-to-all, each rank computes a different whole matrix (`all-to-all-megabatch-unshard`)
 
-- 분류: `communication-overlap`
-- 병목: `communication`, `compute-bound`
-- 사용 저장소: 1개
+- Category: `communication-overlap`
+- Bottleneck: `communication`, `compute-bound`
+- Repositories: 1
 
-## 사례
+Also known as: Gather+distribute a bundle of sharded matrices with one all-to-all and compute whole, different matrices on each rank
+
+## Cases
 
 ### [microsoft/dion](../../analyses/microsoft__dion.md)
 
-- 근거: [dion/megabatch_base.py · megabatch_orthogonalize_async](https://github.com/microsoft/dion/blob/7692479288f928a3d61d1cc58137b4dbe4f71000/dion/megabatch_base.py)
-- 학습에 쓰는 법: FSDP 로 쪼갠 가중치에 행렬 전체 연산(직교화·Shampoo 전처리)을 할 때 all-gather 전체 복제 대신 all-to-all 로 통신량과 중복 계산을 줄인다.
-- 함정: 행렬 수를 world_size 배수로 0 패딩, 샤드 길이도 ceil(global/ws) 로 패딩해야 all_to_all 크기가 균일
-- 함정: stack+unflatten 한 번으로 묶어 world_size 번 stack 하는 파이썬 오버헤드 제거
+- Evidence: [dion/megabatch_base.py · megabatch_orthogonalize_async](https://github.com/microsoft/dion/blob/7692479288f928a3d61d1cc58137b4dbe4f71000/dion/megabatch_base.py)
+- Use in training: When doing whole-matrix operations (orthogonalization, Shampoo preconditioning) on FSDP-sharded weights, cut communication volume and redundant compute with all-to-all instead of a full all-gather replica.
+- Pitfalls: The matrix count must be zero-padded to a multiple of world_size and the shard length padded to ceil(global/ws) so all_to_all sizes are uniform
+- Pitfalls: A single stack+unflatten removes the Python overhead of stacking world_size times
 
 ```
 input_chunks = list(torch.stack(U_work).unflatten(0, (world_size, per_rank)).unbind(0))

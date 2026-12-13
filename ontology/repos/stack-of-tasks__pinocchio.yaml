@@ -4,24 +4,24 @@ commit: eed988227087a876e9c4a1af008e0fd5720a1093
 analyzed: 2026-12-12
 domains: [robotics, physics-engine, trajectory-optimization]
 relevance: core
-summary: 강체 다물체 동역학(RNEA·ABA·CRBA·접촉 동역학)과 그 해석적 미분을 C++ 템플릿으로 구현한 라이브러리. 관절 타입 컴파일 시점 디스패치, 운동학 트리 희소성, CppADCodeGen 코드 생성, OpenMP 배치 풀, ADMM+Anderson 접촉 풀이로 속도를 낸다.
+summary: A library implementing rigid multibody dynamics (RNEA, ABA, CRBA, contact dynamics) and their analytical derivatives in C++ templates. Gains speed with compile-time joint-type dispatch, kinematic-tree sparsity, CppADCodeGen code generation, an OpenMP batch pool, and ADMM+Anderson contact solving.
 speed_claims:
   - quote: "Pinocchio can unroll most of the computations directly at compile time, allowing to achieve impressive performances for an extensive range of robots, as illustrated by the plot below, obtained on a standard laptop equipped with an Intel Core i7 CPU @ 2.4 GHz."
     source: README.md
-    hardware: Intel Core i7 @ 2.4 GHz 노트북
+    hardware: Intel Core i7 @ 2.4 GHz laptop
     precision: fp64
-    scale: 로봇 모델별(그림)
-    step_definition: 알고리즘 1회 호출(RNEA/ABA/CRBA 등)
+    scale: Per robot model (figure)
+    step_definition: One algorithm call (RNEA/ABA/CRBA, etc.)
     value: null
     unit: null
     normalized: null
     caveats:
-      - 수치는 그림(doc/images/pinocchio-performances.png)에만 있고 본문 표 없음
-      - 코드 생성 성능은 외부 논문(hal-01866228) 참조로만 언급
+      - Figures are only in the image (doc/images/pinocchio-performances.png) with no table in the text
+      - Code-generation performance is mentioned only by reference to an external paper (hal-01866228)
 techniques:
   - id: compile-time-branching
     new: false
-    name: 관절 타입을 boost::variant + fusion visitor로 컴파일 시점 디스패치
+    name: Compile-time dispatch of joint types with boost::variant + a fusion visitor
     category: divergence
     bottlenecks: [branch-divergence, algorithmic-complexity]
     evidence:
@@ -37,11 +37,11 @@ techniques:
       { jmodel.calc(jdata.derived(), q.derived(), v.derived()); ... }
     effect: null
     pitfalls:
-      - 관절 종류가 늘수록 variant 인스턴스화로 컴파일 시간·바이너리 크기가 커진다(추정)
-    training_use: 개체(로봇·관절)별 분기를 런타임 if가 아니라 템플릿 특수화로 풀면 스텝 루프의 분기·가상호출 비용이 사라진다
+      - As joint kinds grow, variant instantiation increases compile time and binary size (inferred)
+    training_use: Resolving per-entity (robot, joint) branches by template specialization instead of runtime if removes branch and virtual-call cost in the step loop
   - id: kinematic-tree-sparsity
     new: false
-    name: 운동학 트리 희소성(부모 배열·서브트리 크기)으로 관성행렬 분해·곱 비용 축소
+    name: Reduce inertia-matrix factorization and product cost with kinematic-tree sparsity (parent array, subtree sizes)
     category: problem-structure
     bottlenecks: [algorithmic-complexity]
     evidence:
@@ -54,11 +54,11 @@ techniques:
              _i = data.parents_fromRow[(size_t)_i])
     effect: null
     pitfalls:
-      - 트리 구조가 아닌 폐루프는 별도 알고리즘(loop-constrained-aba) 필요
-    training_use: 다관절 로봇 시뮬에서 밀집 nv×nv 분해 대신 조상 사슬만 도는 분해를 쓰면 O(nv^3)이 트리 깊이 의존 비용으로 준다
+      - Closed loops that are not trees need a separate algorithm (loop-constrained-aba)
+    training_use: In multi-joint robot sims, using a factorization that walks only ancestor chains instead of a dense nv x nv factorization turns O(nv^3) into a cost depending on tree depth
   - id: analytical-rbd-derivatives
     new: false
-    name: 동역학 알고리즘의 해석적 미분(RNEA/ABA/접촉 동역학 미분, 2차 미분)
+    name: Analytical derivatives of the dynamics algorithms (RNEA/ABA/contact-dynamics derivatives, second derivatives)
     category: differentiation
     bottlenecks: [algorithmic-complexity, wallclock-eval-cost]
     evidence:
@@ -70,11 +70,11 @@ techniques:
         symbol: "data.oh[i] = data.oYcrb[i] * ov; // necessary for ABA derivatives"
     effect: null
     pitfalls:
-      - 순방향 단계에서 미분용 중간값(oh, of 등)을 저장해야 해서 Data가 커진다
-    training_use: 궤적 최적화·미분 가능 시뮬·모델 기반 RL에서 유한차분/일반 AD 대신 해석적 야코비안을 쓰면 기울기 비용이 순방향 몇 배 수준으로 준다
+      - The forward pass must store intermediate values for derivatives (oh, of, etc.), so Data grows
+    training_use: In trajectory optimization, differentiable sims and model-based RL, using analytical Jacobians instead of finite differences or generic AD cuts gradient cost to a few times the forward pass
   - id: ad-tape-codegen-compiled-lib
     new: false
-    name: CppAD 테이프를 C 소스로 생성해 -Ofast 컴파일한 동적 라이브러리로 평가
+    name: Generate the CppAD tape as C source and evaluate it as a dynamic library compiled with -Ofast
     category: codegen
     bottlenecks: [python-overhead, algorithmic-complexity]
     evidence:
@@ -90,12 +90,12 @@ techniques:
         dynamicLibManager_ptr->createDynamicLibrary(compiler, false); }
     effect: null
     pitfalls:
-      - -Ofast는 IEEE 규칙을 깨므로 참조 구현과 비트 일치하지 않을 수 있다
-      - existLib로 이미 만든 라이브러리를 재사용하므로 모델이 바뀌면 캐시 무효화를 직접 챙겨야 한다(추정)
-    training_use: 고정 로봇 모델의 동역학·야코비안을 한 번 기호 추적해 분기 없는 직선 C 코드로 만들고 캐시하면 매 스텝 평가가 템플릿 일반 코드보다 빨라진다
+      - -Ofast breaks IEEE rules so it may not match the reference implementation bit for bit
+      - existLib reuses an already-built library, so cache invalidation must be handled yourself when the model changes (inferred)
+    training_use: Symbolically tracing the dynamics and Jacobians of a fixed robot model once, making them branch-free straight-line C code and caching it makes every-step evaluation faster than generic templated code
   - id: per-thread-model-data-pool
     new: false
-    name: 스레드마다 Model/Data 사본을 둔 풀 + OpenMP static 배치 분배
+    name: A pool with per-thread Model/Data copies + OpenMP static batch distribution
     category: cpu-parallel
     bottlenecks: [load-imbalance, lock-contention]
     evidence:
@@ -111,12 +111,12 @@ techniques:
         res.col(i) = aba(model, data, q.col(i), v.col(i), tau.col(i), Convention::WORLD); }
     effect: null
     pitfalls:
-      - num_threads가 풀 크기보다 크면 오류(체크 있음)
-      - 작업량이 개체마다 다르면 static 스케줄이 불균형을 만든다
-    training_use: CPU 병렬 환경 배치(q·v·tau를 열로 묶은 행렬)에서 스레드 로컬 작업공간을 미리 만들어 두면 공유 상태 경합 없이 배치 스텝을 돈다
+      - An error if num_threads exceeds the pool size (checked)
+      - If workload differs per entity, static scheduling creates imbalance
+    training_use: In CPU-parallel environment batches (a matrix with q, v, tau as columns), pre-creating thread-local workspaces runs the batch step without shared-state contention
   - id: anderson-acceleration
     new: false
-    name: 고정점 반복(ADMM)에 Anderson 가속 + 악화 시 이력 리셋 안전장치
+    name: Anderson acceleration on fixed-point iteration (ADMM) + a safeguard that resets history on deterioration
     category: convergence-control
     bottlenecks: [iteration-count]
     evidence:
@@ -132,11 +132,11 @@ techniques:
         { ... ws.anderson_history.clear(); }
     effect: null
     pitfalls:
-      - 가속 반복이 원시 실현가능성을 악화시키면 가속 전 반복으로 되돌리고 이력을 비워야 한다
-    training_use: 접촉 풀이·암시적 적분처럼 반복 고정점 문제가 스텝 안에 있으면 Anderson 가속으로 반복 수를 줄여 스텝 시간을 줄인다
+      - If accelerated iteration worsens primal feasibility, revert to the pre-acceleration iterate and clear the history
+    training_use: When an iterative fixed-point problem sits inside a step, such as contact solving or implicit integration, Anderson acceleration cuts iteration count and step time
   - id: adaptive-penalty-update
     new: false
-    name: ADMM 벌점 rho를 스펙트럼(최대·최소 고유값)/OSQP/선형 규칙으로 적응 갱신
+    name: Adaptively update the ADMM penalty rho by spectral (max/min eigenvalue), OSQP or linear rules
     category: convergence-control
     bottlenecks: [iteration-count, ill-conditioning]
     evidence:
@@ -148,25 +148,25 @@ techniques:
       ws.delassus_largest_eigenvalue = computeDelassusLargestEigenvalue(G, ws);  // Lanczos
     effect: null
     pitfalls:
-      - rho를 바꾸면 분해(updateDamping)를 다시 해야 하므로 rho_min_update_frequency로 갱신 빈도 제한
-    training_use: 스텝 안 반복 풀이의 벌점·스텝 크기를 문제 조건수에 맞춰 자동 조정하면 고정 설정보다 적은 반복으로 수렴한다
+      - Changing rho requires refactorization (updateDamping), so the update frequency is limited by rho_min_update_frequency
+    training_use: Automatically tuning the penalty and step size of in-step iterative solves to the problem's condition number converges in fewer iterations than a fixed setting
   - id: solver-warm-start
     new: false
-    name: 이전 해를 결과 구조체에 담아 다음 풀이의 초기값으로 사용
+    name: Store the previous solution in the result struct and use it as the initial value of the next solve
     category: warm-start-continuation
     bottlenecks: [iteration-count]
     evidence:
       - path: include/pinocchio/src/algorithm/solvers/admm-solver.hxx
         symbol: "// -- retrieve warmstart from results, then reset results"
       - path: include/pinocchio/src/algorithm/solvers/admm-solver.hxx
-        symbol: ws.delassus_largest_eigenvalue (has_value 캐시)
+        symbol: ws.delassus_largest_eigenvalue (has_value cache)
     effect: null
     pitfalls:
-      - 접촉 집합이 바뀌면 이전 해가 오히려 나쁜 초기값이 될 수 있다(추정)
-    training_use: 연속 스텝 사이 접촉력·고유값 추정치를 재사용하면 시뮬 스텝당 반복 수가 줄어든다
+      - If the contact set changes, the previous solution can actually be a bad initial value (inferred)
+    training_use: Reusing contact-force and eigenvalue estimates between consecutive steps cuts iterations per sim step
   - id: pin-threads-same-core-type
     new: false
-    name: 병렬 벤치는 같은 코어 종류(P/E)에, 코어당 스레드 1개로 고정
+    name: Pin parallel benchmarks to the same core type (P/E), with 1 thread per core
     category: measurement
     bottlenecks: [measurement-error]
     evidence:
@@ -176,24 +176,24 @@ techniques:
         symbol: "->UseRealTime()"
     effect: null
     pitfalls:
-      - 하이브리드 CPU(i9 P/E 코어)에서 E 코어에 스레드가 올라가면 결과가 틀어진다
-    training_use: CPU 병렬 환경 처리량을 잴 때 lscpu로 코어 종류를 확인하고 같은 종류에만 고정해야 분산이 작고 비교가 공정하다
+      - On a hybrid CPU (i9 P/E cores) results get distorted when threads land on E cores
+    training_use: When measuring CPU-parallel environment throughput, check core types with lscpu and pin only to the same type so variance is small and comparison fair
 verification:
   - kind: reference-parity
     path: unittest/finite-differences.cpp
-    desc: 해석적 미분을 유한차분과 대조
+    desc: Compare analytical derivatives against finite differences
   - kind: reference-parity
     path: unittest/parallel-aba.cpp
-    desc: 병렬 ABA 결과를 순차 ABA와 대조
+    desc: Compare parallel ABA results against sequential ABA
   - kind: reference-parity
     path: unittest/cppadcg/algorithms.cpp
-    desc: 코드 생성 함수 결과를 원래 알고리즘과 대조
+    desc: Compare code-generated function results against the original algorithm
 benchmark_method:
-  - google benchmark 기반, --benchmark_repetitions로 분산 계산, JSON 출력
-  - 병렬 벤치는 UseRealTime, 단일 스레드(MonoThreadCustomArguments)와 다중 스레드(MultiThreadCustomArguments) 쌍으로 비교
-  - --no-ff, --model로 모델 바꿔 측정
+  - Google benchmark based, variance computed with --benchmark_repetitions, JSON output
+  - Parallel benchmarks use UseRealTime and compare in pairs of single-thread (MonoThreadCustomArguments) and multi-thread (MultiThreadCustomArguments)
+  - Change the model with --no-ff and --model to measure
 anti_patterns:
-  - desc: 하이브리드 CPU에서 코어 종류를 고정하지 않은 병렬 측정은 틀린 결과를 낸다
+  - desc: Parallel measurement on a hybrid CPU without pinning the core type gives wrong results
     evidence: benchmark/README.md
 notes:
-  - "추정: 해석적 미분·코드 생성 조합이 MPC/궤적 최적화 라이브러리(crocoddyl, aligator)의 기반으로 쓰인다"
+  - "Inferred: the combination of analytical derivatives and code generation is used as the foundation of MPC/trajectory-optimization libraries (crocoddyl, aligator)"

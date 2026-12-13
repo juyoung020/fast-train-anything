@@ -1,23 +1,23 @@
-# alibaba/ROLL — 비동기·꼬리 대응 LLM RL
+# alibaba/ROLL — asynchronous, tail-aware LLM RL
 
-## 개요
-Ray 다중 역할(actor_train, actor_infer, reference, reward, critic) + Megatron-Core/FSDP2 + vLLM/SGLang. RLVR·agentic·distill·DPO 파이프라인. 속도 관련 논문: ROLL Flash(arXiv 2510.11345), RollPacker(2509.21009), RollArt(2512.22560, OSDI26).
+## Overview
+Ray multi-role (actor_train, actor_infer, reference, reward, critic) + Megatron-Core/FSDP2 + vLLM/SGLang. RLVR, agentic, distill and DPO pipelines. Speed-related papers: ROLL Flash (arXiv 2510.11345), RollPacker (2509.21009), RollArt (2512.22560, OSDI26).
 
-## 속도 주장
-| 항목 | 값 |
+## Speed claims
+| Item | Value |
 |---|---|
-| ROLL Flash | RLVR 최대 2.24배, agentic 2.72배 (동기 대비) |
-| RollPacker | veRL 대비 2.03~2.56배, 최대 128 H800 |
+| ROLL Flash | RLVR up to 2.24x, agentic 2.72x (versus synchronous) |
+| RollPacker | 2.03~2.56x over veRL, up to 128 H800 |
 
-## 기법
-- **트랜잭션 ReplayBuffer** (`roll/distributed/scheduler/generate_scheduler.py`): poll(속도 제한) → begin(스텝 결합) → commit/abort → gc(에폭식 회수). `async_generation_ratio` 로 허용 지연(소수 가능). 0 이면 동기.
-- **추가 프롬프트 선투입**: 동적 샘플링으로 걸러질 몫을 미리 띄우고 배치가 차면 abort.
-- **tail batching**(논문): 긴 응답은 별도 긴 라운드로.
-- **sleep/offload + 모델 갱신 그룹**.
+## Techniques
+- **Transactional ReplayBuffer** (`roll/distributed/scheduler/generate_scheduler.py`): poll (rate limit) → begin (step binding) → commit/abort → gc (epoch-style reclamation). Allowed lag with `async_generation_ratio` (fractions possible). 0 means synchronous.
+- **Extra prompts issued ahead**: the share that dynamic sampling will filter out is launched in advance, and aborted once the batch fills.
+- **tail batching** (paper): long responses go in a separate long round.
+- **sleep/offload + model update group**.
 
-## 학습에 쓰는 법
-GRPO/DAPO 류 학습에서 롤아웃 꼬리 때문에 학습 GPU 가 노는 시간을 지연 1스텝 비동기 또는 tail batching 으로 줄인다.
+## Use in training
+In GRPO/DAPO-style training, the time the training GPUs idle because of the rollout tail is reduced with 1-step-lag asynchrony or tail batching.
 
-## 출처
+## Sources
 - https://github.com/alibaba/ROLL/blob/344f0838734a18def8f60a27e4b965b63cca9afe/roll/distributed/scheduler/generate_scheduler.py
 - https://arxiv.org/abs/2510.11345 , https://arxiv.org/abs/2509.21009 , https://arxiv.org/abs/2506.06122

@@ -1,13 +1,15 @@
-# 매 반복 adaptive_r 로 DP/EP/MP 조합을 바꿔도 가중치 재배치 비용이 없게 배치 (`adaptive-moe-parallelism-switch`)
+# Layout that lets adaptive_r switch DP/EP/MP combos each iteration with no weight relocation cost (`adaptive-moe-parallelism-switch`)
 
-- 분류: `parallelism-model`
-- 병목: `communication`, `load-imbalance`
-- 사용 저장소: 1개
+- Category: `parallelism-model`
+- Bottleneck: `communication`, `load-imbalance`
+- Repositories: 1
 
-## 사례
+Also known as: Lay out weights so that changing the DP/EP/MP combination every iteration via adaptive_r has no weight-relayout cost
+
+## Cases
 
 ### [microsoft/Tutel](../../analyses/microsoft__Tutel.md)
 
-- 근거: [tutel/impls/moe_layer.py · adaptive_r](https://github.com/microsoft/Tutel/blob/f6610fd55b6b694ad9f033306b87cf37468f87c3/tutel/impls/moe_layer.py)
-- 학습에 쓰는 법: 라우팅 부하가 바뀌는 MoE 에서 단계별로 통신이 적은 병렬화 선택.
+- Evidence: [tutel/impls/moe_layer.py · adaptive_r](https://github.com/microsoft/Tutel/blob/f6610fd55b6b694ad9f033306b87cf37468f87c3/tutel/impls/moe_layer.py)
+- Use in training: In MoE where routing load changes, pick the parallelism with the least communication per step.
 

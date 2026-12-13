@@ -1,18 +1,18 @@
-# Stream(__builtin_nontemporal_store) + FlushStream(sfence) 로 다시 읽지 않을 출력의 캐시 오염 방지 (`cache-hint-loads`)
+# Stream (__builtin_nontemporal_store) + FlushStream (sfence) to avoid cache pollution by write-once outputs (`cache-hint-loads`)
 
-- 분류: `memory-layout`
-- 병목: `cache-miss`, `correctness-risk`, `memory-bandwidth`
-- 사용 저장소: 4개
+- Category: `memory-layout`
+- Bottleneck: `cache-miss`, `correctness-risk`, `memory-bandwidth`
+- Repositories: 4
 
-다른 이름: 다른 블록이 갱신하는 물체 속도는 __ldcg/__stcg(L1 우회, L2 캐시)로 읽고 쓰기 / 다시 안 읽을 데이터는 __ldcs/__stcs(streaming), L2에만 둘 데이터는 __stcg로 캐시 오염 방지 / 무작위 코드북 조회는 ld.cg(L1 우회, L2 캐시)로 — 재사용 없는 스트리밍이 L1 을 오염시키지 않게(주석상 2배 이상)
+Also known as: Random codebook lookups with ld.cg (L1 bypass, L2 cache) - so non-reused streaming does not pollute L1 (more than 2x per the comment) / Read and write body velocities updated by other blocks with __ldcg/__stcg (L1 bypass, L2 cache) / Stream (__builtin_nontemporal_store) + FlushStream (sfence) prevent cache pollution by outputs that will not be reread / Use __ldcs/__stcs (streaming) for data not reread and __stcg for L2-only data to avoid cache pollution
 
-## 사례
+## Cases
 
 ### [NVIDIA-Omniverse/PhysX](../../analyses/NVIDIA-Omniverse__PhysX.md)
 
-- 근거: [physx/source/gpucommon/include/PxgIntrinsics.h · Pxldcg, Pxstcg](https://github.com/NVIDIA-Omniverse/PhysX/blob/f87feb8a733d81fe168e427656bdcc11be104187/physx/source/gpucommon/include/PxgIntrinsics.h), [physx/source/gpusolver/src/CUDA/solverMultiBlock.cu · solveBlockPartition](https://github.com/NVIDIA-Omniverse/PhysX/blob/f87feb8a733d81fe168e427656bdcc11be104187/physx/source/gpusolver/src/CUDA/solverMultiBlock.cu)
-- 학습에 쓰는 법: 반복 솔버에서 블록 간 공유 상태는 L2 수준 로드·스토어로, 재사용 없는 스트리밍 데이터의 L1 오염도 방지
-- 함정: L1은 SM 간 일관성이 없으므로 같은 커널 안에서 다른 블록이 쓴 값을 L1에서 읽으면 낡은 값 위험
+- Evidence: [physx/source/gpucommon/include/PxgIntrinsics.h · Pxldcg, Pxstcg](https://github.com/NVIDIA-Omniverse/PhysX/blob/f87feb8a733d81fe168e427656bdcc11be104187/physx/source/gpucommon/include/PxgIntrinsics.h), [physx/source/gpusolver/src/CUDA/solverMultiBlock.cu · solveBlockPartition](https://github.com/NVIDIA-Omniverse/PhysX/blob/f87feb8a733d81fe168e427656bdcc11be104187/physx/source/gpusolver/src/CUDA/solverMultiBlock.cu)
+- Use in training: In iterative solvers, use L2-level loads/stores for cross-block shared state, which also avoids L1 pollution by non-reused streaming data
+- Pitfalls: L1 is not coherent across SMs, so reading in L1 a value written by another block in the same kernel risks stale data
 
 ```
 float4 linVel0 = Pxldcg(iterativeData.solverBodyVelPool[readIndex]);
@@ -21,9 +21,9 @@ Pxstcg(&iterativeData.solverBodyVelPool[indexA], make_float4(lv0.x, lv0.y, lv0.z
 
 ### [Vahe1994/AQLM](../../analyses/Vahe1994__AQLM.md)
 
-- 근거: [inference_lib/src/aqlm/inference_kernels/cuda_kernel.cu · Code1x16MatVec](https://github.com/Vahe1994/AQLM/blob/e79a896ed6656fe4ed06193d42d004e7d0bbdbb2/inference_lib/src/aqlm/inference_kernels/cuda_kernel.cu)
-- 효과: claim: '> 2x'; source: inference_lib/src/aqlm/inference_kernels/cuda_kernel.cu; conditions: Code1x16MatVec 주석, 하드웨어 미기재
-- 학습에 쓰는 법: 재사용 없는 큰 테이블 무작위 조회는 L1 을 우회해 캐시 오염을 막는다
+- Evidence: [inference_lib/src/aqlm/inference_kernels/cuda_kernel.cu · Code1x16MatVec](https://github.com/Vahe1994/AQLM/blob/e79a896ed6656fe4ed06193d42d004e7d0bbdbb2/inference_lib/src/aqlm/inference_kernels/cuda_kernel.cu)
+- Effect: claim: '> 2x'; source: inference_lib/src/aqlm/inference_kernels/cuda_kernel.cu; conditions: Code1x16MatVec comment, hardware not stated
+- Use in training: For random lookups into large non-reused tables, bypass L1 to prevent cache pollution
 
 ```
 // We bypass the L1 cache to avoid massive amounts of memory streaming that doesn't
@@ -33,9 +33,9 @@ Pxstcg(&iterativeData.solverBodyVelPool[indexA], make_float4(lv0.x, lv0.y, lv0.z
 
 ### [google/highway](../../analyses/google__highway.md)
 
-- 근거: [hwy/cache_control.h · Stream / FlushStream](https://github.com/google/highway/blob/0726824ed51f0703729a438b56a4d58a0337be3c/hwy/cache_control.h)
-- 학습에 쓰는 법: 큰 롤아웃 버퍼를 한 번 쓰고 나중에 다른 코어가 읽을 때 비시간 저장으로 L2/L3 를 학습 핫데이터에 양보
-- 함정: 비시간 저장 뒤 다른 스레드가 읽기 전 sfence 필수
+- Evidence: [hwy/cache_control.h · Stream / FlushStream](https://github.com/google/highway/blob/0726824ed51f0703729a438b56a4d58a0337be3c/hwy/cache_control.h)
+- Use in training: When a large rollout buffer is written once and later read by another core, nontemporal stores leave L2/L3 to hot training data
+- Pitfalls: sfence required after nontemporal stores before other threads read
 
 ```
 __builtin_nontemporal_store(from[i], to + i);
@@ -44,9 +44,9 @@ _mm_sfence();
 
 ### [karpathy/llm.c](../../analyses/karpathy__llm.c.md)
 
-- 근거: [llmc/cuda_utils.cuh · load128cs / store128cs / store128cg](https://github.com/karpathy/llm.c/blob/f1e2ace651495b74ae22d45d1723443fd00ecd3a/llmc/cuda_utils.cuh), [llmc/fused_classifier.cuh · fused_classifier_kernel5 (store128cs 로 dlogits 덮어쓰기)](https://github.com/karpathy/llm.c/blob/f1e2ace651495b74ae22d45d1723443fd00ecd3a/llmc/fused_classifier.cuh)
-- 학습에 쓰는 법: 한 커널이 같은 행을 두 번 읽는 경우(softmax 최대·합 → 출력) 쓰기는 streaming으로 해서 두 번째 읽기가 L2에 맞게 한다.
-- 함정: 효과는 GPU·크기 의존. dev/cuda 벤치로 확인하고 적용.
+- Evidence: [llmc/cuda_utils.cuh · load128cs / store128cs / store128cg](https://github.com/karpathy/llm.c/blob/f1e2ace651495b74ae22d45d1723443fd00ecd3a/llmc/cuda_utils.cuh), [llmc/fused_classifier.cuh · fused_classifier_kernel5 (overwrites dlogits via store128cs)](https://github.com/karpathy/llm.c/blob/f1e2ace651495b74ae22d45d1723443fd00ecd3a/llmc/fused_classifier.cuh)
+- Use in training: When a kernel reads the same row twice (softmax max/sum then output), make writes streaming so the second read fits in L2.
+- Pitfalls: Effect depends on GPU and size. Verify with dev/cuda benchmarks before applying.
 
 ```
 // reduce cache persistence for the overwritten logits

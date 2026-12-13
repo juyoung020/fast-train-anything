@@ -4,12 +4,12 @@ commit: 78e75e8d1c710569ac5aff081053e34d57f5d45a
 analyzed: 2026-12-12
 domains: [flight-dynamics, gnc-autopilot, aircraft-design, surrogate-uq]
 relevance: partial
-summary: 실내 상승기류 속 소형 글라이더의 생존성(viability) 기반 기동 프리미티브 선택 sim-to-real 석사 연구 저장소. 스트립 이론 동역학, LQR 프리미티브, 바람장 대리모델 사다리(W0~W3), 청크·재개·체크섬 아카이브와 메모리 인지 워커 수 결정이 있다.
+summary: Master's research repo on sim-to-real viability-based maneuver primitive selection for a small glider in indoor thermals. Has strip-theory dynamics, LQR primitives, a wind-field surrogate ladder (W0-W3), chunked/resumable/checksummed archives and memory-aware worker count selection.
 speed_claims: []
 techniques:
   - id: chunked-resumable-archive
     new: false
-    name: 대량 롤아웃 결과를 청크 단위로 압축 저장, 체크섬 매니페스트로 재개·복구
+    name: Store bulk rollout results as compressed chunks, resume/recover via a checksum manifest
     category: data-pipeline
     bottlenecks: [correctness-risk, serialization]
     evidence:
@@ -20,11 +20,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "청크 해시(file_sha256)로 손상·부분 쓰기 감지"
-    training_use: 오프라인 데이터셋·평가 아카이브 생성이 몇 시간 걸릴 때 청크별 완료 표시와 해시로 중단 지점부터 재개.
+      - "chunk hash (file_sha256) detects corruption and partial writes"
+    training_use: When building offline datasets or eval archives takes hours, resume from the stop point via per-chunk completion marks and hashes.
   - id: memory-aware-worker-count
     new: false
-    name: CPU 수·워커당 예상 메모리·상한으로 프로세스 수를 정하고 결정 근거를 매니페스트에 기록
+    name: Choose process count from CPU count, expected memory per worker and a cap, and record the rationale in the manifest
     category: cpu-parallel
     bottlenecks: [memory-capacity, load-imbalance]
     evidence:
@@ -36,10 +36,10 @@ techniques:
           fallback_reasons.append(f"capped_by_max_workers_{int(max_workers)}")
     effect: null
     pitfalls: []
-    training_use: 병렬 롤아웃 워커 수를 코어 수만이 아니라 메모리 예산으로 제한해 스왑·OOM 을 막고, 결정 이유를 로그에 남긴다.
+    training_use: Limit parallel rollout workers by memory budget, not just core count, to avoid swap/OOM, and log the reasoning.
   - id: surrogate-fidelity-ladder
     new: false
-    name: 바람장 모델을 W0~W3 충실도 사다리로 두고 단계별로 검증
+    name: Keep wind-field models as a W0-W3 fidelity ladder and validate stage by stage
     category: model-reduction
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -48,10 +48,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 학습은 싼 저충실도 환경에서, 검증은 고충실도로 올라가며 sim-to-real 간극을 단계적으로 확인한다.
+    training_use: Train in cheap low-fidelity envs and validate climbing to high fidelity, checking the sim-to-real gap step by step.
   - id: fd-step-size-ladder
     new: false
-    name: 유한차분 민감도의 스텝 크기를 사다리로 스캔해 선택하고 근거 파일로 저장
+    name: Scan finite-difference sensitivity step sizes along a ladder, pick one and save the rationale file
     category: verification
     bottlenecks: [numerical-drift, correctness-risk]
     evidence:
@@ -60,13 +60,13 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 유한차분 기울기(시스템 식별·설계 민감도)는 h 를 스캔해 절단·반올림 오차 사이 평탄 구간을 골라 쓴다.
+    training_use: For finite-difference gradients (system ID, design sensitivity), scan h and pick the flat region between truncation and rounding error.
 verification:
   - kind: other
     path: 03_Control/04_Scenarios/run_full_loop_validation.py
-    desc: 전체 루프 검증·보류 사례(heldout changed case) 검증 스크립트
+    desc: full-loop validation and held-out case (heldout changed case) validation scripts
 benchmark_method: []
 anti_patterns: []
 notes:
-  - "저장소 대부분(약 1.1만 파일)은 비행시험·제어 결과물"
-  - "롤아웃 dt 0.020 s 를 코드에서 강제 검사(rollout_dt_s_not_v411_0p020s 오류) — 설정 계약 검사"
+  - "most of the repo (about 11k files) is flight test and control output"
+  - "code enforces rollout dt 0.020 s (rollout_dt_s_not_v411_0p020s error) — config contract check"

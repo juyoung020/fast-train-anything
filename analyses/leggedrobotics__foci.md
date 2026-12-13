@@ -1,38 +1,38 @@
 # leggedrobotics/foci
 
-## 개요
-가우시안 스플랫 지도 위에서 궤적을 최적화하는 코드다. 충돌 비용을 Warp GPU 커널로 계산하고, CasADi Callback 을 거쳐 IPOPT 에 연결한다. 측정 근거가 주석에 남아 있어 GPU 축소에 관한 교훈이 선명하다.
+## Overview
+Code that optimizes trajectories on a Gaussian-splat map. The collision cost is computed with a Warp GPU kernel and connected to IPOPT through a CasADi Callback. The evidence of measurement is left in comments, so the lesson about GPU reduction is clear.
 
-## 속도 주장
-| 항목 | 값 | 조건 |
+## Speed claims
+| Item | Value | Condition |
 |---|---|---|
-| 원자 누적 대비 materialize+축소 | 약 19× | num_points=1, 장애물 약 57만 개 |
-| FP64 누적기 | 기울기 실행 간 퍼짐 5.1e-6 → 1.5e-14 | 장애물 2e5 개, 몸체 점 7개 |
+| Materialize + reduction vs atomic accumulation | about 19× | num_points=1, about 570k obstacles |
+| FP64 accumulator | gradient spread between runs 5.1e-6 → 1.5e-14 | 2e5 obstacles, 7 body points |
 
-## 기법
+## Techniques
 - **materialize-then-reduce-over-atomics** (`kernel_jacobian_static`)
-  - 이전 방식: 모든 스레드가 같은 주소로 `atomic_add` 했다.
-  - 바꾼 방식: 스레드마다 (m,n) 고유 칸에 쓰고, `wp.utils.array_sum(axis=1)` 로 합친다.
-  - 버퍼 크기는 점 1개에 6.5 MB, 점 25개에 160 MB 다. 버퍼가 더 커지면 원자 연산으로 돌아가지 말고 청크로 나누라고 적혀 있다.
+  - Previous approach: all threads did `atomic_add` to the same address.
+  - New approach: each thread writes into its own unique (m,n) cell, and they are merged with `wp.utils.array_sum(axis=1)`.
+  - The buffer is 6.5 MB for 1 point and 160 MB for 25 points. It says that if the buffer gets larger, one should split into chunks rather than return to atomics.
 - **fp64-accumulator-fp32-terms**
-  - 항 계산은 FP32 로 하고 누적만 FP64 로 한다.
-  - FP32 누적에서 생기는 5e-6 수준의 기울기 지터가 IPOPT 선탐색을 1e-3 허용오차 근처에서 정체시켰다.
-- **hoist-invariant-precompute**: 정적 장애물에 대해서는 공분산 합성곱, det, inv 를 미리 계산해 올려 둔다.
-- **gpu-kernel-in-solver-callback**: `BaseConvolutionFunctor`(cas.Callback) 가 GPU 커널을 IPOPT 에 연결한다.
-- **minvo-hull-spline-constraints**: `problem.py` 에서 MINVO 볼록 껍질로 제약을 건다.
+  - Term computation is in FP32 and only accumulation is in FP64.
+  - A gradient jitter of about 5e-6 from FP32 accumulation stalled the IPOPT line search near a tolerance of 1e-3.
+- **hoist-invariant-precompute**: for static obstacles, the covariance convolution, det and inv are precomputed and hoisted.
+- **gpu-kernel-in-solver-callback**: `BaseConvolutionFunctor` (cas.Callback) connects the GPU kernel to IPOPT.
+- **minvo-hull-spline-constraints**: constraints are imposed with the MINVO convex hull in `problem.py`.
 
-## 검증·측정
-CHOMP, STOMP 와 비교하는 벤치(`src/benchmark`, `docs/results.csv`)가 있다.
+## Verification and measurement
+There are benchmarks (`src/benchmark`, `docs/results.csv`) comparing with CHOMP and STOMP.
 
-## 반면교사
-같은 주소로 원자 누적하는 이전 방식이 19배 느렸다.
+## Anti-patterns
+The previous approach of atomic accumulation to the same address was 19x slower.
 
-## 학습에 쓰는 법
-- GPU 에서 손실이나 보상을 집계할 때는 원자 연산 대신 중간 버퍼를 두고 축소한다.
-- 결정적 최적화기에 넘기는 값은 FP64 로 누적한다.
-- 바뀌지 않는 환경 상수는 리셋 때 한 번만 올린다.
+## Use in training
+- When aggregating losses or rewards on the GPU, put an intermediate buffer and reduce instead of using atomics.
+- Values passed to a deterministic optimizer are accumulated in FP64.
+- Unchanging environment constants are uploaded only once at reset.
 
-## 출처
+## Sources
 - https://github.com/leggedrobotics/foci/blob/0e38d7e253fd93650307457ca50270d76b497340/src/environment/convolution.py
 - https://github.com/leggedrobotics/foci/blob/0e38d7e253fd93650307457ca50270d76b497340/src/optimization/solver.py
 - https://github.com/leggedrobotics/foci/blob/0e38d7e253fd93650307457ca50270d76b497340/src/optimization/problem.py

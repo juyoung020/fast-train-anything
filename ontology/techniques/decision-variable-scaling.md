@@ -1,19 +1,19 @@
-# 파라미터를 초기값 크기로 나눈 무차원 공간에서 최적화(diff_step·경계도 같은 공간) (`decision-variable-scaling`)
+# Optimize in a dimensionless space with parameters divided by initial magnitudes (diff_step and bounds in the same space) (`decision-variable-scaling`)
 
-- 분류: `convergence-control`
-- 병목: `ill-conditioning`, `iteration-count`
-- 사용 저장소: 4개
+- Category: `convergence-control`
+- Bottleneck: `ill-conditioning`, `iteration-count`
+- Repositories: 4
 
-다른 이름: 기준값으로 미지수 정규화 / 변수·제약·목적 스케일링으로 조건수 개선 / 초기값 자릿수(10^ceil(log10|x0|))로 미지수 스케일
+Also known as: Improve conditioning by scaling variables, constraints and objective / Normalize unknowns by reference values / Scale unknowns by the order of magnitude of the initial guess (10^ceil(log10|x0|))
 
-## 사례
+## Cases
 
 ### [alphabench/aeroid](../../analyses/alphabench__aeroid.md)
 
-- 근거: [src/aeroid/estimation.py · identify (reference = np.maximum(np.abs(theta0), 1e-8); s0 = theta0 / reference)](https://github.com/alphabench/aeroid/blob/3c876ee2068a672536b16abb009cce8c2c55052f/src/aeroid/estimation.py)
-- 효과: claim: ×1000 크기 재매개변수화에도 결과 rel 1e-4 일치(스케일 불변 검사); source: README.md; conditions: Validated Accuracy 표
-- 학습에 쓰는 법: 시뮬 보정·시스템 식별에서 크기가 수십 배 다른 파라미터를 같은 스케일로 맞춰 최소제곱 수렴을 안정시킨다.
-- 함정: 초기값이 0 근처면 reference 가 1e-8 로 떨어져 스케일이 망가질 수 있다
+- Evidence: [src/aeroid/estimation.py · identify (reference = np.maximum(np.abs(theta0), 1e-8); s0 = theta0 / reference)](https://github.com/alphabench/aeroid/blob/3c876ee2068a672536b16abb009cce8c2c55052f/src/aeroid/estimation.py)
+- Effect: claim: results match to rel 1e-4 even under x1000 reparameterization (scale-invariance check); source: README.md; conditions: Validated Accuracy table
+- Use in training: In sim calibration and system identification, bring parameters differing by orders of magnitude to the same scale to stabilize least-squares convergence.
+- Pitfalls: If an initial value is near 0, the reference drops to 1e-8 and can break scaling
 
 ```
 reference = np.maximum(np.abs(theta0), 1e-8)
@@ -24,9 +24,9 @@ options = {"method": "trf", "diff_step": 1e-4, "x_scale": 1.0}
 
 ### [leadsgroup/RCAIDE_LEADS](../../analyses/leadsgroup__RCAIDE_LEADS.md)
 
-- 근거: [RCAIDE/Library/Mission/Solver/converge.py · add_mission_variables](https://github.com/leadsgroup/RCAIDE_LEADS/blob/5d80bd5006828c967cc8d3425e29a9b3a3385608/RCAIDE/Library/Mission/Solver/converge.py)
-- 학습에 쓰는 법: 물리 기준값을 모를 때 쓰는 값싼 대체 정규화
-- 함정: 초기값이 0 이면 스케일 1, 부호·물리 의미 무시
+- Evidence: [RCAIDE/Library/Mission/Solver/converge.py · add_mission_variables](https://github.com/leadsgroup/RCAIDE_LEADS/blob/5d80bd5006828c967cc8d3425e29a9b3a3385608/RCAIDE/Library/Mission/Solver/converge.py)
+- Use in training: Cheap fallback normalization when physical reference values are unknown
+- Pitfalls: Initial value 0 gives scale 1; ignores sign and physical meaning
 
 ```
 factor = np.ceil(np.log10(abs(initial_values)))
@@ -36,14 +36,14 @@ scale  = 10 ** (factor)
 
 ### [mdolab/pyoptsparse](../../analyses/mdolab__pyoptsparse.md)
 
-- 근거: [pyoptsparse/pyOpt_optimization.py · addVar(scale=...), addConGroup(scale=...), scaleColumns/scaleRows](https://github.com/mdolab/pyoptsparse/blob/bf14b60153468391c560cabf777c4097745aa7c0/pyoptsparse/pyOpt_optimization.py)
-- 학습에 쓰는 법: 크기 차이가 큰 물리 파라미터 동시 식별 시 1 근처로 스케일해야 SQP·내부점이 빨리 수렴.
+- Evidence: [pyoptsparse/pyOpt_optimization.py · addVar(scale=...), addConGroup(scale=...), scaleColumns/scaleRows](https://github.com/mdolab/pyoptsparse/blob/bf14b60153468391c560cabf777c4097745aa7c0/pyoptsparse/pyOpt_optimization.py)
+- Use in training: When identifying physical parameters of very different magnitudes at once, scale them near 1 so SQP and interior-point converge fast.
 
 ### [turbo-sim/turboflow](../../analyses/turbo-sim__turboflow.md)
 
-- 근거: [turboflow/axial_turbine/performance_analysis.py · scale_values](https://github.com/turbo-sim/turboflow/blob/cd4b28be47ede0922389490ee755e9b26c9fb964/turboflow/axial_turbine/performance_analysis.py)
-- 학습에 쓰는 법: 속도는 분출속도, 엔트로피는 범위로 나누듯 물리 기준값으로 상태·파라미터를 O(1)로 맞추면 유한차분 스텝과 뉴턴 수렴이 안정된다
-- 함정: 기준값이 경계조건마다 바뀌므로 운전점마다 다시 계산해야 함
+- Evidence: [turboflow/axial_turbine/performance_analysis.py · scale_values](https://github.com/turbo-sim/turboflow/blob/cd4b28be47ede0922389490ee755e9b26c9fb964/turboflow/axial_turbine/performance_analysis.py)
+- Use in training: Scaling states and parameters to O(1) with physical reference values - dividing velocity by the spouting velocity and entropy by a range - stabilizes finite-difference steps and Newton convergence
+- Pitfalls: Reference values change per boundary condition so they must be recomputed per operating point
 
 ```
 v0 = np.sqrt(2 * (h0_in - h_isentropic))   # spouting velocity

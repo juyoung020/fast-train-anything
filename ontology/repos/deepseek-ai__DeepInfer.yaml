@@ -4,12 +4,12 @@ commit: f894829c56c72ac9cfc5ecae95fbe3583c9b0e60
 analyzed: 2026-12-12
 domains: [llm-inference, distributed-training, gpu-kernels]
 relevance: core
-summary: DeepSeek 운영 추론 프레임워크(V4.1-Flash, SM100·Ascend 950). 어텐션 DP+MoE EP+EPLB, 제로 오버헤드 비동기 스케줄러, 배치 불변 추론, 신뢰도 기반 가변 길이 검증(DSpark), SWA bounded replay, CUDA Graph 캡처 샘플링, C++ 스케줄러·락프리 공유메모리 브로드캐스트. doc/inference_deployment_qa.md 에 운영 설계 수치.
+summary: DeepSeek production inference framework (V4.1-Flash, SM100 and Ascend 950). Attention DP + MoE EP + EPLB, zero-overhead async scheduler, batch-invariant inference, confidence-based variable-length verification (DSpark), SWA bounded replay, CUDA Graph captured sampling, C++ scheduler and lock-free shared-memory broadcast. Production design numbers in doc/inference_deployment_qa.md.
 speed_claims: []
 techniques:
   - id: overlap-cpu-schedule-gpu-forward
     new: false
-    name: GPU 가 forward(N)·sample(N) 하는 동안 CPU 가 post-process(N-1)→launch_sample(N)→schedule(N+1)→launch_forward(N+1); 진행 중 프리필 청크를 캐시 길이로 미리 계산
+    name: While the GPU runs forward(N) and sample(N), the CPU runs post-process(N-1)→launch_sample(N)→schedule(N+1)→launch_forward(N+1); in-flight prefill chunks precomputed by cache length
     category: async-pipelining
     bottlenecks: [gpu-idle, host-sync, python-overhead]
     evidence:
@@ -19,11 +19,11 @@ techniques:
         symbol: scheduler
     excerpt: null
     effect: null
-    pitfalls: ["다음 스텝 스케줄 시점에 이전 스텝 결과(신뢰도)가 없다 — 총 예산만 CPU 가 정하고 요청별 길이는 GPU 커널이 재계산."]
-    training_use: "RL 롤아웃·학습 루프에서 로그·후처리·다음 배치 준비를 GPU 실행과 한 스텝 어긋나게 겹친다."
+    pitfalls: ["When scheduling the next step the previous step's results (confidence) are not available — the CPU sets only the total budget and GPU kernels recompute per-request lengths."]
+    training_use: "In RL rollout/training loops, overlap logging, post-processing and next-batch prep with GPU execution offset by one step."
   - id: forbid-cuda-sync-guard
     new: false
-    name: 핫 경로를 forbid_cuda_sync() 스코프로 감싸 torch.cuda.set_sync_debug_mode('error') — 숨은 호스트 동기화를 즉시 예외로(스레드별 스택 중재로 중첩·교차 안전)
+    name: Wrap hot paths in a forbid_cuda_sync() scope with torch.cuda.set_sync_debug_mode('error') — hidden host syncs raise immediately (per-thread stack arbitration makes nesting/interleaving safe)
     category: verification
     bottlenecks: [host-sync]
     evidence:
@@ -35,11 +35,11 @@ techniques:
           with allow_cuda_sync():  # inner allow overrides outer forbid
               assert fake_mode["mode"] == "default"
     effect: null
-    pitfalls: ["전역 모드 저장/복원 방식은 스레드 교차 시 error 가 새어 나감 — 스레드별 스택 중재기 필요(테스트로 고정)."]
-    training_use: "학습 스텝 안 .item()/.tolist()/bool(tensor) 같은 숨은 동기화를 CI 에서 잡는다."
+    pitfalls: ["Global save/restore of the mode leaks error across threads — needs a per-thread stack arbiter (pinned by tests)."]
+    training_use: "Catch hidden syncs like .item()/.tolist()/bool(tensor) inside training steps in CI."
   - id: batch-invariant-kernels
     new: false
-    name: 배치 구성과 무관하게 같은 입력이면 같은 출력(커널 리덕션 순서 고정), 고정 seq_seed 로 결정적 샘플링
+    name: Same input gives same output regardless of batch composition (fixed kernel reduction order); deterministic sampling with fixed seq_seed
     category: verification
     bottlenecks: [correctness-risk, numerical-drift]
     evidence:
@@ -49,11 +49,11 @@ techniques:
         symbol: "DEEPINFER_BATCH_INVARIANT=1"
     excerpt: null
     effect: null
-    pitfalls: ["MTP varlen(가변 길이 검증)은 꺼야 결정적."]
-    training_use: "RL 에서 롤아웃 엔진과 학습 엔진의 logprob 불일치(off-policy 오차)를 줄인다."
+    pitfalls: ["MTP varlen (variable-length verification) must be off for determinism."]
+    training_use: "Reduce logprob mismatch (off-policy error) between rollout and training engines in RL."
   - id: confidence-scheduled-verification
     new: false
-    name: 초안 토큰별 수락 확률을 신뢰도 헤드로 예측해, 측정한 처리량 곡선 기준 기대 처리량을 최대화하는 접두 길이만 검증(고정 5 대신 가변)
+    name: Predict per-draft-token acceptance probability with a confidence head and verify only the prefix length maximizing expected throughput on the measured throughput curve (variable instead of fixed 5)
     category: speculative-decoding
     bottlenecks: [compute-bound, latency-bound]
     evidence:
@@ -62,12 +62,12 @@ techniques:
       - path: deepinfer/model_executor/layers/tilelang_ops/schedule_mtp_varlen.py
         symbol: schedule_mtp_varlen
     excerpt: null
-    effect: {claim: "검증 토큰 5.00→3.2~4.4, 수락 길이 3.29 vs 3.20, 랭크당 60 동시에서 +5.4%, 96 에서 +11.0%", source: doc/inference_deployment_qa.md, conditions: "EP64/DP64, Open-PerfectBlend"}
-    pitfalls: ["동시성 16 에서는 -1.5% — 계산이 남을 때는 고정이 낫다."]
-    training_use: "롤아웃 생성 가속 시 검증 계산을 기대 이득이 큰 토큰에만."
+    effect: {claim: "Verified tokens 5.00→3.2-4.4, acceptance length 3.29 vs 3.20, +5.4% at 60 concurrent per rank, +11.0% at 96", source: doc/inference_deployment_qa.md, conditions: "EP64/DP64, Open-PerfectBlend"}
+    pitfalls: ["-1.5% at concurrency 16 — fixed is better when compute is spare."]
+    training_use: "When accelerating rollout generation, spend verification compute only on tokens with high expected gain."
   - id: swa-bounded-replay
     new: false
-    name: SWA KV 캐시가 없을 때 마지막 128 토큰만 재계산하고 창을 재생 구간 안으로 자른 근사 SWA 캐시 — 재계산 비용을 문맥 길이와 무관한 상수로
+    name: Without an SWA KV cache, recompute only the last 128 tokens and clip the window into the replay span as an approximate SWA cache — recompute cost becomes a constant independent of context length
     category: kv-cache
     bottlenecks: [wallclock-eval-cost, compute-bound]
     evidence:
@@ -76,12 +76,12 @@ techniques:
       - path: deepinfer/model_executor/input_metadata/yoco.py
         symbol: yoco
     excerpt: null
-    effect: {claim: "디코더 SWA replay 로 프리필 총 계산 거의 절반", source: doc/inference_deployment_qa.md, conditions: "V4.1, 유지 140 토큰"}
-    pitfalls: ["근사이므로 정확도 검증 필요(예제 yoco_equiv.py)."]
-    training_use: "캐시 재구성에 긴 재계산이 필요하면 짧은 꼬리만 근사 재생."
+    effect: {claim: "Decoder SWA replay nearly halves total prefill compute", source: doc/inference_deployment_qa.md, conditions: "V4.1, 140 tokens retained"}
+    pitfalls: ["Approximate, so accuracy validation needed (example yoco_equiv.py)."]
+    training_use: "If cache reconstruction needs long recomputation, approximately replay only a short tail."
   - id: cost-model-solved-chunk-size
     new: false
-    name: 프리필 청크 크기를 고정하지 않고, 적합한 이차 비용모델 cost(q,c) 를 스텝 시간 예산으로 풀어 최대 q(≤32,768)를 구함; 예산은 DP 그룹 all-reduce MIN
+    name: Instead of a fixed prefill chunk size, solve a fitted quadratic cost model cost(q,c) against the step-time budget for the max q (<=32,768); budget is all-reduce MIN across the DP group
     category: scheduling-batching
     bottlenecks: [tail-latency, load-imbalance]
     evidence:
@@ -90,12 +90,12 @@ techniques:
       - path: csrc/engine/flops_estimator.hpp
         symbol: flops_estimator
     excerpt: null
-    effect: {claim: "부하 분산 전체로 완전 균형 오프라인 벤치의 약 80%", source: doc/inference_deployment_qa.md, conditions: 운영}
+    effect: {claim: "~80% of a perfectly balanced offline bench across full load balancing", source: doc/inference_deployment_qa.md, conditions: production}
     pitfalls: []
-    training_use: "가변 길이 배치를 토큰 수가 아니라 예측 시간으로 채운다(어텐션의 이차항 반영)."
+    training_use: "Fill variable-length batches by predicted time rather than token count (accounting for attention's quadratic term)."
   - id: lock-free-shm-broadcast-ring
     new: false
-    name: 랭크 간 스케줄 결과를 /dev/shm 2의 거듭제곱 링버퍼 + 랭크별 lock-free atomic 커서(release/acquire)로 브로드캐스트, 대기는 pause/yield 스핀
+    name: Broadcast cross-rank schedule results via a /dev/shm power-of-two ring buffer + per-rank lock-free atomic cursors (release/acquire); waiting via pause/yield spin
     category: thread-sync-reduction
     bottlenecks: [lock-contention, serialization, host-sync]
     evidence:
@@ -106,11 +106,11 @@ techniques:
       store_head(0, written, std::memory_order_release);
       const size_t written = load_head(0, std::memory_order_acquire);
     effect: null
-    pitfalls: ["링이 가득 차면 가장 느린 reader 를 기다림."]
-    training_use: "다중 프로세스 학습/롤아웃에서 매 스텝 메타데이터 전달을 파이프·큐 대신 공유메모리 링으로."
+    pitfalls: ["When the ring is full, waits for the slowest reader."]
+    training_use: "In multi-process training/rollouts, pass per-step metadata via a shared-memory ring instead of pipes/queues."
   - id: padded-shape-bucket-cudagraph
     new: false
-    name: 배치 크기 간격별로 CUDA Graph 를 캡처(패딩 시퀀스로 채움), 샘플링·검증도 그래프 안에 넣고 고정 핀 호스트 버퍼로 입출력
+    name: Capture CUDA Graphs per batch-size bucket (filled with padding sequences), include sampling and verification in the graph, with fixed pinned host buffers for I/O
     category: launch-sync
     bottlenecks: [launch-overhead, python-overhead]
     evidence:
@@ -120,11 +120,11 @@ techniques:
         symbol: MappedHostMemoryTensor
     excerpt: null
     effect: null
-    pitfalls: ["핀 호스트 메모리를 커널이 직접 쓸 때 원 버퍼는 그래프 완료까지 살아 있어야 하고 CPU 는 완료 이벤트 후 읽기."]
-    training_use: "작은 고정 모양 스텝(디코드·정책 추론)은 그래프 캡처 + 핀 메모리 직접 쓰기로 D2H 복사도 없앤다."
+    pitfalls: ["When kernels write pinned host memory directly, the source buffer must live until graph completion and the CPU reads after the completion event."]
+    training_use: "For small fixed-shape steps (decode, policy inference), graph capture + direct pinned-memory writes also eliminate D2H copies."
   - id: gdr-rdma-swap-in
     new: false
-    name: KV 블록처럼 잘게 쪼개진 H2D 복사를 CUDA 복사 엔진 대신 GPUDirect RDMA NIC 로 — PCIe 를 채우고 SM 을 쓰지 않음; 층별로 forward 와 겹침
+    name: Fragmented H2D copies like KV blocks go via GPUDirect RDMA NIC instead of the CUDA copy engine — saturates PCIe without using SMs; overlapped with forward per layer
     category: communication-overlap
     bottlenecks: [pcie-transfer, gpu-idle]
     evidence:
@@ -133,10 +133,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: "작은 조각 다수의 호스트→GPU 전송은 복사 엔진 효율이 낮다 — 묶거나 RDMA 경로."
+    training_use: "Many small host→GPU transfers have poor copy-engine efficiency — batch them or use an RDMA path."
   - id: deterministic-address-host-offload
     new: false
-    name: 입력 토큰만으로 주소가 정해지는 Engram 표를 호스트 메모리(RDMA 등록)에 두고 forward 시작에 단방향 RDMA 읽기로 백그라운드 전송
+    name: Keep Engram tables, whose addresses are determined by input tokens alone, in host memory (RDMA-registered) and transfer in the background via one-way RDMA reads at forward start
     category: memory-saving
     bottlenecks: [memory-capacity, pcie-transfer]
     evidence:
@@ -145,23 +145,23 @@ techniques:
       - path: deepinfer/model_executor/models/v4_modules/engram.py
         symbol: engram
     excerpt: null
-    effect: {claim: "100B 파라미터 표 호스트 오프로드 오버헤드 < 3%", source: "https://arxiv.org/abs/2601.07372", conditions: 논문}
+    effect: {claim: "Host offload overhead < 3% for a 100B-parameter table", source: "https://arxiv.org/abs/2601.07372", conditions: paper}
     pitfalls: []
-    training_use: "주소를 미리 알 수 있는 큰 테이블(임베딩, 룩업)은 호스트에 두고 앞층 계산 동안 프리페치."
+    training_use: "Keep large tables with predictable addresses (embeddings, lookups) on host and prefetch during earlier layers' compute."
 verification:
   - kind: bit-determinism
     path: tests/models/test_batch_invariant.py
-    desc: 배치 구성을 바꿔도 출력 동일
+    desc: Output identical across batch compositions
   - kind: reference-parity
     path: tests/models/test_kl.py
-    desc: 기준 대비 KL
+    desc: KL vs reference
 benchmark_method:
-  - "examples/benchmark.py 트레이스, examples/sweep 파레토 곡선(SM100 프리필 4 GPU, 디코드 64 GPU)"
+  - "examples/benchmark.py traces, examples/sweep Pareto curves (SM100 prefill 4 GPUs, decode 64 GPUs)"
 anti_patterns:
-  - desc: "CP 는 DP 대비 최대 5% 느리고 EP 부하 균형을 악화 — 운영에서 미사용"
+  - desc: "CP is up to 5% slower than DP and worsens EP load balance — not used in production"
     evidence: doc/inference_deployment_qa.md
-  - desc: "TP 는 통신 비용이 커 메모리·SLA 가 허락하면 쓰지 않음"
+  - desc: "TP has high communication cost, not used if memory/SLA allow"
     evidence: doc/inference_deployment_qa.md
 notes:
-  - "FP4: 메인 KV per-16 e4m3 스케일, 인덱서 KV·라우팅 전문가 가중치 MXFP4(per-32 ue8m0)."
-  - "EPLB 가중치 셔플은 GPU IPC(symm_mem)/NPU UDMA, 노드 밖은 NCCL batched P2P."
+  - "FP4 - main KV per-16 e4m3 scales, indexer KV and routed expert weights MXFP4 (per-32 ue8m0)."
+  - "EPLB weight shuffling uses GPU IPC (symm_mem)/NPU UDMA, NCCL batched P2P off-node."

@@ -1,14 +1,16 @@
-# 주기/디리클레/노이만 경계에 FFT·DCT·DST로 포아송 직접 풀이 (`spectral-poisson-fft`)
+# Direct Poisson solve with FFT/DCT/DST for periodic/Dirichlet/Neumann boundaries (`spectral-poisson-fft`)
 
-- 분류: `algo-selection`
-- 병목: `algorithmic-complexity`, `iteration-count`
-- 사용 저장소: 1개
+- Category: `algo-selection`
+- Bottleneck: `algorithmic-complexity`, `iteration-count`
+- Repositories: 1
 
-## 사례
+Also known as: Direct Poisson solve via FFT/DCT/DST for periodic/Dirichlet/Neumann boundaries
+
+## Cases
 
 ### [arriemeijer-creator/AeroJAX](../../analyses/arriemeijer-creator__AeroJAX.md)
 
-- 근거: [pressure_solvers/FFT.py · poisson_fft_dirichlet_neumann](https://github.com/arriemeijer-creator/AeroJAX/blob/9e4fa16d5faa7b711ed546be19afad5806562430/pressure_solvers/FFT.py)
-- 학습에 쓰는 법: 단순 경계 영역은 반복 솔버 대신 O(N log N) 스펙트럴 풀이.
-- 함정: 장애물(마스크) 있는 영역에서는 정확하지 않음(Brinkman과 조합)
+- Evidence: [pressure_solvers/FFT.py · poisson_fft_dirichlet_neumann](https://github.com/arriemeijer-creator/AeroJAX/blob/9e4fa16d5faa7b711ed546be19afad5806562430/pressure_solvers/FFT.py)
+- Use in training: For simple-boundary domains, O(N log N) spectral solve instead of iterative solvers.
+- Pitfalls: Not exact in regions with obstacles (masks); combined with Brinkman
 

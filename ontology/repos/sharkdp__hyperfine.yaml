@@ -4,12 +4,12 @@ commit: c5161524980522320c7d3425e714cc0965a869a5
 analyzed: 2026-12-12
 domains: [profiling, dev-tooling]
 relevance: partial
-summary: 명령줄 프로그램 벤치 도구(Rust). 셸 실행 비용을 50회 보정해 빼고, 워밍업·준비(--prepare, 캐시 비우기 등)·정리 명령을 측정 밖에서 실행하며, 첫 실행 이상치·수정 Z점수(MAD) 이상치를 경고하고, 실행마다 무작위 길이 환경변수를 넣어 메모리 배치 편향(Mytkowicz 2009)을 흩뜨린다. 매개변수 스윕과 JSON/CSV/마크다운 내보내기.
+summary: A command-line program benchmarking tool (Rust). Calibrates shell-launch cost over 50 runs and subtracts it, runs warmup, preparation (--prepare, cache clearing, etc.) and cleanup commands outside the measurement, warns of first-run outliers and modified-Z-score (MAD) outliers, and scatters memory-layout bias (Mytkowicz 2009) by putting a random-length environment variable into every run. Parameter sweeps and JSON/CSV/Markdown export.
 speed_claims: []
 techniques:
   - id: harness-overhead-calibration
     new: false
-    name: 빈 명령을 50회 실행해 셸 생성 시간을 재고 모든 측정에서 뺌
+    name: Run an empty command 50 times to measure shell spawn time and subtract it from all measurements
     category: measurement
     bottlenecks: [measurement-error]
     evidence:
@@ -21,11 +21,11 @@ techniques:
       self.shell_spawning_time = Some(Measurement { time_wall_clock: measurements.time_wall_clock_mean(), ... })
     effect: null
     pitfalls:
-      - 5ms보다 짧은 명령은 보정 오차가 커서 경고(FastExecutionTime) — 이 경우 -N(셸 없이) 사용
-    training_use: 학습 스크립트 단위 비교에서 파이썬 시작·임포트 시간을 따로 재서 빼거나, 프로세스 안 측정으로 전환
+      - Commands shorter than 5ms have large calibration error so it warns (FastExecutionTime) - in this case use -N (no shell)
+    training_use: In script-level comparisons of training, measure Python startup and import time separately and subtract, or switch to in-process measurement
   - id: randomized-env-offset
     new: false
-    name: 실행마다 0~4096바이트 무작위 환경변수를 넣어 스택 정렬·메모리 배치 편향을 평균화
+    name: Put a random 0-4096-byte environment variable into every run to average out stack-alignment and memory-layout bias
     category: measurement
     bottlenecks: [measurement-error]
     evidence:
@@ -36,11 +36,11 @@ techniques:
       pub fn value() -> String { "X".repeat(rand::random_range(0..4096)) }
     effect: null
     pitfalls:
-      - 환경 크기·링크 순서만 바꿔도 수 % 차이가 날 수 있어 단일 배치 비교는 착시
-    training_use: CPU 마이크로 최적화(몇 % 개선)는 배치 무작위화 여러 번 평균으로만 인정
+      - Just changing environment size or link order can make a difference of several percent, so a single-layout comparison is an illusion
+    training_use: Accept CPU micro-optimizations (a few percent gain) only as an average over several layout randomizations
   - id: robust-outlier-warning
     new: false
-    name: 수정 Z점수(1.4826·MAD 기준 10배) 이상치와 첫 실행이 유난히 느린 경우를 감지해 워밍업·캐시 준비를 권고
+    name: Detect modified-Z-score (1.4826 x MAD, 10x criterion) outliers and unusually slow first runs and recommend warmup and cache preparation
     category: measurement
     bottlenecks: [measurement-error, tail-latency]
     evidence:
@@ -52,10 +52,10 @@ techniques:
       pub const OUTLIER_THRESHOLD: f64 = 1.4826 * 10.0;
     effect: null
     pitfalls: []
-    training_use: 첫 스텝(컴파일·할당)이 튀면 워밍업으로 빼고, 중간 이상치는 시스템 간섭으로 보고 재측정
+    training_use: If the first step (compilation, allocation) spikes, drop it with warmup, and treat middle outliers as system interference and re-measure
   - id: setup-warmup-outside-timer
     new: false
-    name: 매 실행 전·후 준비/정리 명령(캐시 비우기, 상태 리셋)을 측정 밖에서 실행하고 그 시간은 반복 수 계산에만 반영
+    name: Run preparation/cleanup commands (cache clearing, state reset) before and after each run outside the measurement, with that time counted only in the run-count calculation
     category: measurement
     bottlenecks: [measurement-error, preprocessing-cost]
     evidence:
@@ -63,15 +63,15 @@ techniques:
         symbol: run_preparation_command, run_conclusion_command, runs_in_min_time
     effect: null
     pitfalls:
-      - 콜드 캐시 측정은 --prepare 'sync; echo 3 > /proc/sys/vm/drop_caches'
-    training_use: 데이터 로더 콜드/핫 시작 비교 때 준비 단계로 페이지 캐시 상태를 통제
+      - Cold-cache measurement uses --prepare 'sync; echo 3 > /proc/sys/vm/drop_caches'
+    training_use: When comparing data-loader cold and hot starts, control page-cache state with the preparation step
 verification:
   - kind: unit
     path: src/export/tests.rs
-    desc: 내보내기·통계·이상치 단위 테스트
+    desc: Export, statistics and outlier unit tests
 benchmark_method:
-  - 최소 3초·최소 10회 기본, 워밍업 N회, 셸 보정 차감, 평균±표준편차·최소·최대, 비교 시 상대 배율
+  - Default minimum 3 seconds and minimum 10 runs, N warmup runs, shell-calibration subtraction, mean +- standard deviation, min and max, relative ratio when comparing
 anti_patterns:
-  - desc: 아주 짧은 명령을 셸 경유로 측정(셸 시작 시간이 지배)
+  - desc: Measuring very short commands through the shell (shell startup time dominates)
     evidence: src/output/warnings.rs
 notes: []

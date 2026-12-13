@@ -4,22 +4,22 @@ commit: 83b31eca3a5cf17afb46263cb33d518f519cffb9
 analyzed: 2026-12-12
 domains: [rl-system, llm-finetuning, distributed-training]
 relevance: core
-summary: Ray + vLLM + DeepSpeed ZeRO-3 기반 RLHF/에이전트 RL 프레임워크. 학습과 생성을 같은 GPU 에 두는 하이브리드 엔진(DeepSpeed 상태·vLLM 슬립 교대), 롤아웃 큐·슬롯 토큰으로 지연을 묶은 비동기 파이프라인, 생성 중 일시정지→가중치 갱신→재개하는 부분 롤아웃, 링 어텐션 시퀀스 병렬을 제공한다.
+summary: RLHF/agent RL framework based on Ray + vLLM + DeepSpeed ZeRO-3. Provides a hybrid engine that puts training and generation on the same GPU (alternating DeepSpeed state and vLLM sleep), an async pipeline whose latency is bounded by a rollout queue and slot tokens, partial rollout that pauses during generation -> updates weights -> resumes, and ring-attention sequence parallelism.
 speed_claims:
   - quote: "RLHF training spends 80% of the time on sample generation."
     source: README.md
     hardware: unknown
     precision: unknown
     scale: unknown
-    step_definition: "RLHF 1 반복 중 생성 단계 시간 비율"
+    step_definition: "Share of generation-phase time in 1 RLHF iteration"
     value: 80
     unit: "% of time"
     normalized: null
-    caveats: ["측정 조건 미명시"]
+    caveats: ["Measurement conditions not stated"]
 techniques:
   - id: rollout-sleep-offload
     new: false
-    name: 학습 엔진과 생성 엔진을 같은 GPU 에 두고 단계마다 한쪽 상태를 CPU 로 내려 교대
+    name: Put the training engine and generation engine on the same GPU and alternate by moving one side's state to CPU at each phase
     category: gpu-residency
     bottlenecks: [memory-capacity, gpu-idle]
     evidence:
@@ -35,11 +35,11 @@ techniques:
           reload_deepspeed_states(self.actor.model)
     effect: null
     pitfalls:
-      - 교대마다 torch.cuda.empty_cache 와 장벽이 필요 — 작은 모델에선 오프로드 왕복이 이득을 먹음
-    training_use: GPU 를 학습용·생성용으로 나누면 한쪽이 노는 시간이 생기므로 같은 GPU 에서 번갈아 쓴다
+      - Each switch needs torch.cuda.empty_cache and a barrier - for small models the offload round-trip eats the gain
+    training_use: Splitting GPUs into training and generation leaves one side idle, so share the same GPU and use it alternately
   - id: async-rollout-off-policy
     new: false
-    name: 생성 액터와 학습 액터를 Ray 큐로 분리하고 롤아웃 슬롯 토큰으로 최대 지연 제한
+    name: Separate generation actors and training actors with a Ray queue and bound maximum staleness with rollout slot tokens
     category: async-pipelining
     bottlenecks: [gpu-idle, straggler]
     evidence:
@@ -53,12 +53,12 @@ techniques:
       self.rollout_slots.put(global_step, block=True)
     effect: null
     pitfalls:
-      - 필터링으로 샘플이 0 개면 슬롯 토큰을 돌려줘야 교착 없음
-      - async_queue_size 가 정책 지연(오프폴리시 정도)의 상한
-    training_use: 생성과 학습을 동시에 돌려 생성 80% 구간 동안 학습 GPU 가 놀지 않게 한다
+      - If filtering leaves 0 samples, the slot token must be returned to avoid deadlock
+      - async_queue_size is the upper bound on policy staleness (degree of off-policy)
+    training_use: Run generation and training concurrently so the training GPU does not idle during the 80% generation interval
   - id: generation-weight-sync-lock
     new: false
-    name: 생성과 가중치 브로드캐스트가 같은 엔진에서 겹치지 않도록 비동기 뮤텍스
+    name: Async mutex so generation and weight broadcast do not overlap on the same engine
     category: thread-sync-reduction
     bottlenecks: [correctness-risk, lock-contention]
     evidence:
@@ -71,11 +71,11 @@ techniques:
           ray.get(self.vllm_lock.acquire.remote())
     effect: null
     pitfalls:
-      - 락은 배치 단위 하나만 — 부분 롤아웃 모드에선 락을 쓰지 않음
-    training_use: 배치 내 정책 일관성을 지키는 최소 동기화 지점만 둔다
+      - Only one lock per batch - no lock is used in partial rollout mode
+    training_use: Keep only the minimal synchronization point that preserves within-batch policy consistency
   - id: partial-rollout-resume
     new: false
-    name: 진행 중 생성을 KV 유지한 채 일시정지하고 가중치 갱신 후 재개(부분 롤아웃)
+    name: Pause in-flight generation while keeping the KV, then resume after the weight update (partial rollout)
     category: async-pipelining
     bottlenecks: [tail-latency, gpu-idle, straggler]
     evidence:
@@ -88,11 +88,11 @@ techniques:
           await self.llm.resume_generation()
     effect: null
     pitfalls:
-      - 한 응답 안에 여러 정책 버전 토큰이 섞임 → 중요도 보정 필요
-    training_use: 아주 긴 응답(꼬리)을 기다리느라 가중치 갱신이 막히지 않게 한다
+      - Tokens from several policy versions mix within one response -> importance correction needed
+    training_use: Keeps weight updates from being blocked while waiting for very long responses (the tail)
   - id: prefix-cache-reset-on-weight-sync
     new: false
-    name: 가중치 동기화 때 생성 엔진 접두사 캐시를 비우고 전송과 겹쳐 대기
+    name: On weight sync, clear the generation engine's prefix cache and wait overlapped with transfer
     category: kv-cache
     bottlenecks: [correctness-risk]
     evidence:
@@ -107,11 +107,11 @@ techniques:
           ray.get(cache_reset_refs)
     effect: null
     pitfalls:
-      - 비우지 않으면 이전 정책 KV 로 생성 → 조용한 오프폴리시
-    training_use: 접두사 캐시로 GRPO 그룹 프롬프트를 재사용하면서도 정책 갱신 정합성 유지
+      - If not cleared, generation uses the previous policy's KV -> silent off-policy
+    training_use: Reuse GRPO group prompts via the prefix cache while keeping policy-update consistency
   - id: ring-attention-sequence-parallel
     new: false
-    name: HF flash attention 을 링 어텐션으로 교체해 긴 시퀀스를 GPU 들에 나눠 처리
+    name: Replace HF flash attention with ring attention to process long sequences split across GPUs
     category: parallelism-model
     bottlenecks: [activation-memory, memory-capacity]
     evidence:
@@ -122,12 +122,12 @@ techniques:
       ALL_ATTENTION_FUNCTIONS["flash_attention_2"] = hf_adapter.flash_attention_forward
     effect: null
     pitfalls:
-      - ring_flash_attn 버전과 transformers 버전 시그니처 불일치를 패치로 메움
-    training_use: 긴 추론 응답 RL 에서 한 시퀀스 활성 메모리를 링 그룹 크기로 나눈다
+      - Patch fills the signature mismatch between ring_flash_attn and transformers versions
+    training_use: In long-reasoning-response RL, divide one sequence's activation memory by the ring group size
 verification: []
 benchmark_method: []
 anti_patterns:
-  - desc: 동기식 RLHF 에서 생성(80%) 동안 학습 GPU 대기 — 비동기나 코로케이트로 숨겨야 함
+  - desc: In synchronous RLHF the training GPU waits during generation (80%) - must be hidden with async or colocation
     evidence: README.md
 notes:
-  - DAPO 동적 필터링, REINFORCE++ 등 알고리즘 측면은 범위 밖으로 요약만
+  - Algorithm aspects such as DAPO dynamic filtering and REINFORCE++ are out of scope and only summarized

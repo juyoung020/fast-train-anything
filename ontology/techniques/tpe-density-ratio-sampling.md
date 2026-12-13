@@ -1,25 +1,25 @@
-# TPE — 상위 γ 비율(10%, 최대 25개) 좋은/나쁜 시행으로 두 Parzen 밀도를 세우고 l(x)/g(x) 최대 후보(24개 중) 선택 (`tpe-density-ratio-sampling`)
+# TPE: build two Parzen densities from top-γ (10%, max 25) good/bad trials and pick the max l(x)/g(x) candidate (of 24) (`tpe-density-ratio-sampling`)
 
-- 분류: `hyperparameter-optimization`
-- 병목: `developer-time`, `sample-efficiency`, `wallclock-eval-cost`
-- 사용 저장소: 2개
+- Category: `hyperparameter-optimization`
+- Bottleneck: `developer-time`, `sample-efficiency`, `wallclock-eval-cost`
+- Repositories: 2
 
-다른 이름: hyperopt TPE 로 탐색기 하이퍼파라미터 자체를 튜닝하는 스크립트
+Also known as: Script tuning the searcher's own hyperparameters with hyperopt TPE / TPE - build two Parzen densities from the good/bad trials by top-gamma fraction (10%, at most 25) and pick the candidate maximizing l(x)/g(x) (out of 24)
 
-## 사례
+## Cases
 
 ### [astroautomata/PySR](../../analyses/astroautomata__PySR.md)
 
-- 근거: [benchmarks/hyperparamopt.py · fmin(..., algo=tpe.suggest)](https://github.com/astroautomata/PySR/blob/a306393b1888d72fefab6c44b8ba3246a7c8fa67/benchmarks/hyperparamopt.py), [benchmarks/space.py · space](https://github.com/astroautomata/PySR/blob/a306393b1888d72fefab6c44b8ba3246a7c8fa67/benchmarks/space.py)
-- 학습에 쓰는 법: 탐색 알고리즘의 기본값을 벤치 문제 묶음에 대해 TPE 로 정한다.
+- Evidence: [benchmarks/hyperparamopt.py · fmin(..., algo=tpe.suggest)](https://github.com/astroautomata/PySR/blob/a306393b1888d72fefab6c44b8ba3246a7c8fa67/benchmarks/hyperparamopt.py), [benchmarks/space.py · space](https://github.com/astroautomata/PySR/blob/a306393b1888d72fefab6c44b8ba3246a7c8fa67/benchmarks/space.py)
+- Use in training: Set defaults of search algorithms with TPE over a suite of benchmark problems.
 
 ### [optuna/optuna](../../analyses/optuna__optuna.md)
 
-- 근거: [optuna/samplers/_tpe/sampler.py · default_gamma](https://github.com/optuna/optuna/blob/9fa7c90e431008144a828c90b4e09c5a347df06e/optuna/samplers/_tpe/sampler.py), [optuna/samplers/_tpe/sampler.py · TPESampler._sample](https://github.com/optuna/optuna/blob/9fa7c90e431008144a828c90b4e09c5a347df06e/optuna/samplers/_tpe/sampler.py)
-- 학습에 쓰는 법: 평가 1회가 RL 학습 1회처럼 비쌀 때 수십 회 안에 좋은 lr·엔트로피 계수 등을 찾는다.
-- 함정: n_startup_trials(10) 동안은 무작위 — 예산이 아주 작으면 TPE 이득이 없음
-- 함정: 기본 multivariate 동작(다변량 TPE) — 조건부 탐색공간은 group=True
-- 함정: default_weights: 25개 넘는 오래된 시행은 가중치를 선형으로 낮춤(최근 우대)
+- Evidence: [optuna/samplers/_tpe/sampler.py · default_gamma](https://github.com/optuna/optuna/blob/9fa7c90e431008144a828c90b4e09c5a347df06e/optuna/samplers/_tpe/sampler.py), [optuna/samplers/_tpe/sampler.py · TPESampler._sample](https://github.com/optuna/optuna/blob/9fa7c90e431008144a828c90b4e09c5a347df06e/optuna/samplers/_tpe/sampler.py)
+- Use in training: When one evaluation is as expensive as one RL training run, find a good lr, entropy coefficient and so on within a few dozen runs.
+- Pitfalls: Random during n_startup_trials (10) - with a very small budget TPE gives no gain
+- Pitfalls: Default multivariate behavior (multivariate TPE) - use group=True for conditional search spaces
+- Pitfalls: default_weights - trials older than 25 get linearly lowered weights (recent ones favored)
 
 ```
 def default_gamma(x: int) -> int:

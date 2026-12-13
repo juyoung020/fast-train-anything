@@ -1,25 +1,25 @@
 # intel/neural-compressor
 
-## 개요
-Intel 모델 압축 도구. 가중치 전용 양자화(RTN·GPTQ·AWQ·TEQ·AutoRound), SmoothQuant, Gaudi FP8(측정→스케일→양자화), 가지치기·증류.
+## Overview
+Intel's model compression tool. Weight-only quantization (RTN, GPTQ, AWQ, TEQ, AutoRound), SmoothQuant, Gaudi FP8 (measure → scale → quantize), pruning and distillation.
 
-## 속도 주장
-없음(기록할 만한 저장소 수치 없음).
+## Speed claims
+None (no repository numbers worth recording).
 
-## 기법
-### 1. 2의 거듭제곱 FP8 스케일
-스케일을 2^ceil(log2 s) 로 올림하거나 장치 고정 스케일(16^k 등)에 맞춤. 역양자화가 지수 조정이 되어 정확히 재현되고 빠름.
+## Techniques
+### 1. Power-of-two FP8 scale
+The scale is rounded up to 2^ceil(log2 s) or matched to device-fixed scales (16^k, etc.). Dequantization becomes an exponent adjustment, so it reproduces exactly and is fast.
 
-### 2. 저비트 정수 패킹
-n비트 정수를 int32 등에 마스크·시프트·OR 로 묶음. 풀 때는 왼쪽 시프트 후 산술 오른쪽 시프트로 부호 확장.
+### 2. Low-bit integer packing
+n-bit integers are bundled into int32 and the like with mask, shift and OR. On unpacking, sign extension is done with a left shift followed by an arithmetic right shift.
 
-## 학습에 쓰는 법
-- FP8 학습 스케일을 2의 거듭제곱으로 두는 선택지(정밀도 최대 1비트 손해, 재현성·속도 이득).
-- 패킹은 벡터화해 한 번에.
+## Use in training
+- The option of making FP8 training scales powers of two (up to 1 bit of precision lost, with gains in reproducibility and speed).
+- Vectorize packing to do it at once.
 
-## 반면교사
-- pack_tensor_with_torch 이중 루프 안 열마다 accelerator.synchronize() — 동기화가 시간을 지배.
+## Anti-patterns
+- accelerator.synchronize() for every column inside the pack_tensor_with_torch double loop: synchronization dominates the time.
 
-## 출처
+## Sources
 - https://github.com/intel/neural-compressor/blob/cc9be954feee38da6eb022eeff715755cf3dbe11/neural_compressor/torch/algorithms/fp8_quant/_core/scale_methods/round_scales_function.py
 - https://github.com/intel/neural-compressor/blob/cc9be954feee38da6eb022eeff715755cf3dbe11/neural_compressor/torch/algorithms/weight_only/modules.py

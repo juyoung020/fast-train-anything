@@ -1,55 +1,55 @@
-# unslothai/unsloth — 단일 GPU LLM 파인튜닝 가속
+# unslothai/unsloth — accelerating single-GPU LLM fine-tuning
 
-## 개요
-LoRA/QLoRA 파인튜닝의 순·역전파를 PyTorch 자동 미분 그래프 대신 **손으로 유도한 autograd.Function + Triton 커널**로 바꾼 라이브러리. 학습 핵심은 `unsloth/kernels/` (교차 엔트로피, RMSNorm, RoPE, SwiGLU/GEGLU, fast_lora, MoE grouped GEMM, NF4/FP8/NVFP4 역양자화). 지금은 로컬 UI(Studio)·추론까지 커져 저장소가 매우 큼.
+## Overview
+A library that replaces the forward and backward passes of LoRA/QLoRA fine-tuning with **hand-derived autograd.Function + Triton kernels** instead of PyTorch's automatic differentiation graph. The training core is `unsloth/kernels/` (cross entropy, RMSNorm, RoPE, SwiGLU/GEGLU, fast_lora, MoE grouped GEMM, NF4/FP8/NVFP4 dequantization). It has since grown to a local UI (Studio) and inference, so the repository is very large.
 
-## 속도 주장
-| 주장 | 출처 | 조건 |
+## Speed claims
+| Claim | Source | Condition |
 |---|---|---|
-| 2배 빠르고 VRAM 70% 덜 씀 | README.md | 기준·하드웨어 미명시(마케팅 수치) |
-| 8192 청크·4 워프가 65536 청크·32 워프보다 1.5–1.9배 | kernels/cross_entropy_loss.py 주석 | B200, bf16, vocab 128K–262K |
-| 같은 8192/4 설정이 sm120 에서 1.09–1.41배 | 같은 파일 | RTX PRO 6000 |
+| 2x faster and 70% less VRAM | README.md | Baseline and hardware not stated (marketing figure) |
+| 8192 chunk with 4 warps is 1.5–1.9x faster than 65536 chunk with 32 warps | comment in kernels/cross_entropy_loss.py | B200, bf16, vocab 128K–262K |
+| The same 8192/4 setting is 1.09–1.41x on sm120 | same file | RTX PRO 6000 |
 
-## 기법
-### 1. LoRA 블록 융합 autograd (fused-lora-autograd)
-- 병목: PEFT 기본 경로는 base matmul, A matmul, B matmul, 더하기를 따로 하고 각각 활성을 저장.
-- 구현: `LoRA_MLP`/`LoRA_QKV`/`LoRA_W` 가 SwiGLU MLP 전체의 기울기를 직접 계산. docstring 에 dC/dAg = X.T @ (D @ W.T * df * g) @ B.T 식이 그대로 있음. `matmul_lora` 는 X@A 를 Q/K/V 가 공유(`_shared_XA`), 기울기는 `addmm_` 로 제자리 누적, NF4 base 의 dX 는 `nf4_addmm_` 로 역양자화 캐시에서 바로.
-- 함정: dropout·lora_bias·DTensor·forward-mode AD 면 융합을 끔. gfx12 bf16 은 K 가 64 배수 아니면 범위 밖 읽기(꼬리 분리 `_tokens_addmm_`).
-- 학습에 쓰는 법: 작은 정책망이라도 "층 묶음 하나 = 손 유도 backward 하나"로 만들면 중간 텐서 저장과 커널 수가 줄어든다.
+## Techniques
+### 1. LoRA block fused autograd (fused-lora-autograd)
+- Bottleneck: the default PEFT path does the base matmul, A matmul, B matmul and the addition separately, saving the activation of each.
+- Implementation: `LoRA_MLP`/`LoRA_QKV`/`LoRA_W` compute the gradient of the whole SwiGLU MLP directly. The docstring has the formula dC/dAg = X.T @ (D @ W.T * df * g) @ B.T as is. `matmul_lora` shares X@A across Q/K/V (`_shared_XA`), accumulates gradients in place with `addmm_`, and the dX of the NF4 base goes straight from the dequantization cache with `nf4_addmm_`.
+- Pitfalls: fusion is turned off with dropout, lora_bias, DTensor or forward-mode AD. On gfx12 bf16, if K is not a multiple of 64 there are out-of-range reads (tail split `_tokens_addmm_`).
+- Use in training: even for a small policy network, making "one layer group = one hand-derived backward" reduces intermediate-tensor storage and the kernel count.
 
-### 2. 역양자화 전역 버퍼 (dequant-scratch-buffer-reuse)
-`fast_dequantize(use_global_buffer=True)` 는 장치별 `WEIGHT_BUFFERS` 하나를 최대 크기로 `resize_` 해 두고 `view(shape)` 로 층마다 덮어쓴다. 할당자 왕복이 없고 피크 메모리가 층 하나 분량. 이중 양자화(absmax 를 다시 8비트) 는 `cdequantize_blockwise_fp32` 로 absmax 를 먼저 풀고 `+offset`.
+### 2. Global dequantization buffer (dequant-scratch-buffer-reuse)
+`fast_dequantize(use_global_buffer=True)` allocates one `WEIGHT_BUFFERS` per device at the maximum size with `resize_` and overwrites it for each layer with `view(shape)`. No allocator round trips, and peak memory is one layer's worth. Double quantization (absmax requantized to 8 bits) first unpacks absmax with `cdequantize_blockwise_fp32` and then `+offset`.
 
-### 3. 어휘 청크 교차 엔트로피 (chunked-vocab-logsumexp)
+### 3. Vocabulary-chunked cross entropy (chunked-vocab-logsumexp)
 ```
 256K vocab divided in 4 chunks  |-65536-| x4
 logsumexp(chunked_logsumexp) - x
 ```
-- 행 하나를 (행, 청크) 격자로 쪼개 각 프로그램이 청크 logsumexp 를 쓰고 다시 축약. 레지스터 압박이 줄어 B200 에서 1.5–1.9배.
-- 수치: 레이블 기울기 exp(x-lse)-1 은 확신 레이블에서 0 이 됨 → `_expm1_neg(loss)` (Kahan 트릭, libdevice 없이 tl.exp/tl.log 만). 손실은 softplus(lse_others - x) 로 정확하게.
-- 레이블 범위 검사는 `torch._assert_async` — 호스트 동기화 없음.
+- Split a row into a (row, chunk) grid, each program writes a chunk logsumexp, and then they are reduced again. Lower register pressure gives 1.5–1.9x on B200.
+- Numerics: the label gradient exp(x-lse)-1 becomes 0 for confident labels → `_expm1_neg(loss)` (Kahan trick, only tl.exp/tl.log without libdevice). The loss is computed exactly with softplus(lse_others - x).
+- The label range check is `torch._assert_async`: no host synchronization.
 
-### 4. 세대별 실측 타일표 (per-arch-measured-tile-table)
-`_CHUNKED_FORWARD_CONFIGS = {(7,5):(16384,8), (8,0):(16384,8,≤163840), (10,0):(8192,4), (12,0):(8192,4)}`, 그리고 `evict_first` 캐시 힌트는 T4·L4·A100 에만(H100·B200 에선 손해). 런타임 autotune 없이 결정적.
+### 4. Per-generation measured tile table (per-arch-measured-tile-table)
+`_CHUNKED_FORWARD_CONFIGS = {(7,5):(16384,8), (8,0):(16384,8,≤163840), (10,0):(8192,4), (12,0):(8192,4)}`, and `evict_first` cache hints only on T4, L4 and A100 (a loss on H100 and B200). Deterministic with no runtime autotune.
 
-### 5. RMSNorm rstd 만 저장 (save-rstd-recompute-norm)
-forward 는 행당 `inv_var` 스칼라만 `tl.store(r, inv_var)`, backward 에서 정규화 값 재계산. dW 는 프로그램별 fp32 부분합(fla-org 방식)으로 원자 연산 없음. AMD/NVIDIA 에서 여러 행 커널이 한 행 커널의 축약 순서를 비트 단위로 재현하도록 WARPS 를 맞춤.
+### 5. RMSNorm saves only rstd (save-rstd-recompute-norm)
+The forward saves only a per-row `inv_var` scalar with `tl.store(r, inv_var)`, and the backward recomputes the normalized values. dW uses per-program fp32 partial sums (the fla-org approach), so no atomics. WARPS is set so that multi-row kernels reproduce the reduction order of the single-row kernel bit for bit on AMD/NVIDIA.
 
 ### 6. MoE grouped GEMM (fused-moe-grouped-gemm-permute)
-전문가 루프 → grouped GEMM 한 커널. 토큰→전문가 순 gather 를 첫 GEMM 프롤로그(PERMUTE_X), 역순 scatter 를 둘째 GEMM 에필로그(PERMUTE_Y), top-k 가중치 곱을 에필로그(추론만)에 융합. W 는 `tl.make_tensor_descriptor` TMA 로드. 순·역 6개 GEMM 각각 설정 필요 → autotune.
+Expert loop → one grouped-GEMM kernel. The token → expert-order gather is fused into the first GEMM prologue (PERMUTE_X), the reverse-order scatter into the second GEMM epilogue (PERMUTE_Y), and the top-k weight multiplication into the epilogue (inference only). W is loaded with `tl.make_tensor_descriptor` TMA. Each of the 6 forward and backward GEMMs needs its own configuration → autotune.
 
-### 7. 체크포인트 활성 CPU 오프로드 (activation-checkpoint-cpu-offload)
-`Unsloth_Offloaded_Gradient_Checkpointer` — 구현은 unsloth_zoo 저장소, 여기선 import·패치만.
+### 7. Checkpointed-activation CPU offload (activation-checkpoint-cpu-offload)
+`Unsloth_Offloaded_Gradient_Checkpointer`: the implementation is in the unsloth_zoo repository, and only imports and patches are here.
 
-## 검증·측정
-- MoE: 참조 구현과 순·역전파 대조 테스트, `benchmark_fused_moe.py --autotune` 로 H100 측정.
-- RMSNorm: 축약 순서 비트 재현.
+## Verification and measurement
+- MoE: a test comparing forward and backward passes against the reference implementation, measured on H100 with `benchmark_fused_moe.py --autotune`.
+- RMSNorm: bit-level reproduction of the reduction order.
 
-## 반면교사
-- 큰 BLOCK·많은 워프 = 빠르다는 가정이 B200 에서 틀림(레지스터).
-- 2배·70% 주장은 재현 스크립트·기준 명시 없음.
+## Anti-patterns
+- The assumption that a big BLOCK and many warps are faster is wrong on B200 (registers).
+- The 2x and 70% claims come with no reproduction script or baseline stated.
 
-## 출처
+## Sources
 - https://github.com/unslothai/unsloth/blob/33241dcae03a0f75b42e5e8887ac6fb4c4b57653/unsloth/kernels/cross_entropy_loss.py
 - https://github.com/unslothai/unsloth/blob/33241dcae03a0f75b42e5e8887ac6fb4c4b57653/unsloth/kernels/fast_lora.py
 - https://github.com/unslothai/unsloth/blob/33241dcae03a0f75b42e5e8887ac6fb4c4b57653/unsloth/kernels/utils.py

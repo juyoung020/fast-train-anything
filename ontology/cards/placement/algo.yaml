@@ -1,379 +1,32 @@
 # Placement of ontology/cards/algo.md (510 ids). Format: harness/src/placement_types.rs.
 # All words are in vocab.yaml.
-- id: objective-based-convergence
-  place: slot:integrator
-  note: 'inner Newton: stop on relative residual/increment, count max-iter hits on device'
-- id: failed-eval-penalty-value
-  place: none
-- id: anderson-acceleration
-  place: slot:integrator
-- id: polar-express-per-iteration-coefficients
-  place: slot:optimizer
-  note: '[not in part:muon yet — implement in the slot] coefficient table per Newton-Schulz iteration is a Muon::step parameter (fixed quintic 3.4445/-4.7750/2.0315 or Polar Express per-iteration set, 1.01 safety factor already folded in); planner copies the reference''s set'
-- id: layered-termination-criteria
-  place: none
-- id: optimal-hard-threshold-rank
-  place: none
-- id: pi-step-controller
-  place: slot:integrator
-- id: alm-penalty-tolerance-schedule
-  place: none
-- id: compute-budget-profile-ladder
-  place: none
-- id: early-stop-condition
-  place: none
-- id: f32-noise-aware-tolerance
-  place: slot:contact
-- id: lipschitz-backtracking-step
-  place: none
-- id: nonfinite-guard-early-return
-  place: none
-  note: '[backlog: part:runner does not embed it yet] runner reads a device nonfinite flag (set by loss/optimizer) at the log interval only; on hit it reloads the last good async checkpoint'
-- id: physical-sanity-early-abort
-  place: slot:reset
-- id: pid-adaptive-dt
-  place: none
-- id: precision-aware-tolerance
-  place: slot:integrator
-- id: relaxed-fixed-point-retry
-  place: slot:integrator
-- id: resolution-escalation-retry
-  place: none
-- id: time-budget-propagation
-  place: none
-- id: variable-scale-log-transform
-  place: none
-- id: acceptance-ratio-trust-region-autotune
-  place: none
-- id: adaptive-proposal-scaling
-  place: none
-- id: adaptive-tempering-ess-bisection
-  place: none
-- id: bcl-tolerance-schedule
-  place: none
-- id: bounded-search-budget
-  place: none
-- id: converged-quantity-triggered-refinement
-  place: none
-- id: defect-and-change-tolerance
-  place: slot:integrator
-  note: 'inner Newton: stop on relative residual/increment, count max-iter hits on device'
-- id: eisenstat-walker-inexact-newton
-  place: slot:integrator
-- id: embedded-rk-fsal-dense
-  place: slot:integrator
-- id: eval-budget-domain-error
-  place: none
-- id: eval-budget-sampler-selection
-  place: none
-- id: event-root-finding
-  place: none
-- id: exploration-decay-schedule
-  place: none
-- id: gradient-history-step-adapt
-  place: none
-- id: gradient-projection-correction
-  place: none
-- id: hp-mesh-refinement
-  place: none
-- id: instability-fix-ladder
-  place: none
-- id: jacobian-column-equilibration
-  place: slot:integrator
-- id: levenberg-regularization-schedule
-  place: none
-- id: limit-solve-time
-  place: none
-- id: log-space-damped-newton
-  place: slot:integrator
-- id: lr-sweep-max-steps-estimate
-  place: none
-- id: lr-warmup-weighted-averaging
-  place: none
-- id: multi-criteria-adaptive-dt
-  place: none
-- id: multi-solver-multi-guess-fallback
-  place: slot:reset
-- id: noisy-solver-fd-trim-settings
-  place: none
-- id: nonfinite-update-skip
-  place: part:fused_adamw
-  note: 'device-side nonfinite check on the global grad norm (already computed for clipping): step_factor=0 skips the update and bumps a device counter read only at log time'
-- id: partial-convergence-acceptance
-  place: none
-- id: perturbed-retry-on-nonconvergence
-  place: none
-- id: ph-adaptive-grid-refinement
-  place: none
-- id: physics-bounded-bracket
-  place: slot:reset
-- id: pi-step-controller-learned-dtmax
-  place: slot:integrator
-- id: rank-revealing-pivot-threshold
-  place: none
-- id: residual-check-after-bracket-solve
-  place: slot:integrator
-- id: secant-steffensen-fixed-point-acceleration
-  place: slot:integrator
-- id: sequential-domain-reduction
-  place: none
-- id: sliding-window-termination
-  place: none
-- id: two-tier-event-dt
-  place: none
-- id: unbias-refit
-  place: none
-- id: under-relaxed-outer-iteration
-  place: slot:reset
-- id: wallclock-budget-schedule
-  place: none
-- id: selective-activation-recompute
-  place: v2
-- id: liveness-buffer-reuse
-  place: none
-  note: '[backlog: generator:arena_once lays buffers out back to back; it does not alias disjoint lifetimes yet]'
-- id: cpu-offload-optimizer
-  place: v2
-- id: rollout-sleep-offload
-  place: v2
-- id: static-memory-arena-planning
-  place: part:arena
-  note: Arena plans offsets once from sizes and lifetimes, freeze() before the first step; alloc after freeze is an error
-- id: activation-checkpoint-cpu-offload
-  place: v2
 - id: buffer-donation
   place: generator:soa_buffers
   note: persistent state is updated in place (one buffer per state, no next-state copy) unless the contract asks for ping-pong
-- id: recompute-in-backward
-  place: none
-- id: scan-microbatch-accumulation
-  place: none
-- id: optimizer-step-in-backward
-  place: v2
-- id: quantized-optimizer-state
-  place: v2
-- id: activation-offload-saved-tensor-hooks
-  place: v2
-- id: deterministic-address-host-offload
-  place: v2
-- id: mmap-weights-low-memory
-  place: none
-- id: offline-memory-plan
-  place: generator:arena_once
-  note: all buffer offsets fixed at generation time from the contract, so the step allocates nothing and is capturable
-- id: rematerialize-to-peak-memory
-  place: v2
-- id: sequential-layer-calibration-offload
-  place: v2
-- id: chunked-entropy-recompute
-  place: v2
-- id: dequant-scratch-buffer-reuse
-  place: v2
-- id: ema-on-cpu-async
-  place: none
-- id: fixed-buffer-chunked-ep
-  place: v2
-- id: grad-in-forward-inplace
-  place: part:ppo_loss
-  note: loss kernel writes dlogits/dvalue in the same pass that computes the loss value; no saved activations, no separate backward kernel
-- id: inplace-depthwise-channel-buffer
-  place: none
 - id: next-obs-dedup-replay
   place: slot:elementwise
   note: replay insert/sample kernels
-- id: oom-adaptive-microbatch
-  place: none
-- id: patch-based-inference
-  place: none
-- id: pipeline-output-pseudo-free
-  place: v2
-- id: save-rstd-recompute-norm
-  place: slot:mlp
-  note: '[not in part:fused_mlp yet — implement in the slot] with LayerNorm, forward saves per-row mean/rstd only; backward recomputes the normalized input'
-- id: weight-size-bisect-chunking
-  place: none
-- id: activation-checkpoint-primitive
-  place: none
-- id: activation-compression
-  place: v2
-- id: chunk-based-heterogeneous-placement
-  place: v2
-- id: dora-detached-norm-cache
-  place: v2
-- id: expandable-segments-allocator
-  place: none
-- id: expert-specialized-finetuning
-  place: v2
-- id: fp8-activation-storage-only
-  place: v2
-- id: fx-subgraph-sequential-calibration
-  place: v2
-- id: ghost-norm-per-example-clipping
-  place: none
-- id: inplace-broadcast-update
-  place: none
 - id: interpolate-instead-of-store
   place: slot:optimizer
   note: only for references that use this optimizer
-- id: layerwise-weight-offload-hook
-  place: v2
-- id: lisa-random-layer-activation
-  place: v2
-- id: lowbit-int32-bitpack
-  place: none
-- id: merge-adapter-for-inference
-  place: v2
-- id: min-cut-fusion-boundary-remat
-  place: slot:mlp
-  note: '[not in part:fused_mlp yet — implement in the slot] save only pre-activations; backward recomputes cheap elementwise activations inside the fused kernel instead of saving both'
-- id: paged-optimizer-unified-memory
-  place: v2
-- id: persistent-transient-allocation
-  place: part:arena
-  note: scratch buffers (cuBLASLt workspace, reduction partials) are arena allocations made once at start
-- id: readonly-model-view-for-offload
-  place: none
-- id: remat-policy
-  place: none
-- id: remat-policy-autosearch
-  place: v2
 - id: row-batched-dense-assembly
   place: slot:contact
-- id: selective-log-softmax-loop
-  place: none
-- id: stateless-philox-rng-recompute
-  place: part:philox
-  note: noise/dropout/domain-randomization values are philox(seed, site, step, env); backward and replay regenerate them instead of storing them
 - id: storage-folding-ring-buffer
   place: generator:soa_buffers
   note: buffers that only need the last k steps (frame stack, n-step returns) are k-slot rings indexed by step mod k
-- id: alpha-beta-cost-model-select
-  place: none
-- id: problem-class-algorithm-dispatch
-  place: none
-- id: backend-partition-delegation
-  place: none
 - id: backend-priority-dispatch
   place: slot:mlp
   note: '[not in part:fused_mlp yet — implement in the slot] FusedMlp::new checks shape limits (smem page budget) and falls back to gemm_lt with a logged reason'
-- id: cheap-model-budget-matching
-  place: none
-- id: coarse-probe-then-dense
-  place: none
-- id: chunkwise-parallel-recurrence
-  place: part:scan
-  note: 'long horizons: chunked scan, local scan per chunk then decayed carry propagation (small matmul form when it pays)'
-- id: adaptive-mesh-refinement
-  place: none
-- id: batch-size-kernel-switch
-  place: none
-- id: cpu-for-small-mlp-policy
-  place: generator:single_graph
-  note: sim and policy never split across CPU/GPU in the step
-- id: fast-multipole-interaction
-  place: none
-- id: harmonic-balance-periodic
-  place: none
-- id: ipopt-options-tuning
-  place: none
-- id: layernorm-pqn-no-replay
-  place: none
-- id: semicoarsening
-  place: slot:integrator
-- id: spectral-poisson-fft
-  place: slot:integrator
-- id: threshold-filter-radix-topk
-  place: slot:reduction
-- id: algo-selection-optimize-vs-rootfind
-  place: none
-- id: algo-variant-per-size
-  place: none
-- id: associative-scan-linear-recurrence
-  place: part:scan
-  note: scan_discounted switches to a parallel associative scan over time (depth log T) when n_env is too small to fill the GPU with one thread per env
-- id: comm-steps-bytes-table
-  place: none
-- id: conv-algorithm-variants
-  place: none
-- id: cpu-default-small-models
-  place: none
-- id: delegate-to-native-library
-  place: none
-- id: dense-output-root-search
-  place: slot:observe
-- id: edge-hash-adjacency
-  place: slot:contact
-- id: encoder-auto-selection-timeboxed
-  place: none
-- id: fast-vs-complete-analyzer
-  place: none
-- id: fsal-reuse
-  place: slot:integrator
-- id: golden-section-1d
-  place: none
-- id: gp-hedge-portfolio
-  place: none
-- id: grid-conv-for-irregular-tpu
-  place: none
-- id: gumbel-sequential-halving-search
-  place: none
-- id: halving-doubling-allreduce
-  place: none
-- id: linear-state-space-exact-sim
-  place: none
-- id: mass-matrix-form-selection
-  place: none
-- id: mixed-integer-de-then-polish
-  place: none
-- id: model-subset-selection
-  place: none
-- id: on-policy-distillation-cheaper-than-rl
-  place: v2
-- id: order-vs-stepsize-tradeoff
-  place: none
-- id: paired-explicit-rk
-  place: none
-- id: pivoted-qr-greedy-selection
-  place: none
-- id: point-octree-neighbor-query
-  place: slot:contact
-- id: polyalgorithm-warm-retain
-  place: slot:integrator
-- id: prune-then-einsum-contraction
-  place: none
-- id: scalar-residual-bracketed-root
-  place: slot:integrator
-- id: sequential-thresholded-least-squares
-  place: none
-- id: strassen-cost-gated-recursion
-  place: none
 - id: stratified-resampling
   place: slot:elementwise
   note: replay insert/sample kernels
-- id: two-stage-gradient-then-simplex
-  place: none
-- id: winograd-tile-selection
-  place: none
-- id: gpu-resident-rollout
-  place: generator:single_graph
-  note: sim, policy, loss and optimizer all on device in one captured step; actions/obs are device buffers only
-- id: ic-pool-masked-reset
-  place: slot:reset
-- id: multirate-subsampled-update
-  place: slot:observe
 - id: residual-adaptive-resampling
-  place: none
-- id: actor-learner-device-split
   place: none
 - id: batch-seqlen-schedule
   place: v2
-- id: cached-first-state-autoreset
-  place: slot:reset
 - id: loss-spike-skip-update
   place: slot:optimizer
   note: '[not in part:fused_adamw yet — implement in the slot] optional spike mask: device ring of recent loss/grad-norm, step_factor = (x <= mean+6 sigma) multiplied into the update; no host branch (off unless the reference uses it)'
-- id: auto-reset-in-worker
-  place: slot:reset
 - id: causal-time-weighting
   place: none
 - id: decoupled-ppo-objective
@@ -382,8 +35,6 @@
   place: none
 - id: loss-based-selective-backprop
   place: none
-- id: per-sim-error-isolation
-  place: slot:reset
 - id: policy-lag-mask
   place: none
 - id: proximal-logp-version-interpolation
@@ -399,23 +50,11 @@
   place: none
 - id: sparse-teacher-logit-distillation
   place: v2
-- id: staggered-episode-start
-  place: none
-- id: timeout-bootstrap
-  place: part:gae
-  note: 'takes separate terminated and truncated masks: truncation bootstraps from V(final obs) instead of zero'
-- id: autoreset-mode-contract
-  place: part:gae
-  note: autoreset semantics (next-step vs same-step reset) is an explicit gae parameter set from spec.yaml, so episode boundaries line up with the env
 - id: branchless-emit-mask-accumulation
   place: slot:optimizer
   note: '[not in part:fused_adamw yet — implement in the slot] gradient accumulation over k minibatches with a device emit mask: grads accumulate in fp32, the update is applied when emit=1, never a host if'
 - id: chunked-cosim-steps
   place: none
-- id: decimated-rendering
-  place: none
-- id: frameskip-substeps
-  place: slot:integrator
 - id: generation-reuse-steps-per-generation
   place: none
 - id: gradient-norm-loss-balancing
@@ -424,12 +63,8 @@
   place: none
 - id: paused-lockstep-multistep
   place: none
-- id: per-observable-update-interval
-  place: slot:observe
 - id: prepare-feedback-split
   place: none
-- id: privileged-clean-measurements
-  place: slot:observe
 - id: reset-from-buffer
   place: none
 - id: retrospective-best-checkpoint
@@ -442,227 +77,19 @@
   place: none
 - id: skip-already-evaluated
   place: none
-- id: skip-recompile-when-unchanged
-  place: none
 - id: skip-trivial-hooks
   place: none
 - id: steppable-clock-lockstep
   place: none
 - id: streaming-minibatch-rl-train
   place: v2
-- id: subepisode-reference-precompute
-  place: slot:reset
-- id: substep-processor-pipeline
-  place: slot:observe
 - id: train-inference-mismatch-is-correction
   place: v2
 - id: unchecked-fast-path-ops
   place: none
-- id: vecnormalize-stats-persist
-  place: slot:io
-  note: '[not in part:async_io yet — implement in the slot] checkpoints carry running obs/return normalizer stats with the weights'
-- id: vectorized-goal-reward-relabel
-  place: slot:observe
-- id: jacobian-coloring
-  place: none
-- id: complex-step-derivative
-  place: slot:integrator
-- id: dual-backend-dispatch
-  place: none
-- id: forward-mode-dual-ad
-  place: none
-- id: type-generic-ad-friendly-rhs
-  place: none
-- id: implicit-function-ad
-  place: none
-- id: symbolic-jacobian-codegen
-  place: slot:integrator
-- id: ad-response-sensitivity
-  place: none
-- id: analytical-rbd-derivatives
-  place: none
-- id: dual-shadow-linearize
-  place: none
-- id: gauss-newton-forward-exact-adjoint
-  place: none
-- id: gpu-kernel-ad-enzyme
-  place: none
-- id: jacobian-free-adjoint-vjp
-  place: none
-- id: record-replay-adjoint
-  place: none
-- id: shared-kernels-capture-and-ad
-  place: none
-- id: sobolev-jvp-loss
-  place: none
-- id: tangent-sensitivity-defect-correction
-  place: none
-- id: ad-constraint-jacobians
-  place: none
-- id: analytic-jacobian-for-stiff-solver
-  place: slot:integrator
-- id: autodiff-objective-gradient
-  place: none
-- id: bitvector-sparsity-propagation
-  place: slot:integrator
-- id: branch-free-ad-environment
-  place: none
-- id: cached-sparse-total-jacobian
-  place: none
-- id: const-jacobian-entry-folding
-  place: slot:integrator
-- id: constant-linear-jacobian-declare
-  place: none
-- id: derivative-skip-interpolation
-  place: none
-- id: differentiable-energy-to-force
-  place: none
-- id: dual-backend-autograd
-  place: none
-- id: fd-linearization-state-space
-  place: none
-- id: forward-mode-jacobian-few-params
-  place: none
-- id: forward-reverse-mode-selection
-  place: none
-- id: fused-energy-gradient-single-pass
-  place: slot:integrator
-- id: graph-adjoint-linear-solve
-  place: none
 - id: hvp-forward-cache
   place: slot:optimizer
   note: only for references that use this optimizer
-- id: implicit-adjoint-component
-  place: none
-- id: implicit-diff-reuse-factorization
-  place: none
-- id: implicit-fixed-point-vjp
-  place: none
-- id: jax-jvp-vjp-in-mdo-component
-  place: none
-- id: lazy-cached-jacobian
-  place: none
-- id: local-ad-sparse-assembly
-  place: none
-- id: odeint-adjoint-augmented
-  place: none
-- id: parallel-fd-gradient
-  place: none
-- id: parametric-ad-tape-reuse
-  place: none
-- id: relevance-pruning
-  place: none
-- id: single-sweep-vector-forward-jacobian
-  place: slot:integrator
-- id: smooth-log-concentration-gating
-  place: none
-- id: solution-sensitivity-reuse
-  place: none
-- id: sparse-ad-mode-selection
-  place: none
-- id: sweeping-gradient-adjoint
-  place: none
-- id: zero-coordinate-shift-ad
-  place: none
-- id: solver-warm-start
-  place: slot:integrator
-  note: start inner iterations from last step's solution kept in a persistent state buffer
-- id: shifted-warm-start-mpc
-  place: none
-- id: warm-start-hpo-from-previous-trials
-  place: none
-- id: neighbor-solution-warm-start
-  place: none
-- id: multistart-lhs-hyperparam
-  place: none
-- id: phase-restart-checkpointing
-  place: none
-- id: bitwise-key-factor-reuse
-  place: slot:integrator
-- id: elliptic-initial-guess
-  place: slot:integrator
-- id: first-step-normalization
-  place: none
-- id: freeze-variables-as-parameters
-  place: none
-- id: lagged-term-extrapolation
-  place: none
-- id: ml-warm-start-solver
-  place: none
-- id: param-sweep-warm-start
-  place: none
-- id: persistent-subproblem-modify-rhs
-  place: none
-- id: preconditioner-reuse-rebuild-threshold
-  place: slot:integrator
-- id: skip-rebuild-when-unchanged
-  place: slot:reset
-  note: geometry-derived caches are built once at init, not on reset
-- id: time-window-marching
-  place: none
-- id: warm-start-center-sample
-  place: none
-- id: warm-started-continuation-sweep
-  place: none
-- id: adaptive-step-continuation
-  place: none
-- id: analytic-initial-guess
-  place: slot:observe
-- id: arc-length-continuation
-  place: none
-- id: as-rti-advanced-step
-  place: none
-- id: bagging-warm-start-parallel
-  place: none
-- id: coarse-solve-then-refine-restart
-  place: none
-- id: coarse-to-fine-warm-start
-  place: none
-- id: complexity-continuation-schedule
-  place: none
-- id: contact-warm-start
-  place: slot:contact
-- id: dynamically-consistent-cold-guess
-  place: none
-- id: feasibility-driven-multiple-shooting
-  place: none
-- id: history-hotstart-replay
-  place: none
-- id: hotstart-coldstart-freshstart-api
-  place: none
-- id: incremental-persistent-update
-  place: none
-- id: krylov-subspace-recycling
-  place: slot:integrator
-- id: lhs-initial-guess-screening
-  place: none
-- id: load-continuation-step-halving
-  place: none
-- id: miqp-warm-start
-  place: none
-- id: nominal-snapshot-fork
-  place: slot:reset
-- id: persistent-backend-parameter-update
-  place: none
-- id: physics-informed-initial-guess
-  place: slot:integrator
-- id: picard-then-newton
-  place: slot:integrator
-- id: quasi-newton-coupling-reuse
-  place: slot:integrator
-- id: scoped-bitexact-run-memo
-  place: none
-- id: search-direction-heuristic
-  place: slot:integrator
-- id: solver-cache-reinit
-  place: none
-- id: subspace-warm-start-pem
-  place: none
-- id: warm-start-seed-rollback
-  place: slot:integrator
-- id: newton-schulz-orthogonalized-update
-  place: part:muon
-  note: NS orthogonalization in bf16 on tensor cores (gemm via smem tiles), transpose so the Gram side is min(rows,cols), momentum + nesterov fused before NS
 - id: aux-loss-free-bias-balancing
   place: v2
 - id: hybrid-optimizer-param-groups
@@ -682,9 +109,6 @@
 - id: blocked-preconditioner-max-dim
   place: slot:optimizer
   note: only for references that use this optimizer
-- id: decoupled-weight-decay-matrix-optimizer
-  place: part:muon
-  note: 'decoupled weight decay inside the same kernel: p *= 1 - lr_base*wd, then p -= lr_scaled*update (wd uses the unscaled lr)'
 - id: gradient-lowrank-projection
   place: v2
 - id: grpo-group-baseline
@@ -731,14 +155,8 @@
   place: none
 - id: adaptive-penalty-update
   place: none
-- id: adjoint-gradient
-  place: none
-- id: adam-then-bfgs-polyalgorithm
-  place: none
 - id: constant-opt-probability
   place: none
-- id: inplace-newton-fd-jacobian
-  place: slot:integrator
 - id: multi-round-lbfgs-resample
   place: none
 - id: panoc-lbfgs-forward-backward
@@ -749,8 +167,6 @@
 - id: relative-curvature-guard
   place: slot:optimizer
   note: only for references that use this optimizer
-- id: scaled-bounded-newton-linesearch
-  place: slot:reset
 - id: self-scaled-quasi-newton
   place: none
 - id: analytic-gradient-for-scipy
@@ -771,66 +187,14 @@
   place: none
 - id: parallel-linesearch-rollouts
   place: none
-- id: reduced-newton-gibbs-minimization
-  place: slot:integrator
 - id: screen-then-polish-multistart
   place: none
 - id: smooth-max-min-approximation
   place: none
 - id: smooth-penalty-mellowmax
   place: none
-- id: split-residual-jacobian-newton
-  place: slot:integrator
 - id: variable-projection-lm
   place: none
-- id: bf16-autocast-no-scaler
-  place: part:fused_mlp
-  note: bf16 compute, fp32 accumulation, fp32 master weights by default, no loss scaler
-- id: fp8-delayed-scaling
-  place: none
-- id: fp8-fine-grained-block-scaling
-  place: v2
-- id: mxfp8-block-scaled-training
-  place: none
-- id: stochastic-rounding
-  place: none
-- id: fp32-master-weights
-  place: part:fused_adamw
-  note: fp32 master weights and moments; the same pass writes the bf16 compute copy used by fused_mlp/gemm_lt
-- id: fp8-promote-accumulate-fp32
-  place: none
-- id: bf16-autocast-inference
-  place: part:fused_mlp
-  note: rollout (inference) forward runs the same bf16 fused kernel
-- id: fp8-activation-cache-bf16-moments
-  place: v2
-- id: fp8-dynamic-scaling-granularity
-  place: none
-- id: grad-scaler-skip-detect-no-sync
-  place: none
-- id: low-precision-then-heal
-  place: none
-- id: nvfp4-pretraining-recipe
-  place: none
-- id: same-autocast-rollout-update
-  place: part:fused_mlp
-  note: rollout forward and update forward use the same kernel and precision, so old and new logprobs agree bit-for-bit at ratio 1
-- id: value-hash-stochastic-rounding
-  place: none
-- id: bf16-matmul
-  place: part:gemm_lt
-  note: bf16 inputs, CUBLAS_COMPUTE_32F accumulation; simulation state stays fp32
-- id: fp8-rollout-bf16-train
-  place: v2
-- id: int8-matmul-training-aqt
-  place: none
-- id: intranode-ep-fp8-finegrained-recompute
-  place: v2
-- id: low-precision-training
-  place: part:gemm_lt
-  note: bf16 inputs, CUBLAS_COMPUTE_32F accumulation; simulation state stays fp32
-- id: z-loss-logit-regularization
-  place: v2
 - id: space-filling-initial-design
   place: none
 - id: tpe-density-ratio-sampling
@@ -891,8 +255,6 @@
   place: none
 - id: weak-greedy-error-estimator
   place: none
-- id: island-model-parallel-evolution
-  place: none
 - id: global-then-local-optimization
   place: none
 - id: fisher-information-experiment-design
@@ -923,50 +285,10 @@
 - id: large-paired-result-audit
   place: harness:tfa_verify
   note: many paired recorded inputs per case; inner-solver iteration counts are compared too
-- id: sdc-deterministic-replay-checksum
-  place: none
-- id: early-stopping-replay-audit
-  place: none
-- id: reduction-order-nondeterminism
-  place: part:reduce
-  note: 'block_reduce<det=true>: fixed tree order, fp32 accumulation, no atomics; loss/stat/grad-norm reductions use it so runs compare bitwise'
-- id: cuda-graph-capture
-  place: generator:single_graph
-  note: the runner captures the whole step and replays it
 - id: device-tensor-hyperparams
   place: part:fused_adamw
   note: lr, step count and bias-correction powers are device scalars advanced by the step itself (schedule evaluated on device), so graph replay always reads current values
-- id: synthetic-warmup-zero-lr
-  place: none
-  note: '[backlog: part:runner does not embed it yet] one dry step before capture (cuBLASLt selection, module load), then params and optimizer state are restored from a snapshot'
-- id: cuda-graph-scope-selection
-  place: generator:single_graph
-  note: data-dependent decisions (KL early stop, skips) are device masks inside the graph; host-only work runs at log intervals outside it
-- id: lazy-graph-eval-batching
-  place: none
 - id: multi-tensor-apply
-  place: part:fused_adamw
-  note: one launch for all parameter tensors (flat buffer + offsets), no per-tensor kernels
-- id: hadamard-rotation-incoherence
-  place: none
-- id: lossless-fp4-to-fp8-requant
-  place: v2
-- id: native-int8-train-serve
-  place: v2
-- id: post-quant-finetune-continuous-params
-  place: none
-- id: learned-rounding-hard-sigmoid
-  place: none
-- id: sensitivity-weighted-kmeans-palettization
-  place: none
-- id: fused-linear-cross-entropy
-  place: v2
-- id: fused-optimizer-kernel
-  place: part:fused_adamw
-  note: 'one kernel over the flat parameter buffer: read p,g,m,v once, write p,m,v once, 128-bit vector loads with ILP 4, scalar tail for misaligned ends'
-- id: fused-cross-entropy
-  place: none
-- id: multi-tensor-fused-optimizer-step
   place: part:fused_adamw
   note: one launch for all parameter tensors (flat buffer + offsets), no per-tensor kernels
 - id: triton-gae-kernel
@@ -978,33 +300,9 @@
 - id: fp64-accumulator-fp32-terms
   place: slot:reduction
   note: '[not in part:reduce yet — implement in the slot] optional fp64 accumulator for scalar sums that feed deterministic line-search/BFGS decisions'
-- id: matmul-precision-scoped
-  place: slot:optimizer
-  note: only for references that use this optimizer
-- id: square-root-qr-covariance
-  place: slot:observe
-- id: tf32-cudnn-autotune
-  place: slot:mlp
-  note: '[not in part:gemm_lt yet — implement in the slot] fp32 layers may use TF32 compute when spec dtype allows; algorithm picked once by cuBLASLt heuristic and cached'
-- id: copy-engine-collective-matmul-decompose
-  place: none
-- id: generator-async-comm-overlap
-  place: none
-- id: optimizer-comm-schedule-overlap
-  place: none
-- id: dp-allgather-prefetch-rs-per-chunk
-  place: none
 - id: jax-ring-replay-buffer
   place: slot:elementwise
   note: 'off-policy replay is not generated: the worker builds a device ring in the arena (SoA per field, write index on device) so insert/sample stay in the graph'
-- id: npu-friendly-tensor-layout
-  place: none
-- id: flatten-params-single-vector
-  place: part:fused_adamw
-  note: params, grads, m, v live in one flat aligned arena buffer; layers see offset views, so the update is a single contiguous pass
-- id: zero-alloc-array-wrap
-  place: generator:soa_buffers
-  note: typed multi-dim views over the same arena bytes; flat optimizer view and kernel views alias, no copies
 - id: nsga2-dedup-front-cap
   place: none
 - id: tolerance-dominance-filter
@@ -1013,26 +311,11 @@
   place: none
 - id: nsga2-pareto
   place: none
-- id: zero-redundancy-optimizer
-  place: none
-- id: round-robin-param-compute-allgather
-  place: none
 - id: ensemble-vmap-training
   place: slot:mlp
   note: '[not in part:fused_mlp yet — implement in the slot] leading ensemble dim (twin Q, critic ensembles, seeds) handled in one launch'
-- id: ragged-block-sharding
-  place: none
 - id: pem-kalman-residual-sysid
   place: none
-- id: goal-oriented-adjoint-adaptation
-  place: none
-- id: hard-constraint-reparam
-  place: none
-- id: hierarchical-x-correction-imputation
-  place: none
-- id: materialize-then-reduce-over-atomics
-  place: part:reduce
-  note: reductions write per-block partials and tree-reduce them; never many-to-one atomics
 - id: decoupled-lookback-scan
   place: slot:scan
   note: '[not in part:scan yet — implement in the slot] long single sequences use a single-pass decoupled look-back scan (read n, write n)'
@@ -1042,69 +325,18 @@
 - id: single-pass-grid-reduction-ticket
   place: slot:reduction
   note: '[not in part:reduce yet — implement in the slot] grid-wide sum in one kernel: block partials, __threadfence, atomic ticket; last block finalizes and resets the counter (used for global grad norm)'
-- id: scan-rollout-compile-time
-  place: none
-- id: cached-partial-graph-traversal
-  place: none
-- id: compiled-objective-reactant
-  place: none
-- id: proxy-model-hard-example-selection
-  place: none
 - id: fp8-weight-cast-cache-microbatch
   place: slot:optimizer
   note: '[not in part:fused_adamw yet — implement in the slot] bf16 weight copy is written once per optimizer step, so PPO minibatch/epoch forwards never recast weights'
-- id: input-pipeline-profile-checklist
-  place: repair:host-sync-in-loop
-  note: look for per-step D2H metric reads that break prefetch/overlap
-- id: split-k-stream-k
-  place: repair:tail-effect
-  note: 'awkward GEMM sizes: let gemm_lt pick split-k/stream-k'
-- id: gae-thread-per-row-vector-io
-  place: part:gae
-  note: one kernel, thread per (env, value-dim) row, backward loop over the horizon inside the kernel; (B,T) row-major with 16-byte vector loads/stores and unrolling
 - id: goodput-badput-accounting
   place: harness:fta_prof
   note: measurement/reporting, no training-speed effect (fta-prof reports it)
 - id: record-replay-telemetry
   place: harness:fta_prof
   note: measurement/reporting, no training-speed effect (fta-prof reports it)
-- id: multi-tier-emergency-checkpoint
-  place: none
 - id: throttled-host-logging
   place: part:async_io
   note: host reads logged values every N steps from pinned staging, never .item() per step
-- id: portable-simd-wrapper
-  place: none
-- id: vector-math-library
-  place: none
-- id: conv1d-gae
-  place: none
 - id: prefix-scan-vectorization
   place: slot:scan
   note: '[not in part:scan yet — implement in the slot] discounted returns and any associative per-step update go through scan_discounted, never a sequential host loop'
-- id: streaming-ppo-chunks
-  place: v2
-- id: runtime-autotune-in-custom-call
-  place: none
-- id: sliding-window-recompute-elimination
-  place: slot:observe
-- id: fusion-superoptimizer-search
-  place: none
-- id: checkpoint-restart-optimizer
-  place: none
-- id: torch-batched-linear-env
-  place: none
-- id: graph-capturable-optimizer
-  place: part:fused_adamw
-  note: 'capturable: no host scalars, no allocation, no sync inside step(); hyperparameters live in a device struct the graph points to'
-- id: adams-bashforth-order-rampup
-  place: none
-- id: lazy-eigendecomposition
-  place: none
-- id: differentiable-predictive-control
-  place: none
-- id: running-stats-delta-merge
-  place: part:reduce
-  note: mean/var reductions return (count, mean, M2) and merge with Chan's parallel delta formula, so running obs/return normalizers update in one pass
-- id: sparsity-aware-training-hook
-  place: none

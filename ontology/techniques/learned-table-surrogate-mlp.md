@@ -1,17 +1,19 @@
-# 공력 계수 룩업 테이블(약 44개)을 작은 ReLU MLP 로 근사해 배치 GEMM 으로 평가 (`learned-table-surrogate-mlp`)
+# Approximate aero coefficient lookup tables (~44) with a small ReLU MLP evaluated as batched GEMM (`learned-table-surrogate-mlp`)
 
-- 분류: `model-reduction`
-- 병목: `branch-divergence`, `uncoalesced-access`
-- 사용 저장소: 1개
+- Category: `model-reduction`
+- Bottleneck: `branch-divergence`, `uncoalesced-access`
+- Repositories: 1
 
-## 사례
+Also known as: Approximate aerodynamic-coefficient lookup tables (about 44) with a small ReLU MLP and evaluate with batch GEMM
+
+## Cases
 
 ### [xuecy22/NeuralPlane](../../analyses/xuecy22__NeuralPlane.md)
 
-- 근거: [envs/models/F16/hifi_F16_AeroData.py · MLP / hifi_F16 (Cx.pth, Cz.pth, Cm.pth ...)](https://github.com/xuecy22/NeuralPlane/blob/29e67605c5338d5170a3a927c47d18c125a02590/envs/models/F16/hifi_F16_AeroData.py)
-- 학습에 쓰는 법: 다차원 테이블 보간(분기·불규칙 메모리 접근)을 GPU 친화적 MLP 로 바꿀 수 있으나, 궤적 대조 검증을 반드시 함께.
-- 함정: 검증은 테이블 대비 R² 만(test_model.py) — 궤적 수준 대조 없음
-- 함정: 표 범위 밖 외삽 동작이 원 테이블과 다름(추정)
+- Evidence: [envs/models/F16/hifi_F16_AeroData.py · MLP / hifi_F16 (Cx.pth, Cz.pth, Cm.pth ...)](https://github.com/xuecy22/NeuralPlane/blob/29e67605c5338d5170a3a927c47d18c125a02590/envs/models/F16/hifi_F16_AeroData.py)
+- Use in training: Multi-dimensional table interpolation (branching, irregular memory access) can be replaced with a GPU-friendly MLP, but always pair it with trajectory-comparison validation.
+- Pitfalls: Validation is only R^2 against the tables (test_model.py) - no trajectory-level comparison
+- Pitfalls: Extrapolation behavior outside the table range differs from the original tables (inferred)
 
 ```
 for hidden in hidden_list:

@@ -4,12 +4,12 @@ commit: 600a0b425b5a8df64927c88feb9f8b36d9bfeeb6
 analyzed: 2026-12-12
 domains: [rl-env, robotics]
 relevance: partial
-summary: MuJoCo 기반 로봇 RL 환경 모음(Fetch, Shadow Hand, Adroit, Franka Kitchen, Maze, MaMuJoCo). 목표 조건 GoalEnv API 로 보상을 외부화해 HER 재라벨링을 배치로 할 수 있게 한다. 환경 자체는 단일 CPU 인스턴스.
+summary: MuJoCo-based robot RL env collection (Fetch, Shadow Hand, Adroit, Franka Kitchen, Maze, MaMuJoCo). The goal-conditioned GoalEnv API externalizes reward so HER relabeling can be batched. Envs themselves are single CPU instances.
 speed_claims: []
 techniques:
   - id: vectorized-goal-reward-relabel
     new: false
-    name: 보상 함수를 (달성 목표, 원하는 목표) 순수 함수로 외부화 — 배치 재라벨링
+    name: Externalize the reward as a pure function of (achieved goal, desired goal) — batch relabeling
     category: training-loop
     bottlenecks: [sample-efficiency, python-overhead]
     evidence:
@@ -24,11 +24,11 @@ techniques:
       return -(d > self.distance_threshold).astype(np.float32)
     effect: null
     pitfalls:
-      - "env.step 보상과 compute_reward 결과가 같아야 함(core.py docstring 의 assert 계약)"
-    training_use: HER 에서 리플레이 배치 전체 목표를 바꿔 보상을 한 번에 재계산(시뮬 재실행 불필요)
+      - "env.step reward must equal compute_reward result (assert contract in core.py docstring)"
+    training_use: In HER, swap goals for a whole replay batch and recompute rewards at once (no sim rerun)
   - id: substeps-in-kernel
     new: false
-    name: mj_step(nstep=n_substeps) 로 하위 스텝을 C 루프 안에서
+    name: Run substeps inside the C loop via mj_step(nstep=n_substeps)
     category: kernel-structure
     bottlenecks: [python-overhead]
     evidence:
@@ -36,26 +36,26 @@ techniques:
         symbol: "MujocoRobotEnv._mujoco_step — mj_step(self.model, self.data, nstep=self.n_substeps)"
     effect: null
     pitfalls: []
-    training_use: 제어 1회당 물리 n 회를 파이썬 루프 대신 엔진 내부 반복으로
+    training_use: n physics steps per control step as an engine-internal loop instead of a Python loop
   - id: ic-pool-masked-reset
     new: false
-    name: 초기 qpos/qvel 스냅샷 복원으로 리셋(재로딩 없음)
+    name: Reset by restoring an initial qpos/qvel snapshot (no reload)
     category: training-loop
     bottlenecks: [wallclock-eval-cost]
     evidence:
       - path: gymnasium_robotics/envs/robot_env.py
-        symbol: "_reset_sim (mj_resetData + initial_qpos 복사 + mj_forward)"
+        symbol: "_reset_sim (mj_resetData + copy initial_qpos + mj_forward)"
     effect: null
     pitfalls:
-      - 단일 스냅샷 하나 — 배치·마스크 리셋은 아님
-    training_use: 리셋 시 모델 재생성 대신 저장된 상태 복사
+      - a single snapshot — no batched/masked reset
+    training_use: On reset copy saved state instead of rebuilding the model
 verification:
   - kind: unit
     path: tests/
-    desc: 환경별 pytest(결정성·API 체크, MaMuJoCo 등)
+    desc: per-env pytest (determinism and API checks, MaMuJoCo, etc.)
 benchmark_method: []
 anti_patterns:
-  - desc: 구버전 mujoco_py 기반 환경을 경고만 띄우고 유지
+  - desc: keeps legacy mujoco_py-based envs with only a warning
     evidence: gymnasium_robotics/envs/robot_env.py
 notes:
-  - 고속화는 사용자 측 VectorEnv(Gymnasium)에 맡김, 환경 내부 배치 없음
+  - speedup left to user-side VectorEnv (Gymnasium); no batching inside envs

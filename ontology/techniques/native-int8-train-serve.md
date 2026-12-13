@@ -1,13 +1,15 @@
-# 가중치·활성·KV 를 int8 로 처음부터 학습해 학습-서빙 정밀도 일치 (`native-int8-train-serve`)
+# Train weights, activations and KV in int8 from scratch so training and serving precision match (`native-int8-train-serve`)
 
-- 분류: `quantization`
-- 병목: `correctness-risk`, `memory-bandwidth`
-- 사용 저장소: 1개
+- Category: `quantization`
+- Bottleneck: `correctness-risk`, `memory-bandwidth`
+- Repositories: 1
 
-## 사례
+Also known as: Train weights, activations and KV in int8 from the start so training and serving precision match
+
+## Cases
 
 ### [ref/characterai](../../analyses/ref__characterai-optimizing-inference.md)
 
-- 근거: [https://dsdanielpark.github.io/llm/2024-06-25-CharacterAIOptimizing.html · int8](https://dsdanielpark.github.io/llm/2024-06-25-CharacterAIOptimizing.html)
-- 학습에 쓰는 법: 사후 양자화 손실 없이.
+- Evidence: [https://dsdanielpark.github.io/llm/2024-06-25-CharacterAIOptimizing.html · int8](https://dsdanielpark.github.io/llm/2024-06-25-CharacterAIOptimizing.html)
+- Use in training: Without post-quantization loss.
 

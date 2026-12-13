@@ -1,18 +1,18 @@
-# newton-physics/newton — Warp 기반 GPU 물리엔진 모음
+# newton-physics/newton — a collection of Warp-based GPU physics engines
 
-## 개요
-공통 Model/State/SolverBase 위 MuJoCo Warp·Kamino·Steel·VBD·MPM·Style3D·Featherstone·XPBD·Semi-Implicit. 강체 속도는 MJWarp 몫. 이 저장소 고유 가치는 접촉 축약과 성능 가이드.
+## Overview
+On top of a common Model/State/SolverBase: MuJoCo Warp, Kamino, Steel, VBD, MPM, Style3D, Featherstone, XPBD, Semi-Implicit. Rigid-body velocity is MJWarp's job. The value unique to this repository is contact reduction and the performance guide.
 
-## 속도 주장
-저장소 안에 수치 없음.
+## Speed claims
+No numbers in the repository.
 
-## 기법
-1. **접촉 축약** (`geometry/contact_reduction*.py`): (a) 법선 구간(정12면체 면) × 6개 2D 방향 극점 → 지지 다각형, (b) 구간별 최대 깊이, (c) 가상 복셀별 최대 깊이. mesh-mesh(SDF)는 `(shape_a, shape_b, bin_id)` 키 해시테이블(`GlobalContactReducer`). 상수는 `wp.static`.
-2. **float_flip + atomic_max**: 부호 비트로 마스크를 만들어 float→순서 보존 uint, (깊이|인덱스) uint64 → `atomic_max` 1번이 argmax. 선읽기 비교 후에만 원자(경합 감소).
-3. **성능 가이드** (`docs/guide/performance.rst`): 결과 보존 vs 결과 변경 분리, 기준 run, NaN·overflow·정확도 확인, 워밍업→sync→배치→sync, 내부 호스트 타이머 금지, 단위 구분, Nsight Systems → Compute(노드 추적 분리).
-4. **CI**: AWS GPU에서 PR마다 ASV.
+## Techniques
+1. **Contact reduction** (`geometry/contact_reduction*.py`): (a) normal bins (faces of a rhombic dodecahedron) × 6 2D-direction extreme points → support polygon, (b) maximum depth per bin, (c) maximum depth per virtual voxel. For mesh-mesh (SDF), a `(shape_a, shape_b, bin_id)`-keyed hash table (`GlobalContactReducer`). Constants in `wp.static`.
+2. **float_flip + atomic_max**: build a mask from the sign bit to turn float → order-preserving uint, (depth|index) uint64 → one `atomic_max` gives the argmax. Atomics only after a pre-read comparison (less contention).
+3. **Performance guide** (`docs/guide/performance.rst`): separate result-preserving from result-changing changes, a baseline run, check NaN, overflow and accuracy, warm-up → sync → batch → sync, no internal host timers, distinguish units, Nsight Systems → Compute (separate node tracing).
+4. **CI**: ASV on every PR on AWS GPUs.
 
-## 출처
+## Sources
 - https://github.com/newton-physics/newton/blob/97fed3200ac90944a790de47b5daa90cb8c784bc/newton/_src/geometry/contact_reduction.py
 - https://github.com/newton-physics/newton/blob/97fed3200ac90944a790de47b5daa90cb8c784bc/newton/_src/geometry/contact_reduction_global.py
 - https://github.com/newton-physics/newton/blob/97fed3200ac90944a790de47b5daa90cb8c784bc/docs/guide/performance.rst

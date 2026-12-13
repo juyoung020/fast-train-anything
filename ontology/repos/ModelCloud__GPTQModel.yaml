@@ -4,12 +4,12 @@ commit: 1165802e35751d3914929233385057207e74079a
 analyzed: 2026-12-12
 domains: [quantization, llm-inference]
 relevance: core
-summary: 보관된 AutoGPTQ 의 후속 활성 저장소. GPTQ·AWQ·QQQ·VPTQ·NVFP4 등 수십 가지 PTQ 를 '루퍼(looper)+프로세서' 구조로 층 단위 실행하고, Marlin·Machete·ExLlamaV2/3·AllSpark 등 추론 커널을 묶는다. GPTQ 내부 열 루프를 CUDA 블록 커널 하나로 융합(eager 와 비트 동일), addmm(out=) 로 임시 버퍼 제거, 열마다 .item() 호출 제거, 이벤트로 순서를 보장하는 작업공간 풀, 장치별 직렬 작업자 풀로 여러 GPU 에 층 복제본 데이터 병렬 보정, 층 출력의 디스크 캐시 등 보정 파이프라인 자체를 빠르게 만드는 코드가 풍부.
+summary: Active successor to the archived AutoGPTQ. Runs dozens of PTQ methods (GPTQ, AWQ, QQQ, VPTQ, NVFP4, etc.) layer by layer with a looper+processor structure, and bundles inference kernels such as Marlin, Machete, ExLlamaV2/3 and AllSpark. Rich in code that speeds up the calibration pipeline itself - fuses the inner GPTQ column loop into one CUDA block kernel (bit-identical to eager), removes temp buffers with addmm(out=), removes per-column .item() calls, an event-ordered workspace pool, data-parallel calibration with layer replicas across GPUs via per-device serial worker pools, and a disk cache for layer outputs.
 speed_claims: []
 techniques:
   - id: fused-gptq-block-kernel
     new: false
-    name: GPTQ 블록 안 열 루프를 CUDA 커널 하나로 — CTA 1개 = 출력 행 1개, 레인 1개 = 열 1개를 레지스터에 두고 피벗 레인이 공유메모리로 오차를 알린 뒤 남은 열이 갱신
+    name: GPTQ inner-block column loop as a single CUDA kernel - 1 CTA = 1 output row, 1 lane = 1 column held in registers, the pivot lane broadcasts the error via shared memory and the remaining columns update
     category: kernel-fusion
     bottlenecks: [launch-overhead, python-overhead, memory-roundtrip]
     evidence:
@@ -24,26 +24,26 @@ techniques:
       __syncthreads();
     effect: null
     pitfalls:
-      - "eager 와 비트 동일하려고 __fdiv_rn/__fmul_rn/__fsub_rn 로 반올림 고정, 호스트는 --fmad=false, NaN 은 torch.clamp 처럼 보존"
-      - "블록 폭(kWidth)이 스레드 수 — 블록당 __syncthreads 2회 x 열 수"
-    training_use: 열마다 작은 텐서 연산을 수백 번 발사하는 순차 갱신 루프는 행 병렬 + 열 직렬 커널 하나로
+      - "Rounding pinned with __fdiv_rn/__fmul_rn/__fsub_rn to be bit-identical to eager, host built with --fmad=false, NaN preserved like torch.clamp"
+      - "Block width (kWidth) equals thread count - 2 __syncthreads per block x number of columns"
+    training_use: A sequential update loop that launches hundreds of small tensor ops per column becomes one row-parallel, column-serial kernel
   - id: fma-control
     new: false
-    name: 융합 커널을 --fmad=false 와 _rn 내장 함수로 빌드해 파이썬 참조 경로와 비트 단위 일치
+    name: Build the fused kernel with --fmad=false and _rn intrinsics so it matches the Python reference path bit for bit
     category: precision
     bottlenecks: [correctness-risk]
     evidence:
       - path: gptqmodel_ext/gptq_block/gptq_block.cu
-        symbol: block_update_kernel (주석 "The host compiles with --fmad=false")
+        symbol: block_update_kernel (comment "The host compiles with --fmad=false")
     excerpt: |
       // Keep the eager column order, round-to-nearest-even and separate
       // multiply/subtract operations. The host compiles with --fmad=false.
     effect: null
     pitfalls: []
-    training_use: 커널 포팅 후 참조와 비트 대조가 필요하면 FMA 축약을 끄고 반올림 모드를 명시
+    training_use: When a ported kernel needs a bitwise check against a reference, disable FMA contraction and set the rounding mode explicitly
   - id: inplace-addmm-no-temp
     new: false
-    name: 블록 오차 전파 W -= E·H 를 torch.addmm(out=W, alpha=-1) 로 — 곱 결과 임시 버퍼(쓰기+읽기) 제거, 행 타일링도 불필요
+    name: Block error propagation W -= E·H as torch.addmm(out=W, alpha=-1) - removes the product temp buffer (write+read), no row tiling needed
     category: memory-layout
     bottlenecks: [memory-roundtrip, memory-capacity]
     evidence:
@@ -54,12 +54,12 @@ techniques:
       # the product never becomes a second full-size buffer. On MPS that is also
       # 1.5x faster than materializing it and subtracting
       torch.addmm(trailing_weight, block_error, trailing_factor, alpha=-1.0, beta=1.0, out=trailing_weight)
-    effect: {claim: "MPS 에서 1.5배", source: gptqmodel/quantization/gptq.py, conditions: "4096 폭 층, 주석"}
+    effect: {claim: "1.5x on MPS", source: gptqmodel/quantization/gptq.py, conditions: "4096-wide layer, code comment"}
     pitfalls: []
-    training_use: 갱신식 A -= B·C 는 out= 누적 GEMM 으로 써서 큰 임시 텐서를 만들지 않는다
+    training_use: Write update rules A -= B·C as an out= accumulating GEMM to avoid large temp tensors
   - id: no-host-sync
     new: false
-    name: 열마다 perm[column].item() (스트림 드레인 + 호스트 블록)을 모듈당 한 번 tolist() 정수 표로 대체
+    name: Replace per-column perm[column].item() (stream drain + host block) with one tolist() integer table per module
     category: launch-sync
     bottlenecks: [host-sync, gpu-idle]
     evidence:
@@ -71,10 +71,10 @@ techniques:
       return [int(source_column) // group_size for source_column in static_group_perm.tolist()]
     effect: null
     pitfalls: []
-    training_use: 루프 안 .item() 은 루프 밖 한 번의 장치 읽기로
+    training_use: Replace an in-loop .item() with a single device read outside the loop
   - id: event-gated-workspace-pool
     new: false
-    name: 장치·dtype 별 작업공간 버퍼 풀 — 반납 시 CUDA 이벤트 기록, 다른 스트림이 재사용 전 wait_event(record_stream 은 수명 연장용일 뿐)
+    name: Per-device/dtype workspace buffer pool - record a CUDA event on release, other streams wait_event before reuse (record_stream only extends lifetime)
     category: memory-layout
     bottlenecks: [memory-capacity, host-sync, lock-contention]
     evidence:
@@ -88,12 +88,12 @@ techniques:
       slot.ready_event.record(stream)
     effect: null
     pitfalls:
-      - "장치별 락은 짧게(슬롯 고르기·반납만), 계산은 락 밖"
-      - "torch.cuda.empty_cache 로는 풀이 쥔 버퍼가 안 풀림 — release_workspace_cache 별도"
-    training_use: 여러 스트림·스레드가 큰 임시 버퍼를 돌려 쓸 때 할당 대신 이벤트 기반 풀로 동기화 없이 재사용
+      - "Per-device lock held briefly (slot pick and release only), compute runs outside the lock"
+      - "torch.cuda.empty_cache does not free buffers held by the pool - separate release_workspace_cache"
+    training_use: When several streams/threads recycle large temp buffers, reuse them through an event-based pool instead of allocating, with no extra synchronization
   - id: per-device-serial-worker-pool
     new: false
-    name: 가속기마다 직렬 작업자 1개(submit_serial)인 장치 스레드 풀 — 층 복제본을 GPU 여러 장에 두고 보정 배치를 데이터 병렬로 순전파, 실패 시 모든 future 드레인
+    name: Device thread pool with one serial worker per accelerator (submit_serial) - layer replicas on several GPUs, calibration batches forwarded data-parallel, all futures drained on failure
     category: thread-sync-reduction
     bottlenecks: [thread-oversubscription, gpu-idle, load-imbalance]
     evidence:
@@ -110,11 +110,11 @@ techniques:
       # Drain every already-submitted worker before propagating the first failure
     effect: null
     pitfalls:
-      - "cuSOLVER 등 라이브러리 핸들은 작업자 스레드에서 워밍업 필요(scripts/repro_cusolver_threadx_warmup.py)"
-    training_use: GPU 마다 스레드 하나만 붙여 과다 스레드·컨텍스트 경합 없이 여러 GPU 를 동시에 채운다(다중 GPU 평가·보정)
+      - "Library handles such as cuSOLVER need warm-up on the worker thread (scripts/repro_cusolver_threadx_warmup.py)"
+    training_use: One thread per GPU fills multiple GPUs concurrently without thread oversubscription or context contention (multi-GPU evaluation/calibration)
   - id: sequential-layer-calibration-offload
     new: false
-    name: 층 단위 보정 + 층 입력/출력 캐시를 디스크 기반 시퀀스로(DiskBackedLayerOutputSequence), 끝난 층은 디스크로 오프로드
+    name: Layer-wise calibration with layer input/output caches as a disk-backed sequence (DiskBackedLayerOutputSequence), finished layers offloaded to disk
     category: memory-saving
     bottlenecks: [memory-capacity]
     evidence:
@@ -125,10 +125,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 보정 데이터가 GPU·RAM 보다 크면 층 출력을 디스크로 흘린다
+    training_use: When calibration data exceeds GPU/RAM, stream layer outputs to disk
   - id: hessian-obs-error-compensation
     new: false
-    name: GPTQ Hessian 누적을 바이트 예산으로 청크 분할(FP32 스테이징 버퍼 재사용), Cholesky 실패 시 감쇠 후보로 복구
+    name: Accumulate the GPTQ Hessian in chunks under a byte budget (reusing an FP32 staging buffer), recover from Cholesky failure with damping candidates
     category: quantization
     bottlenecks: [memory-capacity, ill-conditioning]
     evidence:
@@ -137,20 +137,20 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "같은 누적기에 두 addmm_ 가 동시에 쓰지 않도록 _can_accumulate_into 검사"
-    training_use: 큰 층의 2차 통계는 메모리 예산 청크로 누적하고 분해 실패는 감쇠 증가로 복구
+      - "_can_accumulate_into check so two addmm_ calls never write the same accumulator concurrently"
+    training_use: Accumulate second-order statistics of large layers in memory-budgeted chunks and recover from factorization failure by increasing damping
 verification:
   - kind: bit-determinism
     path: gptqmodel_ext/gptq_block/gptq_block.cu
-    desc: 융합 블록 커널이 eager 경로와 비트 동일하도록 설계(반올림·순서·NaN 처리 고정)
+    desc: Fused block kernel designed to be bit-identical to the eager path (rounding, order, NaN handling pinned)
   - kind: unit
     path: tests/test_threadx.py
-    desc: 장치 스레드 풀 동작 단위 테스트
+    desc: Unit tests for device thread pool behavior
 benchmark_method:
-  - "scripts/benchmark_gptq_block.py: 융합 블록 커널 대 eager 경로 시간"
+  - "scripts/benchmark_gptq_block.py: fused block kernel vs eager path timing"
 anti_patterns:
-  - desc: "열 루프 안 .item() 이 CUDA 스트림을 열마다 드레인(이슈 #5720) — 고친 뒤 정수 표로 대체"
+  - desc: "In-loop .item() in the column loop drains the CUDA stream every column (issue #5720) - fixed by replacing it with an integer table"
     evidence: gptqmodel/quantization/gptq.py
 notes:
-  - "AutoGPTQ/AutoGPTQ 는 2025-04 보관(archived) — 이 저장소가 사실상 후속"
-  - "gptq.py 4,500줄로 MLX·NPU·MPS 경로까지 포함, 학습 일반에 쓸 저수준 요령은 위 항목들"
+  - "AutoGPTQ/AutoGPTQ was archived in 2025-04 - this repo is effectively the successor"
+  - "gptq.py is 4,500 lines including MLX, NPU and MPS paths; the low-level tricks usable for general training are the items above"

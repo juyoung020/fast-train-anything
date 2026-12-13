@@ -1,15 +1,15 @@
-# 이득일 때만 켜는 추측 실행(MTP 초안 + 손익 게이트) (`gated-speculation`)
+# Speculative execution enabled only when profitable (MTP draft + cost-benefit gate) (`gated-speculation`)
 
-- 분류: `speculative-decoding`
-- 병목: `iteration-count`
-- 사용 저장소: 1개
+- Category: `speculative-decoding`
+- Bottleneck: `iteration-count`
+- Repositories: 1
 
-## 사례
+## Cases
 
 ### [JustVugg/colibri](../../analyses/JustVugg__colibri.md)
 
-- 근거: [README.md · Speculation that earns its keep](https://github.com/JustVugg/colibri/blob/3f367b9bd0b426db1856948c0df94219e1b1a0b7/README.md)
-- 효과: claim: Qwen3.6 CUDA 99.7–104.5 → 115.8–120.1 tok/s, 같은 출력; source: README.md; conditions: RTX PRO 4000 등
-- 학습에 쓰는 법: 추정: 학습 루프에서도 결과 동일한 투기적 실행(예 다음 롤아웃 선계산)은 손익을 측정해 조건부로만 켠다.
-- 함정: DeepSeek V4 처럼 초안 비용이 더 크면 끔
+- Evidence: [README.md · Speculation that earns its keep](https://github.com/JustVugg/colibri/blob/3f367b9bd0b426db1856948c0df94219e1b1a0b7/README.md)
+- Effect: claim: Qwen3.6 CUDA 99.7–104.5 → 115.8–120.1 tok/s, identical output; source: README.md; conditions: RTX PRO 4000 etc.
+- Use in training: inferred: in training loops too, result-identical speculative execution (e.g. precomputing the next rollout) should be enabled only conditionally after measuring cost-benefit.
+- Pitfalls: off when draft cost is higher, as with DeepSeek V4
 

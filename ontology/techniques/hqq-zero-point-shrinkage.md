@@ -1,16 +1,18 @@
-# HQQ — 보정 데이터 없이 영점(zero)을 lp(p<1) 노름 축소 연산자 기반 반이차 교대 최적화로 20회 갱신, β 를 κ 배씩 키움 (`hqq-zero-point-shrinkage`)
+# HQQ: calibration-free zero-point update via half-quadratic alternating optimization with lp (p<1) shrinkage, 20 iterations, β scaled by κ (`hqq-zero-point-shrinkage`)
 
-- 분류: `quantization`
-- 병목: `correctness-risk`, `preprocessing-cost`
-- 사용 저장소: 1개
+- Category: `quantization`
+- Bottleneck: `correctness-risk`, `preprocessing-cost`
+- Repositories: 1
 
-## 사례
+Also known as: HQQ — without calibration data, update zero point 20 times via half-quadratic alternating optimization with an lp (p<1) norm shrinkage operator, growing β by κ each step
+
+## Cases
 
 ### [huggingface/optimum-quanto](../../analyses/huggingface__optimum-quanto.md)
 
-- 근거: [optimum/quanto/tensor/optimizers/hqq_optimizer.py · shrink_lp_op / HqqOptimizer.optimize](https://github.com/huggingface/optimum-quanto/blob/d0b252b64a93df68594cf8674818df509737c77b/optimum/quanto/tensor/optimizers/hqq_optimizer.py)
-- 학습에 쓰는 법: 보정 롤아웃 없이 학습 끝난 정책을 즉시 저비트화할 때 데이터 없는 영점 최적화
-- 함정: 반복마다 float(torch.abs(base - base_q).mean()) 로 호스트 동기화 — 대형 모델 양자화 시간 증가(추정)
+- Evidence: [optimum/quanto/tensor/optimizers/hqq_optimizer.py · shrink_lp_op / HqqOptimizer.optimize](https://github.com/huggingface/optimum-quanto/blob/d0b252b64a93df68594cf8674818df509737c77b/optimum/quanto/tensor/optimizers/hqq_optimizer.py)
+- Use in training: Data-free zero-point optimization to immediately low-bit a trained policy without calibration rollouts
+- Pitfalls: Host sync every iteration via float(torch.abs(base - base_q).mean()) — increases quantization time for large models (estimated)
 
 ```
 return torch.sign(x) * torch.nn.functional.relu(

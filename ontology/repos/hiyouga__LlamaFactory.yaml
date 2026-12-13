@@ -4,32 +4,32 @@ commit: 6f0ec85c4aca070985c00aaf9f4984f6d84bc759
 analyzed: 2026-12-12
 domains: [llm-finetuning]
 relevance: partial
-summary: 100여 종 LLM·VLM 통합 파인튜닝 프레임워크(ACL 2024). 자체 커널은 거의 없고 unsloth·Liger·GaLore·APOLLO·BAdam·LoRA+·vLLM 을 설정 하나로 묶는 통합 계층이며, 전처리 단계의 이분 탐색 그리디 냅색 패킹과 샘플 간 주의 차단(neat packing), 체크포인트 입력 CPU 오프로드가 직접 구현돼 있다.
+summary: Unified fine-tuning framework for ~100 LLMs/VLMs (ACL 2024). Almost no custom kernels; an integration layer bundling unsloth, Liger, GaLore, APOLLO, BAdam, LoRA+ and vLLM under one config, with its own greedy knapsack packing via binary search at preprocessing, cross-sample attention blocking (neat packing), and CPU offload of checkpoint inputs.
 speed_claims:
   - quote: "It achieves 117% speed and 50% memory compared with FlashAttention-2"
     source: README.md
     hardware: unknown
     precision: unknown
-    scale: "Llama-2-7B-56k within 24GB (unsloth 장문 학습)"
-    step_definition: "학습 처리량 대비"
+    scale: "Llama-2-7B-56k within 24GB (unsloth long-context training)"
+    step_definition: "vs training throughput"
     value: 1.17
     unit: x
     normalized: null
-    caveats: ["2024-04 뉴스 항목, 세부는 위키 Performance-comparison"]
+    caveats: ["2024-04 news item, details on wiki Performance-comparison"]
   - quote: "It achieves 170% speed in our benchmark"
     source: README.md
     hardware: unknown
     precision: unknown
     scale: "LLaMA·Mistral·Yi LoRA"
-    step_definition: "unsloth 패치 LoRA 학습 속도"
+    step_definition: "unsloth-patched LoRA training speed"
     value: 1.7
     unit: x
     normalized: null
-    caveats: ["2023-12 뉴스 항목"]
+    caveats: ["2023-12 news item"]
 techniques:
   - id: greedy-knapsack-packing-bisect
     new: false
-    name: 전처리에서 길이 정렬 후 이분 탐색으로 남은 용량에 맞는 가장 긴 샘플을 골라 채우는 그리디 냅색 패킹
+    name: Greedy knapsack packing at preprocessing; sort by length, then binary-search the longest sample that fits the remaining capacity
     category: preprocessing-reduction
     bottlenecks: [preprocessing-cost, compute-bound]
     evidence:
@@ -43,11 +43,11 @@ techniques:
       return -1 if index == 0 else (index - 1)
     effect: null
     pitfalls:
-      - 패킹은 데이터셋 전처리(오프라인)에서 한 번 — 학습 중 비용 없음
-    training_use: 학습 전에 시퀀스를 cutoff_len 행으로 미리 묶어 런타임 패딩·정렬을 없앤다
+      - Packing runs once in dataset preprocessing (offline); no cost during training
+    training_use: Pre-pack sequences into cutoff_len rows before training to remove runtime padding/sorting
   - id: neat-packing-segment-ids
     new: false
-    name: 패킹 행의 attention_mask 에 샘플 번호(1,2,3..)를 넣고 cu_seqlens 로 바꿔 샘플 간 주의 차단
+    name: Put sample numbers (1,2,3..) into the packed row's attention_mask and convert to cu_seqlens to block cross-sample attention
     category: data-pipeline
     bottlenecks: [correctness-risk, compute-bound]
     evidence:
@@ -59,11 +59,11 @@ techniques:
       cu_seqlens = F.pad(torch.cumsum(seqlens_in_batch, dim=0, dtype=torch.int32), (1, 0))
     effect: null
     pitfalls:
-      - .item() 과 nonzero 가 매 스텝 호스트 동기화를 일으킴(추정 비용 작음)
-    training_use: 패킹해도 샘플끼리 서로 보지 않게 해 오염 없이 패딩만 제거
+      - .item() and nonzero cause a host sync every step (estimated cost small)
+    training_use: Even when packed, samples do not see each other, removing padding without contamination
   - id: activation-checkpoint-cpu-offload
     new: false
-    name: 체크포인트 층 입력을 non_blocking 으로 CPU 에 저장, 역전파 때 올려 재계산(unsloth 식)
+    name: Store checkpointed layer inputs on CPU with non_blocking and bring them back for recomputation in backward (unsloth style)
     category: memory-saving
     bottlenecks: [activation-memory]
     evidence:
@@ -77,11 +77,11 @@ techniques:
       hidden_states = hidden_states.to("cuda", non_blocking=True).detach()
     effect: null
     pitfalls:
-      - 별도 스트림·고정 메모리 없이 non_blocking 만 써서 실제 겹침은 제한적(추정)
-    training_use: 층 입력만 CPU 에 두어 체크포인트 메모리를 층 수와 무관하게
+      - Uses only non_blocking without a separate stream or pinned memory, so actual overlap is limited (inferred)
+    training_use: Keep only layer inputs on CPU so checkpoint memory is independent of layer count
   - id: loraplus-separate-lr
     new: false
-    name: LoRA+ — B 행렬(와 1차원 파라미터)에 A 보다 lr_ratio 배 큰 학습률
+    name: LoRA+ uses a learning rate lr_ratio times larger for B matrices (and 1D params) than A
     category: optimizer-design
     bottlenecks: [sample-efficiency]
     evidence:
@@ -93,12 +93,12 @@ techniques:
           param_dict["lora_b"].append(param)
     effect: null
     pitfalls:
-      - 임베딩 LoRA B 는 별도 학습률
-    training_use: 같은 스텝 수에서 LoRA 수렴을 빠르게 한다
+      - Embedding LoRA B has a separate learning rate
+    training_use: Faster LoRA convergence for the same step count
 verification: []
 benchmark_method: []
 anti_patterns:
-  - desc: 패킹 경계 계산에 .item() 사용 — 스텝마다 호스트 동기화
+  - desc: .item() used in packing boundary computation; host sync every step
     evidence: src/llamafactory/model/model_utils/packing.py
 notes:
-  - GaLore·APOLLO·BAdam 옵티마이저는 외부 패키지 래핑
+  - GaLore, APOLLO and BAdam optimizers wrap external packages

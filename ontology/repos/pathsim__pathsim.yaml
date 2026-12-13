@@ -4,12 +4,12 @@ commit: 5a76293c7ab3fac14528721a823ecdfb659b6177
 analyzed: 2026-12-12
 domains: [ode-dae, multiphysics]
 relevance: partial
-summary: 파이썬 블록선도 동적 시스템 시뮬레이터. 블록 그래프를 DAG 레벨과 대수 루프로 분리해 루프 닫는 연결에만 Anderson 가속 고정점 반복을 넣고, 적응 ESDIRK/RK·GEAR 솔버, 이벤트, 체크포인트를 제공.
+summary: Python block-diagram dynamic-system simulator. Splits the block graph into DAG levels and algebraic loops, applies Anderson-accelerated fixed-point iteration only to the loop-closing connections, and provides adaptive ESDIRK/RK and GEAR solvers, events and checkpoints.
 speed_claims: []
 techniques:
   - id: dag-level-scheduling
     new: false
-    name: 블록 그래프를 비순환 레벨(깊이)과 대수 루프로 분해해 한 번의 순서 평가
+    name: Decompose the block graph into acyclic levels (depth) and algebraic loops for one ordered evaluation
     category: integrator-solver
     bottlenecks: [iteration-count, algorithmic-complexity]
     evidence:
@@ -20,11 +20,11 @@ techniques:
       components. Computes depths for all blocks and organizes them into levels
     effect: null
     pitfalls:
-      - "루프가 없으면 고정점 반복 없이 레벨 순서 1회 평가로 끝남 - 루프 유무가 비용을 좌우"
-    training_use: 모듈형 시뮬(센서→제어→플랜트)의 평가 순서를 미리 위상정렬해 매 스텝 반복 수렴을 없앤다.
+      - "With no loops it ends with one level-ordered evaluation, no fixed-point iteration - whether loops exist governs the cost"
+    training_use: Topologically sort the evaluation order of a modular sim (sensor -> control -> plant) in advance to remove per-step iterative convergence.
   - id: anderson-acceleration
     new: false
-    name: 대수 루프 닫는 연결(ConnectionBooster)에만 Anderson 가속 고정점 반복
+    name: Anderson-accelerated fixed-point iteration only on the algebraic-loop-closing connection (ConnectionBooster)
     category: convergence-control
     bottlenecks: [iteration-count]
     evidence:
@@ -38,12 +38,12 @@ techniques:
       C, *_ = np.linalg.lstsq(dR.T, _res, rcond=None)
     effect: null
     pitfalls:
-      - "히스토리 m 도달 시 restart 옵션, 특이 시 _singular_step 처리"
-      - "NewtonAnderson 변형으로 야코비안 정보 결합 가능"
-    training_use: 암시적 적분·대수 루프·내부 고정점 반복(예 트림)에 Anderson 가속을 붙여 반복 수를 줄인다.
+      - "restart option when history m is reached, and _singular_step handling when singular"
+      - "Jacobian information can be combined via the NewtonAnderson variant"
+    training_use: Attach Anderson acceleration to implicit integration, algebraic loops and inner fixed-point iterations (e.g., trim) to cut iteration counts.
   - id: adaptive-esdirk-error-control
     new: false
-    name: 내장 오차추정 ESDIRK/RK(DP54·BS32·ESDIRK43 등) 적응 스텝 + 거부 시 되돌리기
+    name: Adaptive steps with built-in error-estimating ESDIRK/RK (DP54, BS32, ESDIRK43, etc.) + rollback on rejection
     category: integrator-solver
     bottlenecks: [iteration-count, numerical-drift]
     evidence:
@@ -54,11 +54,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "적응 스텝은 배치·GPU 병렬과 상충(개체마다 dt 다름) - 학습 환경엔 고정 스텝이 보통 유리"
-    training_use: 강성 서브시스템이 있는 오프라인 데이터 생성은 ESDIRK 적응 스텝으로, 학습 루프 환경은 고정 스텝으로 나눠 쓴다.
+      - "Adaptive steps conflict with batch and GPU parallelism (dt differs per entity) - fixed steps are usually better for training environments"
+    training_use: Use ESDIRK adaptive steps for offline data generation with stiff subsystems and fixed steps for training-loop environments.
   - id: step-checkpoint-restart
     new: false
-    name: 시뮬 상태(블록·이벤트)를 JSON+npz 체크포인트로 저장·복원
+    name: Save and restore sim state (blocks, events) as JSON+npz checkpoints
     category: data-pipeline
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -67,13 +67,13 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "외부 이벤트는 타입+삽입 순서로 키를 매김 - 순서가 바뀌면 복원 불일치"
-    training_use: 긴 워밍업 이후 상태를 저장해 에피소드 리셋 때 재시뮬 없이 복원한다.
+      - "External events are keyed by type + insertion order - changing the order mismatches the restore"
+    training_use: Save the state after a long warmup and restore it at episode reset without re-simulating.
 verification:
   - kind: convergence-order
     path: tests
-    desc: 솔버 차수·이벤트·블록 단위 pytest(추정 - 트리 기준)
+    desc: Solver-order, event and block-level pytest (inferred - by tree)
 benchmark_method: []
 anti_patterns: []
 notes:
-  - 순수 파이썬 블록 단위 객체 호출이라 처리량은 낮다(추정)
+  - Pure-Python per-block object calls, so throughput is low (inferred)

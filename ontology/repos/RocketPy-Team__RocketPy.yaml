@@ -4,22 +4,22 @@ commit: d703905101a7019ef54cc455af28d2dcff6b5dc2
 analyzed: 2026-12-12
 domains: [rocketry, flight-dynamics, ode-dae, surrogate-uq]
 relevance: partial
-summary: 고출력 로켓 6자유도 궤적 시뮬(파이썬, scipy LSODA). 이벤트(낙하산·센서) 시점을 적분 스텝에 맞추지 않고 오버슈트 후 밀집 출력 보간(time_overshoot), 시뮬 인덱스 기반 시드로 병렬 몬테카를로 결과를 워커 수와 무관하게 재현.
+summary: 6-DOF trajectory simulation of high-power rockets (Python, scipy LSODA). Event (parachute, sensor) times are not aligned to integration steps but evaluated by dense-output interpolation after overshoot (time_overshoot), and simulation-index-based seeds reproduce parallel Monte Carlo results independent of worker count.
 speed_claims:
   - quote: "The time steps can overshoot the necessary trigger function evaluation points and then interpolation is used to calculate them and feed the triggers. Can greatly improve run time in some cases."
     source: rocketpy/simulation/flight.py
     hardware: unknown
     precision: fp64
     scale: unknown
-    step_definition: "비행 시뮬 1회"
+    step_definition: "1 flight simulation"
     value: null
     unit: null
     normalized: null
-    caveats: ["docstring 서술, 수치 없음"]
+    caveats: ["Stated in a docstring, no figures"]
 techniques:
   - id: event-overshoot-dense-interp
     new: false
-    name: 이벤트·센서 샘플 시점을 강제 시간 노드로 쪼개지 않고 적응 스텝이 넘어간 뒤 dense_output 보간으로 평가
+    name: Do not split event and sensor sample times into forced time nodes - evaluate by dense_output interpolation after the adaptive step has passed
     category: divergence
     bottlenecks: [iteration-count]
     evidence:
@@ -32,31 +32,31 @@ techniques:
       ...
       interpolator = phase.solver.dense_output()
       self.y_sol = interpolator(self.t)
-    effect: {claim: "일부 경우 실행 시간 크게 개선", source: rocketpy/simulation/flight.py, conditions: "트리거 샘플링이 촘촘할 때"}
+    effect: {claim: "Significantly reduces run time in some cases", source: rocketpy/simulation/flight.py, conditions: "When trigger sampling is dense"}
     pitfalls:
-      - "이벤트 후 상태 변경(낙하산 전개)이 있으면 보간 시점에서 적분을 다시 시작해야 함"
-    training_use: 고주파 센서·제어 샘플이 있는 시뮬에서 적분기 스텝을 샘플 주기에 묶지 않고 보간으로 관측을 만들어 적분 스텝 수를 줄인다.
+      - "If the state changes after an event (parachute deployment), integration must restart at the interpolated time"
+    training_use: In sims with high-frequency sensor and control samples, do not tie integrator steps to the sample period and produce observations by interpolation to reduce the integration step count.
   - id: index-derived-seeding
     new: false
-    name: 시뮬 i 의 난수 시드를 (스터디 시드, 인덱스)에서 유도해 직렬·병렬·워커 수와 무관하게 같은 입력
+    name: Derive sim i's random seed from (study seed, index) so inputs are the same regardless of serial, parallel or worker count
     category: verification
     bottlenecks: [correctness-risk]
     evidence:
       - path: rocketpy/simulation/monte_carlo.py
         symbol: "MonteCarlo.simulate(random_seed), _study_seed, __run_in_parallel"
       - path: tests/unit/simulation/test_monte_carlo_seeding.py
-        symbol: 시드 테스트
+        symbol: seed tests
     excerpt: |
       # No seed per worker any more: every simulation takes its own
       # from its index, so the workers are interchangeable and how
       # many there are does not reach the sampling.
     effect: null
     pitfalls:
-      - "워커별 시드는 워커 수가 바뀌면 결과가 바뀜 — 인덱스 시드로 해결"
-    training_use: 병렬 롤아웃·도메인 랜덤화에서 환경 i 의 시드를 인덱스에서 유도해 GPU/프로세스 수를 바꿔도 같은 실험을 재현한다.
+      - "Per-worker seeds change results when the worker count changes - solved with index seeds"
+    training_use: In parallel rollouts and domain randomization, derive env i's seed from its index so the same experiment reproduces even when the GPU/process count changes.
   - id: resumable-append-log
     new: false
-    name: 몬테카를로 입출력을 행 단위 로그로 쓰고 완료 인덱스를 읽어 중단 지점부터 이어 실행
+    name: Write Monte Carlo inputs/outputs to row-wise logs and read the completed indices to resume from the interruption point
     category: data-pipeline
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -65,11 +65,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "죽은 워커가 인덱스를 잡고 기록 못 한 경우를 로그 대조로 검출"
-    training_use: 긴 평가·데이터 생성 작업을 인덱스 로그로 체크포인트해 중단 후 남은 것만 돈다.
+      - "Cases where a dead worker took an index but failed to record it are detected by log comparison"
+    training_use: Checkpoint long evaluation and data-generation jobs with an index log so only the remainder runs after an interruption.
   - id: async-parallel-trial-workers
     new: false
-    name: 다중 프로세스 생산자 워커가 공유 큐에서 인덱스를 가져가 실행(Manager Lock·Event)
+    name: Multiprocess producer workers take indices from a shared queue and run them (Manager Lock, Event)
     category: cpu-parallel
     bottlenecks: [wallclock-eval-cost, load-imbalance]
     evidence:
@@ -78,11 +78,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "최소 2 워커, cpu_count 초과 시 잘라냄"
-    training_use: 길이가 다른 시뮬을 동적 큐로 나눠 부하를 맞춘다.
+      - "Minimum 2 workers, truncated when cpu_count is exceeded"
+    training_use: Balance load by splitting sims of different lengths through a dynamic queue.
   - id: table-interp-search
     new: false
-    name: 표 함수 보간 인덱스를 스칼라는 bisect, 배열은 searchsorted 로
+    name: Table-function interpolation index with bisect for scalars and searchsorted for arrays
     category: memory-layout
     bottlenecks: [python-overhead]
     evidence:
@@ -91,17 +91,17 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 추력·공력 표 보간에서 스칼라 경로와 벡터 경로를 나눠 파이썬 오버헤드를 줄인다.
+    training_use: Split scalar and vector paths in thrust/aerodynamics table interpolation to reduce Python overhead.
 verification:
   - kind: unit
     path: tests/unit/simulation/
-    desc: "몬테카를로 시드·병렬·워커 종료·완료성 테스트 다수, 비행 시간 노드 테스트"
+    desc: "Many tests for Monte Carlo seeds, parallelism, worker termination and completeness, plus flight time-node tests"
   - kind: reference-parity
     path: tests/integration/simulation/test_flight_comparator_workflow.py
-    desc: 비행 데이터 비교 워크플로
+    desc: Flight-data comparison workflow
 benchmark_method: []
 anti_patterns:
-  - desc: "예전 워커별 시드 방식은 워커 수에 따라 표본이 달라졌음(주석으로 남김)"
+  - desc: "The old per-worker seed approach made samples differ with worker count (left in a comment)"
     evidence: rocketpy/simulation/monte_carlo.py
 notes:
-  - "기본 적분기 LSODA(강성 자동 전환), rtol 1e-6, atol 성분별"
+  - "Default integrator LSODA (automatic stiffness switching), rtol 1e-6, atol per component"

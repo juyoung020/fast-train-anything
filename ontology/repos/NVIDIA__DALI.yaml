@@ -4,36 +4,36 @@ commit: f0763b404c0dcc223d2e4c23c298ee9b489251f0
 analyzed: 2026-12-12
 domains: [data-loading, gpu-kernels]
 relevance: core
-summary: NVIDIA GPU 가속 데이터 로딩·전처리 라이브러리. 디코딩(nvJPEG/nvImageCodec 혼합 백엔드)·리사이즈·정규화·증강을 GPU 연산자 그래프로 옮기고, 비동기 파이프라인 실행기·프리페치 큐(기본 2)·스트림 인지 메모리 풀(핀 메모리·VMM)·버퍼 증가만 하는 재사용·스레드 고정으로 CPU 전처리 병목과 GPU 유휴를 없앤다.
+summary: NVIDIA GPU-accelerated data loading and preprocessing library. Moves decoding (mixed nvJPEG/nvImageCodec backends), resize, normalization and augmentation into a GPU operator graph, and eliminates CPU preprocessing bottlenecks and GPU idle time with an async pipeline executor, a prefetch queue (default 2), stream-aware memory pools (pinned memory, VMM), grow-only buffer reuse and thread pinning.
 speed_claims: []
 techniques:
   - id: gpu-offload-preprocessing
     new: false
-    name: 이미지 디코딩·리사이즈·자르기·정규화·증강을 CPU 에서 GPU 연산자로 옮김(혼합 백엔드 디코더)
+    name: Move image decoding, resize, crop, normalization and augmentation from CPU to GPU operators (mixed-backend decoder)
     category: preprocessing-reduction
     bottlenecks: [preprocessing-cost, dataloader-stall, gpu-idle]
     evidence:
       - path: dali/operators/imgcodec/mixed_decoder.cc
-        symbol: mixed 디코더(호스트 허프만 + GPU IDCT·색 변환)
+        symbol: mixed decoder (host Huffman + GPU IDCT and color conversion)
       - path: dali/kernels/imgproc/resample/bilinear_impl.cuh
         symbol: LinearHorz_Channels
       - path: dali/kernels/slice/slice_flip_normalize_permute_pad_gpu.h
-        symbol: 자르기·뒤집기·정규화·전치·패딩 한 커널
+        symbol: crop, flip, normalize, transpose and pad in one kernel
     excerpt: |
       for (int c = 0; c < channels; c++) {
         float a = __ldg(&in0[c]);
         float b = __ldg(&in1[c]);
-        float tmp = __fmaf_rn(b-a, q, a);    // 선형 보간을 FMA 하나로
+        float tmp = __fmaf_rn(b-a, q, a);    // linear interpolation as a single FMA
         out_row[cx + c] = ConvertSat<Dst>(tmp);
       }
     effect: null
     pitfalls:
-      - 채널 수를 템플릿 상수(static_channels)로 주면 내부 루프가 언롤됨, 동적이면 일반 루프
-      - nvJPEG 혼합 디코더는 자체 스레드를 만들고 항상 고정(affine)
-    training_use: 관측 이미지 전처리(리사이즈·정규화·프레임 스택)는 CPU 대신 GPU 한 커널로 융합해 데이터로더 정체를 없앤다
+      - Passing the channel count as a template constant (static_channels) unrolls the inner loop; a dynamic count uses a generic loop
+      - The nvJPEG mixed decoder creates its own threads and always pins them (affine)
+    training_use: Fuse observation-image preprocessing (resize, normalize, frame stack) into one GPU kernel instead of the CPU to remove dataloader stalls
   - id: fused-preprocess-kernel
     new: false
-    name: 자르기·뒤집기·정규화·채널 전치·패딩을 한 번 읽고 한 번 쓰는 단일 커널로 융합
+    name: Fuse crop, flip, normalize, channel transpose and padding into a single kernel with one read and one write
     category: kernel-fusion
     bottlenecks: [memory-roundtrip, preprocessing-cost]
     evidence:
@@ -41,10 +41,10 @@ techniques:
         symbol: SliceFlipNormalizePermutePadGpu
     effect: null
     pitfalls: []
-    training_use: 학습 직전 정규화·dtype 변환·HWC→CHW 를 별도 연산 대신 하나로 합쳐 메모리 왕복 4회를 1회로
+    training_use: Merge pre-training normalization, dtype conversion and HWC->CHW into one op instead of separate ones, cutting 4 memory round-trips to 1
   - id: async-prefetch-overlap
     new: false
-    name: 파이프라인 실행기가 다음 배치를 미리 계산해 큐(prefetch_queue_depth, 기본 2)에 쌓음
+    name: The pipeline executor precomputes the next batch and queues it (prefetch_queue_depth, default 2)
     category: async-pipelining
     bottlenecks: [dataloader-stall, gpu-idle]
     evidence:
@@ -54,11 +54,11 @@ techniques:
         symbol: Prefetching Queue Depth
     effect: null
     pitfalls:
-      - 큐 깊이를 늘리면 메모리도 그만큼 증가, 배치별 처리 시간 변동이 클 때만 늘림
-    training_use: 데이터 준비와 학습 스텝을 겹치고, 변동이 크면 큐 깊이를 3~4 로
+      - A deeper queue increases memory by the same factor; deepen it only when per-batch processing time varies a lot
+    training_use: Overlap data preparation with the training step, and use a queue depth of 3-4 if variance is large
   - id: grow-only-buffer-reuse
     new: false
-    name: 핀·GPU 버퍼는 모자랄 때만 키우고 줄이지 않음(재할당·장치 동기화 제거), 호스트 버퍼만 축소 임계값
+    name: Pinned and GPU buffers only grow when needed and never shrink (removing reallocation and device sync); only host buffers have a shrink threshold
     category: memory-layout
     bottlenecks: [host-sync, memory-capacity]
     evidence:
@@ -70,11 +70,11 @@ techniques:
       The buffers ... will only grow when the existing buffer is too small
     effect: null
     pitfalls:
-      - 비연속(샘플별) CPU 배치는 최대 샘플 크기 x 배치 수까지 커질 수 있음
-    training_use: 롤아웃·관측 버퍼는 최대 크기로 한 번 잡고 재사용, cudaFree/cudaFreeHost 를 스텝 루프에서 없앤다
+      - Non-contiguous (per-sample) CPU batches can grow up to max sample size x batch count
+    training_use: Allocate rollout/observation buffers once at max size and reuse them, removing cudaFree/cudaFreeHost from the step loop
   - id: stream-aware-memory-pool
     new: false
-    name: 장치 메모리는 CUDA VMM 위 스트림 인지 풀, 핀 메모리는 cudaMallocHost 위 풀, 사전 할당 API
+    name: Device memory uses a stream-aware pool on CUDA VMM, pinned memory uses a pool on cudaMallocHost, plus preallocation APIs
     category: memory-layout
     bottlenecks: [host-sync, memory-capacity]
     evidence:
@@ -84,12 +84,12 @@ techniques:
         symbol: async pool
     effect: null
     pitfalls:
-      - 풀을 끄면 성능이 "극적으로" 떨어진다는 경고, VMM 을 끄면 cudaFree 의 비관적 동기화와 단편화
-      - 풀이 커지는 동안 처리량이 일시 하락 → PreallocateDeviceMemory/PreallocatePinnedMemory
-    training_use: 학습 시작 시 메모리 풀을 미리 할당해 초반 처리량 하락을 없앤다
+      - Warning that turning the pool off degrades performance "dramatically"; turning VMM off brings cudaFree's pessimistic synchronization and fragmentation
+      - Throughput dips temporarily while the pool grows -> PreallocateDeviceMemory/PreallocatePinnedMemory
+    training_use: Preallocate the memory pool at training start to remove the initial throughput dip
   - id: thread-affinity-pinning
     new: false
-    name: 작업 스레드를 지정 CPU(없으면 GPU 에 가까운 nvmlDeviceGetCpuAffinity)에 고정
+    name: Pin worker threads to the given CPU (or, if none, the CPU nearest the GPU via nvmlDeviceGetCpuAffinity)
     category: thread-sync-reduction
     bottlenecks: [thread-oversubscription, cache-miss]
     evidence:
@@ -99,10 +99,10 @@ techniques:
         symbol: ThreadPool
     effect: null
     pitfalls: []
-    training_use: 데이터 로더·env 작업 스레드를 GPU NUMA 노드 코어에 고정하고 수를 코어 수 이하로
+    training_use: Pin data-loader and env worker threads to cores on the GPU's NUMA node and keep their count at or below the core count
   - id: per-op-buffer-presizing
     new: false
-    name: 메모리 통계(enable_memory_stats)로 연산자별 최대 출력 크기를 재고 bytes_per_sample_hint 로 사전 크기 지정
+    name: Measure per-operator max output size with memory statistics (enable_memory_stats) and presize with bytes_per_sample_hint
     category: memory-layout
     bottlenecks: [host-sync]
     evidence:
@@ -110,10 +110,10 @@ techniques:
         symbol: Operator Buffer Presizing
     effect: null
     pitfalls: []
-    training_use: 한 번 실측한 최대 크기로 버퍼를 미리 잡는다
+    training_use: Preallocate buffers at the max size measured once
   - id: auto-stream-assignment
     new: false
-    name: 연산자 그래프를 위상 정렬해 GPU 기여 노드에만 스트림을 배정하고 생산자 스트림을 재사용(동기화 최소화)
+    name: Topologically sort the operator graph, assign streams only to GPU-contributing nodes and reuse producer streams (minimizing synchronization)
     category: launch-sync
     bottlenecks: [host-sync, gpu-idle]
     evidence:
@@ -121,10 +121,10 @@ techniques:
         symbol: StreamAssignment (gpu_contributor, ready stream set)
     effect: null
     pitfalls: []
-    training_use: 여러 GPU 전처리 단계의 스트림·이벤트 수를 그래프 분석으로 줄인다
+    training_use: Reduce stream and event counts of multi-GPU preprocessing stages through graph analysis
   - id: direct-io-gds-chunking
     new: false
-    name: GDS(GPUDirect Storage) 읽기 조각 2MB, O_DIRECT 정렬 4KB 를 2의 거듭제곱으로 조정
+    name: Tune GDS (GPUDirect Storage) read chunk to 2MB and O_DIRECT alignment to 4KB as powers of two
     category: data-pipeline
     bottlenecks: [dataloader-stall, pcie-transfer]
     evidence:
@@ -132,15 +132,15 @@ techniques:
         symbol: Readers fine-tuning (DALI_GDS_CHUNK_SIZE, DALI_ODIRECT_ALIGNMENT)
     effect: null
     pitfalls:
-      - 최적값은 파일 시스템·GDS 버전에 따라 다름
-    training_use: 큰 numpy 데이터셋은 페이지 캐시를 거치지 않는 O_DIRECT/GDS 로 읽는다
+      - The optimal value depends on the file system and GDS version
+    training_use: Read large numpy datasets with O_DIRECT/GDS that bypass the page cache
 verification:
   - kind: unit
     path: dali/pipeline/executor/executor_test.cc
-    desc: 실행기·커널별 gtest(예 block_setup_test, slice_flip_normalize_permute_pad_kernel_test)
+    desc: gtest per executor and kernel (e.g. block_setup_test, slice_flip_normalize_permute_pad_kernel_test)
 benchmark_method:
-  - executor_statistics 로 연산자별 메모리 통계 측정
+  - Measure per-operator memory statistics with executor_statistics
 anti_patterns:
-  - desc: 메모리 풀 끄기(DALI_USE_DEVICE_MEM_POOL=0) — 디버깅용, 성능 급락
+  - desc: Disabling the memory pool (DALI_USE_DEVICE_MEM_POOL=0) - for debugging, throughput collapses
     evidence: docs/advanced_topics_performance_tuning.rst
 notes: []

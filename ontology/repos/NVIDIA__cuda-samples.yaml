@@ -4,12 +4,12 @@ commit: 0ec046d5e99d7214cc8e9fbac2cc1e66f3019878
 analyzed: 2026-12-12
 domains: [gpu-programming, education-reference]
 relevance: partial
-summary: NVIDIA 공식 CUDA 예제 모음. 학습 속도와 직접 관련된 것은 축소 단계별 최적화(reduce0→7), 단일 패스 그리드 축소(threadfence+티켓), 워프 집계 원자연산, 스트림 순서 할당(cudaMallocAsync), CUDA 그래프, 비동기 전역→공유 복사, 텐서코어 WMMA GEMM 예제.
+summary: Collection of NVIDIA official CUDA samples. Those directly relevant to training speed are the stepwise reduction optimizations (reduce0->7), single-pass grid reduction (threadfence + ticket), warp-aggregated atomics, stream-ordered allocation (cudaMallocAsync), CUDA graphs, async global->shared copy, and the tensor-core WMMA GEMM sample.
 speed_claims: []
 techniques:
   - id: warp-shuffle-reduction
     new: false
-    name: 그리드 보폭 루프로 스레드당 여러 원소를 레지스터에 먼저 더하고(reduce6) 워프 내부는 __shfl_down_sync 로 — 공유메모리·__syncthreads 횟수 감소
+    name: Grid-stride loop adds several elements per thread in registers first (reduce6) and uses __shfl_down_sync inside the warp - fewer shared-memory accesses and __syncthreads
     category: thread-sync-reduction
     bottlenecks: [memory-bandwidth, instruction-throughput]
     evidence:
@@ -24,11 +24,11 @@ techniques:
       ...
       mySum += __shfl_down_sync(mask, mySum, offset);
     effect: null
-    pitfalls: [nIsPow2 같은 템플릿 분기로 경계 검사를 컴파일 시간에 제거해야 빠름]
-    training_use: 손실·노름·통계 축소 커널의 기본형
+    pitfalls: [Template branches such as nIsPow2 remove bounds checks at compile time to be fast]
+    training_use: Basic form of loss, norm and statistics reduction kernels
   - id: single-pass-grid-reduction-ticket
     new: false
-    name: 블록마다 부분합 기록 → __threadfence → atomicInc 티켓으로 마지막 블록만 최종 합산 — 두 번째 커널 실행·호스트 동기 제거
+    name: Each block writes a partial sum -> __threadfence -> atomicInc ticket so only the last block does the final sum - no second kernel launch or host sync
     category: thread-sync-reduction
     bottlenecks: [launch-overhead, host-sync]
     evidence:
@@ -39,15 +39,15 @@ techniques:
       unsigned int ticket = atomicInc(&retirementCount, gridDim.x);
       amLast = (ticket == gridDim.x - 1);
       ...
-      if (amLast) { /* 모든 부분합 축소 */ retirementCount = 0; }
+      if (amLast) { /* reduce all partial sums */ retirementCount = 0; }
     effect: null
     pitfalls:
-      - __threadfence 없으면 마지막 블록이 다른 블록 부분합을 못 볼 수 있음
-      - 카운터를 마지막 블록이 0 으로 되돌려야 다음 실행 정상
-    training_use: 그래드 노름·손실 합산을 한 커널로 끝내 실행 수와 동기 감소
+      - Without __threadfence the last block may not see other blocks' partial sums
+      - The last block must reset the counter to 0 for the next run to work
+    training_use: Finish gradient-norm and loss sums in one kernel to reduce launches and syncs
   - id: warp-aggregated-atomics
     new: false
-    name: coalesced_threads() 로 활성 스레드를 모아 대표 하나만 atomicAdd(size) 후 shfl 로 기준값 배포 — 원자연산 수를 워프당 1회로
+    name: coalesced_threads() gathers active threads so only a leader does atomicAdd(size) and broadcasts the base with shfl - one atomic per warp
     category: thread-sync-reduction
     bottlenecks: [lock-contention, instruction-throughput]
     evidence:
@@ -60,10 +60,10 @@ techniques:
       return res + active.thread_rank();
     effect: null
     pitfalls: []
-    training_use: 스트림 압축·가변 길이 출력 버퍼 인덱스 할당(리플레이 버퍼·희소 수집)에서 경합 감소
+    training_use: Less contention in stream compaction and variable-length output-buffer index allocation (replay buffers, sparse gather)
   - id: stream-aware-memory-pool
     new: false
-    name: cudaMallocAsync/cudaFreeAsync 와 메모리 풀(ReleaseThreshold) 로 할당을 스트림 순서에 넣어 장치 전체 동기·OS 할당 비용 제거
+    name: Put allocation into stream order with cudaMallocAsync/cudaFreeAsync and a memory pool (ReleaseThreshold) to remove device-wide sync and OS allocation cost
     category: gpu-residency
     bottlenecks: [host-sync, gpu-idle]
     evidence:
@@ -74,11 +74,11 @@ techniques:
       ...
       checkCudaErrors(cudaFreeAsync(d_a, stream));
     effect: null
-    pitfalls: [풀 해제 임계값을 안 올리면 동기점마다 메모리를 OS 에 돌려줌]
-    training_use: 반복마다 임시 버퍼를 쓰는 커스텀 학습 루프에서 cudaMalloc/cudaFree 동기 제거
+    pitfalls: [Without raising the pool release threshold memory is returned to the OS at every sync point]
+    training_use: Removes cudaMalloc/cudaFree syncs in custom training loops that use temp buffers every iteration
   - id: cuda-graph-capture
     new: false
-    name: 스트림 캡처·명시적 노드 구성으로 커널 묶음을 그래프로 한 번에 실행
+    name: Run a group of kernels at once as a graph via stream capture or explicit node construction
     category: launch-sync
     bottlenecks: [launch-overhead]
     evidence:
@@ -87,10 +87,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 고정 형상 학습 단계 전체를 그래프로
+    training_use: Make a whole fixed-shape training step a graph
   - id: multistage-async-copy-pipeline
     new: false
-    name: memcpy_async/cuda::pipeline 로 전역→공유 복사를 레지스터 거치지 않고 비동기·다단
+    name: Async multi-stage global->shared copy with memcpy_async/cuda::pipeline without going through registers
     category: async-pipelining
     bottlenecks: [memory-bandwidth, register-pressure]
     evidence:
@@ -99,12 +99,12 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: Ampere+ GEMM·컨볼루션의 로드 지연 숨김
+    training_use: Hide load latency in Ampere+ GEMM and convolution
 verification:
   - kind: reference-parity
     path: cpp/2_Concepts_and_Techniques/reduction/reduction.cpp
-    desc: 각 예제가 CPU 기준 결과와 비교해 PASSED/FAILED 출력
+    desc: Each sample compares against CPU reference results and prints PASSED/FAILED
 benchmark_method:
-  - "예제 내부 cudaEvent/타이머로 커널 시간·대역폭 출력"
+  - "Print kernel time and bandwidth with in-sample cudaEvent/timers"
 anti_patterns: []
 notes: []

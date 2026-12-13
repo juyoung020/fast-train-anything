@@ -1,13 +1,15 @@
-# 수학·코드 RL 은 공존 동기, agentic(SWE) RL 은 분리 비동기로 과제별 배치 모드 선택 (`colocated-sync-vs-disaggregated-async`)
+# Choose per-task placement: colocated sync for math/code RL, disaggregated async for agentic (SWE) RL (`colocated-sync-vs-disaggregated-async`)
 
-- 분류: `scheduling-batching`
-- 병목: `gpu-idle`, `tail-latency`
-- 사용 저장소: 1개
+- Category: `scheduling-batching`
+- Bottleneck: `gpu-idle`, `tail-latency`
+- Repositories: 1
 
-## 사례
+Also known as: Choose a placement mode per task - colocated synchronous for math and code RL, separated asynchronous for agentic (SWE) RL
+
+## Cases
 
 ### [ref/zhipu](../../analyses/ref__zhipu.md)
 
-- 근거: [https://arxiv.org/abs/2508.06471 · slime](https://arxiv.org/abs/2508.06471)
-- 학습에 쓰는 법: 환경 지연이 긴 과제만 비동기로.
+- Evidence: [https://arxiv.org/abs/2508.06471 · slime](https://arxiv.org/abs/2508.06471)
+- Use in training: Make only tasks with long environment latency asynchronous.
 

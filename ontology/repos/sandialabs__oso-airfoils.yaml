@@ -4,22 +4,22 @@ commit: e13e09db489caeaeabb33d84bd58042de5fea63f
 analyzed: 2026-12-12
 domains: [aerodynamics, aircraft-design, black-box-optimization]
 relevance: partial
-summary: 풍력 터빈 익형 설계 GA(NSGA-II, MPI) 스크립트와 결과 데이터(파일 3.7만 개). 평가기는 xfoil(고비용) 또는 신경망 대리모델 neuralfoil(저비용) 교체 가능.
+summary: Wind-turbine airfoil design GA (NSGA-II, MPI) scripts and result data (37k files). The evaluator can be swapped between xfoil (high cost) and the neural-network surrogate neuralfoil (low cost).
 speed_claims:
   - quote: "A personal laptop or computer running neuralfoil with N_k=8 and N_pop=200 will finish in roughly 24–48 hours and produce a reasonable result.  Using xfoil requires considerably more cores (128+) to run in a practical time."
     source: runfiles/README.md
-    hardware: "개인 노트북(neuralfoil) / HPC 128+ 코어(xfoil)"
+    hardware: "Personal laptop (neuralfoil) / HPC 128+ cores (xfoil)"
     precision: unknown
     scale: "N_k=8, N_pop=200"
-    step_definition: "GA 최적화 실행 전체"
+    step_definition: "Whole GA optimization run"
     value: null
     unit: null
     normalized: null
-    caveats: ["xfoil 판 시간 미기재, HPC 권장 코어 xfoil ~188 / neuralfoil ~96"]
+    caveats: ["xfoil version time not stated, recommended HPC cores xfoil ~188 / neuralfoil ~96"]
 techniques:
   - id: neural-surrogate-solver-replacement
     new: false
-    name: 고비용 해석기(xfoil)를 학습된 신경망 대리모델(neuralfoil)로 교체해 최적화 평가
+    name: Replace the high-cost solver (xfoil) with a trained neural surrogate (neuralfoil) for optimization evaluation
     category: model-reduction
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -28,13 +28,13 @@ techniques:
       - path: runfiles/README.md
         symbol: "run_nf_*.json vs run_*.json"
     excerpt: null
-    effect: {claim: "neuralfoil 은 노트북에서 24–48 시간, xfoil 은 128+ 코어 필요", source: runfiles/README.md, conditions: "N_k=8, N_pop=200"}
+    effect: {claim: "neuralfoil takes 24-48 hours on a laptop, xfoil needs 128+ cores", source: runfiles/README.md, conditions: "N_k=8, N_pop=200"}
     pitfalls:
-      - "대리모델 최적해는 고충실도로 재검증 필요(추정)"
-    training_use: RL·설계 최적화에서 느린 시뮬을 학습된 대리모델로 바꿔 탐색하고, 최종 후보만 원 시뮬로 확인한다.
+      - "Surrogate optima need re-verification at high fidelity (inferred)"
+    training_use: Search in RL and design optimization by swapping the slow sim for a trained surrogate, and confirm only the final candidates with the original sim.
   - id: mpi-round-robin-population-eval
     new: false
-    name: 개체 i 를 rank = i % size 에 배정해 평가, gather/bcast 로 세대 동기화
+    name: Assign individual i to rank = i % size for evaluation, synchronizing generations with gather/bcast
     category: cpu-parallel
     bottlenecks: [wallclock-eval-cost, load-imbalance]
     evidence:
@@ -46,11 +46,11 @@ techniques:
       resultantPop = comm.bcast(resultantPop, root=0)
     effect: null
     pitfalls:
-      - "정적 라운드로빈 배정은 평가 시간이 들쭉날쭉(xfoil 수렴 실패 등)하면 가장 느린 rank 를 기다림"
-    training_use: 진화형 정책 탐색에서 개체 평가를 MPI rank 에 나눠 뿌린다(평가 시간 편차가 크면 동적 큐가 낫다).
+      - "Static round-robin assignment waits for the slowest rank when evaluation times vary (xfoil convergence failures, etc.)"
+    training_use: In evolutionary policy search, distribute individual evaluations over MPI ranks (a dynamic queue is better if evaluation-time variance is large).
   - id: nsga2-dedup-front-cap
     new: false
-    name: NSGA-II 에서 설계벡터 중복 제거 후 정렬 + 1전선 점유 상한(기본 0.5 N_pop)으로 다양성 붕괴 방지
+    name: In NSGA-II, sort after removing duplicate design vectors + a first-front occupancy cap (default 0.5 N_pop) to prevent diversity collapse
     category: multi-objective
     bottlenecks: [sample-efficiency]
     evidence:
@@ -59,16 +59,16 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "중복 유전자가 1전선에 쌓이면 crowding 만으로 선택되는 퇴화 — 문서에 관찰된 붕괴 사례 기록"
-    training_use: 다목적 진화 탐색(보상 항 가중 등)에서 복제 개체를 제거하고 1전선 비율을 제한해 탐색 다양성을 유지한다.
+      - "When duplicate genes pile up in the first front, selection degenerates to crowding alone - the docs record an observed collapse case"
+    training_use: In multi-objective evolutionary search (e.g., reward-term weights), remove cloned individuals and limit the first-front share to keep search diversity.
 verification:
   - kind: other
     path: runfiles/mpi_wt_objective_test.py
-    desc: 목적함수 MPI 실행 시험 스크립트
+    desc: Objective-function MPI run test script
 benchmark_method: []
 anti_patterns:
-  - desc: "같은 kulfan.py 가 폴더마다 복제(패키지화 안 함, README 가 의도라 명시) — 수정 누락 위험"
+  - desc: "The same kulfan.py is copied per folder (not packaged, stated as intentional in the README) - risk of missed edits"
     evidence: README.md
-  - desc: "원시 결과 3.6만 파일을 저장소에 커밋해 sparse checkout 필요"
+  - desc: "36k raw result files are committed to the repo so a sparse checkout is needed"
     evidence: README.md
 notes: []

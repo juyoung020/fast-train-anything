@@ -1,17 +1,19 @@
-# 함수 호출을 기록해 출력에서 역추적, 래퍼·미사용 연산을 뺀 DAG 로 재실행 (`trace-prune-wrapper-ops`)
+# Record function calls, trace back from outputs, re-execute as a DAG without wrappers and unused ops (`trace-prune-wrapper-ops`)
 
-- 분류: `jit-compilation`
-- 병목: `python-overhead`
-- 사용 저장소: 1개
+- Category: `jit-compilation`
+- Bottleneck: `python-overhead`
+- Repositories: 1
 
-## 사례
+Also known as: Record function calls, backtrack from outputs, and re-execute a DAG without wrappers and unused ops
+
+## Cases
 
 ### [djl11/ivy](../../analyses/djl11__ivy.md)
 
-- 근거: [ivy/tracer/wrapping.py · _wrap_function_for_op_logging](https://github.com/djl11/ivy/blob/82b4d67c8d8af9af7ace1d7a02bac9770b50628e/ivy/tracer/wrapping.py), [ivy/tracer/graph.py · Graph.connect](https://github.com/djl11/ivy/blob/82b4d67c8d8af9af7ace1d7a02bac9770b50628e/ivy/tracer/graph.py), [ivy/tracer/source_gen.py · module](https://github.com/djl11/ivy/blob/82b4d67c8d8af9af7ace1d7a02bac9770b50628e/ivy/tracer/source_gen.py)
-- 학습에 쓰는 법: 다층 래퍼(추상화 레이어)가 있는 환경·정책 코드를 한 번 트레이스해 원시 연산만 남긴 함수로 바꿔 파이썬 오버헤드를 없앤다.
-- 함정: 파이썬 제어 흐름·동적 형상을 완전히 잡지 못함(README Cons)
-- 함정: id(메모리 주소)로 입출력 연결 — 텐서 재사용·인플레이스에 취약(추정)
+- Evidence: [ivy/tracer/wrapping.py · _wrap_function_for_op_logging](https://github.com/djl11/ivy/blob/82b4d67c8d8af9af7ace1d7a02bac9770b50628e/ivy/tracer/wrapping.py), [ivy/tracer/graph.py · Graph.connect](https://github.com/djl11/ivy/blob/82b4d67c8d8af9af7ace1d7a02bac9770b50628e/ivy/tracer/graph.py), [ivy/tracer/source_gen.py · module](https://github.com/djl11/ivy/blob/82b4d67c8d8af9af7ace1d7a02bac9770b50628e/ivy/tracer/source_gen.py)
+- Use in training: Trace env/policy code with multi-layer wrappers (abstraction layers) once into a function of raw ops only, removing Python overhead.
+- Pitfalls: Cannot fully capture Python control flow or dynamic shapes (README Cons)
+- Pitfalls: Links inputs/outputs by id (memory address); fragile with tensor reuse and in-place ops (presumed)
 
 ```
 torch.nn.functional.linear = _wrap_function_for_op_logging(torch.nn.functional.linear, graph)

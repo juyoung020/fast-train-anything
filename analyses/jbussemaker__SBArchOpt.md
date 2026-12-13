@@ -1,36 +1,36 @@
 # jbussemaker/SBArchOpt
 
-- 커밋 `b7870504`, Python, MIT, 별 22. DLR 시스템 아키텍처(계층·혼합 이산) 대리모델 최적화.
-- relevance: partial — 비싼 평가(시뮬·학습)의 HPO/설계 탐색 재료. 수치 가속은 없음.
+- Commit `b7870504`, Python, MIT, 22 stars. Surrogate optimization of DLR system architectures (hierarchical, mixed discrete).
+- relevance: partial: material for HPO/design search with expensive evaluations (simulation, training). No numerical acceleration.
 
-## 속도 주장
-없음.
+## Speed claims
+None.
 
-## 기법
-### 1. 숨은 제약 예측 (`hidden-constraint-pov`)
-- `hc_strategy.py::PredictionHCStrategy` — 랜덤포레스트/GP 분류기로 유효 확률(PoV)을 예측, `min_pov - pov` 부등식 제약(기본 min_pov 0.25) 또는 `1-(1-f)*pov`로 목적 가중.
-- 대안: 거부(Rejection), 최악값 대입(GlobalWorstReplacement).
-- 학습 활용: 발산하는 학습 설정을 미리 피함.
+## Techniques
+### 1. Hidden-constraint prediction (`hidden-constraint-pov`)
+- `hc_strategy.py::PredictionHCStrategy`: predicts the probability of validity (PoV) with a random forest/GP classifier, then either the `min_pov - pov` inequality constraint (default min_pov 0.25) or `1-(1-f)*pov` weights the objective.
+- Alternatives: Rejection, worst-value substitution (GlobalWorstReplacement).
+- Use in training: avoid diverging training configurations in advance.
 
-### 2. 계층 설계벡터 보정·대체 (`hierarchical-x-correction-imputation`)
-- `design_space.py::correct_x/impute_x`, `correction.py::ClosestEagerCorrector`. 비활성 변수를 고정값으로 → 같은 아키텍처 중복 평가 제거. `imputation_ratio`로 계층 정도 측정.
+### 2. Hierarchical design-vector correction and imputation (`hierarchical-x-correction-imputation`)
+- `design_space.py::correct_x/impute_x`, `correction.py::ClosestEagerCorrector`. Inactive variables set to fixed values → removes duplicate evaluation of the same architecture. The degree of hierarchy is measured with `imputation_ratio`.
 
-### 3. KPLS 크리깅 (`kpls-reduced-kriging`)
-- `models.py::get_md_kriging_model` — kpls_n_comp가 차원보다 크면 끔, KPLS면 계층 무시·범주 연속 완화.
+### 3. KPLS Kriging (`kpls-reduced-kriging`)
+- `models.py::get_md_kriging_model`: turned off if kpls_n_comp exceeds the dimension; with KPLS, hierarchy is ignored and categories are relaxed to continuous.
 
-### 4. 앙상블 획득 배치 (`ensemble-acq-pareto-batch`)
-- `infill.py` — 단일목적은 [EI, LCB, PoI], 다목적은 MinimumPoI 두 종을 목적으로 두고 NSGA 생존으로 n_parallel개 선택.
+### 4. Ensemble acquisition batch (`ensemble-acq-pareto-batch`)
+- `infill.py`: [EI, LCB, PoI] for single objective, two MinimumPoI kinds as objectives for multi-objective, and n_parallel points are selected by NSGA survival.
 
-### 5. 저장·재시작, 극단 장벽 (`checkpoint-restart-optimizer`, `failed-eval-penalty-value`)
-- `storage_restart.py::ArchOptEvaluator` — 배치(n_batch)마다 pickle, 실패값 장벽.
+### 5. Saving and restart, extreme barrier (`checkpoint-restart-optimizer`, `failed-eval-penalty-value`)
+- `storage_restart.py::ArchOptEvaluator`: pickle per batch (n_batch), failure-value barrier.
 
-## 검증
-- `sb_arch_opt/tests` 단위 테스트. 성능 측정 없음.
+## Verification
+- `sb_arch_opt/tests` unit tests. No performance measurements.
 
-## 반면교사
-- 실패점 단순 거부는 실패 영역 반복 제안 위험.
+## Anti-patterns
+- Simply rejecting failed points risks repeatedly proposing the failure region.
 
-## 출처
+## Sources
 - https://github.com/jbussemaker/SBArchOpt/blob/b78705044ad45653e5e77d2f0e1dda67581d6096/sb_arch_opt/algo/arch_sbo/hc_strategy.py
 - https://github.com/jbussemaker/SBArchOpt/blob/b78705044ad45653e5e77d2f0e1dda67581d6096/sb_arch_opt/algo/arch_sbo/models.py
 - https://github.com/jbussemaker/SBArchOpt/blob/b78705044ad45653e5e77d2f0e1dda67581d6096/sb_arch_opt/algo/arch_sbo/infill.py

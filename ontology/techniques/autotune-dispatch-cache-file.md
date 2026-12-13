@@ -1,18 +1,18 @@
-# Triton autotune 승자를 공유 파일에 저장해 다음 실행·모든 랭크가 재사용(체크포인트마다 랭크 합집합 기록) (`autotune-dispatch-cache-file`)
+# Save Triton autotune winners to a shared file reused by later runs and all ranks (rank union recorded per checkpoint) (`autotune-dispatch-cache-file`)
 
-- 분류: `autotuning`
-- 병목: `developer-time`, `recompilation`, `straggler`, `wallclock-eval-cost`
-- 사용 저장소: 2개
+- Category: `autotuning`
+- Bottleneck: `developer-time`, `recompilation`, `straggler`, `wallclock-eval-cost`
+- Repositories: 2
 
-다른 이름: GEMM 형태(GemmDesc)별 실측 최적 커널·설정을 캐시에 모아 파일로 내보내고 다음 실행 때 들여와 튜닝 생략
+Also known as: Collect measured best kernel/config per GEMM shape (GemmDesc) in a cache, export to file, import on the next run to skip tuning / Save Triton autotune winners to a shared file reused by the next run and all ranks (union of ranks recorded per checkpoint)
 
-## 사례
+## Cases
 
 ### [InternLM/lmdeploy](../../analyses/InternLM__lmdeploy.md)
 
-- 근거: [src/turbomind/kernels/gemm/dispatch_cache.cu · DispatchCache::Export, DispatchCache::Import, ExportDispatchCache](https://github.com/InternLM/lmdeploy/blob/3ce1cb114fb24ba0c591fc8264f6d3e66c50f3f2/src/turbomind/kernels/gemm/dispatch_cache.cu)
-- 학습에 쓰는 법: 학습 시작 때마다 하는 커널 자동 튜닝 결과를 파일로 저장해 재시작 비용을 없앤다
-- 함정: 형식 헤더·크기 검사로 다른 버전 캐시를 거부(Unsupported dispatch cache format)
+- Evidence: [src/turbomind/kernels/gemm/dispatch_cache.cu · DispatchCache::Export, DispatchCache::Import, ExportDispatchCache](https://github.com/InternLM/lmdeploy/blob/3ce1cb114fb24ba0c591fc8264f6d3e66c50f3f2/src/turbomind/kernels/gemm/dispatch_cache.cu)
+- Use in training: Save kernel autotuning results done at each training start to a file to remove restart cost
+- Pitfalls: format header and size checks reject caches from other versions (Unsupported dispatch cache format)
 
 ```
 std::map<GemmDesc, Flat>   cache_;
@@ -23,9 +23,9 @@ int DispatchCache::Import(std::istream& is)
 
 ### [axolotl-ai-cloud/axolotl](../../analyses/axolotl-ai-cloud__axolotl.md)
 
-- 근거: [src/axolotl/integrations/kernels/README.md · Autotune warm-start cache (autotune_cache_path)](https://github.com/axolotl-ai-cloud/axolotl/blob/7ac782c813ce9c17f1e30ed8bf9a4864ebbf1ee7/src/axolotl/integrations/kernels/README.md), [src/axolotl/integrations/kernels/autotune_cache.py · _autotuners](https://github.com/axolotl-ai-cloud/axolotl/blob/7ac782c813ce9c17f1e30ed8bf9a4864ebbf1ee7/src/axolotl/integrations/kernels/autotune_cache.py)
-- 학습에 쓰는 법: 분산 학습에서 랭크별 autotune 시점 차이가 collective 장벽 대기로 번지는 것을 막는다
-- 함정: 후보 설정 행렬이 바뀌었으면 레코드를 무시해야 함
+- Evidence: [src/axolotl/integrations/kernels/README.md · Autotune warm-start cache (autotune_cache_path)](https://github.com/axolotl-ai-cloud/axolotl/blob/7ac782c813ce9c17f1e30ed8bf9a4864ebbf1ee7/src/axolotl/integrations/kernels/README.md), [src/axolotl/integrations/kernels/autotune_cache.py · _autotuners](https://github.com/axolotl-ai-cloud/axolotl/blob/7ac782c813ce9c17f1e30ed8bf9a4864ebbf1ee7/src/axolotl/integrations/kernels/autotune_cache.py)
+- Use in training: Prevents per-rank autotune timing differences from turning into collective barrier waits in distributed training
+- Pitfalls: Records must be ignored if the candidate config matrix changed
 
 ```
 Under expert parallelism that benchmark lands at different moments on different

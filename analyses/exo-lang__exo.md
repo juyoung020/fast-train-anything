@@ -1,11 +1,11 @@
-# exo-lang/exo — 사용자 스케줄 언어
+# exo-lang/exo — user scheduling language
 
-커밋 `defe17283d15553ca9d6ad70b2e9f4c22ff36ce2`. README·stdlib/scheduling.py 를 읽음. relevance partial(CPU 마이크로 커널 중심).
+Commit `defe17283d15553ca9d6ad70b2e9f4c22ff36ce2`. Read the README and stdlib/scheduling.py. relevance partial (focused on CPU microkernels).
 
-## 기법
-1. **알고리즘·스케줄 분리** (`algorithm-schedule-separation`, 기존).
-2. **사용자 정의 명령어 치환** (`user-defined-instruction-replace`) — 블록을 메모리 종류까지 맞춰 명령어 호출로 치환.
+## Techniques
+1. **Algorithm-schedule separation** (`algorithm-schedule-separation`, existing).
+2. **User-defined instruction replacement** (`user-defined-instruction-replace`): a block is replaced with an instruction call, matching even the memory kind.
 
-## 출처
+## Sources
 - https://github.com/exo-lang/exo/blob/defe17283d15553ca9d6ad70b2e9f4c22ff36ce2/src/exo/stdlib/scheduling.py
 - https://github.com/exo-lang/exo/blob/defe17283d15553ca9d6ad70b2e9f4c22ff36ce2/src/exo/API_scheduling.py

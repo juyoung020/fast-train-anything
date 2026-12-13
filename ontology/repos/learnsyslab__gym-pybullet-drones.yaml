@@ -4,32 +4,32 @@ commit: ec356345fbd9fa43b5495b457dd0f5dd13bcdccb
 analyzed: 2026-12-12
 domains: [rl-env, drone]
 relevance: partial
-summary: PyBullet 기반 쿼드로터 단일·다중 에이전트 Gymnasium 환경(CPU). 지면효과·항력·다운워시 선택 물리, 비전 관측, SB3 학습 예제. 드론마다 파이썬 루프로 힘을 적용하는 구조라 처리량의 반면교사.
+summary: PyBullet-based single/multi-agent quadrotor Gymnasium envs (CPU). Optional ground effect, drag, and downwash physics, vision observations, SB3 training examples. Applies forces per drone in a Python loop, making it a throughput counterexample.
 speed_claims:
-  - quote: "240 Hz, 드론 1대, 비전 없음 15.5x"
-    source: "https://github.com/learnsyslab/gym-pybullet-drones/tree/paper (README, seed 메모 인용)"
+  - quote: "240 Hz, 1 drone, no vision 15.5x"
+    source: "https://github.com/learnsyslab/gym-pybullet-drones/tree/paper (README, cited from seed notes)"
     hardware: "i7-1068NG7 CPU"
     precision: fp64
-    scale: "드론 1대"
-    step_definition: "240 Hz PyBullet 1회"
+    scale: "1 drone"
+    step_definition: "One 240 Hz PyBullet step"
     value: 15.5
     unit: x-realtime
     normalized: {value: 3720, unit: "physics-steps/s", note: "15.5 x 240"}
-    caveats: ["paper 브랜치 수치, main 브랜치 README 에는 표 없음(seed 메모 근거)"]
-  - quote: "240 Hz, 80대 0.8x"
-    source: "https://github.com/learnsyslab/gym-pybullet-drones/tree/paper (README, seed 메모 인용)"
+    caveats: ["paper-branch numbers; main-branch README has no table (per seed notes)"]
+  - quote: "240 Hz, 80 drones 0.8x"
+    source: "https://github.com/learnsyslab/gym-pybullet-drones/tree/paper (README, cited from seed notes)"
     hardware: "i7-1068NG7 CPU"
     precision: fp64
-    scale: "드론 80대"
-    step_definition: "240 Hz PyBullet 1회(80대)"
+    scale: "80 drones"
+    step_definition: "One 240 Hz PyBullet step (80 drones)"
     value: 0.8
     unit: x-realtime
     normalized: {value: 15360, unit: "drone-physics-steps/s", note: "0.8 x 240 x 80"}
-    caveats: ["paper 브랜치 수치"]
+    caveats: ["paper-branch numbers"]
 techniques:
   - id: substeps-in-kernel
     new: false
-    name: 제어 주기당 PYB_STEPS_PER_CTRL 물리 스텝(파이썬 루프)
+    name: PYB_STEPS_PER_CTRL physics steps per control tick (Python loop)
     category: kernel-structure
     bottlenecks: [python-overhead]
     evidence:
@@ -45,12 +45,12 @@ techniques:
               p.stepSimulation(physicsClientId=self.CLIENT)
     effect: null
     pitfalls:
-      - "PYB_FREQ 가 CTRL_FREQ 의 배수여야 함(생성자에서 검사)"
-      - "드론 수 x 하위스텝 x 물리 모드 분기가 전부 파이썬 - 드론 80대에서 실시간 미만"
-    training_use: 제어/물리 주기 분리 구조는 따르되, 개체 루프는 배치 연산 또는 GPU 커널로 바꿔야 한다.
+      - "PYB_FREQ must be a multiple of CTRL_FREQ (checked in constructor)"
+      - "Drone count x substeps x physics-mode branches all in Python - below real time at 80 drones"
+    training_use: Keep the split control/physics rate structure, but replace per-entity loops with batched ops or GPU kernels.
   - id: lazy-auxiliary-compute
     new: false
-    name: 비전 캡처를 별도 주기(IMG_CAPTURE_FREQ)로만, 지면효과·항력·다운워시는 선택 모드
+    name: Vision capture only at its own rate (IMG_CAPTURE_FREQ); ground effect, drag, downwash are optional modes
     category: kernel-structure
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -59,18 +59,18 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "IMG_CAPTURE_FREQ 가 PYB_STEPS_PER_CTRL 배수가 아니면 오류"
-    training_use: 비싼 렌더링·부가 물리는 필요한 주기·모드에서만 켠다.
+      - "Error if IMG_CAPTURE_FREQ is not a multiple of PYB_STEPS_PER_CTRL"
+    training_use: Enable expensive rendering and auxiliary physics only at the rates/modes that need them.
 verification:
   - kind: unit
     path: tests/test_examples.py
-    desc: 예제 실행·공간·리셋·비전 속성 pytest, CI 에서는 total_timesteps 를 1e2 로 줄여 학습 예제 스모크
+    desc: pytest for example runs, spaces, reset, and vision properties; CI shrinks total_timesteps to 1e2 for training-example smoke tests
 benchmark_method:
-  - "step 출력에 시뮬시간/벽시계 배속을 표시(BaseAviary.render: simulation time {:.1f}s@{:d}Hz ({:.2f}x))"
+  - "step output shows sim-time/wall-clock speedup (BaseAviary.render: simulation time {:.1f}s@{:d}Hz ({:.2f}x))"
 anti_patterns:
-  - desc: 드론마다 파이썬에서 PyBullet applyExternalForce 를 반복 호출하는 구조 - 대수 증가에 선형 이상으로 느려짐
+  - desc: Calls PyBullet applyExternalForce from Python per drone - slows down superlinearly with drone count
     evidence: gym_pybullet_drones/envs/BaseAviary.py
-  - desc: 학습 예제가 n_envs=1 로 make_vec_env 사용 - 병렬 수집 미활용
+  - desc: Training example uses make_vec_env with n_envs=1 - no parallel collection
     evidence: gym_pybullet_drones/examples/learn.py
 notes:
-  - seed 메모(work/seed_repo_notes/learnsyslab__gym-pybullet-drones.md) 기반, main 브랜치 코드로 재확인
+  - Based on seed notes (work/seed_repo_notes/learnsyslab__gym-pybullet-drones.md), rechecked against main-branch code

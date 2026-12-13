@@ -4,12 +4,12 @@ commit: 091d508330867de3e77c00c2c1afda14bb6e1219
 analyzed: 2026-12-12
 domains: [distributed-training, llm-training, llm-inference, gpu-kernels]
 relevance: core
-summary: DeepSeek 의 MoE 전문가 병렬(EP) all-to-all(dispatch/combine) 통신 라이브러리 V2.6. NCCL Gin 장치측 API 로 커널 안에서 RDMA put·signal 을 직접 내고, TMA 1D 대량 복사·L1 미할당 비일관 적재·워프 역할 분담·FP8 dispatch·지연 에필로그로 계산과 통신을 겹친다. 커널은 DeepJIT 로 런타임 컴파일하고 스필·로컬메모리 검사 옵션을 둔다.
+summary: DeepSeek MoE expert-parallel (EP) all-to-all (dispatch/combine) communication library V2.6. Issues RDMA puts/signals directly from kernels via the NCCL Gin device-side API and overlaps compute and communication with TMA 1D bulk copies, L1-no-allocate non-coherent loads, warp role specialization, FP8 dispatch and deferred epilogues. Kernels are runtime-compiled with DeepJIT, with spill/local-memory check options.
 speed_claims: []
 techniques:
   - id: gpu-initiated-rdma
     new: false
-    name: CPU 프록시 없이 GPU 커널이 직접 RDMA put·원자 신호를 발행(장치측 통신 API)
+    name: GPU kernels issue RDMA puts and atomic signals directly without a CPU proxy (device-side communication API)
     category: communication-overlap
     bottlenecks: [latency-bound, host-sync, communication]
     evidence:
@@ -21,12 +21,12 @@ techniques:
       gin.put<team_t>(dst_ptr, src_ptr, kNumExpertsPerRank * sizeof(int64_t), i);
     effect: null
     pitfalls:
-      - RDMA 는 Gin(NCCL 2.32.3+) 필요, NVSHMEM 백엔드는 V2.5 에서 완전히 제거됨
-      - 워프를 채널로 보고 QP 를 나눠 씀(get_qp_mode) — QP 공유 모드에 따라 순서 보장이 달라짐
-    training_use: 토큰 라우팅처럼 크기가 데이터에 따라 바뀌는 통신은 호스트 왕복 없이 커널이 직접 보낸다
+      - RDMA requires Gin (NCCL 2.32.3+); the NVSHMEM backend was fully removed in V2.5
+      - Warps act as channels and split QPs (get_qp_mode) — ordering guarantees depend on QP sharing mode
+    training_use: Communication whose size depends on data, like token routing, is sent directly by kernels without host round trips
   - id: tma-cache-hint-evict-first
     new: false
-    name: TMA 1D 대량 비동기 복사(cp.async.bulk) + mbarrier 완료 + L2 캐시 힌트(적재 evict_first, 저장 evict_normal)
+    name: TMA 1D bulk async copy (cp.async.bulk) + mbarrier completion + L2 cache hints (evict_first for loads, evict_normal for stores)
     category: async-pipelining
     bottlenecks: [memory-bandwidth, instruction-throughput, cache-miss]
     evidence:
@@ -40,11 +40,11 @@ techniques:
       "cp.reduce.async.bulk.global.shared::cta.bulk_group.add.f32 [%0], [%1], %2;"
     effect: null
     pitfalls:
-      - TMA 저장 전에 fence.proxy.async.shared::cta 필요(tma_store_fence), Hopper 이상
-    training_use: 토큰·관측 묶음처럼 큰 연속 블록 이동은 스레드별 적재 대신 TMA 한 명령으로, 다시 안 쓸 데이터는 evict_first
+      - fence.proxy.async.shared::cta required before TMA stores (tma_store_fence), Hopper or newer
+    training_use: Move large contiguous blocks like token/observation batches with one TMA instruction instead of per-thread loads; use evict_first for data not reused
   - id: l1-no-allocate-streaming-load
     new: false
-    name: 한 번만 읽는 원격·스트리밍 데이터는 ld.global.nc.L1::no_allocate 로 L1 오염 없이 적재
+    name: Load read-once remote/streaming data with ld.global.nc.L1::no_allocate to avoid L1 pollution
     category: memory-layout
     bottlenecks: [cache-miss, memory-bandwidth]
     evidence:
@@ -55,30 +55,30 @@ techniques:
       asm volatile("ld.acquire.sys.L1::no_allocate.global.u32 %0, [%1];" ...);
     effect: null
     pitfalls:
-      - nc(읽기 전용 경로)는 같은 커널이 그 주소를 쓰면 정의되지 않은 동작 — 다른 GPU 가 쓰는 버퍼에 쓰는 것은 의도적인 비표준 사용
-    training_use: 리플레이 버퍼 표본 추출처럼 한 번 읽고 버리는 대량 적재는 L1 미할당 + 16B 벡터 적재
+      - nc (read-only path) is undefined if the same kernel writes that address — using it on buffers written by other GPUs is deliberate nonstandard use
+    training_use: For read-once bulk loads like replay buffer sampling, use L1 no-allocate + 16B vector loads
   - id: warp-role-specialization
     new: false
-    name: 블록 안 워프를 알림(notify)·전송(dispatch) 역할로 나눠 메타데이터 교환과 본 데이터 전송을 동시에
+    name: Split warps within a block into notify and dispatch roles to exchange metadata and transfer payload concurrently
     category: kernel-structure
     bottlenecks: [latency-bound, low-occupancy]
     evidence:
       - path: deep_ep/include/deep_ep/impls/ep/dispatch.cuh
-        symbol: kNumNotifyWarps / kNumDispatchWarps 분기
+        symbol: kNumNotifyWarps / kNumDispatchWarps branch
     excerpt: |
       // Different warp roles
       if (warp_idx < kNumNotifyWarps) {
-        ... rank_count 계산·prefix sum(ptx::warp_inclusive_sum) 후 put_value
+        ... rank_count computation, prefix sum (ptx::warp_inclusive_sum), then put_value
       } else {
         const int dispatch_warp_idx = warp_idx - kNumNotifyWarps;
         ptx::tma_load_1d(tma_buffer.get_hidden_ptr(), ...);
     effect: null
     pitfalls:
-      - 역할 순서를 바꾸면 thread_idx 계산이 깨진다는 주석
-    training_use: 한 커널 안에서 작은 제어 계산과 큰 데이터 이동을 워프 역할로 갈라 서로 기다리지 않게 한다
+      - Comment warns that reordering roles breaks the thread_idx computation
+    training_use: Split small control computation and large data movement by warp role within one kernel so they do not wait on each other
   - id: analytic-sm-qp-count
     new: false
-    name: 통신 커널이 쓸 SM 수·QP 수를 토폴로지와 통신량으로 해석적으로 계산(자동 튜닝 제거)
+    name: Analytically compute SM and QP counts for communication kernels from topology and volume (no autotuning)
     category: autotuning
     bottlenecks: [developer-time, compute-bound]
     evidence:
@@ -88,11 +88,11 @@ techniques:
         symbol: "Analytical SM & QP count calculation — no more auto-tuning needed"
     effect: null
     pitfalls:
-      - 통신이 SM 을 쓰는 만큼 계산(전문가 GEMM)에 쓸 SM 이 줄어듦 — README 는 EP dispatch/combine 이 SM 을 필요로 한다고 명시
-    training_use: 통신·계산 겹치기에서 통신 커널 SM 몫을 모델로 정해 계산 커널 점유를 보장한다
+      - SMs used by communication reduce SMs for compute (expert GEMM) — README states EP dispatch/combine requires SMs
+    training_use: In comm/compute overlap, model the communication kernel's SM share to guarantee compute-kernel occupancy
   - id: deferred-epilogue-overlap
     new: false
-    name: 통신을 먼저 발행하고 결과가 필요한 지점에서 wait 할 때 에필로그(복사·감산)를 실행
+    name: Issue communication first and run the epilogue (copy, reduction) at wait where results are needed
     category: communication-overlap
     bottlenecks: [communication, host-sync]
     evidence:
@@ -102,12 +102,12 @@ techniques:
         symbol: dispatch copy epilogue
     effect: null
     pitfalls:
-      - 첫 wait 의 반환값을 보관해야 함(이후 wait 는 다시 계산하지 않음)
-      - do_cpu_sync=False 면 출력 용량 전체가 할당되고 일부는 유효하지 않음
-    training_use: 분산 학습에서 통신 호출과 그 결과 사용 사이에 독립 계산을 끼워 넣는 형태로 코드를 배치한다
+      - The first wait's return value must be kept (later waits do not recompute)
+      - With do_cpu_sync=False the full output capacity is allocated and part is invalid
+    training_use: In distributed training, structure code to interleave independent compute between a communication call and use of its result
   - id: low-precision-communication
     new: false
-    name: 통신 페이로드를 FP8(+스케일)로 보내 전송 바이트 절반
+    name: Send communication payload in FP8 (+scales), halving transferred bytes
     category: low-precision-training
     bottlenecks: [communication, network-bandwidth]
     evidence:
@@ -115,11 +115,11 @@ techniques:
         symbol: use_fp8_dispatch / x as tuple [data, scale_factors]
     effect: null
     pitfalls:
-      - combine 은 BF16(옵션 FP32 출력) — 감산 쪽은 정밀도 유지
-    training_use: 대역폭이 병목인 통신은 블록 스케일 FP8/BF16 로 보내고 감산은 고정밀로 한다
+      - combine is BF16 (optional FP32 output) — the reduction side keeps precision
+    training_use: Send bandwidth-bound communication in block-scaled FP8/BF16 and reduce in high precision
   - id: nvrtc-runtime-cache
     new: false
-    name: 통신 커널을 런타임 JIT(DeepJIT) 컴파일 + 디스크 캐시, 스필·로컬메모리 있는 커널 거부 옵션
+    name: Runtime JIT (DeepJIT) compile of communication kernels + disk cache; option to reject kernels with spills/local memory
     category: codegen
     bottlenecks: [recompilation, register-pressure]
     evidence:
@@ -129,16 +129,16 @@ techniques:
         symbol: EP_JIT_CHECK_NO_SPILLS / EP_JIT_CHECK_NO_LOCAL_MEMORY / EP_JIT_CACHE_DIR
     effect: null
     pitfalls: []
-    training_use: 템플릿 상수(전문가 수·hidden 크기)를 박은 커널을 런타임 컴파일하고 스필 0 을 CI 조건으로 둔다
+    training_use: Runtime-compile kernels with baked template constants (expert count, hidden size) and make zero spills a CI condition
 verification:
   - kind: unit
     path: tests/ep/test_ep.py
-    desc: dispatch/combine 결과 대조 및 버킷·엔그램·PP 별 시험 스크립트, 다중 노드는 같은 스크립트를 노드마다 실행
+    desc: dispatch/combine result checks and test scripts per bucket, engram and PP; multi-node runs the same script on each node
 benchmark_method:
-  - 내부 프로파일러가 반복 전 장벽과 지연을 넣고 측정(EP_DISABLE_BARRIER_PROFILING 로 끔), Nsight 사용 시 EP_USE_NVIDIA_TOOLS
+  - The internal profiler inserts a barrier and delay before iterations (disable with EP_DISABLE_BARRIER_PROFILING); EP_USE_NVIDIA_TOOLS when using Nsight
 anti_patterns:
-  - desc: PyTorch 텐서와 통신 버퍼 사이 복사 — README 는 이 복사를 없애 일반 커널의 SM 사용을 크게 줄였다고 설명
+  - desc: Copies between PyTorch tensors and communication buffers — README says removing this copy greatly reduced SM usage of regular kernels
     evidence: README.md
 notes:
-  - README 는 IB 적응 라우팅 상시 사용, 최대 대역폭 작업에서 혼잡 제어 끄기, NIC PCI_ATOMIC_MODE 설정을 권장
-  - 추정:소비자 GPU(PCIe, NVLink 없음)에서는 대부분 쓸 수 없고, 설계 원리(장치측 통신·TMA·워프 역할)만 참고
+  - README recommends always-on IB adaptive routing, disabling congestion control for max-bandwidth jobs, and setting NIC PCI_ATOMIC_MODE
+  - Estimate - mostly unusable on consumer GPUs (PCIe, no NVLink); only the design principles (device-side communication, TMA, warp roles) are useful

@@ -4,12 +4,12 @@ commit: 3b9ed9e6de41490a876c88776989b355aa645c10
 analyzed: 2026-12-12
 domains: [gpu-simulation, physics-engine, robotics, rl-env]
 relevance: core
-summary: 강체(MuJoCo 호환)·MPM·SPH·FEM·PBD 솔버를 Taichi 계열 DSL(quadrants, qd)로 쓴 범용 로봇 시뮬레이터. 강체 제약 솔버는 레지스터 타일 Cholesky, 공유메모리 압축 하삼각 타일, 서브그룹 협력 커널, 컴파일 상수 설정(RigidConfig)으로 GPU 한 장에서 수천 env를 돌린다.
+summary: General-purpose robot simulator with rigid (MuJoCo-compatible), MPM, SPH, FEM and PBD solvers written in a Taichi-family DSL (quadrants, qd). The rigid constraint solver runs thousands of envs on one GPU via register-tile Cholesky, packed lower-triangular tiles in shared memory, subgroup-cooperative kernels and compile-time config (RigidConfig).
 speed_claims: []
 techniques:
   - id: register-tiled-cholesky
     new: false
-    name: 레인 16/32개 레지스터 타일로 블록 left-looking Cholesky, 공유메모리에 하삼각만 압축 저장
+    name: Blocked left-looking Cholesky with 16/32-lane register tiles, storing only the packed lower triangle in shared memory
     category: linear-algebra
     bottlenecks: [latency-bound, memory-capacity, register-pressure]
     evidence:
@@ -20,18 +20,18 @@ techniques:
       - path: genesis/engine/solvers/rigid/constraint/solver.py
         symbol: func_island_factor_solve (blocked left-looking Cholesky in sh_L)
     excerpt: |
-      return 16 if (n_dofs <= 16 or 32 < n_dofs <= 48) else 32   # 놀 레인 최소화
-      # 하삼각 블록만 위아래로 쌓고, 뱅크 충돌 피하려 열 1개 패딩
+      return 16 if (n_dofs <= 16 or 32 < n_dofs <= 48) else 32   # minimize idle lanes
+      # stack only lower-triangular blocks, pad 1 column to avoid bank conflicts
       return int(n_blocks*(n_blocks+1)//2*n_rows), int(n_rows + 1)
       L_kk.cholesky_(0.0); L_kk.solve_triangular_(L_ik)
     effect: null
     pitfalls:
-      - 마지막 크기 등급을 넘는 섬(island)은 전역 메모리 경로로 떨어짐 — 그 경로는 필요할 때만 컴파일
-      - pivot 이 EPS*max(H_ii,EPS) 아래면 부분 분해를 버리고 대각 이동을 키워 최대 12회 재시도(바닥값 대체 금지)
-    training_use: 관절 수십 개 로봇의 Newton 풀이에서 env당 한 워프가 질량·헤시안 분해를 공유메모리에서 끝냄
+      - islands beyond the last size class fall to the global-memory path — that path compiled only when needed
+      - if pivot falls below EPS*max(H_ii,EPS), discard the partial factorization and retry up to 12 times with a larger diagonal shift (no floor-value substitution)
+    training_use: In Newton solves for robots with tens of joints, one warp per env finishes mass/Hessian factorization in shared memory
   - id: smem-row-padding
     new: false
-    name: 공유메모리 2차원 타일에 열 1개 패딩해 뱅크 충돌 제거
+    name: Pad 1 column in 2D shared-memory tiles to remove bank conflicts
     category: memory-layout
     bottlenecks: [memory-bandwidth, latency-bound]
     evidence:
@@ -40,10 +40,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 열 방향 읽기가 있는 작은 행렬 타일은 (n, n+1) 로 잡는다
+    training_use: Allocate small matrix tiles with column-wise reads as (n, n+1)
   - id: lane-distributed-triangular-solve
     new: false
-    name: 레인 tid가 tid+i*TILE 행을 레지스터에 들고, 행 j 소유 레인이 풀고 브로드캐스트하는 열 지향 전진·후진 대입
+    name: Column-oriented forward/back substitution where lane tid holds rows tid+i*TILE in registers and the lane owning row j solves and broadcasts
     category: registers-occupancy
     bottlenecks: [latency-bound, memory-roundtrip]
     evidence:
@@ -51,16 +51,16 @@ techniques:
         symbol: func_island_factor_solve (Column-oriented substitutions on registers)
     excerpt: |
       N_DOFS_PER_LANE = qd.static((max_dofs + TILE_DIM - 1) // TILE_DIM)
-      x = qd.Vector.zero(gs.qd_float, N_DOFS_PER_LANE)   # 레지스터 배열
+      x = qd.Vector.zero(gs.qd_float, N_DOFS_PER_LANE)   # register array
       x_j = su.qd_lane_vector_get(x, j_d_, TILE_DIM) / sh_L[r, c]
       x[i] = x[i] - sh_L[r2, c2] * x_j
     effect: null
     pitfalls:
-      - 대입은 본질적으로 순차라 지연 위주 — 스텝당 브로드캐스트 1번 + 보유 행당 FMA 1번이 하한
-    training_use: 작은 삼각 풀이를 공유메모리 왕복 없이 워프 레지스터에서
+      - substitution is inherently sequential and latency-bound — lower bound is 1 broadcast per step + 1 FMA per held row
+    training_use: Small triangular solves in warp registers without shared-memory round trips
   - id: compile-time-branching
     new: false
-    name: RigidConfig 필드를 qd.static으로 커널에 박아 마찰 종류·섬 구조·배치 여부 분기를 제거
+    name: Bake RigidConfig fields into kernels via qd.static to remove branches on friction type, island structure and batching
     category: divergence
     bottlenecks: [branch-divergence, register-pressure]
     evidence:
@@ -70,14 +70,14 @@ techniques:
         symbol: _func_add_contact_row (qd.static(rigid_config.enable_torsional_friction))
     excerpt: |
       if qd.static(rigid_config.is_single_island):
-          n_dofs = constraint_state.nt_H.shape[1]   # 컴파일러가 아는 상수 → 루프 횟수 고정
+          n_dofs = constraint_state.nt_H.shape[1]   # constant known to the compiler → fixed loop count
     effect: null
     pitfalls:
-      - 설정 조합마다 컴파일 → fastcache=True 디스크 캐시로 보완
-    training_use: 학습 동안 바뀌지 않는 장면 속성(섬 1개, 마찰 모델)을 상수로 넣어 루프·분기 제거
+      - compiles per config combo → mitigated by fastcache=True disk cache
+    training_use: Bake scene properties fixed during training (single island, friction model) as constants to remove loops and branches
   - id: soa-layout
     new: false
-    name: 필드 마지막 축이 ENVS (env 축이 가장 빠르게 변함), 협력 커널용 배열만 env-first
+    name: Last field axis is ENVS (env axis varies fastest); only arrays for cooperative kernels are env-first
     category: memory-layout
     bottlenecks: [uncoalesced-access]
     evidence:
@@ -88,11 +88,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - 스레드=env 커널과 블록=env 협력 커널은 서로 반대 레이아웃을 원함 — 라벨(COOPERATIVE)로 배열별 선택
-    training_use: 스레드 하나가 env 하나면 env 축을 가장 안쪽에, 블록 하나가 env 하나면 env 축을 바깥에
+      - thread=env kernels and block=env cooperative kernels want opposite layouts — chosen per array via a label (COOPERATIVE)
+    training_use: If one thread is one env put the env axis innermost; if one block is one env put it outermost
   - id: shared-model-params-unbatched
     new: false
-    name: env마다 같은 모델 상수(링크·DOF 정보)는 env 축 없이 한 벌만 저장, 도메인 랜덤화 때만 배치
+    name: Store model constants identical across envs (link/DOF info) once without an env axis; batch only for domain randomization
     category: memory-layout
     bottlenecks: [memory-bandwidth, cache-miss]
     evidence:
@@ -102,10 +102,10 @@ techniques:
       I_la = [i_la, i_b] if qd.static(rigid_config.batch_links_info) else i_la
     effect: null
     pitfalls: []
-    training_use: 랜덤화 안 하는 물리 파라미터는 모든 env가 같은 캐시 줄을 읽게
+    training_use: Let all envs read the same cache line for non-randomized physics parameters
   - id: tree-level-parallel-sweep
     new: false
-    name: 운동학 트리를 레벨별로 훑어 env당 레인 8개가 한 레벨의 링크를 병렬 처리
+    name: Sweep the kinematic tree level by level, with 8 lanes per env processing one level's links in parallel
     category: kernel-structure
     bottlenecks: [latency-bound, load-imbalance]
     evidence:
@@ -116,11 +116,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - 좁은 레벨은 레인이 놀고 넓은 레벨은 직렬화 — 블록당 4 env 로 절충(주석)
-    training_use: FK/역동역학의 부모→자식 순차 의존을 레벨 단위 병렬로
+      - narrow levels idle lanes and wide levels serialize — compromise of 4 envs per block (comment)
+    training_use: Turn the parent→child sequential dependency of FK/inverse dynamics into level-wise parallelism
   - id: per-entity-early-exit
     new: false
-    name: 속도가 연속 10스텝 임계 이하인 링크는 hibernation(계산 생략)
+    name: Links below a velocity threshold for 10 consecutive steps hibernate (computation skipped)
     category: divergence
     bottlenecks: [algorithmic-complexity]
     evidence:
@@ -129,26 +129,26 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - 미분 모드에선 꺼짐(반복 기록이 모든 링크를 요구)
-    training_use: 물체가 많이 쉬는 조작 장면에서 정지 물체 연산 생략
+      - off in differentiable mode (iteration recording needs all links)
+    training_use: Skip computation of resting objects in manipulation scenes where many objects are idle
   - id: measure-warmup-batch-sync
     new: false
-    name: 1스텝+sync로 CUDA 초기화를 먼저 끝낸 뒤 20초 워밍업, 5초 기록, 앞뒤 sync
+    name: Finish CUDA init first with 1 step+sync, then 20 s warmup, 5 s recording, sync before and after
     category: measurement
     bottlenecks: [measurement-error]
     evidence:
       - path: tests/benchmarks/test_rigid.py
         symbol: run_benchmark
     excerpt: |
-      step_fn(); qd.sync()      # 지연 모듈 로드·SASS JIT 를 워밍업 시간 밖으로
+      step_fn(); qd.sync()      # keep lazy module load and SASS JIT out of warmup time
       ... elif time_elapsed > meta.duration_warmup: qd.sync(); time_start = time.time()
       runtime_fps = int(num_steps * max(n_envs, 1) / time_elapsed)
-    effect: {claim: "이 처리 전에는 g1_fall 에서 50% 넘는 가짜 runtime_fps 회귀가 간헐적으로 보였다", source: tests/benchmarks/test_rigid.py, conditions: "클러스터 벤치"}
+    effect: {claim: "before this fix, g1_fall intermittently showed spurious runtime_fps regressions over 50%", source: tests/benchmarks/test_rigid.py, conditions: "cluster bench"}
     pitfalls: []
-    training_use: 학습 처리량 측정 시 콜드스타트(첫 5초 느린 스텝)를 워밍업에 흡수
+    training_use: Absorb cold start (slow steps in the first 5 s) into warmup when measuring training throughput
   - id: commit-pinned-bench-options
     new: false
-    name: 커밋 타임스탬프별로 옵션을 바꿔 과거 릴리스와 같은 장면을 재현하는 벤치
+    name: Bench that switches options by commit timestamp to reproduce the same scene as past releases
     category: measurement
     bottlenecks: [measurement-error]
     evidence:
@@ -157,19 +157,19 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 기본값이 바뀌어도 성능 추이 그래프가 같은 작업을 비교하도록
+    training_use: Keep performance trend graphs comparing the same work even when defaults change
 verification:
   - kind: ci-perf-gate
     path: tests/benchmarks/test_rigid.py
-    desc: compile_time·runtime_fps·realtime_factor를 기록, wandb 표로 업로드(tests/upload_benchmarks_table_to_wandb.py)
+    desc: records compile_time, runtime_fps and realtime_factor, uploads as a wandb table (tests/upload_benchmarks_table_to_wandb.py)
   - kind: reference-parity
     path: genesis/engine/solvers/rigid/constraint/solver.py
-    desc: enable_mujoco_compatibility 모드로 MuJoCo 기준과 대조(주석에 기준 엔진과 다른 부분 FIXME로 명시)
+    desc: compares against MuJoCo reference in enable_mujoco_compatibility mode (differences from the reference engine marked FIXME in comments)
 benchmark_method:
-  - "runtime_fps = 기록 구간 스텝 수 × n_envs / 시간, realtime_factor = fps × dt"
-  - "go2, anymal, g1_fall(2% env 매 스텝 리셋+접근자), double_smplx(318 DOF 자기충돌), shadow hand 큐브"
+  - "runtime_fps = steps in recording window × n_envs / time, realtime_factor = fps × dt"
+  - "go2, anymal, g1_fall (2% of envs reset every step + accessors), double_smplx (318 DOF self-collision), shadow hand cube"
 anti_patterns:
-  - desc: 첫 커널 launch 의 CUDA 컨텍스트·SASS JIT 시간이 워밍업 예산을 먹어 기록 구간이 콜드스타트를 재던 문제
+  - desc: CUDA context and SASS JIT time of the first kernel launch ate the warmup budget, so the recording window measured cold start
     evidence: tests/benchmarks/test_rigid.py
 notes:
-  - "README에는 이제 처리량 수치가 없다(과거 '43만 배 실시간' 류 주장은 현재 README에서 확인 안 됨)"
+  - "README no longer has throughput numbers (past '430,000x realtime' style claims not found in current README)"

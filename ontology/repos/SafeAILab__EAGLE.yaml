@@ -4,24 +4,24 @@ commit: cb7e0841fe0c206c6ed74a197ad5e2a1f13f5a2b
 analyzed: 2026-12-12
 domains: [llm-inference, llm-finetuning]
 relevance: core
-summary: EAGLE-1/2/3 투기 디코딩 참조 구현. 목표 모델의 상위 은닉 특징(EAGLE-3 은 저·중·고층 특징 융합)을 입력으로 받는 1층짜리 초안 헤드가 토큰 트리를 만들고, EAGLE-2 는 초안 신뢰도(누적 로그확률)로 트리를 동적으로 넓혀 상위 total_tokens 개만 남긴 뒤 트리 어텐션 마스크로 목표 모델이 한 번에 검증한다. 분포 무손실.
+summary: Reference implementation of EAGLE-1/2/3 speculative decoding. A 1-layer draft head that takes the target model's upper hidden features (EAGLE-3 fuses low/mid/high-layer features) builds a token tree; EAGLE-2 dynamically widens the tree by draft confidence (cumulative log-probability), keeps only the top total_tokens, and the target model verifies all at once with a tree attention mask. Lossless in distribution.
 speed_claims:
   - quote: "EAGLE-3 is: 5.6 faster than vanilla decoding (13B)."
     source: README.md
     hardware: unknown
     precision: fp16
     scale: "Vicuna 13B"
-    step_definition: "생성 토큰/초 대비 일반 자기회귀 디코딩"
+    step_definition: "Generated tokens/s relative to ordinary autoregressive decoding"
     value: 5.6
     unit: x
     normalized: null
-    caveats: ["README 이미지 기준, 하드웨어는 EAGLE-1 수치에 대해 2x RTX 3090 으로 명시"]
+    caveats: ["Based on README images, hardware stated as 2x RTX 3090 for the EAGLE-1 figures"]
   - quote: "3x faster than vanilla decoding (13B)."
     source: README.md
     hardware: 2x RTX 3090
     precision: fp16
     scale: "Vicuna 13B"
-    step_definition: "EAGLE-1 대 일반 디코딩"
+    step_definition: "EAGLE-1 vs ordinary decoding"
     value: 3
     unit: x
     normalized: null
@@ -29,22 +29,22 @@ speed_claims:
 techniques:
   - id: feature-level-draft-head
     new: false
-    name: 초안 모델을 따로 두지 않고 목표 모델 은닉 특징(+직전 토큰 임베딩)에서 다음 특징을 외삽하는 1층 헤드로 초안 생성, lm_head·임베딩은 목표 모델 것 공유
+    name: Generate drafts with a 1-layer head that extrapolates the next feature from the target model's hidden features (+ previous-token embedding) without a separate draft model, sharing the target model's lm_head and embedding
     category: speculative-decoding
     bottlenecks: [latency-bound, memory-bandwidth]
     evidence:
       - path: eagle/model/cnets.py
         symbol: Model.forward, Model.topK_genrate
     effect:
-      claim: "EAGLE-1 13B 일반 디코딩 대비 3배, Medusa 대비 1.6배"
+      claim: "EAGLE-1 13B 3x vs ordinary decoding, 1.6x vs Medusa"
       source: README.md
       conditions: "2x RTX 3090, fp16, Vicuna 13B"
     pitfalls:
-      - 초안 어휘를 줄이면(draft_vocab_size) d2t 매핑으로 목표 어휘 id 로 되돌려야 한다
-    training_use: 롤아웃 생성 지연이 큰 RL 에서 정책의 은닉 특징으로 학습한 가벼운 헤드를 초안으로 쓴다(정책 업데이트 때 헤드도 갱신 필요)
+      - If the draft vocabulary is reduced (draft_vocab_size), it must be mapped back to target vocabulary ids through the d2t mapping
+    training_use: In RL with large rollout-generation latency, use a lightweight head trained on the policy's hidden features as the draft (the head must be updated whenever the policy is updated)
   - id: dynamic-draft-tree
     new: false
-    name: 깊이마다 누적 로그확률 상위 top_k 가지만 확장하고, 마지막에 전체 후보 중 상위 total_tokens 개만 남겨 트리 어텐션 마스크로 한 번에 검증
+    name: At each depth expand only the top_k branches by cumulative log-probability, finally keep only the top total_tokens of all candidates and verify them at once with a tree attention mask
     category: speculative-decoding
     bottlenecks: [latency-bound, compute-bound]
     evidence:
@@ -60,16 +60,16 @@ techniques:
       ...
       top_scores = torch.topk(scores_list, total_tokens, dim=-1)
     effect:
-      claim: "EAGLE-2 일반 디코딩 대비 4배, EAGLE-1 대비 1.4배"
+      claim: "EAGLE-2 4x vs ordinary decoding, 1.4x vs EAGLE-1"
       source: README.md
       conditions: "Vicuna 13B"
     pitfalls:
-      - 수락 길이는 cumprod(posterior_mask) 합의 최대 — 가장 긴 수락 경로 하나만 채택
-      - total_tokens(기본 63)·depth(5)·top_k(8)가 GPU 여유 계산량과 맞아야 한다(배치가 크면 이득 감소)
-    training_use: 검증 한 번에 여러 후보 경로를 넣어 수락 길이 기대값을 키운다 — 큰 배치 학습형 롤아웃에서는 효과가 줄어드는지 측정
+      - Accepted length is the max of the cumprod(posterior_mask) sum - only the single longest accepted path is adopted
+      - total_tokens (default 63), depth (5) and top_k (8) must match the GPU's spare compute (gain diminishes with large batches)
+    training_use: Put several candidate paths into one verification to raise expected accepted length - measure whether the effect shrinks in large-batch training-style rollouts
   - id: fixed-capacity-buffers
     new: false
-    name: KV 캐시를 최대 길이로 미리 할당하고 길이 텐서로 관리, 수락된 토큰 KV 만 copy_ 로 앞당김
+    name: Preallocate the KV cache at max length and manage it with a length tensor, advancing only accepted-token KV with copy_
     category: memory-layout
     bottlenecks: [memory-roundtrip, launch-overhead]
     evidence:
@@ -79,15 +79,15 @@ techniques:
       dst.copy_(tgt, non_blocking=True)
     effect: null
     pitfalls: []
-    training_use: 동적 cat 대신 사전 할당 + 제자리 복사
+    training_use: Preallocation + in-place copy instead of dynamic cat
 verification:
   - kind: other
     path: eagle/evaluation/speed.py
-    desc: 기준 디코딩과 EAGLE 디코딩의 토큰/초 비를 계산(같은 질문 집합 MT-bench 류)
+    desc: Compute the tokens/s ratio of baseline decoding and EAGLE decoding (same question set, MT-bench style)
 benchmark_method:
-  - gen_baseline_answer_* 와 gen_ea_answer_* 로 같은 질문에 대해 생성, speed.py 로 토큰 수/시간 비율 계산
+  - Generate for the same questions with gen_baseline_answer_* and gen_ea_answer_*, compute token count/time ratio with speed.py
 anti_patterns:
-  - desc: 트리 마스크를 mask_index.tolist() 후 파이썬 루프로 CPU 에서 만든다 — 매 스텝 호스트 동기화와 파이썬 후처리(참조 구현의 한계, vLLM·SGLang 은 GPU 커널로 대체)
+  - desc: Builds the tree mask on the CPU with mask_index.tolist() then a Python loop - host sync and Python post-processing every step (limitation of the reference implementation, replaced by GPU kernels in vLLM and SGLang)
     evidence: eagle/model/cnets.py
 notes:
-  - 추정: 참조 구현은 배치 1 기준이라 서빙 엔진(vLLM·SGLang·TensorRT-LLM)에 통합된 구현을 실제로 쓴다.
+  - Inferred - the reference implementation is batch-1, so the implementation integrated into serving engines (vLLM, SGLang, TensorRT-LLM) is what is actually used.

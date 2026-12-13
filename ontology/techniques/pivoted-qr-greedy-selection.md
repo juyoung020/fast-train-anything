@@ -1,17 +1,17 @@
-# 열 피벗 QR 한 번으로 센서(행) 순위를 탐욕 선택 (`pivoted-qr-greedy-selection`)
+# Greedy sensor (row) ranking with a single column-pivoted QR (`pivoted-qr-greedy-selection`)
 
-- 분류: `algo-selection`
-- 병목: `algorithmic-complexity`
-- 사용 저장소: 1개
+- Category: `algo-selection`
+- Bottleneck: `algorithmic-complexity`
+- Repositories: 1
 
-## 사례
+## Cases
 
 ### [dynamicslab/pysensors](../../analyses/dynamicslab__pysensors.md)
 
-- 근거: [pysensors/optimizers/_qr.py · QR.fit (scipy qr(basis.T, pivoting=True) → pivots_)](https://github.com/dynamicslab/pysensors/blob/65400cd12e2f2b79e8a24d16852dd1371c14aa4e/pysensors/optimizers/_qr.py), [pysensors/optimizers/_ccqr.py · CCQR.fit / qr_reflector (argmax norm(r[:,i]) - costs[i])](https://github.com/dynamicslab/pysensors/blob/65400cd12e2f2b79e8a24d16852dd1371c14aa4e/pysensors/optimizers/_ccqr.py)
-- 학습에 쓰는 법: 관측 차원 축소(어떤 상태·센서를 정책 입력으로 쓸지)를 조합 탐색 대신 QR 피벗 한 번으로 고른다.
-- 함정: CCQR 는 순수 파이썬 루프 Householder — LAPACK 피벗 QR 보다 훨씬 느림(추정)
-- 함정: n_features > n_samples 면 앞 n_samples 개만 순위 보장
+- Evidence: [pysensors/optimizers/_qr.py · QR.fit (scipy qr(basis.T, pivoting=True) → pivots_)](https://github.com/dynamicslab/pysensors/blob/65400cd12e2f2b79e8a24d16852dd1371c14aa4e/pysensors/optimizers/_qr.py), [pysensors/optimizers/_ccqr.py · CCQR.fit / qr_reflector (argmax norm(r[:,i]) - costs[i])](https://github.com/dynamicslab/pysensors/blob/65400cd12e2f2b79e8a24d16852dd1371c14aa4e/pysensors/optimizers/_ccqr.py)
+- Use in training: Pick observation reduction (which states/sensors feed the policy) with one QR pivot pass instead of combinatorial search.
+- Pitfalls: CCQR is a pure Python loop Householder — much slower than LAPACK pivoted QR (estimate)
+- Pitfalls: If n_features > n_samples, ranking is guaranteed only for the first n_samples
 
 ```
 for j in range(k):

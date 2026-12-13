@@ -4,12 +4,12 @@ commit: ca6274826acda36fc87c9f40218a8819318ff6bb
 analyzed: 2026-12-12
 domains: [llm-inference, ml-compiler, edge-deploy, quantization]
 relevance: core
-summary: TVM(Relax/TIR) 컴파일러로 LLM 을 CUDA·Metal·Vulkan·WebGPU·모바일용 바이너리로 만드는 범용 배포 엔진. 그래프 단계 융합(역양자화+matmul+원소별, add+RMSNorm) → TIR 하강 → dlight 기본 스케줄 → 작은 배치 GEMV 특수화 → 정적 메모리 계획·CUDA Graph 재작성까지 한 파이프라인이며, 서빙 엔진은 문법 기반 jump-forward 디코딩·EAGLE 투기 디코딩을 지원한다.
+summary: General deployment engine that builds LLMs into binaries for CUDA, Metal, Vulkan, WebGPU and mobile with the TVM (Relax/TIR) compiler. One pipeline covers graph-level fusion (dequantize+matmul+elementwise, add+RMSNorm) -> TIR lowering -> dlight default schedules -> small-batch GEMV specialization -> static memory planning and CUDA Graph rewriting, and the serving engine supports grammar-based jump-forward decoding and EAGLE speculative decoding.
 speed_claims: []
 techniques:
   - id: fused-dequant-mma-gemm
     new: false
-    name: 역양자화를 별도 커널로 풀지 않고 matmul(과 뒤따르는 원소별 연산)의 입력 적재 단계에 융합하는 컴파일러 패스
+    name: A compiler pass that fuses dequantization into the input-load stage of matmul (and the elementwise ops after it) instead of running it as a separate kernel
     category: kernel-fusion
     bottlenecks: [memory-roundtrip, memory-bandwidth]
     evidence:
@@ -21,11 +21,11 @@ techniques:
       """A compiler pass that fuses dequantize + matmul + elementwise."""
     effect: null
     pitfalls:
-      - 임베딩 take·transpose 처럼 matmul 이 아닌 소비자도 따로 패스가 필요(FuseDequantizeTake/Transpose)
-    training_use: 양자화 정책 추론에서 fp16 가중치를 전역 메모리에 다시 쓰지 않게 역양자화를 GEMM 적재에 붙인다
+      - Consumers other than matmul, like embedding take and transpose, need their own passes (FuseDequantizeTake/Transpose)
+    training_use: In quantized policy inference, attach dequantization to the GEMM load so fp16 weights are not written back to global memory
   - id: shape-range-kernel-dispatch
     new: false
-    name: 대칭 변수(배치) 범위별로 다른 스케줄(배치 2·4 GEMV, 그 이상 Matmul)을 생성해 커널 안 스레드 불변 If 로 분기
+    name: Generate different schedules per symbolic-variable (batch) range (GEMV for batch 2 and 4, Matmul above that) and branch with a thread-invariant If inside the kernel
     category: codegen
     bottlenecks: [tensor-core-underuse, low-occupancy]
     evidence:
@@ -40,12 +40,12 @@ techniques:
           low_batch_funcs[i].body, ...
     effect: null
     pitfalls:
-      - 분기 조건은 스레드 불변이어야 워프 분기가 없다(gpu_thread_invariant)
-      - 대칭 변수가 정확히 하나일 때만 적용
-    training_use: 배치 크기가 1~8 로 작은 평가·디코드와 큰 학습 배치를 한 커널 소스에서 서로 다른 스케줄로 처리
+      - The branch condition must be thread-invariant so there is no warp divergence (gpu_thread_invariant)
+      - Applied only when there is exactly one symbolic variable
+    training_use: Handle small-batch (1-8) evaluation/decode and large training batches with different schedules from one kernel source
   - id: offline-memory-plan
     new: false
-    name: 컴파일 시 정적 블록 메모리 계획(StaticPlanBlockMemory)·전역 버퍼 할당 끌어올리기·마지막 사용 후 해제
+    name: Compile-time static block memory planning (StaticPlanBlockMemory), hoisting global buffer allocations, and freeing after last use
     category: memory-layout
     bottlenecks: [memory-capacity, launch-overhead]
     evidence:
@@ -55,11 +55,11 @@ techniques:
         symbol: AttachMetadataWithMemoryUsage
     effect: null
     pitfalls:
-      - 동적 형태는 상한(심볼 범위)을 알아야 정적 계획 가능
-    training_use: 스텝 루프의 중간 버퍼를 컴파일 시 계획해 매 스텝 할당을 없애고 CUDA Graph 녹화가 가능하게 한다
+      - Dynamic shapes need a known upper bound (symbol range) for static planning
+    training_use: Plan the intermediate buffers of the step loop at compile time to remove per-step allocation and make CUDA Graph recording possible
   - id: padded-shape-bucket-cudagraph
     new: false
-    name: RewriteCUDAGraph 로 정적 부분을 그래프로 묶고 심볼릭 캡처 힌트로 형태별 그래프
+    name: Bundle static parts into graphs with RewriteCUDAGraph and a per-shape graph via symbolic capture hints
     category: launch-sync
     bottlenecks: [launch-overhead]
     evidence:
@@ -67,10 +67,10 @@ techniques:
         symbol: RewriteCUDAGraph, AttachCUDAGraphSymbolicCaptureHints, AttachCUDAGraphAllocInitFunc
     effect: null
     pitfalls: []
-    training_use: 컴파일러가 그래프 가능 구간을 자동으로 찾아 묶는다
+    training_use: The compiler automatically finds and bundles graphable regions
   - id: chunked-vocab-logsumexp
     new: false
-    name: 큰 어휘 softmax 를 청크별 (sum, max) 후 재축약하는 2단 softmax_with_temperature
+    name: Two-stage softmax_with_temperature that reduces a large-vocabulary softmax by per-chunk (sum, max) and then re-reduces
     category: postprocessing-reduction
     bottlenecks: [postprocessing-cost, low-occupancy]
     evidence:
@@ -80,10 +80,10 @@ techniques:
       """Rewrites one-shot softmax into two-stage softmax."""
     effect: null
     pitfalls: []
-    training_use: 배치가 작고 어휘가 큰 샘플링 softmax 는 어휘 축을 쪼개 여러 블록이 나눠 계산
+    training_use: For sampling softmax with a small batch and large vocabulary, split the vocabulary axis so several blocks share the computation
   - id: jump-forward-decoding
     new: false
-    name: 문법 상태가 다음 문자열을 유일하게 정하면 모델 디코드 없이 바로 붙이고, 경계 토큰은 재토큰화로 롤백
+    name: If the grammar state uniquely determines the next string, append it without a model decode, with boundary tokens rolled back by re-tokenization
     category: speculative-decoding
     bottlenecks: [latency-bound, postprocessing-cost]
     evidence:
@@ -96,17 +96,17 @@ techniques:
       // Commit new tokens (kv cache is handled in the next decode)
     effect: null
     pitfalls:
-      - 다른 토큰의 접두사인 마지막 토큰은 다음 디코드에서 롤백되며 분포를 흐리므로 빼고 붙인다(주석)
-      - logprob 를 요청하면 적용 안 함
-    training_use: JSON·함수 호출 형식 행동을 내는 에이전트 RL 롤아웃에서 형식이 강제하는 토큰을 모델 호출 없이 채운다
+      - The last token, which is a prefix of another token, is rolled back at the next decode and blurs the distribution, so it is left out when appending (comment)
+      - Not applied when logprob is requested
+    training_use: In agent RL rollouts producing JSON or function-call formatted actions, fill format-forced tokens without a model call
 verification:
   - kind: unit
     path: tests/python/compiler_pass/test_fuse_ft_dequantize_matmul_epilogue.py
-    desc: 역양자화 에필로그 융합 패스 전후 IR 비교
+    desc: IR comparison before and after the dequantization-epilogue fusion pass
   - kind: unit
     path: tests/python/compiler_pass/test_softmax_with_temperature.py
-    desc: 2단 softmax 결과 검증
+    desc: Verify the two-stage softmax results
 benchmark_method: []
 anti_patterns: []
 notes:
-  - 기본 스케줄(dlight)은 손튜닝 커널보다 느릴 수 있어 cuBLAS·Triton·FlashInfer 디스패치 패스(BLASDispatch, DispatchTritonKernel)를 둔다.
+  - The default schedule (dlight) can be slower than hand-tuned kernels, so dispatch passes to cuBLAS, Triton and FlashInfer (BLASDispatch, DispatchTritonKernel) are provided.

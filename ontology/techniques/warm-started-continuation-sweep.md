@@ -1,16 +1,18 @@
-# T2 양력계수 스윕에서 직전 수렴 받음각을 초기 추정으로 재사용하고 최초 실패 시 냉시동 재시도 없이 경계 구간만 세분화 (`warm-started-continuation-sweep`)
+# In T2 lift-coefficient sweeps reuse the last converged angle of attack as initial guess and on first failure refine only the boundary interval without cold restart (`warm-started-continuation-sweep`)
 
-- 분류: `warm-start-continuation`
-- 병목: `iteration-count`, `wallclock-eval-cost`
-- 사용 저장소: 1개
+- Category: `warm-start-continuation`
+- Bottleneck: `iteration-count`, `wallclock-eval-cost`
+- Repositories: 1
 
-## 사례
+Also known as: In T2 lift-coefficient sweeps, reuse the previous converged AoA as initial guess and on first failure refine only the boundary interval without cold restarts
+
+## Cases
 
 ### [jxjo/AirfoilEditor](../../analyses/jxjo__AirfoilEditor.md)
 
-- 근거: [airfoileditor/model/nf_driver.py · Neuralfoil_Evaluator._predict_T2](https://github.com/jxjo/AirfoilEditor/blob/6d3686e499452650c194cd26fd0f8ab1e43eb36b/airfoileditor/model/nf_driver.py)
-- 학습에 쓰는 법: 파라메트릭 스윕이나 순차 트림에서 인접 해를 초기값으로 잇고, 수렴 불가 영역을 감지하면 즉시 중단해 낭비 평가를 막는다.
-- 함정: 비단조 곡선(실속 이후)에서는 최초 실패 중단 정책이 물리적 cl_max를 약간 과소평가할 수 있음
+- Evidence: [airfoileditor/model/nf_driver.py · Neuralfoil_Evaluator._predict_T2](https://github.com/jxjo/AirfoilEditor/blob/6d3686e499452650c194cd26fd0f8ab1e43eb36b/airfoileditor/model/nf_driver.py)
+- Use in training: In parametric sweeps or sequential trims, chain neighboring solutions as initial values and stop immediately on detecting non-convergent regions to avoid wasted evaluations.
+- Pitfalls: On non-monotonic curves (post-stall), the stop-at-first-failure policy can slightly underestimate physical cl_max
 
 ```
 for cl_target in cl_targets:

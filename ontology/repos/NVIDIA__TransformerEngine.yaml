@@ -4,12 +4,12 @@ commit: 4885d2cd3ad9074230e30abdb618a3aaedd57a48
 analyzed: 2026-12-12
 domains: [llm-training, quantization, gpu-kernels, distributed-training]
 relevance: core
-summary: NVIDIA 의 FP8/FP4 저정밀 학습 라이브러리(PyTorch·JAX). 이 기록은 저정밀 '레시피' 부분 중심 — 텐서별 지연 스케일링(amax 이력), 현재 스케일링, 블록 FP8, MXFP8(32원소·E8M0 스케일), NVFP4(16원소 E4M3 + 텐서 FP32 2단 스케일, 가중치 16x16 2D 블록, 기울기 확률적 반올림, 16x16 무작위 아다마르). 양자화+전치를 TMA·mbarrier 파이프라인 커널 하나로, 모든 텐서 amax 를 이어 붙여 all-reduce 1회 + 융합 갱신 커널 1회, 마이크로배치 간 FP8 가중치 캐시.
+summary: NVIDIA's FP8/FP4 low-precision training library (PyTorch, JAX). This record focuses on the low-precision 'recipes' - per-tensor delayed scaling (amax history), current scaling, block FP8, MXFP8 (32 elements, E8M0 scale), NVFP4 (16-element E4M3 + tensor FP32 two-level scale, 16x16 2D weight blocks, stochastic rounding of gradients, 16x16 random Hadamard). Quantization+transpose in one TMA/mbarrier pipelined kernel, all tensors' amax concatenated for 1 all-reduce + 1 fused update kernel, and an FP8 weight cache across microbatches.
 speed_claims: []
 techniques:
   - id: fp8-delayed-scaling
     new: false
-    name: 텐서별 amax 이력(기본 1024)을 굴려 max/most_recent 로 다음 스텝 스케일 결정 — scale = (FP8_MAX/amax)/2^margin, 모든 텐서를 커널 1회(bulk)로 갱신
+    name: Roll a per-tensor amax history (default 1024) and decide the next step's scale by max/most_recent - scale = (FP8_MAX/amax)/2^margin, all tensors updated in one bulk kernel
     category: low-precision-training
     bottlenecks: [numerical-drift, launch-overhead]
     evidence:
@@ -25,13 +25,13 @@ techniques:
       // When the amax is too tiny that the scale becoming infinite in FP32, we set the scale to the max value of FP32.
     effect: null
     pitfalls:
-      - "HYBRID 형식 = 순전파 E4M3(max 448), 역전파 E5M2 — 기울기는 범위가 더 필요"
-      - "커널 파라미터를 상수 메모리 한도(32KB, 구버전 4KB)에 맞춰 텐서 묶음 단위로 나눠 발사"
-      - "amax 가 너무 작아 scale 이 inf 가 되면 FP32 최대값으로 고정"
-    training_use: FP8 학습 기본형. 스텝 내 동기화 없이 이전 스텝 통계로 스케일을 정해 GPU 를 멈추지 않는다
+      - "HYBRID format = E4M3 forward (max 448), E5M2 backward - gradients need more range"
+      - "Kernel parameters are split into tensor groups and launched to fit the constant-memory limit (32KB, 4KB in old versions)"
+      - "If amax is so small that scale becomes inf, clamp to the FP32 max"
+    training_use: Basic form of FP8 training. Sets scales from previous-step statistics with no in-step sync, so the GPU never stalls
   - id: batched-amax-reduction
     new: false
-    name: 모든 FP8 텐서의 amax 를 전역 버퍼에 모아 torch.cat 후 all-reduce(MAX) 1회 + 융합 amax·scale 갱신 커널 1회
+    name: Collect all FP8 tensors' amax in a global buffer, torch.cat, then 1 all-reduce (MAX) + 1 fused amax/scale update kernel
     category: thread-sync-reduction
     bottlenecks: [communication, launch-overhead, host-sync]
     evidence:
@@ -45,12 +45,12 @@ techniques:
           qstate.global_scale_buffer[buffer_key], recipe.amax_compute_algo, ...)
     effect: null
     pitfalls:
-      - "reduce_amax=True 면 한 autocast 안에서 같은 모듈을 두 번 호출하면 안 됨"
-      - "amax_compute_algo 를 사용자 함수로 주면 융합 경로 대신 느린 비융합 경로(NVTE_UNFUSED_FP8_UPDATE)"
-    training_use: 층마다 작은 all-reduce·작은 커널을 내는 통계 동기화(정규화 통계·amax·보상 정규화)는 한 버퍼로 묶어 1회로
+      - "With reduce_amax=True, the same module must not be called twice within one autocast"
+      - "If amax_compute_algo is a user function, it takes the slow unfused path (NVTE_UNFUSED_FP8_UPDATE) instead of the fused one"
+    training_use: Bundle statistics syncs that issue small all-reduces and small kernels per layer (normalization stats, amax, reward normalization) into one buffer and one call
   - id: mxfp8-block-scaled-training
     new: false
-    name: MXFP8 — 연속 32원소마다 E8M0(2의 거듭제곱) 스케일, 행·열 방향 양자화본을 모두 고정밀 입력에서 직접 만들어 이중 양자화 오차 방지
+    name: MXFP8 - E8M0 (power-of-two) scale per 32 contiguous elements, both row-wise and column-wise quantized copies made directly from the high-precision input to avoid double-quantization error
     category: low-precision-training
     bottlenecks: [numerical-drift, tensor-core-underuse]
     evidence:
@@ -64,12 +64,12 @@ techniques:
       ... during the quantization both versions are computed from the high precision input
     effect: null
     pitfalls:
-      - "행방향 양자화본을 전치해 열방향으로 쓰면 수치가 달라짐 — 전치본도 원본에서 따로 양자화"
-      - "스케일 텐서는 GEMM 이 요구하는 스위즐 배치(swizzle.cuh)로 재배열 필요"
-    training_use: Blackwell 급에서 텐서별 스케일보다 이상치에 강한 블록 스케일 FP8 학습
+      - "Transposing the row-wise quantized copy for column-wise use changes the numbers - quantize the transposed copy separately from the original"
+      - "Scale tensors must be rearranged to the swizzled layout the GEMM requires (swizzle.cuh)"
+    training_use: Block-scaled FP8 training more robust to outliers than per-tensor scaling on Blackwell-class hardware
   - id: nvfp4-two-level-block-scaling
     new: false
-    name: NVFP4 — 16원소 블록 E4M3 스케일 + 텐서 FP32 전역 스케일 2단, 가중치는 16x16 2D 블록 스케일(전치해도 같은 스케일)
+    name: "NVFP4 - two levels: 16-element block E4M3 scale + tensor FP32 global scale; weights use 16x16 2D block scales (same scale when transposed)"
     category: low-precision-training
     bottlenecks: [numerical-drift, memory-bandwidth]
     evidence:
@@ -83,11 +83,11 @@ techniques:
       - For weight tensors a variant of the NVFP4 quantization is used, where a single scaling factor is shared by a 2D block of 16x16 elements.
     effect: null
     pitfalls:
-      - "4over6(블록마다 4·6 매핑 후보 중 오차 작은 쪽)는 RL·후학습용, RHT 와 함께 쓰는 사전학습 경로는 미구현"
-    training_use: FP4 학습·RL 후학습에서 가중치 2D 블록 스케일로 순·역전파 가중치 일관성 유지
+      - "4over6 (per block, pick the lower-error of the 4 and 6 mapping candidates) is for RL/post-training; the pretraining path used with RHT is not implemented"
+    training_use: In FP4 training and RL post-training, keep forward/backward weights consistent with 2D block scales on weights
   - id: stochastic-rounding
     new: false
-    name: 기울기 FP4 양자화에 Philox 난수 비트로 확률적 반올림 — 반올림 편향 제거
+    name: Stochastic rounding of FP4 gradient quantization with Philox random bits - removes rounding bias
     category: low-precision-training
     bottlenecks: [numerical-drift]
     evidence:
@@ -100,12 +100,12 @@ techniques:
       const uint32_t rbits = rbits_arr[rnd_idx++];
     effect: null
     pitfalls:
-      - "Philox 라운드 수를 빌드 상수(NVTE_BUILD_NUM_PHILOX_ROUNDS)로 줄여 비용 조절 — 난수 품질과 교환"
-      - "uint4 하나로 난수 4개를 뽑아 돌려씀(rnd_idx)"
-    training_use: 저정밀 기울기·옵티마이저 상태 갱신에서 작은 갱신이 반올림으로 사라지는 문제를 막는다
+      - "Reduce cost by lowering the Philox round count via a build constant (NVTE_BUILD_NUM_PHILOX_ROUNDS) - traded against random-number quality"
+      - "One uint4 yields 4 random numbers that are reused in turn (rnd_idx)"
+    training_use: Prevents small updates from vanishing through rounding in low-precision gradient and optimizer-state updates
   - id: hadamard-rotation-incoherence
     new: false
-    name: NVFP4 입력·기울기 양자화 전 16x16 무작위 아다마르 변환으로 이상치 평탄화(양자화와 융합한 RHT-cast-swizzle 커널)
+    name: Flatten outliers with a 16x16 random Hadamard transform before NVFP4 input/gradient quantization (RHT-cast-swizzle kernel fused with quantization)
     category: low-precision-training
     bottlenecks: [numerical-drift]
     evidence:
@@ -116,10 +116,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 저정밀 학습에서도 회전은 양자화 커널에 융합하면 거의 공짜
+    training_use: Even in low-precision training, rotation is nearly free when fused into the quantization kernel
   - id: fused-quantize-transpose-kernel
     new: false
-    name: 고정밀 입력을 한 번만 읽어 amax·행방향·열방향(전치) 양자화본과 스케일을 커널 하나에서 — TMA 대량 복사 + mbarrier 다중 버퍼
+    name: Read the high-precision input once and produce amax, row-wise and column-wise (transposed) quantized copies and scales in a single kernel - TMA bulk copy + mbarrier multi-buffering
     category: kernel-fusion
     bottlenecks: [memory-roundtrip, memory-bandwidth, preprocessing-cost]
     evidence:
@@ -133,11 +133,11 @@ techniques:
       ptx::cp_async_bulk_tensor_2d_global_to_shared(...)
     effect: null
     pitfalls:
-      - "TMA 공유메모리 정렬(TMA_SHMEM_ALIGNMENT)을 맞추지 않으면 실패"
-    training_use: 저정밀 학습의 양자화 전처리를 별도 커널 여러 개 대신 1회 읽기로 끝내 GEMM 사이 GPU 유휴·메모리 왕복 제거
+      - "Fails unless the TMA shared-memory alignment (TMA_SHMEM_ALIGNMENT) is satisfied"
+    training_use: Finish quantization preprocessing for low-precision training with one read instead of several separate kernels, removing GPU idle time and memory round-trips between GEMMs
   - id: fp8-weight-cast-cache-microbatch
     new: false
-    name: 기울기 누적 마이크로배치 중 첫 마이크로배치에서만 가중치를 FP8 로 양자화하고 나머지는 캐시 재사용(is_first_microbatch)
+    name: During gradient-accumulation microbatches, quantize weights to FP8 only on the first microbatch and reuse the cache for the rest (is_first_microbatch)
     category: preprocessing-reduction
     bottlenecks: [preprocessing-cost, memory-bandwidth]
     evidence:
@@ -148,22 +148,22 @@ techniques:
       ... update_workspace=update_ws, skip_update_flag=args.skip_fp8_weight_update, cache=args.cache_weight,
     effect: null
     pitfalls:
-      - "옵티마이저 스텝 사이에 가중치가 안 바뀐다는 전제 — 첫 마이크로배치 표시를 잘못 주면 낡은 가중치로 계산"
-      - "CUDA Graph 에선 skip_fp8_weight_update 텐서 플래그로 장치에서 분기"
-    training_use: 기울기 누적·여러 미니배치 에폭(PPO)에서 바뀌지 않은 가중치의 변환은 한 번만
+      - "Assumes weights do not change between optimizer steps - a wrong first-microbatch flag computes with stale weights"
+      - "In CUDA Graph, branch on-device with the skip_fp8_weight_update tensor flag"
+    training_use: In gradient accumulation and multi-minibatch epochs (PPO), convert unchanged weights only once
 verification:
   - kind: unit
     path: tests/pytorch/test_recipe.py
-    desc: 레시피별 amax 이력·스케일 갱신을 참조 구현과 대조
+    desc: Compare per-recipe amax history and scale updates against a reference implementation
   - kind: reference-parity
     path: tests/pytorch/test_custom_recipe.py
-    desc: 사용자 정의 레시피(CustomRecipe) 결과를 내장 레시피와 대조
+    desc: Compare custom-recipe (CustomRecipe) results against built-in recipes
 benchmark_method:
-  - "benchmarks/benchmark_rht_cast_swizzle_fusion.py: 아다마르+양자화+스위즐 융합 대 비융합 커널 시간 비교"
-  - "benchmarks/benchmark_group_quantize_current_scaling.py: 그룹 양자화 처리량"
+  - "benchmarks/benchmark_rht_cast_swizzle_fusion.py: timing of fused Hadamard+quantization+swizzle vs unfused kernels"
+  - "benchmarks/benchmark_group_quantize_current_scaling.py: group quantization throughput"
 anti_patterns:
-  - desc: "사용자 함수 amax_compute_algo 는 융합 갱신 커널을 못 써 텐서마다 비융합 갱신으로 떨어짐"
+  - desc: "A user-function amax_compute_algo cannot use the fused update kernel, so each tensor falls back to an unfused update"
     evidence: transformer_engine/pytorch/quantization.py
 notes:
-  - "커널 작성은 CUDA C++ 와 CuTeDSL(common/CuTeDSL/cast) 두 갈래가 공존, NVFP4 4over6 는 NVRTC 런타임 컴파일(rtc_dispatch.cpp)"
-  - "커널 구조 상세(어텐션·GEMM)는 area_01 기록과 겹치므로 여기선 저정밀 레시피만"
+  - "Kernels are written two ways, CUDA C++ and CuTeDSL (common/CuTeDSL/cast), and NVFP4 4over6 is compiled at runtime with NVRTC (rtc_dispatch.cpp)"
+  - "Kernel structure details (attention, GEMM) overlap with the area_01 record, so only the low-precision recipes are covered here"

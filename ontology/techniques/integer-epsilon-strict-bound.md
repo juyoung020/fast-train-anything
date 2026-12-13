@@ -1,16 +1,18 @@
-# 정수 목적의 강부등식을 ε=1 로 바꾸고 nadir+1 로 상한 (`integer-epsilon-strict-bound`)
+# Turn strict inequalities on integer objectives into ε=1, upper bound at nadir+1 (`integer-epsilon-strict-bound`)
 
-- 분류: `problem-structure`
-- 병목: `correctness-risk`
-- 사용 저장소: 1개
+- Category: `problem-structure`
+- Bottleneck: `correctness-risk`
+- Repositories: 1
 
-## 사례
+Also known as: Turn strict inequalities on integer objectives into epsilon=1 and cap at nadir+1
+
+## Cases
 
 ### [jump-dev/MultiObjectiveAlgorithms.jl](../../analyses/jump-dev__MultiObjectiveAlgorithms.jl.md)
 
-- 근거: [src/algorithms/TambyVanderpooten.jl · _minimize_multiobjective!](https://github.com/jump-dev/MultiObjectiveAlgorithms.jl/blob/5a03dbf8605614efca19a9cd63b02132b06523d1/src/algorithms/TambyVanderpooten.jl)
-- 학습에 쓰는 법: 이산 목표(정수 점수)를 다룰 때 구조를 이용해 수치 ε 튜닝을 없앤다.
-- 함정: 정수 목적에서만 성립, 연속 목적에는 쓰면 해를 놓침
+- Evidence: [src/algorithms/TambyVanderpooten.jl · _minimize_multiobjective!](https://github.com/jump-dev/MultiObjectiveAlgorithms.jl/blob/5a03dbf8605614efca19a9cd63b02132b06523d1/src/algorithms/TambyVanderpooten.jl)
+- Use in training: For discrete targets (integer scores), exploit the structure to eliminate numeric epsilon tuning.
+- Pitfalls: Holds only for integer objectives; using it on continuous objectives misses solutions
 
 ```
 # Update the constraints y_i < u_i. Note that this is a strict

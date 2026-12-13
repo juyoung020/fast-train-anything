@@ -1,16 +1,18 @@
-# 모델 앙상블 N 개의 손실·기울기를 filter_vmap 한 번으로 동시 계산 (`ensemble-vmap-training`)
+# Compute losses and gradients of an N-model ensemble at once with one filter_vmap (`ensemble-vmap-training`)
 
-- 분류: `parallelism-data`
-- 병목: `gpu-idle`, `launch-overhead`
-- 사용 저장소: 1개
+- Category: `parallelism-data`
+- Bottleneck: `gpu-idle`, `launch-overhead`
+- Repositories: 1
 
-## 사례
+Also known as: Compute loss and gradients for N ensemble models at once with a single filter_vmap
+
+## Cases
 
 ### [sandialabs/pancax](../../analyses/sandialabs__pancax.md)
 
-- 근거: [pancax/optimizers.py · AbstractOptimizer._ensemble_step (eqx.filter_vmap(eqx.filter_value_and_grad(...), in_axes=(eqx.if_array(0), eqx.if_array(0), None)))](https://github.com/sandialabs/pancax/blob/177ad09eb23c84f166f8621e855e5dee20ee510b/pancax/optimizers.py)
-- 학습에 쓰는 법: 작은 네트워크 여러 개(시드 다른 정책·가치망)를 따로 돌리지 말고 vmap 으로 묶어 GPU 를 채운다.
-- 함정: 앙상블 축이 매개변수·옵티마이저 상태 모두에 붙어 메모리 N 배
+- Evidence: [pancax/optimizers.py · AbstractOptimizer._ensemble_step (eqx.filter_vmap(eqx.filter_value_and_grad(...), in_axes=(eqx.if_array(0), eqx.if_array(0), None)))](https://github.com/sandialabs/pancax/blob/177ad09eb23c84f166f8621e855e5dee20ee510b/pancax/optimizers.py)
+- Use in training: Do not run several small networks (policy and value networks with different seeds) separately - bundle them with vmap to fill the GPU.
+- Pitfalls: The ensemble axis is attached to both parameters and optimizer state, so memory is Nx
 
 ```
 loss_and_grads = eqx.filter_vmap(

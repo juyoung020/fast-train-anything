@@ -1,18 +1,18 @@
-# complex-step 으로 구성 텐서(재료 접선) 계산 (`complex-step-derivative`)
+# Compute constitutive tensors (material tangent) via complex-step (`complex-step-derivative`)
 
-- 분류: `differentiation`
-- 병목: `developer-time`, `numerical-drift`
-- 사용 저장소: 3개
+- Category: `differentiation`
+- Bottleneck: `developer-time`, `numerical-drift`
+- Repositories: 3
 
-다른 이름: 복소수 스텝 미분 / 스칼라 입력만 복소스텝 편미분, 나머지는 해석적
+Also known as: Complex-step differentiation / Complex-step partials only for scalar inputs, analytic for the rest / Compute the constitutive tensor (material tangent) with complex-step
 
-## 사례
+## Cases
 
 ### [ONSAS/ONSAS](../../analyses/ONSAS__ONSAS.md)
 
-- 근거: [src/math/complexStepConsMat.m · complexStepConsMat](https://github.com/ONSAS/ONSAS/blob/20ff7941dba283810d8b9dd035e18c07a2a81d23/src/math/complexStepConsMat.m)
-- 학습에 쓰는 법: 수식으로 미분하기 번거로운 물성 모델의 접선을 기계 정밀도로 얻어 뉴턴 수렴을 2차로 유지한다.
-- 함정: 응력 함수가 복소 입력에 해석적이어야 함(abs·max 같은 비해석 함수 금지)
+- Evidence: [src/math/complexStepConsMat.m · complexStepConsMat](https://github.com/ONSAS/ONSAS/blob/20ff7941dba283810d8b9dd035e18c07a2a81d23/src/math/complexStepConsMat.m)
+- Use in training: Get the tangent of a material model that is tedious to differentiate by hand at machine precision, keeping Newton convergence quadratic.
+- Pitfalls: The stress function must be analytic for complex inputs (non-analytic functions like abs and max are forbidden)
 
 ```
 compStep = 1e-10;
@@ -23,15 +23,15 @@ dsde = mat2voigt(imag(Scomp) / compStep, 1);
 
 ### [mdolab/OpenAeroStruct](../../analyses/mdolab__OpenAeroStruct.md)
 
-- 근거: [openaerostruct/aerodynamics/eval_mtx.py · declare_partials(vel_mtx_name, "alpha", method="cs")](https://github.com/mdolab/OpenAeroStruct/blob/011f43c8b79af91c1bbb50e27b0a242b8f5f1b98/openaerostruct/aerodynamics/eval_mtx.py)
-- 학습에 쓰는 법: 입력 차원이 1인 항은 해석적 미분을 손으로 쓰지 말고 복소스텝 1회로 정확한 미분.
+- Evidence: [openaerostruct/aerodynamics/eval_mtx.py · declare_partials(vel_mtx_name, "alpha", method="cs")](https://github.com/mdolab/OpenAeroStruct/blob/011f43c8b79af91c1bbb50e27b0a242b8f5f1b98/openaerostruct/aerodynamics/eval_mtx.py)
+- Use in training: For terms with a 1-dimensional input, do not hand-write the analytic derivative - get the exact derivative with a single complex step.
 
 ### [turbo-sim/turboflow](../../analyses/turbo-sim__turboflow.md)
 
-- 근거: [turboflow/pysolver_view/numerical_differentiation.py · complex_step_derivative](https://github.com/turbo-sim/turboflow/blob/cd4b28be47ede0922389490ee755e9b26c9fb964/turboflow/pysolver_view/numerical_differentiation.py)
-- 학습에 쓰는 법: 자동미분이 없는 레거시 모델에서 절단오차 없는 기울기를 얻는 방법. 시스템 식별 기울기 검증용
-- 함정: 함수 안에 abs·비교·CoolProp 같은 실수 전용 호출이 있으면 쓸 수 없음
-- 함정: 전진차분 기본 스텝 sqrt(eps), 중앙차분 eps^(1/3)로 구분해 둠
+- Evidence: [turboflow/pysolver_view/numerical_differentiation.py · complex_step_derivative](https://github.com/turbo-sim/turboflow/blob/cd4b28be47ede0922389490ee755e9b26c9fb964/turboflow/pysolver_view/numerical_differentiation.py)
+- Use in training: A way to get truncation-error-free gradients in legacy models without automatic differentiation. For system-identification gradient verification
+- Pitfalls: Cannot be used if the function contains real-only calls such as abs, comparisons or CoolProp
+- Pitfalls: Forward-difference default step sqrt(eps) and central-difference eps^(1/3) are distinguished
 
 ```
 abs_step = np.finfo(float).eps

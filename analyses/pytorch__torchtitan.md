@@ -1,10 +1,10 @@
-# pytorch/torchtitan — PyTorch 네이티브 대규모 학습
+# pytorch/torchtitan — PyTorch-native large-scale training
 
-## 개요
-FSDP2·TP/SP·AsyncTP·PP·CP·torch.compile·Float8을 조합하는 Meta의 레퍼런스 학습기. 가장 값진 점은 기법을 하나씩 켰을 때의 TPS·메모리 증분 표.
+## Overview
+Meta's reference trainer combining FSDP2, TP/SP, AsyncTP, PP, CP, torch.compile and Float8. The most valuable thing is the table of TPS and memory increments when techniques are turned on one at a time.
 
-## 속도 주장 (docs/benchmarks)
-| 설정 | TPS/GPU | 메모리 |
+## Speed claims (docs/benchmarks)
+| Setting | TPS/GPU | Memory |
 |---|---|---|
 | 8B, 8xH100, FSDP | 5,762 | 82.4 |
 | + torch.compile | 6,667 | 77.0 |
@@ -13,28 +13,28 @@ FSDP2·TP/SP·AsyncTP·PP·CP·torch.compile·Float8을 조합하는 Meta의 레
 | + AsyncTP | 876 | 67.6 |
 | 405B 512GPU 1F1B | 100 | 82.5 |
 | Interleaved 1F1B | 128 | 72.7 |
-AsyncTP 단독: bf16 1.09~1.10x, float8 tensorwise 1.10~1.16x. FP8 없이 MFU 33~39%.
+AsyncTP alone: bf16 1.09~1.10x, float8 tensorwise 1.10~1.16x. MFU 33~39% without FP8.
 
-## 기법
-1. **FSDP2** (`distributed/fsdp.py`): 블록 단위 `fully_shard`, MixedPrecisionPolicy, 마지막 블록은 곧 다시 프리페치되므로 정방향 후 재샤딩 안 함.
-2. **블록 단위 compile** (`distributed/local_compile.py`): 반복 블록만 컴파일해 재사용.
-3. **Float8 Linear**(torchao): compile 위에 +28%.
-4. **AsyncTP**: TP 통신을 GEMM 청크와 겹치는 컴파일러 패스.
-5. **PP 스케줄**: 인터리브 1F1B가 +28% TPS, 메모리 −10 GiB.
-6. **선언적 remat 정책** (`distributed/activation_remat.py`): 영역별 저장/재계산/CPU 오프로드/양자화 저장, 블록별 덮어쓰기.
-7. **수동 GC** (`tools/garbage_collector.py`): 자동 GC 끄고 모든 랭크 같은 스텝에 수집 → 낙오자 제거.
-8. **CP**: 8B를 seq 262K까지.
+## Techniques
+1. **FSDP2** (`distributed/fsdp.py`): per-block `fully_shard`, MixedPrecisionPolicy, and the last block is not resharded after the forward pass since it will be prefetched again soon.
+2. **Per-block compile** (`distributed/local_compile.py`): compile only the repeated block and reuse it.
+3. **Float8 Linear** (torchao): +28% on top of compile.
+4. **AsyncTP**: a compiler pass that overlaps TP communication with GEMM chunks.
+5. **PP schedule**: interleaved 1F1B gives +28% TPS and −10 GiB memory.
+6. **Declarative remat policy** (`distributed/activation_remat.py`): save/recompute/CPU-offload/quantized-save per region, with per-block overrides.
+7. **Manual GC** (`tools/garbage_collector.py`): turn off automatic GC and collect at the same step on all ranks → removes stragglers.
+8. **CP**: 8B up to seq 262K.
 
-## 검증·측정
-TPS는 90번째 반복에서 읽음, 벤치 문서에 의존 저장소 커밋 해시 기록. 배치 불변 모드(`batch_invariant.py`).
+## Verification and measurement
+TPS is read at the 90th iteration, and the commit hashes of dependent repositories are recorded in the benchmark document. Batch-invariant mode (`batch_invariant.py`).
 
-## 반면교사
-FP8+BF16 혼용 시 MFU는 정의가 모호 — TPS를 쓰라고 문서가 직접 지적.
+## Anti-patterns
+When FP8 and BF16 are mixed, the definition of MFU is ambiguous: the document itself points out to use TPS.
 
-## 학습에 쓰는 법
-단계별로 켜고 TPS·메모리를 표로 남기는 방식 자체가 모범. RL 학습기에도 수동 GC·블록 compile은 바로 적용 가능.
+## Use in training
+The approach itself of turning things on step by step and leaving TPS and memory in a table is exemplary. Manual GC and per-block compile can be applied to RL trainers right away.
 
-## 출처
+## Sources
 - https://github.com/pytorch/torchtitan/blob/e5d06e9546f3abb5ed807706765b902e0e568fd8/docs/benchmarks/llama3_h100_202412_torchtitan.md
 - https://github.com/pytorch/torchtitan/blob/e5d06e9546f3abb5ed807706765b902e0e568fd8/docs/benchmarks/asyncTP_llama3_h100_2025-06_torchtitan.md
 - https://github.com/pytorch/torchtitan/blob/e5d06e9546f3abb5ed807706765b902e0e568fd8/torchtitan/distributed/fsdp.py

@@ -1,17 +1,19 @@
-# γλ 기하급수 필터를 만들어 TD 오차 시퀀스에 conv1d 로 GAE 계산(궤적 분할·패딩, 임계값 아래 항 절단) (`conv1d-gae`)
+# Compute GAE with conv1d of a γλ geometric filter over the TD-error sequence (trajectory split, padding, truncating terms below threshold) (`conv1d-gae`)
 
-- 분류: `vectorization`
-- 병목: `launch-overhead`, `python-overhead`
-- 사용 저장소: 1개
+- Category: `vectorization`
+- Bottleneck: `launch-overhead`, `python-overhead`
+- Repositories: 1
 
-## 사례
+Also known as: Build a gamma-lambda geometric filter and compute GAE on the TD-error sequence with conv1d (trajectory splitting and padding, truncating terms below a threshold)
+
+## Cases
 
 ### [pytorch/rl](../../analyses/pytorch__rl.md)
 
-- 근거: [torchrl/objectives/value/functional.py · _fast_vec_gae (_geom_series_like, _custom_conv1d, _split_and_pad_sequence)](https://github.com/pytorch/rl/blob/e53e12fc4f207b2b478d94f8f7bc019b87fb9ba7/torchrl/objectives/value/functional.py), [torchrl/objectives/value/utils.py · _custom_conv1d](https://github.com/pytorch/rl/blob/e53e12fc4f207b2b478d94f8f7bc019b87fb9ba7/torchrl/objectives/value/utils.py)
-- 학습에 쓰는 법: 커스텀 커널 없이 PyTorch 기본 연산만으로 GAE 루프를 없앨 때
-- 함정: 연산량 O(T·필터 길이) — 긴 지평선·γλ≈1 이면 순차 스캔 커널(PufferLib·rl_games)이 더 쌈(추정)
-- 함정: done 으로 궤적을 잘라 패딩하므로 마스크 인덱싱(advantage[mask]) 단계에서 동기화 가능
+- Evidence: [torchrl/objectives/value/functional.py · _fast_vec_gae (_geom_series_like, _custom_conv1d, _split_and_pad_sequence)](https://github.com/pytorch/rl/blob/e53e12fc4f207b2b478d94f8f7bc019b87fb9ba7/torchrl/objectives/value/functional.py), [torchrl/objectives/value/utils.py · _custom_conv1d](https://github.com/pytorch/rl/blob/e53e12fc4f207b2b478d94f8f7bc019b87fb9ba7/torchrl/objectives/value/utils.py)
+- Use in training: When removing the GAE loop using only PyTorch base ops without a custom kernel
+- Pitfalls: Compute is O(T x filter length) - for long horizons or gamma-lambda near 1, sequential scan kernels (PufferLib, rl_games) are cheaper (inferred)
+- Pitfalls: Trajectories are cut and padded by done, so a synchronization can occur at the mask-indexing step (advantage[mask])
 
 ```
 td0 = reward + not_terminated * gamma * next_state_value - state_value

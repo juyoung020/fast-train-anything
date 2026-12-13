@@ -4,19 +4,19 @@ commit: 4733e10ff67bb1aaeba9d76646ec21b5cf2a9946
 analyzed: 2026-12-12
 domains: [gpu-kernels, gpu-programming, linear-algebra-lib]
 relevance: core
-summary: CUDA Core Compute Libraries(CUB·Thrust·libcu++). CUB 는 워프/블록/장치 단위 scan·reduce·sort·histogram 의 표준 구현으로, 단일 패스 decoupled look-back 스캔(워프 창 + 지수 백오프 nanosleep), warp redux/셔플 리덕션, 블록 로드·교환(전치) 알고리즘, 아키텍처별 튜닝 정책과 nvbench 벤치를 담는다.
+summary: CUDA Core Compute Libraries (CUB, Thrust, libcu++). CUB is the standard implementation of warp/block/device-level scan, reduce, sort and histogram, containing single-pass decoupled look-back scan (warp window + exponential-backoff nanosleep), warp redux/shuffle reductions, block load and exchange (transpose) algorithms, per-architecture tuning policies and nvbench benchmarks.
 speed_claims: []
 techniques:
   - id: decoupled-lookback-scan
     new: false
-    name: 단일 패스 스캔 — 타일마다 상태(INVALID/PARTIAL/INCLUSIVE)를 게시하고 워프 32개 선행 타일 창을 뒤로 밀며 접두합 확정
+    name: Single-pass scan - each tile publishes a state (INVALID/PARTIAL/INCLUSIVE) and a window of 32 predecessor tiles per warp slides backward to finalize the prefix sum
     category: thread-sync-reduction
     bottlenecks: [memory-bandwidth, host-sync, lock-contention]
     evidence:
       - path: cub/cub/agent/single_pass_scan_operators.cuh
         symbol: TilePrefixCallbackOp::operator() / ProcessWindow
     excerpt: |
-      int predecessor_idx = tile_idx - threadIdx.x - 1;          // 워프 각 레인이 선행 타일 하나씩
+      int predecessor_idx = tile_idx - threadIdx.x - 1;          // each warp lane looks at one predecessor tile
       ProcessWindow(predecessor_idx, predecessor_status, window_aggregate, construct_delay());
       exclusive_prefix = window_aggregate;
       while (::__all_sync(0xffffffff, (predecessor_status != StatusWord(SCAN_TILE_INCLUSIVE)))) {
@@ -25,12 +25,12 @@ techniques:
       }
     effect: null
     pitfalls:
-      - 블록 실행 순서를 가정하므로 타일 번호는 블록 시작 시 atomic 으로 동적 배정해야 교착 없음
-      - 상태와 값을 한 워드에 패킹(가능할 때)해야 메모리 순서 문제가 없음
-    training_use: GAE·리턴 같은 누적 계산, 가변 길이 압축(stream compaction) 을 2패스 대신 1패스로 — 읽기 n·쓰기 n 바이트로 memcpy 수준
+      - Assumes block execution order, so tile indices must be assigned dynamically with an atomic at block start to avoid deadlock
+      - State and value must be packed in one word (when possible) to avoid memory-ordering problems
+    training_use: Accumulation like GAE and returns, and variable-length stream compaction, in 1 pass instead of 2 - reads n and writes n bytes, near memcpy speed
   - id: lookback-backoff-delay
     new: false
-    name: 선행 타일 대기 스핀에 고정/지수/지터 백오프 __nanosleep — 아키텍처별 튜닝 상수
+    name: Fixed/exponential/jittered backoff __nanosleep in the predecessor-wait spin - per-architecture tuning constants
     category: thread-sync-reduction
     bottlenecks: [lock-contention, memory-bandwidth]
     evidence:
@@ -40,29 +40,29 @@ techniques:
         symbol: delay_constructor = fixed_delay_constructor_t<628, 520>
     excerpt: |
       NV_IF_TARGET(NV_PROVIDES_SM_70, (::__nanosleep(Delay);));
-      using delay_constructor = fixed_delay_constructor_t<628, 520>;   // 형·아키텍처별 튜닝값
+      using delay_constructor = fixed_delay_constructor_t<628, 520>;   // tuned per type and architecture
     effect: null
     pitfalls:
-      - SM70 미만은 nanosleep 이 없어 __threadfence_block 으로 호이스팅만 방지
-    training_use: GPU 안의 스핀 대기(플래그 폴링) 는 nanosleep 백오프로 메모리 시스템 폭주를 막는다
+      - Below SM70 there is no nanosleep, so __threadfence_block only prevents hoisting
+    training_use: Spin waits on the GPU (flag polling) use nanosleep backoff to avoid flooding the memory system
   - id: warp-shuffle-reduction
     new: false
-    name: 워프 리덕션 — 지원 연산은 redux.sync 하드웨어 명령, 아니면 shfl.down 버터플라이
+    name: Warp reduction - the redux.sync hardware instruction for supported ops, otherwise a shfl.down butterfly
     category: thread-sync-reduction
     bottlenecks: [instruction-throughput]
     evidence:
       - path: cub/cub/warp/specializations/warp_reduce_shfl.cuh
-        symbol: WarpReduceShfl (warp_redux 분기)
+        symbol: WarpReduceShfl (warp_redux branch)
     excerpt: |
       if constexpr (is_full_warp && (AllValidLanes || has_identity) && is_warp_redux_op_supported<ReductionOp, T>)
         if (const auto output = _CUB::detail::warp_redux(reduce_value, member_mask, reduction_op)) ...
     effect: null
     pitfalls:
-      - redux.sync 는 정수형·일부 연산만(SM80+)
-    training_use: 정수 카운트(완료 개체 수, 마스크 합)는 redux.sync 한 명령으로
+      - redux.sync supports only integer types and some ops (SM80+)
+    training_use: Integer counts (number of finished entities, mask sums) in a single redux.sync instruction
   - id: blocked-to-striped-exchange
     new: false
-    name: BlockLoad/BlockExchange — 전역은 스트라이프(coalesced)로 읽고 smem 전치로 스레드당 연속 항목(blocked) 배치 변환
+    name: BlockLoad/BlockExchange - read global memory striped (coalesced), then convert to a blocked layout of contiguous items per thread via an smem transpose
     category: memory-layout
     bottlenecks: [uncoalesced-access, memory-bandwidth]
     evidence:
@@ -73,31 +73,31 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - 전치용 smem 은 패딩/스위즐로 뱅크 충돌 방지(내부 처리)
-    training_use: 스레드당 여러 원소(ILP)를 처리하면서도 전역 접근은 coalesced 로 유지
+      - The transpose smem avoids bank conflicts with padding/swizzle (handled internally)
+    training_use: Process several elements per thread (ILP) while keeping global access coalesced
   - id: autotune-config-sweep
     new: false
-    name: 아키텍처·타입별 튜닝 정책(threads_per_block, items_per_thread, load_modifier, 지연 상수) 표와 nvbench 기반 튜닝 인프라
+    name: Per-architecture and per-type tuning policy tables (threads_per_block, items_per_thread, load_modifier, delay constants) and nvbench-based tuning infrastructure
     category: autotuning
     bottlenecks: [developer-time]
     evidence:
       - path: cub/cub/device/dispatch/tuning/tuning_scan.cuh
         symbol: ScanLookbackPolicy / ScanLookaheadPolicy
       - path: cub/benchmarks/CMakeLists.txt
-        symbol: 벤치·튜닝 빌드
+        symbol: bench/tuning build
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 리덕션·스캔은 직접 짜지 말고 CUB 장치/블록 프리미티브를 커널 안에서 호출
+    training_use: Do not hand-write reductions and scans - call the CUB device/block primitives inside kernels
 verification:
   - kind: unit
     path: cub/test
-    desc: 대규모 Catch2 테스트(형·크기·연산 조합)
+    desc: Large Catch2 tests (type, size and operation combinations)
   - kind: ci-perf-gate
     path: cub/benchmarks
-    desc: nvbench 기반 벤치, 튜닝 결과 비교 스크립트
+    desc: nvbench-based benchmarks and a tuning-result comparison script
 benchmark_method:
-  - "nvbench 로 형·크기 축 스윕, 처리량(GB/s·항목/s) 보고"
+  - "Sweep type and size axes with nvbench and report throughput (GB/s, items/s)"
 anti_patterns: []
 notes:
-  - Thrust 는 CUB 위의 STL 형 알고리즘, libcu++ 는 cuda::atomic·barrier·pipeline 등 장치 측 표준 라이브러리
+  - Thrust is the STL-style algorithms on top of CUB; libcu++ is the device-side standard library (cuda::atomic, barrier, pipeline, etc.)

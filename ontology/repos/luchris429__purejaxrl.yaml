@@ -4,24 +4,24 @@ commit: 31756b197773a52db763fdbe6d635e4b46522a73
 analyzed: 2026-12-12
 domains: [rl-algorithm, rl-system]
 relevance: core
-summary: 환경까지 포함한 학습 파이프라인 전체를 하나의 jax.jit 함수(make_train)로 만든 PPO/DQN 단일 파일 구현. 업데이트 루프·롤아웃·GAE·에폭·미니배치가 전부 lax.scan 이며, train 함수를 seed 축으로 vmap 해 한 GPU 에서 수백 개 학습을 동시에 돌린다.
+summary: Single-file PPO/DQN implementations where the entire training pipeline including the env is one jax.jit function (make_train). The update loop, rollout, GAE, epochs, and minibatches are all lax.scan, and the train function is vmapped over the seed axis to run hundreds of trainings at once on one GPU.
 speed_claims:
   - quote: "When running many agents in parallel on GPUs, our implementation is over 1000x faster than standard PyTorch RL implementations."
     source: README.md
-    hardware: GPU (README 그림)
+    hardware: GPU (README figure)
     precision: unknown
-    scale: "다수 seed vmap"
-    step_definition: "학습 벽시계"
+    scale: "many seeds vmapped"
+    step_definition: "Training wall-clock"
     value: 1000
     unit: x-vs-pytorch
     normalized: null
-    caveats: ["병렬 seed 수를 늘린 집계 처리량 기준"]
+    caveats: ["Based on aggregate throughput with more parallel seeds"]
   - quote: "Without vectorization, our implementation runs 10x faster than CleanRL's PyTorch baselines"
     source: README.md
     hardware: unknown
     precision: unknown
-    scale: "단일 학습"
-    step_definition: "학습 벽시계"
+    scale: "single training run"
+    step_definition: "Training wall-clock"
     value: 10
     unit: x-vs-cleanrl
     normalized: null
@@ -29,7 +29,7 @@ speed_claims:
 techniques:
   - id: jit-whole-step
     new: false
-    name: make_train 이 돌려주는 train(rng) 전체(환경 포함)를 jax.jit 한 번으로
+    name: The whole train(rng) returned by make_train (env included) under one jax.jit
     category: jit-compilation
     bottlenecks: [python-overhead, pcie-transfer, host-sync]
     evidence:
@@ -39,30 +39,30 @@ techniques:
       runner_state, traj_batch = jax.lax.scan(_env_step, runner_state, None, config["NUM_STEPS"])
       _, advantages = jax.lax.scan(_get_advantages, ..., reverse=True, unroll=16)
       runner_state, metric = jax.lax.scan(_update_step, runner_state, None, config["NUM_UPDATES"])
-    effect: {claim: "벡터화 없이 CleanRL 대비 10배", source: README.md, conditions: "단일 학습"}
+    effect: {claim: "10x vs CleanRL without vectorization", source: README.md, conditions: "single training run"}
     pitfalls:
-      - 하이퍼파라미터가 파이썬 상수로 박혀 바꾸면 재컴파일
-    training_use: 학습 전체 = 장치 호출 1회 — CPU-GPU 왕복·파이썬 오버헤드 0
+      - Hyperparameters are baked in as Python constants, so changing them recompiles
+    training_use: Whole training = one device call — zero CPU-GPU round trips and Python overhead
   - id: vmap-over-seeds-hparams
     new: false
-    name: 학습 함수 자체를 seed(또는 하이퍼파라미터) 축으로 vmap 해 한 GPU 에서 수백 학습 동시 실행
+    name: vmap the training function itself over seed (or hyperparameter) axis to run hundreds of trainings on one GPU
     category: hyperparameter-optimization
     bottlenecks: [gpu-idle, low-occupancy, wallclock-eval-cost]
     evidence:
       - path: README.md
         symbol: "Efficiently run tons of seeds in parallel on one GPU"
       - path: purejaxrl/ppo.py
-        symbol: make_train (순수 함수 train(rng))
+        symbol: make_train (pure function train(rng))
     excerpt: |
       rngs = jax.random.split(rng, NUM_SEEDS)
       train_vjit = jax.jit(jax.vmap(make_train(config)))
-    effect: {claim: "다수 에이전트 병렬 시 PyTorch 대비 1000배 이상", source: README.md, conditions: "GPU, 많은 seed"}
+    effect: {claim: "over 1000x vs PyTorch when running many agents in parallel", source: README.md, conditions: "GPU, many seeds"}
     pitfalls:
-      - 작은 모델·작은 env 배치일 때 GPU 가 노는 것을 seed 축으로 채우는 것 — 큰 모델에서는 이득 감소
-    training_use: 하이퍼파라미터 탐색·seed 반복을 순차 실행 대신 한 번의 vmap 학습으로
+      - Fills an idle GPU with the seed axis for small models/small env batches — gains shrink for large models
+    training_use: Run hyperparameter search and seed repeats as one vmapped training instead of sequentially
   - id: masked-episode-stats
     new: false
-    name: 에피소드 리턴·길이를 done 곱셈 마스크로 장치에서 누적(파이썬 콜백 없는 통계)
+    name: Accumulate episode return/length on device with a done multiplicative mask (stats without Python callbacks)
     category: postprocessing-reduction
     bottlenecks: [host-sync, postprocessing-cost]
     evidence:
@@ -73,10 +73,10 @@ techniques:
       returned_episode_returns=state.returned_episode_returns * (1 - done) + new_episode_return * done,
     effect: null
     pitfalls: []
-    training_use: 로그용 통계를 env 상태에 넣어 jit 안에서 갱신, 출력은 업데이트마다 한 번만
+    training_use: Put logging stats in the env state, update inside jit, and output only once per update
   - id: device-callback-logging
     new: false
-    name: jit 루프 안에서 jax.debug.callback 으로 지표만 호스트에 비동기 전달
+    name: Send only metrics to the host asynchronously via jax.debug.callback inside the jit loop
     category: postprocessing-reduction
     bottlenecks: [host-sync, postprocessing-cost]
     evidence:
@@ -86,14 +86,14 @@ techniques:
       jax.debug.callback(callback, metric)
     effect: null
     pitfalls:
-      - 콜백 안 무거운 작업(그림·파일 쓰기)은 학습을 지연시킬 수 있음(추정)
-    training_use: 학습 전체가 jit 일 때 로깅을 루프 밖으로 빼지 않고 콜백으로 처리
+      - Heavy work inside the callback (plotting, file writes) can delay training (estimate)
+    training_use: When all training is under jit, handle logging via callbacks instead of pulling it out of the loop
 verification:
   - kind: other
     path: docs/
-    desc: CleanRL 과 같은 하이퍼파라미터로 학습 곡선·벽시계 비교 그림
+    desc: Plots comparing training curves and wall-clock with CleanRL at the same hyperparameters
 benchmark_method:
-  - "단일 학습 벽시계(cartpole/minatar plot_seconds)와 병렬 seed 수에 따른 시간(plot_parallel) 비교"
+  - "Compares single-run wall-clock (cartpole/minatar plot_seconds) and time vs number of parallel seeds (plot_parallel)"
 anti_patterns: []
 notes:
-  - "추정: 2024-09 이후 갱신 없음이나 Jax RL 생태계의 기준 구현으로 계속 인용됨."
+  - "Estimate: no updates since 2024-09 but still cited as the reference implementation in the JAX RL ecosystem."

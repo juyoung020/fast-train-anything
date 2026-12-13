@@ -1,14 +1,16 @@
-# Taskflow 작업 그래프(for_each_index·조건 노드)로 CPU 병렬·GPU 커널 순서화 (`task-graph-executor`)
+# Order CPU parallel work and GPU kernels with a Taskflow task graph (for_each_index, condition nodes) (`task-graph-executor`)
 
-- 분류: `cpu-parallel`
-- 병목: `launch-overhead`, `load-imbalance`
-- 사용 저장소: 1개
+- Category: `cpu-parallel`
+- Bottleneck: `launch-overhead`, `load-imbalance`
+- Repositories: 1
 
-## 사례
+Also known as: Taskflow task graph (for_each_index, condition nodes) for CPU parallelism and GPU kernel sequencing
+
+## Cases
 
 ### [samayala22/tinyvlm](../../analyses/samayala22__tinyvlm.md)
 
-- 근거: [vlm/backends/cpu/src/vlm_backend_cpu.cpp · lhs_assemble (graph.for_each_index wing_pass/last_row/wake_pass, condition)](https://github.com/samayala22/tinyvlm/blob/6e731a0b8dc1620a0bd0f97d191a397a28b063fc/vlm/backends/cpu/src/vlm_backend_cpu.cpp), [vlm/backends/cuda/src/vlm_backend_cuda.cu · lhs_assemble (tf::Taskflow 로 kernel_influence 런치 순서 + 조건 루프)](https://github.com/samayala22/tinyvlm/blob/6e731a0b8dc1620a0bd0f97d191a397a28b063fc/vlm/backends/cuda/src/vlm_backend_cuda.cu)
-- 학습에 쓰는 법: 단계 간 의존이 있는 CPU 시뮬 스텝을 작업 그래프로 표현하면 스레드 풀이 의존 순서대로 병렬 실행.
-- 함정: GPU 쪽은 Taskflow 가 호스트에서 커널을 순서대로 던지는 용도 — CUDA Graph 녹화 아님(추정)
+- Evidence: [vlm/backends/cpu/src/vlm_backend_cpu.cpp · lhs_assemble (graph.for_each_index wing_pass/last_row/wake_pass, condition)](https://github.com/samayala22/tinyvlm/blob/6e731a0b8dc1620a0bd0f97d191a397a28b063fc/vlm/backends/cpu/src/vlm_backend_cpu.cpp), [vlm/backends/cuda/src/vlm_backend_cuda.cu · lhs_assemble (kernel_influence launch order + condition loop via tf::Taskflow)](https://github.com/samayala22/tinyvlm/blob/6e731a0b8dc1620a0bd0f97d191a397a28b063fc/vlm/backends/cuda/src/vlm_backend_cuda.cu)
+- Use in training: Expressing CPU sim steps with inter-stage dependencies as a task graph lets the thread pool run them in parallel in dependency order.
+- Pitfalls: On the GPU side Taskflow is used for the host to issue kernels in order - not CUDA Graph capture (inferred)
 

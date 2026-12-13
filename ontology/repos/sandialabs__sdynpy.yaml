@@ -4,12 +4,12 @@ commit: 6239a0a541380df4074d2b715bf8a33516d6e1ce
 analyzed: 2026-12-12
 domains: [fem-structures, system-identification, reduced-order-model]
 relevance: partial
-summary: 구조 동역학(모달 시험·FRF·유한요소 축소) 파이썬 라이브러리. 성능 기법은 모달 축소(Guyan·Craig-Bampton·모드 절단), 부분 고유해, 주파수 축 배치 einsum/solve 정도.
+summary: A structural-dynamics (modal testing, FRF, finite-element reduction) Python library. Performance techniques are modal reduction (Guyan, Craig-Bampton, mode truncation), partial eigensolves, and frequency-axis batched einsum/solve.
 speed_claims: []
 techniques:
   - id: modal-substructure-reduction
     new: false
-    name: Guyan·Craig-Bampton·모드 절단으로 자유도 축소
+    name: Degree-of-freedom reduction by Guyan, Craig-Bampton and mode truncation
     category: model-reduction
     bottlenecks: [algorithmic-complexity, memory-capacity]
     evidence:
@@ -22,11 +22,11 @@ techniques:
       lam, Phi_ii = eigh(K_ii, M_ii, subset_by_index=[0, int(num_fixed_base_modes) - 1])
     effect: null
     pitfalls:
-      - "Guyan 은 정적 축소라 고주파 동특성 손실. Craig-Bampton 은 고정경계 모드 수가 정확도를 정함"
-    training_use: 유연체·구조 시뮬을 RL 환경에 넣을 때 경계 자유도+몇 개 내부 모드만 남긴 축소 모델로 스텝 비용을 줄인다.
+      - "Guyan is a static reduction so loses high-frequency dynamics. For Craig-Bampton the number of fixed-boundary modes decides accuracy"
+    training_use: When putting flexible-body or structural sims into an RL environment, cut step cost with a reduced model keeping only boundary DOFs + a few internal modes.
   - id: partial-eigensolve-subset
     new: false
-    name: 필요한 모드만 부분 고유해(subset_by_index/value)
+    name: Partial eigensolve for only the needed modes (subset_by_index/value)
     category: linear-algebra
     bottlenecks: [algorithmic-complexity]
     evidence:
@@ -36,10 +36,10 @@ techniques:
       lam, phi = eigh(self.K, self.M, subset_by_index=num_modes, subset_by_value=maximum_frequency)
     effect: null
     pitfalls: []
-    training_use: 최대 주파수 이하 모드만 구해 모달 좌표 시뮬의 사전 계산을 줄인다.
+    training_use: Compute only modes below a maximum frequency to reduce precomputation for modal-coordinate sims.
   - id: batched-frequency-linear-solve
     new: false
-    name: 주파수 축 전체를 einsum 교차스펙트럼 + 배치 np.linalg.solve 한 번
+    name: The whole frequency axis in one einsum cross-spectrum + one batched np.linalg.solve
     category: vectorization
     bottlenecks: [python-overhead]
     evidence:
@@ -53,11 +53,11 @@ techniques:
       H = np.moveaxis(np.linalg.solve(np.moveaxis(Gff, -2, -1), np.moveaxis(Gxf, -2, -1)), -2, -1)
     effect: null
     pitfalls:
-      - "주파수×채널 텐서가 커지면 메모리 급증"
-    training_use: 시스템 식별용 데이터 처리에서 주파수 루프 대신 배치 solve 로 파이썬 루프를 없앤다.
+      - "Memory spikes when the frequency x channel tensor grows"
+    training_use: In data processing for system identification, remove Python loops with a batched solve instead of a frequency loop.
   - id: linear-state-space-exact-sim
     new: false
-    name: 선형 구조계를 상태공간으로 바꿔 lsim(이산 정확해)로 적분
+    name: Convert a linear structural system to state space and integrate with lsim (exact discrete solution)
     category: algo-selection
     bottlenecks: [iteration-count]
     evidence:
@@ -68,13 +68,13 @@ techniques:
       times_out, time_response, x_out = lsim(StateSpace(A, B, C, D), forces.T, times, initial_state)
     effect: null
     pitfalls:
-      - "입력은 표본 사이 선형 보간으로 가정 — 과소표본이면 integration_oversample 보다 처음부터 오버샘플된 하중 권장(docstring)"
-    training_use: 선형(또는 선형화) 동역학은 상태천이행렬로 고정 dt 정확 적분해 ODE 적분기 반복을 없앤다.
+      - "Input is assumed linearly interpolated between samples - for undersampled cases an initially oversampled load is recommended over integration_oversample (docstring)"
+    training_use: For linear (or linearized) dynamics, integrate exactly at fixed dt with the state-transition matrix to remove ODE-integrator iterations.
 verification:
   - kind: unit
     path: tests/
-    desc: pytest 단위 테스트
+    desc: pytest unit tests
 benchmark_method: []
 anti_patterns: []
 notes:
-  - "GPU·JIT·병렬 없음. 수치 고속화 재료로서 가치는 모델 축소 아이디어에 한정"
+  - "No GPU, JIT or parallelism. As material for numerical speedup the value is limited to the model-reduction idea"

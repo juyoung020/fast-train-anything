@@ -1,20 +1,20 @@
-# 소수 헤드의 FP8 인덱서가 q·k 를 ReLU 후 헤드 가중합해 점수, 쿼리마다 top-k(2048) 키만 메인 어텐션에 남김 (`dsa-lightning-indexer-topk`)
+# FP8 indexer with few heads scores q·k after ReLU as a head-weighted sum, keeps only top-k (2048) keys per query for main attention (`dsa-lightning-indexer-topk`)
 
-- 분류: `attention-kernels`
-- 병목: `algorithmic-complexity`, `memory-bandwidth`
-- 사용 저장소: 1개
+- Category: `attention-kernels`
+- Bottleneck: `algorithmic-complexity`, `memory-bandwidth`
+- Repositories: 1
 
-다른 이름: 소수 헤드의 FP8 인덱서가 q·k 를 ReLU 후 헤드 가중합해 점수, 쿼리마다 top-k(2048) 키만 메인 어텐션에 남김 — 코어 어텐션 O(L²)→O(Lk)
+Also known as: An FP8 indexer with few heads scores via ReLU(q.k) head-weighted sums and keeps only top-k (2048) keys per query for main attention — core attention O(L^2)→O(Lk)
 
-## 사례
+## Cases
 
 ### [deepseek-ai/DeepSeek-V3.2-Exp](../../analyses/deepseek-ai__DeepSeek-V3.2-Exp.md)
 
-- 근거: [inference/model.py · Indexer.forward (index_topk=2048)](https://github.com/deepseek-ai/DeepSeek-V3.2-Exp/blob/87e509a2e5a100d221c97df52c6e8be7835f0057/inference/model.py), [inference/kernel.py · fp8_index_kernel](https://github.com/deepseek-ai/DeepSeek-V3.2-Exp/blob/87e509a2e5a100d221c97df52c6e8be7835f0057/inference/kernel.py)
-- 효과: claim: V3.1-Terminus 와 벤치 동등(MMLU-Pro 85.0 vs 85.0); source: README.md; conditions: 같은 학습 설정
-- 학습에 쓰는 법: 긴 문맥 학습·롤아웃에서 어텐션을 선택적 희소로. 밀집 워밍업으로 인덱서만 먼저 맞추고(KL) 희소 학습.
-- 함정: 인덱서 자체는 여전히 O(L²) — FP8·소수 헤드로 싸게 만든 것.
-- 함정: top-k 커널이 느리면 이득이 사라짐(DeepSelect 참조).
+- Evidence: [inference/model.py · Indexer.forward (index_topk=2048)](https://github.com/deepseek-ai/DeepSeek-V3.2-Exp/blob/87e509a2e5a100d221c97df52c6e8be7835f0057/inference/model.py), [inference/kernel.py · fp8_index_kernel](https://github.com/deepseek-ai/DeepSeek-V3.2-Exp/blob/87e509a2e5a100d221c97df52c6e8be7835f0057/inference/kernel.py)
+- Effect: claim: Bench parity with V3.1-Terminus (MMLU-Pro 85.0 vs 85.0); source: README.md; conditions: Same training setup
+- Use in training: Make attention selectively sparse in long-context training/rollouts. Fit only the indexer first with a dense warmup (KL), then train sparse.
+- Pitfalls: The indexer itself is still O(L^2) — made cheap via FP8 and few heads.
+- Pitfalls: Gains vanish if the top-k kernel is slow (see DeepSelect).
 
 ```
 T.gemm(k_smem, q_smem, logits, transpose_A=False, transpose_B=True, clear_accum=True)

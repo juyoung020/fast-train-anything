@@ -4,13 +4,13 @@ commit: 91680352e03fa2ba7e741ccb35f1700991d12360
 analyzed: 2026-12-12
 domains: [awesome-list, sciml-pinn, aerodynamics]
 relevance: none
-summary: 항공우주 Physics AI(PINN·신경 연산자·GNN·상용 제품·데이터셋) 지형도를 정리한 문서 저장소(docs/REFERENCE.md 하나), 코드 없음.
+summary: Document-only repo (a single docs/REFERENCE.md) surveying the aerospace Physics AI landscape (PINNs, neural operators, GNNs, commercial products, datasets), no code.
 speed_claims: []
 techniques: []
 verification: []
 benchmark_method: []
 anti_patterns: []
 notes:
-  - 코드가 없는 참고 문서라 none. 기법 추출 대상 없음.
-  - "문서가 인용한 타인 수치(저장소 자체 주장 아님): GINO 'roughly a 26,000× speed-up over GPU-based CFD for drag-coefficient prediction', NVIDIA 'roughly 1,200× faster' (docs/REFERENCE.md 33, 107행)"
-  - "문서의 결론: 대리모델은 '탐색용, 인증은 솔버' 패턴이 2026 업계 표준이며 미지 형상 일반화가 미해결 과제 — 대리모델로 학습 환경을 대체할 때의 한계로 참고."
+  - Reference document with no code, so none. No techniques to extract.
+  - "Other people's figures cited by the document (not the repo's own claims): GINO 'roughly a 26,000x speed-up over GPU-based CFD for drag-coefficient prediction', NVIDIA 'roughly 1,200x faster' (docs/REFERENCE.md lines 33, 107)"
+  - "The document's conclusion: the 'surrogate for exploration, solver for certification' pattern is the 2026 industry standard and generalization to unseen geometry is an open problem - a reference for the limits of replacing a training environment with a surrogate."

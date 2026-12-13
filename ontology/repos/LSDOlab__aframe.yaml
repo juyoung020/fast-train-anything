@@ -4,12 +4,12 @@ commit: 630e63e317e5bdc5bb2cc9245f9df68478fe161f
 analyzed: 2026-12-12
 domains: [fem-structures, aircraft-design, math-optimization]
 relevance: partial
-summary: CSDL(계산 그래프 DSL) 위 1차원 프레임(보) 요소 선형 정적 구조 해석·최적화. 요소 행렬 einsum 배치, 그래프 수준 adjoint 미분, JAX 백엔드 대조, 골든값 회귀 테스트.
+summary: Linear static structural analysis and optimization of 1D frame (beam) elements on CSDL (computational-graph DSL). Batched einsum element matrices, graph-level adjoint derivatives, JAX backend cross-check, golden-value regression tests.
 speed_claims: []
 techniques:
   - id: batched-element-matrices-einsum
     new: false
-    name: 요소별 국소 강성·변환을 루프 대신 (요소, 12, 12) 배치 einsum으로
+    name: Per-element local stiffness and transforms as one batched (elem, 12, 12) einsum instead of a loop
     category: vectorization
     bottlenecks: [python-overhead]
     evidence:
@@ -23,10 +23,10 @@ techniques:
       return csdl.einsum(T_transpose_K, transforms, action='ijk,ikl->ijl')
     effect: null
     pitfalls: []
-    training_use: 개체(요소·환경)마다 같은 소형 행렬 연산은 배치 축을 앞에 둔 einsum 하나로.
+    training_use: Same small matrix op per entity (element or env) as a single einsum with the batch axis first.
   - id: rank-grouped-scatter-add
     new: false
-    name: 반복 인덱스 금지 DSL에서 같은 위치 항목을 순위별로 묶어 몇 번의 set으로 조립
+    name: In a DSL that forbids repeated indices, group same-position entries by rank and assemble with a few set calls
     category: memory-layout
     bottlenecks: [python-overhead, algorithmic-complexity]
     evidence:
@@ -39,11 +39,11 @@ techniques:
           out = out.set(csdl.slice[at], out[at] + values[order[rank == r].tolist()])
     effect: null
     pitfalls:
-      - set 호출 수가 한 위치에 겹치는 최대 항목 수(노드 연결도)만큼
-    training_use: 미분 가능 프레임워크에서 원자적 scatter-add가 없을 때 그래프 노드 수를 최대 중복도로 제한하는 조립 방식.
+      - Number of set calls equals the max entries overlapping at one position (node connectivity)
+    training_use: Assembly scheme for differentiable frameworks without atomic scatter-add, bounding graph node count by max multiplicity.
   - id: graph-adjoint-linear-solve
     new: false
-    name: 전역 K U = F를 그래프의 solve_linear 노드로 두고 역모드(adjoint)로 설계변수 기울기
+    name: Global K U = F as a graph solve_linear node, design-variable gradients via reverse mode (adjoint)
     category: differentiation
     bottlenecks: [algorithmic-complexity]
     evidence:
@@ -55,24 +55,24 @@ techniques:
       self.U = U = csdl.solve_linear(self.K, self.F)
     effect: null
     pitfalls:
-      - 전역 K가 밀집(dim×dim) — 노드 수가 커지면 메모리·풀이 비용 O(n^3)(추정)
-    training_use: 구조/시뮬 내부 선형 풀이를 미분 가능한 노드로 두어 설계변수 수와 무관한 비용으로 기울기.
+      - Global K is dense (dim x dim); memory and solve cost O(n^3) as node count grows (estimated)
+    training_use: Make inner linear solves of structural/sim code a differentiable node so gradient cost is independent of design-variable count.
 verification:
   - kind: golden-trajectory
     path: tests/test_regression.py
-    desc: K·M·F·U·응력·목적·기울기를 reference.npz와 대조(값 rtol 1e-9, 기울기 1e-6), 의도된 변경 시 generate_reference.py로 재생성
+    desc: Compare K, M, F, U, stress, objective, gradient against reference.npz (values rtol 1e-9, gradients 1e-6); regenerate with generate_reference.py on intended changes
   - kind: reference-parity
     path: tests/test_jax.py
-    desc: JAX 백엔드(JaxSimulator) 결과·전미분이 인라인 NumPy 실행과 rtol 1e-9/1e-7로 일치
+    desc: JAX backend (JaxSimulator) results and total derivatives match inline NumPy run at rtol 1e-9/1e-7
   - kind: unit
     path: tests/test_gradients.py
-    desc: 역모드 미분 vs 중앙 유한차분(무작위 3성분)
+    desc: Reverse-mode derivatives vs central finite differences (3 random components)
   - kind: unit
     path: tests/test_analytic.py
-    desc: 해석해 비교
+    desc: Comparison with analytical solution
 benchmark_method: []
 anti_patterns:
-  - desc: 전역 강성 행렬을 밀집으로 조립·풀이 — 희소 구조 미활용
+  - desc: Global stiffness matrix assembled and solved dense; sparsity unused
     evidence: aframe/core/frame.py
 notes:
-  - 노드 번호는 union-find로 조인트 병합(경로 압축).
+  - Node numbering merges joints via union-find (path compression).

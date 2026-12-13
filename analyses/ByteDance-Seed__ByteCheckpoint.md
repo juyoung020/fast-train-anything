@@ -1,29 +1,29 @@
-# ByteDance-Seed/ByteCheckpoint — 학습을 멈추지 않는 체크포인트
+# ByteDance-Seed/ByteCheckpoint — checkpointing that does not stop training
 
-## 개요
-NSDI 2025 논문(arXiv 2407.20143)의 공개 구현. `bcp.save/load(path, {"model","optimizer","extra_state"}, framework="fsdp")` 하나로 DDP·FSDP·FSDP2 를 다루고, 로드할 때 새 병렬 설정으로 자동 리샤딩.
+## Overview
+Public implementation of the NSDI 2025 paper (arXiv 2407.20143). One `bcp.save/load(path, {"model","optimizer","extra_state"}, framework="fsdp")` handles DDP, FSDP and FSDP2, and automatically reshards to a new parallel configuration at load time.
 
-## 속도 주장
-| 항목 | 값 |
+## Speed claims
+| Item | Value |
 |---|---|
-| 학습 정지 시간 | 평균 54.20배 감소 |
-| 저장 / 로드 시간 | 최대 9.96배 / 8.80배 |
-(오픈소스 체크포인트 시스템 대비, 논문 초록)
+| Training stall time | 54.20x reduction on average |
+| Save / load time | up to 9.96x / 8.80x |
+(versus open-source checkpoint systems, from the paper abstract)
 
-## 기법
-- **핀 메모리 풀** (`engine/memory_pool.py`): 크기별 세트에서 꺼내 쓰고 반환. 새로 만들 땐 `share_memory_()` 후 `cudaHostRegister`.
-- **비동기 쓰기** (`engine/store_engine.py`): D2H 끝나면 학습 재개, 파일 쓰기는 Future.
-- **크기 균형 버킷** (`_split_by_size_and_type`): 큰 텐서부터 가장 덜 찬 버킷에.
-- **복제 텐서 중복 제거 + 계획 캐시** (`planner/default_planner.py`).
-- **로드 시 리샤딩**: 8 GPU 저장 → 4 GPU 재개 데모.
+## Techniques
+- **Pinned memory pool** (`engine/memory_pool.py`): takes from per-size sets and returns them. A new buffer is created with `share_memory_()` followed by `cudaHostRegister`.
+- **Asynchronous write** (`engine/store_engine.py`): training resumes once D2H finishes; the file write is a Future.
+- **Size-balanced buckets** (`_split_by_size_and_type`): largest tensors first, into the least-full bucket.
+- **Replicated tensor deduplication + plan cache** (`planner/default_planner.py`).
+- **Resharding at load**: demo of saving on 8 GPUs and resuming on 4 GPUs.
 
-## 학습에 쓰는 법
-긴 학습의 체크포인트 주기를 짧게 가져가도 정지 시간이 D2H 수준. RL 에서 학습 체크포인트를 다른 병렬 설정으로 바로 로드.
+## Use in training
+Even with a short checkpoint interval in long training, the stall time is on the order of D2H. In RL, a training checkpoint can be loaded directly into a different parallel configuration.
 
-## 반면교사
-- 핀 버퍼 해제 시점을 잘못 잡으면 CUDA 오류 712.
+## Anti-patterns
+- Freeing a pinned buffer at the wrong time causes CUDA error 712.
 
-## 출처
+## Sources
 - https://github.com/ByteDance-Seed/ByteCheckpoint/blob/6f00167c153f3e65a67240aaa5ef4850a1c740fd/bytecheckpoint/engine/memory_pool.py
 - https://github.com/ByteDance-Seed/ByteCheckpoint/blob/6f00167c153f3e65a67240aaa5ef4850a1c740fd/bytecheckpoint/engine/store_engine.py
 - https://arxiv.org/abs/2407.20143

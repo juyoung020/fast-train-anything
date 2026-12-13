@@ -4,47 +4,47 @@ commit: dd26d1c2da71fe2b93242976c2e1c69b7e4dc991
 analyzed: 2026-12-12
 domains: [gpu-kernels, dl-optimizer, llm-training]
 relevance: core
-summary: PyTorch 확장(혼합 정밀·분산 학습 도구). 핵심은 multi_tensor_apply — 수백 개 파라미터 텐서를 메타데이터 구조체 하나로 묶어 커널 몇 번에 처리하는 융합 옵티마이저(Adam/LAMB), CUDA Graph 캡처 가능한 옵티마이저(step·lr·inv_scale 을 장치 텐서로), 융합 LayerNorm. 많은 기능이 PyTorch 본체로 흡수됨.
+summary: PyTorch extension (mixed-precision and distributed training tools). The core is multi_tensor_apply - fused optimizers (Adam/LAMB) that bundle hundreds of parameter tensors into one metadata struct and process them in a few kernels, CUDA Graph-capturable optimizers (step, lr and inv_scale as device tensors), and fused LayerNorm. Many features were absorbed into PyTorch core.
 speed_claims: []
 techniques:
   - id: launch-coalescing
     new: false
-    name: multi_tensor_apply — 텐서 주소·크기·블록→(텐서,청크) 표를 커널 인자 구조체로 넘겨 텐서 수백 개를 launch 몇 번으로
+    name: multi_tensor_apply - pass tensor addresses, sizes and a block->(tensor, chunk) table as a kernel-argument struct to handle hundreds of tensors in a few launches
     category: launch-sync
     bottlenecks: [launch-overhead, python-overhead]
     evidence:
       - path: csrc/multi_tensor_apply.cuh
         symbol: TensorListMetadata / multi_tensor_apply
     excerpt: |
-      constexpr int depth_to_max_tensors[6] = {110, 64, 48, 36, 30, 24};   // 커널 인자 4KB 한도에 맞춘 용량
+      constexpr int depth_to_max_tensors[6] = {110, 64, 48, 36, 30, 24};   // capacity fitted to the 4KB kernel-argument limit
       constexpr int depth_to_max_blocks[6] = {320, 320, 320, 320, 320, 320};
       tl.block_to_tensor[loc_block_info] = loc_tensor_info - 1;
       tl.block_to_chunk[loc_block_info] = chunk;
       if (tensors_full || blocks_full || last_chunk) multi_tensor_apply_kernel<<<loc_block_info, block_size, 0, stream>>>(...);
     effect: null
     pitfalls:
-      - 표 용량은 커널 인자 크기 한도에 묶임 — depth(텐서 리스트 수)가 클수록 한 번에 담는 텐서 수 감소
-      - 텐서가 걸쳐 끝나면 마지막 텐서를 다음 배치 0번으로 옮겨 이어 처리(코드)
-    training_use: 정책·가치망 파라미터 수십~수백 개를 매 스텝 옵티마이저가 텐서별 커널로 돌리지 않게 묶는다
+      - Table capacity is bound by the kernel-argument size limit - the larger the depth (number of tensor lists), the fewer tensors fit per launch
+      - If a tensor spans the end, the last tensor is moved to slot 0 of the next batch and processing continues (code)
+    training_use: Bundle tens to hundreds of policy/value-network parameters so the optimizer does not run a per-tensor kernel every step
   - id: fused-optimizer-kernel
     new: false
-    name: Adam 의 m·v·p 갱신·편향 보정·가중치 감쇠·기울기 역스케일을 원소당 한 번 로드/스토어로 융합(ILP 4)
+    name: Fuse Adam's m, v, p update, bias correction, weight decay and gradient inverse scaling into one load/store per element (ILP 4)
     category: kernel-fusion
     bottlenecks: [memory-bandwidth, launch-overhead]
     evidence:
       - path: csrc/multi_tensor_adam.cu
-        symbol: AdamFunctor (ILP=4, r_g/r_p/r_m/r_v 레지스터)
+        symbol: AdamFunctor (ILP=4, r_g/r_p/r_m/r_v registers)
     excerpt: |
       #define ILP 4
       for (i_start = 0; i_start < n && i_start < chunk_size; i_start += blockDim.x * ILP) {
-        MATH_T r_g[ILP], r_p[ILP], r_m[ILP], r_v[ILP];   // 레지스터에 4원소씩, 독립 명령으로 지연 숨김
+        MATH_T r_g[ILP], r_p[ILP], r_m[ILP], r_v[ILP];   // 4 elements each in registers, independent instructions hide latency
     effect: null
     pitfalls:
-      - 정렬이 맞을 때만 벡터 로드 경로(is_aligned) — 아니면 스칼라
-    training_use: 옵티마이저 단계는 순수 메모리형 — 원소당 읽기 4·쓰기 3 을 한 커널로 묶는 것이 상한
+      - Vector-load path (is_aligned) only when aligned - otherwise scalar
+    training_use: The optimizer step is purely memory-bound - the ceiling is fusing 4 reads and 3 writes per element into one kernel
   - id: graph-capturable-optimizer
     new: false
-    name: step·lr·inv_scale 을 장치 텐서로 두고 커널이 포인터로 읽어 옵티마이저를 CUDA Graph 에 캡처 가능하게(호스트 스칼라 제거)
+    name: Keep step, lr and inv_scale as device tensors that the kernel reads through pointers so the optimizer can be captured in a CUDA Graph (no host scalars)
     category: gpu-residency
     bottlenecks: [host-sync, launch-overhead, gpu-idle]
     evidence:
@@ -53,16 +53,16 @@ techniques:
       - path: apex/optimizers/fused_adam.py
         symbol: FusedAdam(capturable=True)
     excerpt: |
-      beta1_correction = 1 - pow(beta1, *step);      // step 을 장치에서 읽음
+      beta1_correction = 1 - pow(beta1, *step);      // step read on the device
       r_g[ii] = static_cast<MATH_T>(g[i]) * (*inv_scale);
-      if (*noop_gmem == 1) return;                    // 오버플로 시 장치 플래그로 건너뜀(호스트 확인 없음)
+      if (*noop_gmem == 1) return;                    // skip via device flag on overflow (no host check)
     effect: null
     pitfalls:
-      - capturable 이면 lr 을 GPU 텐서로 바꿔야 함(fused_adam.py), 스케줄러가 호스트 float 를 쓰면 그래프와 충돌
-    training_use: 학습 스텝 전체(순방향·역방향·옵티마이저)를 한 CUDA Graph 로 묶으려면 스칼라 하이퍼파라미터를 장치 텐서로
+      - With capturable, lr must be turned into a GPU tensor (fused_adam.py); a scheduler that uses host floats conflicts with the graph
+    training_use: To capture the whole training step (forward, backward, optimizer) in one CUDA Graph, make scalar hyperparameters device tensors
   - id: no-host-sync
     new: false
-    name: AMP 오버플로 검사 결과를 noop_flag 장치 메모리로 전달해 다음 커널이 스스로 건너뜀
+    name: Pass the AMP overflow-check result to the next kernel through device-memory noop_flag so it skips itself
     category: launch-sync
     bottlenecks: [host-sync]
     evidence:
@@ -71,10 +71,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 스케일러 inf 검사를 .item() 없이 장치 플래그로
+    training_use: Scaler inf check via a device flag without .item()
   - id: fused-norm-and-activation
     new: false
-    name: 융합 LayerNorm(contrib 은 행 크기별 커널 특성 템플릿 + 반-CUDA 역전파)
+    name: Fused LayerNorm (contrib uses per-row-size kernel trait templates + half-CUDA backward)
     category: kernel-fusion
     bottlenecks: [memory-bandwidth]
     evidence:
@@ -85,12 +85,12 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 고정 은닉 크기별로 특수화된 정규화 커널
+    training_use: Normalization kernels specialized per fixed hidden size
 verification:
   - kind: unit
     path: tests/
-    desc: 옵티마이저·정규화 결과를 torch 참조와 비교하는 단위 테스트
+    desc: Unit tests compare optimizer and normalization results with torch references
 benchmark_method: []
 anti_patterns: []
 notes:
-  - FusedAdam·multi_tensor 방식은 PyTorch torch.optim(foreach/fused=True) 로 흡수됨 — 새 코드는 본체 사용 권장(추정:)
+  - FusedAdam and the multi_tensor approach were absorbed into PyTorch torch.optim (foreach/fused=True) - new code should use core (inferred)

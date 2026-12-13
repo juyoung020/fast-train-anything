@@ -1,26 +1,26 @@
-# avianphysics/avian 분석
+# avianphysics/avian analysis
 
-## 개요
-Bevy ECS Rust 강체 물리(2D/3D). 임펄스 솔버 + 하위 스텝 + 소프트 제약, XPBD 조인트(선택), 추측 충돌 + 선택적 스윕 CCD. commit 85e3875.
+## Overview
+Bevy ECS Rust rigid-body physics (2D/3D). Impulse solver + substeps + soft constraints, XPBD joints (optional), speculative collision + optional sweep CCD. commit 85e3875.
 
-## 속도 주장
-없음(README 의 스레드별 표는 출력 형식 예시, 장비 미기재).
+## Speed claims
+None (the per-thread table in the README is an example of the output format, hardware not stated).
 
-## 기법
-1. **그래프 색칠 락 없는 병렬** — `src/dynamics/solver/constraint_graph.rs`: 탐욕 간선 색칠 24색(마지막=overflow 직렬), 정적 물체 제약은 뒤 4색. `plugin.rs` `solve_contacts`: overflow 먼저 직렬 → 색별 `par_for_each(…, 64, …)`, `get_pair_unchecked_mut` 는 색칠이 중복 없음을 보장해서 unsafe 허용. → 락·원자 연산 0.
-2. **직렬/병렬 임계** — `src/utils.rs`: 스레드 1개거나 개체 수 < 임계면 직렬(가벼운 작업 기준 측정값).
-3. **압축 SolverBody** — 깨어 있는 동적·키네마틱만 연속 배열, 정적·수면은 더미.
-4. **하위 스텝 파이프라인** — 속도 적분 → 웜스타트 → 바이어스 풀이 → 위치 적분 → 완화(바이어스 없음) → 반발 → 기록 → 임펄스 저장.
-5. **섬 수면** — `islands/sleeping.rs`.
-6. **const 제네릭 분기 제거** — `solve_contacts::<USE_BIAS>`.
+## Techniques
+1. **Lock-free parallelism by graph coloring**: `src/dynamics/solver/constraint_graph.rs`: greedy edge coloring with 24 colors (the last = overflow, serial), constraints involving static bodies in the last 4 colors. `plugin.rs` `solve_contacts`: overflow first serially → per color `par_for_each(…, 64, …)`, and `get_pair_unchecked_mut` allows unsafe because coloring guarantees no overlap. → 0 locks and atomics.
+2. **Serial/parallel threshold**: `src/utils.rs`: serial if there is 1 thread or the entity count < threshold (measured values for light work).
+3. **Compressed SolverBody**: only awake dynamic and kinematic bodies in a contiguous array; static and sleeping ones are dummies.
+4. **Substep pipeline**: velocity integration → warm start → biased solve → position integration → relaxation (no bias) → restitution → recording → impulse storage.
+5. **Island sleeping**: `islands/sleeping.rs`.
+6. **const-generic branch removal**: `solve_contacts::<USE_BIAS>`.
 
-## 학습에 쓰는 법
-GPU 접촉 풀이를 atomicAdd 대신 색별 배치로(결정성도 확보), 작은 배치는 직렬 분기.
+## Use in training
+Do GPU contact solving with per-color batches instead of atomicAdd (also securing determinism), and a serial branch for small batches.
 
-## 측정
-`benches` CLI: 스레드 범위 × 스텝 × 반복, 평균/최소 ms/step, CSV.
+## Measurement
+`benches` CLI: thread range × steps × iterations, mean/min ms/step, CSV.
 
-## 출처
+## Sources
 - https://github.com/avianphysics/avian/blob/85e38751db4028363d02c683a8905da41f4edbaf/src/dynamics/solver/constraint_graph.rs
 - https://github.com/avianphysics/avian/blob/85e38751db4028363d02c683a8905da41f4edbaf/src/dynamics/solver/plugin.rs
 - https://github.com/avianphysics/avian/blob/85e38751db4028363d02c683a8905da41f4edbaf/src/dynamics/solver/solver_body/mod.rs

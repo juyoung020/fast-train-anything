@@ -1,16 +1,18 @@
-# 제곱거리로 에너지와 기울기를 한 번에(sqrt 제거) (`fused-energy-gradient-single-pass`)
+# Energy and gradient together from squared distance (no sqrt) (`fused-energy-gradient-single-pass`)
 
-- 분류: `differentiation`
-- 병목: `algorithmic-complexity`, `memory-roundtrip`
-- 사용 저장소: 1개
+- Category: `differentiation`
+- Bottleneck: `algorithmic-complexity`, `memory-roundtrip`
+- Repositories: 1
 
-## 사례
+Also known as: Compute energy and gradient at once from squared distances (removing sqrt)
+
+## Cases
 
 ### [the-dual-space/pysampling](../../analyses/the-dual-space__pysampling.md)
 
-- 근거: [src/pysampling/algorithms/riesz.py · riesz_energy_and_grad](https://github.com/the-dual-space/pysampling/blob/e509d965bc01fdca76443475c8c714e09ee55817/src/pysampling/algorithms/riesz.py)
-- 학습에 쓰는 법: 손으로 미분 가능한 목적은 목적값과 기울기를 공유 중간값(제곱거리)으로 한 번에 계산해 두 번 순회를 없앤다.
-- 함정: 대각선을 inf 로 두면 음수 거듭제곱이 0 이 되어 자기쌍 마스크 분기가 없어짐 — 0 으로 두면 inf 폭발
+- Evidence: [src/pysampling/algorithms/riesz.py · riesz_energy_and_grad](https://github.com/the-dual-space/pysampling/blob/e509d965bc01fdca76443475c8c714e09ee55817/src/pysampling/algorithms/riesz.py)
+- Use in training: For objectives you can differentiate by hand, compute the objective and gradient together from shared intermediates (squared distances) to remove a second pass.
+- Pitfalls: Setting the diagonal to inf makes the negative power 0 and removes the self-pair mask branch - setting it to 0 explodes to inf
 
 ```
 d2 = np.einsum("ijk,ijk->ij", diff, diff)  # (n, n) squared distances

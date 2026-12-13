@@ -1,53 +1,53 @@
-# pranjalssh/fast.cu — H100 BF16 GEMM으로 cuBLAS 넘기기 (작업 기록 코드)
+# pranjalssh/fast.cu — beating cuBLAS with H100 BF16 GEMM (worklog code)
 
-## 개요
-한 사람이 H100 BF16 GEMM을 12단계(matmul_1~12.cuh)로 처음부터 써서 cuBLAS를 넘긴 코드. 블로그 "Outperforming cuBLAS on H100: a Worklog"(https://cudaforfun.substack.com/p/outperforming-cublas-on-h100-a-worklog)와 짝. 최종 커널 하나에 Hopper 전용 요령(TMA, mbarrier, wgmma, setmaxnreg, 클러스터 멀티캐스트, 지속 커널, stmatrix 에필로그)이 다 들어 있어 "레지스터·메모리 계층까지 내려간 GEMM"의 가장 짧은 교과서. GB300 NVFP4 10단 사다리와 엄격한 벤치 모드도 있다.
+## Overview
+Code in which one person wrote an H100 BF16 GEMM from scratch in 12 steps (matmul_1~12.cuh) and surpassed cuBLAS. Paired with the blog "Outperforming cuBLAS on H100: a Worklog" (https://cudaforfun.substack.com/p/outperforming-cublas-on-h100-a-worklog). The final kernel contains all the Hopper-specific tricks (TMA, mbarrier, wgmma, setmaxnreg, cluster multicast, persistent kernel, stmatrix epilogue), making it the shortest textbook of a GEMM that goes down to the register and memory hierarchy. It also has a 10-step GB300 NVFP4 ladder and a strict benchmark mode.
 
-## 속도 주장
-| 대상 | 값 | 기준 | 조건 |
+## Speed claims
+| Target | Value | Baseline | Condition |
 |---|---|---|---|
-| BF16 GEMM N=4096 | 763 TFLOPS | cuBLAS 716 | H100, fp32 누산 |
+| BF16 GEMM N=4096 | 763 TFLOPS | cuBLAS 716 | H100, fp32 accumulation |
 | BF16 GEMM N=8192 | 808 TFLOPS | cuBLAS 795 | H100 |
-| int 합 2^30 | 3240 GB/s | cub 3193 GB/s | H100 |
+| int sum 2^30 | 3240 GB/s | cub 3193 GB/s | H100 |
 
-## 기법
-### 1. TMA + mbarrier 생산자/소비자 (warp-specialized-producer-consumer)
-- 병목: HBM 지연과 텐서코어 공회전.
-- 구현: 워프그룹 0의 스레드 1개가 `cp.async.bulk.tensor.3d` 로 A/B 타일을 QSIZE 단 링에 넣고 `mbarrier.arrive.expect_tx` 로 바이트 수 등록. 소비자 워프그룹은 `mbarrier.try_wait.parity` 로 full을 기다리고 계산 후 empty에 도착.
-- 함정: 64열 초과 타일은 3D 텐서맵(64, row, col/64)으로만 가능(저자 주석 "Hope this gets documented"). 링 한 바퀴마다 위상 비트 p를 뒤집는다.
+## Techniques
+### 1. TMA + mbarrier producer/consumer (warp-specialized-producer-consumer)
+- Bottleneck: HBM latency and idle tensor cores.
+- Implementation: one thread of warpgroup 0 puts A/B tiles into a QSIZE-stage ring with `cp.async.bulk.tensor.3d` and registers the byte count with `mbarrier.arrive.expect_tx`. Consumer warpgroups wait for full with `mbarrier.try_wait.parity`, and arrive at empty after computing.
+- Pitfall: tiles wider than 64 columns are possible only with a 3D tensor map (64, row, col/64) (the author's comment "Hope this gets documented"). The phase bit p is flipped on every lap of the ring.
 
-### 2. setmaxnreg 레지스터 재분배 (warpgroup-register-reallocation)
-생산자 24~32개로 줄이고(`setmaxnreg.dec`) 소비자 160~256개로 늘림(`setmaxnreg.inc`). m64n256 fp32 누산기는 스레드당 128 레지스터라 이것 없이는 스필.
+### 2. setmaxnreg register redistribution (warpgroup-register-reallocation)
+The producer is cut to 24~32 (`setmaxnreg.dec`) and the consumers raised to 160~256 (`setmaxnreg.inc`). An m64n256 fp32 accumulator takes 128 registers per thread, so without this it would spill.
 
-### 3. wgmma 비동기 텐서코어 (wgmma-async-warpgroup-mma)
-공유메모리 디스크립터(주소>>4, LBO 16, SBO 1024, 비트62 = 128B 스위즐)로 `wgmma.mma_async.m64n256k16.f32.bf16.bf16` 발행. 첫 k만 ScaleD=0을 템플릿 인자로 줘 누산기 초기화 분기를 컴파일 시점에 없앰. `wgmma.fence` → 여러 wgmma → `commit_group` → `wait_group 0`.
+### 3. wgmma asynchronous tensor core (wgmma-async-warpgroup-mma)
+Issued with `wgmma.mma_async.m64n256k16.f32.bf16.bf16` using shared-memory descriptors (address>>4, LBO 16, SBO 1024, bit 62 = 128B swizzle). ScaleD=0 is given as a template argument only for the first k, removing the accumulator-initialization branch at compile time. `wgmma.fence` → several wgmma → `commit_group` → `wait_group 0`.
 
-### 4. 클러스터 TMA 멀티캐스트 (tma-multicast-cluster)
-CLUSTER_M×CLUSTER_N 블록이 같은 A행/B열 타일을 `.multicast::cluster` 로 한 번만 읽어 여러 SM의 smem에 동시에 씀. 소비자는 `mapa.shared::cluster` 로 다른 CTA의 empty 배리어에 도착.
+### 4. Cluster TMA multicast (tma-multicast-cluster)
+CLUSTER_M×CLUSTER_N blocks read the same A-row/B-column tile only once with `.multicast::cluster` and write it to the smem of several SMs at the same time. Consumers arrive at the empty barrier of another CTA with `mapa.shared::cluster`.
 
-### 5. 지속 커널 + Hilbert 순서표 (persistent-tile-scheduler, l2-tile-rasterization-swizzle)
-그리드 = SM 수(132). 호스트가 Hilbert 곡선으로 SM별 타일 목록(최대 128개)을 만들어 GPU에 올리고, 블록은 `schedule.next()` 로 꺼내 씀. 이웃 타일이 시간적으로 붙어 L2 재사용이 오름. NVFP4 r9는 L2 쪽(side) 소유권까지 고려한 순서표.
+### 5. Persistent kernel + Hilbert order table (persistent-tile-scheduler, l2-tile-rasterization-swizzle)
+Grid = number of SMs (132). The host builds a per-SM tile list (up to 128) along a Hilbert curve and uploads it to the GPU, and blocks fetch from it with `schedule.next()`. Neighboring tiles are close in time, raising L2 reuse. NVFP4 r9 is an order table that even considers L2 side ownership.
 
-### 6. stmatrix + TMA 저장 에필로그 (stmatrix-tma-epilogue)
-누산기 fp32→bf16 변환 후 `stmatrix.m8n8.x4.trans` 로 소비자당 8원소 패딩된 smem에 쓰고, named barrier(`bar.sync id,128`) 후 스레드 1개가 TMA 저장. wgmma 누산기 레이아웃과 stmatrix 레이아웃이 BF16에서 일치한다는 PTX 문서 근거가 주석에 있음.
+### 6. stmatrix + TMA store epilogue (stmatrix-tma-epilogue)
+After converting the accumulator fp32→bf16, write to smem padded by 8 elements per consumer with `stmatrix.m8n8.x4.trans`, and after a named barrier (`bar.sync id,128`), one thread does the TMA store. A comment cites the PTX documentation that the wgmma accumulator layout and the stmatrix layout coincide in BF16.
 
-### 7. 합 축약 (warp-shuffle-reduction)
-int4 벡터 적재 + 스레드당 Batch개 누적 + `__shfl_down_sync` 워프 축약 + 워프 합을 smem 32칸 → 마지막 워프 축약 + atomicAdd. cub보다 1.5% 빠름.
+### 7. Sum reduction (warp-shuffle-reduction)
+int4 vector load + Batch accumulations per thread + `__shfl_down_sync` warp reduction + warp sums into 32 smem slots → last-warp reduction + atomicAdd. 1.5% faster than cub.
 
-### 8. 벤치 프로토콜 (interleaved-ab-measurement)
-NVFP4: 입력 회전, 우리/cuBLASLt 순서 번갈아 5짝 라운드, SM 클럭 1305MHz 고정 모드, 60초 지속 모드, 측정마다 L2 256MiB 비우는 모드. 측정 전 정확도·결정성 검사 필수.
+### 8. Benchmark protocol (interleaved-ab-measurement)
+NVFP4: input rotation, 5-pair rounds alternating the order of ours/cuBLASLt, an SM-clock-pinned 1305MHz mode, a 60-second sustained mode, and a mode that flushes the 256MiB L2 for each measurement. Accuracy and determinism checks before measurement are mandatory.
 
-## 검증·측정
-- H100: cuBLAS 결과와 원소 비교(첫 실행이 워밍업), cudaEvent 8회 평균.
-- NVFP4: 매 실행 정확도·결정성 게이트 후 벤치, `--check-only`.
+## Verification and measurement
+- H100: element-wise comparison with cuBLAS results (the first run is the warm-up), cudaEvent 8-run average.
+- NVFP4: accuracy and determinism gate on every run, then benchmark, `--check-only`.
 
-## 반면교사
-- 텐서맵·스케줄 표를 크기 캐시 + assert로 처리 → 다른 크기에선 바로 실패. 학습 코드에 넣을 땐 모양별 캐시 사전으로.
+## Anti-patterns
+- The tensor-map and schedule tables are handled with a size cache + assert, so it fails at once at other sizes. When putting it into training code, use a per-shape cache dictionary.
 
-## 학습에 쓰는 법
-정책·가치망이 큰(폭 ≥ 1024) 학습에서 GEMM이 지배적이면 이 구조(TMA 링 + wgmma + 재분배)가 상한. 작은 MLP(폭 64~256)는 텐서코어 이전에 메가커널·레지스터 상주가 먼저.
+## Use in training
+In training where the policy and value networks are large (width ≥ 1024) and GEMM dominates, this structure (TMA ring + wgmma + redistribution) is the upper bound. For small MLPs (width 64~256), the megakernel and register residency come before tensor cores.
 
-## 출처
+## Sources
 - https://github.com/pranjalssh/fast.cu/blob/2dfe5e26aecfd9e5f27bf9d5837deea01acda24b/h100/matmul/matmul_12.cuh
 - https://github.com/pranjalssh/fast.cu/blob/2dfe5e26aecfd9e5f27bf9d5837deea01acda24b/h100/sum.cu
 - https://github.com/pranjalssh/fast.cu/blob/2dfe5e26aecfd9e5f27bf9d5837deea01acda24b/gb300/nvfp4/README.md

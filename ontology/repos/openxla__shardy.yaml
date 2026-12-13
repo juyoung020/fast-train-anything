@@ -4,12 +4,12 @@ commit: 0d92e32d7e3eb2101665383d2f8ece50e4107050
 analyzed: 2026-12-12
 domains: [ml-compiler, distributed-training]
 relevance: partial
-summary: XLA·JAX 의 MLIR 기반 텐서 분할(sharding) 전파·분할기. 일부 텐서에 준 분할 주석을 연산별 '인자(factor)' 규칙으로 그래프 전체에 퍼뜨리고(사용자 우선순위 → 연산 우선순위 → 공격적 → 기본의 충돌 해결 계층), 불일치 지점에 명시적 재분할을 넣어 집합통신으로 바꾸며, MPMD 파이프라인 스케줄·단계 재계산 패스를 제공한다.
+summary: XLA and JAX's MLIR-based tensor sharding propagation and partitioner. Spreads sharding annotations given on some tensors across the whole graph with per-op 'factor' rules (a conflict-resolution hierarchy of user priority -> op priority -> aggressive -> basic), inserts explicit resharding at mismatch points and lowers it to collectives, and provides MPMD pipeline-schedule and stage-rematerialization passes.
 speed_claims: []
 techniques:
   - id: sharding-propagation-priority
     new: false
-    name: 분할 전파를 중첩 루프 계층(사용자 우선순위 반복 → 연산 우선순위(원소별·reshape 먼저, dot·reduce 나중) → 충돌 해소 공격적 전파 → 무충돌 기본 전파)으로 진행
+    name: Run sharding propagation as a nested loop hierarchy (user-priority iteration -> op priority (elementwise and reshape first, dot and reduce later) -> aggressive propagation for conflict resolution -> conflict-free basic propagation)
     category: parallelism-model
     bottlenecks: [communication, memory-capacity, developer-time]
     evidence:
@@ -24,11 +24,11 @@ techniques:
       Higher aggressiveness can reduce the memory footprint at the cost of potential communication.
     effect: null
     pitfalls:
-      - 공격적 전파는 메모리를 줄이지만 통신을 늘릴 수 있음
-    training_use: 배치 병렬 → 텐서 병렬 → ZeRO 순으로 우선순위를 줘 점진적으로 분할을 늘리며 통신·메모리 변화를 확인
+      - Aggressive propagation reduces memory but can increase communication
+    training_use: Give priorities in the order batch parallel -> tensor parallel -> ZeRO and increase sharding gradually while checking communication and memory changes
   - id: factor-based-sharding-rule
     new: false
-    name: 연산마다 차원을 공유 인자(factor, reshape 는 복합 인자)로 표현해 '같은 인자는 같은 축으로 분할' 규칙 하나로 모든 연산 전파
+    name: Express each op's dimensions as shared factors (compound factors for reshape) so one rule, 'the same factor is sharded along the same axis', propagates through every op
     category: parallelism-model
     bottlenecks: [communication, developer-time]
     evidence:
@@ -41,11 +41,11 @@ techniques:
       The dimension of size 8 here is essentially composed of the factors 2 and 4,
     effect: null
     pitfalls:
-      - reshape 에서 차원 하나가 여러 인자로 쪼개질 때 인자 크기를 저장해야 분할 가능 여부 판단
-    training_use: 직접 분산 코드를 짤 때도 텐서 차원을 '공유 인자'로 적어 두면 어느 연산 뒤 통신이 필요한지 기계적으로 보인다
+      - When one dimension splits into several factors in a reshape, the factor sizes must be stored to judge whether sharding is possible
+    training_use: Even when hand-writing distributed code, writing tensor dimensions as 'shared factors' mechanically shows which op needs communication after it
   - id: explicit-reshard-to-collectives
     new: false
-    name: 전파 뒤 피연산자 분할이 연산 요구와 다른 곳에 명시적 reshard 를 넣고, reshard 를 all-gather·all-to-all·reduce-scatter 등 집합통신으로 하강
+    name: After propagation, insert explicit reshard where the operand sharding differs from the op's requirement and lower reshard to collectives such as all-gather, all-to-all and reduce-scatter
     category: communication-overlap
     bottlenecks: [communication]
     evidence:
@@ -56,11 +56,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - 암시적 재분할은 분할기가 비효율 통신을 고를 수 있음 — 명시화해 IR 에서 통신을 보이게
-    training_use: 분산 학습 그래프의 통신 위치를 IR 수준에서 눈으로 확인·조정
+      - With implicit resharding the partitioner may pick inefficient communication - make it explicit so communication is visible in the IR
+    training_use: Visually check and adjust the communication locations of a distributed training graph at the IR level
   - id: pipeline-schedule-control-deps
     new: false
-    name: 파이프라인 병렬 조각(fragment)에 '먼저 실행해야 함' 비교자로 제어 의존을 넣고 위상 정렬로 1F1B 등 스케줄을 구현, 이후 제어 의존 제거
+    name: Insert control dependencies with a 'must run first' comparator on pipeline-parallel fragments and implement schedules such as 1F1B by topological sort, then remove the control dependencies
     category: parallelism-model
     bottlenecks: [gpu-idle, activation-memory]
     evidence:
@@ -72,11 +72,11 @@ techniques:
       topological sort on the module to guarantee that all dependencies are respected
     effect: null
     pitfalls:
-      - 규칙이 순환 의존을 만들면 실패
-    training_use: 파이프라인 병렬 스케줄을 컴파일러 그래프 순서 문제로 표현해 버블을 줄인다
+      - Fails if the rules create a circular dependency
+    training_use: Express the pipeline-parallel schedule as a compiler graph-ordering problem to reduce bubbles
   - id: rematerialize-to-peak-memory
     new: false
-    name: 파이프라인 단계의 순전파 조각을 역전파 사용자 직전에 복제해 활성값 저장 대신 재계산(선택적으로 소비 조각에 병합)
+    name: Replicate a pipeline stage's forward fragment right before the backward user and recompute instead of storing activations (optionally merged into the consuming fragment)
     category: memory-saving
     bottlenecks: [activation-memory]
     evidence:
@@ -87,12 +87,12 @@ techniques:
       and clones every forward fragment before its backward user
     effect: null
     pitfalls: []
-    training_use: 파이프라인 병렬에서 마이크로배치 활성값 메모리를 재계산으로 줄인다
+    training_use: Reduce microbatch activation memory with recomputation in pipeline parallelism
 verification:
   - kind: unit
     path: shardy/dialect/sdy/transforms/propagation/test/
-    desc: lit/FileCheck 전파 결과 테스트
+    desc: lit/FileCheck propagation-result tests
 benchmark_method: []
 anti_patterns: []
 notes:
-  - 단일 장치 RL 학습엔 직접 쓸 일이 적어 relevance partial
+  - Rarely used directly for single-device RL training, so relevance partial

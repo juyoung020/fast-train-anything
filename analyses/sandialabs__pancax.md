@@ -1,27 +1,27 @@
 # sandialabs/pancax
 
-- 커밋 `177ad09e`, Python/JAX+equinox, MIT. PINN·딥 에너지법 도구. relevance: partial.
+- Commit `177ad09e`, Python/JAX+equinox, MIT. A PINN and deep energy method tool. relevance: partial.
 
-## 속도 주장 표
-| 주장 | 출처 |
+## Speed claims table
+| Claim | Source |
 |---|---|
-| 없음 | — |
+| None | — |
 
-## 기법
-- `ensemble-vmap-training`: 앙상블 N 개의 손실·기울기를 `eqx.filter_vmap(eqx.filter_value_and_grad(...), in_axes=(if_array(0), if_array(0), None))` 한 번으로 계산한다(optimizers.py `_ensemble_step`).
+## Techniques
+- `ensemble-vmap-training`: computes the loss and gradients of N ensemble members with a single `eqx.filter_vmap(eqx.filter_value_and_grad(...), in_axes=(if_array(0), if_array(0), None))` (optimizers.py `_ensemble_step`).
 - `jit-whole-step`: `eqx.filter_jit(self._single_step)`.
-- `vmap-batching`: 요소×적분점을 이중 vmap 으로 처리(physics_kernels/base.py).
-- `substeps-in-kernel`: 경로 의존 하중 단계를 lax.scan 이나 fori_loop 로 돌린다(base_loss_function.py `path_dependent_loop`).
-- `throttled-host-logging`: 로그는 log_every=1000, 체크포인트·Exodus 출력은 10000 스텝마다만 쓴다(trainer.py, history_writer.py).
+- `vmap-batching`: handles element × quadrature point with a double vmap (physics_kernels/base.py).
+- `substeps-in-kernel`: runs path-dependent load steps with lax.scan or fori_loop (base_loss_function.py `path_dependent_loop`).
+- `throttled-host-logging`: logs at log_every=1000, and checkpoints and Exodus output are written only every 10000 steps (trainer.py, history_writer.py).
 
-## 검증·측정
-- pytest 단위 테스트만 있다. 벤치 없음.
+## Verification and measurement
+- Only pytest unit tests. No benchmarks.
 
-## 반면교사
-- 에폭 루프가 파이썬 for 라서 스텝마다 디스패치가 한 번씩 일어난다.
-- 추정: 고정 격자인데도 형상함수 기울기를 손실 호출마다 다시 계산한다.
+## Anti-patterns
+- The epoch loop is a Python for, so there is one dispatch per step.
+- Estimated: even with a fixed grid, shape-function gradients are recomputed on every loss call.
 
-## 출처
+## Sources
 - https://github.com/sandialabs/pancax/blob/177ad09eb23c84f166f8621e855e5dee20ee510b/pancax/optimizers.py
 - https://github.com/sandialabs/pancax/blob/177ad09eb23c84f166f8621e855e5dee20ee510b/pancax/trainer.py
 - https://github.com/sandialabs/pancax/blob/177ad09eb23c84f166f8621e855e5dee20ee510b/pancax/history_writer.py

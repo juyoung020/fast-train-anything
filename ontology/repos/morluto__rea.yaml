@@ -4,12 +4,12 @@ commit: 6c8c76ac9b8afa1808a40ac66259c5397a029602
 analyzed: 2026-12-12
 domains: [reverse-engineering, agent-skills, dev-tooling]
 relevance: none
-summary: 코딩 에이전트용 리버스 엔지니어링 MCP 도구 모음(TypeScript; Hopper·Ghidra·IDA 등 엔진 연결, 네이티브·JS/Electron·.NET·웹 분석). 학습·시뮬 계산 없음. CI의 Turbo 작업 해시 기반 이식 빌드 캐시와 분석 시간 예산·타임아웃 검증 정도가 일반 기법.
+summary: Collection of reverse-engineering MCP tools for coding agents (TypeScript - connects engines like Hopper, Ghidra and IDA, with native, JS/Electron, .NET and web analysis). No training or sim compute. The only generally applicable techniques are CI's portable build cache keyed by the Turbo task hash and verification of analysis time budgets and timeouts.
 speed_claims: []
 techniques:
   - id: content-hash-build-cache
     new: false
-    name: Turbo 작업 해시(16자리 hex)별 빌드 산출물(.tar.zst+meta) 캐시를 CI에서 이식·복원
+    name: Port and restore in CI a build-artifact (.tar.zst+meta) cache keyed by the Turbo task hash (16-digit hex)
     category: data-pipeline
     bottlenecks: [wallclock-eval-cost, developer-time]
     evidence:
@@ -17,13 +17,13 @@ techniques:
         symbol: readTasks / copyEntry
     effect: null
     pitfalls:
-      - 빌드 도중 캐시 축출로 적중 항목이 사라질 수 있어 ENOENT를 허용해야 한다(코드 주석)
-    training_use: 학습 전처리·커널 컴파일 산출물을 입력 해시 키로 CI·장비 간 이식해 재빌드를 피한다
+      - A cache eviction during the build can make hit entries disappear, so ENOENT must be tolerated (code comment)
+    training_use: Port training preprocessing and kernel-compilation artifacts across CI and machines keyed by an input hash to avoid rebuilds
 verification:
   - kind: other
     path: scripts/verify/budget-arithmetic-guard.mjs
-    desc: 분석 시간 예산 산술 검증 스크립트(검증 스크립트 다수가 scripts/verify, scripts/lib 에 있음)
+    desc: Script verifying the analysis time-budget arithmetic (many verification scripts are in scripts/verify and scripts/lib)
 benchmark_method: []
 anti_patterns: []
 notes:
-  - 리버스 엔지니어링 도구라 학습 고속화와 무관(none). 대상 앱 기능 분석(예: 게임 속도 파라미터 찾기) 용도
+  - A reverse-engineering tool, unrelated to training speedup (none). For analyzing target-app features (e.g., finding game speed parameters)

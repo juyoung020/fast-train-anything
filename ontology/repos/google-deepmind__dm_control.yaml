@@ -4,12 +4,12 @@ commit: 21a9dec6f27944d357ac10dd67188de049e6ac70
 analyzed: 2026-12-12
 domains: [rl-env, physics-engine, robotics]
 relevance: partial
-summary: MuJoCo 위 DeepMind 제어 스위트·Composer(엔티티 조립형 과제)·MJCF 파이썬 편집기·명명 인덱싱. CPU 단일 환경 구조이며, 파이썬 오버헤드를 줄이는 장치(하위 스텝을 C 호출 하나로, 빈 훅 생략, 재컴파일 생략, 관측 갱신 주기)가 들어 있다.
+summary: DeepMind Control Suite on MuJoCo, Composer (entity-composed tasks), MJCF Python editor, named indexing. Single-env CPU design with Python-overhead reducers (substeps in one C call, skipping empty hooks, skipping recompiles, observation update intervals).
 speed_claims: []
 techniques:
   - id: substeps-in-kernel
     new: false
-    name: 제어 한 스텝의 물리 하위 스텝 n 회를 mj_step(model, data, nstep) 한 번의 C 호출로
+    name: Run n physics substeps of one control step as a single C call mj_step(model, data, nstep)
     category: kernel-structure
     bottlenecks: [python-overhead]
     evidence:
@@ -24,12 +24,12 @@ techniques:
       mujoco.mj_step1(self.model.ptr, self.data.ptr)
     effect: null
     pitfalls:
-      - legacy_step=True 는 관측 동기화를 위해 mj_step1 을 추가 호출(Euler 가정, RK4 면 추가 mj_step1 필요 주석)
-      - Composer 는 하위 스텝마다 파이썬 훅(before_substep/after_substep)을 부르므로 이 이득이 사라짐
-    training_use: 하위 스텝 사이에 파이썬 개입이 없으면 C 루프에 nstep 을 넘겨 경계 횡단을 1회로
+      - legacy_step=True adds an extra mj_step1 call for observation sync (assumes Euler; comment notes RK4 needs extra mj_step1)
+      - Composer calls Python hooks (before_substep/after_substep) every substep, losing this gain
+    training_use: If there is no Python intervention between substeps, pass nstep to the C loop for one boundary crossing
   - id: skip-trivial-hooks
     new: false
-    name: 엔티티 훅 중 본문이 비어 있는 함수(바이트코드 비교)는 등록에서 빼 호출 오버헤드 제거
+    name: Drop entity hooks with empty bodies (bytecode comparison) from registration to remove call overhead
     category: training-loop
     bottlenecks: [python-overhead]
     evidence:
@@ -42,11 +42,11 @@ techniques:
       # Ignore any hook that is a no-op to avoid function call overhead.
     effect: null
     pitfalls:
-      - 파이썬 버전마다 빈 함수 바이트코드가 달라 비교 상수를 런타임에 만들어 둠
-    training_use: 플러그인·콜백 구조 환경에서 기본 no-op 콜백을 미리 걸러 스텝당 호출 수 감소
+      - Empty-function bytecode differs per Python version, so comparison constants are built at runtime
+    training_use: In plugin/callback-structured envs, prefilter default no-op callbacks to cut calls per step
   - id: skip-recompile-when-unchanged
     new: false
-    name: 모델이 안 바뀌면 에피소드마다 MJCF 재컴파일을 건너뜀(recompile_mjcf_every_episode=False)
+    name: Skip per-episode MJCF recompile when the model is unchanged (recompile_mjcf_every_episode=False)
     category: training-loop
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -57,11 +57,11 @@ techniques:
         between episodes. ... This allows a speedup if no changes are made to the model.
     effect: null
     pitfalls:
-      - 기본값 True — 모델 무작위화(형상 변화)가 있으면 False 로 하면 안 됨
-    training_use: 리셋 비용이 큰 환경은 구조가 그대로일 때 상태만 리셋하고 모델 재구성은 생략
+      - Default True; must not be False when model randomization (shape changes) is used
+    training_use: For envs with costly resets, reset only state and skip model rebuild when structure is unchanged
   - id: per-observable-update-interval
     new: false
-    name: 관측별 update_interval·delay·buffer_size 로 하위 스텝 중 필요한 시점에만 관측 계산
+    name: Per-observation update_interval, delay, buffer_size compute observations only at needed substeps
     category: training-loop
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -75,10 +75,10 @@ techniques:
       DEFAULT_DELAY = 0
     effect: null
     pitfalls: []
-    training_use: 센서 지연·저주기 센서 모사와 동시에 불필요한 관측 계산 생략
+    training_use: Emulate sensor latency/low-rate sensors while skipping unneeded observation compute
   - id: physics-divergence-guard
     new: false
-    name: MuJoCo 경고(발산)를 예외로 바꾸고 리셋 실패 시 재시도
+    name: Turn MuJoCo warnings (divergence) into exceptions and retry on reset failure
     category: verification
     bottlenecks: [correctness-risk]
     evidence:
@@ -89,18 +89,18 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 고속화(큰 dt·FP32) 후 발산을 조용히 넘기지 말고 예외·카운트로 노출
+    training_use: After speedups (large dt, FP32), surface divergence via exceptions/counters rather than passing silently
 verification:
   - kind: golden-trajectory
     path: dm_control/mujoco/testing/generate_frames.py
-    desc: 렌더 프레임 기준 이미지 생성·비교(image_utils)
+    desc: Generate and compare reference images of rendered frames (image_utils)
   - kind: unit
     path: dm_control/suite/suite_test.py
-    desc: 모든 스위트 과제 스펙·스텝·결정성 테스트(같은 시드 같은 궤적)
+    desc: Spec, step and determinism tests for all suite tasks (same seed same trajectory)
 benchmark_method: []
 anti_patterns:
-  - desc: Composer 는 하위 스텝마다 파이썬 훅·관측 갱신을 실행 — 하위 스텝을 C 한 번으로 묶을 수 없음
+  - desc: Composer runs Python hooks and observation updates every substep; substeps cannot be batched into one C call
     evidence: dm_control/composer/environment.py Environment.step (for i in range(self._n_sub_steps) self._substep(action))
 notes:
-  - 속도 수치 발표 없음. 병렬화·GPU 경로 없음(그것은 MJX·mujoco_playground 몫)
-  - autowrap/ 는 MuJoCo C 헤더를 파싱해 ctypes 바인딩을 생성하던 코드 생성기(현재는 공식 mujoco 바인딩 사용)
+  - No published speed numbers. No parallel or GPU path (that is MJX / mujoco_playground's job)
+  - autowrap/ was a code generator parsing MuJoCo C headers to produce ctypes bindings (now uses official mujoco bindings)

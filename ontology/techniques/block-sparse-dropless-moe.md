@@ -1,17 +1,19 @@
-# 전문가별 토큰 수를 128 의 배수로 올림(round_up)해 블록 대각 희소 위상(topology)을 만들고 블록 희소 GEMM 한 번으로 모든 전문가 처리 (`block-sparse-dropless-moe`)
+# Round per-expert token counts up to multiples of 128 to build a block-diagonal sparse topology and run all experts in one block-sparse GEMM (`block-sparse-dropless-moe`)
 
-- 분류: `sparsity`
-- 병목: `load-imbalance`, `tensor-core-underuse`
-- 사용 저장소: 1개
+- Category: `sparsity`
+- Bottleneck: `load-imbalance`, `tensor-core-underuse`
+- Repositories: 1
 
-## 사례
+Also known as: Round per-expert token counts up to multiples of 128 to build a block-diagonal sparse topology and process all experts with one block-sparse GEMM
+
+## Cases
 
 ### [databricks/megablocks](../../analyses/databricks__megablocks.md)
 
-- 근거: [megablocks/layers/dmoe.py · topology / indices_and_padded_bins (blocking=128)](https://github.com/databricks/megablocks/blob/952db33d6eac334d22c61e47a0d5d41446298784/megablocks/layers/dmoe.py), [csrc/histogram.h · cub::DeviceHistogram::HistogramEven](https://github.com/databricks/megablocks/blob/952db33d6eac334d22c61e47a0d5d41446298784/csrc/histogram.h)
-- 효과: claim: Tutel 대비 최대 40%, dense 대비 최대 2.4x; source: README.md; conditions: 논문 arxiv 2211.15841
-- 학습에 쓰는 법: MoE 에서 토큰 버림·패딩 없이 부하 불균형 흡수.
-- 함정: ffn_hidden_size 가 128 의 배수여야
+- Evidence: [megablocks/layers/dmoe.py · topology / indices_and_padded_bins (blocking=128)](https://github.com/databricks/megablocks/blob/952db33d6eac334d22c61e47a0d5d41446298784/megablocks/layers/dmoe.py), [csrc/histogram.h · cub::DeviceHistogram::HistogramEven](https://github.com/databricks/megablocks/blob/952db33d6eac334d22c61e47a0d5d41446298784/csrc/histogram.h)
+- Effect: claim: Up to 40% vs Tutel, up to 2.4x vs dense; source: README.md; conditions: Paper arxiv 2211.15841
+- Use in training: Absorb load imbalance in MoE without token dropping or padding.
+- Pitfalls: ffn_hidden_size must be a multiple of 128
 
 ```
 padded_tokens_per_expert = ops.round_up(tokens_per_expert, self.blocking)

@@ -4,12 +4,12 @@ commit: 4d12efc344344d2bcfc8a9ffdd67df4b1afea70d
 analyzed: 2026-12-12
 domains: [optimal-control, trajectory-optimization, robotics, mpc]
 relevance: core
-summary: 접촉 시퀀스가 있는 로봇 최적제어 C++ 라이브러리. FDDP(실현성 구동 DDP)·Box-FDDP·KKT·Ipopt 솔버, Pinocchio 해석적 미분, 노드별 OpenMP 병렬, CppADCodeGen 미분 코드 생성.
+summary: C++ robot optimal control library for contact sequences. FDDP (feasibility-driven DDP), Box-FDDP, KKT, and Ipopt solvers, Pinocchio analytical derivatives, per-node OpenMP parallelism, CppADCodeGen derivative code generation.
 speed_claims: []
 techniques:
   - id: per-node-parallel-derivatives
     new: false
-    name: 지평선 노드별 동역학·비용·미분 계산을 스레드 병렬(parallelFor), 비용 합은 omp simd reduction
+    name: Thread-parallel (parallelFor) dynamics, cost, and derivative computation per horizon node; cost sum via omp simd reduction
     category: cpu-parallel
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -24,12 +24,12 @@ techniques:
       for (std::size_t i = 0; i < T_; ++i) cost_ += running_datas_[i]->cost;
     effect: null
     pitfalls:
-      - "노드마다 data 객체를 따로 둬야(running_datas_[i]) 경쟁이 없다."
-      - "MULTITHREADING 없이 빌드되면 set_nthreads 는 경고만 내고 무시."
-    training_use: "추정: GPU로 옮기면 (노드 × 환경) 2차원 그리드. 지평선 전체 미분이 독립이라 RL 환경 배치와 같은 축으로 펼칠 수 있다."
+      - "Each node needs its own data object (running_datas_[i]) to avoid races."
+      - "When built without MULTITHREADING, set_nthreads only warns and is ignored."
+    training_use: "Estimate: moving to GPU gives a 2D grid of (nodes x envs). Derivatives over the whole horizon are independent, so they can be laid out on the same axis as RL env batching."
   - id: riccati-structure
     new: false
-    name: DDP 후방 패스 — 노드별 작은 Q 블록 구성 후 Quu Cholesky로 K, k
+    name: DDP backward pass — build small per-node Q blocks, then K, k via Cholesky of Quu
     category: linear-algebra
     bottlenecks: [algorithmic-complexity]
     evidence:
@@ -42,12 +42,12 @@ techniques:
       K_[t] = Qxu_[t].transpose(); Quu_llt_[t].solveInPlace(K_[t]);
     effect: null
     pitfalls:
-      - "Fx^T Vxx 를 FxTVxx_p_ 로 한 번 계산해 Qxx·Qxu 둘 다에 재사용(중복 곱 제거)."
-      - "Cholesky 실패는 backward_error 예외 → 정규화 증가로 재시도."
-    training_use: "시간 지평선 문제의 선형계는 전체 KKT 대신 O(T) Riccati 재귀로."
+      - "Compute Fx^T Vxx once as FxTVxx_p_ and reuse it for both Qxx and Qxu (removes duplicate products)."
+      - "Cholesky failure raises backward_error -> retry with increased regularization."
+    training_use: "For time-horizon problems, solve the linear system with O(T) Riccati recursion instead of the full KKT."
   - id: feasibility-driven-multiple-shooting
     new: false
-    name: 다중 사격 갭을 남긴 채 시작해 선탐색으로 갭과 비용을 함께 줄이는 FDDP(+ 스레드 수 기반 하이브리드 사격 구간)
+    name: FDDP that starts with multiple-shooting gaps open and reduces gaps and cost together via line search (+ hybrid shooting segments based on thread count)
     category: warm-start-continuation
     bottlenecks: [iteration-count, ill-conditioning]
     evidence:
@@ -59,11 +59,11 @@ techniques:
       dPhiexp_ = dVexp_ + steplength_ * upsilon_ * dfeas_;
     effect: null
     pitfalls:
-      - "단일 사격(SingleShoot)이면 동역학 실현성 항을 무시."
-    training_use: "궤적 최적화로 RL 시연·초기화 데이터를 만들 때 비실현 초기 추측(보간 궤적)을 그대로 넣어도 수렴."
+      - "Single shooting (SingleShoot) ignores the dynamics feasibility term."
+    training_use: "When generating RL demonstrations/initialization data via trajectory optimization, converges even from infeasible initial guesses (interpolated trajectories)."
   - id: levenberg-regularization-schedule
     new: false
-    name: 정규화 μ를 스텝 길이에 따라 ×10 증가 / ÷5 감소
+    name: Regularization mu increased x10 / decreased /5 depending on step length
     category: convergence-control
     bottlenecks: [ill-conditioning, iteration-count]
     evidence:
@@ -71,11 +71,11 @@ techniques:
         symbol: "reg_incfactor_(10), reg_decfactor_(5), increaseRegularization / decreaseRegularization"
     effect: null
     pitfalls:
-      - "Vxx 와 Qxx·Quu 대각에 같은 preg_ 를 더한다."
-    training_use: "2차 방법 기반 정책 최적화·시스템 식별의 감쇠 계수 스케줄 참고."
+      - "Adds the same preg_ to the diagonals of Vxx and Qxx/Quu."
+    training_use: "Reference for damping-factor schedules in second-order policy optimization and system identification."
   - id: codegen-from-model
     new: false
-    name: CppADCodeGen으로 calc/calcDiff 를 C 소스 생성 후 GCC/Clang 동적 라이브러리로 컴파일
+    name: Generate C source for calc/calcDiff with CppADCodeGen, then compile into a GCC/Clang shared library
     category: codegen
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -83,11 +83,11 @@ techniques:
         symbol: "ActionModelCodeGenTpl (ad_calc_, ad_calcDiff_, compileLib, GccCompiler/ClangCompiler)"
     effect: null
     pitfalls:
-      - "모델 생성 시 컴파일 비용(compileLib). 파라미터는 np/updateParams 로 런타임에 넘겨 재컴파일을 피한다."
-    training_use: "보상·동역학 미분이 핫스팟이면 AD 테이프를 C로 떠서 컴파일한 함수로 대체."
+      - "Compile cost at model creation (compileLib). Parameters are passed at runtime via np/updateParams to avoid recompiling."
+    training_use: "If reward/dynamics derivatives are hotspots, dump the AD tape to C and replace with a compiled function."
   - id: layered-profiling
     new: false
-    name: START_PROFILER/STOP_PROFILER 매크로로 솔버 하위 단계 계측
+    name: Instrument solver substages with START_PROFILER/STOP_PROFILER macros
     category: diagnose
     bottlenecks: [measurement-error]
     evidence:
@@ -95,15 +95,15 @@ techniques:
         symbol: "START_PROFILER(\"SolverFDDP::Quu_cholesky\")"
     effect: null
     pitfalls: []
-    training_use: "학습 스텝 하위 단계(관측·보상·역전파)를 이름 붙은 구간으로 상시 계측."
+    training_use: "Always instrument training-step substages (observation, reward, backprop) as named regions."
 verification:
   - kind: unit
     path: unittest
-    desc: "액션·비용·접촉 모델 미분을 NumDiff(수치 미분) 래퍼와 대조하는 C++/파이썬 단위 테스트(numdiff 관련 경로 34개)"
+    desc: "C++/Python unit tests comparing action, cost, and contact model derivatives against NumDiff (numerical differentiation) wrappers (34 numdiff-related paths)"
 benchmark_method:
-  - "benchmark/*_timings.cpp: 부품별(activation, actuation, cost, action model) calc/calcDiff 를 기본 5만 회 돌려 평균·표준편차(us) 출력."
-  - "make benchmarks-cpp-quadrupedal_gaits INPUT=\"100 walk\" — 시행 수·보행 종류 지정 솔버 벤치 (README)."
+  - "benchmark/*_timings.cpp: runs calc/calcDiff per component (activation, actuation, cost, action model) 50k times by default and prints mean/stddev (us)."
+  - "make benchmarks-cpp-quadrupedal_gaits INPUT=\"100 walk\" — solver benchmark with trial count and gait type (README)."
 anti_patterns: []
 notes:
-  - "README 에 수치 속도 주장 없음."
-  - "Scalar 템플릿(float/double)으로 빌드(src/core/*_fptype.in, ScaleNumerics 로 허용오차 스케일)."
+  - "No numeric speed claims in README."
+  - "Built with a Scalar template (float/double) (src/core/*_fptype.in, tolerances scaled with ScaleNumerics)."

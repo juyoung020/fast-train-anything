@@ -1,14 +1,16 @@
-# 오른쪽 전처리 GMRES 의 Arnoldi 를 lax.fori_loop, 재시작을 lax.while_loop 로 — 호스트 왕복 없음 (`device-loop-krylov`)
+# Right-preconditioned GMRES Arnoldi via lax.fori_loop and restarts via lax.while_loop: no host round trips (`device-loop-krylov`)
 
-- 분류: `launch-sync`
-- 병목: `host-sync`
-- 사용 저장소: 1개
+- Category: `launch-sync`
+- Bottleneck: `host-sync`
+- Repositories: 1
 
-## 사례
+Also known as: Right-preconditioned GMRES with Arnoldi in lax.fori_loop and restarts in lax.while_loop — no host round trips
+
+## Cases
 
 ### [giovannicatalani/jax-rans](../../analyses/giovannicatalani__jax-rans.md)
 
-- 근거: [src/jaxrans/solvers/krylov.py · gmres_right (lax.fori_loop(0, restart, arnoldi, ...), lax.while_loop(unconverged, ...))](https://github.com/giovannicatalani/jax-rans/blob/f3e67e8042f6993f1f1fccf4c7dc5b788c7f97c9/src/jaxrans/solvers/krylov.py)
-- 학습에 쓰는 법: 반복 솔버·롤아웃 수렴 루프를 장치 while_loop 로 jit 안에 넣어 반복마다 동기화 제거.
-- 함정: 오른쪽 전처리라 실제 잔차 |b−Ax| 를 최소화(왼쪽 전처리의 전처리 잔차 착시 없음).
+- Evidence: [src/jaxrans/solvers/krylov.py · gmres_right (lax.fori_loop(0, restart, arnoldi, ...), lax.while_loop(unconverged, ...))](https://github.com/giovannicatalani/jax-rans/blob/f3e67e8042f6993f1f1fccf4c7dc5b788c7f97c9/src/jaxrans/solvers/krylov.py)
+- Use in training: Put iterative solvers and rollout convergence loops inside jit as device while_loops to remove per-iteration sync.
+- Pitfalls: Right preconditioning minimizes the true residual |b−Ax| (no illusion of a preconditioned residual as with left preconditioning).
 

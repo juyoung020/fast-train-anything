@@ -1,8 +1,5 @@
 # Placement of ontology/cards/verify.md (313 ids). Format: harness/src/placement_types.rs.
 # Tool-hosted techniques use harness:<tool> (vocab.yaml `harness`, added in E2).
-- id: measure-warmup-batch-sync
-  place: harness:fta_prof
-  note: summary.json reports setup/compile seconds and steady per-step time as separate fields; steady window starts at the runner's first post-capture fta_step
 - id: ci-perf-gate
   place: harness:tfa_verify
   note: status.json pass is the only gate; speed is reported, never gates
@@ -12,39 +9,13 @@
 - id: interleaved-ab-measurement
   place: harness:fta_prof
   note: fta-prof diff measures the noise band (two runs of the same build) and calls a change only outside it
-- id: matched-accuracy-benchmark
-  place: harness:tfa_report
-  note: speedup is printed only for a build whose status.json is green; cold start and steady state are separate rows
 - id: mfu-accounting
   place: harness:fta_prof
   note: sol_table bw_pct / flops_pct per kernel against tfa sol peaks
-- id: result-changing-opt-gate
-  place: harness:tfa_report
-  note: speed table has a max-abs/rel-diff column taken from the last tfa verify of that build
-- id: report-health-with-speed
-  place: harness:tfa_report
-  note: every speed number is printed next to L1-L4 status from status.json
-- id: l2-flush-before-timing
-  place: harness:fta_prof
-  note: decisions use the end-to-end training loop measured by fta-prof, which already has the loop's real cache state; no isolated kernel timings
-- id: pin-threads-same-core-type
-  place: repair:cpu-oversubscription
 - id: thread-count-scaling-sweep
   place: repair:cpu-oversubscription
 - id: optimization-barrier-asm
   place: none
-- id: achievable-peak-measurement
-  place: harness:tfa_baseline
-  note: tfa sol measures achievable DRAM BW and FMA/MMA FLOP/s once per device (cached) and uses them, not datasheet peaks
-- id: background-telemetry-sampler
-  place: harness:fta_prof
-  note: NVML sampler thread logs power, SM clock, throttle reasons during the run; feeds the throttle rule
-- id: crossing-cost-split
-  place: harness:fta_prof
-  note: sol_table kernel time vs per-step gaps (gpu-idle, launch) shown separately
-- id: exact-count-budget-guard
-  place: part:guard
-  note: step_scope counts syncs, D2H copies, allocations and launches per step; runner test asserts 1 graph launch, 0 syncs, 0 allocs
 - id: frozen-holdout-sizes
   place: none
 - id: gpu-partition-mode-sweep
@@ -57,18 +28,9 @@
   place: none
 - id: model-size-ladder
   place: none
-- id: n-trial-mean-accuracy-benchmark
-  place: harness:tfa_verify
-  note: L4 train-eq runs several seeds and compares mean time-to-target
 - id: negative-result-ledger
   place: harness:tfa_report
   note: 'audit.json keeps every repair attempt: technique id, before/after numbers, verdict and why it was reverted; repair agent reads it'
-- id: pacing-lag-report
-  place: harness:fta_prof
-  note: real-time paced evaluation; the native training runner is unpaced
-- id: per-call-speed-enable-guard
-  place: harness:tfa_bisect
-  note: bisect also times each flag on/off and leaves a flag off when turning it on is slower
 - id: scheduling-only-autotune
   place: none
 - id: system-state-pinning-for-bench
@@ -79,23 +41,14 @@
   note: --hold-until steady / --hold-budget decide the number of measured steps, not a fixed count
 - id: allocated-device-seconds-incl-idle
   place: none
-- id: blocking-kernel-launch-queue
-  place: harness:fta_prof
-  note: no isolated microsecond kernel timing; whole step is one graph measured by nsys
 - id: bootstrap-change-detection
   place: harness:fta_prof
   note: fta-prof diff declares improvement/regression only when significant and above a threshold
 - id: bus-bandwidth-metric
   place: none
-- id: clear-memory-between-benchmarks
-  place: harness:fta_prof
-  note: every measurement is a fresh process (fta-prof spawns the run once)
 - id: commit-pinned-bench-options
   place: harness:tfa_baseline
   note: baseline stores the exact entry command, env and options; the end measurement reuses them verbatim
-- id: complete-case-throughput-protocol
-  place: harness:fta_prof
-  note: env-steps/s is measured over the whole training loop (rollout + update + io), not per kernel
 - id: counter-multiplex-vs-rerun
   place: none
 - id: differential-flamegraph
@@ -103,12 +56,6 @@
   note: fta-prof diff lists per-kernel time removed/added between baseline and final
 - id: dof-normalized-perf-index
   place: none
-- id: goodput-badput-accounting
-  place: harness:fta_prof
-  note: summary splits wall time into setup/capture, train steps, eval, checkpoint/log
-- id: gpu-context-warmup
-  place: part:runner
-  note: runner creates context, cuBLASLt handles and captures the graph before the --fta-final measure window
 - id: gpu-cpu-clock-regression
   place: none
 - id: harness-overhead-calibration
@@ -118,28 +65,14 @@
   place: none
 - id: jittered-sampling-interval
   place: none
-- id: linear-sampling-slope-estimate
-  place: harness:fta_prof
-  note: per-step time is read directly from fta_step ranges; graph replay removes the fixed per-step launch cost
-- id: live-scoped-perf-graph
-  place: none
 - id: machine-noise-control
   place: harness:fta_prof
   note: throttle reasons stored next to step times (same sampler as background-telemetry-sampler)
 - id: malloc-counting-benchmark
   place: none
   note: '[backlog: part:guard does not embed it yet] allocation inside step_scope traps in debug builds, so the count is 0 by construction'
-- id: memory-access-count-scoring
-  place: harness:tfa_baseline
-  note: tfa sol counts minimal bytes per slot from contract buffer sizes before any kernel is written
 - id: microbench-calibrated-machine-model
   place: none
-- id: noise-convergence-stopping
-  place: harness:fta_prof
-  note: steady stop when step-time CV converges; otherwise measurement.confidence=low
-- id: noise-source-warnings
-  place: harness:fta_prof
-  note: summary warns about other GPU processes, non-max clocks, power cap
 - id: opt-merge-requires-benchmark
   place: harness:tfa_bisect
   note: a flag stays on only if measured faster; the recorded reference stays the correctness oracle
@@ -148,94 +81,41 @@
 - id: pin-gain-with-test
   place: none
   note: '[backlog: part:guard does not embed it yet] per-step launch/sync/alloc counters asserted in the runner test and every --fta-verify run'
-- id: profiler-warmup-active-window
-  place: harness:fta_prof
-  note: steps-file marks warmup and capture; only steady steps are recorded
 - id: randomized-env-offset
   place: none
-- id: record-replay-telemetry
-  place: harness:fta_prof
-  note: baseline and final summaries use the same fields so diff is like-for-like
 - id: repetition-aggregate-stats
   place: harness:fta_prof
   note: median and CV of step time; large CV marks low confidence
-- id: robust-outlier-warning
-  place: harness:fta_prof
-  note: first steps excluded as warmup, mid-run outliers counted and flagged
-- id: scoped-timing-profile-first
-  place: harness:tfa_report
-  note: audit turns findings into one repair item at a time; the item is verified then re-measured
 - id: significance-tested-perf-compare
   place: harness:fta_prof
   note: same diff logic as bootstrap-change-detection
 - id: soak-memory-cap-test
   place: none
   note: '[backlog: part:arena does not embed it yet] one allocation, alloc after freeze errors, so memory cannot grow during training'
-- id: speedup-benchmark-script
-  place: harness:tfa_report
-  note: start/end env-steps/s and ratio
 - id: staticcheck-model-vs-measurement
   place: harness:tfa_baseline
   note: tfa sol computes the bound up front; report shows % of SOL
-- id: structured-run-event-log
-  place: none
-  note: '[backlog: part:runner does not embed it yet] runner writes the steps-file events (init, capture, verify window, measure window, eval, ckpt) that fta-prof reads'
-- id: sustained-bandwidth-ceiling
-  place: harness:tfa_baseline
-  note: tfa sol measured copy bandwidth is the denominator for bw_pct
-- id: sync-wallclock-latency
-  place: harness:fta_prof
-  note: throughput over many graph replays with one sync; latency not reported
 - id: tail-latency-budget-report
   place: none
 - id: throttle-aware-sample-discard
   place: harness:fta_prof
   note: steps during clock drop are excluded and counted
-- id: time-to-target-untimed-eval
-  place: harness:tfa_verify
-  note: L4 train-eq compares wall-clock to target with eval excluded
 - id: tsc-timestamp-calibrated
   place: none
-- id: tukey-outlier-classification
-  place: harness:fta_prof
-  note: tail steps (checkpoint, eval) counted separately, not dropped
 - id: zero-cost-opt-in-timing-wrapper
   place: generator:nvtx_steps
   note: NVTX ranges cost nothing without a profiler attached; always generated
 - id: reference-parity-test
   place: harness:tfa_verify
   note: L1 per slot/module against recorded truth
-- id: bit-determinism-test
-  place: harness:tfa_verify
-  note: L1 runs each case twice; differing outputs are reported as nondeterminism, separately from tolerance failures
 - id: allocation-budget-test
   place: none
   note: '[backlog: part:guard does not embed it yet]'
 - id: cpu-build-of-gpu-source
   place: none
-- id: deterministic-reduction
-  place: part:reduce
-  note: block_reduce<det> fixed-order mode
-- id: batch-invariant-kernels
-  place: part:fused_mlp
-  note: rollout and update forward use the same kernel and per-row reduction order, so logprobs do not depend on batch size
-- id: counter-based-rng
-  place: part:philox
-- id: held-out-replay-cases
-  place: harness:tfa_verify
-  note: heldout/ cases that workers cannot read
 - id: negative-verification
   place: harness:tfa_verify
   note: selftest plants bad slots (no-op, constant, recorded-table lookup, NaN, cross-env write) and requires each to be rejected by its own check
-- id: parity-assert-before-bench
-  place: part:runner
-  note: --fta-final runs the verify window first and refuses to enter the measure window if it fails
-- id: peak-relative-tolerance
-  place: harness:tfa_verify
-  note: tolerance relative to max |truth| of the buffer
-- id: recorded-call-replay-parity
-  place: harness:tfa_baseline
-  note: shim records boundary tensors of real step calls; they are the L1 inputs
 - id: reversible-marked-block-swap
   place: generator:flag_enum
   note: every optional technique is a contract flag; FTA_OFF=<flag> turns it off without code edits
@@ -243,34 +123,15 @@
   place: none
 - id: complex-step-derivative-check
   place: none
-- id: agent-rules-file
-  place: harness:tfa_verify
-  note: user-chosen tolerances and precision allowances live in one tolerance file read by verify and edit-protected by the hook
-- id: anti-cheat-port-checks
-  place: harness:tfa_lint
-  note: 'tfa native lint: no python spawn, no framework link, no reference/truth reads; sentinels catch untouched outputs'
 - id: atomic-order-nondeterminism-budget
   place: part:reduce
   note: det mode used by --fta-verify builds, fast mode by default
 - id: beat-baseline-perf-test
   place: harness:tfa_verify
   note: L4 non-inferiority inequality instead of exact numbers
-- id: bitwise-deterministic-rl
-  place: harness:tfa_verify
-  note: 'L2: exact up to horizon H, distribution after'
-- id: compile-time-conformance-check
-  place: generator:soa_buffers
-  note: typed buffer structs and kernel signatures from the contract; wrong dtype/shape fails to compile
-- id: derivative-check-utility
-  place: part:fused_mlp
-  note: part test checks backward against CPU finite differences
-- id: deterministic-ordered-merge
-  place: part:reduce
 - id: differential-fuzzing
   place: harness:tfa_baseline
   note: tfa_replay --seed generates extra cases; any failing case is frozen into heldout/
-- id: domain-gated-fast-path
-  place: none
 - id: equivalent-param-remap-hook
   place: none
 - id: float-relative-tolerance-parity
@@ -279,21 +140,9 @@
 - id: formally-verified-profiler-core
   place: harness:fta_prof
   note: property tests for attribution and steady-stop logic
-- id: graph-address-census
-  place: part:graph
-  note: graph stores arena base+offsets at capture and asserts them unchanged before each launch in debug builds
-- id: hotloop-dead-compute-removal
-  place: harness:tfa_verify
-  note: L1 cases pin obs/reward so removed computation cannot change them
-- id: index-derived-seeding
-  place: part:philox
-  note: counter = (seed, site, env index, call); independent of grid size
 - id: known-failures-ratchet
   place: harness:tfa_verify
   note: status.json failing set may only shrink; a newly failing case is reported as regression
-- id: large-paired-result-audit
-  place: harness:tfa_verify
-  note: k recorded cases per step fn plus heldout
 - id: no-silent-skip-bench
   place: part:runner
   note: --fta-final/--fta-verify refuse Ctx CPU mode; no GPU is an error, not a fallback
@@ -320,22 +169,13 @@
   place: slot:contact
 - id: bagging-ensemble-sparse-regression
   place: none
-- id: bit-accurate-python-golden-model
-  place: harness:tfa_baseline
-  note: truth is recorded from the reference itself in its own op order; random parts compared statistically in L3
 - id: bootstrap-uncertainty-ranges
   place: none
-- id: check-out-of-bound-debug
-  place: part:arena
-  note: verify builds put sentinel red zones between arena offsets; verify_harness reports any overwritten red zone with the slot name
 - id: commit-bisection-regression
   place: harness:tfa_bisect
   note: native/ is its own git repo; bisect over commits as well as flags/modules
 - id: coord-check-verification
   place: none
-- id: dataset-checksum-verify
-  place: harness:tfa_baseline
-  note: hashes of truth/, rng/, verify_in/ stored; verify checks before comparing
 - id: deterministic-atomics-scatter-sort
   place: slot:reduction
   note: '[not in part:reduce yet — implement in the slot] det mode replaces atomic scatter with sort-then-reduce'
@@ -352,42 +192,19 @@
   place: slot:elementwise
 - id: fd-step-size-ladder
   place: none
-- id: file-end-marker-sync
-  place: harness:tfa_baseline
-  note: truth/DONE marker written last; verify refuses truth without it
-- id: forbid-cuda-sync-guard
-  place: part:guard
-- id: harmonic-mean-nan-guard
-  place: slot:integrator
 - id: held-out-workload-variants
   place: harness:tfa_verify
   note: heldout seeds the worker never saw
-- id: independent-oracle-tests
-  place: harness:tfa_baseline
-  note: the oracle is the recorded reference run, never native code
-- id: local-rng-streams
-  place: part:philox
 - id: physics-divergence-guard
   place: slot:integrator
-- id: reduction-order-nondeterminism
-  place: part:reduce
-- id: reference-convergence-points
-  place: harness:tfa_verify
-  note: L4 compares against the reference seed distribution
 - id: seeded-bit-reproducible-stochastic
   place: part:philox
-- id: true-on-policy-bitwise-sampler
-  place: part:fused_mlp
-  note: 'same as batch-invariant-kernels: one forward kernel for sampling and training'
 - id: layered-profiling
   place: generator:nvtx_steps
   note: NVTX range per step and per module; kernels named <module>_<slot>
 - id: amdahl-split-timing
   place: harness:fta_prof
   note: sol_table time_pct per kernel/module
-- id: roofline-analysis
-  place: harness:fta_prof
-  note: sol_table bound column per kernel; the repair menus still get it via the techniques.rs map
 - id: effective-bandwidth-metric
   place: harness:fta_prof
   note: bw_pct against measured achievable bandwidth
@@ -396,9 +213,6 @@
   note: layout total computed from the contract and checked against free VRAM before allocating; fails early with the size
 - id: straggler-rank-detection
   place: none
-- id: perf-event-counter-groups
-  place: harness:fta_prof
-  note: CPU PMU counters
 - id: cache-upper-bound-headspace
   place: none
   note: '[backlog: part:replay does not embed it yet] replaying sim/obs modules from recorded tensors measures the learner-only upper bound'
@@ -431,59 +245,30 @@
   place: none
 - id: allocation-count-diagnostics
   place: part:guard
-- id: async-activity-buffer-tracing
-  place: harness:fta_prof
-  note: log events go to a pinned ring buffer drained by the background thread outside the step
 - id: comm-comp-overlap-ratio
   place: none
 - id: complexity-fit-bigo
   place: none
-- id: cpu-gpu-correlation-linking
-  place: generator:nvtx_steps
 - id: ecm-performance-model
   place: none
 - id: folded-stack-aggregation
   place: none
-- id: framework-overhead-pct
-  place: harness:fta_prof
-  note: time_pct per module (sim vs obs vs policy vs algo)
 - id: gil-idle-aware-sampling
   place: none
-- id: gpu-idle-time-taxonomy
-  place: harness:fta_prof
-  note: gpu-idle finding split into host-wait vs kernel-wait
 - id: hw-counter-derived-metrics
   place: none
 - id: inject-solver-runtime-stats
   place: none
-- id: isolated-pipeline-benchmark
-  place: harness:fta_prof
-  note: module replay isolates env vs learner time
-- id: kernel-sequence-mining
-  place: repair:small-kernel-launch-bound
 - id: latency-split-queue-device
   place: harness:fta_prof
-- id: launch-delay-stats
-  place: harness:fta_prof
-- id: loop-carried-dependency-analysis
-  place: slot:integrator
 - id: marker-region-counters
   place: generator:nvtx_steps
   note: ncu filtered by the fta_step range
 - id: null-injection-zero-cost-annotation
   place: generator:nvtx_steps
-- id: on-demand-trace-trigger
-  place: harness:fta_prof
-  note: measured runs are short and bounded; no long-run trace trigger
-- id: out-of-process-sampling
-  place: harness:fta_prof
-  note: py-spy for Python; native has none
 - id: per-process-vram-attribution
   place: harness:fta_prof
   note: gpu_other_processes with VRAM in summary
-- id: per-step-exec-time-logging
-  place: harness:fta_prof
-  note: real-time control loop latency
 - id: registered-string-handles
   place: generator:nvtx_steps
 - id: smallest-layer-first-porting
@@ -499,273 +284,21 @@
   place: harness:fta_prof
 - id: tracy-optional-profiling-zones
   place: generator:nvtx_steps
-- id: kernel-attribute-dump
-  place: harness:fta_prof
-  note: sol_table adds registers, spills, occupancy per kernel from ncu launch stats
-- id: fp32-default
-  place: generator:soa_buffers
-  note: contract buffer dtype defaults to f32
-- id: fma-control
-  place: none
-  note: '[backlog: part:verify_harness does not embed it yet] --fta-verify can rebuild with -fmad=false to tell FMA error from logic error'
-- id: mixed-precision-refinement
-  place: slot:integrator
-- id: relative-coordinates
-  place: slot:integrator
-- id: amp-dtype-per-device
-  place: generator:soa_buffers
-  note: dtypes fixed once in the contract
 - id: single-source-dual-precision
-  place: slot:integrator
-- id: compensated-state-accumulation
   place: slot:integrator
 - id: ulp-accuracy-tiers
   place: slot:elementwise
-- id: deviation-storage-fp32
-  place: slot:integrator
-- id: eigenvalue-shift-regularization
-  place: slot:optimizer
-- id: estrin-polynomial
-  place: slot:elementwise
-- id: exp2-polynomial-emulation
-  place: slot:elementwise
-- id: exp2-softmax-decomposition
-  place: slot:elementwise
-- id: fp32-grad-reduce
-  place: part:fused_mlp
-  note: weight-gradient accumulation in f32 even with bf16 activations
-- id: fp64-accumulator-fp32-terms
-  place: slot:reduction
-  note: '[not in part:reduce yet — implement in the slot] det mode offers an f64 accumulator'
-- id: halving-add-fast-aggregation
-  place: none
 - id: amp-gradscaler-optional
   place: slot:optimizer
   note: '[not in part:fused_adamw yet — implement in the slot] unscale before global-norm clip, in the same kernel'
-- id: bf16-obs-storage
-  place: repair:dram-bound
 - id: eigh-fp64-fallback
   place: slot:optimizer
-- id: fast-math-module-option
-  place: slot:elementwise
-- id: fixed-point-bfp-math
-  place: none
-- id: fp32-lm-head-rl-precision
-  place: none
-- id: fused-broadcast-muladd
-  place: slot:integrator
-- id: log-sum-exp-weights
-  place: part:ppo_loss
-  note: log-softmax via max-subtracted logsumexp
-- id: matmul-precision-scoped
-  place: slot:mlp
-  note: '[not in part:gemm_lt yet — implement in the slot] compute type per call: TF32 default, full f32 where the contract marks it'
-- id: ozaki-int8-fp64-emulation
-  place: slot:integrator
-- id: pairwise-chunked-accumulation
-  place: part:reduce
-  note: tree order is pairwise accumulation
-- id: polyfit-approx-function
-  place: none
-- id: power-of-two-scale-bit-trick
-  place: none
-- id: quaternion-norm-control
-  place: none
-- id: reciprocal-newton-raphson
-  place: slot:elementwise
-- id: scaled-eps-jitter
-  place: none
-- id: square-root-qr-covariance
-  place: none
-- id: switchable-matrix-precision
-  place: slot:contact
-- id: tf32-cudnn-autotune
-  place: slot:mlp
-  note: '[not in part:gemm_lt yet — implement in the slot] TF32 compute default for large layers'
-- id: autotune-config-sweep
-  place: slot:mlp
-  note: '[not in part:gemm_lt yet — implement in the slot] measure top-k cuBLASLt heuristic algos for the contract shapes once, cache per device'
-- id: per-arch-measured-tile-table
-  place: slot:mlp
-  note: '[not in part:fused_mlp yet — implement in the slot] per-compute-capability tile table filled by the part bench, chosen at runtime by cc'
-- id: wave-quantization-tile-select
-  place: repair:tail-effect
-- id: microarch-tuned-kernel-variants
-  place: none
 - id: analytic-search-space-pruning
   place: slot:mlp
   note: '[not in part:smem_pages yet — implement in the slot] smem budget formula rejects page/tile choices before measuring'
-- id: autotune-dispatch-cache-file
-  place: part:gemm_lt
-  note: algo choice cached in a per-device file, no re-tuning on restart
-- id: analytic-tile-cost-model
-  place: none
-- id: autotuning-codegen-per-device
-  place: none
-- id: analytic-sm-qp-count
-  place: none
-- id: autotune-neighborhood-search
-  place: none
-- id: benchmark-gated-fusion
-  place: none
-- id: coordinate-descent-autotune
-  place: repair:low-occupancy
-- id: cost-model-kernel-selection
-  place: slot:mlp
-  note: '[not in part:fused_mlp yet — implement in the slot] FusedMlp::new picks all-layers-fused vs gemm_lt path from (batch, hidden) by a cost model'
-- id: differential-evolution-autotune
-  place: none
-- id: kernel-variant-tuning-knob
-  place: slot:integrator
-- id: learned-cost-model-beam-search
-  place: none
-- id: learned-cost-model-evolutionary-tuning
-  place: none
-- id: measured-beam-search-early-stop
-  place: none
-- id: measured-plan-search
-  place: part:gemm_lt
-  note: same cache as autotune-dispatch-cache-file
-- id: parameter-axis-sweep
-  place: none
-- id: ram-budget-autotune-workers
-  place: none
-- id: rebenchmark-suspicious-finalists
-  place: none
-- id: runtime-autotune-in-custom-call
-  place: none
-- id: compute-budget-profile-ladder
-  place: none
 - id: nonfinite-guard-early-return
   place: slot:io
   note: '[not in part:async_io yet — implement in the slot] device non-finite flag rides with the async log; runner stops and points at the last safetensors checkpoint'
-- id: eval-budget-domain-error
-  place: none
-- id: event-root-finding
-  place: none
-- id: nonfinite-update-skip
-  place: part:fused_adamw
-  note: non-finite global norm skips the update on device
-- id: rank-revealing-pivot-threshold
-  place: none
-- id: two-tier-event-dt
-  place: none
-- id: template-dsl-backends
-  place: none
-- id: generated-simd-kernel
-  place: none
-- id: fusion-superoptimizer-search
-  place: none
-- id: generator-safety-checks
-  place: harness:tfa_verify
-  note: each status.json case stores the slot source hash; a changed hash resets it to pass:false
-- id: autotune-runtime-feedback
-  place: none
-- id: checkpointable-loader-state
-  place: slot:io
-  note: '[not in part:async_io yet — implement in the slot] checkpoint stores philox counters and step index with the weights'
-- id: fingerprint-metrics-cache
-  place: none
-- id: deterministic-shuffle-permutation
-  place: slot:elementwise
-  note: '[not in part:philox yet — implement in the slot] minibatch permutation derived from (seed, epoch); resume is O(1)'
 - id: elastic-deterministic-shuffle
   place: slot:elementwise
   note: '[not in part:philox yet — implement in the slot] same permutation as deterministic-shuffle-permutation'
-- id: streaming-trace-parse
-  place: harness:fta_prof
-  note: nsys export parsed streaming with interned kernel names
-- id: learned-pressure-operator
-  place: none
-- id: learned-table-surrogate-mlp
-  place: none
-- id: variable-fidelity-switch
-  place: none
-- id: surrogate-fidelity-ladder
-  place: none
-- id: privileged-clean-measurements
-  place: none
-- id: retrospective-best-checkpoint
-  place: none
-- id: substep-processor-pipeline
-  place: slot:observe
-- id: unchecked-fast-path-ops
-  place: none
-- id: problem-class-algorithm-dispatch
-  place: none
-- id: cpu-default-small-models
-  place: none
-- id: delegate-to-native-library
-  place: none
-- id: parallelism-mode-switch
-  place: none
-- id: parallel-mode-availability-check
-  place: none
-- id: task-parallel-offline-stage
-  place: none
-- id: regex-validated-bulk-numeric-parse
-  place: none
-- id: cache-deterministic-prefix-offline
-  place: v2
-- id: input-pipeline-profile-checklist
-  place: repair:host-sync-in-loop
-- id: tp-comm-wgrad-overlap
-  place: v2
-- id: planned-cross-sharding-param-sync
-  place: v2
-- id: tpe-density-ratio-sampling
-  place: none
-- id: amortize-model-selection
-  place: none
-- id: jit-dummy-warmup
-  place: part:runner
-  note: one warmup step with real shapes before capture
-- id: numba-jit-enumeration
-  place: none
-- id: synthetic-warmup-zero-lr
-  place: none
-  note: '[backlog: part:runner does not embed it yet] warmup/capture step runs on a snapshot of the arena that is restored afterwards, so training state is untouched'
-- id: cuda-graph-scope-selection
-  place: generator:single_graph
-  note: whole step is captured; data-dependent branches are device masks, host checks run after the step outside the graph
-- id: channels-last-cudnn-benchmark
-  place: slot:mlp
-- id: heat-based-tiered-residency
-  place: none
-- id: persistent-output-buffers
-  place: generator:arena_once
-- id: sampled-periodic-eval-set
-  place: none
-- id: compile-time-dims
-  place: generator:soa_buffers
-  note: contract dims emitted as constexpr in contract_gen.cuh
-- id: compile-time-intensity-sweep
-  place: harness:tfa_baseline
-  note: tfa sol peak FLOP/s microbench uses independent accumulators and full unroll
-- id: bounding-circle-three-edge-test
-  place: slot:contact
-- id: ad-response-sensitivity
-  place: none
-- id: inbounds-after-explicit-check
-  place: generator:soa_buffers
-  note: generated launch wrapper checks sizes once; kernel bodies index unchecked
-- id: array-api-backend-dispatch
-  place: none
-- id: adam-then-bfgs-polyalgorithm
-  place: none
-- id: inertia-schedule-profiles
-  place: none
-- id: scan-unroll
-  place: none
-- id: deterministic-address-host-offload
-  place: none
-- id: sensitivity-mixed-bit-recipe
-  place: none
-- id: surrogate-rank-gate
-  place: none
-- id: spin-wait-event-sync
-  place: none
-  note: '[backlog: part:stream does not embed it yet] host waits use blocking-sync events since the runner thread is otherwise idle'
-- id: setup-warmup-outside-timer
-  place: harness:fta_prof
-  note: compile/init seconds reported as their own field, never hidden or mixed into step time

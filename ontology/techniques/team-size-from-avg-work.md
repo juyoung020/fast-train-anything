@@ -1,15 +1,17 @@
-# 평균 클러스터 크기로 2의 거듭제곱 팀 크기 결정(최소 1워프, 권장 상한) (`team-size-from-avg-work`)
+# Pick a power-of-two team size from mean cluster size (min one warp, recommended cap) (`team-size-from-avg-work`)
 
-- 분류: `registers-occupancy`
-- 병목: `low-occupancy`
-- 사용 저장소: 1개
+- Category: `registers-occupancy`
+- Bottleneck: `low-occupancy`
+- Repositories: 1
 
-## 사례
+Also known as: Decide a power-of-two team size from the mean cluster size (at least 1 warp, a recommended upper bound)
+
+## Cases
 
 ### [precice/precice](../../analyses/precice__precice.md)
 
-- 근거: [src/mapping/device/KokkosPUMKernels_Impl.hpp · impl::findTeamSize](https://github.com/precice/precice/blob/11b447d0bb3d6b29a6b037923dbee42be069bd20/src/mapping/device/KokkosPUMKernels_Impl.hpp)
-- 학습에 쓰는 법: 개체당 작업 크기가 다양할 때 평균 크기 기반 블록 크기, CPU 백엔드는 런타임 자동
+- Evidence: [src/mapping/device/KokkosPUMKernels_Impl.hpp · impl::findTeamSize](https://github.com/precice/precice/blob/11b447d0bb3d6b29a6b037923dbee42be069bd20/src/mapping/device/KokkosPUMKernels_Impl.hpp)
+- Use in training: When per-entity work size varies, a block size based on the mean size, with the CPU backend automatic at runtime
 
 ```
 // If using OpenMP, Kokkos::AUTO works best

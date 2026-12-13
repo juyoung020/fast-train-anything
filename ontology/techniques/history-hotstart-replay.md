@@ -1,15 +1,17 @@
-# 이력 파일로 핫스타트 — 이전 실행의 평가를 순서대로 재생 (`history-hotstart-replay`)
+# Hot start from a history file replaying previous run evaluations in order (`history-hotstart-replay`)
 
-- 분류: `warm-start-continuation`
-- 병목: `wallclock-eval-cost`
-- 사용 저장소: 1개
+- Category: `warm-start-continuation`
+- Bottleneck: `wallclock-eval-cost`
+- Repositories: 1
 
-## 사례
+Also known as: Hot start from a history file - replay the previous run's evaluations in order
+
+## Cases
 
 ### [mdolab/pyoptsparse](../../analyses/mdolab__pyoptsparse.md)
 
-- 근거: [pyoptsparse/pyOpt_optimizer.py · _setHistory / _masterFunc (hotStart.pointExists(callCounter), np.isclose 로 x 일치 확인)](https://github.com/mdolab/pyoptsparse/blob/bf14b60153468391c560cabf777c4097745aa7c0/pyoptsparse/pyOpt_optimizer.py), [pyoptsparse/pyOpt_history.py · History](https://github.com/mdolab/pyoptsparse/blob/bf14b60153468391c560cabf777c4097745aa7c0/pyoptsparse/pyOpt_history.py)
-- 학습에 쓰는 법: 중단된 비싼 시뮬 기반 최적화를 처음부터 다시 돌릴 때 이전 평가를 공짜로 재생해 이어 간다.
-- 함정: x 가 이력과 어긋나는 순간 재생 중단, 이후는 실제 평가 — 최적화기가 결정적이어야 효과
-- 함정: storeHistory==hotStart 면 파일을 임시 복사해 덮어쓰기 방지
+- Evidence: [pyoptsparse/pyOpt_optimizer.py · _setHistory / _masterFunc (hotStart.pointExists(callCounter), x match checked with np.isclose)](https://github.com/mdolab/pyoptsparse/blob/bf14b60153468391c560cabf777c4097745aa7c0/pyoptsparse/pyOpt_optimizer.py), [pyoptsparse/pyOpt_history.py · History](https://github.com/mdolab/pyoptsparse/blob/bf14b60153468391c560cabf777c4097745aa7c0/pyoptsparse/pyOpt_history.py)
+- Use in training: When rerunning an interrupted expensive sim-based optimization from the start, replay earlier evaluations for free and continue.
+- Pitfalls: Replay stops the moment x diverges from the history and real evaluations follow - the optimizer must be deterministic to help
+- Pitfalls: If storeHistory==hotStart, the file is copied to a temp file to prevent overwriting
 

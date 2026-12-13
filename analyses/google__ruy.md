@@ -1,10 +1,10 @@
 # google/ruy
 
-## 개요
-TFLite 기본 CPU GEMM. 작은/중간 행렬·int8 지향. 스레드 동기화 최소화 설계가 백미.
+## Overview
+TFLite's default CPU GEMM. Aimed at small/medium matrices and int8. The highlight is the design that minimizes thread synchronization.
 
-## 기법
-### 원자 카운터 + 선예약 (`dynamic-work-queue-threads`) — `ruy/trmul.cc`
+## Techniques
+### Atomic counter + pre-reservation (`dynamic-work-queue-threads`): `ruy/trmul.cc`
 ```cpp
 int block_id = thread_id_;
 while (block_id < num_blocks) {
@@ -13,21 +13,21 @@ while (block_id < num_blocks) {
   block_id = next_block_id;
 }
 ```
-다음 블록을 계산 전에 예약해 원자 연산 지연이 계산 뒤에 숨는다. 락 없음.
+The next block is reserved before computing, so atomic-operation latency is hidden behind computation. No locks.
 
-### 협력적 지연 패킹 (`lazy-cooperative-packing`)
-블록마다 패킹 상태를 CAS 로 kInProgress 로 바꾼 스레드가 패킹. "패킹 단계 → 배리어 → 계산" 구조가 사라진다. weak CAS 는 64B 예약 단위 거짓 공유로 거짓 실패가 잦아 strong 사용. 스레드 로컬 플래그로 원자 연산 대부분 생략.
+### Cooperative lazy packing (`lazy-cooperative-packing`)
+For each block, the thread that changes the packing state to kInProgress with CAS does the packing. The "packing phase → barrier → compute" structure disappears. Weak CAS fails spuriously often because of false sharing at the 64B reservation unit, so strong is used. Thread-local flags skip most atomic operations.
 
-### 프랙털 블록 순회 (`fractal-block-traversal`) — `ruy/block_map.cc`: 로컬 캐시 초과 → Z/U, LLC 초과 → Hilbert.
-### 1비트 튜닝 (`microarch-tuned-kernel-variants`) — `ruy/tune.h`.
-### 사전 패킹 캐시 (`offline-weight-repack`) — `ruy/prepacked_cache.h`.
+### Fractal block traversal (`fractal-block-traversal`): `ruy/block_map.cc`: exceeding the local cache → Z/U, exceeding the LLC → Hilbert.
+### 1-bit tuning (`microarch-tuned-kernel-variants`): `ruy/tune.h`.
+### Prepacking cache (`offline-weight-repack`): `ruy/prepacked_cache.h`.
 
-## 학습에 쓰는 법
-- 워커 작업 분배: 뮤텍스 큐 → 원자 카운터 + 선예약.
-- 단계 사이 배리어를 "필요할 때 처음 도착한 스레드가 준비" 로 대체.
-- LSTM 정책 롤아웃의 가중치 패킹 캐시.
+## Use in training
+- Worker task distribution: mutex queue → atomic counter + pre-reservation.
+- Replace barriers between phases with "the first thread to arrive prepares when needed".
+- A weight-packing cache for LSTM policy rollouts.
 
-## 출처
+## Sources
 - https://github.com/google/ruy/blob/922de128296c181e812eba5a1038898e04b51253/ruy/trmul.cc
 - https://github.com/google/ruy/blob/922de128296c181e812eba5a1038898e04b51253/ruy/block_map.cc
 - https://github.com/google/ruy/blob/922de128296c181e812eba5a1038898e04b51253/ruy/tune.h

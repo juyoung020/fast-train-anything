@@ -4,41 +4,41 @@ commit: a4f9a06f6efa7a90dbd88c4042f2dc60c02f17b0
 analyzed: 2026-12-12
 domains: [ml-framework, ml-compiler, distributed-training]
 relevance: core
-summary: 조합 가능한 변환(jit·grad·vmap·shard_map)과 XLA 컴파일로 학습·시뮬을 가속하는 프레임워크. jit 캐시, 영속 컴파일 캐시, 버퍼 기증, 재계산 정책, 지연 숨김 스케줄러, Pallas 커널이 핵심 성능 수단.
+summary: Framework accelerating training and simulation with composable transforms (jit·grad·vmap·shard_map) and XLA compilation. Key performance tools are the jit cache, persistent compilation cache, buffer donation, rematerialization policies, latency-hiding scheduler and Pallas kernels.
 speed_claims: []
 techniques:
   - id: jit-whole-step
     new: false
-    name: 학습/환경 스텝 전체를 jit 하나로
+    name: Wrap the whole training/env step in a single jit
     category: jit-compilation
     bottlenecks: [python-overhead, launch-overhead]
     evidence:
       - path: jax/_src/pjit.py
         symbol: _cpp_pjit
     pitfalls:
-      - "작은 jit 여러 개로 쪼개면 디스패치 오버헤드와 융합 손실"
-    training_use: 롤아웃·손실·업데이트를 한 jit 함수로 묶어 XLA 가 융합하게 한다.
+      - "Splitting into many small jits loses fusion and adds dispatch overhead"
+    training_use: Bundle rollout, loss and update into one jit function so XLA can fuse them.
   - id: static-args-recompile-guard
     new: false
-    name: C++ jit 캐시(8192) + static_argnums, 형태·dtype 고정
+    name: C++ jit cache (8192) + static_argnums, fixed shapes and dtypes
     category: jit-compilation
     bottlenecks: [recompilation]
     evidence:
       - path: jax/_src/pjit.py
         symbol: "_cpp_pjit_cache_fun_only = make_jit_cpp_cache(8192), _get_fastpath_data"
     pitfalls:
-      - "가변 배치 크기·파이썬 스칼라 인자는 형태/static 값마다 재컴파일"
-    training_use: 에피소드 길이·배치를 고정(패딩)하고 설정값은 static 으로 두어 캐시 적중을 유지한다.
+      - "Variable batch sizes and Python scalar args recompile per shape/static value"
+    training_use: Fix episode length and batch (padding) and keep config values static to maintain cache hits.
   - id: persistent-compilation-cache
     new: false
-    name: 디스크 영속 컴파일 캐시(+XLA 퓨전별 오토튠 캐시)
+    name: Persistent on-disk compilation cache (+ per-XLA-fusion autotune cache)
     category: jit-compilation
     bottlenecks: [recompilation, developer-time]
     evidence:
       - path: jax/_src/compilation_cache.py
-        symbol: "get_file_cache, put (zstd/zlib 압축)"
+        symbol: "get_file_cache, put (zstd/zlib compression)"
       - path: jax/_src/cache_key.py
-        symbol: "get (모듈·플랫폼·XLA 플래그·컴파일 옵션·장치 구성 sha256)"
+        symbol: "get (sha256 of module·platform·XLA flags·compile options·device config)"
       - path: docs/persistent_compilation_cache.md
         symbol: "jax_compilation_cache_dir, jax_persistent_cache_min_compile_time_secs, xla_gpu_per_fusion_autotune_cache_dir"
     excerpt: |
@@ -47,12 +47,12 @@ techniques:
       jax.config.update("jax_persistent_cache_min_compile_time_secs", 0)
       jax.config.update("jax_persistent_cache_enable_xla_caches", "xla_gpu_per_fusion_autotune_cache_dir")
     pitfalls:
-      - "캐시는 신뢰 영역 — 남이 쓸 수 있는 디렉터리 공유는 임의 코드 실행과 같음"
-      - "XLA 플래그·장치 구성이 키에 들어가 바꾸면 미스"
-    training_use: 학습 재시작·스윕마다 수십 초~분의 컴파일을 디스크 캐시로 건너뛴다.
+      - "The cache is a trust boundary — sharing a directory others can write equals arbitrary code execution"
+      - "XLA flags and device config are in the key, so changing them misses"
+    training_use: Skip tens of seconds to minutes of compilation per training restart/sweep via the disk cache.
   - id: buffer-donation
     new: false
-    name: donate_argnums 로 입력 버퍼를 출력에 재사용
+    name: Reuse input buffers for outputs via donate_argnums
     category: memory-saving
     bottlenecks: [memory-capacity, memory-roundtrip]
     evidence:
@@ -61,23 +61,23 @@ techniques:
     excerpt: |
       params, state = jax.pmap(update_fn, donate_argnums=(0, 1))(params, state)
     pitfalls:
-      - "기증한 입력을 호출 뒤 다시 쓰면 오류. 형태·dtype 이 출력과 같아야 함"
-    training_use: params·opt_state·환경 상태 버퍼를 매 스텝 기증해 GPU 메모리 2배 사용을 피한다.
+      - "Reusing a donated input after the call errors. Shape and dtype must match the output"
+    training_use: Donate params·opt_state·env state buffers each step to avoid 2x GPU memory usage.
   - id: async-dispatch-no-sync
     new: false
-    name: 비동기 디스패치로 파이썬 오버헤드 숨기기, 측정은 block_until_ready
+    name: Hide Python overhead with async dispatch; measure with block_until_ready
     category: launch-sync
     bottlenecks: [python-overhead, host-sync, measurement-error, gpu-idle]
     evidence:
       - path: docs/async_dispatch.rst
         symbol: "jax.Array future, block_until_ready"
     pitfalls:
-      - "결과 print·float()·np.asarray 는 동기화를 강제 — 루프 안에서 쓰면 파이프라인이 끊김"
-      - "block_until_ready 없이 시간 재면 디스패치 시간만 잼"
-    training_use: 학습 루프에서 로그용 값은 몇 스텝마다만 꺼내고, 벤치는 block_until_ready 로 끝을 맞춘다.
+      - "print of results, float(), np.asarray force a sync — using them in the loop breaks the pipeline"
+      - "Timing without block_until_ready measures only dispatch time"
+    training_use: Pull logging values only every few steps in the training loop; benchmarks end with block_until_ready.
   - id: remat-policy
     new: false
-    name: jax.checkpoint 정책으로 저장/재계산/CPU 오프로드 선택
+    name: Choose save/recompute/CPU offload via jax.checkpoint policies
     category: memory-saving
     bottlenecks: [activation-memory]
     evidence:
@@ -86,63 +86,63 @@ techniques:
       - path: docs/gradient-checkpointing.md
         symbol: "Custom policies for offload"
     pitfalls:
-      - "재계산은 FLOP 을 늘린다 — FLOP-bound 인 matmul 결과는 저장하고 싼 원소별 연산은 재계산이 기본 권장"
-    training_use: 긴 BPTT·미분 가능 시뮬 롤아웃의 활성 메모리를 정책 한 줄로 조절해 배치를 키운다.
+      - "Recomputation adds FLOPs — the default recommendation is to save FLOP-bound matmul results and recompute cheap elementwise ops"
+    training_use: Control activation memory of long BPTT/differentiable sim rollouts with a one-line policy to grow the batch.
   - id: scan-unroll
     new: false
-    name: lax.scan unroll 인자로 루프 본문 펼치기
+    name: Unroll loop bodies via the lax.scan unroll argument
     category: kernel-structure
     bottlenecks: [launch-overhead]
     evidence:
       - path: jax/_src/lax/control_flow/loops.py
         symbol: "scan(unroll: int | bool = 1)"
     pitfalls:
-      - "펼칠수록 컴파일 시간·코드 크기 증가"
-    training_use: 짧은 본문의 시뮬 하위 스텝 scan 은 unroll 을 2~8 로 올려 루프 오버헤드·융합 기회를 바꾼 뒤 측정한다.
+      - "More unrolling increases compile time and code size"
+    training_use: For sim substep scans with short bodies, raise unroll to 2–8 to change loop overhead/fusion opportunities, then measure.
   - id: latency-hiding-scheduler
     new: false
-    name: XLA 지연 숨김 스케줄러 + 프로파일 기반(PGLE) 재컴파일로 통신·계산 겹치기
+    name: Overlap communication and compute with the XLA latency-hiding scheduler + profile-guided (PGLE) recompilation
     category: communication-overlap
     bottlenecks: [communication]
     evidence:
       - path: docs/gpu_performance_tips.md
         symbol: "--xla_gpu_enable_latency_hiding_scheduler, Auto PGLE, --xla_gpu_pgle_profile_file_or_directory_path"
     pitfalls:
-      - "Auto PGLE 프로파일 수집은 command buffer 와 같이 안 됨(수집 중 꺼짐)"
-    training_use: 다중 GPU 데이터 병렬 학습에서 all-reduce 를 역전파 계산 뒤에 숨긴다.
+      - "Auto PGLE profile collection is incompatible with command buffers (disabled during collection)"
+    training_use: Hide all-reduce behind backward compute in multi-GPU data-parallel training.
   - id: collective-combine-threshold
     new: false
-    name: all-gather/reduce-scatter/all-reduce 결합 임계 바이트 조정
+    name: Tune combine threshold bytes for all-gather/reduce-scatter/all-reduce
     category: communication-overlap
     bottlenecks: [communication, launch-overhead]
     evidence:
       - path: docs/gpu_performance_tips.md
-        symbol: "--xla_gpu_all_reduce_combine_threshold_bytes 등"
+        symbol: "--xla_gpu_all_reduce_combine_threshold_bytes etc."
     pitfalls: []
-    training_use: 작은 기울기 텐서 여러 개의 집합 통신을 묶어 호출 수를 줄인다.
+    training_use: Batch collectives for many small gradient tensors to reduce call count.
   - id: bf16-matmul
     new: false
-    name: A100 이후 GPU 에서 Dense 층 bfloat16
+    name: bfloat16 Dense layers on A100 and later GPUs
     category: low-precision-training
     bottlenecks: [compute-bound, tensor-core-underuse]
     evidence:
       - path: docs/gpu_performance_tips.md
         symbol: "Matmul precision"
     pitfalls: []
-    training_use: 정책·가치망 matmul 을 bf16 으로, 시뮬 상태는 fp32 로 유지.
+    training_use: Policy/value net matmuls in bf16, sim state kept in fp32.
   - id: vmap-batching
     new: false
-    name: vmap 으로 개체 축 배치
+    name: Batch over the entity axis with vmap
     category: vectorization
     bottlenecks: [python-overhead]
     evidence:
       - path: jax/_src/api.py
         symbol: vmap
     pitfalls: []
-    training_use: 단일 환경 스텝 함수를 vmap 해 수천 환경을 한 번에.
+    training_use: vmap a single-env step function to run thousands of envs at once.
   - id: custom-kernel-dsl
     new: false
-    name: Pallas 로 블록 단위 사용자 커널(+비용 추정)
+    name: Block-level user kernels with Pallas (+ cost estimates)
     category: kernel-fusion
     bottlenecks: [memory-roundtrip, launch-overhead]
     evidence:
@@ -151,15 +151,15 @@ techniques:
       - path: jax/_src/pallas/cost_estimate.py
         symbol: cost estimate
     pitfalls: []
-    training_use: XLA 가 융합 못하는 핫스팟(커스텀 어텐션·시뮬 커널)을 Pallas 로 직접 작성해 jit 그래프에 넣는다.
+    training_use: Hand-write hotspots XLA cannot fuse (custom attention, sim kernels) in Pallas and embed them in the jit graph.
 verification:
   - kind: unit
     path: tests
-    desc: "대규모 테스트 스위트(tests/), 커널 테스트 유틸(jax/_src/pallas/pallas_test_util.py)"
+    desc: "Large test suite (tests/), kernel test utils (jax/_src/pallas/pallas_test_util.py)"
 benchmark_method:
-  - "docs/faq.rst·benchmarking 문서: 첫 호출(컴파일) 제외, block_until_ready 로 비동기 완료 대기"
+  - "docs/faq.rst and benchmarking docs: exclude first call (compile), wait for async completion with block_until_ready"
 anti_patterns:
-  - desc: "block_until_ready 없이 시간 측정 — 비동기 디스패치 시간만 잼"
+  - desc: "Timing without block_until_ready — measures only async dispatch time"
     evidence: docs/async_dispatch.rst
 notes:
-  - "거대 저장소: pjit·compilation_cache·cache_key·ad_checkpoint·loops·pallas 와 성능 문서만 선택적으로 읽음"
+  - "Huge repo: only pjit·compilation_cache·cache_key·ad_checkpoint·loops·pallas and performance docs were read selectively"

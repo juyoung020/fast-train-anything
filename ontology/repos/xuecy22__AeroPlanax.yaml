@@ -4,12 +4,12 @@ commit: 40fe2dd8768a133e5adec9648f91b79617950970
 analyzed: 2026-12-12
 domains: [rl-env, flight-dynamics, gpu-simulation, rl-algorithm]
 relevance: core
-summary: JAX 고정익(hifi F-16 표 보간)·미사일 다중 에이전트 RL 환경 + PureJaxRL 식 MAPPO. env.step 을 vmap(기체)+lax.scan(하위 스텝)으로, 학습 전체(롤아웃·GAE·업데이트)를 jax.jit(make_train) 하나로 GPU 에 상주시키고 로그는 io_callback 으로 내보낸다. 정답 대조가 없어 lef 증분 계수 인자 순서 버그가 남아 있다.
+summary: A JAX fixed-wing (hifi F-16 table interpolation) and missile multi-agent RL environment + PureJaxRL-style MAPPO. Makes env.step with vmap (aircraft) + lax.scan (sub-steps), keeps the whole training (rollout, GAE, update) resident on the GPU as one jax.jit(make_train), and exports logs through io_callback. With no reference comparison, an argument-order bug in the lef incremental coefficients remains.
 speed_claims: []
 techniques:
   - id: vmap-batching
     new: false
-    name: 기체·미사일 단위 vmap, 환경 단위 vmap
+    name: vmap per aircraft/missile, vmap per environment
     category: vectorization
     bottlenecks: [python-overhead]
     evidence:
@@ -19,10 +19,10 @@ techniques:
         symbol: _env_step (jax.vmap(env.step))
     effect: null
     pitfalls: []
-    training_use: 에이전트 축과 환경 축 이중 vmap 으로 다중 에이전트 배치.
+    training_use: Batch multiple agents with a double vmap over the agent axis and the environment axis.
   - id: substeps-in-kernel
     new: false
-    name: agent_interaction_steps 만큼 하위 물리 스텝을 lax.scan 으로
+    name: Run sub-physics steps with lax.scan for agent_interaction_steps
     category: kernel-structure
     bottlenecks: [launch-overhead]
     evidence:
@@ -30,10 +30,10 @@ techniques:
         symbol: jax.lax.scan(step_sim_fn, init=state, length=self.agent_interaction_steps)
     effect: null
     pitfalls: []
-    training_use: 정책 주기와 물리 주기를 분리해 한 jit 안에서.
+    training_use: Separate the policy period from the physics period within one jit.
   - id: gpu-resident-rollout
     new: false
-    name: 롤아웃·GAE·PPO 업데이트 전체를 jax.jit(make_train) 하나로
+    name: The whole of rollout, GAE and PPO update as one jax.jit(make_train)
     category: gpu-residency
     bottlenecks: [host-sync, gpu-idle, pcie-transfer]
     evidence:
@@ -41,11 +41,11 @@ techniques:
         symbol: make_train / train_jit = jax.jit(make_train(config)) / jax.lax.scan(_env_step)
     effect: null
     pitfalls:
-      - 학습 전체가 한 번의 jit — 컴파일 시간이 길고 중간 체크포인트는 끝에서만 저장
-    training_use: 환경과 학습을 같은 XLA 프로그램으로 묶어 GPU 가 호스트를 기다리는 구간을 없앤다.
+      - The whole training is one jit - compile time is long and intermediate checkpoints are saved only at the end
+    training_use: Tie environment and training into the same XLA program to remove spans where the GPU waits for the host.
   - id: async-metrics-bookkeeping
     new: false
-    name: jit 안 학습 지표를 io_callback 으로 호스트 텐서보드에 기록
+    name: Record in-jit training metrics to host TensorBoard through io_callback
     category: postprocessing-reduction
     bottlenecks: [host-sync, postprocessing-cost]
     evidence:
@@ -58,12 +58,12 @@ techniques:
       jax.experimental.io_callback(callback, None, metric)
     effect: null
     pitfalls:
-      - io_callback 은 순서 보장형이라 장치가 호스트 콜백 완료를 기다릴 수 있음 — 무거운 로깅은 GPU 유휴를 만든다(추정)
-      - 콜백 안에서 boolean 마스크 평균을 넘파이로 계산(호스트 비용)
-    training_use: 지표는 업데이트당 한 번 작은 배열만 내보내고, 집계는 장치에서 끝낸 뒤 넘긴다.
+      - io_callback is ordered so the device may wait for the host callback to finish - heavy logging creates GPU idle (inferred)
+      - Boolean-mask means are computed with numpy inside the callback (host cost)
+    training_use: Export only a small array once per update for metrics and finish aggregation on the device before passing.
   - id: table-interp-search
     new: false
-    name: hifi F-16 계수표 삼선형·이선형 보간(searchsorted)
+    name: Trilinear and bilinear interpolation of hifi F-16 coefficient tables (searchsorted)
     category: memory-layout
     bottlenecks: [algorithmic-complexity]
     evidence:
@@ -71,11 +71,11 @@ techniques:
         symbol: trilinear_interp / bilinear_interp / linear_interp (jnp.searchsorted)
     effect: null
     pitfalls:
-      - 표마다 searchsorted 를 반복 — 같은 축(alpha, beta) 인덱스를 공유하지 않음
-    training_use: 계수표 보간은 축 인덱스를 한 번 구해 여러 표에 재사용하면 더 싸다.
+      - searchsorted is repeated per table - axis (alpha, beta) indices are not shared
+    training_use: Table interpolation is cheaper if the axis index is computed once and reused across several tables.
   - id: fp32-default
     new: false
-    name: JAX 기본 float32
+    name: JAX default float32
     category: precision
     bottlenecks: [fp64-throughput]
     evidence:
@@ -83,14 +83,14 @@ techniques:
         symbol: update
     effect: null
     pitfalls: []
-    training_use: 소비자 GPU 기본 정밀도.
+    training_use: Default precision on consumer GPUs.
 verification: []
 benchmark_method: []
 anti_patterns:
-  - desc: lef 증분 계수에서 _Cx 등 (DH, beta, alpha) 표를 (alpha, beta, 0) 순서로 호출 — 정답 대조 테스트가 없어 남은 물리 버그
+  - desc: In the lef incremental coefficients, tables such as _Cx (DH, beta, alpha) are called in (alpha, beta, 0) order - a remaining physics bug because there is no reference-comparison test
     evidence: envs/core/simulators/fighterplane/dynamics.py (delta_Cx_lef = _Cx_lef((alpha, beta)) - _Cx((alpha, beta, 0)))
-  - desc: 같은 F-16 모델 소스가 dynamics/F16_jax 와 envs/core/simulators 에 중복 — 한쪽만 고쳐질 위험
+  - desc: The same F-16 model source is duplicated in dynamics/F16_jax and envs/core/simulators - risk of fixing only one
     evidence: dynamics/F16_jax/hifi_F16_AeroData.py, envs/core/simulators/fighterplane/aero_data.py
 notes:
-  - README 에 속도 수치 없음(시드 노트) — 정규화 불가.
-  - 시드 노트의 lef 버그를 현재 커밋에서 재확인함.
+  - No speed figures in the README (seed note) - cannot normalize.
+  - The lef bug in the seed note was reconfirmed at the current commit.

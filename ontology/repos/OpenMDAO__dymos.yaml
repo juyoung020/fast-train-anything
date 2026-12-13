@@ -4,12 +4,12 @@ commit: daeee14c451694fc29f0f510457e2d5eac967efc
 analyzed: 2026-12-12
 domains: [trajectory-optimization, optimal-control, aircraft-design]
 relevance: partial
-summary: OpenMDAO 위 다분야 동적 시스템 최적제어 라이브러리. Gauss-Lobatto·Radau 의사스펙트럼, Birkhoff, 명시·Picard 사격 전사, 희소 해석 편미분 선언 + 그래프 색칠 동시 미분, p/ph 적응 격자 세분.
+summary: Multidisciplinary dynamic-system optimal-control library on top of OpenMDAO. Gauss-Lobatto and Radau pseudospectral, Birkhoff, explicit and Picard shooting transcriptions, sparse analytic partial declaration + simultaneous differentiation by graph coloring, and p/ph adaptive mesh refinement.
 speed_claims: []
 techniques:
   - id: vectorized-ode-all-nodes
     new: false
-    name: ODE 컴포넌트를 num_nodes 축 벡터화 — 모든 배치점에서 한 번의 호출로 평가, 대각 Jacobian 은 rows=cols=arange 로 선언
+    name: Vectorize the ODE component along the num_nodes axis - evaluated in one call at all collocation points, diagonal Jacobian declared with rows=cols=arange
     category: vectorization
     bottlenecks: [python-overhead, wallclock-eval-cost]
     evidence:
@@ -20,11 +20,11 @@ techniques:
       self.declare_partials(of='vdot', wrt='theta', rows=arange, cols=arange)
     effect: null
     pitfalls:
-      - "노드 간 결합이 없어야 대각 희소성이 성립한다."
-    training_use: "궤적 최적화·환경 모델을 시점 축으로 벡터화해 파이썬 호출 1회, Jacobian 은 대각 희소로."
+      - "Diagonal sparsity holds only if there is no coupling between nodes."
+    training_use: "Vectorize trajectory optimization and environment models along the time axis for one Python call, with the Jacobian as diagonal sparse."
   - id: sparse-partials-kron
     new: false
-    name: 미분 행렬 D 와 상태 크기 단위행렬의 크로네커 곱으로 결함(defect) 희소 Jacobian 상수 선언
+    name: Declare the defect sparse Jacobian as a constant via the Kronecker product of the differentiation matrix D and an identity of the state size
     category: problem-structure
     bottlenecks: [algorithmic-complexity, memory-capacity]
     evidence:
@@ -36,11 +36,11 @@ techniques:
       self.declare_partials(of=var_names['rate_defect'], wrt=..., rows=r, cols=c, val=sparse_D_of_size.data)
     effect: null
     pitfalls:
-      - "상수 편미분은 val= 로 setup 에서 한 번만 — compute_partials 에서 다시 쓰지 않는다."
-    training_use: "선형·상수 블록의 미분은 구조로 한 번 선언하고 매 반복 재계산하지 않는다."
+      - "Constant partials are set once in setup with val= - not rewritten in compute_partials."
+    training_use: "Declare derivatives of linear and constant blocks once by structure and do not recompute them every iteration."
   - id: jacobian-coloring
     new: false
-    name: 전체 Jacobian 희소 패턴을 그래프 색칠해 열을 묶어 동시 미분(declare_coloring)
+    name: Graph-color the full Jacobian sparsity pattern to group columns for simultaneous differentiation (declare_coloring)
     category: differentiation
     bottlenecks: [algorithmic-complexity, wallclock-eval-cost]
     evidence:
@@ -48,10 +48,10 @@ techniques:
         symbol: "p.driver.declare_coloring() (simul_derivs)"
     effect: null
     pitfalls: []
-    training_use: "희소 Jacobian 을 FD·순방향 AD 로 구할 때 색 수만큼만 평가."
+    training_use: "When getting a sparse Jacobian by FD or forward AD, evaluate only as many times as the color count."
   - id: ph-adaptive-grid-refinement
     new: false
-    name: 구간별 오차 추정 후 차수 증가량 P = log(오차/허용)/log(차수) 로 p 세분, 넘치면 구간 분할(h)
+    name: After per-segment error estimation, refine p by degree increase P = log(error/tolerance)/log(degree), and split the segment (h) if it overflows
     category: convergence-control
     bottlenecks: [algorithmic-complexity, iteration-count]
     evidence:
@@ -61,10 +61,10 @@ techniques:
         symbol: error estimation
     effect: null
     pitfalls: []
-    training_use: "시뮬·궤적의 해상도를 전역으로 올리지 말고 오차 큰 구간만 세분(적응 해상도)."
+    training_use: "Do not raise the sim/trajectory resolution globally - refine only the high-error segments (adaptive resolution)."
   - id: coarse-to-fine-warm-start
     new: false
-    name: 격자 세분 반복마다 이전 해를 새 격자로 보간해 초기값(재풀이)
+    name: At each mesh-refinement iteration, interpolate the previous solution onto the new mesh as the initial guess (re-solve)
     category: warm-start-continuation
     bottlenecks: [iteration-count]
     evidence:
@@ -72,17 +72,17 @@ techniques:
         symbol: "prev_soln → phs.load_case(prev_soln) (Interpolate the previous solution onto the new grid)"
     effect: null
     pitfalls: []
-    training_use: "거친 해상도 해를 세밀한 해상도의 초기값으로 쓰는 다단계 연속법."
+    training_use: "A multi-stage continuation that uses the coarse-resolution solution as the initial guess for finer resolution."
 verification:
   - kind: golden-trajectory
     path: benchmark/benchmark_brachistochrone.py
-    desc: 전사 방식·압축 여부·옵티마이저 조합별로 최종 상태·시간이 알려진 해와 같은지 assert_near_equal
+    desc: assert_near_equal that final state and time match known solutions for each combination of transcription, compression and optimizer
   - kind: unit
     path: dymos
-    desc: 컴포넌트별 check_partials 기반 테스트(OpenMDAO 해석 편미분 대 FD/CS 비교)
+    desc: Per-component check_partials tests (OpenMDAO analytic partials vs FD/CS comparison)
 benchmark_method:
-  - "benchmark/*.py: unittest 형태로 brachistochrone·racecar·balanced field 를 여러 전사·차수·옵티마이저로 풀고 해를 검증(시간 측정은 외부 러너 몫으로 추정)."
+  - "benchmark/*.py: in unittest form, solve brachistochrone, racecar and balanced field with several transcriptions, degrees and optimizers and verify the solutions (timing presumably left to an external runner)."
 anti_patterns: []
 notes:
-  - "속도 수치 주장 없음."
-  - "추정: check_partials 테스트는 OpenMDAO 관례(test 파일 다수)."
+  - "No speed claims."
+  - "Inferred: check_partials tests follow OpenMDAO convention (many test files)."

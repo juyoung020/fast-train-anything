@@ -1,24 +1,24 @@
-# loco-3d/crocoddyl — 접촉 로봇 최적제어 FDDP (relevance: core)
+# loco-3d/crocoddyl — contact robot optimal control FDDP (relevance: core)
 
-## 개요
-DDP 계열 솔버(FDDP, Box-FDDP, KKT, Ipopt 인터페이스)를 갖춘 C++ 라이브러리다. 동역학 미분은 Pinocchio의 해석적 미분을 쓰고, 멀티스레드는 OpenMP, 미분 코드 생성은 CppADCodeGen으로 한다. README에 속도 수치는 없다.
+## Overview
+A C++ library with DDP-family solvers (FDDP, Box-FDDP, KKT, Ipopt interface). Dynamics derivatives use Pinocchio's analytic derivatives, multithreading is OpenMP, and derivative code generation is by CppADCodeGen. No speed numbers in the README.
 
-## 기법
-1. **노드별 병렬 미분** (`shooting.hxx::calc/calcDiff`): `parallelFor(0, T_, nthreads_, ...)`로 지평선의 각 노드에서 calcDiff를 따로 돌린다. 노드마다 전용 data 객체가 있어 경쟁이 없다. 비용 합은 `#pragma omp simd reduction`으로 구한다.
-2. **Riccati 후방 패스** (`fddp.hxx::computeActionValueFunction/computePolicy`): Fxᵀ·Vxx를 한 번 계산해 Qxx와 Qxu 양쪽에 재사용한다. 이어 Quu를 Cholesky로 풀어 K와 k를 얻는다. 단계마다 `START_PROFILER` 이름이 붙어 있다.
-3. **실현성 구동 다중 사격(FDDP)**: 동역학 갭이 남은 초기 추측에서 시작한다. 기대 개선량 `dPhiexp_ = dVexp_ + α·υ·dfeas_`로 비용과 갭을 함께 줄인다. 하이브리드 사격은 구간 길이를 `T / max(3, nthreads)`로 정해 스레드 수에 맞춘다.
-4. **정규화 스케줄**: 스텝이 성공하면 ÷5, 실패하면 ×10이다. 같은 값을 Vxx, Qxx, Quu 대각에 더한다.
-5. **코드 생성** (`codegen/action.hxx`): calc, calcDiff, 종단 노드, quasiStatic을 AD 테이프로 기록한다. 이를 C 소스로 떠서 GCC나 Clang 동적 라이브러리로 만든다. 파라미터는 런타임에 넘기므로 다시 컴파일할 필요가 없다.
+## Techniques
+1. **Per-node parallel derivatives** (`shooting.hxx::calc/calcDiff`): calcDiff is run separately at each node of the horizon with `parallelFor(0, T_, nthreads_, ...)`. Each node has a dedicated data object so there is no contention. The cost sum is obtained with `#pragma omp simd reduction`.
+2. **Riccati backward pass** (`fddp.hxx::computeActionValueFunction/computePolicy`): Fxᵀ·Vxx is computed once and reused for both Qxx and Qxu. Then Quu is solved with Cholesky to get K and k. Each step has a `START_PROFILER` name attached.
+3. **Feasibility-driven multiple shooting (FDDP)**: starts from an initial guess that still has dynamics gaps. The expected improvement `dPhiexp_ = dVexp_ + α·υ·dfeas_` reduces cost and gap together. Hybrid shooting sets the interval length with `T / max(3, nthreads)` to match the number of threads.
+4. **Regularization schedule**: ÷5 if the step succeeds, ×10 if it fails. The same value is added to the diagonals of Vxx, Qxx and Quu.
+5. **Code generation** (`codegen/action.hxx`): calc, calcDiff, the terminal node and quasiStatic are recorded as AD tapes. These are dumped as C source and built into a GCC or Clang dynamic library. Parameters are passed at run time, so there is no need to recompile.
 
-## 검증·측정
-- `benchmark/*_timings.cpp`: 부품마다 5만 회 돌려 평균과 표준편차를 µs 단위로 낸다. 솔버 벤치는 시행 수와 보행 종류를 인자로 받는다.
+## Verification and measurement
+- `benchmark/*_timings.cpp`: runs 50,000 times per component and gives mean and standard deviation in µs. The solver benchmark takes the number of trials and the gait type as arguments.
 
-## 학습에 쓰는 법
-- 궤적 최적화로 RL 시연이나 웜스타트 데이터를 만들 때는 FDDP에 비실현 보간 궤적을 그대로 넣어도 된다.
-- GPU로 옮긴다면 (노드 × 환경) 그리드로 펼친다(추정).
-- 미분이 핫스팟이면 AD 테이프 코드 생성으로 대체한다.
+## Use in training
+- When producing RL demonstrations or warm-start data with trajectory optimization, an infeasible interpolated trajectory can be fed to FDDP as is.
+- If moving to the GPU, spread it as a (nodes × environments) grid (estimated).
+- If derivatives are the hotspot, replace them with AD-tape code generation.
 
-## 출처
+## Sources
 - https://github.com/loco-3d/crocoddyl/blob/4d12efc344344d2bcfc8a9ffdd67df4b1afea70d/include/crocoddyl/core/optctrl/shooting.hxx
 - https://github.com/loco-3d/crocoddyl/blob/4d12efc344344d2bcfc8a9ffdd67df4b1afea70d/include/crocoddyl/core/solvers/fddp.hxx
 - https://github.com/loco-3d/crocoddyl/blob/4d12efc344344d2bcfc8a9ffdd67df4b1afea70d/include/crocoddyl/core/codegen/action.hxx

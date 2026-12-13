@@ -4,12 +4,12 @@ commit: f87feb8a733d81fe168e427656bdcc11be104187
 analyzed: 2026-12-12
 domains: [physics-engine, gpu-simulation, gpu-kernels, robotics]
 relevance: core
-summary: Isaac Sim/Lab 의 물리 엔진인 PhysX SDK(5.x) 전체 소스. GPU 강체 솔버는 제약을 그래프 색칠식 파티션으로 나눠 원자 연산 없이 풀고, 제약 32개를 한 배치로 묶은 AoSoA(128/256바이트 정렬 [32] 배열) 구조와 L1 우회 로드(__ldcg/__stcg)로 메모리 접근을 맞춘다.
+summary: Full source of the PhysX SDK (5.x), the physics engine of Isaac Sim/Lab. The GPU rigid-body solver splits constraints into graph-coloring-style partitions and solves without atomics, with an AoSoA structure batching 32 constraints ([32] arrays aligned to 128/256 bytes) and L1-bypass loads (__ldcg/__stcg) to align memory access.
 speed_claims: []
 techniques:
   - id: graph-coloring-partitions
     new: false
-    name: 같은 물체를 건드리지 않는 제약끼리 파티션(색)으로 묶어 파티션 안은 원자 연산 없이 병렬, 파티션 사이는 순차
+    name: Group constraints that touch no common body into partitions (colors) - parallel without atomics within a partition, sequential across partitions
     category: problem-structure
     bottlenecks: [correctness-risk, memory-roundtrip]
     evidence:
@@ -18,18 +18,18 @@ techniques:
       - path: physx/source/gpusolver/src/CUDA/solverMultiBlock.cu
         symbol: solveBlockPartition
     excerpt: |
-      // 물체마다 32비트 비트맵 = 이 물체를 쓰는 파티션 집합(슬랩당 32 파티션)
+      // per-body 32-bit bitmap = set of partitions using this body (32 partitions per slab)
       slabMask0 = slab->mNodeBitmap[node0Index] | (1 << id);
       const PxU32 maskNext = partitionId == partitionMask ? 0 : ~(partitionBit + partitionBit - 1u);
       const PxU32 idnext = PxLowestSetBit(bitMaskNext);
     effect: null
     pitfalls:
-      - 파티션 수가 슬랩(32개)을 넘으면 슬랩 추가, 인기 많은 물체(바닥 등)는 파티션 수를 키움 — 정적 물체는 쓰기 대상이 아님
-      - 파티션 사이 순차 → 파티션 수만큼 커널 launch(또는 반복)
-    training_use: 접촉·관절 제약이 물체를 공유할 때 Gauss-Seidel 을 GPU 에서 원자 연산·경합 없이 돌리는 표준 방법
+      - If the partition count exceeds a slab (32), add slabs; heavily shared bodies (ground etc.) increase the partition count - static bodies are not write targets
+      - Sequential across partitions -> as many kernel launches (or iterations) as partitions
+    training_use: The standard way to run Gauss-Seidel on the GPU without atomics or contention when contact/joint constraints share bodies
   - id: aosoa-batch32
     new: false
-    name: 제약 32개를 한 배치 구조체에 [32] 배열로 넣고 128/256바이트 정렬 — 레인 i가 원소 i
+    name: Put 32 constraints into one batch struct as [32] arrays aligned to 128/256 bytes - lane i handles element i
     category: memory-layout
     bottlenecks: [uncoalesced-access, memory-bandwidth]
     evidence:
@@ -39,15 +39,15 @@ techniques:
         symbol: solve1DBlock
     excerpt: |
       PX_ALIGN(128, PxReal invMass0D0[32]);
-      PX_ALIGN(256, float4 lin0XYZ_minImpulse[32]);   // 512바이트, 워프 1회 = 4 트랜잭션
+      PX_ALIGN(256, float4 lin0XYZ_minImpulse[32]);   // 512 bytes, one warp = 4 transactions
       float invMass0 = ref0 * header->invMass0D0[threadIndex];
     effect: null
     pitfalls:
-      - 배치가 다 안 찼으면(mDescStride < 32) 나머지 레인 쉼
-    training_use: 워프=개체 32개 단위 데이터는 AoSoA로 묶어 구조체 접근이면서 coalesced
+      - If the batch is not full (mDescStride < 32), the remaining lanes idle
+    training_use: Pack per-warp (32 entities) data as AoSoA to get struct access that is still coalesced
   - id: float4-pack-spare-lane
     new: false
-    name: vec3 를 float4 로 저장하고 남는 w 칸에 스칼라(최소 충격량·응답 등)를 넣어 16바이트 벡터 로드 1번으로
+    name: Store vec3 as float4 and put a scalar (min impulse, response, etc.) in the spare w slot to use one 16-byte vector load
     category: memory-layout
     bottlenecks: [memory-bandwidth, instruction-throughput]
     evidence:
@@ -57,10 +57,10 @@ techniques:
       const float4 _clinVel0_minImpulse = ccon.lin0XYZ_minImpulse[threadIndex];
     effect: null
     pitfalls: []
-    training_use: 위치·속도 vec3 는 float4 로, w 칸은 버리지 말고 같이 쓰는 스칼라로
+    training_use: Store position/velocity vec3 as float4 and use the w slot for a co-used scalar instead of wasting it
   - id: cache-hint-loads
     new: false
-    name: 다른 블록이 갱신하는 물체 속도는 __ldcg/__stcg(L1 우회, L2 캐시)로 읽고 쓰기
+    name: Read and write body velocities updated by other blocks with __ldcg/__stcg (L1 bypass, L2 cache)
     category: memory-layout
     bottlenecks: [correctness-risk, cache-miss]
     evidence:
@@ -73,11 +73,11 @@ techniques:
       Pxstcg(&iterativeData.solverBodyVelPool[indexA], make_float4(lv0.x, lv0.y, lv0.z, 0.f));
     effect: null
     pitfalls:
-      - L1은 SM 간 일관성이 없으므로 같은 커널 안에서 다른 블록이 쓴 값을 L1에서 읽으면 낡은 값 위험
-    training_use: 반복 솔버에서 블록 간 공유 상태는 L2 수준 로드·스토어로, 재사용 없는 스트리밍 데이터의 L1 오염도 방지
+      - L1 is not coherent across SMs, so reading in L1 a value written by another block in the same kernel risks stale data
+    training_use: In iterative solvers, use L2-level loads/stores for cross-block shared state, which also avoids L1 pollution by non-reused streaming data
   - id: mass-splitting-reference-count
     new: false
-    name: 물체가 활성 슬랩 몇 개에 참여하는지 비트맵 popc 로 세어 질량을 나눠(Jacobi식 평균) 병렬 갱신
+    name: Count how many active slabs a body participates in with a bitmap popc and divide mass accordingly (Jacobi-style averaging) for parallel updates
     category: problem-structure
     bottlenecks: [correctness-risk, iteration-count]
     evidence:
@@ -90,11 +90,11 @@ techniques:
       float invMass0 = ref0 * header->invMass0D0[threadIndex];
     effect: null
     pitfalls:
-      - 순수 Gauss-Seidel 보다 수렴이 느릴 수 있음(추정)
-    training_use: 같은 물체를 여러 스레드가 동시에 풀 때 충격량을 참여 수로 나눠 발산 방지
+      - May converge more slowly than pure Gauss-Seidel (inferred)
+    training_use: When several threads solve the same body simultaneously, divide impulses by the participation count to prevent divergence
   - id: compile-time-branching
     new: false
-    name: __launch_bounds__(블록, 최소 블록/SM)와 템플릿 커널(PGS/TGS 별도)로 레지스터·분기 고정
+    name: Fix registers and branching with __launch_bounds__ (block, min blocks/SM) and template kernels (separate PGS/TGS)
     category: registers-occupancy
     bottlenecks: [register-pressure, branch-divergence]
     evidence:
@@ -105,11 +105,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - solveBlockPartition 의 __launch_bounds__ 는 주석 처리돼 있음 — 레지스터 제한이 오히려 느렸던 흔적(추정)
-    training_use: 커널마다 목표 occupancy를 launch_bounds로 컴파일러에 알림
+      - __launch_bounds__ in solveBlockPartition is commented out - a trace that the register limit was actually slower (inferred)
+    training_use: Tell the compiler the target occupancy per kernel with launch_bounds
   - id: shared-memory-stencil-cache
     new: false
-    name: 커널 시작에 반복 데이터 디스크립터(IterativeSolveData)를 공유메모리로 복사
+    name: Copy the iterative-data descriptor (IterativeSolveData) into shared memory at kernel start
     category: memory-layout
     bottlenecks: [memory-roundtrip]
     evidence:
@@ -118,10 +118,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 모든 스레드가 읽는 포인터 묶음은 공유메모리에 한 번 올려 전역 로드 반복 제거
+    training_use: Load the pointer bundle all threads read into shared memory once to eliminate repeated global loads
 verification: []
 benchmark_method: []
 anti_patterns: []
 notes:
-  - "저장소 안에 GPU 성능 수치·벤치 결과는 없음(문서는 docs 사이트)"
-  - "lowleveldynamics/ 의 CPU 솔버(DySolverConstraint1D4.h)는 SIMD 4-wide 배치 — GPU의 32 배치와 같은 발상(추정)"
+  - "No GPU performance figures or benchmark results in the repo (docs are on the docs site)"
+  - "The CPU solver in lowleveldynamics/ (DySolverConstraint1D4.h) uses SIMD 4-wide batches - same idea as the GPU's batch of 32 (inferred)"

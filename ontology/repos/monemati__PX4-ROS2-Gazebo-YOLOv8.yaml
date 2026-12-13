@@ -4,13 +4,13 @@ commit: 1cdb63380f79ac32a7d110e91aa5b6c3344c5050
 analyzed: 2026-12-12
 domains: [drone, robotics]
 relevance: none
-summary: PX4 SITL + Gazebo Garden + ROS 2 에서 짐벌 카메라 영상을 받아 YOLOv8 로 탐지하는 데모(키보드 MAVSDK 비행, Docker/tmuxinator 구성). 학습·고속화 기법 없음.
+summary: Demo that receives gimbal camera video in PX4 SITL + Gazebo Garden + ROS 2 and detects with YOLOv8 (keyboard MAVSDK flight, Docker/tmuxinator setup). No training or speedup techniques.
 speed_claims: []
 techniques: []
 verification: []
 benchmark_method: []
 anti_patterns:
-  - desc: 프레임 콜백마다 동기 YOLO 추론 + imshow + 매 프레임 info 로그 — 추론이 느리면 큐(10)에서 프레임이 밀림
+  - desc: Synchronous YOLO inference + imshow + an info log on every frame callback - if inference is slow, frames pile up in the queue (10)
     evidence: uav_camera_det.py
 notes:
-  - relevance none — 시뮬 연동 데모 스크립트(파이썬 4~5개)와 모델 메시뿐
+  - relevance none - only a sim-integration demo script (4-5 Python files) and model meshes

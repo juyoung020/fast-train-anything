@@ -4,32 +4,32 @@ commit: 0f9e06ff3efaaee95a11bf59cd247ccc6288a783
 analyzed: 2026-12-12
 domains: [distributed-training, llm-inference]
 relevance: partial
-summary: NCCL/RCCL 대체 플러그인(UCCL-collective)·P2P(KV 캐시·RL 가중치 전송)·EP(DeepEP 이식) 통신 라이브러리. 소프트웨어 전송 계층에서 QP 여러 개를 경로로 써 패킷을 최대 256 경로에 흩뿌리고(packet spraying), Timely·Swift·EQDS 혼잡 제어와 선택적 재전송, 작은 메시지 타이밍 휠 우회를 둔다.
+summary: A communication library with an NCCL/RCCL replacement plugin (UCCL-collective), P2P (KV cache and RL weight transfer) and EP (DeepEP port). In a software transport layer it uses several QPs as paths to scatter packets over up to 256 paths (packet spraying), with Timely, Swift and EQDS congestion control, selective retransmission, and a timing-wheel bypass for small messages.
 speed_claims:
   - quote: "On six HGX servers (across two racks) with 8x400G CX-7 RoCE NICs and 8xH100 GPUs, UCCL-collective outperforms NCCL by up to 2.5x for AllReduce"
     source: README.md
     hardware: 6x HGX 8xH100, 8x400G CX-7 RoCE
     precision: unknown
     scale: "6 nodes / 48 GPUs"
-    step_definition: AllReduce 처리량
+    step_definition: AllReduce throughput
     value: 2.5
     unit: x vs NCCL
     normalized: null
-    caveats: [최대값(up to), 메시지 크기 구간은 그림에만 있음]
+    caveats: [Maximum (up to), message-size range is only in the figure]
   - quote: "On two AWS g4dn.8xlarge instances with 1x50G ENA NICs and 1xT4 GPUs ... UCCL-collective outperforms NCCL by up to 3.7x for AllReduce"
     source: README.md
     hardware: 2x AWS g4dn.8xlarge (T4, 50G ENA)
     precision: unknown
     scale: "2 nodes"
-    step_definition: AllReduce 처리량
+    step_definition: AllReduce throughput
     value: 3.7
     unit: x vs NCCL
     normalized: null
-    caveats: [최대값(up to), 레거시 이더넷 환경]
+    caveats: [Maximum (up to), legacy Ethernet environment]
 techniques:
   - id: multipath-packet-spraying
     new: false
-    name: 한 흐름을 여러 QP(경로)로 쪼개 흩뿌려 단일 경로 혼잡을 피함
+    name: Split one flow across several QPs (paths) and scatter to avoid single-path congestion
     category: multi-device
     bottlenecks: [network-bandwidth, tail-latency, straggler]
     evidence:
@@ -39,13 +39,13 @@ techniques:
         symbol: subflow next_ack_path_ / ucclsackh->path
       - path: README.md
         symbol: "packet spraying with 256 paths"
-    effect: {claim: "NCCL 대비 AllReduce 최대 2.5배", source: README.md, conditions: "6 HGX, 8x400G RoCE"}
+    effect: {claim: "AllReduce up to 2.5x versus NCCL", source: README.md, conditions: "6 HGX, 8x400G RoCE"}
     pitfalls:
-      - 적응 라우팅이 있으면 중복 ACK 가 손실이 아니라 재정렬 때문일 수 있어 DupAckThres 조정 필요(transport_config.h 주석)
-    training_use: 다중 노드 학습의 큰 그래디언트 교환에서 ECMP 해시 충돌 꼬리 지연을 줄인다
+      - With adaptive routing, duplicate ACKs may be due to reordering rather than loss, so DupAckThres must be adjusted (transport_config.h comment)
+    training_use: Cut the ECMP hash-collision tail latency in large gradient exchanges of multi-node training
   - id: small-message-bypass-path
     new: false
-    name: 작은 메시지는 페이싱(타이밍 휠)·혼잡 제어 단계를 건너뛰고 캐시된 QP 로 바로 전송
+    name: Small messages skip the pacing (timing wheel) and congestion-control stages and are sent directly on a cached QP
     category: scheduling-batching
     bottlenecks: [latency-bound]
     evidence:
@@ -58,10 +58,10 @@ techniques:
       static constexpr uint32_t kBypassTimingWheelThres = 9000;
     effect: null
     pitfalls: []
-    training_use: 크기 임계값으로 지연형 경로와 처리량형 경로를 나누는 일반 원칙
+    training_use: A general principle of splitting latency-type and throughput-type paths by a size threshold
   - id: compile-time-dims
     new: false
-    name: 엔진 수·경로 수·흐름 수를 constexpr + static_assert(2의 거듭제곱)로 고정
+    name: Fix the engine count, path count and flow count with constexpr + static_assert (power of 2)
     category: registers-occupancy
     bottlenecks: [instruction-throughput]
     evidence:
@@ -69,13 +69,13 @@ techniques:
         symbol: static_assert(is_power_of_two(kMaxPathHistoryPerEngine))
     effect: null
     pitfalls: []
-    training_use: 링 버퍼 크기 등을 2의 거듭제곱 상수로 두어 나머지 연산을 마스크로
+    training_use: Set ring-buffer sizes and so on as power-of-2 constants so remainder operations become masks
 verification:
   - kind: unit
     path: collective/rdma/transport_test.cc
-    desc: 전송·EQDS 크레딧·타이밍 휠 등 구성요소별 시험 프로그램
+    desc: Per-component test programs for transport, EQDS credit, timing wheel and so on
 benchmark_method:
-  - NCCL 대체 플러그인으로 같은 응용(nccl-tests)을 돌려 NCCL 과 비교
+  - Run the same application (nccl-tests) with the NCCL replacement plugin and compare with NCCL
 anti_patterns: []
 notes:
-  - 소비자 GPU 단일 노드 RL 에는 해당 없음, 클라우드 다중 노드 학습에서 의미
+  - Not applicable to consumer-GPU single-node RL, meaningful in cloud multi-node training

@@ -4,49 +4,49 @@ commit: df36d924c9284b9589cc21dd2bb0134d9d110f9d
 analyzed: 2026-12-12
 domains: [profiling, dev-tooling]
 relevance: core
-summary: 파이썬 CPU·GPU·메모리 동시 프로파일러. 타이머 시그널 지연을 이용해 줄마다 파이썬 시간과 네이티브(C) 시간을 나누고, LD_PRELOAD 할당자 래퍼가 순할당량 1MB마다 한 번만 샘플(임계 샘플러)하며 memcpy 복사량도 샘플링한다. 샘플러 성질은 Lean으로 형식 검증.
+summary: A Python CPU, GPU and memory profiler in one. Splits Python time from native (C) time per line using timer-signal delay, an LD_PRELOAD allocator wrapper samples only once per 1MB of net allocation (threshold sampler), and memcpy copy volume is also sampled. The sampler's properties are formally verified in Lean.
 speed_claims:
   - quote: "Its overhead is typically no more than 10-20% (and often less)."
     source: README.md
     hardware: unknown
     precision: unknown
-    scale: 일반 파이썬 프로그램
-    step_definition: 프로파일 없는 실행 대비 실행 시간 증가
+    scale: General Python programs
+    step_definition: Runtime increase versus a run without profiling
     value: 20
-    unit: "% overhead (상한)"
+    unit: "% overhead (upper bound)"
     normalized: null
-    caveats: [저장소 자체 주장, 측정 조건 미상]
+    caveats: [Repo's own claim, measurement conditions unknown]
   - quote: "Scalene's overhead is just a 35% slowdown."
     source: README.md
     hardware: unknown
     precision: unknown
-    scale: Pyperformance 벤치
-    step_definition: 벤치 실행 시간 배율
+    scale: Pyperformance benchmarks
+    step_definition: Benchmark runtime multiple
     value: 35
     unit: "% slowdown"
     normalized: null
-    caveats: [비교표 그림 기반]
+    caveats: [Based on a comparison-table figure]
 techniques:
   - id: signal-deferral-python-native-split
     new: false
-    name: 타이머 시그널이 네이티브 호출 동안 지연되는 성질로 줄별 파이썬/네이티브 시간 분리
+    name: Separate per-line Python/native time using the property that timer signals are delayed during native calls
     category: diagnose
     bottlenecks: [python-overhead]
     evidence:
       - path: scalene/scalene_cpu_profiler.py
-        symbol: python_time, c_time 계산부
+        symbol: python_time and c_time computation
     excerpt: |
-      # python_time ≈ last_cpu_interval, c_time = 신호가 미뤄진 초과 CPU 시간
+      # python_time ≈ last_cpu_interval, c_time = the excess CPU time by which the signal was deferred
       python_time = last_cpu_interval
       c_time = max(elapsed.virtual - python_time, 0)
-      # 벽시계 모드: CALL 명령 직후면 전부 네이티브로
+      # wall-clock mode: if right after a CALL instruction, count it all as native
     effect: null
     pitfalls:
-      - 신호가 마침 파이썬 실행 중에 오면 앞서 쓴 C 시간이 0으로 잡힘 → CALL 명령 위치로 보정
-    training_use: "줄별 '파이썬 % vs 네이티브 %'로 numpy/torch 호출로 이미 빠른 줄과 순수 파이썬 루프 줄을 구분해 벡터화 대상 선정"
+      - If the signal happens to arrive during Python execution, the C time written earlier is counted as 0 -> corrected by the CALL instruction position
+    training_use: "Use the per-line 'Python % vs native %' to tell lines already fast via numpy/torch calls from pure-Python loop lines and select vectorization targets"
   - id: threshold-allocation-sampling
     new: false
-    name: 할당-해제 순변화가 임계(1MB)를 넘을 때만 샘플 기록하는 저비용 메모리 프로파일
+    name: A low-overhead memory profile that records a sample only when the net allocation-minus-free change exceeds a threshold (1MB)
     category: diagnose
     bottlenecks: [memory-capacity, measurement-error]
     evidence:
@@ -65,12 +65,12 @@ techniques:
       constexpr uint64_t DefaultAllocationSamplingRate = 1 * 1048576ULL;  // 1 MB
     effect: null
     pitfalls:
-      - 창이 0이면 매 할당마다 샘플 → 성능 붕괴, 그래서 0 이하는 기본값으로 클램프(형식 모델의 interval>0 전제)
-      - 할당·해제가 짧게 반복되면(churn) 순변화가 작아 샘플이 안 됨 — 의도된 성질
-    training_use: 리플레이 버퍼·롤아웃 저장소가 어느 줄에서 메모리를 키우는지 저비용으로 추적
+      - If the window is 0, every allocation is sampled -> performance collapse, so 0 or below is clamped to the default (the formal model assumes interval>0)
+      - If allocation and free churn briefly, the net change is small and no sample is taken - an intended property
+    training_use: Track at low cost on which lines the replay buffer and rollout storage grow memory
   - id: copy-volume-sampling
     new: false
-    name: memcpy 복사 바이트를 샘플링해 줄별 복사량(MB/s)으로 숨은 데이터 복사 노출
+    name: Sample memcpy copied bytes to expose hidden data copies as per-line copy volume (MB/s)
     category: diagnose
     bottlenecks: [memory-bandwidth, pcie-transfer, serialization]
     evidence:
@@ -78,32 +78,32 @@ techniques:
         symbol: MemcpySampler::memcpy
     effect: null
     pitfalls:
-      - 샘플 간격은 할당 창의 7배(7MB)
-    training_use: numpy↔torch 변환·.cpu() 복사가 많은 줄을 찾아 zero-copy·GPU 상주로 바꾼다
+      - The sampling interval is 7x the allocation window (7MB)
+    training_use: Find lines with many numpy<->torch conversions and .cpu() copies and switch to zero-copy or GPU residency
   - id: formally-verified-profiler-core
     new: false
-    name: 샘플러·귀속 로직을 Lean으로 형식 증명하고 추출 코드와 대조
+    name: Formally prove the sampler and attribution logic in Lean and compare with the extracted code
     category: verification
     bottlenecks: [correctness-risk]
     evidence:
       - path: formal/lean/Scalene/MemorySampler.lean
-        symbol: interval > 0 전제
+        symbol: interval > 0 assumption
       - path: formal/extract/scalene_verified_core.py
-        symbol: 추출된 검증 코어
+        symbol: extracted verified core
     effect: null
     pitfalls: []
-    training_use: 측정 도구도 틀릴 수 있으니 핵심 계산(귀속·샘플링)은 성질 테스트로 고정
+    training_use: Measurement tools can be wrong too, so pin the core computations (attribution, sampling) with property tests
 verification:
   - kind: static-analysis
     path: formal/
-    desc: Lean 형식 모델(샘플러 정확도·귀속)과 추출 코어
+    desc: Lean formal model (sampler accuracy and attribution) and the extracted core
   - kind: unit
     path: tests/
-    desc: 파이썬 단위 테스트
+    desc: Python unit tests
 benchmark_method:
-  - Pyperformance 슈트로 프로파일러 간 슬로다운 비교(README 표)
+  - Compare slowdowns between profilers with the Pyperformance suite (README table)
 anti_patterns:
-  - desc: 샘플링 창 0 설정 시 매 할당 샘플 → 성능 붕괴
+  - desc: Setting the sampling window to 0 samples every allocation -> performance collapse
     evidence: src/include/sampleheap.hpp
 notes:
-  - GPU는 pynvml 사용률·메모리를 시간 비례로 줄에 귀속(정밀 커널 귀속은 아님)
+  - GPU uses pynvml utilization and memory attributed to lines in proportion to time (not precise kernel attribution)

@@ -1,23 +1,23 @@
-# esa/pygmo2 — 섬 모델 병렬 최적화 (relevance: partial)
+# esa/pygmo2 — island-model parallel optimization (relevance: partial)
 
-## 개요
-pagmo2(C++) 위에 얹은 파이썬 바인딩이다. 알고리즘 본체(CMA-ES, NSGA-II, SADE, PSO, IPOPT·NLopt 래퍼 등)는 C++ 쪽에 있다. 이 저장소에는 파이썬 섬(`mp_island`, `ipyparallel_island`)과 배치 평가기(`mp_bfe`, `ipyparallel_bfe`)가 있다. 속도 수치는 없다.
+## Overview
+A Python binding on top of pagmo2 (C++). The algorithm core (CMA-ES, NSGA-II, SADE, PSO, IPOPT and NLopt wrappers, etc.) is on the C++ side. This repository has the Python islands (`mp_island`, `ipyparallel_island`) and batch evaluators (`mp_bfe`, `ipyparallel_bfe`). There are no speed numbers.
 
-## 기법
-1. **비동기 일반화 섬 모델**: 섬마다 독립적으로 진화하고, 토폴로지를 따라 이주하며, 이주 정책(s_policy, r_policy)으로 고른다. 병렬성과 개체군 다양성을 함께 얻는다.
-2. **배치 적합도 평가기(bfe)를 알고리즘에서 분리**: 결정벡터 묶음을 한 번에 넘긴다. 문제는 `pickle.dumps(prob)`로 한 번만 직렬화하고 `map_async(..., chunksize)`로 보낸다. 함정: chunksize가 없으면 dv 하나가 작업 하나라서 적합도가 싸면 IPC 비용이 지배한다.
-3. **spawn 강제 + SIGINT 무시 풀** (`_mp_utils.py`): fork에 의존하는 플랫폼별 동작을 막는다. Ctrl+C는 메인 프로세스만 받는다. 풀은 전역으로 공유한다.
-4. **스레드 안전 수준 선언**: 파이썬 문제 객체는 `thread_safety::none`이라 스레드 섬을 쓸 수 없고 프로세스 섬으로 간다. GIL 획득은 `gil_thread_ensurer`가 맡는다.
+## Techniques
+1. **Asynchronous generalized island model**: each island evolves independently, migrates along a topology, and selects with migration policies (s_policy, r_policy). Gets parallelism and population diversity together.
+2. **Batch fitness evaluator (bfe) separated from the algorithm**: a bundle of decision vectors is passed at once. The problem is serialized only once with `pickle.dumps(prob)` and sent with `map_async(..., chunksize)`. Pitfall: without chunksize, one dv is one task, so if fitness is cheap, IPC cost dominates.
+3. **Forced spawn + SIGINT-ignoring pool** (`_mp_utils.py`): prevents platform-specific behavior that relies on fork. Only the main process receives Ctrl+C. The pool is shared globally.
+4. **Thread-safety level declaration**: Python problem objects are `thread_safety::none`, so thread islands cannot be used and process islands are used. `gil_thread_ensurer` handles acquiring the GIL.
 
-## 학습에 쓰는 법
-- HPO, ES, PBT를 섬 단위로 돌리고 상위 개체를 이주시킨다.
-- 알고리즘과 평가기를 떼어 두면 평가기만 GPU 배치 롤아웃으로 바꿔 끼울 수 있다.
-- 롤아웃 워커는 spawn으로 띄운다(CUDA와 fork는 함께 쓰면 안 된다).
+## Use in training
+- Run HPO, ES and PBT per island and migrate top individuals.
+- Separating the algorithm and the evaluator lets you swap in only the evaluator as a GPU batch rollout.
+- Launch rollout workers with spawn (CUDA and fork must not be used together).
 
-## 반면교사
-- 싼 적합도 함수를 chunksize 없이 프로세스 풀에 던지는 것.
+## Anti-patterns
+- Throwing a cheap fitness function at a process pool without chunksize.
 
-## 출처
+## Sources
 - https://github.com/esa/pygmo2/blob/dd86770687ced2f53278516909532ae5755bfec6/pygmo/_py_bfes.py
 - https://github.com/esa/pygmo2/blob/dd86770687ced2f53278516909532ae5755bfec6/pygmo/_py_islands.py
 - https://github.com/esa/pygmo2/blob/dd86770687ced2f53278516909532ae5755bfec6/pygmo/_mp_utils.py

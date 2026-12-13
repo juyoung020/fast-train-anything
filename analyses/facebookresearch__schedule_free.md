@@ -1,37 +1,37 @@
 # facebookresearch/schedule_free
 
-## 개요
-"The Road Less Scheduled" 구현. 모멘텀을 세 수열로 바꾼다: 기울기 지점 y=(1−β)z+βx, 기본 스텝 z←z−γ∇f(y), 평가 지점 x=가중 평균(z). 학습률 스케줄·종료 스텝 지정 없이 코사인/선형 감쇠와 같거나 낫다고 주장. x 는 저장하지 않고 y·z 로 복원해 메모리는 기본 옵티마이저와 같다.
+## Overview
+An implementation of "The Road Less Scheduled". Momentum is replaced by three sequences: gradient point y=(1−β)z+βx, base step z←z−γ∇f(y), evaluation point x=weighted average (z). It claims to match or beat cosine/linear decay with no learning-rate schedule or end step specified. x is not stored but recovered from y and z, so memory equals the base optimizer.
 
-## 속도 주장
-README 에 정량 수치 없음(AlgoPerf 제출물 포함).
+## Speed claims
+No quantitative numbers in the README (including the AlgoPerf submission).
 
-## 기법
-### 1. Schedule-Free 갱신 (schedule-free-averaging, lr-warmup-weighted-averaging)
+## Techniques
+### 1. Schedule-Free update (schedule-free-averaging, lr-warmup-weighted-averaging)
 ```python
 weight = ((k+1)**r) * (lr_max**weight_lr_power); weight_sum += weight; ckp1 = weight/weight_sum
 torch._foreach_lerp_(y, z, weight=ckp1)
 torch._foreach_add_(y, grad_normalized, alpha=lr*(beta1*(1-ckp1)-1))
 torch._foreach_sub_(z, grad_normalized, alpha=lr)
 ```
-- 파라미터 버퍼 p 는 학습 중 y. 업데이트 두 줄로 x 의 평균 갱신과 y 재보간을 합쳐 한 번에.
-- 평균 가중치에 lr_max^power 를 곱해 워밍업 초기 기여를 줄임.
+- The parameter buffer p is y during training. Two update lines combine the averaging update of x and the re-interpolation of y in one go.
+- The averaging weight is multiplied by lr_max^power to reduce early contributions during warm-up.
 
-### 2. x 를 저장하지 않는 모드 전환 (interpolate-instead-of-store)
-eval(): p.lerp_(z, 1−1/β1) 로 y→x, train(): p.lerp_(z, 1−β1) 로 x→y.
+### 2. Mode switching without storing x (interpolate-instead-of-store)
+eval(): p.lerp_(z, 1−1/β1) goes y→x, train(): p.lerp_(z, 1−β1) goes x→y.
 
-### 3. foreach 경로 (multi-tensor-fused-optimizer-step)
-_foreach_mul_/addcmul_/div/sqrt_/lerp_ 로 리스트 전체 처리.
+### 3. foreach path (multi-tensor-fused-optimizer-step)
+The whole list is processed with _foreach_mul_/addcmul_/div/sqrt_/lerp_.
 
-## 학습에 쓰는 법
-- 학습 길이를 모르는 RL 에 적합: 아무 때나 eval() 하면 평균 가중치.
-- HPO 에서 스케줄 관련 차원(감쇠 종류·길이) 제거.
-- 함정: BatchNorm 재계산, beta 민감, optimizer.train()/eval() 누락.
+## Use in training
+- Suits RL where the training length is unknown: calling eval() at any time gives the averaged weights.
+- Removes schedule-related dimensions (decay type and length) from HPO.
+- Pitfalls: BatchNorm recomputation, beta sensitivity, forgetting optimizer.train()/eval().
 
-## 검증·측정
-test_schedulefree.py: 메모리 절약판 대 Reference 판 대조.
+## Verification and measurement
+test_schedulefree.py: compares the memory-saving version against the Reference version.
 
-## 출처
+## Sources
 - https://github.com/facebookresearch/schedule_free/blob/70785b53e778d0e872c0bbb75ff4ee54ee10c291/schedulefree/adamw_schedulefree.py
 - https://github.com/facebookresearch/schedule_free/blob/70785b53e778d0e872c0bbb75ff4ee54ee10c291/README.md
 - https://arxiv.org/abs/2405.15682

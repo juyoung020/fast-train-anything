@@ -4,19 +4,19 @@ commit: 8036bd3e3a88a9a0d8104a2aec1fa474fd8a0f56
 analyzed: 2026-12-12
 domains: [aerodynamics, aircraft-design, black-box-optimization, cad-geometry]
 relevance: partial
-summary: 베지어 기반 다요소 익형 매개변수화 GUI + 공력 형상 최적화(pymoo 유전 알고리즘, 평가는 외부 XFOIL/MSES 프로세스). 속도 관점에서는 비싼 CFD 전에 기하 제약으로 걸러내기, 자손을 넉넉히 만들어 imap_unordered 로 평가하다 수렴한 개체가 인구 수에 도달하면 풀을 끊는 방식, 세대별 알고리즘 상태 저장 후 재개가 있다.
+summary: Bezier-based multi-element airfoil parameterization GUI + aerodynamic shape optimization (pymoo genetic algorithm, evaluation via external XFOIL/MSES processes). Speed-wise, it has filtering by geometric constraints before expensive CFD, generating extra offspring and evaluating with imap_unordered then cutting the pool once converged individuals reach the population size, and per-generation algorithm-state saving with resume.
 speed_claims: []
 techniques:
   - id: cheap-feasibility-precheck
     new: false
-    name: 외부 공력 해석(XFOIL/MSES) 전에 자기교차·최소 곡률반경·최대 두께·특정 지점 두께·최소 면적·포함 점 검사로 무효 형상을 걸러 비싼 평가 생략
+    name: Filter out invalid shapes before external aerodynamic analysis (XFOIL/MSES) with checks for self-intersection, minimum curvature radius, maximum thickness, thickness at specific points, minimum area and contained points, skipping expensive evaluations
     category: preprocessing-reduction
     bottlenecks: [wallclock-eval-cost]
     evidence:
       - path: pymead/optimization/pop_chrom.py
         symbol: Chromosome.chk_self_intersection / chk_min_radius / chk_max_thickness / check_thickness_at_points / check_min_area / check_contains_points
       - path: pymead/optimization/pop_chrom.py
-        symbol: Population.eval_chromosome_fitness (valid_geometry 가 False 면 바로 반환)
+        symbol: Population.eval_chromosome_fitness (returns immediately if valid_geometry is False)
     excerpt: |
       if chromosome.evaluate_geometric_constraints:
           if not chromosome.valid_geometry:
@@ -24,11 +24,11 @@ techniques:
               return chromosome
     effect: null
     pitfalls:
-      - 무효 개체는 fitness None 으로 남아 인구 수를 채우려면 자손을 더 많이 생성해야 함
-    training_use: 비싼 시뮬 평가(롤아웃·CFD) 전에 싼 유효성 검사(제약·NaN·충돌 즉시 판정)로 후보를 걸러 평가 예산 절약
+      - Invalid individuals are left with fitness None, so more offspring must be generated to fill the population
+    training_use: Before expensive sim evaluation (rollout, CFD), filter candidates with cheap validity checks (instant constraint, NaN and collision judgments) to save evaluation budget
   - id: overprovision-stop-at-quota
     new: false
-    name: 필요한 인구 수보다 많은 자손(n_offsprings)을 만들어 Pool.imap_unordered 로 완료 순서대로 받고, 수렴한 개체가 population_size 에 도달하면 즉시 풀과 남은 XFOIL/MSES 자식 프로세스를 종료
+    name: Create more offspring (n_offsprings) than the needed population, receive results in completion order with Pool.imap_unordered, and as soon as converged individuals reach population_size terminate the pool and the remaining XFOIL/MSES child processes
     category: scheduling-batching
     bottlenecks: [straggler, tail-latency]
     evidence:
@@ -44,12 +44,12 @@ techniques:
               break
     effect: null
     pitfalls:
-      - 완료 순서로 선택되므로 빨리 수렴하는 형상 쪽으로 선택 편향 가능(추정)
-      - 자손이 모자라면 인구 수 미달 경고만 띄움
-    training_use: 평가 작업을 넉넉히 띄우고 필요한 개수 완료 시 나머지(느린 꼬리·발산 시뮬)를 끊어 스트래글러 대기 제거
+      - Selection is in completion order, so selection bias toward quickly converging shapes is possible (inferred)
+      - If offspring run short, only a population-shortfall warning is raised
+    training_use: Launch plenty of evaluation jobs and cut the rest (slow tail, diverging sims) once the needed count is done, removing straggler waiting
   - id: phase-restart-checkpointing
     new: false
-    name: 세대마다 알고리즘 상태(alg_data CSV, 구버전 pkl)와 힘 데이터를 저장하고 warm_start_generation 에서 재개
+    name: Save algorithm state (alg_data CSV, old-version pkl) and force data every generation and resume from warm_start_generation
     category: warm-start-continuation
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -58,16 +58,16 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 진화·탐색 학습의 세대 상태를 주기적으로 저장해 중단 후 같은 세대에서 재개
+    training_use: Save the generation state of evolutionary/search training periodically and resume from the same generation after an interruption
 verification:
   - kind: unit
     path: pymead/tests
-    desc: core·GUI 테스트(pytest)
+    desc: core and GUI tests (pytest)
 benchmark_method: []
 anti_patterns:
-  - desc: 결과 반영 시 수렴 개체마다 전체 인구를 리스트 컴프리헨션으로 다시 만들어 O(N^2) 재배열
+  - desc: When applying results, the whole population is rebuilt with a list comprehension for every converged individual, an O(N^2) rearrangement
     evidence: pymead/optimization/pop_chrom.py Population.eval_pop_fitness / generate_chromosomes_parallel
-  - desc: 작업자마다 개체 평가 상태를 print 로 출력(대량 병렬 시 stdout 경합)
+  - desc: Each worker prints individual evaluation status with print (stdout contention under heavy parallelism)
     evidence: pymead/optimization/pop_chrom.py eval_chromosome_fitness
 notes:
-  - 평가 비용은 외부 XFOIL/MSES 실행이 지배, 파이썬 쪽 계산은 형상 생성뿐
+  - Evaluation cost is dominated by the external XFOIL/MSES runs, with Python-side compute being only shape generation

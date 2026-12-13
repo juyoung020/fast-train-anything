@@ -5,12 +5,12 @@ analyzed: '2026-12-12'
 domains:
 - ml-framework
 relevance: partial
-summary: Kauldron 학습 라이브러리. train_step jit 에 state donate, 평가를 학습 잡과 분리된 별도 잡(체크포인트 감시)으로, 프로파일러 훅.
+summary: Kauldron training library. State donation in train_step jit, evaluation as a separate job from training (checkpoint watching), profiler hooks.
 speed_claims: []
 techniques:
 - id: separate-eval-job-from-checkpoints
   new: false
-  name: '평가를 학습 잡 안(EveryNSteps) 또는 별도 잡(StandaloneEveryCheckpoint: 새 체크포인트마다, 느리면 중간 건너뜀)으로, 여러 평가는 job_group 으로 한 잡에'
+  name: 'Evaluation inside the training job (EveryNSteps) or a separate job (StandaloneEveryCheckpoint: per new checkpoint, skipping intermediates if slow); multiple evals in one job via job_group'
   category: postprocessing-reduction
   bottlenecks:
   - wallclock-eval-cost
@@ -20,10 +20,10 @@ techniques:
     symbol: StandaloneEveryCheckpoint, job_group
   effect: null
   pitfalls: []
-  training_use: 평가가 학습 가속기를 멈추지 않게
+  training_use: Evaluation does not stall training accelerators
 - id: buffer-donation
   new: false
-  name: train_step 을 jit(donate_argnames=("state",))
+  name: jit train_step with donate_argnames=("state",)
   category: memory-saving
   bottlenecks:
   - memory-capacity
@@ -32,7 +32,7 @@ techniques:
     symbol: jax.jit donate_argnames state
   effect: null
   pitfalls: []
-  training_use: 상태 이중 메모리 제거
+  training_use: Remove double state memory
 verification: []
 benchmark_method: []
 anti_patterns: []

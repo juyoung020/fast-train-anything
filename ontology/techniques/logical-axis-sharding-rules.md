@@ -1,20 +1,20 @@
-# 텐서 축에 논리 이름(batch, embed, mlp...)을 달고 우선순위 규칙으로 data/model 메시 축에 매핑 (`logical-axis-sharding-rules`)
+# Name tensor axes logically (batch, embed, mlp...) and map them to data/model mesh axes by priority rules (`logical-axis-sharding-rules`)
 
-- 분류: `multi-device`
-- 병목: `communication`, `developer-time`
-- 사용 저장소: 2개
+- Category: `multi-device`
+- Bottleneck: `communication`, `developer-time`
+- Repositories: 2
 
-다른 이름: linen.partitioning: 논리 축 이름→메시 축 규칙
+Also known as: Attach logical names (batch, embed, mlp...) to tensor axes and map to data/model mesh axes via priority rules / linen.partitioning: logical axis name to mesh axis rules
 
-## 사례
+## Cases
 
 ### [google-research/t5x](../../analyses/google-research__t5x.md)
 
-- 근거: [t5x/partitioning.py · standard_logical_axis_rules, PjitPartitioner](https://github.com/google-research/t5x/blob/2045b332cf19887885a74ef1bd6b2adb2a7ca634/t5x/partitioning.py)
-- 학습에 쓰는 법: 모델 코드 수정 없이 규칙만 바꿔 샤딩 실험
+- Evidence: [t5x/partitioning.py · standard_logical_axis_rules, PjitPartitioner](https://github.com/google-research/t5x/blob/2045b332cf19887885a74ef1bd6b2adb2a7ca634/t5x/partitioning.py)
+- Use in training: Experiment with sharding by changing rules only, no model code changes
 
 ### [google/flax](../../analyses/google__flax.md)
 
-- 근거: [flax/linen/partitioning.py · with_sharding_constraint, logical_axis_rules](https://github.com/google/flax/blob/485e81854669c5464699cec8fb982a67977d5e75/flax/linen/partitioning.py)
-- 학습에 쓰는 법: 샤딩 규칙 실험
+- Evidence: [flax/linen/partitioning.py · with_sharding_constraint, logical_axis_rules](https://github.com/google/flax/blob/485e81854669c5464699cec8fb982a67977d5e75/flax/linen/partitioning.py)
+- Use in training: Sharding rule experiments
 

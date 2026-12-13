@@ -1,18 +1,18 @@
-# 시간 범위를 시작(임포트·빌드·컴파일)·워밍 스텝·그래프 리플레이·렌더·전송·메모리로 나누고 (`scoped-timing-profile-first`)
+# Split time ranges into startup (import, build, compile), warm steps, graph replay, render, transfer, and memory (`scoped-timing-profile-first`)
 
-- 분류: `measurement`
-- 병목: `developer-time`, `measurement-error`
-- 사용 저장소: 1개
+- Category: `measurement`
+- Bottleneck: `developer-time`, `measurement-error`
+- Repositories: 1
 
-다른 이름: 시간 범위를 시작(임포트·빌드·컴파일)·워밍 스텝·그래프 리플레이·렌더·전송·메모리로 나누고, 프로파일로 근거를 본 뒤에만 변경을 고르며, 한 번에 하나(결합 설정은 제한 스윕), 전후 반복으로 분산 추정
+Also known as: Split time scopes into startup (import, build, compile), warm-up steps, graph replay, rendering, transfer and memory; choose changes only after seeing evidence in a profile, one at a time (limited sweep for coupled settings), and estimate variance with before/after repeats
 
-## 사례
+## Cases
 
 ### [NVIDIA/skills](../../analyses/NVIDIA__skills.md)
 
-- 근거: [skills/newton-performance/SKILL.md · ## 4. Measure, change, verify](https://github.com/NVIDIA/skills/blob/77df7e6e2c3d0183984e589eec71739a415a0f66/skills/newton-performance/SKILL.md)
-- 학습에 쓰는 법: 학습 처리량 개선은 먼저 범위별로 재고, 프로파일 근거 → 단일 변수 변경 → 반복 측정 → 정확도 검사 통과 시만 유지.
-- 함정: CPU 측정이나 소스 검토로 GPU 가속을 주장하지 말 것
+- Evidence: [skills/newton-performance/SKILL.md · ## 4. Measure, change, verify](https://github.com/NVIDIA/skills/blob/77df7e6e2c3d0183984e589eec71739a415a0f66/skills/newton-performance/SKILL.md)
+- Use in training: Measure training-throughput improvements per scope first; keep a change only if it passes profile evidence -> single-variable change -> repeated measurement -> accuracy check.
+- Pitfalls: Do not claim GPU speedup from CPU measurement or source review
 
 ```
 Exclude warm-up, compilation, and the first graph launch from steady-state

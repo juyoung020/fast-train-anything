@@ -1,16 +1,18 @@
-# 로그 파싱을 워커 스레드로, 결과를 필드별 Float64Array 열로 만들어 transfer(무복사) 반환 (`worker-columnar-transfer`)
+# Parse logs in a worker thread, return per-field Float64Array columns via transfer (zero copy) (`worker-columnar-transfer`)
 
-- 분류: `postprocessing-reduction`
-- 병목: `postprocessing-cost`, `serialization`
-- 사용 저장소: 1개
+- Category: `postprocessing-reduction`
+- Bottleneck: `postprocessing-cost`, `serialization`
+- Repositories: 1
 
-## 사례
+Also known as: Parse logs in a worker thread, build the result as per-field Float64Array columns and return them by transfer (zero-copy)
+
+## Cases
 
 ### [rubenCodeforges/ardudeck](../../analyses/rubenCodeforges__ardudeck.md)
 
-- 근거: [apps/desktop/src/main/log-worker.ts · toColumns / parentPort.postMessage(..., transfer)](https://github.com/rubenCodeforges/ardudeck/blob/f3f5f2d8f06dacfc1fdd9b1228f70408eaf0c3a5/apps/desktop/src/main/log-worker.ts)
-- 학습에 쓰는 법: 학습 로그·궤적 후처리를 별도 워커에서 열 배열로 만들어 무복사로 넘기면 메인 루프가 막히지 않는다.
-- 함정: transfer 후 워커 쪽 버퍼는 사용 불가(소유권 이동)
+- Evidence: [apps/desktop/src/main/log-worker.ts · toColumns / parentPort.postMessage(..., transfer)](https://github.com/rubenCodeforges/ardudeck/blob/f3f5f2d8f06dacfc1fdd9b1228f70408eaf0c3a5/apps/desktop/src/main/log-worker.ts)
+- Use in training: Build training-log and trajectory post-processing into column arrays in a separate worker and hand them over zero-copy so the main loop is not blocked.
+- Pitfalls: After transfer the worker-side buffer is unusable (ownership moves)
 
 ```
 const timeUs = new Float64Array(count);

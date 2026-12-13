@@ -4,12 +4,12 @@ commit: d5ddf42d2454b176738348b1df578e07b4a57979
 analyzed: 2026-12-12
 domains: [data-loading, distributed-training, rl-system]
 relevance: partial
-summary: 분산 실행 엔진. 이 영역에서는 Ray Data 의 스트리밍 실행기만 읽음 — 연산자 DAG 를 블록 단위로 흘려보내며 연속된 map 연산자를 하나의 작업으로 융합하고, 객체 저장소 메모리 예산·하류 처리 용량 기반 역압(backpressure)으로 단계 사이 버퍼를 제한하며, 자격 있는 연산자 중 순위가 가장 높은 것을 골라 작업을 띄워 전체 처리량을 최대화한다(RLlib 는 area_05 담당).
+summary: A distributed execution engine. In this area only Ray Data's streaming executor was read - it streams an operator DAG block by block, fuses consecutive map operators into one task, bounds inter-stage buffers by object-store memory budget and backpressure based on downstream processing capacity, and picks the highest-ranked among eligible operators to launch tasks to maximize overall throughput (RLlib is handled by area_05).
 speed_claims: []
 techniques:
   - id: streaming-executor-backpressure
     new: false
-    name: 단계 사이 큐 적체 / 하류 처리 용량 비율과 객체 저장소 예산으로 상류 작업 발행을 멈추는 역압
+    name: Backpressure that stops upstream task issuance based on inter-stage queue backlog / downstream capacity ratio and the object-store budget
     category: scheduling-batching
     bottlenecks: [memory-capacity, dataloader-stall, load-imbalance]
     evidence:
@@ -24,11 +24,11 @@ techniques:
       OBJECT_STORE_BUDGET_UTIL_THRESHOLD = env_float(..., 0.5)
     effect: null
     pitfalls:
-      - 역압이 없으면 빠른 상류(읽기)가 객체 저장소를 채워 디스크 스필 발생
-    training_use: 비동기 액터-학습자 구조에서 경험 큐가 학습자 처리 속도의 일정 배수를 넘으면 액터 수집을 멈춘다
+      - Without backpressure a fast upstream (read) fills the object store and causes disk spill
+    training_use: In an asynchronous actor-learner structure, stop actor collection when the experience queue exceeds a multiple of the learner's processing rate
   - id: operator-fusion-map-chain
     new: false
-    name: 연속된 호환 map 연산자를 한 작업으로 융합해 중간 블록 직렬화·객체 저장소 왕복을 없앰
+    name: Fuse consecutive compatible map operators into one task to remove intermediate block serialization and object-store round trips
     category: preprocessing-reduction
     bottlenecks: [serialization, memory-roundtrip, preprocessing-cost]
     evidence:
@@ -40,12 +40,12 @@ techniques:
       fused_dag = self._fuse_map_operators_in_dag(fused_dag)
     effect: null
     pitfalls:
-      - map 융합은 batch_size 정보를 잃어 repartition 융합을 먼저 해야 함(코드 TODO)
-      - 자원 요구(GPU·actor)나 동시성 설정이 다르면 융합 불가
-    training_use: 전처리 단계 여러 개를 한 함수로 합쳐 프로세스 간 직렬화를 한 번으로
+      - Map fusion loses batch_size information, so repartition fusion must be done first (code TODO)
+      - Fusion is impossible if resource requirements (GPU, actor) or concurrency settings differ
+    training_use: Merge several preprocessing stages into one function so inter-process serialization happens once
   - id: throughput-ranked-op-selection
     new: false
-    name: 자원·역압 조건을 통과한 연산자 중 순위 함수로 다음에 작업을 띄울 연산자를 선택
+    name: Among operators that pass resource and backpressure conditions, choose the next operator to launch a task by a ranking function
     category: scheduling-batching
     bottlenecks: [load-imbalance, gpu-idle]
     evidence:
@@ -53,12 +53,12 @@ techniques:
         symbol: select_operator_to_run
     effect: null
     pitfalls: []
-    training_use: 여러 단계(수집·전처리·학습) 자원 배분을 고정 비율 대신 실시간 큐 상태로 결정
+    training_use: Decide resource allocation across stages (collection, preprocessing, training) from real-time queue state instead of fixed ratios
 verification:
   - kind: unit
     path: python/ray/data/tests
-    desc: Ray Data 단위 시험(추정)
+    desc: Ray Data unit tests (inferred)
 benchmark_method: []
 anti_patterns: []
 notes:
-  - 거대 저장소(12,473 경로) — data/_internal/execution 과 logical/rules 만 읽음
+  - A huge repository (12,473 paths) - read only data/_internal/execution and logical/rules

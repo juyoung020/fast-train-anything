@@ -1,17 +1,19 @@
-# 모델 선택(교차검증 격자)은 끄거나 k 세대마다만 (`amortize-model-selection`)
+# Disable model selection (cross-validation grid) or run it only every k generations (`amortize-model-selection`)
 
-- 분류: `hyperparameter-optimization`
-- 병목: `wallclock-eval-cost`
-- 사용 저장소: 1개
+- Category: `hyperparameter-optimization`
+- Bottleneck: `wallclock-eval-cost`
+- Repositories: 1
 
-## 사례
+Also known as: Turn off model selection (cross-validation grid) or run it only every k generations
+
+## Cases
 
 ### [the-dual-space/pysamoo](../../analyses/the-dual-space__pysamoo.md)
 
-- 근거: [docs/PERFORMANCE.md · 3. Deep dive: Bayesian Optimization](https://github.com/the-dual-space/pysamoo/blob/d7c839bcb592371398cf72693d09e2584099dda7/docs/PERFORMANCE.md), [src/pysamoo/experimental/bo.py · _infill](https://github.com/the-dual-space/pysamoo/blob/d7c839bcb592371398cf72693d09e2584099dda7/src/pysamoo/experimental/bo.py)
-- 효과: claim: 세대당 2.57 s → 0.31 s (archive 22); source: docs/PERFORMANCE.md; conditions: BO n_var=10
-- 학습에 쓰는 법: 학습 중 메타 결정(모델·설정 재선택)은 매 스텝이 아니라 주기적으로만 하고 사이엔 고정 설정 재적합.
-- 함정: ModelSelection.do 1회가 archive 30→170 에서 2.8 s → >115 s 로 초선형 증가
+- Evidence: [docs/PERFORMANCE.md · 3. Deep dive: Bayesian Optimization](https://github.com/the-dual-space/pysamoo/blob/d7c839bcb592371398cf72693d09e2584099dda7/docs/PERFORMANCE.md), [src/pysamoo/experimental/bo.py · _infill](https://github.com/the-dual-space/pysamoo/blob/d7c839bcb592371398cf72693d09e2584099dda7/src/pysamoo/experimental/bo.py)
+- Effect: claim: Per generation 2.57 s -> 0.31 s (archive 22); source: docs/PERFORMANCE.md; conditions: BO n_var=10
+- Use in training: Do meta-decisions during training (re-selecting models and settings) only periodically, not every step, and refit with fixed settings in between.
+- Pitfalls: One ModelSelection.do grows super-linearly from 2.8 s to >115 s as the archive goes 30->170
 
 ```
 1. model_selection=False — ~6–7× faster per generation

@@ -1,16 +1,18 @@
-# 배치가 작으면 압축 가중치에서 바로 matvec, 크면(학습·프리필) 한 번 역양자화 후 cuBLAS matmul 로 런타임 자동 전환 (`batch-size-kernel-switch`)
+# Small batch: matvec directly on compressed weights; large (training, prefill): dequantize once then cuBLAS matmul, switched at runtime (`batch-size-kernel-switch`)
 
-- 분류: `algo-selection`
-- 병목: `compute-bound`, `memory-bandwidth`
-- 사용 저장소: 1개
+- Category: `algo-selection`
+- Bottleneck: `compute-bound`, `memory-bandwidth`
+- Repositories: 1
 
-## 사례
+Also known as: Runtime automatic switching - direct matvec from compressed weights when the batch is small, dequantize once then cuBLAS matmul when large (training, prefill)
+
+## Cases
 
 ### [Vahe1994/AQLM](../../analyses/Vahe1994__AQLM.md)
 
-- 근거: [inference_lib/src/aqlm/inference_kernels/kernel_selector.py · get_forward_pass_kernel](https://github.com/Vahe1994/AQLM/blob/e79a896ed6656fe4ed06193d42d004e7d0bbdbb2/inference_lib/src/aqlm/inference_kernels/kernel_selector.py)
-- 학습에 쓰는 법: 롤아웃(배치 작음)과 학습 업데이트(배치 큼)에서 같은 저비트 가중치를 다른 커널 경로로 쓴다
-- 함정: optimize_for_training 컨텍스트는 폐기, 런타임 자동 선택으로 바뀜
+- Evidence: [inference_lib/src/aqlm/inference_kernels/kernel_selector.py · get_forward_pass_kernel](https://github.com/Vahe1994/AQLM/blob/e79a896ed6656fe4ed06193d42d004e7d0bbdbb2/inference_lib/src/aqlm/inference_kernels/kernel_selector.py)
+- Use in training: Use the same low-bit weights through different kernel paths for rollout (small batch) and training update (large batch)
+- Pitfalls: The optimize_for_training context is deprecated and replaced by runtime automatic selection
 
 ```
 ) == (False, "cuda", 1, 65536, 1) and in_group_size in [8, 16]:

@@ -1,14 +1,16 @@
-# 기울기 공분산 고유분해로 능동 부분공간을 찾아 입력 차원 축소 (`active-subspace-reduction`)
+# Find the active subspace by eigendecomposition of gradient covariance to reduce input dimension (`active-subspace-reduction`)
 
-- 분류: `model-reduction`
-- 병목: `algorithmic-complexity`, `sample-efficiency`
-- 사용 저장소: 1개
+- Category: `model-reduction`
+- Bottleneck: `algorithmic-complexity`, `sample-efficiency`
+- Repositories: 1
 
-## 사례
+Also known as: Find the active subspace by eigendecomposition of the gradient covariance to reduce input dimension
+
+## Cases
 
 ### [mathLab/ATHENA](../../analyses/mathLab__ATHENA.md)
 
-- 근거: [athena/subspaces.py · Subspaces._build_decompose_cov_matrix](https://github.com/mathLab/ATHENA/blob/bfd14a1bdad66bfac8b34164ee5603bdbf74bdad/athena/subspaces.py), [athena/active.py · ActiveSubspaces.fit](https://github.com/mathLab/ATHENA/blob/bfd14a1bdad66bfac8b34164ee5603bdbf74bdad/athena/active.py)
-- 학습에 쓰는 법: 보상·설계 함수 입력이 수십 차원이면 기울기 표본으로 중요한 몇 방향만 찾고 그 부분공간에서 HPO·대리모델을 돌린다.
-- 함정: 기울기가 없으면 'local' 국소 선형 회귀 기울기를 써 정확도가 떨어짐
+- Evidence: [athena/subspaces.py · Subspaces._build_decompose_cov_matrix](https://github.com/mathLab/ATHENA/blob/bfd14a1bdad66bfac8b34164ee5603bdbf74bdad/athena/subspaces.py), [athena/active.py · ActiveSubspaces.fit](https://github.com/mathLab/ATHENA/blob/bfd14a1bdad66bfac8b34164ee5603bdbf74bdad/athena/active.py)
+- Use in training: When reward/design function inputs have tens of dimensions, find only the few important directions from gradient samples and run HPO and surrogates in that subspace.
+- Pitfalls: Without gradients it uses 'local' local linear-regression gradients, which lowers accuracy
 

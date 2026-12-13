@@ -1,27 +1,27 @@
-# saved_tensors_hooks 로 활성을 CPU 로 내리고 별도 스트림으로 전송 겹치기 (`activation-offload-saved-tensor-hooks`)
+# Offload activations to CPU via saved_tensors_hooks, overlapping transfers on a separate stream (`activation-offload-saved-tensor-hooks`)
 
-- 분류: `memory-saving`
-- 병목: `activation-memory`, `gpu-idle`, `pcie-transfer`
-- 사용 저장소: 2개
+- Category: `memory-saving`
+- Bottleneck: `activation-memory`, `gpu-idle`, `pcie-transfer`
+- Repositories: 2
 
-다른 이름: 활성 오프로드 — 통신 전용 스트림 + 고정 메모리 + 최근 N 개 GPU 보관(stash)
+Also known as: Activation offloading - communication-only stream + pinned memory + keep the latest N on GPU (stash)
 
-## 사례
+## Cases
 
 ### [huggingface/trl](../../analyses/huggingface__trl.md)
 
-- 근거: [docs/source/reducing_memory_usage.md · Activation offloading](https://github.com/huggingface/trl/blob/ac4d8de895a5435b3ca39c9a4850bf518d1d3eae/docs/source/reducing_memory_usage.md)
-- 학습에 쓰는 법: 긴 문맥에서 체크포인트로도 모자랄 때 활성 피크를 CPU RAM 으로 넘긴다
-- 함정: 출력 텐서처럼 곧 다시 쓰는 텐서는 오프로드하지 않음(크기·문맥 기준 선별)
+- Evidence: [docs/source/reducing_memory_usage.md · Activation offloading](https://github.com/huggingface/trl/blob/ac4d8de895a5435b3ca39c9a4850bf518d1d3eae/docs/source/reducing_memory_usage.md)
+- Use in training: Push activation peaks to CPU RAM for long context when checkpointing is not enough
+- Pitfalls: Tensors reused soon, like outputs, are not offloaded (selected by size and context)
 
 ### [meta-pytorch/torchtune](../../analyses/meta-pytorch__torchtune.md)
 
-- 근거: [torchtune/training/_activation_offloading.py · OffloadActivations](https://github.com/meta-pytorch/torchtune/blob/adf8db3311f433ad0cf1cd4cf2792e9aa284ea52/torchtune/training/_activation_offloading.py)
-- 학습에 쓰는 법: 체크포인트와 함께 써서 긴 문맥에서도 큰 마이크로배치를 유지하면서 전송은 계산 뒤로 숨긴다
-- 함정: min_offload_size(기본 1024 바이트) 미만 텐서는 오프로드 안 함
-- 함정: max_fwd_stash_size(기본 5)를 키우면 겹침이 좋아지나 메모리 증가
-- 함정: 역전파에서 뷰가 살아 있으면 record_stream 으로 해제를 미뤄야 함(Track views 노트)
-- 함정: 고정 메모리 사용 전 가상 메모리 충분한지 검사
+- Evidence: [torchtune/training/_activation_offloading.py · OffloadActivations](https://github.com/meta-pytorch/torchtune/blob/adf8db3311f433ad0cf1cd4cf2792e9aa284ea52/torchtune/training/_activation_offloading.py)
+- Use in training: Use together with checkpointing to keep large microbatches even at long context while hiding transfers behind compute
+- Pitfalls: Tensors below min_offload_size (default 1024 bytes) are not offloaded
+- Pitfalls: Increasing max_fwd_stash_size (default 5) improves overlap but raises memory
+- Pitfalls: If views are alive in backward, release must be deferred with record_stream (Track views note)
+- Pitfalls: Check that virtual memory is sufficient before using pinned memory
 
 ```
 self.s1 = torch.Stream()  # comms stream

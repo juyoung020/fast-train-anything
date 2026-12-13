@@ -1,63 +1,63 @@
-# FSDP2(fully_shard, DTensor 샤드) 블록 단위 래핑 + MixedPrecisionPolicy(param bf16 (`zero-redundancy-optimizer`)
+# FSDP2 (fully_shard, DTensor shards) per-block wrapping + MixedPrecisionPolicy (param bf16) (`zero-redundancy-optimizer`)
 
-- 분류: `parallelism-data`
-- 병목: `communication`, `compute-bound`, `memory-capacity`, `optimizer-state-memory`
-- 사용 저장소: 13개
+- Category: `parallelism-data`
+- Bottleneck: `communication`, `compute-bound`, `memory-capacity`, `optimizer-state-memory`
+- Repositories: 13
 
-다른 이름: Adam+순수 DP 최대 모델 = HBM/10 파라미터 규칙과 FSDP(ZeRO-3) 비용 / DDP Shampoo ZeRO-1 — 전처리 상태·계산을 num_trainers_per_group 안에서 분산 / DeepSpeed ZeRO 통합 + Megatron TP/PP 3D 병렬 / FSDP(가중치 샤딩, all-gather로 펼쳐 계산, reduce-scatter로 기울기) + 샤딩 옵티마이저 상태(ZeRO-1) / FSDP2(fully_shard, DTensor 샤드) 블록 단위 래핑 + MixedPrecisionPolicy(param bf16, reduce fp32) + 마지막 층은 정방향 뒤 재샤딩 안 함 / LowLevelZero(ZeRO-1/2)·Gemini(ZeRO-3+오프로드)·TorchFSDP 플러그인 / ZeRO 1/2/3 — 옵티마이저 상태 → +기울기 → +파라미터를 DP 랭크별로 샤딩, 연속 기울기 버퍼·IPG 버킷 reduce / ZeRO-1 — 기울기 ReduceScatter(ncclAvg)로 옵티마이저 상태·마스터를 랭크별 샤드 / ZeRO-1 — 옵티마이저 상태를 DP 랭크로 샤드(optim/zero.py) / 분산 옵티마이저 — 기울기 버퍼를 DP 랭크별 샤드로 reduce-scatter, FP32 마스터·Adam 상태는 샤드만, 갱신 후 파라미터 all-gather(다음 정방향과 겹침 가능) / 옵티마이저 상태 ZeRO-3 샤딩, 멀티 포드는 DCN 으로 데이터 복제 리덕션 / 옵티마이저 상태를 rank 간 분할(ZeroRedundancyOptimizer) / 층마다 fully_shard, 마지막 층만 reshard_after_forward=False
+Also known as: Adam + pure DP max model = HBM/10 parameters rule, and FSDP (ZeRO-3) cost / DDP Shampoo ZeRO-1 — distribute preconditioner state and compute within num_trainers_per_group / DeepSpeed ZeRO integration + Megatron TP/PP 3D parallelism / Distributed optimizer - reduce-scatter the gradient buffer into per-DP-rank shards, keep FP32 master and Adam state only for the shard, all-gather parameters after the update (can overlap with the next forward) / FSDP (weight sharding, unfold by all-gather for compute, gradients by reduce-scatter) + sharded optimizer state (ZeRO-1) / FSDP2 (fully_shard, DTensor shards) block-level wrapping + MixedPrecisionPolicy (param bf16, reduce fp32) + the last layer is not resharded after forward / LowLevelZero (ZeRO-1/2), Gemini (ZeRO-3+offload), TorchFSDP plugins / Shard optimizer state across ranks (ZeroRedundancyOptimizer) / ZeRO 1/2/3 shards optimizer state -> +grads -> +params per DP rank, with contiguous grad buffers and IPG bucket reduce / ZeRO-1 — gradient ReduceScatter (ncclAvg) shards optimizer state and master per rank / ZeRO-1 — shard optimizer state across DP ranks (optim/zero.py) / ZeRO-3 sharding of optimizer state, with multi-pod data-replica reduction over DCN / fully_shard per layer, reshard_after_forward=False only for the last layer
 
-## 사례
+## Cases
 
 ### [EleutherAI/gpt-neox](../../analyses/EleutherAI__gpt-neox.md)
 
-- 근거: [configs/ · zero_optimization 설정](https://github.com/EleutherAI/gpt-neox/blob/4b7d32bb7f6b96ce3ff6014b83a174a4448043d4/configs/)
-- 학습에 쓰는 법: 설정 파일로 병렬 조합 선택.
+- Evidence: [configs/ · zero_optimization config](https://github.com/EleutherAI/gpt-neox/blob/4b7d32bb7f6b96ce3ff6014b83a174a4448043d4/configs/)
+- Use in training: Pick the parallelism combo via config file.
 
 ### [NVIDIA/Megatron-LM](../../analyses/NVIDIA__Megatron-LM.md)
 
-- 근거: [megatron/core/optimizer/distrib_optimizer.py · DistributedOptimizer](https://github.com/NVIDIA/Megatron-LM/blob/5dc6e1b14c65841679e3553ae4342781d56a219d/megatron/core/optimizer/distrib_optimizer.py), [megatron/core/distributed/param_and_grad_buffer.py · start_param_sync (overlap_param_gather)](https://github.com/NVIDIA/Megatron-LM/blob/5dc6e1b14c65841679e3553ae4342781d56a219d/megatron/core/distributed/param_and_grad_buffer.py)
-- 학습에 쓰는 법: Adam 상태 메모리를 DP 수로 나눈다.
-- 함정: 체크포인트는 DP 크기가 바뀌어도 읽히도록 reshardable 형식 필요.
+- Evidence: [megatron/core/optimizer/distrib_optimizer.py · DistributedOptimizer](https://github.com/NVIDIA/Megatron-LM/blob/5dc6e1b14c65841679e3553ae4342781d56a219d/megatron/core/optimizer/distrib_optimizer.py), [megatron/core/distributed/param_and_grad_buffer.py · start_param_sync (overlap_param_gather)](https://github.com/NVIDIA/Megatron-LM/blob/5dc6e1b14c65841679e3553ae4342781d56a219d/megatron/core/distributed/param_and_grad_buffer.py)
+- Use in training: Divide Adam state memory by the DP size.
+- Pitfalls: Checkpoints need a reshardable format so they can be read even if the DP size changes.
 
 ### [deepspeedai/DeepSpeed](../../analyses/deepspeedai__DeepSpeed.md)
 
-- 근거: [deepspeed/runtime/zero/stage_1_and_2.py · DeepSpeedZeroOptimizer (contiguous_gradients, reduce_bucket_size=500000000, overlap_comm)](https://github.com/deepspeedai/DeepSpeed/blob/6f3c014ccf6c627cd5df7e959a13aeaccbc5e833/deepspeed/runtime/zero/stage_1_and_2.py), [deepspeed/runtime/zero/stage3.py · DeepSpeedZeroOptimizer_Stage3](https://github.com/deepspeedai/DeepSpeed/blob/6f3c014ccf6c627cd5df7e959a13aeaccbc5e833/deepspeed/runtime/zero/stage3.py)
-- 학습에 쓰는 법: 단일 노드 다중 GPU에서 큰 모델 Adam 메모리를 GPU 수로 나눔.
-- 함정: overlap_comm 기본 False — 켜야 역전파와 reduce가 겹친다.
-- 함정: 버킷 500M 원소 기본값은 메모리 여유 없으면 줄여야.
+- Evidence: [deepspeed/runtime/zero/stage_1_and_2.py · DeepSpeedZeroOptimizer (contiguous_gradients, reduce_bucket_size=500000000, overlap_comm)](https://github.com/deepspeedai/DeepSpeed/blob/6f3c014ccf6c627cd5df7e959a13aeaccbc5e833/deepspeed/runtime/zero/stage_1_and_2.py), [deepspeed/runtime/zero/stage3.py · DeepSpeedZeroOptimizer_Stage3](https://github.com/deepspeedai/DeepSpeed/blob/6f3c014ccf6c627cd5df7e959a13aeaccbc5e833/deepspeed/runtime/zero/stage3.py)
+- Use in training: On single-node multi-GPU, divide large-model Adam memory by GPU count.
+- Pitfalls: overlap_comm defaults to False; enable it to overlap reduce with backward.
+- Pitfalls: Default bucket of 500M elements must be reduced if memory is tight.
 
 ### [facebookresearch/lingua](../../analyses/facebookresearch__lingua.md)
 
-- 근거: [lingua/distributed.py · default_fsdp_grouping_plan](https://github.com/facebookresearch/lingua/blob/437d680e521873bb5971067148a69587790da853/lingua/distributed.py)
-- 학습에 쓰는 법: 마지막 층은 역전파 첫 단계에서 바로 다시 쓰므로 다시 모으지 않는다.
+- Evidence: [lingua/distributed.py · default_fsdp_grouping_plan](https://github.com/facebookresearch/lingua/blob/437d680e521873bb5971067148a69587790da853/lingua/distributed.py)
+- Use in training: The last layer is reused immediately at the start of backward, so don't re-gather it.
 
 ### [facebookresearch/optimizers](../../analyses/facebookresearch__optimizers.md)
 
-- 근거: [distributed_shampoo/distributor/shampoo_ddp_distributor.py · DDPDistributor](https://github.com/facebookresearch/optimizers/blob/2837ffc80e1b50f325821b53bd6d8ac8247dbae1/distributed_shampoo/distributor/shampoo_ddp_distributor.py)
-- 학습에 쓰는 법: 옵티마이저 메모리를 그룹 크기로 나눈다.
-- 함정: num_trainers_per_group 은 품질 무관, 통신/계산 교환 — 8·16·32·64 탐색
+- Evidence: [distributed_shampoo/distributor/shampoo_ddp_distributor.py · DDPDistributor](https://github.com/facebookresearch/optimizers/blob/2837ffc80e1b50f325821b53bd6d8ac8247dbae1/distributed_shampoo/distributor/shampoo_ddp_distributor.py)
+- Use in training: Divide optimizer memory by the group size.
+- Pitfalls: num_trainers_per_group does not affect quality, trades comm for compute — sweep 8/16/32/64
 
 ### [hpcaitech/ColossalAI](../../analyses/hpcaitech__ColossalAI.md)
 
-- 근거: [colossalai/booster/plugin/low_level_zero_plugin.py · LowLevelZeroPlugin](https://github.com/hpcaitech/ColossalAI/blob/5c50b03a0f770adb0accb193d1e44ba3f82bd0b4/colossalai/booster/plugin/low_level_zero_plugin.py), [colossalai/booster/plugin/gemini_plugin.py · GeminiPlugin](https://github.com/hpcaitech/ColossalAI/blob/5c50b03a0f770adb0accb193d1e44ba3f82bd0b4/colossalai/booster/plugin/gemini_plugin.py)
-- 학습에 쓰는 법: 플러그인 교체로 병렬 전략 비교.
+- Evidence: [colossalai/booster/plugin/low_level_zero_plugin.py · LowLevelZeroPlugin](https://github.com/hpcaitech/ColossalAI/blob/5c50b03a0f770adb0accb193d1e44ba3f82bd0b4/colossalai/booster/plugin/low_level_zero_plugin.py), [colossalai/booster/plugin/gemini_plugin.py · GeminiPlugin](https://github.com/hpcaitech/ColossalAI/blob/5c50b03a0f770adb0accb193d1e44ba3f82bd0b4/colossalai/booster/plugin/gemini_plugin.py)
+- Use in training: Compare parallel strategies by swapping plugins.
 
 ### [huggingface/nanotron](../../analyses/huggingface__nanotron.md)
 
-- 근거: [src/nanotron/optim/zero.py · ZeroDistributedOptimizer](https://github.com/huggingface/nanotron/blob/a1d47c7ef0f2442a25871e9d5aa4105313d1c37a/src/nanotron/optim/zero.py)
-- 학습에 쓰는 법: Adam 메모리 절약.
+- Evidence: [src/nanotron/optim/zero.py · ZeroDistributedOptimizer](https://github.com/huggingface/nanotron/blob/a1d47c7ef0f2442a25871e9d5aa4105313d1c37a/src/nanotron/optim/zero.py)
+- Use in training: Saves Adam memory.
 
 ### [jax-ml/scaling-book](../../analyses/jax-ml__scaling-book.md)
 
-- 근거: [training.md · num_params = HBM per device / 10](https://github.com/jax-ml/scaling-book/blob/173fb0851d7e654872f0327aff2e17607cf24106/training.md)
-- 학습에 쓰는 법: 모델·옵티마이저 상태가 GPU 메모리에 들어가는지 먼저 계산
-- 함정: 활성 메모리·체크포인트 제외한 하한
+- Evidence: [training.md · num_params = HBM per device / 10](https://github.com/jax-ml/scaling-book/blob/173fb0851d7e654872f0327aff2e17607cf24106/training.md)
+- Use in training: First compute whether model and optimizer state fit in GPU memory
+- Pitfalls: Lower bound excluding activation memory and checkpoints
 
 ### [karpathy/llm.c](../../analyses/karpathy__llm.c.md)
 
-- 근거: [llmc/zero.cuh · multi_gpu_async_reduce_gradient / set_zero_configs](https://github.com/karpathy/llm.c/blob/f1e2ace651495b74ae22d45d1723443fd00ecd3a/llmc/zero.cuh)
-- 학습에 쓰는 법: 데이터 병렬에서 Adam m·v를 랭크 수만큼 나눠 메모리 절약.
-- 함정: ncclGroupStart/End 로 여러 텐서 통신을 NCCL 커널 하나로 묶는다.
+- Evidence: [llmc/zero.cuh · multi_gpu_async_reduce_gradient / set_zero_configs](https://github.com/karpathy/llm.c/blob/f1e2ace651495b74ae22d45d1723443fd00ecd3a/llmc/zero.cuh)
+- Use in training: In data parallel, split Adam m and v across ranks to save memory.
+- Pitfalls: ncclGroupStart/End batches communication of many tensors into one NCCL kernel.
 
 ```
 cudaCheck(cudaStreamWaitEvent(config->nccl_stream, config->compute_nccl_sync));
@@ -68,15 +68,15 @@ ncclCheck(ncclGroupEnd());
 
 ### [llnl/professor](../../analyses/llnl__professor.md)
 
-- 근거: [src/professor/mltrainer.py · main (ZeroRedundancyOptimizer, PROF_PLAIN_ADAM)](https://github.com/llnl/professor/blob/975725b04c3bfe1233cfe448ef41852bc36ec8d0/src/professor/mltrainer.py)
-- 학습에 쓰는 법: Adam 상태 메모리를 GPU 수로 나눠 더 큰 모델·배치를 올린다.
-- 함정: 복소수 파라미터는 별도 처리가 필요해 주석으로 미뤄 둠.
+- Evidence: [src/professor/mltrainer.py · main (ZeroRedundancyOptimizer, PROF_PLAIN_ADAM)](https://github.com/llnl/professor/blob/975725b04c3bfe1233cfe448ef41852bc36ec8d0/src/professor/mltrainer.py)
+- Use in training: Divide Adam state memory by GPU count to fit larger models and batches.
+- Pitfalls: Complex-valued params need separate handling; deferred in a comment.
 
 ### [pytorch/torchtitan](../../analyses/pytorch__torchtitan.md)
 
-- 근거: [torchtitan/distributed/fsdp.py · get_fsdp_reshard_after_forward_policy / fully_shard / MixedPrecisionPolicy](https://github.com/pytorch/torchtitan/blob/e5d06e9546f3abb5ed807706765b902e0e568fd8/torchtitan/distributed/fsdp.py)
-- 학습에 쓰는 법: 단일 노드 다중 GPU 학습의 기본값. 블록 단위 래핑으로 all-gather를 블록 계산과 겹침.
-- 함정: PP와 함께면 reshard_after_forward 정책이 달라진다(pp_enabled 인자).
+- Evidence: [torchtitan/distributed/fsdp.py · get_fsdp_reshard_after_forward_policy / fully_shard / MixedPrecisionPolicy](https://github.com/pytorch/torchtitan/blob/e5d06e9546f3abb5ed807706765b902e0e568fd8/torchtitan/distributed/fsdp.py)
+- Use in training: The default for single-node multi-GPU training. Block-level wrapping overlaps all-gather with block compute.
+- Pitfalls: With PP, the reshard_after_forward policy differs (pp_enabled argument).
 
 ```
 # As an optimization, do not reshard_after_forward the last layers
@@ -85,14 +85,14 @@ ncclCheck(ncclGroupEnd());
 
 ### [ref/google](../../analyses/ref__google.md)
 
-- 근거: [https://arxiv.org/abs/2503.19786 · Section 2.4 Compute Infrastructure](https://arxiv.org/abs/2503.19786)
-- 학습에 쓰는 법: Gemma 3 1B~27B, TPUv5e 512 ~ TPUv5p 6144칩
+- Evidence: [https://arxiv.org/abs/2503.19786 · Section 2.4 Compute Infrastructure](https://arxiv.org/abs/2503.19786)
+- Use in training: Gemma 3 1B-27B, TPUv5e 512 to TPUv5p 6144 chips
 
 ### [stanford-cs336/assignment2-systems](../../analyses/stanford-cs336__assignment2-systems.md)
 
-- 근거: [tests/adapters.py · get_fsdp(compute_dtype) / get_sharded_optimizer](https://github.com/stanford-cs336/assignment2-systems/blob/ca8bc81a59b70516f7ebb2da4808daade877c736/tests/adapters.py), [tests/test_fsdp.py · FSDP 테스트](https://github.com/stanford-cs336/assignment2-systems/blob/ca8bc81a59b70516f7ebb2da4808daade877c736/tests/test_fsdp.py), [tests/test_sharded_optimizer.py · 샤딩 옵티마이저 테스트](https://github.com/stanford-cs336/assignment2-systems/blob/ca8bc81a59b70516f7ebb2da4808daade877c736/tests/test_sharded_optimizer.py)
-- 학습에 쓰는 법: 큰 정책·월드모델 학습에서 옵티마이저 상태를 GPU 수로 나눈다
-- 함정: bf16로 통신하고 마스터 가중치는 fp32 유지
+- Evidence: [tests/adapters.py · get_fsdp(compute_dtype) / get_sharded_optimizer](https://github.com/stanford-cs336/assignment2-systems/blob/ca8bc81a59b70516f7ebb2da4808daade877c736/tests/adapters.py), [tests/test_fsdp.py · FSDP tests](https://github.com/stanford-cs336/assignment2-systems/blob/ca8bc81a59b70516f7ebb2da4808daade877c736/tests/test_fsdp.py), [tests/test_sharded_optimizer.py · sharded optimizer tests](https://github.com/stanford-cs336/assignment2-systems/blob/ca8bc81a59b70516f7ebb2da4808daade877c736/tests/test_sharded_optimizer.py)
+- Use in training: In large policy and world-model training, divide optimizer state by the number of GPUs
+- Pitfalls: Communicate in bf16 and keep master weights in fp32
 
 ```
 compute_dtype: optional torch.dtype

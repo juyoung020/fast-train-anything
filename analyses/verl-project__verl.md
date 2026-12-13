@@ -1,46 +1,46 @@
-# verl-project/verl — HybridFlow LLM RL 후학습
+# verl-project/verl — HybridFlow LLM RL post-training
 
-## 개요
-Ray 단일 컨트롤러가 actor/critic/ref/reward 워커(FSDP·FSDP2·Megatron·VeOmni)와 롤아웃(vLLM·SGLang·TRT-LLM)을 오케스트레이션. 성능 문서 docs/perf/perf_tuning.rst 가 매우 실용적이고, 코드 쪽 핵심은 seqlen_balancing.py(배치 균형), checkpoint_engine/(가중치 동기화), workers/kernel/linear_cross_entropy/(TileLang·Liger 융합 커널).
+## Overview
+A single Ray controller orchestrates actor/critic/ref/reward workers (FSDP, FSDP2, Megatron, VeOmni) and rollouts (vLLM, SGLang, TRT-LLM). The performance document docs/perf/perf_tuning.rst is very practical, and the code-side essentials are seqlen_balancing.py (batch balancing), checkpoint_engine/ (weight synchronization) and workers/kernel/linear_cross_entropy/ (TileLang and Liger fused kernels).
 
-## 속도 주장
-| 주장 | 출처 | 비고 |
+## Speed claims
+| Claim | Source | Notes |
 |---|---|---|
-| FSDP2: 메모리 7%↓, 처리량 1.5%↑ | perf_tuning.rst | TorchTitan 논문 인용 |
-| 누적 중 기울기 동기화 M→1 회 | perf_tuning.rst | 수치 동일 |
+| FSDP2: 7% less memory, 1.5% more throughput | perf_tuning.rst | Cites the TorchTitan paper |
+| Gradient synchronization during accumulation from M times to 1 | perf_tuning.rst | Numerically identical |
 
-## 기법
-### 배치·균형
-- **토큰 예산 동적 마이크로배치**: `num_micro_batches = min(num_groups, ceildiv(total_seqlen, max_token_len))`, DP 랭크 간 마이크로배치 수 동기화(같은 수의 collective 보장). 상한은 2×(프롬프트+응답) 이상, forward 전용은 2배.
-- **Karmarkar-Karp 균형**: 작업량 = 24576·L + L² (7B 기준 12h²L + 2hL² 를 h=4096 으로 정규화). 차분법(heap 에서 두 상태를 꺼내 병합)으로 k 분할 spread 최소화.
-- **패딩 제거**: 패딩/비패딩 순전파 대조 테스트를 먼저.
+## Techniques
+### Batching and balancing
+- **Token-budget dynamic micro-batching**: `num_micro_batches = min(num_groups, ceildiv(total_seqlen, max_token_len))`, with the number of micro-batches synchronized across DP ranks (guaranteeing the same number of collectives). The upper bound is at least 2×(prompt+response), and 2x for forward-only.
+- **Karmarkar-Karp balancing**: workload = 24576·L + L² (12h²L + 2hL² for 7B, normalized with h=4096). The differencing method (pop two states from a heap and merge them) minimizes the spread of the k-way partition.
+- **Padding removal**: first a test comparing padded and unpadded forward passes.
 
-### 통신
-- 누적 중 기울기 동기화 지연(no_sync / FSDP2 set_requires_gradient_sync) — 메모리 피크 증가 주의.
-- FSDP forward prefetch(backward prefetch 는 중첩 모듈에서 오작동해 미지원).
-- VeOmni: 노드 내 BF16 reduce-scatter + FP32 누적(측정해서 이득일 때만).
+### Communication
+- Deferred gradient synchronization during accumulation (no_sync / FSDP2 set_requires_gradient_sync): watch for increased peak memory.
+- FSDP forward prefetch (backward prefetch is unsupported because it misbehaves with nested modules).
+- VeOmni: intra-node BF16 reduce-scatter + FP32 accumulation (only when measurement shows a gain).
 
-### 메모리
-- 엔트로피: 전체 계산 시 [N,V]×7바이트 → 2048 청크, 학습 중 entropy_checkpointing.
-- 활성 오프로드(FSDP 동기식, VeOmni 비동기식 + pinned 호스트 캐시 4GB 상한).
+### Memory
+- Entropy: [N,V]×7 bytes when computed in full → 2048 chunks, entropy_checkpointing during training.
+- Activation offload (synchronous in FSDP, asynchronous in VeOmni with a pinned host cache capped at 4GB).
 
-### 커널: TileLang 선형+교차엔트로피 (sm90/sm100)
-- 어휘를 CTA 로 분할(num_splits), CTA 안에서 어휘 타일 루프 + 온라인 max/sum.
-- sm100: **워프 특화** — tx<32 는 TMA 생산자(`T.tma_copy` → `loaded[stage]`), cta0 의 다음 워프가 `T.tcgen05_gemm(..., use_2cta=True)` 로 TMEM 누산, 단계별 mbarrier 패리티(`parity = (step // stages) & 1`)로 링 버퍼. 어휘 타일이 여럿이면 단계 수 2로 제한(TMEM 재사용 대기). `T.use_swizzle(16)` 로 L2 지역성.
+### Kernel: TileLang linear + cross entropy (sm90/sm100)
+- Split the vocabulary across CTAs (num_splits), and within a CTA loop over vocabulary tiles with an online max/sum.
+- sm100: **warp specialization**: tx<32 is the TMA producer (`T.tma_copy` → `loaded[stage]`), the next warp of cta0 accumulates in TMEM with `T.tcgen05_gemm(..., use_2cta=True)`, and a ring buffer uses per-stage mbarrier parity (`parity = (step // stages) & 1`). If there are several vocabulary tiles, the number of stages is limited to 2 (waiting for TMEM reuse). L2 locality with `T.use_swizzle(16)`.
 
-### 가중치 동기화 (checkpoint_engine)
-- NCCL: 송·수신 버킷 2개(메모리 2×bucket), 메타데이터는 zmq, 페이로드는 NCCL broadcast. NVLink 로 한 번 퍼뜨린 뒤 각 피어 NIC 로 중계하는 다중 송신자 토폴로지.
-- sharded_nixl: 학습 랭크가 자기 샤드만 롤아웃 TP/EP 소유자에게 직접 WRITE, 버킷 배치 캐시 → 정상 상태에선 텐서별 메타데이터 교환 없음.
-- 델타 동기화: int32 위치 + 값, torch.hash_tensor XOR 체크섬, 위치 blob 도 GPU 상주.
+### Weight synchronization (checkpoint_engine)
+- NCCL: two send and receive buckets (memory 2×bucket), metadata over zmq, payload by NCCL broadcast. A multi-sender topology that spreads once over NVLink and then relays through each peer's NIC.
+- sharded_nixl: each training rank WRITEs only its own shard directly to the rollout TP/EP owner, with a bucket-placement cache → in steady state there is no per-tensor metadata exchange.
+- Delta synchronization: int32 positions + values, a torch.hash_tensor XOR checksum, and the position blob also resident on the GPU.
 
-### 롤아웃
-- TP 줄이고 DP 복제본 늘리기, gpu_memory_utilization 0.5–0.7, cudagraph 메모리는 오프로드 불가.
-- Mooncake 공유 접두사 KV — 가중치 갱신마다 KV 하드 리셋(RL 정합성).
+### Rollout
+- Reduce TP and increase DP replicas, gpu_memory_utilization 0.5–0.7, cudagraph memory cannot be offloaded.
+- Mooncake shared-prefix KV: a hard KV reset at every weight update (RL consistency).
 
-## 반면교사
-엔진 간 gpu_memory_utilization 복붙(정의 다름), 길이 합만 보는 균형(L² 무시).
+## Anti-patterns
+Copy-pasting gpu_memory_utilization across engines (different definitions), and balancing that looks only at the sum of lengths (ignoring L²).
 
-## 출처
+## Sources
 - https://github.com/verl-project/verl/blob/bb7ae42ac4a935d43973ac60b1470db97e08dc49/docs/perf/perf_tuning.rst
 - https://github.com/verl-project/verl/blob/bb7ae42ac4a935d43973ac60b1470db97e08dc49/verl/utils/tensor/seqlen_balancing.py
 - https://github.com/verl-project/verl/blob/bb7ae42ac4a935d43973ac60b1470db97e08dc49/verl/workers/kernel/linear_cross_entropy/tilelang/lce_cuda.py

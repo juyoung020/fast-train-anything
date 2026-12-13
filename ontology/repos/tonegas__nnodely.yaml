@@ -4,12 +4,12 @@ commit: 9237c71efdb09b38e86632056ea9438960437519
 analyzed: 2026-12-12
 domains: [system-identification, sciml-pinn, ml-framework]
 relevance: partial
-summary: 물리 구조를 넣은 신경망으로 동역학을 식별·제어하는 Keras 3 기반 프레임워크. 폐루프 롤아웃을 백엔드 루프 원시연산(scan/while_loop)으로 컴파일하고, 작은 모델은 CPU 기본으로 돌린다.
+summary: A Keras 3-based framework that identifies and controls dynamics with physics-structured neural networks. Compiles closed-loop rollouts with backend loop primitives (scan/while_loop) and runs small models on the CPU by default.
 speed_claims: []
 techniques:
   - id: scan-rollout-compile-time
     new: false
-    name: 폐루프 다단 롤아웃을 파이썬 루프 대신 keras.ops.scan / tf.while_loop 로
+    name: Closed-loop multi-step rollout with keras.ops.scan / tf.while_loop instead of a Python loop
     category: jit-compilation
     bottlenecks: [python-overhead, recompilation]
     evidence:
@@ -21,11 +21,11 @@ techniques:
       ... tracing and XLA compilation fast for long rollouts.
     effect: null
     pitfalls:
-      - "tf.while_loop 는 반복 수를 텐서로 받음 — 지평선을 런타임 값으로 바꿀 수 있지만 형상 정보가 사라짐"
-    training_use: 학습된 동역학 모델로 다단 예측 손실을 줄 때 지평선을 펼치지 않고 scan 으로 컴파일해 그래프 크기·트레이스 시간을 지평선과 무관하게.
+      - "tf.while_loop takes the iteration count as a tensor - the horizon can become a runtime value but shape information is lost"
+    training_use: When giving a multi-step prediction loss with a learned dynamics model, compile with scan without unrolling the horizon so graph size and trace time are independent of the horizon.
   - id: cpu-default-small-models
     new: false
-    name: 작은 모델은 CPU 가 가장 빠르다며 장치 기본값을 CPU 로(NNODELY_DEVICE=gpu 로 전환)
+    name: Default the device to CPU because small models are fastest on the CPU (switch with NNODELY_DEVICE=gpu)
     category: algo-selection
     bottlenecks: [launch-overhead, pcie-transfer]
     evidence:
@@ -34,11 +34,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "수치 근거는 저장소에 없음"
-    training_use: 파라미터 수천 개 수준 모델·소배치 학습은 GPU 커널 실행·전송 오버헤드가 지배하므로 CPU 와 비교 측정 후 선택.
+      - "No numerical basis in the repo"
+    training_use: For models with thousands of parameters and small-batch training, GPU kernel-launch and transfer overhead dominates, so choose after measuring against the CPU.
   - id: sliding-window-dataset
     new: false
-    name: 시계열을 (batch, seq, window, dim) 창으로 미리 펼치고 녹화 경계를 넘지 않게
+    name: Pre-unfold time series into (batch, seq, window, dim) windows without crossing recording boundaries
     category: data-pipeline
     bottlenecks: [dataloader-stall]
     evidence:
@@ -48,13 +48,13 @@ techniques:
       No window spans two recordings
     effect: null
     pitfalls:
-      - "짧은 녹화는 on_short='skip' 아니면 예외"
-    training_use: 시스템 식별용 시퀀스 데이터를 학습 전에 창으로 펼쳐 학습 중 인덱싱 비용을 없앤다.
+      - "Short recordings are skipped with on_short='skip' or raise an exception"
+    training_use: Unfold sequence data for system identification into windows before training to remove indexing cost during training.
 verification:
   - kind: unit
     path: tests
-    desc: 층·로더·내보내기 테스트, 코드커버리지 CI
+    desc: Layer, loader and export tests, code-coverage CI
 benchmark_method: []
 anti_patterns: []
 notes:
-  - "ONNX·Keras 내보내기 지원 — 학습 후 경량 추론 배포"
+  - "ONNX and Keras export supported - lightweight inference deployment after training"

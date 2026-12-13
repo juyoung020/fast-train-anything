@@ -4,12 +4,12 @@ commit: ed26e8b8c29d588211186762e0877dbffdb5ee61
 analyzed: 2026-12-12
 domains: [gnc-autopilot, ode-dae]
 relevance: partial
-summary: 3차원 상대운동·추정 필터·몬테카를로 시뮬레이션을 MATLAB 스칼라 루프로 구현한 교육용 코드; 2단 시간스텝 전환과 다중주기 필터 갱신 외 본격 고속화 기법은 없고 직렬 몬테카를로 등의 반면교사가 뚜렷함.
+summary: Educational code implementing 3D relative motion, estimation filters and Monte Carlo sims as MATLAB scalar loops; beyond two-level timestep switching and multi-rate filter updates there is no real acceleration, and it is a clear anti-pattern example (serial Monte Carlo etc.).
 speed_claims: []
 techniques:
   - id: two-tier-event-dt
     new: false
-    name: 임계 사건 근접 구간에서만 세밀 시간스텝(dt_fine)으로 전환
+    name: Switch to a fine timestep (dt_fine) only near critical events
     category: convergence-control
     bottlenecks: [wallclock-eval-cost, numerical-drift]
     evidence:
@@ -23,12 +23,12 @@ techniques:
       end
     effect: null
     pitfalls:
-      - 매 스텝 거리 확인을 위해 상대기하 함수를 중복 호출하며, 세밀 스텝 진입 시 로그 배열 크기가 성긴 dt 기준으로 산정돼 이후 로그가 누락될 수 있음
-      - GPU 배치 시뮬레이션에서는 개체별 dt 분기가 워프 분기를 유발하므로 고정 서브스텝이나 마스크 방식이 유리함
-    training_use: CPU 단일 궤적 평가나 접촉·종말 근접 구간 정밀도 검증에서 전체 구간을 미세 스텝으로 적분하지 않고 계산량을 줄이는 데 활용한다.
+      - Calls the relative-geometry function redundantly every step to check range, and on entering fine steps the log array size is computed from the coarse dt, so later logs can be dropped
+      - In GPU batch sims, per-entity dt branching causes warp divergence, so fixed substeps or masking are better
+    training_use: For CPU single-trajectory evaluation or precision checks near contact/terminal phases, reduce compute by not integrating the whole horizon at fine steps.
   - id: multirate-sensor-update
     new: false
-    name: 물리 적분 주기와 추정 필터 갱신 주기를 누산기로 분리
+    name: Separate physics integration rate and estimation filter update rate with an accumulator
     category: kernel-structure
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -42,11 +42,11 @@ techniques:
       end
     effect: null
     pitfalls:
-      - 누산기를 0으로 초기화하면 sample_counter가 filter_Ts를 초과한 잔여 시간이 버려져 위상 오차가 누적됨(잔차 차감 방식이 정확함)
-    training_use: 고주파 물리 서브스텝 안에서 저주파 관측·필터·제어 갱신을 고정 주기로만 실행해 스텝당 연산비를 낮춘다.
+      - Resetting the accumulator to 0 discards the remainder by which sample_counter exceeded filter_Ts, accumulating phase error (subtracting the residual is correct)
+    training_use: Run low-rate observation/filter/control updates only at fixed intervals inside high-rate physics substeps to lower per-step cost.
   - id: preallocated-decimated-logging
     new: false
-    name: 시뮬레이션 전 로그 버퍼 사전 할당 및 간격 축소 기록
+    name: Preallocate log buffers before simulation and record at reduced intervals
     category: data-pipeline
     bottlenecks: [memory-bandwidth, memory-capacity]
     evidence:
@@ -59,18 +59,18 @@ techniques:
       data.T = zeros(1, n_log);
     effect: null
     pitfalls:
-      - 동적 dt 축소 구간에서는 step 수 증가로 n_log 상한에 일찍 도달해 후반부 기록이 버려짐
-      - 스칼라 요약치만 필요한 몬테카를로 호출에서도 로그 버퍼 할당·기록·트림 비용을 그대로 지불함
-    training_use: 긴 에피소드 평가에서 매 스텝 동적 확장을 피하고 간격 기록 버퍼를 사전 할당하되, 학습 롤아웃 시에는 로깅 자체를 비활성화하는 플래그를 둔다.
+      - In dynamic dt-reduction phases, more steps hit the n_log cap early and later records are discarded
+      - Monte Carlo calls needing only scalar summaries still pay full log buffer allocation/record/trim costs
+    training_use: For long-episode evaluation, preallocate interval-logging buffers instead of growing every step, and add a flag to disable logging entirely during training rollouts.
 verification: []
 benchmark_method: []
 anti_patterns:
-  - desc: 몬테카를로 200회 반복을 벡터화·parfor 없이 직렬 for 루프로 돌리며, 최종 스칼라 결과만 쓰면서도 sim_engine 내부에서 전체 시계열 로그 구조체를 매번 할당·기록·트림함
+  - desc: Runs 200 Monte Carlo iterations in a serial for loop without vectorization or parfor, and although only final scalars are used, sim_engine allocates, records and trims a full time-series log struct every time
     evidence: monte_carlo_run.m
-  - desc: 핫루프 안에서 dt 판단을 위해 engagement_geometry를 매 스텝 두 번 호출하고, strcmpi 문자열 비교를 스텝당 최대 4회 반복함
+  - desc: In the hot loop, engagement_geometry is called twice per step for dt decisions and strcmpi string comparisons repeat up to 4 times per step
     evidence: sim_engine.m
-  - desc: 수치 검증·자동 테스트가 없고 오일러 1차 적분으로 스텝 크기 수렴성 검사를 수행하지 않음
+  - desc: No numerical validation or automated tests, and no step-size convergence check with first-order Euler integration
     evidence: missile_update.m
 notes:
-  - README에 몬테카를로 3개 비교(총 600회)가 기기에 따라 30~60초 걸린다고 명시돼 있으나 벤치마크 조건이 없어 speed_claims에서 제외함.
-  - 칼만 필터 공분산 대칭화(0.5*(P+P'))는 수치 안정성 보강으로 kalman_guidance_filter.m에 포함됨.
+  - README states the three Monte Carlo comparisons (600 runs total) take 30-60 s depending on machine, but without benchmark conditions it is excluded from speed_claims.
+  - Kalman filter covariance symmetrization (0.5*(P+P')) is included in kalman_guidance_filter.m for numerical stability.

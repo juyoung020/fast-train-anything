@@ -1,16 +1,18 @@
-# 미분 벡터 버퍼를 첫 호출에 만들고 이후 슬라이스에 제자리 기록 (`preallocated-derivative-buffer`)
+# Create derivative vector buffer on first call, write slices in place afterwards (`preallocated-derivative-buffer`)
 
-- 분류: `memory-layout`
-- 병목: `python-overhead`
-- 사용 저장소: 1개
+- Category: `memory-layout`
+- Bottleneck: `python-overhead`
+- Repositories: 1
 
-## 사례
+Also known as: Build the derivative-vector buffer on the first call and write into slices in place afterwards
+
+## Cases
 
 ### [upb-lea/gym-electric-motor](../../analyses/upb-lea__gym-electric-motor.md)
 
-- 근거: [src/gym_electric_motor/physical_systems/physical_systems.py · SCMLSystem._system_equation (_system_eq_placeholder)](https://github.com/upb-lea/gym-electric-motor/blob/b474daf9cf1ef55e9161009cb06bb996072d0df0/src/gym_electric_motor/physical_systems/physical_systems.py)
-- 학습에 쓰는 법: RHS 함수가 매 호출 새 배열을 만들지 않게(파이썬·CPU 시뮬)
-- 함정: 같은 버퍼를 반환하므로 호출자가 보관하면 덮어써짐(scipy 는 즉시 복사)
+- Evidence: [src/gym_electric_motor/physical_systems/physical_systems.py · SCMLSystem._system_equation (_system_eq_placeholder)](https://github.com/upb-lea/gym-electric-motor/blob/b474daf9cf1ef55e9161009cb06bb996072d0df0/src/gym_electric_motor/physical_systems/physical_systems.py)
+- Use in training: So that the RHS function does not create a new array on every call (Python, CPU sim)
+- Pitfalls: It returns the same buffer, so a caller that keeps it gets it overwritten (scipy copies immediately)
 
 ```
 self._system_eq_placeholder[: self._load_deriv_size] = self._mechanical_load.mechanical_ode(...).ravel()

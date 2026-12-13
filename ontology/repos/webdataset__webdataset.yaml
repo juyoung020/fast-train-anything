@@ -4,30 +4,30 @@ commit: e0953f9bba17b416d5792d5a263b171c266e78be
 analyzed: 2026-12-12
 domains: [data-loading, dataset]
 relevance: partial
-summary: 표본들을 POSIX tar 샤드로 묶어 순차 스트리밍으로 읽는 PyTorch IterableDataset 라이브러리. 샤드 목록을 노드·워커별 islice 로 나누고, 샤드 순서 셔플 + 고정 크기 버퍼 셔플로 무작위 접근 없이 섞으며, 64B 정렬 이진 텐서 형식(tenbin)으로 디코딩 비용을 줄인다.
+summary: A PyTorch IterableDataset library that bundles samples into POSIX tar shards and reads them by sequential streaming. Splits the shard list per node and worker with islice, shuffles without random access via shard-order shuffle + a fixed-size buffer shuffle, and cuts decoding cost with a 64B-aligned binary tensor format (tenbin).
 speed_claims: []
 techniques:
   - id: sharded-sequential-io
     new: false
-    name: 작은 파일 다수를 큰 tar 샤드로 묶어 순차 읽기만 하게 하고 샤드를 노드·워커에 islice 로 분배
+    name: Bundle many small files into large tar shards for sequential reads only, and distribute shards to nodes and workers with islice
     category: data-pipeline
     bottlenecks: [dataloader-stall, latency-bound]
     evidence:
       - path: src/webdataset/shardlists.py
         symbol: split_by_node / split_by_worker
       - path: src/webdataset/tariterators.py
-        symbol: tar 스트림 반복자
+        symbol: tar stream iterator
     excerpt: |
       yield from islice(src, rank, None, world_size)      # split_by_node
       yield from islice(src, worker, None, num_workers)   # split_by_worker
     effect: null
     pitfalls:
-      - 샤드 수가 (노드 x 워커) 보다 적으면 노는 워커가 생김, 랭크마다 표본 수가 달라 에폭 끝 불균형
-      - resampled(복원 추출)로 에폭 개념 없이 무한 스트림을 만들어 불균형 회피
-    training_use: 오프라인 RL·모방 학습 궤적을 수백 MB 샤드로 묶어 원격·HDD 에서도 순차 대역폭으로 읽는다
+      - If shards are fewer than (nodes x workers), some workers idle, and per-rank sample counts differ causing imbalance at epoch end
+      - Use resampled (sampling with replacement) to make an infinite stream with no epoch notion and avoid imbalance
+    training_use: Bundle offline-RL and imitation-learning trajectories into shards of hundreds of MB and read them at sequential bandwidth even from remote storage or HDD
   - id: streaming-shuffle-buffer
     new: false
-    name: 샤드 순서 셔플 + 고정 크기 버퍼에서 무작위로 꺼내는 스트리밍 셔플(시작 시 initial 만 채우고 바로 출력)
+    name: Shard-order shuffle + a streaming shuffle that pops randomly from a fixed-size buffer (fills only initial at start and outputs immediately)
     category: data-pipeline
     bottlenecks: [dataloader-stall, memory-capacity]
     evidence:
@@ -37,31 +37,31 @@ techniques:
       for sample in data:
           buf.append(sample)
           if len(buf) < bufsize:
-              buf.append(next(data))   # 한 번에 둘 넣어 버퍼를 빨리 채움
+              buf.append(next(data))   # insert two at a time to fill the buffer faster
           if len(buf) >= initial:
               yield pick(buf, rng)
     effect: null
     pitfalls:
-      - 시드 없으면 pid+시각으로 시드 → 재현 불가, 재현이 필요하면 detshuffle
-      - 시작 직후는 덜 무작위(initial 작음)
-    training_use: 리플레이·궤적 스트림을 메모리 상한 안에서 섞을 때 버퍼 크기로 무작위성과 메모리를 맞바꾼다
+      - Without a seed it seeds with pid+time -> not reproducible, use detshuffle if reproducibility is needed
+      - Less random right after start (initial is small)
+    training_use: When shuffling replay and trajectory streams within a memory cap, trade randomness against memory with the buffer size
   - id: aligned-binary-tensor-format
     new: false
-    name: 64B 배수로 정렬된 이진 텐서 청크(tenbin)로 저장해 디코딩 없이 mmap·RDMA 로 바로 사용
+    name: Store as binary tensor chunks (tenbin) aligned to multiples of 64B so they can be used directly by mmap or RDMA without decoding
     category: preprocessing-reduction
     bottlenecks: [serialization, preprocessing-cost]
     evidence:
       - path: src/webdataset/tenbin.py
-        symbol: 모듈 docstring (magic, length, bytes multiple of 64)
+        symbol: module docstring (magic, length, bytes multiple of 64)
     effect: null
     pitfalls: []
-    training_use: 관측·행동 배열은 pickle/JSON 대신 정렬된 원시 바이트로 저장해 로딩 시 디코딩 0
+    training_use: Store observation and action arrays as aligned raw bytes instead of pickle/JSON for zero decoding on load
 verification:
   - kind: unit
     path: tests
-    desc: pytest 시험(추정:tests 디렉터리)
+    desc: pytest tests (inferred - tests directory)
 benchmark_method: []
 anti_patterns:
-  - desc: 시드 없는 셔플(pid+시각 시드)로 재현 불가
+  - desc: Shuffle without a seed (pid+time seed) is not reproducible
     evidence: src/webdataset/filters.py
 notes: []

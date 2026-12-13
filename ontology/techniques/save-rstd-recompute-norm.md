@@ -1,16 +1,18 @@
-# RMSNorm 은 행당 역표준편차 스칼라만 저장하고 역전파에서 정규화 값 재계산 (`save-rstd-recompute-norm`)
+# RMSNorm stores only a per-row inverse std scalar and recomputes normalized values in backward (`save-rstd-recompute-norm`)
 
-- 분류: `memory-saving`
-- 병목: `activation-memory`, `memory-bandwidth`
-- 사용 저장소: 1개
+- Category: `memory-saving`
+- Bottleneck: `activation-memory`, `memory-bandwidth`
+- Repositories: 1
 
-## 사례
+Also known as: RMSNorm stores only the per-row inverse standard deviation scalar and recomputes the normalized values in backward
+
+## Cases
 
 ### [unslothai/unsloth](../../analyses/unslothai__unsloth.md)
 
-- 근거: [unsloth/kernels/rms_layernorm.py · _rms_layernorm_forward](https://github.com/unslothai/unsloth/blob/33241dcae03a0f75b42e5e8887ac6fb4c4b57653/unsloth/kernels/rms_layernorm.py), [unsloth/kernels/rms_layernorm.py · _rms_layernorm_backward (TRAIN_W 부분합)](https://github.com/unslothai/unsloth/blob/33241dcae03a0f75b42e5e8887ac6fb4c4b57653/unsloth/kernels/rms_layernorm.py)
-- 학습에 쓰는 법: 정규화 층 활성 메모리를 hidden 배열 대신 행당 float 1개로 줄인다
-- 함정: dW 는 프로그램별 fp32 부분합을 써서 나중에 합침(원자 연산 경쟁 회피)
+- Evidence: [unsloth/kernels/rms_layernorm.py · _rms_layernorm_forward](https://github.com/unslothai/unsloth/blob/33241dcae03a0f75b42e5e8887ac6fb4c4b57653/unsloth/kernels/rms_layernorm.py), [unsloth/kernels/rms_layernorm.py · _rms_layernorm_backward (TRAIN_W partial sums)](https://github.com/unslothai/unsloth/blob/33241dcae03a0f75b42e5e8887ac6fb4c4b57653/unsloth/kernels/rms_layernorm.py)
+- Use in training: Cut normalization-layer activation memory from a hidden array to 1 float per row
+- Pitfalls: dW uses per-program fp32 partial sums added up later (avoiding atomic-operation contention)
 
 ```
 row_var = tl.sum(X_row * X_row, axis = 0) / n_cols

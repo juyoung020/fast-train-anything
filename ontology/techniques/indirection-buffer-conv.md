@@ -1,23 +1,23 @@
-# 합성곱을 im2col 복사 없이 '입력 픽셀 포인터 배열' 로 GEMM(igemm) 에 공급, 패딩 위치는 zero 버퍼 포인터 (`indirection-buffer-conv`)
+# Convolution as GEMM (igemm) fed by an input-pixel pointer array instead of im2col copy; padding points to a zero buffer (`indirection-buffer-conv`)
 
-- 분류: `memory-layout`
-- 병목: `memory-bandwidth`, `memory-capacity`
-- 사용 저장소: 2개
+- Category: `memory-layout`
+- Bottleneck: `memory-bandwidth`, `memory-capacity`
+- Repositories: 2
 
-다른 이름: GemmHybridIndirect — 합성곱 입력을 간접 포인터로 받아 im2col 없이 hybrid GEMM
+Also known as: Feed convolution to GEMM (igemm) as an 'array of input pixel pointers' without im2col copies; padding positions point to a zero buffer / GemmHybridIndirect - takes convolution input via indirect pointers for hybrid GEMM without im2col
 
-## 사례
+## Cases
 
 ### [ARM-software/ComputeLibrary](../../analyses/ARM-software__ComputeLibrary.md)
 
-- 근거: [src/core/NEON/kernels/arm_gemm/gemm_hybrid_indirect.hpp · GemmHybridIndirect](https://github.com/ARM-software/ComputeLibrary/blob/aa3b40f2d77f9c2cc3a395ecd958ce726be906d4/src/core/NEON/kernels/arm_gemm/gemm_hybrid_indirect.hpp)
-- 학습에 쓰는 법: CPU 합성곱 인코더
+- Evidence: [src/core/NEON/kernels/arm_gemm/gemm_hybrid_indirect.hpp · GemmHybridIndirect](https://github.com/ARM-software/ComputeLibrary/blob/aa3b40f2d77f9c2cc3a395ecd958ce726be906d4/src/core/NEON/kernels/arm_gemm/gemm_hybrid_indirect.hpp)
+- Use in training: CPU convolutional encoder
 
 ### [google/XNNPACK](../../analyses/google__XNNPACK.md)
 
-- 근거: [src/indirection.c · xnn_indirection_init_conv2d](https://github.com/google/XNNPACK/blob/02219f6ad576c6f923871d1b9195f2c5fa006cac/src/indirection.c)
-- 학습에 쓰는 법: CPU 이미지 관측 인코더의 합성곱에서 im2col 메모리·복사 제거
-- 함정: 입력 버퍼 주소·크기가 바뀌면 간접 버퍼 재생성
+- Evidence: [src/indirection.c · xnn_indirection_init_conv2d](https://github.com/google/XNNPACK/blob/02219f6ad576c6f923871d1b9195f2c5fa006cac/src/indirection.c)
+- Use in training: Remove im2col memory and copies in CPU image observation encoder convolutions
+- Pitfalls: Indirection buffer rebuilt when input buffer address or size changes
 
 ```
 indirection_buffer[index] = (const void*)

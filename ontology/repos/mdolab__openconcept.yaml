@@ -4,7 +4,7 @@ commit: 6351bf43591c7e680418d349eafbaca747baaee1
 analyzed: 2026-12-12
 domains: [aircraft-design, math-optimization, propulsion-thermo]
 relevance: partial
-summary: 비전통 추진(전기·하이브리드·수소) 항공기 개념설계 MDAO 도구(OpenMDAO). 모든 컴포넌트에 해석적 편미분, 임무 전체 시점을 num_nodes 벡터로 동시 계산, 적분을 상수 희소 행렬로 표현해 Newton 풀이·기울기 최적화를 싸게 만든다.
+summary: MDAO tool (OpenMDAO) for conceptual design of unconventional-propulsion (electric, hybrid, hydrogen) aircraft. Analytic partials for every component, all mission time points computed simultaneously as num_nodes vectors, and integration expressed as a constant sparse matrix to make Newton solves and gradient-based optimization cheap.
 speed_claims:
   - quote: "The reason for OpenConcept's efficiency is the analytic derivatives built into each analysis routine and component."
     source: README.md
@@ -15,11 +15,11 @@ speed_claims:
     value: null
     unit: unknown
     normalized: null
-    caveats: ["정성 주장, 수치 없음"]
+    caveats: ["Qualitative claim, no figures"]
 techniques:
   - id: analytic-sparse-partials
     new: false
-    name: 컴포넌트마다 해석적 편미분 + 희소 패턴(rows/cols) 선언
+    name: Analytic partials + sparsity pattern (rows/cols) declaration per component
     category: differentiation
     bottlenecks: [algorithmic-complexity, wallclock-eval-cost]
     evidence:
@@ -30,11 +30,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - 손 미분은 check_partials 같은 검사 없이 틀리기 쉬움
-    training_use: 미분 가능 시뮬 기반 정책 최적화에서 FD 대신 해석·희소 Jacobian으로 기울기 비용 절감
+      - Hand-derived partials are easy to get wrong without checks such as check_partials
+    training_use: In policy optimization over differentiable sims, cut gradient cost with analytic/sparse Jacobians instead of FD
   - id: time-vectorized-trajectory
     new: false
-    name: 시간축 전 노드를 한 벡터로 동시 계산(시간 루프 대신 num_nodes 배열 + 적분 행렬)
+    name: Compute all nodes on the time axis simultaneously as one vector (num_nodes array + integration matrix instead of a time loop)
     category: vectorization
     bottlenecks: [python-overhead, algorithmic-complexity]
     evidence:
@@ -45,15 +45,15 @@ techniques:
     excerpt: |
       jacmat_data = np.tile(np.array([5, 8, -1, -1, 8, 5]) / 12, (n - 1) // 2)
       ia = sp.linalg.inv(a)
-      c = ia.dot(b)   # 누적 적분 = 상수 희소 행렬 tri_mat @ dqdt
+      c = ia.dot(b)   # cumulative integral = constant sparse matrix tri_mat @ dqdt
     effect: null
     pitfalls:
-      - 상태가 적분 결과에 의존하므로 전체를 Newton으로 동시에 풀어야 함(암묵 결합)
-      - Simpson은 노드 수 홀수 필요
-    training_use: 궤적 최적화·시스템 식별에서 시간 루프를 행렬곱 하나로 바꿔 배치·미분을 한 번에
+      - State depends on the integration result, so everything must be solved simultaneously with Newton (implicit coupling)
+      - Simpson needs an odd number of nodes
+    training_use: In trajectory optimization and system identification, replace the time loop with a single matrix product to batch and differentiate at once
   - id: smooth-piecewise-blend
     new: false
-    name: 구간식 모델(대기층) 경계를 3차 다항식으로 이어 매끄럽게, 마스크로 분기 제거
+    name: Join piecewise-model (atmosphere layers) boundaries smoothly with cubic polynomials and remove branches with masks
     category: divergence
     bottlenecks: [branch-divergence, ill-conditioning]
     evidence:
@@ -65,13 +65,13 @@ techniques:
       p_Pa += smooth_mask * (a * h_m**3 + b * h_m**2 + c * h_m + d)
     effect: null
     pitfalls:
-      - 모든 분기를 다 계산하므로 연산량 증가(분기 없는 대신)
-    training_use: 표준대기·추력 곡선 같은 구간 모델을 미분 연속·분기 없이 GPU 커널에 넣는다
+      - All branches are computed so compute increases (in exchange for no branching)
+    training_use: Put piecewise models like standard atmosphere and thrust curves into GPU kernels differentiably continuous and branch-free
 verification:
   - kind: unit
     path: openconcept/**/tests
-    desc: 컴포넌트별 테스트(OpenMDAO check_partials 사용 추정)
+    desc: Per-component tests (presumably using OpenMDAO check_partials)
 benchmark_method: []
 anti_patterns: []
 notes:
-  - "추정: 테스트는 assert_check_partials로 해석 미분을 FD와 대조"
+  - "Inferred: tests compare analytic derivatives against FD with assert_check_partials"

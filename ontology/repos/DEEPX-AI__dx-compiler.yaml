@@ -4,22 +4,22 @@ commit: 3213281dc77030eeaf4d9d12c058d303a1c7ac05
 analyzed: 2026-12-12
 domains: [edge-deploy, quantization, agent-skills]
 relevance: partial
-summary: DEEPX NPU 컴파일러 DX-COM(ONNX → .dxnn, INT8)의 설치·사용 문서와 에이전트 스킬 묶음. 컴파일러 본체는 바이너리. config 에서 보정 방법(ema/minmax/iqr)·개수, 전처리 체인, 향상 양자화 Q-PRO(DXQ-P0~P5), QAT(Q-Master), 신뢰도 필터·argmax를 NPU에서 하는 PPU 후처리를 지정한다. 배치 1·정적 형상 제약.
+summary: Install/usage docs and agent skill bundle for DEEPX NPU compiler DX-COM (ONNX -> .dxnn, INT8). The compiler itself is a binary. The config specifies calibration method (ema/minmax/iqr) and count, preprocessing chain, enhanced quantization Q-PRO (DXQ-P0-P5), QAT (Q-Master), and PPU postprocessing doing confidence filtering/argmax on the NPU. Batch 1 and static shape constraints.
 speed_claims:
   - quote: "GPU quantization (the default when a GPU is available) can cut compile time by 2–5x versus CPU."
     source: .deepx/toolsets/config-schema.md
-    hardware: CUDA GPU vs CPU (컴파일 호스트)
+    hardware: CUDA GPU vs CPU (compile host)
     precision: int8
-    scale: DXQ-P1~P5 향상 양자화
-    step_definition: 모델 1개 컴파일(양자화 포함)
+    scale: DXQ-P1-P5 enhanced quantization
+    step_definition: Compile one model (including quantization)
     value: null
     unit: null
     normalized: null
-    caveats: ["범위 값 2–5배", "추론 속도가 아니라 컴파일 시간"]
+    caveats: ["Range of 2-5x", "Compile time, not inference speed"]
 techniques:
   - id: postprocess-in-graph
     new: false
-    name: 검출 후처리(신뢰도 임계 필터·클래스 argmax)를 NPU의 PPU에서 수행, NMS만 호스트 CPU
+    name: Run detection postprocessing (confidence threshold filter, class argmax) on the NPU's PPU; only NMS on host CPU
     category: postprocessing-reduction
     bottlenecks: [postprocessing-cost, pcie-transfer]
     evidence:
@@ -31,12 +31,12 @@ techniques:
       NMS is NOT supported by the PPU — it must run on the host CPU.
     effect: null
     pitfalls:
-      - conf_thres 는 컴파일 시 고정 — 바꾸려면 재컴파일
-      - ppu 와 pre_optimize 는 동시 사용 불가
-    training_use: NPU→호스트로 보내는 출력을 임계 통과 후보만으로 줄여 PCIe 전송·CPU 후처리 제거
+      - conf_thres is fixed at compile time - recompile to change
+      - ppu and pre_optimize cannot be used together
+    training_use: Shrink NPU->host output to only above-threshold candidates, removing PCIe transfer and CPU postprocessing
   - id: preprocess-normalize-in-model
     new: false
-    name: 보정·추론 전처리 체인(resize, div 255, BGR2RGB, transpose, expandDim)을 컴파일 설정에 선언
+    name: Declare the calibration/inference preprocessing chain (resize, div 255, BGR2RGB, transpose, expandDim) in the compile config
     category: preprocessing-reduction
     bottlenecks: [preprocessing-cost, correctness-risk]
     evidence:
@@ -52,12 +52,12 @@ techniques:
       ]
     effect: null
     pitfalls:
-      - 보정 전처리와 런타임 전처리가 다르면 양자화 범위가 틀려 정확도 급락
-      - NHWC 모델도 마지막 expandDim 을 빼면 알 수 없는 컴파일 오류
-    training_use: 정책 관측 전처리를 한 곳에 선언해 보정·추론·학습이 같은 체인을 쓰게
+      - If calibration and runtime preprocessing differ, quantization ranges are wrong and accuracy collapses
+      - Even NHWC models hit an obscure compile error if the final expandDim is omitted
+    training_use: Declare policy observation preprocessing in one place so calibration, inference and training use the same chain
   - id: calibration-range-method-choice
     new: false
-    name: 활성 범위 보정을 ema(기본)·minmax·iqr(25–75분위, 이상치 강건) 중 선택, 대표 데이터·개수 조절
+    name: Choose activation range calibration among ema (default), minmax and iqr (25-75 percentile, outlier robust); tune representative data and count
     category: quantization
     bottlenecks: [correctness-risk]
     evidence:
@@ -70,11 +70,11 @@ techniques:
       calibration_num defaults to 100; the manual suggests trying several values (e.g. 1, 5, 10, 100, 1000)
     effect: null
     pitfalls:
-      - 무작위·다른 도메인 이미지로 보정하면 컴파일은 성공해도 정확도 붕괴
-    training_use: 정책 int8 배포 보정은 실제 롤아웃 관측에서 뽑고 범위 추정법을 바꿔 정확도 비교
+      - Calibrating with random or out-of-domain images compiles fine but accuracy collapses
+    training_use: Draw int8 policy deployment calibration data from real rollout observations and compare accuracy across range estimators
   - id: static-batch1-shape-constraint
     new: false
-    name: NPU 컴파일은 배치 1·정적 형상만 — 내보낼 때 더미 입력 배치 1로 고정하고 입력 이름 일치 확인
+    name: NPU compilation supports only batch 1 and static shapes - fix the dummy input to batch 1 on export and check input names match
     category: verification
     bottlenecks: [correctness-risk, developer-time]
     evidence:
@@ -86,16 +86,16 @@ techniques:
           assert shape[0] == 1
     effect: null
     pitfalls:
-      - onnx-simplifier 후 입력 이름이 바뀔 수 있음 — config inputs 키 재확인
-    training_use: 보드용 정책 내보내기 스크립트에 배치 1·정적 형상·입력 이름 검사를 넣는다
+      - Input names can change after onnx-simplifier - recheck config inputs keys
+    training_use: Add batch-1, static-shape and input-name checks to the board policy export script
 verification:
   - kind: unit
     path: tests/test_oneline_install.py
-    desc: 설치 스크립트 테스트만 있음(컴파일러 본체는 바이너리)
+    desc: Only install-script tests (the compiler itself is a binary)
 benchmark_method: []
 anti_patterns:
-  - desc: 컴파일러 본체 비공개 — 양자화 알고리즘(DXQ-P*) 내용을 코드로 확인 불가
+  - desc: Compiler internals are closed - quantization algorithms (DXQ-P*) cannot be verified in code
     evidence: README.md
 notes:
-  - .claude/.cursor/.github/.opencode 에 같은 스킬을 복제한 에이전트 하네스 구조 — 사용자 보드 배포 자동화에 참고
-  - 향상 양자화 DXQ-P3/P4 가 보통 정확도 최고라고 문서가 권장, 다중 입력 모델은 미지원
+  - Agent harness structure duplicating the same skills across .claude/.cursor/.github/.opencode - reference for automating user board deployment
+  - Docs recommend enhanced quantization DXQ-P3/P4 as usually most accurate; multi-input models unsupported

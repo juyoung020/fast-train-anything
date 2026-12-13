@@ -1,14 +1,16 @@
-# PP 첫·마지막 스테이지에서 트랜스포머 층 하나씩 빼서 임베딩·출력층 메모리·계산 균형, 마이크로배치 수 N 을 스테이지 수와 무관하게 (`pp-stage-layer-balancing`)
+# Remove one transformer layer from first and last PP stages to balance embedding/output memory and compute; micro-batch count N independent of stage count (`pp-stage-layer-balancing`)
 
-- 분류: `parallelism-model`
-- 병목: `load-imbalance`, `memory-capacity`
-- 사용 저장소: 1개
+- Category: `parallelism-model`
+- Bottleneck: `load-imbalance`, `memory-capacity`
+- Repositories: 1
 
-## 사례
+Also known as: Remove one transformer layer each from the first and last PP stages to balance embedding and output-layer memory and compute, with the microbatch count N independent of the stage count
+
+## Cases
 
 ### [ref/meta](../../analyses/ref__meta-llama3-llama4-pytorch-blogs.md)
 
-- 근거: [https://arxiv.org/abs/2407.21783 · 3.3.2 Pipeline parallelism improvements](https://arxiv.org/abs/2407.21783)
-- 효과: claim: 불필요 텐서 즉시 해제와 함께 8K 토큰 사전학습을 활성화 재계산 없이; source: https://arxiv.org/abs/2407.21783; conditions: 405B
-- 학습에 쓰는 법: PP 끝단 불균형 해소.
+- Evidence: [https://arxiv.org/abs/2407.21783 · 3.3.2 Pipeline parallelism improvements](https://arxiv.org/abs/2407.21783)
+- Effect: claim: 8K-token pretraining without activation recomputation, together with freeing unneeded tensors immediately; source: https://arxiv.org/abs/2407.21783; conditions: 405B
+- Use in training: Fix imbalance at the PP ends.
 

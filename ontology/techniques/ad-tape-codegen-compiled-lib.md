@@ -1,17 +1,19 @@
-# CppAD 테이프를 C 소스로 생성해 -Ofast 컴파일한 동적 라이브러리로 평가 (`ad-tape-codegen-compiled-lib`)
+# Generate C source from a CppAD tape, evaluate as a dynamic library compiled with -Ofast (`ad-tape-codegen-compiled-lib`)
 
-- 분류: `codegen`
-- 병목: `algorithmic-complexity`, `python-overhead`
-- 사용 저장소: 1개
+- Category: `codegen`
+- Bottleneck: `algorithmic-complexity`, `python-overhead`
+- Repositories: 1
 
-## 사례
+Also known as: Generate the CppAD tape as C source and evaluate it as a dynamic library compiled with -Ofast
+
+## Cases
 
 ### [stack-of-tasks/pinocchio](../../analyses/stack-of-tasks__pinocchio.md)
 
-- 근거: [include/pinocchio/src/codegen/cppadcg/algorithm/code-generator-base.hxx · CodeGenBase::compileLib / loadLib / existLib](https://github.com/stack-of-tasks/pinocchio/blob/eed988227087a876e9c4a1af008e0fd5720a1093/include/pinocchio/src/codegen/cppadcg/algorithm/code-generator-base.hxx), [benchmark/timings-cppad-jit.cpp · toBIN / toJIT](https://github.com/stack-of-tasks/pinocchio/blob/eed988227087a876e9c4a1af008e0fd5720a1093/benchmark/timings-cppad-jit.cpp)
-- 학습에 쓰는 법: 고정 로봇 모델의 동역학·야코비안을 한 번 기호 추적해 분기 없는 직선 C 코드로 만들고 캐시하면 매 스텝 평가가 템플릿 일반 코드보다 빨라진다
-- 함정: -Ofast는 IEEE 규칙을 깨므로 참조 구현과 비트 일치하지 않을 수 있다
-- 함정: existLib로 이미 만든 라이브러리를 재사용하므로 모델이 바뀌면 캐시 무효화를 직접 챙겨야 한다(추정)
+- Evidence: [include/pinocchio/src/codegen/cppadcg/algorithm/code-generator-base.hxx · CodeGenBase::compileLib / loadLib / existLib](https://github.com/stack-of-tasks/pinocchio/blob/eed988227087a876e9c4a1af008e0fd5720a1093/include/pinocchio/src/codegen/cppadcg/algorithm/code-generator-base.hxx), [benchmark/timings-cppad-jit.cpp · toBIN / toJIT](https://github.com/stack-of-tasks/pinocchio/blob/eed988227087a876e9c4a1af008e0fd5720a1093/benchmark/timings-cppad-jit.cpp)
+- Use in training: Symbolically tracing the dynamics and Jacobians of a fixed robot model once, making them branch-free straight-line C code and caching it makes every-step evaluation faster than generic templated code
+- Pitfalls: -Ofast breaks IEEE rules so it may not match the reference implementation bit for bit
+- Pitfalls: existLib reuses an already-built library, so cache invalidation must be handled yourself when the model changes (inferred)
 
 ```
 void compileLib(const std::string & gcc_path = "/usr/bin/gcc",

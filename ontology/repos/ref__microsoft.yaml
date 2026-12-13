@@ -4,14 +4,14 @@ source_kind: doc
 analyzed: 2026-12-12
 domains: [distributed-training]
 relevance: core
-summary: "DeepSpeed 논문 — ZeRO++, Ulysses, Domino 의 코드 없는 요약(코드는 deepspeedai__DeepSpeed 기록)."
+summary: "DeepSpeed papers - code-free summaries of ZeRO++, Ulysses and Domino (code is in the deepspeedai__DeepSpeed record)."
 speed_claims:
   - quote: "up to 2.16x better throughput at 384 GPU scale"
     source: https://arxiv.org/abs/2306.10209
     hardware: unknown
     precision: unknown
     scale: "384 GPU"
-    step_definition: "처리량, ZeRO 대비"
+    step_definition: "Throughput, vs ZeRO"
     value: 2.16
     unit: x speedup
     normalized: null
@@ -19,41 +19,41 @@ speed_claims:
 techniques:
   - id: zeropp-quantized-hierarchical
     new: false
-    name: "ZeRO++ — 블록 양자화 all-gather, 노드 안에 가중치 사본 두는 재매핑(hpZ), all-to-all 기반 양자화 기울기 평균"
+    name: "ZeRO++ - block-quantized all-gather, remapping (hpZ) that keeps a weight copy within the node, all-to-all-based quantized gradient averaging"
     category: parallelism-data
     bottlenecks: [communication, network-bandwidth]
     evidence:
       - path: https://arxiv.org/abs/2306.10209
         symbol: ZeRO++
     excerpt: null
-    effect: {claim: "통신량 4배 감소, 384 GPU 최대 2.16x", source: "https://arxiv.org/abs/2306.10209", conditions: "저대역 클러스터"}
+    effect: {claim: "4x less communication, up to 2.16x on 384 GPUs", source: "https://arxiv.org/abs/2306.10209", conditions: "Low-bandwidth cluster"}
     pitfalls: []
-    training_use: "느린 망·작은 GPU당 배치에서 ZeRO-3."
+    training_use: "ZeRO-3 on slow networks and small per-GPU batches."
   - id: ulysses-a2a-sequence-parallel
     new: false
-    name: "Ulysses — 시퀀스 축 분할, 어텐션 전후 all-to-all 로 헤드 축으로 바꿔 계산"
+    name: "Ulysses - split the sequence axis and switch to the head axis for compute via all-to-all before and after attention"
     category: parallelism-model
     bottlenecks: [communication, activation-memory]
     evidence:
       - path: https://arxiv.org/abs/2309.14509
         symbol: DeepSpeed-Ulysses
     excerpt: null
-    effect: {claim: "기존 대비 4배 긴 시퀀스를 2.5배 빠르게; 시퀀스·장치 비례 증가 시 통신량 일정", source: "https://arxiv.org/abs/2309.14509", conditions: ""}
-    pitfalls: ["병렬도 ≤ 헤드 수"]
-    training_use: "긴 문맥 학습."
+    effect: {claim: "4x longer sequences 2.5x faster than before; communication volume constant when sequence and devices grow proportionally", source: "https://arxiv.org/abs/2309.14509", conditions: ""}
+    pitfalls: ["Parallelism <= number of heads"]
+    training_use: "Long-context training."
   - id: tp-batch-split-overlap
     new: false
-    name: "Domino — 배치를 독립 조각으로 나눠 한 조각의 TP 통신을 다른 조각 계산과 겹침"
+    name: "Domino - split the batch into independent pieces and overlap one piece's TP communication with another's compute"
     category: communication-overlap
     bottlenecks: [communication]
     evidence:
       - path: https://arxiv.org/abs/2409.15241
         symbol: Domino
     excerpt: null
-    effect: {claim: "Megatron-LM 대비 최대 1.3x", source: "https://arxiv.org/abs/2409.15241", conditions: "DGX-H100"}
+    effect: {claim: "Up to 1.3x vs Megatron-LM", source: "https://arxiv.org/abs/2409.15241", conditions: "DGX-H100"}
     pitfalls: []
-    training_use: "TP 통신 숨기기."
+    training_use: "Hide TP communication."
 verification: []
 benchmark_method: []
 anti_patterns: []
-notes: ["Phi 보고서 인프라 절·MSCCL 은 읽지 못함(mscclpp 기록으로 대체)."]
+notes: ["The Phi report infrastructure section and MSCCL were not read (replaced by the mscclpp record)."]

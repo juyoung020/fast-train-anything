@@ -1,18 +1,18 @@
-# 분할 전파를 중첩 루프 계층(사용자 우선순위 반복 → 연산 우선순위(원소별·reshape 먼저 (`sharding-propagation-priority`)
+# Sharding propagation in nested loop levels (user priority iterations, then op priority with elementwise/reshape first) (`sharding-propagation-priority`)
 
-- 분류: `parallelism-model`
-- 병목: `communication`, `developer-time`, `memory-capacity`
-- 사용 저장소: 1개
+- Category: `parallelism-model`
+- Bottleneck: `communication`, `developer-time`, `memory-capacity`
+- Repositories: 1
 
-다른 이름: 분할 전파를 중첩 루프 계층(사용자 우선순위 반복 → 연산 우선순위(원소별·reshape 먼저, dot·reduce 나중) → 충돌 해소 공격적 전파 → 무충돌 기본 전파)으로 진행
+Also known as: Run sharding propagation as a nested loop hierarchy (user-priority iteration -> op priority (elementwise and reshape first, dot and reduce later) -> aggressive propagation for conflict resolution -> conflict-free basic propagation)
 
-## 사례
+## Cases
 
 ### [openxla/shardy](../../analyses/openxla__shardy.md)
 
-- 근거: [docs/propagation.md · Conflict resolution hierarchy](https://github.com/openxla/shardy/blob/0d92e32d7e3eb2101665383d2f8ece50e4107050/docs/propagation.md), [shardy/dialect/sdy/transforms/propagation/aggressive_propagation.cc · AggressivePropagationPass](https://github.com/openxla/shardy/blob/0d92e32d7e3eb2101665383d2f8ece50e4107050/shardy/dialect/sdy/transforms/propagation/aggressive_propagation.cc)
-- 학습에 쓰는 법: 배치 병렬 → 텐서 병렬 → ZeRO 순으로 우선순위를 줘 점진적으로 분할을 늘리며 통신·메모리 변화를 확인
-- 함정: 공격적 전파는 메모리를 줄이지만 통신을 늘릴 수 있음
+- Evidence: [docs/propagation.md · Conflict resolution hierarchy](https://github.com/openxla/shardy/blob/0d92e32d7e3eb2101665383d2f8ece50e4107050/docs/propagation.md), [shardy/dialect/sdy/transforms/propagation/aggressive_propagation.cc · AggressivePropagationPass](https://github.com/openxla/shardy/blob/0d92e32d7e3eb2101665383d2f8ece50e4107050/shardy/dialect/sdy/transforms/propagation/aggressive_propagation.cc)
+- Use in training: Give priorities in the order batch parallel -> tensor parallel -> ZeRO and increase sharding gradually while checking communication and memory changes
+- Pitfalls: Aggressive propagation reduces memory but can increase communication
 
 ```
 at iteration `i` we propagate all dimension shardings that have priority `<=i`

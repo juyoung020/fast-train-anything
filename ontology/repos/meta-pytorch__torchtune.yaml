@@ -4,12 +4,12 @@ commit: adf8db3311f433ad0cf1cd4cf2792e9aa284ea52
 analyzed: 2026-12-12
 domains: [llm-finetuning, ml-framework]
 relevance: core
-summary: PyTorch 공식 후학습 레시피 라이브러리(2025년 개발 종료). 별도 스트림·고정 메모리로 전송을 겹치는 활성 오프로드, 출력 투영을 청크 안에서 하는 교차 엔트로피, 층 단위 torch.compile, 역전파에 옵티마이저 스텝 융합, CPU 오프로드·저정밀 옵티마이저 선택 가이드를 깔끔하게 구현·정리했다.
+summary: PyTorch's official post-training recipe library (development ended in 2025). Cleanly implements and organizes activation offloading that overlaps transfers using a separate stream and pinned memory, cross-entropy with the output projection done inside chunks, per-layer torch.compile, fusing the optimizer step into backward, and a guide to choosing CPU offload and low-precision optimizers.
 speed_claims: []
 techniques:
   - id: activation-offload-saved-tensor-hooks
     new: false
-    name: 활성 오프로드 — 통신 전용 스트림 + 고정 메모리 + 최근 N 개 GPU 보관(stash)
+    name: Activation offloading - communication-only stream + pinned memory + keep the latest N on GPU (stash)
     category: memory-saving
     bottlenecks: [activation-memory, pcie-transfer, gpu-idle]
     evidence:
@@ -24,14 +24,14 @@ techniques:
       self.fwd_stash[tensor_id] = (activation, event)
     effect: null
     pitfalls:
-      - min_offload_size(기본 1024 바이트) 미만 텐서는 오프로드 안 함
-      - max_fwd_stash_size(기본 5)를 키우면 겹침이 좋아지나 메모리 증가
-      - 역전파에서 뷰가 살아 있으면 record_stream 으로 해제를 미뤄야 함(Track views 노트)
-      - 고정 메모리 사용 전 가상 메모리 충분한지 검사
-    training_use: 체크포인트와 함께 써서 긴 문맥에서도 큰 마이크로배치를 유지하면서 전송은 계산 뒤로 숨긴다
+      - Tensors below min_offload_size (default 1024 bytes) are not offloaded
+      - Increasing max_fwd_stash_size (default 5) improves overlap but raises memory
+      - If views are alive in backward, release must be deferred with record_stream (Track views note)
+      - Check that virtual memory is sufficient before using pinned memory
+    training_use: Use together with checkpointing to keep large microbatches even at long context while hiding transfers behind compute
   - id: fused-linear-cross-entropy
     new: false
-    name: 출력 투영(LM 헤드)을 청크 안에서 수행하며 청크별 교차 엔트로피 합산, CE 함수만 컴파일
+    name: Do the output projection (LM head) inside chunks and sum the per-chunk cross-entropy, compiling only the CE function
     category: memory-saving
     bottlenecks: [activation-memory]
     evidence:
@@ -44,12 +44,12 @@ techniques:
       logits = self.linear_projection(hidden_chunk)  # [num_valid, vocab_size]
     effect: null
     pitfalls:
-      - 청크 분할까지 컴파일하면 메모리가 오히려 늘어남
-      - 마스킹+텐서 병렬 동시 사용 시 컴파일 생략
-    training_use: 전체 [B,T,V] 로짓 대신 청크(기본 8)만 살아 있게 해 손실 피크를 줄인다
+      - Compiling through the chunk split actually increases memory
+      - Compile is skipped when masking and tensor parallelism are used together
+    training_use: Keep only a chunk (default 8) alive instead of the full [B,T,V] logits to reduce the loss peak
   - id: per-layer-compile
     new: false
-    name: 모델 전체 대신 트랜스포머 층마다 torch.compile(동일 층 재사용으로 컴파일 시간 단축)
+    name: torch.compile per transformer layer instead of the whole model (reusing identical layers shortens compile time)
     category: jit-compilation
     bottlenecks: [recompilation, developer-time]
     evidence:
@@ -61,11 +61,11 @@ techniques:
       m.compile(backend=backend)
     effect: null
     pitfalls:
-      - 첫 스텝이 느림(로그로 경고)
-    training_use: 같은 블록이 반복되는 정책망·월드모델은 블록 단위로 컴파일해 시작 지연을 줄인다
+      - The first step is slow (warned in the log)
+    training_use: For policy networks and world models with repeated identical blocks, compile per block to cut startup delay
   - id: optimizer-step-in-backward
     new: false
-    name: 파라미터별 기울기가 나오자마자 옵티마이저 스텝을 걸고 기울기 버퍼 해제
+    name: Apply the optimizer step as soon as each parameter's gradient is ready and free the gradient buffer
     category: memory-saving
     bottlenecks: [memory-capacity, optimizer-state-memory]
     evidence:
@@ -74,12 +74,12 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - 그래디언트 누적과 함께 쓸 수 없음(gradient_accumulation_steps=1)
-      - LoRA 처럼 학습 파라미터가 적으면 효과 미미
-    training_use: 전체 파인튜닝에서 모든 기울기를 동시에 들고 있는 피크를 없앤다
+      - Cannot be used with gradient accumulation (gradient_accumulation_steps=1)
+      - Small effect when few parameters are trained, as with LoRA
+    training_use: In full fine-tuning, remove the peak of holding all gradients at once
   - id: cpu-offload-optimizer
     new: false
-    name: 옵티마이저 상태와 스텝을 CPU 로(기울기도 선택적으로)
+    name: Move optimizer state and step to CPU (gradients optionally too)
     category: memory-saving
     bottlenecks: [optimizer-state-memory, pcie-transfer]
     evidence:
@@ -88,18 +88,18 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - CPU 옵티마이저 스텝이 병목 → 전체 bf16, 큰 배치·누적으로 스텝당 GPU 작업을 늘려 상각
-      - 페이지드 8비트는 메모리 절감이 크고 torchao AdamW8bit 는 속도가 빠름(문서 비교)
-    training_use: 단일 GPU 전체 파인튜닝에서 옵티마이저 상태를 RAM 으로 넘긴다
+      - CPU optimizer step becomes the bottleneck -> amortize by using all-bf16 and raising GPU work per step with larger batches/accumulation
+      - Paged 8-bit saves a lot of memory and torchao AdamW8bit is faster (docs comparison)
+    training_use: In single-GPU full fine-tuning, move optimizer state to RAM
 verification:
   - kind: unit
     path: tests/
-    desc: 레시피·모듈 단위 테스트(오프로드·손실·LoRA 등)
+    desc: Recipe and module unit tests (offloading, loss, LoRA, etc.)
 benchmark_method: []
 anti_patterns:
-  - desc: 청크 분할과 CE 를 함께 컴파일하면 메모리 요구가 더 커짐
+  - desc: Compiling the chunk split together with CE increases the memory requirement
     evidence: torchtune/modules/loss/cross_entropy_loss.py
-  - desc: QLoRA 는 LoRA 보다 느림 — 메모리가 충분하면 쓸 이유 없음
+  - desc: QLoRA is slower than LoRA - no reason to use it if memory is sufficient
     evidence: docs/source/tutorials/memory_optimizations.rst
 notes:
-  - README 첫 줄에 개발 종료(2025) 공지. 기법 참고용으로는 문서·구현이 깔끔해 유지
+  - Development-end notice (2025) on the first line of the README. Kept as a technique reference because the docs and implementation are clean

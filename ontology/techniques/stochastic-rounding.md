@@ -1,19 +1,19 @@
-# FP32 로 계산한 갱신 결과를 BF16 가중치에 쓸 때 하위 16비트를 균등 난수와 비교해 확률적 반올림(FP32 마스터 가중치 생략) (`stochastic-rounding`)
+# When writing FP32-computed updates into BF16 weights, stochastic rounding by comparing the low 16 bits with uniform noise (no FP32 master weights) (`stochastic-rounding`)
 
-- 분류: `low-precision-training`
-- 병목: `memory-capacity`, `numerical-drift`, `optimizer-state-memory`
-- 사용 저장소: 3개
+- Category: `low-precision-training`
+- Bottleneck: `memory-capacity`, `numerical-drift`, `optimizer-state-memory`
+- Repositories: 3
 
-다른 이름: FP32 갱신값을 BF16 파라미터로 내릴 때 하위 16비트를 해시 난수와 비교하는 확률적 반올림 / 기울기 FP4 양자화에 Philox 난수 비트로 확률적 반올림 — 반올림 편향 제거
+Also known as: Stochastic rounding of FP4 gradient quantization with Philox random bits - removes rounding bias / Stochastic rounding when casting FP32 updates to BF16 params by comparing the low 16 bits against a hash random number / When writing an update computed in FP32 into BF16 weights, do stochastic rounding by comparing the lower 16 bits with a uniform random number (skipping FP32 master weights)
 
-## 사례
+## Cases
 
 ### [NVIDIA/TransformerEngine](../../analyses/NVIDIA__TransformerEngine.md)
 
-- 근거: [transformer_engine/common/cast/nvfp4/core_nvfp4.cuh · get_rbits](https://github.com/NVIDIA/TransformerEngine/blob/4885d2cd3ad9074230e30abdb618a3aaedd57a48/transformer_engine/common/cast/nvfp4/core_nvfp4.cuh)
-- 학습에 쓰는 법: 저정밀 기울기·옵티마이저 상태 갱신에서 작은 갱신이 반올림으로 사라지는 문제를 막는다
-- 함정: Philox 라운드 수를 빌드 상수(NVTE_BUILD_NUM_PHILOX_ROUNDS)로 줄여 비용 조절 — 난수 품질과 교환
-- 함정: uint4 하나로 난수 4개를 뽑아 돌려씀(rnd_idx)
+- Evidence: [transformer_engine/common/cast/nvfp4/core_nvfp4.cuh · get_rbits](https://github.com/NVIDIA/TransformerEngine/blob/4885d2cd3ad9074230e30abdb618a3aaedd57a48/transformer_engine/common/cast/nvfp4/core_nvfp4.cuh)
+- Use in training: Prevents small updates from vanishing through rounding in low-precision gradient and optimizer-state updates
+- Pitfalls: Reduce cost by lowering the Philox round count via a build constant (NVTE_BUILD_NUM_PHILOX_ROUNDS) - traded against random-number quality
+- Pitfalls: One uint4 yields 4 random numbers that are reused in turn (rnd_idx)
 
 ```
 __device__ __forceinline__ uint32_t get_rbits(
@@ -24,10 +24,10 @@ const uint32_t rbits = rbits_arr[rnd_idx++];
 
 ### [karpathy/llm.c](../../analyses/karpathy__llm.c.md)
 
-- 근거: [llmc/cuda_utils.cuh · stochastic_rounding / SquirrelNoise5](https://github.com/karpathy/llm.c/blob/f1e2ace651495b74ae22d45d1723443fd00ecd3a/llmc/cuda_utils.cuh), [llmc/adamw.cuh · adamw_update](https://github.com/karpathy/llm.c/blob/f1e2ace651495b74ae22d45d1723443fd00ecd3a/llmc/adamw.cuh)
-- 학습에 쓰는 법: FP32 마스터 없이 BF16 파라미터만 둘 때 작은 갱신이 반올림으로 사라지는 것을 막는다(메모리 절약형 저정밀 학습).
-- 함정: init_from_master 는 adamw 와 블록 크기(512)를 같게 해야 RNG가 일치(주석).
-- 함정: FP16 경로는 미구현(todo) — 단순 캐스트.
+- Evidence: [llmc/cuda_utils.cuh · stochastic_rounding / SquirrelNoise5](https://github.com/karpathy/llm.c/blob/f1e2ace651495b74ae22d45d1723443fd00ecd3a/llmc/cuda_utils.cuh), [llmc/adamw.cuh · adamw_update](https://github.com/karpathy/llm.c/blob/f1e2ace651495b74ae22d45d1723443fd00ecd3a/llmc/adamw.cuh)
+- Use in training: Prevents small updates from vanishing to rounding when keeping only BF16 params without an FP32 master (memory-saving low-precision training).
+- Pitfalls: init_from_master must use the same block size (512) as adamw for the RNG to match (comment).
+- Pitfalls: FP16 path not implemented (todo) — plain cast.
 
 ```
 unsigned int random = Get2dNoiseUint(threadIdx.x, blockIdx.x * blockDim.x + blockIdx.y, seed);
@@ -39,9 +39,9 @@ float_bits = (rounded_bits > threshold) ? (float_bits | 0xFFFF) : (float_bits & 
 
 ### [pytorch/ao](../../analyses/pytorch__ao.md)
 
-- 근거: [torchao/optim/quant_utils.py · _fp32_to_bf16_sr](https://github.com/pytorch/ao/blob/1557759094a9967f491a1e9df9fe8d31dfe30b94/torchao/optim/quant_utils.py)
-- 학습에 쓰는 법: 순수 BF16 학습에서 작은 갱신이 사라지지 않게 해 FP32 마스터 사본 메모리를 없앤다
-- 함정: uint16 연산이 없어 int32 로 계산
+- Evidence: [torchao/optim/quant_utils.py · _fp32_to_bf16_sr](https://github.com/pytorch/ao/blob/1557759094a9967f491a1e9df9fe8d31dfe30b94/torchao/optim/quant_utils.py)
+- Use in training: In pure BF16 training, keep small updates from vanishing and remove the FP32 master-copy memory
+- Pitfalls: No uint16 arithmetic, so computed in int32
 
 ```
 # For stochastic rounding, we round away from zero with the probability of

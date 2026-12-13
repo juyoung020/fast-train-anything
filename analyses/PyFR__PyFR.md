@@ -1,36 +1,36 @@
-# PyFR/PyFR 분석
+# PyFR/PyFR analysis
 
-## 개요
-고차 Flux Reconstruction(FR) 비정상 유동 솔버(Python). 물리 커널은 Mako 템플릿 DSL로 쓰고 실행 시 CUDA/HIP/Metal/OpenCL/OpenMP 소스를 생성·컴파일한다. 읽은 커밋 `6c98fd7`.
+## Overview
+High-order Flux Reconstruction (FR) unsteady flow solver (Python). Physics kernels are written in a Mako template DSL, and CUDA/HIP/Metal/OpenCL/OpenMP source is generated and compiled at run time. Commit read: `6c98fd7`.
 
-## 속도 주장
-| 주장 | 출처 | 비고 |
+## Speed claims
+| Claim | Source | Notes |
 |---|---|---|
-| 저장소 안 정량 수치 없음 | - | 논문 쪽(추정) |
+| No quantitative numbers in the repository | - | In the papers (estimated) |
 
-## 기법
-1. **템플릿 DSL → 백엔드별 커널** (`pyfr/backends/cuda/generator.py::CUDAKernelGenerator`). `__restrict__`, launch bounds, 블록 1D(64)/2D(32×8), 공유메모리 배치를 생성기가 붙인다. 차원·변수 수·`fpdtype_t`가 상수로 박혀 루프가 풀린다. 학습: 보상·동역학을 DSL 한 소스로 두고 CPU/GPU 판을 같은 곳에서 뽑기.
-2. **GiMMiK 상수 행렬 matmul 자동 튜닝 + 피드백** (`cuda/gimmik.py::_mul`). 생성기에 `kgen.send(kdata)`로 직전 후보의 실행시간·레지스터·로컬메모리를 돌려줘 다음 후보를 고른다. 스필이 있으면 L1 carveout을 늘린다. 후보 10개×5회 측정, 기존 최고보다 `ifac`배 빨라야 교체. 상수 아닌 행렬은 cuBLASLt로.
+## Techniques
+1. **Template DSL → per-backend kernels** (`pyfr/backends/cuda/generator.py::CUDAKernelGenerator`). The generator attaches `__restrict__`, launch bounds, block 1D (64)/2D (32×8) and shared-memory layout. Dimensions, number of variables and `fpdtype_t` are baked in as constants so loops unroll. Training: keep rewards and dynamics in one DSL source and generate the CPU/GPU versions from the same place.
+2. **GiMMiK constant-matrix matmul autotuning + feedback** (`cuda/gimmik.py::_mul`). The generator is fed back, through `kgen.send(kdata)`, the run time, registers and local memory of the previous candidate to choose the next. If there is spilling, the L1 carveout is increased. 10 candidates × 5 measurements, and a replacement must be `ifac`x faster than the existing best. Non-constant matrices go to cuBLASLt.
    ```python
    src, meta = kgen.send(kdata)
    dt = self._benchmark(lambda s: kern.exec_async(s, params), nbench=self.nbench)
    if best_kern is None or dt < ifac*best_kern[-1]: best_kern = (...)
    ```
-3. **NVRTC + 디스크 캐시** (`cuda/compiler.py::CUDACompiler.build`, `pyfr/cache.py::ObjectCache`). 키 = 드라이버 버전·이름·소스·플래그 해시. 쓰기는 uuid 임시파일→rename(원자적), 128MB 넘으면 atime 순 정리. 기본 플래그 `--ftz=true --fmad=true`.
-4. **CUDA Graph** (`cuda/types.py::CUDAGraph.run`). 바뀐 커널 파라미터만 `set_kernel_node_params`로 갱신하고 재녹화하지 않는다. MPI 의존성은 그래프 이벤트 노드로.
-5. **보상 합 상태 누적** (`integrators/kernels/add_with_comp.mako`, `makoutil.py::twosum/fasttwosum/compadd`). RK 단계 갱신을 hi/lo 레지스터의 TwoSum으로 하고 `#pragma pyfr fp-precise`로 컴파일러 재결합을 막는다. 함정: fast-math/FMA가 보상을 무력화. 학습: FP32 GPU 시뮬의 장기 누적 드리프트를 FP64 없이 억제.
-6. **PI 스텝 제어 + 안정 dt 상한 학습** (`explicit/controllers.py::ExplicitPIController`, `controllers.py::_update_dtlim`). 수락이 confirm회 이어지면 상한을 probe배, 거부되면 backoff×dt로.
-7. **Morton 재번호** (`partitioners/renumber.py::ElementRenumberer`), 새 순서가 기존보다 5% 이상 나을 때만 채택.
-8. **다항식 근사 함수 생성** (`makoutil.py::polyfit`).
+3. **NVRTC + disk cache** (`cuda/compiler.py::CUDACompiler.build`, `pyfr/cache.py::ObjectCache`). Key = hash of driver version, name, source and flags. Writes go uuid temp file → rename (atomic), and above 128MB it is cleaned in atime order. Default flags `--ftz=true --fmad=true`.
+4. **CUDA Graph** (`cuda/types.py::CUDAGraph.run`). Only the changed kernel parameters are updated with `set_kernel_node_params`, without re-recording. MPI dependencies are graph event nodes.
+5. **Compensated-sum state accumulation** (`integrators/kernels/add_with_comp.mako`, `makoutil.py::twosum/fasttwosum/compadd`). The RK stage update uses TwoSum in hi/lo registers, and `#pragma pyfr fp-precise` prevents the compiler from re-associating. Pitfall: fast-math/FMA defeats the compensation. Training: suppress long-term accumulation drift of an FP32 GPU simulation without FP64.
+6. **PI step control + learned stable dt upper bound** (`explicit/controllers.py::ExplicitPIController`, `controllers.py::_update_dtlim`). If acceptance continues for confirm times the bound is multiplied by probe; if rejected, backoff×dt.
+7. **Morton renumbering** (`partitioners/renumber.py::ElementRenumberer`), adopted only when the new order is at least 5% better than the existing one.
+8. **Polynomial approximation function generation** (`makoutil.py::polyfit`).
 
-## 검증·측정
-테스트는 저장소 밖(PyFR-Test-Cases). 튜닝 측정은 출력 버퍼 저장/복원 + 무작위 입력. NVTX 주석 옵션.
+## Verification and measurement
+Tests are outside the repository (PyFR-Test-Cases). Tuning measurement saves/restores the output buffer + random inputs. NVTX annotation option.
 
-## 반면교사
-- 기본 `--fmad=true --ftz=true` 는 비트 재현성과 충돌 — 검증 빌드는 cflags 로 꺼야 한다.
-- 적응 스텝 오차 추정이 매 스텝 `wait=True`+Allreduce 로 동기화.
+## Anti-patterns
+- The default `--fmad=true --ftz=true` conflicts with bit reproducibility; verification builds must turn it off with cflags.
+- The adaptive-step error estimate synchronizes every step with `wait=True`+Allreduce.
 
-## 출처
+## Sources
 - https://github.com/PyFR/PyFR/blob/6c98fd739dbd1e275484343b9a81891952abaa96/pyfr/backends/cuda/gimmik.py
 - https://github.com/PyFR/PyFR/blob/6c98fd739dbd1e275484343b9a81891952abaa96/pyfr/backends/cuda/compiler.py
 - https://github.com/PyFR/PyFR/blob/6c98fd739dbd1e275484343b9a81891952abaa96/pyfr/backends/cuda/types.py

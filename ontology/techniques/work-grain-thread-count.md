@@ -1,17 +1,19 @@
-# 병렬 커널 호출마다 스레드 수 = 평가수/GRAIN(10,000) (최소 1, 점 개수 상한) — 작은 호출은 단일 스레드로 집결 비용 회피 (`work-grain-thread-count`)
+# Threads per parallel kernel call = evaluations/GRAIN (10,000) (min 1, capped by point count); small calls stay single-threaded to avoid gather cost (`work-grain-thread-count`)
 
-- 분류: `thread-sync-reduction`
-- 병목: `launch-overhead`, `thread-oversubscription`
-- 사용 저장소: 1개
+- Category: `thread-sync-reduction`
+- Bottleneck: `launch-overhead`, `thread-oversubscription`
+- Repositories: 1
 
-## 사례
+Also known as: Per parallel kernel call, threads = evaluations/GRAIN (10,000) (min 1, capped at point count) — small calls run single-threaded to avoid barrier cost
+
+## Cases
 
 ### [camUrban/PteraSoftware](../../analyses/camUrban__PteraSoftware.md)
 
-- 근거: [pterasoftware/_aerodynamics_functions.py · GRAIN / threads_for_launch](https://github.com/camUrban/PteraSoftware/blob/1c7b09f84910baf851b4d4d471c71c6f7be6f5e0/pterasoftware/_aerodynamics_functions.py), [pterasoftware/_aerodynamics_functions.py · collapsed_velocities_from_ring_vortices (numba.set_num_threads ... finally 복원)](https://github.com/camUrban/PteraSoftware/blob/1c7b09f84910baf851b4d4d471c71c6f7be6f5e0/pterasoftware/_aerodynamics_functions.py)
-- 학습에 쓰는 법: 환경 수가 작을 때 CPU 스레드 풀 전체를 깨우지 말고 개체수×비용/grain 으로 스레드 수를 정한다(작은 배치는 단일 스레드).
-- 함정: 병렬화 축(점)보다 많은 스레드는 일 없이 barrier 비용만 냄 — 점 개수로 상한
-- 함정: 사용자가 정한 스레드 마스크를 읽어 존중하고 finally 로 복원
+- Evidence: [pterasoftware/_aerodynamics_functions.py · GRAIN / threads_for_launch](https://github.com/camUrban/PteraSoftware/blob/1c7b09f84910baf851b4d4d471c71c6f7be6f5e0/pterasoftware/_aerodynamics_functions.py), [pterasoftware/_aerodynamics_functions.py · collapsed_velocities_from_ring_vortices (numba.set_num_threads ... restored in finally)](https://github.com/camUrban/PteraSoftware/blob/1c7b09f84910baf851b4d4d471c71c6f7be6f5e0/pterasoftware/_aerodynamics_functions.py)
+- Use in training: With few envs, do not wake the whole CPU thread pool; set threads from entities x cost / grain (single thread for small batches).
+- Pitfalls: Threads beyond the parallel axis (points) only add barrier cost with no work — cap at point count
+- Pitfalls: Reads and respects the user-set thread mask and restores it in finally
 
 ```
 # Sized so a thread's share of the work takes several times longer than the cost

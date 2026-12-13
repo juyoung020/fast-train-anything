@@ -1,17 +1,19 @@
-# 환경의 모든 라이다 빔을 한 번에 배치 교차 계산, 첫 요청 센서가 캐스트하고 나머지는 결과만 읽음 (`batched-raycast-shared-cast`)
+# Batch-intersect all lidar beams of an env at once; the first requesting sensor casts, others read results (`batched-raycast-shared-cast`)
 
-- 분류: `contact-collision`
-- 병목: `algorithmic-complexity`, `python-overhead`
-- 사용 저장소: 1개
+- Category: `contact-collision`
+- Bottleneck: `algorithmic-complexity`, `python-overhead`
+- Repositories: 1
 
-## 사례
+Also known as: Batch-intersect all lidar beams in the env at once; the first requesting sensor casts and the rest just read results
+
+## Cases
 
 ### [hanruihua/ir-sim](../../analyses/hanruihua__ir-sim.md)
 
-- 근거: [irsim/lib/algorithm/ray_cast2d_batch.py · RayCast2DBatch, scan, cast_kernel](https://github.com/hanruihua/ir-sim/blob/788a604c83220773866e08b8b7b65b89a93574b4/irsim/lib/algorithm/ray_cast2d_batch.py)
-- 학습에 쓰는 법: 다중 에이전트 RL 에서 에이전트마다 센서를 따로 계산하지 말고 스텝당 한 번 모든 빔을 배치 계산한다.
-- 함정: 정적 물체 선분은 캐시, 손으로 물체를 옮기면(geometry_changed) 그 센서만 단독 캐스트
-- 함정: 후보 쌍을 제한된 청크로 생성해 센서×선분 전체 행렬 메모리 회피
+- Evidence: [irsim/lib/algorithm/ray_cast2d_batch.py · RayCast2DBatch, scan, cast_kernel](https://github.com/hanruihua/ir-sim/blob/788a604c83220773866e08b8b7b65b89a93574b4/irsim/lib/algorithm/ray_cast2d_batch.py)
+- Use in training: In multi-agent RL, batch all beams once per step instead of computing sensors per agent.
+- Pitfalls: static object segments are cached; if an object is moved by hand (geometry_changed) only that sensor casts alone
+- Pitfalls: candidate pairs generated in bounded chunks to avoid full sensor x segment matrix memory
 
 ```
 # The first lidar to ask after the environment rebuilds its geometry tree ...

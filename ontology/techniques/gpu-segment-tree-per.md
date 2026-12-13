@@ -1,16 +1,18 @@
-# 우선순위 리플레이 합/최소 세그먼트 트리를 CUDA 로 — 질의·하한 탐색은 질의당 스레드, 갱신은 레벨별 커널 (`gpu-segment-tree-per`)
+# Prioritized replay sum/min segment trees in CUDA: thread per query for queries and lower-bound search, per-level kernels for updates (`gpu-segment-tree-per`)
 
-- 분류: `data-pipeline`
-- 병목: `host-sync`, `pcie-transfer`
-- 사용 저장소: 1개
+- Category: `data-pipeline`
+- Bottleneck: `host-sync`, `pcie-transfer`
+- Repositories: 1
 
-## 사례
+Also known as: Prioritized-replay sum/min segment trees in CUDA - queries and lower-bound search with one thread per query, updates with a per-level kernel
+
+## Cases
 
 ### [pytorch/rl](../../analyses/pytorch__rl.md)
 
-- 근거: [torchrl/csrc/cuda_segment_tree.cu · QueryKernel, ScanLowerBoundKernel, RecomputeTree (RecomputeLevelKernel per level), SetLeavesKernel](https://github.com/pytorch/rl/blob/e53e12fc4f207b2b478d94f8f7bc019b87fb9ba7/torchrl/csrc/cuda_segment_tree.cu), [torchrl/csrc/segment_tree.h · CPU 구현](https://github.com/pytorch/rl/blob/e53e12fc4f207b2b478d94f8f7bc019b87fb9ba7/torchrl/csrc/segment_tree.h)
-- 학습에 쓰는 법: 우선순위 샘플링을 GPU 에 두어 리플레이 샘플·우선순위 갱신의 CPU 왕복 제거
-- 함정: SetLeavesKernel 은 단일 스레드 순차 루프(중복 인덱스 순서 보장용), RecomputeTree 는 갱신 개수와 무관하게 트리 전체를 log₂(capacity) 회 커널로 재계산 — 갱신이 적으면 경로만 갱신하는 편이 쌈(추정)
+- Evidence: [torchrl/csrc/cuda_segment_tree.cu · QueryKernel, ScanLowerBoundKernel, RecomputeTree (RecomputeLevelKernel per level), SetLeavesKernel](https://github.com/pytorch/rl/blob/e53e12fc4f207b2b478d94f8f7bc019b87fb9ba7/torchrl/csrc/cuda_segment_tree.cu), [torchrl/csrc/segment_tree.h · CPU implementation](https://github.com/pytorch/rl/blob/e53e12fc4f207b2b478d94f8f7bc019b87fb9ba7/torchrl/csrc/segment_tree.h)
+- Use in training: Keep prioritized sampling on the GPU to remove CPU round trips for replay sampling and priority updates
+- Pitfalls: SetLeavesKernel is a single-thread sequential loop (to guarantee duplicate-index order), and RecomputeTree recomputes the whole tree with log2(capacity) kernels regardless of update count - updating only the path is cheaper when updates are few (inferred)
 
 ```
 int64_t index = 1;

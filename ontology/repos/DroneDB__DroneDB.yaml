@@ -4,12 +4,12 @@ commit: 9bfa876a0c234cd95eb6dbffebabfb027f6e21d3
 analyzed: 2026-12-12
 domains: [dataset, dev-tooling, visualization]
 relevance: none
-summary: 드론 촬영 지리공간 데이터(이미지·점군·래스터·3D) 저장·색인·타일/COG 변환 C++ 도구. 학습·시뮬 계산은 없고, 콘텐츠 해시 키 빌드 산출물 재사용과 해시 기반 델타 동기화가 일반 기법으로 참고할 만하다.
+summary: C++ tool for storing, indexing and tile/COG-converting drone-captured geospatial data (images, point clouds, rasters, 3D). No training/sim compute; content-hash-keyed build artifact reuse and hash-based delta sync are worth borrowing as general techniques.
 speed_claims: []
 techniques:
   - id: content-hash-build-cache
     new: false
-    name: 입력 콘텐츠 해시(+타입·속성)로 빌드 키를 만들어 산출물이 완전하면 재빌드 생략
+    name: Build keys from input content hash (+type/attributes); skip rebuild if artifacts are complete
     category: data-pipeline
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -21,11 +21,11 @@ techniques:
       status.complete = target && isTargetBuildComplete(buildDirectory, *target);
     effect: null
     pitfalls:
-      - 사이드카 파일(.prj, .dbf)은 주 파일 재빌드를 유발하는 의존성 규칙이 필요(고아 사이드카는 영원히 미완성으로 재빌드되는 버그를 코드 주석이 경고)
-    training_use: 데이터셋 전처리·관측 테이블·생성 커널 캐시를 입력 해시 키로 관리해 바뀐 것만 다시 만든다
+      - Sidecar files (.prj, .dbf) need dependency rules that trigger primary file rebuilds (code comment warns of a bug where orphan sidecars rebuild forever as incomplete)
+    training_use: Manage dataset preprocessing, observation tables and generated kernel caches with input-hash keys so only changed items are rebuilt
   - id: hash-delta-sync
     new: false
-    name: 경로+해시 목록 비교로 추가·삭제·이동만 담은 델타 계산
+    name: Compute a delta of only additions, deletions and moves by comparing path+hash lists
     category: data-pipeline
     bottlenecks: [serialization, communication]
     evidence:
@@ -33,9 +33,9 @@ techniques:
         symbol: getDelta (sameHash, AddAction, RemoveAction)
     effect: null
     pitfalls: []
-    training_use: 체크포인트·리플레이 데이터 원격 동기화 때 해시가 같은 항목은 전송하지 않는다
+    training_use: Skip transferring items with identical hashes when syncing checkpoints/replay data remotely
 verification: []
 benchmark_method: []
 anti_patterns: []
 notes:
-  - 학습 고속화와 직접 관련 없음(none). 빌드 스레드 수 상한(BuildOptions::withThreads), GDAL 캐시 크기 관리(build_budget.cpp), SQLite 연결 풀(databasepool.cpp)도 있음
+  - Not directly related to training speedup (none). Also has a build thread cap (BuildOptions::withThreads), GDAL cache size management (build_budget.cpp) and an SQLite connection pool (databasepool.cpp)

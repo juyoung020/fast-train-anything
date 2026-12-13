@@ -4,22 +4,22 @@ commit: 3de376c106a1916bc5e1b619f9c77c87a461ee1c
 analyzed: 2026-12-12
 domains: [llm-training, llm-finetuning, gpu-kernels]
 relevance: core
-summary: Cut Cross-Entropy(CCE, Apple) 공식 구현. 정답 토큰 로짓만 인덱스 내적으로 구하고 logsumexp 는 은닉×분류기 matmul 을 SRAM 타일에서 즉석 축약해 로짓 행렬을 전역 메모리에 만들지 않으며, 역전파는 softmax 희소성(수치 정밀도 이하 블록 건너뛰기)·평균 로짓 기준 어휘 재정렬·잠금 기반 누적·선택적 Kahan 합으로 속도와 정밀도를 맞춘다.
+summary: Official Cut Cross-Entropy (CCE, Apple) implementation. Computes only the target-token logit via indexed dot product, and logsumexp by reducing the hidden x classifier matmul on the fly in SRAM tiles so the logit matrix never hits global memory; backward balances speed and precision with softmax sparsity (skipping blocks below numerical precision), vocabulary reordering by mean logit, lock-based accumulation, and optional Kahan summation.
 speed_claims:
   - quote: "CCE reduces the memory footprint of the loss computation from 24 GB to 1 MB, and the total training-time memory consumption of the classifier head from 28 GB to 1 GB."
     source: README.md
     hardware: unknown
     precision: bf16
     scale: "Gemma 2 (2B)"
-    step_definition: "손실 계산(분류기 헤드) 메모리"
+    step_definition: "loss computation (classifier head) memory"
     value: 24000
     unit: "x memory reduction (24GB→1MB)"
     normalized: null
-    caveats: ["메모리 수치, 속도는 '학습 속도 손해 없음' 주장"]
+    caveats: ["memory figure; speed claim is 'no training speed loss'"]
 techniques:
   - id: fused-linear-cross-entropy
     new: false
-    name: 정답 로짓은 인덱스 내적, logsumexp 는 matmul 타일 안에서 즉석 축약(로짓 미생성)
+    name: Target logit via indexed dot product, logsumexp reduced on the fly inside matmul tiles (logits never materialized)
     category: kernel-fusion
     bottlenecks: [activation-memory, memory-bandwidth]
     evidence:
@@ -28,13 +28,13 @@ techniques:
       - path: cut_cross_entropy/indexed_dot.py
         symbol: indexed_neg_dot_forward_kernel
     excerpt: null
-    effect: {claim: "Gemma 2 2B 손실 메모리 24GB → 1MB, 분류기 헤드 학습 메모리 28GB → 1GB", source: README.md, conditions: "논문 설정"}
+    effect: {claim: "Gemma 2 2B loss memory 24GB -> 1MB, classifier-head training memory 28GB -> 1GB", source: README.md, conditions: "paper settings"}
     pitfalls:
-      - "|V| >> D 일 때만 메모리 절감과 속도 이득이 함께 옴"
-    training_use: 어휘 큰 모델에서 손실 단계 메모리를 없애 배치·시퀀스를 키운다
+      - "Memory savings and speed gains come together only when |V| >> D"
+    training_use: Eliminate loss-stage memory in large-vocab models to grow batch and sequence length
   - id: softmax-sparsity-grad-filter
     new: false
-    name: 역전파에서 softmax 기울기 블록 전체가 filter_eps 미만이면 그 블록 matmul 을 건너뛰기
+    name: In backward, skip a block's matmul when the entire softmax-gradient block is below filter_eps
     category: sparsity
     bottlenecks: [compute-bound, tensor-core-underuse]
     evidence:
@@ -48,12 +48,12 @@ techniques:
               return
     effect: null
     pitfalls:
-      - 사전학습엔 분류기 기울기 필터를 끈 cce_kahan_full_c 권장(느리지만 정확)
-      - 정확성 확인용으로 필터 없는 cce_exact 를 기준점으로 둠
-    training_use: 대부분 확률이 0 에 가까운 큰 어휘 softmax 기울기에서 쓸모없는 블록 연산을 생략
+      - For pretraining, cce_kahan_full_c with the classifier-gradient filter disabled is recommended (slower but exact)
+      - Filter-free cce_exact kept as the reference for correctness checks
+    training_use: Skip useless block ops in large-vocab softmax gradients where most probabilities are near 0
   - id: vocab-reorder-by-avg-logit
     new: false
-    name: 평균 로짓으로 어휘를 정렬해 무시 가능 원소를 같은 블록에 모아 블록 건너뛰기 비율 상승
+    name: Sort the vocabulary by mean logit to gather negligible elements into the same blocks, raising block-skip ratio
     category: sparsity
     bottlenecks: [compute-bound]
     evidence:
@@ -66,10 +66,10 @@ techniques:
           vocab_ordering = sort_logit_avg(logit_avg)
     effect: null
     pitfalls: []
-    training_use: 블록 희소성 기반 건너뛰기는 데이터 재배치로 블록을 균일하게 만들 때 효과가 커진다
+    training_use: Block-sparsity-based skipping gains more when data is reordered to make blocks uniform
   - id: spinlock-blocked-accumulate
     new: false
-    name: 여러 프로그램이 같은 기울기 행에 더할 때 D 구간별 스핀락(n_locks)으로 직렬화, 선택적 Kahan 합
+    name: Serialize multiple programs adding to the same gradient row with per-D-range spinlocks (n_locks), optional Kahan summation
     category: thread-sync-reduction
     bottlenecks: [lock-contention, numerical-drift]
     evidence:
@@ -86,16 +86,16 @@ techniques:
       tl.atomic_xchg(lock_ptr, 0)
     effect: null
     pitfalls:
-      - 락을 D 구간별로 여러 개 두어 경쟁을 나눔 — 하나만 두면 직렬화
-      - bf16 누적은 긴 시퀀스에서 정밀도 손실 → Kahan(보상 합) 또는 fp32 임시 버퍼
-    training_use: 원소별 atomic_add 대신 블록 단위 락+일반 load/store 로 bf16 누적과 보상 합을 가능하게 한다
+      - Multiple locks per D range split contention; a single lock would serialize
+      - bf16 accumulation loses precision on long sequences -> Kahan (compensated sum) or fp32 temp buffer
+    training_use: Use block-level locks + plain load/store instead of elementwise atomic_add to enable bf16 accumulation and compensated sums
 verification:
   - kind: reference-parity
     path: tests/test_cce_loss_backward.py
-    desc: 순·역전파를 torch 참조와 대조, lse·indexed_dot·z-loss·vocab parallel·FSDP2 별 테스트
+    desc: Forward/backward compared to torch reference; tests per lse, indexed_dot, z-loss, vocab parallel, FSDP2
 benchmark_method:
-  - benchmark/ 에서 방법(cce, torch_compile, cce_kahan 등)별 메모리·시간 측정
+  - benchmark/ measures memory and time per method (cce, torch_compile, cce_kahan, etc.)
 anti_patterns:
-  - desc: torch.compile 구현은 가장 빠를 수 있지만 메모리를 가장 많이 씀 — 참조·Triton 없는 환경용
+  - desc: torch.compile implementation may be fastest but uses the most memory; for environments without the reference/Triton
     evidence: README.md
 notes: []

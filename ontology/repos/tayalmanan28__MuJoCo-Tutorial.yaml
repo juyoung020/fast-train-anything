@@ -4,12 +4,12 @@ commit: 7cb080d2e68194576275880c825a4cea79b426e7
 analyzed: 2026-12-12
 domains: [physics-engine, robotics, rl-env, education-reference]
 relevance: partial
-summary: MuJoCo 입문 튜토리얼(노트북 11개 + 예제 18개). MJX(JAX) jit·vmap·scan 배치 시뮬, 도메인 랜덤화, Gymnasium 연동, 성능 팁을 교육용으로 보여 준다.
+summary: A MuJoCo introductory tutorial (11 notebooks + 18 examples). Shows MJX (JAX) jit, vmap and scan batched simulation, domain randomization, Gymnasium integration and performance tips for education.
 speed_claims: []
 techniques:
   - id: jit-whole-step
     new: false
-    name: mjx.step 을 jax.jit 으로
+    name: mjx.step with jax.jit
     category: jit-compilation
     bottlenecks: [python-overhead]
     evidence:
@@ -17,11 +17,11 @@ techniques:
         symbol: "jit_step = jax.jit(mjx.step)"
     effect: null
     pitfalls:
-      - 첫 호출은 컴파일 — 노트북 07 은 첫 호출을 측정 밖으로 뺌
-    training_use: 물리 스텝 전체를 jit 으로 묶어 파이썬 디스패치 제거
+      - The first call compiles - notebook 07 excludes the first call from measurement
+    training_use: Bundle the whole physics step in one jit to remove Python dispatch
   - id: vmap-batching
     new: false
-    name: 초기 상태 배치를 vmap 으로 만들고 스텝도 vmap
+    name: Build the initial-state batch with vmap and vmap the step too
     category: vectorization
     bottlenecks: [python-overhead, low-occupancy]
     evidence:
@@ -31,11 +31,11 @@ techniques:
         symbol: "batched_step = jax.vmap(mjx.step, in_axes=(None, 0))"
     effect: null
     pitfalls:
-      - 노트북은 "Ideal batch size 1024–8192" 를 권장(근거 측정 없음)
-    training_use: 환경 수천 개를 모델 공유(in_axes=None) + 데이터 배치로 한 번에 스텝
+      - The notebook recommends "Ideal batch size 1024-8192" (no measurement basis)
+    training_use: Step thousands of environments at once with shared model (in_axes=None) + batched data
   - id: substeps-in-kernel
     new: false
-    name: 여러 스텝을 lax.scan 안에
+    name: Several steps inside lax.scan
     category: kernel-structure
     bottlenecks: [launch-overhead, python-overhead]
     evidence:
@@ -43,11 +43,11 @@ techniques:
         symbol: simulate_batch (jax.lax.scan(step_fn, data, None, length=n_steps))
     effect: null
     pitfalls:
-      - 노트북 07 의 처리량 측정은 파이썬 for 루프로 batched_step 을 반복(스캔 미사용) — 스캔판보다 느림(추정)
-    training_use: 롤아웃 n 스텝을 scan 으로 컴파일해 호스트 왕복 제거
+      - Notebook 07's throughput measurement repeats batched_step in a Python for loop (no scan) - slower than the scan version (inferred)
+    training_use: Compile n rollout steps with scan to remove host round trips
   - id: measure-warmup-batch-sync
     new: false
-    name: 워밍업 후 block_until_ready 로 측정
+    name: Measure with block_until_ready after warmup
     category: measurement
     bottlenecks: [measurement-error]
     evidence:
@@ -55,10 +55,10 @@ techniques:
         symbol: "mjx_data.qpos.block_until_ready()  # wait for GPU"
     effect: null
     pitfalls: []
-    training_use: 비동기 JAX 실행 시간 측정 시 첫 컴파일 제외 + 끝에서 동기화
+    training_use: When timing asynchronous JAX execution, exclude first compilation + synchronize at the end
   - id: decimated-rendering
     new: false
-    name: 렌더링은 물리보다 낮은 주기로만
+    name: Render only at a lower rate than physics
     category: training-loop
     bottlenecks: [pcie-transfer, wallclock-eval-cost]
     evidence:
@@ -68,17 +68,17 @@ techniques:
         symbol: "Don't render every step — render at 30-60 fps only"
     effect: null
     pitfalls: []
-    training_use: 학습 중 시각화·GPU→CPU 전송은 N 스텝마다만
+    training_use: Do visualization and GPU->CPU transfer during training only every N steps
 verification:
   - kind: other
     path: scripts/test_examples.py
-    desc: 예제 스크립트가 오류 없이 도는지 실행 검사
+    desc: Run check that the example scripts run without errors
 benchmark_method:
-  - "노트북 07: 총 스텝(batch×n_steps)/경과시간을 steps/sec 로, 노트북 10: 시뮬 시간/벽시계 = 실시간 배수"
+  - "Notebook 07: total steps (batch x n_steps)/elapsed time as steps/sec, notebook 10: sim time/wall clock = real-time multiple"
 anti_patterns:
-  - desc: 도메인 랜덤화 예제가 에피소드마다 XML 에서 MjModel 을 새로 만들고 렌더러도 새로 생성 — 모델 필드만 바꾸면 됨
+  - desc: The domain-randomization example creates a new MjModel from XML and a new renderer every episode - only the model fields need to change
     evidence: examples/domain_randomization.py
-  - desc: 배치 처리량 측정을 스텝마다 파이썬 루프로 호출(스캔 미사용)
+  - desc: Batch throughput measured by calling a Python loop every step (no scan)
     evidence: tutorial/07_mjx.ipynb
 notes:
-  - 속도 수치는 노트북 실행 결과로만 출력되고 저장소에 고정 수치로 기록돼 있지 않음
+  - Speed figures are only printed as notebook run output and not recorded as fixed figures in the repo

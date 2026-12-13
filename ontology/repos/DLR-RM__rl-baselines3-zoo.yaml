@@ -4,12 +4,12 @@ commit: d802099afb5ad62f75a0336e922416316162c07c
 analyzed: 2026-12-12
 domains: [rl-algorithm, rl-system]
 relevance: core
-summary: Stable-Baselines3 학습 프레임워크. 튜닝된 하이퍼파라미터 YAML, Optuna HPO(TPE·가지치기·병렬 워커·저널 저장소), 벡터 환경 선택, 수집/학습 병렬 콜백, 대규모 벤치 로그를 제공한다.
+summary: Stable-Baselines3 training framework. Provides tuned hyperparameter YAML, Optuna HPO (TPE, pruning, parallel workers, journal storage), vector env selection, parallel collect/train callback, and large-scale benchmark logs.
 speed_claims: []
 techniques:
   - id: optuna-pruned-hpo
     new: false
-    name: Optuna TPE(multivariate) + Median/SuccessiveHalving 가지치기, 학습 중 주기 평가로 나쁜 시도 조기 중단
+    name: Optuna TPE (multivariate) + Median/SuccessiveHalving pruning; periodic evaluation during training stops bad trials early
     category: hyperparameter-optimization
     bottlenecks: [wallclock-eval-cost, sample-efficiency]
     evidence:
@@ -26,12 +26,12 @@ techniques:
       if self.trial.should_prune(): ...
     effect: null
     pitfalls:
-      - "Median 가지치기는 n_evaluations 의 1/3 까지는 끔(n_warmup_steps) — 초반이 느린 설정이 잘리는 것 방지"
-      - "보고 값이 최근 평균 보상(최고값 아님, 코드 주석에 고민 흔적)"
-    training_use: RL 하이퍼파라미터 탐색에서 학습 곡선 중간 평가로 하위 시도를 끊어 같은 예산에 더 많은 설정을 본다.
+      - "Median pruning is off for the first 1/3 of n_evaluations (n_warmup_steps) - prevents cutting slow starters"
+      - "Reported value is the recent mean reward (not the best; code comment shows deliberation)"
+    training_use: In RL hyperparameter search, cut weak trials via mid-learning-curve evaluation to see more configs on the same budget.
   - id: log-reparam-search-space
     new: false
-    name: γ·GAE λ 는 1-γ 를 로그 균등으로, n_steps·batch_size 는 2의 거듭제곱 지수로 탐색
+    name: Search γ and GAE λ log-uniformly over 1-γ, and n_steps/batch_size as powers of two
     category: hyperparameter-optimization
     bottlenecks: [sample-efficiency]
     evidence:
@@ -43,10 +43,10 @@ techniques:
       hyperparams["gamma"] = 1 - sampled_params["one_minus_gamma"]
     effect: null
     pitfalls: []
-    training_use: 1 근처에서 민감한 할인율·λ 는 1-x 로그 척도로, 배치 크기는 지수로 탐색해 TPE 효율을 높인다.
+    training_use: Search discount and λ, which are sensitive near 1, on a 1-x log scale and batch size by exponent to improve TPE efficiency.
   - id: async-parallel-trial-workers
     new: false
-    name: n_jobs 병렬 시도 + JournalFileBackend 저장소로 여러 프로세스가 한 스터디 공유, max_total_trials 상한
+    name: n_jobs parallel trials + JournalFileBackend storage so multiple processes share one study, capped by max_total_trials
     category: cpu-parallel
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -55,11 +55,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "워커 여러 개면 (max_total_trials + 워커 수)까지 시도가 될 수 있다는 주석"
-    training_use: 여러 터미널·노드에서 같은 저널 파일로 HPO 를 분산 실행(DB 서버 불필요).
+      - "Comment notes that with several workers up to (max_total_trials + worker count) trials may run"
+    training_use: Run distributed HPO from several terminals/nodes on the same journal file (no DB server needed).
   - id: vecenv-choice-dummy-default
     new: false
-    name: SubprocVecEnv 는 대부분 이득 없고 메모리만 먹는다며 DummyVecEnv 기본, 선택 가능
+    name: DummyVecEnv by default (SubprocVecEnv mostly gives no gain and just eats memory), selectable
     category: env-vectorization
     bottlenecks: [memory-capacity, communication]
     evidence:
@@ -70,11 +70,11 @@ techniques:
       # therefore, we use DummyVecEnv by default
     effect: null
     pitfalls:
-      - "환경 스텝이 무거운(물리·렌더) 경우만 Subproc 이 이득 — 측정 후 선택"
-    training_use: 가벼운 환경은 단일 프로세스 벡터화(IPC 비용 없음), 무거운 환경만 프로세스 병렬.
+      - "Subproc pays off only when env steps are heavy (physics/rendering) - choose after measuring"
+    training_use: Light envs use single-process vectorization (no IPC cost); only heavy envs use process parallelism.
   - id: parallel-collect-train-threads
     new: false
-    name: 오프폴리시(SAC/TQC)에서 경험 수집과 기울기 갱신을 두 스레드로 동시 진행
+    name: For off-policy (SAC/TQC), run experience collection and gradient updates concurrently in two threads
     category: async-pipelining
     bottlenecks: [wallclock-eval-cost, gpu-idle]
     evidence:
@@ -87,12 +87,12 @@ techniques:
           self.process.start()
     effect: null
     pitfalls:
-      - "모델 사본을 파일 저장/로드로 만들고 train/save 를 몽키패치 — 정책이 몇 롤아웃 늦음(오프폴리시라 허용)"
-      - "sleep_time 으로 수집 fps 를 제한해 학습과 비율 조절"
-    training_use: 실로봇·느린 시뮬 오프폴리시 학습에서 수집과 갱신을 겹쳐 벽시계 시간을 줄인다.
+      - "Model copy made via file save/load with train/save monkeypatched - policy lags a few rollouts (acceptable off-policy)"
+      - "sleep_time caps collection fps to tune the ratio with training"
+    training_use: Overlap collection and updates in off-policy training on real robots or slow sims to cut wall-clock time.
   - id: torch-num-threads-control
     new: false
-    name: --num-threads 로 PyTorch CPU 스레드 수 지정
+    name: Set PyTorch CPU thread count with --num-threads
     category: thread-sync-reduction
     bottlenecks: [thread-oversubscription, load-imbalance]
     evidence:
@@ -101,11 +101,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "여러 실험을 동시에 돌릴 때 기본 스레드 수로 두면 코어 과다 구독"
-    training_use: 작은 MLP 정책을 CPU 로 여러 개 병렬 학습할 때 프로세스당 스레드를 1~2 로 제한.
+      - "Leaving the default thread count when running several experiments at once oversubscribes cores"
+    training_use: When training several small MLP policies in parallel on CPU, limit threads per process to 1-2.
   - id: vecnormalize-stats-persist
     new: false
-    name: VecNormalize 관측·보상 정규화 통계를 저장·재로드(평가·재개 일관성)
+    name: Save/reload VecNormalize observation/reward normalization statistics (consistency for eval and resume)
     category: training-loop
     bottlenecks: [correctness-risk]
     evidence:
@@ -114,17 +114,17 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "평가 환경에서는 통계 갱신을 꺼야 함"
-    training_use: 정규화 통계를 모델과 함께 저장하지 않으면 재개·평가 결과가 달라진다.
+      - "Statistics updates must be disabled in the eval environment"
+    training_use: If normalization statistics are not saved with the model, resume and eval results differ.
 verification:
   - kind: other
     path: logs/benchmark/benchmark.md
-    desc: 알고리즘×환경 다수의 학습 곡선 monitor.csv 와 점수표
+    desc: Learning-curve monitor.csv files and score tables for many algorithm x environment pairs
   - kind: unit
     path: tests
-    desc: 학습·HPO·enjoy 스모크 테스트
+    desc: Training, HPO and enjoy smoke tests
 benchmark_method:
-  - "rl_zoo3/benchmark.py 로 저장된 에이전트를 결정론 평가해 benchmark.md 표 생성"
+  - "rl_zoo3/benchmark.py evaluates saved agents deterministically to produce the benchmark.md table"
 anti_patterns: []
 notes:
-  - "HPO 시도마다 model.env.close(), eval_env.close() 후 del — 프로세스 내 반복 시도의 자원 누수 방지"
+  - "After each HPO trial, model.env.close(), eval_env.close() then del - prevents resource leaks across repeated in-process trials"

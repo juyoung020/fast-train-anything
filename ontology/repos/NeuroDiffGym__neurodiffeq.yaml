@@ -4,12 +4,12 @@ commit: df47923878f39377bd45922a0654f79849488452
 analyzed: 2026-12-12
 domains: [sciml-pinn, ode-dae, pde]
 relevance: partial
-summary: PyTorch 신경망 미분방정식 풀이 라이브러리. 초기·경계조건을 출력 재매개화로 정확히 강제해 손실 항을 없애고, 잡음 섞인 격자·체비쇼프 표본 생성기, 큰 스텝 수치 적분기의 국소 오차를 신경망이 보정하는 hypersolver를 제공한다.
+summary: PyTorch neural differential-equation solving library. Enforces initial and boundary conditions exactly by output reparameterization to eliminate loss terms, and provides noisy grid and Chebyshev sample generators and a hypersolver where a neural network corrects the local error of a large-step numerical integrator.
 speed_claims: []
 techniques:
   - id: hard-constraint-reparam
     new: false
-    name: 초기·경계조건을 출력 재매개화(u0 + (1-e^{-(t-t0)})·N)로 정확히 만족시켜 조건 손실 제거
+    name: Satisfy initial and boundary conditions exactly via output reparameterization (u0 + (1-e^{-(t-t0)})·N) to remove condition losses
     category: problem-structure
     bottlenecks: [sample-efficiency, ill-conditioning]
     evidence:
@@ -20,11 +20,11 @@ techniques:
       return u_0 * (1 - t_tilde) + u_1 * t_tilde + (1 - torch.exp((1 - t_tilde) * t_tilde)) * output_tensor
     effect: null
     pitfalls:
-      - 복잡한 형상·불규칙 경계는 재매개화 설계가 어렵다(IrregularBoundaryCondition 별도)
-    training_use: 정책·가치 출력에 물리 제약(작동기 한계, 종단 조건)을 구조로 박아 벌점 항·튜닝을 없앤다
+      - Reparameterization is hard to design for complex shapes and irregular boundaries (IrregularBoundaryCondition is separate)
+    training_use: Build physical constraints (actuator limits, terminal conditions) into policy/value outputs structurally to remove penalty terms and tuning
   - id: jittered-collocation-sampling
     new: false
-    name: 매 에폭 등간격·체비쇼프 점에 정규 잡음(기본 간격/4)을 더해 재표본
+    name: Resample every epoch by adding normal noise (default spacing/4) to equally spaced and Chebyshev points
     category: training-loop
     bottlenecks: [sample-efficiency]
     evidence:
@@ -35,10 +35,10 @@ techniques:
       self.getter = lambda: torch.normal(mean=self.examples, std=self.noise_std)
     effect: null
     pitfalls: []
-    training_use: 고정 격자 과적합 없이 표본 수를 작게 유지(초기조건 풀 지터링과 같음)
+    training_use: Keep the sample count small without overfitting to a fixed grid (same as jittering the initial-condition pool)
   - id: hypersolver-residual-correction
     new: false
-    name: 큰 스텝 수치 적분기의 국소 오차를 h^(p+1)로 정규화해 작은 신경망이 학습·보정(hypersolver)
+    name: A small network learns and corrects the local error of a large-step numerical integrator, normalized by h^(p+1) (hypersolver)
     category: model-reduction
     bottlenecks: [wallclock-eval-cost, iteration-count]
     evidence:
@@ -49,15 +49,15 @@ techniques:
       self.residual = R / self.h ** (self.numerical_solver.order + 1)
     effect: null
     pitfalls:
-      - 학습한 스텝 크기 h·궤적 분포 밖에서는 보정 보장 없음
-      - DiscreteSolution1D 보간이 이중 파이썬 루프(평가 느림)
-    training_use: RL 시뮬을 큰 dt 저차 적분 + 학습된 보정으로 바꿔 스텝당 RHS 호출을 줄인다
+      - No correction guarantee outside the trained step size h and trajectory distribution
+      - DiscreteSolution1D interpolation is a double Python loop (slow evaluation)
+    training_use: Replace an RL sim with a large-dt low-order integration + learned correction to reduce RHS calls per step
 verification:
   - kind: unit
     path: tests
-    desc: pytest(추정)
+    desc: pytest (inferred)
 benchmark_method: []
 anti_patterns:
-  - desc: 해 보간을 점마다 구간 선형 탐색하는 이중 루프(searchsorted 미사용)
+  - desc: Double loop doing a per-point linear interval search for solution interpolation (searchsorted unused)
     evidence: neurodiffeq/hypersolver/hypersolver.py
 notes: []

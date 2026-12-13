@@ -1,16 +1,18 @@
-# 하위 모델이 부모 평탄 상태 벡터의 뷰를 공유 (`hierarchical-state-views`)
+# Submodels share views into the parent flat state vector (`hierarchical-state-views`)
 
-- 분류: `memory-layout`
-- 병목: `memory-roundtrip`, `python-overhead`
-- 사용 저장소: 1개
+- Category: `memory-layout`
+- Bottleneck: `memory-roundtrip`, `python-overhead`
+- Repositories: 1
 
-## 사례
+Also known as: Submodels share views of the parent's flat state vector
+
+## Cases
 
 ### [e271828e/Flight.jl](../../analyses/e271828e__Flight.jl.md)
 
-- 근거: [lib/FlightCore/src/modeling.jl · Model (constructor)](https://github.com/e271828e/Flight.jl/blob/67109d6fa146a0fd306b470c5809ea8a102d8504/lib/FlightCore/src/modeling.jl), [lib/FlightCore/src/sim.jl · f_ode_wrapper!](https://github.com/e271828e/Flight.jl/blob/67109d6fa146a0fd306b470c5809ea8a102d8504/lib/FlightCore/src/sim.jl)
-- 학습에 쓰는 법: 복합 환경(기체+엔진+기어+제어기)의 상태를 하나의 연속 버퍼에 두고 하위 모듈은 뷰로 접근하면 적분기와 복사 1회로 연결된다
-- 함정: Model 의 u/x/ẋ/s 필드는 const — 재할당하면 계층 참조가 깨짐(주석 명시)
+- Evidence: [lib/FlightCore/src/modeling.jl · Model (constructor)](https://github.com/e271828e/Flight.jl/blob/67109d6fa146a0fd306b470c5809ea8a102d8504/lib/FlightCore/src/modeling.jl), [lib/FlightCore/src/sim.jl · f_ode_wrapper!](https://github.com/e271828e/Flight.jl/blob/67109d6fa146a0fd306b470c5809ea8a102d8504/lib/FlightCore/src/sim.jl)
+- Use in training: Keep composite env state (airframe+engine+gear+controller) in one contiguous buffer with submodules as views, linking to the integrator with a single copy
+- Pitfalls: Model u/x/ẋ/s fields are const — reassigning breaks hierarchy references (noted in comments)
 
 ```
 child_properties = map((y, u, ẋ, x, s), (Y, U, Ẋ, X, S)) do parent_property, T

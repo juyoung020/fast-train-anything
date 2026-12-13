@@ -1,16 +1,18 @@
-# 발산 오차 기반 PID 시간 간격 제어 + 비유한 시 dt 절반(lax.cond) (`pid-adaptive-dt`)
+# Divergence-error PID timestep control + halve dt on non-finite (lax.cond) (`pid-adaptive-dt`)
 
-- 분류: `convergence-control`
-- 병목: `iteration-count`, `numerical-drift`
-- 사용 저장소: 1개
+- Category: `convergence-control`
+- Bottleneck: `iteration-count`, `numerical-drift`
+- Repositories: 1
 
-## 사례
+Also known as: PID time-step control based on divergence error + halve dt on non-finite values (lax.cond)
+
+## Cases
 
 ### [arriemeijer-creator/AeroJAX](../../analyses/arriemeijer-creator__AeroJAX.md)
 
-- 근거: [solver/pure_functions/dt_controller.py · update_dt_pure](https://github.com/arriemeijer-creator/AeroJAX/blob/9e4fa16d5faa7b711ed546be19afad5806562430/solver/pure_functions/dt_controller.py)
-- 학습에 쓰는 법: 단일 시뮬 데이터 생성 시 발산 직전 dt 자동 축소로 재시작 비용 감소.
-- 함정: 배치 RL에서는 개체마다 dt가 달라져 동기 스텝이 깨짐 → 고정 dt가 유리
+- Evidence: [solver/pure_functions/dt_controller.py · update_dt_pure](https://github.com/arriemeijer-creator/AeroJAX/blob/9e4fa16d5faa7b711ed546be19afad5806562430/solver/pure_functions/dt_controller.py)
+- Use in training: In single-sim data generation, automatically shrink dt before blowup to cut restart cost.
+- Pitfalls: In batched RL each instance gets a different dt, breaking synchronous stepping -> fixed dt is preferable
 
 ```
 error = div_max - target_div

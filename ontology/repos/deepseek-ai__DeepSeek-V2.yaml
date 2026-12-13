@@ -4,14 +4,14 @@ commit: ec98ee3cbffc32104cd55dba8af884b3d772602a
 analyzed: 2026-12-12
 domains: [llm-training, llm-inference]
 relevance: partial
-summary: V2 모델 카드+기술 보고서 PDF. MLA(저랭크 KV 압축)+DeepSeekMoE. 67B 밀집 대비 학습비 42.5% 절감, KV 캐시 93.3% 감소, 최대 생성 처리량 5.76배.
+summary: V2 model card + technical report PDF. MLA (low-rank KV compression) + DeepSeekMoE. 42.5% lower training cost vs 67B dense, 93.3% smaller KV cache, 5.76x max generation throughput.
 speed_claims:
   - quote: "saves 42.5% of training costs, reduces the KV cache by 93.3%, and boosts the maximum generation throughput to 5.76 times"
     source: README.md
     hardware: unknown
     precision: unknown
-    scale: "236B(활성 21B)"
-    step_definition: "DeepSeek 67B 대비"
+    scale: "236B (21B active)"
+    step_definition: "vs DeepSeek 67B"
     value: 5.76
     unit: x
     normalized: null
@@ -19,7 +19,7 @@ speed_claims:
 techniques:
   - id: mla-latent-kv-compression
     new: false
-    name: K/V 를 저랭크 잠재 벡터로 압축해 캐시하고 RoPE 는 분리된 작은 차원으로(Multi-head Latent Attention)
+    name: Compress K/V into low-rank latent vectors for caching, with RoPE in a separate small dimension (Multi-head Latent Attention)
     category: kv-cache
     bottlenecks: [kv-cache-memory, memory-bandwidth]
     evidence:
@@ -28,9 +28,9 @@ techniques:
       - path: https://arxiv.org/abs/2405.04434
         symbol: "Multi-head Latent Attention"
     excerpt: null
-    effect: {claim: "KV 캐시 93.3% 감소, 처리량 5.76배", source: README.md, conditions: "67B 대비"}
+    effect: {claim: "93.3% smaller KV cache, 5.76x throughput", source: README.md, conditions: "vs 67B"}
     pitfalls: []
-    training_use: "긴 롤아웃 생성 시 KV 메모리를 줄여 배치를 키운다."
+    training_use: "Reduce KV memory for long rollout generation to enlarge batches."
 verification: []
 benchmark_method: []
 anti_patterns: []

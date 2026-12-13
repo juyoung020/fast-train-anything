@@ -4,12 +4,12 @@ commit: 4180d5fd07beec92575f7d051a1dc043768d9fb8
 analyzed: 2026-12-12
 domains: [black-box-optimization, surrogate-uq]
 relevance: core
-summary: Meta의 적응형 실험 플랫폼(BoTorch 기반 베이지안 최적화). Sobol 준무작위 초기화→GP BO 생성 전략 자동 선택, 학습곡선 기반 조기 종료(백분위·안정성 게이트·패턴스), 과거 실험 재생으로 조기 종료 안전성·절감량 추정, 실험 간 전이학습, 오케스트레이터의 동시 실행 상한까지 HPO 운영 전체를 다룬다.
+summary: Meta's adaptive experimentation platform (Bayesian optimization on BoTorch). Covers full HPO operations, including automatic generation-strategy selection (Sobol quasi-random init → GP BO), learning-curve early stopping (percentile, stability gate, patience), replay of past experiments to estimate early-stopping safety and savings, cross-experiment transfer learning, and orchestrator concurrency limits.
 speed_claims: []
 techniques:
   - id: space-filling-initial-design
     new: false
-    name: Sobol 초기 시행 수 규칙(2×파라미터 수, 총 예산의 1/5 이하, 최소 5) 후 GP BO 로 전환
+    name: Sobol initial-trial rule (2× parameter count, at most 1/5 of total budget, minimum 5), then switch to GP BO
     category: hyperparameter-optimization
     bottlenecks: [sample-efficiency]
     evidence:
@@ -23,12 +23,12 @@ techniques:
       return max(ret, 5)
     effect: null
     pitfalls:
-      - "배치 시행이면 초기화 1회. 이미 완료된 초기 시행 수만큼 차감 가능"
-      - "고차원은 SAASBO(희소 축 사전분포) 옵션"
-    training_use: 학습 시행 예산 N 이 정해졌을 때 탐색/활용 비율을 규칙으로 정한다.
+      - "Batch trials get one init round. Already completed initial trials can be subtracted"
+      - "SAASBO (sparse axis-aligned prior) option for high dimensions"
+    training_use: Set the explore/exploit ratio by rule once the training-trial budget N is fixed.
   - id: learning-curve-percentile-early-stopping
     new: false
-    name: 학습곡선 백분위 조기 종료 — min_progression·min_curves 충족 후 같은 진행도에서 하위 p% 시행 중단, patience 창·상위 보호
+    name: Learning-curve percentile early stopping — after min_progression/min_curves are met, stop bottom p% trials at the same progression, with patience window and top protection
     category: hyperparameter-optimization
     bottlenecks: [wallclock-eval-cost, gpu-idle]
     evidence:
@@ -39,13 +39,13 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "진행도 축 정렬(_prepare_aligned_data) — 시행마다 보고 스텝이 다르면 보간해 비교"
-      - "patience 는 min_progression 이하여야 함(검사로 강제)"
-      - "안정성 게이트판: 상위 k·최근 최고 시행은 보호하고 곡선이 평평한 것만 중단"
-    training_use: RL 평가 곡선을 주기적으로 보고해 같은 스텝 기준 하위 절반 설정을 끊어 남는 GPU 를 새 시행에 준다.
+      - "Progression axis alignment (_prepare_aligned_data) — interpolate to compare when trials report at different steps"
+      - "patience must be <= min_progression (enforced by check)"
+      - "Stability-gate variant: protects top-k and recent best trials, stops only flat curves"
+    training_use: Periodically report RL eval curves and cut the bottom half of configs at the same step, giving freed GPUs to new trials.
   - id: early-stopping-replay-audit
     new: false
-    name: 과거 실험 데이터를 재생해 '최고 시행이 조기 종료됐을지'와 절감량을 사전 추정
+    name: Replay past experiment data to estimate in advance 'would the best trial have been stopped early' and the savings
     category: verification
     bottlenecks: [correctness-risk, wallclock-eval-cost]
     evidence:
@@ -56,11 +56,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "늦게 피는 설정(초반 부진 후 역전)을 잘라내는지 이 검사로 확인 — 위험하면 임계값 낮추기"
-    training_use: 조기 종료 규칙을 실제 HPO 에 켜기 전에 과거 학습 로그로 '최고 모델을 죽였을지' 검사(늦게 피는 정책 보호).
+      - "Use this check to see whether late bloomers (slow start, later overtake) get cut — lower the threshold if risky"
+    training_use: Before enabling early-stopping rules in real HPO, check against past training logs whether they would have killed the best model (protect late-blooming policies).
   - id: warm-start-hpo-from-previous-trials
     new: false
-    name: 관련 과거 실험 데이터로 다중 과제 GP 를 학습하는 전이학습 어댑터(과제 선택 교차검증 포함)
+    name: Transfer-learning adapter training a multi-task GP on related past experiment data (with task-selection cross-validation)
     category: warm-start-continuation
     bottlenecks: [sample-efficiency]
     evidence:
@@ -71,17 +71,17 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "관련 없는 과거 과제는 오히려 해로움 — 교차검증으로 과제 선택"
-    training_use: 비슷한 환경·모델의 지난 HPO 결과로 새 HPO 의 초기 시행을 줄인다.
+      - "Unrelated past tasks actually hurt — select tasks via cross-validation"
+    training_use: Use past HPO results on similar envs/models to cut initial trials in a new HPO.
 verification:
   - kind: unit
     path: ax/early_stopping/tests
-    desc: 조기 종료 전략·시뮬레이션 단위 테스트
+    desc: Unit tests for early-stopping strategies and simulation
   - kind: other
     path: ax/benchmark/problems/surrogate/lcbench/early_stopping.py
-    desc: LCBench 대리 벤치마크로 조기 종료 성능 평가
+    desc: Evaluates early-stopping performance on the LCBench surrogate benchmark
 benchmark_method:
-  - "ax/benchmark — 대리 문제(LCBench 등)로 생성 전략·조기 종료를 반복 평가"
+  - "ax/benchmark — repeatedly evaluates generation strategies and early stopping on surrogate problems (LCBench etc.)"
 anti_patterns: []
 notes:
-  - "생성 단계마다 max_parallelism(동시 시행 상한)을 두어 BO 모델이 너무 오래된 데이터로 많은 제안을 하지 않게 함"
+  - "Each generation step has max_parallelism (concurrent trial cap) so the BO model does not make many proposals from stale data"

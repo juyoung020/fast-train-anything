@@ -1,22 +1,22 @@
-# OpenMDAO/OpenMDAO — 다분야 설계 최적화 프레임워크 (relevance: partial)
+# OpenMDAO/OpenMDAO — multidisciplinary design optimization framework (relevance: partial)
 
-## 개요
-컴포넌트 그래프를 만들고, 각 컴포넌트의 해석적 편미분을 통합 미분 방정식으로 엮어 총미분을 낸다. 속도 수치는 없다.
+## Overview
+Builds a component graph and combines each component's analytic partial derivatives with a unified derivative equation to produce total derivatives. No speed numbers.
 
-## 기법
-1. **희소성 자동 탐지와 색칠** (`openmdao/utils/coloring.py`): 무작위 섭동(1e-9)으로 전체 Jacobian을 3장 만들고, tol=1e-25로 0을 판정해 희소 패턴을 얻는다. 그 패턴으로 순방향, 역방향, 양방향(MNCO) 색칠을 한다. 풀이 수가 5 % 이상 줄지 않으면 색칠을 끈다(`_pct_improvement_good`). 함정: 무작위 점에서 우연히 나온 0을 구조적 0으로 오인할 수 있다. 이를 tol 스윕 옵션으로 완화한다.
-2. **관련성 가지치기** (`openmdao/utils/relevance.py`): 지금의 미분 시드(설계변수 → 응답)와 무관한 시스템은 그래프 도달성으로 판정해 선형 풀이에서 뺀다. 결과는 (모델, wrt, of) 키로 캐시한다.
-3. **JAX 컴포넌트 자동 jit** (`jax_utils.py`): compute 소스를 AST로 분석해 정적 self 속성을 뽑아 jit 정적 인자로 넘기고, np를 jnp로 바꾼다. 단, reshape처럼 정적 인자가 필요한 연산은 제외한다.
+## Techniques
+1. **Automatic sparsity detection and coloring** (`openmdao/utils/coloring.py`): builds 3 full Jacobians with random perturbations (1e-9) and judges zeros with tol=1e-25 to get the sparsity pattern. With that pattern, coloring is done forward, reverse and bidirectional (MNCO). If the number of solves does not drop by 5 % or more, coloring is turned off (`_pct_improvement_good`). Pitfall: a zero that appears by chance at a random point can be mistaken for a structural zero. This is mitigated with a tol sweep option.
+2. **Relevance pruning** (`openmdao/utils/relevance.py`): systems unrelated to the current derivative seeds (design variables → responses) are determined by graph reachability and removed from the linear solve. Results are cached under a (model, wrt, of) key.
+3. **Automatic jit of JAX components** (`jax_utils.py`): analyzes the compute source as an AST, extracts static self attributes and passes them as jit static arguments, and replaces np with jnp. Operations that need static arguments, such as reshape, are excluded.
 
-## 검증
-- `check_partials`와 `check_totals`로 해석 편미분을 FD나 복소수 스텝 결과와 대조한다.
+## Verification
+- Compares analytic partial derivatives with FD or complex-step results using `check_partials` and `check_totals`.
 
-## 학습에 쓰는 법
-- 시스템 식별이나 미분 가능 시뮬의 Jacobian은 희소성을 자동 탐지하고 색칠해서 패스 수를 줄인다. 이득이 작으면 끈다.
-- 다중 출력 모델에서는 기울기에 관련 없는 하위 계산을 건너뛴다.
-- 환경 설정값은 자동으로 static으로 분리해 재컴파일을 막는다.
+## Use in training
+- For Jacobians of system identification or differentiable simulation, automatically detect sparsity and color to reduce the number of passes. Turn it off if the gain is small.
+- In multi-output models, skip sub-computations unrelated to the gradient.
+- Separate environment settings automatically as static to prevent recompilation.
 
-## 출처
+## Sources
 - https://github.com/OpenMDAO/OpenMDAO/blob/3cd7292f29081a26a671665c567658deaf98a5ed/openmdao/utils/coloring.py
 - https://github.com/OpenMDAO/OpenMDAO/blob/3cd7292f29081a26a671665c567658deaf98a5ed/openmdao/utils/relevance.py
 - https://github.com/OpenMDAO/OpenMDAO/blob/3cd7292f29081a26a671665c567658deaf98a5ed/openmdao/utils/jax_utils.py

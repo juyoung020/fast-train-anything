@@ -1,20 +1,20 @@
-# log2(행 길이)를 템플릿 인자로 받아 WARP_ITERATIONS·WARP_BATCH·벡터 폭을 컴파일 상수로 정하고 행 전체를 워프의 레지스터 배열에 올… (`register-resident-row-softmax`)
+# Take log2(row length) as a template arg to fix WARP_ITERATIONS, WARP_BATCH and vector width at compile time and keep the whole row in warp registers (`register-resident-row-softmax`)
 
-- 분류: `registers-occupancy`
-- 병목: `memory-bandwidth`, `memory-roundtrip`
-- 사용 저장소: 1개
+- Category: `registers-occupancy`
+- Bottleneck: `memory-bandwidth`, `memory-roundtrip`
+- Repositories: 1
 
-다른 이름: log2(행 길이)를 템플릿 인자로 받아 WARP_ITERATIONS·WARP_BATCH·벡터 폭을 컴파일 상수로 정하고 행 전체를 워프의 레지스터 배열에 올려 scale·마스크·max·sum·정규화를 한 번 읽기로
+Also known as: Take log2(row length) as a template arg so WARP_ITERATIONS, WARP_BATCH and vector width are compile-time constants; hold the whole row in a warp register array to do scale, mask, max, sum and normalize in one read
 
-## 사례
+## Cases
 
 ### [EleutherAI/gpt-neox](../../analyses/EleutherAI__gpt-neox.md)
 
-- 근거: [megatron/fused_kernels/scaled_upper_triang_masked_softmax.h · scaled_upper_triang_masked_softmax_warp_forward<input_t, output_t, acc_t, log2_elements>](https://github.com/EleutherAI/gpt-neox/blob/4b7d32bb7f6b96ce3ff6014b83a174a4448043d4/megatron/fused_kernels/scaled_upper_triang_masked_softmax.h)
-- 학습에 쓰는 법: 행 길이가 작고 고정된 축소(행동 logit softmax, 소형 어텐션)는 행을 레지스터에 올리는 워프-당-행 커널로.
-- 함정: 행 길이 상한(2048 등)마다 커널 인스턴스를 만든다 — 길면 레지스터 스필.
-- 함정: 짧은 행은 워프 하나가 2행(WARP_BATCH=2) 처리해 유휴 레인 줄임.
-- 함정: causal 마스크 밖 원소는 로드하지 않고 -inf로 채움(local_seq 경계).
+- Evidence: [megatron/fused_kernels/scaled_upper_triang_masked_softmax.h · scaled_upper_triang_masked_softmax_warp_forward<input_t, output_t, acc_t, log2_elements>](https://github.com/EleutherAI/gpt-neox/blob/4b7d32bb7f6b96ce3ff6014b83a174a4448043d4/megatron/fused_kernels/scaled_upper_triang_masked_softmax.h)
+- Use in training: For small fixed-length row reductions (action-logit softmax, small attention), use a warp-per-row kernel holding the row in registers.
+- Pitfalls: one kernel instance per row-length cap (2048 etc.) — long rows spill registers.
+- Pitfalls: for short rows one warp handles 2 rows (WARP_BATCH=2) to cut idle lanes.
+- Pitfalls: elements outside the causal mask are not loaded but filled with -inf (local_seq bound).
 
 ```
 constexpr int next_power_of_two = 1 << log2_elements;

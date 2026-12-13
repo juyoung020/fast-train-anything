@@ -1,17 +1,19 @@
-# GPU 에서 대칭 절반 쌍을 순환 오프셋으로 스레드 균등 분배 + 공유메모리 교환 (`cyclic-half-sweep-gpu`)
+# On GPU, distribute symmetric half pairs evenly across threads via cyclic offsets + shared-memory exchange (`cyclic-half-sweep-gpu`)
 
-- 분류: `kernel-structure`
-- 병목: `branch-divergence`, `compute-bound`, `load-imbalance`
-- 사용 저장소: 1개
+- Category: `kernel-structure`
+- Bottleneck: `branch-divergence`, `compute-bound`, `load-imbalance`
+- Repositories: 1
 
-## 사례
+Also known as: On the GPU, distribute symmetric half-pairs evenly across threads with a cyclic offset + shared-memory exchange
+
+## Cases
 
 ### [trixi-framework/Trixi.jl](../../analyses/trixi-framework__Trixi.jl.md)
 
-- 근거: [src/solvers/dgsem_p4est/dg_3d_gpu.jl · flux_differencing_KAkernel!(…, ::HalfSweep, …)](https://github.com/trixi-framework/Trixi.jl/blob/a86977aa32c6f896f71bb960e0736ed5a9c3220e/src/solvers/dgsem_p4est/dg_3d_gpu.jl)
-- 학습에 쓰는 법: 개체 내부 쌍 계산을 워프/블록에 나눌 때 i<j 삼각 루프 대신 순환 오프셋으로 모든 스레드 반복 수 동일화
-- 함정: 노드 수가 짝수면 대척 쌍을 두 스레드가 공유 → 1/2 가중
-- 함정: 공유메모리 48 KiB(NVIDIA)/64 KiB(AMD), 워크그룹 1024 초과 시 경고 후 FullSweepGlobal 권장(check_flux_differencing_shared_memory)
+- Evidence: [src/solvers/dgsem_p4est/dg_3d_gpu.jl · flux_differencing_KAkernel!(…, ::HalfSweep, …)](https://github.com/trixi-framework/Trixi.jl/blob/a86977aa32c6f896f71bb960e0736ed5a9c3220e/src/solvers/dgsem_p4est/dg_3d_gpu.jl)
+- Use in training: When splitting within-entity pair computation across warps/blocks, equalize every thread's iteration count with a cyclic offset instead of an i<j triangular loop
+- Pitfalls: If the node count is even, an antipodal pair is shared by two threads -> weight 1/2
+- Pitfalls: Shared memory 48 KiB (NVIDIA)/64 KiB (AMD), warn if workgroup exceeds 1024 and recommend FullSweepGlobal (check_flux_differencing_shared_memory)
 
 ```
 KernelAbstractions.Extras.@unroll for offset in 1:half_nnodes

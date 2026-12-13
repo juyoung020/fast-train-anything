@@ -1,17 +1,19 @@
-# 2비트 가중치 풀기 비용을 여러 활성 행에 나눠 쓰는 '활성 병렬' vs 여러 가중치 행을 한 호출에 처리하는 '가중치 병렬'을 배치 크기로 선택 (`weight-vs-activation-parallel-unpack`)
+# Choose by batch size between activation-parallel (amortize 2-bit weight unpacking over many activation rows) and weight-parallel (many weight rows per call) (`weight-vs-activation-parallel-unpack`)
 
-- 분류: `cache-blocking`
-- 병목: `cache-miss`, `instruction-throughput`
-- 사용 저장소: 1개
+- Category: `cache-blocking`
+- Bottleneck: `cache-miss`, `instruction-throughput`
+- Repositories: 1
 
-## 사례
+Also known as: Choose by batch size between 'activation parallel', which spreads the 2-bit weight unpacking cost across several activation rows, and 'weight parallel', which handles several weight rows in one call
+
+## Cases
 
 ### [microsoft/BitNet](../../analyses/microsoft__BitNet.md)
 
-- 근거: [src/ggml-bitnet-mad.cpp · ACT_PARALLEL](https://github.com/microsoft/BitNet/blob/0b341e582afbf9e1011f24744b554c96a3477eb5/src/ggml-bitnet-mad.cpp), [src/README.md · Weight & Activation Parallelism](https://github.com/microsoft/BitNet/blob/0b341e582afbf9e1011f24744b554c96a3477eb5/src/README.md)
-- 효과: claim: 2048³ GEMM 173.2ms → 93.3ms (활성 병렬); source: src/README.md; conditions: AMD EPYC 7V13 1스레드
-- 학습에 쓰는 법: 풀기(디코드) 비용이 있는 압축 가중치는 배치 축으로 재사용해 상각
-- 함정: 배치 1(GEMV)에서는 가중치 병렬이 더 빠름 — 기본값(활성 병렬)이 모든 경우 최선은 아님
+- Evidence: [src/ggml-bitnet-mad.cpp · ACT_PARALLEL](https://github.com/microsoft/BitNet/blob/0b341e582afbf9e1011f24744b554c96a3477eb5/src/ggml-bitnet-mad.cpp), [src/README.md · Weight & Activation Parallelism](https://github.com/microsoft/BitNet/blob/0b341e582afbf9e1011f24744b554c96a3477eb5/src/README.md)
+- Effect: claim: 2048³ GEMM 173.2ms -> 93.3ms (activation parallel); source: src/README.md; conditions: AMD EPYC 7V13 1 thread
+- Use in training: Amortize the decode cost of compressed weights by reusing them along the batch axis
+- Pitfalls: At batch 1 (GEMV) weight parallel is faster - the default (activation parallel) is not best in every case
 
 ```
 #define ROW_BLOCK_SIZE 4

@@ -1,14 +1,16 @@
-# 재귀적 벡터 절반·거리 두 배(reduce-scatter) + 역순 all-gather 로 2·lg(P) 단계만에 all-reduce (`halving-doubling-allreduce`)
+# Recursive vector halving and distance doubling (reduce-scatter) + reverse all-gather: all-reduce in 2·lg(P) steps (`halving-doubling-allreduce`)
 
-- 분류: `algo-selection`
-- 병목: `communication`, `latency-bound`
-- 사용 저장소: 1개
+- Category: `algo-selection`
+- Bottleneck: `communication`, `latency-bound`
+- Repositories: 1
 
-## 사례
+Also known as: all-reduce in 2 x lg(P) steps by recursive vector halving and distance doubling (reduce-scatter) + a reverse-order all-gather
+
+## Cases
 
 ### [pytorch/gloo](../../analyses/pytorch__gloo.md)
 
-- 근거: [docs/algorithms.md · allreduce_halving_doubling](https://github.com/pytorch/gloo/blob/f516f7802acd854a69deea3dd91639709384d890/docs/algorithms.md), [gloo/allreduce_halving_doubling.h · AllreduceHalvingDoubling](https://github.com/pytorch/gloo/blob/f516f7802acd854a69deea3dd91639709384d890/gloo/allreduce_halving_doubling.h)
-- 학습에 쓰는 법: 고지연 망(TCP)에서는 단계 수가 적은 halving-doubling, 저지연 고대역에서는 링
-- 함정: P 가 2의 거듭제곱이 아니면 블록 처리 추가 필요
+- Evidence: [docs/algorithms.md · allreduce_halving_doubling](https://github.com/pytorch/gloo/blob/f516f7802acd854a69deea3dd91639709384d890/docs/algorithms.md), [gloo/allreduce_halving_doubling.h · AllreduceHalvingDoubling](https://github.com/pytorch/gloo/blob/f516f7802acd854a69deea3dd91639709384d890/gloo/allreduce_halving_doubling.h)
+- Use in training: Halving-doubling, with fewer steps, on high-latency networks (TCP) and the ring on low-latency high-bandwidth ones
+- Pitfalls: If P is not a power of two, extra block handling is needed
 

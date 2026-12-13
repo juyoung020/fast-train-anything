@@ -4,12 +4,12 @@ commit: a0266d0646083cad2a2e7ed101f3a0ec4d4c53a9
 analyzed: 2026-12-12
 domains: [data-loading]
 relevance: partial
-summary: torchdata 의 nodes API(DataLoader 대체용 조합형 반복자 그래프). ParallelMapper 가 스레드·프로세스를 선택(자유 스레드 파이썬 대비)하고 BoundedSemaphore 로 동시 작업 수(기본 2x워커)를 제한, in_order=False 로 순서 대기를 없애며, pin-memory 스레드는 torch 스레드를 1 로 묶고, 노드마다 상태 스냅샷으로 중간 재개를 지원한다.
+summary: torchdata nodes API (composable iterator graph replacing DataLoader). ParallelMapper chooses threads or processes (vs free-threaded Python) and limits concurrent tasks with a BoundedSemaphore (default 2x workers), removes order waiting with in_order=False, the pin-memory thread pins torch threads to 1, and per-node state snapshots support mid-stream resume.
 speed_claims: []
 techniques:
   - id: thread-or-process-mapper
     new: false
-    name: 변환 함수 병렬을 thread/process 중 선택 — GIL 을 푸는 연산(디코딩·torch)·자유 스레드 파이썬이면 스레드로 직렬화 비용 제거
+    name: Choose thread/process for transform-function parallelism - for GIL-releasing ops (decoding, torch) or free-threaded Python, threads remove serialization cost
     category: thread-sync-reduction
     bottlenecks: [serialization, python-overhead, preprocessing-cost]
     evidence:
@@ -21,11 +21,11 @@ techniques:
       self._sem = threading.BoundedSemaphore(value=self._max_tasks)
     effect: null
     pitfalls:
-      - 순수 파이썬 연산은 GIL 때문에 스레드로 빨라지지 않음(프로세스 선택)
-    training_use: 관측 디코딩·증강이 numpy/torch 처럼 GIL 을 푸는 연산이면 프로세스 대신 스레드 워커로 pickle 비용 제거
+      - Pure-Python ops do not speed up with threads because of the GIL (choose processes)
+    training_use: If observation decoding and augmentation are GIL-releasing ops like numpy/torch, remove pickle cost with thread workers instead of processes
   - id: bounded-inflight-semaphore
     new: false
-    name: 진행 중 작업 수를 세마포어로 상한(기본 2x워커) — 메모리 폭주와 큐 대기 방지
+    name: Cap the number of in-flight tasks with a semaphore (default 2x workers) - prevents memory blowup and queue waiting
     category: thread-sync-reduction
     bottlenecks: [memory-capacity, thread-oversubscription]
     evidence:
@@ -35,10 +35,10 @@ techniques:
         symbol: _pin_memory_loop(semaphore)
     effect: null
     pitfalls: []
-    training_use: 비동기 env 스텝·데이터 작업 발행 수를 상한으로 묶어 메모리와 지연을 안정시킨다
+    training_use: Bound the number of async env-step and data tasks issued to stabilize memory and latency
   - id: unordered-output-option
     new: false
-    name: in_order=False 면 먼저 끝난 결과를 바로 내보내 느린 표본(꼬리)이 뒤 표본을 막지 않게, True 면 정렬 스레드가 사전 버퍼로 순서 복원
+    name: With in_order=False emit finished results immediately so slow samples (the tail) do not block later ones; with True a sorting thread restores order through a pre-buffer
     category: scheduling-batching
     bottlenecks: [tail-latency, straggler]
     evidence:
@@ -53,11 +53,11 @@ techniques:
           out_q.put((buffer.pop(cur_idx), cur_idx), block=False); cur_idx += 1
     effect: null
     pitfalls:
-      - 순서 무관 모드는 재현성이 깨짐(재개 시 정확히 같은 순서 아님)
-    training_use: 비동기 액터에서 먼저 끝난 env 결과부터 처리(꼬리 지연 제거)
+      - Order-agnostic mode breaks reproducibility (resume does not give exactly the same order)
+    training_use: In async actors, process env results in the order they finish (removes tail latency)
   - id: pin-memory-single-thread
     new: false
-    name: pin-memory 복사 스레드는 torch.set_num_threads(1) 로 묶어 CPU 코어를 독점하지 않게
+    name: The pin-memory copy thread is pinned with torch.set_num_threads(1) so it does not monopolize CPU cores
     category: thread-sync-reduction
     bottlenecks: [thread-oversubscription, pcie-transfer]
     evidence:
@@ -69,10 +69,10 @@ techniques:
       torch.set_num_threads(1)
     effect: null
     pitfalls: []
-    training_use: 핀 메모리 스테이징 스레드 하나 + non_blocking H2D, 보조 스레드의 intra-op 스레드 수는 1
+    training_use: One pinned-memory staging thread + non_blocking H2D, with helper-thread intra-op thread count of 1
   - id: checkpointable-loader-state
     new: false
-    name: 반복자 노드마다 상태 스냅샷(단조 인덱스 버전)을 저장해 데이터 로더를 중간부터 재개
+    name: Save a state snapshot (monotonic index version) per iterator node to resume the data loader from the middle
     category: data-pipeline
     bottlenecks: [correctness-risk]
     evidence:
@@ -82,13 +82,13 @@ techniques:
         symbol: snapshot_frequency / MonotonicIndex
     effect: null
     pitfalls:
-      - 스냅샷 빈도(snapshot_frequency)가 높으면 비용, 낮으면 재개 시 재처리 표본 증가
-    training_use: 긴 학습 중단·재개 시 데이터 위치까지 복원
+      - A high snapshot_frequency costs more, a low one increases reprocessed samples on resume
+    training_use: On long-training interruption and resume, restore down to the data position
 verification:
   - kind: unit
     path: test/nodes
-    desc: 노드별 단위 시험(추정)
+    desc: Per-node unit tests (inferred)
 benchmark_method: []
 anti_patterns: []
 notes:
-  - 예전 datapipes 는 폐기, nodes 가 현재 방향
+  - The old datapipes is deprecated, nodes is the current direction

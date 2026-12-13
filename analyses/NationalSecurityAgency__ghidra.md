@@ -1,5 +1,5 @@
-# NationalSecurityAgency/ghidra 분석
+# NationalSecurityAgency/ghidra analysis
 
-- 저장소: https://github.com/NationalSecurityAgency/ghidra (`89a3e1f6f0cf3749f0e894f9dd4cce771955dde7`)
-- 관련도: `none` (`reverse-engineering`)
-- 요약: 바이너리 역공학을 위한 Java/C++ SRE 프레임워크([`README.md`](https://github.com/NationalSecurityAgency/ghidra/blob/89a3e1f6f0cf3749f0e894f9dd4cce771955dde7/README.md))로, 시뮬레이션·학습·수치계산 고속화와 직접 관련이 없어 심층 분석에서 제외함.
+- Repository: https://github.com/NationalSecurityAgency/ghidra (`89a3e1f6f0cf3749f0e894f9dd4cce771955dde7`)
+- Relevance: `none` (`reverse-engineering`)
+- Summary: a Java/C++ SRE framework for binary reverse engineering ([`README.md`](https://github.com/NationalSecurityAgency/ghidra/blob/89a3e1f6f0cf3749f0e894f9dd4cce771955dde7/README.md)); it is not directly related to speeding up simulation, training or numerical computation, so it was excluded from the in-depth analysis.

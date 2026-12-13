@@ -4,12 +4,12 @@ commit: e9594ce1c732d97440f0332fdc43170a2294dbfa
 analyzed: 2026-12-12
 domains: [gpu-kernels, llm-training]
 relevance: core
-summary: Mamba/Mamba-2 SSM 공식 구현. 선형 순환 h_t = a_t·h_{t-1} + b_t 를 (a,b) 결합 연산의 병렬 스캔으로 바꿔 상태를 HBM 에 쓰지 않고 SRAM/레지스터에서 처리하는 CUDA 선택적 스캔 커널(청크 간 접두 이월), Mamba-2 는 청크 내 행렬곱 + 청크 간 상태 전달(SSD) 을 Triton 5단 커널로.
+summary: Official implementation of the Mamba/Mamba-2 SSM. A CUDA selective-scan kernel (prefix carry across chunks) that turns the linear recurrence h_t = a_t·h_{t-1} + b_t into a parallel scan of the (a,b) combine operation and processes state in SRAM/registers without writing it to HBM, and for Mamba-2 chunk-internal matmul + inter-chunk state passing (SSD) as a 5-stage Triton kernel.
 speed_claims: []
 techniques:
   - id: associative-scan-linear-recurrence
     new: false
-    name: 선형 순환을 (a,b)∘(a',b') = (a'a, a'b + b') 결합 연산의 블록 병렬 스캔으로(cub::BlockScan WARP_SCANS)
+    name: Turn the linear recurrence into a block-parallel scan of the combine operation (a,b)∘(a',b') = (a'a, a'b + b') (cub::BlockScan WARP_SCANS)
     category: algo-selection
     bottlenecks: [iteration-count, latency-bound]
     evidence:
@@ -24,12 +24,12 @@ techniques:
       thread_data[i] = make_float2(exp2f(delta_vals[r][i] * A_val[r]), B_val * delta * u);   // a = exp(ΔA), b = ΔBu
     effect: null
     pitfalls:
-      - 결합 순서가 바뀌어 순차 계산과 비트 동일하지 않음 — 허용오차 비교
-      - a 가 매우 작거나 큰 곱이 누적되면 언더/오버플로 → exp 지수 영역에서 처리
-    training_use: GAE·할인 리턴·선형 동역학 롤아웃 같은 시간축 순환을 순차 루프 대신 병렬 스캔으로(시간 길이 T 에 대해 깊이 log T)
+      - The combine order changes so results are not bit-identical to sequential computation - compare with a tolerance
+      - If very small or large a products accumulate, underflow/overflow - handle in the exp exponent domain
+    training_use: Turn time-axis recurrences such as GAE, discounted returns and linear-dynamics rollouts into a parallel scan instead of a sequential loop (depth log T for time length T)
   - id: chunk-carry-prefix
     new: false
-    name: 긴 시퀀스를 청크(kNThreads*kNItems) 로 나눠 블록 스캔하고 청크 끝 접두값을 smem 에 이월(prefix callback)
+    name: Split a long sequence into chunks (kNThreads*kNItems), block-scan them and carry the chunk-end prefix value in smem (prefix callback)
     category: kernel-structure
     bottlenecks: [memory-roundtrip, memory-capacity]
     evidence:
@@ -41,10 +41,10 @@ techniques:
         running_prefix = chunk > 0 && threadIdx.x % 32 == 0 ? smem_running_prefix[state_idx + r * MAX_DSTATE] : make_float2(1.f, 0.f);
     effect: null
     pitfalls: []
-    training_use: 블록 하나가 한 시퀀스를 끝까지 책임지며 청크 경계 상태만 smem 에 들고 가면 중간 상태 HBM 쓰기 0
+    training_use: When one block is responsible for a whole sequence and carries only chunk-boundary state in smem, intermediate-state HBM writes are 0
   - id: recompute-in-backward
     new: false
-    name: 순방향에서 중간 상태 h 를 저장하지 않고 역전파에서 재계산(역방향 스캔 reverse_scan.cuh)
+    name: Do not store the intermediate state h in the forward pass and recompute it in backward (reverse scan reverse_scan.cuh)
     category: memory-saving
     bottlenecks: [activation-memory]
     evidence:
@@ -55,10 +55,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: (B,L,D,N) 크기 상태 텐서를 저장하지 않아 메모리 N 배 절감
+    training_use: Not storing the (B,L,D,N)-sized state tensor saves N-fold memory
   - id: blocked-to-striped-exchange
     new: false
-    name: cub BlockLoad WARP_TRANSPOSE + 길이가 맞으면 벡터 직접 IO(kDirectIO)
+    name: cub BlockLoad WARP_TRANSPOSE + direct vector IO when lengths match (kDirectIO)
     category: memory-layout
     bottlenecks: [uncoalesced-access]
     evidence:
@@ -69,10 +69,10 @@ techniques:
       using BlockLoadT = cub::BlockLoad<input_t, kNThreads, kNItems, cub::BLOCK_LOAD_WARP_TRANSPOSE>;
     effect: null
     pitfalls: []
-    training_use: 스레드당 연속 항목(kNItems) 스캔을 위해 coalesced 로드 후 워프 전치
+    training_use: A coalesced load followed by a warp transpose for scanning contiguous items per thread (kNItems)
   - id: compile-time-branching
     new: false
-    name: BOOL_SWITCH 로 짝수 길이·가변 B/C·복소수·z 유무를 템플릿 인스턴스로 분기 제거
+    name: Remove branches by lifting even length, variable B/C, complex numbers and presence of z into template instances with BOOL_SWITCH
     category: divergence
     bottlenecks: [branch-divergence, register-pressure]
     evidence:
@@ -81,11 +81,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - 조합 폭발로 컴파일 시간·바이너리 증가(dtype 별 .cu 분할)
-    training_use: 런타임 플래그를 템플릿 bool 로 올려 핫루프 분기를 없앤다
+      - Combination explosion increases compile time and binary size (.cu split per dtype)
+    training_use: Lift run-time flags to template bools to remove hot-loop branches
   - id: chunkwise-parallel-recurrence
     new: false
-    name: Mamba-2 SSD — 청크 내부는 행렬곱(텐서코어), 청크 간 상태만 순차 전달하는 5단 분해(cumsum→chunk_state→state_passing→bmm→chunk_scan)
+    name: Mamba-2 SSD - a 5-stage decomposition with matmul (tensor cores) inside chunks and only inter-chunk state passed sequentially (cumsum->chunk_state->state_passing->bmm->chunk_scan)
     category: algo-selection
     bottlenecks: [tensor-core-underuse, iteration-count]
     evidence:
@@ -96,11 +96,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - 청크 크기는 텐서코어 효율(크게)과 청크 내 O(C^2) 비용(작게)의 절충
-    training_use: 순환을 "청크 내 병렬 행렬곱 + 청크 간 짧은 순차" 로 바꾸면 스캔보다 텐서코어를 쓸 수 있음
+      - The chunk size trades off tensor-core efficiency (large) against the O(C^2) cost within a chunk (small)
+    training_use: Turning the recurrence into "parallel matmul within chunks + short sequential across chunks" lets tensor cores be used rather than a scan
   - id: online-softmax-flash-tiling
     new: false
-    name: exp 대신 exp2f — A 에 log2e 를 미리 곱함
+    name: exp2f instead of exp - pre-multiply A by log2e
     category: precision
     bottlenecks: [instruction-throughput]
     evidence:
@@ -110,12 +110,12 @@ techniques:
       // Multiply the real part of A with LOG2E so we can use exp2f instead of expf.
     effect: null
     pitfalls: []
-    training_use: 반복 exp 는 상수 접기 후 exp2f(MUFU.EX2 한 명령)
+    training_use: Fold constants for repeated exp and use exp2f (one MUFU.EX2 instruction)
 verification:
   - kind: reference-parity
     path: tests/ops/test_selective_scan.py
-    desc: 순차 참조 구현(selective_scan_ref)과 순방향·기울기 비교
+    desc: Compare forward and gradients against the sequential reference implementation (selective_scan_ref)
 benchmark_method: []
 anti_patterns: []
 notes:
-  - softplus 는 x<=20 일 때만 log1p(exp(x)) 계산(오버플로 방지)
+  - softplus is computed as log1p(exp(x)) only when x<=20 (overflow prevention)

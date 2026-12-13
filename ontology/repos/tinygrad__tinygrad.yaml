@@ -4,12 +4,12 @@ commit: 2fd7d3f80f6e58c9a7c04510e8c499c2cb12305d
 analyzed: 2026-12-12
 domains: [ml-framework, ml-compiler, gpu-kernels]
 relevance: core
-summary: 작은 코드베이스의 텐서 컴파일러. 지연 그래프를 커널로 나누고(rangeify), 커널마다 손 규칙(텐서코어 → matvec → 축소 그룹 → upcast 레지스터 타일)을 적용하거나 BEAM 탐색(병렬 컴파일 + 실측 + 조기 중단 + L2 비우기 + 디스크 캐시)으로 최적 옵션을 고르며, TinyJit 이 두 번째 호출을 캡처해 재생하고 메모리 계획기가 버퍼를 장치별 아레나 하나로 접는다.
+summary: A tensor compiler with a small codebase. Splits the lazy graph into kernels (rangeify) and either applies hand rules per kernel (tensor core -> matvec -> reduction group -> upcast register tile) or picks the best options by BEAM search (parallel compilation + measurement + early stopping + L2 flush + disk cache), while TinyJit captures and replays the second call and a memory planner folds buffers into one arena per device.
 speed_claims: []
 techniques:
   - id: measured-beam-search-early-stop
     new: false
-    name: 커널 최적화 동작(upcast·local·TC·padto) 후보를 프로세스 풀에서 병렬 컴파일(10초 타임아웃·uop 3000 상한), 현재 최선의 3배를 넘으면 측정 중단, 연산량이 최소의 1000배인 후보 제거, 개선이 0.01µs 미만이면 종료
+    name: Compile kernel-optimization action candidates (upcast, local, TC, padto) in parallel in a process pool (10 s timeout, uop cap 3000), stop measuring if over 3x the current best, drop candidates with 1000x the minimum compute, and end if improvement is under 0.01us
     category: autotuning
     bottlenecks: [wallclock-eval-cost, developer-time]
     evidence:
@@ -24,13 +24,13 @@ techniques:
       if CACHELEVEL >= 1: diskcache_put("beam_search", key, beam[0][0].applied_opts)
     effect: null
     pitfalls:
-      - 같은 바이너리(lib)가 나온 후보는 seen_libs 로 중복 측정 안 함
-      - 동적 변수는 범위 중간값으로 측정 — 실제 분포와 다르면 최적이 아님
-      - BEAM 은 첫 실행이 매우 느림 — 디스크 캐시 키(ast·장치·폭)로 재사용
-    training_use: 직접 짠 시뮬·학습 커널 자동 튜닝에 병렬 컴파일 + 조기 중단 + 동일 바이너리 제거 + 캐시를 그대로 적용
+      - Candidates producing the same binary (lib) are not measured twice, via seen_libs
+      - Dynamic variables are measured at the midpoint of their range - not optimal if different from the real distribution
+      - BEAM is very slow on the first run - reuse via a disk cache key (ast, device, width)
+    training_use: Apply parallel compilation + early stopping + identical-binary removal + caching directly to auto-tuning of hand-written sim and training kernels
   - id: l2-flush-before-timing
     new: false
-    name: 후보 커널 측정 전 장치 캐시를 무효화(invalidate_caches)해 L2 에 데이터가 남아 생기는 낙관적 측정 방지
+    name: Invalidate the device cache (invalidate_caches) before measuring candidate kernels to prevent optimistic measurement from data remaining in L2
     category: measurement
     bottlenecks: [measurement-error]
     evidence:
@@ -41,11 +41,11 @@ techniques:
       if early_stop is not None and early_stop < min(tms): break
     effect: null
     pitfalls:
-      - 실제 학습 루프에서 입력이 L2 에 남는 경우라면 반대로 비관적 — 사용 상황에 맞춰 선택
-    training_use: 작은 버퍼 커널 비교 시 반복 측정의 L2 적중 효과를 지우고 비교
+      - If inputs do remain in L2 in a real training loop, it is pessimistic instead - choose to match the usage
+    training_use: When comparing small-buffer kernels, erase the L2-hit effect of repeated measurement before comparing
   - id: rule-based-schedule-fallback
     new: false
-    name: 손 규칙 최적화 — 텐서코어 먼저(안 맞으면 패딩), 행렬-벡터는 행당 8스레드·스레드당 4행, 작은 출력 축소는 local 16 그룹, 그 외 upcast 3/4 로 레지스터 타일(최대 32)
+    name: Hand-rule optimization - tensor cores first (padding if not aligned), matrix-vector with 8 threads per row and 4 rows per thread, small output reductions with local group 16, otherwise upcast 3/4 as a register tile (max 32)
     category: codegen
     bottlenecks: [register-pressure, low-occupancy, tensor-core-underuse]
     evidence:
@@ -58,11 +58,11 @@ techniques:
       while resolve(prod(k.full_shape[i] for i in k.upcastable_dims()) >= 1024) and (k.upcast_size() < 32):
     effect: null
     pitfalls:
-      - 마스크된 작은 축(≤7)은 먼저 upcast — 단 이미지 모드에선 남는 전역 작업항목이 OCCUPANCY_FLOOR(4096) 미만이면 생략
-    training_use: 튜닝 없이 쓸 기본 커널 설정 규칙(행렬-벡터 분할·작은 축소 그룹·레지스터 upcast 상한 32)
+      - Small masked axes (<=7) are upcast first - but in image mode skipped if remaining global work items are below OCCUPANCY_FLOOR (4096)
+    training_use: Default kernel-configuration rules to use without tuning (matrix-vector split, small-reduction group, register-upcast cap 32)
   - id: pad-strides-to-alignment
     new: false
-    name: M/N/K 가 텐서코어 크기 배수가 아니면 축을 패딩해 텐서코어 적용(TC_OPT=2), BEAM 에 PADTO 32 동작
+    name: If M/N/K are not multiples of the tensor-core size, pad the axes to apply tensor cores (TC_OPT=2), with a PADTO 32 action in BEAM
     category: tensor-cores
     bottlenecks: [tensor-core-underuse]
     evidence:
@@ -74,10 +74,10 @@ techniques:
       2: allows kernels with M, N, K axes that are not multiples of the tensor core dimensions by applying padding those axes as needed
     effect: null
     pitfalls: []
-    training_use: 정책망 폭이 애매하면 패딩으로 텐서코어 경로 확보
+    training_use: If the policy-network width is awkward, secure the tensor-core path by padding
   - id: cuda-graph-capture
     new: false
-    name: TinyJit — 첫 호출은 일반 실행, 두 번째 호출에서 커널 열을 캡처, 이후는 캡처된 선형 열을 입력 버퍼만 바꿔 재생(장치 그래프로 묶음)
+    name: TinyJit - the first call runs normally, the kernel sequence is captured on the second call, and afterwards the captured linear sequence is replayed with only input buffers swapped (bundled as a device graph)
     category: launch-sync
     bottlenecks: [launch-overhead, python-overhead]
     evidence:
@@ -90,12 +90,12 @@ techniques:
         if DEBUG >= 1: print(f"JIT captured {len(self._exports)} exports with {len(input_buf_uops)} inputs")
     effect: null
     pitfalls:
-      - 두 번째 호출에서 캡처 — 첫 호출의 지연 초기화가 캡처에 섞이지 않게
-      - 텐서가 아닌 반환값은 캡처 불가(_check_no_non_tensor_return)
-    training_use: 학습 스텝 함수를 TinyJit 처럼 '두 번째 호출 캡처'로 만들면 초기화 부작용 없이 그래프화
+      - Capture on the second call - so lazy initialization of the first call does not mix into the capture
+      - Non-tensor return values cannot be captured (_check_no_non_tensor_return)
+    training_use: Making a training-step function 'capture on the second call' like TinyJit turns it into a graph without initialization side effects
   - id: liveness-buffer-reuse
     new: false
-    name: 내부 버퍼 생존 구간 → TLSF 할당기로 장치별 아레나 하나에 하위 할당, 복사 버퍼와 계산 버퍼는 다른 레인(아레나)으로 분리해 거짓 의존 방지
+    name: Internal-buffer lifetimes -> sub-allocate in one arena per device with a TLSF allocator, separating copy buffers and compute buffers into different lanes (arenas) to prevent false dependencies
     category: memory-saving
     bottlenecks: [memory-capacity, gpu-idle]
     evidence:
@@ -108,15 +108,15 @@ techniques:
       print(f"memory reduced from {omem:.2f} MB -> {nmem:.2f} MB ...")
     effect: null
     pitfalls:
-      - 복사 버퍼는 생존 구간을 늘려(buf_hold) 비동기 복사가 끝나기 전 재사용 방지
-    training_use: 비동기 H2D 복사 버퍼를 계산 버퍼와 같은 풀에서 재사용하면 복사-계산이 직렬화됨 — 풀을 분리
+      - Copy buffers extend their lifetime (buf_hold) to prevent reuse before the asynchronous copy ends
+    training_use: Reusing asynchronous H2D copy buffers in the same pool as compute buffers serializes copy and compute - separate the pools
 verification:
   - kind: unit
     path: test/
-    desc: 연산별 numpy/torch 대조 테스트
+    desc: Per-operation numpy/torch comparison tests
 benchmark_method:
-  - BEAM 측정은 cnt=3 회 최솟값, 현재 최선 3배 초과 시 조기 중단, 캐시 무효화 후 측정
+  - BEAM measurement takes the minimum of cnt=3 runs, stops early if over 3x the current best, and measures after cache invalidation
 anti_patterns:
-  - desc: 복사·계산 버퍼를 같은 메모리 레인에 두면 재사용이 copy→compute→copy 의존을 만들어 겹치기를 깨뜨림
+  - desc: Putting copy and compute buffers in the same memory lane makes reuse create a copy->compute->copy dependency that breaks overlap
     evidence: tinygrad/codegen/memory.py
 notes: []

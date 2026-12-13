@@ -1,14 +1,16 @@
-# CPU 8코어 대 GPU(A40/A5000) 스텝 시간을 재 전체 런 시간을 환산해 장치 선택 (`device-choice-benchmark`)
+# Measure step time on 8 CPU cores vs GPU (A40/A5000) and extrapolate full-run time to choose the device (`device-choice-benchmark`)
 
-- 분류: `diagnose`
-- 병목: `wallclock-eval-cost`
-- 사용 저장소: 1개
+- Category: `diagnose`
+- Bottleneck: `wallclock-eval-cost`
+- Repositories: 1
 
-## 사례
+Also known as: Measure CPU 8-core vs GPU (A40/A5000) step time and convert to full-run time to choose the device
+
+## Cases
 
 ### [clementdumeril/WingJEPA](../../analyses/clementdumeril__WingJEPA.md)
 
-- 근거: [archive/ultrastick/cluster/bench_device.sbatch · === 3. full runs](https://github.com/clementdumeril/WingJEPA/blob/7a9cce253e5ba1fa8e6eb792a4878aa6e285c7b1/archive/ultrastick/cluster/bench_device.sbatch)
-- 학습에 쓰는 법: 11k 파라미터급 모델은 GPU 가 꼭 빠르지 않다 — 스텝 시간을 재서 전체 런 시간으로 환산해 고른다.
-- 함정: 커리큘럼이 1 s 에서 시작하므로 5 s 지평선 기준 환산은 상한
+- Evidence: [archive/ultrastick/cluster/bench_device.sbatch · === 3. full runs](https://github.com/clementdumeril/WingJEPA/blob/7a9cce253e5ba1fa8e6eb792a4878aa6e285c7b1/archive/ultrastick/cluster/bench_device.sbatch)
+- Use in training: GPUs are not necessarily faster for ~11k-param models — measure step time, convert to full-run time, and choose.
+- Pitfalls: The curriculum starts at 1 s, so conversion at a 5 s horizon is an upper bound
 

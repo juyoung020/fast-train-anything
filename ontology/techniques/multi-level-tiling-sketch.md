@@ -1,18 +1,18 @@
-# 공간축 S·축소축 R 을 "SSSRRSRS" 식 다단으로 쪼개 블록·vthread·스레드·레지스터에 대응 (`multi-level-tiling-sketch`)
+# Split spatial axes S and reduction axes R in multiple levels like "SSSRRSRS" mapped to block, vthread, thread, register (`multi-level-tiling-sketch`)
 
-- 분류: `cache-blocking`
-- 병목: `cache-miss`, `memory-bandwidth`, `register-pressure`
-- 사용 저장소: 1개
+- Category: `cache-blocking`
+- Bottleneck: `cache-miss`, `memory-bandwidth`, `register-pressure`
+- Repositories: 1
 
-다른 이름: 공간축 S·축소축 R 을 "SSSRRSRS" 식 다단으로 쪼개 블록·vthread·스레드·레지스터에 대응, 지정 단계에 공유메모리 cache_read 를 넣어 협력 적재
+Also known as: Split spatial axes S and reduction axes R into multi-level "SSSRRSRS" tiles mapped to block, vthread, thread, register; insert shared-memory cache_read at a chosen level for cooperative loads
 
-## 사례
+## Cases
 
 ### [apache/tvm](../../analyses/apache__tvm.md)
 
-- 근거: [src/s_tir/meta_schedule/schedule_rule/multi_level_tiling.cc · MultiLevelTilingObj::AddReadReuse / AddWriteReuse / TileLoopNest](https://github.com/apache/tvm/blob/77f5bb6f91353a417178941c3e2569cf8d26f722/src/s_tir/meta_schedule/schedule_rule/multi_level_tiling.cc)
-- 학습에 쓰는 법: 직접 짠 GEMM/합성곱 커널의 루프 구조(블록→스레드→레지스터 타일, K 루프 안 공유메모리 적재) 설계 틀로 쓴다
-- 함정: max_innermost_factor 로 가장 안쪽 분할 크기를 제한(레지스터 폭증 방지), vector_load_lens 는 유효한 것만 남김
+- Evidence: [src/s_tir/meta_schedule/schedule_rule/multi_level_tiling.cc · MultiLevelTilingObj::AddReadReuse / AddWriteReuse / TileLoopNest](https://github.com/apache/tvm/blob/77f5bb6f91353a417178941c3e2569cf8d26f722/src/s_tir/meta_schedule/schedule_rule/multi_level_tiling.cc)
+- Use in training: Use as a design template for loop structure of hand-written GEMM/conv kernels (block -> thread -> register tiles, shared-memory loads inside the K loop)
+- Pitfalls: max_innermost_factor caps the innermost split size (prevents register blowup); vector_load_lens keeps only valid ones
 
 ```
 // Do cache_read

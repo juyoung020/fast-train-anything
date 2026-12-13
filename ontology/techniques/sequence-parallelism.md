@@ -1,13 +1,15 @@
-# TP의 all-reduce를 reduce-scatter + all-gather로 쪼개 LayerNorm·dropout 구간 활성을 시퀀스 축으로 분할 (`sequence-parallelism`)
+# Split TP all-reduce into reduce-scatter + all-gather, sharding LayerNorm/dropout activations along the sequence axis (`sequence-parallelism`)
 
-- 분류: `parallelism-model`
-- 병목: `activation-memory`
-- 사용 저장소: 1개
+- Category: `parallelism-model`
+- Bottleneck: `activation-memory`
+- Repositories: 1
 
-## 사례
+Also known as: Split TP's all-reduce into reduce-scatter + all-gather so activations in LayerNorm/dropout regions are partitioned along the sequence axis
+
+## Cases
 
 ### [NVIDIA/Megatron-LM](../../analyses/NVIDIA__Megatron-LM.md)
 
-- 근거: [megatron/core/tensor_parallel/layers.py · LinearWithGradAccumulationAndAsyncCommunication (sequence_parallel), gather_from_sequence_parallel_region / reduce_scatter_to_sequence_parallel_region](https://github.com/NVIDIA/Megatron-LM/blob/5dc6e1b14c65841679e3553ae4342781d56a219d/megatron/core/tensor_parallel/layers.py)
-- 학습에 쓰는 법: TP를 이미 쓴다면 통신량 증가 없이 활성 메모리를 TP 배수로 줄인다.
+- Evidence: [megatron/core/tensor_parallel/layers.py · LinearWithGradAccumulationAndAsyncCommunication (sequence_parallel), gather_from_sequence_parallel_region / reduce_scatter_to_sequence_parallel_region](https://github.com/NVIDIA/Megatron-LM/blob/5dc6e1b14c65841679e3553ae4342781d56a219d/megatron/core/tensor_parallel/layers.py)
+- Use in training: If TP is already used, cuts activation memory by the TP factor with no added communication volume.
 

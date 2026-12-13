@@ -4,12 +4,12 @@ commit: 190611518155446aea76e7306c98c999a1a5cfdd
 analyzed: 2026-12-12
 domains: [linear-algebra-lib, cpu-simd]
 relevance: core
-summary: UT Austin FLAME 팀의 BLAS 류 프레임워크(AMD AOCL-BLAS 의 기반). GEMM 을 '마이크로커널 주위 5중 루프 + A/B 패킹' 으로 분해해, 새 아키텍처는 MR×NR 마이크로커널(어셈블리)과 블록 크기만 넣으면 모든 level-3 연산이 따라온다. 작은/skinny 문제는 패킹 없는 sup 경로, SVE 는 캐시 연관도 기반 해석 모델로 블록 크기를 계산.
+summary: UT Austin FLAME team's BLAS-like framework (basis of AMD AOCL-BLAS). Decomposes GEMM into 'five loops around a microkernel + A/B packing', so a new architecture only needs an MR×NR microkernel (assembly) and block sizes to get all level-3 ops. Small/skinny problems use the packing-free sup path; SVE computes block sizes with an analytical model based on cache associativity.
 speed_claims: []
 techniques:
   - id: five-loop-gemm-blocking
     new: false
-    name: "GotoBLAS/BLIS 5중 루프 — jc(nc, L3) → pc(kc, L1·L2) → ic(mc, L2) → jr(nr) → ir(mr) → 마이크로커널, 루프 4개를 스레드 병렬 대상으로"
+    name: "GotoBLAS/BLIS five loops — jc(nc, L3) → pc(kc, L1/L2) → ic(mc, L2) → jr(nr) → ir(mr) → microkernel, with four loops eligible for thread parallelism"
     category: cache-blocking
     bottlenecks: [cache-miss, memory-bandwidth]
     evidence:
@@ -25,24 +25,24 @@ techniques:
       bli_blksz_init_easy( &blkszs[ BLIS_NC ],  4080,  4080,  4080,  4080 );
     effect: null
     pitfalls:
-      - trsm 은 반복 간 의존 때문에 5개 중 3개 루프만 병렬 가능(문서)
-      - "블록 크기는 s/d/c/z 데이터형별로 따로(위 열 순서)"
-    training_use: CPU 에서 직접 GEMM 을 짤 때 블록 구조의 기준선 — 마이크로커널만 ISA 별로 갈아끼움
+      - trsm can parallelize only 3 of the 5 loops due to inter-iteration dependencies (docs)
+      - "Block sizes are set separately per s/d/c/z datatype (column order above)"
+    training_use: Baseline block structure when hand-writing CPU GEMM — swap only the microkernel per ISA
   - id: gemm-operand-packing
     new: false
-    name: A 의 mc×kc 블록을 mr 줄 마이크로패널, B 의 kc×nc 를 nr 열 마이크로패널로 연속 복사(패킹)해 마이크로커널이 단위 보폭 정렬 로드만 하게
+    name: Copy (pack) A's mc×kc block into mr-row micropanels and B's kc×nc into nr-column micropanels so the microkernel only does unit-stride aligned loads
     category: cache-blocking
     bottlenecks: [cache-miss, uncoalesced-access]
     evidence:
       - path: docs/KernelsHowTo.md
-        symbol: "packm / gemm microkernel 계약"
+        symbol: "packm / gemm microkernel contract"
     excerpt: null
     effect: null
-    pitfalls: [작은 행렬은 패킹 비용이 계산보다 큼 → sup 경로]
-    training_use: 같은 가중치를 반복 곱하는 추론·학습 순전파는 패킹을 한 번만(가중치 사전 패킹) 하면 비용 상각
+    pitfalls: [For small matrices packing costs more than compute → sup path]
+    training_use: Inference/training forward passes that repeatedly multiply the same weights amortize cost by packing once (weight prepacking)
   - id: register-blocked-microkernel
     new: false
-    name: "Haswell d6x8 — ymm4~15 12개 누산기(6행×2벡터), ymm0/1 은 B 2벡터, ymm2/3 은 A 브로드캐스트, vzeroall 대신 vxorpd+vmovapd 로 초기화"
+    name: "Haswell d6x8 — 12 accumulators in ymm4-15 (6 rows × 2 vectors), ymm0/1 hold 2 B vectors, ymm2/3 A broadcasts, initialized with vxorpd+vmovapd instead of vzeroall"
     category: simd-intrinsics
     bottlenecks: [register-pressure, instruction-throughput]
     evidence:
@@ -58,61 +58,61 @@ techniques:
       vfmadd231pd(ymm1, ymm3, ymm7)
     effect: null
     pitfalls:
-      - "레지스터 16개 중 12개 누산 + 2 B + 2 A — 한 개라도 더 쓰면 spill"
-      - "주소에 -128 오프셋을 두어 8비트 변위 인코딩 범위 안에서 명령 길이 단축"
-    training_use: 레지스터 예산 = 누산기 MR×(NR/폭) + B 벡터 + A 브로드캐스트 ≤ 레지스터 수 로 타일을 정함
+      - "12 of 16 registers for accumulation + 2 B + 2 A — using even one more spills"
+      - "A -128 offset on addresses keeps displacements within 8-bit encoding range to shorten instructions"
+    training_use: Pick the tile so register budget = accumulators MR×(NR/width) + B vectors + A broadcasts ≤ register count
   - id: analytical-cache-blocksize-model
     new: false
-    name: "SVE 블록 크기를 캐시 연관도(W)·세트 수(N)·라인 크기(C) 로 해석적으로 계산: kc = floor((W_L1-1)/(1+nr/mr))·N_L1·C_L1, mc 는 L2 에 남는 웨이 수로"
+    name: "Compute SVE block sizes analytically from cache associativity (W), set count (N) and line size (C): kc = floor((W_L1-1)/(1+nr/mr))·N_L1·C_L1, mc from the ways remaining in L2"
     category: cache-blocking
     bottlenecks: [cache-miss]
     evidence:
       - path: kernels/armsve/3/bli_armsve_utils.c
-        symbol: "BLIS_SVE_W_L1 / k_c / m_c 계산"
+        symbol: "BLIS_SVE_W_L1 / k_c / m_c computation"
     excerpt: |
       dim_t k_c = (dim_t)( floor((W_L1 - 1.0)/(1.0 + (double)n_r/m_r)) * N_L1 * C_L1 ) ...
       dim_t C_Ac = W_L2 - 1 - ceil( (2.0 * k_c * n_r * S_Data)/(C_L2 * N_L2) );
       dim_t m_c = C_Ac * (N_L2 * C_L2)/(k_c * S_Data);
     effect: null
-    pitfalls: [환경 변수(BLIS_SVE_W_L1 등) 로 캐시 기하를 덮어쓸 수 있으나 틀리면 성능 급락]
-    training_use: 새 Arm 서버에서 자동 튜닝 없이 캐시 기하만으로 블록 크기 초기값
+    pitfalls: [Cache geometry can be overridden by env vars (BLIS_SVE_W_L1 etc.) but wrong values crater performance]
+    training_use: Initial block sizes on a new Arm server from cache geometry alone, without autotuning
   - id: small-matrix-no-pack-path
     new: false
-    name: "sup(small/unpacked) 경로 — m,n,k 중 하나라도 임계(MT/NT/KT=201) 미만이면 패킹을 건너뛰고 원본 보폭에서 바로 계산하는 전용 커널"
+    name: "sup (small/unpacked) path — dedicated kernels that skip packing and compute directly on original strides if any of m,n,k is below threshold (MT/NT/KT=201)"
     category: cache-blocking
     bottlenecks: [memory-roundtrip, launch-overhead]
     evidence:
       - path: config/haswell/bli_cntx_init_haswell.c
         symbol: "BLIS_MT / BLIS_NT / BLIS_KT = 201, BLIS_MR_SUP"
       - path: kernels/haswell/3/sup/bli_gemmsup_rd_haswell_asm_d6x8m.c
-        symbol: gemmsup rd 커널
+        symbol: gemmsup rd kernel
       - path: docs/PerformanceSmall.md
-        symbol: 작은 행렬 성능
+        symbol: small-matrix performance
     excerpt: |
       bli_blksz_init_easy( &blkszs[ BLIS_MT ],  201,  201,   -1,   -1 );
     effect: null
-    pitfalls: [행/열 우선(rd/rv) 저장에 따라 커널 변형이 다름]
-    training_use: RL 정책(배치 수십·은닉 64~256) GEMM 은 패킹 없는 경로가 지배적 — 작은 행렬용 커널을 따로 둠
+    pitfalls: [Kernel variants differ by row/column-major (rd/rv) storage]
+    training_use: RL policy GEMMs (batch of tens, hidden 64-256) are dominated by the packing-free path — keep separate kernels for small matrices
   - id: thread-oversubscription-guard
     new: false
-    name: 스레딩을 기본 끔(configure 시 명시적 활성) + 루프별 스레드 수(JC/IC/JR/IR_NT) 지정 — 바깥 병렬(프로세스·OpenMP) 과 중첩 과다구독 방지
+    name: Threading off by default (explicitly enabled at configure) + per-loop thread counts (JC/IC/JR/IR_NT) — prevents nested oversubscription with outer parallelism (processes/OpenMP)
     category: thread-sync-reduction
     bottlenecks: [thread-oversubscription]
     evidence:
       - path: docs/Multithreading.md
-        symbol: "BLIS disables multithreading by default / BLIS_JC_NT 등"
+        symbol: "BLIS disables multithreading by default / BLIS_JC_NT etc."
     excerpt: |
       BLIS disables multithreading by default. In order to allow multithreaded parallelism from BLIS,
       you must first enable multithreading explicitly at configure-time.
     effect: null
     pitfalls: []
-    training_use: 벡터 환경 워커 N 개가 각자 BLAS 를 부르면 BLAS 스레드는 1 로 — 코어 수 = 워커 × BLAS 스레드
+    training_use: If N vector-env workers each call BLAS, set BLAS threads to 1 — cores = workers × BLAS threads
 verification:
   - kind: unit
     path: testsuite
-    desc: 모든 연산·데이터형·저장 형식 조합 testsuite
+    desc: testsuite covering all op, datatype and storage format combinations
 benchmark_method:
-  - "docs/Performance.md: 장비별 GFLOPS 그래프, 이론 최고치 대비 비율로 표기"
+  - "docs/Performance.md: per-machine GFLOPS graphs, shown as a fraction of theoretical peak"
 anti_patterns: []
 notes:
-  - "vzeroall 비용을 피하려 xor+mov 로 12개 레지스터 초기화하는 식의 미세 요령이 어셈블리 주석에 남아 있음"
+  - "Assembly comments preserve micro-tricks such as initializing 12 registers with xor+mov to avoid vzeroall cost"

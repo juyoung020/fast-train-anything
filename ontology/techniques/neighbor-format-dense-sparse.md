@@ -1,14 +1,16 @@
-# 이웃 리스트 형식을 Dense([N,max]) / Sparse(쌍 목록) / OrderedSparse(i<j 절반)로 선택 (`neighbor-format-dense-sparse`)
+# Choose neighbor list format: Dense ([N,max]) / Sparse (pair list) / OrderedSparse (i<j half) (`neighbor-format-dense-sparse`)
 
-- 분류: `memory-layout`
-- 병목: `memory-bandwidth`, `memory-capacity`
-- 사용 저장소: 1개
+- Category: `memory-layout`
+- Bottleneck: `memory-bandwidth`, `memory-capacity`
+- Repositories: 1
 
-## 사례
+Also known as: Choose neighbor list format among Dense ([N,max]) / Sparse (pair list) / OrderedSparse (i<j half)
+
+## Cases
 
 ### [jax-md/jax-md](../../analyses/jax-md__jax-md.md)
 
-- 근거: [jax_md/partition.py · NeighborListFormat](https://github.com/jax-md/jax-md/blob/a279379b55110a9a9cb29957b9775ad7da8dbe90/jax_md/partition.py)
-- 학습에 쓰는 법: 쌍 상호작용이 대칭이면 OrderedSparse 로 계산·메모리 절반
-- 함정: Sparse 는 segment_sum 산포가 필요(가속기에서 원자 연산·정렬 비용)
+- Evidence: [jax_md/partition.py · NeighborListFormat](https://github.com/jax-md/jax-md/blob/a279379b55110a9a9cb29957b9775ad7da8dbe90/jax_md/partition.py)
+- Use in training: If pair interactions are symmetric, OrderedSparse halves compute and memory
+- Pitfalls: Sparse needs segment_sum scatter (atomics/sorting cost on accelerators)
 

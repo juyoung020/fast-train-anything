@@ -1,16 +1,18 @@
-# X-Z 평면 대칭 경상(symmetric=True)으로 종축 해석 시 패널 수를 절반으로 줄여 AIC 조립 4배·LU 분해 8배 절감 (`mirror-symmetry-panel-halving`)
+# X-Z plane mirror symmetry (symmetric=True) halves panel count for longitudinal analysis: 4x cheaper AIC assembly, 8x cheaper LU (`mirror-symmetry-panel-halving`)
 
-- 분류: `problem-structure`
-- 병목: `algorithmic-complexity`, `memory-capacity`
-- 사용 저장소: 1개
+- Category: `problem-structure`
+- Bottleneck: `algorithmic-complexity`, `memory-capacity`
+- Repositories: 1
 
-## 사례
+Also known as: X-Z plane symmetric mirroring (symmetric=True) halves panel count for longitudinal analysis, cutting AIC assembly 4x and LU factorization 8x
+
+## Cases
 
 ### [byuflowlab/flightlab](../../analyses/byuflowlab__flightlab.md)
 
-- 근거: [flightlab/vlm/analyses.py · steady_analysis](https://github.com/byuflowlab/flightlab/blob/5423d4f472c831121f45c6750f760359cd3d8cb8/flightlab/vlm/analyses.py), [flightlab/vlm/induced.py · _ring_block](https://github.com/byuflowlab/flightlab/blob/5423d4f472c831121f45c6750f760359cd3d8cb8/flightlab/vlm/induced.py)
-- 학습에 쓰는 법: 대칭 형상의 종축 평형·최적화 스윕에서 자유도를 절반으로 축소해 밀집 선형풀이 비용을 이론상 8배 줄인다.
-- 함정: 대칭 조건을 켜면 횡·방향 계수(CY, Cl, Cn 및 그 미분)가 정확히 0으로 상쇄되므로 측풍·롤/요 해석에는 반드시 mirrored 형상과 symmetric=False를 써야 함
+- Evidence: [flightlab/vlm/analyses.py · steady_analysis](https://github.com/byuflowlab/flightlab/blob/5423d4f472c831121f45c6750f760359cd3d8cb8/flightlab/vlm/analyses.py), [flightlab/vlm/induced.py · _ring_block](https://github.com/byuflowlab/flightlab/blob/5423d4f472c831121f45c6750f760359cd3d8cb8/flightlab/vlm/induced.py)
+- Use in training: For longitudinal trim/optimization sweeps of symmetric geometry, halving DOF theoretically cuts dense linear-solve cost 8x.
+- Pitfalls: With symmetry on, lateral-directional coefficients (CY, Cl, Cn and derivatives) cancel exactly to 0, so crosswind and roll/yaw analyses must use mirrored geometry with symmetric=False
 
 ```
 if symmetric:

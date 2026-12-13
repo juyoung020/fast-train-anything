@@ -1,44 +1,44 @@
-# e271828e/Flight.jl 분석
+# e271828e/Flight.jl analysis
 
-- 저장소: https://github.com/e271828e/Flight.jl (MIT, 17★), 읽은 커밋 `67109d6f`
-- 관련도: core. 단일 기체 실시간 시뮬이지만 **할당 0 스텝** 설계와 그것을 테스트로 강제하는 방식이 학습 환경 고속화에 바로 쓰인다.
+- Repository: https://github.com/e271828e/Flight.jl (MIT, 17 stars), commit read `67109d6f`
+- Relevance: core. It is a single-aircraft real-time simulation, but the **zero-allocation step** design and the way it is enforced by tests apply directly to speeding up training environments.
 
-## 개요
-FlightCore(인과 모델링·시뮬 엔진), FlightPhysics(자세·측지·운동학·피스톤·프로펠러·기어·제어), FlightApps(C172 플라이바이와이어, 2D 로봇) 세 층으로 되어 있다. 시뮬은 DifferentialEquations.jl integrator 위에 DiscreteCallback으로 step/periodic/user/save를 얹는다.
+## Overview
+It has three layers: FlightCore (causal modeling and simulation engine), FlightPhysics (attitude, geodesy, kinematics, piston, propeller, gear, control), and FlightApps (C172 fly-by-wire, 2D robot). The simulation stacks step/periodic/user/save as DiscreteCallbacks on a DifferentialEquations.jl integrator.
 
-## 속도 주장
-| 주장 | 출처 | 수치 |
+## Speed claims
+| Claim | Source | Figure |
 |---|---|---|
-| "designed from the ground up to be allocation-free, enabling smooth and extremely fast simulation runs" | README.md | 수치 없음(할당 0은 테스트로 보장) |
+| "designed from the ground up to be allocation-free, enabling smooth and extremely fast simulation runs" | README.md | No numbers (zero allocation is guaranteed by tests) |
 
-## 기법
-1. **할당 0 테스트 게이트** (`allocation-budget-test`)
+## Techniques
+1. **Zero-allocation test gate** (`allocation-budget-test`)
    ```julia
    @test @ballocated(f_ode!($world)) == 0
    @test @ballocated(f_step!($world)) == 0
    @test @ballocated(f_periodic!(Unconditional(), $world)) == 0
    ```
-   kinematics, 착륙 기어, C172 world 전체에 걸고, 제어 모드를 바꾼 뒤에도 다시 검사한다.
-2. **계층 상태 뷰** (`hierarchical-state-views`): 하위 Model은 부모 ComponentArray의 뷰(y/u/ẋ/x/s)를 받는다. integrator와는 `mdl.x .= u` / `u̇ .= mdl.ẋ` 브로드캐스트 복사 한 번으로 연결된다.
-3. **isbits 불변 출력** (`isbits-immutable-outputs`): isbits가 아니면 생성자가 경고를 띄운다. 출력 구조체는 SVector 필드로만 구성한다(`PIVectorY`).
-4. **@generated getproperty** (`compile-time-branching`): 하위 모델·파라미터·Δt 접근을 컴파일 시점에 getfield 체인으로 바꾼다.
-5. **다중 주기** (`multirate-subsampled-update`): `Subsampled(md, K)` 로 지정하고, 공유 카운터 `_n % _N == 0` 일 때만 periodic을 실행한다.
-6. **RK4 고정 스텝** (`fixed-step-integration`): 기본 dt 0.02 s, adaptive=false.
-7. **StaticArrays** (`static-small-matrices`): 소형 제어기·회전 연산에 쓴다.
-8. **이득 스케줄링 표** (`table-interp-search`): 오프라인 LQR/PID 설계 결과를 HDF5에 저장하고 Interpolations로 선형 BSpline + Flat 외삽 조회를 한다.
-9. **전역→국소 무미분 최적화** (`global-then-local-optimization`): PID 튜닝은 DIRECT-L 다음 BOBYQA, 트림은 BOBYQA를 쓴다.
+   Applied to kinematics, landing gear and the entire C172 world, and re-checked after the control mode is changed.
+2. **Hierarchical state views** (`hierarchical-state-views`): a child Model receives views (y/u/ẋ/x/s) of the parent ComponentArray. It connects to the integrator with a single `mdl.x .= u` / `u̇ .= mdl.ẋ` broadcast copy.
+3. **isbits immutable outputs** (`isbits-immutable-outputs`): the constructor warns if it is not isbits. Output structs consist only of SVector fields (`PIVectorY`).
+4. **@generated getproperty** (`compile-time-branching`): access to submodels, parameters and Δt is turned into a getfield chain at compile time.
+5. **Multiple rates** (`multirate-subsampled-update`): specified with `Subsampled(md, K)`, and periodic runs only when the shared counter `_n % _N == 0` matches.
+6. **RK4 fixed step** (`fixed-step-integration`): default dt 0.02 s, adaptive=false.
+7. **StaticArrays** (`static-small-matrices`): used for small controllers and rotation operations.
+8. **Gain-scheduling tables** (`table-interp-search`): offline LQR/PID design results are saved in HDF5 and looked up with Interpolations using linear BSpline + Flat extrapolation.
+9. **Global→local derivative-free optimization** (`global-then-local-optimization`): PID tuning uses DIRECT-L then BOBYQA, and trim uses BOBYQA.
 
-학습에 쓰는 법: 환경 step/reset에 `@ballocated == 0` 같은 할당 검사를 CI로 건다. 물리는 빠른 dt로, 정책은 K배 느린 주기로 돌린다. 오프라인 LQR 표는 전문가 정책·기준선으로 쓴다.
+Use in training: put an allocation check like `@ballocated == 0` on environment step/reset in CI. Run physics at a fast dt and the policy at a K-times slower rate. Use the offline LQR table as an expert policy and baseline.
 
-## 검증·측정
-- BenchmarkTools `@ballocated` 로 할당 바이트를 잰다.
-- FiniteDiff 선형화 모델과 비선형 응답을 비교한다.
+## Verification and measurement
+- Allocated bytes are measured with BenchmarkTools `@ballocated`.
+- The FiniteDiff linearized model is compared with the nonlinear response.
 
-## 반면교사
-- 실시간 페이싱을 바쁜 대기로 구현했다(코드 주석에서도 인정).
-- DiffEqCallbacks 4.15부터 PeriodicCallback이 task-local 캐시에 묶이면서, 다른 태스크에서 스텝하면 깨져 DiscreteCallback으로 바꿨다. 라이브러리 내부 상태가 스레드·태스크 경계와 충돌한 사례다.
+## Anti-patterns
+- Real-time pacing is implemented as a busy wait (admitted in a code comment).
+- From DiffEqCallbacks 4.15, PeriodicCallback became tied to a task-local cache and broke when stepped from another task, so it was changed to DiscreteCallback. A case where a library's internal state collided with thread and task boundaries.
 
-## 출처
+## Sources
 - https://github.com/e271828e/Flight.jl/blob/67109d6fa146a0fd306b470c5809ea8a102d8504/lib/FlightCore/src/modeling.jl
 - https://github.com/e271828e/Flight.jl/blob/67109d6fa146a0fd306b470c5809ea8a102d8504/lib/FlightCore/src/sim.jl
 - https://github.com/e271828e/Flight.jl/blob/67109d6fa146a0fd306b470c5809ea8a102d8504/lib/FlightPhysics/src/control.jl

@@ -4,12 +4,12 @@ commit: a7b679c528330cf6258253d6dcf5ec90552e6c93
 analyzed: 2026-12-12
 domains: [linear-algebra-lib, cpu-simd, compiler-dsl]
 relevance: core
-summary: MIT 의 FFT 라이브러리. 고정 크기 FFT 조각(코들렛) 을 OCaml 생성기 genfft 가 대수 단순화·공통 부분식 제거·DAG 재귀 분할 스케줄링으로 C/SIMD 코드로 만들고, 실행 시 플래너가 여러 분해 계획을 실제로 돌려 재 보고(MEASURE/PATIENT) 가장 빠른 것을 고르며 결과를 wisdom 으로 저장한다. (GitHub 저장소는 생성 전 원본 — 생성된 코들렛은 릴리스 tarball 에만)
+summary: MIT's FFT library. The OCaml generator genfft turns fixed-size FFT pieces (codelets) into C/SIMD code via algebraic simplification, CSE and recursive DAG-partition scheduling; at runtime the planner actually runs and times several decomposition plans (MEASURE/PATIENT), picks the fastest and saves it as wisdom. (GitHub repo is pre-generation source — generated codelets only in release tarballs)
 speed_claims: []
 techniques:
   - id: dag-scheduled-codelet-generator
     new: false
-    name: genfft — 고정 크기 DFT 를 식 DAG 로 만들고 대수 단순화·CSE(해시 기반)·DAG 재귀 분할 스케줄링으로 레지스터 친화적 직선 코드 생성
+    name: genfft — build a fixed-size DFT as an expression DAG and generate register-friendly straight-line code via algebraic simplification, hash-based CSE and recursive DAG-partition scheduling
     category: codegen
     bottlenecks: [instruction-throughput, register-pressure]
     evidence:
@@ -18,25 +18,25 @@ techniques:
       - path: genfft/schedule.ml
         symbol: "Dag scheduler (recursively partitions the DAG)"
       - path: genfft/gen_notw.ml
-        symbol: 비회전(no-twiddle) 코들렛 생성
+        symbol: no-twiddle codelet generation
     excerpt: |
       (* This file contains the instruction scheduler, which finds an
          efficient ordering for a given list of instructions.
          The scheduler analyzes the DAG (directed acyclic graph) formed by
          the instruction dependencies, and recursively partitions it. *)
     effect: null
-    pitfalls: [생성 코드는 저장소가 아니라 배포 tarball 에 — GitHub 소스로 바로 빌드하면 OCaml 필요(설명 문구)]
-    training_use: 고정 크기 소형 변환(작은 행렬 역행렬, 회전, 고정 스텐실) 을 기호 생성기로 직선 코드화하는 접근의 원형
+    pitfalls: ["generated code is in release tarballs, not the repo — building straight from GitHub source needs OCaml (per description)"]
+    training_use: Prototype for turning fixed-size small transforms (small matrix inverse, rotations, fixed stencils) into straight-line code with a symbolic generator
   - id: measured-plan-search
     new: false
-    name: 플래너가 후보 분해를 실제 실행 시간으로 평가(measure_execution_time), ESTIMATE 모드는 연산 수 휴리스틱, 시간 제한(timelimit) 과 wisdom 저장·재사용
+    name: Planner evaluates candidate decompositions by real run time (measure_execution_time); ESTIMATE mode uses an op-count heuristic; time limit (timelimit) and wisdom save/reuse
     category: autotuning
     bottlenecks: [algorithmic-complexity, wallclock-eval-cost]
     evidence:
       - path: kernel/planner.c
         symbol: evaluate_plan
       - path: api/import-wisdom.c
-        symbol: wisdom 불러오기
+        symbol: wisdom import
     excerpt: |
       if (ESTIMATEP(ego)) {
           pln->pcost = X(iestimate_cost)(ego, pln, p);
@@ -46,29 +46,29 @@ techniques:
               goto estimate;
     effect: null
     pitfalls:
-      - 측정 플랜은 생성이 느림 → wisdom 을 파일로 저장해 다음 실행에서 재사용
-      - 사이클 카운터가 없으면 추정으로 폴백
-    training_use: 학습 시작 시 커널 후보(블록 크기·분해) 를 실제로 재 고르고 결과를 장비별 파일로 캐시
+      - measured plans are slow to create → save wisdom to file and reuse on the next run
+      - falls back to estimation without a cycle counter
+    training_use: At training start, actually time kernel candidates (block size, decomposition) and cache results per machine in a file
   - id: isa-feature-tiered-kernels
     new: false
-    name: SIMD 코들렛(simd-support/simd-avx.h, simd-neon.h) 을 같은 생성기 출력에서 ISA 별 매크로로 만들고 플래너가 지원 ISA 코들렛만 후보에 넣음
+    name: SIMD codelets (simd-support/simd-avx.h, simd-neon.h) built from the same generator output via per-ISA macros; the planner only considers codelets for supported ISAs
     category: simd-intrinsics
     bottlenecks: [instruction-throughput]
     evidence:
       - path: simd-support/simd-avx.h
-        symbol: AVX 매크로
+        symbol: AVX macros
       - path: simd-support/simd-neon.h
-        symbol: NEON 매크로
+        symbol: NEON macros
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 같은 생성 코드를 매크로 계층만 바꿔 여러 ISA 로
+    training_use: Target multiple ISAs from the same generated code by swapping only the macro layer
 verification:
   - kind: reference-parity
     path: tests
-    desc: bench/테스트 프로그램이 큰 수 정밀도 참조 DFT 와 대조
+    desc: bench/test programs compare against a high-precision reference DFT
 benchmark_method:
-  - "README-perfcnt.md: 사이클 카운터 설정 — 플래너 측정이 사이클 카운터에 의존"
+  - "README-perfcnt.md: cycle counter setup — planner measurement depends on the cycle counter"
 anti_patterns: []
 notes:
   - "GPL-2.0"

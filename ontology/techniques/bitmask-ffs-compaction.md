@@ -1,18 +1,18 @@
-# 비교 결과를 set.gtu.s32.bf16x2 → prmt → dp4a 로 비트마스크에 모아 한 번만 스캔하고 (`bitmask-ffs-compaction`)
+# Gather comparison results into a bitmask via set.gtu.s32.bf16x2 -> prmt -> dp4a and scan once (`bitmask-ffs-compaction`)
 
-- 분류: `simd-intrinsics`
-- 병목: `branch-divergence`, `instruction-throughput`
-- 사용 저장소: 1개
+- Category: `simd-intrinsics`
+- Bottleneck: `branch-divergence`, `instruction-throughput`
+- Repositories: 1
 
-다른 이름: 비교 결과를 set.gtu.s32.bf16x2 → prmt → dp4a 로 비트마스크에 모아 한 번만 스캔하고, __ffs(mask)/mask&=mask-1 로 적중 원소만 공유메모리에 기록
+Also known as: Gather comparison results into a bitmask via set.gtu.s32.bf16x2 → prmt → dp4a, scan once, and write only hit elements to shared memory via __ffs(mask)/mask&=mask-1
 
-## 사례
+## Cases
 
 ### [deepseek-ai/DeepSelect](../../analyses/deepseek-ai__DeepSelect.md)
 
-- 근거: [csrc/cuda_kernels/common_parts.cuh · scan_segs (set.gtu.s32.bf16x2, prmt.b32, dp4a.s32.s32, __ffs)](https://github.com/deepseek-ai/DeepSelect/blob/e90f113014a2b8ad49082ecc4829c4511b1e9c13/csrc/cuda_kernels/common_parts.cuh)
-- 학습에 쓰는 법: 스트림 압축(필터) 커널에서 두 번 스캔(카운트+쓰기) 대신 마스크 한 번+비트 순회.
-- 함정: .gtu 는 NaN 도 적중 — 의도적으로 NaN 검출에 사용.
+- Evidence: [csrc/cuda_kernels/common_parts.cuh · scan_segs (set.gtu.s32.bf16x2, prmt.b32, dp4a.s32.s32, __ffs)](https://github.com/deepseek-ai/DeepSelect/blob/e90f113014a2b8ad49082ecc4829c4511b1e9c13/csrc/cuda_kernels/common_parts.cuh)
+- Use in training: In stream compaction (filter) kernels, use one mask pass + bit iteration instead of two scans (count + write).
+- Pitfalls: .gtu also hits on NaN — intentionally used for NaN detection.
 
 ```
 "set.gtu.s32.bf16x2 r0, %1, %3;\n"

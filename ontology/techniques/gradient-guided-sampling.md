@@ -1,16 +1,18 @@
-# 확산 역과정 매 스텝 x0 예측에 제약 에너지 기울기를 적용(분류기 없는 재학습 불필요 조건화) (`gradient-guided-sampling`)
+# Apply constraint-energy gradients to the x0 prediction at each reverse diffusion step (conditioning without classifier retraining) (`gradient-guided-sampling`)
 
-- 분류: `gradient-based`
-- 병목: `sample-efficiency`
-- 사용 저장소: 1개
+- Category: `gradient-based`
+- Bottleneck: `sample-efficiency`
+- Repositories: 1
 
-## 사례
+Also known as: Apply constraint-energy gradients to the x0 prediction at every reverse-diffusion step (conditioning without classifier or retraining)
+
+## Cases
 
 ### [kfxw/DiffGeo](../../analyses/kfxw__DiffGeo.md)
 
-- 근거: [src/diffgeo/diffusion.py · sample_loop (guidance_fn, torch.autograd.grad)](https://github.com/kfxw/DiffGeo/blob/0da3def480a64ef67d1676fe04f19ab08f9b7153/src/diffgeo/diffusion.py)
-- 학습에 쓰는 법: 목표 조건별로 생성모델을 다시 학습하지 않고 샘플링 시 미분 가능한 제약 손실로 끌어당긴다.
-- 함정: 가이던스 스텝마다 모델 순전파+역전파가 한 번 더 들어 샘플링 비용이 약 2배 이상(추정).
+- Evidence: [src/diffgeo/diffusion.py · sample_loop (guidance_fn, torch.autograd.grad)](https://github.com/kfxw/DiffGeo/blob/0da3def480a64ef67d1676fe04f19ab08f9b7153/src/diffgeo/diffusion.py)
+- Use in training: Instead of retraining the generator per target condition, pull samples with a differentiable constraint loss at sampling time.
+- Pitfalls: Each guidance step adds one more model forward+backward, so sampling cost is roughly 2x or more (estimate).
 
 ```
 guided_x = x.detach().requires_grad_(True)

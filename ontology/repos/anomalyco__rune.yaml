@@ -4,23 +4,23 @@ commit: 4262ca1a28ff4dc247810d8b9ba00a9789755459
 analyzed: 2026-12-12
 domains: [dev-tooling, visualization]
 relevance: none
-summary: Rust 네이티브 UI 프레임워크. 학습과 무관하지만 성능 측정 문화(교대 A/B, 결정적 시계, 할당 수 예산을 회귀 판정으로)가 모범적이다.
+summary: Rust-native UI framework. Unrelated to training, but its performance measurement culture (alternating A/B, deterministic clocks, allocation-count budgets as regression gates) is exemplary.
 speed_claims:
   - quote: "The verified result is 30.2% fewer allocations, about 2.1% fewer requested bytes, and modest timing improvements (3.2–5.7% at p50)."
     source: perf/streaming-commit.md
     hardware: Apple Silicon Mac (perf profile)
     precision: unknown
     scale: "3,000 keyed rows, 25 mounted, 480 measured frames"
-    step_definition: "commit 1회(view+layout+apply)"
+    step_definition: "one commit (view+layout+apply)"
     value: 30.2
     unit: "% fewer allocations/commit"
     normalized: null
     caveats:
-      - "경쟁 부하(load ~23–25) 아래 측정. 앞선 배치는 부하 ~27로 타이밍 개선을 확인 못 해 그대로 기록."
+      - "Measured under competing load (load ~23-25). An earlier batch at load ~27 could not confirm timing gains and was recorded as-is."
 techniques:
   - id: interleaved-ab-measurement
     new: false
-    name: 두 리비전 바이너리를 교대 순서로 쌍 실행, 워밍업 1회 버리고 중앙값·범위·부하 기록
+    name: Run binaries of two revisions in alternating pairs, discard one warmup, record median, range, and load
     category: measurement
     bottlenecks: [measurement-error]
     evidence:
@@ -34,12 +34,12 @@ techniques:
       Time advances deterministically; the process does not sleep to pace frames.
     effect: null
     pitfalls:
-      - "부하가 높은 배치는 타이밍 결론을 못 낸다. 버리지 말고 '잡음 실험'으로 남긴다."
-      - "중첩된 단계 시간(view, layout)을 commit 에 더하지 말 것."
-    training_use: "학습 스텝 최적화 전후 비교를 같은 기계에서 교대 실행(ABAB…)으로 하고 os.getloadavg 를 같이 기록한다."
+      - "High-load batches cannot settle timing conclusions. Keep them as 'noise experiments' rather than discarding."
+      - "Do not add nested phase times (view, layout) to commit."
+    training_use: "Compare training-step optimizations before/after by alternating runs (ABAB...) on the same machine and record os.getloadavg alongside."
   - id: exact-count-budget-guard
     new: false
-    name: 잡음 많은 시간 대신 결정적 카운트(할당 수 등) 예산을 회귀 판정 기준으로
+    name: Use deterministic count budgets (allocation counts etc.) instead of noisy timings as regression criteria
     category: measurement
     bottlenecks: [measurement-error]
     evidence:
@@ -47,12 +47,12 @@ techniques:
         symbol: "--check budget"
     excerpt: |
       Timing alone is not the acceptance criterion; the exact-count regression guard is.
-    effect: {claim: "169 → 118 allocations/commit, apply 0 할당", source: perf/streaming-commit.md, conditions: "streaming_commit_bench --check"}
+    effect: {claim: "169 -> 118 allocations/commit, apply 0 allocations", source: perf/streaming-commit.md, conditions: "streaming_commit_bench --check"}
     pitfalls: []
-    training_use: "학습 루프의 커널 launch 수·호스트 동기화 수·할당 수·재컴파일 수를 세서 CI에서 정확히 비교한다(시간보다 결정적)."
+    training_use: "Count kernel launches, host syncs, allocations, and recompilations in the training loop and compare exactly in CI (more deterministic than time)."
   - id: fixed-capacity-buffers
     new: false
-    name: 프레임마다 버퍼 재할당 대신 scratch 보존·valid 플래그로 무효화
+    name: Preserve scratch and invalidate with a valid flag instead of reallocating buffers per frame
     category: memory-layout
     bottlenecks: [memory-roundtrip]
     evidence:
@@ -60,16 +60,16 @@ techniques:
         symbol: "Presented valid: bool flag"
     effect: null
     pitfalls:
-      - "큰 창이 줄면 과대 저장소를 shrink 해야 한다(문서가 테스트로 확인)."
-    training_use: "롤아웃 버퍼를 에피소드마다 새로 만들지 말고 유지하며 valid 마스크로 무효화."
+      - "When a large window shrinks, the oversized storage must be shrunk (docs confirm via tests)."
+    training_use: "Keep rollout buffers instead of recreating them per episode and invalidate with a valid mask."
 verification:
   - kind: other
     path: perf/streaming-commit.md
-    desc: "보존한 membership 집합을 300회 재정렬·교체 후 새로 만든 집합과 차분 비교하는 단위 테스트 + 반복 창에서 할당 0 요구"
+    desc: "Unit test that reorders/replaces a preserved membership set 300 times and diff-compares with a freshly built set + requires zero allocations in repeated windows"
 benchmark_method:
-  - "perf 프로파일 바이너리를 리비전마다 복사, 워밍업 60프레임 후 480프레임 측정, 7쌍 교대, p50/p95 중앙값과 범위, 기계 부하 기록."
+  - "Copy perf profile binaries per revision, measure 480 frames after 60 warmup frames, 7 alternating pairs, median and range of p50/p95, record machine load."
 anti_patterns:
-  - desc: "측정된 할당 원인을 보지 않고 아레나·청크 API 같은 큰 구조 변경부터 하기(문서가 프로파일 결과로 기각)."
+  - desc: "Starting with large structural changes like arena/chunk APIs without looking at measured allocation sources (docs rejected this by profiling results)."
     evidence: perf/streaming-commit.md
 notes:
-  - "none 사유: UI 프레임워크. 측정 방법론만 참고 가치."
+  - "Reason for none: UI framework. Only the measurement methodology is of reference value."

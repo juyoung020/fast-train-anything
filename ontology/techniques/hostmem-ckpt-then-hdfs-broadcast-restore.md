@@ -1,14 +1,16 @@
-# 체크포인트를 호스트 메모리로 수 초에 덤프 후 HDFS 로 비동기, 복구는 DP 그룹당 한 워커만 읽고 broadcast (`hostmem-ckpt-then-hdfs-broadcast-restore`)
+# Dump checkpoints to host memory in seconds, then async to HDFS; on recovery one worker per DP group reads and broadcasts (`hostmem-ckpt-then-hdfs-broadcast-restore`)
 
-- 분류: `data-pipeline`
-- 병목: `host-sync`, `network-bandwidth`
-- 사용 저장소: 1개
+- Category: `data-pipeline`
+- Bottleneck: `host-sync`, `network-bandwidth`
+- Repositories: 1
 
-## 사례
+Also known as: Dump the checkpoint to host memory in seconds then asynchronously to HDFS, with recovery where only one worker per DP group reads and broadcasts
+
+## Cases
 
 ### [ref/bytedance](../../analyses/ref__bytedance.md)
 
-- 근거: [https://arxiv.org/abs/2402.15627 · Fault tolerance](https://arxiv.org/abs/2402.15627)
-- 효과: claim: 15분 내 진행 회복, 유효 학습 시간 90% 이상, 장애 90% 이상 자동 처리; source: https://arxiv.org/abs/2402.15627; conditions: 수 주, 100회 이상 재시작
-- 학습에 쓰는 법: 대규모 학습 goodput.
+- Evidence: [https://arxiv.org/abs/2402.15627 · Fault tolerance](https://arxiv.org/abs/2402.15627)
+- Effect: claim: Progress recovered within 15 minutes, effective training time over 90%, over 90% of failures handled automatically; source: https://arxiv.org/abs/2402.15627; conditions: Several weeks, 100+ restarts
+- Use in training: Goodput of large-scale training.
 

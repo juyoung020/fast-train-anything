@@ -4,19 +4,19 @@ commit: 3bd1f4dfc415aec3e58a2dec3d48219cb393635c
 analyzed: 2026-12-12
 domains: [fem-structures, math-optimization, linear-algebra-lib]
 relevance: partial
-summary: 복합재 구조용 병렬 유한요소 + adjoint 기울기 라이브러리(C++/MPI). 블록 크기별로 손으로 풀어 쓴 BCSR ILU·곱 커널, pthread 동적 요소 스케줄링, Schur 보수 병렬 직접 풀이·다중격자, 복소 스텝 미분 검증을 갖춘다.
+summary: A parallel finite-element + adjoint-gradient library for composite structures (C++/MPI). Has hand-unrolled BCSR ILU and product kernels per block size, pthread dynamic element scheduling, Schur-complement parallel direct solves and multigrid, and complex-step derivative verification.
 speed_claims: []
 techniques:
   - id: block-size-specialized-kernels
     new: false
-    name: 블록 크기(1~6,8)마다 완전 언롤한 BCSR 분해·곱 커널을 따로 둠
+    name: Separate fully unrolled BCSR factorization and product kernels for each block size (1-6, 8)
     category: registers-occupancy
     bottlenecks: [memory-bandwidth, instruction-throughput]
     evidence:
       - path: src/bpmat/BCSRMatFact3.cpp
         symbol: BCSRMatFactor3
       - path: src/bpmat/BCSRMatMult3.cpp
-        symbol: (블록 3 곱)
+        symbol: (block-3 product)
     excerpt: |
       TacsScalar *a = &A[9 * j];
       TacsScalar *b = &A[9 * diag[cj]];
@@ -24,11 +24,11 @@ techniques:
       d10 = a[3] * b[0] + a[4] * b[3] + a[5] * b[6];
     effect: null
     pitfalls:
-      - 블록 크기마다 파일 하나씩 → 코드 중복, 수정 시 모든 판에 반영 필요
-    training_use: 개체당 작은 고정 크기 행렬(3x3 회전, 6x6 관성)은 크기별 언롤 커널로 레지스터 상주
+      - One file per block size -> code duplication, and every version must be updated on a change
+    training_use: Keep small fixed-size per-entity matrices (3x3 rotation, 6x6 inertia) register-resident with size-specific unrolled kernels
   - id: dynamic-work-queue-threads
     new: false
-    name: 뮤텍스 보호 카운터로 요소를 하나씩 꺼내는 동적 스레드 스케줄링, 요소 버퍼는 스레드별 사전 할당
+    name: Dynamic thread scheduling that takes elements one at a time with a mutex-protected counter, with element buffers preallocated per thread
     category: thread-sync-reduction
     bottlenecks: [load-imbalance, lock-contention]
     evidence:
@@ -42,12 +42,12 @@ techniques:
       // To avoid allocating memory inside the element loop ...
     effect: null
     pitfalls:
-      - 전역 잔차 더하기에 tacs_mutex 잠금 → 스레드 늘수록 경합
-      - 요소 하나 단위 꺼내기라 스케줄링 오버헤드가 요소 비용 대비 클 수 있음
-    training_use: CPU 다중 환경 수집에서 비용이 고르지 않은 환경을 정적 분할 대신 큐로 분배
+      - A tacs_mutex lock on adding to the global residual -> contention grows with threads
+      - Taking one element at a time means scheduling overhead can be large relative to element cost
+    training_use: In CPU multi-environment collection, distribute environments of uneven cost through a queue instead of static partitioning
   - id: complex-step-derivative-check
     new: false
-    name: 복소 스텝 빌드(TacsScalar=complex)로 기계 정밀도 미분 검증
+    name: Verify derivatives to machine precision with a complex-step build (TacsScalar=complex)
     category: verification
     bottlenecks: [correctness-risk]
     evidence:
@@ -58,11 +58,11 @@ techniques:
       inline std::complex<double> atan(const std::complex<double> &c) { ... }
     effect: null
     pitfalls:
-      - abs·atan 등 복소 해석 확장이 표준 라이브러리와 다르게 필요(재정의)
-    training_use: 손으로 쓴 시뮬 미분·adjoint를 복소 스텝으로 대조해 FD 잡음 없이 검증
+      - Complex-analytic extensions such as abs and atan are needed differently from the standard library (redefined)
+    training_use: Check hand-written sim derivatives and adjoints against complex step to verify without FD noise
   - id: matrix-free-newton-krylov
     new: false
-    name: 어셈블러 행렬-벡터 곱으로 행렬 없는 연산자
+    name: A matrix-free operator by assembler matrix-vector product
     category: linear-algebra
     bottlenecks: [memory-capacity]
     evidence:
@@ -71,25 +71,25 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 큰 구조 시뮬의 Krylov 풀이에서 전역 행렬 저장 생략
+    training_use: Skip storing the global matrix in Krylov solves of large structural sims
   - id: fill-reducing-reordering
     new: false
-    name: 분해 전 AMD/ND/RCM 재번호로 fill-in·대역폭 축소
+    name: Reduce fill-in and bandwidth with AMD/ND/RCM renumbering before factorization
     category: linear-algebra
     bottlenecks: [memory-capacity, algorithmic-complexity]
     evidence:
       - path: src/TACSAssembler.cpp
         symbol: computeReordering (ND_ORDER, AMD)
       - path: src/bpmat/AMDInterface.cpp
-        symbol: (AMD 인터페이스)
+        symbol: (AMD interface)
     excerpt: null
     effect: null
     pitfalls:
-      - 재번호 후에는 연결 정보 변경 불가(오류 메시지로 막음)
-    training_use: 희소 직접 풀이를 쓰는 시뮬(관절 체인, FEM)에서 분해 비용 감소
+      - Connectivity cannot be changed after renumbering (blocked with an error message)
+    training_use: Cut factorization cost in sims that use sparse direct solves (joint chains, FEM)
   - id: schur-complement-parallel-solve
     new: false
-    name: 프로세서 내부 자유도를 지우고 경계 Schur 보수만 전역으로 푸는 병렬 직접 풀이·다중격자
+    name: Parallel direct solve and multigrid that eliminate processor-interior DOFs and solve only the boundary Schur complement globally
     category: linear-algebra
     bottlenecks: [communication, algorithmic-complexity]
     evidence:
@@ -100,17 +100,17 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 다중 GPU/프로세스 구조 시뮬의 통신을 경계 자유도로 한정
+    training_use: Limit communication in multi-GPU/process structural sims to boundary DOFs
 verification:
   - kind: other
     path: src/TacsComplexStep.h
-    desc: 복소 스텝 빌드로 편미분·adjoint 기울기 대조
+    desc: Compare partial derivatives and adjoint gradients with a complex-step build
   - kind: unit
     path: tests
-    desc: Python 테스트 묶음(추정)
+    desc: Python test suite (inferred)
 benchmark_method: []
 anti_patterns:
-  - desc: 스레드 잔차 조립이 전역 뮤텍스로 더하기를 직렬화
+  - desc: Threaded residual assembly serializes additions with a global mutex
     evidence: src/TACSAssembler_thread.cpp
 notes:
-  - "추정: 요소 단 자동미분은 src/elements/a2d 헤더(A2D)로 처리"
+  - "Inferred: element-level automatic differentiation is handled by the src/elements/a2d headers (A2D)"

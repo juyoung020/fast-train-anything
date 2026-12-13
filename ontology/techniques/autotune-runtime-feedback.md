@@ -1,16 +1,18 @@
-# 자동 튜닝 후보 생성기에 직전 후보의 실측 시간·레지스터·스필을 되먹임 (`autotune-runtime-feedback`)
+# Feed measured time, registers, and spills of the previous candidate back into the autotune candidate generator (`autotune-runtime-feedback`)
 
-- 분류: `codegen`
-- 병목: `low-occupancy`, `register-pressure`
-- 사용 저장소: 1개
+- Category: `codegen`
+- Bottleneck: `low-occupancy`, `register-pressure`
+- Repositories: 1
 
-## 사례
+Also known as: Feed the previous candidate's measured time, registers and spills back into the auto-tuning candidate generator
+
+## Cases
 
 ### [PyFR/PyFR](../../analyses/PyFR__PyFR.md)
 
-- 근거: [pyfr/backends/cuda/gimmik.py · CUDAGiMMiKKernels._mul (kgen.send(kdata))](https://github.com/PyFR/PyFR/blob/6c98fd739dbd1e275484343b9a81891952abaa96/pyfr/backends/cuda/gimmik.py)
-- 학습에 쓰는 법: 커널 자동 튜닝을 무작위 격자 대신 측정 결과를 받아 다음 후보를 고르는 생성기로 만든다
-- 함정: 후보 수 상한(gimmik-nkerns 기본 10)과 반복(gimmik-nbench 기본 5)으로 튜닝 시간 제한
+- Evidence: [pyfr/backends/cuda/gimmik.py · CUDAGiMMiKKernels._mul (kgen.send(kdata))](https://github.com/PyFR/PyFR/blob/6c98fd739dbd1e275484343b9a81891952abaa96/pyfr/backends/cuda/gimmik.py)
+- Use in training: Make kernel auto-tuning a generator that takes measurement results to pick the next candidate instead of a random grid
+- Pitfalls: Tuning time is limited by the candidate cap (gimmik-nkerns default 10) and repeats (gimmik-nbench default 5)
 
 ```
 src, meta = kgen.send(kdata)

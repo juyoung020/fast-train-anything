@@ -4,12 +4,12 @@ commit: 697b83fe17b1843f0136f25a266bf9ebe0b09640
 analyzed: 2026-12-12
 domains: [ml-compiler, llm-training]
 relevance: core
-summary: PyTorch 프로그램을 파이썬 trace 로 잡아 변환하는 소스-투-소스 컴파일러. 연산을 실행기 우선순위(cuDNN SDPA·TransformerEngine·Apex·nvFuser·torch.compile·torch)대로 '청구'해 맡기고, 융합 영역 사이 저장 텐서를 최소 컷으로 골라 재계산하며(행렬곱·축소·난수는 재계산 금지, dropout 은 상태 없는 Philox 로 바꿔 재계산 가능), 마지막 사용 직후 텐서를 지우고 CUDA Graph 변환을 제공한다.
+summary: Source-to-source compiler that captures PyTorch programs as Python traces and transforms them. Ops are 'claimed' by executors in priority order (cuDNN SDPA, TransformerEngine, Apex, nvFuser, torch.compile, torch); saved tensors between fusion regions are chosen by min-cut and recomputed (no recompute of matmul, reductions, RNG; dropout becomes stateless Philox so it can be recomputed); tensors are deleted right after last use; CUDA Graph transform provided.
 speed_claims: []
 techniques:
   - id: min-cut-fusion-boundary-remat
     new: false
-    name: 생산자 융합→소비자 융합 사이에 넘길 텐서 집합을 최소 컷(igraph)으로 골라 나머지는 소비자 쪽에서 재계산, 행렬곱·축소·난수 출력은 반드시 저장
+    name: Choose the tensor set passed from producer fusion to consumer fusion by min-cut (igraph), recompute the rest on the consumer side; matmul, reduction, and RNG outputs are always saved
     category: memory-saving
     bottlenecks: [activation-memory, memory-bandwidth]
     evidence:
@@ -24,11 +24,11 @@ techniques:
           (y for y in x.flat_outs) for x in producer.subsymbols if has_tags(x, tags)))
     effect: null
     pitfalls:
-      - 생산자·소비자 실행기가 다르면 소비자가 융합 못 하는 연산 출력은 생산자에 고정
-    training_use: 순전파→역전파 사이 저장 활성값을 '바이트 최소'로 고르고 값싼 원소별 연산은 역전파 융합 안에서 재계산
+      - If producer and consumer executors differ, outputs of ops the consumer cannot fuse are pinned to the producer
+    training_use: Choose saved activations between forward and backward by 'minimum bytes' and recompute cheap elementwise ops inside the backward fusion
   - id: stateless-philox-rng-recompute
     new: false
-    name: uniform 난수를 (seed, offset) 받는 상태 없는 Philox 로 바꿔 dropout 마스크를 저장하지 않고 역전파에서 재생성
+    name: Replace uniform RNG with stateless Philox taking (seed, offset) so dropout masks are regenerated in backward instead of saved
     category: memory-saving
     bottlenecks: [activation-memory, memory-bandwidth]
     evidence:
@@ -40,11 +40,11 @@ techniques:
       out = prims.uniform_philox(*bsym.args, **bsym.kwargs, seed=seed, offset=offset)
     effect: null
     pitfalls:
-      - RNG 상태를 장치별로 직접 갱신해야 eager 와 같은 난수열
-    training_use: 학습 루프의 dropout·노이즈 주입·도메인 무작위화 난수는 (seed, step) 카운터 기반으로 만들어 저장 대신 재생성
+      - RNG state must be advanced per device manually to match eager random sequences
+    training_use: Generate dropout, noise injection, and domain-randomization RNG in the training loop from (seed, step) counters so they are regenerated instead of stored
   - id: executor-priority-dispatch
     new: false
-    name: trace 의 각 연산을 실행기 목록 우선순위대로 청구(전용 커널 실행기 먼저, 남은 것은 융합 실행기, 마지막은 항상 실행기)
+    name: Each trace op is claimed by executors in list priority (dedicated kernel executors first, fusion executors next, an always-available executor last)
     category: codegen
     bottlenecks: [developer-time, memory-roundtrip]
     evidence:
@@ -56,11 +56,11 @@ techniques:
       # Step 3 "Always" executors are given the opportunity to execute unclaimed symbols
     effect: null
     pitfalls:
-      - 전용 실행기가 연산을 가져가면 그 경계에서 융합이 끊김 — 우선순위를 측정으로 정해야 함
-    training_use: attention·LayerNorm 은 전용 커널, 나머지 원소별 연산은 융합 컴파일러에 맡기는 혼합 구성
+      - When a dedicated executor takes an op, fusion breaks at that boundary; set priority by measurement
+    training_use: Hybrid setup with dedicated kernels for attention and LayerNorm, remaining elementwise ops left to a fusion compiler
   - id: liveness-buffer-reuse
     new: false
-    name: trace 에 마지막 사용 직후 del 문을 삽입해 텐서를 즉시 해제(최대 메모리 감소)
+    name: Insert del statements into the trace right after last use to free tensors immediately (lower peak memory)
     category: memory-saving
     bottlenecks: [memory-capacity]
     evidence:
@@ -69,10 +69,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 파이썬 학습 루프에서 큰 중간 텐서 참조를 마지막 사용 직후 끊는다
+    training_use: In Python training loops, drop references to large intermediate tensors right after last use
   - id: cuda-graph-capture
     new: false
-    name: 인자 설명자(모양·dtype·장치)를 키로 CUDA Graph 를 캐시하고 정적 입력 버퍼에 복사 후 재생하는 변환
+    name: Transform that caches CUDA Graphs keyed by argument descriptors (shape, dtype, device), copies into static input buffers, then replays
     category: launch-sync
     bottlenecks: [launch-overhead, python-overhead]
     evidence:
@@ -81,12 +81,12 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - 정적 버퍼 복사 비용이 생김 — 입력이 큰데 커널이 적으면 이득 작음
-    training_use: 파이썬 오버헤드가 큰 작은 모델 학습 스텝을 그래프로
+      - Adds static buffer copy cost; small gain when inputs are large but kernels are few
+    training_use: Capture training steps of small models with high Python overhead as graphs
 verification:
   - kind: reference-parity
     path: thunder/tests/
-    desc: 연산별 torch 참조 대조(OpInfo 기반)
+    desc: Per-op comparison against torch reference (OpInfo-based)
 benchmark_method: []
 anti_patterns: []
 notes: []

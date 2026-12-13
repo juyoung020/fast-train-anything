@@ -4,12 +4,12 @@ commit: e9413e1acf88f24c28e11cc9f31862b8411ae19f
 analyzed: 2026-12-12
 domains: [llm-inference, compiler-dsl]
 relevance: partial
-summary: 구조화 생성(JSON 스키마·EBNF·정규식) 엔진. 문법 컴파일 때 파서 상태마다 어휘를 수락·거부·불확실 셋으로 미리 나눠(적응형 토큰 마스크 캐시) 실행 중에는 불확실 토큰만 검사하고, 어휘를 정렬해 공통 접두사만큼 매칭을 재사용하며, 32비트 비트마스크를 GPU 커널이 로짓에 제자리 적용(128비트 묶음, 전부 금지면 -inf 묶음 쓰기)한다. vLLM·SGLang·TRT-LLM·MLC 에 통합.
+summary: Structured-generation engine (JSON schema, EBNF, regex). At grammar-compile time it pre-splits the vocabulary per parser state into accept, reject and uncertain sets (adaptive token-mask cache) so only uncertain tokens are checked at run time, sorts the vocabulary to reuse matching up to the common prefix, and a GPU kernel applies a 32-bit bitmask to the logits in place (128-bit groups, writing a -inf group if all are forbidden). Integrated into vLLM, SGLang, TRT-LLM and MLC.
 speed_claims: []
 techniques:
   - id: adaptive-token-mask-cache
     new: false
-    name: 문법 컴파일 시 파서 상태별로 문맥 무관하게 정해지는 수락·거부 토큰을 미리 계산(작은 쪽만 저장 또는 비트셋), 디코드 때는 문맥 의존 '불확실' 토큰만 검사
+    name: At grammar compile time, precompute per parser state the accept and reject tokens that are context-independent (store only the smaller side or a bitset), and at decode check only the context-dependent 'uncertain' tokens
     category: preprocessing-reduction
     bottlenecks: [preprocessing-cost, postprocessing-cost, gpu-idle]
     evidence:
@@ -22,12 +22,12 @@ techniques:
       enum class StoreType { kAccepted = 0, kRejected = 1, kAcceptedBitset = 2 };
     effect: null
     pitfalls:
-      - 인덱스는 토큰 id 가 아니라 정렬된 어휘(sorted_decoded_vocab) 순서 — 마스크 생성 시 변환 필요
-      - 컴파일 비용이 크므로 문법별 캐시(compiled grammar 재사용)가 전제
-    training_use: 형식 제약 행동(JSON 도구 호출)을 내는 에이전트 RL 롤아웃에서 마스크 계산을 미리 해 두어 GPU 디코드 스텝 사이 CPU 대기를 줄인다(행동 마스크 일반에도 적용 — 상태별 유효 행동 집합 사전 계산)
+      - The index is the sorted-vocabulary order (sorted_decoded_vocab), not the token id - conversion needed when building the mask
+      - Compile cost is high, so per-grammar caching (reusing the compiled grammar) is assumed
+    training_use: In agent RL rollouts producing format-constrained actions (JSON tool calls), precompute mask computation to cut CPU waiting between GPU decode steps (also applies to action masks in general - precomputing the valid action set per state)
   - id: sorted-vocab-prefix-sharing
     new: false
-    name: 어휘를 사전순 정렬해 이전 토큰과의 최장 공통 접두사(LCP)만큼 파서 상태를 유지하고 다른 부분만 롤백·재매칭
+    name: Sort the vocabulary lexicographically, keep the parser state up to the longest common prefix (LCP) with the previous token, and roll back and re-match only the differing part
     category: algo-selection
     bottlenecks: [algorithmic-complexity, preprocessing-cost]
     evidence:
@@ -41,10 +41,10 @@ techniques:
           PopLastStates(prev_matched_size - lcp_len);
     effect: null
     pitfalls: []
-    training_use: 많은 문자열 후보를 같은 오토마톤으로 검사할 때 정렬 + LCP 재사용으로 비용을 공통 접두사만큼 줄인다
+    training_use: When checking many string candidates with the same automaton, cut cost by the common prefix through sorting + LCP reuse
   - id: packed-bitmask-logit-mask-kernel
     new: false
-    name: 32비트 팩 비트마스크를 로짓에 제자리 적용 — 스레드당 128비트 묶음, 묶음이 전부 허용이면 건너뛰고 전부 금지면 -inf 묶음 하나로 써서 읽기도 생략
+    name: Apply a 32-bit packed bitmask to logits in place - 128-bit groups per thread, skip a group if all allowed, and if all forbidden write one -inf group, skipping the read too
     category: postprocessing-reduction
     bottlenecks: [postprocessing-cost, memory-bandwidth, launch-overhead]
     evidence:
@@ -60,11 +60,11 @@ techniques:
       }
     effect: null
     pitfalls:
-      - indices 인자로 마스크가 필요한 배치 행만 골라 처리(blockIdx.y → indices)
-    training_use: 이산 행동 마스킹을 bool 텐서 대신 비트 팩으로 보내 H2D 양을 32배 줄이고 GPU 에서 제자리 적용
+      - The indices argument selects and processes only the batch rows that need a mask (blockIdx.y -> indices)
+    training_use: Send discrete action masking as bit packs instead of a bool tensor to cut H2D volume 32x and apply in place on the GPU
   - id: gpu-offload-preprocessing
     new: false
-    name: 마스크 생성(CPU)은 GPU 순전파와 겹치고 적용만 GPU 커널로 — 엔진 통합 시 오버랩
+    name: Mask generation (CPU) overlaps with the GPU forward pass and only the application is a GPU kernel - overlap when integrated into an engine
     category: preprocessing-reduction
     bottlenecks: [gpu-idle, preprocessing-cost]
     evidence:
@@ -72,14 +72,14 @@ techniques:
         symbol: apply_token_bitmask_inplace_cuda
     effect: null
     pitfalls:
-      - 추정: 마스크 생성이 순전파보다 길면 GPU 가 기다린다 — 적응형 캐시로 짧게 유지해야 한다
-    training_use: CPU 쪽 행동 마스크 계산을 다음 순전파와 겹친다
+      - Inferred - if mask generation takes longer than the forward pass the GPU waits - it must be kept short with the adaptive cache
+    training_use: Overlap CPU-side action-mask computation with the next forward pass
 verification:
   - kind: unit
     path: tests/python
-    desc: 문법·마스크 정확성 테스트(저장소 tests)
+    desc: Grammar and mask correctness tests (repo tests)
 benchmark_method:
-  - examples/benchmark 의 마스크 생성 지연 측정 스크립트(저장소 제공)
+  - Mask-generation latency measurement script in examples/benchmark (provided in the repo)
 anti_patterns: []
 notes:
-  - 문법 컴파일러는 max_threads>1 일 때만 ThreadPool·mutex 를 만든다(WebAssembly 호환, grammar_compiler.cc 주석).
+  - The grammar compiler creates a ThreadPool and mutex only when max_threads>1 (WebAssembly compatible, comment in grammar_compiler.cc).

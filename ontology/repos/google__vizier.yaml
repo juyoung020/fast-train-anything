@@ -4,12 +4,12 @@ commit: e2831ef6b072508e2943fee447198cc7dc7b57a9
 analyzed: 2026-12-12
 domains: [black-box-optimization, surrogate-uq]
 relevance: core
-summary: Google 내부 HPO 서비스 Vizier의 오픈소스판. JAX 로 GP 밴딧(ARD 다중 재시작·앙상블·사전 GP 전이학습)을 짜고, 획득함수 최적화를 Eagle 전략 벡터화 + lax.fori_loop 로 jit 안에서 돌리며, 시행 수가 늘어도 재컴파일이 적도록 특징·라벨 배열을 2의 거듭제곱/10의 배수로 패딩한다.
+summary: Open-source version of Google's internal HPO service Vizier. GP bandits (ARD multi-restart, ensembles, prior-GP transfer learning) in JAX, acquisition optimization via vectorized Eagle strategy + lax.fori_loop inside jit, and feature/label arrays padded to powers of 2 / multiples of 10 so recompiles stay rare as trials grow.
 speed_claims: []
 techniques:
   - id: shape-bucket-padding
     new: false
-    name: 가변 크기 데이터를 2의 거듭제곱·10의 배수로 패딩하고 마스크로 무시해 jit 재컴파일 횟수를 로그 수준으로
+    name: Pad variable-size data to powers of 2 and multiples of 10 and mask it out, keeping jit recompiles logarithmic
     category: jit-compilation
     bottlenecks: [recompilation]
     evidence:
@@ -22,12 +22,12 @@ techniques:
       elif padding_type == PaddingType.POWERS_OF_2:     new_dims.append(int(2 ** (math.ceil(math.log(dim, 2)))))
     effect: null
     pitfalls:
-      - "패딩된 특징 차원은 jnp.where(dimension_is_missing, 0, feat) 로 매 단계 다시 0 으로 — 안 하면 최적화가 가짜 차원을 움직임"
-      - "패딩된 라벨은 PaddedArray 마스크로 GP 우도에서 제외해야 함"
-    training_use: 관측 수·에피소드 길이·개체 수처럼 자라는 배열을 jit 할 때 형상 버킷으로 재컴파일을 몇 번으로 제한.
+      - "padded feature dims are reset to 0 every step via jnp.where(dimension_is_missing, 0, feat); otherwise the optimizer moves fake dims"
+      - "padded labels must be excluded from GP likelihood via PaddedArray masks"
+    training_use: When jitting growing arrays (observation count, episode length, entity count), limit recompiles to a few via shape buckets.
   - id: vectorized-acquisition-local-search
     new: false
-    name: 획득함수 최적화를 벡터화 전략(Eagle/무작위) + jax.lax.fori_loop 로 jit 한 번에(제안 배치 25, 최대 75,000 평가)
+    name: Acquisition optimization via vectorized strategies (Eagle/random) + jax.lax.fori_loop in one jit (proposal batch 25, up to 75,000 evals)
     category: vectorization
     bottlenecks: [python-overhead, launch-overhead]
     evidence:
@@ -42,12 +42,12 @@ techniques:
       if self.use_fori: _, best_results, _ = jax.lax.fori_loop(...)
     effect: null
     pitfalls:
-      - "use_fori=False 면 파이썬 for — 디버그엔 좋지만 느림"
-      - "max_duration 정지는 파이썬 루프에서만 의미(fori 는 고정 반복)"
-    training_use: 대리모델 위 탐색 루프 전체를 장치에서 jit 한 번으로 — 호스트 왕복 없음.
+      - "use_fori=False uses Python for; good for debugging but slow"
+      - "max_duration stopping only meaningful in Python loops (fori has fixed iterations)"
+    training_use: Run the whole search loop over the surrogate model on device in one jit, no host round trips.
   - id: multistart-lhs-hyperparam
     new: false
-    name: GP ARD 하이퍼파라미터를 여러 무작위 시작점에서 배치 최적화하고 상위 몇 개를 앙상블
+    name: Batch-optimize GP ARD hyperparameters from many random starts and ensemble the top few
     category: surrogate-optimization
     bottlenecks: [ill-conditioning, sample-efficiency]
     evidence:
@@ -56,11 +56,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "MaxValueEntropySearch 는 앙상블과 함께 쓸 수 없음(코드 검사)"
-    training_use: 적은 시행에서 GP 가 나쁜 국소해에 빠지지 않게.
+      - "MaxValueEntropySearch cannot be used with ensembles (code check)"
+    training_use: Keep the GP out of bad local optima with few trials.
   - id: gp-predictive-precompute
     new: false
-    name: GP 예측에 필요한 분해(Cholesky 등)를 학습 직후 한 번 precompute 하고 jit 으로 고정, 획득함수 평가 수만 번에 재사용
+    name: Precompute decompositions needed for GP prediction (Cholesky etc.) once right after fitting, fix them under jit, and reuse across tens of thousands of acquisition evals
     category: linear-algebra
     bottlenecks: [algorithmic-complexity, recompilation]
     evidence:
@@ -69,10 +69,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 대리모델 예측을 반복 호출할 때 O(n³) 분해를 매번 하지 않는다(factor-apply 분리의 GP 판).
+    training_use: Avoid O(n³) decomposition on every repeated surrogate prediction (GP version of factor-apply separation).
   - id: warm-start-hpo-from-previous-trials
     new: false
-    name: 이전 연구(study) 데이터로 사전 GP 를 학습하고 현재 연구는 잔차를 학습(전이학습)
+    name: Train a prior GP on previous study data and have the current study learn residuals (transfer learning)
     category: warm-start-continuation
     bottlenecks: [sample-efficiency]
     evidence:
@@ -83,10 +83,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 같은 환경 계열의 과거 HPO 결과로 새 HPO 의 초기 시행을 줄인다.
+    training_use: Use past HPO results from the same env family to cut initial trials of new HPO.
   - id: space-filling-initial-design
     new: false
-    name: 첫 시행은 탐색 공간 중심, 이후 num_seed_trials 까지 준무작위
+    name: First trial at the search space center, then quasi-random up to num_seed_trials
     category: hyperparameter-optimization
     bottlenecks: [sample-efficiency]
     evidence:
@@ -95,13 +95,13 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 기본값 근처(중심)를 먼저 확인해 기준선을 확보.
+    training_use: Check near defaults (center) first to secure a baseline.
 verification:
   - kind: unit
     path: vizier/_src/algorithms/designers/gp_bandit_test.py
-    desc: 설계자별 테스트, 벤치마크 러너로 수렴 비교
+    desc: Per-designer tests, convergence comparison via benchmark runner
 benchmark_method:
-  - "vizier/_src/benchmarks — 합성 함수·실험자(experimenter)로 설계자 비교"
+  - "vizier/_src/benchmarks; compare designers with synthetic functions and experimenters"
 anti_patterns: []
 notes:
-  - "자동 정지(automated_stopping) 설정은 pyvizier/oss/automated_stopping.py"
+  - "automated stopping config is in pyvizier/oss/automated_stopping.py"

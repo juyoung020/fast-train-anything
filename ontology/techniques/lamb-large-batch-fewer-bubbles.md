@@ -1,15 +1,17 @@
-# LAMB 로 배치 4배 키워 같은 PP 에서 파이프라인 거품 87.5% 감소 (`lamb-large-batch-fewer-bubbles`)
+# LAMB allows 4x batch, cutting pipeline bubbles 87.5% at the same PP (`lamb-large-batch-fewer-bubbles`)
 
-- 분류: `optimizer-design`
-- 병목: `gpu-idle`
-- 사용 저장소: 1개
+- Category: `optimizer-design`
+- Bottleneck: `gpu-idle`
+- Repositories: 1
 
-## 사례
+Also known as: Enlarge the batch 4x with LAMB to cut pipeline bubbles 87.5% at the same PP
+
+## Cases
 
 ### [ref/bytedance](../../analyses/ref__bytedance.md)
 
-- 근거: [https://arxiv.org/abs/2402.15627 · LAMB](https://arxiv.org/abs/2402.15627)
-- 효과: claim: 거품 87.5% 감소; source: https://arxiv.org/abs/2402.15627; conditions: 175B
-- 학습에 쓰는 법: PP 거품이 큰 설정에서 배치 확장.
-- 함정: 본문은 4배, 절제 실험은 3배로 표기가 다름
+- Evidence: [https://arxiv.org/abs/2402.15627 · LAMB](https://arxiv.org/abs/2402.15627)
+- Effect: claim: Bubbles reduced 87.5%; source: https://arxiv.org/abs/2402.15627; conditions: 175B
+- Use in training: Scale the batch in settings with large PP bubbles.
+- Pitfalls: The text says 4x while the ablation experiment says 3x
 

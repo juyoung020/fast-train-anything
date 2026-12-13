@@ -4,22 +4,22 @@ commit: 6f00167c153f3e65a67240aaa5ef4850a1c740fd
 analyzed: 2026-12-12
 domains: [distributed-training, llm-training, data-loading]
 relevance: core
-summary: ByteDance 의 대형 모델 체크포인트 시스템(NSDI 2025). DDP·FSDP·FSDP2 에 같은 save/load API, 병렬 설정이 바뀌어도 로드 시 자동 리샤딩. 핀 메모리 풀 D2H 복사, 비동기·병렬 파일 쓰기, 크기 기준 균형 분배, 복제 텐서 중복 제거, 저장 계획 캐시로 학습 정지 시간을 줄인다.
+summary: ByteDance's large-model checkpoint system (NSDI 2025). Same save/load API for DDP, FSDP and FSDP2, automatic resharding on load when the parallel config changes. Cuts training stall time with pinned-memory-pool D2H copies, async parallel file writes, size-balanced distribution, dedup of replicated tensors and a save-plan cache.
 speed_claims:
   - quote: "ByteCheckpoint significantly reduces runtime checkpoint stalls, achieving an average reduction of 54.20x."
     source: https://arxiv.org/abs/2407.20143
     hardware: unknown
     precision: unknown
-    scale: "대형 기반 모델 학습(논문)"
-    step_definition: "체크포인트 저장 시 학습이 멈추는 시간"
+    scale: "Large foundation model training (paper)"
+    step_definition: "Time training stalls during checkpoint save"
     value: 54.2
-    unit: "배(오픈소스 체크포인트 대비 평균)"
+    unit: "x (average vs open-source checkpointing)"
     normalized: null
-    caveats: ["저장 최대 9.96배, 로드 최대 8.80배(같은 초록)"]
+    caveats: ["Save up to 9.96x, load up to 8.80x (same abstract)"]
 techniques:
   - id: pinned-host-staging
     new: false
-    name: 재사용 핀 메모리 풀(크기별 세트, cudaHostRegister)로 GPU→CPU 복사
+    name: GPU->CPU copies through a reusable pinned memory pool (per-size sets, cudaHostRegister)
     category: data-pipeline
     bottlenecks: [pcie-transfer, host-sync]
     evidence:
@@ -34,24 +34,24 @@ techniques:
       return s.pop()
     effect: null
     pitfalls:
-      - "참조가 0이 되기 전에 _deallocate 하면 같은 범위를 다시 등록해 cudaErrorHostMemoryAlreadyRegistered(712)"
-      - "정확한 크기 일치만 재사용(더 큰 블록 재사용 안 함) — 단순하지만 단편화 가능"
-    training_use: 매 체크포인트마다 핀 메모리를 새로 잡는 비용(수 초)을 없애고, 같은 형상 상태를 재사용 버퍼로 내린다.
+      - "Calling _deallocate before the refcount hits 0 re-registers the same range, giving cudaErrorHostMemoryAlreadyRegistered (712)"
+      - "Reuses only exact size matches (no larger-block reuse) - simple but can fragment"
+    training_use: Eliminates the cost (seconds) of allocating pinned memory every checkpoint; offload same-shaped state into reusable buffers.
   - id: async-checkpoint-writer
     new: false
-    name: D2H 후 파일 쓰기는 Future 로 비동기, 학습은 즉시 재개
+    name: After D2H, file writes are async via Future and training resumes immediately
     category: data-pipeline
     bottlenecks: [host-sync, postprocessing-cost]
     evidence:
       - path: bytecheckpoint/engine/store_engine.py
         symbol: store_model_optim_state(async_io=True)
     excerpt: null
-    effect: {claim: "학습 정지 시간 평균 54.20배 감소", source: https://arxiv.org/abs/2407.20143, conditions: "논문 비교"}
-    pitfalls: ["다음 저장 전에 이전 Future 완료 확인 필요 — 핀 버퍼를 덮어쓰면 손상"]
-    training_use: 체크포인트 비용을 GPU 단계에서 D2H 복사만으로 줄인다.
+    effect: {claim: "Average 54.20x reduction in training stall time", source: https://arxiv.org/abs/2407.20143, conditions: "paper comparison"}
+    pitfalls: ["Must confirm the previous Future completed before the next save - overwriting pinned buffers corrupts data"]
+    training_use: Reduce checkpoint cost on the GPU side to just the D2H copy.
   - id: size-balanced-write-buckets
     new: false
-    name: 텐서 쓰기 항목을 크기 내림차순 탐욕(LPT)으로 쓰기 스레드·파일에 균형 분배
+    name: Balance tensor write items across writer threads/files with greedy largest-first (LPT) by size
     category: data-pipeline
     bottlenecks: [load-imbalance, straggler]
     evidence:
@@ -63,11 +63,11 @@ techniques:
           idx = min(enumerate(bucket_sizes), key=lambda x: x[1])[0]
           buckets[idx].append(wi); bucket_sizes[idx] += _item_size(wi)
     effect: null
-    pitfalls: ["바이트(BYTE_IO) 항목은 라운드로빈 — 큰 pickle 객체가 있으면 불균형"]
-    training_use: 병렬 쓰기에서 가장 느린 스레드가 전체 저장 시간을 결정하므로 크기 기준 균형을 맞춘다.
+    pitfalls: ["Byte (BYTE_IO) items are round-robin - imbalanced if large pickle objects exist"]
+    training_use: In parallel writes the slowest thread determines total save time, so balance by size.
   - id: replicated-tensor-dedup-save
     new: false
-    name: 데이터 병렬 복제 텐서는 한 랭크만 저장(전역 계획에서 중복 제거) + 저장 계획 캐시
+    name: Only one rank saves data-parallel replicated tensors (dedup in the global plan) + save-plan cache
     category: data-pipeline
     bottlenecks: [network-bandwidth, communication]
     evidence:
@@ -75,27 +75,27 @@ techniques:
         symbol: create_global_plan (dedup_tensors) / create_plan_cache_key / cache_plan_meta
     excerpt: null
     effect: null
-    pitfalls: ["모델 구조·샤딩이 바뀌면 계획 캐시 키가 달라져야 함(state_dict 기반 키)"]
-    training_use: 매 저장마다 하는 전역 계획 수립(집합 통신)과 중복 쓰기를 없앤다.
+    pitfalls: ["Plan cache key must change when model structure or sharding changes (state_dict-based key)"]
+    training_use: Eliminates per-save global planning (collectives) and duplicate writes.
   - id: load-time-resharding
     new: false
-    name: 병렬성과 무관한 텐서 조각 메타데이터로 저장, 로드 시 새 병렬 설정에 맞춰 자동 리샤딩
+    name: Save with parallelism-independent tensor shard metadata; on load, automatically reshard to the new parallel config
     category: data-pipeline
     bottlenecks: [developer-time]
     evidence:
       - path: bytecheckpoint/planner/fsdp/fsdp_planner.py
         symbol: FSDP load planner
       - path: demo/fsdp_save_reshard.py
-        symbol: "8 GPU 저장 → 4 GPU 재개"
+        symbol: "Save on 8 GPUs -> resume on 4 GPUs"
     excerpt: null
-    effect: {claim: "로드 최대 8.80배 빠름", source: https://arxiv.org/abs/2407.20143, conditions: "논문"}
+    effect: {claim: "Load up to 8.80x faster", source: https://arxiv.org/abs/2407.20143, conditions: "paper"}
     pitfalls: []
-    training_use: 장애 후 GPU 수가 바뀐 채로 재개하거나, 학습 체크포인트를 평가·RL 설정으로 바로 옮길 때 변환 스크립트를 없앤다.
+    training_use: Removes conversion scripts when resuming with a different GPU count after a failure, or moving training checkpoints straight into eval/RL setups.
 verification:
   - kind: unit
     path: tests/
-    desc: 저장·리샤딩 로드 후 텐서 비교
+    desc: Compare tensors after save and resharded load
 benchmark_method: []
 anti_patterns: []
 notes:
-  - "논문 arXiv 2407.20143 (NSDI 2025). 다중 노드는 POSIX 공유 파일시스템(NFS 등) 권장"
+  - "Paper arXiv 2407.20143 (NSDI 2025). Multi-node recommends a POSIX shared filesystem (NFS etc.)"

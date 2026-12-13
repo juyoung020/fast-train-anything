@@ -4,12 +4,12 @@ commit: a6e46229a6f9263e4bb2fe26836c2d5106d45ec3
 analyzed: 2026-12-12
 domains: [pde, ode-dae]
 relevance: partial
-summary: 1D 반응-확산 방정식을 유한체적법으로 ODE 계로 바꿔 푸는 작은 Julia 패키지(3중대각 희소 패턴, PrecompileTools 워크로드).
+summary: Small Julia package that converts 1D reaction-diffusion equations to an ODE system with a finite-volume method (tridiagonal sparsity pattern, PrecompileTools workload).
 speed_claims: []
 techniques:
   - id: sparsity-pattern-from-mesh
     new: false
-    name: 3중대각 Jacobian 패턴을 nnz 개수로 사전 할당해 jac_prototype 으로
+    name: Preallocate the tridiagonal Jacobian pattern by nnz count and pass it as jac_prototype
     category: linear-algebra
     bottlenecks: [algorithmic-complexity]
     evidence:
@@ -22,10 +22,10 @@ techniques:
       f = ODEFunction{true, S}(pde_odes!; jac_prototype = jac_prototype)
     effect: null
     pitfalls: []
-    training_use: "1D 사슬 구조(케이블·관로) 시뮬은 3중대각 패턴을 넘겨 암시적 솔버가 O(n) 풀이를 쓰게 한다."
+    training_use: "For 1D chain-structured sims (cables, pipes), pass the tridiagonal pattern so implicit solvers use an O(n) solve."
   - id: precompile-workload
     new: false
-    name: PrecompileTools 로 대표 워크로드를 미리 컴파일해 첫 호출 지연(TTFX) 감소
+    name: Reduce first-call latency (TTFX) by precompiling a representative workload with PrecompileTools
     category: jit-compilation
     bottlenecks: [recompilation]
     evidence:
@@ -37,11 +37,11 @@ techniques:
           bc_dir = BoundaryConditions(lhs = lhs_dir, rhs = rhs_dir)
           prob = FVMProblem(mesh_points, lhs_dir, rhs_dir; ...)
     effect: null
-    pitfalls: ["사용자 클로저 타입은 매번 달라 해당 부분은 여전히 첫 호출에 컴파일"]
-    training_use: "JIT 언어(Julia·JAX)로 쓴 환경은 대표 입력으로 미리 컴파일/캐시해 학습 시작 지연을 줄인다."
+    pitfalls: ["User closure types differ every time, so that part still compiles on the first call"]
+    training_use: "For environments written in JIT languages (Julia, JAX), precompile/cache with representative inputs to cut training startup delay."
   - id: fixed-capacity-buffers
     new: false
-    name: in-place 우변 pde_odes!(dudt,u,p,t) + @inbounds 내부 루프
+    name: In-place RHS pde_odes!(dudt,u,p,t) + @inbounds inner loops
     category: memory-layout
     bottlenecks: [memory-roundtrip]
     evidence:
@@ -52,21 +52,21 @@ techniques:
           ...
           dudt[i] = inv(Vᵢ) * (D̄ᵢᵢ₊₁ * ((u[i + 1] - u[i]) / hᵢ) - D̄ᵢ₋₁ᵢ * ((u[i] - u[i - 1]) / hᵢ₋₁)) + Rᵢ
     effect: null
-    pitfalls: ["확산계수 D 를 노드마다 3번(이웃이 중복) 평가 — 면 기준 루프로 바꾸면 1/3(추정)"]
-    training_use: "스텝 함수는 출력 버퍼에 in-place 로 쓰고 경계 검사 제거."
+    pitfalls: ["Evaluates diffusion coefficient D 3 times per node (neighbors duplicate) - switching to a face-based loop cuts it to 1/3 (inferred)"]
+    training_use: "Write the step function in place into the output buffer and remove bounds checks."
 verification:
   - kind: reference-parity
     path: test/heat.jl
-    desc: "열방정식 등 해석해·기준 해와 비교(heat, porous_medium, robin_diffusion, fisher)"
+    desc: "Compare with analytic and reference solutions such as the heat equation (heat, porous_medium, robin_diffusion, fisher)"
   - kind: other
     path: test/qa/qa.jl
-    desc: "Aqua 품질 검사"
+    desc: "Aqua quality checks"
 benchmark_method:
-  - "benchmark/benchmarks.jl + AirspeedVelocity PR 워크플로"
+  - "benchmark/benchmarks.jl + AirspeedVelocity PR workflow"
 anti_patterns:
-  - desc: "면 플럭스 대신 노드 루프라 D(u,x,t,p) 를 노드당 3회 중복 평가(추정: 비싼 D 일 때 낭비)"
+  - desc: "A node loop instead of face fluxes evaluates D(u,x,t,p) 3 times redundantly per node (inferred: wasteful when D is expensive)"
     evidence: src/equations.jl
-  - desc: "update_rhs! 가 오른쪽 Dirichlet 값을 rhs(u[begin], t) 로 계산 — u[end] 여야 할 것으로 보임(추정: u 의존 Dirichlet 이면 버그)"
+  - desc: "update_rhs! computes the right Dirichlet value as rhs(u[begin], t) - it seems it should be u[end] (inferred: a bug if the Dirichlet value depends on u)"
     evidence: src/solve.jl
 notes:
-  - "속도 수치 발표 없음."
+  - "No speed figures published."

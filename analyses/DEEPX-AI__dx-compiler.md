@@ -1,20 +1,20 @@
-# DEEPX-AI/dx-compiler 분석
+# DEEPX-AI/dx-compiler analysis
 
-## 개요
-DX-COM 설치·문서·에이전트 스킬. 컴파일러 본체는 바이너리. 커밋 `3213281`.
+## Overview
+DX-COM installation, documentation and agent skills. The compiler itself is a binary. Commit `3213281`.
 
-## 속도 주장
-| 주장 | 출처 | 비고 |
+## Speed claims
+| Claim | Source | Notes |
 |---|---|---|
-| GPU 양자화로 컴파일 시간 2–5배 단축 | .deepx/toolsets/config-schema.md | 컴파일 시간 |
+| GPU quantization shortens compile time 2–5x | .deepx/toolsets/config-schema.md | Compile time |
 
-## 기법
-1. **PPU 후처리** — 신뢰도 필터·argmax를 NPU에서, NMS만 CPU. conf_thres 컴파일 시 고정.
-2. **전처리 체인 선언** — 보정·추론 동일 체인.
-3. **보정 방법 선택** — ema/minmax/iqr, 개수 1~1000 시도.
-4. **배치 1·정적 형상 검사**.
+## Techniques
+1. **PPU post-processing**: confidence filter and argmax on the NPU, only NMS on the CPU. conf_thres is fixed at compile time.
+2. **Declared preprocessing chain**: the same chain for calibration and inference.
+3. **Calibration method selection**: ema/minmax/iqr, try 1~1000 samples.
+4. **Batch-1 and static-shape check**.
 5. Q-PRO(DXQ-P0~P5), QAT(Q-Master).
 
-## 출처
+## Sources
 - https://github.com/DEEPX-AI/dx-compiler/blob/3213281dc77030eeaf4d9d12c058d303a1c7ac05/.deepx/toolsets/config-schema.md
 - https://github.com/DEEPX-AI/dx-compiler/blob/3213281dc77030eeaf4d9d12c058d303a1c7ac05/.deepx/memory/common_pitfalls.md

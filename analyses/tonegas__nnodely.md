@@ -1,19 +1,19 @@
-# tonegas/nnodely 분석
+# tonegas/nnodely analysis
 
-- 커밋 9237c71efdb09b38e86632056ea9438960437519 / 별 72 / MIT / relevance: partial
+- Commit 9237c71efdb09b38e86632056ea9438960437519 / 72 stars / MIT / relevance: partial
 
-## 개요
-FIR·퍼지·국소모델·ODE(Euler/중점/Heun/RK4)·미분/적분 층을 조립해 구조화된 동역학 모델을 만들고 Keras 로 학습. 폐루프 생성(`model.loop()`, `Loop`)과 시스템 식별 지표 검증.
+## Overview
+Assemble FIR, fuzzy, local-model, ODE (Euler/midpoint/Heun/RK4) and derivative/integral layers into structured dynamics models and train with Keras. Closed-loop generation (`model.loop()`, `Loop`) and system-identification metric validation.
 
-## 기법
-1. **scan 롤아웃** (`layers/loop.py`): TF 는 while_loop, 나머지는 keras.ops.scan. 창 이동(`_shift_window`)으로 상태 피드백.
-2. **CPU 기본**: README "small models run fastest" on CPU, GPU 는 환경변수로.
-3. **창 펼친 데이터로더** (`core/dataloader.py`): 녹화 경계 넘지 않는 창, 시퀀스 단위.
+## Techniques
+1. **scan rollout** (`layers/loop.py`): while_loop for TF, keras.ops.scan for the rest. State feedback with window shifting (`_shift_window`).
+2. **CPU by default**: README "small models run fastest" on CPU, with the GPU via an environment variable.
+3. **Window-unrolled data loader** (`core/dataloader.py`): windows that do not cross recording boundaries, sequence-wise.
 
-## 학습에 쓰는 법
-학습된 동역학 모델로 다단 예측·모델 기반 RL 롤아웃을 할 때 scan 컴파일, 작은 망은 CPU 와 GPU 실측 비교.
+## Use in training
+When doing multistep prediction or model-based RL rollouts with a learned dynamics model, compile with scan, and for small networks compare CPU and GPU by measurement.
 
-## 출처
+## Sources
 - https://github.com/tonegas/nnodely/blob/9237c71efdb09b38e86632056ea9438960437519/src/nnodely/layers/loop.py
 - https://github.com/tonegas/nnodely/blob/9237c71efdb09b38e86632056ea9438960437519/src/nnodely/core/dataloader.py
 - https://github.com/tonegas/nnodely/blob/9237c71efdb09b38e86632056ea9438960437519/README.md

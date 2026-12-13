@@ -1,16 +1,18 @@
-# 진공(무항력) 해석해로 초기값 → LM 소수 반복 (`analytic-initial-guess`)
+# Initial guess from the vacuum (drag-free) analytic solution -> few LM iterations (`analytic-initial-guess`)
 
-- 분류: `warm-start-continuation`
-- 병목: `iteration-count`
-- 사용 저장소: 1개
+- Category: `warm-start-continuation`
+- Bottleneck: `iteration-count`
+- Repositories: 1
 
-## 사례
+Also known as: Vacuum (drag-free) analytic solution as initial guess -> a few LM iterations
+
+## Cases
 
 ### [YudoTLE/openballistics](../../analyses/YudoTLE__openballistics.md)
 
-- 근거: [core/include/openballistics/ballistics.hpp · optimize_launch_direction_impl (vacuum_displacement, Eigen::LevenbergMarquardt<NumericalDiff>)](https://github.com/YudoTLE/openballistics/blob/c317f62a964316e65a9bb1302e6a823d564c3cd5/core/include/openballistics/ballistics.hpp)
-- 학습에 쓰는 법: 사격·요격 해를 보상이나 전문가 정책에 쓸 때 해석 근사로 시작하면 반복이 크게 준다.
-- 함정: NumericalDiff(1e-7) 라 반복마다 궤적 적분 3회 이상(변수 2개 + 기준)
+- Evidence: [core/include/openballistics/ballistics.hpp · optimize_launch_direction_impl (vacuum_displacement, Eigen::LevenbergMarquardt<NumericalDiff>)](https://github.com/YudoTLE/openballistics/blob/c317f62a964316e65a9bb1302e6a823d564c3cd5/core/include/openballistics/ballistics.hpp)
+- Use in training: When using firing/intercept solutions in rewards or expert policies, starting from an analytic approximation greatly reduces iterations.
+- Pitfalls: With NumericalDiff(1e-7), each iteration needs 3 or more trajectory integrations (2 variables + reference)
 
 ```
 const vector3 vacuum_displacement = target - launch_position

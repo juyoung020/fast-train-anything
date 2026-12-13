@@ -1,36 +1,36 @@
-# 수렴한 개체 빠지고 남은 것만 (`per-entity-early-exit`)
+# Converged entities drop out, only the rest continue (`per-entity-early-exit`)
 
-- 분류: `divergence`
-- 병목: `algorithmic-complexity`, `launch-overhead`, `low-occupancy`, `tail-latency`
-- 사용 저장소: 3개
+- Category: `divergence`
+- Bottleneck: `algorithmic-complexity`, `launch-overhead`, `low-occupancy`, `tail-latency`
+- Repositories: 3
 
-다른 이름: 끝난 드론은 인덱스 부분집합에서 빼고 남은 드론만 적분 / 남은 world 가 메가커널 상주 용량 이하가 되면 world 당 블록 1개 메가커널로 넘겨 반복 루프를 커널 안에서 — "가장 느린 world 를 기다리지 않음" / 속도가 연속 10스텝 임계 이하인 링크는 hibernation(계산 생략)
+Also known as: Drop finished drones from the index subset and integrate only the remaining drones / Links below a velocity threshold for 10 consecutive steps hibernate (computation skipped) / Once remaining worlds fit megakernel resident capacity, hand off to a one-block-per-world megakernel and loop inside the kernel; "does not wait for the slowest world"
 
-## 사례
+## Cases
 
 ### [Genesis-Embodied-AI/Genesis](../../analyses/Genesis-Embodied-AI__Genesis.md)
 
-- 근거: [genesis/engine/solvers/rigid/rigid_solver.py · _use_hibernation](https://github.com/Genesis-Embodied-AI/Genesis/blob/3b9ed9e6de41490a876c88776989b355aa645c10/genesis/engine/solvers/rigid/rigid_solver.py)
-- 학습에 쓰는 법: 물체가 많이 쉬는 조작 장면에서 정지 물체 연산 생략
-- 함정: 미분 모드에선 꺼짐(반복 기록이 모든 링크를 요구)
+- Evidence: [genesis/engine/solvers/rigid/rigid_solver.py · _use_hibernation](https://github.com/Genesis-Embodied-AI/Genesis/blob/3b9ed9e6de41490a876c88776989b355aa645c10/genesis/engine/solvers/rigid/rigid_solver.py)
+- Use in training: Skip computation of resting objects in manipulation scenes where many objects are idle
+- Pitfalls: off in differentiable mode (iteration recording needs all links)
 
 ### [google-deepmind/mujoco_warp](../../analyses/google-deepmind__mujoco_warp.md)
 
-- 근거: [mujoco_warp/_src/solver.py · _megakernel_round / _megakernel_capacity / _solve_megakernel](https://github.com/google-deepmind/mujoco_warp/blob/1dff72d5c6cf2b927816af6889bbc854f6c48eb9/mujoco_warp/_src/solver.py)
-- 학습에 쓰는 법: 수렴 반복 수가 world 마다 다른 배치 솔버의 꼬리 지연 제거
-- 함정: sleep·결정 모드·DISCRETE 적분·희소 elliptic 에선 메가커널 미지원(_megakernel_supported)
+- Evidence: [mujoco_warp/_src/solver.py · _megakernel_round / _megakernel_capacity / _solve_megakernel](https://github.com/google-deepmind/mujoco_warp/blob/1dff72d5c6cf2b927816af6889bbc854f6c48eb9/mujoco_warp/_src/solver.py)
+- Use in training: Remove tail latency in batched solvers whose convergence iteration counts differ per world
+- Pitfalls: Megakernel unsupported with sleep, deterministic mode, DISCRETE integration, sparse elliptic (_megakernel_supported)
 
 ```
-MEGAKERNEL_THREADS_PER_SM = 512   # 16 blocks x 32 → 128 regs/thread; 무제한이면 255 regs, 블록 절반
-return block_size * min_grid_size // _megakernel_block_dim(m, d)   # 상주 가능 world 수
+MEGAKERNEL_THREADS_PER_SM = 512   # 16 blocks x 32 → 128 regs/thread; unlimited gives 255 regs, half the blocks
+return block_size * min_grid_size // _megakernel_block_dim(m, d)   # number of resident worlds
 ```
 
 ### [spencerfolk/rotorpy](../../analyses/spencerfolk__rotorpy.md)
 
-- 근거: [rotorpy/simulate.py · simulate_batch](https://github.com/spencerfolk/rotorpy/blob/40b09697a6a1596d404a67f459941d46a39eedd3/rotorpy/simulate.py), [rotorpy/vehicles/multirotor.py · BatchedMultirotor.step](https://github.com/spencerfolk/rotorpy/blob/40b09697a6a1596d404a67f459941d46a39eedd3/rotorpy/vehicles/multirotor.py)
-- 학습에 쓰는 법: 비동기 종료 에피소드 묶음에서 죽은 개체 계산 제외(단, GPU 학습이면 마스크 방식이 더 나음)
-- 함정: np.nonzero + 팬시 인덱싱(gather/scatter)이 매 스텝 일어나 GPU에선 호스트 동기화 유발
-- 함정: 끝난 드론 기록은 NaN 으로 채움
+- Evidence: [rotorpy/simulate.py · simulate_batch](https://github.com/spencerfolk/rotorpy/blob/40b09697a6a1596d404a67f459941d46a39eedd3/rotorpy/simulate.py), [rotorpy/vehicles/multirotor.py · BatchedMultirotor.step](https://github.com/spencerfolk/rotorpy/blob/40b09697a6a1596d404a67f459941d46a39eedd3/rotorpy/vehicles/multirotor.py)
+- Use in training: Exclude dead entities from computation in a batch of asynchronously terminating episodes (but for GPU training the mask approach is better)
+- Pitfalls: np.nonzero + fancy indexing (gather/scatter) happens every step, causing host synchronization on the GPU
+- Pitfalls: Records of finished drones are filled with NaN
 
 ```
 running_idxs = np.nonzero(np.logical_not(done))[0]

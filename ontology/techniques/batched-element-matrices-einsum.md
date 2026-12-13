@@ -1,15 +1,17 @@
-# 요소별 국소 강성·변환을 루프 대신 (요소, 12, 12) 배치 einsum으로 (`batched-element-matrices-einsum`)
+# Compute per-element local stiffness and transforms as a batched (element, 12, 12) einsum instead of a loop (`batched-element-matrices-einsum`)
 
-- 분류: `vectorization`
-- 병목: `python-overhead`
-- 사용 저장소: 1개
+- Category: `vectorization`
+- Bottleneck: `python-overhead`
+- Repositories: 1
 
-## 사례
+Also known as: Per-element local stiffness and transforms as one batched (elem, 12, 12) einsum instead of a loop
+
+## Cases
 
 ### [LSDOlab/aframe](../../analyses/LSDOlab__aframe.md)
 
-- 근거: [aframe/core/beam.py · Beam._transform](https://github.com/LSDOlab/aframe/blob/630e63e317e5bdc5bb2cc9245f9df68478fe161f/aframe/core/beam.py), [aframe/core/beam.py · Beam._vectorized_transforms](https://github.com/LSDOlab/aframe/blob/630e63e317e5bdc5bb2cc9245f9df68478fe161f/aframe/core/beam.py)
-- 학습에 쓰는 법: 개체(요소·환경)마다 같은 소형 행렬 연산은 배치 축을 앞에 둔 einsum 하나로.
+- Evidence: [aframe/core/beam.py · Beam._transform](https://github.com/LSDOlab/aframe/blob/630e63e317e5bdc5bb2cc9245f9df68478fe161f/aframe/core/beam.py), [aframe/core/beam.py · Beam._vectorized_transforms](https://github.com/LSDOlab/aframe/blob/630e63e317e5bdc5bb2cc9245f9df68478fe161f/aframe/core/beam.py)
+- Use in training: Same small matrix op per entity (element or env) as a single einsum with the batch axis first.
 
 ```
 T_transpose = csdl.einsum(transforms, action='ijk->ikj')

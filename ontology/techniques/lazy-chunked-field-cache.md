@@ -1,14 +1,16 @@
-# 3D 장을 청크 단위로 처음 조회될 때만 계산·캐시(비트셋) (`lazy-chunked-field-cache`)
+# Compute and cache 3D field chunks only on first access (bitset) (`lazy-chunked-field-cache`)
 
-- 분류: `memory-layout`
-- 병목: `memory-capacity`, `wallclock-eval-cost`
-- 사용 저장소: 1개
+- Category: `memory-layout`
+- Bottleneck: `memory-capacity`, `wallclock-eval-cost`
+- Repositories: 1
 
-## 사례
+Also known as: Compute and cache the 3D field in chunks only when first queried (bitset)
+
+## Cases
 
 ### [YudoTLE/openballistics](../../analyses/YudoTLE__openballistics.md)
 
-- 근거: [core/include/openballistics/interpolators/lazy_trilinear.hpp · lazy_trilinear<Value, ChunkBits=4>::evaluate / get_or_create_chunk (std::bitset evaluated)](https://github.com/YudoTLE/openballistics/blob/c317f62a964316e65a9bb1302e6a823d564c3cd5/core/include/openballistics/interpolators/lazy_trilinear.hpp)
-- 학습에 쓰는 법: 비싼 바람장·지형 함수를 궤적이 지나는 곳만 격자화해 캐시하면 전역 테이블 사전계산 없이 보간 속도를 얻는다.
-- 함정: unordered_map 청크 조회·생성이 evaluate 안에 있어 const 메서드에서 mutable 상태 — 스레드 안전 아님(추정)
+- Evidence: [core/include/openballistics/interpolators/lazy_trilinear.hpp · lazy_trilinear<Value, ChunkBits=4>::evaluate / get_or_create_chunk (std::bitset evaluated)](https://github.com/YudoTLE/openballistics/blob/c317f62a964316e65a9bb1302e6a823d564c3cd5/core/include/openballistics/interpolators/lazy_trilinear.hpp)
+- Use in training: Gridding and caching expensive wind-field or terrain functions only where the trajectory passes gives interpolation speed without precomputing a global table.
+- Pitfalls: unordered_map chunk lookup/creation is inside evaluate, so mutable state in a const method - not thread safe (inferred)
 

@@ -4,12 +4,12 @@ commit: 24504bfad0744d7f5f016ff038c5ba0ce31a0c60
 analyzed: 2026-12-12
 domains: [ml-compiler, gpu-kernels, distributed-training]
 relevance: core
-summary: JAX·TensorFlow·PyTorch/XLA 가 쓰는 HLO 컴파일러. GPU 백엔드는 해석적 성능 모델(DRAM·L2·L1 대역폭+연산 겹침)로 융합 이득을 시간 단위로 계산해 우선순위 큐로 융합하고, Triton GEMM 탐색 공간을 레지스터·공유메모리·산술강도로 잘라 자동 튜닝하며, 지연 숨김 스케줄러·집합통신 파이프라이너·재계산으로 분산 학습의 통신과 메모리를 다룬다.
+summary: The HLO compiler used by JAX, TensorFlow and PyTorch/XLA. The GPU backend computes fusion gains in time units with an analytical performance model (DRAM, L2, L1 bandwidth + compute overlap) and fuses through a priority queue, prunes the Triton GEMM search space by registers, shared memory and arithmetic intensity for autotuning, and handles communication and memory of distributed training with a latency-hiding scheduler, collective pipeliner and rematerialization.
 speed_claims: []
 techniques:
   - id: cost-model-priority-fusion
     new: false
-    name: 생산자를 모든 소비자에 융합했을 때 절약되는 예상 실행시간(unfused-fused)을 우선순위로 탐욕 융합, 이웃 우선순위 동적 갱신
+    name: Greedy fusion prioritized by the expected execution time saved (unfused-fused) when a producer is fused into all consumers, with neighbor priorities updated dynamically
     category: kernel-fusion
     bottlenecks: [memory-bandwidth, launch-overhead, memory-roundtrip]
     evidence:
@@ -23,12 +23,12 @@ techniques:
       return run_times.time_unfused - run_times.time_fused;
     effect: null
     pitfalls:
-      - 우선순위가 음수면 융합하지 않음 — 재계산 비용이 큰 생산자(브로드캐스트 후 큰 연산)는 복제 융합이 손해
-      - 우선순위 계산을 스레드풀에서 비동기 병렬로(컴파일 시간), 결과는 fusion_analysis_cache 로 재사용
-    training_use: JAX 학습 스텝은 이 패스가 자동 처리 — 사용자 쪽에선 큰 연산 앞 브로드캐스트를 피해 융합 이득을 남긴다
+      - A negative priority means no fusion - for producers with high recompute cost (a big op after a broadcast), duplicating fusion loses
+      - Priority computation runs asynchronously in parallel on a thread pool (compile time) and results are reused through fusion_analysis_cache
+    training_use: JAX training steps are handled automatically by this pass - on the user side, avoid broadcasts before big ops to keep the fusion gain
   - id: roofline-analysis
     new: false
-    name: 커널 시간 = 첫 읽기(DRAM)+재읽기(캐시 크기에 따라 L2 2.5배·L1 8배)+쓰기, 연산시간과 95% 겹침 가정 + 발사 1µs
+    name: Kernel time = first read (DRAM) + re-reads (L2 2.5x and L1 8x depending on cache size) + writes, assuming 95% overlap with compute time + 1us launch
     category: diagnose
     bottlenecks: [memory-bandwidth, launch-overhead, compute-bound]
     evidence:
@@ -46,11 +46,11 @@ techniques:
              std::min(compute_time, memory_access_time) * kMemoryComputeParallelism; // 0.95
     effect: null
     pitfalls:
-      - 비병합(uncoalesced) 읽기는 hbm_bandwidth_utilization_rate 로 대역폭을 깎음 — coalescing_analysis.cc 가 인덱싱 맵에서 트랜잭션 수를 추정
-    training_use: 직접 짠 시뮬·학습 커널이 메모리/연산 중 어디에 묶였는지 바이트·FLOP 만으로 먼저 어림한 뒤 프로파일러로 확인
+      - Uncoalesced reads cut bandwidth through hbm_bandwidth_utilization_rate - coalescing_analysis.cc estimates the transaction count from the indexing map
+    training_use: For hand-written sim and training kernels, first estimate from bytes and FLOPs alone whether they are memory- or compute-bound and then confirm with a profiler
   - id: analytic-search-space-pruning
     new: false
-    name: GEMM 타일 탐색 공간을 레지스터 용량(최대 출력 타일)·공유메모리(최대 K 타일·단계)·산술강도 대비 ridge point(워프 수)로 잘라 측정 후보를 줄임
+    name: Prune the GEMM tile search space by register capacity (max output tile), shared memory (max K tile and stages) and the ridge point of arithmetic intensity (warp count) to cut measurement candidates
     category: autotuning
     bottlenecks: [register-pressure, low-occupancy, developer-time]
     evidence:
@@ -66,12 +66,12 @@ techniques:
       stages = min({available_stages, stage_limit, kMaxWarpsPerScheduler});
     effect: null
     pitfalls:
-      - num_stages=2 는 특정 버그로 걸러냄(b/456723426), num_warps 는 4의 배수만
-      - 출력 타일 수가 원하는 CTA 수보다 적으면 연산 효율을 희생하고 점유율을 택함
-    training_use: 직접 GEMM·attention 커널 튜닝 시 레지스터/공유메모리 한계로 상한을 먼저 계산해 탐색 후보를 수십 개로 줄인다
+      - num_stages=2 is filtered out for a specific bug (b/456723426), and num_warps only in multiples of 4
+      - If the output tile count is below the desired CTA count, it sacrifices compute efficiency and picks occupancy
+    training_use: When tuning hand-written GEMM and attention kernels, first compute the upper bounds from register and shared-memory limits to cut search candidates to a few dozen
   - id: launch-coalescing
     new: false
-    name: 서로 독립인 작은 커널 여러 개(옵티마이저 갱신 등)를 하나로 묶어 발사 오버헤드 제거(인자 수 상한)
+    name: Merge several mutually independent small kernels (optimizer updates, etc.) into one to remove launch overhead (argument-count cap)
     category: kernel-fusion
     bottlenecks: [launch-overhead]
     evidence:
@@ -80,11 +80,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - 커널 인자 총량 제한(CUDA 파라미터 크기) 때문에 묶음 크기 상한
-    training_use: 파라미터 텐서마다 따로 도는 Adam 갱신을 multi-tensor 하나로 묶는 것과 같은 원리
+      - The merge size is capped by the total kernel-argument limit (CUDA parameter size)
+    training_use: The same principle as merging per-parameter-tensor Adam updates into one multi-tensor kernel
   - id: latency-hiding-scheduler
     new: false
-    name: 비동기 집합통신 start/done 사이에 계산을 채우는 리스트 스케줄러(메모리 압력 추적하며)
+    name: A list scheduler that fills compute between async collective start/done (tracking memory pressure)
     category: communication-overlap
     bottlenecks: [communication, memory-capacity]
     evidence:
@@ -98,11 +98,11 @@ techniques:
       // of the computation. As the algorithm progresses, the live buffers change
     effect: null
     pitfalls:
-      - 통신을 일찍 시작할수록 버퍼 생존이 길어져 최대 메모리 증가 — 메모리 한도와 맞바꿈
-    training_use: JAX 분산 학습에선 XLA 플래그(xla_gpu_enable_latency_hiding_scheduler)로 켜서 all-reduce 를 역전파 계산 뒤로 숨긴다
+      - The earlier communication starts, the longer buffers live and the more peak memory grows - traded off against the memory limit
+    training_use: In JAX distributed training, turn it on with the XLA flag (xla_gpu_enable_latency_hiding_scheduler) to hide all-reduce behind backward compute
   - id: collective-pipeliner-next-iter
     new: false
-    name: 층 반복 while 루프에서 집합통신을 다음 반복으로 밀어 다음 층 계산 전체와 겹침(루프 peeling)
+    name: In a layer-iteration while loop, push the collective to the next iteration to overlap with the whole next-layer computation (loop peeling)
     category: communication-overlap
     bottlenecks: [communication]
     evidence:
@@ -117,11 +117,11 @@ techniques:
       //   x_prev = x
     effect: null
     pitfalls:
-      - 루프 바깥에 한 반복을 벗겨내므로 코드 크기·버퍼 하나 더 필요
-    training_use: scan 으로 쌓은 트랜스포머 층에서 reduce-scatter/all-gather 를 다음 층 계산으로 숨긴다
+      - One iteration is peeled outside the loop, so code size and one more buffer are needed
+    training_use: In scan-stacked transformer layers, hide reduce-scatter/all-gather behind the next layer's computation
   - id: loop-unroll-double-buffer
     new: false
-    name: 반복 횟수 알려진 루프를 2배 언롤(홀수면 첫 반복 peel)해 반복 간 입력·출력 이중 버퍼링
+    name: Unroll a loop with a known trip count 2x (peeling the first iteration if odd) to double-buffer inputs and outputs across iterations
     category: async-pipelining
     bottlenecks: [communication, memory-roundtrip]
     evidence:
@@ -134,11 +134,11 @@ techniques:
       //   peeled outside of the while loop to make the trip count an even number,
     effect: null
     pitfalls:
-      - 반복 횟수를 컴파일 시간에 알아야 함, 언롤하면 호출 그래프가 평탄화되어 컴파일 시간 증가
-    training_use: lax.scan 롤아웃·층 루프에서 unroll=2 로 다음 반복 데이터 준비를 현재 계산과 겹친다
+      - The trip count must be known at compile time, and unrolling flattens the call graph and increases compile time
+    training_use: In lax.scan rollouts and layer loops, use unroll=2 to overlap next-iteration data preparation with current compute
   - id: rematerialize-to-peak-memory
     new: false
-    name: 살아 있는 값 총량(최대 메모리)이 한도를 넘으면 값을 저장 대신 사용 직전 재계산
+    name: If the total live value size (peak memory) exceeds the limit, recompute values right before use instead of storing them
     category: memory-saving
     bottlenecks: [activation-memory, memory-capacity]
     evidence:
@@ -151,11 +151,11 @@ techniques:
       // CSE will undo the effects of this optimization and should not be run after
     effect: null
     pitfalls:
-      - 이후 CSE 가 재계산을 다시 합쳐 효과를 지움 — 코드 생성 직전에 실행해야 함
-    training_use: jax.checkpoint 정책과 함께, 메모리 한도를 넘는 큰 배치 학습에서 자동 재계산
+      - A later CSE merges the recomputation again and erases the effect - it must run right before code generation
+    training_use: Automatic recomputation for large-batch training that exceeds the memory limit, together with the jax.checkpoint policy
   - id: cuda-graph-capture
     new: false
-    name: 커널 실행 thunk 열을 커맨드 버퍼(CUDA Graph)로 변환해 재생
+    name: Convert the kernel-execution thunk sequence into a command buffer (CUDA Graph) and replay
     category: launch-sync
     bottlenecks: [launch-overhead]
     evidence:
@@ -166,15 +166,15 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 작은 커널이 많은 JAX 스텝은 XLA 커맨드 버퍼 플래그로 발사 비용을 줄인다
+    training_use: For JAX steps with many small kernels, cut launch cost with the XLA command-buffer flag
 verification:
   - kind: unit
     path: xla/backends/gpu/hlo/transforms/fusion/
-    desc: 패스마다 HLO 텍스트 입력→기대 출력 FileCheck 테스트
+    desc: Per-pass FileCheck tests from HLO text input to expected output
 benchmark_method:
-  - 비용 모델 상수는 hlo_op_profiler 로 장치별 원소 연산 시간을 측정해 표(hlo_op_profiles.cc)로 저장
+  - Cost-model constants are measured per device element-op time with hlo_op_profiler and stored as a table (hlo_op_profiles.cc)
 anti_patterns:
-  - desc: 재계산 패스 뒤 CSE 를 돌리면 재계산이 다시 합쳐져 메모리 절감이 사라짐
+  - desc: Running CSE after the recomputation pass merges the recomputation again and the memory saving disappears
     evidence: xla/hlo/transforms/simplifiers/hlo_rematerialization.h
 notes:
-  - GPU 백엔드(xla/backends/gpu)·HLO 변환 일부만 읽었다
+  - Only the GPU backend (xla/backends/gpu) and part of the HLO transforms were read

@@ -1,18 +1,18 @@
-# 9계수 NASA 열역학 다항식과 도함수를 공유 logT 인자를 받는 Fortran elemental Horner 형식으로 작성해 거듭제곱 호출 제거 및 벡터화… (`horner-elemental-thermo-fit`)
+# Write 9-coefficient NASA thermo polynomials and derivatives as Fortran elemental Horner form taking a shared logT, removing pow calls and enabling vectorization (`horner-elemental-thermo-fit`)
 
-- 분류: `vectorization`
-- 병목: `instruction-throughput`, `wallclock-eval-cost`
-- 사용 저장소: 1개
+- Category: `vectorization`
+- Bottleneck: `instruction-throughput`, `wallclock-eval-cost`
+- Repositories: 1
 
-다른 이름: 9계수 NASA 열역학 다항식과 도함수를 공유 logT 인자를 받는 Fortran elemental Horner 형식으로 작성해 거듭제곱 호출 제거 및 벡터화 유도
+Also known as: Write the 9-coefficient NASA thermodynamic polynomials and their derivatives as Fortran elemental Horner forms taking a shared logT argument, eliminating power calls and inducing vectorization
 
-## 사례
+## Cases
 
 ### [nasa/cea](../../analyses/nasa__cea.md)
 
-- 근거: [source/fits.f90 · calc_cp](https://github.com/nasa/cea/blob/62ecfcc64ce9b87461417c42b0aef437a77864eb/source/fits.f90), [source/fits.f90 · calc_enthalpy](https://github.com/nasa/cea/blob/62ecfcc64ce9b87461417c42b0aef437a77864eb/source/fits.f90), [source/fits.f90 · calc_gibbs_energy](https://github.com/nasa/cea/blob/62ecfcc64ce9b87461417c42b0aef437a77864eb/source/fits.f90)
-- 학습에 쓰는 법: 고빈도 물성·상태방정식 다항식 평가에서 pow() 호출을 FMA 친화적 Horner 곱셈-덧셈 연쇄로 대체해 CPU/GPU 처리량을 높인다.
-- 함정: 호출자(mixture_calc_thermo)가 물성별로 구간 탐색과 log(T)를 중복 호출하면 elemental Horner의 이점이 일부 상쇄됨
+- Evidence: [source/fits.f90 · calc_cp](https://github.com/nasa/cea/blob/62ecfcc64ce9b87461417c42b0aef437a77864eb/source/fits.f90), [source/fits.f90 · calc_enthalpy](https://github.com/nasa/cea/blob/62ecfcc64ce9b87461417c42b0aef437a77864eb/source/fits.f90), [source/fits.f90 · calc_gibbs_energy](https://github.com/nasa/cea/blob/62ecfcc64ce9b87461417c42b0aef437a77864eb/source/fits.f90)
+- Use in training: In high-frequency evaluation of property and equation-of-state polynomials, replace pow() calls with FMA-friendly Horner multiply-add chains to raise CPU/GPU throughput.
+- Pitfalls: If the caller (mixture_calc_thermo) duplicates the interval search and log(T) per property, part of the benefit of the elemental Horner is offset
 
 ```
 elemental function calc_enthalpy(self, T, logT) result(h)

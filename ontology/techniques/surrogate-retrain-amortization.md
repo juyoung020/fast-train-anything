@@ -1,19 +1,19 @@
-# 대리모델 재학습을 N개 제안마다 한 번 (`surrogate-retrain-amortization`)
+# Retrain the surrogate once every N proposals (`surrogate-retrain-amortization`)
 
-- 분류: `surrogate-optimization`
-- 병목: `algorithmic-complexity`
-- 사용 저장소: 1개
+- Category: `surrogate-optimization`
+- Bottleneck: `algorithmic-complexity`
+- Repositories: 1
 
-## 사례
+## Cases
 
 ### [automl/SMAC3](../../analyses/automl__SMAC3.md)
 
-- 근거: [smac/main/config_selector.py · ConfigSelector.__iter__ (retrain_after=8)](https://github.com/automl/SMAC3/blob/841488796a82944b7c753c62eec3dfb74f72585e/smac/main/config_selector.py)
-- 학습에 쓰는 법: 평가가 싸서 대리모델 학습이 병목이 될 때 모델 재학습 주기를 늘려 제안 비용을 상환한다.
-- 함정: 병렬 워커가 많으면 같은 모델로 제안이 몰려 다양성 감소 — 무작위 설정 교차 삽입으로 보완
+- Evidence: [smac/main/config_selector.py · ConfigSelector.__iter__ (retrain_after=8)](https://github.com/automl/SMAC3/blob/841488796a82944b7c753c62eec3dfb74f72585e/smac/main/config_selector.py)
+- Use in training: When evaluations are cheap and surrogate training becomes the bottleneck, lengthen the retraining interval to amortize proposal cost.
+- Pitfalls: With many parallel workers proposals cluster on the same model, reducing diversity; compensated by interleaving random configs
 
 ```
 retrain = counter == self._retrain_after
-if retrain:  # break -> 새 반복에서 대리모델 재학습
+if retrain:  # break -> retrain surrogate in a new iteration
 ```
 

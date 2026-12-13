@@ -4,24 +4,24 @@ commit: f8df3414b06a54c5f3f1bdb7c43333636015d964
 analyzed: 2026-12-12
 domains: [aerodynamics, cfd, reduced-order-model]
 relevance: partial
-summary: CSDL(LSDOlab 그래프 AD 언어) 위의 퍼텐셜 유동 패널법·VLM. 자동 수반(adjoint) 미분을 지원한다. 속도 관점은 세 가지. (1) 형상이 고정이면 AIC 를 한 번만 만들어 모든 운용 조건(num_nodes)에 재사용(constant_geometry → num_nodes_geom=1). (2) 패널 쌍 AIC 를 csdl.experimental.batch_function 으로 행 블록 단위로 계산해 메모리를 제한. (3) POD 축소 모델. 전체 A 를 저장하지 않고 φᵀA 를 행 블록 배치로 누적한 뒤 φᵀAφ 축소계를 푼다. 벤치·속도 주장 없음. 실험 흔적(주석 처리된 OLD 함수, exit())이 많다.
+summary: Potential-flow panel method and VLM on CSDL (LSDOlab graph AD language). Supports automatic adjoint differentiation. Three speed aspects. (1) With fixed geometry, build the AIC once and reuse across all operating conditions (num_nodes) (constant_geometry → num_nodes_geom=1). (2) Compute panel-pair AIC in row blocks via csdl.experimental.batch_function to bound memory. (3) POD reduced model. Accumulates φᵀA in row-block batches without storing full A, then solves the reduced φᵀAφ system. No bench or speed claims. Many experimental leftovers (commented-out OLD functions, exit()).
 speed_claims: []
 techniques:
   - id: hoist-geometry-invariant-aic
     new: false
-    name: 형상이 고정이면 영향계수 행렬(AIC)을 조건 축에서 한 번만 계산하고, 우변만 조건마다 matvec
+    name: With fixed geometry, compute the influence coefficient matrix (AIC) once along the condition axis and only do the RHS matvec per condition
     category: problem-structure
     bottlenecks: [algorithmic-complexity, memory-capacity]
     evidence:
       - path: VortexAD/core/pm/source_doublet/mu_sigma_solver.py
-        symbol: mu_sigma_solver (constant_geometry → AIC_sigma[0,:,:] 를 루프에서 재사용) / compute_batched_aic_POD_new (num_nodes_geom = 1)
+        symbol: mu_sigma_solver (constant_geometry → reuses AIC_sigma[0,:,:] in the loop) / compute_batched_aic_POD_new (num_nodes_geom = 1)
     effect: null
     pitfalls:
-      - "constant_geometry 가 아니면 AIC 가 (num_nodes, N, N) 이라 메모리가 조건 수에 비례한다"
-    training_use: 배치 시뮬에서 환경 간 공유되는 불변 행렬(형상·관성)은 배치 축 없이 한 번만 계산한다.
+      - "without constant_geometry the AIC is (num_nodes, N, N), so memory scales with condition count"
+    training_use: In batched sims compute invariant matrices shared across envs (geometry, inertia) once without a batch axis.
   - id: row-batched-dense-assembly
     new: false
-    name: N×N 영향계수를 행 블록(batch_size) 단위 batch_function 으로 계산해 중간 텐서 메모리 상한을 둠
+    name: Compute the N×N influence coefficients via batch_function in row blocks (batch_size) to cap intermediate tensor memory
     category: memory-saving
     bottlenecks: [memory-capacity]
     evidence:
@@ -29,28 +29,28 @@ techniques:
         symbol: unstructured_AIC_computation_UW_looping_mixed (csdl.experimental.batch_function(compute_aic_batched, batch_size=batch_size, batch_dims=[1]*2+[None]*8))
     effect: null
     pitfalls:
-      - "셀 종류 쌍마다 이중 파이썬 루프로 그래프를 기록한다. 셀 종류가 많으면 그래프가 커진다"
-    training_use: 쌍별 상호작용(N²) 행렬은 행 블록으로 나눠 계산해 GPU/CPU 메모리 피크를 제한한다.
+      - "records the graph with a double Python loop per cell-type pair. Many cell types make the graph large"
+    training_use: Compute pairwise interaction (N²) matrices in row blocks to limit GPU/CPU memory peaks.
   - id: pod-projected-assembly
     new: false
-    name: POD 기저로 φᵀA 를 행 블록 배치로 직접 누적하고(전체 A 저장 없음) φᵀAφ 축소계를 푼 뒤 μ=φμ_r 로 복원
+    name: Accumulate φᵀA directly in row-block batches with a POD basis (no full A stored), solve the reduced φᵀAφ system, then recover μ=φμ_r
     category: model-reduction
     bottlenecks: [memory-capacity, algorithmic-complexity]
     evidence:
       - path: VortexAD/core/pm/source_doublet/mu_sigma_solver.py
-        symbol: compute_batched_aic_POD_new (phi_T_AIC_batch_func, compute_phi_T_aic_mat_mat) / mu_sigma_solver ROM 분기 (csdl.solve_linear(AIC_red, RHS_red))
+        symbol: compute_batched_aic_POD_new (phi_T_AIC_batch_func, compute_phi_T_aic_mat_mat) / mu_sigma_solver ROM branch (csdl.solve_linear(AIC_red, RHS_red))
     effect: null
     pitfalls:
-      - "phi_T_AIC_batch_func 의 batch_size 가 2로 하드코딩돼 있다(인자 무시)"
-      - "주석에 'OLD, DOESN'T WORK?' 같은 실험 흔적이 남아 있다"
-    training_use: 반복해서 푸는 큰 선형계는 오프라인 기저로 투영해 작은 계만 푼다. 투영은 원 행렬을 저장하지 않고 블록 단위로 한다.
+      - "batch_size of phi_T_AIC_batch_func is hardcoded to 2 (argument ignored)"
+      - "experimental leftovers like 'OLD, DOESN'T WORK?' remain in comments"
+    training_use: Project repeatedly solved large linear systems onto an offline basis and solve only the small system. Do the projection blockwise without storing the original matrix.
 verification:
   - kind: reference-parity
     path: tests/test_ROM_identity_basis.py
-    desc: 단위 기저(np.eye)로 ROM 을 풀면 전체 차수 해가 복원되는지 대조
+    desc: checks that solving the ROM with an identity basis (np.eye) recovers the full-order solution
 benchmark_method: []
 anti_patterns:
-  - desc: "주석 처리된 이전 구현·exit()·print('yes batching') 같은 실험 흔적이 메인 솔버에 섞여 있다"
+  - desc: "experimental leftovers like commented-out old implementations, exit() and print('yes batching') are mixed into the main solver"
     evidence: VortexAD/core/pm/source_doublet/mu_sigma_solver.py
 notes:
-  - "CSDL 의 batch_function·enter_loop 는 그래프 크기를 줄이는 장치다. 실행 속도에 미치는 영향은 저장소에서 측정하지 않았다."
+  - "CSDL batch_function and enter_loop are devices to shrink graph size. Their effect on execution speed was not measured in the repo."

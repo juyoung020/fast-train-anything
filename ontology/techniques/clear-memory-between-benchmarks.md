@@ -1,17 +1,17 @@
-# 벤치마크 사이에 GPU 메모리·캐시를 비워 측정 간 간섭 제거 (`clear-memory-between-benchmarks`)
+# Clear GPU memory and caches between benchmarks to remove cross-measurement interference (`clear-memory-between-benchmarks`)
 
-- 분류: `measurement`
-- 병목: `measurement-error`, `memory-capacity`
-- 사용 저장소: 1개
+- Category: `measurement`
+- Bottleneck: `measurement-error`, `memory-capacity`
+- Repositories: 1
 
-다른 이름: 벤치 사이 gc + torch.cuda.empty_cache + ipc_collect + wp.synchronize, 프로세스 분리 실행
+Also known as: Between benches, gc + torch.cuda.empty_cache + ipc_collect + wp.synchronize, run in separate processes
 
-## 사례
+## Cases
 
 ### [google-deepmind/mujoco_playground](../../analyses/google-deepmind__mujoco_playground.md)
 
-- 근거: [mujoco_playground/_src/benchmark.py · clear_gpu_memory](https://github.com/google-deepmind/mujoco_playground/blob/6f0fd184bcc6e14d2cc30cb14a64b3fb0a16c918/mujoco_playground/_src/benchmark.py)
-- 학습에 쓰는 법: 여러 환경·설정 벤치를 연달아 돌릴 때 메모리 잔재가 다음 측정에 섞이지 않게.
+- Evidence: [mujoco_playground/_src/benchmark.py · clear_gpu_memory](https://github.com/google-deepmind/mujoco_playground/blob/6f0fd184bcc6e14d2cc30cb14a64b3fb0a16c918/mujoco_playground/_src/benchmark.py)
+- Use in training: When running benches of many envs/configs back to back, keep memory residue out of the next measurement.
 
 ```
 gc.collect()

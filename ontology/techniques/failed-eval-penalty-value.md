@@ -1,35 +1,35 @@
-# 실패·발산한 시뮬은 목적값을 큰 값(value_if_failed)으로 두어 진화에서 자연 도태 (`failed-eval-penalty-value`)
+# Failed or diverged sims get a large objective (value_if_failed) so evolution culls them (`failed-eval-penalty-value`)
 
-- 분류: `convergence-control`
-- 병목: `correctness-risk`, `wallclock-eval-cost`
-- 사용 저장소: 4개
+- Category: `convergence-control`
+- Bottleneck: `correctness-risk`, `wallclock-eval-cost`
+- Repositories: 4
 
-다른 이름: 불가능한 후보는 예외 대신 무한대 목적값으로 점수화 / 실패 평가에 극단값 장벽 대입 / 실패·비물리 결과는 목적값 0 으로 처리
+Also known as: Give failed or diverged sims a large objective value (value_if_failed) so they are naturally culled in evolution / Score infeasible candidates with an infinite objective value instead of an exception / Substitute extreme barrier values for failed evals / Treat failed and non-physical results as objective value 0
 
-## 사례
+## Cases
 
 ### [UCBCFD/AirDbM](../../analyses/UCBCFD__AirDbM.md)
 
-- 근거: [airfoil_wrapper.m · if CLD_max_val > 300 || CLD_max_val < 0 ... error_flag = 55](https://github.com/UCBCFD/AirDbM/blob/8679960a76afed84999812170e445069f3a2b09f/airfoil_wrapper.m)
-- 학습에 쓰는 법: 시뮬 발산 샘플을 상수 벌점으로 막아 최적화가 멈추지 않게
-- 함정: 실패와 진짜 나쁜 설계가 같은 값 — 원인은 err.flg 파일에만 남음
+- Evidence: [airfoil_wrapper.m · if CLD_max_val > 300 || CLD_max_val < 0 ... error_flag = 55](https://github.com/UCBCFD/AirDbM/blob/8679960a76afed84999812170e445069f3a2b09f/airfoil_wrapper.m)
+- Use in training: Block diverged sim samples with a constant penalty so optimization does not stall
+- Pitfalls: Failure and a truly bad design get the same value - the cause remains only in the err.flg file
 
 ### [jbussemaker/SBArchOpt](../../analyses/jbussemaker__SBArchOpt.md)
 
-- 근거: [sb_arch_opt/algo/pymoo_interface/storage_restart.py · ArchOptEvaluator._apply_extreme_barrier](https://github.com/jbussemaker/SBArchOpt/blob/b78705044ad45653e5e77d2f0e1dda67581d6096/sb_arch_opt/algo/pymoo_interface/storage_restart.py)
-- 학습에 쓰는 법: NaN 으로 끝난 학습 결과를 진화 알고리즘이 확실히 버리게 한다.
+- Evidence: [sb_arch_opt/algo/pymoo_interface/storage_restart.py · ArchOptEvaluator._apply_extreme_barrier](https://github.com/jbussemaker/SBArchOpt/blob/b78705044ad45653e5e77d2f0e1dda67581d6096/sb_arch_opt/algo/pymoo_interface/storage_restart.py)
+- Use in training: Ensures evolutionary algorithms reliably discard training runs that ended in NaN.
 
 ### [nasa/GlennOPT](../../analyses/nasa__GlennOPT.md)
 
-- 근거: [glennopt/base/individual.py · Individual.IsFailed](https://github.com/nasa/GlennOPT/blob/16acf43af875dac03cf64c2947d173e952546f39/glennopt/base/individual.py), [README.md · Why this tool?](https://github.com/nasa/GlennOPT/blob/16acf43af875dac03cf64c2947d173e952546f39/README.md)
-- 학습에 쓰는 법: RL 하이퍼파라미터 탐색에서 발산·NaN 실행을 예외로 멈추지 말고 벌칙 점수로 기록해 탐색을 계속.
-- 함정: 벌칙값이 너무 크면 정규화(대리모델 스케일러)가 망가질 수 있음(추정)
+- Evidence: [glennopt/base/individual.py · Individual.IsFailed](https://github.com/nasa/GlennOPT/blob/16acf43af875dac03cf64c2947d173e952546f39/glennopt/base/individual.py), [README.md · Why this tool?](https://github.com/nasa/GlennOPT/blob/16acf43af875dac03cf64c2947d173e952546f39/README.md)
+- Use in training: In RL hyperparameter search, do not stop on diverged or NaN runs with an exception - record them with a penalty score and continue the search.
+- Pitfalls: A penalty that is too large can break normalization (the surrogate scaler) (inferred)
 
 ### [the-dual-space/pysurrogate](../../analyses/the-dual-space__pysurrogate.md)
 
-- 근거: [src/pysurrogate/dace/fit.py · DaceFitError](https://github.com/the-dual-space/pysurrogate/blob/1c8b257b2b01f0a9cd473aa3d649cbbf04b49784/src/pysurrogate/dace/fit.py)
-- 학습에 쓰는 법: HPO 에서 발산·NaN 학습 시도는 큰 손실로 기록해 탐색이 계속되게 한다.
-- 함정: 숨은 nugget 자동 증가(auto-repair)는 일부러 하지 않음 — 정칙화는 noise 로 명시
+- Evidence: [src/pysurrogate/dace/fit.py · DaceFitError](https://github.com/the-dual-space/pysurrogate/blob/1c8b257b2b01f0a9cd473aa3d649cbbf04b49784/src/pysurrogate/dace/fit.py)
+- Use in training: In HPO, record diverged and NaN training attempts as a large loss so the search continues.
+- Pitfalls: Hidden automatic nugget increase (auto-repair) is deliberately not done - regularization is stated explicitly as noise
 
 ```
 Raised instead of a bare ``Exception`` so theta optimizers can ``except`` it and

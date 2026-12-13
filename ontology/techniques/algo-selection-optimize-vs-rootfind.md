@@ -1,17 +1,19 @@
-# 정방계면 fsolve, 아니면 SLSQP 로 임무 풀이 선택 (`algo-selection-optimize-vs-rootfind`)
+# Choose fsolve for square systems, otherwise SLSQP, for the mission solve (`algo-selection-optimize-vs-rootfind`)
 
-- 분류: `algo-selection`
-- 병목: `iteration-count`
-- 사용 저장소: 1개
+- Category: `algo-selection`
+- Bottleneck: `iteration-count`
+- Repositories: 1
 
-## 사례
+Also known as: Choose mission solver - fsolve if the system is square, otherwise SLSQP
+
+## Cases
 
 ### [leadsgroup/RCAIDE_LEADS](../../analyses/leadsgroup__RCAIDE_LEADS.md)
 
-- 근거: [RCAIDE/Library/Mission/Solver/converge.py · converge](https://github.com/leadsgroup/RCAIDE_LEADS/blob/5d80bd5006828c967cc8d3425e29a9b3a3385608/RCAIDE/Library/Mission/Solver/converge.py)
-- 학습에 쓰는 법: 잔차=미지수 개수면 근 찾기, 여유 자유도가 있으면 목적 최소화로 나누어 문제 구조에 맞는 풀이기를 고른다
-- 함정: 기본값이 optimize(SLSQP)+energy 목적 — 정방계면 fsolve 가 더 쌀 수 있음(추정)
-- 함정: 풀이 중 sys.stdout 을 devnull 로 바꿈 — 예외 시 복구 안 됨
+- Evidence: [RCAIDE/Library/Mission/Solver/converge.py · converge](https://github.com/leadsgroup/RCAIDE_LEADS/blob/5d80bd5006828c967cc8d3425e29a9b3a3385608/RCAIDE/Library/Mission/Solver/converge.py)
+- Use in training: Use root finding when residuals equal unknowns and objective minimization when there are spare degrees of freedom, matching the solver to problem structure
+- Pitfalls: Default is optimize (SLSQP) + energy objective — fsolve may be cheaper for square systems (estimate)
+- Pitfalls: Redirects sys.stdout to devnull during solve — not restored on exception
 
 ```
 if segment.state.numerics.solver.type == "optimize":

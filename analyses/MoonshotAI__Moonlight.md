@@ -1,36 +1,36 @@
 # MoonshotAI/Moonlight
 
-## 개요
-"Muon is Scalable for LLM Training" 보고서(Moonlight.pdf)와 예제 코드(examples/toy_train.py). Muon 을 3B 활성/16B MoE·5.7T 토큰까지 키울 때 필요한 두 가지 — (1) weight decay 추가, (2) 행렬 형상별 업데이트 RMS 를 AdamW 와 맞추는 보정 — 를 제시. 분산 구현은 Megatron-LM PR 1428.
+## Overview
+The "Muon is Scalable for LLM Training" report (Moonlight.pdf) and example code (examples/toy_train.py). Presents the two things needed to scale Muon to 3B-active/16B MoE and 5.7T tokens: (1) adding weight decay, (2) a correction that matches the update RMS per matrix shape to AdamW. The distributed implementation is Megatron-LM PR 1428.
 
-## 속도 주장
-| 주장 | 조건 | 출처 |
+## Speed claims
+| Claim | Condition | Source |
 |---|---|---|
-| AdamW 대비 학습 FLOPs 약 52% (약 2배 효율) | 스케일링 법칙, compute-optimal | README.md |
+| About 52% of the training FLOPs of AdamW (about 2x efficiency) | Scaling law, compute-optimal | README.md |
 
-## 기법
-### 1. 업데이트 RMS 맞춤 (update-rms-shape-scaling)
+## Techniques
+### 1. Matching the update RMS (update-rms-shape-scaling)
 ```python
 A, B = param_shape[:2]
-adjusted_ratio = 0.2 * math.sqrt(max(A, B))   # 직교행렬 RMS=1/sqrt(max) → 0.2 로
+adjusted_ratio = 0.2 * math.sqrt(max(A, B))   # orthogonal-matrix RMS=1/sqrt(max) → scaled to 0.2
 adjusted_lr = lr * adjusted_ratio
 ```
-- 효과: AdamW 업데이트 RMS(경험상 0.2~0.4)와 맞춰 AdamW 의 lr·wd 를 재사용. 행렬·비행렬 파라미터가 한 lr 을 공유.
-- 함정: KellerJordan 판 보정(max(1,A/B)^0.5)과 lr 단위가 다르다. 섞어 쓰지 말 것.
+- Effect: matching AdamW's update RMS (empirically 0.2~0.4) lets AdamW's lr and wd be reused. Matrix and non-matrix parameters share one lr.
+- Pitfall: the lr unit differs from the KellerJordan version's correction (max(1,A/B)^0.5). Do not mix them.
 
 ### 2. Decoupled weight decay (decoupled-weight-decay-matrix-optimizer)
-`p.mul_(1 - lr*wd)` 를 업데이트 전에. 보고서: 장기 학습에서 가중치 RMS 증가를 막아 확장성의 핵심.
+`p.mul_(1 - lr*wd)` before the update. Report: prevents weight RMS growth over long training, which is the key to scalability.
 
-### 3. 하이브리드 그룹 / NS5 + torch.compile
-ndim·이름(embed_tokens, lm_head)으로 Muon/AdamW 분리. NS 함수에 @torch.compile.
+### 3. Hybrid group / NS5 + torch.compile
+Muon/AdamW separated by ndim and name (embed_tokens, lm_head). @torch.compile on the NS function.
 
-## 검증·측정
-코드 테스트 없음. 보고서의 스케일링 법칙 곡선과 MMLU 등 벤치 표.
+## Verification and measurement
+No code tests. The report has scaling-law curves and benchmark tables such as MMLU.
 
-## 반면교사
-- toy 예제는 `loss.item()` 을 매 스텝 로그 — 호스트 동기화(no-host-sync 위반). 예제이므로 실사용 시 제거.
+## Anti-patterns
+- The toy example logs `loss.item()` every step: host synchronization (violates no-host-sync). It is an example, so remove it in real use.
 
-## 출처
+## Sources
 - https://github.com/MoonshotAI/Moonlight/blob/c2ad5b20c605086526a179d36901bfc41b52b44b/examples/toy_train.py
 - https://github.com/MoonshotAI/Moonlight/blob/c2ad5b20c605086526a179d36901bfc41b52b44b/README.md
 - https://github.com/NVIDIA/Megatron-LM/pull/1428

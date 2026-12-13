@@ -1,26 +1,26 @@
 # modelscope/ms-swift
 
-## 개요
-ModelScope 의 파인튜닝·RLHF 통합 프레임워크. 고유 커널은 거의 없고 ring-flash-attention·verl·TransformerEngine 의 속도 기법을 통합한 형태. 학습 루프 쪽에서 볼 만한 것은 패킹·시퀀스 병렬·활성 오프로드·LISA.
+## Overview
+ModelScope's integrated fine-tuning and RLHF framework. It has almost no kernels of its own and integrates the speed techniques of ring-flash-attention, verl and TransformerEngine. What is worth seeing on the training-loop side is packing, sequence parallelism, activation offloading and LISA.
 
-## 속도 주장
-README 에 체계적 수치 없음(모델 지원 범위 위주). speed_claims 비움.
+## Speed claims
+No systematic numbers in the README (mostly the range of supported models). speed_claims left empty.
 
-## 기법
-- **다중 프로세스 binpack 패킹** — 1000 개 묶음마다 `binpacking.to_constant_volume`, 워커 프로세스 병렬. 전처리 시간을 코어 수로 나눔. [packing.py](https://github.com/modelscope/ms-swift/blob/bdc7c9b459593c53995094950520c4f28b10b3d4/swift/dataset/packing.py)
-- **Ulysses all-to-all SP** — 시퀀스 분할→헤드 분할 all-to-all, 역전파는 축을 바꾼 같은 all-to-all. 헤드 수 한계를 넘는 배수는 링으로. [ulysses.py](https://github.com/modelscope/ms-swift/blob/bdc7c9b459593c53995094950520c4f28b10b3d4/swift/sequence_parallel/ulysses.py)
-- **zigzag 링 어텐션** — 앞·뒤 반쪽 블록으로 인과 부하 균형, `out -= sigmoid(block_lse-lse)*(out-block_out)`, `lse -= logsigmoid(lse-block_lse)` 의 지수 없는 안정 누적, KV 송수신을 계산과 겹침. [zigzag_ring_attn.py](https://github.com/modelscope/ms-swift/blob/bdc7c9b459593c53995094950520c4f28b10b3d4/swift/sequence_parallel/zigzag_ring_attn.py)
-- **이중 버퍼 그룹 활성 오프로드** — d2h·h2d 전용 스트림, 그룹 커밋 때 한 그룹 늦게 일괄 오프로드, 역전파에서 한 그룹 앞서 프리페치, 같은 저장소 텐서는 한 번만 복사. [activation_cpu_offload.py](https://github.com/modelscope/ms-swift/blob/bdc7c9b459593c53995094950520c4f28b10b3d4/swift/callbacks/activation_cpu_offload.py)
-- **LISA** — 일정 스텝마다 무작위 n 층만 requires_grad. [lisa.py](https://github.com/modelscope/ms-swift/blob/bdc7c9b459593c53995094950520c4f28b10b3d4/swift/callbacks/lisa.py)
+## Techniques
+- **Multi-process binpack packing**: `binpacking.to_constant_volume` per 1000 items, worker processes in parallel. Preprocessing time is divided by the core count. [packing.py](https://github.com/modelscope/ms-swift/blob/bdc7c9b459593c53995094950520c4f28b10b3d4/swift/dataset/packing.py)
+- **Ulysses all-to-all SP**: sequence split → head split all-to-all, and backward is the same all-to-all with the axes swapped. Multiples beyond the head-count limit use a ring. [ulysses.py](https://github.com/modelscope/ms-swift/blob/bdc7c9b459593c53995094950520c4f28b10b3d4/swift/sequence_parallel/ulysses.py)
+- **zigzag ring attention**: balances causal load with front and back half blocks, `out -= sigmoid(block_lse-lse)*(out-block_out)`, exponent-free stable accumulation of `lse -= logsigmoid(lse-block_lse)`, KV send/receive overlapped with compute. [zigzag_ring_attn.py](https://github.com/modelscope/ms-swift/blob/bdc7c9b459593c53995094950520c4f28b10b3d4/swift/sequence_parallel/zigzag_ring_attn.py)
+- **Double-buffered group activation offloading**: dedicated d2h and h2d streams, a group is offloaded in bulk one group late at group commit, prefetched one group ahead in backward, and tensors sharing storage are copied once. [activation_cpu_offload.py](https://github.com/modelscope/ms-swift/blob/bdc7c9b459593c53995094950520c4f28b10b3d4/swift/callbacks/activation_cpu_offload.py)
+- **LISA**: only n random layers have requires_grad every fixed number of steps. [lisa.py](https://github.com/modelscope/ms-swift/blob/bdc7c9b459593c53995094950520c4f28b10b3d4/swift/callbacks/lisa.py)
 
-## 검증
-zigzag 링 어텐션 단위 테스트(tests/sequence_parallel/test_zigzag_ring_attn.py)와 패킹 테스트 존재. 성능 벤치는 저장소에 없음.
+## Verification
+Unit tests for zigzag ring attention (tests/sequence_parallel/test_zigzag_ring_attn.py) and packing tests exist. No performance benchmark in the repository.
 
-## 반면교사
-- 동기 오프로드 핸들러는 계산 스트림에서 복사해 계산을 막음 — 비동기 이중 버퍼판을 써야 함.
-- LISA 는 옵티마이저 상태를 활성 층 기준으로 만들지 않으면 메모리 이득이 없음.
+## Anti-patterns
+- The synchronous offload handler copies on the compute stream and blocks computation: use the asynchronous double-buffered version.
+- LISA gives no memory gain unless the optimizer state is built for the active layers.
 
-## 출처
+## Sources
 - https://github.com/modelscope/ms-swift/blob/bdc7c9b459593c53995094950520c4f28b10b3d4/swift/dataset/packing.py
 - https://github.com/modelscope/ms-swift/blob/bdc7c9b459593c53995094950520c4f28b10b3d4/swift/sequence_parallel/ulysses.py
 - https://github.com/modelscope/ms-swift/blob/bdc7c9b459593c53995094950520c4f28b10b3d4/swift/sequence_parallel/zigzag_ring_attn.py

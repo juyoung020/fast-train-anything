@@ -6,12 +6,12 @@ domains:
 - llm-training
 - gpu-kernels
 relevance: core
-summary: Griffin 기반 RecurrentGemma. 선형 RNN(LRU) 스캔을 Pallas 커널(VMEM 캐리, fori_loop)로, 시퀀스 축 샤딩 시 각 샤드를 h0=0 으로 돌린 뒤 누적곱으로 보정해 순차 의존 제거.
+summary: Griffin-based RecurrentGemma. Linear RNN (LRU) scan as a Pallas kernel (VMEM carry, fori_loop); with sequence-axis sharding each shard runs with h0=0 then is corrected with cumulative products, removing sequential dependency.
 speed_claims: []
 techniques:
 - id: sequence-sharded-linear-scan-correction
   new: false
-  name: 시퀀스를 장치에 나눠 각자 h0=0 으로 스캔, 이전 샤드 마지막 h 와 누적곱 prod(a) 로 y 를 사후 보정
+  name: Split the sequence across devices, each scans with h0=0, then post-correct y using the previous shard's last h and cumulative product prod(a)
   category: multi-device
   bottlenecks:
   - algorithmic-complexity
@@ -22,10 +22,10 @@ techniques:
   excerpt: h[shard+1, t] = prod(a[shard+1, :t]) * h[shard, -1] + f(a, x)
   effect: null
   pitfalls: []
-  training_use: 긴 시퀀스 RNN/SSM 학습을 시퀀스 병렬로
+  training_use: Sequence-parallel training of long-sequence RNN/SSM
 - id: fixed-capacity-buffers
   new: false
-  name: 캐리 h·a_prod 를 VMEM scratch 에 두고 블록 단위 fori_loop, 누산 fp32, 블록 크기는 나누어떨어질 때까지 반감
+  name: Keep carry h and a_prod in VMEM scratch, blockwise fori_loop, fp32 accumulation, halve block size until it divides evenly
   category: memory-layout
   bottlenecks:
   - memory-roundtrip
@@ -34,10 +34,10 @@ techniques:
     symbol: linear_rnn_pallas_kernel, compute_tile_size, get_acc_dtype
   effect: null
   pitfalls: []
-  training_use: 스캔 커널 타일 선택
+  training_use: Scan kernel tile selection
 - id: dual-backend-dispatch
   new: false
-  name: '스캔 구현 선택: Pallas / associative / 선형 네이티브'
+  name: 'Scan implementation choice: Pallas / associative / linear native'
   category: algo-selection
   bottlenecks:
   - algorithmic-complexity
@@ -46,7 +46,7 @@ techniques:
     symbol: ScanType
   effect: null
   pitfalls: []
-  training_use: 장치별 최적 스캔 선택
+  training_use: Pick the best scan per device
 verification: []
 benchmark_method: []
 anti_patterns: []

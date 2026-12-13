@@ -4,40 +4,40 @@ source_kind: doc
 analyzed: 2026-12-12
 domains: [llm-training, distributed-training]
 relevance: core
-summary: Alibaba Qwen 보고서(Qwen3, GSPO)의 문서 전용 기법.
+summary: Document-only techniques from Alibaba Qwen reports (Qwen3, GSPO).
 speed_claims: []
 techniques:
   - id: gspo-sequence-level-ratio
     new: false
-    name: 중요도 비율을 길이 정규화 시퀀스 확률비로, 클립도 시퀀스 단위(범위 3e-4/4e-4)
+    name: Importance ratio as a length-normalized sequence probability ratio, with clipping also at the sequence level (range 3e-4/4e-4)
     category: optimizer-design
     bottlenecks: [numerical-drift, sample-efficiency]
     evidence: [{path: "https://arxiv.org/abs/2507.18071", symbol: GSPO}]
     excerpt: |
       s_i = (pi_theta(y_i|x) / pi_old(y_i|x))^(1/|y_i|) = exp(mean token log-ratio)
-    effect: {claim: "MoE RL 에서 Routing Replay 불필요(업데이트당 활성 전문가 약 10% 변동), 추론 엔진 확률 그대로 사용 가능", source: "https://arxiv.org/abs/2507.18071", conditions: "Qwen3-30B-A3B"}
-    pitfalls: ["클립 범위가 GRPO(0.2/0.27)와 단위가 전혀 다름"]
-    training_use: 학습 엔진 로그확률 재계산을 생략해 RL 반복 시간을 줄인다.
+    effect: {claim: "No Routing Replay needed in MoE RL (about 10% of active experts change per update), inference-engine probabilities can be used as is", source: "https://arxiv.org/abs/2507.18071", conditions: "Qwen3-30B-A3B"}
+    pitfalls: ["The clip range has completely different units from GRPO (0.2/0.27)"]
+    training_use: Skip recomputing log-probabilities in the training engine to shorten the RL iteration time.
   - id: on-policy-distillation-cheaper-than-rl
     new: false
-    name: 작은 모델은 RL 대신 큰 모델로부터 on-policy 증류
+    name: Small models use on-policy distillation from a large model instead of RL
     category: algo-selection
     bottlenecks: [sample-efficiency, wallclock-eval-cost]
     evidence: [{path: "https://arxiv.org/abs/2505.09388", symbol: "Strong-to-Weak Distillation"}]
     excerpt: null
-    effect: {claim: "Qwen3-8B RL 17,920 GPU시간 vs 증류 1,800, 성능 더 좋음", source: "https://arxiv.org/abs/2505.09388", conditions: ""}
+    effect: {claim: "Qwen3-8B RL 17,920 GPU-hours vs distillation 1,800, with better performance", source: "https://arxiv.org/abs/2505.09388", conditions: ""}
     pitfalls: []
-    training_use: 계열 모델 학습 비용 1/10.
+    training_use: Cuts the training cost of a model family to 1/10.
   - id: global-batch-load-balance-loss
     new: false
-    name: MoE 부하 균형 손실을 마이크로배치가 아닌 전역 배치 통계로
+    name: MoE load-balancing loss using global-batch statistics instead of micro-batch
     category: optimizer-design
     bottlenecks: [load-imbalance]
     evidence: [{path: "https://arxiv.org/abs/2505.09388", symbol: "global-batch load balancing"}]
     excerpt: null
     effect: null
-    pitfalls: ["전역 통계 all-reduce 필요"]
-    training_use: 전문가 특화를 막지 않으면서 균형.
+    pitfalls: ["Needs an all-reduce of the global statistics"]
+    training_use: Balance without preventing expert specialization.
 verification: []
 benchmark_method: []
 anti_patterns: []

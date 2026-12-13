@@ -1,13 +1,13 @@
-# 타원 순환 분포로 초기값 (`elliptic-initial-guess`)
+# Initial guess from an elliptic circulation distribution (`elliptic-initial-guess`)
 
-- 분류: `warm-start-continuation`
-- 병목: `iteration-count`
-- 사용 저장소: 1개
+- Category: `warm-start-continuation`
+- Bottleneck: `iteration-count`
+- Repositories: 1
 
-## 사례
+## Cases
 
 ### [OpenSourceAWE/VortexStepMethod.jl](../../analyses/OpenSourceAWE__VortexStepMethod.jl.md)
 
-- 근거: [src/solver.jl · calculate_circulation_distribution_elliptical_wing / type_initial_gamma_distribution == ELLIPTIC](https://github.com/OpenSourceAWE/VortexStepMethod.jl/blob/07c49672b5aac6a45081fd52daae239080a23df3/src/solver.jl)
-- 학습에 쓰는 법: 직전 스텝 해가 없을 때 해석 근사로 시작, 있으면 gamma_distribution 인자로 직전 해 재사용.
+- Evidence: [src/solver.jl · calculate_circulation_distribution_elliptical_wing / type_initial_gamma_distribution == ELLIPTIC](https://github.com/OpenSourceAWE/VortexStepMethod.jl/blob/07c49672b5aac6a45081fd52daae239080a23df3/src/solver.jl)
+- Use in training: Start from an analytic approximation when there is no previous-step solution, and reuse the previous solution through the gamma_distribution argument when there is one.
 

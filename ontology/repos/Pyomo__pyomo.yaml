@@ -4,12 +4,12 @@ commit: f5a9400141d36269810ce104f17e89fb9c95a912
 analyzed: 2026-12-12
 domains: [math-optimization, compiler-dsl, optimal-control]
 relevance: partial
-summary: 파이썬 대수 모델링 언어(LP/MILP/NLP/DAE). 학습 고속화와는 간접적이나, 식 트리→표준형(repn) 변환을 타입별 디스패치 캐시·템플릿 제약의 파이썬 소스 생성/exec 로 빠르게 하고, APPSI 영속(persistent) 솔버가 변경분만 갱신하며, 성능 회귀 스크립트가 통계 유의성으로 비교한다.
+summary: Python algebraic modeling language (LP/MILP/NLP/DAE). Indirectly related to training speedup, but it speeds up expression-tree -> standard-form (repn) conversion with per-type dispatch caching and Python source generation/exec for template constraints, APPSI persistent solvers update only changes, and a performance-regression script compares with statistical significance.
 speed_claims: []
 techniques:
   - id: self-registering-type-dispatch
     new: false
-    name: defaultdict.__missing__ 로 처음 본 타입만 검사해 처리기를 등록, 이후 같은 타입은 dict 조회 한 번(정적 메서드로 바인딩 비용 제거)
+    name: Register a handler by checking only the first-seen type via defaultdict.__missing__, then a single dict lookup for the same type afterward (binding cost removed with static methods)
     category: jit-compilation
     bottlenecks: [python-overhead]
     evidence:
@@ -22,47 +22,47 @@ techniques:
       # register_dispatcher more than once.
     effect: null
     pitfalls: []
-    training_use: 파이썬 쪽 이질적 객체 트리(관측 구성, 보상 항목)를 순회할 때 isinstance 사슬 대신 타입→함수 캐시
+    training_use: When traversing heterogeneous Python-side object trees (observation construction, reward terms), use a type->function cache instead of an isinstance chain
   - id: template-source-codegen-exec
     new: false
-    name: 인덱스 템플릿 제약을 한 번 파이썬 소스(for 루프 + linear_indices.append)로 생성·exec 해 모든 인덱스에 재사용
+    name: Generate and exec Python source once for an indexed template constraint (for loop + linear_indices.append) and reuse it for all indices
     category: codegen
     bottlenecks: [python-overhead, algorithmic-complexity]
     evidence:
       - path: pyomo/repn/linear_template.py
         symbol: LinearTemplateRepn._build_evaluator / _build_evaluator_fcn / compile
       - path: pyomo/core/expr/template_expr.py
-        symbol: 템플릿 식
+        symbol: template expression
     excerpt: |
       ans.append(indent + f'linear_indices.append({k})')
       ans.append(indent + f'linear_data.append({coef})')
       exec(fcn, env)
     effect: null
     pitfalls:
-      - 계수가 상수면 repr 로 박고 아니면 to_string — 생성 코드와 원식 동치 검사가 필요
-    training_use: 반복 구조(개체마다 같은 식)를 개체별 트리 순회 대신 한 번 생성한 코드로 일괄 평가(원본→생성 커널의 파이썬판)
+      - Bake coefficients in with repr if constant, otherwise to_string - an equivalence check between generated code and the original expression is needed
+    training_use: Evaluate repeated structure (the same expression per entity) in bulk with once-generated code instead of per-entity tree traversal (the Python version of original -> generated kernel)
   - id: incremental-persistent-update
     new: false
-    name: 영속 솔버 인터페이스가 추가·삭제·변경된 제약/변수/파라미터만 솔버에 반영(검사 항목별 끄기 옵션)
+    name: The persistent solver interface reflects only added, removed and changed constraints/variables/parameters to the solver (per-check off options)
     category: warm-start-continuation
     bottlenecks: [wallclock-eval-cost, serialization]
     evidence:
       - path: pyomo/contrib/appsi/base.py
         symbol: UpdateConfig (check_for_new_or_removed_constraints, update_params, treat_fixed_vars_as_params)
       - path: pyomo/contrib/appsi/README.md
-        symbol: Design Decisions (변수 고정이 제약 구조를 바꾸지 않게)
+        symbol: Design Decisions (so that fixing variables does not change the constraint structure)
       - path: pyomo/contrib/appsi/cmodel/src/nl_writer.cpp
-        symbol: C++ NL 작성기
+        symbol: C++ NL writer
     excerpt: |
       # Fixing variables does not change the structure of a constraint (linear, quadratic, etc.)
       # Making this decision means we do not need to update constraints when variables become fixed.
     effect: null
     pitfalls:
-      - 확신이 있을 때만 검사를 끄라는 문서 경고(update_params 등)
-    training_use: 롤아웃마다 조금씩 바뀌는 최적화(MPC·QP 안전 필터)는 모델 재생성 대신 파라미터만 갱신
+      - Docs warn to turn checks off only when confident (update_params, etc.)
+    training_use: For optimizations that change slightly each rollout (MPC, QP safety filter), update only parameters instead of rebuilding the model
   - id: block-triangular-decomposition
     new: false
-    name: Dulmage-Mendelsohn·블록 삼각화로 방정식계를 강연결 성분으로 나눠 작은 블록부터 순차 풀이
+    name: Split an equation system into strongly connected components with Dulmage-Mendelsohn and block triangularization and solve sequentially from the smallest block
     category: problem-structure
     bottlenecks: [algorithmic-complexity, ill-conditioning]
     evidence:
@@ -73,10 +73,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 큰 비선형 대수계(초기화·정상상태 계산)를 블록으로 쪼개 뉴턴 크기를 줄임
+    training_use: Split large nonlinear algebraic systems (initialization, steady-state computation) into blocks to reduce Newton size
   - id: lazy-auxiliary-compute
     new: false
-    name: 2차 항 식별은 필요할 때만(기본은 비선형으로 취급), 선형 합은 quicksum(linear=True) 로 압축 표현
+    name: Identify quadratic terms only when needed (nonlinear by default), compressed representation of linear sums with quicksum(linear=True)
     category: kernel-structure
     bottlenecks: [python-overhead]
     evidence:
@@ -85,11 +85,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - quicksum 이 내장 sum 보다 느릴 수 있으나 이후 표준형 생성이 빨라짐(문서)
-    training_use: 구조 분석을 필요할 때로 미루고, 구조를 아는 경우 호출자가 힌트를 줌
+      - quicksum can be slower than built-in sum, but later standard-form generation gets faster (docs)
+    training_use: Defer structure analysis until needed, and have the caller give hints when the structure is known
   - id: significance-tested-perf-compare
     new: false
-    name: 성능 비교에서 두 표본 평균 차를 z 검정(95%, 1.645)으로 유의성 판정, 실행 전 gc.collect 2회, git sha·diff·플랫폼 기록
+    name: In performance comparison, judge the two-sample mean difference by a z-test (95%, 1.645), gc.collect twice before running, and record git sha, diff and platform
     category: measurement
     bottlenecks: [measurement-error]
     evidence:
@@ -102,15 +102,15 @@ techniques:
       z_threshold = 1.6448536269514722  # 95%
     effect: null
     pitfalls: []
-    training_use: 학습 스텝 속도 개선 판정을 단일 측정이 아니라 반복 표본의 유의성으로
+    training_use: Judge training-step speed improvements by the significance of repeated samples, not a single measurement
 verification:
   - kind: unit
     path: .github/workflows/test_pr_and_main.yml
-    desc: 대규모 pytest 매트릭스(솔버별)
+    desc: Large pytest matrix (per solver)
 benchmark_method:
-  - scripts/performance/main.py - pytest 플러그인으로 테스트별 TicTocTimer 시간·구성 타이머 수집, JSON 에 sha/branch/diff/플랫폼 기록, compare.py 로 기준선 대비 z 검정
-  - pyomo/common/timing.py HierarchicalTimer - 중첩 구간별 누적 시간·비율 보고
+  - scripts/performance/main.py - a pytest plugin collects per-test TicTocTimer times and configuration timers, records sha/branch/diff/platform in JSON, and compare.py does a z-test against a baseline
+  - pyomo/common/timing.py HierarchicalTimer - reports cumulative time and ratio per nested section
 anti_patterns: []
 notes:
-  - 속도 수치 발표 없음. examples/performance/jump 는 JuMP 논문 벤치 모델(clnlbeam, OPF, facility, lqcp) 재현용
-  - PyNumero 는 블록 희소 행렬(BlockMatrix, MPI 블록)로 구조적 NLP 선형대수를 제공
+  - No speed figures published. examples/performance/jump reproduces the JuMP paper benchmark models (clnlbeam, OPF, facility, lqcp)
+  - PyNumero provides structured-NLP linear algebra with block sparse matrices (BlockMatrix, MPI blocks)

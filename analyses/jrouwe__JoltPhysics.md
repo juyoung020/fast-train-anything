@@ -1,21 +1,21 @@
-# jrouwe/JoltPhysics — 멀티코어 CPU 강체 물리
+# jrouwe/JoltPhysics — multicore CPU rigid-body physics
 
-## 개요
-AAA 게임용 C++ 물리. GPU 포팅이 아니라 "CPU를 꽉 쓰는 법"(락 없는 잡 시스템, 큰 섬 병렬 분할, SIMD 수학, 결정성)의 참고서.
+## Overview
+C++ physics for AAA games. Not a GPU port but a reference on "how to use the CPU fully" (lock-free job system, parallel splitting of large islands, SIMD math, determinism).
 
-## 속도 주장
-저장소 안 수치 없음(외부 PDF).
+## Speed claims
+No numbers in the repository (external PDF).
 
-## 기법
-1. **락 없는 잡 큐** (`Core/JobSystemThreadPool.cpp`): Michael-Scott 큐, 노드는 고정 프리리스트(삭제돼도 메모리 유효), 64비트 포인터에 카운터 → ABA 방지. 세마포어 `Release(min(nJobs, nThreads))`로 필요한 만큼만 깨움.
-2. **큰 섬 분할** (`Physics/LargeIslandSplitter.cpp`): 제약을 물체 비공유 split들로, 원자 `uint64 mStatus`에 (split, iteration, item) 묶음 → `fetch_add(cBatchSize)`로 배치 획득. 먼저 일반 load로 확인(원자 남발·카운터 넘침 방지). 나머지는 비병렬 split.
-3. **SIMD Vec4** (`Math/Vec4.inl`): SSE4.1/AVX/NEON/RVV 한 소스, `_mm_fmadd_ps` / `vfmaq_f32`, FMA로 정확한 차곱(오차항 보정).
-4. **결정성·확장성 측정** (`Docs/PerformanceTest.md`): 상태 해시, `-validate_hash`, 스텝별 상태 기록 대조, 스레드 1..N 자동 스윕.
+## Techniques
+1. **Lock-free job queue** (`Core/JobSystemThreadPool.cpp`): a Michael-Scott queue, with nodes from a fixed freelist (memory stays valid even when deleted), a counter in the 64-bit pointer → ABA prevention. A semaphore `Release(min(nJobs, nThreads))` wakes only as many as needed.
+2. **Large-island splitting** (`Physics/LargeIslandSplitter.cpp`): constraints are split into body-disjoint splits, bundles of (split, iteration, item) in the atomic `uint64 mStatus` → batch acquisition with `fetch_add(cBatchSize)`. First check with a plain load (to avoid atomic overuse and counter overflow). The rest is a non-parallel split.
+3. **SIMD Vec4** (`Math/Vec4.inl`): one source for SSE4.1/AVX/NEON/RVV, `_mm_fmadd_ps` / `vfmaq_f32`, exact cross products with FMA (error-term correction).
+4. **Determinism and scalability measurement** (`Docs/PerformanceTest.md`): state hash, `-validate_hash`, comparing per-step state records, automatic sweep over threads 1..N.
 
-## 학습에 쓰는 법
-CPU 벡터 환경: 락 없는 큐 + 필요한 만큼만 깨우기 + 스레드 수 스윕. 접촉 많은 단일 장면은 split 색칠 병렬.
+## Use in training
+CPU vectorized environments: lock-free queue + wake only as many as needed + thread-count sweep. For a single scene with many contacts, split-coloring parallelism.
 
-## 출처
+## Sources
 - https://github.com/jrouwe/JoltPhysics/blob/6c9f691d604c3395d2da896122f03f0b195684dd/Jolt/Core/JobSystemThreadPool.cpp
 - https://github.com/jrouwe/JoltPhysics/blob/6c9f691d604c3395d2da896122f03f0b195684dd/Jolt/Physics/LargeIslandSplitter.cpp
 - https://github.com/jrouwe/JoltPhysics/blob/6c9f691d604c3395d2da896122f03f0b195684dd/Jolt/Physics/LargeIslandSplitter.h

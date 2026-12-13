@@ -4,22 +4,22 @@ commit: 67109d6fa146a0fd306b470c5809ea8a102d8504
 analyzed: 2026-12-12
 domains: [flight-dynamics, gnc-autopilot, physics-engine, ode-dae]
 relevance: core
-summary: Julia 항공기 GNC 프레임워크. 계층 모델이 부모의 평탄 상태 벡터 뷰를 나눠 쓰고, 출력은 isbits 불변 구조체, 속성 접근은 @generated 로 컴파일 시 해석해 f_ode!/f_step!/f_periodic! 이 할당 0 이 되게 설계했고 이를 @ballocated == 0 테스트로 강제한다.
+summary: Julia aircraft GNC framework. Hierarchical models share views into the parent's flat state vector, outputs are isbits immutable structs, and property access is resolved at compile time via @generated so f_ode!/f_step!/f_periodic! allocate zero, enforced by @ballocated == 0 tests.
 speed_claims:
   - quote: "The simulation engine is built on DifferentialEquations.jl and designed from the ground up to be allocation-free, enabling smooth and extremely fast simulation runs."
     source: README.md
     hardware: unknown
     precision: fp64
-    scale: "단일 기체(C172) 시뮬"
-    step_definition: "RK4 고정 dt(기본 0.02 s) 연속 적분 + Δt 주기 이산 갱신"
+    scale: "single aircraft (C172) sim"
+    step_definition: "RK4 fixed dt (default 0.02 s) continuous integration + periodic discrete updates at Δt"
     value: null
     unit: null
     normalized: null
-    caveats: ["수치 없음, 할당 0 은 테스트로 보장"]
+    caveats: ["No figures; zero allocation guaranteed by tests"]
 techniques:
   - id: allocation-budget-test
     new: false
-    name: 스텝 함수 할당 0 을 테스트로 강제
+    name: Enforce zero allocation of step functions via tests
     category: verification
     bottlenecks: [memory-roundtrip, tail-latency]
     evidence:
@@ -37,11 +37,11 @@ techniques:
       alloc && @test @ballocated(f_periodic!(Unconditional(), $world)) == 0
     effect: null
     pitfalls:
-      - 제어 모드마다 다른 코드 경로라 모드별로 다시 검사해야 함(테스트가 모드 전환 후 반복 검사)
-    training_use: 환경 step/reset 의 힙 할당 0 을 단위 테스트로 고정하면 GC 지터 없는 고정 처리량을 회귀 없이 유지
+      - Each control mode takes a different code path, so check per mode (tests re-check after mode switches)
+    training_use: Pinning zero heap allocation of env step/reset in unit tests keeps GC-jitter-free fixed throughput without regressions
   - id: hierarchical-state-views
     new: false
-    name: 하위 모델이 부모 평탄 상태 벡터의 뷰를 공유
+    name: Submodels share views of the parent's flat state vector
     category: memory-layout
     bottlenecks: [memory-roundtrip, python-overhead]
     evidence:
@@ -59,16 +59,16 @@ techniques:
       has_x(mdl) && (u̇ .= mdl.ẋ)
     effect: null
     pitfalls:
-      - Model 의 u/x/ẋ/s 필드는 const — 재할당하면 계층 참조가 깨짐(주석 명시)
-    training_use: 복합 환경(기체+엔진+기어+제어기)의 상태를 하나의 연속 버퍼에 두고 하위 모듈은 뷰로 접근하면 적분기와 복사 1회로 연결된다
+      - Model u/x/ẋ/s fields are const — reassigning breaks hierarchy references (noted in comments)
+    training_use: Keep composite env state (airframe+engine+gear+controller) in one contiguous buffer with submodules as views, linking to the integrator with a single copy
   - id: isbits-immutable-outputs
     new: false
-    name: 출력은 스택 할당 isbits 불변 구조체로
+    name: Outputs as stack-allocated isbits immutable structs
     category: memory-layout
     bottlenecks: [memory-roundtrip]
     evidence:
       - path: lib/FlightCore/src/modeling.jl
-        symbol: Model (isbits 경고)
+        symbol: Model (isbits warning)
       - path: lib/FlightPhysics/src/control.jl
         symbol: PIVectorY
     excerpt: |
@@ -78,11 +78,11 @@ techniques:
           immutable, stack-allocated type as Model output"
     effect: null
     pitfalls:
-      - 로그 저장은 SavingCallback 에서 deepcopy(mdl.y) — isbits 면 값 복사로 끝남
-    training_use: 관측·보상 구조체를 고정 크기 SVector/isbits 로 두면 매 스텝 힙 할당 없이 배치 버퍼로 복사된다
+      - Logging deepcopies mdl.y in SavingCallback — isbits makes it a plain value copy
+    training_use: Fixed-size SVector/isbits obs and reward structs copy into batch buffers without per-step heap allocation
   - id: compile-time-branching
     new: false
-    name: '@generated getproperty 로 하위 모델·파라미터 접근을 컴파일 시 해석'
+    name: '@generated getproperty resolves submodel/parameter access at compile time'
     category: divergence
     bottlenecks: [python-overhead]
     evidence:
@@ -96,11 +96,11 @@ techniques:
               return :(getfield(getfield(mdl, :submodels), $(QuoteNode(Property))))
     effect: null
     pitfalls:
-      - 모든 갱신 메서드가 nothing 을 반환해야 타입 안정(주석 명시)
-    training_use: 동적 이름 조회를 타입 파라미터로 옮겨 계층 모델 접근 비용을 0 으로 만든다
+      - All update methods must return nothing for type stability (noted in comments)
+    training_use: Move dynamic name lookup into type parameters for zero-cost hierarchical model access
   - id: multirate-subsampled-update
     new: false
-    name: 정수 배수 하위 샘플링으로 다중 주기 이산 갱신
+    name: Multi-rate discrete updates via integer-multiple subsampling
     category: divergence
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -116,11 +116,11 @@ techniques:
       (mdl._n[] % mdl._N == 0) && f_periodic!(Unconditional(), mdl, args...)
     effect: null
     pitfalls:
-      - Δt 는 연속 적분 dt 와 별개, Inf 금지(주석)
-    training_use: 물리는 빠른 dt, 제어·관측은 K 배 느린 주기로 돌려 정책 호출·센서 계산 횟수를 줄인다(공유 카운터 1개로 판정)
+      - Δt is separate from continuous dt; Inf not allowed (comment)
+    training_use: Run physics at fast dt and control/observation K× slower to cut policy calls and sensor computation (decided by one shared counter)
   - id: fixed-step-integration
     new: false
-    name: RK4 고정 스텝 기본
+    name: RK4 fixed step by default
     category: divergence
     bottlenecks: [tail-latency]
     evidence:
@@ -133,11 +133,11 @@ techniques:
       Δt::Real = dt, #periodic update interval
     effect: null
     pitfalls:
-      - 착륙 기어 접촉 같은 강성 구간은 dt 선택에 민감(추정)
-    training_use: 고정 dt 로 스텝 시간을 예측 가능하게 해 실시간·배치 시뮬 모두 동일 비용
+      - Stiff phases like landing-gear contact are sensitive to dt choice (estimate)
+    training_use: Fixed dt makes step time predictable, same cost for real-time and batch sim
   - id: static-small-matrices
     new: false
-    name: StaticArrays 고정 크기 벡터·행렬로 소형 선형대수
+    name: Small linear algebra with StaticArrays fixed-size vectors/matrices
     category: linear-algebra
     bottlenecks: [memory-roundtrip]
     evidence:
@@ -149,10 +149,10 @@ techniques:
       sat_hi = out_free .>= bound_hi
     effect: null
     pitfalls: []
-    training_use: 3x3 회전·쿼터니언·소형 제어기 연산은 고정 크기 타입으로 레지스터에 두고 루프 펼침을 컴파일러에 맡긴다
+    training_use: Keep 3x3 rotations, quaternions and small controller math in fixed-size types in registers and let the compiler unroll loops
   - id: table-interp-search
     new: false
-    name: 이득 스케줄링 PID/LQR 이득을 HDF5 격자 + 보간 조회
+    name: Gain-scheduled PID/LQR gains via HDF5 grid + interpolated lookup
     category: memory-layout
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -163,11 +163,11 @@ techniques:
       interps = [extrapolate(scale(interpolate(getproperty(nt_points, p), tuple(mode...)), scaling...), Flat())
     effect: null
     pitfalls:
-      - 격자 밖은 Flat 외삽
-    training_use: 오프라인 LQR 설계 결과를 표로 저장해 실행 중에는 보간만 하므로 Riccati 풀이가 루프에서 빠진다(전문가 정책·기준 제어기로 사용)
+      - Flat extrapolation outside the grid
+    training_use: Store offline LQR designs as tables and only interpolate at runtime, removing Riccati solves from the loop (usable as expert policy / baseline controller)
   - id: global-then-local-optimization
     new: false
-    name: 전역(DIRECT-L) 탐색 후 국소(BOBYQA) 다듬기
+    name: Global (DIRECT-L) search followed by local (BOBYQA) refinement
     category: gradient-free
     bottlenecks: [iteration-count]
     evidence:
@@ -182,22 +182,22 @@ techniques:
       opt_loc = Opt(:LN_BOBYQA, length(x0))
     effect: null
     pitfalls:
-      - 트림은 BOBYQA 단독, maxeval=100000, initial_step 0.05 고정
-    training_use: 주파수 영역 지표(감도·대역폭) 가중합 비용으로 PID 이득을 미분 없이 찾는 패턴 — 보상 가중치 탐색에도 같은 2단 구조 사용 가능
+      - Trim uses BOBYQA alone, maxeval=100000, initial_step fixed at 0.05
+    training_use: Derivative-free PID gain search on a weighted cost of frequency-domain metrics (sensitivity, bandwidth) — same two-stage structure works for reward-weight search
 verification:
   - kind: ci-perf-gate
     path: lib/FlightPhysics/test/test_kinematics.jl
-    desc: f_ode!/f_step!/f_periodic! 의 BenchmarkTools @ballocated == 0 을 테스트로 강제(kinematics, landing gear, C172 전체 world, 제어 모드별)
+    desc: Tests enforce BenchmarkTools @ballocated == 0 for f_ode!/f_step!/f_periodic! (kinematics, landing gear, full C172 world, per control mode)
   - kind: unit
     path: lib/FlightPhysics/test/test_linearization.jl
-    desc: FiniteDiff 야코비안 선형화와 비선형 응답 비교(README 예제 3 도 같은 비교)
+    desc: Compares FiniteDiff Jacobian linearization with nonlinear response (README example 3 does the same)
 benchmark_method:
-  - BenchmarkTools @ballocated 로 스텝 함수 힙 할당 바이트 측정
+  - Measures step-function heap allocation bytes with BenchmarkTools @ballocated
 anti_patterns:
-  - desc: 실시간 페이싱 대기를 바쁜 대기(busy wait)로 구현 — 주석에서도 이상적이지 않다고 인정
+  - desc: Real-time pacing wait implemented as busy wait — comments admit it is not ideal
     evidence: lib/FlightCore/src/sim.jl (run loop, "busy wait is not ideal")
 notes:
-  - GUI(CImGui)와 시뮬 루프는 ReentrantLock(io_lock)으로 동기화, GUI 는 락 해제 후 sleep(0.001)로 시뮬 스레드를 굶기지 않음
-  - PeriodicCallback 이 task_local_storage 를 쓰도록 바뀐 뒤(DiffEqCallbacks 4.15) 다른 태스크에서 스텝하면 깨져 DiscreteCallback 으로 대체(sim.jl 주석)
-  - pace=Inf 면 헤드리스 최대 속도
-  - 선형화는 FiniteDiff.finite_difference_jacobian!(사전 할당 행렬)
+  - GUI (CImGui) and sim loop synchronized with ReentrantLock (io_lock); GUI sleeps 0.001 after releasing the lock so the sim thread is not starved
+  - After PeriodicCallback switched to task_local_storage (DiffEqCallbacks 4.15), stepping from another task broke, so it was replaced with DiscreteCallback (sim.jl comment)
+  - pace=Inf runs headless at max speed
+  - Linearization via FiniteDiff.finite_difference_jacobian! (preallocated matrix)

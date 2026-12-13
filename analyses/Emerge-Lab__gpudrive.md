@@ -1,22 +1,22 @@
-# Emerge-Lab/gpudrive — Madrona 기반 다중 에이전트 주행 시뮬
+# Emerge-Lab/gpudrive — Madrona-based multi-agent driving simulator
 
-## 개요
-Waymo Open Motion 시나리오를 Madrona ECS로 GPU 배치 실행. torch/JAX/PufferLib 래퍼.
+## Overview
+Runs Waymo Open Motion scenarios in batches on the GPU via the Madrona ECS. torch/JAX/PufferLib wrappers.
 
-## 속도 주장
-README·논문 제목 "1 million FPS" — 조건은 저장소 안에 없음.
+## Speed claims
+README and paper title "1 million FPS": the conditions are not in the repository.
 
-## 기법
-1. **라이다 워프 분배** (`sim.cpp::lidarSystem`): GPU 모드에서 `idx = threadIdx.x % 32`, 레인마다 광선 하나 BVH 추적, CPU는 순차 루프(#ifdef).
-2. **고정 K 최대 힙 관측** (`knn.hpp::selectKNearestRoadEntities`): 처음 K개로 힙 → 나머지는 top보다 가까울 때만 교체 → O(N log K), 정렬 없음, 모자라면 반경 필터 후 0 패딩. CPU 빌드에서만 전체 정렬로 검증.
-3. **상대 좌표 관측**: 에이전트 기준 회전·이동.
-4. **닫힌 형식 동역학** (`dynamics.hpp`): 운동학 자전거 모델(`beta = atan(0.5 tanδ)`), 델타 모델.
-5. **world 정렬 노드**: 리셋 뒤 `SortArchetypeNode<…, WorldID>`.
+## Techniques
+1. **Lidar warp distribution** (`sim.cpp::lidarSystem`): in GPU mode `idx = threadIdx.x % 32`, one ray per lane traced through the BVH; the CPU uses a sequential loop (#ifdef).
+2. **Fixed-K max-heap observation** (`knn.hpp::selectKNearestRoadEntities`): heap of the first K → replace only if closer than the top → O(N log K), no sorting; if there are too few, radius filter then 0 padding. Verified with a full sort only in CPU builds.
+3. **Relative-coordinate observation**: rotation and translation relative to the agent.
+4. **Closed-form dynamics** (`dynamics.hpp`): kinematic bicycle model (`beta = atan(0.5 tanδ)`), delta model.
+5. **World-sorted nodes**: `SortArchetypeNode<…, WorldID>` after reset.
 
-## 학습에 쓰는 법
-가변 개수 주변 객체 → 고정 K 힙 관측(관측 전처리를 시뮬 커널 안에서). 에이전트 내부 센서 샘플은 워프 레인에.
+## Use in training
+Variable-count surrounding objects → fixed-K heap observation (observation preprocessing inside the simulation kernel). Samples of an agent's internal sensors go to warp lanes.
 
-## 출처
+## Sources
 - https://github.com/Emerge-Lab/gpudrive/blob/aa48a431ed127a37610cc2176db30ec73d0c55df/src/sim.cpp
 - https://github.com/Emerge-Lab/gpudrive/blob/aa48a431ed127a37610cc2176db30ec73d0c55df/src/knn.hpp
 - https://github.com/Emerge-Lab/gpudrive/blob/aa48a431ed127a37610cc2176db30ec73d0c55df/src/dynamics.hpp

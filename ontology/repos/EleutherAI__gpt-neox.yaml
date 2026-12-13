@@ -4,12 +4,12 @@ commit: 4b7d32bb7f6b96ce3ff6014b83a174a4448043d4
 analyzed: 2026-12-12
 domains: [llm-training, distributed-training, gpu-kernels, data-loading]
 relevance: core
-summary: Megatron+DeepSpeed 기반 EleutherAI 학습기(Pythia·GPT-NeoX-20B). 행 길이를 템플릿 상수로 박아 행 전체를 워프 레지스터에 올리는 융합 scale+causal mask+softmax 커널, C++ 샘플 인덱스 생성, mmap 인덱스 데이터셋을 보여 준다.
+summary: EleutherAI trainer on Megatron+DeepSpeed (Pythia, GPT-NeoX-20B). Shows a fused scale+causal mask+softmax kernel that bakes row length as a template constant and holds whole rows in warp registers, C++ sample index building, and an mmap indexed dataset.
 speed_claims: []
 techniques:
   - id: register-resident-row-softmax
     new: false
-    name: log2(행 길이)를 템플릿 인자로 받아 WARP_ITERATIONS·WARP_BATCH·벡터 폭을 컴파일 상수로 정하고 행 전체를 워프의 레지스터 배열에 올려 scale·마스크·max·sum·정규화를 한 번 읽기로
+    name: Take log2(row length) as a template arg so WARP_ITERATIONS, WARP_BATCH and vector width are compile-time constants; hold the whole row in a warp register array to do scale, mask, max, sum and normalize in one read
     category: registers-occupancy
     bottlenecks: [memory-roundtrip, memory-bandwidth]
     evidence:
@@ -24,13 +24,13 @@ techniques:
       copy_vector<input_t, ELEMENTS_PER_LDG_STG>(temp_data, src + ...);
     effect: null
     pitfalls:
-      - "행 길이 상한(2048 등)마다 커널 인스턴스를 만든다 — 길면 레지스터 스필."
-      - "짧은 행은 워프 하나가 2행(WARP_BATCH=2) 처리해 유휴 레인 줄임."
-      - "causal 마스크 밖 원소는 로드하지 않고 -inf로 채움(local_seq 경계)."
-    training_use: "행 길이가 작고 고정된 축소(행동 logit softmax, 소형 어텐션)는 행을 레지스터에 올리는 워프-당-행 커널로."
+      - "one kernel instance per row-length cap (2048 etc.) — long rows spill registers."
+      - "for short rows one warp handles 2 rows (WARP_BATCH=2) to cut idle lanes."
+      - "elements outside the causal mask are not loaded but filled with -inf (local_seq bound)."
+    training_use: "For small fixed-length row reductions (action-logit softmax, small attention), use a warp-per-row kernel holding the row in registers."
   - id: compiled-index-builder
     new: false
-    name: 문서→샘플 인덱스(build_sample_idx)와 데이터셋 혼합 인덱스를 pybind C++로 생성, 결과를 .npy로 캐시
+    name: Build doc→sample index (build_sample_idx) and dataset blend index in pybind C++, cache results as .npy
     category: preprocessing-reduction
     bottlenecks: [preprocessing-cost, python-overhead]
     evidence:
@@ -38,11 +38,11 @@ techniques:
         symbol: build_sample_idx_int32 / build_blending_indices
     excerpt: null
     effect: null
-    pitfalls: ["첫 실행 시 컴파일 필요(compile_helper)."]
-    training_use: "수십억 토큰 인덱스 생성처럼 큰 파이썬 루프는 C++ 확장 + 디스크 캐시로."
+    pitfalls: ["needs compilation on first run (compile_helper)."]
+    training_use: "Big Python loops such as building billion-token indexes go to a C++ extension + disk cache."
   - id: pretokenized-memmap-dataset
     new: false
-    name: MMapIndexedDataset — .bin 토큰 + .idx 오프셋을 np.memmap, 시작 시 파일을 한 번 훑어 페이지 캐시 예열(_warmup_mmap_file, skip_warmup 옵션)
+    name: MMapIndexedDataset — np.memmap of .bin tokens + .idx offsets, scans the file once at startup to warm the page cache (_warmup_mmap_file, skip_warmup option)
     category: preprocessing-reduction
     bottlenecks: [dataloader-stall, preprocessing-cost]
     evidence:
@@ -50,25 +50,25 @@ techniques:
         symbol: MMapIndexedDataset / _warmup_mmap_file
     excerpt: null
     effect: null
-    pitfalls: ["예열은 큰 데이터에서 시작 시간을 늘린다 — skip_warmup."]
-    training_use: "학습 중 디스크 첫 접근 지연을 시작 전에 처리."
+    pitfalls: ["warmup increases startup time on large data — skip_warmup."]
+    training_use: "Pay first-disk-access latency before training starts."
   - id: zero-redundancy-optimizer
     new: false
-    name: DeepSpeed ZeRO 통합 + Megatron TP/PP 3D 병렬
+    name: DeepSpeed ZeRO integration + Megatron TP/PP 3D parallelism
     category: parallelism-data
     bottlenecks: [optimizer-state-memory]
     evidence:
       - path: configs/
-        symbol: zero_optimization 설정
+        symbol: zero_optimization config
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: "설정 파일로 병렬 조합 선택."
+    training_use: "Pick the parallelism combo via config file."
 verification:
   - kind: unit
     path: tests/
-    desc: 모델·커널 단위 테스트
+    desc: model and kernel unit tests
 benchmark_method: []
 anti_patterns: []
 notes:
-  - "추정: 융합 softmax 커널은 원조 Megatron-LM에서 온 코드(같은 구조)."
+  - "inferred: the fused softmax kernel comes from original Megatron-LM (same structure)."

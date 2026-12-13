@@ -1,16 +1,18 @@
-# mjBatch — 시뮬 상태는 nsim×nstate 행 표, mjData 는 스레드당(메모리∝스레드), 결과는 스레드 수와 무관하게 직렬 루프와 비트 동일 (`batch-state-rows-memory-by-threads`)
+# mjBatch: sim state as nsim x nstate row table, mjData per thread (memory scales with threads), bitwise identical to serial loop (`batch-state-rows-memory-by-threads`)
 
-- 분류: `memory-layout`
-- 병목: `correctness-risk`, `memory-capacity`
-- 사용 저장소: 1개
+- Category: `memory-layout`
+- Bottleneck: `correctness-risk`, `memory-capacity`
+- Repositories: 1
 
-## 사례
+Also known as: mjBatch keeps sim state as an nsim x nstate row table, mjData per thread (memory ∝ threads), results bit-identical to the serial loop regardless of thread count
+
+## Cases
 
 ### [google-deepmind/mujoco](../../analyses/google-deepmind__mujoco.md)
 
-- 근거: [include/mujoco/mjbatch.h · mjb_makeBatch / mjb_state / mjb_output](https://github.com/google-deepmind/mujoco/blob/c06da65a374a8cc6b849f06b3fca685d23d50ee2/include/mujoco/mjbatch.h), [doc/programming/simulation.rst · Batched simulation (siBatch)](https://github.com/google-deepmind/mujoco/blob/c06da65a374a8cc6b849f06b3fca685d23d50ee2/doc/programming/simulation.rst)
-- 학습에 쓰는 법: CPU 환경 수천 개를 상태 행렬로 두고 워커가 행 로드·저장 — 정책 입력은 연속 배열 그대로.
-- 함정: sleep·IPC 모델은 persistent batch(시뮬당 mjData) 필요
+- Evidence: [include/mujoco/mjbatch.h · mjb_makeBatch / mjb_state / mjb_output](https://github.com/google-deepmind/mujoco/blob/c06da65a374a8cc6b849f06b3fca685d23d50ee2/include/mujoco/mjbatch.h), [doc/programming/simulation.rst · Batched simulation (siBatch)](https://github.com/google-deepmind/mujoco/blob/c06da65a374a8cc6b849f06b3fca685d23d50ee2/doc/programming/simulation.rst)
+- Use in training: Keep thousands of CPU envs as a state matrix; workers load/store rows and the policy input stays a contiguous array.
+- Pitfalls: sleep/IPC models need persistent batch (mjData per sim)
 
 ```
 By default, a batch keeps one mjData per thread, which each thread reuses for the

@@ -1,16 +1,18 @@
-# 다중 프로세스 실행 가능·유리 여부를 환경으로 자동 판정, 기본은 비활성 (`parallel-mode-availability-check`)
+# Auto-detect from the environment whether multiprocess execution is possible and beneficial, off by default (`parallel-mode-availability-check`)
 
-- 분류: `cpu-parallel`
-- 병목: `communication`, `serialization`
-- 사용 저장소: 1개
+- Category: `cpu-parallel`
+- Bottleneck: `communication`, `serialization`
+- Repositories: 1
 
-## 사례
+Also known as: Automatically judge from the environment whether multiprocess execution is possible/beneficial, disabled by default
+
+## Cases
 
 ### [WassimTenachi/PhySO](../../analyses/WassimTenachi__PhySO.md)
 
-- 근거: [physo/physym/batch_execute.py · ParallelExeAvailability / BatchExecution](https://github.com/WassimTenachi/PhySO/blob/bfbfa88d5def09d3d0cd47f3e2252b5a25836721/physo/physym/batch_execute.py)
-- 학습에 쓰는 법: 작은 작업은 프로세스 병렬의 통신비가 이득을 넘으니 측정 후에만 켠다.
-- 함정: spawn+노트북, CUDA torch 설치 환경에서 병렬 모드 불가/문제
+- Evidence: [physo/physym/batch_execute.py · ParallelExeAvailability / BatchExecution](https://github.com/WassimTenachi/PhySO/blob/bfbfa88d5def09d3d0cd47f3e2252b5a25836721/physo/physym/batch_execute.py)
+- Use in training: For small jobs the communication cost of process parallelism outweighs the gain, so turn it on only after measuring.
+- Pitfalls: Parallel mode is unavailable or problematic with spawn + notebooks and CUDA torch installs
 
 ```
 NB: Parallel execution is typically slower because of communication time (parallel_mode = False is recommended).

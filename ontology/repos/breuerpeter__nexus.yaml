@@ -4,36 +4,36 @@ commit: 69cfbf86b6f87bffa21ecb9f3b1a4f5ace5a091e
 analyzed: 2026-12-12
 domains: [drone, gpu-simulation, gnc-autopilot, rl-env]
 relevance: core
-summary: Newton(Warp) 물리 위 비행 스택(PX4 SITL·PID·MPC·학습 정책) 시뮬레이터. 틱 전체를 장치/호스트 단계 고리로 배치해 호스트 단계에서만 잘라 CUDA Graph로 재생하고, CPU 단일 스레드를 비트 결정성 기준으로 두며 A10G 고정 CI 성능 게이트를 운영한다. Isaac Lab-on-Newton RL 과제(nexus-rl) 포함.
+summary: Flight-stack simulator (PX4 SITL, PID, MPC, learned policies) on Newton (Warp) physics. Arranges the whole tick as a ring of device/host stages, cuts only at host stages and replays the rest as CUDA Graphs, uses CPU single-thread as the bitwise-determinism reference, and runs a fixed A10G CI performance gate. Includes Isaac Lab-on-Newton RL tasks (nexus-rl).
 speed_claims:
   - quote: "rtf[pid] 6.24 x realtime"
     source: docs/data/examples_bench.json
     hardware: NVIDIA A10G (g5.2xlarge)
     precision: fp32
-    scale: 기체 1대
-    step_definition: PID 폐루프 제어 틱(물리 하위 스텝 포함, 기록 켬)
+    scale: 1 vehicle
+    step_definition: PID closed-loop control tick (incl. physics substeps, logging on)
     value: 6.24
     unit: x realtime
     normalized: null
     caveats:
-      - 처음 250 제어 스텝 제외한 steady RTF
-      - 물리 하위 스텝 주파수 미확인이라 steps/s 환산 불가
+      - Steady RTF excluding the first 250 control steps
+      - Physics substep frequency unconfirmed, so cannot convert to steps/s
   - quote: "The PID loop, one graph, reaches ~19×."
     source: docs/design/execution.md
-    hardware: RTX 5080 (개발 PC)
+    hardware: RTX 5080 (dev PC)
     precision: fp32
-    scale: 기체 1대
-    step_definition: PID 폐루프 틱 전체 = CUDA Graph 1개
+    scale: 1 vehicle
+    step_definition: Whole PID closed-loop tick = 1 CUDA Graph
     value: 19
     unit: x realtime
     normalized: null
     caveats:
-      - 문서가 직접 illustrative, not tracked 라고 밝힘
-      - "같은 문서: PX4 lockstep 포함 ~3.7x(이전 CPU 기본 ~1.0x), acados 1.4x(CPU 0.7x), 학습 정책 4.8x(CPU 0.5x)"
+      - The doc itself states illustrative, not tracked
+      - "Same doc - incl. PX4 lockstep ~3.7x (prior CPU default ~1.0x), acados 1.4x (CPU 0.7x), learned policy 4.8x (CPU 0.5x)"
 techniques:
   - id: cuda-graph-capture
     new: false
-    name: 틱을 장치/호스트 단계 고리로 만들고 호스트 단계에서만 잘라 구간마다 CUDA Graph 1개
+    name: Make the tick a ring of device/host stages, cut only at host stages, one CUDA Graph per segment
     category: launch-sync
     bottlenecks: [launch-overhead, python-overhead]
     evidence:
@@ -44,21 +44,21 @@ techniques:
       - path: docs/design/execution.md
         symbol: "## Capture"
     excerpt: |
-      def partition(ring):  # 각 최대 장치 단계 연속 구간 = segment 1개
+      def partition(ring):  # each maximal run of device stages = 1 segment
           for b in ring:
               if b.stage.kind == "host": ... segments.append(Segment("host", (b.stage,)))
               else: run.append(b.stage)
       with wp.ScopedCapture() as cap:
           for st in seg.stages: st.run(tick)
       graphs.append(cap.graph)
-    effect: {claim: "PID 1그래프 ~19x, PX4 lockstep ~3.7x vs 이전 CPU ~1.0x", source: docs/design/execution.md, conditions: "RTX 5080, 참고치"}
+    effect: {claim: "PID 1 graph ~19x, PX4 lockstep ~3.7x vs prior CPU ~1.0x", source: docs/design/execution.md, conditions: "RTX 5080, reference value"}
     pitfalls:
-      - 캡처 그래프는 같은 버퍼를 재생하므로 모든 버퍼를 캡처 전에 할당해야 한다
-      - 센서 노이즈가 그래프 안에서 고정되면 PX4가 멈춘 센서로 판단 → 그래프 안 장치 스텝 카운터로 재생마다 다른 노이즈
-    training_use: RL 스텝에서 정책 추론처럼 호스트를 거쳐야 하는 단계만 남기고 나머지 물리·센서·기록을 그래프로 묶어 launch 오버헤드를 없앤다
+      - Captured graphs replay the same buffers, so all buffers must be allocated before capture
+      - If sensor noise is frozen inside the graph, PX4 sees a stuck sensor → use an in-graph device step counter for different noise per replay
+    training_use: In RL steps, keep only host-bound stages like policy inference and bundle physics, sensors and logging into graphs to eliminate launch overhead
   - id: substeps-in-kernel
     new: false
-    name: 물리 하위 스텝을 고리 안에 펼쳐(substeps회 clear→액추에이터→step) 같은 그래프에 포함
+    name: Unroll physics substeps inside the ring (substeps x clear→actuator→step) within the same graph
     category: kernel-structure
     bottlenecks: [launch-overhead]
     evidence:
@@ -66,11 +66,11 @@ techniques:
         symbol: build_ring (for _ in range(substeps))
     effect: null
     pitfalls:
-      - 하위 스텝 동안 제어 입력은 zero-order-hold
-    training_use: 제어 주기 > 물리 주기일 때 하위 스텝을 그래프 하나에 넣어 정책 1회 호출당 호스트 왕복을 1번으로
+      - Control input is zero-order-hold during substeps
+    training_use: When control period > physics period, put substeps in one graph so each policy call costs one host round trip
   - id: counter-based-rng
     new: false
-    name: 이름별 결정적 시드(sha256) + 장치 틱 카운터로 그래프 안전 난수
+    name: Graph-safe RNG from per-name deterministic seeds (sha256) + device tick counter
     category: verification
     bottlenecks: [correctness-risk]
     evidence:
@@ -84,11 +84,11 @@ techniques:
           return int.from_bytes(digest[:4], "little")
     effect: null
     pitfalls:
-      - 파이썬 hash()는 솔트가 있어 실행마다 달라지므로 hashlib 사용
-    training_use: 그래프 캡처된 환경에서 도메인 랜덤화·센서 노이즈를 시드+장치 카운터 기반으로 만들면 재생마다 다르면서도 재현 가능하다
+      - Python hash() is salted and differs per run, so use hashlib
+    training_use: In graph-captured envs, base domain randomization and sensor noise on seed + device counter so each replay differs yet is reproducible
   - id: shared-kernels-capture-and-ad
     new: false
-    name: 같은 Warp 커널을 CUDA Graph 경로와 역방향 AD(BPTT) 경로가 공용, 버퍼는 인자로
+    name: Same Warp kernels shared by the CUDA Graph path and reverse-mode AD (BPTT) path; buffers passed as arguments
     category: differentiation
     bottlenecks: [developer-time]
     evidence:
@@ -96,11 +96,11 @@ techniques:
         symbol: "### Capture and automatic differentiation share one prerequisite"
     effect: null
     pitfalls:
-      - 메모리 모델이 다름(캡처=지속 이중버퍼, BPTT=스텝마다 상태 1개) → 부품이 버퍼를 소유하지 말고 인자로 받아야 한다
-    training_use: 미분 가능 시뮬로 이득 튜닝·정책 학습을 하면서 같은 커널로 빠른 롤아웃도 하려면 호스트 경계를 없애는 작업 하나로 둘 다 연다
+      - Memory models differ (capture = persistent double buffer, BPTT = one state per step) → components must take buffers as arguments, not own them
+    training_use: To do gain tuning and policy learning with a differentiable sim and fast rollouts with the same kernels, one host-boundary removal effort enables both
   - id: lazy-auxiliary-compute
     new: false
-    name: 고장 주입 단계는 첫 고장 때만 해당 세그먼트 재캡처
+    name: Fault-injection stage re-captures its segment only on the first fault
     category: kernel-structure
     bottlenecks: [launch-overhead]
     evidence:
@@ -108,10 +108,10 @@ techniques:
         symbol: "sim.inject(path, mode) — The stage joins the graph at the signal's first fault"
     effect: null
     pitfalls: []
-    training_use: 드물게 쓰는 부가 계산은 기본 그래프에서 빼서 평상시 비용 0
+    training_use: Keep rarely used extra computation out of the default graph for zero steady-state cost
   - id: bit-determinism-test
     new: false
-    name: CPU 단일 스레드 백엔드를 비트 기준, GPU는 허용오차 게이트
+    name: CPU single-thread backend as bitwise reference; GPU uses tolerance gate
     category: verification
     bottlenecks: [correctness-risk]
     evidence:
@@ -119,12 +119,12 @@ techniques:
         symbol: "## Determinism"
     effect: null
     pitfalls:
-      - mujoco-warp 접촉 풀이의 float atomic 순서가 경쟁적이라 GPU 접촉 시뮬은 1 ULP 차이가 혼돈적으로 커진다
-      - PX4 다중 스레드 작업큐 순서 때문에 실제 PX4 SITL은 비트 재현 불가 → 기록한 액추에이터 스트림 개루프 재생으로 대체
-    training_use: RL 환경 회귀 테스트는 CPU 단일 스레드 빌드로 두 번 돌려 비트 비교하고 GPU는 허용오차로만 본다
+      - Float atomic ordering in mujoco-warp contact solving is racy, so 1 ULP differences in GPU contact sims grow chaotically
+      - PX4 multithreaded work-queue ordering makes real PX4 SITL not bitwise reproducible → replaced by open-loop replay of recorded actuator streams
+    training_use: For RL env regression tests, run a CPU single-thread build twice and compare bitwise; check GPU only against tolerance
   - id: measure-warmup-batch-sync
     new: false
-    name: 처음 250 제어 스텝(지연 컴파일·안정화) 제외한 steady RTF + 1000틱 창 분산
+    name: Steady RTF excluding the first 250 control steps (lazy compile, settling) + 1000-tick window variance
     category: measurement
     bottlenecks: [measurement-error]
     evidence:
@@ -134,11 +134,11 @@ techniques:
         symbol: "## What CI measures"
     effect: null
     pitfalls:
-      - 전체 실행 벽시계는 속도 지표로 쓰지 않는다(문서 명시)
-    training_use: 환경 처리량은 JIT/컴파일 구간을 뺀 steady 값과 창별 min/avg/max/σ로 보고한다
+      - Whole-run wall clock is not used as a speed metric (documented)
+    training_use: Report env throughput as steady values excluding JIT/compile and per-window min/avg/max/sigma
   - id: ci-perf-gate
     new: false
-    name: A10G 고정 기준값과 비교하는 예제별 성능·품질 게이트 + 커밋별 추세 피드
+    name: Per-example performance and quality gate vs fixed A10G baselines + per-commit trend feed
     category: measurement
     bottlenecks: [measurement-error]
     evidence:
@@ -148,11 +148,11 @@ techniques:
         symbol: min_frac/max_frac
     effect: null
     pitfalls:
-      - 기준값은 의도적 --update-baselines 실행으로만 갱신
-    training_use: 환경 steady 처리량과 학습 품질 지표를 같은 게이트에 넣어 속도 최적화가 결과를 바꾸지 않게 지킨다
+      - Baselines updated only by an intentional --update-baselines run
+    training_use: Put env steady throughput and training-quality metrics in the same gate so speed optimizations do not change results
   - id: report-health-with-speed
     new: false
-    name: RTF와 비행 품질(APE, 도달 수, 기울기 코사인)을 같은 레코드에 기록
+    name: Record RTF and flight quality (APE, reach count, gradient cosine) in the same record
     category: measurement
     bottlenecks: [correctness-risk]
     evidence:
@@ -160,28 +160,28 @@ techniques:
         symbol: "rtf[pid], ape_trans_rmse_m[pid], gradient_cosine[gain_tuning]"
     effect: null
     pitfalls: []
-    training_use: 속도 숫자 옆에 정확도 지표를 항상 같이 남긴다
+    training_use: Always keep an accuracy metric next to the speed number
 verification:
   - kind: bit-determinism
     path: docs/design/execution.md
-    desc: CI가 CPU 백엔드로 시나리오를 두 번 돌려 비트 일치 단언
+    desc: CI runs scenarios twice on the CPU backend and asserts bitwise equality
   - kind: ci-perf-gate
     path: scripts/ci/evaluate_examples.py
-    desc: examples_baselines.json 대비 값·min/max·min_frac/max_frac 게이트
+    desc: Gate on value, min/max, min_frac/max_frac vs examples_baselines.json
   - kind: golden-trajectory
     path: docs/reference/benchmarking.md
-    desc: 예제 기준 궤적 대비 evo APE로 비행 품질 채점
+    desc: Scores flight quality by evo APE vs example reference trajectories
   - kind: unit
     path: tests/core/test_loop_stages.py
-    desc: 고리·세그먼트 분할 테스트
+    desc: Ring and segment partition tests
 benchmark_method:
-  - steady RTF = 처음 250 제어 스텝 제외한 시뮬초/벽시계초, 1000틱 창 시계열(첫 창 제외) min/avg/max/σ
-  - g5.2xlarge(A10G) 셀마다 별도 장비에서 매트릭스 측정, 데이터 PR로 docs/data 갱신
-  - 기록(--log) 켠 상태가 측정 구성의 일부
+  - steady RTF = sim-seconds/wall-seconds excluding the first 250 control steps; 1000-tick window time series (excluding first window) min/avg/max/sigma
+  - Matrix measured on separate g5.2xlarge (A10G) machines per cell; docs/data updated via data PRs
+  - Logging (--log) on is part of the measured configuration
 anti_patterns:
-  - desc: 전체 실행 벽시계를 속도 지표로 쓰면 지연 커널 컴파일·초기 안정화가 섞인다
+  - desc: Using whole-run wall clock as the speed metric mixes in lazy kernel compilation and initial settling
     evidence: docs/reference/benchmarking.md
-  - desc: 캡처 그래프 안 센서 노이즈를 호스트 RNG로 만들면 재생마다 같은 값이 나와 추정기가 멈춘 센서로 본다
+  - desc: Generating in-graph sensor noise with host RNG yields the same values every replay so the estimator sees a stuck sensor
     evidence: docs/design/execution.md
 notes:
-  - sampling_mpc 예제는 틱당 80스텝 지평선 롤아웃 16개를 돌려 RTF≥1 원칙에서 예외
+  - The sampling_mpc example runs 16 rollouts of an 80-step horizon per tick, an exception to the RTF>=1 principle

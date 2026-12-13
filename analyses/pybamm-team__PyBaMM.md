@@ -1,32 +1,32 @@
 # pybamm-team/PyBaMM
 
-## 개요
-물리 기반 배터리 모델(SPM, SPMe, DFN) 프레임워크. 기호 식 트리 → 이산화(유한체적) → 백엔드(CasADi / JAX / **Rust 코어**) → 솔버(IDAKLU = SUNDIALS IDA + KLU, diffsol, JAX BDF). 최근 `packages/pybamm-rust`가 CasADi 역할을 대신하는 식 컴파일러로 들어왔다(`model.convert_to_format = "rust"`).
+## Overview
+A physics-based battery model (SPM, SPMe, DFN) framework. Symbolic expression tree → discretization (finite volume) → backend (CasADi / JAX / **Rust core**) → solver (IDAKLU = SUNDIALS IDA + KLU, diffsol, JAX BDF). Recently `packages/pybamm-rust` came in as an expression compiler taking over the role of CasADi (`model.convert_to_format = "rust"`).
 
-## 속도 주장
-README 수치 없음.
+## Speed claims
+No numbers in the README.
 
-## 기법
-1. **식 DAG → 평면 테이프** (`pybamm-core/src/lib.rs`, `ir/mod.rs`, `arena.rs`): 아레나 할당(공유 부분식) → simplify/zero_propagate/CSE/DCE → 고정 크기 명령 + 단일 스크래치 버퍼 + 상수 풀.
-2. **색칠 야코비안** (`coloring.rs`) + **상수 원소 접기** (`const_entries.rs`).
-3. **순방향/역방향 선택** (`tangent.rs`, `adjoint.rs`, `row_extract.rs`).
-4. **비트 동일 레인 배치** (`eval_batch.rs`, `tangent_batch.rs`): K레인, 누적 순서 보존 → 비트 동일. 레인 폭은 비용 모델(M4 기준 상수).
-5. **병렬 입력 집합** (`solver/batch.rs`): rayon 팬아웃, 직렬과 비트 동일. IDAKLU도 `num_threads/num_solvers`.
-6. **스크래치 풀** (`pybamm-python/src/scratch_pool.rs`): GIL 해제 후 동시 호출 무할당.
-7. **JAX 솔버 장치별 배치** (`jax_solver.py`): CPU는 asyncio, GPU는 vmap, 모델별 컴파일 캐시.
-8. **출력 변수 부분집합 / 처음·끝만 저장** (`idaklu_solver.py`).
+## Techniques
+1. **Expression DAG → flat tape** (`pybamm-core/src/lib.rs`, `ir/mod.rs`, `arena.rs`): arena allocation (shared subexpressions) → simplify/zero_propagate/CSE/DCE → fixed-size instructions + a single scratch buffer + a constant pool.
+2. **Colored Jacobian** (`coloring.rs`) + **constant-element folding** (`const_entries.rs`).
+3. **Forward/reverse selection** (`tangent.rs`, `adjoint.rs`, `row_extract.rs`).
+4. **Bit-identical lane batching** (`eval_batch.rs`, `tangent_batch.rs`): K lanes, accumulation order preserved → bit-identical. The lane width is from a cost model (constants based on M4).
+5. **Parallel input sets** (`solver/batch.rs`): rayon fan-out, bit-identical with serial. IDAKLU also `num_threads/num_solvers`.
+6. **Scratch pool** (`pybamm-python/src/scratch_pool.rs`): allocation-free concurrent calls after releasing the GIL.
+7. **Per-device placement of the JAX solver** (`jax_solver.py`): asyncio on CPU, vmap on GPU, a per-model compile cache.
+8. **Output-variable subset / store only first and last** (`idaklu_solver.py`).
 
-학습에 쓰는 법: 환경 동역학·보상을 기호식으로 쓰고 평면 테이프·커널로 낮추되, 원본과 비트 대조 테스트를 같이 둔다.
+Use in training: write the environment dynamics and rewards as symbolic expressions and lower them to flat tapes and kernels, but keep a bit-comparison test against the original.
 
-## 검증·측정
-- `tests/test_residual_bit_exactness.rs`: 단순화 전후 비트 동일.
-- proptest: 재작성 의미, 배치 평가, 희소 패턴 건전성, 접선 대 유한차분(회귀 시드 보관).
-- 벤치: pytest-benchmark `--benchmark-compare-fail=mean:125%`, memray 피크(새 인터프리터), 스케일링 지수 p(time ~ size^p), import 모듈 수 → Bencher. PR 워크플로가 경로 필터 후 Docker 이미지에서 실행.
+## Verification and measurement
+- `tests/test_residual_bit_exactness.rs`: bit-identical before and after simplification.
+- proptest: rewrite semantics, batched evaluation, soundness of the sparsity pattern, tangent versus finite difference (regression seeds kept).
+- Benchmarks: pytest-benchmark `--benchmark-compare-fail=mean:125%`, memray peak (fresh interpreter), scaling exponent p (time ~ size^p), number of imported modules → Bencher. The PR workflow filters by path and then runs in a Docker image.
 
-## 반면교사
-특별히 없음. 단, `zero_propagate`는 NaN 지점을 0으로 바꿀 수 있음(문서 명시).
+## Anti-patterns
+Nothing special. However, `zero_propagate` can replace NaN points with 0 (stated in the documentation).
 
-## 출처
+## Sources
 - https://github.com/pybamm-team/PyBaMM/blob/c2e78cda5522f70582eadf8e854f9594f15bf922/packages/pybamm-rust/README.md
 - https://github.com/pybamm-team/PyBaMM/blob/c2e78cda5522f70582eadf8e854f9594f15bf922/packages/pybamm-rust/pybamm-core/src/lib.rs
 - https://github.com/pybamm-team/PyBaMM/blob/c2e78cda5522f70582eadf8e854f9594f15bf922/packages/pybamm-rust/pybamm-core/src/eval_batch.rs

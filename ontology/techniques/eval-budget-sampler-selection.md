@@ -1,16 +1,18 @@
-# 시간 예산·평가 횟수 예산에 따라 샘플러 종류를 바꿈 (`eval-budget-sampler-selection`)
+# Switch sampler type by time budget and evaluation-count budget (`eval-budget-sampler-selection`)
 
-- 분류: `convergence-control`
-- 병목: `wallclock-eval-cost`
-- 사용 저장소: 1개
+- Category: `convergence-control`
+- Bottleneck: `wallclock-eval-cost`
+- Repositories: 1
 
-## 사례
+Also known as: Switch the sampler type according to a time budget or evaluation-count budget
+
+## Cases
 
 ### [nasa/pysips](../../analyses/nasa__pysips.md)
 
-- 근거: [pysips/sampler.py · _smc_call](https://github.com/nasa/pysips/blob/6fb2fc66ba03c791b3aae12076f4a7efcd087a46/pysips/sampler.py)
-- 학습에 쓰는 법: 하이퍼파라미터 탐색·정책 탐색을 벽시계 예산 또는 환경 스텝 예산으로 끊는 두 모드를 명시적으로 제공한다.
-- 함정: max_time 이 max_equation_evals 보다 우선한다 — 둘 다 주면 평가 예산은 무시됨
+- Evidence: [pysips/sampler.py · _smc_call](https://github.com/nasa/pysips/blob/6fb2fc66ba03c791b3aae12076f4a7efcd087a46/pysips/sampler.py)
+- Use in training: Explicitly provide two modes that cut hyperparameter and policy search by a wall-clock budget or an environment-step budget.
+- Pitfalls: max_time takes priority over max_equation_evals - if both are given the evaluation budget is ignored
 
 ```
 if max_time is not None:

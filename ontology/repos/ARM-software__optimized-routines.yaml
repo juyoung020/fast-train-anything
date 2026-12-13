@@ -4,12 +4,12 @@ commit: 38b7e2becbc24c8818186f66497bbe3578e8162c
 analyzed: 2026-12-12
 domains: [cpu-simd, linear-algebra-lib]
 relevance: core
-summary: Arm 이 glibc·bionic·LLVM libc 에 공급하는 최적화 루틴(수학 함수 스칼라·AdvSIMD·SVE, memcpy 등 문자열). 벡터 수학은 정확도 등급 디렉터리(cr/ha/la/pa) 로 나뉘고, 소스마다 TEST_ULP·TEST_INTERVAL 주석으로 오차 한계와 시험 구간을 박아 둔다. 상수 여러 개를 한 벡터에 담아 by-lane FMA 로 레지스터를 아끼고, 특수 경로는 out-of-line.
+summary: Optimized routines Arm supplies to glibc, bionic and LLVM libc (scalar, AdvSIMD and SVE math functions; string routines such as memcpy). Vector math is split into accuracy-class directories (cr/ha/la/pa), and each source embeds error bounds and test intervals in TEST_ULP/TEST_INTERVAL comments. Packs several constants into one vector and uses by-lane FMA to save registers; special cases are out-of-line.
 speed_claims: []
 techniques:
   - id: ulp-accuracy-tiers
     new: false
-    name: "디렉터리로 정확도 등급 구분 — cr(정확 반올림)·ha(<1 ULP)·la(<3.5 ULP)·pa(맞춤 절충), 함수마다 TEST_ULP 로 실측 최대 오차 기록"
+    name: "Accuracy classes by directory - cr (correctly rounded), ha (<1 ULP), la (<3.5 ULP), pa (custom trade-off); each function records measured max error via TEST_ULP"
     category: precision
     bottlenecks: [instruction-throughput, numerical-drift]
     evidence:
@@ -24,10 +24,10 @@ techniques:
       TEST_SYM_INTERVAL (MATH_NAME (advsimd, la, f32, exp), 0x1p-23, SpecialBound, 50000)
     effect: null
     pitfalls: []
-    training_use: 활성 함수는 la, 누적 물리량은 ha — 오차 한계를 테스트 주석으로 고정
+    training_use: Use la for activation functions, ha for accumulated physical quantities - pin error bounds in test comments
   - id: lane-indexed-constant-packing
     new: false
-    name: 스칼라 상수 4개(ln2_hi, ln2_lo, c0, c2) 를 구조체에 나란히 두고 vld1q 한 번으로 한 레지스터에 적재, vfmsq_laneq/vfmaq_laneq 로 레인 지정 FMA — 상수 레지스터 4개를 1개로
+    name: Place 4 scalar constants (ln2_hi, ln2_lo, c0, c2) side by side in a struct, load into one register with a single vld1q, and use lane-indexed FMA (vfmsq_laneq/vfmaq_laneq) - 4 constant registers become 1
     category: registers-occupancy
     bottlenecks: [register-pressure, instruction-throughput]
     evidence:
@@ -41,11 +41,11 @@ techniques:
       float32x4_t p = vfmaq_laneq_f32 (d->c1, r, ln2_c02, 2);
       float32x4_t q = vfmaq_laneq_f32 (d->c3, r, ln2_c02, 3);
     effect: null
-    pitfalls: [x86 에는 레인 지정 FMA 가 없어 그대로 이식 불가(브로드캐스트 필요)]
-    training_use: NEON 커널에서 상수 벡터가 레지스터를 잡아먹으면 레인 지정 FMA 로 묶음
+    pitfalls: [x86 has no lane-indexed FMA, so it cannot be ported as-is (needs broadcast)]
+    training_use: When constant vectors eat registers in NEON kernels, group them with lane-indexed FMA
   - id: uniform-fastpath-vector-check
     new: false
-    name: vcageq 로 |x| 가 경계를 넘는 레인이 하나라도 있는지(v_any_u32) 검사, 특수 경로는 NOINLINE 별도 함수로 빼 핫패스 레지스터·코드 크기 보호
+    name: Use vcageq to check whether any lane has |x| over the bound (v_any_u32); move special cases into a separate NOINLINE function to protect hot-path registers and code size
     category: divergence
     bottlenecks: [branch-divergence, register-pressure]
     evidence:
@@ -57,11 +57,11 @@ techniques:
         return expf_special (poly, n, e, cmp, scale, &d->special_data);
       return vfmaq_f32 (scale, poly, scale);
     effect: null
-    pitfalls: ["주석: 경계를 실제 오버플로보다 앞당겨 잡아 일부 정상 입력도 특수 경로로 감(절대값 비교 하나로 단순화한 대가)"]
-    training_use: 정상 입력 위주 함수는 '하나라도 특수?' 검사 1회 + 느린 경로 분리
+    pitfalls: ["Comment: the bound is set earlier than actual overflow so some normal inputs take the special path (cost of simplifying to one absolute compare)"]
+    training_use: For functions with mostly normal inputs, one 'any special?' check + separate slow path
   - id: masked-tail-handling
     new: false
-    name: "memcpy — 0..32·33..128 바이트는 앞·뒤에서 겹쳐 쓰는 고정 로드/저장으로 분기 최소화, 큰 복사는 16B 정렬 후 64B 루프, 마지막은 끝에서 64B 겹쳐 복사"
+    name: "memcpy - 0..32 and 33..128 bytes use fixed loads/stores overlapping from front and back to minimize branches; large copies align to 16B then loop 64B; the tail copies an overlapping 64B from the end"
     category: simd-intrinsics
     bottlenecks: [branch-divergence, memory-bandwidth]
     evidence:
@@ -74,10 +74,10 @@ techniques:
       /* Write the last iteration and copy 64 bytes from the end.  */
     effect: null
     pitfalls: []
-    training_use: 가변 길이 버퍼 복사·패딩 제거에서 꼬리를 겹쳐 쓰기로 처리
+    training_use: Handle tails with overlapping writes in variable-length buffer copies and padding removal
   - id: vector-math-library
     new: false
-    name: "exp(x)=2^n(1+poly(r)), r 을 ln2 hi/lo 두 항으로 축소, 지수 비트에 정수 n 을 시프트 가산해 스케일 생성"
+    name: "exp(x)=2^n(1+poly(r)), reduce r with two-term ln2 hi/lo, build the scale by shift-adding integer n into the exponent bits"
     category: simd-intrinsics
     bottlenecks: [instruction-throughput]
     evidence:
@@ -88,12 +88,12 @@ techniques:
       float32x4_t scale = vreinterpretq_f32_u32 (vaddq_u32 (e, d->exponent_bias));
     effect: null
     pitfalls: []
-    training_use: softmax·GAE 할인 계산의 exp 를 벡터판으로
+    training_use: Vectorized exp for softmax and GAE discount computation
 verification:
   - kind: reference-parity
     path: math/include/test_defs.h
-    desc: 소스 내 TEST_ULP/TEST_INTERVAL 주석을 읽어 고정밀 참조(MPFR) 대비 ULP 를 구간별 무작위 점에서 검사
+    desc: Reads TEST_ULP/TEST_INTERVAL comments in the source and checks ULP vs a high-precision reference (MPFR) at random points per interval
 benchmark_method:
-  - "math 하위 프로젝트의 성능 측정 도구(README 'measure performance')"
+  - "Performance measurement tool in the math subproject (README 'measure performance')"
 anti_patterns: []
 notes: []

@@ -1,14 +1,16 @@
-# 평가마다 폴더·CSV 기록, 재시작 파일에서 최적 개체로 재개 (`restart-from-population-folder`)
+# Record a folder and CSV per evaluation, resume from the best individual in the restart file (`restart-from-population-folder`)
 
-- 분류: `data-pipeline`
-- 병목: `wallclock-eval-cost`
-- 사용 저장소: 1개
+- Category: `data-pipeline`
+- Bottleneck: `wallclock-eval-cost`
+- Repositories: 1
 
-## 사례
+Also known as: Record a folder and CSV per evaluation and resume from the best individuals in a restart file
+
+## Cases
 
 ### [nasa/GlennOPT](../../analyses/nasa__GlennOPT.md)
 
-- 근거: [glennopt/base/optimizer.py · Optimizer.append_restart_file](https://github.com/nasa/GlennOPT/blob/16acf43af875dac03cf64c2947d173e952546f39/glennopt/base/optimizer.py), [glennopt/base/optimizer.py · Optimizer.read_population](https://github.com/nasa/GlennOPT/blob/16acf43af875dac03cf64c2947d173e952546f39/glennopt/base/optimizer.py)
-- 학습에 쓰는 법: 장시간 탐색은 개체·세대 단위로 디스크 기록해 중단 후 그대로 재개.
-- 함정: 평가 파라미터 수를 바꾸면 재시작 파일 열 수가 안 맞아 예외
+- Evidence: [glennopt/base/optimizer.py · Optimizer.append_restart_file](https://github.com/nasa/GlennOPT/blob/16acf43af875dac03cf64c2947d173e952546f39/glennopt/base/optimizer.py), [glennopt/base/optimizer.py · Optimizer.read_population](https://github.com/nasa/GlennOPT/blob/16acf43af875dac03cf64c2947d173e952546f39/glennopt/base/optimizer.py)
+- Use in training: Record long searches to disk per individual and generation to resume exactly after an interruption.
+- Pitfalls: Changing the number of evaluation parameters makes the restart-file column count mismatch and raises an exception
 

@@ -1,37 +1,37 @@
 # wolfpld/tracy
 
-## 개요
-나노초 해상도 계측(존)+샘플링 하이브리드 프로파일러. C/C++/Python/Fortran 직접 지원, CUDA·Vulkan·D3D12·OpenCL·Metal GPU 존, 락·메모리 할당·컨텍스트 스위치 기록.
+## Overview
+A nanosecond-resolution instrumentation (zones) + sampling hybrid profiler. Direct support for C/C++/Python/Fortran, GPU zones for CUDA, Vulkan, D3D12, OpenCL and Metal, and records locks, memory allocations and context switches.
 
-## 속도 주장
-저장소 안에는 수치 없음(매뉴얼 PDF는 릴리스 자산).
+## Speed claims
+No numbers inside the repository (the manual PDF is a release asset).
 
-## 기법
-### TSC 타임스탬프 + 보정 (`tsc-timestamp-calibrated`)
-`Profiler::GetTime()`은 불변 TSC면 `__rdtsc()`(x86) / `cntvct_el0`(ARM64) / `mach_absolute_time`을 직접 읽음. `CalibrateTimer`는 200 ms sleep 전후 chrono와 비교해 ns/tick 배율, `CalibrateDelay`는 GetTime 연속 호출 50만 번의 최소 차이를 해상도로 보고. `atomic_signal_fence`로 컴파일러 재배치 차단.
+## Techniques
+### TSC timestamps + calibration (`tsc-timestamp-calibrated`)
+`Profiler::GetTime()` reads `__rdtsc()` (x86) / `cntvct_el0` (ARM64) / `mach_absolute_time` directly if the TSC is invariant. `CalibrateTimer` derives the ns/tick ratio by comparing with chrono before and after a 200 ms sleep, and `CalibrateDelay` reports as the resolution the minimum difference over 500 thousand consecutive GetTime calls. `atomic_signal_fence` blocks compiler reordering.
 
-### 스레드별 무잠금 큐 (`per-thread-lockfree-event-queue`)
+### Per-thread lock-free queue (`per-thread-lockfree-event-queue`)
 ```cpp
-auto __token = tracy::GetToken();               // 스레드 로컬 생산자 토큰
-auto item = __token->enqueue_begin( __magic );  // 슬롯 포인터
+auto __token = tracy::GetToken();               // thread-local producer token
+auto item = __token->enqueue_begin( __magic );  // slot pointer
 MemWrite( &item->zoneBegin.time, Profiler::GetTime() );
 __tail.store( __magic + 1, std::memory_order_release );
 ```
-존 진입 비용 = TSC 읽기 + 슬롯 몇 칸 memcpy + release store. 미연결이면 존 자체 생략.
+Zone entry cost = a TSC read + memcpy of a few slots + a release store. If not connected, the zone itself is skipped.
 
-### 백그라운드 LZ4 (`background-lz4-stream-compression`)
-수집 스레드가 `TargetFrameSize` 프레임을 `LZ4_compress_fast_continue`로 압축, 3배 링 버퍼로 이전 프레임을 사전으로.
+### Background LZ4 (`background-lz4-stream-compression`)
+The collection thread compresses `TargetFrameSize` frames with `LZ4_compress_fast_continue`, using the previous frame as a dictionary in a 3x ring buffer.
 
-### GPU-CPU 시계 회귀 (`gpu-cpu-clock-regression`)
-`TracyCUDA.hpp::IncrementalRegression` — CUPTI 타임스탬프와 Tracy 시계 쌍을 Welford식으로 누적, Deming 회귀 기울기·절편으로 변환. 드리프트 보정.
+### GPU-CPU clock regression (`gpu-cpu-clock-regression`)
+`TracyCUDA.hpp::IncrementalRegression`: accumulate pairs of CUPTI timestamps and the Tracy clock in Welford style, and convert with the slope and intercept of a Deming regression. Drift correction.
 
-## 반면교사
-TRACY_FIBERS면 전역 직렬 큐(락).
+## Anti-patterns
+With TRACY_FIBERS, a global serial queue (lock).
 
-## 학습에 쓰는 법
-C++/Rust 환경 시뮬·데이터 로더 계측에 그대로 사용(Rust 바인딩 존재), 정책 추론 GPU 구간과 한 타임라인.
+## Use in training
+Use as is to instrument C++/Rust environment simulations and data loaders (Rust bindings exist), on one timeline with the GPU segment of policy inference.
 
-## 출처
+## Sources
 - https://github.com/wolfpld/tracy/blob/74af82a55a5a51318b57f5bc7cf32716311029c7/public/client/TracyProfiler.hpp
 - https://github.com/wolfpld/tracy/blob/74af82a55a5a51318b57f5bc7cf32716311029c7/public/client/TracyProfiler.cpp
 - https://github.com/wolfpld/tracy/blob/74af82a55a5a51318b57f5bc7cf32716311029c7/public/client/TracyScoped.hpp

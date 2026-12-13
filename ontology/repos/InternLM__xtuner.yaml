@@ -4,12 +4,12 @@ commit: 81d29f6eba845158c16f8219a8e3777d07ea1bcc
 analyzed: 2026-12-12
 domains: [llm-training, llm-finetuning, distributed-training, rl-system]
 relevance: core
-summary: InternLM 의 파인튜닝·RL 학습 엔진. v1 은 대형 MoE(DeepSeek V3·Qwen3 MoE 등) 학습을 겨냥해 FSDP2 + EP(DeepEP/all-to-all) + 층 안 마이크로배치 겹침(domino EP), FP8 블록·타일 단위 grouped GEMM, FSDP 용 FP8 스케일 일괄 사전계산, 호스트 동기 없는 청크 손실을 갖춘다. 구버전(xtuner/ 아래)은 mmengine 기반 QLoRA 설정 모음.
+summary: InternLM's fine-tuning and RL training engine. v1 targets large MoE (DeepSeek V3, Qwen3 MoE, etc.) training with FSDP2 + EP (DeepEP/all-to-all) + intra-layer micro-batch overlap (domino EP), FP8 block/tile-wise grouped GEMM, batched FP8 scale precomputation for FSDP, and chunked loss without host sync. The old version (under xtuner/) is a set of mmengine-based QLoRA configs.
 speed_claims: []
 techniques:
   - id: domino-ep-microbatch-overlap
     new: false
-    name: 한 MoE 층 호출에 같은 모양 마이크로배치 여럿을 넣고 단계별로 번갈아 돌려(attn·gate→pre-dispatch→dispatch→expert→combine) 한 배치의 EP dispatch/combine 통신을 다른 배치의 전문가 계산 뒤에 숨김
+    name: Feed several same-shape micro-batches into one MoE layer call and alternate stages (attn/gate→pre-dispatch→dispatch→expert→combine) to hide one batch's EP dispatch/combine comms behind another batch's expert compute
     category: communication-overlap
     bottlenecks: [communication, gpu-idle]
     evidence:
@@ -25,13 +25,13 @@ techniques:
       dispatched = self.dispatcher.dispatch(pre_dispatched=pre_dispatched, topk_weights=..., async_op=True)
     effect: null
     pitfalls:
-      - 마이크로배치끼리 모양이 같아야 컴파일된 동적 토큰 계약이 유지됨
-      - 순방향 이벤트(forward_previous_event)와 역방향 완료 이벤트를 짝으로 넘겨야 역전파에서도 겹침이 유지됨 — 하나만 주면 내부 오류로 막음
-      - 마이크로배치 수만큼 활성 메모리가 동시에 살아 있음
-    training_use: EP 통신 비중이 큰 MoE 학습에서 GPU 유휴를 없앤다(DeepSeek DualPipe 의 층 안 축소판)
+      - micro-batches must share shape to keep the compiled dynamic-token contract
+      - forward events (forward_previous_event) and backward completion events must be passed as pairs to keep overlap in backward — passing only one is blocked with an internal error
+      - activation memory for all micro-batches lives at once
+    training_use: Remove GPU idle in MoE training with heavy EP communication (intra-layer reduced version of DeepSeek DualPipe)
   - id: fp8-fine-grained-block-scaling
     new: false
-    name: MoE grouped GEMM 을 FP8 로 — 가중치는 128×128 블록 스케일, 활성은 1×128 타일 스케일, 역전파용 전치 양자화를 전문가별 128 배수로 패딩하며 한 커널에서 수행
+    name: MoE grouped GEMM in FP8 — weights with 128×128 block scales, activations with 1×128 tile scales, transposed quantization for backward padded to multiples of 128 per expert, all in one kernel
     category: low-precision-training
     bottlenecks: [tensor-core-underuse, memory-bandwidth]
     evidence:
@@ -45,13 +45,13 @@ techniques:
       w_scales = torch.clamp(w_amax, EPS) / torch.finfo(float8_dtype).max
     effect: null
     pitfalls:
-      - 스케일은 amax 를 fp64 로 올려 나눈 뒤 fp32 로 — 작은 amax 에서 스케일 언더플로 방지
-      - 전치 양자화는 전문가별 토큰 수를 128 배수로 확장해야 wgrad GEMM 블록 정렬이 맞음
-      - group_size 128 만 지원
-    training_use: Hopper 이상에서 MoE 전문가 GEMM 을 FP8 텐서코어로 — DeepSeek V3 식 미세 단위 스케일링
+      - scales computed by dividing amax promoted to fp64, then cast to fp32 — prevents scale underflow at small amax
+      - transposed quantization must extend per-expert token counts to multiples of 128 for wgrad GEMM block alignment
+      - only group_size 128 supported
+    training_use: MoE expert GEMMs on FP8 tensor cores on Hopper+ — DeepSeek V3-style fine-grained scaling
   - id: fp8-weight-allgather
     new: false
-    name: FSDP 에서 같은 모양 가중치를 하나로 쌓아 블록별 FP8 스케일을 한 번에 계산(amax 는 reduce_mesh 로 MAX all-reduce)하고 각 파라미터에 미리 붙여 all-gather 전에 FP8 로 캐스팅
+    name: In FSDP, stack same-shape weights to compute per-block FP8 scales at once (amax MAX all-reduced over reduce_mesh), pre-attach to each parameter and cast to FP8 before all-gather
     category: communication-overlap
     bottlenecks: [launch-overhead, network-bandwidth]
     evidence:
@@ -63,12 +63,12 @@ techniques:
       w._precomputed_scale = w_scales[i].clone()
     effect: null
     pitfalls:
-      - 쌓기 때문에 피크 메모리가 늘어 청크 단위 경로를 따로 둠
-      - 샤드가 128 블록 경계를 가르면(64 로 나뉜 경우) 블록 amax 를 랭크 간 all-reduce 해야 함
-    training_use: FP8 all-gather 로 FSDP 통신량을 절반으로 줄이면서 층마다 스케일 커널을 따로 띄우지 않는다
+      - stacking raises peak memory, so a separate chunked path exists
+      - if a shard splits a 128 block boundary (split at 64), block amax must be all-reduced across ranks
+    training_use: Halve FSDP communication with FP8 all-gather without launching a separate scale kernel per layer
   - id: no-host-sync
     new: false
-    name: 청크 손실 누적값을 처음부터 GPU 스칼라로 만들어 청크 루프 중 CPU→GPU 스칼라 복사(호스트 동기화)를 피함, 청크마다 grad 를 바로 계산해 logits 를 남기지 않음
+    name: Make the chunked loss accumulator a GPU scalar from the start to avoid CPU→GPU scalar copies (host sync) in the chunk loop; compute grad per chunk immediately so logits are not kept
     category: thread-sync-reduction
     bottlenecks: [host-sync, activation-memory]
     evidence:
@@ -82,14 +82,14 @@ techniques:
       accumulated_loss.add_(chunk_loss)
     effect: null
     pitfalls:
-      - head_bias 미지원
-      - 순방향에서 역전파까지 끝내므로 activation checkpoint 재계산과 섞으면 두 번 계산
-    training_use: 큰 어휘 LM 헤드 손실에서 메모리와 동기화를 함께 줄인다
+      - head_bias not supported
+      - finishes backward within forward, so mixing with activation checkpoint recompute computes twice
+    training_use: Cut both memory and sync in large-vocab LM head loss
 verification: []
 benchmark_method: []
 anti_patterns:
-  - desc: MoE 디코더 층 출력 경로 주석 — CPU 텐서를 pin_memory 없이 동기 복사(TODO 로 남김)
+  - desc: MoE decoder layer output path comment — synchronous copy of CPU tensors without pin_memory (left as TODO)
     evidence: xtuner/v1/module/decoder_layer/moe_decoder_layer.py
 notes:
-  - README 의 처리량 수치는 이 커밋 범위에서 확인하지 못해 speed_claims 비움
-  - DeepEP 는 외부 라이브러리, xtuner 는 이벤트 연결·층 안 마이크로배치 일정만 담당
+  - throughput numbers in README could not be verified within this commit range, so speed_claims left empty
+  - DeepEP is an external library; xtuner only handles event wiring and the intra-layer micro-batch schedule

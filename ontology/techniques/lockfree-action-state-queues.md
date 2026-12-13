@@ -1,17 +1,19 @@
-# 원자 포인터 링 버퍼 + 경량 세마포어 행동 큐, 슬롯 원자 오프셋 상태 버퍼 (`lockfree-action-state-queues`)
+# Atomic-pointer ring buffer + lightweight semaphore action queue, state buffer with atomic slot offsets (`lockfree-action-state-queues`)
 
-- 분류: `cpu-parallel`
-- 병목: `host-sync`, `python-overhead`
-- 사용 저장소: 1개
+- Category: `cpu-parallel`
+- Bottleneck: `host-sync`, `python-overhead`
+- Repositories: 1
 
-## 사례
+Also known as: Atomic-pointer ring buffer + lightweight-semaphore action queue, slot-atomic-offset state buffer
+
+## Cases
 
 ### [sail-sg/envpool](../../analyses/sail-sg__envpool.md)
 
-- 근거: [envpool/core/action_buffer_queue.h · ActionBufferQueue::EnqueueBulk / Dequeue](https://github.com/sail-sg/envpool/blob/078521c4500ba85ea0c46e85e4e0eab6a803823e/envpool/core/action_buffer_queue.h), [envpool/core/state_buffer.h · StateBuffer::Allocate (offsets_.fetch_add(num_players<<32|1))](https://github.com/sail-sg/envpool/blob/078521c4500ba85ea0c46e85e4e0eab6a803823e/envpool/core/state_buffer.h)
-- 학습에 쓰는 법: 파이썬 GIL·프로세스 간 직렬화 없이 워커 스레드가 행동을 꺼내고 결과를 쓰도록 하는 CPU 환경 서버의 핵심 구조
-- 함정: 큐 크기 num_envs*2 고정; 한 env 에 행동 두 번 넣으면 pending_ 검사로 막음
-- 함정: 플레이어 오프셋과 공유 오프셋을 64비트 하나에 묶어 한 번의 fetch_add 로 갱신(상위 32비트=player)
+- Evidence: [envpool/core/action_buffer_queue.h · ActionBufferQueue::EnqueueBulk / Dequeue](https://github.com/sail-sg/envpool/blob/078521c4500ba85ea0c46e85e4e0eab6a803823e/envpool/core/action_buffer_queue.h), [envpool/core/state_buffer.h · StateBuffer::Allocate (offsets_.fetch_add(num_players<<32|1))](https://github.com/sail-sg/envpool/blob/078521c4500ba85ea0c46e85e4e0eab6a803823e/envpool/core/state_buffer.h)
+- Use in training: The core structure of a CPU environment server where worker threads take actions and write results without the Python GIL or inter-process serialization
+- Pitfalls: Queue size fixed at num_envs*2, and putting an action into one env twice is blocked by a pending_ check
+- Pitfalls: Player offset and shared offset are packed in one 64-bit value and updated with a single fetch_add (upper 32 bits = player)
 
 ```
 uint64_t pos = alloc_ptr_.fetch_add(action.size());

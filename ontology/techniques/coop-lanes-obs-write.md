@@ -1,16 +1,18 @@
-# 시뮬은 lane 0 이 하고 관측 쓰기는 env 당 8 lane 이 나눠 coalesced 기록 (`coop-lanes-obs-write`)
+# Lane 0 runs the sim; 8 lanes per env split the observation write for coalesced stores (`coop-lanes-obs-write`)
 
-- 분류: `memory-layout`
-- 병목: `memory-bandwidth`, `uncoalesced-access`
-- 사용 저장소: 1개
+- Category: `memory-layout`
+- Bottleneck: `memory-bandwidth`, `uncoalesced-access`
+- Repositories: 1
 
-## 사례
+Also known as: Lane 0 runs the sim while 8 lanes per env share the observation write for coalesced stores
+
+## Cases
 
 ### [PufferAI/PufferLib](../../analyses/PufferAI__PufferLib.md)
 
-- 근거: [ocean/breakout/breakout.cu · gpu_breakout_step_kernel (BREAKOUT_THREADS_PER_ENV 8, __syncwarp)](https://github.com/PufferAI/PufferLib/blob/64e45702080a4fd60873ba0fbd0de6f08a16520b/ocean/breakout/breakout.cu)
-- 학습에 쓰는 법: thread-per-entity 시뮬에서 관측 벡터가 길면 쓰기 단계만 여러 lane 으로 펼쳐 메모리 트랜잭션을 합친다
-- 함정: __syncwarp 앞에서 early return 금지(부분 워프 교착) — active 플래그로 처리
+- Evidence: [ocean/breakout/breakout.cu · gpu_breakout_step_kernel (BREAKOUT_THREADS_PER_ENV 8, __syncwarp)](https://github.com/PufferAI/PufferLib/blob/64e45702080a4fd60873ba0fbd0de6f08a16520b/ocean/breakout/breakout.cu)
+- Use in training: In thread-per-entity sims with long observation vectors, spread only the write stage across lanes to merge memory transactions
+- Pitfalls: No early return before __syncwarp (partial-warp deadlock) - handle with an active flag
 
 ```
 if (active && lane == 0) { ... gpu_breakout_step_frame(env, action, &reward, &terminal); }

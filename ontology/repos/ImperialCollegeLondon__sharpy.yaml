@@ -4,29 +4,29 @@ commit: 3659903672484356ce56d73c727c74b7f629b900
 analyzed: 2026-12-12
 domains: [aerodynamics, fem-structures, multiphysics, reduced-order-model, aircraft-design]
 relevance: partial
-summary: 고세장비 항공기 비선형 공탄성(기하 비선형 보 xbeam + UVLM, 둘 다 C++/Fortran 서브모듈을 ctypes 로) 파이썬 프레임워크. 선형화 상태공간 + 균형절단(저랭크 제곱 Smith)·Krylov 모멘트 매칭 ROM 이 핵심 가속 수단.
+summary: Python framework for nonlinear aeroelasticity of high-aspect-ratio aircraft (geometrically nonlinear beam xbeam + UVLM, both C++/Fortran submodules via ctypes). Linearized state space + balanced truncation (low-rank squared Smith) and Krylov moment-matching ROMs are the main acceleration tools.
 speed_claims: []
 techniques:
   - id: native-kernel-ctypes-offload
     new: false
-    name: 핫 루프(UVLM·보 솔버)는 C++/Fortran 공유 라이브러리, 파이썬은 ctypes 로 조립만
+    name: Hot loops (UVLM, beam solver) are C++/Fortran shared libraries; Python only assembles via ctypes
     category: cpu-parallel
     bottlenecks: [python-overhead]
     evidence:
       - path: sharpy/aero/utils/uvlmlib.py
         symbol: "UvlmLib = ct_utils.import_ctypes_lib(..., 'libuvlm'); VMopts.NumCores"
       - path: .gitmodules
-        symbol: "lib/UVLM, lib/xbeam 서브모듈"
+        symbol: "lib/UVLM, lib/xbeam submodules"
     excerpt: |
       UvlmLib = ct_utils.import_ctypes_lib(SharpyDir + '/lib/UVLM/lib', 'libuvlm')
       self.NumCores = ct.c_uint(options['num_cores'])
     effect: null
     pitfalls:
-      - "ctypes 구조체 정의와 C++ 쪽 구조체가 어긋나면 조용히 틀린 값 — 버전 고정 필요"
-    training_use: 파이썬 학습 환경에서 공력·구조 스텝만 네이티브 라이브러리로 빼고 코어 수 옵션을 넘겨 스텝 비용을 줄인다.
+      - "mismatched ctypes struct definitions vs C++ structs give silently wrong values — pin versions"
+    training_use: In a Python training env, move only the aero/structural step into a native library and pass a core-count option to cut step cost.
   - id: low-rank-squared-smith-balancing
     new: false
-    name: 저랭크 제곱 Smith 반복 + SVD 절단으로 그라미안 계산, 균형 절단 ROM
+    name: Gramians via low-rank squared Smith iteration + SVD truncation; balanced truncation ROM
     category: model-reduction
     bottlenecks: [algorithmic-complexity, memory-capacity]
     evidence:
@@ -35,21 +35,21 @@ techniques:
       - path: sharpy/rom/utils/librom.py
         symbol: balreal_iter
       - path: sharpy/rom/utils/librom.py
-        symbol: "balfreq (주파수 제한 균형, Gauss-Legendre 가중)"
+        symbol: "balfreq (frequency-limited balancing, Gauss-Legendre weights)"
     excerpt: |
       Zright = np.dot(AT, Zk)
-      AT = np.dot(AT, AT)          # 제곱 Smith: A^(2^k)
+      AT = np.dot(AT, AT)          # squared Smith: A^(2^k)
       Zk = np.concatenate((Zk, Zright), axis=1)
       U, sv, Vh = scalg.svd(Zk, full_matrices=False)   # cheap SVD truncation
       Zk = np.dot(Ut, np.diag(svt))
     effect: null
     pitfalls:
-      - "SVD 없는 Smith 는 행렬이 기하급수로 커짐(코드가 NameError 로 막음)"
-      - "수렴 판정 'Zk'(증분 최대값) 는 싸지만 'res'(잔차) 보다 느슨"
-    training_use: 선형화된 큰 공탄성/유동 모델을 수십 상태의 ROM 으로 줄여 RL 환경 스텝이나 MPC 예측 모델로 쓴다.
+      - "Smith without SVD grows matrices exponentially (code blocks it with NameError)"
+      - "convergence check 'Zk' (max increment) is cheap but looser than 'res' (residual)"
+    training_use: Reduce large linearized aeroelastic/flow models to ROMs of tens of states for RL env steps or MPC prediction models.
   - id: krylov-moment-matching-rom
     new: false
-    name: Arnoldi(일방·쌍대·유리·MIMO)로 보간점 모멘트 매칭 ROM, 불안정 시 r-1 재시작
+    name: Moment-matching ROMs at interpolation points via Arnoldi (one-sided, two-sided, rational, MIMO), restart with r-1 if unstable
     category: model-reduction
     bottlenecks: [algorithmic-complexity]
     evidence:
@@ -60,25 +60,25 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "Krylov ROM 은 안정성 보장이 없어 restart_arnoldi 옵션으로 차수를 줄여 재시도"
-    training_use: 관심 주파수 대역(보간점)만 맞추는 저차 모델로 대리 동역학을 만든다.
+      - "Krylov ROMs have no stability guarantee, so the restart_arnoldi option retries with lower order"
+    training_use: Build surrogate dynamics as low-order models matching only the frequency band of interest (interpolation points).
   - id: factor-apply-split
     new: false
-    name: 영향계수 행렬 LU 한 번 분해 후 여러 우변에 재사용
+    name: Factor the influence coefficient matrix with LU once and reuse for many right-hand sides
     category: linear-algebra
     bottlenecks: [algorithmic-complexity]
     evidence:
       - path: sharpy/linear/src/linuvlm.py
-        symbol: "Dynamic.assemble_ss (scalg.lu_factor(A0) → lu_solve 여러 번)"
+        symbol: "Dynamic.assemble_ss (scalg.lu_factor(A0) → lu_solve many times)"
     excerpt: |
       LU, P = scalg.lu_factor(A0)
       AinvAW = scalg.lu_solve((LU, P), A0W)
     effect: null
     pitfalls: []
-    training_use: 고정 형상 공력 영향계수처럼 시간에 안 변하는 행렬은 한 번 분해해 매 스텝 lu_solve 만 한다.
+    training_use: For time-invariant matrices like fixed-geometry aero influence coefficients, factor once and only lu_solve each step.
   - id: auto-dense-sparse
     new: false
-    name: 혼합 dense/sparse 블록 행렬 유틸(libsparse), 선형 UVLM 은 use_sparse 기본
+    name: Mixed dense/sparse block matrix utilities (libsparse); linear UVLM defaults to use_sparse
     category: memory-layout
     bottlenecks: [memory-capacity]
     evidence:
@@ -89,11 +89,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "C·D 는 어차피 dense(docstring) — 희소화 이득은 A·B 에 한정"
-    training_use: 상태공간 조립에서 희소 블록은 CSC 로 유지해 메모리·곱셈 비용을 줄인다.
+      - "C and D are dense anyway (docstring) — sparsity gains are limited to A and B"
+    training_use: Keep sparse blocks as CSC in state-space assembly to cut memory and multiply cost.
   - id: ad-constraint-jacobians
     new: false
-    name: 다물체 구속조건 야코비안을 JAX jacfwd/jacrev 로 자동 생성
+    name: Auto-generate multibody constraint Jacobians with JAX jacfwd/jacrev
     category: differentiation
     bottlenecks: [developer-time, correctness-risk]
     evidence:
@@ -107,16 +107,16 @@ techniques:
           case 'reverse': self.jac_func = jax.jacrev
     effect: null
     pitfalls:
-      - "주석: 현재 forward 만 동작하는 것으로 보임. 최종 선형계는 np.linalg.solve(dense)"
-    training_use: 손으로 유도하던 구속 야코비안을 AD 로 바꿔 새 구속 추가 시 개발 시간·오류를 줄인다.
+      - "comment: currently only forward seems to work. Final linear system uses np.linalg.solve (dense)"
+    training_use: Replace hand-derived constraint Jacobians with AD to cut dev time and bugs when adding new constraints.
 verification:
   - kind: unit
     path: tests/linear/rom/
-    desc: "균형절단·Krylov·Schur·스프링질량 ROM 테스트(test_balancing.py, test_krylov.py 등)"
+    desc: "balanced truncation, Krylov, Schur and spring-mass ROM tests (test_balancing.py, test_krylov.py, etc.)"
 benchmark_method:
-  - "linuvlm.Dynamic.balfreq_profiling: 주파수 제한 균형의 단계별 시간 측정용 메서드"
+  - "linuvlm.Dynamic.balfreq_profiling: method for per-stage timing of frequency-limited balancing"
 anti_patterns:
-  - desc: "balreal_iter_old 등 구판 함수가 남아 있음(새 판과 병존)"
+  - desc: "old functions like balreal_iter_old remain (coexist with new versions)"
     evidence: sharpy/rom/utils/librom.py
 notes:
-  - "추정: GPU 경로 없음. 비선형 시간 적분은 Newmark 계열 + 매 반복 dense solve"
+  - "inferred: no GPU path. Nonlinear time integration is Newmark-family + dense solve every iteration"

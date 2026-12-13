@@ -4,12 +4,12 @@ commit: 5a10807f06662d1519bbfa1f995cc3f7f03a0016
 analyzed: 2026-12-12
 domains: [aerodynamics, aircraft-design, black-box-optimization]
 relevance: partial
-summary: Fortran 익형 최적화기. Xfoil 점성 해석을 입자군 최적화(PSO, OpenMP 입자당 스레드)와 단체법으로 돌리며, 경계층 웜스타트·미수렴 재시도·기하 사전 검사로 평가 비용을 줄인다.
+summary: Fortran airfoil optimizer. Runs Xfoil viscous analysis with particle swarm optimization (PSO, OpenMP thread per particle) and simplex, cutting evaluation cost via boundary-layer warm start, non-convergence retries and geometry pre-checks.
 speed_claims: []
 techniques:
   - id: openmp-dynamic-schedule
     new: false
-    name: 평가 시간이 들쭉날쭉한 개체 평가를 OpenMP SCHEDULE(DYNAMIC)으로
+    name: Evaluate individuals with uneven evaluation times using OpenMP SCHEDULE(DYNAMIC)
     category: cpu-parallel
     bottlenecks: [load-imbalance]
     evidence:
@@ -23,27 +23,27 @@ techniques:
       ! very much depending if a xfoil calculation will be made or not (geo constraints!)
       !$omp do SCHEDULE(DYNAMIC)
     pitfalls:
-      - "기본 cpu_threads=-1 로 스레드 하나는 남김"
-    training_use: 에피소드 길이가 제각각인 CPU 환경 롤아웃은 정적 분할 대신 동적 작업 큐로 작업자에게 준다.
+      - "Default cpu_threads=-1 leaves one thread free"
+    training_use: Hand CPU env rollouts with varying episode lengths to workers via a dynamic work queue instead of static partitioning.
   - id: cheap-feasibility-precheck
     new: false
-    name: 비싼 해석 전에 기하 제약 검사로 무효 설계 배제, 속도 줄여 재시도
+    name: Reject invalid designs via geometry-constraint checks before expensive analysis, retry with reduced step
     category: preprocessing-reduction
     bottlenecks: [wallclock-eval-cost]
     evidence:
       - path: src/fortran/particle_swarm.f90
         symbol: "eval_design_is_valid, max_retries=3, speed_reduction *= 0.8"
     pitfalls:
-      - "재시도 상한 후에도 무효면 그대로 진행(벌점 목적값)"
-    training_use: 탐색 후보가 물리적으로 불가능한지 싼 검사로 먼저 거르고, 실패하면 섭동 크기를 줄여 다시 뽑는다.
+      - "If still invalid after the retry limit, proceed anyway (penalty objective)"
+    training_use: First filter physically impossible search candidates with cheap checks, and on failure resample with a smaller perturbation.
   - id: solver-warm-start
     new: false
-    name: 연속 운용점 사이 경계층 해를 이어 쓰고 필요할 때만 재초기화
+    name: Carry the boundary-layer solution across consecutive operating points, reinitialize only when needed
     category: warm-start-continuation
     bottlenecks: [iteration-count]
     evidence:
       - path: src/fortran/xfoil_driver.f90
-        symbol: "run_op_points (xfoil_init_BL 규칙, reinitialize=.false.)"
+        symbol: "run_op_points (xfoil_init_BL rule, reinitialize=.false.)"
     excerpt: |
       !   .false.   init will be done only
       !             - at the first op_point
@@ -51,53 +51,53 @@ techniques:
       !             - when a point didn't converge
       !             - when the direction of alpha or cl changes along op points
     pitfalls: []
-    training_use: 연속 파라미터 스윕·연속 스텝의 내부 반복 풀이는 이전 해를 초기값으로 쓰고 실패·방향 전환 때만 초기화한다.
+    training_use: For inner iterative solves in consecutive parameter sweeps/steps, use the previous solution as the initial value and reinitialize only on failure or direction change.
   - id: perturbed-retry-on-nonconvergence
     new: false
-    name: 미수렴 점을 Re 1% 낮춰 재시도, 이상치 검출
+    name: Retry non-converged points with Re lowered by 1%, detect outliers
     category: convergence-control
     bottlenecks: [correctness-risk, iteration-count]
     evidence:
       - path: src/fortran/xfoil_driver.f90
         symbol: try_fix_unconverged
     pitfalls:
-      - "고친 값이 이상치(is_outlier)거나 cl 이 변하면 실패로 집계"
-    training_use: 시뮬 발산 시 입력을 아주 조금 섭동해 재시도하고, 결과를 이상치 검사로 확인한 뒤 통계를 남긴다.
+      - "Counted as failure if the fixed value is an outlier (is_outlier) or cl changes"
+    training_use: When the sim diverges, retry with a tiny input perturbation, verify the result with an outlier check, and record statistics.
   - id: early-exit-unconverged
     new: false
-    name: 최적화 중엔 운용점 하나라도 미수렴이면 나머지 해석 중단
+    name: During optimization, abort remaining analyses if any operating point fails to converge
     category: divergence
     bottlenecks: [wallclock-eval-cost]
     evidence:
       - path: src/fortran/eval.f90
         symbol: "local_xfoil_options%exit_if_unconverged = .true."
     pitfalls: []
-    training_use: 후보 평가가 이미 실패로 확정되면 남은 평가를 건너뛰어 예산을 아낀다.
+    training_use: Once a candidate evaluation is known to fail, skip the remaining evaluations to save budget.
   - id: deterministic-per-particle-rng
     new: false
-    name: 병렬 영역에서 입자별 결정론적 난수 생성기(기본 시드 파생)
+    name: Deterministic per-particle RNG in parallel regions (derived from the base seed)
     category: verification
     bottlenecks: [correctness-risk]
     evidence:
       - path: src/fortran/particle_swarm.f90
         symbol: "base_seed, next_random_seed"
     pitfalls: []
-    training_use: 병렬 롤아웃의 난수는 작업자 순서와 무관하게 개체 id 로 파생해 재현성을 확보한다.
+    training_use: Derive RNG for parallel rollouts from the entity id, independent of worker order, for reproducibility.
   - id: inertia-schedule-profiles
     new: false
-    name: PSO 관성 계수 감소 일정(quick/exhaustive 프로파일)
+    name: PSO inertia-weight decay schedule (quick/exhaustive profiles)
     category: gradient-free
     bottlenecks: [iteration-count]
     evidence:
       - path: src/fortran/particle_swarm.f90
         symbol: "convergence_profile (whigh, wlow, convrate)"
     pitfalls: []
-    training_use: 진화 탐색 HPO 는 탐색→수렴 전환 속도를 프로파일로 노출해 예산에 맞춘다.
+    training_use: Evolutionary-search HPO exposes the explore-to-converge transition speed as profiles to fit the budget.
 verification:
   - kind: unit
     path: src/fortran/test_cases/test_op_point.f90
-    desc: 기하·베지어·B-스플라인·운용점 평가 테스트 케이스
+    desc: Test cases for geometry, Bezier, B-spline and operating-point evaluation
 benchmark_method: []
 anti_patterns: []
 notes:
-  - "멀티스레드라 Xfoil 상세 출력 끔(show_details=.false.), 통계 카운터는 omp atomic"
+  - "Xfoil verbose output disabled due to multithreading (show_details=.false.); stats counters use omp atomic"

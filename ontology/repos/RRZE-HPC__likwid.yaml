@@ -4,12 +4,12 @@ commit: f63f217d1ddcebfe23fb0586df1495bee69fc940
 analyzed: 2026-12-12
 domains: [profiling, cpu-simd, hpc-scheduling]
 relevance: core
-summary: 에를랑겐 RRZE의 리눅스 HPC 성능 도구 모음. likwid-perfctr는 아키텍처별 하드웨어 카운터 그룹 파일(MEM_DP 등)로 FLOP/s·메모리 대역폭·연산 강도·벡터화율을 공식으로 계산하고, likwid-pin은 pthread_create를 가로채 스레드를 코어에 고정, likwid-bench는 손으로 쓴 AVX-512·SVE 어셈블리 커널(스트림 트라이어드 등)로 실측 대역폭 천장을 잰다.
+summary: Linux HPC performance tool suite from RRZE Erlangen. likwid-perfctr computes FLOP/s, memory bandwidth, arithmetic intensity and vectorization ratio by formula from per-architecture hardware-counter group files (MEM_DP etc.), likwid-pin pins threads to cores by intercepting pthread_create, and likwid-bench measures the real bandwidth ceiling with hand-written AVX-512/SVE assembly kernels (stream triad etc.).
 speed_claims: []
 techniques:
   - id: hw-counter-derived-metrics
     new: false
-    name: 하드웨어 카운터 이벤트 묶음과 공식으로 FLOP/s·DRAM 대역폭·연산 강도·벡터화율을 계산
+    name: Compute FLOP/s, DRAM bandwidth, arithmetic intensity and vectorization ratio from bundles of hardware counter events and formulas
     category: diagnose
     bottlenecks: [memory-bandwidth, compute-bound, instruction-throughput]
     evidence:
@@ -24,12 +24,12 @@ techniques:
       Vectorization ratio [%] 100*(PMC0+PMC2)/(PMC0+PMC1+PMC2)
     effect: null
     pitfalls:
-      - FP_ARITH 카운터는 FMA를 2 FLOP으로 세지만 마스크된 AVX-512 레인은 구분 못 함
-      - 메모리 컨트롤러(MBOX) 카운터는 소켓 단위 — 스레드별 귀속 불가
-    training_use: CPU 환경 시뮬이 메모리 바운드인지(연산 강도 < 머신 균형) 확인하고 벡터화율이 낮으면 SoA·SIMD로
+      - FP_ARITH counters count FMA as 2 FLOP but cannot distinguish masked AVX-512 lanes
+      - Memory controller (MBOX) counters are per socket - cannot be attributed per thread
+    training_use: Check whether a CPU env sim is memory-bound (arithmetic intensity < machine balance) and move to SoA/SIMD if the vectorization ratio is low
   - id: marker-region-counters
     new: false
-    name: 코드 구간 마커(LIKWID_MARKER_START/STOP)로 관심 구간만 카운터 측정
+    name: Measure counters only for the region of interest with code-region markers (LIKWID_MARKER_START/STOP)
     category: diagnose
     bottlenecks: [measurement-error]
     evidence:
@@ -37,11 +37,11 @@ techniques:
         symbol: likwid_markerStartRegion, likwid_markerStopRegion
     effect: null
     pitfalls:
-      - 구간이 너무 짧으면 카운터 읽기 비용이 지배
-    training_use: 학습 루프 중 환경 스텝 구간만 감싸 카운터를 본다
+      - If the region is too short, the counter-read cost dominates
+    training_use: Wrap only the env-step region of the training loop and look at the counters
   - id: pthread-create-pinning
     new: false
-    name: LD_PRELOAD로 pthread_create를 가로채 새 스레드를 지정 코어에 고정, 관리 스레드는 스킵 마스크로 제외
+    name: Intercept pthread_create via LD_PRELOAD to pin new threads to given cores, excluding management threads with a skip mask
     category: thread-sync-reduction
     bottlenecks: [thread-oversubscription, load-imbalance, cache-miss]
     evidence:
@@ -54,11 +54,11 @@ techniques:
       // If the current thread is in the skip mask, do not pin it.
     effect: null
     pitfalls:
-      - OpenMP·MPI 런타임이 만드는 관리(shepherd) 스레드까지 고정하면 계산 스레드와 겹침 → 스킵 마스크
-    training_use: 다중 프로세스·스레드 환경 수집기에서 스레드를 물리 코어에 하나씩 고정해 과다 구독·캐시 이동을 없앤다
+      - Pinning even the management (shepherd) threads created by OpenMP/MPI runtimes overlaps them with compute threads -> skip mask
+    training_use: In multi-process/thread env collectors, pin threads one per physical core to remove oversubscription and cache migration
   - id: hand-asm-bandwidth-kernels
     new: false
-    name: 4배 언롤·zmm 레지스터·비시간(NT) 저장을 쓴 손 어셈블리 스트림 커널로 실측 대역폭 천장
+    name: Measured bandwidth ceiling with hand-assembly stream kernels using 4x unrolling, zmm registers and non-temporal (NT) stores
     category: simd-intrinsics
     bottlenecks: [memory-bandwidth]
     evidence:
@@ -67,26 +67,26 @@ techniques:
       - path: bench/x86-64/stream_avx512_fma.ptt
         symbol: vfmadd213pd
       - path: bench/armv8/add_sve512.ptt
-        symbol: SVE 커널
+        symbol: SVE kernel
     excerpt: |
       LOOP 32
       vmovaps    zmm1, [STR1 + GPR1*8]
       vmovaps    zmm2, [STR1 + GPR1*8+64]
       vfmadd213pd zmm1, zmm5, [STR2 + GPR1*8]
-      vmovntpd    [STR0 + GPR1*8]   , zmm1     ; 캐시 우회 저장(쓰기 할당 읽기 제거)
+      vmovntpd    [STR0 + GPR1*8]   , zmm1     ; cache-bypassing store (removes write-allocate read)
     effect: null
     pitfalls:
-      - NT 저장은 데이터가 캐시에 안 남으므로 바로 다시 읽을 데이터엔 손해
-      - 일반 저장은 쓰기 할당(RFO)으로 실제 트래픽이 1.33배(트라이어드 24→32 B/iter)
-    training_use: CPU 쪽 대용량 버퍼 초기화·복사(리플레이 버퍼 쓰기)는 NT 저장으로 RFO 트래픽 제거
+      - NT stores leave no data in cache, so they hurt for data that will be read again immediately
+      - Regular stores cause write-allocate (RFO) so real traffic is 1.33x (triad 24->32 B/iter)
+    training_use: For CPU-side large-buffer initialization and copies (replay-buffer writes), remove RFO traffic with NT stores
 verification:
   - kind: unit
     path: test/
-    desc: 핀 고정·MPI 핀 테스트, 그룹 파일 검사
+    desc: Pinning and MPI pinning tests, group file checks
 benchmark_method:
-  - likwid-bench로 커널별 MB/s·MFLOP/s 실측, likwid-perfctr -g MEM_DP -C 0-N 으로 코어 고정 측정
+  - Measure per-kernel MB/s and MFLOP/s with likwid-bench, and pinned-core measurement with likwid-perfctr -g MEM_DP -C 0-N
 anti_patterns:
-  - desc: 스레드 고정 없이 대역폭 측정(OS 이동·NUMA 원격 접근으로 결과 흔들림)
+  - desc: Measuring bandwidth without thread pinning (results fluctuate from OS migration and NUMA remote access)
     evidence: src/pthread-overload/pthread-overload.c
 notes:
-  - 아키텍처별 그룹 파일(groups/<arch>/)이 이벤트 이름 사전 역할 — Zen4·SapphireRapids·Grace 등 포함
+  - Per-architecture group files (groups/<arch>/) serve as the event-name dictionary - includes Zen4, SapphireRapids, Grace, etc.

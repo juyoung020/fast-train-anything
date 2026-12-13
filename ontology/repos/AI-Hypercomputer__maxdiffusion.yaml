@@ -7,23 +7,23 @@ domains:
 - gpu-kernels
 - llm-training
 relevance: core
-summary: JAX 확산 모델(SD/Flux/Wan/LTX) 학습·추론. 컴파일된 실행 파일을 직렬화해 재시작 시 추적·lowering 생략, RMSNorm+RoPE+헤드전치 융합 Pallas 커널(0 ULP 모드), XLA 비동기 집합통신 플래그 세트, 전처리 latent 캐시.
+summary: JAX diffusion model (SD/Flux/Wan/LTX) training and inference. Serializes compiled executables to skip tracing/lowering on restart, fused RMSNorm+RoPE+head-transpose Pallas kernel (0 ULP mode), XLA async collective flag set, preprocessed latent cache.
 speed_claims:
 - quote: 'completed step: 2, seconds: 36.014, TFLOP/s/device: 135.871'
   source: README.md
-  hardware: TPU (예시 로그)
+  hardware: TPU (example log)
   precision: bf16
   scale: batch 1
-  step_definition: 학습 1스텝
+  step_definition: One training step
   value: 135.871
   unit: TFLOP/s/device
   normalized: null
   caveats:
-  - 첫 2스텝은 컴파일 포함 137~142 s
+  - First 2 steps include compilation, 137-142 s
 techniques:
 - id: serialized-executable-cache
   new: false
-  name: 입력 시그니처별 컴파일 실행 파일을 serialize_executable 로 저장, 다음 프로세스는 백그라운드 스레드에서 역직렬화해 바로 호출
+  name: Save compiled executables per input signature with serialize_executable; the next process deserializes them on a background thread and calls them directly
   category: jit-compilation
   bottlenecks:
   - recompilation
@@ -36,12 +36,12 @@ techniques:
     cache-key hashing on every process start (~seconds per big executable).'
   effect: null
   pitfalls:
-  - execution_devices 를 메시 토폴로지 순서로 넘겨야 함(기본 jax.devices() 순서면 C++ abort)
-  - 역직렬화된 Compiled 는 입력 자동 reshard 안 함
-  training_use: 재시작·평가 프로세스 기동 때 수 초~수십 초 컴파일을 없앰(영속 캐시도 추적+lowering 은 매번 듦)
+  - execution_devices must be passed in mesh topology order (default jax.devices() order causes a C++ abort)
+  - Deserialized Compiled does not auto-reshard inputs
+  training_use: Removes seconds to tens of seconds of compilation when restarting or launching eval processes (even the persistent cache pays tracing+lowering every time)
 - id: elementwise-chain-fusion
   new: false
-  name: RMSNorm+RoPE+[B,S,HD]→[B,H,S,D] 전치를 한 Pallas 커널로(HBM 3패스→1~2패스), exact 모드는 0 ULP
+  name: RMSNorm+RoPE+[B,S,HD]->[B,H,S,D] transpose in one Pallas kernel (HBM 3 passes -> 1-2 passes); exact mode is 0 ULP
   category: kernel-fusion
   bottlenecks:
   - memory-bandwidth
@@ -50,28 +50,28 @@ techniques:
   - path: src/maxdiffusion/kernels/fused_rmsnorm_rope_pallas.py
     symbol: norm_mode exact/fused, rope_accum
   effect:
-    claim: 전치 relayout 0.35 ms x 4 ops/2 steps, 40스텝 디노이즈당 약 1.75 s 제거 대상
+    claim: Transpose relayout 0.35 ms x 4 ops/2 steps, about 1.75 s removable per 40-step denoise
     source: src/maxdiffusion/kernels/fused_rmsnorm_rope_pallas.py
     conditions: 16 cores, 18,900 tokens x 5120 bf16
   pitfalls:
-  - fused 모드는 리덕션 트리 차이로 bf16 반올림 뒤집힘(~0.001% 원소)
-  - 짝 교환은 strided gather 대신 lane rotate 2번+select (Mosaic 제약)
-  training_use: 정규화+위치인코딩+레이아웃 변환이 붙은 구간을 하나로
+  - Fused mode flips bf16 rounding due to reduction-tree differences (~0.001% of elements)
+  - Pair swap uses 2 lane rotates + select instead of strided gather (Mosaic constraint)
+  training_use: Fuse regions where normalization + positional encoding + layout transform are adjacent
 - id: latency-hiding-scheduler
   new: false
-  name: 'LIBTPU 플래그: async collective fusion, overlap_compute_collective_tc, LHS rerun 2, host transfer overlap limit 24'
+  name: 'LIBTPU flags: async collective fusion, overlap_compute_collective_tc, LHS rerun 2, host transfer overlap limit 24'
   category: communication-overlap
   bottlenecks:
   - communication
   evidence:
   - path: README.md
-    symbol: LIBTPU_INIT_ARGS 블록
+    symbol: LIBTPU_INIT_ARGS block
   effect: null
   pitfalls: []
-  training_use: TPU 학습 시작 시 집합통신 겹치기 플래그 묶음 적용
+  training_use: Apply the collective-overlap flag bundle at TPU training startup
 - id: convert-once-columnar-cache
   new: false
-  name: VAE latent·텍스트 임베딩을 미리 계산해 tfrecord 로 캐시(load_tfrecord_cached)
+  name: Precompute VAE latents and text embeddings and cache them as tfrecord (load_tfrecord_cached)
   category: preprocessing-reduction
   bottlenecks:
   - preprocessing-cost
@@ -83,9 +83,9 @@ techniques:
     symbol: cache to tfrecord
   effect: null
   pitfalls: []
-  training_use: 고정 인코더 출력은 한 번만 계산해 저장
+  training_use: Compute frozen-encoder outputs once and store them
 verification: []
 benchmark_method: []
 anti_patterns: []
 notes:
-- 'README: Wan2.2 SenCache 추론 최대 1.4x'
+- 'README: Wan2.2 SenCache inference up to 1.4x'

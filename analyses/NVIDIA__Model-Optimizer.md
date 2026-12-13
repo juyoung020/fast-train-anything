@@ -1,30 +1,30 @@
 # NVIDIA/Model-Optimizer
 
-## 개요
-NVIDIA 모델 최적화 툴킷. 양자화(PTQ/QAT, INT8·FP8·NVFP4·MX), 가중치 2:4 희소화, 학습 없는 어텐션 희소화, 증류·가지치기, 배포 체크포인트 내보내기.
+## Overview
+NVIDIA model optimization toolkit. Quantization (PTQ/QAT, INT8, FP8, NVFP4, MX), 2:4 weight sparsity, training-free attention sparsity, distillation and pruning, deployment checkpoint export.
 
-## 속도 주장
-저장소 수치는 문서·예제 중심이라 기록하지 않음.
+## Speed claims
+Repository figures are not recorded because they are mainly in documentation and examples.
 
-## 기법
-### 1. skip-softmax 타일 생략 (BLASST)
-플래시 어텐션 Triton 커널 안에서 타일 최대 점수가 누적 행 최대 + log2 임계값보다 작은 행만 있으면 그 타일의 softmax·V 로드·BMM2 를 모두 건너뜀. 판단은 tl.min 하나로 타일 단위.
+## Techniques
+### 1. skip-softmax tile skipping (BLASST)
+Inside the flash-attention Triton kernel, if a tile has only rows whose maximum score is smaller than the running row maximum + a log2 threshold, the softmax, V load and BMM2 for that tile are all skipped. The decision is made per tile with a single tl.min.
 
-### 2. N:M softmax 희소 — 불리언 top-N
-4개 원소 상위 N 개를 비교 6번과 AND/OR 다수결로 결정. 정수 변환·정렬 없이 레지스터에서 끝남.
+### 2. N:M softmax sparsity: boolean top-N
+The top N of 4 elements are decided with 6 comparisons and AND/OR majority voting. It finishes in registers with no integer conversion or sorting.
 
-### 3. FP8 max 보정·가짜양자화
-amax 를 축별 누적 최대로 모으고 448/amax 로 E4M3 가짜양자화. CUDA 확장이 단일 스케일·축별 스케일 커널을 따로 제공. 단 collect 의 assert 가 매번 호스트 동기화.
+### 3. FP8 max calibration and fake quantization
+amax is collected as a per-axis running maximum, and E4M3 fake quantization uses 448/amax. The CUDA extension provides separate kernels for single-scale and per-axis scale. However, the assert in collect synchronizes the host every time.
 
-## 학습에 쓰는 법
-- 긴 문맥 추론 비용 절감: 재학습 없이 skip-softmax 임계값만 보정.
-- 소그룹 top-k 마스크는 분기 없는 비교망으로.
-- 보정 코드를 학습 루프에 넣을 때 assert 동기화 제거.
+## Use in training
+- Reducing long-context inference cost: calibrate only the skip-softmax threshold, without retraining.
+- Small-group top-k masks use a branch-free comparison network.
+- When putting calibration code in a training loop, remove the assert synchronization.
 
-## 반면교사
-- 매 배치 torch.any assert = GPU 유휴.
+## Anti-patterns
+- A torch.any assert on every batch = GPU idle.
 
-## 출처
+## Sources
 - https://github.com/NVIDIA/Model-Optimizer/blob/2d4efa1e8a8bbc726079cf5e650813f930b66181/modelopt/torch/kernels/sparsity/attention/skip_softmax_helpers.py
 - https://github.com/NVIDIA/Model-Optimizer/blob/2d4efa1e8a8bbc726079cf5e650813f930b66181/modelopt/torch/quantization/calib/max.py
 - https://github.com/NVIDIA/Model-Optimizer/blob/2d4efa1e8a8bbc726079cf5e650813f930b66181/modelopt/torch/quantization/tensor_quant.py

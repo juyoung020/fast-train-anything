@@ -4,12 +4,12 @@ commit: 86cba907d341b50336ea6e04e205edf29f24d021
 analyzed: 2026-12-12
 domains: [flight-dynamics, visualization]
 relevance: partial
-summary: Rust·Bevy 비행 시뮬(게임). avian3d 물리 + avian_fdm 비행 모델, big_space 격자 좌표로 둥근 지구, 실제 고도 데이터 지형 쿼드트리를 비동기 태스크로 생성한다.
+summary: A Rust and Bevy flight sim (game). avian3d physics + avian_fdm flight model, a round Earth with big_space grid coordinates, and real-elevation-data terrain quadtrees generated as asynchronous tasks.
 speed_claims: []
 techniques:
   - id: relative-coordinates
     new: false
-    name: big_space 격자 셀(100 m) + 셀 내부 국소 좌표로 큰 월드 정밀도 유지
+    name: Keep large-world precision with big_space grid cells (100 m) + local coordinates inside the cell
     category: precision
     bottlenecks: [numerical-drift]
     evidence:
@@ -19,11 +19,11 @@ techniques:
       pub const CELL_SIZE: f64 = 100.0;
     effect: null
     pitfalls:
-      - "물리 엔진과 격자 좌표를 매 FixedPostUpdate 마다 양방향 동기화"
-    training_use: 넓은 공역 시뮬을 fp32 로 돌릴 때 큰 절대좌표 대신 셀+국소 좌표로 정밀도 손실을 막는다.
+      - "Physics engine and grid coordinates are synchronized in both directions every FixedPostUpdate"
+    training_use: When running a wide-airspace sim in fp32, use cell + local coordinates instead of large absolute coordinates to avoid precision loss.
   - id: async-tile-generation-cache
     new: false
-    name: 지형 쿼드트리 타일 메시·충돌체를 AsyncComputeTaskPool 에서 생성, DashMap 캐시
+    name: Generate terrain quadtree tile meshes and colliders in AsyncComputeTaskPool, with a DashMap cache
     category: async-pipelining
     bottlenecks: [tail-latency]
     evidence:
@@ -32,10 +32,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 환경 자산(지형·장애물) 생성을 메인 스텝 루프 밖 비동기 작업으로 빼고 캐시해 스텝 지연 튐을 없앤다.
+    training_use: Move environment-asset (terrain, obstacle) generation into asynchronous work outside the main step loop and cache it to remove step-latency spikes.
   - id: build-mode-optimization-flags
     new: false
-    name: 릴리스 opt-level 3 + fat LTO + codegen-units 1, 개발 빌드는 의존성만 opt 3
+    name: Release opt-level 3 + fat LTO + codegen-units 1, dev build optimizes only dependencies at opt 3
     category: codegen
     bottlenecks: [instruction-throughput, developer-time]
     evidence:
@@ -44,10 +44,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "fat LTO·codegen-units 1 은 빌드 시간이 길어짐 — 개발은 dynamic_linking 기능"
-    training_use: Rust/C++ 시뮬 커널은 배포·학습용 빌드에 LTO+단일 코드젠 단위, 개발 루프는 의존성만 최적화해 빌드 속도 유지.
+      - "fat LTO and codegen-units 1 lengthen build time - use the dynamic_linking feature for development"
+    training_use: Use LTO + a single codegen unit for deployment and training builds of Rust/C++ sim kernels, and optimize only dependencies in the dev loop to keep build speed.
 verification: []
 benchmark_method: []
 anti_patterns: []
 notes:
-  - "게임용 실시간 시뮬, 학습용 대량 병렬 기능은 없음"
+  - "A real-time game sim, with no mass-parallel features for training"

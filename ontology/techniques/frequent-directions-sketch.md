@@ -1,16 +1,18 @@
-# 기울기를 스트리밍으로 받아 frequent directions 스케치(메모리 dim 열) (`frequent-directions-sketch`)
+# Streaming gradients into a frequent directions sketch (dim columns of memory) (`frequent-directions-sketch`)
 
-- 분류: `memory-layout`
-- 병목: `memory-capacity`
-- 사용 저장소: 1개
+- Category: `memory-layout`
+- Bottleneck: `memory-capacity`
+- Repositories: 1
 
-## 사례
+Also known as: Receive gradients as a stream and sketch with frequent directions (memory dim columns)
+
+## Cases
 
 ### [mathLab/ATHENA](../../analyses/mathLab__ATHENA.md)
 
-- 근거: [athena/active.py · ActiveSubspaces._frequent_directions](https://github.com/mathLab/ATHENA/blob/bfd14a1bdad66bfac8b34164ee5603bdbf74bdad/athena/active.py)
-- 학습에 쓰는 법: 롤아웃마다 나오는 기울기·특징을 저장하지 않고 주성분 방향만 온라인으로 추적한다.
-- 함정: 기울기마다 SVD 를 해서 연산량은 줄지 않음 — 메모리 절약용
+- Evidence: [athena/active.py · ActiveSubspaces._frequent_directions](https://github.com/mathLab/ATHENA/blob/bfd14a1bdad66bfac8b34164ee5603bdbf74bdad/athena/active.py)
+- Use in training: Track only the principal directions online without storing the gradients and features produced by each rollout.
+- Pitfalls: An SVD is done per gradient so compute does not drop - it is for memory savings
 
 ```
 s = np.array([next(gradients) for _ in range(self.dim)]).T

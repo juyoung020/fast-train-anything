@@ -4,17 +4,17 @@ commit: 401afb3ef036bb6ee778de51c2e3a2935512fe95
 analyzed: 2026-12-12
 domains: [physics-engine, robotics, compiler-dsl, ode-dae]
 relevance: core
-summary: SymPy 다물체 운동방정식(Kane) → 공통부분식 제거(CSE) → C+Cython/lambdify/symjit 로 우변 함수 생성. 질량행렬 선형계를 기호 LU 로 C 코드에 펼치는 옵션과 생성기별 벤치 스크립트 포함.
+summary: SymPy multibody equations of motion (Kane) -> common-subexpression elimination (CSE) -> generate the right-hand-side function with C+Cython/lambdify/symjit. Includes an option to unroll the mass-matrix linear system into C code with a symbolic LU and per-generator benchmark scripts.
 speed_claims: []
 techniques:
   - id: codegen-from-model
     new: false
-    name: 기호 운동방정식에서 C 코드 생성 + Cython 래퍼 컴파일(boundscheck/wraparound off)
+    name: Generate C code from symbolic equations of motion + compile a Cython wrapper (boundscheck/wraparound off)
     category: codegen
     bottlenecks: [python-overhead]
     evidence:
       - path: pydy/codegen/cython_code.py
-        symbol: "CythonMatrixGenerator (pyx/setup.py 템플릿, @cython.boundscheck(False))"
+        symbol: "CythonMatrixGenerator (pyx/setup.py template, @cython.boundscheck(False))"
       - path: pydy/codegen/c_code.py
         symbol: CMatrixGenerator
       - path: pydy/codegen/ode_function_generators.py
@@ -26,12 +26,12 @@ techniques:
           evaluate({c_args})
     effect: null
     pitfalls:
-      - "생성 C 함수는 C 연속 배열 요구 — solve_ivp 가 Fortran 배열을 주면 force_c_contiguous 로 복사(성능 손해, 주석)"
-      - "링크 수가 늘면 기호 유도·컴파일 시간이 폭증(벤치가 derivation/codegen 시간을 따로 잼)"
-    training_use: 로봇·다물체 환경 동역학을 기호로 유도한 뒤 C 코드로 내보내 스텝 함수를 파이썬 없이 돌린다(CUDA 생성으로도 같은 방식 확장 가능).
+      - "The generated C function requires C-contiguous arrays - if solve_ivp passes a Fortran array, it is copied with force_c_contiguous (performance loss, comment)"
+      - "As the link count grows, symbolic derivation and compile time explode (the benchmark times derivation and codegen separately)"
+    training_use: Derive robot and multibody environment dynamics symbolically and export to C code so the step function runs without Python (the same approach extends to CUDA generation).
   - id: cse-symbolic-codegen
     new: false
-    name: 생성 전 SymPy cse 로 공통 부분식을 임시변수로 뽑아 연산 수 축소
+    name: Extract common subexpressions into temporaries with SymPy cse before generation to cut operation count
     category: codegen
     bottlenecks: [instruction-throughput]
     evidence:
@@ -41,11 +41,11 @@ techniques:
       self.subexprs, simplified_exprs = sm.cse(exprs, symbols=gen)
     effect: null
     pitfalls:
-      - "기호 LU 를 쓰려면 cse=True 필수(코드가 ValueError)"
-    training_use: 생성 커널의 산술량을 줄여 레지스터·명령 수를 낮춘다.
+      - "cse=True is required to use the symbolic LU (the code raises ValueError)"
+    training_use: Cut the arithmetic of generated kernels to lower register and instruction counts.
   - id: symbolic-lu-inlined
     new: false
-    name: 질량행렬 선형계 M x = F 를 기호 LU 로 풀어 C 코드에 펼침(매 스텝 수치 solve 제거)
+    name: Solve the mass-matrix linear system M x = F with a symbolic LU and unroll it into C code (removing the numerical solve every step)
     category: problem-structure
     bottlenecks: [python-overhead, algorithmic-complexity]
     evidence:
@@ -54,11 +54,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "cython 생성기만 지원, 자유도가 크면 기호식이 폭증"
-    training_use: 소자유도 로봇에서 질량행렬 역산을 상수 크기 분기 없는 C 식으로 만들어 GPU 스레드당 개체 커널에 그대로 넣기 좋다.
+      - "Only the cython generator supports it, and symbolic expressions explode with many degrees of freedom"
+    training_use: For low-DOF robots, making the mass-matrix inversion a constant-size branch-free C expression is well suited to drop straight into a per-thread-entity GPU kernel.
   - id: mass-matrix-form-selection
     new: false
-    name: 전체 우변/전체 질량행렬/최소 질량행렬 세 형태 자동 판별, 수치 solve 는 numpy/scipy/사용자 함수
+    name: Automatically distinguish three forms - full right-hand side / full mass matrix / minimal mass matrix - with the numerical solve by numpy/scipy/a user function
     category: algo-selection
     bottlenecks: [algorithmic-complexity]
     evidence:
@@ -67,14 +67,14 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 운동학 방정식이 단순하면 최소 질량행렬 형태로 선형계 크기를 줄인다.
+    training_use: If the kinematic equations are simple, shrink the linear-system size with the minimal mass-matrix form.
 verification:
   - kind: unit
     path: pydy/codegen/tests/
-    desc: 생성기 간 결과 일치 테스트
+    desc: Result-agreement tests between generators
 benchmark_method:
-  - "bin/benchmark_pydy_code_gen.py: n-링크 진자에 대해 유도 시간·코드 생성 시간·우변 평가 시간·적분 시간을 생성기(lambdify, cython, symjit, cython:sympy)별로 따로 측정"
+  - "bin/benchmark_pydy_code_gen.py - for an n-link pendulum, measures derivation time, code-generation time, right-hand-side evaluation time and integration time separately per generator (lambdify, cython, symjit, cython:sympy)"
 anti_patterns:
-  - desc: "적분기가 넘기는 배열 메모리 순서 불일치로 매 호출 복사 발생 가능"
+  - desc: "A mismatch in the memory order of arrays passed by the integrator can cause a copy on every call"
     evidence: pydy/codegen/ode_function_generators.py
 notes: []

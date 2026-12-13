@@ -1,17 +1,19 @@
-# 모든 FP8 텐서의 amax 를 전역 버퍼에 모아 torch.cat 후 all-reduce(MAX) 1회 + 융합 amax·scale 갱신 커널 1회 (`batched-amax-reduction`)
+# Gather amax of all FP8 tensors into a global buffer, torch.cat, one all-reduce(MAX) + one fused amax/scale update kernel (`batched-amax-reduction`)
 
-- 분류: `thread-sync-reduction`
-- 병목: `communication`, `host-sync`, `launch-overhead`
-- 사용 저장소: 1개
+- Category: `thread-sync-reduction`
+- Bottleneck: `communication`, `host-sync`, `launch-overhead`
+- Repositories: 1
 
-## 사례
+Also known as: Collect all FP8 tensors' amax in a global buffer, torch.cat, then 1 all-reduce (MAX) + 1 fused amax/scale update kernel
+
+## Cases
 
 ### [NVIDIA/TransformerEngine](../../analyses/NVIDIA__TransformerEngine.md)
 
-- 근거: [transformer_engine/pytorch/quantization.py · FP8GlobalStateManager.reduce_and_update_fp8_tensors](https://github.com/NVIDIA/TransformerEngine/blob/4885d2cd3ad9074230e30abdb618a3aaedd57a48/transformer_engine/pytorch/quantization.py)
-- 학습에 쓰는 법: 층마다 작은 all-reduce·작은 커널을 내는 통계 동기화(정규화 통계·amax·보상 정규화)는 한 버퍼로 묶어 1회로
-- 함정: reduce_amax=True 면 한 autocast 안에서 같은 모듈을 두 번 호출하면 안 됨
-- 함정: amax_compute_algo 를 사용자 함수로 주면 융합 경로 대신 느린 비융합 경로(NVTE_UNFUSED_FP8_UPDATE)
+- Evidence: [transformer_engine/pytorch/quantization.py · FP8GlobalStateManager.reduce_and_update_fp8_tensors](https://github.com/NVIDIA/TransformerEngine/blob/4885d2cd3ad9074230e30abdb618a3aaedd57a48/transformer_engine/pytorch/quantization.py)
+- Use in training: Bundle statistics syncs that issue small all-reduces and small kernels per layer (normalization stats, amax, reward normalization) into one buffer and one call
+- Pitfalls: With reduce_amax=True, the same module must not be called twice within one autocast
+- Pitfalls: If amax_compute_algo is a user function, it takes the slow unfused path (NVTE_UNFUSED_FP8_UPDATE) instead of the fused one
 
 ```
 contiguous_amax = torch.cat(amax_buffer)

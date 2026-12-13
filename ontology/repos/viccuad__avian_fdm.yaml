@@ -4,12 +4,12 @@ commit: be5cd30eacc7de1976fc33e9c679df259b845c45
 analyzed: 2026-12-12
 domains: [flight-dynamics, physics-engine, aerodynamics]
 relevance: partial
-summary: Bevy+Avian 물리용 6자유도 비행역학 플러그인(Rust, f32). 영역(zone)별 공력 계수 테이블 보간·Viterna 실속 외삽, JSBSim J3Cub 궤적 고정 픽스처 비교, 핫패스 마이크로 성능 한도 테스트를 cargo test 에 포함.
+summary: A 6-DOF flight-dynamics plugin for Bevy+Avian physics (Rust, f32). Per-zone aerodynamic-coefficient table interpolation and Viterna stall extrapolation, comparison against fixed JSBSim J3Cub trajectory fixtures, and hot-path micro performance limit tests included in cargo test.
 speed_claims: []
 techniques:
   - id: table-interp-search
     new: false
-    name: 공력 계수 1D/2D 테이블을 partition_point 이분 탐색 + 쌍선형 보간, 범위 밖은 클램프·플래그
+    name: Look up 1D/2D aerodynamic-coefficient tables by partition_point binary search + bilinear interpolation, clamping and flagging out-of-range values
     category: memory-layout
     bottlenecks: [cache-miss]
     evidence:
@@ -21,11 +21,11 @@ techniques:
       .partition_point(|&c| c <= re)
     effect: null
     pitfalls:
-      - "클램프 발생을 CoeffFlags 로 기록해 조용한 외삽을 로깅(clamp_flagged, log_new_clamps)"
-    training_use: 공력 테이블 질의를 f32 연속 배열 이분 탐색으로 해 스텝당 비용을 수십~수백 ns 로 묶는다.
+      - "Clamp occurrences are recorded in CoeffFlags to log silent extrapolation (clamp_flagged, log_new_clamps)"
+    training_use: Do aerodynamic-table queries by binary search over contiguous f32 arrays to bound per-step cost to tens to hundreds of ns.
   - id: ci-perf-gate
     new: false
-    name: 핫패스 함수 중앙값 시간을 넉넉한 상한(기대치 약 40배)으로 cargo test 에서 단언
+    name: Assert in cargo test that the median time of hot-path functions is under a generous cap (about 40x the expectation)
     category: measurement
     bottlenecks: [measurement-error, algorithmic-complexity]
     evidence:
@@ -38,12 +38,12 @@ techniques:
       black_box(coeff.evaluate(black_box(0.087), black_box(2_000_000.0)));
     effect: null
     pitfalls:
-      - "커버리지 계측 빌드에서는 제외(#![cfg(not(coverage))])"
-      - "미세 회귀는 못 잡고 O(n^2) 같은 파국적 회귀만 잡는 용도"
-    training_use: 환경 스텝 핫패스에 넉넉한 시간 상한 테스트를 둬 알고리즘 복잡도 회귀를 일반 테스트에서 차단한다.
+      - "Excluded from coverage-instrumented builds (#![cfg(not(coverage))])"
+      - "Catches only catastrophic regressions such as O(n^2), not small ones"
+    training_use: Put generous time-cap tests on environment-step hot paths to block algorithmic-complexity regressions in ordinary tests.
   - id: reference-parity-test
     new: false
-    name: JSBSim 으로 생성해 커밋한 60초 궤적 CSV 와 비교
+    name: Compare against a 60-second trajectory CSV generated with JSBSim and committed
     category: verification
     bottlenecks: [correctness-risk]
     evidence:
@@ -53,11 +53,11 @@ techniques:
       const REFERENCE_CSV: &str = include_str!("fixtures/jsbsim_j3cub_60s.csv");
     effect: null
     pitfalls:
-      - "현재 받음각 목표만 강제, 고도·TAS 허용오차는 보정 전이라 유보(테스트 출력)"
-    training_use: 새 고속 FDM 구현을 기준 시뮬레이터 궤적 픽스처와 상시 대조한다.
+      - "Only the angle-of-attack target is enforced now, altitude and TAS tolerances are deferred until calibration (test output)"
+    training_use: Continuously compare a new fast FDM implementation against a reference-simulator trajectory fixture.
   - id: viterna-post-stall-extrapolation
     new: false
-    name: Viterna 방법으로 실속 이후 큰 받음각 계수 외삽
+    name: Extrapolate post-stall large-angle-of-attack coefficients with the Viterna method
     category: model-reduction
     bottlenecks: [correctness-risk]
     evidence:
@@ -66,15 +66,15 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 테이블 범위 밖 비행(공중전 고받음각)에서 클램프 대신 물리적 외삽으로 학습 환경의 비현실 영역을 줄인다.
+    training_use: For flight outside the table range (high angle of attack in air combat), reduce unrealistic regions of the training environment with physical extrapolation instead of clamping.
 verification:
   - kind: golden-trajectory
     path: avian_fdm_j3cub_jsbsim/tests/jsbsim_comparison.rs
-    desc: JSBSim J3Cub 동력·활공 60초 픽스처와 비교
+    desc: Compare against JSBSim J3Cub powered and glide 60-second fixtures
   - kind: unit
     path: tests/wind_tunnel.rs
-    desc: 풍동·행성 중력·고도·오류 처리 단위 시험
+    desc: Wind-tunnel, planetary-gravity, altitude and error-handling unit tests
 benchmark_method:
-  - perf_limits.rs - 1,000회 호출 중앙값 ns, black_box 로 최적화 제거 방지
+  - perf_limits.rs - median ns over 1,000 calls, black_box to prevent optimization removal
 anti_patterns: []
 notes: []

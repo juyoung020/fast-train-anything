@@ -1,16 +1,18 @@
-# 비지배 정렬·하이퍼볼륨을 C 라이브러리(moocore)에 위임, 한도 밖만 자체 구현 (`delegate-to-native-library`)
+# Delegate non-dominated sorting and hypervolume to a C library (moocore), own code only outside its limits (`delegate-to-native-library`)
 
-- 분류: `algo-selection`
-- 병목: `algorithmic-complexity`, `python-overhead`
-- 사용 저장소: 1개
+- Category: `algo-selection`
+- Bottleneck: `algorithmic-complexity`, `python-overhead`
+- Repositories: 1
 
-## 사례
+Also known as: Delegate non-dominated sorting and hypervolume to the C library (moocore), implementing only the out-of-limit cases itself
+
+## Cases
 
 ### [the-dual-space/pymoo](../../analyses/the-dual-space__pymoo.md)
 
-- 근거: [pymoo/util/nds/non_dominated_sorting.py · NonDominatedSorting.do](https://github.com/the-dual-space/pymoo/blob/e0c04bd5ba420111d31662e624f2f43c53f10425/pymoo/util/nds/non_dominated_sorting.py), [pymoo/indicators/hv/__init__.py · from moocore import hypervolume](https://github.com/the-dual-space/pymoo/blob/e0c04bd5ba420111d31662e624f2f43c53f10425/pymoo/indicators/hv/__init__.py)
-- 학습에 쓰는 법: 다목적 HPO·리그 평가에서 파레토 순위·HV 는 검증된 네이티브 라이브러리를 쓰고 직접 짜지 않는다.
-- 함정: 사용자 정의 dominator 가 있으면 네이티브 경로를 못 씀
+- Evidence: [pymoo/util/nds/non_dominated_sorting.py · NonDominatedSorting.do](https://github.com/the-dual-space/pymoo/blob/e0c04bd5ba420111d31662e624f2f43c53f10425/pymoo/util/nds/non_dominated_sorting.py), [pymoo/indicators/hv/__init__.py · from moocore import hypervolume](https://github.com/the-dual-space/pymoo/blob/e0c04bd5ba420111d31662e624f2f43c53f10425/pymoo/indicators/hv/__init__.py)
+- Use in training: In multi-objective HPO and league evaluation, use verified native libraries for Pareto ranking and HV instead of writing your own.
+- Pitfalls: With a user-defined dominator the native path cannot be used
 
 ```
 # moocore's native functions support at most 255 objectives (the range of its

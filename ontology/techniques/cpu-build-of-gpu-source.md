@@ -1,25 +1,25 @@
-# 같은 커널 소스 CPU 빌드 테스트 (`cpu-build-of-gpu-source`)
+# Test a CPU build of the same kernel source (`cpu-build-of-gpu-source`)
 
-- 분류: `verification`
-- 병목: `correctness-risk`, `developer-time`
-- 사용 저장소: 3개
+- Category: `verification`
+- Bottleneck: `correctness-risk`, `developer-time`
+- Repositories: 3
 
-다른 이름: 같은 .cu.in 을 __CUDACC__ 아니면 stdin 읽는 host main 으로 빌드 / 같은 시뮬 코드를 CPU 백엔드(mw_cpu)로 실행 / 같은 커널을 CPU(LLVM x64/arm64) 백엔드로 실행
+Also known as: Build the same .cu.in as a host main reading stdin when not __CUDACC__ / Run the same kernel on a CPU (LLVM x64/arm64) backend / Run the same sim code on a CPU backend (mw_cpu)
 
-## 사례
+## Cases
 
 ### [ECLIPSE-AI4Science/gradsolve](../../analyses/ECLIPSE-AI4Science__gradsolve.md)
 
-- 근거: [gradsolve/cuda/kernels/tsit5_template.cu.in · #ifdef __CUDACC__ (host/device dual)](https://github.com/ECLIPSE-AI4Science/gradsolve/blob/fa72af0938ac48f51a1fab2283d0197f9a5874e5/gradsolve/cuda/kernels/tsit5_template.cu.in)
-- 학습에 쓰는 법: GPU 없는 CI 에서도 커널 로직을 테스트한다.
+- Evidence: [gradsolve/cuda/kernels/tsit5_template.cu.in · #ifdef __CUDACC__ (host/device dual)](https://github.com/ECLIPSE-AI4Science/gradsolve/blob/fa72af0938ac48f51a1fab2283d0197f9a5874e5/gradsolve/cuda/kernels/tsit5_template.cu.in)
+- Use in training: Test kernel logic even in CI without GPUs.
 
 ### [shacklettbp/madrona](../../analyses/shacklettbp__madrona.md)
 
-- 근거: [src/mw/cpu_exec.cpp · ThreadPoolExecutor](https://github.com/shacklettbp/madrona/blob/86457089d677d94e2826613c8ba62d180b50ab41/src/mw/cpu_exec.cpp)
-- 학습에 쓰는 법: GPU 버그를 CPU 디버거·시각화로 재현
+- Evidence: [src/mw/cpu_exec.cpp · ThreadPoolExecutor](https://github.com/shacklettbp/madrona/blob/86457089d677d94e2826613c8ba62d180b50ab41/src/mw/cpu_exec.cpp)
+- Use in training: Reproduce GPU bugs with CPU debuggers and visualization
 
 ### [taichi-dev/taichi](../../analyses/taichi-dev__taichi.md)
 
-- 근거: [taichi/transforms/make_cpu_multithreaded_range_for.cpp · make_cpu_multithreaded_range_for](https://github.com/taichi-dev/taichi/blob/ba0e81dce559fb63a5958bf82feb1d00c55c02fe/taichi/transforms/make_cpu_multithreaded_range_for.cpp)
-- 학습에 쓰는 법: GPU 결과를 CPU 백엔드와 대조
+- Evidence: [taichi/transforms/make_cpu_multithreaded_range_for.cpp · make_cpu_multithreaded_range_for](https://github.com/taichi-dev/taichi/blob/ba0e81dce559fb63a5958bf82feb1d00c55c02fe/taichi/transforms/make_cpu_multithreaded_range_for.cpp)
+- Use in training: Compare GPU results against the CPU backend
 

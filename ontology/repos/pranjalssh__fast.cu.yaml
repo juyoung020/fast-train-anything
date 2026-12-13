@@ -4,24 +4,24 @@ commit: 2dfe5e26aecfd9e5f27bf9d5837deea01acda24b
 analyzed: 2026-12-12
 domains: [gpu-kernels, gpu-programming, education-reference]
 relevance: core
-summary: 'H100 BF16 GEMM을 12단계로 처음부터 짜서 cuBLAS를 넘긴 작업 기록 코드("Outperforming cuBLAS on H100" 블로그). TMA+mbarrier 생산자/소비자 워프그룹, wgmma m64n256k16, setmaxnreg 레지스터 재분배, 클러스터 TMA 멀티캐스트, Hilbert 곡선 지속 커널 스케줄, stmatrix+TMA 저장 에필로그까지 한 파일에 있다. GB300 NVFP4 10단 사다리와 엄격한 벤치 프로토콜도 포함.'
+summary: 'A work-log codebase that writes an H100 BF16 GEMM from scratch in 12 steps and beats cuBLAS ("Outperforming cuBLAS on H100" blog). One file holds TMA + mbarrier producer/consumer warpgroups, wgmma m64n256k16, setmaxnreg register redistribution, cluster TMA multicast, a Hilbert-curve persistent-kernel schedule and a stmatrix + TMA store epilogue. Also includes a 10-rung GB300 NVFP4 ladder and a strict benchmark protocol.'
 speed_claims:
   - quote: "N=4096 Kernel: 763 TFLOPs cuBLAS: 716 TFLOPs"
     source: README.md
     hardware: H100
     precision: bf16
-    scale: "M=N=K=4096, fp32 누산"
-    step_definition: "GEMM 1회"
+    scale: "M=N=K=4096, fp32 accumulation"
+    step_definition: "One GEMM"
     value: 763
     unit: TFLOPS
     normalized: null
-    caveats: ["정사각 행렬만, 크기 고정 캐시(M,N,K 바뀌면 assert)"]
+    caveats: ["Square matrices only, size-fixed cache (assert if M, N, K change)"]
   - quote: "N=8192 Kernel: 808 TFLOPs cuBLAS: 795 TFLOPs"
     source: README.md
     hardware: H100
     precision: bf16
     scale: "M=N=K=8192"
-    step_definition: "GEMM 1회"
+    step_definition: "One GEMM"
     value: 808
     unit: TFLOPS
     normalized: null
@@ -30,21 +30,21 @@ speed_claims:
     source: README.md
     hardware: H100
     precision: unknown
-    scale: "2^30 int 원소 합"
-    step_definition: "합 축약 1회"
+    scale: "Sum of 2^30 int elements"
+    step_definition: "One sum reduction"
     value: 3240.11
     unit: GB/s
     normalized: null
-    caveats: ["int 합, 결정성 무관(atomicAdd)"]
+    caveats: ["int sum, determinism irrelevant (atomicAdd)"]
 techniques:
   - id: warp-specialized-producer-consumer
     new: false
-    name: TMA 비동기 적재 + mbarrier full/empty 링 버퍼 + 생산자/소비자 워프그룹 분리
+    name: TMA async loads + an mbarrier full/empty ring buffer + producer/consumer warpgroup separation
     category: async-pipelining
     bottlenecks: [memory-bandwidth, latency-bound, tensor-core-underuse]
     evidence:
       - path: h100/matmul/matmul_12.cuh
-        symbol: matmulKernel12 (wg_idx==0 생산자, expect_bytes, wait(&empty[qidx], p))
+        symbol: matmulKernel12 (wg_idx==0 producer, expect_bytes, wait(&empty[qidx], p))
     excerpt: |
       if (qidx == QSIZE) { qidx = 0; p ^= 1;}
       wait(&empty[qidx], p);
@@ -52,13 +52,13 @@ techniques:
       load_async(&sA[qidx*BK*BM], &tensorMapA, &full[qidx], block_k_iter*BK, num_block_m*BM);
     effect: null
     pitfalls:
-      - "64열 넘는 타일은 2D TMA가 안 되어 3D 텐서맵(64, row, col/64)으로 나눠야 함(코드 주석: 문서화 안 됨)"
-      - "위상 비트 p를 링이 한 바퀴 돌 때마다 뒤집지 않으면 교착"
-      - 생산자는 스레드 1개(tid==0)만 TMA 발행, 나머지는 놀게 둔다
-    training_use: 정책망 큰 GEMM·어텐션 커널 직접 작성 시 적재와 텐서코어 계산을 다른 워프그룹이 맡아 HBM 지연을 숨긴다
+      - "Tiles wider than 64 columns cannot use 2D TMA and must be split into a 3D tensor map (64, row, col/64) (code comment - undocumented)"
+      - "Deadlock unless the phase bit p is flipped each time the ring wraps around"
+      - Only one thread (tid==0) of the producer issues TMA and the rest are left idle
+    training_use: When hand-writing large policy-network GEMM and attention kernels, have different warpgroups handle loads and tensor-core compute to hide HBM latency
   - id: warpgroup-register-reallocation
     new: false
-    name: setmaxnreg로 생산자 워프그룹 레지스터를 줄이고 소비자(누산기)에 몰아주기
+    name: Shrink producer-warpgroup registers with setmaxnreg and give them to the consumers (accumulators)
     category: registers-occupancy
     bottlenecks: [register-pressure]
     evidence:
@@ -71,11 +71,11 @@ techniques:
       constexpr int num_regs = (num_consumers == 1 ? 256 : (num_consumers == 2 ? 240 : 160));
       warpgroup_reg_alloc<num_regs>();        // consumer
     effect: null
-    pitfalls: ["블록 전체 레지스터 예산(__launch_bounds__(NUM_THREADS)) 안에서만 재분배 가능"]
-    training_use: 누산기 타일이 큰 커널(m64n256 fp32 = 스레드당 128 레지스터)에서 스필 없이 큰 타일을 쓰게 한다
+    pitfalls: ["Redistribution is possible only within the whole-block register budget (__launch_bounds__(NUM_THREADS))"]
+    training_use: Allows large tiles without spills in kernels with large accumulator tiles (m64n256 fp32 = 128 registers per thread)
   - id: wgmma-async-warpgroup-mma
     new: false
-    name: wgmma.mma_async(m64nNk16) + 공유메모리 디스크립터(128B 스위즐) 비동기 텐서코어
+    name: wgmma.mma_async (m64nNk16) + shared-memory descriptor (128B swizzle) asynchronous tensor core
     category: tensor-cores
     bottlenecks: [tensor-core-underuse, register-pressure]
     evidence:
@@ -88,12 +88,12 @@ techniques:
       "wgmma.mma_async.sync.aligned.m64n256k16.f32.bf16.bf16 ..."
     effect: null
     pitfalls:
-      - "첫 k 반복만 ScaleD=0(누산기 초기화), 이후 1 — 템플릿 인자로 분기 제거"
-      - "TMA 텐서맵 스위즐(CU_TENSOR_MAP_SWIZZLE_128B)과 디스크립터 스위즐 비트가 일치해야 함"
-    training_use: Hopper에서 BF16 정책·가치망 학습 GEMM의 상한을 cuBLAS 수준으로 끌어올리는 기본 단위
+      - "Only the first k iteration has ScaleD=0 (accumulator init), then 1 - branch removed via a template argument"
+      - "The TMA tensor-map swizzle (CU_TENSOR_MAP_SWIZZLE_128B) and the descriptor swizzle bits must match"
+    training_use: The basic unit that raises the ceiling of BF16 policy and value-network training GEMM on Hopper to cuBLAS level
   - id: tma-multicast-cluster
     new: false
-    name: 스레드블록 클러스터 안에서 같은 A/B 타일을 TMA 멀티캐스트로 한 번만 읽기
+    name: Read the same A/B tiles only once inside a thread-block cluster via TMA multicast
     category: memory-layout
     bottlenecks: [memory-bandwidth]
     evidence:
@@ -105,11 +105,11 @@ techniques:
       "mapa.shared::cluster.u32  remAddr32, %0, %1;\n"
       "mbarrier.arrive.shared::cluster.b64  _, [remAddr32], %2;\n"
     effect: null
-    pitfalls: ["empty 배리어 도착 수가 num_consumers*CLUSTERS — 다른 CTA 소비자 모두가 놓아줘야 재사용"]
-    training_use: 같은 가중치 타일을 여러 SM이 읽는 큰 배치 GEMM에서 L2→SM 트래픽을 클러스터 크기만큼 줄인다
+    pitfalls: ["The empty barrier arrival count is num_consumers*CLUSTERS - all consumers of the other CTAs must release before reuse"]
+    training_use: In large-batch GEMM where several SMs read the same weight tile, cut L2->SM traffic by the cluster size
   - id: persistent-tile-scheduler
     new: false
-    name: 그리드=SM 수 지속 커널 + 호스트가 미리 만든 SM별 타일 순서 표
+    name: A persistent kernel with grid = SM count + a per-SM tile-order table built in advance by the host
     category: scheduling-batching
     bottlenecks: [launch-overhead, tail-latency, load-imbalance, gpu-idle]
     evidence:
@@ -119,11 +119,11 @@ techniques:
       createHilbert(CEIL_DIV(M, BM*CLUSTER_M), CEIL_DIV(N, BN*CLUSTER_N), NUM_SM/CLUSTER_M/CLUSTER_N, space);
       kernel<<<NUM_SM, NUM_THREADS, sMemSize>>>(M, N, K, d_tma_map_C, d_tma_map_A, d_tma_map_B, _dspace);
     effect: null
-    pitfalls: ["SPACE_LEN=128 고정 — SM당 타일 128개 넘으면 잘림", "모양이 바뀌면 표·텐서맵 재생성 필요(코드는 assert로 막음)"]
-    training_use: 여러 작은 타일·여러 환경 묶음을 SM 수만큼의 상주 블록이 순서표로 소화해 꼬리 지연과 재발사 비용을 없앤다
+    pitfalls: ["SPACE_LEN=128 fixed - truncated if there are more than 128 tiles per SM", "If the shape changes the table and tensor map must be regenerated (the code guards with assert)"]
+    training_use: Resident blocks numbering the SM count work through many small tiles and environment bundles from an order table, eliminating tail latency and relaunch cost
   - id: l2-tile-rasterization-swizzle
     new: false
-    name: 타일 처리 순서를 Hilbert 곡선·그룹 래스터로 바꿔 L2 재사용 높이기
+    name: Change the tile processing order to a Hilbert curve or grouped raster to raise L2 reuse
     category: cache-blocking
     bottlenecks: [cache-miss, memory-bandwidth]
     evidence:
@@ -133,11 +133,11 @@ techniques:
         symbol: "Schedulers: raster pocket-8x4 hilbert owned-* auto"
     excerpt: null
     effect: null
-    pitfalls: ["siboehm 블로그는 L2 적중률이 이미 ~80%면 효과 없다고 보고 — 측정 후 채택"]
-    training_use: 큰 GEMM·스텐실에서 동시에 도는 블록들이 같은 A행·B열을 공유하도록 순서를 짠다
+    pitfalls: ["The siboehm blog reports no effect if the L2 hit rate is already ~80% - adopt after measuring"]
+    training_use: In large GEMM and stencils, order blocks so concurrently running blocks share the same A row and B column
   - id: stmatrix-tma-epilogue
     new: false
-    name: 누산기를 stmatrix로 패딩된 공유메모리에 쓰고 TMA 대량 저장
+    name: Write the accumulators with stmatrix into padded shared memory and do a bulk TMA store
     category: memory-layout
     bottlenecks: [uncoalesced-access, memory-bandwidth, host-sync]
     evidence:
@@ -148,11 +148,11 @@ techniques:
       asm volatile("bar.sync %0, 128;\n" ::"r"(wg_idx + 2) : "memory");
       if (tid == 0) { store_async(&tensorMapC, block_sC, ...); asm volatile("cp.async.bulk.commit_group;"); }
     effect: null
-    pitfalls: ["소비자당 8원소 패딩(B_WG_M+8)으로 뱅크 충돌 회피", "named barrier(bar.sync id,128)로 워프그룹만 동기화"]
-    training_use: 출력이 큰 커널의 에필로그를 레지스터→smem→TMA로 바꿔 스레드별 산발 저장을 없앤다
+    pitfalls: ["8-element padding per consumer (B_WG_M+8) avoids bank conflicts", "Only the warpgroup is synchronized with a named barrier (bar.sync id,128)"]
+    training_use: Change the epilogue of kernels with large outputs to register -> smem -> TMA to remove scattered per-thread stores
   - id: warp-shuffle-reduction
     new: false
-    name: 워프 셔플(__shfl_down_sync) 축약 + 128비트 벡터 적재로 HBM 대역폭 한계까지
+    name: Warp-shuffle (__shfl_down_sync) reduction + 128-bit vector loads up to the HBM bandwidth limit
     category: thread-sync-reduction
     bottlenecks: [memory-bandwidth, memory-roundtrip, host-sync]
     evidence:
@@ -162,11 +162,11 @@ techniques:
       for (int offset = WARP_SIZE / 2; offset > 0; offset /= 2)
           sum += __shfl_down_sync(0xFFFFFFFF, sum, offset);
     effect: {claim: "3240 GB/s (cub 3193 GB/s)", source: h100/sum.cu, conditions: "H100, 2^30 int"}
-    pitfalls: ["atomicAdd 최종 합은 float이면 비결정적"]
-    training_use: 보상 합·리턴 정규화·로그 확률 합 같은 축약을 공유메모리 왕복 없이 끝낸다
+    pitfalls: ["The final atomicAdd sum is nondeterministic for float"]
+    training_use: Finish reductions such as reward sums, return normalization and log-probability sums without a shared-memory round trip
   - id: interleaved-ab-measurement
     new: false
-    name: 기준(cuBLASLt)과 번갈아 짝지어 재고, 입력 회전·클럭 고정·L2 비우기·쿨다운으로 잡음 통제
+    name: Measure alternately paired with the baseline (cuBLASLt) and control noise with input rotation, clock locking, L2 flushing and cooldown
     category: measurement
     bottlenecks: [measurement-error]
     evidence:
@@ -180,21 +180,21 @@ techniques:
       - `sustained`: alternating 60-second blocks and post-warmup tail latency.
       - `triton`: hot-loop timing with a 256 MiB L2 clear before each measured launch.
     effect: null
-    pitfalls: ["매 실행마다 정확도·결정성 검사를 먼저 통과해야 시간 측정", "짝 라운드 승수(paired rounds won)를 같이 보고"]
-    training_use: 학습 스텝 최적화 전후 비교를 같은 프로세스에서 번갈아 재고, 열·클럭 변동을 분리한다
+    pitfalls: ["Every run must first pass the accuracy and determinism checks before timing", "Report the paired rounds won as well"]
+    training_use: Measure before and after a training-step optimization alternately in the same process and separate thermal and clock variation
 verification:
   - kind: reference-parity
     path: h100/matmul.cu
-    desc: 모든 커널 결과를 cuBLAS BF16 결과와 verify_matrix로 원소 비교(첫 실행이 워밍업 겸용)
+    desc: Compare every kernel's result element-wise with the cuBLAS BF16 result using verify_matrix (the first run doubles as warmup)
   - kind: bit-determinism
     path: gb300/nvfp4/README.md
-    desc: NVFP4 러너가 벤치 전에 정확도와 결정성을 모두 확인(--check-only로 검사만)
+    desc: The NVFP4 runner checks both accuracy and determinism before benchmarking (check-only with --check-only)
 benchmark_method:
-  - cudaEvent로 repeat_times(8)회 반복 평균, 크기별 TFLOPS 출력
-  - NVFP4는 4개 모드(입력 회전 짝 비교, 클럭 고정 1305MHz, 60초 지속, L2 256MiB 비우기)
+  - Average of repeat_times (8) repetitions with cudaEvent, printing TFLOPS per size
+  - NVFP4 has 4 modes (input-rotation pair comparison, clock locked at 1305MHz, 60 s sustained, L2 256MiB flush)
 anti_patterns:
-  - desc: 텐서맵·스케줄 표를 크기별로 캐시하고 크기 바뀌면 assert — 범용 라이브러리로 쓰면 바로 터짐
-    evidence: h100/matmul/matmul_12.cuh (_prev_m 캐시)
+  - desc: Caches the tensor map and schedule table per size and asserts when the size changes - blows up immediately if used as a general library
+    evidence: h100/matmul/matmul_12.cuh (_prev_m cache)
 notes:
-  - "GB300 NVFP4 사다리: r0 기본 → r1 %laneid 직접 읽기 → r2 K=256 창 → r3 TMEM 누산기 2중 버퍼 → r4 256비트 저장 → r5 캐시 힌트 → r6 블록 모양 약속 → r7 죽은 꼬리 제거 → r8 K64 MMA로 꼬리 접기 → r9 L2 쪽 소유권+모양별 타일 순서"
-  - 블로그 설명은 https://cudaforfun.substack.com/p/outperforming-cublas-on-h100-a-worklog
+  - "GB300 NVFP4 ladder: r0 baseline -> r1 read %laneid directly -> r2 K=256 window -> r3 TMEM accumulator double buffer -> r4 256-bit stores -> r5 cache hints -> r6 block-shape promise -> r7 remove dead tail -> r8 fold the tail with a K64 MMA -> r9 L2-side ownership + per-shape tile order"
+  - The blog explanation is at https://cudaforfun.substack.com/p/outperforming-cublas-on-h100-a-worklog

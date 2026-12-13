@@ -1,16 +1,18 @@
-# 스칼라 템플릿 기반 분기 없는(branch-free) 대기·중력·좌표 변환 모델로 AD·EKF 테이프 재녹화 최소화 (`branch-free-ad-environment`)
+# Branch-free scalar-template atmosphere/gravity/frame-transform models to minimize AD/EKF tape re-recording (`branch-free-ad-environment`)
 
-- 분류: `differentiation`
-- 병목: `branch-divergence`, `recompilation`
-- 사용 저장소: 1개
+- Category: `differentiation`
+- Bottleneck: `branch-divergence`, `recompilation`
+- Repositories: 1
 
-## 사례
+Also known as: Branch-free atmosphere, gravity and coordinate-transform models based on scalar templates minimize AD and EKF tape re-recording
+
+## Cases
 
 ### [onurtuncer/Aetherion](../../analyses/onurtuncer__Aetherion.md)
 
-- 근거: [README.md · Environment Models](https://github.com/onurtuncer/Aetherion/blob/50611b6fa2c8e54343a89fd62c512cf1867628ee/README.md), [Aetherion/FlightDynamics/Policies/PolicyConcepts.h · PolicyConcepts](https://github.com/onurtuncer/Aetherion/blob/50611b6fa2c8e54343a89fd62c512cf1867628ee/Aetherion/FlightDynamics/Policies/PolicyConcepts.h)
-- 학습에 쓰는 법: 자동미분·GPU 커널·EKF 선형화 대상 환경 모델에서 구간 분기를 제거해 테이프 무효화와 워프 분기를 줄인다.
-- 함정: 비스무드 구간 근사 오차가 물리 허용오차 내에 있는지 검증 케이스로 확인해야 함
+- Evidence: [README.md · Environment Models](https://github.com/onurtuncer/Aetherion/blob/50611b6fa2c8e54343a89fd62c512cf1867628ee/README.md), [Aetherion/FlightDynamics/Policies/PolicyConcepts.h · PolicyConcepts](https://github.com/onurtuncer/Aetherion/blob/50611b6fa2c8e54343a89fd62c512cf1867628ee/Aetherion/FlightDynamics/Policies/PolicyConcepts.h)
+- Use in training: In environment models that are targets of automatic differentiation, GPU kernels and EKF linearization, remove interval branches to reduce tape invalidation and warp divergence.
+- Pitfalls: The smooth-interval approximation error must be checked against validation cases to be within physical tolerance
 
 ```
 // Branch-free formulations designed for AD and Kalman filtering

@@ -1,16 +1,18 @@
-# 모델 전체 대신 트랜스포머 층마다 torch.compile(동일 층 재사용으로 컴파일 시간 단축) (`per-layer-compile`)
+# torch.compile per transformer layer instead of the whole model (reusing identical layers cuts compile time) (`per-layer-compile`)
 
-- 분류: `jit-compilation`
-- 병목: `developer-time`, `recompilation`
-- 사용 저장소: 1개
+- Category: `jit-compilation`
+- Bottleneck: `developer-time`, `recompilation`
+- Repositories: 1
 
-## 사례
+Also known as: torch.compile per transformer layer instead of the whole model (reusing identical layers shortens compile time)
+
+## Cases
 
 ### [meta-pytorch/torchtune](../../analyses/meta-pytorch__torchtune.md)
 
-- 근거: [torchtune/training/_compile.py · compile_model](https://github.com/meta-pytorch/torchtune/blob/adf8db3311f433ad0cf1cd4cf2792e9aa284ea52/torchtune/training/_compile.py)
-- 학습에 쓰는 법: 같은 블록이 반복되는 정책망·월드모델은 블록 단위로 컴파일해 시작 지연을 줄인다
-- 함정: 첫 스텝이 느림(로그로 경고)
+- Evidence: [torchtune/training/_compile.py · compile_model](https://github.com/meta-pytorch/torchtune/blob/adf8db3311f433ad0cf1cd4cf2792e9aa284ea52/torchtune/training/_compile.py)
+- Use in training: For policy networks and world models with repeated identical blocks, compile per block to cut startup delay
+- Pitfalls: The first step is slow (warned in the log)
 
 ```
 Utility to compile a transformer model inplace. On PyTorch nightlies we use per-layer compile

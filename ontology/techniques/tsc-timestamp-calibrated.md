@@ -1,18 +1,20 @@
-# 불변 TSC(rdtsc/cntvct)를 직접 읽고 시작 시 벽시계로 배율·최소 해상도 보정 (`tsc-timestamp-calibrated`)
+# Read invariant TSC (rdtsc/cntvct) directly, calibrate scale and min resolution against wall clock at startup (`tsc-timestamp-calibrated`)
 
-- 분류: `measurement`
-- 병목: `measurement-error`
-- 사용 저장소: 1개
+- Category: `measurement`
+- Bottleneck: `measurement-error`
+- Repositories: 1
 
-## 사례
+Also known as: Read the invariant TSC (rdtsc/cntvct) directly and calibrate scale and minimum resolution against the wall clock at startup
+
+## Cases
 
 ### [wolfpld/tracy](../../analyses/wolfpld__tracy.md)
 
-- 근거: [public/client/TracyProfiler.hpp · Profiler::GetTime](https://github.com/wolfpld/tracy/blob/74af82a55a5a51318b57f5bc7cf32716311029c7/public/client/TracyProfiler.hpp), [public/client/TracyProfiler.cpp · Profiler::CalibrateTimer, Profiler::CalibrateDelay](https://github.com/wolfpld/tracy/blob/74af82a55a5a51318b57f5bc7cf32716311029c7/public/client/TracyProfiler.cpp)
-- 학습에 쓰는 법: CPU 쪽 환경 스텝·데이터 전처리 마이크로 계측은 chrono 대신 TSC로 수 ns 오버헤드
-- 함정: 불변 TSC가 없는 CPU는 QPC/clock_gettime 폴백(느림)
-- 함정: rr 같은 도구가 rdtsc를 패치하지 않도록 nopl 접두 시퀀스를 씀
-- 함정: atomic_signal_fence로 컴파일러 재배치 차단
+- Evidence: [public/client/TracyProfiler.hpp · Profiler::GetTime](https://github.com/wolfpld/tracy/blob/74af82a55a5a51318b57f5bc7cf32716311029c7/public/client/TracyProfiler.hpp), [public/client/TracyProfiler.cpp · Profiler::CalibrateTimer, Profiler::CalibrateDelay](https://github.com/wolfpld/tracy/blob/74af82a55a5a51318b57f5bc7cf32716311029c7/public/client/TracyProfiler.cpp)
+- Use in training: For CPU-side environment-step and data-preprocessing micro-instrumentation, use TSC instead of chrono for a few ns of overhead
+- Pitfalls: CPUs without an invariant TSC fall back to QPC/clock_gettime (slow)
+- Pitfalls: Uses a nopl-prefixed sequence so tools like rr do not patch rdtsc
+- Pitfalls: Blocks compiler reordering with atomic_signal_fence
 
 ```
 if( HardwareSupportsInvariantTSC() ) return int64_t( __rdtsc() );

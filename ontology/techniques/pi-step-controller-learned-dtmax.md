@@ -1,16 +1,18 @@
-# PI 오차 제어 + 거부 이력으로 안정 dt 상한을 학습(탐침·후퇴) (`pi-step-controller-learned-dtmax`)
+# PI error control + rejection history learns a stable dt cap (probe and back off) (`pi-step-controller-learned-dtmax`)
 
-- 분류: `convergence-control`
-- 병목: `iteration-count`, `wallclock-eval-cost`
-- 사용 저장소: 1개
+- Category: `convergence-control`
+- Bottleneck: `iteration-count`, `wallclock-eval-cost`
+- Repositories: 1
 
-## 사례
+Also known as: PI error control + rejection history to learn a stable dt ceiling (probe and back off)
+
+## Cases
 
 ### [PyFR/PyFR](../../analyses/PyFR__PyFR.md)
 
-- 근거: [pyfr/integrators/explicit/controllers.py · ExplicitPIController.advance_to](https://github.com/PyFR/PyFR/blob/6c98fd739dbd1e275484343b9a81891952abaa96/pyfr/integrators/explicit/controllers.py), [pyfr/integrators/controllers.py · _update_dtlim](https://github.com/PyFR/PyFR/blob/6c98fd739dbd1e275484343b9a81891952abaa96/pyfr/integrators/controllers.py)
-- 학습에 쓰는 법: 적응 스텝 시뮬에서 반복 거부를 줄이려 안정 한계를 온라인으로 추정한다
-- 함정: 오차 추정 시 run_kernels(wait=True)와 MPI Allreduce로 호스트 동기화가 매 스텝 발생
+- Evidence: [pyfr/integrators/explicit/controllers.py · ExplicitPIController.advance_to](https://github.com/PyFR/PyFR/blob/6c98fd739dbd1e275484343b9a81891952abaa96/pyfr/integrators/explicit/controllers.py), [pyfr/integrators/controllers.py · _update_dtlim](https://github.com/PyFR/PyFR/blob/6c98fd739dbd1e275484343b9a81891952abaa96/pyfr/integrators/controllers.py)
+- Use in training: In adaptive-step sims, estimate the stability limit online to reduce repeated rejections
+- Pitfalls: Error estimation causes a host sync every step through run_kernels(wait=True) and MPI Allreduce
 
 ```
 fac = err**-expa * self._errprev**expb

@@ -1,34 +1,34 @@
-# CUDA 이벤트 타이머로 랭크별 구간 시간 히트맵, 느린 호스트(0.5%) 제거 · GC 같은 소프트웨어 straggler 제거 (`straggler-rank-detection`)
+# Per-rank section-time heatmap with CUDA event timers; remove slow hosts (0.5%) and software stragglers such as GC (`straggler-rank-detection`)
 
-- 분류: `diagnose`
-- 병목: `load-imbalance`, `straggler`
-- 사용 저장소: 3개
+- Category: `diagnose`
+- Bottleneck: `load-imbalance`, `straggler`
+- Repositories: 3
 
-다른 이름: 노드 내 GPU별 같은 행렬곱 처리량을 비교해 느린 GPU 찾기 / 지배적 통신 커널의 시작 시각 편차로 느린 랭크 찾기
+Also known as: Compare the same matmul throughput across GPUs within a node to find a slow GPU / Find slow ranks from start-time deviation of the dominant comm kernel / Per-rank section-time heatmaps with CUDA event timers, removing slow hosts (0.5%) and software stragglers such as GC
 
-## 사례
+## Cases
 
 ### [facebookresearch/HolisticTraceAnalysis](../../analyses/facebookresearch__HolisticTraceAnalysis.md)
 
-- 근거: [hta/analyzers/straggler.py · _compute_normalized_start_time_of_significant_comm_kernels](https://github.com/facebookresearch/HolisticTraceAnalysis/blob/6bdc67c9cabf4ed73b380d50d7c1b04d5991b71a/hta/analyzers/straggler.py)
-- 학습에 쓰는 법: 다중 GPU RL·LLM 학습에서 특정 랭크 데이터로더·열 스로틀 문제를 찾는 1차 지표
-- 함정: 블로킹 집합 통신은 모두 같은 시각에 끝난다는 가정. 늦게 시작한 랭크가 범인
+- Evidence: [hta/analyzers/straggler.py · _compute_normalized_start_time_of_significant_comm_kernels](https://github.com/facebookresearch/HolisticTraceAnalysis/blob/6bdc67c9cabf4ed73b380d50d7c1b04d5991b71a/hta/analyzers/straggler.py)
+- Use in training: First-line metric for finding per-rank dataloader or thermal throttling issues in multi-GPU RL/LLM training
+- Pitfalls: Assumes blocking collectives all end at the same time; the rank that starts late is the culprit
 
 ```
-# 1) 이터 평균의 1% 넘는 통신 커널만, 2) 스트림별 마지막 커널,
-# 3) 랭크 간 표준편차가 가장 큰 스트림-커널 조합의 시작 시각을 지표로
+# 1) only comm kernels over 1% of mean iteration time, 2) last kernel per stream,
+# 3) use start time of the stream-kernel pair with the largest cross-rank stddev as the metric
 comm_op_ids = [sym_map[s] for s in sym_table if s.startswith("ncclKernel")]
 ```
 
 ### [ref/bytedance](../../analyses/ref__bytedance.md)
 
-- 근거: [https://arxiv.org/abs/2402.15627 · Straggler](https://arxiv.org/abs/2402.15627)
-- 효과: claim: 느린 호스트 제거 +0.7% MFU; source: https://arxiv.org/abs/2402.15627; conditions: ''
-- 학습에 쓰는 법: 대규모에서 가장 느린 랭크가 전체를 결정.
-- 함정: 파이썬 GC 가 reduce-scatter 시점을 어긋나게 함 — 수동 GC
+- Evidence: [https://arxiv.org/abs/2402.15627 · Straggler](https://arxiv.org/abs/2402.15627)
+- Effect: claim: Removing slow hosts +0.7% MFU; source: https://arxiv.org/abs/2402.15627; conditions: ''
+- Use in training: At large scale the slowest rank decides everything.
+- Pitfalls: Python GC misaligns the reduce-scatter timing - manual GC
 
 ### [stas00/ml-engineering](../../analyses/stas00__ml-engineering.md)
 
-- 근거: [compute/accelerator/benchmarks/gpu-straggler-finder.py · gpu-straggler-finder](https://github.com/stas00/ml-engineering/blob/7b17635e552bbdb6625509951bd1f8afc9900676/compute/accelerator/benchmarks/gpu-straggler-finder.py)
-- 학습에 쓰는 법: 다중 GPU 학습 전에 GPU별 실측 TFLOPS 편차를 확인해 불량 GPU 제외
+- Evidence: [compute/accelerator/benchmarks/gpu-straggler-finder.py · gpu-straggler-finder](https://github.com/stas00/ml-engineering/blob/7b17635e552bbdb6625509951bd1f8afc9900676/compute/accelerator/benchmarks/gpu-straggler-finder.py)
+- Use in training: Before multi-GPU training, check per-GPU measured TFLOPS deviation and exclude bad GPUs
 

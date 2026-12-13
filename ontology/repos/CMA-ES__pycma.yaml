@@ -4,12 +4,12 @@ commit: 55da5265bf4ebb381a686619aa2cc58d65f08c52
 analyzed: 2026-12-12
 domains: [black-box-optimization, math-optimization]
 relevance: core
-summary: 순수 파이썬/NumPy CMA-ES 참조 구현. 지연 고유분해, 대각·저랭크 공분산, 재시작(IPOP/BIPOP), 대리모델(lq-CMA), 병렬 평가로 블랙박스 최적화를 빠르게 한다.
+summary: Pure Python/NumPy CMA-ES reference implementation. Speeds up black-box optimization with lazy eigendecomposition, diagonal/low-rank covariance, restarts (IPOP/BIPOP), surrogate model (lq-CMA) and parallel evaluation.
 speed_claims: []
 techniques:
   - id: lazy-eigendecomposition
     new: false
-    name: O(n^3) 고유분해를 몇 세대에 한 번만
+    name: Do the O(n^3) eigendecomposition only once every few generations
     category: linear-algebra
     bottlenecks: [algorithmic-complexity]
     evidence:
@@ -25,11 +25,11 @@ techniques:
       self._decompose_C()
     effect: null
     pitfalls:
-      - "간격은 학습률 c1+cmu 에 반비례로 자동 설정(updatecovwait 로 덮어씀). 너무 키우면 표본 분포가 실제 C 와 어긋남"
-    training_use: 정책 파라미터를 CMA-ES/ES 로 직접 탐색할 때 차원 n 이 수백 이상이면 분해 주기를 학습률에 맞춰 늘려 세대당 비용을 O(n^2) 로 낮춘다.
+      - "Interval set automatically inversely proportional to learning rate c1+cmu (override with updatecovwait). Too large and the sampling distribution drifts from the actual C"
+    training_use: When searching policy parameters directly with CMA-ES/ES and n is in the hundreds or more, stretch the decomposition period with the learning rate to bring per-generation cost down to O(n^2).
   - id: separable-lowrank-covariance
     new: false
-    name: 대각(sep-CMA)·저랭크(VD/VkD) 공분산으로 선형 시간
+    name: Linear time via diagonal (sep-CMA) and low-rank (VD/VkD) covariance
     category: problem-structure
     bottlenecks: [algorithmic-complexity, memory-capacity]
     evidence:
@@ -42,11 +42,11 @@ techniques:
           """O(N*k^2 + k^3) Time/Space Variant of CMA-ES with C = D * (I + V * V^T) * D"""
     effect: null
     pitfalls:
-      - "변수 간 상관이 강한 문제(회전된 ellipsoid)에서는 대각 모드가 느려진다. 초반 N 세대만 대각으로 쓰는 옵션이 절충"
-    training_use: 신경망 가중치처럼 n 이 수천~수만인 ES 탐색은 대각 또는 rank-k 공분산으로 메모리·시간을 선형으로 만든다.
+      - "Diagonal mode slows down on strongly correlated problems (rotated ellipsoid). Using diagonal only for the first N generations is a compromise"
+    training_use: For ES over neural network weights with n in the thousands to tens of thousands, diagonal or rank-k covariance makes memory/time linear.
   - id: parallel-population-evaluation
     new: false
-    name: ask-tell 로 한 세대 후보를 프로세스 풀에서 동시 평가
+    name: Evaluate one generation's candidates concurrently in a process pool via ask-tell
     category: cpu-parallel
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -60,12 +60,12 @@ techniques:
       return [job.get(timeout) for job in jobs]
     effect: null
     pitfalls:
-      - "평가가 싸면 프로세스 간 직렬화 비용이 이득을 먹는다. n_jobs=0 은 multiprocessing 자체를 끈다"
-      - "풀을 매 세대 새로 만들지 않도록 with 블록으로 재사용"
-    training_use: 하이퍼파라미터·보상 가중치 탐색에서 후보마다 짧은 학습/롤아웃을 하나씩 돌릴 때, ask() 로 받은 λ개를 병렬 작업자에 뿌리고 tell() 로 모은다.
+      - "If evaluation is cheap, inter-process serialization eats the gain. n_jobs=0 disables multiprocessing entirely"
+      - "Reuse the pool with a with-block instead of creating it every generation"
+    training_use: In hyperparameter/reward-weight search where each candidate runs a short training/rollout, scatter the λ candidates from ask() to parallel workers and gather with tell().
   - id: restart-increasing-population
     new: false
-    name: IPOP/BIPOP 재시작(인구 2배씩)
+    name: IPOP/BIPOP restarts (doubling population)
     category: gradient-free
     bottlenecks: [iteration-count]
     evidence:
@@ -75,14 +75,14 @@ techniques:
       for irun in range(1 + restarts['maxrestarts']):
           options['popsize'] = int(es.sp.popsize * incpopsize + 1/2)
     effect:
-      claim: "Rastrigin 에서 보통 5번 재시작 후 전역 최적"
+      claim: "On Rastrigin, global optimum usually after 5 restarts"
       source: cma/evolution_strategy.py
-      conditions: "docstring 서술, 수치 측정 아님"
+      conditions: "docstring statement, not a measurement"
     pitfalls: []
-    training_use: 다봉(multi-modal) 보상 지형의 정책/설정 탐색은 작은 인구로 빨리 수렴 시도 후 실패하면 인구를 키워 재시작한다.
+    training_use: For policy/config search over multimodal reward landscapes, try fast convergence with a small population and restart with a larger one on failure.
   - id: surrogate-rank-gate
     new: false
-    name: 2차 대리모델 + Kendall τ 검사로 실제 평가 수 줄이기(lq-CMA-ES)
+    name: Quadratic surrogate + Kendall τ check to reduce real evaluations (lq-CMA-ES)
     category: surrogate-optimization
     bottlenecks: [wallclock-eval-cost, sample-efficiency]
     evidence:
@@ -94,11 +94,11 @@ techniques:
       # the model is linear at first, then diagonal, then full
     effect: null
     pitfalls:
-      - "모델 순위와 실제 순위의 τ 가 0.85 미만이면 더 많은 점을 실제로 평가한다 — 대리모델을 믿는 정도를 데이터로 결정"
-    training_use: 한 번 평가가 학습 1회인 HPO 에서, 인구 일부만 실제로 학습하고 나머지는 2차 회귀 모델로 순위를 매기되 순위 상관으로 신뢰를 검증한다.
+      - "If τ between model ranking and true ranking is below 0.85, evaluate more points for real - data decides how much to trust the surrogate"
+    training_use: In HPO where one evaluation is one training run, train only part of the population for real and rank the rest with a quadratic regression model, validating trust via rank correlation.
   - id: layered-termination-criteria
     new: false
-    name: 다중 종료 조건(tolfun·tolx·정체·조건수·발산·timeout)
+    name: Multiple termination criteria (tolfun, tolx, stagnation, condition number, divergence, timeout)
     category: convergence-control
     bottlenecks: [iteration-count, wallclock-eval-cost]
     evidence:
@@ -107,29 +107,29 @@ techniques:
       - path: cma/evolution_strategy.py
         symbol: "_CMAStopDict.__call__"
     pitfalls:
-      - "noise 가 있으면 tolfun/tolfunhist 기본값이 너무 일찍 멈출 수 있어 코드가 0 으로 바꾸는 분기가 있다"
-    training_use: 탐색 예산을 낭비하지 않도록 함수값 정체·스텝 크기 붕괴·조건수 폭발을 각각 감지해 조기 종료하고 재시작에 넘긴다.
+      - "With noise, default tolfun/tolfunhist may stop too early, so the code has a branch setting them to 0"
+    training_use: Avoid wasting search budget by separately detecting function-value stagnation, step-size collapse and condition-number blowup for early stop and handoff to restart.
   - id: mirrored-sampling
     new: false
-    name: 거울 표본(±z)으로 분산 감소
+    name: Variance reduction via mirrored samples (±z)
     category: gradient-free
     bottlenecks: [sample-efficiency]
     evidence:
       - path: cma/options_parameters.py
         symbol: "CMA_mirrors='popsize < 6', CMA_mirrormethod=2"
     pitfalls: []
-    training_use: OpenAI-ES 류 정책 탐색에서 대칭 섭동 쌍을 쓰면 같은 평가 수로 기울기 추정 분산이 준다.
+    training_use: In OpenAI-ES-style policy search, symmetric perturbation pairs reduce gradient estimate variance at the same evaluation count.
 verification:
   - kind: unit
     path: cma/test.py
-    desc: 모듈 docstring doctest 일괄 실행(수렴 평가 횟수 상한까지 assert)
+    desc: Batch-runs module docstring doctests (asserting up to convergence evaluation-count limits)
   - kind: ci-perf-gate
     path: .github/workflows/python-package.yml
-    desc: "추정: 여러 파이썬 버전에서 doctest 실행. 성능 회귀 게이트는 아님"
+    desc: "Estimate: runs doctests on several Python versions. Not a performance regression gate"
 benchmark_method:
-  - "cma/bbobbenchmarks.py 의 BBOB 함수군과 optimization_tools 의 ERT/SP1(성공 실행당 평가 수) 계산으로 비교"
+  - "Compare via BBOB function suite in cma/bbobbenchmarks.py and ERT/SP1 (evaluations per successful run) from optimization_tools"
 anti_patterns:
-  - desc: "평가가 싼 함수를 multiprocessing 으로 나누면 직렬화 비용이 더 크다(n_jobs=0 기본)"
+  - desc: "Splitting cheap evaluations with multiprocessing costs more in serialization (default n_jobs=0)"
     evidence: cma/interfaces.py
 notes:
-  - "속도의 핵심은 연산 최적화보다 '평가 횟수 줄이기'(대리모델·재시작·종료 조건)"
+  - "The core of speed is 'fewer evaluations' (surrogate, restarts, termination) rather than compute optimization"

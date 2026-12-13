@@ -1,14 +1,16 @@
-# 혼합 정수 공간은 시드 넣은 차분진화 후 연속 변수만 국소 다듬기 (`mixed-integer-de-then-polish`)
+# Mixed-integer spaces: seeded differential evolution, then local polish of continuous variables only (`mixed-integer-de-then-polish`)
 
-- 분류: `algo-selection`
-- 병목: `iteration-count`
-- 사용 저장소: 1개
+- Category: `algo-selection`
+- Bottleneck: `iteration-count`
+- Repositories: 1
 
-## 사례
+Also known as: For mixed-integer spaces, seeded differential evolution then local refinement of continuous variables only
+
+## Cases
 
 ### [bayesian-optimization/BayesianOptimization](../../analyses/bayesian-optimization__BayesianOptimization.md)
 
-- 근거: [bayes_opt/acquisition.py · _smart_minimize (DifferentialEvolutionSolver, polish=False, init=xinit, continuous_acq)](https://github.com/bayesian-optimization/BayesianOptimization/blob/ec451235ec4c4c8782d7d10a83a59311c1937aa9/bayes_opt/acquisition.py)
-- 학습에 쓰는 법: 배치 크기·층 수(정수)와 학습률(연속)이 섞인 HPO 에서 이산은 진화로, 연속은 기울기로 나눈다.
-- 함정: 초기 개체군 15×차원, 그중 앞부분을 무작위 스캔 상위점으로 교체
+- Evidence: [bayes_opt/acquisition.py · _smart_minimize (DifferentialEvolutionSolver, polish=False, init=xinit, continuous_acq)](https://github.com/bayesian-optimization/BayesianOptimization/blob/ec451235ec4c4c8782d7d10a83a59311c1937aa9/bayes_opt/acquisition.py)
+- Use in training: In HPO mixing batch size/layer count (integer) and learning rate (continuous), handle discrete parts by evolution and continuous by gradients.
+- Pitfalls: Initial population 15 x dims, leading part replaced by top points of the random scan
 

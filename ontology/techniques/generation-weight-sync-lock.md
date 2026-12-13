@@ -1,16 +1,18 @@
-# 생성과 가중치 브로드캐스트가 같은 엔진에서 겹치지 않도록 비동기 뮤텍스 (`generation-weight-sync-lock`)
+# Async mutex so generation and weight broadcast never overlap on the same engine (`generation-weight-sync-lock`)
 
-- 분류: `thread-sync-reduction`
-- 병목: `correctness-risk`, `lock-contention`
-- 사용 저장소: 1개
+- Category: `thread-sync-reduction`
+- Bottleneck: `correctness-risk`, `lock-contention`
+- Repositories: 1
 
-## 사례
+Also known as: Async mutex so generation and weight broadcast do not overlap on the same engine
+
+## Cases
 
 ### [OpenRLHF/OpenRLHF](../../analyses/OpenRLHF__OpenRLHF.md)
 
-- 근거: [openrlhf/trainer/ppo_trainer_async.py · VLLMLock](https://github.com/OpenRLHF/OpenRLHF/blob/83b31eca3a5cf17afb46263cb33d518f519cffb9/openrlhf/trainer/ppo_trainer_async.py)
-- 학습에 쓰는 법: 배치 내 정책 일관성을 지키는 최소 동기화 지점만 둔다
-- 함정: 락은 배치 단위 하나만 — 부분 롤아웃 모드에선 락을 쓰지 않음
+- Evidence: [openrlhf/trainer/ppo_trainer_async.py · VLLMLock](https://github.com/OpenRLHF/OpenRLHF/blob/83b31eca3a5cf17afb46263cb33d518f519cffb9/openrlhf/trainer/ppo_trainer_async.py)
+- Use in training: Keep only the minimal synchronization point that preserves within-batch policy consistency
+- Pitfalls: Only one lock per batch - no lock is used in partial rollout mode
 
 ```
 Ensures generation and weight broadcast do not overlap on the same vLLM engines,

@@ -4,12 +4,12 @@ commit: ce7e404b311c0a85fe68fa0bc2c183906f500492
 analyzed: 2026-12-12
 domains: [cfd, mesh, hpc-scheduling]
 relevance: partial
-summary: NASA refine 메시 적응과 FUN3D/SFE 유동 해석을 PBS 작업으로 반복 실행하는 파이썬 구동기. 복잡도(complexity) 일정, 하중 수렴 감시, 메시 크기에 맞춘 노드 요청이 핵심.
+summary: Python driver that repeatedly runs NASA refine mesh adaptation and FUN3D/SFE flow analysis as PBS jobs. The core is a complexity schedule, load-convergence monitoring and node requests matched to mesh size.
 speed_claims: []
 techniques:
   - id: complexity-continuation-schedule
     new: false
-    name: 메시 복잡도를 단계별로 고정→점진 전이(2배)하는 연속법 일정
+    name: A continuation schedule that holds mesh complexity fixed per stage then transitions gradually (2x)
     category: warm-start-continuation
     bottlenecks: [iteration-count, correctness-risk]
     evidence:
@@ -22,11 +22,11 @@ techniques:
       complexity = self.initial_complexity * self.complexity_multiplier**(exponent)
     effect: null
     pitfalls:
-      - 한 사이클에 2배로 뛰면 충격파 위치가 움직여 솔버가 불안정 → 4단계 전이로 완화(docstring)
-    training_use: 시뮬 해상도·난이도 커리큘럼을 계단식이 아닌 고정 구간+점진 전이로 올려 학습 붕괴를 막는다.
+      - Jumping 2x in one cycle moves the shock position and destabilizes the solver -> eased with a 4-stage transition (docstring)
+    training_use: Raise sim-resolution and difficulty curricula with fixed intervals + gradual transitions rather than steps to prevent training collapse.
   - id: converged-quantity-triggered-refinement
     new: false
-    name: 관심 출력(CD·CL 등)이 직전 2단계 대비 상대 1 % 안에 들면 다음 해상도로(최대 단계 수 상한)
+    name: Move to the next resolution when the output of interest (CD, CL, etc.) is within 1 % relative to the previous 2 stages (with a cap on the maximum stage count)
     category: convergence-control
     bottlenecks: [wallclock-eval-cost, iteration-count]
     evidence:
@@ -40,10 +40,10 @@ techniques:
       return np.all(normalized_differences < self.relative_tolerance)
     effect: null
     pitfalls: []
-    training_use: 커리큘럼 단계 전환을 고정 스텝이 아니라 목표 지표의 상대 변화 수렴으로 판정(objective-based-convergence와 같은 계열).
+    training_use: Decide curriculum stage transitions by relative-change convergence of a target metric rather than fixed steps (same family as objective-based-convergence).
   - id: problem-size-resource-request
     new: false
-    name: 현재 메시 정점 수 / 코어당 정점 수로 계산 노드 수를 자동 요청
+    name: Automatically request compute nodes from the current mesh vertex count / vertices per core
     category: cpu-parallel
     bottlenecks: [load-imbalance, wallclock-eval-cost]
     evidence:
@@ -54,10 +54,10 @@ techniques:
       request = int(np.ceil(cores_request / component.pbs.ncpus_per_node))
     effect: null
     pitfalls: []
-    training_use: 문제 크기가 커지는 커리큘럼에서 병렬 자원(환경 수·GPU 수)을 크기에 비례해 자동 산정.
+    training_use: In curricula where problem size grows, size parallel resources (environment count, GPU count) automatically in proportion.
   - id: goal-oriented-adjoint-adaptation
     new: false
-    name: 수반(adjoint) 기반 목표 지향 메시 적응(관심 출력 오차에 기여하는 곳만 세분화)
+    name: Adjoint-based goal-oriented mesh adaptation (refine only where it contributes to the error of the output of interest)
     category: problem-structure
     bottlenecks: [algorithmic-complexity]
     evidence:
@@ -67,14 +67,14 @@ techniques:
         symbol: SimulationFun3dSFEAdjoint
     effect: null
     pitfalls:
-      - 순방향+수반 해석을 모두 돌려야 해 단계당 비용 증가
-    training_use: 학습 목적(보상·손실)에 민감한 영역에만 계산을 배분한다는 원칙.
+      - Both forward and adjoint analyses must run, so cost per stage increases
+    training_use: The principle of allocating compute only to regions sensitive to the training objective (reward, loss).
 verification:
   - kind: unit
     path: tests/
-    desc: pytest + .gitlab-ci.yml(커버리지 보고 스크립트 포함)
+    desc: pytest + .gitlab-ci.yml (including a coverage-report script)
 benchmark_method: []
 anti_patterns: []
 notes:
-  - 실제 계산은 외부 refine(refmpi)·FUN3D가 수행, 이 저장소는 작업 흐름 구동기.
-  - stop.dat 파일로 진행 중 조기 종료, controller_state.txt로 재시작 상태 저장.
+  - The actual computation is done by external refine (refmpi) and FUN3D, and this repo is the workflow driver.
+  - Early termination while running via a stop.dat file, and restart state saved in controller_state.txt.

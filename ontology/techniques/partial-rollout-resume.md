@@ -1,18 +1,18 @@
-# 롤아웃 토큰 예산을 고정, 못 끝난 긴 궤적은 버퍼에 두고 다음 반복에서 이어 생성 (`partial-rollout-resume`)
+# Fixed rollout token budget; unfinished long trajectories stay buffered and continue in the next iteration (`partial-rollout-resume`)
 
-- 분류: `async-pipelining`
-- 병목: `gpu-idle`, `straggler`, `tail-latency`
-- 사용 저장소: 2개
+- Category: `async-pipelining`
+- Bottleneck: `gpu-idle`, `straggler`, `tail-latency`
+- Repositories: 2
 
-다른 이름: 진행 중 생성을 KV 유지한 채 일시정지하고 가중치 갱신 후 재개(부분 롤아웃)
+Also known as: Fix the rollout token budget, keep unfinished long trajectories in a buffer and continue generating them in the next iteration / Pause in-flight generation while keeping the KV, then resume after the weight update (partial rollout)
 
-## 사례
+## Cases
 
 ### [OpenRLHF/OpenRLHF](../../analyses/OpenRLHF__OpenRLHF.md)
 
-- 근거: [openrlhf/trainer/ray/vllm_engine.py · pause_generation / resume_generation](https://github.com/OpenRLHF/OpenRLHF/blob/83b31eca3a5cf17afb46263cb33d518f519cffb9/openrlhf/trainer/ray/vllm_engine.py)
-- 학습에 쓰는 법: 아주 긴 응답(꼬리)을 기다리느라 가중치 갱신이 막히지 않게 한다
-- 함정: 한 응답 안에 여러 정책 버전 토큰이 섞임 → 중요도 보정 필요
+- Evidence: [openrlhf/trainer/ray/vllm_engine.py · pause_generation / resume_generation](https://github.com/OpenRLHF/OpenRLHF/blob/83b31eca3a5cf17afb46263cb33d518f519cffb9/openrlhf/trainer/ray/vllm_engine.py)
+- Use in training: Keeps weight updates from being blocked while waiting for very long responses (the tail)
+- Pitfalls: Tokens from several policy versions mix within one response -> importance correction needed
 
 ```
 async def pause_generation(self):
@@ -23,7 +23,7 @@ async def resume_generation(self):
 
 ### [ref/moonshot](../../analyses/ref__moonshot.md)
 
-- 근거: [https://arxiv.org/abs/2501.12599 · Partial Rollouts](https://arxiv.org/abs/2501.12599)
-- 학습에 쓰는 법: 긴 CoT RL 에서 가장 긴 응답이 반복 시간을 결정하지 않게.
-- 함정: 이전 정책으로 만든 앞부분은 loss 에서 뺄 수 있음
+- Evidence: [https://arxiv.org/abs/2501.12599 · Partial Rollouts](https://arxiv.org/abs/2501.12599)
+- Use in training: In long-CoT RL, keep the longest response from deciding the iteration time.
+- Pitfalls: The front part made with the previous policy can be dropped from the loss
 

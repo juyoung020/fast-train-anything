@@ -1,13 +1,15 @@
-# 1단계(SIMD) 에서 구조 문자 위치 색인만 만들고 2단계에서 색인을 따라 해석, ondemand 는 필요한 필드만 지연 파싱 (`preprocess-two-stage-index`)
+# Stage 1 (SIMD) only indexes structural character positions, stage 2 parses following the index; ondemand lazily parses only needed fields (`preprocess-two-stage-index`)
 
-- 분류: `preprocessing-reduction`
-- 병목: `dataloader-stall`, `preprocessing-cost`
-- 사용 저장소: 1개
+- Category: `preprocessing-reduction`
+- Bottleneck: `dataloader-stall`, `preprocessing-cost`
+- Repositories: 1
 
-## 사례
+Also known as: Stage 1 (SIMD) builds only an index of structural-character positions and stage 2 interprets along the index, with ondemand lazily parsing only the needed fields
+
+## Cases
 
 ### [simdjson/simdjson](../../analyses/simdjson__simdjson.md)
 
-- 근거: [src/generic/stage1/json_structural_indexer.h · json_structural_indexer](https://github.com/simdjson/simdjson/blob/0fd234a586ab04fd64b4e3e275503268df5dd194/src/generic/stage1/json_structural_indexer.h)
-- 학습에 쓰는 법: 데이터셋 레코드에서 쓰는 필드만 지연 파싱해 데이터로더 CPU 시간 축소
+- Evidence: [src/generic/stage1/json_structural_indexer.h · json_structural_indexer](https://github.com/simdjson/simdjson/blob/0fd234a586ab04fd64b4e3e275503268df5dd194/src/generic/stage1/json_structural_indexer.h)
+- Use in training: Lazily parse only the fields used from dataset records to cut data-loader CPU time
 

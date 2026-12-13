@@ -1,16 +1,18 @@
-# Numba @jitclass 상태·파라미터 구조체와 스칼라 공력 미계수 전개 및 역관성 텐서 사전 계산 (`numba-jitclass-scalar-unpack`)
+# Numba @jitclass state/parameter structs, unpacked scalar aero derivatives, precomputed inverse inertia tensor (`numba-jitclass-scalar-unpack`)
 
-- 분류: `memory-layout`
-- 병목: `memory-bandwidth`, `python-overhead`
-- 사용 저장소: 1개
+- Category: `memory-layout`
+- Bottleneck: `memory-bandwidth`, `python-overhead`
+- Repositories: 1
 
-## 사례
+Also known as: Numba @jitclass state/parameter structs with expanded scalar aero derivatives and precomputed inverse inertia tensor
+
+## Cases
 
 ### [flight-test-engineering/PSim-RCAM](../../analyses/flight-test-engineering__PSim-RCAM.md)
 
-- 근거: [psim/physics.py · FDMState](https://github.com/flight-test-engineering/PSim-RCAM/blob/4df5641a8ec659a9546147a421f1d549d87cae07/psim/physics.py), [psim/config.py · spec](https://github.com/flight-test-engineering/PSim-RCAM/blob/4df5641a8ec659a9546147a421f1d549d87cae07/psim/config.py)
-- 학습에 쓰는 법: Python 기반 동역학 커널에서 딕셔너리·소형 행렬 조회 대신 정적 타입 필드와 역관성 행렬 사전 계산으로 스텝당 인터프리터 비용을 줄인다.
-- 함정: numba.experimental.jitclass는 실험적 API이며 SciPy integrate.ode 콜백에 직접 넘길 수 없어 Python 래퍼가 끼면 이득이 반감됨
+- Evidence: [psim/physics.py · FDMState](https://github.com/flight-test-engineering/PSim-RCAM/blob/4df5641a8ec659a9546147a421f1d549d87cae07/psim/physics.py), [psim/config.py · spec](https://github.com/flight-test-engineering/PSim-RCAM/blob/4df5641a8ec659a9546147a421f1d549d87cae07/psim/config.py)
+- Use in training: In Python-based dynamics kernels, cut per-step interpreter cost with statically typed fields and a precomputed inverse inertia matrix instead of dict/small-matrix lookups.
+- Pitfalls: numba.experimental.jitclass is an experimental API and cannot be passed directly to SciPy integrate.ode callbacks; a Python wrapper halves the gain
 
 ```
 @jitclass(state_spec)

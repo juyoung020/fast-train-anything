@@ -1,16 +1,18 @@
-# 성능 회귀 테스트 = 감싼 기준 알고리즘보다 큰 여유로 더 좋아야 통과 (`beat-baseline-perf-test`)
+# Performance regression test passes only if it beats the wrapped baseline algorithm by a margin (`beat-baseline-perf-test`)
 
-- 분류: `verification`
-- 병목: `correctness-risk`, `measurement-error`
-- 사용 저장소: 1개
+- Category: `verification`
+- Bottleneck: `correctness-risk`, `measurement-error`
+- Repositories: 1
 
-## 사례
+Also known as: Performance regression test = must be better than the wrapped baseline algorithm by a large margin to pass
+
+## Cases
 
 ### [the-dual-space/pysamoo](../../analyses/the-dual-space__pysamoo.md)
 
-- 근거: [tests/test_performance.py · module docstring](https://github.com/the-dual-space/pysamoo/blob/d7c839bcb592371398cf72693d09e2584099dda7/tests/test_performance.py)
-- 학습에 쓰는 법: 학습 고속화 변경은 '기준 대비 승률/점수가 큰 여유로 나음' 부등식으로 CI 에 고정, 정확한 수치는 느슨한 golden 으로 드리프트만 추적.
-- 함정: slow 마크 — 편집마다 돌리는 게이트에서는 빼고 배포 전 전체 테스트에서만
+- Evidence: [tests/test_performance.py · module docstring](https://github.com/the-dual-space/pysamoo/blob/d7c839bcb592371398cf72693d09e2584099dda7/tests/test_performance.py)
+- Use in training: Pin training-speedup changes in CI as a 'win rate/score beats baseline by a large margin' inequality, and track only drift with loose goldens for exact numbers.
+- Pitfalls: slow mark - leave out of the gate that runs on every edit and run only in the full pre-release tests
 
 ```
 * Assertions on a large-margin inequality (SAO score < half the baseline's). An inequality with

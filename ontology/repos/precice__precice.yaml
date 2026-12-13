@@ -4,17 +4,17 @@ commit: 11b447d0bb3d6b29a6b037923dbee42be069bd20
 analyzed: 2026-12-12
 domains: [multiphysics, linear-algebra-lib, gpu-simulation]
 relevance: partial
-summary: 분할형 다중물리 결합 라이브러리(C++). 해석기 간 데이터 매핑(최근접·RBF·분할단위 RBF), 암시적 결합 가속(Aitken, IQN-ILS, IQN-IMVJ 준뉴턴), MPI 통신을 제공하며 PU-RBF 를 Kokkos/Ginkgo 로 GPU·OpenMP 배치 처리한다.
+summary: Partitioned multiphysics coupling library (C++). Provides data mapping between solvers (nearest-neighbor, RBF, partition-of-unity RBF), implicit-coupling acceleration (Aitken, IQN-ILS, IQN-IMVJ quasi-Newton) and MPI communication, and batch-processes PU-RBF on GPU and OpenMP with Kokkos/Ginkgo.
 speed_claims: []
 techniques:
   - id: batched-small-system-team-per-cluster
     new: false
-    name: 지역 소형 선형계 수천 개를 팀(블록) 하나당 하나로 배치 풀이
+    name: Batch-solve thousands of small local linear systems, one per team (block)
     category: kernel-structure
     bottlenecks: [launch-overhead, low-occupancy]
     evidence:
       - path: src/mapping/BatchedRBFSolver.hpp
-        symbol: BatchedRBFSolver (클래스 주석)
+        symbol: BatchedRBFSolver (class comment)
       - path: src/mapping/device/KokkosPUMKernels_Impl.hpp
         symbol: "do_batched_qr — TeamPolicy(nCluster, …), TeamThreadRange"
     excerpt: |
@@ -23,11 +23,11 @@ techniques:
       auto scratchSize = ScratchView::shmem_size(2 * maxClusterSize);
     effect: null
     pitfalls:
-      - "팀 하나가 행렬 전체를 맡는 부하 균형은 최선이 아닐 수 있음(코드 주석), Serial 피벗 QR 미지원"
-    training_use: 환경마다 작은 선형계(접촉·IK·MPC 소문제)를 블록당 1개로 배치하고 작업공간은 공유메모리
+      - "Load balancing where one team takes a whole matrix may not be best (code comment), pivoted Serial QR unsupported"
+    training_use: Batch small per-environment linear systems (contact, IK, MPC subproblems) as one per block with the workspace in shared memory
   - id: team-size-from-avg-work
     new: false
-    name: 평균 클러스터 크기로 2의 거듭제곱 팀 크기 결정(최소 1워프, 권장 상한)
+    name: Decide a power-of-two team size from the mean cluster size (at least 1 warp, a recommended upper bound)
     category: registers-occupancy
     bottlenecks: [low-occupancy]
     evidence:
@@ -39,10 +39,10 @@ techniques:
       int maxRecommended = policy.team_size_recommended(functor, Kokkos::ParallelForTag());
     effect: null
     pitfalls: []
-    training_use: 개체당 작업 크기가 다양할 때 평균 크기 기반 블록 크기, CPU 백엔드는 런타임 자동
+    training_use: When per-entity work size varies, a block size based on the mean size, with the CPU backend automatic at runtime
   - id: partition-of-unity-localization
     new: false
-    name: 전역 RBF 보간을 겹치는 지역 클러스터로 분할(분할단위) 후 가중 합성
+    name: Split the global RBF interpolation into overlapping local clusters (partition of unity) and combine with weights
     category: problem-structure
     bottlenecks: [algorithmic-complexity, memory-capacity]
     evidence:
@@ -52,23 +52,23 @@ techniques:
         symbol: "compute_weights (normalizedWeights)"
     effect: null
     pitfalls:
-      - 출력 정점이 어느 클러스터에도 안 들면 오류 — 정상성 검사 포함
-    training_use: 밀집 전역 커널 행렬(O(N³)) 대신 지역 소문제들로 — 대리모델·보간장 구축 비용 절감
+      - An error if an output vertex belongs to no cluster - sanity checks included
+    training_use: Use local subproblems instead of a dense global kernel matrix (O(N^3)) - cutting the cost of building surrogate and interpolation fields
   - id: offline-operator-precompute
     new: false
-    name: 분해(QR/LU)와 평가 행렬을 초기화 때 미리 계산, 매 스텝은 적용만
+    name: Precompute decompositions (QR/LU) and evaluation matrices at initialization, with every step only applying them
     category: linear-algebra
     bottlenecks: [wallclock-eval-cost]
     evidence:
       - path: src/mapping/BatchedRBFSolver.hpp
-        symbol: "생성자 주석 'allocates device memory and computes the LU decompositions', computeEvaluationOffline"
+        symbol: "constructor comment 'allocates device memory and computes the LU decompositions', computeEvaluationOffline"
     effect: null
     pitfalls:
-      - 평가 행렬 사전 저장은 메모리 사용 증가
-    training_use: 고정 기하에서 반복되는 매핑·보간은 factor-apply 분리로 스텝당 비용 최소화
+      - Pre-storing the evaluation matrix increases memory use
+    training_use: For repeated mapping and interpolation on fixed geometry, minimize per-step cost by separating factor and apply
   - id: rank-revealing-pivot-threshold
     new: false
-    name: 피벗 QR 의 수치 랭크 판정을 1e-6×최대피벗으로 엄격히
+    name: Strictly judge numerical rank in the pivoted QR as 1e-6 x the max pivot
     category: convergence-control
     bottlenecks: [ill-conditioning, correctness-risk]
     evidence:
@@ -76,11 +76,11 @@ techniques:
         symbol: "do_batched_qr — We use 1e-6 as threshold"
     effect: null
     pitfalls:
-      - 라이브러리 기본 기준(10·max_diag·eps)은 불안정하다고 명시
-    training_use: 배치 최소제곱에서 퇴화 소문제를 자체 랭크 기준으로 걸러 NaN 전파 방지
+      - The library's default criterion (10·max_diag·eps) is stated to be unstable
+    training_use: In batched least squares, filter degenerate subproblems with your own rank criterion to prevent NaN propagation
   - id: quasi-newton-coupling-reuse
     new: false
-    name: 고정점 결합 반복을 IQN-ILS 준뉴턴 + 과거 시간창 열 재사용 + QR 필터로 가속
+    name: Accelerate fixed-point coupling iteration with IQN-ILS quasi-Newton + reuse of columns from past time windows + a QR filter
     category: warm-start-continuation
     bottlenecks: [iteration-count, ill-conditioning]
     evidence:
@@ -90,15 +90,15 @@ techniques:
         symbol: "R.triangularView<Upper>().solve(Q.transpose() * residuals)"
     effect: null
     pitfalls:
-      - "열이 거의 선형종속이면 ill-conditioning 경고, 필터(QR1/QR2/QR3)가 열 삭제"
-      - 전처리기 갱신 시 QR 재계산 필요(requireNewQR)
-    training_use: 암시적 결합(물리-제어, 다중 해석기) 반복 횟수를 이전 스텝의 차분 정보를 재활용해 줄임
+      - "If columns are nearly linearly dependent there is an ill-conditioning warning and a filter (QR1/QR2/QR3) deletes columns"
+      - QR recomputation is needed when the preconditioner is updated (requireNewQR)
+    training_use: Cut implicit-coupling (physics-control, multiple solvers) iteration counts by reusing difference information from previous steps
 verification:
   - kind: unit
     path: src/*/tests
-    desc: Boost.Test 단위 테스트(매핑·결합 방식·가속), 통합 테스트
+    desc: Boost.Test unit tests (mapping, coupling schemes, acceleration), integration tests
 benchmark_method: []
 anti_patterns: []
 notes:
-  - CUDA/HIP QR 솔버(src/mapping/device/CudaQRSolver.cu)와 Ginkgo 반복 솔버 경로도 있음
-  - 속도 수치 발표 없음
+  - Also has CUDA/HIP QR solvers (src/mapping/device/CudaQRSolver.cu) and a Ginkgo iterative-solver path
+  - No speed figures published

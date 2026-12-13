@@ -1,16 +1,18 @@
-# (t, y, ẏ, 입력)과 무관함이 증명된 야코비안 원소는 컴파일 때 상수로 접어 매 평가에서 제외 (`const-jacobian-entry-folding`)
+# Fold Jacobian entries proven independent of (t, y, ẏ, inputs) into compile-time constants, skipped at each evaluation (`const-jacobian-entry-folding`)
 
-- 분류: `differentiation`
-- 병목: `algorithmic-complexity`
-- 사용 저장소: 1개
+- Category: `differentiation`
+- Bottleneck: `algorithmic-complexity`
+- Repositories: 1
 
-## 사례
+Also known as: Jacobian elements proven independent of (t, y, y-dot, inputs) are folded into constants at compile time and excluded from every evaluation
+
+## Cases
 
 ### [pybamm-team/PyBaMM](../../analyses/pybamm-team__PyBaMM.md)
 
-- 근거: [packages/pybamm-rust/pybamm-core/src/const_entries.rs · const_entries](https://github.com/pybamm-team/PyBaMM/blob/c2e78cda5522f70582eadf8e854f9594f15bf922/packages/pybamm-rust/pybamm-core/src/const_entries.rs)
-- 학습에 쓰는 법: 선형 항이 많은 이산화 PDE 야코비안에서 상수 블록을 한 번만 계산
-- 함정: 비유한 상수 인자가 접힐 수 있음(원래 스윕은 NaN) — 문서 명시
+- Evidence: [packages/pybamm-rust/pybamm-core/src/const_entries.rs · const_entries](https://github.com/pybamm-team/PyBaMM/blob/c2e78cda5522f70582eadf8e854f9594f15bf922/packages/pybamm-rust/pybamm-core/src/const_entries.rs)
+- Use in training: Compute constant blocks only once in discretized-PDE Jacobians with many linear terms
+- Pitfalls: A non-finite constant factor may be folded away (the original sweep gives NaN) - stated in the docs
 
 ```
 //! Jacobian entries a compile pass proves independent of (t, y, y_dot, inputs).

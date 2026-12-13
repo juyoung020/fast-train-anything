@@ -4,32 +4,32 @@ commit: cb833c9bdb2439c5e951454e5f7c10c979597521
 analyzed: 2026-12-12
 domains: [cfd, hpc-scheduling, dev-tooling, surrogate-uq]
 relevance: partial
-summary: NASA CFD(Cart3D·FUN3D·OVERFLOW 등) 실행 관리 도구. 실행 행렬(run matrix)로 케이스 폴더 생성·PBS/Slurm 제출·단계별 재시작·결과 데이터북·보고서·tar 보관을 자동화하고, CSV·삼각망 입출력은 C 확장으로, 데이터킷(dkit)은 RBF 등 응답면 보간을 제공한다.
+summary: NASA CFD (Cart3D, FUN3D, OVERFLOW, etc.) run-management tool. Automates case-folder creation from a run matrix, PBS/Slurm submission, per-phase restart, results databooks, reports and tar archiving, with CSV and triangulation I/O in C extensions and a data kit (dkit) providing response-surface interpolation such as RBF.
 speed_claims: []
 techniques:
   - id: c-extension-io-parser
     new: false
-    name: 큰 CSV·삼각망(.tri) 파일 읽기를 C 확장으로 - 행 수를 먼저 세어 NumPy 배열을 한 번에 할당하고 열별로 채움
+    name: Read big CSV and triangulation (.tri) files with a C extension - count rows first, allocate the NumPy array once and fill column by column
     category: postprocessing-reduction
     bottlenecks: [postprocessing-cost, python-overhead]
     evidence:
       - path: src/capec_CSVFile.c
         symbol: capec_CSVFileCountLines / capeCSV_ReadFLOAT32
       - path: src/_capemodule.c
-        symbol: _cape 확장 모듈
+        symbol: _cape extension module
       - path: src/capec_Tri.c
-        symbol: 삼각망 읽기
+        symbol: triangulation reading
     excerpt: |
       // Count data lines in open file
       size_t capec_CSVFileCountLines(FILE *fp)
       int capeCSV_ReadFLOAT32(FILE *fp, float *coldata, size_t irow)
     effect: null
     pitfalls:
-      - C 확장이 없으면 파이썬 경로로 폴백(추정 - 일반적 구성)
-    training_use: 학습 로그·데이터셋 파싱처럼 반복되는 대용량 텍스트 후처리는 행 수 사전 계수 + 사전 할당 네이티브 파서로
+      - Falls back to the Python path if the C extension is absent (inferred - typical configuration)
+    training_use: For repeated large-text post-processing such as parsing training logs and datasets, use a native parser with a row-count pre-pass + pre-allocation
   - id: case-property-cache
     new: false
-    name: 실행 행렬 케이스별 상태(반복 수·완료 여부 등)를 CaseCache 에 메모해 수천 케이스 상태 조회 시 파일 재파싱 방지
+    name: Memoize per-case state of the run matrix (iteration count, completion, etc.) in CaseCache to avoid re-parsing files when querying thousands of case states
     category: postprocessing-reduction
     bottlenecks: [postprocessing-cost]
     evidence:
@@ -38,11 +38,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - 케이스가 다시 실행되면 clear_case 로 무효화 필요
-    training_use: 대규모 실험(하이퍼파라미터 스윕) 상태판은 실행별 상태를 캐시하고 변경 시에만 무효화
+      - Must be invalidated with clear_case when a case is rerun
+    training_use: A status board for large experiments (hyperparameter sweeps) caches per-run state and invalidates only on change
   - id: phase-restart-checkpointing
     new: false
-    name: 케이스를 단계(phase)로 나눠 단계 끝마다 재시작 가능, 정지 파일로 단계 경계에서 안전 중단, 재실행 가능 단계 검사
+    name: Split a case into phases with restart possible at each phase end, safe stop at phase boundaries via a stop file, and a check of re-runnable phases
     category: data-pipeline
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -53,10 +53,10 @@ techniques:
       j = self.get_phase_next()
     effect: null
     pitfalls: []
-    training_use: 장시간 학습을 단계로 나누고 단계 경계에서 체크포인트·정지 신호 처리(큐 시간 제한 대응)
+    training_use: Split long training into phases and handle checkpoints and stop signals at phase boundaries (handling queue time limits)
   - id: tiered-result-archiving
     new: false
-    name: 결과 정리를 clean(재시작 파일 등 일부) / archive(그룹·폴더 tar 후 원본 삭제) / skeleton(최소만 남김) 단계로 나눈 보관 정책
+    name: An archival policy that splits result cleanup into clean (some, like restart files) / archive (tar a group or folder then delete the original) / skeleton (keep only the minimum) stages
     category: postprocessing-reduction
     bottlenecks: [memory-capacity, postprocessing-cost]
     evidence:
@@ -67,11 +67,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - SAFETY_LEVELS 로 삭제 위험도를 구분
-    training_use: 체크포인트·롤아웃 기록 보관을 단계별 정책(최근만 원본, 나머지 묶음·최소화)으로 디스크 사용 제한
+      - Deletion risk is graded with SAFETY_LEVELS
+    training_use: Limit disk use of checkpoint and rollout-record retention by a per-stage policy (originals only for recent ones, the rest bundled or minimized)
   - id: table-interp-search
     new: false
-    name: 데이터킷 응답면 - 선형·RBF·RBF-map·RBF-linear 보간 방법을 열별로 선택
+    name: Data-kit response surface - choose among linear, RBF, RBF-map and RBF-linear interpolation per column
     category: model-reduction
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -80,12 +80,12 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: CFD 공력 데이터베이스를 RBF/선형 응답면으로 만들어 비행 시뮬에서 조회
+    training_use: Build a CFD aerodynamic database as an RBF/linear response surface and query it in flight sims
 verification:
   - kind: unit
     path: run_capetest.sh
-    desc: testcape 기반 테스트 스크립트
+    desc: Test scripts based on testcape
 benchmark_method: []
 anti_patterns: []
 notes:
-  - 속도 수치 발표 없음. 계산 자체는 외부 CFD 솔버가 수행
+  - No speed figures published. The computation itself is done by external CFD solvers

@@ -1,16 +1,18 @@
-# 워프가 꽉 찼으면 shfl_down 5단계 리덕션 후 레인 0만 원자 연산, 아니면 그냥 원자 (`warp-shuffle-reduce-then-atomic`)
+# If the warp is full, 5-step shfl_down reduction then atomics only from lane 0; otherwise plain atomics (`warp-shuffle-reduce-then-atomic`)
 
-- 분류: `kernel-structure`
-- 병목: `instruction-throughput`, `memory-bandwidth`
-- 사용 저장소: 1개
+- Category: `kernel-structure`
+- Bottleneck: `instruction-throughput`, `memory-bandwidth`
+- Repositories: 1
 
-## 사례
+Also known as: If the warp is full, do a 5-step shfl_down reduction and then an atomic only on lane 0, otherwise just an atomic
+
+## Cases
 
 ### [taichi-dev/taichi](../../analyses/taichi-dev__taichi.md)
 
-- 근거: [taichi/runtime/llvm/runtime_module/runtime.cpp · DEFINE_REDUCTION (reduce_add_f32)](https://github.com/taichi-dev/taichi/blob/ba0e81dce559fb63a5958bf82feb1d00c55c02fe/taichi/runtime/llvm/runtime_module/runtime.cpp)
-- 학습에 쓰는 법: 같은 주소로 모이는 원자 연산을 워프당 1번으로 32배 줄임
-- 함정: 분기로 일부 레인만 활성이면 리덕션 생략(원자 32번) — 활성 마스크 검사가 정확성의 핵심
+- Evidence: [taichi/runtime/llvm/runtime_module/runtime.cpp · DEFINE_REDUCTION (reduce_add_f32)](https://github.com/taichi-dev/taichi/blob/ba0e81dce559fb63a5958bf82feb1d00c55c02fe/taichi/runtime/llvm/runtime_module/runtime.cpp)
+- Use in training: Cut atomic operations converging on the same address 32x to 1 per warp
+- Pitfalls: If only some lanes are active due to a branch the reduction is skipped (32 atomics) - the active-mask check is the key to correctness
 
 ```
 uint32_t mask = cuda_active_mask();

@@ -1,15 +1,17 @@
-# 이동평균 기준 비단조 Armijo 선탐색 + 필터 선탐색 (`nonmonotone-linesearch`)
+# Non-monotone Armijo line search against a moving average + filter line search (`nonmonotone-linesearch`)
 
-- 분류: `gradient-based`
-- 병목: `iteration-count`
-- 사용 저장소: 1개
+- Category: `gradient-based`
+- Bottleneck: `iteration-count`
+- Repositories: 1
 
-## 사례
+Also known as: Non-monotone Armijo line search on a moving-average criterion + filter line search
+
+## Cases
 
 ### [Simple-Robotics/aligator](../../analyses/Simple-Robotics__aligator.md)
 
-- 근거: [include/aligator/core/linesearch-nonmonotone.hpp · NonmonotoneLinesearch](https://github.com/Simple-Robotics/aligator/blob/124457545837ca2e7647a88e4e238bd7c11abc5f/include/aligator/core/linesearch-nonmonotone.hpp), [include/aligator/core/filter.txx · FilterTpl::run](https://github.com/Simple-Robotics/aligator/blob/124457545837ca2e7647a88e4e238bd7c11abc5f/include/aligator/core/filter.txx)
-- 학습에 쓰는 법: 잡음 있는 목적에서 엄격한 단조 감소를 요구하지 않아 스텝이 덜 잘려 수렴이 빨라진다
+- Evidence: [include/aligator/core/linesearch-nonmonotone.hpp · NonmonotoneLinesearch](https://github.com/Simple-Robotics/aligator/blob/124457545837ca2e7647a88e4e238bd7c11abc5f/include/aligator/core/linesearch-nonmonotone.hpp), [include/aligator/core/filter.txx · FilterTpl::run](https://github.com/Simple-Robotics/aligator/blob/124457545837ca2e7647a88e4e238bd7c11abc5f/include/aligator/core/filter.txx)
+- Use in training: Not requiring strict monotone decrease on noisy objectives means fewer clipped steps and faster convergence
 
 ```
 mov_avg = avg_eta * avg_weight * mov_avg + phi0;

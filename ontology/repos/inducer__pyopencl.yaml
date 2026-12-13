@@ -4,12 +4,12 @@ commit: 2a79474f598139298ddc29d08af71e86e8a62f34
 analyzed: 2026-12-12
 domains: [gpu-programming, compiler-dsl]
 relevance: partial
-summary: Python용 OpenCL 바인딩 + 템플릿 커널 생성(elementwise·reduction·scan·정렬). 소스·옵션·장치·포함 헤더 해시로 바이너리 캐시, 커널 인자 설정 코드를 생성·영속 캐시, 부동소수 방식 크기 빈 메모리 풀, 카운터 기반 Philox/Threefry 난수를 제공한다.
+summary: OpenCL bindings for Python + templated kernel generation (elementwise·reduction·scan·sort). Provides a binary cache keyed by hash of source·options·device·included headers, generated and persistently cached kernel-arg setup code, a memory pool with float-style size bins, and counter-based Philox/Threefry RNG.
 speed_claims: []
 techniques:
   - id: nvrtc-runtime-cache
     new: false
-    name: 런타임 컴파일 바이너리를 (소스, 옵션, 장치, 포함 헤더 md5)로 디스크 캐시
+    name: Disk-cache runtime-compiled binaries by (source, options, device, md5 of included headers)
     category: codegen
     bottlenecks: [recompilation]
     evidence:
@@ -22,11 +22,11 @@ techniques:
       update_checksum(checksum, str(get_device_cache_id(device)))
     effect: null
     pitfalls:
-      - "#include 헤더가 바뀌면 캐시가 낡으므로 의존 파일 md5까지 검사(get_dependencies)"
-    training_use: 보상·동역학 커널을 런타임 생성할 때 헤더 의존까지 키에 넣어 낡은 바이너리 방지
+      - "#include header changes make the cache stale, so md5 of dependency files is checked too (get_dependencies)"
+    training_use: When generating reward/dynamics kernels at runtime, include header dependencies in the key to avoid stale binaries
   - id: generated-arg-marshalling
     new: false
-    name: 커널 인자 설정·enqueue 파이썬 코드를 시그니처별로 생성해 영속 캐시(인자당 해석 오버헤드 제거)
+    name: Generate per-signature Python code for kernel arg setup/enqueue and cache it persistently (removes per-arg interpretation overhead)
     category: launch-sync
     bottlenecks: [python-overhead, launch-overhead]
     evidence:
@@ -35,10 +35,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 파이썬에서 작은 커널을 자주 부를 때 인자 마샬링을 특화 코드로 생성해 호출당 비용 감소
+    training_use: When calling small kernels often from Python, generate specialized arg-marshaling code to cut per-call cost
   - id: binned-memory-pool
     new: false
-    name: 크기를 지수+상위 비트(가수) 빈으로 나눠 해제 블록을 재사용하는 장치 메모리 풀
+    name: Device memory pool reusing freed blocks binned by exponent + top bits (mantissa) of size
     category: memory-layout
     bottlenecks: [memory-capacity, host-sync]
     evidence:
@@ -53,11 +53,11 @@ techniques:
       return (l << m_leading_bits_in_bin_id) | chopped;
     effect: null
     pitfalls:
-      - 빈 경계로 올림해 내부 단편화(최대 1/2^leading_bits)
-    training_use: 크기가 매번 바뀌는 임시 버퍼(가변 길이 에피소드)도 할당 API 호출 없이 재사용
+      - Rounding up to bin boundaries causes internal fragmentation (up to 1/2^leading_bits)
+    training_use: Reuse temp buffers whose size changes each time (variable-length episodes) without allocation API calls
   - id: counter-based-rng
     new: false
-    name: 카운터 기반 Philox/Threefry 난수(키+카운터, 상태 저장 없음)
+    name: Counter-based Philox/Threefry RNG (key + counter, no stored state)
     category: training-loop
     bottlenecks: [memory-bandwidth, correctness-risk]
     evidence:
@@ -68,11 +68,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - 카운터 관리(counter_max 넘김)를 호출자가 책임
-    training_use: 개체별 (시드, 스텝) 카운터로 난수를 만들어 RNG 상태 버퍼 없이 재현 가능한 병렬 리셋·잡음
+      - Caller is responsible for counter management (exceeding counter_max)
+    training_use: Generate randoms from per-entity (seed, step) counters for reproducible parallel resets/noise without RNG state buffers
   - id: template-dsl-backends
     new: false
-    name: 원소별·리덕션·스캔(세그먼트 포함) 커널을 Mako 템플릿으로 생성
+    name: Generate elementwise, reduction and scan (incl. segmented) kernels from Mako templates
     category: codegen
     bottlenecks: [developer-time]
     evidence:
@@ -85,12 +85,12 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 리턴 누적·GAE 같은 역방향 세그먼트 스캔을 범용 스캔 생성기로
+    training_use: Backward segmented scans like return accumulation/GAE via a generic scan generator
 verification:
   - kind: unit
     path: test
-    desc: pytest + CI(여러 OpenCL 구현, pocl 등)
+    desc: pytest + CI (multiple OpenCL implementations, pocl etc.)
 benchmark_method:
-  - pyopencl/characterize/performance.py 로 장치 지연·대역폭 특성 측정
+  - pyopencl/characterize/performance.py measures device latency and bandwidth characteristics
 anti_patterns: []
 notes: []

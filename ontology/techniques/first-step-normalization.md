@@ -1,17 +1,17 @@
-# 곡률 정보 없는 첫 스텝은 1//d/, 이후는 alpha=1 로 시작 (`first-step-normalization`)
+# First step without curvature info uses 1//d/, later steps start at alpha=1 (`first-step-normalization`)
 
-- 분류: `warm-start-continuation`
-- 병목: `iteration-count`, `wallclock-eval-cost`
-- 사용 저장소: 1개
+- Category: `warm-start-continuation`
+- Bottleneck: `iteration-count`, `wallclock-eval-cost`
+- Repositories: 1
 
-다른 이름: 곡률 정보 없는 첫 스텝은 1/|d|, 이후는 alpha=1 로 시작
+Also known as: Start with 1/|d| for the first step with no curvature information and alpha=1 afterward
 
-## 사례
+## Cases
 
 ### [PatWie/CppNumericalSolvers](../../analyses/PatWie__CppNumericalSolvers.md)
 
-- 근거: [include/cppoptlib/solver/lbfgs.h · Initial line-search step](https://github.com/PatWie/CppNumericalSolvers/blob/a675d14e43492a409bdd4df9621915f86afcbccd/include/cppoptlib/solver/lbfgs.h)
-- 학습에 쓰는 법: 스케일 모르는 첫 스텝은 정규화, 이후는 모델이 준 스케일을 믿어 평가 1회로 수락.
+- Evidence: [include/cppoptlib/solver/lbfgs.h · Initial line-search step](https://github.com/PatWie/CppNumericalSolvers/blob/a675d14e43492a409bdd4df9621915f86afcbccd/include/cppoptlib/solver/lbfgs.h)
+- Use in training: Normalize the first step whose scale is unknown, then trust the model-provided scale and accept with a single evaluation.
 
 ```
 // raw gradient direction has unknown scale so normalize the first trial

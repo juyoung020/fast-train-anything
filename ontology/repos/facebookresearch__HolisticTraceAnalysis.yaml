@@ -4,12 +4,12 @@ commit: 6bdc67c9cabf4ed73b380d50d7c1b04d5991b71a
 analyzed: 2026-12-12
 domains: [profiling, distributed-training, dev-tooling]
 relevance: core
-summary: Meta의 PyTorch 프로파일러(Kineto) 트레이스 분석기. 여러 랭크 트레이스를 pandas로 읽어 GPU 유휴 시간 분류(호스트 대기·커널 간 지연), 통신-계산 겹침 비율, 임계 경로(CPU 연산자→런치→커널 의존 그래프), 스트래글러 랭크, 자주 나오는 커널 열(융합 후보)을 계산한다.
+summary: Meta's PyTorch profiler (Kineto) trace analyzer. Reads multi-rank traces into pandas and computes GPU idle-time breakdown (host wait, inter-kernel delay), comm-compute overlap ratio, critical path (CPU op → launch → kernel dependency graph), straggler ranks and frequent kernel sequences (fusion candidates).
 speed_claims: []
 techniques:
   - id: gpu-idle-time-taxonomy
     new: false
-    name: GPU 유휴 시간을 호스트 대기·커널 간 지연·기타로 분류
+    name: Classify GPU idle time into host wait, inter-kernel delay and other
     category: diagnose
     bottlenecks: [gpu-idle, launch-overhead, host-sync, python-overhead]
     evidence:
@@ -19,36 +19,36 @@ techniques:
         symbol: BreakdownAnalysis._get_idle_time_for_kernels
     excerpt: |
       gpu_kernels_s["idle_interval"] = gpu_kernels_s["ts"] - gpu_kernels_s["prev_end_ts"]
-      # 런치 API 호출 시각이 직전 커널 종료보다 늦으면 CPU가 큐를 못 채운 것
+      # If the launch API call is later than the previous kernel end, the CPU failed to keep the queue fed
       is_host_wait = gpu_kernels_s["ts_runtime"] > gpu_kernels_s["prev_end_ts"]
-      # 간격이 임계값보다 짧으면 런치 오버헤드
+      # If the gap is below the threshold, it is launch overhead
       is_kernel_kernel_delay = ~is_host_wait & (gpu_kernels_s["idle_interval"] < consecutive_kernel_delay)
     effect: null
     pitfalls:
-      - 유휴 시간 = (마지막 커널 끝-첫 커널 시작) - 병합된 커널 구간 합. 여러 스트림 겹침은 병합해야 이중 계산을 피함
-      - 마지막 프로파일러 이터레이션은 잘려 있어 제외
-    training_use: RL 롤아웃 루프 트레이스에서 host_wait 비중이 크면 CUDA Graph·파이썬 제거, kernel_wait가 크면 커널 융합부터
+      - Idle time = (last kernel end - first kernel start) - sum of merged kernel intervals. Overlaps across streams must be merged to avoid double counting
+      - Last profiler iteration is truncated, so excluded
+    training_use: In RL rollout loop traces, large host_wait share → CUDA Graphs / remove Python; large kernel_wait → kernel fusion first
   - id: comm-comp-overlap-ratio
     new: false
-    name: 통신 커널 시간 중 계산과 겹친 비율을 누적 상태 스윕으로 계산
+    name: Compute the fraction of comm kernel time overlapped with compute via a cumulative-state sweep
     category: diagnose
     bottlenecks: [communication]
     evidence:
       - path: hta/analyzers/communication_analysis.py
         symbol: CommunicationAnalysis.get_comm_comp_overlap
     excerpt: |
-      # 통신 시작/끝 = +1/-1, 계산 시작/끝 = +2/-2, 누적합이 3인 구간 = 겹침
+      # comm start/end = +1/-1, compute start/end = +2/-2, intervals with cumulative sum 3 = overlap
       status_df["running"] = status_df["status"].cumsum()
       overlap = status_df[status_df["running"].eq(3)]
       return (shifted_overlap["time_y"] - shifted_overlap["time_x"]).sum() / (comm_kernels["end"] - comm_kernels["ts"]).sum()
     effect: null
     pitfalls:
-      - 같은 종류끼리는 먼저 merge_kernel_intervals로 합쳐야 누적합 코드(1/2/3)가 성립
-      - 커널 종류는 이름 패턴(nccl 등)으로 분류하므로 커스텀 통신 커널은 COMPUTATION으로 잘못 분류될 수 있음
-    training_use: DDP/FSDP 학습에서 겹침 비율이 낮으면 버킷 크기·prefetch·스트림 배치를 조정하는 근거
+      - Same-kind intervals must first be merged with merge_kernel_intervals for the cumulative codes (1/2/3) to hold
+      - Kernel kinds are classified by name pattern (nccl etc.), so custom comm kernels may be misclassified as COMPUTATION
+    training_use: In DDP/FSDP training, a low overlap ratio justifies tuning bucket size, prefetch and stream placement
   - id: trace-critical-path-attribution
     new: false
-    name: 트레이스로 CPU 연산자·런치·커널 의존 그래프를 만들고 최장 경로로 병목 종류 판정
+    name: Build a CPU op / launch / kernel dependency graph from traces and classify the bottleneck by the longest path
     category: diagnose
     bottlenecks: [launch-overhead, host-sync, communication, dataloader-stall]
     evidence:
@@ -60,28 +60,28 @@ techniques:
                  CPU_BOUND, GPU_COMPUTE_BOUND, GPU_COMMUNICATION_BOUND
     effect: null
     pitfalls:
-      - cudaEventSynchronize·cudaStreamWaitEvent 같은 동기화를 SYNC_DEPENDENCY 간선으로 넣지 않으면 경로가 틀림
-      - 0 가중치 런치 간선을 넣어야 이후 what-if 시뮬에서 인과가 유지됨(옵션)
-    training_use: "가장 오래 걸리는 커널이 아니라 '경로 위' 커널부터 최적화해야 스텝 시간이 준다"
+      - Path is wrong unless syncs like cudaEventSynchronize/cudaStreamWaitEvent are added as SYNC_DEPENDENCY edges
+      - Zero-weight launch edges must be added to keep causality for later what-if sims (optional)
+    training_use: "Optimize kernels 'on the path' first, not the longest-running kernel, to cut step time"
   - id: straggler-rank-detection
     new: false
-    name: 지배적 통신 커널의 시작 시각 편차로 느린 랭크 찾기
+    name: Find slow ranks from start-time deviation of the dominant comm kernel
     category: diagnose
     bottlenecks: [straggler, load-imbalance]
     evidence:
       - path: hta/analyzers/straggler.py
         symbol: _compute_normalized_start_time_of_significant_comm_kernels
     excerpt: |
-      # 1) 이터 평균의 1% 넘는 통신 커널만, 2) 스트림별 마지막 커널,
-      # 3) 랭크 간 표준편차가 가장 큰 스트림-커널 조합의 시작 시각을 지표로
+      # 1) only comm kernels over 1% of mean iteration time, 2) last kernel per stream,
+      # 3) use start time of the stream-kernel pair with the largest cross-rank stddev as the metric
       comm_op_ids = [sym_map[s] for s in sym_table if s.startswith("ncclKernel")]
     effect: null
     pitfalls:
-      - 블로킹 집합 통신은 모두 같은 시각에 끝난다는 가정. 늦게 시작한 랭크가 범인
-    training_use: 다중 GPU RL·LLM 학습에서 특정 랭크 데이터로더·열 스로틀 문제를 찾는 1차 지표
+      - Assumes blocking collectives all end at the same time; the rank that starts late is the culprit
+    training_use: First-line metric for finding per-rank dataloader or thermal throttling issues in multi-GPU RL/LLM training
   - id: kernel-sequence-mining
     new: false
-    name: 자주 반복되는 커널 열을 찾아 융합 후보로 표시
+    name: Find frequently repeated kernel sequences and mark them as fusion candidates
     category: diagnose
     bottlenecks: [launch-overhead, memory-roundtrip]
     evidence:
@@ -89,25 +89,25 @@ techniques:
         symbol: CudaKernelAnalysis.get_frequent_cuda_kernel_sequences
     effect: null
     pitfalls: []
-    training_use: 같은 작은 커널 열이 매 스텝 반복되면 Triton/torch.compile 융합이나 CUDA Graph 대상
+    training_use: Small kernel sequences repeated every step are targets for Triton/torch.compile fusion or CUDA Graphs
   - id: launch-delay-stats
     new: false
-    name: CPU 런치 API와 GPU 커널을 correlation id로 짝지어 런치 지연·짧은 커널 통계
+    name: Pair CPU launch APIs with GPU kernels by correlation id for launch-delay and short-kernel stats
     category: diagnose
     bottlenecks: [launch-overhead]
     evidence:
       - path: hta/analyzers/cuda_kernel_analysis.py
         symbol: CudaKernelAnalysis.cuda_kernel_launch_stats
     excerpt: |
-      # cudaLaunchKernel/ExC/MemcpyAsync/MemsetAsync 의 correlation 으로 GPU 이벤트와 조인
+      # join with GPU events via correlation of cudaLaunchKernel/ExC/MemcpyAsync/MemsetAsync
       runtime_cutoff: int = 50, launch_delay_cutoff: int = 100
     effect: null
     pitfalls:
-      - GPU 실행 시간보다 CPU 런치 시간이 긴 커널(runtime_cutoff 이하)이 많으면 런치 바운드
-    training_use: 작은 MLP 정책·환경 스텝 커널이 수 us라면 런치 바운드 여부를 이 통계로 확정
+      - Many kernels (below runtime_cutoff) whose CPU launch time exceeds GPU execution time means launch-bound
+    training_use: If small MLP policy/env step kernels take a few us, confirm launch-boundness with these stats
   - id: streaming-trace-parse
     new: false
-    name: 대형 JSON 트레이스를 C 백엔드 스트리밍 파서(ijson yajl2_c)와 랭크별 다중 프로세스로 읽기
+    name: Read large JSON traces with a C-backend streaming parser (ijson yajl2_c) and per-rank multiprocessing
     category: data-pipeline
     bottlenecks: [serialization, memory-capacity]
     evidence:
@@ -117,19 +117,19 @@ techniques:
         symbol: Trace.parse_traces (use_multiprocessing)
     effect: null
     pitfalls:
-      - ijson 백엔드가 yajl이 아니면 순수 파이썬이라 더 느려 json으로 되돌림
-    training_use: 긴 학습 프로파일(수 GB) 분석 도구를 만들 때 문자열 이름은 심볼 테이블 정수로 인코딩해 메모리 절감
+      - If the ijson backend is not yajl it is pure Python and slower, so falls back to json
+    training_use: When building analysis tools for long training profiles (several GB), encode string names as symbol-table integers to save memory
 verification:
   - kind: unit
     path: tests/
-    desc: H100·MI250·CPU 전용 등 실제 트레이스 json.gz 고정 데이터로 분석기 결과 검사
+    desc: Checks analyzer results against fixed real trace json.gz data (H100, MI250, CPU-only, etc.)
   - kind: other
     path: benchmarks/trace_load_benchmark.py
-    desc: 트레이스 로딩 속도 벤치
+    desc: Trace loading speed bench
 benchmark_method:
-  - 프로파일러 schedule(wait/warmup/active)로 몇 이터만 기록하고 마지막 이터는 잘림 때문에 제외
+  - Record only a few iterations with profiler schedule (wait/warmup/active), excluding the last iteration due to truncation
 anti_patterns:
-  - desc: "커널 시간 합으로 GPU 사용률을 계산(스트림 겹침을 이중 계산). 구간 병합 후 계산해야 함"
+  - desc: "Computes GPU utilization as a sum of kernel times (double counts stream overlap). Must compute after merging intervals"
     evidence: hta/analyzers/breakdown_analysis.py
 notes:
-  - 분석 지표 자체가 기법이며, 학습 스크립트에 torch.profiler 트레이스만 남기면 그대로 적용 가능
+  - The analysis metrics themselves are the technique; applicable as-is once the training script emits torch.profiler traces

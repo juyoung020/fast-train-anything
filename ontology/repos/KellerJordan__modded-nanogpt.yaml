@@ -4,24 +4,24 @@ commit: 4ea6b937337a4889b8cfe3f38a93d120048d8f71
 analyzed: 2026-12-12
 domains: [llm-training, dl-optimizer, gpu-kernels, distributed-training]
 relevance: core
-summary: 8xH100에서 FineWeb 검증 손실 3.28 도달 시간을 겨루는 NanoGPT 스피드런. Muon/ANVIL(직교화 모멘텀), 대칭 Gram 행렬 Triton 커널, 전 GEMM FP8 지연 스케일링, 로짓 없는 FP8 융합 CE, 학습 스텝·옵티마이저 전체 CUDA Graph, 핀 메모리 링, 명시적 통신 스케줄을 기록별 README와 함께 보여 준다.
+summary: NanoGPT speedrun competing on time to reach FineWeb val loss 3.28 on 8xH100. Shows Muon/ANVIL (orthogonalized momentum), a symmetric Gram matrix Triton kernel, FP8 delayed scaling for all GEMMs, logit-free FP8 fused CE, CUDA Graphs for the whole training step and optimizer, a pinned memory ring and explicit communication scheduling, with a README per record.
 speed_claims:
   - quote: "Under 40 seconds on 8xH100 (the llm.c GPT-2 replication needed 45 minutes)"
     source: README.md
     hardware: 8x H100
     precision: mixed
-    scale: "GPT-2 124M급, FineWeb val loss 3.28 목표"
-    step_definition: "목표 검증 손실 도달까지 벽시계 시간(컴파일·워밍업 제외)"
+    scale: "GPT-2 124M class, FineWeb val loss 3.28 target"
+    step_definition: "wall clock to reach target val loss (excluding compile and warmup)"
     value: 40
     unit: seconds-to-target
     normalized: null
-    caveats: ["llm.c 45분과 비교 — 아키텍처·옵티마이저·데이터 순서 변경을 모두 포함한 알고리즘+시스템 개선"]
+    caveats: ["vs llm.c 45 min — algorithm+system improvements including architecture, optimizer and data-order changes"]
   - quote: "under 330M tokens (the llm.c GPT-2 replication needed 10B)"
     source: README.md
     hardware: 8x H100
     precision: mixed
     scale: "FineWeb val loss 3.28"
-    step_definition: "목표 손실 도달까지 학습 토큰 수"
+    step_definition: "training tokens to reach target loss"
     value: 330000000
     unit: tokens-to-target
     normalized: null
@@ -29,7 +29,7 @@ speed_claims:
 techniques:
   - id: newton-schulz-orthogonalized-update
     new: false
-    name: 2D 가중치의 모멘텀을 Newton-Schulz/Polar Express 다항식 반복으로 직교화해 갱신(Muon→ANVIL), 같은 모양 행렬은 뱅크로 묶어 배치 처리
+    name: Update 2D weights by orthogonalizing momentum with Newton-Schulz/Polar Express polynomial iteration (Muon→ANVIL); same-shape matrices grouped into banks for batched processing
     category: optimizer-design
     bottlenecks: [sample-efficiency, iteration-count]
     evidence:
@@ -40,14 +40,14 @@ techniques:
       ANVIL_MAPS = [
           (3.923798038567, -6.095026865488, 3.905234618423),
           (3.278126713798, -3.328923386476, 0.989127286973), ... ]
-    effect: {claim: "Muon 도입 등으로 45분 → 40초 경로의 핵심(토큰 10B → 330M)", source: README.md, conditions: "다른 기법과 합산 효과"}
+    effect: {claim: "core of the 45 min → 40 s path with Muon etc. (10B → 330M tokens)", source: README.md, conditions: "combined effect with other techniques"}
     pitfalls:
-      - "임베딩·lm_head·스칼라는 Adam으로 따로(행렬 파라미터만 직교화)."
-      - "계수는 실행마다 재도출한 값 — 다른 모델 크기엔 그대로 옮기기 어렵다."
-    training_use: "RL 정책·가치망의 은닉 행렬에도 적용 가능한 표본 효율형 옵티마이저. 같은 shape끼리 bmm 배치."
+      - "embeddings, lm_head and scalars use Adam separately (only matrix params orthogonalized)."
+      - "coefficients re-derived per run — hard to transfer as-is to other model sizes."
+    training_use: "Sample-efficient optimizer also applicable to hidden matrices of RL policy/value nets. bmm-batch same shapes."
   - id: symmetric-gram-half-compute
     new: false
-    name: X·Xᵀ 같은 대칭 출력은 대각선 위 타일만 계산하고 레지스터 타일을 전치 저장으로 아래 삼각형 채움(GEMM 일 절반)
+    name: For symmetric outputs like X·Xᵀ compute only tiles above the diagonal and fill the lower triangle by storing register tiles transposed (half the GEMM work)
     category: tensor-cores
     bottlenecks: [compute-bound]
     evidence:
@@ -61,11 +61,11 @@ techniques:
       tl.store(c_ptrs, output, mask=c_mask)
       tl.store(c_ptrs_t, output.T, mask=c_mask_t)   # mirrored
     effect: null
-    pitfalls: ["타일 설정은 H100 오토튠 결과를 K별로 하드코딩(K=768 → 128x128x64, stages 4, warps 8)."]
-    training_use: "Gram 행렬·공분산·Shampoo/SOAP 전처리기처럼 대칭 곱이 핫패스면 절반만 계산."
+    pitfalls: ["tile configs hardcode H100 autotune results per K (K=768 → 128x128x64, stages 4, warps 8)."]
+    training_use: "When symmetric products are the hot path (Gram matrices, covariance, Shampoo/SOAP preconditioners), compute only half."
   - id: l2-tile-rasterization-swizzle
     new: false
-    name: 프로그램 id를 GROUP_SIZE_M 묶음 순서로 재배치(tl.swizzle2d)해 같은 A 행 타일을 연속 블록이 공유, L2 적중률 향상
+    name: Remap program ids in GROUP_SIZE_M group order (tl.swizzle2d) so consecutive blocks share the same A row tile, raising L2 hit rate
     category: cache-blocking
     bottlenecks: [cache-miss, memory-bandwidth]
     evidence:
@@ -75,10 +75,10 @@ techniques:
       pid_m, pid_n = tl.swizzle2d(pid_m, pid_n, num_pid_m, num_pid_n, GROUP_SIZE_M)
     effect: null
     pitfalls: []
-    training_use: "직접 쓰는 Triton GEMM은 항상 그룹 순서 타일 매핑부터."
+    training_use: "Hand-written Triton GEMMs should always start with group-ordered tile mapping."
   - id: fp8-delayed-scaling
     new: false
-    name: 텐서별 FP32 스케일 — 활성은 직전 스텝 amax(에필로그 atomic_max로 기록), 입력·기울기는 정적 2의 거듭제곱, 가중치는 12% 여유
+    name: Per-tensor FP32 scales — activations use the previous step's amax (recorded via atomic_max in the epilogue), inputs/grads static powers of 2, weights 12% headroom
     category: low-precision-training
     bottlenecks: [compute-bound, memory-bandwidth, numerical-drift]
     evidence:
@@ -91,24 +91,24 @@ techniques:
       q0 = tl.maximum(tl.minimum(c0f * inv_dpre_scale, 57344.0), -57344.0).to(tl.float8e5)
     effect: null
     pitfalls:
-      - "e4m3fn 오버플로는 inf가 아니라 NaN — FP8 캐스트 전 반드시 clamp(448/57344)."
-      - "기울기 GEMM은 use_fast_accum=False(아니면 NaN)."
-    training_use: "H100급에서 MLP·QKV GEMM을 FP8로. 정방향은 e4m3, 역방향 기울기는 e5m2."
+      - "e4m3fn overflow is NaN not inf — always clamp (448/57344) before FP8 cast."
+      - "gradient GEMMs use use_fast_accum=False (else NaN)."
+    training_use: "Run MLP/QKV GEMMs in FP8 on H100-class GPUs. e4m3 forward, e5m2 for backward gradients."
   - id: epilogue-quantize-dual-layout
     new: false
-    name: 다음 GEMM이 필요로 하는 FP8 피연산자(행 우선 + 전치)를 레지스터에 타일이 있을 때 에필로그에서 바로 써서 별도 양자화·전치 패스 제거
+    name: Write the FP8 operands the next GEMM needs (row-major + transposed) directly in the epilogue while tiles are in registers, removing separate quantize/transpose passes
     category: kernel-fusion
     bottlenecks: [memory-roundtrip, memory-bandwidth]
     evidence:
       - path: track_1_short/perf/kernels/mlp.py
         symbol: "linear_relu_square_kernel (EMIT_F8, EMIT_T constexpr)"
     excerpt: null
-    effect: {claim: "별도 전치 패스는 대역폭 최적이어도 실행당 +10.7 s 측정", source: track_1_short/perf/kernels/mlp.py, conditions: "8xH100 스피드런 1회"}
-    pitfalls: ["constexpr 플래그로 안 쓰는 에필로그를 죽은 코드로 제거해야 레지스터 압력이 안 늘어난다."]
-    training_use: "저정밀 학습에서 양자화·전치는 독립 커널로 두지 말고 생산자 GEMM 에필로그에 붙인다."
+    effect: {claim: "a separate transpose pass measured +10.7 s per run even when bandwidth-optimal", source: track_1_short/perf/kernels/mlp.py, conditions: "one 8xH100 speedrun"}
+    pitfalls: ["unused epilogues must be dead-code-eliminated via constexpr flags to avoid raising register pressure."]
+    training_use: "In low-precision training, attach quantization/transposition to the producer GEMM epilogue instead of standalone kernels."
   - id: fused-cross-entropy
     new: false
-    name: lm_head를 FP8로 계산해 e4m3 로짓을 쓰고, NVRTC CUDA 커널 1개가 softcap·MTP 손실과 e5m2 로짓 기울기를 한 패스로
+    name: Compute lm_head in FP8 writing e4m3 logits; one NVRTC CUDA kernel does softcap, MTP loss and e5m2 logit gradients in one pass
     category: kernel-fusion
     bottlenecks: [memory-roundtrip, activation-memory]
     evidence:
@@ -117,26 +117,26 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "sigmoid 캐시는 fp16 — bf16은 1-σ를 0으로 반올림."
-      - "softcap 상한 A로 고정 최대값 LSE를 써 온라인 최대 생략(softcap이 상한을 보장할 때만)."
-    training_use: "큰 출력층 손실은 로짓을 남기지 않는 단일 패스 커널로."
+      - "sigmoid cache is fp16 — bf16 rounds 1-σ to 0."
+      - "use a fixed-max LSE from the softcap bound A to skip the online max (only when softcap guarantees the bound)."
+    training_use: "Large output-layer losses as single-pass kernels that keep no logits."
   - id: cuda-graph-capture
     new: false
-    name: 학습 스텝 정방향·역방향·옵티마이저·FP8 가중치 갱신을 shape 키별 CUDA Graph로 캡처·재생
+    name: Capture/replay training step forward, backward, optimizer and FP8 weight updates as CUDA Graphs keyed by shape
     category: launch-sync
     bottlenecks: [launch-overhead, python-overhead, host-sync, gpu-idle]
     evidence:
       - path: track_1_short/perf/cuda_graphs/step_graphs.py
         symbol: StepGraphs
     excerpt: null
-    effect: {claim: "그래프들로 실행당 약 3.0 s 절약", source: track_1_short/perf/cuda_graphs/step_graphs.py, conditions: "record #360"}
+    effect: {claim: "graphs save about 3.0 s per run", source: track_1_short/perf/cuda_graphs/step_graphs.py, conditions: "record #360"}
     pitfalls:
-      - "캡처는 워밍업에서만, 두 번째 방문에 eager 손실과 비교하는 자기검사 후 seal()."
-      - "AccumulateGrad가 돌지 않으므로 p.grad를 직접 연결해야 한다."
-    training_use: "RL 업데이트·롤아웃처럼 작은 커널 수천 개를 내는 스텝은 그래프로 묶어 호스트 앞서가기."
+      - "capture only during warmup; seal() after a self-check comparing against eager loss on the second visit."
+      - "AccumulateGrad does not run, so p.grad must be wired directly."
+    training_use: "Bundle steps that launch thousands of small kernels (RL updates, rollouts) into graphs so the host runs ahead."
   - id: graph-address-census
     new: false
-    name: CUDA Graph가 구운 모든 텐서의 data_ptr·shape를 리셋 전후로 조사해 재바인딩(p.data=...)을 단언으로 차단
+    name: Inspect data_ptr and shape of every tensor baked into CUDA Graphs before and after reset and assert against rebinding (p.data=...)
     category: verification
     bottlenecks: [correctness-risk]
     evidence:
@@ -148,11 +148,11 @@ techniques:
       moved = {role: (before[role], after.get(role)) for role in before if after.get(role) != before[role]}
       assert not moved, f"rebound or reshaped across the reset (a graph baked them): {moved}"
     effect: null
-    pitfalls: ["재바인딩하면 그래프가 해제된 메모리를 조용히 읽고 쓴다."]
-    training_use: "그래프 캡처를 쓰는 학습·환경 리셋 코드는 제자리 쓰기만 하도록 주소 조사로 강제."
+    pitfalls: ["rebinding makes the graph silently read and write freed memory."]
+    training_use: "Force training/env-reset code using graph capture to write only in place via address inspection."
   - id: pinned-ring-async-h2d
     new: false
-    name: 페이지 고정 호스트 슬롯 16개 링 + 슬롯별 이벤트로 배치 H2D를 진짜 비동기 DMA로
+    name: Ring of 16 page-locked host slots + per-slot events make batch H2D truly async DMA
     category: data-pipeline
     bottlenecks: [pcie-transfer, host-sync, dataloader-stall, gpu-idle]
     evidence:
@@ -160,11 +160,11 @@ techniques:
         symbol: PinnedSlot / PINNED_BATCH_SLOTS
     excerpt: null
     effect: null
-    pitfalls: ["pageable 텐서의 non_blocking=True 는 드라이버 스테이징 때문에 호스트가 막힌다."]
-    training_use: "그래프로 호스트가 앞서 달릴 때 남는 호스트 정지는 곧 스텝 시간 — 입력은 핀 링으로."
+    pitfalls: ["non_blocking=True on pageable tensors blocks the host due to driver staging."]
+    training_use: "When graphs let the host run ahead, any remaining host stall is step time — feed inputs via a pinned ring."
   - id: optimizer-comm-schedule-overlap
     new: false
-    name: 옵티마이저 step 안에서 뱅크별 reduce_scatter → 갱신 → all_gather 순서를 명시적으로 짜고 희소 행 교환을 그 사이에 끼워 통신 겹침
+    name: Explicitly order per-bank reduce_scatter → update → all_gather inside the optimizer step and interleave sparse row exchanges to overlap communication
     category: communication-overlap
     bottlenecks: [communication]
     evidence:
@@ -175,10 +175,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: "분산 Muon/샤드 옵티마이저는 통신 순서를 직접 정해 계산 뒤에 숨긴다."
+    training_use: "Distributed Muon/sharded optimizers set communication order explicitly to hide it behind compute."
   - id: torch-compile-fullgraph
     new: false
-    name: torch.compile(fullgraph=True, dynamic=False)로 그래프 끊김·동적 shape 재컴파일 금지
+    name: torch.compile(fullgraph=True, dynamic=False) forbids graph breaks and dynamic-shape recompiles
     category: jit-compilation
     bottlenecks: [python-overhead, recompilation]
     evidence:
@@ -186,11 +186,11 @@ techniques:
         symbol: main (torch.compile(model, dynamic=False, fullgraph=True))
     excerpt: null
     effect: null
-    pitfalls: ["coordinate_descent_tuning 은 컴파일 30분이라 금지(train_gpt.py 주석)."]
-    training_use: "고정 shape 학습 스텝은 fullgraph로 묶어 그래프 끊김을 에러로 드러낸다."
+    pitfalls: ["coordinate_descent_tuning banned because compile takes 30 min (train_gpt.py comment)."]
+    training_use: "Wrap fixed-shape training steps in fullgraph so graph breaks surface as errors."
   - id: batch-seqlen-schedule
     new: false
-    name: 배치 크기·최대 시퀀스 길이·어텐션 창을 학습 진행에 따라 키우는 스케줄
+    name: Schedule that grows batch size, max sequence length and attention window as training progresses
     category: training-loop
     bottlenecks: [sample-efficiency]
     evidence:
@@ -200,23 +200,23 @@ techniques:
         symbol: README
     excerpt: null
     effect: null
-    pitfalls: ["shape가 바뀔 때마다 그래프·컴파일 키가 늘어난다 — 단계 수를 적게."]
-    training_use: "초반엔 작은 배치·짧은 문맥으로 스텝을 많이, 후반에 키워 기울기 잡음을 줄인다."
+    pitfalls: ["each shape change adds graph/compile keys — keep stages few."]
+    training_use: "Many steps with small batches and short context early, grow later to reduce gradient noise."
 verification:
   - kind: other
     path: track_1_short/perf/cuda_graphs/step_graphs.py
-    desc: 그래프 두 번째 방문 때 eager 정방향 손실과 비교하는 자기검사
+    desc: self-check comparing against eager forward loss on the graph's second visit
   - kind: other
     path: records/track_1_short/
-    desc: 기록마다 여러 시드 로그·statistics.md로 목표 손실 도달의 통계적 유의성 제시
+    desc: each record presents statistical significance of reaching the target loss via multi-seed logs and statistics.md
 benchmark_method:
-  - "목표 검증 손실(3.28) 도달 벽시계 시간, 컴파일·워밍업은 시간 밖, 기록마다 로그 첨부."
-  - "새 기록은 여러 번 실행해 평균 손실이 목표 아래임을 통계로 보인다(records/*/statistics.md)."
+  - "wall clock to reach target val loss (3.28), compile and warmup outside the timer, logs attached per record."
+  - "new records run multiple times to show statistically that mean loss is below target (records/*/statistics.md)."
 anti_patterns:
-  - desc: "inductor coordinate_descent_tuning — 컴파일 30분이라 기록에서 금지"
+  - desc: "inductor coordinate_descent_tuning — banned in records because compile takes 30 min"
     evidence: train_gpt.py
-  - desc: "독립 전치 커널(대역폭 최적이어도 +10.7 s)"
+  - desc: "standalone transpose kernel (+10.7 s even when bandwidth-optimal)"
     evidence: track_1_short/perf/kernels/mlp.py
 notes:
-  - "track_3_optimization 은 아키텍처·데이터·배치 고정, 스텝 수 최소화 트랙(옵티마이저 비교용)."
-  - "모든 perf 모듈 docstring이 '무엇을 대체·왜 빠름·불변식·출처' 형식 — 최적화 문서화 모범."
+  - "track_3_optimization fixes architecture, data and batch and minimizes step count (for optimizer comparison)."
+  - "every perf module docstring follows 'what it replaces, why faster, invariants, source' — a model for documenting optimizations."

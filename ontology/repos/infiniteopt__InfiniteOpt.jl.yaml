@@ -4,12 +4,12 @@ commit: 127d68e7384cced3791371d5c44662a9b806eba8
 analyzed: 2026-12-12
 domains: [math-optimization, optimal-control, compiler-dsl]
 relevance: partial
-summary: 무한 차원(시간·공간·불확실성 파라미터) 최적화를 JuMP 위에서 모델링하고 지지점(support) 기반 전사(transcription)로 유한 NLP로 바꾸는 Julia 패키지. MPC 재풀이용 지속 백엔드·파라미터 갱신·웜스타트와 ExaModels GPU 백엔드 연결을 제공.
+summary: Julia package modeling infinite-dimensional (time·space·uncertainty parameter) optimization on JuMP and turning it into a finite NLP via support-based transcription. Provides a persistent backend for MPC re-solves, parameter updates, warm starts and an ExaModels GPU backend hookup.
 speed_claims: []
 techniques:
   - id: persistent-backend-parameter-update
     new: false
-    name: 재풀이 시 모델·솔버를 재구성하지 않고 MOI.Parameter 값만 갱신(지속 백엔드)
+    name: On re-solve, update only MOI.Parameter values without rebuilding model/solver (persistent backend)
     category: warm-start-continuation
     bottlenecks: [wallclock-eval-cost, recompilation]
     evidence:
@@ -22,15 +22,15 @@ techniques:
       if data.update_parameter_functions
           jump_pref = JuMP.@variable(backend.model, base_name = p_name, set = MOI.Parameter(p_value))
       else
-          jump_pref = p_value      # 갱신 안 할 거면 상수로 박아 변수 수를 줄임
+          jump_pref = p_value      # if not updating, bake in as a constant to reduce variable count
       end
     effect: null
     pitfalls:
-      - "update_parameter_functions=false 면 파라미터 함수가 상수로 박혀 재풀이 때 바꿀 수 없다(대신 모델이 작다)."
-    training_use: "학습 중 반복 호출하는 MPC·궤적 최적화는 초기상태·목표를 파라미터로 두고 모델을 한 번만 만든다(빌드 비용 제거)."
+      - "With update_parameter_functions=false, parameter functions are baked in as constants and cannot change on re-solve (but the model is smaller)."
+    training_use: "For MPC/trajectory optimization called repeatedly during training, make initial state and goal parameters and build the model once (removes build cost)."
   - id: solver-warm-start
     new: false
-    name: 이전 해를 다음 풀이 시작값으로(warmstart_backend_start_values)
+    name: Use the previous solution as the next solve start (warmstart_backend_start_values)
     category: warm-start-continuation
     bottlenecks: [iteration-count]
     evidence:
@@ -38,11 +38,11 @@ techniques:
         symbol: "warmstart_backend_start_values(backend::JuMPBackend)"
     effect: null
     pitfalls:
-      - "모델을 고치기 전에 호출해야 한다(docstring 예시 'call before making model updates')."
-    training_use: "연속된 RL 스텝·에피소드에서 궤적 최적화 해를 이어 받아 반복 수를 줄인다."
+      - "Must be called before modifying the model (docstring example 'call before making model updates')."
+    training_use: "Carry trajectory optimization solutions across consecutive RL steps/episodes to cut iterations."
   - id: structure-exploiting-gpu-modeler
     new: false
-    name: 반복되는 지지점 구조를 ExaModels 로 넘겨 모델·AD 시간 단축, MadNLPGPU 로 GPU 풀이
+    name: Pass repeated support-point structure to ExaModels to cut model/AD time, solve on GPU with MadNLPGPU
     category: problem-structure
     bottlenecks: [wallclock-eval-cost, python-overhead]
     evidence:
@@ -50,11 +50,11 @@ techniques:
         symbol: "Re-solves with InfiniteExaModels.jl (ExaTranscriptionBackend, CUDABackend)"
     effect: null
     pitfalls:
-      - "GPU 경로는 CUDA NVIDIA 한정(문서)."
-    training_use: "시간 이산화로 같은 식이 N 번 반복되는 문제는 일반 JuMP 표현 대신 반복 패턴을 아는 모델러(SIMD 식 평가)로 AD 비용을 줄인다."
+      - "GPU path is CUDA NVIDIA only (docs)."
+    training_use: "For problems where time discretization repeats the same expression N times, use a modeler aware of the repeat pattern (SIMD expression eval) instead of generic JuMP to cut AD cost."
   - id: fixed-capacity-buffers
     new: false
-    name: 전사 시 지지점 수만큼 배열·사전 크기 미리 확보(sizehint!, undef 배열, @inbounds)
+    name: Preallocate arrays/dicts to the number of supports during transcription (sizehint!, undef arrays, @inbounds)
     category: memory-layout
     bottlenecks: [memory-roundtrip]
     evidence:
@@ -62,12 +62,12 @@ techniques:
         symbol: "_transcribe_infinite_variable (sizehint!(Dict...), @inbounds vrefs[var_idx...])"
     effect: null
     pitfalls: []
-    training_use: "큰 이산화 문제 구축 시 컨테이너 재할당 방지."
+    training_use: "Avoid container reallocation when building large discretized problems."
 verification:
   - kind: unit
     path: test
-    desc: 파라미터·변수·측도·전사별 Julia 테스트, 문서 jldoctest
+    desc: Julia tests per parameter/variable/measure/transcription, jldoctest in docs
 benchmark_method: []
 anti_patterns: []
 notes:
-  - "속도 수치 주장 없음. 측도(적분·기댓값)는 MeasureToolbox 에서 구적 지지점으로 전개."
+  - "No speed claims. Measures (integrals·expectations) are expanded into quadrature supports in MeasureToolbox."

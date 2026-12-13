@@ -4,12 +4,12 @@ commit: 9c51f9676e59478f8d105114d60a11dbe1fabaf5
 analyzed: 2026-12-12
 domains: [robotics, dev-tooling]
 relevance: none
-summary: 로봇 프로그램을 계층 상태기계로 표현·실행하는 도구(GUI 포함). 동시 상태를 스레드로 실행하고 실행 이력을 큐+단일 소비자 스레드로 기록한다. 학습·시뮬 고속화와는 무관.
+summary: Tool (with GUI) for representing and executing robot programs as hierarchical state machines. Runs concurrent states in threads and records execution history via a queue + single consumer thread. Unrelated to training/sim speedup.
 speed_claims: []
 techniques:
   - id: single-consumer-history-queue
     new: false
-    name: 실행 이력 항목을 무한 큐에 넣고 소비자 스레드 하나가 플러그인·파일 기록을 처리
+    name: Push execution history items into an unbounded queue; a single consumer thread handles plugin and file writes
     category: postprocessing-reduction
     bottlenecks: [postprocessing-cost, lock-contention, tail-latency]
     evidence:
@@ -20,13 +20,13 @@ techniques:
       # The advantage it that the consumer authors don't have to care about threading
     effect: null
     pitfalls:
-      - "무한 큐라 소비가 느리면 메모리 증가"
-    training_use: 학습 루프의 로깅·체크포인트 기록을 큐와 별도 스레드로 빼 스텝 지연을 막는다.
+      - "Unbounded queue grows memory if consumption is slow"
+    training_use: Move training-loop logging/checkpoint writes to a queue and separate thread to avoid step latency.
 verification:
   - kind: other
     path: tests/performance/core_performance.py
-    desc: 코어·GUI 성능 테스트 스크립트
+    desc: Core and GUI performance test scripts
 benchmark_method: []
 anti_patterns: []
 notes:
-  - "상태기계 실행 엔진이라 수치 계산 핫루프 없음"
+  - "State machine execution engine, so no numeric hot loops"

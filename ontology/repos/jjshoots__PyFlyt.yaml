@@ -4,17 +4,17 @@ commit: 0b99e281aeb12a0ac070c1db89335f6ba06d65a6
 analyzed: 2026-12-12
 domains: [drone, rl-env, flight-dynamics]
 relevance: partial
-summary: PyBullet(CPU) 위에 쿼드로터·고정익·로켓 UAV와 Gymnasium/PettingZoo 환경을 얹은 RL용 시뮬레이터. 기체별 파이썬 루프 구조이며 핫 수식 일부만 numba njit, 다중 기체 교전 판정은 n×n 브로드캐스트로 계산한다.
+summary: RL simulator layering quadrotor, fixed-wing and rocket UAVs plus Gymnasium/PettingZoo envs on PyBullet (CPU). Per-vehicle Python loops with only some hot formulas in numba njit; multi-vehicle engagement checks computed via n x n broadcasting.
 speed_claims: []
 techniques:
   - id: multirate-subsampled-update
     new: false
-    name: 물리 주기를 제어·카메라 주기의 정수배로 강제하고 나머지 스텝은 건너뜀
+    name: Force the physics rate to be an integer multiple of control/camera rates and skip the remaining steps
     category: training-loop
     bottlenecks: [python-overhead, wallclock-eval-cost]
     evidence:
       - path: PyFlyt/core/aviary.py
-        symbol: Aviary.reset (updates_per_step, all_ratios 검사)
+        symbol: Aviary.reset (updates_per_step, all_ratios check)
       - path: PyFlyt/core/drones/quadx.py
         symbol: QuadX.update_control (physics_step % physics_control_ratio), update_last (physics_camera_ratio)
     excerpt: |
@@ -24,12 +24,12 @@ techniques:
           return
     effect: null
     pitfalls:
-      - 비율이 정수가 아니면 assert/예외 — 설정 단계에서 막음
-      - 에이전트 한 스텝 = 가장 느린 제어기 한 주기
-    training_use: 정책 주기(예 30 Hz)와 물리 주기(240 Hz)를 정수 배로 묶어 env.step 한 번에 하위 물리 스텝을 몰아 돌리고 제어·렌더는 필요한 스텝에서만
+      - Non-integer ratios raise assert/exception, caught at setup time
+      - One agent step = one period of the slowest controller
+    training_use: Tie the policy rate (e.g. 30 Hz) and physics rate (240 Hz) by an integer multiple so one env.step runs the physics substeps in bulk, with control and rendering only on the steps that need them
   - id: lazy-auxiliary-compute
     new: false
-    name: 카메라 렌더·RTF 표시는 해당 주기·렌더 모드일 때만
+    name: Camera rendering and RTF display only at their rate and in render mode
     category: kernel-structure
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -41,10 +41,10 @@ techniques:
       if self.use_camera and (physics_step % self.physics_camera_ratio == 0):
     effect: null
     pitfalls: []
-    training_use: 학습 중에는 렌더·디버그 출력 경로를 완전히 끄고, 관측에 필요한 센서만 그 주기로 계산
+    training_use: During training fully disable rendering and debug-output paths, and compute only the sensors needed for observations at their rate
   - id: numba-njit-hot-helpers
     new: false
-    name: 작은 핫 수식(추력·토크, 회전행렬)만 numba njit 정적 함수로 분리
+    name: Split only small hot formulas (thrust/torque, rotation matrix) into numba njit static functions
     category: jit-compilation
     bottlenecks: [python-overhead]
     evidence:
@@ -62,12 +62,12 @@ techniques:
       def _jitted_compute_thrust_torque(rotation, throttle, max_rpm, ...):
     effect: null
     pitfalls:
-      - "[..., 0] 을 squeeze 대신 쓰는 등 numba 호환 문법 제약"
-      - 함수 바깥 루프(기체별 applyExternalForce 호출)는 여전히 파이썬이라 이득 제한(추정)
-    training_use: CPU 환경에서 순수 numpy 수식만 njit 으로 감싸 파이썬 오버헤드를 줄이는 최소 침습 방법
+      - "numba-compatible syntax constraints, e.g. using [..., 0] instead of squeeze"
+      - Loops outside the function (per-vehicle applyExternalForce calls) remain Python, limiting the gain (estimate)
+    training_use: Minimally invasive way to cut Python overhead in CPU envs by wrapping only pure numpy formulas in njit
   - id: pairwise-broadcast-interactions
     new: false
-    name: 다중 에이전트 상호 판정(거리·각도·명중)을 [n,n] 브로드캐스트 한 번으로
+    name: Multi-agent mutual checks (distance, angle, hit) in a single [n,n] broadcast
     category: vectorization
     bottlenecks: [python-overhead, algorithmic-complexity]
     evidence:
@@ -80,23 +80,23 @@ techniques:
       current_hits = in_cone & in_range & chasing
     effect: null
     pitfalls:
-      - 대각선에 NaN(자기 자신과 거리 0) — 코드 주석이 하류 전파 경고
-    training_use: 공중전·군집 보상에서 에이전트 쌍 루프 대신 [n,n] 텐서로 조준 원뿔·사거리·추격 판정
+      - NaN on the diagonal (distance 0 to self); code comment warns of downstream propagation
+    training_use: For dogfight/swarm rewards, compute aim cone, range and pursuit checks with [n,n] tensors instead of agent-pair loops
 verification:
   - kind: unit
     path: tests/test_gym_envs.py
-    desc: 모든 Gymnasium 환경 생성·스텝 스모크 테스트(gymnasium env checker)
+    desc: Smoke test creating and stepping every Gymnasium env (gymnasium env checker)
   - kind: unit
     path: tests/test_pz_envs.py
-    desc: PettingZoo 병렬 환경 API 테스트
+    desc: PettingZoo parallel env API test
 benchmark_method: []
 anti_patterns:
-  - desc: 240 Hz 물리 스텝마다 기체별 리스트 컴프리헨션 4번 + getContactPoints 결과를 파이썬 for 로 contact_array 에 기록
+  - desc: Every 240 Hz physics step does 4 per-vehicle list comprehensions plus a Python for loop writing getContactPoints results into contact_array
     evidence: PyFlyt/core/aviary.py Aviary.step
-  - desc: 모터마다 applyExternalForce/applyExternalTorque 를 개별 호출(PyBullet API 왕복)
+  - desc: applyExternalForce/applyExternalTorque called individually per motor (PyBullet API round trips)
     evidence: PyFlyt/core/abstractions/motors.py Motors.physics_update
-  - desc: 핫패스에 np.all 범위 assert 를 매 호출 실행
+  - desc: np.all range asserts run on every call in the hot path
     evidence: PyFlyt/core/abstractions/motors.py Motors.physics_update, lifting_surfaces.py LiftingSurfaces.physics_update
 notes:
-  - 처리량 수치 발표 없음. 추정 - 기체당 수천~수만 스텝/s 수준의 CPU 파이썬 루프 계열(gym-pybullet-drones 와 동류)
-  - physics_hz 기본 240 이며 바꾸면 PyBullet 물리 오류 경고
+  - No throughput numbers published. Estimate - CPU Python-loop class at thousands to tens of thousands of steps/s per vehicle (same family as gym-pybullet-drones)
+  - physics_hz defaults to 240; changing it triggers a PyBullet physics-error warning

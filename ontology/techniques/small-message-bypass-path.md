@@ -1,15 +1,17 @@
-# 작은 메시지는 페이싱(타이밍 휠)·혼잡 제어 단계를 건너뛰고 캐시된 QP 로 바로 전송 (`small-message-bypass-path`)
+# Small messages skip pacing (timing wheel) and congestion control and go directly over a cached QP (`small-message-bypass-path`)
 
-- 분류: `scheduling-batching`
-- 병목: `latency-bound`
-- 사용 저장소: 1개
+- Category: `scheduling-batching`
+- Bottleneck: `latency-bound`
+- Repositories: 1
 
-## 사례
+Also known as: Small messages skip the pacing (timing wheel) and congestion-control stages and are sent directly on a cached QP
+
+## Cases
 
 ### [uccl-project/uccl](../../analyses/uccl-project__uccl.md)
 
-- 근거: [collective/rdma/transport_config.h · kBypassTimingWheelThres / kMAXUseCacheQPSize / kMAXConsecutiveSameChoiceBytes](https://github.com/uccl-project/uccl/blob/0f9e06ff3efaaee95a11bf59cd247ccc6288a783/collective/rdma/transport_config.h)
-- 학습에 쓰는 법: 크기 임계값으로 지연형 경로와 처리량형 경로를 나누는 일반 원칙
+- Evidence: [collective/rdma/transport_config.h · kBypassTimingWheelThres / kMAXUseCacheQPSize / kMAXConsecutiveSameChoiceBytes](https://github.com/uccl-project/uccl/blob/0f9e06ff3efaaee95a11bf59cd247ccc6288a783/collective/rdma/transport_config.h)
+- Use in training: A general principle of splitting latency-type and throughput-type paths by a size threshold
 
 ```
 // Message size threshold for allowing using cached QP.

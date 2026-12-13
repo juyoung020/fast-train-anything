@@ -4,12 +4,12 @@ commit: 415bf1aa33a5ad2141e480be68cc8b949379a965
 analyzed: 2026-12-12
 domains: [mpc, optimal-control, robotics]
 relevance: partial
-summary: CCTA 2026 워크숍 교재(CasADi·Impact·rockit). Arduino Alvik 이동로봇 MPC 와 Furuta 진자 스윙업. 수신 지평선 MPC 를 to_function 으로 한 번 컴파일하고 이전 해를 한 칸 밀어 웜스타트하는 래퍼, 실패 시 웜스타트 폐기, p95 예산 대비 측정이 실전 교훈.
+summary: CCTA 2026 workshop material (CasADi, Impact, rockit). Arduino Alvik mobile-robot MPC and Furuta pendulum swing-up. The practical lessons are a wrapper that compiles receding-horizon MPC once with to_function and warm-starts by shifting the previous solution one step, discarding the warm start on failure, and measuring against a p95 budget.
 speed_claims: []
 techniques:
   - id: compile-ocp-once-to-function
     new: false
-    name: OCP 를 to_function 으로 한 번 함수화해 매 주기 set_value+solve 재구성 비용 제거
+    name: Functionalize the OCP once with to_function to remove the per-period set_value+solve reconstruction cost
     category: jit-compilation
     bottlenecks: [python-overhead]
     evidence:
@@ -21,12 +21,12 @@ techniques:
       every cycle (simple, more per-call work).
     effect: null
     pitfalls:
-      - "grid=\"control\" 은 마지막 열을 반복해 입력이 독립이 아니게 된다. 제어 입력은 grid=\"control-\"(N 열)로 샘플해야 함"
-      - "to_function 이 안 되는 경우를 위해 solve() 경로로 자동 폴백"
-    training_use: MPC/궤적 최적화를 환경 안 교사·보상 계산기로 매 스텝 부를 때 OCP 를 고정 함수로 한 번 만들어 두고 인자만 바꿔 호출한다.
+      - "grid=\"control\" repeats the last column so inputs are not independent. Control inputs must be sampled with grid=\"control-\" (N columns)"
+      - "Automatic fallback to the solve() path for cases where to_function does not work"
+    training_use: When calling MPC/trajectory optimization every step as an in-environment teacher or reward calculator, build the OCP once as a fixed function and call it by changing only the arguments.
   - id: shifted-warm-start-mpc
     new: false
-    name: 이전 해를 한 칸 밀고 마지막 값을 반복해 다음 주기 초기 추정으로
+    name: Shift the previous solution one step and repeat the last value as the initial guess for the next period
     category: warm-start-continuation
     bottlenecks: [iteration-count, tail-latency]
     evidence:
@@ -41,11 +41,11 @@ techniques:
           self._reset_guess(pose, goal, v_max)
     effect: null
     pitfalls:
-      - "실패한 반복값으로 웜스타트하면 한 번의 실패가 이후 모든 주기를 망친다 → 실패 시 냉시작 추정으로 리셋"
-    training_use: 학습 환경에서 MPC 기반 상대·교사를 롤아웃 매 스텝 돌릴 때 시프트 웜스타트로 반복 수를 줄이고, 실패 플래그면 즉시 리셋한다.
+      - "Warm-starting from a failed iterate lets one failure ruin every later period -> reset to the cold-start guess on failure"
+    training_use: When running an MPC-based opponent/teacher every rollout step in a training environment, cut iterations with a shifted warm start and reset immediately on a failure flag.
   - id: dynamically-consistent-cold-guess
     new: false
-    name: 냉시작 추정은 직선 보간보다 '제자리 정지'(동역학적으로 일관된) 궤적
+    name: The cold-start guess is a 'stay in place' (dynamically consistent) trajectory rather than linear interpolation
     category: warm-start-continuation
     bottlenecks: [iteration-count, correctness-risk]
     evidence:
@@ -55,13 +55,13 @@ techniques:
       A straight-line-to-goal guess was tried and measured WORSE near an obstacle's
       keep-out (0-iteration failures vs. 13-49 for the stationary guess) -- a dynamically
       inconsistent trajectory is a worse starting point than simply not moving.
-    effect: {claim: "직선 추정은 장애물 근처에서 0회 반복 실패, 정지 추정은 13–49회로 수렴", source: alvik_mpc_tutorial/mpc.py, conditions: "Alvik 로봇, N=100, fatrop tol 1e-3"}
+    effect: {claim: "The straight-line guess fails with 0 iterations near obstacles, the stop guess converges in 13-49", source: alvik_mpc_tutorial/mpc.py, conditions: "Alvik robot, N=100, fatrop tol 1e-3"}
     pitfalls:
-      - "목표 방향 직선 추정은 동역학 연결 제약을 크게 위반해 내부점이 첫 단계에서 실패"
-    training_use: 리셋 직후 MPC/궤적 최적화 초기값으로 '현재 상태 유지' 궤적을 써서 첫 풀이 실패를 줄인다.
+      - "A straight-line guess toward the goal strongly violates the dynamics-connection constraints and the interior point fails at the first step"
+    training_use: Use a 'hold current state' trajectory as the MPC/trajectory-optimization initial value right after a reset to reduce first-solve failures.
   - id: tail-latency-budget-report
     new: false
-    name: 제어 주기 예산 대비 평균·중앙·p95·최대 풀이 시간과 비정상 상태 수를 함께 보고
+    name: Report mean, median, p95 and max solve time against the control-period budget together with the count of abnormal states
     category: measurement
     bottlenecks: [tail-latency, measurement-error]
     evidence:
@@ -74,11 +74,11 @@ techniques:
       print(f"  non-zero status: {sum(1 for s in statuses if s != 0)}/{n_cycles}")
     effect: null
     pitfalls:
-      - "실시간 아닌 OS 에서는 런타임이 잡음처럼 흔들린다(impact_tutorial README Step 3)"
-    training_use: 정책·MPC 추론 지연을 평균이 아닌 p95/최대와 실패 수로 보고해 제출 제한(예 p99<50ms) 판정에 쓴다.
+      - "On a non-real-time OS the runtime fluctuates like noise (impact_tutorial README Step 3)"
+    training_use: Report policy/MPC inference latency as p95/max and failure count rather than the mean, and use it to judge submission limits (e.g. p99<50ms).
   - id: build-mode-optimization-flags
     new: false
-    name: 생성 C 코드를 Debug 대신 Release(Ninja+clang)로 빌드
+    name: Build generated C code as Release (Ninja+clang) instead of Debug
     category: codegen
     bottlenecks: [developer-time]
     evidence:
@@ -91,10 +91,10 @@ techniques:
       rockit.GlobalOptions.set_cmake_build_type('Release')
     effect: null
     pitfalls: []
-    training_use: 코드 생성한 동역학·솔버를 학습 루프에 붙일 때 빌드 타입을 꼭 Release 로 확인한다.
+    training_use: When attaching code-generated dynamics and solvers to a training loop, always check the build type is Release.
   - id: partial-condensing
     new: false
-    name: acados 비교 경로에서 HPIPM partial condensing (qp_solver_cond_N=5)
+    name: HPIPM partial condensing (qp_solver_cond_N=5) in the acados comparison path
     category: linear-algebra
     bottlenecks: [algorithmic-complexity]
     evidence:
@@ -103,18 +103,18 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "acados 경로에선 include_first=True 경로 제약과 고해상 샘플링(grid='integrator')이 안 된다"
-    training_use: 지평선이 긴 MPC 교사는 partial condensing 으로 QP 블록 수를 줄여 풀이 시간을 낮춘다.
+      - "In the acados path, include_first=True path constraints and high-resolution sampling (grid='integrator') do not work"
+    training_use: For long-horizon MPC teachers, lower solve time by cutting the number of QP blocks with partial condensing.
 verification:
   - kind: other
     path: impact_tutorial/README.md
-    desc: "Step 5 에서 FATROP+MultipleShooting 과 acados 결과가 비슷한지 사람이 비교"
+    desc: "At Step 5 a human compares whether FATROP+MultipleShooting and acados results are similar"
 benchmark_method:
-  - "_benchmark: 200 주기 수신 지평선 주행, perf_counter 로 풀이 시간 기록, 평균·중앙·최소·p95·최대와 제어 주기 예산 대비 p95 비율, 비정상 상태 수 출력"
+  - "_benchmark: 200-period receding-horizon driving, solve time recorded with perf_counter, prints mean, median, min, p95, max, the p95 ratio against the control-period budget and the count of abnormal states"
 anti_patterns:
-  - desc: 실패한 반복값을 다음 주기 웜스타트로 쓰면 실패가 연쇄된다
+  - desc: Using a failed iterate as the next period's warm start cascades the failure
     evidence: alvik_mpc_tutorial/mpc.py
-  - desc: 목표 직선 보간 냉시작 추정이 장애물 근처에서 즉시 실패
+  - desc: A cold-start guess by straight-line interpolation to the goal fails immediately near obstacles
     evidence: alvik_mpc_tutorial/mpc.py
 notes:
-  - "추정: Furuta 실습은 Impact export 로 Simulink/Speedgoat 배포까지 이어진다"
+  - "Inferred: the Furuta exercise continues to Simulink/Speedgoat deployment via Impact export"

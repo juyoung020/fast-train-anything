@@ -4,12 +4,12 @@ commit: 02219f6ad576c6f923871d1b9195f2c5fa006cac
 analyzed: 2026-12-12
 domains: [edge-deploy, cpu-simd, ml-framework]
 relevance: core
-summary: TFLite·ExecuTorch·MediaPipe·ONNX Runtime 의 CPU 추론 백엔드. 수천 개 마이크로커널을 템플릿(.c.in/.S.in) 에서 생성하고, Cortex-A53/A55/A75 같은 코어별 손 스케줄 어셈블리를 big.LITTLE 코어마다 다르게 고른다(HMP). 합성곱은 im2col 대신 포인터 간접 버퍼(indirection buffer) 로 GEMM 화.
+summary: CPU inference backend for TFLite, ExecuTorch, MediaPipe and ONNX Runtime. Generates thousands of microkernels from templates (.c.in/.S.in) and picks per-core hand-scheduled assembly (Cortex-A53/A55/A75) differently for each big.LITTLE core (HMP). Convolution becomes GEMM via a pointer indirection buffer instead of im2col.
 speed_claims: []
 techniques:
   - id: microarch-tuned-kernel-variants
     new: false
-    name: 인오더 Cortex-A53 용 어셈블리 — 128비트 로드를 64비트 LDR + INS 로 쪼개 FMLA 와 이중 발행, 블록마다 '로드 1 + INS 1 + FMLA 2~3' 패턴
+    name: Assembly for in-order Cortex-A53; split 128-bit loads into 64-bit LDR + INS to dual-issue with FMLA, pattern of '1 load + 1 INS + 2-3 FMLA' per block
     category: autotuning
     bottlenecks: [instruction-throughput, latency-bound]
     evidence:
@@ -25,12 +25,12 @@ techniques:
       FMLA        v24.4s, v16.4s,  v1.s[0]
     effect: null
     pitfalls:
-      - 아웃오브오더 코어에선 이 쪼개기가 오히려 명령 수만 늘림 → ld128 판을 따로 둠
-      - mr<4 일 때 CSEL 로 행 포인터를 겹쳐 같은 행을 중복 계산(쓰기도 같은 곳) — 꼬리 분기 없이
-    training_use: 엣지 보드(Pi·폰 리틀 코어) 정책 추론은 코어 종류별 커널을 따로 측정해 고름
+      - On out-of-order cores this split only adds instructions → separate ld128 variant
+      - When mr<4, CSEL overlaps row pointers to compute the same row redundantly (writing the same place too), no tail branch
+    training_use: For policy inference on edge boards (Pi, phone little cores), measure and pick kernels per core type
   - id: isa-feature-tiered-kernels
     new: false
-    name: gemm-config 가 hardware_config 의 arch_flags(AVX512AMX-FP16 → AVX512FP16 → SKX → AVX2 → FMA3) 와 코어 uarch 로 커널 표를 채움, big/little 코어마다 다른 커널(XNN_INIT_HMP_GEMM_UKERNEL)
+    name: gemm-config fills the kernel table from hardware_config arch_flags (AVX512AMX-FP16 → AVX512FP16 → SKX → AVX2 → FMA3) and core uarch, different kernels per big/little core (XNN_INIT_HMP_GEMM_UKERNEL)
     category: simd-intrinsics
     bottlenecks: [instruction-throughput]
     evidence:
@@ -42,11 +42,11 @@ techniques:
         case xnn_uarch_cortex_a55:
           f16_gemm_config.minmax.gemm[XNN_MR_TO_INDEX(6)] = XNN_INIT_HMP_GEMM_UKERNEL(xnn_f16_gemm_minmax_ukernel_6x16__asm_aarch64_neonfp16arith_cortex_a55);
     effect: null
-    pitfalls: [스레드가 코어 사이를 옮겨 다니면 잘못된 판 실행 가능 — HMP 는 실행 스레드의 현재 코어 기준]
-    training_use: 이기종 코어 SoC 에서 스레드별 커널 선택
+    pitfalls: [Threads migrating between cores may run the wrong variant; HMP keys on the executing thread's current core]
+    training_use: Per-thread kernel selection on heterogeneous-core SoCs
   - id: indirection-buffer-conv
     new: false
-    name: 합성곱을 im2col 복사 없이 '입력 픽셀 포인터 배열' 로 GEMM(igemm) 에 공급, 패딩 위치는 zero 버퍼 포인터
+    name: Feed convolution to GEMM (igemm) as an 'array of input pixel pointers' without im2col copies; padding positions point to a zero buffer
     category: memory-layout
     bottlenecks: [memory-bandwidth, memory-capacity]
     evidence:
@@ -58,37 +58,37 @@ techniques:
       ...
       indirection_buffer[index] = zero_buffer;
     effect: null
-    pitfalls: [입력 버퍼 주소·크기가 바뀌면 간접 버퍼 재생성]
-    training_use: CPU 이미지 관측 인코더의 합성곱에서 im2col 메모리·복사 제거
+    pitfalls: [Indirection buffer rebuilt when input buffer address or size changes]
+    training_use: Remove im2col memory and copies in CPU image observation encoder convolutions
   - id: offline-weight-repack
     new: false
-    name: 연산자 생성 시 가중치·바이어스를 마이크로커널 nr×kr 순서로 한 번 패킹(packing.cc), 추론 때는 패킹된 버퍼만 사용
+    name: Pack weights and biases once at operator creation in microkernel nr x kr order (packing.cc); inference uses only packed buffers
     category: memory-layout
     bottlenecks: [memory-bandwidth, preprocessing-cost]
     evidence:
       - path: src/reference/packing.cc
-        symbol: xnn_pack_f32_gemm_goi_w 등
+        symbol: xnn_pack_f32_gemm_goi_w etc.
     excerpt: null
     effect: null
-    pitfalls: [가중치가 매 스텝 바뀌는 학습에는 재패킹 비용 — 추론 전용]
-    training_use: 롤아웃용 정책 사본은 동기화 때 한 번 패킹하고 수천 스텝 재사용
+    pitfalls: [Repacking cost in training where weights change every step; inference only]
+    training_use: Pack the rollout policy copy once per sync and reuse for thousands of steps
   - id: generated-simd-kernel
     new: false
-    name: xngen 템플릿(.c.in/.S.in) 에서 MR×NR·ld64/ld128·acc2/acc4 변형을 대량 생성, 벤치로 고름
+    name: Mass-generate MR x NR, ld64/ld128, acc2/acc4 variants from xngen templates (.c.in/.S.in) and pick by benchmark
     category: codegen
     bottlenecks: [developer-time]
     evidence:
       - path: src/f32-gemm/1x8-aarch64-neonfma-ld128-acc4.S.in
-        symbol: acc4 변형 템플릿
+        symbol: acc4 variant template
       - path: tools/xngen.py
         symbol: xngen
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 타일·언롤·누산기 수 조합을 생성기로 만들어 장비별로 측정 선택
+    training_use: Generate tile/unroll/accumulator-count combinations and pick per machine by measurement
   - id: software-prefetch-distance
     new: false
-    name: 메인 루프 진입 전 A 각 행과 B 를 PRFM PLDL1KEEP 로 64바이트 간격 prefetch
+    name: Before the main loop, prefetch each A row and B with PRFM PLDL1KEEP at 64-byte intervals
     category: memory-layout
     bottlenecks: [cache-miss]
     evidence:
@@ -99,13 +99,13 @@ techniques:
       PRFM        PLDL1KEEP, [x5,   0]    // Prefetch B
     effect: null
     pitfalls: []
-    training_use: 인오더 코어는 하드웨어 prefetch 가 약해 소프트웨어 prefetch 효과가 큼(추정)
+    training_use: In-order cores have weak hardware prefetch so software prefetch helps a lot (inferred)
 verification:
   - kind: reference-parity
     path: test/packing.cc
-    desc: 패킹·마이크로커널 결과를 참조 구현과 대조(마이크로커널별 gtest 생성)
+    desc: Compare packing and microkernel results against reference implementations (gtest generated per microkernel)
 benchmark_method:
-  - "bench/ 마이크로커널 벤치(google benchmark) 로 같은 연산의 변형을 장비별 비교"
+  - "bench/ microkernel benches (google benchmark) compare variants of the same op per machine"
 anti_patterns: []
 notes:
-  - "추정: A53 64비트 로드 분할은 A53 의 128비트 로드가 FMLA 와 같은 사이클에 발행되지 못하는 제약 때문"
+  - "inferred: A53 64-bit load split exists because A53 128-bit loads cannot issue in the same cycle as FMLA"

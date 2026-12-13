@@ -1,36 +1,36 @@
-# halide/Halide — 알고리즘/스케줄 분리 DSL
+# halide/Halide — algorithm/schedule separation DSL
 
-커밋 `5d95a5ab2fbb8187f44f2dc6d1a1a6b1a417d466`.
+Commit `5d95a5ab2fbb8187f44f2dc6d1a1a6b1a417d466`.
 
-## 개요
-계산 정의(Func)와 스케줄을 분리. 하강 패스가 저장 접기·슬라이딩 윈도우·루프 운반·비동기 생산자를 자동 적용, 런타임 스레드풀은 동기화 비용을 줄이도록 설계, 자동 스케줄러(Adams2019 CPU, Anderson2021 GPU)는 신경망 비용 모델 빔 탐색.
+## Overview
+Separates the computation definition (Func) from the schedule. Lowering passes automatically apply storage folding, sliding windows, loop-carried loads and asynchronous producers; the runtime thread pool is designed to reduce synchronization cost; the automatic schedulers (Adams2019 CPU, Anderson2021 GPU) use beam search with a neural-network cost model.
 
-## 기법
-1. **알고리즘/스케줄 분리** (`algorithm-schedule-separation`) — 같은 수식으로 타일·벡터·병렬을 바꿔 시험.
-2. **저장 접기** (`storage-folding-ring-buffer`) — `StorageFolding.cpp`: 소비자 창 크기로 버퍼를 링 버퍼화. 레지스터 할당은 벡터폭 배수로 올려 레지스터 회전이 벡터 단위로. 벡터화 축은 gather/scatter 위험 때문에 기본적으로 안 접음.
-3. **슬라이딩 윈도우** (`sliding-window-recompute-elimination`) — 직렬 루프에서 이미 계산한 값 재사용, 소비자 우선 순서로 워밍업 가드.
-4. **루프 운반 적재** (`loop-carried-load-reuse`) — 선형 이동 적재를 레지스터로 넘김.
-5. **비동기 생산자** (`async-producer-semaphore-pipeline`) — 생산자를 태스크로 분리, 세마포어 동기화.
-6. **스핀 후 잠들기** (`spin-then-sleep-worker-wait`) — `thread_pool_common.h`:
+## Techniques
+1. **Algorithm/schedule separation** (`algorithm-schedule-separation`): try different tiling, vectorization and parallelism with the same formula.
+2. **Storage folding** (`storage-folding-ring-buffer`): `StorageFolding.cpp`: a buffer becomes a ring buffer of the consumer's window size. Register allocation is rounded up to a multiple of the vector width so register rotation is in vector units. The vectorized axis is not folded by default because of gather/scatter risk.
+3. **Sliding window** (`sliding-window-recompute-elimination`): reuse values already computed in the serial loop, with a warm-up guard in consumer-first order.
+4. **Loop-carried loads** (`loop-carried-load-reuse`): hand linearly shifting loads over to registers.
+5. **Asynchronous producers** (`async-producer-semaphore-pipeline`): split the producer into a task, with semaphore synchronization.
+6. **Spin then sleep** (`spin-then-sleep-worker-wait`): `thread_pool_common.h`:
 ```cpp
 // Waking a thread costs tens of microseconds ...
 constexpr int keep_awake_max_spins = 1 << 12;
 for (int spin = 0; spin < 40 || (spin < keep_awake_max_spins && keep_awake_held()); spin++) {
-    halide_thread_yield();  // 원자 카운터 바뀌면 즉시 복귀
+    halide_thread_yield();  // return immediately when the atomic counter changes
 ```
-7. **A/B 팀 깨우기** (`targeted-wakeup-no-thundering-herd`) — 작업 수만큼만 깨우고 세마포어 대기자는 별도 채널.
-8. **빔 탐색 자동 스케줄러** (`learned-cost-model-beam-search`).
+7. **A/B team wake-up** (`targeted-wakeup-no-thundering-herd`): wake only as many as there are tasks, with semaphore waiters on a separate channel.
+8. **Beam-search autoscheduler** (`learned-cost-model-beam-search`).
 
-## 학습에 쓰는 법
-CPU 환경 워커·전처리 파이프라인: 스레드 수 상한(HL_NUM_THREADS 류), 스핀 대기 상한, 필요한 수만 깨우기. 프레임 스택·n-스텝 버퍼는 링 버퍼.
+## Use in training
+For CPU environment workers and preprocessing pipelines: cap the thread count (like HL_NUM_THREADS), cap spin waiting, and wake only the necessary number. Use ring buffers for frame stacks and n-step buffers.
 
-## 검증
-`test/correctness`(스케줄 바꿔도 같은 결과), `test/performance`.
+## Verification
+`test/correctness` (same result even when the schedule changes), `test/performance`.
 
-## 반면교사
-상한 없는 스핀 → 다른 풀 코어 강탈.
+## Anti-patterns
+Unbounded spin → steals cores from other pools.
 
-## 출처
+## Sources
 - https://github.com/halide/Halide/blob/5d95a5ab2fbb8187f44f2dc6d1a1a6b1a417d466/src/runtime/thread_pool_common.h
 - https://github.com/halide/Halide/blob/5d95a5ab2fbb8187f44f2dc6d1a1a6b1a417d466/src/StorageFolding.cpp
 - https://github.com/halide/Halide/blob/5d95a5ab2fbb8187f44f2dc6d1a1a6b1a417d466/src/SlidingWindow.cpp

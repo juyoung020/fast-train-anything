@@ -4,22 +4,22 @@ commit: 3adf61e154c3fe3fca428ad6bc3818b27a3b8291
 analyzed: 2026-12-12
 domains: [llm-training, education-reference]
 relevance: core
-summary: 300줄 학습 루프(train.py)로 GPT-2를 학습하는 최소 레퍼런스. 단일 GPU 학습 고속화의 기본기(torch.compile, bf16 autocast, TF32, SDPA 플래시 어텐션, fused AdamW, memmap+핀메모리 비동기 배치 프리페치, DDP 누적 중 동기 생략, set_to_none, MFU)가 한 파일에 다 있다.
+summary: Minimal reference that trains GPT-2 with a 300-line training loop (train.py). All the basics of fast single-GPU training (torch.compile, bf16 autocast, TF32, SDPA flash attention, fused AdamW, memmap+pinned-memory async batch prefetch, skipping sync during DDP accumulation, set_to_none, MFU) are in one file.
 speed_claims:
   - quote: "cutting down iteration time from ~250ms / iter to 135ms / iter"
     source: README.md
     hardware: unknown
     precision: bf16
     scale: "GPT-2 124M"
-    step_definition: "학습 1 반복"
+    step_definition: "One training iteration"
     value: 135
     unit: ms/iter
     normalized: null
-    caveats: ["torch.compile 한 줄 효과, 2022-12 nightly 기준"]
+    caveats: ["Effect of one torch.compile line, as of 2022-12 nightly"]
 techniques:
   - id: torch-compile-fullgraph
     new: false
-    name: torch.compile(model) 한 줄
+    name: One line of torch.compile(model)
     category: jit-compilation
     bottlenecks: [python-overhead, memory-roundtrip]
     evidence:
@@ -27,11 +27,11 @@ techniques:
         symbol: "compile = True / torch.compile(model)"
     excerpt: null
     effect: {claim: "~250 → 135 ms/iter", source: README.md, conditions: "GPT-2 124M, PyTorch 2.0 nightly"}
-    pitfalls: ["CPU 실행 시 --compile=False 권장(README)."]
-    training_use: "모든 PyTorch 학습의 첫 단계."
+    pitfalls: ["Recommend --compile=False when running on CPU (README)."]
+    training_use: "First step for any PyTorch training."
   - id: bf16-autocast-no-scaler
     new: false
-    name: bf16 지원 GPU면 autocast(bf16) — GradScaler 불필요, fp16일 때만 GradScaler. TF32 matmul/cudnn 허용
+    name: autocast(bf16) on bf16-capable GPUs — no GradScaler needed, GradScaler only for fp16. Allow TF32 matmul/cudnn
     category: low-precision-training
     bottlenecks: [compute-bound, tensor-core-underuse]
     evidence:
@@ -40,10 +40,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: "기본 정밀도 설정."
+    training_use: "Default precision setup."
   - id: async-prefetch-overlap
     new: false
-    name: memmap에서 배치를 뽑아 pin_memory().to(non_blocking=True), GPU가 정방향을 도는 동안 다음 배치를 즉시 가져옴
+    name: Sample batches from memmap with pin_memory().to(non_blocking=True), fetching the next batch immediately while the GPU runs forward
     category: data-pipeline
     bottlenecks: [dataloader-stall, pcie-transfer, gpu-idle]
     evidence:
@@ -55,11 +55,11 @@ techniques:
       ...
       X, Y = get_batch('train')   # inside micro-step loop, after forward launch
     effect: null
-    pitfalls: ["memmap을 배치마다 다시 만든다(메모리 누수 회피, 주석)."]
-    training_use: "DataLoader 워커 없이도 사전 토큰화 + memmap 랜덤 슬라이스 + 비동기 H2D로 GPU 유휴 제거."
+    pitfalls: ["Recreates the memmap every batch (avoids a memory leak, comment)."]
+    training_use: "Remove GPU idle time without DataLoader workers via pre-tokenization + random memmap slices + async H2D."
   - id: pretokenized-memmap-dataset
     new: false
-    name: prepare.py가 GPT-2 BPE로 train.bin/val.bin(uint16)을 미리 만들고 학습은 랜덤 오프셋 슬라이스만
+    name: prepare.py prebuilds train.bin/val.bin (uint16) with GPT-2 BPE; training only takes random-offset slices
     category: preprocessing-reduction
     bottlenecks: [preprocessing-cost]
     evidence:
@@ -70,10 +70,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: "토큰화를 학습 시간 밖으로."
+    training_use: "Move tokenization out of training time."
   - id: ddp-no-sync-grad-accumulation
     new: false
-    name: 기울기 누적 중 마지막 마이크로스텝만 require_backward_grad_sync=True
+    name: During gradient accumulation set require_backward_grad_sync=True only on the last microstep
     category: communication-overlap
     bottlenecks: [communication]
     evidence:
@@ -81,11 +81,11 @@ techniques:
         symbol: "model.require_backward_grad_sync = (micro_step == gradient_accumulation_steps - 1)"
     excerpt: null
     effect: null
-    pitfalls: ["공식 방법은 no_sync() 컨텍스트 — 직접 플래그 설정은 내부 속성 의존(주석)."]
-    training_use: "누적 스텝 수만큼 all-reduce 횟수 절감."
+    pitfalls: ["The official way is the no_sync() context — setting the flag directly depends on an internal attribute (comment)."]
+    training_use: "Cuts all-reduce count by the number of accumulation steps."
   - id: fused-optimizer-kernel
     new: false
-    name: torch.optim.AdamW(fused=True) — 파라미터 전체를 하나의 융합 커널로 갱신
+    name: torch.optim.AdamW(fused=True) — update all params in one fused kernel
     category: kernel-fusion
     bottlenecks: [launch-overhead]
     evidence:
@@ -94,10 +94,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: "파라미터 텐서가 많은 모델에서 옵티마이저 런치 수 절감."
+    training_use: "Fewer optimizer launches for models with many parameter tensors."
   - id: mfu-accounting
     new: false
-    name: estimate_mfu — PaLM 식 6N + 12LHQT FLOPs/토큰, A100 bf16 312 TFLOPS 대비
+    name: estimate_mfu — PaLM-style 6N + 12LHQT FLOPs/token, relative to A100 bf16 312 TFLOPS
     category: measurement
     bottlenecks: [measurement-error]
     evidence:
@@ -106,10 +106,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: "로그에 MFU를 같이."
+    training_use: "Log MFU alongside."
 verification: []
 benchmark_method:
-  - "로그 간격마다 반복 시간(ms)과 MFU 출력, 처음 몇 반복은 MFU 평균에서 제외."
+  - "Prints iteration time (ms) and MFU every log interval; first few iterations excluded from the MFU average."
 anti_patterns: []
 notes:
-  - "flash 어텐션은 F.scaled_dot_product_attention(is_causal=True) 사용, 미지원 시 수동 마스크 경로."
+  - "Flash attention uses F.scaled_dot_product_attention(is_causal=True), with a manual-mask path when unsupported."

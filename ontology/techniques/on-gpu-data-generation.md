@@ -1,16 +1,18 @@
-# 학습 샘플(PDE 해)을 Warp 커널로 GPU에서 즉석 생성 — 디스크 I/O·CPU 전처리 없음 (`on-gpu-data-generation`)
+# Generate training samples (PDE solutions) on the fly on GPU with Warp kernels: no disk I/O or CPU preprocessing (`on-gpu-data-generation`)
 
-- 분류: `preprocessing-reduction`
-- 병목: `dataloader-stall`, `pcie-transfer`, `preprocessing-cost`
-- 사용 저장소: 1개
+- Category: `preprocessing-reduction`
+- Bottleneck: `dataloader-stall`, `pcie-transfer`, `preprocessing-cost`
+- Repositories: 1
 
-## 사례
+Also known as: Generate training samples (PDE solutions) on the fly on the GPU with Warp kernels - no disk I/O or CPU preprocessing
+
+## Cases
 
 ### [NVIDIA/physicsnemo](../../analyses/NVIDIA__physicsnemo.md)
 
-- 근거: [physicsnemo/datapipes/benchmarks/darcy.py · Darcy2D.generate_batch](https://github.com/NVIDIA/physicsnemo/blob/9e5d1e171a883940ba3cd512cabbf3abf559bac1/physicsnemo/datapipes/benchmarks/darcy.py)
-- 학습에 쓰는 법: 대리모델 학습에서 데이터 생성 시뮬을 같은 GPU에 두고 배치 단위로 바로 텐서 공급
-- 함정: 수렴 검사마다 inf_residual.numpy() 로 호스트 동기화 — iterations_per_convergence_check 로 빈도 줄임
+- Evidence: [physicsnemo/datapipes/benchmarks/darcy.py · Darcy2D.generate_batch](https://github.com/NVIDIA/physicsnemo/blob/9e5d1e171a883940ba3cd512cabbf3abf559bac1/physicsnemo/datapipes/benchmarks/darcy.py)
+- Use in training: In surrogate training, keep the data-generating sim on the same GPU and feed tensors directly per batch
+- Pitfalls: Host sync via inf_residual.numpy() at every convergence check - reduced by iterations_per_convergence_check
 
 ```
 for color in (0, 1):

@@ -4,12 +4,12 @@ commit: e13dc659686b09fffb05275988b70e5dc66983da
 analyzed: 2026-12-12
 domains: [drone, robotics, physics-engine]
 relevance: partial
-summary: NVIDIA Isaac Sim 위 멀티로터 시뮬 확장(PX4/ArduPilot MAVLink·ROS 2 백엔드, IMU·GPS·기압·자력계, 카메라·LiDAR). 차량별 파이썬 물리 콜백 구조로 대량 병렬 학습용이 아니라 렌더링·SITL 연동용.
+summary: Multirotor simulation extension on NVIDIA Isaac Sim (PX4/ArduPilot MAVLink and ROS 2 backends, IMU, GPS, barometer, magnetometer, camera, LiDAR). Per-vehicle Python physics callbacks make it for rendering and SITL integration, not massively parallel training.
 speed_claims: []
 techniques:
   - id: multirate-subsampled-update
     new: false
-    name: 센서별 갱신 주기 데코레이터(누적 dt 가 주기 넘을 때만 계산)
+    name: Per-sensor update-rate decorator (computes only when accumulated dt exceeds the period)
     category: training-loop
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -23,11 +23,11 @@ techniques:
               self._total_time = 0.0
     effect: null
     pitfalls:
-      - 누적 시간을 0 으로 리셋해 주기 오차가 쌓임(나머지 이월 없음) — 실제 갱신률이 설정보다 낮아질 수 있음(추정)
-    training_use: 물리보다 느린 센서·관측은 필요한 주기에만 계산(배치 환경에선 마스크 버전으로)
+      - Resetting accumulated time to 0 lets period error build up (no remainder carried over) - the actual update rate can fall below the setting (inferred)
+    training_use: Compute sensors and observations slower than physics only at the needed period (use a masked version in batched environments)
   - id: sitl-lockstep
     new: false
-    name: PX4 SITL 과 lockstep(액추에이터 메시지 올 때까지 물리 대기)
+    name: Lockstep with PX4 SITL (physics waits until the actuator message arrives)
     category: launch-sync
     bottlenecks: [host-sync, correctness-risk]
     evidence:
@@ -35,13 +35,13 @@ techniques:
         symbol: "enable_lockstep / recv_match(blocking=needs_to_wait_for_actuator)"
     effect: null
     pitfalls:
-      - 결정성은 얻지만 시뮬 속도가 SITL 응답 속도에 묶임
-    training_use: 외부 오토파일럿과 연동한 학습 데이터 수집 시 재현성 확보(속도보다 정합성 우선일 때)
+      - Gets determinism but sim speed is tied to SITL response speed
+    training_use: Ensures reproducibility when collecting training data integrated with an external autopilot (when consistency matters more than speed)
 verification: []
 benchmark_method: []
 anti_patterns:
-  - desc: 차량마다 파이썬 update(dt) 에서 로터별 apply_force 를 개별 호출 — 다수 기체·대량 병렬에 부적합
+  - desc: Calls per-rotor apply_force individually in each vehicle's Python update(dt) - unsuitable for many vehicles and massive parallelism
     evidence: extensions/pegasus.simulator/pegasus/simulator/logic/vehicles/multirotor.py
 notes:
-  - 처리량 수치 없음(씨앗 메모와 일치)
-  - physics_dt·rendering_dt·device 를 set_world_settings 로 지정(pegasus_interface.py)
+  - No throughput figures (consistent with the seed memo)
+  - physics_dt, rendering_dt and device are set via set_world_settings (pegasus_interface.py)

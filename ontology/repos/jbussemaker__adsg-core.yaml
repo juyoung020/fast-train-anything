@@ -4,12 +4,12 @@ commit: c8e01c2782c7f5cba8c622432f56c6019bab7474
 analyzed: 2026-12-12
 domains: [aircraft-design, math-optimization, black-box-optimization]
 relevance: partial
-summary: 계층적·혼합 이산 시스템 아키텍처 설계공간을 그래프(DSG)로 모델링하고 최적화 문제(설계벡터)로 인코딩하는 DLR 라이브러리. 인코더 자동 선택·numba·디스크 캐시로 인코딩 비용을 줄인다.
+summary: DLR library modeling hierarchical mixed-discrete system architecture design spaces as graphs (DSG) and encoding them as optimization problems (design vectors). Reduces encoding cost with automatic encoder selection, numba and disk caching.
 speed_claims: []
 techniques:
   - id: encoder-auto-selection-timeboxed
     new: false
-    name: 후보 인코딩을 시간 상한 안에서 시험해 최적 인코더 자동 선택
+    name: Trial candidate encodings within a time limit and auto-select the best encoder
     category: algo-selection
     bottlenecks: [algorithmic-complexity, wallclock-eval-cost]
     evidence:
@@ -25,12 +25,12 @@ techniques:
       if imputation_ratio == 1. and distance_correlation >= .95: break
     effect: null
     pitfalls:
-      - "스레드에 PyThreadState_SetAsyncExc로 KeyboardInterrupt를 주입해 죽이는 방식이라 C 확장 안에서는 즉시 멈추지 않는다"
-      - gevent 몽키패치 환경과 비호환(코드가 명시적으로 RuntimeError)
-    training_use: 관측·행동 인코딩 후보(이산 행동 분해, 계층 행동)를 짧은 시간 상한 안에서 imputation 비율·정보 지수로 채점해 자동 선택하는 식으로 RL 설계 선택 비용을 줄인다.
+      - "Kills threads by injecting KeyboardInterrupt via PyThreadState_SetAsyncExc, so it does not stop immediately inside C extensions"
+      - Incompatible with gevent monkeypatched environments (code raises RuntimeError explicitly)
+    training_use: Cut RL design-choice cost by scoring observation/action encoding candidates (discrete action factorization, hierarchical actions) by imputation ratio and information index within a short time limit and auto-selecting.
   - id: imputation-ratio-encoding-metric
     new: false
-    name: 설계벡터 낭비율(imputation ratio)·거리 상관으로 인코딩 품질 채점
+    name: Score encoding quality by design-vector waste (imputation ratio) and distance correlation
     category: problem-structure
     bottlenecks: [sample-efficiency, iteration-count]
     evidence:
@@ -40,11 +40,11 @@ techniques:
         symbol: Encoder.with_early_detect_high_imp_ratio
     effect: null
     pitfalls:
-      - imputation 비율이 커지면 최적화기가 같은 아키텍처를 중복 평가해 평가 예산을 낭비한다(그래서 조기 감지 예외 DetectedHighImpRatio로 후보를 빨리 버림)
-    training_use: 계층/조건부 행동공간에서 무효 행동 비율(=imputation ratio)을 지표로 두고 낮은 인코딩을 골라 샘플 효율을 높인다.
+      - A high imputation ratio makes the optimizer evaluate the same architecture repeatedly, wasting eval budget (hence the early DetectedHighImpRatio exception to drop candidates fast)
+    training_use: In hierarchical/conditional action spaces, use the invalid-action ratio (=imputation ratio) as a metric and pick low-ratio encodings for sample efficiency.
   - id: numba-jit-enumeration
     new: false
-    name: 조합 열거·검증 루프를 numba njit(parallel)로 컴파일하고 사전 워밍업
+    name: Compile combination enumeration/validation loops with numba njit(parallel) and warm up beforehand
     category: jit-compilation
     bottlenecks: [python-overhead, recompilation]
     evidence:
@@ -60,11 +60,11 @@ techniques:
           and compilation time doesn't influence selection timeouts"""
     effect: null
     pitfalls:
-      - JIT 컴파일 시간이 시간 상한(0.25 s)을 잡아먹지 않게 작은 문제로 먼저 한 번 돌려 컴파일한다
-    training_use: 시간 상한으로 판정하는 자동 선택·벤치마크 앞에는 반드시 JIT 워밍업을 둔다.
+      - Compile once on a small problem first so JIT time does not eat the time limit (0.25 s)
+    training_use: Always put JIT warmup before auto-selection/benchmarks judged by a time limit.
   - id: persistent-disk-result-cache
     new: false
-    name: 입력 설정 해시 키로 비싼 중간 결과를 디스크(pickle)에 캐시, 버전 문자열로 무효화
+    name: Cache expensive intermediate results to disk (pickle) keyed by input config hash, invalidated by a version string
     category: data-pipeline
     bottlenecks: [wallclock-eval-cost, developer-time]
     evidence:
@@ -79,11 +79,11 @@ techniques:
       return hashlib.md5(cache_str.encode('utf-8')).hexdigest()
     effect: null
     pitfalls:
-      - "Python hash()는 세션마다 무작위라 pickle+md5로 세션 간 고정 키를 만든다(더 느려서 lru_cache를 위에 한 겹 더 씌움)"
-    training_use: 환경 전처리(테이블·인코딩·메시) 결과를 설정 해시로 디스크 캐시해 재시작마다 다시 만들지 않는다.
+      - "Python hash() is randomized per session, so pickle+md5 builds a cross-session stable key (slower, so an lru_cache layer sits on top)"
+    training_use: Disk-cache env preprocessing results (tables, encodings, meshes) by config hash so they are not rebuilt on every restart.
   - id: fast-vs-complete-analyzer
     new: false
-    name: 정확한 분석기와 빠른 근사 분석기 두 가지(크기에 따라 선택)
+    name: Two analyzers, exact and fast approximate (chosen by size)
     category: algo-selection
     bottlenecks: [algorithmic-complexity]
     evidence:
@@ -97,15 +97,15 @@ techniques:
       # Cartesian product as upper bound
     effect: null
     pitfalls:
-      - 빠른 판은 조합 수를 데카르트 곱 상한으로만 주고 일부 정보를 못 준다
-    training_use: 환경 분석(유효 행동 수 계산 등)도 작은 문제는 정확판, 큰 문제는 상한 근사판으로 나눈다.
+      - The fast version only gives combination counts as a Cartesian product upper bound and omits some info
+    training_use: For env analysis (e.g. counting valid actions) also split into an exact version for small problems and an upper-bound approximation for large ones.
 verification:
   - kind: unit
     path: adsg_core/tests
-    desc: pytest 단위 테스트, GitHub Actions에서 ubuntu/windows × py3.10/3.12, 느린 테스트는 tests_slow.yml로 분리
+    desc: pytest unit tests, GitHub Actions on ubuntu/windows x py3.10/3.12, slow tests split into tests_slow.yml
 benchmark_method: []
 anti_patterns:
-  - desc: 시간 상한 기반 선택에서 JIT 컴파일 시간이 섞이면 결과가 첫 실행에 좌우됨(저장소는 initialize_numba로 회피)
+  - desc: In time-bounded selection, JIT compile time leaks in and the result depends on the first run (repo avoids it with initialize_numba)
     evidence: adsg_core/optimization/assign_enc/selector.py
 notes:
-  - 학습 고속화와 직접 관련은 적고, 혼합 이산 설계공간 최적화(SBArchOpt와 연동)의 문제 인코딩 기법이 핵심.
+  - Little direct relevance to training speedup; the key is the problem-encoding technique for mixed-discrete design-space optimization (integrates with SBArchOpt).

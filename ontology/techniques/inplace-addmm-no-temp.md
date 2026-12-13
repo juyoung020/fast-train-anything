@@ -1,16 +1,18 @@
-# 블록 오차 전파 W -= E·H 를 torch.addmm(out=W, alpha=-1) 로 — 곱 결과 임시 버퍼(쓰기+읽기) 제거, 행 타일링도 불필요 (`inplace-addmm-no-temp`)
+# Block error propagation W -= E·H via torch.addmm(out=W, alpha=-1): no product temp buffer, no row tiling needed (`inplace-addmm-no-temp`)
 
-- 분류: `memory-layout`
-- 병목: `memory-capacity`, `memory-roundtrip`
-- 사용 저장소: 1개
+- Category: `memory-layout`
+- Bottleneck: `memory-capacity`, `memory-roundtrip`
+- Repositories: 1
 
-## 사례
+Also known as: Block error propagation W -= E·H as torch.addmm(out=W, alpha=-1) - removes the product temp buffer (write+read), no row tiling needed
+
+## Cases
 
 ### [ModelCloud/GPTQModel](../../analyses/ModelCloud__GPTQModel.md)
 
-- 근거: [gptqmodel/quantization/gptq.py · _propagate_block_error](https://github.com/ModelCloud/GPTQModel/blob/1165802e35751d3914929233385057207e74079a/gptqmodel/quantization/gptq.py)
-- 효과: claim: MPS 에서 1.5배; source: gptqmodel/quantization/gptq.py; conditions: 4096 폭 층, 주석
-- 학습에 쓰는 법: 갱신식 A -= B·C 는 out= 누적 GEMM 으로 써서 큰 임시 텐서를 만들지 않는다
+- Evidence: [gptqmodel/quantization/gptq.py · _propagate_block_error](https://github.com/ModelCloud/GPTQModel/blob/1165802e35751d3914929233385057207e74079a/gptqmodel/quantization/gptq.py)
+- Effect: claim: 1.5x on MPS; source: gptqmodel/quantization/gptq.py; conditions: 4096-wide layer, code comment
+- Use in training: Write update rules A -= B·C as an out= accumulating GEMM to avoid large temp tensors
 
 ```
 # ``addmm`` with ``out=`` accumulates straight into the trailing weight, so

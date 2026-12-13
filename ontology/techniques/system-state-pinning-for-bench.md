@@ -1,16 +1,18 @@
-# 실행마다 페이지 캐시 비우기·GPU 클록 고정·토폴로지 기록 후 NEXP회 반복 (`system-state-pinning-for-bench`)
+# Per run: drop page cache, lock GPU clocks, record topology, then repeat NEXP times (`system-state-pinning-for-bench`)
 
-- 분류: `measurement`
-- 병목: `measurement-error`
-- 사용 저장소: 1개
+- Category: `measurement`
+- Bottleneck: `measurement-error`
+- Repositories: 1
 
-## 사례
+Also known as: Per run, drop the page cache, lock GPU clocks and record topology, then repeat NEXP times
+
+## Cases
 
 ### [mlcommons/training_results_v6.0](../../analyses/mlcommons__training_results_v6.0.md)
 
-- 근거: [NVIDIA/benchmarks/llama2_70b_lora/implementations/nemo/run.sub · DROPCACHE_CMD, nvidia-smi -lgc, boost-slider --vboost, NEXP loop](https://github.com/mlcommons/training_results_v6.0/blob/eabf23a07b2a0c60a289ff871dc3a46fff0d0421/NVIDIA/benchmarks/llama2_70b_lora/implementations/nemo/run.sub)
-- 학습에 쓰는 법: 학습 속도 A/B는 캐시·클록 상태를 같게 만들고 여러 번 반복
-- 함정: 캐시를 안 비우면 두 번째 실행부터 데이터 로딩이 빨라져 비교가 왜곡
+- Evidence: [NVIDIA/benchmarks/llama2_70b_lora/implementations/nemo/run.sub · DROPCACHE_CMD, nvidia-smi -lgc, boost-slider --vboost, NEXP loop](https://github.com/mlcommons/training_results_v6.0/blob/eabf23a07b2a0c60a289ff871dc3a46fff0d0421/NVIDIA/benchmarks/llama2_70b_lora/implementations/nemo/run.sub)
+- Use in training: For training-speed A/B, make cache and clock state identical and repeat several times
+- Pitfalls: If the cache is not dropped, data loading is faster from the second run on and the comparison is distorted
 
 ```
 : "${DROPCACHE_CMD:="sudo /sbin/sysctl vm.drop_caches=3"}"

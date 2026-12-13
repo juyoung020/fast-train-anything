@@ -4,12 +4,12 @@ commit: 58491177c1a0cfcf75f6b2331c512a7d6facd842
 analyzed: 2026-12-12
 domains: [dl-optimizer, profiling, education-reference]
 relevance: core
-summary: MLCommons AlgoPerf — 학습 알고리즘(옵티마이저·스케줄·HPO 포함)을 '고정 하드웨어에서 목표 지표 도달 시간'으로 공정 비교하는 벤치마크. 동기화된 타이머, 평가는 시간에서 제외하되 평가 준비는 포함, 성능 프로파일 점수, 숨겨진 워크로드 변형, 외부 튜닝/자가 튜닝 규칙을 코드로 강제한다. Distributed Shampoo·Schedule-Free 가 우승한 무대.
+summary: MLCommons AlgoPerf - a benchmark that fairly compares training algorithms (including optimizer, schedule and HPO) by 'time to reach a target metric on fixed hardware'. Enforces in code synchronized timers, exclusion of evaluation from time while including evaluation preparation, performance-profile scoring, hidden workload variants, and external-tuning / self-tuning rules. The stage where Distributed Shampoo and Schedule-Free won.
 speed_claims: []
 techniques:
   - id: time-to-target-untimed-eval
     new: false
-    name: 목표 도달 시간 측정 — 스텝마다 cuda.synchronize 후 시각(DDP 는 랭크 간 시각 동기), 평가는 eval_period 마다 시간 밖, prepare_for_eval 은 시간 안
+    name: Time-to-target measurement - cuda.synchronize every step and then take the time (DDP synchronizes time across ranks), evaluation outside the timer every eval_period, prepare_for_eval inside the timer
     category: measurement
     bottlenecks: [measurement-error, postprocessing-cost]
     evidence:
@@ -26,13 +26,13 @@ techniques:
           optimizer_state, model_params, model_state = prepare_for_eval(...)   # timed
     effect: null
     pitfalls:
-      - "평가 전 가중치 평균 교체(Schedule-Free eval 등)는 prepare_for_eval 로 시간에 포함 — 후처리를 '공짜'로 만드는 꼼수 차단"
-      - "_reset_cuda_mem(cublas workspace 비움·gc·empty_cache) 를 단계 사이에 호출해 측정 간 메모리 간섭 제거"
-      - "매 스텝 synchronize 는 측정 정확도용 — 실제 학습 코드에선 비용"
-    training_use: 학습 가속 주장을 '같은 목표 지표 도달 벽시계'로, 평가·로그를 분리해 보고.
+      - "Swapping in averaged weights before evaluation (Schedule-Free eval etc.) is counted in time via prepare_for_eval - blocks the trick of making post-processing 'free'"
+      - "_reset_cuda_mem (clearing the cublas workspace, gc, empty_cache) is called between stages to remove memory interference between measurements"
+      - "Synchronizing every step is for measurement accuracy - it costs in real training code"
+    training_use: Report training-speedup claims as 'wall clock to the same target metric', with evaluation and logging separated.
   - id: performance-profile-aggregate
     new: false
-    name: 워크로드별 목표 도달 시간을 최고 제출 대비 비율 τ 로 정규화해 누적분포 ρ(τ) 면적으로 순위
+    name: Normalize per-workload time to target by the ratio τ to the best submission and rank by the area under the cumulative distribution ρ(τ)
     category: measurement
     bottlenecks: [measurement-error]
     evidence:
@@ -43,11 +43,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "목표 미도달은 τ=∞ — 한 워크로드라도 실패하면 손해(견고성 반영)"
-    training_use: 여러 환경·과제에서 학습 레시피를 비교할 때 평균 속도비 대신 성능 프로파일로 '얼마나 자주 최고에 가까운가'를 본다.
+      - "Not reaching the target is τ=∞ - failing even one workload hurts (reflects robustness)"
+    training_use: When comparing training recipes across several environments and tasks, look at a performance profile ('how often is it close to the best') instead of a mean speed ratio.
   - id: held-out-workload-variants
     new: false
-    name: 제출 후 무작위로 뽑는 숨은 워크로드 변형(구조·정규화 변경)으로 기준 과적합 튜닝 방지
+    name: Hidden workload variants (structure and normalization changes) drawn at random after submission prevent benchmark-overfit tuning
     category: verification
     bottlenecks: [correctness-risk]
     evidence:
@@ -58,10 +58,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 학습 가속 기법을 한 환경에만 맞추지 않았는지 숨긴 변형 환경으로 확인.
+    training_use: Check with hidden variant environments that a training-speedup technique is not tuned to a single environment.
   - id: async-prefetch-overlap
     new: false
-    name: 별도 CUDA 스트림에서 다음 배치를 non_blocking H2D 복사, 현재 배치 계산과 겹침
+    name: Copy the next batch with non_blocking H2D on a separate CUDA stream, overlapping it with current-batch compute
     category: async-pipelining
     bottlenecks: [dataloader-stall, pcie-transfer, gpu-idle]
     evidence:
@@ -74,20 +74,20 @@ techniques:
       torch.cuda.current_stream().wait_stream(stream)
     effect: null
     pitfalls:
-      - "추정: 보조 스트림에서 만든 텐서를 기본 스트림에서 쓰면서 record_stream 을 부르지 않음 — 캐싱 할당기가 메모리를 일찍 재사용할 위험(현재 구조는 다음 반복까지 참조를 쥐고 있어 실제 문제는 드묾)"
-      - "핀 메모리(DataLoader pin_memory=True)여야 non_blocking 이 진짜 비동기"
-    training_use: CPU 데이터로더를 쓸 수밖에 없을 때 H2D 복사를 계산 뒤에 숨긴다.
+      - "Inferred - tensors made on the side stream are used on the default stream without calling record_stream - risk that the caching allocator reuses memory early (the current structure holds references until the next iteration so it rarely causes a real problem)"
+      - "non_blocking is truly asynchronous only with pinned memory (DataLoader pin_memory=True)"
+    training_use: When a CPU data loader is unavoidable, hide the H2D copy behind compute.
 verification:
   - kind: unit
     path: tests
-    desc: JAX/PyTorch 워크로드 결과 일치(모델 출력·손실 대조) 테스트 포함
+    desc: Includes JAX/PyTorch workload result-agreement tests (model output and loss comparison)
   - kind: reference-parity
     path: tests/reference_algorithm_tests.py
-    desc: 기준 알고리즘을 짧게 실행해 프레임워크 간 동작 확인
+    desc: Run the baseline algorithm briefly to check behavior across frameworks
 benchmark_method:
-  - "고정 하드웨어(8xV100 → 이후 규정 하드웨어)에서 워크로드별 최대 시간 안에 목표 검증·테스트 지표 도달 시간, 외부 튜닝(5회 시도 등 제한) / 자가 튜닝(하이퍼파라미터 없이) 부문 분리"
+  - "Time to reach the target validation and test metrics within each workload's max time on fixed hardware (8xV100, later the prescribed hardware), with the external-tuning (limited, e.g. 5 trials) and self-tuning (no hyperparameters) tracks separated"
 anti_patterns:
-  - desc: "평가를 시간에 넣거나 빼는 기준이 제각각인 비교 — 이 벤치는 평가 제외·평가 준비 포함으로 규칙화"
+  - desc: "A comparison where the rule for including or excluding evaluation from time varies - this benchmark codifies it as evaluation excluded and evaluation preparation included"
     evidence: submission_runner.py
 notes:
-  - "algorithms/ 에 기준선(AdamW, NAdamW, LAMB, SAM, Adafactor 등) JAX·PyTorch 쌍 구현"
+  - "Baselines (AdamW, NAdamW, LAMB, SAM, Adafactor, etc.) are implemented as JAX and PyTorch pairs in algorithms/"

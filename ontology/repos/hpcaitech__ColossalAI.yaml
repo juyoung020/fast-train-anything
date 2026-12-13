@@ -4,12 +4,12 @@ commit: 5c50b03a0f770adb0accb193d1e44ba3f82bd0b4
 analyzed: 2026-12-12
 domains: [llm-training, distributed-training, cpu-simd]
 relevance: partial
-summary: 플러그인식 병렬 학습 시스템(Gemini ZeRO, 하이브리드 TP/PP, Shardformer). 핵심 고유 기법은 Gemini — 파라미터를 청크로 묶고 첫 스텝 메모리 통계로 비모델 데이터 사용량을 예측해 GPU/CPU 배치를 동적으로 정하는 이기종 메모리 관리자, 그리고 NEON(float32x4) CPU Adam.
+summary: Plugin-based parallel training system (Gemini ZeRO, hybrid TP/PP, Shardformer). Key unique technique is Gemini, a heterogeneous memory manager that groups parameters into chunks and predicts non-model data usage from first-step memory stats to dynamically place them on GPU/CPU, plus a NEON (float32x4) CPU Adam.
 speed_claims: []
 techniques:
   - id: chunk-based-heterogeneous-placement
     new: false
-    name: 파라미터를 고정 크기 청크로 묶어 통신·이동 단위로 쓰고, 워밍업 스텝 메모리 추적 → 다음 구간 비모델 메모리 예측으로 GPU 여유를 계산해 '가장 늦게 다시 쓰일 청크'부터 CPU로 축출, 다음 청크는 max_prefetch만큼 비동기 프리페치
+    name: Group parameters into fixed-size chunks as communication/movement units; track memory in warmup steps → predict non-model memory for the next interval to compute GPU headroom, evict to CPU the 'chunk reused furthest in the future' first, async-prefetch the next chunks up to max_prefetch
     category: memory-saving
     bottlenecks: [memory-capacity, pcie-transfer]
     evidence:
@@ -24,11 +24,11 @@ techniques:
       ...
       to_free_chunks = self._sort_can_evict_chunks(tuple(to_free_chunks), compute_idx, tuple(compute_list))
     effect: null
-    pitfalls: ["워밍업 중엔 compute_list가 없어 프리페치 불가.", "실행 순서가 스텝마다 다르면 예측이 틀린다."]
-    training_use: "GPU 메모리가 빠듯한 단일 GPU 학습에서 '다음 사용 시점' 기준 축출(벨라디 근사)로 오프로드 비용 최소화."
+    pitfalls: ["no compute_list during warmup so no prefetching.", "predictions fail if execution order differs per step."]
+    training_use: "In single-GPU training with tight GPU memory, evict by 'next use time' (Belady approximation) to minimize offload cost."
   - id: portable-simd-wrapper
     new: false
-    name: ARM NEON float32x4 Adam(vfmaq_f32·vsqrtq_f32·vdivq_f32), fp16은 vcvt_f32_f16로 로드 시 변환, TILE마다 OpenMP, 꼬리는 스칼라
+    name: ARM NEON float32x4 Adam (vfmaq_f32, vsqrtq_f32, vdivq_f32), fp16 converted on load via vcvt_f32_f16, OpenMP per TILE, scalar tail
     category: simd-intrinsics
     bottlenecks: [instruction-throughput]
     evidence:
@@ -44,11 +44,11 @@ techniques:
       grad_4 = vfmaq_f32(eps_4, grad_4, bias2_sqrt);
       grad_4 = vdivq_f32(momentum_4, grad_4);
     effect: null
-    pitfalls: ["bf16 경로는 주석 처리(미지원).", "span 언롤이 없어 DeepSpeed 대비 ILP 낮음(추정)."]
-    training_use: "ARM 보드(Pi·Jetson CPU)에서 옵티마이저·후처리 원소별 루프의 NEON 템플릿."
+    pitfalls: ["bf16 path commented out (unsupported).", "no span unrolling so lower ILP than DeepSpeed (inferred)."]
+    training_use: "NEON template for elementwise optimizer/postprocessing loops on ARM boards (Pi, Jetson CPU)."
   - id: zero-redundancy-optimizer
     new: false
-    name: LowLevelZero(ZeRO-1/2)·Gemini(ZeRO-3+오프로드)·TorchFSDP 플러그인
+    name: LowLevelZero (ZeRO-1/2), Gemini (ZeRO-3+offload), TorchFSDP plugins
     category: parallelism-data
     bottlenecks: [optimizer-state-memory]
     evidence:
@@ -59,12 +59,12 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: "플러그인 교체로 병렬 전략 비교."
+    training_use: "Compare parallel strategies by swapping plugins."
 verification:
   - kind: unit
     path: tests/
-    desc: 플러그인·shardformer 단위 테스트
+    desc: Plugin and shardformer unit tests
 benchmark_method: []
 anti_patterns: []
 notes:
-  - "최근 활동은 줄었지만(2026-12 커밋 있음) 아카이브 아님 — Gemini 설계가 고유해 포함."
+  - "Recent activity has dropped (commits in 2026-12) but not archived; included because the Gemini design is unique."

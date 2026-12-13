@@ -1,18 +1,18 @@
-# 시뮬을 일시정지 상태로 두고 RL 스텝마다 WorldControl multi_step N 물리스텝 진행 (`paused-lockstep-multistep`)
+# Keep the sim paused and advance N physics steps via WorldControl multi_step per RL step (`paused-lockstep-multistep`)
 
-- 분류: `training-loop`
-- 병목: `correctness-risk`, `tail-latency`
-- 사용 저장소: 1개
+- Category: `training-loop`
+- Bottleneck: `correctness-risk`, `tail-latency`
+- Repositories: 1
 
-## 사례
+## Cases
 
 ### [JacopoPan/aerial-autonomy-stack](../../analyses/JacopoPan__aerial-autonomy-stack.md)
 
-- 근거: [simulation/simulation_ws/src/zmq_bridge_cpp/src/zeromq_bridge.cpp · ZMQBridge::step_gazebo](https://github.com/JacopoPan/aerial-autonomy-stack/blob/94a3edd012328f9181da41c08d5c2a3c097ca7e7/simulation/simulation_ws/src/zmq_bridge_cpp/src/zeromq_bridge.cpp), [aas-gym/src/aas_gym/aas_env.py · AASEnv.__init__ (START_AS_PAUSED, RTF=0.0)](https://github.com/JacopoPan/aerial-autonomy-stack/blob/94a3edd012328f9181da41c08d5c2a3c097ca7e7/aas-gym/src/aas_gym/aas_env.py)
-- 학습에 쓰는 법: 오토파일럿 SITL 이 낀 고충실 환경에서도 결정적 스텝 경계를 얻어 RL 의 행동-관측 정렬을 보장한다.
-- 함정: Betaflight SITL 은 Gazebo 와 락스텝이 아니어서 지원 거부(aas_env.py ValueError)
-- 함정: /clock 콜백+condition_variable 로 목표 시뮬시간 도달을 기다림 - 스텝 완료 판정을 시간으로
-- 함정: RTF=0 이어도 simulation.yml 에서 15배로 상한(주석)
+- Evidence: [simulation/simulation_ws/src/zmq_bridge_cpp/src/zeromq_bridge.cpp · ZMQBridge::step_gazebo](https://github.com/JacopoPan/aerial-autonomy-stack/blob/94a3edd012328f9181da41c08d5c2a3c097ca7e7/simulation/simulation_ws/src/zmq_bridge_cpp/src/zeromq_bridge.cpp), [aas-gym/src/aas_gym/aas_env.py · AASEnv.__init__ (START_AS_PAUSED, RTF=0.0)](https://github.com/JacopoPan/aerial-autonomy-stack/blob/94a3edd012328f9181da41c08d5c2a3c097ca7e7/aas-gym/src/aas_gym/aas_env.py)
+- Use in training: Get deterministic step boundaries even in high-fidelity envs with autopilot SITL, guaranteeing RL action-observation alignment.
+- Pitfalls: Betaflight SITL is not lockstepped with Gazebo, so it is rejected (aas_env.py ValueError)
+- Pitfalls: waits for the target sim time via /clock callback + condition_variable - step completion judged by time
+- Pitfalls: even with RTF=0, simulation.yml caps at 15x (comment)
 
 ```
 gz::msgs::WorldControl req;

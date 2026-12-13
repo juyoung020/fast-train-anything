@@ -4,28 +4,28 @@ commit: 2352b4b040a3e72bebd9dd0f10a518943e57b21c
 analyzed: 2026-12-12
 domains: [surrogate-uq, black-box-optimization, math-optimization]
 relevance: core
-summary: 대리모델 툴박스(크리깅·KPLS·희소 GP·다충실도 크리깅·RMTS·EGO). 고차원 크리깅을 PLS 투영으로 하이퍼파라미터 수를 줄이고, 촐레스키 기반 우도·다중 시작 최적화·numba/JAX 백엔드·입력 해시 캐시로 학습 비용을 줄인다.
+summary: Surrogate-model toolbox (kriging, KPLS, sparse GP, multi-fidelity kriging, RMTS, EGO). Reduces high-dimensional kriging hyperparameters by PLS projection and cuts training cost with Cholesky-based likelihood, multi-start optimization, numba/JAX backends and an input-hash cache.
 speed_claims: []
 techniques:
   - id: pls-projected-kriging
     new: false
-    name: KPLS — PLS 주성분 몇 개로 상관 길이 하이퍼파라미터 수를 d→n_comp 로 축소
+    name: KPLS - reduce the number of correlation-length hyperparameters from d to n_comp with a few PLS principal components
     category: model-reduction
     bottlenecks: [iteration-count, algorithmic-complexity]
     evidence:
       - path: smt/surrogate_models/kpls.py
-        symbol: "KPLS (n_comp, eval_n_comp, Wold R 기준)"
+        symbol: "KPLS (n_comp, eval_n_comp, Wold R criterion)"
       - path: smt/surrogate_models/krg_based/distances.py
         symbol: componentwise_distance_PLS
     excerpt: null
     effect: null
     pitfalls:
-      - "abs_exp/squar_exp/pow_exp 상관 함수에만 사용 가능(코드 주석)"
-      - "n_comp 자동 추정(eval_n_comp) 은 추가 비용"
-    training_use: 수십 차원 학습 설정·설계 변수 대리모델에서 우도 최적화 변수 수를 몇 개로 줄여 GP 학습을 빠르게 한다.
+      - "Usable only with abs_exp/squar_exp/pow_exp correlation functions (code comment)"
+      - "Automatic n_comp estimation (eval_n_comp) costs extra"
+    training_use: In surrogates for tens-of-dimension training settings and design variables, cut likelihood-optimization variables to a few to speed GP training.
   - id: cholesky-gls-likelihood
     new: false
-    name: 상관행렬 촐레스키 한 번 + 삼각 풀이·경제형 QR 로 축약 우도 계산, 조건수 검사
+    name: Concentrated likelihood with one Cholesky of the correlation matrix + triangular solves and economy QR, with condition-number check
     category: problem-structure
     bottlenecks: [algorithmic-complexity, ill-conditioning]
     evidence:
@@ -38,12 +38,12 @@ techniques:
       sv = linalg.svd(G, compute_uv=False); rcondG = sv[-1] / sv[0]
     effect: null
     pitfalls:
-      - "촐레스키 실패 시 nugget 을 키우라고 안내 — 중복·근접 표본이 원인"
-      - "R^-1 명시 역행렬(is_ri 경로)은 비용·안정성 손해"
-    training_use: GP 대리모델 학습 루프에서 역행렬 대신 촐레스키+삼각 풀이를 써서 O(n^3) 한 번에 안정적으로 우도를 낸다.
+      - "On Cholesky failure it advises increasing the nugget - caused by duplicate or near-identical samples"
+      - "Explicit inverse R^-1 (is_ri path) loses on cost and stability"
+    training_use: In GP surrogate training loops, use Cholesky + triangular solves instead of the inverse to get a stable likelihood in a single O(n^3) pass.
   - id: multistart-lhs-hyperparam
     new: false
-    name: 하이퍼파라미터 최적화를 LHS 다중 시작(n_start)·실패 시 최고 기록 복귀
+    name: Hyperparameter optimization with LHS multi-start (n_start), returning to the best record on failure
     category: warm-start-continuation
     bottlenecks: [iteration-count]
     evidence:
@@ -54,11 +54,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "TNC 는 노이즈 처리 미지원 → Cobyla 로 자동 전환"
-    training_use: 비볼록 우도의 국소해를 피하려 싼 다중 시작을 쓰고, 최적화가 실패해도 최고 기록을 유지한다.
+      - "TNC does not support noise handling -> automatically switches to Cobyla"
+    training_use: Use cheap multi-starts to avoid local solutions of a non-convex likelihood, and keep the best record even if optimization fails.
   - id: sparse-gp-inducing-points
     new: false
-    name: 유도점(FITC/VFE) 희소 GP 로 O(n^3)→O(n m^2)
+    name: Sparse GP with inducing points (FITC/VFE), O(n^3) -> O(n m^2)
     category: model-reduction
     bottlenecks: [algorithmic-complexity, memory-capacity]
     evidence:
@@ -67,10 +67,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 수천 개 이상 롤아웃 표본으로 GP 대리모델을 만들 때 유도점 수 m 으로 비용을 제한한다.
+    training_use: When building a GP surrogate from thousands or more rollout samples, bound the cost with the inducing-point count m.
   - id: multi-fidelity-kriging
     new: false
-    name: 저충실도 표본 다수 + 고충실도 소수로 자기회귀 다충실도 크리깅(MFK)
+    name: Autoregressive multi-fidelity kriging (MFK) with many low-fidelity samples + a few high-fidelity samples
     category: surrogate-optimization
     bottlenecks: [wallclock-eval-cost, sample-efficiency]
     evidence:
@@ -81,29 +81,29 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "충실도 간 상관이 낮으면 이득 없음"
-    training_use: 짧은 학습·거친 시뮬(저충실도) 결과를 많이, 긴 학습(고충실도)을 조금 섞어 대리모델을 만든다.
+      - "No gain if correlation between fidelities is low"
+    training_use: Build a surrogate by mixing many results from short training/coarse sims (low fidelity) with a few from long training (high fidelity).
   - id: optional-jit-backend
     new: false
-    name: numpy/numba/JAX 백엔드 런타임 선택, numba njit(cache=True, parallel=True) 지연 컴파일, JAX 커널은 lru_cache
+    name: Runtime selection of numpy/numba/JAX backends, lazy compilation with numba njit(cache=True, parallel=True), lru_cache for JAX kernels
     category: jit-compilation
     bottlenecks: [python-overhead, recompilation]
     evidence:
       - path: smt/surrogate_models/rmts_backend.py
         symbol: "_resolve_backend / _get_numba_kernels / _get_rmtb_dim_eval_jax"
       - path: smt/surrogate_models/krg_based/krg_jax.py
-        symbol: "make_krg_jax_predictor (jax.grad/jacobian 용 예측기)"
+        symbol: "make_krg_jax_predictor (predictor for jax.grad/jacobian)"
     excerpt: |
       rmtb_kernel = njit(cache=True, parallel=True)(_rmtb_jac_numba_raw)
       @lru_cache(maxsize=128)
       def _get_rmtb_dim_eval_jax(order, ncp, deriv_order):
     effect: null
     pitfalls:
-      - "선택 의존성이 없으면 numpy 로 조용히 대체 — 속도 차이가 환경에 따라 다름"
-    training_use: 핫 함수를 선택적 JIT 백엔드로 두고 디스크 캐시(cache=True)로 재실행 컴파일 비용을 없앤다.
+      - "Without optional dependencies it silently falls back to numpy - the speed difference varies by environment"
+    training_use: Keep hot functions as optional JIT backends and remove recompile cost on reruns with a disk cache (cache=True).
   - id: content-hash-solve-cache
     new: false
-    name: 입력 dict 체크섬을 파일명으로 결과를 pickle 캐시
+    name: Pickle-cache results with the checksum of the input dict as the file name
     category: data-pipeline
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -114,13 +114,13 @@ techniques:
       filename = "%s/%s_%s.dat" % (data_dir, desc, checksum)
     effect: null
     pitfalls:
-      - "pickle 형식은 버전 간 호환 위험"
-    training_use: 같은 설정의 비싼 전처리·학습 결과를 입력 해시로 캐시해 재실행을 건너뛴다.
+      - "The pickle format risks cross-version incompatibility"
+    training_use: Cache expensive preprocessing and training results of the same config by input hash to skip reruns.
 verification:
   - kind: unit
     path: smt/surrogate_models/tests/
-    desc: "모델별 단위 테스트(test_rmts_backend.py 등 백엔드 일치 포함)"
+    desc: "Per-model unit tests (including backend agreement such as test_rmts_backend.py)"
 benchmark_method: []
 anti_patterns: []
 notes:
-  - "EGO(smt/applications/ego.py)·혼합 정수(mixed_integer.py)로 대리모델 기반 최적화 제공"
+  - "Provides surrogate-based optimization via EGO (smt/applications/ego.py) and mixed integer (mixed_integer.py)"

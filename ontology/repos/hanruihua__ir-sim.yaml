@@ -4,12 +4,12 @@ commit: 788a604c83220773866e08b8b7b65b89a93574b4
 analyzed: 2026-12-12
 domains: [robotics, rl-env]
 relevance: core
-summary: 2D 경량 로봇 내비게이션 시뮬(파이썬, 별 1.2k). 모든 라이다를 한 번에 배치 레이캐스팅(비트 동일, 애매한 경우만 단독 경로), STRtree 한 번 질의+벡터화 intersects 로 충돌, numba 선택 커널, headless 학습 모드.
+summary: Lightweight 2D robot navigation sim (Python, 1.2k stars). Batched raycasting for all lidars at once (bit-identical, only ambiguous cases take the single path), collisions via one STRtree query + vectorized intersects, optional numba kernels, headless training mode.
 speed_claims: []
 techniques:
   - id: batched-raycast-shared-cast
     new: false
-    name: 환경의 모든 라이다 빔을 한 번에 배치 교차 계산, 첫 요청 센서가 캐스트하고 나머지는 결과만 읽음
+    name: Batch-intersect all lidar beams in the env at once; the first requesting sensor casts and the rest just read results
     category: contact-collision
     bottlenecks: [python-overhead, algorithmic-complexity]
     evidence:
@@ -21,40 +21,40 @@ techniques:
       # Sensors with the same beam count are cast together.
     effect: null
     pitfalls:
-      - "정적 물체 선분은 캐시, 손으로 물체를 옮기면(geometry_changed) 그 센서만 단독 캐스트"
-      - "후보 쌍을 제한된 청크로 생성해 센서×선분 전체 행렬 메모리 회피"
-    training_use: 다중 에이전트 RL 에서 에이전트마다 센서를 따로 계산하지 말고 스텝당 한 번 모든 빔을 배치 계산한다.
+      - "static object segments are cached; if an object is moved by hand (geometry_changed) only that sensor casts alone"
+      - "candidate pairs generated in bounded chunks to avoid full sensor x segment matrix memory"
+    training_use: In multi-agent RL, batch all beams once per step instead of computing sensors per agent.
   - id: bounding-circle-three-edge-test
     new: false
-    name: 원형 물체는 외접원 교차 먼저, 바깥에서 들어오면 진입각 주변 다각형 변 3개만 검사(정리로 증명)
+    name: For circular objects test circumcircle intersection first; when entering from outside check only 3 polygon edges around the entry angle (proven by theorem)
     category: contact-collision
     bottlenecks: [algorithmic-complexity]
     evidence:
       - path: irsim/lib/algorithm/ray_cast2d_batch.py
-        symbol: "_circle_crossings (모듈 docstring 'Why three edges are enough')"
+        symbol: "_circle_crossings (module docstring 'Why three edges are enough')"
     excerpt: null
     effect: null
     pitfalls:
-      - "꼭짓점 정확 통과는 애매 → 단독 경로"
-    training_use: 레이-물체 교차에서 경계 원 검사로 대부분을 거르고 정확 검사는 국소 몇 변으로 줄인다.
+      - "passing exactly through a vertex is ambiguous → single path"
+    training_use: In ray-object intersection, filter most with a bounding circle test and limit exact tests to a few local edges.
   - id: ambiguity-fallback-exact-path
     new: false
-    name: 반올림이 결과를 바꿀 수 있는 애매한 경우(스침·끝점·동거리)만 느린 단일 센서 경로로 — 배치 결과는 비트 동일 보장
+    name: Only ambiguous cases where rounding could change results (grazing, endpoints, equal distance) take the slow single-sensor path; batch results guaranteed bit-identical
     category: verification
     bottlenecks: [correctness-risk]
     evidence:
       - path: irsim/lib/algorithm/ray_cast2d_batch.py
-        symbol: "모듈 docstring 'A scan that rounding could decide is ambiguous', 'Bit for bit'"
+        symbol: "module docstring 'A scan that rounding could decide is ambiguous', 'Bit for bit'"
     excerpt: |
       # each crossing uses the same elementwise products in the same order, without
       # fused or BLAS arithmetic, which rounds differently.
     effect: null
     pitfalls:
-      - "FMA·BLAS 를 쓰면 반올림이 달라져 비트 동일이 깨짐"
-    training_use: 빠른 배치 경로를 넣을 때 애매 판정+정확 경로 대체로 기존 결과와 비트 동일을 유지해 학습 재현성을 지킨다.
+      - "using FMA or BLAS changes rounding and breaks bit identity"
+    training_use: When adding a fast batch path, keep bit identity with prior results via ambiguity detection plus exact-path fallback to preserve training reproducibility.
   - id: single-query-batched-collision
     new: false
-    name: 물체마다 공간트리 질의하지 않고 STRtree 한 번 질의 + 벡터화 intersects 한 번
+    name: Instead of a spatial tree query per object, one STRtree query + one vectorized intersects
     category: contact-collision
     bottlenecks: [python-overhead]
     evidence:
@@ -66,10 +66,10 @@ techniques:
       keep = (obj_idx != other_idx) & ~unobstructed[other_idx]
     effect: null
     pitfalls: []
-    training_use: 개체 루프 안의 개별 질의를 배치 질의 하나로 바꿔 파이썬 오버헤드를 제거한다.
+    training_use: Replace per-object queries inside entity loops with one batch query to remove Python overhead.
   - id: optional-jit-backend
     new: false
-    name: numba 설치 시 njit(cache=True, nogil=True) 캐스트 커널, 없으면 NumPy 청크 커널
+    name: With numba installed, njit(cache=True, nogil=True) cast kernel; otherwise a NumPy chunked kernel
     category: jit-compilation
     bottlenecks: [python-overhead]
     evidence:
@@ -78,10 +78,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 선택 의존성으로 JIT 커널을 두되 순수 NumPy 경로를 같은 결과로 유지한다.
+    training_use: Keep JIT kernels as an optional dependency while keeping a pure NumPy path with identical results.
   - id: headless-training-mode
     new: false
-    name: headless=True 면 그림·창·입력 처리와 렌더·저장 헬퍼를 전부 no-op
+    name: headless=True makes figures, windows, input handling and render/save helpers all no-ops
     category: postprocessing-reduction
     bottlenecks: [postprocessing-cost]
     evidence:
@@ -90,11 +90,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 학습 루프에서 시각화·로깅 경로를 통째로 끄는 모드를 둔다.
+    training_use: Provide a mode that turns off visualization/logging paths entirely in training loops.
 verification:
   - kind: bit-determinism
     path: irsim/lib/algorithm/ray_cast2d_batch.py
-    desc: "배치 스캔이 단일 센서 캐스트와 비트 동일하도록 설계(같은 연산 순서, FMA·BLAS 배제), tests/ 에서 대조"
+    desc: "batch scan designed to be bit-identical with single-sensor casts (same op order, no FMA/BLAS), compared in tests/"
 benchmark_method: []
 anti_patterns: []
 notes: []

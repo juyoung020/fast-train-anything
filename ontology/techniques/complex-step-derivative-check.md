@@ -1,24 +1,24 @@
-# 복소 스텝 빌드(TacsScalar=complex)로 기계 정밀도 미분 검증 (`complex-step-derivative-check`)
+# Machine-precision derivative checks with a complex-step build (TacsScalar=complex) (`complex-step-derivative-check`)
 
-- 분류: `verification`
-- 병목: `correctness-risk`
-- 사용 저장소: 2개
+- Category: `verification`
+- Bottleneck: `correctness-risk`
+- Repositories: 2
 
-다른 이름: 객체 전체를 복소화해 도구 연쇄 전체를 복소 스텝으로 검증
+Also known as: Complexify the whole object and verify the entire tool chain with complex step / Verify derivatives to machine precision with a complex-step build (TacsScalar=complex)
 
-## 사례
+## Cases
 
 ### [mdolab/pygeo](../../analyses/mdolab__pygeo.md)
 
-- 근거: [pygeo/parameterization/DVGeo.py · DVGeo.__init__(isComplex), _complexifyCoef](https://github.com/mdolab/pygeo/blob/c3dc89f78add0aa040e6647512a164c0c91076c3/pygeo/parameterization/DVGeo.py)
-- 학습에 쓰는 법: 미분 가능 파이프라인 전체를 복소 스텝으로 한 번에 대조
-- 함정: 디버깅 전용 — 운영 실행에선 복소 연산 비용 2~4배(추정)
+- Evidence: [pygeo/parameterization/DVGeo.py · DVGeo.__init__(isComplex), _complexifyCoef](https://github.com/mdolab/pygeo/blob/c3dc89f78add0aa040e6647512a164c0c91076c3/pygeo/parameterization/DVGeo.py)
+- Use in training: Compare the entire differentiable pipeline against complex step in one pass
+- Pitfalls: Debugging only - in production runs complex arithmetic costs 2-4x (inferred)
 
 ### [smdogroup/tacs](../../analyses/smdogroup__tacs.md)
 
-- 근거: [src/TacsComplexStep.h · TacsRealPart, atan(complex)](https://github.com/smdogroup/tacs/blob/3bd1f4dfc415aec3e58a2dec3d48219cb393635c/src/TacsComplexStep.h)
-- 학습에 쓰는 법: 손으로 쓴 시뮬 미분·adjoint를 복소 스텝으로 대조해 FD 잡음 없이 검증
-- 함정: abs·atan 등 복소 해석 확장이 표준 라이브러리와 다르게 필요(재정의)
+- Evidence: [src/TacsComplexStep.h · TacsRealPart, atan(complex)](https://github.com/smdogroup/tacs/blob/3bd1f4dfc415aec3e58a2dec3d48219cb393635c/src/TacsComplexStep.h)
+- Use in training: Check hand-written sim derivatives and adjoints against complex step to verify without FD noise
+- Pitfalls: Complex-analytic extensions such as abs and atan are needed differently from the standard library (redefined)
 
 ```
 // There are issues with noise in the complex version of std::arctan

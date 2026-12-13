@@ -4,39 +4,39 @@ commit: b7af31a972eb6c420ef0b5c04ea920820d68f784
 analyzed: 2026-12-12
 domains: [rl-system, llm-training, distributed-training]
 relevance: core
-summary: Alibaba PAI 의 대규모 정렬(RLHF/GRPO/GSPO) 학습 프레임워크. Megatron/FSDP2 학습 + vLLM/SGLang 롤아웃을 공존 배치하고, 학습 샤딩(TP/PP/EP)과 추론 샤딩이 달라도 전역 파라미터 id 매핑으로 동기화 계획을 한 번 세워(make_plan) 매 반복 재사용하는 파라미터 동기화가 핵심.
+summary: Alibaba PAI's large-scale alignment (RLHF/GRPO/GSPO) training framework. Colocates Megatron/FSDP2 training with vLLM/SGLang rollout; key is parameter sync that builds a sync plan once (make_plan) via global parameter-id mapping even when training sharding (TP/PP/EP) differs from inference sharding, and reuses it every iteration.
 speed_claims:
   - quote: "ChatLearn achieves a 52% performance improvement at the 7B+7B (Policy+Reward) scale and a 137% performance improvement at the 70B+70B scale."
     source: README.md
     hardware: unknown
     precision: bf16
     scale: "Policy+Reward N+N, 7B·70B"
-    step_definition: "RLHF 학습 처리량"
+    step_definition: "RLHF training throughput"
     value: 2.37
-    unit: "배(70B, DeepSpeed-Chat/OpenRLHF 대비)"
+    unit: "x (70B, vs DeepSpeed-Chat/OpenRLHF)"
     normalized: null
-    caveats: ["README: 비교 대상도 최적화한 상태라고 명시"]
+    caveats: ["README: states the baselines were also optimized"]
 techniques:
   - id: planned-cross-sharding-param-sync
     new: false
-    name: 학습↔추론 서로 다른 샤딩 간 가중치 동기화 계획을 초기화 때 한 번 만들어 검증 후 매 반복 재사용
+    name: Build the weight-sync plan between differently sharded training and inference once at init, validate it, reuse every iteration
     category: communication-overlap
     bottlenecks: [communication, gpu-idle]
     evidence:
       - path: chatlearn/synchronizer/parameter_sync.py
         symbol: MCoreParameterSyncGroup.initialize / sync
       - path: chatlearn/synchronizer/mappers/megatron_llm_mapper.py
-        symbol: Megatron→vLLM 이름·샤드 매핑
+        symbol: Megatron->vLLM name/shard mapping
     excerpt: |
       planner = get_planner_cls(self.src_model, self.dst_model)(...)
       self.plan = planner.make_plan(self.src_model, self.dst_model)
       planner.setup_synchronizer(self.src_model, self.dst_model, self.plan)
-    effect: {claim: "70B+70B 에서 기존 대비 137% 향상(시스템 전체)", source: README.md, conditions: "N+N 구성"}
-    pitfalls: ["계획을 실제 통신 전에 검증할 방법이 없다는 주석(validate_sync_mapping 로 일부만)"]
-    training_use: RL 매 반복 가중치 동기화에서 매핑·통신 그룹 계산을 없애고 통신만 남긴다.
+    effect: {claim: "137% improvement over prior at 70B+70B (whole system)", source: README.md, conditions: "N+N config"}
+    pitfalls: ["Comment notes there is no way to validate the plan before actual communication (only partially via validate_sync_mapping)"]
+    training_use: Removes mapping and comm-group computation from per-iteration RL weight sync, leaving only communication.
   - id: rollout-sleep-offload
     new: false
-    name: 공존 배치에서 학습/롤아웃 엔진 교대 offload
+    name: Alternating offload of training/rollout engines in colocated placement
     category: memory-saving
     bottlenecks: [memory-capacity]
     evidence:
@@ -45,8 +45,8 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 같은 GPU 에서 정책 학습과 생성을 번갈아.
+    training_use: Alternate policy training and generation on the same GPUs.
 verification: []
-benchmark_method: ["DeepSpeed-Chat·OpenRLHF 와 같은 N+N 구성 처리량 비교(README)"]
+benchmark_method: ["Throughput comparison with DeepSpeed-Chat and OpenRLHF in the same N+N config (README)"]
 anti_patterns: []
 notes: []

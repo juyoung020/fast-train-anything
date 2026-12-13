@@ -1,14 +1,14 @@
-# CombustionToolbox/combustion_toolbox 분석 (relevance: partial)
-MATLAB 연소·충격파·로켓 도구. 커밋 `fe1c1c6`. 속도 수치 미확인.
+# CombustionToolbox/combustion_toolbox analysis (relevance: partial)
+MATLAB combustion, shock wave and rocket tool. Commit `fe1c1c6`. Speed figures not confirmed.
 
-## 기법
-1. **축약 Newton Gibbs 최소화** `+equilibrium/@EquilibriumSolver/equilibriumGibbs.m` — 원소 라그랑주 승수로 축약, 로그 몰수 갱신, 이완 계수, `linsolve(opts.SYM)`, NaN이면 종 집합 복원 재시도.
-2. **미량종 활성 집합 제거** `updateTemp`, `removeElements`.
-3. **직전 해 warm start** `molesGuess` 하한 처리.
-4. **수렴 Jacobian 재사용 감도** `equilibriumDerivatives.m`.
+## Techniques
+1. **Reduced Newton Gibbs minimization** `+equilibrium/@EquilibriumSolver/equilibriumGibbs.m`: reduction by element Lagrange multipliers, log-mole updates, relaxation factor, `linsolve(opts.SYM)`, and on NaN the species set is restored and retried.
+2. **Active-set removal of trace species** `updateTemp`, `removeElements`.
+3. **Warm start from the previous solution** `molesGuess` lower-bound handling.
+4. **Sensitivity by reusing the converged Jacobian** `equilibriumDerivatives.m`.
 
-## 학습에 쓰는 법
-제약 내부 풀이 축소(활성 집합), 직전 해 초기값, 암묵 미분으로 감도.
+## Use in training
+Shrink the constrained inner solve (active set), initialize from the previous solution, and get sensitivities by implicit differentiation.
 
-## 출처
+## Sources
 - https://github.com/CombustionToolbox/combustion_toolbox/blob/fe1c1c68db50fbd5788c0d860366ce9357889685/%2Bcombustiontoolbox/%2Bequilibrium/%40EquilibriumSolver/equilibriumGibbs.m

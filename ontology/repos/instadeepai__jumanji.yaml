@@ -4,12 +4,12 @@ commit: be60de60db789cb708224523ced5271294584a6a
 analyzed: 2026-12-12
 domains: [rl-env, gpu-simulation]
 relevance: partial
-summary: 조합 최적화·라우팅·퍼즐 등 22 개 JAX 환경 모음. 고정 크기 상태 배열과 행동 마스크(visited_mask 반전)로 가변 길이 문제를 정적 형상으로 표현하고, VmapWrapper(AutoResetWrapper) 조합으로 배치 자동 리셋을 제공한다. 처리량 수치는 저장소에 없다.
+summary: Collection of 22 JAX environments for combinatorial optimization, routing, puzzles etc. Represents variable-length problems as static shapes via fixed-size state arrays and action masks (inverted visited_mask), and provides batched auto-reset via VmapWrapper(AutoResetWrapper) composition. No throughput numbers in the repo.
 speed_claims: []
 techniques:
   - id: static-shape-action-mask
     new: false
-    name: 가변 길이 조합 문제를 최대 크기 고정 배열 + 불리언 행동 마스크로 표현(.at[].set 갱신)
+    name: Represent variable-length combinatorial problems as max-size fixed arrays + boolean action mask (.at[].set updates)
     category: divergence
     bottlenecks: [recompilation, branch-divergence]
     evidence:
@@ -21,10 +21,10 @@ techniques:
       action_mask=~state.visited_mask,
     effect: null
     pitfalls: []
-    training_use: 개체·후보 수가 변하는 환경은 최대 크기 버퍼 + 유효 마스크로 정적 형상을 유지해 jit 재컴파일과 분기를 없앤다
+    training_use: For envs with varying entity/candidate counts, keep static shapes with max-size buffers + validity masks to eliminate jit recompiles and branching
   - id: mask-instead-of-branch
     new: false
-    name: AutoResetWrapper 의 lax.cond 를 VmapWrapper 로 감싸면 배치 select 로 변환(양쪽 다 계산)
+    name: Wrapping AutoResetWrapper lax.cond in VmapWrapper turns it into a batched select (computes both branches)
     category: divergence
     bottlenecks: [branch-divergence]
     evidence:
@@ -35,14 +35,14 @@ techniques:
           lambda s, t: (s, self._maybe_add_obs_to_extras(t)), state, timestep)
     effect: null
     pitfalls:
-      - vmap 아래 cond 는 select 가 되어 리셋 경로가 매 스텝 전 env 에 대해 실행됨(JAX 의미론) — 리셋이 비싸면 비용
-      - 종료 관측은 extras["next_obs"] 에 저장(truncation 부트스트랩용)
-    training_use: 래퍼 순서를 Vmap(AutoReset(env)) 로 두고 리셋 비용을 측정해 두 경로 계산이 감당 가능한지 확인
+      - cond under vmap becomes select, so the reset path runs for all envs every step (JAX semantics) — costly if reset is expensive
+      - Terminal observation stored in extras["next_obs"] (for truncation bootstrapping)
+    training_use: Order wrappers as Vmap(AutoReset(env)) and measure reset cost to confirm computing both paths is affordable
 verification:
   - kind: unit
     path: jumanji/environments/
-    desc: 환경별 *_test.py (스텝·리셋·명세 검사, jit 가능 여부)
+    desc: Per-env *_test.py (step·reset·spec checks, jit-ability)
 benchmark_method: []
 anti_patterns: []
 notes:
-  - "relevance partial: 환경 모음 자체이며 고속화 기법은 JAX 정적 형상 관례 수준."
+  - "relevance partial: an environment collection; acceleration techniques are at the level of JAX static-shape conventions."

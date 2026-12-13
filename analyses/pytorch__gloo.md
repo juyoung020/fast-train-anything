@@ -1,25 +1,25 @@
-# pytorch/gloo 분석
+# pytorch/gloo analysis
 
-커밋 f516f7802acd854a69deea3dd91639709384d890 · relevance partial
+Commit f516f7802acd854a69deea3dd91639709384d890 · relevance partial
 
-## 개요
-PyTorch CPU 집합 통신 백엔드. 알고리즘 표(docs/algorithms.md)가 핵심 교재: P=프로세스 수, S=버퍼 크기.
+## Overview
+The PyTorch CPU collective-communication backend. The algorithm table (docs/algorithms.md) is the core teaching material: P = number of processes, S = buffer size.
 
-| 알고리즘 | 단계 | 바이트 |
+| Algorithm | Steps | Bytes |
 |---|---|---|
 | ring | P-1 | P·S |
 | ring_chunked | 4P | 2S |
 | halving_doubling | 2·lg P | 2S |
 
-## 기법
-- **세그먼트 겹치기 링** (`gloo/allreduce.cc::ring`): 청크를 최소 2P 세그먼트로, 한 세그먼트 전송 중 다른 세그먼트 감산. 세그먼트 상한은 메모리·캐시 때문.
-- **halving-doubling**: 고지연 망에 유리(단계 수 log).
-- **NUMA·IRQ 고정, TSO** (docs/latency.md): 일화로 TSO 없이 10Gb/s@CPU100% vs TSO 40Gb/s@CPU30%.
+## Techniques
+- **Segment-overlapping ring** (`gloo/allreduce.cc::ring`): chunks into at least 2P segments, reducing another segment while one is being sent. The segment upper bound is due to memory and cache.
+- **halving-doubling**: favorable on high-latency networks (step count log).
+- **NUMA and IRQ pinning, TSO** (docs/latency.md): an anecdote: 10Gb/s@CPU100% without TSO vs 40Gb/s@CPU30% with TSO.
 
-## 학습에 쓰는 법
-CPU 분산 RL(액터 다수)의 동기화·데이터 로더 프로세스 NUMA 고정.
+## Use in training
+NUMA pinning for synchronization and data-loader processes in CPU-distributed RL (many actors).
 
-## 출처
+## Sources
 - https://github.com/pytorch/gloo/blob/f516f7802acd854a69deea3dd91639709384d890/docs/algorithms.md
 - https://github.com/pytorch/gloo/blob/f516f7802acd854a69deea3dd91639709384d890/gloo/allreduce.cc
 - https://github.com/pytorch/gloo/blob/f516f7802acd854a69deea3dd91639709384d890/docs/latency.md

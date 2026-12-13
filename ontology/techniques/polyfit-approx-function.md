@@ -1,16 +1,18 @@
-# 비싼 함수를 구간 다항식 근사로 코드 생성 (`polyfit-approx-function`)
+# Codegen expensive functions as piecewise polynomial approximations (`polyfit-approx-function`)
 
-- 분류: `precision`
-- 병목: `fp64-throughput`
-- 사용 저장소: 1개
+- Category: `precision`
+- Bottleneck: `fp64-throughput`
+- Repositories: 1
 
-## 사례
+Also known as: Code-generate expensive functions as piecewise polynomial approximations
+
+## Cases
 
 ### [PyFR/PyFR](../../analyses/PyFR__PyFR.md)
 
-- 근거: [pyfr/backends/base/makoutil.py · polyfit](https://github.com/PyFR/PyFR/blob/6c98fd739dbd1e275484343b9a81891952abaa96/pyfr/backends/base/makoutil.py)
-- 학습에 쓰는 법: 대기 밀도·추력 곡선 같은 1차원 함수를 Horner 다항식으로 박아 표 조회·초월함수 대체
-- 함정: 구간 밖 입력에서 오차 폭증, 구간 보장 필요
+- Evidence: [pyfr/backends/base/makoutil.py · polyfit](https://github.com/PyFR/PyFR/blob/6c98fd739dbd1e275484343b9a81891952abaa96/pyfr/backends/base/makoutil.py)
+- Use in training: Bake 1D functions such as atmospheric density and thrust curves as Horner polynomials to replace table lookups and transcendental functions
+- Pitfalls: Error blows up for inputs outside the interval, so interval guarantees are needed
 
 ```
 coeffs = np.polynomial.polynomial.polyfit(x, y, n)

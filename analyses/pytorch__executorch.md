@@ -1,24 +1,24 @@
-# pytorch/executorch 분석
+# pytorch/executorch analysis
 
-## 개요
-PyTorch 온디바이스 런타임. torch.export → EXIR(edge dialect) → 메모리 계획·위임 → .pte(flatbuffer). 커밋 `5c1e0df`.
+## Overview
+PyTorch's on-device runtime. torch.export → EXIR (edge dialect) → memory planning and delegation → .pte (flatbuffer). Commit `5c1e0df`.
 
-## 속도 주장
-| 주장 | 출처 | 비고 |
+## Speed claims
+| Claim | Source | Notes |
 |---|---|---|
-| 코어 런타임 약 50kB | docs/source/kernel-library-selective-build.md | 크기 수치 |
+| Core runtime about 50kB | docs/source/kernel-library-selective-build.md | Size figure |
 
-## 기법
-1. **greedy 메모리 계획** (`exir/memory_planning.py::greedy/pick_shared_obj`). 수명이 안 겹치는 공유 객체 중 크기 차가 가장 작은 것에 배정, 공유 객체 크기는 max로 키움, 마지막에 오프셋 확정. `Verifier`가 겹침 검사.
-2. **파티셔너 위임** (`backends/xnnpack/partition/xnnpack_partitioner.py`) — 연산자별 제약 함수로 지원 판단.
-3. **무복사 external** (`XNNExecutor::prepare_args`) — 텐서 데이터 포인터 그대로, 형상만 재전파.
-4. **이식형 C++ 규칙** — malloc/new/스레드/예외/컨테이너 금지, PAL로 시간·로그 주입.
-5. **선택 빌드** — 모델 op info → 집계 → 커널 리졸버.
+## Techniques
+1. **Greedy memory planning** (`exir/memory_planning.py::greedy/pick_shared_obj`). Among shared objects whose lifetimes do not overlap, assign to the one with the smallest size difference, grow the shared-object size to the max, and fix offsets at the end. `Verifier` checks overlap.
+2. **Partitioner delegation** (`backends/xnnpack/partition/xnnpack_partitioner.py`): support is judged by per-operator constraint functions.
+3. **Zero-copy external** (`XNNExecutor::prepare_args`): the tensor data pointer is kept as is, and only shapes are re-propagated.
+4. **Portable C++ rules**: no malloc/new/threads/exceptions/containers, time and logging injected through the PAL.
+5. **Selective build**: model op info → aggregation → kernel resolver.
 
-## 반면교사
-- 공유 객체 선형 탐색(TODO).
+## Anti-patterns
+- Linear search over shared objects (TODO).
 
-## 출처
+## Sources
 - https://github.com/pytorch/executorch/blob/5c1e0df609ffae5c6373f5fbbebb28de1ddb6efd/exir/memory_planning.py
 - https://github.com/pytorch/executorch/blob/5c1e0df609ffae5c6373f5fbbebb28de1ddb6efd/backends/xnnpack/partition/xnnpack_partitioner.py
 - https://github.com/pytorch/executorch/blob/5c1e0df609ffae5c6373f5fbbebb28de1ddb6efd/backends/xnnpack/runtime/XNNExecutor.cpp

@@ -4,29 +4,29 @@ commit: fa6b3d3f4f342a3fa0d1accf4f3ced47e47adbfe
 analyzed: 2026-12-12
 domains: [edge-deploy, llm-inference, quantization]
 relevance: partial
-summary: PyTorch(HF) 모델을 LiteRT(.tflite / LiteRT-LM)로 내보내는 변환기(구 ai-edge-torch). 고정 크기 KV 캐시를 dynamic_update_slice로 제자리 갱신하고 K의 시퀀스 축 위치를 백엔드에 맞게 고르며, q/k/v·gate/up 병렬 투영을 하나의 넓은 Linear로 합치고, 연산자별 양자화 레시피(임베딩 int4·FC int8·블록32 int4)를 조합한다.
+summary: Converter exporting PyTorch (HF) models to LiteRT (.tflite / LiteRT-LM) (formerly ai-edge-torch). Updates a fixed-size KV cache in place via dynamic_update_slice and picks the K sequence-axis position per backend, fuses parallel q/k/v and gate/up projections into one wide Linear, and combines per-operator quantization recipes (embedding int4, FC int8, block32 int4).
 speed_claims: []
 techniques:
   - id: static-kv-cache-inplace-update
     new: false
-    name: 최대 길이로 미리 잡은 KV 캐시를 dynamic_update_slice로 위치만 덮어써 형상 고정(재할당·concat 없음), K 시퀀스 축 위치 선택
+    name: Preallocate KV cache at max length and overwrite only positions via dynamic_update_slice for fixed shapes (no realloc/concat), selectable K sequence-axis position
     category: kv-cache
     bottlenecks: [memory-roundtrip, recompilation]
     evidence:
       - path: litert_torch/generative/export_hf/core/cache.py
         symbol: _update_kv_impl / LiteRTLMCacheLayer (k_ts_idx)
     excerpt: |
-      KeyCache = Shaped[Tensor, "1 BK S H"] | Shaped[Tensor, "1 BK H S"]   # 시퀀스 축 위치 둘 다 지원
+      KeyCache = Shaped[Tensor, "1 BK S H"] | Shaped[Tensor, "1 BK H S"]   # supports both sequence-axis positions
       k_slice_indices = _get_slice_indices(positions.clone(), cache_dim, k_ts_idx)
       k = tfl_dus.dynamic_update_slice(key_state, k_slice, k_slice_indices)
-      # GPU 는 gpu_cache_update.cache_update composite 로 대체(apply_gpu_composites)
+      # on GPU replaced by gpu_cache_update.cache_update composite (apply_gpu_composites)
     effect: null
     pitfalls:
-      - 슬라이딩 윈도 어텐션은 별도 갱신(_update_kv_sliding_impl) — 링 버퍼 여부를 백엔드에 넘김
-    training_use: 롤아웃 중 트랜스포머 정책의 KV를 고정 크기 버퍼에 위치 기반 갱신해 형상 고정·재컴파일 없음
+      - Sliding-window attention updates separately (_update_kv_sliding_impl), passing ring-buffer flag to the backend
+    training_use: Update transformer policy KV in a fixed-size buffer by position during rollouts; fixed shapes, no recompilation
   - id: fused-parallel-projection
     new: false
-    name: 같은 입력을 읽는 q/k/v·gate/up 투영을 출력 축으로 이어 붙인 넓은 Linear 하나로
+    name: Merge q/k/v and gate/up projections reading the same input into one wide Linear concatenated along the output axis
     category: kernel-fusion
     bottlenecks: [launch-overhead, memory-bandwidth]
     evidence:
@@ -38,11 +38,11 @@ techniques:
       FUSE_QKV_FLAGS = "--fuse_qkv=False --use_qkv_norm_rope_composite=False"
     effect: null
     pitfalls:
-      - 사전 양자화 층은 fuse_linear_modules 를 직접 구현해야 하고 아니면 예외 + 끄는 플래그 안내
-    training_use: 정책·가치 헤드처럼 같은 특징을 읽는 여러 Linear를 하나의 GEMM으로 합친다
+      - Pre-quantized layers must implement fuse_linear_modules themselves, otherwise an exception with a hint to the disable flag
+    training_use: Fuse multiple Linears reading the same features (e.g. policy and value heads) into a single GEMM
   - id: per-op-quant-recipe
     new: false
-    name: 연산자 종류별로 다른 양자화(임베딩 int4 채널, FC int8 동적, Conv 가중치 전용, FC 블록32 int4 OCTAV) 조합 레시피
+    name: Recipe combining per-operator-type quantization (embedding int4 per-channel, FC int8 dynamic, Conv weight-only, FC block32 int4 OCTAV)
     category: quantization
     bottlenecks: [memory-capacity, memory-bandwidth]
     evidence:
@@ -53,13 +53,13 @@ techniques:
              recipe_lib.dynamic_wi8c_afp32(operation_name=FULLY_CONNECTED)
     effect: null
     pitfalls:
-      - 동적 양자화(활성 fp32)는 NPU 정수 전용 경로에서 지원 안 될 수 있음(추정)
-    training_use: 임베딩·출력층처럼 큰 표는 더 낮은 비트, 민감한 층은 높은 비트로 층 종류별 레시피
+      - Dynamic quantization (fp32 activations) may be unsupported on NPU integer-only paths (inferred)
+    training_use: Per-layer-type recipe; lower bits for large tables like embedding/output layers, higher bits for sensitive layers
 verification:
   - kind: reference-parity
     path: litert_torch/generative/test/
-    desc: 변환 모델과 원본 PyTorch 출력 비교 테스트
+    desc: Tests comparing converted model against original PyTorch outputs
 benchmark_method: []
 anti_patterns: []
 notes:
-  - 저장소 이름이 ai-edge-torch 에서 litert-torch 로 바뀜(API 리다이렉트)
+  - Repo renamed from ai-edge-torch to litert-torch (API redirect)

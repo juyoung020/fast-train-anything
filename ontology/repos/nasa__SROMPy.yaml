@@ -4,12 +4,12 @@ commit: 23496163d4f7eae4a09491c93165f3843f73c8ea
 analyzed: 2026-12-12
 domains: [surrogate-uq, reduced-order-model]
 relevance: partial
-summary: 확률적 축소모델(SROM) — 입력 확률변수를 소수의 가중 표본으로 근사해 불확실성 전파의 모델 평가 횟수를 몬테카를로보다 크게 줄인다.
+summary: Stochastic reduced-order model (SROM) - approximates input random variables with a few weighted samples to cut the number of model evaluations in uncertainty propagation far below Monte Carlo.
 speed_claims: []
 techniques:
   - id: stochastic-reduced-order-model
     new: false
-    name: 소수 가중 표본(SROM)으로 확률분포 근사, 모멘트·CDF·상관 오차 최소화
+    name: Approximate a probability distribution with a few weighted samples (SROM), minimizing moment, CDF and correlation errors
     category: model-reduction
     bottlenecks: [wallclock-eval-cost, sample-efficiency]
     evidence:
@@ -20,11 +20,11 @@ techniques:
       - path: SROMPy/srom/SROMSurrogate.py
         symbol: SROMSurrogate
     pitfalls:
-      - "SROM 크기가 작으면 꼬리 분포를 놓침"
-    training_use: 도메인 랜덤화 파라미터 분포를 수천 표본 대신 수십 개 가중 표본으로 대표해 평가·학습 비용을 줄인다.
+      - "A small SROM size misses the tail distribution"
+    training_use: Represent a domain-randomization parameter distribution with tens of weighted samples instead of thousands to cut evaluation and training cost.
   - id: analytic-gradient-for-scipy
     new: false
-    name: SSE 목적함수의 해석 기울기를 scipy minimize 에 제공
+    name: Supply the analytic gradient of the SSE objective to scipy minimize
     category: gradient-based
     bottlenecks: [iteration-count]
     evidence:
@@ -33,33 +33,33 @@ techniques:
       - path: SROMPy/optimize/Optimizer.py
         symbol: scipy_gradient
     pitfalls:
-      - "기울기는 SSE 오차에만 제공"
-    training_use: 유한차분 대신 해석 기울기로 반복 수를 줄인다.
+      - "The gradient is provided only for the SSE error"
+    training_use: Cut iteration counts with analytic gradients instead of finite differences.
   - id: mpi-multistart-best-of
     new: false
-    name: MPI 랭크별 무작위 초기 표본 다중 시작 후 최선 수집
+    name: Multi-start from random initial samples per MPI rank and collect the best
     category: cpu-parallel
     bottlenecks: [wallclock-eval-cost]
     evidence:
       - path: SROMPy/optimize/Optimizer.py
         symbol: "__run_optimization_loop (np.random.seed(self.cpu_rank), num_test_samples_per_cpu, gather best)"
     pitfalls:
-      - "랭크 번호를 시드로 써 재현 가능하지만 랭크 수가 바뀌면 결과가 바뀜"
-    training_use: 비볼록 최적화(정책 초기화·HPO)는 작업자마다 다른 시드로 다중 시작하고 최선만 모은다.
+      - "Using the rank number as the seed is reproducible but results change if the rank count changes"
+    training_use: For non-convex optimization (policy initialization, HPO), multi-start with a different seed per worker and keep only the best.
   - id: sequential-variable-split
     new: false
-    name: 표본 위치는 무작위 시험, 확률 가중만 최적화(순차) vs 공동 최적화 선택
+    name: Sample locations by random trials with only probability weights optimized (sequential) vs joint optimization choice
     category: problem-structure
     bottlenecks: [iteration-count]
     evidence:
       - path: SROMPy/optimize/Optimizer.py
         symbol: "get_optimal_params(joint_opt=False, num_test_samples=500)"
     pitfalls: []
-    training_use: 변수 일부를 고정·샘플링하고 나머지만 최적화하면 문제가 작고 볼록에 가까워진다.
+    training_use: Fixing or sampling some variables and optimizing only the rest makes the problem smaller and closer to convex.
 verification:
   - kind: unit
     path: tests
-    desc: "추정: unittest/pytest"
+    desc: "Inferred - unittest/pytest"
 benchmark_method: []
 anti_patterns: []
 notes: []

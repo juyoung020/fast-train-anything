@@ -4,12 +4,12 @@ commit: c2e78cda5522f70582eadf8e854f9594f15bf922
 analyzed: 2026-12-12
 domains: [battery, ode-dae, pde, compiler-dsl, multiphysics]
 relevance: core
-summary: 물리 기반 배터리 모델(SPM·SPMe·DFN) 프레임워크. 기호 식 트리를 이산화한 뒤 CasADi, JAX(BDF/RK45), 그리고 새 Rust 코어(pybamm-rust - 식 DAG를 단순화·CSE·DCE 후 평면 명령 테이프로 낮추고 색칠 야코비안·배치 접선·병렬 다중 입력 풀이)로 평가해 SUNDIALS IDA+KLU 또는 diffsol 로 푼다. 벤치마크는 pytest-benchmark+memray, 스케일링 지수까지 기록.
+summary: Physics-based battery model (SPM, SPMe, DFN) framework. After discretizing symbolic expression trees, it evaluates with CasADi, JAX (BDF/RK45) and the new Rust core (pybamm-rust - simplifies the expression DAG, runs CSE and DCE, lowers it to a flat instruction tape, with colored Jacobians, batched tangents and parallel multi-input solves) and solves with SUNDIALS IDA+KLU or diffsol. Benchmarks use pytest-benchmark+memray and record even scaling exponents.
 speed_claims: []
 techniques:
   - id: expression-dag-to-flat-tape
     new: false
-    name: 식 DAG(아레나, u32 id, 자식<부모 불변식)를 고정 크기 명령 테이프 + 단일 스크래치 버퍼 + 상수 풀로 낮춰 인터프리트
+    name: Interpret by lowering the expression DAG (arena, u32 ids, child<parent invariant) into a fixed-size instruction tape + a single scratch buffer + a constant pool
     category: codegen
     bottlenecks: [python-overhead, memory-bandwidth]
     evidence:
@@ -25,28 +25,28 @@ techniques:
       //! 4. Lower: ir flattens the DAG into fixed-size instructions over one scratch buffer.
     effect: null
     pitfalls:
-      - 단순화가 결과 비트를 바꾸면 안 됨 → test_residual_bit_exactness 로 실제 모델에서 검사
-      - zero_propagate 는 0*inf 등에서 원래 NaN 인 곳을 0 으로 만듦(모듈 문서가 명시)
-    training_use: 보상·관측·동역학을 기호식으로 쓰는 환경은 파이썬 트리 순회 대신 평면 테이프(또는 CUDA 커널)로 낮춰 평가
+      - Simplification must not change result bits -> checked on real models with test_residual_bit_exactness
+      - zero_propagate turns places that were originally NaN, such as 0*inf, into 0 (stated in the module docs)
+    training_use: For environments that write rewards, observations and dynamics as symbolic expressions, lower them to a flat tape (or CUDA kernel) instead of Python tree traversal
   - id: jacobian-coloring
     new: false
-    name: 희소 패턴만으로 열 색칠, 색 수만큼 JVP 로 야코비안 압축(패턴 고정이라 모든 평가에 재사용)
+    name: Column-color from the sparsity pattern alone and compress the Jacobian with as many JVPs as colors (the pattern is fixed, so reused for every evaluation)
     category: differentiation
     bottlenecks: [algorithmic-complexity]
     evidence:
       - path: packages/pybamm-rust/pybamm-core/src/coloring.rs
-        symbol: 열 색칠
+        symbol: column coloring
       - path: packages/pybamm-rust/pybamm-core/tests/test_coloring_correctness.rs
-        symbol: 색칠 정확성 테스트
+        symbol: coloring correctness test
     excerpt: |
       //! Column coloring that compresses a sparse Jacobian into few JVP passes.
       //! Only the pattern is consulted, so a coloring stays valid for every evaluation.
     effect: null
     pitfalls: []
-    training_use: 암시적 적분(강성 시뮬)의 야코비안 비용을 n 에서 색 수로
+    training_use: Cut the Jacobian cost of implicit integration (stiff sims) from n to the number of colors
   - id: const-jacobian-entry-folding
     new: false
-    name: (t, y, ẏ, 입력)과 무관함이 증명된 야코비안 원소는 컴파일 때 상수로 접어 매 평가에서 제외
+    name: Jacobian elements proven independent of (t, y, y-dot, inputs) are folded into constants at compile time and excluded from every evaluation
     category: differentiation
     bottlenecks: [algorithmic-complexity]
     evidence:
@@ -56,30 +56,30 @@ techniques:
       //! Jacobian entries a compile pass proves independent of (t, y, y_dot, inputs).
     effect: null
     pitfalls:
-      - 비유한 상수 인자가 접힐 수 있음(원래 스윕은 NaN) — 문서 명시
-    training_use: 선형 항이 많은 이산화 PDE 야코비안에서 상수 블록을 한 번만 계산
+      - A non-finite constant factor may be folded away (the original sweep gives NaN) - stated in the docs
+    training_use: Compute constant blocks only once in discretized-PDE Jacobians with many linear terms
   - id: forward-reverse-mode-selection
     new: false
-    name: 좁은 행은 순방향 접선, 넓은 야코비안 행은 역방향(adjoint, SSA 테이프)으로 조립
+    name: Assemble narrow rows by forward tangent and wide Jacobian rows by reverse mode (adjoint, SSA tape)
     category: differentiation
     bottlenecks: [algorithmic-complexity]
     evidence:
       - path: packages/pybamm-rust/pybamm-core/src/adjoint.rs
-        symbol: 역방향 VJP 행 조립
+        symbol: reverse VJP row assembly
       - path: packages/pybamm-rust/pybamm-core/src/tangent.rs
-        symbol: 순방향 접선
+        symbol: forward tangent
       - path: packages/pybamm-rust/pybamm-core/src/row_extract.rs
-        symbol: 넓은 출력 행을 독립 스칼라 식으로 추출
+        symbol: extracting wide output rows as independent scalar expressions
     excerpt: |
       //! Reverse-mode (VJP) assembly of dense Jacobian rows.
       //! Tapes use a no-reuse (SSA) layout so every operand slot is a stable value-tape offset
     effect: null
     pitfalls:
-      - 두 모드가 같은 값을 내도록 sqrt·hypot·분수 pow 분모의 0 처리 규칙을 맞춤
-    training_use: 미분 가능 시뮬에서 입력·출력 폭에 따라 JVP/VJP 를 고름
+      - The zero-handling rules for the denominators of sqrt, hypot and fractional pow are matched so both modes give the same values
+    training_use: In differentiable sims, choose JVP/VJP by input and output width
   - id: lane-batched-bitwise-eval
     new: false
-    name: K 레인 배치 평가·배치 접선 스윕 - 레인별 누적 순서를 스칼라와 같게 해 비트 동일 보장, 레인 폭은 테이프 모양으로 비용 모델 선택
+    name: K-lane batched evaluation and batched tangent sweep - per-lane accumulation order the same as scalar to guarantee bit-identity, with lane width chosen by a cost model from the tape shape
     category: vectorization
     bottlenecks: [python-overhead, memory-bandwidth]
     evidence:
@@ -93,16 +93,16 @@ techniques:
       /// Per-lane arithmetic is width-independent, so a plan moves no bits, only time.
     effect: null
     pitfalls:
-      - 비용 모델 상수는 Apple M4 에서 맞춘 값(주석) — 다른 CPU에선 최적 폭이 다를 수 있음
-    training_use: 여러 시점·여러 시드 방향을 한 테이프 순회로 처리하되 결과는 단일 평가와 비트 동일하게 유지
+      - The cost-model constants were tuned on an Apple M4 (comment) - the optimal width may differ on other CPUs
+    training_use: Process several time points and seed directions in one tape traversal while keeping results bit-identical to a single evaluation
   - id: parallel-input-sets-bit-identical
     new: false
-    name: 입력 파라미터 집합 여러 개를 rayon 풀로 병렬 풀이, 직렬 루프와 비트 동일
+    name: Solve multiple input-parameter sets in parallel with a rayon pool, bit-identical to the serial loop
     category: cpu-parallel
     bottlenecks: [wallclock-eval-cost]
     evidence:
       - path: packages/pybamm-rust/pybamm-core/src/solver/batch.rs
-        symbol: PreparedSolver::solve 팬아웃
+        symbol: PreparedSolver::solve fan-out
       - path: packages/pybamm/src/pybamm/solvers/idaklu_solver.py
         symbol: options num_threads / num_solvers
     excerpt: |
@@ -110,11 +110,11 @@ techniques:
       //! Runs on the ambient rayon pool; wrap the call in ThreadPool::install to set its width.
     effect: null
     pitfalls:
-      - faer 전역 병렬 설정은 프로세스 전체 — 호스트가 끄면 그 설정을 읽는 호출이 panic(전용 테스트)
-    training_use: 파라미터 무작위화 환경 배치를 코어 병렬로 풀되 직렬과 동일 결과를 테스트로 고정
+      - The faer global parallelism setting is process-wide - if the host turns it off, calls that read that setting panic (dedicated test)
+    training_use: Solve a batch of parameter-randomized environments in parallel on cores but pin identical-to-serial results with a test
   - id: scratch-object-reuse
     new: false
-    name: GIL 해제 후 동시 호출마다 스크래치 버퍼를 풀에서 빌려 쓰고 반납(정상 상태 무할당)
+    name: After releasing the GIL, each concurrent call borrows a scratch buffer from a pool and returns it (zero allocation in steady state)
     category: memory-layout
     bottlenecks: [memory-capacity, python-overhead]
     evidence:
@@ -125,15 +125,15 @@ techniques:
       /// by another call, and returns it afterwards, so a steady-state call does not allocate.
     effect: null
     pitfalls: []
-    training_use: 멀티스레드 환경 스텝에서 스레드별 작업 버퍼를 재사용
+    training_use: Reuse per-thread work buffers in multithreaded environment steps
   - id: vmap-batching
     new: false
-    name: JAX 솔버는 다중 입력을 GPU 에선 vmap, CPU 에선 asyncio 태스크로 병렬, 컴파일된 solve 를 모델별 캐시
+    name: The JAX solver parallelizes multiple inputs with vmap on GPU and asyncio tasks on CPU, caching compiled solves per model
     category: vectorization
     bottlenecks: [recompilation, python-overhead]
     evidence:
       - path: packages/pybamm/src/pybamm/solvers/jax_solver.py
-        symbol: JaxSolver._integrate (_cached_solves, platform 분기)
+        symbol: JaxSolver._integrate (_cached_solves, platform branch)
     excerpt: |
       elif platform.startswith("cpu"):
           # cpu execution runs faster when multithreaded
@@ -141,11 +141,11 @@ techniques:
           # gpu execution runs faster when parallelised with vmap
     effect: null
     pitfalls:
-      - 장치마다 최적 배치 방식이 다르다는 것을 코드가 분기로 인정
-    training_use: 배치 전략을 장치 종류로 고름(CPU 스레드 / GPU vmap)
+      - The code acknowledges via a branch that the best batching method differs per device
+    training_use: Choose the batching strategy by device type (CPU threads / GPU vmap)
   - id: output-variable-subset
     new: false
-    name: 필요한 출력 변수만 솔버 안에서 계산·저장, 긴 실험은 구간 처음·끝만 저장(store_first_last)
+    name: Compute and store only the needed output variables inside the solver, and for long experiments store only the start and end of intervals (store_first_last)
     category: data-pipeline
     bottlenecks: [memory-capacity, memory-bandwidth]
     evidence:
@@ -156,59 +156,59 @@ techniques:
           the complete state vector is returned (can be very large)
     effect: null
     pitfalls:
-      - store_first_last 면 Hermite 보간이 꺼지고 구간 내 질의는 선형 보간으로 떨어짐
-    training_use: 롤아웃 기록은 학습에 쓰는 관측·보상만 장치 안에서 추려 저장
+      - With store_first_last, Hermite interpolation is off and queries inside an interval fall back to linear interpolation
+    training_use: For rollout records, select and store only the observations and rewards used in training inside the device
   - id: ci-perf-gate
     new: false
-    name: pytest-benchmark 기준선 비교(평균 125% 초과면 실패) + memray 피크 메모리 + 스케일링 지수 + import 모듈 수를 Bencher 로 추적
+    name: Track pytest-benchmark baseline comparison (fail if over 125% of the mean) + memray peak memory + scaling exponents + import module count with Bencher
     category: measurement
     bottlenecks: [measurement-error]
     evidence:
       - path: packages/pybamm/tests/benchmarks/README.md
         symbol: --benchmark-compare-fail=mean:125% / scaling-exponent / peak-memory
       - path: .github/workflows/benchmarks_pr.yml
-        symbol: Benchmarks (PR) - 경로 필터 후 Docker 이미지에서 실행
+        symbol: Benchmarks (PR) - path filter, then run in a Docker image
     excerpt: |
       nox -s benchmark-time -- --benchmark-compare=baseline --benchmark-compare-fail=mean:125%
       - scaling-exponent — p in time ~ size**p for each record_scaling series.
     effect: null
     pitfalls:
-      - 피크 메모리는 앞 벤치의 캐시가 수 % 흔들어서 새 인터프리터에서 그 벤치만 실행
-    training_use: 학습 스텝 시간·메모리·크기 대비 증가 지수를 PR 마다 기준선과 비교
+      - Peak memory is run for only that benchmark in a fresh interpreter because the cache of earlier benchmarks shakes it by a few percent
+    training_use: Compare training-step time, memory and growth exponent versus size against a baseline on every PR
   - id: bit-determinism-test
     new: false
-    name: 단순화 전후 잔차가 비트 동일한지 실제 모델(DFN 등)에 무작위 입력 스윕으로 검사
+    name: Check that residuals before and after simplification are bit-identical on real models (DFN etc.) with random-input sweeps
     category: verification
     bottlenecks: [correctness-risk]
     evidence:
       - path: packages/pybamm-rust/pybamm-core/tests/test_residual_bit_exactness.rs
-        symbol: CompiledModel::new 단순화 비트 동일성
+        symbol: CompiledModel::new simplification bit-identity
       - path: packages/pybamm-rust/pybamm-core/tests/proptest_tangent_fd.rs
-        symbol: AD 대 유한차분 property test
+        symbol: AD vs finite-difference property test
     excerpt: |
       //! CompiledModel::new simplifies the rhs before compiling it; on real models that must move
       //! no bits against a direct evaluation of the unsimplified DAG.
     effect: null
     pitfalls: []
-    training_use: 코드 생성·재작성 최적화는 원본 평가와 비트 대조, AD 는 유한차분과 property test
+    training_use: Compare code-generation and rewrite optimizations against the original evaluation bit for bit, and AD against finite differences with property tests
 verification:
   - kind: bit-determinism
     path: packages/pybamm-rust/pybamm-core/tests/test_residual_bit_exactness.rs
-    desc: 단순화 전후 잔차 비트 동일
+    desc: Bit-identical residuals before and after simplification
   - kind: fuzzing
     path: packages/pybamm-rust/pybamm-core/tests/proptest_rewrite_semantics.rs
-    desc: proptest 로 재작성 의미 보존·배치 평가·희소 패턴 건전성·접선 대 유한차분 검사(회귀 시드 파일 보관)
+    desc: proptest checks rewrite semantic preservation, batched evaluation, sparsity-pattern soundness and tangent vs finite difference (regression seed files kept)
   - kind: reference-parity
     path: packages/pybamm/tests
-    desc: Python 쪽이 CasADi 백엔드 대비 Rust 백엔드 결과 동치 담당(README)
+    desc: The Python side is responsible for result equivalence of the Rust backend versus the CasADi backend (README)
   - kind: ci-perf-gate
     path: .github/workflows/benchmarks_pr.yml
-    desc: PR 마다 벤치마크 이미지에서 시간·메모리 측정, Bencher 추적
+    desc: Measure time and memory in a benchmark image on every PR, tracked with Bencher
 benchmark_method:
-  - pytest-benchmark(latency) + pytest-memray(--trace-python-allocators, 새 인터프리터에서 피크) + record_scaling(time ~ size^p 의 p) + import 모듈 수
-  - Rust 쪽 criterion 벤치(benches/eval.rs, derivatives.rs, solve_paths.rs, sparsity.rs)는 DFN/SPM/SPMe 스냅샷(bincode)을 입력으로 사용
+  - pytest-benchmark (latency) + pytest-memray (--trace-python-allocators, peak in a fresh interpreter) + record_scaling (p of time ~ size^p) + import module count
+  - The Rust-side criterion benchmarks (benches/eval.rs, derivatives.rs, solve_paths.rs, sparsity.rs) use DFN/SPM/SPMe snapshots (bincode) as input
 anti_patterns: []
 notes:
-  - 속도 수치를 README 에 발표하지 않음
-  - IDAKLU 기본 옵션 - KLU 희소 선형 솔버, jacobian sparse, BDF 최대 차수 5, max_num_steps 100000, Hermite 보간
-  - Rust 코어 평가기는 IDAKLU 에 C ABI 함수 테이블(버전+크기 헤더, append-only)로 전달 — 심볼 이름 해석 없음
+  - Speed figures are not published in the README
+  - IDAKLU default options - KLU sparse linear solver, sparse Jacobian, BDF max order 5, max_num_steps 100000, Hermite interpolation
+  - The Rust-core evaluator is passed to IDAKLU as a C ABI function table (version + size header, append-only) - no symbol-name resolution

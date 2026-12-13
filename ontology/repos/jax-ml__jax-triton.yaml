@@ -4,12 +4,12 @@ commit: 7ce90968589e0a6ff0ce1dfe6a760299704cf262
 analyzed: 2026-12-12
 domains: [ml-compiler, gpu-kernels]
 relevance: core
-summary: Triton 커널을 JAX 에서 호출하는 다리(triton_call). Triton IR 을 PTX/HSACO 로 컴파일해 XLA FFI 사용자 정의 호출로 내리고, 자동 튜닝 후보 전체를 한 호출에 묶어 XLA 런타임 첫 실행 때 고르게(별칭 버퍼는 크기와 함께 넘겨 튜닝 중 보존) 한다. Pallas 의 원류라 Pallas Mosaic GPU 문서(jax 저장소)의 파이프라인·워프 특화 요령을 근거 URL 로 함께 연결했다.
+summary: Bridge calling Triton kernels from JAX (triton_call). Compiles Triton IR to PTX/HSACO and lowers to an XLA FFI custom call, bundling all autotune candidates in one call to choose at the first XLA runtime execution (aliased buffers passed with sizes to be preserved during tuning). As the origin of Pallas, also links Pallas Mosaic GPU docs (jax repo) pipeline and warp-specialization tips as evidence URLs.
 speed_claims: []
 techniques:
   - id: runtime-autotune-in-custom-call
     new: false
-    name: 자동 튜닝 설정별 컴파일 커널을 모두 한 사용자 정의 호출에 넣고 첫 실행 때 장치에서 측정해 선택, 입력-출력 별칭 버퍼는 크기를 넘겨 측정 중 덮어쓰기 복원
+    name: Put compiled kernels for every autotune config in one custom call, measure on device at first execution to choose; input-output aliased buffers passed with sizes and restored from overwrites during measurement
     category: autotuning
     bottlenecks: [recompilation, correctness-risk]
     evidence:
@@ -27,12 +27,12 @@ techniques:
           input_output_aliases_with_sizes)
     effect: null
     pitfalls:
-      - 사용자 metaparams 와 충돌하는 설정은 내리기 시점에 제거(Triton 은 오류) — pre_hook 은 미지원
-      - 제자리 갱신 커널을 측정할 때 별칭 버퍼를 복원하지 않으면 여러 번 갱신되어 결과가 틀림
-    training_use: JAX 학습 스텝에 직접 짠 Triton 커널을 넣을 때 jit 재컴파일 없이 런타임 튜닝, 제자리 옵티마이저 커널은 별칭 복원 필수
+      - Configs conflicting with user metaparams are dropped at lowering (Triton errors) — pre_hook unsupported
+      - When measuring in-place update kernels, not restoring aliased buffers applies updates multiple times, giving wrong results
+    training_use: When adding hand-written Triton kernels to a JAX training step, tune at runtime without jit recompiles; in-place optimizer kernels require alias restoration
   - id: zero-copy-framework-interop
     new: false
-    name: Triton 커널을 XLA FFI 사용자 정의 호출로 내려 JAX 배열을 복사 없이 커널에 전달(입출력 별칭 지원)
+    name: Lower Triton kernels to XLA FFI custom calls so JAX arrays are passed to kernels without copies (input-output aliasing supported)
     category: launch-sync
     bottlenecks: [memory-roundtrip, python-overhead]
     evidence:
@@ -46,11 +46,11 @@ techniques:
         kwargs["cost_estimate_json"] = json.dumps(dict(cost_estimate))
     effect: null
     pitfalls:
-      - cost_estimate 를 주지 않으면 XLA 스케줄러가 커널 비용을 모름 — 통신 겹치기 배치가 나빠질 수 있음
-    training_use: JAX jit 안에 커스텀 커널을 넣어도 전체 스텝이 한 실행 단위로 남게 함
+      - Without cost_estimate, the XLA scheduler does not know kernel cost — communication overlap placement may suffer
+    training_use: Keeps the whole step as one execution unit even with custom kernels inside JAX jit
   - id: multistage-async-copy-pipeline
     new: false
-    name: Pallas emit_pipeline — max_concurrent_steps 만큼 GMEM→SMEM 비동기 복사를 띄워 두는 다중 버퍼 파이프라인(2는 점유율, 4~6은 메모리 활용)
+    name: Pallas emit_pipeline — multi-buffered pipeline keeping max_concurrent_steps GMEM→SMEM async copies in flight (2 for occupancy, 4–6 for memory utilization)
     category: async-pipelining
     bottlenecks: [memory-bandwidth, latency-bound]
     evidence:
@@ -62,11 +62,11 @@ techniques:
       can't take advantage of extra occupancy
     effect: null
     pitfalls:
-      - 단계 수만큼 SMEM 증가 — 자동 튜닝 권장
-    training_use: JAX 커스텀 커널에서 단계 수를 2와 4~6 둘 다 측정
+      - SMEM grows with stage count — autotuning recommended
+    training_use: Measure both 2 and 4–6 stages in JAX custom kernels
   - id: wgmma-async-warpgroup-mma
     new: false
-    name: delay_release=1 + wgmma_wait(1) 로 WGMMA 하나를 항상 비행 중으로 유지해 텐서코어 파이프라인을 비우지 않음
+    name: delay_release=1 + wgmma_wait(1) keeps one WGMMA always in flight so the tensor core pipeline never drains
     category: tensor-cores
     bottlenecks: [tensor-core-underuse, latency-bound]
     evidence:
@@ -81,11 +81,11 @@ techniques:
         return acc_ref
     effect: null
     pitfalls:
-      - delay_release 없이 wgmma 를 기다리지 않으면 파이프라인이 아직 읽는 버퍼를 덮어씀 — 조용한 데이터 경쟁
-    training_use: 직접 Hopper GEMM 작성 시 MMA 1개 비행 유지 + 버퍼 해제 1단계 지연
+      - Not waiting on wgmma without delay_release overwrites buffers the pipeline is still reading — silent data race
+    training_use: When hand-writing Hopper GEMMs, keep one MMA in flight + delay buffer release by one stage
   - id: warp-specialized-pingpong
     new: false
-    name: 메모리 스레드(워프그룹) 1 + 계산 워프그룹 2, 계산 스레드는 RHS 열을 나눠 같은 LHS 공유, 누산기는 compute_context 안에서만 생성
+    name: 1 memory thread (warpgroup) + 2 compute warpgroups; compute threads split RHS columns sharing the same LHS; accumulators created only inside compute_context
     category: kernel-structure
     bottlenecks: [register-pressure, tensor-core-underuse]
     evidence:
@@ -94,11 +94,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - 누산기를 메모리 스레드 쪽에서 만들면 그 스레드 레지스터를 낭비해 스필
-    training_use: 큰 배치 정책·가치망 GEMM 커널의 표준 구조
+      - Creating accumulators on the memory-thread side wastes its registers and spills
+    training_use: Standard structure for large-batch policy/value net GEMM kernels
   - id: warpgroup-register-reallocation
     new: false
-    name: 워프 특화에서 메모리(적재) 스레드에 레지스터를 적게(기본 40) 주고 나머지를 계산 스레드들에 균등 분배
+    name: In warp specialization give the memory (load) thread few registers (default 40) and split the rest evenly across compute threads
     category: registers-occupancy
     bottlenecks: [register-pressure]
     evidence:
@@ -110,11 +110,11 @@ techniques:
       down depending on whether register spills are encountered.
     effect: null
     pitfalls:
-      - 스필이 보이면 값을 조정 — 계산 쪽 누산 타일이 크면 메모리 쪽을 더 줄임
-    training_use: 직접 CUDA 에선 setmaxnreg 로 생산자 워프그룹 레지스터를 줄이고 소비자에 몰아준다
+      - Adjust if spills appear — with large compute-side accumulator tiles, cut the memory side further
+    training_use: In hand-written CUDA, use setmaxnreg to shrink producer warpgroup registers and give them to consumers
   - id: l2-tile-rasterization-swizzle
     new: false
-    name: planar_snake 로 출력 타일 순서를 뱀 모양(grid_tile_width 폭)으로 순회해 L2 재사용
+    name: planar_snake traverses output tiles in a snake order (grid_tile_width wide) for L2 reuse
     category: cache-blocking
     bottlenecks: [cache-miss, memory-bandwidth]
     evidence:
@@ -125,10 +125,10 @@ techniques:
           lin_idx, (m_iters, n_iters), config.grid_minor_dim, config.grid_tile_width)
     effect: null
     pitfalls: []
-    training_use: 지속형 GEMM 커널의 타일 순회 순서
+    training_use: Tile traversal order for persistent GEMM kernels
   - id: epilogue-pipelining
     new: false
-    name: 누산기를 epi_tile 조각으로 나눠 SMEM 슬롯 2개에 번갈아 쓰고 TMA 로 GMEM 에 비동기 저장, 이전 슬롯 저장 완료만 기다림(wait_smem_to_gmem(1))
+    name: Split the accumulator into epi_tile pieces alternating between 2 SMEM slots, async-store to GMEM via TMA, waiting only for the previous slot store (wait_smem_to_gmem(1))
     category: async-pipelining
     bottlenecks: [memory-bandwidth, latency-bound]
     evidence:
@@ -142,15 +142,15 @@ techniques:
       plgpu.copy_smem_to_gmem(out_smem.at[wg_idx, slot], out_gmem.at[...])
     effect: null
     pitfalls:
-      - 출력 SMEM 스위즐(find_swizzle)과 타일링 변환을 맞춰야 TMA 저장이 뱅크 충돌 없이
-    training_use: 출력이 큰 커널(GEMM·attention)에서 에필로그 저장을 다음 조각 변환과 겹친다
+      - Output SMEM swizzle (find_swizzle) must match the tiling transform for bank-conflict-free TMA stores
+    training_use: In kernels with large outputs (GEMM·attention), overlap epilogue stores with transforming the next piece
 verification:
   - kind: unit
     path: tests/triton_call_test.py
-    desc: triton_call 결과를 jnp 참조와 대조
+    desc: Checks triton_call results against jnp references
 benchmark_method: []
 anti_patterns:
-  - desc: delay_release 없이 wgmma 를 대기하지 않으면 조용한 데이터 경쟁
+  - desc: Not waiting on wgmma without delay_release causes a silent data race
     evidence: https://github.com/jax-ml/jax/blob/dc95f7f19a5a3d8d1e032f4628a35fa15ac13439/docs/pallas/gpu/pipelining.md
 notes:
-  - jax-ml/jax 기록은 다른 에이전트가 이미 작성해 건너뛰고, Pallas GPU 요령은 이 기록에 URL 근거로 연결했다(analyses/ref__pallas-mosaic-gpu.md)
+  - The jax-ml/jax record was already written by another agent and skipped; Pallas GPU tips are linked here as URL evidence (analyses/ref__pallas-mosaic-gpu.md)

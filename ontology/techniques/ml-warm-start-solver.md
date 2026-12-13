@@ -1,21 +1,23 @@
-# ML 대리모델 예측을 포텐셜 유동과 섞어 고충실도 솔버 초기값으로(하이브리드 초기화) (`ml-warm-start-solver`)
+# Blend ML surrogate predictions with potential flow as high-fidelity solver initial guess (hybrid initialization) (`ml-warm-start-solver`)
 
-- 분류: `warm-start-continuation`
-- 병목: `iteration-count`
-- 사용 저장소: 1개
+- Category: `warm-start-continuation`
+- Bottleneck: `iteration-count`
+- Repositories: 1
 
-## 사례
+Also known as: Blend ML surrogate prediction with potential flow as the initial field of a high-fidelity solver (hybrid initialization)
+
+## Cases
 
 ### [NVIDIA/physicsnemo-cfd](../../analyses/NVIDIA__physicsnemo-cfd.md)
 
-- 근거: [physicsnemo/cfd/hybrid_initialization_tools/main.py · create_hybrid_initialization, from_field_a_k](https://github.com/NVIDIA/physicsnemo-cfd/blob/06846c9fbc08b8e82551841897b5294f7e5ef82d/physicsnemo/cfd/hybrid_initialization_tools/main.py)
-- 효과: claim: 기존 초기화보다 수렴이 크게 빠름(그림); source: workflows/hybrid_initialization_example/README.md; conditions: DoMINO + Potential (k-based hybrid)
-- 학습에 쓰는 법: 학습된 근사 모델 출력을 반복 솔버(뉴턴·MPC·물리 투영)의 초기값으로 넣어 반복 수를 줄인다.
-- 함정: 후류(난류 운동에너지 큰 곳)만 ML, 나머지는 포텐셜 — 혼합 함수 선택이 결과를 좌우
+- Evidence: [physicsnemo/cfd/hybrid_initialization_tools/main.py · create_hybrid_initialization, from_field_a_k](https://github.com/NVIDIA/physicsnemo-cfd/blob/06846c9fbc08b8e82551841897b5294f7e5ef82d/physicsnemo/cfd/hybrid_initialization_tools/main.py)
+- Effect: claim: Convergence much faster than the existing initialization (plot); source: workflows/hybrid_initialization_example/README.md; conditions: DoMINO + Potential (k-based hybrid)
+- Use in training: Feed a learned approximate model's output as the initial value for an iterative solver (Newton, MPC, physics projection) to reduce iteration count.
+- Pitfalls: ML only in the wake (large turbulent kinetic energy), potential elsewhere - the choice of blending function decides the result
 
 ```
 k_lower_threshold = 1.5 * k_freestream; k_upper_threshold = 3 * k_freestream
 weight = np.sin(np.pi/2 * np.clip((field_a_k - k_lower)/(k_upper - k_lower), 0, 1))**2
-# 결과 = a*weight + b*(1-weight)  (einsum 'i...,i->i...')
+# result = a*weight + b*(1-weight)  (einsum 'i...,i->i...')
 ```
 

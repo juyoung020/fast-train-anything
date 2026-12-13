@@ -4,12 +4,12 @@ commit: 6599aeb667e95cea335dbc2067ed54c1fd220b83
 analyzed: 2026-12-12
 domains: [system-identification]
 relevance: partial
-summary: Julia 시스템 식별 툴박스(ARX·PLR·부분공간 N4SID·PBSID·PEM·LPV·주파수응답). 부분공간 해로 PEM 을 웜스타트하고, 삼중대각 A 파라미터화·ForwardDiff 기울기·안정성 벌점으로 비선형 최적화를 줄인다.
+summary: Julia system identification toolbox (ARX, PLR, subspace N4SID, PBSID, PEM, LPV, frequency response). Warm-starts PEM from the subspace solution and reduces nonlinear optimization via tridiagonal A parameterization, ForwardDiff gradients and a stability penalty.
 speed_claims: []
 techniques:
   - id: subspace-warm-start-pem
     new: false
-    name: 부분공간 식별(N4SID) 해를 PEM 비선형 최적화 초기값으로
+    name: Use the subspace identification (N4SID) solution as the PEM nonlinear optimization initial guess
     category: warm-start-continuation
     bottlenecks: [iteration-count, ill-conditioning]
     evidence:
@@ -22,11 +22,11 @@ techniques:
              0.001*ssrand(d.ny, d.nu, nx, proper=zeroD, Ts=d.Ts),
     effect: null
     pitfalls:
-      - "출력 비선형이 있으면 부분공간 초기값을 못 쓰고 작은 무작위 초기값으로 떨어짐"
-    training_use: 학습된 동역학 모델(시스템 ID) 파라미터 최적화를 선형 최소제곱/부분공간 해에서 시작해 국소해·반복을 줄인다.
+      - "with output nonlinearities the subspace init can't be used and falls back to small random init"
+    training_use: Start learned dynamics model (system ID) parameter optimization from a linear least-squares/subspace solution to reduce local minima and iterations.
   - id: tridiagonal-state-parametrization
     new: false
-    name: A 를 삼중대각(modal) 형태로 파라미터화해 변수 수 축소
+    name: Parameterize A in tridiagonal (modal) form to cut variable count
     category: problem-structure
     bottlenecks: [algorithmic-complexity, ill-conditioning]
     evidence:
@@ -36,11 +36,11 @@ techniques:
       T.(zeroD ? [trivec(A); vec(B); vec(C); vec(K); vec(x0i)] : [trivec(A); vec(B); vec(C); vec(D); vec(K); vec(x0i)])
     effect: null
     pitfalls:
-      - "삼중대각 유지 유사변환 방향으로 비식별(H 특이) - 공분산 계산 시 그 방향을 직교 여공간으로 제거(pem_parameter_covariance docstring)"
-    training_use: 선형 상태공간 동역학 학습 시 n^2 대신 3n-2 파라미터로 조건수와 최적화 비용을 낮춘다.
+      - "unidentifiable along tridiagonal-preserving similarity transforms (H singular) - covariance removes that direction via its orthogonal complement (pem_parameter_covariance docstring)"
+    training_use: When learning linear state-space dynamics, use 3n-2 instead of n^2 parameters to lower condition number and optimization cost.
   - id: pem-kalman-residual-sysid
     new: false
-    name: 칼만 예측오차(innovation) 기준 PEM + 불안정 벌점 + ML 재가중
+    name: PEM on Kalman prediction error (innovation) + instability penalty + ML reweighting
     category: gradient-based
     bottlenecks: [numerical-drift, iteration-count]
     evidence:
@@ -51,12 +51,12 @@ techniques:
       c1 + min(10*ForwardDiff.value(c1)*unstab, 1e6) + regularizer(p, syso)
     effect: null
     pitfalls:
-      - "시뮬레이션 오차(focus=:simulation) 대신 1-스텝 예측오차를 쓰면 긴 롤아웃 기울기 폭발이 없다. h 가 크면 비용 증가(docstring)"
-      - "다출력은 weighting=:ml 로 공분산 화이트닝 재적합 반복"
-    training_use: 실측 비행 데이터로 동역학을 맞출 때 롤아웃 전체가 아니라 관측기 보정 1-스텝 예측오차를 손실로 써서 수렴을 안정시킨다.
+      - "using 1-step prediction error instead of simulation error (focus=:simulation) avoids long-rollout gradient explosion. Larger h costs more (docstring)"
+      - "multi-output repeats covariance-whitened refits with weighting=:ml"
+    training_use: When fitting dynamics to real flight data, stabilize convergence by using the observer-corrected 1-step prediction error as loss instead of the whole rollout.
   - id: forward-mode-dual-ad
     new: false
-    name: ForwardDiff 듀얼수 기울기(소수 파라미터) + 유한차분 대안
+    name: ForwardDiff dual-number gradients (few parameters) + finite-difference alternative
     category: differentiation
     bottlenecks: [developer-time]
     evidence:
@@ -65,14 +65,14 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "파라미터가 수백 개를 넘으면 순방향 AD 비용이 파라미터 수에 비례"
-    training_use: 파라미터 수가 적은 물리 모델 식별은 순방향 AD 가 역방향보다 단순·빠르다.
+      - "beyond a few hundred parameters, forward AD cost scales with parameter count"
+    training_use: For identifying physics models with few parameters, forward AD is simpler and faster than reverse.
 verification:
   - kind: unit
     path: test/runtests.jl
-    desc: 알려진 시스템에서 데이터 생성 후 식별 결과 비교(PEM·부분공간·ARX 등 기능별 시험)
+    desc: generate data from known systems and compare identification results (per-feature tests for PEM, subspace, ARX, etc.)
 benchmark_method: []
 anti_patterns:
-  - desc: n4sid 의 사영을 B*B' 정규방정식+svd 로 계산(코드 주석이 QR 로 개선 가능하다고 명시) - 조건수 제곱
+  - desc: n4sid projection computed via B*B' normal equations + svd (code comment says QR could improve it) - squares the condition number
     evidence: src/subspace.jl
 notes: []

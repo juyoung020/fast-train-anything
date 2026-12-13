@@ -4,22 +4,22 @@ commit: cb3e914ce1134e98195e1daa247100b14c19ac74
 analyzed: 2026-12-12
 domains: [rl-system, rl-algorithm]
 relevance: core
-summary: 비동기 PPO(APPO) 고처리량 RL 프레임워크. 롤아웃 워커·추론 워커·러너를 프로세스로 분리하고 공유 메모리 텐서 버퍼 인덱스만 큐로 주고받으며, 워커 env 를 반으로 나눠(double-buffered sampling) 추론과 시뮬을 겹친다. 정책 지연(policy lag)은 마스크와 V-trace 로 보정한다.
+summary: Asynchronous PPO (APPO) high-throughput RL framework. Rollout workers, inference workers, and learners run as separate processes exchanging only shared-memory tensor buffer indices via queues; each worker's envs are split in half (double-buffered sampling) to overlap inference and simulation. Policy lag is corrected with masks and V-trace.
 speed_claims:
   - quote: "Sample Factory: Egocentric 3D Control from Pixels at 100000 FPS"
     source: README.md
     hardware: unknown
     precision: unknown
-    scale: "논문 제목(VizDoom 등 픽셀 관측)"
-    step_definition: "환경 프레임"
+    scale: "paper title (pixel observations e.g. VizDoom)"
+    step_definition: "environment frames"
     value: 100000
     unit: frames/s
     normalized: null
-    caveats: ["README 의 인용 논문 제목. 장비·설정은 논문 참조", "envpool README 표에서 DGX-A100 Atari 707,494 FPS 로 측정됨(타 저장소 측정)"]
+    caveats: ["Title of the paper cited in README; see paper for hardware/settings", "Measured 707,494 FPS Atari on DGX-A100 in the envpool README table (measured by another repo)"]
 techniques:
   - id: double-buffered-sampling
     new: false
-    name: 워커의 env 를 k 개 split 으로 나눠 한 split 이 추론을 기다리는 동안 다른 split 시뮬
+    name: Split a worker's envs into k splits so one split simulates while another waits for inference
     category: async-pipelining
     bottlenecks: [host-sync, tail-latency]
     evidence:
@@ -32,11 +32,11 @@ techniques:
       assert self.vector_size % self.num_splits == 0, "Vector size should be divisible by num_splits"
     effect: null
     pitfalls:
-      - vector_size 가 num_splits 로 나누어 떨어져야 함
-    training_use: CPU 시뮬 + GPU 정책이면 env 를 두 묶음으로 나눠 GPU 추론 지연을 시뮬 시간 뒤에 숨긴다
+      - vector_size must be divisible by num_splits
+    training_use: With CPU sim + GPU policy, split envs into two groups to hide GPU inference latency behind sim time
   - id: shared-memory-index-passing
     new: false
-    name: 궤적 텐서를 공유 메모리에 미리 할당하고 프로세스 간에는 버퍼 인덱스(slice)만 전달
+    name: Preallocate trajectory tensors in shared memory and pass only buffer indices (slices) between processes
     category: data-pipeline
     bottlenecks: [serialization, memory-roundtrip]
     evidence:
@@ -50,12 +50,12 @@ techniques:
       self.traj_buffer_queues[device].put(slice(i, i + self.sampling_trajectories_per_iteration))
     effect: null
     pitfalls:
-      - 초기값을 MAGIC_FLOAT/MAGIC_INT 로 채워 초기화 안 된 데이터 사용을 눈에 띄게 함(디버깅 요령)
-      - async 모드는 샘플용·학습용 두 벌(×2) 필요
-    training_use: 다중 프로세스 수집에서 관측을 pickle 로 보내지 말고 공유 텐서 + 인덱스 큐로 바꾼다
+      - Fill initial values with MAGIC_FLOAT/MAGIC_INT to make use of uninitialized data obvious (debugging tip)
+      - async mode needs two copies (x2), one for sampling and one for training
+    training_use: In multiprocess collection, replace pickling observations with shared tensors + index queues
   - id: dynamic-inference-batching
     new: false
-    name: 추론 워커가 최대 25 ms 동안 요청을 모아 한 번에 forward
+    name: Inference worker gathers requests for up to 25 ms and runs one forward
     category: scheduling-batching
     bottlenecks: [launch-overhead, low-occupancy]
     evidence:
@@ -67,11 +67,11 @@ techniques:
           policy_requests = self.inference_queue.get_many(timeout=0.005)
     effect: null
     pitfalls:
-      - 대기 시간 상한이 지연과 배치 크기의 절충
-    training_use: 여러 수집 프로세스의 관측을 GPU 추론 한 번으로 묶어 작은 커널 다수를 피한다(SEED RL 식 중앙 추론)
+      - Wait-time cap trades latency against batch size
+    training_use: Batch observations from many collector processes into one GPU inference to avoid many small kernels (SEED RL-style central inference)
   - id: policy-lag-mask
     new: false
-    name: 오래된 정책 버전 샘플은 valids 마스크로 손실에서 제외 + V-trace 보정
+    name: Exclude stale policy-version samples from the loss via a valids mask + V-trace correction
     category: training-loop
     bottlenecks: [sample-efficiency, correctness-risk]
     evidence:
@@ -83,11 +83,11 @@ techniques:
       next_vs = curr_values + delta_s + not_done_gamma * curr_vtrace_c * (next_vs - next_values)
     effect: null
     pitfalls:
-      - 정책을 교체(PBT 로드)할 때 train_step 을 max_policy_lag+1 만큼 올려 기존 배치를 모두 무효화
-    training_use: 비동기 수집을 켜면 정책 버전을 샘플에 기록해 두고 지연 상한으로 마스크
+      - When replacing the policy (PBT load), bump train_step by max_policy_lag+1 to invalidate all existing batches
+    training_use: With async collection, record the policy version in samples and mask by a lag cap
   - id: shared-weights-version-poll
     new: false
-    name: 공유 메모리 정책 버전 번호만 폴링해 바뀔 때만 가중치 복사
+    name: Poll only the shared-memory policy version number and copy weights only when it changes
     category: data-pipeline
     bottlenecks: [host-sync, pcie-transfer]
     evidence:
@@ -98,11 +98,11 @@ techniques:
           self._actor_critic.load_state_dict(self._shared_model_weights)
     effect: null
     pitfalls:
-      - 공유 CUDA 텐서 종료 시 경고(주석의 TODO)
-    training_use: 추론 프로세스가 매 스텝 가중치를 받지 않고 버전 정수 비교만으로 갱신 여부 판단
+      - Warning on shared CUDA tensor shutdown (TODO in comments)
+    training_use: Inference process decides whether to update by comparing a version integer instead of receiving weights every step
   - id: symmetric-ppo-clip
     new: false
-    name: PPO 클립 하한을 1-ε 대신 1/(1+ε)로 대칭(로그 공간) 설정
+    name: Set PPO clip lower bound symmetrically in log space as 1/(1+eps) instead of 1-eps
     category: optimizer-design
     bottlenecks: [sample-efficiency]
     evidence:
@@ -114,15 +114,15 @@ techniques:
       clip_ratio_low = 1.0 / clip_ratio_high
     effect: null
     pitfalls: []
-    training_use: 큰 클립 값을 써도 하한이 음수가 되지 않게
+    training_use: Keeps the lower bound from going negative even with large clip values
 verification:
   - kind: unit
     path: tests/
-    desc: pytest 기반 알고리즘·환경 통합 테스트
+    desc: pytest-based algorithm and environment integration tests
 benchmark_method:
-  - "Timing 객체로 deserialize·stack·obs_to_device_normalize·forward·prepare_outputs·send_messages 를 구간별 누적 측정(inference_worker.py)"
+  - "Timing object accumulates per-section time for deserialize, stack, obs_to_device_normalize, forward, prepare_outputs, send_messages (inference_worker.py)"
 anti_patterns:
-  - desc: 여러 장치에서 온 샘플은 cat 이 실패 — 샘플링 장치와 추론 장치 일치 전제(TODO 주석)
+  - desc: cat fails on samples from multiple devices; assumes sampling device equals inference device (TODO comment)
     evidence: sample_factory/algo/sampling/inference_worker.py
 notes:
-  - "faster-fifo(저자의 빠른 multiprocessing 큐) 를 사용한다고 README 에 명시."
+  - "README states it uses faster-fifo (the author's fast multiprocessing queue)."

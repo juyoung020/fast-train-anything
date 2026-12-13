@@ -4,67 +4,67 @@ commit: fde5289a2d1cdc1eebabc7f2837bcac6adda8f3c
 analyzed: 2026-12-12
 domains: [propulsion-thermo, surrogate-uq]
 relevance: partial
-summary: 열물성(상태방정식) C++ 라이브러리. 비싼 Helmholtz EOS 대신 표 보간 백엔드(BICUBIC·TTSE)와 영역 지도 + 영역별 저랭크 SVD 압축 표(SVDSBTL), 포화선 체비쇼프 superancillary로 호출당 비용을 줄인다.
+summary: C++ thermophysical property (equation of state) library. Cuts per-call cost by replacing expensive Helmholtz EOS with tabular interpolation backends (BICUBIC, TTSE), region maps + per-region low-rank SVD-compressed tables (SVDSBTL), and Chebyshev superancillaries for the saturation curve.
 speed_claims:
   - quote: "~300-400 ns per probe at four outputs on Apple Silicon, rising to a few µs/probe inside the critical-patch fallback"
     source: Web/coolprop/SVDSBTL.rst
     hardware: Apple Silicon
     precision: fp64
-    scale: "batched fast_evaluate, 출력 4개"
-    step_definition: "상태점 1개 물성 평가(임계 영역 밖)"
+    scale: "batched fast_evaluate, 4 outputs"
+    step_definition: "Property evaluation at one state point (outside critical region)"
     value: 350
     unit: ns/probe
     normalized: null
-    caveats: ["300~400 ns 범위의 중간값 기록", "임계 패치 안은 수 µs"]
+    caveats: ["Median recorded in the 300-400 ns range", "Several µs inside the critical patch"]
   - quote: "They are approximately 4 times faster than the equivalent methods in v4 of CoolProp due to a more optimized structure."
     source: Web/coolprop/Tabular.rst
     hardware: unknown
     precision: fp64
     scale: unknown
-    step_definition: "표 보간 물성 평가 1회 (v5 vs v4 표 방식)"
+    step_definition: "One tabular-interpolation property evaluation (v5 vs v4 table scheme)"
     value: 4
     unit: x-speedup
     normalized: null
-    caveats: ["저수준 인터페이스 사용 시에만, 고수준 API는 오버헤드 큼"]
+    caveats: ["Only via the low-level interface; the high-level API has large overhead"]
 techniques:
   - id: table-interp-search
     new: false
-    name: 균등(선형·로그) 격자 이분 탐색 + 쌍삼차(bicubic) 또는 테일러 외삽(TTSE) 표 보간
+    name: Binary search on uniform (linear/log) grids + bicubic or Taylor-series extrapolation (TTSE) table interpolation
     category: memory-layout
     bottlenecks: [wallclock-eval-cost]
     evidence:
       - path: src/Backends/Tabular/BicubicBackend.h
-        symbol: BicubicBackend (A^{-1} 16x16 사전 역행렬)
+        symbol: BicubicBackend (precomputed 16x16 inverse A^{-1})
       - path: src/Backends/Tabular/TTSEBackend.h
         symbol: TTSEBackend
     excerpt: null
-    effect: {claim: "v4 대비 약 4배", source: Web/coolprop/Tabular.rst, conditions: "저수준 인터페이스"}
+    effect: {claim: "About 4x vs v4", source: Web/coolprop/Tabular.rst, conditions: "low-level interface"}
     pitfalls:
-      - 기본 200x200 격자는 임계점 부근 셀이 거칠어(CO2 약 14 K) 오차의 주원인
-      - 상경계를 가로지르는 셀은 정확도 급락
-    training_use: 대기·추진·공력 계수 등 비싼 모델을 사전 표 + 쌍삼차 계수(셀별 16개 사전계산)로 대체
+      - Default 200x200 grid has coarse cells near the critical point (about 14 K for CO2), the main error source
+      - Accuracy drops sharply in cells crossing a phase boundary
+    training_use: Replace expensive models (atmosphere, propulsion, aero coefficients) with precomputed tables + bicubic coefficients (16 precomputed per cell)
   - id: region-atlas-lowrank-table
     new: false
-    name: 정의역을 해석적 경계로 영역 분할 후 영역별 표를 저랭크 SVD(r=20) + 모드별 3차 Hermite로 압축, 특이 패치만 원 모델로
+    name: Partition the domain along analytic boundaries, compress each region's table with low-rank SVD (r=20) + per-mode cubic Hermite, fall back to the original model only in singular patches
     category: model-reduction
     bottlenecks: [memory-capacity, wallclock-eval-cost, cache-miss]
     evidence:
       - path: Web/coolprop/SVDSBTL.rst
         symbol: "Region atlas / Per-region SVD / critical patch"
       - path: dev/bench_svdsbtl_ph.cpp
-        symbol: (벤치)
+        symbol: (bench)
     excerpt: |
       represented as a rank-r SVD of a dense N_h x N_p (default 200 x 800, r = 20) sample grid
       Density and transport properties use a log transform (rho = exp(sum_k S_k U_k V_k))
-    effect: {claim: "~300-400 ns/probe, 디스크 7~14 MB", source: Web/coolprop/SVDSBTL.rst, conditions: "Apple Silicon, batched fast_evaluate, 임계 패치 밖"}
+    effect: {claim: "~300-400 ns/probe, 7-14 MB on disk", source: Web/coolprop/SVDSBTL.rst, conditions: "Apple Silicon, batched fast_evaluate, outside critical patch"}
     pitfalls:
-      - 카스프(임계점)는 저랭크로 표현 불가 → 사각 패치만 원 백엔드로 폴백
-      - 수십 배 범위 물성은 로그 변환 후 SVD
-      - 메모리 캐시 크기 상한(SVDSBTL_SURFACE_CACHE_MAX_SIZE_MB=512) 필요
-    training_use: 2D 이상 표(공력 계수 등)를 저랭크로 압축해 GPU 공유메모리·L2에 올리고, 특이 구간만 원 모델
+      - The cusp (critical point) cannot be represented at low rank -> only a rectangular patch falls back to the original backend
+      - Properties spanning orders of magnitude are log-transformed before SVD
+      - Needs a memory cache size cap (SVDSBTL_SURFACE_CACHE_MAX_SIZE_MB=512)
+    training_use: Compress 2D+ tables (aero coefficients etc.) at low rank to fit GPU shared memory/L2, using the original model only in singular regions
   - id: batched-stateless-evaluate
     new: false
-    name: 인스턴스 상태 변경 없는 배치 평가 경로(fast_evaluate)로 객체 갱신 오버헤드 제거
+    name: Batch evaluation path that does not mutate instance state (fast_evaluate), removing object-update overhead
     category: vectorization
     bottlenecks: [python-overhead, wallclock-eval-cost]
     evidence:
@@ -73,10 +73,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 물성·표 조회를 개체 배열 단위 순수 함수로 만들어 벡터화·GPU 이식 쉽게
+    training_use: Make property/table lookups pure functions over entity arrays for easy vectorization and GPU porting
   - id: versioned-table-cache
     new: false
-    name: 생성한 표를 msgpack+zlib로 디스크 캐시, 해상도 바뀌면 자동 재생성
+    name: Cache generated tables on disk with msgpack+zlib, regenerate automatically when resolution changes
     category: preprocessing-reduction
     bottlenecks: [wallclock-eval-cost, preprocessing-cost]
     evidence:
@@ -85,18 +85,18 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - 디스크 캐시는 유체별 마지막 해상도만 보관 → 해상도를 번갈아 쓰면 매번 재생성
-    training_use: 학습 시작 시 표 생성 비용을 캐시로 없애고 설정 해시로 무효화
+      - Disk cache keeps only the last resolution per fluid -> alternating resolutions regenerates every time
+    training_use: Eliminate table-generation cost at training start via cache, invalidated by config hash
 verification:
   - kind: reference-parity
     path: Web/coolprop/SVDSBTLValidation.ipynb
-    desc: HEOS 대비 정확도 검증(유체·입력쌍별), 물(IF97)은 IAPWS G13-15 적합성
+    desc: Accuracy validation vs HEOS (per fluid and input pair); water (IF97) for IAPWS G13-15 conformance
   - kind: other
     path: dev/scripts/check_superanc_freshness.py
-    desc: superancillary 계수 최신성·릴리스 고정 검사
+    desc: Checks superancillary coefficient freshness and release pinning
 benchmark_method:
-  - Web/coolprop/speed_script.py 로 백엔드별 호출 시간 표 생성, dev/bench_svdsbtl_ph.cpp·profile_svdsbtl.cpp 로 C++ 벤치·프로파일
+  - Web/coolprop/speed_script.py generates per-backend call-time tables; dev/bench_svdsbtl_ph.cpp and profile_svdsbtl.cpp for C++ benchmarks/profiling
 anti_patterns:
-  - desc: 고수준 PropsSI 인터페이스는 매 호출 문자열 파싱·객체 생성 오버헤드로 표 보간 이득을 잃음(문서 경고)
+  - desc: The high-level PropsSI interface loses tabular gains to per-call string parsing and object creation overhead (doc warning)
     evidence: Web/coolprop/Tabular.rst
 notes: []

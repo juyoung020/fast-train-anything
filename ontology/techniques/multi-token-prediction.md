@@ -1,15 +1,17 @@
-# 주 모델 뒤에 순차 MTP 모듈(깊이 D=1, 임베딩·출력 헤드 공유)로 다음다음 토큰도 예측해 학습 신호 밀도를 높이고, 추론에서는 추측 디코딩 초안으로 재사용 (`multi-token-prediction`)
+# Sequential MTP modules after the main model (depth D=1, shared embedding/output head) predict further tokens for denser training signal; reused as speculative decoding drafts (`multi-token-prediction`)
 
-- 분류: `optimizer-design`
-- 병목: `latency-bound`, `sample-efficiency`
-- 사용 저장소: 1개
+- Category: `optimizer-design`
+- Bottleneck: `latency-bound`, `sample-efficiency`
+- Repositories: 1
 
-## 사례
+Also known as: Predict the next-next token too with a sequential MTP module after the main model (depth D=1, shared embedding and output head) to raise training-signal density, and reuse it at inference as the speculative-decoding draft
+
+## Cases
 
 ### [ref/deepseek](../../analyses/ref__deepseek.md)
 
-- 근거: [https://arxiv.org/abs/2412.19437 · 2.2 Multi-Token Prediction](https://arxiv.org/abs/2412.19437)
-- 효과: claim: 두 번째 토큰 수락률 85~90%, TPS 1.8배; source: https://arxiv.org/abs/2412.19437; conditions: λ=0.3(10T)→0.1
-- 학습에 쓰는 법: 시퀀스 모델(정책 포함)에 여러 스텝 앞 예측 보조 헤드 — 학습 신호↑, 추론 초안으로 재사용.
-- 함정: MTP 손실 가중치를 학습 후반 낮춘다.
+- Evidence: [https://arxiv.org/abs/2412.19437 · 2.2 Multi-Token Prediction](https://arxiv.org/abs/2412.19437)
+- Effect: claim: Second-token acceptance rate 85-90%, TPS 1.8x; source: https://arxiv.org/abs/2412.19437; conditions: lambda=0.3 (10T) -> 0.1
+- Use in training: Auxiliary multi-step-ahead prediction heads for sequence models (including policies) - more training signal, reused as the inference draft.
+- Pitfalls: Lower the MTP loss weight late in training.
 

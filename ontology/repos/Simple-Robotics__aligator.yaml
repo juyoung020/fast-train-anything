@@ -4,12 +4,12 @@ commit: 124457545837ca2e7647a88e4e238bd7c11abc5f
 analyzed: 2026-12-12
 domains: [trajectory-optimization, optimal-control, mpc, robotics]
 relevance: core
-summary: 제약 궤적 최적화(ProxDDP 증강 라그랑지안 DDP, FDDP) C++ 라이브러리. 근위 Riccati 재귀, 시간축 병렬 condensing(OpenMP)+반복 정제, 아레나·no-malloc 메모리 규율, BCL 허용오차 스케줄로 실시간 MPC 속도를 낸다.
+summary: C++ library for constrained trajectory optimization (ProxDDP augmented-Lagrangian DDP, FDDP). Achieves real-time MPC speed with proximal Riccati recursion, time-axis parallel condensing (OpenMP) + iterative refinement, arena and no-malloc memory discipline, and a BCL tolerance schedule.
 speed_claims: []
 techniques:
   - id: riccati-structure
     new: false
-    name: 근위(proximal) Riccati 재귀로 LQ 부분문제 풀이
+    name: Solve LQ subproblems with proximal Riccati recursion
     category: linear-algebra
     bottlenecks: [algorithmic-complexity, ill-conditioning]
     evidence:
@@ -19,11 +19,11 @@ techniques:
         symbol: ProximalRiccatiKernel::backwardImpl
     effect: null
     pitfalls:
-      - 근위 항 mueq가 0에 가까우면 등식 제약 블록이 특이해진다
-    training_use: 모델 기반 RL·MPC 정책 개선 단계의 LQ 부분문제를 밀집 KKT 대신 시간 재귀로 풀어 지평선 N에 선형 비용으로 만든다
+      - The equality-constraint block becomes singular when the proximal term mueq is near 0
+    training_use: Solve the LQ subproblem of model-based RL/MPC policy-improvement steps by time recursion instead of dense KKT, making cost linear in horizon N
   - id: time-parallel-condensing
     new: false
-    name: 시간 구간별 병렬 condensing 후 블록 삼중대각 시스템 LDL
+    name: Parallel condensing per time interval followed by block-tridiagonal system LDL
     category: linear-algebra
     bottlenecks: [algorithmic-complexity, load-imbalance]
     evidence:
@@ -37,13 +37,13 @@ techniques:
       symmetricBlockTridiagSolve<ArMat>(sub, diag, super, kkt_sol_view, ldlt);
     effect: null
     pitfalls:
-      - rollout_type=LINEAR, linear_solver_choice=PARALLEL을 함께 켜야 한다
-      - 지평선이 짧으면 condensing 오버헤드 때문에 손해(seed 메모)
-      - OMP_PLACES로 P코어에만 고정 필요
-    training_use: 긴 지평선 MPC를 정책 교사·데이터 생성기로 쓸 때 시간축을 스레드로 쪼개 풀이 시간을 줄인다
+      - rollout_type=LINEAR and linear_solver_choice=PARALLEL must be enabled together
+      - Short horizons lose from condensing overhead (seed memo)
+      - Pinning to P-cores only with OMP_PLACES is needed
+    training_use: When using long-horizon MPC as a policy teacher and data generator, split the time axis across threads to cut solve time
   - id: block-tridiag-iterative-refinement
     new: false
-    name: condensed 블록 삼중대각 해에 잔차 기반 반복 정제
+    name: Residual-based iterative refinement on the condensed block-tridiagonal solution
     category: linear-algebra
     bottlenecks: [numerical-drift, ill-conditioning]
     evidence:
@@ -58,11 +58,11 @@ techniques:
         condensedKktSolution += condensedErr; }
     effect: null
     pitfalls:
-      - 분해 결과를 보존하려고 diagonal/subdiagonal을 swap하는 버퍼 관리가 필요
-    training_use: 병렬 분해로 생긴 수치 오차를 기존 분해 재사용 정제 몇 번으로 지워 정확도를 지킨다
+      - Buffer management that swaps the diagonal/subdiagonal is needed to preserve the factorization result
+    training_use: Remove numerical error from parallel factorization with a few refinement steps reusing the existing factorization to keep accuracy
   - id: arena-allocator-no-malloc-hotpath
     new: false
-    name: 다형 할당자 아레나(ArenaMatrix, mimalloc) + 핫패스 Eigen malloc 금지 매크로
+    name: Polymorphic allocator arena (ArenaMatrix, mimalloc) + macro forbidding Eigen malloc on hot paths
     category: memory-layout
     bottlenecks: [memory-roundtrip, tail-latency]
     evidence:
@@ -80,11 +80,11 @@ techniques:
         ALIGATOR_TRACY_ZONE_SCOPED_N("parallel_forward");
     effect: null
     pitfalls:
-      - 디버그 빌드에서만 Eigen 할당 검사가 켜지는 매크로라 릴리스에선 보증이 없다(추정)
-    training_use: 학습 스텝 핫루프에 할당 금지 구역을 걸어 테스트에서 동적 할당을 잡아내면 꼬리 지연과 할당 비용을 없앨 수 있다
+      - The macro enables the Eigen allocation check only in debug builds, so there is no guarantee in release (inferred)
+    training_use: Putting a no-allocation zone on the training-step hot loop and catching dynamic allocation in tests removes tail latency and allocation cost
   - id: bcl-tolerance-schedule
     new: false
-    name: 증강 라그랑지안 외부 루프의 BCL식 허용오차·벌점 스케줄
+    name: BCL-style tolerance and penalty schedule for the augmented-Lagrangian outer loop
     category: convergence-control
     bottlenecks: [iteration-count]
     evidence:
@@ -97,11 +97,11 @@ techniques:
         if (math::scalar_close(mu_penal_, bcl_params.mu_lower_bound)) setAlmPenalty(mu_init_); }
     effect: null
     pitfalls:
-      - 벌점이 하한에 닿으면 초기값으로 리셋하는 분기 필요
-    training_use: 제약 정책 최적화(라그랑지안 RL)에서도 내부 문제를 처음엔 느슨하게, 실현가능성이 좋아질 때만 조여 총 반복을 줄인다
+      - A branch is needed to reset to the initial value when the penalty hits the lower bound
+    training_use: In constrained policy optimization (Lagrangian RL) too, keep the inner problem loose at first and tighten only as feasibility improves to cut total iterations
   - id: nonmonotone-linesearch
     new: false
-    name: 이동평균 기준 비단조 Armijo 선탐색 + 필터 선탐색
+    name: Non-monotone Armijo line search on a moving-average criterion + filter line search
     category: gradient-based
     bottlenecks: [iteration-count]
     evidence:
@@ -115,10 +115,10 @@ techniques:
       phia <= mov_avg + options_.armijo_c1 * a_opt * dphi0;
     effect: null
     pitfalls: []
-    training_use: 잡음 있는 목적에서 엄격한 단조 감소를 요구하지 않아 스텝이 덜 잘려 수렴이 빨라진다
+    training_use: Not requiring strict monotone decrease on noisy objectives means fewer clipped steps and faster convergence
   - id: solver-warm-start
     new: false
-    name: MPC 지평선 순환(rotate_vec_left, replaceStageCircular)으로 이전 해 재사용
+    name: Reuse the previous solution through MPC horizon rotation (rotate_vec_left, replaceStageCircular)
     category: warm-start-continuation
     bottlenecks: [iteration-count]
     evidence:
@@ -128,10 +128,10 @@ techniques:
         symbol: replaceStageCircular
     effect: null
     pitfalls: []
-    training_use: 연속 제어 스텝마다 해를 한 칸 밀어 초기값으로 써 MPC 반복 수를 줄인다
+    training_use: Shift the solution by one slot each control step as the initial value to reduce MPC iterations
   - id: pin-threads-same-core-type
     new: false
-    name: OMP_PLACES로 P코어에만 스레드 배치
+    name: Place threads only on P-cores with OMP_PLACES
     category: measurement
     bottlenecks: [measurement-error, load-imbalance]
     evidence:
@@ -139,20 +139,20 @@ techniques:
         symbol: "Using only performance cores (Intel performance hybrid architectures)"
     effect: null
     pitfalls:
-      - E코어에 스레드가 올라가면 병렬 구간이 가장 느린 스레드에 묶인다
-    training_use: CPU 병렬 학습·시뮬은 OMP_PLACES/affinity로 같은 성능 코어에 고정한다
+      - If a thread lands on an E-core, the parallel region is tied to the slowest thread
+    training_use: Pin CPU parallel training/sim to same-performance cores with OMP_PLACES/affinity
 verification:
   - kind: unit
     path: tests/nomalloc.cpp
-    desc: no-malloc 매크로가 Eigen 할당 허용 상태를 올바르게 바꾸는지 검사
+    desc: Check that the no-malloc macro correctly changes the Eigen allocation-allowed state
   - kind: reference-parity
     path: tests/gar/parallel.cpp
-    desc: 병렬 Riccati 해의 KKT 잔차 최대값을 EPS/TOL(1e-8 등) 이하로 검사, 참조 직렬 해와 대조
+    desc: Check the max KKT residual of the parallel Riccati solution is at most EPS/TOL (1e-8 etc.) and compare with the serial reference solution
 benchmark_method:
-  - google benchmark, bench/gar-riccati.cpp 가 nx=36, nu=12 LQ 문제를 지평선 N=2^e로 바꿔 직렬/밀집/병렬(2,3,4,6 스레드), 할당자 유무(alloc 인자)로 비교
-  - 외부 저장소 aligator-bench 가 ALTRO·Ipopt 대비 비교
+  - google benchmark, bench/gar-riccati.cpp varies the nx=36, nu=12 LQ problem horizon as N=2^e and compares serial/dense/parallel (2,3,4,6 threads) and with/without allocator (alloc argument)
+  - The external repo aligator-bench compares against ALTRO and Ipopt
 anti_patterns:
-  - desc: 짧은 지평선에 병렬 condensing을 켜면 오버헤드로 더 느려짐
+  - desc: Enabling parallel condensing on a short horizon is slower from overhead
     evidence: doc/advanced-user-guide.md
 notes:
-  - 저장소 자체 수치 속도 주장은 없음(그림과 외부 벤치 저장소만)
+  - The repo makes no numerical speed claims of its own (only figures and the external benchmark repo)

@@ -4,12 +4,12 @@ commit: d9a2957b94647b0cf1e840fe32ee274d4eb930fc
 analyzed: 2026-12-12
 domains: [distributed-training, llm-training]
 relevance: partial
-summary: ByteDance 내부 분산 라이브러리의 공개 일부. 현재 본체는 DTensor에 비대칭·블록 단위 샤딩(RaggedShard)을 추가하는 코드이고 이전 4D 병렬 구현은 legacy/로 이동. veScale-FSDP 논문(arXiv 2602.22437)의 블록 단위 샤딩 기반.
+summary: A public portion of ByteDance's internal distributed library. The current main body is code that adds asymmetric, block-wise sharding (RaggedShard) to DTensor, with the earlier 4D-parallel implementation moved to legacy/. Based on block-wise sharding from the veScale-FSDP paper (arXiv 2602.22437).
 speed_claims: []
 techniques:
   - id: ragged-block-sharding
     new: false
-    name: RaggedShard — 연속 메모리 기준으로 장치별 비율(local_units)과 접두 차원(dims)을 지정해 원소·행·블록 단위 비대칭 샤딩, redistribute·원소별 연산·축소(AdamW, clip_grad_norm_) 그대로 지원
+    name: RaggedShard - specify per-device ratios (local_units) and a prefix dimension (dims) on contiguous memory for element-, row- and block-wise asymmetric sharding, with redistribute, elementwise operations and reductions (AdamW, clip_grad_norm_) supported as is
     category: parallelism-data
     bottlenecks: [load-imbalance, communication]
     evidence:
@@ -22,13 +22,13 @@ techniques:
           dims: tuple[int, ...]
           local_units: tuple[int, ...]   # e.g. (1, 2, 1, 1) -> 20%/40%/20%/20%
     effect: null
-    pitfalls: ["대칭 Shard보다 통신 패턴이 복잡 — 블록 양자화·Muon처럼 블록 경계가 중요한 옵티마이저용."]
-    training_use: "블록 단위 양자화(FP8 블록 스케일)나 행렬 단위 옵티마이저(Muon)를 FSDP와 함께 쓸 때 샤드 경계를 블록에 맞춘다."
+    pitfalls: ["More complex communication pattern than symmetric Shard - for optimizers where block boundaries matter, such as block quantization and Muon."]
+    training_use: "When using block-wise quantization (FP8 block scales) or matrix-wise optimizers (Muon) with FSDP, align shard boundaries to blocks."
 verification:
   - kind: unit
     path: test/
-    desc: DTensor 배치 단위 테스트
+    desc: DTensor placement unit tests
 benchmark_method: []
 anti_patterns: []
 notes:
-  - "추정: 공개 범위가 작아 실전 학습 루프 기법은 논문 쪽에 있다."
+  - "Inferred: the public scope is small, so real training-loop techniques are on the paper side."

@@ -1,16 +1,18 @@
-# max/min을 매끄러운 근사로 바꿔 기울기 연속 (`smooth-max-min-approximation`)
+# Replace max/min with smooth approximations for continuous gradients (`smooth-max-min-approximation`)
 
-- 분류: `gradient-based`
-- 병목: `iteration-count`
-- 사용 저장소: 1개
+- Category: `gradient-based`
+- Bottleneck: `iteration-count`
+- Repositories: 1
 
-## 사례
+Also known as: Replace max/min with smooth approximations so gradients are continuous
+
+## Cases
 
 ### [turbo-sim/turboflow](../../analyses/turbo-sim__turboflow.md)
 
-- 근거: [turboflow/math.py · smooth_maximum](https://github.com/turbo-sim/turboflow/blob/cd4b28be47ede0922389490ee755e9b26c9fb964/turboflow/math.py)
-- 학습에 쓰는 법: 보상·제약·물리 모델의 max/min/clip을 미분 가능 시뮬이나 기울기 기반 최적화에 넣을 때 쓴다
-- 함정: alpha가 작으면 원래 max와 값이 달라짐(정확도-매끄러움 절충)
+- Evidence: [turboflow/math.py · smooth_maximum](https://github.com/turbo-sim/turboflow/blob/cd4b28be47ede0922389490ee755e9b26c9fb964/turboflow/math.py)
+- Use in training: Use when putting max/min/clip of rewards, constraints and physics models into differentiable sims or gradient-based optimization
+- Pitfalls: If alpha is small the value differs from the original max (accuracy-smoothness trade-off)
 
 ```
 if method == "logsumexp": return _smooth_max_logsumexp(x, np.abs(alpha), axis=0)

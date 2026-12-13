@@ -4,12 +4,12 @@ commit: d7bf98fe0f02aa17ff2fb7cb248a623f8c6c3ca3
 analyzed: 2026-12-12
 domains: [gpu-kernels, llm-training]
 relevance: core
-summary: "cuDNN 그래프 API 프런트엔드 + 오픈소스 CuTe DSL 커널(GEMM+SwiGLU/Amax 융합, MoE grouped GEMM+GLU/양자화/wgrad, SDPA fp8/mxfp8, 블록 스케일 양자화 MXFP8·NVFP4). 실행 계획에서 CUDA 그래프를 직접 만드는 API, 결정적 역전파 모드 포함."
+summary: "cuDNN graph API frontend + open-source CuTe DSL kernels (GEMM+SwiGLU/Amax fusion, MoE grouped GEMM+GLU/quantization/wgrad, SDPA fp8/mxfp8, block-scaled quantization MXFP8 and NVFP4). Includes an API that builds CUDA graphs directly from execution plans and a deterministic backward mode."
 speed_claims: []
 techniques:
   - id: epilogue-fusion
     new: false
-    name: GEMM 에필로그에 SwiGLU/sReLU/Amax/양자화를 융합(FP8 다음 층 스케일용 amax 를 GEMM 안에서)
+    name: Fuse SwiGLU/sReLU/Amax/quantization into the GEMM epilogue (amax for the next layer's FP8 scale computed inside the GEMM)
     category: kernel-fusion
     bottlenecks: [memory-roundtrip, memory-bandwidth]
     evidence:
@@ -20,10 +20,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: "FP8 학습에서 amax 를 따로 읽는 패스를 없앤다."
+    training_use: "Removes the separate pass that reads amax in FP8 training."
   - id: mxfp8-block-scaled-training
     new: false
-    name: "블록 스케일 양자화 — MXFP8 은 32개마다 E8M0 스케일, NVFP4 는 16개마다 E4M3 스케일 + FP32 전역 스케일; scale=round_up(amax/vmax)"
+    name: "Block-scaled quantization - MXFP8 uses an E8M0 scale per 32 elements, NVFP4 uses an E4M3 scale per 16 elements + FP32 global scale; scale=round_up(amax/vmax)"
     category: low-precision-training
     bottlenecks: [compute-bound, memory-bandwidth]
     evidence:
@@ -33,24 +33,24 @@ techniques:
       scale = quantize_round_up(amax(vals) / vmax_otype)
       output = quantize_round_to_even(vals / scale)
     effect: null
-    pitfalls: ["블록 스케일 텐서와 그 전치는 수치가 달라 둘 다 고정밀에서 다시 양자화해야 한다"]
-    training_use: "Blackwell 에서 FP8/FP4 학습 GEMM 입력 준비."
+    pitfalls: ["A block-scaled tensor and its transpose give different numbers, so both must be re-quantized from high precision"]
+    training_use: "Preparing FP8/FP4 training GEMM inputs on Blackwell."
   - id: cuda-graph-capture
     new: false
-    name: 실행 계획에서 CUDA 그래프를 직접 생성하고 포인터만 update_cuda_graph 로 바꿔 재사용
+    name: Build CUDA graphs directly from the execution plan and reuse them by changing only pointers with update_cuda_graph
     category: launch-sync
     bottlenecks: [launch-overhead]
     evidence:
       - path: docs/developer/misc.mdx
         symbol: "Native CUDA Graph API (populate_cuda_graph / update_cuda_graph)"
     excerpt: null
-    effect: {claim: "user object 가 붙은 그래프는 작은 그래프에서 재생당 약 1-2 us 추가", source: docs/developer/misc.mdx, conditions: "H100, CUDA 13"}
-    pitfalls: ["CUDNN_CUDA_GRAPH_RETENTION=none 이면 계획 수명을 앱이 관리해야 — 아니면 낡은 코드 재생"]
-    training_use: "주소만 바뀌는 반복 스텝을 재캡처 없이 그래프로."
+    effect: {claim: "A graph with a user object adds about 1-2 us per replay for small graphs", source: docs/developer/misc.mdx, conditions: "H100, CUDA 13"}
+    pitfalls: ["With CUDNN_CUDA_GRAPH_RETENTION=none the app must manage plan lifetime - otherwise stale code is replayed"]
+    training_use: "Run repeated steps where only addresses change as a graph without re-capture."
 verification:
   - kind: bit-determinism
     path: test/python/determinism_goldens
-    desc: 결정적 역전파 결과를 골든 파일과 비트 대조
-benchmark_method: ["benchmark/attention_training: 반복 20회, 앞 5회 버린 중앙값, deterministic_bwd 켜고 끈 오버헤드 차트 별도"]
+    desc: Bitwise comparison of deterministic backward results against golden files
+benchmark_method: ["benchmark/attention_training: 20 iterations, median after discarding the first 5, separate overhead chart with deterministic_bwd on and off"]
 anti_patterns: []
 notes: []

@@ -1,18 +1,20 @@
-# N 개 대기 스레드가 큐 락을 잡고 완료 여부를 폴링하던 것을 작업별 threading.Event.wait() 로 바꿔 락 획득 자체를 없앰 (`per-job-event-instead-of-polling`)
+# Replace N waiting threads polling under the queue lock with per-job threading.Event.wait(), removing lock acquisition (`per-job-event-instead-of-polling`)
 
-- 분류: `thread-sync-reduction`
-- 병목: `lock-contention`, `thread-oversubscription`
-- 사용 저장소: 1개
+- Category: `thread-sync-reduction`
+- Bottleneck: `lock-contention`, `thread-oversubscription`
+- Repositories: 1
 
-## 사례
+Also known as: Replace N waiting threads grabbing the queue lock to poll completion with per-job threading.Event.wait(), eliminating lock acquisition
+
+## Cases
 
 ### [idaholab/raven](../../analyses/idaholab__raven.md)
 
-- 근거: [ravenframework/JobHandler.py · JobHandler.__jobEvents](https://github.com/idaholab/raven/blob/804e722fac09b51c475a70884aad38560f40675f/ravenframework/JobHandler.py)
-- 효과: claim: N≈100 스레드에서 영구 정지(hang) 제거; source: ravenframework/JobHandler.py; conditions: EnsembleModel parallelStrategy 2
-- 학습에 쓰는 법: 평가 워커 수십 개가 공유 큐 락을 폴링하면 스케줄러 스레드가 굶는다 — 완료 신호를 Event/condition 으로 바꿔 대기 경로의 락을 없앤다.
-- 함정: Event 는 pickle 불가 — __getstate__ 에서 제외
-- 함정: getFinished·terminateAll 에서 Event 정리 필요
+- Evidence: [ravenframework/JobHandler.py · JobHandler.__jobEvents](https://github.com/idaholab/raven/blob/804e722fac09b51c475a70884aad38560f40675f/ravenframework/JobHandler.py)
+- Effect: claim: Eliminates permanent hang at N≈100 threads; source: ravenframework/JobHandler.py; conditions: EnsembleModel parallelStrategy 2
+- Use in training: Dozens of eval workers polling a shared queue lock starve the scheduler thread — switch completion signals to Event/condition to remove locks from the wait path.
+- Pitfalls: Event is not picklable — excluded in __getstate__
+- Pitfalls: Events must be cleaned up in getFinished·terminateAll
 
 ```
 #   each call isThisJobFinished() in a busy-wait loop.  Every call

@@ -1,14 +1,16 @@
-# Pathways: 단일 파이썬 클라이언트가 샤딩된 비동기 dataflow(퓨처) 로 수천 가속기를 gang-schedule (`single-controller-async-dataflow`)
+# Pathways: a single Python client gang-schedules thousands of accelerators via sharded async dataflow (futures) (`single-controller-async-dataflow`)
 
-- 분류: `multi-device`
-- 병목: `host-sync`, `launch-overhead`
-- 사용 저장소: 1개
+- Category: `multi-device`
+- Bottleneck: `host-sync`, `launch-overhead`
+- Repositories: 1
 
-## 사례
+Also known as: Pathways: a single Python client gang-schedules thousands of accelerators with a sharded asynchronous dataflow (futures)
+
+## Cases
 
 ### [ref/google](../../analyses/ref__google.md)
 
-- 근거: [https://arxiv.org/abs/2203.12533 · abstract](https://arxiv.org/abs/2203.12533)
-- 효과: claim: ~100% accelerator utilization on 2048 TPUs SPMD; 16-stage pipeline comparable; source: https://arxiv.org/abs/2203.12533; conditions: MLSys 2022
-- 학습에 쓰는 법: 멀티 포드·파이프라인을 한 프로세스에서
+- Evidence: [https://arxiv.org/abs/2203.12533 · abstract](https://arxiv.org/abs/2203.12533)
+- Effect: claim: ~100% accelerator utilization on 2048 TPUs SPMD; 16-stage pipeline comparable; source: https://arxiv.org/abs/2203.12533; conditions: MLSys 2022
+- Use in training: Multi-pod and pipelines from one process
 

@@ -1,16 +1,18 @@
-# 확률적 반올림 난수를 상태 RNG 대신 값 4개의 비트+위치를 곱·xorshift 해시해 생성 — 결정적이고 상태 없음 (`value-hash-stochastic-rounding`)
+# Generate stochastic-rounding noise by multiply/xorshift hashing bits of 4 values + position instead of stateful RNG: deterministic and stateless (`value-hash-stochastic-rounding`)
 
-- 분류: `low-precision-training`
-- 병목: `memory-bandwidth`, `numerical-drift`
-- 사용 저장소: 1개
+- Category: `low-precision-training`
+- Bottleneck: `memory-bandwidth`, `numerical-drift`
+- Repositories: 1
 
-## 사례
+Also known as: Generate stochastic-rounding random numbers by multiply/xorshift hashing the bits and positions of 4 values instead of a stateful RNG; deterministic and stateless
+
+## Cases
 
 ### [deepseek-ai/TileKernels](../../analyses/deepseek-ai__TileKernels.md)
 
-- 근거: [tile_kernels/quant/stochastic_rounding.py · rbits_hash_cuda](https://github.com/deepseek-ai/TileKernels/blob/370fc7fcc09a6f7ea04679ee65c9a9f3b50f4a18/tile_kernels/quant/stochastic_rounding.py)
-- 학습에 쓰는 법: 저정밀 가중치·옵티마이저 갱신에 확률적 반올림을 RNG 상태 메모리 없이.
-- 함정: 같은 값·같은 위치면 같은 난수 — 재현성은 얻고 상관은 생길 수 있음.
+- Evidence: [tile_kernels/quant/stochastic_rounding.py · rbits_hash_cuda](https://github.com/deepseek-ai/TileKernels/blob/370fc7fcc09a6f7ea04679ee65c9a9f3b50f4a18/tile_kernels/quant/stochastic_rounding.py)
+- Use in training: Stochastic rounding for low-precision weight/optimizer updates without RNG state memory.
+- Pitfalls: Same value and same position give the same random number; reproducible but may introduce correlation.
 
 ```
 h += T.reinterpret(values[0], T.uint32) * _MAGIC[0]

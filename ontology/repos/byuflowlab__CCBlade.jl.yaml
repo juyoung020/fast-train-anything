@@ -4,12 +4,12 @@ commit: 2a3838d10703d805d5b864de95165a57a09b6bbb
 analyzed: 2026-12-12
 domains: [aerodynamics, propulsion-thermo, drone]
 relevance: core
-summary: 프로펠러·터빈 날개 요소 운동량(BEM) 해석 Julia 패키지. 유입각 φ 하나에 대한 1차원 잔차로 문제를 바꿔 사분면별 괄호(bracket) 탐색 + Brent 근찾기로 수렴을 보장하고, ImplicitAD로 근찾기 반복을 미분하지 않고 음함수 정리로 도함수를 낸다.
+summary: Julia package for propeller/turbine blade element momentum (BEM) analysis. Reformulates the problem as a 1D residual in the inflow angle phi, guaranteeing convergence via per-quadrant bracketing + Brent root finding, and uses ImplicitAD to get derivatives via the implicit function theorem instead of differentiating root-finding iterations.
 speed_claims: []
 techniques:
   - id: scalar-residual-bracketed-root
     new: false
-    name: 연립 유도계수 반복 대신 유입각 φ 1변수 잔차로 재정식화, 사분면 순서대로 괄호 찾고 Brent로 근 찾기(수렴 보장)
+    name: Reformulate coupled induction-factor iteration as a single-variable residual in inflow angle phi; bracket quadrants in order and find the root with Brent (guaranteed convergence)
     category: algo-selection
     bottlenecks: [iteration-count, correctness-risk, branch-divergence]
     evidence:
@@ -21,14 +21,14 @@ techniques:
           phistar, _ = FLOWMath.brent(phi -> residual(phi, x, p), phiL, phiU)
           return phistar
       end
-    effect: {claim: "Methodology is provably convergent", source: README.md, conditions: "Ning 2014(we.1636) 방법 기반"}
+    effect: {claim: "Methodology is provably convergent", source: README.md, conditions: "Based on Ning 2014 (we.1636) method"}
     pitfalls:
-      - 괄호를 못 찾으면 경고 후 0 하중 반환 — npts를 늘려 재시도 가능
-      - 사분면 경계(±π/2)에서 특이점 → epsilon 오프셋
-    training_use: 환경 안 프롭·로터 공력 모델을 고정점 반복(발산·반복 수 들쭉날쭉) 대신 1변수 괄호 근찾기로 바꾸면 항상 수렴하고 반복 수 상한이 생겨 배치 실행에 유리하다
+      - If no bracket is found, warns and returns zero loads — can retry with larger npts
+      - Singularities at quadrant boundaries (+-pi/2) → epsilon offset
+    training_use: Replacing in-env prop/rotor aero models' fixed-point iteration (divergence, erratic iteration counts) with 1-variable bracketed root finding always converges and bounds iterations, good for batched execution
   - id: implicit-function-ad
     new: false
-    name: 근찾기 반복을 AD로 추적하지 않고 음함수 정리(ImplicitAD.implicit)로 해의 도함수 계산
+    name: Compute solution derivatives via the implicit function theorem (ImplicitAD.implicit) instead of tracing root-finding iterations with AD
     category: differentiation
     bottlenecks: [wallclock-eval-cost, memory-capacity]
     evidence:
@@ -41,11 +41,11 @@ techniques:
           phistar = solve(xv, pv)
     effect: null
     pitfalls:
-      - 잔차의 φ 편미분이 0에 가까우면 도함수가 나빠진다(추정)
-    training_use: 미분 가능 시뮬 안에 반복 풀이(근찾기·암시적 적분)가 있으면 반복을 펼쳐 역전파하지 말고 수렴해에서 음함수 정리로 기울기를 구해 메모리·시간을 아낀다
+      - Derivatives degrade when the residual's partial w.r.t. phi is near 0 (estimate)
+    training_use: When a differentiable sim contains iterative solves (root finding, implicit integration), get gradients at the converged solution via the implicit function theorem instead of backpropagating through unrolled iterations, saving memory and time
   - id: search-direction-heuristic
     new: false
-    name: 운전 조건(Vx, Vy 부호)에 따라 사분면 탐색 순서·괄호 탐색 방향을 바꿔 첫 사분면에서 근을 찾게 함
+    name: Change quadrant search order and bracketing direction by operating condition (signs of Vx, Vy) so the root is found in the first quadrant tried
     category: warm-start-continuation
     bottlenecks: [iteration-count]
     evidence:
@@ -53,12 +53,12 @@ techniques:
         symbol: "solve (order, startfrom90, backwardsearch) — check to see if it would be faster to reverse the bracket search direction"
     effect: null
     pitfalls: []
-    training_use: 근찾기 탐색 구간·방향을 물리 조건으로 미리 좁히면 평가 횟수가 준다
+    training_use: Narrowing root-finding search intervals/directions by physical conditions reduces evaluations
 verification:
   - kind: reference-parity
     path: test/runtests.jl
-    desc: 문헌·기존 코드 값과 대조하는 테스트(CI.yml에서 실행)
+    desc: Tests against literature and existing code values (run in CI.yml)
 benchmark_method: []
 anti_patterns: []
 notes:
-  - 섹션별 solve는 broadcasting(solve.(Ref(rotor), sections, ops))으로 벡터화 호출하도록 설계
+  - Per-section solve is designed for vectorized calls via broadcasting (solve.(Ref(rotor), sections, ops))

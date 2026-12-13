@@ -4,24 +4,24 @@ commit: 6d3686e499452650c194cd26fd0f8ab1e43eb36b
 analyzed: 2026-12-12
 domains: [aerodynamics, aircraft-design, cad-geometry, surrogate-uq]
 relevance: partial
-summary: Python/Qt 기반 익형 편집·시각화·최적화 GUI 앱; 내장 NumPy NeuralFoil 대리모델(다중 Re 배치 추론, 마할라노비스 신뢰도 필터, T2 연속법)과 XFOIL 디스크 캐시·거친 Re 격자 보간으로 대화형 폴라 계산을 10~100 ms 수준으로 단축함.
+summary: Python/Qt airfoil editing, visualization and optimization GUI app; cuts interactive polar computation to 10-100 ms via a built-in NumPy NeuralFoil surrogate (multi-Re batched inference, Mahalanobis confidence filter, T2 continuation) and XFOIL disk cache with coarse Re-grid interpolation.
 speed_claims:
   - quote: "For XFOIL-based polars, the computation runs asynchronously in the background and typically takes about 1-5 seconds. For NeuralFoil-based polars, the calculation is performed synchronously and takes only around 10 milliseconds for T1 polars and 100ms for T2 polars."
     source: README.md
     hardware: unknown
     precision: fp64
     scale: "1 airfoil T1/T2 polar sweep (NeuralFoil default xxlarge vs XFOIL worker)"
-    step_definition: "단일 익형 T1 폴라 전체 평가 시간"
+    step_definition: "Full T1 polar evaluation time for a single airfoil"
     value: 10
     unit: ms
-    normalized: {value: 100.0, unit: "speedup_ratio", note: "XFOIL 1~5 s 대비 NeuralFoil T1 약 10 ms (100~500배)"}
+    normalized: {value: 100.0, unit: "speedup_ratio", note: "NeuralFoil T1 ~10 ms vs XFOIL 1-5 s (100-500x)"}
     caveats:
-      - 하드웨어 사양과 정확한 받음각 점 개수 미기재
-      - NeuralFoil은 CST 근사로 인해 cl_max 부근에서 XFOIL보다 약간 낙관적일 수 있음
+      - Hardware specs and exact number of angle-of-attack points not stated
+      - NeuralFoil may be slightly optimistic vs XFOIL near cl_max due to CST approximation
 techniques:
   - id: neural-surrogate-solver-replacement
     new: false
-    name: 고비용 점성 패널 풀이기(XFOIL)를 순수 NumPy MLP 대리모델(NeuralFoil) + 마할라노비스 신뢰도 게이트로 대체
+    name: Replace the expensive viscous panel solver (XFOIL) with a pure NumPy MLP surrogate (NeuralFoil) + Mahalanobis confidence gate
     category: model-reduction
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -34,14 +34,14 @@ techniques:
     excerpt: |
       y = net(x)
       y[:, 0] = y[:, 0] - _squared_mahalanobis_distance(x) / (2 * _scaled_input_distribution["N_inputs"])
-    effect: {claim: "XFOIL 1~5 s 대비 T1 폴라 ~10 ms, T2 폴라 ~100 ms", source: README.md, conditions: "8+8 CST-Kulfan 파라미터, 순수 NumPy 추론, 대칭성 확보를 위한 정방향/반전 2회 평가 포함"}
+    effect: {claim: "T1 polar ~10 ms, T2 polar ~100 ms vs XFOIL 1-5 s", source: README.md, conditions: "8+8 CST-Kulfan parameters, pure NumPy inference, includes 2 evaluations (normal/flipped) for symmetry"}
     pitfalls:
-      - 입력 분포 밖(OOD) 영역에서는 마할라노비스 거리 기반 신뢰도 필터(MIN_CONFIDENCE=0.5)로 저신뢰 점을 걸러내지 않으면 비물리적 cl/cd가 섞임
-      - 8개 CST 가중치 피팅이 앞전 곡률을 약간 뭉갤 수 있어 실속 부근(cl_max) 정밀 설계는 XFOIL 참조 검증이 필요함
-    training_use: RL·형상 최적화 초기 탐색에서 비싼 물리 풀이기를 경량 MLP 대리모델로 교체하되 입력 잠재공간 마할라노비스 거리로 OOD 신뢰도를 함께 산출해 고충실도 폴백 기준으로 삼는다.
+      - Out-of-distribution (OOD) inputs mix in unphysical cl/cd unless the Mahalanobis-distance confidence filter (MIN_CONFIDENCE=0.5) drops low-confidence points
+      - Fitting 8 CST weights can slightly blur leading-edge curvature, so precise design near stall (cl_max) needs XFOIL reference validation
+    training_use: In early RL/shape-optimization exploration, replace expensive physics solvers with a light MLP surrogate, also computing OOD confidence via Mahalanobis distance in input latent space as the high-fidelity fallback criterion.
   - id: multi-re-vectorized-surrogate-batch
     new: false
-    name: 호환되는 다중 레이놀즈 수 폴라를 하나의 (N_re*N_alpha, 25) 행렬로 묶어 단일 GEMM 배치 추론 후 슬라이스 분배
+    name: Stack compatible multi-Reynolds polars into one (N_re*N_alpha, 25) matrix, run a single batched GEMM inference, then slice results back
     category: vectorization
     bottlenecks: [python-overhead, memory-bandwidth]
     evidence:
@@ -55,11 +55,11 @@ techniques:
       predict = get_aero_from_kulfan_parameters(..., alpha=alpha_batch, Re=re_batch, ...)
     effect: null
     pitfalls:
-      - 레이놀즈 수 외 설정(ncrit, 플랩, 천이 위치 등)이 다르면 t1_batch_key로 배치 그룹을 분리해야 함
-    training_use: 다수의 조건(Re, Mach, 받음각 등) 스윕을 파이썬 루프 대신 단일 행렬곱 배치로 평탄화해 BLAS 활용률을 극대화한다.
+      - If settings other than Reynolds number (ncrit, flaps, transition location, etc.) differ, batch groups must be split by t1_batch_key
+    training_use: Flatten sweeps over many conditions (Re, Mach, AoA, etc.) into a single matmul batch instead of Python loops to maximize BLAS utilization.
   - id: warm-started-continuation-sweep
     new: false
-    name: T2 양력계수 스윕에서 직전 수렴 받음각을 초기 추정으로 재사용하고 최초 실패 시 냉시동 재시도 없이 경계 구간만 세분화
+    name: In T2 lift-coefficient sweeps, reuse the previous converged AoA as initial guess and on first failure refine only the boundary interval without cold restarts
     category: warm-start-continuation
     bottlenecks: [iteration-count, wallclock-eval-cost]
     evidence:
@@ -73,11 +73,11 @@ techniques:
               break
     effect: null
     pitfalls:
-      - 비단조 곡선(실속 이후)에서는 최초 실패 중단 정책이 물리적 cl_max를 약간 과소평가할 수 있음
-    training_use: 파라메트릭 스윕이나 순차 트림에서 인접 해를 초기값으로 잇고, 수렴 불가 영역을 감지하면 즉시 중단해 낭비 평가를 막는다.
+      - On non-monotonic curves (post-stall), the stop-at-first-failure policy can slightly underestimate physical cl_max
+    training_use: In parametric sweeps or sequential trims, chain neighboring solutions as initial values and stop immediately on detecting non-convergent regions to avoid wasted evaluations.
   - id: eager-npz-weight-preload
     new: false
-    name: 추론 지연 제거를 위해 모듈 임포트 시 모든 대리모델 가중치(.npz)와 분포 통계를 메모리에 사전 적재
+    name: Preload all surrogate weights (.npz) and distribution stats into memory at module import to remove inference latency
     category: data-pipeline
     bottlenecks: [latency-bound, serialization]
     evidence:
@@ -90,11 +90,11 @@ techniques:
       }
     effect: null
     pitfalls:
-      - 쓰지 않는 크기(xxsmall~xxxlarge 8종)까지 전부 즉시 로드하므로 프로세스 기동 시간과 RAM 점유가 불필요하게 늘어남(lazy cache가 더 유리할 수 있음)
-    training_use: 워커 프로세스나 평가 루프에서 소형 대리모델·테이블을 매 호출 디스크에서 읽지 않고 메모리에 상주시키되, 다중 모델 크기는 지연 캐싱(LRU)으로 기동비를 줄인다.
+      - Eagerly loads all sizes (8 variants xxsmall-xxxlarge) even unused, needlessly increasing process startup time and RAM (a lazy cache may be better)
+    training_use: In worker processes or eval loops, keep small surrogates/tables memory-resident instead of reading from disk each call, and lazy-cache (LRU) multiple model sizes to cut startup cost.
   - id: coarse-re-grid-polar-interp
     new: false
-    name: 고정된 거친 Re 격자(10k~3.2M)의 사전 계산/디스크 캐시된 T1 폴라 사이를 보간해 임의 Re 폴라를 고속 생성
+    name: Generate arbitrary-Re polars fast by interpolating between precomputed/disk-cached T1 polars on a fixed coarse Re grid (10k-3.2M)
     category: memory-layout
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -106,12 +106,12 @@ techniques:
       RE_GRID_T2 = [10_000, 20_000, 50_000, 100_000, 200_000, 400_000, 800_000, 1_600_000, 3_200_000]
     effect: null
     pitfalls:
-      - 천이·박리 거동이 급변하는 저레이놀즈 구간에서는 거친 격자 선형 보간 오차가 커질 수 있음
-    training_use: 매 스텝 변화하는 레이놀즈 수·마하수 조건에서 공력 풀이기를 다시 돌리지 않고 로그 간격 격자 캐시 보간으로 평가 비용을 상수화한다.
+      - Coarse-grid linear interpolation error can grow in low-Reynolds regimes where transition/separation behavior changes abruptly
+    training_use: Under Reynolds/Mach conditions that change every step, make evaluation cost constant via log-spaced grid cache interpolation instead of rerunning the aero solver.
 verification: []
 benchmark_method: []
 anti_patterns:
-  - desc: core_api.py가 모듈 임포트 시점에 필요한 단일 모델 대신 8개 크기(xxsmall~xxxlarge)의 .npz 가중치를 전부 즉시 메모리에 올리고, 매 추론 호출마다 딕셔너리 키 파싱으로 layer_indices를 다시 정렬하며 입력 대칭성을 위해 x와 x_flipped를 합치지 않고 net()을 2회 별도 호출함
+  - desc: core_api.py eagerly loads .npz weights for all 8 sizes (xxsmall-xxxlarge) into memory at import instead of the single needed model, re-sorts layer_indices by parsing dict keys on every inference call, and calls net() twice separately for input symmetry instead of concatenating x and x_flipped
     evidence: airfoileditor/model/neuralfoil_core/neuralfoil/core_api.py
 notes:
-  - Bezier/B-Spline 피팅은 Qt QThread 기반 Nelder-Mead/PSO를 쓰지만 CST-Kulfan 변환은 경량 최소자승법으로 대체해 속도를 확보함.
+  - Bezier/B-Spline fitting uses Qt QThread-based Nelder-Mead/PSO, but CST-Kulfan conversion uses lightweight least squares for speed.

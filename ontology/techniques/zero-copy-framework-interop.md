@@ -1,35 +1,35 @@
-# 원시 버퍼를 Arrow 배열로 복사 없이 감싸기(Array.from_buffers), 정렬 엔진은 polars/arrow/duckdb 교체 (`zero-copy-framework-interop`)
+# Wrap raw buffers as Arrow arrays zero-copy (Array.from_buffers); sort engine swappable among polars/arrow/duckdb (`zero-copy-framework-interop`)
 
-- 분류: `data-pipeline`
-- 병목: `memory-roundtrip`, `pcie-transfer`, `preprocessing-cost`, `python-overhead`, `serialization`
-- 사용 저장소: 5개
+- Category: `data-pipeline`
+- Bottleneck: `memory-roundtrip`, `pcie-transfer`, `preprocessing-cost`, `python-overhead`, `serialization`
+- Repositories: 5
 
-다른 이름: DLPack 으로 Warp↔JAX↔Torch 를 호스트 경유 없이 연결 / JAX↔Torch↔NumPy 배열 변환 래퍼(DLPack 경유) / Triton 커널을 XLA FFI 사용자 정의 호출로 내려 JAX 배열을 복사 없이 커널에 전달(입출력 별칭 지원) / 위임 실행 시 프레임워크 텐서 포인터를 백엔드 external 값으로 그대로 넘기고 형상만 재전파
+Also known as: Connect Warp <-> JAX <-> Torch via DLPack without host round trips / In delegated execution, pass framework tensor pointers to the backend as external values as is and only re-propagate shapes / JAX↔Torch↔NumPy array conversion wrappers (via DLPack) / Lower Triton kernels to XLA FFI custom calls so JAX arrays are passed to kernels without copies (input-output aliasing supported)
 
-## 사례
+## Cases
 
 ### [Farama-Foundation/Gymnasium](../../analyses/Farama-Foundation__Gymnasium.md)
 
-- 근거: [gymnasium/wrappers/vector/jax_to_torch.py · JaxToTorch](https://github.com/Farama-Foundation/Gymnasium/blob/87e6a07ddda432501f58c50c830cd0c6bb68f19b/gymnasium/wrappers/vector/jax_to_torch.py), [gymnasium/wrappers/vector/array_conversion.py · ArrayConversion](https://github.com/Farama-Foundation/Gymnasium/blob/87e6a07ddda432501f58c50c830cd0c6bb68f19b/gymnasium/wrappers/vector/array_conversion.py)
-- 학습에 쓰는 법: JAX 시뮬 + PyTorch 학습 조합에서 관측을 같은 GPU 에 둔 채 넘긴다.
-- 함정: 추정: 장치가 다르면 복사 발생 - 같은 장치 유지 필요
+- Evidence: [gymnasium/wrappers/vector/jax_to_torch.py · JaxToTorch](https://github.com/Farama-Foundation/Gymnasium/blob/87e6a07ddda432501f58c50c830cd0c6bb68f19b/gymnasium/wrappers/vector/jax_to_torch.py), [gymnasium/wrappers/vector/array_conversion.py · ArrayConversion](https://github.com/Farama-Foundation/Gymnasium/blob/87e6a07ddda432501f58c50c830cd0c6bb68f19b/gymnasium/wrappers/vector/array_conversion.py)
+- Use in training: In JAX sim + PyTorch training, pass observations while keeping them on the same GPU.
+- Pitfalls: inferred: copies happen across different devices - keep the same device
 
 ### [LuoXueling/MechFoundry](../../analyses/LuoXueling__MechFoundry.md)
 
-- 근거: [src/warp_wrapper/core/jax_amg_solver.py · module docstring (via DLPack ... never stage through host memory)](https://github.com/LuoXueling/MechFoundry/blob/5eced5ab9c72b147e44f35c471da7c54415e564e/src/warp_wrapper/core/jax_amg_solver.py)
-- 학습에 쓰는 법: 시뮬(Warp)·학습(Torch/JAX) 프레임워크를 섞을 때 텐서를 DLPack 으로 넘겨 GPU 상주를 유지한다.
-- 함정: JAX 가 GPU 메모리를 선점하지 않도록 XLA_PYTHON_CLIENT_PREALLOCATE 류 설정 필요(README)
+- Evidence: [src/warp_wrapper/core/jax_amg_solver.py · module docstring (via DLPack ... never stage through host memory)](https://github.com/LuoXueling/MechFoundry/blob/5eced5ab9c72b147e44f35c471da7c54415e564e/src/warp_wrapper/core/jax_amg_solver.py)
+- Use in training: When mixing sim (Warp) and training (Torch/JAX) frameworks, pass tensors via DLPack to stay GPU-resident.
+- Pitfalls: Need XLA_PYTHON_CLIENT_PREALLOCATE-style settings so JAX does not preallocate GPU memory (README)
 
 ### [deepseek-ai/smallpond](../../analyses/deepseek-ai__smallpond.md)
 
-- 근거: [benchmarks/gray_sort_benchmark.py · arrow.Array.from_buffers](https://github.com/deepseek-ai/smallpond/blob/52ecc5e45535c7448f848bcb45b0da00d9484f81/benchmarks/gray_sort_benchmark.py)
-- 학습에 쓰는 법: 전처리 단계 사이 직렬화를 없애 컬럼 버퍼를 그대로 넘긴다.
+- Evidence: [benchmarks/gray_sort_benchmark.py · arrow.Array.from_buffers](https://github.com/deepseek-ai/smallpond/blob/52ecc5e45535c7448f848bcb45b0da00d9484f81/benchmarks/gray_sort_benchmark.py)
+- Use in training: Eliminate serialization between preprocessing stages by passing column buffers as-is.
 
 ### [jax-ml/jax-triton](../../analyses/jax-ml__jax-triton.md)
 
-- 근거: [jax_triton/triton_lib.py · triton_call / jax.ffi.ffi_lowering(CUSTOM_CALL_TARGET_NAME)](https://github.com/jax-ml/jax-triton/blob/7ce90968589e0a6ff0ce1dfe6a760299704cf262/jax_triton/triton_lib.py)
-- 학습에 쓰는 법: JAX jit 안에 커스텀 커널을 넣어도 전체 스텝이 한 실행 단위로 남게 함
-- 함정: cost_estimate 를 주지 않으면 XLA 스케줄러가 커널 비용을 모름 — 통신 겹치기 배치가 나빠질 수 있음
+- Evidence: [jax_triton/triton_lib.py · triton_call / jax.ffi.ffi_lowering(CUSTOM_CALL_TARGET_NAME)](https://github.com/jax-ml/jax-triton/blob/7ce90968589e0a6ff0ce1dfe6a760299704cf262/jax_triton/triton_lib.py)
+- Use in training: Keeps the whole step as one execution unit even with custom kernels inside JAX jit
+- Pitfalls: Without cost_estimate, the XLA scheduler does not know kernel cost — communication overlap placement may suffer
 
 ```
 rule = jax.ffi.ffi_lowering(CUSTOM_CALL_TARGET_NAME, api_version=4,
@@ -41,14 +41,14 @@ if cost_estimate is not None:
 
 ### [pytorch/executorch](../../analyses/pytorch__executorch.md)
 
-- 근거: [backends/xnnpack/runtime/XNNExecutor.cpp · XNNExecutor::prepare_args](https://github.com/pytorch/executorch/blob/5c1e0df609ffae5c6373f5fbbebb28de1ddb6efd/backends/xnnpack/runtime/XNNExecutor.cpp)
-- 학습에 쓰는 법: 시뮬 버퍼를 추론 백엔드에 복사 없이 포인터로 넘긴다
-- 함정: 매 호출 reshape_runtime — 형상이 고정이면 생략 가능한 비용(추정)
+- Evidence: [backends/xnnpack/runtime/XNNExecutor.cpp · XNNExecutor::prepare_args](https://github.com/pytorch/executorch/blob/5c1e0df609ffae5c6373f5fbbebb28de1ddb6efd/backends/xnnpack/runtime/XNNExecutor.cpp)
+- Use in training: Pass sim buffers to the inference backend by pointer without copying
+- Pitfalls: reshape_runtime on every call - a cost that could be skipped if shapes are fixed (inferred)
 
 ```
 externals_[i].data = tensor->mutable_data_ptr<float>();
 status = xnn_reshape_external_value(runtime_.get(), ext_id, num_dims, dims);
 ...
-status = xnn_reshape_runtime(runtime_.get());   // 형상 전파 + 메모리 계획 갱신
+status = xnn_reshape_runtime(runtime_.get());   // shape propagation + memory-plan update
 ```
 

@@ -4,14 +4,14 @@ source_kind: doc
 analyzed: 2026-12-12
 domains: [llm-training, distributed-training, rl-algorithm, education-reference]
 relevance: core
-summary: DeepSeek 기술 보고서·논문(V2, V3, DeepSeekMath/GRPO, R1, NSA, V3.2, Fire-Flyer AI-HPC, ISCA25 Insights, Engram)에서 코드 없이 문서로만 공개된 학습 인프라 기법 모음. 요약은 analyses/ref__deepseek-*.md.
+summary: A collection of training-infrastructure techniques published only as documents, with no code, from DeepSeek technical reports and papers (V2, V3, DeepSeekMath/GRPO, R1, NSA, V3.2, Fire-Flyer AI-HPC, ISCA25 Insights, Engram). Summaries are in analyses/ref__deepseek-*.md.
 speed_claims:
   - quote: "Each trillion pre-training tokens costs about 180K H800 GPU hours"
     source: https://arxiv.org/abs/2412.19437
     hardware: H800 2048
     precision: mixed
     scale: "671B MoE"
-    step_definition: "사전학습 1T 토큰"
+    step_definition: "Pretraining 1T tokens"
     value: 180000
     unit: GPU-hours/T-token
     normalized: null
@@ -19,43 +19,43 @@ speed_claims:
 techniques:
   - id: multi-token-prediction
     new: false
-    name: 주 모델 뒤에 순차 MTP 모듈(깊이 D=1, 임베딩·출력 헤드 공유)로 다음다음 토큰도 예측해 학습 신호 밀도를 높이고, 추론에서는 추측 디코딩 초안으로 재사용
+    name: Predict the next-next token too with a sequential MTP module after the main model (depth D=1, shared embedding and output head) to raise training-signal density, and reuse it at inference as the speculative-decoding draft
     category: optimizer-design
     bottlenecks: [sample-efficiency, latency-bound]
     evidence:
       - path: https://arxiv.org/abs/2412.19437
         symbol: "2.2 Multi-Token Prediction"
     excerpt: null
-    effect: {claim: "두 번째 토큰 수락률 85~90%, TPS 1.8배", source: "https://arxiv.org/abs/2412.19437", conditions: "λ=0.3(10T)→0.1"}
-    pitfalls: ["MTP 손실 가중치를 학습 후반 낮춘다."]
-    training_use: "시퀀스 모델(정책 포함)에 여러 스텝 앞 예측 보조 헤드 — 학습 신호↑, 추론 초안으로 재사용."
+    effect: {claim: "Second-token acceptance rate 85-90%, TPS 1.8x", source: "https://arxiv.org/abs/2412.19437", conditions: "lambda=0.3 (10T) -> 0.1"}
+    pitfalls: ["Lower the MTP loss weight late in training."]
+    training_use: "Auxiliary multi-step-ahead prediction heads for sequence models (including policies) - more training signal, reused as the inference draft."
   - id: aux-loss-free-bias-balancing
     new: false
-    name: MoE 부하 균형을 보조 손실 대신 선택용 편향 갱신(γ=0.001)으로, 서열 단위 보조손실은 α=0.0001 로 극소
+    name: MoE load balancing by a selection-bias update (gamma=0.001) instead of an auxiliary loss, with the sequence-level auxiliary loss minimal at alpha=0.0001
     category: optimizer-design
     bottlenecks: [load-imbalance]
     evidence:
       - path: https://arxiv.org/abs/2412.19437
         symbol: "2.1.2"
     excerpt: null
-    effect: {claim: "1B MoE 검증 손실 2.258(서열 보조손실)→2.253", source: "https://arxiv.org/abs/2412.19437", conditions: "ablation"}
+    effect: {claim: "1B MoE validation loss 2.258 (sequence auxiliary loss) -> 2.253", source: "https://arxiv.org/abs/2412.19437", conditions: "ablation"}
     pitfalls: []
-    training_use: "균형용 항이 주 목표를 해치지 않게 손실 밖으로."
+    training_use: "Keep the balancing term out of the loss so it does not hurt the main objective."
   - id: fp8-activation-cache-bf16-moments
     new: false
-    name: FP8 학습에서 역전파용 활성은 FP8(어텐션 뒤 Linear 입력은 E5M6, 2의 거듭제곱 스케일)로 캐시하고 Adam 모멘트는 BF16, 마스터 가중치·기울기는 FP32; 임베딩·출력헤드·게이트·정규화·어텐션은 원래 정밀도
+    name: In FP8 training, cache activations for backward in FP8 (the Linear input after attention in E5M6 with power-of-2 scales), Adam moments in BF16, master weights and gradients in FP32; embeddings, output head, gating, normalization and attention keep their original precision
     category: low-precision-training
     bottlenecks: [activation-memory, optimizer-state-memory]
     evidence:
       - path: https://arxiv.org/abs/2412.19437
         symbol: "3.3 FP8 Training (Low-Precision Storage and Communication)"
     excerpt: null
-    effect: {claim: "BF16 대비 상대 손실 오차 0.25% 미만", source: "https://arxiv.org/abs/2412.19437", conditions: "16B·230B 검증"}
-    pitfalls: ["활성 기울기를 128x128 블록 양자화하면 16B MoE 300B 토큰에서 발산 — 1x128/128x1 타일 사용.", "H800 FP8 누적은 약 14비트 — K=4096 에서 상대 오차 약 2%, N_C=128 마다 FP32 승격 필요."]
-    training_use: "FP8 도입 시 어디를 낮추고 어디를 남길지의 기준표."
+    effect: {claim: "Relative loss error under 0.25% versus BF16", source: "https://arxiv.org/abs/2412.19437", conditions: "16B and 230B validation"}
+    pitfalls: ["Quantizing activation gradients in 128x128 blocks diverges on a 16B MoE at 300B tokens - use 1x128/128x1 tiles.", "H800 FP8 accumulation is about 14 bits - about 2% relative error at K=4096, so promotion to FP32 is needed every N_C=128."]
+    training_use: "A reference table of where to lower precision and where to leave it when adopting FP8."
   - id: ema-on-cpu-async
     new: false
-    name: 파라미터 EMA 를 CPU 메모리에 두고 스텝 뒤 비동기 갱신 — GPU 메모리·시간 0
+    name: Keep the parameter EMA in CPU memory and update it asynchronously after the step - zero GPU memory and time
     category: memory-saving
     bottlenecks: [memory-capacity]
     evidence:
@@ -64,10 +64,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: "평가용 EMA 사본을 GPU 에서 뺀다."
+    training_use: "Take the evaluation EMA copy off the GPU."
   - id: selective-activation-recompute
     new: false
-    name: 모든 RMSNorm 과 MLA 업프로젝션, MoE SwiGLU 출력은 저장하지 않고 역전파에서 재계산
+    name: Do not store all RMSNorm, the MLA up-projection and the MoE SwiGLU output, and recompute them in backward
     category: memory-saving
     bottlenecks: [activation-memory]
     evidence:
@@ -76,22 +76,22 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: "싼 연산만 골라 재계산."
+    training_use: "Recompute only the cheap ops."
   - id: comm-sm-budget-warp-specialized-a2a
     new: false
-    name: all-to-all 커널을 132 SM 중 20 SM(10 채널)만 쓰게 하고 워프 특화(IB 송신·IB→NVLink 전달·NVLink 수신 워프 수 동적 조정), 맞춤 PTX·청크 크기 튜닝으로 L2 사용 축소
+    name: Run the all-to-all kernel on only 20 of 132 SMs (10 channels) with warp specialization (dynamic adjustment of the number of IB-send, IB->NVLink-forward and NVLink-receive warps), and cut L2 use with custom PTX and chunk-size tuning
     category: communication-overlap
     bottlenecks: [communication, compute-bound]
     evidence:
       - path: https://arxiv.org/abs/2412.19437
         symbol: "3.2.2 Efficient Implementation of Cross-Node All-to-All"
     excerpt: null
-    effect: {claim: "20 SM 으로 IB·NVLink 포화", source: "https://arxiv.org/abs/2412.19437", conditions: H800}
+    effect: {claim: "Saturates IB and NVLink with 20 SMs", source: "https://arxiv.org/abs/2412.19437", conditions: H800}
     pitfalls: []
-    training_use: "통신 커널이 계산 SM 을 얼마나 빼앗는지 예산을 정해 겹친다(DeepEP 로 공개)."
+    training_use: "Set a budget for how many compute SMs a communication kernel takes and overlap (released as DeepEP)."
   - id: grpo-group-baseline
     new: false
-    name: 질문마다 G 개(64) 답을 샘플해 보상을 (r-mean)/std 로 정규화한 상대 이점을 쓰고 가치망(critic)을 없앰; KL 은 보상이 아니라 손실에 비편향 추정기로
+    name: Sample G (64) answers per question and use a relative advantage with rewards normalized by (r-mean)/std, removing the value network (critic); KL goes in the loss with an unbiased estimator, not in the reward
     category: optimizer-design
     bottlenecks: [memory-capacity, sample-efficiency]
     evidence:
@@ -99,72 +99,72 @@ techniques:
         symbol: "4.1 Group Relative Policy Optimization"
     excerpt: null
     effect: null
-    pitfalls: ["β=0.04, lr 1e-6, 최대 1024 토큰, 배치 1024 — 탐색마다 업데이트 1회."]
-    training_use: "LLM·다중 샘플 가능한 RL 에서 critic 메모리·학습을 제거."
+    pitfalls: ["beta=0.04, lr 1e-6, max 1024 tokens, batch 1024 - one update per exploration."]
+    training_use: "Remove critic memory and training in LLM and other multi-sample-capable RL."
   - id: rl-keep-routing-and-sampling-mask
     new: false
-    name: MoE RL 에서 샘플링 때의 전문가 경로와 top-p/top-k 마스크를 학습 forward 에 그대로 재사용, 정책 괴리 큰 음수 이점 서열은 마스킹, KL 은 중요도 보정 비편향 추정
+    name: In MoE RL, reuse the expert routing and top-p/top-k masks from sampling as is in the training forward, mask sequences with large negative advantage and large policy divergence, and use an importance-corrected unbiased KL estimate
     category: optimizer-design
     bottlenecks: [numerical-drift, correctness-risk]
     evidence:
       - path: https://arxiv.org/abs/2512.02556
         symbol: "GRPO stabilization (Keep Routing, Keep Sampling Mask, Off-Policy Sequence Masking)"
     excerpt: null
-    effect: {claim: "사후 RL 계산이 사전학습의 10% 초과에서도 안정", source: "https://arxiv.org/abs/2512.02556", conditions: V3.2}
+    effect: {claim: "Stable even when post-RL compute exceeds 10% of pretraining", source: "https://arxiv.org/abs/2512.02556", conditions: V3.2}
     pitfalls: []
-    training_use: "롤아웃 엔진과 학습 엔진 불일치로 인한 off-policy 오차를 줄인다."
+    training_use: "Reduce off-policy error from rollout-engine and training-engine mismatch."
   - id: native-sparse-attention-three-branch
     new: false
-    name: 압축(l=32,d=16)·선택(블록 64, 16개)·슬라이딩 창(512) 세 갈래 희소 어텐션을 처음부터 학습, GQA 그룹 단위로 선택 블록을 SRAM 에 올리는 Triton 커널
+    name: Train three-branch sparse attention from scratch - compression (l=32, d=16), selection (block 64, 16 blocks), sliding window (512) - with a Triton kernel that loads the selected blocks into SRAM per GQA group
     category: attention-kernels
     bottlenecks: [algorithmic-complexity, memory-bandwidth]
     evidence:
       - path: https://arxiv.org/abs/2502.11089
         symbol: "NSA 3.4 Kernel Design"
     excerpt: null
-    effect: {claim: "64k 에서 forward 9.0배, backward 6.0배(FlashAttention-2 대비), 디코드 기대 11.6배", source: "https://arxiv.org/abs/2502.11089", conditions: "디코드는 메모리 접근량 기반 추정"}
+    effect: {claim: "At 64k forward 9.0x, backward 6.0x (vs FlashAttention-2), decode expected 11.6x", source: "https://arxiv.org/abs/2502.11089", conditions: "Decode is an estimate based on memory-access volume"}
     pitfalls: []
-    training_use: "긴 문맥 학습 비용을 학습 가능한 희소 구조로."
+    training_use: "Cut long-context training cost with a learnable sparse structure."
   - id: cpu-side-allreduce-hfreduce
     new: false
-    name: PCIe A100 클러스터에서 기울기를 D2H(GDRCopy) 후 CPU SIMD 로 노드 내 리덕션, IB 로 노드 간 allreduce — NVLink 없는 노드에서 NCCL 보다 빠름
+    name: On PCIe A100 clusters, move gradients D2H (GDRCopy), reduce within the node with CPU SIMD, and allreduce across nodes over IB - faster than NCCL on nodes without NVLink
     category: parallelism-data
     bottlenecks: [communication, pcie-transfer]
     evidence:
       - path: https://arxiv.org/abs/2408.14158
         symbol: "HFReduce"
     excerpt: null
-    effect: {claim: "노드 간 6.3~8.1 GB/s vs NCCL 1.6~4.8 GB/s", source: "https://arxiv.org/abs/2408.14158", conditions: "186 MiB, 16~1,440 GPU"}
-    pitfalls: ["메모리 트래픽이 데이터의 24배 — 호스트 메모리 대역이 상한."]
-    training_use: "GPU 간 고속 링크 없는 소비자급 다중 GPU 에서 리덕션을 CPU 로 옮겨 GPU 를 계산에."
+    effect: {claim: "Inter-node 6.3-8.1 GB/s vs NCCL 1.6-4.8 GB/s", source: "https://arxiv.org/abs/2408.14158", conditions: "186 MiB, 16-1,440 GPUs"}
+    pitfalls: ["Memory traffic is 24x the data - host memory bandwidth is the upper bound."]
+    training_use: "On consumer-grade multi-GPU without fast GPU-to-GPU links, move reduction to the CPU and keep the GPUs on compute."
   - id: weekly-validator-node-quarantine
     new: false
-    name: 주간 자동 검증기(메모리 테스트, GEMM 스트레스, 노드 내 allreduce 대역)로 불량 노드를 스케줄에서 제외 + 5분 주기 체크포인트
+    name: A weekly automated validator (memory test, GEMM stress, intra-node allreduce bandwidth) excludes bad nodes from the schedule + checkpoints every 5 minutes
     category: verification
     bottlenecks: [straggler, correctness-risk]
     evidence:
       - path: https://arxiv.org/abs/2408.14158
         symbol: "Reliability strategies"
     excerpt: null
-    effect: {claim: "Xid 74(NVLink) 가 Xid 오류의 42.57%", source: "https://arxiv.org/abs/2408.14158", conditions: "1년 운영"}
+    effect: {claim: "Xid 74 (NVLink) is 42.57% of Xid errors", source: "https://arxiv.org/abs/2408.14158", conditions: "1 year of operation"}
     pitfalls: []
-    training_use: "느린·고장 장치가 전체를 끄는 것을 사전 검사로 차단."
+    training_use: "Block slow or failed devices from taking down everything via pre-checks."
   - id: multi-plane-fat-tree
     new: false
-    name: GPU-NIC 쌍마다 독립 네트워크 평면을 둔 2층 팻트리(MPFT)로 3층 대비 저비용 확장
+    name: A two-layer fat-tree (MPFT) with an independent network plane per GPU-NIC pair, scaling at lower cost than three layers
     category: multi-device
     bottlenecks: [network-bandwidth]
     evidence:
       - path: https://arxiv.org/abs/2505.09343
         symbol: "Multi-Plane Fat-Tree"
     excerpt: null
-    effect: {claim: "엔드포인트당 $4.39k vs FT3 $7.5k, 최대 16,384 GPU", source: "https://arxiv.org/abs/2505.09343", conditions: 이론}
+    effect: {claim: "$4.39k per endpoint vs FT3 $7.5k, up to 16,384 GPUs", source: "https://arxiv.org/abs/2505.09343", conditions: theory}
     pitfalls: []
-    training_use: "클러스터 설계 참고(직접 구현 대상 아님)."
+    training_use: "A reference for cluster design (not something to implement directly)."
 verification: []
 benchmark_method: []
 anti_patterns:
-  - desc: "LogFMT 저비트 통신 형식은 정확도는 좋지만 all-to-all 에 인코딩 융합 시 50~100% 오버헤드로 채택 안 함"
+  - desc: "The LogFMT low-bit communication format has good accuracy but fusing encoding into all-to-all gives 50-100% overhead, so it was not adopted"
     evidence: https://arxiv.org/abs/2505.09343
 notes:
-  - "V3 학습: 2048 H800, PP16, EP64(8노드), ZeRO-1 DP. 총 2.788M GPU 시간(사전 2664K, 확장 119K, 사후 5K), $5.576M."
+  - "V3 training: 2048 H800, PP16, EP64 (8 nodes), ZeRO-1 DP. Total 2.788M GPU-hours (pretraining 2664K, extension 119K, post-training 5K), $5.576M."

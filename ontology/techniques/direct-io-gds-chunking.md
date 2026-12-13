@@ -1,14 +1,16 @@
-# GDS(GPUDirect Storage) 읽기 조각 2MB, O_DIRECT 정렬 4KB 를 2의 거듭제곱으로 조정 (`direct-io-gds-chunking`)
+# Tune GDS (GPUDirect Storage) read chunks of 2MB and O_DIRECT 4KB alignment to powers of two (`direct-io-gds-chunking`)
 
-- 분류: `data-pipeline`
-- 병목: `dataloader-stall`, `pcie-transfer`
-- 사용 저장소: 1개
+- Category: `data-pipeline`
+- Bottleneck: `dataloader-stall`, `pcie-transfer`
+- Repositories: 1
 
-## 사례
+Also known as: Tune GDS (GPUDirect Storage) read chunk to 2MB and O_DIRECT alignment to 4KB as powers of two
+
+## Cases
 
 ### [NVIDIA/DALI](../../analyses/NVIDIA__DALI.md)
 
-- 근거: [docs/advanced_topics_performance_tuning.rst · Readers fine-tuning (DALI_GDS_CHUNK_SIZE, DALI_ODIRECT_ALIGNMENT)](https://github.com/NVIDIA/DALI/blob/f0763b404c0dcc223d2e4c23c298ee9b489251f0/docs/advanced_topics_performance_tuning.rst)
-- 학습에 쓰는 법: 큰 numpy 데이터셋은 페이지 캐시를 거치지 않는 O_DIRECT/GDS 로 읽는다
-- 함정: 최적값은 파일 시스템·GDS 버전에 따라 다름
+- Evidence: [docs/advanced_topics_performance_tuning.rst · Readers fine-tuning (DALI_GDS_CHUNK_SIZE, DALI_ODIRECT_ALIGNMENT)](https://github.com/NVIDIA/DALI/blob/f0763b404c0dcc223d2e4c23c298ee9b489251f0/docs/advanced_topics_performance_tuning.rst)
+- Use in training: Read large numpy datasets with O_DIRECT/GDS that bypass the page cache
+- Pitfalls: The optimal value depends on the file system and GDS version
 

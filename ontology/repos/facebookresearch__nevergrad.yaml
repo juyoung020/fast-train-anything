@@ -4,12 +4,12 @@ commit: 25945f4b5b2bf9e5e9c966104eb06673a59d4798
 analyzed: 2026-12-12
 domains: [black-box-optimization]
 relevance: partial
-summary: Meta의 기울기 없는 최적화 모음(CMA·DE·(1+1)·TBPSA·PSO·Cobyla 등 수백 종)과 ask/tell 인터페이스. NGOpt 가 잡음·이산·연속·예산·병렬 수·차원으로 알고리즘을 자동 선택하고, minimize 는 배치/정상상태(steady) 병렬과 작업 시간 적응형 폴링을 제공한다.
+summary: Meta's gradient-free optimization collection (hundreds incl. CMA, DE, (1+1), TBPSA, PSO, Cobyla) with an ask/tell interface. NGOpt auto-selects algorithms by noise, discrete/continuous, budget, parallelism and dimension; minimize provides batch/steady-state parallelism and job-time-adaptive polling.
 speed_claims: []
 techniques:
   - id: problem-class-algorithm-dispatch
     new: false
-    name: NGOpt 경쟁력 지도 — 잡음·이산 여부·예산/워커 비·차원으로 최적화기 자동 선택
+    name: NGOpt competence map — auto-select optimizer by noise, discreteness, budget/worker ratio and dimension
     category: algo-selection
     bottlenecks: [sample-efficiency, developer-time]
     evidence:
@@ -23,12 +23,12 @@ techniques:
       ... cls = DE if self.dimension > 2000 else MetaCMA if self.dimension > 1 else OnePlusOne
     effect: null
     pitfalls:
-      - "워커 수가 예산의 1/5 를 넘으면 순차형(CMA) 대신 일회성(MetaRecentering 준무작위)·TBPSA — 병렬도가 알고리즘 선택을 바꾼다"
-      - "NGOpt 버전(NGOpt39 → NGOpt)마다 규칙이 다름 — 재현하려면 클래스 고정"
-    training_use: 정책 탐색·보상 가중치처럼 기울기 없는 파라미터 탐색에서 문제 성질만 선언하고 알고리즘 선택을 맡긴다.
+      - "If workers exceed 1/5 of the budget, one-shot (MetaRecentering quasi-random) or TBPSA instead of sequential (CMA) — parallelism changes algorithm choice"
+      - "Rules differ per NGOpt version (NGOpt39 → NGOpt) — pin the class to reproduce"
+    training_use: For gradient-free parameter search like policy search or reward weights, declare only problem properties and delegate algorithm choice.
   - id: async-parallel-trial-workers
     new: false
-    name: ask/tell 정상상태 병렬 — 끝난 작업마다 즉시 새 제안(batch_mode=False), 또는 n개 묶음 대기
+    name: ask/tell steady-state parallelism — propose immediately as each job finishes (batch_mode=False), or wait for batches of n
     category: cpu-parallel
     bottlenecks: [straggler, gpu-idle]
     evidence:
@@ -42,29 +42,29 @@ techniques:
               self._running_jobs.append((args, executor.submit(objective_function, *args.args, **args.kwargs)))
     effect: null
     pitfalls:
-      - "제약 위반 함수 평가는 병렬화되지 않음(코드 TODO 주석)"
-      - "docstring: 평가(벤치) 목적이면 batch_mode=True 가 낫다(재현성)"
-    training_use: 길이가 제각각인 시뮬 평가를 워커가 놀지 않게 채운다.
+      - "Constraint-violation function evaluations are not parallelized (code TODO comment)"
+      - "docstring: for evaluation (benchmark) purposes batch_mode=True is better (reproducibility)"
+    training_use: Keep workers busy with sim evaluations of varying length.
   - id: adaptive-poll-interval
     new: false
-    name: 작업 완료 폴링 간격을 최근 작업 시간 평균의 1/10 로(1e-7~1 s 클립) — 바쁜 대기 없이 지연 약 10%
+    name: Job-completion polling interval set to 1/10 of recent mean job time (clipped 1e-7 to 1 s) — about 10% latency without busy waiting
     category: thread-sync-reduction
     bottlenecks: [python-overhead, tail-latency]
     evidence:
       - path: nevergrad/common/tools.py
         symbol: Sleeper._get_advised_sleep_duration
     excerpt: |
-      value = float(np.mean(self._queue))      # 최근 10개 작업 시간
+      value = float(np.mean(self._queue))      # last 10 job times
       return float(np.clip(value / self._num_waits, self._min, self._max))
     effect: null
     pitfalls: []
-    training_use: 비동기 평가·학습 워커를 감시하는 컨트롤러 루프가 CPU 를 태우지 않으면서도 결과를 늦게 줍지 않게.
+    training_use: Let controller loops monitoring async eval/training workers avoid burning CPU while still picking up results promptly.
 verification:
   - kind: unit
     path: nevergrad/optimization/test_optimizerlib.py
-    desc: 등록된 최적화기 전체를 작은 문제로 회귀 테스트(기록된 추천값 비교)
+    desc: Regression-tests all registered optimizers on small problems (compares recorded recommendations)
 benchmark_method:
-  - "nevergrad/benchmark 실험 계획 — 다수 함수·예산·워커 수 조합으로 알고리즘 비교(경쟁력 지도 근거)"
+  - "nevergrad/benchmark experiment plans — compare algorithms over many function/budget/worker combinations (basis for the competence map)"
 anti_patterns: []
 notes:
-  - "잡음 문제의 추천은 pessimistic best(신뢰 하한) 사용"
+  - "Recommendations on noisy problems use pessimistic best (confidence lower bound)"

@@ -1,18 +1,20 @@
-# 깊이마다 누적 로그확률 상위 top_k 가지만 확장하고, 마지막에 전체 후보 중 상위 total_tokens 개만 남겨 트리 어텐션 마스크로 한 번에 검증 (`dynamic-draft-tree`)
+# Expand only top_k branches by cumulative log-prob per depth, keep top total_tokens candidates, verify at once with a tree attention mask (`dynamic-draft-tree`)
 
-- 분류: `speculative-decoding`
-- 병목: `compute-bound`, `latency-bound`
-- 사용 저장소: 1개
+- Category: `speculative-decoding`
+- Bottleneck: `compute-bound`, `latency-bound`
+- Repositories: 1
 
-## 사례
+Also known as: At each depth expand only the top_k branches by cumulative log-probability, finally keep only the top total_tokens of all candidates and verify them at once with a tree attention mask
+
+## Cases
 
 ### [SafeAILab/EAGLE](../../analyses/SafeAILab__EAGLE.md)
 
-- 근거: [eagle/model/cnets.py · Model.topK_genrate](https://github.com/SafeAILab/EAGLE/blob/cb7e0841fe0c206c6ed74a197ad5e2a1f13f5a2b/eagle/model/cnets.py), [eagle/model/utils.py · tree_decoding, evaluate_posterior](https://github.com/SafeAILab/EAGLE/blob/cb7e0841fe0c206c6ed74a197ad5e2a1f13f5a2b/eagle/model/utils.py)
-- 효과: claim: EAGLE-2 일반 디코딩 대비 4배, EAGLE-1 대비 1.4배; source: README.md; conditions: Vicuna 13B
-- 학습에 쓰는 법: 검증 한 번에 여러 후보 경로를 넣어 수락 길이 기대값을 키운다 — 큰 배치 학습형 롤아웃에서는 효과가 줄어드는지 측정
-- 함정: 수락 길이는 cumprod(posterior_mask) 합의 최대 — 가장 긴 수락 경로 하나만 채택
-- 함정: total_tokens(기본 63)·depth(5)·top_k(8)가 GPU 여유 계산량과 맞아야 한다(배치가 크면 이득 감소)
+- Evidence: [eagle/model/cnets.py · Model.topK_genrate](https://github.com/SafeAILab/EAGLE/blob/cb7e0841fe0c206c6ed74a197ad5e2a1f13f5a2b/eagle/model/cnets.py), [eagle/model/utils.py · tree_decoding, evaluate_posterior](https://github.com/SafeAILab/EAGLE/blob/cb7e0841fe0c206c6ed74a197ad5e2a1f13f5a2b/eagle/model/utils.py)
+- Effect: claim: EAGLE-2 4x vs ordinary decoding, 1.4x vs EAGLE-1; source: README.md; conditions: Vicuna 13B
+- Use in training: Put several candidate paths into one verification to raise expected accepted length - measure whether the effect shrinks in large-batch training-style rollouts
+- Pitfalls: Accepted length is the max of the cumprod(posterior_mask) sum - only the single longest accepted path is adopted
+- Pitfalls: total_tokens (default 63), depth (5) and top_k (8) must match the GPU's spare compute (gain diminishes with large batches)
 
 ```
 cu_scores = topk_p + scores[:, None]

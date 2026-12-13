@@ -4,11 +4,11 @@ commit: 52ecc5e45535c7448f848bcb45b0da00d9484f81
 analyzed: 2026-12-12
 domains: [data-loading, dataset]
 relevance: partial
-summary: DuckDB+3FS 기반 경량 데이터 처리(학습 데이터 전처리) 프레임워크. 해시/키 접두 비트로 파티션하고 파티션마다 DuckDB SQL을 돌리는 DAG. 상주 서비스 없음. GraySort 110.5TiB 30분 14초.
+summary: Lightweight data processing (training data preprocessing) framework on DuckDB+3FS. A DAG that partitions by hash/key-prefix bits and runs DuckDB SQL per partition. No resident services. GraySort 110.5 TiB in 30 min 14 s.
 speed_claims:
   - quote: "The benchmark sorted 110.5TiB of data in 30 minutes and 14 seconds, achieving an average throughput of 3.66TiB/min."
     source: README.md
-    hardware: "50 계산 + 25 스토리지(3FS)"
+    hardware: "50 compute + 25 storage (3FS)"
     precision: unknown
     scale: "110.5 TiB"
     step_definition: "GraySort"
@@ -19,7 +19,7 @@ speed_claims:
 techniques:
   - id: prefix-bit-bucket-shuffle
     new: false
-    name: 정렬을 키 접두 비트로 버킷 셔플 → 파티션 안 정렬 2단계로 나눔(전역 비교 없음)
+    name: Split sorting into two phases, bucket shuffle by key-prefix bits -> sort within partition (no global comparison)
     category: preprocessing-reduction
     bottlenecks: [preprocessing-cost, network-bandwidth]
     evidence:
@@ -31,10 +31,10 @@ techniques:
       uint16_prefix = reversed_prefix.view(arrow.uint16())
     effect: {claim: "3.66 TiB/min", source: README.md, conditions: "GraySort"}
     pitfalls: []
-    training_use: "데이터셋 중복 제거·정렬·셔플 전처리를 파티션별 독립 작업으로."
+    training_use: "Run dataset dedup, sort and shuffle preprocessing as independent per-partition jobs."
   - id: zero-copy-framework-interop
     new: false
-    name: 원시 버퍼를 Arrow 배열로 복사 없이 감싸기(Array.from_buffers), 정렬 엔진은 polars/arrow/duckdb 교체
+    name: Wrap raw buffers as Arrow arrays zero-copy (Array.from_buffers); sort engine swappable among polars/arrow/duckdb
     category: preprocessing-reduction
     bottlenecks: [serialization]
     evidence:
@@ -43,7 +43,7 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: "전처리 단계 사이 직렬화를 없애 컬럼 버퍼를 그대로 넘긴다."
+    training_use: "Eliminate serialization between preprocessing stages by passing column buffers as-is."
 verification:
   - kind: unit
     path: tests/test_execution.py

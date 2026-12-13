@@ -1,13 +1,15 @@
-# 요소 연결로 야코비안·관성 희소 패턴을 미리 만들어 재사용 (`sparsity-pattern-precompute`)
+# Prebuild Jacobian and inertia sparsity patterns from element connectivity and reuse them (`sparsity-pattern-precompute`)
 
-- 분류: `sparsity`
-- 병목: `algorithmic-complexity`, `memory-capacity`
-- 사용 저장소: 1개
+- Category: `sparsity`
+- Bottleneck: `algorithmic-complexity`, `memory-capacity`
+- Repositories: 1
 
-## 사례
+Also known as: Prebuild and reuse sparse Jacobian/inertia patterns from element connectivity
+
+## Cases
 
 ### [luizpancini/AeroBeams.jl](../../analyses/luizpancini__AeroBeams.jl.md)
 
-- 근거: [src/Problem.jl · initialize_jacobian_sparsity_pattern / initialize_inertia_sparsity_pattern](https://github.com/luizpancini/AeroBeams.jl/blob/285efa818b70a610ab5d2fcfbece14340ec4bb72/src/Problem.jl)
-- 학습에 쓰는 법: 암시적 적분 스텝의 야코비안 구조가 고정이면 희소 패턴을 한 번 만들고 값만 채운다
+- Evidence: [src/Problem.jl · initialize_jacobian_sparsity_pattern / initialize_inertia_sparsity_pattern](https://github.com/luizpancini/AeroBeams.jl/blob/285efa818b70a610ab5d2fcfbece14340ec4bb72/src/Problem.jl)
+- Use in training: If the Jacobian structure of an implicit integration step is fixed, build the sparsity pattern once and only fill values
 

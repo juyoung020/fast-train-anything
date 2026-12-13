@@ -1,14 +1,16 @@
-# 설정·경로를 정규화한 SHA-256 지문으로 벤치 지표 디스크 캐시·무효화 (`fingerprint-metrics-cache`)
+# Disk cache and invalidation of benchmark metrics via SHA-256 fingerprints of normalized config and paths (`fingerprint-metrics-cache`)
 
-- 분류: `data-pipeline`
-- 병목: `wallclock-eval-cost`
-- 사용 저장소: 1개
+- Category: `data-pipeline`
+- Bottleneck: `wallclock-eval-cost`
+- Repositories: 1
 
-## 사례
+Also known as: Disk cache and invalidation of benchmark metrics keyed by a SHA-256 fingerprint of normalized config and paths
+
+## Cases
 
 ### [NVIDIA/physicsnemo-cfd](../../analyses/NVIDIA__physicsnemo-cfd.md)
 
-- 근거: [physicsnemo/cfd/evaluation/benchmarks/metrics_cache.py · metrics_cache_fingerprint, _canonical_fingerprint_path, _stable_json](https://github.com/NVIDIA/physicsnemo-cfd/blob/06846c9fbc08b8e82551841897b5294f7e5ef82d/physicsnemo/cfd/evaluation/benchmarks/metrics_cache.py)
-- 학습에 쓰는 법: 평가 지표를 설정 지문으로 캐시해 같은 체크포인트 재평가를 건너뛴다.
-- 함정: 로컬 Hub 캐시 경로는 지문에서 비워 기계 간 캐시 키가 같게
+- Evidence: [physicsnemo/cfd/evaluation/benchmarks/metrics_cache.py · metrics_cache_fingerprint, _canonical_fingerprint_path, _stable_json](https://github.com/NVIDIA/physicsnemo-cfd/blob/06846c9fbc08b8e82551841897b5294f7e5ef82d/physicsnemo/cfd/evaluation/benchmarks/metrics_cache.py)
+- Use in training: Cache evaluation metrics by config fingerprint to skip re-evaluating the same checkpoint.
+- Pitfalls: The local Hub cache path is blanked out of the fingerprint so cache keys match across machines
 

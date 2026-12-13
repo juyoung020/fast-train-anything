@@ -1,14 +1,14 @@
-# 두 번째 NVMe 사본에서 병렬 읽기 (`multi-disk-mirror-read`)
+# Parallel reads from a second NVMe copy (`multi-disk-mirror-read`)
 
-- 분류: `data-pipeline`
-- 병목: `memory-bandwidth`
-- 사용 저장소: 1개
+- Category: `data-pipeline`
+- Bottleneck: `memory-bandwidth`
+- Repositories: 1
 
-## 사례
+## Cases
 
 ### [JustVugg/colibri](../../analyses/JustVugg__colibri.md)
 
-- 근거: [README.md · COLI_MODEL_MIRROR](https://github.com/JustVugg/colibri/blob/3f367b9bd0b426db1856948c0df94219e1b1a0b7/README.md)
-- 효과: claim: +37.5% decode; source: README.md; conditions: 독립 컨트롤러의 NVMe 2개
-- 학습에 쓰는 법: 대용량 데이터셋 스트리밍 학습은 사본을 다른 컨트롤러 디스크에 두고 읽기를 나눈다.
+- Evidence: [README.md · COLI_MODEL_MIRROR](https://github.com/JustVugg/colibri/blob/3f367b9bd0b426db1856948c0df94219e1b1a0b7/README.md)
+- Effect: claim: +37.5% decode; source: README.md; conditions: 2 NVMe drives on independent controllers
+- Use in training: For large-dataset streaming training, put copies on disks on different controllers and split reads.
 

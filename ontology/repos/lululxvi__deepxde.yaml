@@ -4,12 +4,12 @@ commit: 01a6e087953a2587313c42b4805a0ddcd42df1b5
 analyzed: 2026-12-12
 domains: [sciml-pinn, pde, ml-framework]
 relevance: core
-summary: PINN·DeepONet 라이브러리(TF1/TF2/PyTorch/JAX/Paddle). 지연 평가·캐시되는 야코비안, Zero Coordinate Shift(ZCS) 미분, 잔차 기반 적응 샘플링, Adam→L-BFGS, Nyström 전처리 NNCG, XLA jit, Horovod 데이터 병렬을 제공한다.
+summary: PINN/DeepONet library (TF1/TF2/PyTorch/JAX/Paddle). Provides lazily evaluated cached Jacobians, Zero Coordinate Shift (ZCS) differentiation, residual-based adaptive sampling, Adam->L-BFGS, Nyström-preconditioned NNCG, XLA jit, and Horovod data parallelism.
 speed_claims: []
 techniques:
   - id: lazy-cached-jacobian
     new: false
-    name: 필요한 J[i,j] 만 계산하고 (출력,입력) 쌍별로 재사용
+    name: Compute only the needed J[i,j] and reuse per (output, input) pair
     category: differentiation
     bottlenecks: [wallclock-eval-cost, memory-capacity]
     evidence:
@@ -20,11 +20,11 @@ techniques:
       For the (output, input) pair that has been computed before, it will reuse the previous instance
     effect: null
     pitfalls:
-      - "PyTorch 는 반복마다 캐시(self.Js)를 비워야 메모리 누수가 없다(코드 주석)"
-    training_use: PDE 잔차·물리 손실에서 같은 1계 도함수를 여러 항이 쓸 때 한 번만 계산해 역전파 그래프를 줄인다.
+      - "PyTorch must clear the cache (self.Js) every iteration to avoid memory leaks (code comment)"
+    training_use: When several PDE residual/physics loss terms use the same first derivative, compute it once to shrink the backward graph.
   - id: zero-coordinate-shift-ad
     new: false
-    name: ZCS — 좌표마다 미분하지 않고 스칼라 이동 z 하나에 대해 미분해 DeepONet 도함수 비용 절감
+    name: ZCS — differentiate with respect to a single scalar shift z instead of per coordinate, cutting DeepONet derivative cost
     category: differentiation
     bottlenecks: [activation-memory, wallclock-eval-cost]
     evidence:
@@ -38,11 +38,11 @@ techniques:
       self.cached_omega_grads = {(0,) * self.n_dims: omega}
     effect: null
     pitfalls:
-      - "TF2/PyTorch/Paddle 만 지원, JAX 미지원(NotImplementedError)"
-    training_use: 함수 배치×좌표 배치 카테시안 곱 구조(연산자 학습)에서 좌표별 그래프 대신 더미 변수 a·z 로 고계 도함수를 얻어 메모리·시간을 줄인다.
+      - "Only TF2/PyTorch/Paddle supported, not JAX (NotImplementedError)"
+    training_use: In function-batch x coordinate-batch Cartesian product structures (operator learning), obtain higher derivatives via dummy variables a, z instead of per-coordinate graphs to cut memory and time.
   - id: residual-adaptive-resampling
     new: false
-    name: 잔차 기반 적응 샘플링(RAR) + 주기적 콜로케이션 재샘플(PDEPointResampler)
+    name: Residual-based adaptive refinement (RAR) + periodic collocation resampling (PDEPointResampler)
     category: training-loop
     bottlenecks: [sample-efficiency]
     evidence:
@@ -53,11 +53,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "재샘플 주기가 짧으면 L-BFGS 같은 결정론 최적화기의 상태와 충돌(추정)"
-    training_use: 오차가 큰 영역(상태 공간)에 샘플을 더 배치해 같은 스텝 수로 정확도를 올린다 — RL 의 우선순위 리셋 분포와 같은 발상.
+      - "Short resampling periods conflict with the state of deterministic optimizers like L-BFGS (estimate)"
+    training_use: Place more samples in high-error regions (of state space) to raise accuracy in the same number of steps — same idea as prioritized reset distributions in RL.
   - id: adam-then-bfgs-polyalgorithm
     new: false
-    name: Adam 으로 거칠게 → L-BFGS 로 마무리
+    name: Coarse with Adam -> finish with L-BFGS
     category: gradient-based
     bottlenecks: [iteration-count, ill-conditioning]
     evidence:
@@ -68,11 +68,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "L-BFGS 는 전체 배치(고정 콜로케이션) 전제 — 미니배치 잡음에 약함"
-    training_use: 결정론적 손실(시스템 식별·대리모델 적합)은 1차 최적화 후 준뉴턴으로 수렴을 가속.
+      - "L-BFGS assumes full batch (fixed collocation) — weak to minibatch noise"
+    training_use: For deterministic losses (system identification, surrogate fitting), accelerate convergence with quasi-Newton after first-order optimization.
   - id: nystrom-pcg-newton
     new: false
-    name: NNCG — 랜덤 Nyström 근사 헤시안 전처리 CG 로 뉴턴 방향 + Armijo 선탐색
+    name: NNCG — Newton direction via CG preconditioned with a randomized Nyström-approximated Hessian + Armijo line search
     category: gradient-based
     bottlenecks: [ill-conditioning, iteration-count]
     evidence:
@@ -84,11 +84,11 @@ techniques:
           z = (lambd_r + mu) * (U @ (S_mu_inv * z)) + (x - U @ z)
     effect: null
     pitfalls:
-      - "헤시안-벡터곱(torch.func.vmap) 반복 필요 — 파라미터 수 큰 망에서 메모리 부담"
-    training_use: PINN 처럼 손실 지형이 나쁜 조건수일 때 저랭크 Nyström 전처리로 2차 방법을 현실적인 비용에 쓴다.
+      - "Requires repeated Hessian-vector products (torch.func.vmap) — memory burden for nets with many params"
+    training_use: When the loss landscape is ill-conditioned as in PINNs, low-rank Nyström preconditioning makes second-order methods affordable.
   - id: xla-jit-default-on-gpu
     new: false
-    name: TF 백엔드에서 GPU 있으면 XLA jit_compile 자동 켬, JAX 는 학습 스텝 jax.jit
+    name: TF backend auto-enables XLA jit_compile when a GPU is present; JAX jits the training step
     category: jit-compilation
     bottlenecks: [launch-overhead, python-overhead]
     evidence:
@@ -99,11 +99,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "Horovod 사용 시 xla_jit 끔(config.py 조건)"
-    training_use: 작은 MLP 학습 스텝은 커널 실행 오버헤드가 지배하므로 스텝 전체 jit 를 기본값으로.
+      - "xla_jit disabled when using Horovod (config.py condition)"
+    training_use: Small MLP training steps are dominated by kernel launch overhead, so default to whole-step jit.
   - id: horovod-weak-scaling
     new: false
-    name: Horovod 데이터 병렬, 약한 스케일링(랭크마다 콜로케이션 점 분할)
+    name: Horovod data parallelism, weak scaling (collocation points split per rank)
     category: multi-device
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -112,11 +112,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "단일 노드 가속만 지원한다고 코드 주석"
-    training_use: 콜로케이션·샘플 수를 GPU 수에 비례해 늘리는 약한 스케일링.
+      - "Code comment says only single-node acceleration is supported"
+    training_use: Weak scaling that grows collocation/sample count proportionally to GPU count.
   - id: low-discrepancy-collocation
     new: false
-    name: Hammersley·Sobol·Halton·LHS 저불일치 샘플로 콜로케이션
+    name: Collocation with low-discrepancy samples (Hammersley, Sobol, Halton, LHS)
     category: data-pipeline
     bottlenecks: [sample-efficiency]
     evidence:
@@ -125,14 +125,14 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 리셋 초기조건·도메인 무작위화를 의사난수 대신 저불일치 수열로 뽑아 적은 샘플로 공간을 고르게 덮는다.
+    training_use: Draw reset initial conditions and domain randomization from low-discrepancy sequences instead of pseudorandom ones to cover the space evenly with fewer samples.
 verification:
   - kind: unit
     path: tests
-    desc: 백엔드별 테스트
+    desc: Per-backend tests
 benchmark_method: []
 anti_patterns:
-  - desc: PyTorch 에서 Jacobians 캐시를 반복 간 재사용하면 그래프가 남아 메모리 누수 — 매 반복 초기화해야 함(코드 주석)
+  - desc: In PyTorch, reusing the Jacobians cache across iterations retains graphs and leaks memory — must reset every iteration (code comment)
     evidence: deepxde/gradients/jacobian.py
 notes:
-  - "loss_weights 로 항별 가중, external_trainable_variables 로 역문제 파라미터 동시 학습"
+  - "Per-term weighting via loss_weights; inverse-problem parameters trained jointly via external_trainable_variables"

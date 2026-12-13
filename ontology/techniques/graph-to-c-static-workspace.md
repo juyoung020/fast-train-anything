@@ -1,17 +1,19 @@
-# 그래프에서 C 생성 — arg/res/work 구조체 사전 할당, malloc 없음 (`graph-to-c-static-workspace`)
+# Generate C from a graph with preallocated arg/res/work structs, no malloc (`graph-to-c-static-workspace`)
 
-- 분류: `codegen`
-- 병목: `memory-capacity`, `python-overhead`
-- 사용 저장소: 1개
+- Category: `codegen`
+- Bottleneck: `memory-capacity`, `python-overhead`
+- Repositories: 1
 
-## 사례
+Also known as: Generate C from the graph - arg/res/work structs preallocated, no malloc
+
+## Cases
 
 ### [PineTreeLabs/archimedes](../../analyses/PineTreeLabs__archimedes.md)
 
-- 근거: [src/archimedes/_core/_codegen/_codegen.py · codegen](https://github.com/PineTreeLabs/archimedes/blob/5a5b82dc3ee82547c58667f68179136a9d0e2914/src/archimedes/_core/_codegen/_codegen.py), [src/archimedes/_core/_codegen/_templates/c_api.c.j2 · {{ function_name }}_step](https://github.com/PineTreeLabs/archimedes/blob/5a5b82dc3ee82547c58667f68179136a9d0e2914/src/archimedes/_core/_codegen/_templates/c_api.c.j2)
-- 학습에 쓰는 법: 학습한 정책·필터·플랜트 모델을 MCU/HIL 용 할당 없는 C 로 내보내 실시간 스텝을 보장
-- 함정: 상태 갱신은 arg.state = res.state_new 처럼 수동 복사
-- 함정: float_type 로 float32 생성 가능하나 정확도 검증은 사용자 몫
+- Evidence: [src/archimedes/_core/_codegen/_codegen.py · codegen](https://github.com/PineTreeLabs/archimedes/blob/5a5b82dc3ee82547c58667f68179136a9d0e2914/src/archimedes/_core/_codegen/_codegen.py), [src/archimedes/_core/_codegen/_templates/c_api.c.j2 · {{ function_name }}_step](https://github.com/PineTreeLabs/archimedes/blob/5a5b82dc3ee82547c58667f68179136a9d0e2914/src/archimedes/_core/_codegen/_templates/c_api.c.j2)
+- Use in training: Export trained policies, filters and plant models as allocation-free C for MCU/HIL to guarantee real-time steps
+- Pitfalls: State update is a manual copy such as arg.state = res.state_new
+- Pitfalls: float32 can be generated with float_type but accuracy validation is up to the user
 
 ```
 _Static_assert(sizeof(arg_t) == input_size * sizeof(float_type),

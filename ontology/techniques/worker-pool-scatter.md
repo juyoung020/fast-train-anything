@@ -1,16 +1,18 @@
-# 워커 풀에 모델 push·훈련집합 scatter 후 병렬 평가 (`worker-pool-scatter`)
+# Push the model and scatter the training set to a worker pool, then evaluate in parallel (`worker-pool-scatter`)
 
-- 분류: `cpu-parallel`
-- 병목: `communication`, `wallclock-eval-cost`
-- 사용 저장소: 1개
+- Category: `cpu-parallel`
+- Bottleneck: `communication`, `wallclock-eval-cost`
+- Repositories: 1
 
-## 사례
+Also known as: Push the model to the worker pool, scatter the training set, then evaluate in parallel
+
+## Cases
 
 ### [pymor/pymor](../../analyses/pymor__pymor.md)
 
-- 근거: [src/pymor/algorithms/greedy.py · RBSurrogate.evaluate](https://github.com/pymor/pymor/blob/f2318bdb0a050ff69b9283ff6daa5d98949887aa/src/pymor/algorithms/greedy.py), [src/pymor/parallel/mpi.py · MPIPool](https://github.com/pymor/pymor/blob/f2318bdb0a050ff69b9283ff6daa5d98949887aa/src/pymor/parallel/mpi.py)
-- 학습에 쓰는 법: 오차추정·고충실 해 계산을 MPI/ipyparallel 풀로 나눈다.
-- 함정: 큰 객체는 한 번만 push(RemoteObject)하고 반복마다 보내지 않는다
+- Evidence: [src/pymor/algorithms/greedy.py · RBSurrogate.evaluate](https://github.com/pymor/pymor/blob/f2318bdb0a050ff69b9283ff6daa5d98949887aa/src/pymor/algorithms/greedy.py), [src/pymor/parallel/mpi.py · MPIPool](https://github.com/pymor/pymor/blob/f2318bdb0a050ff69b9283ff6daa5d98949887aa/src/pymor/parallel/mpi.py)
+- Use in training: Split error estimation and high-fidelity solves across an MPI/ipyparallel pool.
+- Pitfalls: Push a large object only once (RemoteObject) and do not send it every iteration
 
 ```
 if pool:

@@ -1,24 +1,24 @@
-# 큰 상태는 워프 1개가 개체 1개 (`warp-per-entity`)
+# Large state: one warp per entity (`warp-per-entity`)
 
-- 분류: `kernel-structure`
-- 병목: `latency-bound`, `low-occupancy`, `register-pressure`
-- 사용 저장소: 2개
+- Category: `kernel-structure`
+- Bottleneck: `latency-bound`, `low-occupancy`, `register-pressure`
+- Repositories: 2
 
-다른 이름: GPU 모드에서 라이다 시스템 호출 1번에 워프 1개, 레인마다 광선 하나씩 BVH 추적 / 큰 상태는 궤적당 워프 1개(opt-in)
+Also known as: In GPU mode one warp per lidar system call, BVH traversal with one ray per lane / One warp per trajectory for large states (opt-in)
 
-## 사례
+## Cases
 
 ### [ECLIPSE-AI4Science/gradsolve](../../analyses/ECLIPSE-AI4Science__gradsolve.md)
 
-- 근거: [gradsolve/cuda/cuda_rodas5p.py · build(layout='warp')](https://github.com/ECLIPSE-AI4Science/gradsolve/blob/fa72af0938ac48f51a1fab2283d0197f9a5874e5/gradsolve/cuda/cuda_rodas5p.py), [gradsolve/cuda/kernels/rodas5p_warp_block.cu.in · WarpShared](https://github.com/ECLIPSE-AI4Science/gradsolve/blob/fa72af0938ac48f51a1fab2283d0197f9a5874e5/gradsolve/cuda/kernels/rodas5p_warp_block.cu.in)
-- 학습에 쓰는 법: 상태가 커서 레지스터에 안 들어가면 32 lane 이 개체 하나를 나눠 맡는다.
-- 함정: opt-in 스파이크 단계
+- Evidence: [gradsolve/cuda/cuda_rodas5p.py · build(layout='warp')](https://github.com/ECLIPSE-AI4Science/gradsolve/blob/fa72af0938ac48f51a1fab2283d0197f9a5874e5/gradsolve/cuda/cuda_rodas5p.py), [gradsolve/cuda/kernels/rodas5p_warp_block.cu.in · WarpShared](https://github.com/ECLIPSE-AI4Science/gradsolve/blob/fa72af0938ac48f51a1fab2283d0197f9a5874e5/gradsolve/cuda/kernels/rodas5p_warp_block.cu.in)
+- Use in training: When state is too large for registers, 32 lanes share one entity.
+- Pitfalls: opt-in spike stage
 
 ### [Emerge-Lab/gpudrive](../../analyses/Emerge-Lab__gpudrive.md)
 
-- 근거: [src/sim.cpp · lidarSystem](https://github.com/Emerge-Lab/gpudrive/blob/aa48a431ed127a37610cc2176db30ec73d0c55df/src/sim.cpp)
-- 학습에 쓰는 법: 에이전트당 내부 병렬 작업(광선·센서 샘플)은 워프 레인에 나눔
-- 함정: 같은 소스가 CPU 모드에선 순차 루프 —
+- Evidence: [src/sim.cpp · lidarSystem](https://github.com/Emerge-Lab/gpudrive/blob/aa48a431ed127a37610cc2176db30ec73d0c55df/src/sim.cpp)
+- Use in training: Split per-agent internal parallel work (rays, sensor samples) across warp lanes
+- Pitfalls: same source is a sequential loop in CPU mode — both paths kept via
 
 ```
 #ifdef MADRONA_GPU_MODE

@@ -1,17 +1,19 @@
-# 누산기를 stmatrix로 패딩된 공유메모리에 쓰고 TMA 대량 저장 (`stmatrix-tma-epilogue`)
+# Write accumulators to padded shared memory with stmatrix, then TMA bulk store (`stmatrix-tma-epilogue`)
 
-- 분류: `memory-layout`
-- 병목: `host-sync`, `memory-bandwidth`, `uncoalesced-access`
-- 사용 저장소: 1개
+- Category: `memory-layout`
+- Bottleneck: `host-sync`, `memory-bandwidth`, `uncoalesced-access`
+- Repositories: 1
 
-## 사례
+Also known as: Write the accumulators with stmatrix into padded shared memory and do a bulk TMA store
+
+## Cases
 
 ### [pranjalssh/fast.cu](../../analyses/pranjalssh__fast.cu.md)
 
-- 근거: [h100/matmul/matmul_12.cuh · stmatrix.sync.aligned.m8n8.x4.trans / store_async](https://github.com/pranjalssh/fast.cu/blob/2dfe5e26aecfd9e5f27bf9d5837deea01acda24b/h100/matmul/matmul_12.cuh)
-- 학습에 쓰는 법: 출력이 큰 커널의 에필로그를 레지스터→smem→TMA로 바꿔 스레드별 산발 저장을 없앤다
-- 함정: 소비자당 8원소 패딩(B_WG_M+8)으로 뱅크 충돌 회피
-- 함정: named barrier(bar.sync id,128)로 워프그룹만 동기화
+- Evidence: [h100/matmul/matmul_12.cuh · stmatrix.sync.aligned.m8n8.x4.trans / store_async](https://github.com/pranjalssh/fast.cu/blob/2dfe5e26aecfd9e5f27bf9d5837deea01acda24b/h100/matmul/matmul_12.cuh)
+- Use in training: Change the epilogue of kernels with large outputs to register -> smem -> TMA to remove scattered per-thread stores
+- Pitfalls: 8-element padding per consumer (B_WG_M+8) avoids bank conflicts
+- Pitfalls: Only the warpgroup is synchronized with a named barrier (bar.sync id,128)
 
 ```
 asm volatile("stmatrix.sync.aligned.m8n8.x4.trans.shared::cta.b16 [%0], {%1, %2, %3, %4};" ...);

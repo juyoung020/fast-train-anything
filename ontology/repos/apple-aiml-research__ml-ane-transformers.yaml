@@ -4,22 +4,22 @@ commit: 590eb35913622cdef217ebc5329047aab389ac98
 analyzed: 2026-12-12
 domains: [edge-deploy, llm-inference]
 relevance: partial
-summary: Apple Neural Engine(ANE)에 맞춘 트랜스포머 참조 구현. 텐서를 (B,C,1,S) 배치로 바꾸고 Linear를 1x1 Conv2d로, 어텐션을 헤드별로 쪼개 큰 중간 텐서를 피하고, 전치·reshape을 최소화하는 세 원칙을 코드로 보인다. 원래 가중치를 그대로 불러오도록 state_dict 훅으로 수학적 동치 유지.
+summary: Transformer reference implementation tuned for the Apple Neural Engine (ANE). Shows three principles in code - convert tensors to (B,C,1,S) layout and Linear to 1x1 Conv2d, split attention per head to avoid large intermediates, and minimize transposes/reshapes. Keeps mathematical equivalence via state_dict hooks so original weights load unchanged.
 speed_claims:
   - quote: "up to 10 times faster and 14 times lower peak memory consumption compared to baseline implementations"
     source: README.md
-    hardware: A14 이상 / M1 이상 ANE (그림은 iPhone 13, iOS 16)
+    hardware: A14+ / M1+ ANE (figure is iPhone 13, iOS 16)
     precision: fp16
     scale: Hugging Face distilbert, seq 128, batch 1
-    step_definition: 한 번 추론
+    step_definition: one inference
     value: 10
     unit: x
     normalized: null
-    caveats: ["up to 최대값", "기준은 같은 모델의 기본 구현 Core ML 변환본"]
+    caveats: ["up to max value", "baseline is the Core ML conversion of the same model's default implementation"]
 techniques:
   - id: npu-friendly-tensor-layout
     new: false
-    name: 가속기 선호 배치로 변환 — (B,S,C)를 (B,C,1,S)로, Linear를 1x1 Conv2d로
+    name: Convert to accelerator-preferred layout - (B,S,C) to (B,C,1,S), Linear to 1x1 Conv2d
     category: memory-layout
     bottlenecks: [memory-bandwidth, tensor-core-underuse]
     evidence:
@@ -34,12 +34,12 @@ techniques:
       self.q_proj = nn.Conv2d(embed_dim, self.d_qk, 1)
     effect: null
     pitfalls:
-      - ANE는 마지막 축이 64바이트 정렬로 패딩되어 마지막 축이 작으면(예 C가 마지막) 메모리가 크게 부풀음(연구 기사 설명, 추정 근거)
-      - LayerNorm을 채널 축(dim=1) 평균으로 직접 구현해야 함
-    training_use: NPU/모바일 배포용 정책은 학습 때부터 가속기 선호 배치·연산(1x1 conv)으로 정의해 변환 손실을 없앤다
+      - ANE pads the last axis to 64-byte alignment, so a small last axis (e.g. C last) inflates memory a lot (per research article, estimated basis)
+      - LayerNorm must be implemented directly as a mean over the channel axis (dim=1)
+    training_use: Define policies for NPU/mobile deployment with accelerator-preferred layouts and ops (1x1 conv) from training time to avoid conversion loss
   - id: per-head-attention-chunking
     new: false
-    name: 다중 헤드 어텐션을 헤드별 einsum으로 쪼개 큰 중간 텐서를 작은 조각으로
+    name: Split multi-head attention into per-head einsums, breaking large intermediates into small pieces
     category: memory-saving
     bottlenecks: [memory-capacity, cache-miss]
     evidence:
@@ -54,11 +54,11 @@ techniques:
                       for qi, ki in zip(mh_q, mh_k)]
     effect: null
     pitfalls:
-      - 전치는 K에 한 번만 — reshape·transpose가 많으면 ANE에서 복사가 생김
-    training_use: 메모리 작은 가속기에서 어텐션 중간 행렬을 헤드 단위로 쪼개 L2/SRAM 안에 머물게
+      - Transpose K only once; many reshapes/transposes cause copies on ANE
+    training_use: On low-memory accelerators, split attention intermediate matrices per head to stay within L2/SRAM
   - id: equivalent-param-remap-hook
     new: false
-    name: 최적화 모듈이 원본 가중치를 그대로 받도록 state_dict 로드 훅으로 파라미터 변환
+    name: Convert parameters via a state_dict load hook so the optimized module accepts the original weights unchanged
     category: verification
     bottlenecks: [correctness-risk]
     evidence:
@@ -69,16 +69,16 @@ techniques:
       state_dict[prefix + 'bias'] = state_dict[prefix + 'bias'] / state_dict[prefix + 'weight']
     effect: null
     pitfalls:
-      - weight 가 0에 가까우면 나눗셈이 불안정
-    training_use: 학습된 정책을 배포용 재구성 모듈로 옮길 때 로드 훅으로 파라미터를 변환하고 출력 PSNR로 동치 확인
+      - Division is unstable when weight is near 0
+    training_use: When moving a trained policy into a restructured deployment module, convert parameters with a load hook and verify equivalence by output PSNR
 verification:
   - kind: reference-parity
     path: ane_transformers/huggingface/test_distilbert.py
-    desc: 원본 HF 모델과 최적화 모델 출력을 PSNR(testing_utils.compute_psnr)로 비교
+    desc: Compare outputs of original HF model and optimized model by PSNR (testing_utils.compute_psnr)
 benchmark_method:
-  - testing_utils.rough_timeit 는 time.time 평균만 — 정밀 측정은 Xcode 성능 리포트(README 그림)
+  - testing_utils.rough_timeit only averages time.time; precise measurement via Xcode performance reports (README figure)
 anti_patterns:
-  - desc: rough_timeit 이 워밍업 없이 time.time 평균만 계산
+  - desc: rough_timeit averages time.time only, without warmup
     evidence: ane_transformers/testing_utils.py
 notes:
-  - 원칙 설명은 https://machinelearning.apple.com/research/apple-neural-engine 기사
+  - Principles explained in the article https://machinelearning.apple.com/research/apple-neural-engine

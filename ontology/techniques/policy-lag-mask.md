@@ -1,16 +1,18 @@
-# 오래된 정책 버전 샘플은 valids 마스크로 손실에서 제외 + V-trace 보정 (`policy-lag-mask`)
+# Exclude samples from stale policy versions from the loss via a valids mask + V-trace correction (`policy-lag-mask`)
 
-- 분류: `training-loop`
-- 병목: `correctness-risk`, `sample-efficiency`
-- 사용 저장소: 1개
+- Category: `training-loop`
+- Bottleneck: `correctness-risk`, `sample-efficiency`
+- Repositories: 1
 
-## 사례
+Also known as: Exclude stale policy-version samples from the loss via a valids mask + V-trace correction
+
+## Cases
 
 ### [alex-petrenko/sample-factory](../../analyses/alex-petrenko__sample-factory.md)
 
-- 근거: [sample_factory/algo/learning/learner.py · Learner (valids & (curr_policy_version - buff["policy_version"] < max_policy_lag)), _calculate_losses (with_vtrace)](https://github.com/alex-petrenko/sample-factory/blob/cb3e914ce1134e98195e1daa247100b14c19ac74/sample_factory/algo/learning/learner.py)
-- 학습에 쓰는 법: 비동기 수집을 켜면 정책 버전을 샘플에 기록해 두고 지연 상한으로 마스크
-- 함정: 정책을 교체(PBT 로드)할 때 train_step 을 max_policy_lag+1 만큼 올려 기존 배치를 모두 무효화
+- Evidence: [sample_factory/algo/learning/learner.py · Learner (valids & (curr_policy_version - buff["policy_version"] < max_policy_lag)), _calculate_losses (with_vtrace)](https://github.com/alex-petrenko/sample-factory/blob/cb3e914ce1134e98195e1daa247100b14c19ac74/sample_factory/algo/learning/learner.py)
+- Use in training: With async collection, record the policy version in samples and mask by a lag cap
+- Pitfalls: When replacing the policy (PBT load), bump train_step by max_policy_lag+1 to invalidate all existing batches
 
 ```
 buff["valids"][:, :-1] = valids & (curr_policy_version - buff["policy_version"] < self.cfg.max_policy_lag)

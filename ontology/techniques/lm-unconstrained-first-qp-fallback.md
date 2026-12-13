@@ -1,16 +1,18 @@
-# LM 스텝은 촐레스키 무제약 먼저, 경계 위반 때만 웜스타트 QP (`lm-unconstrained-first-qp-fallback`)
+# LM step tries unconstrained Cholesky first, warm-started QP only on bound violations (`lm-unconstrained-first-qp-fallback`)
 
-- 분류: `gradient-based`
-- 병목: `iteration-count`, `wallclock-eval-cost`
-- 사용 저장소: 1개
+- Category: `gradient-based`
+- Bottleneck: `iteration-count`, `wallclock-eval-cost`
+- Repositories: 1
 
-## 사례
+Also known as: LM step does unconstrained Cholesky first and a warm-started QP only on bound violation
+
+## Cases
 
 ### [PineTreeLabs/archimedes](../../analyses/PineTreeLabs__archimedes.md)
 
-- 근거: [src/archimedes/optimize/_lm.py · _compute_step](https://github.com/PineTreeLabs/archimedes/blob/5a5b82dc3ee82547c58667f68179136a9d0e2914/src/archimedes/optimize/_lm.py)
-- 학습에 쓰는 법: 경계 있는 시뮬 파라미터 추정(sim-to-real 보정)에 쓰는 LM 구현 패턴
-- 함정: QP 실패 시 단순 clip 으로 후퇴
+- Evidence: [src/archimedes/optimize/_lm.py · _compute_step](https://github.com/PineTreeLabs/archimedes/blob/5a5b82dc3ee82547c58667f68179136a9d0e2914/src/archimedes/optimize/_lm.py)
+- Use in training: LM implementation pattern for bounded sim-parameter estimation (sim-to-real calibration)
+- Pitfalls: Fall back to a simple clip if the QP fails
 
 ```
 L = np.linalg.cholesky(H_damped)

@@ -4,32 +4,32 @@ commit: b7dd3dc51e69f7ebf25d6c1176f8824b2266eced
 analyzed: 2026-12-12
 domains: [quantization, llm-inference, cpu-simd, edge-deploy]
 relevance: core
-summary: MSRA 의 저비트(1~4비트) 가중치 LLM CPU 추론 커널. 역양자화·곱셈 대신, 활성 4개 묶음의 모든 ±조합 합(16개) 을 표로 만들어 두고 가중치 비트(니블) 를 인덱스로 표 조회(NEON tbl / AVX2 pshufb) 해 더한다. 커널은 TVM 으로 생성·장비별 튜닝(deploy/tuned) 하며 llama.cpp 에 통합.
+summary: MSRA's low-bit (1-4 bit) weight LLM CPU inference kernel. Instead of dequantization and multiplication, it precomputes a table of all +/- combination sums (16 entries) of groups of 4 activations and adds up table lookups (NEON tbl / AVX2 pshufb) indexed by the weight bits (nibble). Kernels are generated with TVM and tuned per device (deploy/tuned), integrated into llama.cpp.
 speed_claims:
   - quote: "T-MAC achieves a token generation throughput of 20 tokens/sec with a single core and 48 tokens/sec with four cores on Surface Laptop 7 for 3B BitNet, which is a 4~5x speedup compared to SOTA CPU low-bit framework ([llama.cpp]"
     source: README.md
     hardware: "Surface Laptop 7 (Snapdragon X Elite)"
     precision: unknown
-    scale: "BitNet 3B, 1~4 코어"
-    step_definition: "토큰 생성 1개"
+    scale: "BitNet 3B, 1-4 cores"
+    step_definition: "1 token generation"
     value: 48
     unit: tokens/s
     normalized: null
-    caveats: ["4코어 값, 1코어 20 tokens/s", "fast-aggregation 끈 값(README)"]
+    caveats: ["4-core value, 20 tokens/s on 1 core", "Value with fast-aggregation off (README)"]
   - quote: "Users can toggle on fast-aggregation through `-fa` to achieve an additional speedup of 10%~20% with."
     source: README.md
     hardware: unknown
     precision: unknown
     scale: unknown
-    step_definition: "토큰 생성"
+    step_definition: "Token generation"
     value: 1.1
     unit: x-speedup-lower-bound
     normalized: null
-    caveats: ["정확도 손실 있는 근사 합산"]
+    caveats: ["Approximate summation with accuracy loss"]
 techniques:
   - id: lut-based-lowbit-gemv
     new: false
-    name: 활성 4개(g=4) 의 ±b 조합 합 16개를 표로 만들고(대칭으로 절반만 계산, lut[g] = -lut[15-g]), 가중치 니블을 인덱스로 vqtbl1q_u8 조회해 누적 — 역양자화·곱셈 제거
+    name: Build a table of the 16 +/-b combination sums of 4 activations (g=4) (compute only half by symmetry, lut[g] = -lut[15-g]) and accumulate with weight-nibble-indexed vqtbl1q_u8 lookups - no dequantization or multiplication
     category: quantization
     bottlenecks: [instruction-throughput, memory-bandwidth]
     evidence:
@@ -39,57 +39,57 @@ techniques:
         symbol: "tbl (vqtbl1q_u8)"
     excerpt: |
       vec_lut[g] = vec_bs.val[0];
-      ... vec_lut[g] = vec_lut[g] + vec_bs.val[1];  (또는 -)
-      vec_lut[g] = -vec_lut[15 - g];              // 대칭 절반
+      ... vec_lut[g] = vec_lut[g] + vec_bs.val[1];  (or -)
+      vec_lut[g] = -vec_lut[15 - g];              // symmetric half
       uint8x16_t vec_v_bot_low = vqtbl1q_u8(vec_lut[k].val[0], vec_a_bot);
       uint8x16_t vec_v_bot_high = vqtbl1q_u8(vec_lut[k].val[1], vec_a_bot);
-    effect: {claim: "llama.cpp 대비 4~5배(3B BitNet 토큰 생성)", source: README.md, conditions: "Surface Laptop 7, 1~4코어"}
+    effect: {claim: "4-5x over llama.cpp (3B BitNet token generation)", source: README.md, conditions: "Surface Laptop 7, 1-4 cores"}
     pitfalls:
-      - 표는 int8 로 양자화(스케일·바이어스 별도) — 표 양자화 오차
-      - 비트 수가 늘면 비트 평면별 조회·시프트 합이 늘어 이득 감소(4비트보다 1~2비트에서 유리)
-    training_use: 1~2비트 양자화 정책을 엣지 CPU 에서 돌릴 때 곱셈 없는 표 조회 GEMV
+      - The table is quantized to int8 (scale and bias separate) - table quantization error
+      - More bits add per-bit-plane lookups and shift-sums, reducing the gain (better at 1-2 bits than at 4)
+    training_use: Multiplication-free table-lookup GEMV for running 1-2 bit quantized policies on edge CPUs
   - id: halving-add-fast-aggregation
     new: false
-    name: fast-aggregation — int8 부분합을 vrhaddq_s8(반올림 반값 덧셈) 로 트리 합산해 넓히기(widen) 없이 누적, 스케일은 나중에 2^단계로 보정
+    name: fast-aggregation - sum int8 partial sums as a tree with vrhaddq_s8 (rounding halving add) to accumulate without widening, correcting the scale later by 2^levels
     category: precision
     bottlenecks: [instruction-throughput]
     evidence:
       - path: python/t_mac/intrins/tbl.cc
         symbol: "vrhaddq_s8 (adder)"
       - path: tests/test_halving_adder.cc
-        symbol: 반값 덧셈 테스트
+        symbol: halving-add test
     excerpt: |
       lhs = vrhaddq_s8(lhs, adder.get());
-    effect: {claim: "추가 10%~20%", source: README.md, conditions: "-fa 플래그"}
-    pitfalls: [반값 덧셈마다 하위 비트 손실 — 정확도 저하(그래서 기본 꺼짐)]
-    training_use: 결과 변경형 최적화 — 평가 점수로 허용 여부 판정 후 사용
+    effect: {claim: "an extra 10%-20%", source: README.md, conditions: "-fa flag"}
+    pitfalls: [Every halving add loses low bits - accuracy drops (so it is off by default)]
+    training_use: A result-changing optimization - use it only after judging acceptability by an evaluation score
   - id: autotuning-codegen-per-device
     new: false
-    name: TVM 으로 커널 후보(타일·묶음 크기) 를 생성해 대상 장비에서 측정, 장비·모델별 결과(kcfg.ini, kernels.cc) 를 저장해 배포
+    name: Generate kernel candidates (tile and group sizes) with TVM, measure them on the target device, and save and deploy per-device/per-model results (kcfg.ini, kernels.cc)
     category: autotuning
     bottlenecks: [developer-time, instruction-throughput]
     evidence:
       - path: deploy/compile.py
-        symbol: 커널 컴파일·튜닝
+        symbol: kernel compilation and tuning
       - path: deploy/tuned/aarch64-llama-2-7b-4bit/kcfg.ini
-        symbol: 튜닝 결과 설정
+        symbol: tuned-result config
       - path: docs/codegen.md
-        symbol: 코드 생성 문서
+        symbol: code-generation docs
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 대상 엣지 장비에서 한 번 튜닝한 커널 설정을 모델과 함께 배포
+    training_use: Deploy a kernel configuration tuned once on the target edge device together with the model
 verification:
   - kind: reference-parity
     path: tests/test_acc.py
-    desc: LUT 커널 결과를 역양자화 기준 GEMM 과 정확도 비교
+    desc: Compare LUT kernel results against a dequantization-based reference GEMM for accuracy
   - kind: unit
     path: tests/test_tbl.cc
-    desc: 표 조회 커널 단위 테스트
+    desc: Table-lookup kernel unit tests
 benchmark_method:
-  - "tools/bench_e2e.py: 스레드 수별 토큰/s, 전원 모드(Better/Best Performance) 명시 — 열 제한으로 llama.cpp 다중 스레드가 불안정해 Best Performance 로 재측정(README)"
+  - "tools/bench_e2e.py: tokens/s per thread count, power mode (Better/Best Performance) stated - llama.cpp multi-thread was unstable under thermal throttling so it was re-measured with Best Performance (README)"
 anti_patterns:
-  - desc: 열 제한 상태에서 다중 스레드 기준선을 측정하면 기준선 자체가 불안정 — 전원 모드 고정 후 재측정
+  - desc: Measuring a multi-thread baseline under thermal throttling makes the baseline itself unstable - re-measure after fixing the power mode
     evidence: README.md
 notes:
-  - "추정: 표 조회는 곱셈보다 에너지가 적어 같은 처리량을 더 적은 코어로 달성(README 의 2코어 vs 8코어 비교)"
+  - "Inferred: table lookup uses less energy than multiplication so the same throughput is reached with fewer cores (README's 2-core vs 8-core comparison)"

@@ -4,30 +4,30 @@ commit: 66433e629256bb3d0550a630de77ff23e2257006
 analyzed: 2026-12-12
 domains: [profiling, cpu-simd, pde]
 relevance: core
-summary: C 루프 커널(스텐실 등)을 기계 모델 YAML과 함께 받아 Roofline·ECM(Execution-Cache-Memory) 성능 모델로 캐시라인당 사이클과 다중 코어 포화 코어 수를 예측하는 도구. 캐시 적중은 레이어 조건(layer condition) 해석식이나 캐시 시뮬레이터(pycachesim)로, in-core 시간은 OSACA/IACA/llvm-mca로 구한다.
+summary: Tool that takes a C loop kernel (stencil etc.) with a machine-model YAML and predicts cycles per cache line and the multicore saturation core count with Roofline and ECM (Execution-Cache-Memory) performance models. Cache hits come from the analytic layer condition or a cache simulator (pycachesim), and in-core time from OSACA/IACA/llvm-mca.
 speed_claims: []
 techniques:
   - id: ecm-performance-model
     new: false
-    name: "ECM 모델: max(T_OL, Σ T_nOL)로 캐시라인당 사이클 예측, 메모리 버스 활용률로 포화 코어 수 계산"
+    name: "ECM model: predict cycles per cache line as max(T_OL, Σ T_nOL), compute the saturation core count from memory-bus utilization"
     category: diagnose
     bottlenecks: [memory-bandwidth, compute-bound, cache-miss]
     evidence:
       - path: kerncraft/models/ecm.py
         symbol: ECM.analyze, ECMCPU.analyze (T_comp, T_RegL1)
     excerpt: |
-      ECM_OL, ECM_nOL = [T_comp], []          # 겹치는 부분 / 겹치지 않는 데이터 전송
-      ... 캐시 레벨마다 'transfers overlap' 여부로 OL 또는 nOL 에 추가
+      ECM_OL, ECM_nOL = [T_comp], []          # overlapping part / non-overlapping data transfer
+      ... for each cache level, add to OL or nOL by whether 'transfers overlap'
       self.results['total cycles'] = self._CPU.conv_cy(max(sum(ECM_nOL), *ECM_OL))
       if c * T_MEM > (T_ECM + utilization[c-1] * (c-1) * T_MEM / 2): ... scaling cores = c
     effect: null
     pitfalls:
-      - 모든 캐시가 코어 수에 비례해 늘어난다는 단순화(주석에서 'WRONG but good enough' 명시)
-      - 겹침 여부가 레벨 사이에서 왔다갔다하면 지원 안 함
-    training_use: CPU 병렬 환경 시뮬에서 몇 코어부터 메모리 대역폭 포화인지 미리 계산해 워커 수 상한을 정한다(과다 스레드 방지)
+      - Simplification that all caches scale with the core count (stated in a comment as 'WRONG but good enough')
+      - Not supported if overlap flips back and forth between levels
+    training_use: In CPU parallel env sims, precompute from how many cores memory bandwidth saturates to set the worker-count cap (prevents oversubscription)
   - id: roofline-analysis
     new: false
-    name: 캐시 레벨별 연산 강도×대역폭과 연산 피크 중 최소로 성능 상한 및 병목 레벨 판정
+    name: Judge the performance ceiling and the bottleneck level as the minimum of per-cache-level arithmetic intensity x bandwidth and the compute peak
     category: diagnose
     bottlenecks: [memory-bandwidth, compute-bound]
     evidence:
@@ -35,11 +35,11 @@ techniques:
         symbol: Roofline.analyze (mem bottlenecks, bottleneck level)
     effect: null
     pitfalls:
-      - 대역폭은 실측(likwid-bench 커널) 값을 기계 모델에 넣어야 함
-    training_use: 환경 커널·보상 커널의 바이트/연산을 세어 어느 메모리 레벨이 천장인지 판정
+      - Bandwidth must be a measured value (likwid-bench kernel) put in the machine model
+    training_use: Count bytes/ops of env and reward kernels to decide which memory level is the ceiling
   - id: layer-condition-cache-prediction
     new: false
-    name: 스텐실의 재사용 거리와 캐시 크기로 어느 레벨에서 적중/미스할지 해석적으로 예측(레이어 조건)
+    name: Analytically predict at which level hits/misses occur from the stencil's reuse distance and cache size (layer condition)
     category: cache-blocking
     bottlenecks: [cache-miss, memory-bandwidth]
     evidence:
@@ -47,11 +47,11 @@ techniques:
         symbol: LayerConditionPredictor, CacheSimulationPredictor
     effect: null
     pitfalls:
-      - 모든 루프 보폭이 1이고 배열 참조가 선형일 때만 적용, 아니면 캐시 시뮬레이터 사용
-    training_use: 격자 기반 시뮬(유체·지형)에서 블록 크기를 레이어 조건이 L2 안에 맞도록 고른다
+      - Applies only when all loop strides are 1 and array references are linear, otherwise use the cache simulator
+    training_use: In grid-based sims (fluid, terrain), choose block sizes so the layer condition fits in L2
   - id: staticcheck-model-vs-measurement
     new: false
-    name: 같은 커널을 모델 예측과 실측 벤치(likwid perfctr)로 함께 돌려 모델 오차 확인
+    name: Run the same kernel with the model prediction and a measured benchmark (likwid perfctr) together to check model error
     category: measurement
     bottlenecks: [measurement-error]
     evidence:
@@ -59,13 +59,13 @@ techniques:
         symbol: Benchmark.analyze
     effect: null
     pitfalls: []
-    training_use: 최적화 전에 이론 상한을 계산하고, 실측이 상한의 몇 %인지로 남은 여지를 판단
+    training_use: Compute the theoretical ceiling before optimizing, and judge remaining headroom by what % of the ceiling the measurement reaches
 verification:
   - kind: unit
     path: tests/
-    desc: 기계 모델·커널별 예측값 고정 테스트
+    desc: Fixed tests of predicted values per machine model and kernel
 benchmark_method:
-  - 기계 모델 YAML(대역폭은 likwid-bench 실측), Roofline·ECM·Benchmark 모델 비교
+  - Machine-model YAML (bandwidth measured with likwid-bench), compare Roofline, ECM and Benchmark models
 anti_patterns: []
 notes:
-  - 별 101개의 학술 도구지만 ECM 모델의 기준 구현(RRZE)
+  - An academic tool with 101 stars, but the reference implementation of the ECM model (RRZE)

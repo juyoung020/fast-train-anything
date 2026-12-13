@@ -1,14 +1,16 @@
-# RL 에서 학습·추론 토큰 확률 불일치를 LM 출력층 FP32 로 해결 (`fp32-lm-head-rl-precision`)
+# Fix train/inference token probability mismatch in RL with an FP32 LM head (`fp32-lm-head-rl-precision`)
 
-- 분류: `precision`
-- 병목: `correctness-risk`, `numerical-drift`
-- 사용 저장소: 1개
+- Category: `precision`
+- Bottleneck: `correctness-risk`, `numerical-drift`
+- Repositories: 1
 
-## 사례
+Also known as: Resolve the training-inference token-probability mismatch in RL with an FP32 LM output layer
+
+## Cases
 
 ### [ref/minimax](../../analyses/ref__minimax.md)
 
-- 근거: [https://arxiv.org/abs/2506.13585 · precision mismatch](https://arxiv.org/abs/2506.13585)
-- 효과: claim: 학습-추론 확률 상관 약 0.9→0.99, 보상 상승 회복; source: https://arxiv.org/abs/2506.13585; conditions: ''
-- 학습에 쓰는 법: RL 보상이 안 오를 때 첫 점검 항목.
+- Evidence: [https://arxiv.org/abs/2506.13585 · precision mismatch](https://arxiv.org/abs/2506.13585)
+- Effect: claim: Training-inference probability correlation about 0.9 -> 0.99, reward growth restored; source: https://arxiv.org/abs/2506.13585; conditions: ''
+- Use in training: The first thing to check when RL reward does not rise.
 

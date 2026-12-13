@@ -4,32 +4,32 @@ commit: 792554ffe7a50fbcde5c66ab843eeb46737fffd2
 analyzed: 2026-12-12
 domains: [rl-system, llm-finetuning, distributed-training]
 relevance: core
-summary: Ant 그룹·칭화대 완전 비동기 LLM RL 시스템. 생성과 학습을 분리 GPU 에서 겹치고, 최대 오프폴리시 버전 수 상한·오래된 토큰 마스킹·분리형(decoupled) PPO 로 안정성을 지키며, 근위 정책 로그확률을 버전 보간으로 근사해 순전파 1회를 없애고, KK/FFD 시퀀스 패킹·고정 메모리 스테이징 비동기 체크포인트를 제공한다.
+summary: Fully asynchronous LLM RL system from Ant Group and Tsinghua. Overlaps generation and training on separate GPUs, keeps stability with a max off-policy version cap, stale-token masking, and decoupled PPO, approximates proximal-policy log-probs by version interpolation to drop one forward pass, and provides KK/FFD sequence packing and async checkpoints with pinned-memory staging.
 speed_claims:
   - quote: "boba² ... fully asynchronous RL training, which achieves 2.77× speedup while delivering comparable or superior training performance compared to synchronous systems"
     source: README.md
     hardware: unknown
     precision: unknown
     scale: unknown
-    step_definition: "동기 RL 대비 학습 벽시계(논문)"
+    step_definition: "training wall clock vs synchronous RL (paper)"
     value: 2.77
     unit: x
     normalized: null
-    caveats: ["상세 조건은 AReaL 논문(arXiv 2505.24298)"]
+    caveats: ["detailed conditions in the AReaL paper (arXiv 2505.24298)"]
   - quote: "27% faster training: Eliminates one full forward pass per step (163 min vs 207 min for 300 steps)"
     source: docs/en/algorithms/prox_approx.md
     hardware: unknown
     precision: unknown
     scale: "GSM8K, 300 steps"
-    step_definition: "학습 300 스텝 벽시계"
+    step_definition: "wall clock of 300 training steps"
     value: 27
     unit: "% faster"
     normalized: null
-    caveats: ["평가 보상 0.799 대 0.795, 과제 보상 0.937 대 0.954"]
+    caveats: ["eval reward 0.799 vs 0.795, task reward 0.937 vs 0.954"]
 techniques:
   - id: async-rollout-off-policy
     new: false
-    name: 분리 GPU 에서 생성·학습 동시 진행, max_head_offpolicyness 로 버전 지연 상한
+    name: Concurrent generation and training on separate GPUs, version lag capped by max_head_offpolicyness
     category: async-pipelining
     bottlenecks: [gpu-idle, straggler]
     evidence:
@@ -39,14 +39,14 @@ techniques:
       rollout:
         max_head_offpolicyness: 4  # Allow up to 4 version steps behind
         mask_stale_tokens: true
-    effect: {claim: "동기 설정(0)은 비동기보다 보통 2배 느림", source: docs/en/algorithms/async.md, conditions: "문서 서술"}
+    effect: {claim: "synchronous setting (0) usually 2x slower than async", source: docs/en/algorithms/async.md, conditions: "docs statement"}
     pitfalls:
-      - 상한을 키우면 처리량은 오르나 안정성 저하, 보통 2~8
-      - 오래된 토큰 마스킹은 손실 대상만 제외하고 정규화 분모·보상·어드밴티지는 유지
-    training_use: 긴 롤아웃 동안 학습 GPU 가 놀지 않게 하되 지연을 정량 상한으로 묶는다
+      - Raising the cap increases throughput but lowers stability; typically 2-8
+      - Stale-token masking excludes only loss targets; normalization denominator, rewards, and advantages are kept
+    training_use: Keep training GPUs busy during long rollouts while bounding lag by a quantitative cap
   - id: decoupled-ppo-objective
     new: false
-    name: 행동 정책·근위 정책·현재 정책을 분리한 PPO 목적(오프폴리시 데이터용)
+    name: PPO objective separating behavior, proximal, and current policies (for off-policy data)
     category: training-loop
     bottlenecks: [sample-efficiency, correctness-risk]
     evidence:
@@ -55,12 +55,12 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - recompute_logprobs=true 필수(학습 엔진으로 로그확률 재계산)
-      - SAPO 등 최신 알고리즘과 충돌 가능
-    training_use: 비동기·부분 롤아웃으로 생긴 오프폴리시 데이터를 클리핑 기준(근위 정책)과 IS 보정(행동 정책)으로 나눠 다룬다
+      - recompute_logprobs=true required (log-probs recomputed by the training engine)
+      - May conflict with newer algorithms like SAPO
+    training_use: Handle off-policy data from async/partial rollouts by splitting clipping reference (proximal policy) and IS correction (behavior policy)
   - id: proximal-logp-version-interpolation
     new: false
-    name: 근위 정책 로그확률을 행동·현재 로그확률의 버전 비례 로그선형 보간으로 근사(순전파 1회 제거)
+    name: Approximate proximal-policy log-probs by version-proportional log-linear interpolation of behavior and current log-probs (drops one forward pass)
     category: training-loop
     bottlenecks: [compute-bound, wallclock-eval-cost]
     evidence:
@@ -69,13 +69,13 @@ techniques:
     excerpt: |
       alpha = (v_proximal - v_behave) / (v_theta - v_behave)
       log pi_proximal ≈ log pi_behave + alpha * (log pi_theta - log pi_behave)
-    effect: {claim: "300 스텝 207분 → 163분(27% 단축)", source: docs/en/algorithms/prox_approx.md, conditions: GSM8K}
+    effect: {claim: "300 steps 207 min -> 163 min (27% faster)", source: docs/en/algorithms/prox_approx.md, conditions: GSM8K}
     pitfalls:
-      - 근사이므로 metrics 모드로 재계산값과 차이를 감시
-    training_use: 오프폴리시 PPO 에서 매 스텝 별도 근위 정책 순전파를 생략한다
+      - Since it is approximate, monitor deviation from recomputed values in metrics mode
+    training_use: Skip the separate per-step proximal-policy forward pass in off-policy PPO
   - id: karmarkar-karp-seqlen-balance
     new: false
-    name: 마이크로배치 패킹 알고리즘 선택 — FFD(기본) 또는 Karmarkar-Karp
+    name: Choice of micro-batch packing algorithm - FFD (default) or Karmarkar-Karp
     category: scheduling-batching
     bottlenecks: [load-imbalance]
     evidence:
@@ -87,11 +87,11 @@ techniques:
         packing_algorithm: kk    # Options: "ffd" (default), "kk"
     effect: null
     pitfalls:
-      - KK 는 O(n log n · k) 로 FFD 보다 비싸지만 균형이 더 좋음
-    training_use: DP 랭크 간 토큰 수 균형으로 동기화 대기를 줄인다
+      - KK is O(n log n * k), costlier than FFD but better balanced
+    training_use: Balance token counts across DP ranks to reduce sync waiting
   - id: async-checkpoint-writer
     new: false
-    name: 체크포인트를 고정 CPU 메모리로 스테이징한 뒤 백그라운드에서 저장(학습 비차단)
+    name: Stage checkpoints into pinned CPU memory, then save in the background (non-blocking for training)
     category: postprocessing-reduction
     bottlenecks: [postprocessing-cost, gpu-idle]
     evidence:
@@ -105,17 +105,17 @@ techniques:
       # _consolidation_pg: used by consolidation barriers on the bg thread.
     effect: null
     pitfalls:
-      - 랭크 샤드 크기만큼 고정 메모리 추가
-      - 백그라운드 스레드 장벽은 메인 스레드와 다른 프로세스 그룹을 써야 교착 없음
-      - 이전 저장이 끝나기 전에 다음 저장을 시작하지 않음(_bg_future 확인)
-    training_use: 주기적 체크포인트 저장 중 학습 GPU 가 디스크 쓰기를 기다리지 않게 한다
+      - Extra pinned memory equal to the rank shard size
+      - Background thread barriers must use a process group different from the main thread to avoid deadlock
+      - Do not start the next save before the previous one finishes (check _bg_future)
+    training_use: Keep training GPUs from waiting on disk writes during periodic checkpoint saves
 verification:
   - kind: other
     path: docs/en/best_practices/algo_perf.md
-    desc: max_head_offpolicyness=0·decoupled 끔으로 동기 기준선과 비교, 테스트 세트에서 먼저 보상 상승 확인
+    desc: Compare against synchronous baseline with max_head_offpolicyness=0 and decoupled off; first confirm reward rise on the test set
 benchmark_method:
-  - 근사 기법은 학습 시간과 함께 평가·과제 보상을 같이 보고(27% 단축, 보상 차 2% 이내)
+  - Approximation techniques report eval/task rewards alongside training time (27% faster, reward diff within 2%)
 anti_patterns:
-  - desc: 동기 RL 은 긴 롤아웃 동안 GPU 를 놀림
+  - desc: Synchronous RL idles GPUs during long rollouts
     evidence: docs/en/algorithms/async.md
 notes: []

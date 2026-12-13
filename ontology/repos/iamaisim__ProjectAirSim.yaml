@@ -4,27 +4,27 @@ commit: ae986603f3df84e3fba387fbd5c96c5a0a839163
 analyzed: 2026-12-12
 domains: [drone, robotics, physics-engine, rl-env]
 relevance: partial
-summary: Microsoft AirSim 후속 고충실도 자율체 시뮬(Unreal/Unity + C++ core_sim). 실시간/수동 스텝 클록 분리, 하이브리드 sleep+spin 주기 실행기, 경량 fast_physics·JSBSim·MATLAB·nonphysics 물리 백엔드 교체, GPU 라이다 설정을 갖춘다.
+summary: High-fidelity autonomy simulator succeeding Microsoft AirSim (Unreal/Unity + C++ core_sim). Separates real-time and manual-step clocks, has a hybrid sleep+spin periodic executor, swappable physics backends (lightweight fast_physics·JSBSim·MATLAB·nonphysics) and GPU lidar config.
 speed_claims: []
 techniques:
   - id: steppable-clock-lockstep
     new: false
-    name: 실시간 클록과 외부 스텝 클록(ContinueForNBaseSteps·ContinueUntilSimTime)을 분리해 학습 측이 시간을 소유
+    name: Separate real-time clock from external step clock (ContinueForNBaseSteps·ContinueUntilSimTime) so the trainer owns time
     category: training-loop
     bottlenecks: [wallclock-eval-cost, host-sync]
     evidence:
       - path: core_sim/src/clock.cpp
         symbol: SteppableClock::ContinueForNBaseSteps, SetExternallySteppedOnly, RealTimeClock
       - path: client/python/example_user_scripts/clock_manual_step.py
-        symbol: (수동 스텝 예제)
+        symbol: (manual step example)
     excerpt: null
     effect: null
     pitfalls:
-      - 렌더 엔진 프레임과 물리 스텝이 결합돼 있으면 실시간보다 빨리 돌려도 렌더가 상한
-    training_use: RL 학습은 steppable 클록으로 결정적 lockstep, 데모만 실시간
+      - If render engine frames are coupled to physics steps, rendering caps speed even when running faster than real time
+    training_use: RL training uses the steppable clock for deterministic lockstep; real time only for demos
   - id: hybrid-sleep-spin-timer
     new: false
-    name: 주기 실행기에서 큰 대기는 sleep, 마지막 1 ms는 yield 스핀으로 정밀 주기 유지
+    name: In the periodic executor, sleep for long waits and yield-spin the final 1 ms to hold a precise period
     category: launch-sync
     bottlenecks: [tail-latency]
     evidence:
@@ -37,12 +37,12 @@ techniques:
       while ((RealNanos() - start) < delay_nanos) std::this_thread::yield();
     effect: null
     pitfalls:
-      - 스핀 구간이 코어 하나를 점유, 다중 환경 병렬 시 CPU 경쟁
-      - sleep_time_ave_는 원자적이지 않음(디버그용이라 의도)
-    training_use: HIL·실시간 제어 루프 페이싱. 학습 수집에는 실시간 페이싱 자체를 끄는 게 우선
+      - Spin section occupies a core; CPU contention with many parallel envs
+      - sleep_time_ave_ is not atomic (intentional, debug only)
+    training_use: Pacing HIL/real-time control loops. For training collection, disabling real-time pacing entirely comes first
   - id: swappable-physics-fidelity
     new: false
-    name: 같은 장면에서 물리 백엔드(fast_physics·JSBSim·MATLAB·nonphysics·Unreal)를 설정으로 교체
+    name: Swap physics backends (fast_physics·JSBSim·MATLAB·nonphysics·Unreal) by config in the same scene
     category: model-reduction
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -51,17 +51,17 @@ techniques:
       - path: physics/src/fast_physics.cpp
         symbol: FastPhysicsModel::StepPhysicsBody
       - path: client/python/example_user_scripts/sim_config/robot_quadrotor_nonphysics.jsonc
-        symbol: (nonphysics 설정)
+        symbol: (nonphysics config)
     excerpt: |
       kin_no_collision.twist.linear = cur_kin.twist.linear +
           (cur_kin.accels.linear + kin_no_collision.accels.linear) * 0.5f * dt_sec;
     effect: null
     pitfalls:
-      - fast_physics는 FP32 사다리꼴 적분 + 충돌은 침투 깊이만큼 위치 보정(단순 응답)
-    training_use: 초기 학습은 경량 물리·nonphysics로, 미세 조정은 고충실도 백엔드로(충실도 커리큘럼)
+      - fast_physics uses FP32 trapezoidal integration + collisions corrected by penetration depth (simple response)
+    training_use: Early training on lightweight physics/nonphysics, fine-tuning on high-fidelity backend (fidelity curriculum)
   - id: lazy-auxiliary-compute
     new: false
-    name: 충돌 정보가 있을 때만 충돌 응답 계산
+    name: Compute collision response only when collision info exists
     category: kernel-structure
     bottlenecks: [algorithmic-complexity]
     evidence:
@@ -70,14 +70,14 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 접촉 없는 스텝은 충돌 경로를 건너뛴다
+    training_use: Skip the collision path on contact-free steps
 verification:
   - kind: unit
     path: vehicle_apis/multirotor_api/test
-    desc: 차량 API·ROS2 단위 테스트
+    desc: Vehicle API and ROS2 unit tests
 benchmark_method: []
 anti_patterns:
-  - desc: 빛의 속도로 속도를 자르는 안전장치 — 발산을 숨길 수 있음
+  - desc: Safety clamp capping velocity at the speed of light — can hide divergence
     evidence: physics/src/fast_physics.cpp
 notes:
-  - 센서 설정에 gpu_lidar 변형이 있음(robot_quadrotor_fastphysics_gpu_lidar.jsonc)
+  - Sensor configs include a gpu_lidar variant (robot_quadrotor_fastphysics_gpu_lidar.jsonc)

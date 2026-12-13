@@ -1,20 +1,20 @@
-# FP8 학습 동적 스케일 입도 레시피 — 텐서별(cuBLAS) (`fp8-dynamic-scaling-granularity`)
+# FP8 training dynamic scaling granularity recipes: per-tensor (cuBLAS) (`fp8-dynamic-scaling-granularity`)
 
-- 분류: `low-precision-training`
-- 병목: `numerical-drift`, `tensor-core-underuse`
-- 사용 저장소: 1개
+- Category: `low-precision-training`
+- Bottleneck: `numerical-drift`, `tensor-core-underuse`
+- Repositories: 1
 
-다른 이름: FP8 학습 동적 스케일 입도 레시피 — 텐서별(cuBLAS), 행별(CUTLASS rowwise), 행별 + 가중치 기울기만 고정밀(ROWWISE_WITH_GW_HP)
+Also known as: FP8 training dynamic-scale granularity recipes - per tensor (cuBLAS), per row (CUTLASS rowwise), per row + only the weight gradient in high precision (ROWWISE_WITH_GW_HP)
 
-## 사례
+## Cases
 
 ### [pytorch/ao](../../analyses/pytorch__ao.md)
 
-- 근거: [torchao/float8/config.py · Float8LinearRecipeName / Float8LinearConfig](https://github.com/pytorch/ao/blob/1557759094a9967f491a1e9df9fe8d31dfe30b94/torchao/float8/config.py)
-- 효과: claim: 행별 FP8 학습 1.34~1.43배(2k H100); source: README.md; conditions: 블로그 링크 수치
-- 학습에 쓰는 법: 정확도 문제가 생기면 텐서별 → 행별 → 가중치 기울기 고정밀 순으로 입도를 올린다
-- 함정: round_scales_to_power_of_2 옵션: 스케일을 2의 거듭제곱으로 내려 곱셈 반올림 오차 제거
-- 함정: pad_inner_dim: FP8 GEMM 정렬(16 배수)을 위해 내부 차원 패딩
+- Evidence: [torchao/float8/config.py · Float8LinearRecipeName / Float8LinearConfig](https://github.com/pytorch/ao/blob/1557759094a9967f491a1e9df9fe8d31dfe30b94/torchao/float8/config.py)
+- Effect: claim: Row-wise FP8 training 1.34-1.43x (2k H100); source: README.md; conditions: Figures from the blog link
+- Use in training: If accuracy problems appear, raise the granularity in the order per-tensor -> per-row -> high-precision weight gradient
+- Pitfalls: round_scales_to_power_of_2 option - round scales down to powers of 2 to remove multiplication rounding error
+- Pitfalls: pad_inner_dim - pad the inner dimension for FP8 GEMM alignment (multiples of 16)
 
 ```
 TENSORWISE = "tensorwise"   # dynamic per-tensor scaling with the cuBLAS tensorwise kernel

@@ -4,22 +4,22 @@ commit: e51904cdeab7d4d34013370f09f2cf5fcd655e15
 analyzed: 2026-12-12
 domains: [llm-inference, gpu-kernels]
 relevance: partial
-summary: ByteDance Seed 의 장문맥 추론 KV 캐시 기법(ICML25). 키는 저랭크로 GPU 에 압축 보관, 값은 CPU 로 offload, 디코드 스텝마다 소수 KV 만 골라 즉석 복원. 학습 직접 효과는 없고 RL 장문 롤아웃 처리량에 해당.
+summary: ByteDance Seed's long-context inference KV cache technique (ICML25). Keys kept compressed low-rank on GPU, values offloaded to CPU, and each decode step selects a few KV entries and reconstructs them on the fly. No direct training effect; applies to RL long-rollout throughput.
 speed_claims:
   - quote: "up to 6x larger batch sizes and boost throughput by up to 3.04x on an A100 GPU"
     source: https://arxiv.org/abs/2410.21465
     hardware: A100
     precision: bf16
-    scale: "장문맥(최대 128K 평가)"
-    step_definition: "디코드 처리량"
+    scale: "Long context (evaluated up to 128K)"
+    step_definition: "Decode throughput"
     value: 3.04
-    unit: 배
+    unit: x
     normalized: null
     caveats: []
 techniques:
   - id: lowrank-key-offload-value-sparse-kv
     new: false
-    name: 키 캐시 저랭크 압축 + 값 캐시 CPU offload + 스텝별 희소 KV 선택·즉석 복원
+    name: Low-rank key cache compression + CPU offload of value cache + per-step sparse KV selection and on-the-fly reconstruction
     category: kv-cache
     bottlenecks: [kv-cache-memory, memory-capacity]
     evidence:
@@ -28,13 +28,13 @@ techniques:
       - path: README.md
         symbol: test/eval_acc.py --method shadowkv
     excerpt: null
-    effect: {claim: "배치 최대 6배, 처리량 최대 3.04배", source: https://arxiv.org/abs/2410.21465, conditions: "A100"}
-    pitfalls: ["값 offload 는 PCIe 대역폭에 의존 — 선택 KV 수가 커지면 이득 감소"]
-    training_use: RL 장문 롤아웃에서 배치를 키워 생성 처리량을 올린다.
+    effect: {claim: "Up to 6x batch, up to 3.04x throughput", source: https://arxiv.org/abs/2410.21465, conditions: "A100"}
+    pitfalls: ["Value offload depends on PCIe bandwidth - gains shrink as the number of selected KV grows"]
+    training_use: Raise generation throughput in RL long rollouts by growing the batch.
 verification:
   - kind: other
     path: test/eval_acc.py
-    desc: RULER 정확도 평가
+    desc: RULER accuracy evaluation
 benchmark_method: []
 anti_patterns: []
 notes: []

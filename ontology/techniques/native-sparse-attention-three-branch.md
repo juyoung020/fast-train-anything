@@ -1,16 +1,16 @@
-# 압축(l=32,d=16)·선택(블록 64, 16개)·슬라이딩 창(512) 세 갈래 희소 어텐션을 처음부터 학습 (`native-sparse-attention-three-branch`)
+# Train three-branch sparse attention from scratch: compressed (l=32,d=16), selected (block 64, 16 blocks), sliding window (512) (`native-sparse-attention-three-branch`)
 
-- 분류: `attention-kernels`
-- 병목: `algorithmic-complexity`, `memory-bandwidth`
-- 사용 저장소: 1개
+- Category: `attention-kernels`
+- Bottleneck: `algorithmic-complexity`, `memory-bandwidth`
+- Repositories: 1
 
-다른 이름: 압축(l=32,d=16)·선택(블록 64, 16개)·슬라이딩 창(512) 세 갈래 희소 어텐션을 처음부터 학습, GQA 그룹 단위로 선택 블록을 SRAM 에 올리는 Triton 커널
+Also known as: Train three-branch sparse attention from scratch - compression (l=32, d=16), selection (block 64, 16 blocks), sliding window (512) - with a Triton kernel that loads the selected blocks into SRAM per GQA group
 
-## 사례
+## Cases
 
 ### [ref/deepseek](../../analyses/ref__deepseek.md)
 
-- 근거: [https://arxiv.org/abs/2502.11089 · NSA 3.4 Kernel Design](https://arxiv.org/abs/2502.11089)
-- 효과: claim: 64k 에서 forward 9.0배, backward 6.0배(FlashAttention-2 대비), 디코드 기대 11.6배; source: https://arxiv.org/abs/2502.11089; conditions: 디코드는 메모리 접근량 기반 추정
-- 학습에 쓰는 법: 긴 문맥 학습 비용을 학습 가능한 희소 구조로.
+- Evidence: [https://arxiv.org/abs/2502.11089 · NSA 3.4 Kernel Design](https://arxiv.org/abs/2502.11089)
+- Effect: claim: At 64k forward 9.0x, backward 6.0x (vs FlashAttention-2), decode expected 11.6x; source: https://arxiv.org/abs/2502.11089; conditions: Decode is an estimate based on memory-access volume
+- Use in training: Cut long-context training cost with a learnable sparse structure.
 

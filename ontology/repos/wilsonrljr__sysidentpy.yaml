@@ -4,42 +4,42 @@ commit: 486612c9fa4f9f1c8f50f98ce375a651958320c5
 analyzed: 2026-12-12
 domains: [system-identification, gpu-programming]
 relevance: partial
-summary: NARMAX 시스템 식별 파이썬 라이브러리(FROLS·AOLS 등 직교 전진회귀 구조선택). Array API 디스패치로 NumPy/PyTorch/CuPy 백엔드를 같은 코드로 쓰며, 재귀 예측(free-run·n-step)은 GPU 런치 오버헤드 때문에 CPU 로 한 번 옮겨 실행. 백엔드별 벤치마크·수치 동등성 표 공개.
+summary: A NARMAX system-identification Python library (orthogonal forward-regression structure selection such as FROLS and AOLS). Array API dispatch lets NumPy/PyTorch/CuPy backends share the same code, and recursive prediction (free-run, n-step) is moved once to the CPU and run there because of GPU launch overhead. Publishes per-backend benchmarks and numerical-equivalence tables.
 speed_claims:
   - quote: "PyTorch CUDA achieves up to **37.9x speedup** and CuPy up to **30.2x speedup** compared to pure NumPy on 25,000 samples."
     source: docs/en/user-guide/how-to/array-api-benchmark.md
     hardware: NVIDIA GeForce RTX 3080 Ti
     precision: fp64
-    scale: "FROLS fit, 25,000 샘플, ylag=xlag=10, Polynomial degree 4"
-    step_definition: "model.fit() 벽시계 (NumPy 166.34 s → PyTorch CUDA 4.39 s)"
+    scale: "FROLS fit, 25,000 samples, ylag=xlag=10, Polynomial degree 4"
+    step_definition: "model.fit() wall-clock (NumPy 166.34 s -> PyTorch CUDA 4.39 s)"
     value: 37.9
     unit: x
     normalized: null
-    caveats: ["1,000 샘플에선 3.61배", "predict() 는 백엔드 간 차이 거의 없음(0.056~0.064 s)", "precision 은 추정: 결과 차이 ~1e-16 으로 float64"]
+    caveats: ["3.61x at 1,000 samples", "predict() has almost no difference between backends (0.056-0.064 s)", "precision is inferred: result difference ~1e-16 so float64"]
   - quote: "Average overhead: -1.5%"
     source: docs/en/user-guide/how-to/array-api-benchmark.md
-    hardware: NVIDIA GeForce RTX 3080 Ti (CPU NumPy 측정)
+    hardware: NVIDIA GeForce RTX 3080 Ti (CPU NumPy measurement)
     precision: fp64
-    scale: "FROLS fit 1,000~25,000 샘플"
-    step_definition: "NumPy 디스패치 켬/끔 fit 시간 비교"
+    scale: "FROLS fit 1,000-25,000 samples"
+    step_definition: "fit time comparison with NumPy dispatch on/off"
     value: -1.5
     unit: "% overhead"
     normalized: null
-    caveats: ["측정 잡음 범위"]
+    caveats: ["Within measurement noise"]
   - quote: "--- AOLS (n=25,000) --- No dispatch: 10.3589s ... PyTorch CUDA: 1.5537s"
     source: docs/en/user-guide/how-to/array-api-benchmark.md
     hardware: NVIDIA GeForce RTX 3080 Ti
     precision: fp64
-    scale: "AOLS 25,000 샘플"
-    step_definition: "fit 벽시계"
+    scale: "AOLS 25,000 samples"
+    step_definition: "fit wall-clock"
     value: 6.67
     unit: x
     normalized: null
-    caveats: ["같은 조건 FROLS 는 200.44 s → 4.14 s(48배) — 알고리즘 선택(AOLS 10.36 s)이 백엔드 교체만큼 큼"]
+    caveats: ["FROLS under the same conditions is 200.44 s -> 4.14 s (48x) - algorithm choice (AOLS 10.36 s) is as large as swapping the backend"]
 techniques:
   - id: array-api-backend-dispatch
     new: false
-    name: Array API(array_api_compat) 네임스페이스 디스패치로 같은 알고리즘 코드를 NumPy/PyTorch/CuPy(CUDA)에서 실행, NumPy 경로 오버헤드 측정(-1.5%)
+    name: Run the same algorithm code on NumPy/PyTorch/CuPy (CUDA) via Array API (array_api_compat) namespace dispatch, with NumPy-path overhead measured (-1.5%)
     category: gpu-residency
     bottlenecks: [compute-bound, developer-time]
     evidence:
@@ -48,12 +48,12 @@ techniques:
       - path: sysidentpy/_config.py
         symbol: "config_context(array_api_dispatch=...)"
     excerpt: null
-    effect: {claim: "FROLS fit 25,000 샘플 PyTorch CUDA 37.9배, CuPy 30.2배, PyTorch CPU 1.61배", source: docs/en/user-guide/how-to/array-api-benchmark.md, conditions: "RTX 3080 Ti, degree 4"}
-    pitfalls: ["작은 데이터(1,000)는 3.6배에 그침 — 행렬 연산이 지배할 때만 이득", "SciPy 의존 기능은 NumPy 네임스페이스 강제(_require_numpy_namespace)"]
-    training_use: "보조 수치 코드(시스템 식별·회귀·후처리)를 Array API 로 써서 학습 텐서가 GPU 에 있을 때 복사 없이 같은 장치에서 처리."
+    effect: {claim: "FROLS fit 25,000 samples PyTorch CUDA 37.9x, CuPy 30.2x, PyTorch CPU 1.61x", source: docs/en/user-guide/how-to/array-api-benchmark.md, conditions: "RTX 3080 Ti, degree 4"}
+    pitfalls: ["Small data (1,000) only reaches 3.6x - a gain only when matrix operations dominate", "SciPy-dependent features force the NumPy namespace (_require_numpy_namespace)"]
+    training_use: "Write auxiliary numerical code (system identification, regression, post-processing) with the Array API so it runs on the same device without copies when training tensors are on the GPU."
   - id: sequential-loop-cpu-fallback
     new: false
-    name: 재귀(y[t]가 y[t-1]에 의존) 예측은 작은 벡터 연산이라 GPU 런치 오버헤드가 지배 → 입력을 한 번에 CPU 로 옮겨 NumPy 로 돌리고 결과만 원래 장치·네임스페이스로 반환
+    name: Recursive prediction (y[t] depends on y[t-1]) is small vector operations so GPU launch overhead dominates -> move the input to the CPU once, run with NumPy, and return only the result to the original device and namespace
     category: postprocessing-reduction
     bottlenecks: [launch-overhead, latency-bound]
     evidence:
@@ -67,11 +67,11 @@ techniques:
       once, prediction runs on a shallow model copy, and the result is returned
       in the caller's original namespace and device.
     effect: null
-    pitfalls: ["1-step 예측은 백엔드 네이티브 유지(병렬 가능)", "동등성: CUDA 대비 최대 차 5.55e-16(문서 표)"]
-    training_use: "작은 순차 루프(롤아웃 후 재귀 평가 등)는 GPU 에서 스텝마다 커널 띄우지 말고 한 번 내려 CPU 로 — 또는 루프 전체를 한 커널로."
+    pitfalls: ["1-step prediction stays backend-native (parallelizable)", "Equivalence: maximum difference 5.55e-16 versus CUDA (doc table)"]
+    training_use: "For small sequential loops (recursive evaluation after a rollout, etc.), do not launch a kernel per step on the GPU - bring it down once to the CPU, or run the whole loop as one kernel."
   - id: bench-record-provenance
     new: false
-    name: 백엔드별 fit/predict 시간 + 디스패치 오버헤드 + 수치 동등성(RRSE·최대차) + 개발판 vs PyPI v0.8.0 동일성까지 한 문서로
+    name: One document with per-backend fit/predict times + dispatch overhead + numerical equivalence (RRSE, maximum difference) + even development-version vs PyPI v0.8.0 identity
     category: measurement
     bottlenecks: [measurement-error, correctness-risk]
     evidence:
@@ -81,19 +81,19 @@ techniques:
         symbol: "notebook"
     excerpt: null
     effect: null
-    pitfalls: ["반복 횟수·워밍업 서술 없음(단일 측정으로 보임 — 추정)"]
-    training_use: "가속 백엔드 도입 시 속도표와 결과 동등성표를 함께 낸다."
+    pitfalls: ["No description of repetition count or warmup (looks like a single measurement - inferred)"]
+    training_use: "When introducing an accelerated backend, publish a speed table together with a result-equivalence table."
 verification:
   - kind: reference-parity
     path: docs/en/user-guide/how-to/array-api-benchmark.md
-    desc: "NumPy/PyTorch CPU/CUDA/CuPy 예측 최대 차 ≤1.11e-15, 개발판과 PyPI v0.8.0 차 0"
+    desc: "NumPy/PyTorch CPU/CUDA/CuPy prediction maximum difference <= 1.11e-15, difference 0 between development version and PyPI v0.8.0"
   - kind: unit
     path: sysidentpy/basis_function/tests/test_basis_functions.py
-    desc: "모듈별 tests 폴더의 pytest 단위 테스트"
+    desc: "Per-module pytest unit tests in tests folders"
 benchmark_method:
-  - "array-api-benchmark: 1,000~25,000 샘플 FROLS fit/predict, AOLS, MISO, 백엔드 5종(RTX 3080 Ti)"
+  - "array-api-benchmark: 1,000-25,000 samples FROLS fit/predict, AOLS, MISO, 5 backends (RTX 3080 Ti)"
 anti_patterns:
-  - desc: "ERR 구조선택 루프가 반복마다 int(_to_numpy(xp.argmax(...)))·float(...) 로 호스트 값을 꺼냄 — 추정: GPU 백엔드에서 반복마다 동기화(그래도 25k 에서 37.9배)"
+  - desc: "The ERR structure-selection loop pulls host values every iteration with int(_to_numpy(xp.argmax(...))) and float(...) - inferred: synchronization every iteration on GPU backends (still 37.9x at 25k)"
     evidence: sysidentpy/model_structure_selection/ofr_base.py
 notes:
-  - "FROLS(200 s) vs AOLS(10 s) 같은 데이터 — 알고리즘 교체가 백엔드 교체와 비슷한 크기의 이득."
+  - "FROLS (200 s) vs AOLS (10 s) on the same data - swapping the algorithm gives a gain of a size similar to swapping the backend."

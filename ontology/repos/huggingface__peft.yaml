@@ -4,12 +4,12 @@ commit: 4461435226634ddd12b788d5a28cad6cb0f9c412
 analyzed: 2026-12-12
 domains: [llm-finetuning, ml-framework]
 relevance: core
-summary: 파라미터 효율 파인튜닝(LoRA·DoRA·IA3·프롬프트 튜닝 등 50여 종) 표준 라이브러리. 기반 가중치는 얼리고 저랭크 어댑터만 학습해 기울기·옵티마이저 상태 메모리를 없애며, 양자화(bnb·GPTQ·AWQ·torchao) 기반층 위에 어댑터를 얹고 추론 때는 병합해 추가 비용을 0으로 만든다.
+summary: Standard parameter-efficient fine-tuning library (~50 methods incl. LoRA·DoRA·IA3·prompt tuning). Freezes base weights and trains only low-rank adapters, eliminating gradient and optimizer state memory; stacks adapters on quantized (bnb·GPTQ·AWQ·torchao) base layers and merges them at inference for zero extra cost.
 speed_claims: []
 techniques:
   - id: lora-low-rank-adapter
     new: false
-    name: 기반 가중치를 얼리고 W + (alpha/r)·B·A 저랭크 어댑터만 학습
+    name: Freeze base weights and train only the W + (alpha/r)·B·A low-rank adapter
     category: memory-saving
     bottlenecks: [optimizer-state-memory, memory-capacity]
     evidence:
@@ -23,12 +23,12 @@ techniques:
       result = result + lora_B(lora_A(dropout(x))) * scaling
     effect: null
     pitfalls:
-      - B 를 0 으로 초기화하므로 학습 시작 시 출력은 기반 모델과 동일
-      - 어댑터는 기반보다 높은 정밀도(fp32)로 두는 것이 기본 — 입력을 어댑터 dtype 으로 캐스팅
-    training_use: 큰 정책·가치망 미세조정에서 학습 파라미터를 0.1~1% 로 줄여 Adam 상태·기울기 메모리를 없앤다
+      - B is zero-initialized, so output equals the base model at the start of training
+      - Adapters default to higher precision (fp32) than the base — inputs are cast to the adapter dtype
+    training_use: Fine-tuning large policy/value nets with 0.1–1% trainable params, eliminating Adam state and gradient memory
   - id: rslora-rank-stable-scaling
     new: false
-    name: 랭크 안정 스케일링 alpha/sqrt(r)
+    name: Rank-stabilized scaling alpha/sqrt(r)
     category: optimizer-design
     bottlenecks: [sample-efficiency]
     evidence:
@@ -41,11 +41,11 @@ techniques:
           self.scaling[adapter_name] = lora_alpha / r
     effect: null
     pitfalls:
-      - alpha/r 는 랭크를 키우면 업데이트 크기가 줄어 학습률을 다시 맞춰야 함
-    training_use: 랭크를 바꿔 가며 실험할 때 학습률 재탐색을 줄인다
+      - With alpha/r, raising rank shrinks update size, so learning rate must be retuned
+    training_use: Reduces learning-rate re-search when sweeping ranks
   - id: dora-detached-norm-cache
     new: false
-    name: DoRA 가중치 열 노름을 기울기 그래프에서 떼고 캐시
+    name: Detach DoRA weight column norm from the gradient graph and cache it
     category: memory-saving
     bottlenecks: [activation-memory, compute-bound]
     evidence:
@@ -60,12 +60,12 @@ techniques:
       result_dora = (mag_norm_scale - 1) * base_result + mag_norm_scale * lora_result * scaling
     effect: null
     pitfalls:
-      - lora_B.weight @ lora_A.weight 는 FSDP 에서 오류 → 단위행렬을 모듈에 통과시켜 가중치 곱을 얻음
-      - base_result 를 재사용하려면 bias 를 빼고 다시 써야 함
-    training_use: 크기·방향 분해 어댑터에서 노름을 상수 취급해 역전파 비용과 메모리를 줄인다(DoRA 논문 4.3절)
+      - lora_B.weight @ lora_A.weight errors under FSDP → pass an identity matrix through the module to get the weight product
+      - To reuse base_result, bias must be subtracted and re-added
+    training_use: Treat the norm as a constant in magnitude/direction-decomposed adapters to cut backward cost and memory (DoRA paper sec. 4.3)
   - id: mixed-adapter-batch
     new: false
-    name: 한 배치 안에서 샘플별로 다른 어댑터 적용(하위 배치 인덱싱)
+    name: Apply different adapters per sample within one batch (sub-batch indexing)
     category: scheduling-batching
     bottlenecks: [launch-overhead, load-imbalance]
     evidence:
@@ -79,11 +79,11 @@ techniques:
           result[sub_batch_indices_list[i]] += lora_output.to(torch_result_dtype)
     effect: null
     pitfalls:
-      - 기반층은 전체 배치로 한 번, 어댑터는 고유 어댑터 수만큼 반복 — 어댑터 종류가 많으면 느림
-    training_use: 여러 정책(어댑터)을 하나의 기반 위에서 동시에 평가·롤아웃할 때 기반 연산을 공유한다
+      - Base layer runs once over the full batch, adapters loop per unique adapter — slow with many adapter types
+    training_use: Share base compute when evaluating/rolling out multiple policies (adapters) on one base simultaneously
   - id: merge-adapter-for-inference
     new: false
-    name: 추론 전 어댑터를 기반 가중치에 병합해 추가 지연 0
+    name: Merge adapters into base weights before inference for zero added latency
     category: memory-saving
     bottlenecks: [latency-bound, launch-overhead]
     evidence:
@@ -97,44 +97,44 @@ techniques:
       output_tensor.mul_(self.scaling[adapter])
     effect: null
     pitfalls:
-      - CPU 의 bf16/fp16 matmul 이 느려 병합 때만 fp32 로 올렸다 내림
-      - safe_merge=True 는 새 텐서에 병합 후 NaN 검사 — 느리지만 기반 가중치 보호
-      - 4비트 기반은 역양자화→병합→재양자화로 반올림 오차가 생김
-    training_use: 학습 끝난 정책을 배포·평가 롤아웃에 쓸 때 병합본으로 돌린다
+      - CPU bf16/fp16 matmul is slow, so upcast to fp32 only during merge and downcast back
+      - safe_merge=True merges into a new tensor then checks for NaN — slower but protects base weights
+      - 4-bit bases go dequantize→merge→requantize, introducing rounding error
+    training_use: Run the merged model when using a trained policy for deployment/eval rollouts
   - id: length-bucketed-batching
     new: false
-    name: 배치의 몇 배 크기 버킷 안에서만 길이 정렬해 패딩 줄이기
+    name: Sort by length only within buckets a few times the batch size to reduce padding
     category: data-pipeline
     bottlenecks: [compute-bound, dataloader-stall]
     evidence:
       - path: method_comparison/MetaMathQA/README.md
         symbol: Bucketing (BucketIterator)
     excerpt: null
-    effect: {claim: "배치 4, 버킷 80 에서 학습 시간 25% 단축, 학습 손실은 약간만 낮아짐", source: method_comparison/MetaMathQA/README.md, conditions: "MetaMathQA, Llama-3.2-3B"}
+    effect: {claim: "Batch 4, bucket 80 cuts training time 25%, training loss only slightly lower", source: method_comparison/MetaMathQA/README.md, conditions: "MetaMathQA, Llama-3.2-3B"}
     pitfalls:
-      - 전체 정렬은 순서 편향(짧은 것부터 학습) → 버킷 내부만 정렬
-    training_use: 길이가 제각각인 에피소드·시퀀스를 배치할 때 패딩 낭비를 줄인다
+      - Global sorting causes order bias (short first) → sort only inside buckets
+    training_use: Reduces padding waste when batching variable-length episodes/sequences
   - id: eval-generation-length-cap
     new: false
-    name: 평가 생성 길이를 max_length·max_new_tokens 중 작은 값으로 제한
+    name: Cap eval generation length at the smaller of max_length and max_new_tokens
     category: postprocessing-reduction
     bottlenecks: [tail-latency, wallclock-eval-cost, postprocessing-cost]
     evidence:
       - path: method_comparison/MetaMathQA/README.md
         symbol: Runtime performance (get_generation_config)
     excerpt: null
-    effect: {claim: "몇 개의 매우 긴 생성이 검증 시간을 3배 이상 늘림, 제한해도 정확도 손실 없음", source: method_comparison/MetaMathQA/README.md, conditions: MetaMathQA}
+    effect: {claim: "A few very long generations tripled+ validation time; capping lost no accuracy", source: method_comparison/MetaMathQA/README.md, conditions: MetaMathQA}
     pitfalls: []
-    training_use: 평가 루프의 꼬리 지연(소수의 긴 생성)을 잘라 학습 반복 속도를 지킨다
+    training_use: Cut eval-loop tail latency (a few long generations) to preserve training iteration speed
 verification:
   - kind: other
     path: method_comparison/MetaMathQA/README.md
-    desc: 방법별 고정 시드·고정 설정으로 학습해 정확도·최대/평균/99분위 가속기 메모리·학습 시간을 버전 관리된 JSON 으로 남기는 비교 스위트
+    desc: Comparison suite training each method with fixed seed/config, recording accuracy, max/mean/p99 accelerator memory and training time as version-controlled JSON
 benchmark_method:
-  - 메모리는 평균이 아닌 최대·99분위 예약 메모리로 비교(방법마다 스파이크 성향이 다름)
-  - 평가 배치는 학습 배치의 여러 배, 검증 세트 크기의 약수로 잡아 짜투리 배치 방지
+  - Compare memory by max and p99 reserved memory, not mean (methods differ in spike behavior)
+  - Eval batch is a multiple of the train batch and a divisor of the validation set size to avoid ragged batches
 anti_patterns:
-  - desc: PEFT 는 파라미터 효율이지 활성 메모리 효율이 아님 — 긴 시퀀스에선 체크포인트·청크 손실이 따로 필요
+  - desc: PEFT is parameter-efficient, not activation-memory-efficient — long sequences still need checkpointing/chunked loss
     evidence: docs/source/developer_guides/memory_efficient_training.md
 notes:
-  - 메모리 절감 가이드는 양자화·torch.compile·그래디언트 체크포인트·청크 NLL(TRL, 256 청크)·Liger 를 연결함
+  - Memory-saving guide links quantization·torch.compile·gradient checkpointing·chunked NLL (TRL, 256 chunks)·Liger

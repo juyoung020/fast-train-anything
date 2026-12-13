@@ -4,12 +4,12 @@ commit: 396ce1ad58db8dce65f693d42c576c43450fa7a0
 analyzed: 2026-12-12
 domains: [pde, fem-structures, cfd]
 relevance: partial
-summary: NASA 의 다공성 재료 미세구조 분석 도구(C++ 코어 + pumapy). 복셀 영상에서 유효 열전도도 등을 유한체적으로 푼다. C++ 는 OpenMP 행렬 없는 A·x 와 BiCGSTAB, 파이썬은 Cython 조립(COO→CSR)과 메모리 절약용 행렬 없는 LinearOperator+Jacobi 전처리, 물리 기반 초기 추정을 쓴다.
+summary: NASA's porous-material microstructure analysis tool (C++ core + pumapy). Solves effective thermal conductivity and similar properties from voxel images with finite volume. C++ uses OpenMP matrix-free A·x and BiCGSTAB, and Python uses Cython assembly (COO->CSR), a matrix-free LinearOperator + Jacobi preconditioner for memory saving, and a physics-based initial guess.
 speed_claims: []
 techniques:
   - id: matrix-free-operator-reused-scratch
     new: false
-    name: 희소행렬 대신 Cython matvec 을 LinearOperator 로 감싸 메모리 절약, 면 스크래치는 재사용하되 출력은 매번 새로 할당
+    name: Wrap the Cython matvec as a LinearOperator instead of a sparse matrix to save memory, reusing face scratch but allocating the output fresh each time
     category: memory-layout
     bottlenecks: [memory-capacity, memory-bandwidth]
     evidence:
@@ -23,11 +23,11 @@ techniques:
           matvec_cy(np.ascontiguousarray(x, dtype=float).ravel(), y, cond, fixed, hy, hz, side_bc, plates)
           return y
     effect: null
-    pitfalls: ["출력 버퍼까지 재사용하면 BiCGSTAB 가 이전 곱을 다시 읽어 결과가 틀림"]
-    training_use: 큰 격자 선형계(압력·확산)는 행렬을 만들지 말고 stencil matvec 으로 풀되, 반복법이 이전 곱 결과를 보관하는지 확인하고 버퍼 재사용 범위를 정한다.
+    pitfalls: ["Reusing the output buffer too makes BiCGSTAB re-read the previous product and give wrong results"]
+    training_use: Solve large-grid linear systems (pressure, diffusion) with a stencil matvec without building the matrix, but check whether the iterative method keeps the previous product result and decide the scope of buffer reuse.
   - id: openmp-matrix-free-stencil
     new: false
-    name: C++ 유한체적 A·x(내부+경계 잔차)를 #pragma omp parallel for 로 행렬 없이 계산
+    name: Compute the C++ finite-volume A·x (interior + boundary residual) matrix-free with #pragma omp parallel for
     category: cpu-parallel
     bottlenecks: [memory-capacity]
     evidence:
@@ -36,10 +36,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: CPU 격자 시뮬의 기본 병렬 구조.
+    training_use: The basic parallel structure for CPU grid sims.
   - id: jacobi-preconditioner
     new: false
-    name: 대각 역수(0 은 1 로) Jacobi 전처리 — 조립 경로는 diags, 행렬 없는 경로는 원소곱
+    name: Diagonal-inverse (0 becomes 1) Jacobi preconditioning - diags for the assembled path, element-wise product for the matrix-free path
     category: linear-algebra
     bottlenecks: [iteration-count, ill-conditioning]
     evidence:
@@ -47,11 +47,11 @@ techniques:
         symbol: IsotropicConductivity.assemble_Amatrix
     excerpt: null
     effect: null
-    pitfalls: ["전도도 0 셀 대각 0 → 1 로 바꿔 나눗셈 방지"]
-    training_use: 계수 대비가 큰 확산 문제의 가장 싼 전처리.
+    pitfalls: ["Zero-conductivity cells have diagonal 0 -> changed to 1 to avoid division"]
+    training_use: The cheapest preconditioner for diffusion problems with large coefficient contrast.
   - id: physics-informed-initial-guess
     new: false
-    name: 반복 해법 초기값을 하중 방향 선형 온도 분포 i/(len_x-1) 로(주기 섭동 문제는 0)
+    name: Initial value of the iterative solver as a linear temperature distribution i/(len_x-1) along the load direction (0 for periodic perturbation problems)
     category: warm-start-continuation
     bottlenecks: [iteration-count]
     evidence:
@@ -61,10 +61,10 @@ techniques:
       self.initial_guess[i, :, :] = i / (self.len_x - 1.)
     effect: null
     pitfalls: []
-    training_use: 반복 풀이는 경계조건을 만족하는 해석적 근사에서 시작해 반복 수를 줄인다.
+    training_use: Start iterative solves from an analytic approximation that satisfies the boundary conditions to cut iterations.
   - id: harmonic-mean-nan-guard
     new: false
-    name: 이웃 둘 다 k=0 일 때 조화평균 0/0 NaN 을 조립 직후 nan_to_num 으로 0 처리
+    name: Handle the harmonic mean 0/0 NaN as 0 with nan_to_num right after assembly when both neighbors have k=0
     category: verification
     bottlenecks: [correctness-risk]
     evidence:
@@ -73,10 +73,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 계수 평균에서 0/0 이 생기는 시뮬 조립은 NaN 가드를 한 곳에 둔다.
+    training_use: In sim assembly where 0/0 arises in coefficient averaging, put the NaN guard in one place.
   - id: throttled-solver-callback-strict-fail
     new: false
-    name: 반복 콜백은 반복 수만 세고 표시는 제한, 끝나면 비유한·미수렴·breakdown 을 예외로 올림
+    name: The iteration callback only counts iterations and limits display, and at the end raises non-finite, non-converged and breakdown cases as exceptions
     category: postprocessing-reduction
     bottlenecks: [postprocessing-cost, correctness-risk]
     evidence:
@@ -85,12 +85,12 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 내부 루프 로그는 세기만 하고 출력은 드물게, 실패는 조용히 넘기지 말고 예외로.
+    training_use: Inner-loop logs only count and print rarely, and failures are raised as exceptions rather than passed silently.
 verification:
   - kind: unit
     path: python/test
-    desc: pumapy 단위 테스트(해석해 비교)
+    desc: pumapy unit tests (comparison against analytic solutions)
 benchmark_method: []
 anti_patterns: []
 notes:
-  - "C++ BiCGSTAB 는 NaN/Inf·breakdown·최대 반복 경고만 출력하고 계속 — 파이썬 쪽은 예외로 바꿈"
+  - "C++ BiCGSTAB only prints warnings for NaN/Inf, breakdown and max iterations and continues - the Python side turns them into exceptions"

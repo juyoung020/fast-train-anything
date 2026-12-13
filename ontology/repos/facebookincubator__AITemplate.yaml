@@ -4,12 +4,12 @@ commit: 42a765e0b530230bd9e2cd37c03200ac4aace2e8
 analyzed: 2026-12-12
 domains: [ml-compiler, gpu-kernels]
 relevance: partial
-summary: 신경망을 CUTLASS·Composable Kernel 템플릿 기반 CUDA/HIP C++ 로 내리는 추론 컴파일러. 패턴 융합(permute+bmm/gemm, 에필로그 융합)과 크기 우선 탐욕(greedy-by-size) 메모리 오프셋 배정으로 하나의 작업 공간 블롭을 공유. 개발 활동은 줄어든 상태.
+summary: Inference compiler lowering neural nets to CUDA/HIP C++ based on CUTLASS and Composable Kernel templates. Pattern fusion (permute+bmm/gemm, epilogue fusion) and greedy-by-size memory offset assignment share a single workspace blob. Development activity has slowed.
 speed_claims: []
 techniques:
   - id: liveness-buffer-reuse
     new: false
-    name: 텐서 사용 구간 기록을 크기 내림차순으로 정렬해 겹치지 않는 가장 낮은 오프셋에 배정(greedy-by-size, Pisarchyk 2020), 뷰는 원본 오프셋 공유
+    name: Sort tensor live-range records by size descending and assign the lowest non-overlapping offset (greedy-by-size, Pisarchyk 2020); views share the source offset
     category: memory-saving
     bottlenecks: [memory-capacity, launch-overhead]
     evidence:
@@ -22,11 +22,11 @@ techniques:
       )
     effect: null
     pitfalls:
-      - 정적 모양 전제 — 동적 모양은 최대 크기로 잡힘
-    training_use: 정적 그래프 활성값을 하나의 블롭에 오프셋 배정
+      - Assumes static shapes — dynamic shapes are sized at maximum
+    training_use: Assign offsets for static-graph activations within one blob
   - id: pattern-match-subgraph-fusion
     new: false
-    name: permute 뒤 bmm/gemm 을 전치 레이아웃 GEMM 하나로 흡수하는 등 그래프 패턴 융합
+    name: Graph pattern fusion, e.g. absorbing permute followed by bmm/gemm into a single transposed-layout GEMM
     category: kernel-fusion
     bottlenecks: [memory-bandwidth, launch-overhead]
     evidence:
@@ -37,4 +37,4 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 어텐션의 transpose+matmul 을 레이아웃 지정 GEMM 하나로
+    training_use: Turn attention transpose+matmul into one layout-specified GEMM

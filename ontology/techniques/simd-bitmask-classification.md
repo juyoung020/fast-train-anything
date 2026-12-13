@@ -1,18 +1,18 @@
-# 64바이트를 벡터 비교로 64비트 마스크화(eq('"'), eq('\\')), 구조 문자·공백은 하위 니블 16항 표 조회(/ 0x20 트릭) 로 분류 (`simd-bitmask-classification`)
+# Turn 64 bytes into 64-bit masks with vector compares (eq('"'), eq('\\')), classify structural chars and whitespace via a 16-entry low-nibble table (/ 0x20 trick) (`simd-bitmask-classification`)
 
-- 분류: `simd-intrinsics`
-- 병목: `branch-divergence`, `preprocessing-cost`
-- 사용 저장소: 1개
+- Category: `simd-intrinsics`
+- Bottleneck: `branch-divergence`, `preprocessing-cost`
+- Repositories: 1
 
-다른 이름: 64바이트를 벡터 비교로 64비트 마스크화(eq('"'), eq('\\')), 구조 문자·공백은 하위 니블 16항 표 조회(| 0x20 트릭) 로 분류
+Also known as: Turn 64 bytes into 64-bit masks by vector comparison (eq('"'), eq('\\')), and classify structural characters and whitespace by a lower-nibble 16-entry table lookup (| 0x20 trick)
 
-## 사례
+## Cases
 
 ### [simdjson/simdjson](../../analyses/simdjson__simdjson.md)
 
-- 근거: [src/haswell.cpp · json_character_block::classify](https://github.com/simdjson/simdjson/blob/0fd234a586ab04fd64b4e3e275503268df5dd194/src/haswell.cpp), [src/generic/stage1/json_string_scanner.h · json_string_scanner::next](https://github.com/simdjson/simdjson/blob/0fd234a586ab04fd64b4e3e275503268df5dd194/src/generic/stage1/json_string_scanner.h)
-- 학습에 쓰는 법: 텍스트·로그·CSV 전처리에서 바이트별 분기를 마스크 연산으로 대체
-- 함정: | 0x20 때문에 제어문자 0C/1A 도 , : 로 오인 → 2단계에서 재검사(주석)
+- Evidence: [src/haswell.cpp · json_character_block::classify](https://github.com/simdjson/simdjson/blob/0fd234a586ab04fd64b4e3e275503268df5dd194/src/haswell.cpp), [src/generic/stage1/json_string_scanner.h · json_string_scanner::next](https://github.com/simdjson/simdjson/blob/0fd234a586ab04fd64b4e3e275503268df5dd194/src/generic/stage1/json_string_scanner.h)
+- Use in training: In text, log and CSV preprocessing, replace per-byte branches with mask operations
+- Pitfalls: Because of | 0x20, control characters 0C/1A are also mistaken for , and : -> rechecked in stage 2 (comment)
 
 ```
 // If you use | 0x20 to turn [ and ] into { and }, the lower 4 bits of each character is unique.

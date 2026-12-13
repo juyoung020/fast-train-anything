@@ -1,16 +1,18 @@
-# 메시 복잡도를 단계별로 고정→점진 전이(2배)하는 연속법 일정 (`complexity-continuation-schedule`)
+# Continuation schedule fixing then gradually doubling mesh complexity per stage (`complexity-continuation-schedule`)
 
-- 분류: `warm-start-continuation`
-- 병목: `correctness-risk`, `iteration-count`
-- 사용 저장소: 1개
+- Category: `warm-start-continuation`
+- Bottleneck: `correctness-risk`, `iteration-count`
+- Repositories: 1
 
-## 사례
+Also known as: A continuation schedule that holds mesh complexity fixed per stage then transitions gradually (2x)
+
+## Cases
 
 ### [nasa/pyrefine](../../analyses/nasa__pyrefine.md)
 
-- 근거: [pyrefine/controller/smooth_transition.py · ControllerSmoothTransition.compute_complexity](https://github.com/nasa/pyrefine/blob/ce7e404b311c0a85fe68fa0bc2c183906f500492/pyrefine/controller/smooth_transition.py)
-- 학습에 쓰는 법: 시뮬 해상도·난이도 커리큘럼을 계단식이 아닌 고정 구간+점진 전이로 올려 학습 붕괴를 막는다.
-- 함정: 한 사이클에 2배로 뛰면 충격파 위치가 움직여 솔버가 불안정 → 4단계 전이로 완화(docstring)
+- Evidence: [pyrefine/controller/smooth_transition.py · ControllerSmoothTransition.compute_complexity](https://github.com/nasa/pyrefine/blob/ce7e404b311c0a85fe68fa0bc2c183906f500492/pyrefine/controller/smooth_transition.py)
+- Use in training: Raise sim-resolution and difficulty curricula with fixed intervals + gradual transitions rather than steps to prevent training collapse.
+- Pitfalls: Jumping 2x in one cycle moves the shock position and destabilizes the solver -> eased with a 4-stage transition (docstring)
 
 ```
 self.steps_per_complexity = 5

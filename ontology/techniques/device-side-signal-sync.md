@@ -1,17 +1,19 @@
-# 프로세스 간 동기화를 IPC 이벤트(launch 시 호스트 장벽) 대신 대칭 메모리 카운터를 증가/바쁜 대기하는 장치 측 신호로 (`device-side-signal-sync`)
+# Inter-process sync via device-side signals incrementing/busy-waiting symmetric-memory counters instead of IPC events (host barrier at launch) (`device-side-signal-sync`)
 
-- 분류: `thread-sync-reduction`
-- 병목: `communication`, `host-sync`, `launch-overhead`
-- 사용 저장소: 1개
+- Category: `thread-sync-reduction`
+- Bottleneck: `communication`, `host-sync`, `launch-overhead`
+- Repositories: 1
 
-## 사례
+Also known as: Inter-process sync via device-side signals that increment/busy-wait on symmetric memory counters instead of IPC events (host barrier at launch)
+
+## Cases
 
 ### [facebookresearch/xformers](../../analyses/facebookresearch__xformers.md)
 
-- 근거: [xformers/ops/sequence_parallel_fused_ops.py · _FusedSequenceParallel (docstring, symm_mem.put_signal / wait_signal / memset32)](https://github.com/facebookresearch/xformers/blob/25217ff933c4d6d29dcc4e26d487ab8e1c327fc1/xformers/ops/sequence_parallel_fused_ops.py)
-- 학습에 쓰는 법: 다중 GPU 학습에서 통신 동기화를 장치 안으로 옮겨 launch 가 비동기로 남게 한다
-- 함정: 대기 커널을 별도 고우선순위 스트림(priority=-1)에서 돌려 계산 스트림을 막지 않게 함
-- 함정: 바쁜 대기 커널은 SM 하나를 점유 — 타임아웃 필수
+- Evidence: [xformers/ops/sequence_parallel_fused_ops.py · _FusedSequenceParallel (docstring, symm_mem.put_signal / wait_signal / memset32)](https://github.com/facebookresearch/xformers/blob/25217ff933c4d6d29dcc4e26d487ab8e1c327fc1/xformers/ops/sequence_parallel_fused_ops.py)
+- Use in training: In multi-GPU training, move communication sync onto the device so launches stay asynchronous
+- Pitfalls: Run wait kernels on a separate high-priority stream (priority=-1) so they do not block the compute stream
+- Pitfalls: A busy-wait kernel occupies one SM — timeout required
 
 ```
 # IPC events require signaling between processes at launch time ...

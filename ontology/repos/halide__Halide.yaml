@@ -4,12 +4,12 @@ commit: 5d95a5ab2fbb8187f44f2dc6d1a1a6b1a417d466
 analyzed: 2026-12-12
 domains: [compiler-dsl, ml-compiler, cpu-simd, gpu-kernels]
 relevance: core
-summary: 알고리즘(무엇을 계산)과 스케줄(어떤 순서·병렬·벡터·저장)을 분리한 이미지·배열 처리 DSL 컴파일러. 스케줄 하강 단계에서 저장 접기(링 버퍼)·슬라이딩 윈도우 재사용·루프 운반 적재·비동기 생산자를 넣고, 런타임 스레드풀은 스핀 후 잠들기·A/B 팀 깨우기로 동기화 비용을 줄이며, 신경망 비용 모델 빔 탐색 자동 스케줄러를 제공한다.
+summary: Image/array processing DSL compiler separating the algorithm (what to compute) from the schedule (order, parallelism, vectorization, storage). Schedule lowering inserts storage folding (ring buffers), sliding-window reuse, loop-carried loads and async producers; the runtime thread pool cuts sync cost with spin-then-sleep and A/B team wakeups; provides a beam-search autoscheduler with a neural cost model.
 speed_claims: []
 techniques:
   - id: algorithm-schedule-separation
     new: false
-    name: 계산 정의와 실행 스케줄(tile·vectorize·parallel·compute_at·store_at)을 분리해 같은 알고리즘을 정확도 변화 없이 여러 스케줄로 시험
+    name: Separate the compute definition from the execution schedule (tile, vectorize, parallel, compute_at, store_at) to try many schedules of the same algorithm without accuracy changes
     category: codegen
     bottlenecks: [developer-time, correctness-risk]
     evidence:
@@ -20,11 +20,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - 스케줄은 결과를 바꾸지 않지만 부동소수 재결합(vectorize 된 축소 rfactor)은 비트 결과를 바꿀 수 있음
-    training_use: 시뮬·전처리 커널을 '수식 한 벌 + 스케줄 여러 벌'로 써서 CPU/GPU·타일 크기를 정답 대조 없이 바꿔 본다
+      - Schedules do not change results, but float reassociation (vectorized reduction rfactor) can change bitwise results
+    training_use: Write sim/preprocessing kernels as 'one set of math + several schedules' to swap CPU/GPU and tile sizes without ground-truth comparison
   - id: storage-folding-ring-buffer
     new: false
-    name: 생산자 버퍼를 소비자가 필요로 하는 창 크기로 접어(모듈로 인덱스 링 버퍼) 캐시에 상주, 레지스터 할당이면 벡터폭 배수로 올림
+    name: Fold producer buffers to the window size the consumer needs (modulo-indexed ring buffer) to stay cache-resident; for register allocation round up to a vector-width multiple
     category: memory-saving
     bottlenecks: [memory-capacity, cache-miss, memory-bandwidth]
     evidence:
@@ -37,11 +37,11 @@ techniques:
       // move whole vectors.
     effect: null
     pitfalls:
-      - 벡터화된 접근이 접기 경계를 넘으면 밀집 벡터 접근이 gather/scatter 로 변함 — 벡터화 축으로는 기본적으로 접지 않음
-    training_use: 시간 스텝 스텐실·n-스텝 리턴·프레임 스택처럼 최근 k개만 필요한 버퍼는 전체 대신 k칸 링 버퍼로
+      - If vectorized access crosses a fold boundary, dense vector access turns into gather/scatter; by default never fold along the vectorized axis
+    training_use: Buffers needing only the last k items (timestep stencils, n-step returns, frame stacks) use a k-slot ring buffer instead of the full one
   - id: sliding-window-recompute-elimination
     new: false
-    name: 직렬 루프에서 이전 반복이 이미 계산한 생산자 값은 건너뛰고 새로 필요한 부분만 계산(소비자 우선 순서로 워밍업 가드)
+    name: In serial loops skip producer values already computed by previous iterations and compute only newly needed parts (warmup guard in consumer-first order)
     category: cache-blocking
     bottlenecks: [algorithmic-complexity, memory-bandwidth]
     evidence:
@@ -54,11 +54,11 @@ techniques:
       //   2. Slide each one, rewinding the loop min further as needed
     effect: null
     pitfalls:
-      - 직렬 루프에서만 성립 — 그 루프를 parallel 로 바꾸면 재사용이 사라짐
-    training_use: 겹치는 창(이동 평균·프레임 스택 관측·GAE 역방향 누적)은 매 스텝 재계산 대신 증분 계산
+      - Holds only for serial loops; making that loop parallel loses the reuse
+    training_use: Compute overlapping windows (moving averages, frame-stacked observations, reverse GAE accumulation) incrementally instead of recomputing every step
   - id: loop-carried-load-reuse
     new: false
-    name: 반복마다 한 칸씩 이동하는 적재는 이전 반복 값을 레지스터로 넘겨(loop carry) 중복 로드 제거
+    name: Loads shifting by one each iteration pass previous values through registers (loop carry) to remove redundant loads
     category: registers-occupancy
     bottlenecks: [memory-bandwidth, cache-miss]
     evidence:
@@ -69,11 +69,11 @@ techniques:
       /** Carry loads over a single For loop body. */
     effect: null
     pitfalls:
-      - 운반 값 수만큼 레지스터 사용 증가(max_carried_values 제한)
-    training_use: 1D 스텐실·필터 커널에서 이웃 원소를 매번 다시 읽지 말고 레지스터로 회전
+      - Register usage grows with carried value count (limited by max_carried_values)
+    training_use: In 1D stencil/filter kernels rotate neighbors through registers instead of rereading
   - id: async-producer-semaphore-pipeline
     new: false
-    name: 생산자 Func 을 별도 태스크로 떼어 세마포어로 소비자와 동기화(생산·소비 겹치기, 실패 전파는 태스크 시스템)
+    name: Split a producer Func into a separate task synchronized with the consumer via semaphores (overlapping produce/consume; failure propagation by the task system)
     category: async-pipelining
     bottlenecks: [gpu-idle, latency-bound]
     evidence:
@@ -86,11 +86,11 @@ techniques:
       // acquires happening as part of the halide_do_parallel_tasks logic,
     effect: null
     pitfalls:
-      - 중첩 fork 실패 전파는 미검증(주석) — 오류 시 교착 가능
-    training_use: 데이터 디코딩·전처리 단계를 소비(학습) 단계와 세마포어 파이프라인으로 겹친다
+      - Failure propagation for nested forks is unverified (comment); may deadlock on error
+    training_use: Overlap data decoding/preprocessing with the consuming (training) stage via a semaphore pipeline
   - id: spin-then-sleep-worker-wait
     new: false
-    name: 유휴 작업 스레드가 조건변수로 바로 잠들지 않고 원자 카운터를 40회(유지 요청 시 최대 4096회) 폴링 후 잠듦 — 병렬 for 사이 깨우기 비용 제거
+    name: Idle workers poll an atomic counter 40 times (up to 4096 when keep-awake is requested) before sleeping on a condvar, removing wake cost between parallel-fors
     category: thread-sync-reduction
     bottlenecks: [thread-oversubscription, lock-contention, latency-bound]
     evidence:
@@ -106,12 +106,12 @@ techniques:
           halide_thread_yield();
     effect: null
     pitfalls:
-      - 무한 스핀은 다른 스레드풀(PyTorch·OpenMP)의 코어를 빼앗음 — 상한을 둬야 함
-      - 스핀 중에는 뮤텍스를 풀어 둠(unlock → 폴링 → lock)
-    training_use: CPU 환경 워커 풀에서 스텝마다 parallel-for 를 열 때 짧은 스핀 대기로 깨우기 지연을 없애고, 다른 풀과 코어 경쟁 시 스핀 상한을 낮춘다
+      - Unbounded spinning steals cores from other thread pools (PyTorch, OpenMP); a cap is needed
+      - Mutex is released while spinning (unlock → poll → lock)
+    training_use: When a CPU env worker pool opens a parallel-for every step, short spin-waits remove wake latency; lower the spin cap when competing for cores with other pools
   - id: targeted-wakeup-no-thundering-herd
     new: false
-    name: 작업자를 A/B 두 팀 조건변수로 나눠 작업 수만큼만 깨우고, 세마포어 대기 작업자는 별도 채널로 분리(유휴 작업자 일괄 기상 방지)
+    name: Split workers into A/B team condvars to wake only as many as there are tasks, with semaphore-waiting workers on a separate channel (prevents waking all idle workers)
     category: thread-sync-reduction
     bottlenecks: [lock-contention, thread-oversubscription]
     evidence:
@@ -126,11 +126,11 @@ techniques:
       // without a thundering herd of genuinely-idle workers waking only to
     effect: null
     pitfalls:
-      - 스레드 수는 HL_NUM_THREADS 로 상한(clamp_num_threads) — 다른 라이브러리와 합쳐 코어 수 초과 금지
-    training_use: 작은 작업이 잦은 CPU 롤아웃에서 broadcast 대신 필요한 수만 signal
+      - Thread count capped by HL_NUM_THREADS (clamp_num_threads); combined with other libraries do not exceed core count
+    training_use: In CPU rollouts with frequent small tasks, signal only the needed count instead of broadcast
   - id: learned-cost-model-beam-search
     new: false
-    name: 스케줄 결정을 하나씩 내리는 거친→고운 빔 탐색, 각 부분 상태를 작은 신경망 비용 모델(특징 = 루프 중첩 통계)로 평가, 무작위 드롭아웃으로 다양화
+    name: Coarse-to-fine beam search making schedule decisions one at a time, scoring each partial state with a small neural cost model (features = loop nest stats), diversified via random dropout
     category: autotuning
     bottlenecks: [wallclock-eval-cost, developer-time]
     evidence:
@@ -146,18 +146,18 @@ techniques:
       internal_error << "Ran out of legal states with beam size " << params.beam_size << "\n";
     effect: null
     pitfalls:
-      - 비용 모델은 대상 장비 측정으로 재학습(retrain_cost_model) 해야 정확
-    training_use: 측정 없이 예측만으로 스케줄 후보를 걸러야 할 때(컴파일 시간 제한) 쓰는 틀
+      - Cost model must be retrained on target hardware measurements (retrain_cost_model) to be accurate
+    training_use: Framework for filtering schedule candidates by prediction alone without measurement (compile time limits)
 verification:
   - kind: unit
     path: test/correctness/
-    desc: 스케줄을 바꿔도 결과가 같은지 대조하는 정확성 테스트 묶음
+    desc: Correctness test suite checking results stay the same across schedules
   - kind: other
     path: test/performance/
-    desc: 성능 회귀 테스트
+    desc: Performance regression tests
 benchmark_method:
-  - 자동 스케줄러 학습 데이터는 무작위 스케줄을 실제 실행해 측정한 시간
+  - Autoscheduler training data is measured times from actually running random schedules
 anti_patterns:
-  - desc: 상한 없는 스핀 대기는 다른 스레드풀 코어를 빼앗음 — keep_awake_max_spins 로 막음
+  - desc: Unbounded spin-waits steal cores from other thread pools; prevented by keep_awake_max_spins
     evidence: src/runtime/thread_pool_common.h
 notes: []

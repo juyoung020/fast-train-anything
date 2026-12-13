@@ -1,36 +1,36 @@
-# DeepSeek-V3 기술 보고서 (arXiv 2412.19437) — 학습 인프라
-출처: https://arxiv.org/abs/2412.19437
+# DeepSeek-V3 technical report (arXiv 2412.19437) — training infrastructure
+Source: https://arxiv.org/abs/2412.19437
 
-## 클러스터·병렬
-2048 H800(노드당 8). PP16, EP64(8노드), ZeRO-1 DP. TP 없음.
+## Cluster and parallelism
+2048 H800s (8 per node). PP16, EP64 (8 nodes), ZeRO-1 DP. No TP.
 
 ## DualPipe
-청크를 attention / all-to-all dispatch / MLP / all-to-all combine 4요소로 나누고 정방향·역방향 청크를 겹침, 통신 대 계산 SM 비율을 수동 조정(코드: deepseek-ai/DualPipe).
+A chunk is split into 4 components (attention / all-to-all dispatch / MLP / all-to-all combine) and forward and backward chunks are overlapped, with the SM ratio between communication and computation tuned by hand (code: deepseek-ai/DualPipe).
 
-## 교차 노드 all-to-all
-- 토큰당 최대 4노드(노드 제한 라우팅 M=4). 노드당 평균 3.2 전문가 → 같은 통신비로 13 전문가까지.
-- NVLink 160 GB/s ≈ IB 50 GB/s 의 3.2배. IB 로 노드에 보내고 노드 안은 NVLink 전달.
-- H800 132 SM 중 **20 SM(10 채널)** 으로 IB·NVLink 포화. 워프 특화(송신·전달·수신 워프 수 동적 조정), 맞춤 PTX, 청크 크기 자동 튜닝으로 L2 사용 감소.
+## Cross-node all-to-all
+- At most 4 nodes per token (node-limited routing M=4). An average of 3.2 experts per node → up to 13 experts at the same communication cost.
+- NVLink 160 GB/s ≈ 3.2x the 50 GB/s of IB. Send to the node over IB and forward within the node over NVLink.
+- **20 SMs (10 channels)** of the H800's 132 saturate IB and NVLink. Warp specialization (dynamically adjusting the numbers of send, forward and receive warps), custom PTX, and automatic tuning of chunk size reduce L2 use.
 
-## 메모리 절약
-- RMSNorm·MLA 업프로젝션 재계산. EMA 는 CPU 에서 비동기. MTP 의 임베딩·출력 헤드는 같은 PP 랭크에서 물리적으로 공유.
+## Memory saving
+- Recompute RMSNorm and the MLA up-projection. EMA runs asynchronously on the CPU. MTP's embedding and output head are physically shared on the same PP rank.
 
-## FP8 학습
-- 활성 1x128 타일(역전파는 128x1), 가중치 128x128 블록. 모든 텐서 E4M3, 온라인 스케일.
-- H800 FP8 누적 약 14비트(ISCA 논문: FP22, 가수 13비트) → K=4096 상대 오차 약 2%. **N_C=128(WGMMA 4회)마다 CUDA 코어 FP32 로 승격**.
-- 활성 FP8 캐시, 어텐션 뒤 Linear 입력은 E5M6·2의 거듭제곱 스케일, MoE SwiGLU 입력 캐시 후 출력 재계산. Adam 모멘트 BF16, 마스터·기울기 FP32. dispatch FP8, combine BF16.
-- 원래 정밀도 유지: 임베딩, 출력 헤드, MoE 게이트, 정규화, 어텐션.
-- BF16 대비 상대 손실 오차 < 0.25%. 활성 기울기 128x128 블록 양자화는 16B MoE 300B 토큰에서 발산.
+## FP8 training
+- Activations 1x128 tiles (128x1 for backward), weights 128x128 blocks. All tensors E4M3, online scaling.
+- H800 FP8 accumulation is about 14 bits (ISCA paper: FP22, 13-bit mantissa) → K=4096 relative error about 2%. **Promote to CUDA-core FP32 every N_C=128 (4 WGMMAs)**.
+- FP8 activation cache; the Linear input after attention uses E5M6 with power-of-2 scales; the MoE SwiGLU input is cached and the output recomputed. Adam moments in BF16, master and gradients in FP32. dispatch FP8, combine BF16.
+- Kept in the original precision: embeddings, output head, MoE gate, normalization, attention.
+- Relative loss error versus BF16 < 0.25%. 128x128 block quantization of activation gradients diverged on a 16B MoE at 300B tokens.
 
-## 부하 균형·MTP
-- 무보조손실: γ=0.001(14.3T)→0, 서열 보조손실 α=0.0001. Ablation: 228.7B 에서 HumanEval 40.2→46.3.
-- MTP D=1, λ=0.3(10T)→0.1. 두 번째 토큰 수락률 85~90%, TPS 1.8배.
+## Load balancing and MTP
+- Auxiliary-loss-free: γ=0.001 (14.3T) → 0, sequence-wise auxiliary loss α=0.0001. Ablation: HumanEval 40.2→46.3 at 228.7B.
+- MTP D=1, λ=0.3 (10T) → 0.1. Second-token acceptance rate 85~90%, TPS 1.8x.
 
-## 추론 배치
-프리필 최소 4노드(TP4 DP8 EP32, 중복 전문가 32, 약 10분마다 재배치). 디코드 40노드(TP4 DP80 EP320, GPU당 전문가 1, 64 GPU 가 중복·공유 전문가). 디코드에서 한 마이크로배치 어텐션과 다른 쪽 dispatch+MoE+combine 겹침, MoE 는 소수 SM.
+## Inference deployment
+Prefill at least 4 nodes (TP4 DP8 EP32, 32 redundant experts, rebalanced about every 10 minutes). Decode 40 nodes (TP4 DP80 EP320, one expert per GPU, 64 GPUs hold redundant and shared experts). In decode, one microbatch's attention overlaps the other's dispatch+MoE+combine, and MoE uses a few SMs.
 
-## 비용
-사전 2664K + 확장 119K + 사후 5K = 2788K H800 GPU 시간($5.576M), 1T 토큰당 180K GPU 시간.
+## Cost
+Pretraining 2664K + extension 119K + post-training 5K = 2788K H800 GPU-hours ($5.576M), 180K GPU-hours per 1T tokens.
 
-## 하드웨어 제언
-FP8 누적 정밀도 상향, 타일/블록 스케일 네이티브 지원, 메모리 접근 융합 온라인 양자화, 통신을 SM 밖으로 오프로드하는 코프로세서.
+## Hardware recommendations
+Higher FP8 accumulation precision, native support for tile/block scales, online quantization fused with memory access, and a coprocessor that offloads communication from the SMs.

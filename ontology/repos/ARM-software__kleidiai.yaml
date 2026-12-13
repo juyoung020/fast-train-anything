@@ -4,12 +4,12 @@ commit: 22b017192033ee1d2189935b01c678fa3d7faa4d
 analyzed: 2026-12-12
 domains: [cpu-simd, quantization, llm-inference, edge-deploy]
 relevance: core
-summary: Arm 공식 AI 마이크로커널 모음(gitlab.arm.com 원본의 읽기 전용 미러, llama.cpp·XNNPACK·MediaPipe·PyTorch 가 사용). 의존성 없는 .c/.h 한 쌍 단위의 상태 없는 커널로, 4비트 가중치 × 동적 8비트 활성 GEMM 을 DotProd(sdot)·I8MM(smmla)·SVE·SME2(mopa) 변형으로 제공. 출력 일부만 처리하는 API 라 스레드 분배는 호출자가.
+summary: Arm's official AI microkernel collection (read-only mirror of gitlab.arm.com, used by llama.cpp, XNNPACK, MediaPipe, PyTorch). Stateless kernels in dependency-free .c/.h pairs, providing 4-bit weight x dynamic 8-bit activation GEMM in DotProd (sdot), I8MM (smmla), SVE and SME2 (mopa) variants. API processes only part of the output, so thread distribution is up to the caller.
 speed_claims: []
 techniques:
   - id: int4-nibble-shift-unpack
     new: false
-    name: 부호 있는 int4 쌍을 'shl #4'(하위 니블→상위) 와 'and 0xf0'(상위 니블 유지) 두 명령으로 풀어 16배 스케일된 int8 로 바로 sdot, 1/16 은 나중 float 스케일에 흡수
+    name: Unpack signed int4 pairs with two instructions, 'shl #4' (low nibble -> high) and 'and 0xf0' (keep high nibble), into 16x-scaled int8 fed straight to sdot; the 1/16 is absorbed into the later float scale
     category: quantization
     bottlenecks: [instruction-throughput, memory-bandwidth]
     evidence:
@@ -23,30 +23,30 @@ techniques:
       ".inst 0x4e949404  // sdot v4.4s, v0.16b, v20.16b\n"
     effect: null
     pitfalls:
-      - 가중치를 미리 '부호 있는 니블 + s1s0 순서' 로 패킹해야 성립(rhs_pack_nxk_qsi4cxp_qs4cxs1s0)
-      - "int32 누산기가 16배 커지므로 k 가 매우 크면 오버플로 여유 확인(추정)"
-    training_use: CPU 에서 4비트 양자화 정책·LLM 추론 시 부호 확장 명령 없이 니블을 바로 dot product 에 투입
+      - Requires weights prepacked as 'signed nibble + s1s0 order' (rhs_pack_nxk_qsi4cxp_qs4cxs1s0)
+      - "int32 accumulators grow 16x, so check overflow headroom for very large k (estimate)"
+    training_use: For 4-bit quantized policy/LLM inference on CPU, feed nibbles directly into dot products without sign-extension instructions
   - id: int8-dot-instructions
     new: false
-    name: 4비트 가중치 × int8 활성 곱을 sdot(4원소 dot→int32)·smmla(I8MM 2×8×2) 로, 커널 이름에 mr×nr×kr×sr 과 ISA 표기
+    name: 4-bit weight x int8 activation products via sdot (4-element dot->int32) and smmla (I8MM 2x8x2); kernel names encode mr x nr x kr x sr and ISA
     category: quantization
     bottlenecks: [compute-bound, instruction-throughput]
     evidence:
       - path: kai/ukernels/matmul/matmul_clamp_f32_qai8dxp_qsi4cxp/kai_matmul_clamp_f32_qai8dxp4x8_qsi4cxp4x4_16x4x32_neon_dotprod.c
-        symbol: neon_dotprod 변형
+        symbol: neon_dotprod variant
       - path: kai/ukernels/matmul/matmul_clamp_f32_qai8dxp_qsi4cxp/kai_matmul_clamp_f32_qai8dxp2vsx8sf32_qsi4cxp8x8s16s0sf32bf32_8vsx8_sve_i8mm.c
-        symbol: sve_i8mm 변형
+        symbol: sve_i8mm variant
     excerpt: |
       static const size_t kai_mr = 1;
       static const size_t kai_nr = 8;
       static const size_t kai_kr = 16;
       static const size_t kai_sr = 2;
     effect: null
-    pitfalls: [kr·sr 은 패킹 형식과 맞춰야 하며 변형마다 다름 — get_kr/get_sr 조회 API 사용]
-    training_use: 디코드(m=1) 는 1×N gemv 형 변형, 프리필은 4×/16× 변형으로 나눠 사용
+    pitfalls: [kr and sr must match the packing format and differ per variant - use the get_kr/get_sr query API]
+    training_use: Use 1xN gemv-style variants for decode (m=1) and 4x/16x variants for prefill
   - id: quantize-during-pack
     new: false
-    name: LHS(활성) 를 행마다 동적 int8 양자화하면서 동시에 커널용 블록 배치로 패킹(kai_lhs_quant_pack_qai8dxp_f32), 행 스케일·오프셋을 패킹 버퍼에 같이 저장
+    name: Dynamically quantize the LHS (activations) per row to int8 while packing into the kernel block layout (kai_lhs_quant_pack_qai8dxp_f32), storing row scale/offset in the packed buffer
     category: quantization
     bottlenecks: [memory-roundtrip, preprocessing-cost]
     evidence:
@@ -55,36 +55,36 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 양자화·재배치를 한 번의 메모리 통과로 묶어 전처리 비용 절반
+    training_use: Combine quantization and reordering into a single memory pass, halving preprocessing cost
   - id: offline-weight-repack
     new: false
-    name: RHS(가중치) 를 nr×kr 블록 + 열 합(sum)·스케일·바이어스를 붙인 형식으로 한 번 패킹(rhs 패킹 커널), 커널은 zero-point 보정을 열 합으로 처리
+    name: Pack the RHS (weights) once into nr x kr blocks with column sums, scales and bias attached (rhs packing kernel); the kernel handles zero-point correction via column sums
     category: memory-layout
     bottlenecks: [memory-bandwidth]
     evidence:
       - path: kai/ukernels/matmul/pack/kai_rhs_pack_nxk_qsi4cxp_qs4cxs1s0.c
         symbol: kai_run_rhs_pack_nxk_qsi4cxp_qs4cxs1s0
       - path: kai/ukernels/matmul/pack/README.md
-        symbol: 패킹 형식 설명
+        symbol: Packing format description
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 정책 가중치 동기화 때 한 번 패킹
+    training_use: Pack once on policy weight sync
   - id: matrix-extension-outer-product
     new: false
-    name: SME2 변형 — 1VL×4VL 출력 타일을 ZA 배열에 mopa(외적 누적), 스트리밍 모드
+    name: SME2 variant - 1VL x 4VL output tiles accumulated in the ZA array via mopa (outer-product accumulate), streaming mode
     category: tensor-cores
     bottlenecks: [compute-bound]
     evidence:
       - path: kai/ukernels/matmul/matmul_clamp_f32_qai8dxp_qsi4cxp/kai_matmul_clamp_f32_qai8dxp1vlx8_qsi4cxp4vlx8_1vlx4vl_sme2_mopa.c
-        symbol: sme2_mopa 변형
+        symbol: sme2_mopa variant
     excerpt: null
     effect: null
-    pitfalls: ["README: SME 커널은 이미 ZA 를 쓰는 호출 사슬 안에서는 쓸 수 없음(컴파일러 SME ABI 지원 필요)"]
-    training_use: SME2 지원 Arm 코어(애플 M4 등) 의 프리필 GEMM
+    pitfalls: ["README: SME kernels cannot be used inside a call chain that already uses ZA (needs compiler SME ABI support)"]
+    training_use: Prefill GEMM on SME2-capable Arm cores (Apple M4 etc.)
   - id: stateless-tile-ukernel-api
     new: false
-    name: 상태 없는 마이크로커널이 출력의 일부 타일(m_idx, n_idx) 만 처리 — 스레드 분배·스케줄은 호출 런타임에 맡김
+    name: Stateless microkernels process only some output tiles (m_idx, n_idx) - thread distribution and scheduling left to the calling runtime
     category: cpu-parallel
     bottlenecks: [thread-oversubscription, developer-time]
     evidence:
@@ -94,14 +94,14 @@ techniques:
       The API of the micro-kernel is intended to provide the flexibility to dispatch the operation
       among different working threads or process only a section of the output tensor.
     effect: null
-    pitfalls: [호출자가 mr/nr 배수로 경계를 맞춰야 함(KAI_ASSERT)]
-    training_use: 프레임워크의 기존 스레드 풀에 그대로 얹어 라이브러리 내부 풀과의 중첩(과다구독) 회피
+    pitfalls: [Caller must align boundaries to multiples of mr/nr (KAI_ASSERT)]
+    training_use: Plug directly into the framework's existing thread pool to avoid nesting with a library-internal pool (oversubscription)
 verification:
   - kind: reference-parity
     path: docs/microkernel_testing.md
-    desc: 마이크로커널을 참조 구현과 대조하는 테스트 방식 문서(GTest)
+    desc: Docs on testing microkernels against reference implementations (GTest)
 benchmark_method:
-  - "benchmark/cycle_counter.hpp: 사이클 카운터 기반 마이크로커널 벤치"
+  - "benchmark/cycle_counter.hpp: cycle-counter-based microkernel benchmarks"
 anti_patterns: []
 notes:
-  - "GitHub 은 읽기 전용 미러, 원본 gitlab.arm.com/kleidi/kleidiai"
+  - "GitHub is a read-only mirror; source is gitlab.arm.com/kleidi/kleidiai"

@@ -7,12 +7,12 @@ domains:
 - distributed-training
 - ml-framework
 relevance: core
-summary: 'T5X: JAX pjit 학습 라이브러리. 논리 축 규칙→메시 매핑, TPU 물리 토폴로지 인지 메시(코어 먼저), Adafactor 인수분해 2차 모멘트, 마이크로배치 누적, 백그라운드 요약 쓰기, import 중 GC 끄기.'
+summary: 'T5X: JAX pjit training library. Logical axis rules to mesh mapping, TPU physical-topology-aware mesh (cores first), Adafactor factored second moments, microbatch accumulation, background summary writing, GC disabled during import.'
 speed_claims: []
 techniques:
 - id: logical-axis-sharding-rules
   new: false
-  name: 텐서 축에 논리 이름(batch, embed, mlp...)을 달고 우선순위 규칙으로 data/model 메시 축에 매핑
+  name: Attach logical names (batch, embed, mlp...) to tensor axes and map to data/model mesh axes via priority rules
   category: multi-device
   bottlenecks:
   - developer-time
@@ -22,10 +22,10 @@ techniques:
     symbol: standard_logical_axis_rules, PjitPartitioner
   effect: null
   pitfalls: []
-  training_use: 모델 코드 수정 없이 규칙만 바꿔 샤딩 실험
+  training_use: Experiment with sharding by changing rules only, no model code changes
 - id: topology-aware-device-mesh
   new: false
-  name: 모델 병렬 타일(x,y,z,core)을 물리 토폴로지 인수로 잡고 같은 노드 코어부터 채움, 호스트 연속성 유지
+  name: Take model-parallel tiles (x,y,z,core) as physical topology factors and fill same-node cores first, keeping host contiguity
   category: multi-device
   bottlenecks:
   - communication
@@ -38,10 +38,10 @@ techniques:
     # e.g., for TPU v3, (1,1,1,2) is better than (2,1,1,1).'
   effect: null
   pitfalls: []
-  training_use: TP 그룹을 가장 빠른 링크(같은 칩/노드) 안에 둔다
+  training_use: Keep TP groups within the fastest links (same chip/node)
 - id: factored-second-moment-adafactor
   new: false
-  name: 2차 모멘트를 행·열 벡터로 인수분해(min_dim_size_to_factor 이상), decay 0.8, 파라미터 스케일 곱
+  name: Factor second moments into row/column vectors (at or above min_dim_size_to_factor), decay 0.8, multiply by parameter scale
   category: optimizer-design
   bottlenecks:
   - optimizer-state-memory
@@ -50,10 +50,10 @@ techniques:
     symbol: Adafactor (factored, v_row/v_col, decay_rate=0.8)
   effect: null
   pitfalls: []
-  training_use: 옵티마이저 상태 메모리를 O(n+m) 으로
+  training_use: Optimizer state memory O(n+m)
 - id: scan-microbatch-accumulation
   new: false
-  name: 배치를 num_microbatches 로 나눠 기울기 누적(fori_loop)
+  name: Split batch into num_microbatches for gradient accumulation (fori_loop)
   category: memory-saving
   bottlenecks:
   - activation-memory
@@ -62,10 +62,10 @@ techniques:
     symbol: accumulate_grads_microbatched
   effect: null
   pitfalls: []
-  training_use: 큰 전역 배치를 메모리 한도 안에서
+  training_use: Large global batches within memory limits
 - id: disable-gc-during-import
   new: false
-  name: 최상위 import 동안 gc 끄기(SeqIO 등 import 부작용 많을 때 기동 수 분 절약)
+  name: Disable gc during top-level import (saves minutes of startup with import-heavy side effects like SeqIO)
   category: preprocessing-reduction
   bottlenecks:
   - developer-time
@@ -76,12 +76,12 @@ techniques:
   effect:
     claim: can save minutes of startup time
     source: t5x/disable_gc_during_import.py
-    conditions: import 부작용 많은 라이브러리
+    conditions: libraries with heavy import side effects
   pitfalls: []
-  training_use: 평가·재시작 잡 기동 시간 단축
+  training_use: Shorter startup for eval/restart jobs
 - id: async-checkpoint-writer
   new: false
-  name: 요약(summary)을 백그라운드 스레드에서 쓰고 step 경계에서만 block_until_ready
+  name: Write summaries on a background thread, block_until_ready only at step boundaries
   category: postprocessing-reduction
   bottlenecks:
   - host-sync
@@ -91,7 +91,7 @@ techniques:
     symbol: write_summaries background thread
   effect: null
   pitfalls: []
-  training_use: 로그 쓰기가 학습 스텝을 막지 않게
+  training_use: Log writes do not block training steps
 verification: []
 benchmark_method: []
 anti_patterns: []

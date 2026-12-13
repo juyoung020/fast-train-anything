@@ -6,12 +6,12 @@ domains:
 - rl-system
 - rl-algorithm
 relevance: core
-summary: DeepMind RL 컴포넌트 라이브러리. 중앙 배치 추론 서버(타임아웃 시 패딩 배치), 비동기 주기 파라미터 풀(VariableClient, 단일 스레드 executor), 다중 스레드 장치 prefetch 이터레이터, Reverb 리플레이.
+summary: DeepMind RL component library. Central batched inference server (padded batch on timeout), async periodic parameter pull (VariableClient, single-thread executor), multithreaded device prefetch iterator, Reverb replay.
 speed_claims: []
 techniques:
 - id: central-batched-inference
   new: false
-  name: 액터들의 추론 요청을 모아 batch_size 단위로 장치에서 한 번에 실행, 모자라면 timeout 후 패딩해 고정 형상 유지
+  name: Gather actor inference requests and run them on device in batch_size units, pad after timeout if short to keep fixed shapes
   category: scheduling-batching
   bottlenecks:
   - gpu-idle
@@ -22,10 +22,10 @@ techniques:
     symbol: InferenceServer, InferenceServerConfig(batch_size, update_period, timeout)
   effect: null
   pitfalls: []
-  training_use: 'CPU 환경 다수 + GPU 정책: 액터별 소배치 추론 대신 중앙 배치'
+  training_use: 'Many CPU envs + GPU policy: central batching instead of per-actor small-batch inference'
 - id: async-periodic-param-pull
   new: false
-  name: update_period 스텝/시간마다 ThreadPoolExecutor(1) 로 파라미터를 비동기 요청, 도착하면 교체(액터는 기다리지 않음)
+  name: Request params asynchronously via ThreadPoolExecutor(1) every update_period steps/time, swap on arrival (actors never wait)
   category: thread-sync-reduction
   bottlenecks:
   - host-sync
@@ -35,10 +35,10 @@ techniques:
     symbol: VariableClient.update(wait=False), _async_request
   effect: null
   pitfalls: []
-  training_use: 액터 정책 갱신이 롤아웃을 멈추지 않게
+  training_use: Actor policy updates do not stall rollouts
 - id: async-prefetch-overlap
   new: false
-  name: 리플레이 샘플을 여러 스레드가 장치로 device_put(샤딩 포함)해 버퍼 5개 미리 채움
+  name: Multiple threads device_put replay samples to device (with sharding), prefilling 5 buffers
   category: data-pipeline
   bottlenecks:
   - dataloader-stall
@@ -48,7 +48,7 @@ techniques:
     symbol: prefetch(buffer_size=5, num_threads), multi_device_put, keep_key_on_host
   effect: null
   pitfalls: []
-  training_use: 학습자 스텝 동안 다음 배치 전송
+  training_use: Transfer next batch during the learner step
 verification: []
 benchmark_method: []
 anti_patterns: []

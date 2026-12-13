@@ -1,16 +1,18 @@
-# K 에서 시퀀스 평균을 빼 이상치(채널 편향)를 제거한 뒤 INT8 양자화 — softmax 의 행 이동 불변성으로 결과 동일, LSE 만 보정 (`smooth-k-int8-attention`)
+# Subtract sequence mean from K to remove channel-bias outliers before INT8 quantization; softmax row-shift invariance keeps results, only LSE corrected (`smooth-k-int8-attention`)
 
-- 분류: `quantization`
-- 병목: `numerical-drift`, `tensor-core-underuse`
-- 사용 저장소: 1개
+- Category: `quantization`
+- Bottleneck: `numerical-drift`, `tensor-core-underuse`
+- Repositories: 1
 
-## 사례
+Also known as: Subtract the sequence mean from K to remove outliers (channel bias) before INT8 quantization - results are identical by softmax's row-shift invariance, with only the LSE corrected
+
+## Cases
 
 ### [thu-ml/SageAttention](../../analyses/thu-ml__SageAttention.md)
 
-- 근거: [sageattention/core.py · sageattn_qk_int8_pv_fp16_triton (smooth_k, km = k.mean)](https://github.com/thu-ml/SageAttention/blob/eed55afe8c3213a2e32a7d6aec150fd79d6e49f5/sageattention/core.py)
-- 학습에 쓰는 법: 저정밀 행렬곱 전에 결과를 바꾸지 않는 이동(평균 빼기)으로 동적 범위를 줄여 양자화 오차 감소
-- 함정: 평균 계산이 약간의 오버헤드(문서) — 양자화 커널에 융합해야 이득
+- Evidence: [sageattention/core.py · sageattn_qk_int8_pv_fp16_triton (smooth_k, km = k.mean)](https://github.com/thu-ml/SageAttention/blob/eed55afe8c3213a2e32a7d6aec150fd79d6e49f5/sageattention/core.py)
+- Use in training: Before low-precision matmul, shrink dynamic range with a result-preserving shift (mean subtraction) to reduce quantization error
+- Pitfalls: The mean computation has slight overhead (docs) - it pays off only when fused into the quantization kernel
 
 ```
 if smooth_k:

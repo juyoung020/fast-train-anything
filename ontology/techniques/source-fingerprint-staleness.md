@@ -1,13 +1,15 @@
-# 기록 시점 원본 소스 해시(sha256)를 state.json 에 두고 바뀌면 stale 경고·enable/check 실패 (`source-fingerprint-staleness`)
+# Store the original source hash (sha256) at record time in state.json; on change warn stale and fail enable/check (`source-fingerprint-staleness`)
 
-- 분류: `verification`
-- 병목: `correctness-risk`
-- 사용 저장소: 1개
+- Category: `verification`
+- Bottleneck: `correctness-risk`
+- Repositories: 1
 
-## 사례
+Also known as: Store the original source hash (sha256) at record time in state.json; if it changes, warn stale and fail enable/check
+
+## Cases
 
 ### [EL4CTEO/fast-anything](../../analyses/EL4CTEO__fast-anything.md)
 
-- 근거: [src/state.rs · Ctx::stale](https://github.com/EL4CTEO/fast-anything/blob/27cb75353acedd90265336cb78297d2052f60275/src/state.rs), [src/sha256.rs · sha256](https://github.com/EL4CTEO/fast-anything/blob/27cb75353acedd90265336cb78297d2052f60275/src/sha256.rs)
-- 학습에 쓰는 법: 원본 환경 코드가 바뀌면 이전 기록·커널 검증을 무효로 표시한다
+- Evidence: [src/state.rs · Ctx::stale](https://github.com/EL4CTEO/fast-anything/blob/27cb75353acedd90265336cb78297d2052f60275/src/state.rs), [src/sha256.rs · sha256](https://github.com/EL4CTEO/fast-anything/blob/27cb75353acedd90265336cb78297d2052f60275/src/sha256.rs)
+- Use in training: Mark previous recordings and kernel validation invalid when the original env code changes
 

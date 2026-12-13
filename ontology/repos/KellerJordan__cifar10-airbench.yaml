@@ -4,24 +4,24 @@ commit: 4c1b6d1e3889b037efadcfd5c0ea65b246592362
 analyzed: 2026-12-12
 domains: [dl-optimizer, data-loading, education-reference]
 relevance: core
-summary: CIFAR-10 94%를 A100 2.59초(0.29 PFLOPs)에 학습하는 스피드런 레시피. 데이터셋 전체를 GPU에 올리고 증강을 배치 텐서 연산으로, 정규화·패딩·뒤집기는 첫 에폭에 한 번만, 패치 공분산 화이트닝 초기화, Muon+SGD, channels_last+max-autotune 컴파일, 작은 대리모델로 어려운 샘플 선별(96%판)까지 '학습 시간'을 줄이는 요령이 모두 한 파일에.
+summary: Speedrun recipe training CIFAR-10 to 94% in 2.59 s on an A100 (0.29 PFLOPs). One file holds every trick for cutting 'training time' — whole dataset on GPU with augmentation as batched tensor ops, normalize/pad/flip computed once in the first epoch, patch-covariance whitening init, Muon+SGD, channels_last + max-autotune compile, and hard-sample selection with a small proxy model (96% version).
 speed_claims:
   - quote: "airbench94_muon.py | 94.01% | 2.59s | 0.29"
     source: README.md
     hardware: "A100 400W"
     precision: fp16
-    scale: "CIFAR-10 50k, batch 2000, 8 에폭"
-    step_definition: "94% 평균 정확도(n=200)까지 학습 벽시계(평가·컴파일 제외)"
+    scale: "CIFAR-10 50k, batch 2000, 8 epochs"
+    step_definition: "training wall clock to 94% mean accuracy (n=200) (excluding eval and compile)"
     value: 2.59
     unit: s
     normalized: null
-    caveats: ["torch 2.4.1", "기준 ResNet-18 96% 7분 대비"]
+    caveats: ["torch 2.4.1", "vs baseline ResNet-18 96% in 7 min"]
   - quote: "airbench96_faster.py | 96.00% | 27.3s | 3.1"
     source: README.md
     hardware: "A100-SXM4-40GB"
     precision: fp16
-    scale: "CIFAR-10, 45 에폭, 대리모델 선별"
-    step_definition: "96% 평균 정확도(n=200)까지"
+    scale: "CIFAR-10, 45 epochs, proxy-model selection"
+    step_definition: "to 96% mean accuracy (n=200)"
     value: 27.3
     unit: s
     normalized: null
@@ -29,7 +29,7 @@ speed_claims:
 techniques:
   - id: gpu-resident-dataset-augmentation
     new: false
-    name: 데이터셋 전체를 GPU 에 uint8 로 올리고 뒤집기·이동·컷아웃을 배치 텐서 마스크 연산으로(DataLoader·CPU 워커 없음)
+    name: Load the whole dataset to GPU as uint8 and do flips, translations and cutout as batched tensor mask ops (no DataLoader or CPU workers)
     category: preprocessing-reduction
     bottlenecks: [preprocessing-cost, dataloader-stall, pcie-transfer, gpu-idle]
     evidence:
@@ -46,13 +46,13 @@ techniques:
           mask = (shifts[:, 0] == s); images_tmp[mask] = images[mask, :, r+s:r+s+crop_size, :]
     effect: null
     pitfalls:
-      - "무작위 이동을 이미지별 슬라이스 대신 '이동량별 마스크' 루프((2r+1)² 또는 2·(2r+1)회)로 — r>2 면 세로·가로 분리판이 빠르다(주석)"
-      - "uint8 로 저장·전송 후 GPU 에서 half 변환이 fp16 사전처리본 로드보다 빠름 — 바이트 4배→1배"
-      - "데이터셋이 VRAM 에 들어갈 때만"
-    training_use: 작은 관측·이미지 데이터셋(오프라인 RL 버퍼, 시뮬 렌더 결과)은 GPU 에 상주시키고 증강을 GPU 배치 연산으로 — CPU 전처리 스레드와 PCIe 대기를 없앤다.
+      - "random translation via a per-shift mask loop ((2r+1)² or 2·(2r+1) iterations) instead of per-image slicing — for r>2 the separable vertical/horizontal version is faster (comment)"
+      - "storing/transferring as uint8 and converting to half on GPU beats loading fp16 preprocessed data — 4x fewer bytes"
+      - "only when the dataset fits in VRAM"
+    training_use: Keep small observation/image datasets (offline RL buffers, sim render output) GPU-resident and augment with GPU batch ops — removes CPU preprocessing threads and PCIe waits.
   - id: precompute-once-augment-cache
     new: false
-    name: 정규화·뒤집기·반사 패딩을 첫 에폭에 한 번만 계산해 캐시, 이후 에폭은 잘라내기만
+    name: Compute normalization, flip and reflect padding once in the first epoch and cache; later epochs only crop
     category: preprocessing-reduction
     bottlenecks: [preprocessing-cost, memory-bandwidth]
     evidence:
@@ -65,11 +65,11 @@ techniques:
           if pad > 0: self.proc_images["pad"] = F.pad(images, (pad,)*4, "reflect")
     effect: null
     pitfalls:
-      - "캐시 메모리 = 데이터셋 × (정규화+패딩) — 큰 데이터셋엔 부적합"
-    training_use: 결정적 전처리는 에폭마다 반복하지 말고 한 번만, 확률적 부분만 매 스텝.
+      - "cache memory = dataset × (normalized + padded) — unsuitable for large datasets"
+    training_use: Do deterministic preprocessing once rather than every epoch; only the stochastic part per step.
   - id: alternating-flip-augmentation
     new: false
-    name: 무작위 뒤집기 대신 첫 에폭 무작위 후 홀수 에폭마다 전체 반전(교대 뒤집기)
+    name: Instead of random flips, random in the first epoch then flip everything on odd epochs (alternating flip)
     category: preprocessing-reduction
     bottlenecks: [sample-efficiency, preprocessing-cost]
     evidence:
@@ -79,10 +79,10 @@ techniques:
       if self.epoch % 2 == 1: images = images.flip(-1)
     effect: null
     pitfalls: []
-    training_use: 연속 두 에폭이 정확히 반대 방향을 보게 해 증강 다양성을 높이면서 난수·마스크 비용을 없앤다.
+    training_use: Two consecutive epochs see exactly opposite orientations, increasing augmentation diversity while removing RNG/mask cost.
   - id: patch-whitening-init
     new: false
-    name: 첫 conv 를 훈련 이미지 패치 공분산의 고유분해로 초기화(±고유벡터/√λ)하고 가중치 고정
+    name: Initialize the first conv from the eigendecomposition of training image patch covariance (±eigvec/√λ) and freeze the weights
     category: problem-structure
     bottlenecks: [sample-efficiency]
     evidence:
@@ -95,11 +95,11 @@ techniques:
       self.whiten.weight.data[:] = torch.cat((eigenvectors_scaled, -eigenvectors_scaled))
     effect: null
     pitfalls:
-      - "바이어스만 처음 3 에폭 학습 후 고정 — requires_grad 토글 대신 detach 인자로(재컴파일 회피)"
-    training_use: 입력 통계를 데이터에서 바로 계산해 첫 층 학습을 생략 — 관측 정규화/화이트닝을 학습 대신 분석으로.
+      - "only the bias trains for the first 3 epochs then freezes — via a detach argument instead of toggling requires_grad (avoids recompile)"
+    training_use: Compute input statistics directly from data and skip first-layer training — observation normalization/whitening by analysis instead of learning.
   - id: newton-schulz-orthogonalized-update
     new: false
-    name: conv 필터에 Muon(NS 3회) + 가중치 노름 재정규화, 나머지는 fused SGD
+    name: Muon (3 NS steps) + weight-norm renormalization on conv filters, fused SGD for the rest
     category: optimizer-design
     bottlenecks: [sample-efficiency]
     evidence:
@@ -108,13 +108,13 @@ techniques:
     excerpt: |
       p.data.mul_(len(p.data)**0.5 / p.data.norm()) # normalize the weight
       update = zeropower_via_newtonschulz5(g.reshape(len(g), -1)).view(g.shape)
-    effect: {claim: "94% 3.09s(컴파일판) → 2.59s", source: README.md, conditions: "A100"}
+    effect: {claim: "94% 3.09s (compiled version) → 2.59s", source: README.md, conditions: "A100"}
     pitfalls:
-      - "여기선 NS steps=3 — 작은 모델·짧은 학습에선 반복 수를 더 줄여도 됨"
-    training_use: 작은 CNN 정책망에도 conv 필터만 Muon.
+      - "NS steps=3 here — small models and short training can use even fewer iterations"
+    training_use: Muon only on conv filters even for small CNN policy nets.
   - id: channels-last-cudnn-benchmark
     new: false
-    name: channels_last + cudnn.benchmark + 모델 fp16(BN 만 fp32)
+    name: channels_last + cudnn.benchmark + fp16 model (only BN in fp32)
     category: memory-layout
     bottlenecks: [tensor-core-underuse, memory-bandwidth]
     evidence:
@@ -126,10 +126,10 @@ techniques:
           else: mod.half()
     effect: null
     pitfalls: []
-    training_use: conv 정책망을 NHWC fp16 으로.
+    training_use: Run conv policy nets as NHWC fp16.
   - id: precompile-workload
     new: false
-    name: max-autotune 컴파일 모델을 실행 간 재사용, 첫 실행은 가짜 라벨로 컴파일 워밍업
+    name: Reuse the max-autotune compiled model across runs; first run warms up compilation with fake labels
     category: jit-compilation
     bottlenecks: [recompilation, measurement-error]
     evidence:
@@ -141,11 +141,11 @@ techniques:
       accs = torch.tensor([main(run, model) for run in range(200)])
     effect: null
     pitfalls:
-      - "warmup 실행은 무작위 라벨 — 데이터 무관 컴파일 시간만 소모"
-    training_use: 반복 실험(시드 스윕·HPO)에서 컴파일은 한 번만.
+      - "warmup run uses random labels — only spends data-independent compile time"
+    training_use: Compile only once across repeated experiments (seed sweeps, HPO).
   - id: static-args-recompile-guard
     new: false
-    name: requires_grad 를 바꾸는 대신 bias 를 detach 하는 인자, 96판은 학습/고정 두 컴파일 모델을 두고 state_dict 로 전환
+    name: A bias-detach argument instead of changing requires_grad; the 96 version keeps two compiled models (training/frozen) and switches via state_dict
     category: jit-compilation
     bottlenecks: [recompilation]
     evidence:
@@ -157,10 +157,10 @@ techniques:
       x = F.conv2d(x, self.whiten.weight, b if whiten_bias_grad else b.detach())
     effect: null
     pitfalls: []
-    training_use: 학습 도중 일부 파라미터를 얼릴 때 그래프 재컴파일을 피한다.
+    training_use: Avoid graph recompilation when freezing some parameters mid-training.
   - id: proxy-model-hard-example-selection
     new: false
-    name: 작은 대리모델로 배치 손실 상위 절반만 골라 큰 모델 학습(대리모델은 4스텝에 1번만 역전파)
+    name: Train the big model only on the top half of batch loss chosen by a small proxy model (proxy backprops only every 4th step)
     category: preprocessing-reduction
     bottlenecks: [compute-bound, sample-efficiency]
     evidence:
@@ -172,13 +172,13 @@ techniques:
           loss = (loss1 * mask.float()).sum(); loss.backward(); optimizer.step()
       else:
           with torch.no_grad(): ... mask[loss1.argsort()[-512:]] = True
-    effect: {claim: "96% 34.7s(legacy) → 27.3s", source: README.md, conditions: "A100, 대리모델 폭 32/64/64 깊이 2"}
+    effect: {claim: "96% 34.7s (legacy) → 27.3s", source: README.md, conditions: "A100, proxy width 32/64/64 depth 2"}
     pitfalls:
-      - "마스크는 대리모델 실행에서 미리 만들어 큰 모델 학습 때 순서대로 소비 — 데이터 순서 시드가 같아야 함"
-    training_use: 리플레이 버퍼·데이터셋에서 싼 모델의 손실로 유익한 샘플만 큰 모델에 넣어 계산량 절감(우선순위 샘플링의 대리모델판).
+      - "masks are prebuilt in the proxy run and consumed in order during big-model training — data order seed must match"
+    training_use: Cut compute by feeding the big model only informative samples from replay buffers/datasets based on a cheap model's loss (proxy-model version of prioritized sampling).
   - id: measure-warmup-batch-sync
     new: false
-    name: CUDA 이벤트로 학습 구간만 측정, 평가·로깅은 타이머 밖
+    name: Measure only the training section with CUDA events; eval and logging outside the timer
     category: measurement
     bottlenecks: [measurement-error]
     evidence:
@@ -190,10 +190,10 @@ techniques:
           time_seconds += 1e-3 * starter.elapsed_time(ender)
     effect: null
     pitfalls: []
-    training_use: 학습 시간과 평가·로그 시간을 분리 보고.
+    training_use: Report training time separately from eval/log time.
   - id: n-trial-mean-accuracy-benchmark
     new: false
-    name: 목표 정확도는 n=200 실행 평균으로 주장, 코드 전체를 로그와 함께 저장
+    name: Target accuracy claimed as the mean over n=200 runs; full code saved with logs
     category: measurement
     bottlenecks: [measurement-error]
     evidence:
@@ -202,16 +202,16 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "단일 실행 정확도는 분산이 커서 0.1%p 비교 불가 — 평균·표준편차로"
-    training_use: 속도 레시피 비교 시 '같은 평균 목표 도달 시간'으로 판정(RL 은 시드 여러 개).
+      - "single-run accuracy variance is too high for 0.1 pp comparisons — use mean and std"
+    training_use: Judge speed recipes by 'time to reach the same mean target' (multiple seeds for RL).
 verification:
   - kind: other
     path: airbench94_muon.py
-    desc: 200회 반복 평균 정확도 94.01% 확인, 실행 코드 원문을 로그에 함께 저장(재현성)
+    desc: confirms 94.01% mean accuracy over 200 repeats, saves the run source code with the log (reproducibility)
 benchmark_method:
-  - "평가·컴파일 제외, CUDA 이벤트 합산, n=200 평균 정확도와 함께 보고. PFLOPs 도 같이 표기"
+  - "excludes eval and compile, sums CUDA events, reports with n=200 mean accuracy. Also states PFLOPs"
 anti_patterns: []
 notes:
-  - "TTA(뒤집기+1픽셀 이동 6뷰 가중 평균)는 평가 시간에만 — 학습 시간과 분리 측정"
-  - "BatchNorm 가중치 고정·모멘텀 0.4(=1-0.6), eps 1e-12, conv dirac 항등 초기화, 헤드 출력 /폭, label smoothing 0.2, lr 선형 감쇠→0"
-  - "tysam-code/hlb-CIFAR10 계보 — 그 저장소는 이 레시피로 대체되어 목록에서 제외"
+  - "TTA (weighted mean of 6 views with flip + 1-pixel shift) only at eval time — measured separately from training time"
+  - "BatchNorm weights frozen, momentum 0.4 (=1-0.6), eps 1e-12, conv dirac identity init, head output /width, label smoothing 0.2, lr linear decay→0"
+  - "tysam-code/hlb-CIFAR10 lineage — that repo is superseded by this recipe and excluded from the list"

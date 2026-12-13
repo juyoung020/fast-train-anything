@@ -4,22 +4,22 @@ commit: c2ad5b20c605086526a179d36901bfc41b52b44b
 analyzed: 2026-12-12
 domains: [dl-optimizer, llm-training]
 relevance: core
-summary: Muon을 16B MoE·5.7T 토큰 규모로 키운 Moonshot(Kimi) 기술 보고서와 예제. 핵심은 Muon에 decoupled weight decay 추가와 행렬 형상별 업데이트 RMS를 AdamW와 맞추는 0.2·sqrt(max(A,B)) 보정으로 AdamW 하이퍼파라미터를 그대로 재사용하는 것.
+summary: Moonshot (Kimi) technical report and example scaling Muon to a 16B MoE and 5.7T tokens. The key is adding decoupled weight decay to Muon and a 0.2·sqrt(max(A,B)) correction that matches per-shape update RMS to AdamW, so AdamW hyperparameters can be reused as is.
 speed_claims:
   - quote: "Muon achieves comparable performance to AdamW trained counterparts while requiring only approximately 52% of the training FLOPs."
     source: README.md
     hardware: unknown
     precision: bf16
-    scale: "스케일링 법칙 실험(compute-optimal), 최대 16B MoE"
-    step_definition: "같은 손실 도달에 필요한 학습 FLOPs"
+    scale: "Scaling-law experiments (compute-optimal), up to 16B MoE"
+    step_definition: "Training FLOPs needed to reach the same loss"
     value: 0.52
-    unit: "FLOPs 비율(AdamW=1)"
+    unit: "FLOPs ratio (AdamW=1)"
     normalized: null
-    caveats: ["저장소에는 분산 구현 코드가 없고 Megatron-LM PR 1428로 링크", "toy_train.py 는 단일 GPU 예제"]
+    caveats: ["The repo has no distributed implementation code and links to Megatron-LM PR 1428", "toy_train.py is a single-GPU example"]
 techniques:
   - id: update-rms-shape-scaling
     new: false
-    name: 행렬 업데이트 RMS를 AdamW 수준(0.2~0.4)으로 맞추는 형상별 lr 보정
+    name: Per-shape lr correction matching matrix update RMS to the AdamW level (0.2~0.4)
     category: optimizer-design
     bottlenecks: [developer-time, sample-efficiency]
     evidence:
@@ -29,14 +29,14 @@ techniques:
       A, B = param_shape[:2]
       adjusted_ratio = 0.2 * math.sqrt(max(A, B))
       adjusted_lr = lr * adjusted_ratio
-    effect: {claim: "AdamW 하이퍼파라미터(lr·wd)를 Muon에 그대로 재사용, 스케일링 법칙상 FLOPs 약 52%", source: README.md, conditions: "compute-optimal 학습"}
+    effect: {claim: "AdamW hyperparameters (lr, wd) reused as is for Muon, about 52% of FLOPs by scaling law", source: README.md, conditions: "compute-optimal training"}
     pitfalls:
-      - "직교 행렬의 RMS 는 1/sqrt(max(A,B)) 이므로 sqrt(max) 를 곱해 RMS≈0.2 로 맞춘 것 — KellerJordan 판(max(1,A/B)^0.5)과 lr 숫자 스케일이 완전히 다르다"
-      - "README 경고: 작은 배치·사전학습 모델 파인튜닝에선 잘 안 될 수 있음(미검증)"
-    training_use: 기존 AdamW 레시피를 가진 학습에서 Muon 으로 갈아탈 때 lr 재탐색 없이 같은 lr·wd 를 쓰게 한다.
+      - "The RMS of an orthogonal matrix is 1/sqrt(max(A,B)), so multiplying by sqrt(max) gives RMS≈0.2 - the lr scale is completely different from the KellerJordan version (max(1,A/B)^0.5)"
+      - "README warning: may not work well with small batches or when fine-tuning pretrained models (unverified)"
+    training_use: When switching an existing AdamW recipe to Muon, reuse the same lr and wd without re-tuning lr.
   - id: decoupled-weight-decay-matrix-optimizer
     new: false
-    name: 직교화 옵티마이저에도 decoupled weight decay(대규모 학습 안정성)
+    name: Decoupled weight decay for orthogonalizing optimizers too (large-scale training stability)
     category: optimizer-design
     bottlenecks: [numerical-drift]
     evidence:
@@ -47,11 +47,11 @@ techniques:
       p.data.add_(u, alpha=-adjusted_lr)
     effect: null
     pitfalls:
-      - "wd 는 보정 전 lr 로 곱하고 업데이트는 보정 후 lr — 둘을 섞으면 감쇠가 행렬 크기에 따라 달라짐"
-    training_use: 긴 학습에서 가중치·활성값 RMS 가 커져 bf16 범위를 벗어나는 것을 막는다(README 의 '대규모 확장 핵심 2가지' 중 하나).
+      - "wd is multiplied by the pre-correction lr while the update uses the post-correction lr - mixing them makes decay depend on matrix size"
+    training_use: Prevents weight/activation RMS from growing beyond the bf16 range in long training (one of the README's 'two keys to scaling up').
   - id: hybrid-optimizer-param-groups
     new: false
-    name: 파라미터 종류별 옵티마이저 분리(2D 은닉=Muon, embed·lm_head·1D=AdamW)
+    name: Optimizer split by parameter type (2D hidden = Muon, embed, lm_head, 1D = AdamW)
     category: optimizer-design
     bottlenecks: [sample-efficiency]
     evidence:
@@ -60,10 +60,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 이름 규칙(embed_tokens, lm_head)과 ndim 으로 자동 분류.
+    training_use: Classified automatically by name rules (embed_tokens, lm_head) and ndim.
   - id: newton-schulz-orthogonalized-update
     new: false
-    name: Newton-Schulz 5차 직교화를 torch.compile 로 융합
+    name: Fuse the degree-5 Newton-Schulz orthogonalization with torch.compile
     category: optimizer-design
     bottlenecks: [launch-overhead, compute-bound]
     evidence:
@@ -72,12 +72,12 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "@torch.compile 을 붙인 함수는 형상마다 재컴파일 — 행렬 형상 종류가 많으면 컴파일 시간 증가"
-    training_use: 원소 연산(스케일·덧셈)을 matmul 사이에 융합해 커널 수를 줄인다.
+      - "A function decorated with @torch.compile recompiles per shape - compile time grows with many distinct matrix shapes"
+    training_use: Fuse elementwise ops (scale, add) between matmuls to reduce kernel count.
 verification: []
 benchmark_method:
-  - "AdamW 강한 기준과 스케일링 법칙(여러 크기 compute-optimal) 비교 — 보고서 그림 1"
+  - "Comparison against a strong AdamW baseline and scaling laws (several compute-optimal sizes) - report Figure 1"
 anti_patterns: []
 notes:
-  - "분산 Muon(ZeRO-1 스타일: DP 그룹 안에서 기울기 gather → 전체 행렬 NS → 자기 조각만 보관)은 보고서·Megatron PR 1428 에 있고 이 저장소 코드에는 없다"
-  - "추정: toy_train 의 AdamW 백업은 bias correction 을 scale 로 묶어 한 번의 add_ 로 적용 — 원소 연산 수 절감"
+  - "Distributed Muon (ZeRO-1 style: gather gradients within the DP group, full-matrix NS, keep only own shard) is in the report and Megatron PR 1428, not in this repo's code"
+  - "Inferred: toy_train's AdamW fallback folds bias correction into the scale and applies it with a single add_ - fewer elementwise ops"

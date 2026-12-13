@@ -1,13 +1,13 @@
-# pytorch/helion — 타일 DSL + 차분 진화 자동 조정
+# pytorch/helion — a tile DSL + differential-evolution autotuning
 
-커밋 `17a8d6d2ddd6f2b34f2a4e3b7de4f5734609cad1`. README·autotuner 일부를 읽음. relevance core.
+Commit `17a8d6d2ddd6f2b34f2a4e3b7de4f5734609cad1`. Read the README and part of the autotuner. relevance core.
 
-## 기법
-1. **차분 진화 자동 조정** (`differential-evolution-autotune`) — 커널에서 설정 공간을 자동 도출(블록·루프순서·L2 그룹·언롤·워프특화·스테이지·다중버퍼·인덱싱 pointer/block_ptr/TensorDescriptor·PID 매핑).
-2. **의심 후보 재측정** (`rebenchmark-suspicious-finalists`) — 상위 8개만 격리 프로세스에서 다시 측정.
-3. **L2 그룹 타일 순서** (`l2-tile-rasterization-swizzle`, 기존).
+## Techniques
+1. **Differential-evolution autotuning** (`differential-evolution-autotune`): the configuration space is derived automatically from the kernel (blocks, loop order, L2 grouping, unrolling, warp specialization, stages, multi-buffering, indexing pointer/block_ptr/TensorDescriptor, PID mapping).
+2. **Re-measuring suspect candidates** (`rebenchmark-suspicious-finalists`): only the top 8 are measured again in an isolated process.
+3. **L2 group tile order** (`l2-tile-rasterization-swizzle`, existing).
 
-## 출처
+## Sources
 - https://github.com/pytorch/helion/blob/17a8d6d2ddd6f2b34f2a4e3b7de4f5734609cad1/README.md
 - https://github.com/pytorch/helion/blob/17a8d6d2ddd6f2b34f2a4e3b7de4f5734609cad1/helion/autotuner/differential_evolution.py
 - https://github.com/pytorch/helion/blob/17a8d6d2ddd6f2b34f2a4e3b7de4f5734609cad1/helion/autotuner/base_search.py

@@ -4,12 +4,12 @@ commit: a863f8b6b3d8347e71b9265e4ab07489136cda88
 analyzed: 2026-12-12
 domains: [distributed-training, llm-training]
 relevance: core
-summary: "Meta의 스텝 단위 장애 허용 라이브러리. Rust 라이트하우스가 복제 그룹 쿼럼을 매 스텝 정하고, 고장 난 그룹만 빼고 학습을 계속하며 새 그룹은 살아 있는 피어에서 체크포인트를 받아 복구한다. FT-DDP/HSDP, LocalSGD, (Streaming) DiLoCo, FP8 양자화 reduce-scatter 포함."
+summary: "Meta's per-step fault-tolerance library. A Rust lighthouse decides the replica-group quorum every step, training continues with only the failed group removed, and a new group recovers by receiving a checkpoint from a live peer. Includes FT-DDP/HSDP, LocalSGD, (Streaming) DiLoCo and FP8-quantized reduce-scatter."
 speed_claims: []
 techniques:
   - id: per-step-fault-tolerant-quorum
     new: false
-    name: 매 스텝 쿼럼(라이트하우스 하트비트)으로 복제 그룹 구성을 바꾸고, 쿼럼 계산은 정방향과 겹쳐 비동기로
+    name: Change the replica-group composition every step through the quorum (lighthouse heartbeat), with the quorum computation overlapped asynchronously with the forward pass
     category: multi-device
     bottlenecks: [straggler, gpu-idle, host-sync]
     evidence:
@@ -21,11 +21,11 @@ techniques:
       use_async_quorum: whether to run the quorum asynchronously during the forward pass
       self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="async_quorum")
     effect: null
-    pitfalls: ["복제 차원(DDP/HSDP의 replicate 축)에서만 장애 허용, 샤드 축 안의 고장은 그 그룹 전체가 빠진다", "should_commit 투표가 모두 성공해야 optimizer.step 적용 — 실패 스텝은 버림"]
-    training_use: "수백 GPU 이상에서 한 노드 고장 때 전체 재시작(체크포인트 로드) 대신 그 그룹만 빼고 다음 스텝 계속."
+    pitfalls: ["Fault tolerance only along the replica dimension (the replicate axis of DDP/HSDP); a failure inside the shard axis removes that whole group", "optimizer.step is applied only if all should_commit votes succeed - a failed step is discarded"]
+    training_use: "At hundreds of GPUs or more, when one node fails, drop only that group and continue to the next step instead of a full restart (checkpoint load)."
   - id: in-memory-replica-recovery
     new: false
-    name: 새로 합류·복구하는 그룹이 디스크 체크포인트 대신 살아 있는 피어에게서 HTTP/ProcessGroup 으로 상태를 직접 받음(별도 recovery 스트림)
+    name: A newly joining/recovering group receives state directly from a live peer over HTTP/ProcessGroup instead of a disk checkpoint (separate recovery stream)
     category: data-pipeline
     bottlenecks: [gpu-idle, serialization]
     evidence:
@@ -37,11 +37,11 @@ techniques:
         symbol: "_recovery_stream / allow_heal"
     excerpt: null
     effect: null
-    pitfalls: ["치유 중인 스텝의 기울기는 평균에 넣지 않도록 participating 수를 다시 계산"]
-    training_use: "스팟/선점 인스턴스 학습에서 재합류 시간을 체크포인트 로드 시간보다 줄인다."
+    pitfalls: ["Recompute the participating count so the gradients of a healing step are not included in the average"]
+    training_use: "In spot/preemptible-instance training, make rejoin time shorter than checkpoint load time."
   - id: streaming-diloco-fragment-sync
     new: false
-    name: 모델을 조각으로 나눠 조각마다 다른 오프셋에 바깥(outer) 동기화, 동기화는 별도 스트림에서 sync_delay 스텝만큼 늦게 적용해 계산과 겹침
+    name: Split the model into fragments, do the outer synchronization at a different offset per fragment, and apply the sync on a separate stream delayed by sync_delay steps to overlap with compute
     category: communication-overlap
     bottlenecks: [communication, network-bandwidth]
     evidence:
@@ -52,11 +52,11 @@ techniques:
           raise ValueError("Fragment must be synced once before `sync_every` steps")
       self._stream = torch.cuda.Stream() ...  # Recorded on `_stream` to wait for allreduce to finish
     effect: null
-    pitfalls: ["sync_delay 동안 오래된 의사-기울기를 적용 — fragment_update_alpha 로 섞는다"]
-    training_use: "느린 노드 간 망(데이터센터 간)에서 전체 동기 DDP 대신 H 스텝마다 조각별 평균."
+    pitfalls: ["Stale pseudo-gradients are applied during sync_delay - mixed in with fragment_update_alpha"]
+    training_use: "On slow inter-node networks (between datacenters), average per fragment every H steps instead of fully synchronous DDP."
   - id: low-precision-communication
     new: false
-    name: FP8 양자화 reduce-scatter — 행 단위 스케일로 FP8(또는 int8) 양자화 → all-to-all → 받은 쪽에서 FP32로 풀어 합산 → 원래 정밀도로
+    name: FP8-quantized reduce-scatter - quantize to FP8 (or int8) with per-row scales -> all-to-all -> dequantize to FP32 on the receiver and sum -> back to the original precision
     category: communication-overlap
     bottlenecks: [communication, network-bandwidth]
     evidence:
@@ -68,16 +68,16 @@ techniques:
       1. Quantize ... 2. Distribute chunks of quantized tensors to all ranks using all-to-all
       3. Reduce chunks locally in higher precision after dequantization
     effect: null
-    pitfalls: ["SM90 미만은 FP8 대신 int8(최대 127)로 대체", "AVG·SUM 만 지원"]
-    training_use: "DiLoCo 바깥 동기화처럼 드문 대용량 평균의 전송량을 1/4로."
+    pitfalls: ["Below SM90, int8 (max 127) replaces FP8", "Only AVG and SUM are supported"]
+    training_use: "Cut the transfer volume of rare large averages, such as DiLoCo outer sync, to 1/4."
 verification:
   - kind: unit
     path: torchft/local_sgd_integ_test.py
-    desc: 복제 그룹을 일부러 죽였다 살리며 DiLoCo/LocalSGD 결과 일관성 확인
+    desc: Deliberately kill and revive replica groups to check DiLoCo/LocalSGD result consistency
 benchmark_method:
-  - "checkpointing/*_bench.py 로 HTTP 대 PG 전송 대역폭을 따로 잰다"
+  - "checkpointing/*_bench.py measure HTTP vs PG transfer bandwidth separately"
 anti_patterns:
-  - desc: "고장 한 번에 전체 작업 재시작 — 큰 클러스터에서는 하루 수회 고장이 나므로(Llama 3 54일 419회) 재시작 비용이 누적"
+  - desc: "Restarting the whole job on a single failure - large clusters fail several times a day (Llama 3 419 times in 54 days), so restart cost accumulates"
     evidence: README.md
 notes:
-  - "examples/slurm/punisher.py 로 무작위 프로세스를 죽여 장애 허용을 시험한다."
+  - "examples/slurm/punisher.py kills random processes to test fault tolerance."

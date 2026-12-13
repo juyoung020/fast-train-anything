@@ -1,17 +1,19 @@
-# Gibbs 최소화를 원소 라그랑주 승수로 축약한 Newton(로그 변수·이완·대칭 linsolve)으로 풀이 (`reduced-newton-gibbs-minimization`)
+# Solve Gibbs minimization by Newton reduced to element Lagrange multipliers (log variables, relaxation, symmetric linsolve) (`reduced-newton-gibbs-minimization`)
 
-- 분류: `gradient-based`
-- 병목: `ill-conditioning`, `iteration-count`
-- 사용 저장소: 1개
+- Category: `gradient-based`
+- Bottleneck: `ill-conditioning`, `iteration-count`
+- Repositories: 1
 
-## 사례
+Also known as: Solve Gibbs minimization with a Newton method reduced to element Lagrange multipliers (log variables, relaxation, symmetric linsolve)
+
+## Cases
 
 ### [CombustionToolbox/combustion_toolbox](../../analyses/CombustionToolbox__combustion_toolbox.md)
 
-- 근거: [+combustiontoolbox/+equilibrium/@EquilibriumSolver/equilibriumGibbs.m · equilibriumGibbs/equilibriumLoop](https://github.com/CombustionToolbox/combustion_toolbox/blob/fe1c1c68db50fbd5788c0d860366ce9357889685/+combustiontoolbox/+equilibrium/@EquilibriumSolver/equilibriumGibbs.m)
-- 학습에 쓰는 법: 희소 제약 최적화(질량 보존·원소 균형)를 축약 계로 풀어 행렬 크기를 원소 수로 줄인다
-- 함정: NaN/Inf 해가 나오면 이온 제거·초기 종 집합 복원 후 재시도(최대 3회)
-- 함정: 응축상은 슬랙 변수(tau)와 별도 루프로 판정
+- Evidence: [+combustiontoolbox/+equilibrium/@EquilibriumSolver/equilibriumGibbs.m · equilibriumGibbs/equilibriumLoop](https://github.com/CombustionToolbox/combustion_toolbox/blob/fe1c1c68db50fbd5788c0d860366ce9357889685/+combustiontoolbox/+equilibrium/@EquilibriumSolver/equilibriumGibbs.m)
+- Use in training: Solve sparse constrained optimization (mass conservation, element balance) in a reduced system, shrinking the matrix to the number of elements
+- Pitfalls: On NaN/Inf solutions, remove ions, restore the initial species set and retry (up to 3 times)
+- Pitfalls: Condensed phases are handled with a slack variable (tau) and a separate loop
 
 ```
 J = update_matrix_J(A0_T, J22, N, NP, indexGas, indexCondensed, NS - NG, psi_j);

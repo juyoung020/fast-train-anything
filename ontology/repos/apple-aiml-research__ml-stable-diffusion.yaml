@@ -4,22 +4,22 @@ commit: ea2805dc1945be20561c77e5f6d1d9a5a637cda2
 analyzed: 2026-12-12
 domains: [edge-deploy, quantization]
 relevance: partial
-summary: Stable Diffusion을 Core ML로 변환해 iPhone·Mac ANE에서 돌리는 파이프라인. 쿼리 축을 512 단위로 쪼개는 SPLIT_EINSUM_V2 어텐션, 가중치 크기로 그래프를 반 나누는 청크, k-means 팔레트화(1/2/4/6/8비트)와 층별 PSNR 민감도로 비트를 정하는 Mixed-Bit Palettization이 핵심.
+summary: Pipeline converting Stable Diffusion to Core ML to run on iPhone/Mac ANE. Key - SPLIT_EINSUM_V2 attention splitting the query axis into 512 chunks, chunking that halves the graph by weight size, and Mixed-Bit Palettization choosing bits via k-means palettization (1/2/4/6/8-bit) and per-layer PSNR sensitivity.
 speed_claims:
   - quote: "iPhone 14 Pro Max | CPU_AND_NE | SPLIT_EINSUM_V2 | 7.9 | 2.69"
     source: README.md
     hardware: iPhone 14 Pro Max (iOS 17 beta)
     precision: mixed
-    scale: stable-diffusion-2-1-base 512x512, 6비트 팔레트 가중치
-    step_definition: 디노이징 반복 1회
+    scale: stable-diffusion-2-1-base 512x512, 6-bit palettized weights
+    step_definition: one denoising iteration
     value: 2.69
     unit: iter/s
     normalized: null
-    caveats: ["iOS 17.0 공개 베타(2023-08) 측정", "종단 지연 7.9 s"]
+    caveats: ["measured on iOS 17.0 public beta (2023-08)", "end-to-end latency 7.9 s"]
 techniques:
   - id: per-head-attention-chunking
     new: false
-    name: 헤드별 + 쿼리 시퀀스 512 단위 청크 어텐션(SPLIT_EINSUM_V2), 짧으면 v1로 폴백
+    name: Per-head + query-sequence 512-chunk attention (SPLIT_EINSUM_V2), falls back to v1 when short
     category: memory-saving
     bottlenecks: [memory-capacity, cache-miss]
     evidence:
@@ -34,11 +34,11 @@ techniques:
                       for h_q in mh_q]
     effect: null
     pitfalls:
-      - GPU에선 약간 느림(docstring "Marginally slower on GPU") — 장치별 어텐션 구현 선택 필요
-    training_use: 어텐션 중간 행렬(S x S)이 가속기 SRAM을 넘으면 쿼리 축 청크로 나눠 계산
+      - Slightly slower on GPU (docstring "Marginally slower on GPU"); attention implementation must be chosen per device
+    training_use: When the attention intermediate matrix (S x S) exceeds accelerator SRAM, compute in query-axis chunks
   - id: exp2-softmax-decomposition
     new: false
-    name: softmax를 max 감산 → x/ln2 → exp2 → 합 역수 곱으로 분해(가속기 기본 연산에 맞춤)
+    name: Decompose softmax into max subtraction -> x/ln2 -> exp2 -> multiply by reciprocal of sum (matching accelerator primitive ops)
     category: precision
     bottlenecks: [instruction-throughput, numerical-drift]
     evidence:
@@ -53,11 +53,11 @@ techniques:
       return exp_act * exp_sum_inv
     effect: null
     pitfalls:
-      - 기본값 SPLIT_SOFTMAX=False — 장치에서 이득을 확인한 뒤 켬
-    training_use: 커스텀 커널의 softmax는 exp2 + 역수 곱(나눗셈 대신)으로 쓰고 max 감산으로 FP16 오버플로 방지
+      - Default SPLIT_SOFTMAX=False; enable after confirming gain on device
+    training_use: In custom kernels write softmax as exp2 + reciprocal multiply (instead of division) and prevent FP16 overflow with max subtraction
   - id: weight-palettization-lut
     new: false
-    name: 가중치를 k-means 팔레트(LUT) + nbit 인덱스로 압축, 그룹별 팔레트 지원
+    name: Compress weights to a k-means palette (LUT) + nbit indices, with per-group palettes
     category: quantization
     bottlenecks: [memory-capacity, memory-bandwidth]
     evidence:
@@ -66,17 +66,17 @@ techniques:
     excerpt: |
       lut, indices = _get_kmeans_lookup_table_and_weight(nbits, val)
       module.weight.data = torch.from_numpy(lut[indices]).reshape(val.shape).to(dtype)
-      # out_ngroups > 1 이면 출력 채널 그룹마다 별도 LUT
+      # if out_ngroups > 1, separate LUT per output-channel group
     effect:
-      claim: "압축 가중치는 메모리에서 더 빨리 읽혀 대역폭 병목 층의 지연을 줄인다(iOS 17 JIT 해제)"
+      claim: "Compressed weights are read faster from memory, cutting latency of bandwidth-bound layers (iOS 17 JIT decompression)"
       source: README.md
-      conditions: ANE, iOS 17/macOS 14, 런타임 just-in-time 해제
+      conditions: ANE, iOS 17/macOS 14, runtime just-in-time decompression
     pitfalls:
-      - 6비트 미만은 미세조정 또는 MBP 필요(README 권고 최소 6비트)
-    training_use: 배포 정책 가중치를 팔레트로 압축해 메모리 대역폭 병목 층을 빠르게
+      - Below 6 bits needs fine-tuning or MBP (README recommends at least 6 bits)
+    training_use: Palettize deployed policy weights to speed up memory-bandwidth-bound layers
   - id: sensitivity-mixed-bit-recipe
     new: false
-    name: 층별 단독 압축 시 종단 PSNR을 측정해 임계값을 넘는 가장 낮은 비트를 고르는 혼합 비트 레시피
+    name: Mixed-bit recipe measuring end-to-end PSNR when compressing each layer alone, choosing the lowest bit width above threshold
     category: quantization
     bottlenecks: [memory-capacity, correctness-risk]
     evidence:
@@ -90,16 +90,16 @@ techniques:
               achieved_nbits = nbits
               break
     effect:
-      claim: "SDXL Unet 4.04비트 혼합 팔레트"
+      claim: "SDXL Unet 4.04-bit mixed palette"
       source: README.md
-      conditions: 공개 레시피 기준
+      conditions: per public recipe
     pitfalls:
-      - 층 단독 영향 합이 누적 영향과 다를 수 있음 — 누적 곡선(cumulative)으로 재확인
-      - 같은 시드·프롬프트로 PSNR을 재야 비교 가능
-    training_use: 정책·가치망 양자화 비트를 층별 민감도(같은 입력에서 행동·가치 차이)로 자동 결정
+      - Sum of per-layer effects can differ from cumulative effect; recheck with the cumulative curve
+      - PSNR must be measured with the same seed and prompt to be comparable
+    training_use: Automatically choose quantization bits for policy/value nets by per-layer sensitivity (action/value differences on the same inputs)
   - id: weight-size-bisect-chunking
     new: false
-    name: 누적 가중치 크기로 그래프를 반 나눠 두 모델로 분할, 경계에 fp32 캐스트·출력 대조
+    name: Split the graph in half by cumulative weight size into two models, with fp32 casts and output checks at the boundary
     category: memory-saving
     bottlenecks: [memory-capacity]
     evidence:
@@ -110,15 +110,15 @@ techniques:
       if (cumulative_size_in_mb > half_size and not op.op_type.startswith("const") ...
     effect: null
     pitfalls:
-      - 분할 후 두 청크를 이은 출력이 원 모델과 같은지 PSNR로 검사
-    training_use: 장치 메모리 한도를 넘는 모델은 가중치 크기 기준으로 나눠 순차 로드
+      - After splitting, check via PSNR that the chained output of both chunks matches the original model
+    training_use: Models exceeding device memory are split by weight size and loaded sequentially
 verification:
   - kind: reference-parity
     path: tests/test_stable_diffusion.py
-    desc: PyTorch 원본과 Core ML 변환 출력 PSNR 비교, 청크 분할도 원 모델 대비 검증
+    desc: Compare PSNR of PyTorch original vs Core ML converted outputs; chunk splits also validated against the original model
 benchmark_method:
-  - Diffusers 앱 benchmark 브랜치로 종단 지연·iter/s 측정, reduceMemory(JIT 로드·해제) 사용 여부 표시
+  - End-to-end latency and iter/s measured with the Diffusers app benchmark branch, noting whether reduceMemory (JIT load/unload) is used
 anti_patterns:
-  - desc: reduceMemory 옵션은 모델을 매번 로드·해제해 종단 지연이 최대 2초 늘어남
+  - desc: reduceMemory option loads/unloads models each time, adding up to 2 s of end-to-end latency
     evidence: README.md
 notes: []

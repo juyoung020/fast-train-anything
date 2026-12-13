@@ -1,16 +1,18 @@
-# 여러 텐서 주소·크기를 커널 인자 구조체에 담아(깊이별 최대 110/64/48/36/30개) 하나의 런치로 옵티마이저를 모든 텐서에 적용 (`multi-tensor-apply`)
+# Pack many tensor addresses/sizes into a kernel-arg struct (max 110/64/48/36/30 per depth) to apply the optimizer to all tensors in one launch (`multi-tensor-apply`)
 
-- 분류: `launch-sync`
-- 병목: `launch-overhead`
-- 사용 저장소: 1개
+- Category: `launch-sync`
+- Bottleneck: `launch-overhead`
+- Repositories: 1
 
-## 사례
+Also known as: Pack many tensor addresses/sizes into a kernel-argument struct (max 110/64/48/36/30 per depth) and apply the optimizer to all tensors in one launch
+
+## Cases
 
 ### [deepspeedai/DeepSpeed](../../analyses/deepspeedai__DeepSpeed.md)
 
-- 근거: [csrc/adam/multi_tensor_apply.cuh · TensorListMetadata / depth_to_max_tensors / multi_tensor_apply_kernel](https://github.com/deepspeedai/DeepSpeed/blob/6f3c014ccf6c627cd5df7e959a13aeaccbc5e833/csrc/adam/multi_tensor_apply.cuh)
-- 학습에 쓰는 법: 파라미터 텐서가 수백 개인 모델의 옵티마이저는 텐서별 커널 대신 multi-tensor 런치.
-- 함정: 커널 인자 4KB 한도 때문에 텐서 수가 깊이별로 제한 — 넘으면 여러 런치.
+- Evidence: [csrc/adam/multi_tensor_apply.cuh · TensorListMetadata / depth_to_max_tensors / multi_tensor_apply_kernel](https://github.com/deepspeedai/DeepSpeed/blob/6f3c014ccf6c627cd5df7e959a13aeaccbc5e833/csrc/adam/multi_tensor_apply.cuh)
+- Use in training: For models with hundreds of parameter tensors, use multi-tensor launches for the optimizer instead of per-tensor kernels.
+- Pitfalls: The 4KB kernel-argument limit caps tensors per depth; beyond that, multiple launches.
 
 ```
 constexpr int depth_to_max_tensors[5] = {110, 64, 48, 36, 30};

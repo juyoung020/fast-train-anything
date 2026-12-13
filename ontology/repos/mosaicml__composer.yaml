@@ -4,22 +4,22 @@ commit: 6405188805a0054b4551ec49e4919c54c971d0e8
 analyzed: 2026-12-12
 domains: [ml-framework, llm-training]
 relevance: core
-summary: "MosaicML(Databricks) 학습 프레임워크(보관됨). '알고리즘' 모음으로 필요한 스텝 수·스텝당 비용을 줄임 — 시퀀스 길이 워밍업 ~1.5배, 선택적 역전파, 점진적 해상도, 저정밀 LayerNorm, OOM 시 자동 마이크로배치 축소. 효과 없던 것(층 동결)도 솔직히 기록."
+summary: "MosaicML (Databricks) training framework (archived). A collection of 'algorithms' that cut the needed step count and per-step cost - sequence-length warmup ~1.5x, selective backprop, progressive resizing, low-precision LayerNorm, and automatic microbatch shrinking on OOM. It also candidly records what did not work (layer freezing)."
 speed_claims:
   - quote: "Sequence Length Warmup is able to reduce the training time of GPT-style models by ~1.5x while still achieving the same loss"
     source: composer/algorithms/seq_length_warmup/README.md
     hardware: unknown
     precision: unknown
     scale: "GPT-2 125M"
-    step_definition: "같은 손실 도달 시간"
+    step_definition: "Time to the same loss"
     value: 1.5
     unit: x speedup
     normalized: null
-    caveats: ["duration=0.3 일 때"]
+    caveats: ["at duration=0.3"]
 techniques:
   - id: batch-seqlen-schedule
     new: false
-    name: 시퀀스 길이 워밍업 — 처음 30% 동안 길이를 선형 증가(8의 배수 유지)
+    name: Sequence-length warmup - increase length linearly during the first 30% (kept a multiple of 8)
     category: scheduling-batching
     bottlenecks: [sample-efficiency, compute-bound]
     evidence:
@@ -28,10 +28,10 @@ techniques:
     excerpt: null
     effect: {claim: "~1.5x", source: composer/algorithms/seq_length_warmup/README.md, conditions: "GPT-2 125M"}
     pitfalls: []
-    training_use: "LLM 초반을 짧은 시퀀스로 싸게."
+    training_use: "Make the early LLM phase cheap with short sequences."
   - id: loss-based-selective-backprop
     new: false
-    name: 선택적 역전파 — 정방향 손실 상위 keep(0.5) 비율 예제만 역전파, 학습 50~90% 구간에만
+    name: Selective backprop - backprop only the examples in the top keep (0.5) fraction by forward loss, only during 50-90% of training
     category: training-loop
     bottlenecks: [compute-bound, sample-efficiency]
     evidence:
@@ -39,11 +39,11 @@ techniques:
         symbol: select_using_loss
     excerpt: null
     effect: null
-    pitfalls: ["선택용 정방향이 추가 비용 — scale_factor 로 입력을 줄여 싸게"]
-    training_use: "쉬운 샘플의 역전파를 건너뜀."
+    pitfalls: ["The selection forward pass costs extra - make it cheap by shrinking the input with scale_factor"]
+    training_use: "Skip backprop for easy samples."
   - id: progressive-input-resizing
     new: false
-    name: "점진적 해상도 — 0.5배 크기로 시작, 마지막 20%는 원래 크기(4의 배수)"
+    name: "Progressive resizing - start at 0.5x size and use the original size for the last 20% (multiple of 4)"
     category: scheduling-batching
     bottlenecks: [compute-bound]
     evidence:
@@ -52,10 +52,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: "비전·관측 이미지 학습 초반 비용 절감."
+    training_use: "Cut early-phase cost when training on vision and observation images."
   - id: oom-adaptive-microbatch
     new: false
-    name: device_train_microbatch_size='auto' — CUDA OOM 을 잡아 마이크로배치를 반으로 줄여 같은 스텝 재실행, 다른 랭크 OOM 도 동기화
+    name: device_train_microbatch_size='auto' - catch a CUDA OOM, halve the microbatch and rerun the same step, with OOM on other ranks also synchronized
     category: memory-saving
     bottlenecks: [memory-capacity, developer-time]
     evidence:
@@ -63,11 +63,11 @@ techniques:
         symbol: "_is_cuda_oom / _adjust_device_train_microbatch_size"
     excerpt: null
     effect: null
-    pitfalls: ["FSDP 와 함께면 동기화 훅 재등록 필요(_readd_fsdp_sync_hooks)"]
-    training_use: "GPU 별로 최대 마이크로배치를 자동으로 찾는다."
+    pitfalls: ["With FSDP the synchronization hooks must be re-registered (_readd_fsdp_sync_hooks)"]
+    training_use: "Automatically find the maximum microbatch per GPU."
   - id: amp-dtype-per-device
     new: false
-    name: 저정밀 LayerNorm — autocast 끄고 입력을 bf16/fp16 로 내려 LayerNorm 실행(융합 커널과 같은 처리량)
+    name: Low-precision LayerNorm - turn off autocast and lower the input to bf16/fp16 to run LayerNorm (same throughput as the fused kernel)
     category: precision
     bottlenecks: [memory-bandwidth]
     evidence:
@@ -75,11 +75,11 @@ techniques:
         symbol: LPLayerNorm
     excerpt: null
     effect: null
-    pitfalls: ["드물게 손실 스파이크"]
-    training_use: "autocast 가 fp32 로 올리는 정규화를 저정밀로."
+    pitfalls: ["Rare loss spikes"]
+    training_use: "Run normalization in low precision where autocast would upcast it to fp32."
 verification: []
 benchmark_method: []
 anti_patterns:
-  - desc: "층 동결 — 처리량 ~5% 늘지만 정확도 0.5-1% 하락, 파레토 개선 없음"
+  - desc: "Layer freezing - throughput up ~5% but accuracy down 0.5-1%, no Pareto improvement"
     evidence: composer/algorithms/layer_freezing/README.md
-notes: ["저장소 보관(archived) 상태."]
+notes: ["Repository is archived."]

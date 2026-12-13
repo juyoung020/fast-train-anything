@@ -4,12 +4,12 @@ commit: 5d80bd5006828c967cc8d3425e29a9b3a3385608
 analyzed: 2026-12-12
 domains: [aircraft-design, aerodynamics, trajectory-optimization, surrogate-uq, math-optimization]
 relevance: partial
-summary: SUAVE 계열 항공기 설계·해석·최적화 코드. 임무 구간을 체비쇼프 의사스펙트럼으로 이산화해 SLSQP/fsolve 로 한 번에 풀고, 비싼 VLM 공력은 받음각×마하 격자로 미리 계산한 선형 보간 대리모델로 바꾼다.
+summary: SUAVE-family aircraft design/analysis/optimization code. Discretizes mission segments with Chebyshev pseudospectral collocation and solves them at once with SLSQP/fsolve; expensive VLM aerodynamics is replaced by a linear-interpolation surrogate precomputed on an angle-of-attack x Mach grid.
 speed_claims: []
 techniques:
   - id: pseudospectral-mission-discretization
     new: false
-    name: 체비쇼프 미분·적분 행렬로 구간 전체를 대수 방정식화
+    name: Turn a whole segment into algebraic equations with Chebyshev differentiation/integration matrices
     category: problem-structure
     bottlenecks: [iteration-count, algorithmic-complexity]
     evidence:
@@ -25,11 +25,11 @@ techniques:
           I = np.linalg.inv(D[1:,1:]);
     effect: null
     pitfalls:
-      - 기본 제어점 16개, 고정 차수 — 구간이 길거나 불연속이면 차수를 키워야 함
-    training_use: 궤적·임무 단위 기준해(시연 데이터, 보상 기준선)를 시간 적분 대신 행렬곱 D·f, I·f 로 한 번에 푸는 방식
+      - Default 16 control points, fixed order — long or discontinuous segments need higher order
+    training_use: Solve trajectory/mission-level reference solutions (demo data, reward baselines) at once with matrix products D*f, I*f instead of time integration
   - id: algo-selection-optimize-vs-rootfind
     new: false
-    name: 정방계면 fsolve, 아니면 SLSQP 로 임무 풀이 선택
+    name: Choose mission solver - fsolve if the system is square, otherwise SLSQP
     category: algo-selection
     bottlenecks: [iteration-count]
     evidence:
@@ -43,12 +43,12 @@ techniques:
           unknowns,infodict,ier,error_message = scipy.optimize.fsolve(iterate_root_finder, ...)
     effect: null
     pitfalls:
-      - 기본값이 optimize(SLSQP)+energy 목적 — 정방계면 fsolve 가 더 쌀 수 있음(추정)
-      - 풀이 중 sys.stdout 을 devnull 로 바꿈 — 예외 시 복구 안 됨
-    training_use: 잔차=미지수 개수면 근 찾기, 여유 자유도가 있으면 목적 최소화로 나누어 문제 구조에 맞는 풀이기를 고른다
+      - Default is optimize (SLSQP) + energy objective — fsolve may be cheaper for square systems (estimate)
+      - Redirects sys.stdout to devnull during solve — not restored on exception
+    training_use: Use root finding when residuals equal unknowns and objective minimization when there are spare degrees of freedom, matching the solver to problem structure
   - id: decision-variable-scaling
     new: false
-    name: 초기값 자릿수(10^ceil(log10|x0|))로 미지수 스케일
+    name: Scale unknowns by the order of magnitude of the initial guess (10^ceil(log10|x0|))
     category: problem-structure
     bottlenecks: [ill-conditioning]
     evidence:
@@ -60,11 +60,11 @@ techniques:
       scale  = 10 ** (factor)
     effect: null
     pitfalls:
-      - 초기값이 0 이면 스케일 1, 부호·물리 의미 무시
-    training_use: 물리 기준값을 모를 때 쓰는 값싼 대체 정규화
+      - Initial value 0 gives scale 1; ignores sign and physical meaning
+    training_use: Cheap fallback normalization when physical reference values are unknown
   - id: objective-memo-cache
     new: false
-    name: 입력이 같으면 Nexus 재평가 생략
+    name: Skip Nexus re-evaluation when inputs are unchanged
     category: memory-layout
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -79,11 +79,11 @@ techniques:
           self._really_evaluate()
     effect: null
     pitfalls:
-      - 매 평가마다 입력 표 전체를 deepcopy
-    training_use: 목적·부등식·등식 제약을 따로 묻는 최적화기에서 같은 설계점의 임무 해석을 한 번만 돌린다
+      - Deepcopies the entire input table on every evaluation
+    training_use: In optimizers that query objective, inequality and equality constraints separately, run mission analysis only once per design point
   - id: offline-grid-surrogate
     new: false
-    name: 비싼 해석을 격자에서 미리 돌려 보간 대리모델로 대체
+    name: Run expensive analysis on a grid ahead of time and replace it with an interpolation surrogate
     category: model-reduction
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -101,13 +101,13 @@ techniques:
                                    method='linear', bounds_error=False, fill_value=None)
     effect: null
     pitfalls:
-      - 격자가 받음각 7개 x 마하 11개로 성김, 아음속·초음속을 따로 학습하고 천음속은 따로 이어 붙임
-      - fill_value=None 이라 격자 밖은 선형 외삽
-      - 대리모델·와류 분포를 이전 구간 것과 공유해 구간마다 재학습하지 않음
-    training_use: 공력·추진 같은 비싼 하위 모델을 학습 전 한 번 격자로 표로 만들어 환경 스텝에서는 조회만 한다
+      - Grid is coarse at 7 AoA x 11 Mach; subsonic and supersonic are fitted separately and transonic is stitched separately
+      - fill_value=None, so linear extrapolation outside the grid
+      - Surrogate and vortex distribution are shared with the previous segment instead of retraining per segment
+    training_use: Tabulate expensive submodels such as aerodynamics/propulsion on a grid once before training, so env steps only do lookups
   - id: batched-sweep-single-call
     new: false
-    name: 격자 전체 조건을 한 배열로 쌓아 해석 한 번에 평가
+    name: Stack all grid conditions into one array and evaluate in a single analysis
     category: vectorization
     bottlenecks: [python-overhead]
     evidence:
@@ -121,11 +121,11 @@ techniques:
       # induced velocity: U = np.zeros((n_mach, shape[1], shape[2]), dtype=np.float32)
     effect: null
     pitfalls:
-      - (n_mach, 패널, 패널) 3차원 배열이라 패널 수 제곱 x 조건 수 메모리
-    training_use: 파이썬 루프 대신 조건 축을 첫 차원으로 쌓아 NumPy 브로드캐스팅 한 번으로 표를 만든다
+      - 3D array (n_mach, panels, panels), so memory is panels squared x number of conditions
+    training_use: Instead of Python loops, stack the condition axis as the first dim and build the table with one NumPy broadcast
   - id: fp32-default
     new: false
-    name: VLM 패널 좌표·유도속도를 float32 로
+    name: VLM panel coordinates and induced velocities in float32
     category: precision
     bottlenecks: [memory-capacity, memory-bandwidth]
     evidence:
@@ -139,11 +139,11 @@ techniques:
       mach = np.array(mach,dtype=np.float32)
     effect: null
     pitfalls:
-      - float16 도 선택 가능하다고 적혀 있으나 정확도 검증 근거는 없음
-    training_use: 대형 영향계수 행렬은 FP32 로 메모리를 절반으로 줄이고 최종 계수만 검증 데이터와 대조
+      - Says float16 is also selectable, but there is no accuracy validation
+    training_use: Halve memory of large influence-coefficient matrices with FP32 and check only final coefficients against validation data
   - id: offline-artifact-disk-cache
     new: false
-    name: 대리모델 학습 데이터를 pickle 로 디스크 캐시
+    name: Disk-cache surrogate training data with pickle
     category: data-pipeline
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -155,25 +155,25 @@ techniques:
       print("\n Aerodynamic training data loaded. Delete the file and rerun to regenerate.")
     effect: null
     pitfalls:
-      - 파일 이름이 기체 tag 뿐이라 형상이 바뀌어도 낡은 캐시를 그대로 씀 — 내용 해시 키가 필요
-    training_use: 표·대리모델은 디스크에 캐시하되 입력(형상·격자·코드 버전) 해시를 키로 무효화
+      - File name is only the vehicle tag, so stale cache is reused when geometry changes — needs a content-hash key
+    training_use: Cache tables/surrogates on disk but invalidate with a hash key of inputs (geometry, grid, code version)
 verification:
   - kind: golden-trajectory
     path: VnV/test_automatic_regression.py
-    desc: VnV/Verification 하위 수십 개 스크립트를 순서대로 실행하며 저장 기준값과 비교(VLM, AVL, 이착륙 거리, 탑재량-항속 등)
+    desc: Runs dozens of scripts under VnV/Verification in order and compares against stored reference values (VLM, AVL, takeoff/landing distance, payload-range, etc.)
   - kind: reference-parity
     path: VnV/Validation/aerodynamic_and_stability/test_CRM_aerodynamics.py
-    desc: CRM 공력·Navion 안정성·B787 탑재량-항속·터보팬을 실험/공개 데이터와 비교
+    desc: Compares CRM aerodynamics, Navion stability, B787 payload-range, and turbofan against experimental/public data
   - kind: other
     path: .github/workflows/tutorial-regression.yml
-    desc: 튜토리얼 회귀 실행 CI
+    desc: CI that regression-runs tutorials
 benchmark_method: []
 anti_patterns:
-  - desc: 형상과 무관한 파일 이름으로 대리모델 학습 데이터를 캐시해 낡은 데이터 재사용 위험
+  - desc: Caches surrogate training data under a geometry-independent file name, risking reuse of stale data
     evidence: RCAIDE/Framework/Analyses/Aerodynamics/Vortex_Lattice_Method.py initialize
-  - desc: 풀이 중 sys.stdout 을 바꿨다가 예외 시 복구하지 않음
+  - desc: Changes sys.stdout during solve and does not restore it on exception
     evidence: RCAIDE/Library/Mission/Solver/converge.py converge
 notes:
-  - 최적화 패키지는 scipy, pyOpt, 자체 PSO(particle_swarm_optimization.py) 제공
-  - 이전 구간 끝 시간·상태를 다음 구간 initials 로 이어 받음(Library/Mission/Common/Initialize/time.py)
-  - 추정: RL 고속화보다는 비싼 공력 해석을 표로 바꾸는 오프라인 대리모델 패턴과 임무 수준 기준해 생성에 쓸모
+  - Optimization packages provided - scipy, pyOpt, in-house PSO (particle_swarm_optimization.py)
+  - Final time and state of the previous segment are carried into the next segment's initials (Library/Mission/Common/Initialize/time.py)
+  - 'Estimate: more useful for the offline surrogate pattern of tabulating expensive aero analysis and for mission-level reference solutions than for RL speedup'

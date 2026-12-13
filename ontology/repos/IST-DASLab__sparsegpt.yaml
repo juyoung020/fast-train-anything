@@ -4,12 +4,12 @@ commit: 147d2159dc4f3e9f73e47b32c04d7b3708f44436
 analyzed: 2026-12-12
 domains: [quantization, llm-inference]
 relevance: core
-summary: 재학습 없이 한 번에(one-shot) LLM 가중치를 50%·2:4 희소화(+선택적 4비트 양자화)하는 SparseGPT 논문 재현 코드. 층별 입력 Gram 행렬(Hessian 근사)을 모아 Cholesky 로 구한 역 Hessian 으로 열 단위로 가지치기하고 남은 열에 오차를 보정하는 OBS 계열 갱신을 블록 단위(lazy batch)로 한다. GPTQ 코드에서 파생.
+summary: Reproduction code for the SparseGPT paper, one-shot 50% and 2:4 sparsification (+ optional 4-bit quantization) of LLM weights without retraining. Collects per-layer input Gram matrices (Hessian approximation), prunes column by column using the Cholesky-derived inverse Hessian and applies OBS-style error compensation to remaining columns in blocks (lazy batch). Derived from GPTQ code.
 speed_claims: []
 techniques:
   - id: hessian-obs-error-compensation
     new: false
-    name: 층별 Hessian(2XX^T) 역행렬의 상삼각 Cholesky 인자로 열 단위 양자화·가지치기 후 남은 열에 오차 보정(OBS), 128열 블록 지연 갱신
+    name: Column-wise quantize/prune with the upper Cholesky factor of the per-layer Hessian (2XX^T) inverse, compensating error into remaining columns (OBS), lazy updates in 128-column blocks
     category: quantization
     bottlenecks: [correctness-risk, algorithmic-complexity]
     evidence:
@@ -23,16 +23,16 @@ techniques:
       err1 = (w - q) / d
       W1[:, i:] -= err1.unsqueeze(1).matmul(Hinv1[i, i:].unsqueeze(0))
       ...
-      W[:, i2:] -= Err1.matmul(Hinv[i1:i2, i2:])   # 블록 끝에 한 번에 GEMM 으로 지연 갱신
+      W[:, i2:] -= Err1.matmul(Hinv[i1:i2, i2:])   # lazy update as one GEMM at block end
     effect: null
     pitfalls:
-      - "Hessian 대각이 0인 죽은 입력은 H=1·W=0 으로 처리, 평균 대각의 1%(percdamp) 감쇠를 더해야 Cholesky 가 안 깨짐"
-      - "TF32 를 꺼서(allow_tf32=False) Hessian·갱신 정밀도 확보"
-      - "Hessian 은 실행 평균(H *= n/(n+tmp))으로 누적해 표본 수에 무관한 크기 유지"
-    training_use: 학습 끝난 정책·가치망을 재학습 없이 희소화·저비트화해 롤아웃 추론 비용을 낮출 때, 보정 데이터 몇 백 개로 오차를 최소화하는 기본 해법
+      - "dead inputs with zero Hessian diagonal get H=1, W=0; adding 1% (percdamp) of the mean diagonal as damping keeps Cholesky from failing"
+      - "TF32 off (allow_tf32=False) for Hessian/update precision"
+      - "Hessian accumulated as a running mean (H *= n/(n+tmp)) to keep scale independent of sample count"
+    training_use: Baseline method to sparsify or low-bit a trained policy/value net without retraining, minimizing error with a few hundred calibration samples, to cut rollout inference cost
   - id: semi-structured-2-4-sparsity
     new: false
-    name: n:m(2:4) 반구조 희소 마스크를 m열마다 OBS 점수 w²/[H⁻¹]²_ii 최소 n개로 선택
+    name: Pick n:m (2:4) semi-structured sparse masks as the n smallest OBS scores w²/[H⁻¹]²_ii per m columns
     category: sparsity
     bottlenecks: [compute-bound, memory-bandwidth]
     evidence:
@@ -44,11 +44,11 @@ techniques:
           mask1.scatter_(1, i + torch.topk(tmp, prunen, dim=1, largest=False)[1], True)
     effect: null
     pitfalls:
-      - "2:4 만 Ampere+ 희소 텐서코어로 실제 가속, 비구조 50%는 이 저장소만으론 속도 이득 없음(추정: 전용 커널 필요)"
-    training_use: 희소 텐서코어 가속을 노리는 추론용 정책망은 2:4 마스크를 OBS 점수로 고른다
+      - "only 2:4 gets real speedup on Ampere+ sparse tensor cores; unstructured 50% gives no speed gain with this repo alone (inferred: needs dedicated kernels)"
+    training_use: For inference policy nets targeting sparse tensor core acceleration, pick 2:4 masks by OBS score
   - id: sequential-layer-calibration-offload
     new: false
-    name: 보정을 층 하나씩 GPU 에 올려 수행, 첫 층 입력은 Catcher 로 가로채고 압축된 층의 출력을 다음 층 입력으로(나머지는 CPU)
+    name: Calibrate one layer at a time on GPU; first-layer inputs captured by Catcher, compressed layer outputs feed the next layer (rest on CPU)
     category: memory-saving
     bottlenecks: [memory-capacity, correctness-risk]
     evidence:
@@ -63,15 +63,15 @@ techniques:
           inps, outs = outs, inps
     effect: null
     pitfalls:
-      - "압축 후 다시 순전파해 outs 를 만들어야 오차 누적을 다음 층이 보정함(압축 전 출력을 쓰면 안 됨)"
-    training_use: 단일 GPU 메모리보다 큰 모델의 보정·증류도 층 단위 스트리밍으로 처리
+      - "must re-run forward after compression to build outs so the next layer compensates accumulated error (don't use pre-compression outputs)"
+    training_use: Handle calibration/distillation of models larger than one GPU's memory via layer-wise streaming
 verification:
   - kind: other
     path: opt.py
-    desc: WikiText2·PTB·C4 혼잡도(perplexity)로 밀집·크기 기준(GMP) 가지치기 대비 평가, DEBUG 모드에서 층 출력 제곱오차와 OBS 손실 합을 함께 출력
+    desc: evaluates against dense and magnitude-based (GMP) pruning on WikiText2, PTB and C4 perplexity; DEBUG mode prints per-layer output squared error and summed OBS loss
 benchmark_method: []
 anti_patterns:
-  - desc: "크기(magnitude) 기준 가지치기(--gmp)는 큰 모델에서 혼잡도가 크게 무너지는 비교 기준선으로 제공됨"
+  - desc: "magnitude pruning (--gmp) is provided as a baseline whose perplexity collapses badly on large models"
     evidence: README.md
 notes:
-  - "추정: GPTQ 와 같은 열 단위 OBS 루프이므로 sparsity 와 wbits 를 동시에(희소+4비트) 적용 가능하게 quantize 를 같은 루프에 끼움"
+  - "inferred: same column-wise OBS loop as GPTQ, so quantize is inserted into the same loop to allow sparsity and wbits together (sparse+4-bit)"

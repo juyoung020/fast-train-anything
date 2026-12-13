@@ -1,16 +1,18 @@
-# 분류기 없는 안내(CFG)의 조건·무조건 두 번 평가를 배치 두 배 한 번으로 (`batched-cfg-doubling`)
+# Run the conditional and unconditional classifier-free guidance (CFG) passes as one doubled batch (`batched-cfg-doubling`)
 
-- 분류: `vectorization`
-- 병목: `launch-overhead`
-- 사용 저장소: 1개
+- Category: `vectorization`
+- Bottleneck: `launch-overhead`
+- Repositories: 1
 
-## 사례
+Also known as: Evaluate classifier-free guidance (CFG) conditional and unconditional passes as one doubled batch
+
+## Cases
 
 ### [meco-group/campd](../../analyses/meco-group__campd.md)
 
-- 근거: [src/campd/models/diffusion/model.py · ContextTrajectoryDiffusionModel.forward_with_cond_scale](https://github.com/meco-group/campd/blob/ad0a3228791842e5d0dcb38d8fbfac78ff095e20/src/campd/models/diffusion/model.py)
-- 학습에 쓰는 법: 같은 망을 입력만 달리해 두 번 부르는 계산(가치 두 개, 자기·상대 관측)은 배치 축으로 붙여 한 번에 평가한다.
-- 함정: cond_scale==1 이면 무조건 경로를 아예 건너뜀
+- Evidence: [src/campd/models/diffusion/model.py · ContextTrajectoryDiffusionModel.forward_with_cond_scale](https://github.com/meco-group/campd/blob/ad0a3228791842e5d0dcb38d8fbfac78ff095e20/src/campd/models/diffusion/model.py)
+- Use in training: For computations that call the same network twice with different inputs (two values, self/opponent observations), concatenate on the batch axis and evaluate at once.
+- Pitfalls: If cond_scale==1 the unconditional path is skipped entirely
 
 ```
 uncond_context = context.null()

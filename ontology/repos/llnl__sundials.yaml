@@ -4,12 +4,12 @@ commit: 312fc0f3684f27209ca9dc9249d194436eb41a7a
 analyzed: 2026-12-12
 domains: [ode-dae, gpu-programming, linear-algebra-lib]
 relevance: core
-summary: LLNL ODE/DAE/비선형 솔버 모음(CVODE·ARKODE·IDA·KINSOL). 벡터 추상화(NVector)로 CUDA/HIP/SYCL/OpenMP/MPI 백엔드, GPU 에서 적분기 벡터 연산 융합 커널·다중 내적 한 번 실행·핀 메모리 축소 버퍼, 블록대각 배치 희소 QR, 야코비안·선형계 설정 지연 재사용.
+summary: LLNL ODE/DAE/nonlinear solver suite (CVODE, ARKODE, IDA, KINSOL). Vector abstraction (NVector) with CUDA/HIP/SYCL/OpenMP/MPI backends; on GPU, fused kernels for integrator vector ops, multiple dot products in one launch, pinned-memory reduction buffers, block-diagonal batched sparse QR, and lagged reuse of Jacobian/linear-system setup.
 speed_claims: []
 techniques:
   - id: fused-integrator-vector-ops
     new: false
-    name: 적분기 내부의 연속 벡터 연산(abs·scale·addconst·inv 등)을 커널 하나로 융합(cv_usefused)
+    name: Fuse consecutive vector ops inside the integrator (abs, scale, addconst, inv, etc.) into one kernel (cv_usefused)
     category: kernel-fusion
     bottlenecks: [launch-overhead, memory-roundtrip]
     evidence:
@@ -25,11 +25,11 @@ techniques:
       weight[i]       = one / tempv[i];
     effect: null
     pitfalls:
-      - "융합 경로는 GPU 빌드(CUDA/HIP)에서만, 기본 cv_usefused=FALSE"
-    training_use: GPU 적분 스텝 안의 원소별 연산 사슬을 한 커널로 묶어 launch 와 전역 메모리 왕복을 줄인다.
+      - "Fused path only in GPU builds (CUDA/HIP); default cv_usefused=FALSE"
+    training_use: Bundle chains of elementwise ops in a GPU integration step into one kernel to cut launches and global memory round trips.
   - id: multi-reduction-single-launch
     new: false
-    name: 여러 벡터 내적(DotProdMulti)·선형결합을 그리드=nvec 커널 하나와 축소 버퍼 한 번 복사로
+    name: Multiple vector dot products (DotProdMulti) and linear combinations in one kernel with grid=nvec and a single reduction-buffer copy
     category: thread-sync-reduction
     bottlenecks: [host-sync, launch-overhead]
     evidence:
@@ -41,11 +41,11 @@ techniques:
       dotProdMultiKernel<sunrealtype, sunindextype, GridReducerAtomic>
     effect: null
     pitfalls:
-      - "포인터 배열을 장치로 복사하는 FusedBuffer 준비 비용 — 벡터 수가 적으면 이득 작음"
-    training_use: GMRES 직교화처럼 내적이 여러 개 필요한 곳에서 내적마다 동기화하지 말고 한 커널·한 동기로 끝낸다.
+      - "Setup cost of the FusedBuffer that copies pointer arrays to device — small gain with few vectors"
+    training_use: Where many dot products are needed (e.g. GMRES orthogonalization), finish in one kernel and one sync instead of syncing per dot product.
   - id: pinned-reduction-buffer-reuse
     new: false
-    name: 축소 결과용 장치/핀 호스트 버퍼를 크기 늘 때만 재할당, 핀 할당 실패 시 일반 메모리
+    name: Device/pinned host buffers for reduction results reallocated only when size grows; falls back to regular memory if pinned allocation fails
     category: memory-layout
     bottlenecks: [pcie-transfer, host-sync]
     evidence:
@@ -54,10 +54,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 스텝마다 GPU 에서 스칼라(노름·보상 합)를 읽어야 하면 핀 버퍼를 재사용해 할당·전송 지연을 줄인다.
+    training_use: If a scalar (norm, reward sum) must be read from GPU every step, reuse a pinned buffer to cut allocation and transfer latency.
   - id: batched-block-diagonal-solve
     new: false
-    name: 독립 소형 계 다수를 블록대각 CSR 로 모아 cuSOLVER 배치 QR(기호 분석 1회 재사용)
+    name: Gather many independent small systems into a block-diagonal CSR for cuSOLVER batched QR (symbolic analysis reused once)
     category: linear-algebra
     bottlenecks: [launch-overhead, low-occupancy]
     evidence:
@@ -66,11 +66,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "희소 구조가 바뀌면 기호 분석을 다시 해야 함(재사용 불가 주석)"
-    training_use: 환경 N 개의 암시적 적분 선형계(모양 같음)를 블록대각 배치 하나로 풀어 GPU 를 채운다.
+      - "Symbolic analysis must be redone if the sparsity structure changes (no-reuse comment)"
+    training_use: Solve implicit-integration linear systems of N envs (same shape) as one block-diagonal batch to fill the GPU.
   - id: jacobian-reuse-heuristic
     new: false
-    name: 선형계 설정(야코비안·전처리)을 최대 20 스텝마다 또는 gamma 변화가 클 때만 재계산
+    name: Recompute linear-system setup (Jacobian, preconditioner) at most every 20 steps or only when gamma changes a lot
     category: convergence-control
     bottlenecks: [iteration-count, algorithmic-complexity]
     evidence:
@@ -81,11 +81,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "강성 변화가 빠르면 오래된 야코비안으로 뉴턴 수렴 실패 → 재설정"
-    training_use: 암시적 적분 환경에서 야코비안·분해를 여러 스텝 재사용해 스텝 비용을 줄인다.
+      - "If stiffness changes fast, Newton fails to converge with a stale Jacobian -> re-setup"
+    training_use: In implicit-integration envs, reuse Jacobians and factorizations across steps to cut step cost.
   - id: pluggable-vector-backend
     new: false
-    name: NVector 추상화 하나로 serial/OpenMP/pthreads/CUDA/HIP/SYCL/RAJA/MPI 백엔드 교체
+    name: Swap serial/OpenMP/pthreads/CUDA/HIP/SYCL/RAJA/MPI backends through a single NVector abstraction
     category: sim-porting
     bottlenecks: [developer-time]
     evidence:
@@ -94,15 +94,15 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 적분기 알고리즘은 그대로 두고 벡터 연산 계층만 GPU 로 바꿔 포팅 범위를 좁힌다.
+    training_use: Keep the integrator algorithm as is and move only the vector-op layer to GPU to narrow porting scope.
 verification:
   - kind: unit
     path: test/
-    desc: "모듈별 단위·회귀 테스트(답안 파일 비교)"
+    desc: "Per-module unit and regression tests (answer-file comparison)"
 benchmark_method:
-  - "benchmarks/nvector/cuda/test_nvector_performance_cuda.cu: 벡터 연산별 성능 측정"
-  - "benchmarks/advection_reaction_3D, diffusion_2D: 응용 규모 벤치"
+  - "benchmarks/nvector/cuda/test_nvector_performance_cuda.cu: performance per vector operation"
+  - "benchmarks/advection_reaction_3D, diffusion_2D: application-scale benchmarks"
 anti_patterns:
-  - desc: "융합 연산이 기본 꺼짐 — GPU 에서 켜지 않으면 연산마다 커널"
+  - desc: "Fused ops are off by default — without enabling them on GPU, one kernel per op"
     evidence: src/cvode/cvode.c
 notes: []

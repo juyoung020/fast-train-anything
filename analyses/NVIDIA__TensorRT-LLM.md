@@ -1,42 +1,42 @@
-# NVIDIA/TensorRT-LLM — NVIDIA 공식 LLM 추론
+# NVIDIA/TensorRT-LLM — NVIDIA's official LLM inference
 
-## 개요
-PyTorch 백엔드(`tensorrt_llm/_torch`)와 C++ 런타임·커널(`cpp/`)로 구성. 레지스터 수준 요령이 가장 짙은 곳은 디코드 어텐션 XQA(`cpp/kernels/xqa`), 통신 융합 커널(`communicationKernels`), CUTLASS 설정 휴리스틱이다.
+## Overview
+Composed of a PyTorch backend (`tensorrt_llm/_torch`) and a C++ runtime and kernels (`cpp/`). The densest register-level tricks are in the decode attention XQA (`cpp/kernels/xqa`), the communication-fused kernels (`communicationKernels`), and the CUTLASS configuration heuristics.
 
-## 속도 주장
-이 커밋에서 확인한 고정 수치 주장 없음.
+## Speed claims
+No fixed numeric claims were confirmed in this commit.
 
-## 기법
-### 1. XQA 디코드 어텐션
-- **GQA 헤드 묶음 = MMA M 축**: `defines.h` HEAD_GRP_SIZE(기본 8), `mha_sm90.cu` 의 ctaNbQHeads = roundUp(headGrpSize*beamWidth, 64) → K/V 를 한 번 읽어 8개 Q 헤드에 쓰고, 행렬-벡터를 GMMA 행렬곱으로 바꾼다. Q 길이가 작은 투기 디코딩은 SWAP AB(토큰을 M 축으로, 8 단위 반올림).
-- **워프그룹 전문화**: `__launch_bounds__(128*3, ...)`, warpIdx.z==0 은 QK GMMA+softmax, 1 은 PV GMMA, 2 는 Q/K/V 적재 워프(TMA). 레지스터 예산·occupancy 를 `headElems*ctaNbQHeads <= 128*16 ? 3 : 2` 로 조정.
-- **멀티블록**: nbSubSeq 개 CTA 가 KV 를 나눠 처리 후 병합. 최소 타일 수 문턱(코드에 "need tuning").
-- **PDL**: ENABLE_PDL 기본 2(aggressive), preExit()/acqBulk().
-- KV 캐시 형식: 연속/페이지(TOKENS_PER_PAGE 16~128), vLLM/SGLang 호환 레이아웃(PAGED_KV_CACHE_LAYOUT=1), 캐시 원소 fp16/int8/fp8.
-- 옛 MMHA: K 캐시 [B,H,Dh/x,L,x] (x = 16B 원소 수) → 스레드당 16B 벡터 적재.
+## Techniques
+### 1. XQA decode attention
+- **GQA head grouping = MMA M axis**: `defines.h` HEAD_GRP_SIZE (default 8), ctaNbQHeads of `mha_sm90.cu` = roundUp(headGrpSize*beamWidth, 64) → K/V are read once and used for 8 Q heads, turning matrix-vector products into GMMA matrix multiplications. Speculative decoding with short Q lengths uses SWAP AB (tokens on the M axis, rounded up to units of 8).
+- **Warp-group specialization**: `__launch_bounds__(128*3, ...)`; warpIdx.z==0 does QK GMMA+softmax, 1 does PV GMMA, 2 is the Q/K/V load warp (TMA). Register budget and occupancy are tuned with `headElems*ctaNbQHeads <= 128*16 ? 3 : 2`.
+- **Multi-block**: nbSubSeq CTAs split the KV and then merge. Minimum tile-count threshold (the code says "need tuning").
+- **PDL**: ENABLE_PDL defaults to 2 (aggressive), preExit()/acqBulk().
+- KV cache format: contiguous/paged (TOKENS_PER_PAGE 16~128), vLLM/SGLang-compatible layout (PAGED_KV_CACHE_LAYOUT=1), cache element fp16/int8/fp8.
+- Old MMHA: K cache [B,H,Dh/x,L,x] (x = number of elements in 16B) → 16B vector loads per thread.
 
-### 2. Lamport all-reduce 융합
+### 2. Lamport all-reduce fusion
 ```cpp
 int data_offset = flag_value % 3;  int clear_offset = (flag_value + 2) % 3;
-float4 clear_vec = get_neg_zero();   // 받는 버퍼를 -0.0 으로 청소
+float4 clear_vec = get_neg_zero();   // clear the receive buffer with -0.0
 cudaGridDependencySynchronize();     // PDL
-... done &= !is_neg_zero(vals[r]);   // 데이터가 도착했는지 값 자체로 판정
+... done &= !is_neg_zero(vals[r]);   // decide whether data has arrived from the value itself
 ```
-- 플래그·배리어 왕복 없이 one-shot. 토큰 ≤ kOneShotMaxToken 이면 one-shot, 아니면 two-shot. 잔차·RMSNorm·FP8/FP4 양자화를 같은 커널 에필로그에.
+- One-shot, with no flag or barrier round trips. If tokens ≤ kOneShotMaxToken, one-shot, otherwise two-shot. Residual, RMSNorm and FP8/FP4 quantization are in the same kernel epilogue.
 
-### 3. 웨이브 양자화 점수
-`cutlass_heuristic.cpp` estimate_best_config_from_occupancies: score = ceil(waves) - waves(소수) → 마지막 웨이브 유휴 비율. slack 0.1 내에서 웨이브 수가 적은 쪽, 동률이면 깊은 stage·작은 split-k. n ≥ SM*256 이면 split-k 금지.
+### 3. Wave quantization score
+`cutlass_heuristic.cpp` estimate_best_config_from_occupancies: score = ceil(waves) - waves (fractional part) → idle fraction of the last wave. Within a slack of 0.1, prefer the fewer waves; on ties, deeper stages and smaller split-k. If n ≥ SM*256, split-k is forbidden.
 
-### 4. In-flight 배칭
-`capacityScheduler.cpp`: MaxUtilization(KV 부족 시 마지막 시작 요청 pause), GuaranteedNoEvict, Static.
+### 4. In-flight batching
+`capacityScheduler.cpp`: MaxUtilization (pause the last started request when KV runs short), GuaranteedNoEvict, Static.
 
-## 검증·측정
-- XQA gtest + Eigen 참조(RefChecker.cuh). XQA_ZERO_FILL=1 은 측정에 영향 있음(README).
+## Verification and measurement
+- XQA gtest + Eigen reference (RefChecker.cuh). XQA_ZERO_FILL=1 affects measurement (README).
 
-## 반면교사
-- 0 입력으로 성능 측정 → 실제와 다를 수 있음.
+## Anti-patterns
+- Measuring performance with zero input may differ from real behavior.
 
-## 출처
+## Sources
 - https://github.com/NVIDIA/TensorRT-LLM/blob/3429d018f7e6bd4f2c0935984b2e85dc238a7133/cpp/kernels/xqa/defines.h
 - https://github.com/NVIDIA/TensorRT-LLM/blob/3429d018f7e6bd4f2c0935984b2e85dc238a7133/cpp/kernels/xqa/mha_sm90.cu
 - https://github.com/NVIDIA/TensorRT-LLM/blob/3429d018f7e6bd4f2c0935984b2e85dc238a7133/cpp/kernels/xqa/README.md

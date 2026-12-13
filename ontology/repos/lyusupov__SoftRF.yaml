@@ -4,12 +4,12 @@ commit: 06a2eb359f812595bba3ca169b8aa719c38917d3
 analyzed: 2026-12-12
 domains: [radar-sensing, edge-deploy, other]
 relevance: none
-summary: 일반항공 근접 경보(FLARM·OGN·ADS-B·FANET·RemoteID 호환) DIY 펌웨어(ESP32·nRF52 등). 학습·시뮬 계산 없음. 고정 용량 교통 컨테이너 교체 정책과 선형 상대속도 충돌 예측 정도.
+summary: DIY firmware (ESP32, nRF52, etc.) for general aviation proximity warning (FLARM, OGN, ADS-B, FANET, RemoteID compatible). No training or simulation compute. At most a fixed-capacity traffic container replacement policy and linear relative-velocity collision prediction.
 speed_claims: []
 techniques:
   - id: fixed-capacity-buffers
     new: false
-    name: 고정 크기 교통 컨테이너, 가득 차면 가장 먼/낮은 경보 대상과 교체
+    name: Fixed-size traffic container; when full, replace the farthest/lowest-alarm target
     category: memory-layout
     bottlenecks: [memory-capacity]
     evidence:
@@ -17,10 +17,10 @@ techniques:
         symbol: AddTraffic (max_dist_ndx, min_level_ndx)
     effect: null
     pitfalls: []
-    training_use: 다수 개체 관측(주변 N대)을 고정 슬롯으로 두고 우선순위(거리·위협도)로 교체하면 관측 크기가 고정되어 배치가 쉽다
+    training_use: Keep multi-entity observations (nearest N) in fixed slots replaced by priority (distance, threat) so observation size is fixed and batching is easy
 verification: []
 benchmark_method: []
 anti_patterns: []
 notes:
-  - 충돌 예측은 Alarm_Vector에서 상대속도 벡터와 방위 차이 10도 이내면 t=거리/상대속도로 경보(선형 외삽)
-  - 학습 고속화와 무관한 MCU 펌웨어라 none
+  - Collision prediction in Alarm_Vector alarms with t=distance/relative speed (linear extrapolation) when the relative velocity vector is within 10 degrees of bearing
+  - MCU firmware unrelated to training speedup, so none

@@ -4,24 +4,24 @@ commit: 3f367b9bd0b426db1856948c0df94219e1b1a0b7
 analyzed: 2026-12-12
 domains: [llm-inference, gpu-kernels, data-loading]
 relevance: partial
-summary: 거대 MoE LLM 추론 엔진(C, CUDA·Vulkan·Metal). 라우팅 열기로 전문가를 VRAM/RAM/NVMe 3계층에 배치하고 디스크 읽기를 계산과 겹친다. 학습은 아니지만 계층 메모리·측정 규율이 값지다.
+summary: Huge MoE LLM inference engine (C, CUDA/Vulkan/Metal). Places experts across 3 tiers VRAM/RAM/NVMe by routing heat and overlaps disk reads with compute. Not training, but its tiered memory and measurement discipline are valuable.
 speed_claims:
   - quote: "6x RTX 5090, every expert resident: 5.8-6.8 tok/s, 9.0-9.2 with selective NUMA interleave"
     source: README.md
     hardware: 6x RTX 5090 + dual-socket DDR5
     precision: unknown
     scale: "GLM-5.2 744B int4"
-    step_definition: "디코드 토큰 1개"
+    step_definition: "one decode token"
     value: 9.1
     unit: tok/s
     normalized: null
-    caveats: ["범위 9.0–9.2", "int4 컨테이너"]
+    caveats: ["range 9.0–9.2", "int4 container"]
   - quote: "Two NVMe drives on independent controllers measured +37.5% decode"
     source: README.md
     hardware: unknown
     precision: unknown
     scale: unknown
-    step_definition: "디코드 처리량"
+    step_definition: "decode throughput"
     value: 1.375
     unit: x
     normalized: null
@@ -30,16 +30,16 @@ speed_claims:
     source: README.md
     hardware: unknown
     precision: unknown
-    scale: "토큰당 KV"
-    step_definition: "KV 상태 크기"
+    scale: "KV per token"
+    step_definition: "KV state size"
     value: 57
     unit: x
     normalized: null
-    caveats: ["모델 구조 특성"]
+    caveats: ["model architecture property"]
 techniques:
   - id: heat-based-tiered-residency
     new: false
-    name: 측정한 사용 빈도로 가중치를 VRAM/RAM/디스크 계층에 배치(LRU+고정 핫셋)
+    name: Place weights in VRAM/RAM/disk tiers by measured usage frequency (LRU + pinned hot set)
     category: memory-layout
     bottlenecks: [memory-capacity, pcie-transfer]
     evidence:
@@ -48,25 +48,25 @@ techniques:
       - path: README.md
         symbol: "How it works: A JIT for weights (.coli_usage)"
     pitfalls:
-      - "적중률만 보면 안 됨: 적중률이 낮아도 GPU 밀집 계산이 더 많은 읽기를 상쇄하면 더 빠를 수 있음(docs/benchmarking.md)"
-      - "추정 계산 균형으로 배치하면 쓸모 있는 상주 가중치를 쫓아내 -46.2%(failure ledger)"
-    training_use: VRAM 보다 큰 리플레이 버퍼·상대 풀·모델 풀은 사용 빈도로 GPU/RAM/디스크에 나눠 두고 핫셋을 고정한다.
+      - "don't look only at hit rate: even with lower hit rate, denser GPU compute offsetting more reads can be faster (docs/benchmarking.md)"
+      - "placing by estimated compute balance evicted useful resident weights, -46.2% (failure ledger)"
+    training_use: Split replay buffers, opponent pools and model pools larger than VRAM across GPU/RAM/disk by usage frequency and pin the hot set.
   - id: async-prefetch-overlap
     new: false
-    name: 로더 풀이 빠진 블록을 읽는 동안 상주분 계산, 배치당 한 번만 읽기
+    name: Compute resident parts while the loader pool reads missing blocks; read only once per batch
     category: async-pipelining
     bottlenecks: [pcie-transfer, dataloader-stall, gpu-idle]
     evidence:
       - path: README.md
-        symbol: "Never wait for the disk twice (pread 1회, loader pool, router-lookahead)"
+        symbol: "Never wait for the disk twice (single pread, loader pool, router-lookahead)"
       - path: c/cu_tier.h
         symbol: cut_stream_prefetch
     pitfalls:
-      - "상주 디코드에선 층 앞 프리페치가 PCIe·어텐션과 경합해 -2.5%(failure ledger) — 실제 콜드 미스가 있을 때만"
-    training_use: 디스크/호스트에서 오는 데이터(오프라인 RL 데이터셋 등)는 다음 배치를 계산 중에 미리 읽고 같은 블록을 배치 내 한 번만 가져온다.
+      - "in resident decode, pre-layer prefetch contends with PCIe and attention, -2.5% (failure ledger) — only when real cold misses exist"
+    training_use: For data coming from disk/host (offline RL datasets, etc.), prefetch the next batch during compute and fetch each block only once per batch.
   - id: multi-disk-mirror-read
     new: false
-    name: 두 번째 NVMe 사본에서 병렬 읽기
+    name: Parallel reads from a second NVMe copy
     category: data-pipeline
     bottlenecks: [memory-bandwidth]
     evidence:
@@ -75,27 +75,27 @@ techniques:
     effect:
       claim: "+37.5% decode"
       source: README.md
-      conditions: "독립 컨트롤러의 NVMe 2개"
+      conditions: "2 NVMe drives on independent controllers"
     pitfalls: []
-    training_use: 대용량 데이터셋 스트리밍 학습은 사본을 다른 컨트롤러 디스크에 두고 읽기를 나눈다.
+    training_use: For large-dataset streaming training, put copies on disks on different controllers and split reads.
   - id: numa-interleave-bandwidth
     new: false
-    name: 상주 가중치를 NUMA 노드에 인터리브해 메모리 컨트롤러 둘 다 사용
+    name: Interleave resident weights across NUMA nodes to use both memory controllers
     category: cpu-parallel
     bottlenecks: [memory-bandwidth]
     evidence:
       - path: docs/experiments/glm52-decode-failure-ledger-2026-07-31.md
         symbol: "Whole-expert NUMA ownership (rejected)"
     effect:
-      claim: "인터리브 8.84–8.92 tok/s vs 노드 전속 6.16 tok/s"
+      claim: "interleaved 8.84–8.92 tok/s vs single-node 6.16 tok/s"
       source: docs/experiments/glm52-decode-failure-ledger-2026-07-31.md
-      conditions: "6x RTX 5090 듀얼 소켓"
+      conditions: "6x RTX 5090 dual socket"
     pitfalls:
-      - "cudaHostAlloc 고정 메모리는 NUMA 인터리브를 깨 CPU 대역폭 38 GB/s 로 하락"
-    training_use: 듀얼 소켓 CPU 에서 환경·버퍼를 돌릴 때 큰 배열은 인터리브해 대역폭을 합친다.
+      - "cudaHostAlloc pinned memory breaks NUMA interleave, dropping CPU bandwidth to 38 GB/s"
+    training_use: When running envs and buffers on dual-socket CPUs, interleave large arrays to combine bandwidth.
   - id: scheduling-only-autotune
     new: false
-    name: 품질 무관 스케줄링 손잡이만 결정론적 재생으로 자동 튜닝
+    name: Autotune only quality-neutral scheduling knobs via deterministic replay
     category: measurement
     bottlenecks: [developer-time, measurement-error]
     evidence:
@@ -106,25 +106,25 @@ techniques:
       # as TOPK, TOPP, DRAFT, quantization and CACHE_ROUTE are intentionally excluded.
       TUNABLE_KEYS = frozenset({"OMP_NUM_THREADS", "COLI_NUMA", "PIPE", "DIRECT", ...})
     pitfalls: []
-    training_use: 학습 처리량 튜너는 스레드 수·파이프라인 깊이 같은 결과 불변 손잡이만 돌리고, 결과를 바꾸는 설정(정밀도·배치 등)은 정확도 게이트로 따로 판정한다.
+    training_use: A training throughput tuner should turn only result-invariant knobs like thread count and pipeline depth, judging result-changing settings (precision, batch, etc.) separately with an accuracy gate.
   - id: gated-speculation
     new: false
-    name: 이득일 때만 켜는 추측 실행(MTP 초안 + 손익 게이트)
+    name: Speculative execution enabled only when profitable (MTP draft + cost-benefit gate)
     category: speculative-decoding
     bottlenecks: [iteration-count]
     evidence:
       - path: README.md
         symbol: "Speculation that earns its keep"
     effect:
-      claim: "Qwen3.6 CUDA 99.7–104.5 → 115.8–120.1 tok/s, 같은 출력"
+      claim: "Qwen3.6 CUDA 99.7–104.5 → 115.8–120.1 tok/s, identical output"
       source: README.md
-      conditions: "RTX PRO 4000 등"
+      conditions: "RTX PRO 4000 etc."
     pitfalls:
-      - "DeepSeek V4 처럼 초안 비용이 더 크면 끔"
-    training_use: "추정: 학습 루프에서도 결과 동일한 투기적 실행(예 다음 롤아웃 선계산)은 손익을 측정해 조건부로만 켠다."
+      - "off when draft cost is higher, as with DeepSeek V4"
+    training_use: "inferred: in training loops too, result-identical speculative execution (e.g. precomputing the next rollout) should be enabled only conditionally after measuring cost-benefit."
   - id: interleaved-ab-measurement
     new: false
-    name: 같은 프로세스 ABBA 교차 측정
+    name: Same-process ABBA interleaved measurement
     category: measurement
     bottlenecks: [measurement-error]
     evidence:
@@ -133,56 +133,56 @@ techniques:
       - path: docs/experiments/glm52-decode-failure-ledger-2026-07-31.md
         symbol: "Do not compare separate processes without an interleaved ABBA control"
     effect:
-      claim: "프로세스 간 +7.1% 로 보이던 융합 커널이 같은 프로세스 ABBA 에선 -18.8%"
+      claim: "a fused kernel that looked +7.1% across processes was -18.8% in same-process ABBA"
       source: docs/experiments/glm52-decode-failure-ledger-2026-07-31.md
-      conditions: "같은 예측 출력"
+      conditions: "same predicted output"
     pitfalls: []
-    training_use: 학습 속도 A/B 는 같은 세션에서 번갈아 재고 독립 대조 지표(CPU 대역폭 등)가 흔들리면 측정 중단.
+    training_use: Measure training speed A/B alternately in the same session and stop measuring if an independent control metric (CPU bandwidth, etc.) wobbles.
   - id: negative-result-ledger
     new: false
-    name: 실패 원장(기각 이유 + 재개 조건) 유지
+    name: Maintain a failure ledger (rejection reason + reopen condition)
     category: measurement
     bottlenecks: [developer-time]
     evidence:
       - path: docs/experiments/glm52-decode-failure-ledger-2026-07-31.md
         symbol: "Rejected or quarantined directions"
     pitfalls: []
-    training_use: 학습 최적화 시도 중 실패한 것을 수치·원인·재개 조건과 함께 남겨 같은 실수를 반복하지 않는다.
+    training_use: Record failed training optimization attempts with numbers, causes and reopen conditions to avoid repeating mistakes.
   - id: bench-record-provenance
     new: false
-    name: 캐시 상태·요청 크기·큐 깊이·커밋까지 기록하는 최소 보고서
+    name: Minimal report recording cache state, request size, queue depth and commit
     category: measurement
     bottlenecks: [measurement-error]
     evidence:
       - path: docs/benchmarking.md
         symbol: "Minimum viable report"
     pitfalls:
-      - "같은 디스크에서 방법에 따라 75 MB/s ~ 3683 MB/s — 웜 페이지 캐시를 장치 성능으로 착각"
-    training_use: 데이터 로딩 벤치는 콜드/웜 캐시를 명시하고 실제 접근 패턴(블록 크기·동시성)으로 잰다.
+      - "75 MB/s to 3683 MB/s on the same disk depending on method — warm page cache mistaken for device performance"
+    training_use: Data loading benches must state cold/warm cache and measure with real access patterns (block size, concurrency).
   - id: reference-parity-test
     new: false
-    name: 엔진마다 작은 픽스처로 참조 구현과 CI 대조
+    name: CI comparison against reference implementations with small fixtures per engine
     category: verification
     bottlenecks: [correctness-risk]
     evidence:
       - path: c/deepseek_v4_tiny/ref.json
         symbol: tiny fixture reference
     pitfalls: []
-    training_use: 커스텀 커널 정책 추론은 작은 모델 픽스처로 참조와 대조하는 CI 를 둔다.
+    training_use: For custom-kernel policy inference, keep CI comparing against a reference with small model fixtures.
 verification:
   - kind: reference-parity
     path: c/deepseek_v4_tiny/ref.json
-    desc: "모델군마다 tiny 픽스처로 참조 구현 출력 대조(CI)"
+    desc: "compares outputs against reference implementations with tiny fixtures per model family (CI)"
   - kind: other
     path: c/autotune.py
-    desc: "고정 토큰 재생(REPLAY)으로 후보 비교, 출력 동일성 확인"
+    desc: "compares candidates via fixed-token replay (REPLAY), checking output identity"
 benchmark_method:
-  - "docs/benchmarking.md 5규칙: 캐시 상태 명시, 요청 크기·정렬·큐 깊이 명시, 실제 접근 패턴, 독립 대조, 모델·캐시 상태 명시"
-  - "한 번에 변수 하나, 작은 효과는 같은 세션 교차 측정, 실패·철회도 같은 상세로 공개"
+  - "docs/benchmarking.md 5 rules: state cache state, state request size/alignment/queue depth, real access patterns, independent control, state model and cache state"
+  - "one variable at a time, small effects measured interleaved in the same session, failures and retractions published in the same detail"
 anti_patterns:
-  - desc: "격리 마이크로벤치에서 빠른 GPU 커널(shared-expert, scatter-add)이 실행·동기화·전송 때문에 종단간 94 → 110~135 s 로 느려짐"
+  - desc: "GPU kernels fast in isolated microbenches (shared-expert, scatter-add) slowed end to end from 94 → 110-135 s due to launch, sync and transfer"
     evidence: docs/experiments/glm52-decode-failure-ledger-2026-07-31.md
-  - desc: "GPU 가 호스트 매핑 메모리를 직접 읽는 zero-copy 는 PCIe 2.8 GB/s(대량 DMA 56 GB/s 대비)"
+  - desc: "zero-copy with the GPU reading host-mapped memory directly gets PCIe 2.8 GB/s (vs 56 GB/s bulk DMA)"
     evidence: docs/experiments/glm52-decode-failure-ledger-2026-07-31.md
 notes:
-  - "런타임에 파이썬·BLAS 없음, 모델군마다 C 파일 하나"
+  - "no Python or BLAS at runtime, one C file per model family"

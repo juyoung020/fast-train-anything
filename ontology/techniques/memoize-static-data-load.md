@@ -1,15 +1,15 @@
-# 정적 패키지 데이터 파싱을 메모이즈 (`memoize-static-data-load`)
+# Memoize parsing of static package data (`memoize-static-data-load`)
 
-- 분류: `data-pipeline`
-- 병목: `serialization`
-- 사용 저장소: 1개
+- Category: `data-pipeline`
+- Bottleneck: `serialization`
+- Repositories: 1
 
-## 사례
+## Cases
 
 ### [the-dual-space/pysampling](../../analyses/the-dual-space__pysampling.md)
 
-- 근거: [src/pysampling/algorithms/sobol.py · parse_file](https://github.com/the-dual-space/pysampling/blob/e509d965bc01fdca76443475c8c714e09ee55817/src/pysampling/algorithms/sobol.py)
-- 학습에 쓰는 법: 환경 생성마다 읽는 공력표·지형·설정 파일은 프로세스당 한 번만 파싱해 캐시한다.
+- Evidence: [src/pysampling/algorithms/sobol.py · parse_file](https://github.com/the-dual-space/pysampling/blob/e509d965bc01fdca76443475c8c714e09ee55817/src/pysampling/algorithms/sobol.py)
+- Use in training: Parse airfoil tables, terrain and config files read at every environment creation once per process and cache them.
 
 ```
 @cache

@@ -4,57 +4,57 @@ commit: bcacf8794e2ac4e7d6219ba15550d08f8c017e26
 analyzed: 2026-12-12
 domains: [hpc-scheduling, distributed-training]
 relevance: partial
-summary: HPC 작업 스케줄러. 학습 코드 자체는 아니지만 대규모 학습·스윕을 클러스터에 배치하는 백필 스케줄링(시간 해상도 양자화, 탐색 예산, 락 양보, 비트맵 노드 집합)이 핵심.
+summary: HPC job scheduler. Not training code itself, but the core is backfill scheduling (time-resolution quantization, search budget, lock yielding, bitmap node sets) for placing large-scale training and sweeps on a cluster.
 speed_claims: []
 techniques:
   - id: backfill-scheduling
     new: false
-    name: 높은 우선순위 작업의 예약 시작을 늦추지 않는 범위에서 짧은 작업을 빈칸에 채우기
+    name: Fill gaps with short jobs without delaying the reserved start of high-priority jobs
     category: scheduling-batching
     bottlenecks: [load-imbalance, straggler]
     evidence:
       - path: src/plugins/sched/backfill/backfill.c
         symbol: "_add_reservation, node_space_map_t, _try_sched"
     pitfalls:
-      - "작업 시간 제한(time limit)이 정확할수록 백필이 잘 된다 — 과대 신고하면 빈칸에 못 들어감(추정)"
-    training_use: GPU 클러스터에서 HPO·시드 스윕을 돌릴 때 짧은 시험 학습에 정확한 --time 을 주면 큰 학습 사이 빈 노드를 채워 대기 시간이 준다.
+      - "The more accurate the job time limit, the better the backfill works - over-stating prevents fitting into gaps (inferred)"
+    training_use: When running HPO and seed sweeps on a GPU cluster, giving accurate --time to short trial runs fills idle nodes between large training jobs and cuts wait time.
   - id: time-resolution-quantization
     new: false
-    name: 미래 자원 지도를 60 s 해상도로 양자화
+    name: Quantize the future resource map to 60 s resolution
     category: problem-structure
     bottlenecks: [algorithmic-complexity]
     evidence:
       - path: src/plugins/sched/backfill/backfill.c
-        symbol: "BACKFILL_RESOLUTION 60 (최대 3600), bf_resolution"
+        symbol: "BACKFILL_RESOLUTION 60 (max 3600), bf_resolution"
     pitfalls:
-      - "해상도를 키우면 빨라지지만 빈칸을 놓친다"
-    training_use: "추정: 이벤트 기반 시뮬·스케줄 탐색에서 시간축을 거칠게 양자화해 상태 수를 줄인다."
+      - "Coarser resolution is faster but misses gaps"
+    training_use: "Inferred: in event-based sims and schedule search, quantize the time axis coarsely to reduce the state count."
   - id: bounded-search-budget
     new: false
-    name: 한 주기 검사 작업 수·시간 상한(bf_max_job_test=500, bf_max_time)
+    name: Per-cycle caps on the number of jobs checked and time (bf_max_job_test=500, bf_max_time)
     category: convergence-control
     bottlenecks: [tail-latency, algorithmic-complexity]
     evidence:
       - path: src/plugins/sched/backfill/backfill.c
         symbol: "DEF_BF_MAX_JOB_TEST 500, bf_max_time, bf_continue"
     pitfalls: []
-    training_use: 학습 루프 안 부가 탐색(계획·검색)은 주기당 예산을 고정해 꼬리 지연을 막는다.
+    training_use: Fix a per-cycle budget for auxiliary search (planning, lookup) inside the training loop to prevent tail latency.
   - id: periodic-lock-yield
     new: false
-    name: 긴 탐색 중 2 s 마다 전역 락을 내려 RPC 처리
+    name: Release the global lock every 2 s during a long search to handle RPCs
     category: thread-sync-reduction
     bottlenecks: [tail-latency, lock-contention]
     evidence:
       - path: src/plugins/sched/backfill/backfill.c
         symbol: "_yield_locks, YIELD_INTERVAL 2000000, YIELD_SLEEP 500000"
     pitfalls:
-      - "양보 사이 작업 상태가 바뀔 수 있어 job_updated 재검사 필요"
-    training_use: 비동기 수집기·학습자 공유 상태를 오래 잠그는 작업은 주기적으로 락을 풀어 다른 스레드가 굶지 않게 한다.
+      - "Job state may change between yields, so job_updated must be rechecked"
+    training_use: For work that locks the shared state of async collectors and learners for a long time, release the lock periodically so other threads do not starve.
 verification:
   - kind: unit
     path: testsuite
-    desc: "추정: expect/pytest 기반 testsuite 디렉터리"
+    desc: "Inferred: expect/pytest-based testsuite directory"
 benchmark_method: []
 anti_patterns: []
 notes:
-  - "거대 C 코드베이스, backfill.c 만 정독. GPU gres 바인딩·cons_tres 선택 플러그인은 미독"
+  - "Huge C codebase, only backfill.c was read closely. GPU gres binding and the cons_tres selection plugin were not read"

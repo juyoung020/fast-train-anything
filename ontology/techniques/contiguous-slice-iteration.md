@@ -1,16 +1,18 @@
-# 쿼리를 테이블 단위 연속 슬라이스로 받아 컴파일러 자동 벡터화(AVX2) (`contiguous-slice-iteration`)
+# Take queries as contiguous per-table slices for compiler autovectorization (AVX2) (`contiguous-slice-iteration`)
 
-- 분류: `simd-intrinsics`
-- 병목: `instruction-throughput`, `python-overhead`
-- 사용 저장소: 1개
+- Category: `simd-intrinsics`
+- Bottleneck: `instruction-throughput`, `python-overhead`
+- Repositories: 1
 
-## 사례
+Also known as: Receive queries as per-table contiguous slices for compiler auto-vectorization (AVX2)
+
+## Cases
 
 ### [bevyengine/bevy](../../analyses/bevyengine__bevy.md)
 
-- 근거: [benches/benches/bevy_ecs/iteration/iter_simple_contiguous_avx2.rs · Benchmark::run (contiguous_iter_mut, #[target_feature(enable = "avx2")])](https://github.com/bevyengine/bevy/blob/3818d2003a0f3f1ac4b7ed188a60995cbccfcfcc/benches/benches/bevy_ecs/iteration/iter_simple_contiguous_avx2.rs)
-- 학습에 쓰는 법: 개체 루프를 엔티티별 반복자 대신 연속 슬라이스 커널로 짜서 SIMD 를 확보한다.
-- 함정: 변경 감지 틱 갱신이 있으면 슬라이스 반복 이점이 줄어 no_detection 변형 벤치를 따로 둠
+- Evidence: [benches/benches/bevy_ecs/iteration/iter_simple_contiguous_avx2.rs · Benchmark::run (contiguous_iter_mut, #[target_feature(enable = "avx2")])](https://github.com/bevyengine/bevy/blob/3818d2003a0f3f1ac4b7ed188a60995cbccfcfcc/benches/benches/bevy_ecs/iteration/iter_simple_contiguous_avx2.rs)
+- Use in training: Write entity loops as contiguous slice kernels instead of per-entity iterators to get SIMD.
+- Pitfalls: Change-detection tick updates reduce the slice-iteration benefit, so a separate no_detection variant bench exists
 
 ```
 #[target_feature(enable = "avx2")]

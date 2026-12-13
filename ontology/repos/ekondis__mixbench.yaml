@@ -4,12 +4,12 @@ commit: e08a88bd367a1309f0c052dbfa40f02e659f49d2
 analyzed: 2026-12-12
 domains: [profiling, gpu-kernels, gpu-programming]
 relevance: core
-summary: GPU/CPU 실측 루프라인 마이크로벤치(CUDA·HIP·OpenCL·SYCL·CPU). 한 커널에서 원소당 FMA 반복 수(compute_iterations)를 템플릿 상수로 0부터 늘려 연산 강도를 스윕하고, 각 점의 GFLOP/s·GB/s를 찍어 메모리 바운드→계산 바운드 전환점(실측 머신 균형)을 찾는다. fp32·fp64·half2·int 지원.
+summary: Empirical roofline microbenchmark for GPU/CPU (CUDA, HIP, OpenCL, SYCL, CPU). Sweeps arithmetic intensity in one kernel by raising per-element FMA iterations (compute_iterations, a template constant) from 0, plotting GFLOP/s and GB/s at each point to find the memory-bound → compute-bound transition (measured machine balance). Supports fp32, fp64, half2, int.
 speed_claims: []
 techniques:
   - id: roofline-analysis
     new: false
-    name: 연산 강도를 바꾸며 실측 GFLOP/s·GB/s를 찍어 실측 루프라인(대역폭 지붕·연산 지붕·꺾임점) 작성
+    name: Plot measured GFLOP/s and GB/s across arithmetic intensities to build an empirical roofline (bandwidth roof, compute roof, ridge point)
     category: diagnose
     bottlenecks: [memory-bandwidth, compute-bound]
     evidence:
@@ -17,11 +17,11 @@ techniques:
         symbol: benchmark_func, runbench
     effect: null
     pitfalls:
-      - 반복 수가 커질수록 레지스터 의존 사슬(tmps[j] = mad(tmps[j],...))이 지연 바운드가 되지 않도록 granularity개 독립 사슬 사용
-    training_use: 대상 GPU의 실측 꺾임점(FLOP/B)을 알면 환경·보상 커널이 어느 쪽 바운드인지 바이트·연산 수로 바로 판정
+      - Uses granularity independent chains so register dependency chains (tmps[j] = mad(tmps[j],...)) do not become latency-bound as iterations grow
+    training_use: Knowing the target GPU's measured ridge point (FLOP/B) lets you classify env/reward kernels as memory- or compute-bound from byte and op counts
   - id: compile-time-intensity-sweep
     new: false
-    name: 연산 반복 수·원소/스레드·융합 정도를 템플릿 상수로 박아 강도별 커널을 각각 인스턴스화(완전 언롤, 독립 레지스터 사슬)
+    name: Hard-code iteration count, elements per thread and fusion degree as template constants, instantiating a kernel per intensity (full unroll, independent register chains)
     category: registers-occupancy
     bottlenecks: [instruction-throughput, latency-bound]
     evidence:
@@ -30,23 +30,23 @@ techniques:
     excerpt: |
       #define ELEMENTS_PER_THREAD (8)
       #define FUSION_DEGREE (4)
-      T tmps[granularity];                       // 8개 독립 누산 레지스터 → ILP
-      tmps[j] = g_data[idx+j*stride+k*big_stride];   // stride=blockSize 로 병합 접근
+      T tmps[granularity];                       // 8 independent accumulator registers → ILP
+      tmps[j] = g_data[idx+j*stride+k*big_stride];   // stride=blockSize for coalesced access
       #pragma unroll TemperateUnroll ? 4 : 128
       for(int i=0; i<compute_iterations; i++) tmps[j] = mad(tmps[j], tmps[j], seed);
-      if( equal(sum, conv_int<T>(-1)) ) g_data[idx+k*big_stride] = sum;   // 절대 실행 안 되는 저장으로 DCE 방지
+      if( equal(sum, conv_int<T>(-1)) ) g_data[idx+k*big_stride] = sum;   // never-executed store prevents DCE
     effect: null
     pitfalls:
-      - 결과를 안 쓰면 컴파일러가 계산을 지움 → 실행되지 않는 조건부 저장으로 살림
-      - half2는 __hfma2로 2배 처리량, sm_53 이상만
-    training_use: 커널 마이크로벤치에서 독립 누산기 여러 개+완전 언롤로 피크 근처 FLOP/s 확인, 실제 커널과 비교
+      - If results are unused the compiler removes the computation → kept alive via a never-executed conditional store
+      - half2 gets 2x throughput via __hfma2, sm_53+ only
+    training_use: In kernel microbenchmarks, confirm near-peak FLOP/s with multiple independent accumulators + full unroll and compare to real kernels
 verification:
   - kind: other
     path: mixbench-cuda/main-cuda.cpp
-    desc: 결과 버퍼 검사·CSV 출력
+    desc: Result buffer check and CSV output
 benchmark_method:
-  - cudaEvent 구간, 워밍업 커널 1회, 강도별 GFLOP/s·GB/s CSV
+  - cudaEvent timing, one warmup kernel, per-intensity GFLOP/s and GB/s CSV
 anti_patterns:
-  - desc: 결과 미사용 커널(컴파일러 제거) — 실행 안 되는 저장으로 회피
+  - desc: Kernel with unused results (compiler elimination) — avoided via a never-executed store
     evidence: mixbench-cuda/mix_kernels_cuda.cu
 notes: []

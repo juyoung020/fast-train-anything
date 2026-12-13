@@ -1,19 +1,19 @@
-# LoRA QKV/O/MLP 융합 autograd 를 어텐션 코드 문자열 패치로 주입(다중 GPU 지원) (`fused-lora-autograd`)
+# Inject fused LoRA QKV/O/MLP autograd by patching attention code strings (multi-GPU support) (`fused-lora-autograd`)
 
-- 분류: `kernel-fusion`
-- 병목: `activation-memory`, `memory-roundtrip`, `python-overhead`
-- 사용 저장소: 2개
+- Category: `kernel-fusion`
+- Bottleneck: `activation-memory`, `memory-roundtrip`, `python-overhead`
+- Repositories: 2
 
-다른 이름: LoRA MLP/QKV 블록 순·역전파를 손으로 유도한 autograd.Function 하나로 융합
+Also known as: Fuse LoRA MLP/QKV block forward and backward into one hand-derived autograd.Function
 
-## 사례
+## Cases
 
 ### [axolotl-ai-cloud/axolotl](../../analyses/axolotl-ai-cloud__axolotl.md)
 
-- 근거: [docs/lora_optims.qmd · ORIGINAL_QKV_CODE / PATCHED_QKV_CODE (apply_qkv, apply_o)](https://github.com/axolotl-ai-cloud/axolotl/blob/7ac782c813ce9c17f1e30ed8bf9a4864ebbf1ee7/docs/lora_optims.qmd)
-- 학습에 쓰는 법: unsloth 식 융합을 FSDP2·ZeRO 다중 GPU 학습에서도 쓴다
-- 함정: 지원 모델이 원본 어텐션 코드 문자열 일치에 묶임
-- 함정: dropout·bias 미지원
+- Evidence: [docs/lora_optims.qmd · ORIGINAL_QKV_CODE / PATCHED_QKV_CODE (apply_qkv, apply_o)](https://github.com/axolotl-ai-cloud/axolotl/blob/7ac782c813ce9c17f1e30ed8bf9a4864ebbf1ee7/docs/lora_optims.qmd)
+- Use in training: Use unsloth-style fusion also in FSDP2/ZeRO multi-GPU training
+- Pitfalls: Supported models are tied to exact matches of the original attention code strings
+- Pitfalls: dropout and bias unsupported
 
 ```
 query_states, key_states, value_states = self.apply_qkv(hidden_states)
@@ -22,10 +22,10 @@ attn_output = self.apply_o(attn_output)
 
 ### [unslothai/unsloth](../../analyses/unslothai__unsloth.md)
 
-- 근거: [unsloth/kernels/fast_lora.py · LoRA_MLP](https://github.com/unslothai/unsloth/blob/33241dcae03a0f75b42e5e8887ac6fb4c4b57653/unsloth/kernels/fast_lora.py), [unsloth/kernels/fast_lora.py · LoRA_QKV](https://github.com/unslothai/unsloth/blob/33241dcae03a0f75b42e5e8887ac6fb4c4b57653/unsloth/kernels/fast_lora.py), [unsloth/kernels/utils.py · matmul_lora](https://github.com/unslothai/unsloth/blob/33241dcae03a0f75b42e5e8887ac6fb4c4b57653/unsloth/kernels/utils.py)
-- 학습에 쓰는 법: 어댑터 학습에서 X@A 를 Q/K/V 가 공유(_shared_XA)하고 기울기를 addmm_ 로 제자리 누적해 중간 텐서를 만들지 않는다
-- 함정: dropout·lora_bias·DoRA·DTensor·forward-mode AD 가 있으면 융합 경로를 끄고 기본 순서로 돌아감(_needs_peft_forward, lora_first 조건)
-- 함정: gfx12 bf16 GEMM 은 내부 차원이 64 배수가 아니면 범위 밖 읽기(_tokens_addmm_ 꼬리 패딩)
+- Evidence: [unsloth/kernels/fast_lora.py · LoRA_MLP](https://github.com/unslothai/unsloth/blob/33241dcae03a0f75b42e5e8887ac6fb4c4b57653/unsloth/kernels/fast_lora.py), [unsloth/kernels/fast_lora.py · LoRA_QKV](https://github.com/unslothai/unsloth/blob/33241dcae03a0f75b42e5e8887ac6fb4c4b57653/unsloth/kernels/fast_lora.py), [unsloth/kernels/utils.py · matmul_lora](https://github.com/unslothai/unsloth/blob/33241dcae03a0f75b42e5e8887ac6fb4c4b57653/unsloth/kernels/utils.py)
+- Use in training: In adapter training, Q/K/V share X@A (_shared_XA) and gradients accumulate in place with addmm_, creating no intermediate tensors
+- Pitfalls: With dropout, lora_bias, DoRA, DTensor or forward-mode AD, the fused path is turned off and it returns to the default order (_needs_peft_forward, lora_first condition)
+- Pitfalls: The gfx12 bf16 GEMM reads out of range unless the inner dimension is a multiple of 64 (_tokens_addmm_ tail padding)
 
 ```
 ### Down projection LoRA weights

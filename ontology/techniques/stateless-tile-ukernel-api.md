@@ -1,16 +1,18 @@
-# 상태 없는 마이크로커널이 출력의 일부 타일(m_idx, n_idx) 만 처리 — 스레드 분배·스케줄은 호출 런타임에 맡김 (`stateless-tile-ukernel-api`)
+# Stateless microkernels process only some output tiles (m_idx, n_idx); thread distribution and scheduling left to the calling runtime (`stateless-tile-ukernel-api`)
 
-- 분류: `cpu-parallel`
-- 병목: `developer-time`, `thread-oversubscription`
-- 사용 저장소: 1개
+- Category: `cpu-parallel`
+- Bottleneck: `developer-time`, `thread-oversubscription`
+- Repositories: 1
 
-## 사례
+Also known as: Stateless microkernels process only some output tiles (m_idx, n_idx) - thread distribution and scheduling left to the calling runtime
+
+## Cases
 
 ### [ARM-software/kleidiai](../../analyses/ARM-software__kleidiai.md)
 
-- 근거: [README.md · flexibility to dispatch the operation among different working threads](https://github.com/ARM-software/kleidiai/blob/22b017192033ee1d2189935b01c678fa3d7faa4d/README.md)
-- 학습에 쓰는 법: 프레임워크의 기존 스레드 풀에 그대로 얹어 라이브러리 내부 풀과의 중첩(과다구독) 회피
-- 함정: 호출자가 mr/nr 배수로 경계를 맞춰야 함(KAI_ASSERT)
+- Evidence: [README.md · flexibility to dispatch the operation among different working threads](https://github.com/ARM-software/kleidiai/blob/22b017192033ee1d2189935b01c678fa3d7faa4d/README.md)
+- Use in training: Plug directly into the framework's existing thread pool to avoid nesting with a library-internal pool (oversubscription)
+- Pitfalls: Caller must align boundaries to multiples of mr/nr (KAI_ASSERT)
 
 ```
 The API of the micro-kernel is intended to provide the flexibility to dispatch the operation

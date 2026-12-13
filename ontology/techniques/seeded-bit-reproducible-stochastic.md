@@ -1,13 +1,15 @@
-# 모든 확률적 진입점에 seed, 고정 seed 면 비트 재현 (`seeded-bit-reproducible-stochastic`)
+# Seed on every stochastic entry point; fixed seed gives bitwise reproducibility (`seeded-bit-reproducible-stochastic`)
 
-- 분류: `verification`
-- 병목: `correctness-risk`, `measurement-error`
-- 사용 저장소: 1개
+- Category: `verification`
+- Bottleneck: `correctness-risk`, `measurement-error`
+- Repositories: 1
 
-## 사례
+Also known as: seed on every stochastic entry point; fixed seed gives bitwise reproducibility
+
+## Cases
 
 ### [alphabench/aeroid](../../analyses/alphabench__aeroid.md)
 
-- 근거: [README.md · Determinism and Honesty](https://github.com/alphabench/aeroid/blob/3c876ee2068a672536b16abb009cce8c2c55052f/README.md)
-- 학습에 쓰는 법: 몬테카를로·MCMC·설계 최적화·합성 데이터에 seed 를 강제해 회귀 비교가 가능하게 한다.
+- Evidence: [README.md · Determinism and Honesty](https://github.com/alphabench/aeroid/blob/3c876ee2068a672536b16abb009cce8c2c55052f/README.md)
+- Use in training: Force seeds in Monte Carlo, MCMC, design optimization, and synthetic data so regression comparisons are possible.
 

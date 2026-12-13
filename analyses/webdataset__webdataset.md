@@ -1,19 +1,19 @@
-# webdataset/webdataset 분석
+# webdataset/webdataset analysis
 
-커밋 e0953f9bba17b416d5792d5a263b171c266e78be · relevance partial
+Commit e0953f9bba17b416d5792d5a263b171c266e78be · relevance partial
 
-## 개요
-tar 샤드 + IterableDataset. 무작위 접근(작은 파일 수백만 개 열기)을 순차 스트리밍으로 바꾸는 것이 핵심.
+## Overview
+tar shards + IterableDataset. The core is replacing random access (opening millions of small files) with sequential streaming.
 
-## 기법
-- **샤드 순차 I/O (sharded-sequential-io)**: `split_by_node`/`split_by_worker` 가 `islice(src, rank, None, world)` 로 샤드 분배. resampled 로 무한 스트림.
-- **스트리밍 셔플 버퍼 (streaming-shuffle-buffer)**: `filters.py::_shuffle` — 버퍼 bufsize, initial 만 차면 출력 시작, 한 번에 둘씩 채움.
-- **정렬 이진 텐서 (aligned-binary-tensor-format)**: tenbin, 64B 배수 청크, mmap·RDMA 직접 사용.
+## Techniques
+- **Sequential shard I/O (sharded-sequential-io)**: `split_by_node`/`split_by_worker` distribute shards with `islice(src, rank, None, world)`. Infinite stream with resampled.
+- **Streaming shuffle buffer (streaming-shuffle-buffer)**: `filters.py::_shuffle`: buffer bufsize, output starts once only initial is filled, filling two at a time.
+- **Aligned binary tensors (aligned-binary-tensor-format)**: tenbin, chunks in multiples of 64B, used directly with mmap and RDMA.
 
-## 반면교사
-시드 없는 셔플 → 재현 불가.
+## Anti-patterns
+Shuffling without a seed → not reproducible.
 
-## 출처
+## Sources
 - https://github.com/webdataset/webdataset/blob/e0953f9bba17b416d5792d5a263b171c266e78be/src/webdataset/filters.py
 - https://github.com/webdataset/webdataset/blob/e0953f9bba17b416d5792d5a263b171c266e78be/src/webdataset/shardlists.py
 - https://github.com/webdataset/webdataset/blob/e0953f9bba17b416d5792d5a263b171c266e78be/src/webdataset/tenbin.py

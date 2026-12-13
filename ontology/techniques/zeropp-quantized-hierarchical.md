@@ -1,14 +1,16 @@
-# ZeRO++ — 블록 양자화 all-gather, 노드 안에 가중치 사본 두는 재매핑(hpZ), all-to-all 기반 양자화 기울기 평균 (`zeropp-quantized-hierarchical`)
+# ZeRO++: block-quantized all-gather, intra-node weight replica remapping (hpZ), all-to-all quantized gradient averaging (`zeropp-quantized-hierarchical`)
 
-- 분류: `parallelism-data`
-- 병목: `communication`, `network-bandwidth`
-- 사용 저장소: 1개
+- Category: `parallelism-data`
+- Bottleneck: `communication`, `network-bandwidth`
+- Repositories: 1
 
-## 사례
+Also known as: ZeRO++ - block-quantized all-gather, remapping (hpZ) that keeps a weight copy within the node, all-to-all-based quantized gradient averaging
+
+## Cases
 
 ### [ref/microsoft](../../analyses/ref__microsoft-zeropp-ulysses-domino.md)
 
-- 근거: [https://arxiv.org/abs/2306.10209 · ZeRO++](https://arxiv.org/abs/2306.10209)
-- 효과: claim: 통신량 4배 감소, 384 GPU 최대 2.16x; source: https://arxiv.org/abs/2306.10209; conditions: 저대역 클러스터
-- 학습에 쓰는 법: 느린 망·작은 GPU당 배치에서 ZeRO-3.
+- Evidence: [https://arxiv.org/abs/2306.10209 · ZeRO++](https://arxiv.org/abs/2306.10209)
+- Effect: claim: 4x less communication, up to 2.16x on 384 GPUs; source: https://arxiv.org/abs/2306.10209; conditions: Low-bandwidth cluster
+- Use in training: ZeRO-3 on slow networks and small per-GPU batches.
 

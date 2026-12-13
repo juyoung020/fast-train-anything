@@ -1,16 +1,18 @@
-# 출력·이벤트 상태를 시뮬 중 계산하지 않고 상태만 저장, 접근할 때 계산·캐시(LazySimResult) (`lazy-postprocessing-results`)
+# Store only state during sim; compute and cache output/event results on access (LazySimResult) (`lazy-postprocessing-results`)
 
-- 분류: `postprocessing-reduction`
-- 병목: `postprocessing-cost`, `python-overhead`
-- 사용 저장소: 1개
+- Category: `postprocessing-reduction`
+- Bottleneck: `postprocessing-cost`, `python-overhead`
+- Repositories: 1
 
-## 사례
+Also known as: Do not compute outputs and event states during simulation but store only states, computing and caching on access (LazySimResult)
+
+## Cases
 
 ### [nasa/progpy](../../analyses/nasa__progpy.md)
 
-- 근거: [src/progpy/sim_result.py · LazySimResult (fcn: x -> z, is_cached, clear)](https://github.com/nasa/progpy/blob/69d625fff76f554f83b43f4f3cc55d6b59eb0f0f/src/progpy/sim_result.py), [src/progpy/predictors/monte_carlo.py · outputs = LazySimResult(fcn=self.model.output, _copy=False)](https://github.com/nasa/progpy/blob/69d625fff76f554f83b43f4f3cc55d6b59eb0f0f/src/progpy/predictors/monte_carlo.py)
-- 학습에 쓰는 법: 롤아웃 중 로그·지표용 관측 변환은 버퍼에 원시 상태만 쌓고 로그 시점에 계산(또는 아예 계산 안 함).
-- 함정: 나중에 접근 시 계산되므로 상태가 바뀌면 clear 로 캐시를 지워야 한다.
+- Evidence: [src/progpy/sim_result.py · LazySimResult (fcn: x -> z, is_cached, clear)](https://github.com/nasa/progpy/blob/69d625fff76f554f83b43f4f3cc55d6b59eb0f0f/src/progpy/sim_result.py), [src/progpy/predictors/monte_carlo.py · outputs = LazySimResult(fcn=self.model.output, _copy=False)](https://github.com/nasa/progpy/blob/69d625fff76f554f83b43f4f3cc55d6b59eb0f0f/src/progpy/predictors/monte_carlo.py)
+- Use in training: For logging and metric observation transforms during rollouts, accumulate only raw states in the buffer and compute at log time (or not at all).
+- Pitfalls: Because it is computed on later access, the cache must be cleared with clear when the state changes.
 
 ```
 inputs = SimResult(_copy=False)

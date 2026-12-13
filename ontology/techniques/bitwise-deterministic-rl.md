@@ -1,16 +1,18 @@
-# 결정적 추론(SGLang)+Megatron 결정 모드+NCCL Ring·cuBLAS 작업공간 고정으로 RL 실험 비트 재현 (`bitwise-deterministic-rl`)
+# Bitwise-reproducible RL runs via deterministic inference (SGLang) + Megatron deterministic mode + fixed NCCL Ring and cuBLAS workspace (`bitwise-deterministic-rl`)
 
-- 분류: `verification`
-- 병목: `correctness-risk`
-- 사용 저장소: 1개
+- Category: `verification`
+- Bottleneck: `correctness-risk`
+- Repositories: 1
 
-## 사례
+Also known as: Bit-reproducible RL experiments with deterministic inference (SGLang) + Megatron deterministic mode + pinned NCCL Ring and cuBLAS workspace
+
+## Cases
 
 ### [THUDM/slime](../../analyses/THUDM__slime.md)
 
-- 근거: [docs/en/advanced/reproducibility.md · deterministic training](https://github.com/THUDM/slime/blob/8ec3d9edd9d19ac08e989770dad502f9e3d4db89/docs/en/advanced/reproducibility.md)
-- 학습에 쓰는 법: 최적화 전후 학습 곡선을 비트 단위로 비교해 결과 변경 여부를 판정한다
-- 함정: FlashAttention 3 제거 필요
+- Evidence: [docs/en/advanced/reproducibility.md · deterministic training](https://github.com/THUDM/slime/blob/8ec3d9edd9d19ac08e989770dad502f9e3d4db89/docs/en/advanced/reproducibility.md)
+- Use in training: Compare training curves before and after optimization bit by bit to judge whether the result changed
+- Pitfalls: FlashAttention 3 must be removed
 
 ```
 --sglang-enable-deterministic-inference

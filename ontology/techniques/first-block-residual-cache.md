@@ -1,17 +1,19 @@
-# 반복 스텝 사이 첫 블록 출력 잔차의 상대 변화가 임계값 미만이면 나머지 블록 계산을 건너뛰고 캐시한 잔차를 더함 (`first-block-residual-cache`)
+# If the relative change of the first block residual between steps is below threshold, skip remaining blocks and add the cached residual (`first-block-residual-cache`)
 
-- 분류: `model-reduction`
-- 병목: `compute-bound`, `wallclock-eval-cost`
-- 사용 저장소: 1개
+- Category: `model-reduction`
+- Bottleneck: `compute-bound`, `wallclock-eval-cost`
+- Repositories: 1
 
-## 사례
+Also known as: If the relative change of the first block's output residual between iteration steps is below a threshold, skip the remaining block computation and add the cached residual
+
+## Cases
 
 ### [nunchux-ai/nunchaku](../../analyses/nunchux-ai__nunchaku.md)
 
-- 근거: [nunchaku/caching/fbcache.py · are_two_tensors_similar / apply_prev_hidden_states_residual](https://github.com/nunchux-ai/nunchaku/blob/302e0e97024ebd68688fe890e5df83731edf7b54/nunchaku/caching/fbcache.py)
-- 학습에 쓰는 법: 연속 스텝 입력이 거의 같은 반복 계산(확산 샘플링·느린 관측 변화)에서 값비싼 뒷단 계산을 조건부 생략
-- 함정: 결과를 바꾸는 근사 — 임계값별 품질 검증 필요
-- 함정: is_similar 를 파이썬 if 로 쓰면 스텝마다 호스트 동기화(추정)
+- Evidence: [nunchaku/caching/fbcache.py · are_two_tensors_similar / apply_prev_hidden_states_residual](https://github.com/nunchux-ai/nunchaku/blob/302e0e97024ebd68688fe890e5df83731edf7b54/nunchaku/caching/fbcache.py)
+- Use in training: In iterative computation where consecutive-step inputs are nearly equal (diffusion sampling, slowly changing observations), conditionally skip the expensive back-end computation
+- Pitfalls: A result-changing approximation - quality must be verified per threshold
+- Pitfalls: Writing is_similar as a Python if causes a host sync every step (inferred)
 
 ```
 mean_diff = (t1 - t2).abs().mean()

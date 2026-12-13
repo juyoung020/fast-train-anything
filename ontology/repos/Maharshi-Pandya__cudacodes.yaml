@@ -4,48 +4,48 @@ commit: 9a459b1007c68430c801389f4eaf31cf31b906a6
 analyzed: 2026-12-12
 domains: [education-reference, gpu-kernels]
 relevance: partial
-summary: 'GTX 1050Ti 하나로 softmax(naive → 온라인 → smem 축약 → 셔플 → 벡터화 → 블록 타일)와 SGEMV(naive → 병합 워프 → 워프블록 → float4)를 단계별로 최적화한 작업 기록. 메모리 한계 연산을 "이론 대역폭 대비 %"로 판단하는 방법이 핵심.'
+summary: 'Work log optimizing softmax (naive -> online -> smem reduction -> shuffle -> vectorized -> block tile) and SGEMV (naive -> coalesced warp -> warp-block -> float4) step by step on a single GTX 1050Ti. The key is judging memory-bound ops by "% of theoretical bandwidth".'
 speed_claims:
   - quote: "Kernel execution time: 6.612160 ms"
     source: softmax/README.md
     hardware: GTX 1050Ti
     precision: fp32
     scale: "1024 x 32768"
-    step_definition: "행별 softmax 1회(smem 축약 커널 3)"
+    step_definition: "1 row-wise softmax (smem reduction kernel 3)"
     value: 6.612
     unit: ms
     normalized: null
-    caveats: ["PyTorch 7.226ms 대비, naive 124.1ms"]
+    caveats: ["PyTorch 7.226ms vs naive 124.1ms"]
 techniques:
   - id: online-softmax-flash-tiling
     new: false
-    name: 온라인 softmax — max와 정규화 합을 한 번의 읽기로(재스케일)
+    name: Online softmax - max and normalizing sum in a single read (rescaling)
     category: kernel-fusion
     bottlenecks: [memory-roundtrip, memory-bandwidth]
     evidence:
       - path: softmax/kernels/online_1.cu
         symbol: online softmax
     excerpt: null
-    effect: {claim: "124.1ms → 88.1ms (1.39배)", source: softmax/README.md, conditions: "GTX 1050Ti, 1024x32768"}
+    effect: {claim: "124.1ms -> 88.1ms (1.39x)", source: softmax/README.md, conditions: "GTX 1050Ti, 1024x32768"}
     pitfalls: []
-    training_use: 정책 출력 softmax·로그 확률을 입력 2회 읽기 대신 1회로
+    training_use: Read policy-output softmax and log-probabilities once instead of twice
   - id: warp-shuffle-reduction
     new: false
-    name: 행 하나를 블록이 나눠 읽고(병합) smem 트리 축약 → 워프 셔플 축약
+    name: A block cooperatively reads one row (coalesced) then smem tree reduction -> warp shuffle reduction
     category: thread-sync-reduction
     bottlenecks: [memory-bandwidth, uncoalesced-access]
     evidence:
       - path: softmax/kernels/sharedmem_2.cu
-        symbol: smem 축약
+        symbol: smem reduction
       - path: softmax/kernels/shfl_3.cu
         symbol: __shfl_down_sync
     excerpt: null
-    effect: {claim: "88.1ms → 6.61ms(smem 축약 단계)", source: softmax/README.md, conditions: "GTX 1050Ti"}
-    pitfalls: ["스레드 하나가 행 전체를 맡는 naive는 병합도 병렬도 없음 — 가장 큰 이득은 행을 블록에 나누는 것"]
-    training_use: 배치×행동 차원 softmax에서 행당 블록 배치
+    effect: {claim: "88.1ms -> 6.61ms (smem reduction stage)", source: softmax/README.md, conditions: "GTX 1050Ti"}
+    pitfalls: ["Naive with one thread owning an entire row has neither coalescing nor parallelism - the biggest gain is splitting the row across a block"]
+    training_use: Assign one block per row in batch x action-dimension softmax
   - id: vectorized-128bit-loads
     new: false
-    name: SGEMV 행을 float4로 재해석해 4원소씩 적재
+    name: Reinterpret SGEMV rows as float4 and load 4 elements at a time
     category: memory-layout
     bottlenecks: [memory-bandwidth, instruction-throughput]
     evidence:
@@ -56,11 +56,11 @@ techniques:
       float4* vec = reinterpret_cast<float4*>(vecd);
       for (int col = tid; col < n_float4s; col += blockDim.x) { float4 matval = mat_row[col]; ... }
     effect: null
-    pitfalls: ["N이 4의 배수가 아니면 꼬리 처리 필요"]
-    training_use: 배치 1 정책 추론(GEMV)을 대역폭 한계까지
+    pitfalls: ["Tail handling needed when N is not a multiple of 4"]
+    training_use: Batch-1 policy inference (GEMV) up to the bandwidth limit
   - id: effective-bandwidth-metric
     new: false
-    name: GFLOPS 대신 이론 대역폭 대비 %로 메모리 한계 커널 평가
+    name: Evaluate memory-bound kernels by % of theoretical bandwidth instead of GFLOPS
     category: diagnose
     bottlenecks: [measurement-error]
     evidence:
@@ -68,17 +68,17 @@ techniques:
         symbol: "Achieves 78.114754 % of peak Memory Bandwidth (cuBLAS)"
     excerpt: null
     effect: null
-    pitfalls: ["cuBLAS SGEMV도 이론 대역폭 78% — 목표치를 100%가 아니라 실측 memcpy 상한으로"]
-    training_use: 환경 스텝·GEMV 커널 목표치 설정
+    pitfalls: ["cuBLAS SGEMV is also at 78% of theoretical bandwidth - set the target to the measured memcpy ceiling, not 100%"]
+    training_use: Set targets for env-step and GEMV kernels
 verification:
   - kind: reference-parity
     path: softmax/test.cu
-    desc: CPU 결과와 비교
+    desc: Compare against CPU results
 benchmark_method:
-  - GPU 할당·H2D·커널·D2H 시간을 분리 출력(cudaEvent)
+  - Report GPU allocation, H2D, kernel and D2H times separately (cudaEvent)
 anti_patterns:
-  - desc: warpReduceMax에 return 문이 없음(정의되지 않은 동작) — 교육 코드도 반드시 참조 대조 테스트
+  - desc: warpReduceMax has no return statement (undefined behavior) - even teaching code needs a reference-comparison test
     evidence: softmax/kernels/blocktiling_5.cu (warpReduceMax)
-  - desc: "softmax 측정에서 H2D 26ms·D2H 37ms가 커널 6.6ms보다 훨씬 큼 — 데이터는 GPU에 상주시켜야 함"
+  - desc: "In the softmax measurement, H2D 26ms and D2H 37ms far exceed the 6.6ms kernel - data must stay resident on the GPU"
     evidence: softmax/README.md
 notes: []

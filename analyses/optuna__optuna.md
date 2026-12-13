@@ -1,14 +1,14 @@
 # optuna/optuna
 
-## 개요
-define-by-run HPO 프레임워크. 학습 고속화 관점에서 가치는 "학습 시행 수와 시행당 길이를 줄이는" 장치: TPE·GP 샘플러, 비동기 프루너(ASHA·Median·Wilcoxon), 병렬 워커와 공유 저장소, 그리고 저장소의 락·조회 비용 절감.
+## Overview
+A define-by-run HPO framework. From the viewpoint of training speedup, its value lies in the mechanisms that "reduce the number of training trials and the length per trial": TPE and GP samplers, asynchronous pruners (ASHA, Median, Wilcoxon), parallel workers with shared storage, and the reduction of lock and lookup cost in storage.
 
-## 속도 주장
-저장소 내 정량 주장 없음.
+## Speed claims
+No quantitative claims in the repository.
 
-## 기법
+## Techniques
 ### 1. TPE (tpe-density-ratio-sampling) + constant liar (constant-liar-batch)
-γ(n)=min(⌈0.1n⌉,25) 개를 '좋은' 집합으로, l(x) 에서 24 후보 샘플 → l/g 최대 선택. 실행 중 시행은 나쁜 값으로 간주(기본 on).
+γ(n)=min(⌈0.1n⌉,25) are taken as the 'good' set, 24 candidates are sampled from l(x) → pick the maximum l/g. Running trials are treated as having bad values (on by default).
 
 ### 2. ASHA (async-successive-halving-pruning)
 ```python
@@ -17,22 +17,22 @@ if step < rung_promotion_step: return False
 competing = _get_competing_values(trials, value, rung_key)
 if not _is_trial_promotable_to_next_rung(value, competing, reduction_factor, direction): return True
 ```
-단계마다 모든 시행을 기다리지 않아(비동기) 워커 유휴가 없다. η 기본 4.
+It does not wait for all trials at each stage (asynchronous), so workers never idle. η default 4.
 
-### 3. Median / Wilcoxon 프루너 (median-stopping-pruner)
+### 3. Median / Wilcoxon pruners (median-stopping-pruner)
 
-### 4. 병렬 실행 (async-parallel-trial-workers)
-ThreadPoolExecutor + wait(FIRST_COMPLETED). GIL 주의.
+### 4. Parallel execution (async-parallel-trial-workers)
+ThreadPoolExecutor + wait(FIRST_COMPLETED). Beware of the GIL.
 
-### 5. 저장소 — 락·동기화 줄이기 (incremental-remote-cache, append-only-journal-storage, heartbeat-zombie-trial-recovery)
-- _CachedStorage: `trial_id_greater_than=last_finished_trial_id` + 미완료 id 만 증분 조회.
-- JournalFileBackend: 읽기는 락 없이 `st_size` 스냅숏까지만, 줄 번호→바이트 오프셋 캐시로 seek. 쓰기만 symlink/O_EXCL 락 + fsync. 30초 유예 후 강제 해제. 스냅숏 pickle 로 재생 단축.
-- heartbeat 스레드로 좀비 시행 FAIL 처리.
+### 5. Storage: fewer locks and synchronizations (incremental-remote-cache, append-only-journal-storage, heartbeat-zombie-trial-recovery)
+- _CachedStorage: `trial_id_greater_than=last_finished_trial_id` + incremental lookup of only unfinished ids.
+- JournalFileBackend: reads are lockless up to the `st_size` snapshot, seeking with a line-number→byte-offset cache. Only writes take the symlink/O_EXCL lock + fsync. Forced release after a 30-second grace period. The snapshot pickle shortens replay.
+- A heartbeat thread marks zombie trials as FAIL.
 
-## 학습에 쓰는 법
-RL 학습 루프에서 주기적으로 `trial.report(eval_return, step)` + `trial.should_prune()` → ASHA 로 나쁜 설정 조기 중단. 다중 노드는 JournalStorage 파일 하나 공유.
+## Use in training
+In an RL training loop, periodically do `trial.report(eval_return, step)` + `trial.should_prune()` → stop bad configurations early with ASHA. For multiple nodes, share one JournalStorage file.
 
-## 출처
+## Sources
 - https://github.com/optuna/optuna/blob/9fa7c90e431008144a828c90b4e09c5a347df06e/optuna/samplers/_tpe/sampler.py
 - https://github.com/optuna/optuna/blob/9fa7c90e431008144a828c90b4e09c5a347df06e/optuna/pruners/_successive_halving.py
 - https://github.com/optuna/optuna/blob/9fa7c90e431008144a828c90b4e09c5a347df06e/optuna/study/_optimize.py

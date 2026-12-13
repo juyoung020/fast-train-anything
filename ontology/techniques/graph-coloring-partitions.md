@@ -1,22 +1,22 @@
-# 간선을 그룹 단위로 색칠해 같은 색 안에서는 원자연산 없이 스레드 병렬 누적, 색칠 효율이 낮으면 간선 루프+점 루프 reducer 전략으로 전환 (`graph-coloring-partitions`)
+# Color edges in groups so same-color threads accumulate in parallel without atomics; fall back to edge-loop + vertex-loop reducer when coloring is inefficient (`graph-coloring-partitions`)
 
-- 분류: `thread-sync-reduction`
-- 병목: `correctness-risk`, `load-imbalance`, `lock-contention`, `memory-roundtrip`, `wallclock-eval-cost`
-- 사용 저장소: 4개
+- Category: `thread-sync-reduction`
+- Bottleneck: `correctness-risk`, `load-imbalance`, `lock-contention`, `memory-roundtrip`, `wallclock-eval-cost`
+- Repositories: 4
 
-다른 이름: 같은 물체를 건드리지 않는 제약끼리 파티션(색)으로 묶어 파티션 안은 원자 연산 없이 병렬, 파티션 사이는 순차 / 격자 파티션을 색칠해 같은 색 파티션끼리만 Threads.@threads 로 동시 조립(쓰기 경쟁 없음) / 제약 그래프 탐욕 색칠로 같은 색 제약을 락 없이 병렬 풀이(넘친 것은 직렬)
+Also known as: Color edges in groups so threads accumulate in parallel without atomics within the same color, switching to an edge-loop + point-loop reducer strategy when coloring efficiency is low / Color the grid partitions and assemble concurrently with Threads.@threads only among same-color partitions (no write races) / Greedy constraint-graph coloring so same-color constraints are solved in parallel without locks (overflow solved serially) / Group constraints that touch no common body into partitions (colors) - parallel without atomics within a partition, sequential across partitions
 
-## 사례
+## Cases
 
 ### [NVIDIA-Omniverse/PhysX](../../analyses/NVIDIA-Omniverse__PhysX.md)
 
-- 근거: [physx/source/gpusolver/src/PxgConstraintPartition.cpp · PxgIncrementalPartition](https://github.com/NVIDIA-Omniverse/PhysX/blob/f87feb8a733d81fe168e427656bdcc11be104187/physx/source/gpusolver/src/PxgConstraintPartition.cpp), [physx/source/gpusolver/src/CUDA/solverMultiBlock.cu · solveBlockPartition](https://github.com/NVIDIA-Omniverse/PhysX/blob/f87feb8a733d81fe168e427656bdcc11be104187/physx/source/gpusolver/src/CUDA/solverMultiBlock.cu)
-- 학습에 쓰는 법: 접촉·관절 제약이 물체를 공유할 때 Gauss-Seidel 을 GPU 에서 원자 연산·경합 없이 돌리는 표준 방법
-- 함정: 파티션 수가 슬랩(32개)을 넘으면 슬랩 추가, 인기 많은 물체(바닥 등)는 파티션 수를 키움 — 정적 물체는 쓰기 대상이 아님
-- 함정: 파티션 사이 순차 → 파티션 수만큼 커널 launch(또는 반복)
+- Evidence: [physx/source/gpusolver/src/PxgConstraintPartition.cpp · PxgIncrementalPartition](https://github.com/NVIDIA-Omniverse/PhysX/blob/f87feb8a733d81fe168e427656bdcc11be104187/physx/source/gpusolver/src/PxgConstraintPartition.cpp), [physx/source/gpusolver/src/CUDA/solverMultiBlock.cu · solveBlockPartition](https://github.com/NVIDIA-Omniverse/PhysX/blob/f87feb8a733d81fe168e427656bdcc11be104187/physx/source/gpusolver/src/CUDA/solverMultiBlock.cu)
+- Use in training: The standard way to run Gauss-Seidel on the GPU without atomics or contention when contact/joint constraints share bodies
+- Pitfalls: If the partition count exceeds a slab (32), add slabs; heavily shared bodies (ground etc.) increase the partition count - static bodies are not write targets
+- Pitfalls: Sequential across partitions -> as many kernel launches (or iterations) as partitions
 
 ```
-// 물체마다 32비트 비트맵 = 이 물체를 쓰는 파티션 집합(슬랩당 32 파티션)
+// per-body 32-bit bitmap = set of partitions using this body (32 partitions per slab)
 slabMask0 = slab->mNodeBitmap[node0Index] | (1 << id);
 const PxU32 maskNext = partitionId == partitionMask ? 0 : ~(partitionBit + partitionBit - 1u);
 const PxU32 idnext = PxLowestSetBit(bitMaskNext);
@@ -24,9 +24,9 @@ const PxU32 idnext = PxLowestSetBit(bitMaskNext);
 
 ### [WIAS-PDELib/VoronoiFVM.jl](../../analyses/WIAS-PDELib__VoronoiFVM.jl.md)
 
-- 근거: [src/vfvm_assembly.jl · eval_and_assemble (for color in pcolors(...); Threads.@threads for part in pcolor_partitions(...))](https://github.com/WIAS-PDELib/VoronoiFVM.jl/blob/0e89c506fe5e16a9313599b26735a85ffc9e140e/src/vfvm_assembly.jl)
-- 학습에 쓰는 법: GPU/CPU 환경에서 원자연산 없이 산포(scatter) 조립 — 충돌 없는 색 그룹별로 병렬 실행.
-- 함정: 엣지는 양 끝 DOF를 갱신하므로 노드 루프와 같은 색칠 불변식을 공유할 수 없다(별도 패스). 셀 단위 파티션은 국소 스텐실 전체를 소유하므로 한 색 안에서 함께 처리.
+- Evidence: [src/vfvm_assembly.jl · eval_and_assemble (for color in pcolors(...); Threads.@threads for part in pcolor_partitions(...))](https://github.com/WIAS-PDELib/VoronoiFVM.jl/blob/0e89c506fe5e16a9313599b26735a85ffc9e140e/src/vfvm_assembly.jl)
+- Use in training: Scatter assembly without atomics on GPU/CPU environments - run in parallel per conflict-free color group.
+- Pitfalls: Edges update the DOFs at both ends, so they cannot share the same coloring invariant as the node loop (separate pass). Cell-level partitions own their whole local stencil, so they are handled together within one color.
 
 ```
 for color in pcolors(system.assembly_data)
@@ -38,10 +38,10 @@ for color in pcolors(system.assembly_data)
 
 ### [avianphysics/avian](../../analyses/avianphysics__avian.md)
 
-- 근거: [src/dynamics/solver/constraint_graph.rs · ConstraintGraph / GRAPH_COLOR_COUNT = 24 / COLOR_OVERFLOW_INDEX](https://github.com/avianphysics/avian/blob/85e38751db4028363d02c683a8905da41f4edbaf/src/dynamics/solver/constraint_graph.rs), [src/dynamics/solver/plugin.rs · solve_contacts — par_for_each(&mut color.contact_constraints, 64, …)](https://github.com/avianphysics/avian/blob/85e38751db4028363d02c683a8905da41f4edbaf/src/dynamics/solver/plugin.rs)
-- 학습에 쓰는 법: GPU/CPU 접촉 풀이를 원자 연산 대신 색별 배치로 — 같은 색 안에선 물체 중복 없음 보장
-- 함정: 한 물체가 매우 많은 물체와 닿으면 색이 모자라 overflow 집합(직렬)로 감
-- 함정: 정적 물체 제약은 마지막 4색으로 미뤄 우선순위↑(관통 감소), 키네마틱은 더미 바디를 못 써 색칠 대상(캐시 스톨 방지)
+- Evidence: [src/dynamics/solver/constraint_graph.rs · ConstraintGraph / GRAPH_COLOR_COUNT = 24 / COLOR_OVERFLOW_INDEX](https://github.com/avianphysics/avian/blob/85e38751db4028363d02c683a8905da41f4edbaf/src/dynamics/solver/constraint_graph.rs), [src/dynamics/solver/plugin.rs · solve_contacts — par_for_each(&mut color.contact_constraints, 64, …)](https://github.com/avianphysics/avian/blob/85e38751db4028363d02c683a8905da41f4edbaf/src/dynamics/solver/plugin.rs)
+- Use in training: Solve GPU/CPU contacts in per-color batches instead of atomics; within a color no body appears twice
+- Pitfalls: If one body touches very many bodies, colors run out and it goes to the overflow set (serial)
+- Pitfalls: Static-body constraints deferred to the last 4 colors for higher priority (less penetration); kinematic bodies cannot use dummy bodies so they are colored (avoids cache stalls)
 
 ```
 // Solve overflow constraints serially. They have lower priority, so they are solved first.
@@ -52,11 +52,11 @@ crate::utils::par_for_each(&mut color.contact_constraints, 64, |_i, constraint| 
 
 ### [su2code/SU2](../../analyses/su2code__SU2.md)
 
-- 근거: [Common/include/toolboxes/graph_toolbox.hpp · colorSparsePattern (groupSize, balanceColors, MaxColors=255, MaxMB=128)](https://github.com/su2code/SU2/blob/2360b8c70b3f22f1a9180f700acd1a9f03e7ecbf/Common/include/toolboxes/graph_toolbox.hpp), [SU2_CFD/include/solvers/CFVMFlowSolverBase.inl · HybridParallelInitialization (ReducerStrategy = parallelEff < COLORING_EFF_THRESH)](https://github.com/su2code/SU2/blob/2360b8c70b3f22f1a9180f700acd1a9f03e7ecbf/SU2_CFD/include/solvers/CFVMFlowSolverBase.inl), [SU2_CFD/include/solvers/CFVMFlowSolverBase.inl · SumEdgeFluxes](https://github.com/su2code/SU2/blob/2360b8c70b3f22f1a9180f700acd1a9f03e7ecbf/SU2_CFD/include/solvers/CFVMFlowSolverBase.inl)
-- 학습에 쓰는 법: 입자·접촉·메시 기반 환경에서 공유 노드로 흩뿌리는(scatter) 누적을 atomic/락 대신 색칠 병렬 또는 간선 저장 후 점 단위 합산으로 바꿔 경합을 없앤다
-- 함정: 색 균형(balanceColors)은 지역성을 나쁘게 해 기본값 false
-- 함정: 이산 adjoint에서는 reducer가 비싸 색칠을 선호하고 그룹 크기를 줄여 효율을 확보(GetEdgeColoringRelaxDiscAdj)
-- 함정: reducer 쓸 때는 색 루프 오버헤드를 없애려 자연 색칠(색 1개)로 강제
+- Evidence: [Common/include/toolboxes/graph_toolbox.hpp · colorSparsePattern (groupSize, balanceColors, MaxColors=255, MaxMB=128)](https://github.com/su2code/SU2/blob/2360b8c70b3f22f1a9180f700acd1a9f03e7ecbf/Common/include/toolboxes/graph_toolbox.hpp), [SU2_CFD/include/solvers/CFVMFlowSolverBase.inl · HybridParallelInitialization (ReducerStrategy = parallelEff < COLORING_EFF_THRESH)](https://github.com/su2code/SU2/blob/2360b8c70b3f22f1a9180f700acd1a9f03e7ecbf/SU2_CFD/include/solvers/CFVMFlowSolverBase.inl), [SU2_CFD/include/solvers/CFVMFlowSolverBase.inl · SumEdgeFluxes](https://github.com/su2code/SU2/blob/2360b8c70b3f22f1a9180f700acd1a9f03e7ecbf/SU2_CFD/include/solvers/CFVMFlowSolverBase.inl)
+- Use in training: In particle, contact and mesh-based environments, replace scatter accumulation into shared nodes with colored parallelism or store-edges-then-sum-per-point instead of atomics/locks to remove contention
+- Pitfalls: Color balancing (balanceColors) worsens locality so it defaults to false
+- Pitfalls: In the discrete adjoint the reducer is expensive so coloring is preferred and group size is reduced to secure efficiency (GetEdgeColoringRelaxDiscAdj)
+- Pitfalls: When using the reducer, natural coloring (1 color) is forced to remove color-loop overhead
 
 ```
 /*--- Get the edge coloring. If the expected parallel efficiency becomes too low setup the

@@ -4,14 +4,14 @@ commit: 6498aca38d731867f45ebd3642b32fa5ab07b81b
 analyzed: 2026-12-12
 domains: [awesome-list, drone, robotics]
 relevance: none
-summary: 항공 로봇 자료 모음(자율 스택·시뮬레이터·메시지 표준·하드웨어·교육) mkdocs 웹사이트. 코드는 저장소 갱신일 수집 스크립트뿐이고 학습·시뮬 고속화 기법은 없다. docs/simulation.md 가 드론 시뮬레이터 목록으로 탐색 출발점 역할만 한다.
+summary: mkdocs website collecting aerial robotics resources (autonomy stacks, simulators, message standards, hardware, education). The only code is a script that collects repo update dates, and there are no training/sim speedup techniques. docs/simulation.md serves only as a starting point for exploring a drone-simulator list.
 speed_claims: []
 techniques: []
 verification:
   - kind: other
     path: .github/workflows/linkcheck.yml
-    desc: 링크 검사 워크플로
+    desc: Link-check workflow
 benchmark_method: []
 anti_patterns: []
 notes:
-  - 시뮬레이터 목록은 docs/simulation.md
+  - The simulator list is docs/simulation.md

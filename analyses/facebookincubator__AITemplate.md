@@ -1,11 +1,11 @@
-# facebookincubator/AITemplate — 템플릿 기반 추론 컴파일러
+# facebookincubator/AITemplate — template-based inference compiler
 
-커밋 `42a765e0b530230bd9e2cd37c03200ac4aace2e8`. memory_planning.py·융합 패스를 읽음. relevance partial(추론 전용, 활동 감소).
+Commit `42a765e0b530230bd9e2cd37c03200ac4aace2e8`. Read memory_planning.py and the fusion passes. relevance partial (inference only, declining activity).
 
-## 기법
-1. **크기 우선 탐욕 메모리 배정** (`liveness-buffer-reuse`, 기존) — 사용 구간 기록을 크기 내림차순으로 겹치지 않는 최저 오프셋에, 뷰는 원본 오프셋 공유.
-2. **permute+GEMM 패턴 융합** (`pattern-match-subgraph-fusion`, 기존).
+## Techniques
+1. **Size-first greedy memory assignment** (`liveness-buffer-reuse`, existing): live-range records are placed in descending size at the lowest non-overlapping offset, and views share the original's offset.
+2. **permute+GEMM pattern fusion** (`pattern-match-subgraph-fusion`, existing).
 
-## 출처
+## Sources
 - https://github.com/facebookincubator/AITemplate/blob/42a765e0b530230bd9e2cd37c03200ac4aace2e8/python/aitemplate/compiler/transform/memory_planning.py
 - https://github.com/facebookincubator/AITemplate/blob/42a765e0b530230bd9e2cd37c03200ac4aace2e8/python/aitemplate/compiler/transform/fuse_permute_bmm_and_gemm.py

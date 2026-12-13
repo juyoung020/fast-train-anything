@@ -1,17 +1,19 @@
-# 유한차분·복소스텝 기울기를 설계변수 라운드로빈으로 MPI 분할 (`parallel-fd-gradient`)
+# Split finite-difference/complex-step gradients across MPI round-robin over design variables (`parallel-fd-gradient`)
 
-- 분류: `differentiation`
-- 병목: `wallclock-eval-cost`
-- 사용 저장소: 1개
+- Category: `differentiation`
+- Bottleneck: `wallclock-eval-cost`
+- Repositories: 1
 
-## 사례
+Also known as: Partition finite-difference and complex-step gradients over MPI round-robin by design variable
+
+## Cases
 
 ### [mdolab/pyoptsparse](../../analyses/mdolab__pyoptsparse.md)
 
-- 근거: [pyoptsparse/pyOpt_gradient.py · Gradient.__init__ (mydvs = range(rank, ndvs, size)) / __call__ (comm.Reduce MPI.SUM)](https://github.com/mdolab/pyoptsparse/blob/bf14b60153468391c560cabf777c4097745aa7c0/pyoptsparse/pyOpt_gradient.py)
-- 학습에 쓰는 법: 미분 불가 블랙박스 시뮬의 기울기는 변수별 평가를 프로세스로 나누고, 복소수 지원 코드는 복소스텝으로 차분 오차 없이 계산.
-- 함정: 상대 스텝(fdr/cdr)은 max(|h·x|, h) — 변수 스케일이 나쁘면 고정 스텝이 무의미(코드 주석)
-- 함정: 실패 플래그는 LOR allreduce 로 하나라도 실패하면 전체 실패
+- Evidence: [pyoptsparse/pyOpt_gradient.py · Gradient.__init__ (mydvs = range(rank, ndvs, size)) / __call__ (comm.Reduce MPI.SUM)](https://github.com/mdolab/pyoptsparse/blob/bf14b60153468391c560cabf777c4097745aa7c0/pyoptsparse/pyOpt_gradient.py)
+- Use in training: For non-differentiable black-box sim gradients, split per-variable evaluations across processes, and for complex-capable code use complex step to avoid differencing error.
+- Pitfalls: Relative step (fdr/cdr) is max(|h·x|, h) - a fixed step is meaningless if variable scaling is bad (code comment)
+- Pitfalls: The failure flag is LOR-allreduced so one failure fails everything
 
 ```
 self.mydvs = list(range(self.comm.rank, ndvs, self.comm.size))

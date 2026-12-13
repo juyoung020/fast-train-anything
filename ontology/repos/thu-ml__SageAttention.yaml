@@ -4,22 +4,22 @@ commit: eed55afe8c3213a2e32a7d6aec150fd79d6e49f5
 analyzed: 2026-12-12
 domains: [gpu-kernels, quantization, llm-inference]
 relevance: partial
-summary: 양자화 어텐션 SageAttention 1/2/2++. QK^T 는 K 평균을 빼는 평활화(softmax 불변) 후 INT8(워프·스레드 단위 스케일), PV 는 FP8(또는 FP16) MMA + 2단 누산, 아키텍처별(sm80/89/90/120) CUDA·Triton 커널 자동 선택. 추론 중심이지만 저정밀 행렬곱의 정확도 보정 요령이 학습 커널에도 쓰임.
+summary: SageAttention 1/2/2++, quantized attention. QK^T is INT8 (warp- and thread-level scales) after smoothing that subtracts the K mean (softmax-invariant), PV is FP8 (or FP16) MMA + 2-stage accumulation, with CUDA and Triton kernels auto-selected per architecture (sm80/89/90/120). Inference-focused, but its accuracy-correction tricks for low-precision matmul also apply to training kernels.
 speed_claims:
   - quote: "On RTX5090, SageAttention reaches 560T, 2.7x faster than FlashAttention2!"
     source: README.md
     hardware: RTX 5090
     precision: int8
-    scale: "어텐션 커널(형상 미기재)"
-    step_definition: "어텐션 순방향"
+    scale: "Attention kernel (shape not stated)"
+    step_definition: "Attention forward"
     value: 560
     unit: TFLOP/s
-    normalized: {value: 2.7, unit: "FlashAttention2 대비 배수", note: "README"}
-    caveats: ["QK INT8 + PV FP8 혼합"]
+    normalized: {value: 2.7, unit: "multiple vs FlashAttention2", note: "README"}
+    caveats: ["Mixed QK INT8 + PV FP8"]
 techniques:
   - id: smooth-k-int8-attention
     new: false
-    name: K 에서 시퀀스 평균을 빼 이상치(채널 편향)를 제거한 뒤 INT8 양자화 — softmax 의 행 이동 불변성으로 결과 동일, LSE 만 보정
+    name: Subtract the sequence mean from K to remove outliers (channel bias) before INT8 quantization - results are identical by softmax's row-shift invariance, with only the LSE corrected
     category: quantization
     bottlenecks: [numerical-drift, tensor-core-underuse]
     evidence:
@@ -32,28 +32,28 @@ techniques:
       return o, lse / 1.44269504 + lse_correction * sm_scale if smooth_k else lse / 1.44269504
     effect: null
     pitfalls:
-      - 평균 계산이 약간의 오버헤드(문서) — 양자화 커널에 융합해야 이득
-    training_use: 저정밀 행렬곱 전에 결과를 바꾸지 않는 이동(평균 빼기)으로 동적 범위를 줄여 양자화 오차 감소
+      - The mean computation has slight overhead (docs) - it pays off only when fused into the quantization kernel
+    training_use: Before low-precision matmul, shrink dynamic range with a result-preserving shift (mean subtraction) to reduce quantization error
   - id: fp8-promote-accumulate-fp32
     new: false
-    name: FP8 PV MMA 의 부정확 누산기(Ada/Hopper)를 짧게 쓰고 FP32 레지스터로 옮기는 2단 누산(pv_accum_dtype='fp32+fp16'/'fp32+fp32')
+    name: Use the inaccurate accumulator of the FP8 PV MMA (Ada/Hopper) only briefly and move to an FP32 register - 2-stage accumulation (pv_accum_dtype='fp32+fp16'/'fp32+fp32')
     category: low-precision-training
     bottlenecks: [numerical-drift]
     evidence:
       - path: sageattention/core.py
-        symbol: sageattn (pv_accum_dtype 분기)
+        symbol: sageattn (pv_accum_dtype branch)
       - path: csrc/qattn/qk_int_sv_f8_cuda_sm89.cuh
         symbol: qk_int_sv_f8_attn_kernel (use_inst_buffer, RO)
     excerpt: |
       # sm120 has accurate fp32 accumulator for fp8 mma
-      pv_accum_dtype="fp32+fp16"   # sm89: 짧은 구간 누산 후 FP32 로
+      pv_accum_dtype="fp32+fp16"   # sm89 - accumulate over a short span, then to FP32
     effect: null
     pitfalls:
-      - 아키텍처마다 FP8 MMA 누산기 정밀도가 달라(sm120 은 정확) 분기 필요
-    training_use: FP8 학습 GEMM 에서 하드웨어 누산 정밀도를 확인하고 부족하면 주기적 FP32 승격
+      - FP8 MMA accumulator precision differs by architecture (sm120 is exact) so a branch is needed
+    training_use: In FP8 training GEMMs, check the hardware accumulation precision and promote to FP32 periodically if insufficient
   - id: per-warp-quant-granularity
     new: false
-    name: 양자화 스케일을 MMA 조각 소유 단위(워프·스레드)로 잡아 역양자화를 레지스터에서 바로
+    name: Set quantization scales at the unit that owns the MMA fragment (warp, thread) so dequantization happens directly in registers
     category: quantization
     bottlenecks: [numerical-drift, instruction-throughput]
     evidence:
@@ -62,26 +62,26 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - 세밀할수록 스케일 저장·로드 비용 증가
-    training_use: 블록 스케일 크기를 스레드-데이터 매핑에 맞춰 스케일 로드가 공유메모리 왕복 없이 끝나게
+      - Finer granularity raises scale storage and load cost
+    training_use: Match the block-scale size to the thread-data mapping so scale loads finish without a shared-memory round trip
   - id: backend-priority-dispatch
     new: false
-    name: GPU 아키텍처(sm80/86/89/90/120)별로 최적 커널 경로 자동 선택
+    name: Auto-select the best kernel path per GPU architecture (sm80/86/89/90/120)
     category: algo-selection
     bottlenecks: [developer-time]
     evidence:
       - path: sageattention/core.py
-        symbol: sageattn (arch 분기)
+        symbol: sageattn (arch branch)
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 장비별 최적 경로를 런타임 분기로
+    training_use: Best path per machine by runtime branch
 verification:
   - kind: reference-parity
     path: bench/bench_baseline.py
-    desc: 기준 어텐션과 비교, 모델 종단 지표(영상·언어)로 정확도 유지 확인(README)
+    desc: Compare with reference attention and confirm accuracy is kept via model end-to-end metrics (video, language) (README)
 benchmark_method:
-  - "bench/ 스크립트로 FA2·FA3·FA3-FP8 과 TFLOPs 비교"
+  - "Compare TFLOPs against FA2, FA3 and FA3-FP8 with scripts in bench/"
 anti_patterns: []
 notes:
-  - 학습(역전파) 은 범위 밖 — 추론 중심
+  - Training (backward) is out of scope - inference-focused

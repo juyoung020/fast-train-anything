@@ -4,12 +4,12 @@ commit: 49c5186b6957ffa00096165b1d4e2763877d6324
 analyzed: 2026-12-12
 domains: [mpc, optimal-control, trajectory-optimization, ode-dae]
 relevance: core
-summary: 실시간 비선형 MPC·MHE C 라이브러리. HPIPM(BLASFEO) Riccati 내부점 QP, 부분 condensing, 구조 활용 적분기(GNSF·IRK·민감도), CasADi+tera 템플릿 문제별 C 코드 생성, RTI 준비/피드백 분리·AS-RTI, 배치 솔버(바깥 OpenMP 병렬·안쪽 스레드 1).
+summary: Real-time nonlinear MPC/MHE C library. HPIPM (BLASFEO) Riccati interior-point QP, partial condensing, structure-exploiting integrators (GNSF, IRK, sensitivities), problem-specific C code generation via CasADi + tera templates, RTI preparation/feedback split and AS-RTI, batch solver (outer OpenMP parallel, inner 1 thread).
 speed_claims: []
 techniques:
   - id: prepare-feedback-split
     new: false
-    name: RTI — 선형화·정규화·condense 는 다음 관측 전 준비 단계, 관측 후에는 QP 우변·풀이만
+    name: RTI - linearization, regularization, condensing in a preparation phase before the next observation; after observation only QP RHS and solve
     category: training-loop
     bottlenecks: [tail-latency]
     evidence:
@@ -23,11 +23,11 @@ techniques:
       }
     effect: null
     pitfalls:
-      - "AS-RTI 는 PREPARATION_AND_FEEDBACK 미지원(자동으로 PREPARATION)"
-    training_use: 정책/MPC 루프에서 관측과 무관한 계산을 이전 스텝 끝에 미리 해 관측-행동 지연을 줄인다.
+      - "AS-RTI does not support PREPARATION_AND_FEEDBACK (automatically PREPARATION)"
+    training_use: In policy/MPC loops, precompute observation-independent work at the end of the previous step to cut observation-to-action latency.
   - id: as-rti-advanced-step
     new: false
-    name: AS-RTI — 예측 상태로 준비 단계에서 레벨 A~D(선형계 재사용~완전 반복)만큼 추가 반복
+    name: AS-RTI - extra iterations at levels A-D (linear-system reuse to full iteration) in the preparation phase using the predicted state
     category: warm-start-continuation
     bottlenecks: [iteration-count, tail-latency]
     evidence:
@@ -36,11 +36,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "LEVEL_C 는 비선형 부등식, LEVEL_B 는 소프트 제약 미구현"
-    training_use: 다음 상태를 시뮬로 예측해 준비 단계에서 미리 몇 번 더 수렴시켜 피드백 품질을 높인다.
+      - "LEVEL_C not implemented for nonlinear inequalities, LEVEL_B not for soft constraints"
+    training_use: Predict the next state by simulation and converge a few more iterations in the preparation phase to improve feedback quality.
   - id: riccati-structure
     new: false
-    name: HPIPM 내부점 QP(Riccati 재귀, BLASFEO 소형 행렬 커널), 모드 BALANCE 기본·SPEED/SPEED_ABS/ROBUST
+    name: HPIPM interior-point QP (Riccati recursion, BLASFEO small-matrix kernels), mode BALANCE by default, SPEED/SPEED_ABS/ROBUST
     category: linear-algebra
     bottlenecks: [algorithmic-complexity]
     evidence:
@@ -49,11 +49,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "SPEED 모드는 강건성 감소"
-    training_use: 시간 구조 QP 는 희소 범용 솔버 대신 단계별 Riccati 로 O(N n^3) 에 푼다.
+      - "SPEED mode reduces robustness"
+    training_use: Solve time-structured QPs with stage-wise Riccati in O(N n^3) instead of a generic sparse solver.
   - id: partial-condensing
     new: false
-    name: 지평선 N 을 N2 블록으로 묶어 블록 크기와 단계 수 균형
+    name: Group horizon N into N2 blocks to balance block size and stage count
     category: linear-algebra
     bottlenecks: [algorithmic-complexity]
     evidence:
@@ -62,55 +62,55 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "최적 N2 는 하드웨어·문제마다 다시 맞춰야 함(씨앗 메모)"
-    training_use: 긴 지평선 MPC 에서 블록 크기를 키워 BLAS 효율을 높이고 재귀 단계 수를 줄인다.
+      - "Optimal N2 must be retuned per hardware and problem (seed note)"
+    training_use: In long-horizon MPC, enlarge blocks to raise BLAS efficiency and cut recursion stages.
   - id: codegen-from-model
     new: false
-    name: CasADi 로 동역학·비용 미분 C 코드 생성 + tera 템플릿으로 문제별 솔버·Makefile 생성
+    name: Generate dynamics/cost derivative C code with CasADi + problem-specific solver and Makefile via tera templates
     category: codegen
     bottlenecks: [python-overhead, developer-time]
     evidence:
       - path: interfaces/acados_template/acados_template/c_templates_tera
-        symbol: "*.in.c 템플릿"
+        symbol: "*.in.c templates"
     excerpt: null
     effect: null
     pitfalls:
-      - "check_code_reuse_possible: json 비교로 재생성·재빌드 생략 가능(배치 솔버 docstring)"
-    training_use: 모델별 고정 크기 C 코드를 생성해 MPC 를 학습 루프·임베디드에서 호출한다.
+      - "check_code_reuse_possible: json comparison can skip regeneration and rebuild (batch solver docstring)"
+    training_use: Generate fixed-size per-model C code and call MPC from training loops or embedded targets.
   - id: structure-exploiting-integrator
     new: false
-    name: GNSF·lifted IRK 적분기 + 1·2차 민감도 동시 계산
+    name: GNSF and lifted IRK integrators + simultaneous 1st/2nd-order sensitivities
     category: integrator-solver
     bottlenecks: [algorithmic-complexity]
     evidence:
       - path: acados/sim/sim_gnsf.c
-        symbol: GNSF 적분기
+        symbol: GNSF integrator
       - path: acados/sim/sim_lifted_irk_integrator.c
         symbol: lifted IRK
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 동역학의 선형 부분을 분리(GNSF)해 암시적 적분의 뉴턴 크기를 줄인다.
+    training_use: Separate the linear part of dynamics (GNSF) to shrink Newton size in implicit integration.
   - id: batch-outer-parallel-inner-serial
     new: false
-    name: 배치 OCP/시뮬 솔버 — 문제 단위로 OpenMP 병렬, 라이브러리 내부 스레드는 1 로 고정해 과다구독 방지
+    name: Batch OCP/sim solver - OpenMP parallel per problem, library-internal threads fixed to 1 to avoid oversubscription
     category: thread-sync-reduction
     bottlenecks: [thread-oversubscription, wallclock-eval-cost]
     evidence:
       - path: interfaces/acados_template/acados_template/acados_ocp_batch_solver.py
         symbol: "AcadosOcpBatchSolver(num_threads_in_batch_solve), {name}_acados_batch_solve"
       - path: examples/acados_python/tests/test_batch_solvers.py
-        symbol: 배치 솔버 테스트
+        symbol: batch solver tests
     excerpt: |
       msg = "Note: Please make sure that the acados shared library is compiled with the number of threads set to 1,\n"
       msg += "i.e. with the flags -DACADOS_WITH_OPENMP=ON -DACADOS_NUM_THREADS=1.\n"
     effect: null
     pitfalls:
-      - "안쪽(문제 내부 단계 병렬) OpenMP 와 바깥 배치 병렬이 겹치면 스레드 과다구독"
-    training_use: 환경 N 개 각각 MPC 를 풀 때 문제 단위로 병렬화하고 솔버 내부 스레드는 끈다(RL+MPC 하이브리드, 데이터 생성).
+      - "Thread oversubscription when inner (per-problem stage-parallel) OpenMP overlaps with outer batch parallelism"
+    training_use: When solving MPC for each of N envs, parallelize per problem and disable solver-internal threads (RL+MPC hybrids, data generation).
   - id: openmp-stage-parallel
     new: false
-    name: 지평선 단계별 선형화·메모리 연결을 omp for nowait 로 병렬, 끝나면 스레드 수 복원
+    name: Parallelize per-stage linearization and memory linking over the horizon with omp for nowait, restore thread count afterwards
     category: cpu-parallel
     bottlenecks: [algorithmic-complexity]
     evidence:
@@ -121,14 +121,14 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "단계 수가 작으면 스레드 생성 비용이 이득보다 큼"
-    training_use: 지평선 단계 독립 계산(적분·선형화)은 nowait 로 장벽 없이 병렬화한다.
+      - "With few stages, thread creation cost exceeds the gain"
+    training_use: Parallelize independent per-stage horizon work (integration, linearization) with nowait, without barriers.
 verification:
   - kind: unit
     path: examples/acados_python/tests/
-    desc: "파이썬 예제 기반 테스트(배치 솔버 일치 포함), C 테스트"
+    desc: "Tests based on Python examples (including batch solver agreement), C tests"
 benchmark_method:
-  - "acados_tic/toc 로 단계별 시간(time_lin, time_reg, time_qp_sol) 누적, get_stats 로 조회"
+  - "acados_tic/toc accumulates per-phase time (time_lin, time_reg, time_qp_sol), queried via get_stats"
 anti_patterns: []
 notes:
-  - "README 에 하드웨어·크기 붙은 속도 수치 없음(논문에만)"
+  - "No speed figures with hardware/size in the README (only in papers)"

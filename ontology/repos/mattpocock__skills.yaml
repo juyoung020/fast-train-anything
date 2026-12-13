@@ -4,12 +4,12 @@ commit: 26fa27ad68141638ee4bc87a99b37dbca79a13da
 analyzed: 2026-12-12
 domains: [agent-skills]
 relevance: none
-summary: 코딩 에이전트용 엔지니어링 스킬 모음(진단·TDD·리뷰·스펙 등). 수치 코드는 없지만 진단 스킬의 '빠르고 결정적인 피드백 루프 먼저' 원칙이 스킬 설계 참고가 된다.
+summary: Collection of engineering skills for coding agents (diagnosis, TDD, review, specs, etc.). No numerical code, but the diagnosis skill's principle of 'build a fast, deterministic feedback loop first' is a useful reference for skill design.
 speed_claims: []
 techniques:
   - id: tight-feedback-loop-first
     new: false
-    name: 고치기 전에 빠르고 결정적이며 실패를 잡을 수 있는 명령 하나부터 만들기
+    name: Before fixing, first build a single command that is fast, deterministic and able to catch the failure
     category: diagnose
     bottlenecks: [developer-time, measurement-error]
     evidence:
@@ -21,13 +21,13 @@ techniques:
       Perf branch. ... establish a baseline measurement ... then bisect. Measure first, fix second.
     effect: null
     pitfalls:
-      - "30초짜리 불안정한 루프는 없는 것과 비슷하다고 스킬 스스로 경고한다."
-    training_use: "학습 고속화 작업도 먼저 '몇 초 안에 끝나는 고정 시드 스텝 벤치 + 정답 대조' 명령을 만든 뒤 최적화하고, 성능 회귀는 기준 측정 후 이분 탐색(git bisect run)으로 찾는다."
+      - "The skill itself warns that a flaky 30-second loop is as good as none."
+    training_use: "Training-speedup work too should first build a 'fixed-seed step benchmark + ground-truth comparison that finishes in seconds' command before optimizing, and find performance regressions by bisection after a baseline measurement (git bisect run)."
 verification: []
 benchmark_method:
-  - "성능 회귀는 로그 대신 기준선 측정(타이밍 하네스·프로파일러)을 먼저 세운 뒤 bisect 한다 (diagnosing-bugs Perf branch)."
+  - "For performance regressions, set up a baseline measurement (timing harness, profiler) instead of logs first and then bisect (diagnosing-bugs Perf branch)."
 anti_patterns:
-  - desc: 재현 루프 없이 코드를 읽으며 가설부터 세우기
+  - desc: Forming hypotheses by reading code without a reproduction loop
     evidence: skills/engineering/diagnosing-bugs/SKILL.md
 notes:
-  - "none 사유: 수치·학습 코드 없음. 스킬 구조(단계별 완료 조건 체크리스트)만 참고."
+  - "Reason for none: no numerical or training code. Only the skill structure (a step-by-step completion-criteria checklist) is a reference."

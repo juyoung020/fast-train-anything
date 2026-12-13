@@ -1,18 +1,18 @@
-# (env, value) 쌍마다 Triton 프로그램 하나가 지평선을 커널 안에서 역방향 스캔 (`triton-gae-kernel`)
+# One Triton program per (env, value) pair scans the horizon backward inside the kernel (`triton-gae-kernel`)
 
-- 분류: `kernel-fusion`
-- 병목: `launch-overhead`, `python-overhead`
-- 사용 저장소: 1개
+- Category: `kernel-fusion`
+- Bottleneck: `launch-overhead`, `python-overhead`
+- Repositories: 1
 
-## 사례
+## Cases
 
 ### [Denys88/rl_games](../../analyses/Denys88__rl_games.md)
 
-- 근거: [rl_games/triton_kernels/gae_kernel.py · _gae_kernel, _triton_gae (grid = (num_envs * value_size,))](https://github.com/Denys88/rl_games/blob/06188df27f4f292cff168f5d863a2f8283c95360/rl_games/triton_kernels/gae_kernel.py), [benchmarks/bench_triton_gae.py · 벤치](https://github.com/Denys88/rl_games/blob/06188df27f4f292cff168f5d863a2f8283c95360/benchmarks/bench_triton_gae.py)
-- 학습에 쓰는 법: GAE 의 시간당 커널 H 회 실행을 1회로 — GPU 시뮬 PPO 에서 업데이트 전 단계 지연 제거
-- 함정: horizon 이 constexpr 라 지평선 길이마다 재컴파일
-- 함정: 추정: 프로그램당 스칼라 1개만 처리하므로 CTA 대부분 lane 이 놀아 env 수가 작으면 이득이 작다 — 블록당 여러 env 를 벡터로 처리하면 개선 여지
-- 함정: RLG_NO_TRITON=1 로 파이썬 루프 대체 경로 유지, tests/test_triton_gae.py 로 대조
+- Evidence: [rl_games/triton_kernels/gae_kernel.py · _gae_kernel, _triton_gae (grid = (num_envs * value_size,))](https://github.com/Denys88/rl_games/blob/06188df27f4f292cff168f5d863a2f8283c95360/rl_games/triton_kernels/gae_kernel.py), [benchmarks/bench_triton_gae.py · Benchmark](https://github.com/Denys88/rl_games/blob/06188df27f4f292cff168f5d863a2f8283c95360/benchmarks/bench_triton_gae.py)
+- Use in training: GAE goes from H kernel launches per step to 1 - removes pre-update latency in GPU-sim PPO
+- Pitfalls: horizon is constexpr, so recompiles per horizon length
+- Pitfalls: Estimate: each program handles only one scalar, so most CTA lanes idle and gains are small with few envs - room to improve by vectorizing several envs per block
+- Pitfalls: Keeps a Python-loop fallback via RLG_NO_TRITON=1, checked with tests/test_triton_gae.py
 
 ```
 for t_fwd in range(horizon):          # horizon: tl.constexpr

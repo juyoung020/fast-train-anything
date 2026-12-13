@@ -4,12 +4,12 @@ commit: 9689562ef3489972ccc941f5aae38c241b546d07
 analyzed: 2026-12-12
 domains: [llm-inference, rl-system]
 relevance: core
-summary: 순수 파이썬+Triton 서빙 프레임워크. HTTP(토큰화)·라우터(스케줄)·모델 추론·디토큰화를 별도 프로세스로 나누고, 요청 객체는 ctypes 구조체 배열을 공유메모리에 두어 프로세스 간 직렬화 없이 읽으며, 출력 토큰 문자열은 공유메모리 원형 큐로 넘긴다. 접두사 radix 캐시·청크 프리필 큐, RL 학습용 생성 일시정지·가중치 갱신 제어기를 갖춘다.
+summary: Pure Python + Triton serving framework. Splits HTTP (tokenization), router (scheduling), model inference and detokenization into separate processes; request objects are ctypes struct arrays in shared memory read across processes without serialization, and output token strings pass through a shared-memory ring queue. Provides a prefix radix cache, a chunked-prefill queue, and a controller for RL training (generation pause, weight update).
 speed_claims: []
 techniques:
   - id: shm-struct-ipc-no-serialization
     new: false
-    name: 요청 상태를 ctypes 구조체 배열로 공유메모리에 두고 프로세스들이 from_buffer 로 직접 읽고 씀 — pickle·소켓 직렬화 제거, 소켓은 신호만
+    name: Request state as a ctypes struct array in shared memory, read and written directly by processes via from_buffer - no pickle/socket serialization, sockets carry signals only
     category: thread-sync-reduction
     bottlenecks: [serialization, python-overhead, preprocessing-cost]
     evidence:
@@ -24,12 +24,12 @@ techniques:
           _fields_ = [("items", QueueItem * LIGHTLLM_OUT_TOKEN_QUEUE_SIZE), ("head", ctypes.c_int), ("tail", ctypes.c_int)]
     effect: null
     pitfalls:
-      - 고정 크기 필드라 토큰 문자열이 LIGHTLLM_TOKEN_MAX_BYTES(1280) 를 넘으면 잘림(경고)
-      - 요청마다 원자 락(AtomicLockItem)이 필요 — 단일 생산자·단일 소비자 원형 큐는 head/tail 만으로 락 없이
-    training_use: 환경 워커·학습기·로거를 프로세스로 나눌 때 관측·보상 배열을 공유메모리 구조체로 두고 큐에는 인덱스만 보낸다
+      - Fixed-size fields, so token strings longer than LIGHTLLM_TOKEN_MAX_BYTES (1280) are truncated (warning)
+      - Each request needs an atomic lock (AtomicLockItem) - a single-producer single-consumer ring queue needs no lock, only head/tail
+    training_use: When splitting env workers, learner and logger into processes, keep observation/reward arrays in shared-memory structs and send only indices through queues
   - id: pipeline-process-split-tokenize-detokenize
     new: false
-    name: 토큰화(HTTP 서버)·스케줄(라우터)·추론·디토큰화를 서로 다른 프로세스로 분리해 GIL 경합 없이 전·후처리를 추론과 겹침
+    name: Separate tokenization (HTTP server), scheduling (router), inference and detokenization into different processes to overlap pre/post-processing with inference without GIL contention
     category: postprocessing-reduction
     bottlenecks: [python-overhead, postprocessing-cost, preprocessing-cost, gpu-idle]
     evidence:
@@ -42,11 +42,11 @@ techniques:
       self.send_to_detokenization = context.socket(zmq.PUSH)
     effect: null
     pitfalls:
-      - 프로세스 간 지연이 생기므로 무거운 데이터는 공유메모리로, 소켓은 알림만
-    training_use: 롤아웃 텍스트의 토큰화·디토큰화·보상 채점을 GPU 추론 프로세스 밖으로 빼 GPU 가 파이썬 후처리를 기다리지 않게 한다
+      - Inter-process latency exists, so heavy data goes through shared memory and sockets only notify
+    training_use: Move tokenization, detokenization and reward scoring of rollout text out of the GPU inference process so the GPU never waits on Python post-processing
   - id: radix-tree-prefix-cache
     new: false
-    name: 라우터의 dynamic_prompt radix 캐시
+    name: Router dynamic_prompt radix cache
     category: kv-cache
     bottlenecks: [kv-cache-memory]
     evidence:
@@ -54,10 +54,10 @@ techniques:
         symbol: RadixCache
     effect: null
     pitfalls: []
-    training_use: GRPO 공통 프롬프트 공유
+    training_use: Share common prompts in GRPO
   - id: chunked-prefill-token-budget
     new: false
-    name: 청크 프리필 요청 큐
+    name: Chunked-prefill request queue
     category: scheduling-batching
     bottlenecks: [tail-latency]
     evidence:
@@ -65,11 +65,11 @@ techniques:
         symbol: ChunkedPrefillQueue
     effect: null
     pitfalls:
-      - DP 모드는 균형을 위해 스케줄 간격을 늘려 요청을 더 모은다(주석)
-    training_use: 긴 프롬프트가 디코드를 막지 않게
+      - DP mode lengthens the scheduling interval to gather more requests for balance (code comment)
+    training_use: Keep long prompts from blocking decode
   - id: rl-generation-pause-weight-sync
     new: false
-    name: RL 학습기용 생성 일시정지·진행 중 요청 중단/재개·가중치 갱신 RPC 제어기
+    name: Controller for RL trainers - pause generation, abort/resume in-flight requests, weight-update RPC
     category: training-loop
     bottlenecks: [gpu-idle, communication]
     evidence:
@@ -77,10 +77,10 @@ techniques:
         symbol: HttpRlController.pause_generation, continue_generation, _GenerationPauseGate
     effect: null
     pitfalls:
-      - 일시정지 중 들어온 요청을 버릴지(abort) 기다리게 할지 정해야 한다(snapshot_and_abort_pending_requests)
-    training_use: 비동기 RL 에서 추론 서버를 내리지 않고 정책 가중치만 갈아 끼워 재기동 비용을 없앤다
+      - Must decide whether requests arriving during a pause are dropped (abort) or made to wait (snapshot_and_abort_pending_requests)
+    training_use: In async RL, swap only the policy weights without taking the inference server down, eliminating restart cost
 verification: []
 benchmark_method: []
 anti_patterns: []
 notes:
-  - 커널은 대부분 Triton(lightllm/common, models/*/triton_kernel)이고 원 논문 TokenAttention(토큰 단위 KV 관리)을 구현했다.
+  - Most kernels are Triton (lightllm/common, models/*/triton_kernel) and implement the original TokenAttention paper (token-level KV management).

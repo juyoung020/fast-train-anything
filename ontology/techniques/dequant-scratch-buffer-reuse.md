@@ -1,16 +1,18 @@
-# 4비트 가중치 역양자화를 장치별 전역 버퍼 하나에 덮어쓰기 (`dequant-scratch-buffer-reuse`)
+# Dequantize 4-bit weights into one global per-device buffer, overwritten each time (`dequant-scratch-buffer-reuse`)
 
-- 분류: `memory-saving`
-- 병목: `launch-overhead`, `memory-capacity`
-- 사용 저장소: 1개
+- Category: `memory-saving`
+- Bottleneck: `launch-overhead`, `memory-capacity`
+- Repositories: 1
 
-## 사례
+Also known as: Overwrite 4-bit weight dequantization into one global buffer per device
+
+## Cases
 
 ### [unslothai/unsloth](../../analyses/unslothai__unsloth.md)
 
-- 근거: [unsloth/kernels/utils.py · fast_dequantize (WEIGHT_BUFFERS)](https://github.com/unslothai/unsloth/blob/33241dcae03a0f75b42e5e8887ac6fb4c4b57653/unsloth/kernels/utils.py)
-- 학습에 쓰는 법: QLoRA 에서 층마다 bf16 가중치 텐서를 새로 할당하지 않고 최대 크기 버퍼 하나를 재사용
-- 함정: 기본 스트림 전용, 다른 스트림·컴파일 중에는 전역 버퍼를 쓰면 경쟁 상태
+- Evidence: [unsloth/kernels/utils.py · fast_dequantize (WEIGHT_BUFFERS)](https://github.com/unslothai/unsloth/blob/33241dcae03a0f75b42e5e8887ac6fb4c4b57653/unsloth/kernels/utils.py)
+- Use in training: In QLoRA, reuse one max-size buffer instead of newly allocating a bf16 weight tensor per layer
+- Pitfalls: Default-stream only; using the global buffer on other streams or during compilation causes a race condition
 
 ```
 if WEIGHT_BUFFER is None or WEIGHT_BUFFER.dtype != dtype:

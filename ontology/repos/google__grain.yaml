@@ -4,12 +4,12 @@ commit: 755f33b89d3138132e11642a4a192fbf587c8f08
 analyzed: 2026-12-12
 domains: [data-loading]
 relevance: partial
-summary: JAX 생태계 학습 데이터 로더(MaxText 등). 결정론적이고 체크포인트 가능한 반복자(get_state/set_state)를 기본으로, 스레드 풀 프리페치와 다중 프로세스 프리페치를 조합하고, 프로세스 간 배열은 공유 메모리로 넘기며, 원소 크기를 표본 측정해 RAM 예산으로 워커 수·버퍼 크기를 자동 결정한다.
+summary: Training data loader for the JAX ecosystem (MaxText etc.). Built on deterministic, checkpointable iterators (get_state/set_state), combines thread-pool prefetch with multiprocess prefetch, passes arrays between processes via shared memory, and samples element sizes to auto-set worker count and buffer size from a RAM budget.
 speed_claims: []
 techniques:
   - id: ram-budget-autotune-workers
     new: false
-    name: 원소 몇 개를 표본 측정해 평균 크기로 RAM 예산 / 크기 = 워커 수·프리페치 버퍼 크기 자동 결정
+    name: Sample a few elements and auto-set worker count and prefetch buffer size as RAM budget / mean size
     category: autotuning
     bottlenecks: [memory-capacity, thread-oversubscription, dataloader-stall]
     evidence:
@@ -21,11 +21,11 @@ techniques:
       return min(num_workers, max_workers)
     effect: null
     pitfalls:
-      - 표본 5개 기본 — 크기 편차가 큰 데이터는 과소 추정 위험
-    training_use: 로더 워커 수·큐 깊이를 고정 숫자 대신 메모리 예산과 실측 원소 크기로 정한다
+      - Default sample of 5; data with high size variance risks underestimation
+    training_use: Set loader worker count and queue depth from memory budget and measured element size instead of fixed numbers
   - id: shm-ipc-zero-copy
     new: false
-    name: 다중 프로세스 워커 결과 배열을 공유 메모리에 써서 이름만 큐로 넘김(pickle 복사 제거)
+    name: Multiprocess workers write result arrays to shared memory and pass only names through the queue (no pickle copies)
     category: preprocessing-reduction
     bottlenecks: [serialization, memory-roundtrip]
     evidence:
@@ -38,12 +38,12 @@ techniques:
       element = shared_memory_array.copy_to_shm(element, min_size=min_shm_size)
     effect: null
     pitfalls:
-      - 작은 배열은 min_shm_size 아래면 일반 전달(공유메모리 생성 비용이 더 큼)
-      - 큐를 비울 때 unlink 를 잊으면 /dev/shm 누수
-    training_use: 다중 프로세스 env 의 관측 배열은 공유 메모리 링 버퍼로 넘기고 큐에는 인덱스만
+      - Small arrays below min_shm_size are passed normally (shared memory creation costs more)
+      - Forgetting unlink when draining the queue leaks /dev/shm
+    training_use: Pass multiprocess env observation arrays via a shared-memory ring buffer with only indices in the queue
   - id: checkpointable-loader-state
     new: false
-    name: 반복자가 get_state/set_state 를 가지며 워커 프로세스에도 상태를 전달해 결정론적 재개
+    name: Iterators have get_state/set_state and pass state to worker processes for deterministic resume
     category: data-pipeline
     bottlenecks: [correctness-risk]
     evidence:
@@ -51,10 +51,10 @@ techniques:
         symbol: set_state_queue / it.get_state()
     effect: null
     pitfalls: []
-    training_use: 데이터 로더 상태를 모델 체크포인트와 같이 저장
+    training_use: Save data loader state together with model checkpoints
   - id: async-prefetch-overlap
     new: false
-    name: ThreadPoolExecutor 프리페치(num_threads, prefetch_buffer_size), 실행 중 크기 변경 가능
+    name: ThreadPoolExecutor prefetch (num_threads, prefetch_buffer_size), resizable at runtime
     category: async-pipelining
     bottlenecks: [dataloader-stall, gpu-idle]
     evidence:
@@ -62,11 +62,11 @@ techniques:
         symbol: ThreadPrefetchIterator / _set_prefetch_buffer_size / _set_num_threads
     effect: null
     pitfalls: []
-    training_use: 스레드 프리페치를 기본으로, CPU 무거운 변환만 프로세스로
+    training_use: Thread prefetch by default, processes only for CPU-heavy transforms
 verification:
   - kind: unit
     path: grain/_src/python/dataset/transformations
-    desc: 변환별 *_test.py
+    desc: Per-transform *_test.py
 benchmark_method: []
 anti_patterns: []
 notes: []

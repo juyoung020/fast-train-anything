@@ -1,16 +1,18 @@
-# 루프 인덱스로 유일하게 접근되는 주소의 원자 연산을 load-add-store로 강등 (`demote-loop-unique-atomics`)
+# Demote atomics on addresses uniquely accessed by the loop index to load-add-store (`demote-loop-unique-atomics`)
 
-- 분류: `kernel-structure`
-- 병목: `instruction-throughput`
-- 사용 저장소: 1개
+- Category: `kernel-structure`
+- Bottleneck: `instruction-throughput`
+- Repositories: 1
 
-## 사례
+Also known as: Demote atomic operations on addresses accessed uniquely by the loop index to load-add-store
+
+## Cases
 
 ### [taichi-dev/taichi](../../analyses/taichi-dev__taichi.md)
 
-- 근거: [taichi/transforms/demote_atomics.cpp · DemoteAtomics](https://github.com/taichi-dev/taichi/blob/ba0e81dce559fb63a5958bf82feb1d00c55c02fe/taichi/transforms/demote_atomics.cpp)
-- 학습에 쓰는 법: 사용자가 습관적으로 쓴 atomic += 를 컴파일러가 안전할 때만 일반 연산으로
-- 함정: 유일성 분석이 틀리면 경합 버그 — 분석은 loop_unique 표시와 SNode 접근 플래그에 의존
+- Evidence: [taichi/transforms/demote_atomics.cpp · DemoteAtomics](https://github.com/taichi-dev/taichi/blob/ba0e81dce559fb63a5958bf82feb1d00c55c02fe/taichi/transforms/demote_atomics.cpp)
+- Use in training: Let the compiler turn an atomic += the user habitually writes into a plain operation only when safe
+- Pitfalls: If the uniqueness analysis is wrong it is a race bug - the analysis depends on loop_unique marks and SNode access flags
 
 ```
 // $d' = load $a ; $e' = add $d' $b ; store [$a <- $e']   <-- added by demote_atomic

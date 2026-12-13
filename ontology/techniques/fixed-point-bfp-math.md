@@ -1,14 +1,16 @@
-# 물리량별 소수 비트(FRAC) 정한 int32 고정소수점(BFP) 연산 (`fixed-point-bfp-math`)
+# int32 fixed-point (BFP) arithmetic with per-quantity fractional bits (FRAC) (`fixed-point-bfp-math`)
 
-- 분류: `precision`
-- 병목: `instruction-throughput`
-- 사용 저장소: 1개
+- Category: `precision`
+- Bottleneck: `instruction-throughput`
+- Repositories: 1
 
-## 사례
+Also known as: int32 fixed-point (BFP) arithmetic with a per-quantity number of fraction bits (FRAC)
+
+## Cases
 
 ### [paparazzi/paparazzi](../../analyses/paparazzi__paparazzi.md)
 
-- 근거: [sw/airborne/math/pprz_algebra_int.h · INT32_POS_FRAC / INT32_QUAT_FRAC / INT32_ANGLE_FRAC](https://github.com/paparazzi/paparazzi/blob/ce78ac50bb9aeddd46d1895672ca706d53cc5207/sw/airborne/math/pprz_algebra_int.h)
-- 학습에 쓰는 법: FPU 없는 MCU 배포용 정책·필터를 만들 때 학습 쪽 시뮬과 같은 고정소수점 경로로 검증해야 배포 격차가 없다
-- 함정: 물리량마다 범위·정밀도 설계가 필요하고 오버플로 위험
+- Evidence: [sw/airborne/math/pprz_algebra_int.h · INT32_POS_FRAC / INT32_QUAT_FRAC / INT32_ANGLE_FRAC](https://github.com/paparazzi/paparazzi/blob/ce78ac50bb9aeddd46d1895672ca706d53cc5207/sw/airborne/math/pprz_algebra_int.h)
+- Use in training: When making policies and filters for FPU-less MCU deployment, verify on the same fixed-point path as the training-side sim so there is no deployment gap
+- Pitfalls: Range and precision must be designed per quantity and overflow is a risk
 

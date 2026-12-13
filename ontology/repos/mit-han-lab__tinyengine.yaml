@@ -4,24 +4,24 @@ commit: 47bb283ce9d7e33c6fea623b3792726046dc9cfa
 analyzed: 2026-12-12
 domains: [edge-deploy, compiler-dsl, quantization]
 relevance: partial
-summary: MCUNet의 MCU 추론·학습 엔진(연구 산출물, 2024-11 이후 정체). 네트워크 전체 위상을 보고 메모리 스케줄을 짜는 코드 생성기, 입력을 출력으로 덮어쓰는 in-place depthwise, 앞단을 공간 패치 단위로 돌려 피크 SRAM을 줄이는 patch-based inference가 핵심.
+summary: MCUNet's MCU inference and training engine (research artifact, stalled since 2024-11). The core is a code generator that plans memory schedules from the whole network topology, in-place depthwise that overwrites the input with the output, and patch-based inference that runs early stages per spatial patch to cut peak SRAM.
 speed_claims:
   - quote: "It improves the inference speed by 1.1-18.6x, and reduces the peak memory by 1.3-3.6x."
     source: README.md
     hardware: STM32H743
     precision: int8
-    scale: MCUNet 계열 모델, TFLM·CMSIS-NN·X-CUBE-AI 대비
-    step_definition: 이미지 1장 추론
+    scale: MCUNet-family models, vs TFLM, CMSIS-NN and X-CUBE-AI
+    step_definition: One image inference
     value: null
     unit: null
     normalized: null
-    caveats: [하드웨어는 README News(2022/12)의 측정 장비, 범위 값이라 단일 수치 없음]
+    caveats: [Hardware is the measurement setup in README News (2022/12) - a range value so no single figure]
   - quote: "For MobileNetV2, using patch-based inference allows us to reduce the peak memory by 8x."
     source: README.md
     hardware: unknown
     precision: int8
     scale: MobileNetV2
-    step_definition: 피크 SRAM
+    step_definition: Peak SRAM
     value: 8
     unit: x
     normalized: null
@@ -29,27 +29,27 @@ speed_claims:
 techniques:
   - id: inplace-depthwise-channel-buffer
     new: false
-    name: depthwise 합성곱을 채널 하나씩 임시 버퍼로 복사 후 출력을 입력 자리에 덮어쓰기
+    name: Copy a depthwise convolution one channel at a time into a temp buffer and overwrite the output in the input's place
     category: memory-saving
     bottlenecks: [memory-capacity]
     evidence:
       - path: TinyEngine/src/kernels/int_forward_op/patchpadding_depthwise_kernel3x3_stride1_inplace_CHW.c
         symbol: patchpadding_depthwise_kernel3x3_stride1_inplace_CHW
     excerpt: |
-      q7_t *inplace_out = input;           // 출력 = 입력 위치
+      q7_t *inplace_out = input;           // output = input location
       for (c = 0; c < input_ch; c++){
-          ... // 채널 c 를 HWC -> CHW 로 cols_8b(채널 1개 크기, 패딩 포함)에 복사
+          ... // copy channel c from HWC -> CHW into cols_8b (one channel size, padding included)
           patch_depthwise_kernel3x3_stride1_inplace_kernel_CHW(..., inplace_out, ..., cols_8b_start, ...);
           inplace_out++; input++; ksrc += 9;
       }
     effect: null
     pitfalls:
-      - stride 2는 출력이 작아 덮어쓰기 순서가 달라짐 — 별도 커널과 스케줄러 표시(stride2_inplace_idx)
-      - 채널 간 의존이 있는 연산(일반 conv)엔 불가
-    training_use: 채널 독립 연산(정규화·depthwise·원소별)은 출력 버퍼를 따로 잡지 말고 제자리 갱신 + 채널 하나 크기 임시 버퍼
+      - Stride 2 changes the overwrite order because the output is smaller - a separate kernel and scheduler flag (stride2_inplace_idx)
+      - Not possible for ops with cross-channel dependencies (regular conv)
+    training_use: For channel-independent ops (normalization, depthwise, elementwise), do not allocate a separate output buffer - update in place + a temp buffer of one channel
   - id: patch-based-inference
     new: false
-    name: 메모리 많이 쓰는 앞 단계를 공간 패치 단위로 실행(수용 영역만큼 겹쳐 재계산)
+    name: Run the memory-hungry early stages per spatial patch (recomputing the overlap of the receptive field)
     category: memory-saving
     bottlenecks: [memory-capacity, activation-memory]
     evidence:
@@ -61,15 +61,15 @@ techniques:
       patch_params["grain_rf"] = compute_receptive_field(layers, patch_params["layer_cnt"], grain_size)
       patch_params["pad_l"] = patch_params["single_rf"] // 2
     effect:
-      claim: "MobileNetV2 피크 메모리 8배 감소"
+      claim: "MobileNetV2 peak memory reduced 8x"
       source: README.md
-      conditions: patch-based 단계를 분할 지점(split_idx)까지 적용
+      conditions: patch-based stage applied up to the split point (split_idx)
     pitfalls:
-      - 패치 경계의 수용 영역 겹침만큼 계산이 중복됨 — 분할 지점·패치 수를 피크 메모리와 계산량으로 함께 고름
-    training_use: 고해상도 관측 인코더 앞단 활성 메모리가 병목이면 공간 타일 단위로 끝까지 흘려보낸다
+      - Computation is duplicated by the receptive-field overlap at patch boundaries - choose the split point and patch count by peak memory and compute together
+    training_use: If activation memory in the front of a high-resolution observation encoder is the bottleneck, stream spatial tiles all the way through
   - id: static-memory-arena-planning
     new: false
-    name: 네트워크 전체 위상 기반 메모리 스케줄(in-place 연산은 같은 버퍼 인덱스)과 피크 계산
+    name: Memory schedule and peak computation based on the whole network topology (in-place ops share the same buffer index)
     category: memory-saving
     bottlenecks: [memory-capacity]
     evidence:
@@ -82,10 +82,10 @@ techniques:
       )
     effect: null
     pitfalls: []
-    training_use: 한 스텝의 모든 버퍼를 코드 생성 시 배치하고 피크 메모리를 미리 출력
+    training_use: Place all buffers of a step at code-generation time and print the peak memory in advance
   - id: codegen-from-model
     new: false
-    name: TFLite 모델에서 층별 특화 C 코드(커널 크기·stride·채널 고정 함수) 생성
+    name: Generate layer-specialized C code from a TFLite model (functions with fixed kernel size, stride and channels)
     category: codegen
     bottlenecks: [instruction-throughput, memory-capacity]
     evidence:
@@ -96,13 +96,13 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - 특화 함수가 많아질수록 플래시(코드) 크기 증가 — profileResult 가 플래시도 함께 보고
-    training_use: 고정 정책 구조는 형상 상수를 박은 코드 생성으로 인터프리터 오버헤드 제거
+      - Flash (code) size grows with the number of specialized functions - profileResult reports flash too
+    training_use: For fixed policy structures, remove interpreter overhead by code generation with shape constants baked in
 verification: []
 benchmark_method:
-  - STM32H743 실측 MAC/s·피크 메모리를 TFLM·CMSIS-NN·X-CUBE-AI 와 비교(README 그림)
+  - Compare measured MAC/s and peak memory on STM32H743 with TFLM, CMSIS-NN and X-CUBE-AI (README figure)
 anti_patterns:
-  - desc: CMSIS-NN 헤더 의존을 TODO로 남김, 테스트 디렉터리 없음
+  - desc: CMSIS-NN header dependency left as a TODO, no test directory
     evidence: TinyEngine/src/kernels/int_forward_op/patchpadding_depthwise_kernel3x3_stride1_inplace_CHW.c
 notes:
-  - 2024-11 이후 커밋 없음 — 기법 참고용, 생산 사용은 비추천
+  - No commits since 2024-11 - a technique reference, production use not recommended

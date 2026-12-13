@@ -1,18 +1,18 @@
-# NeuroDiffGym/neurodiffeq 분석 (relevance: partial)
-PyTorch 신경망 미분방정식 풀이. 커밋 `df47923`. 속도 주장 없음.
+# NeuroDiffGym/neurodiffeq analysis (relevance: partial)
+PyTorch neural-network differential-equation solver. Commit `df47923`. No speed claims.
 
-## 기법
-1. **하드 제약 재매개화** `neurodiffeq/conditions.py::IVP.enforce` 등 — `u0 + (1-e^{-(t-t0)})·N(t)` 로 조건 손실 제거.
-2. **지터 콜로케이션** `generators.py::Generator1D` — 등간격/체비쇼프 + 간격/4 정규 잡음.
-3. **Hypersolver** `hypersolver/hypersolver.py` — 저차 큰 스텝 적분기의 국소 오차를 `h^(p+1)` 정규화해 FCNN(32,32)이 학습, 풀이 때 보정.
+## Techniques
+1. **Hard-constraint reparametrization** `neurodiffeq/conditions.py::IVP.enforce` etc.: the condition loss is removed with `u0 + (1-e^{-(t-t0)})·N(t)`.
+2. **Jittered collocation** `generators.py::Generator1D`: uniform/Chebyshev spacing + spacing/4 normal noise.
+3. **Hypersolver** `hypersolver/hypersolver.py`: an FCNN (32,32) learns the local error of a low-order large-step integrator, normalized by `h^(p+1)`, and corrects it at solve time.
 
-## 학습에 쓰는 법
-출력 제약을 구조로 강제, 시뮬 큰 dt + 학습 보정으로 스텝 비용 절감.
+## Use in training
+Enforce output constraints by structure, and cut step cost with a large simulation dt + a learned correction.
 
-## 반면교사
-`DiscreteSolution1D.__call__` 이중 파이썬 루프 보간.
+## Anti-patterns
+`DiscreteSolution1D.__call__` double Python loop interpolation.
 
-## 출처
+## Sources
 - https://github.com/NeuroDiffGym/neurodiffeq/blob/df47923878f39377bd45922a0654f79849488452/neurodiffeq/conditions.py
 - https://github.com/NeuroDiffGym/neurodiffeq/blob/df47923878f39377bd45922a0654f79849488452/neurodiffeq/generators.py
 - https://github.com/NeuroDiffGym/neurodiffeq/blob/df47923878f39377bd45922a0654f79849488452/neurodiffeq/hypersolver/hypersolver.py

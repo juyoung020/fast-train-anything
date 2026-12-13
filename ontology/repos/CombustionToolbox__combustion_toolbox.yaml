@@ -4,12 +4,12 @@ commit: fe1c1c68db50fbd5788c0d860366ce9357889685
 analyzed: 2026-12-12
 domains: [propulsion-thermo, rocketry, math-optimization]
 relevance: partial
-summary: MATLAB 연소·고속 유동 도구(화학 평형, 충격파·데토네이션, 로켓 성능). 평형은 Gibbs 최소화를 라그랑주 축약 Newton(로그 몰수 변수, 이완 계수, 미량종 제거, 대칭 선형풀이)으로 풀고, 이전 점을 초기값으로 재사용한다.
+summary: MATLAB combustion and high-speed flow toolkit (chemical equilibrium, shocks and detonations, rocket performance). Solves equilibrium by Gibbs minimization with a Lagrange-reduced Newton method (log mole variables, relaxation factor, trace species removal, symmetric linear solve), reusing the previous point as the initial guess.
 speed_claims: []
 techniques:
   - id: reduced-newton-gibbs-minimization
     new: false
-    name: Gibbs 최소화를 원소 라그랑주 승수로 축약한 Newton(로그 변수·이완·대칭 linsolve)으로 풀이
+    name: Solve Gibbs minimization with a Newton method reduced to element Lagrange multipliers (log variables, relaxation, symmetric linsolve)
     category: gradient-based
     bottlenecks: [iteration-count, ill-conditioning]
     evidence:
@@ -22,12 +22,12 @@ techniques:
       N(indexGas) = N(indexGas) .* exp(deltaGas * Delta_ln_nj);
     effect: null
     pitfalls:
-      - NaN/Inf 해가 나오면 이온 제거·초기 종 집합 복원 후 재시도(최대 3회)
-      - 응축상은 슬랙 변수(tau)와 별도 루프로 판정
-    training_use: 희소 제약 최적화(질량 보존·원소 균형)를 축약 계로 풀어 행렬 크기를 원소 수로 줄인다
+      - On NaN/Inf solutions, remove ions, restore the initial species set and retry (up to 3 times)
+      - Condensed phases are handled with a slack variable (tau) and a separate loop
+    training_use: Solve sparse constrained optimization (mass conservation, element balance) in a reduced system, shrinking the matrix to the number of elements
   - id: active-set-species-pruning
     new: false
-    name: 몰분율이 임계(-log tolMoles) 아래인 미량종을 반복 중 계에서 제거해 행렬 축소
+    name: Remove trace species whose mole fraction falls below a threshold (-log tolMoles) from the system during iteration to shrink the matrix
     category: problem-structure
     bottlenecks: [algorithmic-complexity, ill-conditioning]
     evidence:
@@ -38,11 +38,11 @@ techniques:
       [index, indexCondensed, indexGas, indexIons, NG, NS, N] = obj.updateTemp(N, index, ...);
     effect: null
     pitfalls:
-      - 제거된 종이 다시 필요해질 수 있어 응축상·이온 확인 단계 별도
-    training_use: 활성 접촉·제약만 남기는 활성 집합 방식으로 내부 풀이 크기 축소
+      - Removed species may be needed again, so condensed-phase and ion checks are separate steps
+    training_use: Shrink inner solves with an active-set approach keeping only active contacts/constraints
   - id: solver-warm-start
     new: false
-    name: 매개변수 스윕에서 직전 평형 조성을 다음 점의 초기값으로(molesGuess)
+    name: In parameter sweeps, use the previous equilibrium composition as the next point's initial guess (molesGuess)
     category: warm-start-continuation
     bottlenecks: [iteration-count]
     evidence:
@@ -53,11 +53,11 @@ techniques:
       [N, NP] = obj.equilibriumGuess(N, NP, A0_T(:, index0), muRT(index0), NatomE, index0, indexGas_0, indexIons, NG, molesGuess);
     effect: null
     pitfalls:
-      - 0 몰 초기값은 로그 변수에서 발산 → 하한(tolMolesGuess)으로 올림
-    training_use: 연속 스텝 내부 풀이를 직전 해로 시작
+      - Zero-mole initial values diverge in log variables -> raised to a floor (tolMolesGuess)
+    training_use: Start inner solves of consecutive steps from the previous solution
   - id: solution-sensitivity-reuse
     new: false
-    name: 수렴한 Jacobian을 재사용해 dN/dT, dN/dp 해석 감도를 추가 비용 없이 계산
+    name: Reuse the converged Jacobian to compute analytic sensitivities dN/dT, dN/dp at no extra cost
     category: differentiation
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -66,12 +66,12 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 내부 풀이의 수렴 Jacobian으로 암묵 미분(implicit function theorem) 감도를 얻는다
+    training_use: Get implicit-function-theorem sensitivities from the inner solve's converged Jacobian
 verification:
   - kind: reference-parity
     path: tests
-    desc: NASA CEA 결과와 대조(문서·논문 기준, 추정)
+    desc: Compared against NASA CEA results (per docs/paper, estimate)
 benchmark_method: []
 anti_patterns: []
 notes:
-  - "추정: 저장소 문서에 CEA 대비 속도 비교가 있으나 코드 안 수치는 확인 못 함"
+  - "Estimate: repo docs have a speed comparison vs CEA, but in-code numbers not confirmed"

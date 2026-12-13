@@ -1,16 +1,16 @@
-# 고정 크기 pytree 링 버퍼(.at[idx % size].set) + 장치 내 균등 샘플링 (`jax-ring-replay-buffer`)
+# Fixed-size pytree ring buffer (.at[idx % size].set) + on-device uniform sampling (`jax-ring-replay-buffer`)
 
-- 분류: `memory-layout`
-- 병목: `host-sync`, `memory-capacity`
-- 사용 저장소: 1개
+- Category: `memory-layout`
+- Bottleneck: `host-sync`, `memory-capacity`
+- Repositories: 1
 
-## 사례
+## Cases
 
 ### [keraJLi/rejax](../../analyses/keraJLi__rejax.md)
 
-- 근거: [src/rejax/buffers.py · CircularBuffer.append / extend, ReplayBuffer.sample](https://github.com/keraJLi/rejax/blob/d7510951b7a89ca8463cb2a6d18e21750ec454ff/src/rejax/buffers.py)
-- 학습에 쓰는 법: off-policy 알고리즘도 리플레이까지 jit 안에 넣어 호스트 왕복 제거
-- 함정: 버퍼 크기가 크면 vmap 개체 수만큼 메모리 배 — README 가 버퍼 축소를 권장
+- Evidence: [src/rejax/buffers.py · CircularBuffer.append / extend, ReplayBuffer.sample](https://github.com/keraJLi/rejax/blob/d7510951b7a89ca8463cb2a6d18e21750ec454ff/src/rejax/buffers.py)
+- Use in training: Put even the replay of off-policy algorithms inside jit to remove host round trips
+- Pitfalls: Large buffers multiply memory by the number of vmapped members — README recommends shrinking the buffer
 
 ```
 idx = idx % self.size

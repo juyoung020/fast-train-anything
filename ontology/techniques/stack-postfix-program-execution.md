@@ -1,16 +1,18 @@
-# 전위 토큰을 역순 스택으로 실행해 데이터 전체에 벡터화 평가 (`stack-postfix-program-execution`)
+# Execute prefix tokens on a reversed stack for vectorized evaluation over all data (`stack-postfix-program-execution`)
 
-- 분류: `vectorization`
-- 병목: `python-overhead`
-- 사용 저장소: 1개
+- Category: `vectorization`
+- Bottleneck: `python-overhead`
+- Repositories: 1
 
-## 사례
+Also known as: Execute prefix tokens with a reversed stack and evaluate vectorized over the whole data
+
+## Cases
 
 ### [WassimTenachi/PhySO](../../analyses/WassimTenachi__PhySO.md)
 
-- 근거: [physo/physym/execute.py · ExecuteProgram](https://github.com/WassimTenachi/PhySO/blob/bfbfa88d5def09d3d0cd47f3e2252b5a25836721/physo/physym/execute.py)
-- 학습에 쓰는 법: 기호 후보 평가는 데이터 축을 torch 벡터화하고 토큰 루프만 파이썬으로 둔다.
-- 함정: 프로그램 단위 파이썬 루프(토큰 수만큼) - 데이터 축만 벡터화, 프로그램 축은 순차
+- Evidence: [physo/physym/execute.py · ExecuteProgram](https://github.com/WassimTenachi/PhySO/blob/bfbfa88d5def09d3d0cd47f3e2252b5a25836721/physo/physym/execute.py)
+- Use in training: Evaluate symbolic candidates with torch vectorization on the data axis and keep only the token loop in Python.
+- Pitfalls: Python loop per program (as many as tokens) - only the data axis is vectorized, the program axis is sequential
 
 ```
 for i in range (start, -1, -1):

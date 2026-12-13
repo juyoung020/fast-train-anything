@@ -1,16 +1,18 @@
-# 물리 적분 주기와 추정 필터 갱신 주기를 누산기로 분리 (`multirate-sensor-update`)
+# Separate physics integration and estimation-filter update rates with accumulators (`multirate-sensor-update`)
 
-- 분류: `kernel-structure`
-- 병목: `wallclock-eval-cost`
-- 사용 저장소: 1개
+- Category: `kernel-structure`
+- Bottleneck: `wallclock-eval-cost`
+- Repositories: 1
 
-## 사례
+Also known as: Separate physics integration rate and estimation filter update rate with an accumulator
+
+## Cases
 
 ### [emircansurucu/missile-guidance-sim](../../analyses/emircansurucu__missile-guidance-sim.md)
 
-- 근거: [sim_engine.m · sim_engine](https://github.com/emircansurucu/missile-guidance-sim/blob/ed26e8b8c29d588211186762e0877dbffdb5ee61/sim_engine.m)
-- 학습에 쓰는 법: 고주파 물리 서브스텝 안에서 저주파 관측·필터·제어 갱신을 고정 주기로만 실행해 스텝당 연산비를 낮춘다.
-- 함정: 누산기를 0으로 초기화하면 sample_counter가 filter_Ts를 초과한 잔여 시간이 버려져 위상 오차가 누적됨(잔차 차감 방식이 정확함)
+- Evidence: [sim_engine.m · sim_engine](https://github.com/emircansurucu/missile-guidance-sim/blob/ed26e8b8c29d588211186762e0877dbffdb5ee61/sim_engine.m)
+- Use in training: Run low-rate observation/filter/control updates only at fixed intervals inside high-rate physics substeps to lower per-step cost.
+- Pitfalls: Resetting the accumulator to 0 discards the remainder by which sample_counter exceeded filter_Ts, accumulating phase error (subtracting the residual is correct)
 
 ```
 sample_counter = sample_counter + dt;

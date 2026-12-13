@@ -4,12 +4,12 @@ commit: e309244f7f81ecb00da434cae98355a73fc50ff0
 analyzed: 2026-12-12
 domains: [llm-training, profiling, education-reference, dataset]
 relevance: core
-summary: MLPerf Training 기준 구현(flux.1·llama3.1 8B·llama2 70B LoRA·gpt-oss 20B·DeepSeek-V3·Qwen3.5 GRPO·DLRM HSTU). 처리량이 아니라 '목표 품질 도달까지 벽시계 시간'으로 재고, 배치 크기별 여러 시드의 기준 수렴점(RCP) 로그와 표준 이벤트 로그(mllog), 데이터셋 체크섬 검사를 함께 제공한다.
+summary: MLPerf Training reference implementations (flux.1, llama3.1 8B, llama2 70B LoRA, gpt-oss 20B, DeepSeek-V3, Qwen3.5 GRPO, DLRM HSTU). Measures wall-clock time to a target quality rather than throughput, and provides per-batch-size multi-seed reference convergence point (RCP) logs, a standard event log (mllog) and dataset checksum checks.
 speed_claims: []
 techniques:
   - id: matched-accuracy-benchmark
     new: false
-    name: 목표 품질(예 eval loss 0.925) 도달까지 시간을 재고 도달 즉시 중단
+    name: Measure time to target quality (e.g. eval loss 0.925) and stop immediately on reaching it
     category: measurement
     bottlenecks: [measurement-error, sample-efficiency]
     evidence:
@@ -24,12 +24,12 @@ techniques:
               metadata={"samples_count": ...*self.gbs, "status": "success"})
     effect: null
     pitfalls:
-      - max_steps까지 못 가면 status fail로 기록 — 실패 실행도 결과에 남김
-      - 처리량만 올리고 수렴을 늦추는 변경(큰 배치·저정밀)은 이 지표에서 드러남
-    training_use: RL도 '목표 리턴 도달까지 벽시계'로 비교해야 샘플 효율과 처리량 변경을 함께 판정
+      - If max_steps is not reached the run is recorded with status fail - failed runs are also kept in the results
+      - Changes that raise only throughput while slowing convergence (large batch, low precision) show up in this metric
+    training_use: RL too should be compared by 'wall clock to the target return' to judge sample efficiency and throughput changes together
   - id: reference-convergence-points
     new: false
-    name: 배치 크기별 다중 시드 기준 수렴점(RCP) 로그로 제출 수렴 속도의 정상 범위 판정
+    name: Judge the normal range of a submission's convergence speed with per-batch-size multi-seed reference convergence point (RCP) logs
     category: verification
     bottlenecks: [sample-efficiency, correctness-risk]
     evidence:
@@ -38,15 +38,15 @@ techniques:
       - path: llm_moe_pretraining/nemo/rcp_logs/15360/
         symbol: seed_1.out .. seed_6.out
       - path: https://github.com/mlcommons/training_policies
-        symbol: RCP 규칙(training_rules)
+        symbol: RCP rules (training_rules)
     effect: null
     pitfalls:
-      - 기준보다 비정상적으로 빨리 수렴하면(운 좋은 시드·검증 누수) 정규화·거부 대상
-      - 시드 분산이 커서 한 번 실행으로 결론 내면 안 됨
-    training_use: 새 학습 설정을 넣을 때 기준 설정의 시드 5~10개 수렴 곡선 분포 안에 드는지 먼저 확인
+      - Converging abnormally faster than the reference (lucky seed, validation leak) is subject to normalization or rejection
+      - Seed variance is large, so no conclusion from a single run
+    training_use: When introducing a new training setup, first check that it falls within the convergence-curve distribution of 5-10 seeds of the reference setup
   - id: structured-run-event-log
     new: false
-    name: INIT_START·RUN_START·EVAL_ACCURACY·RUN_STOP을 samples_count와 함께 표준 키로 기록
+    name: Record INIT_START, RUN_START, EVAL_ACCURACY and RUN_STOP with samples_count under standard keys
     category: measurement
     bottlenecks: [measurement-error, developer-time]
     evidence:
@@ -54,32 +54,32 @@ techniques:
         symbol: LoraLogger.start, LoraLogger.end, LoraLogger.event
     effect: null
     pitfalls:
-      - 초기화(모델 로드·컴파일)는 INIT 구간으로 분리되어 RUN 시간에서 빠짐 — 규칙상 허용 범위 확인 필요
-    training_use: 학습 로그를 표준 이벤트로 남기면 실행 간 시간 분해(초기화·학습·평가)와 자동 검사가 쉬움
+      - Initialization (model load, compile) is split into an INIT section and excluded from RUN time - the allowed scope per the rules must be checked
+    training_use: Leaving training logs as standard events makes time decomposition across runs (init, train, eval) and automatic checks easy
   - id: dataset-checksum-verify
     new: false
-    name: 데이터셋 내려받기 후 md5/sha256 체크섬으로 입력 동일성 검증
+    name: Verify input identity with md5/sha256 checksums after dataset download
     category: verification
     bottlenecks: [correctness-risk]
     evidence:
       - path: recommendation/verify_dataset.sh
-        symbol: 체크섬 파일 대조
+        symbol: checksum file comparison
       - path: recommendation/md5sums_yambda_5b_processed.txt
-        symbol: md5 목록
+        symbol: md5 list
     effect: null
     pitfalls: []
-    training_use: 속도 비교 실험 전 입력 데이터·초기조건 파일이 같은지 해시로 확인
+    training_use: Before speed-comparison experiments, check by hash that the input data and initial-condition files are the same
 verification:
   - kind: other
     path: recommendation/rcp_logs/
-    desc: 배치 크기별 다중 시드 기준 수렴 로그
+    desc: Per-batch-size multi-seed reference convergence logs
   - kind: unit
     path: recommendation/verify_dataset.sh
-    desc: 데이터셋 체크섬
+    desc: Dataset checksums
 benchmark_method:
-  - 목표 품질 도달까지 벽시계(run_and_time.sh가 시작·끝 시각 출력), 여러 번 실행해 극단값 제외 평균(정책 저장소 규칙)
+  - Wall clock to the target quality (run_and_time.sh prints start and end times), mean of several runs excluding extremes (policy repo rule)
 anti_patterns:
-  - desc: "README 경고: 기준 구현은 최적화되지 않아 실제 성능 측정용이 아님"
+  - desc: "README warning - the reference implementations are not optimized and are not for measuring real performance"
     evidence: README.md
 notes:
-  - 실제 최적화 코드는 결과 저장소(training_results_vX.Y)의 제출사 구현에 있음
+  - The actual optimized code is in the submitters' implementations in the results repo (training_results_vX.Y)

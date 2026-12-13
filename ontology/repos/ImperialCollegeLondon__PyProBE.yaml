@@ -4,27 +4,27 @@ commit: 755bb00aa883f3b0cbaf3c225a975701fdcb08ca
 analyzed: 2026-12-12
 domains: [battery, dataset]
 relevance: partial
-summary: 배터리 사이클러 데이터 처리 파이썬 도구. Polars LazyFrame 지연 질의 + 한 번 변환한 Parquet 캐시로 pandas 수동 필터링보다 빠르다고 주장. 학습용 데이터 파이프라인 기법 참고.
+summary: Python tool for battery cycler data processing. Claims to be faster than manual pandas filtering via Polars LazyFrame lazy queries + a Parquet cache converted once. Reference for training data pipeline techniques.
 speed_claims:
   - quote: "PyProBE is fast! Built on Polars dataframes, PyProBE out-performs manual filtering with Pandas and stores data efficiently in Parquet files"
     source: README.md
     hardware: unknown
     precision: unknown
     scale: unknown
-    step_definition: "필터링·조회 실행 시간(docs/source/user_guide/images/execution_time.png 그림)"
+    step_definition: "filtering/query execution time (figure docs/source/user_guide/images/execution_time.png)"
     value: null
     unit: null
     normalized: null
-    caveats: ["수치는 그림으로만 제시, 본문 숫자 없음"]
+    caveats: ["numbers only as a figure, none in text"]
 techniques:
   - id: lazy-columnar-query
     new: false
-    name: LazyFrame 로 필터·열 선택을 계획으로 쌓고 요청 시 한 번 collect
+    name: Stack filters and column selection as a plan with LazyFrame and collect once on request
     category: data-pipeline
     bottlenecks: [memory-capacity, python-overhead]
     evidence:
       - path: pyprobe/filters.py
-        symbol: "_filter_numerical / _step (lf.filter 체인)"
+        symbol: "_filter_numerical / _step (lf.filter chain)"
       - path: pyprobe/cyclers/basecycler.py
         symbol: "get_pyprobe_dataframe (.select(importers).with_columns(event_expr()).collect())"
       - path: docs/source/examples/maximising-performance.ipynb
@@ -35,11 +35,11 @@ techniques:
               .collect())
     effect: null
     pitfalls:
-      - "같은 lazy 결과에 get() 을 여러 번 부르면 계획을 매번 재실행 — 먼저 collect() 하거나 get() 한 번에 여러 열(노트북)"
-    training_use: 오프라인 RL·대리모델 학습 데이터 전처리를 지연 질의로 짜서 필요한 열·행만 읽고 한 번에 실체화한다.
+      - "calling get() repeatedly on the same lazy result re-runs the plan each time — collect() first or get several columns in one get() (notebook)"
+    training_use: Write offline RL/surrogate training data preprocessing as lazy queries that read only needed columns/rows and materialize once.
   - id: convert-once-columnar-cache
     new: false
-    name: 원본(CSV·엑셀 등)을 한 번 Parquet 로 변환, 있으면 건너뜀, 압축은 lz4(속도)/zstd(크기) 선택
+    name: Convert raw data (CSV, Excel, etc.) to Parquet once, skip if present; compression lz4 (speed) or zstd (size)
     category: data-pipeline
     bottlenecks: [serialization]
     evidence:
@@ -51,11 +51,11 @@ techniques:
           pyprobe_dataframe.write_parquet(self.output_data_path, compression=compression_dict[...])
     effect: null
     pitfalls:
-      - "원본이 바뀌어도 출력 파일이 있으면 건너뜀(overwrite_existing 필요)"
-    training_use: 롤아웃·로그 데이터를 열 지향 Parquet 캐시로 한 번 바꿔 두고 학습 때 scan 으로 읽는다.
+      - "skips if the output exists even when the source changed (needs overwrite_existing)"
+    training_use: Convert rollout/log data once into a columnar Parquet cache and read it with scan during training.
   - id: vectorized-segment-id
     new: false
-    name: diff→ne(0)→cum_sum 식 하나로 구간(이벤트) 번호 부여
+    name: Number segments (events) with a single diff→ne(0)→cum_sum expression
     category: vectorization
     bottlenecks: [python-overhead]
     evidence:
@@ -65,15 +65,15 @@ techniques:
       pl.col("Step").diff().fill_null(0).ne(0).cum_sum().cast(pl.UInt64).alias("Event")
     effect: null
     pitfalls: []
-    training_use: 긴 궤적 로그를 에피소드·단계 경계로 나눌 때 파이썬 루프 대신 누적합 식으로 번호를 매긴다.
+    training_use: When splitting long trajectory logs at episode/stage boundaries, number them with a cumsum expression instead of a Python loop.
 verification:
   - kind: unit
     path: tests/
     desc: pytest
 benchmark_method:
-  - "docs/source/examples/comparing-pyprobe-performance.ipynb: pandas 수동 필터 대비 실행 시간 비교"
-  - "docs/source/examples/maximising-performance.ipynb: timeit 으로 get() 여러 번 vs collect()+get() 비교"
+  - "docs/source/examples/comparing-pyprobe-performance.ipynb: execution time vs manual pandas filtering"
+  - "docs/source/examples/maximising-performance.ipynb: timeit of repeated get() vs collect()+get()"
 anti_patterns:
-  - desc: "lazy 결과를 실체화 없이 반복 조회하면 매번 재계산"
+  - desc: "repeated queries on a lazy result without materializing recompute every time"
     evidence: docs/source/examples/maximising-performance.ipynb
 notes: []

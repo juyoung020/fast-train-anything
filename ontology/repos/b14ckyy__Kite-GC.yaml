@@ -4,12 +4,12 @@ commit: 142fe50cf0ecef338daa438e64b49e487161ee80
 analyzed: 2026-12-12
 domains: [ground-station]
 relevance: none
-summary: INAV·ArduPilot·PX4 용 크로스플랫폼 지상관제(Tauri + Rust 백엔드 + Svelte). 비행 로그(Blackbox·Dataflash·ULog·tlog) 디코딩과 SQLite 저장. 학습 고속화와 무관하나 로그 데이터 처리 기법 2개가 있다.
+summary: Cross-platform ground control for INAV, ArduPilot, PX4 (Tauri + Rust backend + Svelte). Decodes flight logs (Blackbox, Dataflash, ULog, tlog) and stores them in SQLite. Unrelated to training acceleration but has two log-processing techniques.
 speed_claims: []
 techniques:
   - id: lowrate-index-hires-cache
     new: false
-    name: 10 Hz 트랙을 기본 타임라인으로 저장하고 전체 해상도는 필요할 때 비행별 일회용 캐시 DB 로 재파싱
+    name: Store a 10 Hz track as the default timeline; reparse full resolution on demand into a per-flight disposable cache DB
     category: data-pipeline
     bottlenecks: [memory-capacity, serialization]
     evidence:
@@ -20,10 +20,10 @@ techniques:
       //! under <db_dir>/hires-cache/. The 10 Hz track stays the replay timeline
     effect: null
     pitfalls: []
-    training_use: 대량 롤아웃·텔레메트리 로그를 저해상도 색인으로 늘 보관하고, 전체 해상도는 요청 때 원본에서 재생성하는 2단 저장.
+    training_use: Two-tier storage - always keep low-resolution indexes of bulk rollout/telemetry logs and regenerate full resolution from the source on request.
   - id: sqlite-wal-incremental-vacuum
     new: false
-    name: SQLite WAL + synchronous NORMAL + 작은 청크 incremental_vacuum 백그라운드 회수
+    name: SQLite WAL + synchronous NORMAL + small-chunk incremental_vacuum background reclamation
     category: data-pipeline
     bottlenecks: [serialization, tail-latency]
     evidence:
@@ -32,13 +32,13 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "청크를 작게 해 쓰기 잠금을 짧게(SSD 수십 ms) 유지"
-    training_use: 실험 결과·평가 기록을 SQLite 로 쌓을 때 WAL 로 읽기/쓰기 동시성 확보.
+      - "Small chunks keep write locks short (tens of ms on SSD)"
+    training_use: When accumulating experiment results and eval records in SQLite, use WAL for read/write concurrency.
 verification:
   - kind: reference-parity
     path: src-tauri/src/flightlog/inav/compare_test.rs
-    desc: INAV 블랙박스 디코더를 기준 출력과 비교
+    desc: Compare INAV blackbox decoder against reference output
 benchmark_method: []
 anti_patterns: []
 notes:
-  - "지상관제 GUI 로 학습·시뮬 성능과 관련 없음(relevance none)"
+  - "Ground control GUI, unrelated to training/sim performance (relevance none)"

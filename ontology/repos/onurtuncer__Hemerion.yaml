@@ -4,32 +4,32 @@ commit: 685657d1e344ad1faaec7d096f73c2005fb40961
 analyzed: 2026-12-12
 domains: [gnc-autopilot, rocketry, flight-dynamics, other]
 relevance: partial
-summary: STM32·FreeRTOS 대상 C++23 GNC 펌웨어 프레임워크. 같은 소스를 Renode SWIL·HWIL·FMI 공동시뮬(x86 공유라이브러리)로 빌드하고, 레지스터 정확 센서 모델이 공유메모리 SPI·I2C 버스로 응답. 학습 속도 직접 기여는 없고 프로세스 간 공유메모리 동기화·페이싱 측정 기법만 참고 가치.
+summary: C++23 GNC firmware framework targeting STM32 and FreeRTOS. Builds the same source as Renode SWIL, HWIL and FMI co-simulation (x86 shared library), with register-accurate sensor models responding over shared-memory SPI and I2C buses. Contributes nothing directly to training speed, and only the inter-process shared-memory synchronization and pacing-measurement techniques are worth referencing.
 speed_claims:
   - quote: "On a hosted runner 10 seeds of a 200 s window took 23 to 47 min (0.7 to 1.4 s of wall time per simulated second; first batch, 2026-12-07)."
     source: .github/workflows/step10-monte-carlo.yml
     hardware: GitHub hosted runner (ubuntu-24.04)
     precision: null
-    scale: "10 시드 x 200 s 시뮬, 100 Hz IMU, 0.01 s 스텝"
-    step_definition: "시뮬 1초당 벽시계 초"
+    scale: "10 seeds x 200 s sim, 100 Hz IMU, 0.01 s step"
+    step_definition: "Wall-clock seconds per sim second"
     value: "0.7-1.4"
     unit: "wall s / sim s"
     normalized: null
-    caveats: ["개선 전후 비교가 아닌 현재 비용 기록. 플랜트 FMU(Aetherion) 비용이 지배적이라는 주석."]
+    caveats: [Records current cost rather than a before/after comparison. A comment says the plant FMU (Aetherion) cost dominates.]
   - quote: "Each SPI or I2C transaction therefore waited about a tick for the other side to wake, the flight computer's loop took ~400 ms"
     source: examples/common/pacing.hpp
-    hardware: Windows (기본 15.6 ms 스케줄러 틱)
+    hardware: Windows (default 15.6 ms scheduler tick)
     precision: null
-    scale: "공동시뮬 호스트+비행컴퓨터 프로세스"
-    step_definition: "비행컴퓨터 루프 1회"
+    scale: "Co-sim host + flight-computer processes"
+    step_definition: "One flight-computer loop"
     value: "~400"
     unit: ms
     normalized: null
-    caveats: ["1 ms 타이머 해상도 적용 후 수치는 제시되지 않음(문제 원인 서술만)."]
+    caveats: ["No figure is given after applying 1 ms timer resolution (only the cause is described)."]
 techniques:
   - id: spin-then-sleep-worker-wait
     new: false
-    name: 공유메모리 버스 폴링을 yield 256회 후에만 50us sleep 으로 전환
+    name: Switch shared-memory bus polling to a 50us sleep only after 256 yields
     category: thread-sync-reduction
     bottlenecks: [latency-bound, thread-oversubscription]
     evidence:
@@ -40,12 +40,12 @@ techniques:
       std::this_thread::sleep_for(kBackoff);
     effect: null
     pitfalls:
-      - "Windows 에선 sleep 이 스케줄러 틱(15.6 ms) 단위라 50us 백오프가 틱 하나로 늘어남(pacing.hpp 주석)."
-      - "추정: 코어 수보다 많은 프로세스가 스핀하면 yield 구간이 서로 CPU 를 빼앗는다."
-    training_use: "CPU 환경 워커와 학습기 사이 공유메모리 핸드오프에서 응답이 us 단위일 때 짧게 스핀 후 sleep — 락·조건변수 왕복 지연 제거, 유휴 시 코어 낭비 방지."
+      - "On Windows sleep is in scheduler-tick (15.6 ms) units, so the 50us backoff stretches to one tick (pacing.hpp comment)."
+      - "Inferred - if more processes than cores spin, the yield sections steal CPU from each other."
+    training_use: "In shared-memory handoffs between CPU environment workers and the learner where responses take microseconds, spin briefly and then sleep - removing lock and condition-variable round-trip latency and avoiding wasted cores when idle."
   - id: acquire-release-phase-handshake
     new: false
-    name: 락 없이 atomic phase 값(posted/complete) 하나를 acquire/release 로 주고받는 트랜잭션 프로토콜
+    name: A transaction protocol exchanging a single atomic phase value (posted/complete) with acquire/release, without locks
     category: thread-sync-reduction
     bottlenecks: [lock-contention, latency-bound]
     evidence:
@@ -55,11 +55,11 @@ techniques:
         symbol: BusPhase
     effect: null
     pitfalls:
-      - "단일 생산자·단일 소비자 전제. 종료는 kShutdownRequested phase 로 별도 신호."
-    training_use: "환경 프로세스와 정책 프로세스 간 스텝 교환을 mutex 대신 phase 플래그 하나로."
+      - "Assumes a single producer and single consumer. Shutdown is signaled separately via the kShutdownRequested phase."
+    training_use: "Do step exchange between environment and policy processes with one phase flag instead of a mutex."
   - id: windows-timer-resolution-1ms
     new: false
-    name: 프로세스 수명 동안 timeBeginPeriod(1) 로 Windows sleep 해상도를 15.6 ms 에서 1 ms 로
+    name: Set the Windows sleep resolution from 15.6 ms to 1 ms with timeBeginPeriod(1) for the process lifetime
     category: thread-sync-reduction
     bottlenecks: [latency-bound, tail-latency]
     evidence:
@@ -69,12 +69,12 @@ techniques:
       active_ = (timeBeginPeriod(kPeriodMs) == 0U);  // TIMERR_NOERROR
     effect: null
     pitfalls:
-      - "Windows 10 2004 이후엔 프로세스별 설정이라 버스에 붙은 모든 프로세스가 각자 호출해야 함."
-      - "windows.h 대신 extern 선언으로 매크로 오염 회피."
-    training_use: "Windows 에서 sleep·폴링 기반 다중 프로세스 롤아웃·뷰어가 이상하게 느리면 타이머 해상도부터 확인."
+      - "Since Windows 10 2004 it is a per-process setting, so every process attached to the bus must call it itself."
+      - "Use an extern declaration instead of windows.h to avoid macro pollution."
+    training_use: "If sleep- and polling-based multi-process rollouts and viewers on Windows are strangely slow, check the timer resolution first."
   - id: pacing-lag-report
     new: false
-    name: 실시간 페이싱 루프가 매 스텝 목표 대비 지연을 기록하고 지켰는지(honoured) 보고·사이드카에 기록
+    name: The real-time pacing loop records the per-step delay against target and reports whether it was honoured, in the report and sidecar
     category: measurement
     bottlenecks: [measurement-error, tail-latency]
     evidence:
@@ -84,12 +84,12 @@ techniques:
         symbol: test_pacing
     effect: null
     pitfalls:
-      - "절대 목표로 sleep 하므로 스텝 비용이 크면 영영 뒤처짐 — 따라잡지 못하고 보고만 한다."
-      - "부품 기동 대기 시간은 restart 로 기준을 다시 잡아 지연에 섞이지 않게."
-    training_use: "실시간 제약(예: 16.67 ms 제어 주기) 평가에서 늦은 스텝 수·최대 지연을 결과 파일에 같이 남겨 결과 신뢰도 판단."
+      - "It sleeps to an absolute target, so if step cost is large it falls behind forever - it cannot catch up and only reports."
+      - "Startup wait time of parts is re-based with restart so it is not mixed into the delay."
+    training_use: "In real-time-constraint evaluations (e.g., a 16.67 ms control period), leave the late-step count and max delay in the result file to judge result reliability."
   - id: unpaced-lockstep-seed-batch
     new: false
-    name: 몬테카를로는 페이싱 끄고(--rtf 0) 락스텝으로 돌려 결과를 시드만의 함수로, 시드 하나로 센서·난류 전부 파생
+    name: Run Monte Carlo with pacing off (--rtf 0) in lockstep so results are a function of the seed alone, with all sensors and turbulence derived from one seed
     category: verification
     bottlenecks: [wallclock-eval-cost, correctness-risk]
     evidence:
@@ -99,11 +99,11 @@ techniques:
         symbol: "seeds_per_job matrix"
     effect: null
     pitfalls:
-      - "GPS FMU 의 고정 UDP 포트·공유메모리 이름 충돌로 한 호스트에서 병렬 실행 불가 → 잡 단위로만 병렬."
-    training_use: "평가 배치는 벽시계 페이싱을 끄고 결정론 시드로 — 재현성과 속도 동시 확보. 고정 포트·전역 이름 같은 자원은 병렬화를 막으니 인스턴스별로 분리."
+      - "Fixed UDP ports and shared-memory name collisions of the GPS FMU prevent parallel runs on one host -> parallelize only per job."
+    training_use: "Evaluation batches use deterministic seeds with wall-clock pacing off - getting reproducibility and speed together. Resources like fixed ports and global names block parallelization, so separate them per instance."
   - id: fixed-capacity-buffers
     new: false
-    name: 정적 할당 고정 용량 객체 풀·큐 레지스트리(힙 없음, 가득 차면 nullptr·오류코드)
+    name: Statically allocated fixed-capacity object pools and queue registry (no heap, nullptr and error code when full)
     category: memory-layout
     bottlenecks: [memory-capacity]
     evidence:
@@ -113,23 +113,23 @@ techniques:
         symbol: "QueueRegistry::register_queue (kRegistryFull)"
     effect: null
     pitfalls: []
-    training_use: "실시간 루프에서 동적 할당 제거."
+    training_use: "Remove dynamic allocation in real-time loops."
 verification:
   - kind: unit
     path: tests/unit
-    desc: 페이싱·로그 계약·배치 집계 등 단위 테스트
+    desc: Unit tests for pacing, log contract, batch aggregation and so on
   - kind: other
     path: tests/swil
-    desc: Renode 위 펌웨어를 pytest 로 구동하는 SWIL 테스트(baro_logger·mag_logger·led_blink)
+    desc: SWIL tests driving firmware on Renode with pytest (baro_logger, mag_logger, led_blink)
   - kind: static-analysis
     path: .github/workflows/sanitizers.yml
-    desc: 새니타이저·clang-tidy·IWYU CI
+    desc: Sanitizer, clang-tidy and IWYU CI
 benchmark_method: []
 anti_patterns:
-  - desc: "Windows 기본 타이머 해상도에서 50us 백오프가 15.6 ms 틱으로 늘어 비행컴퓨터 루프 ~400 ms, 바로미터 데이터 레지스터 덮어쓰기(고친 원인 기록)."
+  - desc: "At the default Windows timer resolution the 50us backoff stretches to a 15.6 ms tick, giving a flight-computer loop of ~400 ms and barometer data-register overwrites (cause of the fix recorded)."
     evidence: examples/common/pacing.hpp
-  - desc: "고정 UDP 포트·공유메모리 기본 이름 때문에 한 호스트에서 몬테카를로 시드를 병렬로 못 돌림."
+  - desc: "Fixed UDP ports and default shared-memory names prevent running Monte Carlo seeds in parallel on one host."
     evidence: scripts/run_navigation_batch.py
 notes:
-  - "modules/gnc·actuators·datalogger 는 비어 있음(README)."
-  - "Linux CI 에서 case 11 시드 20개 중 9개가 실시간을 못 지킴(스케일 1.03-1.36) — 플랜트 FMU 비용 탓이라는 주석(pacing.hpp)."
+  - "modules/gnc, actuators and datalogger are empty (README)."
+  - "On Linux CI, 9 of 20 seeds of case 11 failed to keep real time (scale 1.03-1.36) - a comment says it is due to the plant FMU cost (pacing.hpp)."

@@ -1,19 +1,19 @@
-# 인트린식 단위 에뮬레이션 — simde_mm_add_ps 가 x86 이면 _mm_add_ps (`portable-simd-wrapper`)
+# Per-intrinsic emulation: simde_mm_add_ps maps to _mm_add_ps on x86 (`portable-simd-wrapper`)
 
-- 분류: `simd-intrinsics`
-- 병목: `developer-time`, `instruction-throughput`, `memory-bandwidth`
-- 사용 저장소: 6개
+- Category: `simd-intrinsics`
+- Bottleneck: `developer-time`, `instruction-throughput`, `memory-bandwidth`
+- Repositories: 6
 
-다른 이름: ARM NEON float32x4 Adam(vfmaq_f32·vsqrtq_f32·vdivq_f32), fp16은 vcvt_f32_f16로 로드 시 변환, TILE마다 OpenMP, 꼬리는 스칼라 / SIMD_LOAD/FMA/SQRT 매크로를 AVX512·AVX256·NEON별로 정의하고 span(1/4/8) 언롤 템플릿 + 꼬리는 좁은 span으로 내려가는 CPU 옵티마이저 / batch<T, A> 값 타입 + requires_arch<A> 태그 디스패치로 ISA 별 커널을 오버로드 해결 시점에 선택, 공통(common) 구현으로 폴백 / 인트린식 단위 에뮬레이션 — simde_mm_add_ps 가 x86 이면 _mm_add_ps, Arm 이면 vaddq_f32, WASM/AltiVec/LSX 동등 명령, 그 외는 벡터 확장 또는 SIMDE_VECTORIZE 스칼라 루프 / 정렬된 고정 길이 Array<Scalar,N> 표현식 템플릿으로 컴파일러 자동 벡터화, 역방향 AD에선 길이 1 / 태그(d) 로 레인 타입·개수를 표현하는 이식 SIMD 연산 집합(Load/MulAdd/FirstN …), 길이 무관 설계로 SVE/RVV 도 같은 코드
+Also known as: ARM NEON float32x4 Adam (vfmaq_f32, vsqrtq_f32, vdivq_f32), fp16 converted on load via vcvt_f32_f16, OpenMP per TILE, scalar tail / Aligned fixed-length Array<Scalar,N> expression templates for compiler auto-vectorization, with length 1 in reverse-mode AD / CPU optimizer defining SIMD_LOAD/FMA/SQRT macros per AVX512/AVX256/NEON, with span (1/4/8) unrolled templates and tails falling back to narrower spans / Intrinsic-level emulation - simde_mm_add_ps becomes _mm_add_ps on x86, vaddq_f32 on Arm, equivalent instructions on WASM/AltiVec/LSX, and otherwise a vector extension or a SIMDE_VECTORIZE scalar loop / Portable SIMD op set expressing lane type/count via tags (d) (Load/MulAdd/FirstN …); length-agnostic design so SVE/RVV share the same code / batch<T, A> value type + requires_arch<A> tag dispatch to select the per-ISA kernel at overload-resolution time, falling back to the common implementation
 
-## 사례
+## Cases
 
 ### [deepspeedai/DeepSpeed](../../analyses/deepspeedai__DeepSpeed.md)
 
-- 근거: [csrc/includes/simd.h · SIMD_FMA / SIMD_WIDTH / ROUND_DOWN](https://github.com/deepspeedai/DeepSpeed/blob/6f3c014ccf6c627cd5df7e959a13aeaccbc5e833/csrc/includes/simd.h), [csrc/includes/cpu_adam.h · Adam_Optimizer::Step_AVX<span> / Step_SVE / Step_RVV](https://github.com/deepspeedai/DeepSpeed/blob/6f3c014ccf6c627cd5df7e959a13aeaccbc5e833/csrc/includes/cpu_adam.h), [csrc/adam/cpu_adam_impl.cpp · Step_8 → Step_4 → Step_1](https://github.com/deepspeedai/DeepSpeed/blob/6f3c014ccf6c627cd5df7e959a13aeaccbc5e833/csrc/adam/cpu_adam_impl.cpp)
-- 학습에 쓰는 법: 옵티마이저를 CPU로 오프로드할 때 AVX512/NEON 융합 Adam이어야 GPU 계산과 시간이 맞는다.
-- 함정: TILE=128M 원소 타일로 OpenMP 병렬 구간을 나눈다.
-- 함정: BF16 변환은 정수 시프트·반올림 바이어스(0x7fff+lsb)·NaN 마스크로 직접 구현.
+- Evidence: [csrc/includes/simd.h · SIMD_FMA / SIMD_WIDTH / ROUND_DOWN](https://github.com/deepspeedai/DeepSpeed/blob/6f3c014ccf6c627cd5df7e959a13aeaccbc5e833/csrc/includes/simd.h), [csrc/includes/cpu_adam.h · Adam_Optimizer::Step_AVX<span> / Step_SVE / Step_RVV](https://github.com/deepspeedai/DeepSpeed/blob/6f3c014ccf6c627cd5df7e959a13aeaccbc5e833/csrc/includes/cpu_adam.h), [csrc/adam/cpu_adam_impl.cpp · Step_8 → Step_4 → Step_1](https://github.com/deepspeedai/DeepSpeed/blob/6f3c014ccf6c627cd5df7e959a13aeaccbc5e833/csrc/adam/cpu_adam_impl.cpp)
+- Use in training: When offloading the optimizer to CPU, it needs AVX512/NEON fused Adam to keep pace with GPU compute.
+- Pitfalls: Splits OpenMP parallel regions by TILE=128M-element tiles.
+- Pitfalls: BF16 conversion implemented manually with integer shift, rounding bias (0x7fff+lsb) and NaN mask.
 
 ```
 new_rounded_size = ROUND_DOWN(_param_size, SIMD_WIDTH * span);
@@ -27,16 +27,16 @@ for (size_t t = 0; t < new_rounded_size; t += TILE) {
 
 ### [google/highway](../../analyses/google__highway.md)
 
-- 근거: [g3doc/quick_reference.md · 연산 목록](https://github.com/google/highway/blob/0726824ed51f0703729a438b56a4d58a0337be3c/g3doc/quick_reference.md), [g3doc/design_philosophy.md · 설계 원칙](https://github.com/google/highway/blob/0726824ed51f0703729a438b56a4d58a0337be3c/g3doc/design_philosophy.md)
-- 학습에 쓰는 법: CPU 경로 커널을 ISA 마다 따로 쓰지 않고 한 번만 써서 NEON(그래비톤/애플)·x86 서버 모두에서 사용
-- 함정: Lanes(d) 는 SVE/RVV 에서 실행 시 값 — 컴파일 상수로 가정 금지
+- Evidence: [g3doc/quick_reference.md · op list](https://github.com/google/highway/blob/0726824ed51f0703729a438b56a4d58a0337be3c/g3doc/quick_reference.md), [g3doc/design_philosophy.md · design principles](https://github.com/google/highway/blob/0726824ed51f0703729a438b56a4d58a0337be3c/g3doc/design_philosophy.md)
+- Use in training: Write CPU path kernels once instead of per ISA, used on both NEON (Graviton/Apple) and x86 servers
+- Pitfalls: Lanes(d) is a runtime value on SVE/RVV; never assume a compile-time constant
 
 ### [hpcaitech/ColossalAI](../../analyses/hpcaitech__ColossalAI.md)
 
-- 근거: [extensions/csrc/kernel/arm/cpu_adam_arm.cpp · AdamOptimizer::Step_1](https://github.com/hpcaitech/ColossalAI/blob/5c50b03a0f770adb0accb193d1e44ba3f82bd0b4/extensions/csrc/kernel/arm/cpu_adam_arm.cpp), [extensions/csrc/kernel/arm/cpu_adam_arm.h · simd_load_offset / simd_store_offset](https://github.com/hpcaitech/ColossalAI/blob/5c50b03a0f770adb0accb193d1e44ba3f82bd0b4/extensions/csrc/kernel/arm/cpu_adam_arm.h)
-- 학습에 쓰는 법: ARM 보드(Pi·Jetson CPU)에서 옵티마이저·후처리 원소별 루프의 NEON 템플릿.
-- 함정: bf16 경로는 주석 처리(미지원).
-- 함정: span 언롤이 없어 DeepSpeed 대비 ILP 낮음(추정).
+- Evidence: [extensions/csrc/kernel/arm/cpu_adam_arm.cpp · AdamOptimizer::Step_1](https://github.com/hpcaitech/ColossalAI/blob/5c50b03a0f770adb0accb193d1e44ba3f82bd0b4/extensions/csrc/kernel/arm/cpu_adam_arm.cpp), [extensions/csrc/kernel/arm/cpu_adam_arm.h · simd_load_offset / simd_store_offset](https://github.com/hpcaitech/ColossalAI/blob/5c50b03a0f770adb0accb193d1e44ba3f82bd0b4/extensions/csrc/kernel/arm/cpu_adam_arm.h)
+- Use in training: NEON template for elementwise optimizer/postprocessing loops on ARM boards (Pi, Jetson CPU).
+- Pitfalls: bf16 path commented out (unsupported).
+- Pitfalls: no span unrolling so lower ILP than DeepSpeed (inferred).
 
 ```
 momentum_4 = vmulq_f32(momentum_4, betta1_4);
@@ -49,11 +49,11 @@ grad_4 = vdivq_f32(momentum_4, grad_4);
 
 ### [simd-everywhere/simde](../../analyses/simd-everywhere__simde.md)
 
-- 근거: [simde/x86/sse.h · simde_mm_add_ps](https://github.com/simd-everywhere/simde/blob/761ea13f05fb401b0ebb2c5a216b56e12de2cac1/simde/x86/sse.h)
-- 학습에 쓰는 법: x86 전용 SIMD 로 짜인 전처리·시뮬 코드를 Arm 학습 노드로 옮길 때 먼저 그대로 빌드하고, 프로파일 상위 함수만 NEON 네이티브로 교체
-- 함정: 1:1 대응이 없는 명령(_mm_movemask_epi8, 셔플 등) 은 Arm 에서 여러 명령으로 풀려 느림 — README 도 핫스팟은 점진적으로 네이티브 인트린식으로 옮기라고 권함
-- 함정: SIMDE_ENABLE_NATIVE_ALIASES 로 _mm_* 이름을 그대로 쓰면 네이티브 헤더와 함께 include 시 충돌
-- 함정: 폴백 루프는 -O2 이상 + 자동 벡터화가 켜져야 빠름(README)
+- Evidence: [simde/x86/sse.h · simde_mm_add_ps](https://github.com/simd-everywhere/simde/blob/761ea13f05fb401b0ebb2c5a216b56e12de2cac1/simde/x86/sse.h)
+- Use in training: When moving preprocessing and sim code written in x86-only SIMD to Arm training nodes, first build as is, then replace only the top profiled functions with native NEON
+- Pitfalls: Instructions without a 1:1 mapping (_mm_movemask_epi8, shuffles, etc.) unfold into several instructions on Arm and are slow - the README too recommends gradually moving hotspots to native intrinsics
+- Pitfalls: Using _mm_* names as is via SIMDE_ENABLE_NATIVE_ALIASES conflicts when included together with native headers
+- Pitfalls: Fallback loops are fast only with -O2 or higher + auto-vectorization on (README)
 
 ```
 #if defined(SIMDE_X86_SSE_NATIVE)
@@ -69,9 +69,9 @@ grad_4 = vdivq_f32(momentum_4, grad_4);
 
 ### [su2code/SU2](../../analyses/su2code__SU2.md)
 
-- 근거: [Common/include/parallelization/vectorization.hpp · Array / preferredLen](https://github.com/su2code/SU2/blob/2360b8c70b3f22f1a9180f700acd1a9f03e7ecbf/Common/include/parallelization/vectorization.hpp)
-- 학습에 쓰는 법: CPU 환경 스텝을 여러 개체 묶음 SIMD 타입으로 쓰면 같은 코드로 스칼라·벡터 빌드를 오갈 수 있다
-- 함정: 역방향 AD에서 SIMD 폭을 키우면 사전 누적(pre-accumulation) 시간이 늘어 이득 없음
+- Evidence: [Common/include/parallelization/vectorization.hpp · Array / preferredLen](https://github.com/su2code/SU2/blob/2360b8c70b3f22f1a9180f700acd1a9f03e7ecbf/Common/include/parallelization/vectorization.hpp)
+- Use in training: Writing CPU environment steps with SIMD types that bundle several entities lets the same code switch between scalar and vector builds
+- Pitfalls: Raising SIMD width in reverse-mode AD increases pre-accumulation time with no gain
 
 ```
 #ifdef CODI_REVERSE_TYPE
@@ -84,9 +84,9 @@ grad_4 = vdivq_f32(momentum_4, grad_4);
 
 ### [xtensor-stack/xsimd](../../analyses/xtensor-stack__xsimd.md)
 
-- 근거: [include/xsimd/arch/xsimd_neon.hpp · broadcast(T val, requires_arch<neon>)](https://github.com/xtensor-stack/xsimd/blob/4ed4186e6a402ae5908918a4ad29415be7866664/include/xsimd/arch/xsimd_neon.hpp), [include/xsimd/arch/xsimd_common.hpp · common 폴백](https://github.com/xtensor-stack/xsimd/blob/4ed4186e6a402ae5908918a4ad29415be7866664/include/xsimd/arch/xsimd_common.hpp)
-- 학습에 쓰는 법: 학습 데이터 증강·관측 전처리 C++ 확장을 타입 하나로 써서 x86 서버·Arm 노드 공용
-- 함정: 아키텍처 상속 체인(neon64 → neon → common) 순서로 해결되므로 상위 ISA 에서 구현이 빠지면 조용히 느린 common 경로로 떨어짐
+- Evidence: [include/xsimd/arch/xsimd_neon.hpp · broadcast(T val, requires_arch<neon>)](https://github.com/xtensor-stack/xsimd/blob/4ed4186e6a402ae5908918a4ad29415be7866664/include/xsimd/arch/xsimd_neon.hpp), [include/xsimd/arch/xsimd_common.hpp · common fallback](https://github.com/xtensor-stack/xsimd/blob/4ed4186e6a402ae5908918a4ad29415be7866664/include/xsimd/arch/xsimd_common.hpp)
+- Use in training: Write C++ extensions for training data augmentation and observation preprocessing with one type shared by x86 servers and Arm nodes
+- Pitfalls: Resolution follows the architecture inheritance chain (neon64 -> neon -> common), so if an implementation is missing on the higher ISA it silently falls to the slow common path
 
 ```
 XSIMD_INLINE batch<T, A> broadcast(T val, requires_arch<neon>) noexcept

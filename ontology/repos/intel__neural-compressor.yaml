@@ -4,12 +4,12 @@ commit: cc9be954feee38da6eb022eeff715755cf3dbe11
 analyzed: 2026-12-12
 domains: [quantization]
 relevance: partial
-summary: Intel 의 모델 압축 도구(INC). PyTorch 용 가중치 전용 양자화(RTN·GPTQ·AWQ·TEQ·AutoRound), SmoothQuant, Gaudi(HPU) FP8 측정→스케일→양자화 파이프라인, 가지치기·증류를 제공. FP8 스케일을 하드웨어 친화 2의 거듭제곱으로 반올림하는 방법들과 저비트 가중치 정수 패킹 모듈이 핵심.
+summary: Intel model compression toolkit (INC). Provides weight-only quantization for PyTorch (RTN·GPTQ·AWQ·TEQ·AutoRound), SmoothQuant, a Gaudi (HPU) FP8 measure→scale→quantize pipeline, pruning and distillation. Key parts are methods rounding FP8 scales to hardware-friendly powers of two and a low-bit weight integer packing module.
 speed_claims: []
 techniques:
   - id: pow2-hw-aligned-fp8-scale
     new: false
-    name: FP8 스케일을 2^ceil(log2 s) 또는 장치가 지원하는 고정 스케일 집합(16^k 등)으로 올림해 스케일 곱을 지수 비트 조정으로 대체
+    name: Round FP8 scales up to 2^ceil(log2 s) or a device-supported fixed scale set (16^k etc.), replacing scale multiplies with exponent-bit adjustment
     category: quantization
     bottlenecks: [compute-bound, numerical-drift]
     evidence:
@@ -25,12 +25,12 @@ techniques:
       2.0 ** (torch.ceil(torch.log2(scale_pow2) / scale_factor) * scale_factor)
     effect: null
     pitfalls:
-      - "올림(ceil)이라 항상 범위가 넉넉해 넘침은 없지만 최대 2배까지 정밀도를 버림"
-      - "Gaudi 에선 cguid 전용 연산(calculate_scale_for_cast)으로 같은 계산을 장치에서 처리 — 일반 GPU 에는 해당 없음"
-    training_use: FP8 학습·추론에서 스케일을 2의 거듭제곱으로 두면 역양자화가 지수 덧셈이 되어 비트 정확히 재현되고 반올림 오차 누적이 줄어듦(MX 공유 지수와 같은 발상)
+      - "Ceil always leaves headroom so no overflow, but discards up to 2× precision"
+      - "On Gaudi a cguid-only op (calculate_scale_for_cast) does the same on device — not applicable to generic GPUs"
+    training_use: In FP8 training/inference, power-of-two scales make dequantization an exponent add, bit-exact reproducible with less rounding error accumulation (same idea as MX shared exponents)
   - id: lowbit-int32-bitpack
     new: false
-    name: n비트 정수 가중치를 int8/16/32/64 컨테이너에 마스크·시프트·OR 로 묶고(n_pack=컨테이너 비트/n) 역방향은 왼쪽 시프트 후 산술 오른쪽 시프트로 풀기
+    name: Pack n-bit integer weights into int8/16/32/64 containers via mask·shift·OR (n_pack=container bits/n); unpack with left shift then arithmetic right shift
     category: memory-saving
     bottlenecks: [memory-capacity, host-sync]
     evidence:
@@ -43,20 +43,20 @@ techniques:
           for e in range(tmp.shape[1]):
               tmp[:, e] = tmp[:, e] << (self.bits * e)
               packed_tensor[:, j] |= tmp[:, e]
-              accelerator.synchronize()     # 원소 열마다 장치 동기화
+              accelerator.synchronize()     # device sync per element column
     effect: null
     pitfalls:
-      - "이중 파이썬 루프 안 accelerator.synchronize() 가 열마다 장치를 멈춤 — 패킹은 한 번의 벡터화된 shift/sum 으로 바꿔야 함"
-      - "부호 있는 값 풀기는 왼쪽 시프트 후 산술 오른쪽 시프트로 부호 확장"
-    training_use: 저비트 체크포인트·정책 가중치 저장 포맷. 단 패킹은 (W.view(-1,n_pack) << shifts).sum(-1) 처럼 한 번에
+      - "accelerator.synchronize() inside a double Python loop stalls the device per column — packing should be one vectorized shift/sum"
+      - "Signed unpacking sign-extends via left shift then arithmetic right shift"
+    training_use: Storage format for low-bit checkpoints/policy weights. But pack in one shot like (W.view(-1,n_pack) << shifts).sum(-1)
 verification:
   - kind: other
     path: test
-    desc: 알고리즘별 단위 테스트(3.x API)
+    desc: Per-algorithm unit tests (3.x API)
 benchmark_method: []
 anti_patterns:
-  - desc: "가중치 패킹 루프 안에서 열마다 accelerator.synchronize() — 큰 모델 패킹 시간이 장치 동기화로 지배됨"
+  - desc: "accelerator.synchronize() per column inside the weight packing loop — large-model packing time dominated by device syncs"
     evidence: neural_compressor/torch/algorithms/weight_only/modules.py
 notes:
-  - "FP8 경로는 Gaudi(HPU) 중심이라 NVIDIA GPU 학습에는 발상만 가져옴 → relevance partial"
-  - "추정: 측정(measure.py)→스케일(scale.py)→양자화(quantize.py) 3단계를 별도 실행으로 나눠 측정 결과를 파일로 저장해 재사용"
+  - "FP8 path is Gaudi (HPU)-centric, so only the idea carries to NVIDIA GPU training → relevance partial"
+  - "Estimated: measure (measure.py)→scale (scale.py)→quantize (quantize.py) split into separate runs, saving measurements to files for reuse"

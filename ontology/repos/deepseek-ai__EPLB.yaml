@@ -4,12 +4,12 @@ commit: d52c72d5b2f2fb4c41afbf8eb21366820239913d
 analyzed: 2026-12-12
 domains: [distributed-training, llm-inference]
 relevance: core
-summary: DeepSeek-V3/R1 운영에 쓴 MoE 전문가 병렬 부하 분산기(eplb.py 약 200줄). 무거운 전문가를 복제(redundant experts)하고, 그룹을 노드에, 복제본을 GPU에 탐욕적 균형 포장한다. 그룹 수가 노드 수로 나뉘면 계층(노드 → GPU), 아니면 전역 정책.
+summary: MoE expert-parallel load balancer used in DeepSeek-V3/R1 production (eplb.py, ~200 lines). Replicates heavy experts (redundant experts) and greedily balance-packs groups onto nodes and replicas onto GPUs. Hierarchical policy (node -> GPU) when group count divides node count, otherwise global policy.
 speed_claims: []
 techniques:
   - id: redundant-expert-replication
     new: false
-    name: 부하 통계로 가장 무거운 논리 전문가를 반복 복제(최대 부하/복제수 최소화)해 물리 전문가 슬롯을 채운다
+    name: Using load statistics, repeatedly replicate the heaviest logical expert (minimizing max load/replica count) to fill physical expert slots
     category: parallelism-model
     bottlenecks: [load-imbalance, straggler]
     evidence:
@@ -23,12 +23,12 @@ techniques:
           logcnt[arangen, redundant_indices] += 1
     effect: null
     pitfalls:
-      - "부하 예측(이동평균 등)은 범위 밖 — 통계가 틀리면 복제가 오히려 낭비."
-      - "복제본은 가중치 메모리를 추가로 쓴다(V3 추론은 GPU당 1~4개 수준)."
-    training_use: "MoE 학습·추론에서 핫 전문가가 있는 GPU가 전체 스텝을 붙잡는 꼬리 지연을 줄인다. 여러 개체를 GPU에 나눌 때(시뮬 환경 샤딩 등)도 같은 복제+포장 구조가 쓰인다."
+      - "Load prediction (moving average etc.) is out of scope; if the statistics are wrong, replication is wasted."
+      - "Replicas use extra weight memory (V3 inference uses about 1-4 per GPU)."
+    training_use: "In MoE training and inference, reduce tail latency where the GPU holding a hot expert stalls the whole step. The same replicate+pack structure applies when sharding many objects across GPUs (e.g. sim environment sharding)."
   - id: greedy-balanced-bin-packing
     new: false
-    name: 무게 내림차순 정렬 후 '아직 자리가 남은 가장 가벼운 팩'에 넣는 개수 고정 탐욕 포장(LPT)으로 그룹→노드, 복제본→GPU 배치
+    name: Fixed-count greedy packing (LPT) that sorts by weight descending and puts each item into the lightest pack with free slots, used for group->node and replica->GPU placement
     category: problem-structure
     bottlenecks: [load-imbalance, communication]
     evidence:
@@ -41,13 +41,13 @@ techniques:
                      key=pack_weights.__getitem__)
     effect: null
     pitfalls:
-      - "파이썬 이중 루프라 층·전문가가 많으면 CPU 시간이 든다(재배치 주기가 길어 허용)."
-      - "계층 정책은 num_groups % num_nodes == 0 일 때만 — 같은 그룹 전문가를 같은 노드에 둬 노드 간 트래픽을 줄이는 것이 목적."
-    training_use: "작업량이 다른 조각(전문가, 환경 배치, 시퀀스)을 장치에 나눌 때 기본 해법. 계층(노드 먼저, 장치 나중)으로 하면 느린 링크 트래픽이 준다."
+      - "Python double loop costs CPU time with many layers and experts (acceptable since rebalancing is infrequent)."
+      - "Hierarchical policy only when num_groups % num_nodes == 0; the goal is keeping same-group experts on one node to cut inter-node traffic."
+    training_use: "Default solution for distributing pieces of uneven work (experts, env batches, sequences) across devices. Doing it hierarchically (nodes first, then devices) reduces traffic on slow links."
 verification: []
 benchmark_method: []
 anti_patterns: []
 notes:
-  - "README 예: 12 전문가·2층, 복제 4개 → 16 복제본을 2노드×4GPU에 배치."
-  - "프리필(작은 EP)은 계층 정책, 디코드(큰 EP)는 전역 정책을 쓴다고 README가 설명."
-  - "DeepInfer QA: 프리필 GPU당 복제 4개·100스텝 통계·1,000스텝마다 재배치에서 moe_lb(최대/평균)=1.074(EP4)·1.045(EP2), 디코드 1개·1,000/10,000스텝에서 1.090."
+  - "README example: 12 experts, 2 layers, 4 replicas -> 16 replicas placed on 2 nodes x 4 GPUs."
+  - "README says prefill (small EP) uses the hierarchical policy and decode (large EP) the global policy."
+  - "DeepInfer QA: prefill with 4 replicas per GPU, 100-step stats, rebalance every 1,000 steps gives moe_lb (max/mean)=1.074 (EP4), 1.045 (EP2); decode with 1 replica, 1,000/10,000 steps gives 1.090."

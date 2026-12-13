@@ -4,23 +4,23 @@ commit: f5d5ad3ad6a6dc16a9a9ec3a7072071b3670b381
 analyzed: 2026-12-12
 domains: [ode-dae, visualization]
 relevance: partial
-summary: 비선형 동역학 생태계의 메타 패키지(실제 알고리즘은 하위 패키지). 이 저장소에는 재수출·시각화와 오래된 마이크로벤치(불변 SVector, 정적 QR, 제자리 야코비안)가 있다.
+summary: Meta-package for the nonlinear dynamics ecosystem (actual algorithms live in subpackages). This repo has re-exports, visualization and old microbenchmarks (immutable SVector, static QR, in-place Jacobians).
 speed_claims:
   - quote: "qr static is 3 times faster and does 0 allocations."
     source: test/benchmarks/qr_vs_staticqr.jl
     hardware: unknown
     precision: fp64
-    scale: "towel 맵 3차원, N=100000 스텝 리아푸노프 스펙트럼"
-    step_definition: "맵 1스텝 + 야코비안 곱 + QR"
+    scale: "3D towel map, Lyapunov spectrum over N=100000 steps"
+    step_definition: "one map step + Jacobian product + QR"
     value: 3
     unit: x
     normalized: null
     caveats:
-      - "코드 주석에 적힌 값, 측정 로그 없음. 오래된 벤치 파일"
+      - "values from code comments, no measurement logs. Old bench file"
 techniques:
   - id: static-small-matrices
     new: false
-    name: 소형 상태·야코비안을 StaticArrays(SVector/SMatrix)로 스택 할당
+    name: Stack-allocate small states and Jacobians with StaticArrays (SVector/SMatrix)
     category: memory-layout
     bottlenecks: [memory-capacity, python-overhead]
     evidence:
@@ -35,13 +35,13 @@ techniques:
       ...
       K = jac(u)*Q
       Q, R = qr(K)
-    effect: {claim: "정적 QR 3배 빠르고 할당 0", source: test/benchmarks/qr_vs_staticqr.jl, conditions: "3차원 towel 맵, 1e5 스텝"}
+    effect: {claim: "static QR 3x faster with zero allocations", source: test/benchmarks/qr_vs_staticqr.jl, conditions: "3D towel map, 1e5 steps"}
     pitfalls:
-      - "차원이 커지면(대략 수십 이상) 컴파일 시간·코드 크기 폭증"
-    training_use: 저차원 기체·관절 상태를 고정 크기 값 타입으로 두고 스텝마다 힙 할당을 없앤다(GPU 커널의 레지스터 상주와 같은 발상).
+      - "at larger dimensions (roughly tens or more) compile time and code size explode"
+    training_use: Keep low-dimensional vehicle/joint states as fixed-size value types to remove per-step heap allocation (same idea as register residency in GPU kernels).
   - id: qr-reorthonormalized-lyapunov
     new: false
-    name: 접선 공간을 매 스텝 QR 로 재직교화하고 R 대각 로그 누적(리아푸노프 스펙트럼)
+    name: Reorthogonalize the tangent space with QR every step and accumulate log of R diagonal (Lyapunov spectrum)
     category: problem-structure
     bottlenecks: [numerical-drift]
     evidence:
@@ -53,13 +53,13 @@ techniques:
       end
     effect: null
     pitfalls: []
-    training_use: 학습된 동역학·정책 폐루프의 혼돈성(롤아웃 기울기 폭발 위험)을 리아푸노프 지수로 진단한다.
+    training_use: Diagnose chaoticity (risk of rollout gradient explosion) of learned dynamics/policy closed loops via Lyapunov exponents.
 verification:
   - kind: unit
     path: test/runtests.jl
-    desc: 하위 패키지 재수출 확인 수준
+    desc: only checks subpackage re-exports
 benchmark_method:
-  - BenchmarkTools @btime/@benchmark 로 불변 vs 가변 구조체, 정적 vs 일반 QR, 제자리 vs 반환 야코비안 비교(test/benchmarks)
+  - BenchmarkTools @btime/@benchmark compare immutable vs mutable structs, static vs generic QR, in-place vs returning Jacobians (test/benchmarks)
 anti_patterns: []
 notes:
-  - 실제 알고리즘(ChaosTools 등)은 다른 저장소에 있어 이 저장소만으로는 깊은 분석 불가
+  - actual algorithms (ChaosTools, etc.) live in other repos, so this repo alone allows no deep analysis

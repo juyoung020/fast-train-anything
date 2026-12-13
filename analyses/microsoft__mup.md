@@ -1,33 +1,33 @@
 # microsoft/mup
 
-## 개요
-μP(Maximal Update Parametrization)·μTransfer 공식 구현. 아이디어: 폭이 커져도 각 층 활성값 갱신 크기가 일정하도록 초기화·승수·lr 을 폭 배수로 보정하면, 작은 모델에서 찾은 최적 하이퍼파라미터가 큰 모델에서도 최적. 2024-07 archived.
+## Overview
+The official implementation of μP (Maximal Update Parametrization) and μTransfer. The idea: if initialization, multipliers and lr are corrected by width multiples so that the size of each layer's activation update stays constant as width grows, the optimal hyperparameters found on a small model are also optimal on a large model. Archived 2024-07.
 
-## 속도 주장
-코드 차원 수치 없음. 이득은 "큰 모델 HPO 를 작은 모델 HPO 로 대체" 라는 HPO 비용 절감.
+## Speed claims
+No numbers at the code level. The gain is the HPO cost saving of "replacing large-model HPO with small-model HPO".
 
-## 기법
-### 1. 폭 보정 규칙 (mup-width-hparam-transfer)
+## Techniques
+### 1. Width-correction rules (mup-width-hparam-transfer)
 ```python
-# MuAdam: 두 차원이 '무한'(폭)인 행렬
-group['lr'] /= width_mult;  group['weight_decay'] *= width_mult   # decoupled 아니면
+# MuAdam: a matrix with two 'infinite' (width) dimensions
+group['lr'] /= width_mult;  group['weight_decay'] *= width_mult   # if not decoupled
 # MuReadout.forward
 return super().forward(self.output_mult * x / self.width_mult())
-# 어텐션: query @ key.T * 8 / d   (1/sqrt(d) 대신)
+# attention: query @ key.T * 8 / d   (instead of 1/sqrt(d))
 ```
-- infshape: base·delta 모델 형상 비교로 어느 차원이 폭인지 자동 판정.
-- SGD 계열은 다른 규칙(벡터 lr ×width, 행렬 lr ÷ fan_in/fan_out 비).
+- infshape: automatically decides which dimension is the width by comparing the shapes of the base and delta models.
+- SGD family has different rules (vector lr ×width, matrix lr ÷ the fan_in/fan_out ratio).
 
 ### 2. coord check (coord-check-verification)
-forward hook 으로 층별 출력 l1/std 를 폭·스텝별 기록 → 폭이 늘면서 곡선이 폭발/소멸하면 버그. 큰 lr 로 검사.
+A forward hook records per-layer output l1/std by width and step → if the curves explode or vanish as width grows, it is a bug. Check with a large lr.
 
-### 3. 0 초기화 readout (zero-init-readout)
+### 3. Zero-initialized readout (zero-init-readout)
 
-## 학습에 쓰는 법
-- 정책망을 키울 계획이면 처음부터 μP(또는 Muon 류 형상 보정)로 매개변수화하고 작은 폭에서 HPO.
-- 확장 전 coord check 를 5분짜리 사전검사로.
+## Use in training
+- If you plan to grow the policy network, parameterize with μP (or a Muon-style shape correction) from the start and do HPO at a small width.
+- Run the coord check as a 5-minute pre-check before scaling up.
 
-## 출처
+## Sources
 - https://github.com/microsoft/mup/blob/19814971934ef91dd546f88e913fc963e096d11c/mup/optim.py
 - https://github.com/microsoft/mup/blob/19814971934ef91dd546f88e913fc963e096d11c/mup/layer.py
 - https://github.com/microsoft/mup/blob/19814971934ef91dd546f88e913fc963e096d11c/mup/coord_check.py

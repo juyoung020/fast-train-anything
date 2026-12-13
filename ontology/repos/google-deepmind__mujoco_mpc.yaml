@@ -4,12 +4,12 @@ commit: ff572a21e7c2bf9fda62e1862a758da7e9a8719b
 analyzed: 2026-12-12
 domains: [mpc, optimal-control, robotics, physics-engine]
 relevance: partial
-summary: MuJoCo 기반 실시간 예측제어(MJPC). C++ CPU 스레드 풀로 Predictive Sampling·CEM·iLQG·iLQS·gradient 플래너의 롤아웃·유한차분 미분을 병렬화하고, 스플라인 정책 매개화로 결정변수를 줄인다.
+summary: Real-time predictive control on MuJoCo (MJPC). A C++ CPU thread pool parallelizes rollouts and finite-difference derivatives for Predictive Sampling, CEM, iLQG, iLQS and gradient planners; spline policy parameterization reduces decision variables.
 speed_claims: []
 techniques:
   - id: threadpool-parallel-rollouts
     new: false
-    name: 샘플 정책 롤아웃을 스레드 풀에 작업으로 던지고 WorkerId 별 mjData 재사용
+    name: Submit sampled-policy rollouts as tasks to the thread pool, reusing mjData per WorkerId
     category: cpu-parallel
     bottlenecks: [wallclock-eval-cost, memory-roundtrip]
     evidence:
@@ -25,11 +25,11 @@ techniques:
       });
       pool.WaitCount(count_before + num_trajectory);
     effect: null
-    pitfalls: ["mjData 는 롤아웃 수가 아니라 스레드 수만큼(ResizeMjData(model, pool.NumThreads()))", "공유 nominal 정책 복사는 shared_lock"]
-    training_use: "CPU 시뮬 기반 RL/ES 롤아웃은 스레드 풀 + 스레드별 시뮬 상태 재사용으로 할당 없이 병렬화."
+    pitfalls: ["mjData count equals thread count, not rollout count (ResizeMjData(model, pool.NumThreads()))", "copying the shared nominal policy uses shared_lock"]
+    training_use: "CPU-sim RL/ES rollouts parallelize allocation-free with a thread pool plus per-thread sim state reuse."
   - id: early-stop-partial-sort
     new: false
-    name: 상위 ncandidates 만 partial_sort
+    name: partial_sort only the top ncandidates
     category: algo-selection
     bottlenecks: [algorithmic-complexity]
     evidence:
@@ -39,10 +39,10 @@ techniques:
       std::partial_sort(trajectory_order.begin(), trajectory_order.begin() + ncandidates, trajectory_order.end(), ...)
     effect: null
     pitfalls: []
-    training_use: "CEM/엘리트 선택은 전체 정렬 대신 부분 정렬."
+    training_use: "CEM/elite selection uses partial sort instead of full sort."
   - id: shifted-warm-start-mpc
     new: false
-    name: 이전 nominal 정책을 현재 시각으로 재표본(시간 이동)해 웜스타트, 0번 샘플은 잡음 없는 nominal
+    name: Warm-start by resampling the previous nominal policy to the current time (time shift); sample 0 is the noise-free nominal
     category: warm-start-continuation
     bottlenecks: [iteration-count, sample-efficiency]
     evidence:
@@ -54,10 +54,10 @@ techniques:
       if (i != 0) s.AddNoiseToPolicy(time, i);
     effect: null
     pitfalls: []
-    training_use: "MPC 를 교사·탐색에 쓸 때 직전 해를 시간 이동해 초기값으로, 기존 해를 후보에 항상 포함해 개선 단조성 보장."
+    training_use: "When using MPC as teacher/explorer, time-shift the last solution as init and always include it among candidates to keep improvement monotonic."
   - id: spline-policy-parameterization
     new: false
-    name: 제어열을 스플라인 knot(num_spline_points)으로 매개화해 탐색 차원 축소
+    name: Parameterize control sequences by spline knots (num_spline_points) to reduce search dimension
     category: problem-structure
     bottlenecks: [sample-efficiency, algorithmic-complexity]
     evidence:
@@ -68,10 +68,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: "행동 시퀀스 최적화·탐색 잡음을 매 스텝이 아닌 knot 위에 두어 부드럽고 저차원으로."
+    training_use: "Place action-sequence optimization/exploration noise on knots rather than every step for smooth, low-dimensional search."
   - id: derivative-skip-interpolation
     new: false
-    name: 유한차분 동역학 미분을 skip 간격 시점에서만 계산(병렬)하고 사이는 선형 보간
+    name: Compute finite-difference dynamics derivatives only at skip-interval timesteps (in parallel) and linearly interpolate between
     category: differentiation
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -81,13 +81,13 @@ techniques:
       // evaluate derivatives
       mjd_transitionFD(m, d, tol, mode, ...)
       // interpolate derivatives
-      for (int t : interpolate_) { pool.Schedule(... A, B, C, D 보간 ...) }
+      for (int t : interpolate_) { pool.Schedule(... interpolate A, B, C, D ...) }
     effect: null
-    pitfalls: ["빠른 접촉 변화 구간에서 보간 미분 오차(추정)"]
-    training_use: "iLQR/미분 기반 궤적최적화에서 비싼 Jacobian 을 일부 시점만 계산하고 보간."
+    pitfalls: ["interpolated derivative error in fast contact-change segments (inferred)"]
+    training_use: "In iLQR/gradient-based trajectory optimization compute expensive Jacobians at a subset of timesteps and interpolate."
   - id: parallel-linesearch-rollouts
     new: false
-    name: iLQG 라인서치 스텝(로그 간격) 후보를 병렬 피드백 롤아웃으로 동시에 평가해 최선 선택
+    name: Evaluate iLQG line-search step candidates (log-spaced) simultaneously via parallel feedback rollouts and pick the best
     category: gradient-based
     bottlenecks: [iteration-count, wallclock-eval-cost]
     evidence:
@@ -99,11 +99,11 @@ techniques:
       this->FeedbackRollouts(horizon, pool);
       int best_nominal = this->BestRollout();
     effect: null
-    pitfalls: ["모두 실패하면 이전 궤적 유지·피드백 스케일 0"]
-    training_use: "순차 백트래킹 대신 스텝 후보를 병렬로 평가해 벽시계 시간을 줄인다."
+    pitfalls: ["if all fail, keep previous trajectory with feedback scale 0"]
+    training_use: "Evaluate step candidates in parallel instead of sequential backtracking to cut wall-clock time."
   - id: riccati-structure
     new: false
-    name: iLQG 역방향 패스(Riccati) + boxQP 제어 제약 + 정규화 유형 선택
+    name: iLQG backward pass (Riccati) + boxQP control constraints + selectable regularization type
     category: linear-algebra
     bottlenecks: [algorithmic-complexity, ill-conditioning]
     evidence:
@@ -114,10 +114,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: "모델 기반 교사(iLQR)로 RL 시연을 만들 때 Riccati 구조로 지평선 선형 비용."
+    training_use: "When generating RL demos with a model-based teacher (iLQR), Riccati structure gives horizon-linear cost."
   - id: amdahl-split-timing
     new: false
-    name: 롤아웃·정책 갱신·잡음 생성 시간을 단계별로 측정(rollouts_compute_time 등)
+    name: Time rollouts, policy updates and noise generation per stage (rollouts_compute_time etc.)
     category: diagnose
     bottlenecks: [measurement-error]
     evidence:
@@ -126,12 +126,12 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: "플래너 루프 단계별 시간을 기록해 GUI/로그에 표시."
+    training_use: "Record per-stage planner loop timings and show them in GUI/logs."
 verification:
   - kind: unit
     path: mjpc/test
-    desc: "플래너·추정기 단위 테스트(gtest)"
+    desc: "Planner and estimator unit tests (gtest)"
 benchmark_method: []
 anti_patterns: []
 notes:
-  - "GPU 아님. 공개 처리량 수치 없음(README 는 '실시간'만 언급)."
+  - "Not GPU. No published throughput numbers (README only says 'real-time')."

@@ -4,12 +4,12 @@ commit: 17a8d6d2ddd6f2b34f2a4e3b7de4f5734609cad1
 analyzed: 2026-12-12
 domains: [ml-compiler, gpu-kernels, compiler-dsl]
 relevance: core
-summary: PyTorch 식 타일 연산으로 커널을 쓰면 Triton 코드로 내리고, 블록 크기·루프 순서·L2 그룹·언롤·워프 특화·단계 수·다중 버퍼·인덱싱 방식·PID 매핑을 묵시적 탐색 공간으로 만들어 차분 진화(Differential Evolution)로 자동 조정하는 커널 DSL.
+summary: A kernel DSL where kernels written as PyTorch-style tile ops are lowered to Triton code, and block size, loop order, L2 grouping, unrolling, warp specialization, stage count, multi-buffering, indexing mode and PID mapping form an implicit search space tuned automatically by differential evolution.
 speed_claims: []
 techniques:
   - id: differential-evolution-autotune
     new: false
-    name: 커널 하나에서 자동 도출한 설정 공간(블록·루프순서·L2 그룹·언롤·워프특화·스테이지·다중버퍼·인덱싱·PID 매핑)을 차분 진화(개체 40, 세대 20, 교차율 0.8)로 탐색
+    name: Search the configuration space automatically derived from one kernel (blocks, loop order, L2 grouping, unroll, warp specialization, stages, multi-buffer, indexing, PID mapping) with differential evolution (population 40, 20 generations, crossover rate 0.8)
     category: autotuning
     bottlenecks: [developer-time, compute-bound, memory-bandwidth]
     evidence:
@@ -21,11 +21,11 @@ techniques:
       [0s] Starting DifferentialEvolutionSearch with population=40, generations=20, crossover_rate=0.8
     effect: null
     pitfalls:
-      - 첫 실행 자동 조정에 수 분 걸림 — 결과 설정을 config= 로 고정해 배포
-    training_use: 학습 루프의 핫 커널을 Helion 으로 쓰고 한 번 튜닝한 설정을 고정해 재사용
+      - First-run autotuning takes several minutes - pin the resulting config with config= for deployment
+    training_use: Write a training loop's hot kernel in Helion and pin and reuse the once-tuned configuration
   - id: rebenchmark-suspicious-finalists
     new: false
-    name: 탐색 중 측정은 빠르게 하고, 상위 후보(기본 8개)만 별도 작업자 프로세스에서 표준 반복으로 다시 재서 우연히 빠르게 찍힌 설정을 걸러냄
+    name: Measure fast during the search and re-measure only the top candidates (default 8) with the standard repeat count in separate worker processes to filter out settings that happened to be timed fast
     category: autotuning
     bottlenecks: [developer-time]
     evidence:
@@ -36,11 +36,11 @@ techniques:
       # rebenchmark repeat, which can amplify a single optimistic subprocess timing.
     effect: null
     pitfalls:
-      - 재측정은 후보마다 새 프로세스를 띄워 비쌈
-    training_use: 자체 튜너에서도 최종 상위 몇 개만 격리 재측정해 측정 잡음에 속지 않기
+      - Re-measurement launches a new process per candidate and is expensive
+    training_use: In your own tuner too, re-measure only the final top few in isolation so as not to be fooled by measurement noise
   - id: l2-tile-rasterization-swizzle
     new: false
-    name: PID→타일 매핑의 L2 그룹(l2_groupings)·persistent_blocked 를 탐색 축으로 둠
+    name: Put the PID -> tile mapping's L2 grouping (l2_groupings) and persistent_blocked on the search axes
     category: cache-blocking
     bottlenecks: [memory-bandwidth]
     evidence:
@@ -49,4 +49,4 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: matmul 류 커널에서 L2 재사용을 위한 타일 순서 그룹화
+    training_use: Tile-order grouping for L2 reuse in matmul-type kernels

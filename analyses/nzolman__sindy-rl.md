@@ -1,27 +1,27 @@
 # nzolman/sindy-rl
 
-## 개요
-SINDy-RL 논문 코드. 비싼 환경(유체)에서 샘플 효율을 높이는 Dyna 구조 — 학습 고속화 중 "실제 시뮬 호출 줄이기" 계열의 대표 사례.
+## Overview
+SINDy-RL paper code. A Dyna structure that raises sample efficiency in an expensive environment (fluid): a representative case of the "reduce real simulation calls" family in training speedup.
 
-## 속도 주장
-| 주장 | 출처 | 비고 |
+## Speed claims
+| Claim | Source | Notes |
 |---|---|---|
-| 없음(샘플 효율 수치는 논문) | README.md | - |
+| None (sample-efficiency numbers are in the paper) | README.md | - |
 
-## 기법
-1. **Dyna + 희소 대리 환경** — `sindy_rl/dyna.py`, `env.py::BaseSurrogateEnv`, `dyn_fit_freq: 10`.
-2. **bagging 앙상블 검증** — `dynamics.py::validate_ensemble` MSE 기준 안전 멤버, 중앙값/무작위 계수.
-3. **버퍼에서 리셋** — `env.py::reset`.
-4. **희소 정책 증류** — `sparse_policy/`.
+## Techniques
+1. **Dyna + sparse surrogate environment**: `sindy_rl/dyna.py`, `env.py::BaseSurrogateEnv`, `dyn_fit_freq: 10`.
+2. **bagging ensemble validation**: `dynamics.py::validate_ensemble` safe members by MSE criterion, median/random coefficients.
+3. **Reset from the buffer**: `env.py::reset`.
+4. **Sparse policy distillation**: `sparse_policy/`.
 5. **PBT** — `pbt_dyna.py`.
 
-## 검증·측정
-- 실험당 20 trial, 벤치 그림 스크립트.
+## Verification and measurement
+- 20 trials per experiment, benchmark figure scripts.
 
-## 반면교사
-- 대리 모델 발산(1e6 상한으로 감지), ray 버전 고정.
+## Anti-patterns
+- Surrogate model divergence (detected with a 1e6 cap), ray version pinned.
 
-## 출처
+## Sources
 - https://github.com/nzolman/sindy-rl/blob/4b06a25f4175eb33c90f8c90a6c87dd14b81d8b4/sindy_rl/dyna.py
 - https://github.com/nzolman/sindy-rl/blob/4b06a25f4175eb33c90f8c90a6c87dd14b81d8b4/sindy_rl/dynamics.py
 - https://github.com/nzolman/sindy-rl/blob/4b06a25f4175eb33c90f8c90a6c87dd14b81d8b4/sindy_rl/env.py

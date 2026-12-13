@@ -4,12 +4,12 @@ commit: a207b1a3452eafe02f2d870f486287834af2c82d
 analyzed: 2026-12-12
 domains: [edge-deploy, ml-compiler, quantization]
 relevance: partial
-summary: PyTorch·TF 모델을 Core ML(MIL 중간표현)로 변환하고 압축(팔레트화·양자화·가지치기)하는 도구. MIL 그래프 패스로 conv+BN·conv+bias·linear+add·pad+conv를 가중치에 접어 넣고, Fisher 정보로 가중치 민감도를 재 가중 k-means 팔레트화(SqueezeLLM)를 한다.
+summary: Tool that converts PyTorch/TF models to Core ML (MIL intermediate representation) and compresses them (palettization, quantization, pruning). MIL graph passes fold conv+BN, conv+bias, linear+add, pad+conv into weights, and Fisher information weights k-means palettization by weight sensitivity (SqueezeLLM).
 speed_claims: []
 techniques:
   - id: fold-affine-into-weights
     new: false
-    name: conv/linear 뒤의 BatchNorm·scale·bias·add, 앞의 pad를 가중치·바이어스·패딩 인자에 상수 접기
+    name: Constant-fold BatchNorm, scale, bias, add after conv/linear and pad before them into weight, bias, and padding arguments
     category: kernel-fusion
     bottlenecks: [memory-roundtrip, launch-overhead]
     evidence:
@@ -23,15 +23,15 @@ techniques:
           def apply(self, prog):
               for f in prog.functions.values():
                   block_changed = True
-                  while block_changed:          # 고정점까지 반복
+                  while block_changed:          # iterate to fixed point
                       block_changed = self._fuse_linear_bias_block(f)
     effect: null
     pitfalls:
-      - 상수 operand 일 때만 가능, 접은 뒤 출력 dtype이 바뀌지 않게 검사
-    training_use: 배포용 정책 내보내기 전 정규화·바이어스·관측 정규화(평균/표준편차)를 첫 Linear에 접는다
+      - Only possible for constant operands; checks output dtype is unchanged after folding
+    training_use: Before exporting a policy for deployment, fold normalization, bias, and observation normalization (mean/std) into the first Linear
   - id: sensitivity-weighted-kmeans-palettization
     new: false
-    name: 보정 데이터 기울기 제곱(Fisher 근사)으로 가중치 민감도를 재 가중 k-means 팔레트(LUT) 생성
+    name: Build a k-means palette (LUT) weighted by weight sensitivity from squared calibration-data gradients (Fisher approximation)
     category: quantization
     bottlenecks: [memory-capacity, correctness-risk]
     evidence:
@@ -46,11 +46,11 @@ techniques:
       # weighted k-means moves the clusters closer to the sensitive weight values
     effect: null
     pitfalls:
-      - 민감도 계산에 역전파가 필요 — 큰 모델은 다중 워커 경로(_compute_sensitivity_impl_multiple_workers)
-    training_use: 정책 압축 시 행동 손실 기울기 제곱으로 중요한 가중치를 보존하는 가중 k-means
+      - Sensitivity computation needs backprop; large models use the multi-worker path (_compute_sensitivity_impl_multiple_workers)
+    training_use: Weighted k-means that preserves important weights by squared action-loss gradients when compressing policies
   - id: weight-palettization-lut
     new: false
-    name: 학습 중(DKM)·학습 후 팔레트화 둘 다 제공, 그룹별 LUT
+    name: Provides both in-training (DKM) and post-training palettization, per-group LUTs
     category: quantization
     bottlenecks: [memory-bandwidth, memory-capacity]
     evidence:
@@ -61,13 +61,13 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - 저비트(<4)는 학습 중 팔레트화(DKM)가 필요(ml-stable-diffusion README 권고와 같음)
-    training_use: 정책 학습 막바지에 미분 가능 k-means로 팔레트 압축을 함께 학습
+      - Low bits (<4) need in-training palettization (DKM) (same as ml-stable-diffusion README recommendation)
+    training_use: Learn palette compression jointly with differentiable k-means at the end of policy training
 verification:
   - kind: unit
     path: coremltools/test/
-    desc: 패스별 단위 테스트와 변환 결과의 원 프레임워크 대비 수치 비교
+    desc: Per-pass unit tests and numeric comparison of converted results against the source framework
 benchmark_method: []
 anti_patterns: []
 notes:
-  - 실행 엔진(ANE/GPU)은 비공개 — 저장소는 변환·압축 도구만
+  - Execution engines (ANE/GPU) are closed; repo contains only conversion/compression tools

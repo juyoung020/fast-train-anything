@@ -4,12 +4,12 @@ commit: 245dac1470d9179e0de202fb14455556cbe539b4
 analyzed: 2026-12-12
 domains: [ml-framework, edge-deploy, gpu-kernels, quantization]
 relevance: core
-summary: Apple 실리콘용 배열 프레임워크(통합 메모리, 지연 평가, compile 융합, Metal 커널). 장치 등급·전치·dtype·크기별 GEMM 타일 표, 스레드블록 스위즐, K가 길 때 split-K, 1~8비트 그룹 양자화 qmv 커널(입력을 미리 1/4·1/16로 나눠 시프트 없이 마스크만으로 비트 추출)이 핵심.
+summary: Array framework for Apple silicon (unified memory, lazy evaluation, compile fusion, Metal kernels). The core is GEMM tile tables per device class, transpose, dtype and size, threadblock swizzle, split-K for long K, and 1-8-bit group-quantized qmv kernels (pre-dividing the input by 1/4 and 1/16 so bits are extracted with masks alone, without shifts).
 speed_claims: []
 techniques:
   - id: per-arch-measured-tile-table
     new: false
-    name: 장치 등급(g/p 소형, d 대형)·전치 형태·dtype·문제 크기별 GEMM 타일(bm,bn,bk,wm,wn) 표
+    name: GEMM tile (bm,bn,bk,wm,wn) tables per device class (g/p small, d large), transpose form, dtype and problem size
     category: autotuning
     bottlenecks: [low-occupancy, cache-miss]
     evidence:
@@ -23,11 +23,11 @@ techniques:
             else if (!transpose_a && transpose_b) { bm = 64; bn = 32; bk = 32; wm = 2; wn = 2; }
     effect: null
     pitfalls:
-      - 표는 손 튜닝 — 새 장치 세대가 나오면 다시 재야 함
-    training_use: 학습 GEMM 타일을 장치·형상 범주별 실측 표로 두고 실행 시 고른다
+      - The table is hand-tuned - must be re-measured when a new device generation arrives
+    training_use: Keep training GEMM tiles as measured tables per device and shape category and pick at run time
   - id: l2-tile-rasterization-swizzle
     new: false
-    name: 스레드블록 순서 스위즐(swizzle_log)로 인접 블록이 같은 A/B 타일을 공유해 캐시 재사용
+    name: Threadblock-order swizzle (swizzle_log) so adjacent blocks share the same A/B tiles for cache reuse
     category: cache-blocking
     bottlenecks: [cache-miss, memory-bandwidth]
     evidence:
@@ -42,11 +42,11 @@ techniques:
       tn = tn * tile;
     effect: null
     pitfalls:
-      - 행 타일 수가 적으면(tm<=3) 스위즐 이득 없음
-    training_use: 큰 GEMM 그리드 순서를 L2 재사용 순으로 바꾼다
+      - No swizzle gain when the row tile count is small (tm<=3)
+    training_use: Reorder the large GEMM grid in L2-reuse order
   - id: split-k-stream-k
     new: false
-    name: M·N이 작고 K가 길면 K를 2~32 조각으로 나눠 병렬 후 합산(axpby)
+    name: When M and N are small and K is long, split K into 2-32 pieces, run in parallel and sum (axpby)
     category: kernel-structure
     bottlenecks: [low-occupancy, load-imbalance]
     evidence:
@@ -59,11 +59,11 @@ techniques:
       int gemm_k_iterations = (K / bk) / split_k_partitions;
     effect: null
     pitfalls:
-      - 부분합 버퍼(M*N*partitions)와 합산 커널이 추가됨
-    training_use: 배치 작은 가치망 역전파(가중치 기울기 = 긴 K)에서 split-K로 GPU를 채운다
+      - A partial-sum buffer (M*N*partitions) and a summation kernel are added
+    training_use: Fill the GPU with split-K in small-batch value-network backprop (weight gradient = long K)
   - id: shift-free-lowbit-dequant-dot
     new: false
-    name: 입력을 1/4·1/16·1/64로 미리 나눠 두고 가중치 바이트를 마스크만 해서 곱 — 비트 시프트 제거, 영점은 sum(x)·bias로 사후 보정
+    name: Pre-divide the input by 1/4, 1/16 and 1/64 and multiply by weight bytes with only a mask - no bit shifts, with the zero point corrected afterwards by sum(x)·bias
     category: quantization
     bottlenecks: [instruction-throughput, memory-bandwidth]
     evidence:
@@ -71,18 +71,18 @@ techniques:
         symbol: load_vector / qdot
     excerpt: |
       x_thread[i] = x[i];
-      x_thread[i + 1] = x[i + 1] / 4.0f;     // 2비트: 두번째 값은 w&0x0c 로 4배 큰 채로 나옴
+      x_thread[i + 1] = x[i + 1] / 4.0f;     // 2-bit - the second value comes out 4x larger from w&0x0c
       x_thread[i + 2] = x[i + 2] / 16.0f;
       ...
       accum += (x_thread[4*i] * (w[i] & 0x03) + x_thread[4*i+1] * (w[i] & 0x0c) + ...);
-      return scale * accum + sum * bias;   // affine 역양자화를 내적 밖으로
+      return scale * accum + sum * bias;   // affine dequantization moved outside the dot product
     effect: null
     pitfalls:
-      - 1/64 같은 사전 스케일은 fp16 입력에서 작은 값 정밀도 손실 가능(추정)
-    training_use: 저비트 정책 추론(decode형 GEMV)에서 역양자화를 내적 밖 스칼라 두 번으로 몰아 대역폭 한계까지
+      - Pre-scales like 1/64 may lose small-value precision with fp16 inputs (inferred)
+    training_use: In low-bit policy inference (decode-style GEMV), push dequantization into two scalar operations outside the dot product to reach the bandwidth limit
   - id: lazy-graph-eval-batching
     new: false
-    name: 지연 평가로 그래프를 모은 뒤 eval — 너무 잦은 eval(고정 오버헤드)과 너무 큰 그래프 사이 균형
+    name: Collect the graph with lazy evaluation and then eval - balance between too-frequent eval (fixed overhead) and too-large graphs
     category: launch-sync
     bottlenecks: [launch-overhead, host-sync]
     evidence:
@@ -95,11 +95,11 @@ techniques:
            mx.eval(a)       # bad idea: fixed overhead with each graph evaluation
     effect: null
     pitfalls:
-      - 쓰지 않는 출력은 계산되지 않지만 그래프 생성 비용은 여전히 듦
-    training_use: 학습 루프에서 스텝당 eval 한 번(손실·파라미터 함께)으로 동기화 지점을 최소화
+      - Unused outputs are not computed but graph construction cost is still paid
+    training_use: Minimize synchronization points in a training loop with one eval per step (loss and parameters together)
   - id: jit-whole-step
     new: false
-    name: mx.compile 로 그래프 병합·원소별 융합 + 컴파일 결과 캐시
+    name: Graph merging and elementwise fusion with mx.compile + compile-result cache
     category: jit-compilation
     bottlenecks: [launch-overhead, memory-roundtrip]
     evidence:
@@ -112,11 +112,11 @@ techniques:
       and fusing certain operations. ... MLX will cache compiled functions
     effect: null
     pitfalls:
-      - 입력 형상·dtype·차원 수가 바뀌면 재컴파일(문서) — shapeless 옵션 주의
-    training_use: 정책 업데이트 스텝 전체를 compile 해 원소별 연산을 한 Metal 커널로
+      - Recompiles when input shape, dtype or dimension count changes (docs) - beware of the shapeless option
+    training_use: Compile the whole policy-update step to turn elementwise ops into one Metal kernel
   - id: buffer-cache-page-aligned
     new: false
-    name: 페이지 단위 정렬 + 크기별 버퍼 캐시 재사용, 메모리 압박 시 캐시 회수, 작은 버퍼는 힙에서
+    name: Page-aligned buffers + per-size buffer cache reuse, cache reclaim under memory pressure, small buffers from a heap
     category: memory-layout
     bottlenecks: [memory-capacity, tail-latency]
     evidence:
@@ -129,16 +129,16 @@ techniques:
       block_limit_ = std::min(1.5 * max_rec_size, 0.95 * memsize);
     effect: null
     pitfalls:
-      - 캐시 한도(set_cache_limit)를 안 정하면 통합 메모리를 다른 프로세스와 경쟁
-    training_use: GPU 학습 버퍼는 캐싱 할당자 + 한도 설정으로 할당 지연과 메모리 압박을 함께 관리
+      - Without setting a cache limit (set_cache_limit), it competes for unified memory with other processes
+    training_use: For GPU training buffers, manage allocation latency and memory pressure together with a caching allocator + a limit setting
 verification:
   - kind: unit
     path: python/tests/
-    desc: 연산별 테스트가 NumPy 결과와 대조(CPU·Metal 백엔드)
+    desc: Per-op tests compare against NumPy results (CPU and Metal backends)
 benchmark_method:
-  - benchmarks/ 아래 연산별 타이밍 스크립트(동일 연산을 mx.eval 로 강제 실행)
+  - Per-op timing scripts under benchmarks/ (the same op forced to run with mx.eval)
 anti_patterns:
-  - desc: 스위즐 값을 장치별로 튜닝하지 않음(TODO 주석)
+  - desc: Swizzle values are not tuned per device (TODO comment)
     evidence: mlx/backend/metal/matmul.cpp
 notes:
-  - 통합 메모리라 CPU·GPU 사이 복사가 없다 — 연산마다 stream(장치)만 고르면 됨(docs/src/usage/unified_memory.rst)
+  - Unified memory means no copies between CPU and GPU - just choose the stream (device) per op (docs/src/usage/unified_memory.rst)

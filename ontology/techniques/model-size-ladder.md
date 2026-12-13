@@ -1,13 +1,15 @@
-# 크기 8단계 모델로 정확도-속도 절충 선택 (`model-size-ladder`)
+# Choose the accuracy-speed tradeoff from 8 model size tiers (`model-size-ladder`)
 
-- 분류: `measurement`
-- 병목: `wallclock-eval-cost`
-- 사용 저장소: 1개
+- Category: `measurement`
+- Bottleneck: `wallclock-eval-cost`
+- Repositories: 1
 
-## 사례
+Also known as: Choose the accuracy-speed tradeoff with 8 model sizes
+
+## Cases
 
 ### [peterdsharpe/NeuralFoil](../../analyses/peterdsharpe__NeuralFoil.md)
 
-- 근거: [neuralfoil/main.py · model_size ("xxsmall" … "xxxlarge", nn-*.npz)](https://github.com/peterdsharpe/NeuralFoil/blob/987794104fd07fc279971451ce642e9b92b93b08/neuralfoil/main.py), [benchmarking/speed_benchmark.py · model_size 루프, time_function(desired_runtime=1), n_runs=100000](https://github.com/peterdsharpe/NeuralFoil/blob/987794104fd07fc279971451ce642e9b92b93b08/benchmarking/speed_benchmark.py)
-- 학습에 쓰는 법: 학습 초기엔 작은 대리모델, 후반엔 큰 모델(다중 충실도 커리큘럼)로 바꿔 쓸 수 있다.
+- Evidence: [neuralfoil/main.py · model_size ("xxsmall" … "xxxlarge", nn-*.npz)](https://github.com/peterdsharpe/NeuralFoil/blob/987794104fd07fc279971451ce642e9b92b93b08/neuralfoil/main.py), [benchmarking/speed_benchmark.py · model_size loop, time_function(desired_runtime=1), n_runs=100000](https://github.com/peterdsharpe/NeuralFoil/blob/987794104fd07fc279971451ce642e9b92b93b08/benchmarking/speed_benchmark.py)
+- Use in training: Use a small surrogate early in training and a large one later (a multi-fidelity curriculum).
 

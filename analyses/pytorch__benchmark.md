@@ -1,18 +1,18 @@
 # pytorch/benchmark (TorchBench)
 
-## 개요
-PyTorch 성능 회귀 감시용 실모델 슈트 + userbenchmark(dynamo·ddp·cpu·optim 등) + 기계 설정 도구 + 회귀 감지·이분 탐색.
+## Overview
+A real-model suite for PyTorch performance-regression monitoring + userbenchmark (dynamo, ddp, cpu, optim, etc.) + machine configuration tools + regression detection and bisection.
 
-## 기법
-- `interleaved-ab-measurement`: `speedup_experiment` — eager와 컴파일을 반복마다 번갈아("interleave the runs to handle frequency scaling and load changes"), 중앙값. 프로파일은 별도 실행.
-- `machine-noise-control`: `machine_config.py` — intel no_turbo, SMT, isolcpus, max C-state, nvidia-smi 응용 클록 설정, 스로틀 사유 8종 조회.
-- `sync-wallclock-latency`: `get_latencies` — 워밍업 후 동기화 사이 time_ns.
-- `commit-bisection-regression`: 7% 문턱, `bisection.py` 이분 탐색(의존 저장소 날짜 맞춤).
+## Techniques
+- `interleaved-ab-measurement`: `speedup_experiment`: alternates eager and compiled on every iteration ("interleave the runs to handle frequency scaling and load changes"), median. Profiling is a separate run.
+- `machine-noise-control`: `machine_config.py`: intel no_turbo, SMT, isolcpus, max C-state, nvidia-smi application clock settings, a query of 8 throttle reasons.
+- `sync-wallclock-latency`: `get_latencies`: time_ns between synchronizations after warm-up.
+- `commit-bisection-regression`: 7% threshold, `bisection.py` bisection (aligning the dates of dependent repositories).
 
-## 학습에 쓰는 법
-최적화 비교는 같은 프로세스 번갈아 실행 + 스로틀 사유 기록 + 회귀 시 이분 탐색.
+## Use in training
+For optimization comparisons: alternate within the same process + record throttle reasons + bisect on regression.
 
-## 출처
+## Sources
 - https://github.com/pytorch/benchmark/blob/1b11265ba1eda66ac90330649a48c569693eee07/userbenchmark/dynamo/dynamobench/common.py
 - https://github.com/pytorch/benchmark/blob/1b11265ba1eda66ac90330649a48c569693eee07/torchbenchmark/util/machine_config.py
 - https://github.com/pytorch/benchmark/blob/1b11265ba1eda66ac90330649a48c569693eee07/torchbenchmark/util/experiment/metrics.py

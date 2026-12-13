@@ -1,23 +1,23 @@
-# AI-Hypercomputer/maxtext — JAX/XLA 대규모 학습
+# AI-Hypercomputer/maxtext — JAX/XLA large-scale training
 
-## 개요
-Google의 순수 JAX 학습기. 코드보다 `docs/guides/optimization/`, `docs/guides/data_input_pipeline/` 문서와 `.agents/skills/`(에이전트용 성능 스킬)가 값지다. README 수치 주장은 읽은 범위에 없음.
+## Overview
+Google's pure-JAX trainer. The `docs/guides/optimization/` and `docs/guides/data_input_pipeline/` documents and `.agents/skills/` (performance skills for agents) are worth more than the code. README numeric claims are not in the range that was read.
 
-## 기법
-1. **층 간 FSDP 프리페치** (`fsdp_prefetch.md`, `layers/fsdp_prefetch.py`): scan 루프를 custom_vjp로 바꿔 다음 층 가중치 all-gather를 현재 층 계산과 겹침, 역방향은 이전 층 gather + 지연 reduce-scatter.
-2. **batch-split** (`batch_split.md`): 배치를 둘로 쪼개 8단계 핑퐁 — 한쪽 EP 통신 동안 다른 쪽 계산. jaxpr를 RoutedMoE 경계로 A/S/P 영역 자동 분할.
-3. **remat 정책 자동 탐색** (`maxtext-remat-estimator/SKILL.md`): 텐서별 remat→offload→device 이동 + 배치 이분 탐색, 탐침마다 컴파일 메모리.
-4. **지난 스텝 지표만 출력** (`buffer_and_write_train_metrics`): 호스트 동기 제거.
-5. **데이터 병목 판정**: 합성 데이터 스텝 시간 vs 독립 데이터로더 시간. 이미 빠르면 더 최적화 무의미.
-6. **goodput/badput**: 초기화·데이터·체크포인트·중단 손실 분해.
+## Techniques
+1. **Cross-layer FSDP prefetch** (`fsdp_prefetch.md`, `layers/fsdp_prefetch.py`): turns the scan loop into a custom_vjp so the next layer's weight all-gather overlaps with the current layer's compute; the backward pass uses the previous layer's gather plus a deferred reduce-scatter.
+2. **batch-split** (`batch_split.md`): splits the batch in two for an 8-stage ping-pong, so one half computes while the other does EP communication. The jaxpr is automatically partitioned into A/S/P regions at the RoutedMoE boundary.
+3. **Automatic remat policy search** (`maxtext-remat-estimator/SKILL.md`): per-tensor remat → offload → device move, plus a binary search over batch size, with a compile-memory probe each time.
+4. **Print only previous-step metrics** (`buffer_and_write_train_metrics`): removes the host sync.
+5. **Data bottleneck test**: synthetic-data step time vs standalone data-loader time. If it is already fast, further optimization is pointless.
+6. **goodput/badput**: breaks down loss from initialization, data, checkpointing and interruption.
 
-## 반면교사
-`print(loss)`, `block_until_ready()` 를 루프 안에.
+## Anti-patterns
+Put `print(loss)` and `block_until_ready()` inside the loop.
 
-## 학습에 쓰는 법
-RL 루프: 로깅 1스텝 지연, 환경·데이터를 합성 입력으로 분리 측정, 통신/환경 호출은 배치 반쪽 핑퐁으로 겹침.
+## Use in training
+RL loop: delay logging by one step, measure environment and data separately with synthetic inputs, and overlap communication/environment calls with a half-batch ping-pong.
 
-## 출처
+## Sources
 - https://github.com/AI-Hypercomputer/maxtext/blob/923a31719a34c70b41a6ccb8a941c8846cc8c856/docs/guides/optimization/fsdp_prefetch.md
 - https://github.com/AI-Hypercomputer/maxtext/blob/923a31719a34c70b41a6ccb8a941c8846cc8c856/docs/guides/optimization/batch_split.md
 - https://github.com/AI-Hypercomputer/maxtext/blob/923a31719a34c70b41a6ccb8a941c8846cc8c856/docs/guides/data_input_pipeline/data_pipeline_perf.md

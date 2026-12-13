@@ -1,19 +1,19 @@
-# L-BFGS 쌍 채택을 s·y > eps·/s/·/y/ 상대 기준으로(절대·과격한 cautious 기준 폐기) (`relative-curvature-guard`)
+# Accept L-BFGS pairs by the relative criterion s·y > eps·/s/·/y/ (drop absolute and overly aggressive cautious criteria) (`relative-curvature-guard`)
 
-- 분류: `gradient-based`
-- 병목: `iteration-count`, `numerical-drift`
-- 사용 저장소: 1개
+- Category: `gradient-based`
+- Bottleneck: `iteration-count`, `numerical-drift`
+- Repositories: 1
 
-다른 이름: L-BFGS 쌍 채택을 s·y > eps·|s|·|y| 상대 기준으로(절대·과격한 cautious 기준 폐기)
+Also known as: Accept L-BFGS pairs by the relative criterion s·y > eps·|s|·|y| (dropping absolute and aggressive cautious criteria)
 
-## 사례
+## Cases
 
 ### [PatWie/CppNumericalSolvers](../../analyses/PatWie__CppNumericalSolvers.md)
 
-- 근거: [include/cppoptlib/solver/lbfgs.h · Lbfgs::OptimizationStep (Curvature Condition Check)](https://github.com/PatWie/CppNumericalSolvers/blob/a675d14e43492a409bdd4df9621915f86afcbccd/include/cppoptlib/solver/lbfgs.h)
-- 효과: claim: MGH 10 Meyer 에서 유효 쌍 76% 거부 문제 해소; source: include/cppoptlib/solver/lbfgs.h; conditions: 주석
-- 학습에 쓰는 법: L-BFGS 로 정책·시스템식별 파라미터를 맞출 때 곡률 검사는 스케일 불변 상대 기준으로.
-- 함정: 절대 기준 |s^T y|<eps 는 수렴 근처 작은 스케일에서 유효 쌍을 조용히 버림
+- Evidence: [include/cppoptlib/solver/lbfgs.h · Lbfgs::OptimizationStep (Curvature Condition Check)](https://github.com/PatWie/CppNumericalSolvers/blob/a675d14e43492a409bdd4df9621915f86afcbccd/include/cppoptlib/solver/lbfgs.h)
+- Effect: claim: Fixes the problem of 76% of valid pairs rejected on MGH 10 Meyer; source: include/cppoptlib/solver/lbfgs.h; conditions: code comment
+- Use in training: When fitting policy/system-identification parameters with L-BFGS, make the curvature check a scale-invariant relative criterion.
+- Pitfalls: The absolute criterion |s^T y|<eps silently discards valid pairs at small scales near convergence
 
 ```
 // accept the pair iff `s^T y > eps_machine * ||s|| * ||y||`. ...

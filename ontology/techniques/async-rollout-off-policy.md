@@ -1,19 +1,19 @@
-# sampling_steps_ahead(최대 정책 지연)로 샘플링과 학습을 동시에, 지연은 async/staleness_* 로 기록 (`async-rollout-off-policy`)
+# Sample and train concurrently with sampling_steps_ahead (max policy lag), lag logged as async/staleness_* (`async-rollout-off-policy`)
 
-- 분류: `async-pipelining`
-- 병목: `gpu-idle`, `straggler`, `tail-latency`
-- 사용 저장소: 6개
+- Category: `async-pipelining`
+- Bottleneck: `gpu-idle`, `straggler`, `tail-latency`
+- Repositories: 6
 
-다른 이름: async_generation_ratio 로 허용 정책 지연(스텝 수, 소수 가능)을 정하고 롤아웃·학습을 겹침 / 노드별 CPU 생산자 액터가 SGLang 에 요청하고 전역 배치 수집기로 공급, 완료 프리페치 상한으로 역압 / 롤아웃 생성을 별도 프로세스·큐로 학습과 동시에 돌리고 정책 버전을 기록 / 분리 GPU 에서 생성·학습 동시 진행, max_head_offpolicyness 로 버전 지연 상한 / 생성 액터와 학습 액터를 Ray 큐로 분리하고 롤아웃 슬롯 토큰으로 최대 지연 제한
+Also known as: Concurrent generation and training on separate GPUs, version lag capped by max_head_offpolicyness / Per-node CPU producer actors request SGLang and feed a global batch collector, with backpressure from a completion-prefetch cap / Run rollout generation concurrently with training in a separate process/queue, recording policy version / Run sampling and training concurrently with sampling_steps_ahead (max policy lag), recording lag via async/staleness_* / Separate generation actors and training actors with a Ray queue and bound maximum staleness with rollout slot tokens / Set allowed policy lag (steps, fractional allowed) with async_generation_ratio and overlap rollout and training
 
-## 사례
+## Cases
 
 ### [OpenRLHF/OpenRLHF](../../analyses/OpenRLHF__OpenRLHF.md)
 
-- 근거: [openrlhf/trainer/ppo_trainer_async.py · GenerateSamplesActor.fit / TrainingActor.fit (rollout_slots, async_queue_size)](https://github.com/OpenRLHF/OpenRLHF/blob/83b31eca3a5cf17afb46263cb33d518f519cffb9/openrlhf/trainer/ppo_trainer_async.py)
-- 학습에 쓰는 법: 생성과 학습을 동시에 돌려 생성 80% 구간 동안 학습 GPU 가 놀지 않게 한다
-- 함정: 필터링으로 샘플이 0 개면 슬롯 토큰을 돌려줘야 교착 없음
-- 함정: async_queue_size 가 정책 지연(오프폴리시 정도)의 상한
+- Evidence: [openrlhf/trainer/ppo_trainer_async.py · GenerateSamplesActor.fit / TrainingActor.fit (rollout_slots, async_queue_size)](https://github.com/OpenRLHF/OpenRLHF/blob/83b31eca3a5cf17afb46263cb33d518f519cffb9/openrlhf/trainer/ppo_trainer_async.py)
+- Use in training: Run generation and training concurrently so the training GPU does not idle during the 80% generation interval
+- Pitfalls: If filtering leaves 0 samples, the slot token must be returned to avoid deadlock
+- Pitfalls: async_queue_size is the upper bound on policy staleness (degree of off-policy)
 
 ```
 global_step = self.rollout_slots.get(block=True)
@@ -25,18 +25,18 @@ self.rollout_slots.put(global_step, block=True)
 
 ### [THUDM/slime](../../analyses/THUDM__slime.md)
 
-- 근거: [docs/en/advanced/rollout-scheduling.md · From a warm local queue to distributed producers (straw, DistributedRollout)](https://github.com/THUDM/slime/blob/8ec3d9edd9d19ac08e989770dad502f9e3d4db89/docs/en/advanced/rollout-scheduling.md)
-- 학습에 쓰는 법: 빠른 생산자가 장벽 없이 다음 배치를 채워 학습 GPU 가 생성 꼬리를 기다리지 않게 한다
-- 함정: 가중치 공개 시점엔 여전히 입장(admission)을 멈추고 진행 중 작업을 조율 — 모든 동기화가 사라지지 않음
-- 함정: 중단된 그룹은 완료 데이터가 아니라 버퍼로 되돌림
+- Evidence: [docs/en/advanced/rollout-scheduling.md · From a warm local queue to distributed producers (straw, DistributedRollout)](https://github.com/THUDM/slime/blob/8ec3d9edd9d19ac08e989770dad502f9e3d4db89/docs/en/advanced/rollout-scheduling.md)
+- Use in training: Fast producers fill the next batch without barriers so the training GPU does not wait on the generation tail
+- Pitfalls: At the weight-publish moment it still stops admission and coordinates in-flight work - not all synchronization disappears
+- Pitfalls: Aborted groups are returned to the buffer, not as completed data
 
 ### [alibaba/ROLL](../../analyses/alibaba__ROLL.md)
 
-- 근거: [roll/distributed/scheduler/generate_scheduler.py · ReplayBuffer.get_batch / advance_step](https://github.com/alibaba/ROLL/blob/344f0838734a18def8f60a27e4b965b63cca9afe/roll/distributed/scheduler/generate_scheduler.py)
-- 효과: claim: RLVR 최대 2.24배, agentic 2.72배; source: https://arxiv.org/abs/2510.11345; conditions: 같은 GPU 수, 동기 기준
-- 학습에 쓰는 법: 롤아웃 꼬리 지연 동안 학습 GPU 를 놀리지 않는다. 지연 1스텝 이하로 제한해 정책 차이를 통제.
-- 함정: 비율 0 이 동기 학습(특수 경우) — 같은 코드로 동기/비동기 비교 가능
-- 함정: 가장 오래된 허용 스텝에서는 소수부 비율만큼만 가져와 지연 분포를 제한
+- Evidence: [roll/distributed/scheduler/generate_scheduler.py · ReplayBuffer.get_batch / advance_step](https://github.com/alibaba/ROLL/blob/344f0838734a18def8f60a27e4b965b63cca9afe/roll/distributed/scheduler/generate_scheduler.py)
+- Effect: claim: RLVR up to 2.24x, agentic 2.72x; source: https://arxiv.org/abs/2510.11345; conditions: same GPU count, vs synchronous
+- Use in training: Keeps training GPUs busy during rollout tail latency. Cap lag at 1 step or less to control policy mismatch.
+- Pitfalls: Ratio 0 is synchronous training (special case); compare sync/async with the same code
+- Pitfalls: From the oldest allowed step take only the fractional-part share, bounding the lag distribution
 
 ```
 min_step = self.current_step - math.ceil(self.async_generation_ratio)
@@ -47,11 +47,11 @@ elif step == min_step:
 
 ### [areal-project/AReaL](../../analyses/areal-project__AReaL.md)
 
-- 근거: [docs/en/algorithms/async.md · Off-Policyness Control (rollout.max_head_offpolicyness, mask_stale_tokens)](https://github.com/areal-project/AReaL/blob/792554ffe7a50fbcde5c66ab843eeb46737fffd2/docs/en/algorithms/async.md)
-- 효과: claim: 동기 설정(0)은 비동기보다 보통 2배 느림; source: docs/en/algorithms/async.md; conditions: 문서 서술
-- 학습에 쓰는 법: 긴 롤아웃 동안 학습 GPU 가 놀지 않게 하되 지연을 정량 상한으로 묶는다
-- 함정: 상한을 키우면 처리량은 오르나 안정성 저하, 보통 2~8
-- 함정: 오래된 토큰 마스킹은 손실 대상만 제외하고 정규화 분모·보상·어드밴티지는 유지
+- Evidence: [docs/en/algorithms/async.md · Off-Policyness Control (rollout.max_head_offpolicyness, mask_stale_tokens)](https://github.com/areal-project/AReaL/blob/792554ffe7a50fbcde5c66ab843eeb46737fffd2/docs/en/algorithms/async.md)
+- Effect: claim: synchronous setting (0) usually 2x slower than async; source: docs/en/algorithms/async.md; conditions: docs statement
+- Use in training: Keep training GPUs busy during long rollouts while bounding lag by a quantitative cap
+- Pitfalls: Raising the cap increases throughput but lowers stability; typically 2-8
+- Pitfalls: Stale-token masking excludes only loss targets; normalization denominator, rewards, and advantages are kept
 
 ```
 rollout:
@@ -61,13 +61,13 @@ rollout:
 
 ### [huggingface/trl](../../analyses/huggingface__trl.md)
 
-- 근거: [trl/trainer/async_grpo_trainer.py · RolloutGroup.model_version / _child_main(samples_queue)](https://github.com/huggingface/trl/blob/ac4d8de895a5435b3ca39c9a4850bf518d1d3eae/trl/trainer/async_grpo_trainer.py)
-- 학습에 쓰는 법: 긴 롤아웃 꼬리 때문에 GPU 가 노는 시간을 생성·학습 겹치기로 숨긴다
-- 함정: 롤아웃이 몇 버전 뒤처질 수 있어 중요도 보정 필요
+- Evidence: [trl/trainer/async_grpo_trainer.py · RolloutGroup.model_version / _child_main(samples_queue)](https://github.com/huggingface/trl/blob/ac4d8de895a5435b3ca39c9a4850bf518d1d3eae/trl/trainer/async_grpo_trainer.py)
+- Use in training: Hide GPU idle time from long rollout tails by overlapping generation and training
+- Pitfalls: Rollouts may lag a few versions, requiring importance correction
 
 ### [thinking-machines-lab/tinker-cookbook](../../analyses/thinking-machines-lab__tinker-cookbook.md)
 
-- 근거: [tinker_cookbook/rl/train.py · AsyncConfig.sampling_steps_ahead](https://github.com/thinking-machines-lab/tinker-cookbook/blob/17b46ad987955559cee37195b0ee09f90897e4a0/tinker_cookbook/rl/train.py)
-- 학습에 쓰는 법: 1~수 스텝 off-policy 허용으로 처리량 확보.
-- 함정: 지연된 데이터는 KL(sample vs train)을 따로 기록해 감시
+- Evidence: [tinker_cookbook/rl/train.py · AsyncConfig.sampling_steps_ahead](https://github.com/thinking-machines-lab/tinker-cookbook/blob/17b46ad987955559cee37195b0ee09f90897e4a0/tinker_cookbook/rl/train.py)
+- Use in training: Secure throughput by allowing 1 to a few steps of off-policy.
+- Pitfalls: Record and monitor KL (sample vs train) separately for stale data
 

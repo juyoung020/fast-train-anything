@@ -1,15 +1,17 @@
-# 이차 목적·선형 제약이면 라그랑주 헤시안=2W를 직접 넣어 AD 스윕 없이 뉴턴 1회 수렴 (`exact-hessian-injection-qp`)
+# For quadratic objective with linear constraints inject Lagrangian Hessian = 2W directly: one Newton step to converge without AD sweeps (`exact-hessian-injection-qp`)
 
-- 분류: `problem-structure`
-- 병목: `algorithmic-complexity`, `iteration-count`
-- 사용 저장소: 1개
+- Category: `problem-structure`
+- Bottleneck: `algorithmic-complexity`, `iteration-count`
+- Repositories: 1
 
-## 사례
+Also known as: For quadratic objective with linear constraints, feed Lagrangian Hessian = 2W directly; Newton converges in 1 step without AD sweeps
+
+## Cases
 
 ### [LSDOlab/lsdo_geo](../../analyses/LSDOlab__lsdo_geo.md)
 
-- 근거: [lsdo_geo/core/parameterization/parameterization_solver.py · ParameterizationSolver.__init__](https://github.com/LSDOlab/lsdo_geo/blob/a52d21599ddf41c970a4df10caaa28ed4f27bd85/lsdo_geo/core/parameterization/parameterization_solver.py), [lsdo_geo/optimization/optimization.py · NewtonOptimizer](https://github.com/LSDOlab/lsdo_geo/blob/a52d21599ddf41c970a4df10caaa28ed4f27bd85/lsdo_geo/optimization/optimization.py)
-- 학습에 쓰는 법: 내부 최적화(예 MPC QP)에서 알려진 2차 구조는 AD로 헤시안을 다시 구하지 말고 해석적으로 주입.
+- Evidence: [lsdo_geo/core/parameterization/parameterization_solver.py · ParameterizationSolver.__init__](https://github.com/LSDOlab/lsdo_geo/blob/a52d21599ddf41c970a4df10caaa28ed4f27bd85/lsdo_geo/core/parameterization/parameterization_solver.py), [lsdo_geo/optimization/optimization.py · NewtonOptimizer](https://github.com/LSDOlab/lsdo_geo/blob/a52d21599ddf41c970a4df10caaa28ed4f27bd85/lsdo_geo/optimization/optimization.py)
+- Use in training: In inner optimization (e.g. MPC QP), inject known quadratic structure analytically instead of recomputing the Hessian with AD.
 
 ```
 the Lagrangian Hessian with respect to alpha_s is mathematically exact 2W (since constraint

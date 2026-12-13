@@ -1,22 +1,22 @@
 # dynamicslab/pysindy
 
-## 개요
-데이터에서 희소 비선형 동역학 방정식을 찾는 SINDy 의 표준 파이썬 구현. 성능 공학보다 "작은 기호 모델로 비싼 시뮬을 대체"하는 수학적 도구. relevance: partial.
+## Overview
+The standard Python implementation of SINDy, which finds sparse nonlinear dynamical equations from data. A mathematical tool for "replacing an expensive simulation with a small symbolic model" rather than performance engineering. relevance: partial.
 
-## 속도 주장
-없음.
+## Speed claims
+None.
 
-## 기법
-1. **STLSQ** (sequential-thresholded-least-squares, 신규) — `optimizers/stlsq.py`: 릿지 → 임계 → 재회귀, 지지집합 불변이면 종료(`_no_change`).
-2. **비편향 재적합** (unbias-refit, 신규) — `optimizers/base.py` `_unbias`.
-3. **약형식** (weak-form-integration-by-parts, 신규) — `_weak.py`: 부분적분으로 미분을 시험함수에.
-4. **배깅 앙상블** (bagging-ensemble-sparse-regression, 신규) — `EnsembleOptimizer`.
-5. **MIOSR 웜스타트** (miqp-warm-start, 신규) — Gurobi MIQP `warm_start`.
+## Techniques
+1. **STLSQ** (sequential-thresholded-least-squares, new): `optimizers/stlsq.py`: ridge → threshold → re-regression, stops when the support set is unchanged (`_no_change`).
+2. **Unbiased refit** (unbias-refit, new): `optimizers/base.py` `_unbias`.
+3. **Weak form** (weak-form-integration-by-parts, new): `_weak.py`: integration by parts moves the derivative onto the test function.
+4. **Bagging ensemble** (bagging-ensemble-sparse-regression, new): `EnsembleOptimizer`.
+5. **MIOSR warm start** (miqp-warm-start, new): Gurobi MIQP `warm_start`.
 
-## 반면교사
-- LinAlgWarning 시 alpha 2배 자동 증가: 조용한 모델 변경.
+## Anti-patterns
+- On LinAlgWarning, alpha is automatically doubled: a silent model change.
 
-## 출처
+## Sources
 - https://github.com/dynamicslab/pysindy/blob/c4421fcec275c8f4cc5c1e93bebb961b212067ae/pysindy/optimizers/stlsq.py
 - https://github.com/dynamicslab/pysindy/blob/c4421fcec275c8f4cc5c1e93bebb961b212067ae/pysindy/optimizers/base.py
 - https://github.com/dynamicslab/pysindy/blob/c4421fcec275c8f4cc5c1e93bebb961b212067ae/pysindy/_weak.py

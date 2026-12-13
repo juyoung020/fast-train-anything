@@ -1,45 +1,45 @@
 # Cornell-RelaxML/quip-sharp
 
-## 개요
-QuIP#: 2~4비트 가중치 전용 PTQ. (1) 무작위 아다마르 변환(RHT)으로 비일관성 처리, (2) E8 격자 기반 8차원 벡터 코드북(E8P), (3) 양자화 중 미세조정. 추론용 전용 GEMV 커널과 CUDA Graph 래퍼 포함. 개발 중단(후속 QTIP).
+## Overview
+QuIP#: PTQ for 2~4-bit weights only. (1) incoherence processing with a random Hadamard transform (RHT), (2) an 8-dimensional vector codebook based on the E8 lattice (E8P), (3) fine-tuning during quantization. Includes a dedicated GEMV kernel for inference and a CUDA Graph wrapper. Development stopped (successor QTIP).
 
-## 속도 주장
-| 방법 | 2-7B | 2-70B | 출처 |
+## Speed claims
+| Method | 2-7B | 2-70B | Source |
 |---|---|---|---|
 | FP16 | 57.7 tok/s | OOM | README.md (RTX 6000 Ada) |
-| AQLM 2비트 | 81.1 | 8.72 | 〃 |
-| QuIP# 2비트 | 176 | 21.9 | 〃 |
+| AQLM 2-bit | 81.1 | 8.72 | ibid. |
+| QuIP# 2-bit | 176 | 21.9 | ibid. |
 
-## 기법
-### 1. RHT 비일관성 (`lib/algo/quip.py`)
-`W ← H_m diag(SV) W diag(SU) H_nᵀ`, H 도 같이. 무작위 부호 + 아다마르는 O(n log n). 선택적으로 diag(H)/diag(WᵀW) 4제곱근 재스케일.
+## Techniques
+### 1. RHT incoherence (`lib/algo/quip.py`)
+`W ← H_m diag(SV) W diag(SU) H_nᵀ`, and H too. Random signs + Hadamard is O(n log n). Optionally rescale by the fourth root of diag(H)/diag(WᵀW).
 
-### 2. E8P 코드북 디코드 (`quiptools_e8p_gemv.cu`)
-- 8차원 벡터 하나 = 16비트 코드: 하위 8비트 → 절댓값 테이블 256개(각 항목은 니블 8개를 uint32 하나에 패킹), 상위 비트 → 부호 7개 + 패리티(XOR 접기로 계산).
+### 2. E8P codebook decode (`quiptools_e8p_gemv.cu`)
+- One 8-dimensional vector = a 16-bit code: the low 8 bits index a 256-entry absolute-value table (each entry packs 8 nibbles into one uint32), and the high bits give 7 signs + parity (computed by XOR folding).
 ```cpp
-s = s ^ (s >> 4); s = s ^ (s >> 8); s = s ^ (s >> 16);   // 패리티
+s = s ^ (s >> 4); s = s ^ (s >> 8); s = s ^ (s >> 16);   // parity
 x = codebook_abs[(a >> 0) & 255];
-x = x ^ ((s & 0x11111111) * 14);                          // 부호
-w00 = add_as_half2(mask_lop3(x << 4, XMASK, WMASK), o);   // 니블 → half2 (매직 지수)
+x = x ^ ((s & 0x11111111) * 14);                          // sign
+w00 = add_as_half2(mask_lop3(x << 4, XMASK, WMASK), o);   // nibble → half2 (magic exponent)
 ```
-- 테이블이 1KB 라 캐시 상주. 풀린 half2 를 곧장 `mma.sync.m16n8k16` 입력으로.
-- 주석 처리된 cp.async 이중 버퍼 흔적 — 시도했지만 직접 로드가 나았던 것으로 보임(추정).
+- The table is 1KB, so it stays resident in cache. The unpacked half2 goes straight into the `mma.sync.m16n8k16` input.
+- Remnants of a commented-out cp.async double buffer: apparently tried, but direct loads were better (estimated).
 
-### 3. BlockLDLQ + 미세조정
-Hessian LDL 블록 분해로 벡터 단위 오차 보정(GPTQ 동등). 이후 부호 벡터·스케일 등 연속 파라미터를 층 단위·종단으로 미세조정. Hessian 은 FP64 누적.
+### 3. BlockLDLQ + fine-tuning
+Block decomposition of the Hessian LDL corrects error per vector (equivalent to GPTQ). Continuous parameters such as sign vectors and scales are then fine-tuned per layer and end to end. The Hessian is accumulated in FP64.
 
-### 4. CUDA Graph 래퍼 (`lib/utils/graph_wrapper.py`)
-첫 호출 때 측면 스트림에서 워밍업 → `torch.cuda.graph` 로 녹화 → 이후 정적 입력에 복사 후 재생.
+### 4. CUDA Graph wrapper (`lib/utils/graph_wrapper.py`)
+On the first call, warm up on a side stream → record with `torch.cuda.graph` → afterwards copy into static inputs and replay.
 
-## 학습에 쓰는 법
-- 극저비트 배포: 스칼라 INT2 보다 격자 벡터 코드북이 같은 비트에서 오차가 작고, 테이블이 작으면 디코드도 빠름.
-- 작은 정책망 롤아웃 추론은 클래스 래퍼로 CUDA Graph.
+## Use in training
+- Ultra-low-bit deployment: at the same bit width, a lattice vector codebook has smaller error than scalar INT2, and decode is also fast if the table is small.
+- Small policy-network rollout inference uses a class wrapper with CUDA Graph.
 
-## 반면교사
-- 큰 코드북(2^16 항목)은 디코드 때 캐시를 못 타 느리다(AQLM 대비 2배 이상 차이가 README 표).
-- 편집기 스왑 파일·egg-info 커밋.
+## Anti-patterns
+- A large codebook (2^16 entries) is slow because decode cannot hit the cache (the README table shows a gap of 2x or more versus AQLM).
+- Editor swap files and egg-info were committed.
 
-## 출처
+## Sources
 - https://github.com/Cornell-RelaxML/quip-sharp/blob/1d8f873e9a2a8b86b12bb1064c312c5689b77d98/quiptools/quiptools_e8p_gemv.cu
 - https://github.com/Cornell-RelaxML/quip-sharp/blob/1d8f873e9a2a8b86b12bb1064c312c5689b77d98/lib/codebook/latticee8_padded12.py
 - https://github.com/Cornell-RelaxML/quip-sharp/blob/1d8f873e9a2a8b86b12bb1064c312c5689b77d98/lib/algo/quip.py

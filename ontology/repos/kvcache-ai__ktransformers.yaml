@@ -4,32 +4,32 @@ commit: 48c983a37f7896a4f1956c0f6a2bc5963b32232f
 analyzed: 2026-12-12
 domains: [llm-inference, cpu-simd, quantization, llm-finetuning]
 relevance: core
-summary: 거대 MoE(DeepSeek-R1/V3 등)를 GPU+CPU 이기종으로 돌리는 엔진(kt-kernel). 어텐션·공유 전문가·핫 전문가는 GPU, 콜드 전문가는 CPU 에서 Intel AMX 타일(3x1 A 타일 + B 타일 + 3 누산 타일)·AVX-512 로 int8/bf16/fp8/int4 GEMM 하고, NUMA 노드별 스레드 풀이 원자 카운터 작업 훔치기 + 50ms 스핀 후 조건변수 대기로 스레드 깨우기 비용을 줄인다. SGLang 과 통합되고 MoE SFT 오프로드도 제공.
+summary: Engine (kt-kernel) that runs huge MoEs (DeepSeek-R1/V3 etc.) heterogeneously on GPU+CPU. Attention, shared experts, and hot experts run on GPU; cold experts run on CPU with int8/bf16/fp8/int4 GEMM using Intel AMX tiles (3x1 A tiles + B tile + 3 accumulator tiles) and AVX-512. Per-NUMA-node thread pools use atomic-counter work stealing + 50ms spin then condvar wait to cut thread wakeup cost. Integrated with SGLang and also offers MoE SFT offload.
 speed_claims:
   - quote: "DeepSeek-R1-0528 (FP8) | 8×L20 GPU + Xeon Gold 6454S | 227.85 tokens/s | 87.58 tokens/s (8-way concurrency)"
     source: README.md
     hardware: 8x L20 + Xeon Gold 6454S
     precision: mixed
-    scale: "DeepSeek-R1-0528 FP8, 동시 8"
-    step_definition: "전체 처리량(프리필+생성) tokens/s"
+    scale: "DeepSeek-R1-0528 FP8, concurrency 8"
+    step_definition: "Total throughput (prefill+generation) tokens/s"
     value: 227.85
     unit: tokens/s
     normalized: null
-    caveats: ["출력 처리량은 87.58 tokens/s"]
+    caveats: ["Output throughput is 87.58 tokens/s"]
   - quote: "Faster than ZeRO-Offload: 6-12x training speedup in benchmarked MoE SFT workloads"
     source: README.md
     hardware: unknown
     precision: unknown
     scale: "MoE SFT"
-    step_definition: "학습 스텝 처리량 대비 ZeRO-Offload"
+    step_definition: "Training step throughput vs ZeRO-Offload"
     value: 12
     unit: x
     normalized: null
-    caveats: ["최대치, 범위 6-12배"]
+    caveats: ["Maximum; range 6-12x"]
 techniques:
   - id: amx-tile-gemm
     new: false
-    name: AMX 타일 배치 TMM0-2=A(16행씩 3개), TMM3=B, TMM4-6=C — B 타일 하나를 A 3개가 재사용, tdpbssd/tdpbf16ps 누산
+    name: AMX tile layout TMM0-2=A (3 x 16 rows), TMM3=B, TMM4-6=C — one B tile reused by 3 A tiles, accumulate with tdpbssd/tdpbf16ps
     category: simd-intrinsics
     bottlenecks: [compute-bound, memory-bandwidth]
     evidence:
@@ -45,12 +45,12 @@ techniques:
       _tile_dpbssd(4, 0, 3); _tile_dpbssd(5, 1, 3); _tile_dpbssd(6, 2, 3);
     effect: null
     pitfalls:
-      - B 는 VNNI 블록(4바이트 묶음) 순서로 미리 재배치해야 타일 적재가 맞다(set_row_col(3, TILE_K/VNNI_BLK, TILE_N*VNNI_BLK))
-      - 타일 설정(ldtilecfg)은 스레드별 상태라 작업 스레드마다 config() 필요
-    training_use: GPU 가 바쁜 동안 CPU(AMX 있는 Xeon)에서 정책 일부·전문가를 int8/bf16 로 돌린다
+      - B must be pre-reordered in VNNI block (4-byte group) order for tile loads to line up (set_row_col(3, TILE_K/VNNI_BLK, TILE_N*VNNI_BLK))
+      - Tile config (ldtilecfg) is per-thread state, so each worker thread must call config()
+    training_use: While the GPU is busy, run parts of the policy or experts on CPU (AMX-capable Xeon) in int8/bf16
   - id: cpu-gpu-hybrid-moe-offload
     new: false
-    name: MoE 에서 자주 쓰는 전문가·어텐션은 GPU, 드문 전문가는 CPU 메모리·CPU 계산으로 — 가중치를 PCIe 로 옮기지 않고 활성만 오감
+    name: In MoE, frequently used experts and attention on GPU, rare experts in CPU memory with CPU compute — only activations cross PCIe, not weights
     category: multi-device
     bottlenecks: [memory-capacity, pcie-transfer, gpu-idle]
     evidence:
@@ -59,15 +59,15 @@ techniques:
       - path: README.md
         symbol: Heterogeneous expert placement (hot experts on GPU, cold experts on CPU)
     effect:
-      claim: "MoE SFT 에서 ZeRO-Offload 대비 6-12배"
+      claim: "6-12x vs ZeRO-Offload on MoE SFT"
       source: README.md
-      conditions: "저장소 벤치 MoE SFT 작업"
+      conditions: "Repo benchmark MoE SFT workload"
     pitfalls:
-      - CPU 전문가 계산이 GPU 계산보다 길면 GPU 가 논다 — 핫/콜드 배치를 라우팅 통계로 정해야 한다
-    training_use: VRAM 보다 큰 MoE 정책을 RL·SFT 할 때 가중치 대신 활성만 CPU↔GPU 로 보내고 CPU 계산을 GPU 계산과 겹친다
+      - If CPU expert compute takes longer than GPU compute the GPU idles — hot/cold placement must come from routing stats
+    training_use: For RL/SFT of MoE policies larger than VRAM, send only activations CPU<->GPU instead of weights and overlap CPU compute with GPU compute
   - id: spin-then-sleep-worker-wait
     new: false
-    name: 작업 없는 스레드는 50ms 동안 상태 원자 변수를 폴링하다가 그 뒤에만 조건변수로 잠듦
+    name: Idle threads poll an atomic state variable for 50ms and only then sleep on a condition variable
     category: thread-sync-reduction
     bottlenecks: [lock-contention, launch-overhead]
     evidence:
@@ -81,11 +81,11 @@ techniques:
           thread_state_[thread_id].cv.wait(lock, [&] { return ...status != ThreadStatus::WAITING; });
     effect: null
     pitfalls:
-      - 스핀 동안 코어를 태우므로 하이퍼스레드 이웃·다른 프로세스와 경합
-    training_use: 레이어마다 짧은 CPU 작업을 반복하는 루프는 스레드를 재우지 말고 잠깐 스핀해 깨우기 지연(수십 us)을 없앤다
+      - Spinning burns a core, contending with hyperthread siblings and other processes
+    training_use: Loops that repeat short per-layer CPU tasks should spin briefly instead of sleeping threads to remove wakeup latency (tens of us)
   - id: atomic-chunk-work-stealing
     new: false
-    name: 작업 인덱스를 원자 fetch_add(block) 로 덩어리째 가져가는 동적 분배(작업 훔치기), 시작 전후 콜백
+    name: Dynamic distribution (work stealing) grabbing task indices in chunks via atomic fetch_add(block), with pre/post callbacks
     category: cpu-parallel
     bottlenecks: [load-imbalance, lock-contention]
     evidence:
@@ -95,11 +95,11 @@ techniques:
       int task_id = curr_.fetch_add(block, std::memory_order_acq_rel);
     effect: null
     pitfalls:
-      - 덩어리(block) 크기가 작으면 원자 경합, 크면 불균형
-    training_use: 전문가별 토큰 수가 달라 일 양이 고르지 않은 CPU 작업은 정적 분할 대신 원자 카운터로 동적 분배
+      - Small block size causes atomic contention; large causes imbalance
+    training_use: For CPU work with uneven load (different token counts per expert), distribute dynamically with an atomic counter instead of static partitioning
   - id: numa-cpu-binding
     new: false
-    name: NUMA 노드별 서브 풀 — 스레드·메모리를 노드에 묶고(numa_bind, hwloc) 노드별 가중치 사본·작업 분배(NumaJobDistributor)
+    name: Per-NUMA-node sub-pools — bind threads and memory to nodes (numa_bind, hwloc) with per-node weight copies and job distribution (NumaJobDistributor)
     category: cpu-parallel
     bottlenecks: [memory-bandwidth, cache-miss]
     evidence:
@@ -112,13 +112,13 @@ techniques:
         numa_bind(mask);
     effect: null
     pitfalls:
-      - 노드 간 메모리 접근은 대역폭이 크게 떨어져 가중치를 노드마다 복제하면 메모리를 두 배 쓴다(추정)
-    training_use: 2소켓 서버에서 CPU 측 작업(환경·전처리·CPU 전문가)을 소켓마다 묶는다
+      - Cross-node memory access loses much bandwidth, and replicating weights per node doubles memory (estimate)
+    training_use: On 2-socket servers, bind CPU-side work (envs, preprocessing, CPU experts) per socket
 verification:
   - kind: unit
     path: kt-kernel/operators/amx/test
-    desc: AMX 연산자 정확도 테스트(29개 파일)
+    desc: AMX operator accuracy tests (29 files)
 benchmark_method: []
 anti_patterns: []
 notes:
-  - archive/ 아래에 옛 ktransformers_ext·balance_serve 구현이 남아 있고 현재 개발은 kt-kernel/ 이다.
+  - Old ktransformers_ext and balance_serve implementations remain under archive/; current development is in kt-kernel/.

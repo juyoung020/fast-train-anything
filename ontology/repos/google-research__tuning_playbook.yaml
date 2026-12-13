@@ -4,12 +4,12 @@ commit: 7554a51f5d3002ba90308d39701b586f5a9b962e
 analyzed: 2026-12-12
 domains: [dl-optimizer, education-reference]
 relevance: partial
-summary: Google Brain 의 딥러닝 튜닝 플레이북(문서 하나, 코드 없음). 배치 크기를 처리량·스텝 수로 고르는 법, 과학적/방해/고정 하이퍼파라미터를 나눈 점진 튜닝, 탐색 단계의 준무작위 탐색, lr 스윕으로 max_train_steps 정하기, 짧은 라운드→긴 라운드, 입력 파이프라인·주기 평가·체크포인트 선택, 불안정성(warmup·clipping) 처방을 정리한다.
+summary: Google Brain deep learning tuning playbook (one document, no code). Covers choosing batch size by throughput and step count, incremental tuning splitting scientific/nuisance/fixed hyperparameters, quasi-random search in exploration, setting max_train_steps via lr sweep, short rounds then long rounds, input pipeline, periodic eval and checkpoint selection, and instability remedies (warmup, clipping).
 speed_claims: []
 techniques:
   - id: throughput-scaling-batch-size-selection
     new: false
-    name: 배치 크기를 2배씩 키워 짧게 돌려 처리량(예제/초)이 배치에 비례하는 상한을 찾고, 스텝 수가 더 줄어드는 가장 큰 배치를 고른다(그 이상은 병목 진단)
+    name: Double the batch size with short runs to find the limit where throughput (examples/s) scales with batch, then pick the largest batch that still reduces step count (beyond that, diagnose bottlenecks)
     category: scheduling-batching
     bottlenecks: [gpu-idle, dataloader-stall, communication]
     evidence:
@@ -25,13 +25,13 @@ techniques:
       training pipeline has a bottleneck such as I/O or synchronization
     effect: null
     pitfalls:
-      - "Gradient accumulation 은 처리량 이득이 없다 — 응용 작업에선 피하라고 명시"
-      - "배치를 바꾸면 lr·모멘텀 등 거의 모든 옵티마이저 하이퍼파라미터를 다시 튜닝해야 비교가 공정"
-      - "임계 배치 크기(critical batch) 이후엔 스텝 수가 줄지 않아 큰 배치는 낭비"
-    training_use: env 수·롤아웃 길이(=배치)를 정할 때 SPS 가 배치에 비례하지 않는 지점이 곧 동기화·IO 병목 신호 — 그 지점에서 병목을 고치거나 배치를 멈춘다.
+      - "Gradient accumulation gives no throughput gain; explicitly advised against for applied work"
+      - "changing batch requires retuning nearly all optimizer hyperparameters like lr and momentum for a fair comparison"
+      - "beyond the critical batch size step count stops dropping, so larger batches are waste"
+    training_use: When choosing env count and rollout length (=batch), the point where SPS stops scaling with batch signals a sync/IO bottleneck; fix the bottleneck there or stop growing the batch.
   - id: quasi-random-exploration-search
     new: false
-    name: 탐색 단계에선 베이지안 최적화 대신 준무작위(저불일치) 탐색 — 적응성이 없어 병렬·사후 분석·탐색 공간 재정의에 유리
+    name: In exploration use quasi-random (low-discrepancy) search instead of Bayesian optimization; non-adaptive, so good for parallelism, post-hoc analysis and redefining the search space
     category: hyperparameter-optimization
     bottlenecks: [wallclock-eval-cost, developer-time]
     evidence:
@@ -40,12 +40,12 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "목표가 '통찰'인 탐색 단계용 — 최종 성능 극대화(활용 단계)엔 BO 가 낫다고 명시"
-      - "시도가 실패(발산)해도 표본 분포가 망가지지 않아 실행 불가 영역 파악에 좋음"
-    training_use: 보상 계수·lr 묶음을 GPU 여러 대에 한 번에 뿌릴 때 순서 의존이 없어 전부 동시에 던질 수 있다.
+      - "for exploration whose goal is 'insight'; BO stated to be better for final performance maximization (exploitation)"
+      - "failed (diverged) trials do not distort the sample distribution, good for mapping infeasible regions"
+    training_use: When fanning reward coefficients and lr sets across many GPUs, no ordering dependency so all can launch at once.
   - id: lr-sweep-max-steps-estimate
     new: false
-    name: 상수 lr 그리드 스윕에서 가장 빨리 훈련셋을 '완벽히 맞춘' 시도의 스텝 수를 max_train_steps 초기값으로
+    name: In a constant-lr grid sweep, use the step count of the trial that 'perfectly fits' the training set fastest as the initial max_train_steps
     category: convergence-control
     bottlenecks: [wallclock-eval-cost, iteration-count]
     evidence:
@@ -54,12 +54,12 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "증강·정규화가 강하면 '완벽 적합'이 오래 걸려 스텝을 과대 추정"
-      - "lr decay 스케줄은 학습 길이와 강하게 얽혀 있어 스텝을 바꾸면 다시 맞춰야"
-    training_use: 학습 길이를 임의로 정하지 않고 짧은 스윕 한 번으로 상한을 잡아 이후 실험 예산을 고정.
+      - "strong augmentation/regularization makes 'perfect fit' take long, overestimating steps"
+      - "lr decay schedules are tightly coupled to training length; retune when steps change"
+    training_use: Instead of picking training length arbitrarily, bound it with one short sweep and fix later experiment budgets.
   - id: multi-round-increasing-step-tuning
     new: false
-    name: 계산 제약일 때 라운드1은 실제 길이의 ~10% 짧은 시도로 넓게, 라운드2는 좋은 점 몇 개만 실제 길이로
+    name: Under compute limits, round 1 is broad with short trials (~10% of real length), round 2 runs only a few good points at full length
     category: hyperparameter-optimization
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -70,12 +70,12 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "짧은 지평 편향(short-horizon bias) — lr·decay 류는 짧은 시도 결과가 긴 시도로 잘 안 옮겨짐"
-      - "라운드 사이 lr 스케줄을 늘릴 때 스케줄 모양 그대로 늘리는 실수 주의"
-    training_use: 한 시도가 몇 시간 걸리는 학습이면, 짧은 시도로 구조·보상 후보를 거르고 최종 2~3개만 길게.
+      - "short-horizon bias; lr/decay results from short trials transfer poorly to long trials"
+      - "beware stretching the lr schedule shape unchanged between rounds"
+    training_use: If one trial takes hours, filter architecture/reward candidates with short trials and run only the final 2-3 long.
   - id: sampled-periodic-eval-set
     new: false
-    name: 주기 평가는 시간 간격 아닌 스텝 간격, 전체 평가셋 대신 편향 없는 표본 — 평가 배치는 학습 배치 이상(활성값 저장 불필요)
+    name: Periodic eval by step interval not time interval, on an unbiased sample instead of the full eval set; eval batch at least the training batch (no activation storage needed)
     category: postprocessing-reduction
     bottlenecks: [postprocessing-cost, wallclock-eval-cost, gpu-idle]
     evidence:
@@ -89,13 +89,13 @@ techniques:
       maintained during evaluation
     effect: null
     pitfalls:
-      - "표본 성능이 전체 평가셋과 어긋나지 않는지(skew) 먼저 확인"
-      - "표본이 너무 작으면 라벨 노이즈에 묻히고, 같은 표본을 반복 사용하면 평가셋 과적합"
-      - "시간 간격 평가는 선점·네트워크 지연 때 곡선 해석이 어려움"
-    training_use: 검증 상대전 수백 판 대신 고정 표본 판을 스텝 간격으로 — 학습을 멈추는 평가 시간을 줄인다.
+      - "first check that sample performance does not skew from the full eval set"
+      - "too small a sample drowns in label noise; reusing the same sample overfits the eval set"
+      - "time-interval eval makes curves hard to interpret under preemption/network delays"
+    training_use: Instead of hundreds of validation matches, run a fixed sample of matches at step intervals to cut eval time that stalls training.
   - id: retrospective-best-checkpoint
     new: false
-    name: 고정 스텝 수로 끝까지 돌리며 최고 N 개 체크포인트를 유지하고 끝난 뒤 고른다(능동적 조기 종료 불필요)
+    name: Run to a fixed step count keeping the best N checkpoints and choose afterwards (no active early stopping needed)
     category: training-loop
     bottlenecks: [wallclock-eval-cost, developer-time]
     evidence:
@@ -104,11 +104,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "검증 성능이 출렁이면 마지막 체크포인트가 최고가 아님"
-    training_use: RL 은 성능이 진동하므로 최고 N 개 보관 후 결정론 맞대결로 사후 선택.
+      - "if validation performance fluctuates the last checkpoint is not the best"
+    training_use: RL performance oscillates, so keep the best N and select post hoc via deterministic head-to-head matches.
   - id: input-pipeline-profile-checklist
     new: false
-    name: 입력 병목 점검표 — 데이터 비동거 IO, 비싼 온라인 전처리(오프라인 1회로), 메트릭 동기화가 prefetch 를 막는 숨은 장벽, 쓰지 않는 특성 조기 제거
+    name: Input bottleneck checklist; non-colocated data IO, expensive online preprocessing (do once offline), metric syncs as hidden barriers blocking prefetch, drop unused features early
     category: preprocessing-reduction
     bottlenecks: [dataloader-stall, preprocessing-cost, host-sync]
     evidence:
@@ -120,11 +120,11 @@ techniques:
       and host in CommonLoopUtils
     effect: null
     pitfalls:
-      - "프로파일러(Perfetto/TF profiler)로 먼저 확인 — 원인은 작업마다 다름"
-    training_use: 매 스텝 loss.item() 같은 장치→호스트 메트릭 동기화가 비동기 prefetch 를 깨뜨리는지 확인.
+      - "check with a profiler (Perfetto/TF profiler) first; causes differ per workload"
+    training_use: Check whether per-step device-to-host metric syncs like loss.item() break async prefetch.
   - id: instability-fix-ladder
     new: false
-    name: 불안정 처방 순서 — lr 을 5~10배 키워 불안정 확인 → warmup(초기) → gradient clipping → 옵티마이저 변경 → pre-norm·잔차 0 초기화 → 마지막에 lr 낮추기
+    name: Instability remedy order; raise lr 5-10x to confirm instability → warmup (early) → gradient clipping → change optimizer → pre-norm and zero-init residuals → lower lr last
     category: convergence-control
     bottlenecks: [numerical-drift, iteration-count]
     evidence:
@@ -135,18 +135,18 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "Norm(x + f(x)) 는 문제, x + f(Norm(x)) 로"
-      - "최적 lr 이 실행 가능 경계에 붙어 있으면 불안정 신호 — lr 을 낮추는 건 최후 수단"
-      - "warmup 길이는 unstable_base_learning_rate 를 10배 키운 값에 맞춰 스윕"
-    training_use: 학습 초반 발산 시 lr 부터 깎지 말고 warmup·clipping 으로 더 큰 lr 을 버티게 해 학습 속도를 지킨다.
+      - "Norm(x + f(x)) is problematic, use x + f(Norm(x))"
+      - "an optimal lr sitting at the feasibility boundary signals instability; lowering lr is the last resort"
+      - "sweep warmup length against unstable_base_learning_rate scaled up 10x"
+    training_use: On early divergence do not cut lr first; use warmup/clipping to tolerate a larger lr and preserve training speed.
 verification: []
 benchmark_method:
-  - "하이퍼파라미터 축 그림(axis plot) — 탐색 공간 경계에 최적점이 붙어 있지 않은지 확인"
-  - "같은 탐색 공간을 다른 시드로 두 번 돌려 결론의 시드 의존성 확인"
+  - "hyperparameter axis plots; check that optima do not sit on search space boundaries"
+  - "run the same search space twice with different seeds to check seed dependence of conclusions"
 anti_patterns:
-  - desc: "Gradient accumulation 으로 큰 배치 흉내 — 처리량 이득 없음"
+  - desc: "Mimicking large batch via gradient accumulation; no throughput gain"
     evidence: README.md
-  - desc: "시간 간격 주기 평가 — 선점·지연 때 곡선 해석 불가"
+  - desc: "Time-interval periodic eval; curves uninterpretable under preemption/delay"
     evidence: README.md
 notes:
-  - "코드 없는 문서 저장소 — 근거는 README.md 섹션 제목"
+  - "Documentation-only repo with no code; evidence is README.md section headings"

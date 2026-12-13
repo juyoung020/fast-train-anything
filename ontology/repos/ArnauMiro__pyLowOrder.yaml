@@ -4,12 +4,12 @@ commit: 613ffcfb78cf0661c4c8d73ae6b0d643d658a09c
 analyzed: 2026-12-12
 domains: [reduced-order-model, cfd, surrogate-uq, distributed-training]
 relevance: core
-summary: 대규모 병렬 차원축소(POD·DMD·SPOD) + 딥러닝 대리모델(VAE·GNS·PINN·KAN·SHRED) + 익형 형상 최적화 RL 환경 라이브러리(BSC). MPI 트리 TSQR·병렬 무작위 SVD를 C(Cython)로 구현하고 cupy GPU 경로, NVTX·채널 타이머 계측을 갖춘다.
+summary: Library for massively parallel dimensionality reduction (POD, DMD, SPOD) + deep-learning surrogates (VAE, GNS, PINN, KAN, SHRED) + an RL environment for airfoil shape optimization (BSC). Implements MPI tree TSQR and parallel randomized SVD in C (Cython) with a cupy GPU path and NVTX/channel-timer instrumentation.
 speed_claims: []
 techniques:
   - id: tsqr-tree-reduction
     new: false
-    name: 행 분산 키 큰 행렬의 TSQR(로컬 QR → R 블록 log2(P) 단계 트리 병합) 후 n×n 작은 SVD로 POD
+    name: POD via TSQR of a tall row-distributed matrix (local QR -> log2(P)-stage tree merge of R blocks) followed by a small n x n SVD
     category: parallelism-data
     bottlenecks: [communication, memory-capacity]
     evidence:
@@ -26,11 +26,11 @@ techniques:
       smatmul(Ui,Qi,Ur,m,n,n);
     effect: null
     pitfalls:
-      - 각 랭크의 행 수 ≥ 열 수(스냅샷 수)여야 한다(wrapper 문서 명시)
-    training_use: 롤아웃·스냅샷 행렬(상태 차원 ≫ 샘플 수)의 PCA/POD를 다중 노드에서 n×n R만 주고받아 통신량을 스냅샷 수 제곱으로 묶는다
+      - Each rank's row count must be >= column count (number of snapshots) (stated in wrapper docs)
+    training_use: Do PCA/POD of rollout/snapshot matrices (state dim >> samples) across nodes exchanging only n x n R, bounding communication by snapshots squared
   - id: randomized-svd-subspace-iteration
     new: false
-    name: 오버샘플링 + 거듭제곱 반복 q회의 병렬 무작위 SVD로 r개 모드만 계산
+    name: Compute only r modes via parallel randomized SVD with oversampling + q power iterations
     category: model-reduction
     bottlenecks: [algorithmic-complexity]
     evidence:
@@ -40,11 +40,11 @@ techniques:
         symbol: run(method='randomized', r, q=3, seed)
     effect: null
     pitfalls:
-      - seed=-1이면 실행마다 결과가 달라진다(재현성 위해 고정)
-    training_use: 관측·잠재 공간 차원축소에서 상위 r개 모드만 필요하면 전체 SVD 대신 무작위 스케치로 비용을 줄인다
+      - seed=-1 gives different results per run (fix it for reproducibility)
+    training_use: When only the top r modes are needed for observation/latent dimensionality reduction, use a randomized sketch instead of full SVD to cut cost
   - id: energy-truncation-rank
     new: false
-    name: 특이값 잔차 비율(r<1)이나 고정 개수(r≥1)로 절단 랭크 자동 결정
+    name: Automatically choose truncation rank by singular-value residual ratio (r<1) or fixed count (r>=1)
     category: model-reduction
     bottlenecks: [memory-capacity]
     evidence:
@@ -52,10 +52,10 @@ techniques:
         symbol: "truncate (N = int(r) if r >= 1 else compute_truncation_residual(S, r))"
     effect: null
     pitfalls: []
-    training_use: 대리모델 입력 차원을 에너지 기준으로 자르면 모델 크기와 학습 시간을 줄인다
+    training_use: Truncating surrogate input dims by energy reduces model size and training time
   - id: gpu-context-warmup
     new: false
-    name: 랭크별 GPU 선택(rank % gpu_per_node) + 작은 matmul·QR·SVD로 CUDA 컨텍스트 예열
+    name: Per-rank GPU selection (rank % gpu_per_node) + warm up the CUDA context with small matmul/QR/SVD
     category: measurement
     bottlenecks: [measurement-error, launch-overhead]
     evidence:
@@ -63,10 +63,10 @@ techniques:
         symbol: gpu_device / gpu_warmup
     effect: null
     pitfalls: []
-    training_use: 측정 전 cuBLAS/cuSOLVER 핸들·컨텍스트 생성 비용을 미리 치워 첫 호출이 타이밍에 섞이지 않게 한다
+    training_use: Pay cuBLAS/cuSOLVER handle and context creation before measurement so the first call does not pollute timing
   - id: layered-profiling
     new: false
-    name: 함수 데코레이터로 NVTX 범위(@nvtxp)와 MPI 리듀스되는 채널 타이머(@cr, 호출 수·min·max·합) 계측
+    name: Function decorators for NVTX ranges (@nvtxp) and MPI-reduced channel timers (@cr, call count, min, max, sum)
     category: diagnose
     bottlenecks: [measurement-error]
     evidence:
@@ -76,14 +76,14 @@ techniques:
         symbol: channel (tmax, tmin, tsum, nop), mpi_reduce
     effect: null
     pitfalls:
-      - nvtx가 없으면 데코레이터가 no-op
-    training_use: 학습 루프 단계별로 데코레이터 하나씩 붙여 Nsight 타임라인과 랭크별 min/max 시간을 동시에 얻는다
+      - Decorators are no-ops without nvtx
+    training_use: Attach one decorator per training-loop stage to get both an Nsight timeline and per-rank min/max times
 verification:
   - kind: unit
     path: .github/workflows/run_testsuite.yml
-    desc: Testsuite 예제 실행 CI(gcc·intel 빌드 워크플로 별도)
+    desc: CI runs Testsuite examples (separate gcc/intel build workflows)
 benchmark_method:
-  - "추정: 논문(Acta Mechanica 2026 'GPU-enabled billionaire SVD')에 CPU/GPU 프로파일이 있으며 저장소엔 수치 없음"
+  - "Estimate: the paper (Acta Mechanica 2026 'GPU-enabled billionaire SVD') has CPU/GPU profiles; no numbers in the repo"
 anti_patterns: []
 notes:
-  - pyLOM/RL 은 xfoil·와류격자 해석기로 익형/날개 형상 최적화 gym 환경을 제공(학습 고속화 기법은 없음)
+  - pyLOM/RL provides gym environments for airfoil/wing shape optimization with xfoil and vortex-lattice solvers (no training speedup techniques)

@@ -1,37 +1,37 @@
 # idaholab/moose
 
-## 개요
-INL 의 다중물리 FEM 프레임워크다. 고속화 관점에서 볼 곳은 세 군데다.
-- 새 Kokkos GPU 백엔드
-- MultiApp 고정점 반복 가속
-- PerfGraph 계측
+## Overview
+INL's multiphysics FEM framework. For speedup, look at three places.
+- The new Kokkos GPU backend
+- MultiApp fixed-point iteration acceleration
+- PerfGraph instrumentation
 
-## 속도 주장
-조사한 범위에는 수치로 된 성능 주장이 없다.
+## Speed claims
+There are no numeric performance claims in the range surveyed.
 
-## 기법
+## Techniques
 - **host-type-erasure-device-static-dispatch** (`KokkosDispatcher.h`)
-  - `DispatcherBase` 의 가상 함수 `parallelFor` 는 호스트에서만 호출된다.
-  - 장치 쪽 functor 는 구체 타입으로 정적 호출된다. 그래서 GPU 안에서는 가상 호출이 없다.
+  - The virtual function `parallelFor` of `DispatcherBase` is called only on the host.
+  - The device-side functor is called statically with a concrete type, so there are no virtual calls inside the GPU.
 - **flattened-multidim-thread-index** (`KokkosThread.h`)
-  - 1차원 스레드 id 를 `(tid / _strides[dim]) % _dims[dim]` 로 다차원 인덱스로 바꾼다.
+  - A 1D thread id is converted into a multidimensional index with `(tid / _strides[dim]) % _dims[dim]`.
 - **atomic-scatter-residual-assembly** (`KokkosResidualObject.h`)
-  - 요소별 잔차와 행렬 기여를 `Kokkos::atomic_add` 로 전역 벡터·행렬에 누적한다.
-  - 함정: 원자 연산 경합.
+  - Elementwise residuals and matrix contributions are accumulated into global vectors and matrices with `Kokkos::atomic_add`.
+  - Pitfall: atomic contention.
 - **secant-steffensen-fixed-point-acceleration**
-  - `SecantSolve.C` 와 `SteffensenSolve.C` 가 이전 두 반복값(`xn_m1`, `fxn_m1` 태그)으로 피카르 반복을 가속한다.
+  - `SecantSolve.C` and `SteffensenSolve.C` accelerate Picard iteration with the previous two iterates (`xn_m1`, `fxn_m1` tags).
 - **live-scoped-perf-graph**
-  - `PerfGraph.C` 에 실시간 출력 기능이 있다. 기본 기준은 5 s 다.
+  - `PerfGraph.C` has a live-output feature. The default threshold is 5 s.
 
-## 검증·측정
-TestHarness 가 골드 exodiff 와 비교한다.
+## Verification and measurement
+TestHarness compares against gold exodiff.
 
-## 학습에 쓰는 법
-- 여러 모듈을 GPU 로 옮길 때는 장치 가상 호출을 피한다.
-- 다중 축 작업은 평탄화해서 발사한다.
-- 결합 시뮬의 고정점 반복은 Secant 로 가속한다.
+## Use in training
+- When moving several modules to the GPU, avoid device virtual calls.
+- Flatten multi-axis work before launching.
+- Accelerate fixed-point iteration in coupled simulation with Secant.
 
-## 출처
+## Sources
 - https://github.com/idaholab/moose/blob/ba2b5172d838898da94151003df28554b1280467/framework/include/kokkos/base/KokkosDispatcher.h
 - https://github.com/idaholab/moose/blob/ba2b5172d838898da94151003df28554b1280467/framework/include/kokkos/base/KokkosThread.h
 - https://github.com/idaholab/moose/blob/ba2b5172d838898da94151003df28554b1280467/framework/include/kokkos/base/KokkosResidualObject.h

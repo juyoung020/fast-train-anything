@@ -4,22 +4,22 @@ commit: 0490f79452f7ef277e814449600b1b1dd4c663b3
 analyzed: 2026-12-12
 domains: [distributed-training, gpu-kernels]
 relevance: core
-summary: 배치마다 바뀌는 MoE 부하 불균형을 선형계획(LP)으로 푸는 연구 단계 부하 분산기. EPLB로 전문가 순서를 정하고, 복제본을 GPU 간 간선(Cube·Hypercube·Torus)으로 보고, 블록 하나(SM 하나) 안의 내부점법(cuSolverDx/cuBLASDx)으로 토큰 재배분량을 구한다. 부하 집계는 NVSHMEM/NVLink를 커널 안에서.
+summary: Research-stage load balancer that solves per-batch MoE load imbalance with linear programming (LP). EPLB sets expert order, replicas are treated as inter-GPU edges (Cube, Hypercube, Torus), and an interior-point method inside one block (one SM, cuSolverDx/cuBLASDx) computes token redistribution. Load aggregation is done in-kernel over NVSHMEM/NVLink.
 speed_claims:
   - quote: "The solver takes ~100 µs for intra-node optimization (longer for inter-node)"
     source: README.md
-    hardware: Hopper (SM90 기본값)
+    hardware: Hopper (SM90 default)
     precision: fp32
-    scale: "Cube8P2E (8 GPU, GPU당 복제 2)"
-    step_definition: "배치 1회의 LP 풀이"
+    scale: "Cube8P2E (8 GPUs, 2 replicas per GPU)"
+    step_definition: "One LP solve per batch"
     value: 100
     unit: us
     normalized: null
-    caveats: ["작은 배치에서는 이 100µs 가 무시할 수 없다고 README가 직접 경고"]
+    caveats: ["README itself warns this 100us is not negligible at small batch sizes"]
 techniques:
   - id: single-block-lp-solver-in-smem
     new: false
-    name: 작은 LP(제약 NC, 변수 NV가 컴파일 상수)를 스레드블록 하나의 공유메모리에 올려 아핀 스케일링 내부점법 고정 5회 + cuSolverDx posv·cuBLASDx GEMM 으로 푼다
+    name: Load a small LP (constraints NC and variables NV as compile-time constants) into one thread block's shared memory and solve with a fixed 5 iterations of affine-scaling interior point + cuSolverDx posv and cuBLASDx GEMM
     category: linear-algebra
     bottlenecks: [host-sync, latency-bound, launch-overhead]
     evidence:
@@ -32,31 +32,31 @@ techniques:
       for (int step = 0; step < 5; step++) {
         matmulNT<NC, NC, NV>(ax2[0], a[0], ax2a[0]);
         ... alpha = 0.999 / d_max; x[j] *= 1 - alpha * d[j];
-    effect: {claim: "노드 내 풀이 약 100 µs", source: README.md, conditions: "Cube8P2E, Hopper"}
+    effect: {claim: "Intra-node solve about 100 us", source: README.md, conditions: "Cube8P2E, Hopper"}
     pitfalls:
-      - "고정 5회 반복 — 수렴 판정(d_max<0.1 등)을 못 넘으면 avail_flag=false 로 원래 배정을 쓴다."
-      - "토큰 수만 균형 — grouped GEMM 시간의 비선형성은 무시(README 한계)."
-      - "극단적 전역 불균형에서는 EPLB보다 나쁠 수 있다."
-    training_use: "매 스텝 작은 최적화 문제(배분·스케줄)를 호스트로 돌리지 않고 GPU 블록 하나에서 풀어 호스트 동기화를 없앤다. 문제 크기를 컴파일 상수로 만들어 공유메모리에 통째로 올리는 것이 요령."
+      - "Fixed 5 iterations; if the convergence check (d_max<0.1 etc.) fails, avail_flag=false and the original assignment is used."
+      - "Balances token counts only; ignores nonlinearity of grouped GEMM time (README limitation)."
+      - "Can be worse than EPLB under extreme global imbalance."
+    training_use: "Solve small per-step optimization problems (allocation, scheduling) inside one GPU block instead of on the host, eliminating host sync. The trick is making problem size a compile-time constant so it fits entirely in shared memory."
   - id: gpu-initiated-rdma
     new: false
-    name: 전문가 부하 allreduce 를 torch.distributed 대신 커널 안에서 NVSHMEM putmem_signal(노드 간) + NVLink 시스템 원자 플래그(노드 내)로 수행하고 cg::this_grid().sync() 로 이어 붙임
+    name: Perform the expert-load allreduce in-kernel via NVSHMEM putmem_signal (inter-node) + NVLink system-scope atomic flags (intra-node) instead of torch.distributed, chained with cg::this_grid().sync()
     category: communication-overlap
     bottlenecks: [communication, host-sync]
     evidence:
       - path: lplb/resources/csrc-tmpl/minilp.cu
-        symbol: "kernel_solve (USE_NVSHMEM 경로: nvshmem_putmem_signal_nbi, workload_sig_intra fetch_add)"
+        symbol: "kernel_solve (USE_NVSHMEM path: nvshmem_putmem_signal_nbi, workload_sig_intra fetch_add)"
     excerpt: |
       nvshmem_putmem_signal_nbi(&workload_buf_inter[self_node * n_experts], ...,
           NVSHMEM_SIGNAL_ADD, nvshmem_team_translate_pe(internode_team, remote_node, NVSHMEM_TEAM_WORLD));
       for (int i = 0; i < node_size; ++i)
         workload_sig_intra[i]->fetch_add(1, cuda::std::memory_order_release);
     effect: null
-    pitfalls: ["IBRC 메시지 수를 줄이려 블록 0의 스레드 0만 원격 put 을 낸다 — 다중 스레드로 내면 메시지 폭증."]
-    training_use: "작은 통계(부하·카운트)를 매 스텝 모을 때 NCCL 호출 대신 커널 안 원격 쓰기+플래그로 처리해 런치·동기화 비용을 없앤다."
+    pitfalls: ["Only thread 0 of block 0 issues remote puts to limit IBRC message count; issuing from many threads explodes message count."]
+    training_use: "When gathering small stats (loads, counts) every step, use in-kernel remote writes + flags instead of NCCL calls to remove launch and sync cost."
   - id: warp-shuffle-reduction
     new: false
-    name: 부하 최댓값 정규화를 워프 하나의 __shfl_xor_sync 버터플라이 리덕션으로
+    name: Normalize by max load with a single-warp __shfl_xor_sync butterfly reduction
     category: kernel-structure
     bottlenecks: [latency-bound]
     evidence:
@@ -67,13 +67,13 @@ techniques:
         workload_max = fmaxf(workload_max, __shfl_xor_sync(0xffffffff, workload_max, offset));
     effect: null
     pitfalls: []
-    training_use: "작은 벡터의 최댓값·합은 블록 리덕션 대신 워프 하나로."
+    training_use: "For max/sum of small vectors use one warp instead of a block reduction."
 verification:
   - kind: unit
     path: tests/test_solve.py
-    desc: LP 풀이 결과를 파이썬 기준과 비교하는 테스트(pytest)
+    desc: Test (pytest) comparing LP solutions against a Python reference
 benchmark_method: []
 anti_patterns: []
 notes:
-  - "토폴로지: Cube(8GPU, 대각선 간선), Hypercube(16GPU), Torus(노드 내 이웃+노드 간 이웃)."
+  - "Topologies: Cube (8 GPUs, diagonal edges), Hypercube (16 GPUs), Torus (intra-node neighbors + inter-node neighbors)."
   - "README: 'early research stage, performance improvements are still under evaluation'."

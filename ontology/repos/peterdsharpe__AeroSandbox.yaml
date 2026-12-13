@@ -4,23 +4,23 @@ commit: edad83dd8bb6108dbb1b54aa76a6b34695844613
 analyzed: 2026-12-12
 domains: [aircraft-design, aerodynamics, math-optimization, trajectory-optimization, compiler-dsl]
 relevance: partial
-summary: CasADi 계산 그래프 위 항공기 설계 최적화 프레임워크. numpy/CasADi 이중 백엔드 디스패치로 같은 물리 코드를 수치·기호 양쪽에 쓰고, 변수 스케일·로그 변환·동결(파라미터화), IPOPT adaptive mu, 파라미터 스윕 웜스타트, softmax 류 매끈한 근사로 기울기 기반 최적화를 빠르게 한다.
+summary: Aircraft design-optimization framework on the CasADi computation graph. Uses numpy/CasADi dual-backend dispatch so the same physics code serves both numeric and symbolic use, and speeds up gradient-based optimization with variable scaling, log transforms, freezing (parameterization), IPOPT adaptive mu, parameter-sweep warm starts and softmax-style smooth approximations.
 speed_claims:
   - quote: "design problems with tens of thousands of decision variables solve in seconds on a laptop"
     source: README.md
     hardware: laptop
     precision: fp64
-    scale: "수만 개 결정변수"
-    step_definition: "최적화 문제 1회 풀이"
+    scale: "tens of thousands of decision variables"
+    step_definition: "One optimization problem solve"
     value: null
     unit: seconds
     normalized: null
     caveats:
-      - 정량 벤치·문제 정의 미기재 정성적 주장
+      - A qualitative claim with no quantitative benchmark or problem definition stated
 techniques:
   - id: dual-backend-dispatch
     new: false
-    name: numpy/CasADi 이중 백엔드 디스패치로 물리 코드 하나를 수치·기호 양쪽에
+    name: One physics code for both numeric and symbolic use via numpy/CasADi dual-backend dispatch
     category: differentiation
     bottlenecks: [developer-time, python-overhead]
     evidence:
@@ -30,16 +30,16 @@ techniques:
         symbol: sum/mean (if not is_casadi_type(x) → _onp.sum)
     effect: null
     pitfalls:
-      - 기호 경로에서는 파이썬 분기(if x > 0)가 불가 — np.where 류 사용 강제
-    training_use: 환경 동역학을 numpy·JAX·CasADi 어디서나 돌게 짜면 같은 코드로 롤아웃(수치)과 궤적 최적화(기호 미분)를 공유.
+      - Python branches (if x > 0) are impossible on the symbolic path - np.where-style code is forced
+    training_use: Writing environment dynamics to run on any of numpy, JAX and CasADi lets rollouts (numeric) and trajectory optimization (symbolic differentiation) share the same code.
   - id: variable-scale-log-transform
     new: false
-    name: 변수 스케일 지정 + 양수 변수 로그 변환
+    name: Specify variable scales + log-transform positive variables
     category: convergence-control
     bottlenecks: [ill-conditioning, iteration-count]
     evidence:
       - path: aerosandbox/optimization/opti.py
-        symbol: Opti.variable (scale, log_transform → var = np.exp(log_scale * x), 경계는 var/scale)
+        symbol: Opti.variable (scale, log_transform -> var = np.exp(log_scale * x), bounds as var/scale)
     excerpt: |
       if not log_transform:
           var = scale * super().variable(n_vars)
@@ -49,11 +49,11 @@ techniques:
           var = np.exp(log_var)
     effect: null
     pitfalls:
-      - docstring - IPOPT 는 이론상 스케일 불변이지만 부동소수 정밀도 때문에 스케일 불량 문제는 실제로 풀기 어렵다
-    training_use: 크기 범위가 몇 자리씩 다른 물리 파라미터(질량·면적·출력)는 로그 공간에서 최적화·학습한다.
+      - docstring - IPOPT is scale-invariant in theory, but because of floating-point precision badly scaled problems are hard to solve in practice
+    training_use: Optimize and train physical parameters whose magnitudes differ by several orders (mass, area, power) in log space.
   - id: freeze-variables-as-parameters
     new: false
-    name: 변수 범주 동결을 파라미터로 — 재구성 없이 값만 교체
+    name: Freeze variable categories as parameters - swap only values without reconstruction
     category: warm-start-continuation
     bottlenecks: [recompilation, developer-time]
     evidence:
@@ -61,11 +61,11 @@ techniques:
         symbol: Opti(variable_categories_to_freeze, cache_filename, freeze_style="parameter")
     effect: null
     pitfalls:
-      - freeze_style="float" 은 상수로 박혀 캐시 로드와 호환 안 됨
-    training_use: 하위 시스템을 고정하고 나머지만 최적화할 때 그래프를 다시 만들지 않고 파라미터 값만 바꾼다.
+      - freeze_style="float" is baked in as a constant and is not compatible with cache loading
+    training_use: When fixing a subsystem and optimizing only the rest, change just the parameter values without rebuilding the graph.
   - id: param-sweep-warm-start
     new: false
-    name: 파라미터 스윕에서 직전 해로 다음 풀이 웜스타트(연속법)
+    name: Warm-start the next solve from the previous solution in a parameter sweep (continuation)
     category: warm-start-continuation
     bottlenecks: [iteration-count]
     evidence:
@@ -73,11 +73,11 @@ techniques:
         symbol: Opti.solve_sweep (update_initial_guesses_between_solves → set_initial_from_sol)
     effect: null
     pitfalls:
-      - 스윕이 직렬(Running optimization sweep in serial)
-    training_use: 비행 조건 격자에서 트림·최적 궤적 데이터셋을 만들 때 이웃 해로 시작하면 반복이 준다.
+      - The sweep is serial (Running optimization sweep in serial)
+    training_use: When building trim and optimal-trajectory datasets over a flight-condition grid, starting from a neighboring solution cuts iterations.
   - id: smooth-surrogate-functions
     new: false
-    name: max/min/abs 를 hardness 조절 softmax 류로 매끈하게
+    name: Smooth max/min/abs with a hardness-tunable softmax family
     category: problem-structure
     bottlenecks: [iteration-count, ill-conditioning]
     evidence:
@@ -87,11 +87,11 @@ techniques:
         symbol: softmax_scalefree
     effect: null
     pitfalls:
-      - hardness 가 너무 크면 다시 미분 불연속에 가까워지고, 작으면 모델 편향
-    training_use: 미분 가능 시뮬·보상에서 max/clip 을 매끈한 근사로 바꾸면 기울기 기반 최적화·정책 기울기가 안정.
+      - If hardness is too large it again approaches a derivative discontinuity, and if too small there is model bias
+    training_use: In differentiable sims and rewards, replacing max/clip with smooth approximations stabilizes gradient-based optimization and policy gradients.
   - id: ipopt-options-tuning
     new: false
-    name: IPOPT adaptive mu + fast_step_computation, 선택적 CasADi jit·expand
+    name: IPOPT adaptive mu + fast_step_computation, optional CasADi jit and expand
     category: algo-selection
     bottlenecks: [iteration-count, python-overhead]
     evidence:
@@ -99,15 +99,15 @@ techniques:
         symbol: Opti.solve (ipopt.mu_strategy=adaptive, ipopt.fast_step_computation=yes, jit, expand, detect_simple_bounds)
     effect: null
     pitfalls:
-      - jit·expand·detect_simple_bounds 는 코드에 "TODO document" — 검증 부족
-    training_use: 큰 희소 NLP(궤적 최적화)에서 기본 옵션 대신 adaptive mu 와 expand(SX 로 펼침)로 풀이 시간을 줄인다.
+      - jit, expand and detect_simple_bounds have a "TODO document" in the code - insufficiently verified
+    training_use: For large sparse NLPs (trajectory optimization), cut solve time with adaptive mu and expand (unrolling to SX) instead of default options.
 verification:
   - kind: unit
-    path: aerosandbox (각 모듈 test_* 디렉터리)
-    desc: 모듈별 pytest 단위 테스트
+    path: aerosandbox (each module's test_* directory)
+    desc: Per-module pytest unit tests
 benchmark_method: []
 anti_patterns:
-  - desc: solve 의 jit/expand 옵션이 문서·테스트 없이 노출("TODO document, add unit tests for jit")
+  - desc: The jit/expand options of solve are exposed without docs or tests ("TODO document, add unit tests for jit")
     evidence: aerosandbox/optimization/opti.py Opti.solve
 notes:
-  - IPOPT 기본 max_iter, max_cpu_time 를 인자로 노출.
+  - IPOPT default max_iter and max_cpu_time are exposed as arguments.

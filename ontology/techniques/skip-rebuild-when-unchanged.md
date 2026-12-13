@@ -1,14 +1,16 @@
-# 메쉬 불변·위상 유지 스텝은 재구축 생략, 셋업 재사용 (`skip-rebuild-when-unchanged`)
+# Skip rebuild on steps with unchanged mesh and topology, reuse setup (`skip-rebuild-when-unchanged`)
 
-- 분류: `warm-start-continuation`
-- 병목: `algorithmic-complexity`
-- 사용 저장소: 1개
+- Category: `warm-start-continuation`
+- Bottleneck: `algorithmic-complexity`
+- Repositories: 1
 
-## 사례
+Also known as: Skip rebuild and reuse setup for mesh-invariant, topology-preserving steps
+
+## Cases
 
 ### [LuoXueling/MechFoundry](../../analyses/LuoXueling__MechFoundry.md)
 
-- 근거: [src/warp_wrapper/core/shape_opt.py · 추정: shape-optimization fast paths (PR #4 설명)](https://github.com/LuoXueling/MechFoundry/blob/5eced5ab9c72b147e44f35c471da7c54415e564e/src/warp_wrapper/core/shape_opt.py)
-- 효과: claim: 형상 최적화 236 → 89 s, 위상 최적화 239 → 92 s(다른 변경과 합산); source: https://github.com/LuoXueling/MechFoundry/pull/4; conditions: RTX A6000
-- 학습에 쓰는 법: 설계 루프·커리큘럼에서 환경 기하가 안 바뀌면 메쉬·전처리기·적분점 캐시를 그대로 쓴다.
+- Evidence: [src/warp_wrapper/core/shape_opt.py · estimated: shape-optimization fast paths (PR #4 description)](https://github.com/LuoXueling/MechFoundry/blob/5eced5ab9c72b147e44f35c471da7c54415e564e/src/warp_wrapper/core/shape_opt.py)
+- Effect: claim: shape optimization 236 -> 89 s, topology optimization 239 -> 92 s (combined with other changes); source: https://github.com/LuoXueling/MechFoundry/pull/4; conditions: RTX A6000
+- Use in training: In design loops or curricula where env geometry does not change, reuse mesh, preconditioner, and quadrature-point caches.
 

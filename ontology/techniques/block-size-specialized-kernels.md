@@ -1,16 +1,18 @@
-# 블록 크기(1~6,8)마다 완전 언롤한 BCSR 분해·곱 커널을 따로 둠 (`block-size-specialized-kernels`)
+# Separate fully unrolled BCSR factorization and multiply kernels per block size (1-6, 8) (`block-size-specialized-kernels`)
 
-- 분류: `registers-occupancy`
-- 병목: `instruction-throughput`, `memory-bandwidth`
-- 사용 저장소: 1개
+- Category: `registers-occupancy`
+- Bottleneck: `instruction-throughput`, `memory-bandwidth`
+- Repositories: 1
 
-## 사례
+Also known as: Separate fully unrolled BCSR factorization and product kernels for each block size (1-6, 8)
+
+## Cases
 
 ### [smdogroup/tacs](../../analyses/smdogroup__tacs.md)
 
-- 근거: [src/bpmat/BCSRMatFact3.cpp · BCSRMatFactor3](https://github.com/smdogroup/tacs/blob/3bd1f4dfc415aec3e58a2dec3d48219cb393635c/src/bpmat/BCSRMatFact3.cpp), [src/bpmat/BCSRMatMult3.cpp · (블록 3 곱)](https://github.com/smdogroup/tacs/blob/3bd1f4dfc415aec3e58a2dec3d48219cb393635c/src/bpmat/BCSRMatMult3.cpp)
-- 학습에 쓰는 법: 개체당 작은 고정 크기 행렬(3x3 회전, 6x6 관성)은 크기별 언롤 커널로 레지스터 상주
-- 함정: 블록 크기마다 파일 하나씩 → 코드 중복, 수정 시 모든 판에 반영 필요
+- Evidence: [src/bpmat/BCSRMatFact3.cpp · BCSRMatFactor3](https://github.com/smdogroup/tacs/blob/3bd1f4dfc415aec3e58a2dec3d48219cb393635c/src/bpmat/BCSRMatFact3.cpp), [src/bpmat/BCSRMatMult3.cpp · (block-3 product)](https://github.com/smdogroup/tacs/blob/3bd1f4dfc415aec3e58a2dec3d48219cb393635c/src/bpmat/BCSRMatMult3.cpp)
+- Use in training: Keep small fixed-size per-entity matrices (3x3 rotation, 6x6 inertia) register-resident with size-specific unrolled kernels
+- Pitfalls: One file per block size -> code duplication, and every version must be updated on a change
 
 ```
 TacsScalar *a = &A[9 * j];

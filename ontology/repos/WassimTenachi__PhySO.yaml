@@ -4,12 +4,12 @@ commit: bfbfa88d5def09d3d0cd47f3e2252b5a25836721
 analyzed: 2026-12-12
 domains: [symbolic-regression, rl-algorithm, sciml-pinn]
 relevance: partial
-summary: 물리 단위 제약 기호 회귀(Φ-SO). RNN 정책이 토큰 시퀀스로 식을 생성하고 위험추구 정책경사(상위 분위수 엘리트만 학습)로 강화, 단위 사전(prior)으로 탐색 공간을 자르고 자유 상수는 배치 L-BFGS 로 맞춘다.
+summary: Physical-unit-constrained symbolic regression (Φ-SO). An RNN policy generates expressions as token sequences and is reinforced with a risk-seeking policy gradient (training only on the top-quantile elites), a unit prior prunes the search space, and free constants are fitted with batched L-BFGS.
 speed_claims: []
 techniques:
   - id: risk-seeking-elite-policy-gradient
     new: false
-    name: 배치 상위 risk_factor 분위 엘리트만으로 정책경사(위험추구 PG)
+    name: Policy gradient with only the elites in the top risk_factor quantile of the batch (risk-seeking PG)
     category: optimizer-design
     bottlenecks: [sample-efficiency]
     evidence:
@@ -22,11 +22,11 @@ techniques:
       R_train = torch.tensor(R[keep], requires_grad=False)
     effect: null
     pitfalls:
-      - "최악이 아닌 최고 성능을 노리는 목표 - 평균 보상 최적화와 다름"
-    training_use: 최적 1개를 찾는 탐색형 RL(설계·식 탐색)에서 상위 분위 샘플만 써서 기울기 분산과 비용을 줄인다.
+      - "The objective aims at best rather than worst performance - differs from mean-reward optimization"
+    training_use: In search-type RL that looks for one optimum (design, expression search), use only top-quantile samples to cut gradient variance and cost.
   - id: grammar-prior-action-masking
     new: false
-    name: 물리 단위·길이·중첩·관계 사전을 행동 확률 마스크로 적용해 무효 후보 생성 차단
+    name: Apply physical unit, length, nesting and relation priors as action-probability masks to block generating invalid candidates
     category: problem-structure
     bottlenecks: [sample-efficiency, wallclock-eval-cost]
     evidence:
@@ -35,11 +35,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "사전이 너무 강하면 정답 식을 배제할 수 있음"
-    training_use: RL 행동 공간에 물리·문법 제약 마스크를 넣어 평가 낭비(무효 샘플)를 없앤다.
+      - "If the prior is too strong it can exclude the correct expression"
+    training_use: Put physics and grammar constraint masks in the RL action space to eliminate evaluation waste (invalid samples).
   - id: batched-lbfgs-free-constants
     new: false
-    name: 후보 식의 자유 상수를 torch L-BFGS 소수 스텝·초저 허용오차로 맞춤
+    name: Fit a candidate expression's free constants with a few torch L-BFGS steps at ultra-low tolerance
     category: gradient-based
     bottlenecks: [wallclock-eval-cost, iteration-count]
     evidence:
@@ -51,11 +51,11 @@ techniques:
           'tol'     : 1e-10, # Most of SR search time will be spent on incorrect programs, so we can afford a very low tolerance
     effect: null
     pitfalls:
-      - "스텝 수 상한(30)으로 틀린 식에 시간 낭비를 막음"
-    training_use: 내부 최적화(상수 맞춤)를 고정 소수 스텝으로 잘라 바깥 탐색 처리량을 지킨다.
+      - "The step cap (30) prevents wasting time on wrong expressions"
+    training_use: Truncate the inner optimization (constant fitting) to a fixed small number of steps to protect outer-search throughput.
   - id: stack-postfix-program-execution
     new: false
-    name: 전위 토큰을 역순 스택으로 실행해 데이터 전체에 벡터화 평가
+    name: Execute prefix tokens with a reversed stack and evaluate vectorized over the whole data
     category: vectorization
     bottlenecks: [python-overhead]
     evidence:
@@ -70,11 +70,11 @@ techniques:
           curr_stack.append(res)
     effect: null
     pitfalls:
-      - "프로그램 단위 파이썬 루프(토큰 수만큼) - 데이터 축만 벡터화, 프로그램 축은 순차"
-    training_use: 기호 후보 평가는 데이터 축을 torch 벡터화하고 토큰 루프만 파이썬으로 둔다.
+      - "Python loop per program (as many as tokens) - only the data axis is vectorized, the program axis is sequential"
+    training_use: Evaluate symbolic candidates with torch vectorization on the data axis and keep only the token loop in Python.
   - id: parallel-mode-availability-check
     new: false
-    name: 다중 프로세스 실행 가능·유리 여부를 환경으로 자동 판정, 기본은 비활성
+    name: Automatically judge from the environment whether multiprocess execution is possible/beneficial, disabled by default
     category: cpu-parallel
     bottlenecks: [communication, serialization]
     evidence:
@@ -84,14 +84,14 @@ techniques:
       NB: Parallel execution is typically slower because of communication time (parallel_mode = False is recommended).
     effect: null
     pitfalls:
-      - "spawn+노트북, CUDA torch 설치 환경에서 병렬 모드 불가/문제"
-    training_use: 작은 작업은 프로세스 병렬의 통신비가 이득을 넘으니 측정 후에만 켠다.
+      - "Parallel mode is unavailable or problematic with spawn + notebooks and CUDA torch installs"
+    training_use: For small jobs the communication cost of process parallelism outweighs the gain, so turn it on only after measuring.
 verification:
   - kind: other
     path: physo/benchmark
-    desc: Feynman·Class 기호회귀 벤치마크로 정답 식 복원율 평가
+    desc: Evaluate the correct-expression recovery rate on Feynman and Class symbolic-regression benchmarks
 benchmark_method: []
 anti_patterns:
-  - desc: 프로세스 병렬 평가가 통신 때문에 보통 더 느리다고 스스로 명시
+  - desc: States itself that process-parallel evaluation is usually slower because of communication
     evidence: physo/physym/batch_execute.py
 notes: []

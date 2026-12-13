@@ -1,14 +1,16 @@
-# ZeRO all-gather 를 반복 시작에 데이터 적재와 겹쳐 미리, reduce-scatter 는 모델 청크 역전파마다 즉시 (`dp-allgather-prefetch-rs-per-chunk`)
+# Prefetch ZeRO all-gather at iteration start overlapped with data loading, reduce-scatter immediately after each model chunk's backward (`dp-allgather-prefetch-rs-per-chunk`)
 
-- 분류: `communication-overlap`
-- 병목: `communication`
-- 사용 저장소: 1개
+- Category: `communication-overlap`
+- Bottleneck: `communication`
+- Repositories: 1
 
-## 사례
+Also known as: Prefetch the ZeRO all-gather at the start of the iteration overlapped with data loading, and the reduce-scatter immediately after each model chunk's backward
+
+## Cases
 
 ### [ref/bytedance](../../analyses/ref__bytedance.md)
 
-- 근거: [https://arxiv.org/abs/2402.15627 · Data parallelism overlap](https://arxiv.org/abs/2402.15627)
-- 효과: claim: 통신 시간 1/(2·vpp_size), 누적 +11.8% MFU; source: https://arxiv.org/abs/2402.15627; conditions: 175B
-- 학습에 쓰는 법: 분산 옵티마이저 통신을 계산 뒤로.
+- Evidence: [https://arxiv.org/abs/2402.15627 · Data parallelism overlap](https://arxiv.org/abs/2402.15627)
+- Effect: claim: Communication time 1/(2·vpp_size), cumulative +11.8% MFU; source: https://arxiv.org/abs/2402.15627; conditions: 175B
+- Use in training: Hide distributed-optimizer communication behind compute.
 

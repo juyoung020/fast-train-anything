@@ -4,32 +4,32 @@ commit: 3a12966b3afe3a81733a732e633317d747bfaac7
 analyzed: 2026-12-12
 domains: [data-loading]
 relevance: core
-summary: 비전 학습용 고속 데이터 로더(MIT). 데이터셋을 페이지 단위 .beton 단일 파일로 변환하고, 전처리 파이프라인을 Numba njit(nogil, fastmath, prange)로 컴파일해 프로세스 대신 스레드로 돌리며, 페이지 인지 준무작위 순서·페이지 프리페치 스케줄·사전 할당 배치 슬롯·uint8→정규화 조회표로 CPU 전처리 비용을 줄인다. 2024-06 이후 갱신 없음.
+summary: Fast data loader for vision training (MIT). Converts datasets into a single paged .beton file, compiles the preprocessing pipeline with Numba njit (nogil, fastmath, prange) to run on threads instead of processes, and cuts CPU preprocessing cost with page-aware quasi-random ordering, a page prefetch schedule, preallocated batch slots, and a uint8->normalize lookup table. No updates since 2024-06.
 speed_claims:
   - quote: "ResNet-50 | 8 x A100 | 16 epochs | 14.9 mins | top_1 0.738"
     source: README.md
     hardware: 8x A100
     precision: unknown
     scale: ImageNet, ResNet-50, 16 epochs
-    step_definition: 전체 학습 벽시계 시간
+    step_definition: Total training wall-clock time
     value: 14.9
     unit: minutes
     normalized: null
-    caveats: [학습 레시피(저해상도 진행형 등) 효과 포함, 로더 단독 효과 아님]
+    caveats: [Includes training recipe effects (progressive low resolution etc.) - not the loader alone]
   - quote: "ResNet-50 | 8 x A100 | 88 epochs | 77.2 mins | top_1 0.784"
     source: README.md
     hardware: 8x A100
     precision: unknown
     scale: ImageNet, ResNet-50, 88 epochs
-    step_definition: 전체 학습 벽시계 시간
+    step_definition: Total training wall-clock time
     value: 77.2
     unit: minutes
     normalized: null
-    caveats: [레시피 효과 포함]
+    caveats: [Includes recipe effects]
 techniques:
   - id: jit-compiled-data-pipeline
     new: false
-    name: 전처리 연산들을 Numba njit(nogil=True, fastmath, parallel prange)로 컴파일해 GIL 없는 스레드에서 배치 단위 실행
+    name: Compile preprocessing ops with Numba njit(nogil=True, fastmath, parallel prange) and run per batch on GIL-free threads
     category: preprocessing-reduction
     bottlenecks: [python-overhead, preprocessing-cost, dataloader-stall]
     evidence:
@@ -44,11 +44,11 @@ techniques:
       if cls.num_threads > 1: return prange
     effect: null
     pitfalls:
-      - set_num_threads 가 numba 와 torch 스레드 수를 같이 바꿈 — 학습 쪽 CPU 스레드와 겹치면 과다 구독
-    training_use: 관측 전처리·보상 계산 같은 CPU 루프는 Numba nogil 로 컴파일해 프로세스 대신 스레드 병렬(직렬화 비용 0)
+      - set_num_threads changes both numba and torch thread counts — oversubscription if it overlaps training-side CPU threads
+    training_use: Compile CPU loops like observation preprocessing and reward computation with Numba nogil for thread parallelism instead of processes (zero serialization cost)
   - id: page-aware-quasi-random-order
     new: false
-    name: 데이터 파일 페이지 몇 개만 버퍼에 두고 그 안에서 무작위 추출하는 준무작위 순서(무작위 접근 I/O 제거)
+    name: Quasi-random order that keeps only a few data-file pages in a buffer and samples randomly within them (removes random-access I/O)
     category: data-pipeline
     bottlenecks: [dataloader-stall, memory-capacity]
     evidence:
@@ -62,12 +62,12 @@ techniques:
       selected_page_ix = np.random.randint(0, len(current_pages))
     effect: null
     pitfalls:
-      - 분산 모드 미구현(NotImplementedError), 버퍼는 2*batch_size 페이지
-      - 완전 무작위보다 상관이 남음 — 메모리 부족할 때의 절충
-    training_use: 디스크보다 큰 리플레이·오프라인 RL 데이터셋은 덩어리 단위로 읽고 덩어리 안에서 섞는다
+      - Distributed mode not implemented (NotImplementedError); buffer is 2*batch_size pages
+      - More correlation than full random — a tradeoff when memory is short
+    training_use: For replay/offline RL datasets larger than memory, read in chunks and shuffle within chunks
   - id: page-prefetch-schedule
     new: false
-    name: 에폭 순서를 미리 알고 각 페이지의 첫·마지막 사용 배치를 계산해 슬롯 재사용 + 3 배치 앞 프리페치
+    name: Know the epoch order in advance, compute each page's first/last use batch for slot reuse + prefetch 3 batches ahead
     category: async-pipelining
     bottlenecks: [dataloader-stall, memory-capacity]
     evidence:
@@ -82,10 +82,10 @@ techniques:
       else: slot = next_slot; next_slot += 1
     effect: null
     pitfalls: []
-    training_use: 접근 순서를 미리 아는 데이터(고정 시드 셔플)는 오프라인 스케줄로 최소 메모리 슬롯 + 정확한 프리페치
+    training_use: For data with known access order (fixed-seed shuffle), use an offline schedule for minimal memory slots + exact prefetch
   - id: preallocated-batch-slots
     new: false
-    name: 파이프라인 출력 메모리를 (batches_ahead+2) 슬롯으로 미리 잡고 슬롯마다 CUDA 스트림·이벤트를 돌려 씀
+    name: Preallocate pipeline output memory as (batches_ahead+2) slots and rotate a CUDA stream/event per slot
     category: memory-layout
     bottlenecks: [host-sync, dataloader-stall]
     evidence:
@@ -98,10 +98,10 @@ techniques:
           self.loader.batch_size, self.loader.batches_ahead + 2)
     effect: null
     pitfalls: []
-    training_use: 롤아웃·배치 버퍼를 링 슬롯으로 미리 할당하고 슬롯마다 스트림으로 H2D 를 겹친다
+    training_use: Preallocate rollout/batch buffers as ring slots and overlap H2D with a stream per slot
   - id: lookup-table-normalize
     new: false
-    name: uint8 픽셀 정규화·dtype 변환을 256x채널 조회표 한 번 접근으로(CPU njit / GPU ElementwiseKernel)
+    name: uint8 pixel normalization and dtype conversion via one lookup into a 256 x channels table (CPU njit / GPU ElementwiseKernel)
     category: preprocessing-reduction
     bottlenecks: [preprocessing-cost, instruction-throughput]
     evidence:
@@ -113,10 +113,10 @@ techniques:
                                     'output = table[input * 3 + i % 3];')
     effect: null
     pitfalls: []
-    training_use: 픽셀 관측(uint8)은 GPU 로 uint8 그대로 보내고 GPU 에서 조회표로 정규화 — PCIe 4배 절약
+    training_use: Send pixel observations to GPU as raw uint8 and normalize on GPU via lookup table — saves 4x PCIe
   - id: async-prefetch-overlap
     new: false
-    name: 백그라운드 스레드가 batches_ahead 만큼 미리 만든 배치를 큐에 쌓음
+    name: Background thread queues batches built batches_ahead in advance
     category: async-pipelining
     bottlenecks: [dataloader-stall, gpu-idle]
     evidence:
@@ -124,13 +124,13 @@ techniques:
         symbol: EpochIterator (output_queue = Queue(batches_ahead))
     effect: null
     pitfalls: []
-    training_use: 데이터 준비 스레드 하나 + 큐로 GPU 유휴 제거
+    training_use: One data-prep thread + a queue removes GPU idle time
 verification:
   - kind: other
     path: ffcv/benchmarks/suites
-    desc: image_read·jpeg_decode·memory_read 벤치 스위트
+    desc: image_read, jpeg_decode, memory_read benchmark suite
 benchmark_method:
-  - ffcv/benchmarks 의 데코레이터 기반 벤치 실행
+  - Decorator-based benchmark runs in ffcv/benchmarks
 anti_patterns: []
 notes:
-  - 2024-06 이후 커밋 없음(방치 경향) — 기법 출처로만 사용, 새 프로젝트에는 SPDL·DALI 우선 검토
+  - No commits since 2024-06 (tends toward abandoned) — use only as a technique source; prefer SPDL/DALI for new projects

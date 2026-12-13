@@ -1,20 +1,22 @@
-# 전용 디스패처 스레드가 세마포어(depth) 배압으로 최대 N개 샘플만 미리 적재, FIFO 로 전달, 예외는 큐로 전파 (`bounded-prefetch-pump`)
+# Dedicated dispatcher thread preloads at most N samples with semaphore (depth) backpressure, delivers FIFO, propagates exceptions through the queue (`bounded-prefetch-pump`)
 
-- 분류: `data-pipeline`
-- 병목: `dataloader-stall`, `gpu-idle`, `memory-capacity`
-- 사용 저장소: 1개
+- Category: `data-pipeline`
+- Bottleneck: `dataloader-stall`, `gpu-idle`, `memory-capacity`
+- Repositories: 1
 
-## 사례
+Also known as: A dedicated dispatcher thread preloads at most N samples under semaphore (depth) backpressure, delivers them FIFO, and propagates exceptions through the queue
+
+## Cases
 
 ### [NVIDIA/physicsnemo](../../analyses/NVIDIA__physicsnemo.md)
 
-- 근거: [physicsnemo/datapipes/io_pump.py · IOPump](https://github.com/NVIDIA/physicsnemo/blob/9e5d1e171a883940ba3cd512cabbf3abf559bac1/physicsnemo/datapipes/io_pump.py)
-- 학습에 쓰는 법: 메인 스레드가 커널을 띄우는 동안 I/O 를 백그라운드로 채워 GPU 가 데이터를 기다리지 않게
-- 함정: 단일 소비자 전용, dispatch_fn 에서 커널 launch 하면 안 됨(메인 스레드가 launch 담당)
+- Evidence: [physicsnemo/datapipes/io_pump.py · IOPump](https://github.com/NVIDIA/physicsnemo/blob/9e5d1e171a883940ba3cd512cabbf3abf559bac1/physicsnemo/datapipes/io_pump.py)
+- Use in training: Fill I/O in the background while the main thread launches kernels so the GPU never waits for data
+- Pitfalls: Single consumer only, dispatch_fn must not launch kernels (the main thread does the launching)
 
 ```
 self._slots = threading.Semaphore(self._depth)
 self._ready_queue: queue.Queue = queue.Queue()
-# dispatch_fn 은 비블로킹·스레드 안전, 장치 커널 launch 금지
+# dispatch_fn is non-blocking and thread-safe, no device kernel launches
 ```
 

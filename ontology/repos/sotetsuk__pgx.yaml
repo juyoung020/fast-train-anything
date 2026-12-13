@@ -4,12 +4,12 @@ commit: 87278d2d6e677fd87248c457207b59cfa42e578d
 analyzed: 2026-12-12
 domains: [rl-env, gpu-simulation]
 relevance: core
-summary: 바둑·체스·장기·백개먼 등 보드게임을 JIT 가능한 JAX 로 구현한 라이브러리(AlphaZero/MuZero 계열 셀프플레이용). 바둑은 플러드필 탐색 대신 '빈칸 인덱스 합·제곱합' 불변량으로 단수를 판정하고, 연결 체인을 최소 id 로 병합하며, Zobrist 해시를 XOR reduce 로 계산하는 등 순차 탐색을 고정 형상 벡터 연산으로 바꾼다.
+summary: A library implementing board games such as Go, chess, shogi and backgammon in JIT-able JAX (for AlphaZero/MuZero-style self-play). Go judges atari with the invariant of 'sum and sum of squares of empty-point indices' instead of flood-fill search, merges connected chains by minimum id, and computes the Zobrist hash with an XOR reduce, replacing sequential search with fixed-shape vector operations.
 speed_claims: []
 techniques:
   - id: algebraic-invariant-instead-of-search
     new: false
-    name: 바둑 활로(단수) 판정을 BFS 대신 '의사 활로 수·인덱스 합·인덱스 제곱합' 불변량 등식으로
+    name: Judge Go liberties (atari) by invariant equalities of 'pseudo-liberty count, index sum and index sum of squares' instead of BFS
     category: problem-structure
     bottlenecks: [branch-divergence, algorithmic-complexity, iteration-count]
     evidence:
@@ -22,11 +22,11 @@ techniques:
       single_liberty = (idx_squared_sum[chain_ix] // idx_sum[chain_ix]) - 1
     effect: null
     pitfalls:
-      - 등식은 모든 의사 활로가 같은 칸일 때만 성립(코시-슈바르츠 등호 조건) — 정수 오버플로 범위 확인 필요
-    training_use: 그래프 탐색·가변 반복이 필요한 규칙 판정을 합·제곱합 같은 축소 연산 불변량으로 바꿔 vmap 친화적으로
+      - The equality holds only when all pseudo-liberties are the same point (equality condition of Cauchy-Schwarz) - the integer-overflow range must be checked
+    training_use: Replace rule judgments that need graph search or variable iteration with reduction-operation invariants such as sum and sum of squares to make them vmap-friendly
   - id: union-by-min-label
     new: false
-    name: 돌을 놓을 때 인접 아군 체인 id 들을 최소 id 로 한 번에 재라벨(증분 union) — 매 스텝 연결 성분 재계산 없음
+    name: When placing a stone, relabel the adjacent friendly chain ids to the minimum id in one go (incremental union) - no recomputation of connected components every step
     category: problem-structure
     bottlenecks: [algorithmic-complexity, branch-divergence]
     evidence:
@@ -38,10 +38,10 @@ techniques:
       state = state._replace(board=jnp.where(mask, smallest_id, state.board))
     effect: null
     pitfalls: []
-    training_use: 연결 구조를 상태에 라벨로 저장해 두고 변경 지점 주변만 브로드캐스트 비교로 갱신
+    training_use: Store connectivity as labels in the state and update by broadcast comparison only around the changed point
   - id: static-size-nonzero
     new: false
-    name: jnp.nonzero(size=1) 처럼 출력 크기를 고정해 동적 형상·호스트 동기화 회피
+    name: Fix output size like jnp.nonzero(size=1) to avoid dynamic shapes and host synchronization
     category: thread-sync-reduction
     bottlenecks: [host-sync, recompilation]
     evidence:
@@ -51,11 +51,11 @@ techniques:
       ko_ix = jnp.nonzero(is_killed, size=1)[0][0]
     effect: null
     pitfalls:
-      - 찾지 못하면 fill_value(0) 반환 — 이후 select 로 무효 처리
-    training_use: PyTorch 의 nonzero 동기화 문제를 JAX/고정 크기 인덱스(size=, fill_value=) 로 회피하는 일반 요령
+      - If not found it returns fill_value (0) - invalidated afterward with select
+    training_use: A general trick to avoid PyTorch's nonzero synchronization issue with JAX/fixed-size indices (size=, fill_value=)
   - id: zobrist-xor-reduce
     new: false
-    name: 반복 국면 판정용 Zobrist 해시를 테이블 gather + lax.reduce(bitwise_xor) 로 계산, 이력 배열과 일괄 비교
+    name: Compute the Zobrist hash for repetition detection with a table gather + lax.reduce(bitwise_xor) and compare in bulk against the history array
     category: vectorization
     bottlenecks: [algorithmic-complexity]
     evidence:
@@ -66,15 +66,15 @@ techniques:
       return lax.reduce(to_reduce, 0, lax.bitwise_xor, (0,))
     effect: null
     pitfalls: []
-    training_use: 상태 중복 검사는 해시 + 고정 길이 이력 배열 비교로 분기 없이
+    training_use: Do state-duplicate checks branch-free with a hash + fixed-length history array comparison
 verification:
   - kind: reference-parity
     path: tests/
-    desc: 게임별 규칙 테스트(기존 엔진·기보와 대조)
+    desc: Per-game rule tests (compared against existing engines and game records)
 benchmark_method:
-  - "README·논문(NeurIPS 2023 Datasets&Benchmarks)에서 다른 보드게임 라이브러리 대비 처리량 비교"
+  - "Throughput comparison against other board-game libraries in the README and paper (NeurIPS 2023 Datasets&Benchmarks)"
 anti_patterns:
-  - desc: 영역 계산(_count_ji)은 lax.while_loop 플러드필 — vmap 하에서 가장 느린 env 의 반복 수만큼 모두 진행
+  - desc: Area computation (_count_ji) is a lax.while_loop flood fill - under vmap everything advances for as many iterations as the slowest env
     evidence: pgx/_src/games/go.py
 notes:
-  - "저장소 마지막 푸시 2025-03, 유지보수 속도는 느려졌으나 기법 가치가 큼."
+  - "Last push to the repo 2025-03, maintenance has slowed but the techniques are still valuable."

@@ -1,15 +1,17 @@
-# 긴 응답을 낼 프롬프트를 소수의 '긴 라운드'로 몰고 나머지 스텝은 짧은 응답만으로 균형(RollPacker) (`tail-batching-long-rollouts`)
+# Push prompts with long responses into a few 'long rounds' and balance other steps with short responses only (RollPacker) (`tail-batching-long-rollouts`)
 
-- 분류: `scheduling-batching`
-- 병목: `gpu-idle`, `load-imbalance`, `tail-latency`
-- 사용 저장소: 1개
+- Category: `scheduling-batching`
+- Bottleneck: `gpu-idle`, `load-imbalance`, `tail-latency`
+- Repositories: 1
 
-## 사례
+Also known as: Gather prompts likely to produce long responses into a few 'long rounds' and balance other steps with short responses only (RollPacker)
+
+## Cases
 
 ### [alibaba/ROLL](../../analyses/alibaba__ROLL.md)
 
-- 근거: [https://arxiv.org/abs/2509.21009 · tail batching](https://arxiv.org/abs/2509.21009)
-- 효과: claim: veRL 대비 2.03~2.56배, RLHFuse 대비 최대 2.24배; source: https://arxiv.org/abs/2509.21009; conditions: 최대 128 H800, Qwen2.5
-- 학습에 쓰는 법: 동기 RL 을 유지해야 할 때 롤아웃 거품을 줄인다.
-- 함정: 동기 on-policy 를 유지하는 대신 긴 응답 프롬프트의 학습 시점이 늦어짐
+- Evidence: [https://arxiv.org/abs/2509.21009 · tail batching](https://arxiv.org/abs/2509.21009)
+- Effect: claim: 2.03-2.56x vs veRL, up to 2.24x vs RLHFuse; source: https://arxiv.org/abs/2509.21009; conditions: up to 128 H800, Qwen2.5
+- Use in training: Reduces rollout bubbles when synchronous RL must be kept.
+- Pitfalls: Keeps synchronous on-policy but delays training on long-response prompts
 

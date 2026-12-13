@@ -4,22 +4,22 @@ commit: e90f113014a2b8ad49082ecc4829c4511b1e9c13
 analyzed: 2026-12-12
 domains: [gpu-kernels, llm-inference]
 relevance: core
-summary: DSA 인덱서·샘플러용 TopK 커널(CUDA SM90/SM100·Ascend). 무작위 블록 순서로 한 번 읽으며 현재 k번째 값 임계로 거르고, 후보가 k+B2 를 넘으면 공유메모리 radix select 로 압축. PTX 비트 요령(set.bf16x2+prmt+dp4a 마스크, __ffs 압축, 정수 덧셈을 비정규 float 덧셈으로). torch.topk 대비 2~20배.
+summary: TopK kernels for the DSA indexer and samplers (CUDA SM90/SM100, Ascend). Reads once in random block order filtering by the current k-th value threshold, compacting via shared-memory radix select when candidates exceed k+B2. PTX bit tricks (set.bf16x2+prmt+dp4a masks, __ffs compaction, integer adds as denormal float adds). 2-20x vs torch.topk.
 speed_claims:
   - quote: "achieves 2 ~ 20x speedup compared to vanilla `torch.topk`"
     source: README.md
     hardware: NVIDIA CUDA / Ascend
     precision: bf16
-    scale: "topk=512, 다양한 batch·vocab"
-    step_definition: "TopK 1회(유효 메모리 대역 기준)"
+    scale: "topk=512, various batch and vocab"
+    step_definition: "One TopK (by effective memory bandwidth)"
     value: 20
     unit: x
     normalized: null
-    caveats: ["범위 2~20배, 입력 모양에 따라"]
+    caveats: ["Range 2-20x, depending on input shape"]
 techniques:
   - id: threshold-filter-radix-topk
     new: false
-    name: 임계 T 이하는 버리고 초과만 후보 버퍼에 append, 버퍼가 k+B2 를 넘으면 radix select 로 k 개로 줄이고 T 갱신 — 입력은 정확히 한 번 연속 블록으로 읽고 추가 계산 기대값 O(k log(N/k)); 블록 순서를 무작위로 해 최악 입력 방지
+    name: Drop values at or below threshold T and append only those above to a candidate buffer; when it exceeds k+B2, radix-select down to k and update T — input read exactly once in contiguous blocks, expected extra work O(k log(N/k)); random block order prevents worst-case inputs
     category: algo-selection
     bottlenecks: [memory-bandwidth, algorithmic-complexity]
     evidence:
@@ -34,12 +34,12 @@ techniques:
           if len(topk_candidate) >= k + B2:
               topk_candidate = RadixSelectTopK(topk_candidate, k)
               topk_threshold = min(v for v, _ in topk_candidate)
-    effect: {claim: "torch.topk 대비 2~20배", source: README.md, conditions: "bf16 topk=512"}
-    pitfalls: ["topk ≤ 4096, vocab < 2^23, 동점 시 접두 인덱스 보장 없음.", "sorted_index·return_value 켜면 느려짐(값 생략 시 약 10% 빠름)."]
-    training_use: "샘플링·희소 선택처럼 k ≪ N 인 top-k 는 전체 정렬 대신 임계 필터+작은 버퍼 압축으로 메모리 대역 한계까지."
+    effect: {claim: "2-20x vs torch.topk", source: README.md, conditions: "bf16 topk=512"}
+    pitfalls: ["topk <= 4096, vocab < 2^23, no prefix-index guarantee on ties.", "Enabling sorted_index/return_value is slower (~10% faster when values omitted)."]
+    training_use: "For top-k with k << N like sampling and sparse selection, use threshold filtering + small-buffer compaction instead of a full sort to reach the memory-bandwidth limit."
   - id: bitmask-ffs-compaction
     new: false
-    name: 비교 결과를 set.gtu.s32.bf16x2 → prmt → dp4a 로 비트마스크에 모아 한 번만 스캔하고, __ffs(mask)/mask&=mask-1 로 적중 원소만 공유메모리에 기록
+    name: Gather comparison results into a bitmask via set.gtu.s32.bf16x2 → prmt → dp4a, scan once, and write only hit elements to shared memory via __ffs(mask)/mask&=mask-1
     category: simd-intrinsics
     bottlenecks: [instruction-throughput, branch-divergence]
     evidence:
@@ -53,11 +53,11 @@ techniques:
       ...
       uint32_t e = __ffs(mask) - 1u; mask &= mask - 1u;
     effect: null
-    pitfalls: [".gtu 는 NaN 도 적중 — 의도적으로 NaN 검출에 사용."]
-    training_use: "스트림 압축(필터) 커널에서 두 번 스캔(카운트+쓰기) 대신 마스크 한 번+비트 순회."
+    pitfalls: [".gtu also hits on NaN — intentionally used for NaN detection."]
+    training_use: "In stream compaction (filter) kernels, use one mask pass + bit iteration instead of two scans (count + write)."
   - id: float-add-for-int-add
     new: false
-    name: 0≤x,y≤2^22 정수 덧셈을 비정규 float 덧셈(__uint_as_float)으로 바꿔 비교·비트 연산과 겹치는 정수 파이프 경합을 피함
+    name: Replace 0<=x,y<=2^22 integer adds with denormal float adds (__uint_as_float) to avoid integer-pipe contention with compare/bit ops
     category: simd-intrinsics
     bottlenecks: [instruction-throughput]
     evidence:
@@ -68,11 +68,11 @@ techniques:
     excerpt: |
       uint32_t index0 = __float_as_uint(unit_base_f + __uint_as_float(i % 4 * 2));
     effect: null
-    pitfalls: ["FTZ/DAZ(--use_fast_math) 면 비정규수가 0 으로 바뀌어 틀린다."]
-    training_use: "정수·비트 연산이 포화한 커널에서 인덱스 덧셈을 FP 파이프로 옮긴다."
+    pitfalls: ["With FTZ/DAZ (--use_fast_math) denormals flush to 0 and results are wrong."]
+    training_use: "In kernels saturating integer/bit ops, move index adds to the FP pipe."
   - id: thread-block-cluster-launch
     new: false
-    name: 배치가 작아 SM 이 놀면 한 행을 클러스터(16 CTA)로 나눠 각자 top-k 후 CTA0 이 DSMEM 으로 모아 최종 선택
+    name: When small batches leave SMs idle, split one row across a cluster (16 CTAs), each doing top-k, then CTA0 gathers via DSMEM for the final selection
     category: kernel-structure
     bottlenecks: [low-occupancy, gpu-idle]
     evidence:
@@ -81,10 +81,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: "행 수 < SM 수인 리덕션은 행 하나를 여러 SM 에."
+    training_use: "For reductions with rows < SMs, spread one row across multiple SMs."
   - id: compile-time-dims
     new: false
-    name: (dtype, 인덱스형, 정렬 여부, maxtopk, 스레드 수, occupancy, B, B2, TMA 단계) 조합마다 인스턴스 파일 생성, __launch_bounds__ 에 목표 occupancy
+    name: Generate an instance file per combination (dtype, index type, sorted or not, maxtopk, thread count, occupancy, B, B2, TMA stages), with target occupancy in __launch_bounds__
     category: registers-occupancy
     bottlenecks: [register-pressure]
     evidence:
@@ -93,12 +93,12 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: "형태별 특화 인스턴스로 레지스터·공유메모리 예산을 고정."
+    training_use: "Fix register/shared-memory budgets with shape-specialized instances."
 verification:
   - kind: reference-parity
     path: tests/test.py
-    desc: torch.topk 와 결과 비교 + --perf-only 대역 측정
+    desc: Compares results with torch.topk + --perf-only bandwidth measurement
 benchmark_method:
-  - "유효 메모리 대역(TopK 는 FLOP 이 없음)으로 torch.topk 대비 비율"
+  - "Ratio vs torch.topk by effective memory bandwidth (TopK has no FLOPs)"
 anti_patterns: []
 notes: []

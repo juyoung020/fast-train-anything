@@ -1,15 +1,17 @@
-# 대칭 2점 플럭스로 절반만 계산 + 대각 생략 (`symmetric-pair-flux-halving`)
+# Symmetric two-point flux: compute half the pairs and skip the diagonal (`symmetric-pair-flux-halving`)
 
-- 분류: `problem-structure`
-- 병목: `compute-bound`
-- 사용 저장소: 1개
+- Category: `problem-structure`
+- Bottleneck: `compute-bound`
+- Repositories: 1
 
-## 사례
+Also known as: Compute only half with a symmetric two-point flux + skip the diagonal
+
+## Cases
 
 ### [trixi-framework/Trixi.jl](../../analyses/trixi-framework__Trixi.jl.md)
 
-- 근거: [src/solvers/dgsem_tree/dg_2d.jl · flux_differencing_kernel!](https://github.com/trixi-framework/Trixi.jl/blob/a86977aa32c6f896f71bb960e0736ed5a9c3220e/src/solvers/dgsem_tree/dg_2d.jl)
-- 학습에 쓰는 법: 쌍 상호작용(충돌·인력·상대 관측)은 대칭성으로 한 번 계산해 양쪽에 반영
+- Evidence: [src/solvers/dgsem_tree/dg_2d.jl · flux_differencing_kernel!](https://github.com/trixi-framework/Trixi.jl/blob/a86977aa32c6f896f71bb960e0736ed5a9c3220e/src/solvers/dgsem_tree/dg_2d.jl)
+- Use in training: Compute pairwise interactions (collisions, attraction, relative observation) once by symmetry and apply to both sides
 
 ```
 # All diagonal entries of `derivative_split` are zero. ... we use the symmetry

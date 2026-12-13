@@ -4,34 +4,34 @@ commit: 710b94981eb4e0101a35a6953b5c243219f16be4
 analyzed: 2026-12-12
 domains: [aerodynamics, fem-structures, multiphysics, reduced-order-model, aircraft-design]
 relevance: core
-summary: JAX 로 쓴 고유(intrinsic) 모달 비선형 공탄성 솔버. 선형 FE 모델을 모드 좌표 비선형 ODE 로 바꾸고, 하중 케이스 축을 vmap+NamedSharding 으로 GPU 에 동시 실행(512 돌풍 케이스 38 초), AD 로 민감도.
+summary: Intrinsic modal nonlinear aeroelastic solver in JAX. Turns a linear FE model into a nonlinear ODE in modal coordinates, runs the load-case axis concurrently on GPU via vmap+NamedSharding (512 gust cases in 38 s), sensitivities via AD.
 speed_claims:
   - quote: "512 different gust cases run on A100 GPU NVIDIA in 38 seconds!"
     source: README.md
     hardware: NVIDIA A100
     precision: fp64
     scale: "512 gust cases"
-    step_definition: "돌풍 케이스 하나 = 비선형 공탄성 시간 응답 전체"
+    step_definition: "one gust case = full nonlinear aeroelastic time response"
     value: 38
     unit: s
     normalized: {value: 13.5, unit: "cases/s", note: "512/38"}
-    caveats: ["jax_enable_x64=True 로 FP64(feniax_shardmain.py)", "모드 수·시간 스텝 수 README 미기재"]
+    caveats: ["FP64 via jax_enable_x64=True (feniax_shardmain.py)", "mode count and time step count not stated in README"]
   - quote: "Steady manoeuvre varying flow conditions and AoA for a total 256 cases in 14 seconds."
     source: README.md
     hardware: unknown
     precision: fp64
     scale: "256 cases"
-    step_definition: "정상 기동 공탄성 평형 1회"
+    step_definition: "one steady-maneuver aeroelastic equilibrium"
     value: 14
     unit: s
     normalized: null
-    caveats: ["하드웨어 미기재"]
+    caveats: ["hardware not stated"]
   - quote: "300 modes in the solution, 8 different loading scenarios running in parallel each with 11 substeps, 24 seconds in total on A100 GPU"
     source: README.md
     hardware: NVIDIA A100
     precision: fp64
     scale: "300 modes, 8 load cases x 11 substeps"
-    step_definition: "정적 비선형 하중 증분 1회"
+    step_definition: "one static nonlinear load increment"
     value: 24
     unit: s
     normalized: null
@@ -41,15 +41,15 @@ speed_claims:
     hardware: unknown
     precision: fp64
     scale: "wingSP free dynamics"
-    step_definition: "날개 자유 진동 비선형 동역학 해석 전체"
+    step_definition: "full nonlinear dynamic analysis of wing free vibration"
     value: 100
     unit: x
     normalized: null
-    caveats: ["Nastran sol 400 대비, 동일 하드웨어 여부 미기재"]
+    caveats: ["vs Nastran sol 400; same hardware not stated"]
 techniques:
   - id: vmap-batching
     new: false
-    name: 하중 케이스(밀도·속도·돌풍 길이·세기) 축을 vmap 으로 묶어 해석 전체를 배치
+    name: Batch the whole analysis by vmapping the load-case axis (density, speed, gust length, intensity)
     category: vectorization
     bottlenecks: [python-overhead, low-occupancy]
     evidence:
@@ -62,13 +62,13 @@ techniques:
           sol = eqsolver(dq_dynamic.dq_20g21, dq_args, config.system.solver_settings, q0=q0, ...)
       main_vmap = jax.vmap(_main_20g21_3)
       results = main_vmap(inputs)
-    effect: {claim: "512 돌풍 케이스 38 초(A100)", source: README.md, conditions: "FP64"}
+    effect: {claim: "512 gust cases in 38 s (A100)", source: README.md, conditions: "FP64"}
     pitfalls:
-      - "적응 스텝 ODE 를 vmap 하면 배치 전체가 가장 느린 케이스 스텝 수를 따름(추정)"
-    training_use: 환경 파라미터(밀도·풍속 등)만 다른 수백 개 시뮬을 vmap 으로 한 번에 돌려 도메인 랜덤화 롤아웃을 만든다.
+      - "vmapping an adaptive-step ODE makes the whole batch follow the slowest case's step count (inferred)"
+    training_use: Run hundreds of sims differing only in env parameters (density, wind speed, etc.) at once via vmap to produce domain-randomized rollouts.
   - id: world-axis-sharding
     new: false
-    name: 케이스 입력 배열을 1차원 디바이스 메시에 NamedSharding 으로 분배
+    name: Distribute case input arrays over a 1D device mesh with NamedSharding
     category: multi-device
     bottlenecks: [low-occupancy]
     evidence:
@@ -81,11 +81,11 @@ techniques:
       xshard = jax.device_put(self.xpoints, NamedSharding(self.mesh, P('x')))
     effect: null
     pitfalls:
-      - "CPU 에서는 xla_force_host_platform_device_count 로 가짜 디바이스를 만들어 코어 병렬 — jax import 전에 설정해야 함"
-    training_use: 환경 배치 축을 GPU 여러 장(또는 CPU 코어)에 나눠 통신 없이 병렬 실행한다.
+      - "on CPU, fake devices via xla_force_host_platform_device_count give core parallelism — must be set before importing jax"
+    training_use: Split the env batch axis across multiple GPUs (or CPU cores) and run in parallel with no communication.
   - id: substeps-in-kernel
     new: false
-    name: RK4 시간 루프를 lax.scan/fori_loop 안에 넣어 jit 한 번
+    name: Put the RK4 time loop inside lax.scan/fori_loop and jit once
     category: kernel-structure
     bottlenecks: [launch-overhead, python-overhead]
     evidence:
@@ -100,49 +100,49 @@ techniques:
           last_carry, yt = jax.lax.scan(step, (0, ys0), None, length = N - 1)
     effect: null
     pitfalls:
-      - "N·f 가 static 이라 스텝 수가 바뀌면 재컴파일"
-    training_use: 고정 dt 적분 루프를 scan 으로 넣어 스텝마다 파이썬 왕복이 없게 한다.
+      - "N and f are static, so changing the step count recompiles"
+    training_use: Put fixed-dt integration loops in scan so there are no per-step Python round trips.
   - id: intrinsic-modal-nonlinear-rom
     new: false
-    name: 선형 FE(K,M) 모드로 투영한 고유(속도·변형률) 좌표 비선형 ODE — 2차 결합 텐서 사전계산
+    name: Nonlinear ODE in intrinsic (velocity, strain) coordinates projected onto linear FE (K,M) modes — precomputed quadratic coupling tensors
     category: model-reduction
     bottlenecks: [algorithmic-complexity]
     evidence:
       - path: feniax/intrinsic/dq_common.py
         symbol: "contraction_gamma1 / contraction_gamma2 (einsum 'ijk,jk->i')"
       - path: feniax/intrinsic/couplings.py
-        symbol: "Gamma1, Gamma2 결합 계수 계산"
+        symbol: "Gamma1, Gamma2 coupling coefficient computation"
     excerpt: |
       res = jnp.einsum("ijk,jk->i", gamma1, jnp.tensordot(q1, q1, axes=0))
-    effect: {claim: "비선형 해석이 선형 Nastran 해와 비슷하거나 더 짧은 시간", source: README.md, conditions: "초고세장비 항공기 예제"}
+    effect: {claim: "nonlinear analysis in time similar to or shorter than the linear Nastran solution", source: README.md, conditions: "very-high-aspect-ratio aircraft example"}
     pitfalls:
-      - "결합 텐서는 모드 수 Nm 의 세제곱 메모리(300 모드면 2,700만 원소, 추정)"
-      - "모드 절단 정확도는 Nastran sol 400 과 대조로 확인"
-    training_use: 유연 기체 동역학을 몇백 개 모드 좌표 2차 ODE 로 바꿔 RL 환경 스텝을 einsum 몇 번으로 만든다.
+      - "coupling tensors need memory cubic in mode count Nm (27M elements at 300 modes, inferred)"
+      - "mode truncation accuracy checked against Nastran sol 400"
+    training_use: Turn flexible aircraft dynamics into a quadratic ODE in a few hundred modal coordinates so an RL env step is a few einsums.
   - id: ad-response-sensitivity
     new: false
-    name: 응답 전체를 JAX AD 로 미분, 유한차분과 대조 검증
+    name: Differentiate the whole response with JAX AD, validated against finite differences
     category: differentiation
     bottlenecks: [wallclock-eval-cost]
     evidence:
       - path: feniax/intrinsic/dynamicAD.py
-        symbol: "동적 응답 AD 경로"
+        symbol: "dynamic response AD path"
       - path: feniax/systems/intrinsicADShard.py
-        symbol: "AD + shard 조합"
+        symbol: "AD + shard combination"
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 설계·정책 파라미터에 대한 시뮬 응답 기울기를 AD 로 얻어 기울기 기반 최적화나 미분가능 시뮬 학습에 쓴다.
+    training_use: Get sim response gradients w.r.t. design/policy parameters via AD for gradient-based optimization or differentiable-sim training.
 verification:
   - kind: reference-parity
     path: README.md
-    desc: "정적·동적 비선형 결과를 MSC Nastran sol 400 과 대조, AD 를 유한차분과 대조(README), examples 가 CI 테스트 스위트에 포함"
+    desc: "static and dynamic nonlinear results compared with MSC Nastran sol 400, AD compared with finite differences (README), examples included in the CI test suite"
 benchmark_method:
-  - "feniax_shardmain.main 이 perf_counter(벽시계)·process_time(CPU) 둘 다 로그"
-  - "examples/BUG/settings_gust1shardbench.py, examples/SimoFSpaguetti/settingsFS50benchmark.py: CPU vs GPU 벤치 설정"
+  - "feniax_shardmain.main logs both perf_counter (wall clock) and process_time (CPU)"
+  - "examples/BUG/settings_gust1shardbench.py, examples/SimoFSpaguetti/settingsFS50benchmark.py: CPU vs GPU bench configs"
 anti_patterns:
-  - desc: "주석 처리된 @jax.jit 가 곳곳에 남아 어떤 경로가 jit 되는지 불분명"
+  - desc: "commented-out @jax.jit scattered around, unclear which paths are jitted"
     evidence: feniax/intrinsic/dynamicShard.py
 notes:
-  - "기본 jax_enable_x64=True — 소비자 GPU 에서는 FP64 처리량이 병목일 것(추정)"
-  - "ODE 는 diffrax(적응 스텝 SaveAt) 또는 자체 rk4, 정적은 optimistix root_find"
+  - "default jax_enable_x64=True — FP64 throughput likely the bottleneck on consumer GPUs (inferred)"
+  - "ODEs via diffrax (adaptive step SaveAt) or a custom rk4; statics via optimistix root_find"

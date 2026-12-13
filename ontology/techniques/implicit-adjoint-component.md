@@ -1,13 +1,15 @@
-# 선형계를 암시적 컴포넌트로 두고 adjoint 로 미분 (`implicit-adjoint-component`)
+# Linear system as an implicit component differentiated via adjoint (`implicit-adjoint-component`)
 
-- 분류: `differentiation`
-- 병목: `algorithmic-complexity`, `memory-capacity`
-- 사용 저장소: 1개
+- Category: `differentiation`
+- Bottleneck: `algorithmic-complexity`, `memory-capacity`
+- Repositories: 1
 
-## 사례
+Also known as: Keep the linear system as an implicit component and differentiate with adjoint
+
+## Cases
 
 ### [mdolab/OpenAeroStruct](../../analyses/mdolab__OpenAeroStruct.md)
 
-- 근거: [openaerostruct/aerodynamics/solve_matrix.py · SolveMatrix(om.ImplicitComponent).apply_nonlinear (R = A·Γ - rhs)](https://github.com/mdolab/OpenAeroStruct/blob/011f43c8b79af91c1bbb50e27b0a242b8f5f1b98/openaerostruct/aerodynamics/solve_matrix.py)
-- 학습에 쓰는 법: 풀이 반복을 펼쳐 역전파하지 말고 잔차 R(x,u)=0 의 해석적 편미분과 adjoint 로 설계변수 수와 무관한 비용의 기울기를 얻는다.
+- Evidence: [openaerostruct/aerodynamics/solve_matrix.py · SolveMatrix(om.ImplicitComponent).apply_nonlinear (R = A·Γ - rhs)](https://github.com/mdolab/OpenAeroStruct/blob/011f43c8b79af91c1bbb50e27b0a242b8f5f1b98/openaerostruct/aerodynamics/solve_matrix.py)
+- Use in training: Do not unroll solve iterations for backprop - get gradients at a cost independent of the design-variable count from analytic partials of the residual R(x,u)=0 and the adjoint.
 

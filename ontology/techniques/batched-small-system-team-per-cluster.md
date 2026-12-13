@@ -1,16 +1,16 @@
-# 지역 소형 선형계 수천 개를 팀(블록) 하나당 하나로 배치 풀이 (`batched-small-system-team-per-cluster`)
+# Batch-solve thousands of small local linear systems, one per team (block) (`batched-small-system-team-per-cluster`)
 
-- 분류: `kernel-structure`
-- 병목: `launch-overhead`, `low-occupancy`
-- 사용 저장소: 1개
+- Category: `kernel-structure`
+- Bottleneck: `launch-overhead`, `low-occupancy`
+- Repositories: 1
 
-## 사례
+## Cases
 
 ### [precice/precice](../../analyses/precice__precice.md)
 
-- 근거: [src/mapping/BatchedRBFSolver.hpp · BatchedRBFSolver (클래스 주석)](https://github.com/precice/precice/blob/11b447d0bb3d6b29a6b037923dbee42be069bd20/src/mapping/BatchedRBFSolver.hpp), [src/mapping/device/KokkosPUMKernels_Impl.hpp · do_batched_qr — TeamPolicy(nCluster, …), TeamThreadRange](https://github.com/precice/precice/blob/11b447d0bb3d6b29a6b037923dbee42be069bd20/src/mapping/device/KokkosPUMKernels_Impl.hpp)
-- 학습에 쓰는 법: 환경마다 작은 선형계(접촉·IK·MPC 소문제)를 블록당 1개로 배치하고 작업공간은 공유메모리
-- 함정: 팀 하나가 행렬 전체를 맡는 부하 균형은 최선이 아닐 수 있음(코드 주석), Serial 피벗 QR 미지원
+- Evidence: [src/mapping/BatchedRBFSolver.hpp · BatchedRBFSolver (class comment)](https://github.com/precice/precice/blob/11b447d0bb3d6b29a6b037923dbee42be069bd20/src/mapping/BatchedRBFSolver.hpp), [src/mapping/device/KokkosPUMKernels_Impl.hpp · do_batched_qr — TeamPolicy(nCluster, …), TeamThreadRange](https://github.com/precice/precice/blob/11b447d0bb3d6b29a6b037923dbee42be069bd20/src/mapping/device/KokkosPUMKernels_Impl.hpp)
+- Use in training: Batch small per-environment linear systems (contact, IK, MPC subproblems) as one per block with the workspace in shared memory
+- Pitfalls: Load balancing where one team takes a whole matrix may not be best (code comment), pivoted Serial QR unsupported
 
 ```
 // We launch one team per local system

@@ -1,14 +1,16 @@
-# 연속 롤아웃 + 비동기 보상 계산 + 조기 종료로 동적 샘플링 GPU 유휴 제거 (`seamless-rollout-continuous-async-reward`)
+# Continuous rollout + async reward computation + early stop removes GPU idle in dynamic sampling (`seamless-rollout-continuous-async-reward`)
 
-- 분류: `async-pipelining`
-- 병목: `gpu-idle`, `tail-latency`
-- 사용 저장소: 1개
+- Category: `async-pipelining`
+- Bottleneck: `gpu-idle`, `tail-latency`
+- Repositories: 1
 
-## 사례
+Also known as: Continuous rollout + asynchronous reward computation + early termination to remove GPU idle in dynamic sampling
+
+## Cases
 
 ### [ref/xiaomi](../../analyses/ref__xiaomi.md)
 
-- 근거: [https://arxiv.org/abs/2505.07608 · Seamless Rollout Engine](https://arxiv.org/abs/2505.07608)
-- 효과: claim: 학습 2.29배, 롤아웃 2.61배, 검증 1.96배, GPU 유휴 69.3%→27.7%; source: https://arxiv.org/abs/2505.07608; conditions: 256 H20
-- 학습에 쓰는 법: GRPO 동적 샘플링 시 유휴 감소.
+- Evidence: [https://arxiv.org/abs/2505.07608 · Seamless Rollout Engine](https://arxiv.org/abs/2505.07608)
+- Effect: claim: Training 2.29x, rollout 2.61x, validation 1.96x, GPU idle 69.3% -> 27.7%; source: https://arxiv.org/abs/2505.07608; conditions: 256 H20
+- Use in training: Reduce idle in GRPO dynamic sampling.
 

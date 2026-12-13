@@ -1,16 +1,18 @@
-# 고치기 전에 빠르고 결정적이며 실패를 잡을 수 있는 명령 하나부터 만들기 (`tight-feedback-loop-first`)
+# Before fixing, first build one fast, deterministic command that catches the failure (`tight-feedback-loop-first`)
 
-- 분류: `diagnose`
-- 병목: `developer-time`, `measurement-error`
-- 사용 저장소: 1개
+- Category: `diagnose`
+- Bottleneck: `developer-time`, `measurement-error`
+- Repositories: 1
 
-## 사례
+Also known as: Before fixing, first build a single command that is fast, deterministic and able to catch the failure
+
+## Cases
 
 ### [mattpocock/skills](../../analyses/mattpocock__skills.md)
 
-- 근거: [skills/engineering/diagnosing-bugs/SKILL.md · Phase 1: Build a feedback loop](https://github.com/mattpocock/skills/blob/26fa27ad68141638ee4bc87a99b37dbca79a13da/skills/engineering/diagnosing-bugs/SKILL.md)
-- 학습에 쓰는 법: 학습 고속화 작업도 먼저 '몇 초 안에 끝나는 고정 시드 스텝 벤치 + 정답 대조' 명령을 만든 뒤 최적화하고, 성능 회귀는 기준 측정 후 이분 탐색(git bisect run)으로 찾는다.
-- 함정: 30초짜리 불안정한 루프는 없는 것과 비슷하다고 스킬 스스로 경고한다.
+- Evidence: [skills/engineering/diagnosing-bugs/SKILL.md · Phase 1: Build a feedback loop](https://github.com/mattpocock/skills/blob/26fa27ad68141638ee4bc87a99b37dbca79a13da/skills/engineering/diagnosing-bugs/SKILL.md)
+- Use in training: Training-speedup work too should first build a 'fixed-seed step benchmark + ground-truth comparison that finishes in seconds' command before optimizing, and find performance regressions by bisection after a baseline measurement (git bisect run).
+- Pitfalls: The skill itself warns that a flaky 30-second loop is as good as none.
 
 ```
 Can I make it faster? (Cache setup, skip unrelated init, narrow the test scope.)

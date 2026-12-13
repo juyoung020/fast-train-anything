@@ -4,12 +4,12 @@ commit: 1ca93f6f77e4e8a39b2b241c1fe2764da4d7dd41
 analyzed: 2026-12-12
 domains: [drone, physics-engine, robotics, rl-env]
 relevance: partial
-summary: 언리얼/유니티 기반 드론·차량 시뮬(보관 상태). 자체 FastPhysicsEngine(속도 Verlet, 3 ms 비동기 갱신), 시뮬 시계 배율(ClockSpeed)·스텝 시계, 렌더 끄기(NoDisplay) 같은 RL 데이터 수집 속도 조절 장치가 있다.
+summary: Unreal/Unity-based drone and vehicle sim (archived). Has its own FastPhysicsEngine (velocity Verlet, 3 ms async update) and RL data-collection speed controls such as a sim clock multiplier (ClockSpeed), a stepped clock and render off (NoDisplay).
 speed_claims: []
 techniques:
   - id: sim-clock-scaling
     new: false
-    name: ClockSpeed 로 시뮬 시계를 벽시계보다 빠르게(ScalableClock), 스텝 시계(SteppableClock)로 고정 dt 진행
+    name: Make the sim clock faster than wall clock with ClockSpeed (ScalableClock), advance with fixed dt via the stepped clock (SteppableClock)
     category: training-loop
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -25,12 +25,12 @@ techniques:
       return static_cast<TTimePoint>((Utils::getTimeSinceEpochNanos() + offset_) / scale_);
     effect: null
     pitfalls:
-      - "문서: 시계를 빠르게 하면 충돌 미감지(물체 통과) 등 품질 저하, 느리게 하면 품질 향상"
-      - "물리 dt 를 벽시계 경과(updateSince)로 정하므로 배율·부하에 따라 dt 가 변함"
-    training_use: 실시간 결합 시뮬로 RL 데이터를 모을 때 시계 배율을 올리되, 고정 dt 스텝 시계(락스텝)를 써야 재현성과 물리 품질이 유지된다.
+      - "Docs: speeding up the clock degrades quality, e.g. missed collision detection (objects pass through), while slowing it improves quality"
+      - "The physics dt is set from wall-clock elapsed time (updateSince), so dt varies with the multiplier and load"
+    training_use: When collecting RL data with a real-time-coupled sim, raise the clock multiplier but use a fixed-dt stepped clock (lockstep) to keep reproducibility and physics quality.
   - id: velocity-verlet-quaternion-renorm
     new: false
-    name: 속도 Verlet(평균 가속) 적분 + 쿼터니언 재정규화
+    name: Velocity Verlet (average acceleration) integration + quaternion renormalization
     category: integrator-solver
     bottlenecks: [numerical-drift]
     evidence:
@@ -41,11 +41,11 @@ techniques:
       //re-normalize quaternion to avoid accumulating error
     effect: null
     pitfalls:
-      - "float(real_T) 사용"
-    training_use: 저비용 강체 적분에서 2차 정확도와 자세 드리프트 억제를 함께 얻는 기본형.
+      - "Uses float (real_T)"
+    training_use: A basic form that gets second-order accuracy and attitude-drift suppression together in low-cost rigid-body integration.
   - id: headless-training-mode
     new: false
-    name: NoDisplay 모드로 메인 화면 렌더 정지(API·서브창 영상은 유지)
+    name: Stop main-screen rendering with NoDisplay mode (API and sub-window video are kept)
     category: postprocessing-reduction
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -56,10 +56,10 @@ techniques:
       recording and APIs remain active ... may also improve FPS for recording images.
     effect: null
     pitfalls: []
-    training_use: 시각 관측이 필요 없는 학습은 메인 렌더를 끄고, 필요한 카메라만 렌더한다.
+    training_use: For training that needs no visual observations, turn off the main render and render only the cameras needed.
   - id: lazy-auxiliary-compute
     new: false
-    name: 충돌이 있을 때만 충돌 응답 계산, 정지 상태(접지 고정) 판정
+    name: Compute collision response only when there is a collision, with a resting-state (grounded hold) check
     category: kernel-structure
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -68,16 +68,16 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 대부분 스텝에 필요 없는 부가 계산은 조건부로.
+    training_use: Make auxiliary computation unneeded in most steps conditional.
 verification:
   - kind: other
     path: PythonClient/computer_vision/image_benchmarker.py
-    desc: 이미지 API(simGetImages) 수신 FPS 측정 스크립트
+    desc: Script measuring the receive FPS of the image API (simGetImages)
 benchmark_method:
-  - "image_benchmarker.py: 별도 스레드로 반복 이미지 요청, 누적 시간으로 평균 FPS"
+  - "image_benchmarker.py: repeated image requests on a separate thread, average FPS from accumulated time"
 anti_patterns:
-  - desc: 물리 dt 를 벽시계 경과 시간으로 정함 — 부하가 늘면 dt 가 커져 결과가 실행마다 달라짐(재현성 저하)
+  - desc: Physics dt is set from wall-clock elapsed time - under higher load dt grows and results differ from run to run (lower reproducibility)
     evidence: AirLib/include/physics/FastPhysicsEngine.hpp
 notes:
-  - "PhysicsWorld 기본 갱신 주기 3,000,000 ns(3 ms) 비동기 스레드(startAsyncUpdator)"
-  - "PX4 연동은 docs/px4_lockstep.md 락스텝 모드"
+  - "PhysicsWorld default update period 3,000,000 ns (3 ms) on an async thread (startAsyncUpdator)"
+  - "PX4 integration uses lockstep mode in docs/px4_lockstep.md"

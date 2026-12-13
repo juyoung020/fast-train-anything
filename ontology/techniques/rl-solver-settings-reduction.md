@@ -1,19 +1,19 @@
-# RL 용 MJX 설정 축소 — 솔버 반복 최소(Newton 은 흔히 1회) (`rl-solver-settings-reduction`)
+# Reduced MJX settings for RL: minimal solver iterations (Newton often 1) (`rl-solver-settings-reduction`)
 
-- 분류: `integrator-solver`
-- 병목: `algorithmic-complexity`, `iteration-count`
-- 사용 저장소: 1개
+- Category: `integrator-solver`
+- Bottleneck: `algorithmic-complexity`, `iteration-count`
+- Repositories: 1
 
-다른 이름: RL 용 MJX 설정 축소 — 솔버 반복 최소(Newton 은 흔히 1회), contact pair 명시, maxhullvert≤64, eulerdamp 끄기, XLA triton GEMM 플래그
+Also known as: Trimmed MJX settings for RL; minimal solver iterations (Newton often 1), explicit contact pairs, maxhullvert≤64, eulerdamp off, XLA triton GEMM flag
 
-## 사례
+## Cases
 
 ### [google-deepmind/mujoco](../../analyses/google-deepmind__mujoco.md)
 
-- 근거: [doc/mjx.rst · performance tuning / GPU performance](https://github.com/google-deepmind/mujoco/blob/c06da65a374a8cc6b849f06b3fca685d23d50ee2/doc/mjx.rst)
-- 효과: claim: triton GEMM 최대 30%, TPU sparse+Newton 2~3배, GPU dense 10~20%; source: doc/mjx.rst; conditions: MJX-JAX
-- 학습에 쓰는 법: RL 시뮬은 솔버 반복을 안정 한계까지 줄이고 필요한 접촉 쌍만.
-- 함정: 결과 변경형 — 안정 한계까지만
+- Evidence: [doc/mjx.rst · performance tuning / GPU performance](https://github.com/google-deepmind/mujoco/blob/c06da65a374a8cc6b849f06b3fca685d23d50ee2/doc/mjx.rst)
+- Effect: claim: triton GEMM up to 30%, TPU sparse+Newton 2-3x, GPU dense 10-20%; source: doc/mjx.rst; conditions: MJX-JAX
+- Use in training: RL sims cut solver iterations to the stability limit and keep only needed contact pairs.
+- Pitfalls: result-changing; only down to the stability limit
 
 ```
 The NEWTON Solver delivers excellent convergence with very few (often just one) solver iterations

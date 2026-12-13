@@ -1,16 +1,18 @@
-# LoRA+ — B 행렬(와 1차원 파라미터)에 A 보다 lr_ratio 배 큰 학습률 (`loraplus-separate-lr`)
+# LoRA+: B matrix (and 1D params) get lr_ratio times larger learning rate than A (`loraplus-separate-lr`)
 
-- 분류: `optimizer-design`
-- 병목: `sample-efficiency`
-- 사용 저장소: 1개
+- Category: `optimizer-design`
+- Bottleneck: `sample-efficiency`
+- Repositories: 1
 
-## 사례
+Also known as: LoRA+ uses a learning rate lr_ratio times larger for B matrices (and 1D params) than A
+
+## Cases
 
 ### [hiyouga/LlamaFactory](../../analyses/hiyouga__LlamaFactory.md)
 
-- 근거: [src/llamafactory/train/trainer_utils.py · _create_loraplus_optimizer](https://github.com/hiyouga/LlamaFactory/blob/6f0ec85c4aca070985c00aaf9f4984f6d84bc759/src/llamafactory/train/trainer_utils.py)
-- 학습에 쓰는 법: 같은 스텝 수에서 LoRA 수렴을 빠르게 한다
-- 함정: 임베딩 LoRA B 는 별도 학습률
+- Evidence: [src/llamafactory/train/trainer_utils.py · _create_loraplus_optimizer](https://github.com/hiyouga/LlamaFactory/blob/6f0ec85c4aca070985c00aaf9f4984f6d84bc759/src/llamafactory/train/trainer_utils.py)
+- Use in training: Faster LoRA convergence for the same step count
+- Pitfalls: Embedding LoRA B has a separate learning rate
 
 ```
 loraplus_lr = training_args.learning_rate * finetuning_args.loraplus_lr_ratio

@@ -1,21 +1,23 @@
-# 메시 쌍의 수천 접촉을 (법선 구간×2D 극점 방향) + 구간별 최대 깊이 + 복셀별 최대 깊이 슬롯으로 대표 부분집합만 남김 (`contact-reduction-slots`)
+# Reduce thousands of mesh-pair contacts to a representative subset via (normal bin × 2D extreme direction) + per-bin max depth + per-voxel max depth slots (`contact-reduction-slots`)
 
-- 분류: `contact-collision`
-- 병목: `algorithmic-complexity`, `memory-capacity`
-- 사용 저장소: 1개
+- Category: `contact-collision`
+- Bottleneck: `algorithmic-complexity`, `memory-capacity`
+- Repositories: 1
 
-## 사례
+Also known as: Keep only a representative subset of the thousands of contacts of a mesh pair as (normal bin x 2D extreme direction) + per-bin max depth + per-voxel max depth slots
+
+## Cases
 
 ### [newton-physics/newton](../../analyses/newton-physics__newton.md)
 
-- 근거: [newton/_src/geometry/contact_reduction.py · module docstring (Spatial Extreme Slots / Per-Bin Max-Depth / Voxel-Based Depth)](https://github.com/newton-physics/newton/blob/97fed3200ac90944a790de47b5daa90cb8c784bc/newton/_src/geometry/contact_reduction.py), [newton/_src/geometry/contact_reduction_global.py · GlobalContactReducer](https://github.com/newton-physics/newton/blob/97fed3200ac90944a790de47b5daa90cb8c784bc/newton/_src/geometry/contact_reduction_global.py)
-- 학습에 쓰는 법: 메시 접촉이 많은 조작 과제에서 솔버 행 수·메모리를 상한으로 묶음
-- 함정: CI 는 dodecahedron 만 검증, 다른 다면체는 실험적
-- 함정: 구간 경계 근처 접촉은 법선이 움직이면 그룹이 바뀜(기억 없음)
+- Evidence: [newton/_src/geometry/contact_reduction.py · module docstring (Spatial Extreme Slots / Per-Bin Max-Depth / Voxel-Based Depth)](https://github.com/newton-physics/newton/blob/97fed3200ac90944a790de47b5daa90cb8c784bc/newton/_src/geometry/contact_reduction.py), [newton/_src/geometry/contact_reduction_global.py · GlobalContactReducer](https://github.com/newton-physics/newton/blob/97fed3200ac90944a790de47b5daa90cb8c784bc/newton/_src/geometry/contact_reduction_global.py)
+- Use in training: In manipulation tasks with many mesh contacts, bound solver row count and memory by an upper limit
+- Pitfalls: CI verifies only the dodecahedron, other polyhedra are experimental
+- Pitfalls: Contacts near bin boundaries change group when the normal moves (no memory)
 
 ```
 NORMAL_BINNING_POLYHEDRON = "dodecahedron"
 NUM_SPATIAL_DIRECTIONS = 6
-# 상수는 wp.static() 으로 커널에 박힘 — 런타임 오버헤드 0, 바꾸면 재시작
+# constants are baked into the kernel with wp.static() - zero runtime overhead, changing them needs a restart
 ```
 

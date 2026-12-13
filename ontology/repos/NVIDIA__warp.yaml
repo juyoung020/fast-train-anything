@@ -4,12 +4,12 @@ commit: b23ce6a75ef9bd67f3aa95f1c259fbcc3e3ccfd8
 analyzed: 2026-12-12
 domains: [gpu-simulation, compiler-dsl, gpu-programming, physics-engine]
 relevance: core
-summary: 파이썬 함수를 CUDA/C++로 코드 생성해 JIT 컴파일하는 시뮬레이션용 커널 프레임워크(MuJoCo Warp·Newton의 기반). 해시 기반 커널 캐시, 자동 미분(역방향 커널 생성), 블록 협력 tile API(레지스터·공유메모리 타일, matmul·Cholesky·scan·radix sort), CUDA graph와 조건 노드, 결정적 원자 연산 모드를 제공한다.
+summary: Simulation kernel framework that generates CUDA/C++ code from Python functions and JIT-compiles it (basis of MuJoCo Warp and Newton). Provides a hash-based kernel cache, automatic differentiation (reverse-kernel generation), a block-cooperative tile API (register and shared-memory tiles, matmul, Cholesky, scan, radix sort), CUDA graphs with conditional nodes, and a deterministic atomics mode.
 speed_claims: []
 techniques:
   - id: register-blocked-microkernel
     new: false
-    name: 스레드마다 BM×BN 출력 부분 타일을 레지스터에 두고 K 를 따라 외적 누적, 부분 타일 크기를 활용률 75%·연산 강도로 컴파일 시 선택
+    name: Each thread keeps a BM×BN output partial tile in registers and accumulates outer products along K; the partial-tile size is chosen at compile time by 75% utilization and arithmetic intensity
     category: cache-blocking
     bottlenecks: [memory-bandwidth, register-pressure, low-occupancy]
     evidence:
@@ -18,17 +18,17 @@ techniques:
     excerpt: |
       constexpr int BM = (blocks_8x4 >= min_blocks_75) ? 8 : (blocks_4x4 >= min_blocks_75) ? 4
                        : (blocks_4x2 >= min_blocks_75) ? 4 : (blocks_2x2 >= min_blocks_full) ? 2 : 1;
-      T sum[BM][BN];                      // 누산기 = 레지스터
-      if constexpr (K <= 32) { WP_PRAGMA_UNROLL for (k...) {...} }  // 작은 K만 완전 언롤
+      T sum[BM][BN];                      // accumulator = registers
+      if constexpr (K <= 32) { WP_PRAGMA_UNROLL for (k...) {...} }  // fully unroll only small K
       sum[si][sj] = muladd<T>(a_reg[si], b_reg[sj], sum[si][sj]);
-    effect: {claim: "작은 타일·일부 shape/dtype에서 cuBLASDx(libmathdx)보다 빠름 — LTO 비용과 launch 준비 비용이 없어서", source: warp/native/tile_matmul.h, conditions: "교차점은 shape·dtype 의존, 직접 벤치하라고 명시"}
+    effect: {claim: "Faster than cuBLASDx (libmathdx) for small tiles and some shapes/dtypes - no LTO cost or launch-preparation cost", source: warp/native/tile_matmul.h, conditions: "Crossover is shape/dtype dependent, docs say to benchmark directly"}
     pitfalls:
-      - 큰 K 를 완전 언롤하면 I-cache 압박 — K>32 는 컴파일러에 맡김
-      - M%BM==0, N%BN==0 이면 경계 검사를 if constexpr 로 제거, 아니면 0 채움 분기
-    training_use: 작은 MLP·정책망을 시뮬 커널 안에서 돌릴 때 텐서코어 라이브러리 대신 레지스터 블록 GEMM
+      - Fully unrolling a large K causes I-cache pressure - K>32 is left to the compiler
+      - If M%BM==0 and N%BN==0, boundary checks are removed with if constexpr, otherwise a zero-fill branch
+    training_use: When running a small MLP or policy network inside a sim kernel, use a register-blocked GEMM instead of a tensor-core library
   - id: vectorized-128bit-loads
     new: false
-    name: 마지막 축 바이트가 16의 배수·주소 16B 정렬·stride 정렬일 때만 float4 로 전역↔타일 복사(런타임 검사, aligned=True면 컴파일 검사)
+    name: Copy global<->tile with float4 only when the last-axis bytes are a multiple of 16, the address is 16B aligned and strides are aligned (runtime check, compile-time check with aligned=True)
     category: memory-layout
     bottlenecks: [memory-bandwidth, instruction-throughput]
     evidence:
@@ -40,12 +40,12 @@ techniques:
       ok = ok && (global.data.strides[d] % sizeof(float4) == 0);
     effect: null
     pitfalls:
-      - vec3 last_dim=3 은 36B 라 마지막 float4 가 넘쳐 읽음 → 거부(주석 예)
-      - 비정렬 128비트 로드는 정의되지 않은 동작
-    training_use: 관측·상태 배열의 마지막 축을 16바이트 배수로 패딩해 벡터 로드 경로를 타게
+      - vec3 last_dim=3 is 36B, so the last float4 reads past the end -> rejected (comment example)
+      - Unaligned 128-bit loads are undefined behavior
+    training_use: Pad the last axis of observation/state arrays to a multiple of 16 bytes to take the vector-load path
   - id: deterministic-atomics-scatter-sort
     new: false
-    name: 부동소수 원자 누적은 scatter-sort-reduce로, 카운터 할당 원자는 기록→정렬→scan→실행 2패스로 바꿔 실행마다 비트 동일
+    name: Float atomic accumulation via scatter-sort-reduce and counter-allocation atomics via a record -> sort -> scan -> execute 2-pass, giving bit-identical results run to run
     category: verification
     bottlenecks: [numerical-drift, correctness-risk]
     evidence:
@@ -54,16 +54,16 @@ techniques:
       - path: warp/native/deterministic.cu
         symbol: deterministic
     excerpt: |
-      wp.config.deterministic = wp.DeterministicMode.RUN_TO_RUN   # 또는 GPU_TO_GPU
-      # 정수 add 결과 미사용은 원래 원자 경로(이미 결정적) → 오버헤드 0
+      wp.config.deterministic = wp.DeterministicMode.RUN_TO_RUN   # or GPU_TO_GPU
+      # Integer adds with unused results keep the original atomic path (already deterministic) -> zero overhead
     effect: null
     pitfalls:
-      - atomic_cas/exch, tile 원자 연산은 미지원
-      - 기록 버퍼 상한(deterministic_max_records) 넘침 진단 필요
-    training_use: RL 재현성·회귀 테스트용으로 같은 시드 같은 결과를 보장하고, 성능 빌드에서는 끔
+      - atomic_cas/exch and tile atomics are unsupported
+      - Need to diagnose overflow of the record-buffer limit (deterministic_max_records)
+    training_use: Guarantee the same result for the same seed for RL reproducibility and regression tests, and turn it off in performance builds
   - id: cuda-graph-capture
     new: false
-    name: wp.ScopedCapture 로 스텝 전체 녹화, capture_while/capture_if 조건 노드
+    name: Record the whole step with wp.ScopedCapture, with capture_while/capture_if conditional nodes
     category: launch-sync
     bottlenecks: [launch-overhead, host-sync, python-overhead]
     evidence:
@@ -72,11 +72,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - 캡처 중 메모리 할당·호스트 동기화 금지
-    training_use: 파이썬 step() 오버헤드를 그래프 재생 1번으로
+      - No memory allocation or host sync during capture
+    training_use: Replace Python step() overhead with a single graph replay
   - id: nvrtc-runtime-cache
     new: false
-    name: 커널 소스·옵션 해시로 모듈을 디스크 캐시(커널 캐시), 옵션도 해시에 포함
+    name: Disk-cache modules by hash of kernel source and options (kernel cache), with options included in the hash
     category: codegen
     bottlenecks: [recompilation, developer-time]
     evidence:
@@ -85,11 +85,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - 제네릭 함수는 템플릿만 해시(주석) — 인스턴스 해시 비용 회피
-    training_use: 같은 커널을 실험마다 다시 컴파일하지 않음
+      - Generic functions hash only the template (comment) - avoids instance hash cost
+    training_use: Do not recompile the same kernel every experiment
   - id: register-cap-sweep
     new: false
-    name: 커널 데코레이터로 launch_bounds·cuda_max_registers(__maxnreg__)·공유메모리 스필 허용 지정
+    name: Specify launch_bounds, cuda_max_registers (__maxnreg__) and permission for shared-memory spilling with kernel decorators
     category: registers-occupancy
     bottlenecks: [register-pressure, low-occupancy]
     evidence:
@@ -97,14 +97,14 @@ techniques:
         symbol: kernel (launch_bounds, cuda_max_registers, enable_cuda_smem_spilling)
     excerpt: |
       @wp.kernel(cuda_max_registers=64)          # CUDA 12.4+
-      @wp.kernel(enable_cuda_smem_spilling=True)  # CUDA 13+, 레지스터 스필을 공유메모리로
+      @wp.kernel(enable_cuda_smem_spilling=True)  # CUDA 13+, spill registers to shared memory
     effect: null
     pitfalls:
-      - smem 스필은 동적 공유메모리 쓰는 커널에선 무시, launch_bounds 같이 쓰라고 권고
-    training_use: 레지스터 상한을 커널별로 스윕해 occupancy·스필 균형점 찾기
+      - smem spilling is ignored for kernels using dynamic shared memory; recommended to use together with launch_bounds
+    training_use: Sweep the register cap per kernel to find the occupancy/spill balance point
   - id: skip-backward-codegen
     new: false
-    name: 미분 안 쓰는 커널은 enable_backward=False 로 역방향 커널 생성·컴파일 생략
+    name: Skip reverse-kernel generation and compilation for kernels not differentiated with enable_backward=False
     category: jit-compilation
     bottlenecks: [recompilation, developer-time]
     evidence:
@@ -113,10 +113,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: RL 롤아웃 커널은 순방향만 — 컴파일 시간 절반 이하(추정)
+    training_use: RL rollout kernels are forward only - compile time under half (inferred)
   - id: thread-block-cluster-launch
     new: false
-    name: Hopper 스레드 블록 클러스터(__cluster_dims__) 지정, 블록 수가 클러스터 배수인지 검사
+    name: Specify Hopper thread block clusters (__cluster_dims__) and check the block count is a multiple of the cluster size
     category: kernel-structure
     bottlenecks: [memory-bandwidth]
     evidence:
@@ -125,11 +125,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - CC<9.0 에선 조용히 무시
-    training_use: 분산 공유메모리가 필요한 큰 타일 작업에서
+      - Silently ignored on CC<9.0
+    training_use: For large-tile jobs that need distributed shared memory
   - id: fast-math-module-option
     new: false
-    name: 모듈 단위 fast_math·max_unroll·mode(release/debug) 옵션
+    name: Per-module fast_math, max_unroll and mode (release/debug) options
     category: precision
     bottlenecks: [instruction-throughput]
     evidence:
@@ -138,19 +138,19 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - fast_math 는 정확도·NaN 처리를 바꿈 → 결과 변경형 최적화로 정확도 검증 필요
-    training_use: 정확도 허용 범위 안에서 근사 수학 함수로 처리량 확보
+      - fast_math changes accuracy and NaN handling -> a result-changing optimization needs accuracy validation
+    training_use: Gain throughput with approximate math functions within the accuracy tolerance
 verification:
   - kind: bit-determinism
     path: warp/tests/deterministic
-    desc: 결정 모드에서 반복 실행 비트 비교, 캐시 모드 전환 테스트
+    desc: Bitwise comparison of repeated runs in deterministic mode, cache-mode switching tests
   - kind: ci-perf-gate
     path: asv/benchmarks
-    desc: ASV 벤치(결정 모드 비용 포함, asv/benchmarks/deterministic.py)
+    desc: ASV benchmarks (including deterministic-mode cost, asv/benchmarks/deterministic.py)
 benchmark_method:
-  - "ASV(airspeed velocity)로 커밋별 커널 성능 추적"
+  - "Track per-commit kernel performance with ASV (airspeed velocity)"
 anti_patterns:
-  - desc: 정렬 안 된 vec3 배열(36B 행)을 float4 로 읽으면 넘쳐 읽기 — 벡터 경로 조건을 검사 후 사용
+  - desc: Reading an unaligned vec3 array (36B rows) as float4 reads out of bounds - check the vector-path conditions before use
     evidence: warp/native/tile.h
 notes:
-  - "tile.h 할 일 목록에 cp.async 소프트웨어 파이프라이닝·TMA 는 아직 미구현으로 표시"
+  - "The tile.h to-do list marks cp.async software pipelining and TMA as not yet implemented"

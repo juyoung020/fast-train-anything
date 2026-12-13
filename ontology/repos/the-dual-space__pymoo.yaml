@@ -4,12 +4,12 @@ commit: e0c04bd5ba420111d31662e624f2f43c53f10425
 analyzed: 2026-12-12
 domains: [math-optimization, black-box-optimization]
 relevance: partial
-summary: NSGA-II/III, MOEA/D, GA, DE, CMA-ES, PSO 등 진화형 단일·다목적 최적화 파이썬 라이브러리. 핫스팟(비지배 정렬·거리)은 Cython/C++ 구현과 순수 파이썬 대체를 함께 두고, 정렬·HV 는 moocore 네이티브로 위임.
+summary: A Python library for evolutionary single- and multi-objective optimization (NSGA-II/III, MOEA/D, GA, DE, CMA-ES, PSO, etc.). Hotspots (non-dominated sorting, distance) have both Cython/C++ implementations and pure-Python substitutes, with sorting and HV delegated to moocore natively.
 speed_claims: []
 techniques:
   - id: compiled-hotspot-with-python-fallback
     new: false
-    name: 핫 함수는 Cython(C++) 판과 순수 파이썬 판을 같은 이름표로 등록, 자동 선택
+    name: Register the hot function's Cython (C++) version and pure-Python version under the same label and select automatically
     category: codegen
     bottlenecks: [python-overhead]
     evidence:
@@ -24,26 +24,26 @@ techniques:
       },
       if mode == "auto": mode = "cython" if self.is_compiled else "python"
     effect: null
-    pitfalls: ["컴파일 판이 없으면 느린 파이썬으로 조용히 떨어짐 → 경고(warnings.warn)로 알리고 끌 수 있게"]
-    training_use: "학습 환경의 핫 함수(보상·충돌)를 네이티브 판과 참조 파이썬 판 둘 다 두고 같은 키로 선택, 참조 판으로 동치 검사."
+    pitfalls: ["If there is no compiled version it silently falls back to slow Python -> notify via a warning (warnings.warn) and make it suppressible"]
+    training_use: "Keep both a native version and a reference Python version of a training environment's hot functions (reward, collision), select by the same key, and check equivalence with the reference version."
   - id: cython-unchecked-indexing
     new: false
-    name: Cython 경계검사·음수인덱스·0나눗셈 검사 끄기 + C++ vector
+    name: Turn off Cython bounds checking, negative indexing and division-by-zero checks + C++ vector
     category: codegen
     bottlenecks: [python-overhead]
     evidence:
       - path: pymoo/functions/compiled/non_dominated_sorting.pyx
-        symbol: "파일 머리 지시자"
+        symbol: "file-header directives"
     excerpt: |
       # distutils: language = c++
       # cython: language_level=2, boundscheck=False, wraparound=False, cdivision=True
       from libcpp.vector cimport vector
     effect: null
-    pitfalls: ["경계검사를 끄면 범위 밖 접근이 조용한 메모리 오류가 됨 — 파이썬 판과 대조 테스트 필요"]
-    training_use: "네이티브 확장으로 옮길 때 검사 끄기는 참조 구현 대조 테스트와 짝지어 쓴다."
+    pitfalls: ["Turning off bounds checks makes out-of-range access a silent memory error - a comparison test against the Python version is needed"]
+    training_use: "When moving to a native extension, pair turning off checks with a comparison test against the reference implementation."
   - id: delegate-to-native-library
     new: false
-    name: 비지배 정렬·하이퍼볼륨을 C 라이브러리(moocore)에 위임, 한도 밖만 자체 구현
+    name: Delegate non-dominated sorting and hypervolume to the C library (moocore), implementing only the out-of-limit cases itself
     category: algo-selection
     bottlenecks: [algorithmic-complexity, python-overhead]
     evidence:
@@ -57,11 +57,11 @@ techniques:
       elif self.dominator is None and F.shape[1] <= MOOCORE_MAX_OBJECTIVES:
           ranks = pareto_rank(F_sort)
     effect: null
-    pitfalls: ["사용자 정의 dominator 가 있으면 네이티브 경로를 못 씀"]
-    training_use: "다목적 HPO·리그 평가에서 파레토 순위·HV 는 검증된 네이티브 라이브러리를 쓰고 직접 짜지 않는다."
+    pitfalls: ["With a user-defined dominator the native path cannot be used"]
+    training_use: "In multi-objective HPO and league evaluation, use verified native libraries for Pareto ranking and HV instead of writing your own."
   - id: biobjective-sorted-sweep
     new: false
-    name: 2목적은 사전식 정렬 후 두 번째 목적 최소값 스윕으로 전선 배정
+    name: For 2 objectives, assign fronts by lexicographic sorting followed by a sweep of the second objective's minimum
     category: problem-structure
     bottlenecks: [algorithmic-complexity]
     evidence:
@@ -73,11 +73,11 @@ techniques:
       if sorted_F[i, 1] >= min_second_obj:
           is_dominated = True
     effect: null
-    pitfalls: ["첫 목적 동률은 두 번째 목적 오름차순이어야 함(주석)", "추정: 문서는 O(N log N) 이라 하나 전선마다 전체를 다시 훑어 전선 수 K 에 대해 O(N·K)", "추정: 완전히 같은 점 둘은 >= 비교로 서로 다른 전선에 배정됨"]
-    training_use: "목적이 2개뿐이면 일반 O(MN²) 정렬 대신 정렬 기반 스윕을 쓴다."
+    pitfalls: ["Ties in the first objective must be in ascending order of the second (comment)", "Inferred: the docs say O(N log N) but it rescans everything per front, giving O(N·K) in the front count K", "Inferred: two exactly identical points are assigned to different fronts by the >= comparison"]
+    training_use: "With only 2 objectives, use a sort-based sweep instead of the general O(MN^2) sort."
   - id: early-stop-partial-sort
     new: false
-    name: 필요한 개수만큼 순위가 매겨지면 정렬 중단(n_stop_if_ranked, n_fronts)
+    name: Stop sorting once the needed number are ranked (n_stop_if_ranked, n_fronts)
     category: divergence
     bottlenecks: [algorithmic-complexity]
     evidence:
@@ -88,10 +88,10 @@ techniques:
           break
     effect: null
     pitfalls: []
-    training_use: "생존 선택처럼 상위 k 개만 필요하면 전체 정렬 대신 부분 정렬로 멈춘다."
+    training_use: "When only the top k are needed, as in survival selection, stop with a partial sort instead of a full sort."
   - id: skip-already-evaluated
     new: false
-    name: 이미 평가된 개체는 다시 평가하지 않음
+    name: Do not re-evaluate individuals that are already evaluated
     category: training-loop
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -101,11 +101,11 @@ techniques:
       if skip_already_evaluated:
           I = [i for i, ind in enumerate(pop) if not all([e in ind.evaluated for e in evaluate_values_of])]
     effect: null
-    pitfalls: ["잡음 있는 목적(RL 수익)에서는 재평가가 필요할 수 있음 — 끄는 옵션 존재"]
-    training_use: "진화형 정책 탐색에서 생존한 부모를 재평가하지 않아 시뮬 호출을 아낀다(잡음 크면 재평가 정책 별도)."
+    pitfalls: ["With noisy objectives (RL returns) re-evaluation may be needed - an option to turn it off exists"]
+    training_use: "In evolutionary policy search, save sim calls by not re-evaluating surviving parents (a separate re-evaluation policy if noise is large)."
   - id: vectorized-population-eval
     new: false
-    name: 개체군 전체를 한 번에 평가(벡터화 Problem), 원소별은 starmap/joblib/GPU 러너로
+    name: Evaluate the whole population at once (vectorized Problem), element-wise via starmap/joblib/GPU runners
     category: vectorization
     bottlenecks: [python-overhead, wallclock-eval-cost]
     evidence:
@@ -119,11 +119,11 @@ techniques:
       f = torch.sum(torch.pow(x, 2), dim=1)
       out["F"] = f.detach().cpu().clone().numpy()
     effect: null
-    pitfalls: ["JAX 는 float64 설정을 켜지 않으면 결과가 달라짐(gpu.md IMPORTANT)", "세대마다 CPU↔GPU 복사 — 평가가 가벼우면 PCIe 비용이 지배(추정)"]
-    training_use: "진화 전략으로 정책·하이퍼파라미터를 찾을 때 개체군 전체를 배치 환경 한 번의 롤아웃으로 평가한다."
+    pitfalls: ["JAX gives different results unless float64 is enabled (gpu.md IMPORTANT)", "CPU<->GPU copy every generation - PCIe cost dominates if evaluation is light (inferred)"]
+    training_use: "When finding policies and hyperparameters with evolution strategies, evaluate the whole population in one rollout of a batched environment."
   - id: sliding-window-termination
     new: false
-    name: x·f·제약위반 변화량을 기간(period) 동안 관찰하는 견고한 종료
+    name: Robust termination that observes changes in x, f and constraint violation over a period
     category: convergence-control
     bottlenecks: [iteration-count]
     evidence:
@@ -132,21 +132,21 @@ techniques:
     excerpt: |
       x = RobustTermination(DesignSpaceTermination(xtol), period=period)
       f = RobustTermination(SingleObjectiveSpaceTermination(ftol, only_feas=True), period=period)
-      return max(p)   # 여러 기준 중 가장 진행된 것
+      return max(p)   # the most advanced of several criteria
     effect: null
     pitfalls: []
-    training_use: "학습 조기종료도 한 번의 정체가 아니라 기간 창 동안의 변화량으로 판정한다."
+    training_use: "Judge training early stopping too by the change over a period window, not a single stall."
 verification:
   - kind: reference-parity
     path: tests/benchmark/run_native_biobj.py
-    desc: "2목적 전용 정렬과 기본 정렬의 전선 집합이 같은지 확인하며 시간 비교"
+    desc: "Compare times while checking the front sets of the 2-objective-specific sort and the default sort are the same"
   - kind: unit
     path: tests/misc/test_non_dominated_sorting.py
-    desc: "여러 정렬 구현 간 결과 일치"
+    desc: "Result agreement among several sort implementations"
 benchmark_method:
-  - "run_native_biobj.py: 크기별 무작위 F(seed 42), perf_counter 3회 평균, 정확성 플래그와 속도비를 함께 출력"
+  - "run_native_biobj.py - random F per size (seed 42), perf_counter average of 3, printing the correctness flag and speed ratio together"
 anti_patterns:
-  - desc: "컴파일 모듈이 없을 때 stdout print 로 알리던 것을 필터 가능한 warnings 로 바꿈"
+  - desc: "Changed what was announced via stdout print when the compiled module is absent into filterable warnings"
     evidence: pymoo/functions/__init__.py
 notes:
-  - "속도 수치 발표 없음(벤치 스크립트만)."
+  - "No speed figures published (benchmark script only)."

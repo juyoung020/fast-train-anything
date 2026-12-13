@@ -4,12 +4,12 @@ commit: f0cf58413cee49140ca71bf166cdba02e1a57f4e
 analyzed: 2026-12-12
 domains: [math-optimization, cad-geometry, multiphysics]
 relevance: partial
-summary: 상호연결 부품 공간 배치(패키징)·배관 경로·다중물리를 동시에 최적화하는 OpenMDAO+JAX 도구. 기하 투영으로 의사밀도를 만들고 KS 집계로 제약을 매끄럽게 묶어 기울기 기반 최적화한다.
+summary: OpenMDAO+JAX tool that simultaneously optimizes spatial packaging of interconnected components, pipe routing and multiphysics. Builds pseudo-densities by geometric projection and bundles constraints smoothly with KS aggregation for gradient-based optimization.
 speed_claims: []
 techniques:
   - id: ks-constraint-aggregation
     new: false
-    name: 다수 제약을 오버플로 안전 Kreisselmeier-Steinhauser 매끄러운 최대로 집계
+    name: Aggregate many constraints with an overflow-safe Kreisselmeier-Steinhauser smooth maximum
     category: problem-structure
     bottlenecks: [algorithmic-complexity, ill-conditioning]
     evidence:
@@ -21,11 +21,11 @@ techniques:
       ks = max_constraint + jnp.log(jnp.sum(jnp.exp(rho * shifted_constraints), ...)) / rho
     effect: null
     pitfalls:
-      - rho(기본 100)가 크면 날카롭지만 조건수 악화, 작으면 보수적 과대평가
-    training_use: 충돌·거리 제약 수천 개를 하나의 미분 가능한 스칼라로 묶어 adjoint 비용을 제약 수와 무관하게
+      - A large rho (default 100) is sharp but worsens conditioning, a small one is a conservative overestimate
+    training_use: Bundle thousands of collision and distance constraints into one differentiable scalar so adjoint cost is independent of the constraint count
   - id: fixed-shape-projection
     new: false
-    name: 물체가 움직여도 배열 모양이 고정되도록 전 격자에 커널 적용(위상 변화 없는 미분 가능 투영)
+    name: Apply the kernel over the whole grid so array shapes stay fixed even when objects move (differentiable projection without topology change)
     category: jit-compilation
     bottlenecks: [recompilation]
     evidence:
@@ -36,11 +36,11 @@ techniques:
       # as objects translate and rotate, which is friendlier to JAX/OpenMDAO.
     effect: null
     pitfalls:
-      - 활성 영역만 계산하는 것보다 연산량 증가(모양 고정과 맞교환)
-    training_use: 개체 위치에 따라 바뀌는 이웃 목록 대신 고정 크기 브로드캐스트로 jit 재컴파일 방지
+      - More compute than evaluating only the active region (traded for fixed shape)
+    training_use: Avoid jit recompilation with a fixed-size broadcast instead of a neighbor list that changes with entity positions
   - id: jax-jvp-vjp-in-mdo-component
     new: false
-    name: OpenMDAO 컴포넌트의 행렬 없는 편미분을 JAX jvp/vjp로 제공(compute_jacvec_product)
+    name: Provide OpenMDAO components' matrix-free partials through JAX jvp/vjp (compute_jacvec_product)
     category: differentiation
     bottlenecks: [algorithmic-complexity, developer-time]
     evidence:
@@ -49,15 +49,15 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - 매 호출마다 jnp.array 변환·np.asarray 반환으로 호스트-장치 왕복
-    training_use: 큰 출력(격자 밀도) 컴포넌트는 Jacobian 조립 없이 JVP/VJP만 제공
+      - jnp.array conversion on every call and np.asarray return cause host-device round trips
+    training_use: For components with large outputs (grid density), provide only JVP/VJP without Jacobian assembly
 verification:
   - kind: unit
     path: tests
-    desc: PyTest CI(README 배지)
+    desc: PyTest CI (README badge)
 benchmark_method: []
 anti_patterns:
-  - desc: 선형 풀이에 jax.scipy cg를 허용오차·전처리 지정 없이 기본값으로 호출
+  - desc: Calls jax.scipy cg for the linear solve with defaults and no tolerance or preconditioner specified
     evidence: src/SPI2py/models/physics/distributed/solver.py
 notes:
-  - debug_checks 옵션으로 chex shape/type 검사를 핫패스 밖으로 뺌
+  - The debug_checks option moves chex shape/type checks off the hot path

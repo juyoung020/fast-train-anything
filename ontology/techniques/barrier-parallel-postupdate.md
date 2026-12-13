@@ -1,15 +1,17 @@
-# PostUpdate 시스템별 상주 스레드 + 시작/종료 배리어 (`barrier-parallel-postupdate`)
+# Resident thread per PostUpdate system + start/end barriers (`barrier-parallel-postupdate`)
 
-- 분류: `cpu-parallel`
-- 병목: `launch-overhead`
-- 사용 저장소: 1개
+- Category: `cpu-parallel`
+- Bottleneck: `launch-overhead`
+- Repositories: 1
 
-## 사례
+Also known as: Resident thread per PostUpdate system + start/stop barriers
+
+## Cases
 
 ### [gazebosim/gz-sim](../../analyses/gazebosim__gz-sim.md)
 
-- 근거: [src/SimulationRunner.cc · postUpdateStartBarrier / postUpdateStopBarrier, parallel_postupdates 정책](https://github.com/gazebosim/gz-sim/blob/b24cfeade5084df4712d5e232678784c17a39706/src/SimulationRunner.cc)
-- 학습에 쓰는 법: 로깅·센서 후처리 같은 읽기 전용 단계를 상주 스레드로 병렬화, 매 스텝 스레드 생성 금지
-- 함정: 읽기 전용 단계(PostUpdate)에만 병렬 — 쓰기 단계는 직렬(주석 \todo 로 과거 병렬 업데이트 중단 언급)
-- 함정: 파이썬 시스템은 GIL 해제 필요
+- Evidence: [src/SimulationRunner.cc · postUpdateStartBarrier / postUpdateStopBarrier, parallel_postupdates policy](https://github.com/gazebosim/gz-sim/blob/b24cfeade5084df4712d5e232678784c17a39706/src/SimulationRunner.cc)
+- Use in training: Parallelize read-only stages such as logging and sensor post-processing on resident threads; never spawn threads per step
+- Pitfalls: Parallel only for the read-only stage (PostUpdate) — write stages stay serial (a \todo comment mentions past parallel updates were dropped)
+- Pitfalls: Python systems must release the GIL
 

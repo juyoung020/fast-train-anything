@@ -1,18 +1,18 @@
-# GEMM 타일 탐색 공간을 레지스터 용량(최대 출력 타일)·공유메모리(최대 K 타일·단계)·산술강도 대비 ridge point(워프 수)로 잘라 측정 후보를 줄임 (`analytic-search-space-pruning`)
+# Prune the GEMM tile search space by register capacity (max output tile), shared memory (max K tile, stages), and ridge point vs arithmetic intensity (warp count) (`analytic-search-space-pruning`)
 
-- 분류: `autotuning`
-- 병목: `developer-time`, `low-occupancy`, `register-pressure`
-- 사용 저장소: 2개
+- Category: `autotuning`
+- Bottleneck: `developer-time`, `low-occupancy`, `register-pressure`
+- Repositories: 2
 
-다른 이름: MMA 스케줄 후보를 정렬 조건·스레드 분배 가능성·공유메모리 사용량(다중 버퍼 포함)으로 걸러 선택
+Also known as: Filter MMA schedule candidates by alignment, thread distributability and shared-memory usage (incl. multi-buffering) before selecting / Prune the GEMM tile search space by register capacity (max output tile), shared memory (max K tile and stages) and the ridge point of arithmetic intensity (warp count) to cut measurement candidates
 
-## 사례
+## Cases
 
 ### [iree-org/iree](../../analyses/iree-org__iree.md)
 
-- 근거: [compiler/src/iree/compiler/Codegen/Common/GPU/GPUHeuristics.cpp · calculateOperandsSharedMemoryUsedInBytes / isScheduleAligned / isValidMMASchedule](https://github.com/iree-org/iree/blob/d7527a5cff72bee3e268349bf6a2d6a28a01e428/compiler/src/iree/compiler/Codegen/Common/GPU/GPUHeuristics.cpp)
-- 학습에 쓰는 법: 커널 타일을 고를 때 공유메모리 = (BM·BK + BN·BK)·바이트·단계 수 로 먼저 상한 확인
-- 함정: 다중 버퍼링하면 공유메모리 사용량이 단계 수 배 — 계산에 반영해야 점유율 예측이 맞음
+- Evidence: [compiler/src/iree/compiler/Codegen/Common/GPU/GPUHeuristics.cpp · calculateOperandsSharedMemoryUsedInBytes / isScheduleAligned / isValidMMASchedule](https://github.com/iree-org/iree/blob/d7527a5cff72bee3e268349bf6a2d6a28a01e428/compiler/src/iree/compiler/Codegen/Common/GPU/GPUHeuristics.cpp)
+- Use in training: When choosing kernel tiles, first bound shared memory = (BM·BK + BN·BK)·bytes·stages
+- Pitfalls: Multi-buffering multiplies shared-memory usage by stage count — must be included for occupancy predictions to hold
 
 ```
 int64_t lhsSharedMemoryUsed = tileM * tileK * lhsBitwidth;
@@ -22,10 +22,10 @@ int64_t rhsSharedMemoryUsed = numRhs * tileN * tileK * rhsBitwidth;
 
 ### [openxla/xla](../../analyses/openxla__xla.md)
 
-- 근거: [xla/backends/gpu/core/autotuner/triton/dot_search_space.cc · TritonDotFusionSearchSpace::GetMaxOutputTile / GetMaxNumStages / ShouldOptimizeForOccupancy](https://github.com/openxla/xla/blob/24504bfad0744d7f5f016ff038c5ba0ce31a0c60/xla/backends/gpu/core/autotuner/triton/dot_search_space.cc)
-- 학습에 쓰는 법: 직접 GEMM·attention 커널 튜닝 시 레지스터/공유메모리 한계로 상한을 먼저 계산해 탐색 후보를 수십 개로 줄인다
-- 함정: num_stages=2 는 특정 버그로 걸러냄(b/456723426), num_warps 는 4의 배수만
-- 함정: 출력 타일 수가 원하는 CTA 수보다 적으면 연산 효율을 희생하고 점유율을 택함
+- Evidence: [xla/backends/gpu/core/autotuner/triton/dot_search_space.cc · TritonDotFusionSearchSpace::GetMaxOutputTile / GetMaxNumStages / ShouldOptimizeForOccupancy](https://github.com/openxla/xla/blob/24504bfad0744d7f5f016ff038c5ba0ce31a0c60/xla/backends/gpu/core/autotuner/triton/dot_search_space.cc)
+- Use in training: When tuning hand-written GEMM and attention kernels, first compute the upper bounds from register and shared-memory limits to cut search candidates to a few dozen
+- Pitfalls: num_stages=2 is filtered out for a specific bug (b/456723426), and num_warps only in multiples of 4
+- Pitfalls: If the output tile count is below the desired CTA count, it sacrifices compute efficiency and picks occupancy
 
 ```
 max_elements_per_cta = registers_per_block_limit() * 32 / compute_bitwidth_;

@@ -1,17 +1,19 @@
-# 빈 inline asm 제약("+x", "+w,m") 으로 누산기·lhs 패킷을 레지스터에 고정해 GCC/clang 의 불필요한 spill 방지 (`inline-asm-register-pin`)
+# Empty inline asm constraints ("+x", "+w,m") pin accumulators and lhs packets in registers to prevent needless GCC/clang spills (`inline-asm-register-pin`)
 
-- 분류: `registers-occupancy`
-- 병목: `register-pressure`
-- 사용 저장소: 1개
+- Category: `registers-occupancy`
+- Bottleneck: `register-pressure`
+- Repositories: 1
 
-## 사례
+Also known as: Pin accumulators and lhs packets in registers with empty inline asm constraints ("+x", "+w,m") to prevent needless GCC/clang spills
+
+## Cases
 
 ### [libeigen/eigen](../../analyses/libeigen__eigen.md)
 
-- 근거: [Eigen/src/Core/products/GeneralBlockPanelKernel.h · gebp_sse_spilling_workaround / gebp_avx_clang_spilling_workaround / gebp_neon_3p_workaround](https://github.com/libeigen/eigen/blob/4ac692e5408be98af64a5944f2ef45ad60d421f3/Eigen/src/Core/products/GeneralBlockPanelKernel.h)
-- 학습에 쓰는 법: 인트린식 커널이 objdump 에 스택 load/store 가 보이면 빈 asm 으로 값 고정
-- 함정: 컴파일러·버전별로 필요 여부가 다름(EIGEN_GNUC_STRICT_AT_LEAST 조건) — 생성 어셈블리 확인 필수
-- 함정: 제약을 너무 강하게 걸면 레지스터 부족 시 컴파일 실패 → 메모리 대안(",m") 허용
+- Evidence: [Eigen/src/Core/products/GeneralBlockPanelKernel.h · gebp_sse_spilling_workaround / gebp_avx_clang_spilling_workaround / gebp_neon_3p_workaround](https://github.com/libeigen/eigen/blob/4ac692e5408be98af64a5944f2ef45ad60d421f3/Eigen/src/Core/products/GeneralBlockPanelKernel.h)
+- Use in training: If objdump of an intrinsics kernel shows stack load/store, pin values with empty asm
+- Pitfalls: Whether needed differs by compiler and version (EIGEN_GNUC_STRICT_AT_LEAST condition) — inspect the generated assembly
+- Pitfalls: Constraints too strict fail to compile when registers run out -> allow a memory alternative (",m")
 
 ```
 // GCC SSE: prevent register spilling for LHS packets and accumulators.

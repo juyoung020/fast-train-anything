@@ -1,16 +1,18 @@
-# 워프 전체가 같은 목적지면 __match_all_sync 로 확인 후 리더 하나가 대표로 요청 발행 (`warp-coalesced-requests`)
+# When the whole warp targets the same destination, confirm with __match_all_sync and let one leader issue the request (`warp-coalesced-requests`)
 
-- 분류: `divergence`
-- 병목: `instruction-throughput`, `latency-bound`
-- 사용 저장소: 1개
+- Category: `divergence`
+- Bottleneck: `instruction-throughput`, `latency-bound`
+- Repositories: 1
 
-## 사례
+Also known as: If the whole warp has the same destination, confirm with __match_all_sync and let one leader issue the request on behalf of all
+
+## Cases
 
 ### [NVIDIA/nvshmem](../../analyses/NVIDIA__nvshmem.md)
 
-- 근거: [src/include/non_abi/device/pt-to-pt/ibgda_device.cuh · ibgda_can_coalesce_warp_pe / ibgda_rma_thread](https://github.com/NVIDIA/nvshmem/blob/213046a97553aec744ec41caa7b1eb77dfba806b/src/include/non_abi/device/pt-to-pt/ibgda_device.cuh)
-- 학습에 쓰는 법: 커널 안 원자 연산·전역 카운터 갱신은 워프 집계 후 리더 한 번(warp-aggregated atomics)으로
-- 함정: 활성 마스크가 전체 워프가 아니면 합치지 않음(분기 뒤 호출 주의)
+- Evidence: [src/include/non_abi/device/pt-to-pt/ibgda_device.cuh · ibgda_can_coalesce_warp_pe / ibgda_rma_thread](https://github.com/NVIDIA/nvshmem/blob/213046a97553aec744ec41caa7b1eb77dfba806b/src/include/non_abi/device/pt-to-pt/ibgda_device.cuh)
+- Use in training: For in-kernel atomics and global counter updates, use warp aggregation then one leader call (warp-aggregated atomics)
+- Pitfalls: No merging when the active mask is not the full warp (beware of calls after a branch)
 
 ```
 __match_all_sync(amask, pe, &pred_same_pe);

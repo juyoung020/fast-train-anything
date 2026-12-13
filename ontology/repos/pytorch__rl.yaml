@@ -4,12 +4,12 @@ commit: e53e12fc4f207b2b478d94f8f7bc019b87fb9ba7
 analyzed: 2026-12-12
 domains: [rl-system, rl-algorithm, ml-framework]
 relevance: core
-summary: PyTorch 공식 RL 라이브러리(TorchRL). ParallelEnv 는 공유 메모리 TensorDict 버퍼 + 공유 바이트 플래그 스핀 대기로 프로세스 동기화의 시스템 콜을 없애고 워커 수만큼 부모 torch 스레드를 줄인다. 우선순위 리플레이용 C++/CUDA 세그먼트 트리, conv1d 로 계산하는 벡터화 GAE 를 제공한다.
+summary: PyTorch's official RL library (TorchRL). ParallelEnv removes the system calls of process synchronization with shared-memory TensorDict buffers + shared byte-flag spin-waiting and reduces parent torch threads by the number of workers. Provides a C++/CUDA segment tree for prioritized replay and vectorized GAE computed with conv1d.
 speed_claims: []
 techniques:
   - id: shm-flag-spin-wait
     new: false
-    name: 워커 완료 신호를 mp.Event 대신 공유 메모리 바이트 플래그 스핀 폴링으로(시스템 콜 제거), 65536 회마다 타임아웃·생존 검사
+    name: Signal worker completion by spin-polling a shared-memory byte flag instead of mp.Event (removing system calls), with a timeout and liveness check every 65536 iterations
     category: thread-sync-reduction
     bottlenecks: [host-sync, lock-contention, tail-latency]
     evidence:
@@ -22,12 +22,12 @@ techniques:
       if (n_spins & 0xFFFF) == 0:  # every 65536 spins (~1ms on modern CPUs)
     effect: null
     pitfalls:
-      - 스핀은 부모 코어 하나를 계속 점유 — 코어가 부족한 머신에서는 워커와 경쟁
-      - 파이프 경로(버퍼 없음)는 여전히 mp.Event/pipe 사용
-    training_use: 스텝당 μs 단위인 가벼운 env 를 다중 프로세스로 돌릴 때 동기화 지연이 지배하면 공유 플래그 스핀으로 바꾼다
+      - The spin continuously occupies one parent core - it competes with workers on machines short of cores
+      - The pipe path (no buffers) still uses mp.Event/pipe
+    training_use: When running lightweight envs with microsecond-scale steps across multiple processes, switch to a shared-flag spin if synchronization latency dominates
   - id: thread-oversubscription-guard
     new: false
-    name: 부모 프로세스 torch 스레드 수를 (전체 - 워커 수)로, 워커는 num_sub_threads(기본 1)로 제한해 과다 구독 방지
+    name: Limit parent-process torch threads to (total - worker count) and workers to num_sub_threads (default 1) to prevent oversubscription
     category: thread-sync-reduction
     bottlenecks: [thread-oversubscription, cache-miss]
     evidence:
@@ -39,26 +39,26 @@ techniques:
           torch.set_num_threads(self.num_threads)
     effect: null
     pitfalls:
-      - 종료 시 initial_num_threads 로 되돌림
-    training_use: N 개 env 프로세스 × 각 프로세스 기본 intra-op 스레드 = 코어 수² 과다 구독을 막는다
+      - On shutdown it reverts to initial_num_threads
+    training_use: Prevents the oversubscription of N env processes x default intra-op threads per process = cores squared
   - id: shared-memory-index-passing
     new: false
-    name: 워커와 부모가 공유 메모리 TensorDict 버퍼를 공유하고 파이프로는 명령만
+    name: Workers and parent share shared-memory TensorDict buffers and use pipes only for commands
     category: data-pipeline
     bottlenecks: [serialization, memory-roundtrip]
     evidence:
       - path: torchrl/envs/batched_envs.py
-        symbol: _run_worker_pipe_shared_mem, shared_memory=True (기본), non_blocking 장치 이동
+        symbol: _run_worker_pipe_shared_mem, shared_memory=True (default), non_blocking device transfer
     excerpt: |
       if self._use_buffers and not self._metadata_from_workers:
           func = _run_worker_pipe_shared_mem
     effect: null
     pitfalls:
-      - 워커가 메타데이터를 보고하는 경우 처음엔 파이프로 시작해 버퍼 할당 후 전환
-    training_use: 관측 pickle 대신 공유 텐서 버퍼에 쓰기
+      - If workers report metadata, start with pipes and switch after allocating buffers
+    training_use: Write into shared tensor buffers instead of pickling observations
   - id: conv1d-gae
     new: false
-    name: γλ 기하급수 필터를 만들어 TD 오차 시퀀스에 conv1d 로 GAE 계산(궤적 분할·패딩, 임계값 아래 항 절단)
+    name: Build a gamma-lambda geometric filter and compute GAE on the TD-error sequence with conv1d (trajectory splitting and padding, truncating terms below a threshold)
     category: vectorization
     bottlenecks: [python-overhead, launch-overhead]
     evidence:
@@ -73,19 +73,19 @@ techniques:
       advantage = _custom_conv1d(td0_flat.unsqueeze(1), gammalmbdas)
     effect: null
     pitfalls:
-      - 연산량 O(T·필터 길이) — 긴 지평선·γλ≈1 이면 순차 스캔 커널(PufferLib·rl_games)이 더 쌈(추정)
-      - done 으로 궤적을 잘라 패딩하므로 마스크 인덱싱(advantage[mask]) 단계에서 동기화 가능
-    training_use: 커스텀 커널 없이 PyTorch 기본 연산만으로 GAE 루프를 없앨 때
+      - Compute is O(T x filter length) - for long horizons or gamma-lambda near 1, sequential scan kernels (PufferLib, rl_games) are cheaper (inferred)
+      - Trajectories are cut and padded by done, so a synchronization can occur at the mask-indexing step (advantage[mask])
+    training_use: When removing the GAE loop using only PyTorch base ops without a custom kernel
   - id: gpu-segment-tree-per
     new: false
-    name: 우선순위 리플레이 합/최소 세그먼트 트리를 CUDA 로 — 질의·하한 탐색은 질의당 스레드, 갱신은 레벨별 커널
+    name: Prioritized-replay sum/min segment trees in CUDA - queries and lower-bound search with one thread per query, updates with a per-level kernel
     category: data-pipeline
     bottlenecks: [pcie-transfer, host-sync]
     evidence:
       - path: torchrl/csrc/cuda_segment_tree.cu
         symbol: QueryKernel, ScanLowerBoundKernel, RecomputeTree (RecomputeLevelKernel per level), SetLeavesKernel
       - path: torchrl/csrc/segment_tree.h
-        symbol: CPU 구현
+        symbol: CPU implementation
     excerpt: |
       int64_t index = 1;
       while (index < capacity) {
@@ -95,15 +95,15 @@ techniques:
       out[i] = index ^ capacity;
     effect: null
     pitfalls:
-      - SetLeavesKernel 은 단일 스레드 순차 루프(중복 인덱스 순서 보장용), RecomputeTree 는 갱신 개수와 무관하게 트리 전체를 log₂(capacity) 회 커널로 재계산 — 갱신이 적으면 경로만 갱신하는 편이 쌈(추정)
-    training_use: 우선순위 샘플링을 GPU 에 두어 리플레이 샘플·우선순위 갱신의 CPU 왕복 제거
+      - SetLeavesKernel is a single-thread sequential loop (to guarantee duplicate-index order), and RecomputeTree recomputes the whole tree with log2(capacity) kernels regardless of update count - updating only the path is cheaper when updates are few (inferred)
+    training_use: Keep prioritized sampling on the GPU to remove CPU round trips for replay sampling and priority updates
 verification:
   - kind: unit
     path: test/
-    desc: 대규모 pytest 스위트(환경·수집기·리플레이·목적함수)
+    desc: A large pytest suite (environments, collectors, replay, objectives)
 benchmark_method:
-  - "benchmarks/ 디렉터리의 pytest-benchmark 기반 측정(수집기·리플레이 버퍼)"
+  - "pytest-benchmark-based measurements in the benchmarks/ directory (collectors, replay buffers)"
 anti_patterns:
-  - desc: mp.Event 기반 대기는 매 스텝 futex 시스템 콜 — 공유 플래그 스핀으로 교체했다는 주석
+  - desc: A comment says mp.Event-based waiting costs a futex system call every step - replaced with a shared-flag spin
     evidence: torchrl/envs/batched_envs.py
 notes: []

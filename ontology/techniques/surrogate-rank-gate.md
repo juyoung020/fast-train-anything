@@ -1,16 +1,18 @@
-# 2차 대리모델 + Kendall τ 검사로 실제 평가 수 줄이기(lq-CMA-ES) (`surrogate-rank-gate`)
+# Quadratic surrogate + Kendall τ test to cut true evaluations (lq-CMA-ES) (`surrogate-rank-gate`)
 
-- 분류: `surrogate-optimization`
-- 병목: `sample-efficiency`, `wallclock-eval-cost`
-- 사용 저장소: 1개
+- Category: `surrogate-optimization`
+- Bottleneck: `sample-efficiency`, `wallclock-eval-cost`
+- Repositories: 1
 
-## 사례
+Also known as: Quadratic surrogate + Kendall τ check to reduce real evaluations (lq-CMA-ES)
+
+## Cases
 
 ### [CMA-ES/pycma](../../analyses/CMA-ES__pycma.md)
 
-- 근거: [cma/fitness_models.py · SurrogatePopulation, SurrogatePopulationSettings](https://github.com/CMA-ES/pycma/blob/55da5265bf4ebb381a686619aa2cc58d65f08c52/cma/fitness_models.py)
-- 학습에 쓰는 법: 한 번 평가가 학습 1회인 HPO 에서, 인구 일부만 실제로 학습하고 나머지는 2차 회귀 모델로 순위를 매기되 순위 상관으로 신뢰를 검증한다.
-- 함정: 모델 순위와 실제 순위의 τ 가 0.85 미만이면 더 많은 점을 실제로 평가한다 — 대리모델을 믿는 정도를 데이터로 결정
+- Evidence: [cma/fitness_models.py · SurrogatePopulation, SurrogatePopulationSettings](https://github.com/CMA-ES/pycma/blob/55da5265bf4ebb381a686619aa2cc58d65f08c52/cma/fitness_models.py)
+- Use in training: In HPO where one evaluation is one training run, train only part of the population for real and rank the rest with a quadratic regression model, validating trust via rank correlation.
+- Pitfalls: If τ between model ranking and true ranking is below 0.85, evaluate more points for real - data decides how much to trust the surrogate
 
 ```
 tau_truth_threshold = 0.85  # tau between model and ground truth

@@ -4,12 +4,12 @@ commit: 2568760ffc9394ddaa7a71f0c39930e780cf2dca
 analyzed: 2026-12-12
 domains: [profiling, cpu-simd]
 relevance: core
-summary: 인텔 CPU용 perf 기반 도구 모음(Andi Kleen). toplev는 Top-down Microarchitecture Analysis(TMA)를 세대별 비율 파일(spr_server_ratios.py 등)로 계산해 파이프라인 슬롯을 Frontend/Bad Speculation/Backend(Memory·Core)/Retiring 계층으로 나누고, 병목 가지만 자동 재측정(drilldown)한다.
+summary: perf-based tool collection for Intel CPUs (Andi Kleen). toplev computes Top-down Microarchitecture Analysis (TMA) from per-generation ratio files (spr_server_ratios.py etc.), splitting pipeline slots into a Frontend / Bad Speculation / Backend (Memory, Core) / Retiring hierarchy, and automatically re-measures only bottleneck branches (drilldown).
 speed_claims: []
 techniques:
   - id: topdown-microarch-analysis
     new: false
-    name: 파이프라인 슬롯을 Frontend·Bad Speculation·Backend(Memory/Core)·Retiring으로 계층 분해해 병목 가지를 따라 내려감
+    name: Hierarchically decompose pipeline slots into Frontend, Bad Speculation, Backend (Memory/Core), Retiring and descend the bottleneck branch
     category: diagnose
     bottlenecks: [cache-miss, memory-bandwidth, instruction-throughput, branch-divergence]
     evidence:
@@ -26,27 +26,27 @@ techniques:
               self.thresh = (self.val > 0.2)
     effect: null
     pitfalls:
-      - 비율 파일은 CPU 세대마다 다름(SPR·ICX·ADL P/E 코어 별도) — 하이브리드 CPU에선 코어 종류 이동 금지
-      - 각 노드에 임계값(예 Backend > 0.2)이 있어 넘는 가지만 '병목'으로 강조
-    training_use: CPU 환경 시뮬이 느릴 때 Memory_Bound→DRAM_Bound면 데이터 배치(SoA·압축), Core_Bound→Ports면 의존성 사슬·벡터화, Bad_Speculation이면 분기 제거
+      - Ratio files differ per CPU generation (separate for SPR, ICX, ADL P/E cores); on hybrid CPUs avoid migrating across core types
+      - Each node has a threshold (e.g. Backend > 0.2); only branches exceeding it are highlighted as 'bottleneck'
+    training_use: When a CPU env sim is slow - Memory_Bound->DRAM_Bound means data layout (SoA, compression), Core_Bound->Ports means dependency chains/vectorization, Bad_Speculation means remove branches
   - id: counter-multiplex-vs-rerun
     new: false
-    name: 카운터가 모자라면 그룹을 쪼개 다중화(오차 감수)하거나, 재현 가능한 작업이면 다중화 없이 여러 번 재실행
+    name: When counters are short, split groups and multiplex (accepting error), or for reproducible workloads rerun multiple times without multiplexing
     category: measurement
     bottlenecks: [measurement-error]
     evidence:
       - path: toplev.py
         symbol: execute_no_multiplex, split_groups, --no-multiplex
     excerpt: |
-      # 다중화는 정상 상태가 아닌 작업에서 측정 오차를 냄
-      # 재현성 높은 커널이면 --no-multiplex: 모든 데이터가 모일 때까지 작업을 반복 실행
+      # multiplexing introduces measurement error on non-steady-state workloads
+      # for highly reproducible kernels --no-multiplex reruns the workload until all data is collected
     effect: null
     pitfalls:
-      - 상위 레벨일수록 다중화로 덜 정확, 같은 일을 반복하는 프로그램에서 가장 잘 맞음
-    training_use: 학습 스텝처럼 반복적인 작업은 고정 시드 스텝 N개를 여러 번 돌려 다중화 없이 카운터 수집
+      - Higher levels are less accurate due to multiplexing; works best for programs that repeat the same work
+    training_use: For repetitive work like training steps, run N fixed-seed steps several times to collect counters without multiplexing
   - id: perf-event-counter-groups
     new: false
-    name: 이벤트를 하드웨어 카운터 수에 맞춘 그룹으로 묶어 동시 측정(비율 정확도 확보)
+    name: Group events to fit the number of hardware counters and measure simultaneously (accurate ratios)
     category: diagnose
     bottlenecks: [measurement-error]
     evidence:
@@ -54,15 +54,15 @@ techniques:
         symbol: split_groups
     effect: null
     pitfalls: []
-    training_use: 비율 지표(IPC, 미스율)는 분자·분모 이벤트를 같은 그룹에서 재야 한다
+    training_use: Ratio metrics (IPC, miss rate) must measure numerator and denominator events in the same group
 verification:
   - kind: unit
     path: tl-tester
-    desc: toplev 회귀 테스트 스크립트
+    desc: toplev regression test scripts
 benchmark_method:
-  - perf stat 기반, --interval로 시간대별, --drilldown으로 병목 노드만 재측정
+  - Based on perf stat; --interval for time series, --drilldown to re-measure only bottleneck nodes
 anti_patterns:
-  - desc: 정상 상태가 아닌 작업에 다중화 카운터를 쓰고 비율을 신뢰
+  - desc: Uses multiplexed counters on non-steady-state workloads and trusts the ratios
     evidence: toplev.py
 notes:
-  - AMD·ARM은 범위 밖(인텔 전용 이벤트 사전 jevents)
+  - AMD and ARM out of scope (Intel-only event dictionary jevents)

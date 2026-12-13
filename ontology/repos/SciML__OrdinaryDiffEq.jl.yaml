@@ -4,12 +4,12 @@ commit: fff26e8ae9f8e659f7bd40fe3898d585eac84afb
 analyzed: 2026-12-12
 domains: [ode-dae, sciml-pinn]
 relevance: core
-summary: Julia ODE/DAE 솔버 모음(수십 개 하위 패키지). 강성 자동 감지로 양해/음해 솔버를 전환하는 기본 알고리즘, Jacobian·W 행렬 재사용 휴리스틱, PI/PID 스텝 제어, SIMD로 RK 단계 두 개를 묶는 SIMDRK, PR마다 AirspeedVelocity 벤치를 돌린다.
+summary: Julia ODE/DAE solver collection (dozens of sub-packages). The default algorithm switches between explicit/implicit solvers with automatic stiffness detection, Jacobian/W-matrix reuse heuristics, PI/PID step control, SIMDRK that packs two RK stages into SIMD, and AirspeedVelocity benchmarks run on every PR.
 speed_claims: []
 techniques:
   - id: auto-stiffness-switching
     new: false
-    name: 고유값 추정으로 강성 감지해 양해↔음해 솔버 자동 전환(연속 횟수 히스테리시스)
+    name: Detect stiffness by eigenvalue estimate and automatically switch between explicit and implicit solvers (hysteresis on consecutive counts)
     category: integrator-solver
     bottlenecks: [iteration-count, algorithmic-complexity]
     evidence:
@@ -17,16 +17,16 @@ techniques:
         symbol: is_stiff, default_autoswitch, stiffchoice, nonstiffchoice
     excerpt: |
       stiffness = abs(eigen_est * dt / STABILITY_SIZES[nonstiffchoice(reltol)])
-      bool = !(stiffness <= os * tol)   # NaN이면 강성으로 간주
-      # stiffchoice: len>500 → KrylovFBDF, len>50 → FBDF, 작은 계·저허용오차 → Rodas5P, 그 외 Rosenbrock23
+      bool = !(stiffness <= os * tol)   # treat NaN as stiff
+      # stiffchoice: len>500 -> KrylovFBDF, len>50 -> FBDF, small system/low tolerance -> Rodas5P, otherwise Rosenbrock23
     effect: null
     pitfalls:
-      - 비매끄러운 RHS는 고유값 추정이 0/0 NaN — NaN-safe 비교로 강성 쪽으로 보냄
-      - 연속 판정 횟수로 전환해 진동(왕복 전환) 방지
-    training_use: 시뮬 상태가 접촉·고강성 구간에 들어갈 때만 음해 적분으로 바꿔 평균 스텝 비용을 낮춘다
+      - For a non-smooth RHS the eigenvalue estimate is 0/0 NaN - sent to the stiff side with a NaN-safe comparison
+      - Switch by consecutive judgment counts to prevent oscillation (back-and-forth switching)
+    training_use: Switch to implicit integration only when the sim state enters contact or high-stiffness regions to lower average step cost
   - id: jacobian-reuse-heuristic
     new: false
-    name: Jacobian·W 행렬 재계산을 γdt 변화율·수렴 실패·나이로만 결정
+    name: Decide Jacobian and W-matrix recomputation only by γdt change rate, convergence failure and age
     category: linear-algebra
     bottlenecks: [algorithmic-complexity, wallclock-eval-cost]
     evidence:
@@ -36,15 +36,15 @@ techniques:
       smallstepchange = abs(iγdt / W_iγdt - 1) <= get_new_W_γdt_cutoff(nlsolver)
       jbad = nlsolver.status === TryAgain && smallstepchange
       wbad = (!smallstepchange) || (isfs && errorfail) || nlsolver.status === Divergence
-      # Rosenbrock: |dtgamma/last_dtgamma - 1| > jac_reuse_gamma_tol(0.03) 또는 max_jac_age 초과 시 재계산
+      # Rosenbrock: recompute when |dtgamma/last_dtgamma - 1| > jac_reuse_gamma_tol(0.03) or max_jac_age is exceeded
     effect: null
     pitfalls:
-      - 선형 계는 J 불변이라 W만 O(n²) 재이동, 비적응 모드는 매 스텝 재분해
-      - DAE는 dF/du, dF/d(du) 분리로 cj 바뀌어도 J 재계산 없이 W만
-    training_use: 음해 적분 시뮬에서 매 스텝 Jacobian 분해를 피하고 dt 변화가 클 때만 재분해
+      - For linear systems J is unchanged so only W is re-shifted at O(n²), non-adaptive mode refactors every step
+      - DAE separates dF/du and dF/d(du), so only W is recomputed without recomputing J even if cj changes
+    training_use: In implicit-integration sims, avoid Jacobian factorization every step and refactor only when dt changes a lot
   - id: pi-step-controller
     new: false
-    name: PI/PID 스텝 크기 제어(직전 오차 기억, 차수로 지수 스케일)
+    name: PI/PID step-size control (remembering the previous error, scaling the exponent by order)
     category: convergence-control
     bottlenecks: [iteration-count]
     evidence:
@@ -53,11 +53,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - 솔버별 beta1/beta2 기본값이 다르므로(DEFAULTBETA1S) 솔버 교체 시 같이 바꿔야
-    training_use: 적응 적분 시뮬에서 거부 스텝을 줄여 롤아웃 꼬리 지연을 줄인다
+      - beta1/beta2 defaults differ per solver (DEFAULTBETA1S), so change them together when swapping solvers
+    training_use: In adaptive-integration sims, reduce rejected steps to reduce rollout tail latency
   - id: simd-stage-pairing
     new: false
-    name: 서로 독립인 RK 단계 두 개를 SIMD 벡터 하나로 묶어 RHS 동시 평가
+    name: Pack two independent RK stages into one SIMD vector to evaluate the RHS simultaneously
     category: vectorization
     bottlenecks: [algorithmic-complexity]
     evidence:
@@ -68,12 +68,12 @@ techniques:
       # c_$(x)_$(x+1) = Vec(c_$(x), c_$(x+1)); k_$(x)_$(x+1) = f(uprev + dt*(...), p, t + c*dt)
     effect: null
     pitfalls:
-      - RHS가 SIMD 원소형을 받도록 일반화돼야 함(타입 해적질로 ODEFunction 호출 확장)
-      - 단계 의존성이 쌍 단위로 독립인 전용 테이블(MER5v2·MER6v2·RK6v4)이 필요
-    training_use: 작은 상태 시뮬에서 RK 단계 병렬성을 SIMD 레인으로 써 개체당 지연을 줄인다
+      - The RHS must be generalized to accept SIMD element types (ODEFunction call extended via type piracy)
+      - Needs dedicated tables where stage dependencies are independent in pairs (MER5v2, MER6v2, RK6v4)
+    training_use: In small-state sims, use RK-stage parallelism as SIMD lanes to reduce per-entity latency
   - id: fsal-reuse
     new: false
-    name: FSAL(마지막 단계 f를 다음 스텝 첫 단계로 재사용)
+    name: FSAL (reuse the last stage's f as the next step's first stage)
     category: algo-selection
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -83,10 +83,10 @@ techniques:
       integrator.fsalfirst = integrator.f(integrator.uprev, integrator.p, integrator.t) # Pre-start fsal
     effect: null
     pitfalls: []
-    training_use: Tsit5/DP5 류 적분기로 스텝당 RHS 호출 1회 절약
+    training_use: Saves one RHS call per step with Tsit5/DP5-type integrators
   - id: fused-broadcast-muladd
     new: false
-    name: "@muladd + @.. 융합 브로드캐스트로 단계 갱신 한 루프·FMA"
+    name: "@muladd + @.. fused broadcast for stage updates in one loop with FMA"
     category: precision
     bottlenecks: [memory-roundtrip]
     evidence:
@@ -96,10 +96,10 @@ techniques:
       @.. broadcast = false tmp = uprev + dt * (a41 * k1 + a42 * k2 + a43 * k3)
     effect: null
     pitfalls: []
-    training_use: 상태 갱신을 임시 배열 없이 한 루프로 융합
+    training_use: Fuse state updates into one loop without temporary arrays
   - id: ci-perf-gate
     new: false
-    name: PR마다 AirspeedVelocity로 벤치 비교 요약
+    name: Benchmark comparison summary with AirspeedVelocity on every PR
     category: measurement
     bottlenecks: [measurement-error]
     evidence:
@@ -110,19 +110,19 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - ubuntu-latest 공용 러너라 잡음이 큼(고정 HW 아님)
-    training_use: 시뮬·학습 스텝 벤치 묶음을 PR마다 기준 커밋과 비교
+      - ubuntu-latest shared runner so noise is large (not fixed hardware)
+    training_use: Compare the sim and training-step benchmark suite against the base commit on every PR
 verification:
   - kind: unit
     path: lib/*/test
-    desc: 하위 패키지별 테스트, DiffEqDevTools로 수렴 차수 검사
+    desc: Per-sub-package tests, convergence-order checks with DiffEqDevTools
   - kind: convergence-order
     path: lib/DiffEqDevTools/src/benchmark.jl
-    desc: 작업-정밀도(work-precision) 다이어그램 도구
+    desc: Work-precision diagram tool
 benchmark_method:
-  - BenchmarkTools SUITE(Lotka-Volterra·Pleiades 등 비강성/강성 문제) + PR별 AirspeedVelocity 비교(Julia 1·lts 매트릭스)
+  - BenchmarkTools SUITE (non-stiff/stiff problems such as Lotka-Volterra and Pleiades) + per-PR AirspeedVelocity comparison (Julia 1 and lts matrix)
 anti_patterns:
-  - desc: 강성 판정이 NaN일 때 비교식이 false가 돼 양해 솔버에 갇히던 문제(주석으로 남은 수정)
+  - desc: A problem where the comparison became false when the stiffness judgment was NaN, trapping it in the explicit solver (fix left in a comment)
     evidence: lib/OrdinaryDiffEqDefault/src/default_alg.jl
 notes:
-  - 추정: 공식 속도 수치는 SciMLBenchmarks 별도 저장소에 있음
+  - Inferred - official speed figures are in the separate SciMLBenchmarks repo

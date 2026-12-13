@@ -4,32 +4,32 @@ commit: 5faca681ba50fd6ac5fc7e99db6b885cdd0add2b
 analyzed: 2026-12-12
 domains: [distributed-training, gpu-kernels, ml-compiler, llm-inference]
 relevance: core
-summary: ByteDance Seed 의 분산 GPU 컴파일러(Triton 3.7 플러그인, TileLink MLSys25)와 커널 묶음. 타일 단위 wait/notify/consume_token 원시연산과 NVSHMEM 장치 함수를 Triton 에 열어 AG+GEMM·GEMM+RS·EP all-to-all·분산 flash-decode 를 파이썬으로 겹치기 커널로 작성. FlashComm(EP 통신, MXFP8 융합 dispatch, 고정 버퍼 청크 EP)·MegaTritonKernel 포함.
+summary: ByteDance Seed's distributed GPU compiler (Triton 3.7 plugin, TileLink MLSys25) and kernel collection. Exposes tile-level wait/notify/consume_token primitives and NVSHMEM device functions to Triton so AG+GEMM, GEMM+RS, EP all-to-all and distributed flash-decode can be written as overlapping kernels in Python. Includes FlashComm (EP comm, fused MXFP8 dispatch, fixed-buffer chunked EP) and MegaTritonKernel.
 speed_claims:
   - quote: "qwen-32b | 49.69 | 10.80 | 9.18 | 7.41"
     source: docs/getting-started/megakernel/megakernel.md
     hardware: 8x H800 (TP=8)
     precision: bf16
-    scale: "batch 1, ctx 512, 단일 디코드 스텝"
-    step_definition: "디코드 1 토큰 지연(ms)"
+    scale: "batch 1, ctx 512, single decode step"
+    step_definition: "Decode latency per token (ms)"
     value: 7.41
     unit: ms
     normalized: null
-    caveats: ["torch+cudagraph 10.80ms 대비 1.46배"]
+    caveats: ["1.46x vs torch+cudagraph 10.80ms"]
   - quote: "Sending packed MXFP8 rows (7,424 bytes/row vs. 14,336 bytes/row in BF16) halves remote NVLink traffic"
     source: docs/flashcomm/index.rst
     hardware: 4x SM90 / SM100 NVLink
     precision: mixed
     scale: "M=4096, H=7168, 256 experts, topk=8"
-    step_definition: "EP dispatch 1회"
+    step_definition: "One EP dispatch"
     value: 0.52
-    unit: "바이트 비율(BF16=1)"
+    unit: "Byte ratio (BF16=1)"
     normalized: null
     caveats: []
 techniques:
   - id: tile-centric-comm-primitives
     new: false
-    name: 타일 단위 wait/consume_token/notify 를 컴파일러 원시연산으로(통신 의존을 데이터 의존으로 표현)
+    name: Tile-level wait/consume_token/notify as compiler primitives (express communication dependencies as data dependencies)
     category: communication-overlap
     bottlenecks: [communication, developer-time]
     evidence:
@@ -45,12 +45,12 @@ techniques:
       accumulator = tl.dot(a, b.T, accumulator)
     effect: null
     pitfalls:
-      - "consume_token 으로 적재 포인터에 토큰을 묶어야 컴파일러가 wait 보다 load 를 앞당기지 않는다"
-      - "타일이 걸치는 랭크 범위(rank_beg..rank_end) 플래그를 모두 기다려야 함"
-    training_use: Triton 으로 쓴 GEMM 에 몇 줄만 추가해 all-gather 도착 신호를 타일별로 기다리는 겹치기 커널을 만든다.
+      - "Token must be bound to the load pointer via consume_token so the compiler does not hoist the load above the wait"
+      - "Must wait on flags for every rank range a tile spans (rank_beg..rank_end)"
+    training_use: Add a few lines to a Triton GEMM to build an overlapping kernel that waits for per-tile all-gather arrival signals.
   - id: comm-fused-tile-scheduler-local-first
     new: false
-    name: AG+GEMM 타일 swizzle(내 랭크·노드 조각부터)
+    name: AG+GEMM tile swizzle (starting from own rank/node shards)
     category: communication-overlap
     bottlenecks: [communication, gpu-idle]
     evidence:
@@ -59,22 +59,22 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: Flux 의 CUTLASS 판과 같은 아이디어를 Triton 에서.
+    training_use: Same idea as Flux's CUTLASS version, in Triton.
   - id: low-precision-communication
     new: false
-    name: EP dispatch 커널 안에서 BF16→MXFP8(32원소 블록, UE8M0 스케일) 양자화해 전송
+    name: Quantize BF16->MXFP8 (32-element blocks, UE8M0 scales) inside the EP dispatch kernel before sending
     category: communication-overlap
     bottlenecks: [network-bandwidth, communication]
     evidence:
       - path: docs/flashcomm/index.rst
         symbol: dispatch_mxfp8_intranode
     excerpt: null
-    effect: {claim: "행당 14,336→7,424 바이트, 원격 NVLink 트래픽 절반, 양자화는 NVLink 전송 뒤에 숨김", source: docs/flashcomm/index.rst, conditions: "H=7168, 8 SM"}
-    pitfalls: ["융합 판과 사전 양자화 판을 비트 단위로 대조 검사"]
-    training_use: MoE 학습의 dispatch 페이로드를 FP8 로 줄이되 별도 양자화 커널 없이 통신 커널에 융합.
+    effect: {claim: "14,336->7,424 bytes per row, half the remote NVLink traffic, quantization hidden behind NVLink transfer", source: docs/flashcomm/index.rst, conditions: "H=7168, 8 SM"}
+    pitfalls: ["Check fused and pre-quantized versions bit-for-bit against each other"]
+    training_use: Shrink MoE training dispatch payloads to FP8 by fusing into the comm kernel without a separate quantization kernel.
   - id: fixed-buffer-chunked-ep
     new: false
-    name: 고정 용량 대칭 버퍼 위에서 EP dispatch/combine 을 청크로 나눠 실행(최악 라우팅 불균형에 메모리 비례 안 함)
+    name: Run EP dispatch/combine in chunks over a fixed-capacity symmetric buffer (memory does not scale with worst-case routing imbalance)
     category: memory-saving
     bottlenecks: [memory-capacity, load-imbalance]
     evidence:
@@ -86,23 +86,23 @@ techniques:
       for step_layout in ep.prepare_chunk_layouts(topk_indices, offsets, plan):
           recv_step, w_step, step_layout = ep.dispatch(x_bf16, topk_indices, topk_weights, step_layout)
     effect: null
-    pitfalls: ["청크 수만큼 동기 단계가 늘어남 — 버퍼를 너무 작게 잡으면 지연 증가"]
-    training_use: MoE 학습 초반 라우팅 쏠림으로 EP 수신 버퍼가 폭증해 OOM 나는 것을 막는다.
+    pitfalls: ["Sync stages grow with chunk count - too small a buffer increases latency"]
+    training_use: Prevents OOM from EP receive buffers exploding due to routing skew early in MoE training.
   - id: persistent-megakernel-taskgraph
     new: false
-    name: 모델 전체 디코드 스텝을 하나의 지속 Triton 커널로(MegaTritonKernel)
+    name: Whole-model decode step as one persistent Triton kernel (MegaTritonKernel)
     category: kernel-structure
     bottlenecks: [launch-overhead, gpu-idle]
     evidence:
       - path: docs/getting-started/megakernel/megakernel.md
         symbol: mega_triton_kernel
     excerpt: null
-    effect: {claim: "Qwen3-8B TP8 H800 디코드 5.49ms(cudagraph)→3.33ms", source: docs/getting-started/megakernel/megakernel.md, conditions: "batch 1, ctx 512"}
+    effect: {claim: "Qwen3-8B TP8 H800 decode 5.49ms (cudagraph) -> 3.33ms", source: docs/getting-started/megakernel/megakernel.md, conditions: "batch 1, ctx 512"}
     pitfalls: []
-    training_use: RL 롤아웃의 작은 배치 디코드에서 커널 경계 거품을 없앤다.
+    training_use: Removes kernel-boundary bubbles in small-batch decode of RL rollouts.
   - id: alpha-beta-cost-model-select
     new: false
-    name: NIC 속도(sysfs)·NVLink 유무로 통신 시간 추정해 겹치기 분할 선택
+    name: Estimate comm time from NIC speed (sysfs) and NVLink presence to choose the overlap split
     category: communication-overlap
     bottlenecks: [communication]
     evidence:
@@ -112,18 +112,18 @@ techniques:
         symbol: gemm perf model
     excerpt: null
     effect: null
-    pitfalls: ["/sys/class/net/*/speed 를 못 읽으면 0 반환 — 경고만"]
-    training_use: 통신·GEMM 시간 모델로 겹치기 청크 크기·SM 분할을 정한다.
+    pitfalls: ["Returns 0 if /sys/class/net/*/speed is unreadable - warning only"]
+    training_use: Choose overlap chunk size and SM split from a comm/GEMM time model.
 verification:
   - kind: bit-determinism
     path: docs/flashcomm/index.rst
-    desc: EP dispatch/combine 을 PyTorch 기준과 비트 동일 검사
+    desc: Checks EP dispatch/combine bit-exact against a PyTorch reference
   - kind: reference-parity
     path: python/triton_dist/test/nvidia/
-    desc: 커널별 torch 기준 비교 테스트
+    desc: Per-kernel comparison tests against torch reference
 benchmark_method:
-  - "4-GPU NVLink 에서 레이아웃 생성·dispatch·combine 을 따로 재고 NVLink·HBM 대역폭으로 분해(flashcomm 표)"
+  - "On 4-GPU NVLink, time layout generation, dispatch and combine separately and break down by NVLink/HBM bandwidth (flashcomm table)"
 anti_patterns: []
 notes:
-  - "논문: TileLink (MLSys 2025). LittleKernel(Python→C++/HIP DSL, SM90/SM100/GFX950)도 포함"
-  - "Intra-Kernel Profiler(docs/getting-started/profiler) 로 커널 안 구간 시간 측정"
+  - "Paper: TileLink (MLSys 2025). Also includes LittleKernel (Python->C++/HIP DSL, SM90/SM100/GFX950)"
+  - "Measure intra-kernel section times with the Intra-Kernel Profiler (docs/getting-started/profiler)"

@@ -1,28 +1,28 @@
-# PrecompileTools 로 bode/step/feedback/minreal 등 대표 호출 사전 컴파일 (`precompile-workload`)
+# Precompile representative calls (bode/step/feedback/minreal etc.) with PrecompileTools (`precompile-workload`)
 
-- 분류: `jit-compilation`
-- 병목: `developer-time`, `measurement-error`, `recompilation`
-- 사용 저장소: 9개
+- Category: `jit-compilation`
+- Bottleneck: `developer-time`, `measurement-error`, `recompilation`
+- Repositories: 9
 
-다른 이름: PrecompileTools 로 대표 워크로드를 미리 컴파일해 첫 호출 지연(TTFX) 감소 / PrecompileTools 작업 부하로 첫 호출 지연(TTFX) 감소 / PrecompileTools 작업부하 + eval_expression 으로 생성 함수까지 사전 컴파일 / PrecompileTools 작업부하로 첫 호출 지연 단축 / PrecompileTools 작업부하로 첫 호출 컴파일 지연 줄이기 / max-autotune 컴파일 모델을 실행 간 재사용, 첫 실행은 가짜 라벨로 컴파일 워밍업 / 대표 폐루프 시뮬레이션·트림·선형화 워크로드를 PrecompileTools로 패키지 이미지에 사전 컴파일 / 비강성(Tsit5)·강성(Rodas5P, Robertson) 대표 풀이를 사전 컴파일
+Also known as: Cut first-call latency with a PrecompileTools workload / Precompile representative calls like bode/step/feedback/minreal via PrecompileTools / Precompile representative closed-loop sim, trim and linearization workloads into the package image with PrecompileTools / Precompile representative non-stiff (Tsit5) and stiff (Rodas5P, Robertson) solves / PrecompileTools workload + eval_expression to precompile even generated functions / Reduce first-call compile latency with a PrecompileTools workload / Reduce first-call latency (TTFX) by precompiling a representative workload with PrecompileTools / Reduce first-call latency (TTFX) with a PrecompileTools workload / Reuse the max-autotune compiled model across runs; first run warms up compilation with fake labels
 
-## 사례
+## Cases
 
 ### [JuliaControl/ControlSystems.jl](../../analyses/JuliaControl__ControlSystems.jl.md)
 
-- 근거: [lib/ControlSystemsBase/src/precompilation.jl · @compile_workload](https://github.com/JuliaControl/ControlSystems.jl/blob/ed87b31bf2e7cccdf66f6ba2054e574ccc0405a8/lib/ControlSystemsBase/src/precompilation.jl)
-- 학습에 쓰는 법: 첫 호출 컴파일 지연 제거.
+- Evidence: [lib/ControlSystemsBase/src/precompilation.jl · @compile_workload](https://github.com/JuliaControl/ControlSystems.jl/blob/ed87b31bf2e7cccdf66f6ba2054e574ccc0405a8/lib/ControlSystemsBase/src/precompilation.jl)
+- Use in training: Removes first-call compile latency.
 
 ### [JuliaControl/ModelPredictiveControl.jl](../../analyses/JuliaControl__ModelPredictiveControl.jl.md)
 
-- 근거: [src/precompile.jl · @compile_workload](https://github.com/JuliaControl/ModelPredictiveControl.jl/blob/6542fb7638d9ff793c30af873b38ed64c6716592/src/precompile.jl)
-- 학습에 쓰는 법: Julia 기반 학습 도구는 대표 호출을 사전 컴파일해 첫 스텝 JIT 대기를 없앤다.
+- Evidence: [src/precompile.jl · @compile_workload](https://github.com/JuliaControl/ModelPredictiveControl.jl/blob/6542fb7638d9ff793c30af873b38ed64c6716592/src/precompile.jl)
+- Use in training: Julia-based training tools precompile representative calls to remove first-step JIT waits.
 
 ### [KellerJordan/cifar10-airbench](../../analyses/KellerJordan__cifar10-airbench.md)
 
-- 근거: [airbench94_muon.py · __main__ (main('warmup', model))](https://github.com/KellerJordan/cifar10-airbench/blob/4c1b6d1e3889b037efadcfd5c0ea65b246592362/airbench94_muon.py)
-- 학습에 쓰는 법: 반복 실험(시드 스윕·HPO)에서 컴파일은 한 번만.
-- 함정: warmup 실행은 무작위 라벨 — 데이터 무관 컴파일 시간만 소모
+- Evidence: [airbench94_muon.py · __main__ (main('warmup', model))](https://github.com/KellerJordan/cifar10-airbench/blob/4c1b6d1e3889b037efadcfd5c0ea65b246592362/airbench94_muon.py)
+- Use in training: Compile only once across repeated experiments (seed sweeps, HPO).
+- Pitfalls: warmup run uses random labels — only spends data-independent compile time
 
 ```
 model.compile(mode="max-autotune")
@@ -32,15 +32,15 @@ accs = torch.tensor([main(run, model) for run in range(200)])
 
 ### [OpenSourceAWE/VortexStepMethod.jl](../../analyses/OpenSourceAWE__VortexStepMethod.jl.md)
 
-- 근거: [src/precompile.jl · @setup_workload / @compile_workload](https://github.com/OpenSourceAWE/VortexStepMethod.jl/blob/07c49672b5aac6a45081fd52daae239080a23df3/src/precompile.jl)
-- 학습에 쓰는 법: Julia/JAX 환경은 대표 입력으로 미리 컴파일해 학습 시작 지연을 없앤다.
-- 함정: 주석 - segfault 회피로 최소 작업만 사전 컴파일
+- Evidence: [src/precompile.jl · @setup_workload / @compile_workload](https://github.com/OpenSourceAWE/VortexStepMethod.jl/blob/07c49672b5aac6a45081fd52daae239080a23df3/src/precompile.jl)
+- Use in training: For Julia/JAX environments, precompile with representative inputs to remove training startup delay.
+- Pitfalls: Comment - only a minimal workload is precompiled to avoid a segfault
 
 ### [SciML/DifferentialEquations.jl](../../analyses/SciML__DifferentialEquations.jl.md)
 
-- 근거: [src/DifferentialEquations.jl · @setup_workload / @compile_workload](https://github.com/SciML/DifferentialEquations.jl/blob/315408726434ae798ed778f76f15b143adccbda5/src/DifferentialEquations.jl)
-- 학습에 쓰는 법: Julia 기반 시뮬 환경은 대표 강성/비강성 풀이를 사전 컴파일해 학습 시작 지연을 줄인다.
-- 함정: 사용자 우변 함수 타입마다 특수화는 여전히 첫 호출 때 발생
+- Evidence: [src/DifferentialEquations.jl · @setup_workload / @compile_workload](https://github.com/SciML/DifferentialEquations.jl/blob/315408726434ae798ed778f76f15b143adccbda5/src/DifferentialEquations.jl)
+- Use in training: Julia-based sim environments precompile representative stiff/non-stiff solves to reduce training startup delay.
+- Pitfalls: Specialization for each user RHS function type still happens on the first call
 
 ```
 @compile_workload begin
@@ -51,9 +51,9 @@ end
 
 ### [SciML/FiniteVolumeMethod1D.jl](../../analyses/SciML__FiniteVolumeMethod1D.jl.md)
 
-- 근거: [src/precompilation.jl · @setup_workload / @compile_workload](https://github.com/SciML/FiniteVolumeMethod1D.jl/blob/a6e46229a6f9263e4bb2fe26836c2d5106d45ec3/src/precompilation.jl)
-- 학습에 쓰는 법: JIT 언어(Julia·JAX)로 쓴 환경은 대표 입력으로 미리 컴파일/캐시해 학습 시작 지연을 줄인다.
-- 함정: 사용자 클로저 타입은 매번 달라 해당 부분은 여전히 첫 호출에 컴파일
+- Evidence: [src/precompilation.jl · @setup_workload / @compile_workload](https://github.com/SciML/FiniteVolumeMethod1D.jl/blob/a6e46229a6f9263e4bb2fe26836c2d5106d45ec3/src/precompilation.jl)
+- Use in training: For environments written in JIT languages (Julia, JAX), precompile/cache with representative inputs to cut training startup delay.
+- Pitfalls: User closure types differ every time, so that part still compiles on the first call
 
 ```
 @compile_workload begin
@@ -64,9 +64,9 @@ end
 
 ### [SciML/ModelingToolkit.jl](../../analyses/SciML__ModelingToolkit.jl.md)
 
-- 근거: [src/precompile.jl · @compile_workload](https://github.com/SciML/ModelingToolkit.jl/blob/a874c9604e6d7a5feb800c4f8a262ea8686bcff3/src/precompile.jl), [docs/src/basics/Precompilation.md · eval_expression = true, eval_module = @__MODULE__](https://github.com/SciML/ModelingToolkit.jl/blob/a874c9604e6d7a5feb800c4f8a262ea8686bcff3/docs/src/basics/Precompilation.md)
-- 학습에 쓰는 법: 학습 스크립트 시작마다 수십 초 걸리는 첫 호출 컴파일(TTFX)을 패키지 사전 컴파일로 옮겨 실험 반복 주기를 줄인다.
-- 함정: 기본값은 RuntimeGeneratedFunctions 로 world-age 문제를 피하지만 패키지 이미지에 캐시되지 않는다. 사전 컴파일하려면 eval_expression=true 로 모듈에 eval 해야 함
+- Evidence: [src/precompile.jl · @compile_workload](https://github.com/SciML/ModelingToolkit.jl/blob/a874c9604e6d7a5feb800c4f8a262ea8686bcff3/src/precompile.jl), [docs/src/basics/Precompilation.md · eval_expression = true, eval_module = @__MODULE__](https://github.com/SciML/ModelingToolkit.jl/blob/a874c9604e6d7a5feb800c4f8a262ea8686bcff3/docs/src/basics/Precompilation.md)
+- Use in training: Move first-call compilation (TTFX), which takes tens of seconds at every training-script start, into package precompilation to shorten the experiment iteration cycle.
+- Pitfalls: By default RuntimeGeneratedFunctions avoid world-age problems but are not cached in the package image. To precompile, eval into the module with eval_expression=true
 
 ```
 prob = ODEProblem(mtkcompile(sys), [x => 30.0], (0, 100), [],
@@ -75,15 +75,15 @@ prob = ODEProblem(mtkcompile(sys), [x => 30.0], (0, 100), [],
 
 ### [SciML/Optimization.jl](../../analyses/SciML__Optimization.jl.md)
 
-- 근거: [lib/OptimizationBase/src/precompilation.jl · @compile_workload](https://github.com/SciML/Optimization.jl/blob/cd8bddaba55893b48c13eef799ff6ae89c23fc61/lib/OptimizationBase/src/precompilation.jl)
-- 학습에 쓰는 법: JIT 언어 학습 코드에서 대표 작업을 패키지 사전 컴파일에 넣어 매 실행 시작 지연을 줄인다.
+- Evidence: [lib/OptimizationBase/src/precompilation.jl · @compile_workload](https://github.com/SciML/Optimization.jl/blob/cd8bddaba55893b48c13eef799ff6ae89c23fc61/lib/OptimizationBase/src/precompilation.jl)
+- Use in training: In JIT-language training code, put representative work into package precompilation to reduce startup delay on every run.
 
 ### [e271828e/Redstone.jl](../../analyses/e271828e__Redstone.jl.md)
 
-- 근거: [src/precompile.jl · workload](https://github.com/e271828e/Redstone.jl/blob/327a54d9d9a9b4efcf58b50bcd66619cdcab72ca/src/precompile.jl), [src/precompile.jl · workload_loop](https://github.com/e271828e/Redstone.jl/blob/327a54d9d9a9b4efcf58b50bcd66619cdcab72ca/src/precompile.jl)
-- 효과: claim: 신규 프로세스 첫 결과 시간 1.5 s; source: design/reports/20261210_pathsim_comparison/report.md; conditions: Apple M4, Julia 1.13.4
-- 학습에 쓰는 법: JIT 기반 시뮬레이터의 반복 실험·워커 기동 지연(TTFX)을 줄이기 위해 핵심 적분기·트림·선형화 경로를 패키지 빌드 시점에 캐싱한다.
-- 함정: 사용자 정의 컴포넌트 타입과 Dual 활성화 경로는 워크로드에 없으므로 첫 사용 시 여전히 컴파일 비용 발생
+- Evidence: [src/precompile.jl · workload](https://github.com/e271828e/Redstone.jl/blob/327a54d9d9a9b4efcf58b50bcd66619cdcab72ca/src/precompile.jl), [src/precompile.jl · workload_loop](https://github.com/e271828e/Redstone.jl/blob/327a54d9d9a9b4efcf58b50bcd66619cdcab72ca/src/precompile.jl)
+- Effect: claim: time to first result in a fresh process 1.5 s; source: design/reports/20261210_pathsim_comparison/report.md; conditions: Apple M4, Julia 1.13.4
+- Use in training: Cache core integrator/trim/linearization paths at package build to cut repeated-experiment and worker startup latency (TTFX) in JIT-based simulators.
+- Pitfalls: User-defined component types and Dual-enabled paths are not in the workload, so first use still pays compile cost
 
 ```
 @setup_workload begin

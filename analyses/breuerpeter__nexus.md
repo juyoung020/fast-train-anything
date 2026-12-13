@@ -2,21 +2,21 @@
 
 commit `69cfbf86b6f87bffa21ecb9f3b1a4f5ace5a091e` · Apache-2.0 · Python(Warp/Newton) · relevance: core
 
-## 개요
-Newton(Warp) 물리 위 비행 스택 시뮬레이터. PX4 SITL lockstep, PID, acados MPC, 샘플링 MPC, 학습 정책을 같은 틱 고리에서 돌린다. `nexus-rl/` 은 Isaac Lab을 Kit 없이 Newton 백엔드로 돌리는 쿼드콥터 GoTo PPO 과제.
+## Overview
+A flight-stack simulator on Newton (Warp) physics. PX4 SITL lockstep, PID, acados MPC, sampling MPC and learned policies run in the same tick loop. `nexus-rl/` is a quadcopter GoTo PPO task that runs Isaac Lab without Kit on the Newton backend.
 
-## 속도 주장
-| 출처 | 조건 | 값 |
+## Speed claims
+| Source | Condition | Value |
 |---|---|---|
-| docs/data/examples_bench.json (CI) | A10G, PID 예제, steady | 6.24× 실시간 |
-| docs/design/execution.md | RTX 5080, PID 1그래프 | ~19× (참고치) |
-| 같은 문서 | PX4 lockstep | ~3.7× (이전 CPU ~1.0×) |
-| 같은 문서 | acados / 학습 정책 | 1.4× / 4.8× (CPU 0.7× / 0.5×) |
-폐루프 RTF라 물리 단독 처리량이 아님. 하위 스텝 주파수 미확인.
+| docs/data/examples_bench.json (CI) | A10G, PID example, steady | 6.24× real time |
+| docs/design/execution.md | RTX 5080, PID 1 graph | ~19× (reference value) |
+| Same document | PX4 lockstep | ~3.7× (previous CPU ~1.0×) |
+| Same document | acados / learned policy | 1.4× / 4.8× (CPU 0.7× / 0.5×) |
+This is closed-loop RTF, not physics-only throughput. The substep frequency is not confirmed.
 
-## 기법
-### 1. 단계 고리 + 호스트 단계에서만 자르는 CUDA Graph (cuda-graph-capture)
-`nexus_uav/_src/core/stages.py` `build_ring` 이 clock → [clear → 명령·액추에이터·힘 → step]×substeps → state → 센서 → 추정기 → 유도 → 제어 → record 순서로 고리를 만들고, `partition` 이 host 단계에서 잘라 장치 단계 최대 구간을 segment로. `loop.py`:
+## Techniques
+### 1. Phase loop + CUDA Graph cut only at host phases (cuda-graph-capture)
+`nexus_uav/_src/core/stages.py` `build_ring` builds the loop in the order clock → [clear → command, actuator, force → step]×substeps → state → sensor → estimator → guidance → control → record, and `partition` cuts at host phases so the largest device-phase spans become segments. `loop.py`:
 ```python
 with wp.ScopedCapture() as cap:
     for st in seg.stages: st.run(tick)
@@ -24,32 +24,32 @@ graphs.append(cap.graph)
 ...
 replay = wp.capture_launch
 ```
-로그 예: `graph(clock -> clear -> esc×4 -> propeller×4 -> step -> state -> imu -> mag -> baro -> gps) host(truth) host(exchange) graph(record)`. 함정: 캡처 전 버퍼 전부 할당, 기록도 장치 단계(D2H 없음).
+Log example: `graph(clock -> clear -> esc×4 -> propeller×4 -> step -> state -> imu -> mag -> baro -> gps) host(truth) host(exchange) graph(record)`. Pitfall: allocate all buffers before capture, and recording is also a device phase (no D2H).
 
-### 2. 하위 스텝 펼치기 (substeps-in-kernel)
-`build_ring` 의 `for _ in range(substeps)` 로 하위 스텝을 같은 그래프 안에.
+### 2. Unrolling substeps (substeps-in-kernel)
+With `for _ in range(substeps)` of `build_ring`, substeps go in the same graph.
 
-### 3. 그래프 안전 난수 (counter-based-rng, 새 기법)
-`core/seedtree.py` `seed_for` = sha256(seed:name) 32비트 → `wp.rand_init` + 장치 틱 카운터. 그래프 재생마다 노이즈가 바뀌지 않으면 PX4가 센서 고장으로 판단해 위치 융합이 시작되지 않는다(문서 명시).
+### 3. Graph-safe random numbers (counter-based-rng, new technique)
+`core/seedtree.py` `seed_for` = 32 bits of sha256(seed:name) → `wp.rand_init` + a device tick counter. If the noise does not change on every graph replay, PX4 judges the sensor failed and position fusion does not start (stated in the documentation).
 
-### 4. 캡처와 AD가 같은 커널 공유 (shared-kernels-capture-and-ad, 새 기법)
-`execution.md` "Capture and automatic differentiation share one prerequisite": 호스트 경계를 넘지 않는 것이 둘의 공통 전제. 부품은 버퍼를 인자로 받는다(캡처=지속 이중버퍼, BPTT=스텝당 상태). `gradient_cosine[gain_tuning]=1.0` 이 bench 데이터에 있음.
+### 4. Capture and AD share the same kernels (shared-kernels-capture-and-ad, new technique)
+`execution.md` "Capture and automatic differentiation share one prerequisite": not crossing the host boundary is the common precondition of both. Components take buffers as arguments (capture = persistent double buffers, BPTT = per-step state). `gradient_cosine[gain_tuning]=1.0` is in the bench data.
 
-### 5. 고장 주입 지연 캡처 (lazy-auxiliary-compute)
-`ARCHITECTURE.md:70`: 신호 첫 고장 때 그 세그먼트만 재캡처 → 주입 없으면 비용 0.
+### 5. Lazy capture for fault injection (lazy-auxiliary-compute)
+`ARCHITECTURE.md:70`: only that segment is recaptured at the signal's first fault → zero cost if there is no injection.
 
-## 검증·측정
-- 결정성: CPU 단일 스레드 = 비트 기준(두 번 실행 비교), GPU = 허용오차 게이트. mujoco-warp float atomic 때문.
-- steady RTF: 첫 250 제어 스텝 제외, 1000틱 창 min/avg/max/σ (`loop.py` `_record_rtf`).
-- CI 게이트: `scripts/ci/examples_baselines.json` (A10G 고정, min_frac/max_frac), 커밋별 `bench/<sha>.json` 추세.
-- 품질: evo APE, 도달 수, 기울기 코사인을 RTF와 같은 레코드에.
+## Verification and measurement
+- Determinism: CPU single thread = bit-exact reference (compare two runs), GPU = tolerance gate. Due to mujoco-warp float atomics.
+- steady RTF: excludes the first 250 control steps, min/avg/max/σ over a 1000-tick window (`loop.py` `_record_rtf`).
+- CI gate: `scripts/ci/examples_baselines.json` (A10G fixed, min_frac/max_frac), per-commit `bench/<sha>.json` trend.
+- Quality: evo APE, number reached and gradient cosine are in the same record as RTF.
 
-## 반면교사
-- 전체 벽시계를 속도 지표로 쓰지 말 것(컴파일·안정화 포함).
-- 캡처 그래프 안 호스트 RNG 노이즈 = 고정된 센서값.
-- 실제 PX4는 다중 스레드 작업큐로 비트 재현 불가 → 액추에이터 스트림 개루프 재생으로 대체.
+## Anti-patterns
+- Do not use total wall-clock as the speed metric (it includes compilation and settling).
+- Host RNG noise inside a captured graph = frozen sensor values.
+- Real PX4 cannot be reproduced bit for bit because of its multithreaded work queues → replaced by open-loop replay of the actuator stream.
 
-## 출처
+## Sources
 - https://github.com/breuerpeter/nexus/blob/69cfbf86b6f87bffa21ecb9f3b1a4f5ace5a091e/docs/design/execution.md
 - https://github.com/breuerpeter/nexus/blob/69cfbf86b6f87bffa21ecb9f3b1a4f5ace5a091e/nexus_uav/_src/core/stages.py
 - https://github.com/breuerpeter/nexus/blob/69cfbf86b6f87bffa21ecb9f3b1a4f5ace5a091e/nexus_uav/_src/core/loop.py

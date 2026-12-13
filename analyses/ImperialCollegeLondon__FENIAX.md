@@ -1,30 +1,30 @@
 # ImperialCollegeLondon/FENIAX
 
-## 개요
-JAX 비선형 고유 모달 공탄성 솔버. Nastran 선형 모델을 받아 기하 비선형·비행 동역학을 모드 좌표 ODE 로 풀고, 하중 케이스를 vmap+shard 로 GPU 동시 실행. 학습 관점: "파라미터만 다른 시뮬 수백 개를 한 번에" 의 실제 사례.
+## Overview
+JAX nonlinear eigenmodal aeroelastic solver. Takes a Nastran linear model and solves geometrically nonlinear flight dynamics as modal-coordinate ODEs, running load cases concurrently on the GPU with vmap+shard. Training view: a real example of "hundreds of simulations that differ only in parameters, at once".
 
-## 속도 주장
-| 주장 | 출처 | 비고 |
+## Speed claims
+| Claim | Source | Notes |
 |---|---|---|
-| 512 돌풍 케이스 38 초 | README.md | A100, FP64 |
-| 256 정상 기동 케이스 14 초 | README.md | HW 미기재 |
-| 300 모드·8 하중×11 증분 24 초 | README.md | A100 |
-| Nastran 대비 100배 이상 | README.md | wingSP 자유 동역학 |
+| 512 gust cases in 38 s | README.md | A100, FP64 |
+| 256 steady maneuver cases in 14 s | README.md | HW not stated |
+| 300 modes, 8 loads×11 increments in 24 s | README.md | A100 |
+| 100x or more versus Nastran | README.md | wingSP free dynamics |
 
-## 기법
-1. **케이스 축 vmap** — `intrinsic/dynamicShard.py::main_20g21_3`: 입력 (rho, u, 돌풍 길이, 세기)마다 공력 행렬 스케일·돌풍 GAF·ODE 풀이까지 함수 하나, `jax.vmap`.
-2. **디바이스 메시 분배** — `systems/intrinsicShard.py` `NamedSharding(mesh, P('x'))`, CPU는 `xla_force_host_platform_device_count`.
+## Techniques
+1. **vmap over the case axis**: `intrinsic/dynamicShard.py::main_20g21_3`: for each input (rho, u, gust length, strength), the aerodynamic matrix scaling, gust GAF and ODE solve are one function, `jax.vmap`.
+2. **Device mesh distribution**: `systems/intrinsicShard.py` `NamedSharding(mesh, P('x'))`, CPU uses `xla_force_host_platform_device_count`.
 3. **scan RK4** — `systems/sollibs/runge_kutta.py::rk4`.
-4. **고유 모달 ROM** — `intrinsic/dq_common.py` Γ1·Γ2 사전계산 2차 결합을 einsum으로.
-5. **AD 민감도** — `dynamicAD.py`, FD 대조.
+4. **Eigenmodal ROM**: `intrinsic/dq_common.py` Γ1 and Γ2 precomputed quadratic coupling with einsum.
+5. **AD sensitivity**: `dynamicAD.py`, FD comparison.
 
-## 검증·측정
-- Nastran sol 400 대조, AD vs FD, examples=CI. 벽시계+CPU 시간 로그. 벤치 설정 파일 2개.
+## Verification and measurement
+- Comparison against Nastran sol 400, AD vs FD, examples = CI. Wall-clock + CPU time logged. Two benchmark config files.
 
-## 반면교사
-- 주석 처리된 jit 데코레이터 산재. FP64 기본.
+## Anti-patterns
+- Commented-out jit decorators scattered around. FP64 by default.
 
-## 출처
+## Sources
 - https://github.com/ImperialCollegeLondon/FENIAX/blob/710b94981eb4e0101a35a6953b5c243219f16be4/README.md
 - https://github.com/ImperialCollegeLondon/FENIAX/blob/710b94981eb4e0101a35a6953b5c243219f16be4/feniax/intrinsic/dynamicShard.py
 - https://github.com/ImperialCollegeLondon/FENIAX/blob/710b94981eb4e0101a35a6953b5c243219f16be4/feniax/systems/intrinsicShard.py

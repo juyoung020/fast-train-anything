@@ -1,17 +1,19 @@
-# 가속기 선호 배치로 변환 — (B,S,C)를 (B,C,1,S)로, Linear를 1x1 Conv2d로 (`npu-friendly-tensor-layout`)
+# Convert to accelerator-preferred layout: (B,S,C) to (B,C,1,S), Linear to 1x1 Conv2d (`npu-friendly-tensor-layout`)
 
-- 분류: `memory-layout`
-- 병목: `memory-bandwidth`, `tensor-core-underuse`
-- 사용 저장소: 1개
+- Category: `memory-layout`
+- Bottleneck: `memory-bandwidth`, `tensor-core-underuse`
+- Repositories: 1
 
-## 사례
+Also known as: Convert to accelerator-preferred layout - (B,S,C) to (B,C,1,S), Linear to 1x1 Conv2d
+
+## Cases
 
 ### [apple-aiml-research/ml-ane-transformers](../../analyses/apple-aiml-research__ml-ane-transformers.md)
 
-- 근거: [ane_transformers/reference/layer_norm.py · LayerNormANE.forward](https://github.com/apple-aiml-research/ml-ane-transformers/blob/590eb35913622cdef217ebc5329047aab389ac98/ane_transformers/reference/layer_norm.py), [ane_transformers/reference/multihead_attention.py · MultiHeadAttention.__init__](https://github.com/apple-aiml-research/ml-ane-transformers/blob/590eb35913622cdef217ebc5329047aab389ac98/ane_transformers/reference/multihead_attention.py)
-- 학습에 쓰는 법: NPU/모바일 배포용 정책은 학습 때부터 가속기 선호 배치·연산(1x1 conv)으로 정의해 변환 손실을 없앤다
-- 함정: ANE는 마지막 축이 64바이트 정렬로 패딩되어 마지막 축이 작으면(예 C가 마지막) 메모리가 크게 부풀음(연구 기사 설명, 추정 근거)
-- 함정: LayerNorm을 채널 축(dim=1) 평균으로 직접 구현해야 함
+- Evidence: [ane_transformers/reference/layer_norm.py · LayerNormANE.forward](https://github.com/apple-aiml-research/ml-ane-transformers/blob/590eb35913622cdef217ebc5329047aab389ac98/ane_transformers/reference/layer_norm.py), [ane_transformers/reference/multihead_attention.py · MultiHeadAttention.__init__](https://github.com/apple-aiml-research/ml-ane-transformers/blob/590eb35913622cdef217ebc5329047aab389ac98/ane_transformers/reference/multihead_attention.py)
+- Use in training: Define policies for NPU/mobile deployment with accelerator-preferred layouts and ops (1x1 conv) from training time to avoid conversion loss
+- Pitfalls: ANE pads the last axis to 64-byte alignment, so a small last axis (e.g. C last) inflates memory a lot (per research article, estimated basis)
+- Pitfalls: LayerNorm must be implemented directly as a mean over the channel axis (dim=1)
 
 ```
 # Principle 1: Picking the Right Data Format

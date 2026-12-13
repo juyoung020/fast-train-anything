@@ -1,13 +1,15 @@
-# 64B 배수로 정렬된 이진 텐서 청크(tenbin)로 저장해 디코딩 없이 mmap·RDMA 로 바로 사용 (`aligned-binary-tensor-format`)
+# Store binary tensor chunks aligned to 64B multiples (tenbin), usable directly via mmap/RDMA without decoding (`aligned-binary-tensor-format`)
 
-- 분류: `preprocessing-reduction`
-- 병목: `preprocessing-cost`, `serialization`
-- 사용 저장소: 1개
+- Category: `preprocessing-reduction`
+- Bottleneck: `preprocessing-cost`, `serialization`
+- Repositories: 1
 
-## 사례
+Also known as: Store as binary tensor chunks (tenbin) aligned to multiples of 64B so they can be used directly by mmap or RDMA without decoding
+
+## Cases
 
 ### [webdataset/webdataset](../../analyses/webdataset__webdataset.md)
 
-- 근거: [src/webdataset/tenbin.py · 모듈 docstring (magic, length, bytes multiple of 64)](https://github.com/webdataset/webdataset/blob/e0953f9bba17b416d5792d5a263b171c266e78be/src/webdataset/tenbin.py)
-- 학습에 쓰는 법: 관측·행동 배열은 pickle/JSON 대신 정렬된 원시 바이트로 저장해 로딩 시 디코딩 0
+- Evidence: [src/webdataset/tenbin.py · module docstring (magic, length, bytes multiple of 64)](https://github.com/webdataset/webdataset/blob/e0953f9bba17b416d5792d5a263b171c266e78be/src/webdataset/tenbin.py)
+- Use in training: Store observation and action arrays as aligned raw bytes instead of pickle/JSON for zero decoding on load
 

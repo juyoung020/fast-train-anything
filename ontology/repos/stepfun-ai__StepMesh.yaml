@@ -4,22 +4,22 @@ commit: 1a668434ee7494138ac67e48981fb700e6548305
 analyzed: 2026-12-12
 domains: [llm-inference, distributed-training]
 relevance: partial
-summary: StepFun 의 Attention-FFN 분리(AFD) 추론용 통신 라이브러리(BytePS ps-lite 기반). GPUDirect RDMA 제로카피 ZBatchPushPull, 통신은 CPU 스레드가 발행해 GPU SM 을 쓰지 않음. Step-3 보고서에서 디코드 4,039 tok/GPU/s.
+summary: StepFun's communication library for Attention-FFN disaggregation (AFD) inference (based on BytePS ps-lite). GPUDirect RDMA zero-copy ZBatchPushPull, with communication issued by CPU threads so no GPU SMs are used. Decode 4,039 tok/GPU/s in the Step-3 report.
 speed_claims:
   - quote: "4,039 tokens per second per GPU under 50ms TPOT SLA (4K context, FP8, no MTP)"
     source: https://arxiv.org/abs/2507.19427
     hardware: Hopper GPU
     precision: mixed
-    scale: "2A2F 32 GPU, 4K 문맥"
-    step_definition: "디코드 처리량"
+    scale: "2A2F 32 GPUs, 4K context"
+    step_definition: "Decode throughput"
     value: 4039
     unit: tokens/s/GPU
     normalized: null
-    caveats: ["DSv3 프로파일 2,324 대비 약 74% 높음(같은 보고서)"]
+    caveats: ["About 74% higher than the DSv3 profile 2,324 (same report)"]
 techniques:
   - id: attention-ffn-disaggregation
     new: false
-    name: 어텐션과 FFN(MoE)을 다른 GPU 무리로 분리하고 3단계 마이크로배치 파이프라인으로 RDMA 왕복을 숨김
+    name: Split attention and FFN (MoE) onto different GPU groups and hide RDMA round trips with a 3-stage microbatch pipeline
     category: parallelism-model
     bottlenecks: [communication, kv-cache-memory, tensor-core-underuse]
     evidence:
@@ -28,14 +28,14 @@ techniques:
       - path: https://arxiv.org/abs/2507.19427
         symbol: AFD 3-stage pipeline
     excerpt: |
-      50ms TPOT → 단계당 16.6ms, 61층 → 층당 약 272us 예산
-      배치 6,144 = 마이크로배치 3 x 2,048
-    effect: {claim: "4,039 tok/GPU/s (BF16 어텐션 3,321)", source: https://arxiv.org/abs/2507.19427, conditions: "4K, FP8"}
-    pitfalls: ["층당 272us 예산 안에 RDMA 왕복이 들어가야 함 — 통신 지연이 곧 처리량"]
-    training_use: RL 롤아웃 대량 디코드에서 어텐션(메모리)·FFN(계산)을 각자 맞는 하드웨어로.
+      50ms TPOT -> 16.6ms per stage, 61 layers -> about 272us budget per layer
+      Batch 6,144 = 3 microbatches x 2,048
+    effect: {claim: "4,039 tok/GPU/s (BF16 attention 3,321)", source: https://arxiv.org/abs/2507.19427, conditions: "4K, FP8"}
+    pitfalls: ["The RDMA round trip must fit in the 272us per-layer budget - communication latency is directly throughput"]
+    training_use: In bulk RL-rollout decode, put attention (memory) and FFN (compute) on the hardware each suits.
   - id: cpu-issued-rdma-zero-sm-comm
     new: false
-    name: RDMA PostSend 를 CPU 스레드가 발행해 통신에 GPU SM 0개 사용
+    name: CPU threads issue RDMA PostSend so communication uses 0 GPU SMs
     category: communication-overlap
     bottlenecks: [communication, compute-bound]
     evidence:
@@ -43,8 +43,8 @@ techniques:
         symbol: NetSend/NetRecv Threads, RDMATransport
     excerpt: null
     effect: null
-    pitfalls: ["CPU 가 경로에 들어가므로 CPU-free 는 아님"]
-    training_use: 통신 커널이 GEMM SM 을 뺏지 않게 한다.
+    pitfalls: ["The CPU is in the path so it is not CPU-free"]
+    training_use: Keep communication kernels from taking GEMM SMs.
 verification: []
 benchmark_method: []
 anti_patterns: []

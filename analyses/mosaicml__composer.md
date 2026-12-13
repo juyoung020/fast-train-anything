@@ -4,56 +4,56 @@
 - commit: `6405188805a0054b4551ec49e4919c54c971d0e8`
 - relevance: core
 
-## 개요
+## Overview
 
-MosaicML(Databricks) 학습 프레임워크(보관됨). '알고리즘' 모음으로 필요한 스텝 수·스텝당 비용을 줄임 — 시퀀스 길이 워밍업 ~1.5배, 선택적 역전파, 점진적 해상도, 저정밀 LayerNorm, OOM 시 자동 마이크로배치 축소. 효과 없던 것(층 동결)도 솔직히 기록.
+The MosaicML (Databricks) training framework (archived). A collection of "algorithms" that reduce the needed number of steps and the cost per step: sequence-length warm-up ~1.5x, selective backpropagation, progressive resolution, low-precision LayerNorm, and automatic microbatch reduction on OOM. It also honestly records what did not work (layer freezing).
 
-## 속도 주장
+## Speed claims
 
-| 인용 | 하드웨어 | 규모 | 값 |
+| Citation | Hardware | Scale | Value |
 |---|---|---|---|
 | Sequence Length Warmup is able to reduce the training time of GPT-style models by ~1.5x while still achieving the same loss | unknown | GPT-2 125M | 1.5 x speedup |
 
-## 기법
+## Techniques
 
-### batch-seqlen-schedule — 시퀀스 길이 워밍업 — 처음 30% 동안 길이를 선형 증가(8의 배수 유지)
+### batch-seqlen-schedule — sequence-length warm-up: increase the length linearly during the first 30% (keeping multiples of 8)
 
-- 분류 `scheduling-batching`, 병목 sample-efficiency, compute-bound
-- 근거: [composer/algorithms/seq_length_warmup/seq_length_warmup.py · set_batch_sequence_length](https://github.com/mosaicml/composer/blob/6405188805a0054b4551ec49e4919c54c971d0e8/composer/algorithms/seq_length_warmup/seq_length_warmup.py)
-- 효과: ~1.5x (GPT-2 125M)
-- 학습에 쓰는 법: LLM 초반을 짧은 시퀀스로 싸게.
+- Category `scheduling-batching`, Bottleneck sample-efficiency, compute-bound
+- Evidence: [composer/algorithms/seq_length_warmup/seq_length_warmup.py · set_batch_sequence_length](https://github.com/mosaicml/composer/blob/6405188805a0054b4551ec49e4919c54c971d0e8/composer/algorithms/seq_length_warmup/seq_length_warmup.py)
+- Effect: ~1.5x (GPT-2 125M)
+- Use in training: make the early phase of LLM training cheap with short sequences.
 
-### loss-based-selective-backprop — 선택적 역전파 — 정방향 손실 상위 keep(0.5) 비율 예제만 역전파, 학습 50~90% 구간에만
+### loss-based-selective-backprop — selective backpropagation: backpropagate only the top keep (0.5) fraction of examples by forward loss, only in the 50~90% range of training
 
-- 분류 `training-loop`, 병목 compute-bound, sample-efficiency
-- 근거: [composer/algorithms/selective_backprop/selective_backprop.py · select_using_loss](https://github.com/mosaicml/composer/blob/6405188805a0054b4551ec49e4919c54c971d0e8/composer/algorithms/selective_backprop/selective_backprop.py)
-- 함정: 선택용 정방향이 추가 비용 — scale_factor 로 입력을 줄여 싸게
-- 학습에 쓰는 법: 쉬운 샘플의 역전파를 건너뜀.
+- Category `training-loop`, Bottleneck compute-bound, sample-efficiency
+- Evidence: [composer/algorithms/selective_backprop/selective_backprop.py · select_using_loss](https://github.com/mosaicml/composer/blob/6405188805a0054b4551ec49e4919c54c971d0e8/composer/algorithms/selective_backprop/selective_backprop.py)
+- Pitfalls: the forward pass for selection costs extra: make it cheap by shrinking the input with scale_factor
+- Use in training: skip backpropagation for easy samples.
 
-### progressive-input-resizing — 점진적 해상도 — 0.5배 크기로 시작, 마지막 20%는 원래 크기(4의 배수)
+### progressive-input-resizing — progressive resolution: start at 0.5x size, with the last 20% at original size (multiples of 4)
 
-- 분류 `scheduling-batching`, 병목 compute-bound
-- 근거: [composer/algorithms/progressive_resizing/progressive_resizing.py · ProgressiveResizing](https://github.com/mosaicml/composer/blob/6405188805a0054b4551ec49e4919c54c971d0e8/composer/algorithms/progressive_resizing/progressive_resizing.py)
-- 학습에 쓰는 법: 비전·관측 이미지 학습 초반 비용 절감.
+- Category `scheduling-batching`, Bottleneck compute-bound
+- Evidence: [composer/algorithms/progressive_resizing/progressive_resizing.py · ProgressiveResizing](https://github.com/mosaicml/composer/blob/6405188805a0054b4551ec49e4919c54c971d0e8/composer/algorithms/progressive_resizing/progressive_resizing.py)
+- Use in training: cut the early cost of training on vision and observation images.
 
-### oom-adaptive-microbatch — device_train_microbatch_size='auto' — CUDA OOM 을 잡아 마이크로배치를 반으로 줄여 같은 스텝 재실행, 다른 랭크 OOM 도 동기화
+### oom-adaptive-microbatch — device_train_microbatch_size='auto': catches CUDA OOM, halves the microbatch and reruns the same step, and synchronizes OOM on other ranks too
 
-- 분류 `memory-saving`, 병목 memory-capacity, developer-time
-- 근거: [composer/trainer/trainer.py · _is_cuda_oom / _adjust_device_train_microbatch_size](https://github.com/mosaicml/composer/blob/6405188805a0054b4551ec49e4919c54c971d0e8/composer/trainer/trainer.py)
-- 함정: FSDP 와 함께면 동기화 훅 재등록 필요(_readd_fsdp_sync_hooks)
-- 학습에 쓰는 법: GPU 별로 최대 마이크로배치를 자동으로 찾는다.
+- Category `memory-saving`, Bottleneck memory-capacity, developer-time
+- Evidence: [composer/trainer/trainer.py · _is_cuda_oom / _adjust_device_train_microbatch_size](https://github.com/mosaicml/composer/blob/6405188805a0054b4551ec49e4919c54c971d0e8/composer/trainer/trainer.py)
+- Pitfalls: with FSDP the synchronization hooks must be re-registered (_readd_fsdp_sync_hooks)
+- Use in training: automatically find the maximum microbatch per GPU.
 
-### amp-dtype-per-device — 저정밀 LayerNorm — autocast 끄고 입력을 bf16/fp16 로 내려 LayerNorm 실행(융합 커널과 같은 처리량)
+### amp-dtype-per-device — low-precision LayerNorm: turn off autocast, cast the input down to bf16/fp16 and run LayerNorm (same throughput as the fused kernel)
 
-- 분류 `precision`, 병목 memory-bandwidth
-- 근거: [composer/algorithms/low_precision_layernorm/low_precision_layernorm.py · LPLayerNorm](https://github.com/mosaicml/composer/blob/6405188805a0054b4551ec49e4919c54c971d0e8/composer/algorithms/low_precision_layernorm/low_precision_layernorm.py)
-- 함정: 드물게 손실 스파이크
-- 학습에 쓰는 법: autocast 가 fp32 로 올리는 정규화를 저정밀로.
+- Category `precision`, Bottleneck memory-bandwidth
+- Evidence: [composer/algorithms/low_precision_layernorm/low_precision_layernorm.py · LPLayerNorm](https://github.com/mosaicml/composer/blob/6405188805a0054b4551ec49e4919c54c971d0e8/composer/algorithms/low_precision_layernorm/low_precision_layernorm.py)
+- Pitfalls: rare loss spikes
+- Use in training: run in low precision the normalization that autocast promotes to fp32.
 
-## 반면교사
+## Anti-patterns
 
-- 층 동결 — 처리량 ~5% 늘지만 정확도 0.5-1% 하락, 파레토 개선 없음 (composer/algorithms/layer_freezing/README.md)
+- Layer freezing: throughput up ~5% but accuracy down 0.5-1%, no Pareto improvement (composer/algorithms/layer_freezing/README.md)
 
-## 메모
+## Notes
 
-- 저장소 보관(archived) 상태.
+- The repository is archived.

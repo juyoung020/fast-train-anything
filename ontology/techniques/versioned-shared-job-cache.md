@@ -1,16 +1,16 @@
-# 동일 요청 작업 공유 + 입력 메타데이터로 버전 매긴 제한 LRU 캐시 + 동시 실행 상한 (`versioned-shared-job-cache`)
+# Share identical in-flight requests + bounded LRU cache versioned by input metadata + concurrency cap (`versioned-shared-job-cache`)
 
-- 분류: `data-pipeline`
-- 병목: `wallclock-eval-cost`
-- 사용 저장소: 1개
+- Category: `data-pipeline`
+- Bottleneck: `wallclock-eval-cost`
+- Repositories: 1
 
-## 사례
+## Cases
 
 ### [K-Dense-AI/k-dense-byok](../../analyses/K-Dense-AI__k-dense-byok.md)
 
-- 근거: [docs/performance.md · Scientific previews](https://github.com/K-Dense-AI/k-dense-byok/blob/6a55f5ce6f4bd9ac7ff75d01ec20d7f27073a9f0/docs/performance.md)
-- 학습에 쓰는 법: 추정: 평가·렌더 작업 서버에서 같은 체크포인트 평가 요청을 합치고 결과를 입력 해시로 캐시
-- 함정: 처리 도중 입력이 바뀐 결과는 캐시하지 않음(경합 방지)
+- Evidence: [docs/performance.md · Scientific previews](https://github.com/K-Dense-AI/k-dense-byok/blob/6a55f5ce6f4bd9ac7ff75d01ec20d7f27073a9f0/docs/performance.md)
+- Use in training: inferred: in an eval/render job server, merge evaluation requests for the same checkpoint and cache results by input hash
+- Pitfalls: results whose input changed mid-processing are not cached (avoids races)
 
 ```
 one process-wide queue runs at most two preview jobs. Identical requests share work.

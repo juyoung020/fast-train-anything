@@ -1,17 +1,19 @@
-# 파이프라인 슬롯을 Frontend·Bad Speculation·Backend(Memory/Core)·Retiring으로 계층 분해해 병목 가지를 따라 내려감 (`topdown-microarch-analysis`)
+# Top-down decomposition of pipeline slots into Frontend, Bad Speculation, Backend (Memory/Core), Retiring; drill down the bottleneck branch (`topdown-microarch-analysis`)
 
-- 분류: `diagnose`
-- 병목: `branch-divergence`, `cache-miss`, `instruction-throughput`, `memory-bandwidth`
-- 사용 저장소: 1개
+- Category: `diagnose`
+- Bottleneck: `branch-divergence`, `cache-miss`, `instruction-throughput`, `memory-bandwidth`
+- Repositories: 1
 
-## 사례
+Also known as: Hierarchically decompose pipeline slots into Frontend, Bad Speculation, Backend (Memory/Core), Retiring and descend the bottleneck branch
+
+## Cases
 
 ### [andikleen/pmu-tools](../../analyses/andikleen__pmu-tools.md)
 
-- 근거: [spr_server_ratios.py · Frontend_Bound, Bad_Speculation, Backend_Bound, Memory_Bound, DRAM_Bound, Core_Bound, Ports_Utilization, Retiring](https://github.com/andikleen/pmu-tools/blob/2568760ffc9394ddaa7a71f0c39930e780cf2dca/spr_server_ratios.py), [toplev.py · --drilldown, --only-bottleneck](https://github.com/andikleen/pmu-tools/blob/2568760ffc9394ddaa7a71f0c39930e780cf2dca/toplev.py)
-- 학습에 쓰는 법: CPU 환경 시뮬이 느릴 때 Memory_Bound→DRAM_Bound면 데이터 배치(SoA·압축), Core_Bound→Ports면 의존성 사슬·벡터화, Bad_Speculation이면 분기 제거
-- 함정: 비율 파일은 CPU 세대마다 다름(SPR·ICX·ADL P/E 코어 별도) — 하이브리드 CPU에선 코어 종류 이동 금지
-- 함정: 각 노드에 임계값(예 Backend > 0.2)이 있어 넘는 가지만 '병목'으로 강조
+- Evidence: [spr_server_ratios.py · Frontend_Bound, Bad_Speculation, Backend_Bound, Memory_Bound, DRAM_Bound, Core_Bound, Ports_Utilization, Retiring](https://github.com/andikleen/pmu-tools/blob/2568760ffc9394ddaa7a71f0c39930e780cf2dca/spr_server_ratios.py), [toplev.py · --drilldown, --only-bottleneck](https://github.com/andikleen/pmu-tools/blob/2568760ffc9394ddaa7a71f0c39930e780cf2dca/toplev.py)
+- Use in training: When a CPU env sim is slow - Memory_Bound->DRAM_Bound means data layout (SoA, compression), Core_Bound->Ports means dependency chains/vectorization, Bad_Speculation means remove branches
+- Pitfalls: Ratio files differ per CPU generation (separate for SPR, ICX, ADL P/E cores); on hybrid CPUs avoid migrating across core types
+- Pitfalls: Each node has a threshold (e.g. Backend > 0.2); only branches exceeding it are highlighted as 'bottleneck'
 
 ```
 class Backend_Bound:

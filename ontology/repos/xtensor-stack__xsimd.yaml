@@ -4,44 +4,44 @@ commit: 4ed4186e6a402ae5908918a4ad29415be7866664
 analyzed: 2026-12-12
 domains: [cpu-simd]
 relevance: core
-summary: SSE~AVX-512·NEON·SVE·RVV·WASM 를 batch<T, Arch> 타입으로 감싼 헤더 전용 C++ SIMD 래퍼(xtensor·Apache Arrow·Krita 등 사용). 아키텍처 태그(requires_arch<neon>) 로 함수 오버로드를 고르고 xsimd::dispatch 로 실행 시 ISA 선택, 벡터 수학 함수(sin/exp 등) 내장.
+summary: A header-only C++ SIMD wrapper (used by xtensor, Apache Arrow, Krita and others) that wraps SSE through AVX-512, NEON, SVE, RVV and WASM in a batch<T, Arch> type. Picks function overloads by an architecture tag (requires_arch<neon>), selects the ISA at run time with xsimd::dispatch, and has built-in vector math functions (sin/exp and so on).
 speed_claims: []
 techniques:
   - id: portable-simd-wrapper
     new: false
-    name: batch<T, A> 값 타입 + requires_arch<A> 태그 디스패치로 ISA 별 커널을 오버로드 해결 시점에 선택, 공통(common) 구현으로 폴백
+    name: batch<T, A> value type + requires_arch<A> tag dispatch to select the per-ISA kernel at overload-resolution time, falling back to the common implementation
     category: simd-intrinsics
     bottlenecks: [developer-time]
     evidence:
       - path: include/xsimd/arch/xsimd_neon.hpp
         symbol: "broadcast(T val, requires_arch<neon>)"
       - path: include/xsimd/arch/xsimd_common.hpp
-        symbol: common 폴백
+        symbol: common fallback
     excerpt: |
       XSIMD_INLINE batch<T, A> broadcast(T val, requires_arch<neon>) noexcept
     effect: null
     pitfalls:
-      - 아키텍처 상속 체인(neon64 → neon → common) 순서로 해결되므로 상위 ISA 에서 구현이 빠지면 조용히 느린 common 경로로 떨어짐
-    training_use: 학습 데이터 증강·관측 전처리 C++ 확장을 타입 하나로 써서 x86 서버·Arm 노드 공용
+      - Resolution follows the architecture inheritance chain (neon64 -> neon -> common), so if an implementation is missing on the higher ISA it silently falls to the slow common path
+    training_use: Write C++ extensions for training data augmentation and observation preprocessing with one type shared by x86 servers and Arm nodes
   - id: isa-feature-tiered-kernels
     new: false
-    name: xsimd::dispatch<arch_list<avx2, sse2>>(functor) — ISA 별 번역 단위를 해당 플래그로 따로 컴파일하고 실행 시 CPU 가 지원하는 최상위 판을 호출
+    name: xsimd::dispatch<arch_list<avx2, sse2>>(functor) - compile a per-ISA translation unit separately with that flag and call at run time the highest version the CPU supports
     category: simd-intrinsics
     bottlenecks: [instruction-throughput]
     evidence:
       - path: docs/source/api/dispatching.rst
         symbol: xsimd::dispatch
       - path: test/doc/explicit_use_of_an_instruction_set_mean_tag_dispatch.cpp
-        symbol: 태그 디스패치 예제
+        symbol: tag dispatch example
     excerpt: |
       auto dispatched = xsimd::dispatch<xsimd::arch_list<xsimd::avx2, xsimd::sse2>>(sum{});
       float res = dispatched(data, 17);
     effect: null
-    pitfalls: [각 ISA 판은 별도 cpp 에서 그 ISA 플래그로 컴파일해야 함(헤더만으로는 불가)]
-    training_use: 배포 바이너리 하나로 클러스터 노드별 최고 ISA 사용
+    pitfalls: [Each ISA version must be compiled in a separate cpp with that ISA flag (headers alone are not enough)]
+    training_use: Use the best ISA per cluster node with a single deployed binary
   - id: vector-length-agnostic-code
     new: false
-    name: SVE 는 arm_sve_vector_bits 로 고정 길이 타입을 만들어 일반 batch 처럼 저장, 연산 시 sizeless 타입으로 변환·전체 술어(svptrue_bN) 사용
+    name: SVE makes a fixed-length type with arm_sve_vector_bits and stores it like a normal batch, converting to the sizeless type for operations and using a full predicate (svptrue_bN)
     category: simd-intrinsics
     bottlenecks: [developer-time]
     evidence:
@@ -52,31 +52,31 @@ techniques:
       // xsimd stores SVE vectors as fixed-size attributed types (arm_sve_vector_bits)
     effect: null
     pitfalls:
-      - -msve-vector-bits 로 길이를 컴파일 시 고정 → 다른 SVE 길이 장비(128 vs 256/512) 에서 그 바이너리는 틀리게 동작
-    training_use: 그래비톤3(256비트 SVE)·A64FX(512) 전용 빌드를 따로 만들 때 길이 고정이 단순하지만 바이너리 공유는 불가
+      - -msve-vector-bits fixes the length at compile time -> that binary behaves incorrectly on machines with a different SVE length (128 vs 256/512)
+    training_use: When building separate Graviton3 (256-bit SVE) and A64FX (512) builds, fixing the length is simple but binaries cannot be shared
   - id: vector-math-library
     new: false
-    name: batch 에 대한 sin/cos/exp/log 등 벡터 초월함수와 Payne-Hanek 범위 축소(rem_pio2)
+    name: Vector transcendental functions such as sin/cos/exp/log on batch and Payne-Hanek range reduction (rem_pio2)
     category: simd-intrinsics
     bottlenecks: [instruction-throughput]
     evidence:
       - path: include/xsimd/arch/common/xsimd_common_math.hpp
-        symbol: 공통 수학 함수
+        symbol: common math functions
       - path: include/xsimd/math/xsimd_rem_pio2.hpp
         symbol: rem_pio2
     excerpt: null
     effect: null
-    pitfalls: [libm 과 ULP 차이 — 결정성 비교 시 같은 구현 사용]
-    training_use: 관측 계산의 삼각함수(각도 특징) 를 벡터화
+    pitfalls: [ULP differences versus libm - use the same implementation when comparing determinism]
+    training_use: Vectorize trigonometric functions (angle features) in observation computation
 verification:
   - kind: unit
     path: test/test_basic_math.cpp
-    desc: 수학 함수 정확도 단위 테스트
+    desc: Math-function accuracy unit tests
   - kind: ci-perf-gate
     path: .github/workflows/benchmark.yml
-    desc: CI 에서 benchmark/main.cpp 실행(회귀 감시용 워크플로)
+    desc: Run benchmark/main.cpp in CI (a workflow for regression monitoring)
 benchmark_method:
-  - "benchmark/xsimd_benchmark.hpp: 스칼라 루프 대비 batch 루프 시간 비교"
+  - "benchmark/xsimd_benchmark.hpp: compares scalar loop versus batch loop time"
 anti_patterns: []
 notes:
-  - "추정: highway 와 달리 SVE·RVV 를 고정 길이로 다뤄 API 는 단순하나 길이 이식성이 없음"
+  - "Inferred: unlike highway it handles SVE and RVV with fixed lengths so the API is simple but lacks length portability"

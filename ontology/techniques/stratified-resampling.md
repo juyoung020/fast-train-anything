@@ -1,15 +1,15 @@
-# 층화 재표집 (`stratified-resampling`)
+# Stratified resampling (`stratified-resampling`)
 
-- 분류: `algo-selection`
-- 병목: `sample-efficiency`
-- 사용 저장소: 1개
+- Category: `algo-selection`
+- Bottleneck: `sample-efficiency`
+- Repositories: 1
 
-## 사례
+## Cases
 
 ### [nasa/SMCPy](../../analyses/nasa__SMCPy.md)
 
-- 근거: [smcpy/resampler_rngs.py · stratified](https://github.com/nasa/SMCPy/blob/0dac0a73e678a6a106950d7344b79bac07ce01ea/smcpy/resampler_rngs.py)
-- 학습에 쓰는 법: 우선순위 리플레이·PBT 선택에서 분산이 작은 재표집
+- Evidence: [smcpy/resampler_rngs.py · stratified](https://github.com/nasa/SMCPy/blob/0dac0a73e678a6a106950d7344b79bac07ce01ea/smcpy/resampler_rngs.py)
+- Use in training: Low-variance resampling in prioritized replay and PBT selection
 
 ```
 def stratified(mcmc_kernel, N):

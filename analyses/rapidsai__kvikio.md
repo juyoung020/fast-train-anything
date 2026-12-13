@@ -1,14 +1,14 @@
-# rapidsai/kvikio 분석
+# rapidsai/kvikio analysis
 
-커밋 54e10142fe644e846e4547e958506d963c991d54 · relevance partial
+Commit 54e10142fe644e846e4547e958506d963c991d54 · relevance partial
 
-## 기법
-- **GDS 직접 읽기 (gpudirect-storage-read)**: cuFile, 미지원 시 핀 바운스(16MiB).
-- **병렬 조각 pread (parallel-chunked-pread)**: 작업 4MiB, 1MiB 미만 스레드 풀 우회.
-- **기회적 Direct I/O (opportunistic-direct-io)**: 정렬 가운데만 O_DIRECT, 비정렬 버퍼는 바운스.
-- NVTX 색으로 호출별 작업 묶음 표시.
+## Techniques
+- **GDS direct read (gpudirect-storage-read)**: cuFile, with a pinned bounce buffer (16MiB) if unsupported.
+- **Parallel chunked pread (parallel-chunked-pread)**: 4MiB tasks, thread pool bypassed below 1MiB.
+- **Opportunistic Direct I/O (opportunistic-direct-io)**: O_DIRECT only for the aligned middle, with a bounce for unaligned buffers.
+- NVTX colors mark the work bundles of each call.
 
-## 출처
+## Sources
 - https://github.com/rapidsai/kvikio/blob/54e10142fe644e846e4547e958506d963c991d54/cpp/include/kvikio/defaults.hpp
 - https://github.com/rapidsai/kvikio/blob/54e10142fe644e846e4547e958506d963c991d54/cpp/include/kvikio/detail/parallel_operation.hpp
 - https://github.com/rapidsai/kvikio/blob/54e10142fe644e846e4547e958506d963c991d54/cpp/include/kvikio/detail/posix_io.hpp

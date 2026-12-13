@@ -1,15 +1,17 @@
-# 체크포인트를 임시 파일에 쓰고 os.replace 로 교체, 최근 N 개만 유지 (`atomic-checkpoint-write`)
+# Write checkpoints to a temp file and swap with os.replace, keep only the latest N (`atomic-checkpoint-write`)
 
-- 분류: `postprocessing-reduction`
-- 병목: `correctness-risk`, `postprocessing-cost`
-- 사용 저장소: 1개
+- Category: `postprocessing-reduction`
+- Bottleneck: `correctness-risk`, `postprocessing-cost`
+- Repositories: 1
 
-## 사례
+Also known as: Write checkpoints to a temp file and swap via os.replace, keeping only the latest N
+
+## Cases
 
 ### [kyegomez/OpenMythos](../../analyses/kyegomez__OpenMythos.md)
 
-- 근거: [training/3b_fine_web_edu.py · save_checkpoint](https://github.com/kyegomez/OpenMythos/blob/155430a88d2a98322fc4c79b2a067792c3c9579a/training/3b_fine_web_edu.py)
-- 학습에 쓰는 법: 긴 학습이 저장 중 죽어도 직전 체크포인트가 깨지지 않게.
+- Evidence: [training/3b_fine_web_edu.py · save_checkpoint](https://github.com/kyegomez/OpenMythos/blob/155430a88d2a98322fc4c79b2a067792c3c9579a/training/3b_fine_web_edu.py)
+- Use in training: So the previous checkpoint is not corrupted if a long run dies during saving.
 
 ```
 tmp_path = final_path + ".tmp"

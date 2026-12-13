@@ -4,11 +4,11 @@ commit: bf1a23f7cfa6b1948e8b7e4c85666d1da797c5ce
 analyzed: 2026-12-12
 domains: [visualization]
 relevance: none
-summary: matplotlib 스타일 시트·도우미 함수 모음(MDO Lab). 계산 핫루프가 없다.
+summary: Collection of matplotlib style sheets and helper functions (MDO Lab). No compute hot loops.
 speed_claims: []
 techniques: []
 verification: []
 benchmark_method: []
 anti_patterns: []
 notes:
-  - 그림 스타일 도구라 학습·시뮬 고속화와 무관해 relevance none
+  - A plot-styling tool unrelated to training/sim speedup, so relevance none

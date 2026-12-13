@@ -4,35 +4,35 @@ commit: a306393b1888d72fefab6c44b8ba3246a7c8fa67
 analyzed: 2026-12-12
 domains: [symbolic-regression, black-box-optimization]
 relevance: core
-summary: 고성능 기호 회귀(파이썬 프런트 + 줄리아 SymbolicRegression.jl 백엔드). 섬(island) 진화·미니배치 적합도·다중 스레드/프로세스/클러스터 병렬·LoopVectorization(turbo)·Bumper 할당기·fp32 기본으로 탐색을 빠르게 한다.
+summary: High-performance symbolic regression (Python front end + Julia SymbolicRegression.jl backend). Speeds search with island evolution, mini-batch fitness, multi-thread/process/cluster parallelism, LoopVectorization (turbo), Bumper allocator, and fp32 by default.
 speed_claims:
   - quote: "v0.3.23 | 64000"
     source: benchmarks/README.md
-    hardware: "CCA BNL 클러스터 40코어 노드(procs=4)"
+    hardware: "CCA BNL cluster 40-core node (procs=4)"
     precision: unknown
     scale: "population_size=1000, ncyclesperiteration=1000, niterations=20"
-    step_definition: "cycles/second (돌연변이 주기)"
+    step_definition: "cycles/second (mutation cycles)"
     value: 64000
     unit: cycles/s
     normalized: null
     caveats:
-      - "버전별 표(v0.3.2 37526 → v0.3.8 7470 → v0.3.23 64000), 노드가 완전 점유는 아니었다고 명시"
-      - "아주 오래된 버전의 수치"
+      - "Per-version table (v0.3.2 37526 -> v0.3.8 7470 -> v0.3.23 64000), states the node was not fully occupied"
+      - "Figures from very old versions"
   - quote: "Batch over population subsamples. ... does cycles 15% faster. May be algorithmically less efficient."
     source: pysr/sr.py
     hardware: null
     precision: unknown
     scale: null
-    step_definition: "fast_cycle 옵션의 cycle 속도"
+    step_definition: "cycle speed with the fast_cycle option"
     value: 15
     unit: percent
     normalized: null
     caveats:
-      - "알고리즘 효율은 떨어질 수 있다고 함께 명시"
+      - "Also states algorithmic efficiency may drop"
 techniques:
   - id: minibatch-fitness-full-hof
     new: false
-    name: 개체군 비교는 미니배치로, 명예의 전당(HoF) 순위는 전체 데이터로
+    name: Compare populations on mini-batches, rank the Hall of Fame (HoF) on full data
     category: data-pipeline
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -46,11 +46,11 @@ techniques:
       128 below 5000, 256 below 50,000, and 512 above.
     effect: null
     pitfalls:
-      - "미니배치 잡음으로 선택이 흔들림 — 최종 선택(HoF)은 전체 데이터로 해야 함"
-    training_use: 진화·탐색형 학습에서 후보 비교는 작은 무작위 배치로 싸게, 최종 채택·체크포인트 비교만 전체 평가로.
+      - "Mini-batch noise makes selection jittery; final selection (HoF) must use full data"
+    training_use: In evolutionary/search-based learning, compare candidates cheaply on small random batches and use full evaluation only for final adoption and checkpoint comparison.
   - id: island-model-parallel-evolution
     new: false
-    name: 다중 개체군(섬)을 코어마다 돌리고 상위 개체만 주기적 이주
+    name: Run multiple populations (islands) per core and periodically migrate only top individuals
     category: cpu-parallel
     bottlenecks: [load-imbalance, communication]
     evidence:
@@ -61,11 +61,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "코어당 개체군 2개 이상으로 두어 하나가 이주 대기 중이어도 코어가 놀지 않게 함(README 주석)"
-    training_use: PBT·ES 같은 개체군 학습을 코어당 여러 개체군 + 드문 이주로 구성해 동기화 대기를 숨긴다.
+      - "Keep 2+ populations per core so a core never idles while one waits on migration (README comment)"
+    training_use: Structure population training like PBT/ES as multiple populations per core + rare migration to hide sync waits.
   - id: parallelism-mode-switch
     new: false
-    name: serial / multithreading / multiprocessing / 클러스터(slurm 등) 선택, 결정론은 serial 에서만
+    name: Choice of serial / multithreading / multiprocessing / cluster (slurm etc.); determinism only in serial
     category: cpu-parallel
     bottlenecks: [load-imbalance, memory-capacity]
     evidence:
@@ -76,12 +76,12 @@ techniques:
       To use this, you must turn off parallelism (with parallelism="serial")
     effect: null
     pitfalls:
-      - "다중 프로세스는 프로세스마다 줄리아 힙 → heap_size_hint 로 GC 압박 조절"
-      - "병렬이면 결과 비결정적"
-    training_use: 탐색 실험은 스레드/프로세스 병렬로, 재현 검증 실행은 serial+고정 시드로 분리한다.
+      - "Multiprocessing gives each process its own Julia heap -> tune GC pressure with heap_size_hint"
+      - "Parallel runs are nondeterministic"
+    training_use: Run search experiments with thread/process parallelism and reproducibility checks separately with serial + fixed seed.
   - id: fp32-default
     new: false
-    name: 데이터 정밀도 기본 fp32(16/64 선택)
+    name: Data precision defaults to fp32 (16/64 selectable)
     category: precision
     bottlenecks: [memory-bandwidth, instruction-throughput]
     evidence:
@@ -90,11 +90,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "turbo·bumper 는 16비트 미지원"
-    training_use: 적합도 평가처럼 정밀도 민감도가 낮은 대량 평가는 fp32 를 기본으로.
+      - "turbo and bumper do not support 16-bit"
+    training_use: Default to fp32 for bulk evaluations with low precision sensitivity, such as fitness evaluation.
   - id: simd-loopvectorization-eval
     new: false
-    name: 식 트리 평가에 LoopVectorization(turbo) SIMD + Bumper 범프 할당기(실험적)
+    name: LoopVectorization (turbo) SIMD + Bumper bump allocator for expression-tree evaluation (experimental)
     category: vectorization
     bottlenecks: [instruction-throughput, memory-capacity]
     evidence:
@@ -103,11 +103,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "일부 연산자 미지원, 실험적 기능"
-    training_use: 작은 식/정책을 수많은 데이터 행에 평가할 때 SIMD 와 임시 버퍼 재사용으로 할당 비용을 없앤다.
+      - "Some operators unsupported; experimental feature"
+    training_use: When evaluating small expressions/policies over many data rows, eliminate allocation cost with SIMD and temp buffer reuse.
   - id: constant-opt-probability
     new: false
-    name: 상수 최적화(BFGS, 8회, 재시작 2)를 매 반복이 아니라 확률 0.14 로만
+    name: Constant optimization (BFGS, 8 iterations, 2 restarts) only with probability 0.14 instead of every iteration
     category: gradient-based
     bottlenecks: [wallclock-eval-cost, iteration-count]
     evidence:
@@ -116,11 +116,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "ncycles_per_iteration 을 크게 하면 상수 최적화가 드물어짐 → weight_optimize 로 돌연변이 형태로도 넣을 수 있음"
-    training_use: 구조 탐색과 연속 파라미터 미세조정을 섞을 때 비싼 내부 최적화는 확률적으로·짧게 돌린다.
+      - "Large ncycles_per_iteration makes constant optimization rare -> can also be injected as a mutation via weight_optimize"
+    training_use: When mixing structure search with continuous parameter fine-tuning, run costly inner optimization stochastically and briefly.
   - id: early-stop-condition
     new: false
-    name: 손실·복잡도 조건식(사용자 줄리아 함수)으로 조기 종료, timeout·max_evals 예산
+    name: Early stopping via loss/complexity condition expressions (user Julia functions), timeout and max_evals budgets
     category: convergence-control
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -130,10 +130,10 @@ techniques:
       "f(loss, complexity) = (loss < 0.1) && (complexity < 10)"
     effect: null
     pitfalls: []
-    training_use: 학습을 고정 반복 대신 목표 지표·예산 조건으로 끊는다.
+    training_use: Stop training on target-metric/budget conditions instead of a fixed iteration count.
   - id: warm-start-hpo-from-previous-trials
     new: false
-    name: warm_start 로 이전 fit 상태에서 이어서 탐색 + guesses 로 초기 식 주입
+    name: Continue search from previous fit state via warm_start + inject initial expressions via guesses
     category: warm-start-continuation
     bottlenecks: [sample-efficiency]
     evidence:
@@ -142,11 +142,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "플러그인 런타임 상태는 fit 마다 다시 초기화"
-    training_use: 이전 실행 개체군·사람이 아는 해를 시드로 넣어 탐색 초반을 건너뛴다.
+      - "Plugin runtime state is reinitialized every fit"
+    training_use: Seed with populations from previous runs or human-known solutions to skip the early search phase.
   - id: tpe-density-ratio-sampling
     new: false
-    name: hyperopt TPE 로 탐색기 하이퍼파라미터 자체를 튜닝하는 스크립트
+    name: Script tuning the searcher's own hyperparameters with hyperopt TPE
     category: hyperparameter-optimization
     bottlenecks: [developer-time]
     evidence:
@@ -157,19 +157,19 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 탐색 알고리즘의 기본값을 벤치 문제 묶음에 대해 TPE 로 정한다.
+    training_use: Set defaults of search algorithms with TPE over a suite of benchmark problems.
 verification:
   - kind: unit
     path: pysr/test
-    desc: 파이썬 단위 테스트 + 예제 테스트(examples/test_examples.py)
+    desc: Python unit tests + example tests (examples/test_examples.py)
   - kind: other
     path: .github/workflows/CI_large_nightly.yml
-    desc: 대형 야간 CI, Windows/mac/slurm/docker CI 분리
+    desc: Large nightly CI; separate Windows/mac/slurm/docker CI
 benchmark_method:
-  - "버전 태그를 하나씩 체크아웃해 같은 API 호출(benchmark.sh)로 cycles/s 측정, 실행 사이 sleep 120"
+  - "Check out version tags one by one and measure cycles/s with the same API call (benchmark.sh), sleep 120 between runs"
 anti_patterns:
-  - desc: 버전 벤치 표가 노드가 완전 점유되지 않은 공유 클러스터에서 측정됨(본인 명시) — 잡음 가능
+  - desc: Version bench table measured on a shared cluster where the node was not fully occupied (author states this); may be noisy
     evidence: benchmarks/README.md
 notes:
-  - "실제 핫루프(식 평가·돌연변이)는 줄리아 패키지 SymbolicRegression.jl 에 있고 이 저장소는 래퍼·옵션 문서. 기법 근거는 옵션 문서 수준"
-  - "export_torch/export_jax 로 찾은 식을 torch·jax 모듈로 변환(sympy 경유) — 학습 그래프에 끼워 넣기 가능"
+  - "Actual hot loops (expression evaluation, mutation) live in the Julia package SymbolicRegression.jl; this repo is a wrapper plus option docs. Technique evidence is at option-doc level"
+  - "export_torch/export_jax convert found expressions into torch/jax modules (via sympy); can be inserted into training graphs"

@@ -1,22 +1,22 @@
 # quarto-dev/quarto-cli
 
-## 개요
-Pandoc 기반 문서 출판 CLI. 실행 계산은 외부 엔진 몫이라 관련도 partial — 재계산 회피 캐시와 무비용 계측이 쓸 만하다.
+## Overview
+A Pandoc-based document publishing CLI. The actual computation belongs to external engines, so relevance is partial: the cache that avoids recomputation and the zero-cost instrumentation are useful.
 
-## 속도 주장
-없음.
+## Speed claims
+None.
 
-## 기법
-1. **내용 해시 동결** (`src/command/render/freeze.ts::freezeExecuteResult/defrostExecuteResult`, `src/core/sass/cache.ts::SassCache`, `src/core/jupyter/filtered-notebook-cache.ts`): 입력 해시가 같으면 재실행 생략, LF 정규화 후 md5.
-2. **꺼짐 시 오버헤드 0 계측** (`src/core/performance/function-times.ts::makeTimedFunction`): 환경변수 없으면 원 함수 반환. 캐시 적중 카운터, Perfetto 변환.
+## Techniques
+1. **Content-hash freezing** (`src/command/render/freeze.ts::freezeExecuteResult/defrostExecuteResult`, `src/core/sass/cache.ts::SassCache`, `src/core/jupyter/filtered-notebook-cache.ts`): skip re-execution if the input hash is the same, md5 after LF normalization.
+2. **Zero-overhead instrumentation when off** (`src/core/performance/function-times.ts::makeTimedFunction`): returns the original function if the environment variable is absent. Cache-hit counters, Perfetto conversion.
 
-## 검증·측정
-함수별 Stats·캐시 카운터. 벤치 수치 없음.
+## Verification and measurement
+Per-function Stats and cache counters. No benchmark numbers.
 
-## 반면교사
-동결 해시가 입력 파일 내용만 봄(추정: 외부 데이터 변경을 놓침).
+## Anti-patterns
+The freeze hash looks only at input file contents (estimated: misses changes to external data).
 
-## 출처
+## Sources
 - https://github.com/quarto-dev/quarto-cli/blob/3884a5a2af5e4e485c86ae6536ea93ac3cd06246/src/command/render/freeze.ts
 - https://github.com/quarto-dev/quarto-cli/blob/3884a5a2af5e4e485c86ae6536ea93ac3cd06246/src/core/sass/cache.ts
 - https://github.com/quarto-dev/quarto-cli/blob/3884a5a2af5e4e485c86ae6536ea93ac3cd06246/src/core/jupyter/filtered-notebook-cache.ts

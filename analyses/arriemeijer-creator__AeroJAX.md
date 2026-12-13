@@ -1,31 +1,31 @@
-# arriemeijer-creator/AeroJAX 분석
+# arriemeijer-creator/AeroJAX analysis
 
-## 개요
-JAX 실시간 대화형 2D 비압축 CFD(분수 스텝, RK3, WENO/제한자, LES, Brinkman 장애물) + LBM. CPU 최적화, 미분 가능. relevance: core.
+## Overview
+JAX real-time interactive 2D incompressible CFD (fractional step, RK3, WENO/limiters, LES, Brinkman obstacles) + LBM. CPU-optimized, differentiable. relevance: core.
 
-## 속도 주장
-| 격자 | 솔버+렌더 | 진단 포함 | 셀 갱신/s(추정) |
+## Speed claims
+| Grid | Solver+render | Including diagnostics | Cell updates/s (estimated) |
 |---|---|---|---|
 | 512×96 | ~297 FPS | ~170 FPS | 1.46e7 |
 | 1024×192 | ~131 FPS | ~91 FPS | 2.58e7 |
 | 2048×384 | ~37 FPS | ~31 FPS | 2.91e7 |
 (laptop CPU, README.md)
 
-## 기법
-- **스텝 전체 jit + static 인자** (`solver/pure_functions/step.py` `step_pure`): 스킴·솔버·격자 종류만 static → 바뀔 때만 재컴파일.
-- **고정 횟수 scan 솔버** (`pressure_solvers/multigrid_solver.py`): Jacobi·smoother·V-cycle 모두 `lax.scan`, 수렴 여부는 carry의 bool + `lax.cond`, sqrt 없는 잔차 제곱 비교. 함정: vmap 시 cond→select로 절약 사라짐(추정).
-- **PID 적응 dt** (`dt_controller.py`): 발산 목표 1e-4, 적분 클램프, 배율 0.5~2, 비유한 시 절반.
-- **FFT/DCT/DST 포아송** (`FFT.py`).
-- **신경 연산자 압력 솔버** (`neural_operators/`, optax+vmap 학습) — 실행 중 교체.
-- **솔버·렌더·지표 스레드 분리, 제로카피 공유 버퍼**.
+## Techniques
+- **Whole-step jit + static arguments** (`solver/pure_functions/step.py` `step_pure`): only scheme, solver and grid kind are static → recompiled only when they change.
+- **Fixed-count scan solvers** (`pressure_solvers/multigrid_solver.py`): Jacobi, smoother and V-cycle are all `lax.scan`, convergence is a bool in the carry + `lax.cond`, with a sqrt-free squared-residual comparison. Pitfall: under vmap, cond becomes select and the savings vanish (estimated).
+- **PID adaptive dt** (`dt_controller.py`): divergence target 1e-4, integral clamp, multiplier 0.5~2, halve on non-finite.
+- **FFT/DCT/DST Poisson** (`FFT.py`).
+- **Neural-operator pressure solver** (`neural_operators/`, optax+vmap training): swapped in at run time.
+- **Separate solver, render and metric threads, zero-copy shared buffers**.
 
-## 검증
-- Ghia LDC 비교(`validation/ldc_validator.py`). CL/CD는 정량 신뢰 불가라고 README 명시.
+## Verification
+- Ghia LDC comparison (`validation/ldc_validator.py`). The README states CL/CD cannot be trusted quantitatively.
 
-## 반면교사
-- 진단 계산이 FPS를 크게 깎음 → 핫루프에서 지표 빈도 제한 필요.
+## Anti-patterns
+- Diagnostics cut FPS substantially → the metric frequency must be limited in the hot loop.
 
-## 출처
+## Sources
 - https://github.com/arriemeijer-creator/AeroJAX/blob/9e4fa16d5faa7b711ed546be19afad5806562430/solver/pure_functions/step.py
 - https://github.com/arriemeijer-creator/AeroJAX/blob/9e4fa16d5faa7b711ed546be19afad5806562430/pressure_solvers/multigrid_solver.py
 - https://github.com/arriemeijer-creator/AeroJAX/blob/9e4fa16d5faa7b711ed546be19afad5806562430/solver/pure_functions/dt_controller.py

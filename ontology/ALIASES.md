@@ -1,6 +1,6 @@
-# 기법 id 별칭 (옛 id → 정식 id)
+# Technique id aliases (old id → canonical id)
 
-병렬 분석 에이전트가 같은 기법을 다른 id 로 만든 경우를 하나로 합쳤다. 저장소 기록(ontology/repos)과 analyses 의 옛 id 는 모두 정식 id 로 바뀌었다. 새 기록을 쓸 때 왼쪽 id 대신 오른쪽 id 를 쓴다.
+Merges cases where parallel analysis agents created different ids for the same technique. Old ids in repo records (ontology/repos) and analyses were all rewritten to the canonical id. In new records, use the right-hand id instead of the left-hand one.
 
 | old id | canonical id |
 |---|---|

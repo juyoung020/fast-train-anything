@@ -4,12 +4,12 @@ commit: d9a2480f10059924f9ae6f48a6ec6b6ff412e131
 analyzed: 2026-12-12
 domains: [compiler-dsl, ml-compiler, gpu-kernels]
 relevance: partial
-summary: 데이터 흐름 중심 그래프(SDFG)로 프로그램을 표현하고 맵 융합·타일링·저장 위치 변경 같은 변환을 적용해 CPU·GPU·FPGA 코드를 만드는 프레임워크. auto_optimize 가 탐욕 융합, 원자 연산 타일링, 임시 배열 영구화, 작은 배열 스택 이동을 차례로 적용.
+summary: A framework that represents programs as a data-flow-centric graph (SDFG) and applies transformations such as map fusion, tiling and storage relocation to generate CPU, GPU and FPGA code. auto_optimize applies greedy fusion, atomic-operation tiling, transient-array persistence and moving small arrays to the stack in turn.
 speed_claims: []
 techniques:
   - id: tile-atomics-to-local-accumulator
     new: false
-    name: 쓰기 충돌(WCR) 병렬 맵을 타일링하고 타일마다 임시 배열에 먼저 누적해 전역 원자 연산 횟수를 줄임
+    name: Tile write-conflict (WCR) parallel maps and accumulate into per-tile temporary arrays first to reduce the number of global atomic operations
     category: thread-sync-reduction
     bottlenecks: [lock-contention, memory-bandwidth]
     evidence:
@@ -21,11 +21,11 @@ techniques:
       and introducing transient arrays to accumulate atomics on.
     effect: null
     pitfalls:
-      - 병렬 차원이 작으면 부분 병렬 추출이 더 나쁠 수 있음
-    training_use: scatter-add·히스토그램·임베딩 그래디언트 누적에서 지역 누적 후 한 번만 원자 연산
+      - If the parallel dimension is small, extracting partial parallelism can be worse
+    training_use: In scatter-add, histograms and embedding-gradient accumulation, accumulate locally and do the atomic only once
   - id: persistent-transient-allocation
     new: false
-    name: 범위 밖에서 크기가 인자로 정해지는 임시 배열을 호출마다 할당하지 않고 SDFG 수명 동안 한 번만 할당(영구화), 작은 배열은 스택으로
+    name: Allocate temporary arrays whose size is set by arguments outside their scope once for the SDFG lifetime instead of per call (persistence), with small arrays on the stack
     category: memory-saving
     bottlenecks: [memory-roundtrip, launch-overhead]
     evidence:
@@ -34,11 +34,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - 크기가 실행 중 바뀌는 배열은 영구화 불가
-    training_use: 학습 스텝마다 반복 할당되는 작업 버퍼를 한 번만 잡아 재사용
+      - Arrays whose size changes at run time cannot be made persistent
+    training_use: Allocate work buffers that are repeatedly allocated every training step once and reuse them
   - id: launch-coalescing
     new: false
-    name: 탐욕 맵 융합(greedy_fuse)으로 이웃 맵·병렬 맵을 하나로 합쳐 중간 배열 왕복 제거
+    name: Merge neighboring and parallel maps into one with greedy map fusion (greedy_fuse) to remove intermediate-array round trips
     category: kernel-fusion
     bottlenecks: [memory-bandwidth, launch-overhead]
     evidence:
@@ -49,4 +49,4 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 원소별 연산 연쇄를 한 커널로
+    training_use: Chains of elementwise operations in one kernel

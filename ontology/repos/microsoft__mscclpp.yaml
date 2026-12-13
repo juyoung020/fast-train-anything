@@ -4,12 +4,12 @@ commit: 800fd558a18ad3229493366be5edf5509806f098
 analyzed: 2026-12-12
 domains: [distributed-training, llm-inference, gpu-kernels]
 relevance: core
-summary: Microsoft 의 GPU 주도 통신 스택. 채널(MemoryChannel·PortChannel·SwitchChannel)을 장치 핸들로 커널에 넘겨 put/get/signal/flush/wait 을 한 스레드가 직접 호출하고, LL8/LL16 패킷(데이터+깃발)과 호출마다 증가하는 깃발 세대·이중 스크래치 버퍼로 작은 all-reduce 지연을 줄인다. 응용별 집합 통신 커널을 직접 짜서 계산과 융합하는 용도.
+summary: "Microsoft's GPU-driven communication stack. Channels (MemoryChannel, PortChannel, SwitchChannel) are passed to kernels as device handles so a single thread calls put/get/signal/flush/wait directly, and LL8/LL16 packets (data+flag) with per-call incrementing flag generations and double scratch buffers cut small all-reduce latency. Meant for hand-writing application-specific collective kernels and fusing them with compute."
 speed_claims: []
 techniques:
   - id: device-side-channel-primitives
     new: false
-    name: 통신 연결을 장치 핸들로 커널에 넘겨 put/signal/wait 을 커널 안에서 호출(계산·통신 한 커널)
+    name: Pass communication connections to kernels as device handles and call put/signal/wait inside the kernel (compute and communication in one kernel)
     category: kernel-fusion
     bottlenecks: [launch-overhead, host-sync, communication]
     evidence:
@@ -27,11 +27,11 @@ techniques:
       __device__ void barrier() { channel.signal(); channel.flush(); channel.wait(); }
     effect: null
     pitfalls:
-      - PortChannel 은 호스트 프록시(FIFO) 경유, MemoryChannel 은 NVLink/xGMI 직접 load/store — 경로별 지연이 다름
-    training_use: 다중 GPU 시뮬·학습에서 계산 커널 끝에 이웃 GPU 로 직접 put 해 커널 경계·호스트 동기화를 없앤다
+      - PortChannel goes through a host proxy (FIFO), MemoryChannel does direct NVLink/xGMI load/store - latency differs by path
+    training_use: In multi-GPU sim and training, put directly to a neighbor GPU at the end of the compute kernel to remove kernel boundaries and host synchronization
   - id: flag-in-data-protocol
     new: false
-    name: LL16(8B 데이터+8B 깃발)·LL8(4B+4B) 패킷을 단일 벡터 저장으로
+    name: LL16 (8B data + 8B flag) and LL8 (4B + 4B) packets as a single vector store
     category: launch-sync
     bottlenecks: [latency-bound]
     evidence:
@@ -43,11 +43,11 @@ techniques:
       return (flag1 != flag) || (flag2 != flag);
     effect: null
     pitfalls:
-      - 유효 대역폭 50% — 큰 메시지는 rsag(reduce-scatter+all-gather) 계열로 전환
-    training_use: 지연형 작은 동기화(보상 통계·정규화 평균 공유)에 깃발 패킷 사용
+      - Effective bandwidth 50% - switch to the rsag (reduce-scatter+all-gather) family for large messages
+    training_use: Use flag packets for latency-bound small synchronizations (sharing reward statistics, normalization means)
   - id: epoch-flag-double-buffer
     new: false
-    name: 호출마다 깃발 값을 1 씩 올리고(세대) 스크래치를 flag%N 으로 번갈아 써 버퍼 초기화·정리 단계 제거
+    name: Raise the flag value by 1 per call (generation) and alternate scratch with flag%N to remove buffer init/cleanup steps
     category: launch-sync
     bottlenecks: [launch-overhead, latency-bound]
     evidence:
@@ -61,11 +61,11 @@ techniques:
       ((uint32_t*)flags)[blockIdx.x] = flag + 1;
     effect: null
     pitfalls:
-      - 깃발 상태가 장치 메모리에 있어야 CUDA Graph 재생에서도 세대가 이어짐
-    training_use: 반복 호출되는 GPU 간 교환 버퍼는 세대 번호를 데이터와 함께 써서 매 스텝 memset 을 없앤다
+      - Flag state must live in device memory so the generation carries on under CUDA Graph replay too
+    training_use: For GPU-to-GPU exchange buffers called repeatedly, write a generation number along with the data to remove a memset every step
   - id: algo-variant-per-size
     new: false
-    name: 메시지 크기·토폴로지별로 all-pair 패킷 / NVLS / rsag 파이프라인 / zero-copy 변형 커널을 따로 둠
+    name: Separate kernel variants per message size and topology - all-pair packet / NVLS / rsag pipeline / zero-copy
     category: algo-selection
     bottlenecks: [communication, latency-bound]
     evidence:
@@ -77,14 +77,14 @@ techniques:
         symbol: nvls zero copy
     effect: null
     pitfalls: []
-    training_use: 작은 메시지는 all-pair 직접 쓰기(1 단계), 큰 메시지는 reduce-scatter+all-gather 파이프라인으로
+    training_use: Small messages by direct all-pair writes (1 stage), large messages by a reduce-scatter+all-gather pipeline
 verification:
   - kind: unit
     path: python/mscclpp/language/tests/unit_tests
-    desc: 패킷 연산(put·reduce·unpack) 단위 시험, H100·MI300X CI 와 NCCL/RCCL 테스트 호환 파이프라인
+    desc: Unit tests of packet operations (put, reduce, unpack), H100 and MI300X CI, and a pipeline compatible with NCCL/RCCL tests
 benchmark_method:
-  - nccl-tests 를 MSCCL++ 위에서 돌려 NCCL 과 all-reduce 처리량 비교(README 그림)
+  - Runs nccl-tests on top of MSCCL++ and compares all-reduce throughput with NCCL (README figure)
 anti_patterns: []
 notes:
-  - README 동기는 LLM 텐서 병렬 추론의 작은 all-reduce 지연(토큰 샘플링 단계)
-  - 수치 비교는 그림(png)으로만 있어 speed_claims 에 넣지 않음
+  - The README motivation is small all-reduce latency in LLM tensor-parallel inference (token-sampling stage)
+  - Numeric comparisons exist only as figures (png), so they are not put in speed_claims

@@ -1,16 +1,18 @@
-# 서로 역인 permute/transpose 쌍 우회 제거, permute를 원소별 층 입력 쪽으로 이동해 상쇄 기회 확대 (`layout-transpose-elimination`)
+# Remove mutually inverse permute/transpose pairs; sink permutes toward elementwise layer inputs to expose cancellations (`layout-transpose-elimination`)
 
-- 분류: `memory-layout`
-- 병목: `memory-bandwidth`, `memory-roundtrip`
-- 사용 저장소: 1개
+- Category: `memory-layout`
+- Bottleneck: `memory-bandwidth`, `memory-roundtrip`
+- Repositories: 1
 
-## 사례
+Also known as: Bypass and remove mutually inverse permute/transpose pairs; move permutes toward elementwise layer inputs to expand cancellation opportunities
+
+## Cases
 
 ### [ARM-software/armnn](../../analyses/ARM-software__armnn.md)
 
-- 근거: [src/armnn/optimizations/OptimizeInversePermutes.hpp · OptimizeInversePermutesImpl::Run](https://github.com/ARM-software/armnn/blob/7f59c936bb01b092b08837897e93149eeb7c75bf/src/armnn/optimizations/OptimizeInversePermutes.hpp), [src/armnn/optimizations/MovePermuteUp.hpp · MovePermuteUpImpl](https://github.com/ARM-software/armnn/blob/7f59c936bb01b092b08837897e93149eeb7c75bf/src/armnn/optimizations/MovePermuteUp.hpp)
-- 학습에 쓰는 법: NCHW/NHWC 변환이 섞인 관측 전처리·정책 그래프에서 역전치 쌍을 찾아 제거
-- 함정: 이동 가능한 층 종류(원소별 등)만 permute를 위로 올릴 수 있음
+- Evidence: [src/armnn/optimizations/OptimizeInversePermutes.hpp · OptimizeInversePermutesImpl::Run](https://github.com/ARM-software/armnn/blob/7f59c936bb01b092b08837897e93149eeb7c75bf/src/armnn/optimizations/OptimizeInversePermutes.hpp), [src/armnn/optimizations/MovePermuteUp.hpp · MovePermuteUpImpl](https://github.com/ARM-software/armnn/blob/7f59c936bb01b092b08837897e93149eeb7c75bf/src/armnn/optimizations/MovePermuteUp.hpp)
+- Use in training: Find and remove inverse transpose pairs in observation-preprocessing/policy graphs that mix NCHW/NHWC
+- Pitfalls: Only movable layer types (elementwise etc.) can have permutes hoisted
 
 ```
 if (child->IsInverse(*PolymorphicDowncast<PermuteType*>(&base)))

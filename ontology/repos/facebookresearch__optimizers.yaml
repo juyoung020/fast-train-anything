@@ -4,22 +4,22 @@ commit: 2837ffc80e1b50f325821b53bd6d8ac8247dbae1
 analyzed: 2026-12-12
 domains: [dl-optimizer, distributed-training, linear-algebra-lib]
 relevance: core
-summary: Meta의 PyTorch Distributed Shampoo(AlgoPerf 외부 튜닝 부문 우승) — 블록 크로네커 전처리, 갱신 주기 상환, Adam/SGD 학습률 grafting, DDP ZeRO-1·FSDP·HSDP·FSDP2 분배기, 비용모델 기반 그리디 부하 분산, 고유분해 QR 웜스타트와 수렴 판정, 저정밀 통신까지 갖춘 실전 2차 옵티마이저.
+summary: Meta's PyTorch Distributed Shampoo (AlgoPerf external tuning track winner) — production second-order optimizer with block Kronecker preconditioning, amortized update frequency, Adam/SGD learning-rate grafting, DDP ZeRO-1/FSDP/HSDP/FSDP2 distributors, cost-model greedy load balancing, QR warm-start eigendecomposition with convergence check, and low-precision communication.
 speed_claims:
   - quote: "The \"Distributed Shampoo\" submission provides an impressive **28% faster model training** compared to the baseline"
     source: distributed_shampoo/README.md
-    hardware: "AlgoPerf 기준 하드웨어(8xV100)"
+    hardware: "AlgoPerf reference hardware (8xV100)"
     precision: unknown
-    scale: "AlgoPerf 워크로드 전체(외부 튜닝 부문)"
-    step_definition: "목표 검증 지표 도달 시간"
+    scale: "all AlgoPerf workloads (external tuning track)"
+    step_definition: "time to reach target validation metric"
     value: 28
     unit: "% faster"
     normalized: null
-    caveats: ["추정: 하드웨어는 AlgoPerf v0.5 규정 기준이며 README에는 명시 없음"]
+    caveats: ["Estimate: hardware per AlgoPerf v0.5 rules, not stated in README"]
 techniques:
   - id: amortized-preconditioner-refresh
     new: false
-    name: 비싼 전처리(행렬 역근·고유분해)를 N 스텝마다만 갱신, 시작 전엔 grafting 방법으로
+    name: Update expensive preconditioners (matrix inverse roots, eigendecomposition) only every N steps, using the grafting method before start
     category: optimizer-design
     bottlenecks: [compute-bound, algorithmic-complexity]
     evidence:
@@ -30,12 +30,12 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "README: 1부터 시작해 늘려라, 보통 수백~수천. start_preconditioning_step >= precondition_frequency (frequency=1 이면 -1)"
-      - "갱신 주기를 늘려도 매 스텝 전처리 '적용' 비용은 남는다 — 그게 병목이면 이득 체감"
-    training_use: 2차·행렬 옵티마이저를 쓸 때 전처리 계산을 forward/backward 비용 대비 비율로 상환.
+      - "README: start at 1 and increase, usually hundreds to thousands. start_preconditioning_step >= precondition_frequency (-1 if frequency=1)"
+      - "Longer update intervals still leave the per-step cost of 'applying' the preconditioner — diminishing returns if that is the bottleneck"
+    training_use: With second-order/matrix optimizers, amortize preconditioner compute relative to forward/backward cost.
   - id: blocked-preconditioner-max-dim
     new: false
-    name: 큰 파라미터를 max_preconditioner_dim 블록으로 쪼개고 작은 차원은 병합(merge_small_dims)
+    name: Split large parameters into max_preconditioner_dim blocks and merge small dims (merge_small_dims)
     category: optimizer-design
     bottlenecks: [algorithmic-complexity, memory-capacity, load-imbalance]
     evidence:
@@ -46,12 +46,12 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "README: 너무 작으면 커널 지연, 너무 크면 O(n³) 역근과 부하 불균형 — 1024~8192 권장, 2의 배수"
-      - "벡터는 dim 키우면 메모리 증가, 3차 이상 텐서는 감소"
-    training_use: 거대 층의 전처리를 고정 크기 블록으로 묶어 계산·메모리를 예측 가능하게.
+      - "README: too small means kernel latency, too large means O(n³) inverse roots and load imbalance — 1024-8192 recommended, multiples of 2"
+      - "Raising dim increases memory for vectors, decreases it for order-3+ tensors"
+    training_use: Group preconditioning of huge layers into fixed-size blocks for predictable compute and memory.
   - id: lpt-greedy-block-assignment
     new: false
-    name: 블록을 비용 내림차순 정렬 후 힙으로 가장 덜 찬 랭크에 배정(LPT), 비용은 64B 정렬 메모리 또는 차원 다항식
+    name: Sort blocks by cost descending, assign each to the least-loaded rank via heap (LPT); cost is 64B-aligned memory or a dimension polynomial
     category: multi-device
     bottlenecks: [load-imbalance, straggler]
     evidence:
@@ -66,11 +66,11 @@ techniques:
           param_block_ranks[index] = gi
     effect: null
     pitfalls:
-      - "메모리 비용 기본, 계산 비용(차원별 polyval 합, 예 n³)은 선택 — 역근 시간이 지배적이면 계산 모델로"
-    training_use: 랭크마다 다른 크기 작업(전처리·직교화)을 나눌 때 가장 느린 랭크 시간을 최소화.
+      - "Memory cost by default, compute cost (sum of per-dim polyval, e.g. n³) optional — use the compute model when inverse-root time dominates"
+    training_use: Minimize slowest-rank time when distributing differently sized work (preconditioning, orthogonalization) across ranks.
   - id: learning-rate-grafting
     new: false
-    name: 방향은 Shampoo, 크기(노름)는 Adam/SGD 업데이트에서 이식(grafting)
+    name: Direction from Shampoo, magnitude (norm) grafted from the Adam/SGD update
     category: optimizer-design
     bottlenecks: [developer-time, sample-efficiency]
     evidence:
@@ -81,11 +81,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "2차 모멘트만 grafting, 1차 모멘트는 별도. 고유값 보정판(SOAP)은 보통 grafting 불필요"
-    training_use: 기존 Adam lr 스케줄을 그대로 쓰며 Shampoo 방향만 얻는다 — 하이퍼파라미터 재탐색 최소화.
+      - "Grafting only on second moments, first moment separate. Eigenvalue-corrected variant (SOAP) usually needs no grafting"
+    training_use: Keep the existing Adam lr schedule and get only the Shampoo direction — minimal hyperparameter re-search.
   - id: warm-started-eigenbasis-power-iteration
     new: false
-    name: 이전 고유벡터로 QR 알고리즘 웜스타트, 비대각 노름 기준 이미 충분하면 건너뜀
+    name: Warm-start the QR algorithm from previous eigenvectors, skip if already good enough by off-diagonal norm
     category: linear-algebra
     bottlenecks: [algorithmic-complexity]
     evidence:
@@ -99,11 +99,11 @@ techniques:
       return bool(off_diagonal_norm <= tolerance * norm)
     effect: null
     pitfalls:
-      - "bool() 변환은 호스트 동기화 — 판정 빈도가 전처리 주기만큼만이라 허용"
-    training_use: 전처리 갱신 시 고유분해를 처음부터 하지 않고 거의 수렴한 기저는 그대로 쓴다.
+      - "bool() conversion is a host sync — acceptable since checks only happen at preconditioner frequency"
+    training_use: On preconditioner updates, reuse nearly converged bases instead of eigendecomposing from scratch.
   - id: eigenvalue-shift-regularization
     new: false
-    name: 랭크 결손 행렬은 최소 고유값만큼 이동 후 epsilon 더해 역근(큰 고유값에 epsilon 흡수 방지)
+    name: For rank-deficient matrices, shift by the minimum eigenvalue then add epsilon before the inverse root (prevents epsilon being absorbed by large eigenvalues)
     category: precision
     bottlenecks: [ill-conditioning, numerical-drift]
     evidence:
@@ -116,12 +116,12 @@ techniques:
       L = _matrix_perturbation(L, epsilon=epsilon, is_eigenvalues=True)
     effect: null
     pitfalls:
-      - "Newton-Schulz 역근 경로는 랭크 결손을 못 다룸 — relative_epsilon·‖A‖_F 로 더 세게 정칙화, tf32 는 그 크기를 표현 못 함"
-      - "CUDA 11.6~12.1 eigh 저랭크 불안정 이슈(README)"
-    training_use: 2차 옵티마이저·공분산 역행렬의 NaN/Inf 방지.
+      - "Newton-Schulz inverse-root path cannot handle rank deficiency — regularize harder with relative_epsilon·‖A‖_F; tf32 cannot represent that magnitude"
+      - "CUDA 11.6-12.1 eigh low-rank instability issue (README)"
+    training_use: Prevent NaN/Inf in second-order optimizers and covariance inverses.
   - id: no-host-sync
     new: false
-    name: epsilon 을 0-d 텐서로 받아 float() 동기화 회피
+    name: Accept epsilon as a 0-d tensor to avoid float() sync
     category: launch-sync
     bottlenecks: [host-sync]
     evidence:
@@ -132,11 +132,11 @@ techniques:
       return A + epsilon * identity if isinstance(epsilon, Tensor) else A.add(identity, alpha=epsilon)
     effect: null
     pitfalls:
-      - "텐서 epsilon 을 0 과 비교만 해도 동기화 — 빠른 경로는 파이썬 리터럴 0 일 때만"
-    training_use: 옵티마이저 내부의 숨은 .item()/비교를 찾아 텐서 연산으로 바꾼다.
+      - "Even comparing a tensor epsilon to 0 syncs — fast path only when it is the Python literal 0"
+    training_use: Find hidden .item()/comparisons inside optimizers and replace them with tensor ops.
   - id: low-precision-communication
     new: false
-    name: 업데이트 all_gather 를 fp16 등 저정밀 dtype 으로(communication_dtype)
+    name: all_gather updates in a low-precision dtype such as fp16 (communication_dtype)
     category: communication-overlap
     bottlenecks: [communication, network-bandwidth]
     evidence:
@@ -145,11 +145,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "README: fp16 은 communicate_params=False(업데이트를 보냄)와 함께 — 파라미터 자체를 저정밀로 보내면 정밀도 손실 누적"
-    training_use: DP 업데이트 동기화 바이트를 절반으로.
+      - "README: use fp16 with communicate_params=False (send updates) — sending parameters themselves in low precision accumulates precision loss"
+    training_use: Halve the bytes of DP update synchronization.
   - id: flat-comm-buffer-views
     new: false
-    name: 랭크별 블록을 64B 정렬된 단일 평탄 버퍼의 view 로 잡아 all_gather_into_tensor 한 번
+    name: Map per-rank blocks as views of a single 64B-aligned flat buffer for one all_gather_into_tensor
     category: memory-layout
     bottlenecks: [communication, launch-overhead]
     evidence:
@@ -162,11 +162,11 @@ techniques:
             .view(communication_dtype).view(blocked_param.shape)
     effect: null
     pitfalls:
-      - "@torch.compiler.disable 로 all_gather 를 컴파일에서 제외(PT2 functional collective 미지원)"
-    training_use: 텐서마다 집단통신을 부르지 않고 연속 버퍼 하나로 묶어 통신 launch 수를 줄인다.
+      - "Excludes all_gather from compilation via @torch.compiler.disable (PT2 functional collectives unsupported)"
+    training_use: Bundle into one contiguous buffer instead of a collective per tensor to cut comm launches.
   - id: zero-redundancy-optimizer
     new: false
-    name: DDP Shampoo ZeRO-1 — 전처리 상태·계산을 num_trainers_per_group 안에서 분산
+    name: DDP Shampoo ZeRO-1 — distribute preconditioner state and compute within num_trainers_per_group
     category: parallelism-data
     bottlenecks: [optimizer-state-memory, compute-bound]
     evidence:
@@ -175,20 +175,20 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "num_trainers_per_group 은 품질 무관, 통신/계산 교환 — 8·16·32·64 탐색"
-    training_use: 옵티마이저 메모리를 그룹 크기로 나눈다.
+      - "num_trainers_per_group does not affect quality, trades comm for compute — sweep 8/16/32/64"
+    training_use: Divide optimizer memory by the group size.
 verification:
   - kind: unit
     path: distributed_shampoo/tests
-    desc: 분배기·행렬 함수·전처리 단위 테스트, GPU 테스트 워크플로 분리
+    desc: Unit tests for distributors, matrix functions and preconditioners, with a separate GPU test workflow
   - kind: other
     path: .github/workflows/examples.yaml
-    desc: CIFAR-10 예제를 CI 에서 실행
+    desc: Runs the CIFAR-10 example in CI
 benchmark_method:
-  - "AlgoPerf 벤치마크(목표 지표 도달 시간)로 외부 검증"
+  - "Externally validated with the AlgoPerf benchmark (time to target metric)"
 anti_patterns:
-  - desc: "CUDA 11.6~12.1 torch.linalg.eigh 저랭크 불안정 — 작은 start_preconditioning_step 에서 발현"
+  - desc: "CUDA 11.6-12.1 torch.linalg.eigh low-rank instability — shows up with small start_preconditioning_step"
     evidence: distributed_shampoo/README.md
 notes:
-  - "같은 저장소에 Muon(Spectral descent preconditioner list), GPA(일반화 primal averaging), Schedule-Free 반복 평균 지원"
-  - "factor_matrix_dtype=float64 로 일부 모델 정확도 확보(메모리 증가)"
+  - "Same repo supports Muon (spectral descent preconditioner list), GPA (generalized primal averaging), Schedule-Free iterate averaging"
+  - "factor_matrix_dtype=float64 secures accuracy for some models (more memory)"

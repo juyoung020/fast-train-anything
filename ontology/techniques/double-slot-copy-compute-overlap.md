@@ -1,16 +1,18 @@
-# 스테이징 복사는 별도 스트림, 슬롯 두 쪽을 번갈아 써서 스텝 w 복사는 w-2 계산과만 충돌 — 짝·홀 이벤트로 순서 보장 (`double-slot-copy-compute-overlap`)
+# Staging copies on a separate stream with two alternating slots, so step w's copy only conflicts with w-2's compute; even/odd events enforce order (`double-slot-copy-compute-overlap`)
 
-- 분류: `async-pipelining`
-- 병목: `gpu-idle`, `host-sync`, `pcie-transfer`
-- 사용 저장소: 1개
+- Category: `async-pipelining`
+- Bottleneck: `gpu-idle`, `host-sync`, `pcie-transfer`
+- Repositories: 1
 
-## 사례
+Also known as: Staging copies on a separate stream alternating two slots so step w's copy only conflicts with step w-2's compute — even/odd events enforce order
+
+## Cases
 
 ### [LMCache/LMCache](../../analyses/LMCache__LMCache.md)
 
-- 근거: [csrc/cuda/blend_kernels.cu · execute_cb_retrieve_plan (copy_done[2], compute_done[2])](https://github.com/LMCache/LMCache/blob/c8aea156c6f03d316825305415a9ca3926c3e740/csrc/cuda/blend_kernels.cu)
-- 학습에 쓰는 법: 리플레이·데이터 배치 H2D 를 이중 버퍼 + 짝홀 이벤트로 이전 스텝 학습 계산과 겹친다
-- 함정: 계산 커널은 호출자 스트림에 남겨 완료 이벤트 하나로 전체 계획을 덮게 한다
+- Evidence: [csrc/cuda/blend_kernels.cu · execute_cb_retrieve_plan (copy_done[2], compute_done[2])](https://github.com/LMCache/LMCache/blob/c8aea156c6f03d316825305415a9ca3926c3e740/csrc/cuda/blend_kernels.cu)
+- Use in training: Overlap replay/data batch H2D with the previous step's training compute via double buffers + even/odd events
+- Pitfalls: compute kernels stay on the caller stream so one completion event covers the whole plan
 
 ```
 // Staging runs on a pool stream, overlapping the previous step's kernels on the caller's stream;

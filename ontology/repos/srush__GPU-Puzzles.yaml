@@ -4,12 +4,12 @@ commit: b3c4b237d7f0dc6d82055b753c8ea6e0cbb845eb
 analyzed: 2026-12-12
 domains: [education-reference, gpu-programming]
 relevance: partial
-summary: 'Sasha Rush의 CUDA 퍼즐 14개(Map·Zip·Guard·Broadcast·Blocks·Shared·Pooling·Dot·1D Conv·Prefix Sum·Axis Sum·Matmul)를 Numba CUDA로 풀고, 파이썬 시뮬레이터가 스레드별 전역/공유 메모리 읽기·쓰기 횟수를 세어 점수로 보여준다.'
+summary: 'Solves 14 CUDA puzzles by Sasha Rush (Map, Zip, Guard, Broadcast, Blocks, Shared, Pooling, Dot, 1D Conv, Prefix Sum, Axis Sum, Matmul) with Numba CUDA, and a Python simulator counts per-thread global/shared memory reads and writes and shows them as a score.'
 speed_claims: []
 techniques:
   - id: memory-access-count-scoring
     new: false
-    name: 시뮬레이터로 스레드당 전역·공유 메모리 읽기/쓰기 횟수를 세어 상한과 비교
+    name: Count per-thread global and shared memory reads/writes with the simulator and compare against the upper bound
     category: measurement
     bottlenecks: [memory-bandwidth, developer-time]
     evidence:
@@ -21,11 +21,11 @@ techniques:
       Score (Max Per Thread):
       | Global Reads | Global Writes | Shared Reads | Shared Writes |
     effect: null
-    pitfalls: ["실행 시간이 아니라 접근 횟수 — 병합·뱅크 충돌은 반영 안 됨"]
-    training_use: GPU 없이도 커널 설계안의 스레드당 HBM 접근 수를 세어 타일링 효과를 미리 검증
+    pitfalls: ["Access counts, not run time - coalescing and bank conflicts are not reflected"]
+    training_use: Even without a GPU, count per-thread HBM accesses of a kernel design to verify the tiling effect in advance
   - id: shared-memory-stencil-cache
     new: false
-    name: Pooling·1D Conv·Matmul 퍼즐에서 블록 입력을 smem에 한 번 올리고 재사용
+    name: In the Pooling, 1D Conv and Matmul puzzles, load the block input into smem once and reuse it
     category: memory-layout
     bottlenecks: [memory-bandwidth]
     evidence:
@@ -34,12 +34,12 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 스텐실형 시뮬(격자 유체·필드)의 smem 재사용 연습
+    training_use: Practice smem reuse for stencil-type sims (grid fluids, fields)
 verification:
   - kind: unit
     path: GPU_puzzlers.py
-    desc: problem.check()로 기대 출력 비교
+    desc: Compare expected output with problem.check()
 benchmark_method: []
 anti_patterns: []
 notes:
-  - 교육용 — 성능 수치 없음
+  - Educational - no performance figures

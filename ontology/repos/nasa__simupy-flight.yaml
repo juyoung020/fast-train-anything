@@ -4,29 +4,29 @@ commit: 70754e6916afc206e8c0abb386d1a9c98bf8f561
 analyzed: 2026-12-12
 domains: [flight-dynamics, aircraft-design]
 relevance: partial
-summary: SimuPy 위 6자유도 비행 시뮬 툴킷(Planet/Vehicle). 운동방정식을 SymPy 로 유도해 CSE 코드 생성, DAVE-ML 공력 모델을 파이썬 코드로 변환, NESC 6-DOF 검증 사례와 회귀 데이터로 대조한다.
+summary: 6-DOF flight sim toolkit (Planet/Vehicle) on SimuPy. Derives equations of motion with SymPy for CSE code generation, converts DAVE-ML aerodynamic models to Python code, and compares against NESC 6-DOF verification cases and regression data.
 speed_claims: []
 techniques:
   - id: codegen-from-model
     new: false
-    name: 운동방정식(쿼터니언 기구학) 기호 유도 → CSE 생성 코드
+    name: Symbolic derivation of equations of motion (quaternion kinematics) -> CSE-generated code
     category: codegen
     bottlenecks: [correctness-risk, python-overhead]
     evidence:
       - path: simupy_flight/kinematics.py
         symbol: kinematics_state_function
       - path: derivation/direct_eom.ipynb
-        symbol: 유도 노트북
+        symbol: derivation notebook
     excerpt: |
       x5 = q_0**2; x6 = q_1**2; x7 = q_2**2; x8 = q_3**2
       x9 = 1/(x5 + x6 + x7 + x8)
     effect: null
     pitfalls:
-      - "속도 0 이면 생성 코드가 0 으로 나눔(RuntimeWarning) — 호출 측에서 처리(README)"
-    training_use: 비행 운동방정식을 손으로 옮기지 말고 기호 유도물에서 생성(CUDA 프린터로 바꾸면 커널 생성)
+      - "At zero speed the generated code divides by 0 (RuntimeWarning) - handled by the caller (README)"
+    training_use: Do not transcribe flight equations of motion by hand - generate them from the symbolic derivation (switching to a CUDA printer generates kernels)
   - id: daveml-to-code
     new: false
-    name: DAVE-ML 공력 데이터·식을 파이썬 모듈로 변환(표는 ndsplines 보간)
+    name: Convert DAVE-ML aerodynamic data and equations to a Python module (tables interpolated with ndsplines)
     category: codegen
     bottlenecks: [developer-time, correctness-risk]
     evidence:
@@ -34,29 +34,29 @@ techniques:
         symbol: ProcessDaveML / ndsplines.make_interp_spline
     effect: null
     pitfalls: []
-    training_use: 표준 공력 모델 파일에서 표·식을 자동 생성해 학습용 고속 구현과 기준 구현을 같은 원천에서
+    training_use: Auto-generate tables and equations from a standard aerodynamic model file so the fast training implementation and the reference implementation come from the same source
   - id: quaternion-norm-control
     new: false
-    name: 비단위 쿼터니언 적분용 정규화 제어 항 c_q
+    name: Normalization control term c_q for non-unit quaternion integration
     category: precision
     bottlenecks: [numerical-drift]
     evidence:
       - path: simupy_flight/__init__.py
-        symbol: "Vehicle 입력 [6] c_q — scaling parameter for non-unit quaternion kinematics integration"
+        symbol: "Vehicle input [6] c_q - scaling parameter for non-unit quaternion kinematics integration"
       - path: simupy_flight/kinematics.py
         symbol: "c_q*q_0 - omega_Y*x1 ..."
     effect: null
     pitfalls: []
-    training_use: 고정 스텝 FP32 적분에서 쿼터니언 노름 드리프트를 매 스텝 정규화 대신 미분방정식 항으로 억제
+    training_use: In fixed-step FP32 integration, suppress quaternion norm drift with a differential-equation term instead of normalizing every step
 verification:
   - kind: golden-trajectory
     path: nesc_test_cases/nesc_testcase_helper.py
-    desc: NESC 6-DOF 검증 사례 기준 궤적(NESC_data/)과 비교 플롯 + 자체 회귀 데이터(regression_data/case_XX.npz)에 isclose(pep485) 로 열별 atol/rtol 대조(예 atol 1e-8 rtol 1e-9)
+    desc: Compare against NESC 6-DOF verification-case reference trajectories (NESC_data/) with comparison plots + the project's own regression data (regression_data/case_XX.npz) per column with isclose (pep485) atol/rtol (e.g. atol 1e-8 rtol 1e-9)
   - kind: other
     path: nesc_test_cases/run_nesc_cases.py
-    desc: --write-regression-data 로 회귀 기준 재생성
+    desc: Regenerate regression baselines with --write-regression-data
 benchmark_method: []
 anti_patterns: []
 notes:
-  - 적분 옵션 max_step 2^-4 s (nesc_testcase_helper.py)
-  - 속도 수치 없음. 학습 시뮬의 정답 대조 기준(NESC 사례)으로 가치가 큼
+  - Integration option max_step 2^-4 s (nesc_testcase_helper.py)
+  - No speed figures. Valuable as a ground-truth comparison reference (NESC cases) for training sims

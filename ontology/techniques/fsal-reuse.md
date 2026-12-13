@@ -1,15 +1,17 @@
-# FSAL(마지막 단계 f를 다음 스텝 첫 단계로 재사용) (`fsal-reuse`)
+# FSAL (reuse the last stage f as the next step's first stage) (`fsal-reuse`)
 
-- 분류: `algo-selection`
-- 병목: `wallclock-eval-cost`
-- 사용 저장소: 1개
+- Category: `algo-selection`
+- Bottleneck: `wallclock-eval-cost`
+- Repositories: 1
 
-## 사례
+Also known as: FSAL (reuse the last stage's f as the next step's first stage)
+
+## Cases
 
 ### [SciML/OrdinaryDiffEq.jl](../../analyses/SciML__OrdinaryDiffEq.jl.md)
 
-- 근거: [lib/OrdinaryDiffEqSIMDRK/src/perform_step.jl · initialize! (fsalfirst, fsallast)](https://github.com/SciML/OrdinaryDiffEq.jl/blob/fff26e8ae9f8e659f7bd40fe3898d585eac84afb/lib/OrdinaryDiffEqSIMDRK/src/perform_step.jl)
-- 학습에 쓰는 법: Tsit5/DP5 류 적분기로 스텝당 RHS 호출 1회 절약
+- Evidence: [lib/OrdinaryDiffEqSIMDRK/src/perform_step.jl · initialize! (fsalfirst, fsallast)](https://github.com/SciML/OrdinaryDiffEq.jl/blob/fff26e8ae9f8e659f7bd40fe3898d585eac84afb/lib/OrdinaryDiffEqSIMDRK/src/perform_step.jl)
+- Use in training: Saves one RHS call per step with Tsit5/DP5-type integrators
 
 ```
 integrator.fsalfirst = integrator.f(integrator.uprev, integrator.p, integrator.t) # Pre-start fsal

@@ -4,12 +4,12 @@ commit: 761f54ea5d590c6295c4eed0385bdece666cbf89
 analyzed: 2026-12-12
 domains: [gpu-kernels, llm-training]
 relevance: core
-summary: 선형 어텐션·게이트 델타 규칙·RetNet·GLA 등 순환형 모델의 Triton 커널 모음. 청크 단위 병렬(청크 내 행렬곱 + 청크 간 상태 h 순차 갱신, 감쇠는 exp2 로그 영역), 가변 길이는 cu_seqlens 로 패딩 없이, 길이 T 는 do_not_specialize 로 재컴파일 방지, 청크 인덱스 전처리는 캐시.
+summary: Collection of Triton kernels for recurrent models such as linear attention, gated delta rule, RetNet and GLA. Chunkwise parallel (intra-chunk matmul + sequential inter-chunk state h update, decay in exp2 log space), variable length via cu_seqlens without padding, length T marked do_not_specialize to avoid recompilation, chunk index preprocessing cached.
 speed_claims: []
 techniques:
   - id: chunkwise-parallel-recurrence
     new: false
-    name: 청크(BT) 마다 상태 h[BK,BV] 를 FP32 레지스터에 두고 h ← decay·h + K^T V 를 tl.dot 으로, 청크 경계 h 만 저장(BS 간격)
+    name: Per chunk (BT), keep state h[BK,BV] in FP32 registers, compute h ← decay·h + K^T V with tl.dot, store h only at chunk boundaries (every BS)
     category: algo-selection
     bottlenecks: [tensor-core-underuse, memory-roundtrip, activation-memory]
     evidence:
@@ -18,18 +18,18 @@ techniques:
     excerpt: |
       b_h = tl.zeros([BK, BV], dtype=tl.float32)
       for i_t in range(NT):
-          if i_t_int64 % NTS == 0: tl.store(p_h, b_h.to(...))        # BS 마다만 상태 저장
-          b_h *= exp2(b_g_last)                                       # 청크 끝 누적 감쇠
-          b_v = (b_v * exp2(b_g_last - b_g)[:, None]).to(b_v.dtype)  # 청크 내 상대 감쇠
+          if i_t_int64 % NTS == 0: tl.store(p_h, b_h.to(...))        # store state only every BS
+          b_h *= exp2(b_g_last)                                       # accumulated decay at chunk end
+          b_v = (b_v * exp2(b_g_last - b_g)[:, None]).to(b_v.dtype)  # relative decay within chunk
           b_h += tl.dot(b_k, b_v)
     effect: null
     pitfalls:
-      - "부분 청크 끝에서 b_g_last - b_g 가 양수가 되어 exp2 오버플로 → 0*inf=nan, tl.where 로 마스크(코드 주석)"
-      - 오프셋 계산은 int64 로(긴 시퀀스 오버플로)
-    training_use: 감쇠가 있는 선형 순환(할인 누적, 적격 흔적)을 청크 행렬곱으로 바꿔 텐서코어 사용
+      - "At the end of a partial chunk b_g_last - b_g becomes positive, exp2 overflows → 0*inf=nan, masked with tl.where (code comment)"
+      - Compute offsets in int64 (overflow on long sequences)
+    training_use: Turn decayed linear recurrences (discounted returns, eligibility traces) into chunked matmuls to use tensor cores
   - id: varlen-packed-sequences
     new: false
-    name: 가변 길이 시퀀스를 패딩 없이 이어 붙이고 cu_seqlens(누적 경계)로 커널이 bos/eos 를 읽음
+    name: Concatenate variable-length sequences without padding; kernels read bos/eos from cu_seqlens (cumulative boundaries)
     category: preprocessing-reduction
     bottlenecks: [memory-bandwidth, preprocessing-cost, wallclock-eval-cost]
     evidence:
@@ -42,11 +42,11 @@ techniques:
       chunk_counts = (prepare_lens(src) + (chunk_size - 1)).div(chunk_size, rounding_mode='floor')
     effect: null
     pitfalls:
-      - 청크 인덱스 계산에 cu_seqlens_cpu 를 넘기면 GPU→CPU 동기화를 피함(인자 제공)
-    training_use: 길이가 다른 에피소드를 패딩 없이 이어 붙여 낭비 연산과 마스크 처리를 없앤다
+      - Passing cu_seqlens_cpu for chunk index computation avoids GPU→CPU sync (argument provided)
+    training_use: Concatenate episodes of different lengths without padding to remove wasted compute and masking
   - id: preprocessing-result-cache
     new: false
-    name: "@tensor_cache 로 같은 cu_seqlens 에 대한 청크 인덱스·오프셋 전처리 결과를 재사용(레이어마다 재계산 안 함)"
+    name: "@tensor_cache reuses chunk index/offset preprocessing for the same cu_seqlens (no per-layer recompute)"
     category: preprocessing-reduction
     bottlenecks: [preprocessing-cost, launch-overhead, host-sync]
     evidence:
@@ -55,11 +55,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - 캐시 키가 텐서 동일성 기반 — 내용이 같아도 새 텐서면 재계산(추정:)
-    training_use: 배치 메타데이터(경계·인덱스)는 스텝당 한 번 만들고 모든 레이어가 공유
+      - Cache key is based on tensor identity — a new tensor with the same contents is recomputed (inferred)
+    training_use: Build batch metadata (boundaries, indices) once per step and share it across all layers
   - id: static-args-recompile-guard
     new: false
-    name: "@triton.jit(do_not_specialize=['T']) — 시퀀스 길이가 바뀌어도 재컴파일하지 않음, 옵션 기능은 heuristics 로 constexpr"
+    name: "@triton.jit(do_not_specialize=['T']) — no recompilation when sequence length changes; optional features are constexpr via heuristics"
     category: jit-compilation
     bottlenecks: [recompilation]
     evidence:
@@ -71,11 +71,11 @@ techniques:
       @triton.jit(do_not_specialize=['T'])
     effect: null
     pitfalls:
-      - Triton 은 정수 인자가 1 이거나 16 배수면 기본 특수화 → 가변 길이 인자는 do_not_specialize 필수
-    training_use: 학습 중 변하는 길이·배치 인자는 특수화에서 빼고, 기능 플래그만 constexpr
+      - Triton specializes integer args by default when equal to 1 or a multiple of 16 → variable-length args require do_not_specialize
+    training_use: Exclude length/batch args that change during training from specialization; only feature flags are constexpr
   - id: autotune-config-sweep
     new: false
-    name: 청크 크기·감쇠 종류·K/V 를 key 로 한 autotune
+    name: Autotune keyed on chunk size, decay type and K/V
     category: autotuning
     bottlenecks: [developer-time]
     evidence:
@@ -84,15 +84,15 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 길이(T)는 key 에서 빼서 재튜닝 방지
+    training_use: Leave length (T) out of the key to avoid retuning
 verification:
   - kind: reference-parity
     path: tests/ops
-    desc: 순수 PyTorch 순환 참조(naive recurrent)와 청크 커널 출력·기울기 비교
+    desc: Compare chunk kernel outputs and gradients against a pure PyTorch naive recurrent reference
 benchmark_method:
-  - "benchmarks/ops 에서 triton.testing 기반 길이 스윕"
+  - "triton.testing-based length sweeps in benchmarks/ops"
 anti_patterns:
-  - desc: 부분 청크 감쇠 지수 오버플로(0*inf=nan) — 마스크 필요
-    evidence: fla/ops/common/chunk_h.py (USE_G_GAMMA 주석)
+  - desc: Partial-chunk decay exponent overflow (0*inf=nan) — masking required
+    evidence: fla/ops/common/chunk_h.py (USE_G_GAMMA comment)
 notes:
-  - Ascend(triton_ascend)·TileLang 백엔드도 포함
+  - Also includes Ascend (triton_ascend) and TileLang backends

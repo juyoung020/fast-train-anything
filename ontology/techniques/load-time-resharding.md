@@ -1,14 +1,16 @@
-# 병렬성과 무관한 텐서 조각 메타데이터로 저장, 로드 시 새 병렬 설정에 맞춰 자동 리샤딩 (`load-time-resharding`)
+# Save with parallelism-agnostic tensor shard metadata, auto-reshard to the new parallel config at load (`load-time-resharding`)
 
-- 분류: `data-pipeline`
-- 병목: `developer-time`
-- 사용 저장소: 1개
+- Category: `data-pipeline`
+- Bottleneck: `developer-time`
+- Repositories: 1
 
-## 사례
+Also known as: Save with parallelism-independent tensor shard metadata; on load, automatically reshard to the new parallel config
+
+## Cases
 
 ### [ByteDance-Seed/ByteCheckpoint](../../analyses/ByteDance-Seed__ByteCheckpoint.md)
 
-- 근거: [bytecheckpoint/planner/fsdp/fsdp_planner.py · FSDP load planner](https://github.com/ByteDance-Seed/ByteCheckpoint/blob/6f00167c153f3e65a67240aaa5ef4850a1c740fd/bytecheckpoint/planner/fsdp/fsdp_planner.py), [demo/fsdp_save_reshard.py · 8 GPU 저장 → 4 GPU 재개](https://github.com/ByteDance-Seed/ByteCheckpoint/blob/6f00167c153f3e65a67240aaa5ef4850a1c740fd/demo/fsdp_save_reshard.py)
-- 효과: claim: 로드 최대 8.80배 빠름; source: https://arxiv.org/abs/2407.20143; conditions: 논문
-- 학습에 쓰는 법: 장애 후 GPU 수가 바뀐 채로 재개하거나, 학습 체크포인트를 평가·RL 설정으로 바로 옮길 때 변환 스크립트를 없앤다.
+- Evidence: [bytecheckpoint/planner/fsdp/fsdp_planner.py · FSDP load planner](https://github.com/ByteDance-Seed/ByteCheckpoint/blob/6f00167c153f3e65a67240aaa5ef4850a1c740fd/bytecheckpoint/planner/fsdp/fsdp_planner.py), [demo/fsdp_save_reshard.py · Save on 8 GPUs -> resume on 4 GPUs](https://github.com/ByteDance-Seed/ByteCheckpoint/blob/6f00167c153f3e65a67240aaa5ef4850a1c740fd/demo/fsdp_save_reshard.py)
+- Effect: claim: Load up to 8.80x faster; source: https://arxiv.org/abs/2407.20143; conditions: paper
+- Use in training: Removes conversion scripts when resuming with a different GPU count after a failure, or moving training checkpoints straight into eval/RL setups.
 

@@ -1,14 +1,16 @@
-# SSE 목적함수의 해석 기울기를 scipy minimize 에 제공 (`analytic-gradient-for-scipy`)
+# Supply analytic gradients of the SSE objective to scipy minimize (`analytic-gradient-for-scipy`)
 
-- 분류: `gradient-based`
-- 병목: `iteration-count`
-- 사용 저장소: 1개
+- Category: `gradient-based`
+- Bottleneck: `iteration-count`
+- Repositories: 1
 
-## 사례
+Also known as: Supply the analytic gradient of the SSE objective to scipy minimize
+
+## Cases
 
 ### [nasa/SROMPy](../../analyses/nasa__SROMPy.md)
 
-- 근거: [SROMPy/optimize/Gradient.py · Gradient.evaluate](https://github.com/nasa/SROMPy/blob/23496163d4f7eae4a09491c93165f3843f73c8ea/SROMPy/optimize/Gradient.py), [SROMPy/optimize/Optimizer.py · scipy_gradient](https://github.com/nasa/SROMPy/blob/23496163d4f7eae4a09491c93165f3843f73c8ea/SROMPy/optimize/Optimizer.py)
-- 학습에 쓰는 법: 유한차분 대신 해석 기울기로 반복 수를 줄인다.
-- 함정: 기울기는 SSE 오차에만 제공
+- Evidence: [SROMPy/optimize/Gradient.py · Gradient.evaluate](https://github.com/nasa/SROMPy/blob/23496163d4f7eae4a09491c93165f3843f73c8ea/SROMPy/optimize/Gradient.py), [SROMPy/optimize/Optimizer.py · scipy_gradient](https://github.com/nasa/SROMPy/blob/23496163d4f7eae4a09491c93165f3843f73c8ea/SROMPy/optimize/Optimizer.py)
+- Use in training: Cut iteration counts with analytic gradients instead of finite differences.
+- Pitfalls: The gradient is provided only for the SSE error
 

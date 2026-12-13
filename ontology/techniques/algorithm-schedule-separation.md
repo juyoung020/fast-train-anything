@@ -1,22 +1,22 @@
-# 계산 정의와 실행 스케줄(tile·vectorize·parallel·compute_at·store_at)을 분리해 같은 알고리즘을 정확도 변화 없이 여러 스케… (`algorithm-schedule-separation`)
+# Separate algorithm definition from execution schedule (tile, vectorize, parallel, compute_at, store_at) to try many schedules with unchanged accuracy… (`algorithm-schedule-separation`)
 
-- 분류: `codegen`
-- 병목: `compute-bound`, `correctness-risk`, `developer-time`
-- 사용 저장소: 2개
+- Category: `codegen`
+- Bottleneck: `compute-bound`, `correctness-risk`, `developer-time`
+- Repositories: 2
 
-다른 이름: 계산 정의와 실행 스케줄(tile·vectorize·parallel·compute_at·store_at)을 분리해 같은 알고리즘을 정확도 변화 없이 여러 스케줄로 시험 / 알고리즘(proc)과 스케줄 변환을 분리해 변환 함수를 차례로 적용(repeat, sched_seq)
+Also known as: Separate the algorithm (proc) from schedule transforms and apply transform functions in sequence (repeat, sched_seq) / Separate the compute definition from the execution schedule (tile, vectorize, parallel, compute_at, store_at) to try many schedules of the same algorithm without accuracy changes
 
-## 사례
+## Cases
 
 ### [exo-lang/exo](../../analyses/exo-lang__exo.md)
 
-- 근거: [src/exo/API_scheduling.py · scheduling primitives](https://github.com/exo-lang/exo/blob/defe17283d15553ca9d6ad70b2e9f4c22ff36ce2/src/exo/API_scheduling.py), [src/exo/stdlib/scheduling.py · repeat / sched_seq](https://github.com/exo-lang/exo/blob/defe17283d15553ca9d6ad70b2e9f4c22ff36ce2/src/exo/stdlib/scheduling.py)
-- 학습에 쓰는 법: 마이크로 커널(GEMM 내부 루프)을 손으로 스케줄링해 C 로 뽑음
-- 함정: 변환은 사용자가 직접 골라야 함 — 자동 탐색 없음
+- Evidence: [src/exo/API_scheduling.py · scheduling primitives](https://github.com/exo-lang/exo/blob/defe17283d15553ca9d6ad70b2e9f4c22ff36ce2/src/exo/API_scheduling.py), [src/exo/stdlib/scheduling.py · repeat / sched_seq](https://github.com/exo-lang/exo/blob/defe17283d15553ca9d6ad70b2e9f4c22ff36ce2/src/exo/stdlib/scheduling.py)
+- Use in training: Hand-schedule microkernels (GEMM inner loops) and emit C
+- Pitfalls: Users must pick transforms themselves — no automatic search
 
 ### [halide/Halide](../../analyses/halide__Halide.md)
 
-- 근거: [src/BoundsInference.cpp · bounds_inference](https://github.com/halide/Halide/blob/5d95a5ab2fbb8187f44f2dc6d1a1a6b1a417d466/src/BoundsInference.cpp), [src/autoschedulers/adams2019/AutoSchedule.cpp · optimal_schedule](https://github.com/halide/Halide/blob/5d95a5ab2fbb8187f44f2dc6d1a1a6b1a417d466/src/autoschedulers/adams2019/AutoSchedule.cpp)
-- 학습에 쓰는 법: 시뮬·전처리 커널을 '수식 한 벌 + 스케줄 여러 벌'로 써서 CPU/GPU·타일 크기를 정답 대조 없이 바꿔 본다
-- 함정: 스케줄은 결과를 바꾸지 않지만 부동소수 재결합(vectorize 된 축소 rfactor)은 비트 결과를 바꿀 수 있음
+- Evidence: [src/BoundsInference.cpp · bounds_inference](https://github.com/halide/Halide/blob/5d95a5ab2fbb8187f44f2dc6d1a1a6b1a417d466/src/BoundsInference.cpp), [src/autoschedulers/adams2019/AutoSchedule.cpp · optimal_schedule](https://github.com/halide/Halide/blob/5d95a5ab2fbb8187f44f2dc6d1a1a6b1a417d466/src/autoschedulers/adams2019/AutoSchedule.cpp)
+- Use in training: Write sim/preprocessing kernels as 'one set of math + several schedules' to swap CPU/GPU and tile sizes without ground-truth comparison
+- Pitfalls: Schedules do not change results, but float reassociation (vectorized reduction rfactor) can change bitwise results
 

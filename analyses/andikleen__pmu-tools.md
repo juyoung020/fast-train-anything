@@ -1,16 +1,16 @@
 # andikleen/pmu-tools
 
-## 개요
-인텔 perf 이벤트 사전(jevents/ocperf) + toplev(TMA 계층 분석). 세대별 비율 파일(snb~ptl, spr/gnr 서버, adl P/E 코어 분리).
+## Overview
+Intel perf event dictionary (jevents/ocperf) + toplev (TMA hierarchical analysis). Per-generation ratio files (snb~ptl, spr/gnr server, adl separate P/E cores).
 
-## 기법
-- `topdown-microarch-analysis`: 레벨1 Frontend/Bad Spec/Backend/Retiring → Backend를 Memory(L1/L2/L3/DRAM)·Core(Divider·Ports)로. 신형은 PERF_METRICS 고정 카운터로 레벨1·2를 한 번에. 노드별 임계(Backend > 0.2 등). `--drilldown --only-bottleneck`.
-- `counter-multiplex-vs-rerun`: 카운터 부족 시 그룹 분할 다중화 vs `--no-multiplex` 반복 실행.
+## Techniques
+- `topdown-microarch-analysis`: level 1 Frontend/Bad Spec/Backend/Retiring → Backend into Memory (L1/L2/L3/DRAM) and Core (Divider, Ports). Newer CPUs get levels 1 and 2 at once from the PERF_METRICS fixed counter. Per-node thresholds (Backend > 0.2, etc.). `--drilldown --only-bottleneck`.
+- `counter-multiplex-vs-rerun`: when counters are insufficient, group-split multiplexing vs `--no-multiplex` repeated runs.
 - `perf-event-counter-groups`: split_groups.
 
-## 학습에 쓰는 법
-CPU 시뮬·데이터 전처리 프로세스에 `toplev -l2 --only-bottleneck -- python env_bench.py` → 병목 가지에 맞춰 대응.
+## Use in training
+For CPU simulation and data preprocessing processes, use `toplev -l2 --only-bottleneck -- python env_bench.py` → respond according to the bottleneck branch.
 
-## 출처
+## Sources
 - https://github.com/andikleen/pmu-tools/blob/2568760ffc9394ddaa7a71f0c39930e780cf2dca/toplev.py
 - https://github.com/andikleen/pmu-tools/blob/2568760ffc9394ddaa7a71f0c39930e780cf2dca/spr_server_ratios.py

@@ -5,11 +5,11 @@ analyzed: '2026-12-12'
 domains:
 - dev-tooling
 relevance: none
-summary: 실험 실행·관리 플랫폼(로컬/Vertex/쿠버네티스 패키징·실행). 학습 속도 기법 없음.
+summary: Experiment launch/management platform (local/Vertex/Kubernetes packaging and execution). No training speed techniques.
 speed_claims: []
 techniques: []
 verification: []
 benchmark_method: []
 anti_patterns: []
 notes:
-- 실험 런처라 학습 속도와 직접 관련 없음
+- Experiment launcher, not directly related to training speed

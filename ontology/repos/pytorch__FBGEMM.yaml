@@ -4,12 +4,12 @@ commit: 9419988a6dec73ef0f6c9a92e288e17f6671a341
 analyzed: 2026-12-12
 domains: [quantization, cpu-simd, linear-algebra-lib, ml-framework]
 relevance: core
-summary: Meta 의 저정밀 행렬곱 라이브러리(PyTorch 양자화 CPU 백엔드, 추천 모델 임베딩). CPU 부분은 asmjit 로 int8 GEMM·임베딩 조회(SpMDM) 커널을 실행 시 생성하고, int32 누산 결과의 재양자화(스케일·zero-point·행/열 오프셋 보정·포화) 를 출력 파이프라인으로 융합한다. 같은 저장소의 fbgemm_gpu 는 이번 분석 범위 밖(CPU 경로만).
+summary: Meta's low-precision matrix-multiply library (PyTorch quantized CPU backend, recommendation-model embeddings). The CPU part generates int8 GEMM and embedding-lookup (SpMDM) kernels at run time with asmjit, and fuses requantization of int32 accumulation results (scale, zero-point, row/column offset correction, saturation) into the output pipeline. The same repo's fbgemm_gpu is outside this analysis (CPU path only).
 speed_claims: []
 techniques:
   - id: int8-dot-instructions
     new: false
-    name: "AVX2/AVX-512: vpmaddubsw(u8×s8→s16 쌍합) + vpmaddwd(×1 로 s32 확장) + vpaddd, VNNI 는 vpdpbusd 한 명령"
+    name: "AVX2/AVX-512 - vpmaddubsw (u8×s8 -> s16 pair sums) + vpmaddwd (×1 widens to s32) + vpaddd, with VNNI a single vpdpbusd instruction"
     category: quantization
     bottlenecks: [instruction-throughput, compute-bound]
     evidence:
@@ -25,25 +25,25 @@ techniques:
       ...
       a->vpdpbusd(VecRegT(i * colRegs + j), AReg, VecRegT(30 - j));   // VNNI
     effect: null
-    pitfalls: [vpmaddubsw 는 s16 포화 — 큰 u8×s8 쌍합이 넘칠 수 있어 ACC16 변형은 별도 처리]
-    training_use: CPU int8 추론 정책·평가 루프
+    pitfalls: [vpmaddubsw saturates to s16 - large u8 x s8 pair sums can overflow so ACC16 variants are handled separately]
+    training_use: CPU int8 inference policy and evaluation loops
   - id: runtime-jit-asm-kernel
     new: false
-    name: asmjit 로 행/열 레지스터 블록(rowRegs×colRegs) GEMM 커널과 임베딩 조회 커널을 형태·prefetch 거리·가중치 유무별로 생성
+    name: Generate row/column register-block (rowRegs x colRegs) GEMM kernels and embedding-lookup kernels with asmjit per shape, prefetch distance and weight presence
     category: codegen
     bottlenecks: [instruction-throughput]
     evidence:
       - path: src/GenerateKernel.cc
-        symbol: 커널 생성 공통
+        symbol: common kernel generation
       - path: src/EmbeddingSpMDM.cc
         symbol: GenEmbeddingSpMDMLookup
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 추천·임베딩 학습의 CPU 조회 핫루프를 형태 특화 생성
+    training_use: Shape-specialized generation of CPU lookup hot loops for recommendation and embedding training
   - id: jit-kernel-compile-cache
     new: false
-    name: CodeCache — shared_lock 으로 조회, 없을 때만 unique_lock + promise/shared_future 로 한 스레드만 생성하고 나머지는 future 를 기다림
+    name: CodeCache - look up under a shared_lock, and only on a miss create with one thread using unique_lock + promise/shared_future while the others wait on the future
     category: thread-sync-reduction
     bottlenecks: [lock-contention, recompilation]
     evidence:
@@ -57,10 +57,10 @@ techniques:
       std::promise<VALUE> returnPromise;
     effect: null
     pitfalls: []
-    training_use: 여러 스레드가 같은 커널·리소스를 첫 사용할 때 생성 중복과 쓰기 락 경합을 없앰
+    training_use: Eliminates duplicate generation and write-lock contention when several threads first use the same kernel or resource
   - id: fixed-point-requantization
     new: false
-    name: int32 누산 → (행 오프셋×B zero-point, 열 오프셋×A zero-point 보정) → float 스케일 → 반올림·클립 → packs/packus 로 u8, 출력 처리 단계에 융합
+    name: int32 accumulation -> (row offset x B zero-point and column offset x A zero-point correction) -> float scale -> round and clip -> packs/packus to u8, fused into the output-processing stage
     category: quantization
     bottlenecks: [memory-roundtrip, postprocessing-cost]
     evidence:
@@ -70,25 +70,25 @@ techniques:
       // _mm256_cvtps_epi32 converts them to negative. Clip at int32_float_max_val
       __m256i rounded_v = _mm256_cvtps_epi32(transformed_v);
     effect: null
-    pitfalls: [float→int32 변환이 범위 밖에서 음수가 되므로 변환 전 클립(주석)]
-    training_use: GEMM 출력 후 별도 재양자화 패스 없이 저장 단계에서 처리
+    pitfalls: [float->int32 conversion goes negative when out of range so clip before converting (comment)]
+    training_use: Handle requantization in the store stage without a separate pass after GEMM output
   - id: software-prefetch-distance
     new: false
-    name: 다음 B 블록(B_pf) 과 임베딩 다음 인덱스 행을 prefetcht0 로 — 임베딩은 prefetch 거리를 커널 생성 인자로
+    name: Prefetch the next B block (B_pf) and the next-index row of the embedding with prefetcht0 - for embeddings the prefetch distance is a kernel-generation argument
     category: memory-layout
     bottlenecks: [cache-miss, memory-bandwidth]
     evidence:
       - path: src/GenerateKernelU8S8S32ACC32.cc
         symbol: "a->prefetcht0(x86::dword_ptr(B_pf, ...))"
       - path: src/EmbeddingSpMDM.cc
-        symbol: "prefetch 인자 / prefetcht0"
+        symbol: "prefetch argument / prefetcht0"
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 리플레이·임베딩처럼 인덱스로 흩어진 행을 읽을 때 몇 개 앞 인덱스를 prefetch
+    training_use: When reading rows scattered by index, as in replay and embeddings, prefetch a few indices ahead
   - id: offline-weight-repack
     new: false
-    name: PackBMatrix — 가중치를 커널 블록 배치로 미리 패킹하고 열 오프셋(zero-point 보정용 합) 을 같이 계산
+    name: PackBMatrix - pre-pack weights into the kernel block layout and compute the column offsets (sums for zero-point correction) together
     category: memory-layout
     bottlenecks: [memory-bandwidth]
     evidence:
@@ -97,12 +97,12 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 고정 가중치 추론 경로
+    training_use: A fixed-weight inference path
 verification:
   - kind: reference-parity
     path: src/RefImplementations.cc
-    desc: 참조 구현(RefImplementations) 과 결과 대조 gtest(test/)
+    desc: gtests comparing results against the reference implementation (RefImplementations) (test/)
 benchmark_method:
-  - "bench/ 의 GEMM·임베딩 벤치"
+  - "GEMM and embedding benchmarks in bench/"
 anti_patterns: []
 notes: []

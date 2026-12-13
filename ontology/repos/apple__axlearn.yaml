@@ -4,12 +4,12 @@ commit: 34aed43c1b6e581c4753d06d7cbeedd5010ef26b
 analyzed: 2026-12-12
 domains: [llm-training, distributed-training, ml-compiler]
 relevance: partial
-summary: Apple의 JAX 기반 대규모 학습 라이브러리(TPU·GPU·Trainium). 학습 고속화 관점에서는 TPU 세대별 XLA 플래그 묶음(지연 숨김 스케줄러, 비동기 집합통신 융합, 호스트 오프로드 겹침 한도, VMEM 한도)과 동시 기록 GB 제한이 있는 비동기 체크포인터, 논리/물리 배치 분리 입력 디스패처가 참고점.
+summary: Apple's JAX-based large-scale training library (TPU, GPU, Trainium). From a training-speed view, reference points are per-TPU-generation XLA flag bundles (latency hiding scheduler, async collective fusion, host-offload overlap limit, VMEM limit), an async checkpointer with a concurrent-write GB cap, and an input dispatcher separating logical and physical batches.
 speed_claims: []
 techniques:
   - id: latency-hiding-scheduler
     new: false
-    name: 하드웨어 세대별 기본 XLA 옵션 — latency hiding scheduler(재실행 2회), async all-gather/collective-permute/집합통신 융합, compute-collective 겹침, scoped VMEM 한도 상향, 호스트 전송 겹침 한도 24
+    name: Default XLA options per hardware generation - latency hiding scheduler (2 reruns), async all-gather/collective-permute/collective fusion, compute-collective overlap, raised scoped VMEM limit, host-transfer overlap limit 24
     category: communication-overlap
     bottlenecks: [communication, gpu-idle]
     evidence:
@@ -23,11 +23,11 @@ techniques:
       xla_tpu_host_transfer_overlap_limit=24,
       xla_latency_hiding_scheduler_rerun=2,
     effect: null
-    pitfalls: ["주석: allreduce SparseCore 오프로드는 v6e JAX 0.6.2에서 품질 차이 → 꺼 둠.", "플래그는 TPU 세대·JAX 버전 의존."]
-    training_use: "JAX/XLA 학습에서 통신 겹침은 컴파일러 플래그부터 확인(GPU는 --xla_gpu_enable_latency_hiding_scheduler 계열)."
+    pitfalls: ["Comment: allreduce SparseCore offload showed quality differences on v6e JAX 0.6.2 -> disabled.", "Flags depend on TPU generation and JAX version."]
+    training_use: "In JAX/XLA training, check compiler flags first for communication overlap (on GPU the --xla_gpu_enable_latency_hiding_scheduler family)."
   - id: async-checkpoint-writer
     new: false
-    name: 스레드풀 비동기 체크포인트 기록 + max_concurrent_gb로 동시 기록 샤드 용량 제한(호스트 메모리 폭주 방지), wait_until_finished로만 대기
+    name: Thread-pool async checkpoint writes + max_concurrent_gb capping concurrently written shard volume (prevents host memory blowup), wait only via wait_until_finished
     category: postprocessing-reduction
     bottlenecks: [postprocessing-cost, memory-capacity]
     evidence:
@@ -36,10 +36,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: "비동기 저장은 동시 용량 상한과 함께."
+    training_use: "Pair async saving with a concurrent-volume cap."
   - id: logical-physical-batch-dispatch
     new: false
-    name: 호스트별 논리 입력 피드와 전역 물리 배치를 분리해(InputDispatcher) 일부 호스트만 데이터를 읽고 나머지는 패딩, 모양만 변환
+    name: Separate per-host logical input feeds from the global physical batch (InputDispatcher) so only some hosts read data and the rest pad, converting only shapes
     category: data-pipeline
     bottlenecks: [preprocessing-cost, dataloader-stall]
     evidence:
@@ -48,14 +48,14 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: "호스트 수가 배치보다 많을 때 모든 호스트가 전처리하지 않게."
+    training_use: "Avoid every host preprocessing when hosts outnumber the batch."
 verification:
   - kind: unit
     path: axlearn/common/
-    desc: 모듈별 *_test.py
+    desc: Per-module *_test.py
 benchmark_method:
-  - "docs/05-Goodput-Monitoring.md: goodput 계측."
+  - "docs/05-Goodput-Monitoring.md: goodput instrumentation."
 anti_patterns:
-  - desc: "SparseCore allreduce 오프로드 품질 차이(주석) — 속도 플래그도 정확도 검증 필요"
+  - desc: "SparseCore allreduce offload quality difference (comment); speed flags also need accuracy validation"
     evidence: axlearn/common/compiler_options.py
 notes: []

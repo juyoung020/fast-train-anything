@@ -1,16 +1,18 @@
-# 변수 스케일 지정 + 양수 변수 로그 변환 (`variable-scale-log-transform`)
+# Variable scaling + log transform of positive variables (`variable-scale-log-transform`)
 
-- 분류: `convergence-control`
-- 병목: `ill-conditioning`, `iteration-count`
-- 사용 저장소: 1개
+- Category: `convergence-control`
+- Bottleneck: `ill-conditioning`, `iteration-count`
+- Repositories: 1
 
-## 사례
+Also known as: Specify variable scales + log-transform positive variables
+
+## Cases
 
 ### [peterdsharpe/AeroSandbox](../../analyses/peterdsharpe__AeroSandbox.md)
 
-- 근거: [aerosandbox/optimization/opti.py · Opti.variable (scale, log_transform → var = np.exp(log_scale * x), 경계는 var/scale)](https://github.com/peterdsharpe/AeroSandbox/blob/edad83dd8bb6108dbb1b54aa76a6b34695844613/aerosandbox/optimization/opti.py)
-- 학습에 쓰는 법: 크기 범위가 몇 자리씩 다른 물리 파라미터(질량·면적·출력)는 로그 공간에서 최적화·학습한다.
-- 함정: docstring - IPOPT 는 이론상 스케일 불변이지만 부동소수 정밀도 때문에 스케일 불량 문제는 실제로 풀기 어렵다
+- Evidence: [aerosandbox/optimization/opti.py · Opti.variable (scale, log_transform -> var = np.exp(log_scale * x), bounds as var/scale)](https://github.com/peterdsharpe/AeroSandbox/blob/edad83dd8bb6108dbb1b54aa76a6b34695844613/aerosandbox/optimization/opti.py)
+- Use in training: Optimize and train physical parameters whose magnitudes differ by several orders (mass, area, power) in log space.
+- Pitfalls: docstring - IPOPT is scale-invariant in theory, but because of floating-point precision badly scaled problems are hard to solve in practice
 
 ```
 if not log_transform:

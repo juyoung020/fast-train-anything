@@ -1,16 +1,18 @@
-# 입력 메모리 출처가 백엔드 import 플래그와 맞으면 Map 후 Import, 아니면만 복사 워크로드 생성 (`input-memory-import-zero-copy`)
+# Map then Import when input memory origin matches the backend import flags; create a copy workload only otherwise (`input-memory-import-zero-copy`)
 
-- 분류: `gpu-residency`
-- 병목: `memory-roundtrip`, `preprocessing-cost`
-- 사용 저장소: 1개
+- Category: `gpu-residency`
+- Bottleneck: `memory-roundtrip`, `preprocessing-cost`
+- Repositories: 1
 
-## 사례
+Also known as: If the input memory source matches backend import flags, Map then Import; only otherwise create a copy workload
+
+## Cases
 
 ### [ARM-software/armnn](../../analyses/ARM-software__armnn.md)
 
-- 근거: [src/armnn/LoadedNetwork.cpp · LoadedNetwork::EnqueueInput](https://github.com/ARM-software/armnn/blob/7f59c936bb01b092b08837897e93149eeb7c75bf/src/armnn/LoadedNetwork.cpp)
-- 학습에 쓰는 법: 카메라·시뮬 입력을 DmaBuf 등으로 받아 GPU 백엔드에 복사 없이 넘긴다
-- 함정: import 실패 시 예외 — 정렬 요구를 만족하는 버퍼를 사용자가 준비해야 함
+- Evidence: [src/armnn/LoadedNetwork.cpp · LoadedNetwork::EnqueueInput](https://github.com/ARM-software/armnn/blob/7f59c936bb01b092b08837897e93149eeb7c75bf/src/armnn/LoadedNetwork.cpp)
+- Use in training: Receive camera/sim input as DmaBuf etc. and pass to the GPU backend without copying
+- Pitfalls: Throws on import failure - the user must provide buffers meeting alignment requirements
 
 ```
 if (CheckFlag(importFlags, m_NetworkProperties.m_InputSource)) {

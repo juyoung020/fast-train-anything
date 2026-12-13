@@ -4,12 +4,12 @@ commit: 65400cd12e2f2b79e8a24d16852dd1371c14aa4e
 analyzed: 2026-12-12
 domains: [reduced-order-model, system-identification, radar-sensing]
 relevance: partial
-summary: 희소 센서 배치 라이브러리(scikit-learn 스타일). 무작위 SVD로 저차 기저를 만들고, 열 피벗 QR(비용 가중 CCQR, 일반화 GQR, 2점 탐욕 TPGR)로 센서 위치를 탐욕적으로 고르며, 사전분포·잡음을 쓰는 정칙화 최소제곱으로 상태를 복원.
+summary: Sparse sensor placement library (scikit-learn style). Builds a low-rank basis with randomized SVD, greedily picks sensor locations via column-pivoted QR (cost-weighted CCQR, generalized GQR, two-point greedy TPGR), and reconstructs state with regularized least squares using a prior and noise.
 speed_claims: []
 techniques:
   - id: randomized-svd-subspace-iteration
     new: false
-    name: 무작위 SVD(Halko)로 저차 기저 추출
+    name: Low-rank basis via randomized SVD (Halko)
     category: model-reduction
     bottlenecks: [algorithmic-complexity, memory-capacity]
     evidence:
@@ -17,11 +17,11 @@ techniques:
         symbol: SVD(TruncatedSVD, algorithm="randomized")
     effect: null
     pitfalls:
-      - 무작위라 seed 고정 없으면 기저·센서 결과가 실행마다 달라질 수 있음
-    training_use: 큰 스냅샷 행렬(시뮬 상태 기록)에서 POD 기저를 전체 SVD 없이 얻어 축소 관측·축소 모델에 쓴다.
+      - Randomized, so without a fixed seed basis and sensor results may vary per run
+    training_use: Get a POD basis from large snapshot matrices (sim state logs) without a full SVD, for reduced observations/reduced models.
   - id: pivoted-qr-greedy-selection
     new: false
-    name: 열 피벗 QR 한 번으로 센서(행) 순위를 탐욕 선택
+    name: Greedy sensor (row) ranking with a single column-pivoted QR
     category: algo-selection
     bottlenecks: [algorithmic-complexity]
     evidence:
@@ -38,12 +38,12 @@ techniques:
           R[j:, j:] -= np.outer(u, np.dot(u, R[j:, j:]))
     effect: null
     pitfalls:
-      - CCQR 는 순수 파이썬 루프 Householder — LAPACK 피벗 QR 보다 훨씬 느림(추정)
-      - n_features > n_samples 면 앞 n_samples 개만 순위 보장
-    training_use: 관측 차원 축소(어떤 상태·센서를 정책 입력으로 쓸지)를 조합 탐색 대신 QR 피벗 한 번으로 고른다.
+      - CCQR is a pure Python loop Householder — much slower than LAPACK pivoted QR (estimate)
+      - If n_features > n_samples, ranking is guaranteed only for the first n_samples
+    training_use: Pick observation reduction (which states/sensors feed the policy) with one QR pivot pass instead of combinatorial search.
   - id: prior-regularized-reconstruction
     new: false
-    name: 특이값 사전분포 + 잡음으로 정칙화한 복원
+    name: Reconstruction regularized by a singular-value prior + noise
     category: linear-algebra
     bottlenecks: [ill-conditioning]
     evidence:
@@ -51,15 +51,15 @@ techniques:
         symbol: SSPOR.predict / _regularized_reconstruction (prior_cov = 1/prior**2)
     effect: null
     pitfalls:
-      - noise 기본값이 prior 평균 — 실제 센서 잡음과 다르면 과·저정칙화
-    training_use: 센서 수가 기저 수보다 적을 때도 안정적인 상태 추정(부분 관측 RL 의 상태 복원기).
+      - noise defaults to the prior mean — over/under-regularizes if it differs from real sensor noise
+    training_use: Stable state estimation even with fewer sensors than basis modes (state reconstructor for partially observed RL).
 verification:
   - kind: unit
     path: tests
-    desc: 기저·최적화기·복원 단위 테스트(tests 디렉터리)
+    desc: Basis, optimizer and reconstruction unit tests (tests directory)
 benchmark_method: []
 anti_patterns:
-  - desc: 비용 제약 QR(CCQR)을 파이썬 루프로 구현 — 열 교환 R[:, [j,i]] 복사가 매 반복 전체 행 복사
+  - desc: Cost-constrained QR (CCQR) implemented as a Python loop — column swap R[:, [j,i]] copies full rows every iteration
     evidence: pysensors/optimizers/_ccqr.py CCQR.fit
 notes:
-  - 추정 - 학습 가속과의 연결은 관측 축소·ROM 기저 선택 단계.
+  - Estimate - link to training acceleration is the observation reduction / ROM basis selection stage.

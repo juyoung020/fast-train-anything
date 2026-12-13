@@ -4,12 +4,12 @@ commit: c62af23ed2189337068b2210ba9a0bba9e2a58fb
 analyzed: 2026-12-12
 domains: [aircraft-design, math-optimization, black-box-optimization]
 relevance: partial
-summary: GNC(센서·컴퓨터·액추에이터 종류·개수·연결 선택) 2목적 시스템 아키텍처 최적화 문제를 SysML v2 + ADORE로 구현한 논문 부속 데모. NSGA-II(pop 50 × 20세대)로 질량·고장률 파레토 전선을 찾고 순수 파이썬 참조 구현(SBArchOpt)과 결과를 대조한다.
+summary: Paper companion demo implementing a bi-objective GNC (choice of sensor·computer·actuator types, counts and connections) system architecture optimization problem with SysML v2 + ADORE. Finds the mass·failure-rate Pareto front with NSGA-II (pop 50 × 20 generations) and checks results against a pure-Python reference (SBArchOpt).
 speed_claims: []
 techniques:
   - id: nsga2-pareto
     new: false
-    name: 혼합 이산 아키텍처 설계공간을 NSGA-II로 2목적(질량·고장률) 파레토 탐색
+    name: Bi-objective (mass·failure rate) Pareto search over a mixed-discrete architecture design space with NSGA-II
     category: multi-objective
     bottlenecks: [wallclock-eval-cost, sample-efficiency]
     evidence:
@@ -17,21 +17,21 @@ techniques:
         symbol: optimize_reference (get_nsga2(pop_size=50), termination n_gen=20)
     effect: null
     pitfalls:
-      - SysML 모델 평가(evaluator.py)는 모델 파일 로드·파싱이 매 평가 비용이라 평가 1회가 비싸다(추정)
-    training_use: 보상 가중치·하드웨어 구성처럼 이산 선택이 섞인 다목적 설계를 학습 전에 고를 때 NSGA-II로 파레토 후보를 만든다
+      - SysML model evaluation (evaluator.py) loads and parses model files per evaluation, so each eval is expensive (estimated)
+    training_use: Generate Pareto candidates with NSGA-II when picking multi-objective designs with discrete choices (reward weights, hardware configs) before training
   - id: reference-parity-test
     new: false
-    name: SysML v2 구현의 최적화 결과를 순수 파이썬 참조 구현(SBArchOpt GNC)과 대조
+    name: Check SysML v2 optimization results against the pure-Python reference (SBArchOpt GNC)
     category: verification
     bottlenecks: [correctness-risk]
     evidence:
       - path: reference_optimization.py
         symbol: optimize_reference
       - path: results/optimization_50_20/gnc_optimized.csv
-        symbol: 최적화 결과
+        symbol: optimization results
     effect: null
     pitfalls: []
-    training_use: 모델링 도구로 다시 구현한 환경·평가기를 참조 구현과 같은 최적화 결과가 나오는지로 검증한다
+    training_use: Validate envs/evaluators reimplemented in a modeling tool by whether they yield the same optimization results as the reference
 verification:
   - kind: reference-parity
     path: reference_optimization.py
@@ -39,5 +39,5 @@ verification:
 benchmark_method: []
 anti_patterns: []
 notes:
-  - 고장률 계산(evaluator.py _calc_failure_rate)은 부품 [정상, 고장] 조합의 재귀 분기 열거
-  - Syside Automator(상용) 필요
+  - Failure rate computation (evaluator.py _calc_failure_rate) recursively enumerates component [ok, failed] combinations
+  - Requires Syside Automator (commercial)

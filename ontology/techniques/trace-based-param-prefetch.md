@@ -1,18 +1,18 @@
-# ZeRO-3 첫 스텝에 서브모듈 실행 순서를 기록하고 이후 스텝은 그 추적으로 파라미터 all-gather를 미리(prefetch_bucket_sz) 발행 (`trace-based-param-prefetch`)
+# ZeRO-3 records submodule execution order on the first step, then issues parameter all-gathers early (prefetch_bucket_sz) from that trace (`trace-based-param-prefetch`)
 
-- 분류: `async-pipelining`
-- 병목: `communication`, `memory-capacity`
-- 사용 저장소: 1개
+- Category: `async-pipelining`
+- Bottleneck: `communication`, `memory-capacity`
+- Repositories: 1
 
-다른 이름: ZeRO-3 첫 스텝에 서브모듈 실행 순서를 기록하고 이후 스텝은 그 추적으로 파라미터 all-gather를 미리(prefetch_bucket_sz) 발행, 재사용 거리 안이면 해제 보류
+Also known as: On the first ZeRO-3 step record submodule execution order; later steps use the trace to issue parameter all-gathers ahead (prefetch_bucket_sz) and defer release if within reuse distance
 
-## 사례
+## Cases
 
 ### [deepspeedai/DeepSpeed](../../analyses/deepspeedai__DeepSpeed.md)
 
-- 근거: [deepspeed/runtime/zero/partitioned_param_coordinator.py · PartitionedParameterCoordinator (ZeRoTraceMode RECORD/COMPLETE/INVALID, max_reuse_distance_in_numel, max_available_parameters_in_numel)](https://github.com/deepspeedai/DeepSpeed/blob/6f3c014ccf6c627cd5df7e959a13aeaccbc5e833/deepspeed/runtime/zero/partitioned_param_coordinator.py)
-- 학습에 쓰는 법: 실행 순서가 고정된 학습 스텝은 첫 스텝 추적으로 통신을 미리 발행.
-- 함정: 동적 제어 흐름으로 순서가 바뀌면 추적 무효화(INVALID) → 프리페치 없이 느려진다.
+- Evidence: [deepspeed/runtime/zero/partitioned_param_coordinator.py · PartitionedParameterCoordinator (ZeRoTraceMode RECORD/COMPLETE/INVALID, max_reuse_distance_in_numel, max_available_parameters_in_numel)](https://github.com/deepspeedai/DeepSpeed/blob/6f3c014ccf6c627cd5df7e959a13aeaccbc5e833/deepspeed/runtime/zero/partitioned_param_coordinator.py)
+- Use in training: For training steps with fixed execution order, issue communication ahead using the first-step trace.
+- Pitfalls: If dynamic control flow changes the order, the trace is invalidated (INVALID) and it slows down without prefetch.
 
 ```
 # Record trace of the network during a single forward+backward ...

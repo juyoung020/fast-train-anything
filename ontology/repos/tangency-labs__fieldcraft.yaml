@@ -4,46 +4,46 @@ commit: dbb53a530d0bc577d89ce1a2c39973b3c30b9151
 analyzed: 2026-12-12
 domains: [multiphysics, cfd, fem-structures, mesh, gpu-programming]
 relevance: core
-summary: 순수 Rust 구조·열·유체 모델러. 자체 희소 직접해법(병렬이지만 스레드 수와 무관하게 비트 동일), 명시 FEA, 그리고 wgpu(WGSL f32) 격자 볼츠만 GPU 백엔드(AA 제자리 스트리밍)를 CPU f64 참조와 허용오차로 대조한다.
+summary: A pure-Rust structural, thermal and fluid modeler. A custom sparse direct solver (parallel yet bit-identical regardless of thread count), explicit FEA, and a wgpu (WGSL f32) lattice-Boltzmann GPU backend (AA in-place streaming) compared against a CPU f64 reference within tolerances.
 speed_claims:
   - quote: "RTX 4090, Vulkan | periodic 128³ | 3897 | 2578"
     source: docs/manual/fluid/gpu.md
     hardware: RTX 4090 (Vulkan)
     precision: fp32
     scale: "128³ cells, periodic"
-    step_definition: "D3Q19 TRT LBM 1 셀 갱신(충돌+스트리밍)"
+    step_definition: "One D3Q19 TRT LBM cell update (collision+streaming)"
     value: 3897000000
     unit: cell-updates/s
     normalized: null
     caveats:
-      - "제자리(AA) 3897 vs 두 버퍼 2578 MLUPS. 4090 행은 제자리 주소 계산을 싸게 바꾸기 전 첫 버전 값."
-      - "세 번 실행 평균."
+      - "In-place (AA) 3897 vs two-buffer 2578 MLUPS. The 4090 row is the first version before the in-place address computation was made cheaper."
+      - "Average of three runs."
   - quote: "GB10 (unified memory), Vulkan | periodic 128³ | 1224 | 656"
     source: docs/manual/fluid/gpu.md
     hardware: NVIDIA GB10 (Vulkan)
     precision: fp32
     scale: "128³ cells, periodic"
-    step_definition: "D3Q19 TRT LBM 1 셀 갱신"
+    step_definition: "One D3Q19 TRT LBM cell update"
     value: 1224000000
     unit: cell-updates/s
     normalized: null
     caveats:
-      - "M4 Max Metal 은 1364 vs 937."
+      - "M4 Max Metal is 1364 vs 937."
   - quote: "With eight times the cells per step the GPU is five times faster than the CPU."
     source: docs/manual/fluid/gpu.md
     hardware: Apple M4 Max (14 CPU cores, GPU Metal)
     precision: mixed
     scale: "1.25 mm, 800 steps, 1.18e9 cell updates"
-    step_definition: "solve.fluid 벽시계(복셀화·리드백 포함)"
+    step_definition: "solve.fluid wall clock (including voxelization and readback)"
     value: 328000000
     unit: cell-updates/s
     normalized: null
     caveats:
-      - "CPU f64 65 M/s vs GPU f32 328 M/s. 1만 스텝 미만은 매 스텝 힘 이력 리드백으로 처리량이 크게 낮다."
+      - "CPU f64 65 M/s vs GPU f32 328 M/s. Under 10k steps, throughput is much lower because of a force-history readback every step."
 techniques:
   - id: aa-inplace-streaming
     new: false
-    name: 격자 볼츠만 AA 패턴 — 버퍼 하나로 충돌과 스트리밍을 제자리에서
+    name: Lattice-Boltzmann AA pattern - collision and streaming in place with one buffer
     category: memory-layout
     bottlenecks: [memory-bandwidth, memory-capacity]
     evidence:
@@ -56,14 +56,14 @@ techniques:
       // directions at the upstream neighbours and write each outgoing direction at the
       // downstream neighbour. Each thread writes exactly the addresses it read, so distinct
       // cells never race.
-    effect: {claim: "셀 갱신당 152 바이트(두 버퍼 304), RTX 4090 128³ 3897 vs 2578 MLUPS, 128³에서 152 MiB 버퍼 하나 절약", source: docs/manual/fluid/gpu.md, conditions: "D3Q19 TRT f32"}
+    effect: {claim: "152 bytes per cell update (304 for two buffers), RTX 4090 128^3 3897 vs 2578 MLUPS, one 152 MiB buffer saved at 128^3", source: docs/manual/fluid/gpu.md, conditions: "D3Q19 TRT f32"}
     pitfalls:
-      - "경계 규칙이 다른 링크의 충돌 후 값을 덮어쓰지 않게 gather 패스 후 scatter 패스로 분리해야 한다."
-      - "64³처럼 캐시에 들어가는 크기에서는 두 방식 차이가 작고 실행마다 흔들린다."
-    training_use: "격자형 상태(유체·열·확산)를 RL 환경에 넣을 때 메모리 대역폭 한계 커널은 읽은 주소에만 쓰는 제자리 갱신으로 트래픽을 절반으로."
+      - "A gather pass followed by a scatter pass must be separated so boundary rules do not overwrite a link's post-collision value."
+      - "At sizes that fit in cache such as 64^3, the difference between the two methods is small and varies between runs."
+    training_use: "When putting grid-type state (fluid, heat, diffusion) into an RL environment, cut traffic in half for memory-bandwidth-bound kernels with in-place updates that write only to addresses read."
   - id: deviation-storage-fp32
     new: false
-    name: 값을 기준값과의 편차로 저장해 FP32 유효숫자 보존(f_q − w_q, T − T0)
+    name: Store values as deviations from a reference value to preserve FP32 significant digits (f_q - w_q, T - T0)
     category: precision
     bottlenecks: [numerical-drift]
     evidence:
@@ -73,14 +73,14 @@ techniques:
       // Single precision, with every population stored as its deviation from the weight, h_q = f_q − w_q
       // (Krüger et al. 2017, §13.3.4: the deviations are small, so f32 keeps their digits instead of
       // the weight's): ρ = 1 + Σ h, momentum Σ h c (Σ w c = 0), and every rule below is written for h.
-    effect: {claim: "CPU f64 대비 속도장 2e-5, 밀도 1e-6, 벽 힘 5e-5 허용오차 안", source: docs/manual/fluid/gpu.md, conditions: "lavapipe 실측 2–5e-6에 여유"}
+    effect: {claim: "Within tolerances of 2e-5 for velocity field, 1e-6 for density and 5e-5 for wall force versus CPU f64", source: docs/manual/fluid/gpu.md, conditions: "Margin over the 2-5e-6 measured on lavapipe"}
     pitfalls:
-      - "힘처럼 큰 두 값의 작은 차이(항력)는 상대오차가 2e-5~6e-5로 커진다."
-      - "모든 규칙을 편차 형태로 다시 써야 한다(가중치 몫은 호스트가 더함)."
-    training_use: "GPU FP32 시뮬에서 상태를 평형·초기값 대비 편차로 저장하면 FP64 없이 정밀도를 지킨다(relative-coordinates 와 같은 계열)."
+      - "The small difference of two large values such as force (drag) has a larger relative error of 2e-5 to 6e-5."
+      - "Every rule must be rewritten in deviation form (the weight share is added by the host)."
+    training_use: "In GPU FP32 sims, storing state as deviations from equilibrium or initial values keeps precision without FP64 (the same family as relative-coordinates)."
   - id: compile-time-branching
     new: false
-    name: WGSL pipeline override 상수로 기능별 분기를 셰이더 특수화
+    name: Specialize shaders per feature branch with WGSL pipeline override constants
     category: divergence
     bottlenecks: [branch-divergence, register-pressure]
     evidence:
@@ -88,11 +88,11 @@ techniques:
         symbol: "override AA_MODE / REGULARIZED / MRT / SMAGORINSKY / WG ..."
     effect: null
     pitfalls:
-      - "Metal 은 파이프라인 생성을 지연 컴파일해 비용이 첫 dispatch 로 옮겨간다(throughput 테스트가 생성 시간을 따로 출력)."
-    training_use: "환경 변형(난류 모델 on/off 등)을 런타임 if 대신 특수화 상수로 컴파일해 커널을 가볍게."
+      - "Metal compiles pipeline creation lazily so the cost moves to the first dispatch (the throughput test prints creation time separately)."
+    training_use: "Compile environment variants (turbulence model on/off, etc.) as specialization constants instead of runtime ifs to keep kernels light."
   - id: no-host-sync
     new: false
-    name: 최대 64 스텝 묶음 제출, 발산 검사는 묶음 끝에서, 팬 피드백은 장치에서
+    name: Submit batches of up to 64 steps, with divergence checks at the end of a batch and fan feedback on the device
     category: launch-sync
     bottlenecks: [host-sync, launch-overhead]
     evidence:
@@ -102,11 +102,11 @@ techniques:
         symbol: "Backend::advance"
     effect: null
     pitfalls:
-      - "1만 스텝 미만 실행은 매 스텝 힘 이력을 리드백해 한 제출당 한 스텝 → 처리량이 표의 수치에 한참 못 미침(문서 명시)."
-    training_use: "RL 환경 스텝을 K개씩 묶어 장치에서 돌리고 종료·발산 판정은 묶음 끝 플래그로 한 번만 읽는다."
+      - "Runs under 10k steps read back the force history every step, one step per submission, so throughput falls far short of the table (stated in the docs)."
+    training_use: "Run RL environment steps K at a time on the device and read the termination and divergence flags only once at the end of the batch."
   - id: thread-count-invariant-parallelism
     new: false
-    name: 연산 순서를 고정해 스레드 수와 무관하게 비트 동일한 병렬 분해
+    name: Fix operation order so the parallel decomposition is bit-identical regardless of thread count
     category: cpu-parallel
     bottlenecks: [correctness-risk, numerical-drift]
     evidence:
@@ -122,11 +122,11 @@ techniques:
       }
     effect: null
     pitfalls:
-      - "PANEL·TILE 처럼 연산 순서를 정하는 상수와, 일만 나누는 상수(BATCH_BYTES 등)를 구분해야 한다."
-    training_use: "병렬 환경 리셋·리덕션을 고정 순서로 해 워커 수를 바꿔도 학습 곡선이 비트 재현되게 한다."
+      - "Constants that fix operation order such as PANEL and TILE must be distinguished from constants that only split work (BATCH_BYTES, etc.)."
+    training_use: "Do parallel environment resets and reductions in a fixed order so the training curve is bit-reproducible even when the worker count changes."
   - id: measured-tuning-constants
     new: false
-    name: 작업 분할 상수를 실측으로 정하고 근거(기계·모델·차이%)를 문서에 남김
+    name: Set work-splitting constants by measurement and record the basis (machine, model, difference %) in the docs
     category: measurement
     bottlenecks: [load-imbalance, memory-bandwidth]
     evidence:
@@ -135,14 +135,14 @@ techniques:
     excerpt: |
       BATCH_BYTES: ... Against one update at a time, batches of 8 MB take 7 to 15 % less time;
       32 MB takes 3 to 9 % less than 8 MB; 128 MB takes from 1 % more to 7 % less than 32 MB.
-    effect: {claim: "8 MB 배치 7–15 % 단축, 32 MB 추가 3–9 %", source: docs/manual/structural/linear-solvers.md, conditions: "57k–918k 미지수 8개 모델, i7-13700KF 24 스레드"}
+    effect: {claim: "8 MB batch 7-15% shorter, 32 MB another 3-9%", source: docs/manual/structural/linear-solvers.md, conditions: "8 models of 57k-918k unknowns, i7-13700KF 24 threads"}
     pitfalls:
-      - "두 실행 사이 차이(1 %) 안의 값은 같다고 보고 중간값을 고른다."
-      - "1 스레드에서는 배치가 오히려 느려(7.31 s vs 6.79 s) 배치를 끈다."
-    training_use: "배치 크기·청크 크기 같은 상수는 여러 문제 크기에서 스윕하고 잡음 범위와 함께 근거를 남긴다."
+      - "Values within the difference between two runs (1%) are treated as equal and the median is chosen."
+      - "At 1 thread batching is actually slower (7.31 s vs 6.79 s) so batching is turned off."
+    training_use: "Sweep constants like batch size and chunk size over several problem sizes and record the basis with the noise range."
   - id: preflight-memory-budget
     new: false
-    name: 할당 전에 필요 메모리를 배열 단위로 계산해 상한·기계 한도와 비교, 거부 메시지에 바꿀 것 제시
+    name: Compute needed memory per array before allocation, compare with the cap and machine limit, and give a rejection message stating what to change
     category: memory-layout
     bottlenecks: [memory-capacity]
     evidence:
@@ -152,11 +152,11 @@ techniques:
         symbol: "factor's size is computed and checked against a cap before any of its memory is committed"
     effect: null
     pitfalls:
-      - "장애물 링크처럼 표면에 의존하는 항은 셈에서 빠져 약간 더 쓴다(테스트가 여유를 명시)."
-    training_use: "환경 수·지평선·버퍼 크기로 GPU 메모리를 미리 계산해 OOM 대신 즉시 '환경 수를 N 이하로' 메시지를 낸다."
+      - "Terms that depend on the surface, such as obstacle links, are left out of the count so slightly more is used (the test states the margin)."
+    training_use: "Precompute GPU memory from environment count, horizon and buffer size and immediately give a 'reduce the environment count to N or fewer' message instead of OOM."
   - id: reference-parity-test
     new: false
-    name: GPU f32 백엔드를 CPU f64 참조와 모든 충돌·두 레이아웃에서 대조
+    name: Compare the GPU f32 backend with the CPU f64 reference across all collisions and both layouts
     category: verification
     bottlenecks: [correctness-risk]
     evidence:
@@ -166,11 +166,11 @@ techniques:
         symbol: "The CPU result is the reference"
     effect: null
     pitfalls:
-      - "NVIDIA GB10 드라이버(580.159)가 c_q 조건 루프를 잘못 컴파일 → 이웃을 ±x,±y,±z 명시로 풀어 씀."
-    training_use: "GPU 환경 포팅은 같은 초기상태에서 CPU 참조와 필드별 허용오차 대조를 CI로."
+      - "The NVIDIA GB10 driver (580.159) miscompiled the c_q conditional loop -> neighbors are spelled out explicitly as +-x, +-y, +-z."
+    training_use: "For GPU environment ports, a CI per-field tolerance comparison against the CPU reference from the same initial state."
   - id: bit-determinism-test
     new: false
-    name: 같은 장치 두 번 실행 비트 동일
+    name: Two runs on the same device are bit-identical
     category: verification
     bottlenecks: [correctness-risk]
     evidence:
@@ -178,10 +178,10 @@ techniques:
         symbol: the_les_kernels_are_deterministic_on_their_device
     effect: null
     pitfalls: []
-    training_use: "GPU 환경 커널이 원자적 합 순서에 의존하지 않는지 두 번 실행 비교."
+    training_use: "Compare two runs to check that GPU environment kernels do not depend on atomic-sum order."
   - id: no-silent-skip-bench
     new: false
-    name: 필요한 장치가 없거나 설정 실패 시 벤치·테스트가 통과로 둔갑하지 않게
+    name: Keep benchmarks and tests from passing falsely when the needed device is absent or setup fails
     category: verification
     bottlenecks: [measurement-error]
     evidence:
@@ -193,11 +193,11 @@ techniques:
       Err(error) => Err(error),
     effect: null
     pitfalls:
-      - "오류 문구('no GPU device')만으로 건너뛰기를 허용하면 안 된다(테스트가 명시)."
-    training_use: "GPU 학습 벤치·CI에서 CUDA 미검출 시 CPU로 조용히 돌아 통과하는 일을 막는다."
+      - "Allowing a skip on the error text ('no GPU device') alone is not acceptable (the test states this)."
+    training_use: "In GPU training benchmarks and CI, prevent silently falling back to the CPU and passing when CUDA is not detected."
   - id: interleaved-ab-measurement
     new: false
-    name: 변형을 별도 프로세스로 교대 실행해 중앙값 비교
+    name: Run variants alternately in separate processes and compare medians
     category: measurement
     bottlenecks: [measurement-error]
     evidence:
@@ -205,10 +205,10 @@ techniques:
         symbol: "les_cost (variants run alternately as separate processes with FIELDCRAFT_LES_VARIANT)"
     effect: null
     pitfalls: []
-    training_use: "커널 변형 비교 시 같은 프로세스 안 순차 실행 대신 교대 프로세스로 열·캐시 편향 제거."
+    training_use: "When comparing kernel variants, remove thermal and cache bias with alternating processes instead of sequential runs in the same process."
   - id: matched-accuracy-benchmark
     new: false
-    name: 출판된 수치 기준값(Schäfer–Turek 등)과 비교하는 별도 벤치 스위트
+    name: A separate benchmark suite comparing against published numerical reference values (Schafer-Turek, etc.)
     category: measurement
     bottlenecks: [correctness-risk]
     evidence:
@@ -216,28 +216,28 @@ techniques:
         symbol: schafer_turek_2d1
     effect: null
     pitfalls: []
-    training_use: "속도 비교 시 기준 문제의 항력 등 물리량이 참조 구간 안인지 같이 확인."
+    training_use: "When comparing speed, also check that physical quantities of the reference problem such as drag are inside the reference range."
 verification:
   - kind: reference-parity
     path: crates/lbm-gpu/tests/verification.rs
-    desc: GPU(f32)를 CPU(f64)와 모든 충돌 연산자·두 스트리밍 레이아웃에서 대조, 양별 허용오차 표(docs/manual/fluid/gpu.md)
+    desc: Compare GPU (f32) with CPU (f64) across all collision operators and both streaming layouts, with a per-quantity tolerance table (docs/manual/fluid/gpu.md)
   - kind: bit-determinism
     path: crates/solver/tests/speed.rs
-    desc: 정적 해석 결과가 1·3·4·전체 스레드에서 비트 동일한지 assert
+    desc: Assert that static analysis results are bit-identical at 1, 3, 4 and all threads
   - kind: golden-trajectory
     path: crates/lbm/tests/benchmark.rs
-    desc: Schäfer–Turek 2D-1 실린더 항력·양력·압력차를 출판 구간과 비교
+    desc: Compare Schafer-Turek 2D-1 cylinder drag, lift and pressure difference with the published ranges
   - kind: other
     path: tests/oracle
-    desc: 784 개 오라클 케이스(이론해 대조) 코퍼스
+    desc: A corpus of 784 oracle cases (compared against theoretical solutions)
 benchmark_method:
-  - "throughput.rs(ignored, release): 두 레이아웃 모두 실행, Auto 선택 표시, 파이프라인 생성 시간 별도 출력, 세 번 평균 MLUPS. FIELDCRAFT_LBM_GPU_PROFILE=1 은 커널별 timestamp(이때 처리량은 대표값 아님)."
-  - "solver speed.rs: 시간은 출력만 하고 assert 는 하중 평형과 스레드 간 비트 동일성에만."
+  - "throughput.rs (ignored, release): runs both layouts, shows the Auto selection, prints pipeline-creation time separately, three-run average MLUPS. FIELDCRAFT_LBM_GPU_PROFILE=1 gives per-kernel timestamps (throughput is then not representative)."
+  - "solver speed.rs: prints only time, with asserts only on load equilibrium and bit-identity across threads."
 anti_patterns:
-  - desc: "짧은 실행(<1만 스텝)이 매 스텝 힘 이력을 리드백해 GPU가 한 제출당 한 스텝만 진행 — 작은 격자에서 고정비가 지배."
-    evidence: crates/lbm/src/solve.rs#run (docs/manual/fluid/gpu.md 설명)
-  - desc: "프로파일링(timestamp query) 켠 상태의 처리량을 대표값으로 쓰기 — 디스패치마다 패스가 생겨 왜곡."
+  - desc: "Short runs (<10k steps) read back the force history every step so the GPU advances only one step per submission - fixed cost dominates on small grids."
+    evidence: crates/lbm/src/solve.rs#run (described in docs/manual/fluid/gpu.md)
+  - desc: "Using throughput with profiling (timestamp query) on as the representative value - passes are created per dispatch, distorting it."
     evidence: crates/lbm-gpu/tests/throughput.rs
 notes:
-  - "희소 직접해법: nested dissection 순서 + supernodal left-looking Cholesky / Bunch–Kaufman LDLᵀ, 분해 크기를 할당 전에 상한 검사 (docs/manual/structural/linear-solvers.md)."
-  - "추정: 명시 동역학(crates/explicit/src/integrate.rs)은 요소별 임계 Δt 최소값×scale 로 가변 증분, 진행 보고는 64 증분마다(잠금 비용)."
+  - "Sparse direct solver: nested dissection ordering + supernodal left-looking Cholesky / Bunch-Kaufman LDL^T, with the factor size capped before allocation (docs/manual/structural/linear-solvers.md)."
+  - "Inferred: explicit dynamics (crates/explicit/src/integrate.rs) uses variable increments from the minimum element critical dt x scale, with progress reporting every 64 increments (lock cost)."

@@ -1,15 +1,17 @@
-# 패널을 블록으로 나눠 블록당 std::thread, join 후 부분합 (`block-thread-split`)
+# Split panels into blocks, one std::thread per block, partial sums after join (`block-thread-split`)
 
-- 분류: `cpu-parallel`
-- 병목: `wallclock-eval-cost`
-- 사용 저장소: 1개
+- Category: `cpu-parallel`
+- Bottleneck: `wallclock-eval-cost`
+- Repositories: 1
 
-## 사례
+Also known as: Split panels into blocks with one std::thread per block and sum partials after join
+
+## Cases
 
 ### [techwinder/flow5](../../analyses/techwinder__flow5.md)
 
-- 근거: [flow5-lib/analysis3d/panelanalysis.cpp · makeUnitRHSVectors / makeRHS / makeWakeContribution / makeRHSVWVelocities (hardware_concurrency 분할)](https://github.com/techwinder/flow5/blob/66031cf70c57454f56dd2be7add6d682f87eedd1/flow5-lib/analysis3d/panelanalysis.cpp), [flow5-lib/analysis3d/p3analysis.cpp · P3Analysis::getVelocityVector (블록별 VBlock 후 합)](https://github.com/techwinder/flow5/blob/66031cf70c57454f56dd2be7add6d682f87eedd1/flow5-lib/analysis3d/p3analysis.cpp)
-- 학습에 쓰는 법: 부분합을 블록별 버퍼에 쓰고 마지막에 합치면 잠금 없이 병렬 누적.
-- 함정: 호출마다 스레드를 새로 만들고 join — 작은 작업엔 생성 비용이 이득을 잡아먹음(스레드 풀 아님)
-- 함정: BLAS 스레드 수(openblas_set_num_threads/mkl_set_num_threads)를 따로 맞춤 — 중첩 과다 구독 주의
+- Evidence: [flow5-lib/analysis3d/panelanalysis.cpp · makeUnitRHSVectors / makeRHS / makeWakeContribution / makeRHSVWVelocities (hardware_concurrency split)](https://github.com/techwinder/flow5/blob/66031cf70c57454f56dd2be7add6d682f87eedd1/flow5-lib/analysis3d/panelanalysis.cpp), [flow5-lib/analysis3d/p3analysis.cpp · P3Analysis::getVelocityVector (per-block VBlock then sum)](https://github.com/techwinder/flow5/blob/66031cf70c57454f56dd2be7add6d682f87eedd1/flow5-lib/analysis3d/p3analysis.cpp)
+- Use in training: Writing partial sums to per-block buffers and merging at the end gives lock-free parallel accumulation.
+- Pitfalls: Creates and joins threads on every call - for small jobs the creation cost eats the gain (not a thread pool)
+- Pitfalls: The BLAS thread count (openblas_set_num_threads/mkl_set_num_threads) is set separately - beware of nested oversubscription
 

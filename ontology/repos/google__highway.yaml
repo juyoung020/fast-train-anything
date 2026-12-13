@@ -4,32 +4,32 @@ commit: 0726824ed51f0703729a438b56a4d58a0337be3c
 analyzed: 2026-12-12
 domains: [cpu-simd, linear-algebra-lib]
 relevance: core
-summary: 구글의 길이 무관(length-agnostic) C++ SIMD 라이브러리. 한 소스를 SSE4·AVX2·AVX-512·NEON·SVE·RVV·WASM 대상으로 여러 번 컴파일(foreach_target 재-include)하고 실행 시 CPUID 로 고른다. dot·matvec·수학함수·VQSort 같은 contrib 커널에 레지스터 수준 요령이 주석과 함께 들어 있다.
+summary: Google's length-agnostic C++ SIMD library. Compiles one source multiple times for SSE4, AVX2, AVX-512, NEON, SVE, RVV, WASM (foreach_target re-include) and picks at runtime via CPUID. Contrib kernels like dot, matvec, math functions and VQSort contain register-level tricks with comments.
 speed_claims:
   - quote: "We also often see *5-10x* speedups."
     source: README.md
     hardware: unknown
     precision: unknown
-    scale: "일반 SIMD 이식 사례"
-    step_definition: "스칼라 대비 SIMD 코드"
+    scale: "general SIMD porting cases"
+    step_definition: "SIMD code vs scalar"
     value: 5
     unit: x-speedup-lower-bound
     normalized: null
-    caveats: ["구체 벤치 조건 없음, 하한 5 만 기록"]
+    caveats: ["no concrete bench conditions, only lower bound 5 recorded"]
   - quote: "As of 2022-06-07 this sorts large arrays of built-in types about ten times as fast as LLVM's `std::sort`."
     source: hwy/contrib/sort/README.md
-    hardware: "x86 AVX-512 / Arm (README 표)"
+    hardware: "x86 AVX-512 / Arm (README table)"
     precision: unknown
-    scale: "큰 배열, 내장 타입"
-    step_definition: "VQSort 정렬 1회"
+    scale: "large arrays, built-in types"
+    step_definition: "one VQSort sort"
     value: 10
     unit: x-vs-std-sort
     normalized: null
-    caveats: ["pdqsort 는 std::sort 의 약 2배라고 같은 문서가 밝힘"]
+    caveats: ["same doc states pdqsort is about 2x std::sort"]
 techniques:
   - id: isa-feature-tiered-kernels
     new: false
-    name: 같은 소스를 대상 ISA 마다 재-include 해 여러 번 컴파일(HWY_TARGET_TOGGLE), HWY_DYNAMIC_DISPATCH 로 실행 시 최적 대상 선택
+    name: Re-include the same source per target ISA to compile multiple times (HWY_TARGET_TOGGLE), pick the best target at runtime via HWY_DYNAMIC_DISPATCH
     category: simd-intrinsics
     bottlenecks: [instruction-throughput, developer-time]
     evidence:
@@ -42,12 +42,12 @@ techniques:
       // contents to include once per target
     effect: null
     pitfalls:
-      - "README: 컴파일러가 대상 밖 명령을 고르면 runtime dispatch 에서 SIGILL — 대상별 속성 영역(HWY_BEFORE_NAMESPACE) 밖에서 SIMD 코드 쓰지 말 것"
-      - "AVX-512 다운클럭: sort README 는 Skylake-X 단일 코어에서는 영향이 작다고 측정"
-    training_use: 학습 데이터 전처리·CPU 시뮬 핫루프를 한 바이너리로 배포하되 실행 장비의 최고 ISA(AVX-512/SVE) 를 자동 사용
+      - "README: if the compiler emits instructions outside the target, runtime dispatch hits SIGILL; do not write SIMD code outside per-target attribute regions (HWY_BEFORE_NAMESPACE)"
+      - "AVX-512 downclocking: sort README measured small impact on single-core Skylake-X"
+    training_use: Ship training data preprocessing and CPU sim hot loops as one binary that auto-uses the host's best ISA (AVX-512/SVE)
   - id: multi-accumulator-unroll
     new: false
-    name: 독립 누산기 4개로 4배 언롤해 FMA 지연(포트 2 × 지연 4) 을 숨김
+    name: Unroll 4x with 4 independent accumulators to hide FMA latency (2 ports x latency 4)
     category: simd-intrinsics
     bottlenecks: [latency-bound, instruction-throughput]
     evidence:
@@ -62,13 +62,13 @@ techniques:
       sum0 = MulAdd(a0, b0, sum0); ... sum3 = MulAdd(a3, b3, sum3);
     effect: null
     pitfalls:
-      - 비정렬 포인터는 L1 로드 포트 2개를 한 사이클 점유 — 누산기를 8개로 늘려도 이득 없음
-      - SVE/RVV 는 크기 없는 벡터 타입이라 벡터 배열 불가 → 이름 붙인 변수로 언롤
-      - 누산 순서가 바뀌어 스칼라와 비트 단위 결과 다름
-    training_use: 보상·관측 정규화의 내적·합 리덕션은 누산기 4개 언롤로 지연 대기 제거
+      - Unaligned pointers occupy both L1 load ports for a cycle; 8 accumulators bring no gain
+      - SVE/RVV vector types are sizeless so vector arrays are impossible → unroll with named variables
+      - Accumulation order changes, so results differ bitwise from scalar
+    training_use: Remove latency stalls in dot/sum reductions for reward/observation normalization with 4-accumulator unrolling
   - id: masked-tail-handling
     new: false
-    name: 남은 꼬리는 FirstN 마스크 또는 '마지막 원소가 최상위 레인에 오도록 겹쳐 읽기' 로 처리, 스칼라 꼬리 루프 제거
+    name: Handle the remaining tail with a FirstN mask or 'overlapping load so the last element lands in the top lane', removing scalar tail loops
     category: simd-intrinsics
     bottlenecks: [branch-divergence, instruction-throughput]
     evidence:
@@ -84,12 +84,12 @@ techniques:
         const auto skip = FirstN(d, N - remaining);
     effect: null
     pitfalls:
-      - 겹쳐 읽기는 원소 수 ≥ N 일 때만 가능, 이미 센 레인은 마스크로 0 처리 필요
-      - kAssumptions 템플릿 플래그(kMultipleOfVector, kPaddedToVector) 로 호출자가 패딩을 보장하면 꼬리 코드 자체 삭제
-    training_use: 개체 수가 벡터 폭의 배수가 아닐 때 버퍼를 패딩해 꼬리 분기를 없애고 마스크 1회로 마무리
+      - Overlapping loads only work when count ≥ N; already-counted lanes must be masked to 0
+      - kAssumptions template flags (kMultipleOfVector, kPaddedToVector) delete tail code entirely when the caller guarantees padding
+    training_use: When entity count is not a multiple of vector width, pad buffers to remove tail branches and finish with one mask
   - id: estrin-polynomial
     new: false
-    name: 고차 다항식을 Horner 대신 Estrin 방식(2의 거듭제곱 부분 트리) 으로 평가해 FMA 의존 사슬 단축
+    name: Evaluate high-degree polynomials with Estrin (power-of-2 subtrees) instead of Horner to shorten FMA dependency chains
     category: precision
     bottlenecks: [latency-bound]
     evidence:
@@ -100,11 +100,11 @@ techniques:
       // super scalar architectures. It works by factoring the Horner's Method
       // polynomial into power of two sub-trees that can be evaluated in parallel.
     effect: null
-    pitfalls: [Horner 와 반올림 오차 분포가 달라 ULP 재검증 필요]
-    training_use: 활성화·보상 함수의 다항 근사(exp/tanh) 를 Estrin 으로 바꿔 지연 사슬 절반
+    pitfalls: [Rounding error distribution differs from Horner so ULP must be revalidated]
+    training_use: Switch polynomial approximations (exp/tanh) in activation/reward functions to Estrin to halve latency chains
   - id: software-prefetch-distance
     new: false
-    name: Prefetch(_mm_prefetch T0 / __builtin_prefetch) 와 FlushCacheline·Pause 를 이식 가능 함수로 제공, matvec 에서는 '다음 1~3행 prefetch 이득 없음' 을 측정해 생략
+    name: Portable Prefetch (_mm_prefetch T0 / __builtin_prefetch), FlushCacheline and Pause; matvec omits prefetch after measuring 'no gain prefetching next 1-3 rows'
     category: memory-layout
     bottlenecks: [cache-miss, memory-bandwidth]
     evidence:
@@ -116,11 +116,11 @@ techniques:
       _mm_prefetch(reinterpret_cast<const char*>(p), _MM_HINT_T0);
       __builtin_prefetch(p, /*write=*/0, /*hint=*/3);
     effect: null
-    pitfalls: [순차 스트림은 하드웨어 prefetcher 가 이미 처리 — 소프트웨어 prefetch 는 측정 후에만]
-    training_use: 인덱스 간접 접근(리플레이 샘플링, 이웃 목록) 에서만 prefetch 를 넣고 순차 루프엔 넣지 않음
+    pitfalls: [Sequential streams are already handled by hardware prefetchers; software prefetch only after measuring]
+    training_use: Add prefetch only for indexed indirect access (replay sampling, neighbor lists), not sequential loops
   - id: cache-hint-loads
     new: false
-    name: Stream(__builtin_nontemporal_store) + FlushStream(sfence) 로 다시 읽지 않을 출력의 캐시 오염 방지
+    name: Stream (__builtin_nontemporal_store) + FlushStream (sfence) prevent cache pollution by outputs that will not be reread
     category: memory-layout
     bottlenecks: [memory-bandwidth, cache-miss]
     evidence:
@@ -130,47 +130,47 @@ techniques:
       __builtin_nontemporal_store(from[i], to + i);
       _mm_sfence();
     effect: null
-    pitfalls: [비시간 저장 뒤 다른 스레드가 읽기 전 sfence 필수]
-    training_use: 큰 롤아웃 버퍼를 한 번 쓰고 나중에 다른 코어가 읽을 때 비시간 저장으로 L2/L3 를 학습 핫데이터에 양보
+    pitfalls: [sfence required after nontemporal stores before other threads read]
+    training_use: When a large rollout buffer is written once and later read by another core, nontemporal stores leave L2/L3 to hot training data
   - id: simd-sorting-network
     new: false
-    name: VQSort — 벡터 레지스터 안 정렬망(sorting_networks-inl.h) + SIMD 분할로 정렬
+    name: VQSort sorts with in-register sorting networks (sorting_networks-inl.h) + SIMD partitioning
     category: simd-intrinsics
     bottlenecks: [branch-divergence, instruction-throughput]
     evidence:
       - path: hwy/contrib/sort/sorting_networks-inl.h
-        symbol: 정렬망
+        symbol: sorting network
       - path: hwy/contrib/sort/vqsort-inl.h
         symbol: VQSort
     excerpt: null
-    effect: {claim: "std::sort 의 약 10배", source: hwy/contrib/sort/README.md, conditions: "2022-06-07, 큰 배열, 내장 타입"}
-    pitfalls: [작은 배열은 정렬망 고정 비용이 큼]
-    training_use: 우선순위 리플레이·top-k·중앙값 계산의 정렬을 SIMD 정렬로
+    effect: {claim: "about 10x std::sort", source: hwy/contrib/sort/README.md, conditions: "2022-06-07, large arrays, built-in types"}
+    pitfalls: [Sorting network fixed cost is high for small arrays]
+    training_use: SIMD sort for prioritized replay, top-k and median computations
   - id: portable-simd-wrapper
     new: false
-    name: 태그(d) 로 레인 타입·개수를 표현하는 이식 SIMD 연산 집합(Load/MulAdd/FirstN …), 길이 무관 설계로 SVE/RVV 도 같은 코드
+    name: Portable SIMD op set expressing lane type/count via tags (d) (Load/MulAdd/FirstN …); length-agnostic design so SVE/RVV share the same code
     category: simd-intrinsics
     bottlenecks: [developer-time]
     evidence:
       - path: g3doc/quick_reference.md
-        symbol: 연산 목록
+        symbol: op list
       - path: g3doc/design_philosophy.md
-        symbol: 설계 원칙
+        symbol: design principles
     excerpt: null
     effect: null
-    pitfalls: [Lanes(d) 는 SVE/RVV 에서 실행 시 값 — 컴파일 상수로 가정 금지]
-    training_use: CPU 경로 커널을 ISA 마다 따로 쓰지 않고 한 번만 써서 NEON(그래비톤/애플)·x86 서버 모두에서 사용
+    pitfalls: [Lanes(d) is a runtime value on SVE/RVV; never assume a compile-time constant]
+    training_use: Write CPU path kernels once instead of per ISA, used on both NEON (Graviton/Apple) and x86 servers
 verification:
   - kind: unit
     path: hwy/tests/arithmetic_test.cc
-    desc: 연산별 테스트를 모든 컴파일 대상에 대해 반복 실행(ForAllTypes × 대상)
+    desc: Per-op tests rerun for every compile target (ForAllTypes x targets)
   - kind: other
     path: g3doc/release_testing_process.md
-    desc: 릴리스 전 여러 컴파일러·대상 조합 테스트 절차
+    desc: Pre-release test procedure for multiple compiler/target combinations
 benchmark_method:
-  - "hwy/contrib/sort/README.md: 벤치 장비(c7g.8xlarge 등)·컴파일러·OS 를 명시하고 커널 시간 포함 잡음 주의"
+  - "hwy/contrib/sort/README.md: states bench machine (c7g.8xlarge etc.), compiler and OS, and warns about noise including kernel time"
 anti_patterns:
-  - desc: 대상 속성 영역 밖에서 SIMD 를 쓰면 런타임 디스패치 시 SIGILL
+  - desc: Using SIMD outside target attribute regions causes SIGILL under runtime dispatch
     evidence: README.md
 notes:
-  - "추정: dot 의 '4 누산기' 규칙은 Skylake 2 FMA 포트 기준 — Apple M 계열(4 FMA 포트) 은 8 이상이 유리할 수 있음"
+  - "inferred: the dot '4 accumulators' rule assumes Skylake's 2 FMA ports; Apple M-series (4 FMA ports) may benefit from 8 or more"

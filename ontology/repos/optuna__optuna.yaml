@@ -4,12 +4,12 @@ commit: 9fa7c90e431008144a828c90b4e09c5a347df06e
 analyzed: 2026-12-12
 domains: [black-box-optimization, dl-optimizer]
 relevance: core
-summary: 가장 널리 쓰이는 파이썬 HPO 프레임워크. TPE(다변량·그룹)·GP·CMA-ES·NSGA 샘플러, 비동기 연속 반감(ASHA)·중앙값·Wilcoxon 프루너, 스레드/프로세스/다중 노드 병렬 실행, RDB 캐시 저장소(증분 조회)와 락을 append 에만 거는 Journal 저장소 등 '학습을 덜 돌리고 HPO 끝내기' 장치가 모여 있다.
+summary: The most widely used Python HPO framework. Brings together devices for 'finishing HPO while running less training' - TPE (multivariate and grouped), GP, CMA-ES and NSGA samplers, asynchronous successive halving (ASHA), median and Wilcoxon pruners, thread/process/multi-node parallel execution, an RDB cache store (incremental fetch) and a Journal store that locks only appends.
 speed_claims: []
 techniques:
   - id: tpe-density-ratio-sampling
     new: false
-    name: TPE — 상위 γ 비율(10%, 최대 25개) 좋은/나쁜 시행으로 두 Parzen 밀도를 세우고 l(x)/g(x) 최대 후보(24개 중) 선택
+    name: TPE - build two Parzen densities from the good/bad trials by top-gamma fraction (10%, at most 25) and pick the candidate maximizing l(x)/g(x) (out of 24)
     category: hyperparameter-optimization
     bottlenecks: [sample-efficiency, wallclock-eval-cost]
     evidence:
@@ -24,13 +24,13 @@ techniques:
       acq_func_vals = self._compute_acquisition_func(samples_below, mpe_below, mpe_above)
     effect: null
     pitfalls:
-      - "n_startup_trials(10) 동안은 무작위 — 예산이 아주 작으면 TPE 이득이 없음"
-      - "기본 multivariate 동작(다변량 TPE) — 조건부 탐색공간은 group=True"
-      - "default_weights: 25개 넘는 오래된 시행은 가중치를 선형으로 낮춤(최근 우대)"
-    training_use: 평가 1회가 RL 학습 1회처럼 비쌀 때 수십 회 안에 좋은 lr·엔트로피 계수 등을 찾는다.
+      - "Random during n_startup_trials (10) - with a very small budget TPE gives no gain"
+      - "Default multivariate behavior (multivariate TPE) - use group=True for conditional search spaces"
+      - "default_weights - trials older than 25 get linearly lowered weights (recent ones favored)"
+    training_use: When one evaluation is as expensive as one RL training run, find a good lr, entropy coefficient and so on within a few dozen runs.
   - id: constant-liar-batch
     new: false
-    name: 실행 중(RUNNING) 시행을 나쁜 값으로 간주해 병렬 워커가 같은 근처를 제안하지 않게(기본 켜짐)
+    name: Treat running (RUNNING) trials as bad values so parallel workers do not propose the same neighborhood (on by default)
     category: hyperparameter-optimization
     bottlenecks: [sample-efficiency]
     evidence:
@@ -39,11 +39,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "비정상 종료로 남은 '좀비' RUNNING 시행도 회피 대상이 됨 — RDB heartbeat 로 FAIL 처리"
-    training_use: GPU 여러 장에서 동시에 HPO 할 때 중복 제안을 막는다.
+      - "'Zombie' RUNNING trials left by abnormal termination also become something to avoid - handle them as FAIL with the RDB heartbeat"
+    training_use: Prevent duplicate proposals when running HPO on several GPUs at once.
   - id: async-successive-halving-pruning
     new: false
-    name: 비동기 연속 반감(ASHA) — 단계(rung) 도달 시 그때까지 완료된 경쟁자 중 상위 1/η 이면 승격, 아니면 즉시 중단(동기 대기 없음)
+    name: Asynchronous successive halving (ASHA) - on reaching a rung, promote if in the top 1/eta of the competitors completed so far, else stop immediately (no synchronous waiting)
     category: hyperparameter-optimization
     bottlenecks: [wallclock-eval-cost, gpu-idle, straggler]
     evidence:
@@ -57,13 +57,13 @@ techniques:
       if not _is_trial_promotable_to_next_rung(value, competing, self._reduction_factor, study.direction): return True
     effect: null
     pitfalls:
-      - "min_resource='auto' 는 첫 완료 시행의 스텝 수로 추정 — 그 전엔 가지치기 안 함"
-      - "NaN 중간값은 즉시 중단"
-      - "trial.report(value, step) 을 학습 루프에서 주기적으로 불러야 동작"
-    training_use: 워커가 단계별 동기화를 기다리지 않으므로 GPU 가 놀지 않고, 나쁜 RL 설정은 초기 스텝에서 바로 끊는다.
+      - "min_resource='auto' is estimated from the step count of the first completed trial - no pruning before that"
+      - "A NaN intermediate value stops immediately"
+      - "trial.report(value, step) must be called periodically in the training loop for it to work"
+    training_use: Workers do not wait for per-stage synchronization so the GPU does not idle, and bad RL settings are cut right at early steps.
   - id: median-stopping-pruner
     new: false
-    name: 같은 스텝의 이전 시행 중간값보다 나쁘면 중단(Median/Percentile), 문제 인스턴스 평균 최적화엔 Wilcoxon 부호순위 검정 프루너
+    name: Stop if worse than the intermediate values of earlier trials at the same step (Median/Percentile), and a Wilcoxon signed-rank test pruner for optimizing the mean over problem instances
     category: hyperparameter-optimization
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -74,11 +74,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "Wilcoxon: 인스턴스 평가 순서를 시행마다 섞어야 앞쪽 인스턴스에 과적합하지 않음(docstring)"
-    training_use: 여러 시드·여러 시나리오 평균이 목표인 RL 평가를, 통계적으로 이미 지는 설정이면 도중에 끊는다.
+      - "Wilcoxon - the instance evaluation order must be shuffled per trial so it does not overfit to the first instances (docstring)"
+    training_use: Cut an RL evaluation whose goal is the mean over several seeds and scenarios midway if the setting is already statistically losing.
   - id: async-parallel-trial-workers
     new: false
-    name: n_jobs 스레드 풀 + FIRST_COMPLETED 대기로 끝난 자리만 채우는 병렬 시행
+    name: Parallel trials with an n_jobs thread pool + FIRST_COMPLETED waiting that fills only the freed slots
     category: cpu-parallel
     bottlenecks: [load-imbalance, gpu-idle]
     evidence:
@@ -90,12 +90,12 @@ techniques:
               completed, futures = wait(futures, return_when=FIRST_COMPLETED)
     effect: null
     pitfalls:
-      - "스레드라 파이썬 목적함수는 GIL 에 묶임 — GPU/외부 프로세스 학습 호출일 때만 의미, 아니면 프로세스·노드 단위로 저장소 공유"
-      - "gc_after_trial 로 시행마다 gc.collect — 메모리 누수 대응이지만 비용 있음"
-    training_use: 길이가 제각각인 학습 시행을 배치 단위로 기다리지 않고 빈 슬롯마다 바로 새 시행 투입.
+      - "Being threads, a Python objective is bound by the GIL - meaningful only for GPU/external-process training calls, otherwise share the storage across processes and nodes"
+      - "gc_after_trial runs gc.collect per trial - counters memory leaks but costs time"
+    training_use: Put a new trial into every free slot immediately instead of waiting per batch for training trials of uneven length.
   - id: incremental-remote-cache
     new: false
-    name: RDB 저장소 래퍼가 '마지막 완료 id 이후 + 미완료 id 집합'만 증분 조회해 캐시
+    name: The RDB storage wrapper caches by incrementally fetching only 'after the last finished id + the set of unfinished ids'
     category: data-pipeline
     bottlenecks: [serialization, lock-contention, python-overhead]
     evidence:
@@ -107,12 +107,12 @@ techniques:
           trial_id_greater_than=study.last_finished_trial_id)
     effect: null
     pitfalls:
-      - "last_finished_trial_id 는 모든 시행을 본 뒤에만 갱신(주석) — 순서 어기면 누락"
-      - "get_all_trials 는 기본 deepcopy — 샘플러 내부는 deepcopy=False 로 지연시간 절감"
-    training_use: 많은 시행이 쌓인 HPO 에서 매 제안마다 DB 전체를 다시 읽지 않는다.
+      - "last_finished_trial_id is updated only after seeing all trials (comment) - breaking the order drops some"
+      - "get_all_trials deep-copies by default - inside samplers use deepcopy=False to cut latency"
+    training_use: In HPO with many accumulated trials, do not re-read the whole DB on every proposal.
   - id: append-only-journal-storage
     new: false
-    name: 저널(추가 전용 로그) 저장소 — 쓰기 append 에만 파일 락(symlink/O_EXCL), 읽기는 락 없이 크기 스냅숏+줄 오프셋 캐시로 증분 재생
+    name: Journal (append-only log) storage - a file lock (symlink/O_EXCL) only on write appends, reads without locks via a size snapshot + line-offset cache for incremental replay
     category: thread-sync-reduction
     bottlenecks: [lock-contention, serialization]
     evidence:
@@ -123,20 +123,20 @@ techniques:
       - path: optuna/storages/journal/_storage.py
         symbol: JournalStorage._sync_with_backend
     excerpt: |
-      remaining_log_size = os.stat(self._file_path).st_size   # 다른 프로세스가 쓰는 중에도 읽기
+      remaining_log_size = os.stat(self._file_path).st_size   # read even while another process is writing
       if log_number_from in self._log_number_offset: f.seek(self._log_number_offset[log_number_from])
       with get_lock_file(self._lock):
           f.write(what_to_write.encode("utf-8")); f.flush(); os.fsync(f.fileno())
     effect: null
     pitfalls:
-      - "NFS 에서 SQLite fcntl 락이 안 될 때의 대안 — 대신 고동시성(수백 워커)은 비권장"
-      - "끝이 개행으로 안 끝난 줄(쓰는 중)은 건너뛰고 다음 동기화에 읽음"
-      - "락 유예(grace_period 30s) 넘으면 강제 해제 — 죽은 프로세스 락 회수"
-      - "주기적으로 메모리 스냅숏(pickle) 저장해 재생 시간 단축"
-    training_use: 여러 노드 학습 워커가 공유 파일시스템 하나로 HPO 상태를 공유할 때 DB 서버 없이 락 경합을 append 순간으로 줄인다.
+      - "An alternative when the SQLite fcntl lock does not work on NFS - but high concurrency (hundreds of workers) is not recommended"
+      - "A line not ending in a newline (being written) is skipped and read at the next sync"
+      - "Beyond the lock grace period (grace_period 30s) it is force-released - reclaiming a dead process's lock"
+      - "Periodically save a memory snapshot (pickle) to shorten replay time"
+    training_use: When training workers on several nodes share HPO state through one shared filesystem, cut lock contention to the instant of the append without a DB server.
   - id: heartbeat-zombie-trial-recovery
     new: false
-    name: 시행별 heartbeat 스레드 — 끊긴 시행을 FAIL 로 바꿔 재시도·샘플링 왜곡 방지
+    name: Per-trial heartbeat thread - turn dropped trials into FAIL to prevent retries and sampling distortion
     category: hyperparameter-optimization
     bottlenecks: [correctness-risk]
     evidence:
@@ -147,15 +147,15 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 선점형 클러스터에서 죽은 학습 작업이 RUNNING 으로 남아 constant liar 를 왜곡하지 않게.
+    training_use: So that dead training jobs on preemptible clusters do not stay RUNNING and distort the constant liar.
 verification:
   - kind: unit
     path: tests
-    desc: 샘플러·프루너·저장소별 대규모 단위 테스트
+    desc: Large unit tests per sampler, pruner and storage
 benchmark_method:
-  - "샘플러 성능 비교는 별도 저장소(optunahub benchmarks) — 본 저장소는 기능 테스트 중심"
+  - "Sampler performance comparison is in a separate repo (optunahub benchmarks) - this repo focuses on functional tests"
 anti_patterns:
-  - desc: "n_jobs 스레드 병렬을 순수 파이썬 CPU 목적함수에 쓰면 GIL 때문에 빨라지지 않음 — 문서 권장대로 프로세스/저장소 공유"
+  - desc: "Using n_jobs thread parallelism with a pure-Python CPU objective does not speed up because of the GIL - share processes/storage as the docs recommend"
     evidence: optuna/study/_optimize.py
 notes:
-  - "GPSampler(가우시안 과정), CmaEsSampler, NSGA-II/III, QMC 샘플러도 내장"
+  - "GPSampler (Gaussian process), CmaEsSampler, NSGA-II/III and QMC samplers are also built in"

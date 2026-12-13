@@ -1,17 +1,19 @@
-# 시뮬레이션 전 로그 버퍼 사전 할당 및 간격 축소 기록 (`preallocated-decimated-logging`)
+# Preallocate log buffers before simulation and record at decimated intervals (`preallocated-decimated-logging`)
 
-- 분류: `data-pipeline`
-- 병목: `memory-bandwidth`, `memory-capacity`
-- 사용 저장소: 1개
+- Category: `data-pipeline`
+- Bottleneck: `memory-bandwidth`, `memory-capacity`
+- Repositories: 1
 
-## 사례
+Also known as: Preallocate log buffers before simulation and record at reduced intervals
+
+## Cases
 
 ### [emircansurucu/missile-guidance-sim](../../analyses/emircansurucu__missile-guidance-sim.md)
 
-- 근거: [sim_engine.m · sim_engine](https://github.com/emircansurucu/missile-guidance-sim/blob/ed26e8b8c29d588211186762e0877dbffdb5ee61/sim_engine.m)
-- 학습에 쓰는 법: 긴 에피소드 평가에서 매 스텝 동적 확장을 피하고 간격 기록 버퍼를 사전 할당하되, 학습 롤아웃 시에는 로깅 자체를 비활성화하는 플래그를 둔다.
-- 함정: 동적 dt 축소 구간에서는 step 수 증가로 n_log 상한에 일찍 도달해 후반부 기록이 버려짐
-- 함정: 스칼라 요약치만 필요한 몬테카를로 호출에서도 로그 버퍼 할당·기록·트림 비용을 그대로 지불함
+- Evidence: [sim_engine.m · sim_engine](https://github.com/emircansurucu/missile-guidance-sim/blob/ed26e8b8c29d588211186762e0877dbffdb5ee61/sim_engine.m)
+- Use in training: For long-episode evaluation, preallocate interval-logging buffers instead of growing every step, and add a flag to disable logging entirely during training rollouts.
+- Pitfalls: In dynamic dt-reduction phases, more steps hit the n_log cap early and later records are discarded
+- Pitfalls: Monte Carlo calls needing only scalar summaries still pay full log buffer allocation/record/trim costs
 
 ```
 max_steps = ceil(cfg.t_max / dt);

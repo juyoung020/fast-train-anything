@@ -1,15 +1,17 @@
-# 계산은 BF16, 역전파용 저장 활성만 FP8-E4M3(1x128 타일, FP32 스케일)로 + 나머지 활성 CPU offload(복사 엔진) (`fp8-activation-storage-only`)
+# Compute in BF16, store backward activations only as FP8-E4M3 (1x128 tiles, FP32 scales) + offload remaining activations to CPU (copy engine) (`fp8-activation-storage-only`)
 
-- 분류: `memory-saving`
-- 병목: `activation-memory`
-- 사용 저장소: 1개
+- Category: `memory-saving`
+- Bottleneck: `activation-memory`
+- Repositories: 1
 
-## 사례
+Also known as: Compute in BF16, store only the activations saved for backward in FP8-E4M3 (1x128 tiles, FP32 scales) + CPU offload of the other activations (copy engine)
+
+## Cases
 
 ### [ref/moonshot](../../analyses/ref__moonshot.md)
 
-- 근거: [https://arxiv.org/abs/2507.20534 · Activation reduction](https://arxiv.org/abs/2507.20534)
-- 효과: claim: GPU당 상태 약 30GB, 모델병렬 256 GPU 로 1T 학습; source: https://arxiv.org/abs/2507.20534; conditions: H800, PP16(VPP)·EP16·ZeRO-1
-- 학습에 쓰는 법: 재계산(LayerNorm·SwiGLU·MLA up-proj) + FP8 저장 + offload 조합으로 PP 단을 줄인다.
-- 함정: FP8 은 저장에만 — 계산엔 쓰지 않아 정확도 위험을 줄임
+- Evidence: [https://arxiv.org/abs/2507.20534 · Activation reduction](https://arxiv.org/abs/2507.20534)
+- Effect: claim: About 30GB state per GPU, training 1T with model parallelism of 256 GPUs; source: https://arxiv.org/abs/2507.20534; conditions: H800, PP16 (VPP), EP16, ZeRO-1
+- Use in training: Shrink PP stages by combining recomputation (LayerNorm, SwiGLU, MLA up-proj) + FP8 storage + offload.
+- Pitfalls: FP8 is for storage only - not used in compute, reducing accuracy risk
 

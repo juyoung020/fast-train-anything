@@ -1,16 +1,18 @@
-# 계획 시간이 예산을 넘으면 더 가벼운 후보 수 프로필로 내리고, 예산 45 % 미만이면 다시 올리는 적응형 MPC 부하 조절 (`compute-budget-profile-ladder`)
+# Adaptive MPC load control: drop to a lighter candidate-count profile when planning exceeds budget, step back up below 45 % of budget (`compute-budget-profile-ladder`)
 
-- 분류: `convergence-control`
-- 병목: `tail-latency`
-- 사용 저장소: 1개
+- Category: `convergence-control`
+- Bottleneck: `tail-latency`
+- Repositories: 1
 
-## 사례
+Also known as: Adaptive MPC load control; drop to a lighter candidate-count profile when planning time exceeds budget, raise again when under 45 % of budget
+
+## Cases
 
 ### [gyuLee21/2026_AI_Pilot_Challenge-1st_Solution](../../analyses/gyuLee21__2026_AI_Pilot_Challenge-1st_Solution.md)
 
-- 근거: [controllers/mpc/release/src/mpc/planner.py · MPCPlanner._adapt_profile](https://github.com/gyuLee21/2026_AI_Pilot_Challenge-1st_Solution/blob/6c315a2e54b51b20bebc4f6ef5f8dd2199d063ac/controllers/mpc/release/src/mpc/planner.py)
-- 학습에 쓰는 법: 고정 제어 주기(예 16.67 ms) 안에 넣어야 하는 온라인 계획·탐색은 측정 시간으로 샘플 수를 자동 조절한다.
-- 함정: 올림·내림 문턱을 비대칭(100 %·45 %)으로 두어 진동 방지
+- Evidence: [controllers/mpc/release/src/mpc/planner.py · MPCPlanner._adapt_profile](https://github.com/gyuLee21/2026_AI_Pilot_Challenge-1st_Solution/blob/6c315a2e54b51b20bebc4f6ef5f8dd2199d063ac/controllers/mpc/release/src/mpc/planner.py)
+- Use in training: Online planning/search that must fit a fixed control period (e.g. 16.67 ms) auto-adjusts sample count from measured time.
+- Pitfalls: asymmetric up/down thresholds (100 %, 45 %) prevent oscillation
 
 ```
 budget = self.config.compute_budget_ms

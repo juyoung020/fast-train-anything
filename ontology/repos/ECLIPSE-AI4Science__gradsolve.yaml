@@ -4,33 +4,33 @@ commit: fa72af0938ac48f51a1fab2283d0197f9a5874e5
 analyzed: 2026-12-12
 domains: [ode-dae, gpu-programming, sciml-pinn, gpu-simulation]
 relevance: core
-summary: JAX 용 GPU ODE 앙상블 풀이기. 궤적당 스레드 1개 융합 CUDA/Warp 커널(차원 컴파일 상수, 전치 SoA)과 기록-재생 adjoint 로 정확한 역방향 기울기를 싸게 얻는다.
+summary: GPU ODE ensemble solver for JAX. Fused CUDA/Warp kernels with one thread per trajectory (dimension as compile-time constant, transposed SoA) and a record-replay adjoint give exact backward gradients cheaply.
 speed_claims:
   - quote: "At matched accuracy and in double precision, the reverse-mode gradient of a Lorenz ensemble costs 5.6 to 14.1 times less than diffrax's checkpointed adjoint across an A100, an H100 and an RTX 4090."
     source: README.md
     hardware: A100, H100, RTX 4090
     precision: fp64
-    scale: "Lorenz 앙상블(2048·32768 궤적 등)"
-    step_definition: "jax.jit(jax.grad(...)) 역방향 기울기 1회"
+    scale: "Lorenz ensemble (2048, 32768 trajectories etc.)"
+    step_definition: "One jax.jit(jax.grad(...)) backward gradient"
     value: 14.1
     unit: x
     normalized: null
-    caveats: ["범위 5.6–14.1배", "diffrax 는 체크포인트 3설정 중 최속값", "커밋된 노트북 출력은 H200 한 대"]
+    caveats: ["Range 5.6-14.1x", "diffrax is the fastest of 3 checkpoint settings", "Committed notebook outputs are from a single H200"]
 techniques:
   - id: thread-per-entity
     new: false
-    name: 스레드 1개 = 궤적 1개
+    name: One thread = one trajectory
     category: kernel-structure
     bottlenecks: [launch-overhead, memory-roundtrip]
     evidence:
       - path: gradsolve/cuda/kernels/tsit5_template.cu.in
         symbol: tsit5_fwd_one
     pitfalls:
-      - "CUDA tsit5 템플릿은 궤적당 스칼라 파라미터 하나만"
-    training_use: 병렬 환경 수만 개의 연속 동역학 적분을 환경당 스레드 하나로 한 커널에서 끝낸다.
+      - "CUDA tsit5 template supports only one scalar parameter per trajectory"
+    training_use: Integrate continuous dynamics for tens of thousands of parallel envs in one kernel, one thread per env.
   - id: compile-time-dims
     new: false
-    name: DIM 을 컴파일 상수로 박아 상태를 레지스터 상주
+    name: Bake DIM in as a compile-time constant so state stays register-resident
     category: registers-occupancy
     bottlenecks: [register-pressure, memory-roundtrip]
     evidence:
@@ -42,11 +42,11 @@ techniques:
       // One trajectory, register/stack-resident state (DIM a compile-time literal so ptxas keeps
       real y[DIM], k1[DIM], k2[DIM], k3[DIM], k4[DIM], k5[DIM], k6[DIM], k7[DIM], s[DIM], y5[DIM];
     pitfalls:
-      - "dim ≤ 64 만 융합 커널로 라우팅(스필 없음), 그 이상은 다른 엔진"
-    training_use: 환경 상태 차원을 템플릿 상수로 넣어 레지스터에 두고 스필을 kernel-attribute 로 확인한다.
+      - "Only dim <= 64 routes to the fused kernel (no spills); larger goes to another engine"
+    training_use: Make env state dimension a template constant to keep it in registers, and check spills via kernel attributes.
   - id: soa-layout
     new: false
-    name: 전치 SoA [DIM, n] 입출력
+    name: Transposed SoA [DIM, n] inputs/outputs
     category: memory-layout
     bottlenecks: [uncoalesced-access]
     evidence:
@@ -55,11 +55,11 @@ techniques:
     excerpt: |
       for (int i = 0; i < DIM; ++i) yloc[i] = y0[i * n + tid];   // transposed-SoA load
     pitfalls:
-      - "호스트 기본 (n, dim) 이라 전치 비용 별도"
-    training_use: 배치 상태 버퍼를 [특징, 환경] 순으로 둬 인접 스레드가 연속 주소를 읽게 한다.
+      - "Host default is (n, dim), so transpose cost is separate"
+    training_use: Lay out batched state buffers as [feature, env] so adjacent threads read contiguous addresses.
   - id: warp-per-entity
     new: false
-    name: 큰 상태는 궤적당 워프 1개(opt-in)
+    name: One warp per trajectory for large states (opt-in)
     category: kernel-structure
     bottlenecks: [register-pressure]
     evidence:
@@ -67,11 +67,11 @@ techniques:
         symbol: "build(layout='warp')"
       - path: gradsolve/cuda/kernels/rodas5p_warp_block.cu.in
         symbol: WarpShared
-    pitfalls: ["opt-in 스파이크 단계"]
-    training_use: 상태가 커서 레지스터에 안 들어가면 32 lane 이 개체 하나를 나눠 맡는다.
+    pitfalls: ["opt-in spike stage"]
+    training_use: When state is too large for registers, 32 lanes share one entity.
   - id: launch-coalescing
     new: false
-    name: 독립 빌드 K 개를 한 launch 로
+    name: K independent builds in one launch
     category: divergence
     bottlenecks: [launch-overhead, tail-latency]
     evidence:
@@ -82,10 +82,10 @@ techniques:
     excerpt: |
       two launches cost the sum of their slowest trajectories; one launch costs about the larger
     pitfalls: []
-    training_use: 서로 다른 환경 종류를 하나의 커널 launch 로 묶어 가장 느린 개체 대기를 한 번만 치른다.
+    training_use: Bundle different env types into one kernel launch so waiting on the slowest entity is paid only once.
   - id: record-replay-adjoint
     new: false
-    name: 적응 스텝 dt 기록 후 고정 길이 scan 재생으로 역전파
+    name: Record adaptive step dts, then backpropagate by replaying a fixed-length scan
     category: differentiation
     bottlenecks: [algorithmic-complexity, memory-capacity]
     evidence:
@@ -94,18 +94,18 @@ techniques:
       - path: gradsolve/warp/fused_backward.py
         symbol: fused backward
     pitfalls:
-      - "기울기는 기록한 파라미터 근처에서만 유효(valid near params0)"
-      - "가장 긴 궤적에 맞춰 패딩"
-      - "dim 64 에서는 재생이 메모리에 안 들어감(dispatch.py 주석)"
-    training_use: 미분 가능 시뮬로 정책을 학습할 때 적응 적분 루프를 미분하지 말고 전방 스텝 열을 기록해 고정 scan 으로 역전파한다.
+      - "Gradients valid only near the recorded parameters (valid near params0)"
+      - "Padded to the longest trajectory"
+      - "At dim 64 replay does not fit in memory (dispatch.py comment)"
+    training_use: When training policies through differentiable sims, record the forward step sequence and backprop through a fixed scan instead of differentiating the adaptive integration loop.
   - id: codegen-from-model
     new: false
-    name: JAX 벡터장 → 스칼라 C + 야코비안, 계수표 단일 출처로 커널 생성
+    name: JAX vector field -> scalar C + Jacobian; kernels generated from a single-source coefficient tableau
     category: codegen
     bottlenecks: [developer-time, correctness-risk]
     evidence:
       - path: gradsolve/cuda/_codegen.py
-        symbol: "@TABLEAU@, @FIELD@ 치환"
+        symbol: "@TABLEAU@, @FIELD@ substitution"
       - path: gradsolve/cuda/_scalar_ir.py
         symbol: scalar IR
       - path: gradsolve/cuda/_scalar_ad.py
@@ -113,10 +113,10 @@ techniques:
       - path: gradsolve/warp/jax_field.py
         symbol: register_jax_field
     pitfalls: []
-    training_use: 보상·동역학을 JAX 로 한 번 정의하고 거기서 CUDA 커널을 생성해 손 포팅 오류를 없앤다.
+    training_use: Define rewards/dynamics once in JAX and generate CUDA kernels from them to avoid hand-porting errors.
   - id: generator-safety-checks
     new: false
-    name: 정적 sparse LU 펼침 + 잔차 검사, 생성 코드 해시 변경 시 최엄격 검사 복귀
+    name: Static sparse LU unrolling + residual checks; reverts to strictest checks when generated code hash changes
     category: codegen
     bottlenecks: [correctness-risk]
     evidence:
@@ -125,10 +125,10 @@ techniques:
       - path: gradsolve/cuda/_lanes.py
         symbol: residual checks
     pitfalls: []
-    training_use: 생성 커널은 해시로 추적하고 바뀌면 자동으로 엄격 검증을 돈다.
+    training_use: Track generated kernels by hash and automatically run strict validation when they change.
   - id: fma-control
     new: false
-    name: fmad 스위치(기준은 --fmad=false), CHEAP_CTRL f32 근사 pow
+    name: fmad switch (reference is --fmad=false), CHEAP_CTRL f32 approximate pow
     category: precision
     bottlenecks: [numerical-drift]
     evidence:
@@ -138,21 +138,21 @@ techniques:
         symbol: "-DCHEAP_CTRL"
     excerpt: |
       // -DCHEAP_CTRL swaps the per-step f64 pow for an f32 approx (opt-in, NOT oracle-bit-parity).
-    pitfalls: ["CHEAP_CTRL 은 oracle 비트 일치를 깸"]
-    training_use: 검증 빌드는 FMA 끄고 참조와 비트 대조, 학습 빌드는 근사 허용.
+    pitfalls: ["CHEAP_CTRL breaks bit-exact match with the oracle"]
+    training_use: Validation builds disable FMA and compare bit-for-bit with the reference; training builds allow approximations.
   - id: cpu-build-of-gpu-source
     new: false
-    name: 같은 .cu.in 을 __CUDACC__ 아니면 stdin 읽는 host main 으로 빌드
+    name: Build the same .cu.in as a host main reading stdin when not __CUDACC__
     category: verification
     bottlenecks: [correctness-risk]
     evidence:
       - path: gradsolve/cuda/kernels/tsit5_template.cu.in
         symbol: "#ifdef __CUDACC__ (host/device dual)"
     pitfalls: []
-    training_use: GPU 없는 CI 에서도 커널 로직을 테스트한다.
+    training_use: Test kernel logic even in CI without GPUs.
   - id: matched-accuracy-benchmark
     new: false
-    name: 실제 달성 오차를 맞춰 비용 보간 비교
+    name: Compare by interpolating cost at matched achieved error
     category: measurement
     bottlenecks: [measurement-error]
     evidence:
@@ -161,30 +161,30 @@ techniques:
       - path: benchmarks/reverse_mode_vs_diffrax.py
         symbol: benchmark script
     pitfalls: []
-    training_use: 정밀도·스텝을 바꾸는 속도 개선은 같은 달성 오차에서 비교한다.
+    training_use: Compare speedups that change precision/steps at the same achieved error.
   - id: measure-warmup-batch-sync
     new: false
-    name: warm-up 1회 제외, 여러 번 중 최선, 기록 일회성 비용 따로
+    name: Exclude 1 warm-up, best of several runs, one-time recording cost reported separately
     category: measurement
     bottlenecks: [measurement-error]
     evidence:
       - path: benchmarks/README.md
         symbol: "one untimed warm-up, best of several timed calls"
     pitfalls: []
-    training_use: jit 컴파일 시간을 빼고, 일회성 셋업과 반복 비용을 분리 보고한다.
+    training_use: Exclude jit compile time and report one-time setup separately from per-iteration cost.
 verification:
   - kind: reference-parity
     path: tests/_oracles
-    desc: oracle 대조(약 80개 테스트), fmad·토큰 동일성 테스트
+    desc: Oracle comparison (about 80 tests), fmad and token identity tests
   - kind: bit-determinism
     path: tests
-    desc: "test_cuda_rodas5p_token_identity.py, test_cuda_rodas5p_fmad.py(seed 노트)"
+    desc: "test_cuda_rodas5p_token_identity.py, test_cuda_rodas5p_fmad.py (seed notes)"
 benchmark_method:
-  - "scipy DOP853 rtol 1e-11 참조 대비 달성 오차로 맞추고 diffrax 비용을 그 오차로 보간"
-  - "diffrax 는 탐침 풀이로 스텝 예산을 잡고 RecursiveCheckpointAdjoint 3설정 중 최속"
-  - "커널만(GPU 상주)/공개 API(복사 포함) 시간 경계를 따로 보고"
+  - "Match achieved error against a scipy DOP853 rtol 1e-11 reference and interpolate diffrax cost at that error"
+  - "diffrax step budget set by a probe solve; fastest of 3 RecursiveCheckpointAdjoint settings"
+  - "Reports kernel-only (GPU-resident) and public API (including copies) time boundaries separately"
 anti_patterns:
-  - desc: "적응 스텝 루프를 그대로 자동미분(diffrax 체크포인트)하면 비용이 5.6–14.1배"
+  - desc: "Autodiffing the adaptive step loop directly (diffrax checkpointing) costs 5.6-14.1x"
     evidence: README.md
 notes:
-  - "work/seed_repo_notes/ECLIPSE-AI4Science__gradsolve.md 를 바탕으로 소스 재확인"
+  - "Source rechecked based on work/seed_repo_notes/ECLIPSE-AI4Science__gradsolve.md"

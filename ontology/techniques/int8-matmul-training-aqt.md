@@ -1,17 +1,17 @@
-# 양자화 einsum: 피연산자 int8 로 lax.dot_general(preferred_element_type=int32) (`int8-matmul-training-aqt`)
+# Quantized einsum: int8 operands via lax.dot_general(preferred_element_type=int32) (`int8-matmul-training-aqt`)
 
-- 분류: `low-precision-training`
-- 병목: `compute-bound`, `tensor-core-underuse`
-- 사용 저장소: 1개
+- Category: `low-precision-training`
+- Bottleneck: `compute-bound`, `tensor-core-underuse`
+- Repositories: 1
 
-다른 이름: 양자화 einsum: 피연산자 int8 로 lax.dot_general(preferred_element_type=int32), 서로 다른 int dtype 은 최소 공통형으로 맞춤(자동 int32 승격 방지), 그래디언트도 int8 옵션
+Also known as: Quantized einsum: lax.dot_general on int8 operands (preferred_element_type=int32), mismatched int dtypes unified to the least common type (prevents auto int32 promotion), optional int8 gradients
 
-## 사례
+## Cases
 
 ### [google/praxis](../../analyses/google__praxis.md)
 
-- 근거: [praxis/layers/quantization/operations.py · dot_general_int, custom_einsum, aqt_einsum](https://github.com/google/praxis/blob/ed80fc4dae7dcbbd243c45ca971064cca8c949b6/praxis/layers/quantization/operations.py)
-- 학습에 쓰는 법: int8 MXU 2배 처리량(v5e/v6e)을 학습에 사용
+- Evidence: [praxis/layers/quantization/operations.py · dot_general_int, custom_einsum, aqt_einsum](https://github.com/google/praxis/blob/ed80fc4dae7dcbbd243c45ca971064cca8c949b6/praxis/layers/quantization/operations.py)
+- Use in training: Use int8 MXU 2x throughput (v5e/v6e) for training
 
 ```
 # XLA will automatically cast operands with non-matching dtypes up to

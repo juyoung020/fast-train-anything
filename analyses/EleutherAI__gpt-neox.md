@@ -1,18 +1,18 @@
-# EleutherAI/gpt-neox — Megatron+DeepSpeed 학습기
+# EleutherAI/gpt-neox — Megatron+DeepSpeed trainer
 
-## 개요
-Pythia·NeoX-20B 학습 코드. 레지스터 수준 요령은 융합 softmax 커널, 전처리 쪽은 C++ 인덱스·mmap 데이터셋. 공개 속도 수치 없음.
+## Overview
+Pythia and NeoX-20B training code. Register-level tricks are in the fused softmax kernel; on the preprocessing side, C++ index building and mmap datasets. No public speed figures.
 
-## 기법
-1. **행 전체 레지스터 softmax** (`megatron/fused_kernels/scaled_upper_triang_masked_softmax.h`): `log2_elements` 템플릿 → `WARP_ITERATIONS = 2^n/32`, 128 이하면 워프당 2행, 반복 4 이상이면 4원소 벡터 적재. `acc_t elements[WARP_BATCH][WARP_ITERATIONS]` 에 행을 올리고 warp_reduce(shfl_xor)로 max·sum, 다시 쓰기 1회. causal 범위 밖은 읽지 않고 -inf.
-2. **C++ 인덱스 생성** (`megatron/data/helpers.cpp`): build_sample_idx·blending 인덱스를 pybind로.
-3. **mmap 데이터셋 + 페이지 캐시 예열** (`indexed_dataset.py`).
-4. DeepSpeed ZeRO + Megatron 3D 병렬.
+## Techniques
+1. **Whole-row register softmax** (`megatron/fused_kernels/scaled_upper_triang_masked_softmax.h`): `log2_elements` template → `WARP_ITERATIONS = 2^n/32`; for 128 or fewer, 2 rows per warp; with 4 or more iterations, 4-element vector loads. Rows are held in `acc_t elements[WARP_BATCH][WARP_ITERATIONS]` and max/sum use warp_reduce (shfl_xor), with a single write back. Positions outside the causal range are not read and are set to -inf.
+2. **C++ index generation** (`megatron/data/helpers.cpp`): build_sample_idx and blending indices via pybind.
+3. **mmap dataset + page-cache warmup** (`indexed_dataset.py`).
+4. DeepSpeed ZeRO + Megatron 3D parallelism.
 
-## 학습에 쓰는 법
-작은 고정 길이 축소 연산은 "행을 레지스터에, 길이는 템플릿 상수" 커널. 데이터 인덱스·혼합 계산은 C++ + 캐시.
+## Use in training
+For small fixed-length reduction ops, use a kernel with "row in registers, length as a template constant". Data indexing and blending computation use C++ + cache.
 
-## 출처
+## Sources
 - https://github.com/EleutherAI/gpt-neox/blob/4b7d32bb7f6b96ce3ff6014b83a174a4448043d4/megatron/fused_kernels/scaled_upper_triang_masked_softmax.h
 - https://github.com/EleutherAI/gpt-neox/blob/4b7d32bb7f6b96ce3ff6014b83a174a4448043d4/megatron/data/helpers.cpp
 - https://github.com/EleutherAI/gpt-neox/blob/4b7d32bb7f6b96ce3ff6014b83a174a4448043d4/megatron/data/indexed_dataset.py

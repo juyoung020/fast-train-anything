@@ -1,17 +1,19 @@
-# 중요도 비율을 길이 정규화 시퀀스 확률비로, 클립도 시퀀스 단위(범위 3e-4/4e-4) (`gspo-sequence-level-ratio`)
+# Importance ratio as length-normalized sequence likelihood ratio, clipping at sequence level (range 3e-4/4e-4) (`gspo-sequence-level-ratio`)
 
-- 분류: `optimizer-design`
-- 병목: `numerical-drift`, `sample-efficiency`
-- 사용 저장소: 1개
+- Category: `optimizer-design`
+- Bottleneck: `numerical-drift`, `sample-efficiency`
+- Repositories: 1
 
-## 사례
+Also known as: Importance ratio as a length-normalized sequence probability ratio, with clipping also at the sequence level (range 3e-4/4e-4)
+
+## Cases
 
 ### [ref/alibaba](../../analyses/ref__alibaba.md)
 
-- 근거: [https://arxiv.org/abs/2507.18071 · GSPO](https://arxiv.org/abs/2507.18071)
-- 효과: claim: MoE RL 에서 Routing Replay 불필요(업데이트당 활성 전문가 약 10% 변동), 추론 엔진 확률 그대로 사용 가능; source: https://arxiv.org/abs/2507.18071; conditions: Qwen3-30B-A3B
-- 학습에 쓰는 법: 학습 엔진 로그확률 재계산을 생략해 RL 반복 시간을 줄인다.
-- 함정: 클립 범위가 GRPO(0.2/0.27)와 단위가 전혀 다름
+- Evidence: [https://arxiv.org/abs/2507.18071 · GSPO](https://arxiv.org/abs/2507.18071)
+- Effect: claim: No Routing Replay needed in MoE RL (about 10% of active experts change per update), inference-engine probabilities can be used as is; source: https://arxiv.org/abs/2507.18071; conditions: Qwen3-30B-A3B
+- Use in training: Skip recomputing log-probabilities in the training engine to shorten the RL iteration time.
+- Pitfalls: The clip range has completely different units from GRPO (0.2/0.27)
 
 ```
 s_i = (pi_theta(y_i|x) / pi_old(y_i|x))^(1/|y_i|) = exp(mean token log-ratio)

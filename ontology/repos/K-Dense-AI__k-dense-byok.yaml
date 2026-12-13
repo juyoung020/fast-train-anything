@@ -4,12 +4,12 @@ commit: 6a55f5ce6f4bd9ac7ff75d01ec20d7f27073a9f0
 analyzed: 2026-12-12
 domains: [agent-skills, dev-tooling]
 relevance: none
-summary: 로컬 데스크톱 AI 연구 보조 앱(TypeScript, Kady). 학습·시뮬 고속화와 무관하며 UI 쪽 중복 작업 제거·미리보기 작업 공유 캐시만 있다.
+summary: Local desktop AI research assistant app (TypeScript, Kady). Unrelated to training/sim speedup; only has UI-side deduplication of work and a shared cache for preview jobs.
 speed_claims: []
 techniques:
   - id: versioned-shared-job-cache
     new: false
-    name: 동일 요청 작업 공유 + 입력 메타데이터로 버전 매긴 제한 LRU 캐시 + 동시 실행 상한
+    name: Share identical in-flight requests + bounded LRU cache versioned by input metadata + concurrency cap
     category: data-pipeline
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -21,13 +21,13 @@ techniques:
       changed inputs during processing are not cached.
     effect: null
     pitfalls:
-      - 처리 도중 입력이 바뀐 결과는 캐시하지 않음(경합 방지)
-    training_use: "추정: 평가·렌더 작업 서버에서 같은 체크포인트 평가 요청을 합치고 결과를 입력 해시로 캐시"
+      - results whose input changed mid-processing are not cached (avoids races)
+    training_use: "inferred: in an eval/render job server, merge evaluation requests for the same checkpoint and cache results by input hash"
 verification:
   - kind: unit
     path: .github/workflows/tests.yml
-    desc: Vitest 두 묶음 + TypeScript 검사 + 프로덕션 빌드
+    desc: two Vitest suites + TypeScript check + production build
 benchmark_method: []
 anti_patterns: []
 notes:
-  - 학습·시뮬·수치 계산 핫루프가 없어 relevance none. Modal 원격 GPU 작업 제출 도구는 있으나 성능 기법은 아님
+  - no training/sim/numeric hot loops, so relevance none. Has a Modal remote GPU job submission tool, but not a performance technique

@@ -1,20 +1,20 @@
-# 상수 행렬 박은 커널 후보 자동 튜닝 (`constant-matrix-autotune`)
+# Autotune kernel candidates with baked-in constant matrices (`constant-matrix-autotune`)
 
-- 분류: `codegen`
-- 병목: `memory-bandwidth`, `register-pressure`
-- 사용 저장소: 1개
+- Category: `codegen`
+- Bottleneck: `memory-bandwidth`, `register-pressure`
+- Repositories: 1
 
-다른 이름: 상수 연산자 행렬을 코드에 박은 matmul 후보 실측 자동 튜닝(피드백형)
+Also known as: Measured auto-tuning (feedback type) of matmul candidates with constant operator matrices baked into the code
 
-## 사례
+## Cases
 
 ### [PyFR/PyFR](../../analyses/PyFR__PyFR.md)
 
-- 근거: [pyfr/backends/cuda/gimmik.py · CUDAGiMMiKKernels._mul](https://github.com/PyFR/PyFR/blob/6c98fd739dbd1e275484343b9a81891952abaa96/pyfr/backends/cuda/gimmik.py)
-- 학습에 쓰는 법: 정책 MLP 첫 층·관측 정규화처럼 고정 행렬은 값 박은 커널 후보를 실측해 고른다
-- 함정: 'const' 태그 없는 행렬은 NotSuitableError → cuBLASLt로 폴백
-- 함정: 튜닝 중 출력 버퍼는 save, 입력은 rand로 채워 결과를 오염시키지 않게 _bench_data로 감쌈
-- 함정: 새 후보는 기존 최고보다 ifac배 이상 빨라야 교체(측정 잡음 방지)
+- Evidence: [pyfr/backends/cuda/gimmik.py · CUDAGiMMiKKernels._mul](https://github.com/PyFR/PyFR/blob/6c98fd739dbd1e275484343b9a81891952abaa96/pyfr/backends/cuda/gimmik.py)
+- Use in training: For fixed matrices such as the first layer of a policy MLP and observation normalization, pick among value-baked kernel candidates by measurement
+- Pitfalls: Matrices without a 'const' tag raise NotSuitableError -> fall back to cuBLASLt
+- Pitfalls: During tuning, output buffers are saved and inputs filled with rand, wrapped in _bench_data so results are not contaminated
+- Pitfalls: A new candidate replaces the current best only if it is at least ifac times faster (prevents measurement noise)
 
 ```
 dt = self._benchmark(lambda stream: kern.exec_async(stream, params), nbench=self.nbench)

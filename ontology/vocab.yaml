@@ -1,4 +1,4 @@
-# 통제 어휘 — 단일 원천. tfa validate 가 이 파일로 검사하고, tfa build 가 SCHEMA.md 의 어휘 목록을 여기서 생성한다
+# Controlled vocabulary - single source. tfa validate checks against this file, and tfa build generates the vocabulary list in SCHEMA.md from it
 relevance: [core, partial, none]
 precision: [fp16, bf16, fp32, fp64, mixed, int8, unknown]
 verification_kinds: [reference-parity, golden-trajectory, bit-determinism, mms, convergence-order, fuzzing, unit, ci-perf-gate, static-analysis, other]

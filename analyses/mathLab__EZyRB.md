@@ -1,24 +1,24 @@
 # mathLab/EZyRB
 
-## 개요
-비침투 축소모델 라이브러리: Database(파라미터, 스냅숏) → Reduction(POD/AE) → Approximation(RBF/GPR/ANN/선형/KNN) → ReducedOrderModel. 비싼 시뮬을 대리모델로 대체.
+## Overview
+A non-intrusive reduced-order-model library: Database (parameters, snapshots) → Reduction (POD/AE) → Approximation (RBF/GPR/ANN/linear/KNN) → ReducedOrderModel. Replaces expensive simulations with surrogates.
 
-## 속도 주장
-없음.
+## Speed claims
+None.
 
-## 기법
-1. **POD+보간 ROM** — `reducedordermodel.py::fit/predict`, 플러그인(scaler, shift, aggregation).
-2. **최적 하드 문턱 랭크** — `POD._truncation`: rank=0 이면 Gavish–Donoho ω(β)·median(s), 0<rank<1 이면 누적 에너지.
-3. **무작위 SVD/상관행렬** — `_rsvd`(Halko, subspace_iteration), `_corrm`(스냅숏 법, `save_memory` 루프).
-4. **PyCOMPSs 작업 병렬** — `ezyrb/parallel/*` 의 `@task`, `compss_wait_on`.
+## Techniques
+1. **POD + interpolation ROM**: `reducedordermodel.py::fit/predict`, plugins (scaler, shift, aggregation).
+2. **Optimal hard-threshold rank**: `POD._truncation`: if rank=0, Gavish–Donoho ω(β)·median(s); if 0<rank<1, cumulative energy.
+3. **Randomized SVD/correlation matrix**: `_rsvd` (Halko, subspace_iteration), `_corrm` (snapshot method, `save_memory` loop).
+4. **PyCOMPSs task parallelism**: `@task` and `compss_wait_on` of `ezyrb/parallel/*`.
 
-## 검증·측정
+## Verification and measurement
 - `test_error`, `kfold_cv_error`, `loo_error`.
 
-## 반면교사
-- `save_memory` 상관행렬 이중 파이썬 루프.
+## Anti-patterns
+- `save_memory` correlation matrix in a double Python loop.
 
-## 출처
+## Sources
 - https://github.com/mathLab/EZyRB/blob/ae5381300edf7ee85d88982d0ea8d8bb885f7d83/ezyrb/reduction/pod.py
 - https://github.com/mathLab/EZyRB/blob/ae5381300edf7ee85d88982d0ea8d8bb885f7d83/ezyrb/parallel/pod.py
 - https://github.com/mathLab/EZyRB/blob/ae5381300edf7ee85d88982d0ea8d8bb885f7d83/ezyrb/reducedordermodel.py

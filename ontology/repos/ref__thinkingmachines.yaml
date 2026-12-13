@@ -4,21 +4,21 @@ source_kind: doc
 analyzed: 2026-12-12
 domains: [rl-system, llm-inference]
 relevance: core
-summary: "Thinking Machines 블로그 — 배치 불변성과 진짜 on-policy RL, LoRA Without Regret."
+summary: "Thinking Machines blog - batch invariance and truly on-policy RL, LoRA Without Regret."
 speed_claims: []
 techniques:
   - id: true-on-policy-bitwise-sampler
     new: false
-    name: 샘플러와 학습기를 비트 동일하게 만들어 샘플-학습 로그확률 KL 을 0 으로(중요도 보정 불필요)
+    name: Make the sampler and trainer bit-identical so the sample-vs-train log-probability KL is 0 (no importance correction needed)
     category: verification
     bottlenecks: [correctness-risk, sample-efficiency]
     evidence:
       - path: https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/
         symbol: True on-policy RL
     excerpt: null
-    effect: {claim: "보정 없으면 318스텝쯤 보상 붕괴, 보정 시 KL ~0.001, 비트 동일이면 KL 0", source: "https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/", conditions: "Qwen2.5-VL 8B, BigMath RLVR"}
+    effect: {claim: "Without correction reward collapses around step 318, with correction KL ~0.001, bit-identical gives KL 0", source: "https://thinkingmachines.ai/blog/defeating-nondeterminism-in-llm-inference/", conditions: "Qwen2.5-VL 8B, BigMath RLVR"}
     pitfalls: []
-    training_use: "RL 학습 불안정의 원인에서 수치 불일치를 제거."
+    training_use: "Remove numerical mismatch from the causes of RL training instability."
 verification: []
 benchmark_method: []
 anti_patterns: []

@@ -1,30 +1,30 @@
 # CNCKitchen/meshStep
 
-- 커밋 `42d112de`, 순수 TypeScript(WASM 없음), AGPL-3.0. STEP→메시 변환기. relevance: partial (워커 풀 스케줄링과 벤치 방법론).
+- Commit `42d112de`, pure TypeScript (no WASM), AGPL-3.0. STEP→mesh converter. relevance: partial (worker-pool scheduling and benchmark methodology).
 
-## 속도 주장 표
-| 모드 | 첫 파일 | 같은 파일 다시 | OCCT 대비 | 출처 |
+## Speed claims table
+| Mode | First file | Same file again | vs OCCT | Source |
 |---|--:|--:|--:|---|
-| deviation-only(삼각형 수 OCCT 와 비슷) | 24.3 s | 18.3 s | ×0.67 | bench/RESULTS.md |
-| 기본(최대 모서리 1 %, 삼각형 약 7.7배) | 66.0 s | 56.0 s | ×2.09 | bench/RESULTS.md |
+| deviation-only (triangle count similar to OCCT) | 24.3 s | 18.3 s | ×0.67 | bench/RESULTS.md |
+| default (max edge 1 %, about 7.7x triangles) | 66.0 s | 56.0 s | ×2.09 | bench/RESULTS.md |
 
-## 기법
-- `head-start-before-workers`: 호출 스레드가 싼 면부터 150 ms 동안 혼자 처리한다. 그 안에 못 끝나면 워커를 띄워 비싼 면부터 맡기고, 두 쪽이 양끝에서 만난다. 차가운 워커 기동 비용을 숨기는 구조다.
+## Techniques
+- `head-start-before-workers`: the calling thread handles cheap faces alone for 150 ms. If it cannot finish in that time, workers are started and take the expensive faces first, and the two sides meet from opposite ends. The structure hides the cold-worker startup cost.
 ```ts
 const order = Array.from({ length: nF }, (_, i) => i).sort((a, b) => (cost[b]! - cost[a]!) || (a - b));
 while (tail >= 0 && !(this.usable() && performance.now() - t0 >= poolTuning.headMs)) meshHere(order[tail--]!);
 ```
-- `shared-prep-once-broadcast`: 공통 전처리(전체 일의 절반)는 한 번만 하고 결과를 전송한다. 3 M 문자 이상 파일은 워커를 미리 띄워 파싱을 겹친다.
-- `memory-aware-worker-count`: 워커 수는 min(코어/2, 6, 메모리 예산 ÷ (120 MB + 40 B×문자 수)).
-- `deterministic-ordered-merge`: 결과를 모델 순서로 조립하고 trace 를 재생해 직렬 결과와 정확히 같게 만든다.
+- `shared-prep-once-broadcast`: the common preprocessing (half of the total work) is done once and the result is transferred. For files of 3 M characters or more, workers are started ahead of time to overlap parsing.
+- `memory-aware-worker-count`: number of workers is min(cores/2, 6, memory budget ÷ (120 MB + 40 B × character count)).
+- `deterministic-ordered-merge`: results are assembled in model order and the trace is replayed to make them exactly equal to the serial result.
 
-## 검증·측정
-- `matched-accuracy-benchmark`: 같은 공차, 모델마다 새 프로세스, 라이브러리 순서 회전. 속도는 모두 성공한 모델에서만 비교하고, 참조면 두 개 중 가까운 쪽까지 편차를 잰다. 첫 파일과 재변환을 분리하고 최대 RSS 도 기록한다.
+## Verification and measurement
+- `matched-accuracy-benchmark`: same tolerance, a new process per model, rotating library order. Speed is compared only on models where all libraries succeed, and deviation is measured against the closer of two reference faces. First file and re-conversion are separated, and peak RSS is also recorded.
 
-## 반면교사
-- 실패한 모델까지 속도 비교에 넣으면 실패한 라이브러리가 빠르게 보인다. 이 저장소는 이를 규칙으로 막았다.
+## Anti-patterns
+- Including failed models in the speed comparison makes failed libraries look fast. This repository blocks that with a rule.
 
-## 출처
+## Sources
 - https://github.com/CNCKitchen/meshStep/blob/42d112de947e14dbcde1e1e86b66a6fbedb216ad/src/mesh/pool.ts
 - https://github.com/CNCKitchen/meshStep/blob/42d112de947e14dbcde1e1e86b66a6fbedb216ad/bench/README.md
 - https://github.com/CNCKitchen/meshStep/blob/42d112de947e14dbcde1e1e86b66a6fbedb216ad/bench/RESULTS.md

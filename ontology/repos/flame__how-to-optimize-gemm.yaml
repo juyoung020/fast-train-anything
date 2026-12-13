@@ -4,12 +4,12 @@ commit: 40b1ec685db23e63ed92f3f60b0fef4cd193455d
 analyzed: 2026-12-12
 domains: [education-reference, linear-algebra-lib, cpu-simd]
 relevance: partial
-summary: van de Geijn 교수의 GotoBLAS/BLIS 방식 GEMM 단계별 최적화 교재(위키 + MMult0 → MMult_4x4_15 소스 30여 개). 1×4 → 4×4 레지스터 블록, 포인터 증가, SSE2 레지스터 변수, mc=256·kc=128 블록, A/B 패킹까지 한 단계씩 성능 그래프와 함께 보여 준다.
+summary: Prof. van de Geijn's step-by-step GotoBLAS/BLIS-style GEMM optimization tutorial (wiki + ~30 sources from MMult0 to MMult_4x4_15). Walks through 1×4 → 4×4 register blocking, pointer increments, SSE2 register variables, mc=256/kc=128 blocking and A/B packing one step at a time with performance graphs.
 speed_claims: []
 techniques:
   - id: register-blocked-microkernel
     new: false
-    name: C 의 4×4 블록을 SSE2 __m128d 레지스터 8개에 누적, A 는 _mm_load_pd 2원소, B 는 loaddup 브로드캐스트
+    name: Accumulate a 4×4 block of C in 8 SSE2 __m128d registers; A via 2-element _mm_load_pd, B via loaddup broadcast
     category: simd-intrinsics
     bottlenecks: [register-pressure, memory-bandwidth]
     evidence:
@@ -20,11 +20,11 @@ techniques:
       ...
       a_0p_a_1p_vreg.v = _mm_load_pd( (double *) a );
     effect: null
-    pitfalls: [교재 코드라 꼬리 처리 없음(크기가 4 배수 가정)]
-    training_use: 직접 CPU 커널을 짤 때 단계별 실험 순서(레지스터 블록 → 벡터화 → 블록 → 패킹) 의 표본
+    pitfalls: [Tutorial code has no tail handling (assumes sizes are multiples of 4)]
+    training_use: Template for the experiment order when hand-writing CPU kernels (register blocking → vectorization → blocking → packing)
   - id: five-loop-gemm-blocking
     new: false
-    name: mc=256, kc=128 블록으로 A 블록을 L2 에 유지
+    name: Block with mc=256, kc=128 to keep the A block in L2
     category: cache-blocking
     bottlenecks: [cache-miss]
     evidence:
@@ -33,10 +33,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 블록 도입 전후 그래프로 '큰 행렬에서 성능 붕괴' 를 확인하는 실험 설계
+    training_use: Experiment design that confirms the 'performance collapse on large matrices' with before/after blocking graphs
   - id: gemm-operand-packing
     new: false
-    name: PackMatrixA/PackMatrixB 로 연속 버퍼에 재배치(B 는 한 번만 패킹해 재사용)
+    name: Rearrange into contiguous buffers with PackMatrixA/PackMatrixB (B packed once and reused)
     category: cache-blocking
     bottlenecks: [cache-miss, uncoalesced-access]
     evidence:
@@ -45,13 +45,13 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 패킹이 TLB·캐시 충돌을 줄이는 효과를 단계별로 측정
+    training_use: Measure step by step how packing reduces TLB and cache conflicts
 verification:
   - kind: reference-parity
     path: src/HowToOptimizeGemm/compare_matrices.c
-    desc: REF_MMult 결과와 최대 차이 비교
+    desc: Compare max difference against REF_MMult results
 benchmark_method:
-  - "test_MMult.c: 크기별 GFLOPS 를 출력하고 PlotAll 로 이전 단계와 비교 그래프(figures/compare_*.png)"
+  - "test_MMult.c: prints GFLOPS per size and plots comparisons with the previous step via PlotAll (figures/compare_*.png)"
 anti_patterns: []
 notes:
-  - "2023-07 이후 갱신 없음 — 교재로는 완결, AVX/NEON 판은 BLISlab 참고"
+  - "No updates since 2023-07 — complete as a tutorial; see BLISlab for AVX/NEON versions"

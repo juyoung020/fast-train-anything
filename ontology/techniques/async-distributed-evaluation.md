@@ -1,16 +1,18 @@
-# 평가 분산 백엔드(multiprocessing/joblib/dask/ray), 비동기형은 끝나는 대로 처리 (`async-distributed-evaluation`)
+# Distributed evaluation backends (multiprocessing/joblib/dask/ray), async ones processed as they finish (`async-distributed-evaluation`)
 
-- 분류: `cpu-parallel`
-- 병목: `load-imbalance`, `wallclock-eval-cost`
-- 사용 저장소: 1개
+- Category: `cpu-parallel`
+- Bottleneck: `load-imbalance`, `wallclock-eval-cost`
+- Repositories: 1
 
-## 사례
+Also known as: Distributed evaluation backends (multiprocessing/joblib/dask/ray); async variants process results as they finish
+
+## Cases
 
 ### [gfo-project/Gradient-Free-Optimizers](../../analyses/gfo-project__Gradient-Free-Optimizers.md)
 
-- 근거: [src/gradient_free_optimizers/_distributed/_base.py · BaseDistribution](https://github.com/gfo-project/Gradient-Free-Optimizers/blob/a34e2f106f1a1709652951c9b3a55af3d7b880cc/src/gradient_free_optimizers/_distributed/_base.py)
-- 학습에 쓰는 법: 평가 시간이 들쭉날쭉한 HPO 시도(학습 길이 상이)는 비동기 제출·완료 순 처리로 워커 유휴를 없앤다.
-- 함정: 동기 배치는 가장 느린 평가를 기다림(꼬리 지연)
+- Evidence: [src/gradient_free_optimizers/_distributed/_base.py · BaseDistribution](https://github.com/gfo-project/Gradient-Free-Optimizers/blob/a34e2f106f1a1709652951c9b3a55af3d7b880cc/src/gradient_free_optimizers/_distributed/_base.py)
+- Use in training: For HPO trials with uneven evaluation time (different training lengths), use async submission and completion-order processing to eliminate idle workers.
+- Pitfalls: Synchronous batches wait for the slowest evaluation (tail latency)
 
 ```
 Async backends enable true asynchronous

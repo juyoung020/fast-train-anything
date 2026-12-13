@@ -4,12 +4,12 @@ commit: f516f7802acd854a69deea3dd91639709384d890
 analyzed: 2026-12-12
 domains: [distributed-training]
 relevance: partial
-summary: PyTorch CPU(일부 CUDA) 집합 통신 백엔드. all-reduce 를 ring·ring_chunked·halving-doubling·bcube 로 구현하고 알고리즘마다 통신 단계 수와 전송 바이트를 문서화, 링은 청크를 2 개 이상 세그먼트로 쪼개 한 세그먼트 전송 중 다른 세그먼트를 감산한다. NUMA·IRQ 고정, TSO 등 지연 튜닝 문서 포함.
+summary: PyTorch's CPU (some CUDA) collective-communication backend. Implements all-reduce as ring, ring_chunked, halving-doubling and bcube and documents the communication step count and bytes sent per algorithm, with the ring splitting chunks into 2 or more segments to reduce one segment while another is in transit. Includes latency-tuning docs on NUMA and IRQ pinning and TSO.
 speed_claims: []
 techniques:
   - id: ring-allreduce-bandwidth-optimal
     new: false
-    name: 랭크당 청크 하나 + 청크를 세그먼트(최소 2P)로 나눠 전송·감산 이중 버퍼 겹치기
+    name: One chunk per rank + split chunks into segments (minimum 2P) to overlap transfer and reduction with double buffering
     category: parallelism-data
     bottlenecks: [communication, memory-roundtrip]
     evidence:
@@ -24,12 +24,12 @@ techniques:
           (size_t)context->size * 2), (size_t)context->size);
     effect: null
     pitfalls:
-      - maxSegmentSize 를 원소 크기 배수로 내림해야 반올림 후 상한을 넘지 않음(코드 주석의 10→12 예)
-      - 짧은 수신이 미초기화 바이트를 노출하지 않게 스크래치를 0 초기화
-    training_use: CPU 다중 프로세스 학습(분산 액터·학습자) 그래디언트 평균에서 세그먼트 크기 상한으로 캐시 적중을 유지
+      - maxSegmentSize must be rounded down to a multiple of the element size so it does not exceed the upper bound after rounding (the 10 -> 12 example in a code comment)
+      - Scratch is zero-initialized so a short receive does not expose uninitialized bytes
+    training_use: In gradient averaging for CPU multi-process training (distributed actors and learners), keep cache hits with a segment-size cap
   - id: halving-doubling-allreduce
     new: false
-    name: 재귀적 벡터 절반·거리 두 배(reduce-scatter) + 역순 all-gather 로 2·lg(P) 단계만에 all-reduce
+    name: all-reduce in 2 x lg(P) steps by recursive vector halving and distance doubling (reduce-scatter) + a reverse-order all-gather
     category: algo-selection
     bottlenecks: [latency-bound, communication]
     evidence:
@@ -39,11 +39,11 @@ techniques:
         symbol: AllreduceHalvingDoubling
     effect: null
     pitfalls:
-      - P 가 2의 거듭제곱이 아니면 블록 처리 추가 필요
-    training_use: 고지연 망(TCP)에서는 단계 수가 적은 halving-doubling, 저지연 고대역에서는 링
+      - If P is not a power of two, extra block handling is needed
+    training_use: Halving-doubling, with fewer steps, on high-latency networks (TCP) and the ring on low-latency high-bandwidth ones
   - id: comm-steps-bytes-table
     new: false
-    name: 알고리즘마다 "통신 단계 수"와 "회선 위 바이트"를 표로 두고 망 특성(지연/대역폭)에 맞춰 선택
+    name: Keep 'communication step count' and 'bytes on the wire' as a table per algorithm and choose by network characteristics (latency/bandwidth)
     category: algo-selection
     bottlenecks: [communication, latency-bound]
     evidence:
@@ -55,25 +55,25 @@ techniques:
       ### allreduce_halving_doubling  Communication steps: 2*lg(P)  Bytes on the wire: 2*S
     effect: null
     pitfalls: []
-    training_use: 직접 짜는 통신 패턴도 단계 수·바이트 두 지표로 먼저 비교한다
+    training_use: Compare a hand-written communication pattern first by the two metrics, step count and bytes
   - id: numa-irq-pinning
     new: false
-    name: 통신 프로세스를 NIC 가 붙은 NUMA 노드에 고정하고 NIC 인터럽트도 같은 노드로
+    name: Pin communication processes to the NUMA node the NIC is attached to and route NIC interrupts to the same node
     category: cpu-parallel
     bottlenecks: [latency-bound, cache-miss]
     evidence:
       - path: docs/latency.md
         symbol: NUMA locality
-    effect: {claim: "TSO 없이 10Gb/s CPU 100% vs TSO 로 40Gb/s(선로 속도) CPU 30% (일화)", source: docs/latency.md, conditions: "고대역 NIC TCP"}
+    effect: {claim: "Without TSO 10Gb/s at 100% CPU vs with TSO 40Gb/s (line rate) at 30% CPU (anecdote)", source: docs/latency.md, conditions: "High-bandwidth NIC TCP"}
     pitfalls:
-      - numactl 만으로는 부족, /proc/irq/*/smp_affinity 로 인터럽트도 고정해야 함
-    training_use: 데이터 로더·액터 프로세스를 GPU·NIC 와 같은 NUMA 노드에 고정
+      - numactl alone is not enough - interrupts must be pinned too via /proc/irq/*/smp_affinity
+    training_use: Pin data-loader and actor processes to the same NUMA node as the GPU and NIC
 verification:
   - kind: unit
     path: gloo/test
-    desc: 알고리즘별 gtest(추정:gloo/test 디렉터리)
+    desc: Per-algorithm gtests (inferred - gloo/test directory)
 benchmark_method:
-  - gloo/benchmark 의 알고리즘별 벤치(추정)
+  - Per-algorithm benchmarks in gloo/benchmark (inferred)
 anti_patterns: []
 notes:
-  - PyTorch 의 CPU 텐서 분산 기본 백엔드
+  - The default backend for distributed CPU tensors in PyTorch

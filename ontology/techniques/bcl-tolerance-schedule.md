@@ -1,16 +1,18 @@
-# 증강 라그랑지안 외부 루프의 BCL식 허용오차·벌점 스케줄 (`bcl-tolerance-schedule`)
+# BCL-style tolerance and penalty schedule for the augmented Lagrangian outer loop (`bcl-tolerance-schedule`)
 
-- 분류: `convergence-control`
-- 병목: `iteration-count`
-- 사용 저장소: 1개
+- Category: `convergence-control`
+- Bottleneck: `iteration-count`
+- Repositories: 1
 
-## 사례
+Also known as: BCL-style tolerance and penalty schedule for the augmented-Lagrangian outer loop
+
+## Cases
 
 ### [Simple-Robotics/aligator](../../analyses/Simple-Robotics__aligator.md)
 
-- 근거: [include/aligator/solvers/proxddp/solver-proxddp.hxx · SolverProxDDPTpl::run (updateTolsOnSuccess, updateTolsOnFailure, setAlmPenalty)](https://github.com/Simple-Robotics/aligator/blob/124457545837ca2e7647a88e4e238bd7c11abc5f/include/aligator/solvers/proxddp/solver-proxddp.hxx)
-- 학습에 쓰는 법: 제약 정책 최적화(라그랑지안 RL)에서도 내부 문제를 처음엔 느슨하게, 실현가능성이 좋아질 때만 조여 총 반복을 줄인다
-- 함정: 벌점이 하한에 닿으면 초기값으로 리셋하는 분기 필요
+- Evidence: [include/aligator/solvers/proxddp/solver-proxddp.hxx · SolverProxDDPTpl::run (updateTolsOnSuccess, updateTolsOnFailure, setAlmPenalty)](https://github.com/Simple-Robotics/aligator/blob/124457545837ca2e7647a88e4e238bd7c11abc5f/include/aligator/solvers/proxddp/solver-proxddp.hxx)
+- Use in training: In constrained policy optimization (Lagrangian RL) too, keep the inner problem loose at first and tighten only as feasibility improves to cut total iterations
+- Pitfalls: A branch is needed to reset to the initial value when the penalty hits the lower bound
 
 ```
 if (results_.prim_infeas <= prim_tol_) { do { updateTolsOnSuccess(); }

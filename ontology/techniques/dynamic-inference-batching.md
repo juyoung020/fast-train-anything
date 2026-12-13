@@ -1,16 +1,18 @@
-# 추론 워커가 최대 25 ms 동안 요청을 모아 한 번에 forward (`dynamic-inference-batching`)
+# Inference worker collects requests for up to 25 ms and runs one forward (`dynamic-inference-batching`)
 
-- 분류: `scheduling-batching`
-- 병목: `launch-overhead`, `low-occupancy`
-- 사용 저장소: 1개
+- Category: `scheduling-batching`
+- Bottleneck: `launch-overhead`, `low-occupancy`
+- Repositories: 1
 
-## 사례
+Also known as: Inference worker gathers requests for up to 25 ms and runs one forward
+
+## Cases
 
 ### [alex-petrenko/sample-factory](../../analyses/alex-petrenko__sample-factory.md)
 
-- 근거: [sample_factory/algo/sampling/inference_worker.py · InferenceWorker._get_inference_requests_async (wait_for_min_requests = 0.025)](https://github.com/alex-petrenko/sample-factory/blob/cb3e914ce1134e98195e1daa247100b14c19ac74/sample_factory/algo/sampling/inference_worker.py)
-- 학습에 쓰는 법: 여러 수집 프로세스의 관측을 GPU 추론 한 번으로 묶어 작은 커널 다수를 피한다(SEED RL 식 중앙 추론)
-- 함정: 대기 시간 상한이 지연과 배치 크기의 절충
+- Evidence: [sample_factory/algo/sampling/inference_worker.py · InferenceWorker._get_inference_requests_async (wait_for_min_requests = 0.025)](https://github.com/alex-petrenko/sample-factory/blob/cb3e914ce1134e98195e1daa247100b14c19ac74/sample_factory/algo/sampling/inference_worker.py)
+- Use in training: Batch observations from many collector processes into one GPU inference to avoid many small kernels (SEED RL-style central inference)
+- Pitfalls: Wait-time cap trades latency against batch size
 
 ```
 wait_for_min_requests = 0.025

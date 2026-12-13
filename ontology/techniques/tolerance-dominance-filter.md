@@ -1,16 +1,18 @@
-# atol 기반 지배 판정·정렬로 사실상 같은 해 제거 (`tolerance-dominance-filter`)
+# Remove practically identical solutions via atol-based dominance and sorting (`tolerance-dominance-filter`)
 
-- 분류: `multi-objective`
-- 병목: `correctness-risk`, `numerical-drift`
-- 사용 저장소: 1개
+- Category: `multi-objective`
+- Bottleneck: `correctness-risk`, `numerical-drift`
+- Repositories: 1
 
-## 사례
+Also known as: Remove effectively identical solutions via atol-based dominance checks and sorting
+
+## Cases
 
 ### [jump-dev/MultiObjectiveAlgorithms.jl](../../analyses/jump-dev__MultiObjectiveAlgorithms.jl.md)
 
-- 근거: [src/MultiObjectiveAlgorithms.jl · filter_nondominated](https://github.com/jump-dev/MultiObjectiveAlgorithms.jl/blob/5a03dbf8605614efca19a9cd63b02132b06523d1/src/MultiObjectiveAlgorithms.jl), [src/MultiObjectiveAlgorithms.jl · _sort!](https://github.com/jump-dev/MultiObjectiveAlgorithms.jl/blob/5a03dbf8605614efca19a9cd63b02132b06523d1/src/MultiObjectiveAlgorithms.jl)
-- 학습에 쓰는 법: 다목적 HPO 결과(파레토 집합)를 저장·비교할 때 허용오차 안의 중복을 제거하고 반올림 키로 정렬한다.
-- 함정: HiGHS 마이너 버전 차이로 22+eps 정렬이 뒤집혀 리눅스에서만 테스트 실패(#181) → atol 자리수로 반올림 후 정렬
+- Evidence: [src/MultiObjectiveAlgorithms.jl · filter_nondominated](https://github.com/jump-dev/MultiObjectiveAlgorithms.jl/blob/5a03dbf8605614efca19a9cd63b02132b06523d1/src/MultiObjectiveAlgorithms.jl), [src/MultiObjectiveAlgorithms.jl · _sort!](https://github.com/jump-dev/MultiObjectiveAlgorithms.jl/blob/5a03dbf8605614efca19a9cd63b02132b06523d1/src/MultiObjectiveAlgorithms.jl)
+- Use in training: When storing/comparing multi-objective HPO results (Pareto sets), drop duplicates within tolerance and sort by rounded keys.
+- Pitfalls: A HiGHS minor-version difference flipped a 22+eps sort and tests failed only on Linux (#181); round to atol digits before sorting
 
 ```
 l, u = extrema(a.y - b.y)

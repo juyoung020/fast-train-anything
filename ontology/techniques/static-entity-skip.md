@@ -1,13 +1,15 @@
-# 정적 모델·하위 링크 집합을 유지해 갱신 제외 (`static-entity-skip`)
+# Keep a set of static models and sub-links excluded from updates (`static-entity-skip`)
 
-- 분류: `divergence`
-- 병목: `wallclock-eval-cost`
-- 사용 저장소: 1개
+- Category: `divergence`
+- Bottleneck: `wallclock-eval-cost`
+- Repositories: 1
 
-## 사례
+Also known as: Maintain sets of static models and child links to exclude from updates
+
+## Cases
 
 ### [gazebosim/gz-sim](../../analyses/gazebosim__gz-sim.md)
 
-- 근거: [src/systems/physics/Physics.cc · staticEntities (std::unordered_set<Entity>)](https://github.com/gazebosim/gz-sim/blob/b24cfeade5084df4712d5e232678784c17a39706/src/systems/physics/Physics.cc)
-- 학습에 쓰는 법: 움직이지 않는 장애물·지형은 스텝 갱신 경로에서 빼기
+- Evidence: [src/systems/physics/Physics.cc · staticEntities (std::unordered_set<Entity>)](https://github.com/gazebosim/gz-sim/blob/b24cfeade5084df4712d5e232678784c17a39706/src/systems/physics/Physics.cc)
+- Use in training: Remove non-moving obstacles and terrain from the step update path
 

@@ -4,22 +4,22 @@ commit: 09e7d8e7edfb12b84042526bff814844b2c1dbbf
 analyzed: 2026-12-12
 domains: [gpu-kernels, llm-training, quantization]
 relevance: core
-summary: DeepSeek 의 FP8/FP4/BF16 GEMM·MoE 그룹 GEMM 커널 라이브러리. 세밀한(1x128·128x128) 블록 스케일 FP8 를 wgmma 로 계산하고 블록마다 CUDA 코어에서 FP32 로 승격 누산, 설치 시 컴파일 없이 형상별 런타임 JIT, L1/L2 바이트·웨이브 효율 해석 모델로 타일 구성 선택.
+summary: DeepSeek FP8/FP4/BF16 GEMM and MoE grouped GEMM kernel library. Computes fine-grained (1x128, 128x128) block-scaled FP8 with wgmma, promoting accumulation to FP32 on CUDA cores per block; per-shape runtime JIT with no install-time compilation; tile configs chosen by an analytic model of L1/L2 bytes and wave efficiency.
 speed_claims:
   - quote: "DeepGEMM now achieves up to **1550 TFLOPS** on H800!"
     source: README.md
     hardware: H800
     precision: mixed
-    scale: "형상 미기재(최고치)"
+    scale: "Shape unstated (peak)"
     step_definition: "FP8 GEMM"
     value: 1550
     unit: TFLOP/s
     normalized: null
-    caveats: ["최고치, 형상별 수치는 PR #74 등 외부"]
+    caveats: ["Peak value; per-shape numbers external (PR #74 etc.)"]
 techniques:
   - id: fp8-fine-grained-block-scaling
     new: false
-    name: FP8 GEMM 을 A 는 1x128(토큰×채널), B 는 128x128 블록 스케일로 — 스케일은 TMA 로 smem 에 함께 적재
+    name: FP8 GEMM with 1x128 (token x channel) block scales for A and 128x128 for B — scales loaded into smem together via TMA
     category: low-precision-training
     bottlenecks: [numerical-drift, tensor-core-underuse]
     evidence:
@@ -31,12 +31,12 @@ techniques:
       float scale_b_0 = ptx::ld_shared(smem_sfb + k_block_idx);
     effect: null
     pitfalls:
-      - SM90 은 FP32 스케일, SM100 은 UE8M0 4개를 int 하나에 패킹 — 형식이 아키텍처마다 다름(README)
-      - LHS 스케일은 TMA 정렬·전치 레이아웃이어야 함, 변환·FP8 캐스팅은 사용자가 앞 커널에 융합해야 빠름
-    training_use: FP8 학습에서 텐서 단위 스케일 대신 블록 스케일로 이상치 영향을 국소화
+      - SM90 uses FP32 scales, SM100 packs four UE8M0 into one int — format differs per architecture (README)
+      - LHS scales must be TMA-aligned and in transposed layout; conversion and FP8 casting are fast only if the user fuses them into the preceding kernel
+    training_use: In FP8 training, localize outlier impact with block scales instead of per-tensor scales
   - id: fp8-promote-accumulate-fp32
     new: false
-    name: wgmma FP8 누산(정밀 제한)을 K 블록마다 CUDA 코어 FP32 레지스터로 승격하며 스케일 곱해 누적
+    name: Promote wgmma FP8 accumulation (limited precision) to CUDA-core FP32 registers every K block, multiplying scales while accumulating
     category: low-precision-training
     bottlenecks: [numerical-drift]
     evidence:
@@ -49,12 +49,12 @@ techniques:
       shifted_accum[i * 4 + 0] += (predicate ? scale_0_0 : scale_0_1) * accum[i * 4 + 0];
     effect: null
     pitfalls:
-      - 승격 단계가 wgmma 와 겹치지 않으면 텐서코어가 논다 — 두 소비자 워프그룹이 번갈아 승격하도록 설계(추정:)
-      - 누산 레지스터가 2배(accum + final_accum) 필요 → 소비자 레지스터 232/248 로 재할당
-    training_use: 저정밀 행렬곱의 누산 정밀도 부족은 짧은 구간 누산 후 고정밀 레지스터로 옮겨 해결
+      - If the promotion step does not overlap wgmma, tensor cores idle — designed so two consumer warpgroups alternate promotion (estimate)
+      - Needs 2x accumulator registers (accum + final_accum) → reallocate consumer registers to 232/248
+    training_use: Fix insufficient accumulation precision in low-precision matmul by accumulating short spans then moving to high-precision registers
   - id: warpgroup-register-reallocation
     new: false
-    name: TMA 워프 40개, 수학 워프 232~248개로 레지스터 재할당
+    name: Reallocate registers to 40 for TMA warps and 232-248 for math warps
     category: registers-occupancy
     bottlenecks: [register-pressure]
     evidence:
@@ -63,14 +63,14 @@ techniques:
     excerpt: |
       constexpr uint32_t kNumTMARegisters = 40;
       constexpr uint32_t kNumMathRegisters = kNumMathThreads == 128 ? 248 : 232;
-      cutlass::arch::warpgroup_reg_dealloc<kNumTMARegisters>();   // TMA 워프
-      cutlass::arch::warpgroup_reg_alloc<kNumMathRegisters>();    // 수학 워프
+      cutlass::arch::warpgroup_reg_dealloc<kNumTMARegisters>();   // TMA warps
+      cutlass::arch::warpgroup_reg_alloc<kNumMathRegisters>();    // math warps
     effect: null
     pitfalls: []
-    training_use: 생산자-소비자 분리 커널에서 생산자 레지스터 반납은 거의 공짜 이득
+    training_use: In producer-consumer split kernels, giving back producer registers is a nearly free win
   - id: multistage-async-copy-pipeline
     new: false
-    name: full/empty mbarrier 링(최대 16단), 단 수 = (smem 용량 - 고정분)/단당 크기, 최소 3~4단 강제
+    name: full/empty mbarrier ring (up to 16 stages); stages = (smem capacity - fixed)/per-stage size, minimum 3-4 stages enforced
     category: async-pipelining
     bottlenecks: [latency-bound, memory-bandwidth]
     evidence:
@@ -84,11 +84,11 @@ techniques:
       if (num_stages < 3 or (block_m * block_n < 128 * 192 and num_stages < 4)) continue;
     effect: null
     pitfalls:
-      - empty 배리어 도착 수 = 멀티캐스트 CTA 수 × 수학 워프 수 — 틀리면 교착
-    training_use: 파이프라인 단 수는 smem 예산에서 계산하고 최소 단 수 미달 구성은 버린다
+      - empty barrier arrival count = multicast CTAs x math warps — getting it wrong deadlocks
+    training_use: Compute pipeline stage count from the smem budget and discard configs below the minimum stage count
   - id: analytic-tile-cost-model
     new: false
-    name: 후보 타일·클러스터마다 L1/L2 이동 바이트와 웨이브 효율로 사이클을 추정해 최소인 구성 선택(측정 없는 튜닝)
+    name: Estimate cycles per candidate tile/cluster from L1/L2 bytes moved and wave efficiency and pick the minimum (measurement-free tuning)
     category: autotuning
     bottlenecks: [developer-time, tail-latency, load-imbalance]
     evidence:
@@ -102,31 +102,31 @@ techniques:
       int64_t num_l2_cycles = (num_bytes_l2_ab + num_bytes_l1_l2_cd) * num_blocks / l2_bandwidth_per_cycle;
       float wave_efficiency = float(num_blocks) / (num_waves * desc.num_sms);
       int64_t num_cycles = std::max(num_l1_cycles, num_l2_cycles) / wave_efficiency;
-      if (cluster_n * cluster_m > 1 and num_waves <= 1) num_cycles = INT64_MAX;   // 1웨이브면 멀티캐스트 끔
+      if (cluster_n * cluster_m > 1 and num_waves <= 1) num_cycles = INT64_MAX;   // multicast off for 1 wave
     effect: null
     pitfalls:
-      - HBM 대역폭·총 연산량은 구성 간 불변이라 모델에서 뺌 — 변수인 L1/L2 만 모델링(주석)
-      - DG_PRINT_CONFIGS=1 로 선택 결과 출력해 확인
-    training_use: 형상이 계속 바뀌는 학습(MoE 토큰 수)에서 매번 측정 튜닝 대신 해석 모델로 즉시 구성 선택
+      - HBM bandwidth and total FLOPs are invariant across configs so excluded from the model — only variable L1/L2 modeled (comment)
+      - Print chosen configs with DG_PRINT_CONFIGS=1 to check
+    training_use: In training with constantly changing shapes (MoE token counts), choose configs instantly via an analytic model instead of measured tuning each time
   - id: runtime-jit-shape-specialized-kernel
     new: false
-    name: 설치 시 컴파일 없이 형상·블록 상수를 박아 런타임 JIT(NVCC/NVRTC) 컴파일 후 캐시
+    name: No install-time compilation; runtime JIT (NVCC/NVRTC) with baked shape/block constants, then cached
     category: jit-compilation
     bottlenecks: [recompilation, register-pressure, developer-time]
     evidence:
       - path: csrc/runtime/jit.hpp
-        symbol: JIT 런타임(nvcc_flags)
+        symbol: JIT runtime (nvcc_flags)
       - path: csrc/jit_kernels/impls/sm90_fp8_gemm_1d2d.hpp
-        symbol: 커널 템플릿 인스턴스 생성
+        symbol: kernel template instantiation
     excerpt: null
     effect: null
     pitfalls:
-      - 첫 호출 컴파일 지연 — 학습 시작 전 예열 필요
-      - "NVCC 12.9 부터 FFMA 인터리빙을 컴파일러가 해 주어 이전의 SASS 후처리 최적화 제거(README 2025.07.20)"
-    training_use: N·K 고정, M 만 변하는 GEMM 은 N·K·블록을 상수로 박은 JIT 커널로 루프 완전 언롤
+      - First-call compile latency — warmup needed before training starts
+      - "Since NVCC 12.9 the compiler does FFMA interleaving, so the earlier SASS post-processing optimization was removed (README 2025.07.20)"
+    training_use: For GEMMs with fixed N and K where only M varies, fully unroll loops in JIT kernels with N, K and block baked as constants
   - id: m-grouped-contiguous-moe-gemm
     new: false
-    name: MoE 전문가 GEMM 을 M 축만 그룹화(N·K 고정), 토큰을 블록 크기 정렬로 이어 붙인 contiguous/masked 레이아웃
+    name: Group MoE expert GEMMs along M only (fixed N, K), with contiguous/masked layouts concatenating tokens aligned to block size
     category: scheduling-batching
     bottlenecks: [launch-overhead, load-imbalance]
     evidence:
@@ -135,28 +135,28 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - 각 전문가 구간은 M 블록 크기로 정렬해야 함(get_mk_alignment_for_contiguous_layout)
-    training_use: 여러 작은 정책(앙상블·멀티태스크 헤드)을 같은 N·K 로 묶어 한 커널로
+      - Each expert segment must be aligned to the M block size (get_mk_alignment_for_contiguous_layout)
+    training_use: Bundle several small policies (ensembles, multitask heads) with the same N, K into one kernel
   - id: tma-multicast-cluster
     new: false
-    name: 클러스터 1x2/2x1 TMA 멀티캐스트, 단 1웨이브 이하면 비활성
+    name: Cluster 1x2/2x1 TMA multicast, disabled at 1 wave or less
     category: async-pipelining
     bottlenecks: [memory-bandwidth]
     evidence:
       - path: csrc/jit_kernels/heuristics/sm90.hpp
-        symbol: disable_multicast / cluster_m, cluster_n 루프
+        symbol: disable_multicast / cluster_m, cluster_n loop
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 큰 GEMM 에서만 멀티캐스트
+    training_use: Use multicast only for large GEMMs
 verification:
   - kind: reference-parity
     path: tests/
-    desc: torch 참조 GEMM 과 비교(계산 유사도 기반), 테스트 스크립트가 TFLOPS·GB/s 도 출력
+    desc: Compares against torch reference GEMM (similarity-based); test scripts also print TFLOPS and GB/s
 benchmark_method:
-  - "tests 스크립트에서 형상별 TFLOPS·메모리 대역폭 출력(README 기술)"
+  - "tests scripts print per-shape TFLOPS and memory bandwidth (per README)"
 anti_patterns:
-  - desc: FP8 캐스팅·전치를 별도 PyTorch 연산으로 하면 느림 — 앞 커널에 융합하라고 README 가 명시
+  - desc: FP8 casting/transposition as separate PyTorch ops is slow — README says to fuse into the preceding kernel
     evidence: README.md (Interfaces/Notices)
 notes:
-  - Mega MoE(통신 겹친 융합 MoE), MQA logits(인덱서), Newton-Schulz(실험) 커널도 포함
+  - Also includes Mega MoE (comm-overlapped fused MoE), MQA logits (indexer), and Newton-Schulz (experimental) kernels

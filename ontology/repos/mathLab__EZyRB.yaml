@@ -4,12 +4,12 @@ commit: ae5381300edf7ee85d88982d0ea8d8bb885f7d83
 analyzed: 2026-12-12
 domains: [reduced-order-model, surrogate-uq]
 relevance: core
-summary: 데이터 기반 비침투 축소모델(POD/AE 축소 + RBF·GPR·ANN·선형 보간) 라이브러리. 비싼 시뮬 스냅숏으로 파라미터→해 대리모델을 만들어 반복 평가를 대체.
+summary: Data-driven non-intrusive reduced-order-model library (POD/AE reduction + RBF, GPR, ANN and linear interpolation). Builds parameter->solution surrogates from expensive sim snapshots to replace repeated evaluations.
 speed_claims: []
 techniques:
   - id: pod-interpolation-rom
     new: false
-    name: 스냅숏 POD + 계수 보간(RBF/GPR/ANN)으로 비침투 대리모델
+    name: Non-intrusive surrogate by snapshot POD + coefficient interpolation (RBF/GPR/ANN)
     category: model-reduction
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -18,11 +18,11 @@ techniques:
       - path: ezyrb/reduction/pod.py
         symbol: POD
     pitfalls:
-      - "파라미터 공간 밖 외삽은 보장 없음(test_error·kfold_cv_error 로 확인)"
-    training_use: 시뮬 기반 환경이 비싸면 대표 파라미터에서 스냅숏을 모아 POD+보간 대리 환경을 만들고 사전학습·HPO 에 쓴다.
+      - "No guarantee for extrapolation outside the parameter space (check with test_error and kfold_cv_error)"
+    training_use: If a sim-based environment is expensive, collect snapshots at representative parameters, build a POD+interpolation surrogate environment, and use it for pretraining and HPO.
   - id: optimal-hard-threshold-rank
     new: false
-    name: Gavish–Donoho 최적 하드 문턱·에너지 비율로 POD 랭크 자동 선택
+    name: Automatic POD rank selection by Gavish-Donoho optimal hard threshold and energy ratio
     category: convergence-control
     bottlenecks: [algorithmic-complexity]
     evidence:
@@ -36,10 +36,10 @@ techniques:
           tau = np.median(s) * omega(beta)
           rank = np.sum(s > tau)
     pitfalls: []
-    training_use: 관측·상태 압축 차원을 손으로 정하지 말고 특이값 분포에서 잡음 문턱으로 정한다.
+    training_use: Do not hand-pick the observation/state compression dimension - set it by a noise threshold from the singular-value distribution.
   - id: randomized-svd-subspace-iteration
     new: false
-    name: Halko 무작위 SVD + 부분공간 반복 / 상관행렬(스냅숏 법) POD
+    name: Halko randomized SVD + subspace iteration / correlation-matrix (snapshot method) POD
     category: linear-algebra
     bottlenecks: [algorithmic-complexity, memory-capacity]
     evidence:
@@ -51,11 +51,11 @@ techniques:
       for _ in range(self.subspace_iteration): ...
       B = np.dot(Q.T.conj(), X)
     pitfalls:
-      - "save_memory=True 상관행렬은 이중 파이썬 루프라 매우 느림 — 메모리와 시간 맞교환"
-    training_use: 스냅숏 수 ≪ 자유도면 상관행렬(n_snap×n_snap) 고유분해, 둘 다 크면 무작위 SVD.
+      - "The save_memory=True correlation matrix is a double Python loop and very slow - trades memory for time"
+    training_use: If the snapshot count << degrees of freedom, eigendecompose the correlation matrix (n_snap x n_snap), and if both are large use randomized SVD.
   - id: task-parallel-offline-stage
     new: false
-    name: PyCOMPSs @task 로 축소·보간 오프라인 단계를 작업 병렬
+    name: Parallelize the offline reduction and interpolation stages as tasks with PyCOMPSs @task
     category: cpu-parallel
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -64,18 +64,18 @@ techniques:
       - path: ezyrb/parallel/reducedordermodel.py
         symbol: compss_wait_on
     pitfalls:
-      - "pycompss 없으면 task 데코레이터를 무동작으로 대체"
-    training_use: 대리모델 교차검증(k-fold)처럼 독립 작업이 많은 오프라인 단계를 클러스터 작업 그래프로 나눈다.
+      - "Without pycompss the task decorator is replaced with a no-op"
+    training_use: Split offline stages with many independent jobs, such as surrogate cross-validation (k-fold), into a cluster task graph.
 verification:
   - kind: unit
     path: tests
-    desc: "추정: pytest 모음"
+    desc: "Inferred: pytest collection"
   - kind: other
     path: ezyrb/reducedordermodel.py
-    desc: "test_error(상대 L2), kfold_cv_error, loo_error 로 대리모델 정확도 측정"
+    desc: "Measure surrogate accuracy with test_error (relative L2), kfold_cv_error and loo_error"
 benchmark_method:
-  - "대리모델 정확도는 k-fold 교차검증 상대 오차로 판정"
+  - "Surrogate accuracy is judged by k-fold cross-validation relative error"
 anti_patterns:
-  - desc: "save_memory 상관행렬 계산이 원소별 이중 파이썬 루프"
+  - desc: "The save_memory correlation-matrix computation is an element-wise double Python loop"
     evidence: ezyrb/parallel/pod.py
 notes: []

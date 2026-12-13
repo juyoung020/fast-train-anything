@@ -4,12 +4,12 @@ commit: a86977aa32c6f896f71bb960e0736ed5a9c3220e
 analyzed: 2026-12-12
 domains: [cfd, pde, gpu-simulation, mesh]
 relevance: core
-summary: Julia 적응 고차 DG(DGSEM) 보존법칙 해석기. CPU 는 Polyester @batch 스레딩·PtrArray 무할당 래핑·@turbo SIMD·@muladd FMA, GPU 는 KernelAbstractions 로 CUDA/ROCm/Metal 커널(공유메모리 half/full sweep 플럭스 차분), 성능지표 PID 와 CI 성능 임계 게이트를 갖춘다.
+summary: A Julia adaptive high-order DG (DGSEM) conservation-law solver. The CPU uses Polyester @batch threading, allocation-free PtrArray wrapping, @turbo SIMD and @muladd FMA, the GPU uses CUDA/ROCm/Metal kernels via KernelAbstractions (shared-memory half/full sweep flux differencing), with a performance index PID and CI performance-threshold gates.
 speed_claims: []
 techniques:
   - id: low-overhead-thread-pool
     new: false
-    name: 태스크 스케줄러를 우회하는 경량 스레드(Polyester @batch) + 1스레드면 직렬
+    name: Lightweight threads that bypass the task scheduler (Polyester @batch) + serial if 1 thread
     category: cpu-parallel
     bottlenecks: [launch-overhead]
     evidence:
@@ -23,11 +23,11 @@ techniques:
           else $Threads.@threads :static $(expr) end
     effect: null
     pitfalls:
-      - "PtrArray 래핑을 Threads.@threads 와 섞으면 RHS 일부가 무작위로 정확히 5초 걸리는 Heisenbug(dg.jl wrap_array 주석)"
-    training_use: CPU 환경 병렬은 스텝마다 태스크를 만드는 기본 스케줄러 대신 고정 스레드 풀(배치) + 1스레드 직렬 분기
+      - "Mixing PtrArray wrapping with Threads.@threads causes a Heisenbug where part of the RHS randomly takes exactly 5 seconds (dg.jl wrap_array comment)"
+    training_use: For CPU environment parallelism, use a fixed thread pool (batch) + a 1-thread serial branch instead of the default scheduler that creates tasks every step
   - id: zero-alloc-array-wrap
     new: false
-    name: 1차원 상태 벡터를 정적 크기 PtrArray 로 무할당 재해석
+    name: Reinterpret the 1D state vector without allocation as a static-size PtrArray
     category: memory-layout
     bottlenecks: [memory-bandwidth, python-overhead]
     evidence:
@@ -40,11 +40,11 @@ techniques:
                 nelements(dg, cache)))
     effect: null
     pitfalls:
-      - "GC.@preserve 없이 쓰면 세그폴트, AD(Dual) 와는 호환 안 돼 일반 Array 로 폴백"
-    training_use: 적분기·옵티마이저가 보는 평탄 벡터와 커널이 보는 다차원 배열을 복사 없이 같은 메모리로
+      - "Segfaults without GC.@preserve, and incompatible with AD (Dual) so it falls back to a regular Array"
+    training_use: Make the flat vector seen by the integrator and optimizer and the multidimensional array seen by kernels the same memory with no copy
   - id: compile-time-dims
     new: false
-    name: 변수 수·노드 수를 StaticInt/Val 로 컴파일 상수화
+    name: Make variable count and node count compile-time constants with StaticInt/Val
     category: registers-occupancy
     bottlenecks: [register-pressure, instruction-throughput]
     evidence:
@@ -54,11 +54,11 @@ techniques:
         symbol: "::Val{NTURBO}, ::Val{NVARS}"
     effect: null
     pitfalls:
-      - FDSBP 는 노드 수가 런타임 값이라 StaticInt 적용 안 함(타입 불안정)
-    training_use: 상태 차원·스텝 수를 템플릿/상수로 고정해 루프 완전 전개
+      - FDSBP has a runtime node count so StaticInt is not applied (type instability)
+    training_use: Fix state dimension and step count as templates/constants to fully unroll loops
   - id: symmetric-pair-flux-halving
     new: false
-    name: 대칭 2점 플럭스로 절반만 계산 + 대각 생략
+    name: Compute only half with a symmetric two-point flux + skip the diagonal
     category: problem-structure
     bottlenecks: [compute-bound]
     evidence:
@@ -73,10 +73,10 @@ techniques:
           multiply_add_to_node_vars!(du, alpha * derivative_split[ii, i], flux1, ..., ii, j, element)
     effect: null
     pitfalls: []
-    training_use: 쌍 상호작용(충돌·인력·상대 관측)은 대칭성으로 한 번 계산해 양쪽에 반영
+    training_use: Compute pairwise interactions (collisions, attraction, relative observation) once by symmetry and apply to both sides
   - id: cyclic-half-sweep-gpu
     new: false
-    name: GPU 에서 대칭 절반 쌍을 순환 오프셋으로 스레드 균등 분배 + 공유메모리 교환
+    name: On the GPU, distribute symmetric half-pairs evenly across threads with a cyclic offset + shared-memory exchange
     category: kernel-structure
     bottlenecks: [load-imbalance, branch-divergence, compute-bound]
     evidence:
@@ -94,12 +94,12 @@ techniques:
                      (weight*derivative_split[i, iib]) * get_node_vars(flux_local, …, iib, j, k)
     effect: null
     pitfalls:
-      - "노드 수가 짝수면 대척 쌍을 두 스레드가 공유 → 1/2 가중"
-      - "공유메모리 48 KiB(NVIDIA)/64 KiB(AMD), 워크그룹 1024 초과 시 경고 후 FullSweepGlobal 권장(check_flux_differencing_shared_memory)"
-    training_use: 개체 내부 쌍 계산을 워프/블록에 나눌 때 i<j 삼각 루프 대신 순환 오프셋으로 모든 스레드 반복 수 동일화
+      - "If the node count is even, an antipodal pair is shared by two threads -> weight 1/2"
+      - "Shared memory 48 KiB (NVIDIA)/64 KiB (AMD), warn if workgroup exceeds 1024 and recommend FullSweepGlobal (check_flux_differencing_shared_memory)"
+    training_use: When splitting within-entity pair computation across warps/blocks, equalize every thread's iteration count with a cyclic offset instead of an i<j triangular loop
   - id: kernel-variant-tuning-knob
     new: false
-    name: 정확산술상 동일한 커널 변형(HalfSweep/FullSweep/FullSweepGlobal)을 설정으로 선택
+    name: Choose by setting among kernel variants identical in exact arithmetic (HalfSweep/FullSweep/FullSweepGlobal)
     category: autotuning
     bottlenecks: [low-occupancy, memory-capacity]
     evidence:
@@ -109,17 +109,17 @@ techniques:
         symbol: "tuning = Tuning(flux_differencing_kernel = FullSweep())"
     effect: null
     pitfalls:
-      - "HalfSweep 은 최근 NVIDIA 에서 대체로 빠름, FullSweep 은 변수 적고 차수 높거나 MI210 등 구형에서 경쟁력(문서)"
-      - 변형 간 결과는 반올림 수준에서 다름
-    training_use: 같은 물리를 계산 중복(플럭스 2배) vs 공유메모리 교환으로 짠 두 커널을 두고 장비별 선택
+      - "HalfSweep is generally faster on recent NVIDIA, FullSweep is competitive with few variables and high order or on older parts such as MI210 (docs)"
+      - Results differ between variants at rounding level
+    training_use: Keep two kernels for the same physics - duplicated compute (2x flux) vs shared-memory exchange - and choose per machine
   - id: fused-obs-reward-reset
     new: false
-    name: du 0 초기화 커널을 없애고 볼륨 커널이 직접 쓰기(set) 
+    name: Remove the du zero-initialization kernel and have the volume kernel write directly (set)
     category: kernel-fusion
     bottlenecks: [launch-overhead, memory-roundtrip]
     evidence:
       - path: src/solvers/dg_gpu.jl
-        symbol: "calc_volume_integral!(backend::Backend, …) 주석"
+        symbol: "calc_volume_integral!(backend::Backend, ...) comment"
       - path: src/solvers/dgsem_p4est/dg_3d_gpu.jl
         symbol: "set_node_vars! instead of add_to_node_vars!"
     excerpt: |
@@ -128,24 +128,24 @@ techniques:
       # GPU volume kernels write directly into the existing `du` array
     effect: null
     pitfalls: []
-    training_use: 버퍼를 0으로 지우고 누적하는 대신 첫 기록 커널이 덮어쓰게 해 커널 1개·메모리 왕복 1회 절약
+    training_use: Instead of zeroing a buffer and accumulating, let the first writing kernel overwrite to save 1 kernel and 1 memory round trip
   - id: generated-simd-kernel
     new: false
-    name: "@generated 로 변수 수별 손코딩 동등 SIMD(@turbo) 커널 생성 + 원시변수 사전계산"
+    name: "Generate with @generated hand-coded equivalent SIMD (@turbo) kernels per variable count + precompute primitive variables"
     category: codegen
     bottlenecks: [instruction-throughput, compute-bound]
     evidence:
       - path: src/solvers/dgsem_structured/dg_3d_turbo.jl
         symbol: flux_differencing_kernel_turbo!
       - path: src/auxiliary/mock_turbo.jl
-        symbol: "macro turbo (LoopVectorization 없을 때 @simd 상당 대체)"
+        symbol: "macro turbo (@simd-equivalent substitute when LoopVectorization is absent)"
     effect: null
     pitfalls:
-      - LoopVectorization 은 ForwardDiff Dual 미지원 → AD 시 폴백 경로
-    training_use: 보존→원시 변환·로그 등 비싼 값은 노드별로 미리 계산해 쌍 루프에서 재사용, 변수 수별 전개 코드 자동 생성
+      - LoopVectorization does not support ForwardDiff Dual -> fallback path under AD
+    training_use: Precompute expensive values such as conservative-to-primitive conversion and logs per node and reuse in the pair loop, auto-generating unrolled code per variable count
   - id: fma-control
     new: false
-    name: "@muladd 로 FMA 명시적 허용"
+    name: "Explicitly allow FMA with @muladd"
     category: precision
     bottlenecks: [instruction-throughput]
     evidence:
@@ -156,10 +156,10 @@ techniques:
       # Since these FMAs can increase the performance ... we need to opt-in explicitly.
     effect: null
     pitfalls: []
-    training_use: FMA 는 기본 꺼짐인 언어(Julia)에선 핫 파일 단위로 켜고, 비트 대조 검증 시엔 끄기
+    training_use: In a language where FMA is off by default (Julia), turn it on per hot file and turn it off for bit-comparison verification
   - id: inbounds-after-explicit-check
     new: false
-    name: 루프 밖에서 한 번 축 검사 후 @inbounds 전파(전역 bounds-check 끄기 금지)
+    name: Check bounds once outside the loop then propagate @inbounds (do not turn off global bounds-check)
     category: divergence
     bottlenecks: [instruction-throughput]
     evidence:
@@ -169,11 +169,11 @@ techniques:
         symbol: "Do not disable bounds checking globally"
     effect: null
     pitfalls:
-      - "--check-bounds=no 는 Julia 1.13 이전에서 오히려 크게 느려짐(문서)"
-    training_use: 커널 진입 시 크기를 한 번 검증하고 내부는 무검사 — 안전성과 속도 양립
+      - "--check-bounds=no is actually much slower before Julia 1.13 (docs)"
+    training_use: Validate sizes once at kernel entry and run unchecked inside - both safety and speed
   - id: fp32-default
     new: false
-    name: GPU 는 real_type=Float32 권장, 리터럴 f0 접미사로 타입 안정
+    name: Recommend real_type=Float32 on the GPU, with the literal f0 suffix for type stability
     category: precision
     bottlenecks: [fp64-throughput]
     evidence:
@@ -181,11 +181,11 @@ techniques:
         symbol: "real_type ... GPU workflows typically benefit from setting this to Float32"
     effect: null
     pitfalls:
-      - "dt=1.0 같은 Float64 리터럴이 시간을 Float64 로 승격 — dt=1(정수) 권장"
-    training_use: FP32 전환 시 모든 상수·초기조건을 eltype 기반으로 써서 몰래 FP64 승격 방지
+      - "A Float64 literal such as dt=1.0 promotes time to Float64 - dt=1 (integer) recommended"
+    training_use: When switching to FP32, write all constants and initial conditions based on eltype to prevent hidden FP64 promotion
   - id: per-thread-scratch-buffers
     new: false
-    name: 스레드별 작업 버퍼 사전 할당(maxthreadid 개)
+    name: Preallocate per-thread work buffers (maxthreadid of them)
     category: memory-layout
     bottlenecks: [memory-bandwidth]
     evidence:
@@ -193,10 +193,10 @@ techniques:
         symbol: create_f_threaded / create_cache_mortar (MArray per thread)
     effect: null
     pitfalls: []
-    training_use: 병렬 루프 안 임시 배열 할당 제거
+    training_use: Remove temporary array allocation inside parallel loops
   - id: dof-normalized-perf-index
     new: false
-    name: 자유도·RHS 호출 수로 정규화한 성능 지표(time/DOF/RHS, PID)
+    name: Performance index normalized by degrees of freedom and RHS call count (time/DOF/RHS, PID)
     category: measurement
     bottlenecks: [measurement-error]
     evidence:
@@ -208,12 +208,12 @@ techniques:
       PID = t_wall * n_ranks * n_threads / (n_DOFs_global * n_calls_RHS)
     effect: null
     pitfalls:
-      - "OrdinaryDiffEq 첫 스텝에 RHS 1회 추가 — 첫 PID 버림"
-      - "AMR 중엔 DOF 가 바뀌어 의미 없음(분석 간격=AMR 간격일 때만)"
-    training_use: 학습 처리량을 env-step/s 대신 "개체·스텝당 코어시간"으로 정규화해 규모·스레드가 달라도 비교
+      - "One extra RHS call on the first OrdinaryDiffEq step - the first PID is discarded"
+      - "Meaningless during AMR because DOF changes (only when analysis interval = AMR interval)"
+    training_use: Normalize training throughput as "core-time per entity-step" instead of env-step/s so comparison works across different scales and thread counts
   - id: ci-perf-gate
     new: false
-    name: GPU/CPU PID 이력 대비 120~130 % 경고·200 % 실패
+    name: Warn at 120-130% and fail at 200% versus the GPU/CPU PID history
     category: measurement
     bottlenecks: [measurement-error]
     evidence:
@@ -223,11 +223,11 @@ techniques:
         symbol: run_benchmarks.jl (PkgBenchmark judge vs main)
     effect: null
     pitfalls:
-      - "클라우드 VM 결과는 흔들림 — 큰 차이와 할당량 차이만 믿을 것(문서)"
-    training_use: 학습 처리량 회귀를 고정 장비 이력과 비교해 PR 단계에서 차단
+      - "Cloud VM results fluctuate - trust only large differences and allocation differences (docs)"
+    training_use: Block training-throughput regressions at the PR stage by comparing against fixed-machine history
   - id: measure-warmup-batch-sync
     new: false
-    name: 짧은 tspan 으로 컴파일 워밍업 후 측정, GPU 타이머는 구간 끝 동기화
+    name: Measure after compile warmup with a short tspan, and GPU timers synchronize at the end of a section
     category: measurement
     bottlenecks: [measurement-error, host-sync]
     evidence:
@@ -237,25 +237,25 @@ techniques:
         symbol: "Timings on GPUs — synchronizes the GPU at the end of timed sections"
     effect: null
     pitfalls:
-      - 운영 실행에선 타이머 동기화가 오버헤드 — disable_timer! 로 끄기
-    training_use: 프로파일 구간 동기화는 측정 빌드에서만, 본 학습에선 끔
+      - In production runs, timer synchronization is overhead - turn it off with disable_timer!
+    training_use: Do profile-section synchronization only in measurement builds and turn it off in real training
   - id: paired-explicit-rk
     new: false
-    name: 안정성 다항식 최적화로 만든 PERK(쌍 명시 RK) 다중률 적분
+    name: PERK (paired explicit RK) multirate integration made by stability-polynomial optimization
     category: algo-selection
     bottlenecks: [iteration-count]
     evidence:
       - path: src/time_integration/paired_explicit_runge_kutta/paired_explicit_runge_kutta.jl
         symbol: AbstractPairedExplicitRK / calculate_cfl
       - path: src/time_integration/paired_explicit_runge_kutta/polynomial_optimizer.jl
-        symbol: bisect_stability_polynomial (Convex+ECOS 확장)
+        symbol: bisect_stability_polynomial (Convex+ECOS extension)
     effect: null
     pitfalls:
-      - dt_opt 를 반드시 제공해야 함
-    training_use: 스펙트럼에 맞춰 최적화한 명시 RK 로 스텝당 허용 dt 를 키워 RHS 호출 수 절감
+      - dt_opt must be provided
+    training_use: Raise the allowable dt per step with an explicit RK optimized to the spectrum to cut RHS call count
   - id: entropy-guided-blending
     new: false
-    name: 엔트로피 잔차가 양일 때만 안정화 볼륨적분으로 국소 전환
+    name: Switch locally to the stabilized volume integral only when the entropy residual is positive
     category: kernel-structure
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -263,26 +263,26 @@ techniques:
         symbol: "if entropy_residual > 0 … volume_integral_stabilized"
     effect: null
     pitfalls: []
-    training_use: 비싼 안정화·보정 경로는 지표가 문제를 보일 때만 개체별로 실행
+    training_use: Run expensive stabilization and correction paths per entity only when an indicator shows a problem
 verification:
   - kind: convergence-order
     path: examples/
-    desc: 제조해 원천항(source_terms) 엘릭서로 수렴 차수 확인(convergence_test)
+    desc: Check convergence order with manufactured-solution source_terms elixirs (convergence_test)
   - kind: unit
     path: test/
-    desc: 엘릭서별 L2/Linf 오차 기준값 회귀 테스트
+    desc: Per-elixir L2/Linf error reference-value regression tests
   - kind: ci-perf-gate
     path: .github/hpc-benchmark.yml
-    desc: HPC 벤치 이력 브랜치(hpc-results) 대비 PID 임계
+    desc: PID thresholds against the HPC benchmark history branch (hpc-results)
 benchmark_method:
-  - "BenchmarkTools @benchmark rhs!(du,u,semi,t) 를 두 커밋에서 반복, 중앙값·평균·할당 수 비교(docs/src/performance.md)"
-  - "PkgBenchmark judge(target, baseline=main), --threads=1 과 2"
-  - "benchmark/CUDA|AMDGPU|Metal/run.jl — 워밍업 후 maxiters=50, TimerOutputs 와 PID 를 metrics.out JSON 으로"
+  - "Repeat BenchmarkTools @benchmark rhs!(du,u,semi,t) on two commits, comparing median, mean and allocation count (docs/src/performance.md)"
+  - "PkgBenchmark judge(target, baseline=main), --threads=1 and 2"
+  - "benchmark/CUDA|AMDGPU|Metal/run.jl - after warmup maxiters=50, TimerOutputs and PID to a metrics.out JSON"
 anti_patterns:
-  - desc: 전역 --check-bounds=no 로 벤치(구버전 Julia 에서 오히려 느려짐)
+  - desc: Benchmarking with global --check-bounds=no (actually slower on older Julia)
     evidence: docs/src/performance.md
-  - desc: PtrArray 와 Threads.@threads 혼용 시 무작위 5초 지연 Heisenbug
+  - desc: A random 5-second-delay Heisenbug when mixing PtrArray and Threads.@threads
     evidence: src/solvers/dg.jl
 notes:
-  - t8code(같은 배치의 DLR-AMR/t8code)를 메쉬 백엔드로 사용(src/solvers/dgsem_t8code)
-  - 다중 GPU 는 GPU-aware MPI, 랭크당 GPU 1개를 KernelAbstractions.device! 로 지정 권장
+  - Uses t8code (DLR-AMR/t8code in the same batch) as the mesh backend (src/solvers/dgsem_t8code)
+  - Multi-GPU uses GPU-aware MPI, with 1 GPU per rank recommended via KernelAbstractions.device!

@@ -4,40 +4,40 @@ commit: 09a09b68a691f979e1add2d5b0c6955b245bef42
 analyzed: 2026-12-12
 domains: [education-reference, gpu-kernels, gpu-programming, profiling]
 relevance: core
-summary: 'GPU MODE(구 CUDA MODE) 강의 보조 자료 — 100회 넘는 강의(PMPP 정리, 성능 점검표, 축약, flash attention, Triton, CUTLASS/CuTe, NCCL, 융합 커널, Liger, 양자화 학습, SASS, 메가커널 등)의 코드·슬라이드. 코드는 짧은 교육용이지만 "성능 점검표"(병합·occupancy·coarsening·privatization·발산·타일링)와 축약의 비결정성·정밀도 실험이 바로 쓸 만하다.'
+summary: 'Companion material for GPU MODE (formerly CUDA MODE) lectures; code and slides for 100+ lectures (PMPP summaries, performance checklist, reductions, flash attention, Triton, CUTLASS/CuTe, NCCL, fused kernels, Liger, quantized training, SASS, megakernels, etc.). Code is short and educational, but the "performance checklist" (coalescing, occupancy, coarsening, privatization, divergence, tiling) and reduction nondeterminism/precision experiments are directly useful.'
 speed_claims: []
 techniques:
   - id: layered-profiling
     new: false
-    name: PyTorch 프로파일러 → nsys → ncu 순서로 CUDA 확장 커널 프로파일
+    name: Profile CUDA extension kernels in order PyTorch profiler → nsys → ncu
     category: diagnose
     bottlenecks: [measurement-error]
     evidence:
       - path: lecture_001/pt_profiler.py
         symbol: torch.profiler
       - path: lecture_001/nsys_square.py
-        symbol: nsys 대상
+        symbol: nsys target
       - path: lecture_008/README.md
         symbol: "nvcc -o benchmark file.cu; ncu benchmark"
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 학습 스텝을 torch 프로파일러로 먼저 쪼개고 핫 커널만 ncu
+    training_use: Break down the training step with the torch profiler first, then ncu only hot kernels
   - id: coalesced-thread-mapping
     new: false
-    name: 성능 점검표 — 병합 접근 예제
+    name: Performance checklist; coalesced access example
     category: memory-layout
     bottlenecks: [uncoalesced-access]
     evidence:
       - path: lecture_008/coalesce.cu
-        symbol: 병합/비병합 복사 비교
+        symbol: coalesced vs uncoalesced copy comparison
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 상태 배열 접근 점검 1순위
+    training_use: First priority when checking state array access
   - id: thread-coarsening
     new: false
-    name: 스레드당 COARSE_FACTOR개 원소를 먼저 누적한 뒤 블록 축약
+    name: Each thread first accumulates COARSE_FACTOR elements, then block reduction
     category: kernel-structure
     bottlenecks: [instruction-throughput, thread-oversubscription]
     evidence:
@@ -52,11 +52,11 @@ techniques:
       }
       input_s[t] = sum; __syncthreads();
     effect: null
-    pitfalls: ["vecadd 같은 메모리 한계 커널에서는 coarsening 효과 미미 — 축약처럼 동기화 비용이 있을 때 효과"]
-    training_use: 리턴·이점 축약에서 블록 수와 __syncthreads 횟수를 줄인다
+    pitfalls: ["coarsening has little effect on memory-bound kernels like vecadd; it helps when there is sync cost, as in reductions"]
+    training_use: Reduce block count and __syncthreads calls in return/advantage reductions
   - id: reduction-order-nondeterminism
     new: false
-    name: 부동소수 덧셈 순서·atomicAdd로 축약 결과가 달라짐을 보여 결정성·정밀도 정책을 정하기
+    name: Show that float addition order and atomicAdd change reduction results, to set determinism/precision policy
     category: verification
     bottlenecks: [numerical-drift, correctness-risk]
     evidence:
@@ -69,64 +69,64 @@ techniques:
       # 0.0 9.999999999999997e-20
       print(sum(numbers), sum(reversed(numbers)))
     effect: null
-    pitfalls: ["atomicAdd 최종 합(reduce_coarsening.cu)은 실행마다 순서가 달라 비트 결정성 깨짐", "fp16 누산: 1000+0.001 = 1000"]
-    training_use: 보상·손실 축약을 고정 순서 트리로 하고 fp32 누산 — 재현성 테스트 전제
+    pitfalls: ["atomicAdd final sum (reduce_coarsening.cu) has different order per run, breaking bitwise determinism", "fp16 accumulation: 1000+0.001 = 1000"]
+    training_use: Reduce rewards/losses with a fixed-order tree and fp32 accumulation; a prerequisite for reproducibility tests
   - id: shared-memory-stencil-cache
     new: false
-    name: 타일링(smem 재사용)·privatization(지역 변수 복사) 점검 예제
+    name: Tiling (smem reuse) and privatization (local variable copies) checklist examples
     category: memory-layout
     bottlenecks: [memory-bandwidth]
     evidence:
       - path: lecture_008/tiling.cu
-        symbol: 타일 matmul
+        symbol: tiled matmul
       - path: lecture_008/privatization.cu
         symbol: vectorAddPrivatized
     excerpt: null
     effect: null
-    pitfalls: ["privatization 예제는 재사용이 없어 효과 없음 — 히스토그램처럼 같은 주소를 여러 번 갱신할 때 의미(privatization2.cu)"]
-    training_use: 같은 전역 주소를 여러 번 갱신하는 집계(히스토그램·리플레이 우선순위)는 블록 사적 사본 후 병합
+    pitfalls: ["privatization example has no reuse so no effect; meaningful when updating the same address many times like histograms (privatization2.cu)"]
+    training_use: Aggregations updating the same global address many times (histograms, replay priorities) use block-private copies then merge
   - id: online-softmax-flash-tiling
     new: false
-    name: flash attention 교육용 CUDA(Q 타일 레지스터, K/V 타일 smem, 온라인 max·합)와 레지스터 스필 판
+    name: Educational flash attention CUDA (Q tile in registers, K/V tiles in smem, online max/sum) and a register-spill variant
     category: attention-kernels
     bottlenecks: [memory-roundtrip, register-pressure]
     evidence:
       - path: lecture_012/flash_attention.cu
         symbol: flash_attention_k (B_r=8, B_c=32, d=128)
       - path: lecture_012/flash_attention_spilling_from_registers.cu
-        symbol: 스필 비교판
+        symbol: spill comparison variant
     excerpt: |
       float l_i[B_r_over_bdy];
       float m_i[B_r_over_bdy];
-      float O_i[B_r_over_bdy][d_over_bdx];   // 출력 누산기는 레지스터
+      float O_i[B_r_over_bdy][d_over_bdx];   // output accumulator in registers
     effect: null
-    pitfalls: ["누산기 배열이 레지스터를 넘으면 로컬메모리 스필 — 별도 파일로 차이 시연"]
-    training_use: 긴 관측 시퀀스 어텐션 정책에서 N^2 행렬을 HBM에 쓰지 않는 구조
+    pitfalls: ["accumulator arrays exceeding registers spill to local memory; difference shown in a separate file"]
+    training_use: Structure that avoids writing the N^2 matrix to HBM for attention policies over long observation sequences
   - id: elementwise-chain-fusion
     new: false
-    name: torch.compile이 만든 Triton 코드를 읽고 add+mul+활성화를 하나의 커널로 융합
+    name: Read Triton code generated by torch.compile and fuse add+mul+activation into one kernel
     category: kernel-fusion
     bottlenecks: [memory-roundtrip, launch-overhead]
     evidence:
       - path: lecture_018/kernels/triton_fused_add_mul_activation.py
         symbol: fused add-mul-activation
       - path: lecture_018/torch_compile_generated_triton.py
-        symbol: inductor 생성 코드
+        symbol: inductor-generated code
       - path: https://horace.io/brrr_intro.html
-        symbol: "operator fusion — x.cos().cos() 전역 읽기·쓰기 4 → 2"
+        symbol: "operator fusion; x.cos().cos() global reads/writes 4 → 2"
     excerpt: null
     effect: null
-    pitfalls: ["TORCH_LOGS로 융합 결과 확인 후 수동 커널 여부 결정"]
-    training_use: 관측 정규화·보상 계산 같은 원소별 연산 사슬을 한 커널로
+    pitfalls: ["check fusion results with TORCH_LOGS before deciding on a manual kernel"]
+    training_use: Fuse elementwise op chains like observation normalization and reward computation into one kernel
 verification:
   - kind: other
     path: lecture_001/test.py
-    desc: load_inline CUDA 결과를 PyTorch와 비교하는 교육용 확인
+    desc: Educational check comparing load_inline CUDA results with PyTorch
 benchmark_method:
-  - ncu로 커널별 지표 확인(lecture_008), torch 프로파일러 표(lecture_001)
+  - Per-kernel metrics via ncu (lecture_008), torch profiler tables (lecture_001)
 anti_patterns:
-  - desc: 축약 마지막에 float atomicAdd — 비결정적 결과
+  - desc: float atomicAdd at the end of reduction; nondeterministic results
     evidence: lecture_009/reduce_coarsening.cu
 notes:
-  - "강의 목록: Profiling, PMPP 1~3장, 메모리 구조, Optimizers 최적화, 양자화, 성능 점검표(8), 축약(9), Sparsity, Flash Attention(12), Ring Attention, Triton(14), CUTLASS, NCCL(17), 융합 커널(18), Scan(20·21·24), Tensor Cores(23), Liger(28), Triton Internals(29), 양자화 학습(30), SASS(37), ARM 저비트(38), TorchTitan(39), FlashInfer(40), CuTe(57), Mirage 메가커널(79) 등"
-  - Horace He brrr 요약은 analyses/ref__horace-he-brrr.md, CUDA Best Practices는 analyses/ref__cuda-best-practices.md
+  - "Lecture list: Profiling, PMPP ch. 1-3, memory architecture, optimizer optimization, quantization, performance checklist (8), reductions (9), Sparsity, Flash Attention (12), Ring Attention, Triton (14), CUTLASS, NCCL (17), fused kernels (18), Scan (20, 21, 24), Tensor Cores (23), Liger (28), Triton Internals (29), quantized training (30), SASS (37), ARM low-bit (38), TorchTitan (39), FlashInfer (40), CuTe (57), Mirage megakernel (79), etc."
+  - Horace He brrr summary is in analyses/ref__horace-he-brrr.md, CUDA Best Practices in analyses/ref__cuda-best-practices.md

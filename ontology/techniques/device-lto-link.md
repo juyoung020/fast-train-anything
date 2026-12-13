@@ -1,16 +1,18 @@
-# -dlto + nvJitLink로 장치 코드 전체 링크 타임 최적화 (`device-lto-link`)
+# Whole-device-code link-time optimization with -dlto + nvJitLink (`device-lto-link`)
 
-- 분류: `jit-compilation`
-- 병목: `instruction-throughput`, `register-pressure`
-- 사용 저장소: 1개
+- Category: `jit-compilation`
+- Bottleneck: `instruction-throughput`, `register-pressure`
+- Repositories: 1
 
-## 사례
+Also known as: Link-time optimization of all device code with -dlto + nvJitLink
+
+## Cases
 
 ### [shacklettbp/madrona](../../analyses/shacklettbp__madrona.md)
 
-- 근거: [src/mw/cuda_exec.cpp · compileCode (OptMode::LTO, NVJITLINK_INPUT_LTOIR)](https://github.com/shacklettbp/madrona/blob/86457089d677d94e2826613c8ba62d180b50ab41/src/mw/cuda_exec.cpp)
-- 학습에 쓰는 법: 여러 번역 단위에 나뉜 장치 함수가 메가커널 안에서 인라인되도록
-- 함정: 링크 시간 증가, 디버그 모드에선 -G로만 최적화 끔
+- Evidence: [src/mw/cuda_exec.cpp · compileCode (OptMode::LTO, NVJITLINK_INPUT_LTOIR)](https://github.com/shacklettbp/madrona/blob/86457089d677d94e2826613c8ba62d180b50ab41/src/mw/cuda_exec.cpp)
+- Use in training: So device functions split across several translation units are inlined inside the megakernel
+- Pitfalls: Link time increases, and in debug mode only -G turns optimization off
 
 ```
 if (opt_mode == CompileConfig::OptMode::LTO) {

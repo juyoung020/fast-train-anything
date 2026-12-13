@@ -4,12 +4,12 @@ commit: 85e38751db4028363d02c683a8905da41f4edbaf
 analyzed: 2026-12-12
 domains: [physics-engine]
 relevance: core
-summary: Bevy ECS 기반 Rust 2D/3D 강체 물리 엔진. 하위 스텝 + 소프트 제약 임펄스 솔버(웜스타트·완화 패스), 제약 그래프 색칠로 락 없는 병렬 접촉 풀이, 연속 배열 SolverBody, 섬 단위 수면, BVH 광역 단계를 쓴다.
+summary: Rust 2D/3D rigid-body physics engine on Bevy ECS. Uses substepping + soft-constraint impulse solver (warm start, relaxation pass), lock-free parallel contact solving via constraint-graph coloring, contiguous SolverBody arrays, island-level sleeping, and a BVH broad phase.
 speed_claims: []
 techniques:
   - id: graph-coloring-partitions
     new: false
-    name: 제약 그래프 탐욕 색칠로 같은 색 제약을 락 없이 병렬 풀이(넘친 것은 직렬)
+    name: Greedy constraint-graph coloring so same-color constraints are solved in parallel without locks (overflow solved serially)
     category: thread-sync-reduction
     bottlenecks: [lock-contention, load-imbalance]
     evidence:
@@ -24,12 +24,12 @@ techniques:
       crate::utils::par_for_each(&mut color.contact_constraints, 64, |_i, constraint| { … });
     effect: null
     pitfalls:
-      - "한 물체가 매우 많은 물체와 닿으면 색이 모자라 overflow 집합(직렬)로 감"
-      - "정적 물체 제약은 마지막 4색으로 미뤄 우선순위↑(관통 감소), 키네마틱은 더미 바디를 못 써 색칠 대상(캐시 스톨 방지)"
-    training_use: GPU/CPU 접촉 풀이를 원자 연산 대신 색별 배치로 — 같은 색 안에선 물체 중복 없음 보장
+      - "If one body touches very many bodies, colors run out and it goes to the overflow set (serial)"
+      - "Static-body constraints deferred to the last 4 colors for higher priority (less penetration); kinematic bodies cannot use dummy bodies so they are colored (avoids cache stalls)"
+    training_use: Solve GPU/CPU contacts in per-color batches instead of atomics; within a color no body appears twice
   - id: serial-parallel-threshold
     new: false
-    name: 개체 수가 임계 미만이거나 스레드 1개면 직렬 반복
+    name: Serial iteration when entity count is below a threshold or only one thread
     category: thread-sync-reduction
     bottlenecks: [thread-oversubscription, launch-overhead]
     evidence:
@@ -37,11 +37,11 @@ techniques:
         symbol: "ParallelQueryForEach::par_for_each (task_pool.thread_num() > 1 && self.count() >= min_parallel_len)"
     effect: null
     pitfalls:
-      - "임계값은 위치 적분 같은 가벼운 작업 기준 측정치(주석) — 무거운 작업엔 더 낮춰도 됨"
-    training_use: 작은 배치·가벼운 단계까지 스레드 풀에 던지지 말고 크기 기준으로 직렬 분기
+      - "Threshold measured on lightweight work like position integration (comment); can be lower for heavier work"
+    training_use: Don't push small batches or light phases to the thread pool; branch to serial by size
   - id: compact-solver-body-array
     new: false
-    name: 깨어 있는 동적·키네마틱 물체만 연속 SolverBody 배열로(정적·수면은 더미)
+    name: Only awake dynamic/kinematic bodies in a contiguous SolverBody array (static and sleeping use a dummy)
     category: memory-layout
     bottlenecks: [cache-miss, memory-bandwidth]
     evidence:
@@ -49,22 +49,22 @@ techniques:
         symbol: "SolverBody / SolverBodies — stored contiguously for awake, active bodies"
     effect: null
     pitfalls:
-      - 솔버 전후로 ECM↔SolverBody 복사(Prepare/Finalize) 비용
-    training_use: 핫루프용 압축 상태 배열을 별도로 두고 스텝 시작·끝에만 동기화
+      - Cost of ECS<->SolverBody copies before/after the solver (Prepare/Finalize)
+    training_use: Keep a separate compact state array for hot loops and sync only at step start/end
   - id: substeps-in-kernel
     new: false
-    name: 하위 스텝 루프(속도 적분→웜스타트→바이어스 풀이→위치 적분→완화)
+    name: Substep loop (velocity integration -> warm start -> biased solve -> position integration -> relaxation)
     category: integrator-solver
     bottlenecks: [iteration-count, numerical-drift]
     evidence:
       - path: src/dynamics/solver/plugin.rs
-        symbol: "SolverPlugin 문서 — Substepping loop (SubstepSchedule × SubstepCount)"
+        symbol: "SolverPlugin docs - Substepping loop (SubstepSchedule x SubstepCount)"
     effect: null
     pitfalls: []
-    training_use: 반복 횟수 대신 하위 스텝 수로 강성 접촉 안정화(TGS-soft 계열)
+    training_use: Stabilize stiff contacts with substep count rather than iteration count (TGS-soft family)
   - id: contact-warm-start
     new: false
-    name: 이전 프레임 접촉 임펄스로 웜스타트 + 바이어스 없는 완화 패스
+    name: Warm start from previous-frame contact impulses + unbiased relaxation pass
     category: warm-start-continuation
     bottlenecks: [iteration-count]
     evidence:
@@ -72,10 +72,10 @@ techniques:
         symbol: "warm_start / solve_contacts::<true> / solve_contacts::<false> (Relax) / StoreContactImpulses"
     effect: null
     pitfalls: []
-    training_use: 접촉 풀이 반복을 이전 해에서 시작해 적은 반복으로 수렴
+    training_use: Start contact-solve iterations from the previous solution to converge in fewer iterations
   - id: island-sleeping
     new: false
-    name: 섬 단위 수면(속도 임계 이하가 일정 시간 지속되면 제외)
+    name: Island-level sleeping (excluded once velocity stays below threshold for a while)
     category: contact-collision
     bottlenecks: [wallclock-eval-cost]
     evidence:
@@ -83,11 +83,11 @@ techniques:
         symbol: "sleep_threshold / time_to_sleep"
     effect: null
     pitfalls:
-      - 학습용 RL 에선 수면 상태가 정책 행동과 엮여 비결정성·응답 지연을 만들 수 있음(추정)
-    training_use: 정지한 물체 무리는 솔버·광역 단계에서 제외
+      - In RL training, sleep state can couple with policy actions and cause nondeterminism and response delay (estimated)
+    training_use: Exclude groups of resting bodies from the solver and broad phase
   - id: compile-time-branching
     new: false
-    name: "solve_contacts::<USE_BIAS> const 제네릭으로 바이어스 유무 분기 제거"
+    name: "solve_contacts::<USE_BIAS> const generic removes the bias branch"
     category: divergence
     bottlenecks: [branch-divergence]
     evidence:
@@ -95,14 +95,14 @@ techniques:
         symbol: "fn solve_contacts<const USE_BIAS: bool>"
     effect: null
     pitfalls: []
-    training_use: 단계별 플래그를 템플릿 인자로 고정해 내부 루프 분기 제거
+    training_use: Fix per-phase flags as template arguments to remove inner-loop branches
 verification:
   - kind: unit
     path: src/tests
-    desc: 결정성·기본 동작 테스트, 예제 빌드
+    desc: Determinism and basic behavior tests, example builds
 benchmark_method:
-  - "benches CLI — 장면(Large/Many Pyramid 2D·3D)을 스레드 수 범위(기본 1..13)×스텝 300×반복 5, 스텝당 평균/최소 시간 표와 CSV"
+  - "benches CLI - scenes (Large/Many Pyramid 2D/3D) over a thread-count range (default 1..13) x 300 steps x 5 repeats, table and CSV of mean/min time per step"
 anti_patterns: []
 notes:
-  - "README 예시 출력(Large Pyramid 2D 1스레드 12.29 ms → 6스레드 8.92 ms/step)은 예시 형식으로 제시됨 — 장비 미기재라 speed_claims 에 넣지 않음"
-  - SIMD 솔버 바디 scatter 는 계획 단계(코드 주석)
+  - "README sample output (Large Pyramid 2D 1 thread 12.29 ms -> 6 threads 8.92 ms/step) is presented as format example; hardware not stated so not added to speed_claims"
+  - SIMD solver-body scatter is at the planning stage (code comment)

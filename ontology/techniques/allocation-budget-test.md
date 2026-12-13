@@ -1,18 +1,18 @@
-# LimitMalloc 가드로 시뮬레이터 AdvanceTo 중 힙 할당 0회를 테스트로 강제 (`allocation-budget-test`)
+# Enforce zero heap allocations during simulator AdvanceTo in tests with a LimitMalloc guard (`allocation-budget-test`)
 
-- 분류: `verification`
-- 병목: `correctness-risk`, `memory-bandwidth`, `memory-roundtrip`, `tail-latency`
-- 사용 저장소: 4개
+- Category: `verification`
+- Bottleneck: `correctness-risk`, `memory-bandwidth`, `memory-roundtrip`, `tail-latency`
+- Repositories: 4
 
-다른 이름: 스텝 함수 할당 0 을 테스트로 강제 / 핫 함수 할당 수 상한을 단위 테스트로 고정(@benchmark allocs ≤ N) / 핫루프 스텝·청크 워크·이벤트 워크의 힙 할당량 0 바이트를 테스트 스위트에서 직접 단언
+Also known as: Assert zero heap allocation of hot-loop step, chunk walk and event walk directly in the test suite / Enforce 0 heap allocations during simulator AdvanceTo as a test with a LimitMalloc guard / Enforce zero allocation of step functions via tests / Pin the hot-function allocation upper bound with unit tests (@benchmark allocs <= N)
 
-## 사례
+## Cases
 
 ### [OpenSourceAWE/VortexStepMethod.jl](../../analyses/OpenSourceAWE__VortexStepMethod.jl.md)
 
-- 근거: [test/bench.jl · "Function Allocation Tests" (gamma_loop! allocs ≤ 10, calculate_AIC_matrices! ≤ 30, solve_base! ≤ 55, solve! ≤ 110)](https://github.com/OpenSourceAWE/VortexStepMethod.jl/blob/07c49672b5aac6a45081fd52daae239080a23df3/test/bench.jl)
-- 학습에 쓰는 법: 환경 step 의 할당 수를 CI 에서 상한으로 고정하면 GC 튐 회귀를 바로 잡는다(Python 이면 tracemalloc, JAX 면 재컴파일 수).
-- 함정: 할당 수만 보고 시간은 게이트하지 않음
+- Evidence: [test/bench.jl · "Function Allocation Tests" (gamma_loop! allocs ≤ 10, calculate_AIC_matrices! ≤ 30, solve_base! ≤ 55, solve! ≤ 110)](https://github.com/OpenSourceAWE/VortexStepMethod.jl/blob/07c49672b5aac6a45081fd52daae239080a23df3/test/bench.jl)
+- Use in training: Pinning an environment step's allocation count as an upper bound in CI catches GC-spike regressions immediately (tracemalloc for Python, recompile count for JAX).
+- Pitfalls: Looks only at allocation count and does not gate time
 
 ```
 result = @benchmark gamma_loop!(...) samples=1 evals=1
@@ -23,15 +23,15 @@ result = @benchmark solve_base!($solver, $body_aero, nothing) samples=1 evals=1
 
 ### [RobotLocomotion/drake](../../analyses/RobotLocomotion__drake.md)
 
-- 근거: [systems/analysis/test/simulator_limit_malloc_test.cc · NoHeapAllocsInSimulatorForSystemsWithoutContinuousState (test::LimitMalloc heap_alloc_checker({.max_num_allocations = 0}))](https://github.com/RobotLocomotion/drake/blob/b7e435642eec13fdfa17b15b1c892ede74df4c6b/systems/analysis/test/simulator_limit_malloc_test.cc), [common/test_utilities/limit_malloc.h · LimitMalloc / max_num_allocations](https://github.com/RobotLocomotion/drake/blob/b7e435642eec13fdfa17b15b1c892ede74df4c6b/common/test_utilities/limit_malloc.h)
-- 학습에 쓰는 법: 학습 루프의 env.step 경로에 할당 0 가드를 CI 테스트로 걸어 회귀를 막는다.
-- 함정: 주석 - init 이벤트를 선언하면 오히려 할당 수가 줄어드는 등 할당 시점이 구현 세부에 민감(#14543)
+- Evidence: [systems/analysis/test/simulator_limit_malloc_test.cc · NoHeapAllocsInSimulatorForSystemsWithoutContinuousState (test::LimitMalloc heap_alloc_checker({.max_num_allocations = 0}))](https://github.com/RobotLocomotion/drake/blob/b7e435642eec13fdfa17b15b1c892ede74df4c6b/systems/analysis/test/simulator_limit_malloc_test.cc), [common/test_utilities/limit_malloc.h · LimitMalloc / max_num_allocations](https://github.com/RobotLocomotion/drake/blob/b7e435642eec13fdfa17b15b1c892ede74df4c6b/common/test_utilities/limit_malloc.h)
+- Use in training: Put a zero-allocation guard on the training loop's env.step path as a CI test to prevent regressions.
+- Pitfalls: Comment - allocation timing is sensitive to implementation details, e.g. declaring an init event actually reduces the allocation count (#14543)
 
 ### [e271828e/Flight.jl](../../analyses/e271828e__Flight.jl.md)
 
-- 근거: [lib/FlightPhysics/test/test_kinematics.jl · @ballocated f_ode!](https://github.com/e271828e/Flight.jl/blob/67109d6fa146a0fd306b470c5809ea8a102d8504/lib/FlightPhysics/test/test_kinematics.jl), [lib/FlightApps/test/c172/test_c172x1.jl · test_c172x1](https://github.com/e271828e/Flight.jl/blob/67109d6fa146a0fd306b470c5809ea8a102d8504/lib/FlightApps/test/c172/test_c172x1.jl), [lib/FlightPhysics/test/test_landing_gear.jl · @ballocated f_step!](https://github.com/e271828e/Flight.jl/blob/67109d6fa146a0fd306b470c5809ea8a102d8504/lib/FlightPhysics/test/test_landing_gear.jl)
-- 학습에 쓰는 법: 환경 step/reset 의 힙 할당 0 을 단위 테스트로 고정하면 GC 지터 없는 고정 처리량을 회귀 없이 유지
-- 함정: 제어 모드마다 다른 코드 경로라 모드별로 다시 검사해야 함(테스트가 모드 전환 후 반복 검사)
+- Evidence: [lib/FlightPhysics/test/test_kinematics.jl · @ballocated f_ode!](https://github.com/e271828e/Flight.jl/blob/67109d6fa146a0fd306b470c5809ea8a102d8504/lib/FlightPhysics/test/test_kinematics.jl), [lib/FlightApps/test/c172/test_c172x1.jl · test_c172x1](https://github.com/e271828e/Flight.jl/blob/67109d6fa146a0fd306b470c5809ea8a102d8504/lib/FlightApps/test/c172/test_c172x1.jl), [lib/FlightPhysics/test/test_landing_gear.jl · @ballocated f_step!](https://github.com/e271828e/Flight.jl/blob/67109d6fa146a0fd306b470c5809ea8a102d8504/lib/FlightPhysics/test/test_landing_gear.jl)
+- Use in training: Pinning zero heap allocation of env step/reset in unit tests keeps GC-jitter-free fixed throughput without regressions
+- Pitfalls: Each control mode takes a different code path, so check per mode (tests re-check after mode switches)
 
 ```
 @test @ballocated(f_ode!($world)) == 0
@@ -43,9 +43,9 @@ alloc && @test @ballocated(f_periodic!(Unconditional(), $world)) == 0
 
 ### [e271828e/Redstone.jl](../../analyses/e271828e__Redstone.jl.md)
 
-- 근거: [test/test_executor.jl · test_executor](https://github.com/e271828e/Redstone.jl/blob/327a54d9d9a9b4efcf58b50bcd66619cdcab72ca/test/test_executor.jl)
-- 학습에 쓰는 법: 시뮬레이터 리팩터링 중 타입 불안정이나 숨은 박싱으로 롤아웃 속도가 떨어지는 회귀를 CI에서 즉시 차단한다.
-- 함정: 워밍업 호출 없이 측정하면 컴파일 할당이 섞이므로 반드시 사전 호출 후 측정해야 함
+- Evidence: [test/test_executor.jl · test_executor](https://github.com/e271828e/Redstone.jl/blob/327a54d9d9a9b4efcf58b50bcd66619cdcab72ca/test/test_executor.jl)
+- Use in training: During simulator refactors, block in CI any regression where type instability or hidden boxing slows rollouts.
+- Pitfalls: Measuring without a warmup call mixes in compile allocations, so always measure after a prior call
 
 ```
 @test allocated_bytes(_projects!, events, xbuf, cursor) == 0

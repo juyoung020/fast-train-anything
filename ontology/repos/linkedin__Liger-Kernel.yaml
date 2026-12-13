@@ -4,24 +4,24 @@ commit: 48edc7003b9abffa75bae2fd1e595ac16971d1f0
 analyzed: 2026-12-12
 domains: [gpu-kernels, llm-training, llm-finetuning]
 relevance: core
-summary: LLM 학습용 Triton 커널 모음(RMSNorm·RoPE·SwiGLU·CrossEntropy·FusedLinearCrossEntropy·DPO/GRPO 등 손실). 융합·제자리 갱신·청크 처리로 로짓 전체(B·T·V)를 만들지 않아 메모리를 크게 줄이고, 순방향 안에서 기울기를 미리 계산해 역전파 비용을 없앤다.
+summary: Triton kernels for LLM training (RMSNorm, RoPE, SwiGLU, CrossEntropy, FusedLinearCrossEntropy, DPO/GRPO and other losses). Fusion, in-place updates, and chunking avoid materializing full logits (B*T*V), cutting memory heavily, and gradients are precomputed inside forward to remove backward cost.
 speed_claims:
   - quote: "It can effectively increase multi-GPU **training throughput by 20%** and reduces **memory usage by 60%**."
     source: README.md
-    hardware: A100 (예제 기준)
+    hardware: A100 (per examples)
     precision: bf16
-    scale: "LLaMA 계열 다중 GPU 학습"
-    step_definition: "학습 처리량(토큰/s)"
+    scale: "LLaMA-family multi-GPU training"
+    step_definition: "Training throughput (tokens/s)"
     value: 20
     unit: "% throughput"
     normalized: null
-    caveats: ["기준은 Hugging Face 기본 구현"]
+    caveats: ["Baseline is the default Hugging Face implementation"]
   - quote: "Train LLaMA 3-8B ~20% faster with over 40% memory reduction on Alpaca dataset using 4 A100s with FSDP"
     source: README.md
     hardware: 4x A100
     precision: bf16
     scale: "LLaMA 3-8B, Alpaca"
-    step_definition: "학습 처리량"
+    step_definition: "Training throughput"
     value: 20
     unit: "% faster"
     normalized: null
@@ -29,7 +29,7 @@ speed_claims:
 techniques:
   - id: fused-linear-cross-entropy
     new: false
-    name: LM 헤드 matmul + CE 를 토큰 청크 단위로 — 청크 로짓만 만들고 즉시 손실·기울기 계산, 로짓 버퍼 재사용
+    name: LM head matmul + CE per token chunk — build only chunk logits, compute loss and gradient immediately, reuse the logits buffer
     category: memory-saving
     bottlenecks: [activation-memory, memory-capacity]
     evidence:
@@ -39,23 +39,23 @@ techniques:
       inc_factor = triton.cdiv(V, chunk_mem_const * H)
       chunk_size = triton.next_power_of_2(triton.cdiv(BT, inc_factor))
       for chunk_id in range(num_chunks):
-          torch.mm(_input_chunk, weight.t(), out=logits_chunk)     # chunk x V 만
-          liger_cross_entropy_kernel[(end_idx - start_idx,)](X_ptr=logits_chunk, ...)  # 로짓 자리에 기울기
+          torch.mm(_input_chunk, weight.t(), out=logits_chunk)     # chunk x V only
+          liger_cross_entropy_kernel[(end_idx - start_idx,)](X_ptr=logits_chunk, ...)  # gradient written in place of logits
           torch.mm(grad_logits_chunk, weight, out=grad_input[start_idx:end_idx])
           torch.addmm(grad_weight, grad_logits_chunk.t(), _input_chunk, out=grad_weight)
-    effect: {claim: "사후학습 손실 최대 80% 메모리 절감", source: README.md, conditions: "DPO/ORPO 등, Fused Linear 계열"}
+    effect: {claim: "up to 80% memory reduction for post-training losses", source: README.md, conditions: "DPO/ORPO etc., Fused Linear family"}
     pitfalls:
-      - grad_weight 는 FP32 누산(Ampere+ 에서 addmm out_dtype) — BF16 누산은 정밀도 손실
-      - 청크가 너무 작으면 GEMM 효율 하락 → 청크 크기는 V/H 비로 메모리 예산에 맞춰 2의 거듭제곱
-    training_use: 큰 어휘·큰 행동 공간 정책의 로짓·손실을 청크로 쪼개 피크 메모리를 줄이고 배치를 키운다
+      - grad_weight accumulates in FP32 (addmm out_dtype on Ampere+) — BF16 accumulation loses precision
+      - Too-small chunks hurt GEMM efficiency -> chunk size is a power of two fit to the memory budget via the V/H ratio
+    training_use: Split logits/loss of large-vocab or large-action-space policies into chunks to cut peak memory and grow the batch
   - id: grad-in-forward-inplace
     new: false
-    name: 손실 순방향 커널에서 로짓 버퍼 자리에 기울기를 제자리로 써 두고, 역전파는 grad_output 스칼라 곱만(1.0 이면 생략)
+    name: Loss forward kernel writes gradients in place into the logits buffer; backward only multiplies by the grad_output scalar (skipped if 1.0)
     category: memory-saving
     bottlenecks: [activation-memory, memory-roundtrip, launch-overhead]
     evidence:
       - path: src/liger_kernel/ops/cross_entropy.py
-        symbol: liger_cross_entropy_kernel (X 를 기울기 저장소로 재사용)
+        symbol: liger_cross_entropy_kernel (reuses X as gradient storage)
       - path: src/liger_kernel/ops/fused_linear_cross_entropy.py
         symbol: fused_linear_cross_entropy_backward
     excerpt: |
@@ -65,12 +65,12 @@ techniques:
           element_mul_kernel[(n_rows,)](...)
     effect: null
     pitfalls:
-      - 호출자 소유 로짓을 덮어씀 — 기울기가 필요 없을 때는 X 보존 분기(HAS_GRADIENTS)
-      - torch.equal 은 호스트 동기화를 일으킴(추정:)
-    training_use: 마지막 손실층은 순방향에서 기울기를 바로 계산해 활성화 저장과 역전파 커널을 없앤다
+      - Overwrites caller-owned logits — branch preserving X when gradients are not needed (HAS_GRADIENTS)
+      - torch.equal triggers a host sync (estimate)
+    training_use: Compute gradients of the final loss layer directly in forward to eliminate saved activations and the backward kernel
   - id: online-softmax-flash-tiling
     new: false
-    name: CE 의 온라인 softmax(2 로드 + 1 스토어), exp2 + LOG2_E
+    name: Online softmax for CE (2 loads + 1 store), exp2 + LOG2_E
     category: kernel-fusion
     bottlenecks: [memory-bandwidth]
     evidence:
@@ -81,32 +81,32 @@ techniques:
       m = float("-inf"); d = 0.0
     effect: null
     pitfalls:
-      - B*T*V 가 int32 를 넘으면 program_id*stride 오버플로 → int64 변환(코드 주석)
-    training_use: 큰 행 softmax 손실을 한 번의 통계 패스 + 한 번의 출력 패스로
+      - If B*T*V exceeds int32, program_id*stride overflows -> cast to int64 (code comment)
+    training_use: Large-row softmax loss in one statistics pass + one output pass
   - id: fused-norm-and-activation
     new: false
-    name: RMSNorm/LayerNorm/SwiGLU/GeGLU/RoPE 를 행 단위 Triton 커널로 융합, rstd 만 저장해 역전파 재계산
+    name: Fuse RMSNorm/LayerNorm/SwiGLU/GeGLU/RoPE into row-wise Triton kernels, storing only rstd and recomputing in backward
     category: kernel-fusion
     bottlenecks: [memory-bandwidth, activation-memory]
     evidence:
       - path: src/liger_kernel/ops/rms_norm.py
         symbol: _rms_norm_forward_kernel (casting_mode, RSTD_ptr)
       - path: src/liger_kernel/ops/swiglu.py
-        symbol: swiglu 커널(Blackwell 열 타일링)
+        symbol: swiglu kernel (Blackwell column tiling)
       - path: src/liger_kernel/ops/fused_add_rms_norm.py
-        symbol: 잔차 덧셈 + RMSNorm 융합
+        symbol: residual add + RMSNorm fusion
     excerpt: |
       rstd = rsqrt(mean_square + eps)
-      tl.store(rstd_base, rstd)          # 역전파용 통계 1개만 저장
-      casting_mode: tl.constexpr         # Llama/Gemma 캐스팅 규칙을 컴파일 상수로
+      tl.store(rstd_base, rstd)          # store only one statistic for backward
+      casting_mode: tl.constexpr         # Llama/Gemma casting rules as a compile-time constant
     effect: null
     pitfalls:
-      - 모델마다 FP32 캐스팅 위치가 달라(Llama 는 rstd 만 FP32, Gemma 는 전부) 정확도 대조 필수
-      - H100 튜닝(행 하나=블록)이 Blackwell 넓은 행에서 occupancy 부족 → 1024 열 타일 2D 그리드(swiglu.py 주석)
-    training_use: 정규화·활성화·잔차를 합쳐 HBM 왕복을 줄이고 통계만 저장
+      - FP32 cast placement differs by model (Llama casts only rstd to FP32, Gemma casts everything), so accuracy checks are required
+      - H100 tuning (one row = one block) lacks occupancy on Blackwell wide rows -> 2D grid of 1024-column tiles (swiglu.py comment)
+    training_use: Merge normalization, activation, and residual to cut HBM round trips and store only statistics
   - id: split-reduction-two-stage
     new: false
-    name: RMSNorm 역전파 dW 를 SM 수 만큼 프로그램별 부분합(rows_per_program) 후 합산
+    name: RMSNorm backward dW as per-program partial sums over SM count (rows_per_program), then summed
     category: thread-sync-reduction
     bottlenecks: [lock-contention, memory-bandwidth]
     evidence:
@@ -116,19 +116,19 @@ techniques:
       sm_count = torch.cuda.get_device_properties(X.device).multi_processor_count
       row_start = row_block_id * rows_per_program
       tl.store(dW_ptr + row_block_id * dW_row_stride + col_offsets, dW_row, mask=mask)
-      # 호스트에서 _dW.sum(dim=0)
+      # _dW.sum(dim=0) on host
     effect: null
     pitfalls: []
-    training_use: atomic 없이 SM 수 만큼의 부분합 → 작은 최종 합으로 결정적 리덕션
+    training_use: Deterministic reduction without atomics - SM-count partial sums -> small final sum
 verification:
   - kind: reference-parity
     path: test/transformers
-    desc: HF/PyTorch 참조 레이어와 dtype 별 허용오차로 순방향·역방향 대조, 수렴 테스트(test/convergence)로 학습 곡선 일치 확인
+    desc: Forward/backward compared against HF/PyTorch reference layers with per-dtype tolerances; convergence tests (test/convergence) check matching training curves
 benchmark_method:
-  - "benchmark/scripts: forward/backward/full 모드별 속도·피크 메모리, 기준선은 테스트의 참조 구현을 재사용(BENCHMARK_GUIDELINES.md)"
-  - "모델 차원은 MODEL_REGISTRY 에서, 메모리 안전 스윕 구성 자동 계산"
+  - "benchmark/scripts: speed and peak memory per forward/backward/full mode; baseline reuses the test reference implementations (BENCHMARK_GUIDELINES.md)"
+  - "Model dims from MODEL_REGISTRY; memory-safe sweep configs computed automatically"
 anti_patterns:
-  - desc: 커널 블록 구성이 특정 GPU(H100)에 맞춰져 다른 세대(B200)에서 occupancy 부족
-    evidence: src/liger_kernel/ops/swiglu.py (Blackwell column-tiling 주석)
+  - desc: Kernel block configs tuned for a specific GPU (H100) lack occupancy on another generation (B200)
+    evidence: src/liger_kernel/ops/swiglu.py (Blackwell column-tiling comment)
 notes:
-  - cuTile 백엔드(LIGER_KERNEL_IMPL=cutile) 선택 가능
+  - cuTile backend selectable (LIGER_KERNEL_IMPL=cutile)

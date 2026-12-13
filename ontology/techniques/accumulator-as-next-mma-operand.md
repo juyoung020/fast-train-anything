@@ -1,18 +1,18 @@
-# 16x8 MMA 의 fp32 누산 조각을 레지스터 안에서 half 로 변환·재배치해 다음 16x16 MMA 의 A 피연산자로 바로 사용(공유메모리 왕복 없음 (`accumulator-as-next-mma-operand`)
+# Convert and permute 16x8 MMA fp32 accumulator fragments to half in registers and feed them as the A operand of the next 16x16 MMA (no shared-memory round trip) (`accumulator-as-next-mma-operand`)
 
-- 분류: `tensor-cores`
-- 병목: `memory-roundtrip`, `register-pressure`
-- 사용 저장소: 1개
+- Category: `tensor-cores`
+- Bottleneck: `memory-roundtrip`, `register-pressure`
+- Repositories: 1
 
-다른 이름: 16x8 MMA 의 fp32 누산 조각을 레지스터 안에서 half 로 변환·재배치해 다음 16x16 MMA 의 A 피연산자로 바로 사용(공유메모리 왕복 없음, 연속 GEMM)
+Also known as: Convert the fp32 accumulator fragment of a 16x8 MMA to half and rearrange it in registers to use directly as the A operand of the next 16x16 MMA (no shared-memory round trip, back-to-back GEMM)
 
-## 사례
+## Cases
 
 ### [modular/modular](../../analyses/modular__modular.md)
 
-- 근거: [max/kernels/src/linalg/matmul/gpu/_multistage_gemm_gpu.mojo · _pack_c_frags_as_a_frags](https://github.com/modular/modular/blob/f15175c6a84bc36b2b1946131084757be87c7980/max/kernels/src/linalg/matmul/gpu/_multistage_gemm_gpu.mojo)
-- 학습에 쓰는 법: 2층 MLP(Linear→활성화→Linear)를 한 커널로 짤 때 첫 GEMM 결과를 레지스터에서 두 번째 GEMM 입력으로
-- 함정: fp32→half 다운캐스트로 정밀도 손실 — attention P·V 처럼 범위가 정규화된 경우에 적합
+- Evidence: [max/kernels/src/linalg/matmul/gpu/_multistage_gemm_gpu.mojo · _pack_c_frags_as_a_frags](https://github.com/modular/modular/blob/f15175c6a84bc36b2b1946131084757be87c7980/max/kernels/src/linalg/matmul/gpu/_multistage_gemm_gpu.mojo)
+- Use in training: When writing a 2-layer MLP (Linear -> activation -> Linear) as one kernel, feed the first GEMM result from registers into the second GEMM
+- Pitfalls: The fp32->half downcast loses precision - suited to cases whose range is normalized, like attention P·V
 
 ```
 """Packs the `(2 * num_m_mmas, c_frag_size)` fp32 output fragments of a

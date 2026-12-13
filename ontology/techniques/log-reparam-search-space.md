@@ -1,15 +1,17 @@
-# γ·GAE λ 는 1-γ 를 로그 균등으로, n_steps·batch_size 는 2의 거듭제곱 지수로 탐색 (`log-reparam-search-space`)
+# Search γ and GAE λ log-uniform in 1-γ; n_steps and batch_size as power-of-two exponents (`log-reparam-search-space`)
 
-- 분류: `hyperparameter-optimization`
-- 병목: `sample-efficiency`
-- 사용 저장소: 1개
+- Category: `hyperparameter-optimization`
+- Bottleneck: `sample-efficiency`
+- Repositories: 1
 
-## 사례
+Also known as: Search γ and GAE λ log-uniformly over 1-γ, and n_steps/batch_size as powers of two
+
+## Cases
 
 ### [DLR-RM/rl-baselines3-zoo](../../analyses/DLR-RM__rl-baselines3-zoo.md)
 
-- 근거: [rl_zoo3/hyperparams_opt.py · sample_ppo_params / convert_onpolicy_params](https://github.com/DLR-RM/rl-baselines3-zoo/blob/d802099afb5ad62f75a0336e922416316162c07c/rl_zoo3/hyperparams_opt.py)
-- 학습에 쓰는 법: 1 근처에서 민감한 할인율·λ 는 1-x 로그 척도로, 배치 크기는 지수로 탐색해 TPE 효율을 높인다.
+- Evidence: [rl_zoo3/hyperparams_opt.py · sample_ppo_params / convert_onpolicy_params](https://github.com/DLR-RM/rl-baselines3-zoo/blob/d802099afb5ad62f75a0336e922416316162c07c/rl_zoo3/hyperparams_opt.py)
+- Use in training: Search discount and λ, which are sensitive near 1, on a 1-x log scale and batch size by exponent to improve TPE efficiency.
 
 ```
 one_minus_gamma = trial.suggest_float("one_minus_gamma", 0.0001, 0.03, log=True)

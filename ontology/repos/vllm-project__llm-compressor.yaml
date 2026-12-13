@@ -4,12 +4,12 @@ commit: 3c8eed95b637159aa93d716eb859b8fb763c95b2
 analyzed: 2026-12-12
 domains: [quantization, llm-inference]
 relevance: core
-summary: vLLM 배포용 압축 도구(AutoAWQ 의 사실상 후속). 수정자(modifier) 레시피로 GPTQ·AWQ·SmoothQuant·SpinQuant/QuIP 회전·AutoRound·가지치기를 조합하고, torch.fx 로 모델을 '순차 대상' 단위 부분그래프로 잘라 층별 보정을 돌린다. 중간 활성 캐시는 CPU 오프로드 + 핀 메모리 + 전용 H2D 스트림·백그라운드 스레드로 다음 배치를 미리 올리고, 클리핑 범위 탐색(MSE 관측기)은 Triton 커널 하나로 모든 후보를 평가한다.
+summary: A compression tool for vLLM deployment (the de facto successor of AutoAWQ). Combines GPTQ, AWQ, SmoothQuant, SpinQuant/QuIP rotations, AutoRound and pruning with modifier recipes, and cuts the model with torch.fx into subgraphs of a 'sequential target' unit to run layer-wise calibration. The intermediate-activation cache uses CPU offload + pinned memory + a dedicated H2D stream and a background thread to upload the next batch ahead, and the clipping-range search (MSE observer) evaluates all candidates in one Triton kernel.
 speed_claims: []
 techniques:
   - id: awq-activation-aware-scale-search
     new: false
-    name: AWQ — 채널 스케일 s = x_mean^r / w_mean^(1-r) 를 r 격자(기본 20점)로 탐색, 각 후보마다 Q(W·s)/s 로 부모 모듈 출력을 재계산해 FP16 출력과의 MSE 최소 선택
+    name: AWQ - search the channel scale s = x_mean^r / w_mean^(1-r) over an r grid (default 20 points), recomputing the parent module output as Q(W·s)/s for each candidate and choosing the minimum MSE against the FP16 output
     category: quantization
     bottlenecks: [numerical-drift, wallclock-eval-cost]
     evidence:
@@ -25,13 +25,13 @@ techniques:
       loss = self._compute_loss(fp16_outputs, int_w_outputs)
     effect: null
     pitfalls:
-      - "duo_scaling 은 채널별 양자화일 때만, 'both' 는 격자 절반씩"
-      - "GQA 는 k/v 차원에 맞게 스케일 압축·확장 필요(_expand_scales_for_gqa)"
-      - "후보마다 관측기 통계를 지워야 이전 후보 범위가 섞이지 않음(delete_statistics)"
-    training_use: 저비트 가중치 배포 전, 활성 크기에 비례한 채널 보호 스케일을 실제 출력 오차로 고른다
+      - "duo_scaling only for per-channel quantization, 'both' splits the grid in half each"
+      - "GQA needs scale compression and expansion to fit the k/v dimension (_expand_scales_for_gqa)"
+      - "Observer statistics must be cleared per candidate so earlier candidates' ranges do not mix (delete_statistics)"
+    training_use: Before deploying low-bit weights, choose channel-protecting scales proportional to activation magnitude by actual output error
   - id: smoothquant-outlier-migration
     new: false
-    name: SmoothQuant 수정자(정규화→Linear 매핑 자동 추론, 동적 매핑)
+    name: SmoothQuant modifier (automatic inference of normalization->Linear mappings, dynamic mappings)
     category: quantization
     bottlenecks: [numerical-drift]
     evidence:
@@ -40,10 +40,10 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: SmoothQuant 원본과 같은 식을 모델 구조 자동 매핑으로
+    training_use: The same formula as the original SmoothQuant with automatic mapping by model structure
   - id: async-prefetch-offloaded-activations
     new: false
-    name: CPU 로 오프로드한 보정 중간값을 핀 메모리에 두고, 백그라운드 스레드 1개가 전용 H2D 스트림으로 다음 배치를 non_blocking 업로드 + 이벤트, 계산 스트림은 wait_event + record_stream
+    name: Keep calibration intermediates offloaded to the CPU in pinned memory, with one background thread uploading the next batch non_blocking on a dedicated H2D stream + event, and the compute stream using wait_event + record_stream
     category: async-pipelining
     bottlenecks: [pcie-transfer, gpu-idle, memory-capacity]
     evidence:
@@ -59,13 +59,13 @@ techniques:
           self._record_stream(current, compute_stream)
     effect: null
     pitfalls:
-      - "MPS 처럼 스레드 안전한 연산 제출이 안 되는 백엔드는 동기 경로로 폴백"
-      - "공유 텐서는 오프로드 사본을 한 번만 만들도록 onload→offload 맵 유지"
-      - "record_stream 이 없으면 계산 전에 프리페치 텐서가 해제될 수 있음"
-    training_use: GPU 에 다 안 올라가는 리플레이·보정 버퍼를 CPU 에 두고 다음 배치를 계산과 겹쳐 올려 GPU 유휴를 없앤다
+      - "Backends that cannot submit operations thread-safely, like MPS, fall back to the synchronous path"
+      - "Shared tensors keep an onload->offload map so the offloaded copy is made only once"
+      - "Without record_stream the prefetched tensor can be freed before compute"
+    training_use: Keep replay and calibration buffers that do not fit on the GPU in CPU memory and upload the next batch overlapped with compute to remove GPU idle
   - id: fx-subgraph-sequential-calibration
     new: false
-    name: torch.fx 로 모델을 추적해 '순차 대상' 모듈 경계로 부분그래프 분할, 부분그래프 하나씩 보정·압축하고 출력만 다음 부분그래프로 전달(추적 불가 코드는 AST 자동 래핑)
+    name: Trace the model with torch.fx and split into subgraphs at 'sequential target' module boundaries, calibrating and compressing one subgraph at a time and passing only the output to the next (untraceable code is auto-wrapped via AST)
     category: memory-saving
     bottlenecks: [memory-capacity, developer-time]
     evidence:
@@ -76,11 +76,11 @@ techniques:
     excerpt: null
     effect: null
     pitfalls:
-      - "부분그래프 안 OOM 은 handle_sequential_oom 으로 처리"
-    training_use: 모델 구조를 몰라도 그래프 추적으로 층 단위 스트리밍 보정·증류를 자동화
+      - "OOM inside a subgraph is handled with handle_sequential_oom"
+    training_use: Automate layer-wise streaming calibration and distillation by graph tracing without knowing the model structure
   - id: batched-candidate-grid-search-kernel
     new: false
-    name: 양자화 클리핑 축소율 후보 전부를 Triton 커널 하나에서 평가 — 작은 그룹은 프로그램당 여러 그룹 묶음(packed), 큰 그룹은 분할 후 축소 커널(split+reduce)
+    name: Evaluate all quantization clipping-shrink-ratio candidates in one Triton kernel - small groups packed several groups per program (packed), large groups split then reduced (split+reduce)
     category: kernel-fusion
     bottlenecks: [launch-overhead, wallclock-eval-cost]
     evidence:
@@ -98,11 +98,11 @@ techniques:
           _grid_search_observer_triton_split_reduce_kernel[(num_qparams,)](...)
     effect: null
     pitfalls:
-      - "Triton 경로는 patience(조기 중단) 없이 전체 격자 평가 — eager 경로와 탐색 횟수 다름"
-    training_use: 하이퍼파라미터·스케일 후보 평가 루프를 파이썬 반복 대신 후보 축을 커널 안으로
+      - "The Triton path evaluates the whole grid without patience (early stopping) - a different search count from the eager path"
+    training_use: Put the candidate axis inside the kernel instead of a Python loop for hyperparameter and scale-candidate evaluation loops
   - id: hadamard-rotation-incoherence
     new: false
-    name: SpinQuant·QuIP 회전 수정자(정규화 매핑 후 회전 흡수)
+    name: SpinQuant and QuIP rotation modifiers (rotations absorbed after normalization mapping)
     category: quantization
     bottlenecks: [numerical-drift]
     evidence:
@@ -111,14 +111,14 @@ techniques:
     excerpt: null
     effect: null
     pitfalls: []
-    training_use: 회전 기반 저비트화를 레시피 조합으로
+    training_use: Rotation-based low-bit quantization by recipe combination
 verification:
   - kind: unit
     path: tests/llmcompressor/modifiers/calibration/test_observers.py
-    desc: 관측기(min-max·MSE 격자 탐색) 결과 단위 테스트
+    desc: Unit tests of observer (min-max, MSE grid search) results
 benchmark_method: []
 anti_patterns:
-  - desc: "주석: 두 스레드가 기본 null 스트림을 쓰면 모든 연산이 직렬화되어 프리페치 겹침이 사라짐"
+  - desc: "Comment - if two threads use the default null stream, all operations serialize and the prefetch overlap disappears"
     evidence: src/llmcompressor/pipelines/cache.py
 notes:
-  - "casper-hansen/AutoAWQ 는 2025-05 보관, README 에서 llm-compressor 로 이관 안내(추정: 이 저장소가 AWQ 공식 후속)"
+  - "casper-hansen/AutoAWQ was archived in 2025-05 and the README points to llm-compressor (inferred: this repo is the official AWQ successor)"

@@ -1,13 +1,15 @@
-# 전체 최소제곱(TLSQ) 투영으로 잡음 편향 제거 (`tlsq-denoising`)
+# Remove noise bias via total least squares (TLSQ) projection (`tlsq-denoising`)
 
-- 분류: `problem-structure`
-- 병목: `numerical-drift`
-- 사용 저장소: 1개
+- Category: `problem-structure`
+- Bottleneck: `numerical-drift`
+- Repositories: 1
 
-## 사례
+Also known as: Remove noise bias with total least squares (TLSQ) projection
+
+## Cases
 
 ### [PyDMD/PyDMD](../../analyses/PyDMD__PyDMD.md)
 
-- 근거: [pydmd/utils.py · compute_tlsq](https://github.com/PyDMD/PyDMD/blob/024464ff667e4b0226f9ecbe933bc67f3fe21e81/pydmd/utils.py)
-- 학습에 쓰는 법: 잡음 많은 센서 궤적으로 시스템 식별할 때 X·Y 를 공통 부분공간에 투영해 고유값 편향을 줄인다.
+- Evidence: [pydmd/utils.py · compute_tlsq](https://github.com/PyDMD/PyDMD/blob/024464ff667e4b0226f9ecbe933bc67f3fe21e81/pydmd/utils.py)
+- Use in training: In system identification from noisy sensor trajectories, project X and Y onto a common subspace to reduce eigenvalue bias.
 

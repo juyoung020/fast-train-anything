@@ -4,12 +4,12 @@ commit: fde35c4632bbf8695f9cd8f784ad97155ff75bae
 analyzed: 2026-12-12
 domains: [llm-inference, gpu-kernels, quantization, distributed-training]
 relevance: core
-summary: 업계 표준 LLM 서빙 엔진. 블록 단위 KV 캐시(PagedAttention)와 블록 해시 접두사 캐시, 토큰 예산 기반 연속 배칭·청크 프리필, 배치 크기 버킷 CUDA Graph, Marlin int4 GEMM(LOP3 매직 역양자화·XOR 스위즐·cp.async 다단 파이프라인·stripe 분할), IPC 기반 커스텀 all-reduce 를 한 엔진에 묶었다.
+summary: The industry-standard LLM serving engine. Combines a block-wise KV cache (PagedAttention) and a block-hash prefix cache, token-budget continuous batching and chunked prefill, batch-size-bucket CUDA Graphs, Marlin int4 GEMM (LOP3 magic dequantization, XOR swizzle, cp.async multi-stage pipeline, stripe partitioning), and an IPC-based custom all-reduce in one engine.
 speed_claims: []
 techniques:
   - id: paged-kv-cache
     new: false
-    name: KV 캐시를 고정 크기 블록으로 쪼개고 블록 테이블로 간접 참조(PagedAttention)
+    name: Split the KV cache into fixed-size blocks and reference them indirectly through a block table (PagedAttention)
     category: kv-cache
     bottlenecks: [kv-cache-memory, memory-capacity]
     evidence:
@@ -25,12 +25,12 @@ techniques:
           one or more cached blocks of the pool.
     effect: null
     pitfalls:
-      - 블록 크기를 키우면 내부 단편화가 늘고, 줄이면 블록 테이블 간접 참조와 커널 루프 오버헤드가 늘어난다
-      - 커널이 블록 테이블을 읽으므로 연속 메모리 가정 커널(일반 SDPA)을 그대로 쓸 수 없다
-    training_use: RL 롤아웃에서 LLM 정책으로 대량 샘플링할 때(GRPO 등) 시퀀스마다 최대 길이만큼 KV 를 잡지 말고 블록 풀에서 필요한 만큼만 받아 배치 크기를 키운다
+      - Raising the block size increases internal fragmentation, and lowering it increases block-table indirection and kernel loop overhead
+      - The kernel reads the block table so kernels assuming contiguous memory (generic SDPA) cannot be used as is
+    training_use: When sampling in bulk with an LLM policy in RL rollouts (GRPO, etc.), do not reserve max-length KV per sequence but take only what is needed from a block pool to enlarge the batch
   - id: prefix-cache-block-hash
     new: false
-    name: 블록 내용+부모 블록 해시 체인으로 접두사 KV 재사용, 참조 수 0 블록은 LRU 퇴출 후보
+    name: Reuse prefix KV by a chain of block content + parent block hashes, with zero-refcount blocks as LRU eviction candidates
     category: kv-cache
     bottlenecks: [algorithmic-complexity, kv-cache-memory]
     evidence:
@@ -44,12 +44,12 @@ techniques:
               parent_block_hash = NONE_HASH
     effect: null
     pitfalls:
-      - xxhash 같은 비암호 해시를 쓰면 프로세스마다 NONE_HASH 시드가 무작위가 되어 인스턴스 간 공유가 깨진다(코드가 경고)
-      - 같은 내용 블록을 중복 제거하지 않는다(할당된 블록 id 가 바뀌지 않게 하려고)
-    training_use: 같은 프롬프트에서 여러 응답을 뽑는 GRPO·best-of-n 에서 프롬프트 KV 를 한 번만 계산한다
+      - Using a non-cryptographic hash such as xxhash makes the NONE_HASH seed random per process and breaks sharing across instances (the code warns)
+      - Blocks with the same content are not deduplicated (so that allocated block ids do not change)
+    training_use: In GRPO and best-of-n where several responses are drawn from the same prompt, compute the prompt KV only once
   - id: continuous-batching
     new: false
-    name: 반복(스텝) 단위 스케줄링 — 끝난 요청은 바로 빼고 새 요청을 다음 스텝에 끼움
+    name: Iteration-level (step) scheduling - finished requests are removed immediately and new requests are slotted into the next step
     category: scheduling-batching
     bottlenecks: [low-occupancy, tail-latency]
     evidence:
@@ -64,11 +64,11 @@ techniques:
       # num_tokens_with_spec.
     effect: null
     pitfalls:
-      - KV 블록이 모자라면 실행 중 요청을 선점(preempt)해야 하고, 선점된 요청의 진행 중 출력 처리가 복잡해진다
-    training_use: 길이가 제각각인 RL 롤아웃 생성에서 가장 긴 샘플을 기다리며 GPU 를 놀리지 않는다
+      - If KV blocks run short a running request must be preempted, and handling the in-progress output of a preempted request is complicated
+    training_use: In RL rollout generation with ragged lengths, do not idle the GPU waiting for the longest sample
   - id: chunked-prefill-token-budget
     new: false
-    name: 스텝마다 토큰 예산을 정하고 긴 프리필을 잘라 디코드와 한 배치에 섞음
+    name: Set a token budget each step and cut long prefills to mix them into one batch with decode
     category: scheduling-batching
     bottlenecks: [tail-latency, load-imbalance]
     evidence:
@@ -81,11 +81,11 @@ techniques:
           num_new_tokens = long_prefill_token_threshold
     effect: null
     pitfalls:
-      - 예산이 너무 작으면 프리필이 여러 스텝으로 쪼개져 첫 토큰 지연이 늘어난다
-    training_use: 긴 문맥 프롬프트가 들어와도 다른 샘플의 디코드가 멈추지 않게 스텝당 토큰 수를 고정한다
+      - If the budget is too small the prefill is split over several steps and time to first token grows
+    training_use: Fix tokens per step so other samples' decode does not stall even when a long-context prompt arrives
   - id: padded-shape-bucket-cudagraph
     new: false
-    name: 배치 크기를 미리 정한 버킷으로 패딩해 버킷별 CUDA Graph 재생(FULL/PIECEWISE)
+    name: Pad batch sizes to predefined buckets and replay a CUDA Graph per bucket (FULL/PIECEWISE)
     category: launch-sync
     bottlenecks: [launch-overhead, python-overhead]
     evidence:
@@ -100,12 +100,12 @@ techniques:
               batch_descriptor=batch_descriptor)
     effect: null
     pitfalls:
-      - 패딩 토큰 수를 CUDAGraphStat 로 따로 집계 — 버킷 간격이 넓으면 패딩 낭비가 커진다
-      - attention 처럼 형태가 자주 바뀌는 부분은 그래프에서 빼고(PIECEWISE) 나머지만 녹화
-    training_use: 디코드 스텝처럼 작은 커널이 수백 개인 루프는 배치 크기 버킷별 그래프로 런치 비용을 없앤다(RL 환경 스텝 루프에도 동일)
+      - Padding token counts are tallied separately with CUDAGraphStat - wide bucket gaps make padding waste large
+      - Parts whose shape changes often such as attention are left out of the graph (PIECEWISE) and only the rest is recorded
+    training_use: For loops with hundreds of small kernels such as decode steps, remove launch cost with per-batch-size-bucket graphs (the same for RL environment step loops)
   - id: lop3-magic-number-dequant
     new: false
-    name: int4/int8 → fp16/bf16 변환을 LOP3·PRMT 와 지수 비트 매직 넘버로 몇 개 명령에
+    name: Convert int4/int8 -> fp16/bf16 in a few instructions with LOP3, PRMT and exponent-bit magic numbers
     category: quantization
     bottlenecks: [instruction-throughput, memory-bandwidth]
     evidence:
@@ -121,12 +121,12 @@ techniques:
       frag_b[1] = __hfma2(hi, MUL, ADD);
     effect: null
     pitfalls:
-      - 대칭 영점(-8)을 SUB·ADD 상수에 접어 넣어야 추가 명령이 안 생긴다
-      - 가중치를 미리 인터리브 순서로 재배치(repack)해야 레지스터 하나에서 4개 값이 바로 나온다
-    training_use: 양자화 정책 추론(롤아웃)에서 역양자화가 메모리 대역폭을 갉아먹지 않게 정수→부동 변환을 비트 연산으로 한다
+      - The symmetric zero point (-8) must be folded into the SUB and ADD constants to avoid extra instructions
+      - Weights must be repacked in interleaved order in advance so 4 values come straight out of one register
+    training_use: In quantized policy inference (rollouts), do integer-to-float conversion with bit operations so dequantization does not eat memory bandwidth
   - id: offline-weight-repack
     new: false
-    name: 가중치를 커널 fragment·텐서코어 레지스터 순서로 미리 재배치해 저장
+    name: Store weights pre-rearranged in kernel-fragment and tensor-core register order
     category: memory-layout
     bottlenecks: [uncoalesced-access, instruction-throughput]
     evidence:
@@ -136,11 +136,11 @@ techniques:
         symbol: awq_marlin_repack
     effect: null
     pitfalls:
-      - 재배치 형식이 커널 타일 크기에 묶여서 타일을 바꾸면 체크포인트를 다시 변환해야 한다
-    training_use: 추론 전용 가중치는 로드 시 한 번 재배치해 매 스텝 셔플 비용을 없앤다
+      - The rearranged format is tied to the kernel tile size so changing tiles requires reconverting checkpoints
+    training_use: Rearrange inference-only weights once at load to remove per-step shuffle cost
   - id: smem-swizzle-bank-conflict
     new: false
-    name: 공유메모리 인덱스를 행 번호 XOR 로 섞어 16B 블록 읽기·쓰기 모두 뱅크 충돌 0
+    name: Scramble shared-memory indices by XOR with the row number so 16B block reads and writes both have 0 bank conflicts
     category: memory-layout
     bottlenecks: [memory-bandwidth, instruction-throughput]
     evidence:
@@ -155,11 +155,11 @@ techniques:
       // both transformed reads and writes.
     effect: null
     pitfalls:
-      - 루프가 완전히 언롤되어야 변환된 주소를 레지스터 배열로 미리 계산할 수 있다
-    training_use: 직접 쓰는 GEMM·어텐션 커널에서 ldmatrix 로 읽을 공유메모리 타일은 XOR 스위즐로 배치한다
+      - The loop must be fully unrolled for the transformed addresses to be precomputed into a register array
+    training_use: In hand-written GEMM and attention kernels, lay out shared-memory tiles read via ldmatrix with an XOR swizzle
   - id: multistage-async-copy-pipeline
     new: false
-    name: cp.async 로 전역→공유 다단(stages) 파이프라인, 레지스터 이중 버퍼와 겹치기
+    name: A multi-stage (stages) global->shared pipeline with cp.async, overlapped with a register double buffer
     category: async-pipelining
     bottlenecks: [memory-bandwidth, latency-bound]
     evidence:
@@ -177,12 +177,12 @@ techniques:
       matmul(k, pipe - (k >= b_sh_wr_iters - 2 ? 1 : 0));
     effect: null
     pitfalls:
-      - 레지스터 이중 버퍼 때문에 동시에 날아가는 적재는 stages-2 개뿐
-      - 파이프라인 길이를 짝수로 맞춰 다음 반복이 인덱스 0에서 시작하게 해야 모든 공유메모리 주소가 정적이 된다
-    training_use: 메모리 바운드 커널은 다음 타일 적재를 현재 타일 계산 뒤에 숨긴다
+      - Because of the register double buffer only stages-2 loads are in flight at once
+      - The pipeline length must be even so the next iteration starts at index 0 and all shared-memory addresses become static
+    training_use: Memory-bound kernels hide the next tile's load behind the current tile's compute
   - id: split-k-stream-k
     new: false
-    name: 출력 열을 SM 수에 맞춰 stripe 로 나누고 k 축이 갈라진 곳만 전역 락으로 순차 축약(stream-K 류)
+    name: Split output columns into stripes to fit the SM count and sequentially reduce only where the k axis splits via a global lock (stream-K style)
     category: kernel-structure
     bottlenecks: [load-imbalance, low-occupancy]
     evidence:
@@ -196,12 +196,12 @@ techniques:
       //   1 2 4
     effect: null
     pitfalls:
-      - 블록 간 축약은 fence.acq_rel.gpu + 락 카운터로 순서를 보장해야 한다
-      - fp16 전역 축약은 정밀도 손실 — use_fp32_reduce 옵션 제공
-    training_use: 배치 1 디코드처럼 M 이 작고 N·K 가 큰 GEMM 은 타일 수가 SM 수보다 적어 k 분할로 SM 을 채운다
+      - Cross-block reduction must guarantee ordering with fence.acq_rel.gpu + a lock counter
+      - An fp16 global reduction loses precision - the use_fp32_reduce option is provided
+    training_use: GEMMs with small M and large N and K such as batch-1 decode have fewer tiles than SMs, so split k to fill the SMs
   - id: custom-allreduce-p2p
     new: false
-    name: NVLink P2P IPC 버퍼로 작은 메시지는 1단(one-shot), 큰 메시지는 2단(reduce-scatter+all-gather) all-reduce
+    name: With NVLink P2P IPC buffers, one-shot for small messages and two-stage (reduce-scatter+all-gather) all-reduce for large messages
     category: multi-device
     bottlenecks: [communication, launch-overhead]
     evidence:
@@ -213,12 +213,12 @@ techniques:
                (world_size_ <= 8 && bytes < 256 * 1024)) { ...1stage }
     effect: null
     pitfalls:
-      - CUDA Graph 안에서는 피어 포인터를 캡처 시점에 모르므로 rank data 슬롯을 늘려 두고 캡처 뒤 IPC 핸들을 교환해 채운다
-      - 2단계에서 같은 tid 가 같은 원소를 모아야 장치 간 가시성이 보장된다
-    training_use: 텐서 병렬 추론·학습에서 수십~수백 KB 활성 all-reduce 는 NCCL 대신 P2P 단일 커널이 지연이 짧다
+      - Inside a CUDA Graph the peer pointers are unknown at capture time so rank data slots are enlarged and filled by exchanging IPC handles after capture
+      - In stage 2 the same tid must gather the same elements to guarantee cross-device visibility
+    training_use: For all-reduce of tens to hundreds of KB of activations in tensor-parallel inference and training, a P2P single kernel has shorter latency than NCCL
   - id: deterministic-reduction
     new: false
-    name: 축약 순서를 모든 rank·배치에서 고정해 비트 동일 결과 보장
+    name: Fix the reduction order across all ranks and batches to guarantee bit-identical results
     category: verification
     bottlenecks: [correctness-risk, numerical-drift]
     evidence:
@@ -231,11 +231,11 @@ techniques:
       // for all ranks, ensuring bitwise identical results
     effect: null
     pitfalls:
-      - 순서 고정은 일부 성능을 포기한다(주소 회전으로 링크 부하 분산을 못 함)
-    training_use: RL 에서 추론 엔진 로그확률과 학습기 로그확률이 어긋나는 문제(off-policy 오차)를 줄이려면 배치 불변·결정적 커널을 쓴다
+      - Fixing the order gives up some performance (cannot balance link load by address rotation)
+    training_use: To reduce the mismatch between inference-engine and trainer log-probabilities (off-policy error) in RL, use batch-invariant deterministic kernels
   - id: speculative-rejection-sampling
     new: false
-    name: 초안 토큰을 목표 모델 한 번으로 검증하고 확률비 u<p/q 로 수락, 거절 시 잔여 분포에서 재표본
+    name: Verify draft tokens with one target-model pass and accept by probability ratio u<p/q, resampling from the residual distribution on rejection
     category: speculative-decoding
     bottlenecks: [latency-bound, memory-bandwidth, postprocessing-cost]
     evidence:
@@ -249,11 +249,11 @@ techniques:
       accepted = target_argmax == draft_sampled
     effect: null
     pitfalls:
-      - 탐욕(greedy) 모드는 argmax 일치로, 표본 모드는 확률비로 판정해야 출력 분포가 목표 모델과 같다
-    training_use: 롤아웃 생성 지연이 학습 병목이면 작은 초안 모델로 여러 토큰을 미리 뽑고 정책으로 한 번에 검증한다(분포 보존)
+      - Greedy mode must judge by argmax match and sampling mode by probability ratio for the output distribution to equal the target model's
+    training_use: If rollout-generation latency is the training bottleneck, draw several tokens ahead with a small draft model and verify them with the policy at once (distribution preserved)
   - id: async-output-copy-stream
     new: false
-    name: 출력 GPU→CPU 복사를 별도 스트림·고정 메모리 non_blocking 으로, 이벤트로 준비 확인
+    name: Copy output GPU->CPU on a separate stream with pinned memory non_blocking, confirming readiness with events
     category: launch-sync
     bottlenecks: [host-sync, pcie-transfer, gpu-idle, postprocessing-cost]
     evidence:
@@ -266,11 +266,11 @@ techniques:
           self.copy_event.record(copy_stream)
     effect: null
     pitfalls:
-      - 주 스트림에서 계산된 값만 복사 스트림이 옮기도록 wait_stream 순서를 지켜야 한다
-    training_use: 스케줄러가 다음 스텝을 준비하는 동안 이전 스텝 결과 복사를 숨긴다(롤아웃 결과 회수도 같다)
+      - The wait_stream order must be kept so the copy stream moves only values computed on the main stream
+    training_use: Hide the previous step's result copy while the scheduler prepares the next step (the same for retrieving rollout results)
   - id: vectorized-128bit-loads
     new: false
-    name: 정렬 안 맞는 앞부분만 스칼라로 처리하고 나머지는 128비트 벡터 적재
+    name: Handle only the misaligned head part in scalar and load the rest as 128-bit vectors
     category: memory-layout
     bottlenecks: [memory-bandwidth, instruction-throughput]
     evidence:
@@ -285,20 +285,20 @@ techniques:
       variance = BlockReduce(reduceStore).Reduce(variance, CubAddOp{}, blockDim.x);
     effect: null
     pitfalls:
-      - 누적은 fp32 로(입력이 bf16 이어도) — 아니면 분산 계산이 무너진다
-    training_use: 정규화·활성 같은 원소별 커널은 벡터 적재와 fp32 누적, CUB 블록 축약으로 쓴다
+      - Accumulate in fp32 (even if the input is bf16) - otherwise variance computation collapses
+    training_use: Write elementwise kernels such as normalization and activation with vector loads, fp32 accumulation and CUB block reduction
 verification:
   - kind: unit
     path: tests/v1/cudagraph/test_cudagraph_dispatch.py
-    desc: CUDA Graph 버킷 디스패치가 올바른 엔트리를 고르는지 단위 테스트
+    desc: Unit test that CUDA Graph bucket dispatch picks the right entry
   - kind: bit-determinism
     path: benchmarks/benchmark_batch_invariance.py
-    desc: 배치 구성이 달라도 같은 요청 출력이 비트 동일한지 확인
+    desc: Check that the same request's output is bit-identical even if the batch composition differs
 benchmark_method:
-  - benchmarks/benchmark_serving.py 로 요청률·동시성 고정 후 TTFT·TPOT·처리량 측정, benchmark_throughput.py 로 오프라인 처리량
-  - CUDAGraphLogging 이 버킷별 패딩 전후 토큰 수를 표로 남겨 패딩 낭비를 측정
+  - Measure TTFT, TPOT and throughput with benchmarks/benchmark_serving.py at a fixed request rate and concurrency, and offline throughput with benchmark_throughput.py
+  - CUDAGraphLogging leaves per-bucket token counts before and after padding as a table to measure padding waste
 anti_patterns:
-  - desc: 버킷 간격이 넓은 CUDA Graph 캡처 크기는 패딩 토큰 낭비를 만든다(코드가 unpadded/padded 를 따로 집계하는 이유)
+  - desc: A CUDA Graph capture size with wide bucket gaps creates padding-token waste (why the code tallies unpadded/padded separately)
     evidence: vllm/compilation/cuda_graph.py
 notes:
-  - 이 커밋의 vllm 은 v1 엔진만 있고 attention 커널은 대부분 FlashAttention·FlashInfer·자체 Triton 백엔드로 위임한다. 레지스터 수준 요령은 Marlin 과 all-reduce 에 집중되어 있다.
+  - The vllm at this commit has only the v1 engine and most attention kernels are delegated to FlashAttention, FlashInfer and own Triton backends. Register-level tricks are concentrated in Marlin and all-reduce.

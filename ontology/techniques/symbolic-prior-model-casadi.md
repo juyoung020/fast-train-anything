@@ -1,16 +1,16 @@
-# CasADi 기호 모델에서 연속·이산 동역학, 야코비안, 비용 헤시안을 함수로 생성 (`symbolic-prior-model-casadi`)
+# Generate continuous/discrete dynamics, Jacobians, and cost Hessians as functions from a CasADi symbolic model (`symbolic-prior-model-casadi`)
 
-- 분류: `codegen`
-- 병목: `developer-time`, `wallclock-eval-cost`
-- 사용 저장소: 1개
+- Category: `codegen`
+- Bottleneck: `developer-time`, `wallclock-eval-cost`
+- Repositories: 1
 
-## 사례
+## Cases
 
 ### [learnsyslab/safe-control-gym](../../analyses/learnsyslab__safe-control-gym.md)
 
-- 근거: [safe_control_gym/math_and_models/symbolic_systems.py · SymbolicModel.setup_model / setup_linearization](https://github.com/learnsyslab/safe-control-gym/blob/6b5391d014f36fdfa0f9d22d92c77387e5274308/safe_control_gym/math_and_models/symbolic_systems.py)
-- 학습에 쓰는 법: 환경 동역학의 기호 사본으로 MPC 교사·안전 필터·모델기반 RL 의 기울기를 정확·저렴하게 얻는다.
-- 함정: PyBullet 실제 물리와 기호 모델이 다름(모델 오차가 벤치마크 의도의 일부)
+- Evidence: [safe_control_gym/math_and_models/symbolic_systems.py · SymbolicModel.setup_model / setup_linearization](https://github.com/learnsyslab/safe-control-gym/blob/6b5391d014f36fdfa0f9d22d92c77387e5274308/safe_control_gym/math_and_models/symbolic_systems.py)
+- Use in training: Use a symbolic copy of env dynamics to get exact, cheap gradients for MPC teachers, safety filters, and model-based RL.
+- Pitfalls: PyBullet physics differs from the symbolic model (model error is part of the benchmark's intent)
 
 ```
 self.fc_func = cs.Function('fc', [self.x_sym, self.u_sym], [self.x_dot], ['x', 'u'], ['f'])

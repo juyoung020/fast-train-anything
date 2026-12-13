@@ -4,21 +4,21 @@ commit: f5189dbd2d16208d120fd484be866fd0ca9ea383
 analyzed: 2026-12-12
 domains: [flight-dynamics, drone]
 relevance: none
-summary: 바이너리만 배포하는 독점 UAV 시뮬레이터. 6자유도 비행역학과 'up to 10x real-time'을 주장하고, 기체는 JSBSim XML 로 정의하며 gRPC API 를 낸다.
+summary: Proprietary UAV simulator distributed as binaries only. Claims 6-DOF flight dynamics and 'up to 10x real-time', defines airframes with JSBSim XML and exposes a gRPC API.
 speed_claims:
   - quote: "6-DOF flight dynamics, up to 10x real-time"
     source: README.md
     hardware: null
     precision: unknown
-    scale: "기체 1대 (추정)"
-    step_definition: "실시간 대비 시뮬 시간 배율"
+    scale: "1 aircraft (inferred)"
+    step_definition: "Sim-time multiple relative to real time"
     value: 10
     unit: x-realtime
     normalized: null
-    caveats: ["바이너리만 있어 검증 불가"]
+    caveats: ["Cannot be verified since only binaries exist"]
 techniques: []
 verification: []
 benchmark_method: []
 anti_patterns: []
 notes:
-  - "none 이유: 소스가 없어 기법 근거(경로+심볼)를 만들 수 없음 — 'up to 10x real-time' 주장만 README 에 있음"
+  - "Reason for none: no source, so technique evidence (path + symbol) cannot be created - only the 'up to 10x real-time' claim exists in the README"

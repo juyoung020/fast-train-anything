@@ -1,17 +1,19 @@
-# 손실 순방향 커널에서 로짓 버퍼 자리에 기울기를 제자리로 써 두고, 역전파는 grad_output 스칼라 곱만(1.0 이면 생략) (`grad-in-forward-inplace`)
+# Loss forward kernel writes gradients in place over the logit buffer; backward only scales by grad_output (skipped if 1.0) (`grad-in-forward-inplace`)
 
-- 분류: `memory-saving`
-- 병목: `activation-memory`, `launch-overhead`, `memory-roundtrip`
-- 사용 저장소: 1개
+- Category: `memory-saving`
+- Bottleneck: `activation-memory`, `launch-overhead`, `memory-roundtrip`
+- Repositories: 1
 
-## 사례
+Also known as: Loss forward kernel writes gradients in place into the logits buffer; backward only multiplies by the grad_output scalar (skipped if 1.0)
+
+## Cases
 
 ### [linkedin/Liger-Kernel](../../analyses/linkedin__Liger-Kernel.md)
 
-- 근거: [src/liger_kernel/ops/cross_entropy.py · liger_cross_entropy_kernel (X 를 기울기 저장소로 재사용)](https://github.com/linkedin/Liger-Kernel/blob/48edc7003b9abffa75bae2fd1e595ac16971d1f0/src/liger_kernel/ops/cross_entropy.py), [src/liger_kernel/ops/fused_linear_cross_entropy.py · fused_linear_cross_entropy_backward](https://github.com/linkedin/Liger-Kernel/blob/48edc7003b9abffa75bae2fd1e595ac16971d1f0/src/liger_kernel/ops/fused_linear_cross_entropy.py)
-- 학습에 쓰는 법: 마지막 손실층은 순방향에서 기울기를 바로 계산해 활성화 저장과 역전파 커널을 없앤다
-- 함정: 호출자 소유 로짓을 덮어씀 — 기울기가 필요 없을 때는 X 보존 분기(HAS_GRADIENTS)
-- 함정: torch.equal 은 호스트 동기화를 일으킴(추정:)
+- Evidence: [src/liger_kernel/ops/cross_entropy.py · liger_cross_entropy_kernel (reuses X as gradient storage)](https://github.com/linkedin/Liger-Kernel/blob/48edc7003b9abffa75bae2fd1e595ac16971d1f0/src/liger_kernel/ops/cross_entropy.py), [src/liger_kernel/ops/fused_linear_cross_entropy.py · fused_linear_cross_entropy_backward](https://github.com/linkedin/Liger-Kernel/blob/48edc7003b9abffa75bae2fd1e595ac16971d1f0/src/liger_kernel/ops/fused_linear_cross_entropy.py)
+- Use in training: Compute gradients of the final loss layer directly in forward to eliminate saved activations and the backward kernel
+- Pitfalls: Overwrites caller-owned logits — branch preserving X when gradients are not needed (HAS_GRADIENTS)
+- Pitfalls: torch.equal triggers a host sync (estimate)
 
 ```
 # The forward pass reuses X as gradient storage.

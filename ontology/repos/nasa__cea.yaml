@@ -4,12 +4,12 @@ commit: 62ecfcc64ce9b87461417c42b0aef437a77864eb
 analyzed: 2026-12-12
 domains: [propulsion-thermo, rocketry, math-optimization]
 relevance: core
-summary: 자유에너지 최소화 기반 화학평형·로켓·충격파·폭굉을 계산하는 NASA CEA 현대화 Fortran 2008/C/Cython 라이브러리로, 원소 공간 축소 뉴턴, 로그 공간 감쇠, 매끄러운 시그모이드 게이트 암시적 미분, 다중 우변 단일 분해, 사전 컴파일 이진 DB와 웜스타트 시드 롤백을 제공한다.
+summary: Modernized NASA CEA Fortran 2008/C/Cython library computing chemical equilibrium, rocket, shock and detonation problems by free-energy minimization, providing element-space-reduced Newton, log-space damping, smooth sigmoid-gate implicit differentiation, a single factorization for multiple right-hand sides, a precompiled binary DB, and warm-start seed rollback.
 speed_claims: []
 techniques:
   - id: reduced-element-space-newton
     new: false
-    name: "기체 화학종 변수를 해석적으로 소거해 뉴턴 선형계 크기를 화학종 수(수백~2000+)에서 원소·활성 응축상 수(수~십수 개)로 축소하고 사전 할당 행렬 버퍼를 인플레이스 재사용"
+    name: "Analytically eliminate gas-species variables to shrink the Newton linear system from the species count (hundreds to 2000+) to the element plus active condensed-phase count (a few to a dozen), reusing preallocated matrix buffers in place"
     category: problem-structure
     bottlenecks: [algorithmic-complexity, memory-capacity]
     evidence:
@@ -25,11 +25,11 @@ techniques:
               G(r, c) = dot_product(tmp, A_g(:, j))
     effect: null
     pitfalls:
-      - "응축상 활성 집합 변경이나 미량 원소 소멸로 축소 행렬이 특이해질 수 있으므로 correct_singular에서 원소 축소·복원 로직이 필수임"
-    training_use: 다종 화학반응·열역학 평형 시뮬레이션이나 CFD 결합 연소 모델에서 O(N_species^3) 대신 O(N_elem^3) 비용으로 평형 조성을 푼다.
+      - "A change of the condensed-phase active set or the vanishing of a trace element can make the reduced matrix singular, so the element reduction and restoration logic in correct_singular is essential"
+    training_use: In multi-species chemical-reaction and thermodynamic-equilibrium simulations or CFD-coupled combustion models, solve the equilibrium composition at O(N_elem^3) instead of O(N_species^3).
   - id: warm-start-seed-rollback
     new: false
-    name: "EqSolution 워크스페이스와 마지막 수렴 시드(온도·몰수·활성 응축상)를 스윕 간 재사용하고 비수렴 시 안전 시드로 자동 롤백"
+    name: "Reuse the EqSolution workspace and the last converged seed (temperature, moles, active condensed phases) across sweeps, automatically rolling back to a safe seed on non-convergence"
     category: warm-start-continuation
     bottlenecks: [iteration-count, wallclock-eval-cost]
     evidence:
@@ -47,11 +47,11 @@ techniques:
       call EqSolution_reset_iteration_state(soln)
     effect: null
     pitfalls:
-      - "이전 풀이의 임시 뉴턴 스텝 상태(pi_prev, j_switch, tsize)를 초기화하지 않으면 재사용 시 수렴 실패를 유발하므로 reset_iteration_state가 필수임"
-    training_use: 노즐 팽창 스테이션, 연소 압력/당량비 테이블 생성, 시뮬레이션 연속 스텝에서 직전 평형해를 초기값으로 재사용해 뉴턴 반복 횟수와 할당을 줄인다.
+      - "Not resetting the temporary Newton step state of the previous solve (pi_prev, j_switch, tsize) causes convergence failure on reuse, so reset_iteration_state is essential"
+    training_use: In nozzle expansion stations, combustion pressure/equivalence-ratio table generation and consecutive simulation steps, reuse the previous equilibrium solution as the initial value to cut Newton iterations and allocations.
   - id: smooth-log-concentration-gating
     new: false
-    name: "미량 화학종 하드 절단을 오버플로 없는 시그모이드 게이트와 해석적 로그 극한 미분으로 대체해 미분 가능한 평형 해석 지원"
+    name: "Replace hard truncation of trace species with an overflow-free sigmoid gate and analytic log-limit derivatives to support differentiable equilibrium analysis"
     category: differentiation
     bottlenecks: [ill-conditioning, correctness-risk]
     evidence:
@@ -66,11 +66,11 @@ techniques:
       dln_nj_eff_dln_nj = 1.0d0 + (1.0d0 - gate)/width
     effect: null
     pitfalls:
-      - "기본값 smooth_truncation=.false.에서는 기존 하드 절단을 사용하며, 게이트 폭(truncation_width)이 너무 크면 미량종 기여가 왜곡되고 너무 작으면 기울기가 급격해짐"
-    training_use: 열화학 평형 솔버를 기울기 기반 설계 최적화·미분 가능 물리 시뮬레이터에 결합할 때 미량종 절단 지점의 비미분성과 언더플로 NaN을 제거한다.
+      - "With the default smooth_truncation=.false. the existing hard truncation is used, and if the gate width (truncation_width) is too large the trace-species contribution is distorted while too small makes the gradient steep"
+    training_use: When coupling a thermochemical equilibrium solver to gradient-based design optimization and differentiable physics simulators, remove the non-differentiability and underflow NaNs at the trace-species truncation point.
   - id: factor-apply-split
     new: false
-    name: "평형 잔차 야코비안 J를 스케일 부분 피벗팅으로 1회 분해해 모든 입력 방향(상태·반응물 질량비)의 암시적 전미분 J*du/dx=-Rx를 일괄 풀이"
+    name: "Factorize the equilibrium-residual Jacobian J once with scaled partial pivoting and solve the implicit total derivatives J*du/dx=-Rx for all input directions (state, reactant mass ratios) in bulk"
     category: linear-algebra
     bottlenecks: [algorithmic-complexity, wallclock-eval-cost]
     evidence:
@@ -84,11 +84,11 @@ techniques:
       call solve_multiple_rhs(self%J, -self%Rx, self%dudx, ierr)
     effect: null
     pitfalls:
-      - "수렴하지 않은 평형 상태에서 계산한 암시적 미분은 부정확하므로 check_closure_defect(||J*du/dx + Rx||) 검증이 권장됨"
-    training_use: 다수 입력 파라미터에 대한 평형 물성 기울기를 유한차분(매 방향 재풀이) 대신 단일 선형 분해로 정확하고 빠르게 구한다.
+      - "Implicit derivatives computed at a non-converged equilibrium state are inaccurate, so verification with check_closure_defect(||J*du/dx + Rx||) is recommended"
+    training_use: Get equilibrium-property gradients over many input parameters accurately and quickly with one linear factorization instead of finite differences (re-solving per direction).
   - id: log-space-damped-newton
     new: false
-    name: "몰수·온도를 로그 공간에서 갱신하고 주성분·미량종 변동 상한으로 해석적 감쇠 계수 lambda를 산출해 선탐색 재평가 없이 양수성 보장"
+    name: "Update moles and temperature in log space and compute an analytic damping factor lambda from caps on principal-species and trace-species changes, guaranteeing positivity without line-search re-evaluation"
     category: convergence-control
     bottlenecks: [iteration-count, ill-conditioning]
     evidence:
@@ -100,11 +100,11 @@ techniques:
       lambda = min(1.0d0, lambda1, lambda2)
     effect: null
     pitfalls:
-      - "감쇠 계수가 지나치게 보수적이면 해에서 먼 초기 구간에서 수렴 반복이 늘 수 있음"
-    training_use: 양수 제약이 있는 농도·온도·압력 비선형 평형 풀이에서 추가 잔차 평가(백트래킹) 없이 발산과 음수 농도를 막는다.
+      - "An overly conservative damping factor can increase convergence iterations in the initial region far from the solution"
+    training_use: In nonlinear equilibrium solves of concentrations, temperature and pressure with positivity constraints, prevent divergence and negative concentrations without extra residual evaluations (backtracking).
   - id: horner-elemental-thermo-fit
     new: false
-    name: "9계수 NASA 열역학 다항식과 도함수를 공유 logT 인자를 받는 Fortran elemental Horner 형식으로 작성해 거듭제곱 호출 제거 및 벡터화 유도"
+    name: "Write the 9-coefficient NASA thermodynamic polynomials and their derivatives as Fortran elemental Horner forms taking a shared logT argument, eliminating power calls and inducing vectorization"
     category: vectorization
     bottlenecks: [instruction-throughput, wallclock-eval-cost]
     evidence:
@@ -122,11 +122,11 @@ techniques:
           h = h/T + self%a2*logT
     effect: null
     pitfalls:
-      - "호출자(mixture_calc_thermo)가 물성별로 구간 탐색과 log(T)를 중복 호출하면 elemental Horner의 이점이 일부 상쇄됨"
-    training_use: 고빈도 물성·상태방정식 다항식 평가에서 pow() 호출을 FMA 친화적 Horner 곱셈-덧셈 연쇄로 대체해 CPU/GPU 처리량을 높인다.
+      - "If the caller (mixture_calc_thermo) duplicates the interval search and log(T) per property, part of the benefit of the elemental Horner is offset"
+    training_use: In high-frequency evaluation of property and equation-of-state polynomials, replace pow() calls with FMA-friendly Horner multiply-add chains to raise CPU/GPU throughput.
   - id: precompiled-binary-thermo-db
     new: false
-    name: "2000종 이상의 ASCII 열역학·수송 물성 입력(thermo.inp, trans.inp)을 빌드 시 unformatted 이진 DB(thermo.lib, trans.lib)로 사전 컴파일"
+    name: "Precompile the 2000+ species ASCII thermodynamic and transport property inputs (thermo.inp, trans.inp) into unformatted binary DBs (thermo.lib, trans.lib) at build time"
     category: preprocessing-reduction
     bottlenecks: [preprocessing-cost, serialization]
     evidence:
@@ -139,23 +139,23 @@ techniques:
       call utherm(ioinp, ioout, iosch, iothm, ok)
     effect: null
     pitfalls:
-      - "Fortran unformatted 이진 파일은 컴파일러·엔디안 간 이식성이 떨어지므로 배포 휠·플랫폼 빌드 시 대상 환경에 맞춰 생성해야 함"
-    training_use: 대규모 물성·화학종 테이블을 사용하는 시뮬레이터 초기화에서 반복적인 텍스트 파싱 전처리 비용을 제거한다.
+      - "Fortran unformatted binary files are poorly portable across compilers and endianness, so they must be generated to match the target environment when building distribution wheels and platform builds"
+    training_use: Remove the repeated text-parsing preprocessing cost from simulator initialization that uses large property and species tables.
 verification:
   - kind: reference-parity
     path: source/bind/python/tests/test_rp1311_samples.py
-    desc: NASA RP-1311 표준 예제(평형·로켓·충격파·폭굉) 출력값과 rel=1e-5 허용오차 회귀 검증
+    desc: Regression check of NASA RP-1311 standard examples (equilibrium, rocket, shock, detonation) output values with rel=1e-5 tolerance
   - kind: unit
     path: source/bind/python/tests/test_reuse_solution.py
-    desc: EqSolution을 연속 재사용해 푼 결과가 새 EqSolution으로 푼 결과와 rtol=1e-6 이내 일치함을 검증
+    desc: Verifies that results from continually reusing EqSolution agree within rtol=1e-6 with results from a fresh EqSolution
   - kind: unit
     path: source/equilibrium.f90
-    desc: EqDerivatives_check_closure_defect(||J*du/dx + Rx||) 및 EqDerivatives_compute_fd 유한차분 대조 루틴 내장
+    desc: Built-in routines EqDerivatives_check_closure_defect(||J*du/dx + Rx||) and an EqDerivatives_compute_fd finite-difference comparison
 benchmark_method: []
 anti_patterns:
-  - desc: "mixture_calc_thermo에서 화학종마다 calc_cp, calc_cv, calc_enthalpy, calc_entropy, calc_energy를 5번 개별 호출해 온도 구간 선형 탐색을 5회 중복하고, calc_cv가 calc_cp를, calc_energy가 calc_enthalpy를 다시 평가함(코드 내 TODO로도 명시됨)"
+  - desc: "mixture_calc_thermo calls calc_cp, calc_cv, calc_enthalpy, calc_entropy and calc_energy separately five times per species, repeating the linear temperature-interval search 5 times, with calc_cv re-evaluating calc_cp and calc_energy re-evaluating calc_enthalpy (also stated as a TODO in the code)"
     evidence: source/mixture.f90
-  - desc: "Fortran 열 우선(column-major) 배열에 대해 gauss와 solve_multiple_rhs가 행 방향 슬라이스(LU(i, k+1:nrow), G(i, j) 내부 j 루프)로 소거해 스트라이드 메모리 접근이 발생하며 BLAS/LAPACK 대신 자체 루프를 사용함"
+  - desc: "On Fortran column-major arrays, gauss and solve_multiple_rhs eliminate with row-direction slices (LU(i, k+1:nrow), the inner j loop of G(i, j)), causing strided memory access, and use their own loops instead of BLAS/LAPACK"
     evidence: source/equilibrium.f90
 notes:
-  - "Fortran 2008 핵심 코어를 iso_c_binding C API(source/bind/c/bindc.F90)와 Cython(source/bind/python/CEA.pyx)으로 감싸 Python·C·MATLAB·Excel에서 동일 네이티브 솔버를 직접 호출한다."
+  - "The Fortran 2008 core is wrapped with an iso_c_binding C API (source/bind/c/bindc.F90) and Cython (source/bind/python/CEA.pyx) so the same native solver is called directly from Python, C, MATLAB and Excel."

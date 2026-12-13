@@ -1,28 +1,28 @@
-# Bruce-Lee-LY/cuda_hgemm — Ampere 텐서코어 HGEMM 단계별 (WMMA vs mma PTX)
+# Bruce-Lee-LY/cuda_hgemm — Ampere tensor-core HGEMM step by step (WMMA vs mma PTX)
 
-## 개요
-FP16 HGEMM을 WMMA API와 mma.sync PTX 두 갈래로, naive → base → 뱅크 충돌 제거(WMMA 패딩 / PTX 순열) → cp.async → pg2s(전역→smem 이중 버퍼) → ps2r(smem→레지스터 이중 버퍼) → stage2/3/4(다단)로 쌓는다. 256~16384 크기에서 cuBLAS 95% 이상을 주장(RTX 3090, A100, A6000). 단 FP16 누산.
+## Overview
+FP16 HGEMM along two branches, the WMMA API and mma.sync PTX, built up as naive → base → bank-conflict removal (WMMA padding / PTX permutation) → cp.async → pg2s (global→smem double buffer) → ps2r (smem→register double buffer) → stage2/3/4 (multistage). Claims over 95% of cuBLAS at sizes 256~16384 (RTX 3090, A100, A6000). FP16 accumulation, however.
 
-## 속도 주장
-| 주장 | 조건 |
+## Speed claims
+| Claim | Condition |
 |---|---|
-| cuBLAS 대비 95% 이상, 일부 크기 추월 | 256~16384, FP16 입출력·누산 |
+| 95% or more of cuBLAS, exceeds it at some sizes | 256~16384, FP16 input/output/accumulation |
 
-## 기법 (레지스터·메모리 계층 순)
-1. **multistage-async-copy-pipeline**: 스레드당 16B `cp.async.cg ... L2::128B` (L1 우회 + L2 128B 프리페치), K_STAGE=3 링, commit_group/wait_group.
-2. **smem-swizzle-bank-conflict**: smem 행 32 half(64B) 기준, 행 번호로 16B 청크 위치를 순열 → ldmatrix 8행 읽기가 다른 뱅크. WMMA판은 패딩.
-3. **tensor-core-mma-fragments**: `ldmatrix.x4.m8n8.b16` + `mma.sync.m16n8k16`. 블록 256x128, 워프 64x64, 워프당 4x8 mma 타일, 누산기 RC[4][8][2] (uint32 = half2).
-4. **register-double-buffer-ps2r**: RA/RB[reg_load_idx] 2단.
-5. **serpentine-mma-order**: `j_s = (i%2) ? (N-j-1) : j` — README의 "Right Left Right Left".
-6. **l2-tile-rasterization-swizzle**: grid(16, M/256, N/(128·16)), z 짝홀로 행 방향 뒤집기.
+## Techniques (in register/memory hierarchy order)
+1. **multistage-async-copy-pipeline**: 16B per thread `cp.async.cg ... L2::128B` (bypasses L1 + L2 128B prefetch), K_STAGE=3 ring, commit_group/wait_group.
+2. **smem-swizzle-bank-conflict**: with smem rows of 32 halves (64B), the 16B chunk position is permuted by row number, so ldmatrix 8-row reads hit different banks. The WMMA version uses padding.
+3. **tensor-core-mma-fragments**: `ldmatrix.x4.m8n8.b16` + `mma.sync.m16n8k16`. Block 256x128, warp 64x64, 4x8 mma tiles per warp, accumulator RC[4][8][2] (uint32 = half2).
+4. **register-double-buffer-ps2r**: two stages RA/RB[reg_load_idx].
+5. **serpentine-mma-order**: `j_s = (i%2) ? (N-j-1) : j`, the README's "Right Left Right Left".
+6. **l2-tile-rasterization-swizzle**: grid(16, M/256, N/(128·16)), row direction reversed on even/odd z.
 
-## 반면교사
-FP16 누산을 FP32 누산 cuBLAS와 비교. 학습용이면 `.f32` 누산판으로 다시 재야 한다.
+## Anti-patterns
+The FP16-accumulate kernel is compared against cuBLAS with FP32 accumulation. For training use it must be re-measured with the `.f32` accumulation version.
 
-## 학습에 쓰는 법
-Ampere 소비자 GPU(30xx·A6000)에서 BF16/FP16 정책망 GEMM을 직접 짤 때, Hopper 전용 TMA/wgmma 없이 갈 수 있는 상한 구조.
+## Use in training
+The upper-bound structure achievable without Hopper-only TMA/wgmma when writing BF16/FP16 policy-network GEMMs directly on Ampere consumer GPUs (30xx, A6000).
 
-## 출처
+## Sources
 - https://github.com/Bruce-Lee-LY/cuda_hgemm/blob/0d26c2e4415ab0d0af5a6bfae301275c608d46b4/src/mma/mma_async_stage3.cu
 - https://github.com/Bruce-Lee-LY/cuda_hgemm/blob/0d26c2e4415ab0d0af5a6bfae301275c608d46b4/src/common/ptx.h
 - https://github.com/Bruce-Lee-LY/cuda_hgemm/blob/0d26c2e4415ab0d0af5a6bfae301275c608d46b4/README.md
