@@ -1,5 +1,5 @@
 {
-  "description": "fast-train-anything hard invariants (R9, R11): block edits of the reference, the baseline, status.json, fta-core and generated files; workers keep working until their own L1 passes. No-ops outside a project with .tfa/, for roles other than worker/repair where noted, and before the binaries are installed. SessionStart installs prebuilt binaries if missing.",
+  "description": "training-fast-anything hard invariants (R9, R11): the reference, the baseline, status.json, fta-core and generated files change only through the flow; workers and repairs stop with code free of comments; a repair stops once its build and module L1 pass, while workers stop after writing every slot and the harness checks L1. Active only in a project with .tfa/ and once the binaries are installed; SessionStart installs prebuilt binaries if missing.",
   "hooks": {
     "SessionStart": [
       { "matcher": "startup", "hooks": [{ "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/session-start.sh\"", "timeout": 120 }] }

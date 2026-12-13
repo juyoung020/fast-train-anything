@@ -759,15 +759,16 @@ fn run_native(env: &Env, bin: &Path, in_dir: &Path, out_dir: &Path, flags_off: &
             break;
         }
         if t0.elapsed().as_secs_f64() > timeout {
-            let _ = ch.kill();
-            return Err(format!("`{s} --fta-verify` exceeded {timeout} s (FTA_VERIFY_TIMEOUT)"));
+            crate::util::kill_child(&mut ch);
+            return Err(format!("`{s} --fta-verify` exceeded {timeout} s (FTA_VERIFY_TIMEOUT); a kernel this long trips the WDDM TDR watchdog"));
         }
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     let o = ch.wait_with_output().map_err(|e| e.to_string())?;
     let mut tail = String::from_utf8_lossy(&o.stderr).to_string();
     if !o.status.success() {
-        tail = format!("exit {:?}: {}", o.status.code(), crate::util::clip(tail.trim(), 400));
+        let tdr = if crate::util::tdr(&tail) { "WDDM TDR: " } else { "" };
+        tail = format!("{tdr}exit {:?}: {}", o.status.code(), crate::util::clip(tail.trim(), 400));
     }
     Ok(tail)
 }
@@ -1530,7 +1531,18 @@ pub fn verify(env: &Env, a: &VerifyArgs, may_write_status: bool) -> Res<RunResul
     Ok(RunResult { report: rep, text: t.join("\n") })
 }
 
+pub fn shared_outputs(env: &Env, a: &VerifyArgs) -> Vec<String> {
+    let abs = |p: &Path| std::path::absolute(env.path(p)).unwrap_or(env.path(p));
+    [(&a.status, paths::STATUS), (&a.out, paths::VERIFY)].iter().filter(|(p, d)| abs(p) == abs(Path::new(d))).map(|(_, d)| d.to_string()).collect()
+}
+
 pub fn run(env: &Env, a: &VerifyArgs) -> Res<Outcome> {
+    if std::env::var("FTA_ROLE").is_ok_and(|r| r == "repair") {
+        let shared = shared_outputs(env, a);
+        if !shared.is_empty() {
+            return Ok(Outcome::fail(&format!("FTA_ROLE=repair would overwrite the project's {}", shared.join(" and ")), "run the verify command from your prompt (absolute --status/--out/--in-dir/--out-dir in your worktree)"));
+        }
+    }
     if a.determinism {
         return crate::determinism::run(env, a);
     }

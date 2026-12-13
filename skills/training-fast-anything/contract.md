@@ -1,8 +1,8 @@
 # contract.yaml — the planner's design, the workers' boundary
 
 Type: `harness/src/contract_types.rs` (`deny_unknown_fields` everywhere: a typo fails parsing).
-Full example: `harness/tests/fixtures/cartpole_ppo/contract.yaml`. Checked by `tfa contract check`,
-turned into code by `tfa native new` (generated files are never edited by hand: change the contract, regenerate).
+Field-by-field shape with an example: `contract-shape.md`. Checked by `tfa contract check`,
+turned into code by `tfa native new` (generated files change through the contract and regeneration).
 
 ## Sections
 

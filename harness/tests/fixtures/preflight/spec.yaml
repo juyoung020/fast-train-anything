@@ -1,0 +1,11 @@
+version: 1
+entry: [python, train.py]
+k: 1
+seeds: [0]
+env_per_step: 8
+problem_size: {n_env: 8}
+invariants:
+  - {name: ep_return, kind: per_episode}
+step_fns:
+  - {name: observe, where: "train.py:1", clock: env_step, calls: 1, calls_recorded: 1, inputs: [{name: state, shape: [n_env, obs], dtype: f64}], outputs: [{name: '0', shape: [n_env, obs], dtype: f64}]}
+  - {name: physics_step, where: "train.py:2", clock: env_step, calls: 1, calls_recorded: 1, inputs: [{name: state, shape: [n_env, obs], dtype: f64}], outputs: [{name: '0', shape: [n_env, obs], dtype: f64}]}

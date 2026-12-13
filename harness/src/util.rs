@@ -357,14 +357,74 @@ mod tests {
 
 pub struct GpuLock(Option<std::path::PathBuf>);
 
+pub const GPU_LOCK_MAX_S: u64 = 3600;
+pub const GPU_LOCK_OWNER: &str = "owner";
+
+pub fn pid_alive(pid: u32) -> bool {
+    if pid == std::process::id() {
+        return true;
+    }
+    if cfg!(windows) {
+        Command::new("tasklist").args(["/FI", &format!("PID eq {pid}"), "/NH", "/FO", "CSV"]).output()
+            .map(|o| String::from_utf8_lossy(&o.stdout).contains(&format!("\"{pid}\""))).unwrap_or(true)
+    } else {
+        Command::new("kill").args(["-0", &pid.to_string()]).stderr(Stdio::null()).status().map(|s| s.success()).unwrap_or(true)
+    }
+}
+
+pub fn lock_owner(p: &Path) -> Option<(u32, u64)> {
+    let t = std::fs::read_to_string(p.join(GPU_LOCK_OWNER)).ok()?;
+    let mut w = t.split_whitespace();
+    Some((w.next()?.parse().ok()?, w.next()?.parse().ok()?))
+}
+
+pub fn lock_stale(p: &Path, max_s: u64) -> Option<String> {
+    let age = |t: u64| now().saturating_sub(t);
+    match lock_owner(p) {
+        Some((pid, _)) if !pid_alive(pid) => Some(format!("holder pid {pid} is dead")),
+        Some((pid, t)) if age(t) > max_s => Some(format!("holder pid {pid} has held it {} s (> {max_s} s)", age(t))),
+        Some(_) => None,
+        None => {
+            let m = std::fs::metadata(p).and_then(|m| m.modified()).ok()?;
+            let secs = m.elapsed().map(|d| d.as_secs()).unwrap_or(0);
+            (secs > 10).then(|| format!("no owner recorded for {secs} s"))
+        }
+    }
+}
+
+pub fn break_stale_lock(p: &Path) -> Option<String> {
+    let max_s = std::env::var("FTA_GPU_LOCK_MAX_S").ok().and_then(|v| v.parse().ok()).unwrap_or(GPU_LOCK_MAX_S);
+    let why = lock_stale(p, max_s)?;
+    let _ = std::fs::remove_dir_all(p);
+    eprintln!("tfa: broke stale GPU lock {}: {why}", p.display());
+    Some(why)
+}
+
+pub fn take_lock(p: &Path) -> bool {
+    if std::fs::create_dir(p).is_err() {
+        return false;
+    }
+    let _ = std::fs::write(p.join(GPU_LOCK_OWNER), format!("{} {}", std::process::id(), now()));
+    true
+}
+
 pub fn gpu_lock() -> GpuLock {
     let Some(p) = std::env::var_os("FTA_GPU_LOCK").filter(|v| !v.is_empty()).map(std::path::PathBuf::from) else { return GpuLock(None) };
     if std::env::var_os("FTA_GPU_LOCK_HELD").is_some() {
         return GpuLock(None);
     }
+    if let Some(d) = p.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
     loop {
-        if std::fs::create_dir(&p).is_ok() {
+        if take_lock(&p) {
             return GpuLock(Some(p));
+        }
+        if lock_owner(&p).is_some_and(|(pid, _)| pid == std::process::id()) {
+            return GpuLock(None);
+        }
+        if break_stale_lock(&p).is_some() {
+            continue;
         }
         std::thread::sleep(std::time::Duration::from_millis(500));
     }
@@ -373,7 +433,63 @@ pub fn gpu_lock() -> GpuLock {
 impl Drop for GpuLock {
     fn drop(&mut self) {
         if let Some(p) = &self.0 {
-            let _ = std::fs::remove_dir(p);
+            if lock_owner(p).is_none_or(|(pid, _)| pid == std::process::id()) {
+                let _ = std::fs::remove_dir_all(p);
+            }
         }
+    }
+}
+
+pub fn kill_child(ch: &mut std::process::Child) {
+    kill_tree(ch.id());
+    let _ = ch.kill();
+    let _ = ch.wait();
+}
+
+pub fn wait_timeout(ch: &mut std::process::Child, secs: f64) -> Option<std::process::ExitStatus> {
+    let t0 = std::time::Instant::now();
+    loop {
+        if let Ok(Some(s)) = ch.try_wait() {
+            return Some(s);
+        }
+        if t0.elapsed().as_secs_f64() > secs {
+            kill_child(ch);
+            return None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
+pub fn tdr(text: &str) -> bool {
+    let t = text.to_ascii_lowercase();
+    ["launch timed out", "cudaerrorlaunchtimeout", "cuda_error_launch_timeout", "display driver stopped responding"].iter().any(|k| t.contains(k))
+}
+
+#[cfg(test)]
+mod lock_tests {
+    use super::*;
+
+    #[test]
+    fn stale_lock_with_dead_pid_is_broken() {
+        let d = std::env::temp_dir().join(format!("fta-lock-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let p = d.join("gpu-lock");
+        assert!(take_lock(&p));
+        assert!(!take_lock(&p));
+        assert!(lock_stale(&p, GPU_LOCK_MAX_S).is_none());
+        std::fs::write(p.join(GPU_LOCK_OWNER), format!("{} {}", 4_000_000_000u32, now())).unwrap();
+        assert!(lock_stale(&p, GPU_LOCK_MAX_S).unwrap().contains("dead"));
+        assert!(break_stale_lock(&p).is_some());
+        assert!(take_lock(&p));
+        std::fs::write(p.join(GPU_LOCK_OWNER), format!("{} {}", std::process::id(), now() - 10)).unwrap();
+        assert!(lock_stale(&p, 5).unwrap().contains("held"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn tdr_text() {
+        assert!(tdr("CUDA error: the launch timed out and was terminated"));
+        assert!(!tdr("error: expected `;`"));
     }
 }

@@ -29,6 +29,24 @@ struct Job {
     round: usize,
 }
 
+#[derive(Debug, Clone)]
+struct Launch {
+    settings: Option<PathBuf>,
+    mcp: BTreeMap<String, PathBuf>,
+    refs: String,
+    root: PathBuf,
+    project: PathBuf,
+    archs: Option<String>,
+}
+
+pub const UNAVAILABLE: [&str; 5] = ["Claude AI usage limit reached", "You've hit your", "Invalid API key", "Credit balance is too low", "cannot start claude"];
+
+pub fn unavailable(log: &str, is_error: bool) -> Option<String> {
+    let first = log.trim_start().lines().next().unwrap_or("");
+    let hit = UNAVAILABLE.iter().any(|u| first.starts_with(u) || is_error && log.contains(u));
+    hit.then(|| crate::util::clip(log.trim(), 400))
+}
+
 struct Flow<'a> {
     env: &'a Env,
     a: &'a GoNativeArgs,
@@ -75,6 +93,9 @@ fn copy_into(from: &Path, to: &Path) -> Res<usize> {
 impl<'a> Flow<'a> {
     fn p(&self, s: &str) -> PathBuf {
         self.env.path(s)
+    }
+    fn abs(&self, s: &str) -> PathBuf {
+        std::path::absolute(self.p(s)).unwrap_or(self.p(s))
     }
     fn native(&self) -> PathBuf {
         self.p(paths::NATIVE)
@@ -150,23 +171,23 @@ impl<'a> Flow<'a> {
         let project = std::path::absolute(&self.env.project).unwrap_or(self.env.project.clone());
         let mut s = format!(
             "You are the {role} of a training-fast-anything native rebuild (no human in the loop: never ask questions, decide).\n\
-             Read your brief first: {}\nAlso: {} and {}.\n\
+             Read your brief first: {}\nAlso: {}, {} and {}.\n\
              Project (holds .tfa/ and native/): {}\nPlugin root (ontology, fta-core, skills): {}\n\
              `tfa` is on PATH. Paths in the brief like `../spec.md` are relative to the brief.\n",
             self.brief(role).display(),
             self.root.join("skills/training-fast-anything/interfaces.md").display(),
             self.root.join("skills/training-fast-anything/contract.md").display(),
+            self.root.join("skills/training-fast-anything/contract-shape.md").display(),
             project.display(),
             self.root.display()
         );
         if let Some(m) = module {
             if role != "repair" {
                 s.push_str(&format!("Your module: {m}. Work only in your current directory (your worktree of the native repo); edit only files your module owns.\n\
-                    Design once: write the code from the spec, the recorded truth and the bounds; do not build, run tests, run `tfa verify`, time or profile anything. \
-                    The harness builds, verifies and measures once at the end.\n"));
+                    Design once: write every slot from the spec, the recorded truth and the bounds; the harness builds and checks L1, verifies and measures.\n"));
             } else {
                 s.push_str(&format!("Your module: {m}. Work only in your current directory (your worktree of the native repo); edit only files your module owns.\n\
-                Check yourself with: tfa --project \"{}\" verify --layers L1 --fast --module {m} --run \"{w}/{}\" --in-dir \"{w}/verify_in\" --out-dir \"{w}/verify_out\" --status \"{w}/status.json\" --out \"{w}/verify.json\" (add --stage the first time; all paths absolute, because tfa resolves relative paths against the project, not this dir). GPU runs serialize themselves.\n",
+                Check yourself with exactly this command: tfa --project \"{}\" verify --layers L1 --fast --module {m} --run \"{w}/{}\" --in-dir \"{w}/verify_in\" --out-dir \"{w}/verify_out\" --status \"{w}/status.json\" --out \"{w}/verify.json\" (all paths absolute, because tfa resolves relative paths against the project, not this dir). GPU runs serialize themselves.\n",
                 project.display(), if cfg!(windows) { "run.cmd" } else { "run" }, w = std::path::absolute(self.wt(m)).unwrap_or(self.wt(m)).display()));
             }
         }
@@ -175,36 +196,61 @@ impl<'a> Flow<'a> {
         s
     }
 
+    fn mcp_config(&self, role: &str) -> Res<PathBuf> {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let project = std::path::absolute(&self.env.project).map_err(|e| e.to_string())?;
+        let s = json!({"mcpServers": {"tfa": {"command": exe.display().to_string(), "args": ["--project", project.display().to_string(), "mcp", "--role", role]}}});
+        let p = self.abs(&format!(".tfa/agents/mcp_{role}.json"));
+        crate::util::write_json(&p, &s)?;
+        Ok(p)
+    }
+
+    fn launch(&self) -> Res<Launch> {
+        let live = self.stub.is_none();
+        let sol: J = load(&self.p(paths::SOL)).unwrap_or(J::Null);
+        let mut mcp = BTreeMap::new();
+        if live {
+            for r in ["planner", "worker", "repair"] {
+                mcp.insert(r.to_string(), self.mcp_config(r)?);
+            }
+        }
+        Ok(Launch {
+            settings: if live { Some(self.settings()?) } else { None },
+            mcp,
+            refs: self.reference_roots(),
+            root: self.root.clone(),
+            project: std::path::absolute(&self.env.project).unwrap_or(self.env.project.clone()),
+            archs: sol["device"]["sm"].as_u64().filter(|s| *s > 0).map(|s| format!("sm_{s}")),
+        })
+    }
+
     fn dispatch(&mut self, jobs: Vec<Job>) -> Res<Vec<J>> {
         if jobs.is_empty() || !self.state["agents_unavailable"].is_null() {
             return Ok(vec![]);
         }
-        let settings = if self.stub.is_none() { Some(self.settings()?) } else { None };
-        let refs = self.reference_roots();
+        let l = self.launch()?;
         let par = self.a.max_parallel.max(1);
         let mut results = vec![];
         for chunk in jobs.chunks(par) {
-            let handles: Vec<_> = chunk
-                .iter()
-                .cloned()
-                .map(|j| {
-                    let stub = self.stub.clone();
-                    let settings = settings.clone();
-                    let refs = refs.clone();
-                    let root = self.root.clone();
-                    let project = std::path::absolute(&self.env.project).unwrap_or(self.env.project.clone());
-                    std::thread::spawn(move || run_agent(&j, stub.as_deref(), settings.as_deref(), &refs, &root, &project))
-                })
-                .collect();
+            let mut handles = vec![];
+            for j in chunk.iter().cloned() {
+                let seq = self.state["agent_seq"].as_u64().unwrap_or(0) + 1;
+                self.state["agent_seq"] = json!(seq);
+                let pf = self.p(&format!(".tfa/agents/{seq:04}_{}_{}.prompt.md", j.role, j.key));
+                let _ = std::fs::create_dir_all(pf.parent().unwrap());
+                let _ = std::fs::write(&pf, &j.prompt);
+                let stub = self.stub.clone();
+                let l = l.clone();
+                handles.push(std::thread::spawn(move || run_agent(&j, seq, stub.as_deref(), &l)));
+            }
             for h in handles {
                 let r = h.join().map_err(|_| "agent thread panicked".to_string())?;
                 results.push(r);
             }
         }
         for r in &results {
-            let log = r["log"].as_str().and_then(|l| std::fs::read_to_string(l).ok()).unwrap_or_default();
-            if r["exit"] != json!(0) && r["stub"].is_null() && (log.contains("hit your") || log.contains("limit") && log.len() < 400 || log.contains("Invalid API key") || log.contains("cannot start claude")) {
-                self.state["agents_unavailable"] = json!(log.trim());
+            if let Some(u) = r["unavailable"].as_str() {
+                self.state["agents_unavailable"] = json!(u);
             }
         }
         for r in &results {
@@ -270,21 +316,39 @@ impl<'a> Flow<'a> {
 
     fn check_contract(&mut self) -> Res<(bool, String)> {
         let ca: ContractCheckArgs = parse(&[]);
-        let o = crate::contract_check::run(self.env, &ca)?;
-        Ok((o.verdict == "pass", o.text))
+        Ok(match crate::contract_check::run(self.env, &ca) {
+            Ok(o) => (o.verdict == "pass", o.text),
+            Err(e) => (false, e),
+        })
+    }
+
+    fn spec_context(&mut self) -> String {
+        let crs = crate::contract_check::open_requests(&self.env.project);
+        let list = if crs.is_empty() { "none".to_string() } else { crs.iter().map(|(id, t)| format!("- {id}: {}", crate::util::clip(t, 300))).collect::<Vec<_>>().join("\n") };
+        let spec = match crate::spec_check::run(self.env, None) {
+            Ok(o) => format!("{}\n{}", o.verdict, crate::util::clip(o.text.trim(), 1500)),
+            Err(e) => format!("error: {e}"),
+        };
+        format!("\n\nOpen change requests in SPEC.md ({}): fold each into the contract and SPEC.md, or reject it, and mark its line [folded] or [rejected] with the resolution.\n{list}\n\
+            `tfa spec check` now: {spec}\nKeep SPEC.md current (glossary, claims with steps, design) so `tfa spec check` passes.", self.abs(paths::SPEC_DOC).display())
     }
 
     fn plan(&mut self, task_key: &str, task: String) -> Res<bool> {
         let mut extra = String::new();
         for round in 0..3 {
-            let t = format!("{task}{extra}");
+            let t = format!("{task}{}{extra}", self.spec_context());
             let job = Job { role: "planner", key: task_key.into(), cwd: self.env.project.clone(), prompt: self.prompt("planner", None, &t), round };
-            self.dispatch(vec![job])?;
+            let r = self.dispatch(vec![job])?;
             let (ok, text) = self.check_contract()?;
             if ok {
                 return Ok(true);
             }
-            extra = format!("\n\nThe previous attempt failed `tfa contract check`:\n{text}\nFix native/contract.yaml.");
+            let dead = r.iter().any(|x| x["stub"].is_null() && x["exit"].is_null() && x["log_bytes"].as_u64() == Some(0));
+            if dead || !self.state["agents_unavailable"].is_null() {
+                self.event(json!({"planner_stopped": if dead { "no exit code and an empty log" } else { "agents unavailable" }}));
+                return Ok(false);
+            }
+            extra = format!("\n\nThe previous attempt failed `tfa contract check`:\n{text}\nFix native/contract.yaml and SPEC.md (fold or reject every open change request).");
         }
         Ok(false)
     }
@@ -363,7 +427,7 @@ impl<'a> Flow<'a> {
         }
         let o = c.output().map_err(|e| format!("{cmd}: {e}"))?;
         let text = format!("{}\n{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
-        let errs: Vec<&str> = text.lines().filter(|l| l.starts_with("error") || l.contains(": error") || l.trim_start().starts_with("-->")).take(12).collect();
+        let errs: Vec<String> = error_lines(&text).into_iter().take(16).collect();
         self.event(json!({"build": o.status.success()}));
         if o.status.success() && !self.a.cpu {
             let root = self.env.plugin_root().ok();
@@ -402,18 +466,12 @@ impl<'a> Flow<'a> {
     fn measure(&mut self, round: usize) -> Res<Option<Speed>> {
         self.stage("measure")?;
         let fp = crate::baseline::fta_prof_path(self.env, None)?;
+        let mut c = self.fta_prof()?;
         let rel = format!(".tfa/final/rounds/r{round}/prof");
         let dir = std::path::absolute(self.p(&rel)).map_err(|e| e.to_string())?;
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let eps = load::<Speed>(&self.p(paths::SPEED)).map(|s| s.env_per_step).unwrap_or(1);
-        let mut c = if fp.extension().is_some_and(|e| e == "py") {
-            let mut c = Command::new(crate::util::resolve_prog(&crate::baseline::python(None)));
-            c.arg(&fp);
-            c
-        } else {
-            Command::new(&fp)
-        };
         let contract = std::path::absolute(self.p(paths::CONTRACT)).map_err(|e| e.to_string())?;
         c.args(["--json", "run", "--out"]).arg(&dir).args(["--budget", "60", "--contract"]).arg(&contract)
             .args(["--mode", if self.a.cpu { "trace" } else { "deep" }, "--top-k", "3", "--env-per-step", &eps.to_string(), "--"]);
@@ -421,15 +479,22 @@ impl<'a> Flow<'a> {
         if self.a.cpu {
             c.env("FTA_DEVICE", "cpu");
         }
-        let o = {
+        let stdout = std::fs::File::create(dir.join("measure.stdout")).map_err(|e| e.to_string())?;
+        let stderr = std::fs::File::create(dir.join("measure.stderr")).map_err(|e| e.to_string())?;
+        c.stdout(stdout).stderr(stderr).stdin(std::process::Stdio::null());
+        let timeout: f64 = std::env::var("FTA_MEASURE_TIMEOUT").ok().and_then(|v| v.parse().ok()).unwrap_or(1800.0);
+        let status = {
             let _g = crate::util::gpu_lock();
-            c.output().map_err(|e| format!("{}: {e}", fp.display()))?
+            let mut ch = c.spawn().map_err(|e| format!("{}: {e}", fp.display()))?;
+            crate::util::wait_timeout(&mut ch, timeout)
         };
+        let err_text = format!("{}\n{}", std::fs::read_to_string(dir.join("measure.stderr")).unwrap_or_default(), std::fs::read_to_string(dir.join("target.log")).unwrap_or_default());
         let summary: J = std::fs::read_to_string(dir.join("summary.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(J::Null);
         let commit = git(&self.native(), &["rev-parse", "HEAD"]).unwrap_or_default();
-        if summary.is_null() {
-            self.event(json!({"measure_error": String::from_utf8_lossy(&o.stderr).lines().rev().take(8).collect::<Vec<_>>()}));
-            self.state["measurements"].as_array_mut().unwrap().push(json!({"kind": "final", "round": round, "ok": false, "commit": commit}));
+        let why = if status.is_none() { Some(format!("timed out after {timeout} s (FTA_MEASURE_TIMEOUT)")) } else if crate::util::tdr(&err_text) { Some("WDDM TDR: a kernel ran past the display watchdog".to_string()) } else if summary.is_null() { Some("no summary.json".to_string()) } else { None };
+        if let Some(why) = why {
+            self.event(json!({"measure_error": why, "stderr": err_text.lines().rev().take(8).collect::<Vec<_>>()}));
+            self.state["measurements"].as_array_mut().unwrap().push(json!({"kind": "final", "round": round, "ok": false, "commit": commit, "error": why}));
             self.save()?;
             return Ok(None);
         }
@@ -478,7 +543,7 @@ impl<'a> Flow<'a> {
         let mut jobs = vec![];
         for m in modules {
             self.sync_wt(m)?;
-            let task = format!("Fill every kernel slot of module `{m}` (contract `modules.{m}.slots`) so its L1 cases pass at full problem size.{why}");
+            let task = format!("Write every kernel slot of module `{m}` (contract `modules.{m}.slots`) for the full problem size: write every slot; the harness builds and checks L1.{why}");
             jobs.push(Job { role: "worker", key: m.clone(), cwd: self.wt(m), prompt: self.prompt("worker", Some(m), &task), round });
         }
         self.dispatch(jobs)?;
@@ -514,7 +579,7 @@ impl<'a> Flow<'a> {
             self.event(json!({"questions": ids, "answered_for": ask.keys().collect::<Vec<_>>()}));
             let mods: Vec<String> = ask.keys().filter(|m| !m.is_empty() && self.wt(m).exists()).cloned().collect();
             for m in &mods {
-                let task = format!("Your spec question was answered in .tfa/baseline/spec.yaml:\n{}\nContinue filling module `{m}` until its L1 cases pass.", ask[m].join("\n"));
+                let task = format!("Your spec question was answered in .tfa/baseline/spec.yaml:\n{}\nContinue module `{m}`: write every slot; the harness builds and checks L1.", ask[m].join("\n"));
                 let job = Job { role: "worker", key: m.clone(), cwd: self.wt(m), prompt: self.prompt("worker", Some(m), &task), round: round + 1 + qround };
                 self.dispatch(vec![job])?;
             }
@@ -527,7 +592,8 @@ impl<'a> Flow<'a> {
         let mut jobs = vec![];
         for (m, item) in items {
             self.sync_wt(&m)?;
-            let task = format!("Repair item for module `{m}` (round {round}):\n{item}\nThe numbers above are the harness's measurement; do not measure or read profiler output. Inputs for verify failures: .tfa/verify.json, .tfa/bisect.json. If the cause is structural (needs a different kernel split, buffer or stream), write it to .tfa/replan/{m}.md and stop: the planner re-splits the contract.");
+            let task = format!("Repair item for module `{m}` (round {round}):\n{item}\nThe numbers above are the harness's measurement (end-measurement deep pass stage share, disasm stall causes, ptxas spills, registers and local working set when pasted); act on them. Inputs for verify failures: {} and {}. If the cause is structural (needs a different kernel split, buffer or stream), write it to {} and stop: the planner re-splits the contract.",
+                self.abs(paths::VERIFY).display(), self.abs(paths::BISECT).display(), self.abs(&format!(".tfa/replan/{m}.md")).display());
             jobs.push(Job { role: "repair", key: m.clone(), cwd: self.wt(&m), prompt: self.prompt("repair", Some(&m), &task), round });
         }
         self.dispatch(jobs)?;
@@ -536,9 +602,10 @@ impl<'a> Flow<'a> {
 
     fn replan(&mut self, why: &str, round: usize) -> Res<bool> {
         self.stage("replan")?;
+        let before = self.contract().map(|c| module_signatures(&c)).unwrap_or_default();
         let task = format!("Re-split the contract (round {round}). The gap is structural, not inside one slot:\n{why}\n\
             Change native/contract.yaml (fuse or split kernels, change buffers, layouts, streams, setup) so the gap closes and the step moves fewer bytes and launches fewer passes; keep kernel names that survive so their slot bodies carry over. \
-            The flow then runs `tfa native new --force` and re-verifies. Do not edit slot files.");
+            Slot bodies of surviving kernels carry over; the flow runs `tfa native new --force`, regenerates the rest and re-verifies.");
         if !self.plan("replan", task)? {
             return Ok(false);
         }
@@ -549,9 +616,144 @@ impl<'a> Flow<'a> {
             return Ok(false);
         }
         let _ = std::fs::remove_dir_all(self.p(".tfa/replan"));
-        let mods = self.slot_modules();
+        let after = self.contract().map(|c| module_signatures(&c)).unwrap_or_default();
+        let mods: Vec<String> = after.iter().filter(|(m, sig)| before.get(*m) != Some(sig)).map(|(m, _)| m.clone()).collect();
+        self.event(json!({"replan_redispatch": mods}));
         self.workers(&mods, round, " The contract was re-split: slots of kernels that survived keep their bodies; new or changed kernels are empty.")?;
         Ok(true)
+    }
+
+    fn fail(&mut self, why: &str) {
+        if self.state["fail"].is_null() {
+            self.state["fail"] = json!(why);
+        }
+        self.event(json!({"fail": why}));
+    }
+
+    fn fta_prof(&self) -> Res<Command> {
+        let fp = crate::baseline::fta_prof_path(self.env, None)?;
+        Ok(if fp.extension().is_some_and(|e| e == "py") {
+            let mut c = Command::new(crate::util::resolve_prog(&crate::baseline::python(None)));
+            c.arg(&fp);
+            c
+        } else {
+            Command::new(&fp)
+        })
+    }
+
+    fn diagnose(&mut self, round: usize, kernels: &[String]) -> BTreeMap<String, (String, usize)> {
+        let prof = self.abs(&format!(".tfa/final/rounds/r{round}/prof"));
+        let res = crate::ptxas::load(&self.env.project);
+        let an: J = load(&prof.join("analysis.json")).unwrap_or(J::Null);
+        let names: Vec<String> = self.contract().map(|c| c.kernels.iter().map(|k| k.name.clone()).collect()).unwrap_or_default();
+        let dir = self.abs(".tfa/diag");
+        let _ = std::fs::create_dir_all(&dir);
+        let mut out = BTreeMap::new();
+        for k in kernels {
+            let mut lines = vec![];
+            let mut evidence = 0;
+            match res.as_ref().and_then(|m| m.get(k)) {
+                Some(r) => {
+                    evidence += 1;
+                    lines.push(format!("ptxas: {} regs, {} B stack, spill store/load {}/{} B, local working set {} B per thread, {} B smem", r.regs, r.stack_bytes, r.spill_store_bytes, r.spill_load_bytes, r.local_bytes(), r.smem_bytes));
+                }
+                None => lines.push("ptxas: no resources recorded for this kernel".into()),
+            }
+            for f in an["analysis"]["findings"].as_array().into_iter().flatten().filter(|f| crate::gap::owner(&names, f["where"].as_str().unwrap_or("")).is_some_and(|o| o == k)) {
+                evidence += 1;
+                lines.push(format!("deep pass {}: {}", f["id"].as_str().unwrap_or(""), crate::util::clip(f["evidence"].as_str().unwrap_or(""), 240)));
+            }
+            if !self.a.cpu {
+                let file = dir.join(format!("r{round}_{k}.disasm.txt"));
+                let ran = self.fta_prof().and_then(|mut c| {
+                    let f = std::fs::File::create(&file).map_err(|e| e.to_string())?;
+                    let f2 = f.try_clone().map_err(|e| e.to_string())?;
+                    c.args(["disasm", "--from"]).arg(&prof).args(["--kernel", k, "--top", "5"]).current_dir(&self.env.project).stdout(f).stderr(f2).stdin(std::process::Stdio::null());
+                    let mut ch = c.spawn().map_err(|e| e.to_string())?;
+                    crate::util::wait_timeout(&mut ch, 300.0).filter(|s| s.success()).map(|_| ()).ok_or_else(|| "fta-prof disasm failed or timed out".to_string())
+                });
+                match ran {
+                    Ok(()) => {
+                        evidence += 1;
+                        lines.push(format!("disasm (stall causes per hot line):\n{}", crate::util::clip(std::fs::read_to_string(&file).unwrap_or_default().trim(), 1500)));
+                    }
+                    Err(e) => lines.push(format!("disasm: {e}")),
+                }
+            }
+            let text = lines.join("\n");
+            let _ = std::fs::write(dir.join(format!("r{round}_{k}.txt")), &text);
+            out.insert(k.clone(), (text, evidence));
+        }
+        self.event(json!({"diagnosed": {"round": round, "kernels": kernels}}));
+        out
+    }
+
+    fn confirm_blockers(&mut self, round: usize) {
+        let p = self.p(crate::judge::BLOCKERS);
+        let rows = read_jsonl(&p).unwrap_or_default();
+        let confirmed: BTreeSet<String> = rows.iter().filter(|r| r["confirmed"] == json!(true)).filter_map(|r| r["kernel"].as_str().map(String::from)).collect();
+        let open: BTreeMap<String, String> = rows.iter().filter(|r| r["confirmed"] != json!(true))
+            .filter_map(|r| Some((r["kernel"].as_str()?.to_string(), r["reason"].as_str().unwrap_or("blocker").to_string()))).filter(|(k, _)| !confirmed.contains(k)).collect();
+        if open.is_empty() {
+            return;
+        }
+        let ks: Vec<String> = open.keys().cloned().collect();
+        for (k, (text, n)) in self.diagnose(round, &ks) {
+            if n > 0 {
+                let _ = crate::util::append_jsonl(&p, &json!({"kernel": k, "reason": open[&k], "confirmed": true, "evidence": crate::util::clip(&text, 600), "round": round}));
+            } else {
+                self.event(json!({"blocker_unconfirmed": k}));
+            }
+        }
+    }
+
+    fn snapshot(&self, round: usize) {
+        let _ = std::fs::copy(self.p(paths::SOL), self.p(&format!(".tfa/final/rounds/r{round}/sol.json")));
+    }
+
+    fn restore(&mut self, round: usize, commit: &str) {
+        let native = self.native();
+        let _ = git(&native, &["reset", "-q", "--hard", commit]);
+        for m in self.slot_modules() {
+            let wt = self.wt(&m);
+            if wt.exists() { let _ = git(&wt, &["reset", "-q", "--hard", commit]); }
+        }
+        let snap = self.p(&format!(".tfa/final/rounds/r{round}/sol.json"));
+        if snap.exists() {
+            let _ = std::fs::copy(&snap, self.p(paths::SOL));
+        } else {
+            let _ = self.sol();
+        }
+    }
+
+    fn replan_requested(&mut self, round: usize) -> Res<bool> {
+        if !self.p(".tfa/replan").exists() {
+            return Ok(true);
+        }
+        let why = std::fs::read_dir(self.p(".tfa/replan")).into_iter().flatten().flatten().map(|e| std::fs::read_to_string(e.path()).unwrap_or_default()).collect::<Vec<_>>().join("\n");
+        self.merge_all()?;
+        if !self.replan(&why, round)? {
+            self.fail("replan requested by a repair failed");
+            return Ok(false);
+        }
+        Ok(true)
+    }
+
+    fn speed_repairs(&mut self, items: BTreeMap<String, String>, round: usize) -> Res {
+        self.repairs(items.clone(), round)?;
+        let idle: BTreeMap<String, String> = items.into_iter().filter(|(m, _)| !self.wt_has_work(m) && !self.p(&format!(".tfa/replan/{m}.md")).exists())
+            .map(|(m, v)| (m, format!("No change made: your worktree is unchanged after the previous session. Make the change this item asks for, or write the structural cause to the replan file.\n{v}"))).collect();
+        if idle.is_empty() {
+            return Ok(());
+        }
+        self.event(json!({"speed_repair_no_change": idle.keys().collect::<Vec<_>>()}));
+        let mods: Vec<String> = idle.keys().cloned().collect();
+        self.repairs(idle, round)?;
+        let still: Vec<String> = mods.into_iter().filter(|m| !self.wt_has_work(m)).collect();
+        if !still.is_empty() {
+            self.event(json!({"speed_repair_noop": still}));
+        }
+        Ok(())
     }
 
     fn go(&mut self) -> Res<Outcome> {
@@ -576,8 +778,8 @@ impl<'a> Flow<'a> {
         } else if !cok {
             let task = "Write native/contract.yaml for a new, fast native program computing what .tfa/baseline/spec.yaml records. \
                 Include an L3 statistics buffer (`truth: l3/<name>` for every name in .tfa/baseline/truth/l3.safetensors, with a count buffer `<buffer>_n`) so L3 can be verified, and a `setup:` list plus `truth:`/`init:` for every persistent buffer so training starts from the reference's initial state (see contract.md, rule initial-state). \
-                Design it new for this hardware and the lower bounds in .tfa/sol.json; do not copy a contract from harness/tests/fixtures or another project (one kernel per reference function is a smell). \
-                Do not run `tfa native new` (the flow does).".to_string();
+                Design it new for this hardware and the lower bounds in .tfa/sol.json; the contract shape is in skills/training-fast-anything/contract-shape.md (one kernel per reference function is a smell). \
+                Write SPEC.md's glossary, design and claims with steps. The flow runs `tfa native new`, `tfa sol` and the measurement.".to_string();
             if !self.plan("plan", task)? {
                 self.save()?;
                 return Ok(Outcome::fail("planner: contract check never passed", "see .tfa/flow.json and tfa contract check"));
@@ -605,8 +807,10 @@ impl<'a> Flow<'a> {
             (self.state["best"]["round"].as_u64().unwrap_or(0) as usize, self.state["best"]["env_steps_per_s"].as_f64().unwrap_or(0.0), c.to_string())
         });
         let mut verified_once = false;
-        let mut cycles = 0usize;
+        let mut fix_cycles = 0usize;
+        let mut speed_cycles = 0usize;
         let max = self.a.max_repairs;
+        let run_id = self.state["started"].to_string();
         let mut measured_round = if best.is_some() {
             std::fs::read_dir(self.p(".tfa/final/rounds")).into_iter().flatten().flatten()
                 .filter_map(|e| e.file_name().to_str()?.strip_prefix('r')?.parse::<usize>().ok()).max().map(|n| n + 1).unwrap_or(0)
@@ -617,15 +821,18 @@ impl<'a> Flow<'a> {
             self.stage("build")?;
             let (built, errs) = self.build()?;
             if !built {
-                if cycles >= max.max(1) || !self.state["agents_unavailable"].is_null() {
+                if fix_cycles >= max.max(1) || !self.state["agents_unavailable"].is_null() {
                     break;
                 }
-                cycles += 1;
-                let owners: BTreeMap<String, String> = self.slot_modules().into_iter()
-                    .filter(|m| self.contract().ok().and_then(|c| c.modules.get(m).map(|d| errs.contains(d.dir.trim_end_matches('/')))).unwrap_or(false))
-                    .map(|m| (m, format!("cargo build --release fails:\n{errs}"))).collect();
+                fix_cycles += 1;
+                let cycles = fix_cycles + speed_cycles;
+                let dirs: Vec<(String, String)> = self.contract().map(|c| crate::codegen::slot_modules(&c).into_iter().filter_map(|m| c.modules.get(&m).map(|d| (m.clone(), d.dir.clone()))).collect()).unwrap_or_default();
+                let owners: BTreeMap<String, String> = build_owners(&errs, &dirs).into_iter().map(|m| (m, format!("cargo build --release fails:\n{errs}"))).collect();
                 if owners.is_empty() {
-                    self.replan(&format!("the generated project does not build:\n{errs}"), cycles)?;
+                    if !self.replan(&format!("the generated project does not build:\n{errs}"), cycles)? {
+                        self.fail("replan after a build error failed");
+                        break;
+                    }
                 } else {
                     self.repairs(owners, cycles)?;
                 }
@@ -633,10 +840,11 @@ impl<'a> Flow<'a> {
             }
             let st = self.verify()?;
             if !st.all_pass() || st.modules.is_empty() {
-                if cycles >= max || !self.state["agents_unavailable"].is_null() {
+                if fix_cycles >= max || !self.state["agents_unavailable"].is_null() {
                     break;
                 }
-                cycles += 1;
+                fix_cycles += 1;
+                let cycles = fix_cycles + speed_cycles;
                 let bad = Self::failing_modules(&st);
                 let slots = self.slot_modules();
                 let mut items: BTreeMap<String, String> = bad.iter().filter(|(m, _)| slots.contains(m)).map(|(m, v)| (m.clone(), format!("tfa verify failures:\n{}", v.join("\n")))).collect();
@@ -653,16 +861,17 @@ impl<'a> Flow<'a> {
                     }
                     if culprits.is_empty() && items.is_empty() {
                         let why = outside.iter().map(|m| format!("{m}: {}", bad[m].join("; "))).collect::<Vec<_>>().join("\n");
-                        self.replan(&format!("verify fails outside slot modules and bisect names no slot module:\n{why}"), cycles)?;
+                        if !self.replan(&format!("verify fails outside slot modules and bisect names no slot module:\n{why}"), cycles)? {
+                            self.fail("replan after a verify failure outside slot modules failed");
+                            break;
+                        }
                         continue;
                     }
                 }
                 self.stage("repair")?;
                 self.repairs(items, cycles)?;
-                if self.p(".tfa/replan").exists() {
-                    let why = std::fs::read_dir(self.p(".tfa/replan")).into_iter().flatten().flatten().map(|e| std::fs::read_to_string(e.path()).unwrap_or_default()).collect::<Vec<_>>().join("\n");
-                    self.merge_all()?;
-                    self.replan(&why, cycles)?;
+                if !self.replan_requested(cycles)? {
+                    break;
                 }
                 continue;
             }
@@ -673,33 +882,39 @@ impl<'a> Flow<'a> {
             let round = measured_round;
             measured_round += 1;
             let sp = self.measure(round)?;
+            let Some(s) = sp else {
+                self.fail(&format!("end measurement of round {round} failed"));
+                break;
+            };
+            self.snapshot(round);
             let commit = git(&native, &["rev-parse", "HEAD"]).unwrap_or_default();
             let mut reverted: Option<String> = None;
-            if let Some(s) = &sp {
-                let rd = self.p(&format!(".tfa/final/rounds/r{round}"));
-                match crate::gap::write(&self.env.project, &rd.join("prof"), s.step_median_us, &rd.join("gap.json")) {
-                    Ok(g) => self.event(json!({"gap": {"round": round, "step_us": g["step_us"], "design_us": g["design_us"], "x_over_design": g["x_over_design"], "kernel_sum_us": g["kernel_sum_us"], "idle_us": g["idle_us"]}})),
-                    Err(e) => self.event(json!({"gap_error": e})),
-                }
-                if best.as_ref().map(|b| s.env_steps_per_s > b.1 * 1.02).unwrap_or(true) {
-                    best = Some((round, s.env_steps_per_s, commit.clone()));
-                    self.publish(round)?;
-                } else if let Some(b) = &best {
-                    reverted = Some(format!("Round {round} ({:.0} env-steps/s) was not faster than the best verified build (round {}, {:.0} env-steps/s) and was reverted; do not repeat that change.", s.env_steps_per_s, b.0, b.1));
-                    let _ = git(&native, &["reset", "-q", "--hard", &b.2]);
-                    for m in self.slot_modules() {
-                        let wt = self.wt(&m);
-                        if wt.exists() { let _ = git(&wt, &["reset", "-q", "--hard", &b.2]); }
+            let rd = self.p(&format!(".tfa/final/rounds/r{round}"));
+            match crate::gap::write(&self.env.project, &rd.join("prof"), s.step_median_us, &rd.join("gap.json"), &run_id, round) {
+                Ok(g) => {
+                    self.event(json!({"gap": {"round": round, "step_us": g["step_us"], "design_us": g["design_us"], "x_over_design": g["x_over_design"], "kernel_sum_us": g["kernel_sum_us"], "idle_us": g["idle_us"]}}));
+                    let (ks, st) = (g["kernel_sum_us"].as_f64().unwrap_or(0.0), g["step_us"].as_f64().unwrap_or(0.0));
+                    if !self.a.cpu && st > 0.0 && ks < 0.5 * st {
+                        self.fail(&format!("round {round}: kernels in the contract cover {:.0}% of the {st:.1} us step (< 50%); the measurement is unattributed", 100.0 * ks / st));
+                        break;
                     }
-                    self.event(json!({"reverted_round": round, "to_round": b.0, "commit": b.2}));
                 }
+                Err(e) => self.event(json!({"gap_error": e})),
+            }
+            if best.as_ref().map(|b| s.env_steps_per_s > b.1 * 1.02).unwrap_or(true) {
+                best = Some((round, s.env_steps_per_s, commit.clone()));
+                self.publish(round)?;
+            } else if let Some(b) = best.clone() {
+                reverted = Some(format!("Round {round} ({:.0} env-steps/s) was not faster than the best verified build (round {}, {:.0} env-steps/s) and was reverted; do not repeat that change.", s.env_steps_per_s, b.0, b.1));
+                self.restore(b.0, &b.2);
+                self.event(json!({"reverted_round": round, "to_round": b.0, "commit": b.2}));
             }
             if let Some(b) = &best {
                 let _ = std::fs::copy(self.p(&format!(".tfa/final/rounds/r{}/gap.json", b.0)), self.p(".tfa/gap.json"));
             }
             self.state["best"] = json!(best.as_ref().map(|b| json!({"round": b.0, "env_steps_per_s": b.1, "commit": b.2})));
             self.save()?;
-            let au = if sp.is_some() {
+            let au = {
                 let keep = self.p(paths::FINAL_PROF);
                 let tmp_best = best.clone();
                 let _ = std::fs::remove_dir_all(&keep);
@@ -711,27 +926,32 @@ impl<'a> Flow<'a> {
                     self.publish(b.0)?;
                 }
                 au
-            } else {
-                Audit { verdict: AuditVerdict::Clean, items: Default::default(), sol_table: vec![] }
             };
             let gap: J = load(&self.p(".tfa/gap.json")).unwrap_or(J::Null);
             let gap_items = crate::gap::items(&gap);
-            if let Some(b) = &best {
-                match crate::calib::record_project(&self.env.project, &self.p(&format!(".tfa/final/rounds/r{}/gap.json", b.0))) {
+            let best_round = best.as_ref().map(|b| b.0).unwrap_or(round);
+            let measured = gap["kernels"].as_array().is_some_and(|a| a.iter().any(|r| r["measured_us_per_step"].is_number()));
+            if measured {
+                self.confirm_blockers(best_round);
+            }
+            let decision = if measured { self.judge() } else { None };
+            if best.is_some() {
+                let stopped = matches!(decision, Some(Decision::Stop { .. }));
+                match crate::calib::record_project(&self.env.project, &self.p(&format!(".tfa/final/rounds/r{best_round}/gap.json")), stopped) {
                     Ok(c) => self.event(json!({"calibration": c})),
                     Err(e) => self.event(json!({"calibration_error": e})),
                 }
             }
-            let decision = if gap["kernels"].as_array().is_some_and(|a| a.iter().any(|r| r["measured_us_per_step"].is_number())) { self.judge() } else { None };
             let stop = match &decision {
                 Some(Decision::Stop { .. }) => true,
                 Some(_) => false,
                 None => au.verdict == AuditVerdict::Clean && gap_items.is_empty(),
             };
-            if stop || cycles >= max || measured_round > self.a.speed_repairs || !self.state["agents_unavailable"].is_null() {
+            if stop || speed_cycles >= self.a.speed_repairs || !self.state["agents_unavailable"].is_null() {
                 break;
             }
-            cycles += 1;
+            speed_cycles += 1;
+            let cycles = fix_cycles + speed_cycles;
             self.stage("repair")?;
             let step_overhead = gap.is_null() || gap["step"]["classes"].as_array().is_some_and(|a| !a.is_empty());
             let structural: Vec<String> = au.structural().iter().filter(|_| step_overhead).map(|i| format!("{} {} {:.1}% {}: {}", i.module, i.finding, i.severity * 100.0, i.kernel.as_deref().unwrap_or("-"), i.evidence)).collect();
@@ -739,7 +959,7 @@ impl<'a> Flow<'a> {
             let kernel_module: BTreeMap<String, String> = gap["kernels"].as_array().into_iter().flatten()
                 .filter_map(|r| Some((r["kernel"].as_str()?.to_string(), r["module"].as_str().unwrap_or("runner").to_string()))).collect();
             let row = |k: &str| gap["kernels"].as_array().and_then(|a| a.iter().find(|r| r["kernel"].as_str() == Some(k))).cloned().unwrap_or(J::Null);
-            let (mut structural, focus, diagnose): (Vec<String>, Option<BTreeSet<String>>, Option<(String, String)>) = match &decision {
+            let (mut structural, focus, diagnose): (Vec<String>, Option<BTreeSet<String>>, Option<(String, String, String)>) = match &decision {
                 Some(Decision::Replan { reason, kernels }) => (vec![format!("judge: {reason}; largest design bounds: {}", kernels.join(", "))], Some(BTreeSet::new()), None),
                 Some(Decision::ReturnToPlanner { kernel, reason }) => {
                     let menu = row(kernel)["techniques"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join("; ")).unwrap_or_default();
@@ -747,7 +967,7 @@ impl<'a> Flow<'a> {
                 }
                 Some(Decision::Diagnose { kernel, hypothesis }) => {
                     let m = kernel_module.get(kernel).cloned().unwrap_or_else(|| "runner".into());
-                    (structural, Some([m.clone()].into()), Some((m, format!("Diagnose `{kernel}` first; judge hypothesis: {hypothesis}"))))
+                    (structural, Some([m.clone()].into()), Some((m, kernel.clone(), format!("Diagnose `{kernel}` first; judge hypothesis: {hypothesis}"))))
                 }
                 Some(Decision::Repair { kernels, .. }) => (structural, Some(kernels.iter().filter_map(|k| kernel_module.get(k).cloned()).collect()), None),
                 _ => (structural, None, None),
@@ -761,7 +981,7 @@ impl<'a> Flow<'a> {
                 }
             }
             let gap_items: BTreeMap<String, String> = gap_items.into_iter().filter(|(m, _)| focus.as_ref().is_none_or(|f| f.contains(m))).collect();
-            if let Some((m, h)) = &diagnose {
+            if let Some((m, _, h)) = &diagnose {
                 if slots.contains(m) {
                     let e = items.entry(m.clone()).or_default();
                     *e = if e.is_empty() { h.clone() } else { format!("{h}\n{e}") };
@@ -777,35 +997,48 @@ impl<'a> Flow<'a> {
                     structural.push(format!("gap outside slot modules ({m}):\n{g}"));
                 }
             }
+            let mut targets: BTreeMap<String, Vec<String>> = BTreeMap::new();
+            for m in items.keys() {
+                let mut ks: Vec<(f64, String)> = gap["kernels"].as_array().into_iter().flatten()
+                    .filter(|r| r["module"].as_str() == Some(m.as_str()) && r["gap_us"].as_f64().unwrap_or(0.0) > 0.0)
+                    .filter_map(|r| Some((r["gap_us"].as_f64()?, r["kernel"].as_str()?.to_string()))).collect();
+                ks.sort_by(|a, b| b.0.total_cmp(&a.0));
+                let mut v: Vec<String> = ks.into_iter().take(3).map(|x| x.1).collect();
+                if let Some((dm, k, _)) = &diagnose {
+                    if dm == m && !v.contains(k) { v.insert(0, k.clone()); }
+                }
+                if !v.is_empty() { targets.insert(m.clone(), v); }
+            }
+            for (m, ks) in &targets {
+                let d = self.diagnose(best_round, ks);
+                let text = d.iter().map(|(k, (t, _))| format!("`{k}`:\n{t}")).collect::<Vec<_>>().join("\n");
+                if let Some(e) = items.get_mut(m) {
+                    *e = format!("{e}\n\nHarness diagnosis (end measurement deep pass, ptxas, disasm; numbers to act on, not to re-measure):\n{text}");
+                }
+            }
             if let Some(r) = &reverted {
                 for v in items.values_mut() { *v = format!("{r}\n{v}"); }
             }
             self.event(json!({"route": {"slot": items.keys().collect::<Vec<_>>(), "structural": structural.len()}}));
-            if !structural.is_empty() {
-                self.replan(&structural.join("\n"), cycles)?;
+            if !structural.is_empty() && !self.replan(&structural.join("\n"), cycles)? {
+                self.fail("replan after the end measurement failed");
+                break;
             }
             if !items.is_empty() {
-                self.repairs(items, cycles)?;
+                self.speed_repairs(items, cycles)?;
             }
-            if self.p(".tfa/replan").exists() {
-                let why = std::fs::read_dir(self.p(".tfa/replan")).into_iter().flatten().flatten().map(|e| std::fs::read_to_string(e.path()).unwrap_or_default()).collect::<Vec<_>>().join("\n");
-                self.merge_all()?;
-                self.replan(&why, cycles)?;
+            if !self.replan_requested(cycles)? {
+                break;
             }
         }
-        if let Some((r, _, commit)) = &best {
-            let native = self.native();
-            let head = git(&native, &["rev-parse", "HEAD"]).unwrap_or_default();
-            if &head != commit {
-                let _ = git(&native, &["reset", "-q", "--hard", commit]);
-                for m in self.slot_modules() {
-                    let wt = self.wt(&m);
-                    if wt.exists() { let _ = git(&wt, &["reset", "-q", "--hard", commit]); }
-                }
+        if let Some((r, _, commit)) = best.clone() {
+            let head = git(&self.native(), &["rev-parse", "HEAD"]).unwrap_or_default();
+            if head != commit {
+                self.restore(r, &commit);
                 self.event(json!({"restored_best": r, "commit": commit}));
                 let _ = self.build();
             }
-            self.publish(*r)?;
+            self.publish(r)?;
         }
         self.stage("lint")?;
         let la: NativeLintArgs = parse(&[]);
@@ -825,21 +1058,60 @@ impl<'a> Flow<'a> {
         self.stage("done")?;
         let n_meas = self.state["measurements"].as_array().map(|v| v.len()).unwrap_or(0);
         let unavailable = self.state["agents_unavailable"].as_str().map(|s| format!("\nagents unavailable, flow stopped early: {s}")).unwrap_or_default();
-        let text = format!("{}{unavailable}\nflow: {} agents, {} measurements, {} repair cycles -> {}", rep.text, self.state["agents"].as_array().map(|v| v.len()).unwrap_or(0), n_meas, cycles, paths::FLOW);
+        let failed = self.state["fail"].as_str().map(|f| format!("FAIL {f}\n")).unwrap_or_default();
+        let text = format!("{failed}{}{unavailable}\nflow: {} agents, {} measurements, {fix_cycles} fix cycles, {speed_cycles} speed cycles -> {}", rep.text, self.state["agents"].as_array().map(|v| v.len()).unwrap_or(0), n_meas, paths::FLOW);
         let mut data = rep.data.clone();
         data["flow"] = self.state.clone();
-        Ok(Outcome::new(&rep.verdict, data, text))
+        let verdict = if failed.is_empty() { rep.verdict.clone() } else { "fail".to_string() };
+        if !failed.is_empty() {
+            data["verdict"] = json!("fail");
+        }
+        Ok(Outcome::new(&verdict, data, text))
     }
 }
 
-fn run_agent(j: &Job, stub: Option<&Path>, settings: Option<&Path>, refs: &str, root: &Path, project: &Path) -> J {
+pub fn error_lines(text: &str) -> Vec<String> {
+    text.lines().map(|l| l.replace('\\', "/")).filter(|l| {
+        let t = l.trim_start();
+        t.starts_with("error") || l.contains(": error") || l.contains("error:") || t.starts_with("-->") || cu_path(l)
+    }).collect()
+}
+
+fn cu_path(l: &str) -> bool {
+    l.split(|c: char| c.is_whitespace() || c == '"' || c == '\'' || c == '(').any(|w| w.contains("/kernels/") && w.contains(".cu"))
+}
+
+fn names_dir(line: &str, dir: &str) -> bool {
+    let d = format!("{}/", dir.trim_matches('/'));
+    line.match_indices(&d).any(|(i, _)| i == 0 || !line[..i].ends_with(|c: char| c.is_alphanumeric() || c == '_' || c == '-' || c == '.'))
+}
+
+pub fn build_owners(errs: &str, dirs: &[(String, String)]) -> BTreeSet<String> {
+    let lines = error_lines(errs);
+    dirs.iter().filter(|(_, d)| lines.iter().any(|l| names_dir(l, &d.replace('\\', "/")))).map(|(m, _)| m.clone()).collect()
+}
+
+pub fn module_signatures(c: &crate::contract_types::Contract) -> BTreeMap<String, String> {
+    let mut out = BTreeMap::new();
+    for m in crate::codegen::slot_modules(c) {
+        let ks: Vec<J> = c.kernels.iter().filter(|k| k.module == m).map(|k| {
+            let bufs: Vec<J> = c.buffers.iter().filter(|b| k.reads.iter().chain(&k.writes).any(|r| r.split('[').next() == Some(b.name.as_str()))).map(|b| serde_json::to_value(b).unwrap_or(J::Null)).collect();
+            json!({"name": k.name, "slot": k.slot, "reads": k.reads, "writes": k.writes, "rng": k.rng, "parts": k.parts, "launch": serde_json::to_value(&k.launch).unwrap_or(J::Null), "buffers": bufs})
+        }).collect();
+        out.insert(m, crate::util::sha256(J::Array(ks).to_string().as_bytes()));
+    }
+    out
+}
+
+fn run_agent(j: &Job, seq: u64, stub: Option<&Path>, l: &Launch) -> J {
     let t0 = std::time::Instant::now();
+    let (root, project) = (&l.root, &l.project);
     let module = if j.role == "planner" { None } else { Some(j.key.clone()) };
     if let Some(dir) = stub {
         let base = dir.join(j.role).join(&j.key);
         let pick = [base.join(format!("r{}", j.round)), base.clone()].into_iter().find(|p| p.is_dir());
         let Some(src) = pick else {
-            return json!({"role": j.role, "key": j.key, "round": j.round, "stub": "none"});
+            return json!({"role": j.role, "key": j.key, "round": j.round, "seq": seq, "stub": "none"});
         };
         let n = copy_into(&src, &j.cwd).unwrap_or(0);
         if let Ok(q) = std::fs::read_to_string(src.join("ASK")) {
@@ -860,26 +1132,34 @@ fn run_agent(j: &Job, stub: Option<&Path>, settings: Option<&Path>, refs: &str, 
                 }
             }
         }
-        return json!({"role": j.role, "key": j.key, "round": j.round, "stub": src.display().to_string(), "files": n});
+        return json!({"role": j.role, "key": j.key, "round": j.round, "seq": seq, "stub": src.display().to_string(), "files": n});
     }
     let log_dir = project.join(".tfa/agents");
     let _ = std::fs::create_dir_all(&log_dir);
-    let log = log_dir.join(format!("{}_{}_r{}.log", j.role, j.key, j.round));
+    let log = log_dir.join(format!("{seq:04}_{}_{}_r{}.log", j.role, j.key, j.round));
     let exe_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)).unwrap_or_default();
     let path = std::env::join_paths(std::iter::once(exe_dir).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()))).unwrap_or_default();
     let mut c = Command::new(crate::util::resolve_prog("claude"));
-    c.args(["-p", &j.prompt, "--permission-mode", "bypassPermissions", "--output-format", "json"]);
-    if let Some(s) = settings {
+    c.args(["-p", &j.prompt, "--permission-mode", "bypassPermissions", "--output-format", "json", "--setting-sources", "project", "--strict-mcp-config"]);
+    if let Some(s) = &l.settings {
         c.arg("--settings").arg(s);
     }
+    if let Some(m) = l.mcp.get(j.role) {
+        c.arg("--mcp-config").arg(m);
+    }
     c.arg("--add-dir").arg(root).arg("--add-dir").arg(project);
-    c.current_dir(&j.cwd).env("FTA_ROLE", j.role).env("FTA_REFERENCE_ROOT", refs).env("CLAUDE_PLUGIN_ROOT", root).env("PATH", path);
-    if std::env::var_os("FTA_GPU_LOCK").is_none() {
-        c.env("FTA_GPU_LOCK", project.join(".tfa/gpu-lock"));
+    c.current_dir(&j.cwd).env("FTA_ROLE", j.role).env("FTA_REFERENCE_ROOT", &l.refs).env("CLAUDE_PLUGIN_ROOT", root).env("PATH", path);
+    c.env("FTA_GPU_LOCK", std::env::var_os("FTA_GPU_LOCK").map(PathBuf::from).unwrap_or_else(|| project.join(paths::GPU_LOCK)));
+    if let Some(a) = &l.archs {
+        c.env("FTA_CUDA_ARCHS", a);
     }
     match &module {
-        Some(m) => c.env("FTA_MODULE", m),
-        None => c.env_remove("FTA_MODULE"),
+        Some(m) => {
+            c.env("FTA_MODULE", m).env("CARGO_TARGET_DIR", project.join(".tfa/targets").join(m));
+        }
+        None => {
+            c.env_remove("FTA_MODULE");
+        }
     };
     let f = std::fs::File::create(&log);
     if let Ok(f) = f {
@@ -890,16 +1170,7 @@ fn run_agent(j: &Job, stub: Option<&Path>, settings: Option<&Path>, refs: &str, 
     c.stdin(std::process::Stdio::null());
     let timeout: f64 = std::env::var("FTA_AGENT_TIMEOUT").ok().and_then(|v| v.parse().ok()).unwrap_or(5400.0);
     let code = match c.spawn() {
-        Ok(mut ch) => loop {
-            if let Ok(Some(s)) = ch.try_wait() {
-                break s.code();
-            }
-            if t0.elapsed().as_secs_f64() > timeout {
-                let _ = ch.kill();
-                break None;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(500));
-        },
+        Ok(mut ch) => crate::util::wait_timeout(&mut ch, timeout).and_then(|s| s.code()),
         Err(e) => {
             let _ = std::fs::write(&log, format!("cannot start claude: {e}"));
             None
@@ -907,14 +1178,18 @@ fn run_agent(j: &Job, stub: Option<&Path>, settings: Option<&Path>, refs: &str, 
     };
     let raw = std::fs::read_to_string(&log).unwrap_or_default();
     let mut usage = J::Null;
+    let mut is_error = false;
     if let Some(v) = raw.lines().rev().find_map(|l| serde_json::from_str::<J>(l.trim()).ok().filter(|v| v["type"] == "result")) {
+        is_error = v["is_error"] == json!(true);
         let _ = std::fs::write(&log, v["result"].as_str().unwrap_or(&raw));
         let u = &v["usage"];
         let n = |k: &str| u[k].as_u64().unwrap_or(0);
         usage = json!({"input": n("input_tokens"), "output": n("output_tokens"), "cache_read": n("cache_read_input_tokens"), "cache_write": n("cache_creation_input_tokens"),
             "total": n("input_tokens") + n("output_tokens") + n("cache_read_input_tokens") + n("cache_creation_input_tokens"), "cost_usd": v["total_cost_usd"], "turns": v["num_turns"]});
     }
-    json!({"role": j.role, "key": j.key, "round": j.round, "exit": code, "secs": t0.elapsed().as_secs(), "log": log.display().to_string(), "tokens": usage})
+    let text = std::fs::read_to_string(&log).unwrap_or_default();
+    let un = if code == Some(0) { None } else { unavailable(&text, is_error) };
+    json!({"role": j.role, "key": j.key, "round": j.round, "seq": seq, "exit": code, "secs": t0.elapsed().as_secs(), "log": log.display().to_string(), "log_bytes": text.trim().len(), "tokens": usage, "unavailable": un})
 }
 
 pub fn run(env: &Env, a: &GoNativeArgs) -> Res<Outcome> {
@@ -924,6 +1199,11 @@ pub fn run(env: &Env, a: &GoNativeArgs) -> Res<Outcome> {
         return Ok(Outcome::fail(&format!("--agents {}: expected claude or stub:<dir>", a.agents), "tfa go --agents claude"));
     }
     let _ = crate::bootstrap::bootstrap(&env.project);
+    let lock = std::path::absolute(env.path(paths::GPU_LOCK)).unwrap_or(env.path(paths::GPU_LOCK));
+    let _ = std::fs::remove_dir_all(&lock);
+    if std::env::var_os("FTA_GPU_LOCK").is_none_or(|v| v.is_empty()) {
+        std::env::set_var("FTA_GPU_LOCK", &lock);
+    }
     let prev: J = load(&env.path(paths::FLOW)).unwrap_or(J::Null);
     let state = json!({
         "flow": "native", "started": crate::util::now(), "agents_mode": a.agents, "entry": a.entry.clone().or_else(|| prev["entry"].as_str().map(String::from)),
@@ -933,4 +1213,39 @@ pub fn run(env: &Env, a: &GoNativeArgs) -> Res<Outcome> {
     let mut f = Flow { env, a, root, state, stub };
     f.save()?;
     f.go()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn backslash_nvcc_error_routes_to_its_module() {
+        let dirs = vec![("sim".to_string(), "sim".to_string()), ("algo".to_string(), "algo/".to_string())];
+        let errs = "warning: fta-gen@0.1.0: C:\\p\\native\\sim\\kernels\\sim_step.cu(42): error: expected a \";\"\nerror: failed to run custom build command";
+        assert_eq!(build_owners(errs, &dirs), ["sim".to_string()].into());
+        let rel = "  sim/kernels/sim_step.cu(7): warning: unused\n  something else";
+        assert_eq!(build_owners(rel, &dirs), ["sim".to_string()].into());
+        assert!(build_owners("error: linker failed in fta-sim/x.rs", &dirs).is_empty());
+    }
+
+    #[test]
+    fn unavailable_matches_cli_errors_only() {
+        assert!(unavailable("Claude AI usage limit reached|1700000000", true).is_some());
+        assert!(unavailable("Invalid API key · Please run /login", false).is_some());
+        assert!(unavailable("error: register limit exceeded in kernel", false).is_none());
+    }
+
+    #[test]
+    fn signatures_change_only_for_touched_modules() {
+        let c = crate::contract_types::Contract::load(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cartpole_ppo/contract.yaml")).unwrap();
+        let a = module_signatures(&c);
+        let mut c2 = c.clone();
+        let k = c2.kernels.iter_mut().find(|k| !k.reads.is_empty()).unwrap();
+        let m = k.module.clone();
+        k.reads.pop();
+        let b = module_signatures(&c2);
+        let changed: Vec<&String> = a.keys().filter(|x| a[*x] != b[*x]).collect();
+        assert_eq!(changed, vec![&m]);
+    }
 }

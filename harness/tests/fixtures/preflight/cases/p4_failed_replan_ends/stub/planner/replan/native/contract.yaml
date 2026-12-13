@@ -1,0 +1,3 @@
+dims: {n_env: 8
+kernels:
+  - {name: observe, module: nowhere

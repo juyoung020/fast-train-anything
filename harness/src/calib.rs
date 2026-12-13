@@ -94,9 +94,23 @@ pub fn samples_from(gap: &J, sol: &J, slots: &BTreeMap<String, String>) -> Vec<(
     }).collect()
 }
 
-pub fn record_project(project: &Path, gap_path: &Path) -> Res<J> {
+pub fn trusted(gap: &J, stopped: bool) -> J {
+    let mut g = gap.clone();
+    if stopped {
+        return g;
+    }
+    if let Some(a) = g["kernels"].as_array_mut() {
+        a.retain(|r| {
+            let (m, b) = (r["measured_us_per_step"].as_f64().unwrap_or(0.0), r["bound_us"].as_f64().unwrap_or(0.0));
+            b > 0.0 && m > 0.0 && m <= crate::judge::KERNEL_STUCK_X * b
+        });
+    }
+    g
+}
+
+pub fn record_project(project: &Path, gap_path: &Path, stopped: bool) -> Res<J> {
     let rd = |p: &Path| -> Res<J> { serde_json::from_str(&std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?).map_err(|e| e.to_string()) };
-    let gap = rd(gap_path)?;
+    let gap = trusted(&rd(gap_path)?, stopped);
     let sol = rd(&project.join(crate::native_cli::paths::SOL))?;
     let gpu = sol["device"]["name"].as_str().unwrap_or("unknown").to_string();
     let slots: BTreeMap<String, String> = crate::contract_types::Contract::load(&project.join(crate::native_cli::paths::CONTRACT))
@@ -210,5 +224,13 @@ mod tests {
         let sol = json!({"kernels": [{"kernel": "a", "min_time_us": 3.0, "raw_predicted_us": 3.0, "predicted_us": 6.0}]});
         let slots: BTreeMap<String, String> = [("a".to_string(), "sim".to_string())].into();
         assert_eq!(samples_from(&gap, &sol, &slots), vec![("sim".to_string(), 9.0, 3.0)]);
+    }
+
+    #[test]
+    fn slow_rounds_teach_nothing() {
+        let gap = json!({"kernels": [{"kernel": "a", "measured_us_per_step": 270.0, "bound_us": 10.0}, {"kernel": "b", "measured_us_per_step": 25.0, "bound_us": 10.0}]});
+        let names = |g: &J| g["kernels"].as_array().unwrap().iter().map(|r| r["kernel"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        assert_eq!(names(&trusted(&gap, false)), vec!["b"]);
+        assert_eq!(names(&trusted(&gap, true)), vec!["a", "b"]);
     }
 }

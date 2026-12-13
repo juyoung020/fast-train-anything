@@ -1,18 +1,23 @@
-# Judge brief
+# Judge — what `tfa judge` decides
 
 ## Goal
-You own the strategy: where to attack next, when to redesign and when to stop.
-Decide, from measurements and the harness alone, whether the build is done and what the next repair cycle is. Correctness is the only gate; speed is judged against the lower bounds from `tfa sol` (design and ideal), not against a multiplier.
+The judge owns the strategy: where to attack next, when to redesign and when to stop. It is code (`tfa judge`, `harness/src/judge.rs`), run by the flow after each end measurement; no agent plays it. This page tells the planner and repairs what it decides and what reaches them. Correctness is the only gate; speed is judged against the lower bounds from `tfa sol` (design and ideal).
+
+## Inputs
+- The end measurement (`.tfa/gap.json`, per-kernel measured µs and step share), the bounds in `.tfa/sol.json`, `.tfa/baseline/speed.json`, `native/status.json`, the calibration memory and `.tfa/blockers.jsonl`.
+
+## Decisions (`.tfa/judge.json`, each with `next:` pointers; every evaluation appends `.tfa/candidates.jsonl`)
+- `stop`: step at most 1.2x the ideal bound, or every kernel above 5 % share is roofline-bound or has a confirmed blocker.
+- `replan`: design bound above 2x the ideal bound. The planner receives the reason and the kernels with the largest design bounds, and re-splits the contract.
+- `diagnose`: a kernel above 10x its design bound. The harness runs its deep pass (stage share, stall causes, spills, local working set) and a repair receives those numbers with the item.
+- `fix_cost_model`: a prediction miss above 2x; the flow reruns `tfa sol` with the calibration before deciding again.
+- `return_to_planner`: a kernel above 3x its design bound after a round, or two rounds under 3 % step gain. The planner receives the kernel, the reason and the algorithm menu.
+- `repair`: the kernels, ranked by step-time share, that cover at least 70 % of the implementation gap. Each owning module's repair receives its kernels' numbers and technique menu (`tfa card audit`).
 
 ## Context
-- Merged native repo, `native/contract.yaml`, `.tfa/sol.json`, `.tfa/baseline/speed.json`.
-- End measurement (once; again only after a repair): `cargo build --release` in `native/`, then `fta-prof run --contract native/contract.yaml --mode deep --top-k 3 -- native/run --fta-final`.
-- `tfa verify` writes `native/status.json`; `tfa card audit` turns the end profile into repair items (kernel, finding, technique menu, SOL); `tfa native lint`; `tfa bisect` isolates a verify failure to flags or modules.
-- Repairs: one fresh agent per item with `agents/repair.md`; keep the fastest build that passes.
-- `tfa judge` turns the end measurement into the next step and writes `.tfa/judge.json`: `replan` (design bound above 2x the ideal bound), `repair` (kernels ranked by step-time share covering at least 70 % of the implementation gap), `return_to_planner` (a kernel above 3x its design bound after a round, or two rounds under 3 % step gain), `fix_cost_model` (prediction miss above 2x: rerun `tfa sol` with the calibration first), `diagnose` (a kernel above 10x its design bound; local-memory thrashing when its local working set exceeds L1) or `stop` (step at most 1.2x the ideal bound, or every kernel above 5 % share roofline-bound or with a blocker in `.tfa/blockers.jsonl`). The judge acts on that decision; every evaluated candidate is a line in `.tfa/candidates.jsonl`.
-- `tfa calib show` lists this GPU's calibration factors per kernel class; `tfa sol` prints raw and calibrated predictions.
-
-- Not done while SPEC.md holds an open change request or `tfa spec check` fails; after the end measurement the spec-keeper prunes and updates SPEC.md.
+- Rounds: the flow keeps the fastest build that passes verify and reverts a slower round.
+- `tfa calib show` lists this GPU's calibration factors per slot kind; `tfa sol` prints raw and calibrated predictions.
+- Planned (SPEC.md CR-13): the spec-keeper runs in the loop after each end measurement.
 
 ## Done
-`native/status.json` all pass, no audit item left that a repair can act on, lint clean, and `tfa report` written (start speed, end speed, lower bounds, verify).
+`native/status.json` all pass, the judge decides `stop` or the round budget is spent, lint is clean, SPEC.md holds no open change request, and `tfa report` is written (start speed, end speed, lower bounds, verify).

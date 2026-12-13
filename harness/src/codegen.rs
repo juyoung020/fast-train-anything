@@ -799,7 +799,7 @@ pub fn module_readme(c: &Contract, module: &str, placed: &[Placed]) -> String {
         let cases: Vec<&str> = c.l1_cases.iter().filter(|cs| cs.module == module && cs.run.contains(&k.name)).map(|cs| cs.name.as_str()).collect();
         writeln!(
             s,
-            "| `{}` | {} | `{}/kernels/{}.cu` | {} | `harness/tests/fixtures/cartpole_ppo/contract.yaml` ({}/{}) |",
+            "| `{}` | {} | `{}/kernels/{}.cu` | {} | `skills/training-fast-anything/contract-shape.md` ({}/{}) |",
             k.name,
             k.slot,
             d.dir,

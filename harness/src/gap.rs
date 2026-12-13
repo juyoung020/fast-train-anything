@@ -161,7 +161,7 @@ pub fn analyze(summary: &J, sol: &J, launches: &BTreeMap<String, f64>, kernel_mo
     })
 }
 
-pub fn write(project: &Path, prof: &Path, step_us: f64, out: &Path) -> Res<J> {
+pub fn write(project: &Path, prof: &Path, step_us: f64, out: &Path, run_id: &str, round: usize) -> Res<J> {
     let mut summary: J = serde_json::from_str(&std::fs::read_to_string(prof.join("summary.json")).map_err(|e| format!("{}: {e}", prof.display()))?).map_err(|e| e.to_string())?;
     let rd = |f: &str| std::fs::read_to_string(prof.join(f)).ok().and_then(|t| serde_json::from_str::<J>(&t).ok()).unwrap_or(J::Null);
     let ses = rd("session.json");
@@ -176,7 +176,10 @@ pub fn write(project: &Path, prof: &Path, step_us: f64, out: &Path) -> Res<J> {
     let c = Contract::load(&project.join("native/contract.yaml"))?;
     let l = crate::sol::launches(&c)?;
     let km: BTreeMap<String, String> = c.kernels.iter().map(|k| (k.name.clone(), k.module.clone())).collect();
-    let g = analyze(&summary, &sol, &l, &km, step_us);
+    let mut g = analyze(&summary, &sol, &l, &km, step_us);
+    g["run_id"] = json!(run_id);
+    g["round"] = json!(round);
+    g["contract_sha"] = json!(crate::judge::contract_sha(project));
     crate::util::write_json(out, &g)?;
     Ok(g)
 }
@@ -257,7 +260,7 @@ mod real {
         let r = std::env::var("TFA_GAP_ROUND").unwrap_or("0".into());
         let rd = p.join(format!(".tfa/final/rounds/r{r}"));
         let sp: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(rd.join("speed.json")).unwrap()).unwrap();
-        let g = super::write(&p, &rd.join("prof"), sp["step_median_us"].as_f64().unwrap(), &rd.join("gap.json")).unwrap();
+        let g = super::write(&p, &rd.join("prof"), sp["step_median_us"].as_f64().unwrap(), &rd.join("gap.json"), "replay", r.parse().unwrap_or(0)).unwrap();
         for (m, t) in super::items(&g) { println!("== {m}\n{t}"); }
         println!("{}", serde_json::to_string_pretty(&g["step"]).unwrap());
     }

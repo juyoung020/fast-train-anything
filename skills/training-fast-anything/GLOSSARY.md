@@ -27,7 +27,7 @@ Each principle, then how FTA applies it.
 14. Let measurement pick between close designs. When bounds cannot separate two designs, both are built and the end measurement keeps the faster; the loser is deleted. FTA: CR-19.
 15. Many tools behind, few in front. A wide set of measurement and verification tools is an asset; each agent sees a small, role-scoped set with a clear "use when", and a tool earns its place by evidence: a fault only it catches or a decision it changed. FTA: CR-22, CR-23.
 16. Subtract as often as you add. Slop grows from tools that only add (each workaround leaves code behind), from pressure past what can be checked, and by compounding (the next agent copies what it sees). FTA: workarounds are rejected (CR-17, CR-20); every round reports lines added and removed and deletion is a valid repair (CR-24); code is regenerated from the spec, so only clean patterns are there to copy; comments are absent, so nothing stale protects dead code from deletion.
-17. Ask open questions where strategy is decided; let numbers close them. Open questions draw out breadth (designs nobody named); bounds, measurement and the subtraction rule pick one and delete the rest. FTA: planner and replan get the open question from the harness and answer with scored candidate designs (CR-25); workers and repairs get closed tasks.
+17. Ask open questions where strategy is decided; let numbers close them. Open questions draw out breadth (designs nobody named); bounds, measurement and the subtraction rule pick one and delete the rest. FTA, planned (SPEC.md CR-25): planner and replan get the open question from the harness and answer with scored candidate designs; workers and repairs get closed tasks.
 
 ## Terms
 
@@ -37,7 +37,7 @@ _Avoid_: original code, legacy code, old version, baseline code
 **Rebuild mode** {#rebuild-mode}: the reference uses a framework, so FTA designs a new native program from the spec.
 _Avoid_: rewrite mode
 
-**Evolve mode** {#evolve-mode}: the reference is already native (C++, Rust, CUDA), so FTA changes it in place under the same bounds, judge and verify.
+**Evolve mode** {#evolve-mode}: planned (SPEC.md CR-30). The reference is already native (C++, Rust, CUDA), so FTA changes it in place under the same bounds, judge and verify.
 _Avoid_: patch mode, refactor mode
 
 **Native program** {#native-program}: the new program FTA builds from the spec and contract (Rust host + CUDA kernels) under `native/`, designed from the spec.
@@ -124,7 +124,7 @@ _Avoid_: benchmark run, profiling pass
 **Planner** {#planner}: the agent role that reads the reference and writes the living spec, steps and contract.
 _Avoid_: architect, designer
 
-**Spec-keeper** {#spec-keeper}: the role (the planner, or its own agent) that runs after every change request, verify failure and end measurement: updates the living spec and its steps first, prunes what became untrue, then has the contract and code regenerated.
+**Spec-keeper** {#spec-keeper}: the role that keeps the living spec true: updates it and its steps first, prunes what became untrue, then has the contract and code regenerated. Today the planner fills it in every plan and replan task; its own agent after every change request, verify failure and end measurement is planned (SPEC.md CR-13). MCP role: `spec`.
 _Avoid_: editor, maintainer
 
 **Worker** {#worker}: one agent per module; fills its kernel slots once; the harness builds, tests and measures.
@@ -133,10 +133,10 @@ _Avoid_: implementer, coder
 **Repair** {#repair}: an opt-in agent that resolves one verify failure or speed gap; may build and run its module's L1.
 _Avoid_: fixer, debugger
 
-**Open question** {#open-question}: the fixed question the harness puts to the planner at plan, replan and after the end measurement, answered with candidate designs and closed by `tfa sol` and measurement. Distinct from a blocking unknown, which is a number to measure.
+**Open question** {#open-question}: planned (SPEC.md CR-25). The fixed question the harness puts to the planner at plan, replan and after the end measurement, answered with candidate designs and closed by `tfa sol` and measurement. Distinct from a blocking unknown, which is a number to measure.
 _Avoid_: brainstorm, free-form ideas
 
-**Candidate design** {#candidate-design}: one answer to the planner's open question: a contract patch with what it deletes, evidence and risk, scored by `tfa sol`; at most one survives, or two as variants.
+**Candidate design** {#candidate-design}: planned (SPEC.md CR-25). One answer to the planner's open question: a contract patch with what it deletes, evidence and risk, scored by `tfa sol`; at most one survives, or two as variants.
 _Avoid_: proposal, option, alternative
 
 **Variant** {#variant}: one of at most two designs of the same kernel, built as sibling symbols and selected by `FTA_VARIANT`; the end measurement keeps one.

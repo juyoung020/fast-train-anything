@@ -37,7 +37,7 @@ fn has_done(s: &str) -> bool {
 fn skill_is_map_with_done_definition_and_example() {
     let s = read(&skill_dir().join("SKILL.md"));
     assert!(s.lines().count() <= 120, "SKILL.md has {} lines (map: <= 120)", s.lines().count());
-    assert!(s.contains("harness/tests/fixtures/cartpole_ppo"), "SKILL.md must point at the worked example");
+    assert!(s.contains("contract-shape.md"), "SKILL.md must point at the contract shape");
     assert!(has_done(&s), "SKILL.md needs a Done section");
     for f in ["spec.md", "verify.md", "contract.md", "interfaces.md", "workflow.md", "agents/planner.md", "agents/worker.md", "agents/judge.md", "agents/repair.md"] {
         assert!(s.contains(f.rsplit('/').next().unwrap()), "SKILL.md does not point at {f}");

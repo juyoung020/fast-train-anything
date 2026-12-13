@@ -24,6 +24,7 @@ pub mod spec_types;
 pub mod status_types;
 
 pub mod agent_native;
+pub mod preflight;
 pub mod baseline;
 pub mod native_rec;
 pub mod bisect;

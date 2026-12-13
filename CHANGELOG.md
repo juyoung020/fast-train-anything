@@ -6,6 +6,26 @@
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-13
+
+### Added
+- `tfa preflight`: 비싼 실측 전에 가짜 에이전트·재생으로 흐름의 실패 갈래 11개를 몇 분 안에 점검 (속도 라운드, 판정 입력, 진단 숫자, 되돌리기 일관성, 재설계 실패, 변경 요청 반영, Windows 빌드 오류 경로, 낡은 GPU 잠금, 지시문 검사)
+- 진단·속도 수리 전에 하네스가 직접 ptxas 자원, 깊은 측정 결과, SASS 분석을 모아 수리 항목에 붙임 (`.tfa/diag/`)
+- `contract-shape.md`: 계약서 필드별 설명과 2D 입자 예시. 에이전트 지시문 저장 (`.tfa/agents/*.prompt.md`)
+- 스펙: rebuild/evolve 모드 구분 (CR-30), 용어집 Rebuild mode·Evolve mode
+
+### Changed
+- 속도 라운드가 자체 카운터(`--speed-repairs`, 기본 1)를 가짐. 끝 측정 실패·커널 귀속 50 % 미만은 실패 판정
+- 판정기는 항상 최신 `sol.json` 하한을 쓰고, 재설계 규칙(a)은 실측이 설계 하한의 2배 이내일 때만 적용. 후보 기록은 실행·계약서별로 거르고 되돌리기는 기록을 추가하지 않음
+- 보정은 하한 3배 이내 커널이나 멈춘 실행에서만 배움
+- 재설계는 바뀐 모듈만 다시 채움. 재설계 실패는 실행을 끝냄. 설계자 지시에 열린 변경 요청과 스펙 검사 결과 포함
+- GPU 잠금에 pid·시각 기록, 낡은 잠금 해제. 시간 초과 시 프로세스 트리째 종료. 에이전트는 그 GPU용으로만 빌드하고 흐름 설정과 역할별 MCP만 받음
+- 역할별 지시문을 하나로 맞추고 `interfaces.md`를 에이전트용으로 좁힘. 내부 개발 메모는 `docs/NATIVE_REBUILD_INTERNALS.md`
+
+### Fixed
+- Windows 역슬래시 경로 빌드 오류가 담당 모듈 수리로 가지 않고 재설계로 가던 문제
+- 되돌린 뒤 하한 파일·헤더가 새 계약서에 머물던 문제
+
 ## [0.6.0] - 2026-12-13
 
 ### Added
@@ -157,7 +177,8 @@
 - 정확성 검사 테스트가 라이브러리 빌드 여부에 따라 흔들리던 문제.
 - 훅 테스트가 임시 폴더에 남은 `.tfa`에 영향받던 문제.
 
-[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/juyoung020/fast-train-anything/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/juyoung020/fast-train-anything/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/juyoung020/fast-train-anything/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/juyoung020/fast-train-anything/compare/v0.4.0...v0.4.1

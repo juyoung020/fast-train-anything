@@ -39,7 +39,7 @@ enum Cmd {
     },
     #[command(about = "stdio MCP server listing the core tools of one role (tool_registry.yaml)")]
     Mcp {
-        #[arg(long, default_value = "planner", value_parser = ["planner", "spec"])]
+        #[arg(long, default_value = "planner", value_parser = ["planner", "worker", "repair", "spec"])]
         role: String,
     },
     #[command(about = "check toolchain, CUDA, driver, GPU counter permission, TdrDelay, binaries, embedding model; prints fixes")]
@@ -66,6 +66,7 @@ enum Cmd {
     Report(native_cli::NativeReportArgs),
     #[command(about = "the native rebuild on --project, no questions: doctor, baseline, sol, design, generate, parallel module agents, final measurement, verify, audit, judge, repair, train-eq, report")]
     Go(native_cli::GoNativeArgs),
+    #[command(about = "cheap canned-agent and replay cases, one per CR-29 group, on a throwaway project: PASS/FAIL per case")] Preflight(tfa::preflight::PreflightArgs),
     #[command(about = "print a module card (sim|obs|policy|algo|runner|datapath|verify|v2|none), `coverage` to check every technique id is carded, or `build` to regenerate ontology/cards from the ontology; `card coverage --placement` also checks technique placement; `card audit` turns the end measurement into repair items")]
     #[command(args_conflicts_with_subcommands = true, subcommand_negates_reqs = true)]
     Card {
@@ -433,6 +434,7 @@ fn real_main() -> i32 {
         Cmd::Selftest { keep } => emit(selftest::run(keep), j),
         Cmd::Report(nr) => emit(native_report::run(&env, &nr), j),
         Cmd::Go(a) => emit(agent_native::run(&env, &a), j),
+        Cmd::Preflight(a) => emit(tfa::preflight::run(&env, &a), j),
         Cmd::Card { action: Some(CardCmd::Audit(a)), .. } => emit(card_audit::run(&env, &a), j),
         Cmd::Card { action: None, name, placement: true, cov, .. } if name.as_deref() == Some("coverage") => emit(card_coverage::run(&env, &cov), j),
         Cmd::Card { action: None, placement: true, .. } => emit(Err("--placement goes with `tfa card coverage`".into()), j),

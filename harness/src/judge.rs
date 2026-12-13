@@ -114,7 +114,7 @@ pub fn decide(i: &Input) -> Decision {
         return Decision::Stop { reason: format!("(f) step {step:.1} us <= {STOP_IDEAL_X}x ideal bound {:.1} us", i.ideal_us) };
     }
     let dx = fx(i.design_us, i.ideal_us);
-    if dx > DESIGN_GAP_X {
+    if dx > DESIGN_GAP_X && step <= DESIGN_GAP_X * i.design_us {
         let mut ks: Vec<&Kernel> = i.kernels.iter().filter(|k| k.bound_us > 0.0).collect();
         ks.sort_by(|a, b| b.bound_us.total_cmp(&a.bound_us));
         return Decision::Replan {
@@ -213,7 +213,7 @@ pub fn input_from(gap: &J, sol: &J, resources: &J, blockers: &BTreeMap<String, S
             module: r["module"].as_str().unwrap_or("").to_string(),
             class: r["class"].as_str().unwrap_or("").to_string(),
             measured_us: r["measured_us_per_step"].as_f64().unwrap_or(0.0),
-            bound_us: r["bound_us"].as_f64().or(s["min_time_us"].as_f64()).unwrap_or(0.0),
+            bound_us: s["min_time_us"].as_f64().or(r["bound_us"].as_f64()).unwrap_or(0.0),
             predicted_us: s["predicted_us"].as_f64(),
             local_ws_bytes: f("local_ws_bytes"),
             l2_roundtrip_bound_us: f("l2_roundtrip_bound_us"),
@@ -225,8 +225,8 @@ pub fn input_from(gap: &J, sol: &J, resources: &J, blockers: &BTreeMap<String, S
     }
     Input {
         step_us: gap["step_us"].as_f64().unwrap_or(0.0),
-        ideal_us: gap["ideal_us"].as_f64().filter(|x| *x > 0.0).or(sol["ideal"]["min_step_s"].as_f64().map(|s| s * 1e6)).unwrap_or(0.0),
-        design_us: gap["design_us"].as_f64().filter(|x| *x > 0.0).or(sol["design_min_step_s"].as_f64().map(|s| s * 1e6)).unwrap_or(0.0),
+        ideal_us: sol["ideal"]["min_step_s"].as_f64().map(|s| s * 1e6).filter(|x| *x > 0.0).or(gap["ideal_us"].as_f64()).unwrap_or(0.0),
+        design_us: sol["design_min_step_s"].as_f64().map(|s| s * 1e6).filter(|x| *x > 0.0).or(gap["design_us"].as_f64()).unwrap_or(0.0),
         predicted_step_us: sol["predicted_step_us"].as_f64(),
         l1_bytes: l1,
         kernels,
@@ -243,8 +243,18 @@ pub fn history(project: &Path) -> Vec<J> {
     crate::util::read_jsonl(&project.join(CANDIDATES)).unwrap_or_default()
 }
 
+pub fn same_run(row: &J, gap: &J) -> bool {
+    let key = |v: &J, k: &str| v[k].as_str().unwrap_or("").to_string();
+    key(row, "run_id") == key(gap, "run_id") && key(row, "contract_sha") == key(gap, "contract_sha")
+}
+
+pub fn contract_sha(project: &Path) -> String {
+    std::fs::read(project.join(paths::CONTRACT)).map(|b| crate::util::sha256(&b)).unwrap_or_default()
+}
+
 pub fn blockers(project: &Path) -> BTreeMap<String, String> {
     crate::util::read_jsonl(&project.join(BLOCKERS)).unwrap_or_default().into_iter()
+        .filter(|b| b["confirmed"].as_bool() == Some(true))
         .filter_map(|b| Some((b["kernel"].as_str()?.to_string(), b["reason"].as_str().unwrap_or("blocker").to_string()))).collect()
 }
 
@@ -253,27 +263,30 @@ pub fn evaluate(project: &Path, gap_path: &Path, model_fixed: bool, append: bool
     if gap["kernels"].as_array().is_none() {
         return Err(format!("{}: no end measurement (run the end measurement and gap analysis first)", gap_path.display()));
     }
+    let now_sha = contract_sha(project);
+    if let Some(g) = gap["contract_sha"].as_str().filter(|g| !g.is_empty() && *g != now_sha) {
+        return Err(format!("{}: measured contract {} but native/contract.yaml is now {}; measure the current contract first", gap_path.display(), crate::util::clip(g, 12), crate::util::clip(&now_sha, 12)));
+    }
     let sol = rd(&project.join(paths::SOL));
     let resources = rd(&project.join(".tfa/native/resources.json"));
-    let hist = history(project);
-    let steps: Vec<f64> = hist.iter().filter_map(|h| h["measured_us"].as_f64()).collect();
+    let hist: Vec<J> = history(project).into_iter().filter(|h| same_run(h, &gap)).collect();
+    let round = gap["round"].as_u64();
+    let seen = round.is_some() && hist.iter().any(|h| h["round"].as_u64() == round);
+    let prior: Vec<&J> = hist.iter().filter(|h| round.is_none() || h["round"].as_u64() != round).collect();
+    let steps: Vec<f64> = prior.iter().filter_map(|h| h["measured_us"].as_f64()).collect();
     let mut input = input_from(&gap, &sol, &resources, &blockers(project), &steps);
     input.model_fixed = model_fixed;
     let d = decide(&input);
-    let parent = hist.last().and_then(|h| h["id"].as_u64());
-    let id = hist.len() as u64;
-    let line = json!({"id": id, "parent": parent, "predicted_us": input.predicted_step_us, "measured_us": input.step_us, "decision": d.name(), "reason": d.reason()});
-    if append {
-        let p = project.join(CANDIDATES);
-        if let Some(dir) = p.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-        }
-        use std::io::Write;
-        let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&p).map_err(|e| format!("{}: {e}", p.display()))?;
-        writeln!(f, "{line}").map_err(|e| e.to_string())?;
+    let parent = prior.last().and_then(|h| h["id"].as_u64());
+    let id = history(project).len() as u64;
+    let line = json!({"id": id, "parent": parent, "run_id": gap["run_id"], "contract_sha": gap["contract_sha"], "round": gap["round"],
+        "predicted_us": input.predicted_step_us, "measured_us": input.step_us, "decision": d.name(), "reason": d.reason()});
+    if append && !seen {
+        crate::util::append_jsonl(&project.join(CANDIDATES), &line)?;
     }
     let mut out = serde_json::to_value(&d).map_err(|e| e.to_string())?;
     out["candidate"] = line;
+    out["appended"] = json!(append && !seen);
     out["next"] = json!(d.next());
     out["step_us"] = json!(input.step_us);
     out["ideal_us"] = json!(input.ideal_us);
@@ -400,6 +413,77 @@ mod tests {
         assert_eq!(i.kernels[1].waves, Some(0.2));
         assert_eq!(i.l1_bytes, 1024.0);
         assert_eq!(history(&d).len(), 2);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn replay_cartpole_h1_is_not_replan() {
+        let mut i = base(vec![k("policy_bwd", 700.0, 10.0), k("sim_step", 400.0, 20.0)]);
+        i.step_us = 1230.9;
+        i.design_us = 44.4;
+        i.ideal_us = 20.0;
+        let d = decide(&i);
+        assert!(matches!(d, Decision::Diagnose { .. } | Decision::Repair { .. }), "{d:?}");
+    }
+
+    #[test]
+    fn input_prefers_current_sol_over_frozen_gap() {
+        let gap = json!({"step_us": 1230.9, "design_us": 135.5, "ideal_us": 20.0, "kernels": [{"kernel": "a", "measured_us_per_step": 50.0, "bound_us": 30.0}]});
+        let sol = json!({"design_min_step_s": 44.4e-6, "ideal": {"min_step_s": 20.0e-6}, "kernels": [{"kernel": "a", "min_time_us": 12.0}]});
+        let i = input_from(&gap, &sol, &J::Null, &BTreeMap::new(), &[]);
+        assert!((i.design_us - 44.4).abs() < 1e-9);
+        assert_eq!(i.kernels[0].bound_us, 12.0);
+    }
+
+    fn project(tag: &str) -> std::path::PathBuf {
+        let d = std::env::temp_dir().join(format!("fta-judge-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("native")).unwrap();
+        std::fs::write(d.join("native/contract.yaml"), "dims: {}\n").unwrap();
+        std::fs::create_dir_all(d.join(".tfa")).unwrap();
+        std::fs::write(d.join(".tfa/sol.json"), "{}").unwrap();
+        d
+    }
+
+    fn gap_for(d: &Path, run: &str, round: u64, step: f64) -> std::path::PathBuf {
+        let g = json!({"run_id": run, "round": round, "contract_sha": contract_sha(d), "step_us": step, "ideal_us": 10.0, "design_us": 15.0,
+            "kernels": [{"kernel": "a", "module": "sim", "class": "serial-latency", "measured_us_per_step": step, "bound_us": 10.0}]});
+        let p = d.join(format!(".tfa/gap_r{round}.json"));
+        std::fs::write(&p, g.to_string()).unwrap();
+        p
+    }
+
+    #[test]
+    fn revert_does_not_append_a_candidate() {
+        let d = project("revert");
+        let g0 = gap_for(&d, "run1", 0, 25.0);
+        evaluate(&d, &g0, false, true).unwrap();
+        let (_, out) = evaluate(&d, &g0, false, true).unwrap();
+        assert_eq!(out["appended"], false);
+        assert_eq!(history(&d).len(), 1);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn history_is_filtered_by_run_and_contract() {
+        let d = project("runs");
+        evaluate(&d, &gap_for(&d, "old", 0, 25.0), false, true).unwrap();
+        evaluate(&d, &gap_for(&d, "old", 1, 24.9), false, true).unwrap();
+        let (dec, out) = evaluate(&d, &gap_for(&d, "new", 0, 25.0), false, true).unwrap();
+        assert!(matches!(dec, Decision::Repair { .. }), "{dec:?}");
+        assert!(out["candidate"]["parent"].is_null());
+        std::fs::write(d.join("native/contract.yaml"), "dims: {n: 1}\n").unwrap();
+        assert!(evaluate(&d, &d.join(".tfa/gap_r0.json"), false, true).is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn unconfirmed_blockers_do_not_count() {
+        let d = project("block");
+        crate::util::append_jsonl(&d.join(BLOCKERS), &json!({"kernel": "a", "reason": "agent says so"})).unwrap();
+        assert!(blockers(&d).is_empty());
+        crate::util::append_jsonl(&d.join(BLOCKERS), &json!({"kernel": "a", "reason": "spills", "confirmed": true})).unwrap();
+        assert_eq!(blockers(&d).len(), 1);
         let _ = std::fs::remove_dir_all(&d);
     }
 }

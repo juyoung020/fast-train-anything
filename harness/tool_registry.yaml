@@ -54,7 +54,7 @@ tools:
   - tool: tfa_verify
     cli: tfa verify
     tier: core
-    roles: [planner, worker, repair]
+    roles: [planner, repair]
     when_to_use: Use when native code changed; try tfa verify --module <m> --fast first, the full L1-L3 run is slower; determinism=true reruns and compares bitwise when a race is suspected.
     upstream_trigger: "build: pass"
     desc: The gate. stage=true writes verify_in/ for the native binary; otherwise compares verify_out/ with truth - L1 per-module cases, L2 trajectory then distributions, L3 statistics. Updates native/status.json; a failure names the owner file, the reproduce command and next pointers.
@@ -138,7 +138,7 @@ tools:
   - tool: tfa_kbench
     cli: tfa kbench
     tier: on_demand
-    roles: [worker, repair, planner]
+    roles: [maintainer]
     when_to_use: Use when one kernel's speed after a repair is in question; try the judge's per-kernel gap first, the whole-program measurement hides small kernel moves.
     upstream_trigger: "judge: Repair; card audit: repair item"
     desc: One kernel of the native program on its recorded L1 cases - CUDA events, L2 flush, median us, achieved GB/s and GFLOP/s, ratio to its design bound in .tfa/sol.json. Writes .tfa/kbench.json.
@@ -302,7 +302,7 @@ tools:
     roles: [maintainer]
     when_to_use: Use when starting the MCP server for a role; the plugin manifest starts it.
     upstream_trigger: "plugin start"
-    desc: Stdio MCP server listing the core tools of one role (planner default, spec).
+    desc: Stdio MCP server listing the core tools of one role (planner default; spec is the spec-keeper).
   - tool: tfa_hook
     cli: tfa hook
     tier: cli_only
@@ -312,57 +312,57 @@ tools:
     desc: Plugin hook entry - pre-tool-use and stop.
   - tool: fta_prof_run
     cli: fta-prof run
-    tier: core
-    roles: [planner]
+    tier: on_demand
+    roles: [maintainer]
     when_to_use: Use when you need the measured profile of the native binary; try reading the last .tfa/final/prof summary first if nothing changed.
     upstream_trigger: "verify: pass"
     desc: Bounded profile run of a command - kernels, timeline, findings.
   - tool: fta_prof_diff
     cli: fta-prof diff
-    tier: core
-    roles: [planner, repair]
+    tier: on_demand
+    roles: [maintainer]
     when_to_use: Use when comparing two measurements for a significant change; try the judge verdict first.
     upstream_trigger: "repair round: measured"
     desc: Significance-tested comparison of two profile runs.
   - tool: fta_prof_check
     cli: fta-prof check
     tier: on_demand
-    roles: [planner, repair]
+    roles: [maintainer]
     when_to_use: Use when judge says Diagnose or verify fails nondeterministically; try tfa verify --module first.
     upstream_trigger: "judge: Diagnose"
     desc: Compute Sanitizer and FTA checks on the native binary - memcheck, initcheck, racecheck (shared and global-memory races), synccheck, nan (NaN/Inf origin - first kernel, buffer and index).
   - tool: fta_prof_disasm
     cli: fta-prof disasm
-    tier: core
-    roles: [planner, repair]
+    tier: on_demand
+    roles: [maintainer]
     when_to_use: Use when a deep run shows a hot kernel and you need the SASS-level cause (long scoreboard, local memory, bank conflict, fp64); try fta_prof_run --mode deep stage_share first.
     upstream_trigger: "judge: Diagnose; fta-prof run: deep"
     desc: Map hot PCs of a kernel to SASS/PTX with stall reasons - long scoreboard, local memory, bank conflicts, fp64 and division, divergence; also static inspection of a binary.
   - tool: fta_prof_query
     cli: fta-prof query
     tier: on_demand
-    roles: [planner, repair]
+    roles: [maintainer]
     when_to_use: Use when a profile is recorded and a specific kernel or range is needed; try the fta_prof_run summary first.
     upstream_trigger: "fta-prof run: done"
     desc: Query a recorded profile by kernel, range or metric.
   - tool: fta_prof_whatif
     cli: fta-prof whatif
     tier: on_demand
-    roles: [planner]
+    roles: [maintainer]
     when_to_use: Use when ranking candidate repairs by predicted gain; try tfa_sol gap rows first.
     upstream_trigger: "judge: Repair"
     desc: Predict the end-to-end effect of speeding up chosen kernels.
   - tool: fta_prof_roofline
     cli: fta-prof roofline
     tier: on_demand
-    roles: [planner, repair]
+    roles: [maintainer]
     when_to_use: Use when a kernel's bound type is unclear; try tfa_sol per-kernel rows first.
     upstream_trigger: "card audit: repair item"
     desc: Roofline position per kernel from a recorded profile.
   - tool: fta_prof_result
     cli: fta-prof result
-    tier: core
-    roles: [repair]
+    tier: on_demand
+    roles: [maintainer]
     when_to_use: Use when an fta-prof result was paged; nothing cheaper returns the rest.
     upstream_trigger: "fta-prof: delivery"
     desc: Page through a large fta-prof result.
@@ -429,3 +429,10 @@ tools:
     when_to_use: Use when a flame graph file is needed for a human; try fta-prof query or deep stage_share first.
     upstream_trigger: none
     desc: Write a flame graph.
+  - tool: tfa_preflight
+    cli: tfa preflight
+    tier: cli_only
+    roles: [maintainer]
+    when_to_use: Use when an expensive tfa go run is next; nothing cheaper drives every flow branch with canned agents.
+    upstream_trigger: "harness or brief changed"
+    desc: Run cheap canned-agent and replay cases, one per CR-29 group, on a throwaway project and print PASS or FAIL per case.

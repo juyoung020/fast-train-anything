@@ -1,6 +1,6 @@
 # RL training (rollout + update)
 
-Contract shape: `examples/cartpole-native/native/contract.yaml` — modules `sim` (step + reset + reward), `obs`, `policy` (forward for rollout, forward/backward for training), `algo` (GAE, minibatch gather, loss, optimizer), `datapath` (logging stage). One `fta_step` = one iteration; `order` repeats the env step `t_len` times and the update `epochs·n_mb` times inside one graph.
+Contract fields: `../contract-shape.md`. A typical split: modules `sim` (step + reset + reward), `obs`, `policy` (forward for rollout, forward/backward for training), `algo` (GAE, minibatch gather, loss, optimizer), `datapath` (logging stage). One `fta_step` = one iteration; `order` repeats the env step `t_len` times and the update `epochs·n_mb` times inside one graph.
 
 Pitfalls:
 - `done` handling: the reference may reset before or after recording obs; L1 at the reset step catches it — check `step_fns` order in the spec.
