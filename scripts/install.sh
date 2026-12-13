@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# 1) prebuilt release asset v<version> from the private GitHub repo (needs `gh auth login`)
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DIST="$ROOT/dist"

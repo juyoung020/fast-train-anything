@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Maintainer: build this platform's binaries and attach them to GitHub release v<version>
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 bash "$ROOT/scripts/install.sh" --build-only --force
