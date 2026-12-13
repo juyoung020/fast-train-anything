@@ -25,6 +25,7 @@ Each principle, then how FTA applies it.
 12. Fix the system, not the output. A failure first asks which part of the system let it through (spec, contract, harness, lint, part); the slot patch comes after. FTA: CR-20.
 13. One forge. Plans, decisions, measurements and agent sessions of a project live next to its code: SPEC.md for current truth, the ledger for history. FTA: CR-21.
 14. Let measurement pick between close designs. When bounds cannot separate two designs, both are built and the end measurement keeps the faster; the loser is deleted. FTA: CR-19.
+15. Many tools behind, few in front. A wide set of measurement and verification tools is an asset; each agent sees a small, role-scoped set with a clear "use when", and a tool earns its place by evidence: a fault only it catches or a decision it changed. FTA: CR-22, CR-23.
 
 ## Terms
 
