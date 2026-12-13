@@ -97,7 +97,7 @@ tools:
     cli: tfa card
     tier: on_demand
     roles: [planner, worker]
-    when_to_use: Use when designing a module and you need its technique checklist; try the slot file's menu first.
+    when_to_use: Use when designing a module and you need its GPU briefing (role, key decisions with technique ids, built-in parts); all=true prints the full reference card.
     upstream_trigger: "native new: slot generated"
     desc: Print one native-rebuild module card (sim|obs|policy|algo|runner|datapath|verify|v2|none); only techniques still to apply unless all=true.
   - tool: tfa_card_audit

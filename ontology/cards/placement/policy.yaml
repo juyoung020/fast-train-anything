@@ -4,7 +4,6 @@
   note: '[backlog: part:arena does not embed it yet] Every policy buffer (rollout outputs, minibatch, activations, grads, moments) gets a fixed capacity from the contract at Arena::new; no growth; alloc after freeze is an error.'
 - id: table-interp-search
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: offline-weight-repack
   place: slot:mlp
   note: '[not in part:fused_mlp yet — implement in the slot] Weights live in the arena in the kernel''s read order (per-layer tiles, plus the transposed view backward needs); the optimizer updates that packed buffer in place, so there is never a per-step repack.'
@@ -13,13 +12,11 @@
   note: tile_store into smem applies an XOR swizzle so column-wise warp reads of weight/state tiles are bank-conflict free.
 - id: software-prefetch-distance
   place: none
-  note: CPU-side technique; the v1 policy runs as CUDA kernels on the GPU
 - id: vectorized-128bit-loads
   place: part:tile
   note: tile_load/tile_store issue 16-byte vector accesses with a scalar head/tail so any alignment works.
 - id: objective-memo-cache
   place: none
-  note: trajectory-optimization objective caching; PPO policy evaluates no rollout objective
 - id: shared-memory-stencil-cache
   place: slot:mlp
   note: '[not in part:smem_pages yet — implement in the slot] Data every thread of a block reads (layer weights, biases, obs-normalization mean/std) is staged once per block into an smem page instead of repeated global loads.'
@@ -31,10 +28,8 @@
   note: '[not in part:tile yet — implement in the slot] tile_load takes a cache-policy parameter: default, .cg (L2 only, cross-block shared state), evict_first/.cs (streamed once).'
 - id: locality-renumbering
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: sort-by-world-for-locality
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: static-small-matrices
   place: part:smallmat
   note: Layer widths are template constants, so per-thread activation vectors are fixed-size register arrays with no dynamic indexing or heap.
@@ -46,83 +41,64 @@
   note: Page allocator offers a padded row stride (n+1 words) for tiles read column-wise when swizzle is not used.
 - id: auto-dense-sparse
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: channels-last-cudnn-benchmark
   place: slot:mlp
 - id: coalesced-thread-mapping
   place: repair:uncoalesced
 - id: numa-interleave-bandwidth
   place: none
-  note: CPU-side technique; the v1 policy runs as CUDA kernels on the GPU
 - id: replicated-smem-table-bank-conflict
   place: repair:bank-conflict
 - id: tma-cache-hint-evict-first
   place: repair:dram-bound
 - id: ad-preparation-reuse
   place: none
-  note: AD-tape reuse; native backward is hand-written, no tape exists
 - id: blocked-to-striped-exchange
   place: part:tile
   note: tile_load offers blocked<->striped exchange through smem so a thread owns several contiguous elements (ILP) while global access stays coalesced.
 - id: data-tiling-packed-layout
   place: none
-  note: CPU inference worker; the GPU analogue is offline-weight-repack in part:fused_mlp
 - id: indirection-buffer-conv
   place: none
-  note: CPU-side technique; the v1 policy runs as CUDA kernels on the GPU
 - id: scratch-object-reuse
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: simd-element-packing
   place: none
-  note: CPU-side technique; the v1 policy runs as CUDA kernels on the GPU
 - id: stream-aware-memory-pool
   place: none
   note: '[backlog: part:arena does not embed it yet] One allocation at start replaces a warming-up pool, so there is no early throughput dip.'
 - id: aa-inplace-streaming
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: batch-state-rows-memory-by-threads
   place: none
-  note: CPU-side technique; the v1 policy runs as CUDA kernels on the GPU
 - id: cache-rho-at-insertion
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: coarse-re-grid-polar-interp
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: csr-row-kernels
   place: slot:mlp
 - id: device-resident-static-geometry
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: direct-collate-into-output
   place: generator:soa_buffers
   note: Rollout storage is a [T][feature][env] contract buffer; the policy slot gets a pointer to step t's row and writes actions/logp/value straight into it (no stack/copy).
 - id: enum-execution-cursor
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: expand-field-domain-randomization
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: flat-comm-buffer-views
   place: none
-  note: multi-GPU/multi-node; v1 targets a single GPU
 - id: gpu-memory-presizing
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: heat-based-tiered-residency
   place: none
-  note: replay/opponent pools larger than VRAM; v1 PPO buffers fit in VRAM
 - id: hierarchical-state-views
   place: none
   note: '[backlog: part:arena does not embed it yet] Named offsets give sub-views of one contiguous buffer (all policy params one flat buffer, per-layer views).'
 - id: isbits-immutable-outputs
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: jax-ring-replay-buffer
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: l1-no-allocate-epilogue
   place: slot:elementwise
   note: '[not in part:tile yet — implement in the slot] tile_store has a streaming variant (st.global.cs / L1::no_allocate) for write-once outputs such as logp and rollout rows.'
@@ -131,22 +107,16 @@
   note: Cache-policy parameter supports evict_first for streamed data and evict_last for reused weights.
 - id: memory-budgeted-tiling
   place: none
-  note: problem sizes are fixed by spec.yaml in v1
 - id: nccl-aligned-bucket-padding
   place: none
-  note: multi-GPU/multi-node; v1 targets a single GPU
 - id: npu-friendly-tensor-layout
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: object-memory-pool
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: particle-budget-cap
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: per-eltype-cell-store
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: preallocated-batch-slots
   place: repair:h2d-in-step
 - id: preallocated-out-reductions
@@ -156,10 +126,8 @@
   place: repair:small-kernel-launch-bound
 - id: space-filling-curve-ordering
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: sparse-key-search-over-dense-table
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: static-size-preallocated-buffers
   place: generator:soa_buffers
   note: Buffer shapes are emitted as compile-time constants in contract_gen (Rust consts and CUDA constexpr).
@@ -168,7 +136,6 @@
   note: '[not in part:gemm_lt yet — implement in the slot] Large-layer path: cuBLASLt epilogue does the register->smem->TMA store; the part exposes epilogue options instead of hand-written stores.'
 - id: transpose-hoisting-data-format
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: write-into-batch-slot
   place: generator:soa_buffers
   note: 'Same as direct-collate: generated launch wrappers pass the batch-slot row pointer, never per-env arrays.'
@@ -176,10 +143,8 @@
   place: repair:uncoalesced
 - id: atomic-ring-slot-reservation
   place: none
-  note: variable-size replay append; PPO rollout slots are fixed [T][env]
 - id: batched-preallocated-search-tree
   place: none
-  note: tree-search RL is not in the v1 PPO contract
 - id: binned-memory-pool
   place: none
   note: '[backlog: part:arena does not embed it yet] Variable-size temporaries take a max-size arena slot; no allocation API calls.'
@@ -188,27 +153,20 @@
   note: '[backlog: part:arena does not embed it yet] Offsets are aligned (256 B) inside one allocation; no caching allocator.'
 - id: chunked-assembly
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: chunked-broadcast-geometry-queries
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: compact-solver-body-array
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: compile-time-fixed-eigen-newton
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: coop-lanes-obs-write
   place: repair:uncoalesced
 - id: copy-elision-call-inputs
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: count-scan-write-two-pass
   place: none
-  note: policy outputs are fixed-size per env
 - id: dict-api-over-array
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: event-gated-workspace-pool
   place: none
   note: '[backlog: part:arena does not embed it yet] Workspaces are fixed per-stream arena offsets; reuse across streams is ordered by stream events (stream part), never by allocation.'
@@ -223,13 +181,10 @@
   note: AdamW runs over the single flat param/grad/moment buffers in one launch.
 - id: float4-pack-spare-lane
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: frequent-directions-sketch
   place: none
-  note: gradient sketching analysis, not on the training path
 - id: geometric-result-buffer-growth
   place: none
-  note: trajectory length T is fixed by the contract
 - id: grow-only-buffer-reuse
   place: part:arena
   note: Max size once, reused; no cudaFree/cudaFreeHost anywhere in the step loop.
@@ -238,7 +193,6 @@
   note: Exposes beta=1 accumulate into C (alpha=-1 for A -= B·C) so no temporary is created.
 - id: inplace-rhs-remake
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: l1-no-allocate-streaming-load
   place: part:tile
   note: Cache-policy parameter includes L1::no_allocate + 16 B loads for read-once bulk data (minibatch gather).
@@ -247,66 +201,49 @@
   note: The contract fixes one layout per boundary buffer used by producer and consumer, so no layout transposes are ever generated.
 - id: lazy-chunked-field-cache
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: lazy-representation-cache
   place: none
-  note: CPU-side technique; the v1 policy runs as CUDA kernels on the GPU
 - id: licm-global-loads
   place: slot:mlp
 - id: linear-in-features-model-matrix
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: list-append-then-stack-rollout
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: lru-cache-evict-callback
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: masked-fixed-shape-state
   place: generator:soa_buffers
   note: Variable counts are padded to the contract capacity with a generated mask buffer; shapes never change.
 - id: matrix-free-operator-reused-scratch
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: modid-cache-invalidation
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: neighbor-format-dense-sparse
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: no-copy-result-containers
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: nogc-hot-path
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: numba-jitclass-scalar-unpack
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: owned-alias-inplace-lu-refactor
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: pad-to-multiple-bound-shapes
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: per-op-buffer-presizing
   place: none
   note: '[backlog: part:arena does not embed it yet] Sizes come from the contract maxima; buffers are allocated once at those sizes.'
 - id: per-thread-scratch-buffers
   place: none
-  note: CPU-side technique; the v1 policy runs as CUDA kernels on the GPU
 - id: pinned-reduction-buffer-reuse
   place: slot:io
   note: '[not in part:async_io yet — implement in the slot] Scalar metrics (loss, grad norm, reward sum) are copied D2H asynchronously into a reused pinned ring; never a fresh alloc or a sync read in the step.'
 - id: preallocated-derivative-buffer
   place: none
-  note: CPU-side technique; the v1 policy runs as CUDA kernels on the GPU
 - id: precomputed-airfoil-maps
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: rank-grouped-scatter-add
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: registration-cache-lru
   place: slot:io
   note: '[not in part:async_io yet — implement in the slot] Pinned staging is allocated/registered once at start and reused.'
@@ -315,37 +252,30 @@
   note: '[backlog: part:arena does not embed it yet] Workspaces are preallocated arena slots reused every step.'
 - id: shared-model-params-unbatched
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: sparse-hierarchical-snode
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: streaming-no-allocate-access
   place: part:tile
   note: Bulk copy helpers (minibatch shuffle gather, checkpoint staging) use non-temporal loads/stores via the cache-policy parameter.
 - id: symmetric-heap-pgas
   place: none
-  note: multi-GPU/multi-node; v1 targets a single GPU
 - id: typed-parameter-buffers
   place: slot:optimizer
   note: '[not in part:fused_adamw yet — implement in the slot] Trainable params are one flat buffer; non-trainable state (obs-norm stats) lives outside it so the optimizer never touches it.'
 - id: vectorized-reduce-copy-unroll
   place: none
-  note: multi-GPU/multi-node; v1 targets a single GPU
 - id: virtual-memory-reserve-grow
   place: none
-  note: entity counts are fixed in the contract
 - id: zero-alloc-array-wrap
   place: none
   note: '[backlog: part:arena does not embed it yet] The flat parameter buffer and per-layer 2-D views alias the same memory.'
 - id: selective-activation-recompute
   place: none
-  note: memory-for-compute trade; v1 policy sizes fit in VRAM so it only adds work
 - id: liveness-buffer-reuse
   place: none
   note: '[backlog: part:arena does not embed it yet] Arena layout may alias buffers whose lifetimes in the contract step order do not overlap.'
 - id: cpu-offload-optimizer
   place: none
-  note: memory-for-compute trade; v1 policy sizes fit in VRAM so it only adds work
 - id: rollout-sleep-offload
   place: v2
 - id: static-memory-arena-planning
@@ -353,29 +283,23 @@
   note: Offsets fixed once at start from lifetime analysis over the contract order; frozen before the step.
 - id: activation-checkpoint-cpu-offload
   place: none
-  note: memory-for-compute trade; v1 policy sizes fit in VRAM so it only adds work
 - id: buffer-donation
   place: none
   note: '[backlog: part:arena does not embed it yet] State is updated in place (single buffer) unless the contract marks a buffer double-buffered.'
 - id: recompute-in-backward
   place: none
-  note: 'owner card algo rejects it for slot:loss: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)'
 - id: scan-microbatch-accumulation
   place: none
-  note: memory-for-compute trade; v1 policy sizes fit in VRAM so it only adds work
 - id: optimizer-step-in-backward
   place: none
-  note: memory-for-compute trade; v1 policy sizes fit in VRAM so it only adds work
 - id: quantized-optimizer-state
   place: none
-  note: 'low-bit numerics: v1 numerics are bf16 compute + fp32 accum (global constraint); small MLPs are not GEMM-throughput bound'
 - id: activation-offload-saved-tensor-hooks
   place: v2
 - id: deterministic-address-host-offload
   place: v2
 - id: mmap-weights-low-memory
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: offline-memory-plan
   place: part:arena
   note: Same plan as static-memory-arena-planning; it is what makes whole-step graph capture possible.
@@ -389,7 +313,6 @@
   place: v2
 - id: ema-on-cpu-async
   place: none
-  note: no EMA copy in PPO; memory-only effect
 - id: fixed-buffer-chunked-ep
   place: v2
 - id: grad-in-forward-inplace
@@ -397,16 +320,12 @@
   note: The loss forward writes dL/dlogits and dL/dvalue in the same pass; no separate loss-backward kernel.
 - id: inplace-depthwise-channel-buffer
   place: none
-  note: memory-for-compute trade; v1 policy sizes fit in VRAM so it only adds work
 - id: next-obs-dedup-replay
   place: none
-  note: image replay for off-policy; not in v1 PPO
 - id: oom-adaptive-microbatch
   place: none
-  note: sizes are fixed by spec.yaml
 - id: patch-based-inference
   place: none
-  note: memory-for-compute trade; v1 policy sizes fit in VRAM so it only adds work
 - id: pipeline-output-pseudo-free
   place: v2
 - id: save-rstd-recompute-norm
@@ -415,17 +334,14 @@
   place: v2
 - id: activation-checkpoint-primitive
   place: none
-  note: memory-for-compute trade; v1 policy sizes fit in VRAM so it only adds work
 - id: activation-compression
   place: none
-  note: memory-for-compute trade; v1 policy sizes fit in VRAM so it only adds work
 - id: chunk-based-heterogeneous-placement
   place: v2
 - id: dora-detached-norm-cache
   place: v2
 - id: expandable-segments-allocator
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: expert-specialized-finetuning
   place: v2
 - id: fp8-activation-storage-only
@@ -434,20 +350,16 @@
   place: v2
 - id: ghost-norm-per-example-clipping
   place: none
-  note: per-example gradient norms are not used in PPO
 - id: inplace-broadcast-update
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: interpolate-instead-of-store
   place: none
-  note: no averaged weight copy in PPO
 - id: layerwise-weight-offload-hook
   place: v2
 - id: lisa-random-layer-activation
   place: v2
 - id: lowbit-int32-bitpack
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: merge-adapter-for-inference
   place: v2
 - id: min-cut-fusion-boundary-remat
@@ -460,37 +372,28 @@
   note: Per-step work buffers are arena slots allocated once.
 - id: readonly-model-view-for-offload
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: remat-policy
   place: none
-  note: memory-for-compute trade; v1 policy sizes fit in VRAM so it only adds work
 - id: remat-policy-autosearch
   place: none
-  note: memory-for-compute trade; v1 policy sizes fit in VRAM so it only adds work
 - id: row-batched-dense-assembly
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: selective-log-softmax-loop
   place: none
-  note: 'owner card algo rejects it for slot:loss: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)'
 - id: stateless-philox-rng-recompute
   place: part:philox
   note: Sampling noise is regenerated from (seed, site, step, env) counters; nothing random is stored for backward or replay.
 - id: storage-folding-ring-buffer
   place: none
-  note: policy keeps no history window (frame stacks belong to obs)
 - id: jit-whole-step
   place: generator:single_graph
   note: 'The whole step (sim, obs, policy forward, sampling, and the PPO update) is one captured graph: the native analogue of a jitted step.'
 - id: static-args-recompile-guard
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: precompile-workload
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: jit-kernel-compile-cache
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: runtime-jit-shape-specialized-kernel
   place: slot:mlp
   note: '[not in part:fused_mlp yet — implement in the slot] Batch and widths are template constants from the contract: AOT-specialized kernels with fully unrolled loops.'
@@ -499,372 +402,261 @@
   note: Single captured graph is the native equivalent of fullgraph; any host break in the step fails capture.
 - id: scan-rollout-compile-time
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: xla-custom-call-env
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: atomic-publish-cache
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: optional-jit-backend
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: type-erasure-despecialize
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: cache-key-quantization
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: chunked-unrolled-tuple-walk
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: compile-step-not-loop
   place: generator:single_graph
   note: One step is captured once and replayed N times; nothing is unrolled over the horizon.
 - id: compile-time-constant-precompute
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: dependency-slimming-load-time
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: escape-analysis-noinline-barrier
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: function-barrier-type-stability
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: ptx-once-driver-jit-regcap
   place: repair:register-spill
 - id: serialized-executable-cache
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: trace-prune-wrapper-ops
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: adaptive-loop-scan-saveat
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: aot-export-structural-hash-cache
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: auto-compile-reduce-overhead
   place: generator:single_graph
   note: Chains of small kernels are replayed from one graph, removing per-launch host cost.
 - id: cached-partial-graph-traversal
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: casadi-jit-helper-functions
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: compile-ocp-once-to-function
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: compiled-objective-reactant
   place: generator:single_graph
   note: Loss and gradient run inside the same captured step with all data device-resident.
 - id: custom-op-fake-for-compile
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: device-lto-link
   place: generator:release_build
   note: Generated build.rs compiles slot kernels with fta-core device headers in one TU (or -rdc + -dlto when split) so part functions inline.
 - id: fixed-shape-projection
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: gpu-pipeline-binary-cache
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: jit-dummy-warmup
   place: part:runner
   note: Runner performs capture and warmup replays before the measured region (--fta-final).
 - id: jit-extension-version-cache
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: numba-jit-enumeration
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: numba-njit-hot-helpers
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: per-layer-compile
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: persistent-compilation-cache
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: scalar-expression-graph-sx
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: scan-fold-constant-graph
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: self-registering-type-dispatch
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: shape-bucket-padding
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: skip-backward-codegen
   place: slot:mlp
   note: '[not in part:fused_mlp yet — implement in the slot] Forward has an inference mode for rollout that saves no activations; the update-mode forward saves what backward needs.'
 - id: static-then-dynamic-recompile
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: xla-jit-default-on-gpu
   place: generator:single_graph
   note: Whole-step graph is the default, not an option.
 - id: hadamard-rotation-incoherence
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: lop3-magic-number-dequant
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: hessian-obs-error-compensation
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: zero-point-folding-into-bias
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: int8-dot-instructions
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: awq-activation-aware-scale-search
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: calibration-absmax-hooks
   place: none
-  note: 'low-bit numerics: v1 numerics are bf16 compute + fp32 accum (global constraint); small MLPs are not GEMM-throughput bound'
 - id: quantization-aware-training-fake-quant
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: smoothquant-outlier-migration
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: weight-palettization-lut
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: fixed-point-requantization
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: additive-codebook-quantization
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: calibration-range-method-choice
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: lattice-vector-codebook
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: lossless-fp4-to-fp8-requant
   place: v2
 - id: native-int8-train-serve
   place: none
-  note: 'low-bit numerics: v1 numerics are bf16 compute + fp32 accum (global constraint); small MLPs are not GEMM-throughput bound'
 - id: partial-high-precision-layers
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: per-warp-quant-granularity
   place: none
-  note: 'low-bit numerics: v1 numerics are bf16 compute + fp32 accum (global constraint); small MLPs are not GEMM-throughput bound'
 - id: post-quant-finetune-continuous-params
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: progressive-two-level-quant
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: sensitivity-mixed-bit-recipe
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: straight-through-pv-tuning
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: swar-register-level-dequant
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: accuracy-driven-int8-quantization
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: activation-int8-dot
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: computed-codebook-decode
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: double-quant-absmax
   place: v2
 - id: hqq-zero-point-shrinkage
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: int4-nibble-shift-unpack
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: int8-block-quantized-spmv
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: layerwise-error-hybrid-quant
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: learned-rounding-hard-sigmoid
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: nf4-blockwise-quant
   place: v2
 - id: per-op-quant-recipe
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: pow2-hw-aligned-fp8-scale
   place: none
-  note: 'low-bit numerics: v1 numerics are bf16 compute + fp32 accum (global constraint); small MLPs are not GEMM-throughput bound'
 - id: quantize-during-pack
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: runtime-stats-to-parameter-scale
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: sensitivity-weighted-kmeans-palettization
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: shift-free-lowbit-dequant-dot
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: vnni-dot-product
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: weight-only-dequant-on-load
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: factor-apply-split
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: randomized-svd-subspace-iteration
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: riccati-structure
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: jacobian-reuse-heuristic
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: matrix-free-newton-krylov
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: small-block-elementwise
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: warm-started-eigenbasis-power-iteration
   place: none
-  note: Shampoo/SOAP preconditioning; v1 optimizer parts are AdamW and Muon
 - id: partial-condensing
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: sparsity-pattern-from-mesh
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: triplet-then-sparse
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: approximate-jacobian-preconditioner
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: dense-lu-cusolver
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: geometric-multigrid-preconditioner
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: matrix-free-amg-transfer
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: parallel-cyclic-reduction
   place: slot:scan
   note: '[not in part:scan yet — implement in the slot] scan_discounted switches to an associative (parallel) scan over T when T is long; sequential per-env otherwise.'
 - id: single-block-lp-solver-in-smem
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: symbolic-numeric-split
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: approximate-minimum-degree-ordering
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: batched-block-diagonal-solve
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: batched-input-gemm-recurrence
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: block-tridiag-iterative-refinement
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: colored-iterative-ilu-level-trsv
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: fill-reducing-reordering
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: gp-predictive-precompute
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: hessenberg-shifted-solve
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: incremental-cholesky-update
   place: none
-  note: outer-loop search across runs, outside one training run
 - id: jacobi-preconditioner
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: lazy-eigendecomposition
   place: none
-  note: outer-loop search across runs, outside one training run
 - id: lu-symbolic-reuse
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: matrix-free-preconditioned-gmres
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: multi-rhs-single-factorization
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: nested-order-qr-reuse
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: offline-operator-precompute
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: partial-eigensolve-subset
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: prior-regularized-reconstruction
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: r-only-qr-compression
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: randomized-svd-auto-switch
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: register-tiled-cholesky
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: schur-complement-parallel-solve
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: time-parallel-condensing
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: fp32-default
   place: none
-  note: numerics are fixed by the global constraint (bf16 compute, fp32 accum, fp32 sim state)
 - id: fma-control
   place: generator:release_build
   note: Parity-test builds of fta-core parts may compile with -fmad=false for bit-level CPU comparison; the training build keeps FMA.
 - id: mixed-precision-refinement
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: relative-coordinates
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: amp-dtype-per-device
   place: generator:soa_buffers
   note: Each buffer's dtype is decided once in the contract and emitted into the generated types; no per-call casting decisions.
@@ -878,10 +670,8 @@
   place: slot:mlp
 - id: deviation-storage-fp32
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: eigenvalue-shift-regularization
   place: none
-  note: second-order optimizers not in v1
 - id: estrin-polynomial
   place: slot:mlp
 - id: exp2-polynomial-emulation
@@ -894,29 +684,23 @@
   note: Gradient reductions accumulate in fp32 even for bf16 inputs.
 - id: fp64-accumulator-fp32-terms
   place: none
-  note: line-search/BFGS optimizers not in v1
 - id: halving-add-fast-aggregation
   place: none
-  note: result-changing approximation
 - id: amp-gradscaler-optional
   place: none
-  note: bf16 needs no loss scaling; fp16 is not used
 - id: bf16-obs-storage
   place: repair:dram-bound
 - id: eigh-fp64-fallback
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: fast-math-module-option
   place: slot:mlp
 - id: fixed-point-bfp-math
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: fp32-lm-head-rl-precision
   place: slot:mlp
   note: '[not in part:fused_mlp yet — implement in the slot] Output head (logits, value) is computed and stored in fp32 since the PPO ratio is sensitive to logit precision.'
 - id: fused-broadcast-muladd
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: log-sum-exp-weights
   place: part:ppo_loss
   note: Importance ratio computed as exp(logp_new - logp_old) in the log domain.
@@ -925,30 +709,23 @@
   note: '[not in part:muon yet — implement in the slot] Newton-Schulz GEMMs run bf16 on tensor cores; norm/scale computations stay fp32.'
 - id: ozaki-int8-fp64-emulation
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: pairwise-chunked-accumulation
   place: part:reduce
   note: Block reduce uses tree (pairwise) order, bounding error growth on long sums.
 - id: polyfit-approx-function
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: power-of-two-scale-bit-trick
   place: none
-  note: 'low-bit numerics: v1 numerics are bf16 compute + fp32 accum (global constraint); small MLPs are not GEMM-throughput bound'
 - id: quaternion-norm-control
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: reciprocal-newton-raphson
   place: repair:compute-bound
 - id: scaled-eps-jitter
   place: none
-  note: outer-loop search across runs, outside one training run
 - id: square-root-qr-covariance
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: switchable-matrix-precision
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: tf32-cudnn-autotune
   place: slot:mlp
   note: '[not in part:gemm_lt yet — implement in the slot] Compute type follows global numerics (bf16 in, fp32 accum; TF32 for fp32 inputs); algorithm chosen once at init.'
@@ -964,18 +741,15 @@
   note: Optional LayerNorm/activation applied in registers between layers; only stats saved.
 - id: fused-obs-reward-reset
   place: none
-  note: obs/sim fusion, not a policy concern (obs card)
 - id: fused-optimizer-kernel
   place: part:fused_adamw
   note: 'One kernel reads param, grad, m, v and writes param, m, v, bf16 copy: the memory-bound minimum.'
 - id: fold-affine-into-weights
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: pattern-match-subgraph-fusion
   place: v2
 - id: fused-cross-entropy
   place: none
-  note: 'owner card algo rejects it for slot:loss: LLM-scale (vocab/MoE/long-context/adapters/LLM-RL serving)'
 - id: multi-tensor-fused-optimizer-step
   place: part:fused_adamw
   note: All parameter tensors updated in one launch over the flat buffer.
@@ -985,13 +759,10 @@
   place: v2
 - id: fused-smoother-pass
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: generated-term-fusion
   place: none
-  note: reward/obs term fusion (obs card)
 - id: jagged-group-scale-kernel
   place: none
-  note: PPO batches are fixed [T][env]
 - id: kernel-fusion
   place: slot:mlp
   note: '[not in part:fused_mlp yet — implement in the slot] All layers forward (and backward) in one kernel; activations stay in registers/smem.'
@@ -999,7 +770,6 @@
   place: v2
 - id: register-resident-sinkhorn
   place: none
-  note: no iterative normalization in v1 policy
 - id: triton-gae-kernel
   place: slot:scan
   note: '[not in part:gae yet — implement in the slot] GAE over all T in one launch (backward scan), never one launch per timestep.'
@@ -1008,26 +778,20 @@
   note: Weight gradients accumulate in fp32 directly into the flat grad buffer across minibatch chunks.
 - id: batched-candidate-grid-search-kernel
   place: none
-  note: outer-loop search across runs, outside one training run
 - id: cost-model-priority-fusion
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: custom-kernel-dsl
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: device-side-channel-primitives
   place: none
-  note: multi-GPU/multi-node; v1 targets a single GPU
 - id: expression-template-lazy-eval
   place: none
-  note: CPU-side technique; the v1 policy runs as CUDA kernels on the GPU
 - id: fused-allreduce-norm-quant
   place: v2
 - id: fused-gptq-block-kernel
   place: v2
 - id: fused-integrator-vector-ops
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: fused-parallel-projection
   place: slot:mlp
   note: '[not in part:fused_mlp yet — implement in the slot] Policy and value heads concatenated into one output layer over the shared features: one GEMM.'
@@ -1043,16 +807,13 @@
   place: repair:dram-bound
 - id: mingru-fused-scan
   place: none
-  note: changes the network architecture fixed by spec.yaml
 - id: substeps-in-kernel
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: lazy-auxiliary-compute
   place: generator:arena_once
   note: Buffers and kernels for contract features that are off (e.g. extra diagnostics) are neither allocated nor launched.
 - id: hoist-invariant-precompute
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: split-k-stream-k
   place: repair:tail-effect
 - id: persistent-megakernel-taskgraph
@@ -1064,7 +825,6 @@
   place: slot:mlp
 - id: thread-block-cluster-launch
   place: none
-  note: large-tile distributed smem; v1 nets are small
 - id: thread-coarsening
   place: slot:reduction
   note: '[not in part:reduce yet — implement in the slot] Grid sized to SMs; each thread accumulates many elements before the warp reduce.'
@@ -1072,37 +832,27 @@
   place: slot:mlp
 - id: batch-reduce-gemm
   place: none
-  note: CPU-side technique; the v1 policy runs as CUDA kernels on the GPU
 - id: megakernel-whole-solve
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: reuse-diagnostic-as-rk-stage
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: weight-only-gemv-interleaved
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: batched-small-system-team-per-cluster
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: chunk-carry-prefix
   place: part:scan
   note: One block owns a sequence; only chunk-boundary carries live in smem, no intermediate HBM writes.
 - id: cyclic-half-sweep-gpu
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: demote-loop-unique-atomics
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: embed-solver-in-graph
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: entropy-guided-blending
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: flat-instruction-tape-eval
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: flattened-multidim-thread-index
   place: slot:elementwise
 - id: gae-thread-per-row-vector-io
@@ -1110,13 +860,10 @@
   note: One thread per env walks T backward; layout makes loads coalesced across envs at each t (or vectorized along T).
 - id: host-type-erasure-device-static-dispatch
   place: none
-  note: reward/obs module dispatch (obs card)
 - id: interaction-list-freeze
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: multirate-sensor-update
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: persistent-reduction
   place: slot:reduction
   note: '[not in part:reduce yet — implement in the slot] Row reductions up to a few thousand elements keep the row in one block''s registers.'
@@ -1125,13 +872,11 @@
   note: '[not in part:scan yet — implement in the slot] Inner time loop unrolled 2–8 via a template parameter.'
 - id: static-array-gpu-kernel-solve
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: thread-local-reduction
   place: part:reduce
   note: Thread-local accumulate -> warp shuffle -> one partial/atomic per block.
 - id: tree-level-parallel-sweep
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: warp-role-specialization
   place: repair:latency-bound
 - id: warp-shuffle-reduce-then-atomic
@@ -1139,115 +884,83 @@
   note: Atomics to one address issued once per warp after a shuffle reduce (non-deterministic mode only).
 - id: codegen-from-model
   place: none
-  note: policy kernels are built from fta-core parts; reward/dynamics codegen belongs to sim/obs
 - id: nvrtc-runtime-cache
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: model-codegen-compiled-solver
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: template-dsl-backends
   place: none
-  note: verification uses independent Rust *_cpu references on purpose, not a shared source
 - id: build-mode-optimization-flags
   place: generator:release_build
   note: Generated build.rs/Cargo profile force release + -O3, the arch list sm_80;89;90;120 and -lineinfo; debug guard only in debug builds.
 - id: cse-symbolic-codegen
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: runtime-jit-asm-kernel
   place: slot:mlp
   note: '[not in part:fused_mlp yet — implement in the slot] Small layers are shape-specialized template kernels (AOT), the same effect as runtime JIT specialization.'
 - id: algorithm-schedule-separation
   place: none
-  note: CPU-side technique; the v1 policy runs as CUDA kernels on the GPU
 - id: generated-simd-kernel
   place: none
-  note: CPU-side technique; the v1 policy runs as CUDA kernels on the GPU
 - id: rule-based-schedule-fallback
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: ad-tape-codegen-compiled-lib
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: cuda-device-rust-nvptx-link
   place: none
-  note: reference-only build path
 - id: fusion-superoptimizer-search
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: generator-safety-checks
   place: harness:tfa_verify
   note: correctness tooling; tfa verify reruns on change
 - id: native-c-abi-kernels-numpy-reference
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: symbolic-prior-model-casadi
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: autotune-runtime-feedback
   place: none
-  note: v1 measures only first/last; kernel configs come from fixed formulas/tables, no search loops
 - id: compiled-hotspot-with-python-fallback
   place: none
-  note: applies to the Python reference; no Python on the native path
 - id: constant-folding-functions
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: constant-matrix-autotune
   place: none
-  note: weights change every update; nothing constant to bake
 - id: cython-unchecked-indexing
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: dag-scheduled-codelet-generator
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: daveml-to-code
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: executor-priority-dispatch
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: expression-dag-to-flat-tape
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: graph-to-c-static-workspace
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: selective-op-build
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: shape-range-kernel-dispatch
   place: slot:mlp
   note: '[not in part:fused_mlp yet — implement in the slot] Two instantiations: rollout (batch = n_env, forward-only) and update (minibatch, fwd+bwd), each with its own launch shape.'
 - id: template-source-codegen-exec
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: vmap-batching
   place: generator:soa_buffers
   note: Every buffer carries the env axis; slot kernels are written per env and launched over the batch.
 - id: vectorized-acquisition-local-search
   place: none
-  note: outer-loop search across runs, outside one training run
 - id: batched-stateless-evaluate
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: group-by-type-vmap
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: multi-re-vectorized-surrogate-batch
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: simd-loopvectorization-eval
   place: none
-  note: CPU-side technique; the v1 policy runs as CUDA kernels on the GPU
 - id: time-vectorized-trajectory
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: vectorized-segment-id
   place: none
-  note: trajectory-log splitting outside the step (algo)
 - id: analytic-gradient-vectorized
   place: slot:mlp
   note: '[not in part:fused_mlp yet — implement in the slot] Backward is hand-derived analytic code in the same kernel family; no AD tape.'
@@ -1255,58 +968,41 @@
   place: slot:mlp
 - id: batched-element-matrices-einsum
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: batched-frequency-linear-solve
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: batched-hyperparameter-population-eval
   place: none
-  note: outer-loop search across runs, outside one training run
 - id: batched-masked-bracket-root
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: batched-primal-derivative-contraction
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: batched-sweep-single-call
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: conv1d-gae
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: einsum-vectorized-biot-savart
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: horner-elemental-thermo-fit
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: lane-batched-bitwise-eval
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: memory-bounded-chunked-vlm
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: pairwise-broadcast-interactions
   place: none
-  note: reward computation (obs card)
 - id: prefix-scan-vectorization
   place: slot:scan
   note: '[not in part:scan yet — implement in the slot] Associative discounted scan primitive replaces sequential loops for returns/GAE.'
 - id: simd-stage-pairing
   place: none
-  note: CPU-side technique; the v1 policy runs as CUDA kernels on the GPU
 - id: stack-postfix-program-execution
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: vectorized-ode-all-nodes
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: vectorized-population-eval
   place: none
-  note: outer-loop search across runs, outside one training run
 - id: zobrist-xor-reduce
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: autotune-config-sweep
   place: slot:reduction
   note: '[not in part:reduce yet — implement in the slot] Block/warp reductions wrap CUB primitives with a fixed tuned block size rather than hand-rolled loops.'
@@ -1317,7 +1013,6 @@
   place: repair:tail-effect
 - id: microarch-tuned-kernel-variants
   place: none
-  note: CPU-side technique; the v1 policy runs as CUDA kernels on the GPU
 - id: analytic-search-space-pruning
   place: slot:mlp
   note: '[not in part:smem_pages yet — implement in the slot] Page allocator checks tile bytes × stages against the device smem limit at build/launch time.'
@@ -1326,55 +1021,40 @@
   note: cuBLASLt algo choice cached in a file keyed by shape+arch so restarts skip the search.
 - id: analytic-tile-cost-model
   place: none
-  note: shapes are fixed in v1
 - id: autotuning-codegen-per-device
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: analytic-sm-qp-count
   place: none
-  note: multi-GPU/multi-node; v1 targets a single GPU
 - id: autotune-neighborhood-search
   place: none
-  note: shapes are fixed in v1
 - id: benchmark-gated-fusion
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: coordinate-descent-autotune
   place: none
-  note: v1 measures only first/last; kernel configs come from fixed formulas/tables, no search loops
 - id: cost-model-kernel-selection
   place: slot:mlp
   note: '[not in part:fused_mlp yet — implement in the slot] Path picked without measurement from net shape: fused_mlp when widths fit the register/smem budget, gemm_lt above.'
 - id: differential-evolution-autotune
   place: none
-  note: v1 measures only first/last; kernel configs come from fixed formulas/tables, no search loops
 - id: kernel-variant-tuning-knob
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: learned-cost-model-beam-search
   place: none
-  note: v1 measures only first/last; kernel configs come from fixed formulas/tables, no search loops
 - id: learned-cost-model-evolutionary-tuning
   place: none
-  note: v1 measures only first/last; kernel configs come from fixed formulas/tables, no search loops
 - id: measured-beam-search-early-stop
   place: none
-  note: v1 measures only first/last; kernel configs come from fixed formulas/tables, no search loops
 - id: measured-plan-search
   place: part:gemm_lt
   note: Top-k heuristic algos timed once at init for the fixed contract shapes, result cached.
 - id: parameter-axis-sweep
   place: none
-  note: v1 measures only first/last; kernel configs come from fixed formulas/tables, no search loops
 - id: ram-budget-autotune-workers
   place: none
-  note: CPU-side technique; the v1 policy runs as CUDA kernels on the GPU
 - id: rebenchmark-suspicious-finalists
   place: none
-  note: v1 measures only first/last; kernel configs come from fixed formulas/tables, no search loops
 - id: runtime-autotune-in-custom-call
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: bf16-autocast-no-scaler
   place: part:fused_mlp
   note: bf16 weights/activations in matmuls, fp32 accumulation, no loss scaling.
@@ -1386,7 +1066,6 @@
   place: v2
 - id: stochastic-rounding
   place: none
-  note: fp32 master weights (global numerics) make stochastic rounding unnecessary
 - id: fp32-master-weights
   place: part:fused_adamw
   note: fp32 master params and moments; the same kernel writes the bf16 copy used by the next forward.
@@ -1401,10 +1080,8 @@
   place: v2
 - id: grad-scaler-skip-detect-no-sync
   place: none
-  note: fp16 is not used
 - id: low-precision-then-heal
   place: none
-  note: precision schedule changes numerics vs spec
 - id: nvfp4-pretraining-recipe
   place: v2
 - id: same-autocast-rollout-update
@@ -1412,16 +1089,13 @@
   note: Rollout forward and update forward share one code path and precision so old and new logp match bit-for-bit at the first epoch.
 - id: value-hash-stochastic-rounding
   place: none
-  note: fp32 master weights make stochastic rounding unnecessary
 - id: bf16-matmul
   place: part:fused_mlp
   note: Policy/value matmuls in bf16 with fp32 accumulate; sim state stays fp32.
 - id: fp8-rollout-bf16-train
   place: none
-  note: breaks the same-precision rollout/update rule and the L1 tolerance
 - id: int8-matmul-training-aqt
   place: none
-  note: 'low-bit numerics: v1 numerics are bf16 compute + fp32 accum (global constraint); small MLPs are not GEMM-throughput bound'
 - id: intranode-ep-fp8-finegrained-recompute
   place: v2
 - id: low-precision-training
@@ -1429,13 +1103,11 @@
   note: Mixed precision (bf16 compute, fp32 accum/master) is the default, not an option.
 - id: z-loss-logit-regularization
   place: none
-  note: changes the loss fixed by spec.yaml
 - id: compile-time-dims
   place: slot:mlp
   note: '[not in part:fused_mlp yet — implement in the slot] All dims are template constants with static_assert on layouts; inner loops fully constant.'
 - id: warpgroup-register-reallocation
   place: none
-  note: sm_90a-only producer/consumer GEMM feature; target sm_120 and small nets
 - id: register-cap-sweep
   place: repair:register-spill
 - id: k-split-intra-block-reduce
@@ -1460,16 +1132,12 @@
   note: '[not in part:tile yet — implement in the slot] tile_load issues all loads before any convert/shuffle (two-phase) to hide latency.'
 - id: inline-asm-register-pin
   place: none
-  note: CPU-side technique; the v1 policy runs as CUDA kernels on the GPU
 - id: lane-distributed-triangular-solve
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: lane-indexed-constant-packing
   place: none
-  note: CPU-side technique; the v1 policy runs as CUDA kernels on the GPU
 - id: loop-carried-load-reuse
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: occupancy-sized-persistent-grid
   place: repair:low-occupancy
 - id: reduction-launch-heuristics
@@ -1482,54 +1150,40 @@
   note: 'Small action dims: warp-per-row softmax with the row in registers.'
 - id: team-size-from-avg-work
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: warp-shuffle-register-lut
   place: none
-  note: policy uses no lookup tables
 - id: l2-tile-rasterization-swizzle
   place: slot:mlp
   note: '[not in part:gemm_lt yet — implement in the slot] Enable cuBLASLt CTA swizzling in the algo config for the large-layer path.'
 - id: cache-size-tile-selection
   place: none
-  note: CPU-side technique; the v1 policy runs as CUDA kernels on the GPU
 - id: gemm-operand-packing
   place: none
-  note: CPU-side technique; the v1 policy runs as CUDA kernels on the GPU
 - id: hierarchical-tiling-block-warp-thread
   place: slot:mlp
   note: '[not in part:fused_mlp yet — implement in the slot] Block -> warp -> MMA-fragment tiling for layer widths >= 64.'
 - id: five-loop-gemm-blocking
   place: none
-  note: CPU-side technique; the v1 policy runs as CUDA kernels on the GPU
 - id: small-matrix-no-pack-path
   place: none
-  note: CPU-side technique; the v1 policy runs as CUDA kernels on the GPU
 - id: allocator-aware-chunking
   place: none
-  note: CPU-side technique; the v1 policy runs as CUDA kernels on the GPU
 - id: cache-resident-ray-blocks
   place: none
-  note: CPU-side technique; the v1 policy runs as CUDA kernels on the GPU
 - id: tiled-inverse-bit-identical
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: weight-vs-activation-parallel-unpack
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: analytical-cache-blocksize-model
   place: none
-  note: CPU-side technique; the v1 policy runs as CUDA kernels on the GPU
 - id: fractal-block-traversal
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: layer-condition-cache-prediction
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: multi-level-tiling-sketch
   place: repair:compute-bound
 - id: sliding-window-recompute-elimination
   place: none
-  note: frame-stack windows belong to obs; GAE is in part:gae
 - id: smem-promotion-subview
   place: slot:mlp
   note: '[not in part:smem_pages yet — implement in the slot] Tiles reused across the K loop are staged into smem pages.'
@@ -1543,7 +1197,6 @@
   place: v2
 - id: flat-grad-single-allreduce
   place: none
-  note: multi-GPU/multi-node; v1 targets a single GPU
 - id: all-to-all-megabatch-unshard
   place: v2
 - id: copy-engine-collective-matmul-decompose
@@ -1560,32 +1213,26 @@
   place: v2
 - id: sparse-delta-weight-sync
   place: none
-  note: multi-GPU/multi-node; v1 targets a single GPU
 - id: tile-centric-comm-primitives
   place: v2
 - id: tile-flag-spin-wait-in-gemm
   place: v2
 - id: communication-overlap-streams
   place: none
-  note: multi-GPU/multi-node; v1 targets a single GPU
 - id: tensor-core-mma-fragments
   place: part:fused_mlp
   note: For widths >= 16 use mma.sync bf16 fragments directly with register reuse, fp32 accum.
 - id: matrix-extension-outer-product
   place: none
-  note: CPU-side technique; the v1 policy runs as CUDA kernels on the GPU
 - id: symmetric-gram-half-compute
   place: slot:optimizer
   note: '[not in part:muon yet — implement in the slot] X·Xᵀ in Newton-Schulz computed as symmetric (upper tiles only / syrk).'
 - id: wgmma-async-warpgroup-mma
   place: none
-  note: sm_90a-only; target sm_120 uses mma.sync
 - id: fused-dequant-mma-gemm
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: amx-tile-gemm
   place: none
-  note: CPU-side technique; the v1 policy runs as CUDA kernels on the GPU
 - id: nvfp4-two-level-block-scaling
   place: v2
 - id: pad-strides-to-alignment
@@ -1598,7 +1245,6 @@
   note: '[not in part:fused_mlp yet — implement in the slot] A layer''s fp32 accumulator fragments are converted to bf16 in registers and fed as the next layer''s A operand, no smem round trip.'
 - id: w4a4-int4-tensorcore-gemm
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: alpha-beta-cost-model-select
   place: v2
 - id: chunkwise-parallel-recurrence
@@ -1612,33 +1258,24 @@
   note: Env, policy and update all live on the GPU in one graph; no CPU/GPU split.
 - id: conv-algorithm-variants
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: strassen-cost-gated-recursion
   place: none
-  note: matrices far below Strassen break-even
 - id: winograd-tile-selection
   place: slot:mlp
 - id: neural-surrogate-solver-replacement
   place: none
-  note: replaces a model/network fixed by spec.yaml; outside exact reimplementation
 - id: learned-table-surrogate-mlp
   place: none
-  note: replaces a model/network fixed by spec.yaml; outside exact reimplementation
 - id: differentiable-predictive-control
   place: none
-  note: replaces a model/network fixed by spec.yaml; outside exact reimplementation
 - id: hypersolver-residual-correction
   place: none
-  note: replaces a model/network fixed by spec.yaml; outside exact reimplementation
 - id: neural-surrogate-batch-eval
   place: none
-  note: replaces a model/network fixed by spec.yaml; outside exact reimplementation
 - id: sparse-policy-distillation
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: symbolic-distillation-layer-replacement
   place: none
-  note: replaces a model/network fixed by spec.yaml; outside exact reimplementation
 - id: newton-schulz-orthogonalized-update
   place: part:muon
   note: 5 Newton-Schulz iterations with the quintic coefficients, bf16 GEMMs on tensor cores, fp32 normalization (used when spec's optimizer is Muon).
@@ -1649,21 +1286,16 @@
   place: v2
 - id: unit-norm-weight-projection
   place: none
-  note: changes the algorithm (spec.yaml decides); no speed effect by itself
 - id: cautious-update-mask
   place: none
-  note: changes the algorithm (spec.yaml decides); no speed effect by itself
 - id: cispo-clip-is-weight
   place: v2
 - id: online-weight-averaging
   place: none
-  note: changes the algorithm (spec.yaml decides); no speed effect by itself
 - id: semi-structured-2-4-sparsity
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: live-block-skip
   place: none
-  note: PPO envs are all active every step (auto-reset)
 - id: softmax-sparsity-grad-filter
   place: v2
 - id: nm-sparse-softmax-boolean-topk
@@ -1672,16 +1304,13 @@
   place: v2
 - id: sparsity-aware-training-hook
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: sparsity-pattern-precompute
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: multistage-async-copy-pipeline
   place: slot:mlp
   note: '[not in part:fused_mlp yet — implement in the slot] cp.async 2–3 stage smem pipeline for weight tiles when a layer''s K exceeds one tile (cuBLASLt does it on the gemm_lt path).'
 - id: fine-grained-tma-gemm-pipelining
   place: none
-  note: large-GEMM detail handled inside cuBLASLt on the gemm_lt path
 - id: intra-warpgroup-softmax-gemm-overlap
   place: v2
 - id: layer-offload-dual-stream
@@ -1695,52 +1324,39 @@
   note: '[not in part:async_io yet — implement in the slot] Pinned staging buffers allocated once and reused for logs and checkpoints.'
 - id: eager-npz-weight-preload
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: numpy-inference-no-framework
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: shared-weights-version-poll
   place: none
-  note: async actor-learner; v1 is one synchronous graph
 - id: freshest-state-first
   place: none
-  note: async actor-learner; v1 is one synchronous graph
 - id: fp8-weight-allgather
   place: v2
 - id: logical-axis-sharding-rules
   place: v2
 - id: weighted-prefix-partition
   place: none
-  note: multi-GPU/multi-node; v1 targets a single GPU
 - id: multi-nic-slice-striping
   place: v2
 - id: compact-basis-design-space
   place: none
-  note: outer-loop search across runs, outside one training run
 - id: patch-whitening-init
   place: none
-  note: changes the algorithm (spec.yaml decides); no speed effect by itself
 - id: pseudospectral-mission-discretization
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: separable-lowrank-covariance
   place: none
-  note: outer-loop search across runs, outside one training run
 - id: latency-gated-model-size-search
   place: none
-  note: outer-loop search across runs, outside one training run
 - id: mup-width-hparam-transfer
   place: none
-  note: outer-loop search across runs, outside one training run
 - id: population-based-training
   place: none
-  note: outer-loop search across runs, outside one training run
 - id: cuda-graph-capture
   place: part:graph
   note: Graph::capture records the full step once; Graph::launch replays it every step (used by the runner).
 - id: synthetic-warmup-zero-lr
   place: none
-  note: Python/JAX/Julia/torch runtime or JIT specific; native AOT Rust+CUDA has no such overhead
 - id: cuda-graph-scope-selection
   place: generator:single_graph
   note: PPO update epochs/minibatches are inside the captured graph (fixed shapes); data-dependent checks (NaN, KL stop) become device flags read outside the hot loop.
@@ -1755,10 +1371,8 @@
   note: '[not in part:fused_adamw yet — implement in the slot] The bf16 weight copy is produced once per optimizer step inside the AdamW kernel, never re-cast per minibatch forward.'
 - id: shard-to-learner-in-actor
   place: none
-  note: CPU-side technique; the v1 policy runs as CUDA kernels on the GPU
 - id: topk-filter-observation
   place: none
-  note: replaces a model/network fixed by spec.yaml; outside exact reimplementation
 - id: persistent-tile-scheduler
   place: repair:tail-effect
 - id: partial-rollout-resume
@@ -1767,19 +1381,14 @@
   place: v2
 - id: lut-based-lowbit-gemv
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: ternary-2bit-int8-dot-simd
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: core-type-kernel-dispatch
   place: none
-  note: CPU-side technique; the v1 policy runs as CUDA kernels on the GPU
 - id: actor-learner-device-split
   place: none
-  note: multi-GPU/multi-node; v1 targets a single GPU
 - id: privileged-clean-measurements
   place: none
-  note: changes the algorithm (spec.yaml decides); no speed effect by itself
 - id: rl-generation-pause-weight-sync
   place: v2
 - id: bitwise-deterministic-rl
@@ -1787,33 +1396,24 @@
   note: Deterministic mode makes reductions bitwise repeatable so before/after training curves compare exactly.
 - id: equivalent-param-remap-hook
   place: none
-  note: deployment-time compression/export; does not speed training and lower precision would break the L1 tolerance
 - id: weekly-validator-node-quarantine
   place: none
-  note: multi-GPU/multi-node; v1 targets a single GPU
 - id: acceptance-ratio-trust-region-autotune
   place: none
-  note: changes the algorithm (spec.yaml decides); no speed effect by itself
 - id: lr-warmup-weighted-averaging
   place: none
-  note: changes the algorithm (spec.yaml decides); no speed effect by itself
 - id: parallel-population-evaluation
   place: none
-  note: outer-loop search across runs, outside one training run
 - id: thread-count-sweep-for-packing
   place: none
-  note: CPU-side technique; the v1 policy runs as CUDA kernels on the GPU
 - id: per-chip-batch-comm-roofline
   place: none
-  note: multi-GPU/multi-node; v1 targets a single GPU
 - id: launch-delay-stats
   place: repair:small-kernel-launch-bound
 - id: rl-solver-settings-reduction
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: adams-bashforth-order-rampup
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: achievable-peak-measurement
   place: repair:throttle
 - id: gpu-context-warmup
@@ -1823,24 +1423,17 @@
   place: v2
 - id: torch-num-threads-control
   place: none
-  note: CPU-side technique; the v1 policy runs as CUDA kernels on the GPU
 - id: cached-sparse-total-jacobian
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: torch-batched-linear-env
   place: none
-  note: simulation/solver technique, not a policy-network concern (sim card places it)
 - id: global-then-local-optimization
   place: none
-  note: outer-loop search across runs, outside one training run
 - id: nsga2-pareto
   place: none
-  note: outer-loop search across runs, outside one training run
 - id: zeropp-quantized-hierarchical
   place: v2
 - id: replica-parallel-save
   place: none
-  note: multi-GPU/multi-node; v1 targets a single GPU
 - id: surrogate-inner-generations
   place: none
-  note: outer-loop search across runs, outside one training run

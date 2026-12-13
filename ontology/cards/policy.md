@@ -1,9 +1,47 @@
-# card: policy (653 techniques)
+# card: policy
 
-Full card. `tfa card <module>` shows only what is left to apply (hides none/v2 and techniques fta-core parts already embed).
+Runs actor and critic forward passes during rollout, forward and backward passes during minibatch updates, and action sampling. Time goes to launch overhead on small RL MLPs during rollout and GEMM memory or tensor-pipe throughput during large-batch updates.
 
-## memory-layout (116)
+## Design decisions
 
+### Fusion and kernel selection
+Fuse small MLPs across all layers on-chip and route large layers to cuBLASLt based on batch size and width.
+- `kernel-fusion` — Use when layer weights and activations fit on-chip so all MLP layers execute in one kernel.
+- `fused-parallel-projection` — Use when actor logits and critic value share an input and concatenate into one output projection.
+- `batch-size-kernel-switch` — Use when rollout (n_env) and update (minibatch) sit in different roofline regimes and benefit from distinct kernels.
+
+### Layout and activation memory
+Store weights in kernel read order inside the arena and save only the minimal activations backward needs.
+- `offline-weight-repack` — Use when a fused MLP consumes tiled weights that stay packed across optimizer updates.
+- `shared-memory-stencil-cache` — Use when block-shared weights, biases, or obs-norm statistics are reused across a tile of environments.
+- `min-cut-fusion-boundary-remat` — Use when recomputing cheap elementwise activations during backward moves fewer bytes than storing them.
+
+### Precision and logits
+Run hidden layers on tensor cores in low precision while keeping policy heads and softmax numerically accurate.
+- `fp32-lm-head-rl-precision` — Use when low-precision hidden layers feed action logits or value heads that need fp32 precision for L1/L2 parity.
+- `exp2-softmax-decomposition` — Use when discrete action sampling or log-prob kernels compute softmax and logsumexp in registers.
+- `tf32-cudnn-autotune` — Use when large fp32 layers run through gemm_lt and TF32 stays inside recorded low-precision tolerance.
+
+### Tiling and launch shape
+Specialize layer dimensions at compile time and choose tile shapes that fill full SM waves.
+- `compile-time-dims` — Use when network widths are fixed by the contract and template constants enable full loop unrolling.
+- `l2-tile-rasterization-swizzle` — Use when large GEMMs miss in L2 across thread blocks and CTA swizzling improves weight reuse.
+- `wave-quantization-tile-select` — Use when minibatch GEMMs leave partial last waves on the GPU.
+
+### Register budget and async staging
+Pipeline global-to-smem weight loads and cap register usage when occupancy falls.
+- `multistage-async-copy-pipeline` — Use when large-layer GEMMs overlap async global-to-smem copies with tensor-core math.
+- `register-cap-sweep` — Use when a fused MLP spills registers to local memory or runs below target occupancy.
+
+## Built in
+Skeleton: SoA boundary buffers (`soa_buffers`), captured graph (`single_graph`), LTO release flags (`release_build`). Parts: fused small MLP (`fused_mlp`), cuBLASLt GEMM (`gemm_lt`), 128-bit tiles (`tile`), reductions (`reduce`), Philox RNG (`philox`).
+
+## More
+`tfa onto search "fused small MLP shared memory weights"` for everything else; `tfa card policy --all` for all 653 ids.
+
+## Reference (653 techniques)
+
+### memory-layout (116)
 - [ ] fixed-capacity-buffers — 작은 상태의 핫루프에서는 동적 할당 제거가 눈에 띄는 비율(10%)을 차지한다. (repos: 16, evidence: PatWie/CppNumericalSolvers)
 - [ ] table-interp-search — 대기·추진·공력 계수 등 비싼 모델을 사전 표 + 쌍삼차 계수(셀별 16개 사전계산)로 대체 (repos: 11, evidence: CoolProp/CoolProp)
 - [ ] offline-weight-repack — 배포 정책 가중치를 대상 커널의 읽기 순서로 내보낸다 (repos: 10, evidence: IST-DASLab/marlin)
@@ -121,8 +159,7 @@ Full card. `tfa card <module>` shows only what is left to apply (hides none/v2 a
 - [ ] virtual-memory-reserve-grow — 개체 수가 변하는 환경에서 realloc+복사 없이 버퍼를 키움(포인터 안정) (repos: 1, evidence: shacklettbp/madrona)
 - [ ] zero-alloc-array-wrap — 적분기·옵티마이저가 보는 평탄 벡터와 커널이 보는 다차원 배열을 복사 없이 같은 메모리로 (repos: 1, evidence: trixi-framework/Trixi.jl)
 
-## memory-saving (53)
-
+### memory-saving (53)
 - [ ] selective-activation-recompute — 활성 메모리가 병목일 때 전체 재계산 대신 선택적 재계산부터. (repos: 8, evidence: NVIDIA/Megatron-LM)
 - [ ] liveness-buffer-reuse — 파이썬 학습 루프에서 큰 중간 텐서 참조를 마지막 사용 직후 끊는다 (repos: 8, evidence: Lightning-AI/lightning-thunder)
 - [ ] cpu-offload-optimizer — GPU 메모리가 조금 모자랄 때 전부 offload 하지 말고 필요한 비율만 내려 CPU 단계 시간을 최소화. (repos: 4, evidence: pytorch/ao)
@@ -177,8 +214,7 @@ Full card. `tfa card <module>` shows only what is left to apply (hides none/v2 a
 - [ ] stateless-philox-rng-recompute — 학습 루프의 dropout·노이즈 주입·도메인 무작위화 난수는 (seed, step) 카운터 기반으로 만들어 저장 대신 재생성 (repos: 1, evidence: Lightning-AI/lightning-thunder)
 - [ ] storage-folding-ring-buffer — 시간 스텝 스텐실·n-스텝 리턴·프레임 스택처럼 최근 k개만 필요한 버퍼는 전체 대신 k칸 링 버퍼로 (repos: 1, evidence: halide/Halide)
 
-## jit-compilation (45)
-
+### jit-compilation (45)
 - [ ] jit-whole-step — 환경을 JAX 로 옮길 수 있으면 Sebulba 대신 Anakin (repos: 18, evidence: RobertTLange/gymnax)
 - [ ] static-args-recompile-guard — 학습 도중 일부 파라미터를 얼릴 때 그래프 재컴파일을 피한다. (repos: 10, evidence: KellerJordan/cifar10-airbench)
 - [ ] precompile-workload — 첫 호출 컴파일 지연 제거. (repos: 9, evidence: KellerJordan/cifar10-airbench)
@@ -225,8 +261,7 @@ Full card. `tfa card <module>` shows only what is left to apply (hides none/v2 a
 - [ ] static-then-dynamic-recompile — 마지막 미니배치 크기·가변 에피소드 길이는 처음부터 mark_dynamic 하거나 패딩해 재컴파일 폭주를 막는다 (repos: 1, evidence: pytorch/pytorch)
 - [ ] xla-jit-default-on-gpu — 작은 MLP 학습 스텝은 커널 실행 오버헤드가 지배하므로 스텝 전체 jit 를 기본값으로. (repos: 1, evidence: lululxvi/deepxde)
 
-## quantization (41)
-
+### quantization (41)
 - [ ] hadamard-rotation-incoherence — 저비트 정책 배포 전 비일관성 처리로 이상치 영향을 제거 (repos: 6, evidence: Cornell-RelaxML/quip-sharp)
 - [ ] lop3-magic-number-dequant — 저비트 가중치를 쓰는 롤아웃 정책 추론·QLoRA 순전파에서 역양자화 비용을 정수 변환 명령 없이 2~3개 명령으로 줄인다 (repos: 4, evidence: IST-DASLab/marlin)
 - [ ] hessian-obs-error-compensation — 벡터 양자화에서도 2차 오차 보정 틀은 같다 (repos: 3, evidence: Cornell-RelaxML/quip-sharp)
@@ -269,8 +304,7 @@ Full card. `tfa card <module>` shows only what is left to apply (hides none/v2 a
 - [ ] vnni-dot-product — INT8 양자화 정책 추론을 CPU에서 돌릴 때 내적 핵심 (repos: 1, evidence: intel/optimization-manual)
 - [ ] weight-only-dequant-on-load — 메모리가 빠듯한 장치에서 큰 정책·월드 모델을 올릴 때 가중치만 저비트로, 정답은 '풀어서 밀집 GEMM'과 비트 대조 (repos: 1, evidence: modular/modular)
 
-## linear-algebra (40)
-
+### linear-algebra (40)
 - [ ] factor-apply-split — 제어 루프 안에서 매 스텝 GP 를 질의하는 정책은 분해를 학습 시 1회로 고정하고 적용만 반복한다. (repos: 10, evidence: giovannicatalani/jax-rans)
 - [ ] randomized-svd-subspace-iteration — 관측·잠재 공간 차원축소에서 상위 r개 모드만 필요하면 전체 SVD 대신 무작위 스케치로 비용을 줄인다 (repos: 5, evidence: ArnauMiro/pyLowOrder)
 - [ ] riccati-structure — 모델 기반 RL·MPC 정책 개선 단계의 LQ 부분문제를 밀집 KKT 대신 시간 재귀로 풀어 지평선 N에 선형 비용으로 만든다 (repos: 5, evidence: Simple-Robotics/aligator)
@@ -312,8 +346,7 @@ Full card. `tfa card <module>` shows only what is left to apply (hides none/v2 a
 - [ ] schur-complement-parallel-solve — 다중 GPU/프로세스 구조 시뮬의 통신을 경계 자유도로 한정 (repos: 1, evidence: smdogroup/tacs)
 - [ ] time-parallel-condensing — 긴 지평선 MPC를 정책 교사·데이터 생성기로 쓸 때 시간축을 스레드로 쪼개 풀이 시간을 줄인다 (repos: 1, evidence: Simple-Robotics/aligator)
 
-## precision (35)
-
+### precision (35)
 - [ ] fp32-default — 적합도 평가처럼 정밀도 민감도가 낮은 대량 평가는 fp32 를 기본으로. (repos: 6, evidence: astroautomata/PySR)
 - [ ] fma-control — 검증 빌드는 FMA 끄고 참조와 비트 대조, 학습 빌드는 근사 허용. (repos: 5, evidence: ECLIPSE-AI4Science/gradsolve)
 - [ ] mixed-precision-refinement — 반복 솔버 내부 대부분은 f32 로, 잔차와 바깥 루프만 f64 로. (repos: 4, evidence: CNCKitchen/smartInfillGenerator)
@@ -350,8 +383,7 @@ Full card. `tfa card <module>` shows only what is left to apply (hides none/v2 a
 - [ ] switchable-matrix-precision — 큰 조밀계는 FP32 분해로 메모리를 절반으로; 정확도가 부족하면 mixed-precision-refinement 로 보완. (repos: 1, evidence: techwinder/flow5)
 - [ ] tf32-cudnn-autotune — PPO 정책·가치망 학습은 TF32 와 cuDNN 자동 튜닝을 켠다. (repos: 1, evidence: google-deepmind/mujoco_playground)
 
-## kernel-structure (34)
-
+### kernel-structure (34)
 - [ ] substeps-in-kernel — 제어 1회당 물리 n 회를 파이썬 루프 대신 엔진 내부 반복으로 (repos: 15, evidence: ImperialCollegeLondon/FENIAX)
 - [ ] lazy-auxiliary-compute — 옵션 기능의 버퍼는 그 기능이 켜졌을 때만 만든다. (repos: 12, evidence: PatWie/CppNumericalSolvers)
 - [ ] hoist-invariant-precompute — 기하·상수량은 리셋 시 한 번 계산해 고정 크기 튜플로 저장, 스텝 커널은 읽기만. (repos: 6, evidence: camUrban/PteraSoftware)
@@ -387,8 +419,7 @@ Full card. `tfa card <module>` shows only what is left to apply (hides none/v2 a
 - [ ] warp-role-specialization — 한 커널 안에서 작은 제어 계산과 큰 데이터 이동을 워프 역할로 갈라 서로 기다리지 않게 한다 (repos: 1, evidence: deepseek-ai/DeepEP)
 - [ ] warp-shuffle-reduce-then-atomic — 같은 주소로 모이는 원자 연산을 워프당 1번으로 32배 줄임 (repos: 1, evidence: taichi-dev/taichi)
 
-## kernel-fusion (33)
-
+### kernel-fusion (33)
 - [ ] epilogue-fusion — FP8 학습에서 amax 를 따로 읽는 패스를 없앤다. (repos: 7, evidence: NVIDIA/cutlass)
 - [ ] fused-linear-cross-entropy — 어휘 큰 모델에서 손실 단계 메모리를 없애 배치·시퀀스를 키운다 (repos: 5, evidence: apple-aiml-research/ml-cross-entropy)
 - [ ] elementwise-chain-fusion — 정규화+위치인코딩+레이아웃 변환이 붙은 구간을 하나로 (repos: 3, evidence: AI-Hypercomputer/maxdiffusion)
@@ -423,8 +454,7 @@ Full card. `tfa card <module>` shows only what is left to apply (hides none/v2 a
 - [ ] fusion-by-saved-bytes — 보상·관측·정규화 같은 원소별 연산 사슬은 torch.compile 에 맡기면 한 커널로 묶여 HBM 왕복이 줄어든다. 직접 짤 때도 '공유 버퍼 바이트'로 … (repos: 1, evidence: pytorch/pytorch)
 - [ ] mingru-fused-scan — 순환 정책에서 LSTM 대신 게이트가 입력에만 의존하는 minGRU 를 써 스캔 1커널로 학습 (repos: 1, evidence: PufferAI/PufferLib)
 
-## codegen (29)
-
+### codegen (29)
 - [ ] codegen-from-model — 보상·동역학을 JAX 로 한 번 정의하고 거기서 CUDA 커널을 생성해 손 포팅 오류를 없앤다. (repos: 17, evidence: ECLIPSE-AI4Science/gradsolve)
 - [ ] nvrtc-runtime-cache — 같은 커널을 실험마다 다시 컴파일하지 않음 (repos: 6, evidence: juyoung020/jsbsim-f16-cuda)
 - [ ] model-codegen-compiled-solver — 학습 중 반복 호출되는 MPC 를 코드 생성 솔버로 바꿔 파이썬 IPOPT 대비 호출 비용을 줄인다. (repos: 4, evidence: learnsyslab/safe-control-gym)
@@ -455,8 +485,7 @@ Full card. `tfa card <module>` shows only what is left to apply (hides none/v2 a
 - [ ] shape-range-kernel-dispatch — 배치 크기가 1~8 로 작은 평가·디코드와 큰 학습 배치를 한 커널 소스에서 서로 다른 스케줄로 처리 (repos: 1, evidence: mlc-ai/mlc-llm)
 - [ ] template-source-codegen-exec — 반복 구조(개체마다 같은 식)를 개체별 트리 순회 대신 한 번 생성한 코드로 일괄 평가(원본→생성 커널의 파이썬판) (repos: 1, evidence: Pyomo/pyomo)
 
-## vectorization (28)
-
+### vectorization (28)
 - [ ] vmap-batching — 순수 함수형 상태 전이로 쓰면 vmap·jit·scan 으로 롤아웃 전체를 컴파일할 수 있다. (repos: 15, evidence: ImperialCollegeLondon/FENIAX)
 - [ ] vectorized-acquisition-local-search — 대리모델 위 획득함수 최대화는 후보를 배치로 묶어 모델 predict 호출 수를 줄인다(파이썬 오버헤드 감소). (repos: 2, evidence: automl/SMAC3)
 - [ ] batched-stateless-evaluate — 물성·표 조회를 개체 배열 단위 순수 함수로 만들어 벡터화·GPU 이식 쉽게 (repos: 1, evidence: CoolProp/CoolProp)
@@ -486,8 +515,7 @@ Full card. `tfa card <module>` shows only what is left to apply (hides none/v2 a
 - [ ] vectorized-population-eval — 진화 전략으로 정책·하이퍼파라미터를 찾을 때 개체군 전체를 배치 환경 한 번의 롤아웃으로 평가한다. (repos: 1, evidence: the-dual-space/pymoo)
 - [ ] zobrist-xor-reduce — 상태 중복 검사는 해시 + 고정 길이 이력 배열 비교로 분기 없이 (repos: 1, evidence: sotetsuk/pgx)
 
-## autotuning (23)
-
+### autotuning (23)
 - [ ] autotune-config-sweep — 리덕션·스캔은 직접 짜지 말고 CUB 장치/블록 프리미티브를 커널 안에서 호출 (repos: 8, evidence: NVIDIA/cutlass)
 - [ ] per-arch-measured-tile-table — 커널 설정을 세대별 실측 표로 두고 런타임에 cc 로 고른다 (repos: 3, evidence: unslothai/unsloth)
 - [ ] wave-quantization-tile-select — 직접 고른 GEMM 타일이 SM 수에 맞지 않아 마지막 웨이브가 비는지 이 식으로 먼저 계산한다 (repos: 3, evidence: stas00/ml-engineering)
@@ -512,8 +540,7 @@ Full card. `tfa card <module>` shows only what is left to apply (hides none/v2 a
 - [ ] rebenchmark-suspicious-finalists — 자체 튜너에서도 최종 상위 몇 개만 격리 재측정해 측정 잡음에 속지 않기 (repos: 1, evidence: pytorch/helion)
 - [ ] runtime-autotune-in-custom-call — JAX 학습 스텝에 직접 짠 Triton 커널을 넣을 때 jit 재컴파일 없이 런타임 튜닝, 제자리 옵티마이저 커널은 별칭 복원 필수 (repos: 1, evidence: jax-ml/jax-triton)
 
-## low-precision-training (22)
-
+### low-precision-training (22)
 - [ ] bf16-autocast-no-scaler — 기본 정밀도 설정. (repos: 4, evidence: karpathy/nanoGPT)
 - [ ] fp8-delayed-scaling — H100급에서 MLP·QKV GEMM을 FP8로. 정방향은 e4m3, 역방향 기울기는 e5m2. (repos: 3, evidence: KellerJordan/modded-nanogpt)
 - [ ] fp8-fine-grained-block-scaling — Hopper 이상에서 MoE 전문가 GEMM 을 FP8 텐서코어로 — DeepSeek V3 식 미세 단위 스케일링 (repos: 3, evidence: deepseek-ai/DeepGEMM)
@@ -537,8 +564,7 @@ Full card. `tfa card <module>` shows only what is left to apply (hides none/v2 a
 - [ ] low-precision-training — 대리모델 학습을 혼합 정밀도로 (repos: 1, evidence: NVIDIA/physicsnemo)
 - [ ] z-loss-logit-regularization — bf16 학습에서 소프트맥스 로짓 폭주·손실 스파이크를 줄여 높은 lr 을 허용. (repos: 1, evidence: mlfoundations/open_lm)
 
-## registers-occupancy (21)
-
+### registers-occupancy (21)
 - [ ] compile-time-dims — 개체 종류별 분기를 템플릿 특수화로 없애 내부 루프를 상수화 (repos: 11, evidence: DLR-AMR/t8code)
 - [ ] warpgroup-register-reallocation — 로더 워프 레지스터를 반납해 계산 워프 타일을 키운다 (repos: 5, evidence: HazyResearch/ThunderKittens)
 - [ ] register-cap-sweep — 레지스터 상한을 커널별로 스윕해 occupancy·스필 균형점 찾기 (repos: 2, evidence: gyuLee21/2026_AI_Pilot_Challenge-1st_Solution)
@@ -561,8 +587,7 @@ Full card. `tfa card <module>` shows only what is left to apply (hides none/v2 a
 - [ ] team-size-from-avg-work — 개체당 작업 크기가 다양할 때 평균 크기 기반 블록 크기, CPU 백엔드는 런타임 자동 (repos: 1, evidence: precice/precice)
 - [ ] warp-shuffle-register-lut — 작은 조회표(코드북·활성 근사)는 공유메모리 대신 워프 셔플로 읽어 뱅크 충돌·L1 경쟁을 없앤다 (repos: 1, evidence: bitsandbytes-foundation/bitsandbytes)
 
-## cache-blocking (16)
-
+### cache-blocking (16)
 - [ ] l2-tile-rasterization-swizzle — 큰 GEMM 블록 발사 순서를 띠 단위로 묶어 동시 실행 블록이 같은 A행을 공유 (repos: 12, evidence: Bruce-Lee-LY/cuda_hgemm)
 - [ ] cache-size-tile-selection — 블록 크기를 캐시 크기에서 즉시 계산 (repos: 5, evidence: ARM-software/ComputeLibrary)
 - [ ] gemm-operand-packing — 패킹과 계산을 교차시켜 패킹 데이터를 캐시에서 바로 소비 (repos: 4, evidence: OpenMathLib/OpenBLAS)
@@ -580,8 +605,7 @@ Full card. `tfa card <module>` shows only what is left to apply (hides none/v2 a
 - [ ] sliding-window-recompute-elimination — 겹치는 창(이동 평균·프레임 스택 관측·GAE 역방향 누적)은 매 스텝 재계산 대신 증분 계산 (repos: 1, evidence: halide/Halide)
 - [ ] smem-promotion-subview — 타일 재사용이 있는 연산(GEMM·스텐실)은 타일을 공유메모리로 올려 반복 읽기를 그곳에서 (repos: 1, evidence: llvm/llvm-project)
 
-## communication-overlap (16)
-
+### communication-overlap (16)
 - [ ] collective-matmul-ring-overlap — TP 학습에서 AG→matmul 노출 통신을 링 단계마다 계산 뒤로 숨김 (repos: 3, evidence: mlcommons/training_results_v6.0)
 - [ ] fp8-weight-allgather — FP8 all-gather 로 FSDP 통신량을 절반으로 줄이면서 층마다 스케일 커널을 따로 띄우지 않는다 (repos: 3, evidence: pytorch/ao)
 - [ ] tp-comm-wgrad-overlap — 통신 SM 수·분할 수를 프로파일로 조정하는 노브. (repos: 3, evidence: NVIDIA-NeMo/Megatron-Bridge)
@@ -599,8 +623,7 @@ Full card. `tfa card <module>` shows only what is left to apply (hides none/v2 a
 - [ ] tile-flag-spin-wait-in-gemm — 통신 완료를 호스트 이벤트로 기다리지 않고 소비 커널 안에서 청크 단위로 기다리게 해 통신·계산 경계의 GPU 유휴를 없앤다. (repos: 1, evidence: bytedance/flux)
 - [ ] communication-overlap-streams — 받은 조각부터 바로 계산(조각별 matmul)해 통신 대기 동안 GPU 를 놀리지 않는다 (repos: 1, evidence: facebookresearch/xformers)
 
-## async-pipelining (10)
-
+### async-pipelining (10)
 - [ ] multistage-async-copy-pipeline — 큰 배치 정책 GEMM·관측 인코더에서 다음 K 타일 적재를 계산과 겹친다 (repos: 14, evidence: Bruce-Lee-LY/cuda_hgemm)
 - [ ] actor-learner-device-split — CPU 시뮬 + 다중 GPU 면 GPU 하나는 추론 전용, 나머지는 학습 전용으로 파이프라인 (repos: 2, evidence: ref/google)
 - [ ] bucketed-weight-broadcast-pipeline — 동일 GPU 에 학습·추론을 같이 둔 RL 에서 매 반복 가중치 갱신 시간을 수 초로 줄인다. (repos: 2, evidence: MoonshotAI/checkpoint-engine)
@@ -612,8 +635,7 @@ Full card. `tfa card <module>` shows only what is left to apply (hides none/v2 a
 - [ ] deferred-weight-grad — 파이프라인·다단 모델에서 다음 단계가 기다리는 dgrad만 먼저 보내고 wgrad는 빈 시간에. (repos: 1, evidence: deepseek-ai/DualPipe)
 - [ ] l2-bulk-prefetch — 다음 커널이 읽을 작은 가중치(초안 모델 등)를 앞 커널이 도는 동안 L2 에 올려 둔다(sm90+) (repos: 1, evidence: sgl-project/sglang)
 
-## tensor-cores (9)
-
+### tensor-cores (9)
 - [ ] tensor-core-mma-fragments — WMMA보다 fragment 배치를 직접 통제해 레지스터 재사용·이중 버퍼를 가능하게 (repos: 5, evidence: Bruce-Lee-LY/cuda_hgemm)
 - [ ] matrix-extension-outer-product — Arm CPU 추론에서 정확도 허용 시 fp32 → bf16 MMLA (repos: 4, evidence: ARM-software/ComputeLibrary)
 - [ ] symmetric-gram-half-compute — Gram 행렬·공분산·Shampoo/SOAP 전처리기처럼 대칭 곱이 핫패스면 절반만 계산. (repos: 3, evidence: KellerJordan/modded-nanogpt)
@@ -624,8 +646,7 @@ Full card. `tfa card <module>` shows only what is left to apply (hides none/v2 a
 - [ ] accumulator-as-next-mma-operand — 2층 MLP(Linear→활성화→Linear)를 한 커널로 짤 때 첫 GEMM 결과를 레지스터에서 두 번째 GEMM 입력으로 (repos: 1, evidence: modular/modular)
 - [ ] w4a4-int4-tensorcore-gemm — Ampere/Ada 에서 큰 배치 추론(롤아웃 대량 평가)의 GEMM 을 4비트 정수 텐서코어로 (repos: 1, evidence: spcl/QuaRot)
 
-## algo-selection (7)
-
+### algo-selection (7)
 - [ ] alpha-beta-cost-model-select — 통신·GEMM 시간 모델로 겹치기 청크 크기·SM 분할을 정한다. (repos: 3, evidence: ByteDance-Seed/Triton-distributed)
 - [ ] chunkwise-parallel-recurrence — 감쇠가 있는 선형 순환(할인 누적, 적격 흔적)을 청크 행렬곱으로 바꿔 텐서코어 사용 (repos: 2, evidence: fla-org/flash-linear-attention)
 - [ ] batch-size-kernel-switch — 롤아웃(배치 작음)과 학습 업데이트(배치 큼)에서 같은 저비트 가중치를 다른 커널 경로로 쓴다 (repos: 1, evidence: Vahe1994/AQLM)
@@ -634,8 +655,7 @@ Full card. `tfa card <module>` shows only what is left to apply (hides none/v2 a
 - [ ] strassen-cost-gated-recursion — 큰 행렬곱만 Strassen 이득이 있음 — 비용 모델로 크기별 분기 (repos: 1, evidence: alibaba/MNN)
 - [ ] winograd-tile-selection — 3x3 합성곱 관측 인코더(이미지 정책)에서 채널 수별로 알고리즘 분기를 두고 정확도 대조 (repos: 1, evidence: Tencent/ncnn)
 
-## model-reduction (7)
-
+### model-reduction (7)
 - [ ] neural-surrogate-solver-replacement — RL·형상 최적화 초기 탐색에서 비싼 물리 풀이기를 경량 MLP 대리모델로 교체하되 입력 잠재공간 마할라노비스 거리로 OOD 신뢰도를 함께 산출해 고충실도 … (repos: 3, evidence: jxjo/AirfoilEditor)
 - [ ] learned-table-surrogate-mlp — 다차원 테이블 보간(분기·불규칙 메모리 접근)을 GPU 친화적 MLP 로 바꿀 수 있으나, 궤적 대조 검증을 반드시 함께. (repos: 1, evidence: xuecy22/NeuralPlane)
 - [ ] differentiable-predictive-control — 온라인 MPC 풀이를 학습된 정책 한 번 추론으로 대체해 실시간·대량 롤아웃 비용을 줄인다. (repos: 1, evidence: pnnl/neuromancer)
@@ -644,8 +664,7 @@ Full card. `tfa card <module>` shows only what is left to apply (hides none/v2 a
 - [ ] sparse-policy-distillation — 최종 정책을 몇 항짜리 다항식으로 줄여 임베디드 추론 비용을 낮춘다. (repos: 1, evidence: nzolman/sindy-rl)
 - [ ] symbolic-distillation-layer-replacement — 추정: 환경 안의 작은 학습된 대리모델(예: 공력 계수 MLP)을 닫힌 수식으로 바꾸면 커널 생성·CUDA 이식이 쉬워지고 롤아웃이 가벼워진다. (repos: 1, evidence: astroautomata/SymTorch)
 
-## optimizer-design (7)
-
+### optimizer-design (7)
 - [ ] newton-schulz-orthogonalized-update — 트랜스포머·CNN 은닉 가중치 업데이트에 적용해 같은 손실을 더 적은 스텝으로 도달. 행렬곱 3개×5회라 GEMM 비용만 추가되고 bf16 텐서코어로 돈다. (repos: 6, evidence: KellerJordan/Muon)
 - [ ] decoupled-weight-decay-matrix-optimizer — 긴 학습에서 가중치·활성값 RMS 가 커져 bf16 범위를 벗어나는 것을 막는다(README 의 '대규모 확장 핵심 2가지' 중 하나). (repos: 1, evidence: MoonshotAI/Moonlight)
 - [ ] grpo-group-baseline — LLM·다중 샘플 가능한 RL 에서 critic 메모리·학습을 제거. (repos: 1, evidence: ref/deepseek)
@@ -654,8 +673,7 @@ Full card. `tfa card <module>` shows only what is left to apply (hides none/v2 a
 - [ ] cispo-clip-is-weight — 낮은 확률 반성 토큰이 클립돼 사라지는 문제를 막는다. (repos: 1, evidence: ref/minimax)
 - [ ] online-weight-averaging — lr 감쇠 없이도 평균 가중치로 좋은 체크포인트를 얻는다 — Schedule-Free 의 외부 평균판. (repos: 1, evidence: mlfoundations/open_lm)
 
-## sparsity (7)
-
+### sparsity (7)
 - [ ] semi-structured-2-4-sparsity — 희소 텐서코어 가속을 노리는 추론용 정책망은 2:4 마스크를 OBS 점수로 고른다 (repos: 2, evidence: pytorch/ao)
 - [ ] live-block-skip — 패딩된 격자나 비활성 환경 슬롯은 블록 단위 활성 플래그로 건너뛴다. (repos: 1, evidence: CNCKitchen/smartInfillGenerator)
 - [ ] softmax-sparsity-grad-filter — 대부분 확률이 0 에 가까운 큰 어휘 softmax 기울기에서 쓸모없는 블록 연산을 생략 (repos: 1, evidence: apple-aiml-research/ml-cross-entropy)
@@ -664,128 +682,104 @@ Full card. `tfa card <module>` shows only what is left to apply (hides none/v2 a
 - [ ] sparsity-aware-training-hook — 배포 NPU가 희소 가속을 지원하면 학습 단계에서 희소 패턴을 같이 학습 (repos: 1, evidence: airockchip/rknn-toolkit2)
 - [ ] sparsity-pattern-precompute — 암시적 적분 스텝의 야코비안 구조가 고정이면 희소 패턴을 한 번 만들고 값만 채운다 (repos: 1, evidence: luizpancini/AeroBeams.jl)
 
-## data-pipeline (5)
-
+### data-pipeline (5)
 - [ ] pinned-host-staging — 매 체크포인트마다 핀 메모리를 새로 잡는 비용(수 초)을 없애고, 같은 형상 상태를 재사용 버퍼로 내린다. (repos: 5, evidence: ByteDance-Seed/ByteCheckpoint)
 - [ ] eager-npz-weight-preload — 워커 프로세스나 평가 루프에서 소형 대리모델·테이블을 매 호출 디스크에서 읽지 않고 메모리에 상주시키되, 다중 모델 크기는 지연 캐싱(LRU)으로 기동비를 줄인다. (repos: 1, evidence: jxjo/AirfoilEditor)
 - [ ] numpy-inference-no-framework — 학습된 대리모델을 CasADi·JAX·numpy 어디서나 쓰게 가중치만 배열로 내보낸다. (repos: 1, evidence: peterdsharpe/NeuralFoil)
 - [ ] shared-weights-version-poll — 추론 프로세스가 매 스텝 가중치를 받지 않고 버전 정수 비교만으로 갱신 여부 판단 (repos: 1, evidence: alex-petrenko/sample-factory)
 - [ ] freshest-state-first — 비동기 액터-학습기 사이 대역폭이 모자랄 때 가중치·상태는 최신 사본만 덮어쓰기 전송해 지연을 묶는다 (repos: 1, evidence: TetherLRS/TetherLRS)
 
-## problem-structure (4)
-
+### problem-structure (4)
 - [ ] compact-basis-design-space — 정책·형상 파라미터를 대표 기저 몇 개의 가중치로 줄여 탐색 차원·샘플 수를 줄임 (repos: 1, evidence: UCBCFD/AirDbM)
 - [ ] patch-whitening-init — 입력 통계를 데이터에서 바로 계산해 첫 층 학습을 생략 — 관측 정규화/화이트닝을 학습 대신 분석으로. (repos: 1, evidence: KellerJordan/cifar10-airbench)
 - [ ] pseudospectral-mission-discretization — 궤적·임무 단위 기준해(시연 데이터, 보상 기준선)를 시간 적분 대신 행렬곱 D·f, I·f 로 한 번에 푸는 방식 (repos: 1, evidence: leadsgroup/RCAIDE_LEADS)
 - [ ] separable-lowrank-covariance — 신경망 가중치처럼 n 이 수천~수만인 ES 탐색은 대각 또는 rank-k 공분산으로 메모리·시간을 선형으로 만든다. (repos: 1, evidence: CMA-ES/pycma)
 
-## cpu-parallel (3)
-
+### cpu-parallel (3)
 - [ ] numa-interleave-bandwidth — 듀얼 소켓 CPU 에서 환경·버퍼를 돌릴 때 큰 배열은 인터리브해 대역폭을 합친다. (repos: 2, evidence: JustVugg/colibri)
 - [ ] parallel-population-evaluation — 하이퍼파라미터·보상 가중치 탐색에서 후보마다 짧은 학습/롤아웃을 하나씩 돌릴 때, ask() 로 받은 λ개를 병렬 작업자에 뿌리고 tell() 로 모은다. (repos: 2, evidence: UCBCFD/AirDbM)
 - [ ] thread-count-sweep-for-packing — 작은 정책망·세계모델은 스레드를 늘리기보다 실험 여러 개를 노드에 나눠 넣는 편이 처리량이 높은지 먼저 잰다. (repos: 1, evidence: clementdumeril/WingJEPA)
 
-## hyperparameter-optimization (3)
-
+### hyperparameter-optimization (3)
 - [ ] latency-gated-model-size-search — 추론 시간 제한이 있는 대회·실시간 제어는 지연 게이트를 먼저 걸고 그 안에서 크기 탐색. (repos: 1, evidence: gyuLee21/2026_AI_Pilot_Challenge-1st_Solution)
 - [ ] mup-width-hparam-transfer — 정책망·월드모델 크기를 키울 때 큰 모델로 HPO 를 반복하지 않고 작은 폭에서 찾은 lr·초기화 배수를 그대로 쓴다. (repos: 1, evidence: microsoft/mup)
 - [ ] population-based-training — 여러 학습을 동시에 돌리며 성적 나쁜 trial 을 좋은 trial 의 가중치·설정 변형으로 교체한다. (repos: 1, evidence: nzolman/sindy-rl)
 
-## launch-sync (3)
-
+### launch-sync (3)
 - [ ] cuda-graph-capture — 작은 정책망의 롤아웃 추론처럼 커널이 많고 짧으면 클래스 래퍼 하나로 그래프 재생 (repos: 27, evidence: Cornell-RelaxML/quip-sharp)
 - [ ] synthetic-warmup-zero-lr — RL 학습 시작 전 가짜 롤아웃·업데이트로 torch.compile·CUDA Graph·cuBLAS 선택을 끝내고 옵티마이저·스케줄러를 원상복구 (repos: 1, evidence: mlcommons/training_results_v6.0)
 - [ ] cuda-graph-scope-selection — PPO 업데이트 등 학습 스텝도 정적 모양이면 그래프로 묶어 호스트 발사 오버헤드를 없애되, 데이터 의존 분기·검사는 그래프 밖에 둔다. (repos: 1, evidence: NVIDIA/skills)
 
-## multi-device (3)
-
+### multi-device (3)
 - [ ] logical-axis-sharding-rules — 모델 코드 수정 없이 규칙만 바꿔 샤딩 실험 (repos: 2, evidence: google-research/t5x)
 - [ ] weighted-prefix-partition — 비용이 다른 환경(에피소드 길이·충돌 수)을 여러 GPU/프로세스에 나눌 때 비용 가중 누적합으로 경계 결정 (repos: 1, evidence: DLR-AMR/t8code)
 - [ ] multi-nic-slice-striping — 노드 간 가중치 배포(학습기→롤아웃 서버)·KV 이동을 NIC 여러 장에 나눠 대역폭을 합친다 (repos: 1, evidence: kvcache-ai/Mooncake)
 
-## parallelism-model (3)
-
+### parallelism-model (3)
 - [ ] tensor-parallelism — 단일 GPU에 안 들어가는 층 폭일 때. 작은 모델엔 데이터 병렬이 우선. (repos: 1, evidence: NVIDIA/Megatron-LM)
 - [ ] expert-tensor-parallel-decoupled — 어텐션은 TP8 로 나누되 전문가는 ETP1·EP16 으로 전문가 GEMM 을 쪼개지 않아 효율 유지. (repos: 1, evidence: alibaba/Pai-Megatron-Patch)
 - [ ] tensor-parallel-newton-schulz — TP 로 쪼갠 QKV·MLP 가중치에 Muon 적용(Megatron Core 통합). (repos: 1, evidence: NVIDIA-NeMo/Emerging-Optimizers)
 
-## preprocessing-reduction (3)
-
+### preprocessing-reduction (3)
 - [ ] fp8-weight-cast-cache-microbatch — 기울기 누적·여러 미니배치 에폭(PPO)에서 바뀌지 않은 가중치의 변환은 한 번만 (repos: 1, evidence: NVIDIA/TransformerEngine)
 - [ ] shard-to-learner-in-actor — 학습 장치로의 전송·배치 구성을 수집 스레드가 미리 해 학습 GPU 가 데이터 대기로 놀지 않게 (repos: 1, evidence: EdanToledo/Stoix)
 - [ ] topk-filter-observation — 관측 크기를 고정 K 로 줄여 정책망 입력·메모리 축소 (repos: 1, evidence: waymo-research/waymax)
 
-## simd-intrinsics (3)
-
+### simd-intrinsics (3)
 - [ ] lut-based-lowbit-gemv — CPU 롤아웃 워커에서 저비트 정책을 돌릴 때 곱셈을 표 조회 + 덧셈으로 바꾼다 (repos: 3, evidence: Vahe1994/AQLM)
 - [ ] ternary-2bit-int8-dot-simd — CPU 롤아웃 워커에서 저비트 정책의 GEMV 를 메모리 대역 4~8배 절감 + 정수 SIMD 로 (repos: 1, evidence: microsoft/BitNet)
 - [ ] core-type-kernel-dispatch — CPU 커널을 코어 마이크로아키텍처별로 나누고 감지 실패 시 보수적 판으로 폴백 (repos: 1, evidence: PaddlePaddle/Paddle-Lite)
 
-## training-loop (3)
-
+### training-loop (3)
 - [ ] fused-obs-reward-reset — 제약 RL 비용 신호도 보상과 같은 GPU 텐서 경로·마스크로 계산 (repos: 3, evidence: gyuLee21/2026_AI_Pilot_Challenge-1st_Solution)
 - [ ] privileged-clean-measurements — 비대칭 actor-critic 에서 잡음 모델은 장치층에 두고 같은 키로 sim/real 정책 입력을 통일. (repos: 1, evidence: google-deepmind/mujoco_playground)
 - [ ] rl-generation-pause-weight-sync — 비동기 RL 에서 추론 서버를 내리지 않고 정책 가중치만 갈아 끼워 재기동 비용을 없앤다 (repos: 1, evidence: ModelTC/LightLLM)
 
-## verification (3)
-
+### verification (3)
 - [ ] bitwise-deterministic-rl — 최적화 전후 학습 곡선을 비트 단위로 비교해 결과 변경 여부를 판정한다 (repos: 1, evidence: THUDM/slime)
 - [ ] equivalent-param-remap-hook — 학습된 정책을 배포용 재구성 모듈로 옮길 때 로드 훅으로 파라미터를 변환하고 출력 PSNR로 동치 확인 (repos: 1, evidence: apple-aiml-research/ml-ane-transformers)
 - [ ] weekly-validator-node-quarantine — 느린·고장 장치가 전체를 끄는 것을 사전 검사로 차단. (repos: 1, evidence: ref/deepseek)
 
-## convergence-control (2)
-
+### convergence-control (2)
 - [ ] acceptance-ratio-trust-region-autotune — 학습률·KL 신뢰영역 조정에도 같은 구조(실제/예측 개선 비율로 확대·축소, 상하한) 적용 가능 (repos: 1, evidence: OpenSCvx/OpenSCvx)
 - [ ] lr-warmup-weighted-averaging — 워밍업과 반복 평균을 같이 쓸 때 초기의 나쁜 반복이 최종 평균을 끌어내리지 않게. (repos: 1, evidence: facebookresearch/schedule_free)
 
-## diagnose (2)
-
+### diagnose (2)
 - [ ] per-chip-batch-comm-roofline — 병렬 전략·배치 크기를 계산으로 먼저 정함 (repos: 1, evidence: ref/google)
 - [ ] launch-delay-stats — 작은 MLP 정책·환경 스텝 커널이 수 us라면 런치 바운드 여부를 이 통계로 확정 (repos: 1, evidence: facebookresearch/HolisticTraceAnalysis)
 
-## integrator-solver (2)
-
+### integrator-solver (2)
 - [ ] rl-solver-settings-reduction — RL 시뮬은 솔버 반복을 안정 한계까지 줄이고 필요한 접촉 쌍만. (repos: 1, evidence: google-deepmind/mujoco)
 - [ ] adams-bashforth-order-rampup — 우변 평가가 비싼 시뮬(공력 표·신경망 대리)은 RK4(4 회) 대신 AB(1 회)로 스텝 비용을 줄일 수 있다. (repos: 1, evidence: DLR-AE/LoadsKernel)
 
-## measurement (2)
-
+### measurement (2)
 - [ ] achievable-peak-measurement — MFU = 실측 FLOP/s ÷ MSMF로 계산해야 '아직 짜낼 여지'를 바르게 본다 (repos: 1, evidence: stas00/ml-engineering)
 - [ ] gpu-context-warmup — 측정 전 cuBLAS/cuSOLVER 핸들·컨텍스트 생성 비용을 미리 치워 첫 호출이 타이밍에 섞이지 않게 한다 (repos: 1, evidence: ArnauMiro/pyLowOrder)
 
-## thread-sync-reduction (2)
-
+### thread-sync-reduction (2)
 - [ ] generation-weight-sync-lock — 배치 내 정책 일관성을 지키는 최소 동기화 지점만 둔다 (repos: 1, evidence: OpenRLHF/OpenRLHF)
 - [ ] torch-num-threads-control — 작은 MLP 정책을 CPU 로 여러 개 병렬 학습할 때 프로세스당 스레드를 1~2 로 제한. (repos: 1, evidence: DLR-RM/rl-baselines3-zoo)
 
-## differentiation (1)
-
+### differentiation (1)
 - [ ] cached-sparse-total-jacobian — 형상·파라미터 최적화 루프에서 변하지 않는 연쇄 Jacobian을 캐시하고 목적별 VJP를 배치로 (repos: 1, evidence: mdolab/pygeo)
 
-## env-vectorization (1)
-
+### env-vectorization (1)
 - [ ] torch-batched-linear-env — 선형화된 기체 모델은 cont2discrete 로 한 번 이산화 후 GPU 상주 배치 행렬곱으로 환경 스텝을 PPO 루프 안에 붙인다. (repos: 1, evidence: TensorAeroSpace/TensorAeroSpace)
 
-## gradient-free (1)
-
+### gradient-free (1)
 - [ ] global-then-local-optimization — 주파수 영역 지표(감도·대역폭) 가중합 비용으로 PID 이득을 미분 없이 찾는 패턴 — 보상 가중치 탐색에도 같은 2단 구조 사용 가능 (repos: 1, evidence: e271828e/Flight.jl)
 
-## multi-objective (1)
-
+### multi-objective (1)
 - [ ] nsga2-pareto — 보상 가중치·하드웨어 구성처럼 이산 선택이 섞인 다목적 설계를 학습 전에 고를 때 NSGA-II로 파레토 후보를 만든다 (repos: 1, evidence: jbussemaker/GNC-SysML-v2-Demo)
 
-## parallelism-data (1)
-
+### parallelism-data (1)
 - [ ] zeropp-quantized-hierarchical — 느린 망·작은 GPU당 배치에서 ZeRO-3. (repos: 1, evidence: ref/microsoft)
 
-## postprocessing-reduction (1)
-
+### postprocessing-reduction (1)
 - [ ] replica-parallel-save — 데이터 병렬로 복제된 가중치 저장을 모든 GPU 가 1/N 씩 나눠 D2H·쓰기 시간을 1/N 로 (repos: 1, evidence: google/orbax)
 
-## scheduling-batching (1)
-
+### scheduling-batching (1)
 - [ ] cache-aware-scheduling — 같은 프롬프트의 n 개 샘플을 연달아 스케줄해 퇴출 전에 접두사를 재사용하게 한다 (repos: 1, evidence: sgl-project/sglang)
 
-## surrogate-optimization (1)
-
+### surrogate-optimization (1)
 - [ ] surrogate-inner-generations — 비싼 시뮬 기반 HPO·설계 탐색에서 대리모델로 ml_evals 세대를 미리 돌리고 실제 평가는 세대당 1회만. (repos: 1, evidence: nasa/GlennOPT)

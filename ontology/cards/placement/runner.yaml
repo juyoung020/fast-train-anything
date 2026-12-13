@@ -5,39 +5,31 @@
   note: warp_reduce = __shfl_xor_sync butterfly; block_reduce = shuffle within warps then one smem slot per warp; row stats (logsumexp, mean/var) use it, no per-element smem
 - id: thread-oversubscription-guard
   place: none
-  note: generated program is Rust + AOT CUDA (nvcc in build.rs); no Python/JAX/torch.compile/Julia JIT to tune
 - id: manual-gc-schedule
   place: none
-  note: generated program is Rust + AOT CUDA (nvcc in build.rs); no Python/JAX/torch.compile/Julia JIT to tune
 - id: spin-then-sleep-worker-wait
   place: none
-  note: 'no CPU worker pool in v1: the whole step is one on-device graph; the host only replays it and async_io owns the single background thread'
 - id: graph-coloring-partitions
   place: slot:contact
 - id: per-thread-model-data-pool
   place: none
-  note: 'no CPU worker pool in v1: the whole step is one on-device graph; the host only replays it and async_io owns the single background thread'
 - id: atomic-chunk-work-stealing
   place: none
-  note: 'no CPU worker pool in v1: the whole step is one on-device graph; the host only replays it and async_io owns the single background thread'
 - id: memory-aware-worker-count
   place: repair:cpu-oversubscription
 - id: numa-cpu-binding
   place: repair:cpu-oversubscription
 - id: per-thread-duplicate-accumulator
   place: none
-  note: 'no CPU worker pool in v1: the whole step is one on-device graph; the host only replays it and async_io owns the single background thread; GPU analog is tile-atomics-to-local-accumulator (slot:reduction)'
 - id: bounded-queue-backpressure
   place: part:async_io
   note: staging ring depth 2; if the writer is behind, drop the oldest record and count drops, never grow
 - id: dynamic-work-queue-threads
   place: none
-  note: 'no CPU worker pool in v1: the whole step is one on-device graph; the host only replays it and async_io owns the single background thread'
 - id: warp-aggregated-atomics
   place: slot:elementwise
 - id: acquire-release-phase-handshake
   place: none
-  note: 'no multi-process/IPC in v1: one process, env state lives in device buffers of the arena'
 - id: cgroup-aware-worker-count
   place: repair:cpu-oversubscription
 - id: dedicated-stage-thread-pool
@@ -47,7 +39,6 @@
   note: only when the repair moves to a persistent megakernel
 - id: generation-weight-sync-lock
   place: none
-  note: 'no multi-process/IPC in v1: one process, env state lives in device buffers of the arena'
 - id: hierarchical-reduction-cluster-dsmem
   place: slot:reduction
 - id: materialize-then-reduce-over-atomics
@@ -58,10 +49,8 @@
   note: only when the repair moves to a persistent megakernel
 - id: per-thread-clone-shared-state
   place: none
-  note: generated program is Rust + AOT CUDA (nvcc in build.rs); no Python/JAX/torch.compile/Julia JIT to tune
 - id: spin-atomic-threadpool
   place: none
-  note: 'no CPU worker pool in v1: the whole step is one on-device graph; the host only replays it and async_io owns the single background thread'
 - id: spinlock-blocked-accumulate
   place: slot:reduction
 - id: thread-ceiling-below-cores
@@ -74,29 +63,22 @@
   place: slot:integrator
 - id: windows-timer-resolution-1ms
   place: none
-  note: 'v1 rewrites the physics as CUDA kernels: no external simulator process, real-time pacing or lockstep to tune'
 - id: work-grain-thread-count
   place: none
-  note: 'no CPU worker pool in v1: the whole step is one on-device graph; the host only replays it and async_io owns the single background thread'
 - id: adaptive-poll-interval
   place: none
-  note: outside the training step (HPO / sweeps / evaluation farms / cluster jobs); the skill builds one training program
 - id: append-only-journal-storage
   place: none
-  note: outside the training step (HPO / sweeps / evaluation farms / cluster jobs); the skill builds one training program
 - id: async-periodic-param-pull
   place: none
-  note: 'no multi-process/IPC in v1: one process, env state lives in device buffers of the arena'
 - id: atomic-compare-minmax
   place: slot:reduction
 - id: atomic-scatter-residual-assembly
   place: slot:contact
 - id: avoid-shared-atomic-on-hot-path
   place: none
-  note: 'no CPU worker pool in v1: the whole step is one on-device graph; the host only replays it and async_io owns the single background thread'
 - id: batch-outer-parallel-inner-serial
   place: none
-  note: 'no CPU worker pool in v1: the whole step is one on-device graph; the host only replays it and async_io owns the single background thread'
 - id: batched-amax-reduction
   place: slot:reduction
   note: '[not in part:reduce yet — implement in the slot] pack many small statistics (obs/reward normaliser moments, amax, per-tensor grad norms) into one buffer and reduce them in one launch instead of one launch each'
@@ -118,7 +100,6 @@
   note: '[not in part:scan yet — implement in the slot] horizons longer than one block: single-pass scan with decoupled look-back across blocks (read n, write n), instead of a two-pass block-sums scan'
 - id: device-side-signal-sync
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: float-flip-atomic-max
   place: slot:reduction
 - id: generation-ring-buffer-pubsub
@@ -129,12 +110,10 @@
   note: step k metrics copied async and consumed at step k+1 or later
 - id: lazy-cooperative-packing
   place: none
-  note: 'no CPU worker pool in v1: the whole step is one on-device graph; the host only replays it and async_io owns the single background thread'
 - id: lock-free-shm-broadcast-ring
   place: repair:lock-contention
 - id: lockfree-job-queue
   place: none
-  note: 'no CPU worker pool in v1: the whole step is one on-device graph; the host only replays it and async_io owns the single background thread'
 - id: lookback-backoff-delay
   place: slot:scan
   note: '[not in part:scan yet — implement in the slot] look-back spin on predecessor flags uses __nanosleep exponential backoff'
@@ -143,19 +122,15 @@
   note: '[not in part:reduce yet — implement in the slot] segmented API: N independent sums/dots/norms of one batch in one launch and one pass, outputs in one small buffer'
 - id: parallel-section-task-amortization
   place: none
-  note: 'no CPU worker pool in v1: the whole step is one on-device graph; the host only replays it and async_io owns the single background thread'
 - id: per-device-serial-worker-pool
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: per-job-event-instead-of-polling
   place: none
-  note: outside the training step (HPO / sweeps / evaluation farms / cluster jobs); the skill builds one training program
 - id: per-thread-lockfree-event-queue
   place: harness:fta_prof
   note: measurement method already done by tools/fta-prof / harness on the end measurement, not code in the generated program
 - id: periodic-lock-yield
   place: none
-  note: 'no multi-process/IPC in v1: one process, env state lives in device buffers of the arena'
 - id: pin-memory-single-thread
   place: part:async_io
   note: one staging thread, pinned buffers, copies issued non-blocking on the io stream
@@ -166,28 +141,21 @@
   note: '[not in part:async_io yet — implement in the slot] writer woken by event/cudaLaunchHostFunc after the D2H copy completes, not by polling'
 - id: read-before-atomic
   place: none
-  note: 'no CPU worker pool in v1: the whole step is one on-device graph; the host only replays it and async_io owns the single background thread'
 - id: reader-sharded-rwlock
   place: none
-  note: 'no multi-process/IPC in v1: one process, env state lives in device buffers of the arena'
 - id: serial-parallel-threshold
   place: none
-  note: 'no CPU worker pool in v1: the whole step is one on-device graph; the host only replays it and async_io owns the single background thread'
 - id: sharded-atomic-loop-counter
   place: none
-  note: 'no CPU worker pool in v1: the whole step is one on-device graph; the host only replays it and async_io owns the single background thread'
 - id: shared-work-queue-threads
   place: slot:io
   note: '[not in part:async_io yet — implement in the slot] all periodic host work (logs, checkpoints, eval stats) shares the one async_io queue; no thread per task'
 - id: shm-cross-rank-state
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: shm-flag-spin-wait
   place: none
-  note: 'no multi-process/IPC in v1: one process, env state lives in device buffers of the arena'
 - id: shm-struct-ipc-no-serialization
   place: none
-  note: 'no multi-process/IPC in v1: one process, env state lives in device buffers of the arena'
 - id: single-pass-grid-reduction-ticket
   place: slot:reduction
   note: '[not in part:reduce yet — implement in the slot] grid-wide reduce in one kernel: blocks write partials, last block (atomic ticket) sums them in index order; ticket reset in-kernel so graph replay works'
@@ -196,78 +164,57 @@
   note: measurement method already done by tools/fta-prof / harness on the end measurement, not code in the generated program
 - id: spin-wait-event-sync
   place: none
-  note: the step loop never waits on an event; the host waits only at the end of the measured range
 - id: static-size-nonzero
   place: slot:reset
 - id: targeted-wakeup-no-thundering-herd
   place: none
-  note: 'no CPU worker pool in v1: the whole step is one on-device graph; the host only replays it and async_io owns the single background thread'
 - id: thread-count-env-cap
   place: repair:cpu-oversubscription
 - id: thread-local-slice-pool
   place: none
-  note: 'no CPU worker pool in v1: the whole step is one on-device graph; the host only replays it and async_io owns the single background thread'
 - id: thread-or-process-mapper
   place: none
-  note: generated program is Rust + AOT CUDA (nvcc in build.rs); no Python/JAX/torch.compile/Julia JIT to tune
 - id: tile-atomics-to-local-accumulator
   place: slot:reduction
 - id: torch-num-threads-control
   place: none
-  note: generated program is Rust + AOT CUDA (nvcc in build.rs); no Python/JAX/torch.compile/Julia JIT to tune
 - id: wake-tree-relay
   place: none
-  note: 'no CPU worker pool in v1: the whole step is one on-device graph; the host only replays it and async_io owns the single background thread'
 - id: async-parallel-trial-workers
   place: none
-  note: outside the training step (HPO / sweeps / evaluation farms / cluster jobs); the skill builds one training program
 - id: thread-affinity-pinning
   place: repair:cpu-oversubscription
 - id: multi-instance-isolated-sims
   place: none
-  note: 'v1 rewrites the physics as CUDA kernels: no external simulator process, real-time pacing or lockstep to tune'
 - id: offthread-native-call
   place: none
-  note: generated program is Rust + AOT CUDA (nvcc in build.rs); no Python/JAX/torch.compile/Julia JIT to tune
 - id: parallel-population-evaluation
   place: none
-  note: outside the training step (HPO / sweeps / evaluation farms / cluster jobs); the skill builds one training program
 - id: process-pool-episode-parallel
   place: none
-  note: 'no multi-process/IPC in v1: one process, env state lives in device buffers of the arena'
 - id: openmp-dynamic-schedule
   place: none
-  note: 'no CPU worker pool in v1: the whole step is one on-device graph; the host only replays it and async_io owns the single background thread'
 - id: seeded-independent-run-pool
   place: none
-  note: outside the training step (HPO / sweeps / evaluation farms / cluster jobs); the skill builds one training program
 - id: cacheline-aligned-work-slots
   place: none
-  note: 'no CPU worker pool in v1: the whole step is one on-device graph; the host only replays it and async_io owns the single background thread'
 - id: hot-loop-batch-class
   place: generator:soa_buffers
   note: every slot kernel takes the whole env batch; there is no per-env entry point
 - id: lockfree-action-state-queues
   place: none
-  note: 'no multi-process/IPC in v1: one process, env state lives in device buffers of the arena'
 - id: mpi-round-robin-population-eval
   place: none
-  note: outside the training step (HPO / sweeps / evaluation farms / cluster jobs); the skill builds one training program
 - id: nogil-dynamic-part-scheduling
   place: none
-  note: 'no CPU worker pool in v1: the whole step is one on-device graph; the host only replays it and async_io owns the single background thread'
 - id: numa-first-touch
   place: none
-  note: 'no CPU worker pool in v1: the whole step is one on-device graph; the host only replays it and async_io owns the single background thread'
 - id: parallelism-mode-switch
   place: none
-  note: outside the training step (HPO / sweeps / evaluation farms / cluster jobs); the skill builds one training program
 - id: shard-data-generation
   place: none
-  note: outside the training step (HPO / sweeps / evaluation farms / cluster jobs); the skill builds one training program
 - id: static-rank-partition
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: task-graph-executor
   place: generator:stream_plan
   note: graph nodes follow contract dependency edges, not one serial chain
@@ -276,39 +223,30 @@
   note: 'deterministic mode: fixed reduction tree independent of grid size / block count, so changing launch shape keeps bitwise results'
 - id: thread-count-sweep-for-packing
   place: none
-  note: outside the training step (HPO / sweeps / evaluation farms / cluster jobs); the skill builds one training program
 - id: unified-par-layer
   place: none
-  note: 'no CPU worker pool in v1: the whole step is one on-device graph; the host only replays it and async_io owns the single background thread'
 - id: worker-initializer-state-ship
   place: none
-  note: 'no multi-process/IPC in v1: one process, env state lives in device buffers of the arena'
 - id: access-conflict-parallel-scheduler
   place: generator:stream_plan
   note: 'derive concurrency from kernel read/write buffer sets in the contract: disjoint writes and no RAW edge -> may run on separate streams; events only on real edges'
 - id: async-distributed-evaluation
   place: none
-  note: outside the training step (HPO / sweeps / evaluation farms / cluster jobs); the skill builds one training program
 - id: async-multirate-worker-queue
   place: slot:io
   note: '[not in part:async_io yet — implement in the slot] each record kind has its own period; all on the async_io thread'
 - id: barrier-parallel-postupdate
   place: none
-  note: 'owner card datapath rejects it for slot:io: no worker processes: envs, actor and learner share one arena in one process'
 - id: batch-fitness-evaluator
   place: none
-  note: outside the training step (HPO / sweeps / evaluation farms / cluster jobs); the skill builds one training program
 - id: block-thread-split
   place: slot:reduction
 - id: chunked-static-schedule
   place: none
-  note: 'no CPU worker pool in v1: the whole step is one on-device graph; the host only replays it and async_io owns the single background thread'
 - id: cooperative-time-slicing
   place: none
-  note: 'no CPU worker pool in v1: the whole step is one on-device graph; the host only replays it and async_io owns the single background thread'
 - id: future-pool-throttled-montecarlo
   place: none
-  note: outside the training step (HPO / sweeps / evaluation farms / cluster jobs); the skill builds one training program
 - id: low-overhead-thread-pool
   place: repair:lock-contention
 - id: map-replica-workspace-partition
@@ -316,79 +254,56 @@
   note: per-env scratch is a named arena region indexed by env id, sized at start
 - id: mpi-dynamic-task-farm
   place: none
-  note: outside the training step (HPO / sweeps / evaluation farms / cluster jobs); the skill builds one training program
 - id: mpi-multistart-best-of
   place: none
-  note: outside the training step (HPO / sweeps / evaluation farms / cluster jobs); the skill builds one training program
 - id: mpi-scatter-model-eval
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: native-kernel-ctypes-offload
   place: none
-  note: generated program is Rust + AOT CUDA (nvcc in build.rs); no Python/JAX/torch.compile/Julia JIT to tune
 - id: numa-irq-pinning
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: omp-schedule-hybrid-cores
   place: none
-  note: 'no CPU worker pool in v1: the whole step is one on-device graph; the host only replays it and async_io owns the single background thread'
 - id: openmp-matrix-free-stencil
   place: none
-  note: 'owner card sim rejects it for slot:integrator: CPU-side env/worker/SIMD technique; the native step runs as CUDA kernels in one captured graph with no CPU sim or worker pool'
 - id: openmp-stage-parallel
   place: none
-  note: 'no CPU worker pool in v1: the whole step is one on-device graph; the host only replays it and async_io owns the single background thread'
 - id: optional-ray-remote-decorator
   place: none
-  note: outside the training step (HPO / sweeps / evaluation farms / cluster jobs); the skill builds one training program
 - id: parallel-chunked-pread
   place: none
-  note: 'v1 RL+sim has no dataset / input pipeline: all data is produced on device each step'
 - id: parallel-input-sets-bit-identical
   place: part:verify_harness
   note: 'batch-independence case: env i alone vs inside the full batch must give bitwise-equal outputs for env i'
 - id: parallel-mode-availability-check
   place: none
-  note: outside the training step (HPO / sweeps / evaluation farms / cluster jobs); the skill builds one training program
 - id: parallel-tree-predict
   place: none
-  note: outside the training step (HPO / sweeps / evaluation farms / cluster jobs); the skill builds one training program
 - id: per-node-parallel-derivatives
   place: none
-  note: 'owner card sim rejects it for slot:integrator: inner optimal-control/NLP solver tooling (MPC teacher, OCP); the v1 RL+sim step contains none'
 - id: pluggable-parallel-eval-backend
   place: none
-  note: outside the training step (HPO / sweeps / evaluation farms / cluster jobs); the skill builds one training program
 - id: problem-size-resource-request
   place: none
-  note: outside the training step (HPO / sweeps / evaluation farms / cluster jobs); the skill builds one training program
 - id: single-writer-snapshot-threads
   place: part:async_io
   note: the async_io thread owns host-side state; the loop publishes snapshots, no shared lock
 - id: spawn-only-process-pool
   place: none
-  note: 'no multi-process/IPC in v1: one process, env state lives in device buffers of the arena'
 - id: stateless-tile-ukernel-api
   place: none
-  note: 'no CPU worker pool in v1: the whole step is one on-device graph; the host only replays it and async_io owns the single background thread'
 - id: subprocess-eval-pool-timeout
   place: none
-  note: outside the training step (HPO / sweeps / evaluation farms / cluster jobs); the skill builds one training program
 - id: task-parallel-offline-stage
   place: none
-  note: outside the training step (HPO / sweeps / evaluation farms / cluster jobs); the skill builds one training program
 - id: thread-safety-level-declaration
   place: none
-  note: generated program is Rust + AOT CUDA (nvcc in build.rs); no Python/JAX/torch.compile/Julia JIT to tune
 - id: threadpool-parallel-rollouts
   place: none
-  note: 'no CPU worker pool in v1: the whole step is one on-device graph; the host only replays it and async_io owns the single background thread'
 - id: work-stealing-coprime-walk
   place: none
-  note: 'no CPU worker pool in v1: the whole step is one on-device graph; the host only replays it and async_io owns the single background thread'
 - id: worker-pool-scatter
   place: none
-  note: outside the training step (HPO / sweeps / evaluation farms / cluster jobs); the skill builds one training program
 - id: gpu-resident-rollout
   place: generator:arena_once
   note: env state, obs, actions, rollout and params all in the device arena; sim and policy exchange only device buffers
@@ -398,13 +313,10 @@
   place: slot:observe
 - id: residual-adaptive-resampling
   place: none
-  note: changes the learning algorithm or its data distribution; the native rebuild reproduces the reference computation in spec.yaml
 - id: actor-learner-device-split
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: batch-seqlen-schedule
   place: none
-  note: changes the learning algorithm or its data distribution; the native rebuild reproduces the reference computation in spec.yaml
 - id: cached-first-state-autoreset
   place: slot:reset
 - id: loss-spike-skip-update
@@ -413,36 +325,26 @@
   place: slot:reset
 - id: causal-time-weighting
   place: none
-  note: changes the learning algorithm or its data distribution; the native rebuild reproduces the reference computation in spec.yaml
 - id: decoupled-ppo-objective
   place: none
-  note: changes the learning algorithm or its data distribution; the native rebuild reproduces the reference computation in spec.yaml
 - id: in-process-elastic-retry
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: loss-based-selective-backprop
   place: none
-  note: changes the learning algorithm or its data distribution; the native rebuild reproduces the reference computation in spec.yaml
 - id: per-sim-error-isolation
   place: slot:reset
 - id: policy-lag-mask
   place: none
-  note: 'no multi-process/IPC in v1: one process, env state lives in device buffers of the arena'
 - id: proximal-logp-version-interpolation
   place: none
-  note: changes the learning algorithm or its data distribution; the native rebuild reproduces the reference computation in spec.yaml
 - id: relative-loss-balancing
   place: none
-  note: changes the learning algorithm or its data distribution; the native rebuild reproduces the reference computation in spec.yaml
 - id: restart-before-spike-skip-batches
   place: none
-  note: changes the learning algorithm or its data distribution; the native rebuild reproduces the reference computation in spec.yaml
 - id: reuse-linesearch-evaluation
   place: none
-  note: changes the learning algorithm or its data distribution; the native rebuild reproduces the reference computation in spec.yaml
 - id: rollout-length-curriculum
   place: none
-  note: changes the learning algorithm or its data distribution; the native rebuild reproduces the reference computation in spec.yaml
 - id: sparse-teacher-logit-distillation
   place: v2
 - id: staggered-episode-start
@@ -452,12 +354,10 @@
   note: separate terminated and truncated masks; on truncation bootstrap with V(final obs) instead of zeroing
 - id: autoreset-mode-contract
   place: none
-  note: correctness rule with no speed effect; fixed by the contract order (reset slot position) and checked by L1 boundary tensors
 - id: branchless-emit-mask-accumulation
   place: slot:optimizer
 - id: chunked-cosim-steps
   place: none
-  note: 'v1 rewrites the physics as CUDA kernels: no external simulator process, real-time pacing or lockstep to tune'
 - id: decimated-rendering
   place: slot:io
   note: '[not in part:async_io yet — implement in the slot] copy node enabled only every N iterations (conditional node or device period flag)'
@@ -465,48 +365,36 @@
   place: slot:integrator
 - id: generation-reuse-steps-per-generation
   place: none
-  note: changes the learning algorithm or its data distribution; the native rebuild reproduces the reference computation in spec.yaml
 - id: gradient-norm-loss-balancing
   place: none
-  note: changes the learning algorithm or its data distribution; the native rebuild reproduces the reference computation in spec.yaml
 - id: jittered-collocation-sampling
   place: none
-  note: changes the learning algorithm or its data distribution; the native rebuild reproduces the reference computation in spec.yaml
 - id: paused-lockstep-multistep
   place: none
-  note: 'v1 rewrites the physics as CUDA kernels: no external simulator process, real-time pacing or lockstep to tune'
 - id: per-observable-update-interval
   place: slot:observe
 - id: prepare-feedback-split
   place: none
-  note: changes the learning algorithm or its data distribution; the native rebuild reproduces the reference computation in spec.yaml
 - id: privileged-clean-measurements
   place: slot:observe
 - id: reset-from-buffer
   place: none
-  note: 'owner card obs rejects it for slot:reset: 모델 기반 RL 대리 롤아웃; v1 구조 아님'
 - id: retrospective-best-checkpoint
   place: none
-  note: outside the training step (HPO / sweeps / evaluation farms / cluster jobs); the skill builds one training program
 - id: rl-generation-pause-weight-sync
   place: v2
 - id: rtf-zero-unthrottled
   place: none
-  note: 'v1 rewrites the physics as CUDA kernels: no external simulator process, real-time pacing or lockstep to tune'
 - id: sim-clock-scaling
   place: none
-  note: 'v1 rewrites the physics as CUDA kernels: no external simulator process, real-time pacing or lockstep to tune'
 - id: skip-already-evaluated
   place: none
-  note: outside the training step (HPO / sweeps / evaluation farms / cluster jobs); the skill builds one training program
 - id: skip-recompile-when-unchanged
   place: slot:reset
 - id: skip-trivial-hooks
   place: none
-  note: generated program is Rust + AOT CUDA (nvcc in build.rs); no Python/JAX/torch.compile/Julia JIT to tune
 - id: steppable-clock-lockstep
   place: none
-  note: 'v1 rewrites the physics as CUDA kernels: no external simulator process, real-time pacing or lockstep to tune'
 - id: streaming-minibatch-rl-train
   place: v2
 - id: subepisode-reference-precompute
@@ -525,169 +413,125 @@
   place: slot:observe
 - id: ddp-no-sync-grad-accumulation
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: bucketed-grad-reduce-overlap
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: dual-microbatch-comm-overlap
   place: v2
 - id: latency-hiding-scheduler
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: low-precision-communication
   place: v2
 - id: collective-matmul-ring-overlap
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: cross-layer-fsdp-prefetch
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: gpu-initiated-rdma
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: tp-comm-wgrad-overlap
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: bucketed-weight-broadcast-pipeline
   place: v2
 - id: comm-fused-tile-scheduler-local-first
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: flat-grad-single-allreduce
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: all-to-all-megabatch-unshard
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: bf16-grad-reduce
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: comm-sm-budget-warp-specialized-a2a
   place: v2
 - id: copy-engine-collective-matmul-decompose
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: cpu-issued-rdma-zero-sm-comm
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: deferred-grad-reduce-scatter
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: generator-async-comm-overlap
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: hierarchical-2d-all-to-all
   place: v2
 - id: low-rank-compressed-dp-sync
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: optimizer-comm-schedule-overlap
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: p2p-weight-transfer-elastic-join
   place: v2
 - id: planned-cross-sharding-param-sync
   place: v2
 - id: pod-level-dp-chunked-dcn-flows
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: reduce-scatter-in-gemm-epilogue
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: shard-to-shard-reshard-refit
   place: v2
 - id: sparse-delta-weight-sync
   place: v2
 - id: sparsecore-collective-offload
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: tile-centric-comm-primitives
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: tile-flag-spin-wait-in-gemm
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: tp-batch-split-overlap
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: collective-combine-threshold
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: collective-pipeliner-next-iter
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: comm-compute-reorder
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: communication-overlap-streams
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: deferred-epilogue-overlap
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: domino-ep-microbatch-overlap
   place: v2
 - id: dp-allgather-prefetch-rs-per-chunk
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: ep-overlap-more-warmup-microbatches
   place: v2
 - id: explicit-reshard-to-collectives
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: fsdp-prefetch-limit-allgathers
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: gdr-rdma-swap-in
   place: v2
 - id: nvls-multimem-reduce
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: sliced-step-fifo-pipeline
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: streaming-diloco-fragment-sync
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: jit-whole-step
   place: generator:single_graph
   note: 'Anakin-style: env step, policy, GAE and update captured in one graph'
 - id: static-args-recompile-guard
   place: none
-  note: generated program is Rust + AOT CUDA (nvcc in build.rs); no Python/JAX/torch.compile/Julia JIT to tune
 - id: precompile-workload
   place: part:runner
   note: module load and first launches happen before capture and before measurement
 - id: jit-kernel-compile-cache
   place: none
-  note: kernels are compiled ahead of time by build.rs; no runtime JIT or compile cache in the run
 - id: runtime-jit-shape-specialized-kernel
   place: generator:soa_buffers
   note: problem sizes (n_env, hidden, horizon) emitted as constexpr in contract_gen.cuh so kernels are specialised at build time
 - id: torch-compile-fullgraph
   place: none
-  note: generated program is Rust + AOT CUDA (nvcc in build.rs); no Python/JAX/torch.compile/Julia JIT to tune
 - id: scan-rollout-compile-time
   place: none
-  note: generated program is Rust + AOT CUDA (nvcc in build.rs); no Python/JAX/torch.compile/Julia JIT to tune
 - id: xla-custom-call-env
   place: none
-  note: generated program is Rust + AOT CUDA (nvcc in build.rs); no Python/JAX/torch.compile/Julia JIT to tune
 - id: atomic-publish-cache
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: optional-jit-backend
   place: none
-  note: generated program is Rust + AOT CUDA (nvcc in build.rs); no Python/JAX/torch.compile/Julia JIT to tune
 - id: type-erasure-despecialize
   place: none
-  note: generated program is Rust + AOT CUDA (nvcc in build.rs); no Python/JAX/torch.compile/Julia JIT to tune
 - id: cache-key-quantization
   place: none
-  note: generated program is Rust + AOT CUDA (nvcc in build.rs); no Python/JAX/torch.compile/Julia JIT to tune
 - id: chunked-unrolled-tuple-walk
   place: none
-  note: generated program is Rust + AOT CUDA (nvcc in build.rs); no Python/JAX/torch.compile/Julia JIT to tune
 - id: compile-step-not-loop
   place: generator:single_graph
   note: graph = one iteration; the iteration count is the host replay count, so changing it never re-captures
@@ -696,90 +540,64 @@
   note: constant tables computed once at init into a read-only arena region
 - id: dependency-slimming-load-time
   place: none
-  note: generated program is Rust + AOT CUDA (nvcc in build.rs); no Python/JAX/torch.compile/Julia JIT to tune
 - id: escape-analysis-noinline-barrier
   place: none
-  note: generated program is Rust + AOT CUDA (nvcc in build.rs); no Python/JAX/torch.compile/Julia JIT to tune
 - id: function-barrier-type-stability
   place: none
-  note: generated program is Rust + AOT CUDA (nvcc in build.rs); no Python/JAX/torch.compile/Julia JIT to tune
 - id: ptx-once-driver-jit-regcap
   place: repair:register-spill
 - id: serialized-executable-cache
   place: none
-  note: kernels are compiled ahead of time by build.rs; no runtime JIT or compile cache in the run
 - id: trace-prune-wrapper-ops
   place: none
-  note: generated program is Rust + AOT CUDA (nvcc in build.rs); no Python/JAX/torch.compile/Julia JIT to tune
 - id: adaptive-loop-scan-saveat
   place: none
-  note: 'owner card sim rejects it for slot:integrator: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC'
 - id: aot-export-structural-hash-cache
   place: none
-  note: kernels are compiled ahead of time by build.rs; no runtime JIT or compile cache in the run
 - id: auto-compile-reduce-overhead
   place: none
-  note: generated program is Rust + AOT CUDA (nvcc in build.rs); no Python/JAX/torch.compile/Julia JIT to tune
 - id: cached-partial-graph-traversal
   place: none
-  note: generated program is Rust + AOT CUDA (nvcc in build.rs); no Python/JAX/torch.compile/Julia JIT to tune
 - id: casadi-jit-helper-functions
   place: none
-  note: generated program is Rust + AOT CUDA (nvcc in build.rs); no Python/JAX/torch.compile/Julia JIT to tune
 - id: compile-ocp-once-to-function
   place: none
-  note: generated program is Rust + AOT CUDA (nvcc in build.rs); no Python/JAX/torch.compile/Julia JIT to tune
 - id: compiled-objective-reactant
   place: none
-  note: generated program is Rust + AOT CUDA (nvcc in build.rs); no Python/JAX/torch.compile/Julia JIT to tune
 - id: custom-op-fake-for-compile
   place: none
-  note: generated program is Rust + AOT CUDA (nvcc in build.rs); no Python/JAX/torch.compile/Julia JIT to tune
 - id: device-lto-link
   place: none
-  note: kernels are compiled ahead of time by build.rs; no runtime JIT or compile cache in the run; parts are header-only device functions inlined per translation unit, so there are no cross-TU device calls to link
 - id: fixed-shape-projection
   place: none
-  note: 'owner card sim rejects it for slot:contact: Python/JAX/torch/numba/Julia runtime technique; the native rebuild has no interpreter, tracer or GC'
 - id: gpu-pipeline-binary-cache
   place: none
-  note: kernels are compiled ahead of time by build.rs; no runtime JIT or compile cache in the run
 - id: jit-dummy-warmup
   place: part:runner
   note: warm-up iterations with the real shapes run before capture
 - id: jit-extension-version-cache
   place: none
-  note: kernels are compiled ahead of time by build.rs; no runtime JIT or compile cache in the run
 - id: numba-jit-enumeration
   place: none
-  note: generated program is Rust + AOT CUDA (nvcc in build.rs); no Python/JAX/torch.compile/Julia JIT to tune
 - id: numba-njit-hot-helpers
   place: none
-  note: generated program is Rust + AOT CUDA (nvcc in build.rs); no Python/JAX/torch.compile/Julia JIT to tune
 - id: per-layer-compile
   place: none
-  note: generated program is Rust + AOT CUDA (nvcc in build.rs); no Python/JAX/torch.compile/Julia JIT to tune
 - id: persistent-compilation-cache
   place: none
-  note: kernels are compiled ahead of time by build.rs; no runtime JIT or compile cache in the run
 - id: scalar-expression-graph-sx
   place: none
-  note: generated program is Rust + AOT CUDA (nvcc in build.rs); no Python/JAX/torch.compile/Julia JIT to tune
 - id: scan-fold-constant-graph
   place: none
-  note: generated program is Rust + AOT CUDA (nvcc in build.rs); no Python/JAX/torch.compile/Julia JIT to tune
 - id: self-registering-type-dispatch
   place: none
-  note: generated program is Rust + AOT CUDA (nvcc in build.rs); no Python/JAX/torch.compile/Julia JIT to tune
 - id: shape-bucket-padding
   place: none
-  note: generated program is Rust + AOT CUDA (nvcc in build.rs); no Python/JAX/torch.compile/Julia JIT to tune
 - id: skip-backward-codegen
   place: slot:mlp
   note: '[not in part:fused_mlp yet — implement in the slot] forward-only entry for rollout inference that saves no activations; the training forward is a separate entry'
 - id: static-then-dynamic-recompile
   place: none
-  note: generated program is Rust + AOT CUDA (nvcc in build.rs); no Python/JAX/torch.compile/Julia JIT to tune
 - id: xla-jit-default-on-gpu
   place: generator:single_graph
   note: graph capture is the default, not an option
@@ -790,22 +608,18 @@
   place: repair:data-loader-stall
 - id: async-rollout-off-policy
   place: none
-  note: changes the learning algorithm or its data distribution; the native rebuild reproduces the reference computation in spec.yaml
 - id: warp-specialized-pingpong
   place: repair:compute-bound
 - id: warp-specialized-producer-consumer
   place: slot:mlp
 - id: tma-multicast-cluster
   place: none
-  note: needs sm_100 2-CTA tcgen05; the sm_120 target lacks it and small RL MLPs are not tensor-throughput bound
 - id: double-buffered-sampling
   place: none
-  note: 'no CPU worker pool in v1: the whole step is one on-device graph; the host only replays it and async_io owns the single background thread'
 - id: epilogue-pipelining
   place: repair:compute-bound
 - id: render-thread-decoupling
   place: none
-  note: 'owner card datapath rejects it for slot:io: no worker processes: envs, actor and learner share one arena in one process'
 - id: smem-double-buffering
   place: slot:mlp
   note: '[not in part:smem_pages yet — implement in the slot] pages double-buffered: load page i+1 while computing on page i'
@@ -818,12 +632,10 @@
   place: v2
 - id: layer-offload-dual-stream
   place: none
-  note: memory-capacity technique; v1 RL networks and env batches fit in device memory
 - id: oversample-partial-rollout
   place: v2
 - id: page-prefetch-schedule
   place: none
-  note: 'v1 RL+sim has no dataset / input pipeline: all data is produced on device each step'
 - id: register-double-buffer-ps2r
   place: slot:mlp
   note: '[not in part:fused_mlp yet — implement in the slot] inner k loop double-buffers mma fragments in registers (load k+1 while mma on k)'
@@ -833,22 +645,16 @@
   place: v2
 - id: async-nonblocking-env-polling
   place: none
-  note: 'v1 rewrites the physics as CUDA kernels: no external simulator process, real-time pacing or lockstep to tune'
 - id: async-prefetch-offloaded-activations
   place: none
-  note: memory-capacity technique; v1 RL networks and env batches fit in device memory
 - id: async-producer-semaphore-pipeline
   place: none
-  note: 'v1 RL+sim has no dataset / input pipeline: all data is produced on device each step'
 - id: async-submit-callback-ring
   place: none
-  note: embedded NPU/camera inference pipelines; not part of a training run
 - id: async-tile-generation-cache
   place: none
-  note: 'v1 rewrites the physics as CUDA kernels: no external simulator process, real-time pacing or lockstep to tune'
 - id: deferred-weight-grad
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: double-slot-copy-compute-overlap
   place: repair:h2d-in-step
 - id: event-fence-async-chaining
@@ -858,17 +664,14 @@
   place: repair:latency-bound
 - id: loop-unroll-double-buffer
   place: none
-  note: generated program is Rust + AOT CUDA (nvcc in build.rs); no Python/JAX/torch.compile/Julia JIT to tune
 - id: modulo-scheduled-loop-pipelining
   place: slot:integrator
 - id: parallel-collect-train-threads
   place: none
-  note: changes the learning algorithm or its data distribution; the native rebuild reproduces the reference computation in spec.yaml
 - id: seamless-rollout-continuous-async-reward
   place: v2
 - id: trace-based-param-prefetch
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: persistent-tile-scheduler
   place: repair:tail-effect
 - id: varlen-packed-sequences
@@ -881,27 +684,20 @@
   place: v2
 - id: central-batched-inference
   place: none
-  note: 'no CPU worker pool in v1: the whole step is one on-device graph; the host only replays it and async_io owns the single background thread'
 - id: cpu-budget-async-case-runner
   place: none
-  note: outside the training step (HPO / sweeps / evaluation farms / cluster jobs); the skill builds one training program
 - id: dynamic-inference-batching
   place: none
-  note: 'no CPU worker pool in v1: the whole step is one on-device graph; the host only replays it and async_io owns the single background thread'
 - id: head-start-before-workers
   place: none
-  note: 'no CPU worker pool in v1: the whole step is one on-device graph; the host only replays it and async_io owns the single background thread'
 - id: lpt-l2-aware-scheduler
   place: repair:tail-effect
 - id: progressive-input-resizing
   place: none
-  note: changes the learning algorithm or its data distribution; the native rebuild reproduces the reference computation in spec.yaml
 - id: slurm-async-submission
   place: none
-  note: outside the training step (HPO / sweeps / evaluation farms / cluster jobs); the skill builds one training program
 - id: small-message-bypass-path
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: sort-stride-dynamic-batch
   place: v2
 - id: tail-aware-chunk-gating
@@ -910,15 +706,12 @@
   place: v2
 - id: backfill-scheduling
   place: none
-  note: outside the training step (HPO / sweeps / evaluation farms / cluster jobs); the skill builds one training program
 - id: batching-strategy-par-iter
   place: none
-  note: 'no CPU worker pool in v1: the whole step is one on-device graph; the host only replays it and async_io owns the single background thread'
 - id: cache-aware-scheduling
   place: v2
 - id: calibrated-auto-offload
   place: none
-  note: v1 is GPU-only; the CPU mode (*_cpu) is a parity reference, not a speed path
 - id: colocated-sync-vs-disaggregated-async
   place: v2
 - id: cost-model-solved-chunk-size
@@ -927,28 +720,22 @@
   place: v2
 - id: overprovision-stop-at-quota
   place: none
-  note: outside the training step (HPO / sweeps / evaluation farms / cluster jobs); the skill builds one training program
 - id: plan-run-load-balanced-schedule
   place: none
-  note: 'fixed-shape batch: every env steps every iteration, nothing variable-length to balance'
 - id: prefix-trie-packing
   place: v2
 - id: repetition-early-truncation
   place: v2
 - id: streaming-executor-backpressure
   place: none
-  note: 'no multi-process/IPC in v1: one process, env state lives in device buffers of the arena'
 - id: throughput-ranked-op-selection
   place: none
-  note: 'no multi-process/IPC in v1: one process, env state lives in device buffers of the arena'
 - id: throughput-scaling-batch-size-selection
   place: none
-  note: changes the learning algorithm or its data distribution; the native rebuild reproduces the reference computation in spec.yaml
 - id: two-tier-load-cache-routing
   place: v2
 - id: unordered-output-option
   place: none
-  note: 'no multi-process/IPC in v1: one process, env state lives in device buffers of the arena'
 - id: cuda-graph-capture
   place: part:graph
   note: Graph::capture records one iteration on the capture stream after a warm-up run, instantiates once; launch = one cudaGraphLaunch
@@ -976,10 +763,8 @@
   note: '[not in part:async_io yet — implement in the slot] D2H on the io stream after an event; consumption in a later iteration'
 - id: flag-in-data-protocol
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: batched-apply-fetch-once
   place: none
-  note: 'no CPU worker pool in v1: the whole step is one on-device graph; the host only replays it and async_io owns the single background thread'
 - id: batched-host-scalar-reads
   place: none
   note: '[backlog: part:runner does not embed it yet] all host-visible scalars of an iteration go to one pinned step_report struct, read once (or every N) per iteration'
@@ -1005,111 +790,78 @@
   note: the PPO update is in the graph too; data-dependent branches use conditional nodes, never host checks
 - id: epoch-flag-double-buffer
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: fast-collective-init-redis
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: generated-arg-marshalling
   place: none
-  note: generated program is Rust + AOT CUDA (nvcc in build.rs); no Python/JAX/torch.compile/Julia JIT to tune
 - id: group-aggregated-collectives
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: hybrid-sleep-spin-timer
   place: none
-  note: 'v1 rewrites the physics as CUDA kernels: no external simulator process, real-time pacing or lockstep to tune'
 - id: lazy-graph-eval-batching
   place: none
-  note: generated program is Rust + AOT CUDA (nvcc in build.rs); no Python/JAX/torch.compile/Julia JIT to tune
 - id: multi-tensor-apply
   place: part:fused_adamw
   note: all parameters in one flat buffer, one launch for the whole update
 - id: response-cache-bitvector
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: sitl-lockstep
   place: none
-  note: 'v1 rewrites the physics as CUDA kernels: no external simulator process, real-time pacing or lockstep to tune'
 - id: whole-sampling-loop-graph
   place: generator:single_graph
   note: the rollout loop over the horizon is inside the captured graph
 - id: fp8-weight-allgather
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: halo-exchange-overlap
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: world-axis-sharding
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: logical-axis-sharding-rules
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: annotation-driven-spmd-partitioning
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: device-auto-fallback
   place: none
-  note: v1 is GPU-only; the CPU mode (*_cpu) is a parity reference, not a speed path
 - id: lpt-greedy-block-assignment
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: multi-plane-fat-tree
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: multipath-packet-spraying
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: running-stats-delta-merge
   place: slot:reduction
 - id: shared-memory-offset-array
   place: none
-  note: 'no multi-process/IPC in v1: one process, env state lives in device buffers of the arena'
 - id: single-controller-async-dataflow
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: slice-granularity-elastic-training
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: weighted-prefix-partition
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: accelerator-core-binding
   place: none
-  note: embedded NPU/camera inference pipelines; not part of a training run
 - id: custom-allreduce-p2p
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: hierarchical-allreduce
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: horovod-weak-scaling
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: lamport-flag-free-allreduce
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: multi-nic-slice-striping
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: per-step-fault-tolerant-quorum
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: sequence-sharded-linear-scan-correction
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: topology-aware-channel-search
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: topology-aware-device-mesh
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: topology-aware-rank-order
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: interleaved-1f1b-pipeline
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: expert-parallel-all-to-all
   place: v2
 - id: ulysses-a2a-sequence-parallel
@@ -1122,41 +874,32 @@
   place: v2
 - id: parallelism-dim-ordering-bandwidth
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: pp-stage-layer-balancing
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: rollout-dp-over-tp
   place: v2
 - id: sequence-parallelism
   place: v2
 - id: tensor-parallelism
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: bidirectional-pipeline-overlap
   place: v2
 - id: comm-roofline-parallelism-choice
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: expert-tensor-parallel-decoupled
   place: v2
 - id: factor-based-sharding-rule
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: pipeline-schedule-control-deps
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: redundant-expert-replication
   place: v2
 - id: sharding-propagation-priority
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: shift-buffer-spmd-pipeline
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: tensor-parallel-newton-schulz
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: measure-warmup-batch-sync
   place: part:runner
   note: '--fta-final: warm-up and capture excluded; measured range synchronises once at its end'
@@ -1180,7 +923,6 @@
   note: measurement method already done by tools/fta-prof / harness on the end measurement, not code in the generated program
 - id: bus-bandwidth-metric
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: clear-memory-between-benchmarks
   place: harness:fta_prof
   note: measurement method already done by tools/fta-prof / harness on the end measurement, not code in the generated program
@@ -1207,44 +949,33 @@
   note: measurement method already done by tools/fta-prof / harness on the end measurement, not code in the generated program
 - id: in-memory-replica-recovery
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: pinned-ring-async-h2d
   place: repair:h2d-in-step
 - id: shm-checkpoint-async-persist
   place: none
-  note: fault tolerance / storage housekeeping; checkpoint cost is already a D2H copy via async_io
 - id: usrbio-shared-ring-zero-copy-io
   place: none
-  note: 'v1 RL+sim has no dataset / input pipeline: all data is produced on device each step'
 - id: async-retry-exponential-backoff
   place: none
-  note: fault tolerance / storage housekeeping; checkpoint cost is already a D2H copy via async_io
 - id: changed-only-sync
   place: none
-  note: 'v1 RL+sim has no dataset / input pipeline: all data is produced on device each step'
 - id: freshest-state-first
   place: none
-  note: 'no multi-process/IPC in v1: one process, env state lives in device buffers of the arena'
 - id: hash-delta-sync
   place: none
-  note: fault tolerance / storage housekeeping; checkpoint cost is already a D2H copy via async_io
 - id: hostmem-ckpt-then-hdfs-broadcast-restore
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: lookahead-batch-nonblocking-h2d
   place: repair:h2d-in-step
 - id: sqlite-wal-incremental-vacuum
   place: none
-  note: fault tolerance / storage housekeeping; checkpoint cost is already a D2H copy via async_io
 - id: streaming-shuffle-buffer
   place: none
-  note: 'v1 RL+sim has no dataset / input pipeline: all data is produced on device each step'
 - id: streaming-trace-parse
   place: harness:fta_prof
   note: measurement method already done by tools/fta-prof / harness on the end measurement, not code in the generated program
 - id: array-api-backend-dispatch
   place: none
-  note: generated program is Rust + AOT CUDA (nvcc in build.rs); no Python/JAX/torch.compile/Julia JIT to tune
 - id: reloadable-nccl-group
   place: v2
 - id: vmm-ldpreload-gpu-offload
@@ -1270,13 +1001,11 @@
   note: 'no host scalar in the step: lr/step on device, global-norm clip computed and applied in the same kernel chain, so the update is captured in the graph'
 - id: input-memory-import-zero-copy
   place: none
-  note: embedded NPU/camera inference pipelines; not part of a training run
 - id: sim-step-graph-review-checklist
   place: part:guard
   note: 'automate the checklist: alloc/rebind after capture errors (arena), host reads in step trapped, capacity counters with overflow flag checked every N steps, no log/render inside substeps'
 - id: switchable-array-backend
   place: none
-  note: generated program is Rust + AOT CUDA (nvcc in build.rs); no Python/JAX/torch.compile/Julia JIT to tune
 - id: tma-cache-hint-evict-first
   place: slot:elementwise
   note: '[not in part:tile yet — implement in the slot] tile_load takes a cache-policy argument: evict_first for data read once (rollout batches), evict_last for reused weights'
@@ -1290,7 +1019,6 @@
   note: 'same cache-policy argument used by fused_mlp: weights streamed with evict_first when the activations must stay in L2'
 - id: nccl-aligned-bucket-padding
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: preallocated-batch-slots
   place: part:async_io
   note: pinned staging ring slots preallocated at start, each with its own event
@@ -1310,37 +1038,26 @@
   note: 'write-once variant: st.global.cs (streaming / non-temporal) stores for buffer copies and staging writes'
 - id: zero-redundancy-optimizer
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: round-robin-param-compute-allgather
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: ring-allreduce-bandwidth-optimal
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: case-sharded-eval
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: cpu-side-allreduce-hfreduce
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: diloco-outer-nesterov-sync
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: pmap-pmean-data-parallel
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: zeropp-quantized-hierarchical
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: ensemble-vmap-training
   place: none
-  note: changes the learning algorithm or its data distribution; the native rebuild reproduces the reference computation in spec.yaml
 - id: ragged-block-sharding
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: tsqr-tree-reduction
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: batch-invariant-kernels
   place: part:reduce
   note: 'deterministic mode is also batch-invariant: a row''s result does not depend on how many rows are in the batch (no split-reduction choice by batch size)'
@@ -1355,10 +1072,8 @@
   note: freeze() pins the base pointer and layout; debug Graph::launch asserts the arena base/layout is unchanged since capture
 - id: unpaced-lockstep-seed-batch
   place: none
-  note: 'v1 rewrites the physics as CUDA kernels: no external simulator process, real-time pacing or lockstep to tune'
 - id: weekly-validator-node-quarantine
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: file-end-marker-sync
   place: part:verify_harness
   note: verify_out/ files written first, DONE marker last; readers wait for DONE
@@ -1370,27 +1085,21 @@
   note: stream identity includes env index, so each env has an independent stream unaffected by batch size or other envs
 - id: async-subprocess-vecenv-shared-memory
   place: none
-  note: 'no multi-process/IPC in v1: one process, env state lives in device buffers of the arena'
 - id: vmap-domain-randomization
   place: slot:reset
 - id: async-partial-batch-recv
   place: none
-  note: 'no multi-process/IPC in v1: one process, env state lives in device buffers of the arena'
 - id: mpmd-multi-sim-vecenv
   place: none
-  note: 'v1 rewrites the physics as CUDA kernels: no external simulator process, real-time pacing or lockstep to tune'
 - id: batched-agent-calls
   place: none
-  note: 'no CPU worker pool in v1: the whole step is one on-device graph; the host only replays it and async_io owns the single background thread'
 - id: env-native-vectorization
   place: generator:soa_buffers
   note: all envs live in one SoA buffer set stepped by one kernel per slot
 - id: torch-batched-linear-env
   place: none
-  note: 'owner card sim rejects it for slot:integrator: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique'
 - id: vecenv-choice-dummy-default
   place: none
-  note: 'no multi-process/IPC in v1: one process, env state lives in device buffers of the arena'
 - id: async-checkpoint-writer
   place: part:async_io
   note: checkpoint = D2H to pinned staging in the graph's shadow, safetensors write on the background thread
@@ -1402,10 +1111,8 @@
   note: host reads losses every N iterations only
 - id: device-callback-logging
   place: none
-  note: generated program is Rust + AOT CUDA (nvcc in build.rs); no Python/JAX/torch.compile/Julia JIT to tune
 - id: background-lz4-stream-compression
   place: none
-  note: fault tolerance / storage housekeeping; checkpoint cost is already a D2H copy via async_io
 - id: compute-io-overlap-async
   place: part:async_io
   note: log/checkpoint file writes overlap the next iterations' GPU work
@@ -1419,13 +1126,11 @@
   note: measurement method already done by tools/fta-prof / harness on the end measurement, not code in the generated program
 - id: collective-flight-recorder
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: async-activity-buffer-tracing
   place: harness:fta_prof
   note: measurement method already done by tools/fta-prof / harness on the end measurement, not code in the generated program
 - id: comm-comp-overlap-ratio
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: framework-overhead-pct
   place: harness:fta_prof
   note: measurement method already done by tools/fta-prof / harness on the end measurement, not code in the generated program
@@ -1444,32 +1149,24 @@
   note: layout computed at start from contract buffer lifetimes; intermediates with disjoint lifetimes may share offsets
 - id: ema-on-cpu-async
   place: none
-  note: memory-capacity technique; v1 RL networks and env batches fit in device memory
 - id: oom-adaptive-microbatch
   place: none
-  note: memory-capacity technique; v1 RL networks and env batches fit in device memory
 - id: activation-compression
   place: none
-  note: memory-capacity technique; v1 RL networks and env batches fit in device memory
 - id: chunk-based-heterogeneous-placement
   place: none
-  note: memory-capacity technique; v1 RL networks and env batches fit in device memory
 - id: event-overshoot-dense-interp
   place: none
-  note: 'owner card sim rejects it for slot:integrator: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique'
 - id: fixed-iteration-scan-solver
   place: slot:integrator
 - id: act-halting-early-exit
   place: slot:integrator
 - id: event-aligned-step-clamp
   place: none
-  note: 'owner card sim rejects it for slot:integrator: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique'
 - id: event-root-spline-localization
   place: none
-  note: 'owner card sim rejects it for slot:contact: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique'
 - id: per-stage-concurrency-pipeline
   place: none
-  note: 'v1 RL+sim has no dataset / input pipeline: all data is produced on device each step'
 - id: shared-prep-once-broadcast
   place: generator:arena_once
   note: shared env assets built once into a read-only arena region read by all envs
@@ -1478,13 +1175,10 @@
   note: measurement method already done by tools/fta-prof / harness on the end measurement, not code in the generated program
 - id: streaming-cache-quick-start
   place: none
-  note: 'v1 RL+sim has no dataset / input pipeline: all data is produced on device each step'
 - id: device-side-channel-primitives
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: fused-allreduce-norm-quant
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: fused-residual-layernorm-single-pass
   place: slot:mlp
   note: '[not in part:fused_mlp yet — implement in the slot] optional epilogue: residual add + LayerNorm with one (sum, sumsq) reduction per row'
@@ -1492,16 +1186,13 @@
   place: slot:elementwise
 - id: hand-asm-bandwidth-kernels
   place: none
-  note: 'no CPU worker pool in v1: the whole step is one on-device graph; the host only replays it and async_io owns the single background thread'
 - id: overlapping-tail-copy
   place: slot:elementwise
   note: '[not in part:tile yet — implement in the slot] any length/alignment: handle the tail by re-issuing the last full vector overlapped, not a scalar loop'
 - id: event-root-finding
   place: none
-  note: 'owner card sim rejects it for slot:integrator: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique'
 - id: two-tier-event-dt
   place: none
-  note: 'owner card sim rejects it for slot:integrator: changes the simulated model/method (fidelity, surrogate, dt, scheme); the rebuild must reproduce the reference spec within tolerance, so this is a reference-side modelling choice, not a port-speed technique'
 - id: tensor-core-mma-fragments
   place: part:fused_mlp
   note: bf16 mma.sync with explicit fragment layout (not WMMA) so fragments are reused across layers kept on chip
@@ -1509,23 +1200,17 @@
   place: repair:compute-bound
 - id: halving-doubling-allreduce
   place: none
-  note: v1 targets one GPU (RTX 5070 Ti); the generated program has no inter-device communication
 - id: shared-kernels-capture-and-ad
   place: none
-  note: 'owner card sim rejects it for slot:integrator: gradient through the simulator; v1 RL (PPO) never backpropagates through the sim'
 - id: island-model-parallel-evolution
   place: none
-  note: outside the training step (HPO / sweeps / evaluation farms / cluster jobs); the skill builds one training program
 - id: async-successive-halving-pruning
   place: none
-  note: outside the training step (HPO / sweeps / evaluation farms / cluster jobs); the skill builds one training program
 - id: split-k-stream-k
   place: repair:tail-effect
 - id: single-block-lp-solver-in-smem
   place: slot:contact
 - id: grad-scaler-skip-detect-no-sync
   place: none
-  note: v1 numerics are bf16 compute + fp32 master weights; bf16 needs no loss scaler
 - id: calibration-absmax-hooks
   place: none
-  note: no fp8/QAT in v1 numerics

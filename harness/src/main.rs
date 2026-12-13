@@ -77,7 +77,7 @@ enum Cmd {
         #[arg(help = "with `coverage`: also check ontology/cards/placement/*.yaml")]
         #[arg(long)]
         placement: bool,
-        #[arg(long, help = "print the whole card (default: only techniques still to apply; none/v2 and part-embedded ones hidden)")]
+        #[arg(long, help = "print the full reference card (default: concise module briefing)")]
         all: bool,
         #[command(flatten)]
         cov: native_cli::CardCoverageArgs,
