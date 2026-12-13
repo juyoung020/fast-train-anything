@@ -1,9 +1,47 @@
-# card: verify (313 techniques)
+# card: verify
 
-Full card. `tfa card <module>` shows only what is left to apply (hides none/v2 and techniques fta-core parts already embed).
+Proves the native program matches the frozen reference across L1 (kernel), L2 (trajectory), L3 (distributions), and L4 (training outcome) while keeping measurement honest. Time goes to tracking down numerical drift, RNG call-order mismatches, and uncalibrated tolerances.
 
-## measurement (76)
+## Design decisions
 
+### Precision and numerical parity
+Match the reference low-precision tolerance band and isolate precision-sensitive sums or transcendentals.
+- `ulp-accuracy-tiers` — Use when choosing between fast-math and strict-IEEE transcendentals against per-kernel L1 tolerances.
+- `single-source-dual-precision` — Use when templating a kernel on scalar dtype lets L1 check fp64 reference parity alongside the fp32 path.
+- `fp64-accumulator-fp32-terms` — Use when large fp32 reductions drift past tolerance and require an fp64 accumulator.
+
+### Determinism and RNG alignment
+Keep reductions order-invariant and bind every RNG site to injected truth draws under verification.
+- `deterministic-atomics-scatter-sort` — Use when atomic scatter order varies across runs and sort-then-reduce restores bitwise determinism.
+- `deterministic-shuffle-permutation` — Use when minibatch order must match across verification and resumed training runs.
+- `exact-op-precision-consistency` — Use when identical ops across rollout and update must produce bitwise-identical logits.
+
+### Boundary and divergence guards
+Check invariants once at module boundaries and surface non-finite values or degenerate cases loudly.
+- `physics-divergence-guard` — Use when stiff or chaotic dynamics can overflow and must flag diverging envs explicitly.
+- `nonfinite-guard-early-return` — Use when device non-finite flags ride with async logs to halt cleanly with the last checkpoint.
+- `ambiguity-fallback-exact-path` — Use when degenerate geometry or contact ties need a deterministic tie-breaking path for L1 parity.
+
+### Precision-preserving formulations
+Reformulate sensitive state updates before promoting every buffer to fp64.
+- `relative-coordinates` — Use when subtracting large offsets removes cancellation error in fp32 state or observations.
+- `compensated-state-accumulation` — Use when small per-step increments stall in fp32 and compensated updates keep L2 on track.
+- `mixed-precision-refinement` — Use when iterative solves verify cleanly with a cheap fp64 residual correction pass.
+
+### Measurement hygiene
+Verify before timing, separate setup from steady state, and prune tuning spaces analytically.
+- `wave-quantization-tile-select` — Use when scoring tile shapes against SM count before trusting isolated kernel timings.
+- `analytic-search-space-pruning` — Use when filtering invalid smem or register tile configs by formula before measuring.
+
+## Built in
+Skeleton: sentinel prefill (`sentinel_prefill`), FTA_OFF flags (`flag_enum`), NVTX fta_step ranges (`nvtx_steps`). Parts: verification harness (`verify_harness`), module replay (`replay`), injected RNG (`injected_rng`), sync/alloc trap (`guard`), deterministic reductions (`reduce`). Harness: `tfa_baseline`, `tfa_verify`, `tfa_bisect`, `tfa_lint`, `tfa_report`, `fta_prof`.
+
+## More
+`tfa onto search "deterministic reduction bitwise parity tolerance"` for everything else; `tfa card verify --all` for all 313 ids.
+
+## Reference (313 techniques)
+
+### measurement (76)
 - [ ] measure-warmup-batch-sync — jit 컴파일 시간을 빼고, 일회성 셋업과 반복 비용을 분리 보고한다. (repos: 21, evidence: ECLIPSE-AI4Science/gradsolve)
 - [ ] ci-perf-gate — 속도 리팩터링은 품질이 유지되는지를 게이트로 강제하고, 속도 변화는 보고만 한다. (repos: 14, evidence: CNCKitchen/smartInfillGenerator)
 - [ ] bench-record-provenance — 학습 속도 보고에 장비 정보를 항상 붙인다 (repos: 12, evidence: EL4CTEO/fast-anything)
@@ -81,8 +119,7 @@ Full card. `tfa card <module>` shows only what is left to apply (hides none/v2 a
 - [ ] tukey-outlier-classification — 스텝 시간 분포의 꼬리(GC·체크포인트 저장)를 버리지 말고 따로 센다 (repos: 1, evidence: bheisler/criterion.rs)
 - [ ] zero-cost-opt-in-timing-wrapper — 학습 루프 계측 훅은 꺼짐 시 원 함수를 그대로 반환하게 해 측정 코드가 기본 경로 속도를 깎지 않게 (repos: 1, evidence: quarto-dev/quarto-cli)
 
-## verification (67)
-
+### verification (67)
 - [ ] reference-parity-test — 커스텀 커널 정책 추론은 작은 모델 픽스처로 참조와 대조하는 CI 를 둔다. (repos: 17, evidence: JustVugg/colibri)
 - [ ] bit-determinism-test — RL 환경 회귀 테스트는 CPU 단일 스레드 빌드로 두 번 돌려 비트 비교하고 GPU는 허용오차로만 본다 (repos: 6, evidence: breuerpeter/nexus)
 - [ ] allocation-budget-test — 환경 step 의 할당 수를 CI 에서 상한으로 고정하면 GC 튐 회귀를 바로 잡는다(Python 이면 tracemalloc, JAX 면 재컴파일 수). (repos: 4, evidence: OpenSourceAWE/VortexStepMethod.jl)
@@ -151,8 +188,7 @@ Full card. `tfa card <module>` shows only what is left to apply (hides none/v2 a
 - [ ] seeded-bit-reproducible-stochastic — 몬테카를로·MCMC·설계 최적화·합성 데이터에 seed 를 강제해 회귀 비교가 가능하게 한다. (repos: 1, evidence: alphabench/aeroid)
 - [ ] true-on-policy-bitwise-sampler — RL 학습 불안정의 원인에서 수치 불일치를 제거. (repos: 1, evidence: ref/thinkingmachines)
 
-## diagnose (52)
-
+### diagnose (52)
 - [ ] layered-profiling — 학습 루프 단계별로 데코레이터 하나씩 붙여 Nsight 타임라인과 랭크별 min/max 시간을 동시에 얻는다 (repos: 12, evidence: EL4CTEO/fast-anything)
 - [ ] amdahl-split-timing — 적응·분할·고스트 단계별 시간을 따로 누적하고 rank 간 min/max/평균 통계로 출력 (repos: 10, evidence: DLR-AMR/t8code)
 - [ ] roofline-analysis — 환경 커널·보상 커널의 바이트/연산을 세어 어느 메모리 레벨이 천장인지 판정 (repos: 6, evidence: deepseek-ai/FlashMLA)
@@ -206,8 +242,7 @@ Full card. `tfa card <module>` shows only what is left to apply (hides none/v2 a
 - [ ] tracy-optional-profiling-zones — 학습 루프 단계에 항상 켜 둘 수 있는 무비용 프로파일 존을 박아 둔다. (repos: 1, evidence: google-deepmind/mujoco_playground)
 - [ ] kernel-attribute-dump — 레지스터·스필·occupancy를 코드로 출력 (repos: 0, evidence: TECHNIQUES.md seed)
 
-## precision (35)
-
+### precision (35)
 - [ ] fp32-default — 적합도 평가처럼 정밀도 민감도가 낮은 대량 평가는 fp32 를 기본으로. (repos: 6, evidence: astroautomata/PySR)
 - [ ] fma-control — 검증 빌드는 FMA 끄고 참조와 비트 대조, 학습 빌드는 근사 허용. (repos: 5, evidence: ECLIPSE-AI4Science/gradsolve)
 - [ ] mixed-precision-refinement — 반복 솔버 내부 대부분은 f32 로, 잔차와 바깥 루프만 f64 로. (repos: 4, evidence: CNCKitchen/smartInfillGenerator)
@@ -244,8 +279,7 @@ Full card. `tfa card <module>` shows only what is left to apply (hides none/v2 a
 - [ ] switchable-matrix-precision — 큰 조밀계는 FP32 분해로 메모리를 절반으로; 정확도가 부족하면 mixed-precision-refinement 로 보완. (repos: 1, evidence: techwinder/flow5)
 - [ ] tf32-cudnn-autotune — PPO 정책·가치망 학습은 TF32 와 cuDNN 자동 튜닝을 켠다. (repos: 1, evidence: google-deepmind/mujoco_playground)
 
-## autotuning (23)
-
+### autotuning (23)
 - [ ] autotune-config-sweep — 리덕션·스캔은 직접 짜지 말고 CUB 장치/블록 프리미티브를 커널 안에서 호출 (repos: 8, evidence: NVIDIA/cutlass)
 - [ ] per-arch-measured-tile-table — 커널 설정을 세대별 실측 표로 두고 런타임에 cc 로 고른다 (repos: 3, evidence: unslothai/unsloth)
 - [ ] wave-quantization-tile-select — 직접 고른 GEMM 타일이 SM 수에 맞지 않아 마지막 웨이브가 비는지 이 식으로 먼저 계산한다 (repos: 3, evidence: stas00/ml-engineering)
@@ -270,8 +304,7 @@ Full card. `tfa card <module>` shows only what is left to apply (hides none/v2 a
 - [ ] rebenchmark-suspicious-finalists — 자체 튜너에서도 최종 상위 몇 개만 격리 재측정해 측정 잡음에 속지 않기 (repos: 1, evidence: pytorch/helion)
 - [ ] runtime-autotune-in-custom-call — JAX 학습 스텝에 직접 짠 Triton 커널을 넣을 때 jit 재컴파일 없이 런타임 튜닝, 제자리 옵티마이저 커널은 별칭 복원 필수 (repos: 1, evidence: jax-ml/jax-triton)
 
-## convergence-control (7)
-
+### convergence-control (7)
 - [ ] compute-budget-profile-ladder — 고정 제어 주기(예 16.67 ms) 안에 넣어야 하는 온라인 계획·탐색은 측정 시간으로 샘플 수를 자동 조절한다. (repos: 1, evidence: gyuLee21/2026_AI_Pilot_Challenge-1st_Solution)
 - [ ] nonfinite-guard-early-return — 학습·최적화 루프에 NaN 감지 시 마지막 정상 체크포인트로 돌아가는 가드를 둔다. (repos: 1, evidence: PatWie/CppNumericalSolvers)
 - [ ] eval-budget-domain-error — 시뮬레이터가 NaN 을 내는 파라미터 영역을 탐색할 때 조용한 발산 대신 예산 소진·정의역 실패로 구분해 빨리 끊는다. (repos: 1, evidence: turbo-sim/pysolver_view)
@@ -280,127 +313,103 @@ Full card. `tfa card <module>` shows only what is left to apply (hides none/v2 a
 - [ ] rank-revealing-pivot-threshold — 배치 최소제곱에서 퇴화 소문제를 자체 랭크 기준으로 걸러 NaN 전파 방지 (repos: 1, evidence: precice/precice)
 - [ ] two-tier-event-dt — CPU 단일 궤적 평가나 접촉·종말 근접 구간 정밀도 검증에서 전체 구간을 미세 스텝으로 적분하지 않고 계산량을 줄이는 데 활용한다. (repos: 1, evidence: emircansurucu/missile-guidance-sim)
 
-## codegen (5)
-
+### codegen (5)
 - [ ] template-dsl-backends — 보상·관측·동역학을 한 DSL로 쓰고 CPU 검증판과 GPU 판을 같은 소스에서 뽑는다 (repos: 4, evidence: omlins/ParallelStencil.jl)
 - [ ] generated-simd-kernel — 타일·언롤·누산기 수 조합을 생성기로 만들어 장비별로 측정 선택 (repos: 2, evidence: google/XNNPACK)
 - [ ] fusion-superoptimizer-search — 사람이 생각 못한 융합(예 RMSNorm+Linear)을 자동으로 찾아 학습 핫스팟에 적용 (repos: 1, evidence: mirage-project/mirage)
 - [ ] generator-safety-checks — 생성 커널은 해시로 추적하고 바뀌면 자동으로 엄격 검증을 돈다. (repos: 1, evidence: ECLIPSE-AI4Science/gradsolve)
 - [ ] autotune-runtime-feedback — 커널 자동 튜닝을 무작위 격자 대신 측정 결과를 받아 다음 후보를 고르는 생성기로 만든다 (repos: 1, evidence: PyFR/PyFR)
 
-## data-pipeline (5)
-
+### data-pipeline (5)
 - [ ] checkpointable-loader-state — 데이터 로더 상태를 모델 체크포인트와 같이 저장 (repos: 2, evidence: google/grain)
 - [ ] fingerprint-metrics-cache — 평가 지표를 설정 지문으로 캐시해 같은 체크포인트 재평가를 건너뛴다. (repos: 1, evidence: NVIDIA/physicsnemo-cfd)
 - [ ] deterministic-shuffle-permutation — 재개 시 데이터 위치 복원이 O(1) — 셔플 상태를 저장할 필요 없음. (repos: 1, evidence: marin-community/levanter)
 - [ ] elastic-deterministic-shuffle — 선점형(스팟) GPU 에서 중단·재개해도 같은 데이터 순서를 이어 가 학습 곡선 재현성 유지 (repos: 1, evidence: mosaicml/streaming)
 - [ ] streaming-trace-parse — 긴 학습 프로파일(수 GB) 분석 도구를 만들 때 문자열 이름은 심볼 테이블 정수로 인코딩해 메모리 절감 (repos: 1, evidence: facebookresearch/HolisticTraceAnalysis)
 
-## training-loop (5)
-
+### training-loop (5)
 - [ ] hotloop-dead-compute-removal — 속도 정리 후에도 관측·보상이 같은지 고정 테스트로 지킨다. (repos: 1, evidence: gyuLee21/2026_AI_Pilot_Challenge-1st_Solution)
 - [ ] privileged-clean-measurements — 비대칭 actor-critic 에서 잡음 모델은 장치층에 두고 같은 키로 sim/real 정책 입력을 통일. (repos: 1, evidence: google-deepmind/mujoco_playground)
 - [ ] retrospective-best-checkpoint — RL 은 성능이 진동하므로 최고 N 개 보관 후 결정론 맞대결로 사후 선택. (repos: 1, evidence: google-research/tuning_playbook)
 - [ ] substep-processor-pipeline — sim2real 잡음 주입을 CPU 래퍼가 아니라 배치 텐서 연산으로 (repos: 1, evidence: google-deepmind/mujoco_playground)
 - [ ] unchecked-fast-path-ops — 학습 루프 안 손실 계산은 검증 끝난 fast 경로만 호출 (repos: 1, evidence: PINA-org/PINA)
 
-## algo-selection (4)
-
+### algo-selection (4)
 - [ ] problem-class-algorithm-dispatch — 적분기 선택을 문제 특성(강성)에 맞추고 자동 선택의 비용을 명시 선택과 함께 측정한다. (repos: 3, evidence: SciML/DifferentialEquations.jl)
 - [ ] adam-then-bfgs-polyalgorithm — PINN·시스템 식별·신경 ODE 학습에서 Adam 300 스텝 후 BFGS로 전환해 마지막 수렴을 빠르게. (repos: 2, evidence: SciML/Optimization.jl)
 - [ ] cpu-default-small-models — 파라미터 수천 개 수준 모델·소배치 학습은 GPU 커널 실행·전송 오버헤드가 지배하므로 CPU 와 비교 측정 후 선택. (repos: 1, evidence: tonegas/nnodely)
 - [ ] delegate-to-native-library — 다목적 HPO·리그 평가에서 파레토 순위·HV 는 검증된 네이티브 라이브러리를 쓰고 직접 짜지 않는다. (repos: 1, evidence: the-dual-space/pymoo)
 
-## model-reduction (4)
-
+### model-reduction (4)
 - [ ] learned-pressure-operator — 환경 내부 가장 비싼 선형 풀이를 학습된 근사로 대체하고 정답 솔버로 주기 검증. (repos: 1, evidence: arriemeijer-creator/AeroJAX)
 - [ ] learned-table-surrogate-mlp — 다차원 테이블 보간(분기·불규칙 메모리 접근)을 GPU 친화적 MLP 로 바꿀 수 있으나, 궤적 대조 검증을 반드시 함께. (repos: 1, evidence: xuecy22/NeuralPlane)
 - [ ] variable-fidelity-switch — 학습 초반·대량 탐색은 저충실도, 검증·미세조정은 고충실도로 같은 인터페이스 (repos: 1, evidence: byuflowlab/FLOWUnsteady)
 - [ ] surrogate-fidelity-ladder — 학습은 싼 저충실도 환경에서, 검증은 고충실도로 올라가며 sim-to-real 간극을 단계적으로 확인한다. (repos: 1, evidence: GH-X-ST/Nausicaa)
 
-## cpu-parallel (3)
-
+### cpu-parallel (3)
 - [ ] parallelism-mode-switch — 탐색 실험은 스레드/프로세스 병렬로, 재현 검증 실행은 serial+고정 시드로 분리한다. (repos: 1, evidence: astroautomata/PySR)
 - [ ] parallel-mode-availability-check — 작은 작업은 프로세스 병렬의 통신비가 이득을 넘으니 측정 후에만 켠다. (repos: 1, evidence: WassimTenachi/PhySO)
 - [ ] task-parallel-offline-stage — 대리모델 교차검증(k-fold)처럼 독립 작업이 많은 오프라인 단계를 클러스터 작업 그래프로 나눈다. (repos: 1, evidence: mathLab/EZyRB)
 
-## preprocessing-reduction (3)
-
+### preprocessing-reduction (3)
 - [ ] regex-validated-bulk-numeric-parse — CFD/시뮬 출력을 학습 데이터로 읽을 때 토큰 단위 파싱 대신 바이트 블록을 NumPy 로 한 번에 변환하고, 가능하면 이진 형식으로 … (repos: 1, evidence: gerlero/foamlib)
 - [ ] cache-deterministic-prefix-offline — 토큰화 등 고정 전처리를 학습 밖으로 (repos: 1, evidence: google/seqio)
 - [ ] input-pipeline-profile-checklist — 매 스텝 loss.item() 같은 장치→호스트 메트릭 동기화가 비동기 prefetch 를 깨뜨리는지 확인. (repos: 1, evidence: google-research/tuning_playbook)
 
-## communication-overlap (2)
-
+### communication-overlap (2)
 - [ ] tp-comm-wgrad-overlap — 통신 SM 수·분할 수를 프로파일로 조정하는 노브. (repos: 3, evidence: NVIDIA-NeMo/Megatron-Bridge)
 - [ ] planned-cross-sharding-param-sync — RL 매 반복 가중치 동기화에서 매핑·통신 그룹 계산을 없애고 통신만 남긴다. (repos: 1, evidence: alibaba/ChatLearn)
 
-## hyperparameter-optimization (2)
-
+### hyperparameter-optimization (2)
 - [ ] tpe-density-ratio-sampling — 탐색 알고리즘의 기본값을 벤치 문제 묶음에 대해 TPE 로 정한다. (repos: 2, evidence: astroautomata/PySR)
 - [ ] amortize-model-selection — 학습 중 메타 결정(모델·설정 재선택)은 매 스텝이 아니라 주기적으로만 하고 사이엔 고정 설정 재적합. (repos: 1, evidence: the-dual-space/pysamoo)
 
-## jit-compilation (2)
-
+### jit-compilation (2)
 - [ ] jit-dummy-warmup — JIT 컴파일러 기반 시뮬레이터의 벤치마크·실시간 제어·초기 롤아웃 전에 실제와 동일한 타입으로 한 번 호출해 컴파일 스파이크를 분리한다. (repos: 1, evidence: flight-test-engineering/PSim-RCAM)
 - [ ] numba-jit-enumeration — 시간 상한으로 판정하는 자동 선택·벤치마크 앞에는 반드시 JIT 워밍업을 둔다. (repos: 1, evidence: jbussemaker/adsg-core)
 
-## launch-sync (2)
-
+### launch-sync (2)
 - [ ] synthetic-warmup-zero-lr — RL 학습 시작 전 가짜 롤아웃·업데이트로 torch.compile·CUDA Graph·cuBLAS 선택을 끝내고 옵티마이저·스케줄러를 원상복구 (repos: 1, evidence: mlcommons/training_results_v6.0)
 - [ ] cuda-graph-scope-selection — PPO 업데이트 등 학습 스텝도 정적 모양이면 그래프로 묶어 호스트 발사 오버헤드를 없애되, 데이터 의존 분기·검사는 그래프 밖에 둔다. (repos: 1, evidence: NVIDIA/skills)
 
-## memory-layout (2)
-
+### memory-layout (2)
 - [ ] channels-last-cudnn-benchmark — conv 정책망을 NHWC fp16 으로. (repos: 2, evidence: KellerJordan/cifar10-airbench)
 - [ ] heat-based-tiered-residency — VRAM 보다 큰 리플레이 버퍼·상대 풀·모델 풀은 사용 빈도로 GPU/RAM/디스크에 나눠 두고 핫셋을 고정한다. (repos: 1, evidence: JustVugg/colibri)
 
-## postprocessing-reduction (2)
-
+### postprocessing-reduction (2)
 - [ ] persistent-output-buffers — 주소가 고정된 관측 버퍼는 CUDA graph 캡처·정책 입력에 그대로 연결 가능, 매 스텝 텐서 할당 없음 (repos: 1, evidence: google-deepmind/mujoco_playground)
 - [ ] sampled-periodic-eval-set — 검증 상대전 수백 판 대신 고정 표본 판을 스텝 간격으로 — 학습을 멈추는 평가 시간을 줄인다. (repos: 1, evidence: google-research/tuning_playbook)
 
-## registers-occupancy (2)
-
+### registers-occupancy (2)
 - [ ] compile-time-dims — 개체 종류별 분기를 템플릿 특수화로 없애 내부 루프를 상수화 (repos: 11, evidence: DLR-AMR/t8code)
 - [ ] compile-time-intensity-sweep — 커널 마이크로벤치에서 독립 누산기 여러 개+완전 언롤로 피크 근처 FLOP/s 확인, 실제 커널과 비교 (repos: 1, evidence: ekondis/mixbench)
 
-## contact-collision (1)
-
+### contact-collision (1)
 - [ ] bounding-circle-three-edge-test — 레이-물체 교차에서 경계 원 검사로 대부분을 거르고 정확 검사는 국소 몇 변으로 줄인다. (repos: 1, evidence: hanruihua/ir-sim)
 
-## differentiation (1)
-
+### differentiation (1)
 - [ ] ad-response-sensitivity — 설계·정책 파라미터에 대한 시뮬 응답 기울기를 AD 로 얻어 기울기 기반 최적화나 미분가능 시뮬 학습에 쓴다. (repos: 1, evidence: ImperialCollegeLondon/FENIAX)
 
-## divergence (1)
-
+### divergence (1)
 - [ ] inbounds-after-explicit-check — 커널 진입 시 크기를 한 번 검증하고 내부는 무검사 — 안전성과 속도 양립 (repos: 1, evidence: trixi-framework/Trixi.jl)
 
-## gpu-residency (1)
-
+### gpu-residency (1)
 - [ ] array-api-backend-dispatch — 보조 수치 코드(시스템 식별·회귀·후처리)를 Array API 로 써서 학습 텐서가 GPU 에 있을 때 복사 없이 같은 장치에서 처리. (repos: 1, evidence: wilsonrljr/sysidentpy)
 
-## gradient-free (1)
-
+### gradient-free (1)
 - [ ] inertia-schedule-profiles — 진화 탐색 HPO 는 탐색→수렴 전환 속도를 프로파일로 노출해 예산에 맞춘다. (repos: 1, evidence: jxjo/Xoptfoil2)
 
-## kernel-structure (1)
-
+### kernel-structure (1)
 - [ ] scan-unroll — 짧은 본문의 시뮬 하위 스텝 scan 은 unroll 을 2~8 로 올려 루프 오버헤드·융합 기회를 바꾼 뒤 측정한다. (repos: 1, evidence: jax-ml/jax)
 
-## memory-saving (1)
-
+### memory-saving (1)
 - [ ] deterministic-address-host-offload — 주소를 미리 알 수 있는 큰 테이블(임베딩, 룩업)은 호스트에 두고 앞층 계산 동안 프리페치. (repos: 2, evidence: deepseek-ai/DeepInfer)
 
-## quantization (1)
-
+### quantization (1)
 - [ ] sensitivity-mixed-bit-recipe — 정책·가치망 양자화 비트를 층별 민감도(같은 입력에서 행동·가치 차이)로 자동 결정 (repos: 1, evidence: apple-aiml-research/ml-stable-diffusion)
 
-## surrogate-optimization (1)
-
+### surrogate-optimization (1)
 - [ ] surrogate-rank-gate — 한 번 평가가 학습 1회인 HPO 에서, 인구 일부만 실제로 학습하고 나머지는 2차 회귀 모델로 순위를 매기되 순위 상관으로 신뢰를 … (repos: 1, evidence: CMA-ES/pycma)
 
-## thread-sync-reduction (1)
-
+### thread-sync-reduction (1)
 - [ ] spin-wait-event-sync — 지연 민감한 작은 정책 추론 루프는 스핀 동기, CPU 가 바쁜 롤아웃이면 블로킹 동기 (repos: 1, evidence: NVIDIA/TensorRT)

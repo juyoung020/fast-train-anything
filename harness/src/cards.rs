@@ -1,3 +1,4 @@
+use crate::cardbuild::{validate_briefs, MODULES, REF_MARK};
 use crate::unit::Outcome;
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
@@ -46,6 +47,7 @@ pub fn coverage(root: &Path) -> Result<Outcome, String> {
     let mut no_reason = vec![];
     let mut counts: BTreeMap<&str, usize> = BUCKETS.iter().map(|b| (*b, 0)).collect();
     let mut multi = 0;
+    let mut mod_map: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for (id, v) in &map {
         let mods: Vec<String> = v["modules"].as_sequence().map(|s| s.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
         if mods.is_empty() {
@@ -69,13 +71,15 @@ pub fn coverage(root: &Path) -> Result<Outcome, String> {
         if mods.iter().any(|m| m == "none") && reason.trim().is_empty() {
             no_reason.push(id.clone());
         }
+        mod_map.insert(id.clone(), mods);
     }
+    let brief_errors = validate_briefs(root, &known, &mod_map)?;
     let only_md: Vec<&String> = tech.difference(&idx).collect();
     let only_idx: Vec<&String> = idx.difference(&tech).collect();
-    let ok = missing.is_empty() && unknown.is_empty() && absent.is_empty() && bad_bucket.is_empty() && no_reason.is_empty();
+    let ok = missing.is_empty() && unknown.is_empty() && absent.is_empty() && bad_bucket.is_empty() && no_reason.is_empty() && brief_errors.is_empty();
     let data = json!({"techniques_md": tech.len(), "index": idx.len(), "card_map": map.len(), "counts": counts, "multi_module": multi,
         "missing": missing, "unknown": unknown, "absent_from_card": absent, "bad_bucket": bad_bucket, "none_without_reason": no_reason,
-        "only_in_techniques_md": only_md, "only_in_index": only_idx});
+        "brief_errors": brief_errors, "only_in_techniques_md": only_md, "only_in_index": only_idx});
     let mut text = format!("card coverage: {} ids in card_map (TECHNIQUES.md {}, index.json {}), multi-module {multi}\n", map.len(), tech.len(), idx.len());
     for (b, n) in &counts {
         text += &format!("  {b:<9}{n}\n");
@@ -87,90 +91,15 @@ pub fn coverage(root: &Path) -> Result<Outcome, String> {
         text += "PASS every id is in card_map and in each card it lists";
         Ok(Outcome::new("pass", data, text))
     } else {
-        text += &format!("FAIL missing {missing:?} unknown {unknown:?} absent {absent:?} bad {bad_bucket:?} none-without-reason {no_reason:?}\n  fix: tfa card build");
+        text += &format!("FAIL missing {missing:?} unknown {unknown:?} absent {absent:?} bad {bad_bucket:?} none-without-reason {no_reason:?} briefs {brief_errors:?}\n  fix: tfa card build");
         Ok(Outcome::new("fail", data, text))
     }
 }
 
-fn placements(root: &Path, module: &str) -> BTreeMap<String, String> {
-    let p = root.join(format!("ontology/cards/placement/{module}.yaml"));
-    let Some(v) = std::fs::read_to_string(p).ok().and_then(|t| serde_yaml::from_str::<serde_yaml::Value>(&t).ok()) else { return BTreeMap::new() };
-    v.as_sequence()
-        .map(|s| s.iter().filter_map(|e| Some((e.get("id")?.as_str()?.to_string(), e.get("place")?.as_str()?.to_string()))).collect())
-        .unwrap_or_default()
-}
-
-fn part_embeds(root: &Path) -> BTreeSet<String> {
-    let mut out = BTreeSet::new();
-    let Ok(rd) = std::fs::read_dir(root.join("native/fta-core/parts")) else { return out };
-    for e in rd.flatten() {
-        let p = e.path();
-        if p.extension().is_none_or(|x| x != "yaml") {
-            continue;
-        }
-        if let Some(v) = std::fs::read_to_string(&p).ok().and_then(|t| serde_yaml::from_str::<serde_yaml::Value>(&t).ok()) {
-            for x in v.get("embeds").and_then(|x| x.as_sequence()).map(|s| s.as_slice()).unwrap_or(&[]) {
-                if let Some(id) = x.as_str() {
-                    out.insert(id.to_string());
-                }
-            }
-        }
-    }
-    out
-}
-
-fn skip_reason(place: Option<&str>, embedded: bool) -> Option<&'static str> {
-    if embedded {
-        return Some("built-in");
-    }
-    match place.map(|p| p.split(':').next().unwrap_or(p)) {
-        Some("none") | Some("v2") => Some("rejected"),
-        Some("part") | Some("generator") | Some("harness") => Some("built-in"),
-        _ => None,
-    }
-}
-
-fn applicable_view(root: &Path, name: &str, text: &str) -> (String, usize, usize, usize) {
-    let place = placements(root, name);
-    let emb = part_embeds(root);
-    let (mut rej, mut built) = (0, 0);
-    let mut kept: Vec<String> = vec![];
-    let mut group: Option<String> = None;
-    let mut group_items: Vec<String> = vec![];
-    let flush = |kept: &mut Vec<String>, group: &Option<String>, items: &mut Vec<String>| {
-        if let Some(g) = group {
-            if !items.is_empty() {
-                let title = g.rsplit_once(" (").map(|x| x.0).unwrap_or(g);
-                kept.push(format!("{title} ({})", items.len()));
-                kept.push(String::new());
-                kept.append(items);
-                kept.push(String::new());
-            }
-        }
-        items.clear();
-    };
-    for l in text.lines() {
-        if l.starts_with("## ") {
-            flush(&mut kept, &group, &mut group_items);
-            group = Some(l.to_string());
-        } else if let Some(rest) = l.strip_prefix("- [ ] ") {
-            let id = rest.split_whitespace().next().unwrap_or("");
-            match skip_reason(place.get(id).map(|s| s.as_str()), emb.contains(id)) {
-                Some("rejected") => rej += 1,
-                Some(_) => built += 1,
-                None => {
-                    let p = place.get(id).map(|p| format!(" [{p}]")).unwrap_or_default();
-                    group_items.push(format!("{l}{p}"));
-                }
-            }
-        }
-    }
-    flush(&mut kept, &group, &mut group_items);
-    let n = kept.iter().filter(|l| l.starts_with("- [ ] ")).count();
-    let head = format!(
-        "# card: {name} — {n} techniques to consider ({built} already built into fta-core parts/generator/harness, {rej} rejected none/v2 hidden; `tfa card {name} --all` for all)\n\n"
-    );
-    (head + &kept.join("\n"), n, built, rej)
+fn brief_view(text: &str) -> (&str, usize) {
+    let view = text.split_once(REF_MARK).map(|(head, _)| head).unwrap_or(text).trim_end();
+    let shown = view.lines().filter(|l| l.starts_with("- `")).count();
+    (view, shown)
 }
 
 pub fn card(root: &Path, name: &str) -> Result<Outcome, String> {
@@ -192,12 +121,14 @@ pub fn card_opts(root: &Path, name: &str, all: bool) -> Result<Outcome, String> 
     }
     let p = root.join(format!("ontology/cards/{name}.md"));
     let text = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
-    let ids: Vec<String> = card_ids(root, name)?.into_iter().collect();
-    if all || name == "v2" || name == "none" {
-        return Ok(Outcome::info(json!({"card": name, "path": p, "count": ids.len(), "all": true, "text": text}), text));
+    let count = card_ids(root, name)?.len();
+    if all || !MODULES.contains(&name) {
+        let lines = text.lines().count();
+        return Ok(Outcome::info(json!({"card": name, "path": p, "count": count, "lines": lines, "all": true, "text": text}), text));
     }
-    let (view, n, built, rej) = applicable_view(root, name, &text);
-    Ok(Outcome::info(json!({"card": name, "path": p, "count": ids.len(), "shown": n, "built_in": built, "rejected": rej, "text": view}), view))
+    let (view, shown) = brief_view(&text);
+    let lines = view.lines().count();
+    Ok(Outcome::info(json!({"card": name, "path": p, "count": count, "shown": shown, "lines": lines, "text": view}), view.to_string()))
 }
 
 #[cfg(test)]
@@ -211,18 +142,15 @@ mod tests {
         }
         let o = coverage(root).unwrap();
         assert_eq!(o.verdict, "pass", "{}", o.text);
-        let full = card_opts(root, "sim", true).unwrap();
-        let short = card_opts(root, "sim", false).unwrap();
-        assert!(short.data["shown"].as_u64().unwrap() < full.data["count"].as_u64().unwrap());
-    }
-    #[test]
-    fn skip_rules() {
-        assert_eq!(skip_reason(Some("none"), false), Some("rejected"));
-        assert_eq!(skip_reason(Some("v2"), false), Some("rejected"));
-        assert_eq!(skip_reason(Some("part:tile"), false), Some("built-in"));
-        assert_eq!(skip_reason(Some("slot:mlp"), true), Some("built-in"));
-        assert_eq!(skip_reason(Some("slot:mlp"), false), None);
-        assert_eq!(skip_reason(Some("repair:dram-bound"), false), None);
-        assert_eq!(skip_reason(None, false), None);
+        for m in MODULES {
+            let full = card_opts(root, m, true).unwrap();
+            let short = card_opts(root, m, false).unwrap();
+            let lines = short.data["lines"].as_u64().unwrap();
+            assert!(lines <= 80, "{m}: default card has {lines} lines");
+            assert!(short.data["shown"].as_u64().unwrap() < full.data["count"].as_u64().unwrap(), "{m}");
+            assert!(short.text.contains("## Design decisions"), "{m}");
+            assert!(short.text.contains("## Built in"), "{m}");
+            assert!(short.text.contains("tfa onto search"), "{m}");
+        }
     }
 }

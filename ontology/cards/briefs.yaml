@@ -1,0 +1,350 @@
+sim:
+  summary: >-
+    Advances batched physics, contact response, and in-step solvers across n_env environments.
+    Time goes to global-memory state traffic between substeps, launch latency across fine-grained stages, divergent contact branches, and iterative solver sweeps.
+  decisions:
+    - topic: Fusion and substepping
+      rule: Keep per-env state in registers across substeps and fuse adjacent physics, contact, and reset stages into one kernel launch.
+      techniques:
+        - id: substeps-in-kernel
+          when: step_fns runs multiple physics substeps per env step and intermediate state fits in registers.
+        - id: fused-obs-reward-reset
+          when: integration, reward, and masked reset touch the same per-env state buffer.
+        - id: persistent-megakernel-taskgraph
+          when: tfa sol shows launch latency dominating a chain of small sim kernels.
+    - topic: Layout and table lookup
+      rule: Align thread mapping with warp-coalesced state loads and stage hot tables in conflict-free shared memory.
+      techniques:
+        - id: table-interp-search
+          when: dynamics evaluate aero, propulsion, or material tables that admit precomputed cell coefficients.
+        - id: locality-renumbering
+          when: sparse graph, mesh, or particle gathers span scattered memory addresses.
+        - id: replicated-smem-table-bank-conflict
+          when: data-dependent table lookups in shared memory cause warp bank conflicts.
+    - topic: Precision and stability
+      rule: Follow spec.fp32_ok and isolate higher-precision accumulation to terms that drift over the horizon.
+      techniques:
+        - id: relative-coordinates
+          when: large world positions lose mantissa precision relative to small local displacements.
+        - id: compensated-state-accumulation
+          when: fp32 state drifts over long horizons and compensated updates preserve L2 parity.
+        - id: mixed-precision-refinement
+          when: an iterative linear or nonlinear solver reaches tolerance faster by refining a low-precision solve.
+    - topic: Contact and constraint solvers
+      rule: Keep contact and constraint work branchless, warm-started, and race-free across environments.
+      techniques:
+        - id: solver-warm-start
+          when: iterative constraint or implicit solvers converge in fewer iterations from the prior step solution.
+        - id: graph-coloring-partitions
+          when: contact or constraint assembly writes shared bodies and benefits from conflict-free parallel colors.
+        - id: per-entity-early-exit
+          when: a sparse subset of environments enters contact or active constraint solving.
+    - topic: Launch shape and RNG
+      rule: Fill at least one full GPU wave per kernel and key every reset or noise draw through fta_rng_call.
+      techniques:
+        - id: thread-per-entity
+          when: each env state fits in registers and n_env fills the GPU on its own.
+        - id: register-cap-sweep
+          when: register pressure limits occupancy below one active wave or triggers local-memory spills.
+        - id: split-k-stream-k
+          when: n_env leaves SMs idle during partial wave tails.
+  built_in: "Skeleton: SoA buffers (`soa_buffers`), upfront arena (`arena_once`), captured graph (`single_graph`), LTO release flags (`release_build`). Parts: 128-bit coalesced tiles (`tile`), register small-mat/quat ops (`smallmat`), deterministic compaction (`compact`), reductions (`reduce`), Philox RNG (`philox`)."
+  search: "rigid body contact graph coloring"
+
+obs:
+  summary: >-
+    Builds observations, rewards, and termination flags from simulation state, and resets finished environments.
+    Time goes to repeated global reads of state across separate obs, reward, and reset kernels, warp divergence on resets, and wide observation stores.
+  decisions:
+    - topic: Fusion
+      rule: Combine observation extraction, reward computation, termination checks, and masked reset in one pass over state.
+      techniques:
+        - id: fused-obs-reward-reset
+          when: obs, reward, done, and reset read and update the same env state in one env step.
+        - id: elementwise-chain-fusion
+          when: observation scaling, clipping, and reward terms form an elementwise chain.
+        - id: multirate-subsampled-update
+          when: slow sensors or derived observables update on a coarser cadence than physics.
+    - topic: Layout and bandwidth
+      rule: Write directly into [T, feature, env] rollout slots and cache block-shared constants in shared memory.
+      techniques:
+        - id: shared-memory-stencil-cache
+          when: every thread in a block reads shared normalization stats, lookup tables, or static geometry.
+        - id: coop-lanes-obs-write
+          when: wide per-env observation vectors benefit from cooperative warp lanes for coalesced writes.
+        - id: bf16-obs-storage
+          when: rollout obs_buf traffic dominates DRAM bandwidth and policy inputs accept bf16 within L1/L2 tolerance.
+    - topic: Branchless resets and RNG
+      rule: Select between stepped and reset state with masks driven by contract RNG draws inside the captured graph.
+      techniques:
+        - id: mask-instead-of-branch
+          when: done flags select between stepped state and reset state on the GPU.
+        - id: ic-pool-masked-reset
+          when: resetting an environment is costly and a precomputed initial-state pool can be indexed by a Philox draw.
+        - id: cached-first-state-autoreset
+          when: reset restores a cached nominal state plus small randomized perturbations.
+    - topic: Precision and coordinate transforms
+      rule: Compute local-frame transforms in registers and match the raw or scaled units declared on every interface buffer.
+      techniques:
+        - id: relative-coordinates
+          when: observations express positions or headings relative to the agent frame.
+        - id: static-small-matrices
+          when: observation builders apply fixed-size 3D rotations, quaternions, or frame transforms per env.
+    - topic: Launch shape
+      rule: Map one thread per environment for compact observations and hoist episode-constant setup out of the rollout loop.
+      techniques:
+        - id: thread-per-entity
+          when: each env observation and reward computation stays register-resident.
+        - id: hoist-invariant-precompute
+          when: task parameters, reference curves, or masks stay constant across an episode.
+  built_in: "Skeleton: SoA buffers (`soa_buffers`), upfront arena (`arena_once`), captured graph (`single_graph`), flag enums (`flag_enum`). Parts: 128-bit coalesced tiles (`tile`), deterministic reductions (`reduce`), Philox RNG (`philox`)."
+  search: "masked reset initial state pool"
+
+policy:
+  summary: >-
+    Runs actor and critic forward passes during rollout, forward and backward passes during minibatch updates, and action sampling.
+    Time goes to launch overhead on small RL MLPs during rollout and GEMM memory or tensor-pipe throughput during large-batch updates.
+  decisions:
+    - topic: Fusion and kernel selection
+      rule: Fuse small MLPs across all layers on-chip and route large layers to cuBLASLt based on batch size and width.
+      techniques:
+        - id: kernel-fusion
+          when: layer weights and activations fit on-chip so all MLP layers execute in one kernel.
+        - id: fused-parallel-projection
+          when: actor logits and critic value share an input and concatenate into one output projection.
+        - id: batch-size-kernel-switch
+          when: rollout (n_env) and update (minibatch) sit in different roofline regimes and benefit from distinct kernels.
+    - topic: Layout and activation memory
+      rule: Store weights in kernel read order inside the arena and save only the minimal activations backward needs.
+      techniques:
+        - id: offline-weight-repack
+          when: a fused MLP consumes tiled weights that stay packed across optimizer updates.
+        - id: shared-memory-stencil-cache
+          when: block-shared weights, biases, or obs-norm statistics are reused across a tile of environments.
+        - id: min-cut-fusion-boundary-remat
+          when: recomputing cheap elementwise activations during backward moves fewer bytes than storing them.
+    - topic: Precision and logits
+      rule: Run hidden layers on tensor cores in low precision while keeping policy heads and softmax numerically accurate.
+      techniques:
+        - id: fp32-lm-head-rl-precision
+          when: low-precision hidden layers feed action logits or value heads that need fp32 precision for L1/L2 parity.
+        - id: exp2-softmax-decomposition
+          when: discrete action sampling or log-prob kernels compute softmax and logsumexp in registers.
+        - id: tf32-cudnn-autotune
+          when: large fp32 layers run through gemm_lt and TF32 stays inside recorded low-precision tolerance.
+    - topic: Tiling and launch shape
+      rule: Specialize layer dimensions at compile time and choose tile shapes that fill full SM waves.
+      techniques:
+        - id: compile-time-dims
+          when: network widths are fixed by the contract and template constants enable full loop unrolling.
+        - id: l2-tile-rasterization-swizzle
+          when: large GEMMs miss in L2 across thread blocks and CTA swizzling improves weight reuse.
+        - id: wave-quantization-tile-select
+          when: minibatch GEMMs leave partial last waves on the GPU.
+    - topic: Register budget and async staging
+      rule: Pipeline global-to-smem weight loads and cap register usage when occupancy falls.
+      techniques:
+        - id: multistage-async-copy-pipeline
+          when: large-layer GEMMs overlap async global-to-smem copies with tensor-core math.
+        - id: register-cap-sweep
+          when: a fused MLP spills registers to local memory or runs below target occupancy.
+  built_in: "Skeleton: SoA boundary buffers (`soa_buffers`), captured graph (`single_graph`), LTO release flags (`release_build`). Parts: fused small MLP (`fused_mlp`), cuBLASLt GEMM (`gemm_lt`), 128-bit tiles (`tile`), reductions (`reduce`), Philox RNG (`philox`)."
+  search: "fused small MLP shared memory weights"
+
+algo:
+  summary: >-
+    Computes advantages and returns (GAE), prepares minibatches, evaluates RL losses and gradients, and applies optimizer updates.
+    Time goes to global-memory passes over rollout and parameter buffers, time-axis recurrences when T is long, and launch overhead across epochs and minibatches.
+  decisions:
+    - topic: Recurrence and scan shape
+      rule: Use one thread per environment for wide batches and parallel prefix scans when sequence length T dominates.
+      techniques:
+        - id: triton-gae-kernel
+          when: n_env fills the GPU and one thread per env walks T backward in registers.
+        - id: decoupled-lookback-scan
+          when: T is long and n_env is small so time-axis parallelism is needed to fill SMs.
+        - id: prefix-scan-vectorization
+          when: discounted returns or linear recurrences stream contiguous vectorized time slices.
+    - topic: Optimizer and gradient fusion
+      rule: Fuse clipping, scaling, and parameter updates into one device kernel controlled by device-resident scalars.
+      techniques:
+        - id: branchless-emit-mask-accumulation
+          when: accumulating gradients across microbatches inside a captured CUDA graph with device-side masks.
+        - id: loss-spike-skip-update
+          when: guarding parameter updates on non-finite or spiking losses via a device mask.
+        - id: gram-prescale-skip-iteration
+          when: the reference uses Muon Newton-Schulz orthogonalization and prescaling trims an iteration cleanly.
+    - topic: Precision and reductions
+      rule: Accumulate global norms and scalar losses in fp32 or fp64 with a fixed merge order for deterministic parity.
+      techniques:
+        - id: fp64-accumulator-fp32-terms
+          when: summing large batches of losses or gradient norms drifts in fp32.
+        - id: single-pass-grid-reduction-ticket
+          when: global gradient-norm or advantage-stats reductions are launch-bound as two kernels.
+    - topic: Replay and minibatch RNG
+      rule: Keep replay storage inside the device arena and derive minibatch indices from contract RNG sites.
+      techniques:
+        - id: jax-ring-replay-buffer
+          when: an off-policy algorithm stores transitions in a fixed-capacity SoA ring in device memory.
+        - id: next-obs-dedup-replay
+          when: consecutive transitions share next_obs and one contiguous ring halves replay bytes.
+        - id: stratified-resampling
+          when: prioritized or particle-based sampling runs on GPU using injected or Philox draws.
+    - topic: Launch shape
+      rule: Keep minibatch updates wide enough to fill full waves and reuse low-precision parameter copies across microbatches.
+      techniques:
+        - id: split-k-stream-k
+          when: small minibatch reductions or updates leave SM wave tails idle.
+        - id: fp8-weight-cast-cache-microbatch
+          when: low-precision weights are reused across multiple microbatches before the optimizer step.
+  built_in: "Skeleton: SoA buffers (`soa_buffers`), upfront arena (`arena_once`), captured graph (`single_graph`). Parts: fused AdamW (`fused_adamw`), Muon (`muon`), PPO loss (`ppo_loss`), GAE (`gae`), discounted scan (`scan`), deterministic reductions (`reduce`), Philox RNG (`philox`)."
+  search: "fused PPO loss GAE backward scan"
+
+runner:
+  summary: >-
+    Orchestrates the training step across CUDA streams, events, graph capture and replay, and periodic host staging.
+    Time goes to host-device synchronizations, launch gaps between small kernels, unoverlapped copies, and wave-tail idle periods.
+  decisions:
+    - topic: Graph and launch structure
+      rule: Capture the entire training step in one CUDA graph and collapse launch-bound kernel sequences.
+      techniques:
+        - id: launch-coalescing
+          when: small independent kernels launch sequentially and merge into one grid or graph node.
+        - id: programmatic-dependent-launch
+          when: sm_90+ dependent kernels can overlap prologues and epilogues inside the step.
+        - id: padded-shape-bucket-cudagraph
+          when: variable-sized batches map onto fixed-shape graph buckets with padded capacities.
+    - topic: Stream overlap and transfers
+      rule: Run periodic H2D and D2H transfers on side streams fenced by CUDA events so the compute stream stays continuous.
+      techniques:
+        - id: copy-compute-stream-overlap
+          when: periodic metrics D2H or host input H2D runs on a dedicated stream guarded by events.
+        - id: double-slot-copy-compute-overlap
+          when: two alternating pinned slots overlap step N+1 compute with step N transfer.
+        - id: async-output-copy-stream
+          when: logging or checkpoint snapshots stream off device after an event fence.
+    - topic: Reductions and device scheduling
+      rule: Pack independent scalar reductions into one launch and keep iteration counters on device.
+      techniques:
+        - id: multi-reduction-single-launch
+          when: several norms, means, or reward stats reduce together in one segmented launch.
+        - id: batched-amax-reduction
+          when: multiple small per-tensor statistics are gathered for normalization or logging.
+        - id: persistent-tile-scheduler
+          when: irregular block workloads pull tiles dynamically from a persistent device grid.
+    - topic: Wave balance and concurrency
+      rule: Match launch grids to SM count so co-resident streams and wave tails keep SMs busy.
+      techniques:
+        - id: split-k-stream-k
+          when: tfa sol reports high tail_pct on a dominant kernel.
+        - id: lpt-l2-aware-scheduler
+          when: scheduling heterogeneous blocks longest-first reduces tail latency.
+    - topic: Host worker cadence
+      rule: Consolidate periodic host work onto a single background worker pinned away from critical threads.
+      techniques:
+        - id: async-multirate-worker-queue
+          when: logs, checkpoints, and evaluations flush at different step intervals on one background thread.
+        - id: thread-affinity-pinning
+          when: CPU helper threads contend for cores and fta-prof reports cpu-oversubscription.
+  built_in: "Skeleton: single captured graph (`single_graph`), contract stream/event wiring (`stream_plan`), upfront arena (`arena_once`), NVTX fta_step ranges (`nvtx_steps`). Parts: step runner (`runner`), graph and stream wrappers (`graph`, `stream`), debug sync/alloc trap (`guard`), async I/O (`async_io`)."
+  search: "overlap D2H copy with CUDA graph step"
+
+datapath:
+  summary: >-
+    Stages training metrics, episode statistics, checkpoints, and host inputs asynchronously alongside the GPU step.
+    Time goes to pageable copies, per-step host syncs, main-thread serialization, and CPU-side preprocessing.
+  decisions:
+    - topic: Device-side aggregation
+      rule: Reduce episode and step metrics on device inside the graph and copy compact summaries at the logging cadence.
+      techniques:
+        - id: postprocess-in-graph
+          when: episode returns, lengths, and loss averages reduce on GPU before D2H staging.
+        - id: masked-episode-stats
+          when: per-env episode return and length accumulate in a device buffer with branchless done masks.
+        - id: output-variable-subset
+          when: the spec tracks only a subset of state fields, cutting D2H payload size.
+    - topic: Pinned staging and async overlap
+      rule: Transfer through a bounded ring of pinned host slots on a side stream and drain on a background thread.
+      techniques:
+        - id: pinned-host-staging
+          when: staging metrics or checkpoints for asynchronous DMA at full PCIe bandwidth.
+        - id: async-output-copy-stream
+          when: decoupling D2H staging from the compute stream with event fences.
+        - id: double-slot-copy-compute-overlap
+          when: overlapping host serialization of slot N with GPU copy into slot N+1.
+    - topic: Checkpointing and serialization
+      rule: Persist flat binary safetensors atomically from one contiguous arena snapshot.
+      techniques:
+        - id: checkpointable-loader-state
+          when: resumable checkpoints store Philox RNG counters and step index alongside weights.
+        - id: atomic-checkpoint-write
+          when: persisting checkpoints via temp file, fsync, and atomic rename on the writer thread.
+        - id: multi-tier-emergency-checkpoint
+          when: frequent pinned-RAM snapshots pair with slower disk persistence.
+    - topic: Preprocessing and minibatch RNG
+      rule: Run normalization and deterministic shuffling on GPU inside the training step.
+      techniques:
+        - id: gpu-offload-preprocessing
+          when: observation normalization, casting, or augmentation runs directly on GPU buffers.
+        - id: deterministic-shuffle-permutation
+          when: minibatch index permutations derive statelessly from (seed, epoch) via Philox.
+    - topic: Streaming cache hints
+      rule: Stream write-once staging buffers with non-allocating hints to preserve L1/L2 residency for training state.
+      techniques:
+        - id: l1-no-allocate-epilogue
+          when: writing staging or rollout buffers that stay cold until the next stage.
+        - id: tma-cache-hint-evict-first
+          when: streaming large read-once or write-once staging tiles on sm_90+.
+  built_in: "Skeleton: upfront arena (`arena_once`), SoA buffers (`soa_buffers`), captured graph (`single_graph`), stream/event plan (`stream_plan`). Parts: pinned async log/checkpoint staging (`async_io`), 128-bit streaming tiles (`tile`), reductions (`reduce`), Philox RNG (`philox`)."
+  search: "pinned host staging async checkpoint safetensors"
+
+verify:
+  summary: >-
+    Proves the native program matches the frozen reference across L1 (kernel), L2 (trajectory), L3 (distributions), and L4 (training outcome) while keeping measurement honest.
+    Time goes to tracking down numerical drift, RNG call-order mismatches, and uncalibrated tolerances.
+  decisions:
+    - topic: Precision and numerical parity
+      rule: Match the reference low-precision tolerance band and isolate precision-sensitive sums or transcendentals.
+      techniques:
+        - id: ulp-accuracy-tiers
+          when: choosing between fast-math and strict-IEEE transcendentals against per-kernel L1 tolerances.
+        - id: single-source-dual-precision
+          when: templating a kernel on scalar dtype lets L1 check fp64 reference parity alongside the fp32 path.
+        - id: fp64-accumulator-fp32-terms
+          when: large fp32 reductions drift past tolerance and require an fp64 accumulator.
+    - topic: Determinism and RNG alignment
+      rule: Keep reductions order-invariant and bind every RNG site to injected truth draws under verification.
+      techniques:
+        - id: deterministic-atomics-scatter-sort
+          when: atomic scatter order varies across runs and sort-then-reduce restores bitwise determinism.
+        - id: deterministic-shuffle-permutation
+          when: minibatch order must match across verification and resumed training runs.
+        - id: exact-op-precision-consistency
+          when: identical ops across rollout and update must produce bitwise-identical logits.
+    - topic: Boundary and divergence guards
+      rule: Check invariants once at module boundaries and surface non-finite values or degenerate cases loudly.
+      techniques:
+        - id: physics-divergence-guard
+          when: stiff or chaotic dynamics can overflow and must flag diverging envs explicitly.
+        - id: nonfinite-guard-early-return
+          when: device non-finite flags ride with async logs to halt cleanly with the last checkpoint.
+        - id: ambiguity-fallback-exact-path
+          when: degenerate geometry or contact ties need a deterministic tie-breaking path for L1 parity.
+    - topic: Precision-preserving formulations
+      rule: Reformulate sensitive state updates before promoting every buffer to fp64.
+      techniques:
+        - id: relative-coordinates
+          when: subtracting large offsets removes cancellation error in fp32 state or observations.
+        - id: compensated-state-accumulation
+          when: small per-step increments stall in fp32 and compensated updates keep L2 on track.
+        - id: mixed-precision-refinement
+          when: iterative solves verify cleanly with a cheap fp64 residual correction pass.
+    - topic: Measurement hygiene
+      rule: Verify before timing, separate setup from steady state, and prune tuning spaces analytically.
+      techniques:
+        - id: wave-quantization-tile-select
+          when: scoring tile shapes against SM count before trusting isolated kernel timings.
+        - id: analytic-search-space-pruning
+          when: filtering invalid smem or register tile configs by formula before measuring.
+  built_in: "Skeleton: sentinel prefill (`sentinel_prefill`), FTA_OFF flags (`flag_enum`), NVTX fta_step ranges (`nvtx_steps`). Parts: verification harness (`verify_harness`), module replay (`replay`), injected RNG (`injected_rng`), sync/alloc trap (`guard`), deterministic reductions (`reduce`). Harness: `tfa_baseline`, `tfa_verify`, `tfa_bisect`, `tfa_lint`, `tfa_report`, `fta_prof`."
+  search: "deterministic reduction bitwise parity tolerance"

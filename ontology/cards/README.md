@@ -1,36 +1,25 @@
 # Module cards (native rebuild, v1 = RL + simulation)
 
-Each card lists every ontology technique a module agent must review (spec §6.5: "review ALL techniques in your area").
+Each v1 module card opens with a concise GPU engineering briefing (role and time breakdown, key design decisions with 1–3 technique ids and "Use when" lines, one compact line of what fta-core parts and the skeleton already build in, and a `tfa onto search` pointer), followed by the full `## Reference` index.
+
+`tfa card <module>` prints the briefing (`<= 80` lines). `tfa card <module> --all` prints the full reference card.
 
 ## How cards are built
-`tfa card build` (MCP `tfa_card_build`; Rust, `harness/src/cardbuild.rs`) reads `ontology/TECHNIQUES.md`, `ontology/index.json` and `ontology/repos/*.yaml`, then:
-1. **Category default** — each of the 54 categories maps to one or more modules (e.g. `memory-layout` → sim, obs, policy; `launch-sync` → runner; `diagnose`/`measurement`/`verification` → verify).
-2. **Keyword additions** — id, name and `training_use` are matched against per-module keyword lists (reward/reset → obs, checkpoint/logging → datapath, CUDA Graph/stream → runner, …). Modules are only added, never removed, so multi-assignment is the default. Short English keywords are anchored to word starts so substrings do not fire (`actor` not in `factor`, `critic` not in `critical`, `weight` not in `lightweight`, `loss` not in `lossless`, `eval` not in `evaluate`, `lock` not in `locality`; `network` only as policy/value/Q/actor/critic/target net).
-3. **v2** — only when the *id* itself is LLM-specific (attention, KV, token, MoE, LoRA, decode/prefill, speculative, vocab, serving) or the category is `attention-kernels`/`kv-cache`/`speculative-decoding`. When only the description or the evidence repos are LLM-flavoured, the technique keeps its v1 modules and gets `v2` as an extra tag. `WEAKEN` lists ids that matched the LLM regex but are generic.
-4. **none** — hand-listed in `NONE` with a reason (truly no training-speed effect in any domain).
-5. Line text = the first repo's `training_use` (else the name), clipped to 20 words; groups = category, sorted by number of repos, then repos with speed claims; `evidence` = a repo with speed claims if any, else the first repo.
+`tfa card build` (`harness/src/cardbuild.rs`) reads `ontology/cards/briefs.yaml`, `ontology/cards/vocab.yaml`, `ontology/TECHNIQUES.md`, `ontology/index.json`, and `ontology/repos/*.yaml`:
+1. **Briefing** — validates every v1 module entry in `briefs.yaml` (every cited technique id exists and is active on that module; every backticked part, generator feature, or harness tool exists in `vocab.yaml`) and renders the briefing header of each v1 card.
+2. **Category default and keyword additions** — classifies new techniques across the 7 v1 modules (`sim`, `obs`, `policy`, `algo`, `runner`, `datapath`, `verify`), `v2`, and `none`, preserving existing `card_map.yaml` assignments on incremental runs (`tfa card rebuild` reclassifies all ids).
+3. **Reference section** — groups every technique assigned to the bucket by category, ordered by repo count and speed-claim evidence.
 
-Fix a placement by editing `OVERRIDE`/`NONE`/`WEAKEN` (or `CAT`/`KW`) in `harness/src/cardbuild.rs`, `cargo build --release`, then `tfa card build` — never by hand-editing the generated files. Output is deterministic (sorted inputs; two runs give the same bytes).
+Edit `ontology/cards/briefs.yaml`, `ontology/cards/placement/*.yaml`, or `harness/src/cardbuild.rs`, rebuild `harness`, and run `tfa card build`. Output is deterministic.
 
 ## Files
-- `card_map.yaml` — every id → `{modules, reason_if_v2_or_none}`, sorted.
-- `sim.md obs.md policy.md algo.md runner.md datapath.md verify.md` — the 7 v1 module cards.
-- `v2.md` — LLM-domain techniques (future v2 cards). `none.md` — inapplicable, with reasons.
+- `briefs.yaml` — curated per-module briefing data for the 7 v1 modules.
+- `vocab.yaml` — frozen vocabulary of fta-core parts, generator features, slot kinds, and harness tools.
+- `card_map.yaml` — sorted technique id -> `{modules, reason_if_v2_or_none?}` map.
+- `sim.md obs.md policy.md algo.md runner.md datapath.md verify.md` — generated v1 module cards (briefing + reference).
+- `v2.md`, `none.md` — LLM-domain and inapplicable technique reference buckets.
+- `placement/*.yaml` — placement of every v1 card id onto `part:*`, `generator:*`, `slot:*`, `repair:*`, `harness:*`, `v2`, or `none`.
 
-## Counts (1904 ids)
-| bucket | ids |
-|---|---|
-| sim | 1050 |
-| obs | 540 |
-| policy | 653 |
-| algo | 510 |
-| runner | 549 |
-| datapath | 435 |
-| verify | 313 |
-| v2 (incl. tag-only) | 153 |
-| none | 4 |
-
-1346 ids sit in 2+ v1 modules. 1904 = TECHNIQUES.md (1904) ∪ index.json (1903): `kernel-attribute-dump` is only in TECHNIQUES.md and is carded.
-
-## Coverage rule
-`tfa card coverage` (MCP `tfa_card_coverage`) fails unless: every id in TECHNIQUES.md and index.json is in `card_map.yaml`; every card_map id is known; every id appears as a `- [ ] <id>` line in each card it lists; every bucket name is valid; every `none` has a reason. Run it after every `tfa build` + `tfa card build`. `tfa card <module>` prints a card.
+## Coverage rules
+- `tfa card coverage` checks that every technique id in `TECHNIQUES.md` and `index.json` is in `card_map.yaml` and in each card it lists, every `none` carries a reason, and `briefs.yaml` passes validation.
+- `tfa card coverage --placement` checks that every v1 card id is placed in `placement/<module>.yaml` using valid `vocab.yaml` / `fta-prof` names, every `part:<p>` placement is in `native/fta-core/parts/<p>.yaml` `embeds`, and cross-card placements have zero conflicts.
