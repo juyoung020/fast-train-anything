@@ -30,7 +30,7 @@ FTA's own terms are in `skills/training-fast-anything/GLOSSARY.md`.
 
 Order is the build order. Speed strategy comes before more verification: a field run passed every check and stayed at 1x.
 
-### Phase 0: preflight findings, second reviewer
+### Phase 0: preflight findings, third pre-mortem
 - CR-31 [open] Findings from the third pre-mortem (Neon High) beyond CR-29, each with a `tfa preflight` case.
   (Q1, kart wall visible) `tfa sol` reruns after the build and `tfa native resources`, before the gap analysis; `sol.json` kernels carry `local_ws_bytes`, `l1_free_bytes` and spills, and the judge uses them. A spilling kernel or one above 2x its bound is never "roofline". The judge stops on rule (f) only with at least one big kernel; idle plus unattributed time above 20 % of the step goes to Diagnose. A synthetic kart-like replay (10 KB local per thread, spills, step 1 s) returns Diagnose naming local memory.
   (Q2, Windows end run) The end run syncs at least every 100 ms of GPU work, so no single submission approaches the 2 s WDDM limit; the bound probe uses a cooperative launch; `tfa go` runs the full `tfa doctor` (TdrDelay, counter permission) at start. `ptxas` resources, hooks, verify and bisect run the generated binary directly with paths quoted for spaces.
