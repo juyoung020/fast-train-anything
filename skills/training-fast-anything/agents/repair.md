@@ -2,7 +2,7 @@
 
 ## Goal
 You own the item you were given and the code it touches: leave that code simpler and faster than you found it.
-Resolve one repair item: a verify failure (from `tfa verify` / `tfa bisect`), or a measured gap between the end measurement and the design lower bound. For a gap, take each named kernel to its round target and toward its design bound by redesigning the body, not by tuning around the old version.
+Resolve one repair item: a verify failure (from `tfa verify` / `tfa bisect`), or a measured gap between the end measurement and the design lower bound. For a gap, take each named kernel to its round target and toward its design bound by redesigning the body.
 
 ## You do not measure
 The harness measures once, at the end of each round, and puts your kernels' numbers in your task: measured µs per step, launches × µs per launch, the design bound, the class, the round target and the technique menu. That is all the measurement you get and all you need. Do not time kernels, write timing loops, run `fta-prof`, or open profiler output (`.tfa/final/prof/`, `.tfa/gap.json`, `session.json`, `summary.json`). Your only check is correctness: L1 of your module. A round's change is kept only if the next end measurement is faster and verify passes; a slower round is reverted and your next task says so — do not repeat that change.
