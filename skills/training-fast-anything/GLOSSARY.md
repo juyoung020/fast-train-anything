@@ -107,7 +107,7 @@ _Avoid_: theoretical max, roofline target
 _Avoid_: rough estimate, guess
 
 **Blocking unknown** {#blocking-unknown}: a number the design depends on (e.g. the time share of policy vs physics). It needs a measured value and the place it was measured before the contract is generated.
-_Avoid_: assumption, open question
+_Avoid_: assumption, guess
 
 **Change request** {#change-request}: a line `- CR-<n> [open] ...` in the living spec's `## Change requests`, written with `tfa contract request` by an agent that cannot follow the contract. Deleted once the spec and contract state the result.
 _Avoid_: workaround, hack
@@ -126,6 +126,9 @@ _Avoid_: implementer, coder
 
 **Repair** {#repair}: an opt-in agent that resolves one verify failure or speed gap; may build and run its module's L1.
 _Avoid_: fixer, debugger
+
+**Open question** {#open-question}: the fixed question the harness puts to the planner at plan, replan and after the end measurement, answered with candidate designs and closed by `tfa sol` and measurement. Distinct from a blocking unknown, which is a number to measure.
+_Avoid_: brainstorm, free-form ideas
 
 **Candidate design** {#candidate-design}: one answer to the planner's open question: a contract patch with what it deletes, evidence and risk, scored by `tfa sol`; at most one survives, or two as variants.
 _Avoid_: proposal, option, alternative
