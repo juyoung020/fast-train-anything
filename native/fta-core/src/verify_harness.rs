@@ -251,14 +251,38 @@ impl<'r, 'a, S: Slots> VerifyHarness<'r, 'a, S> {
                     let (k, idx) = (*k, cur);
                     let kd = self.r.slots.kernels()[k].clone();
                     let outs: Vec<(String, String)> = self.r.slots.l2_outputs(k).into_iter().map(|(n, key)| (n, key.replace("[idx]", &format!("[{idx}]")))).collect();
-                    let replayed = self.replay.iter().any(|m| m == kd.module);
+                    let recorded = |t: &Tensors| outs.iter().all(|(name, key)| {
+                        let c = *calls.get(name).unwrap_or(&0);
+                        let last = match (key.strip_suffix("[*]"), t.get(&format!("{name}@0"))) {
+                            (Some(b), Some(first)) => replay::parse_key(self.r.slots.buffers(), b).map(|(bd, _)| {
+                                let n = (bd.numel() / first.numel().max(1)) as u64;
+                                c * n + n.max(1) - 1
+                            }).unwrap_or(c),
+                            _ => c,
+                        };
+                        t.contains_key(&format!("{name}@{last}"))
+                    });
+                    let replayed = self.replay.iter().any(|m| m == kd.module) && rtruth.is_none_or(recorded);
                     if replayed {
                         let t = rtruth.ok_or(Error(format!("replay {}: no verify_in/replay/truth|heldout/seed{}.safetensors", kd.module, case.seed)))?;
                         let mut img = self.download_image()?;
                         for (name, key) in &outs {
                             let c = *calls.get(name).unwrap_or(&0);
-                            let tt = t.get(&format!("{name}@{c}")).ok_or(Error(format!("replay: no recorded {name}@{c}")))?;
-                            replay::put(&mut img, self.r.slots.buffers(), key, tt)?;
+                            let rec = |i: u64| t.get(&format!("{name}@{i}")).ok_or(Error(format!("replay: no recorded {name}@{i}")));
+                            match key.strip_suffix("[*]") {
+                                Some(b) => {
+                                    let (bd, _) = replay::parse_key(self.r.slots.buffers(), b)?;
+                                    let first = rec(0)?;
+                                    let n = (bd.numel() / first.numel().max(1)) as u64;
+                                    let mut data = vec![];
+                                    for j in 0..n {
+                                        data.extend_from_slice(&rec(c * n + j)?.data);
+                                    }
+                                    let all = crate::io::Tensor { dtype: first.dtype, shape: vec![bd.numel()], data };
+                                    replay::put(&mut img, self.r.slots.buffers(), b, &all)?;
+                                }
+                                None => replay::put(&mut img, self.r.slots.buffers(), key, rec(c)?)?,
+                            }
                         }
                         let d = self.r.arena.get(self.r.main).slice(0, img.len());
                         self.ctx().upload(self.s(), d, &img)?;

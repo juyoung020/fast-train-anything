@@ -102,7 +102,6 @@ pub fn read_exports(mem: &dyn Mem, base: u64, pe: &PeInfo) -> Vec<(u32, String)>
     out
 }
 
-/// CodeView PDB path from the debug directory.
 pub fn read_pdb_path(mem: &dyn Mem, base: u64, pe: &PeInfo) -> Option<String> {
     let (rva, size) = pe.debug_dir;
     if rva == 0 { return None; }

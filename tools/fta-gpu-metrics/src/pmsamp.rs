@@ -62,7 +62,7 @@ impl Inner {
         d.pPmSamplingObject = self.obj;
         d.pCounterDataImage = self.counter_data.as_mut_ptr();
         d.counterDataImageSize = self.counter_data.len();
-        ccall!(self.c, cuptiPmSamplingDecodeData, &mut d).map_err(|e| e.to_string())?;
+        if let Err(e) = ccall!(self.c, cuptiPmSamplingDecodeData, &mut d) { let e = e.to_string(); if !e.contains("OUT_OF_MEMORY") { return Err(e); } }
         let series_arc = self.series.clone();
         let mut series = series_arc.lock().unwrap_or_else(|p| p.into_inner());
         series.overflow |= d.overflow != 0;

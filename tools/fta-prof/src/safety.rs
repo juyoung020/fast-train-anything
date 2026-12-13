@@ -1,5 +1,3 @@
-//!   run (two counter sessions on one device were present at both 0xA bugchecks and the nvperf_host access
-//!   (nvlddmkm event 153, LiveKernelEvent 141); repeated resets can escalate to a bugcheck or hard hang.
 use fta_prof_model::{GpuEventKind, Session};
 use std::collections::BTreeMap;
 

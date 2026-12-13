@@ -1,5 +1,3 @@
-// reduce part (A2): warp-shuffle and block reductions with a deterministic mode whose combine
-// order is a fixed function of n only (never of grid size, block count or batch size).
 #pragma once
 #include "common.cuh"
 
@@ -19,15 +17,12 @@ FTA_D float fta_term(int op, float x, float y) {
     }
 }
 
-// Butterfly (xor) warp reduce: every lane ends with the same value; order fixed.
 FTA_D float warp_reduce(float v, int op = FTA_SUM) {
 #pragma unroll
     for (int o = 16; o > 0; o >>= 1) v = fta_combine(op, v, __shfl_xor_sync(0xffffffffu, v, o));
     return v;
 }
 
-// Block reduce: warp butterfly, one smem slot per warp, warp 0 butterflies the slots. Fixed
-// tree order (deterministic); result valid in every thread. smem >= 32 floats.
 template <int BLOCK>
 FTA_D float block_reduce(float v, float* smem, int op = FTA_SUM) {
     constexpr int NW = BLOCK / 32;
@@ -47,8 +42,6 @@ FTA_D float block_reduce(float v, float* smem, int op = FTA_SUM) {
     return r;
 }
 
-// Thread-local accumulation over a CHUNK with 4 independent accumulators (multi-accumulator-unroll),
-// element b*CHUNK + t + k*BLOCK (coalesced, thread-coarsened); combine ((a0+a1)+(a2+a3)).
 FTA_D float fta_thread_chunk(int op, const float* x, const float* y, size_t n, size_t base) {
     float a[4] = {0.f, 0.f, 0.f, 0.f};
 #pragma unroll

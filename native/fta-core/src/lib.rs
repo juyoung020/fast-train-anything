@@ -1,4 +1,3 @@
-//! Built with CUDA when `cfg(fta_cuda)` (toolkit found at build time); [`CUDA`] tells callers.
 pub const CUDA: bool = cfg!(fta_cuda);
 
 pub mod arena;

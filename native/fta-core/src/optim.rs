@@ -40,7 +40,6 @@ extern "C" {
     fn fta_muon_post(p: *mut f32, g: *mut f32, o: *const std::ffi::c_void, rows: i32, cols: i32, lr: f32, wd: f32, scale: f32, trans: i32, pq: *mut std::ffi::c_void, s: *mut std::ffi::c_void) -> i32;
 }
 
-/// fp32 -> bf16 cast (initial weight copy; afterwards the optimizer writes it).
 pub fn to_bf16(ctx: &Ctx, s: &Stream, x: Dev<f32>, y: Dev<bf16>) -> Res<()> {
     if ctx.is_cpu() {
         let (xv, yv) = unsafe { (x.host(), y.host_mut()) };

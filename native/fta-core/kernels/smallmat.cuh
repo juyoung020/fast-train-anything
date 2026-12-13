@@ -1,7 +1,3 @@
-// smallmat part (A2): register-resident fixed-size vector/matrix/quaternion types for sim kernels.
-// Sizes are template constants, every loop is fully unrolled, no heap, no dynamic indexing after
-// unrolling. Solves are straight-line code: Cholesky for SPD systems (mass matrices, contact
-// Delassus blocks) and LU with branch-free partial pivoting (select-swaps, no divergent branch).
 #pragma once
 #include "common.cuh"
 
@@ -13,7 +9,7 @@ struct SVec {
 };
 template <typename T, int R, int C>
 struct SMat {
-    T m[R][C];  // row-major
+    T m[R][C];
     FTA_HD T* operator[](int r) { return m[r]; }
     FTA_HD const T* operator[](int r) const { return m[r]; }
 };
@@ -83,7 +79,6 @@ FTA_HD SMat<T, C, R> stranspose(const SMat<T, R, C>& A) {
     return Y;
 }
 
-// In-place Cholesky A = L L^T (lower) then solve A x = b. SPD input; straight-line code.
 template <typename T, int N>
 FTA_HD SVec<T, N> schol_solve(SMat<T, N, N> A, SVec<T, N> b) {
 #pragma unroll
@@ -102,14 +97,14 @@ FTA_HD SVec<T, N> schol_solve(SMat<T, N, N> A, SVec<T, N> b) {
         }
     }
 #pragma unroll
-    for (int i = 0; i < N; ++i) {  // L y = b
+    for (int i = 0; i < N; ++i) {
         T s = b[i];
 #pragma unroll
         for (int k = 0; k < i; ++k) s -= A[i][k] * b[k];
         b[i] = s / A[i][i];
     }
 #pragma unroll
-    for (int i = N - 1; i >= 0; --i) {  // L^T x = y
+    for (int i = N - 1; i >= 0; --i) {
         T s = b[i];
 #pragma unroll
         for (int k = i + 1; k < N; ++k) s -= A[k][i] * b[k];
@@ -118,8 +113,6 @@ FTA_HD SVec<T, N> schol_solve(SMat<T, N, N> A, SVec<T, N> b) {
     return b;
 }
 
-// LU with partial pivoting where the pivot search and the row swap are selects over all rows
-// (no data-dependent branch, so a warp never diverges), then forward/back substitution.
 template <typename T, int N>
 FTA_HD SVec<T, N> slu_solve(SMat<T, N, N> A, SVec<T, N> b) {
 #pragma unroll
@@ -134,7 +127,7 @@ FTA_HD SVec<T, N> slu_solve(SMat<T, N, N> A, SVec<T, N> b) {
             p = take ? i : p;
         }
 #pragma unroll
-        for (int i = j; i < N; ++i) {  // swap rows j and p via selects
+        for (int i = j; i < N; ++i) {
             bool sw = i == p;
 #pragma unroll
             for (int c = 0; c < N; ++c) {
@@ -165,7 +158,6 @@ FTA_HD SVec<T, N> slu_solve(SMat<T, N, N> A, SVec<T, N> b) {
     return b;
 }
 
-// Quaternions (w, x, y, z)
 template <typename T>
 struct SQuat { T w, x, y, z; };
 template <typename T>
@@ -178,7 +170,7 @@ FTA_HD SQuat<T> qnormalize(SQuat<T> q) {
     T n = T(1) / sqrt(q.w * q.w + q.x * q.x + q.y * q.y + q.z * q.z);
     return {q.w * n, q.x * n, q.y * n, q.z * n};
 }
-// rotate v by unit q: v + 2 w (u x v) + 2 u x (u x v)
+
 template <typename T>
 FTA_HD SVec<T, 3> qrotate(SQuat<T> q, SVec<T, 3> v) {
     SVec<T, 3> u = {{q.x, q.y, q.z}};

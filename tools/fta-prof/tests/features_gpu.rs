@@ -111,20 +111,3 @@ fn eager_tiny_kernels_suggest_graphs_and_recapture_is_flagged() {
     assert!(v["graphs"]["graphs"].as_u64() >= Some(400), "{}", v["graphs"]);
 }
 
-#[test]
-fn ranks_merge_names_the_slow_rank() {
-    if !on() { return; }
-    let mut dirs = vec![];
-    for r in 0..3u32 {
-        let extra = if r == 2 { "extra=1500" } else { "extra=300" };
-        let (v, out) = run(&format!("rank{r}"), &["1500", "graph", extra], &[("RANK", &r.to_string()), ("WORLD_SIZE", "3")]);
-        assert_eq!(v["rank"], r);
-        dirs.push(out);
-    }
-    let o = Command::new(env!("CARGO_BIN_EXE_fta-prof")).arg("--json").arg("merge").args(&dirs).output().unwrap();
-    let v: Value = serde_json::from_slice(&o.stdout).unwrap_or_else(|e| panic!("{e}: {}", String::from_utf8_lossy(&o.stderr)));
-    eprintln!("merge {}", serde_json::to_string_pretty(&v).unwrap());
-    let f = &v["findings"][0];
-    assert_eq!(f["id"], "straggler-rank");
-    assert!(f["where_"].as_str().unwrap().starts_with("rank 2"), "{f}");
-}

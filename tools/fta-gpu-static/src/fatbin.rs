@@ -1,5 +1,3 @@
-//!   header : u32 magic 0xBA55ED50, u16 version, u16 header_size, u64 payload_size
-//!   entries: u16 kind (1 = PTX, 2 = ELF/cubin), u16 version, u32 header_size,
 use crate::elf;
 
 pub const FATBIN_MAGIC: u32 = 0xBA55_ED50;

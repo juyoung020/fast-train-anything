@@ -1,4 +1,3 @@
-//! once per optimizer step). Backward: per-block partials + fixed-order column sum into the fp32
 use crate::stream::{Ctx, Stream};
 use crate::types::*;
 

@@ -107,12 +107,12 @@ pub mod control {
     }
 
     #[derive(Debug, Clone, PartialEq)]
-    pub enum Cmd { On(Option<f64>), Off, Flush, MemSnap }
+    pub enum Cmd { On(Option<f64>), Off, Flush, MemSnap, Exit }
 
     pub fn parse(s: &str) -> Option<(u64, Cmd)> {
         let mut it = s.split_whitespace();
         let seq = it.next()?.parse().ok()?;
-        let cmd = match it.next()? { "on" => Cmd::On(it.next().and_then(|x| x.parse().ok())), "off" => Cmd::Off, "flush" => Cmd::Flush, "memsnap" => Cmd::MemSnap, _ => return None };
+        let cmd = match it.next()? { "on" => Cmd::On(it.next().and_then(|x| x.parse().ok())), "off" => Cmd::Off, "flush" => Cmd::Flush, "memsnap" => Cmd::MemSnap, "exit" => Cmd::Exit, _ => return None };
         Some((seq, cmd))
     }
 }
@@ -140,6 +140,7 @@ fn spawn_controller(cfg: Cfg) {
                 control::Cmd::Off => { e.disable(); deadline = None; }
                 control::Cmd::Flush => e.flush(false),
                 control::Cmd::MemSnap => { hooks::snapshot(&e.cupti, hooks::SNAP_REQUEST); e.drain_side(); }
+                control::Cmd::Exit => { e.flush(false); std::process::exit(0); }
             }
         }
     });

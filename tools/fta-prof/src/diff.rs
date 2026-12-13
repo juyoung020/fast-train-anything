@@ -80,7 +80,7 @@ pub fn diff(a: &Bundle, b: &Bundle, limit: usize) -> Value {
         "verdict": verdict,
         "step_us": {"a": ma, "b": mb, "speedup": speedup, "steps_a": a.analysis.steps.count, "steps_b": b.analysis.steps.count, "stats": step_stats,
             "method": format!("Mann-Whitney U (two-sided, alpha {ALPHA}) + 95% bootstrap CI of the median ratio b/a; faster/slower only if significant, CI excludes 1 and |change| >= {}%", MIN_EFFECT * 100.0)},
-        "gpu_busy_pct": {"a": 100.0 * a.analysis.gpu_busy_ns as f64 / a.analysis.steps.window_ns.max(1) as f64, "b": 100.0 * b.analysis.gpu_busy_ns as f64 / b.analysis.steps.window_ns.max(1) as f64},
+        "gpu_idle_pct": {"a": a.analysis.breakdown.gpu_idle_pct, "b": b.analysis.breakdown.gpu_idle_pct},
         "kernels_total": nk, "kernels": kernels,
         "ranges": ranges.into_iter().take(limit).collect::<Vec<_>>(),
         "findings_fixed": ma_f.keys().filter(|k| !mb_f.contains_key(*k)).collect::<Vec<_>>(),

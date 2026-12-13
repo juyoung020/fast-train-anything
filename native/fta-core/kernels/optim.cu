@@ -1,23 +1,16 @@
-// fused_adamw + muon helpers (A3).
-//
-// fta_adamw: ONE kernel over the flat fp32 parameter buffer: global grad norm (deterministic
-// per-block partials, software grid barrier, every block sums the partials in the same order),
-// clip, non-finite skip, AdamW with bias correction from the device step counter, decoupled weight
-// decay, optional bf16 weight copy for the next forward, grad zeroing. Hyperparameters live in a
-// device struct the captured graph points to (lr, step, schedule advance on device).
 #include "common.cuh"
 #include "reduce.cuh"
 
 struct FtaAdamHyper {
     float lr, beta1, beta2, eps, wd;
-    float max_norm;      // <= 0: no clipping
-    float grad_scale;    // gradient unscale factor (1 = none)
-    float last_norm;     // out: global grad norm of the last step (pre-clip)
-    unsigned long long step;      // completed steps; bias correction uses step+1
-    unsigned long long anneal;    // > 0: lr_t = lr * (1 - step/anneal), clamped at 0
-    unsigned int skip_nonfinite;  // 1: non-finite norm -> no update, count in skipped
+    float max_norm;
+    float grad_scale;
+    float last_norm;
+    unsigned long long step;
+    unsigned long long anneal;
+    unsigned int skip_nonfinite;
     unsigned int skipped;
-    unsigned int bar_count, bar_gen;  // grid barrier state (zero-initialised)
+    unsigned int bar_count, bar_gen;
 };
 
 FTA_D void grid_barrier(FtaAdamHyper* h) {
@@ -46,7 +39,7 @@ __global__ void __launch_bounds__(256) k_adamw(float* p, float* g, float* m, flo
     const float4* g4 = reinterpret_cast<const float4*>(g);
     float gs = h->grad_scale;
     unsigned long long step = h->step;
-    // phase 1: sum of squares (4 accumulators per thread)
+
     float a[4] = {0.f, 0.f, 0.f, 0.f};
     for (size_t i = tid; i < n4; i += nth) {
         float4 q = g4[i];
@@ -58,7 +51,7 @@ __global__ void __launch_bounds__(256) k_adamw(float* p, float* g, float* m, flo
     float bs = block_reduce<256>(__fadd_rn(__fadd_rn(a[0], a[1]), __fadd_rn(a[2], a[3])), sm);
     if (threadIdx.x == 0) partials[blockIdx.x] = bs;
     grid_barrier(h);
-    // every block: same total in the same order
+
     float tot = 0.f;
     if (threadIdx.x == 0) { for (unsigned b = 0; b < gridDim.x; ++b) tot = __fadd_rn(tot, partials[b]); sm[0] = tot; }
     __syncthreads();
@@ -74,7 +67,7 @@ __global__ void __launch_bounds__(256) k_adamw(float* p, float* g, float* m, flo
     float bc1 = 1.f - powf(b1, t), bc2 = 1.f - powf(b2, t);
     float step_size = lr / bc1, ibc2s = 1.f / sqrtf(bc2), decay = 1.f - lr * h->wd;
     float gsc = gs * clip;
-    grid_barrier(h);  // all blocks have read h->step and partials
+    grid_barrier(h);
     if (blockIdx.x == 0 && threadIdx.x == 0) {
         h->last_norm = norm;
         if (skip) { h->skipped += 1; if (ctl) ctl->nonfinite = 1; }
@@ -109,7 +102,6 @@ FTA_EXPORT int fta_adamw(float* p, float* g, float* m, float* v, void* pq, size_
     FTA_LAUNCH_RETURN();
 }
 
-// fp32 -> bf16 copy (initial weight cast; afterwards fused_adamw writes it)
 __global__ void k_to_bf16(const float* x, __nv_bfloat16* y, size_t n) {
     for (size_t i = blockIdx.x * (size_t)blockDim.x + threadIdx.x; i < n; i += (size_t)gridDim.x * blockDim.x) y[i] = __float2bfloat16_rn(x[i]);
 }
@@ -120,14 +112,11 @@ FTA_EXPORT int fta_to_bf16(const float* x, void* y, size_t n, void* st) {
     FTA_LAUNCH_RETURN();
 }
 
-// ---- Muon helpers ----
-// momentum: buf = mu*buf + g; u = nesterov ? g + mu*buf : buf; X = bf16(u * inv_norm) (optionally
-// transposed so the Gram side is min(rows, cols)); inv_norm = 1/(sqrt(*sumsq)+1e-7) read on device.
 __global__ void k_muon_pre(const float* g, float* buf, __nv_bfloat16* X, int rows, int cols, float mu, int nesterov, const float* sumsq, int trans, int phase) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= rows * cols) return;
     int r = i / cols, c = i % cols;
-    if (phase == 0) {  // momentum update, write u into X-staging as fp32 via buf? keep u in buf2 = g slot not allowed; recompute
+    if (phase == 0) {
         buf[i] = mu * buf[i] + g[i];
         return;
     }
@@ -136,12 +125,12 @@ __global__ void k_muon_pre(const float* g, float* buf, __nv_bfloat16* X, int row
     __nv_bfloat16 q = __float2bfloat16_rn(u * inv);
     if (trans) X[(size_t)c * rows + r] = q; else X[i] = q;
 }
-// nesterov vector u written to `u` (fp32) for the norm
+
 __global__ void k_muon_u(const float* g, const float* buf, float* u, int n, float mu, int nesterov) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < n) u[i] = nesterov ? g[i] + mu * buf[i] : buf[i];
 }
-// p = p*(1 - lr*wd) - lr*scale*O ; O bf16 (transposed when trans); zero grad
+
 __global__ void k_muon_post(float* p, float* g, const __nv_bfloat16* O, int rows, int cols, float lr, float wd, float scale, int trans, __nv_bfloat16* pq) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= rows * cols) return;

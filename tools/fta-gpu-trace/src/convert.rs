@@ -1,4 +1,3 @@
-//! RawRec → fta-prof-model conversion (runs in the CLI, not on the hot path).
 use crate::format::{kind, Decoded, RawRec};
 use fta_prof_model::*;
 use std::collections::HashMap;

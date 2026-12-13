@@ -349,7 +349,7 @@ mod tests {
         let sp = d.span(&c);
         assert!(sp > 7_900_000.0 && sp < 8_100_000.0, "{sp}");
     }
-            /// again. That used to underflow (`dag.rs:267`, debug builds panicked on real CUPTI traces).
+
     #[test]
     fn cyclic_timestamps_do_not_underflow() {
         let mut s = Session::default();

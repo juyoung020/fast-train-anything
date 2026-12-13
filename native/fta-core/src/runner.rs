@@ -119,6 +119,7 @@ pub trait Slots {
         None
     }
                 fn set_step_ctl(&self, _ptr: u64) {}
+    fn region(&self, _flush: bool) {}
         fn init(&self, _ctx: &Ctx, _s: &Stream, _base: u64, _seed: u64) -> Res<()> {
         Ok(())
     }
@@ -128,11 +129,8 @@ pub trait Slots {
         fn inits(&self) -> &[(&'static str, f64)] {
         &[]
     }
-        fn metrics(&self) -> Vec<(&'static str, &'static str)> {
+        fn metrics(&self) -> Vec<(&'static str, &'static str, Option<&'static str>)> {
         vec![]
-    }
-        fn samples_per_step(&self) -> u64 {
-        1
     }
     fn kernel_index(&self, name: &str) -> Option<usize> {
         self.kernels().iter().position(|k| k.name == name)
@@ -157,7 +155,6 @@ pub struct Opts {
     pub mode: Mode,
     pub seed: u64,
     pub steps: u64,
-    pub samples: Option<u64>,
     pub log_csv: Option<std::path::PathBuf>,
     pub flags: u64,
     pub replay: Vec<String>,
@@ -167,7 +164,7 @@ pub struct Opts {
 }
 impl Opts {
         pub fn parse(args: &[String], flags: u64) -> Res<Opts> {
-        let mut o = Opts { mode: Mode::Train, seed: 0, steps: 0, samples: None, log_csv: None, flags, replay: replay_modules(), warm: 20, iters: 20, cases: 4 };
+        let mut o = Opts { mode: Mode::Train, seed: 0, steps: 0, log_csv: None, flags, replay: replay_modules(), warm: 20, iters: 20, cases: 4 };
         let mut mode = None;
         let mut i = 0;
         let val = |i: usize| -> Res<&String> { args.get(i + 1).ok_or(Error(format!("{} needs a value", args[i]))) };
@@ -193,10 +190,6 @@ impl Opts {
                     o.seed = val(i)?.parse().map_err(|_| Error("--seed: not a number".into()))?;
                     i += 1;
                 }
-                "--samples" => {
-                    o.samples = Some(val(i)?.parse().map_err(|_| Error("--samples: not a number".into()))?);
-                    i += 1;
-                }
                 "--steps" => {
                     o.steps = val(i)?.parse().map_err(|_| Error("--steps: not a number".into()))?;
                     i += 1;
@@ -209,7 +202,7 @@ impl Opts {
                     o.log_csv = Some(val(i)?.into());
                     i += 1;
                 }
-                a => crate::fta_bail!("unknown argument {a} (use --fta-final | --fta-verify | --fta-train [--seed S --samples N --log-csv F] [--steps N])"),
+                a => crate::fta_bail!("unknown argument {a} (use --fta-final | --fta-verify | --fta-train [--seed S --log-csv F] [--steps N])"),
             }
             i += 1;
         }
@@ -456,9 +449,9 @@ impl<'a, S: Slots> Runner<'a, S> {
             .slots
             .metrics()
             .into_iter()
-            .filter_map(|(n, b)| {
-                let d = self.slots.buffer(b)?;
-                Some(io::LogField { name: n.into(), src: self.arena.get(self.main).slice(d.offset, d.bytes).cast::<f32>() })
+            .filter_map(|(n, b, cnt)| {
+                let view = |name: &str| self.slots.buffer(name).map(|d| self.arena.get(self.main).slice(d.offset, d.bytes).cast::<f32>());
+                Some(io::LogField { name: n.into(), src: view(b)?, count: cnt.and_then(|c| view(c)) })
             })
             .collect();
         let mut log = if fields.is_empty() && log_csv.is_none() { None } else { Some(io::AsyncLog::new(&self.ctx, fields, log_csv, 1, 64)?) };
@@ -550,25 +543,37 @@ pub fn main_with<S: Slots>(slots: &S, args: &[String], flags: u64) -> i32 {
                 crate::probe::graph_check(&mut r, o.iters)
             }
             Mode::Final => {
+                slots.region(false);
                 let mut r = Runner::new(ctx, slots, o.flags, o.seed)?;
                 if !o.replay.is_empty() {
                     r.replay = Some(Replay::from_env_truth(&r, &o.replay)?);
                 }
+                let job = std::env::var_os("FTA_FINAL_OUT").filter(|v| !v.is_empty()).map(std::path::PathBuf::from);
+                if let Some(d) = &job {
+                    std::fs::create_dir_all(d).map_err(|e| Error(format!("{}: {e}", d.display())))?;
+                    let gc = crate::probe::graph_check(&mut r, o.iters)?;
+                    std::fs::write(d.join(format!("graph_check_{}.txt", std::process::id())), gc).map_err(|e| Error(e.to_string()))?;
+                }
                 let st = r.run_final(o.steps, o.warm)?;
+                r.slots.region(true);
+                if let Some(d) = &job {
+                    let n = r.slots.arena_bytes();
+                    let img = r.ctx.download(r.s(), r.arena.get(r.main).slice(0, n))?;
+                    let h = img.iter().fold(0xcbf29ce484222325u64, |h, b| (h ^ *b as u64).wrapping_mul(0x100000001b3));
+                    std::fs::write(d.join(format!("outputs_{}.txt", std::process::id())), format!("seed {} steps {} bytes {n} fnv1a {h:016x}\n", o.seed, o.steps)).map_err(|e| Error(e.to_string()))?;
+                }
                 Ok(format!(
-                    "fta-final: {} steps in {:.1} ms = {:.1} steps/s, {:.0} env-samples/s; graph {} nodes, 1 launch/step, host syncs in steps {}",
+                    "fta-final: {} steps in {:.1} ms = {:.1} steps/s; graph {} nodes, 1 launch/step, host syncs in steps {}",
                     o.steps,
                     st.ms,
                     (o.steps as f64) / (st.ms / 1e3),
-                    (o.steps * slots.samples_per_step()) as f64 / (st.ms / 1e3),
                     st.graph_nodes,
                     st.step_syncs
                 ))
             }
             Mode::Train => {
-                let steps = o.samples.map(|n| n.div_ceil(slots.samples_per_step().max(1))).unwrap_or(o.steps);
                 let mut r = Runner::new(ctx, slots, o.flags, o.seed)?;
-                let st = r.run_train(steps, o.log_csv.clone())?;
+                let st = r.run_train(o.steps, o.log_csv.clone())?;
                 Ok(format!("fta-train: seed {} {} steps in {:.1} ms", o.seed, st.steps, st.ms))
             }
         }

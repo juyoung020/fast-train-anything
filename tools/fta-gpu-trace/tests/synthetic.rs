@@ -1,4 +1,3 @@
-//! Record → model conversion and idle-gap tests on synthetic CUPTI records (no GPU).
 use cupti_sys::*;
 use fta_gpu_trace::engine::{encode, Interner};
 use fta_gpu_trace::format::{self, Decoder, RawRec};

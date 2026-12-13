@@ -603,7 +603,7 @@ pub fn breakdown(cx: &Ctx) -> Breakdown {
     let (kt, ct) = (len_in(cx, &k), len_in(cx, &c));
     let sync = union(cx.s.gpu.iter().filter(|e| matches!(&e.kind, GpuEventKind::Sync { .. }) || matches!(&e.kind, GpuEventKind::Api { name } if is_sync_api(name))).map(|e| (e.start_ns, e.end_ns)).collect());
     let pct = |x: u64| (1000.0 * x as f64 / w).round() / 10.0;
-    let overlap = (kt + ct + comm_t).saturating_sub(all).saturating_sub(comm_hidden);
+    let overlap = len_in(cx, &intersect(&c, &k));
     Breakdown { comm_pct: pct(comm_t), comm_overlapped_pct: pct(comm_hidden), comm_exposed_pct: pct(comm_t - comm_hidden), compute_pct: pct(kt), copy_only_pct: pct(ct - overlap.min(ct)), copy_overlapped_pct: pct(overlap), gpu_idle_pct: if cx.busy.is_empty() { 0.0 } else { pct((w as u64).saturating_sub(all)) }, host_sync_pct: pct(len_in(cx, &sync)) }
 }
 

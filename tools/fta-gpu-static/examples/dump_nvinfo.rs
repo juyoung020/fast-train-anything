@@ -1,4 +1,3 @@
-//! Debug helper: list .nv.info* attribute records of a cubin.
 fn main() {
     let p = std::env::args().nth(1).expect("cubin");
     let b = std::fs::read(p).unwrap();

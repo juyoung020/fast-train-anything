@@ -1,5 +1,3 @@
-// A1 foundation: thin extern "C" wrappers over the CUDA runtime so the Rust side never depends on
-// runtime struct layouts or versioned symbol names, plus NVTX ranges and tiny utility kernels.
 #include "common.cuh"
 #include <nvtx3/nvToolsExt.h>
 #include <string.h>
@@ -31,7 +29,7 @@ FTA_EXPORT int fta_malloc(void** p, size_t n) { return (int)cudaMalloc(p, n); }
 FTA_EXPORT int fta_free(void* p) { return (int)cudaFree(p); }
 FTA_EXPORT int fta_host_alloc(void** p, size_t n) { return (int)cudaHostAlloc(p, n, cudaHostAllocPortable); }
 FTA_EXPORT int fta_host_free(void* p) { return (int)cudaFreeHost(p); }
-// kind: 0 H2H 1 H2D 2 D2H 3 D2D 4 default
+
 FTA_EXPORT int fta_memcpy_async(void* d, const void* s, size_t n, int kind, void* st) {
     return (int)cudaMemcpyAsync(d, s, n, (cudaMemcpyKind)kind, (cudaStream_t)st);
 }
@@ -39,7 +37,7 @@ FTA_EXPORT int fta_memset_async(void* d, int v, size_t n, void* st) { return (in
 FTA_EXPORT int fta_stream_create(void** s) { return (int)cudaStreamCreateWithFlags((cudaStream_t*)s, cudaStreamNonBlocking); }
 FTA_EXPORT int fta_stream_destroy(void* s) { return (int)cudaStreamDestroy((cudaStream_t)s); }
 FTA_EXPORT int fta_stream_sync(void* s) { return (int)cudaStreamSynchronize((cudaStream_t)s); }
-// blocking-sync events: a host wait sleeps instead of spinning (spin-wait-event-sync)
+
 FTA_EXPORT int fta_event_create(void** e, int timing) {
     unsigned f = cudaEventBlockingSync | (timing ? 0 : cudaEventDisableTiming);
     return (int)cudaEventCreateWithFlags((cudaEvent_t*)e, f);
@@ -52,7 +50,7 @@ FTA_EXPORT int fta_event_query(void* e) { return (int)cudaEventQuery((cudaEvent_
 FTA_EXPORT int fta_event_elapsed(float* ms, void* a, void* b) { return (int)cudaEventElapsedTime(ms, (cudaEvent_t)a, (cudaEvent_t)b); }
 
 FTA_EXPORT int fta_capture_begin(void* s) { return (int)cudaStreamBeginCapture((cudaStream_t)s, cudaStreamCaptureModeThreadLocal); }
-// ends capture, instantiates, returns exec and node count
+
 FTA_EXPORT int fta_capture_end(void* s, void** exec, size_t* nodes) {
     cudaGraph_t g = nullptr;
     cudaError_t e = cudaStreamEndCapture((cudaStream_t)s, &g);
@@ -83,7 +81,6 @@ FTA_EXPORT void fta_nvtx_push(const char* name) { nvtxRangePushA(name); }
 FTA_EXPORT void fta_nvtx_pop() { nvtxRangePop(); }
 FTA_EXPORT void fta_nvtx_mark(const char* name) { nvtxMarkA(name); }
 
-// ---- utility kernels ----
 __global__ void k_fill_u32(uint32_t* p, uint32_t v, size_t n) {
     for (size_t i = blockIdx.x * (size_t)blockDim.x + threadIdx.x; i < n; i += (size_t)gridDim.x * blockDim.x) p[i] = v;
 }
@@ -93,7 +90,7 @@ FTA_EXPORT int fta_fill_u32(void* p, uint32_t v, size_t n, void* s) {
     k_fill_u32<<<g, 256, 0, (cudaStream_t)s>>>((uint32_t*)p, v, n);
     FTA_LAUNCH_RETURN();
 }
-// counts bytes != v in [p, p+n) into *bad (red-zone check)
+
 __global__ void k_count_ne(const uint8_t* p, uint8_t v, size_t n, unsigned long long* bad) {
     unsigned long long c = 0;
     for (size_t i = blockIdx.x * (size_t)blockDim.x + threadIdx.x; i < n; i += (size_t)gridDim.x * blockDim.x) c += p[i] != v;
@@ -105,7 +102,7 @@ FTA_EXPORT int fta_count_ne(const void* p, uint8_t v, size_t n, unsigned long lo
     k_count_ne<<<g, 256, 0, (cudaStream_t)s>>>((const uint8_t*)p, v, n, bad);
     FTA_LAUNCH_RETURN();
 }
-// device step counter advance (last node of a captured step)
+
 __global__ void k_step_advance(FtaStepCtl* c) { c->step += 1; }
 FTA_EXPORT int fta_step_advance(void* ctl, void* s) {
     k_step_advance<<<1, 1, 0, (cudaStream_t)s>>>((FtaStepCtl*)ctl);

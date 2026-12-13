@@ -419,7 +419,6 @@ pub fn collect(cfg: &Cfg) -> Result<Collected, String> {
     Ok(Collected { ring, frames, thread_names, thread_cswitch, report: rep, t0_ns, wakers: vec![] })
 }
 
-/// Locate the CPython runtime in the target: 3.13+ via the `PyRuntime` section (`_Py_DebugOffsets`),
 pub(crate) fn find_python(mem: &ProcMem, mods: &Modules) -> (Option<PyReader>, PythonInfo) {
     let mut info = PythonInfo { reason: "no CPython interpreter module seen".into(), ..Default::default() };
     for m in mods.list.iter().filter(|m| m.is_interp) {

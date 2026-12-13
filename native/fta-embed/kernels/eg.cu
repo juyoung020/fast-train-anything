@@ -1,18 +1,13 @@
-// EmbeddingGemma 2 text-encoder kernels. Tokens of all sequences in a batch are packed
-// back to back ([T, ...] row-major); per-token ops ignore sequence boundaries, attention and
-// pooling use per-sequence offsets. Residual stream and all norms/softmax in fp32; GEMM operands
-// (produced here) in bf16; GEMMs themselves run on cuBLASLt (fta-core gemm_lt) with fp32 accumulate.
 #include "common.cuh"
 #include <math.h>
 
 #define EG_ATT_QT 8
 
 FTA_D float eg_gelu_tanh(float x) {
-    const float k0 = 0.7978845608028654f;  // sqrt(2/pi)
+    const float k0 = 0.7978845608028654f;
     return 0.5f * x * (1.f + tanhf(k0 * (x + 0.044715f * x * x * x)));
 }
 
-// block-wide sum, blockDim.x multiple of 32, <= 1024
 FTA_D float eg_block_sum(float v, float* sh) {
     for (int o = 16; o > 0; o >>= 1) v += __shfl_xor_sync(0xffffffffu, v, o);
     int w = threadIdx.x >> 5, l = threadIdx.x & 31;
@@ -25,7 +20,6 @@ FTA_D float eg_block_sum(float v, float* sh) {
     return t;
 }
 
-// x[t,:] = table[ids[t],:] * scale ; xb = bf16(x)
 __global__ void eg_embed_k(const int* ids, const __nv_bfloat16* table, int D, float scale, float* x, __nv_bfloat16* xb) {
     int t = blockIdx.x;
     const __nv_bfloat16* row = table + (size_t)ids[t] * D;
@@ -40,8 +34,6 @@ FTA_EXPORT int eg_embed(const int* ids, int T, const void* table, int D, float s
     FTA_LAUNCH_RETURN();
 }
 
-// y = rmsnorm(prescale * in) * w ; out = (res + y) * postmul (res optional) ; outb = bf16(out)
-// one block per row; out may alias res or in.
 __global__ void eg_rmsnorm_k(const float* in, int D, const __nv_bfloat16* w, float eps, float prescale, const float* res, float postmul, float* out, __nv_bfloat16* outb) {
     __shared__ float sh[32];
     size_t r = blockIdx.x;
@@ -67,8 +59,6 @@ FTA_EXPORT int eg_rmsnorm(const float* in, int rows, int D, const void* w, float
     FTA_LAUNCH_RETURN();
 }
 
-// qkv f32 [T, (H + 2KV) * hd] -> q bf16 [T,H,hd], k/v bf16 [T,KV,hd]; q/k: rmsnorm(w) + rope; v: rmsnorm (no weight).
-// grid (T, H + 2KV), block hd/2 threads (thread i owns dims i and i + hd/2).
 __global__ void eg_qkv_prep_k(const float* qkv, const int* pos, int H, int KV, int hd, const __nv_bfloat16* qw, const __nv_bfloat16* kw, float eps, float theta, __nv_bfloat16* q, __nv_bfloat16* k, __nv_bfloat16* v) {
     __shared__ float sh[32];
     int t = blockIdx.x, slot = blockIdx.y, i = threadIdx.x, half = hd >> 1;
@@ -102,9 +92,6 @@ FTA_EXPORT int eg_qkv_prep(const float* qkv, const int* pos, int T, int H, int K
     FTA_LAUNCH_RETURN();
 }
 
-// Bidirectional attention, scale 1.0, optional window (|qi - kj| <= window; window < 0 = full).
-// One block per (tile of up to 8 queries of one sequence, head). 128 threads.
-// tiles: int4 {seq_start, seq_len, q0, unused}. smem: qs[QT][hd] + sc[QT][Lmax].
 __global__ void eg_attn_k(const __nv_bfloat16* q, const __nv_bfloat16* k, const __nv_bfloat16* v, __nv_bfloat16* out, const int4* tiles, int H, int KV, int hd, int Lmax, int window) {
     extern __shared__ float smem[];
     float* qs = smem;
@@ -176,7 +163,6 @@ FTA_EXPORT int eg_attn(const void* q, const void* k, const void* v, void* out, c
     FTA_LAUNCH_RETURN();
 }
 
-// gu f32 [T, 2I] (gate | up) -> out bf16 [T, I] = gelu(gate) * up
 __global__ void eg_geglu_k(const float* gu, int T, int I, __nv_bfloat16* out) {
     size_t n = (size_t)T * I;
     for (size_t e = blockIdx.x * (size_t)blockDim.x + threadIdx.x; e < n; e += (size_t)gridDim.x * blockDim.x) {
@@ -189,7 +175,6 @@ FTA_EXPORT int eg_geglu(const float* gu, int T, int I, void* out, void* st) {
     FTA_LAUNCH_RETURN();
 }
 
-// g f32 [T, P], ple f32 [T, NL, P] -> out bf16 [T, P] = gelu(g) * ple[:, layer, :]
 __global__ void eg_ple_gate_k(const float* g, const float* ple, int T, int P, int NL, int layer, __nv_bfloat16* out) {
     size_t n = (size_t)T * P;
     for (size_t e = blockIdx.x * (size_t)blockDim.x + threadIdx.x; e < n; e += (size_t)gridDim.x * blockDim.x) {
@@ -202,7 +187,6 @@ FTA_EXPORT int eg_ple_gate(const float* g, const float* ple, int T, int P, int N
     FTA_LAUNCH_RETURN();
 }
 
-// y f32 [T, E]; seqs int2 {start, len} -> out f32 [B, E] = mean over the sequence's tokens
 __global__ void eg_meanpool_k(const float* y, const int2* seqs, int E, float* out) {
     int2 s = seqs[blockIdx.x];
     for (int e = threadIdx.x; e < E; e += blockDim.x) {

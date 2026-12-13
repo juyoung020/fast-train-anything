@@ -1,11 +1,9 @@
-//! - [`AsyncCkpt`]: snapshot arena ranges (params, optimizer state, step counters, sim state) to
 use crate::stream::{Ctx, Event, Pinned, Stream};
 use crate::types::*;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
-
 
 static ACCESS: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 static ALLOWED_ROOT: Mutex<Option<PathBuf>> = Mutex::new(None);
@@ -43,7 +41,6 @@ pub fn write_atomic(p: &Path, bytes: &[u8]) -> Res<()> {
     }
     std::fs::rename(&tmp, p).map_err(|e| Error(format!("rename {}: {e}", p.display())))
 }
-
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Json {
@@ -239,7 +236,6 @@ fn parse_v(b: &[u8], i: &mut usize) -> Res<Json> {
     }
 }
 
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tensor {
     pub dtype: DType,
@@ -360,16 +356,33 @@ pub fn st_write(p: &Path, ts: &Tensors) -> Res<()> {
     write_atomic(p, &st_bytes(ts, &BTreeMap::new()))
 }
 
-
 pub struct LogField {
     pub name: String,
     pub src: Dev<f32>,
+    pub count: Option<Dev<f32>>,
 }
 
 enum Msg {
     Slot(usize, u64),
     Ckpt(Box<CkptJob>),
     Stop,
+}
+
+fn row(layout: &[(usize, bool)], v: &[f32]) -> Vec<String> {
+    let mut out = vec![];
+    let mut at = 0;
+    for &(len, counted) in layout {
+        let vals = &v[at..at + len];
+        at += len;
+        if counted {
+            let n = (v[at].to_bits() as i32).clamp(0, len as i32) as usize;
+            at += 1;
+            out.push(if n == 0 { String::new() } else { (vals[..n].iter().map(|x| *x as f64).sum::<f64>() / n as f64).to_string() });
+        } else {
+            out.extend(vals.iter().map(|x| x.to_string()));
+        }
+    }
+    out
 }
 
 pub struct AsyncLog {
@@ -389,14 +402,15 @@ pub struct AsyncLog {
 
 impl AsyncLog {
         pub fn new(ctx: &Ctx, fields: Vec<LogField>, out: Option<PathBuf>, every: u64, slots: usize) -> Res<AsyncLog> {
-        let width: usize = fields.iter().map(|f| f.src.len).sum();
+        let width: usize = fields.iter().map(|f| f.src.len + f.count.map_or(0, |c| c.len)).sum();
+        let layout: Vec<(usize, bool)> = fields.iter().map(|f| (f.src.len, f.count.is_some())).collect();
         let slots = slots.max(2);
         let ring = Arc::new(Pinned::new(ctx, slots * width * 4)?);
         let events = Arc::new((0..slots).map(|_| Event::new(false, ctx.is_cpu())).collect::<Res<Vec<_>>>()?);
         let inflight = Arc::new(Mutex::new(vec![false; slots]));
         let latest = Arc::new(Mutex::new(vec![0f32; width]));
         let (tx, rx) = mpsc::channel::<Msg>();
-        let names: Vec<String> = fields.iter().flat_map(|f| if f.src.len == 1 { vec![f.name.clone()] } else { (0..f.src.len).map(|i| format!("{}[{i}]", f.name)).collect() }).collect();
+        let names: Vec<String> = fields.iter().flat_map(|f| if f.src.len == 1 || f.count.is_some() { vec![f.name.clone()] } else { (0..f.src.len).map(|i| format!("{}[{i}]", f.name)).collect() }).collect();
         let (r2, e2, i2, l2) = (ring.clone(), events.clone(), inflight.clone(), latest.clone());
         let th = std::thread::Builder::new()
             .name("fta-async-io".into())
@@ -419,7 +433,7 @@ impl AsyncLog {
                             let v: Vec<f32> = from_bytes(b);
                             if let Some(f) = file.as_mut() {
                                 use std::io::Write;
-                                let _ = writeln!(f, "{step},{}", v.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(","));
+                                let _ = writeln!(f, "{step},{}", row(&layout, &v).join(","));
                             }
                             *l2.lock().unwrap() = v;
                             i2.lock().unwrap()[k] = false;
@@ -445,6 +459,10 @@ impl AsyncLog {
         for f in &self.fields {
             self.ring.d2h_async(s, at, f.src)?;
             at += f.src.bytes();
+            if let Some(c) = f.count {
+                self.ring.d2h_async(s, at, c)?;
+                at += c.bytes();
+            }
         }
         s.record_into(&self.events[k])?;
         self.inflight.lock().unwrap()[k] = true;
@@ -475,8 +493,6 @@ impl Drop for AsyncLog {
     }
 }
 
-
-/// Named device ranges that make up a checkpoint (flat params, optimizer moments, AdamHyper,
 pub struct CkptPart {
     pub name: String,
     pub dtype: DType,

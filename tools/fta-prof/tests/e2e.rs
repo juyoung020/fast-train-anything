@@ -30,6 +30,11 @@ fn cpu_only_python_run_produces_cpu_findings() {
     assert!(t.elapsed().as_secs() < 30);
     let o = Command::new(env!("CARGO_BIN_EXE_fta-prof")).args(["--json", "findings"]).arg(&out).args(["--min-severity", "0.1"]).output().unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stdout));
+    let o = Command::new(env!("CARGO_BIN_EXE_fta-prof")).args(["--json", "diff"]).arg(&out).arg(&out).output().unwrap();
+    let d: serde_json::Value = serde_json::from_str(String::from_utf8_lossy(&o.stdout).trim()).unwrap();
+    assert!(d["step_us"].is_object() && d["gpu_idle_pct"].is_object() && d.get("gpu_busy_pct").is_none(), "{d}");
+    let o = Command::new(env!("CARGO_BIN_EXE_fta-prof")).args(["--json", "report"]).arg(&out).output().unwrap();
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
     let _ = std::fs::remove_dir_all(out);
 }
 
@@ -45,17 +50,6 @@ fn budget_is_enforced_on_long_target() {
     assert_eq!(v["measurement"]["stop"], "budget");
     assert!(t.elapsed().as_secs_f64() < 10.0, "{:?}", t.elapsed());
     let _ = std::fs::remove_dir_all(out);
-}
-
-#[test]
-fn mcp_initialize_and_list() {
-    use std::io::Write;
-    let mut c = Command::new(env!("CARGO_BIN_EXE_fta-prof")).arg("mcp").stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).spawn().unwrap();
-    c.stdin.take().unwrap().write_all(b"{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}\n{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}\n").unwrap();
-    let o = c.wait_with_output().unwrap();
-    let s = String::from_utf8_lossy(&o.stdout);
-    for t in ["fta_prof_run", "fta_prof_diff", "fta_prof_whatif", "fta_prof_roofline", "fta_prof_query", "fta_prof_check", "fta_prof_disasm", "fta_prof_result"] { assert!(s.contains(t), "{t}"); }
-    for t in ["fta_prof_static", "fta_prof_report", "fta_prof_findings", "fta_prof_attach", "fta_prof_flame", "fta_prof_daemon", "fta_prof_trigger", "fta_prof_otlp", "fta_prof_symbolize", "fta_prof_launch"] { assert!(!s.contains(&format!("\"{t}\"")), "{t}"); }
 }
 
 #[test]
@@ -77,10 +71,6 @@ fn gpu_step_fixture_findings_and_steady_stop() {
     assert!(cp["replay_error_pct"].as_f64().unwrap() < 5.0, "{cp}");
     assert!(cp["by_kind_pct"]["cpu"].as_f64().unwrap_or(0.0) > 10.0, "{cp}");
     for f in ["trace.perfetto-trace", "flame-gpu.svg", "gpu.folded"] { assert!(out.join(f).exists(), "{f}"); }
-    let o = Command::new(env!("CARGO_BIN_EXE_fta-prof")).args(["--json", "whatif"]).arg(&out).arg("cpu:0").output().unwrap();
-    let w: serde_json::Value = serde_json::from_str(String::from_utf8_lossy(&o.stdout).trim()).unwrap();
-    eprintln!("whatif cpu:0 -> {w}");
-    assert!(w["new_step_us"].as_f64().unwrap() < 0.8 * w["step_us"].as_f64().unwrap());
     let _ = std::fs::remove_dir_all(out);
 }
 

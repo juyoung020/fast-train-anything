@@ -1,7 +1,3 @@
-//! CPython 3.13+ places `_Py_DebugOffsets` at the start of `_PyRuntime` (in the `PyRuntime`
-//! we need, so one reader handles 3.13 and 3.14 without version-specific struct copies.
-//! 3.10–3.12 have no debug offsets: like py-spy we carry per-version struct offset tables
-//! Frame chains differ per version: 3.10 walks `PyFrameObject.f_back`, 3.11/3.12 go through
 use std::collections::HashMap;
 
 pub trait Mem {
@@ -26,7 +22,7 @@ enum Gil {
     Unknown,
         Runtime(u64),
         InterpPtr(u64),
-    /// `_Py_DebugOffsets` (3.13+): `gil_holder`/`gil_locked` are offsets within `PyInterpreterState`
+
         InterpRel,
 }
 
@@ -70,7 +66,6 @@ struct Off {
     gil_locked: u64,
 }
 
-/// Field order of `_Py_DebugOffsets` (after the 8-byte cookie), per version.
 fn layout(minor: u64) -> Option<Vec<&'static str>> {
     let mut v: Vec<&'static str> = vec!["version", "free_threaded", "rt.size", "rt.finalizing", "rt.interpreters_head"];
     match minor {
@@ -112,7 +107,7 @@ pub struct PyReader {
 }
 
 impl PyReader {
-    /// `runtime` = address of `_PyRuntime` (== address of its `_Py_DebugOffsets`).
+
     pub fn new(mem: &dyn Mem, runtime: u64) -> Result<Self, String> {
         let mut blob = [0u8; 8 + 8 * 160];
         if !mem.read(runtime, &mut blob) { return Err("cannot read _PyRuntime".into()); }
@@ -161,7 +156,6 @@ impl PyReader {
         Ok(PyReader { version_hex, runtime, o, code_type: 0, codes: HashMap::new(), tstates: Vec::with_capacity(64) })
     }
 
-    /// CPython 3.10–3.12 (no `_Py_DebugOffsets`): `runtime` = address of the exported
                 pub fn from_table(mem: &dyn Mem, runtime: u64, version_hex: u64) -> Result<Self, String> {
         let minor = (version_hex >> 16) & 0xff;
         let o = static_offsets(minor).ok_or_else(|| format!("CPython 3.{minor}: no offset table (3.10–3.12 tables; 3.13+ use _Py_DebugOffsets)"))?;
@@ -332,7 +326,6 @@ impl PyReader {
 
 const TS_INTERP: u64 = 16;
 
-/// Per-version offsets for CPython without `_Py_DebugOffsets` (Windows x64 release builds,
 fn static_offsets(minor: u64) -> Option<Off> {
     if !cfg!(windows) { return None; }
     let common = Off {

@@ -1,15 +1,6 @@
-// tile part (A2): 128-bit coalesced loads/stores with cache policies, masked boundaries, XOR
-// swizzled shared-memory staging and blocked<->striped exchange.
 #pragma once
 #include "common.cuh"
 
-// Cache policies for tile_load/tile_store (cache-hint-loads):
-//   FTA_CP_DEFAULT  ld/st.global           (reused data)
-//   FTA_CP_CG       .cg  L2 only           (state shared across blocks)
-//   FTA_CP_CS       .cs  streaming         (read-once / write-once rollout rows)
-//   FTA_CP_NA       L1::no_allocate        (bulk gathers that must not pollute L1)
-//   FTA_CP_EF       L2 evict_first policy  (large one-shot streams)
-//   FTA_CP_EL       L2 evict_last policy   (weights reused every step)
 enum FtaCachePolicy { FTA_CP_DEFAULT = 0, FTA_CP_CG = 1, FTA_CP_CS = 2, FTA_CP_NA = 3, FTA_CP_EF = 4, FTA_CP_EL = 5 };
 
 template <int P>
@@ -45,10 +36,6 @@ FTA_D void fta_st128(void* p, uint4 v) {
     }
 }
 
-// Load N contiguous T starting at element i0 of a buffer of n elements into registers.
-// Interior + 16-byte aligned: all 128-bit loads are issued first, values are only touched
-// afterwards (deferred-register-shuffle). Boundary/misaligned tiles: predicated scalar loads
-// (mask-only-boundary-tiles), out-of-range elements get `fill`.
 template <typename T, int N, int P = FTA_CP_DEFAULT>
 FTA_D void tile_load(const T* base, size_t i0, size_t n, T (&r)[N], T fill = T(0)) {
     static_assert((N * sizeof(T)) % 16 == 0, "tile_load: N*sizeof(T) must be a multiple of 16 bytes");
@@ -81,22 +68,15 @@ FTA_D void tile_store(T* base, size_t i0, size_t n, const T (&r)[N]) {
     }
 }
 
-// XOR swizzle for a shared-memory tile with rows of ROW_BYTES (multiple of 128): the 16-byte
-// chunk c of row r lives at chunk c ^ (r & 7), so a warp reading one column (same c, rows r..r+7)
-// touches 8 different bank groups (smem-swizzle-bank-conflict).
 template <int ROW_BYTES>
 FTA_HD int swz_offset(int row, int byte_in_row) {
     static_assert(ROW_BYTES % 128 == 0, "swizzled rows must be multiples of 128 bytes");
     int chunk = byte_in_row >> 4;
     return row * ROW_BYTES + (((chunk ^ (row & 7)) << 4) | (byte_in_row & 15));
 }
-// Padded alternative for small odd tiles where swizzle does not apply (smem-row-padding):
-// row stride n+1 words.
+
 FTA_HD int pad_offset(int row, int col, int n) { return row * (n + 1) + col; }
 
-// blocked <-> striped exchange through smem (blocked-to-striped-exchange): in "blocked" each
-// thread owns ITEMS consecutive elements (ILP, vector IO); in "striped" element k of thread t is
-// at k*THREADS + t (coalesced scalar IO). smem must hold THREADS*ITEMS T.
 template <typename T, int ITEMS, int THREADS>
 FTA_D void tile_blocked_to_striped(T (&r)[ITEMS], T* smem) {
     int t = threadIdx.x;

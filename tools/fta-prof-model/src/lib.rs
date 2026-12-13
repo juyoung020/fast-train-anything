@@ -438,20 +438,13 @@ impl Session {
         let mut kernels = if self.kernels.is_empty() { self.kernel_totals() } else { let mut k = self.kernels.clone(); k.sort_by(|a,b| b.total_ns.cmp(&a.total_ns)); k };
         let mut findings = self.findings.clone();
         findings.sort_by(|a, b| b.severity.partial_cmp(&a.severity).unwrap_or(std::cmp::Ordering::Equal));
-        let (mut gmin, mut gmax, mut busy) = (u64::MAX, 0u64, 0u64);
+        let (mut gmin, mut gmax) = (u64::MAX, 0u64);
         let mut counts: BTreeMap<&str, (u64, u64)> = BTreeMap::new();
-        let mut ivs: Vec<(u64, u64)> = Vec::new();
         for e in &self.gpu {
             let c = counts.entry(e.kind.category()).or_default();
             c.0 += 1; c.1 += e.dur_ns();
-            if e.kind.is_device_work() { gmin = gmin.min(e.start_ns); gmax = gmax.max(e.end_ns); ivs.push((e.start_ns, e.end_ns)); }
+            if e.kind.is_device_work() { gmin = gmin.min(e.start_ns); gmax = gmax.max(e.end_ns); }
         }
-        ivs.sort();
-        let mut cur: Option<(u64, u64)> = None;
-        for (s, e) in ivs {
-            match cur { Some((cs, ce)) if s <= ce => cur = Some((cs, ce.max(e))), Some((cs, ce)) => { busy += ce - cs; cur = Some((s, e)); } None => cur = Some((s, e)) }
-        }
-        if let Some((cs, ce)) = cur { busy += ce - cs; }
         let span = if gmax > gmin { gmax - gmin } else { 0 };
         let cats: BTreeMap<&str, Value> = counts.iter().map(|(k, (n, t))| (*k, json!({"n":n,"total_us":*t as f64/1000.0}))).collect();
         let total_k: u64 = kernels.iter().map(|k| k.total_ns).sum();
@@ -479,7 +472,7 @@ impl Session {
             }).collect();
             json!({
                 "meta": {"cmd": self.meta.cmd.iter().map(|s| trunc(s,80)).collect::<Vec<_>>(), "gpu": self.meta.gpu_name, "sm": [self.meta.sm.0, self.meta.sm.1], "sm_count": self.meta.sm_count, "driver": self.meta.driver, "cuda": self.meta.cuda, "overhead_pct": self.meta.overhead_pct},
-                "gpu": {"span_us": span as f64/1000.0, "busy_us": busy as f64/1000.0, "busy_pct": if span>0 {100.0*busy as f64/span as f64} else {0.0}, "by_kind": cats},
+                "gpu": {"span_us": span as f64/1000.0, "by_kind": cats},
                 "kernels_total": kernels.len(), "top_kernels": ks,
                 "findings_total": findings.len(), "findings": fs,
                 "cpu_samples": self.cpu.len(), "device_samples": self.device.len(),
@@ -556,7 +549,5 @@ mod tests {
         let v = s.summary(8192);
         assert!(serde_json::to_vec(&v).unwrap().len() <= 8192);
         assert_eq!(v["kernels_total"], 501);
-        let v = sample().summary(8192);
-        assert_eq!(v["gpu"]["busy_us"], 3.0);
     }
 }

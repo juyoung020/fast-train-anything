@@ -1,4 +1,3 @@
-//! `RULES` is the one authoritative list of finding ids (analyzer rules and collector findings alike);
 pub const RULES: &[(&str, &[&str])] = &[
     ("gpu-idle", &["cuda-graph-capture", "async-dispatch-no-sync", "gpu-resident-rollout", "copy-compute-stream-overlap", "cpu-gpu-correlation-linking"]),
     ("host-sync-in-loop", &["async-dispatch-no-sync", "async-metrics-bookkeeping", "cuda-graph-capture", "gpu-resident-rollout"]),

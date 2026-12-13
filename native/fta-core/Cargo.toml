@@ -4,7 +4,6 @@ description = "Pre-verified native base parts for generated training programs: a
 edition.workspace = true
 version.workspace = true
 license.workspace = true
-# exports DEP_FTA_CORE_INCLUDE (kernels/ headers) and DEP_FTA_CORE_CUDA (1/0) to dependents' build scripts
 links = "fta_core"
 build = "build.rs"
 

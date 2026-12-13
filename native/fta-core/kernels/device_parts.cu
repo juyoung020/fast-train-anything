@@ -1,13 +1,8 @@
-// A2 launchers: tile copy/transpose, reductions, scans, philox, indexed copy (injected rng/replay).
 #include "tile.cuh"
 #include "reduce.cuh"
 #include "scan.cuh"
 #include "philox.cuh"
 
-// ---------------- tile ----------------
-// Any-alignment copy. dst is brought to 16 B alignment with a short predicated head; the body
-// issues 128-bit stores, and 128-bit loads either directly (same misalignment) or from two aligned
-// source vectors with a word shift (same 4-byte phase). Other phases use byte copies.
 template <int P>
 __global__ void k_copy(uint8_t* dst, const uint8_t* src, size_t n) {
     size_t head = (16 - ((uintptr_t)dst & 15)) & 15;
@@ -50,8 +45,6 @@ FTA_EXPORT int fta_copy(void* dst, const void* src, size_t n, int policy, int sm
     FTA_LAUNCH_RETURN();
 }
 
-// Transpose [rows][cols] -> [cols][rows] through a 32x32 swizzled smem tile: global reads and
-// writes coalesced, column reads from smem bank-conflict free.
 __global__ void k_transpose(float* out, const float* in, int rows, int cols) {
     __shared__ __align__(16) uint8_t sm[32 * 128];
     int bx = blockIdx.x * 32, by = blockIdx.y * 32;
@@ -72,18 +65,17 @@ FTA_EXPORT int fta_transpose_f32(float* out, const float* in, int rows, int cols
     FTA_LAUNCH_RETURN();
 }
 
-// ---------------- reduce ----------------
 __global__ void __launch_bounds__(FTA_RED_BLOCK) k_reduce1(int op, const float* x, const float* y, size_t n, float* partials, float* out, int det) {
     __shared__ float sm[32];
     float v = fta_thread_chunk(op, x, y, n, (size_t)blockIdx.x * FTA_RED_CHUNK);
     v = block_reduce<FTA_RED_BLOCK>(v, sm, op);
     if (threadIdx.x == 0) {
         if (det) partials[blockIdx.x] = v;
-        else if (op == FTA_ABSMAX) atomicMax(reinterpret_cast<int*>(out), __float_as_int(v));  // v >= 0
-        else atomicAdd(out, v);  // one atomic per block (warp-shuffle-reduce-then-atomic)
+        else if (op == FTA_ABSMAX) atomicMax(reinterpret_cast<int*>(out), __float_as_int(v));
+        else atomicAdd(out, v);
     }
 }
-// single block, fixed sequential order over chunks of the partials
+
 __global__ void __launch_bounds__(FTA_RED_BLOCK) k_reduce2(int op, const float* p, size_t g, float* out) {
     __shared__ float sm[32];
     int op2 = op == FTA_ABSMAX ? FTA_ABSMAX : FTA_SUM;
@@ -91,7 +83,7 @@ __global__ void __launch_bounds__(FTA_RED_BLOCK) k_reduce2(int op, const float* 
     for (size_t base = 0; base < g; base += FTA_RED_CHUNK) {
         float v = fta_thread_chunk(op2 == FTA_ABSMAX ? FTA_SUM : FTA_SUM, p, nullptr, g, base);
         if (op2 == FTA_ABSMAX) {
-            // chunk max (terms are already >= 0, combine with max)
+
             float a[4] = {0.f, 0.f, 0.f, 0.f};
 #pragma unroll
             for (int k = 0; k < FTA_RED_ITEMS; ++k) {
@@ -114,7 +106,6 @@ FTA_EXPORT int fta_reduce(int op, const float* x, const float* y, size_t n, floa
     FTA_LAUNCH_RETURN();
 }
 
-// One block per row (persistent-reduction, batch-invariant): out[r] = op over x[r*cols .. +cols].
 __global__ void __launch_bounds__(FTA_RED_BLOCK) k_reduce_rows(int op, const float* x, const float* y, size_t cols, float* out) {
     __shared__ float sm[32];
     const float* xr = x + blockIdx.x * cols;
@@ -133,8 +124,6 @@ FTA_EXPORT int fta_reduce_rows(int op, const float* x, const float* y, size_t ro
     FTA_LAUNCH_RETURN();
 }
 
-// Moments (count, mean, M2) with Chan's parallel merge (running-stats-delta-merge). Stage 1: each
-// block reduces its chunk; stage 2: thread 0 merges block results in block order (deterministic).
 struct FtaMom { float n, mean, m2; };
 FTA_D FtaMom mom_merge(FtaMom a, FtaMom b) {
     if (b.n == 0.f) return a;
@@ -180,16 +169,12 @@ FTA_EXPORT int fta_moments(const float* x, size_t n, float* out3, float* partial
     FTA_LAUNCH_RETURN();
 }
 
-// ---------------- scan ----------------
 __global__ void k_scan_seq(const float* x, const float* a, const float* init, float* y, int T, int B) {
     int e = blockIdx.x * blockDim.x + threadIdx.x;
     if (e >= B) return;
     scan_discounted_row<4>(x, a, y, T, B, e, init ? init[e] : 0.f);
 }
-// Chunked parallel scan, one block per env (chunkwise-parallel-recurrence / chunk-carry-prefix):
-// each thread composes its chunk into an affine map, the block does a log-depth suffix scan of
-// the maps in smem (associative-scan-linear-recurrence), then each thread replays its chunk with
-// its carry. Only the 256 carries live in smem; no intermediate HBM writes.
+
 __global__ void __launch_bounds__(256) k_scan_chunked(const float* x, const float* a, const float* init, float* y, int T, int B) {
     __shared__ float sa[256], sb[256];
     int e = blockIdx.x, j = threadIdx.x;
@@ -202,7 +187,7 @@ __global__ void __launch_bounds__(256) k_scan_chunked(const float* x, const floa
     }
     sa[j] = f.a; sb[j] = f.b;
     __syncthreads();
-    // inclusive suffix scan: F_j = f_j o f_{j+1} o ... o f_255
+
     for (int o = 1; o < 256; o <<= 1) {
         float na = sa[j], nb = sb[j];
         if (j + o < 256) {
@@ -228,9 +213,6 @@ FTA_EXPORT int fta_scan_discounted(const float* x, const float* a, const float* 
     FTA_LAUNCH_RETURN();
 }
 
-// ---------------- philox ----------------
-// out[env*k + i], i < k: uniform [0,1) (dist 0) or standard normal (dist 1, Box-Muller pairs).
-// step = *step_ptr + step_add when step_ptr != null (graph replay reads the device counter).
 __global__ void k_philox(float* out, int n_env, int k, uint2 key, uint32_t site, const unsigned long long* step_ptr, unsigned long long step_add, int dist) {
     int nb = (k + 3) / 4;
     long long id = blockIdx.x * (long long)blockDim.x + threadIdx.x;
@@ -263,10 +245,6 @@ FTA_EXPORT void fta_philox_host(const uint32_t* ctr, const uint32_t* key, uint32
     out[0] = r.x; out[1] = r.y; out[2] = r.z; out[3] = r.w;
 }
 
-// ---------------- indexed copy (injected rng, module replay) ----------------
-// dst[0..n) = table[rec*n ..] with rec = min(*step_ptr + step_add, nrec-1): a recorded sequence
-// indexed by the device step counter, so the copy is a fixed graph node yet serves record k at
-// replay k.
 __global__ void k_copy_indexed(uint32_t* dst, const uint32_t* table, size_t nw, unsigned long long nrec, const unsigned long long* step_ptr, unsigned long long step_mul, unsigned long long step_add) {
     unsigned long long rec = (step_ptr ? *step_ptr : 0ull) * step_mul + step_add;
     if (rec >= nrec) rec = nrec - 1;
@@ -281,13 +259,12 @@ FTA_EXPORT int fta_copy_indexed(void* dst, const void* table, size_t nbytes, uns
     FTA_LAUNCH_RETURN();
 }
 
-// ---------------- compact ----------------
 #include "compact.cuh"
 #include "smallmat.cuh"
 #define FTA_CMP_BLOCK 256
 #define FTA_CMP_ITEMS 8
 #define FTA_CMP_CHUNK (FTA_CMP_BLOCK * FTA_CMP_ITEMS)
-// pass 1: per-block count of nonzero flags
+
 __global__ void __launch_bounds__(FTA_CMP_BLOCK) k_cmp_count(const uint8_t* flags, size_t n, unsigned int* bcount) {
     __shared__ unsigned int sm[FTA_CMP_BLOCK / 32];
     size_t base = (size_t)blockIdx.x * FTA_CMP_CHUNK + threadIdx.x * FTA_CMP_ITEMS;
@@ -304,7 +281,7 @@ __global__ void __launch_bounds__(FTA_CMP_BLOCK) k_cmp_count(const uint8_t* flag
         bcount[blockIdx.x] = t;
     }
 }
-// pass 2: exclusive scan of block counts (one block, sequential chunks of 256 with warp scans)
+
 __global__ void k_cmp_scan(unsigned int* bcount, int g, unsigned int* total) {
     __shared__ unsigned int wsum[8];
     unsigned int carry = 0;
@@ -326,7 +303,7 @@ __global__ void k_cmp_scan(unsigned int* bcount, int g, unsigned int* total) {
     }
     if (threadIdx.x == 0) *total = carry;
 }
-// pass 3: write indices in stable order
+
 __global__ void __launch_bounds__(FTA_CMP_BLOCK) k_cmp_write(const uint8_t* flags, size_t n, const unsigned int* boff, unsigned int* out) {
     __shared__ unsigned int sm[FTA_CMP_BLOCK / 32];
     size_t base = (size_t)blockIdx.x * FTA_CMP_CHUNK + threadIdx.x * FTA_CMP_ITEMS;
@@ -369,8 +346,6 @@ FTA_EXPORT int fta_append(const uint8_t* flags, size_t n, unsigned int* out, uns
     FTA_LAUNCH_RETURN();
 }
 
-// ---------------- smallmat batched selftest / sim helper ----------------
-// x[b] = A[b]^{-1} rhs[b] for N=6 systems, one thread per system (method 0 = Cholesky, 1 = LU).
 template <int N>
 __global__ void k_small_solve(const float* A, const float* rhs, float* x, int batch, int method) {
     int b = blockIdx.x * blockDim.x + threadIdx.x;

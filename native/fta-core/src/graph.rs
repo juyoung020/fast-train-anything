@@ -1,4 +1,3 @@
-//! debug builds assert the arena census is unchanged before each launch. Capture refuses an
 use crate::arena::Arena;
 use crate::guard::{self, Kind};
 use crate::stream::{Ctx, Stream};
@@ -52,7 +51,6 @@ impl Graph {
         Ok(())
     }
 
-    /// Launch after asserting the arena did not move since capture (debug builds check; release
         pub fn launch_checked(&self, s: &Stream, arena: &Arena) -> Res<()> {
         if cfg!(debug_assertions) && arena.census() != self.census {
             crate::fta_bail!("graph: arena base/layout changed since capture (re-capture or keep buffers fixed)");

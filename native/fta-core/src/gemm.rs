@@ -1,4 +1,3 @@
-//! cached in a file keyed by shape, types, epilogue, device and cuBLASLt version and validated
 use crate::stream::{Ctx, Stream};
 use crate::types::*;
 

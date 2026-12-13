@@ -118,6 +118,14 @@ fn stop_child(child: &mut Child, ctl: Option<&Path>, trace: &Path, grace: Durati
         if len != last.0 { last = (len, Instant::now()); } else if last.1.elapsed() > Duration::from_millis(300) { break; }
         std::thread::sleep(Duration::from_millis(20));
     }
+    if let Some(p) = ctl {
+        let _ = fta_gpu_trace::control::send(p, "exit");
+        let t = Instant::now();
+        while t.elapsed() < grace {
+            if let Ok(Some(s)) = child.try_wait() { return s.code(); }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
     let _ = child.kill();
     child.wait().ok().and_then(|s| s.code())
 }
@@ -149,7 +157,7 @@ fn merge_cpu(s: &mut Session, info: &mut RunInfo, r: Option<std::thread::Result<
     }
 }
 
-fn one_pass(o: &Opts, budget_s: f64, extra_env: &[(String, String)], counters: bool, info: &mut RunInfo) -> Result<(Session, Stop, Option<i32>), String> {
+fn one_pass(o: &Opts, budget_s: f64, extra_env: &[(String, String)], info: &mut RunInfo) -> Result<(Session, Stop, Option<i32>), String> {
     std::fs::create_dir_all(&o.out).map_err(|e| e.to_string())?;
     let reserve = (budget_s * 0.15).clamp(0.5, 8.0);
     let measure_s = (budget_s - reserve).max(budget_s * 0.5);
@@ -166,21 +174,11 @@ fn one_pass(o: &Opts, budget_s: f64, extra_env: &[(String, String)], counters: b
     env.push(("FTA_ZONE_OUT".into(), zone_file.display().to_string()));
     env.push(("FTA_REGION_OUT".into(), region_file.display().to_string()));
     let mut live = None;
-    let pm_file = out_abs.join("pm.json");
     if !o.no_gpu {
         match injection_lib() {
             Some(lib) => {
                 env.push(("CUDA_INJECTION64_PATH".into(), lib.display().to_string()));
                 env.extend(fta_gpu_trace_env(&trace_file, &stop_file));
-                let m = if counters { metrics_injection_lib() } else { None };
-                if m.is_none() && counters { info.notes.push(format!("pm sampling off: {METRICS_HOW}")); }
-                if let Some(m) = m {
-                    let _ = std::fs::remove_file(&pm_file);
-                    let _ = std::fs::remove_file(pm_file.with_extension("stop"));
-                    env.push(("FTA_CHAIN_INJECTION".into(), m.display().to_string()));
-                    env.push(("FTA_GPU_METRICS_PM_OUT".into(), pm_file.display().to_string()));
-                    env.push(("FTA_GPU_METRICS_PM_S".into(), format!("{:.2}", (hold_s + measure_s - 1.0).max(0.5))));
-                }
                 live = Some(LiveGpu { path: trace_file.clone(), tail: None, steps: LiveSteps::default(), seen: 0, open_markers: Default::default() });
             }
             None => info.notes.push("GPU trace injection library not built: run `cargo build --release -p fta-gpu-trace` (tools/) or set FTA_PROF_INJECTION; GPU timeline not collected".into()),
@@ -197,7 +195,6 @@ fn one_pass(o: &Opts, budget_s: f64, extra_env: &[(String, String)], counters: b
     let cpu = cpu_thread_stop(target_pid, o.cpu_hz, hold_s + measure_s, Some(stop_h.clone()));
     let stop = supervise(&mut child, measure_s, &mut live, o, info);
     stop_h.stop();
-    pm_stop(&pm_file, &mut child);
     let code = stop_child(&mut child, live.as_ref().map(|_| stop_file.as_path()), &trace_file, Duration::from_secs(3));
     merge_cpu(&mut s, info, cpu.join().ok().map(Ok));
     if let Some(n) = nv { let c = n.finish_into(&mut s); info.gpu_other_processes = crate::measure::other_gpu_processes(&c.processes, target_pid); }
@@ -211,7 +208,6 @@ fn one_pass(o: &Opts, budget_s: f64, extra_env: &[(String, String)], counters: b
         }
     }
     crate::instr::merge(&mut s, &zone_file, &region_file, info);
-    pm_summary(&pm_file, info);
     Ok((s, stop, code))
 }
 
@@ -225,15 +221,8 @@ pub fn run(o: &Opts) -> Result<Bundle, String> {
     let mut info = RunInfo { mode: o.mode.clone(), budget_s: o.budget_s, ..Default::default() };
     let deep = o.mode == "deep";
     let mut lock = None;
-    if !o.no_gpu {
-        let wait = Duration::from_secs_f64((o.budget_s * 0.1).clamp(0.0, 10.0));
-        match crate::safety::CounterLock::acquire_within(wait) {
-            Ok(l) => lock = Some(l),
-            Err(e) => info.notes.push(crate::safety::skipped_note("pm-sampling", &e)),
-        }
-    }
     let trace_budget = if deep { (o.budget_s - o.deep_budget_s).max(o.budget_s * 0.5) } else { o.budget_s };
-    let (mut s, stop, code) = one_pass(o, trace_budget, &[], lock.is_some(), &mut info)?;
+    let (mut s, stop, code) = one_pass(o, trace_budget, &[], &mut info)?;
     info.stop = stop.label();
     info.exit_code = code;
     if deep {
@@ -242,6 +231,7 @@ pub fn run(o: &Opts) -> Result<Bundle, String> {
         info.notes.extend(refused.into_iter().map(|r| format!("deep: {r}")));
         let left = (o.budget_s + info.hold_s - t0.elapsed().as_secs_f64()).min(o.deep_budget_s);
         if picks.is_empty() { info.notes.push("deep: no kernels to replay".into()); }
+        else if metrics_injection_lib().is_none() { info.notes.push(format!("deep: {METRICS_HOW}")); }
         else if left < 2.0 { info.notes.push("deep: budget exhausted before replay pass".into()); }
         else if lock.is_none() && { 
             let wait = Duration::from_secs_f64((left * 0.5).min(left - 2.0).max(0.0));
@@ -272,8 +262,8 @@ pub fn run(o: &Opts) -> Result<Bundle, String> {
                 }
                 Err(e) => info.notes.push(format!("deep: {e}")),
             }
-            deep_static(o, &picks, &mut s, &mut info);
         }
+        deep_static(o, &picks, &mut s, &mut info);
     }
     drop(lock);
     let may_probe = !o.no_gpu && o.budget_s + info.hold_s - t0.elapsed().as_secs_f64() > 4.0;
@@ -294,31 +284,6 @@ pub fn settle(b: &mut Bundle, c: &SteadyCfg) {
     }
     b.run.steps_per_s = (b.run.steps_per_s * 1000.0).round() / 1000.0;
     b.run.confidence = crate::measure::confidence(&b.run.stop, b.run.measured_steps, c.warmup + c.window, crate::measure::has_other_compute(&b.run.gpu_other_processes));
-}
-
-fn pm_stop(pm_file: &Path, child: &mut Child) {
-    let stop = pm_file.with_extension("stop");
-    if std::fs::write(&stop, b"stop").is_err() { return; }
-    let t = Instant::now();
-    while t.elapsed() < Duration::from_secs(1) {
-        if let Ok(Some(_)) = child.try_wait() { break; }
-        let done = std::fs::read(pm_file).ok().and_then(|b| serde_json::from_slice::<fta_gpu_metrics::pmrun::PmOut>(&b).ok()).is_some_and(|p| p.done || p.error.is_some());
-        if done { break; }
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    let _ = std::fs::remove_file(&stop);
-}
-
-fn pm_summary(pm_file: &Path, info: &mut RunInfo) {
-    let Ok(b) = std::fs::read(pm_file) else { return };
-    let Ok(p) = serde_json::from_slice::<fta_gpu_metrics::pmrun::PmOut>(&b) else { return };
-    if let Some(e) = &p.error { info.notes.push(format!("pm sampling: {e}")); return; }
-    let short = |m: &str| m.split('.').next().unwrap_or(m).trim_start_matches("smsp__").trim_start_matches("gr__").to_string();
-    let stats: Vec<String> = p.metrics.iter().zip(&p.values).filter(|(m, _)| m.contains("pct")).map(|(m, v)| {
-        let mx = v.iter().cloned().fold(0.0, f64::max);
-        format!("{} max {mx:.0}% mean {:.0}%", short(m), v.iter().sum::<f64>() / v.len().max(1) as f64)
-    }).collect();
-    info.collectors.push(format!("pm-sampling ({} samples @ {:.0} us{}; {})", p.start_ns.len(), p.interval_us, if p.overflow { ", overflow" } else { "" }, stats.join(", ")));
 }
 
 fn attach_ceilings(s: &mut Session, info: &mut RunInfo, may_probe: bool) {
@@ -465,12 +430,15 @@ pub fn deep_pass(o: &Opts, picks: &[String], secs: f64) -> Result<DeepResult, St
         ("FTA_GPU_METRICS_SKIP".into(), o.skip_launches.to_string()),
         ("FTA_GPU_METRICS_HOT".into(), o.hot_pcs.to_string()),
         ("FTA_GPU_METRICS_HOT_LINES".into(), o.hot_lines.to_string()),
+        ("FTA_FINAL_OUT".into(), String::new()),
     ];
     let mut child = spawn(&o.cmd, &env, &dir.join("target.log"))?;
     while !out.exists() && t.elapsed().as_secs_f64() < secs {
         if let Ok(Some(_)) = child.try_wait() { break; }
         std::thread::sleep(Duration::from_millis(20));
     }
+    let t_exit = Instant::now();
+    while t_exit.elapsed() < Duration::from_secs(3) && !matches!(child.try_wait(), Ok(Some(_))) { std::thread::sleep(Duration::from_millis(20)); }
     let _ = child.kill();
     let _ = child.wait();
     let b = std::fs::read(&out).map_err(|_| format!("no result from the deep pass within {secs:.1} s (see {})", dir.join("target.log").display()))?;

@@ -1,6 +1,3 @@
-// philox part (A2): counter-based Philox4x32-10 (Salmon et al., Random123). Stateless: a value is
-// a pure function of (seed, counter), so replay, backward and verification regenerate it.
-// fta counter convention: ctr = {env, draw_block, step, site}, key = {seed_lo, seed_hi}.
 #pragma once
 #include "common.cuh"
 
@@ -25,7 +22,7 @@ FTA_HD uint4 philox4x32(uint4 c, uint2 k) {
     }
     return c;
 }
-// [0,1) with 24 bits; exactly representable, identical on host and device
+
 FTA_HD float fta_u01(uint32_t x) { return (float)(x >> 8) * 5.9604644775390625e-8f; }
-// (0,1] for logs
+
 FTA_HD float fta_u01_open0(uint32_t x) { return (float)((x >> 8) + 1) * 5.9604644775390625e-8f; }

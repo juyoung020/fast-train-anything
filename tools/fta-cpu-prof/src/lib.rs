@@ -1,4 +1,3 @@
-//! * CPython frames recovered out-of-process by reading interpreter memory (3.13/3.14 via `_Py_DebugOffsets`),
 use fta_prof_model as model;
 use serde::Serialize;
 use std::collections::{BTreeMap, HashMap};
@@ -502,7 +501,6 @@ fn top_frames(leaf_first: &[u32], t: &symbols::FrameTable, n: usize) -> String {
     v.into_iter().rev().collect::<Vec<_>>().join(";")
 }
 
-/// Monotonic nanoseconds (QPC on Windows, CLOCK_MONOTONIC on Linux) — same clock domain as
 pub fn now_ns() -> u64 {
     #[cfg(windows)]
     { win::qpc_ns() }

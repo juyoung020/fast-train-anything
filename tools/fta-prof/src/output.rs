@@ -129,7 +129,8 @@ pub fn verdict(b: &Bundle) -> &'static str {
 pub fn summary(b: &Bundle) -> Value {
     let a = &b.analysis;
     let c = &b.session.clock;
-    let clock = json!({"cupti_minus_host_ns": c.cupti_minus_host_ns, "gpu_offset_ns": c.gpu_offset_ns, "gpu_uncert_ns": c.gpu_uncert_ns, "gpu_pairs": c.gpu_pairs, "tsc_mhz": c.tsc_hz / 1e6, "tsc_resid_ns": c.tsc_resid_ns, "tsc_pairs": c.tsc_pairs});
+    let clock = json!({"cupti_minus_host_ns": c.cupti_minus_host_ns, "gpu_offset_ns": c.gpu_offset_ns, "gpu_uncert_ns": c.gpu_uncert_ns, "gpu_pairs": c.gpu_pairs, "tsc_mhz": c.tsc_hz / 1e6, "tsc_resid_ns": c.tsc_resid_ns, "tsc_pairs": c.tsc_pairs,
+        "uncert_pct_of_step": if a.steps.median_ns > 0 { c.gpu_uncert_ns.unwrap_or(0.0).max(c.tsc_resid_ns) / a.steps.median_ns as f64 * 100.0 } else { 0.0 }});
     let extra = |gaps: usize| json!({
         "verdict": verdict(b),
         "measurement": {"mode": b.run.mode, "wall_s": b.run.wall_s, "budget_s": b.run.budget_s, "stop": b.run.stop, "confidence": b.run.confidence, "hold_s": b.run.hold_s, "overhead_pct": b.session.meta.overhead_pct, "collectors": b.run.collectors},
@@ -138,7 +139,7 @@ pub fn summary(b: &Bundle) -> Value {
         "sol_table": b.run.sol_table,
         "breakdown_pct": a.breakdown,
         "steps": {"source": if b.run.steps_source.is_empty() { &a.steps.source } else { &b.run.steps_source }, "count": a.steps.count, "measured": b.run.measured_steps, "per_s": b.run.steps_per_s, "env_per_step": b.run.env_per_step,
-            "median_us": a.steps.median_ns as f64 / 1e3, "gpu_busy_pct": 100.0 * a.gpu_busy_ns as f64 / a.steps.window_ns.max(1) as f64},
+            "median_us": a.steps.median_ns as f64 / 1e3},
         "idle_gaps": a.idle_gaps.iter().take(gaps).map(gap_json).collect::<Vec<_>>(),
         "critical_path": a.critical_path.as_ref().map(|c| json!({"replay_error_pct": c.replay_error_pct, "by_kind_pct": c.by_kind_pct,
             "top": c.top.iter().take(gaps + 1).map(|p| json!({"kind": p.kind, "name": clip(&p.name, 80), "us_per_step": p.us_per_step, "pct": p.pct})).collect::<Vec<_>>()})),
@@ -148,7 +149,7 @@ pub fn summary(b: &Bundle) -> Value {
         "ops": a.ops.iter().take(gaps + 1).map(|o| json!({"name": clip(&o.name, 60), "calls": o.calls, "gpu_us": o.gpu_us, "host_us": o.host_us, "top_kernel": clip(&o.top_kernel, 60), "shapes": clip(&o.shapes, 80), "at": clip(&o.at, 80)})).collect::<Vec<_>>(),
         "regions": a.regions.iter().take(gaps + 1).map(|r| json!({"kernel": clip(&r.kernel, 50), "region": r.region, "mean_us": r.mean_us, "pct_of_kernel": r.pct_of_kernel, "inside_kernel_pct": r.inside_kernel_pct})).collect::<Vec<_>>(),
         "zones": a.zones.iter().take(gaps + 1).map(|z| json!({"name": clip(&z.name, 60), "calls": z.calls, "total_us": z.total_us, "self_us": z.self_us})).collect::<Vec<_>>(),
-        "roofline": a.roofline.iter().take(gaps).map(|r| json!({"kernel": clip(&r.kernel, 80), "bound": r.bound, "headroom_x": r.headroom_x, "fp32_pct": r.fp32_pct, "tensor_pct": r.tensor_pct,
+        "roofline": a.roofline.iter().take(gaps).map(|r| json!({"kernel": clip(&r.kernel, 80), "bound": r.bound, "headroom_x": r.headroom_x, "achieved_tflops": r.achieved_tflops, "fp32_pct": r.fp32_pct, "tensor_pct": r.tensor_pct,
             "levels": r.levels.iter().map(|l| json!([l.level, l.pct])).collect::<Vec<_>>(), "ceilings": r.ceilings})).collect::<Vec<_>>(),
     });
     for gaps in [3usize, 1, 0] {
@@ -180,8 +181,15 @@ pub fn report_md(b: &Bundle) -> String {
         o += &format!("- Other GPU processes: {}\n", b.run.gpu_other_processes.iter().map(|p| format!("{} {} ({})", p["pid"], p["name"].as_str().unwrap_or(""), p["kind"].as_str().unwrap_or(""))).collect::<Vec<_>>().join(", "));
     }
     o += &format!("- Collectors: {}\n", b.run.collectors.join(", "));
+    let c = &s.clock;
+    let (cupti_minus_host_ns, gpu_offset_ns, gpu_uncert_ns, gpu_pairs, tsc_mhz, tsc_resid_ns, tsc_pairs) = (c.cupti_minus_host_ns, c.gpu_offset_ns, c.gpu_uncert_ns, c.gpu_pairs, c.tsc_hz / 1e6, c.tsc_resid_ns, c.tsc_pairs);
+    let uncert_pct_of_step = if a.steps.median_ns > 0 { gpu_uncert_ns.unwrap_or(0.0).max(tsc_resid_ns) / a.steps.median_ns as f64 * 100.0 } else { 0.0 };
+    o += &format!("- Clock sync: CUPTI-host {cupti_minus_host_ns:?} ns, GPU offset {gpu_offset_ns:?} +- {gpu_uncert_ns:?} ns ({gpu_pairs} pairs), TSC {tsc_mhz:.0} MHz resid {tsc_resid_ns:.0} ns ({tsc_pairs} pairs); uncertainty {uncert_pct_of_step:.2}% of the step\n");
+    let (cpu_samples, device_samples, kernels_total, findings_total) = (s.cpu.len(), s.device.len(), s.kernels.len(), s.findings.len());
+    o += &format!("- Samples: {cpu_samples} CPU, {device_samples} device; {kernels_total} kernels, {findings_total} findings\n");
     for n in &b.run.notes { o += &format!("- note: {n}\n"); }
-    o += &format!("- Steps: {} ({}), median {:.1} us, GPU busy {:.1}% of step time\n", a.steps.count, a.steps.source, a.steps.median_ns as f64 / 1e3, 100.0 * a.gpu_busy_ns as f64 / a.steps.window_ns.max(1) as f64);
+    let measured_steps = b.run.measured_steps;
+    o += &format!("- Steps: {} ({}, {measured_steps} measured), median {:.1} us, GPU busy {:.1}% of step time\n", a.steps.count, a.steps.source, a.steps.median_ns as f64 / 1e3, 100.0 * a.gpu_busy_ns as f64 / a.steps.window_ns.max(1) as f64);
     let bd = &a.breakdown;
     if bd.comm_pct > 0.0 { o += &format!("- Communication: {:.1}% of step time, {:.1}% overlapped with compute, {:.1}% exposed\n", bd.comm_pct, bd.comm_overlapped_pct, bd.comm_exposed_pct); }
     if !a.steps.change_points.is_empty() { o += &format!("- Step-time level changes at steps {:?}\n", a.steps.change_points); }
@@ -195,7 +203,7 @@ pub fn report_md(b: &Bundle) -> String {
             clip(&f.where_, 100).replace('|', "\\|"), clip(&f.evidence, 300).replace('|', "\\|"), f.action, f.techniques.join(", "));
     }
     if s.findings.is_empty() { o += "| - | none | | | | |\n"; }
-    o += "\n(est. gain = upper bound of step time removed; check with `fta-prof whatif <dir> finding:<id>`)\n\n## Top kernels\n\n| kernel | calls | total us | avg us | SOL |\n|---|---|---|---|---|\n";
+    o += "\n(est. gain = upper bound of step time removed)\n\n## Top kernels\n\n| kernel | calls | total us | avg us | SOL |\n|---|---|---|---|---|\n";
     let mut ks = if s.kernels.is_empty() { s.kernel_totals() } else { s.kernels.clone() };
     ks.sort_by(|x, y| y.total_ns.cmp(&x.total_ns));
     for k in ks.iter().take(15) {
@@ -217,16 +225,15 @@ pub fn report_md(b: &Bundle) -> String {
     }
     if a.idle_gaps.is_empty() { o += "(none)\n"; }
     if let Some(c) = &a.critical_path {
-        o += &format!("\n## Critical path (dependency DAG: thread order, stream order, launch, sync waits)\n\nreplay of the unchanged DAG reproduces the measured window within {:.1}% ({} nodes, {} device ops linked to their launch, {} unlinked)\n\nshare by kind: {}\n\n| kind | on the critical path | us / step | % |\n|---|---|---|---|\n",
-            c.replay_error_pct, c.nodes, c.linked_ops, c.unlinked_ops, c.by_kind_pct.iter().map(|(k, v)| format!("{k} {v:.1}%")).collect::<Vec<_>>().join(", "));
+        o += &format!("\n## Critical path (dependency DAG: thread order, stream order, launch, sync waits)\n\nreplay of the unchanged DAG ({:.1} us) reproduces the measured window ({:.1} us) within {:.1}% ({} nodes, {} device ops linked to their launch, {} unlinked)\n\nshare by kind: {}\n\n| kind | on the critical path | us / step | % |\n|---|---|---|---|\n",
+            c.replay_us, c.window_us, c.replay_error_pct, c.nodes, c.linked_ops, c.unlinked_ops, c.by_kind_pct.iter().map(|(k, v)| format!("{k} {v:.1}%")).collect::<Vec<_>>().join(", "));
         for p in &c.top { o += &format!("| {} | {} | {:.1} | {:.1} |\n", p.kind, clip(&p.name, 90).replace('|', "\\|"), p.us_per_step, p.pct); }
-        o += "\n(what-if on this DAG: `fta-prof whatif <dir> kernel:<regex>:0.5 | cpu:0.5 | remove:sync | remove:gpu-idle | ...`)\n";
     }
     if !a.roofline.is_empty() {
         o += &format!("\n## Hierarchical roofline (ceilings: {})\n\n| kernel | us/call | bound | headroom | FP32 % | tensor % | levels (% of ceiling) |\n|---|---|---|---|---|---|---|\n", a.roofline[0].ceilings);
         for r in a.roofline.iter().take(15) {
             o += &format!("| {} | {:.2} | {} | x{:.1} | {:.1} | {:.1} | {} |\n", clip(&r.kernel, 70).replace('|', "\\|"), r.us_per_call, r.bound, r.headroom_x, r.fp32_pct, r.tensor_pct,
-                r.levels.iter().map(|l| format!("{} {:.1}% (AI {:.2})", l.level, l.pct, l.ai)).collect::<Vec<_>>().join(", "));
+                r.levels.iter().map(|l| format!("{} {:.1}% of {:.0} GB/s (AI {:.2})", l.level, l.pct, l.ceiling_gbs, l.ai)).collect::<Vec<_>>().join(", "));
         }
     }
     if !a.ops.is_empty() {

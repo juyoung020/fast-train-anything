@@ -1,20 +1,16 @@
-// ppo_loss + gae (A3).
 #include "common.cuh"
 #include "reduce.cuh"
 
 struct FtaPpoCfg {
-    int B, A, ld;            // rows, actions, row stride of logits/value/dout (value at column A)
-    float clip, vclip;       // policy clip eps, value clip eps (vclip <= 0: unclipped value loss)
+    int B, A, ld;
+    float clip, vclip;
     float vf_coef, ent_coef;
-    int symmetric_clip;      // 1: lower bound 1/(1+eps) instead of 1-eps
-    int norm_adv;            // 1: normalise advantages with stats (count, mean, M2), unbiased std
+    int symmetric_clip;
+    int norm_adv;
 };
-#define FTA_PPO_STATS 6      // loss, pg_loss, v_loss, entropy, approx_kl, clipfrac
-#define FTA_PPO_WPB 8        // warps (rows in flight) per block
+#define FTA_PPO_STATS 6
+#define FTA_PPO_WPB 8
 
-// One warp per row: logits in registers (lane-strided), logsumexp via exp2 with max subtraction,
-// taken-action logp, entropy, ratio in the log domain, clipped surrogate, value loss, and
-// dlogits/dvalue written in the same pass. Per-block stat partials (fixed order).
 __global__ void __launch_bounds__(FTA_PPO_WPB * 32) k_ppo(FtaPpoCfg c, const float* out, const int* act, const float* old_logp, const float* adv,
                                                          const float* ret, const float* old_v, const float* adv_stats, float* dout, float* partials,
                                                          FtaStepCtl* ctl) {
@@ -36,7 +32,7 @@ __global__ void __launch_bounds__(FTA_PPO_WPB * 32) k_ppo(FtaPpoCfg c, const flo
         for (int o = 16; o; o >>= 1) { se += __shfl_xor_sync(0xffffffffu, se, o); sez += __shfl_xor_sync(0xffffffffu, sez, o); }
         float lse = mx + log2f(se) * LN2;
         float ise = 1.f / se;
-        float ent = lse - mx - sez * ise;  // H = lse - sum p z
+        float ent = lse - mx - sez * ise;
         int at = act[row];
         float logp = z[at] - lse;
         float adv_r = adv[row];
@@ -50,7 +46,7 @@ __global__ void __launch_bounds__(FTA_PPO_WPB * 32) k_ppo(FtaPpoCfg c, const flo
         float rc = fminf(fmaxf(ratio, lo), hi);
         float l1 = -adv_r * ratio, l2 = -adv_r * rc;
         float pg = fmaxf(l1, l2);
-        // d pg / d logp: unclipped branch active (or inside the clip range) -> -adv*ratio
+
         float dlogp = (l1 >= l2) ? -adv_r * ratio : 0.f;
         float v = z[c.A], R = ret[row];
         float vl, dv;
@@ -65,7 +61,7 @@ __global__ void __launch_bounds__(FTA_PPO_WPB * 32) k_ppo(FtaPpoCfg c, const flo
             vl = 0.5f * (v - R) * (v - R);
             dv = v - R;
         }
-        // dlogits: (1/B)[dlogp (onehot - p) + ent_coef * p (log p + H)]
+
         float* g = dout + (size_t)row * c.ld;
         for (int a = lane; a < c.A; a += 32) {
             float p = exp2f((z[a] - mx) * L2E) * ise;
@@ -106,12 +102,6 @@ FTA_EXPORT int fta_ppo_loss(const FtaPpoCfg* c, const float* out, const int* act
     FTA_LAUNCH_RETURN();
 }
 
-// GAE, one thread per env walking T backward inside the kernel (one launch for the whole
-// rollout), time-major [T][B] so each step's loads are coalesced across envs.
-//   mode 0 (same-step): term[t]/trunc[t] flag the transition t -> t+1 as the episode's last.
-//   mode 1 (next-step, CleanRL): done[t] marks obs[t] as the first of a new episode; the mask for
-//          step t is 1 - done[t+1] (next_done for the last step); truncation is not separated.
-// trunc_value[t] (optional) = V(final obs of a truncated episode): truncation bootstraps from it.
 __global__ void k_gae(const float* r, const float* v, const float* last_v, const uint8_t* term, const uint8_t* trunc, const float* trunc_value,
                       const uint8_t* next_done, float* adv, float* ret, int T, int B, float gamma, float lam, int mode) {
     int e = blockIdx.x * blockDim.x + threadIdx.x;

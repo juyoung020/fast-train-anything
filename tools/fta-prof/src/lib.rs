@@ -10,7 +10,6 @@ pub mod instr;
 pub mod ranks;
 pub mod stats;
 pub mod diff;
-pub mod mcp;
 pub mod measure;
 pub mod output;
 pub mod run;
@@ -19,8 +18,6 @@ pub mod steady;
 pub mod techniques;
 pub mod whatif;
 pub mod symbolize;
-pub mod query;
-pub mod otlp;
 pub mod check;
 pub mod disasm;
 

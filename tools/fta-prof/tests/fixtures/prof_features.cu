@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <vector>
+#define FTA_REGIONS
 #include "../../../fta-instr/include/fta_region.cuh"
 #include "../../../fta-instr/include/fta_ops.h"
 #include "../../../fta-instr/include/fta_zone.h"
@@ -24,12 +25,14 @@
 __global__ void work(float* x, int n) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     float v = i < n ? x[i] : 0.f;
+    FTA_REGION_SCOPE(4);
     FTA_REGION_BEGIN(a);
     for (int k = 0; k < 400; k++) v = v * 0.999f + 0.001f;
     FTA_REGION_END_AFTER(a, 0, v);
     FTA_REGION_BEGIN(b);
     for (int k = 0; k < 1200; k++) v = v * 0.999f + 0.002f;
     FTA_REGION_END_AFTER(b, 1, v);
+    FTA_REGION_COMMIT();
     if (i < n) x[i] = v;
 }
 __global__ void tiny(float* x) { if (threadIdx.x == 0) x[0] += 1.0f; }

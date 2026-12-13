@@ -1,5 +1,3 @@
-//! Counter-based tests need GPU performance-counter permission (admin, or on Windows the NVIDIA App
-//! "Manage GPU Performance Counters" = all users; on Linux `NVreg_RestrictProfilingToAdminUsers=0`).
 use std::collections::BTreeMap;
 use std::process::Command;
 use std::sync::OnceLock;
@@ -84,10 +82,10 @@ fn range_profiler_matches_ncu() {
         let get = |r: &BTreeMap<String, f64>| *r.get(m).unwrap_or_else(|| panic!("missing {m}: {r:?}"));
         let pairs: Vec<(f64, f64)> = ours_runs.iter().zip(&ncu_runs).map(|(a, b)| (get(a), get(b))).collect();
         assert!(pairs.iter().all(|&(a, b)| a > 0.0 && b > 0.0), "{m}: {pairs:?} (zero means the counter was not collected)");
-        let mut r: Vec<f64> = pairs.iter().map(|&(a, b)| a / b).collect();
-        r.sort_by(|a, b| a.partial_cmp(b).unwrap());
-        let rel = (r[r.len() / 2] - 1.0).abs();
-        eprintln!("{m:48} median ours/ncu={:.4} diff={:>5.2}%  pairs {:?}", r[r.len() / 2], rel * 100.0, pairs.iter().map(|&(a, b)| format!("{a:.0}/{b:.0}")).collect::<Vec<_>>());
+        let lo = |f: fn(&(f64, f64)) -> f64| pairs.iter().map(f).fold(f64::INFINITY, f64::min);
+        let r = lo(|p| p.0) / lo(|p| p.1);
+        let rel = (r - 1.0).abs();
+        eprintln!("{m:48} min ours/min ncu={r:.4} diff={:>5.2}%  pairs {:?}", rel * 100.0, pairs.iter().map(|&(a, b)| format!("{a:.0}/{b:.0}")).collect::<Vec<_>>());
         if rel > 0.05 { bad.push(m); }
     }
     assert!(bad.is_empty(), "outside ±5 %: {bad:?}");

@@ -13,7 +13,6 @@ pub struct RankStep { pub dur_ns: u64, pub comm_ns: u64, pub compute_ns: u64 }
 #[serde(default)]
 pub struct RankSummary {
     pub rank: u32,
-    pub world_size: Option<u32>,
     pub host: String,
     pub gpu: String,
     pub step_source: String,
@@ -28,7 +27,7 @@ pub fn rank_summary(b: &Bundle) -> RankSummary {
     let comp = union(s.gpu.iter().filter(|e| matches!(e.kind, GpuEventKind::Kernel { .. }) && !is_comm(e)).map(|e| (e.start_ns, e.end_ns)).collect());
     let _ = intersect;
     let steps = b.analysis.steps.ranges.iter().take(5000).map(|&(a, z)| RankStep { dur_ns: z - a, comm_ns: clip_len(&comm, a, z), compute_ns: clip_len(&comp, a, z) }).collect();
-    RankSummary { rank: s.meta.rank.unwrap_or(0), world_size: s.meta.world_size, host: s.meta.host.clone(), gpu: s.meta.gpu_name.clone(), step_source: b.analysis.steps.source.clone(), steps }
+    RankSummary { rank: s.meta.rank.unwrap_or(0), host: s.meta.host.clone(), gpu: s.meta.gpu_name.clone(), step_source: b.analysis.steps.source.clone(), steps }
 }
 
 fn median(v: &mut [f64]) -> f64 { if v.is_empty() { return 0.0; } v.sort_by(|a, b| a.partial_cmp(b).unwrap()); v[v.len() / 2] }

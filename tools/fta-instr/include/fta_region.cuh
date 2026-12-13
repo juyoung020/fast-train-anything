@@ -1,22 +1,3 @@
-// fta_region.cuh — time regions *inside* CUDA kernels with %globaltimer (header-only).
-//
-//   #include "fta_region.cuh"
-//   __global__ void k(...) {
-//       FTA_REGION_BEGIN(load);  ...  FTA_REGION_END(load, 0);
-//       FTA_REGION_BEGIN(math);  ...  FTA_REGION_END(math, 1);
-//   }
-//   host: fta_region_init(); fta_region_name(0, "load"); fta_region_name(1, "math");
-//         ... launches ...; fta_region_flush(stream);   // e.g. once per step
-//
-// Thread (0,0,0) of each sampled block records {t0, t1, region, block, smid} into a device
-// buffer (one atomicAdd per record; full buffer -> counted as dropped). Block sampling:
-// fta_region_init(cap, shift) records blocks whose linear id is a multiple of 2^shift.
-// fta_region_flush appends the records to $FTA_REGION_OUT (set by `fta-prof run`); without it
-// recording is off (capacity 0). The file also carries GPU<->host clock calibrations: a
-// ping-pong through mapped host memory brackets one %globaltimer read between two host clock
-// reads (QueryPerformanceCounter on Windows = the CUPTI clock, CLOCK_MONOTONIC_RAW elsewhere),
-// keeping the tightest of 32 rounds: host = globaltimer + offset +- half-width.
-// Single translation unit per buffer (the device symbols are static).
 #pragma once
 #include <cuda_runtime.h>
 #include <cstdio>
@@ -41,26 +22,37 @@ static __device__ unsigned int fta_region_idx_d;
 static __device__ unsigned int fta_region_mask_d;
 
 __device__ __forceinline__ unsigned long long fta_gt() { unsigned long long t; asm volatile("mov.u64 %0, %%globaltimer;" : "=l"(t) :: "memory"); return t; }
-// timer read that cannot be scheduled before `dep` is computed (end of a register-only region)
 __device__ __forceinline__ unsigned long long fta_gt_after(float dep) { unsigned long long t; asm volatile("{ .reg .f32 d; mov.f32 d, %1; mov.u64 %0, %%globaltimer; }" : "=l"(t) : "f"(dep) : "memory"); return t; }
 __device__ __forceinline__ unsigned int fta_smid() { unsigned int r; asm volatile("mov.u32 %0, %%smid;" : "=r"(r)); return r; }
+__device__ __forceinline__ unsigned int fta_region_block() { return blockIdx.x + gridDim.x * (blockIdx.y + gridDim.y * blockIdx.z); }
+__device__ __forceinline__ bool fta_region_leader() { return !(threadIdx.x | threadIdx.y | threadIdx.z) && !(fta_region_block() & fta_region_mask_d) && fta_region_cap_d; }
 
-__device__ __forceinline__ void fta_region_record_t(unsigned int id, unsigned long long t0, unsigned long long t1) {
-    if (threadIdx.x | threadIdx.y | threadIdx.z) return;
-    unsigned int b = blockIdx.x + gridDim.x * (blockIdx.y + gridDim.y * blockIdx.z);
-    if (b & fta_region_mask_d) return;
-    unsigned int i = atomicAdd(&fta_region_idx_d, 1u);
-    if (i >= fta_region_cap_d) return;
-    fta_region_rec r; r.t0 = t0; r.t1 = t1; r.region = id; r.block = b; r.smid = fta_smid(); r.warp = 0;
-    fta_region_buf_d[i] = r;
+__device__ __forceinline__ void fta_region_put(fta_region_rec* sh, unsigned int& n, unsigned int cap, unsigned int id, unsigned long long t0, unsigned long long t1) {
+    if (!fta_region_leader() || n >= cap) return;
+    fta_region_rec r; r.t0 = t0; r.t1 = t1; r.region = id; r.block = fta_region_block(); r.smid = fta_smid(); r.warp = 0;
+    sh[n++] = r;
 }
-__device__ __forceinline__ void fta_region_record(unsigned int id, unsigned long long t0) { fta_region_record_t(id, t0, fta_gt()); }
-#define FTA_REGION_BEGIN(var) unsigned long long var##_fta_t0 = fta_gt()
-#define FTA_REGION_END(var, id) fta_region_record((id), var##_fta_t0)
-// End a region whose work is register-only: `value` (float) is its result, so the end time is read after it is computed.
-#define FTA_REGION_END_AFTER(var, id, value) fta_region_record_t((id), var##_fta_t0, fta_gt_after(value))
+__device__ __forceinline__ void fta_region_commit(const fta_region_rec* sh, unsigned int n) {
+    if (!fta_region_leader() || !n) return;
+    unsigned int i = atomicAdd(&fta_region_idx_d, n);
+    for (unsigned int k = 0; k < n && i + k < fta_region_cap_d; k++) fta_region_buf_d[i + k] = sh[k];
+}
 
-__global__ void fta_region_cal_kernel(volatile unsigned int* flag, volatile unsigned long long* out, int n) {
+#ifdef FTA_REGIONS
+#define FTA_REGION_SCOPE(cap) __shared__ fta_region_rec fta_region_sh[cap]; unsigned int fta_region_n = 0; const unsigned int fta_region_shcap = (cap)
+#define FTA_REGION_BEGIN(var) unsigned long long var##_fta_t0 = fta_gt()
+#define FTA_REGION_END(var, id) fta_region_put(fta_region_sh, fta_region_n, fta_region_shcap, (id), var##_fta_t0, fta_gt())
+#define FTA_REGION_END_AFTER(var, id, value) fta_region_put(fta_region_sh, fta_region_n, fta_region_shcap, (id), var##_fta_t0, fta_gt_after(value))
+#define FTA_REGION_COMMIT() fta_region_commit(fta_region_sh, fta_region_n)
+#else
+#define FTA_REGION_SCOPE(cap)
+#define FTA_REGION_BEGIN(var)
+#define FTA_REGION_END(var, id)
+#define FTA_REGION_END_AFTER(var, id, value)
+#define FTA_REGION_COMMIT()
+#endif
+
+static __global__ void fta_region_cal_kernel(volatile unsigned int* flag, volatile unsigned long long* out, int n) {
     for (int i = 0; i < n; i++) {
         while (flag[0] != (unsigned int)(i + 1)) {}
         out[i] = fta_gt();
@@ -82,10 +74,11 @@ static unsigned long long fta_host_ns() {
 }
 static void fta_region_frame(unsigned int tag, const void* p, unsigned int len) {
     FILE* f = fta_rs().f; if (!f) return;
-    fwrite(&tag, 4, 1, f); fwrite(&len, 4, 1, f); if (len) fwrite(p, 1, len, f);
+    unsigned char* b = (unsigned char*)malloc((size_t)len + 8); if (!b) return;
+    memcpy(b, &tag, 4); memcpy(b + 4, &len, 4); if (len) memcpy(b + 8, p, len);
+    fwrite(b, 1, (size_t)len + 8, f); fflush(f); free(b);
 }
 
-// Measure host = globaltimer + offset; writes a CAL frame. Returns the half-width (ns) or -1.
 static double fta_region_calibrate(int rounds = 32) {
     unsigned int* hflag = 0; unsigned long long* hout = 0;
     if (cudaHostAlloc((void**)&hflag, 64, cudaHostAllocMapped) != cudaSuccess) return -1;
@@ -102,7 +95,7 @@ static double fta_region_calibrate(int rounds = 32) {
         vf[0] = (unsigned int)(i + 1);
         unsigned long long g = 0, h1 = 0;
         for (;;) { g = vo[i]; h1 = fta_host_ns(); if (g || h1 - h0 > 200000000ull) break; }
-        if (!g) break;  // kernel did not start (e.g. device busy): give up
+        if (!g) break;
         double w = (double)(h1 - h0) / 2.0;
         if (w < best_w) { best_w = w; best_off = ((double)h0 + (double)h1) / 2.0 - (double)g; best_h = (h0 + h1) / 2; }
     }
@@ -116,14 +109,13 @@ static double fta_region_calibrate(int rounds = 32) {
     return best_w;
 }
 
-// capacity: records kept between flushes; shift: record blocks with id % 2^shift == 0.
 static int fta_region_init(unsigned int capacity = 1u << 20, unsigned int shift = 0) {
     fta_region_state& st = fta_rs();
     if (st.ready) return 0;
     const char* path = getenv("FTA_REGION_OUT");
     unsigned int cap = 0;
     if (path && *path) {
-        st.f = fopen(path, "wb");
+        st.f = fopen(path, "ab");
         if (st.f) {
             unsigned char h[16]; memcpy(h, "FTARG001", 8);
 #ifdef _WIN32
@@ -156,7 +148,6 @@ static void fta_region_name(unsigned int id, const char* name) {
     fta_region_frame(1, buf, 4 + n);
 }
 
-// Copy recorded regions to the file and reset the device buffer (synchronizes `stream`).
 static void fta_region_flush(cudaStream_t stream = 0, int calibrate = 0) {
     fta_region_state& st = fta_rs();
     if (!st.f || !st.cap) return;

@@ -419,6 +419,7 @@ impl St {
             .and_then(|b| std::fs::write(&tmp, b).map_err(|e| e.to_string()))
             .and_then(|_| std::fs::rename(&tmp, &self.cfg.out).map_err(|e| e.to_string()));
         if let Err(e) = r { eprintln!("fta-gpu-metrics: cannot write {}: {e}", self.cfg.out.display()); }
+        if complete { let _ = std::thread::Builder::new().name("fta-metrics-exit".into()).spawn(|| std::process::exit(0)); }
     }
 
                     fn finalize(&mut self, ctx_alive: bool) {

@@ -34,12 +34,17 @@ pub fn put(img: &mut [u8], bufs: &[BufDesc], key: &str, t: &Tensor) -> Res<()> {
     let (b, row) = parse_key(bufs, key)?;
     let (start, n, _) = key_span(b, row);
     let w = b.dtype.size();
-    if t.dtype != b.dtype || t.data.len() != n * w {
-        crate::fta_bail!("{key}: tensor {:?} {} bytes, buffer slice needs {:?} {} bytes", t.dtype, t.data.len(), b.dtype, n * w);
+    if t.numel() != n {
+        crate::fta_bail!("{key}: tensor {:?} {:?} has {} elements, buffer slice needs {:?} {n}", t.dtype, t.shape, t.numel(), b.dtype);
     }
+    let data = if t.dtype == b.dtype {
+        t.data.clone()
+    } else {
+        t.f64s().into_iter().map(|v| crate::runner::encode_value(b.dtype, v)).collect::<Res<Vec<_>>>()?.concat()
+    };
     for i in 0..n {
         let p = b.offset + b.phys(start + i) * w;
-        img[p..p + w].copy_from_slice(&t.data[i * w..(i + 1) * w]);
+        img[p..p + w].copy_from_slice(&data[i * w..(i + 1) * w]);
     }
     Ok(())
 }

@@ -1,7 +1,3 @@
-// gemm_lt (A3): cuBLASLt matmul with fused epilogues, row-major semantics
-//   D[M][N] = epi(alpha * A[M][K] . op(B) + bias[N]) + beta * C
-// op(B) = B[K][N] (trans_b = 0) or B[N][K]^T (trans_b = 1). Algorithm chosen once per plan
-// (heuristic top-k, optionally timed), never inside the step; plans may be cached to a file.
 #include "common.cuh"
 #include <cublasLt.h>
 #include <stdio.h>
@@ -21,9 +17,6 @@ FTA_EXPORT size_t fta_lt_version() { return cublasLtGetVersion(); }
 
 static cudaDataType_t ty(int t) { return t == 1 ? CUDA_R_16BF : CUDA_R_32F; }
 
-// types: 0 = f32, 1 = bf16. epi: cublasLtEpilogue_t value. compute: 0 = 32F, 1 = 32F_FAST_TF32.
-// algo_in: optional 64-byte algo to reuse (cache hit); algo_out: chosen algo bytes.
-// time_topk > 0: time that many heuristic candidates on `st` with the given buffers (setup only).
 FTA_EXPORT int fta_lt_plan(void* h, void** out, int M, int N, int K, int trans_b, int ta, int tb, int tc, int td, int epi, int compute, size_t ws_limit,
                            const void* algo_in, void* algo_out, int time_topk, const void* A, const void* B, void* C, void* D, const void* bias, void* ws,
                            void* st) {
@@ -31,7 +24,7 @@ FTA_EXPORT int fta_lt_plan(void* h, void** out, int M, int N, int K, int trans_b
     cublasStatus_t s;
     cublasComputeType_t ct = compute == 1 ? CUBLAS_COMPUTE_32F_FAST_TF32 : CUBLAS_COMPUTE_32F;
     if ((s = cublasLtMatmulDescCreate(&p->desc, ct, CUDA_R_32F))) { delete p; return 1000 + (int)s; }
-    // column-major view: D^T(N x M) = op(B)^T (N x K) . A^T (K x M)
+
     cublasOperation_t opA = trans_b ? CUBLAS_OP_T : CUBLAS_OP_N, opB = CUBLAS_OP_N;
     cublasLtMatmulDescSetAttribute(p->desc, CUBLASLT_MATMUL_DESC_TRANSA, &opA, sizeof(opA));
     cublasLtMatmulDescSetAttribute(p->desc, CUBLASLT_MATMUL_DESC_TRANSB, &opB, sizeof(opB));
@@ -43,7 +36,7 @@ FTA_EXPORT int fta_lt_plan(void* h, void** out, int M, int N, int K, int trans_b
         cublasLtMatmulDescSetAttribute(p->desc, CUBLASLT_MATMUL_DESC_BIAS_DATA_TYPE, &bt, sizeof(bt));
     }
     p->epi = epi;
-    // B row-major [K][N] -> col-major N x K, ld N ; B row-major [N][K] -> col-major K x N, ld K (transposed by opA)
+
     if (trans_b) cublasLtMatrixLayoutCreate(&p->la, ty(tb), K, N, K);
     else cublasLtMatrixLayoutCreate(&p->la, ty(tb), N, K, N);
     cublasLtMatrixLayoutCreate(&p->lb, ty(ta), K, M, K);

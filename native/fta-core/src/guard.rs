@@ -1,4 +1,3 @@
-//! that goes through fta-core panics with the caller's location (debug builds, or any build with
 use std::cell::Cell;
 use std::panic::Location;
 
@@ -28,7 +27,6 @@ thread_local! {
     static IN_STEP: Cell<Counters> = const { Cell::new(Counters { launches: 0, syncs: 0, d2h: 0, d2h_async: 0, h2d: 0, allocs: 0 }) };
 }
 
-/// Whether in-step violations panic (debug builds, or `FTA_GUARD=1`).
 pub fn trapping() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| cfg!(debug_assertions) || std::env::var("FTA_GUARD").map(|v| v == "1").unwrap_or(false))

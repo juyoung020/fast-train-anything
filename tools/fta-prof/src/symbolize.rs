@@ -1,6 +1,3 @@
-//! DWARF `.debug_line` (v2..v5), PE + PDB. PDB function names come from fta-cpu-prof's reader
-//! (`fta_cpu_prof::pdb`, also used by its sampler); PDB *line* tables (C13 `DEBUG_S_LINES` +
-//! `DEBUG_S_FILECHKSMS` + `/names`) are read here. Requests are sorted and deduplicated per module and
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -210,7 +207,7 @@ fn elf_tables(d: &[u8]) -> Result<Tables, String> {
     }
     t.funcs.sort_by(|a, b| (a.section, a.addr).cmp(&(b.section, b.addr)));
     if let Some(li) = secs.iter().position(|s| s.name == ".debug_line") {
-        // relocations against .debug_line: DW_LNE_set_address operand offset -> function section
+
         let mut rel: HashMap<usize, (u32, i64)> = HashMap::new();
         for s in secs.iter().filter(|s| (s.ty == 4 || s.ty == 9) && s.info as usize == li) {
             let ent = if s.ty == 4 { 24 } else { 16 };
@@ -405,7 +402,6 @@ impl<'a> Msf<'a> {
     }
 }
 
-/// C13 line tables of every module stream (DEBUG_S_LINES 0xF2, file checksums 0xF4, `/names`).
 fn pdb_lines(pdb: &[u8], secs: &[u32], t: &mut Tables) -> Option<()> {
     let msf = Msf::open(pdb)?;
     let info = msf.stream(1)?;
@@ -493,7 +489,7 @@ mod tests {
         let cold = t0.elapsed();
         eprintln!("{:?} {cold:?}", r);
         if r[1].line.is_none() {
-            // release test builds without debuginfo carry only public symbols in the PDB: nothing to check
+
             eprintln!("SKIP: {} has no PDB line tables (build with debuginfo)", exe.display());
             return;
         }

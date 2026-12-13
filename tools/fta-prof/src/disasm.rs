@@ -145,15 +145,9 @@ pub fn run(o: &Opts) -> Result<Value, String> {
         for h in &hot { if let Some(c) = &h.cubin { let p = PathBuf::from(c); if p.exists() && !cubins.contains(&p) { cubins.push(p); } } }
         if cubins.is_empty() { return Err("disasm needs a binary/cubin, or --from <deep dir> whose hot PCs name a cubin".into()); }
     }
-    let mut statics: HashMap<String, fta_gpu_static::KernelStatic> = HashMap::new();
     let mut listing = Listing::new();
     let mut arch = 0;
     for c in &cubins {
-        let opt = fta_gpu_static::Options { sass: false, target_sm: sm, ..Default::default() };
-        match fta_gpu_static::analyze_path(c, &opt) {
-            Ok(rep) => { for (n, k) in rep.kernels_for(sm) { statics.entry(n).or_insert_with(|| k.clone()); } }
-            Err(e) => warnings.push(format!("static {}: {e}", c.display())),
-        }
         match listing_of(c, sm) { Ok((a, l)) => { arch = arch.max(a); for (k, v) in l { listing.entry(k).or_insert(v); } } Err(e) => warnings.push(format!("sass {}: {e}", c.display())) }
     }
     let mut hot_listing: HashMap<String, Listing> = HashMap::new();
@@ -168,7 +162,7 @@ pub fn run(o: &Opts) -> Result<Value, String> {
     for f in by_fn.keys() { if !names.contains(f) { names.push(f.clone()); } }
     let mut kernels = vec![];
     let mut unmapped_total = 0;
-    let (mut with_spills, mut flagged) = (0, 0);
+    let mut flagged = 0;
     for f in names {
         let dn = fta_prof_model::demangle::demangle(&f);
         if let Some(r) = &re { if !r.is_match(&f) && !r.is_match(&dn) { continue; } }
@@ -179,15 +173,11 @@ pub fn run(o: &Opts) -> Result<Value, String> {
         unmapped_total += unmapped;
         rows.sort_by(|a, b| b["samples"].as_u64().cmp(&a["samples"].as_u64()));
         rows.truncate(o.top);
-        let st = statics.get(&f);
-        let spills = st.map(|k| k.spill_load_b + k.spill_store_b).unwrap_or(0);
-        if spills > 0 { with_spills += 1; }
         let counts: BTreeMap<&str, usize> = ["fp64", "local", "shared", "global", "barrier"].iter().map(|c| (*c, sites(instrs, c).0)).collect();
-        if spills > 0 || !issues.is_empty() || counts["fp64"] > 0 || counts["local"] > 0 { flagged += 1; }
+        if !issues.is_empty() || counts["fp64"] > 0 || counts["local"] > 0 { flagged += 1; }
         let total: u64 = hs.iter().map(|h| h.samples).sum();
         let mut k = json!({
             "kernel": crate::output::clip(&dn, 200), "function": crate::output::clip(&f, 200), "instructions": instrs.len(), "counts": counts,
-            "static": st.map(|k| json!({"regs": k.regs, "spill_load_b": k.spill_load_b, "spill_store_b": k.spill_store_b, "stack_frame_b": k.stack_frame_b, "smem_static_b": k.smem_static_b, "flags": k.flags})),
             "fp64_sites": sites(instrs, "fp64").1, "local_sites": sites(instrs, "local").1,
             "hot_samples": total, "stall": stall, "issues": issues.iter().map(|(c, (n, s))| json!({"cause": c, "hot_pcs": n, "samples": s})).collect::<Vec<_>>(),
             "hot": rows,
@@ -201,17 +191,16 @@ pub fn run(o: &Opts) -> Result<Value, String> {
     kernels.sort_by(|a, b| b["hot_samples"].as_u64().cmp(&a["hot_samples"].as_u64()));
     Ok(json!({
         "verdict": if flagged > 0 { "bottleneck" } else { "clean" }, "binary": o.path.as_ref().map(|p| p.display().to_string()), "arch": arch,
-        "kernels_total": kernels.len(), "kernels_with_spills": with_spills, "kernels_flagged": flagged,
+        "kernels_total": kernels.len(), "kernels_flagged": flagged,
         "hot_from": o.from.as_ref().map(|p| p.display().to_string()), "hot_pcs": hot.len(), "hot_unmapped": unmapped_total,
         "kernels": kernels, "warnings": warnings,
     }))
 }
 
 pub fn human(v: &Value) -> String {
-    let mut t = format!("{}: {} kernel(s), {} flagged, {} with spills, sm_{}\n", v["verdict"].as_str().unwrap_or(""), v["kernels_total"], v["kernels_flagged"], v["kernels_with_spills"], v["arch"]);
+    let mut t = format!("{}: {} kernel(s), {} flagged, sm_{}\n", v["verdict"].as_str().unwrap_or(""), v["kernels_total"], v["kernels_flagged"], v["arch"]);
     for k in v["kernels"].as_array().into_iter().flatten() {
         t.push_str(&format!("\n{}  ({} instrs, counts {})\n", k["kernel"].as_str().unwrap_or(""), k["instructions"], k["counts"]));
-        if !k["static"].is_null() { t.push_str(&format!("  static {}\n", k["static"])); }
         for i in k["issues"].as_array().into_iter().flatten() { t.push_str(&format!("  issue {} ({} hot pcs, {} samples)\n", i["cause"].as_str().unwrap_or(""), i["hot_pcs"], i["samples"])); }
         for h in k["hot"].as_array().into_iter().flatten() {
             t.push_str(&format!("  {} {:>5.1}% {:<40} {}\n      {}\n", h["pc_offset"].as_str().unwrap_or(""), h["frac"].as_f64().unwrap_or(0.0) * 100.0, h["sass"].as_str().unwrap_or(""), h["source"].as_str().unwrap_or(""), h["why"].as_str().unwrap_or("")));

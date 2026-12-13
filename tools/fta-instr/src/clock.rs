@@ -1,4 +1,3 @@
-//! Session timestamps are *host ns*: on Windows QueryPerformanceCounter scaled to ns (the clock
 #[inline(always)]
 pub fn rdtsc() -> u64 {
     #[cfg(target_arch = "x86_64")]

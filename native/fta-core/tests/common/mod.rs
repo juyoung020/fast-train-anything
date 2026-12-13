@@ -1,6 +1,6 @@
 #![allow(dead_code)]
 use fta_core::stream::{Ctx, Device};
-/// GPU tests run only with FTA_GPU_TESTS=1 (they are also `#[ignore = "gpu"]`).
+
 pub fn gpu() -> Option<Ctx> {
     if std::env::var("FTA_GPU_TESTS").map(|v| v != "1").unwrap_or(true) {
         eprintln!("skip: FTA_GPU_TESTS!=1");

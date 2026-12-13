@@ -58,6 +58,8 @@ pub fn section_metrics(s: Section) -> &'static [&'static str] {
             "smsp__inst_executed.sum",
             "sm__inst_executed.avg.per_cycle_active",
             "smsp__thread_inst_executed_per_inst_executed.ratio",
+            "smsp__sass_branch_targets_threads_divergent.sum",
+            "smsp__sass_branch_targets_threads_uniform.sum",
             "smsp__sass_thread_inst_executed_op_ffma_pred_on.sum",
             "smsp__sass_thread_inst_executed_op_fadd_pred_on.sum",
             "smsp__sass_thread_inst_executed_op_fmul_pred_on.sum",
@@ -111,6 +113,9 @@ pub const DEEP: &[&str] = &[
     "dram__bytes.sum",
     "lts__t_bytes.sum",
     "l1tex__t_bytes.sum",
+    "smsp__thread_inst_executed_per_inst_executed.ratio",
+    "smsp__sass_branch_targets_threads_divergent.sum",
+    "smsp__sass_branch_targets_threads_uniform.sum",
 ];
 
 pub fn full() -> Vec<&'static str> {
@@ -137,6 +142,10 @@ pub fn derive(m: &mut BTreeMap<String, f64>) {
         (_, _, Some(b)) => add.push(("fta__dram_bytes", b)),
         _ => {}
     }
+    if let (Some(d), Some(u)) = (get(m, "smsp__sass_branch_targets_threads_divergent.sum"), get(m, "smsp__sass_branch_targets_threads_uniform.sum")) {
+        if d + u > 0.0 { add.push(("fta__branch_eff_pct", 100.0 * u / (d + u))); }
+    }
+    if let Some(r) = get(m, "smsp__thread_inst_executed_per_inst_executed.ratio") { add.push(("fta__warp_exec_pct", 100.0 * r / 32.0)); }
     let bc: f64 = ["l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_ld.sum", "l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_st.sum"].iter().filter_map(|k| get(m, k)).sum();
     if m.contains_key("l1tex__data_bank_conflicts_pipe_lsu_mem_shared_op_ld.sum") { add.push(("fta__shared_bank_conflicts", bc)); }
     let fl = |k: &str| get(m, k).unwrap_or(0.0);

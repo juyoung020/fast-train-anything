@@ -1,11 +1,8 @@
-// fused_mlp launchers (A3). See fused_mlp.cuh.
 #include "fused_mlp.cuh"
 using namespace nvcuda;
 
-// C[BM x N] (fp32, smem, ldc) = A[BM x K] (bf16 smem row-major, lda) * W^T, W = [N][K] bf16 global.
 FTA_D void mma_rows_xwT(const __nv_bfloat16* A, int lda, const __nv_bfloat16* W, int K, int N, float* C, int ldc) {
-    // each warp owns one 16-column tile for all BM rows: the W fragment is loaded once and reused
-    // for every 16-row tile (register reuse), A comes from smem
+
     constexpr int TM = FTA_MLP_BM / 16;
     int warp = threadIdx.x >> 5;
     for (int tn = warp; tn < N / 16; tn += FTA_MLP_WARPS) {
@@ -27,7 +24,6 @@ FTA_D void mma_rows_xwT(const __nv_bfloat16* A, int lda, const __nv_bfloat16* W,
     }
 }
 
-// forward: x [B][in_dim] fp32 -> out [B][out_dim] fp32 (ld_out). save (optional): bf16 layer inputs.
 __global__ void __launch_bounds__(FTA_MLP_WARPS * 32) k_mlp_fwd(FtaMlpDesc d, const __nv_bfloat16* wq, const float* p32, const float* x, int B,
                                                               const float* nmean, const float* ninv, float* out, int ld_out, __nv_bfloat16* save) {
     extern __shared__ __align__(128) uint8_t sm[];
@@ -35,7 +31,7 @@ __global__ void __launch_bounds__(FTA_MLP_WARPS * 32) k_mlp_fwd(FtaMlpDesc d, co
     __nv_bfloat16* H[2] = {(__nv_bfloat16*)sm, (__nv_bfloat16*)sm + FTA_MLP_BM * ldh};
     float* Z = (float*)(sm + 2 * FTA_MLP_BM * ldh * 2);
     int r0 = blockIdx.x * FTA_MLP_BM;
-    // prologue: normalise + cast, zero padding (fused-preprocess-kernel)
+
     int P0 = d.pdim[0];
     for (int i = threadIdx.x; i < FTA_MLP_BM * P0; i += blockDim.x) {
         int r = i / P0, c = i % P0;
@@ -59,7 +55,7 @@ __global__ void __launch_bounds__(FTA_MLP_WARPS * 32) k_mlp_fwd(FtaMlpDesc d, co
             int r = i / N, c = i % N;
             float z = Z[r * ldz + c] + p32[d.boff[l] + c];
             if (last) {
-                if (r0 + r < B && c < d.out_dim) out[(size_t)(r0 + r) * ld_out + c] = z;  // fp32 head
+                if (r0 + r < B && c < d.out_dim) out[(size_t)(r0 + r) * ld_out + c] = z;
             } else {
                 __nv_bfloat16 h = __float2bfloat16_rn(fta_act(d.act, z));
                 H[cur ^ 1][r * ldh + c] = h;
@@ -71,15 +67,13 @@ __global__ void __launch_bounds__(FTA_MLP_WARPS * 32) k_mlp_fwd(FtaMlpDesc d, co
     }
 }
 
-// backward: dout [B][ld_dout] fp32 (first out_dim columns) -> per-block partials ws[block][param_len]
-// (+ optional dx [B][in_dim] w.r.t. the raw input, through the normalisation).
 __global__ void __launch_bounds__(FTA_MLP_WARPS * 32) k_mlp_bwd(FtaMlpDesc d, const __nv_bfloat16* wq, const __nv_bfloat16* save, const float* dout, int ld_dout,
                                                               int B, float* ws, float* dx, const float* ninv) {
     extern __shared__ __align__(128) uint8_t sm[];
     const int ldh = d.maxw + FTA_MLP_PAD_H, ldz = d.maxw + FTA_MLP_PAD_Z;
-    __nv_bfloat16* G = (__nv_bfloat16*)sm;  // dZ (bf16) [BM][ldh]
-    __nv_bfloat16* Hs = G + FTA_MLP_BM * ldh;  // layer input tile (bf16) [BM][ldh]
-    float* Z = (float*)(sm + 2 * FTA_MLP_BM * ldh * 2);  // dZ fp32 / dH fp32
+    __nv_bfloat16* G = (__nv_bfloat16*)sm;
+    __nv_bfloat16* Hs = G + FTA_MLP_BM * ldh;
+    float* Z = (float*)(sm + 2 * FTA_MLP_BM * ldh * 2);
     int r0 = blockIdx.x * FTA_MLP_BM;
     float* wsb = ws + (size_t)blockIdx.x * d.param_len;
     int warp = threadIdx.x >> 5;
@@ -96,19 +90,19 @@ __global__ void __launch_bounds__(FTA_MLP_WARPS * 32) k_mlp_bwd(FtaMlpDesc d, co
     __syncthreads();
     for (int l = L - 1; l >= 0; --l) {
         int K = d.pdim[l], N = d.pdim[l + 1];
-        // stage layer input H_l (rows beyond B are zero)
+
         for (int i = threadIdx.x; i < FTA_MLP_BM * K; i += blockDim.x) {
             int r = i / K, c = i % K;
             Hs[r * ldh + c] = (r0 + r < B) ? save[d.soff[l] + (size_t)(r0 + r) * K + c] : __float2bfloat16_rn(0.f);
         }
-        // db partial (fp32 dZ, fixed row order)
+
         for (int c = threadIdx.x; c < N; c += blockDim.x) {
             float s = 0.f;
             for (int r = 0; r < FTA_MLP_BM; ++r) s += Z[r * ldz + c];
             wsb[d.boff[l] + c] = s;
         }
         __syncthreads();
-        // dW partial [N][K] = dZ^T (N x BM) . H_l (BM x K)
+
         int tiles = (N / 16) * (K / 16);
         for (int t = warp; t < tiles; t += FTA_MLP_WARPS) {
             int tn = t / (K / 16), tk = t % (K / 16);
@@ -126,7 +120,7 @@ __global__ void __launch_bounds__(FTA_MLP_WARPS * 32) k_mlp_bwd(FtaMlpDesc d, co
         }
         if (l == 0 && !dx) break;
         __syncthreads();
-        // dH [BM][K] = dZ (BM x N) . W_l (N x K)
+
         const __nv_bfloat16* W = wq + d.woff[l];
         constexpr int TM = FTA_MLP_BM / 16;
         for (int tk = warp; tk < K / 16; tk += FTA_MLP_WARPS) {
@@ -154,7 +148,7 @@ __global__ void __launch_bounds__(FTA_MLP_WARPS * 32) k_mlp_bwd(FtaMlpDesc d, co
             }
             break;
         }
-        // dZ_{l-1} = dH * act'(H_l), H_l = post-activation of layer l-1
+
         for (int i = threadIdx.x; i < FTA_MLP_BM * K; i += blockDim.x) {
             int r = i / K, c = i % K;
             float g = Z[r * ldz + c] * fta_dact(d.act, __bfloat162float(Hs[r * ldh + c]));
@@ -165,7 +159,6 @@ __global__ void __launch_bounds__(FTA_MLP_WARPS * 32) k_mlp_bwd(FtaMlpDesc d, co
     }
 }
 
-// grad[p] += sum_b ws[b][p], b in order (deterministic, batch-size independent order per block).
 __global__ void k_colsum(const float* ws, int nb, int len, float* grad) {
     int p = blockIdx.x * blockDim.x + threadIdx.x;
     if (p >= len) return;
@@ -174,7 +167,6 @@ __global__ void k_colsum(const float* ws, int nb, int len, float* grad) {
     grad[p] += s;
 }
 
-// opt in to the dynamic smem this shape needs (host-side attribute, capture-safe), once per size
 static void fta_mlp_smem_optin(int smem) {
     static int done = 48 * 1024;
     if (smem > done) {

@@ -93,8 +93,24 @@ impl Slots for Program {
     fn inits(&self) -> &[(&'static str, f64)] {
         fta_gen::INITS
     }
+    fn metrics(&self) -> Vec<(&'static str, &'static str, Option<&'static str>)> {
+        fta_gen::L3_BUFFERS
+            .iter()
+            .map(|(n, b, c)| {
+                let name = match *n {
+                    "ep_return" => "episodic_return",
+                    "ep_len" => "episodic_length",
+                    other => other,
+                };
+                (name, *b, *c)
+            })
+            .collect()
+    }
     fn set_step_ctl(&self, ptr: u64) {
         self.ctl.store(ptr, std::sync::atomic::Ordering::Relaxed);
+    }
+    fn region(&self, flush: bool) {
+        slots_gen::region(flush);
     }
         fn l2_outputs(&self, k: usize) -> Vec<(String, String)> {
         let name = fta_gen::KERNELS[k].name;

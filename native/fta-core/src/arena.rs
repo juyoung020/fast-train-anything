@@ -186,7 +186,7 @@ impl Arena {
             self.plan()
         }
     }
-    /// Hash of (base, offsets): a captured graph stores it and debug launches assert it unchanged.
+
     pub fn census(&self) -> u64 {
         let mut h: u64 = 0xcbf29ce484222325 ^ self.base;
         for e in &self.entries {
