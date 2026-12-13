@@ -6,6 +6,20 @@
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-13
+
+### Added
+- 계약 검사: 난수를 쓰고 한 스텝에 여러 번 실행되는 커널은 첫 실행 말고 다른 실행 시점의 L1 케이스도 있어야 함 (카트폴 실증에서 gather 버그가 첫 실행 테스트에 숨었던 문제)
+- 학습 로그에 스텝별 `wall_s` 열
+
+### Changed
+- `tfa go` 기본값: 정확도 수리 0 → 3회, 속도 수리 1 → 3회 (실증에서 속도 개선판이 검증 실패 한 번에 바로 버려지던 문제)
+- L4 시간은 프로그램이 보고한 학습 시간만 사용 (첫 실행의 빌드 시간 제외)
+- 작업자 지시: 보조 함수는 `static __device__`에 모듈 이름으로 시작 (실증의 `dmul` 이름 충돌)
+
+### Fixed
+- `spec.yaml`을 다시 쓸 때 하네스가 모르는 절(계획 에이전트의 `computation:` 답변)이 지워지던 문제
+
 ## [0.9.0] - 2026-12-13
 
 ### Added
@@ -225,7 +239,8 @@
 - 정확성 검사 테스트가 라이브러리 빌드 여부에 따라 흔들리던 문제.
 - 훅 테스트가 임시 폴더에 남은 `.tfa`에 영향받던 문제.
 
-[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/juyoung020/fast-train-anything/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/juyoung020/fast-train-anything/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/juyoung020/fast-train-anything/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/juyoung020/fast-train-anything/compare/v0.6.0...v0.7.0

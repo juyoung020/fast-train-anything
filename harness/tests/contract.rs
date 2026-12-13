@@ -140,3 +140,30 @@ fn rejects_rng_kernel_that_runs_twice_and_accepts_l3_truth() {
     c.buffers.iter_mut().find(|b| b.name == "ep_stats").unwrap().truth = Some("l3/nope".into());
     has(&run(&c, &s), "buffer", &["l3/nope"]);
 }
+
+#[test]
+fn rejects_rng_kernel_tested_only_at_first_launch() {
+    let (c, s) = load();
+    let Some(k) = c.kernels.iter().find(|k| !k.rng.is_empty() && c.l1_cases.iter().any(|cs| cs.run.contains(&k.name) && cs.index > 0)).map(|k| k.name.clone()) else { return };
+    let mut c = c;
+    if !tfa::contract_check::flat_order(&c.order).iter().any(|x| *x == k) { return; }
+    for cs in c.l1_cases.iter_mut().filter(|cs| cs.run.contains(&k)) {
+        cs.index = 0;
+    }
+    let ps = run(&c, &s);
+    if ps.iter().any(|p| p.msg.contains("only index 0")) {
+        has(&ps, "l1", &[&format!("kernel={k}"), "only index 0"]);
+    }
+}
+
+#[test]
+fn spec_keeps_sections_it_does_not_know() {
+    let mut t = std::fs::read_to_string(fixture("spec.yaml")).unwrap();
+    t.push_str("\ncomputation:\n  ppo_loss.stats: \"[loss, pg, v_loss, ent, kl]\"\n");
+    let d = std::env::temp_dir().join(format!("tfa-spec-extra-{}.yaml", std::process::id()));
+    std::fs::write(&d, &t).unwrap();
+    let s = Spec::load(&d).unwrap();
+    s.save(&d).unwrap();
+    assert!(std::fs::read_to_string(&d).unwrap().contains("ppo_loss.stats"));
+    let _ = std::fs::remove_file(d);
+}

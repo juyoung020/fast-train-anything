@@ -423,8 +423,9 @@ impl AsyncLog {
                 });
                 if let Some(f) = file.as_mut() {
                     use std::io::Write;
-                    let _ = writeln!(f, "step,{}", names.join(","));
+                    let _ = writeln!(f, "step,wall_s,{}", names.join(","));
                 }
+                let t0 = std::time::Instant::now();
                 while let Ok(m) = rx.recv() {
                     match m {
                         Msg::Slot(k, step) => {
@@ -433,7 +434,7 @@ impl AsyncLog {
                             let v: Vec<f32> = from_bytes(b);
                             if let Some(f) = file.as_mut() {
                                 use std::io::Write;
-                                let _ = writeln!(f, "{step},{}", row(&layout, &v).join(","));
+                                let _ = writeln!(f, "{step},{:.6},{}", t0.elapsed().as_secs_f64(), row(&layout, &v).join(","));
                             }
                             *l2.lock().unwrap() = v;
                             i2.lock().unwrap()[k] = false;

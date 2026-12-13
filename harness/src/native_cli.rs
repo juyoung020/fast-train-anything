@@ -373,11 +373,11 @@ pub struct GoNativeArgs {
     pub agents: String,
     #[arg(long, default_value_t = 10)]
     pub max_parallel: usize,
-    #[arg(help = "correctness repair rounds for build and verify failures, counted apart from --speed-repairs. 0 (default) = one compile-fix pass on build errors, no verify repair")]
-    #[arg(long, default_value_t = 0)]
+    #[arg(help = "correctness repair rounds for build and verify failures, counted apart from --speed-repairs")]
+    #[arg(long, default_value_t = 3)]
     pub max_repairs: usize,
     #[arg(help = "speed repair rounds after a verified, measured build (audit/gap/judge items), counted apart from --max-repairs. 0 = measure once for the report")]
-    #[arg(long, default_value_t = 1)]
+    #[arg(long, default_value_t = 3)]
     pub speed_repairs: usize,
 }
 

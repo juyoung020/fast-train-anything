@@ -367,6 +367,24 @@ pub fn check(c: &Contract, spec: Option<&Spec>, vocab: &Vocab, techniques: &BTre
             }
         }
     }
+    fn repeated(c: &Contract, steps: &[Step], times: f64, out: &mut BTreeMap<String, f64>) {
+        for x in steps {
+            match x {
+                Step::Kernel(k) => {
+                    *out.entry(k.clone()).or_default() += times;
+                }
+                Step::Repeat(r) => repeated(c, &r.body, times * c.eval(&r.repeat).unwrap_or(1.0), out),
+            }
+        }
+    }
+    let mut runs = BTreeMap::new();
+    repeated(c, &c.order, 1.0, &mut runs);
+    for (k, n) in runs.iter().filter(|(k, n)| **n > 1.0 && c.kernel(k).is_some_and(|kd| !kd.rng.is_empty())) {
+        let cases: Vec<&crate::contract_types::L1Case> = c.l1_cases.iter().filter(|cs| cs.run.contains(k)).collect();
+        if !cases.is_empty() && cases.iter().all(|cs| cs.index == 0) {
+            out.push(p("l1", format!("kernel={k} runs {n} times per step but its L1 cases cover only index 0 ({})", cases.iter().map(|cs| cs.name.as_str()).collect::<Vec<_>>().join(", ")), "add a case at a later launch index: each launch consumes its own RNG records"));
+        }
+    }
     if let Some(s) = spec {
         for b in &c.buffers {
             if let Some(t) = &b.truth {

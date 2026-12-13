@@ -134,6 +134,13 @@ l1_cases:
     rng_calls: {sample_action.random: 0}
     inputs: {params: policy_forward/in/params@0, "obs_buf[0]": policy_forward/in/obs@0}
     expect: {"val_buf[0]": policy_forward/out/1@0, "act_buf[0]": sample_action/out/0@0, "logp_buf[0]": sample_action/out/1@0}
+  - name: policy_fwd_t1
+    module: policy
+    run: [policy_fwd]
+    index: 1
+    rng_calls: {sample_action.random: 1}
+    inputs: {params: policy_forward/in/params@1, "obs_buf[1]": policy_forward/in/obs@1}
+    expect: {"val_buf[1]": policy_forward/out/1@1, "act_buf[1]": sample_action/out/0@1, "logp_buf[1]": sample_action/out/1@1}
   - name: sim_step_t0
     module: sim
     run: [sim_step]

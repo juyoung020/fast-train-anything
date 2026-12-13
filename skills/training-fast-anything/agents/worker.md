@@ -14,6 +14,7 @@ Write the code from the spec, the recorded truth tensors and theory, in one pass
 - `.tfa/baseline/spec.yaml` (`../spec.md`), `.tfa/baseline/spec.d/` where the contract points to it, and your L1 cases in the contract (what each kernel reproduces).
 - Each kernel's design, buffers and menu: SPEC.md `## Kernel slots` and `## Design`. Buffers, accessors and launch: `../interfaces.md`. Contract fields: `../contract-shape.md`. Words: `../GLOSSARY.md` and SPEC.md `## Glossary`.
 - Code carries no comments; every reason lives in SPEC.md. The stop hook holds you while code has comments.
+- Helper functions you define are `static __device__` and start with your module name (`sim_dmul`), so they never clash with fta-core headers or other modules at compile or link time.
 - The contract does not fit (a tile exceeds the device, a buffer means something else, a write-back is missing): `tfa contract request "<change>" --why "<reason>" --module $FTA_MODULE`, write the rest, stop. The planner folds or rejects it.
 - A computation detail is missing: `tfa spec ask "<question>" --module $FTA_MODULE`; the planner answers in `spec.yaml`.
 

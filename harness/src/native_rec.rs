@@ -1464,6 +1464,7 @@ pub fn run(env: &Env, a: &BaselineArgs) -> Res<Outcome> {
         hyperparameters: hp,
         network: None,
         invariants,
+        extra: Default::default(),
     };
     spec.save(&out.join("spec.yaml"))?;
     let needs: BTreeMap<String, Vec<String>> = sel.steps.iter().map(|&i| &bin.fns[i]).filter(|f| !f.needs.is_empty()).map(|f| (f.name.clone(), f.needs.clone())).collect();

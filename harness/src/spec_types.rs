@@ -67,6 +67,8 @@ pub struct Spec {
         pub hyperparameters: BTreeMap<String, serde_yaml::Value>,
         pub network: Option<serde_yaml::Value>,
     pub invariants: Vec<Invariant>,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, serde_yaml::Value>,
 }
 
 impl Spec {

@@ -120,6 +120,11 @@ struct RunOut {
     wall: f64,
 }
 
+fn reported_train_s(stdout: &str) -> Option<f64> {
+    let re = regex::Regex::new(r"fta-train: .* in ([0-9.]+) ms").ok()?;
+    re.captures(stdout).and_then(|c| c[1].parse::<f64>().ok()).map(|ms| ms / 1e3)
+}
+
 fn run_one(env: &Env, cmd: &str, log: &Path, low: bool, extra_env: &[(String, String)], metric: &str) -> Res<RunOut> {
     if let Some(d) = log.parent() {
         std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
@@ -135,11 +140,12 @@ fn run_one(env: &Env, cmd: &str, log: &Path, low: bool, extra_env: &[(String, St
     }
     let t0 = Instant::now();
     let o = c.output().map_err(|e| format!("cannot start `{cmd}`: {e}"))?;
-    let wall = t0.elapsed().as_secs_f64();
+    let stdout = String::from_utf8_lossy(&o.stdout).to_string();
+    let wall = reported_train_s(&stdout).unwrap_or_else(|| t0.elapsed().as_secs_f64());
     if !o.status.success() {
         return Err(format!("`{cmd}` failed ({:?}): {}", o.status.code(), crate::util::clip(String::from_utf8_lossy(&o.stderr).trim(), 300)));
     }
-    let text = std::fs::read_to_string(log).unwrap_or_else(|_| String::from_utf8_lossy(&o.stdout).to_string());
+    let text = std::fs::read_to_string(log).unwrap_or(stdout);
     let rows = parse_log(&text, metric);
     if rows.is_empty() {
         return Err(format!("no `{metric}` values in the log of `{cmd}` ({})", log.display()));
