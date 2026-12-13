@@ -155,6 +155,9 @@ pub fn run(env: &Env, a: &NativeReportArgs) -> Res<Outcome> {
 
     let wrote_back = write_back(env, &en, &sol_raw).unwrap_or(false);
     let artifacts: Vec<String> = kernels_svg(env, &sol_raw).into_iter().collect();
+    let gap_path = env.path(".tfa/gap.json");
+    let calibration = if en.is_some() && gap_path.exists() { crate::calib::record_project(&env.project, &gap_path).ok() } else { None };
+    let judge = if gap_path.exists() { std::fs::read_to_string(env.path(crate::judge::JUDGE_OUT)).ok().and_then(|t| serde_json::from_str::<J>(&t).ok()) } else { None };
 
     let m = |x: &Option<Meas>| x.as_ref().map(|m| json!({"env_steps_per_s": m.env_steps_per_s, "step_us": m.step_us, "confidence": m.confidence}));
     let data = json!({
@@ -164,6 +167,7 @@ pub fn run(env: &Env, a: &NativeReportArgs) -> Res<Outcome> {
         "l4": l4.as_ref().map(|t| t.verdict.clone()),
         "oracle_pass": oracle_pass, "open_change_requests": open_cr.iter().map(|r| r.0.clone()).collect::<Vec<_>>(),
         "spec_measurements_written": wrote_back, "artifacts": artifacts,
+        "calibration": calibration, "judge": judge,
         "report": out.display().to_string(),
     });
     crate::result_types::save(&env.path(paths::REPORT_JSON), &data)?;

@@ -174,6 +174,17 @@ pub struct ContractCheckArgs {
 }
 
 #[derive(Args, Debug, Clone)]
+#[command(about = "`tfa native resources`")]
+pub struct NativeResourcesArgs {
+    #[arg(help = "parse this saved `nvcc -Xptxas -v` output instead of compiling native/**/*.cu")]
+    #[arg(long)]
+    pub log: Option<PathBuf>,
+    #[arg(help = "compute capability, e.g. 89 (default: device.sm of .tfa/sol.json, else native)")]
+    #[arg(long)]
+    pub sm: Option<u32>,
+}
+
+#[derive(Args, Debug, Clone)]
 #[command(about = "`tfa native new`")]
 pub struct NativeNewArgs {
     #[arg(long, default_value = paths::SPEC)]

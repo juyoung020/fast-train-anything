@@ -9,6 +9,7 @@ pub mod range;
 pub mod sass;
 pub mod sets;
 pub mod sol;
+pub mod stage;
 
 pub use host::{estimate_passes, list_metrics, supported_chips, validate_metrics, MetricType};
 pub use sol::{peak_for, peak_table, sol, DevicePeak};

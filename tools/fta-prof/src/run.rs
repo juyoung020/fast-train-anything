@@ -258,6 +258,7 @@ pub fn run(o: &Opts) -> Result<Bundle, String> {
                         picks.len(), d.passes, d.range_ms, d.out.sass_ms, d.pc_ms, d.pc_samples, d.wall_s));
                     let hot = std::mem::take(&mut d.out.hot);
                     let lines = std::mem::take(&mut d.out.hot_lines);
+                    let stage = std::mem::take(&mut d.out.stage_share);
                     info.notes.extend(d.out.errors.iter().map(|e| format!("deep: {e}")));
                     for k2 in d.out.kernels.into_iter().filter(|k| !k.metrics.is_empty() || !k.stall.is_empty()) {
                         match s.kernels.iter_mut().find(|k| k.name == k2.name) {
@@ -267,6 +268,7 @@ pub fn run(o: &Opts) -> Result<Bundle, String> {
                     }
                     hot_findings(&mut s, &hot);
                     hot_line_findings(&mut s, &lines);
+                    stage_share_findings(&mut s, &stage);
                 }
                 Err(e) => info.notes.push(format!("deep: {e}")),
             }
@@ -404,6 +406,24 @@ fn hot_line_findings(s: &mut Session, lines: &[fta_gpu_metrics::deep::HotLine]) 
             action: "this source line is where the kernel spends its time; fix the stall reason shown (per-PC detail: hot-instruction findings)".into(),
             ..Default::default()
         });
+    }
+}
+
+pub fn stage_share_findings(s: &mut Session, stage: &std::collections::BTreeMap<String, Vec<fta_gpu_metrics::stage::StageEntry>>) {
+    let gpu_ns: f64 = s.kernels.iter().map(|k| k.total_ns as f64).sum::<f64>().max(1.0);
+    for (kernel, entries) in stage {
+        let share = s.kernels.iter().find(|k| &k.name == kernel).map(|k| k.total_ns as f64 / gpu_ns).unwrap_or(0.0);
+        for e in entries.iter().filter(|e| e.pct >= 1.0) {
+            s.findings.push(fta_prof_model::Finding {
+                id: "stage-share".into(),
+                severity: share * e.pct / 100.0,
+                where_: format!("{kernel} @ {} / {}", e.file, e.function),
+                evidence: format!("{:.1} % of kernel {kernel} is in file {} / function {} ({} PC samples)", e.pct, e.file, e.function, e.samples),
+                confidence: 0.7,
+                action: if e.function == "?" { "no enclosing function found (build with -lineinfo and keep the source readable at its compiled path)".into() } else { "this stage's share of the fused kernel; attack the largest stage first".into() },
+                ..Default::default()
+            });
+        }
     }
 }
 
@@ -596,3 +616,73 @@ fn no_inherit_std_handles() {
 }
 #[cfg(not(windows))]
 fn no_inherit_std_handles() {}
+
+#[cfg(test)]
+mod stage_tests {
+    use fta_gpu_metrics::stage::{enclosing, function_ranges, rollup};
+
+    const SRC: &str = "#include <x.h>\n\
+template <int N>\n\
+__device__ __forceinline__ float integrate(const float* x)\n\
+{\n\
+    float a = x[0];\n\
+    if (a > 0) { a += 1; }\n\
+    return a;\n\
+}\n\
+__device__ float contact(float v) {\n\
+    for (int i = 0; i < 4; ++i) { v *= 2; }\n\
+    return v;\n\
+}\n\
+__global__ void __launch_bounds__(256) step(float* x) {\n\
+    x[0] = integrate<3>(x) + contact(x[1]);\n\
+}\n";
+
+    #[test]
+    fn line_table_gives_enclosing_functions() {
+        let r = function_ranges(SRC);
+        let names: Vec<_> = r.iter().map(|f| (f.name.as_str(), f.first, f.last)).collect();
+        assert_eq!(names, vec![("integrate", 2, 8), ("contact", 9, 12), ("step", 13, 15)]);
+        assert_eq!(enclosing(&r, 6), Some("integrate"));
+        assert_eq!(enclosing(&r, 10), Some("contact"));
+        assert_eq!(enclosing(&r, 14), Some("step"));
+        assert_eq!(enclosing(&r, 1), None);
+    }
+
+    #[test]
+    fn stage_share_rollup_math() {
+        let ranges = function_ranges(SRC);
+        let samples = vec![
+            ("/k/phys.cu:5".to_string(), 30u64),
+            ("/k/phys.cu:6".to_string(), 20),
+            ("/k/phys.cu:10".to_string(), 25),
+            ("/k/phys.cu:14".to_string(), 5),
+            ("/k/phys.cu:1".to_string(), 4),
+            ("/k/other.cuh:7".to_string(), 6),
+            ("?".to_string(), 10),
+        ];
+        let out = rollup(&samples, 100, |f, l| if f == "/k/phys.cu" { enclosing(&ranges, l).map(String::from) } else { None });
+        let got: Vec<_> = out.iter().map(|e| (e.file.as_str(), e.function.as_str(), e.samples)).collect();
+        assert_eq!(got, vec![
+            ("/k/phys.cu", "integrate", 50),
+            ("/k/phys.cu", "contact", 25),
+            ("?", "?", 10),
+            ("/k/other.cuh", "?", 6),
+            ("/k/phys.cu", "step", 5),
+            ("/k/phys.cu", "?", 4),
+        ]);
+        let pct: Vec<f64> = out.iter().map(|e| e.pct).collect();
+        assert_eq!(pct, vec![50.0, 25.0, 10.0, 6.0, 5.0, 4.0]);
+        assert!((pct.iter().sum::<f64>() - 100.0).abs() < 1e-9);
+        assert!(pct.windows(2).all(|w| w[0] >= w[1]));
+
+        let mut s = fta_prof_model::Session::default();
+        s.kernels.push(fta_prof_model::KernelStat { name: "step".into(), total_ns: 1000, calls: 1, ..Default::default() });
+        let mut m = std::collections::BTreeMap::new();
+        m.insert("step".to_string(), out);
+        super::stage_share_findings(&mut s, &m);
+        assert_eq!(s.findings.len(), 6);
+        assert_eq!(s.findings[0].id, "stage-share");
+        assert!(s.findings[0].evidence.starts_with("50.0 % of kernel step is in file /k/phys.cu / function integrate"));
+        assert!((s.findings[0].severity - 0.5).abs() < 1e-9);
+    }
+}

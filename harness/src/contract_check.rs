@@ -453,6 +453,20 @@ pub fn resources(c: &Contract, sm: u32) -> Vec<Problem> {
     out
 }
 
+pub fn measured_resources(c: &Contract, measured: &BTreeMap<String, crate::ptxas::KernelRes>) -> Vec<Problem> {
+    let mut out = vec![];
+    for k in &c.kernels {
+        let (Some(r), Some(m)) = (&k.resources, measured.get(&k.name)) else { continue };
+        if let Some(x) = r.regs_per_thread.filter(|x| *x != m.regs) {
+            out.push(p("resources-measured", format!("kernel={} declares {x} registers per thread, ptxas uses {}", k.name, m.regs), "set resources.regs_per_thread to the ptxas figure or change the kernel (launch_bounds, smaller tile)"));
+        }
+        if let Some(s) = r.smem_bytes.filter(|s| *s != m.smem_bytes as u64 && m.smem_bytes > 0) {
+            out.push(p("resources-measured", format!("kernel={} declares {s} B shared memory per block, ptxas reports {} B static", k.name, m.smem_bytes), "set resources.smem_bytes to the measured figure or change the tile"));
+        }
+    }
+    out
+}
+
 pub fn open_requests(project: &Path) -> Vec<(String, String)> {
     crate::glossary::change_requests(&std::fs::read_to_string(project.join(paths::SPEC_DOC)).unwrap_or_default())
         .into_iter().filter(|r| r.status == "open").map(|r| (r.id, r.text)).collect()
@@ -462,6 +476,9 @@ pub fn project_checks(c: &Contract, project: &Path, root: &Path, cpath: &Path) -
     let sol: serde_json::Value = std::fs::read_to_string(project.join(paths::SOL)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
     let sm = sol["device"]["sm"].as_u64().unwrap_or(0) as u32;
     let mut out = resources(c, sm);
+    if let Some(m) = crate::ptxas::load(project) {
+        out.extend(measured_resources(c, &m));
+    }
     for u in &c.unknowns {
         if let Some(m) = u.measured_at.as_deref().filter(|m| !m.trim().is_empty()) {
             let file = m.split('#').next().unwrap_or(m).trim();
@@ -634,5 +651,24 @@ mod tests {
         assert!(o("sim/*.cu", "sim/a.*"));
         assert!(o("**/*.cu", "obs/x.cu"));
         assert!(!o("sim/*", "sim/a/b"));
+    }
+    #[test]
+    fn measured_resources_mismatch() {
+        let c = crate::contract_types::Contract::parse(r#"
+dims: {n: 4096}
+buffers:
+  - {name: x, shape: [n], dtype: f32, layout: soa, owner_module: sim, lifetime: persistent}
+kernels:
+  - {name: a, module: sim, slot: s, reads: [x], writes: [x], launch: {over: [n], block: 256}, resources: {regs_per_thread: 32, smem_bytes: 4096}}
+  - {name: b, module: sim, slot: s, reads: [x], writes: [x], launch: {over: [n]}, resources: {regs_per_thread: 40, smem_bytes: 8192}}
+order: [a, b]
+modules: {sim: {dir: sim, owns_files: ["sim/**"]}}
+"#).unwrap();
+        let mut m = std::collections::BTreeMap::new();
+        m.insert("a".to_string(), crate::ptxas::KernelRes { regs: 32, smem_bytes: 4096, ..Default::default() });
+        m.insert("b".to_string(), crate::ptxas::KernelRes { regs: 48, smem_bytes: 1024, ..Default::default() });
+        let probs = super::measured_resources(&c, &m);
+        assert_eq!(probs.len(), 2);
+        assert!(probs.iter().all(|p| p.rule == "resources-measured" && p.msg.contains("kernel=b")));
     }
 }

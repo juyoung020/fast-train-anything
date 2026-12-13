@@ -64,6 +64,7 @@ pub struct DeepOut {
     pub sass_ms: f64,
         pub hot: Vec<HotPc>,
     pub hot_lines: Vec<HotLine>,
+    pub stage_share: BTreeMap<String, Vec<crate::stage::StageEntry>>,
         pub complete: bool,
 }
 
@@ -325,7 +326,7 @@ impl St {
         }
         for (n, m) in &self.launch { entry(&mut ks, n).metrics.extend(m.iter().map(|(k, v)| (k.clone(), *v))); }
         let hot = agg.map(|a| self.hot_pcs(a)).unwrap_or_default();
-        let hot_lines = agg.map(|a| self.hot_lines(a)).unwrap_or_default();
+        let (hot_lines, stage_share) = agg.map(|a| self.hot_lines(a)).unwrap_or_default();
         if let Some(peak) = self.dev.as_ref().and_then(|d| sol::peak_for(&d.name)) {
             for k in ks.iter_mut() {
                 let (Some(&t), Some(&b)) = (k.metrics.get("gpu__time_duration.sum"), k.metrics.get("fta__dram_bytes")) else { continue };
@@ -343,7 +344,7 @@ impl St {
             pc_ms: self.pc_t0.map(|t| t.elapsed().min(self.cfg.pc).as_secs_f64() * 1e3).unwrap_or(0.0),
             pc_samples, wall_ms: self.t0.elapsed().as_secs_f64() * 1e3, complete,
             sass_ms: match (self.sass_t0, self.sass_end) { (Some(a), Some(b)) => b.duration_since(a).as_secs_f64() * 1e3, _ => 0.0 },
-            hot, hot_lines,
+            hot, hot_lines, stage_share,
         }
     }
 
@@ -372,7 +373,9 @@ impl St {
         out
     }
 
-    fn hot_lines(&self, a: &PcAgg) -> Vec<HotLine> {
+    fn hot_lines(&self, a: &PcAgg) -> (Vec<HotLine>, BTreeMap<String, Vec<crate::stage::StageEntry>>) {
+        let mut srcs = crate::stage::SourceCache::default();
+        let mut stage = BTreeMap::new();
         let cubins = match CUBINS.lock() { Ok(g) => g, Err(p) => p.into_inner() };
         let mut by_crc: HashMap<u64, Option<usize>> = HashMap::new();
         let mut out = Vec::new();
@@ -391,6 +394,8 @@ impl St {
                 e.pcs += 1;
                 for (r, c) in h { *e.stall.entry(r).or_insert(0) += c; }
             }
+            let per: Vec<(String, u64)> = lines.values().map(|l| (l.source.clone(), l.samples)).collect();
+            stage.insert(kernel.clone(), crate::stage::rollup(&per, total, |f, l| srcs.function_at(f, l)));
             let mut v: Vec<HotLine> = lines.into_values().collect();
             v.sort_by(|x, y| y.samples.cmp(&x.samples).then(x.source.cmp(&y.source)));
             if v.len() > self.cfg.lines {
@@ -402,7 +407,7 @@ impl St {
             for l in &mut v { l.frac = l.samples as f64 / total as f64; }
             out.extend(v);
         }
-        out
+        (out, stage)
     }
 
     fn write(&mut self, complete: bool) {

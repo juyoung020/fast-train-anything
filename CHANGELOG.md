@@ -6,6 +6,21 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-13
+
+### Added
+- `tfa judge`: 끝 측정에서 다음 수를 정하는 판정 상태 기계(재설계·수리·설계자 반환·비용 모델 고치기·진단·멈춤, 규칙 a~f). 판정마다 `.tfa/candidates.jsonl` 에 기록하고, 네이티브 흐름이 이 판정으로 갈래를 탐.
+- `tfa calib show` 와 GPU별 보정 기억: 칸 종류마다 실측/예측 비율을 기억해 다음 프로젝트의 `tfa sol` 예측을 보정.
+- `tfa native resources`: `-Xptxas -v` 로 커널별 레지스터·스택·스필·공유 메모리를 `.tfa/native/resources.json` 에 기록(빌드마다 자동). `tfa contract check` 가 선언과 다르면 실패.
+- `tfa sol`: 커널별 웨이브 수·꼬리 비율·SM당 블록·로컬 메모리 작업 집합과 L2 왕복 하한·스트림 간 동시 실행 여부.
+- `fta-prof` 깊은 측정의 `stage_share`: 묶인 커널 안에서 파일·함수별 시간 비율.
+
+### Changed
+- gap 분류에 텐서 파이프 사용률(`tensor_pct`) 추가.
+- `tfa onto search`: 정확 조회 → EmbeddingGemma 2 벡터만. BM25 대체 경로 삭제.
+- README 새로 씀, 온톨로지 빈 영역은 `docs/ONTOLOGY_GAPS.md`.
+- 스펙에 CR-19(커널 변형), CR-20(출력보다 시스템 먼저), CR-21(프로젝트 원장) 추가, 용어집 핵심 철학 12~14, 용어 Variant·Ledger.
+
 ## [0.4.1] - 2026-12-13
 
 ### Changed
@@ -121,7 +136,8 @@
 - 정확성 검사 테스트가 라이브러리 빌드 여부에 따라 흔들리던 문제.
 - 훅 테스트가 임시 폴더에 남은 `.tfa`에 영향받던 문제.
 
-[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/juyoung020/fast-train-anything/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/juyoung020/fast-train-anything/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/juyoung020/fast-train-anything/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/juyoung020/fast-train-anything/releases/tag/v0.3.0

@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 pub const LAUNCH_US: f64 = 2.0;
 pub const STAGE_US: f64 = 0.1;
 pub const BLOCK_STAGE_US: f64 = 0.03;
+pub const L2_OVER_DRAM: f64 = 2.5;
 
 
 pub fn cache_dir() -> std::path::PathBuf {
@@ -92,6 +93,133 @@ const PEAKS: &[(&str, f64, f64, f64, u32)] = &[
     ("H200", 4800.0, 66.9, 989.0, 90),
     ("B200", 8000.0, 80.0, 2250.0, 100),
 ];
+
+const SMS: &[(&str, u32)] = &[
+    ("RTX 5090", 170), ("RTX 5080", 84), ("RTX 5070 Ti", 70), ("RTX 5070", 48), ("RTX 4090", 128), ("RTX 4080", 76),
+    ("RTX 3090", 82), ("L40S", 142), ("A100", 108), ("H100", 132), ("H200", 132), ("B200", 148),
+];
+
+pub fn sm_count(name: &str) -> Option<u32> {
+    let n = name.to_lowercase();
+    SMS.iter().filter(|p| n.contains(&p.0.to_lowercase())).max_by_key(|p| p.0.len()).map(|p| p.1)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SmLimits {
+    pub threads: u32,
+    pub blocks: u32,
+    pub regs: u32,
+    pub smem: u64,
+    pub l1: u64,
+}
+
+pub fn sm_limits(cc: u32) -> SmLimits {
+    let (threads, blocks, smem, l1) = match cc {
+        70 | 72 => (2048, 32, 96, 128),
+        75 => (1024, 16, 64, 96),
+        80 | 87 => (2048, 32, 164, 192),
+        86 => (1536, 16, 100, 128),
+        89 => (1536, 24, 100, 128),
+        90 | 100 | 103 => (2048, 32, 228, 256),
+        120 | 121 => (1536, 32, 100, 128),
+        _ => (1536, 24, 100, 128),
+    };
+    SmLimits { threads, blocks, regs: 65536, smem: smem * 1024, l1: l1 * 1024 }
+}
+
+pub fn blocks_per_sm(lim: &SmLimits, threads: u32, regs: u32, smem: u64) -> u32 {
+    let warps = threads.max(1).div_ceil(32);
+    let mut b = (lim.threads / (warps * 32)).min(lim.blocks);
+    if regs > 0 {
+        let per_warp = (regs * 32).div_ceil(256) * 256;
+        b = b.min((lim.regs / per_warp) / warps);
+    }
+    if smem > 0 {
+        b = b.min((lim.smem / (smem + 1024)) as u32);
+    }
+    b
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Occ {
+    pub threads: u32,
+    pub regs: u32,
+    pub smem: u64,
+    pub blocks: u64,
+    pub per_sm: u32,
+}
+
+pub fn concurrency(c: &Contract, cc: u32, sms: u32, l2_gbs: f64, measured: Option<&BTreeMap<String, crate::ptxas::KernelRes>>) -> Res<BTreeMap<String, J>> {
+    let lim = sm_limits(cc);
+    let n = launches(c)?;
+    let mut occ: BTreeMap<String, Occ> = BTreeMap::new();
+    for k in &c.kernels {
+        if k.launch.kind != crate::contract_types::LaunchKind::Kernel {
+            continue;
+        }
+        let r = k.resources.clone().unwrap_or_default();
+        let m = measured.and_then(|m| m.get(&k.name));
+        let threads = r.threads.or(k.launch.block).unwrap_or(256).max(1);
+        let regs = m.map(|m| m.regs).filter(|x| *x > 0).or(r.regs_per_thread).unwrap_or(0);
+        let smem = r.smem_bytes.unwrap_or(0).max(m.map(|m| m.smem_bytes as u64).unwrap_or(0));
+        let mut over = 1.0;
+        for d in &k.launch.over {
+            over *= c.eval(d)?;
+        }
+        let blocks = (over.max(1.0) as u64).div_ceil(threads as u64);
+        occ.insert(k.name.clone(), Occ { threads, regs, smem, blocks, per_sm: blocks_per_sm(&lim, threads, regs, smem) });
+    }
+    let mut out = BTreeMap::new();
+    for k in &c.kernels {
+        let Some(o) = occ.get(&k.name) else { continue };
+        let slots = sms as f64 * o.per_sm as f64;
+        let waves = if slots > 0.0 { Some(o.blocks as f64 / slots) } else { None };
+        let tail = waves.map(|w| if w <= 0.0 { 0.0 } else { (w.ceil() - w) / w.ceil() * 100.0 });
+        let m = measured.and_then(|m| m.get(&k.name));
+        let local = m.map(|m| m.local_bytes() as u64);
+        let resident = o.per_sm as u64 * o.threads as u64;
+        let ws = local.map(|l| l * resident);
+        let l1_free = lim.l1.saturating_sub(o.per_sm as u64 * o.smem);
+        let l2_us = match (ws, local) {
+            (Some(w), Some(l)) if w > l1_free && l > 0 && l2_gbs > 0.0 => {
+                let threads_total = o.blocks * o.threads as u64;
+                let per = 2.0 * threads_total as f64 * l as f64 / (l2_gbs * 1e9) * 1e6;
+                Some(per * n.get(&k.name).copied().unwrap_or(1.0))
+            }
+            _ => None,
+        };
+        let others: Vec<&crate::contract_types::Kernel> = c.kernels.iter().filter(|x| x.stream != k.stream && occ.contains_key(&x.name)).collect();
+        let co = if others.is_empty() {
+            J::Null
+        } else {
+            let need = (o.per_sm as u64).min(o.blocks.div_ceil(sms.max(1) as u64)) as u32;
+            let mut mm = serde_json::Map::new();
+            for x in others {
+                let q = &occ[&x.name];
+                mm.insert(x.name.clone(), json!(co_fits(&lim, o, need, q)));
+            }
+            J::Object(mm)
+        };
+        out.insert(k.name.clone(), json!({
+            "blocks": o.blocks, "threads_per_block": o.threads, "blocks_per_sm": o.per_sm,
+            "waves": waves, "tail_pct": tail, "local_ws_bytes": ws, "l1_free_bytes": l1_free,
+            "l2_roundtrip_bound_us": l2_us, "co_resident": co,
+        }));
+    }
+    Ok(out)
+}
+
+fn co_fits(lim: &SmLimits, a: &Occ, need: u32, b: &Occ) -> bool {
+    if a.per_sm == 0 || b.per_sm == 0 {
+        return false;
+    }
+    let warps = |o: &Occ| o.threads.div_ceil(32);
+    let rw = |o: &Occ| if o.regs > 0 { (o.regs * 32).div_ceil(256) * 256 * warps(o) } else { 0 };
+    let threads = need * warps(a) * 32 + warps(b) * 32;
+    let regs = need * rw(a) + rw(b);
+    let smem = need as u64 * (a.smem + if a.smem > 0 { 1024 } else { 0 }) + b.smem + if b.smem > 0 { 1024 } else { 0 };
+    threads <= lim.threads && need + 1 <= lim.blocks && regs <= lim.regs && smem <= lim.smem
+}
 
 fn peak(name: &str) -> Option<&'static (&'static str, f64, f64, f64, u32)> {
     let n = name.to_lowercase();
@@ -332,12 +460,27 @@ pub fn run(env: &Env, a: &SolArgs) -> Res<Outcome> {
         for k in v["kernels"].as_array_mut().into_iter().flatten() {
             let name = k["kernel"].as_str().unwrap_or("").to_string();
             let slot = c.kernels.iter().find(|x| x.name == name).map(|x| x.slot.clone()).filter(|s| !s.is_empty());
-            let (us, r) = crate::gap::predict(&ce.name, slot.as_deref(), k["min_time_us"].as_f64().unwrap_or(0.0));
-            k["predicted_us"] = json!(us);
-            k["calib_ratio"] = json!(r);
-            pred += us;
+            pred += crate::calib::annotate(k, &ce.name, slot.as_deref());
         }
         v["predicted_step_us"] = json!(pred);
+        let measured = crate::ptxas::load(&env.project);
+        if crate::ptxas::stale(&env.project) {
+            let msg = format!("{} missing or older than native/**/*.cu: run `tfa native resources` after the build", crate::ptxas::RESOURCES);
+            if let Some(a) = v["notes"].as_array_mut() { a.push(json!(msg)); }
+            notes.push(msg);
+        }
+        let sms = ce.latency["sms"].as_u64().map(|x| x as u32).filter(|x| *x > 0).or_else(|| sm_count(&ce.name)).unwrap_or(0);
+        let l2_gbs = ce.dram_gbs * L2_OVER_DRAM;
+        let conc = concurrency(&c, ce.sm, sms, l2_gbs, measured.as_ref())?;
+        for k in v["kernels"].as_array_mut().into_iter().flatten() {
+            let name = k["kernel"].as_str().unwrap_or("").to_string();
+            let row = conc.get(&name).cloned().unwrap_or(J::Null);
+            for f in ["waves", "tail_pct", "local_ws_bytes", "l2_roundtrip_bound_us", "co_resident", "blocks", "blocks_per_sm"] {
+                k[f] = row[f].clone();
+            }
+        }
+        v["concurrency"] = json!({"sms": sms, "cc": ce.sm, "l2_gbs": l2_gbs, "resources": if measured.is_some() { crate::ptxas::RESOURCES } else { "declared" },
+            "rule": "waves = blocks / (SMs x resident blocks per SM from regs/smem/threads); tail_pct = idle share of the last wave; local_ws = (stack + spill stores) x resident threads per SM; above free L1 -> l2_roundtrip_bound_us = 2 x threads x local bytes / L2 BW per launch"});
     }
     v["ideal"] = id.clone();
     v["latency"] = json!({"launch_us": ce.launch_us, "stage_us": ce.stage_us, "source": ce.latency_source, "probe": ce.latency,
@@ -356,8 +499,8 @@ pub fn run(env: &Env, a: &SolArgs) -> Res<Outcome> {
         top.sort_by(|a, b| b.min_time_us.total_cmp(&a.min_time_us));
         text += &format!("top: {}\n", top.iter().take(3).map(|k| format!("{} {:.0} us ({})", k.kernel, k.min_time_us, k.bound)).collect::<Vec<_>>().join(", "));
     }
-    if let Some(p) = v["predicted_step_us"].as_f64().filter(|p| *p > 0.0 && design_s > 0.0) {
-        text += &format!("predicted (calibrated on this GPU) {:.1} us/step\n", p);
+    if design_s > 0.0 {
+        text += &crate::calib::sol_line(&v);
     }
     if let Some(b) = base {
         text += &format!("baseline {:.3e} env-steps/s: ideal headroom {:.0}x{}\n", b, max_eps / b,
@@ -572,5 +715,64 @@ X: ret; }
             Ok(json!({"gpu": gpu, "sms": sms, "graph_node_us": node, "eager_launch_us": eager, "grid_sync_us": grd / 1e3,
                 "block_stage_us": blk / 1e3, "source": "measured"}))
         }
+    }
+}
+
+#[cfg(test)]
+mod conc_tests {
+    use super::*;
+    use crate::ptxas::KernelRes;
+
+    fn contract() -> Contract {
+        Contract::parse(r#"
+dims: {n: 71680, m: 1024}
+buffers:
+  - {name: x, shape: [n], dtype: f32, layout: soa, owner_module: sim, lifetime: persistent}
+  - {name: y, shape: [m], dtype: f32, layout: soa, owner_module: algo, lifetime: persistent}
+kernels:
+  - {name: sim, module: sim, slot: s, reads: [x], writes: [x], launch: {over: [n], block: 256}, resources: {regs_per_thread: 32}}
+  - {name: fat, module: algo, slot: s, stream: aux, reads: [y], writes: [y], launch: {over: [m], block: 1024}, resources: {regs_per_thread: 64, smem_bytes: 65536}}
+  - {name: small, module: algo, slot: s, stream: aux, reads: [y], writes: [y], launch: {over: [m], block: 128}}
+order: [sim, fat, small]
+modules: {sim: {dir: sim, owns_files: ["sim/**"]}, algo: {dir: algo, owns_files: ["algo/**"]}}
+"#).unwrap()
+    }
+
+    #[test]
+    fn occupancy_limits() {
+        let l = sm_limits(120);
+        assert_eq!(blocks_per_sm(&l, 256, 32, 0), 6);
+        assert_eq!(blocks_per_sm(&l, 256, 128, 0), 2);
+        assert_eq!(blocks_per_sm(&l, 128, 0, 48 * 1024), 2);
+        assert_eq!(blocks_per_sm(&l, 32, 0, 0), 32);
+    }
+
+    #[test]
+    fn waves_tail_and_co_residency() {
+        let c = contract();
+        let r = concurrency(&c, 120, 70, 2240.0, None).unwrap();
+        assert_eq!(r["sim"]["blocks"], 280);
+        assert_eq!(r["sim"]["blocks_per_sm"], 6);
+        let w = r["sim"]["waves"].as_f64().unwrap();
+        assert!((w - 280.0 / 420.0).abs() < 1e-9);
+        assert!((r["sim"]["tail_pct"].as_f64().unwrap() - (1.0 - w) * 100.0).abs() < 1e-9);
+        assert!(r["sim"]["local_ws_bytes"].is_null() && r["sim"]["l2_roundtrip_bound_us"].is_null());
+        assert_eq!(r["sim"]["co_resident"]["small"], true);
+        assert_eq!(r["fat"]["co_resident"]["sim"], false);
+        assert!(r["fat"]["co_resident"].get("small").is_none());
+    }
+
+    #[test]
+    fn local_memory_spills_to_l2() {
+        let c = contract();
+        let mut m = BTreeMap::new();
+        m.insert("sim".to_string(), KernelRes { regs: 32, stack_bytes: 96, spill_store_bytes: 32, spill_load_bytes: 32, ..Default::default() });
+        m.insert("small".to_string(), KernelRes { regs: 16, stack_bytes: 8, ..Default::default() });
+        let r = concurrency(&c, 120, 70, 2240.0, Some(&m)).unwrap();
+        assert_eq!(r["sim"]["local_ws_bytes"], 128 * 1536);
+        let us = r["sim"]["l2_roundtrip_bound_us"].as_f64().unwrap();
+        assert!((us - 2.0 * 71680.0 * 128.0 / 2240e9 * 1e6).abs() < 1e-9);
+        assert_eq!(r["small"]["local_ws_bytes"], 8 * 1536);
+        assert!(r["small"]["l2_roundtrip_bound_us"].is_null());
     }
 }

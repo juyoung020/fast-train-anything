@@ -17,6 +17,10 @@ pub fn owner<'a>(names: &'a [String], measured: &str) -> Option<&'a String> {
     })).max_by_key(|n| n.len())
 }
 
+pub fn tensor_pct(row: &J) -> Option<f64> {
+    ["tensor_pct", "tensor_pipe_pct", "tensor_util_pct"].iter().find_map(|k| row[*k].as_f64())
+}
+
 pub fn menu(class: &str) -> Vec<&'static str> {
     match class {
         "under-occupied" => vec![
@@ -108,7 +112,8 @@ pub fn analyze(summary: &J, sol: &J, launches: &BTreeMap<String, f64>, kernel_mo
         kernel_sum += us;
         let per_launch = t / calls.max(1.0);
         let sr = sol_row(&k);
-        let roof = sr["bw_pct"].as_f64().unwrap_or(0.0).max(sr["flops_pct"].as_f64().unwrap_or(0.0));
+        let tensor = tensor_pct(&sr);
+        let roof = sr["bw_pct"].as_f64().unwrap_or(0.0).max(sr["flops_pct"].as_f64().unwrap_or(0.0)).max(tensor.unwrap_or(0.0));
         let w = waves.get(&k).copied();
         let class = if roof >= 60.0 {
             "roofline"
@@ -126,7 +131,7 @@ pub fn analyze(summary: &J, sol: &J, launches: &BTreeMap<String, f64>, kernel_mo
             "kernel": k, "module": kernel_module.get(&k), "device_kernels": dev, "class": class,
             "measured_us_per_step": us, "bound_us": bound, "gap_us": gap, "gap_x": if bound > 0.0 { us / bound } else { 0.0 },
             "launches_per_step": calls / n_steps, "contract_launches_per_step": lps, "us_per_launch": per_launch,
-            "launch_floor_us": launch_us, "waves": w, "spill": spill.get(&k), "dram_pct": sr["bw_pct"], "flop_pct": sr["flops_pct"],
+            "launch_floor_us": launch_us, "waves": w, "spill": spill.get(&k), "dram_pct": sr["bw_pct"], "flop_pct": sr["flops_pct"], "tensor_pct": tensor,
             "target_us": bound.max(us * 0.5).min(us),
             "techniques": tech,
         }));
@@ -226,6 +231,20 @@ mod tests {
         assert_eq!(r["adamw"], "under-occupied");
         assert_eq!(r["sim_step"], "serial-latency");
         assert!(items(&g).contains_key("algo"));
+    }
+    #[test]
+    fn tensor_pipe_counts_as_roofline() {
+        let summary = json!({"top_kernels": [{"name": "mlp_kernel(float*)", "calls": 10.0, "total_us": 1000.0}],
+            "sol_table": [{"kernel": "mlp", "bw_pct": 5.0, "flops_pct": 3.0, "tensor_pct": 82.0}],
+            "graphs": {"eager_launches_per_step": 0.0}, "breakdown_pct": {"host_sync_pct": 0.0}});
+        let sol = json!({"design": {"launch_us": 1.0}, "kernels": [{"kernel": "mlp", "min_time_us": 50.0}]});
+        let l: BTreeMap<String, f64> = [("mlp".into(), 1.0)].into();
+        let m: BTreeMap<String, String> = [("mlp".into(), "algo".into())].into();
+        let g = analyze(&summary, &sol, &l, &m, 200.0);
+        assert_eq!(g["kernels"][0]["class"], "roofline");
+        assert_eq!(g["kernels"][0]["tensor_pct"], 82.0);
+        let s2 = json!({"top_kernels": [{"name": "mlp_kernel(float*)", "calls": 10.0, "total_us": 1000.0}], "sol_table": [{"kernel": "mlp", "bw_pct": 5.0}]});
+        assert!(analyze(&s2, &sol, &l, &m, 200.0)["kernels"][0]["tensor_pct"].is_null());
     }
 }
 

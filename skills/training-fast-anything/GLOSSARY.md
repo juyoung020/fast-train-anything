@@ -125,7 +125,7 @@ _Avoid_: implementer, coder
 _Avoid_: fixer, debugger
 
 **Variant** {#variant}: one of at most two designs of the same kernel, built as sibling symbols and selected by `FTA_VARIANT`; the end measurement keeps one.
-_Avoid_: flag, experiment, A/B branch
+_Avoid_: feature flag, A/B branch
 
 **Ledger** {#ledger}: `.tfa/ledger.jsonl`, the project's append-only history of rounds, decisions, hypotheses and artifacts; SPEC.md holds current truth, the ledger holds how it got there.
 _Avoid_: log file, journal, changelog

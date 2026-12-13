@@ -1,4 +1,5 @@
 use crate::audit_types::{Audit, AuditVerdict};
+use crate::judge::Decision;
 use crate::native_cli::{paths, BisectArgs, CardAuditArgs, ContractCheckArgs, Env, GoNativeArgs, NativeLintArgs, NativeNewArgs, NativeReportArgs, SolArgs, SpecAskArgs, TrainEqArgs, VerifyArgs, BaselineArgs};
 use crate::result_types::{load, save, Speed};
 use crate::status_types::Status;
@@ -242,6 +243,22 @@ impl<'a> Flow<'a> {
         Ok(None)
     }
 
+    fn judge(&mut self) -> Option<Decision> {
+        let gp = self.p(".tfa/gap.json");
+        match crate::judge::evaluate(&self.env.project, &gp, false, true) {
+            Ok((Decision::FixCostModel { kernels, reason }, _)) => {
+                self.event(json!({"judge": "fix_cost_model", "kernels": kernels, "reason": reason}));
+                let _ = self.sol();
+                match crate::judge::evaluate(&self.env.project, &gp, true, false) {
+                    Ok((d, out)) => { self.event(json!({"judge": out})); Some(d) }
+                    Err(e) => { self.event(json!({"judge_error": e})); None }
+                }
+            }
+            Ok((d, out)) => { self.event(json!({"judge": out})); Some(d) }
+            Err(e) => { self.event(json!({"judge_error": e})); None }
+        }
+    }
+
     fn sol(&mut self) -> Res {
         let sa: SolArgs = parse(&[]);
         match crate::sol::run(self.env, &sa) {
@@ -348,6 +365,11 @@ impl<'a> Flow<'a> {
         let text = format!("{}\n{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
         let errs: Vec<&str> = text.lines().filter(|l| l.starts_with("error") || l.contains(": error") || l.trim_start().starts_with("-->")).take(12).collect();
         self.event(json!({"build": o.status.success()}));
+        if o.status.success() && !self.a.cpu {
+            let root = self.env.plugin_root().ok();
+            let r = crate::ptxas::measure(&self.env.project, root.as_deref(), crate::ptxas::sol_sm(&self.env.project));
+            self.event(json!({"ptxas_resources": r.as_ref().map(|m| m.len()).map_err(|e| e.clone())}));
+        }
         Ok((o.status.success(), errs.join("\n")))
     }
 
@@ -695,12 +717,18 @@ impl<'a> Flow<'a> {
             let gap: J = load(&self.p(".tfa/gap.json")).unwrap_or(J::Null);
             let gap_items = crate::gap::items(&gap);
             if let Some(b) = &best {
-                match crate::gap::calibrate(&self.env.project, &self.p(&format!(".tfa/final/rounds/r{}/gap.json", b.0))) {
-                    Ok(c) => self.event(json!({"calibration": c["summary"]})),
+                match crate::calib::record_project(&self.env.project, &self.p(&format!(".tfa/final/rounds/r{}/gap.json", b.0))) {
+                    Ok(c) => self.event(json!({"calibration": c})),
                     Err(e) => self.event(json!({"calibration_error": e})),
                 }
             }
-            if (au.verdict == AuditVerdict::Clean && gap_items.is_empty()) || cycles >= max || measured_round > self.a.speed_repairs || !self.state["agents_unavailable"].is_null() {
+            let decision = if gap["kernels"].as_array().is_some_and(|a| a.iter().any(|r| r["measured_us_per_step"].is_number())) { self.judge() } else { None };
+            let stop = match &decision {
+                Some(Decision::Stop { .. }) => true,
+                Some(_) => false,
+                None => au.verdict == AuditVerdict::Clean && gap_items.is_empty(),
+            };
+            if stop || cycles >= max || measured_round > self.a.speed_repairs || !self.state["agents_unavailable"].is_null() {
                 break;
             }
             cycles += 1;
@@ -708,14 +736,39 @@ impl<'a> Flow<'a> {
             let step_overhead = gap.is_null() || gap["step"]["classes"].as_array().is_some_and(|a| !a.is_empty());
             let structural: Vec<String> = au.structural().iter().filter(|_| step_overhead).map(|i| format!("{} {} {:.1}% {}: {}", i.module, i.finding, i.severity * 100.0, i.kernel.as_deref().unwrap_or("-"), i.evidence)).collect();
             let slots = self.slot_modules();
+            let kernel_module: BTreeMap<String, String> = gap["kernels"].as_array().into_iter().flatten()
+                .filter_map(|r| Some((r["kernel"].as_str()?.to_string(), r["module"].as_str().unwrap_or("runner").to_string()))).collect();
+            let row = |k: &str| gap["kernels"].as_array().and_then(|a| a.iter().find(|r| r["kernel"].as_str() == Some(k))).cloned().unwrap_or(J::Null);
+            let (mut structural, focus, diagnose): (Vec<String>, Option<BTreeSet<String>>, Option<(String, String)>) = match &decision {
+                Some(Decision::Replan { reason, kernels }) => (vec![format!("judge: {reason}; largest design bounds: {}", kernels.join(", "))], Some(BTreeSet::new()), None),
+                Some(Decision::ReturnToPlanner { kernel, reason }) => {
+                    let menu = row(kernel)["techniques"].as_array().map(|a| a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join("; ")).unwrap_or_default();
+                    (vec![format!("judge: {reason}\nkernel `{kernel}` returns to the planner; algorithm menu: {menu}")], Some(BTreeSet::new()), None)
+                }
+                Some(Decision::Diagnose { kernel, hypothesis }) => {
+                    let m = kernel_module.get(kernel).cloned().unwrap_or_else(|| "runner".into());
+                    (structural, Some([m.clone()].into()), Some((m, format!("Diagnose `{kernel}` first; judge hypothesis: {hypothesis}"))))
+                }
+                Some(Decision::Repair { kernels, .. }) => (structural, Some(kernels.iter().filter_map(|k| kernel_module.get(k).cloned()).collect()), None),
+                _ => (structural, None, None),
+            };
             let mut items: BTreeMap<String, String> = BTreeMap::new();
             for (m, v) in &au.items {
+                if focus.as_ref().is_some_and(|f| !f.contains(m)) { continue; }
                 let s: Vec<String> = v.iter().filter(|i| i.level != "structural").map(|i| format!("- {} {} {:.0}% of step: {}", i.kernel.as_deref().unwrap_or("-"), i.finding, i.severity * 100.0, crate::util::clip(&i.evidence, 160))).collect();
                 if !s.is_empty() && slots.contains(m) {
                     items.insert(m.clone(), format!("audit items (bottlenecks of the end measurement; take the kernel below its lower bounds):\n{}", s.join("\n")));
                 }
             }
-            let mut structural = structural;
+            let gap_items: BTreeMap<String, String> = gap_items.into_iter().filter(|(m, _)| focus.as_ref().is_none_or(|f| f.contains(m))).collect();
+            if let Some((m, h)) = &diagnose {
+                if slots.contains(m) {
+                    let e = items.entry(m.clone()).or_default();
+                    *e = if e.is_empty() { h.clone() } else { format!("{h}\n{e}") };
+                } else {
+                    structural.push(format!("{m}: {h}"));
+                }
+            }
             for (m, g) in &gap_items {
                 if slots.contains(m) {
                     let e = items.entry(m.clone()).or_default();

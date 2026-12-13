@@ -1,5 +1,5 @@
 use tfa::native_cli::{self, Env};
-use tfa::{agent, agent_native, aggregate, baseline, benchx, bisect, card_audit, card_coverage, cards, contract_check, eval, glossary, hook, jobs, mcp, model, native_lint, native_new, native_report, selftest, sol, spec_ask, spec_check, tools, train_eq, unit, util, validate, verify};
+use tfa::{agent, agent_native, aggregate, baseline, benchx, bisect, calib, judge, card_audit, card_coverage, cards, contract_check, eval, glossary, hook, jobs, mcp, model, native_lint, native_new, native_report, ptxas, selftest, sol, spec_ask, spec_check, tools, train_eq, unit, util, validate, verify};
 
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
@@ -330,6 +330,13 @@ enum Cmd {
     Baseline(native_cli::BaselineArgs),
     #[command(about = "speed-of-light bound per step / env step (.tfa/sol.json)")]
     Sol(native_cli::SolArgs),
+    #[command(about = "judge decision from the end measurement (CR-4): replan, repair, return to planner, fix the cost model, diagnose or stop; writes .tfa/judge.json and appends .tfa/candidates.jsonl")]
+    Judge(judge::JudgeArgs),
+    #[command(about = "calibration memory per GPU and kernel class: `show`")]
+    Calib {
+        #[command(subcommand)]
+        action: CalibCmd,
+    },
     #[command(about = "computation spec: `ask` a question the analysis role answers in spec.yaml")]
     Spec {
         #[command(subcommand)]
@@ -376,6 +383,15 @@ enum Cmd {
     },
     #[command(hide = true, name = "__demo")]
     Demo { variant: String },
+}
+
+#[derive(Subcommand)]
+enum CalibCmd {
+    #[command(about = "print calibration factors (measured / raw predicted, geometric mean) per kernel class")]
+    Show {
+        #[arg(long, help = "GPU name (default: .tfa/sol.json device, else every stored GPU)")]
+        gpu: Option<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -484,6 +500,8 @@ enum NativeCmd {
     New(native_cli::NativeNewArgs),
     #[command(about = "reference/framework dependence check of native/")]
     Lint(native_cli::NativeLintArgs),
+    #[command(about = "registers, stack, spills, smem per kernel from nvcc -Xptxas -v (.tfa/native/resources.json)")]
+    Resources(native_cli::NativeResourcesArgs),
 }
 
 #[derive(Subcommand)]
@@ -717,6 +735,8 @@ fn real_main() -> i32 {
         Cmd::Card { action: None, name, all, .. } => emit(find_root(&cli.root).ok_or("ontology not found (--root)".to_string()).and_then(|r| cards::card_opts(&r, &name.unwrap_or_default(), all)), j),
         Cmd::Baseline(a) => emit(baseline::run(&env, &a), j),
         Cmd::Sol(a) => emit(sol::run(&env, &a), j),
+        Cmd::Judge(a) => emit(judge::run(&env, &a), j),
+        Cmd::Calib { action: CalibCmd::Show { gpu } } => emit(calib::show(&env, gpu.as_deref()), j),
         Cmd::Spec { action: SpecCmd::Ask(a) } => emit(spec_ask::run(&env, &a), j),
         Cmd::Spec { action: SpecCmd::Check { only } } => emit(spec_check::run(&env, only.as_deref()), j),
         Cmd::Contract { action: ContractCmd::Check(a) } => emit(contract_check::run(&env, &a), j),
@@ -725,6 +745,7 @@ fn real_main() -> i32 {
         Cmd::Glossary { action: GlossaryCmd::Check { contract } } => emit(glossary::run_check(&env, &contract), j),
         Cmd::Native { action: NativeCmd::New(a) } => emit(native_new::run(&env, &a), j),
         Cmd::Native { action: NativeCmd::Lint(a) } => emit(native_lint::run(&env, &a), j),
+        Cmd::Native { action: NativeCmd::Resources(a) } => emit(ptxas::run(&env, &a), j),
         Cmd::Hook(a) => hook::run(&env, &a),
         Cmd::Eval(a) => emit(eval::run(&env, &a), j),
         Cmd::Verify(a) => emit(verify::run(&env, &a), j),
