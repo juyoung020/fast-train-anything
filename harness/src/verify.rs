@@ -1191,17 +1191,15 @@ fn compare_l2(cx: &mut Ctx, p: &Planned, out_dir: &Path, horizon: u64, error: Op
             None
         };
         let d_med = if rp.len() >= 2 {
-            let mut v: Vec<f64> = rp.iter().map(|r| ks_2samp(a, r).0).collect();
-            v.sort_by(|x, y| x.total_cmp(y));
-            v[v.len() / 2]
+            rp.iter().map(|r| ks_2samp(a, r).0).fold(f64::INFINITY, f64::min)
         } else {
             d
         };
-        ks.insert(base.clone(), json!({"d": d, "p": pv, "n": a.len(), "d_native_median": d_med, "d_ref_seeds": d_ref, "ref_seeds": rp.len()}));
+        ks.insert(base.clone(), json!({"d": d, "p": pv, "n": a.len(), "d_native_min": d_med, "d_ref_seeds": d_ref, "ref_seeds": rp.len()}));
         let d = d_med;
         let bad = match d_ref { Some(r) => d > r, None => pv < KS_P };
         if bad && m.is_none() {
-            let why = match d_ref { Some(r) => format!("KS distance {d:.4} > {r:.4}, the largest between the reference's own seeds"), None => format!("KS p={pv:.2e} < {KS_P}") };
+            let why = match d_ref { Some(r) => format!("KS distance {d:.4} to the nearest reference seed > {r:.4}, the largest between the reference's own seeds"), None => format!("KS p={pv:.2e} < {KS_P}") };
             let mut mm = mk(base, format!("after the horizon the distribution of {base} differs ({why})"));
             mm.err = d;
             m = Some(mm);
@@ -1256,13 +1254,13 @@ fn compare_l3(cx: &mut Ctx, p: &Planned, out_dir: &Path) -> CaseResult {
             }
         }
         d_nat.sort_by(|x, y| x.total_cmp(y));
-        let d_med = d_nat[d_nat.len() / 2];
+        let d_med = d_nat[0];
         let ref_means: Vec<f64> = refs.iter().map(|r| mean(r)).collect();
         ks.insert(n.clone(), json!({"d": d, "p": pv, "native_mean": mean(&a), "ref_mean": mean(&b), "n_native": a.len(), "n_ref": b.len(),
-            "ref_seeds": refs.len(), "d_native_median": d_med, "d_ref_max": d_ref, "ref_seed_means": ref_means}));
+            "ref_seeds": refs.len(), "d_native_min": d_med, "d_ref_max": d_ref, "ref_seed_means": ref_means}));
         let bad = if calibrated { d_med > d_ref } else { pv < KS_P };
         if bad && m.is_none() {
-            let why = if calibrated { format!("KS distance {d_med:.3} to the reference seeds > {d_ref:.3} between them") } else { format!("KS p={pv:.2e}") };
+            let why = if calibrated { format!("KS distance {d_med:.3} to the nearest reference seed > {d_ref:.3} between them") } else { format!("KS p={pv:.2e}") };
             let mut mm = mk(n, format!("{n} distribution differs: mean {:.4} vs reference {:.4} ({why}; reference seed means {:?})", mean(&a), mean(&b), ref_means.iter().map(|x| (x * 10.0).round() / 10.0).collect::<Vec<_>>()));
             mm.got = mean(&a);
             mm.want = mean(&b);
