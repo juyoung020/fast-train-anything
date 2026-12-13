@@ -6,6 +6,11 @@
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-13
+
+### Changed
+- 커널 슬롯의 기법 메뉴를 커널마다 의미가 가까운 6개로: 커널 이름·종류·설명·읽고 쓰는 버퍼와 원본 알고리즘을 임베딩해 온톨로지 전체에서 가장 가까운 기법을 고름 (예전엔 슬롯 종류만 보고 7~21개를 붙여 카트폴에 리플레이 버퍼·로짓 마스크 같은 무관한 기법이 올라옴). 임베딩 색인이 없으면 예전 방식
+
 ## [0.10.0] - 2026-12-13
 
 ### Added
@@ -239,7 +244,8 @@
 - 정확성 검사 테스트가 라이브러리 빌드 여부에 따라 흔들리던 문제.
 - 훅 테스트가 임시 폴더에 남은 `.tfa`에 영향받던 문제.
 
-[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.10.0...HEAD
+[Unreleased]: https://github.com/juyoung020/fast-train-anything/compare/v0.11.0...HEAD
+[0.11.0]: https://github.com/juyoung020/fast-train-anything/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/juyoung020/fast-train-anything/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/juyoung020/fast-train-anything/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/juyoung020/fast-train-anything/compare/v0.7.0...v0.8.0

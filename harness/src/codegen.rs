@@ -18,6 +18,7 @@ pub struct GenFile {
 pub struct Menus {
     pub kind_text: BTreeMap<String, String>,
     pub menu: BTreeMap<String, Vec<(String, String)>>,
+    pub per_kernel: BTreeMap<String, Vec<(String, String)>>,
     pub parts: BTreeMap<String, (String, Option<String>)>,
 }
 
@@ -706,8 +707,17 @@ pub fn slot_file(c: &Contract, k: &Kernel, placed: &[Placed], ctx: &Ctx) -> Res<
         h.push(format!("Flags of this module (keep the off path working: FTA_OFF): {}", flags.join("; ")));
     }
     h.push(String::new());
-    let menu = ctx.menus.menu.get(&k.slot).cloned().unwrap_or_default();
-    h.push(format!("Menu - techniques placed on `{}` slots (ontology/cards/placement, {}):", k.slot, menu.len()));
+    let menu = match ctx.menus.per_kernel.get(&k.name) {
+        Some(v) => {
+            h.push(format!("Techniques closest to this kernel (ontology, {}; more: `tfa onto search \"<what this kernel needs>\"`):", v.len()));
+            v.clone()
+        }
+        None => {
+            let v = ctx.menus.menu.get(&k.slot).cloned().unwrap_or_default();
+            h.push(format!("Menu - techniques placed on `{}` slots (ontology/cards/placement, {}):", k.slot, v.len()));
+            v
+        }
+    };
     for (id, d) in &menu {
         h.push(format!("  - {id} - {d}"));
     }

@@ -79,18 +79,14 @@ fn slot_file_has_menu_and_parts() {
     assert!(tfa::comments::find(&code).is_empty(), "generated slot has comments:\n{code}");
     let s = std::fs::read_to_string(project().join("SPEC.md")).unwrap();
     assert!(s.contains("SLOT obs.observe - kind `observe`"), "{s}");
-    assert!(s.contains("Menu - techniques placed on `observe` slots"), "{s}");
-    let placed: Vec<String> = tfa::placement_types::load_placement(&root().join("ontology/cards/placement/obs.yaml"))
-        .unwrap()
-        .into_iter()
-        .filter(|p| p.place.to_string() == "slot:observe")
-        .map(|p| p.id)
-        .collect();
-    assert!(!placed.is_empty());
-    let shown = placed.iter().filter(|id| s.contains(&format!("  - {id} - "))).count();
-    assert!(shown >= placed.len().min(tfa::native_new::MENU_CAP / 2), "menu shows {shown} of {} obs observe placements", placed.len());
-    let menu_lines = s.lines().skip_while(|l| !l.contains("Menu - techniques placed on")).skip(1).take_while(|l| l.contains("  - ")).count();
-    assert!(menu_lines <= tfa::native_new::MENU_CAP + 1, "{menu_lines} menu lines");
+    let head = s.lines().position(|l| l.contains("SLOT obs.observe")).unwrap();
+    let block: Vec<&str> = s.lines().skip(head).take_while(|l| !l.contains("SLOT BODY")).collect();
+    let at = block.iter().position(|l| l.contains("Techniques closest to this kernel") || l.contains("Menu - techniques placed on `observe` slots")).expect("slot header has a technique menu");
+    let menu_lines = block[at + 1..].iter().take_while(|l| l.contains("  - ")).count();
+    assert!(menu_lines >= 1 && menu_lines <= tfa::native_new::MENU_CAP + 1, "{menu_lines} menu lines");
+    if block[at].contains("closest") {
+        assert!(menu_lines <= tfa::native_new::RELEVANT_CAP, "{menu_lines} relevant lines");
+    }
     assert!(s.contains("Parts (fta-core") && s.contains("  tile - 128-bit coalesced"), "{s}");
     assert!(s.contains("Design lower bound") && s.contains("Brief: go below"), "{s}");
     assert!(s.contains("in     state") && s.contains("out    obs_buf"), "{s}");

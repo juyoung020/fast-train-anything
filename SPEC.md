@@ -36,6 +36,7 @@ FTA's own terms are in `skills/training-fast-anything/GLOSSARY.md`.
 - `tfa go` runs up to 3 correctness repair rounds and 3 speed rounds by default; a speed candidate that fails verify gets correctness repairs before the best verified build is restored.
 - L4 times only training: the native wall time is the program's own `fta-train` time, and its log carries `wall_s` per step for the same-wall-clock comparison.
 - Worker helper functions are `static __device__` and start with the module name.
+- Each kernel slot header lists the 6 ontology techniques closest to that kernel: `tfa native new` embeds the kernel's name, slot kind, doc, reads and writes with the reference's algorithm and ranks every technique by its closest chunk. Without the embedding index the header lists the techniques placed on the slot kind.
 - Agents never read the plugin's test fixtures (`harness/tests/fixtures`); they are answer keys of other projects.
 - Each agent role runs on the model `harness/tool_registry.yaml` maps it to (`models:`).
 - A profiled process stops by itself: fta-prof asks it to flush and exit through the trace control file and kills it only after 3 s; the counter pass exits after it writes `metrics.json`. Killing a process with GPU work in flight is what makes the driver log errors.

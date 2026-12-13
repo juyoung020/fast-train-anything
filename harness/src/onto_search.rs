@@ -492,6 +492,26 @@ impl Searcher {
         }
         Ok(s)
     }
+    pub fn closest_techniques(&self, qv: &[f32], k: usize) -> Vec<(String, f32, String)> {
+        let Some(d) = &self.dense else { return vec![] };
+        let mut best: HashMap<String, (f32, usize)> = HashMap::new();
+        for (i, c) in self.cs.iter().enumerate() {
+            if !c.active || c.tech.is_empty() {
+                continue;
+            }
+            if let Some(v) = &d[i] {
+                let sc: f32 = v.iter().zip(qv).map(|(a, b)| a * b).sum();
+                let e = best.entry(c.tech.clone()).or_insert((f32::MIN, i));
+                if sc > e.0 {
+                    *e = (sc, i);
+                }
+            }
+        }
+        let mut v: Vec<(String, f32, String)> = best.into_iter().map(|(t, (sc, i))| (t, sc, if self.cs[i].summary.is_empty() { self.cs[i].snippet.clone() } else { self.cs[i].summary.clone() })).collect();
+        v.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        v.truncate(k);
+        v
+    }
     pub fn dense_ready(&self) -> bool {
         self.dense.is_some() && self.weights.is_some()
     }

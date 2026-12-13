@@ -120,6 +120,24 @@ pub fn menus(root: &Path) -> Res<(Menus, Vec<String>)> {
     Ok((m, notes))
 }
 
+pub const RELEVANT_CAP: usize = 6;
+
+pub fn relevant_menus(root: &Path, c: &Contract, spec: Option<&crate::spec_types::Spec>) -> Res<BTreeMap<String, Vec<(String, String)>>> {
+    let s = crate::onto_search::Searcher::open(root, true)?;
+    if !s.dense_ready() {
+        return Err("dense search unavailable (run `tfa onto index`)".into());
+    }
+    let algo = spec.map(|s| s.algo_guess.clone()).unwrap_or_default();
+    let mut out = BTreeMap::new();
+    for k in &c.kernels {
+        let q = format!("{algo} training, GPU kernel `{}` ({} slot): {}. Reads {}; writes {}.", k.name, k.slot, k.doc.clone().unwrap_or_default(), k.reads.join(", "), k.writes.join(", "));
+        let Some(qv) = s.embed_query(&q) else { continue };
+        let v: Vec<(String, String)> = s.closest_techniques(&qv, RELEVANT_CAP).into_iter().map(|(id, _, d)| (id, crate::util::clip(&d.replace('\n', " "), 200))).collect();
+        out.insert(k.name.clone(), v);
+    }
+    Ok(out)
+}
+
 fn key_numel(c: &Contract, key: &str) -> Res<(crate::contract_types::Buffer, usize, Vec<usize>)> {
     let name = key.split('[').next().unwrap_or(key);
     let b = c.buffer(name).ok_or(format!("key {key}: unknown buffer"))?.clone();
@@ -272,7 +290,11 @@ pub fn run(env: &Env, a: &NativeNewArgs) -> Res<Outcome> {
     if out.join("Cargo.toml").exists() && !a.force {
         return Ok(Outcome::fail(&format!("{} already generated", out.display()), "tfa native new --force regenerates everything except slot files"));
     }
-    let (menus, mut notes) = menus(&root)?;
+    let (mut menus, mut notes) = menus(&root)?;
+    match relevant_menus(&root, &c, spec.as_ref()) {
+        Ok(pk) => menus.per_kernel = pk,
+        Err(e) => notes.push(format!("slot menus by slot kind: {e}")),
+    }
     let sol: Option<SolReport> = crate::result_types::load(&env.path(paths::SOL)).ok();
     if sol.is_none() {
         notes.push("no .tfa/sol.json: slot headers carry contract traffic only (run tfa sol, then --force)".into());
