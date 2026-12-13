@@ -26,6 +26,7 @@ Each principle, then how FTA applies it.
 13. One forge. Plans, decisions, measurements and agent sessions of a project live next to its code: SPEC.md for current truth, the ledger for history. FTA: CR-21.
 14. Let measurement pick between close designs. When bounds cannot separate two designs, both are built and the end measurement keeps the faster; the loser is deleted. FTA: CR-19.
 15. Many tools behind, few in front. A wide set of measurement and verification tools is an asset; each agent sees a small, role-scoped set with a clear "use when", and a tool earns its place by evidence: a fault only it catches or a decision it changed. FTA: CR-22, CR-23.
+16. Subtract as often as you add. Slop grows from tools that only add (each workaround leaves code behind), from pressure past what can be checked, and by compounding (the next agent copies what it sees). FTA: workarounds are rejected (CR-17, CR-20); every round reports lines added and removed and deletion is a valid repair (CR-24); code is regenerated from the spec, so only clean patterns are there to copy; comments are absent, so nothing stale protects dead code from deletion.
 
 ## Terms
 
